@@ -791,10 +791,12 @@ async function sendPaymentFailedNotifications(
   last4?: string,
 ): Promise<void> {
   try {
-    // 1. Query venue staff with OWNER and ADMIN roles
+    // 1. OWNER/ADMIN ACTIVOS, como el aviso de los planes: a quien se dio de baja no se le avisa (hz:e67a0fbc:D1). Son pocos; `take`
+    // es el tope que pide la regla de consultas acotadas.
     const staffMembers = await prisma.staffVenue.findMany({
       where: {
         venueId,
+        active: true,
         role: { in: [StaffRole.OWNER, StaffRole.ADMIN] },
       },
       include: {
@@ -807,6 +809,7 @@ async function sendPaymentFailedNotifications(
           },
         },
       },
+      take: 25,
     })
 
     if (staffMembers.length === 0) {
@@ -1007,10 +1010,11 @@ export async function handleInvoicePaymentFailed(invoice: Stripe.Invoice) {
  */
 async function sendTrialEndingNotifications(venueId: string, venueName: string, featureName: string, trialEndDate: Date): Promise<void> {
   try {
-    // 1. Query venue staff with OWNER and ADMIN roles
+    // 1. OWNER/ADMIN ACTIVOS (hz:e67a0fbc:D1), con tope, como el aviso de los planes.
     const staffMembers = await prisma.staffVenue.findMany({
       where: {
         venueId,
+        active: true,
         role: { in: [StaffRole.OWNER, StaffRole.ADMIN] },
       },
       include: {
@@ -1023,12 +1027,11 @@ async function sendTrialEndingNotifications(venueId: string, venueName: string, 
           },
         },
       },
+      take: 25,
     })
 
-    if (staffMembers.length === 0) {
-      logger.warn('⚠️ No OWNER/ADMIN staff found for venue', { venueId })
-      return
-    }
+    // Sin OWNER/ADMIN no hay a quién avisar en la app, pero el correo del negocio no depende de esta lista (como los planes).
+    if (staffMembers.length === 0) logger.warn('⚠️ No OWNER/ADMIN staff found for venue', { venueId })
 
     logger.info(`📧 Sending trial ending notifications to ${staffMembers.length} staff members`, { venueId })
 
@@ -1042,17 +1045,12 @@ async function sendTrialEndingNotifications(venueId: string, venueName: string, 
     // liga de Stripe. Antes era una sesión del portal: ponía la tarjeta sin pasar por ellos y caduca a los 5 minutos si no se abre.
     const billingPortalUrl = billingPageUrl(venue?.slug)
 
-    // Resolve the preferred email recipient + locale once for this venue.
-    // In-app notifications still go to each OWNER/ADMIN; the email itself prefers the
-    // resolved recipient (venue.email → owner → org), falling back to the staff email.
-    const target = await resolvePlanNotificationTarget(venueId)
-
-    // 4. Send notifications to each staff member
+    // 4. El aviso en la app, uno por OWNER/ADMIN activo. Sólo IN_APP: el canal EMAIL le mandaría este mismo texto por correo a cada
+    // persona además del correo de abajo (hz:e67a0fbc:D1; los planes ya lo hacían así).
     for (const staffVenue of staffMembers) {
       const { staff } = staffVenue
 
       try {
-        // 4a. Create in-app notification
         await createNotification({
           recipientId: staff.id,
           venueId,
@@ -1066,28 +1064,11 @@ async function sendTrialEndingNotifications(venueId: string, venueName: string, 
             trialEndDate: trialEndDate.toISOString(),
             billingPortalUrl, // la llave se conserva; desde D1 lleva al panel, no a Stripe
           },
-          channels: [NotificationChannel.IN_APP, NotificationChannel.EMAIL],
+          channels: [NotificationChannel.IN_APP],
           priority: NotificationPriority.HIGH,
         })
 
         logger.info('✅ In-app notification created', { userId: staff.id, venueId })
-
-        // 4b. Send email notification with Stripe billing portal URL.
-        // Prefer the resolved recipient; fall back to this staff member's email.
-        const recipient = target.email ?? staff.email
-        const emailSent = await emailService.sendTrialEndingEmail(recipient, {
-          venueName,
-          featureName,
-          trialEndDate,
-          billingPortalUrl,
-          locale: target.locale,
-        })
-
-        if (emailSent) {
-          logger.info('✅ Email sent successfully', { email: staff.email, venueId })
-        } else {
-          logger.warn('⚠️ Email failed to send', { email: staff.email, venueId })
-        }
       } catch (notificationError) {
         // Log but don't throw - notifications should not block webhook success
         logger.error('❌ Failed to send notification to staff member', {
@@ -1096,6 +1077,23 @@ async function sendTrialEndingNotifications(venueId: string, venueName: string, 
           error: notificationError instanceof Error ? notificationError.message : 'Unknown error',
         })
       }
+    }
+
+    // 5. UN correo por función, al destinatario resuelto del negocio (correo del negocio → dueño activo → organización). Antes salía
+    // uno por cada OWNER/ADMIN, todos al mismo correo (hz:e67a0fbc:D1).
+    const target = await resolvePlanNotificationTarget(venueId)
+    if (!target.email) {
+      logger.warn('⚠️ Trial ending: no email recipient resolved; email skipped', { venueId, featureName })
+    } else {
+      const emailSent = await emailService.sendTrialEndingEmail(target.email, {
+        venueName,
+        featureName,
+        trialEndDate,
+        billingPortalUrl,
+        locale: target.locale,
+      })
+      if (emailSent) logger.info('✅ Email sent successfully', { email: target.email, venueId })
+      else logger.warn('⚠️ Email failed to send', { email: target.email, venueId })
     }
 
     logger.info('✅ Trial ending notifications sent successfully', { venueId, staffCount: staffMembers.length })

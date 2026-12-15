@@ -717,6 +717,15 @@ describe('Stripe Webhook Service - Critical Tests', () => {
       expect(sinV).toHaveBeenCalledWith(expect.objectContaining({ title: '🚨 Pago rechazado - Plan Avoqado Pro' }))
     })
 
+    // hz:e67a0fbc:D1: a un OWNER/ADMIN dado de baja no le llega el aviso de pago rechazado, como en los planes.
+    it('sólo busca a OWNER/ADMIN activos, con tope', async () => {
+      ;(prisma.staffVenue.findMany as jest.Mock).mockClear()
+      await pagoRechazado('CHATBOT', 'Chatbot')
+      expect(prisma.staffVenue.findMany).toHaveBeenCalledWith(
+        expect.objectContaining({ where: expect.objectContaining({ venueId: 'venue_1', active: true }), take: expect.any(Number) }),
+      )
+    })
+
     it('una función que no es plan nunca cambia de nombre, aunque haya versión', async () => {
       mockVersionQueCobra.mockResolvedValue({
         definition: { FREE: { displayName: 'Gratis' }, PRO: { displayName: 'Plus' }, PREMIUM: { displayName: 'Premium' } },
@@ -1321,7 +1330,9 @@ describe('Stripe Webhook Service - Critical Tests', () => {
       )
     })
 
-    it('regresión: una función suelta sigue por sendTrialEndingEmail, como hoy', async () => {
+    // hz:e67a0fbc:D1: la receta de los planes. Antes salía un correo por cada OWNER/ADMIN al MISMO correo del negocio, más el texto
+    // del aviso por el canal EMAIL a cada persona, y a un ADMIN dado de baja también.
+    it('🔴 función suelta: UN correo al negocio, el aviso sólo en la app y sólo a OWNER/ADMIN activos', async () => {
       givenFeature('ANALYTICS', 'Analytics')
 
       await trialWillEnd(buildSub())
@@ -1329,14 +1340,45 @@ describe('Stripe Webhook Service - Critical Tests', () => {
       expect(retrieve).not.toHaveBeenCalled()
       expect(montoDelSiguienteCobro).not.toHaveBeenCalled()
       expect(emailService.sendPlanRenewalReminderEmail).not.toHaveBeenCalled()
-      expect(emailService.sendTrialEndingEmail).toHaveBeenCalledTimes(2) // uno por OWNER/ADMIN, como hoy
+      expect(emailService.sendTrialEndingEmail).toHaveBeenCalledTimes(1)
       expect(emailService.sendTrialEndingEmail).toHaveBeenCalledWith(
         'negocio@test.com',
         expect.objectContaining({ venueName: 'Test Venue', featureName: 'Analytics', trialEndDate: new Date(TRIAL_END_S * 1000) }),
       )
-      const call = createNotification.mock.calls[0][0]
-      expect(call.message).toContain('Actualiza tu método de pago')
-      expect(call.channels).toEqual(['IN_APP', 'EMAIL'])
+      expect(createNotification).toHaveBeenCalledTimes(2) // el aviso en la app sí es uno por persona
+      for (const [aviso] of createNotification.mock.calls) {
+        expect(aviso.message).toContain('Actualiza tu método de pago')
+        expect(aviso.channels).toEqual(['IN_APP'])
+      }
+      expect(prisma.staffVenue.findMany).toHaveBeenCalledWith(
+        expect.objectContaining({ where: expect.objectContaining({ venueId: 'venue_1', active: true }), take: expect.any(Number) }),
+      )
+    })
+
+    it('función suelta sin correo del negocio ni de un dueño: el aviso en la app sale igual y el correo se omite', async () => {
+      givenFeature('ANALYTICS', 'Analytics')
+      ;(prisma.venue.findUnique as jest.Mock).mockResolvedValue({
+        name: 'Test Venue',
+        email: null,
+        language: 'es',
+        organization: null,
+        staff: [],
+      })
+
+      await trialWillEnd(buildSub())
+
+      expect(createNotification).toHaveBeenCalledTimes(2)
+      expect(emailService.sendTrialEndingEmail).not.toHaveBeenCalled()
+    })
+
+    it('función suelta sin OWNER/ADMIN activos: no hay aviso en la app, pero el correo del negocio sí sale', async () => {
+      givenFeature('ANALYTICS', 'Analytics')
+      ;(prisma.staffVenue.findMany as jest.Mock).mockResolvedValue([])
+
+      await trialWillEnd(buildSub())
+
+      expect(createNotification).not.toHaveBeenCalled()
+      expect(emailService.sendTrialEndingEmail).toHaveBeenCalledTimes(1)
     })
 
     // hz:025bca09:D1: el aviso del PANEL le llega a cada OWNER/ADMIN por su puesto, tenga o no las casillas de facturación. No lleva
