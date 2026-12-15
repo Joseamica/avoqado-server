@@ -36,7 +36,8 @@ function sembrar(rolLocal: StaffRole, activo: boolean, duenoDeLaOrg: boolean, ot
   prismaMock.staffVenue.findFirst.mockReset()
   prismaMock.staffVenue.findFirst.mockResolvedValue(fila as any)
   prismaMock.staffVenue.update.mockResolvedValue(fila as any)
-  prismaMock.venue.findUnique.mockResolvedValue({ organizationId: ORG } as any)
+  // Sucursal sin tope de usuarios: aquí se mide el rango, no el plan (el tope al prender: team.topeAlPrender.test.ts, D15).
+  prismaMock.venue.findUnique.mockResolvedValue({ organizationId: ORG, seatCapExempt: true } as any)
   prismaMock.staffOrganization.findUnique.mockResolvedValue((duenoDeLaOrg ? { role: OrgRole.OWNER, isActive: true } : null) as any)
   prismaMock.staff.findFirst.mockResolvedValue(null) // el miembro no es superadmin
   prismaMock.staffVenue.count.mockResolvedValue(otrosAdmins)
