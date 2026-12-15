@@ -201,6 +201,13 @@ describe('validarReasignacion — cuándo un cobro puede moverse', () => {
       )
     })
 
+    // hz:fa9494ad:D14: el anticipo «Pagado en línea» es de SU reserva; moverlo a otra cuenta la dejaría sin él.
+    it('🔴 rechaza un cobro «Pagado en línea» (tender de sistema RESERVATION_PREPAYMENT)', () => {
+      expect(motivosDe(validarReasignacion(caso, cobro({ tenderSystemKind: 'RESERVATION_PREPAYMENT' }), vecina(), cancelada()))).toEqual(
+        expect.arrayContaining([expect.stringContaining('pagado en línea')]),
+      )
+    })
+
     it('🔴 rechaza si el DESTINO es una cuenta de tarjetas (cargaría tarjetas con un cobro ajeno)', () => {
       expect(motivosDe(validarReasignacion(caso, cobro(), vecina(), cancelada({ items: [renglonDeTarjeta] })))).toEqual(
         expect.arrayContaining([expect.stringContaining('el destino es una venta de tarjetas de regalo')]),

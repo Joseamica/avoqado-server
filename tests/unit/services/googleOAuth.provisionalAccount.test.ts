@@ -226,3 +226,92 @@ describe('loginWithGoogle — cuenta provisional de una invitación', () => {
     })
   })
 })
+
+// ── hz:77148fd2:D2: «Continuar con Google» desde /invite/:token acepta ESA invitación, nunca otra ──
+// La INVITADA abre la de A; el ADMINISTRADOR de A la cancela; ella toca «Continuar con Google» en la pestaña abierta.
+// Antes el servidor aceptaba la ÚNICA viva de su correo: la de B. Ahora la pantalla manda el código de la que abrió.
+describe('loginWithGoogle — la invitación que la persona abrió (hz:77148fd2:D2)', () => {
+  it('🔴 con el código de la invitación, sólo busca y acepta ésa', async () => {
+    staffFindUnique.mockResolvedValueOnce(provisional()).mockResolvedValueOnce(aceptada())
+    invitationFindMany.mockResolvedValueOnce([{ token: 'tok-a', requirePin: false }])
+
+    const result = await loginWithGoogle('id-token', false, undefined, undefined, 'tok-a')
+
+    expect(invitationFindMany).toHaveBeenCalledWith(
+      expect.objectContaining({ where: expect.objectContaining({ email: 'rafael@playtelecom.com', token: 'tok-a' }) }),
+    )
+    expect(acceptInvitation).toHaveBeenCalledWith('tok-a', {})
+    expect(result.isNewUser).toBe(true)
+  })
+
+  it('🔴 si la que abrió ya no está viva (cancelada o vencida), no acepta la de otro negocio: «no válida»', async () => {
+    // La búsqueda por su código no encuentra nada (la de B sigue viva, pero no es la que abrió).
+    staffFindUnique.mockResolvedValueOnce(provisional()).mockResolvedValueOnce(provisional())
+    invitationFindMany.mockResolvedValueOnce([])
+
+    await expect(loginWithGoogle('id-token', false, undefined, undefined, 'tok-a')).rejects.toMatchObject({
+      statusCode: 403,
+      code: 'INVITACION_NO_VALIDA',
+    })
+    expect(acceptInvitation).not.toHaveBeenCalled()
+    expect(staffUpdate).not.toHaveBeenCalled()
+  })
+
+  it('si otro clic ya aceptó la misma invitación, entra con lo que dejó', async () => {
+    staffFindUnique.mockResolvedValueOnce(provisional()).mockResolvedValueOnce(aceptada())
+    invitationFindMany.mockResolvedValueOnce([])
+    invitationFindFirst.mockResolvedValueOnce({ id: 'inv-a' }) // A quedó ACCEPTED por esta misma cuenta
+
+    const result = await loginWithGoogle('id-token', false, undefined, undefined, 'tok-a')
+
+    expect(acceptInvitation).not.toHaveBeenCalled()
+    expect(result.accessToken).toBe('access-token')
+  })
+
+  it('🔴 si la cuenta se activó aceptando OTRA invitación (B), la vuelta de A no entra como si fuera A (Codex r2 #3)', async () => {
+    staffFindUnique.mockResolvedValueOnce(provisional()).mockResolvedValueOnce(aceptada())
+    invitationFindMany.mockResolvedValueOnce([])
+    invitationFindFirst.mockResolvedValueOnce(null) // A no está aceptada por ella
+
+    await expect(loginWithGoogle('id-token', false, undefined, undefined, 'tok-a')).rejects.toMatchObject({
+      code: 'INVITACION_NO_VALIDA',
+    })
+    expect(invitationFindFirst).toHaveBeenCalledWith(
+      expect.objectContaining({
+        where: expect.objectContaining({ token: 'tok-a', status: InvitationStatus.ACCEPTED, acceptedById: 'staff-rafa' }),
+      }),
+    )
+  })
+
+  it('🔴 si aceptar A falla y la cuenta ya se activó por B, la vuelta de A no entra (Codex r3 #2)', async () => {
+    staffFindUnique.mockResolvedValueOnce(provisional()).mockResolvedValueOnce(aceptada())
+    invitationFindMany.mockResolvedValueOnce([{ token: 'tok-a', requirePin: false }])
+    acceptInvitation.mockRejectedValueOnce(new Error('La invitación ya no está disponible'))
+    invitationFindFirst.mockResolvedValueOnce(null) // A no quedó aceptada por ella
+
+    await expect(loginWithGoogle('id-token', false, undefined, undefined, 'tok-a')).rejects.toMatchObject({
+      code: 'INVITACION_NO_VALIDA',
+    })
+  })
+
+  it('si aceptar A falla porque otro clic ya la aceptó, entra con lo que dejó', async () => {
+    staffFindUnique.mockResolvedValueOnce(provisional()).mockResolvedValueOnce(aceptada())
+    invitationFindMany.mockResolvedValueOnce([{ token: 'tok-a', requirePin: false }])
+    acceptInvitation.mockRejectedValueOnce(new Error('La invitación ya no está disponible'))
+    invitationFindFirst.mockResolvedValueOnce({ id: 'inv-a' })
+
+    const result = await loginWithGoogle('id-token', false, undefined, undefined, 'tok-a')
+    expect(result.accessToken).toBe('access-token')
+  })
+
+  it('🔴 sin cuenta todavía: con el código busca sólo esa invitación y, si ya no está, no crea nada', async () => {
+    staffFindUnique.mockResolvedValueOnce(null)
+    invitationFindFirst.mockResolvedValueOnce(null)
+
+    await expect(loginWithGoogle('id-token', false, undefined, undefined, 'tok-a')).rejects.toMatchObject({
+      statusCode: 403,
+      code: 'INVITACION_NO_VALIDA',
+    })
+    expect(invitationFindFirst).toHaveBeenCalledWith(expect.objectContaining({ where: expect.objectContaining({ token: 'tok-a' }) }))
+  })
+})

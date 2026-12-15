@@ -15,6 +15,7 @@ import { cajaDelCobroDeLaPeticion, prepararCajaDelCobro } from '../shared/cajaDe
 import { cajaDelPago } from '../shared/cajaDelAparato'
 import { decidirDestinoDelReembolso, errorDeNoAdmitido, esTenderDeSaldo, type PermisoDeReembolso } from '../shared/destinoDelReembolso'
 import { isExchangeCreditTenderKind } from '../exchanges/exchangePredicates'
+import { isReservationPrepaymentTenderKind } from '../reservation/reservationPrepaymentPredicates'
 import {
   ORDER_LOCK_WAIT_BUDGET,
   claimShiftForRefund,
@@ -525,6 +526,8 @@ export async function recordRefund(
     medio: undefined,
     esCreditoDeCambio: isExchangeCreditTenderKind(originalPayment.tenderType?.systemKind),
     esSaldo: esTenderDeSaldo(originalPayment.tenderType?.systemKind),
+    // hz:fa9494ad:D14: el anticipo de una reserva pagado en línea no se devuelve en la terminal (ningún SDK movió ese dinero).
+    esPagadoEnLinea: isReservationPrepaymentTenderKind(originalPayment.tenderType?.systemKind),
   })
   if (!destino.admitido) throw errorDeNoAdmitido(destino)
 

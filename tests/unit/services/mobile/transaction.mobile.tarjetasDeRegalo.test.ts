@@ -45,12 +45,14 @@ describe('getTransactionDetail · tarjeta de regalo', () => {
     prismaMock.payment.findFirst.mockResolvedValue(cobro())
     const detalle = await getTransactionDetail('venue_1', 'pay_gc')
     expect(detalle).toMatchObject({ canChooseRefundMethod: false, refundToGiftCardBalance: true })
+    // hz:d97109a2:D1: el detalle de «Ventas» dice «Tarjeta de regalo», no «Otro» (la misma marca que ya manda la lista).
+    expect(detalle).toMatchObject({ esSaldoDeTarjeta: true })
   })
 
   it('regresión: un vale (tender propio) sí deja escoger y no es saldo de regalo', async () => {
     prismaMock.payment.findFirst.mockResolvedValue(cobro({ tenderType: { systemKind: null }, tenderSatFormaPago: '99' }))
     const detalle = await getTransactionDetail('venue_1', 'pay_gc')
-    expect(detalle).toMatchObject({ canChooseRefundMethod: true, refundToGiftCardBalance: false })
+    expect(detalle).toMatchObject({ canChooseRefundMethod: true, refundToGiftCardBalance: false, esSaldoDeTarjeta: false })
   })
 
   it('🔴 la devolución a saldo a favor no ofrece «Devolver con» (S8b; lo de saldo a favor sólo regresa a saldo a favor)', async () => {

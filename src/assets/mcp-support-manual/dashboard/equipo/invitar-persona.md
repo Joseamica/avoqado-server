@@ -8,7 +8,7 @@ requiredPermissions:
   - teams:read
   - teams:invite
 sourceRepo: avoqado-web-dashboard
-sourceRef: 8dcd0511379bd05c347c539a9fe284de57ac590e
+sourceRef: fc7ad7c84b91b22b4549d21a4786d3f3be045c83
 keywords:
   - invitar empleado
   - agregar mesero
@@ -46,5 +46,5 @@ El menú ahora se llama *RH* (antes *Equipo*). Necesitas permiso para ver el equ
 - Si reinvitas a alguien que ya estaba en el equipo y elige un PIN nuevo al aceptar, ése es el que sirve en la sucursal desde la que invitaste. En lo demás, donde su acceso sigue activo conserva su PIN; donde estaba inactivo (dado de baja o suspendido por el límite del plan), vuelve sin PIN.
 - Con correo, «Invitación enviada» quiere decir que la invitación quedó creada: el panel no confirma que el correo haya llegado.
 - Si ya hay una invitación pendiente para ese correo, el panel ofrece volver a enviarla.
-- Si no ves el rol *Propietario* ni *Dar acceso a todos los establecimientos*, el formulario dice «Para invitar a otro Propietario o dar acceso a todos los establecimientos, pídeselo al dueño de la organización.»: sólo el dueño de la organización puede darlos, desde su propio panel.
+- Si no ves el rol *Propietario* ni *Dar acceso a todas las sucursales*, el formulario dice «Para invitar a otro Propietario o dar acceso a todas las sucursales, pídeselo al dueño del negocio.»: sólo el dueño de la organización puede darlos, desde su propio panel.
 - Si sale «Error», el aviso trae la razón; si no la trae, dice «Error al enviar la invitación».
