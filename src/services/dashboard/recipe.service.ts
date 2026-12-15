@@ -7,7 +7,10 @@ import { logAction } from './activity-log.service'
 import { areUnitsCompatible } from '../../utils/unitConversion'
 import {
   calculateRecipeCostV1,
+  CANTIDAD_MUY_GRANDE,
   describeRecipeCostErrorV1,
+  fitsQuantityColumnV1,
+  fitsRecipeCostColumnV1,
   MIN_STORABLE_RECIPE_QUANTITY,
   RecipeCostCalculationError,
   storesAsNonzeroRecipeQuantityV1,
@@ -25,7 +28,20 @@ function calculateRecipeCostForMutationV1(
   describedLines: readonly RecipeCostLineDescriptionV1[] = [],
 ) {
   try {
-    return calculateRecipeCostV1(input)
+    const calculated = calculateRecipeCostV1(input)
+    // Una cantidad que cabe por un insumo caro puede dar un costo que no cabe en su columna, y la base contestaba un 500 (hz:090f52b0:D2).
+    const linea = calculated.lines.find(line => !fitsRecipeCostColumnV1(line.costPerServing))
+    if (linea || !fitsRecipeCostColumnV1(calculated.costPerPortion)) {
+      const ingrediente = linea && describedLines.find(line => line.id === linea.id)?.ingredientName
+      const sujeto = ingrediente ? `de "${ingrediente}" en la receta` : 'de la receta'
+      throw new AppError(
+        `El costo ${sujeto} no cabe: el máximo es $999,999.99 por porción. Revisa la cantidad o la unidad.`,
+        400,
+        true,
+        'RECIPE_COST_TOO_LARGE',
+      )
+    }
+    return calculated
   } catch (error) {
     // WHY: Invalid historical graph data is actionable 422 state, never an
     // unexpected 500 leaking calculator internals from a mutation endpoint.
@@ -48,8 +64,11 @@ function calculateRecipeCostForMutationV1(
  */
 function assertRecipeLineQuantitiesAreStorable(lines: ReadonlyArray<{ quantity: number; ingredientName?: string }>): void {
   for (const line of lines) {
-    if (storesAsNonzeroRecipeQuantityV1(line.quantity)) continue
     const subject = line.ingredientName ? `de "${line.ingredientName}" ` : ''
+    if (!fitsQuantityColumnV1(line.quantity)) {
+      throw new AppError(`La cantidad ${subject}${CANTIDAD_MUY_GRANDE}.`, 400, true, 'RECIPE_QUANTITY_TOO_LARGE') // hz:090f52b0:D2
+    }
+    if (storesAsNonzeroRecipeQuantityV1(line.quantity)) continue
     throw new AppError(
       `La cantidad ${subject}es demasiado pequeña: se guarda con 3 decimales, así que debe ser al menos ${MIN_STORABLE_RECIPE_QUANTITY}.`,
       400,

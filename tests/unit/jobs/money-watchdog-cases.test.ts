@@ -13,6 +13,8 @@ import { LEGACY_INVENTORY_NOTICE } from '@/jobs/money-integrity-watchdog-legacy'
 import { LIMITE_DE_DEPOSITOS_RECHAZADOS_MS } from '@/services/moneyCases/depositosRechazados'
 import { lockExistingOrderForPayment } from '@/services/shared/paymentShiftClaim'
 import { recalcularCasoDelPaqueteEnTx } from '@/services/creditPacks/paqueteEnElFolio'
+import { LIMITE_DE_ANTICIPOS_SIN_APLICAR_MS } from '@/services/moneyCases/anticiposSinAplicar'
+import { ALIVE_ORDER_EXCLUDED_STATUSES } from '@/services/reservation/createOrderFromReservation'
 
 jest.mock('@/utils/prismaClient', () => {
   const db: Record<string, unknown> = {
@@ -56,6 +58,7 @@ const FUENTES_EN_CERO = {
   blumonHuerfanos: 0,
   depositosRechazados: 0,
   cobrosEnSucursalSinVentas: 0,
+  anticiposSinAplicar: 0,
 }
 const error = logger.error as jest.Mock
 const NOW = new Date('2026-12-09T18:17:00Z')
@@ -141,6 +144,7 @@ function responder(r: {
   sucursal?: unknown
   paquetes?: unknown
   escaladoDelPaquete?: unknown
+  anticipos?: unknown
 }) {
   const valor = (v: unknown) => (v instanceof Error ? Promise.reject(v) : Promise.resolve(v ?? []))
   db.$queryRawUnsafe.mockImplementation((sql: string, ...params: unknown[]) => {
@@ -149,6 +153,7 @@ function responder(r: {
     if (sql.includes('SET "escalatedAt"') && sql.includes('RETURNING')) return valor(r.escaladoDelPaquete)
     if (sql.includes('FOR UPDATE OF m SKIP LOCKED')) return valor(r.vencidos)
     if (sql.includes("'sucursal-sin-ventas:'")) return valor(r.sucursal)
+    if (sql.includes('JOIN "Reservation" res')) return valor(r.anticipos)
     if (sql.includes('FROM "ActivityLog" a'))
       return valor(params.includes('TERMINAL_PAYMENT_LATE_APPROVAL_AFTER_WINDOW') ? r.aprobados : r.tardias)
     if (sql.includes('FROM "ProviderEventLog" e') && sql.includes('errorReason')) return valor(r.huerfanos)
@@ -160,7 +165,10 @@ function responder(r: {
     if (sql.includes('= ANY($2::text[])')) return valor(r.abiertos)
     // El último cobro vigente de cada orden, releído bajo el candado. Por omisión, el mismo que vio la foto ('p1').
     if (sql.includes('unnest($1::text[])'))
-      return valor(r.cobros ?? (params[0] as string[]).map(order_id => ({ order_id, ultimo_cobro: 'p1', reembolsada: false })))
+      return valor(
+        r.cobros ??
+          (params[0] as string[]).map(order_id => ({ order_id, ultimo_cobro: 'p1', reembolsada: false, sobrepago: 'exceso=50.00' })),
+      )
     return Promise.reject(new Error(`consulta inesperada: ${sql.slice(0, 60)}`))
   })
 }
@@ -196,7 +204,12 @@ describe('abrirCasosPorDetectores', () => {
   })
 
   it('splits new findings (insert) from open cases (update) and sends the evidence', async () => {
-    responder({})
+    responder({
+      cobros: [
+        { order_id: 'orden-nuevo', ultimo_cobro: 'p1', reembolsada: false, sobrepago: 'exceso=50.00' },
+        { order_id: 'orden-viejo', ultimo_cobro: 'p2', reembolsada: false, sobrepago: 'exceso=50.00' },
+      ],
+    })
     db.moneyAnomaly.createMany.mockResolvedValue({ count: 1 })
     db.$executeRawUnsafe.mockResolvedValue(1)
 
@@ -251,8 +264,8 @@ describe('abrirCasosPorDetectores', () => {
   it('a new finding whose order has a newer payment than the snapshot is not inserted (stale evidence)', async () => {
     responder({
       cobros: [
-        { order_id: 'orden-viejo', ultimo_cobro: 'p2' },
-        { order_id: 'orden-vigente', ultimo_cobro: 'p1' },
+        { order_id: 'orden-viejo', ultimo_cobro: 'p2', sobrepago: 'exceso=50.00' },
+        { order_id: 'orden-vigente', ultimo_cobro: 'p1', sobrepago: 'exceso=50.00' },
       ],
     })
     db.moneyAnomaly.createMany.mockResolvedValue({ count: 1 })
@@ -267,30 +280,58 @@ describe('abrirCasosPorDetectores', () => {
     expect(relectura).toContain(`p.status = 'COMPLETED' AND p.type <> 'REFUND'`)
   })
 
-  it('a new finding whose order now has a REFUND is not inserted (the watchdog excludes refunded orders)', async () => {
-    responder({
-      cobros: [
-        { order_id: 'orden-reembolsada', ultimo_cobro: 'p1', reembolsada: true },
-        { order_id: 'orden-vigente', ultimo_cobro: 'p1', reembolsada: false },
-      ],
-    })
-    db.moneyAnomaly.createMany.mockResolvedValue({ count: 1 })
+  // Codex c-r14 #2: un «Cobro de más» abierto no se pone al día con una foto vieja; un caso abierto de otra regla, como siempre.
+  it('an open overpayment is not updated when its account changed since the snapshot; other rules still are', async () => {
+    responder({ cobros: [{ order_id: 'orden-viejo', ultimo_cobro: 'p1', reembolsada: false, sobrepago: 'exceso=10.00' }] })
+    db.$executeRawUnsafe.mockResolvedValue(1)
+    const abierto = (id: string) => ({ caso_abierto: id, llave_abierta: 'vigilante:x:p0', monto_abierto: '40.00' })
 
-    await casos.abrirCasosPorDetectores([candidato('reembolsada'), candidato('vigente')])
-
-    expect(db.moneyAnomaly.createMany.mock.calls[0][0].data.map((d: { stripeEventId: string }) => d.stripeEventId)).toEqual([
-      'vigilante:orden-vigente:p1',
+    await casos.abrirCasosPorDetectores([
+      candidato('viejo', abierto('m1')),
+      candidato('negativo', { ...abierto('m2'), check: 'TOTAL NEGATIVO', category: 'WATCHDOG_NEGATIVE_TOTAL' }),
     ])
-    expect(consultas().find(sql => sql.includes('unnest($1::text[])'))).toContain(`r.type = 'REFUND'`)
+
+    const [, json] = db.$executeRawUnsafe.mock.calls.find(([s]) => String(s).includes('jsonb_to_recordset'))!
+    expect(JSON.parse(json).map((x: { id: string }) => x.id)).toEqual(['m2'])
   })
 
-  // Codex r6: el vigilante sólo deja fuera las órdenes con devolución en SOBREPAGO y PROPINA NO CUADRA. Las demás reglas siguen
-  // valiendo con una devolución parcial (p. ej. la venta sin vale de inventario): su caso SÍ se abre.
-  it('a REFUND only makes the snapshot stale for SOBREPAGO and PROPINA NO CUADRA; other rules still open', async () => {
+  // hz:80ad6cb1:D2 (founder 14-dic «A»): SOBREPAGO ya mira las cuentas con devolución. Bajo el candado vuelve a sacar su cuenta: si ya es
+  // otra (un cobro movido, una devolución que reabre), la foto no vale; una cuenta con REFUND y los mismos números sí se escribe.
+  it('an overpayment whose account changed since the snapshot is not inserted; a REFUND alone does not stop it', async () => {
     responder({
-      cobros: ['sobrepago', 'propina', 'sin-vale'].map(n => ({ order_id: `orden-${n}`, ultimo_cobro: 'p1', reembolsada: true })),
+      cobros: [
+        { order_id: 'orden-reabierta', ultimo_cobro: 'p1', reembolsada: true, sobrepago: 'exceso=10.00' },
+        { order_id: 'orden-devuelta', ultimo_cobro: 'p1', reembolsada: true, sobrepago: 'exceso=50.00' },
+        { order_id: 'orden-vigente', ultimo_cobro: 'p1', reembolsada: false, sobrepago: 'exceso=50.00' },
+      ],
     })
-    db.moneyAnomaly.createMany.mockResolvedValue({ count: 1 })
+    db.moneyAnomaly.createMany.mockResolvedValue({ count: 2 })
+
+    await casos.abrirCasosPorDetectores([candidato('reabierta'), candidato('devuelta'), candidato('vigente')])
+
+    expect(db.moneyAnomaly.createMany.mock.calls[0][0].data.map((d: { stripeEventId: string }) => d.stripeEventId)).toEqual([
+      'vigilante:orden-devuelta:p1',
+      'vigilante:orden-vigente:p1',
+    ])
+    const relectura = consultas().find(sql => sql.includes('unnest($1::text[])'))!
+    expect(relectura).toContain(`r.type = 'REFUND'`)
+    // La misma cuenta que la regla: si contaran distinto, la relectura frenaría una foto vigente.
+    expect(relectura).toContain(casos.cuentaDelSobrepagoSql('ord'))
+  })
+
+  // Codex r6: con una devolución, sólo PROPINA NO CUADRA queda fuera (su propina descuadra por diseño). SOBREPAGO (desde «A») y las
+  // demás reglas siguen valiendo con una devolución parcial: su caso SÍ se abre.
+  it('a REFUND only makes the snapshot stale for PROPINA NO CUADRA; SOBREPAGO and other rules still open', async () => {
+    responder({
+      cobros: ['sobrepago', 'propina', 'sin-vale'].map(n => ({
+        order_id: `orden-${n}`,
+        ultimo_cobro: 'p1',
+        reembolsada: true,
+        // Sólo SOBREPAGO mira su cuenta: en las demás reglas su cambio no frena el caso (Codex c-r13 #3).
+        sobrepago: n === 'sobrepago' ? 'exceso=50.00' : 'otra cuenta',
+      })),
+    })
+    db.moneyAnomaly.createMany.mockResolvedValue({ count: 2 })
 
     await casos.abrirCasosPorDetectores([
       candidato('sobrepago'),
@@ -299,6 +340,7 @@ describe('abrirCasosPorDetectores', () => {
     ])
 
     expect(db.moneyAnomaly.createMany.mock.calls[0][0].data.map((d: { stripeEventId: string }) => d.stripeEventId)).toEqual([
+      'vigilante:orden-sobrepago:p1',
       'vigilante:orden-sin-vale:p1',
     ])
   })
@@ -568,6 +610,7 @@ describe('detector de tarjetas tardías (hz:cf0cb7d8:D2)', () => {
       blumonHuerfanos: 0,
       depositosRechazados: 0,
       cobrosEnSucursalSinVentas: 0,
+      anticiposSinAplicar: 0,
     })
     expect(error).toHaveBeenCalledWith('❌ [Casos de dinero] tarjetas tardías', expect.objectContaining({ error: 'bitácora lenta' }))
     expect(escalo()).toBe(true)
@@ -674,6 +717,121 @@ describe('detector de tarjetas tardías (hz:cf0cb7d8:D2)', () => {
     expect(sql).toMatch(/LIMIT 500/)
     const params = db.$queryRawUnsafe.mock.calls.find(([q]) => String(q).includes("'sucursal-sin-ventas:'"))?.slice(1)
     expect(params).toEqual([30, 'CAPTURED_PAYMENT_IN_SALES_DISABLED_VENUE', 'CAPTURED_PAYMENT_IN_SALES_DISABLED_VENUE'])
+  })
+
+  // hz:fa9494ad:D14: una cuenta viva de una reserva con anticipo pagado que no lo trae aplicado abre su caso (línea 2).
+  const anticipo = (extra: Record<string, unknown> = {}) => ({
+    order_id: 'ord-1',
+    venue_id: 'venue',
+    folio: 'ORD-000000000123',
+    estado: 'COMPLETED',
+    total: '400.00',
+    pagado: '400.00',
+    cuenta_abierta: new Date('2026-12-14T18:00:00Z'),
+    reservation_id: 'res-1',
+    codigo: 'RES-1',
+    deposito: '150.00',
+    deposito_pagado: new Date('2026-12-14T18:30:00Z'),
+    monto: '150.00',
+    deshecha: false,
+    ...extra,
+  })
+  const casoDeAnticipo = () =>
+    db.moneyAnomaly.createMany.mock.calls.find(([a]) => a.data[0]?.category === 'RESERVATION_PREPAYMENT_NOT_APPLIED')?.[0]
+
+  it('una cuenta que nació antes de pagarse el anticipo ⇒ abre su caso por cuenta, con la reserva, el monto por aplicar y la causa', async () => {
+    responder({ anticipos: [anticipo()] })
+    db.moneyAnomaly.createMany.mockResolvedValue({ count: 1 })
+
+    const r = await casos.abrirCasosPorDetectores([])
+
+    expect(r.anticiposSinAplicar).toBe(1)
+    expect(casoDeAnticipo()).toEqual({
+      data: [
+        expect.objectContaining({
+          stripeEventId: 'anticipo-sin-aplicar:ord-1',
+          reservationId: 'res-1',
+          venueId: 'venue',
+          amount: '150.00',
+          expectedState: expect.objectContaining({
+            orderId: 'ord-1',
+            orderNumber: 'ORD-000000000123',
+            reservationId: 'res-1',
+            confirmationCode: 'RES-1',
+            anticipoAplicado: '150.00',
+            motivo: expect.stringContaining('devuélvele'),
+          }),
+          observedState: expect.objectContaining({
+            folio: 'ORD-000000000123',
+            total: '400.00',
+            deposito: '150.00',
+            pagadoEnCaja: '400.00',
+            anticipoAplicado: '0.00',
+            cuentaAbierta: '2026-12-14T18:00:00.000Z',
+            depositoPagado: '2026-12-14T18:30:00.000Z',
+            causa: expect.stringContaining('después de abrir la cuenta'),
+          }),
+        }),
+      ],
+      skipDuplicates: true,
+    })
+  })
+
+  it('el pago quedó sellado minutos ANTES de la cuenta (la holgura) ⇒ la causa dice lo que se ve, sin afirmar que se pagó después (c3 #2)', async () => {
+    responder({ anticipos: [anticipo({ deposito_pagado: new Date('2026-12-14T17:50:00Z') })] })
+    db.moneyAnomaly.createMany.mockResolvedValue({ count: 1 })
+
+    await casos.abrirCasosPorDetectores([])
+
+    const { observedState } = casoDeAnticipo()!.data[0]
+    expect(observedState.causa).toContain('minutos antes de nacer la cuenta')
+    expect(observedState.causa).not.toContain('después de abrir la cuenta')
+  })
+
+  it('una cuenta a la que se le deshizo el anticipo y volvió a abrirse ⇒ su causa lo dice', async () => {
+    responder({ anticipos: [anticipo({ deshecha: true, deposito_pagado: new Date('2026-12-10T12:00:00Z') })] })
+    db.moneyAnomaly.createMany.mockResolvedValue({ count: 1 })
+
+    await casos.abrirCasosPorDetectores([])
+
+    const { observedState } = casoDeAnticipo()!.data[0]
+    expect(observedState.causa).toContain('Se deshizo la llegada')
+    expect(observedState.causa).not.toContain('después de abrir la cuenta')
+  })
+
+  it('el de anticipos va al final, en su transacción con tope; si falla, se reporta y no borra lo demás', async () => {
+    responder({ anticipos: new Error('reservas lentas') })
+    await expect(casos.abrirCasosPorDetectores([])).resolves.toEqual({
+      vigilante: 0,
+      ...FUENTES_EN_CERO,
+      anticiposSinAplicar: undefined,
+    })
+    expect(error).toHaveBeenCalledWith('❌ [Casos de dinero] anticipos sin aplicar', expect.objectContaining({ error: 'reservas lentas' }))
+    const orden = consultas()
+    expect(orden.findIndex(q => q.includes("'sucursal-sin-ventas:'"))).toBeLessThan(
+      orden.findIndex(q => q.includes('JOIN "Reservation" res')),
+    )
+    expect(db.$executeRawUnsafe).toHaveBeenCalledWith(`SET LOCAL statement_timeout = ${LIMITE_DE_ANTICIPOS_SIN_APLICAR_MS}`)
+  })
+
+  it('la consulta: cuenta viva (la misma lista de la llegada), anticipo por aplicar de la misma sucursal, sin anticipo neto, una de las dos causas, ventana y tope', async () => {
+    responder({})
+    await casos.abrirCasosPorDetectores([])
+    const sql = consultas().find(q => q.includes('JOIN "Reservation" res')) ?? ''
+    expect(sql).toContain(`"Order"."status" NOT IN (${ALIVE_ORDER_EXCLUDED_STATUSES.map(s => `'${s}'`).join(', ')})`)
+    expect(sql).toContain('"Order"."reservationId" IS NOT NULL')
+    expect(sql).toContain('res."venueId" = "Order"."venueId"')
+    expect(sql).toContain(`res."depositStatus" = 'PAID' AND res."refundStatus" IS NULL AND res."depositAmount" > 0`)
+    // Sin «Pagado en línea» vivo: la misma suma neta que el Resumen de ventas.
+    expect(sql).toContain('rp_t."systemKind" = \'RESERVATION_PREPAYMENT\'')
+    expect(sql).toContain('COALESCE(anticipo.aplicado, 0) = 0')
+    // (a) pagado después de nacer la cuenta, o (b) con el reverso del deshacer.
+    expect(sql).toContain('res."depositPaidAt" > "Order"."createdAt"')
+    expect(sql).toContain('u."idempotencyKey" = $2 || "Order".id')
+    expect(sql).toContain('make_interval(days => $1::int)')
+    expect(sql).toMatch(/LIMIT 500/)
+    const params = db.$queryRawUnsafe.mock.calls.find(([q]) => String(q).includes('JOIN "Reservation" res'))?.slice(1)
+    expect(params).toEqual([30, 'resdep-undo:', 'anticipo-sin-aplicar:', 'RESERVATION_PREPAYMENT_NOT_APPLIED'])
   })
 
   it('otra corrida trae el candado ⇒ tampoco corre este detector', async () => {

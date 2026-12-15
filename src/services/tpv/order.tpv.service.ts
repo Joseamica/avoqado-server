@@ -67,6 +67,8 @@ import {
   porcentajeEnCentavos,
 } from '../shared/repartoDescuento'
 import { conMarcaDeVales } from '../shared/cuentaConVales'
+import { tarjetaDeLaCuenta, type TarjetaDeLaCuenta } from './tarjetaDeLaCuenta'
+import { origenesDeRondaTardia } from './table.tpv.service'
 import {
   conservarDescuentoHistorico,
   filasDeLaOrden,
@@ -384,7 +386,7 @@ export async function getOrder(
       // relation names, same field selection) — additive only, no existing
       // field removed or renamed.
       // D15: también el reparto, sólo para decir qué fila quedó fija al cobrar vales (`congeladoPorVales`); no viaja.
-      orderDiscounts: { select: { ...SELECT_DESCUENTO_DE_LA_CUENTA, reparto: true } },
+      orderDiscounts: { select: { ...SELECT_DESCUENTO_DE_LA_CUENTA, reparto: true, createdAt: true } },
       serviceCharges: true,
     },
   })
@@ -450,6 +452,48 @@ export async function getOrder(
     tableName, // 🆕 Add computed tableName for Android MenuScreen title
     lastSplitType, // 🆕 For split type restriction in Android UI
     paidItemIds, // 🆕 For SplitByProduct screen to show paid items as disabled
+    tarjeta: await conOrigenes(tarjetaParaLaTerminal(order), venueId, order),
+  }
+}
+
+/**
+ * hz:80ad6cb1:D2 (Codex c-plan-b #1, c-r4 #5 y #6): la tarjeta dice de qué cuentas nació esta cuenta aparte y qué aparato la abrió,
+ * aunque a la TPV todavía no le llegue el acuse de la ronda. Si buscarlas falla, la cuenta se lee igual (las apps que no usan el campo
+ * no se enteran) con `origenesIncompletos: true`: la TPV no cobra con tarjeta lo que no pudo confirmar (un campo aparte, para que
+ * una TPV nueva contra un SERVIDOR viejo, que no manda ninguno de los dos, siga cobrando). Sin tarjeta (no se pudo armar), nada.
+ */
+async function conOrigenes(
+  tarjeta: TarjetaDeLaCuenta | null,
+  venueId: string,
+  cuenta: { id: string; rondaTardiaDeId?: string | null; rondaTardiaAparato?: string | null },
+): Promise<TarjetaDeLaCuenta | null> {
+  if (!tarjeta) return null
+  try {
+    const { origenes, aparato } = await origenesDeRondaTardia(prisma, venueId, cuenta)
+    return { ...tarjeta, origenes, aparatoDeOrigen: aparato }
+  } catch (error) {
+    logger.warn(`⚠️ [GET ORDER] No se pudieron leer las cuentas de origen de ${cuenta.id}; la tarjeta va sin ellas`, { error })
+    return { ...tarjeta, origenes: null, aparatoDeOrigen: null, origenesIncompletos: true }
+  }
+}
+
+/**
+ * hz:80ad6cb1:D2 (paso B): la tarjeta de la cuenta para Mesas de la TPV (campo nuevo y opcional: las versiones viejas lo ignoran).
+ * Es sólo para pintar: si algo falla, `null` y la TPV enseña la de antes; nunca tumba la lectura con la que se cobra.
+ */
+function tarjetaParaLaTerminal(
+  order: Parameters<typeof tarjetaDeLaCuenta>[0] & {
+    id: string
+    orderDiscounts: Parameters<typeof tarjetaDeLaCuenta>[1]
+    serviceCharges: Parameters<typeof tarjetaDeLaCuenta>[2]
+    payments: Parameters<typeof tarjetaDeLaCuenta>[3]
+  },
+): TarjetaDeLaCuenta | null {
+  try {
+    return tarjetaDeLaCuenta(order, order.orderDiscounts, order.serviceCharges, order.payments)
+  } catch (error) {
+    logger.error('[GET ORDER] No se pudo armar la tarjeta de la cuenta', { orderId: order.id, error })
+    return null
   }
 }
 

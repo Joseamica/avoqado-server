@@ -45,6 +45,16 @@ import { withDeadlockRetry, type TxConReintento } from '@/utils/serializableRetr
  * Aquí empieza por lo que el panel necesita saber; los botones releen todo bajo el candado de la cuenta.
  */
 
+/** Todo lo que pregunta la puerta: la ruta los lee juntos, con una sola lectura del puesto (`permisosEnElVenue`). */
+export const PERMISOS_DEL_FOLIO = [
+  'payments:read',
+  'creditPacks:read',
+  'creditPacks:delete',
+  'payments:refund',
+  'payments:refund-to-cash',
+] as const
+export type PermisoDelFolio = (typeof PERMISOS_DEL_FOLIO)[number]
+
 /** Lo que se guarda en `CreditPackPurchase.refundDecision` al devolver o retirar el paquete. Nunca sale crudo en una respuesta. */
 export interface DecisionDelPaquete {
   origen: 'PUERTA' | 'RETIRAR' | 'POR_FUERA'
@@ -273,7 +283,7 @@ function sugeridoDe(totalCents: number, c: Compra): number | null {
 export async function estadoDelPaqueteEnElFolio(p: {
   venueId: string
   orderId: string
-  puede: (permiso: string) => boolean
+  puede: (permiso: PermisoDelFolio) => boolean
 }): Promise<EstadoDelPaqueteEnElFolio> {
   const cuenta = { venueId: p.venueId, orderId: p.orderId }
   const leeCobros = p.puede('payments:read')
@@ -685,7 +695,7 @@ const destinoNoAdmitido = (mensaje: string, dondeIr: DondeIr[]) =>
 export async function devolverPaquete(
   p: Renglon & {
     staffId: string
-    puede: (permiso: string) => boolean
+    puede: (permiso: PermisoDelFolio) => boolean
     idempotencyKey: string
     paymentId: string
     amountCents: number
@@ -771,7 +781,13 @@ const MOTIVO_DE_LA_ENTREGA: Record<ResultadoDelCaso['resultado'], string> = {
   ABSORBIDO: 'Entregado: el negocio absorbió el faltante',
   YA_TIENE_DINERO: 'Entregado: el folio ya no tiene faltante',
 }
-type DecisionEnElFolio = { venueId: string; orderId: string; staffId: string; puede: (permiso: string) => boolean; idempotencyKey: string }
+type DecisionEnElFolio = {
+  venueId: string
+  orderId: string
+  staffId: string
+  puede: (permiso: PermisoDelFolio) => boolean
+  idempotencyKey: string
+}
 
 /**
  * Lo común de «Retirar el paquete» y «El negocio absorbe» (diseño §4.2): una transacción que no mueve dinero, con la cuenta bloqueada todo el

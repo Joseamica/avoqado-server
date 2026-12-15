@@ -25,7 +25,10 @@ jest.mock('@/utils/prismaClient', () => ({
   default: {
     order: {
       findUnique: jest.fn(),
+      findFirst: jest.fn(),
     },
+    // hz:80ad6cb1:D2 (Codex c-r5 #7): los orígenes de una cuenta aparte salen de UNA consulta recursiva.
+    $queryRaw: jest.fn(),
     // Pedidos en línea fase 2: la lectura de la TPV pregunta si la cuenta es un pedido con tarjeta; aquí no lo es.
     onlineOrder: { findFirst: jest.fn().mockResolvedValue(null) },
   },
@@ -102,7 +105,8 @@ describe('order.tpv.service.getOrder — itemized check breakdown', () => {
       expect.objectContaining({
         include: expect.objectContaining({
           // D15: también el reparto, para decir qué fila quedó fija al cobrar vales (no viaja en la respuesta).
-          orderDiscounts: { select: { ...SELECT_DESCUENTO_DE_LA_CUENTA, reparto: true } },
+          // hz:80ad6cb1:D2: y su fecha, para repartir lo que rebajó cada descuento en orden (la tarjeta de la cuenta).
+          orderDiscounts: { select: { ...SELECT_DESCUENTO_DE_LA_CUENTA, reparto: true, createdAt: true } },
           serviceCharges: true,
         }),
       }),
@@ -200,6 +204,98 @@ describe('order.tpv.service.getOrder — itemized check breakdown', () => {
     expect(result.tableName).toBe('Mesa 5')
     expect(result.lastSplitType).toBe('EQUALPARTS')
     expect(result.paidItemIds).toEqual([])
+  })
+
+  it('hz:80ad6cb1:D2: manda la tarjeta de la cuenta armada por el SERVIDOR (descuento y cargo en su renglón, siempre suma)', async () => {
+    findUniqueMock.mockResolvedValue(
+      buildOrderFixture({
+        orderDiscounts: [{ id: 'od-1', name: '10% cumpleaños', amount: new Decimal('10.00'), createdAt: new Date('2026-07-01T00:00:00Z') }],
+      }),
+    )
+
+    const result: any = await orderTpvService.getOrder(VENUE_ID, ORDER_ID)
+
+    expect(result.tarjeta).toEqual({
+      estado: 'ABIERTA',
+      desglose: true,
+      renglones: [
+        { tipo: 'SUBTOTAL', id: null, etiqueta: 'Subtotal', importe: 100 },
+        { tipo: 'DESCUENTO', id: 'od-1', etiqueta: '10% cumpleaños', importe: -10 },
+        { tipo: 'CARGO', id: 'osc-1', etiqueta: 'Servicio grupos 8+', importe: 13 },
+      ],
+      total: 103,
+      pagado: 0,
+      enCurso: 0,
+      restante: 103,
+      origenes: [],
+      aparatoDeOrigen: null,
+    })
+    expect(result.amount_left).toBe(103)
+    // Una cuenta que no nació de una ronda tardía no cuesta ninguna lectura de más.
+    expect((prisma as any).order.findFirst).not.toHaveBeenCalled()
+  })
+
+  it('hz:80ad6cb1:D2 (Codex c-plan-b #1, c-r5 #7): la cuenta aparte dice de qué cuentas nació, en UNA consulta por sucursal y aparato', async () => {
+    const queryRaw = (prisma as any).$queryRaw as jest.Mock
+    queryRaw.mockReset()
+    findUniqueMock.mockResolvedValue(buildOrderFixture({ rondaTardiaDeId: 'cuenta-A', rondaTardiaAparato: 'TPV-1' }))
+    queryRaw.mockResolvedValue([{ id: 'cuenta-A' }, { id: 'cuenta-A0' }])
+
+    const result: any = await orderTpvService.getOrder(VENUE_ID, ORDER_ID)
+
+    expect(result.tarjeta.origenes).toEqual(['cuenta-A', 'cuenta-A0'])
+    expect(result.tarjeta.aparatoDeOrigen).toBe('TPV-1')
+    // Una sola consulta, sin importar el largo de la cadena; con la cuenta de inicio, la sucursal (tenant) y el aparato.
+    // Lo que hace el SQL (para en otro aparato, en otra sucursal y en un ciclo) se prueba contra Postgres en
+    // tests/integration/mesas/rondaTardiaCuentaAparte.integration.test.ts.
+    expect(queryRaw).toHaveBeenCalledTimes(1)
+    const [, ...valores] = queryRaw.mock.calls[0]
+    expect(valores).toEqual(expect.arrayContaining(['cuenta-A', VENUE_ID, 'TPV-1']))
+  })
+
+  it('hz:80ad6cb1:D2 (Codex c-r5 #7): una cuenta que no nació de una ronda tardía no consulta nada', async () => {
+    const queryRaw = (prisma as any).$queryRaw as jest.Mock
+    queryRaw.mockReset()
+    findUniqueMock.mockResolvedValue(buildOrderFixture({ rondaTardiaDeId: null, rondaTardiaAparato: null }))
+
+    const result: any = await orderTpvService.getOrder(VENUE_ID, ORDER_ID)
+
+    expect(result.tarjeta.origenes).toEqual([])
+    expect(result.tarjeta.aparatoDeOrigen).toBeNull()
+    expect(queryRaw).not.toHaveBeenCalled()
+  })
+
+  it('hz:80ad6cb1:D2 (Codex c-r4 #6): si buscar los orígenes falla, la cuenta se lee igual y la tarjeta va sin ellos (null)', async () => {
+    const queryRaw = (prisma as any).$queryRaw as jest.Mock
+    queryRaw.mockReset()
+    findUniqueMock.mockResolvedValue(buildOrderFixture({ rondaTardiaDeId: 'cuenta-A', rondaTardiaAparato: 'TPV-1' }))
+    queryRaw.mockRejectedValue(new Error('se cayó la base'))
+
+    const result: any = await orderTpvService.getOrder(VENUE_ID, ORDER_ID)
+
+    expect(result.tarjeta.origenes).toBeNull()
+    expect(result.tarjeta.aparatoDeOrigen).toBeNull()
+    expect(result.tarjeta.origenesIncompletos).toBe(true)
+    expect(result.tarjeta.restante).toBeDefined()
+  })
+
+  it('hz:80ad6cb1:D2: si la tarjeta no se puede armar, sale null y la lectura con la que se cobra sigue igual', async () => {
+    findUniqueMock.mockResolvedValue(
+      buildOrderFixture({
+        discountAmount: new Decimal('15.00'),
+        // Dos filas sin fecha: ordenarlas truena (un dato que no debería existir). La lectura no debe caerse por eso.
+        orderDiscounts: [
+          { id: 'od-1', name: 'A', amount: new Decimal('10.00') },
+          { id: 'od-2', name: 'B', amount: new Decimal('5.00') },
+        ],
+      }),
+    )
+
+    const result: any = await orderTpvService.getOrder(VENUE_ID, ORDER_ID)
+
+    expect(result.tarjeta).toBeNull()
+    expect(result.amount_left).toBe(98)
+    expect(result.orderDiscounts).toHaveLength(2)
   })
 
   it('D4: la mesa de $50 con la parte 1 de $25 + $10 de propina responde amount_left = 25 (antes 35)', async () => {

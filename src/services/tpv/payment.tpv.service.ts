@@ -2913,6 +2913,9 @@ export async function getPayments(
             status: true,
             total: true,
             table: true,
+            // «Origen» en la TPV: `source` TPV + `type` TAKEOUT es una venta de «Cobrar»; sin ellos la app no lo sabe.
+            source: true,
+            type: true,
           },
         },
         // Include allocations for tip information
@@ -6870,6 +6873,9 @@ export async function recordFastPayment(
 
   return conRedondeo({
     ...payment,
+    // Campo ADITIVO: el número de la venta, que en un Pago rápido lo pone el SERVIDOR; la terminal lo imprime en el ticket.
+    // Un reintento que devuelve el cobro ya registrado no lo trae: ese ticket sale sin folio, como antes.
+    orderNumber: fastOrder.orderNumber,
     digitalReceipt: digitalReceipt
       ? {
           id: digitalReceipt.id,

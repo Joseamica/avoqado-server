@@ -31,6 +31,7 @@ import { conElPlanDeLaV2 } from '../../services/billing/planOfferV2'
 import { getVenuePlanInfo } from '../../services/access/basePlan.service'
 import * as seatReconciliationService from '../../services/dashboard/seatReconciliation.service'
 import type { CancellationInput } from '@/services/shared/cancellationReason'
+import { vistaDeDatosDeLaSucursal } from '../../middlewares/permisoDelGuardadoDeLaSucursal.middleware'
 import { sinCamposReservados } from '../../services/access/camposReservados'
 import { CreateVenueDto, ListVenuesQueryDto, ConvertDemoVenueDto } from '../../schemas/dashboard/venue.schema'
 import { EnhancedCreateVenueBody } from '../../schemas/dashboard/cost-management.schema'
@@ -45,17 +46,23 @@ import { ForbiddenError } from '../../errors/AppError'
 
 export async function listVenues(req: Request<{}, any, any, ListVenuesQueryDto>, res: Response, next: NextFunction): Promise<void> {
   try {
-    const orgId = req.authContext?.orgId // 1. Extraer de req (Controller)
-    if (!orgId) {
-      // 2. Sanity check básico (Controller)
+    const sesion = req.authContext
+    // hz:025bca09:D2: la sucursal que `checkPermission('venues:read')` acaba de validar en esta misma petición.
+    const venueId = sesion ? resolveRequestVenueId(req as unknown as Request, sesion) : undefined
+    if (!sesion?.orgId || !venueId) {
       return next(new Error('Contexto de organización no encontrado...'))
     }
-    const queryOptions: ListVenuesQueryDto = req.query // 3. Extraer de req (Controller, ya validado)
+    // Una sesión de aparato (POS, TPV) o la de la ayuda por WhatsApp es de UNA sucursal: nunca lista otra (Codex r3 #1).
+    const deAparato = !!(sesion.origen || sesion.terminalSerialNumber) || sesion.venueId === 'support-personal'
+    if (deAparato && venueId !== sesion.venueId) {
+      res.status(200).json([])
+      return
+    }
+    const queryOptions: ListVenuesQueryDto = req.query // ya validado
 
-    // 4. Llamada al servicio con datos limpios (Controller delega)
-    const venues = await venueDashboardService.listVenuesForOrganization(orgId, queryOptions)
+    const venues = await venueDashboardService.listVenuesForOrganization(sesion.orgId, venueId, queryOptions)
 
-    res.status(200).json(venues.map(toLegacyVenuePayload)) // 5. Enviar respuesta HTTP (Controller)
+    res.status(200).json(venues.map(toLegacyVenuePayload))
   } catch (error) {
     next(error) // 6. Manejo de error HTTP (Controller)
   }
@@ -125,6 +132,12 @@ export async function getVenueById(req: Request<{ venueId: string }>, res: Respo
 
     // 4. Llamada al servicio con datos limpios (Controller delega)
     const skipOrgCheck = await sinFiltroDeOrganizacion(req.authContext)
+    // hz:a3cf9914:D31 (Codex r4 #1 y r8 #5): quien entra sólo con «Editar datos de la sucursal» recibe sólo los datos que «Este local»
+    // usa, y se leen solos: sin cargar antes la ficha completa.
+    if ((req as any).soloDatosDeLaSucursal) {
+      res.status(200).json(await venueDashboardService.getDatosDeLaSucursal(orgId, venueId, { skipOrgCheck }))
+      return
+    }
     // Las ligas del KYC (INE, carátula bancaria…) sólo para el dueño, un administrador o el superadmin (hz:9ec1f8a5:D2)
     const conDocumentosKyc = await puedeVerDocumentosKyc(venueId, req.authContext)
     const venue = await venueDashboardService.getVenueById(orgId, venueId, { skipOrgCheck, conDocumentosKyc })
@@ -177,7 +190,8 @@ export async function updateVenue(req: Request<{ venueId: string }, any, any>, r
 
     res.status(200).json({
       success: true,
-      data: updatedVenue,
+      // hz:a3cf9914:D31 (Codex r4 #1): quien no administra la sucursal recibe sólo los datos.
+      data: (req as any).soloDatosDeLaSucursal ? vistaDeDatosDeLaSucursal(updatedVenue as Record<string, unknown>) : updatedVenue,
       message: 'Venue updated successfully',
     })
   } catch (error) {

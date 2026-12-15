@@ -41,6 +41,10 @@ const ESCRITORES: Record<string, Clase> = {
   'src/services/dashboard/paymentLink.service.ts': { creates: 3, razon: 'liga de pago (en línea)' },
   'src/services/dashboard/venueCheckout.service.ts': { creates: 1, razon: 'Stripe (en línea)' },
   'src/services/dashboard/manualSale.service.ts': { creates: 1, razon: 'venta histórica cargada a mano con su fecha, fuera del cajón' },
+  'src/services/reservation/createOrderFromReservation.ts': {
+    creates: 1,
+    razon: 'anticipo de la reserva pagado en línea (OTHER, sin turno ni gaveta)',
+  },
   'src/services/demo/negociosDemo.service.ts': { creates: 1, razon: 'datos de demostración' },
   'src/services/onboarding/demoSeed.service.ts': { creates: 1, razon: 'datos de demostración' },
 }

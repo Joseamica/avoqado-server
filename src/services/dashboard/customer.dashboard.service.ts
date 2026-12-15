@@ -414,7 +414,13 @@ function contactoRepetido(error: unknown, email?: string, phone?: string) {
   return error
 }
 
-export async function createCustomer(venueId: string, data: CreateCustomerRequest, performedBy?: string) {
+export async function createCustomer(
+  venueId: string,
+  data: CreateCustomerRequest,
+  performedBy?: string,
+  // `sinBitacora`: quien llama ya deja SU renglón del alta (el MCP, esperado y con su procedencia); así queda uno solo.
+  opciones?: { sinBitacora?: boolean },
+) {
   // D15: "" es «sin ese dato» (el alta de las apps llega aquí sin Zod). Guardar "" chocaría con el único por negocio.
   const phone = data.phone || undefined
 
@@ -499,13 +505,17 @@ export async function createCustomer(venueId: string, data: CreateCustomerReques
     customerId: customer.id,
   })
 
-  logAction({
-    venueId,
-    action: 'CUSTOMER_CREATED',
-    entity: 'Customer',
-    entityId: customer.id,
-    data: { email: customer.email, phone: customer.phone },
-  })
+  if (!opciones?.sinBitacora) {
+    logAction({
+      // hz:a3cf9914:D28: quién hizo el alta (con «PIN al tocar» la autoriza otra persona, que queda en PERMISSION_OVERRIDE_USED).
+      staffId: performedBy,
+      venueId,
+      action: 'CUSTOMER_CREATED',
+      entity: 'Customer',
+      entityId: customer.id,
+      data: { email: customer.email, phone: customer.phone },
+    })
+  }
 
   // 🔴 El consentimiento SOLO se otorga vía consent.service (ledger + cache + ActivityLog
   // atómicos, Task 3). Corre DESPUÉS de crear: el cliente ya existe, así que un fallo aquí

@@ -35,7 +35,9 @@ import {
   MovementType,
   PaymentMethod,
   Prisma,
+  InventoryMethod,
   RawMaterialMovementType,
+  Unit,
 } from '@prisma/client'
 
 import logger from '../../config/logger'
@@ -767,7 +769,7 @@ function linkedProductTargets(
 ): Array<{ inventoryKind: AreaTicketInventoryTarget; inventoryId: string; quantityBaseUnits: Prisma.Decimal; label: string }> {
   if (!product || product.venueId !== venueId || !product.trackInventory || product.soldByWeight || portions.lessThanOrEqualTo(0)) return []
   // Receta vieja: `inventoryMethod` vacío con receta = por receta, igual que `getProductInventoryMethod` en el cobro normal (Codex r2 #2).
-  const method = product.inventoryMethod ?? (product.recipe ? 'RECIPE' : null)
+  const method = metodoDeInventario(product)
   if (method === 'QUANTITY') {
     if (!product.inventory) return []
     return [
@@ -792,6 +794,31 @@ function linkedProductTargets(
       }))
   }
   return []
+}
+
+/**
+ * Cómo descuenta un producto que rastrea inventario: el de su columna o, si está vacía y tiene receta, por receta. La misma regla que la
+ * venta normal (`getProductInventoryMethod`); apartar y cobrar un vale la usan las dos (Codex D1 r1 #3).
+ */
+function metodoDeInventario(product: { inventoryMethod: InventoryMethod | null; recipe: unknown }): InventoryMethod | null {
+  return product.inventoryMethod ?? (product.recipe ? InventoryMethod.RECIPE : null)
+}
+
+/** Lo que aparta un extra de insumo: su cantidad por vez, en la unidad del insumo, por la cantidad del renglón. */
+function apartadoDelExtra(
+  lineIndex: number,
+  rawMaterial: { id: string; name: string; unit: Unit },
+  quantityPerUnit: Prisma.Decimal,
+  unit: Unit,
+  effectiveQuantity: Prisma.Decimal,
+): ReservationSpec {
+  return {
+    lineIndex,
+    inventoryKind: AreaTicketInventoryTarget.RAW_MATERIAL,
+    inventoryId: rawMaterial.id,
+    quantityBaseUnits: paraElAlmacen(convertUnit(quantityPerUnit, unit, rawMaterial.unit).mul(effectiveQuantity)), // mínimo 0.001 (Codex D14 r3 #2)
+    label: rawMaterial.name,
+  }
 }
 
 /** Exportada sólo para sus pruebas (encargo 27771e): qué inventario aparta cada renglón al emitir el vale. */
@@ -878,28 +905,35 @@ export async function buildReservationSpecs(
     // Los extras se apartan aunque el platillo principal no lleve inventario, igual que en el cobro (Codex r2 #3, encargo 27771e): antes
     // un principal sin inventario saltaba también sus extras, y al cobrar se consumían sin haberse apartado. Además, así la reserva es
     // la foto EXACTA de lo que el extra descontaba al emitir (`esExtraApartable`, usado al consumir).
-    for (const modifier of extrasDeLaLinea(lineIndex)) {
+    const extras = extrasDeLaLinea(lineIndex)
+    // Un apartado de 0 (un extra viejo guardado en 0.000) no se crea: el cobro tampoco lo descuenta y trabaría el vale (Codex D1 r1 #2).
+    const apartar = (spec: ReservationSpec) => {
+      if (spec.quantityBaseUnits.gt(0)) specs.push(spec)
+    }
+    for (const modifier of extras) {
       // Extra ligado a un platillo: 1 porción por pieza del renglón (en una línea pesada la cantidad es 1: es por renglón).
       for (const target of linkedProductTargets(venueId, modifier.linkedProduct, new Prisma.Decimal(snapshot.quantity))) {
         specs.push({ lineIndex, ...target })
       }
-      if (!modifier.rawMaterial || !modifier.quantityPerUnit || !modifier.unit) continue
-      // Codex r3 #4: con el principal SIN inventario sólo se aparta el insumo de un extra de ADICIÓN; una sustitución no sustituye
-      // nada (no hay receta) y al cobrar tampoco se consume, como antes de este cambio.
-      if (!product.trackInventory && modifier.inventoryMode !== 'ADDITION') continue
-      const normalized = convertUnit(modifier.quantityPerUnit, modifier.unit, modifier.rawMaterial.unit)
-      specs.push({
-        lineIndex,
-        inventoryKind: AreaTicketInventoryTarget.RAW_MATERIAL,
-        inventoryId: modifier.rawMaterial.id,
-        quantityBaseUnits: paraElAlmacen(normalized.mul(effectiveQuantity)), // mínimo 0.001, como la venta normal (Codex D14 r3 #2)
-        label: modifier.rawMaterial.name,
-      })
+      // Aquí sólo la ADICIÓN. Una SUSTITUCIÓN la aparta el renglón de receta que reemplaza (abajo), con la misma regla del cobro y de la
+      // venta normal: sin receta que la use (producto por piezas, renglón opcional o grupo sin ligar) no baja nada (hz:090f52b0:D1).
+      // Sin unidad, la del insumo, como la descuenta el cobro.
+      if (modifier.inventoryMode !== 'ADDITION' || !modifier.rawMaterial || !modifier.quantityPerUnit) continue
+      apartar(
+        apartadoDelExtra(
+          lineIndex,
+          modifier.rawMaterial,
+          modifier.quantityPerUnit,
+          modifier.unit ?? modifier.rawMaterial.unit,
+          effectiveQuantity,
+        ),
+      )
     }
 
     if (!product.trackInventory) return
+    const metodo = metodoDeInventario(product)
 
-    if (product.inventoryMethod === 'QUANTITY') {
+    if (metodo === 'QUANTITY') {
       if (!product.inventory) {
         throw domainError(409, 'AREA_TICKET_INVENTORY_MISSING', `No existe inventario para "${product.name}".`)
       }
@@ -910,31 +944,48 @@ export async function buildReservationSpecs(
         quantityBaseUnits: effectiveQuantity,
         label: product.name,
       })
-    } else if (product.inventoryMethod === 'RECIPE') {
+    } else if (metodo === 'RECIPE') {
       if (!product.recipe) {
         throw domainError(409, 'AREA_TICKET_INVENTORY_MISSING', `No existe receta para "${product.name}".`)
       }
-      const selectedSubstitutionGroups = new Set(
-        extrasDeLaLinea(lineIndex)
-          .filter(modifier => modifier.inventoryMode === 'SUBSTITUTION')
-          .map(modifier => modifier.groupId),
-      )
+      // Cada vez elegida de una sustitución del grupo ligado aparta lo suyo en vez de la base, UNA vez aunque reemplace dos renglones: el
+      // mismo filtro y la misma cuenta que `buildUnreservedAreaOrderInventoryDemands` (con insumo y cantidad; sin unidad, la del insumo).
+      // Sin ninguna, se aparta la base (hz:090f52b0:D1; Codex r1 #1).
+      const sustituidas = new Set<number>() // por posición: «2 de Cochinita» son dos veces del mismo extra
       for (const recipeLine of product.recipe.lines) {
         if (recipeLine.isOptional) continue
-        if (recipeLine.isVariable && recipeLine.linkedModifierGroupId && selectedSubstitutionGroups.has(recipeLine.linkedModifierGroupId)) {
-          continue
-        }
+        let sustituida = false
+        extras.forEach((modifier, posicion) => {
+          if (
+            recipeLine.isVariable &&
+            recipeLine.linkedModifierGroupId &&
+            modifier.groupId === recipeLine.linkedModifierGroupId &&
+            modifier.inventoryMode === 'SUBSTITUTION' &&
+            modifier.rawMaterial &&
+            modifier.quantityPerUnit
+          ) {
+            sustituidas.add(posicion)
+            sustituida = true
+          }
+        })
+        if (sustituida) continue
         const perSale = porPorcion(
           convertUnit(recipeLine.quantity, recipeLine.unit, recipeLine.rawMaterial.unit),
           product.recipe.portionYield,
         ) // D13
-        specs.push({
+        apartar({
           lineIndex,
           inventoryKind: AreaTicketInventoryTarget.RAW_MATERIAL,
           inventoryId: recipeLine.rawMaterial.id,
           quantityBaseUnits: paraElAlmacen(perSale.mul(effectiveQuantity)),
           label: recipeLine.rawMaterial.name,
         })
+      }
+      for (const posicion of sustituidas) {
+        const sust = extras[posicion]
+        apartar(
+          apartadoDelExtra(lineIndex, sust.rawMaterial!, sust.quantityPerUnit!, sust.unit ?? sust.rawMaterial!.unit, effectiveQuantity),
+        )
       }
     }
   })
@@ -949,7 +1000,12 @@ export async function buildReservationSpecs(
   return [...aggregated.values()]
 }
 
-async function lockAndValidateReservations(tx: Prisma.TransactionClient, venueId: string, specs: ReservationSpec[]): Promise<void> {
+async function lockAndValidateReservations(
+  tx: Prisma.TransactionClient,
+  venueId: string,
+  specs: ReservationSpec[],
+  exigirExistencia: boolean,
+): Promise<void> {
   const targets = [...new Map(specs.map(spec => [`${spec.inventoryKind}:${spec.inventoryId}`, spec])).values()].sort((a, b) =>
     `${a.inventoryKind}:${a.inventoryId}`.localeCompare(`${b.inventoryKind}:${b.inventoryId}`),
   )
@@ -972,6 +1028,7 @@ async function lockAndValidateReservations(tx: Prisma.TransactionClient, venueId
     if (rows.length !== 1) {
       throw domainError(409, 'AREA_TICKET_INVENTORY_MISSING', `No se encontró inventario para "${target.label}".`)
     }
+    if (!exigirExistencia) continue
 
     const requested = specs
       .filter(spec => spec.inventoryKind === target.inventoryKind && spec.inventoryId === target.inventoryId)
@@ -1057,10 +1114,10 @@ export async function issueAreaTicket(venueId: string, input: IssueAreaTicketInp
   if (isExternal) assertExternalRouteIssuable(snapshots)
   const snapshotHash = canonicalSnapshotHash('MXN', snapshots)
   const total = new Prisma.Decimal(subtotal).sub(itemDiscountTotal)
-  const reservationSpecs =
-    settings.inventoryReservationMode === AreaTicketInventoryReservationMode.HOLD_AVAILABLE_STOCK
-      ? await buildReservationSpecs(venueId, input.lines, snapshots)
-      : []
+  // Caja externa: emitir = consumir (enmienda E3), también con «Consumir al pagar» (NONE, el default): Avoqado nunca ve ese cobro y sin
+  // esto el inventario no bajaba nunca (hz:090f52b0:D3). Sólo «Reservar al emitir» exige existencia; si no, queda en negativo (D14, D16).
+  const exigirExistencia = settings.inventoryReservationMode === AreaTicketInventoryReservationMode.HOLD_AVAILABLE_STOCK
+  const reservationSpecs = isExternal || exigirExistencia ? await buildReservationSpecs(venueId, input.lines, snapshots) : []
   const expiresAt =
     settings.ticketExpiryPolicy === 'FIXED_DURATION' && settings.ticketExpiryMinutes
       ? new Date(Date.now() + settings.ticketExpiryMinutes * 60_000)
@@ -1070,10 +1127,12 @@ export async function issueAreaTicket(venueId: string, input: IssueAreaTicketInp
   for (let collisionAttempt = 0; collisionAttempt < 5; collisionAttempt++) {
     const code = generateOpaqueCode(9)
     try {
-      created = await prisma.$transaction(
+      // Dos vales a la vez del mismo inventario chocan (40001), o se traban con una venta normal, que toma el lote antes que el insumo
+      // (40P01): se repite completa. Lo que sale de aquí sale de su retorno.
+      created = await withSerializableRetry(
         async tx => {
           if (reservationSpecs.length > 0) {
-            await lockAndValidateReservations(tx, venueId, reservationSpecs)
+            await lockAndValidateReservations(tx, venueId, reservationSpecs, exigirExistencia)
           }
           const ticket = await tx.areaTicket.create({
             data: {
@@ -1152,6 +1211,7 @@ export async function issueAreaTicket(venueId: string, input: IssueAreaTicketInp
                 ticket.id,
                 reservationSpecs.map(spec => ({ ...spec, areaTicketLineId: createdLines[spec.lineIndex].id })),
                 staffId ?? undefined,
+                !exigirExistencia,
               )
             } else {
               await tx.areaTicketInventoryReservation.createMany({
@@ -1168,21 +1228,21 @@ export async function issueAreaTicket(venueId: string, input: IssueAreaTicketInp
           }
           return tx.areaTicket.findUniqueOrThrow({ where: { id: ticket.id }, include: ticketInclude })
         },
-        { isolationLevel: Prisma.TransactionIsolationLevel.Serializable },
+        { timeoutMs: 5_000, reintentarInterbloqueo: true, etiqueta: 'issueAreaTicket' },
       )
       break
     } catch (error: any) {
-      if (error?.code === 'P2002') {
-        const winner = await prisma.areaTicket.findUnique({
-          where: { venueId_idempotencyKey: { venueId, idempotencyKey } },
-          include: ticketInclude,
-        })
-        if (winner) {
-          assertIssueIdempotencyMatch(winner, input.lines)
-          return mapTicket(winner)
-        }
-        continue
+      // Otro envío con esta misma llave ganó: se devuelve su vale, venga el choque como venga. Con la última pieza el que pierde no
+      // llega a la llave única (P2002): en su reintento ve la existencia que el ganador ya se llevó (Codex D3 r1 #2).
+      const winner = await prisma.areaTicket.findUnique({
+        where: { venueId_idempotencyKey: { venueId, idempotencyKey } },
+        include: ticketInclude,
+      })
+      if (winner) {
+        assertIssueIdempotencyMatch(winner, input.lines)
+        return mapTicket(winner)
       }
+      if (error?.code === 'P2002') continue
       throw error
     }
   }
@@ -3277,15 +3337,23 @@ async function consumeQuantityReservation(
   staffId?: string,
 ) {
   const updated = await tx.$queryRaw<
-    Array<{ id: string; currentStock: Prisma.Decimal; previousStock: Prisma.Decimal; unitCost: Prisma.Decimal | null }>
+    Array<{
+      id: string
+      productId: string
+      productName: string | null
+      currentStock: Prisma.Decimal
+      previousStock: Prisma.Decimal
+      unitCost: Prisma.Decimal | null
+    }>
   >`
     UPDATE "Inventory"
     SET "currentStock" = "currentStock" - ${reservation.quantityBaseUnits},
         "updatedAt" = NOW()
     WHERE id = ${reservation.inventoryId}
       AND "venueId" = ${venueId}
-    RETURNING id, "currentStock", ("currentStock" + ${reservation.quantityBaseUnits}) AS "previousStock",
-      (SELECT p.cost FROM "Product" p WHERE p.id = "Inventory"."productId") AS "unitCost"
+    RETURNING id, "productId", "currentStock", ("currentStock" + ${reservation.quantityBaseUnits}) AS "previousStock",
+      (SELECT p.cost FROM "Product" p WHERE p.id = "Inventory"."productId") AS "unitCost",
+      (SELECT p.name FROM "Product" p WHERE p.id = "Inventory"."productId") AS "productName"
   `
   // D16 (hz:ddfcd1d0:D16): se resta aunque ya no alcance y queda en negativo, como una venta normal desde el 12-ago. Sólo falla si
   // la fila del inventario ya no existe.
@@ -3313,7 +3381,13 @@ async function consumeQuantityReservation(
       consumedAt: new Date(),
     },
   })
-  return { movementId: movement.id, orderId }
+  const saldo = {
+    productId: updated[0].productId,
+    productName: updated[0].productName,
+    previousStock: new Prisma.Decimal(updated[0].previousStock).toNumber(),
+    newStock: new Prisma.Decimal(updated[0].currentStock).toNumber(),
+  }
+  return { movementId: movement.id, orderId, saldo }
 }
 
 /**
@@ -3327,8 +3401,9 @@ async function consumeRawMaterialReservation(
   venueId: string,
   reservation: any,
   staffId?: string,
-  // D14 (founder, 2-dic: «Sí, que reste»): sólo la LIQUIDACIÓN de una venta ya cobrada. Lo que los lotes no cubren se resta igual,
-  // sin lote, y el insumo queda en negativo. La emisión externa (consumo al emitir) sigue estricta.
+  // D14 (founder, 2-dic: «Sí, que reste»): la LIQUIDACIÓN de una venta ya cobrada, y la emisión de un vale que cobra otra caja con
+  // «Consumir al pagar» (hz:090f52b0:D3). Lo que los lotes no cubren se resta igual, sin lote, y el insumo queda en negativo. Con
+  // «Reservar al emitir» la emisión externa sigue estricta.
   faltanteEnNegativo = false,
 ) {
   const materials = await tx.$queryRaw<
@@ -3842,7 +3917,9 @@ async function consumeReservationsAtIssue(
   venueId: string,
   ticketId: string,
   specs: Array<ReservationSpec & { areaTicketLineId: string }>,
-  staffId?: string,
+  staffId: string | undefined,
+  // Con «Consumir al pagar» nadie revisó existencia: lo que no alcanza se resta igual (hz:090f52b0:D3).
+  faltanteEnNegativo: boolean,
 ): Promise<void> {
   for (const spec of specs) {
     const reservation = await tx.areaTicketInventoryReservation.create({
@@ -3862,9 +3939,18 @@ async function consumeReservationsAtIssue(
       // — los dos son cuids `string`. El vale queda ligado al movimiento por
       // `reservation.id` (el `reference`, igual que en la ruta nativa), que es el
       // vínculo correcto.
-      await consumeQuantityReservation(tx, venueId, reservation, null, staffId)
+      const { saldo } = await consumeQuantityReservation(tx, venueId, reservation, null, staffId)
+      if (saldo.newStock < 0) {
+        const { productId, ...data } = saldo
+        await anotarExistenciaEnNegativo(tx, {
+          venueId,
+          staffId,
+          productId,
+          data: { ...data, areaTicketId: ticketId, quantitySold: spec.quantityBaseUnits.toNumber() },
+        })
+      }
     } else {
-      await consumeRawMaterialReservation(tx, venueId, reservation, staffId)
+      await consumeRawMaterialReservation(tx, venueId, reservation, staffId, faltanteEnNegativo)
     }
   }
 }
@@ -4105,7 +4191,8 @@ async function buildUnreservedAreaOrderInventoryDemands(
     if (effectiveQuantity.lessThanOrEqualTo(0)) continue
     const consumedSubstitutionModifierIds = new Set<string>()
 
-    if (item.product.trackInventory && item.product.inventoryMethod === 'QUANTITY') {
+    const metodo = item.product.trackInventory ? metodoDeInventario(item.product) : null
+    if (metodo === 'QUANTITY') {
       if (!item.product.inventory) {
         throw domainError(409, 'AREA_TICKET_INVENTORY_MISSING', `No existe inventario para "${item.product.name}".`)
       }
@@ -4117,7 +4204,7 @@ async function buildUnreservedAreaOrderInventoryDemands(
         quantityBaseUnits: effectiveQuantity,
         label: item.product.name,
       })
-    } else if (item.product.trackInventory && item.product.inventoryMethod === 'RECIPE') {
+    } else if (metodo === 'RECIPE') {
       if (!item.product.recipe) {
         throw domainError(409, 'AREA_TICKET_INVENTORY_MISSING', `No existe receta para "${item.product.name}".`)
       }

@@ -1,163 +1,163 @@
 {
   "pagina": "dashboard/reembolsos/reembolsar-un-pago",
   "sourceRepo": "avoqado-web-dashboard",
-  "sourceRef": "1fe15c5cd61ffe8386b239114ea6c8eb6f5e006a",
+  "sourceRef": "fc7ad7c84b91b22b4549d21a4786d3f3be045c83",
   "version": "main",
   "pasos": [
     {
       "paso": 1,
       "archivo": "src/locales/es/sidebar.json",
-      "linea": 46,
+      "linea": 47,
       "cita": "\"title\": \"Ventas\","
     },
     {
       "paso": 1,
       "archivo": "src/locales/es/sidebar.json",
-      "linea": 48,
+      "linea": 49,
       "cita": "\"transactions\": \"Transacciones\","
     },
     {
       "paso": 1,
       "archivo": "src/pages/Payment/Payments.tsx",
-      "linea": 1163,
+      "linea": 1216,
       "cita": "to: row.id,"
     },
     {
       "paso": 1,
       "archivo": "src/pages/Payment/PaymentDrawerContent.tsx",
-      "linea": 283,
+      "linea": 319,
       "cita": "<MoreHorizontal className=\"h-4 w-4\" />"
     },
     {
       "paso": 1,
       "archivo": "src/pages/Payment/PaymentDrawerContent.tsx",
-      "linea": 297,
+      "linea": 333,
       "cita": "{t('detail.actions.issueRefund', { defaultValue: 'Emitir reembolso' })}"
     },
     {
       "paso": 2,
       "archivo": "src/locales/es/payment.json",
-      "linea": 799,
-      "cita": "\"items\": \"Reembolsar artículos\","
+      "linea": 816,
+      "cita": "\"items\": \"Reembolsar productos\","
     },
     {
       "paso": 2,
       "archivo": "src/locales/es/payment.json",
-      "linea": 800,
+      "linea": 817,
       "cita": "\"amount\": \"Reembolsos por importe\""
     },
     {
       "paso": 2,
       "archivo": "src/pages/Payment/IssueRefundSheet.tsx",
-      "linea": 483,
+      "linea": 523,
       "cita": "const rawQty = refundQty[i.id] ?? remainingQty"
     },
     {
       "paso": 2,
       "archivo": "src/pages/Payment/IssueRefundSheet.tsx",
-      "linea": 544,
+      "linea": 584,
       "cita": "aria-label=\"-\""
     },
     {
       "paso": 2,
       "archivo": "src/pages/Payment/IssueRefundSheet.tsx",
-      "linea": 556,
+      "linea": 596,
       "cita": "aria-label=\"+\""
     },
     {
       "paso": 2,
       "archivo": "src/pages/Payment/IssueRefundSheet.tsx",
-      "linea": 782,
+      "linea": 829,
       "cita": "inputMode=\"decimal\""
     },
     {
       "paso": 3,
       "archivo": "src/pages/Payment/IssueRefundSheet.tsx",
-      "linea": 406,
-      "cita": "{t('refund.tabs.items', { defaultValue: 'Reembolsar artículos' })}"
+      "linea": 446,
+      "cita": "{t('refund.tabs.items', { defaultValue: 'Reembolsar productos' })}"
     },
     {
       "paso": 3,
       "archivo": "src/pages/Payment/IssueRefundSheet.tsx",
-      "linea": 241,
+      "linea": 278,
       "cita": "if (restockableItems.length > 0) {"
     },
     {
       "paso": 3,
       "archivo": "src/pages/Payment/IssueRefundSheet.tsx",
-      "linea": 243,
+      "linea": 280,
       "cita": "setRestockItemIds(new Set(restockableItems.map(i => i.id)))"
     },
     {
       "paso": 3,
       "archivo": "src/pages/Payment/IssueRefundSheet.tsx",
-      "linea": 151,
+      "linea": 152,
       "cita": "() => selectedItems.filter(i => !!i.trackInventory && !!i.productId),"
     },
     {
       "paso": 3,
       "archivo": "src/locales/es/payment.json",
-      "linea": 792,
+      "linea": 809,
       "cita": "\"confirm\": \"Reabastecer existencias\","
     },
     {
       "paso": 3,
       "archivo": "src/locales/es/payment.json",
-      "linea": 791,
+      "linea": 808,
       "cita": "\"skip\": \"Omitir\","
     },
     {
       "paso": 4,
       "archivo": "src/locales/es/payment.json",
-      "linea": 825,
+      "linea": 842,
       "cita": "\"reason\": \"Motivo del reembolso\","
     },
     {
       "paso": 4,
       "archivo": "src/locales/es/payment.json",
-      "linea": 815,
+      "linea": 832,
       "cita": "\"includeTip\": \"Incluir propina en el reembolso\","
     },
     {
       "paso": 4,
       "archivo": "src/pages/Payment/IssueRefundSheet.tsx",
-      "linea": 109,
+      "linea": 110,
       "cita": "const [includeTip, setIncludeTip] = useState(true)"
     },
     {
       "paso": 4,
       "archivo": "src/pages/Payment/IssueRefundSheet.tsx",
-      "linea": 156,
+      "linea": 157,
       "cita": "const itemsTipChecked = itemsTipManual ?? propinaMarcadaPorDefecto(itemsRefundAmount, remainingSaleAmount)"
     },
     {
       "paso": 4,
       "archivo": "src/pages/Payment/IssueRefundSheet.tsx",
-      "linea": 815,
+      "linea": 862,
       "cita": "{paymentTipAmount > 0 && ("
     },
     {
       "paso": 4,
       "archivo": "src/pages/Payment/IssueRefundSheet.tsx",
-      "linea": 708,
+      "linea": 721,
       "cita": "{tipAmount > 0 && ("
     },
     {
       "paso": 5,
       "archivo": "src/locales/es/payment.json",
-      "linea": 803,
+      "linea": 820,
       "cita": "\"confirm\": \"Reembolsar\","
     },
     {
       "paso": 5,
       "archivo": "src/locales/es/payment.json",
-      "linea": 775,
+      "linea": 792,
       "cita": "\"success\": \"Reembolso emitido\","
     },
     {
       "paso": 5,
       "archivo": "src/pages/Payment/IssueRefundSheet.tsx",
-      "linea": 190,
+      "linea": 205,
       "cita": "toast({ title: t('refund.success', { defaultValue: 'Reembolso emitido' }) })"
     }
   ],
@@ -345,6 +345,51 @@
       "ruta": "T11-12: la tarjeta del reembolso muestra la hora sólo al minuto; dos reembolsos iguales no se distinguen",
       "archivo": "src/pages/Payment/PaymentDrawerContent.tsx",
       "linea": 591
+    },
+    {
+      "ruta": "Problema (D14, rama fix/d14-pagado-en-linea, 14-dic con Codex c2): con el depósito pagado, la llegada abre la cuenta con el anticipo como pago; toma a lo más el total de la cuenta",
+      "archivo": "avoqado-server/src/services/reservation/createOrderFromReservation.ts",
+      "linea": 40
+    },
+    {
+      "ruta": "Problema (D14): texto exacto del rechazo al reembolsar el anticipo desde la caja",
+      "archivo": "avoqado-server/src/services/reservation/reservationPrepaymentPredicates.ts",
+      "linea": 13
+    },
+    {
+      "ruta": "Problema (D14): ninguna entrada de la caja lo devuelve (panel, POS, terminal)",
+      "archivo": "avoqado-server/src/services/shared/destinoDelReembolso.ts",
+      "linea": 117
+    },
+    {
+      "ruta": "Problema (D14): deshacer la llegada sólo existe por la API (sin botón en el panel ni en el POS)",
+      "archivo": "avoqado-server/src/routes/dashboard/reservation.routes.ts",
+      "linea": 204
+    },
+    {
+      "ruta": "Problema (D14): un cobro real sin devolver frena el deshacer; uno ya devuelto completo no",
+      "archivo": "avoqado-server/src/services/reservation/checkIn.service.ts",
+      "linea": 698
+    },
+    {
+      "ruta": "Problema (D14): al deshacer, la reservación vuelve al estado de antes de la llegada",
+      "archivo": "avoqado-server/src/services/reservation/checkIn.service.ts",
+      "linea": 604
+    },
+    {
+      "ruta": "Problema (D14): el método OTHER se pinta «Otro» (sólo saldo a favor tiene nombre propio)",
+      "archivo": "src/pages/Payment/etiquetaDeMetodo.ts",
+      "linea": 26
+    },
+    {
+      "ruta": "Problema (D14): el origen OTHER sin externalSource se pinta «Otro»",
+      "archivo": "src/components/PaymentSourceBadge.tsx",
+      "linea": 85
+    },
+    {
+      "ruta": "Problema (D14): el panel sólo ofrece Cancelar con la reservación pendiente o confirmada (a788542b)",
+      "archivo": "src/pages/Reservations/ReservationDetail.tsx",
+      "linea": 331
     }
   ],
   "aparato": {

@@ -1,6 +1,7 @@
 // La reserva global congela el periodo completo; sólo su entrada llega al PAC.
 import { textoDeTimbreEnDuda, timbreEnDuda } from './timbreEnDuda'
 import { WHERE_PAYMENT_IS_EXCHANGE_CREDIT, WHERE_PAYMENT_IS_NOT_EXCHANGE_CREDIT } from '../exchanges/exchangeMarks'
+import { isReservationPrepaymentTenderKind } from '../reservation/reservationPrepaymentPredicates'
 import { CsdStatus, Prisma } from '@prisma/client'
 import type { GlobalPeriodicity } from '@prisma/client'
 import prisma from '../../utils/prismaClient'
@@ -2542,7 +2543,17 @@ export const ORDER_SELECT = {
     where: { status: 'COMPLETED' as const, ...COBRO_ELEGIBLE },
     orderBy: [{ createdAt: 'desc' as const }, { id: 'desc' as const }],
     // C1: `id`/`createdAt` (plan T6). Ronda 1: `tenderTypeId` dice si la forma SAT de un cobro se puede corregir en Tipos de pago (I2).
-    select: { id: true, createdAt: true, method: true, tenderSatFormaPago: true, tenderTypeId: true, amount: true, type: true },
+    // hz:fa9494ad:D14: `systemKind` dice si un cobro es «Pagado en línea» (`ticketParaGlobal` lo deja fuera).
+    select: {
+      id: true,
+      createdAt: true,
+      method: true,
+      tenderSatFormaPago: true,
+      tenderTypeId: true,
+      amount: true,
+      type: true,
+      tenderType: { select: { systemKind: true } },
+    },
   },
   items: {
     orderBy: { id: 'asc' as const },
@@ -2974,6 +2985,8 @@ export interface GlobalCandidateOrder {
     tenderTypeId?: string | null
     amount?: any
     type?: string | null
+    /** hz:fa9494ad:D14: el medio de sistema del cobro. Ausente = ninguno. */
+    tenderType?: { systemKind: string | null } | null
   }>
   items: Array<{
     id?: string
@@ -3194,6 +3207,13 @@ export function ticketParaGlobal(o: GlobalCandidateOrder): TicketGlobal {
   // B3 r1 (fix 3): `some` (falla cerrada): una cuenta mezclada (A5 no la deja nacer) sale entera, sin un concepto objeto 01 de tarjeta.
   if (o.items.some(it => !!it.giftCardId)) return fuera('TARJETA_DE_REGALO')
   const pagos = o.payments.filter(p => esCobroElegible(p))
+  // hz:fa9494ad:D14 (#11): el anticipo en línea todavía no tiene tratamiento fiscal; la cuenta sale entera (si no, una mixta entraría
+  // con todo lo cobrado, anticipo incluido).
+  if (pagos.some(p => isReservationPrepaymentTenderKind(p.tenderType?.systemKind)))
+    return fuera(
+      'OTRO',
+      'Se pagó, toda o en parte, con el anticipo de una reservación en línea («Pagado en línea»), y todavía no entra a la factura global.',
+    )
   if (!pagos.length) return fuera('SIN_PAGAR')
   const paidCents = pagos.reduce((s, p) => s + aCentavos(p.amount), 0)
   if (paidCents <= 0) return fuera('SIN_IMPORTE')

@@ -2,12 +2,20 @@ import type { NextFunction, Request, Response } from 'express'
 import { permisosEnElVenue } from '../../middlewares/permissionFlag.middleware'
 import { registrarDevolucionPorFuera } from '../../services/creditPacks/devolucionPorFuera'
 import {
+  PERMISOS_DEL_FOLIO,
   absorberFaltante,
   devolverPaquete,
   estadoDelPaqueteEnElFolio,
   quitarAvisoDelFolio,
   retirarPaquete,
+  type PermisoDelFolio,
 } from '../../services/creditPacks/puertaDelPaquete'
+
+/** «¿Tiene este?» con los permisos de la puerta, leídos juntos. */
+async function permisosDelFolio(req: Request, venueId: string) {
+  const tiene = await permisosEnElVenue(req, venueId, PERMISOS_DEL_FOLIO)
+  return (permiso: PermisoDelFolio) => tiene[permiso] === true
+}
 
 /**
  * El paquete de clases en el folio (hz:433063d4:D18). Responde el objeto sin envoltura, como `creditPack.dashboard.controller.ts`.
@@ -16,7 +24,7 @@ import {
 export async function getCreditPackFolio(req: Request, res: Response, next: NextFunction) {
   try {
     const { venueId, orderId } = req.params
-    res.json(await estadoDelPaqueteEnElFolio({ venueId, orderId, puede: await permisosEnElVenue(req, venueId) }))
+    res.json(await estadoDelPaqueteEnElFolio({ venueId, orderId, puede: await permisosDelFolio(req, venueId) }))
   } catch (error) {
     next(error)
   }
@@ -32,7 +40,7 @@ export async function refundPackInFolio(req: Request, res: Response, next: NextF
       orderId,
       orderItemId,
       staffId: (req as any).authContext.userId,
-      puede: await permisosEnElVenue(req, venueId),
+      puede: await permisosDelFolio(req, venueId),
       idempotencyKey,
       paymentId,
       amountCents,
@@ -83,7 +91,7 @@ export async function retirePackInFolio(req: Request, res: Response, next: NextF
         orderId,
         orderItemId,
         staffId: (req as any).authContext.userId,
-        puede: await permisosEnElVenue(req, venueId),
+        puede: await permisosDelFolio(req, venueId),
         idempotencyKey,
         clasesVistas,
         movimientosVistos,
@@ -100,7 +108,7 @@ export async function absorbPackShortfall(req: Request, res: Response, next: Nex
   try {
     const { venueId, orderId } = req.params
     const { idempotencyKey, faltanteVistoCents } = req.body
-    const puede = await permisosEnElVenue(req, venueId)
+    const puede = await permisosDelFolio(req, venueId)
     res.json(
       await absorberFaltante({ venueId, orderId, staffId: (req as any).authContext.userId, puede, idempotencyKey, faltanteVistoCents }),
     )

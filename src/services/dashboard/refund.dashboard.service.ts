@@ -71,6 +71,7 @@ import { EXCHANGE_REFUND_ROLE, type ExchangeRefundRole } from '../exchanges/exch
 import { anotarRegresoDeArticulosEnTx, type Regreso } from '../inventory/reponerLoQueFalta'
 import { applyCustomerReturnPosting } from '../inventory/inventoryPosting.service'
 import { isExchangeCreditTenderKind } from '../exchanges/exchangePredicates'
+import { isReservationPrepaymentTenderKind } from '../reservation/reservationPrepaymentPredicates'
 import { chainRefundSemanticsInTx } from '../exchanges/exchangeTx'
 import { prepararSobreDeSaldoAFavorEnTx, type AbonoDeSaldoAFavor, type SobrePreparado } from '../giftCards/giftCardLedger'
 import { tomarCandadoPrimerSobreSiHaceFaltaEnTx } from '../storeCredit/primerSobreLock'
@@ -758,6 +759,7 @@ interface WriteRefundBase {
    * Un reembolso con `refundedItems` nunca reabre (devolución de producto, revisión de la Mac del 12-nov), aunque esto diga `true`.
    * `false` sólo donde el reembolso NO es un abono que se regresa: el reverso del saldo de regalo que cancela la cuenta en la misma
    * transacción, y el ajuste de precio del proveedor de reparto (la plataforma bajó lo que cobra; nadie va a pagar la diferencia).
+   * hz:fa9494ad:D14 (Codex c4 #1): el reverso del anticipo de «Deshacer llegada» SÍ reabre: un efectivo tardío no la cierra contándolo.
    */
   reabreSaldo?: boolean
   /** Pedidos en línea fase 2 (T10): comisión de la plataforma devuelta por Stripe, en centavos (ver `IssueRefundInput`). */
@@ -785,6 +787,11 @@ interface WriteRefundBase {
   dePuerta?: true
   /** hz:433063d4:D18: no recalcular aquí el caso de la cuenta (quien llama lo recalcula una vez, al final de su operación). */
   sinRecalcularPaquete?: true
+  /**
+   * @internal hz:fa9494ad:D14: sólo «Deshacer llegada» (`checkIn.service.ts`). Anula el anticipo «Pagado en línea» aplicado a la cuenta de
+   * la llegada, que ninguna otra entrada devuelve: el dinero no sale, se queda en la reserva (su cancelación lo devuelve como hoy).
+   */
+  viaReserva?: boolean
 }
 
 /**
@@ -906,6 +913,8 @@ export async function writeRefundInTx(
         : 'ORDINARIO',
     medio: input.aSaldoAFavor ? 'STORE_CREDIT' : input.devolverCon,
     esCreditoDeCambio: isExchangeCreditTenderKind(original.tenderSystemKind),
+    // hz:fa9494ad:D14: el anticipo pagado en línea no lo devuelve la caja por ningún medio, tampoco «por el mismo medio».
+    esPagadoEnLinea: isReservationPrepaymentTenderKind(original.tenderSystemKind) && !input.viaReserva,
   })
   if (!destino.admitido) throw errorDeNoAdmitido(destino)
   if (devolverCon && !sePuedeEscogerComoDevolver(original)) {
@@ -1489,6 +1498,7 @@ export async function issueRefund(input: IssueRefundInput): Promise<IssueRefundR
                 : 'ORDINARIO',
           medio: input.aSaldoAFavor ? 'STORE_CREDIT' : input.refundMethod,
           esCreditoDeCambio,
+          esPagadoEnLinea: isReservationPrepaymentTenderKind(cobro.original.tenderSystemKind),
         })
         if (!decision.admitido) throw errorDeNoAdmitido(decision)
         if (chain?.kind === 'BLOCKED') throw chain.error

@@ -191,6 +191,76 @@
       "ruta": "Problema: sin reservations:update los botones salen apagados",
       "archivo": "app/src/main/java/com/avoqado/pos/reservations/presentation/detail/ReservationDetailUiState.kt",
       "linea": 43
+    },
+    {
+      "ruta": "Problema (D14, rama fix/d14-pagado-en-linea, 14-dic con Codex c2): con el depósito pagado, la llegada abre la cuenta con el anticipo como pago; toma a lo más el total de la cuenta",
+      "archivo": "avoqado-server/src/services/reservation/createOrderFromReservation.ts",
+      "linea": 40
+    },
+    {
+      "ruta": "Problema (D14): el pago «Pagado en línea» nace sin turno ni quien lo cobró (no lo cobró la caja)",
+      "archivo": "avoqado-server/src/services/reservation/createOrderFromReservation.ts",
+      "linea": 377
+    },
+    {
+      "ruta": "Problema (D14): su medio es de sistema, fuera de la caja (EXTERNAL_RECORDED) y oculto en el POS",
+      "archivo": "avoqado-server/src/services/reservation/reservationPrepaymentTender.ts",
+      "linea": 103
+    },
+    {
+      "ruta": "Problema (D14): texto exacto del rechazo al reembolsar el anticipo desde la caja",
+      "archivo": "avoqado-server/src/services/reservation/reservationPrepaymentPredicates.ts",
+      "linea": 13
+    },
+    {
+      "ruta": "Problema (D14): ninguna entrada de la caja lo devuelve (panel, POS, terminal)",
+      "archivo": "avoqado-server/src/services/shared/destinoDelReembolso.ts",
+      "linea": 117
+    },
+    {
+      "ruta": "Problema (D14): deshacer la llegada sólo existe por la API (sin botón en el panel ni en el POS)",
+      "archivo": "avoqado-server/src/routes/dashboard/reservation.routes.ts",
+      "linea": 204
+    },
+    {
+      "ruta": "Problema (D14): un cobro real sin devolver frena el deshacer; uno ya devuelto completo no",
+      "archivo": "avoqado-server/src/services/reservation/checkIn.service.ts",
+      "linea": 698
+    },
+    {
+      "ruta": "Problema (D14): texto exacto al cobrar como venta nueva una reserva con anticipo",
+      "archivo": "avoqado-server/src/services/reservation/reservationPrepaymentPredicates.ts",
+      "linea": 32
+    },
+    {
+      "ruta": "Problema (D14): el POS lo recibe como 409 al crear la venta ligada a la reserva",
+      "archivo": "avoqado-server/src/services/mobile/order.mobile.service.ts",
+      "linea": 2191
+    },
+    {
+      "ruta": "Problema (D14): en Ventas el método OTHER se pinta «Otro»",
+      "archivo": "app/src/main/java/com/avoqado/pos/transactions/data/model/TransactionModels.kt",
+      "linea": 49
+    },
+    {
+      "ruta": "Problema (D14): el rechazo del reembolso enseña el texto del SERVIDOR",
+      "archivo": "app/src/main/java/com/avoqado/pos/transactions/data/RefundPendingStore.kt",
+      "linea": 112
+    },
+    {
+      "ruta": "Problema (hz:bdaccc8f:D2, ANDROID rama fix/hzbdaccc8f-d2-pagado-en-linea): en Ventas el POS nuevo lo llama «Pagado en línea» con esta marca; uno viejo la ignora y dice «Otro»",
+      "archivo": "avoqado-server/src/services/mobile/transaction.mobile.service.ts",
+      "linea": 163
+    },
+    {
+      "ruta": "Problema (hz:bdaccc8f:D2): el motivo con que el POS nuevo apaga «Emitir reembolso» y «Cambio»",
+      "archivo": "avoqado-server/src/services/mobile/transaction.mobile.service.ts",
+      "linea": 394
+    },
+    {
+      "ruta": "Problema (hz:bdaccc8f:D2): lo que Cuentas pinta como «Pagado en línea»; lo que falta lo dice el botón «Cobrar»",
+      "archivo": "avoqado-server/src/services/mobile/order.mobile.service.ts",
+      "linea": 3676
     }
   ],
   "aparato": {

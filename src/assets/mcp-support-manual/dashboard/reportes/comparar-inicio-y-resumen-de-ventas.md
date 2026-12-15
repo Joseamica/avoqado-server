@@ -9,7 +9,7 @@ requiredPermissions:
   - analytics:read
   - reports:read
 sourceRepo: avoqado-web-dashboard
-sourceRef: 152d895b45f752d57ebc0d25656cb698422e66aa
+sourceRef: fc7ad7c84b91b22b4549d21a4786d3f3be045c83
 keywords:
   - no me cuadra
   - el panel y la app no cuadran
@@ -36,6 +36,9 @@ keywords:
   - la flecha dice que bajé
   - comparación con ayer
   - en comparación con
+  - el neto cobrado no cuadra con las ventas
+  - el total cobrado no cuadra con las ventas
+  - pagado en línea
 ---
 
 ## Antes de empezar
@@ -44,8 +47,8 @@ Para *Inicio* necesitas permiso para ver el inicio y las analíticas; para *Repo
 
 ## Pasos
 
-1. En *Inicio*, *Ventas netas* es *Ventas brutas* menos *Artículos de cortesía y descuentos* y menos *Reembolsos*: los cuatro son los del *Resumen de Ventas* del mismo periodo, sin filtros.
-2. En *Reportes* › *Resumen de Ventas*, *Ventas brutas* suma las cuentas ya cobradas (artículos y *Cargos por servicio*) el día en que se abrieron. *Ventas netas* les resta *Descuentos* y *Reembolsos*.
+1. En *Inicio*, *Ventas netas* es *Ventas brutas* menos *Productos de cortesía y descuentos* y menos *Reembolsos*: los cuatro son los del *Resumen de Ventas* del mismo periodo, sin filtros.
+2. En *Reportes* › *Resumen de Ventas*, *Ventas brutas* suma las cuentas ya cobradas (productos y *Cargos por servicio*) el día en que se abrieron. *Ventas netas* les resta *Descuentos* y *Reembolsos*.
 3. Las cuentas abiertas o pagadas a medias no son venta: salen en *Sin cobrar* (en *Resumen*, abajo, en *Aparte*), con cuántas son y lo que deben sin propina. Si no sale, toca *Métricas*, marca *Sin cobrar* y *Aplicar*.
 4. El número grande, *Neto cobrado*, es *Ventas netas* más propinas, menos *Comisiones de plataforma* y *Comisiones de terceros* (Rappi, Uber Eats, DiDi o una forma de pago con comisión).
 
@@ -54,6 +57,7 @@ Para *Inicio* necesitas permiso para ver el inicio y las analíticas; para *Repo
 - La gráfica de *Inicio*, *Transacciones*, *Venta media* y *Propinas* cuentan los cobros del periodo el día del cobro y no restan reembolsos, así que pueden no cuadrar con las *Ventas netas* ni con el *Resumen de Ventas*. Una cuenta abierta ayer y cobrada hoy sale ayer en *Ventas netas* y hoy en la gráfica.
 - Una cuenta abierta o pagada a medias (también una mesa) no cuenta como venta hasta que se termina de pagar: su abono no sale en *Propinas*, en *Neto cobrado* ni en los cobros que cuenta el *Resumen de Ventas*. En la gráfica de *Inicio* sí sale, el día del abono.
 - Si una cuenta de *Sin cobrar* desaparece al día siguiente: una venta que el punto de venta mandó a cobrar con tarjeta, cuyo cobro no pasó (rechazo, terminal ocupada o cancelado) y que nadie volvió a cobrar, se cancela sola después de 24 horas sin moverse y deja de contar en *Sin cobrar*. Si después llega su cobro (por ejemplo, un efectivo que se cobró sin internet), se vuelve a abrir sola.
+- Lo que la clienta pagó en línea al reservar y se puso en su cuenta al llegar («Pagado en línea») sí es venta de esa cuenta (entra a *Ventas brutas* y *Ventas netas*), pero no entra a *Neto cobrado*, al número de *cobros*, a la gráfica de *Inicio*, *Transacciones* ni *Venta media*: ese dinero se cobró al reservar y sale en *Depósitos de reservas* el día del pago. Por eso, ese día, *Neto cobrado* sale menor que la suma del paso 4.
 - El número de *cobros* del *Resumen de Ventas* no cuenta los reembolsos: van en su renglón, con su número. Una cuenta pagada en tres pagos cuenta tres cobros.
 - Si en *Inicio* *Ventas netas* y sus renglones dicen «—» con el aviso «No pudimos calcular las ventas netas y brutas», toca *Reintentar*. Si sigue, revisa el *Resumen de Ventas* del mismo periodo.
 - En *Inicio*, la flecha de cada cifra compara contra el periodo de *en comparación con*. *Hoy* empieza a las 4:00 a. m. (a la 1:00 a. m. todavía es el día anterior). Si el periodo que elegiste todavía no termina (*Hoy*, la semana o el mes en curso), el anterior se cuenta sólo hasta la misma hora y la leyenda de la gráfica lo dice: «· hasta 12:00 p.m.». Así, a mediodía *Hoy* no se compara contra todo el día de ayer. Si la leyenda no dice «hasta», la comparación es contra el periodo anterior completo. Con *Inicio* abierto las cifras se ponen al día solas, sin recargar: unos segundos después de cada cobro y, además, cada 5 minutos.

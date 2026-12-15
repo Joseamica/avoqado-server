@@ -46,6 +46,7 @@ import type { NotaDeDevolucion } from './facturaConDevolucion'
 import { leerReparto } from '../shared/repartoDescuento'
 import { isGiftCardTenderKind } from '../giftCards/giftCardTender'
 import { isExchangeCreditTenderKind } from '../exchanges/exchangePredicates'
+import { isReservationPrepaymentTenderKind } from '../reservation/reservationPrepaymentPredicates'
 import { WHERE_ORDEN_DE_TARJETAS } from '../giftCards/giftCardMarks'
 import { formaGanadoraDeCobros } from './formaDePagoGanadora'
 import { importePorPesoCents, importePorPesoViejoCents } from '../shared/importePorPeso'
@@ -2164,6 +2165,7 @@ export type CodigoNoFacturable =
   | 'VARIOS_RFC'
   | 'AUTOFACTURA_NO_DISPONIBLE'
   | 'SIN_COMERCIO_ENCENDIDO'
+  | 'PAGADO_EN_LINEA'
 export interface MotivoNoFacturable {
   code: CodigoNoFacturable
   texto: string
@@ -2212,6 +2214,8 @@ export const TEXTOS_NO_FACTURABLE = {
   AUTOFACTURA_NO_DISPONIBLE: () => 'El negocio no ofrece la autofactura de esta venta.',
   SIN_COMERCIO_ENCENDIDO: () =>
     `Esta venta se cobró sin terminal: se factura si alguno de los comercios del negocio tiene la facturación encendida, y ninguno la tiene. Enciéndela en ${CONFIGURACION}.`,
+  PAGADO_EN_LINEA: () =>
+    'Esta venta se pagó, toda o en parte, con el anticipo de una reservación en línea («Pagado en línea»), y todavía no se puede facturar desde Avoqado.',
 } satisfies Record<CodigoNoFacturable, (nombre: string | null) => string>
 
 /** El nombre que el dueño ve del comercio de un cobro (el mismo que la tabla de Configuración). */
@@ -2339,6 +2343,9 @@ export async function loadOrderForCfdiFromDb(
   // Defensa en profundidad: el `where` ya filtra, pero la regla de elegibilidad vive también aquí para
   // que ningún llamador con filas sin filtrar (o una prueba) sume un pago TEST/ADJUSTMENT/REFUND.
   const cobros = order.payments.filter(pp => esCobroElegible(pp))
+  // hz:fa9494ad:D14 (#11): el anticipo en línea todavía no tiene tratamiento fiscal; se veta antes de elegir el comercio, o una
+  // cuenta mixta saldría facturada entera con el RFC de la tarjeta.
+  if (cobros.some(pp => isReservationPrepaymentTenderKind(pp.tenderType?.systemKind))) return sin('PAGADO_EN_LINEA')
   // El vínculo ya guarda la raíz, incluso tras varios cambios; un origen ajeno o ausente no se adivina.
   if (
     cobros.some(

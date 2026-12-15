@@ -10,6 +10,9 @@ import { planGateMessage } from '../planGate'
 import { createRecipe, getRecipe } from '@/services/dashboard/recipe.service'
 import {
   calculateRecipeCostV1,
+  CANTIDAD_MUY_GRANDE,
+  fitsQuantityColumnV1,
+  fitsRecipeCostColumnV1,
   MIN_STORABLE_RECIPE_QUANTITY,
   RecipeCostCalculationError,
   storesAsNonzeroRecipeQuantityV1,
@@ -500,6 +503,9 @@ export function registerRecipeTools(server: McpServer, scope: McpScope) {
             error: `La unidad ${unit} no es compatible con "${rawMaterial.name}", que se guarda en ${rawMaterial.unit}. Usa una unidad del mismo tipo (peso con peso, volumen con volumen).`,
           })
         }
+        if (!fitsQuantityColumnV1(line.quantity)) {
+          return text({ ok: false, error: `La cantidad de "${rawMaterial.name}" ${CANTIDAD_MUY_GRANDE}.` }) // hz:090f52b0:D2
+        }
         if (!storesAsNonzeroRecipeQuantityV1(line.quantity)) {
           return text({
             ok: false,
@@ -538,6 +544,15 @@ export function registerRecipeTools(server: McpServer, scope: McpScope) {
         return text({
           ok: false,
           error: `No pude calcular el costo de la receta${subject}. Revisa las cantidades y los costos de los insumos.`,
+        })
+      }
+      // El mismo tope que el guardado: un costo que no cabe se dice en la vista previa, no después de confirmar (hz:090f52b0:D2).
+      const lineaQueNoCabe = cost.lines.find(line => !fitsRecipeCostColumnV1(line.costPerServing))
+      if (lineaQueNoCabe || !fitsRecipeCostColumnV1(cost.costPerPortion)) {
+        const insumo = lineaQueNoCabe ? ` de "${resolvedLines[Number(lineaQueNoCabe.id)]?.rawMaterialName}"` : ''
+        return text({
+          ok: false,
+          error: `El costo${insumo} en la receta no cabe: el máximo es $999,999.99 por porción. Revisa la cantidad o la unidad.`,
         })
       }
       const costByIndex = new Map(cost.lines.map(line => [Number(line.id), num(line.costPerServing)]))

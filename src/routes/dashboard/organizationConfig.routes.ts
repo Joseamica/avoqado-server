@@ -14,6 +14,7 @@ import { soloElDuenoDeLaOrgCambia } from '../../middlewares/soloElDuenoDeLaOrgCa
 import { organizationDashboardService } from '../../services/organization-dashboard/organizationDashboard.service'
 import * as goalResolutionService from '../../services/dashboard/commission/goal-resolution.service'
 import { logAction } from '../../services/dashboard/activity-log.service'
+import { PIN_TAPADO } from '../../services/dashboard/team.dashboard.service'
 import prisma from '../../utils/prismaClient'
 import { withDeadlockRetry } from '../../utils/serializableRetry'
 import { StaffRole } from '@prisma/client'
@@ -22,6 +23,7 @@ import { validateRequest } from '../../middlewares/validation'
 import { updateOrgTpvDefaultsSchema } from '../../schemas/dashboard/tpv.schema'
 import { PIN_ERROR_MESSAGE, motivoPinNuevoInvalido } from '../../schemas/common/pin.schema'
 import { revisarCambioDeSucursales } from '../../services/organization-dashboard/reglasDeSucursalesDeUnaPersona'
+import { assertCanAddSeatsBulk, lockSeatCap } from '../../services/access/seatCap.service'
 
 const router = Router({ mergeParams: true })
 
@@ -651,7 +653,8 @@ router.get('/team', orgTeamAccess, async (req: Request, res: Response, next: Nex
         slug: v.venue.slug,
         role: v.role,
         active: v.active,
-        pin: v.pin || null,
+        // El número no viaja en la lista (hz:4f44541a:D2, rumbo B): sólo dice si hay PIN. Se ve con «Mostrar», abajo.
+        pin: v.pin ? PIN_TAPADO : null,
       })),
     }))
 
@@ -756,8 +759,21 @@ router.patch('/team/:staffId/status', orgTeamMemberAccess, async (req: Request, 
           SELECT "isActive" FROM "StaffOrganization" WHERE "staffId" = ${staffId} AND "organizationId" = ${orgId}
           FOR SHARE`
         if (!miembro?.isActive) return 'YA_NO_ES_MIEMBRO' as const
-        const tomarFichas = () => tx.$queryRaw<Array<{ id: string; role: StaffRole }>>`
-          SELECT sv.id, sv.role FROM "StaffVenue" sv
+        // Prender cuenta el tope (abajo). Su candado va ANTES de apartar las fichas, en el orden de los demás (membresía → tope →
+        // fichas: aceptar, dar sucursales, «Activo» de la ficha); al revés se trababa con ellos (hz:6aeee04e:D1, Codex r1 #5). Se
+        // toma sobre las sucursales donde hoy tiene una ficha apagada; una que aparezca en la relectura se suma abajo.
+        if (active) {
+          const apagadas = await tx.$queryRaw<Array<{ venueId: string }>>`
+            SELECT sv."venueId" FROM "StaffVenue" sv
+            JOIN "Venue" v ON v.id = sv."venueId"
+            WHERE sv."staffId" = ${staffId} AND v."organizationId" = ${orgId} AND NOT sv.active`
+          await lockSeatCap(
+            tx,
+            apagadas.map(f => f.venueId),
+          )
+        }
+        const tomarFichas = () => tx.$queryRaw<Array<{ id: string; role: StaffRole; active: boolean; venueId: string }>>`
+          SELECT sv.id, sv.role, sv.active, sv."venueId" FROM "StaffVenue" sv
           JOIN "Venue" v ON v.id = sv."venueId"
           WHERE sv."staffId" = ${staffId} AND v."organizationId" = ${orgId}
           ORDER BY sv.id
@@ -772,6 +788,17 @@ router.patch('/team/:staffId/status', orgTeamMemberAccess, async (req: Request, 
         }
         // Fuera del SUPERADMIN, nunca una ficha SUPERADMIN, prendida o apagada (D4 y D1, Codex r4).
         if (!esSuper && fichas.some(f => f.role === StaffRole.SUPERADMIN)) return 'RANGO_MAYOR' as const
+        // Prender ocupa un lugar del plan en cada sucursal donde estaba apagada: se cuenta bajo el candado del tope, como invitar y
+        // «Activo» de la ficha (hz:6aeee04e:D1). Si una está llena, 403 SEAT_CAP_REACHED y no se prende ninguna.
+        // ponytail: si la relectura trae una ficha apagada que la prelectura no vio, su candado se toma tarde (fuera de orden); un
+        // cruce ahí sale 40P01 y withDeadlockRetry lo repite.
+        if (active) {
+          const ganan = fichas.filter(f => !f.active && f.role !== StaffRole.SUPERADMIN).map(f => f.venueId)
+          if (ganan.length) {
+            await lockSeatCap(tx, ganan)
+            await assertCanAddSeatsBulk(ganan)
+          }
+        }
         // Prender o apagar a mano quita la marca de «suspendida por cupo» (como «Equipo» de la sucursal): si no, al volver a un plan
         // de pago esa sucursal le devolvía el acceso a quien la dueña dio de baja (Codex r5 de D9).
         const { count } = await tx.staffVenue.updateMany({
@@ -783,7 +810,7 @@ router.patch('/team/:staffId/status', orgTeamMemberAccess, async (req: Request, 
         const cuenta = active ? await tx.staff.findUnique({ where: { id: staffId }, select: { active: true } }) : null
         return { count, accountActive: active ? (cuenta?.active ?? null) : null }
       },
-      { etiqueta: 'org-team-status' },
+      { etiqueta: 'org-team' },
     )
     if (result === 'YA_NO_ES_MIEMBRO') {
       return res.status(404).json({ success: false, error: 'not_found', message: 'Esta persona ya no es parte de esta organización.' })
@@ -938,14 +965,42 @@ router.patch('/team/:staffId/venues', orgTeamMemberAccess, async (req: Request, 
     // upsert no lo repone (no puede: no sabe cuál era, y adivinar uno sería peor). El PIN
     // no se inventa aquí — se REPORTA, para que la pantalla lo pida en el momento en vez de
     // dejar una membresía muda con la que nadie puede entrar a la terminal.
+    // Cada sucursal que se le da ocupa un lugar de su plan: se cuenta y se escribe bajo el candado del tope, como invitar
+    // (hz:6aeee04e:D1). Si una está llena, 403 SEAT_CAP_REACHED y no se le da ninguna.
+    // Sin sucursales que dar no se abre transacción (Codex r1 #7: una vacía podía esperar conexión y dar 500 al sólo quitar).
+    // ponytail: 15 s para ~40 sucursales en serie (la org más grande hoy); si una org pasa de cien, escribirlas en lote.
+    const filas = !toAdd.length
+      ? []
+      : await withDeadlockRetry(
+          async tx => {
+            await lockSeatCap(tx, toAdd)
+            // Con el candado: la que mientras tanto ya quedó activa (otra pestaña guardó lo mismo) ya tiene su lugar y no se cuenta
+            // otra vez (Codex r1 #4).
+            const yaActivas = await tx.staffVenue.findMany({
+              where: { staffId, venueId: { in: toAdd }, active: true },
+              select: { venueId: true },
+              take: toAdd.length,
+            })
+            const ganan = toAdd.filter(id => !yaActivas.some(f => f.venueId === id))
+            if (defaultRole !== StaffRole.SUPERADMIN) await assertCanAddSeatsBulk(ganan)
+            const escritas = []
+            for (const addVenueId of toAdd) {
+              escritas.push(
+                await tx.staffVenue.upsert({
+                  where: { staffId_venueId: { staffId, venueId: addVenueId } },
+                  update: { active: true, role: defaultRole },
+                  create: { staffId, venueId: addVenueId, role: defaultRole, active: true },
+                }),
+              )
+            }
+            return escritas
+          },
+          // Un bloqueo mutuo con «Desactivar»/«Activar» (apartan las fichas en otro orden) se repite (Codex r2 #2 y #3).
+          { etiqueta: 'org-team', timeout: 15_000 },
+        )
     const addedWithoutPin: Array<{ venueId: string; venueName: string }> = []
-    for (const addVenueId of toAdd) {
-      const fila = await prisma.staffVenue.upsert({
-        where: { staffId_venueId: { staffId, venueId: addVenueId } },
-        update: { active: true, role: defaultRole },
-        create: { staffId, venueId: addVenueId, role: defaultRole, active: true },
-      })
-
+    for (const [i, addVenueId] of toAdd.entries()) {
+      const fila = filas[i]
       const venueName = orgVenues.find(v => v.id === addVenueId)?.name || addVenueId
       if (!fila?.pin) {
         addedWithoutPin.push({ venueId: addVenueId, venueName })
@@ -962,11 +1017,12 @@ router.patch('/team/:staffId/venues', orgTeamMemberAccess, async (req: Request, 
     }
 
     // Remove (deactivate) venue assignments. pin: null frees the PIN for reuse —
-    // the @@unique([venueId, pin]) counts inactive rows too.
+    // the @@unique([venueId, pin]) counts inactive rows too. Una baja a mano quita la marca de «suspendida por cupo»: si no,
+    // volver a un plan de pago le devolvía esta tienda (hz:4f44541a:D13).
     for (const removeVenueId of toRemove) {
       await prisma.staffVenue.update({
         where: { staffId_venueId: { staffId, venueId: removeVenueId } },
-        data: { active: false, pin: null },
+        data: { active: false, pin: null, deactivatedBySeatCap: false },
       })
 
       const venueName = orgVenues.find(v => v.id === removeVenueId)?.name || removeVenueId
@@ -993,6 +1049,60 @@ router.patch('/team/:staffId/venues', orgTeamMemberAccess, async (req: Request, 
             : null,
       },
     })
+  } catch (error) {
+    next(error)
+  }
+})
+
+/**
+ * POST /dashboard/organizations/:orgId/team/:staffId/venues/:venueId/pin/mostrar
+ * «Mostrar» el PIN de una persona en UNA sucursal (hz:4f44541a:D2, rumbo B): la lista ya no lo trae. Es POST a propósito:
+ * «Ver como» no pasa (impersonationGuard) y `personaDeEstaOrg` revisa el rango (el PIN de un superadmin sólo lo ve otro).
+ * Cada «Mostrar» queda en la bitácora ANTES de entregar el número: si no se guarda, no sale el PIN (Codex p1 #4). La fila es
+ * «clasificada» (HUMAN, con `actorStaffId` y `organizationId`, que la base no deja borrar): quién vio el PIN no se pierde
+ * aunque un día se borre su cuenta (Codex r1 #4).
+ */
+router.post('/team/:staffId/venues/:venueId/pin/mostrar', orgTeamMemberAccess, async (req: Request, res: Response, next: NextFunction) => {
+  try {
+    const { orgId, staffId, venueId } = req.params
+    const authContext = (req as any).authContext
+    const pideUnSuperadmin = await esSuperadminDeLaSesion(authContext)
+    // La misma lectura vuelve a exigir lo que revisó la puerta: si SOPORTE la saca de la organización o la asciende a
+    // superadmin en ese instante, no sale el PIN (Codex p1 #5).
+    const ficha = await prisma.staffVenue.findFirst({
+      where: {
+        staffId,
+        venueId,
+        venue: { organizationId: orgId },
+        staff: {
+          organizations: { some: { organizationId: orgId, isActive: true } },
+          ...(pideUnSuperadmin ? {} : { venues: { none: { role: StaffRole.SUPERADMIN } } }),
+        },
+      },
+      select: { pin: true, venue: { select: { name: true } } },
+    })
+    if (!ficha) {
+      return res
+        .status(404)
+        .json({ success: false, error: 'not_found', message: 'Esta persona no tiene ficha en esa sucursal de tu organización.' })
+    }
+    if (!ficha.pin) return res.json({ success: true, data: { pin: null } })
+
+    const quienLoVio = authContext.userId as string
+    await prisma.activityLog.create({
+      data: {
+        organizationId: orgId,
+        venueId,
+        actorType: 'HUMAN',
+        staffId: quienLoVio,
+        actorStaffId: quienLoVio,
+        action: 'PIN_REVEALED',
+        entity: 'Staff',
+        entityId: staffId,
+        data: { orgId, venueId, venueName: ficha.venue?.name ?? null },
+      },
+    })
+    res.json({ success: true, data: { pin: ficha.pin } })
   } catch (error) {
     next(error)
   }

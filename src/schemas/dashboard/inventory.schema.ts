@@ -26,7 +26,7 @@ import {
 } from '../../services/shared/purchaseOrderAmounts'
 import { WASTE_KEY_PATTERN } from '../../services/shared/wasteKey'
 import { loQueVioEsValido, MENSAJE_LO_QUE_VIO } from '../../services/shared/llaveDeLaRecepcion'
-import { ClassLayoutConfigSchema, ProductBodyBase, noSeGuardaComoCero } from './menu.schema'
+import { CANTIDAD_NO_CABE, ClassLayoutConfigSchema, ProductBodyBase, cantidadCabeEnLaColumna, noSeGuardaComoCero } from './menu.schema'
 
 // D8 (S5): el IVA de compra de un insumo o de un renglón, con el mensaje en español que el panel enseña tal cual.
 const ivaCompraSchema = z.enum(IVAS_DE_COMPRA as [IvaCompra, ...IvaCompra[]], {
@@ -65,9 +65,13 @@ const dashboardWasteFields = {
 // POST /recipe 201, then six POST /recipe/lines 422 in a row). Reject at the
 // boundary using the same rounding the database applies.
 const recipeLineQuantity = () =>
-  z.number().positive().refine(noSeGuardaComoCero, {
-    message: 'La cantidad se guarda con 3 decimales: usa al menos 0.001 (o cambia la unidad del renglón, por ejemplo de kg a g)',
-  })
+  z
+    .number()
+    .positive()
+    .refine(noSeGuardaComoCero, {
+      message: 'La cantidad se guarda con 3 decimales: usa al menos 0.001 (o cambia la unidad del renglón, por ejemplo de kg a g)',
+    })
+    .refine(cantidadCabeEnLaColumna, { message: CANTIDAD_NO_CABE })
 
 // ==========================================
 // RAW MATERIAL SCHEMAS
@@ -746,6 +750,29 @@ export const UpdatePurchaseOrderFeesSchema = z.object({
     // D51: el `updatedAt` con que se abrió la orden. Si cambió desde entonces, 409 sin escribir nada.
     version: z.string().datetime({ message: 'La versión de la orden no es válida' }).optional(),
   }),
+})
+
+// «Cerrar lo que falta» (hz:5e629f81:D1): los renglones pendientes que se cierran y la versión de la orden que se vio. Con `dryRun`
+// sólo se calcula la vista previa; sin él, el número de operación es obligatorio (un reintento no cierra dos veces).
+export const CerrarLoQueFaltaSchema = z.object({
+  params: z.object({
+    venueId: z.string().cuid(),
+    purchaseOrderId: z.string().cuid(),
+  }),
+  body: z
+    .object({
+      itemIds: z
+        .array(existingId('El renglón no es válido'), { invalid_type_error: 'Indica los renglones que se cierran' })
+        .min(1, 'Elige al menos un renglón para cerrar')
+        .max(1000, 'Puedes cerrar hasta 1,000 renglones a la vez'),
+      version: z.string().datetime({ message: 'La versión de la orden no es válida' }),
+      dryRun: z.boolean().optional(),
+      operationId: purchaseOrderOperationId,
+    })
+    .refine(b => b.dryRun === true || Boolean(b.operationId), {
+      message: 'Falta el número de la operación del cierre',
+      path: ['operationId'],
+    }),
 })
 
 export const UpdatePurchaseOrderItemStatusSchema = z.object({

@@ -1,7 +1,7 @@
 {
   "pagina": "dashboard/caja/redondeo-de-efectivo",
   "sourceRepo": "avoqado-web-dashboard",
-  "sourceRef": "17c489b4e9103f1b2b0e61dc96b4d18dd658ca07",
+  "sourceRef": "fc7ad7c84b91b22b4549d21a4786d3f3be045c83",
   "version": "feat/redondeo-de-efectivo",
   "pasos": [
     {
@@ -14,13 +14,13 @@
       "paso": 1,
       "archivo": "src/locales/es/settings.json",
       "linea": 7,
-      "cita": "\"venue\": \"Este local\","
+      "cita": "\"venue\": \"Esta sucursal\","
     },
     {
       "paso": 1,
       "archivo": "src/locales/es/settings.json",
       "linea": 15,
-      "cita": "\"venueInfo\": \"Información del local\","
+      "cita": "\"venueInfo\": \"Información de la sucursal\","
     },
     {
       "paso": 1,

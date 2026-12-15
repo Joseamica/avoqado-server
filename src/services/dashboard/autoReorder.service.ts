@@ -400,7 +400,10 @@ export function findReorderBlockers(
     FROM "PurchaseOrderItem" i
     JOIN "PurchaseOrder" po ON po.id = i."purchaseOrderId"
     WHERE po."venueId" = ${venueId} AND i."rawMaterialId" = ANY(${materialIds}::text[])
-      AND (po.status = ANY(${OPEN_PO_STATUSES}::"PurchaseOrderStatus"[])
+      -- Una orden abierta frena sólo un renglón que sigue esperando mercancía, como «ya pedido» (hz:5e629f81:D1): uno completo, uno
+      -- «Dañado»/«No se tramitará» o uno cerrado con «Cerrar lo que falta» ya no va a llegar.
+      AND ((po.status = ANY(${OPEN_PO_STATUSES}::"PurchaseOrderStatus"[])
+          AND i."quantityOrdered" > i."quantityReceived" AND i."receiveStatus" NOT IN ('DAMAGED', 'NOT_PROCESSED'))
         OR (po.status = 'REJECTED' AND po."rejectedAt" >= ${utcTs(cortePorRechazo)}))
       ${excludeOrderId ? Prisma.sql`AND po.id <> ${excludeOrderId}` : Prisma.empty}
     GROUP BY i."rawMaterialId"

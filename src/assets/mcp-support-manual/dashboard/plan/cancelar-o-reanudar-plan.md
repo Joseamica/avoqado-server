@@ -10,8 +10,8 @@ requiredPermissions:
   - billing:subscriptions:manage
 money: true
 sourceRepo: avoqado-web-dashboard
-sourceRef: 1fe15c5cd61ffe8386b239114ea6c8eb6f5e006a
-browserTested: 2026-11-12
+sourceRef: 32252c7b2eafbd2fb0feea360ad9d6d62a0b6c84
+browserTested: 2026-12-14
 keywords:
   - cancelar plan
   - cómo cancelo
@@ -36,6 +36,6 @@ keywords:
 
 - Con *Cancelar renovación* no sale *Reanudar* después.
 - Si eliges «Es muy caro» o «Cierre o pausa temporal», puede salir una oferta para quedarte, con *Aceptar y quedarme* o *Pausar mi plan 2 meses*. Tócala sólo si la quieres.
-- Los usuarios que no conservas no se borran: se desactivan. Si vuelves a un plan de pago y alguno sigue sin poder entrar, pide que lo revise una persona del equipo de Avoqado.
+- Los usuarios que no conservas no se borran: se desactivan. Si vuelves a un plan de pago no regresan solos: en *Equipo* sale «N personas están apagadas por el límite de tu plan». Si tu plan tiene lugar, toca *Volver a activarlas*: vuelven las que caben (hasta 20 por toque: si tenías más, las que faltan siguen en el aviso y tocas otra vez) y, si alguna no vuelve, sale una ventana que dice quiénes volvieron y por qué las demás no (ya no caben, tienen un puesto mayor al tuyo, ya habían vuelto o alguien más las cambió); toca *Entendido*. Si tu plan ya está lleno, en lugar de ese botón sale *Mejora tu plan*. Si no ves el aviso, o ves que el plan está lleno pero no el botón *Mejora tu plan*, pídeselo a quien administra el negocio: el aviso sólo le sale a quien puede editar el equipo, y *Mejora tu plan* sólo a quien además maneja la facturación. Si sale «No supimos si volvieron», revisa la lista en un momento: quienes volvieron ya no salen como apagadas; si sigue igual, recarga la página. Si tocas *Volver a activarlas* otra vez no pasa nada malo: nadie vuelve dos veces.
 - Si dice que tu plan es de cortesía o que tu negocio es fundador, no hay botón para cancelar.
 - Si sale un aviso en rojo al cancelar o al reanudar, no lo repitas: el cambio pudo haber quedado aunque *Plan* no lo muestre. Pide que lo revise una persona del equipo de Avoqado.

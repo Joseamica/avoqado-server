@@ -528,9 +528,14 @@
       "nota": "hz:4f44541a:D9 (Codex r3 #3): «Duplicar tienda» aparta membresías y fichas de la gente que copia; borrar esa cuenta o «Eliminar mi cuenta» toman la ficha antes. La red repite el bloqueo mutuo; el cuerpo sólo toca la base (el aviso a los superadmins va después del commit)."
     },
     "src/routes/dashboard/organizationConfig.routes.ts#(module)": {
-      "etiqueta": "org-team-status",
+      "etiqueta": "org-team",
+      "cantidad": 2,
+      "nota": "hz:4f44541a:D9 (Codex r2 #3): «Desactivar» de «Usuarios» de la organización toma membresía y luego fichas; «Eliminar mi cuenta» y la baja del equipo del CRM, al revés. La red repite el bloqueo mutuo; el cuerpo sólo lee y escribe en la base (la bitácora va después del commit). hz:6aeee04e:D1: la segunda es «Sucursales» de una persona (tope de usuarios + fichas); también sólo toca la base y la bitácora va después del commit."
+    },
+    "src/routes/dashboard/storesAnalysis.routes.ts#(module)": {
+      "etiqueta": "store-team-venues",
       "cantidad": 1,
-      "nota": "hz:4f44541a:D9 (Codex r2 #3): «Desactivar» de «Usuarios» de la organización toma membresía y luego fichas; «Eliminar mi cuenta» y la baja del equipo del CRM, al revés. La red repite el bloqueo mutuo; el cuerpo sólo lee y escribe en la base (la bitácora va después del commit)."
+      "nota": "hz:6aeee04e:D1: «Sucursales» de una persona desde el análisis de tiendas: candado del tope de usuarios y luego fichas; la red repite un cruce con otra edición. El cuerpo sólo toca la base; la bitácora va después del commit."
     },
     "src/services/dashboard/fifoBatch.service.ts#quarantineBatch": {
       "etiqueta": "quarantineBatch",
@@ -997,10 +1002,6 @@
       "etiqueta": "revisarCortesiaPendiente",
       "cantidad": 1
     },
-    "src/services/mobile/creditPack.mobile.service.ts#fulfillCreditPackPurchaseFromPayment": {
-      "etiqueta": "fulfillCreditPackPurchaseFromPayment",
-      "cantidad": 1
-    },
     "src/services/mobile/creditPack.mobile.service.ts#sellPackInPerson": {
       "etiqueta": "sellPackInPerson",
       "cantidad": 1
@@ -1313,6 +1314,12 @@
       "etiqueta": "enTxDelKiosco",
       "cantidad": 1
     },
+    "src/services/reservation/checkIn.service.ts#abrirOrden": {
+      "etiqueta": "abrirOrden",
+      "cantidad": 1,
+      "serializable": true,
+      "nota": "hz:fa9494ad:D14: la cuenta de la llegada nace con el anticipo pagado en línea ya aplicado; cerrar esa cuenta (settleStandalonePaymentInTx) pide una transacción que también repita el 40P01."
+    },
     "src/services/dashboard/fifoBatch.service.ts#deductStockFIFO": {
       "etiqueta": "deductStockFIFO",
       "cantidad": 1,
@@ -1328,6 +1335,12 @@
       "etiqueta": "deductSimpleStock",
       "cantidad": 1,
       "nota": "hz:a66e7173:D1 «A» (candados de inventario, 3-dic): toda transacción que mueve inventario repite sola el 40P01. La venta de un producto por pieza; la bitácora del negativo va después del commit."
+    },
+    "src/services/mobile/areaTicketV7.mobile.service.ts#issueAreaTicket": {
+      "etiqueta": "issueAreaTicket",
+      "cantidad": 1,
+      "serializable": true,
+      "nota": "hz:090f52b0:D3: el vale que cobra otra caja baja el inventario al emitirse; toma insumo → lote y la venta normal lote → insumo. Sólo escribe en la base; la bitácora de la emisión va después del commit."
     },
     "src/services/mobile/inventory.mobile.service.ts#confirmStockCount": {
       "etiqueta": "confirmStockCount",

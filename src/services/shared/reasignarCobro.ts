@@ -46,6 +46,7 @@ import { isGiftCardTenderKind, tieneRenglonDeTarjeta } from '@/services/giftCard
 import { isExchangeCreditTenderKind } from '@/services/exchanges/exchangePredicates'
 import { textoDePaquete } from '@/services/creditPacks/erroresDelPaquete'
 import { esRenglonDePaquete } from './baseSinPaquete'
+import { isReservationPrepaymentTenderKind } from '@/services/reservation/reservationPrepaymentPredicates'
 import {
   cierreDelCobroSaldaLaCuenta,
   computeOrderBalance,
@@ -169,6 +170,10 @@ export function validarReasignacion(caso: CasoReasignacion, cobro: CobroFoto, or
   // Cambio de producto (spec 2026-10-20 §6.2): el cobro con crédito de cambio sólo lo escribe la operación de Cambio, ligado a su raíz.
   if (isExchangeCreditTenderKind(cobro.tenderSystemKind)) {
     motivos.push(`el cobro ${cobro.id} es con crédito de cambio: no se reasigna`)
+  }
+  // hz:fa9494ad:D14: el anticipo «Pagado en línea» lo escribe la llegada de SU reserva y se devuelve desde ella; en otra cuenta se perdería.
+  if (isReservationPrepaymentTenderKind(cobro.tenderSystemKind)) {
+    motivos.push(`el cobro ${cobro.id} es el anticipo pagado en línea de una reserva: no se reasigna`)
   }
   if (tieneRenglonDeTarjeta(origen.items)) motivos.push('el origen es una venta de tarjetas de regalo: su cobro no se reasigna')
   if (tieneRenglonDeTarjeta(destino.items)) motivos.push('el destino es una venta de tarjetas de regalo: no recibe cobros reasignados')

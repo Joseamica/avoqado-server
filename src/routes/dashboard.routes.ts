@@ -14,6 +14,12 @@ import multer from 'multer'
 import rateLimit from 'express-rate-limit'
 import { authenticateTokenMiddleware } from '../middlewares/authenticateToken.middleware' // Verifica esta ruta
 import { checkPermission } from '../middlewares/checkPermission.middleware'
+import {
+  MENSAJE_SIN_PERMISO_DEL_PORTAL,
+  permisoDelGuardadoDeLaSucursal,
+  verLaSucursal,
+} from '../middlewares/permisoDelGuardadoDeLaSucursal.middleware'
+import { checkTodosLosPermisos } from '../middlewares/permissionFlag.middleware'
 import { venueIdDesdeElSlug } from '../middlewares/resolveVenueBySlug.middleware'
 import { marcarPermiso, PERMISO_VER_ESPERADO } from '../middlewares/permissionFlag.middleware'
 import { checkFeatureAccess } from '../middlewares/checkFeatureAccess.middleware'
@@ -331,6 +337,7 @@ import {
   TeamMembersQuerySchema,
   VenueIdParamsSchema as TeamVenueIdParamsSchema,
   UpdateTeamMemberSchema,
+  ReactivateSeatCapSuspendedSchema,
 } from '../schemas/dashboard/team.schema'
 import { createTestPaymentSchema, getTestPaymentsSchema } from '../schemas/dashboard/testing.schema'
 import { generateActivationCodeSchema } from '../schemas/activation.schema'
@@ -1905,7 +1912,7 @@ router.post(
  * /api/v1/dashboard/venues:
  *   get:
  *     tags: [Venues]
- *     summary: List all venues for the organization
+ *     summary: The venue of this request (the one checkPermission('venues:read') validated; hz:025bca09:D2), as a one-item list
  *     security: [{ bearerAuth: [] }]
  *     parameters:
  *       - { name: page, in: query, schema: { type: integer, default: 1 } }
@@ -1992,7 +1999,9 @@ router.get(
  *       403: { $ref: '#/components/responses/ForbiddenError' }
  *       404: { $ref: '#/components/responses/NotFoundError' }
  */
-router.get('/venues/:venueId', authenticateTokenMiddleware, checkPermission('venues:read'), venueController.getVenueById)
+// hz:a3cf9914:D31 (Codex r3 #1): quien tiene «Editar datos de la sucursal» lee ESTA sucursal sin recibir `venues:read`, que además abre
+// la lista de todas las sucursales de la organización (GET /venues). Los demás, `venues:read` como siempre.
+router.get('/venues/:venueId', authenticateTokenMiddleware, verLaSucursal, venueController.getVenueById)
 
 /**
  * @openapi
@@ -2020,7 +2029,9 @@ router.get('/venues/:venueId', authenticateTokenMiddleware, checkPermission('ven
  *       403: { $ref: '#/components/responses/ForbiddenError' }
  *       404: { $ref: '#/components/responses/NotFoundError' }
  */
-router.put('/venues/:venueId', authenticateTokenMiddleware, checkPermission('venues:manage'), venueController.updateVenue)
+// hz:a3cf9914:D31 (hz:b82ca1b7:D3): pide el permiso de lo que CAMBIA: los datos de la sucursal, «Editar datos de la sucursal»
+// (`venues:edit-info`); lo demás, `venues:manage`. Lo que llega igual a lo guardado no cuenta ni se escribe.
+router.put('/venues/:venueId', authenticateTokenMiddleware, permisoDelGuardadoDeLaSucursal, venueController.updateVenue)
 
 /**
  * @openapi
@@ -2303,7 +2314,9 @@ router.put(
 router.post(
   '/venues/:venueId/billing-portal',
   authenticateTokenMiddleware,
-  checkPermission('billing:subscriptions:manage'),
+  // hz:a3cf9914:D31 (hz:abdd85a0:D1): el portal pone la tarjeta con que se cobra el plan (y el completo deja cancelarlo): pide los dos,
+  // leídos juntos del puesto y sin PIN de gerente (Codex r2 #1).
+  checkTodosLosPermisos(['billing:subscriptions:manage', 'billing:payment-methods:manage'], MENSAJE_SIN_PERMISO_DEL_PORTAL),
   validateRequest(createBillingPortalSessionSchema) as RequestHandler,
   venueController.createBillingPortalSession,
 )
@@ -8457,6 +8470,41 @@ router.get(
  *       403: { $ref: '#/components/responses/ForbiddenError' }
  *       404: { $ref: '#/components/responses/NotFoundError' }
  */
+/**
+ * @openapi
+ * /api/v1/dashboard/venues/{venueId}/team/seat-cap/reactivate:
+ *   post:
+ *     tags: [Team Management]
+ *     summary: «Volver a activarlas» — prende a quienes el tope de usuarios del plan apagó (hz:4f44541a:D13)
+ *     description: >-
+ *       Volver a un plan de pago ya no prende a nadie solo. De las personas del aviso (staffVenueIds), prende a las que el
+ *       tope apagó y siguen en la organización, de rango no mayor que el de quien pide, hasta el espacio del plan (activos
+ *       + invitaciones pendientes). Deja bitácora SEAT_CAP_RESTORED.
+ *     security: [{ bearerAuth: [] }]
+ *     parameters:
+ *       - { name: venueId, in: path, required: true, schema: { type: string } }
+ *     requestBody:
+ *       content:
+ *         application/json:
+ *           schema:
+ *             type: object
+ *             required: [staffVenueIds]
+ *             properties:
+ *               staffVenueIds: { type: array, items: { type: string }, minItems: 1, maxItems: 100 }
+ *     responses:
+ *       200: { description: '{ restored, cap, remaining }' }
+ *       400: { $ref: '#/components/responses/BadRequestError' }
+ *       401: { $ref: '#/components/responses/UnauthorizedError' }
+ *       403: { $ref: '#/components/responses/ForbiddenError' }
+ */
+router.post(
+  '/venues/:venueId/team/seat-cap/reactivate',
+  authenticateTokenMiddleware,
+  checkPermission('teams:update'),
+  validateRequest(ReactivateSeatCapSuspendedSchema),
+  teamController.reactivateSeatCapSuspended,
+)
+
 router.patch(
   '/venues/:venueId/team/:teamMemberId',
   authenticateTokenMiddleware,

@@ -19,7 +19,6 @@ import { createNotification } from './dashboard/notification.dashboard.service'
 import { NotificationType, NotificationChannel, NotificationPriority, StaffRole, Prisma } from '@prisma/client'
 import {
   handlePaymentFailure,
-  generateBillingPortalUrl,
   fulfillPlanCheckout,
   estadoDeLaSuscripcion,
   suscripcionVigente,
@@ -39,7 +38,7 @@ import socketManager from '../communication/sockets'
 import { tokenBudgetService } from './dashboard/token-budget.service'
 import { OPERATIONAL_VENUE_STATUSES } from '@/lib/venueStatus.constants'
 import { fulfillPurchase as fulfillCreditPackPurchase } from './dashboard/creditPack.public.service'
-import { executeSeatReconciliation, reactivateSeatCapDeactivated } from './dashboard/seatReconciliation.service'
+import { executeSeatReconciliation } from './dashboard/seatReconciliation.service'
 
 // A purchase in one of these will never deliver (nor settle the team). REQUIRES_REVIEW is not one: the sweep keeps retrying
 // it, so it can still deliver and settle with the checkout choice.
@@ -86,31 +85,6 @@ async function runSeatReconciliation(venueId: string, subscriptionId: string): P
       error: error instanceof Error ? error.message : 'Unknown error',
     })
     throw error
-  }
-}
-
-/**
- * Re-activate the StaffVenue rows the Free-tier seat cap previously deactivated, AFTER a venue
- * RE-UPGRADES to a paid base plan (PLAN_PRO / PLAN_PREMIUM → unlimited seats). Idempotent, a
- * no-op when nothing was cap-deactivated, and (unlike {@link runSeatReconciliation}) it
- * NEVER throws — a reactivation failure must not fail the webhook (the plan activation already
- * succeeded); it's logged and the operation is re-runnable on the next delivery or manually.
- * Call ONLY for base-plan (paid tier) activations, never add-ons.
- */
-async function runSeatReactivationSafely(venueId: string): Promise<void> {
-  try {
-    const reactivated = await reactivateSeatCapDeactivated(venueId)
-    if (reactivated > 0) {
-      logger.info('🪑 Webhook: reactivated seat-cap-deactivated seats on re-upgrade to paid plan', {
-        venueId,
-        reactivated,
-      })
-    }
-  } catch (error) {
-    logger.error('🪑 Webhook: failed to reactivate seat-cap-deactivated seats (non-fatal)', {
-      venueId,
-      error: error instanceof Error ? error.message : 'Unknown error',
-    })
   }
 }
 
@@ -213,13 +187,11 @@ const esFilaDePlan = (venueFeature: { feature: { code: string } }) =>
   (PAID_PLAN_TIER_CODES as readonly string[]).includes(venueFeature.feature.code)
 
 /**
- * Un plan que se acaba de conceder devuelve los asientos que el tope Gratis había apagado y avisa a la pantalla.
- * 🔴 SÓLO con un plan concedido de verdad (11ª auditoría): devolver asientos por un plan que no se concedió es regalar lo
- * que no se pagó.
+ * Un plan que se acaba de conceder avisa a la pantalla. 🔴 SÓLO con un plan concedido de verdad (11ª auditoría). Ya no prende
+ * a quien el tope Gratis apagó: eso lo decide la dueña con «Volver a activarlas» en Equipo (hz:4f44541a:D13, rumbo B).
  */
 async function avisarPlanConcedido(result: FulfillPlanCheckoutResult | null): Promise<boolean> {
   if (!result) return false
-  await runSeatReactivationSafely(result.venueId)
   if (socketManager.getServer()) {
     socketManager.broadcastToVenue(result.venueId, 'subscription.activated' as any, {
       featureId: result.featureId,
@@ -406,12 +378,8 @@ export async function handleSubscriptionUpdated(subscription: Stripe.Subscriptio
         })
       }
 
-      // 🪑 Free→Paid RE-UPGRADE: a base plan just became active again. Reactivate every seat the
-      // Free-tier cap previously deactivated (paid = unlimited). Base-plan only (never add-ons);
-      // no-op when nothing was cap-deactivated.
-      if ((PAID_PLAN_TIER_CODES as readonly string[]).includes(venueFeature.feature.code)) {
-        await runSeatReactivationSafely(venueFeature.venueId)
-      }
+      // 🪑 Free→Paid RE-UPGRADE brings nobody back by itself: the owner does, with «Volver a activarlas» in Equipo
+      // (hz:4f44541a:D13, rumbo B).
       return true
 
     case 'trialing':
@@ -796,6 +764,9 @@ async function sendPaymentFailedNotifications(
     const staffMembers = await prisma.staffVenue.findMany({
       where: {
         venueId,
+        // Sólo quien sigue activo en la sucursal y con la cuenta activa: a quien se dio de baja no se le avisa (hz:e67a0fbc:D1).
+        active: true,
+        staff: { active: true },
         role: { in: [StaffRole.OWNER, StaffRole.ADMIN] },
       },
       include: {
@@ -1012,6 +983,9 @@ async function sendTrialEndingNotifications(venueId: string, venueName: string, 
     const staffMembers = await prisma.staffVenue.findMany({
       where: {
         venueId,
+        // Sólo quien sigue activo en la sucursal y con la cuenta activa: a quien se dio de baja no se le avisa (hz:e67a0fbc:D1).
+        active: true,
+        staff: { active: true },
         role: { in: [StaffRole.OWNER, StaffRole.ADMIN] },
       },
       include: {
@@ -1027,30 +1001,43 @@ async function sendTrialEndingNotifications(venueId: string, venueName: string, 
     })
 
     if (staffMembers.length === 0) {
+      // Sin OWNER/ADMIN activos no hay campana que avisar, pero el negocio sí recibe su correo (Codex r3 #1): antes le llegaba
+      // por la ficha de quien se dio de baja.
       logger.warn('⚠️ No OWNER/ADMIN staff found for venue', { venueId })
+      const soloNegocio = await resolvePlanNotificationTarget(venueId)
+      if (soloNegocio.email) {
+        const venueSinEquipo = await prisma.venue.findUnique({ where: { id: venueId }, select: { slug: true } })
+        await emailService.sendTrialEndingEmail(soloNegocio.email, {
+          venueName,
+          featureName,
+          trialEndDate,
+          billingPortalUrl: billingPageUrl(venueSinEquipo?.slug),
+          locale: soloNegocio.locale,
+        })
+      }
       return
     }
 
     logger.info(`📧 Sending trial ending notifications to ${staffMembers.length} staff members`, { venueId })
 
-    // 2. Get venue organization to generate Stripe billing portal URL
+    // 2. Venue slug for the billing page link
     const venue = await prisma.venue.findUnique({
       where: { id: venueId },
-      select: {
-        slug: true,
-        stripeCustomerId: true,
-      },
+      select: { slug: true },
     })
 
-    // 3. Generate Stripe billing portal URL (or fallback to dashboard with venue-slug)
-    const returnUrl = billingPageUrl(venue?.slug)
-
-    const billingPortalUrl = venue?.stripeCustomerId ? await generateBillingPortalUrl(venue.stripeCustomerId, returnUrl) : returnUrl
+    // 3. hz:025bca09:D1: el correo lleva a «Plan y facturación», que pide los permisos de facturación, y el aviso del panel ya no guarda
+    // liga de Stripe. Antes era una sesión del portal: ponía la tarjeta sin pasar por ellos y caduca a los 5 minutos si no se abre.
+    const billingPortalUrl = billingPageUrl(venue?.slug)
 
     // Resolve the preferred email recipient + locale once for this venue.
     // In-app notifications still go to each OWNER/ADMIN; the email itself prefers the
     // resolved recipient (venue.email → owner → org), falling back to the staff email.
     const target = await resolvePlanNotificationTarget(venueId)
+
+    // Buzones que ya recibieron el correo: antes el del negocio lo recibía una vez por cada OWNER/ADMIN (hz:e67a0fbc:D1). Sólo se
+    // anota tras un envío bueno, así que si uno falla la siguiente persona lo reintenta, como antes.
+    const buzonesConCorreo = new Set<string>()
 
     // 4. Send notifications to each staff member
     for (const staffVenue of staffMembers) {
@@ -1064,10 +1051,12 @@ async function sendTrialEndingNotifications(venueId: string, venueName: string, 
           type: NotificationType.SUBSCRIPTION_TRIAL_ENDING,
           title: `⏰ Prueba gratuita terminando pronto`,
           message: `Tu prueba gratuita de ${featureName} termina el ${trialEndDate.toLocaleDateString('es-MX', { day: 'numeric', month: 'long', year: 'numeric' })}. Actualiza tu método de pago para continuar usando esta función.`,
+          // Sin botón, como antes (Codex r3 #2): «Plan y facturación» pide ver suscripciones y este aviso le llega a cada ADMIN por su
+          // puesto; un ADMIN que sólo administra tarjetas vería «Acceso denegado».
           metadata: {
             featureName,
             trialEndDate: trialEndDate.toISOString(),
-            billingPortalUrl,
+            billingPortalUrl, // la llave se conserva; desde D1 lleva al panel, no a Stripe
           },
           channels: [NotificationChannel.IN_APP, NotificationChannel.EMAIL],
           priority: NotificationPriority.HIGH,
@@ -1078,6 +1067,7 @@ async function sendTrialEndingNotifications(venueId: string, venueName: string, 
         // 4b. Send email notification with Stripe billing portal URL.
         // Prefer the resolved recipient; fall back to this staff member's email.
         const recipient = target.email ?? staff.email
+        if (buzonesConCorreo.has(recipient.toLowerCase())) continue
         const emailSent = await emailService.sendTrialEndingEmail(recipient, {
           venueName,
           featureName,
@@ -1087,6 +1077,7 @@ async function sendTrialEndingNotifications(venueId: string, venueName: string, 
         })
 
         if (emailSent) {
+          buzonesConCorreo.add(recipient.toLowerCase())
           logger.info('✅ Email sent successfully', { email: staff.email, venueId })
         } else {
           logger.warn('⚠️ Email failed to send', { email: staff.email, venueId })
