@@ -41,7 +41,7 @@ Pide los permisos «Realizar reembolsos» y «Eliminar paquetes y reembolsar com
 
 ## Qué hace al registrarlo
 
-- Sale «Se registró la devolución». No mueve dinero: sólo anota lo que ya salió, con su nota de crédito, como cualquier devolución.
+- Sale «Se registró la devolución». No mueve dinero: sólo anota lo que ya salió.
 - El paquete con importe retira sus clases; uno que ya estaba retirado sólo asienta el dinero. Sirve aunque el paquete ya esté retirado o el folio tenga el caso «Paquete sin respaldo».
 - Cada importe va dentro de lo que le queda al cobro (la propina, dentro de la propina que le queda) y el del paquete, dentro de lo que le queda a su renglón.
 

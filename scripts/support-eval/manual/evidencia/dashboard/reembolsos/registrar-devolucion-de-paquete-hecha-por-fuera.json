@@ -13,73 +13,73 @@
     {
       "paso": 1,
       "archivo": "src/locales/es/orders.json",
-      "linea": 412,
+      "linea": 416,
       "cita": "\"choosePayment\": \"¿De qué cobro con tarjeta?\","
     },
     {
       "paso": 2,
       "archivo": "src/locales/es/orders.json",
-      "linea": 413,
+      "linea": 417,
       "cita": "\"previous\": \"Este cobro ya tiene devoluciones anotadas:\","
     },
     {
       "paso": 2,
       "archivo": "src/locales/es/orders.json",
-      "linea": 415,
+      "linea": 419,
       "cita": "\"goToFolio\": \"Ir al folio\","
     },
     {
       "paso": 2,
       "archivo": "src/locales/es/orders.json",
-      "linea": 416,
+      "linea": 420,
       "cita": "\"itIsAnother\": \"Es otra: seguir\","
     },
     {
       "paso": 3,
       "archivo": "src/locales/es/orders.json",
-      "linea": 417,
+      "linea": 421,
       "cita": "\"receiptNumber\": \"Número de la devolución\","
     },
     {
       "paso": 3,
       "archivo": "src/locales/es/orders.json",
-      "linea": 419,
+      "linea": 423,
       "cita": "\"noNumber\": \"Este comprobante no trae número\","
     },
     {
       "paso": 3,
       "archivo": "src/locales/es/orders.json",
-      "linea": 420,
+      "linea": 424,
       "cita": "\"descriptionLabel\": \"¿Quién la hizo y cuándo?\","
     },
     {
       "paso": 4,
       "archivo": "src/locales/es/orders.json",
-      "linea": 421,
+      "linea": 425,
       "cita": "\"whatWasRefunded\": \"¿Qué se devolvió?\","
     },
     {
       "paso": 4,
       "archivo": "src/locales/es/orders.json",
-      "linea": 422,
+      "linea": 426,
       "cita": "\"rest\": \"Lo demás\","
     },
     {
       "paso": 4,
       "archivo": "src/locales/es/orders.json",
-      "linea": 427,
+      "linea": 431,
       "cita": "\"review\": \"Revisar\","
     },
     {
       "paso": 4,
       "archivo": "src/locales/es/orders.json",
-      "linea": 431,
+      "linea": 435,
       "cita": "\"confirmButton\": \"Sí, ya se devolvió\","
     },
     {
       "paso": 4,
       "archivo": "src/locales/es/orders.json",
-      "linea": 433,
+      "linea": 437,
       "cita": "\"success\": \"Se registró la devolución\""
     }
   ],

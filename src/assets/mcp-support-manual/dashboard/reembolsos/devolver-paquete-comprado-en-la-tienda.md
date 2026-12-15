@@ -24,7 +24,6 @@ keywords:
   - cuánto devuelvo de un paquete usado
   - hace falta el permiso de reembolsar compras de paquetes
   - esta compra se pagó en el folio
-  - Tienda · folio
   - este negocio vende paquetes en la tienda
 ---
 
@@ -32,7 +31,7 @@ keywords:
 
 Esto es para un paquete que la clienta pidió en la tienda en línea y pagó en la caja: en su venta, el renglón dice «Paquete». El dinero de ese paquete queda apartado: sólo se devuelve aquí, no desde *Transacciones* ni con «Reembolsar» en *Compras*.
 
-Necesitas dos permisos a la vez: «Realizar reembolsos» y «Eliminar paquetes y reembolsar compras». De fábrica los traen gerente, administrador y dueño; el cajero no. Si te falta uno, el renglón dice «Para devolver un paquete hace falta el permiso de reembolsar compras de paquetes» y no sale el botón.
+Necesitas dos permisos a la vez: «Realizar reembolsos» y «Eliminar paquetes y reembolsar compras». De fábrica los traen gerente, administrador y dueño; el cajero no. Si te falta alguno, el renglón dice «Para devolver un paquete hace falta el permiso de reembolsar compras de paquetes» y no sale *Devolver paquete*. Con sólo «Eliminar paquetes y reembolsar compras» sale, además de esa nota, *Retirar el paquete*, que no devuelve dinero: sólo quita las clases.
 
 Para ver los cobros del paquete también necesitas «Ver pagos y transacciones»; sin él sale «Te falta el permiso «Ver pagos y transacciones» para ver los cobros de este paquete.».
 
@@ -57,7 +56,7 @@ Se devuelve un cobro por vez. Si el importe pasa de lo que le queda al cobro ele
 
 Después el renglón dice «Retirado · devuelto $400 de $1,000» y trae *Devolver más*: elige el otro cobro, revisa el importe (viene lo que le queda al paquete) y toca *Devolver $…*. Ya no retira clases otra vez.
 
-*Devolver más* sólo sale si el paquete lo retiró *Devolver paquete* y todavía le queda algo por devolver. Si se retiró con *Retirar el paquete* o con *Ya se devolvió por fuera*, ese dinero ya salió por otro lado. Si dice «Después de retirar el paquete se devolvieron $… de este folio: si eran de este paquete, no los devuelvas otra vez», no repitas esa devolución.
+*Devolver más* sólo sale si el paquete lo retiró *Devolver paquete* y todavía le queda algo por devolver. Si se retiró con *Retirar el paquete* (que no mueve dinero) o con *Ya se devolvió por fuera*, no sale *Devolver más*: el dinero ya había salido por otro lado. Si dice «Después de retirar el paquete se devolvieron $… de este folio: si eran de este paquete, no los devuelvas otra vez», no repitas esa devolución.
 
 ## Problemas frecuentes
 
@@ -74,5 +73,6 @@ Después el renglón dice «Retirado · devuelto $400 de $1,000» y trae *Devolv
 - «Este paquete no tiene clienta: agrega la clienta al folio y vuelve a intentar.»: ponle cliente a la venta.
 - Si en *Compras* sale «Esta compra se pagó en el folio …: devuélvela con «Devolver paquete».», abre la venta con la liga «Tienda · folio …» y sigue estos pasos.
 - Si en *Transacciones* o en el POS sale «Lo del paquete se devuelve desde el panel, con «Devolver paquete». Si ya le devolviste el dinero, regístralo ahí con «Ya se devolvió por fuera».», usa estos pasos. Si sale «Este negocio vende paquetes en la tienda: las devoluciones se hacen desde su venta.», abre la venta y devuelve desde ahí.
+- Si el renglón del paquete trae el aviso «Clases sin entregar» (el paquete ya se pagó, pero algo del folio no cuadra: un descuento, dinero devuelto o la clienta), la clienta todavía no tiene sus clases. Se vuelve a revisar solo cada noche y se entrega solo si la causa se arregla. *Devolver paquete* (devuelve el dinero) y *Retirar el paquete* (no devuelve nada) lo terminan sin dar clases: úsalos sólo si ya no se las van a dar. En esa hoja no sale «Ya usó…» y el botón dice *Devolver $… y retirar el paquete*.
 - «El paquete no se cambia: devuélvelo con «Devolver paquete».»: un paquete no entra en un cambio de producto.
 - Si sale «No supimos si se guardó. Si lo intentas otra vez en esta misma ventana, no se duplica; si la cierras, revisa el folio antes de repetirlo.», reintenta en la misma ventana; si la cerraste, abre la venta y mira si el renglón ya dice «Retirado» antes de repetir.

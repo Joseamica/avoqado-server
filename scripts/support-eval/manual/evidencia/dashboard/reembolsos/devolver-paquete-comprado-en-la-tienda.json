@@ -19,7 +19,7 @@
     {
       "paso": 2,
       "archivo": "src/pages/Order/components/sections/ItemsSection.tsx",
-      "linea": 125,
+      "linea": 134,
       "cita": "{t('pack.actions.refund')}"
     },
     {
@@ -31,49 +31,49 @@
     {
       "paso": 2,
       "archivo": "src/locales/es/orders.json",
-      "linea": 376,
+      "linea": 380,
       "cita": "\"used_one\": \"Ya usó {{used}} de {{total}} clase\","
     },
     {
       "paso": 3,
       "archivo": "src/locales/es/orders.json",
-      "linea": 380,
+      "linea": 384,
       "cita": "\"fromPayment\": \"Del cobro\","
     },
     {
       "paso": 3,
       "archivo": "src/locales/es/orders.json",
-      "linea": 383,
+      "linea": 387,
       "cita": "\"to\": \"Se devuelve a\","
     },
     {
       "paso": 3,
       "archivo": "src/locales/es/orders.json",
-      "linea": 402,
+      "linea": 406,
       "cita": "\"GAVETA\": \"Efectivo de la caja\","
     },
     {
       "paso": 3,
       "archivo": "src/locales/es/orders.json",
-      "linea": 404,
+      "linea": 408,
       "cita": "\"TRANSFERENCIA\": \"Transferencia\","
     },
     {
       "paso": 3,
       "archivo": "src/locales/es/orders.json",
-      "linea": 405,
+      "linea": 409,
       "cita": "\"SALDO_A_FAVOR\": \"Saldo a favor\","
     },
     {
       "paso": 4,
       "archivo": "src/locales/es/orders.json",
-      "linea": 378,
+      "linea": 382,
       "cita": "\"amount\": \"Importe a devolver\","
     },
     {
       "paso": 4,
       "archivo": "src/locales/es/orders.json",
-      "linea": 379,
+      "linea": 383,
       "cita": "\"suggested\": \"sugerido: {{left}} de {{total}} clases sin usar\","
     },
     {
@@ -85,19 +85,19 @@
     {
       "paso": 5,
       "archivo": "src/locales/es/orders.json",
-      "linea": 387,
+      "linea": 391,
       "cita": "\"refundAndRetire_other\": \"Devolver {{amount}} y retirar {{count}} clases\","
     },
     {
       "paso": 5,
       "archivo": "src/locales/es/orders.json",
-      "linea": 388,
+      "linea": 392,
       "cita": "\"refundAndRetirePack\": \"Devolver {{amount}} y retirar el paquete\","
     },
     {
       "paso": 5,
       "archivo": "src/locales/es/orders.json",
-      "linea": 399,
+      "linea": 403,
       "cita": "\"success\": \"Se devolvió el paquete\""
     }
   ],

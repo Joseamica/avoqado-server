@@ -1,8 +1,8 @@
 {
   "version": 1,
   "approvedBy": "Claude (regla del founder, 30-nov)",
-  "approvedAt": "2026-12-15T10:37:32.458Z",
-  "approvedHash": "dac62a73630ca1e16294e90b976fcda7ebb6e3399f53bf0374afd6e736dbe91c",
+  "approvedAt": "2026-12-15T10:51:29.240Z",
+  "approvedHash": "61b333cd4928dba07ddcbc09bebf3adc72069d9eacc1e87cfe1d3a417b81d7ec",
   "retired": {
     "android/cobro/caja-cerrada-al-cobrar": "Promete «Abrir caja» al cobrar y la caja «Ninguna», apagadas (VERSION_MINIMA_VARIAS_CAJAS en null). Quitar este renglón al prenderlas (hz:nube0000:nadb8e1e).",
     "dashboard/terminales/elegir-caja-de-un-aparato": "Promete «Abrir caja» al cobrar y la caja «Ninguna», apagadas (VERSION_MINIMA_VARIAS_CAJAS en null). Quitar este renglón al prenderlas (hz:nube0000:nadb8e1e)."
@@ -958,7 +958,7 @@
       ]
     },
     "dashboard/menu/configurar-menu-avanzado": {
-      "sha256": "4ac424560f82137683091929ff758ca6efb671b4bffbcafee0125b87a98ff1f3",
+      "sha256": "3b1c418e1d6963634592fc3196d840eead27f5b214fb4e8a70228801395435cd",
       "requiredPermissions": [
         "menu:update"
       ]
@@ -976,7 +976,7 @@
       ]
     },
     "dashboard/menu/crear-o-editar-paquete-de-creditos": {
-      "sha256": "04c397608ac90fca66c85ef6790ffc112fb825f690f6b92607c3429f4a31f0db",
+      "sha256": "56daee100526349562067bb7b0bd954dbd1dd339357174150eed5940154cbefd",
       "requiredPermissions": [
         "menu:read",
         "creditPacks:read"
@@ -1029,7 +1029,7 @@
       "gateKind": "FEATURE"
     },
     "dashboard/pedidos-en-linea/vender-paquetes-en-la-tienda-en-linea": {
-      "sha256": "9f3446380139abbdc9f95fa045f3b848c042e23c9794d0d7a81b6c90f1a55c42",
+      "sha256": "c77577337b1cbb61cfcd2294eabd9c45c73cb31d28c5893566151d5f80a8db5d",
       "requiredPermissions": [
         "creditPacks:update"
       ],
@@ -1069,7 +1069,7 @@
       "gateKind": "FEATURE"
     },
     "dashboard/reembolsos/reembolsar-un-pago": {
-      "sha256": "be64030b3bac06e3490ad0d524fcf0dfe1f8d8c03e515269aea339a11e9c1fcc",
+      "sha256": "18154eccc0026cdba0e43df8f38c18e53a3073289dd0117b63925a15b154d8dd",
       "requiredPermissions": [
         "payments:refund"
       ]
@@ -1333,7 +1333,7 @@
       ]
     },
     "dashboard/ventas/ver-pedidos": {
-      "sha256": "6106873c3f7d42ce9ef830d434d6b49e8090de708f65f2178a3a76c06c5061b7",
+      "sha256": "fd5cf87a0bc2c6006ccaaeb86f163b5609f94cd0ba5cacb3f78e663004dcf932",
       "requiredPermissions": [
         "orders:read"
       ]

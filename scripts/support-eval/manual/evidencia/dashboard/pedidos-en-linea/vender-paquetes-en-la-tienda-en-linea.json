@@ -61,8 +61,14 @@
     {
       "paso": 5,
       "archivo": "avoqado-booking-widget/src/order/i18n/es.json",
-      "linea": 136,
-      "cita": "\"PACK_PAY_AT_COUNTER\": \"Este pedido trae un paquete: se paga en la caja.\","
+      "linea": 204,
+      "cita": "\"payAtCounter\": \"Pagas en caja: tarjeta o efectivo.\","
+    },
+    {
+      "paso": 5,
+      "archivo": "avoqado-booking-widget/src/order/i18n/es.json",
+      "linea": 199,
+      "cita": "\"helperNadie\": \"Con tu nombre te encuentran en caja y te entregan tu pedido.\","
     }
   ],
   "permisos": [

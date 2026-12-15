@@ -7,7 +7,7 @@
     {
       "paso": 1,
       "archivo": "src/locales/es/orders.json",
-      "linea": 391,
+      "linea": 395,
       "cita": "\"terminalCard\": \"Este paquete se pagó con tarjeta: devuélvelo en la terminal con la tarjeta de la clienta y luego toca «Retirar el paquete» en el folio\","
     },
     {
@@ -19,13 +19,13 @@
     {
       "paso": 2,
       "archivo": "src/locales/es/orders.json",
-      "linea": 445,
+      "linea": 449,
       "cita": "\"title\": \"Paquete sin respaldo · folio {{folio}}\","
     },
     {
       "paso": 2,
       "archivo": "src/locales/es/orders.json",
-      "linea": 459,
+      "linea": 463,
       "cita": "\"text\": \"Se devolvieron {{amount}} en la terminal en un folio con paquete: si fue del paquete, retíralo\","
     },
     {
@@ -37,37 +37,37 @@
     {
       "paso": 3,
       "archivo": "src/locales/es/orders.json",
-      "linea": 438,
+      "linea": 442,
       "cita": "\"body_other\": \"Se retiran las {{count}} clases de «{{name}}» y no se devuelve dinero\","
     },
     {
       "paso": 4,
       "archivo": "src/locales/es/orders.json",
-      "linea": 441,
+      "linea": 445,
       "cita": "\"success\": \"Se retiró el paquete\","
     },
     {
       "paso": 4,
       "archivo": "src/locales/es/orders.json",
-      "linea": 461,
+      "linea": 465,
       "cita": "\"dismiss\": \"Entendido\""
     },
     {
       "paso": 5,
       "archivo": "src/locales/es/orders.json",
-      "linea": 450,
+      "linea": 454,
       "cita": "\"absorb\": \"El negocio absorbe {{amount}}\","
     },
     {
       "paso": 5,
       "archivo": "src/locales/es/orders.json",
-      "linea": 453,
+      "linea": 457,
       "cita": "\"absorbBody_other\": \"El paquete se queda con sus {{count}} clases\","
     },
     {
       "paso": 5,
       "archivo": "src/locales/es/orders.json",
-      "linea": 456,
+      "linea": 460,
       "cita": "\"absorbed\": \"El negocio absorbe el faltante\""
     }
   ],
