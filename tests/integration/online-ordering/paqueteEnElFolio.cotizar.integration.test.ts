@@ -98,6 +98,7 @@ describe('Paquete en el folio: qué paquete se vende en la tienda y cómo se cot
         ivaTratamiento?: IvaTratamiento
         allowCreditRedemption?: boolean
         deletedAt?: Date
+        active?: boolean
       } = {},
     ) =>
       prisma.product
@@ -126,6 +127,7 @@ describe('Paquete en el folio: qué paquete se vende en la tienda y cómo se cot
     const bloqueada = await clase('bloqueada', { ivaTratamiento: 'BLOQUEADO_03' })
     const sinCreditos = await clase('sin-creditos', { allowCreditRedemption: false })
     const archivada = await clase('archivada', { deletedAt: new Date() })
+    const desactivada = await clase('desactivada', { active: false })
     const paquete = (data: Partial<Prisma.CreditPackUncheckedCreateInput> & { productos?: string[] } = {}, venue: string = venueId!) => {
       const { productos = [yoga], ...resto } = data
       return prisma.creditPack
@@ -156,6 +158,7 @@ describe('Paquete en el folio: qué paquete se vende en la tienda y cómo se cot
     noVendibles['IVA bloqueado'] = await paquete({ productos: [bloqueada] })
     noVendibles['una de sus clases no acepta paquetes de créditos'] = await paquete({ productos: [yoga, sinCreditos] })
     noVendibles['una de sus clases está archivada'] = await paquete({ productos: [yoga, archivada] })
+    noVendibles['una de sus clases está desactivada'] = await paquete({ productos: [yoga, desactivada] })
 
     customerId = (await prisma.customer.create({ data: { venueId, phone: TELEFONO, firstName: 'Ana' }, select: { id: true } })).id
     // La sesión que deja «Entrar» con el teléfono probado por WhatsApp.
@@ -281,6 +284,7 @@ describe('Paquete en el folio: qué paquete se vende en la tienda y cómo se cot
     'IVA bloqueado',
     'una de sus clases no acepta paquetes de créditos',
     'una de sus clases está archivada',
+    'una de sus clases está desactivada',
   ])('paquete %s → PACK_UNAVAILABLE en su renglón', async caso => {
     const q = await quoteCart(
       venueId!,
@@ -400,30 +404,36 @@ describe('Paquete en el folio: qué paquete se vende en la tienda y cómo se cot
     expect(order).toEqual({ customerId, venueId })
   })
 
-  it('el dueño apaga «Acepta paquetes de créditos» de una de sus clases entre cotizar y pedir → 400 con PACK_UNAVAILABLE, sin folio', async () => {
-    await prisma.onlineOrderingSettings.update({ where: { venueId: venueId! }, data: { lastToPayPollAt: new Date() } })
-    const { packVersion } = (await cotizarPorLaRuta([{ creditPackId: packId, quantity: 1 }])).body.data.packs[0]
-    const { productId } = await prisma.creditPackItem.findFirstOrThrow({ where: { creditPackId: packId }, select: { productId: true } })
-    await prisma.product.update({ where: { id: productId }, data: { allowCreditRedemption: false } })
-    try {
-      const antes = await prisma.order.count({ where: { venueId: venueId! } })
-      const r = await request(app)
-        .post(`/venues/${SLUG}/ordering/orders`)
-        .set('Authorization', `Bearer ${sesion}`)
-        .set('Idempotency-Key', randomUUID().replace(/-/g, ''))
-        .send({
-          items: [{ creditPackId: packId, quantity: 1, packVersion }],
-          paymentMode: 'PAY_AT_PICKUP',
-          expectedTotal: '1000.00',
-          customer: { name: 'Ana' },
-        })
-      expect(r.status).toBe(400)
-      expect(r.body).toMatchObject({ code: 'CART_INVALID', details: { issues: [{ code: 'PACK_UNAVAILABLE', lineIndex: 0 }] } })
-      expect(await prisma.order.count({ where: { venueId: venueId! } })).toBe(antes)
-    } finally {
-      await prisma.product.update({ where: { id: productId }, data: { allowCreditRedemption: true } })
-    }
-  })
+  it.each([
+    { interruptor: 'Acepta paquetes de créditos', campo: 'allowCreditRedemption' },
+    { interruptor: 'Disponible', campo: 'active' },
+  ])(
+    'el dueño apaga «$interruptor» de una de sus clases entre cotizar y pedir → 400 con PACK_UNAVAILABLE, sin folio',
+    async ({ campo }) => {
+      await prisma.onlineOrderingSettings.update({ where: { venueId: venueId! }, data: { lastToPayPollAt: new Date() } })
+      const { packVersion } = (await cotizarPorLaRuta([{ creditPackId: packId, quantity: 1 }])).body.data.packs[0]
+      const { productId } = await prisma.creditPackItem.findFirstOrThrow({ where: { creditPackId: packId }, select: { productId: true } })
+      await prisma.product.update({ where: { id: productId }, data: { [campo]: false } })
+      try {
+        const antes = await prisma.order.count({ where: { venueId: venueId! } })
+        const r = await request(app)
+          .post(`/venues/${SLUG}/ordering/orders`)
+          .set('Authorization', `Bearer ${sesion}`)
+          .set('Idempotency-Key', randomUUID().replace(/-/g, ''))
+          .send({
+            items: [{ creditPackId: packId, quantity: 1, packVersion }],
+            paymentMode: 'PAY_AT_PICKUP',
+            expectedTotal: '1000.00',
+            customer: { name: 'Ana' },
+          })
+        expect(r.status).toBe(400)
+        expect(r.body).toMatchObject({ code: 'CART_INVALID', details: { issues: [{ code: 'PACK_UNAVAILABLE', lineIndex: 0 }] } })
+        expect(await prisma.order.count({ where: { venueId: venueId! } })).toBe(antes)
+      } finally {
+        await prisma.product.update({ where: { id: productId }, data: { [campo]: true } })
+      }
+    },
+  )
 
   it('POST /orders sin sesión y con un paquete → 400 PACK_NEEDS_SESSION (Task 7: antes de cotizar), sin folio', async () => {
     await prisma.onlineOrderingSettings.update({ where: { venueId: venueId! }, data: { lastToPayPollAt: new Date() } })

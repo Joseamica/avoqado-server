@@ -54,11 +54,11 @@ function facturaUniforme(items: PaqueteDeLaTienda['items']): boolean {
 /**
  * Paquete en el folio (hz:433063d4:D18): qué paquete se vende en la tienda en línea y la foto con que se vendería. Vendible = del
  * negocio, `active`, precio > 0, en la moneda del negocio, sin tope por clienta (`maxPerCustomer` nulo: el folio no lo puede contar), con
- * TODAS sus clases usables (aceptan paquetes de créditos y no están archivadas: si no, la clienta pagaría clases que no puede reservar), y
- * con la factura uniforme (`facturaUniforme`). Sólo decide qué se vende: un folio ya pedido se entrega desde su foto. La foto sale de
- * `buildCreditPackSnapshot` (el ÚNICO que la arma), con la factura de cada producto y sin titular (la pone el pedido); un paquete cuya foto
- * no se podría entregar (sin productos, Ilimitado sin vigencia) no se vende. `ids` = sólo esos (la cotización); sin `ids`, los de la carta,
- * por su orden.
+ * TODAS sus clases usables (aceptan paquetes de créditos, activas —reservar en línea lo exige— y sin archivar: si no, la clienta pagaría
+ * clases que no puede reservar), y con la factura uniforme (`facturaUniforme`). Sólo decide qué se vende: un folio ya pedido se entrega
+ * desde su foto. La foto sale de `buildCreditPackSnapshot` (el ÚNICO que la arma), con la factura de cada producto y sin titular (la pone
+ * el pedido); un paquete cuya foto no se podría entregar (sin productos, Ilimitado sin vigencia) no se vende. `ids` = sólo esos (la
+ * cotización); sin `ids`, los de la carta, por su orden.
  */
 export async function paquetesVendiblesEnTienda(
   db: DbDeLectura,
@@ -76,7 +76,7 @@ export async function paquetesVendiblesEnTienda(
       maxPerCustomer: null,
       currency: venue.currency,
       price: { gt: 0 },
-      items: { every: { product: { allowCreditRedemption: true, deletedAt: null } } },
+      items: { every: { product: { allowCreditRedemption: true, active: true, deletedAt: null } } },
       ...(ids ? { id: { in: ids } } : {}),
     },
     select: PAQUETE_DE_LA_TIENDA_SELECT,

@@ -393,6 +393,21 @@ describe('Carta pública contra Postgres (integration, real DB)', () => {
       expect(carta.paquetes?.map(p => p.id)).not.toContain(conTopeId)
     })
 
+    it.each([
+      { causa: 'no acepta paquetes de créditos', apagar: { allowCreditRedemption: false } },
+      { causa: 'está archivada', apagar: { deletedAt: new Date() } },
+      { causa: 'está desactivada', apagar: { active: false } },
+    ])('una de sus clases $causa: el paquete no sale', async ({ apagar }) => {
+      await ajustes(false)
+      const clase = { venueId: venueId!, sku: `CLASE-${RUN}` }
+      await prisma.product.updateMany({ where: clase, data: apagar })
+      try {
+        expect('paquetes' in (await cartaNueva())).toBe(false)
+      } finally {
+        await prisma.product.updateMany({ where: clase, data: { allowCreditRedemption: true, deletedAt: null, active: true } })
+      }
+    })
+
     it('499 paquetes sin factura completa van antes en el orden: el vendible sale igual y no se avisa; con uno más ya se recorta, y se avisa', async () => {
       await ajustes(false)
       const sinProductos = (cuantos: number) =>

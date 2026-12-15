@@ -419,16 +419,16 @@ describe('1 · TPV: cobro de la cuenta (`settleStandalonePaymentInTx`)', () => {
 })
 
 describe('lo que ya se pidió se entrega', () => {
-  it('la clase dejó de aceptar paquetes de créditos y se archivó después de pedir: al pagar, entran sus clases', async () => {
+  it('la clase dejó de aceptar paquetes de créditos, se desactivó y se archivó después de pedir: al pagar, entran sus clases', async () => {
     const f = await folio()
     const clase = { venueId, sku: `YO-${run}` }
-    await prisma.product.updateMany({ where: clase, data: { allowCreditRedemption: false, deletedAt: new Date() } })
+    await prisma.product.updateMany({ where: clase, data: { allowCreditRedemption: false, active: false, deletedAt: new Date() } })
     try {
       await efectivoDeLaTpv(f.orderId, 100_000)
       expect(await entregado(f.lineas[0])).toEqual({ compras: 1, clases: 10 })
       expect(await retenido(f.lineas[0])).toBeNull()
     } finally {
-      await prisma.product.updateMany({ where: clase, data: { allowCreditRedemption: true, deletedAt: null } })
+      await prisma.product.updateMany({ where: clase, data: { allowCreditRedemption: true, active: true, deletedAt: null } })
     }
   })
 })
