@@ -1534,6 +1534,9 @@ export async function getPendingInvitations(venueId: string) {
   })
 }
 
+/** Más que lo que puede durar una transacción (5 s): una invitación que vence antes podría vencer mientras espera el candado. */
+const MARGEN_DE_VENCIMIENTO_MS = 60_000
+
 /**
  * Resend an invitation (extends expiration and sends new email)
  */
@@ -1580,14 +1583,31 @@ export async function resendInvitation(
   const newExpirationDate = new Date()
   newExpirationDate.setUTCDate(newExpirationDate.getUTCDate() + 7)
 
-  // Update invitation with new expiration date and attempt count
-  await prisma.invitation.update({
-    where: { id: invitationId },
-    data: {
-      expiresAt: newExpirationDate,
-      attemptCount: invitation.attemptCount + 1,
-      lastAttemptAt: new Date(),
-    },
+  // Update invitation with new expiration date and attempt count. Una invitación VENCIDA no ocupa lugar del plan y reenviarla
+  // se lo vuelve a ocupar: se cuenta bajo el candado del tope, como invitar (hz:6aeee04e:D1). Una vigente ya tenía su lugar.
+  // Orden de candados igual que aceptar: primero la fila de la invitación, luego el del tope (Codex r1 #6: al revés se trababa
+  // con una aceptación al mismo tiempo). Con la fila tomada se vuelve a leer: si la aceptaron o cancelaron mientras tanto, no
+  // se reenvía; y si otro «Reenviar» ya la revivió, cuenta como vigente.
+  await prisma.$transaction(async tx => {
+    const [ahora] = await tx.$queryRaw<Array<{ expiresAt: Date; role: StaffRole }>>`
+      SELECT "expiresAt", "role" FROM "Invitation" WHERE "id" = ${invitationId} AND "venueId" = ${venueId} AND "status" = 'PENDING'
+      FOR UPDATE`
+    if (!ahora) throw new NotFoundError('La invitación ya no está pendiente')
+    // Vencida, o a punto de vencer mientras se espera el candado: «¿venció?» se decide YA con él, porque una que vence en la
+    // espera también soltó su lugar y otra alta pudo tomarlo (Codex r2 #1). Una que vence más tarde que el plazo de la
+    // transacción no lo espera: ya tiene su lugar (Codex r3 #1).
+    if (ahora.role !== StaffRole.SUPERADMIN && ahora.expiresAt.getTime() <= Date.now() + MARGEN_DE_VENCIMIENTO_MS) {
+      await lockSeatCap(tx, [venueId])
+      if (ahora.expiresAt <= new Date()) await assertCanAddSeat(venueId, { excludeInvitationId: invitationId })
+    }
+    await tx.invitation.update({
+      where: { id: invitationId },
+      data: {
+        expiresAt: newExpirationDate,
+        attemptCount: invitation.attemptCount + 1,
+        lastAttemptAt: new Date(),
+      },
+    })
   })
 
   // Send email again
