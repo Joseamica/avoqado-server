@@ -160,8 +160,26 @@ describe('Invitación: PINs de asignaciones existentes', () => {
       fila('venue-3'), // ya activa: no cambia nada
     ])
     await aceptar()
-    expect(lockSeatCap).toHaveBeenCalledWith(expect.anything(), ['venue-2'])
+    // El candado va sobre TODAS las que toca (Codex r1 #2); sólo se cuenta la que gana un lugar.
+    expect(lockSeatCap).toHaveBeenCalledWith(expect.anything(), ['venue-1', 'venue-2', 'venue-3'])
     expect(assertCanAddSeatsBulk).toHaveBeenCalledWith(['venue-2'], { primaryVenueId: 'venue-1', excludeInvitationId: 'inv-1' })
+  })
+
+  it('hz:6aeee04e:D1: la invitación que vence mientras se esperaba el candado ya no reservaba lugar: 410 y nada escrito', async () => {
+    const { lockSeatCap } = jest.requireMock('../../../src/services/access/seatCap.service')
+    // Al tomar el candado, el reloj ya pasó el vencimiento (la invitación vence mañana: se adelanta dos días). Sólo el reloj:
+    // los temporizadores siguen reales.
+    lockSeatCap.mockImplementationOnce(async () => {
+      jest.useFakeTimers({ doNotFake: ['nextTick', 'setImmediate', 'setTimeout', 'setInterval', 'queueMicrotask'] })
+      jest.setSystemTime(Date.now() + 2 * 86400000)
+    })
+    mockStaffVenueFindMany.mockResolvedValue([fila('venue-1', { active: false })])
+    try {
+      await expect(aceptar()).rejects.toMatchObject({ statusCode: 410 })
+    } finally {
+      jest.useRealTimers()
+    }
+    expect(mockStaffVenueUpdateMany).not.toHaveBeenCalled()
   })
 
   it('hz:6aeee04e:D1: con esa otra sucursal llena, no se acepta nada (403 del tope, ninguna ficha escrita)', async () => {

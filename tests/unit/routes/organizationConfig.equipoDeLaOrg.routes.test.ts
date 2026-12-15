@@ -99,6 +99,7 @@ const BASE = `/dashboard/organizations/${ORG}/team`
 const queryRawDeFabrica = (prismaMock.$queryRaw as jest.Mock).getMockImplementation()
 const esCandadoDeFichas = (sql: any) => Array.isArray(sql) && /FROM "StaffVenue"[\s\S]*FOR UPDATE/.test(sql.join('?'))
 const esCandadoDeMembresia = (sql: any) => Array.isArray(sql) && /FROM "StaffOrganization"[\s\S]*FOR SHARE/.test(sql.join('?'))
+const esPrelecturaDeApagadas = (sql: any) => Array.isArray(sql) && /FROM "StaffVenue"[\s\S]*NOT sv\.active/.test(sql.join('?'))
 /** Los candados de «Desactivar» (hz:4f44541a:D9) leen membresía y fichas de la base: aquí, de MIEMBROS y FICHAS. */
 const candadosDeLaTabla = (sql: any, ...valores: any[]) => {
   if (esCandadoDeMembresia(sql)) {
@@ -116,6 +117,14 @@ const candadosDeLaTabla = (sql: any, ...valores: any[]) => {
         active: f.active,
         venueId: f.venueId,
       })),
+    )
+  }
+  if (esPrelecturaDeApagadas(sql)) {
+    // «Activar» lee antes, sin apartar, dónde tiene fichas apagadas para tomar ahí el candado del tope (hz:6aeee04e:D1).
+    const [staffId, orgId] = valores
+    const venueIds = orgId === ORG ? [VA, VB] : []
+    return Promise.resolve(
+      FICHAS.filter(f => f.staffId === staffId && venueIds.includes(f.venueId) && !f.active).map(f => ({ venueId: f.venueId })),
     )
   }
   return queryRawDeFabrica?.(sql, ...valores)
@@ -643,7 +652,21 @@ describe('el tope de usuarios del plan, desde «Usuarios» de la organización',
     expect(res.status).toBe(403)
     expect(res.body.code).toBe('SEAT_CAP_REACHED')
     expect(prismaMock.staffVenue.updateMany).not.toHaveBeenCalled()
-    expect(candadoDelTope()?.slice(1)).toEqual([[`seat-cap:${VB}`]]) // sólo la que gana un lugar (la de superadmin no cuenta)
+    expect(candadoDelTope()?.slice(1)).toEqual([[`seat-cap:${VA}`, `seat-cap:${VB}`]]) // donde tiene fichas apagadas
+    expect(prismaMock.staffVenue.groupBy).toHaveBeenCalled() // y sólo cuenta B (A tiene plan; la de superadmin no cuenta)
+  })
+
+  it('el candado del tope va ANTES de apartar las fichas (orden de los demás: no se traba con dar sucursales; Codex r1 #5)', async () => {
+    tiendaBEnGratis()
+    prismaMock.staffVenue.groupBy.mockResolvedValue([{ venueId: VB, _count: { _all: 1 } }] as any)
+    await request(app()).patch(`${BASE}/ex-super-en-org/status`).set(como('super-1')).send({ active: true })
+
+    const llamadas = (prismaMock.$queryRaw as jest.Mock).mock.calls.map(([sql]) => sql)
+    const tope = llamadas.findIndex(sql => Array.isArray(sql) && sql.join('?').includes('pg_advisory_xact_lock'))
+    const fichas = llamadas.findIndex(esCandadoDeFichas)
+    const membresia = llamadas.findIndex(esCandadoDeMembresia)
+    expect(membresia).toBeLessThan(tope)
+    expect(tope).toBeLessThan(fichas)
   })
 
   it('regresión: con lugar libre sí lo prende', async () => {

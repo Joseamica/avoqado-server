@@ -29,7 +29,22 @@ function invitacion(expiresAt: Date, role: StaffRole = StaffRole.WAITER) {
   }
 }
 
+/** La fila de la invitación que «Reenviar» aparta con FOR UPDATE (null = ya no está pendiente). */
+let filaTomada: { expiresAt: Date; role: StaffRole } | null = null
+const sqlDe = (sql: any) => (Array.isArray(sql) ? sql.join('?') : String(sql))
+const esFilaDeLaInvitacion = (sql: any) => /FROM "Invitation"[\s\S]*FOR UPDATE/.test(sqlDe(sql))
+const esCandadoDelTope = (sql: any) => sqlDe(sql).includes('pg_advisory_xact_lock')
+
+function conLaInvitacion(expiresAt: Date, role: StaffRole = StaffRole.WAITER) {
+  prismaMock.invitation.findFirst.mockResolvedValue(invitacion(expiresAt, role) as any)
+  filaTomada = { expiresAt, role }
+}
+
 beforeEach(() => {
+  filaTomada = null
+  ;(prismaMock.$queryRaw as jest.Mock).mockImplementation((sql: any) =>
+    Promise.resolve(esFilaDeLaInvitacion(sql) ? (filaTomada ? [filaTomada] : []) : undefined),
+  )
   // Sucursal en Gratis (tope 2), no exenta, sin plan de pago ni Básico.
   prismaMock.venue.findUnique.mockResolvedValue({
     id: VENUE_ID,
@@ -44,29 +59,38 @@ beforeEach(() => {
 
 describe('resendInvitation — reenviar una vencida respeta el tope del plan', () => {
   it('vencida con el plan lleno (2 de 2 activas): 403 SEAT_CAP_REACHED y no se revive', async () => {
-    prismaMock.invitation.findFirst.mockResolvedValue(invitacion(AYER) as any)
+    conLaInvitacion(AYER)
     prismaMock.staffVenue.count.mockResolvedValue(2)
 
     await expect(resendInvitation(VENUE_ID, 'inv-1', 'duena')).rejects.toMatchObject({ statusCode: 403, code: SEAT_CAP_REACHED_CODE })
     expect(prismaMock.invitation.update).not.toHaveBeenCalled()
   })
 
-  it('cuenta bajo el candado del tope y sin contarse a sí misma', async () => {
-    prismaMock.invitation.findFirst.mockResolvedValue(invitacion(AYER) as any)
+  it('aparta la fila de la invitación ANTES del candado del tope (el orden de aceptar) y no se cuenta a sí misma', async () => {
+    conLaInvitacion(AYER)
     prismaMock.staffVenue.count.mockResolvedValue(1)
 
     await resendInvitation(VENUE_ID, 'inv-1', 'duena')
 
-    const candado = (prismaMock.$queryRaw as jest.Mock).mock.calls.find(([sql]) =>
-      (sql as string[]).join('?').includes('pg_advisory_xact_lock'),
-    )
-    expect(candado).toBeDefined()
+    const llamadas = (prismaMock.$queryRaw as jest.Mock).mock.calls.map(([sql]) => sql)
+    const fila = llamadas.findIndex(esFilaDeLaInvitacion)
+    const tope = llamadas.findIndex(esCandadoDelTope)
+    expect(fila).toBeGreaterThanOrEqual(0)
+    expect(tope).toBeGreaterThan(fila)
     expect(prismaMock.invitation.count).toHaveBeenCalledWith({ where: expect.objectContaining({ id: { not: 'inv-1' } }) })
     expect(prismaMock.invitation.update).toHaveBeenCalled()
   })
 
-  it('vencida con lugar libre (1 de 2): se reenvía', async () => {
+  it('la aceptaron o cancelaron mientras tanto (ya no está pendiente con la fila tomada): 404 y no se toca', async () => {
     prismaMock.invitation.findFirst.mockResolvedValue(invitacion(AYER) as any)
+    filaTomada = null
+
+    await expect(resendInvitation(VENUE_ID, 'inv-1', 'duena')).rejects.toMatchObject({ statusCode: 404 })
+    expect(prismaMock.invitation.update).not.toHaveBeenCalled()
+  })
+
+  it('vencida con lugar libre (1 de 2): se reenvía', async () => {
+    conLaInvitacion(AYER)
     prismaMock.staffVenue.count.mockResolvedValue(1)
 
     await resendInvitation(VENUE_ID, 'inv-1', 'duena')
@@ -74,7 +98,7 @@ describe('resendInvitation — reenviar una vencida respeta el tope del plan', (
   })
 
   it('regresión: una VIGENTE ya tenía su lugar y se reenvía aunque el plan esté lleno', async () => {
-    prismaMock.invitation.findFirst.mockResolvedValue(invitacion(MANANA) as any)
+    conLaInvitacion(MANANA)
     prismaMock.staffVenue.count.mockResolvedValue(2)
 
     await resendInvitation(VENUE_ID, 'inv-1', 'duena')
@@ -83,7 +107,7 @@ describe('resendInvitation — reenviar una vencida respeta el tope del plan', (
   })
 
   it('regresión: soporte (SUPERADMIN) nunca cuenta ni se frena', async () => {
-    prismaMock.invitation.findFirst.mockResolvedValue(invitacion(AYER, StaffRole.SUPERADMIN) as any)
+    conLaInvitacion(AYER, StaffRole.SUPERADMIN)
     prismaMock.staffVenue.count.mockResolvedValue(2)
 
     await resendInvitation(VENUE_ID, 'inv-1', 'duena', StaffRole.SUPERADMIN)

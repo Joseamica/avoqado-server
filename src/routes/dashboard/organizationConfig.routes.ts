@@ -757,6 +757,19 @@ router.patch('/team/:staffId/status', orgTeamMemberAccess, async (req: Request, 
           SELECT "isActive" FROM "StaffOrganization" WHERE "staffId" = ${staffId} AND "organizationId" = ${orgId}
           FOR SHARE`
         if (!miembro?.isActive) return 'YA_NO_ES_MIEMBRO' as const
+        // Prender cuenta el tope (abajo). Su candado va ANTES de apartar las fichas, en el orden de los demás (membresía → tope →
+        // fichas: aceptar, dar sucursales, «Activo» de la ficha); al revés se trababa con ellos (hz:6aeee04e:D1, Codex r1 #5). Se
+        // toma sobre las sucursales donde hoy tiene una ficha apagada; una que aparezca en la relectura se suma abajo.
+        if (active) {
+          const apagadas = await tx.$queryRaw<Array<{ venueId: string }>>`
+            SELECT sv."venueId" FROM "StaffVenue" sv
+            JOIN "Venue" v ON v.id = sv."venueId"
+            WHERE sv."staffId" = ${staffId} AND v."organizationId" = ${orgId} AND NOT sv.active`
+          await lockSeatCap(
+            tx,
+            apagadas.map(f => f.venueId),
+          )
+        }
         const tomarFichas = () => tx.$queryRaw<Array<{ id: string; role: StaffRole; active: boolean; venueId: string }>>`
           SELECT sv.id, sv.role, sv.active, sv."venueId" FROM "StaffVenue" sv
           JOIN "Venue" v ON v.id = sv."venueId"
@@ -775,7 +788,8 @@ router.patch('/team/:staffId/status', orgTeamMemberAccess, async (req: Request, 
         if (!esSuper && fichas.some(f => f.role === StaffRole.SUPERADMIN)) return 'RANGO_MAYOR' as const
         // Prender ocupa un lugar del plan en cada sucursal donde estaba apagada: se cuenta bajo el candado del tope, como invitar y
         // «Activo» de la ficha (hz:6aeee04e:D1). Si una está llena, 403 SEAT_CAP_REACHED y no se prende ninguna.
-        // ponytail: el candado del tope se toma después de las fichas (los demás lo toman antes); un cruce sale 40P01 y se repite.
+        // ponytail: si la relectura trae una ficha apagada que la prelectura no vio, su candado se toma tarde (fuera de orden); un
+        // cruce ahí sale 40P01 y withDeadlockRetry lo repite.
         if (active) {
           const ganan = fichas.filter(f => !f.active && f.role !== StaffRole.SUPERADMIN).map(f => f.venueId)
           if (ganan.length) {
@@ -951,21 +965,36 @@ router.patch('/team/:staffId/venues', orgTeamMemberAccess, async (req: Request, 
     // dejar una membresía muda con la que nadie puede entrar a la terminal.
     // Cada sucursal que se le da ocupa un lugar de su plan: se cuenta y se escribe bajo el candado del tope, como invitar
     // (hz:6aeee04e:D1). Si una está llena, 403 SEAT_CAP_REACHED y no se le da ninguna.
-    const filas = await prisma.$transaction(async tx => {
-      await lockSeatCap(tx, toAdd)
-      if (defaultRole !== StaffRole.SUPERADMIN) await assertCanAddSeatsBulk(toAdd)
-      const escritas = []
-      for (const addVenueId of toAdd) {
-        escritas.push(
-          await tx.staffVenue.upsert({
-            where: { staffId_venueId: { staffId, venueId: addVenueId } },
-            update: { active: true, role: defaultRole },
-            create: { staffId, venueId: addVenueId, role: defaultRole, active: true },
-          }),
+    // Sin sucursales que dar no se abre transacción (Codex r1 #7: una vacía podía esperar conexión y dar 500 al sólo quitar).
+    // ponytail: 15 s para ~40 sucursales en serie (PlayTelecom); si una org pasa de cien, escribirlas en lote.
+    const filas = !toAdd.length
+      ? []
+      : await prisma.$transaction(
+          async tx => {
+            await lockSeatCap(tx, toAdd)
+            // Con el candado: la que mientras tanto ya quedó activa (otra pestaña guardó lo mismo) ya tiene su lugar y no se cuenta
+            // otra vez (Codex r1 #4).
+            const yaActivas = await tx.staffVenue.findMany({
+              where: { staffId, venueId: { in: toAdd }, active: true },
+              select: { venueId: true },
+              take: toAdd.length,
+            })
+            const ganan = toAdd.filter(id => !yaActivas.some(f => f.venueId === id))
+            if (defaultRole !== StaffRole.SUPERADMIN) await assertCanAddSeatsBulk(ganan)
+            const escritas = []
+            for (const addVenueId of toAdd) {
+              escritas.push(
+                await tx.staffVenue.upsert({
+                  where: { staffId_venueId: { staffId, venueId: addVenueId } },
+                  update: { active: true, role: defaultRole },
+                  create: { staffId, venueId: addVenueId, role: defaultRole, active: true },
+                }),
+              )
+            }
+            return escritas
+          },
+          { timeout: 15_000 },
         )
-      }
-      return escritas
-    })
     const addedWithoutPin: Array<{ venueId: string; venueName: string }> = []
     for (const [i, addVenueId] of toAdd.entries()) {
       const fila = filas[i]

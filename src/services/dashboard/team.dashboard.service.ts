@@ -1570,12 +1570,17 @@ export async function resendInvitation(
   newExpirationDate.setUTCDate(newExpirationDate.getUTCDate() + 7)
 
   // Update invitation with new expiration date and attempt count. Una invitación VENCIDA no ocupa lugar del plan y reenviarla
-  // se lo vuelve a ocupar: se cuenta bajo el candado del tope, como invitar (hz:6aeee04e:D1). Se vuelve a leer con el candado
-  // (otro «Reenviar» pudo revivirla mientras tanto) y no se cuenta a sí misma. Una vigente ya tenía su lugar: pasa sin contar.
+  // se lo vuelve a ocupar: se cuenta bajo el candado del tope, como invitar (hz:6aeee04e:D1). Una vigente ya tenía su lugar.
+  // Orden de candados igual que aceptar: primero la fila de la invitación, luego el del tope (Codex r1 #6: al revés se trababa
+  // con una aceptación al mismo tiempo). Con la fila tomada se vuelve a leer: si la aceptaron o cancelaron mientras tanto, no
+  // se reenvía; y si otro «Reenviar» ya la revivió, cuenta como vigente.
   await prisma.$transaction(async tx => {
-    await lockSeatCap(tx, [venueId])
-    const ahora = await tx.invitation.findFirst({ where: { id: invitationId, venueId }, select: { expiresAt: true, role: true } })
-    if (ahora && ahora.expiresAt <= new Date() && ahora.role !== StaffRole.SUPERADMIN) {
+    const [ahora] = await tx.$queryRaw<Array<{ expiresAt: Date; role: StaffRole }>>`
+      SELECT "expiresAt", "role" FROM "Invitation" WHERE "id" = ${invitationId} AND "venueId" = ${venueId} AND "status" = 'PENDING'
+      FOR UPDATE`
+    if (!ahora) throw new NotFoundError('La invitación ya no está pendiente')
+    if (ahora.expiresAt <= new Date() && ahora.role !== StaffRole.SUPERADMIN) {
+      await lockSeatCap(tx, [venueId])
       await assertCanAddSeat(venueId, { excludeInvitationId: invitationId })
     }
     await tx.invitation.update({

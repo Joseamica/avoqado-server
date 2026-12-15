@@ -214,6 +214,9 @@ describe('hz:f65dda20:D3 · la dueña de UNA sucursal no crea dueños de la orga
 })
 
 describe('hz:f65dda20:D3 · reenviar una invitación de Propietario la renueva 7 días: sólo quien podría emitirla', () => {
+  // La fila que «Reenviar» aparta antes de escribir (hz:6aeee04e:D1): sigue pendiente y vigente, así que no cuenta el tope.
+  const sigueVigente = () =>
+    (prismaMock.$queryRaw as jest.Mock).mockResolvedValueOnce([{ expiresAt: new Date('2099-01-01'), role: StaffRole.WAITER }])
   const pendiente = (extra: Record<string, unknown> = {}) => ({
     id: 'inv-9',
     venueId: VENUE,
@@ -256,6 +259,7 @@ describe('hz:f65dda20:D3 · reenviar una invitación de Propietario la renueva 7
   it('la dueña de la organización sí la renueva', async () => {
     base({ duenaDeLaOrg: true })
     prismaMock.invitation.findFirst.mockResolvedValue(pendiente() as any)
+    sigueVigente()
     await resendInvitation(VENUE, 'inv-9', QUIEN_INVITA, StaffRole.OWNER)
     expect(prismaMock.invitation.update).toHaveBeenCalled()
   })
@@ -263,6 +267,7 @@ describe('hz:f65dda20:D3 · reenviar una invitación de Propietario la renueva 7
   it('una de Mesero la sigue renovando cualquiera con permiso de invitar (regresión)', async () => {
     base()
     prismaMock.invitation.findFirst.mockResolvedValue(pendiente({ role: StaffRole.WAITER }) as any)
+    sigueVigente()
     await resendInvitation(VENUE, 'inv-9', QUIEN_INVITA, StaffRole.MANAGER)
     expect(prismaMock.invitation.update).toHaveBeenCalled()
   })

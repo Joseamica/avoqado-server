@@ -465,9 +465,16 @@ export async function acceptInvitation(
             const fila = existingByVenue.get(id)
             return !fila || (!fila.active && id !== invitation.venueId)
           })
+          // The seat-cap lock shared with restoring seats, creating invitations and turning someone on by hand (final review
+          // #8), before counting. On EVERY venue it touches, also where an existing row comes back on: that turns this
+          // invitation's reserved seat into an active one, and a count at that same moment could see neither (hz:4f44541a:D15,
+          // hz:6aeee04e:D1 Codex r1 #2). Under the lock the invitation must still be in force: one that expired meanwhile
+          // stopped reserving its seat, and someone else may have taken it (Codex r1 #3).
+          await lockSeatCap(tx, venueIds)
+          if (new Date() > invitation.expiresAt) {
+            throw new AppError('La invitación ha expirado', 410)
+          }
           if (newVenueIds.length > 0) {
-            // The seat-cap lock shared with restoring seats and creating invitations (final review #8), before counting.
-            await lockSeatCap(tx, newVenueIds)
             await assertCanAddSeatsBulk(newVenueIds, { primaryVenueId: invitation.venueId, excludeInvitationId: invitation.id })
           }
 

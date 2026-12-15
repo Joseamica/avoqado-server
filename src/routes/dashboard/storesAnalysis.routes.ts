@@ -1054,17 +1054,30 @@ router.patch(
 
       // Add new venue assignments. Cada sucursal que se le da ocupa un lugar de su plan: se cuenta y se escribe bajo el candado
       // del tope, como invitar (hz:6aeee04e:D1). Si una está llena, 403 SEAT_CAP_REACHED y no se le da ninguna.
-      await prisma.$transaction(async tx => {
-        await lockSeatCap(tx, toAdd)
-        if (defaultRole !== StaffRole.SUPERADMIN) await assertCanAddSeatsBulk(toAdd)
-        for (const addVenueId of toAdd) {
-          await tx.staffVenue.upsert({
-            where: { staffId_venueId: { staffId, venueId: addVenueId } },
-            update: { active: true, role: defaultRole },
-            create: { staffId, venueId: addVenueId, role: defaultRole, active: true },
-          })
-        }
-      })
+      // Sin sucursales que dar no se abre transacción (Codex r1 #7). ponytail: 15 s para ~40 sucursales en serie.
+      if (toAdd.length)
+        await prisma.$transaction(
+          async tx => {
+            await lockSeatCap(tx, toAdd)
+            // Con el candado: la que mientras tanto ya quedó activa (otra pestaña guardó lo mismo) ya tiene su lugar y no se cuenta
+            // otra vez (Codex r1 #4).
+            const yaActivas = await tx.staffVenue.findMany({
+              where: { staffId, venueId: { in: toAdd }, active: true },
+              select: { venueId: true },
+              take: toAdd.length,
+            })
+            const ganan = toAdd.filter(id => !yaActivas.some(f => f.venueId === id))
+            if (defaultRole !== StaffRole.SUPERADMIN) await assertCanAddSeatsBulk(ganan)
+            for (const addVenueId of toAdd) {
+              await tx.staffVenue.upsert({
+                where: { staffId_venueId: { staffId, venueId: addVenueId } },
+                update: { active: true, role: defaultRole },
+                create: { staffId, venueId: addVenueId, role: defaultRole, active: true },
+              })
+            }
+          },
+          { timeout: 15_000 },
+        )
       for (const addVenueId of toAdd) {
         const venueName = orgVenues.find(v => v.id === addVenueId)?.name || addVenueId
         logAction({
