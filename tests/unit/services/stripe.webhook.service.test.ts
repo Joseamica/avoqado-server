@@ -722,7 +722,11 @@ describe('Stripe Webhook Service - Critical Tests', () => {
       ;(prisma.staffVenue.findMany as jest.Mock).mockClear()
       await pagoRechazado('CHATBOT', 'Chatbot')
       expect(prisma.staffVenue.findMany).toHaveBeenCalledWith(
-        expect.objectContaining({ where: expect.objectContaining({ venueId: 'venue_1', active: true }), take: expect.any(Number) }),
+        expect.objectContaining({
+          where: expect.objectContaining({ venueId: 'venue_1', active: true, staff: { active: true } }),
+          orderBy: [{ role: 'asc' }, { id: 'asc' }],
+          take: expect.any(Number),
+        }),
       )
     })
 
@@ -1144,7 +1148,10 @@ describe('Stripe Webhook Service - Critical Tests', () => {
       await trialWillEnd(buildSub())
 
       expect(prisma.staffVenue.findMany).toHaveBeenCalledWith(
-        expect.objectContaining({ where: expect.objectContaining({ venueId: 'venue_1', active: true }) }),
+        expect.objectContaining({
+          where: expect.objectContaining({ venueId: 'venue_1', active: true, staff: { active: true } }),
+          orderBy: [{ role: 'asc' }, { id: 'asc' }],
+        }),
       )
     })
 
@@ -1351,7 +1358,12 @@ describe('Stripe Webhook Service - Critical Tests', () => {
         expect(aviso.channels).toEqual(['IN_APP'])
       }
       expect(prisma.staffVenue.findMany).toHaveBeenCalledWith(
-        expect.objectContaining({ where: expect.objectContaining({ venueId: 'venue_1', active: true }), take: expect.any(Number) }),
+        expect.objectContaining({
+          // Codex r1 #3 y #4: la cuenta también activa, y los dueños primero (el tope nunca deja fuera a un OWNER por un ADMIN).
+          where: expect.objectContaining({ venueId: 'venue_1', active: true, staff: { active: true } }),
+          orderBy: [{ role: 'asc' }, { id: 'asc' }],
+          take: expect.any(Number),
+        }),
       )
     })
 

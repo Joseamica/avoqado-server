@@ -797,8 +797,12 @@ async function sendPaymentFailedNotifications(
       where: {
         venueId,
         active: true,
+        // La cuenta también: un SUPERADMIN puede desactivarla en toda la plataforma dejando la ficha activa (Codex r1 #3).
+        staff: { active: true },
         role: { in: [StaffRole.OWNER, StaffRole.ADMIN] },
       },
+      // Dueños primero (OWNER va antes que ADMIN en el enum): el tope nunca deja fuera a un dueño por un admin (Codex r1 #4).
+      orderBy: [{ role: 'asc' }, { id: 'asc' }],
       include: {
         staff: {
           select: {
@@ -1015,8 +1019,12 @@ async function sendTrialEndingNotifications(venueId: string, venueName: string, 
       where: {
         venueId,
         active: true,
+        // La cuenta también: un SUPERADMIN puede desactivarla en toda la plataforma dejando la ficha activa (Codex r1 #3).
+        staff: { active: true },
         role: { in: [StaffRole.OWNER, StaffRole.ADMIN] },
       },
+      // Dueños primero (OWNER va antes que ADMIN en el enum): el tope nunca deja fuera a un dueño por un admin (Codex r1 #4).
+      orderBy: [{ role: 'asc' }, { id: 'asc' }],
       include: {
         staff: {
           select: {
@@ -1213,8 +1221,10 @@ async function sendPlanTrialEndingNotifications(
     // OWNER/ADMIN of a venue are a handful; `take` is the cap the bounded-queries rule asks for.
     const staffMembers = await prisma.staffVenue.findMany({
       // `active: true`, como `resolvePlanNotificationTarget`: a un OWNER/ADMIN dado de baja no se le avisa.
-      where: { venueId, active: true, role: { in: [StaffRole.OWNER, StaffRole.ADMIN] } },
+      where: { venueId, active: true, staff: { active: true }, role: { in: [StaffRole.OWNER, StaffRole.ADMIN] } },
       select: { staff: { select: { id: true, email: true } } },
+      // Dueños primero y la cuenta activa, como los avisos de las funciones (hz:e67a0fbc:D1, Codex r1 #3 y #4).
+      orderBy: [{ role: 'asc' }, { id: 'asc' }],
       take: 25,
     })
     // Sin OWNER/ADMIN no hay a quién avisar en la app, pero el correo del plan no depende de esta lista.
