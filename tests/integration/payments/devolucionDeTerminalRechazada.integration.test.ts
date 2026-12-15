@@ -303,7 +303,11 @@ describe('hz:ac5a6c53:D1 · el rechazo definitivo de la terminal que ya devolvi�
     expect(r.body.message).toMatch(AVISO)
     const [caso, ...mas] = await casos(s)
     expect(mas).toHaveLength(0)
-    expect(caso.observedState).toMatchObject({ authorizationNumber: null, terminalRefundCents: null, montoTalCualLlego: '{"toString":1}' })
+    expect(caso.observedState).toMatchObject({
+      authorizationNumber: '{"toString":1}',
+      terminalRefundCents: null,
+      montoTalCualLlego: '{"toString":1}',
+    })
   })
 
   it('con el cobro de tarjeta de Avoqado, la marca de la Nexgo sola basta si el cobro trae su referencia (como en el saldo)', async () => {
@@ -315,6 +319,50 @@ describe('hz:ac5a6c53:D1 · el rechazo definitivo de la terminal que ya devolvi�
     expect(r.status).toBe(400)
     expect(r.body.message).toMatch(AVISO)
     expect(await casos(s)).toHaveLength(1)
+    // Codex r4 #3: el caso guarda con qué buscarla (la referencia del cobro), aunque el envío no la traiga.
+    const [caso] = await casos(s)
+    expect(caso.observedState).toMatchObject({
+      referenciaDelCobro: 'REF-VENTA-1',
+      authorizationNumber: 'ANGELPAY_SDK',
+      referenceNumber: '',
+    })
+  })
+
+  it('🔴 Codex r4 #1: el mismo envío con la autorización como objeto, primero por saldo y luego por cobro no completado: un solo caso', async () => {
+    const s = await seed()
+    await issueRefund({
+      venueId: s.venueId,
+      paymentId: s.payments[0].id,
+      amount: 10000,
+      reason: 'OTHER',
+      staffId: s.staffId,
+      idempotencyKey: `panel-${randomUUID().slice(0, 12)}`,
+    })
+    const body = envio(s, { amount: 50000, isPartialRefund: false, authorizationNumber: { aut: 1 } })
+
+    const porSaldo = await terminal(s, body)
+    expect(porSaldo.status).toBe(400)
+    expect(await casos(s)).toHaveLength(1)
+
+    await prisma.payment.update({ where: { id: s.payments[0].id }, data: { status: 'FAILED' } })
+    const otra = await terminal(s, body)
+    expect(otra.status).toBe(400)
+    expect(otra.body.message).toMatch(AVISO)
+    expect(await casos(s)).toHaveLength(1)
+  })
+
+  it('Codex r4 #2: la marca de la Nexgo sola y un cobro cuyo único dato es OFFLINE: sin caso', async () => {
+    const s = await seed()
+    await prisma.payment.update({
+      where: { id: s.payments[0].id },
+      data: { status: 'FAILED', authorizationNumber: 'OFFLINE_APPROVED', referenceNumber: null },
+    })
+
+    const r = await terminal(s, envio(s, { referenceNumber: '' }))
+
+    expect(r.status).toBe(400)
+    expect(r.body.message).not.toMatch(/abrió un caso/)
+    expect(await casos(s)).toHaveLength(0)
   })
 
   it('lo que sí se anota no abre caso', async () => {

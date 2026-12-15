@@ -13,6 +13,7 @@ import prisma from '@/utils/prismaClient'
 import { abrirCasos } from '@/services/moneyCases/abrirCasos'
 import {
   casoDeReembolsoRechazado,
+  esDatoDelBanco,
   laTerminalYaDevolvio,
   llaveParaLaHuella,
   traeEvidenciaDelBanco,
@@ -37,13 +38,6 @@ export function llaveDelEnvio(body: unknown, cabecera: unknown): string | undefi
 
 const texto = (v: unknown, tope = 64) => (typeof v === 'string' && v.trim() !== '' ? v.trim().slice(0, tope) : null)
 
-/**
- * Codex r2 #1: tal cual llegó, como lo guarda el caso del saldo (`refundData.authorizationNumber ?? null`), para que los dos caminos den
- * la MISMA llave aunque el valor traiga espacios.
- */
-const talCual = (v: unknown): string | null =>
-  typeof v === 'string' ? v : typeof v === 'number' || typeof v === 'boolean' ? String(v) : null // Codex r3 #1: un objeto no se convierte
-
 /** Lo que pone la Nexgo en la autorización: no es un dato del banco con el que se pueda buscar la operación (Codex r2 #3). */
 const esMarcaDeLaNexgo = (v: unknown) => typeof v === 'string' && v.trim().toUpperCase() === 'ANGELPAY_SDK'
 
@@ -65,8 +59,8 @@ export async function abrirCasoSiLaTerminalYaDevolvio(e: EnvioRechazado): Promis
   const b = (e.body && typeof e.body === 'object' ? e.body : {}) as Record<string, unknown>
   if (!traeEvidenciaDelBanco(b.authorizationNumber, b.referenceNumber)) return false
 
-  // El id como lo busca el servicio (sin recortar espacios): el del caso del saldo es el `id` del cobro encontrado (Codex r2 #1).
-  const originalPaymentId = typeof b.originalPaymentId === 'string' && b.originalPaymentId !== '' ? b.originalPaymentId.slice(0, 64) : null
+  // El id como lo busca el servicio (tal cual): el del caso del saldo es el `id` del cobro encontrado (Codex r2 #1).
+  const originalPaymentId = typeof b.originalPaymentId === 'string' && b.originalPaymentId !== '' ? b.originalPaymentId : null
   const cobro = originalPaymentId
     ? await prisma.payment.findFirst({
         where: { id: originalPaymentId, venueId: e.venueId },
@@ -94,8 +88,8 @@ export async function abrirCasoSiLaTerminalYaDevolvio(e: EnvioRechazado): Promis
   const conQueBuscar =
     texto(b.referenceNumber) != null ||
     (texto(b.authorizationNumber) != null && !esMarcaDeLaNexgo(b.authorizationNumber)) ||
-    texto(cobro?.authorizationNumber) != null ||
-    texto(cobro?.referenceNumber) != null
+    esDatoDelBanco(cobro?.authorizationNumber) ||
+    esDatoDelBanco(cobro?.referenceNumber)
   if (!conQueBuscar) return false
 
   const cents = esCantidadPositivaEnCentavos(b.amount) ? (b.amount as number) : null
@@ -110,11 +104,13 @@ export async function abrirCasoSiLaTerminalYaDevolvio(e: EnvioRechazado): Promis
       type: cobro?.type ?? null,
       orderId: cobro?.orderId ?? null,
       orderNumber: cobro?.order?.orderNumber ?? null,
+      authorizationNumber: cobro?.authorizationNumber ?? null,
+      referenceNumber: cobro?.referenceNumber ?? null,
     },
     rechazo: { ...e.rechazo, message: e.rechazo.message.slice(0, 300) },
     llaveDelCliente: llaveParaLaHuella(e.llave),
-    authorizationNumber: talCual(b.authorizationNumber),
-    referenceNumber: talCual(b.referenceNumber),
+    authorizationNumber: b.authorizationNumber,
+    referenceNumber: b.referenceNumber,
     processor: texto(b.processor, 40),
     serial: texto(b.blumonSerialNumber, 40),
     staffId: e.staffId,

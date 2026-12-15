@@ -293,10 +293,13 @@ const DEVOLUCIONES_EN_EL_CASO = 20
  * ninguna no hay nada que diga que el banco devolvió (r4 #1), y la marca «OFFLINE» del chip en cualquiera es sin banco (r2 #3: la PAX
  * 1.2.0 la pone en las dos). La comparten el rechazo por saldo y los demás rechazos (hz:ac5a6c53:D1).
  */
+const esMarcaSinBanco = (v: unknown) => typeof v === 'string' && /^offline/i.test(v.trim())
+
+/** hz:ac5a6c53:D1 (Codex r4 #2): UN solo criterio de «dato del banco» para todo: texto no vacío y sin la marca OFFLINE del chip. */
+export const esDatoDelBanco = (v: unknown) => typeof v === 'string' && v.trim() !== '' && !esMarcaSinBanco(v)
+
 export function traeEvidenciaDelBanco(aut: unknown, ref: unknown): boolean {
-  const sinBanco = (v: unknown) => typeof v === 'string' && /^offline/i.test(v.trim())
-  const delBanco = (v: unknown) => typeof v === 'string' && v.trim() !== '' && !sinBanco(v)
-  return !sinBanco(aut) && !sinBanco(ref) && (delBanco(aut) || delBanco(ref))
+  return !esMarcaSinBanco(aut) && !esMarcaSinBanco(ref) && (esDatoDelBanco(aut) || esDatoDelBanco(ref))
 }
 
 /** hz:ac5a6c53:D1 (Codex r1 #5): la llave del cliente, preparada igual para todo caso de la terminal (saldo y demás rechazos). */
@@ -310,22 +313,19 @@ export function llaveParaLaHuella(v: unknown): string | null {
  */
 export function llaveDeDevolucionSinRegistrar(d: {
   venueId: string
-  originalPaymentId: string | null
-  terminalRefundCents: number | string
-  authorizationNumber: string | null
-  referenceNumber: string | null
+  originalPaymentId: unknown
+  terminalRefundCents: unknown
+  authorizationNumber: unknown
+  referenceNumber: unknown
   llaveDelCliente: string | null
 }): string {
+  // Codex r4 #1 (familia de r2 #1 y r3 #1): los dos caminos le pasan los valores TAL CUAL llegaron y la conversión a texto vive SÓLO
+  // aquí, así un envío da la misma llave venga por donde venga. Para texto, números y vacíos es lo mismo que el `join` de antes.
   const huella = createHash('sha256')
     .update(
-      [
-        d.venueId,
-        d.originalPaymentId ?? '',
-        d.terminalRefundCents,
-        d.authorizationNumber ?? '',
-        d.referenceNumber ?? '',
-        d.llaveDelCliente ?? '',
-      ].join('\u0000'),
+      [d.venueId, d.originalPaymentId, d.terminalRefundCents, d.authorizationNumber, d.referenceNumber, d.llaveDelCliente]
+        .map(parteDeLaHuella)
+        .join('\u0000'),
     )
     .digest('hex')
     .slice(0, 40)
@@ -388,20 +388,38 @@ export function casoDeDevolucionSinRegistrar(d: DevolucionSinRegistrar): CasoNue
  */
 export interface ReembolsoRechazado {
   venueId: string
-  /** Lo que mandó la terminal (sin cobro, tal cual llegó, recortado). */
-  originalPaymentId: string | null
+  /** Lo que mandó la terminal, tal cual llegó (la llave lo usa así; el caso lo enseña como texto). */
+  originalPaymentId: unknown
   /** Null cuando la terminal mandó un monto que no es un entero de centavos. */
   terminalRefundCents: number | null
   montoTalCualLlego: unknown
-  cobro: { encontrado: boolean; status: string | null; type: string | null; orderId: string | null; orderNumber: string | null }
+  cobro: {
+    encontrado: boolean
+    status: string | null
+    type: string | null
+    orderId: string | null
+    orderNumber: string | null
+    /** Codex r4 #3: con lo que se busca la devolución en el procesador cuando el envío no lo trae. */
+    authorizationNumber: string | null
+    referenceNumber: string | null
+  }
   rechazo: { status: number; message: string; code: string | null }
   llaveDelCliente: string | null
-  authorizationNumber: string | null
-  referenceNumber: string | null
+  /** Tal cual llegaron (la llave los usa así). */
+  authorizationNumber: unknown
+  referenceNumber: unknown
   processor: string | null
   serial: string | null
   staffId: string | null
 }
+
+function parteDeLaHuella(v: unknown): string {
+  if (v == null) return ''
+  return typeof v === 'string' || typeof v === 'number' || typeof v === 'boolean' ? String(v) : textoSeguro(v)
+}
+
+/** Lo que se enseña en el caso: el texto tal cual, o el JSON de lo que no lo es. */
+const paraMostrar = (v: unknown): string | null => (v == null ? null : typeof v === 'string' ? v : textoSeguro(v).slice(0, 120))
 
 /** Codex r3 #1: un monto que llegó como objeto (p. ej. con una llave «toString») no debe tumbar el caso con un 500 eterno. */
 function textoSeguro(v: unknown): string {
@@ -416,7 +434,7 @@ export function casoDeReembolsoRechazado(d: ReembolsoRechazado): CasoNuevo {
   const monto = d.terminalRefundCents == null ? null : (d.terminalRefundCents / 100).toFixed(2)
   return {
     category: CATEGORIA_DEVOLUCION_SIN_REGISTRAR,
-    key: llaveDeDevolucionSinRegistrar({ ...d, terminalRefundCents: d.terminalRefundCents ?? textoSeguro(d.montoTalCualLlego) }),
+    key: llaveDeDevolucionSinRegistrar({ ...d, terminalRefundCents: d.terminalRefundCents ?? d.montoTalCualLlego }),
     venueId: d.venueId,
     amount: monto,
     expectedState: {
@@ -430,16 +448,18 @@ export function casoDeReembolsoRechazado(d: ReembolsoRechazado): CasoNuevo {
         'registrarla en el panel o explicarla con el negocio.',
     },
     observedState: {
-      originalPaymentId: d.originalPaymentId,
+      originalPaymentId: paraMostrar(d.originalPaymentId)?.slice(0, 64) ?? null,
       cobroEncontrado: d.cobro.encontrado,
+      autorizacionDelCobro: d.cobro.authorizationNumber,
+      referenciaDelCobro: d.cobro.referenceNumber,
       estadoDelCobro: d.cobro.status,
       tipoDelCobro: d.cobro.type,
       terminalRefundCents: d.terminalRefundCents,
       montoTalCualLlego: d.terminalRefundCents == null ? textoSeguro(d.montoTalCualLlego).slice(0, 40) : undefined,
       rechazo: { status: d.rechazo.status, code: d.rechazo.code },
       llaveDeLaTerminal: d.llaveDelCliente,
-      authorizationNumber: d.authorizationNumber,
-      referenceNumber: d.referenceNumber,
+      authorizationNumber: paraMostrar(d.authorizationNumber),
+      referenceNumber: paraMostrar(d.referenceNumber),
       processor: d.processor,
       serial: d.serial,
       staffId: d.staffId,
