@@ -29,6 +29,33 @@ import { DEFAULT_TIMEZONE } from '@/utils/datetime'
 import { LUGAR_DEL_PASE } from '@/services/credits/ilimitado'
 import { llegaAlHorario, veredictoDelSaldo } from '@/services/credits/veredictoDelSaldo'
 import { assertVenueSalesEnabled } from '@/services/venueSalesGuard'
+import { buildCreditPackSnapshot, CreditPackSnapshotSchema, type CreditPackSnapshot } from '@/services/shared/creditPacksOnPaidOrder'
+
+/**
+ * hz:e681e423:D1: la foto de lo que se cobra viaja en la metadata de la sesión de Stripe, en trozos ASCII de ≤ 500
+ * caracteres (el tope de Stripe por valor). Si la dueña edita el paquete mientras la clienta paga, se entrega lo que vio.
+ * ponytail: Stripe acepta 50 llaves; ~40 productos caben en ~10 trozos. Si un paquete llega a no caber, guardar la foto
+ * en una fila propia al abrir el pago y mandar sólo su id.
+ */
+const FOTO_EN_STRIPE = 'packFoto'
+function fotoEnMetadata(foto: CreditPackSnapshot): Record<string, string> {
+  const s = Buffer.from(JSON.stringify(foto)).toString('base64url')
+  const trozos: Record<string, string> = {}
+  for (let i = 0; i * 500 < s.length; i++) trozos[`${FOTO_EN_STRIPE}${i}`] = s.slice(i * 500, (i + 1) * 500)
+  return trozos
+}
+/** null si la sesión nació antes de esto, o la foto no es de ese paquete o no se puede leer: se entrega el paquete vigente. */
+function fotoDeMetadata(md: Record<string, string>, packId: string): CreditPackSnapshot | null {
+  let s = ''
+  for (let i = 0; md[`${FOTO_EN_STRIPE}${i}`] !== undefined; i++) s += md[`${FOTO_EN_STRIPE}${i}`]
+  if (!s) return null
+  try {
+    const f = CreditPackSnapshotSchema.safeParse(JSON.parse(Buffer.from(s, 'base64url').toString('utf8')))
+    return f.success && f.data.creditPackId === packId ? f.data : null
+  } catch {
+    return null
+  }
+}
 
 const stripe = new Stripe(process.env.STRIPE_SECRET_KEY || '')
 
@@ -270,11 +297,14 @@ export async function createCheckoutSession(
 
   const pack = await prisma.creditPack.findFirst({
     where: { id: packId, venueId, active: true },
+    include: { items: true },
   })
 
   if (!pack) {
     throw new NotFoundError('Paquete no encontrado o no disponible')
   }
+  // hz:e681e423:D1: la foto se toma de la MISMA fila que arma el precio; un paquete que no se podría entregar no abre el pago.
+  const fotoDelPaquete = buildCreditPackSnapshot(pack)
 
   // Kiosco: lo que la alumna vio en pantalla debe ser lo que se cobra. El cotejo va con ESTA fila, la
   // misma que arma el precio de Stripe: una lectura aparte dejaría colar una edición entre las dos.
@@ -376,6 +406,7 @@ export async function createCheckoutSession(
         ...(identity?.source ? { source: identity.source } : {}),
         ...(phone ? { customerPhone: phone } : {}),
         ...(email ? { customerEmail: email } : {}),
+        ...fotoEnMetadata(fotoDelPaquete),
       },
       ...(email ? { customer_email: email } : {}),
       success_url: successUrl,
@@ -784,17 +815,35 @@ export async function fulfillPurchase(checkoutSessionId: string, connectAccountI
 
   const amountPaid = new Prisma.Decimal((session.amount_total || 0) / 100)
 
+  // hz:e681e423:D1: se entrega lo que había al abrir el pago (la foto de la metadata), aunque la dueña lo haya editado
+  // mientras tanto. Cada renglón se liga al renglón de HOY del mismo producto si sigue en el paquete. Sin foto (sesión
+  // de antes de esto), el paquete vigente, como siempre.
+  const fotoCobrada = fotoDeMetadata(metadata, pack.id)
+  const entregar = fotoCobrada
+    ? {
+        id: pack.id,
+        name: fotoCobrada.name,
+        validityDays: fotoCobrada.validityDays,
+        items: fotoCobrada.items.map(i => ({
+          id: pack.items.find(it => it.productId === i.productId)?.id ?? null,
+          productId: i.productId,
+          quantity: i.quantity,
+          unlimited: !!i.unlimited,
+        })),
+      }
+    : pack
+
   // Create everything in a transaction
   const { purchase, receiptSnapshot } = await withDeadlockRetry(
     async tx => {
       // Calculate expiration. D679 (Codex código r1 #3): un renglón Ilimitado sin vigencia es una lectura partida; se relee aquí.
-      const validityDays = await vigenciaAlEntregar(tx, pack)
+      const validityDays = await vigenciaAlEntregar(tx, entregar)
       const expiresAt = validityDays ? new Date(Date.now() + validityDays * 24 * 60 * 60 * 1000) : null
 
       // La foto del recibo (código r1 y r2 #16), con los MISMOS renglones del paquete con que se entregan las clases y en la
       // misma transacción: un folio nunca cambia de paquete si la dueña renombra algo después. Si los nombres no se pueden
       // leer, la compra no se entrega y Stripe reintenta, igual que cuando falla la lectura del paquete.
-      const itemProductIds = [...new Set(pack.items.map(i => i.productId).filter((v): v is string => !!v))]
+      const itemProductIds = [...new Set(entregar.items.map(i => i.productId).filter((v): v is string => !!v))]
       const itemProducts =
         itemProductIds.length > 0
           ? await tx.product.findMany({
@@ -805,8 +854,8 @@ export async function fulfillPurchase(checkoutSessionId: string, connectAccountI
           : []
       const itemNameById = new Map(itemProducts.map(p => [p.id, p.name]))
       const foto: FotoDelRecibo = {
-        packName: pack.name,
-        items: pack.items.map(it => ({
+        packName: entregar.name,
+        items: entregar.items.map(it => ({
           name: it.productId ? (itemNameById.get(it.productId) ?? 'Servicio') : 'Servicio',
           qty: it.quantity,
           unlimited: !!it.unlimited,
@@ -830,12 +879,12 @@ export async function fulfillPurchase(checkoutSessionId: string, connectAccountI
       })
 
       // Create item balances and transactions
-      const vivos = await renglonesVivos(tx, pack.items)
-      for (const item of pack.items) {
+      const vivos = await renglonesVivos(tx, entregar.items)
+      for (const item of entregar.items) {
         const balance = await tx.creditItemBalance.create({
           data: {
             creditPackPurchaseId: newPurchase.id,
-            creditPackItemId: vivos.has(item.id) ? item.id : null,
+            creditPackItemId: item.id && vivos.has(item.id) ? item.id : null,
             productId: item.productId,
             originalQuantity: item.quantity,
             remainingQuantity: item.quantity,
@@ -874,7 +923,8 @@ export async function fulfillPurchase(checkoutSessionId: string, connectAccountI
     customerId: customer.id,
     venueId,
     packId: pack.id,
-    items: pack.items.length,
+    items: entregar.items.length,
+    ...(fotoCobrada ? {} : { sinFoto: true }),
   })
 
   // Audit: money-in mutation. Fire-and-forget (never blocks/rolls back the
