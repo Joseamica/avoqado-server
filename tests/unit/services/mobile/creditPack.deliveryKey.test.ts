@@ -338,9 +338,11 @@ describe('Venta en persona con llave de entrega', () => {
 
       expect(r.packsAtLimit).toEqual(['pack-tope-1'])
       // Codex r2 #7: primero los paquetes CON máximo del negocio (pocos, con tope); sólo de ésos se cuentan sus compras.
+      // Codex r4 #4: también los apagados: una caja con la lista vieja todavía los ofrece, y la clienta igual ya llegó a su máximo.
       expect(prismaMock.creditPack.findMany).toHaveBeenCalledWith(
-        expect.objectContaining({ where: { venueId: 'venue-1', active: true, maxPerCustomer: { not: null } }, take: expect.any(Number) }),
+        expect.objectContaining({ where: { venueId: 'venue-1', maxPerCustomer: { not: null } }, take: 201 }),
       )
+      expect(r.packsAtLimitUnknown).toBeUndefined()
       expect(prismaMock.creditPackPurchase.groupBy).toHaveBeenCalledWith(
         expect.objectContaining({
           where: {
@@ -362,7 +364,7 @@ describe('Venta en persona con llave de entrega', () => {
       expect(prismaMock.creditPackPurchase.groupBy).not.toHaveBeenCalled()
     })
 
-    it('🔴 Codex r2 #7: si no se puede calcular, el saldo llega igual (sin el campo: la app vende como antes)', async () => {
+    it('🔴 Codex r2 #7 y r4 #5: si no se puede calcular, el saldo llega igual y dice que el máximo quedó sin revisar', async () => {
       const { getCustomerCreditsById } = await import('@/services/mobile/creditPack.mobile.service')
       prismaMock.creditPackPurchase.findMany.mockResolvedValue([{ id: 'compra-1', itemBalances: [{ id: 'b' }] }] as any)
       prismaMock.creditPack.findMany.mockRejectedValue(new Error('tiempo agotado'))
@@ -371,6 +373,21 @@ describe('Venta en persona con llave de entrega', () => {
 
       expect(r.purchases).toHaveLength(1)
       expect(r.packsAtLimit).toBeUndefined()
+      expect(r.packsAtLimitUnknown).toBe(true)
+    })
+
+    it('🔴 Codex r4 #5: más paquetes con máximo de los que se revisan: no se finge que ninguno llegó', async () => {
+      const { getCustomerCreditsById } = await import('@/services/mobile/creditPack.mobile.service')
+      prismaMock.creditPackPurchase.findMany.mockResolvedValue([] as any)
+      prismaMock.creditPack.findMany.mockResolvedValue(
+        Array.from({ length: 201 }, (_, i) => ({ id: `pack-${String(i).padStart(3, '0')}`, maxPerCustomer: 1 })) as any,
+      )
+
+      const r = await getCustomerCreditsById('venue-1', 'cust-1')
+
+      expect(r.packsAtLimit).toBeUndefined()
+      expect(r.packsAtLimitUnknown).toBe(true)
+      expect(prismaMock.creditPackPurchase.groupBy).not.toHaveBeenCalled()
     })
   })
 })

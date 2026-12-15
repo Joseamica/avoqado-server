@@ -330,19 +330,22 @@ export async function getCustomerCreditsById(venueId: string, customerId: string
     orderBy: { expiresAt: 'asc' },
   })
 
-  // Si no se puede calcular, el saldo llega igual y sin el campo: la app vende como antes y el máximo lo frena el SERVIDOR.
+  // Si no se puede calcular, el saldo llega igual y dice que el máximo quedó sin revisar (Codex r4 #5): la ficha no deja vender
+  // un paquete con máximo sin saberlo, porque la cajera cobra antes de tocar «Ya cobré». Un servidor viejo no manda ninguno de
+  // los dos campos y la app vende como antes.
   const packsAtLimit = await paquetesEnSuMaximo(venueId, customerId).catch(err => {
     logger.warn('[CREDIT PACK] No se pudo calcular packsAtLimit', { venueId, customerId, error: (err as Error).message })
-    return undefined
+    return null
   })
   return {
     customer,
     purchases: purchases.filter(p => p.itemBalances.length > 0),
-    ...(packsAtLimit ? { packsAtLimit } : {}),
+    ...(packsAtLimit ? { packsAtLimit } : { packsAtLimitUnknown: true }),
   }
 }
 
-// ponytail: un negocio con más paquetes con máximo que esto no pinta en gris los de más; el SERVIDOR igual frena al entregar.
+// ponytail: un negocio con más paquetes con máximo que esto no los revisa: contesta «sin revisar» y la ficha no los vende
+// (el carrito sí). Subir el tope o contar por paquete si algún negocio llega.
 const PAQUETES_CON_MAXIMO_TOPE = 200
 
 /**
@@ -350,13 +353,15 @@ const PAQUETES_CON_MAXIMO_TOPE = 200
  * La ficha los pinta en gris ANTES de que la cajera cobre. Campo nuevo: las apps viejas lo ignoran. Primero los paquetes CON
  * máximo del negocio (pocos: ofertas de bienvenida) y sólo de ésos se cuentan sus compras (Codex r2 #7).
  */
-async function paquetesEnSuMaximo(venueId: string, customerId: string): Promise<string[]> {
+async function paquetesEnSuMaximo(venueId: string, customerId: string): Promise<string[] | null> {
+  // También los apagados (Codex r4 #4): una caja con la lista vieja todavía puede ofrecerlos.
   const conMaximo = await prisma.creditPack.findMany({
-    where: { venueId, active: true, maxPerCustomer: { not: null } }, // la ficha sólo enseña los que están a la venta
+    where: { venueId, maxPerCustomer: { not: null } },
     select: { id: true, maxPerCustomer: true },
     orderBy: { id: 'asc' },
-    take: PAQUETES_CON_MAXIMO_TOPE,
+    take: PAQUETES_CON_MAXIMO_TOPE + 1,
   })
+  if (conMaximo.length > PAQUETES_CON_MAXIMO_TOPE) return null
   if (conMaximo.length === 0) return []
   const compras = await prisma.creditPackPurchase.groupBy({
     by: ['creditPackId'],

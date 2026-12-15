@@ -876,9 +876,26 @@ export async function fulfillPurchase(checkoutSessionId: string, connectAccountI
       // Codex r1 #4: un producto de la foto que ya no existe en este negocio (borrado de verdad) tumbaría la entrega entera y
       // Stripe reintentaría sin fin. Se entrega lo demás y se abre un caso de dinero. Sin foto, los renglones vigentes existen.
       // Codex r3 #2: igual si la dueña lo archivó Y lo sacó del paquete mientras la clienta pagaba (ya no se podría reservar).
-      // Archivado pero todavía en el paquete es como ella lo vende hoy: se entrega como siempre.
+      // Archivado pero todavía en el paquete es como ella lo vende hoy: se entrega como siempre. Codex r4 #1: si sigue en el
+      // paquete se lee DESPUÉS del archivado y aquí dentro, no con la lectura de antes de la transacción (mezclar las dos
+      // apartaba una clase que la dueña había vuelto a poner).
+      const archivados = fotoCobrada ? [...new Set(entregar.items.map(i => i.productId).filter(id => yaNoSeOfrece.has(id)))] : []
+      const siguenEnElPaquete = new Set(
+        archivados.length
+          ? (
+              await tx.creditPackItem.findMany({
+                where: { creditPackId: pack.id, productId: { in: archivados } },
+                select: { productId: true },
+                distinct: ['productId'],
+                take: archivados.length,
+              })
+            ).map(i => i.productId)
+          : [],
+      )
       const faltan = fotoCobrada
-        ? entregar.items.filter(i => !itemNameById.has(i.productId) || (i.id == null && yaNoSeOfrece.has(i.productId)))
+        ? entregar.items.filter(
+            i => !itemNameById.has(i.productId) || (yaNoSeOfrece.has(i.productId) && !siguenEnElPaquete.has(i.productId)),
+          )
         : []
       const aEntregar = faltan.length ? entregar.items.filter(i => !faltan.includes(i)) : entregar.items
       const foto: FotoDelRecibo = {
