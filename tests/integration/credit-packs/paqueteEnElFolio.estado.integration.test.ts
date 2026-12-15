@@ -360,6 +360,13 @@ describe('hz:433063d4:D18 · el estado del paquete para el panel · Postgres rea
       expect(e.paquetes[0]).toMatchObject({ estado: 'SIN_PAGAR', compra: null, sugeridoCents: null })
     })
 
+    it('cuenta anulada que dice PAID y sin compra → SIN_PAGAR: nunca se entrega', async () => {
+      const f = await folio({ compra: null })
+      await prisma.order.update({ where: { id: f.orderId }, data: { status: 'CANCELLED' } })
+      expect(await prisma.order.findUniqueOrThrow({ where: { id: f.orderId } })).toMatchObject({ paymentStatus: 'PAID' })
+      expect((await leer(f)).paquetes[0]).toMatchObject({ estado: 'SIN_PAGAR', compra: null, sugeridoCents: null })
+    })
+
     it('renglón retenido sin compra → estado RETENIDO, con el total de sugerido', async () => {
       const e = await leer(await folio({ compra: null }))
       expect(e.paquetes[0]).toMatchObject({ estado: 'RETENIDO', compra: null, sugeridoCents: 100000 })
@@ -411,6 +418,9 @@ describe('hz:433063d4:D18 · el estado del paquete para el panel · Postgres rea
       expect((await leer(f)).paquetes[0].devueltoFueraDespuesDelRetiroCents).toBe(0)
       // Esperó el candado de la cuenta: su hora es anterior al retiro, pero el retiro no la vio.
       await devolucion(f, 40, { processor: 'angelpay', createdAt: new Date(Date.now() - DIA) })
+      expect((await leer(f)).paquetes[0].devueltoFueraDespuesDelRetiroCents).toBe(4000)
+      // La pura propina no es dinero del paquete.
+      await devolucion(f, 0, { processor: 'angelpay', amount: D(0), tipAmount: D(-15) })
       expect((await leer(f)).paquetes[0].devueltoFueraDespuesDelRetiroCents).toBe(4000)
     })
   })
@@ -491,6 +501,14 @@ describe('hz:433063d4:D18 · el estado del paquete para el panel · Postgres rea
       expect(cobro).toMatchObject({ quedanVentaCents: 100000, quedanPropinaCents: 3000 })
     })
 
+    it('devolucionesPrevias: la de la puerta dice «Panel» y la de un comprobante «Por fuera»', async () => {
+      const f = await folio()
+      await devolucion(f, 100, { dePaquete: 'PUERTA' })
+      await devolucion(f, 100, { dePaquete: 'POR_FUERA' })
+      const [cobro] = (await leer(f)).paquetes[0].cobros
+      expect(cobro.devolucionesPrevias.map(d => d.origen)).toEqual(['Panel', 'Por fuera'])
+    })
+
     it('devolucionesPrevias de ese cobro, de cualquier pantalla', async () => {
       const f = await folio({ cobros: [{ ...TARJETA_TPV(), pesos: 600 }, { pesos: 500 }], shake: true })
       const tpv = await terminal(f, 3000)
@@ -501,7 +519,7 @@ describe('hz:433063d4:D18 · el estado del paquete para el panel · Postgres rea
       expect(tarjeta.devolucionesPrevias).toEqual([
         { refundPaymentId: tpv.id, amountCents: 3000, quien: 'Lupita Prueba', origen: 'Terminal', at: expect.any(String) },
         { refundPaymentId: pos.id, amountCents: 2000, quien: 'Lupita Prueba', origen: 'POS', at: pos.createdAt.toISOString() },
-        { refundPaymentId: panel.id, amountCents: 1000, quien: 'Lupita Prueba', origen: 'Panel', at: panel.createdAt.toISOString() },
+        { refundPaymentId: panel.id, amountCents: 1000, quien: 'Lupita Prueba', origen: 'Panel o POS', at: panel.createdAt.toISOString() },
       ])
       expect(efectivo.devolucionesPrevias.map(d => d.refundPaymentId)).toEqual([otro.id])
       expect(tarjeta.quedanVentaCents).toBe(54000)

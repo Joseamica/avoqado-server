@@ -1,21 +1,32 @@
 import { CreditPurchaseStatus, PaymentType, Prisma } from '@prisma/client'
-import { NotFoundError } from '@/errors/AppError'
-import { estadoDelPaqueteEnTx } from '@/services/creditPacks/paqueteEnElFolio'
-import { devolucionesDeLaCuentaEnTx } from '@/services/dashboard/refund.dashboard.service'
+import { ForbiddenError, NotFoundError } from '@/errors/AppError'
+import { errorDePaquete, pesosSinSigno } from '@/services/creditPacks/erroresDelPaquete'
+import { estadoDelPaqueteEnTx, reglaDelPaquete } from '@/services/creditPacks/paqueteEnElFolio'
+import { bloquearCobroParaReembolso, devolucionesDeLaCuentaEnTx } from '@/services/dashboard/refund.dashboard.service'
 import { isExchangeCreditTenderKind } from '@/services/exchanges/exchangePredicates'
 import { TOPES_POR_ORDEN } from '@/services/fiscal/librosDeOrdenes'
 import { isGiftCardTenderKind } from '@/services/giftCards/giftCardPredicados'
+import { bloquearSaldosYComprasPorId } from '@/services/reservation/creditRedemption.service'
+import { CREDIT_PACK_LINE_HELD, CreditPackSnapshotSchema, titularDelRenglonEnTx } from '@/services/shared/creditPacksOnPaidOrder'
 import {
   decidirDestinoDelReembolso,
+  errorDeNoAdmitido,
   esTenderDeSaldo,
   type DestinoEfectivo,
+  type DondeIr,
   type PermisoDeReembolso,
 } from '@/services/shared/destinoDelReembolso'
 import { centavosDevueltosPorComponente, centavosYaDevueltos } from '@/services/shared/devueltoDeUnCobro'
 import { ETIQUETA_METODO, pesosACentavos, ultimosCuatro } from '@/services/shared/receiptLayout/prismaAdapter'
 import { soloSaldoEfectivo } from '@/services/storeCredit/soloSaldoEfectivo'
-import { opcionDeSaldoAFavor, soloSaldoLoImpide } from '@/services/storeCredit/storeCreditRefund.service'
-import { devolverConEfectivo, esCobroConTarjeta, seDevuelveEnTerminal, type CobroParaDevolver } from '@/services/tpv/terminalRefundTarget'
+import { issuePosRefund, opcionDeSaldoAFavor, soloSaldoLoImpide } from '@/services/storeCredit/storeCreditRefund.service'
+import {
+  devolverConEfectivo,
+  esCobroConTarjeta,
+  seDevuelveEnTerminal,
+  type CobroParaDevolver,
+  type DevolverCon,
+} from '@/services/tpv/terminalRefundTarget'
 import prisma from '@/utils/prismaClient'
 
 /**
@@ -128,6 +139,8 @@ const SELECT_COMPRA = {
 } satisfies Prisma.CreditPackPurchaseSelect
 type Compra = Prisma.CreditPackPurchaseGetPayload<{ select: typeof SELECT_COMPRA }>
 
+const ORIGEN_DE_LA_PUERTA = { PUERTA: 'Panel', POR_FUERA: 'Por fuera' } as const
+
 function leerDevolucion(fila: Prisma.PaymentGetPayload<{ select: typeof SELECT_DEVOLUCION }>) {
   const datos = (fila.processorData ?? {}) as { originalPaymentId?: string; dePaquete?: 'PUERTA' | 'POR_FUERA' }
   const ventaCents = Math.abs(pesosACentavos(fila.amount))
@@ -142,13 +155,36 @@ function leerDevolucion(fila: Prisma.PaymentGetPayload<{ select: typeof SELECT_D
     at: fila.createdAt.toISOString(),
     quien: [fila.processedBy?.firstName, fila.processedBy?.lastName].filter(Boolean).join(' ') || null,
     deLaTerminal,
-    // ponytail: sólo ANDROID y WINDOWS dejan su aparato; una del iPad o del MCP sale como «Panel» hasta que guarden su origen.
-    origen: deLaTerminal ? 'Terminal' : datos.dePaquete === 'POR_FUERA' ? 'Por fuera' : fila.createdByDeviceUid ? 'POS' : 'Panel',
+    // ponytail: sólo ANDROID y WINDOWS dejan su aparato; sin él (el panel, un iPad o el MCP) no se sabe cuál fue y se dice «Panel o POS».
+    origen: deLaTerminal
+      ? 'Terminal'
+      : datos.dePaquete
+        ? ORIGEN_DE_LA_PUERTA[datos.dePaquete]
+        : fila.createdByDeviceUid
+          ? 'POS'
+          : 'Panel o POS',
   }
 }
 type Devolucion = ReturnType<typeof leerDevolucion>
 
 const MEDIOS = [undefined, 'CASH', 'BANK_TRANSFER', 'STORE_CREDIT'] as const
+
+const cobroParaDevolver = (fila: Prisma.PaymentGetPayload<{ select: typeof SELECT_COBRO }>): CobroParaDevolver => ({
+  ...fila,
+  tenderSystemKind: fila.tenderType?.systemKind ?? null,
+})
+
+/** LA decisión de a dónde sale y qué permiso pide, con las entradas de un cobro del panel: la usan el GET y el POST. */
+const decidirDestino = (cobro: CobroParaDevolver, medio: DevolverCon | undefined) =>
+  decidirDestinoDelReembolso({
+    entrada: 'PANEL',
+    // `CADENA_DE_MAQUINA` (un crédito de Cambio cuya raíz es la máquina) hoy no puede pagar un folio de la tienda.
+    origen: cobro.cashMachineRef ? 'MAQUINA' : 'ORDINARIO',
+    medio,
+    esCreditoDeCambio: isExchangeCreditTenderKind(cobro.tenderSystemKind),
+    esSaldo: esTenderDeSaldo(cobro.tenderSystemKind),
+    cobro,
+  })
 
 /**
  * A dónde se puede devolver este cobro desde el panel y qué permiso pide cada destino: lo que admite `decidirDestinoDelReembolso`, sin lo
@@ -163,14 +199,7 @@ function destinosDelCobro(cobro: CobroParaDevolver, storeCreditOnly: boolean): C
     if ((medio === 'CASH' || medio === 'BANK_TRANSFER') && devolverConEfectivo(cobro, medio) === undefined) continue
     const pagadoConSaldo = isGiftCardTenderKind(cobro.tenderSystemKind)
     if (soloSaldoLoImpide({ storeCreditOnly, reason: 'RETURNED_GOODS', refundMethod: medio, pagadoConSaldo })) continue
-    const decision = decidirDestinoDelReembolso({
-      entrada: 'PANEL',
-      origen: cobro.cashMachineRef ? 'MAQUINA' : 'ORDINARIO',
-      medio,
-      esCreditoDeCambio: isExchangeCreditTenderKind(cobro.tenderSystemKind),
-      esSaldo: esTenderDeSaldo(cobro.tenderSystemKind),
-      cobro,
-    })
+    const decision = decidirDestino(cobro, medio)
     if (decision.admitido) destinos.set(decision.destinoEfectivo, decision.permisoRequerido)
   }
   return [...destinos].map(([destino, permisoRequerido]) => ({ destino, permisoRequerido }))
@@ -181,7 +210,6 @@ function leerCobro(
   devoluciones: Devolucion[],
   storeCreditOnly: boolean,
 ): CobroEnElFolio {
-  const cobro: CobroParaDevolver = { ...fila, tenderSystemKind: fila.tenderType?.systemKind ?? null }
   const suyas = devoluciones.filter(d => d.originalPaymentId === fila.id)
   // Las mismas cuentas que `bloquearCobroParaReembolso`, sin candado: venta y propina por separado, y un histórico sin clasificar topa el
   // total. Lo apartado por una devolución a tarjeta de Stripe no aplica: un folio con paquete se paga en la caja.
@@ -199,8 +227,8 @@ function leerCobro(
     last4: ultimosCuatro(fila.maskedPan),
     quedanVentaCents: sinClasificar ? queda : Math.min(queda, Math.max(0, ventaCents - devuelto.salesCents)),
     quedanPropinaCents: Math.min(queda, Math.max(0, propinaCents - devuelto.tipCents)),
-    destinos: destinosDelCobro(cobro, storeCreditOnly),
-    porFuera: esCobroConTarjeta(cobro),
+    destinos: destinosDelCobro(cobroParaDevolver(fila), storeCreditOnly),
+    porFuera: esCobroConTarjeta(fila),
     devolucionesPrevias: suyas.map(d => ({
       refundPaymentId: d.fila.id,
       amountCents: d.amountCents,
@@ -301,7 +329,8 @@ export async function estadoDelPaqueteEnElFolio(p: {
           estado: compra ? (devuelta ? 'DEVUELTO' : 'ENTREGADO') : r.retenido ? 'RETENIDO' : 'SIN_PAGAR',
           devueltoFueraDespuesDelRetiroCents: decision
             ? completadas
-                .filter(d => !d.deLaPuerta && !decision.devolucionesAlRetirar.includes(d.fila.id))
+                // La pura propina no es dinero del paquete.
+                .filter(d => !d.deLaPuerta && d.ventaCents > 0 && !decision.devolucionesAlRetirar.includes(d.fila.id))
                 .reduce((s, d) => s + d.amountCents, 0)
             : 0,
           devolverMas: decision?.origen === 'PUERTA' && devueltoCents < r.totalCents && cobros.some(c => c.quedanVentaCents > 0),
@@ -356,4 +385,356 @@ export async function estadoDelPaqueteEnElFolio(p: {
     },
     { isolationLevel: Prisma.TransactionIsolationLevel.RepeatableRead },
   )
+}
+
+// ── «Devolver paquete» y «Devolver más» ───────────────────────────────────────────────────────────────────────────────────────────
+
+export type ClasesVistas = Array<{ productId: string; restantes: number | null }>
+type Renglon = { venueId: string; orderId: string; orderItemId: string }
+
+/**
+ * Lo que tiene la compra AHORA, si es lo que vio quien confirma: sus saldos y después la compra, con los candados y el orden del canje
+ * (`bloquearSaldosYComprasPorId`; `yaBloqueados` = quien llama los tomó en su lote). Un canje que se confirmó mientras la hoja estaba abierta cambia los restantes o,
+ * si es de un ilimitado, el número de movimientos: se cuenta, no se compara por hora.
+ */
+async function releerClasesEnTx(
+  tx: Prisma.TransactionClient,
+  p: { compraId: string; clasesVistas: ClasesVistas; movimientosVistos: number; yaBloqueados?: true },
+) {
+  if (!p.yaBloqueados) {
+    const { itemBalances } = await tx.creditPackPurchase.findUniqueOrThrow({
+      where: { id: p.compraId },
+      select: { itemBalances: { select: { id: true } } },
+    })
+    await bloquearSaldosYComprasPorId(
+      tx,
+      itemBalances.map(b => b.id),
+    )
+  }
+  const compra = await tx.creditPackPurchase.findUniqueOrThrow({
+    where: { id: p.compraId },
+    select: {
+      id: true,
+      status: true,
+      customerId: true,
+      itemBalances: { select: { id: true, productId: true, remainingQuantity: true, unlimited: true } },
+      _count: { select: { transactions: true } },
+    },
+  })
+  if (compra.status === 'REFUNDED') throw errorDePaquete('PACK_ALREADY_REFUNDED')
+  const firma = (clases: ClasesVistas) => JSON.stringify(clases.map(c => `${c.productId}:${c.restantes}`).sort())
+  const ahora = compra.itemBalances.map(b => ({ productId: b.productId, restantes: b.unlimited ? null : b.remainingQuantity }))
+  if (firma(ahora) !== firma(p.clasesVistas) || compra._count.transactions !== p.movimientosVistos)
+    throw errorDePaquete('PACK_CLASSES_CHANGED')
+  return compra
+}
+
+const MOTIVO_DEL_RETIRO: Record<DecisionDelPaquete['origen'], string> = {
+  PUERTA: 'Devolver paquete',
+  RETIRAR: 'Retirar el paquete',
+  POR_FUERA: 'Ya se devolvió por fuera',
+}
+
+/**
+ * La ÚNICA que retira un paquete del folio; quien llama ya tiene la cuenta bloqueada y sólo escribe por `tx`. La compra queda `REFUNDED`
+ * y en 0, con su movimiento, su bitácora y la decisión. Un renglón retenido nunca tuvo clases: nace su compra ya `REFUNDED` en 0, a nombre
+ * de la titular, y se cierra su caso `CREDIT_PACK_LINE_HELD`. Lo que el negocio había absorbido deja de contar (diseño 4.2). No recalcula
+ * el caso de la cuenta: lo hace quien llama, una vez, con todos sus asientos ya escritos.
+ */
+export async function retirarPaqueteEnTx(
+  tx: Prisma.TransactionClient,
+  p: Renglon & {
+    origen: DecisionDelPaquete['origen']
+    staffId: string
+    importeCents: number
+    clasesVistas: ClasesVistas
+    movimientosVistos: number
+    faltanteVistoCents: number | null
+    yaBloqueados?: true
+  },
+): Promise<void> {
+  const renglon = await tx.orderItem.findFirst({
+    where: { id: p.orderItemId, creditPackId: { not: null }, order: { id: p.orderId, venueId: p.venueId } },
+    select: {
+      total: true,
+      creditPackId: true,
+      creditPackSnapshot: true,
+      creditPackPurchase: { select: { id: true } },
+      order: { select: { customerId: true } },
+    },
+  })
+  if (!renglon) throw new NotFoundError('Este folio no tiene ese paquete')
+  const compra = renglon.creditPackPurchase
+    ? await releerClasesEnTx(tx, {
+        compraId: renglon.creditPackPurchase.id,
+        clasesVistas: p.clasesVistas,
+        movimientosVistos: p.movimientosVistos,
+        yaBloqueados: p.yaBloqueados,
+      })
+    : null
+  const ahora = new Date()
+  const motivo = MOTIVO_DEL_RETIRO[p.origen]
+  const decision: DecisionDelPaquete = {
+    origen: p.origen,
+    staffId: p.staffId,
+    at: ahora.toISOString(),
+    importeCents: p.importeCents,
+    clasesRetiradas: (compra?.itemBalances ?? []).map(b => ({
+      productId: b.productId,
+      cantidad: b.unlimited ? null : Math.max(0, b.remainingQuantity),
+    })),
+    faltanteVistoCents: p.faltanteVistoCents,
+    devolucionesAlRetirar: await devolucionesDeLaCuentaEnTx(tx, p.venueId, p.orderId),
+  }
+  const refundDecision = decision as unknown as Prisma.InputJsonValue
+
+  let compraId: string
+  let customerId: string
+  if (compra) {
+    ;({ id: compraId, customerId } = compra)
+    // El autor del movimiento es su alta en la sucursal; el dueño de la organización puede no tener una (la decisión sí dice quién fue).
+    const alta = await tx.staffVenue.findUnique({
+      where: { staffId_venueId: { staffId: p.staffId, venueId: p.venueId } },
+      select: { id: true },
+    })
+    await tx.creditTransaction.createMany({
+      data: compra.itemBalances
+        .filter(b => b.remainingQuantity > 0)
+        .map(b => ({
+          venueId: p.venueId,
+          customerId,
+          creditPackPurchaseId: compraId,
+          creditItemBalanceId: b.id,
+          type: 'REFUND' as const,
+          quantity: -b.remainingQuantity,
+          orderId: p.orderId,
+          reason: motivo,
+          createdById: alta?.id ?? null,
+        })),
+    })
+    await tx.creditItemBalance.updateMany({ where: { creditPackPurchaseId: compraId }, data: { remainingQuantity: 0 } })
+    await tx.creditPackPurchase.update({ where: { id: compraId }, data: { status: 'REFUNDED', refundDecision } })
+  } else {
+    const titular = await titularDelRenglonEnTx(tx, { orderItemId: p.orderItemId, orderCustomerId: renglon.order.customerId })
+    if (!titular) throw errorDePaquete('PACK_NO_TITULAR')
+    customerId = titular
+    // Sólo para enseñar «0 de 10»: si la foto no se lee o un producto ya no existe (por eso se retuvo), el dinero se devuelve igual.
+    const foto = CreditPackSnapshotSchema.safeParse(renglon.creditPackSnapshot)
+    const vendidas = foto.success ? foto.data.items : []
+    const productos = await tx.product.findMany({
+      where: { venueId: p.venueId, id: { in: vendidas.map(i => i.productId) } },
+      select: { id: true },
+      take: vendidas.length,
+    })
+    ;({ id: compraId } = await tx.creditPackPurchase.create({
+      data: {
+        venueId: p.venueId,
+        customerId,
+        creditPackId: renglon.creditPackId!,
+        amountPaid: renglon.total,
+        orderItemId: p.orderItemId,
+        status: 'REFUNDED',
+        refundDecision,
+        itemBalances: {
+          create: vendidas
+            .filter(i => productos.some(x => x.id === i.productId))
+            .map(i => ({
+              productId: i.productId,
+              originalQuantity: i.quantity,
+              remainingQuantity: 0,
+              unlimited: i.unlimited === true,
+            })),
+        },
+      },
+      select: { id: true },
+    }))
+    await tx.moneyAnomaly.updateMany({
+      where: {
+        venueId: p.venueId,
+        category: CREDIT_PACK_LINE_HELD,
+        stripeEventId: `order-item:${p.orderItemId}`,
+        resolvedAt: null,
+      },
+      data: {
+        resolvedAt: ahora,
+        resolvedBy: p.staffId,
+        resolutionKind: 'EXPLICADO',
+        resolution: `Retirado sin entregar: «${motivo}»`,
+      },
+    })
+  }
+
+  const absorcion = await tx.folioPackAbsorption.findFirst({
+    where: { orderId: p.orderId, venueId: p.venueId, absorbedCents: { gt: 0 } },
+    select: { id: true, absorbedCents: true },
+  })
+  if (absorcion) await tx.folioPackAbsorption.update({ where: { id: absorcion.id }, data: { absorbedCents: 0 } })
+
+  await tx.activityLog.create({
+    data: {
+      venueId: p.venueId,
+      staffId: p.staffId,
+      action: 'CREDIT_PACK_PURCHASE_REFUNDED',
+      entity: 'CreditPackPurchase',
+      entityId: compraId,
+      data: {
+        reason: motivo,
+        origen: p.origen,
+        customerId,
+        orderId: p.orderId,
+        orderItemId: p.orderItemId,
+        amount: p.importeCents / 100, // pesos
+        clasesRetiradas: decision.clasesRetiradas,
+        // Lo que el negocio había absorbido en esta cuenta y dejó de contar, en pesos.
+        ...(absorcion ? { absorbedCleared: absorcion.absorbedCents / 100 } : {}),
+      },
+    },
+  })
+}
+
+/**
+ * Lo que la puerta no devuelve, sea cual sea el importe: un paquete sin pagar, una cuenta con la regla rota, un paquete que se retiró por
+ * otro camino o un renglón al que ya no le queda nada. Corre bajo el candado de la cuenta.
+ */
+async function exigirQueSePuedaDevolverEnTx(tx: Prisma.TransactionClient, p: Renglon) {
+  const estado = await estadoDelPaqueteEnTx(tx, p)
+  const renglon = estado?.renglones.find(r => r.orderItemId === p.orderItemId)
+  if (!estado || !renglon) throw new NotFoundError('Este folio no tiene ese paquete')
+  if (!renglon.compra && !renglon.retenido) throw errorDePaquete('PACK_NOT_PAID')
+  if (estado.rota) throw errorDePaquete('PACK_RULE_BROKEN')
+  const quedaCents = renglon.totalCents - renglon.devueltoPorLaPuertaCents
+  const retirada = renglon.compra?.status === 'REFUNDED'
+  if (retirada) {
+    const { refundDecision } = await tx.creditPackPurchase.findUniqueOrThrow({
+      where: { id: renglon.compra!.id },
+      select: { refundDecision: true },
+    })
+    if ((refundDecision as unknown as DecisionDelPaquete | null)?.origen !== 'PUERTA') throw errorDePaquete('PACK_ALREADY_REFUNDED')
+  }
+  if (quedaCents <= 0) throw errorDePaquete('PACK_ALREADY_REFUNDED')
+  return { estado, quedaCents, retirada, compraId: renglon.compra?.id ?? null }
+}
+
+/**
+ * Lo del paquete dentro del reembolso de hoy (`bajoCandado` de `issueRefund`): con la cuenta y el cobro bloqueados, después del sobre y de
+ * la gaveta y antes del turno y del asiento. Todo se revisa ANTES de escribir, y si algo lanza aquí o después, la transacción entera se
+ * cae: ni clases retiradas ni dinero fuera. Puede correr dos veces (reintento por bloqueo mutuo): sólo escribe por `tx`.
+ */
+export async function alDevolverElPaqueteEnTx(
+  tx: Prisma.TransactionClient,
+  p: Renglon & { paymentId: string; amountCents: number; clasesVistas: ClasesVistas; movimientosVistos: number; staffId: string },
+): Promise<void> {
+  // (1) ¿Se puede devolver?
+  const { estado, quedaCents, retirada, compraId } = await exigirQueSePuedaDevolverEnTx(tx, p)
+  // (2) Las clases, como las vio el gerente.
+  if (compraId && !retirada) await releerClasesEnTx(tx, { compraId, clasesVistas: p.clasesVistas, movimientosVistos: p.movimientosVistos })
+  // (3) Los topes, con el cobro releído: lo que le queda de venta al cobro, al renglón y a la cuenta.
+  const cobro = await bloquearCobroParaReembolso(tx, { venueId: p.venueId, paymentId: p.paymentId, expectedOrderId: p.orderId })
+  const ventaDelCobro =
+    cobro.unclassifiedPriorRefundCents > 0 ? Infinity : pesosACentavos(Number(cobro.original.amount)) - cobro.refundedSalesCents
+  const cabe = Math.max(0, Math.min(quedaCents, cobro.remainingBeforeCents, ventaDelCobro, estado.conservadoVentaCents))
+  if (p.amountCents > cabe) throw errorDePaquete('PACK_OVER_LINE', { n: pesosSinSigno(cabe) })
+  // Y la regla, con el retiro y este importe ya contados: retirar suelta lo de este renglón, pero lo absorbido deja de contar.
+  const despues = reglaDelPaquete({
+    conservadoVentaCents: estado.conservadoVentaCents - p.amountCents,
+    apartadoCents: retirada ? estado.apartadoCents : estado.apartadoCents - quedaCents,
+    absorbidoCents: retirada ? estado.absorbidoCents : 0,
+  })
+  if (despues.rota) throw errorDePaquete('PACK_RULE_BROKEN')
+  // (4) El retiro. «Devolver más»: ya se retiró, sólo sale dinero.
+  if (!retirada)
+    await retirarPaqueteEnTx(tx, { ...p, origen: 'PUERTA', importeCents: p.amountCents, faltanteVistoCents: null, yaBloqueados: true })
+}
+
+/** El `refundMethod` del reembolso de hoy para cada destino; sin él, por el mismo medio (o la gaveta, si lo cobró la máquina). */
+export const refundMethodDeDestino: Record<DestinoEfectivo, DevolverCon | undefined> = {
+  GAVETA: undefined,
+  MISMO_MEDIO: undefined,
+  EFECTIVO_ESCOGIDO: 'CASH',
+  TRANSFERENCIA: 'BANK_TRANSFER',
+  SALDO_A_FAVOR: 'STORE_CREDIT',
+}
+
+const destinoNoAdmitido = (mensaje: string, dondeIr: DondeIr[]) =>
+  errorDeNoAdmitido({ admitido: false, codigo: 'NO_ADMITIDO_EN_ESTA_ENTRADA', mensaje, dondeIr })
+
+/**
+ * «Devolver paquete» y, sobre uno que ya retiró la puerta, «Devolver más»: UN cobro por operación y una sola transacción, la del reembolso
+ * de hoy (`issuePosRefund`) con su llave, sus candados, «Sólo saldo a favor», la terminal devolviendo ese cobro y sus efectos. Afuera, sólo
+ * lo que no cambia entre un envío y su reenvío: que el cobro y el renglón sean de esta cuenta, y el destino con su permiso. La respuesta no
+ * dice «qué hizo» (un reenvío recibe el mismo reembolso): dice cómo quedó el renglón.
+ */
+export async function devolverPaquete(
+  p: Renglon & {
+    staffId: string
+    puede: (permiso: string) => boolean
+    idempotencyKey: string
+    paymentId: string
+    amountCents: number
+    destino: DestinoEfectivo
+    clasesVistas: ClasesVistas
+    movimientosVistos: number
+    devolucionesDelFolioVistas: string[]
+  },
+): Promise<{ refundPaymentId: string; paquete: PaqueteEnElFolio }> {
+  const { venueId, orderId, orderItemId, paymentId, amountCents, staffId } = p
+  const renglon = { venueId, orderId, orderItemId }
+  const [linea, fila] = await Promise.all([
+    prisma.orderItem.findFirst({
+      where: { id: orderItemId, creditPackId: { not: null }, order: { id: orderId, venueId } },
+      select: { order: { select: { customerId: true } } },
+    }),
+    prisma.payment.findFirst({ where: { id: paymentId, venueId, orderId }, select: SELECT_COBRO }),
+  ])
+  if (!linea) throw new NotFoundError('Este folio no tiene ese paquete')
+  if (!fila) throw new NotFoundError('Este cobro no es de la cuenta del paquete')
+
+  const refundMethod = refundMethodDeDestino[p.destino]
+  const cobro = cobroParaDevolver(fila)
+  const decision = decidirDestino(cobro, refundMethod)
+  if (!decision.admitido) throw errorDeNoAdmitido(decision)
+  if (refundMethod === undefined && seDevuelveEnTerminal(cobro))
+    throw destinoNoAdmitido(
+      'Este paquete se pagó con tarjeta: devuélvelo en la terminal con la tarjeta de la clienta y luego toca «Retirar el paquete» en el folio.',
+      ['TPV', 'SALDO_A_FAVOR'],
+    )
+  // Nunca sale por un lado distinto del que confirmó el gerente (el de la máquina sale de la gaveta, no «por el mismo medio»).
+  if (decision.destinoEfectivo !== p.destino)
+    throw destinoNoAdmitido('Este cobro no se devuelve así: vuelve a abrir «Devolver paquete» y elige uno de sus destinos.', ['PANEL'])
+  if (!p.puede(decision.permisoRequerido))
+    throw new ForbiddenError('Para devolver en efectivo te falta el permiso de devolver en efectivo.', 'REFUND_NEEDS_REFUND_TO_CASH')
+
+  const titular =
+    refundMethod === 'STORE_CREDIT' ? await titularDelRenglonEnTx(prisma, { orderItemId, orderCustomerId: linea.order.customerId }) : null
+  if (refundMethod === 'STORE_CREDIT' && !titular) throw errorDePaquete('PACK_NO_TITULAR')
+
+  const { refundId } = await issuePosRefund({
+    venueId,
+    paymentId,
+    staffId,
+    idempotencyKey: p.idempotencyKey,
+    permisoConcedido: decision.permisoRequerido,
+    refundMethod,
+    ...(titular ? { customerId: titular } : {}),
+    reason: 'RETURNED_GOODS',
+    note: 'Devolver paquete',
+    // Antes que los topes del importe: «la terminal ya devolvió dinero de este folio» dice más que «sólo le quedan $0.00».
+    reglasBajoCandado: async tx => void (await exigirQueSePuedaDevolverEnTx(tx, renglon)),
+    paquete: {
+      orderItemId,
+      amountCents,
+      devolucionesDelFolioVistas: p.devolucionesDelFolioVistas,
+      bajoCandado: tx =>
+        alDevolverElPaqueteEnTx(tx, {
+          ...renglon,
+          paymentId,
+          amountCents,
+          clasesVistas: p.clasesVistas,
+          movimientosVistos: p.movimientosVistos,
+          staffId,
+        }),
+    },
+  })
+  const { paquetes } = await estadoDelPaqueteEnElFolio({ venueId, orderId, puede: p.puede })
+  return { refundPaymentId: refundId, paquete: paquetes.find(x => x.orderItemId === orderItemId)! }
 }

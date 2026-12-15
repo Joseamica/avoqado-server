@@ -10,8 +10,15 @@ jest.mock('@/services/storage.service', () => ({
   ...jest.requireActual('@/services/storage.service'),
   uploadFileToStorage: jest.fn(async () => 'https://test/file'),
 }))
+jest.mock('@/communication/sockets', () => ({
+  __esModule: true,
+  default: { getBroadcastingService: jest.fn(() => null), broadcastToVenue: jest.fn(), broadcastToUser: jest.fn() },
+}))
+jest.mock('@/services/dashboard/receipt.dashboard.service', () => ({ generateAndStoreReceipt: jest.fn(async () => undefined) }))
 import { randomUUID } from 'crypto'
 import prisma from '@/utils/prismaClient'
+import { recalcularCasoDelPaqueteEnTx } from '@/services/creditPacks/paqueteEnElFolio'
+import { devolverPaquete } from '@/services/creditPacks/puertaDelPaquete'
 import { cancelCfdi, issueCfdiForOrder } from '@/services/fiscal/cfdi.service'
 import { issueGlobalForEmisor } from '@/services/fiscal/cfdiGlobal.service'
 import { emitRefundCreditNote, olvidarGlobalesEvaluadas } from '@/services/fiscal/cfdiCreditNote.service'
@@ -19,6 +26,7 @@ import { resolveFiscalProvider } from '@/services/fiscal/fiscalProvider.factory'
 import { ProviderHttpError } from '@/services/fiscal/providers/facturapi.provider'
 import { crearCuentaDelPedidoEnTx, toQuoteSnapshot } from '@/services/online-ordering/order.service'
 import { quoteCart, type CartItemInput } from '@/services/online-ordering/quote.service'
+import { recordRefund } from '@/services/tpv/refund.tpv.service'
 import type { TxConReintento } from '@/utils/serializableRetry'
 import { encenderIvaPorProducto } from '../../__helpers__/iva-por-producto'
 import { xmlDeLaFila } from '../../__helpers__/xml-del-pac'
@@ -46,6 +54,7 @@ describe('Paquete en el folio: la factura (integración, base real)', () => {
   let venueId: string | undefined
   let fiscalEmisorId: string
   let customerId: string
+  let staffId: string
   let shake: CartItemInput
   /** Un paquete de clases al 16 % y otro de clases exentas. */
   let paquete: CartItemInput
@@ -97,6 +106,16 @@ describe('Paquete en el folio: la factura (integración, base real)', () => {
     paquete = await crearPaquete('10 clases', 'IVA_16')
     paqueteExento = await crearPaquete('10 clases exentas', 'EXENTO')
     customerId = (await prisma.customer.create({ data: { venueId: v, firstName: 'Ana' } })).id
+    staffId = (
+      await prisma.staff.create({
+        data: {
+          email: `${fixture}@staff.test`,
+          firstName: 'Gerente',
+          lastName: 'Prueba',
+          venues: { create: { venueId: v, role: 'MANAGER' } },
+        },
+      })
+    ).id
     await prisma.onlineOrderingSettings.create({ data: { venueId: v, enabled: true, requiresAcceptance: false, acceptsPayAtPickup: true } })
     fiscalEmisorId = (
       await prisma.fiscalEmisor.create({
@@ -129,6 +148,9 @@ describe('Paquete en el folio: la factura (integración, base real)', () => {
     await prisma.orderItemSelloIva.deleteMany({ where: { cfdi: { venueId } } })
     await prisma.cfdiGlobalOrden.deleteMany({ where: { cfdi: { venueId } } })
     await prisma.cfdi.deleteMany({ where: { venueId } })
+    await prisma.moneyAnomaly.deleteMany({ where: { venueId } })
+    await prisma.creditPackPurchase.deleteMany({ where: { venueId } })
+    await prisma.paymentEffect.deleteMany({ where: { venueId } })
     await prisma.payment.deleteMany({ where: { venueId } })
     await prisma.orderItem.deleteMany({ where: { order: { venueId } } })
     await prisma.order.deleteMany({ where: { venueId } })
@@ -155,6 +177,7 @@ describe('Paquete en el folio: la factura (integración, base real)', () => {
     await prisma.product.deleteMany({ where: { venueId } })
     await prisma.menuCategory.deleteMany({ where: { venueId } })
     await prisma.customer.deleteMany({ where: { venueId } })
+    await prisma.staff.deleteMany({ where: { id: staffId } })
     await prisma.onlineOrderingSettings.deleteMany({ where: { venueId } })
     if (fiscalEmisorId) await prisma.merchantFiscalConfig.deleteMany({ where: { fiscalEmisorId } })
     await prisma.fiscalEmisor.deleteMany({ where: { venueId } })
@@ -312,7 +335,7 @@ describe('Paquete en el folio: la factura (integración, base real)', () => {
   it('una devolución que nombra el renglón del paquete acredita el IVA de ese renglón, no el de la cuenta', async () => {
     const o = await folio([shake, paqueteExento])
     expect((await facturar(o.id)).status).toBe('STAMPED')
-    // La forma que guarda toda devolución «por artículos». Escrita directo: la puerta «Devolver paquete» es de la Task 19.
+    // La forma que guarda toda devolución «por artículos». Escrita directo; con la puerta de verdad, abajo.
     const refund = await prisma.payment.create({
       data: {
         venueId: venueId!,
@@ -335,7 +358,88 @@ describe('Paquete en el folio: la factura (integración, base real)', () => {
     ])
   })
 
-  // La puerta «Devolver paquete» no existe todavía: la Task 19 convierte este todo en la prueba, con su devolución real en lugar del
-  // reembolso escrito a mano de arriba.
-  it.todo('la nota de crédito de «Devolver paquete» acredita el IVA del paquete por su renglón (lo prende la Task 19)')
+  /** «Devolver paquete» por su servicio real, con lo que vería la hoja (un renglón retenido no tiene clases que enseñar). */
+  const devolver = async (o: Folio, orderItemId: string, amountCents: number) => {
+    const pago = await prisma.payment.findFirstOrThrow({ where: { orderId: o.id, type: 'REGULAR' } })
+    const { refundPaymentId } = await devolverPaquete({
+      venueId: venueId!,
+      orderId: o.id,
+      orderItemId,
+      staffId,
+      puede: () => true,
+      idempotencyKey: randomUUID(),
+      paymentId: pago.id,
+      amountCents,
+      destino: 'MISMO_MEDIO',
+      clasesVistas: [],
+      movimientosVistos: 0,
+      devolucionesDelFolioVistas: (await prisma.payment.findMany({ where: { orderId: o.id, type: 'REFUND' }, take: 20 })).map(r => r.id),
+    })
+    return refundPaymentId
+  }
+  const nota = (refundPaymentId: string) => emitRefundCreditNote({ venueId: venueId!, refundPaymentId, sandbox: true })
+  const conceptosDeLaNota = (llamada: number) => provider.createCreditNote.mock.calls[llamada][0].items
+
+  it('la nota de crédito de «Devolver paquete» acredita el IVA del paquete por su renglón', async () => {
+    const o = await folio([shake, paqueteExento])
+    expect((await facturar(o.id)).status).toBe('STAMPED')
+    const refundPaymentId = await devolver(o, renglonDelPaquete(o).id, 70000)
+    expect((await nota(refundPaymentId)).status).toBe('STAMPED')
+    // Sólo lo devuelto, exento: nada del 16 % del shake.
+    expect(conceptosDeLaNota(0)).toEqual([
+      expect.objectContaining({ satProductKey: '84111506', satUnitKey: 'ACT', unitPriceCents: 70000, taxes: EXENTO }),
+    ])
+    // «Devolver más» (cantidad 0 en su renglón) acredita lo suyo por el mismo renglón.
+    expect((await nota(await devolver(o, renglonDelPaquete(o).id, 30000))).status).toBe('STAMPED')
+    expect(conceptosDeLaNota(1)).toEqual([expect.objectContaining({ unitPriceCents: 30000, taxes: EXENTO })])
+  })
+
+  it('en cadena: la TPV devuelve $700 por importe (shake $100 + dos paquetes de $1,000 con IVA distinto) y se timbra su nota → «El negocio absorbe» → «Devolver paquete» de $1,000 → la topan sólo el cobro, el renglón y lo que conserva la cuenta; su nota sale por el renglón del paquete, o detenida con su motivo si no cabe, como hoy', async () => {
+    const o = await folio([shake, paquete, paqueteExento])
+    const linea = (nombre: string) => o.items.find(i => i.productName === nombre)!.id
+    expect((await facturar(o.id)).status).toBe('STAMPED')
+    const pago = await prisma.payment.findFirstOrThrow({ where: { orderId: o.id, type: 'REGULAR' } })
+    const tpv = await recordRefund(
+      venueId!,
+      {
+        venueId: venueId!,
+        originalPaymentId: pago.id,
+        originalOrderId: o.id,
+        amount: 70000,
+        reason: 'CUSTOMER_REQUEST',
+        merchantAccountId: fixture,
+        authorizationNumber: 'ANGELPAY_SDK',
+        referenceNumber: `REF-${randomUUID().slice(0, 8)}`,
+        isPartialRefund: true,
+        currency: 'MXN',
+        processor: 'angelpay',
+        idempotencyKey: `cadena-${randomUUID()}`,
+      } as Parameters<typeof recordRefund>[1],
+      staffId,
+    )
+    expect((await nota(tpv.id)).status).toBe('STAMPED')
+
+    // La cuenta conserva $1,400 y sus dos paquetes piden $2,000: regla rota, la puerta no sigue hasta que el negocio decida.
+    await expect(devolver(o, linea('10 clases'), 10000)).rejects.toMatchObject({ code: 'PACK_RULE_BROKEN' })
+    await prisma.folioPackAbsorption.create({
+      data: { venueId: venueId!, orderId: o.id, absorbedCents: 60000, faltanteVistoCents: 60000, staffId },
+    })
+    await prisma.$transaction(tx => recalcularCasoDelPaqueteEnTx(tx, { venueId: venueId!, orderId: o.id, motivo: 'El negocio absorbe' }))
+
+    // Del exento salen a lo más $400: con más, lo que queda no respalda al otro paquete (lo absorbido deja de contar al retirar).
+    await expect(devolver(o, linea('10 clases exentas'), 100000)).rejects.toMatchObject({ code: 'PACK_RULE_BROKEN' })
+    expect((await nota(await devolver(o, linea('10 clases exentas'), 40000))).status).toBe('STAMPED')
+    expect(conceptosDeLaNota(1)).toEqual([expect.objectContaining({ unitPriceCents: 40000, taxes: EXENTO })])
+
+    // Los $1,000 del otro: caben en el cobro, en el renglón y en la cuenta, así que salen. Su nota ya no cabe en el 16 % que le queda a la
+    // factura (la de la TPV se llevó una parte) y se queda detenida con su motivo, como en cualquier devolución de hoy.
+    const ultima = await devolver(o, linea('10 clases'), 100000)
+    expect((await prisma.payment.findUniqueOrThrow({ where: { id: ultima } })).amount.toFixed(2)).toBe('-1000.00')
+    const detenida = await nota(ultima).then(
+      r => ({ timbrada: r.status === 'STAMPED', motivo: (r.reasons ?? []).join(' ') }),
+      (error: Error) => ({ timbrada: false, motivo: error.message }),
+    )
+    expect(detenida).toEqual({ timbrada: false, motivo: expect.stringMatching(/excede|por acreditar/i) })
+    expect(provider.createCreditNote).toHaveBeenCalledTimes(2)
+  })
 })

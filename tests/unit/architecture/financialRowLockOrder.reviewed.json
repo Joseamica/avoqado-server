@@ -407,6 +407,11 @@
       "loops": 0,
       "reason": "Cada invocación abre/termina su propia transacción; el bucle externo no conserva filas de invocaciones anteriores."
     },
+    "src/services/creditPacks/puertaDelPaquete.ts#alDevolverElPaqueteEnTx#bloquearCobroParaReembolso": {
+      "count": 1,
+      "loops": 0,
+      "reason": "Paquete en el folio (hz:433063d4:D18): relee lo que le queda al MISMO cobro que issueRefund ya apartó en esta transacción (Order → Payment), dentro de su gancho `bajoCandado`. Reentrada pura: ni Orders ni Payments nuevos, así que no espera a nadie aunque ya se tengan sobres, caja y saldos de clases."
+    },
     "src/services/dashboard/refund.dashboard.service.ts#bloquearCobroParaReembolso#lockExistingOrderForPayment": {
       "count": 1,
       "loops": 0,
