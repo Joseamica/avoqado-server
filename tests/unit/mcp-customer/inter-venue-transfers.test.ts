@@ -60,7 +60,7 @@ beforeAll(() => {
 beforeEach(() => {
   jest.clearAllMocks()
   mockPlanGate.mockResolvedValue(null)
-  mockGet.mockResolvedValue({ id: 't1', number: 'TR-1', sourceVenueId: 'v1', destinationVenueId: 'v2', items: [] })
+  mockGet.mockResolvedValue({ id: 't1', number: 'TR-1', version: 7, sourceVenueId: 'v1', destinationVenueId: 'v2', items: [] })
   mockDispatch.mockResolvedValue({ id: 't1', status: 'IN_TRANSIT' })
   mockReceive.mockResolvedValue({ id: 't1', status: 'PARTIALLY_RECEIVED' })
   mockResolve.mockResolvedValue({ id: 't1', status: 'COMPLETED_WITH_VARIANCE' })
@@ -126,6 +126,7 @@ describe('surtir en presentación', () => {
       presentationName: 'caja',
       presentationQuantity: 3,
       presentationFactor: 21.96,
+      presentationPrice: null,
       destinationArea: 'Pastelería',
     }
     const entrada = entra('create_inter_venue_transfer', {
@@ -150,9 +151,42 @@ describe('surtir en presentación', () => {
     ]
     const entrada = entra(tool, { venueId, transferId: 't1', idempotencyKey: llave, items })
     expect(entrada.data?.items).toEqual(items)
-    expect(parse(await call(tool, entrada.data!)).change.items).toEqual(items)
+    expect(parse(await call(tool, entrada.data!)).change.items).toMatchObject(items)
     await call(tool, { ...entrada.data!, confirm: true })
     expect(write.mock.calls[0][2].items).toEqual(items)
+  })
+
+  // Codex r2 #11: entre la vista previa y el «sí» otra persona pudo registrar la misma caja en el panel.
+  it('recibir: la vista previa dice qué insumo y cuánto falta, y se confirma sobre la versión que se vio', async () => {
+    const insumo = { name: 'Huevo · caja · Pastelería' }
+    mockGet.mockResolvedValue({
+      id: 't1',
+      version: 7,
+      items: [
+        {
+          id: 'i1',
+          unit: 'KILOGRAM',
+          presentationName: 'caja',
+          presentationFactor: '21.9605',
+          presentationQuantityPending: '3',
+          destinationRawMaterial: insumo,
+        },
+      ],
+    })
+    const args = { venueId: 'v2', transferId: 't1', idempotencyKey: llave, items: [{ itemId: 'i1', presentationQuantity: 1 }] }
+    const previo = parse(await call('receive_inter_venue_transfer', args))
+    expect(previo).toMatchObject({
+      expectedVersion: 7,
+      change: {
+        items: [
+          { itemId: 'i1', presentationQuantity: 1, insumo: insumo.name, faltaPorRecibir: '3 caja', equivale: '1 caja = 21.9605 KILOGRAM' },
+        ],
+      },
+    })
+    const confirmar = { ...args, expectedVersion: 7, confirmarRepetida: true, confirm: true }
+    expect(entra('receive_inter_venue_transfer', confirmar).data).toEqual(confirmar)
+    await call('receive_inter_venue_transfer', confirmar)
+    expect(mockReceive.mock.calls[0][2]).toMatchObject({ expectedVersion: 7, confirmarRepetida: true })
   })
 
   it('media milésima de caja no pasa', () => {

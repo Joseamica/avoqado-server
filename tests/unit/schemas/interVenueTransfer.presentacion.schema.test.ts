@@ -21,10 +21,18 @@ const params = { venueId: 'v1', transferId: 't1' }
 const mensaje = (r: { success: boolean; error?: { issues: Array<{ message: string }> } }) => r.error?.issues[0].message
 
 describe('alta del traslado', () => {
-  it('conserva la presentación, su cantidad, la equivalencia que se vio y el área', () => {
-    const item = { presentationName: 'caja', presentationQuantity: 3, presentationFactor: 21.96, destinationArea: 'Pastelería' }
-    const r = alta(item)
-    expect(r.success && r.data.body.items[0]).toEqual({ sourceRawMaterialId: 'a', destinationRawMaterialId: 'b', ...item })
+  it('conserva la presentación, su cantidad, la equivalencia y el precio que se vieron, y el área', () => {
+    for (const presentationPrice of [600, null]) {
+      const item = {
+        presentationName: 'caja',
+        presentationQuantity: 3,
+        presentationFactor: 21.96,
+        presentationPrice,
+        destinationArea: 'Pastelería',
+      }
+      const r = alta(item)
+      expect(r.success && r.data.body.items[0]).toEqual({ sourceRawMaterialId: 'a', destinationRawMaterialId: 'b', ...item })
+    }
   })
 
   it('REGRESIÓN: en la unidad del insumo pasa igual que siempre', () => {

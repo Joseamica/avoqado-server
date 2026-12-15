@@ -1,6 +1,6 @@
 import type { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js'
 import { z } from 'zod'
-import { InterVenueTransferMode, InterVenueTransferStatus, InterVenueTransferVarianceReason } from '@prisma/client'
+import { InterVenueTransferMode, InterVenueTransferStatus, InterVenueTransferVarianceReason, Prisma } from '@prisma/client'
 import type { McpScope } from '../scope'
 import { createGuard } from '../guard'
 import { text } from '../respond'
@@ -118,8 +118,14 @@ export function registerInterVenueTransferTools(server: McpServer, scope: McpSco
               .number()
               .positive()
               .optional()
+              .describe('Obligatoria con presentationName: la equivalencia que leíste (equivaleAUnidadesBase)'),
+            presentationPrice: z
+              .number()
+              .min(0)
+              .nullable()
+              .optional()
               .describe(
-                'La equivalencia que leíste (equivaleAUnidadesBase): si cambió mientras tanto, no se crea y hay que volver a leerla',
+                'Obligatorio con presentationName: el precioDeSurtido que leíste, o null si no tiene. No fija el precio: si la equivalencia o el precio cambiaron mientras tanto, no se crea y hay que volver a leerlos',
               ),
             destinationArea: z
               .string()
@@ -250,20 +256,51 @@ export function registerInterVenueTransferTools(server: McpServer, scope: McpSco
       idempotencyKey,
       notes: z.string().optional(),
       items: z.array(itemQuantity),
+      expectedVersion: z.number().int().optional().describe('La versión del traslado que enseñó la vista previa; la confirmación la llena'),
+      confirmarRepetida: z
+        .boolean()
+        .optional()
+        .describe('Sólo si el sistema avisó que se parece a una recepción de hace un momento y la persona dijo que sí llegaron otras'),
       confirm: z.boolean().optional(),
     },
-    async ({ venueId, transferId, idempotencyKey: key, notes, items, confirm }) => {
+    async ({ venueId, transferId, idempotencyKey: key, notes, items, expectedVersion, confirmarRepetida, confirm }) => {
       guard.venueFilter(venueId)
       guard.requirePermission('inventory-transfers:receive', venueId)
       if (!confirm) {
+        // Se confirma sobre el traslado que se VIO (Codex r2 #11): si otra persona recibe entre la vista previa y el «sí», no entra dos veces.
+        const visto = await getInterVenueTransfer(venueId, transferId)
         return text({
           ok: false,
           requiresConfirmation: true,
-          change: { transferId, action: 'RECEIVE', items },
+          expectedVersion: visto.version,
+          change: {
+            transferId,
+            action: 'RECEIVE',
+            items: items.map(item => {
+              const renglon = visto.items.find(candidato => candidato.id === item.itemId)
+              if (!renglon) return item
+              const enPresentacion = renglon.presentationQuantityPending
+              return {
+                ...item,
+                insumo: renglon.destinationRawMaterial.name,
+                faltaPorRecibir: enPresentacion
+                  ? `${enPresentacion} ${renglon.presentationName}`
+                  : `${new Prisma.Decimal(renglon.quantityDispatched).sub(renglon.quantityReceived)} ${renglon.unit}`,
+                ...(renglon.presentationFactor && {
+                  equivale: `1 ${renglon.presentationName} = ${Number(renglon.presentationFactor)} ${renglon.unit}`,
+                }),
+              }
+            }),
+          },
           message: 'Esto incrementará inventario en la sucursal de destino. Confirma con el operador y repite con confirm:true.',
         })
       }
-      const transfer = await receiveInterVenueTransfer(venueId, transferId, { idempotencyKey: key, notes, items }, scope.staffId)
+      const transfer = await receiveInterVenueTransfer(
+        venueId,
+        transferId,
+        { idempotencyKey: key, notes, items, expectedVersion, confirmarRepetida },
+        scope.staffId,
+      )
       await auditMcpWrite(scope, {
         action: 'MCP_INTER_VENUE_TRANSFER_RECEIVED',
         entity: 'InterVenueTransfer',

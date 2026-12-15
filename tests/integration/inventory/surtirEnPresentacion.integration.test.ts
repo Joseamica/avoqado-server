@@ -106,12 +106,22 @@ describe('surtir en presentación (CEDIS fase 2)', () => {
   ]
 
   type Renglon = Parameters<typeof createInterVenueTransfer>[1]['items'][number]
-  const surtir = (items: Renglon[]) =>
-    createInterVenueTransfer(
+  /** Como el panel: cada renglón en presentación lleva la equivalencia y el precio que la persona está viendo. */
+  const surtir = async (items: Renglon[]) => {
+    const vistas = await prisma.rawMaterialPresentation.findMany({
+      where: { rawMaterialId: { in: items.map(i => i.sourceRawMaterialId) } },
+    })
+    const conLoQueVio = items.map(item => {
+      if (item.presentationName === undefined) return item
+      const vista = vistas.find(v => v.rawMaterialId === item.sourceRawMaterialId && v.name === item.presentationName)
+      return { presentationFactor: vista?.factorToBase ?? 1, presentationPrice: vista?.transferPrice ?? null, ...item }
+    })
+    return createInterVenueTransfer(
       almacen,
-      { mode: InterVenueTransferMode.PUSH, sourceVenueId: almacen, destinationVenueId: tienda, items },
+      { mode: InterVenueTransferMode.PUSH, sourceVenueId: almacen, destinationVenueId: tienda, items: conLoQueVio },
       'staff-almacen',
     )
+  }
   const despachar = (id: string, items: Parameters<typeof dispatchInterVenueTransfer>[2]['items'], idempotencyKey: string = randomUUID()) =>
     dispatchInterVenueTransfer(almacen, id, { idempotencyKey, items }, 'staff-almacen')
   const recibir = (id: string, items: Parameters<typeof receiveInterVenueTransfer>[2]['items']) =>
@@ -353,6 +363,74 @@ describe('surtir en presentación (CEDIS fase 2)', () => {
     expect(segunda!.status).toBe('COMPLETED')
   })
 
+  it('la misma caja cuenta igual recibida en kilos o en cajas: no queda un gramo que nadie puede recibir (Codex r2 #1)', async () => {
+    const par = await insumo('Queso', 100, [{ name: 'pieza', factorToBase: 1.0004 }])
+    const traslado = await surtir([{ ...par, presentationName: 'pieza', presentationQuantity: 2 }])
+    const itemId = traslado.items[0].id
+    await despachar(traslado.id, [{ itemId, presentationQuantity: 2 }])
+    const primera = await recibir(traslado.id, [{ itemId, quantity: 1 }])
+    expect(primera!.items[0].presentationQuantityPending!.toString()).toBe('1')
+    expect((await recibir(traslado.id, [{ itemId, presentationQuantity: 1 }]))!.status).toBe('COMPLETED')
+    expect(await existencia(par.destinationRawMaterialId)).toBe('2.001')
+  })
+
+  it('«¿Son otras?» también pregunta si la misma pieza se vuelve a capturar en kilos (Codex r2 #2)', async () => {
+    const par = await insumo('Jamón', 100, [{ name: 'pieza', factorToBase: 21.9605 }])
+    const traslado = await surtir([{ ...par, presentationName: 'pieza', presentationQuantity: 2 }])
+    const itemId = traslado.items[0].id
+    await despachar(traslado.id, [{ itemId, presentationQuantity: 2 }])
+    const primera = await recibir(traslado.id, [{ itemId, presentationQuantity: 1 }])
+    await expect(
+      receiveInterVenueTransfer(
+        tienda,
+        traslado.id,
+        { idempotencyKey: randomUUID(), expectedVersion: primera!.version, items: [{ itemId, quantity: 21.96 }] },
+        'staff-tienda',
+      ),
+    ).rejects.toMatchObject({ code: 'RECEIVE_LOOKS_REPEATED' })
+  })
+
+  it.each([
+    ['en orden', false],
+    ['al revés', true],
+  ] as const)('lo vendido sin existencia se cubre con el lote más viejo, aunque se capture %s (Codex r2 #3)', async (_caso, alReves) => {
+    const par = await insumo('Nata', 10, [{ name: 'bote', factorToBase: 5 }])
+    await prisma.stockBatch.deleteMany({ where: { rawMaterialId: par.sourceRawMaterialId } })
+    await prisma.stockBatch.createMany({
+      data: [10, 30].map((costPerUnit, i) => ({
+        rawMaterialId: par.sourceRawMaterialId,
+        venueId: almacen,
+        batchNumber: `DEUDA-${costPerUnit}-${randomUUID().slice(0, 8)}`,
+        initialQuantity: 5,
+        remainingQuantity: 5,
+        unit: Unit.KILOGRAM,
+        costPerUnit,
+        receivedDate: new Date(`2026-12-0${i + 1}T00:00:00Z`),
+      })),
+    })
+    await prisma.rawMaterial.update({ where: { id: par.destinationRawMaterialId }, data: { currentStock: -5 } })
+    const traslado = await surtir([
+      { ...par, presentationName: 'bote', presentationQuantity: 1, destinationArea: 'Cafetería' },
+      { ...par, presentationName: 'bote', presentationQuantity: 1, destinationArea: 'Barra' },
+    ])
+    const items = traslado.items.map(i => ({ itemId: i.id, presentationQuantity: 1 }))
+    await despachar(traslado.id, items)
+    await recibir(traslado.id, alReves ? [...items].reverse() : items)
+    const quedan = await prisma.stockBatch.findMany({
+      where: { rawMaterialId: par.destinationRawMaterialId, remainingQuantity: { gt: 0 } },
+    })
+    expect(quedan.map(l => [l.remainingQuantity.toString(), l.costPerUnit.toString()])).toEqual([['5', '30']])
+  })
+
+  it('no salen más presentaciones de las pedidas aunque en kilos redondeen igual (Codex r2)', async () => {
+    const par = await insumo('Vainilla', 1, [{ name: 'sobre', factorToBase: 0.0625, transferPrice: 70 }])
+    const traslado = await surtir([{ ...par, presentationName: 'sobre', presentationQuantity: 1 }])
+    await expect(despachar(traslado.id, [{ itemId: traslado.items[0].id, presentationQuantity: 1.01 }])).rejects.toMatchObject({
+      statusCode: 400,
+      message: 'La cantidad enviada no puede superar la cantidad solicitada',
+    })
+  })
+
   it.each([
     ['el regalo primero', [0, 40]],
     ['el pagado primero', [40, 0]],
@@ -406,6 +484,16 @@ describe('surtir en presentación (CEDIS fase 2)', () => {
     expect((await surtir([{ ...renglon, presentationFactor: '24.000000' }])).items[0].quantityRequested.toString()).toBe('72')
   })
 
+  it('si cambió el precio mientras se capturaba, tampoco se crea; y sin decir lo que se vio, se pide (Codex r2 #4)', async () => {
+    const par = await insumo('Leche', 100, [{ name: 'caja', factorToBase: 12, transferPrice: 300 }])
+    const renglon = { ...par, presentationName: 'caja', presentationQuantity: 3 }
+    for (const presentationPrice of [280, null])
+      await expect(surtir([{ ...renglon, presentationPrice }])).rejects.toMatchObject({ statusCode: 409, code: 'PRESENTATION_CHANGED' })
+    for (const falta of [{ presentationPrice: undefined }, { presentationFactor: undefined }])
+      await expect(surtir([{ ...renglon, ...falta }])).rejects.toMatchObject({ statusCode: 400 })
+    expect((await surtir([{ ...renglon, presentationPrice: '300.00' }])).totalAmount).toBe('900.00')
+  })
+
   it('la ubicación queda como estaba al salir (Codex r1 #9)', async () => {
     const par = await insumo('Mermelada', 100, [{ name: 'caja', factorToBase: 10 }])
     const ubicar = (storageLocation: string) =>
@@ -445,7 +533,7 @@ describe('surtir en presentación (CEDIS fase 2)', () => {
     expect(alSalir.textos).toEqual(expect.arrayContaining(['Huevo', 'A1-P2', '2 caja\n43.92 kg', 'Pastelería', '$1,200.00', '$3,087.50']))
 
     await recibir(traslado.id, [{ itemId: caja.id, presentationQuantity: 1 }])
-    await prisma.rawMaterial.update({ where: { id: par.sourceRawMaterialId }, data: { storageLocation: 'OTRO' } })
+    await prisma.rawMaterial.update({ where: { id: par.sourceRawMaterialId }, data: { storageLocation: 'OTRO', name: 'Huevo líquido' } })
     await prisma.rawMaterialPresentation.updateMany({ where: { rawMaterialId: par.sourceRawMaterialId }, data: { transferPrice: 1 } })
     const despues = await textosDeLaRemision(tienda, traslado.id)
     expect(despues.textos).toEqual(alSalir.textos)
@@ -473,12 +561,20 @@ describe('surtir en presentación (CEDIS fase 2)', () => {
         { venueId: tienda, name: 'Apagada', active: false },
       ],
     })
-    const areas = await listTransferDestinationAreas(almacen, tienda)
+    const areas = await listTransferDestinationAreas(almacen, tienda, true)
     expect(areas).toEqual(expect.arrayContaining(['Cocina', 'Pastelería', 'Panadería']))
     expect(areas.filter(a => a.toLowerCase() === 'cafetería')).toHaveLength(1)
     expect(areas).not.toContain('Apagada')
     // La tienda que pide pregunta por ella misma.
-    expect(await listTransferDestinationAreas(tienda, tienda)).toEqual(areas)
+    expect(await listTransferDestinationAreas(tienda, tienda, true)).toEqual(areas)
+    // Quien no puede ver esa tienda sólo ve las áreas de lo que su sucursal le ha mandado (Codex r2 #9).
+    const otroAlmacen = await prisma.venue.create({
+      data: { organizationId, name: `Almacén 2 ${sufijo}`, slug: `almacen2-${randomUUID().slice(0, 8)}`, status: 'ACTIVE' },
+    })
+    expect(await listTransferDestinationAreas(otroAlmacen.id, tienda, false)).toEqual([])
+    const deLoMio = await listTransferDestinationAreas(almacen, tienda, false)
+    expect(deLoMio).toContain('Pastelería')
+    expect(deLoMio).not.toContain('Panadería')
 
     const otraOrg = await prisma.organization.create({
       data: { name: `Ajena ${sufijo}`, email: `ajena-${randomUUID().slice(0, 8)}@example.test`, phone: '+525500000000' },
@@ -486,7 +582,7 @@ describe('surtir en presentación (CEDIS fase 2)', () => {
     const deOtraOrg = await prisma.venue.create({
       data: { organizationId: otraOrg.id, name: 'Ajena', slug: `ajena-${randomUUID().slice(0, 8)}`, status: 'ACTIVE' },
     })
-    await expect(listTransferDestinationAreas(deOtraOrg.id, tienda)).rejects.toMatchObject({ statusCode: 404 })
+    await expect(listTransferDestinationAreas(deOtraOrg.id, tienda, true)).rejects.toMatchObject({ statusCode: 404 })
     await prisma.venue.delete({ where: { id: deOtraOrg.id } })
     await prisma.organization.delete({ where: { id: otraOrg.id } })
   })

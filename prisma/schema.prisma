@@ -3962,7 +3962,9 @@ model InterVenueTransferItem {
   unitPrice                      Decimal? @db.Decimal(12, 2)
   /// Para qué área de la tienda va («Cafetería»). Etiqueta de texto: el inventario sigue siendo por sucursal y no es una FulfillmentArea.
   destinationArea                String?
-  /// La «Ubicación en almacén» del insumo cuando salió: la remisión reimpresa dice lo mismo aunque después lo muevan de lugar.
+  /// El nombre y la «Ubicación en almacén» del insumo cuando salió: la remisión reimpresa dice lo mismo aunque después lo renombren o lo
+  /// muevan de lugar. NULL = todavía no sale.
+  rawMaterialName                String?
   storageLocation                String?
 
   allocations   InterVenueTransferAllocation[]

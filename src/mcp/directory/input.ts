@@ -19,6 +19,8 @@ const OMITTED: Record<string, readonly string[]> = {
   list_raw_materials: ['producedInHouse'],
   // hz:5e629f81:D4: la ubicación en almacén nace en el MCP manual; el certificado conserva la entrada que se revisó.
   update_raw_material: ['storageLocation'],
+  // hz:5e629f81:D4 (Codex r2 #11): confirmar la recepción sobre la versión que se vio nace en el MCP manual.
+  receive_inter_venue_transfer: ['expectedVersion', 'confirmarRepetida'],
   // hz:de3ca3e4:D1 (Codex v12 r1 #7): la página siguiente de «Llegó después» de una sesión nace en el MCP manual.
   list_cash_drawer_sessions: ['sessionId', 'llegoDespuesCursor'],
 }
@@ -26,7 +28,49 @@ const OMITTED: Record<string, readonly string[]> = {
 /**
  * Parámetros que el MCP manual amplió después de la revisión: en el directorio conservan el esquema REVISADO, tal cual.
  */
+const renglonDelTraslado = z.object({ itemId: z.string(), quantity: z.number().positive() })
 const REVISED: Record<string, Record<string, z.ZodTypeAny>> = {
+  // hz:5e629f81:D4 (CEDIS fase 2): surtir en presentación, con área y precio de surtido, nace en el MCP manual.
+  create_inter_venue_transfer: {
+    items: z
+      .array(
+        z.object({
+          sourceRawMaterialId: z.string(),
+          destinationRawMaterialId: z.string(),
+          quantity: z.number().positive(),
+          notes: z.string().optional(),
+        }),
+      )
+      .min(1),
+  },
+  dispatch_inter_venue_transfer: {
+    items: z.array(
+      renglonDelTraslado.extend({
+        shortfallReason: z.string().min(3).optional().describe('Obligatorio cuando quantity es menor que la cantidad solicitada'),
+      }),
+    ),
+  },
+  receive_inter_venue_transfer: { items: z.array(renglonDelTraslado) },
+  set_raw_material_presentations: {
+    presentations: z
+      .array(
+        z.object({
+          name: z.string().min(1).describe('Nombre de la presentación, ej. "caja"'),
+          factorToBase: z.number().positive().describe('Cuántas unidades BASE hay en 1 de esta presentación'),
+          tareWeight: z
+            .number()
+            .min(0)
+            .nullable()
+            .optional()
+            .describe(
+              'Empaque vacío: cuánto pesa el empaque solo (el cartón de la caja), en la unidad base. Sólo insumos por peso. Si no lo mandas se conserva el que ya tenía; null lo quita',
+            ),
+          isPurchase: z.boolean().optional().describe('Es la unidad en que se compra'),
+          isDefaultOut: z.boolean().optional().describe('Es la unidad de salida por defecto'),
+        }),
+      )
+      .describe('Conjunto COMPLETO de presentaciones (una lista vacía las elimina todas)'),
+  },
   // Codex código r1 · H9 (tarjeta de sellos fase 1): el manual acepta 0 = sin tope (como el panel); el certificado revisó «al menos 1».
   configure_loyalty: {
     maxStampsPerDay: z.number().int().min(1).optional().describe('Max stamps one customer earns per day'),

@@ -34,6 +34,34 @@ describe('parámetros del catálogo de directorio', () => {
     expect(Object.keys(directoryInputSchema('update_raw_material', esquema) ?? {}).sort()).toEqual(['name', 'venueId'])
   })
 
+  // hz:5e629f81:D4 (Codex r2): surtir en presentación nace en el MCP manual; el certificado conserva la entrada que se revisó.
+  it.each([
+    [
+      'create_inter_venue_transfer',
+      { sourceRawMaterialId: 'a', destinationRawMaterialId: 'b', quantity: 1, notes: 'n' },
+      { destinationArea: 'X' },
+    ],
+    ['dispatch_inter_venue_transfer', { itemId: 'i', quantity: 1, shortfallReason: 'faltó' }, { presentationQuantity: 2 }],
+    ['receive_inter_venue_transfer', { itemId: 'i', quantity: 1 }, { presentationQuantity: 2 }],
+  ])('%s: sus renglones quedan como se revisaron', (tool, revisado, nuevo) => {
+    const libre = {
+      items: z.array(z.object({}).passthrough()),
+      expectedVersion: z.number().optional(),
+      confirmarRepetida: z.boolean().optional(),
+    }
+    const entrada = z.object(directoryInputSchema(tool, libre)! as z.ZodRawShape)
+    expect(entrada.parse({ items: [{ ...revisado, ...nuevo }] })).toEqual({ items: [revisado] })
+    expect(entrada.safeParse({ items: [{ ...revisado, quantity: undefined, ...nuevo }] }).success).toBe(false)
+    if (tool === 'receive_inter_venue_transfer') expect(Object.keys(entrada.shape)).toEqual(['items'])
+  })
+
+  it('set_raw_material_presentations: el certificado no recibe el precio de surtido', () => {
+    const libre = { presentations: z.array(z.object({}).passthrough()) }
+    const caja = { name: 'caja', factorToBase: 12, tareWeight: null, isPurchase: true, isDefaultOut: false }
+    const entrada = z.object(directoryInputSchema('set_raw_material_presentations', libre)! as z.ZodRawShape)
+    expect(entrada.parse({ presentations: [{ ...caja, transferPrice: 5 }] })).toEqual({ presentations: [caja] })
+  })
+
   it('las demás herramientas conservan su esquema tal cual', () => {
     expect(directoryInputSchema('create_coupon', schema)).toBe(schema)
     expect(directoryInputSchema('daily_sales', undefined)).toBeUndefined()

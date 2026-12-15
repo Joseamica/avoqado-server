@@ -122,6 +122,17 @@ export async function setPresentations(
       select: { name: true, tareWeight: true, transferPrice: true },
       take: 100,
     })
+    // Una pestaña abierta antes de que existiera el precio no lo manda en ninguna: si cambia el nombre de una que ya lo tiene, se perdería
+    // sin que nadie lo vea. Con el mismo nombre se conserva, como el empaque vacío.
+    const conPrecioQueSePierde =
+      presentations.length > 0 &&
+      presentations.every(p => p.transferPrice === undefined) &&
+      antes.find(a => a.transferPrice != null && !presentations.some(p => p.name.trim() === a.name))
+    if (conPrecioQueSePierde)
+      throw new AppError(
+        `«${conPrecioQueSePierde.name}» tiene precio de surtido y se perdería con este cambio. Recarga la página y vuelve a hacerlo.`,
+        409,
+      )
     const loGuardado = (p: PresentationInput, campo: 'tareWeight' | 'transferPrice') =>
       (p[campo] === undefined ? antes.find(a => a.name === p.name.trim())?.[campo] : p[campo])?.toString() ?? null
 

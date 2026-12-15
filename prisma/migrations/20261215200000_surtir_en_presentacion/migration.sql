@@ -14,6 +14,7 @@ ALTER TABLE "InterVenueTransferItem"
   ADD COLUMN "presentationQuantityReceived" DECIMAL(12,3),
   ADD COLUMN "unitPrice" DECIMAL(12,2),
   ADD COLUMN "destinationArea" TEXT,
+  ADD COLUMN "rawMaterialName" TEXT,
   ADD COLUMN "storageLocation" TEXT;
 
 -- Nombre, factor y lo pedido van juntos o ninguno; lo despachado, lo recibido y el precio sólo con presentación.

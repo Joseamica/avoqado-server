@@ -1,5 +1,6 @@
 import { NextFunction, Request, Response } from 'express'
 import AppError from '@/errors/AppError'
+import { getUserAccess, hasPermission } from '@/services/access/access.service'
 import * as transferService from '@/services/dashboard/interVenueTransfer.service'
 
 function staffId(req: Request): string {
@@ -45,7 +46,13 @@ export async function getRemission(req: Request, res: Response, next: NextFuncti
 
 export async function listDestinationAreas(req: Request, res: Response, next: NextFunction) {
   try {
-    const data = await transferService.listTransferDestinationAreas(req.params.venueId, String(req.query.destinationVenueId))
+    const destino = String(req.query.destinationVenueId)
+    // El permiso de la ruta es de la sucursal que pregunta; las áreas de la tienda piden poder ver los traslados de la tienda.
+    const veLaTienda = await getUserAccess(staffId(req), destino).then(
+      acceso => hasPermission(acceso, 'inventory-transfers:read'),
+      () => false,
+    )
+    const data = await transferService.listTransferDestinationAreas(req.params.venueId, destino, veLaTienda)
     res.json({ success: true, data })
   } catch (error) {
     next(error)

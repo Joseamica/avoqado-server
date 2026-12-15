@@ -243,6 +243,17 @@ describe('rawMaterialPresentation.service', () => {
       expect(guardado()).toBe(queda)
     })
 
+    // Codex r2 #5: la pestaña abierta antes de que existiera el precio.
+    it('cambiarle el nombre desde una pestaña vieja no borra el precio en silencio: pide recargar', async () => {
+      await expect(setPresentations(VENUE, RM, [{ name: 'caja grande', factorToBase: 360 }], 'staff-1')).rejects.toMatchObject({
+        statusCode: 409,
+        message: expect.stringMatching(/«caja» tiene precio de surtido.*Recarga/),
+      })
+      expect(prismaMock.rawMaterialPresentation.deleteMany).not.toHaveBeenCalled()
+      await setPresentations(VENUE, RM, [{ name: 'caja grande', factorToBase: 360, transferPrice: null }], 'staff-1')
+      expect(guardado()).toBeNull()
+    })
+
     it('rechaza uno negativo sin borrar nada, y lo guardado queda en la bitácora', async () => {
       await expect(setPresentations(VENUE, RM, [{ name: 'caja', factorToBase: 360, transferPrice: -1 }], 'staff-1')).rejects.toThrow(
         /precio de surtido/i,

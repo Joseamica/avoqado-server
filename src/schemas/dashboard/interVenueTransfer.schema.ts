@@ -75,8 +75,10 @@ export const CreateInterVenueTransferSchema = z.object({
               quantity: quantity.optional(),
               presentationName: z.string().trim().min(1, 'Elige la presentación').max(40, 'El nombre es demasiado largo').optional(),
               presentationQuantity: presentationQuantity.optional(),
-              // La equivalencia que la persona vio («1 caja = 21.96 kg»): si ya cambió, el servidor contesta 409 en vez de surtir otra cosa.
+              // La equivalencia y el precio que la persona vio («1 caja = 21.96 kg», null = «Sin precio»): van con la presentación y, si algo
+              // ya cambió, el servidor contesta 409 en vez de surtir o cobrar otra cosa.
               presentationFactor: z.number().finite().positive('La equivalencia debe ser mayor que cero').optional(),
+              presentationPrice: z.number().finite().min(0, 'El precio de surtido debe ser 0 o más').nullable().optional(),
               destinationArea: z.string().trim().max(60, 'El área lleva hasta 60 letras').optional(),
               notes: z.string().trim().max(1000).optional(),
             })

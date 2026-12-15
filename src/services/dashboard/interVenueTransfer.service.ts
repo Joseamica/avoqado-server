@@ -43,12 +43,14 @@ import {
 } from './interVenueTransfer.domain'
 import { pintarRemision } from './interVenueTransferRemission'
 
+/** Todos nacen en el mismo instante: `id` los deja en el orden en que se capturaron (el mismo insumo puede ir varias veces). */
+const ORDEN_DE_LOS_RENGLONES = [{ createdAt: 'asc' }, { id: 'asc' }] satisfies Prisma.InterVenueTransferItemOrderByWithRelationInput[]
+
 const TRANSFER_DETAIL_INCLUDE = Prisma.validator<Prisma.InterVenueTransferInclude>()({
   sourceVenue: { select: { id: true, name: true, operationalRole: true, salesEnabled: true } },
   destinationVenue: { select: { id: true, name: true, operationalRole: true, salesEnabled: true } },
   items: {
-    // Todos nacen en el mismo instante: `id` los deja en el orden en que se capturaron (el mismo insumo puede ir varias veces).
-    orderBy: [{ createdAt: 'asc' }, { id: 'asc' }],
+    orderBy: ORDEN_DE_LOS_RENGLONES,
     include: {
       sourceRawMaterial: { select: { id: true, name: true, sku: true, unit: true, storageLocation: true } },
       destinationRawMaterial: { select: { id: true, name: true, sku: true, unit: true } },
@@ -88,8 +90,12 @@ export interface CreateInterVenueTransferInput {
       destinationRawMaterialId: string
       /** Con `presentationQuantity`: el nombre de una presentación del insumo de ORIGEN. El factor y el precio los pone el servidor. */
       presentationName?: string
-      /** El `factorToBase` que la persona tenía en pantalla: testigo, nunca el que se guarda. Si ya cambió, 409 `PRESENTATION_CHANGED`. */
+      /**
+       * La equivalencia y el precio de surtido que la persona tenía en pantalla (precio `null` = «Sin precio»). Son testigos, nunca lo que
+       * se guarda: van siempre con la presentación y, si algo ya cambió, 409 `PRESENTATION_CHANGED`.
+       */
       presentationFactor?: Prisma.Decimal.Value
+      presentationPrice?: Prisma.Decimal.Value | null
       /** Para qué área de la tienda va («Cafetería»): etiqueta de texto, no mueve inventario por área. */
       destinationArea?: string
       notes?: string
@@ -326,22 +332,27 @@ const VENTANA_DE_REPETIDA_MS = 10 * 60 * 1000
  */
 export async function recepcionRepetida(
   tx: Prisma.TransactionClient,
-  transfer: { id: string; items: Array<{ id: string; unit: string; destinationRawMaterialId: string }> },
-  items: Array<{ itemId: string; quantity: Prisma.Decimal.Value; presentationQuantity?: Prisma.Decimal.Value }>,
+  transfer: {
+    id: string
+    items: Array<{ id: string; unit: string; destinationRawMaterialId: string; presentationFactor?: Prisma.Decimal | null }>
+  },
+  items: Array<{ itemId: string; quantity: Prisma.Decimal.Value }>,
 ): Promise<AppError | null> {
   const desde = new Date(Date.now() - VENTANA_DE_REPETIDA_MS)
   const llegan = items.filter(llega => new Decimal(llega.quantity).toDecimalPlaces(3).gt(0))
   if (llegan.length === 0) return null
   // Un insumo repetido en la captura no se pregunta: más abajo lo rechaza el 400 «No se puede repetir un insumo» (Codex r6).
   if (new Set(llegan.map(llega => llega.itemId)).size !== llegan.length) return null
-  // Por insumo, la recepción más reciente de la ventana cuyos renglones de ESE insumo (uno por lote) suman lo que llega. Capturado en
-  // presentación, la misma caja puede entrar con un gramo de diferencia por el acumulado (0.333 y 0.334): ese margen también pregunta.
+  // Por insumo, la recepción más reciente de la ventana cuyos renglones de ESE insumo (uno por lote) suman lo que llega. En un renglón con
+  // presentación, la misma caja puede entrar con un gramo de diferencia por el acumulado (0.333 y 0.334), se capture en cajas o en kilos:
+  // ese margen también pregunta.
+  const conPresentacion = new Set(transfer.items.filter(item => item.presentationFactor).map(item => item.id))
   const filas = await tx.$queryRaw<Array<{ itemId: string; receivedAt: Date; receivedByStaffId: string }>>`
     SELECT DISTINCT ON (a."itemId") a."itemId" AS "itemId", r."receivedAt" AS "receivedAt", r."receivedByStaffId" AS "receivedByStaffId"
     FROM "InterVenueTransferReceipt" r
     JOIN "InterVenueTransferReceiptLine" l ON l."receiptId" = r.id
     JOIN "InterVenueTransferAllocation" a ON a.id = l."allocationId"
-    JOIN unnest(${llegan.map(llega => llega.itemId)}::text[], ${llegan.map(llega => new Decimal(llega.quantity).toDecimalPlaces(3).toString())}::numeric[], ${llegan.map(llega => (llega.presentationQuantity === undefined ? '0' : '0.001'))}::numeric[])
+    JOIN unnest(${llegan.map(llega => llega.itemId)}::text[], ${llegan.map(llega => new Decimal(llega.quantity).toDecimalPlaces(3).toString())}::numeric[], ${llegan.map(llega => (conPresentacion.has(llega.itemId) ? '0.001' : '0'))}::numeric[])
       AS llega("itemId", cantidad, margen) ON llega."itemId" = a."itemId"
     WHERE r."transferId" = ${transfer.id} AND r."receivedAt" >= ${utcTs(desde)}
     GROUP BY a."itemId", r.id, r."receivedAt", r."receivedByStaffId", llega.cantidad, llega.margen
@@ -494,9 +505,15 @@ export async function createInterVenueTransfer(contextVenueId: string, input: Cr
     const requested = capturadoEnBase(item, presentacion?.factorToBase ?? null)
     if (presentacion && item.presentationQuantity === undefined)
       throw new AppError(`Indica cuántas («${presentacion.name}») van de «${source.name}»`, 400)
-    if (presentacion && item.presentationFactor !== undefined && !presentacion.factorToBase.equals(item.presentationFactor)) {
+    if (presentacion && (item.presentationFactor === undefined || item.presentationPrice === undefined))
+      throw new AppError(`Indica la equivalencia y el precio de surtido que viste de «${presentacion.name}» (sin precio = null)`, 400)
+    const mismoPrecio =
+      item.presentationPrice == null
+        ? presentacion?.transferPrice == null
+        : presentacion?.transferPrice?.equals(item.presentationPrice) === true
+    if (presentacion && !(mismoPrecio && presentacion.factorToBase.equals(item.presentationFactor!))) {
       throw new AppError(
-        `La presentación «${presentacion.name}» de «${source.name}» cambió mientras capturabas. Revisa cuánto trae antes de crear el traslado.`,
+        `La presentación «${presentacion.name}» de «${source.name}» cambió mientras capturabas. Revisa cuánto trae y su precio antes de crear el traslado.`,
         409,
         true,
         'PRESENTATION_CHANGED',
@@ -650,7 +667,7 @@ export async function getTransferRemission(contextVenueId: string, transferId: s
     renglones: transfer.items
       .filter(item => new Decimal(item.quantityDispatched).greaterThan(0))
       .map(item => ({
-        insumo: item.sourceRawMaterial.name,
+        insumo: item.rawMaterialName ?? item.sourceRawMaterial.name,
         ubicacion: item.storageLocation,
         area: item.destinationArea,
         unit: item.unit,
@@ -667,9 +684,14 @@ const AREAS_SUGERIDAS = 50
 
 /**
  * Las áreas para sugerir al armar un traslado a esa tienda: las que ya se usaron en traslados a ella y las suyas de vales («Cafetería»).
- * Sólo sugerencias: el área es texto libre. «cafetería» y «Cafetería» salen una vez.
+ * Quien no puede ver los traslados de esa tienda (`veLaTienda`) sólo recibe las de lo que su propia sucursal le ha mandado. Sólo
+ * sugerencias: el área es texto libre. «cafetería» y «Cafetería» salen una vez.
  */
-export async function listTransferDestinationAreas(contextVenueId: string, destinationVenueId: string): Promise<string[]> {
+export async function listTransferDestinationAreas(
+  contextVenueId: string,
+  destinationVenueId: string,
+  veLaTienda: boolean,
+): Promise<string[]> {
   // La propia sucursal (una tienda que pide) o una hermana de la misma organización; cualquier otra no existe para quien pregunta.
   const destino = await prisma.venue.findFirst({
     where: { id: destinationVenueId, organization: { venues: { some: { id: contextVenueId } } } },
@@ -679,17 +701,22 @@ export async function listTransferDestinationAreas(contextVenueId: string, desti
   const [usadas, deVales] = await Promise.all([
     prisma.interVenueTransferItem.groupBy({
       by: ['destinationArea'],
-      where: { destinationArea: { not: null }, transfer: { destinationVenueId } },
+      where: {
+        destinationArea: { not: null },
+        transfer: { destinationVenueId, ...(veLaTienda ? {} : { sourceVenueId: contextVenueId }) },
+      },
       _max: { createdAt: true },
       orderBy: [{ _max: { createdAt: 'desc' } }, { destinationArea: 'asc' }],
       take: AREAS_SUGERIDAS,
     }),
-    prisma.fulfillmentArea.findMany({
-      where: { venueId: destinationVenueId, active: true },
-      select: { name: true },
-      orderBy: [{ name: 'asc' }, { id: 'asc' }],
-      take: AREAS_SUGERIDAS,
-    }),
+    veLaTienda
+      ? prisma.fulfillmentArea.findMany({
+          where: { venueId: destinationVenueId, active: true },
+          select: { name: true },
+          orderBy: [{ name: 'asc' }, { id: 'asc' }],
+          take: AREAS_SUGERIDAS,
+        })
+      : [],
   ])
   const areas = new Map<string, string>()
   for (const nombre of [...usadas.map(u => u.destinationArea!), ...deVales.map(a => a.name.trim())]) {
@@ -885,7 +912,9 @@ export async function dispatchInterVenueTransfer(
       await lockTransfer(tx, transferId)
       const transfer = await tx.interVenueTransfer.findFirst({
         where: { id: transferId, sourceVenueId },
-        include: { items: true },
+        // Siempre en el mismo orden: el mismo insumo en varios renglones se reparte los lotes del más viejo al más nuevo, y al recibir se
+        // aplican en ese orden.
+        include: { items: { orderBy: ORDEN_DE_LOS_RENGLONES } },
       })
       if (!transfer) throw new AppError('Traslado no encontrado en la sucursal de origen', 404)
       if (transfer.dispatchIdempotencyKey === input.idempotencyKey) {
@@ -916,6 +945,9 @@ export async function dispatchInterVenueTransfer(
         const quantity = capturadoEnBase(dispatchItem, item.presentationFactor).toDecimalPlaces(3)
         if (!quantity.greaterThan(0)) throw new AppError('La cantidad enviada debe ser de al menos 0.001', 400)
         assertTransferQuantities({ requested: item.quantityRequested, dispatched: quantity, received: 0, varianceResolved: 0 })
+        // También en la presentación: 1.01 sobres de 62.5 g redondean a los mismos gramos que 1, pero la remisión cobraría 1.01.
+        if (item.presentationQuantityRequested?.lessThan(dispatchItem.presentationQuantity ?? 0))
+          throw new AppError('La cantidad enviada no puede superar la cantidad solicitada', 400)
         if (quantity.lessThan(item.quantityRequested) && !dispatchItem.shortfallReason?.trim()) {
           throw new AppError('Indica el motivo de la cantidad no despachada', 400)
         }
@@ -1008,6 +1040,7 @@ export async function dispatchInterVenueTransfer(
                 dispatchItem.presentationQuantity ??
                 presentacionDeLaBase(quantity, item.presentationFactor, { completa: item.presentationQuantityRequested }),
             }),
+            rawMaterialName: rawMaterial.name,
             storageLocation: rawMaterial.storageLocation ?? null,
           },
         })
@@ -1081,6 +1114,7 @@ export async function receiveInterVenueTransfer(
         where: { id: transferId, destinationVenueId },
         include: {
           items: {
+            orderBy: ORDEN_DE_LOS_RENGLONES,
             include: {
               // Prendido pide lo que salió de cada asignación (el `omit` global lo esconde).
               allocations: { orderBy: { allocationOrder: 'asc' }, ...(prendido ? { omit: { valueDispatched: false } } : {}) },
@@ -1104,16 +1138,29 @@ export async function receiveInterVenueTransfer(
       assertTransferTransition(transfer.status, 'RECEIVE')
       if (input.items.length === 0) throw new AppError('La recepción debe contener al menos un insumo', 400)
       // De aquí en adelante todo va en la unidad base (hz:5e629f81:D4). Las cajas se convierten bajo el candado del traslado, contando las
-      // que ya entraron en este renglón.
-      const llegan = input.items.map(receivedItem => {
-        const item = transfer.items.find(candidate => candidate.id === receivedItem.itemId)
-        if (!item) throw new AppError('La recepción contiene un insumo ajeno al traslado', 400)
-        return {
-          itemId: receivedItem.itemId,
-          quantity: capturadoEnBase(receivedItem, item.presentationFactor, item.presentationQuantityReceived ?? 0),
-          presentationQuantity: receivedItem.presentationQuantity,
-        }
-      })
+      // que ya entraron en este renglón. Y en el orden en que salieron, no en el que se capturó: con el insumo en negativo, el lote más
+      // viejo paga primero lo ya vendido (si no, quedaba el lote barato o el caro según el renglón que se mandara antes).
+      const orden = new Map(transfer.items.map((item, i) => [item.id, i]))
+      const llegan = input.items
+        .map(receivedItem => {
+          const item = transfer.items[orden.get(receivedItem.itemId) ?? -1]
+          if (!item) throw new AppError('La recepción contiene un insumo ajeno al traslado', 400)
+          const yaIban = item.presentationQuantityReceived ?? new Decimal(0)
+          const quantity = capturadoEnBase(receivedItem, item.presentationFactor, yaIban)
+          return {
+            itemId: item.id,
+            quantity,
+            // En kilos desde la tablet también cuentan como cajas si son exactas, igual que al despachar: la siguiente caja cierra el renglón.
+            presentaciones: item.presentationFactor
+              ? (receivedItem.presentationQuantity ??
+                presentacionDeLaBase(quantity.toDecimalPlaces(3), item.presentationFactor, {
+                  yaIban,
+                  completa: item.presentationQuantityDispatched?.sub(yaIban),
+                }))
+              : null,
+          }
+        })
+        .sort((a, b) => orden.get(a.itemId)! - orden.get(b.itemId)!)
       // «¿Son otras?»: quien no vio que su entrega entró la vuelve a capturar sobre «Recibido» ya al día y su versión pasa. Sólo con
       // la versión: una app vieja no sabría contestar la pregunta y se porta como hoy.
       if (input.expectedVersion !== undefined && !input.confirmarRepetida) {
@@ -1343,11 +1390,9 @@ export async function receiveInterVenueTransfer(
           where: { id: item.id },
           data: {
             quantityReceived: item.quantityReceived,
-            ...(receivedItem.presentationQuantity === undefined
+            ...(receivedItem.presentaciones === null
               ? {}
-              : {
-                  presentationQuantityReceived: new Decimal(item.presentationQuantityReceived ?? 0).add(receivedItem.presentationQuantity),
-                }),
+              : { presentationQuantityReceived: new Decimal(item.presentationQuantityReceived ?? 0).add(receivedItem.presentaciones) }),
           },
         })
       }
