@@ -45,8 +45,10 @@ const conservarSuPin =
     const miembros = await tx.$queryRaw<Array<{ staffId: string }>>`
       SELECT "staffId" FROM "StaffOrganization" WHERE "organizationId" = ${orgId} AND "staffId" IN (${Prisma.join(ids)})
       ORDER BY "staffId" FOR SHARE`
-    const fichas = await tx.$queryRaw<Array<{ staffId: string; venueId: string; pin: string | null; active: boolean }>>`
-      SELECT sv."staffId", sv."venueId", sv.pin, (sv.active OR sv."deactivatedBySeatCap") AS active FROM "StaffVenue" sv JOIN "Venue" v ON v.id = sv."venueId"
+    const fichas = await tx.$queryRaw<
+      Array<{ staffId: string; venueId: string; pin: string | null; active: boolean; suspendida: boolean }>
+    >`
+      SELECT sv."staffId", sv."venueId", sv.pin, sv.active, sv."deactivatedBySeatCap" AS suspendida FROM "StaffVenue" sv JOIN "Venue" v ON v.id = sv."venueId"
       WHERE sv."staffId" IN (${Prisma.join(ids)}) AND v."organizationId" = ${orgId}
       ORDER BY sv.id FOR UPDATE OF sv`
     const personas = await tx.staff.findMany({ where: { id: { in: ids } }, select: { id: true, firstName: true, lastName: true } })
@@ -72,8 +74,11 @@ const conservarSuPin =
     const conFicha = new Set(fichas.filter(f => f.venueId === venueId).map(f => f.staffId))
     const nuevas = conservados.filter(g => !conFicha.has(g.staffId) && miembros.some(m => m.staffId === g.staffId))
     if (nuevas.length) await tx.staffVenue.createMany({ data: nuevas.map(g => ({ staffId: g.staffId, venueId, role: g.role })) })
-    // Los conservados van primero: si uno ESCRITO choca con ellos, el aviso es el genérico y no confirma de quién es ese número.
-    return [...conservados, ...grants.filter(g => g.pin)]
+    // Orden: quien se queda con el de ahí (`pin` sin tocar), quien lo trae de otra sucursal y, al final, los ESCRITOS. Así el que llega
+    // no le quita el número a alguien suspendido que vuelve en el mismo lote (Codex r2 #1), y si uno escrito choca el aviso es el
+    // genérico, que no confirma de quién es.
+    const seQuedan = conservados.filter(g => g.pin === undefined)
+    return [...seQuedan, ...conservados.filter(g => g.pin !== undefined), ...grants.filter(g => g.pin)]
   }
 
 /**

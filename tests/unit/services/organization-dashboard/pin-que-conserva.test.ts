@@ -37,6 +37,24 @@ describe('pinQueConserva', () => {
     expect(pinQueConserva([ficha('dest', '9999', false), ficha('a', '2222')], 'dest')).toEqual({ keepsPin: 'YES', pin: '2222' })
   })
 
+  // El tope del plan apaga la ficha y le guarda su PIN a propósito, para cuando regrese.
+  describe('suspendida por el tope del plan', () => {
+    const suspendida = (venueId: string, pin: string) => ({ venueId, pin, active: false, suspendida: true })
+
+    it('en el destino: vuelve con el que tenía ahí (Codex r1 #3)', () => {
+      expect(pinQueConserva([suspendida('dest', '4444'), ficha('a', '2222')], 'dest')).toEqual({ keepsPin: 'YES' })
+    })
+
+    it('🔴 en otra sucursal no le gana al que usa hoy, ni siquiera si de ahí viene la terminal (Codex r2 #2)', () => {
+      expect(pinQueConserva([suspendida('a', '4444'), ficha('b', '2222')], 'dest')).toEqual({ keepsPin: 'YES', pin: '2222' })
+      expect(pinQueConserva([suspendida('src', '4444'), ficha('b', '2222')], 'dest', 'src')).toEqual({ keepsPin: 'YES', pin: '2222' })
+    })
+
+    it('si no usa ninguno hoy, el guardado sirve', () => {
+      expect(pinQueConserva([suspendida('a', '4444')], 'dest')).toEqual({ keepsPin: 'YES', pin: '4444' })
+    })
+  })
+
   it('🔴 uno de 8 (hoy reservado al acceso de soporte) no se copia', () => {
     expect(pinQueConserva([ficha('a', '12345678')], 'dest')).toEqual({ keepsPin: 'NO', pin: '' })
   })

@@ -247,7 +247,7 @@ export async function listVenueAccessCandidates(
             keepsPin: pinQueConserva(
               s.venues
                 .filter(v => v.venue?.organizationId === venue.organizationId)
-                .map(v => ({ ...v, active: v.active || v.deactivatedBySeatCap })),
+                .map(v => ({ ...v, suspendida: v.deactivatedBySeatCap })),
               destVenueId,
               sourceVenueId,
             ).keepsPin,
