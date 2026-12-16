@@ -310,7 +310,7 @@
       "gateKind": "FEATURE"
     },
     "android/lealtad/sello-que-no-se-sumo": {
-      "sha256": "3aa0354629a5fc2088f8f12c4bfe7e499dc34b5a960011a376c2dd47a19fa66c",
+      "sha256": "8aef39e556d648c0e43d53f49328d10798d8f411442d9cf4b6bccbd0ef561e50",
       "requiredPermissions": [],
       "featureCode": "LOYALTY_PROGRAM",
       "gateKind": "FEATURE"
@@ -1977,7 +1977,7 @@
       "gateKind": "FEATURE"
     },
     "windows/lealtad/sello-que-no-se-sumo": {
-      "sha256": "fcd5838c43072384c36d59a3eea0fae7f643c59def69432479925b4433f7bc7b",
+      "sha256": "305ed24efe3c4ed022a9ee9e85c84c4e00b49b0d7bde4c0932797a77aa60a183",
       "requiredPermissions": [],
       "featureCode": "LOYALTY_PROGRAM",
       "gateKind": "FEATURE"
