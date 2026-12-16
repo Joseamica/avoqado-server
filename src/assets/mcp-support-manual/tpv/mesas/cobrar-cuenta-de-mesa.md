@@ -69,7 +69,9 @@ Abajo de las rondas, la cuenta enseña *Subtotal*, cada descuento con lo que de 
 - Sale «No se pudo confirmar la cuenta con el servidor: no se cobró con tarjeta. Revisa la conexión e intenta de nuevo»: la terminal no alcanzó a revisar la cuenta y no pidió la tarjeta. Toca *Tarjeta* otra vez o cobra en *Efectivo*.
 - Si te regresas sin cobrar, lo escrito en *Propina (opcional)* sigue ahí. Si ya se intentó cobrar la tarjeta, escríbelo otra vez. En versiones anteriores se borra al regresar.
 - En la PAX con versiones anteriores, antes de pedir la tarjeta sale «Sincronizando cuenta…» unos 14 segundos: es normal, espera y no vuelvas a tocar.
-- Si ya pagaron una parte *Por producto*, cobra lo que falta *Por producto* o con *Cuenta completa*; si empezaron con *Partes iguales*, sigue con *Partes iguales* o *Cuenta completa*. No cambies a otra división: la tarjeta se puede aprobar sin que el cobro quede registrado en la cuenta. Si ya pasó y la cuenta sigue debiendo lo mismo, no vuelvas a cobrar la tarjeta y avisa a soporte.
+- Cada parte de la cuenta se puede cobrar con una división distinta: por ejemplo, alguien paga lo suyo *Por producto* y lo que falta se divide en *Partes iguales*.
+- *Partes iguales* siempre divide lo que falta, no la cuenta completa: después de cobrar la primera parte, baja *Dividir entre* a las personas que faltan por pagar. Al último cóbrale con *Cuenta completa*.
+- La terminal aprobó una tarjeta y la cuenta sigue debiendo lo mismo: no vuelvas a cobrar la tarjeta y avisa a soporte.
 - *Por producto* sólo se cobra con tarjeta: el botón de efectivo dice *Efectivo no disponible*.
 - Si la mesa la atiende otro mesero y el negocio sólo deja cambiar su cuenta a quien la atiende, *Pagar* sólo sale a quien tiene permiso para cobrar cualquier mesa.
 - En la Nexgo, si la división no es *Cuenta completa*, sale «División no disponible en este equipo — cobra el total o usa efectivo».

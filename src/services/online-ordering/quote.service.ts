@@ -364,7 +364,8 @@ export function toPublicQuote(q: QuoteResult | QuoteConBeneficios): PublicQuote 
       ? {
           aplicados: b.aplicados.map(a => ({
             tipo: a.tipo,
-            nombre: a.nombre,
+            // El ticket dice «Premio: …» (hz:a029cb6b:D28); la tienda ya agrega «(tu premio)» y lo diría dos veces.
+            nombre: a.tipo === 'PREMIO' ? a.nombre.replace(/^Premio: /, '') : a.nombre,
             monto: n(a.monto),
             ...(a.lineIndex !== undefined ? { lineIndex: a.lineIndex } : {}),
           })),
