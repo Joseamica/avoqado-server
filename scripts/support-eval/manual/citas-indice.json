@@ -196,7 +196,7 @@
       },
       {
         "pagina": "windows/personal/bloqueo-de-pantalla",
-        "sourceRef": "8a85b302f31f015596f1c4bd2c21a5a3aaa6a93b"
+        "sourceRef": "7606ebf9a17f1083348e296f5a7103f8f4588dfa"
       },
       {
         "pagina": "windows/personal/entrar-con-la-huella",
@@ -210,7 +210,7 @@
       },
       {
         "pagina": "windows/personal/bloqueo-de-pantalla",
-        "sourceRef": "8a85b302f31f015596f1c4bd2c21a5a3aaa6a93b"
+        "sourceRef": "7606ebf9a17f1083348e296f5a7103f8f4588dfa"
       },
       {
         "pagina": "windows/personal/entrar-con-la-huella",
@@ -224,7 +224,7 @@
       },
       {
         "pagina": "windows/personal/bloqueo-de-pantalla",
-        "sourceRef": "8a85b302f31f015596f1c4bd2c21a5a3aaa6a93b"
+        "sourceRef": "7606ebf9a17f1083348e296f5a7103f8f4588dfa"
       }
     ],
     "avoqado-android:app/src/main/java/com/avoqado/pos/cashdrawer/data/CashDrawerRepository.kt": [
@@ -1074,7 +1074,7 @@
       },
       {
         "pagina": "windows/personal/bloqueo-de-pantalla",
-        "sourceRef": "8a85b302f31f015596f1c4bd2c21a5a3aaa6a93b"
+        "sourceRef": "7606ebf9a17f1083348e296f5a7103f8f4588dfa"
       },
       {
         "pagina": "windows/promociones/crear-editar-o-eliminar-cupones-y-descuentos",
@@ -1428,7 +1428,7 @@
     "avoqado-android:app/src/main/java/com/avoqado/pos/dactilar/EscuchaDelDedo.kt": [
       {
         "pagina": "windows/personal/bloqueo-de-pantalla",
-        "sourceRef": "8a85b302f31f015596f1c4bd2c21a5a3aaa6a93b"
+        "sourceRef": "7606ebf9a17f1083348e296f5a7103f8f4588dfa"
       },
       {
         "pagina": "windows/personal/cambiar-de-usuario",
@@ -1444,6 +1444,10 @@
       }
     ],
     "avoqado-android:app/src/main/java/com/avoqado/pos/dactilar/HuellaAnimada.kt": [
+      {
+        "pagina": "windows/personal/bloqueo-de-pantalla",
+        "sourceRef": "7606ebf9a17f1083348e296f5a7103f8f4588dfa"
+      },
       {
         "pagina": "windows/personal/entrar-con-la-huella",
         "sourceRef": "1a36b66083d7d69e2942bf0cb1d0202f13253f9e"
@@ -1472,7 +1476,7 @@
     "avoqado-android:app/src/main/java/com/avoqado/pos/dactilar/TecladoConHuella.kt": [
       {
         "pagina": "windows/personal/bloqueo-de-pantalla",
-        "sourceRef": "8a85b302f31f015596f1c4bd2c21a5a3aaa6a93b"
+        "sourceRef": "7606ebf9a17f1083348e296f5a7103f8f4588dfa"
       },
       {
         "pagina": "windows/personal/cambiar-de-usuario",
@@ -2766,7 +2770,7 @@
       },
       {
         "pagina": "windows/personal/bloqueo-de-pantalla",
-        "sourceRef": "8a85b302f31f015596f1c4bd2c21a5a3aaa6a93b"
+        "sourceRef": "7606ebf9a17f1083348e296f5a7103f8f4588dfa"
       },
       {
         "pagina": "windows/reservas/lista-de-espera",
@@ -2996,7 +3000,7 @@
       },
       {
         "pagina": "windows/personal/bloqueo-de-pantalla",
-        "sourceRef": "8a85b302f31f015596f1c4bd2c21a5a3aaa6a93b"
+        "sourceRef": "7606ebf9a17f1083348e296f5a7103f8f4588dfa"
       },
       {
         "pagina": "windows/personal/cambiar-de-usuario",
@@ -4494,7 +4498,7 @@
       },
       {
         "pagina": "windows/personal/bloqueo-de-pantalla",
-        "sourceRef": "8a85b302f31f015596f1c4bd2c21a5a3aaa6a93b"
+        "sourceRef": "7606ebf9a17f1083348e296f5a7103f8f4588dfa"
       }
     ],
     "avoqado-android:app/src/main/java/com/avoqado/pos/pos/presentation/cart/OrderDiscountSheet.kt": [
@@ -5740,7 +5744,7 @@
       },
       {
         "pagina": "windows/personal/bloqueo-de-pantalla",
-        "sourceRef": "8a85b302f31f015596f1c4bd2c21a5a3aaa6a93b"
+        "sourceRef": "7606ebf9a17f1083348e296f5a7103f8f4588dfa"
       },
       {
         "pagina": "windows/personal/cambiar-de-usuario",
@@ -5858,7 +5862,7 @@
       },
       {
         "pagina": "windows/personal/bloqueo-de-pantalla",
-        "sourceRef": "8a85b302f31f015596f1c4bd2c21a5a3aaa6a93b"
+        "sourceRef": "7606ebf9a17f1083348e296f5a7103f8f4588dfa"
       },
       {
         "pagina": "windows/personal/registrar-huellas",
@@ -5916,7 +5920,7 @@
       },
       {
         "pagina": "windows/personal/bloqueo-de-pantalla",
-        "sourceRef": "8a85b302f31f015596f1c4bd2c21a5a3aaa6a93b"
+        "sourceRef": "7606ebf9a17f1083348e296f5a7103f8f4588dfa"
       },
       {
         "pagina": "windows/personal/checar-entrada-y-salida",
@@ -6586,7 +6590,7 @@
       },
       {
         "pagina": "windows/personal/bloqueo-de-pantalla",
-        "sourceRef": "8a85b302f31f015596f1c4bd2c21a5a3aaa6a93b"
+        "sourceRef": "7606ebf9a17f1083348e296f5a7103f8f4588dfa"
       }
     ],
     "avoqado-android:app/src/main/java/com/avoqado/pos/transactions/data/RefundPendingStore.kt": [
@@ -7462,7 +7466,7 @@
       },
       {
         "pagina": "windows/personal/bloqueo-de-pantalla",
-        "sourceRef": "8a85b302f31f015596f1c4bd2c21a5a3aaa6a93b"
+        "sourceRef": "7606ebf9a17f1083348e296f5a7103f8f4588dfa"
       },
       {
         "pagina": "windows/personal/cambiar-de-usuario",
@@ -7662,7 +7666,7 @@
     "avoqado-android:avoqado-server/src/services/mobile/dactilar/plantillaDactilar.service.ts": [
       {
         "pagina": "windows/personal/bloqueo-de-pantalla",
-        "sourceRef": "8a85b302f31f015596f1c4bd2c21a5a3aaa6a93b"
+        "sourceRef": "7606ebf9a17f1083348e296f5a7103f8f4588dfa"
       },
       {
         "pagina": "windows/personal/cambiar-de-usuario",
@@ -8196,7 +8200,7 @@
     "avoqado-android:desktop/pos/src/main/kotlin/com/avoqado/pos/bloqueo/VentanaDelCandado.kt": [
       {
         "pagina": "windows/personal/bloqueo-de-pantalla",
-        "sourceRef": "8a85b302f31f015596f1c4bd2c21a5a3aaa6a93b"
+        "sourceRef": "7606ebf9a17f1083348e296f5a7103f8f4588dfa"
       }
     ],
     "avoqado-android:desktop/pos/src/main/kotlin/com/avoqado/pos/core/di/DatabaseModule.kt": [
@@ -8413,6 +8417,12 @@
       {
         "pagina": "windows/impresoras/agregar-y-probar-impresora",
         "sourceRef": "0f81182e282289259ae2d3492db0ad54f7688a74"
+      }
+    ],
+    "avoqado-android:desktop/pos/src/main/kotlin/com/avoqado/pos/escritorio/teclado/LectorDePistola.kt": [
+      {
+        "pagina": "windows/personal/bloqueo-de-pantalla",
+        "sourceRef": "7606ebf9a17f1083348e296f5a7103f8f4588dfa"
       }
     ],
     "avoqado-android:desktop/pos/src/main/kotlin/com/avoqado/pos/giftcards/presentation/CompartirLiga.kt": [
