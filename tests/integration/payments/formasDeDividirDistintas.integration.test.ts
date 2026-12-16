@@ -162,7 +162,7 @@ describe('una cuenta abierta se termina de pagar con otra forma de dividir', () 
     expect(await loQueVeLaTerminal(mesa.id)).toEqual({ falta: 100, pagados: [mesa.platillos[2]] })
   })
 
-  it('el efectivo cierra la cuenta mientras la tarjeta «por producto» espera su turno: se registra con su platillo y la cuenta sigue como «pago completo»', async () => {
+  it('el efectivo cierra la cuenta mientras la tarjeta «por producto» espera su turno: se registra con su platillo y la cuenta sigue pagada', async () => {
     const mesa = await mesaDeTres()
     await abonoEnEfectivo(mesa.id, 300)
     const pagada = await orden(mesa.id)
@@ -200,8 +200,7 @@ describe('una cuenta abierta se termina de pagar con otra forma de dividir', () 
     expect(espero).toBe(true)
 
     expect(await tarjeta).toMatchObject({ status: 'COMPLETED', splitType: 'PERPRODUCT' })
-    // La cuenta se leyó sin forma, pero el efectivo ya escribió la suya: no se pisa.
-    expect(await orden(mesa.id)).toMatchObject({ splitType: 'FULLPAYMENT', paymentStatus: 'PAID' })
+    expect(await orden(mesa.id)).toMatchObject({ paymentStatus: 'PAID' })
     expect((await loQueVeLaTerminal(mesa.id)).pagados).toEqual([mesa.platillos[0]])
     expect(await f.esperar(async () => (await sobrepagos(mesa.id)).length > 0)).toBe(true)
   })

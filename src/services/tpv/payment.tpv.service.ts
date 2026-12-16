@@ -4558,10 +4558,10 @@ export async function recordOrderPayment(
           }
         }
 
-        // Update Order.splitType if this is the first payment (`activeOrder` se leyó antes del candado: no pisa la que ya escribió otro cobro)
+        // Update Order.splitType if this is the first payment
         if (!activeOrder.splitType) {
-          await tx.order.updateMany({
-            where: { id: activeOrder.id, venueId, splitType: null },
+          await tx.order.update({
+            where: { id: activeOrder.id, venueId },
             data: { splitType: paymentData.splitType as any },
           })
         }
