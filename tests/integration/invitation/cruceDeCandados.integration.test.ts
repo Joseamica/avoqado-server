@@ -247,3 +247,17 @@ it.each([
   expect(r).toMatchObject({ status: 'rejected', reason: { statusCode, message: expect.stringContaining(mensaje) } })
   await a.nada()
 })
+
+// Codex r3 #1: la misma puerta, con el negocio pasado a otra organización. Antes daba acceso a un negocio que ya no es de quien invitó.
+it('loginWithGoogle: el cruce lo ganó el traslado a otra organización ⇒ 409, y no nace ninguna cuenta', async () => {
+  const id = `${marca}-${++n}-otra`
+  const otra = await prisma.organization.create({ data: { name: id, email: `${id}@org.test`, phone: '5550000000' } })
+  orgs.push(otra.id)
+  const avisos = jest.spyOn(logger, 'warn')
+  const { a, r } = await conCruce(ACCIONES.loginWithGoogle, (rival, venueId) =>
+    rival.venue.update({ where: { id: venueId }, data: { organizationId: otra.id } }),
+  )
+  expect(avisos).toHaveBeenCalledWith(expect.stringContaining('40P01'), { etiqueta: 'loginWithGoogle', intento: 1 })
+  expect(r).toMatchObject({ status: 'rejected', reason: { statusCode: 409, message: expect.stringContaining('ya no está disponible') } })
+  await a.nada()
+})

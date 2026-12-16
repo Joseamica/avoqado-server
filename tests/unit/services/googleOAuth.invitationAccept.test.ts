@@ -312,15 +312,6 @@ describe('loginWithGoogle — invitation acceptance parity with the password pat
       ])
     })
 
-    it('hz:be88a847:D1: si pasaron la sucursal a otra organización en medio, la invitación no se gasta sin dar acceso', async () => {
-      state.invitation = buildInvitation({ role: StaffRole.OWNER, permissions: { inviteToAllVenues: true } })
-      state.orgVenues = []
-
-      await loginWithGoogle('id-token', false)
-
-      expect(txStaffVenueCreateMany.mock.calls[0][0].data.map((r: any) => r.venueId)).toEqual(['venue-1'])
-    })
-
     it('grants only the invitation venue without the flag (regression)', async () => {
       await loginWithGoogle('id-token', false)
 

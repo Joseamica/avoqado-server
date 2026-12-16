@@ -401,20 +401,21 @@ export async function loginWithGoogle(
           if (canAutoAccept) await exigirQueQuienInvitaSigaSiendoSuperadmin(tx, invitation)
           // Se leyó viva antes de la transacción: bajo su candado tiene que SEGUIR viva y vigente, también con PIN (que crea
           // la cuenta y su membresía sin aceptarla). Si la cancelaron o venció en medio, no se entra (hz:77148fd2:D2, Codex r2 #4).
-          // Y con la MISMA sucursal: si borraron el negocio, la invitación se queda sin ella (hz:be88a847:D1, Codex r1 #2).
+          // Y con la MISMA sucursal, todavía en la organización que invitó: pudieron borrar el negocio o pasarlo a otra
+          // (hz:be88a847:D1, Codex r1 #2 y r3 #1). KEY SHARE es el candado que de todos modos toma la llave foránea de la ficha:
+          // tomado aquí, el traslado espera a que termine la aceptación y ve a la persona nueva.
           const sigueViva = await tx.$queryRaw<{ id: string }[]>`
-          SELECT "id" FROM "Invitation"
-          WHERE "id" = ${invitation.id} AND "status" = 'PENDING' AND "expiresAt" > NOW() AND "venueId" = ${primaryVenueId}
-          FOR UPDATE`
+          SELECT i."id" FROM "Invitation" i
+          JOIN "Venue" v ON v."id" = i."venueId" AND v."organizationId" = i."organizationId"
+          WHERE i."id" = ${invitation.id} AND i."status" = 'PENDING' AND i."expiresAt" > NOW() AND i."venueId" = ${primaryVenueId}
+          FOR UPDATE OF i FOR KEY SHARE OF v`
           if (!sigueViva?.length) {
             throw new ConflictError('La invitación ya no está disponible. Pide que te la envíen de nuevo.', 'INVITATION_NOT_PENDING')
           }
-          // Las sucursales se leen en cada intento: una lista de antes del cruce puede traer una que ya borraron. La de la invitación
-          // va siempre: si la pasaron a otra organización en medio, la lista saldría vacía y la invitación se gastaría sin dar acceso.
-          const deLaOrganizacion = aTodasLasSucursales
-            ? await tx.venue.findMany({ where: { organizationId: invitation.organizationId }, select: { id: true } })
-            : []
-          const venueIdsToAssign = [...new Set([primaryVenueId, ...deLaOrganizacion.map(v => v.id)])]
+          // Las sucursales se leen en cada intento: una lista de antes del cruce puede traer una que ya borraron.
+          const venueIdsToAssign = aTodasLasSucursales
+            ? (await tx.venue.findMany({ where: { organizationId: invitation.organizationId }, select: { id: true } })).map(v => v.id)
+            : [primaryVenueId]
           if (canAutoAccept) {
             await lockSeatCap(tx, venueIdsToAssign)
             await assertCanAddSeatsBulk(venueIdsToAssign, { primaryVenueId, excludeInvitationId: invitation.id, db: tx })
