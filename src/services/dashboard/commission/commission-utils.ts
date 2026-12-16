@@ -36,7 +36,7 @@ import { grossByRateFromOrder, ordenParaIvaSelect, tasaDelRenglon, type OrdenPar
 import { sqlOrigenEconomico } from '../../exchanges/exchangeMarks'
 import { type CobroDeLaOrden, type OtroCobro, repartir } from './repartoPorCobro'
 import { validarTasa } from './tasasDelEsquema'
-import { importePorPesoCents, importePorPesoViejoCents } from '../../shared/importePorPeso'
+import { importePorPesoViejoCents } from '../../shared/importePorPeso'
 
 // ============================================
 // Type Definitions
@@ -534,89 +534,45 @@ const centavos = (pesos: number) => Math.round(pesos * 100)
 /** El renglón es de una cuenta que nació de una reserva (`Order.reservationId`). */
 type DeReserva = { deReserva: boolean }
 
-/**
- * Los extras con precio de UN renglón. Cada extra guarda su precio por pieza, salvo en el renglón que abre la llegada de una reserva
- * (`createOrderFromReservation`): ahí ya viene multiplicado por todos los lugares y el `total` trae sólo el servicio. Es el único escritor que
- * deja los extras fuera del `total`. Dos lugares de $100 con un extra de $15 cada uno cobran $230 y comisionaban $260 (hz:b315a89d:D4).
- */
-function extrasDelRenglon(it: RenglonGuardado, { deReserva }: DeReserva): { importe: number; fueraDelTotal: boolean } {
-  const guardados = (it.modifiers ?? []).reduce((s, m) => s + Number(m.price) * m.quantity, 0)
-  const fueraDelTotal = deReserva && it.total != null && centavos(Number(it.total)) === centavos(Number(it.unitPrice) * it.quantity)
-  return { importe: fueraDelTotal ? guardados : guardados * it.quantity, fueraDelTotal }
-}
+const extrasGuardados = (it: RenglonGuardado) => (it.modifiers ?? []).reduce((s, m) => s + Number(m.price) * m.quantity, 0)
 
 /**
- * El importe de UN renglón según su PRECIO (A1e, Codex r4-1): por peso, precio/kg × kilos redondeado al centavo
- * —la expresión de `order.tpv.service.ts:1738` y `order.mobile.service.ts:666`; ninguno la exporta—; por pieza, precio ×
- * cantidad; y los extras, por unidad × cantidad. Las ventas por peso guardan `quantity = 1` y los kilos en `weightQuantity`:
- * multiplicar por `quantity` cobraba un kilo entero ($116 por 0.5 kg).
+ * Lo que valía UN renglón antes de descuentos según su `total`, que es lo que cobra la cuenta; `null` si no lo guardó. Casi todos los
+ * escritores lo guardan bruto. Lo que cada uno dejó fuera se le suma por QUÉ es el renglón, nunca porque los números coincidan:
+ * - la pieza de combo y la cortesía en $0 lo guardan neto de su descuento (igual que los lee la póliza, `ivaDeOrden.ts`);
+ * - el renglón que abre la llegada de una reserva (`createOrderFromReservation`) trae sólo el servicio, y sus extras ya multiplicados por
+ *   todos los lugares: dos lugares de $100 con un extra de $15 cada uno son $230.
  */
-function importePorPrecio(it: RenglonGuardado, o: DeReserva): number {
-  const extras = extrasDelRenglon(it, o).importe
+function segunSuTotal(it: RenglonGuardado, { deReserva }: DeReserva): number | null {
+  if (it.total == null) return null
+  const total = Number(it.total)
+  const yaDescontado = it.orderPromotionId || total === 0 ? Number(it.discountAmount ?? 0) : 0
+  const sinSusExtras = deReserva && centavos(total) === centavos(Number(it.unitPrice) * it.quantity)
+  return total + yaDescontado + (sinSusExtras ? extrasGuardados(it) : 0)
+}
+
+/** El importe de UN renglón según su PRECIO: por peso, precio/kg × kilos al centavo (`quantity` es 1); por pieza, precio × cantidad; y los extras. */
+function importePorPrecio(it: RenglonGuardado): number {
   const base =
     it.weightQuantity != null
-      ? basePorPesoCents({ ...it, weightQuantity: it.weightQuantity }, extras) / 100
+      ? importePorPesoViejoCents(Number(it.unitPrice), Number(it.weightQuantity)) / 100
       : Number(it.unitPrice) * it.quantity
-  return base + extras
-}
-
-/**
- * ¿`bruto` es el importe que guardó el `total` del renglón? (Codex r5) Vale cualquiera de las formas reales, al centavo: bruto
- * (Mostrador), neto de su descuento (cortesía de Mesas en $0, pieza de combo) o, en el renglón de una reserva, sin sus extras.
- */
-function cuadraConSuTotal(it: RenglonGuardado, bruto: number, o: DeReserva): boolean {
-  // na741eab: una cortesía no entra al reparto de las filas de cuenta (se re-derivan sin lo regalado) y su base sale de lo que
-  // cobró (`loadOrderCommissionLines`), no del precio × cantidad: cuadra en cualquiera de sus formas (la de Mesas con un combo es total
-  // 0 y un regalo NETO de su promoción, que ninguna de las de abajo reconoce).
-  if (it.isCortesia) return true
-  if (it.total == null) return false
-  const extras = extrasDelRenglon(it, o)
-  const esperado = centavos(bruto) - (extras.fueraDelTotal ? centavos(extras.importe) : 0)
-  return [0, centavos(Number(it.discountAmount ?? 0))].some(menos => Math.abs(esperado - menos - centavos(Number(it.total))) <= 1)
+  return base + extrasGuardados(it) * it.quantity
 }
 
 /**
  * Lo que el POS le cobró a UN renglón antes de descuentos. Lo usan la lista de la orden y los renglones de categorías.
  *
- * 🔴 hz:b315a89d:D4: si el precio del renglón ya no explica su `total`, manda el `total`, que es lo que cobra la cuenta. Pasa cuando el
- * dueño cambia el precio de un producto y la terminal vuelve a guardar ese renglón en una cuenta abierta: `quantity` y `total` se
- * actualizan y `unitPrice` se queda (2 × $100 más una de $120 son $320; por precio comisionaba $300).
- * - Una pieza de combo guarda su `total` ya sin su parte del descuento (`discountAmount`): se le suma, porque quien llama la resta.
- * - Un renglón con IVA aparte (sólo los que trae otro sistema; Avoqado guarda 0) sigue por precio: su `total` puede traer ese IVA.
+ * 🔴 hz:b315a89d:D4: manda su `total`, no su precio. Cuando el dueño cambia el precio de un producto y la terminal vuelve a guardar ese
+ * renglón en una cuenta abierta, `quantity` y `total` se actualizan y `unitPrice` se queda (2 × $100 más una de $120 son $320; por precio
+ * comisionaba $300). Comparar los dos para decidir cuál creer fallaba cuando la diferencia coincidía con un extra o un descuento.
+ *
+ * Por precio sólo lo que su `total` no puede decir: no lo guardó, trae IVA aparte (renglón de otro sistema; Avoqado guarda 0) o es un combo
+ * regalado, que ya perdió lo que le descontaba la promoción.
  */
 function importeDelRenglon(it: RenglonGuardado, o: DeReserva): number {
-  const porPrecio = importePorPrecio(it, o)
-  if (it.total == null || Number(it.taxAmount ?? 0) > 0 || cuadraConSuTotal(it, porPrecio, o)) return porPrecio
-  return Number(it.total) + (it.orderPromotionId ? Number(it.discountAmount ?? 0) : 0)
-}
-
-/**
- * El renglón por peso como lo cobró SU escritor (Parte 2, 1-nov): la cuenta vieja del SERVIDOR (ventas hasta el 1-nov, la TPV) y
- * la de las apps (el SERVIDOR móvil desde el 1-nov) casi siempre coinciden; cuando difieren por un centavo manda la que PRUEBA lo
- * guardado —`total − extras` (escritor normal) o `total + descuento − extras` (cortesía con total 0, promoción con total neto)—
- * y, si nada lo prueba, la vieja. Así una venta vieja da EXACTO lo de antes y una nueva, lo cobrado.
- */
-function basePorPesoCents(
-  it: {
-    unitPrice: Decimal | number
-    weightQuantity: Decimal | number
-    total?: Decimal | number | null
-    discountAmount?: Decimal | number | null
-  },
-  extrasPesos: number,
-): number {
-  const precio = Number(it.unitPrice)
-  const kg = Number(it.weightQuantity)
-  const vieja = importePorPesoViejoCents(precio, kg)
-  const apps = importePorPesoCents(precio, kg)
-  if (vieja === apps || it.total == null) return vieja
-  const total = centavos(Number(it.total))
-  const extras = centavos(extrasPesos)
-  for (const guardado of [total - extras, total + centavos(Number(it.discountAmount ?? 0)) - extras]) {
-    if (guardado === apps) return apps
-    if (guardado === vieja) return vieja
-  }
-  return vieja
+  const porTotal = segunSuTotal(it, o)
+  return porTotal == null || Number(it.taxAmount ?? 0) > 0 || (it.isCortesia && it.orderPromotionId) ? importePorPrecio(it) : porTotal
 }
 
 /**
@@ -694,9 +650,10 @@ export async function otrosCobros(
     }>
   >(Prisma.sql`
     WITH reabre AS (
-      SELECT p.id, ${sqlOrigenEconomico('p')} AS cobro, p."reopenedAmount" AS monto FROM "Payment" p
+      SELECT p.id, ${sqlOrigenEconomico('p')} AS cobro, COALESCE(p."reopenedAmount", 0) AS monto FROM "Payment" p
       WHERE p."venueId" = ${payment.venueId} AND p."orderId" = ${payment.orderId}
-        AND p.status = 'COMPLETED' AND p.type = 'REFUND' AND p."reopenedAmount" > 0
+        -- La que sólo reabre propina también: su reverso se lleva una parte del descuento de ese cobro.
+        AND p.status = 'COMPLETED' AND p.type = 'REFUND' AND (p."reopenedAmount" > 0 OR p."reopenedTipAmount" > 0)
     ),
     otros_de_la_orden AS (
       SELECT p.id, p.amount AS monto, COALESCE((SELECT SUM(r.monto) FROM reabre r WHERE r.cobro = p.id), 0) AS reabierto
@@ -1041,12 +998,12 @@ export async function loadOrderCommissionLines(orderId: string, db: Prisma.Trans
         quantity: true,
         unitPrice: true,
         weightQuantity: true,
-        // Parte 2: el renglón por peso se lee con la cuenta que prueba lo guardado (`basePorPesoCents`).
+        // D4: lo que cobró el renglón (`importeDelRenglon`).
         total: true,
         taxAmount: true,
         discountAmount: true,
         isCortesia: true,
-        // D4: una pieza de combo guarda su `total` neto (`importeDelRenglon`).
+        // Una pieza de combo guarda su `total` neto.
         orderPromotionId: true,
         // Final-fix I1: la tasa del renglón es la de la póliza (sello > tratamiento del producto > 16 %).
         ivaTratamiento: true,
@@ -1082,8 +1039,12 @@ export async function loadOrderCommissionLines(orderId: string, db: Prisma.Trans
   })
 
   // Codex r5: las filas reparten sobre los `total` guardados. Si el importe de algún renglón no cuadra con el suyo (sin `total`, o con
-  // IVA aparte), la regla de siempre. Un precio cambiado a media cuenta ya cuadra: su importe es su `total` (D4).
-  const legibles = filas.length <= TOPE_DE_FILAS && orderItems.every((it, i) => cuadraConSuTotal(it, lines[i].gross, { deReserva }))
+  // IVA aparte), la regla de siempre. Una cortesía no entra a ese reparto (na741eab): cuadra siempre.
+  const cuadra = (it: RenglonGuardado, gross: number) => {
+    const porTotal = segunSuTotal(it, { deReserva })
+    return it.isCortesia || (porTotal != null && Math.abs(centavos(gross) - centavos(porTotal)) <= 1)
+  }
+  const legibles = filas.length <= TOPE_DE_FILAS && orderItems.every((it, i) => cuadra(it, lines[i].gross))
   const filasLegibles = legibles ? filas : null
   const cabecera = decimalToNumber(order?.discountAmount)
 

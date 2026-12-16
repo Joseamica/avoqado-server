@@ -764,7 +764,8 @@ describe('D1 · devolver por artículos revierte la comisión de SU categoría (
     await mundoCafeYPostre('d1-lista-baja', { includeDiscount: true })
     const orderId = await orden(m, { subtotal: 200, renglones: [{ categoryId: cafe, precio: 100, cantidad: 2 }] })
     const p1 = await cobrar(orderId, 150) // pieza y media
-    await prisma.orderItem.updateMany({ where: { orderId }, data: { discountAmount: 20, total: 180 } })
+    // El descuento de un artículo no toca el `total` de su renglón: sólo una pieza de combo lo guarda ya descontado.
+    await prisma.orderItem.updateMany({ where: { orderId }, data: { discountAmount: 20 } })
     await prisma.order.update({ where: { id: orderId }, data: { discountAmount: 20, total: 180 } })
     await cobrar(orderId, 30)
     const [idCafe] = await idsDe(orderId)

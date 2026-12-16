@@ -159,6 +159,18 @@ describe('D4 · el precio cambió y se subieron las piezas del mismo renglón (h
     expect(await queda(orderId, m.configId)).toEqual(['18.00'])
   })
 
+  it('🔴 Codex r3: con un ajuste de $30 en el renglón, el precio baja justo $30: comisiona los $180 que cobra la cuenta', async () => {
+    m = await crearMundoComisiones('d4-ajuste')
+    const postre = await categoria(m)
+    await esquemaPorCategorias(m, [postre])
+    const orderId = await cuentaAbierta({ subtotal: 120, discountAmount: 30, renglones: [{ categoryId: postre, precio: 120 }] })
+    await prisma.orderItem.updateMany({ where: { orderId }, data: { discountAmount: 30 } })
+    await cobrar(orderId, 30)
+    expect(await cambiaPrecioYPiezas(orderId, 90, 2)).toEqual({ piezas: 2, unitario: 120, importe: 210, cuenta: 180 })
+    await cobrar(orderId, 150)
+    expect(await queda(orderId, m.configId)).toEqual(['18.00'])
+  })
+
   it('🔴 dos categorías: lo que subió es de la suya, no del otro esquema', async () => {
     m = await crearMundoComisiones('d4-dos')
     const [cafe, postre] = [await categoria(m), await categoria(m)]

@@ -403,4 +403,35 @@ describe('con la propina en la comisión (hz:97eaf58b:D1)', () => {
     await cobrar(orderId, 100, { propina: 20 })
     expect(await queda(orderId, m.configId)).toEqual([paga])
   })
+
+  it.each([
+    ['juntas', [[5000, 1000]]],
+    [
+      'por separado',
+      [
+        [5000, 0],
+        [0, 1000],
+      ],
+    ],
+  ])('🔴 Codex r3: venta y propina devueltas %s: el cobro final se queda con todo el descuento de la cuenta', async (_, devoluciones) => {
+    m = await crearMundoComisiones('d3-descuento', { includeTips: true })
+    const cafe = await categoria(m)
+    const orderId = await cuentaAbierta({ subtotal: 124, discountAmount: 24, renglones: [{ categoryId: cafe, precio: 124 }] })
+    const abono = await cobrar(orderId, 50, { propina: 10 })
+    for (const [venta, propina] of devoluciones) {
+      await issueRefund({
+        venueId: m.venueId,
+        paymentId: abono,
+        salesRefundCents: venta,
+        tipRefundCents: propina,
+        amount: venta + propina,
+        reason: 'RETURNED_GOODS',
+        staffId: m.owner,
+      } as never)
+      await procesarEfectos(m)
+    }
+    const final = await cobrar(orderId, 100)
+    const fila = await prisma.commissionCalculation.findFirstOrThrow({ where: { paymentId: final, configId: m.configId } })
+    expect([fila.discountAmount.toFixed(2), ...(await queda(orderId, m.configId))]).toEqual(['24.00', '10.00'])
+  })
 })

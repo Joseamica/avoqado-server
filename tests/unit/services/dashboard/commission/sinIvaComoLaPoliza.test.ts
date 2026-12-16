@@ -29,7 +29,7 @@ interface Renglon {
   tratamiento?: IvaTratamiento
   /** `OrderItem.ivaTratamiento`: el renglón ya se facturó con este tratamiento. */
   sellado?: IvaTratamiento
-  /** Cortesía del POS móvil: total 0 y la marca. */
+  /** Cortesía del POS móvil: total 0, lo regalado como descuento y la marca. */
   cortesia?: boolean
   kilos?: number
   extras?: number[]
@@ -47,7 +47,7 @@ function renglon(id: string, precio: number, o: Renglon = {}) {
     unitPrice: D(precio),
     total: D(o.cortesia ? 0 : importe),
     weightQuantity: o.kilos == null ? null : D(o.kilos),
-    discountAmount: D(o.descuento ?? 0),
+    discountAmount: D(o.cortesia ? importe : (o.descuento ?? 0)),
     isCortesia: o.cortesia ?? false,
     orderPromotionId: null,
     ivaTratamiento: o.sellado ?? null,
