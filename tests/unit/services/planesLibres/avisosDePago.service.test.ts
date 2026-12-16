@@ -42,6 +42,7 @@ import {
   buscarPedidosDeTerminal,
   detalleDelAviso,
   elegirOferta,
+  intentosDelAviso,
   ligaDelComprobante,
   ligarAviso,
   listarAvisos,
@@ -197,7 +198,10 @@ function instalarBase() {
   compras = []
   const p = prismaMock as any
   p.intentoDePago = modelo(() => intentos, conIntento)
-  p.comprobanteDePago = modelo(() => comprobantes)
+  p.comprobanteDePago = modelo(
+    () => comprobantes,
+    c => ({ ...c, intento: { folio: intentos.find(i => i.id === c.intentoId)?.folio } }),
+  )
   p.depositoRecibido = modelo(() => depositos)
   p.moneyAnomaly = modelo(() => casos)
   p.terminalOrder = modelo(() => pedidos, conPedido)
@@ -380,6 +384,19 @@ describe('listarAvisos', () => {
       ultimoComprobante: { montoCents: 9900, createdAt: ultimo.createdAt },
     })
     expect((await listarAvisos({ estado: 'CONFIRMADO' })).items.map(i => i.venueName)).toEqual(['Otra sucursal'])
+  })
+
+  it('los comprobantes de la lista cuentan los de sus avisos ligados, como el detalle', async () => {
+    const destino = sembrar({ estado: 'AVISADO' })
+    const ligado = sinInstruccion({ estado: 'LIGADO', ligadoAId: destino.id })
+    comprobante(ligado.id, { montoCents: 10000 })
+    const propio = comprobante(destino.id, { montoCents: 20000 })
+    const ultimo = comprobante(ligado.id, { montoCents: 30000 })
+
+    const item = (await listarAvisos()).items.find(i => i.id === destino.id)!
+    expect(item).toMatchObject({ comprobantes: 3, ultimoComprobante: { montoCents: 30000, createdAt: ultimo.createdAt } })
+    expect(ultimo.createdAt.getTime()).toBeGreaterThan(propio.createdAt.getTime())
+    expect((await detalleDelAviso(destino.id)).totalDeComprobantes).toBe(3)
   })
 
   it('un cursor que no es nuestro o un estado que no existe: 400', async () => {
@@ -761,9 +778,21 @@ describe('ligarAviso', () => {
     const b = sinInstruccion()
     const a = sinInstruccion()
     const [deA, deB, deC] = [comprobante(a.id), comprobante(b.id), comprobante(c.id)]
+    const [abonoA, abonoB] = [deposito({ registradoEnIntentoId: a.id }), deposito({ registradoEnIntentoId: b.id })]
 
     await ligarAviso(a.id, b.id, STAFF, { aviso: 1, intento: 1 })
     await ligarAviso(b.id, c.id, STAFF, { aviso: 2, intento: 1 })
+
+    // Los abonos no se mueven: C los lee por su conjunto (él y lo LIGADO a él).
+    expect(depositos.map(d => [d.registradoEnIntentoId, d.revision])).toEqual([
+      [a.id, 1],
+      [b.id, 1],
+    ])
+    expect(await intentosDelAviso(prismaMock as never, c.id)).toEqual([c.id, b.id, a.id])
+    expect((await detalleDelAviso(c.id)).abonos.map(x => [x.id, x.registradoEnIntentoId])).toEqual([
+      [abonoA.id, a.id],
+      [abonoB.id, b.id],
+    ])
 
     expect(intentos.find(i => i.id === a.id)).toMatchObject({ estado: 'LIGADO', ligadoAId: c.id, revision: 3 })
     expect(intentos.find(i => i.id === b.id)).toMatchObject({ estado: 'LIGADO', ligadoAId: c.id, revision: 3 })
@@ -787,10 +816,10 @@ describe('ligarAviso', () => {
     expect(intentos.filter(i => i.estado === 'LIGADO').every(i => intentos.find(d => d.id === i.ligadoAId)?.estado !== 'LIGADO')).toBe(true)
   })
 
-  it('un aviso con un abono sin aplicar: el abono pasa al destino (sube su revisión), su caso sigue igual y el destino lo enseña', async () => {
+  it('un aviso con un abono sin aplicar: el abono se queda en el aviso (su fila no cambia), su caso sigue igual y el destino lo enseña', async () => {
     const destino = sembrar({ estado: 'INSTRUIDO' })
     const aviso = sinInstruccion()
-    const abono = deposito({ registradoEnIntentoId: aviso.id })
+    const abono = { ...deposito({ registradoEnIntentoId: aviso.id }) }
     const caso = {
       id: 'ccaso00000000000000000002',
       category: 'SPEI_SIN_APLICAR',
@@ -804,15 +833,20 @@ describe('ligarAviso', () => {
 
     await ligarAviso(aviso.id, destino.id, STAFF, { aviso: 1, intento: 1 })
 
-    expect(depositos[0]).toMatchObject({ registradoEnIntentoId: destino.id, revision: 2, destino: 'SIN_APLICAR' })
+    expect(depositos).toEqual([abono])
+    expect(abono).toMatchObject({ registradoEnIntentoId: aviso.id, revision: 1, destino: 'SIN_APLICAR' })
     expect(casos).toEqual([caso])
     expect((await detalleDelAviso(destino.id)).abonos).toEqual([
-      expect.objectContaining({ id: abono.id, registradoEnIntentoId: destino.id, caso: expect.objectContaining({ id: caso.id }) }),
+      expect.objectContaining({
+        id: abono.id,
+        registradoEnIntentoId: aviso.id,
+        texto: 'Registrado el 3-ene, sin aplicar',
+        caso: { id: caso.id, abierto: true, dueAt: caso.dueAt },
+      }),
     ])
-    expect(writeLegacyActivityAuditTx).toHaveBeenCalledWith(
-      prismaMock,
-      expect.objectContaining({ data: expect.objectContaining({ abonosMovidos: 1, ligadosDeAntes: 0 }) }),
-    )
+    const bitacora = jest.mocked(writeLegacyActivityAuditTx).mock.calls.find(([, e]) => e.action === 'PLAN_AVISO_LIGADO')![1]
+    expect(bitacora.data).toEqual(expect.objectContaining({ ligadosDeAntes: 0 }))
+    expect(bitacora.data).not.toHaveProperty('abonosMovidos')
   })
 
   it('sólo un sin instrucción pendiente, a un intento abierto del mismo negocio y distinto de sí mismo', async () => {

@@ -1,7 +1,7 @@
 /**
- * Planes libres C5: ligar un aviso sin instrucción contra Postgres. Lo que la prueba unit no puede ver: el trigger de los depósitos
- * (`deposito_recibido_inmutable`) deja que un abono SIN_APLICAR pase del aviso al intento al que quedó LIGADO (migración
- * 20261216140000) y a ningún otro, y el CAS de las revisiones con dos conexiones de verdad.
+ * Planes libres C5: ligar un aviso sin instrucción contra Postgres. Lo que la prueba unit no puede ver: al ligar no se mueve ningún
+ * abono (el trigger de C2, `deposito_recibido_inmutable`, sigue prohibiendo cambiarlo de aviso) y el destino los lee por su conjunto
+ * (`intentosDelAviso`); y el CAS de las revisiones con dos conexiones de verdad.
  */
 jest.mock('@/services/privateStorage.service', () => ({
   PRIVATE_PREFIX: 'private',
@@ -13,7 +13,7 @@ jest.mock('@/services/planesLibres/sinPlanQueStripeCobre', () => ({ stripeCobraU
 
 import prisma from '@/utils/prismaClient'
 import { registrarAbono } from '@/services/depositos/depositos.service'
-import { ligarAviso } from '@/services/planesLibres/pagoManual/avisosDePago.service'
+import { detalleDelAviso, intentosDelAviso, ligarAviso } from '@/services/planesLibres/pagoManual/avisosDePago.service'
 import { crearFixtureDeDepositos, estreno, habiaEstreno, type FixtureDeDepositos } from '../depositos/depositos.fixture'
 
 jest.setTimeout(120_000)
@@ -55,43 +55,52 @@ const abonoEn = (intentoId: string) =>
   prisma.$transaction(tx => registrarAbono(tx, f.spei(49900), { venueId: f.venueA, staffId: f.ana, registradoEnIntentoId: intentoId }))
 
 describe('ligar un aviso contra la base', () => {
-  it('el abono sin aplicar pasa al destino al ligar A→B y otra vez al ligar B→C (un solo nivel), con su bitácora', async () => {
-    const c = await conInstruccion()
+  it('A→B y luego B→C: ningún abono se mueve, y el detalle de C enseña los registrados en A y en B, con su bitácora', async () => {
+    const c = await sinInstruccion()
     const b = await sinInstruccion()
     const a = await sinInstruccion()
-    const abono = await abonoEn(a.id)
+    const [abonoA, abonoB] = [await abonoEn(a.id), await abonoEn(b.id)]
 
     await ligarAviso(a.id, b.id, f.ana, { aviso: 1, intento: 1 })
-    expect(await prisma.depositoRecibido.findUniqueOrThrow({ where: { id: abono.id } })).toMatchObject({
-      registradoEnIntentoId: b.id,
-      revision: abono.revision + 1,
-      destino: 'SIN_APLICAR',
-    })
-
     await ligarAviso(b.id, c.id, f.ana, { aviso: 2, intento: 1 })
-    expect((await prisma.depositoRecibido.findUniqueOrThrow({ where: { id: abono.id } })).registradoEnIntentoId).toBe(c.id)
+
+    for (const abono of [abonoA, abonoB])
+      expect(await prisma.depositoRecibido.findUniqueOrThrow({ where: { id: abono.id } })).toMatchObject({
+        registradoEnIntentoId: abono.registradoEnIntentoId,
+        revision: abono.revision,
+        destino: 'SIN_APLICAR',
+      })
     expect(await prisma.intentoDePago.findUniqueOrThrow({ where: { id: a.id } })).toMatchObject({ estado: 'LIGADO', ligadoAId: c.id })
     expect(await prisma.intentoDePago.findUniqueOrThrow({ where: { id: b.id } })).toMatchObject({ estado: 'LIGADO', ligadoAId: c.id })
-    expect(await prisma.intentoDePago.findUniqueOrThrow({ where: { id: c.id } })).toMatchObject({ estado: 'AVISADO', revision: 2 })
-    expect(
-      await prisma.activityLog.count({ where: { action: 'PLAN_AVISO_LIGADO', venueId: f.venueA, entityId: { in: [a.id, b.id] } } }),
-    ).toBe(2)
+    expect((await intentosDelAviso(prisma, c.id)).sort()).toEqual([a.id, b.id, c.id].sort())
+    expect((await detalleDelAviso(c.id)).abonos.map(x => [x.id, x.registradoEnIntentoId]).sort()).toEqual(
+      [
+        [abonoA.id, a.id],
+        [abonoB.id, b.id],
+      ].sort(),
+    )
+    const bitacora = await prisma.activityLog.findMany({
+      where: { action: 'PLAN_AVISO_LIGADO', venueId: f.venueA, entityId: { in: [a.id, b.id] } },
+      select: { data: true },
+      take: 10,
+    })
+    expect(bitacora).toHaveLength(2)
+    for (const { data } of bitacora) expect(data).not.toHaveProperty('abonosMovidos')
   })
 
-  it('la base sigue sin dejar que un abono cambie de aviso, salvo hacia el intento al que ese aviso quedó LIGADO', async () => {
+  it('después de ligar, la base sigue sin dejar que un abono cambie de aviso, ni hacia el destino (C2 es su único escritor)', async () => {
     const destino = await conInstruccion()
-    const otro = await conInstruccion()
     const aviso = await sinInstruccion()
     const abono = await abonoEn(aviso.id)
-    const mover = (a: string) =>
-      prisma.depositoRecibido.update({ where: { id: abono.id }, data: { registradoEnIntentoId: a, revision: { increment: 1 } } })
-
-    // Sin ligar, a ninguno.
-    await expect(mover(destino.id)).rejects.toThrow(/DEPOSITO_INMUTABLE: el aviso donde se registró no se reemplaza/)
     await ligarAviso(aviso.id, destino.id, f.ana, { aviso: 1, intento: 1 })
-    // Ya en el destino: a otro intento tampoco (el destino no está LIGADO a él).
-    await expect(mover(otro.id)).rejects.toThrow(/DEPOSITO_INMUTABLE: el aviso donde se registró no se reemplaza/)
-    expect((await prisma.depositoRecibido.findUniqueOrThrow({ where: { id: abono.id } })).registradoEnIntentoId).toBe(destino.id)
+
+    await expect(
+      prisma.depositoRecibido.update({
+        where: { id: abono.id },
+        data: { registradoEnIntentoId: destino.id, revision: { increment: 1 } },
+      }),
+    ).rejects.toThrow(/DEPOSITO_INMUTABLE: el aviso donde se registró no se reemplaza/)
+    expect((await prisma.depositoRecibido.findUniqueOrThrow({ where: { id: abono.id } })).registradoEnIntentoId).toBe(aviso.id)
   })
 
   it('(dos conexiones) A→B y B→C a la vez: chocan en la revisión de B, una da 409 y nadie queda ligado a un LIGADO', async () => {

@@ -7,13 +7,13 @@
  *   pedidos de terminal SPEI del negocio (R25).
  * - `elegirOferta`: un aviso SIN_INSTRUCCION recibe la cotización de C3 que elige el founder (R9), con CAS de `revision`.
  * - `ligarAviso`: el aviso SIN_INSTRUCCION queda LIGADO a su intento (R16, R27), con CAS de las dos revisiones. Un solo nivel (r13 #4):
- *   lo que estaba ligado a él pasa al destino, y sus abonos sin aplicar también (el trigger de los depósitos lo permite sólo hacia el
- *   intento al que quedó LIGADO). Los comprobantes no se mueven: se leen por `ligadoAId`.
+ *   lo que estaba ligado a él pasa al destino. Ni sus comprobantes ni sus abonos se mueven: se leen por el conjunto del aviso
+ *   (`intentosDelAviso`), y cada abono conserva el aviso donde se registró (C2 sigue siendo su único escritor).
  * - `buscarIntento` (por folio, sin límite de fecha) y `buscarPedidosDeTerminal` (toda la plataforma, R33).
  *
  * Todo pide el estreno del registro (fallo #7: `REGISTRO_SIN_ESTRENO`).
  */
-import { Prisma, type IntentoDePago } from '@prisma/client'
+import { Prisma, type IntentoDePago, type PrismaClient } from '@prisma/client'
 import { fromZonedTime } from 'date-fns-tz'
 import logger from '@/config/logger'
 import AppError, { BadRequestError, ConflictError, NotFoundError } from '@/errors/AppError'
@@ -33,6 +33,7 @@ const CONFIRMACIONES_RECIENTES = 5
 const MINUTOS_DE_LA_LIGA = 15
 const DIAS_PARA_LIGAR = 120
 const DIAS_DE_PEDIDOS = 365
+const LIGADOS_POR_INTENTO = 50
 
 export const ESTADOS_DEL_INTENTO = ['INSTRUIDO', 'AVISADO', 'CONFIRMADO', 'NO_LLEGO', 'EN_DEVOLUCION', 'DEVUELTO', 'LIGADO'] as const
 
@@ -45,6 +46,7 @@ export const TEXTO_DE_AVISOS = {
   NO_ELEGIBLE: 'Sólo se elige qué aplicar en un aviso sin instrucción que sigue pendiente.',
   NO_LIGABLE: 'Sólo se liga un aviso sin instrucción que sigue pendiente.',
   DESTINO_NO_LIGABLE: 'Ese intento ya se resolvió: no se le puede ligar un aviso.',
+  DEMASIADOS_LIGADOS: 'Este intento tiene más de 50 avisos ligados. Revísalo con el equipo de Avoqado.',
   OTRO_NEGOCIO: 'Ese intento es de otro negocio: sólo se liga entre intentos del mismo negocio.',
   A_SI_MISMO: 'Un aviso no se liga a sí mismo.',
   FOLIO_NO_ENCONTRADO: 'No encontramos ese folio en este negocio.',
@@ -66,6 +68,38 @@ export async function ligaDelComprobante(rutaOUrl: string | null): Promise<strin
   if (!rutaOUrl) return null
   return rutaOUrl.startsWith(`${PRIVATE_PREFIX}/`) ? signPrivateFileUrl(rutaOUrl, MINUTOS_DE_LA_LIGA) : rutaOUrl
 }
+
+// ─── El conjunto de un aviso ──────────────────────────────────────────────────────────────────────────────────────────────
+
+/** Lo LIGADO a cualquiera de `ids`. Un solo nivel (r13 #4): la única definición del conjunto de un aviso. */
+const ligadosA = (ids: string[]): Prisma.IntentoDePagoWhereInput => ({ ligadoAId: { in: ids }, estado: 'LIGADO' })
+
+/**
+ * Los ids del conjunto de un aviso: él primero y luego los avisos LIGADOS a él. Como nadie queda ligado a un LIGADO (r13 #4), es una
+ * sola lectura. Al ligar no se mueve nada: los comprobantes y los abonos de un aviso se leen por este conjunto, en el detalle y la
+ * lista de C5 y en «No llegó», «Confirmar» y «Devolver» de C6. Cada abono conserva el aviso donde se registró.
+ * Con más de 50 ligados truena en vez de devolver un conjunto a medias: C6 mueve dinero con él.
+ */
+export async function intentosDelAviso(db: Prisma.TransactionClient | PrismaClient, intentoId: string): Promise<string[]> {
+  const ligados = await db.intentoDePago.findMany({
+    where: ligadosA([intentoId]),
+    orderBy: [{ createdAt: 'asc' }, { id: 'asc' }],
+    take: LIGADOS_POR_INTENTO + 1,
+    select: { id: true },
+  })
+  if (ligados.length > LIGADOS_POR_INTENTO) throw new ConflictError(TEXTO_DE_AVISOS.DEMASIADOS_LIGADOS, 'DEMASIADOS_AVISOS_LIGADOS')
+  return [intentoId, ...ligados.map(l => l.id)]
+}
+
+// El conteo exacto y sólo el último comprobante de cada intento: Prisma los trae en lotes, sin N+1.
+const SUS_COMPROBANTES = {
+  _count: { select: { comprobantes: true } },
+  comprobantes: {
+    orderBy: [{ createdAt: 'desc' as const }, { id: 'desc' as const }],
+    take: 1,
+    select: { montoCents: true, createdAt: true },
+  },
+} satisfies Prisma.IntentoDePagoSelect
 
 // ─── La lista ─────────────────────────────────────────────────────────────────────────────────────────────────────────────
 
@@ -127,14 +161,22 @@ export async function listarAvisos(
         createdAt: true,
         updatedAt: true,
         venue: { select: { name: true } },
-        // El conteo exacto y sólo el último comprobante de cada uno: Prisma los trae en lotes, sin N+1.
-        _count: { select: { comprobantes: true } },
-        comprobantes: { orderBy: [{ createdAt: 'desc' }, { id: 'desc' }], take: 1, select: { montoCents: true, createdAt: true } },
+        ...SUS_COMPROBANTES,
       },
     }),
     prisma.intentoDePago.count({ where }),
   ])
   const pagina = filas.slice(0, limite)
+  // Los comprobantes de cada uno cuentan los de su conjunto, como el detalle (`intentosDelAviso`). Una sola lectura para la página.
+  const ligados = pagina.length
+    ? await prisma.intentoDePago.findMany({
+        where: ligadosA(pagina.map(f => f.id)),
+        orderBy: [{ id: 'asc' }],
+        take: TOPE * LIGADOS_POR_INTENTO,
+        select: { ligadoAId: true, ...SUS_COMPROBANTES },
+      })
+    : []
+  const delConjunto = (f: (typeof pagina)[number]) => [f, ...ligados.filter(l => l.ligadoAId === f.id)]
   return {
     total,
     siguiente: filas.length > limite ? cursorDe(pagina[pagina.length - 1]) : null,
@@ -148,8 +190,11 @@ export async function listarAvisos(
       planName: cotizacionDe(f)?.planName ?? null,
       importeCents: f.importeCents,
       revision: f.revision,
-      comprobantes: f._count.comprobantes,
-      ultimoComprobante: f.comprobantes[0] ?? null,
+      comprobantes: delConjunto(f).reduce((n, x) => n + x._count.comprobantes, 0),
+      ultimoComprobante:
+        delConjunto(f)
+          .flatMap(x => x.comprobantes)
+          .sort((a, b) => b.createdAt.getTime() - a.createdAt.getTime())[0] ?? null,
       createdAt: f.createdAt,
       updatedAt: f.updatedAt,
     })),
@@ -269,16 +314,7 @@ export async function detalleDelAviso(intentoId: string) {
   const c = cotizacionDe(intento)
   const sinInstruccionPendiente = intento.motivo === 'SIN_INSTRUCCION' && intento.estado === 'AVISADO'
 
-  // Un solo nivel (r13 #4): todo lo ligado apunta directo a su destino.
-  // ponytail: tope de 50 avisos ligados a un mismo intento; si algún día pasa, sus comprobantes se paginan aparte.
-  const ligados = await prisma.intentoDePago.findMany({
-    where: { ligadoAId: intento.id, estado: 'LIGADO' },
-    orderBy: [{ createdAt: 'asc' }, { id: 'asc' }],
-    take: TOPE,
-    select: { id: true, folio: true },
-  })
-  const delAviso = [intento.id, ...ligados.map(l => l.id)]
-  const folioDe = new Map([[intento.id, intento.folio], ...ligados.map(l => [l.id, l.folio] as const)])
+  const delAviso = await intentosDelAviso(prisma, intento.id)
   const haceUnAnio = new Date(ahora.getTime() - DIAS_DE_PEDIDOS * DIA_MS)
   const deLosPedidos: Prisma.TerminalOrderWhereInput = {
     venueId,
@@ -323,6 +359,7 @@ export async function detalleDelAviso(intentoId: string) {
         cuentaOrigen: true,
         fechaOperacion: true,
         createdAt: true,
+        intento: { select: { folio: true } },
       },
     }),
     prisma.comprobanteDePago.count({ where: deLosComprobantes }),
@@ -439,7 +476,7 @@ export async function detalleDelAviso(intentoId: string) {
       comprobantes.map(async k => ({
         id: k.id,
         intentoId: k.intentoId,
-        folio: folioDe.get(k.intentoId) ?? null,
+        folio: k.intento.folio,
         montoCents: k.montoCents,
         banco: k.banco,
         cuentaOrigen: k.cuentaOrigen,
@@ -554,11 +591,8 @@ export async function ligarAviso(
       where: { ligadoAId: aviso.id, estado: 'LIGADO' },
       data: { ligadoAId: destino.id, revision: { increment: 1 } },
     })
-    // Sus abonos sin aplicar pasan al destino, donde «No llegó» los ve (C6). Su caso es del abono y no cambia (r9 #3).
-    const abonos = await tx.depositoRecibido.updateMany({
-      where: { registradoEnIntentoId: aviso.id, destino: 'SIN_APLICAR' },
-      data: { registradoEnIntentoId: destino.id, revision: { increment: 1 } },
-    })
+    // Ni comprobantes ni abonos se mueven: el destino los lee por su conjunto (`intentosDelAviso`). Cada abono conserva el aviso
+    // donde se registró (C2 es su único escritor) y su caso de dinero sigue igual (r9 #3).
     await writeLegacyActivityAuditTx(tx, {
       staffId,
       venueId: aviso.venueId,
@@ -570,7 +604,6 @@ export async function ligarAviso(
         folio: aviso.folio,
         folioDestino: destino.folio,
         ligadosDeAntes: deAntes.count,
-        abonosMovidos: abonos.count,
       },
     })
     return tx.intentoDePago.findUniqueOrThrow({ where: { id: destino.id } })
