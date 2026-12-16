@@ -113,6 +113,24 @@ describe('refund.dashboard.service', () => {
     },
   )
 
+  // D6 (hz:b315a89d:D6): `OrderItem.quantity` es entera; media pieza dejaba media por devolver y comisiones e inventario a medias.
+  it.each([0.5, 1.5, 0, -1, Number.POSITIVE_INFINITY, Number.NaN, '1'])(
+    'rechaza devolver quantity=%p de un artículo antes de abrir transacción: se devuelven piezas completas',
+    async quantity => {
+      await expect(
+        issueRefund({
+          venueId: 'venue-1',
+          paymentId: 'payment-original',
+          items: [{ orderItemId: 'A' }, { orderItemId: 'B', quantity: quantity as number }],
+          reason: 'RETURNED_GOODS',
+        }),
+      ).rejects.toMatchObject({ statusCode: 400, message: expect.stringMatching(/piezas completas.*por importe/i) })
+
+      expect(prismaMock.$transaction).not.toHaveBeenCalled()
+      expect(prismaMock.payment.create).not.toHaveBeenCalled()
+    },
+  )
+
   it('rejects refund quantity that exceeds previously refunded quantity for the same order item', async () => {
     prismaMock.$queryRaw
       .mockResolvedValueOnce([
@@ -1976,6 +1994,16 @@ describe('refund.dashboard.service', () => {
 
       await expect(reembolsar([{ orderItemId: 'X' }])).rejects.toMatchObject({ statusCode: 400, code: 'REFUND_ITEMS_NOT_ATTRIBUTABLE' })
       expect(prismaMock.payment.create).not.toHaveBeenCalled()
+    })
+
+    it('D6 · quantity null (el POS ANDROID manda la llave vacía) sigue siendo la línea completa', async () => {
+      prismaMock.$queryRaw.mockResolvedValueOnce([cobro(200)]).mockResolvedValueOnce([])
+      venta([linea('A', { quantity: 2, total: new Decimal(200) })], 0)
+
+      const r = await reembolsar([{ orderItemId: 'A', quantity: null as unknown as undefined }])
+
+      expect(r.amount).toBe(200)
+      expect(filaReembolso().processorData.refundedItems[0]).toMatchObject({ quantity: 2, amountCents: 20000 })
     })
 
     it('🔴 residuo: 3 unidades que cobraron $10 ($12 −$2) devueltas una por una regresan 3.34 + 3.33 + 3.33 = $10.00 exactos', async () => {

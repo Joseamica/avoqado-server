@@ -66,6 +66,7 @@ import {
   centavosYaDevueltos,
   esCantidadNoNegativaEnCentavos,
   esCantidadPositivaEnCentavos,
+  vieneAusente,
 } from '../shared/devueltoDeUnCobro'
 import { EXCHANGE_REFUND_ROLE, type ExchangeRefundRole } from '../exchanges/exchangeMarks'
 import { anotarRegresoDeArticulosEnTx, type Regreso } from '../inventory/reponerLoQueFalta'
@@ -1312,6 +1313,12 @@ export async function issueRefund(input: IssueRefundInput): Promise<IssueRefundR
   }
   if (input.tipRefundCents !== undefined && !esCantidadNoNegativaEnCentavos(input.tipRefundCents)) {
     throw new BadRequestError('tipRefundCents debe ser un entero seguro no negativo expresado en centavos')
+  }
+
+  // D6 (hz:b315a89d:D6): `OrderItem.quantity` es entera. Con 0.5 se devolvía la mitad del dinero de una pieza y quedaba media por devolver.
+  // Aquí, la única puerta de las devoluciones por artículos (panel y POS); sin cantidad, la línea completa.
+  if (input.items?.some(i => !vieneAusente(i.quantity) && !(Number.isSafeInteger(i.quantity) && i.quantity! > 0))) {
+    throw new BadRequestError('Los productos se devuelven por piezas completas. Para devolver sólo una parte, hazlo por importe.')
   }
 
   if (input.refundMethod !== undefined && input.refundMethod !== 'CASH' && input.refundMethod !== 'BANK_TRANSFER') {

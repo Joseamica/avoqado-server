@@ -40,6 +40,24 @@ describe('CARACTERIZACION issueRefund (dashboard) — la fila exacta de hoy', ()
     await teardownTestData()
   })
 
+  // D6 (hz:b315a89d:D6): antes entraba, devolvía $30 de una pieza de $60 y dejaba 1.5 por devolver.
+  it('media pieza se rechaza y no escribe nada; la pieza completa sigue saliendo después', async () => {
+    const producto = testData.products[0]
+    const { pago, items } = await sembrarCobro({
+      venueId,
+      staffId,
+      saleCents: 12000,
+      items: [{ productId: producto.id, productName: producto.name, quantity: 2, totalCents: 12000 }],
+    })
+    const devolver = (quantity: number) =>
+      issueRefund({ venueId, paymentId: pago.id, items: [{ orderItemId: items[0].id, quantity }], reason: 'RETURNED_GOODS', staffId })
+
+    await expect(devolver(0.5)).rejects.toMatchObject({ statusCode: 400 })
+    expect(await prisma.payment.count({ where: { orderId: pago.orderId, type: 'REFUND' } })).toBe(0)
+
+    expect(await devolver(1)).toMatchObject({ amount: 60, remainingRefundable: 60 })
+  })
+
   // Sin turno vivo: el reembolso queda FUERA de turno y deja la conciliación pendiente.
   // Va primero porque el turno vivo de la prueba siguiente es único por venue.
   it('CARACTERIZACION: un reembolso por ARTÍCULO sin turno vivo', async () => {
