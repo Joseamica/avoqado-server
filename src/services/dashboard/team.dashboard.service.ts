@@ -24,6 +24,7 @@ import {
   rolEfectivo,
 } from '../access/rangoEnLaSucursal'
 import { assertCanAddSeat, lockSeatCap } from '../access/seatCap.service'
+import { retenerSucursales } from '../invitation.service'
 import { withSerializableRetry } from '@/utils/serializableRetry'
 import { isLiveSlotHold } from './appointmentStaffAssignment.service'
 import { AsignacionDto, asignacionesVigentes } from './rh/asignaciones.service'
@@ -81,6 +82,9 @@ interface PaginatedTeamResponse {
 }
 
 const HARD_DELETE_COMMITMENT_MESSAGE = 'El miembro del equipo tiene compromisos futuros activos y no puede eliminarse'
+
+const negocioTrasladado = () =>
+  new ConflictError('Este negocio cambió mientras agregabas a la persona. Recarga la página e intenta de nuevo.', 'VENUE_MOVED')
 
 type InviteType = 'email' | 'tpv-only'
 
@@ -683,6 +687,9 @@ export async function inviteTeamMember(
       await lockSeatCap(tx, [venueId])
       await assertCanAddSeat(venueId, { db: tx })
     }
+    // El negocio sigue en la organización leída arriba, y ahí se queda hasta el commit: si lo trasladaron en medio, nacería una
+    // invitación con la organización de antes, que nadie podría aceptar (hz:f5c19a81:D1, Codex r1 #3).
+    if (!(await retenerSucursales(tx, { organizationId: venue.organizationId, venueId, aTodas: false })).length) throw negocioTrasladado()
     return tx.invitation.create({
       data: {
         email,
@@ -801,6 +808,18 @@ export async function inviteTeamMember(
           await lockSeatCap(tx, [v.id])
           // This add's own PENDING invitation already reserves the seat it is about to fill: never count it twice.
           await assertCanAddSeat(v.id, { excludeInvitationId: invitation.id, db: tx })
+        }
+        // Si trasladaron este negocio desde que se leyó, la persona queda como si la hubieran agregado justo antes: el traslado le da
+        // membresía en la organización nueva a todo su personal, y a ésta no la alcanzó a ver (hz:f5c19a81:D1, Codex r1 #1 y r2).
+        const [hoy] = await tx.$queryRaw<{ organizationId: string }[]>`
+          SELECT "organizationId" FROM "Venue" WHERE "id" = ${v.id} FOR KEY SHARE`
+        if (hoy && hoy.organizationId !== venue.organizationId) {
+          const { organizationId } = hoy
+          await tx.staffOrganization.upsert({
+            where: { staffId_organizationId: { staffId: tpvStaffId, organizationId } },
+            create: { staffId: tpvStaffId, organizationId, role: OrgRole.MEMBER, isPrimary: false, isActive: true },
+            update: { isActive: true },
+          })
         }
         return tx.staffVenue.upsert({
           where: {

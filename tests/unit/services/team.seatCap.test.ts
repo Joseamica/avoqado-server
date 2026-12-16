@@ -33,6 +33,8 @@ const freeVenue = {
 
 beforeEach(() => {
   jest.clearAllMocks()
+  // El negocio sigue en su organización al guardar (hz:f5c19a81:D1).
+  ;(prismaMock.$queryRaw as jest.Mock).mockResolvedValue([{ id: 'venue' }])
   prismaMock.venue.findUnique.mockResolvedValue(freeVenue as any)
   prismaMock.staff.findUnique.mockResolvedValue({ firstName: 'Boss', lastName: 'Owner' } as any)
   // No PIN conflicts, no existing assignment.

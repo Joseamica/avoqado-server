@@ -185,6 +185,93 @@ describe('Venta en persona con llave de entrega (integración, base real)', () =
     }
   })
 
+  // hz:1f4cd856:D1: vendió Ana sin red, entró Luis y la entrega sube con la sesión de Luis.
+  describe('quién vendió', () => {
+    let luis: { id: string }
+    let svLuis: { id: string }
+
+    beforeAll(async () => {
+      luis = await prisma.staff.create({
+        data: { email: `itest-paquete-llave-luis-${RUN}@test.com`, firstName: 'Luis', lastName: 'Gerente' },
+        select: { id: true },
+      })
+      svLuis = await prisma.staffVenue.create({ data: { staffId: luis.id, venueId, role: 'MANAGER' as any }, select: { id: true } })
+    })
+
+    afterEach(async () => {
+      await prisma.staffVenue.update({ where: { id: staffVenueId }, data: { active: true } })
+      await prisma.staff.update({ where: { id: staffId }, data: { active: true } })
+    })
+
+    afterAll(async () => {
+      if (!venueId || !luis) return
+      await prisma.activityLog.deleteMany({ where: { venueId } }).catch(() => {})
+      await prisma.creditTransaction
+        .updateMany({ where: { venueId, createdById: svLuis?.id }, data: { createdById: null } })
+        .catch(() => {})
+      await prisma.staffVenue.deleteMany({ where: { staffId: luis.id } }).catch(() => {})
+      await prisma.staff.deleteMany({ where: { id: luis.id } }).catch(() => {})
+    })
+
+    const entregaLuis = (key: string, soldByStaffId?: string) =>
+      sellPackInPerson(venueId, pack.id, clienta.id, svLuis.id, { deliveryKey: key, soldByStaffId })
+    const autores = async (purchaseId: string) =>
+      (await prisma.creditTransaction.findMany({ where: { creditPackPurchaseId: purchaseId }, select: { createdById: true } })).map(
+        t => t.createdById,
+      )
+    const notas = (purchaseId: string) =>
+      prisma.activityLog.findMany({ where: { venueId, entityId: purchaseId, action: 'CREDIT_PACK_SALE_DELIVERED_BY_OTHER' } })
+
+    it('🔴 la venta queda a nombre de quien vendió, y la bitácora dice quién la entregó', async () => {
+      const compra = await entregaLuis(`autor-${n}`, staffId)
+
+      expect(await autores(compra.id)).toEqual([staffVenueId])
+      const [nota, ...mas] = await notas(compra.id)
+      expect(mas).toHaveLength(0)
+      expect(nota.staffId).toBe(luis.id)
+      expect(nota.data).toEqual({ vendio: 'Ana Caja', vendioId: staffId, quedoASuNombre: true })
+    })
+
+    it('🔴 el reintento con otra sesión no cambia al vendedor ni repite la nota', async () => {
+      const compra = await entregaLuis(`autor2-${n}`, staffId)
+      const otra = await sellPackInPerson(venueId, pack.id, clienta.id, staffVenueId, {
+        deliveryKey: `autor2-${n}`,
+        soldByStaffId: luis.id,
+      })
+
+      expect(otra.id).toBe(compra.id)
+      expect(await autores(compra.id)).toEqual([staffVenueId])
+      expect(await notas(compra.id)).toHaveLength(1)
+    })
+
+    it.each([
+      ['la dieron de baja en la sucursal', () => prisma.staffVenue.update({ where: { id: staffVenueId }, data: { active: false } })],
+      ['su cuenta está desactivada', () => prisma.staff.update({ where: { id: staffId }, data: { active: false } })],
+    ])('si %s, la entrega NO se atora: queda a nombre de quien la entregó, con nota', async (_caso, baja) => {
+      await baja()
+      const compra = await entregaLuis(`baja-${_caso.length}-${n}`, staffId)
+
+      expect(await autores(compra.id)).toEqual([svLuis.id])
+      expect((await notas(compra.id))[0].data).toEqual({ vendio: 'Ana Caja', vendioId: staffId, quedoASuNombre: false })
+    })
+
+    it('un id inventado o de otra sucursal no se cree', async () => {
+      const compra = await entregaLuis(`ajeno-${n}`, 'cinventado0000000000000000')
+
+      expect(await autores(compra.id)).toEqual([svLuis.id])
+      expect((await notas(compra.id))[0].data).toEqual({ vendioId: 'cinventado0000000000000000', quedoASuNombre: false })
+    })
+
+    it('quien vendió la entrega ella misma, o la app no dice quién: como hoy y sin nota', async () => {
+      const misma = await entregaLuis(`misma-${n}`, luis.id)
+      const vieja = await entregaLuis(`vieja-${n}`)
+
+      expect(await autores(misma.id)).toEqual([svLuis.id])
+      expect(await autores(vieja.id)).toEqual([svLuis.id])
+      expect([...(await notas(misma.id)), ...(await notas(vieja.id))]).toHaveLength(0)
+    })
+  })
+
   it('apps viejas: sin llave, cada llamada crea su compra, como hoy', async () => {
     const a = await sellPackInPerson(venueId, pack.id, clienta.id, staffVenueId)
     const b = await sellPackInPerson(venueId, pack.id, clienta.id, staffVenueId)

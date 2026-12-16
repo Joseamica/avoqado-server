@@ -250,6 +250,8 @@ const LECTORES: Record<string, Decision> = {
   'services/pos-sync/posSyncOrder.service.ts': 'IGUAL: legacy: SoftRestaurant',
   'services/referrals/referralReversalPolicy.service.ts': 'IGUAL: deshacer la llegada anula la cuenta y eso revierte el referido',
   'services/settlement-report.service.ts': 'IGUAL: exige costo de cobro y comercio del agregador',
+  'services/shared/baseDeLealtad.ts':
+    'IGUAL: lo cobrado de un pedido de plataforma da puntos y sello; un pedido de plataforma no lleva anticipo',
   'services/shared/cashDrawerPosting.ts': 'IGUAL: sólo efectivo del cajón; el anticipo es EXTERNAL_RECORDED',
   'services/shared/cuentaConAbono.ts': 'IGUAL: lo pagado de la cuenta decide si tiene abono',
   'services/shared/desgloseAlFirmar.ts': 'IGUAL: desglose por método del corte; sale como OTHER, como los medios hermanos',

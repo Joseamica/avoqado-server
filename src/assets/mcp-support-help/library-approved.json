@@ -310,7 +310,7 @@
       "gateKind": "FEATURE"
     },
     "android/lealtad/sello-que-no-se-sumo": {
-      "sha256": "5018990dfb177c7f0bbb0f6ee144c541129d31b5830791783045d9f36f36a202",
+      "sha256": "8aef39e556d648c0e43d53f49328d10798d8f411442d9cf4b6bccbd0ef561e50",
       "requiredPermissions": [],
       "featureCode": "LOYALTY_PROGRAM",
       "gateKind": "FEATURE"
@@ -643,7 +643,7 @@
       "gateKind": "FEATURE"
     },
     "dashboard/clientes/configurar-tarjeta-de-sellos": {
-      "sha256": "7bc4e3b4e392d89a96f136d7fce92a0d5c0b5709f838dbd9c362f471b61ebe28",
+      "sha256": "f4286916afea135d4e9d2fdca42eedc111d8d9e646be69fc2907d1a9a7fae0eb",
       "requiredPermissions": [
         "loyalty:read",
         "loyalty:update"
@@ -1594,6 +1594,12 @@
       "featureCode": "TABLE_SERVICE",
       "gateKind": "FEATURE"
     },
+    "tpv/mesas/colores-de-mesa-por-tiempo": {
+      "sha256": "1273e1cafefc165d406cb5ef9c2fbd5ba7cc583b98225af11c8db78309ba93e3",
+      "requiredPermissions": [],
+      "featureCode": "TABLE_SERVICE",
+      "gateKind": "FEATURE"
+    },
     "tpv/mesas/descuento-en-la-cuenta-de-la-mesa": {
       "sha256": "d96e9622bdb7eaeddd0c480585d722626933d1e238e207d662e7d062ee945170",
       "requiredPermissions": [
@@ -1977,7 +1983,7 @@
       "gateKind": "FEATURE"
     },
     "windows/lealtad/sello-que-no-se-sumo": {
-      "sha256": "aadf0f3d82d9f72ea5793e622122b8ad4bfd9007ce8db9812ea8d71cf5d628ce",
+      "sha256": "305ed24efe3c4ed022a9ee9e85c84c4e00b49b0d7bde4c0932797a77aa60a183",
       "requiredPermissions": [],
       "featureCode": "LOYALTY_PROGRAM",
       "gateKind": "FEATURE"
