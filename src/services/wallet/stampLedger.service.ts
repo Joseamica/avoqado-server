@@ -1,4 +1,5 @@
 import {
+  ExchangeStatus,
   LoyaltyConfig,
   LoyaltyTransactionType,
   OrderStatus,
@@ -913,6 +914,10 @@ async function reintentarSiSeVence<T>(venueId: string, orderId: string, correr: 
  * cadena real de 21 Cambios se quedaba a la mitad). */
 const TOPE_DE_CAMBIOS_EN_CADENA = 200
 
+/** Codex r4 #1: sólo un Cambio que se entregó (cerrado, aunque falte devolver la diferencia a la tarjeta) liga su venta nueva con la
+ * compra original. Uno cancelado, sin cobrar o en revisión no entregó la pieza: devolver su cargo tardío no es devolver la compra. */
+const CAMBIO_ENTREGADO: ExchangeStatus[] = [ExchangeStatus.COMPLETED, ExchangeStatus.COMPLETED_PENDING_CARD_REFUND]
+
 /**
  * hz:eb3cbbf7:D1: si `orderId` es la venta nueva de un Cambio (como `esVentaNuevaDeCambio`), la venta RAÍZ de su cadena (la primera compra, la que tiene
  * el sello); si no, `null`. Una lectura por eslabón, por la llave única `newOrderId`.
@@ -920,8 +925,11 @@ const TOPE_DE_CAMBIOS_EN_CADENA = 200
 async function ventaRaizDelCambio(venueId: string, orderId: string): Promise<string | null> {
   let actual = orderId
   for (let i = 0; i < TOPE_DE_CAMBIOS_EN_CADENA; i++) {
-    const cambio = await prisma.exchange.findUnique({ where: { newOrderId: actual }, select: { originalOrderId: true, venueId: true } })
-    if (!cambio || cambio.venueId !== venueId) return actual === orderId ? null : actual
+    const cambio = await prisma.exchange.findUnique({
+      where: { newOrderId: actual },
+      select: { originalOrderId: true, venueId: true, status: true },
+    })
+    if (!cambio || cambio.venueId !== venueId || !CAMBIO_ENTREGADO.includes(cambio.status)) return actual === orderId ? null : actual
     actual = cambio.originalOrderId
   }
   return actual === orderId ? null : actual
@@ -940,7 +948,7 @@ async function cadenaDelCambioDevuelta(
   let frente = [venta.orderId]
   for (let i = 0; i < TOPE_DE_CAMBIOS_EN_CADENA && frente.length > 0; i++) {
     const cambios = await db.exchange.findMany({
-      where: { venueId: venta.venueId, originalOrderId: { in: frente } },
+      where: { venueId: venta.venueId, originalOrderId: { in: frente }, status: { in: CAMBIO_ENTREGADO } },
       select: { newOrderId: true },
       take: TOPE_DE_CAMBIOS_EN_CADENA,
     })

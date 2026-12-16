@@ -354,6 +354,25 @@ describe('hz:eb3cbbf7:D1: devolver la pieza de reemplazo de un Cambio parejo', (
     expect(await sellos(original.orderId, 'EARN')).toBe(0)
   })
 
+  it('Codex r4 #1: devolver el cargo tardío de un Cambio CANCELADO no le quita el sello pendiente a la original', async () => {
+    const hil = await cliente('Hil')
+    const original = await ventaPendiente(500, hil)
+    const nueva = await ventaPendiente(0)
+    const { id: exchangeId } = await registrarCambio({
+      originalOrderId: original.orderId,
+      originalPaymentId: original.cobro.id,
+      newOrderId: nueva.orderId,
+      returned: 500,
+      taken: 600,
+    })
+    await prisma.exchange.update({ where: { id: exchangeId }, data: { status: 'CANCELLED' } })
+    // El banco aprobó tarde la diferencia y el gerente la devolvió: una devolución que cuenta, en la venta nueva.
+    await movimiento(nueva.orderId, 100)
+    await movimiento(nueva.orderId, -100, { type: 'REFUND' })
+    expect((await reverseStampForOrder(venueId, nueva.orderId)).reversed).toBe(false)
+    expect((await grantStamp(venueId, hil, original.orderId)).granted).toBe(true)
+  })
+
   it('regresión: un Cambio parejo SIN devolución no le quita el sello pendiente a la original', async () => {
     const gil = await cliente('Gil')
     const original = await ventaPendiente(500, gil)

@@ -379,7 +379,7 @@ describe('reverseStampForOrder', () => {
       prismaMock.stampEvent.findFirst.mockImplementation((async (args: any) =>
         args?.where?.orderId === 'o-raiz' ? { id: 'se1', stampCardId: 'sc1', quantity: 1 } : null) as never)
       prismaMock.exchange.findUnique.mockImplementation((async (args: any) =>
-        args?.where?.newOrderId === 'o-nueva' ? { originalOrderId: 'o-raiz', venueId: 'v1' } : null) as never)
+        args?.where?.newOrderId === 'o-nueva' ? { originalOrderId: 'o-raiz', venueId: 'v1', status: 'COMPLETED' } : null) as never)
     }
 
     it('una devolución que cuenta en la venta nueva sube por la cadena y revierte el sello de la original', async () => {
@@ -418,6 +418,19 @@ describe('reverseStampForOrder', () => {
       expect(prismaMock.stampEvent.create).not.toHaveBeenCalled()
     })
 
+    it.each(['CANCELLED', 'NEEDS_REVIEW', 'PENDING_PAYMENT'])(
+      'Codex r4 #1: devolver el cargo de un Cambio %s (no entregado) no le quita el sello a la compra original',
+      async status => {
+        prismaMock.stampEvent.findFirst.mockImplementation((async (args: any) =>
+          args?.where?.orderId === 'o-raiz' ? { id: 'se1', stampCardId: 'sc1', quantity: 1 } : null) as never)
+        prismaMock.exchange.findUnique.mockResolvedValue({ originalOrderId: 'o-raiz', venueId: 'v1', status } as any)
+        prismaMock.payment.count.mockResolvedValue(1 as any)
+        const r = await reverseStampForOrder('v1', 'o-nueva')
+        expect(r.reversed).toBe(false)
+        expect(prismaMock.stampEvent.create).not.toHaveBeenCalled()
+      },
+    )
+
     it('Codex r3 #5: una cadena de 25 Cambios llega a la compra original', async () => {
       // o25 ← Cambio ← o24 ← … ← o1 ← Cambio ← o-raiz
       prismaMock.stampEvent.findFirst.mockImplementation((async (args: any) =>
@@ -425,7 +438,7 @@ describe('reverseStampForOrder', () => {
       prismaMock.exchange.findUnique.mockImplementation((async (args: any) => {
         const n = Number(String(args?.where?.newOrderId).slice(1))
         if (!Number.isInteger(n) || n < 1) return null
-        return { originalOrderId: n === 1 ? 'o-raiz' : `o${n - 1}`, venueId: 'v1' }
+        return { originalOrderId: n === 1 ? 'o-raiz' : `o${n - 1}`, venueId: 'v1', status: 'COMPLETED' }
       }) as never)
       prismaMock.payment.count.mockResolvedValueOnce(1 as any)
       const r = await reverseStampForOrder('v1', 'o25')
