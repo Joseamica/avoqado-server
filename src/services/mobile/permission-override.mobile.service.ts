@@ -503,7 +503,15 @@ export async function membresiasVivasEnTx(
  * (`llavesDeAutorizacion.ts`); `permisos` = los de la ruta; `pidio` = el StaffVenue de la sesión; `requerido` = a la sesión le falta
  * alguno (con todos, el PIN no se lee ni se gasta: sólo sirve para reconocer un reenvío ya aplicado).
  */
-export type AutorizacionAtada = { token: string; llave: string; permisos: string[]; pidio: string; requerido: boolean }
+export type AutorizacionAtada = {
+  token: string
+  llave: string
+  permisos: string[]
+  pidio: string
+  requerido: boolean
+  /** Los de `permisos` que le faltan a la sesión, de la MISMA lectura (Codex código r1 #1: «Ya llegó» dice si puede cobrar). */
+  faltan?: string[]
+}
 
 type MotivoDelPin = 'NO_SIRVE' | 'GERENTE'
 const TEXTO_DEL_MOTIVO: Record<MotivoDelPin, string> = {

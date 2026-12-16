@@ -378,16 +378,13 @@ export const yaLlego = async (req: Request, res: Response, next: NextFunction) =
   try {
     const { venueId, guardadoId } = req.params
     const { totalAceptado, quitarBeneficios } = (req.body ?? {}) as { totalAceptado?: string; quitarBeneficios?: BeneficioElegido[] }
+    const autorizacion = autorizacionDelRequest(req)
+    const data = await convertirGuardado({ venueId, guardadoId, staffId: staffOf(req), totalAceptado, quitarBeneficios, autorizacion })
+    // Permisos 4d-2 (Codex código r1 #1): con el PIN de un gerente, si ESTA sesión puede cobrar ahora (la lista de la terminal puede
+    // tener hasta 5 min); la terminal sólo abre el cobro con `true`. Sin PIN la sesión ya pasó los dos permisos: no se agrega nada.
     return res.json({
       success: true,
-      data: await convertirGuardado({
-        venueId,
-        guardadoId,
-        staffId: staffOf(req),
-        totalAceptado,
-        quitarBeneficios,
-        autorizacion: autorizacionDelRequest(req),
-      }),
+      data: autorizacion ? { ...data, puedeCobrar: !(autorizacion.faltan ?? []).includes('payments:create') } : data,
     })
   } catch (e) {
     return next(e)

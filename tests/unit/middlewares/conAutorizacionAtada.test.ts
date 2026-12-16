@@ -83,6 +83,8 @@ describe('conAutorizacionAtada', () => {
       permisos: ['payments:create', 'orders:update'],
       pidio: 'sv-cajera',
       requerido: true,
+      // Codex código r1 #1: lo que le falta a ESTA sesión, de la misma lectura (el controlador dice si puede cobrar).
+      faltan: ['orders:update'],
     })
   })
 
@@ -103,7 +105,7 @@ describe('conAutorizacionAtada', () => {
     const next = await correr(conAutorizacionAtada(['orders:update'], llave), rq, res())
     expect(autorizacionValeParaLeer).not.toHaveBeenCalled()
     expect(next).toHaveBeenCalledWith()
-    expect(autorizacionDelRequest(rq)).toMatchObject({ requerido: false })
+    expect(autorizacionDelRequest(rq)).toMatchObject({ requerido: false, faltan: [] })
   })
 
   it('sesión sin membresía en el negocio: cae a la cadena de hoy (su 403 de membresía)', async () => {

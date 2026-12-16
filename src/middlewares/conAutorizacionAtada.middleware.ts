@@ -43,7 +43,8 @@ export function conAutorizacionAtada(permisos: string[], llave: (req: Request) =
       // Quitada de la sucursal o dada de baja: la cadena de hoy y su 403, aunque traiga un PIN que pidió antes (Codex plan r3 nuevo #1).
       if (!sesion?.active || !sesion.staff.active) return enOrden(deHoy, req, res, next)
       const tiene = await permisosEnElVenue(req, venueId, permisos)
-      const a: AutorizacionAtada = { token, llave: llave(req), permisos, pidio: sesion.id, requerido: permisos.some(p => !tiene[p]) }
+      const faltan = permisos.filter(p => !tiene[p])
+      const a: AutorizacionAtada = { token, llave: llave(req), permisos, pidio: sesion.id, requerido: faltan.length > 0, faltan }
       if (a.requerido) {
         const v = await autorizacionValeParaLeer(prisma, venueId, a)
         if (!v.vale) return next(new AutorizacionNoSirveError(v.motivo))

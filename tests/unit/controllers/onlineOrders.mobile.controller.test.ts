@@ -53,6 +53,7 @@ import {
 } from '@/services/online-ordering/transitions.service'
 import { claimOnlineOrderPrint } from '@/services/online-ordering/printClaim.service'
 import { yaLlego as yaLlegoService } from '@/services/online-ordering/alLlegar/yaLlego.service'
+import * as atada from '@/middlewares/conAutorizacionAtada.middleware'
 import { cancelarGuardado as cancelarGuardadoService } from '@/services/online-ordering/alLlegar/cancelar.service'
 import { apagarMarcaRapida, touchCardAlertPoll } from '@/services/online-ordering/cardAlertPresence'
 import { anotarSenalDeCaja, terminalDeLaCaja } from '@/services/online-ordering/alLlegar/cajaSignal.service'
@@ -502,6 +503,39 @@ describe('onlineOrders.mobile.controller', () => {
     }
     // R1: el reloj lo lee el servicio adentro de sus candados, nunca el controlador.
     expect((yaLlegoService as jest.Mock).mock.calls.every(([p]) => !('now' in p))).toBe(true)
+  })
+
+  it('4d-2 (Codex código r1 #1): con el PIN de un gerente, «Ya llegó» dice si ESTA sesión puede cobrar; sin PIN no agrega nada', async () => {
+    const d = { outcome: 'OK', orderId: 'o1', folio: 'W4K7', pagado: false, estadoFolio: 'POR_PAGAR' }
+    const spy = jest.spyOn(atada, 'autorizacionDelRequest')
+    try {
+      for (const [faltan, puedeCobrar] of [
+        [['payments:create', 'orders:update'], false],
+        [['orders:update'], true],
+      ] as const) {
+        spy.mockReturnValueOnce({
+          token: 't',
+          llave: 'k',
+          permisos: ['payments:create', 'orders:update'],
+          pidio: 'sv',
+          requerido: true,
+          faltan: [...faltan],
+        })
+        ;(yaLlegoService as jest.Mock).mockResolvedValueOnce(d)
+        const { req, res, next } = mock()
+        req.params = { venueId: 'v1', guardadoId: 'g1' }
+        await ctrl.yaLlego(req, res, next)
+        expect(res.json).toHaveBeenCalledWith({ success: true, data: { ...d, puedeCobrar } })
+        expect(next).not.toHaveBeenCalled()
+      }
+      ;(yaLlegoService as jest.Mock).mockResolvedValueOnce(d)
+      const sinPin = mock()
+      sinPin.req.params = { venueId: 'v1', guardadoId: 'g1' }
+      await ctrl.yaLlego(sinPin.req, sinPin.res, sinPin.next)
+      expect(sinPin.res.json).toHaveBeenCalledWith({ success: true, data: d })
+    } finally {
+      spy.mockRestore()
+    }
   })
 
   it('F12 4b: «Ya llegó» sin cuerpo (la primera vez) no inventa total ni beneficios; un error del servicio (p. ej. el 404) va a next', async () => {
