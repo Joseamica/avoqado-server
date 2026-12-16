@@ -64,6 +64,7 @@ import { preparationPermissions } from '../kds/kitchenPreparation'
 import { motivoDelDescuento } from '../shared/motivoDelDescuento'
 import { DESCUENTO_YA_APLICADO } from '../shared/llaveDelDescuentoDeMesa'
 import { descuentoManualDeMesaSchema } from '../../schemas/mobile/manualOrderDiscount.mobile.schema'
+import { TIPO_CIERRE_DE_LLAVE } from '../giftCards/giftCardPayKey'
 import { horaRealDelAparato, llegadaDeLaPeticion } from '../shared/horaRealDelAparato'
 import { esLlaveDeRonda, llavesDeLaRonda, rondaDeLaLlave, rondaSegura } from './llaveDeRonda'
 import {
@@ -2904,7 +2905,8 @@ function horaDeLaMarca(intent: SyncIntentInput): Date {
 /** Últimos intents procesados del venue — visibilidad de replays y rechazos. */
 export async function getRecentIntents(venueId: string, limit = 50) {
   return prisma.posSyncIntent.findMany({
-    where: { venueId, type: { not: 'HTTP_OP_V1' } },
+    // Ni las operaciones HTTP ni el cierre de un cobro con saldo (hz:a029cb6b:D26) son ventas de la cola sin red.
+    where: { venueId, type: { notIn: ['HTTP_OP_V1', TIPO_CIERRE_DE_LLAVE] } },
     orderBy: { createdAt: 'desc' },
     take: Math.min(limit, 200),
     select: {
