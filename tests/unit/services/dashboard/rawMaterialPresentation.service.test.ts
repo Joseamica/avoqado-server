@@ -332,6 +332,17 @@ describe('rawMaterialPresentation.service', () => {
         await guardar([{ ...caja, transferPrice: 600 }], [caja])
         expect(guardado()).toBe('600')
       })
+
+      // Codex r5 #1: la base guarda 6 decimales; lo tecleado con más no puede parecer el cambio de otra persona.
+      it.each([
+        ['cuánto trae', { factorToBase: 21.9605004 }, { factorToBase: new Decimal('21.960500') }],
+        ['cuánto trae, a la mitad', { factorToBase: 21.9605005 }, { factorToBase: new Decimal('21.960501') }],
+        ['el empaque', { tareWeight: 0.5000004 }, { tareWeight: new Decimal('0.500000') }],
+      ])('repetirlo con más decimales de los que se guardan tampoco (%s)', async (_caso, tecleado, quedo) => {
+        prismaMock.rawMaterial.findFirst.mockResolvedValue({ id: RM, unit: 'KILOGRAM' })
+        enLaBase({ ...enBase, ...quedo })
+        await expect(guardar([{ ...caja, ...tecleado }], [{ ...caja, factorToBase: 5 }])).resolves.toBeDefined()
+      })
     })
 
     it('rechaza uno negativo sin borrar nada, y lo guardado queda en la bitácora', async () => {

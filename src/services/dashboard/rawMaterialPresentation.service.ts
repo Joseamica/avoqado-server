@@ -63,7 +63,10 @@ export async function listPresentations(venueId: string, rawMaterialId: string):
   })
 }
 
-/** Una lista de presentaciones, comparable sin importar el orden ni si el número viene de la base o de la petición. */
+/**
+ * Una lista de presentaciones, comparable sin importar el orden ni si el número viene de la base o de la petición: los dos con los 6
+ * decimales que guarda la columna, o repetir un guardado tecleado con más parecería el cambio de otra persona.
+ */
 type Comparable = {
   name: string
   factorToBase: unknown
@@ -73,7 +76,7 @@ type Comparable = {
   isDefaultOut?: boolean
 }
 const foto = (lista: Comparable[]) => {
-  const numero = (v: unknown) => (v == null ? null : Number(v))
+  const numero = (v: unknown) => (v == null ? null : new Decimal(v as Decimal.Value).toFixed(6))
   return lista
     .map(p => [p.name.trim(), numero(p.factorToBase), numero(p.tareWeight), numero(p.transferPrice), !!p.isPurchase, !!p.isDefaultOut])
     .map(p => JSON.stringify(p))

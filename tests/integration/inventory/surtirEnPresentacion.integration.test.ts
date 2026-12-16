@@ -14,6 +14,7 @@ import { randomUUID } from 'node:crypto'
 import PDFDocument from 'pdfkit'
 import prisma from '@/utils/prismaClient'
 import { ponerModoDeLotes } from '@tests/__helpers__/modoDeLotes'
+import { setPresentations } from '@/services/dashboard/rawMaterialPresentation.service'
 import {
   createInterVenueTransfer,
   dispatchInterVenueTransfer,
@@ -595,6 +596,27 @@ describe.each([false, true])('surtir en presentación (CEDIS fase 2) · lotes co
     await expect(listTransferDestinationAreas(deOtraOrg.id, tienda, true)).rejects.toMatchObject({ statusCode: 404 })
     await prisma.venue.delete({ where: { id: deOtraOrg.id } })
     await prisma.organization.delete({ where: { id: otraOrg.id } })
+  })
+
+  // Codex r5 #1: quien redondea es Postgres; repetir el mismo guardado tras perder la respuesta no es el cambio de otra persona.
+  it.each([21.9605004, 21.9605005, 0.0000015])('repetir las presentaciones con más de 6 decimales (%s) se acepta', async factorToBase => {
+    const par = await insumo('Huevo', 10, HUEVO)
+    const rawMaterialId = par.sourceRawMaterialId
+    const vio = (await prisma.rawMaterialPresentation.findMany({ where: { rawMaterialId } })).map(p => ({
+      name: p.name,
+      factorToBase: Number(p.factorToBase),
+      tareWeight: p.tareWeight && Number(p.tareWeight),
+      transferPrice: p.transferPrice && Number(p.transferPrice),
+      isPurchase: p.isPurchase,
+      isDefaultOut: p.isDefaultOut,
+    }))
+    const quiere = [{ name: 'caja', factorToBase, tareWeight: 0.5000005, transferPrice: 840, isPurchase: false, isDefaultOut: false }]
+    const primera = await setPresentations(almacen, rawMaterialId, quiere, undefined, vio)
+    const segunda = await setPresentations(almacen, rawMaterialId, quiere, undefined, vio)
+    expect(segunda.map(p => p.factorToBase.toString())).toEqual(primera.map(p => p.factorToBase.toString()))
+    await expect(setPresentations(almacen, rawMaterialId, [{ ...quiere[0], factorToBase: 22 }], undefined, vio)).rejects.toMatchObject({
+      code: 'PRESENTATIONS_CHANGED',
+    })
   })
 
   describe('lo surtido por área', () => {
