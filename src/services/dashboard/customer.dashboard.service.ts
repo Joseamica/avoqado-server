@@ -37,6 +37,7 @@ import {
   guardarLaCajaDelCobroEnTx,
 } from '../shared/paymentShiftClaim'
 import { phonesMatch } from '@/utils/phone'
+import { findCustomerByPhone } from '@/services/public/customerPhoneLookup'
 import { grantMarketingConsent, revokeMarketingConsent } from '@/services/customer/consent.service'
 import { NO_ES_COBRO_DEL_MOMENTO } from '../shared/porCobrar'
 import { notarDineroEnFolioCerradoEnTx } from '../shared/cuentaCancelada'
@@ -447,15 +448,17 @@ export async function createCustomer(
   }
 
   if (phone) {
-    const existingByPhone = await prisma.customer.findFirst({
-      where: {
-        venueId,
-        phone,
-      },
-    })
+    // hz:95925cb6:D9: primero tal cual (también un número que no se entiende) y luego el mismo número escrito de otra forma.
+    const existingByPhone =
+      (await prisma.customer.findFirst({
+        where: {
+          venueId,
+          phone,
+        },
+      })) ?? (await findCustomerByPhone(prisma, venueId, phone))
 
     if (existingByPhone) {
-      throw new BadRequestError(`Ya existe un cliente con el teléfono ${phone} en este negocio`)
+      throw new BadRequestError(`Ya existe un cliente con el teléfono ${existingByPhone.phone} en este negocio`, CUSTOMER_PHONE_TAKEN)
     }
   }
 
@@ -663,16 +666,20 @@ export async function updateCustomer(venueId: string, customerId: string, data: 
   }
 
   if (phone && phone !== existingCustomer.phone) {
-    const duplicatePhone = await prisma.customer.findFirst({
-      where: {
-        venueId,
-        phone,
-        id: { not: customerId },
-      },
-    })
+    const duplicatePhone =
+      (await prisma.customer.findFirst({
+        where: {
+          venueId,
+          phone,
+          id: { not: customerId },
+        },
+      })) ??
+      // hz:95925cb6:D9: otro formato también es repetido, salvo que sólo reescriban SU número: una ficha que ya estaba doble se
+      // sigue pudiendo editar.
+      (phonesMatch(phone, existingCustomer.phone) ? null : await findCustomerByPhone(prisma, venueId, phone))
 
     if (duplicatePhone) {
-      throw new BadRequestError(`Ya existe un cliente con el teléfono ${phone} en este negocio`, CUSTOMER_PHONE_TAKEN)
+      throw new BadRequestError(`Ya existe un cliente con el teléfono ${duplicatePhone.phone} en este negocio`, CUSTOMER_PHONE_TAKEN)
     }
   }
 
