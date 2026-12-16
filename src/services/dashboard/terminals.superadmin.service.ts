@@ -679,7 +679,7 @@ export async function updateTerminal(
     }
     const deferMove = (terminal.commandProtocolVersion ?? 0) >= 2
     const fromVenueId = migrationOptions?.expectedVenueId ?? terminal.venueId
-    if (fromVenueId !== terminal.venueId) throw new ConflictError('La terminal cambió de venue. Actualiza y vuelve a validar.')
+    if (fromVenueId !== terminal.venueId) throw new ConflictError('La terminal cambió de sucursal. Actualiza y vuelve a validar.')
     const moved = await writeScopedTerminal(
       () =>
         prisma.$transaction(async tx => {
@@ -765,7 +765,7 @@ export async function updateTerminal(
           if (!deferMove) for (const sucursal of [...new Set([fromVenueId, data.venueId!])].sort()) await subirVersionDeCajas(tx, sucursal)
           return { ...updated, migrationCommandId: queued.commandId, createdPaymentConfigId: createdConfig?.id }
         }),
-      'La terminal cambió de venue. Actualiza y vuelve a validar.',
+      'La terminal cambió de sucursal. Actualiza y vuelve a validar.',
     )
     // Después del commit: antes, un cálculo concurrente de la ficha podría leer el diseño todavía sin borrar.
     if (!deferMove) invalidateCustomerDisplayCache(terminalId)

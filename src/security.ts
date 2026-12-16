@@ -265,7 +265,7 @@ function authorize(userRole: StaffRole, allowedRoles: StaffRole[]): true | AuthE
     statusCode: 403,
     body: {
       error: 'Forbidden',
-      message: 'No tienes los permisos necesarios para acceder a este recurso en este establecimiento.',
+      message: 'No tienes los permisos necesarios para acceder a este recurso en esta sucursal.',
     },
   }
 }

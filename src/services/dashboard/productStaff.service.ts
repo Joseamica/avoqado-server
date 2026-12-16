@@ -14,7 +14,7 @@ async function requireAppointmentProduct(venueId: string, productId: string) {
     where: { id: productId, venueId, type: 'APPOINTMENTS_SERVICE' },
     select: { id: true },
   })
-  if (!product) throw new BadRequestError('El servicio de citas no pertenece a este establecimiento')
+  if (!product) throw new BadRequestError('El servicio de citas no pertenece a esta sucursal')
   return product
 }
 
@@ -50,7 +50,7 @@ export async function replaceProductStaff(
         })
 
   if (members.length !== uniqueIds.length) {
-    throw new BadRequestError('Uno o mas profesionistas no son miembros activos de este establecimiento')
+    throw new BadRequestError('Uno o mas profesionistas no son miembros activos de esta sucursal')
   }
 
   const memberById = new Map(members.map(member => [member.id, member]))

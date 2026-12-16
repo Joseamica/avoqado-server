@@ -111,7 +111,7 @@ export async function fullSetupAngelPayMerchant(input: FullSetupAngelPayInput, c
           })
           if (existingLogin) {
             if (existingLogin.status !== 'DELETED') {
-              throw new ConflictError('Ya existe una cuenta AngelPay con ese correo en este venue')
+              throw new ConflictError('Ya existe una cuenta AngelPay con ese correo en esta sucursal')
             }
             if (existingLogin.environment !== newLogin.environment) throw angelPayIdentityConflict()
             const reactivated = await tx.angelPayUserAccount.update({
@@ -147,7 +147,7 @@ export async function fullSetupAngelPayMerchant(input: FullSetupAngelPayInput, c
           })
           if (!login) throw new NotFoundError('Cuenta AngelPay no encontrada')
           if (login.venueId !== input.venueId) {
-            throw new ValidationError('La cuenta AngelPay pertenece a otro venue')
+            throw new ValidationError('La cuenta AngelPay pertenece a otra sucursal')
           }
           if (login.status !== 'ACTIVE') {
             throw new ValidationError('La cuenta AngelPay seleccionada no está activa')
@@ -215,7 +215,7 @@ export async function fullSetupAngelPayMerchant(input: FullSetupAngelPayInput, c
         }
         if (!existingConfig) {
           if (input.slot.accountType !== 'PRIMARY') {
-            throw new BadRequestError('El venue no tiene configuración de pagos — el primer slot debe ser PRIMARY')
+            throw new BadRequestError('La sucursal no tiene configuración de pagos — el primer slot debe ser PRIMARY')
           }
           positionChanges = await exigirConfirmacionDePosiciones(tx, {
             ...candado,
@@ -282,7 +282,7 @@ export async function fullSetupAngelPayMerchant(input: FullSetupAngelPayInput, c
             })
             if (!terminal) throw new BadRequestError(`Terminal ${terminalId} no encontrada`)
             if (terminal.venueId !== input.venueId) {
-              throw new BadRequestError(`La terminal ${terminalId} no pertenece a este venue`)
+              throw new BadRequestError(`La terminal ${terminalId} no pertenece a esta sucursal`)
             }
             const current = terminal.assignedMerchantIds ?? []
             if (!current.includes(merchantAccount.id)) {

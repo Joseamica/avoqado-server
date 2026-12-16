@@ -214,7 +214,7 @@ export async function createOrgGoal(venueId: string, input: OrgGoalInput): Promi
   })
 
   if (existing) {
-    throw new BadRequestError('Ya hay una meta de la organización con ese periodo y tipo. Edita la que ya existe.')
+    throw new BadRequestError('Ya hay una meta del negocio con ese periodo y tipo. Edita la que ya existe.')
   }
 
   const created = await prisma.organizationSalesGoalConfig.create({

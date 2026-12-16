@@ -78,7 +78,7 @@ describe('POST /live-demo/sim/fast-payment — controller', () => {
   })
 
   it('403 when the session venue is not LIVE_DEMO (tampered session)', async () => {
-    mockedSimulate.mockRejectedValue(new ForbiddenError('Esta operación solo está disponible en venues de demo.'))
+    mockedSimulate.mockRejectedValue(new ForbiddenError('Esta operación solo está disponible en sucursales de demo.'))
 
     const req = makeReq({ amountCents: 15000 }, { liveDemoSessionId: 'tampered-session' })
     const res = makeRes()
@@ -87,7 +87,7 @@ describe('POST /live-demo/sim/fast-payment — controller', () => {
     await simFastPaymentController(req, res, next)
 
     expect(res.__status).toBe(403)
-    expect(res.__json).toEqual({ error: 'Esta operación solo está disponible en venues de demo.' })
+    expect(res.__json).toEqual({ error: 'Esta operación solo está disponible en sucursales de demo.' })
     expect(next).not.toHaveBeenCalled()
   })
 

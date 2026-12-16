@@ -160,7 +160,7 @@ describe('PUT /organizations/:orgId — lista blanca y sólo el dueño de la org
 
     expect(res.status).toBe(403)
     expect(res.body).toMatchObject({
-      message: 'Sólo el dueño de la organización puede cambiar los datos de la organización. Pídeselo al dueño.',
+      message: 'Sólo el dueño del negocio puede cambiar los datos del negocio. Pídeselo al dueño.',
       code: 'ORG_OWNER_REQUIRED',
     })
     expect(prismaMock.organization.update).not.toHaveBeenCalled()

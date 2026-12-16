@@ -25,7 +25,7 @@ import { sendExport } from '../../services/dashboard/export.helpers'
 
 export function ctx(req: Request): { venueId: string; userId: string } {
   const venueId = req.params.venueId
-  if (!venueId) throw new BadRequestError('Venue ID requerido en la ruta')
+  if (!venueId) throw new BadRequestError('Falta el ID de la sucursal en la ruta')
   const { userId } = (req as any).authContext
   return { venueId, userId }
 }

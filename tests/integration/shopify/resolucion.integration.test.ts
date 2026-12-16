@@ -218,7 +218,7 @@ it('sin plan ⇒ 403 SHOPIFY_SIN_PLAN; una revisión de otra sucursal ⇒ 404', 
     statusCode: 403,
     code: 'SHOPIFY_SIN_PLAN',
     // M2: piloto por invitación (§0): ni «plan», ni «actívalo», ni «Premium».
-    message: 'El conector con Shopify no está activo en este local (piloto por invitación).',
+    message: 'El conector con Shopify no está activo en esta sucursal (piloto por invitación).',
   })
   const otra = await escenario()
   await expect(resolveShopifyReview({ ...entrada(e, r, 'SHOPIFY'), venueId: otra.venueId }, deps())).rejects.toMatchObject({
