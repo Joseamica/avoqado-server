@@ -57,6 +57,21 @@ describe('workflow: el deploy de producción', () => {
     expect(correriaElDeploy(ctx)).toBe(esperado)
   })
 
+  // develop por lotes (16-dic-2026): publicar exige develop en verde, y una unión nueva no puede tirar la corrida que va a medias.
+  it.each([
+    [false, 'refs/heads/main'],
+    [false, 'refs/heads/develop'],
+    [true, 'refs/heads/ci/algo'],
+    [true, 'refs/pull/7/merge'],
+  ])('cancelar la corrida en curso al llegar otra: %s en %s', (esperado, ref) => {
+    const { group, 'cancel-in-progress': cancelar } = workflow.concurrency
+    expect(group).toContain('github.ref')
+    const js = String(cancelar)
+      .match(/^\$\{\{(.+)\}\}$/)![1]
+      .replace(/github\.ref/g, 'ref')
+    expect(new Function('ref', `return (${js})`)(ref)).toBe(esperado)
+  })
+
   // Lo que haría que la revisión corra MENOS pruebas sin que nadie lo note.
   const RECORTES = /--onlyChanged|--changedSince|--findRelatedTests|--shard|--passWithNoTests|--bail/
 
