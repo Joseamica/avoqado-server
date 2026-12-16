@@ -95,6 +95,7 @@ beforeEach(() => {
 
 describe('alta de la tablet con el alta del panel', () => {
   it('un id de insumo va como insumo y uno de producto como producto: nunca nace un insumo sombra', async () => {
+    sugeridos.mockResolvedValue([sugerido(INSUMO, { unidad: 'UNIT' }), sugerido(PRODUCTO)])
     await vieja([
       { id: INSUMO, quantity: 2, unitCostPesos: 30, unit: null },
       { id: PRODUCTO, quantity: 3, unitCostPesos: 10, unit: null },
@@ -166,7 +167,7 @@ describe('alta de la tablet con el alta del panel', () => {
   })
 
   it('contrato viejo sin costo: usa el sugerido; sin sugerido, $0; la unidad que falta es la del artículo; sin correo', async () => {
-    sugeridos.mockResolvedValue([sugerido(INSUMO), sugerido(PRODUCTO, { costo: null })])
+    sugeridos.mockResolvedValue([sugerido(INSUMO, { unidad: 'UNIT' }), sugerido(PRODUCTO, { costo: null })])
 
     await vieja([
       { id: INSUMO, quantity: 1, unitCostPesos: null, unit: null },
@@ -174,7 +175,7 @@ describe('alta de la tablet con el alta del panel', () => {
     ])
 
     expect(cuerpoAlPanel().items).toEqual([
-      expect.objectContaining({ rawMaterialId: INSUMO, unitPrice: 25, unit: 'KILOGRAM', ivaCompra: 'IVA_0' }),
+      expect.objectContaining({ rawMaterialId: INSUMO, unitPrice: 25, unit: 'UNIT', ivaCompra: 'IVA_0' }),
       expect.objectContaining({ productId: PRODUCTO, unitPrice: 0, unit: 'PIECE', ivaCompra: 'IVA_16' }),
     ])
     expect(cuerpoAlPanel().operationId).toBeUndefined()
@@ -182,11 +183,35 @@ describe('alta de la tablet con el alta del panel', () => {
     expect(opcionesDelPanel()).toEqual({ rechazarUnidadIncompatible: true, correoAlProveedor: false, fuente: 'MOBILE' })
   })
 
+  // La tablet vieja no enseña ni manda la unidad: «2» pensando en 2 bolsas entraba como 2 kg (Codex, antes de publicar, r2 #1).
+  it.each(['KILOGRAM', 'LITER', 'METER', 'BOX', 'DOZEN'])(
+    'contrato viejo sin unidad y el producto se lleva en %s: 400 con la salida, sin proveedor ni orden',
+    async unidad => {
+      sugeridos.mockResolvedValue([sugerido(PRODUCTO, { nombre: 'Queso', unidad })])
+      prismaMock.supplier.findFirst.mockResolvedValue(null)
+
+      await expect(vieja([{ id: PRODUCTO, quantity: 2, unitCostPesos: null, unit: null }])).rejects.toMatchObject({
+        statusCode: 400,
+        message: '"Queso" no se lleva por pieza y esta versión de la app no dice la unidad. Actualiza la app o haz la orden en el panel.',
+      })
+      expect(prismaMock.supplier.create).not.toHaveBeenCalled()
+      expect(panel).not.toHaveBeenCalled()
+    },
+  )
+
+  it('contrato viejo que sí dice la unidad: el producto en kilos se pide en kilos, como siempre', async () => {
+    sugeridos.mockResolvedValue([sugerido(PRODUCTO, { nombre: 'Queso', unidad: 'KILOGRAM' })])
+
+    await vieja([{ id: PRODUCTO, quantity: 2, unitCostPesos: null, unit: 'KILOGRAM' }])
+
+    expect(cuerpoAlPanel().items).toEqual([expect.objectContaining({ productId: PRODUCTO, quantityOrdered: 2, unit: 'KILOGRAM' })])
+  })
+
   it('contrato viejo con un proveedor nuevo: lo crea sólo después de revisar los renglones', async () => {
     prismaMock.supplier.findFirst.mockResolvedValue(null)
     prismaMock.supplier.create.mockResolvedValue({ id: 'clsuppliernuevo0000000001', name: 'Nuevo' } as never)
 
-    await vieja([{ id: INSUMO, quantity: 1, unitCostPesos: 10, unit: null }])
+    await vieja([{ id: INSUMO, quantity: 1, unitCostPesos: 10, unit: 'KILOGRAM' }])
 
     expect(sugeridos).toHaveBeenCalledWith(expect.anything(), VENUE, null, [INSUMO])
     expect(cuerpoAlPanel().supplierId).toBe('clsuppliernuevo0000000001')

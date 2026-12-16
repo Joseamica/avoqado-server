@@ -9,10 +9,11 @@ requiredPermissions:
   - inventory:create
   - inventory:update
   - inventory:adjust
+  - inventory:pos-section
 featureCode: INVENTORY_TRACKING
 gateKind: FEATURE
 sourceRepo: avoqado-android
-sourceRef: 276b0b523210fe37c2e6826390cc6693dc5b0cb4
+sourceRef: 7fd2597f4b6eaaa178d2e5c1d3c4fad5d8bd41b8
 keywords:
   - conteo de inventario
   - contar existencia
@@ -30,7 +31,7 @@ keywords:
 
 ## Antes de empezar
 
-*Inventario* sale para gerente, administrador y dueño. Los conteos dependen del plan: sin él, *Conteos* sale con candado.
+*Inventario* sale si tu puesto tiene «Inventario». Los conteos dependen del plan: sin él, *Conteos* sale con candado.
 
 ## Pasos
 
@@ -48,10 +49,10 @@ keywords:
 - Si aparece «El conteo cambió en el servidor. Tu avance se conserva en este aparato.» o «Este conteo ya se cerró desde otro aparato. Lo que contaste aquí se conserva sólo para consulta.», lo que contaste aquí ya no se aplica: queda sólo para consulta. Al salir, toca *Seguir viendo*, *Salir y conservar para consulta* o *Descartar lo que conté aquí*; este último pide confirmar, borra lo contado sólo en esta computadora (no cancela nada en el servidor) y funciona también sin conexión.
 - Si al empezar otro conteo aparece «Tienes un conteo en este aparato que ya no se puede seguir. Ábrelo y descártalo para empezar otro.», abre ese conteo y toca *Descartar lo que conté aquí*; después ya puedes empezar otro.
 - Si un producto dice «no entró al conteo», no se ajusta en el inventario.
-- Si aparece «No se aplicó» junto a un producto, ese producto no cambió en el inventario: debajo dice si hay que volver a contarlo o si lo resuelve el dueño en el panel.
+- Si aparece «No se aplicó» junto a un producto, ese producto no cambió: debajo dice si hay que volver a contarlo o si lo resuelve el dueño en el panel.
 - Si aparece «No se pudo comprobar si todo se aplicó…», no repitas el conteo: con conexión, abre ese conteo en *Conteos* y revisa si algún producto dice «No se aplicó».
-- Si al seguir un conteo que ya estaba en *Conteos* aparece «A este conteo ya no se le pueden agregar productos ni insumos. Para contar otro, crea un conteo nuevo.», cuenta los productos que ya trae; para contar otro, termina este conteo y empieza uno nuevo con *Contar existencia*.
-- Si aparece «Este conteo ya se descartó y se cancelará en cuanto haya conexión. Para contar, crea un conteo nuevo.», ese conteo ya no se sigue: empieza otro con *Contar existencia*.
+- Si al seguir un conteo que ya estaba en *Conteos* aparece «A este conteo ya no se le pueden agregar productos ni insumos. Para contar otro, crea un conteo nuevo.», cuenta los que ya trae; para otro, termina este y empieza uno nuevo con *Contar existencia*.
+- Si aparece «Este conteo ya se descartó y se cancelará en cuanto haya conexión. Para contar, crea un conteo nuevo.», empieza otro con *Contar existencia*.
 
 ## Sin internet
 

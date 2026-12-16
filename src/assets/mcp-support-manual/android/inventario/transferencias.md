@@ -5,6 +5,7 @@ product: android
 category: inventario
 task: transferencias
 requiredPermissions:
+  - inventory:pos-section
   - inventory:create
 featureCode: INVENTORY_TRACKING
 gateKind: FEATURE

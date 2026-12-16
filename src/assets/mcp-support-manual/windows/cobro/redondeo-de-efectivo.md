@@ -31,7 +31,7 @@ Si el negocio prendió el redondeo de efectivo en el panel, el POS Windows cobra
 1. En el cobro, la fila *Efectivo* enseña lo que hay que pedir y debajo una línea gris, por ejemplo «Redondeo +$0.08 · al $0.50 más cercano» o «Redondeo −$0.42 · hacia abajo».
 2. Toca el monto sugerido o *Personalizado*: ya parten de lo redondeado. El total grande de arriba sigue con los centavos de la venta.
 3. Al terminar se ve lo cobrado y debajo «Venta $39.92 · Redondeo +$0.08»; el «Cambio: …» ya va sobre lo redondeado.
-4. En el corte de caja salen *Ventas en efectivo* (exactas) y *Redondeo de efectivo* aparte; *Efectivo esperado* ya los suma.
+4. Si tu puesto tiene «Caja», en el corte de caja salen *Ventas en efectivo* (exactas) y *Redondeo de efectivo* aparte; *Efectivo esperado* ya los suma.
 
 ## Problemas frecuentes
 
