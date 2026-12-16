@@ -4,6 +4,7 @@ import AppError, { BadRequestError, UnauthorizedError } from '@/errors/AppError'
 import { parseHttpOperation, manifestSchema, executeHttpOperation, DomainRejected } from '@/services/mobile/http-operation.mobile.service'
 import { sendHttpOperationReply } from './http-operation.mobile.controller'
 import { logAction } from '@/services/dashboard/activity-log.service'
+import { tarjetaParaLaCaja } from '@/services/wallet/scanWalletPass.service'
 
 /**
  * GET /mobile/venues/:venueId/customers/:customerId/loyalty
@@ -16,6 +17,21 @@ export const getCustomerLoyalty = async (req: Request, res: Response, next: Next
     const orderId = typeof req.query.orderId === 'string' ? req.query.orderId : undefined
     const data = await loyaltyMobileService.getCustomerLoyalty(venueId, customerId, orderId)
     return res.json({ success: true, data })
+  } catch (error) {
+    next(error)
+  }
+}
+
+/**
+ * GET /mobile/venues/:venueId/customers/:customerId/stamp-card/checkout
+ * hz:797e1cc9:D2: «Cobrar» eligió a la clienta por nombre y la cajera tocó su premio. Contesta lo mismo que el escaneo de su tarjeta.
+ * 🔴 Sin el nombre: la caja ya sabe a quién eligió, y con `loyalty:read` y un id no se averigua quién es.
+ */
+export const getStampCardForCheckout = async (req: Request, res: Response, next: NextFunction) => {
+  try {
+    const { venueId, customerId } = req.params
+    const tarjeta = await tarjetaParaLaCaja(venueId, customerId, { aceptaCombos: req.query.acceptsComboRewards === 'true' })
+    return res.json(tarjeta.customer ? { ...tarjeta, customer: { id: tarjeta.customer.id } } : tarjeta)
   } catch (error) {
     next(error)
   }

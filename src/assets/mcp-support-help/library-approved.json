@@ -155,7 +155,7 @@
       "requiredPermissions": []
     },
     "android/impresoras/la-comanda-no-sale": {
-      "sha256": "c7912be78d81e6929d474d13022d41e45b6f1818f47c1faa8f0855cc0914d635",
+      "sha256": "4ab023b26ce8550932078d89f6d7ddc706e1f5b93d3b00858afafe100702478b",
       "requiredPermissions": []
     },
     "android/impresoras/pantalla-de-cocina-sin-internet": {
@@ -406,7 +406,7 @@
       "gateKind": "FEATURE"
     },
     "android/recibos/imprimir-y-reimprimir-recibo": {
-      "sha256": "d7c3efe110ae79526d99f883b1c03b10038da50f3e3674d1d4498ada76f48d90",
+      "sha256": "d0d9aadc5824e8f93a3e159257e35841b8766ff7a3428378ae63a2f74b77a0ef",
       "requiredPermissions": []
     },
     "android/reembolsos/hacer-cambio": {
@@ -902,7 +902,7 @@
       "gateKind": "FEATURE"
     },
     "dashboard/inventario/gestionar-inventario": {
-      "sha256": "1ce532437d055c54be0a5892d2085117495a66536da42a45d213744a3021bc70",
+      "sha256": "01f9a4dbd24536da00d428813c12ad335ba59d5b4a1aba2e2c81933b428b7df5",
       "requiredPermissions": [
         "inventory:adjust"
       ],
@@ -1554,7 +1554,7 @@
       "gateKind": "FEATURE"
     },
     "tpv/mesas/cobrar-cuenta-de-mesa": {
-      "sha256": "b1f2db59926181dc8b446614082f4d05d1d44dc0d779c87d1d9ea8e57de94d81",
+      "sha256": "e89cf98281c2dfceed0a05255e51e33ba743513c5443c4b3d8869f475bb865c0",
       "requiredPermissions": [
         "payments:create"
       ],
@@ -1800,7 +1800,7 @@
       "requiredPermissions": []
     },
     "windows/impresoras/la-comanda-no-sale": {
-      "sha256": "e1f0bda4000cd877ec6de93a0f72ec4a799b56479b9a6931a3acdbc43655a11e",
+      "sha256": "0cccf79167da01750cff20fefbf9893f81b9d69a0b202075632becf40fd658ce",
       "requiredPermissions": []
     },
     "windows/impresoras/pantalla-de-cocina-sin-internet": {
@@ -2051,7 +2051,7 @@
       "gateKind": "FEATURE"
     },
     "windows/recibos/imprimir-y-reimprimir-recibo": {
-      "sha256": "560d5f311d6c3f2f223315890e655e858ea4e9a2e9a9b247a1132354d76867ae",
+      "sha256": "e3ed3b201255d7e3dabc41c4f0d30c84016be842e8ce0c1e82ce56e5a5856eb5",
       "requiredPermissions": []
     },
     "windows/reembolsos/hacer-cambio": {
