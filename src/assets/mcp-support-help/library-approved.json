@@ -1,8 +1,8 @@
 {
   "version": 1,
   "approvedBy": "Claude (regla del founder, 30-nov)",
-  "approvedAt": "2026-12-16T03:46:07.457Z",
-  "approvedHash": "df905627e6ea20b6de487077b234786649b5951f22189c973531555b4394a001",
+  "approvedAt": "2026-12-16T04:08:55.749Z",
+  "approvedHash": "22815a46ce102d14e3b97e22b69106f28206449306b2a67dd6e09bbbb5ac587c",
   "retired": {
     "android/cobro/caja-cerrada-al-cobrar": "Promete «Abrir caja» al cobrar y la caja «Ninguna», apagadas (VERSION_MINIMA_VARIAS_CAJAS en null). Quitar este renglón al prenderlas (hz:nube0000:nadb8e1e).",
     "dashboard/terminales/elegir-caja-de-un-aparato": "Promete «Abrir caja» al cobrar y la caja «Ninguna», apagadas (VERSION_MINIMA_VARIAS_CAJAS en null). Quitar este renglón al prenderlas (hz:nube0000:nadb8e1e)."
@@ -391,7 +391,7 @@
       "gateKind": "FEATURE"
     },
     "android/recibos/imprimir-y-reimprimir-recibo": {
-      "sha256": "e879c841fbcfdd33f40ef111e3cde50e5fab2c65b1cbf101a92284857202403f",
+      "sha256": "5561caf3b3fd2362d104abbe0f009a3f3981672d32740808952f7e644d5c7090",
       "requiredPermissions": []
     },
     "android/reembolsos/hacer-cambio": {
@@ -1978,7 +1978,7 @@
       "gateKind": "FEATURE"
     },
     "windows/recibos/imprimir-y-reimprimir-recibo": {
-      "sha256": "c3f75e04f0845cf8f47b2d14a17f488160bf1dd3c1303363244673c609421f04",
+      "sha256": "eba6f80ea17f10a5c5332093b1fa3054bc3cf30d549bf14894c222fbc8ba1abf",
       "requiredPermissions": []
     },
     "windows/reembolsos/hacer-cambio": {
