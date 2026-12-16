@@ -299,11 +299,13 @@ describe('lotes con importe · la carga del encendido (T11)', () => {
   it('🔴 si a media carga deja de ser hora porque el reloj o el boleto se movieron, tampoco confirma antes de tiempo', async () => {
     const id = await lote({ rq: '2', cpu: '3' })
     await ponerBoleto()
-    const alCargar = cargarSiYaEsHora(prisma, {
-      // Faltan más de 10 minutos para el boleto: todavía no abre la ventana.
-      antesDeConfirmar: async tx =>
-        void (await tx.$executeRaw`UPDATE "ValuationSwitch" SET "boletoHasta" = "boletoHasta" + interval '1 hour' WHERE id = 'lotes:hora'`),
-    })
+    const alCargar = enEspera(
+      cargarSiYaEsHora(prisma, {
+        // Faltan más de 10 minutos para el boleto: todavía no abre la ventana.
+        antesDeConfirmar: async tx =>
+          void (await tx.$executeRaw`UPDATE "ValuationSwitch" SET "boletoHasta" = "boletoHasta" + interval '1 hour' WHERE id = 'lotes:hora'`),
+      }),
+    )
     await expect(alCargar).rejects.toThrow(/dejó de ser hora mientras cargaba/)
     expect(await importe(id)).toBeNull()
     expect((await filaLotes()).loadedAt).toBeNull()
@@ -453,27 +455,39 @@ describe('lotes con importe · la carga del encendido (T11)', () => {
         ultima.abrir()
       })
       base.on('data', d => cortado || cliente.write(d))
+      // Si la cierra Postgres antes del corte, Prisma se entera, como sin intermediario; después del corte ya nadie se entera de nada.
+      base.on('close', () => cortado || cliente.end())
     })
     await new Promise<void>(r => intermediario.listen(0, '127.0.0.1', r))
     url.hostname = '127.0.0.1'
     url.port = String((intermediario.address() as AddressInfo).port)
     const otroProceso = new PrismaClient({ datasources: { db: { url: url.toString() } } })
-    const parada = compuerta()
+    let inicio = 0
+    // Si la máquina se congela más de 0.3 s entre dos sentencias, Postgres corta la carga antes de llegar a la última (CI del 15-dic). Se
+    // repite, como hace la tarea cada minuto, hasta que el intermediario la cortó de verdad: sólo entonces hay algo que medir.
+    const cargarHastaElCorte = async () => {
+      for (let intento = 1; ; intento++) {
+        try {
+          return await cargarSiYaEsHora(otroProceso, {
+            antesDeConfirmar: async tx => {
+              inicio = Date.now()
+              await tx.$queryRaw`SELECT 1 FROM pg_sleep(0.5)`
+              await tx.$queryRaw`SELECT 2 FROM pg_sleep(0.9)`
+            },
+          })
+        } catch (error) {
+          if (cortado || intento === 5) throw error
+          preparada = false
+        }
+      }
+    }
     try {
-      enEspera(
-        cargarSiYaEsHora(otroProceso, {
-          antesDeConfirmar: async tx => {
-            parada.abrir()
-            await tx.$queryRaw`SELECT 1 FROM pg_sleep(0.5)`
-            await tx.$queryRaw`SELECT 2 FROM pg_sleep(0.9)`
-          },
-        }),
-      )
-      await aTiempo(parada.promesa, 20_000, 'la carga no llegó a confirmar')
-      const inicio = Date.now()
+      // Con `carga` en la carrera, si de verdad no se puede cargar la prueba dice por qué en vez de «timeout».
+      const carga = enEspera(cargarHastaElCorte())
+      await aTiempo(Promise.race([ultima.promesa, carga]), 20_000, 'la última sentencia nunca salió')
+      expect(cortado).toBe(true)
       let esperando = true
       const entra = prisma.$transaction(tx => modoDeLotesEnTx(tx), { timeout: 5_000 }).finally(() => (esperando = false))
-      await aTiempo(ultima.promesa, 5_000, 'la última sentencia nunca salió')
       // Si Postgres la llegó a correr se OBSERVA; con la demora larga, ya la había cortado por inactiva.
       let corrio = false
       while (esperando) {
