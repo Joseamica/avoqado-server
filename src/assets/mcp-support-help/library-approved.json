@@ -155,7 +155,7 @@
       "requiredPermissions": []
     },
     "android/impresoras/la-comanda-no-sale": {
-      "sha256": "c7912be78d81e6929d474d13022d41e45b6f1818f47c1faa8f0855cc0914d635",
+      "sha256": "4ab023b26ce8550932078d89f6d7ddc706e1f5b93d3b00858afafe100702478b",
       "requiredPermissions": []
     },
     "android/impresoras/pantalla-de-cocina-sin-internet": {
@@ -406,7 +406,7 @@
       "gateKind": "FEATURE"
     },
     "android/recibos/imprimir-y-reimprimir-recibo": {
-      "sha256": "d7c3efe110ae79526d99f883b1c03b10038da50f3e3674d1d4498ada76f48d90",
+      "sha256": "d0d9aadc5824e8f93a3e159257e35841b8766ff7a3428378ae63a2f74b77a0ef",
       "requiredPermissions": []
     },
     "android/reembolsos/hacer-cambio": {
@@ -902,7 +902,7 @@
       "gateKind": "FEATURE"
     },
     "dashboard/inventario/gestionar-inventario": {
-      "sha256": "1ce532437d055c54be0a5892d2085117495a66536da42a45d213744a3021bc70",
+      "sha256": "01f9a4dbd24536da00d428813c12ad335ba59d5b4a1aba2e2c81933b428b7df5",
       "requiredPermissions": [
         "inventory:adjust"
       ],
@@ -1008,7 +1008,7 @@
       ]
     },
     "dashboard/menu/configurar-menu-avanzado": {
-      "sha256": "0fa2a5ce81e6fd532ab768a8ce0e0ee8a4a0e101c1914e8559e73334c9984f9b",
+      "sha256": "0ce9ceaf79119f4196fe617c197fcacb00e687165d0546d3a4f8a0c49e1948d2",
       "requiredPermissions": [
         "menu:update"
       ]
@@ -1026,7 +1026,7 @@
       ]
     },
     "dashboard/menu/crear-o-editar-paquete-de-creditos": {
-      "sha256": "8c2d797a1d5c998aebbcf13fc0a4e22d7f9acf792f0e0eb0e3702889b519dd8c",
+      "sha256": "24b88447613b89a29893b139359ca51351f78acb8cd49f69a96af92a3b43b313",
       "requiredPermissions": [
         "menu:read",
         "creditPacks:read"
@@ -1071,9 +1071,17 @@
       ]
     },
     "dashboard/pedidos-en-linea/pagar-en-linea-pedidos-que-entran-solos": {
-      "sha256": "19affaca45bc39ea9f0e34c78a0a1aed5d123696145913c0d8db598d513f06e8",
+      "sha256": "806d0ba0b76cccd8943cfa778e40516726eabc8c62e780d5a861a089768144a2",
       "requiredPermissions": [
         "online-orders:manage"
+      ],
+      "featureCode": "ONLINE_ORDERING",
+      "gateKind": "FEATURE"
+    },
+    "dashboard/pedidos-en-linea/vender-paquetes-en-la-tienda-en-linea": {
+      "sha256": "7391ffb1ba2fdbf4a21655f100550c14eb715ff974c4dd672daa7333b19fac51",
+      "requiredPermissions": [
+        "creditPacks:update"
       ],
       "featureCode": "ONLINE_ORDERING",
       "gateKind": "FEATURE"
@@ -1111,10 +1119,33 @@
       "featureCode": "PROMOTIONS",
       "gateKind": "FEATURE"
     },
+    "dashboard/reembolsos/devolver-paquete-comprado-en-la-tienda": {
+      "sha256": "ecce4f07bf096cfe2a632a31405d1f4fede66e61c86fd08eac710296f5ba7220",
+      "requiredPermissions": [
+        "payments:refund",
+        "creditPacks:delete",
+        "orders:read"
+      ]
+    },
     "dashboard/reembolsos/reembolsar-un-pago": {
-      "sha256": "f94da25bd2dad4746d34c7f48bcbacb58aebd409c78cdb5e602c21070935e06e",
+      "sha256": "34c0917ac412aeaf1192df57e8f2372c72d9a3acf2346c84b3167bd1533d193d",
       "requiredPermissions": [
         "payments:refund"
+      ]
+    },
+    "dashboard/reembolsos/registrar-devolucion-de-paquete-hecha-por-fuera": {
+      "sha256": "6ca929762049e7e1c4de3d5f994d8f6ae3b3c861f6fd0b2f96ed3f989433114d",
+      "requiredPermissions": [
+        "payments:refund",
+        "creditPacks:delete",
+        "orders:read"
+      ]
+    },
+    "dashboard/reembolsos/retirar-paquete-devuelto-en-la-terminal": {
+      "sha256": "724f83830a25768722ad834f3f8a5a5a45e73f69d0f94ccdca0d9673e257a10d",
+      "requiredPermissions": [
+        "creditPacks:delete",
+        "orders:read"
       ]
     },
     "dashboard/reportes/comparar-con-otro-periodo": {
@@ -1376,7 +1407,7 @@
       ]
     },
     "dashboard/ventas/ver-pedidos": {
-      "sha256": "fd1cb2c7f172bea1243fdac7fd094fd70eb5ba5d4ebff1b5e638837d8247ab03",
+      "sha256": "f4ed4095a594a0dd97132aa3e93f6fa61a5bf890c666523a32d9b8fdaa39c33f",
       "requiredPermissions": [
         "orders:read"
       ]
@@ -1523,7 +1554,7 @@
       "gateKind": "FEATURE"
     },
     "tpv/mesas/cobrar-cuenta-de-mesa": {
-      "sha256": "b1f2db59926181dc8b446614082f4d05d1d44dc0d779c87d1d9ea8e57de94d81",
+      "sha256": "e89cf98281c2dfceed0a05255e51e33ba743513c5443c4b3d8869f475bb865c0",
       "requiredPermissions": [
         "payments:create"
       ],
@@ -1769,7 +1800,7 @@
       "requiredPermissions": []
     },
     "windows/impresoras/la-comanda-no-sale": {
-      "sha256": "e1f0bda4000cd877ec6de93a0f72ec4a799b56479b9a6931a3acdbc43655a11e",
+      "sha256": "0cccf79167da01750cff20fefbf9893f81b9d69a0b202075632becf40fd658ce",
       "requiredPermissions": []
     },
     "windows/impresoras/pantalla-de-cocina-sin-internet": {
@@ -2020,7 +2051,7 @@
       "gateKind": "FEATURE"
     },
     "windows/recibos/imprimir-y-reimprimir-recibo": {
-      "sha256": "560d5f311d6c3f2f223315890e655e858ea4e9a2e9a9b247a1132354d76867ae",
+      "sha256": "e3ed3b201255d7e3dabc41c4f0d30c84016be842e8ce0c1e82ce56e5a5856eb5",
       "requiredPermissions": []
     },
     "windows/reembolsos/hacer-cambio": {

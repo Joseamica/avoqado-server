@@ -50,3 +50,22 @@ describe('migración credit_pack_por_renglon: candados', () => {
     ])
   })
 })
+
+// hz:433063d4:D18 (Codex, código r1c #7): las llaves foráneas de las tablas nuevas dejan "Order" y "Venue" tomadas hasta el COMMIT, así que
+// ningún relleno corre en esa transacción: va en la migración siguiente, que no toca la estructura.
+describe('migración paquete_en_el_folio: el relleno va aparte', () => {
+  const crea = sentencias(leer('20261214223800_paquete_en_el_folio'))
+  const rellena = sentencias(leer('20261214223900_folio_de_los_retenidos'))
+
+  it('la que toma los candados no mueve filas', () => {
+    expect(crea[0]).toBe("SET LOCAL lock_timeout = '5s'")
+    expect(crea.some(s => s.includes('REFERENCES "Order"'))).toBe(true)
+    expect(crea.filter(s => !/^(SET LOCAL|ALTER TABLE|CREATE (TABLE|(UNIQUE )?INDEX)) /.test(s))).toEqual([])
+  })
+
+  it('el relleno sólo escribe los casos', () => {
+    expect(rellena[0]).toBe("SET LOCAL lock_timeout = '5s'")
+    expect(rellena.slice(1)).toHaveLength(2)
+    for (const s of rellena.slice(1)) expect(s).toMatch(/^UPDATE "MoneyAnomaly" /)
+  })
+})

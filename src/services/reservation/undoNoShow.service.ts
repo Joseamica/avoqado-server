@@ -28,6 +28,7 @@ import {
   type CheckInActor,
   type CheckInSource,
 } from './checkIn.service'
+import { bloquearSaldosYComprasPorId } from './creditRedemption.service'
 import { ALIVE_ORDER_EXCLUDED_STATUSES } from './createOrderFromReservation'
 
 export const NO_SHOW_UNDO_NOT_APPLICABLE = 'NO_SHOW_UNDO_NOT_APPLICABLE'
@@ -142,8 +143,8 @@ async function readCredits(client: Client, venueId: string, reservationId: strin
   })
   const ids = [...owedByBalance(creditTxs).keys()].sort()
   if (ids.length === 0) return { creditTxs, rows: [], balances: [] }
-  // En orden de id: siempre el mismo orden de candados, después del de la reserva (como la devolución de `markNoShow`).
-  if (lock) await client.$queryRaw`SELECT id FROM "CreditItemBalance" WHERE id IN (${Prisma.join(ids)}) ORDER BY id FOR UPDATE`
+  // Después del candado de la reserva, los saldos y sus compras por id: los mismos del canje, la cancelación y la devolución.
+  if (lock) await bloquearSaldosYComprasPorId(client, ids)
   const rows = await client.creditItemBalance.findMany({
     where: { id: { in: ids }, creditPackPurchase: { venueId } },
     select: {

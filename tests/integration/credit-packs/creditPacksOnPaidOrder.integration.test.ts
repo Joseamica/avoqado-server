@@ -19,6 +19,8 @@ describe('Paquete vendido en un renglón de orden: entrega desde la foto (integr
   let venueId: string | undefined
   let otroVenueId: string | undefined
   let clienta: { id: string }
+  let clienteB: { id: string }
+  let clientaDeOtroNegocio: { id: string }
   let yoga: { id: string }
   let pilates: { id: string }
   let otroProducto: { id: string }
@@ -76,12 +78,14 @@ describe('Paquete vendido en un renglón de orden: entrega desde la foto (integr
     const a = await crearVenue('a')
     venueId = a.venueId
     clienta = await prisma.customer.create({ data: { venueId, firstName: 'Ana' }, select: { id: true } })
+    clienteB = await prisma.customer.create({ data: { venueId, firstName: 'Beto' }, select: { id: true } })
     yoga = await crearProducto(venueId, a.categoryId, 'Yoga')
     pilates = await crearProducto(venueId, a.categoryId, 'Pilates')
 
     const b = await crearVenue('b')
     otroVenueId = b.venueId
     otroProducto = await crearProducto(otroVenueId, b.categoryId, 'Spinning')
+    clientaDeOtroNegocio = await prisma.customer.create({ data: { venueId: otroVenueId, firstName: 'Carla' }, select: { id: true } })
     otroPaquete = await prisma.creditPack.create({
       data: {
         venueId: otroVenueId,
@@ -241,6 +245,11 @@ describe('Paquete vendido en un renglón de orden: entrega desde la foto (integr
         data: { creditPackId: otroPaquete.id, creditPackSnapshot: foto as unknown as Prisma.InputJsonValue },
       })
     },
+    // Task 3 (revisión): sin fila de titular, la titular es el cliente de la cuenta; si es de otro negocio, también se retiene.
+    'cliente de la cuenta de otro negocio, sin fila de titular': () =>
+      prisma.order.update({ where: { id: order.id }, data: { customerId: clientaDeOtroNegocio.id } }),
+    'titular de otro negocio': () =>
+      prisma.creditPackLineTitular.create({ data: { orderItemId: linea.id, venueId: venueId!, customerId: clientaDeOtroNegocio.id } }),
     'producto de la foto que es de otro negocio': async () => {
       const foto = buildCreditPackSnapshot(await paqueteConItems(pack.id))
       return prisma.orderItem.update({
@@ -257,6 +266,76 @@ describe('Paquete vendido en un renglón de orden: entrega desde la foto (integr
     expect(await entregar()).toEqual({ delivered: 0, skipped: 0, held: 1 })
     expect(await entregar()).toEqual({ delivered: 0, skipped: 0, held: 1 })
     expect(await prisma.moneyAnomaly.count({ where: { category: CREDIT_PACK_LINE_HELD, stripeEventId: `order-item:${linea.id}` } })).toBe(1)
+    expect(await prisma.creditPackPurchase.count({ where: { orderItemId: linea.id } })).toBe(0)
+  })
+
+  // Tienda en línea (hz:433063d4:D18): la titular del renglón va en su propia fila, nunca en la foto.
+  it('entrega a la titular del renglón aunque la cuenta tenga otro cliente', async () => {
+    await prisma.creditPackLineTitular.create({ data: { orderItemId: linea.id, venueId: venueId!, customerId: clienta.id } })
+    await prisma.order.update({ where: { id: order.id }, data: { customerId: clienteB.id } })
+
+    expect(await entregar()).toEqual({ delivered: 1, skipped: 0, held: 0 })
+    expect((await prisma.creditPackPurchase.findUniqueOrThrow({ where: { orderItemId: linea.id } })).customerId).toBe(clienta.id)
+  })
+
+  it('un renglón con titular entrega aunque la cuenta no tenga cliente', async () => {
+    await prisma.creditPackLineTitular.create({ data: { orderItemId: linea.id, venueId: venueId!, customerId: clienta.id } })
+    await prisma.order.update({ where: { id: order.id }, data: { customerId: null } })
+
+    expect(await entregar()).toEqual({ delivered: 1, skipped: 0, held: 0 })
+    expect((await prisma.creditPackPurchase.findUniqueOrThrow({ where: { orderItemId: linea.id } })).customerId).toBe(clienta.id)
+  })
+
+  it('un renglón sin titular (la caja del POS) entrega al cliente de la cuenta, como hoy', async () => {
+    await prisma.order.update({ where: { id: order.id }, data: { customerId: clienteB.id } })
+
+    expect(await entregar()).toEqual({ delivered: 1, skipped: 0, held: 0 })
+    expect((await prisma.creditPackPurchase.findUniqueOrThrow({ where: { orderItemId: linea.id } })).customerId).toBe(clienteB.id)
+  })
+
+  it('una titular que no es clienta del negocio retiene el renglón con ese motivo', async () => {
+    await prisma.creditPackLineTitular.create({ data: { orderItemId: linea.id, venueId: venueId!, customerId: clientaDeOtroNegocio.id } })
+
+    expect(await entregar()).toEqual({ delivered: 0, skipped: 0, held: 1 })
+    const anomalia = await prisma.moneyAnomaly.findFirstOrThrow({
+      where: { category: CREDIT_PACK_LINE_HELD, stripeEventId: `order-item:${linea.id}` },
+    })
+    expect(anomalia.observedState).toEqual({ motivo: 'la titular no es clienta del negocio' })
+  })
+
+  // D18 (Task 8): el caso retenido lleva el negocio en su columna (la bandeja de casos de dinero) y el folio de la cuenta.
+  it('el caso retenido guarda el negocio en su columna y el folio de la cuenta', async () => {
+    await prisma.order.update({ where: { id: order.id }, data: { customerId: null } })
+    expect(await entregar()).toEqual({ delivered: 0, skipped: 0, held: 1 })
+    const caso = await prisma.moneyAnomaly.findFirstOrThrow({
+      where: { category: CREDIT_PACK_LINE_HELD, stripeEventId: `order-item:${linea.id}` },
+    })
+    const { orderNumber } = await prisma.order.findUniqueOrThrow({ where: { id: order.id }, select: { orderNumber: true } })
+    expect(caso.venueId).toBe(venueId)
+    expect(caso.expectedState).toEqual({ venueId, orderId: order.id, orderItemId: linea.id, creditPackId: pack.id, folio: orderNumber })
+  })
+
+  it('con soloRenglones entrega sólo esos renglones', async () => {
+    const otra = await prisma.orderItem.create({
+      data: {
+        orderId: order.id,
+        quantity: 1,
+        productName: '10 clases',
+        unitPrice: new Prisma.Decimal(1500),
+        total: new Prisma.Decimal(1500),
+        taxAmount: new Prisma.Decimal(0),
+        creditPackId: pack.id,
+        creditPackSnapshot: buildCreditPackSnapshot(await paqueteConItems(pack.id)) as unknown as Prisma.InputJsonValue,
+      },
+      select: { id: true },
+    })
+    lineas.push(otra.id)
+    const soloLaOtra = await prisma.$transaction(async tx => {
+      await tx.order.update({ where: { id: order.id }, data: { paymentStatus: 'PAID' } })
+      return fulfillCreditPacksForOrder(tx as unknown as TxConReintento, order.id, { soloRenglones: [otra.id] })
+    })
+    expect(soloLaOtra).toEqual({ delivered: 1, skipped: 0, held: 0 })
+    expect(await prisma.creditPackPurchase.count({ where: { orderItemId: otra.id } })).toBe(1)
     expect(await prisma.creditPackPurchase.count({ where: { orderItemId: linea.id } })).toBe(0)
   })
 

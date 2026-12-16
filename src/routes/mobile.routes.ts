@@ -4014,6 +4014,19 @@ router.get(
 )
 
 /**
+ * GET /api/v1/mobile/venues/:venueId/customers/:customerId/stamp-card/checkout
+ * hz:797e1cc9:D2: la tarjeta para usar un premio en «Cobrar» con la clienta elegida por nombre: lo que contesta el escaneo, sin su
+ * nombre. `?acceptsComboRewards=true`: la caja sabe canjear combos (sin la marca no viajan), igual que en el escaneo.
+ */
+router.get(
+  '/venues/:venueId/customers/:customerId/stamp-card/checkout',
+  authenticateTokenMiddleware,
+  checkFeatureAccess('LOYALTY_PROGRAM'),
+  checkPermission('loyalty:read'),
+  loyaltyMobileController.getStampCardForCheckout,
+)
+
+/**
  * POST /api/v1/mobile/venues/:venueId/customers/:customerId/stamps/adjust
  * Ajuste manual de sellos desde el POS (deja la cartilla abierta en `stampsEarned`; 409 si cambió).
  * `Idempotency-Key` opcional: con la misma llave y el mismo cuerpo contesta el ajuste que ya hizo.

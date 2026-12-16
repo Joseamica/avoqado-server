@@ -100,7 +100,7 @@ const ETIQUETA_TIPO: Record<string, string> = {
   MANUAL_ENTRY: 'En tienda',
 }
 
-const ETIQUETA_METODO: Record<string, string> = {
+export const ETIQUETA_METODO: Record<string, string> = {
   CASH: 'Efectivo',
   CREDIT_CARD: 'Tarjeta',
   DEBIT_CARD: 'Tarjeta',
@@ -115,7 +115,7 @@ function nombreCompleto(p: { firstName: string | null; lastName: string | null }
 }
 
 /** Los últimos cuatro de un PAN enmascarado ("411111******1234" -> "1234"). */
-function ultimosCuatro(maskedPan: string | null): string | null {
+export function ultimosCuatro(maskedPan: string | null): string | null {
   if (!maskedPan) return null
   const digitos = maskedPan.replace(/\D/g, '')
   return digitos.length >= 4 ? digitos.slice(-4) : null

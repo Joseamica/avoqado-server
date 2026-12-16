@@ -11,7 +11,7 @@
  */
 import { Prisma } from '@prisma/client'
 import { venueHasFeatureAccess } from '@/services/access/basePlan.service'
-import { scanWalletPass } from '../../../../src/services/wallet/scanWalletPass.service'
+import { scanWalletPass, tarjetaParaLaCaja } from '../../../../src/services/wallet/scanWalletPass.service'
 import { prismaMock } from '../../../__helpers__/setup'
 import * as fichas from '../../../../src/services/shared/descuentoDelCliente.service'
 
@@ -123,6 +123,31 @@ describe('scanWalletPass', () => {
       const r = await scanWalletPass('v1', 'tok-qr', { aceptaCombos: true })
 
       expect(r.stampThisSale).toBeUndefined()
+    })
+  })
+
+  // ── hz:797e1cc9:D2: en «Cobrar» la clienta también se elige por nombre, sin QR.
+  describe('la misma tarjeta, por nombre (`tarjetaParaLaCaja`)', () => {
+    it('🔴 contesta lo mismo que el escaneo de su QR, sin buscar un pase', async () => {
+      prismaMock.stampReward.count.mockResolvedValue(1)
+      prismaMock.stampReward.findMany.mockResolvedValue([
+        { id: 'r1', rewardLabel: 'Un café gratis', rewardType: 'FREE_PRODUCT', rewardValue: null, parts: null, createdAt: CREADO_ANTES },
+      ] as any)
+      const porQr = await scanWalletPass('v1', 'tok-qr', { aceptaCombos: true })
+      prismaMock.walletPass.findFirst.mockClear()
+
+      const porNombre = await tarjetaParaLaCaja('v1', 'c1', { aceptaCombos: true })
+
+      expect(porNombre).toEqual(porQr)
+      expect(porNombre.rewardsToClaim).toHaveLength(1)
+      expect(prismaMock.walletPass.findFirst).not.toHaveBeenCalled()
+    })
+
+    it('🔴 una clienta de otra sucursal no se encuentra', async () => {
+      prismaMock.customer.findFirst.mockResolvedValue(null)
+
+      expect(await tarjetaParaLaCaja('v1', 'ajena', { aceptaCombos: true })).toEqual({ found: false })
+      expect((prismaMock.customer.findFirst.mock.calls[0][0] as any).where).toEqual({ id: 'ajena', venueId: 'v1' })
     })
   })
 

@@ -2,6 +2,7 @@ import type { OnlineOrderStatus, OrderStatus } from '@prisma/client'
 import logger from '@/config/logger'
 import { socketManager } from '@/communication/sockets/managers/socketManager'
 import { SocketEventType } from '@/communication/sockets/types'
+import type { FolioCambiado } from './constants'
 
 /**
  * Aviso en vivo a la bandeja (hoy lo escucha el panel; las apps sondean). Lo usan las transiciones y las dos sincronizaciones
@@ -29,6 +30,15 @@ export function emitOnlineOrderUpdated(e: {
   } catch (error) {
     logger.error('[OnlineOrdering] socket emit falló (no fatal)', { orderId: e.orderId, error })
   }
+}
+
+/**
+ * hz:433063d4:D18: lo que dejó `reabrirSiRecibeDinero` en un folio (`FolioCambiado`), publicado por quien cobró DESPUÉS del commit.
+ * Sólo si la reapertura dejó el folio en un estado nuevo (hoy: un folio sólo de paquetes, «Entregado»). Nunca lanza.
+ */
+export function publicarFolioCambiado(venueId: string, orderId: string, f: FolioCambiado | undefined, now: Date = new Date()): void {
+  if (!f?.estado || !f.orderNumber) return
+  emitOnlineOrderUpdated({ venueId, orderId, orderNumber: f.orderNumber, onlineStatus: f.estado, now })
 }
 
 /**

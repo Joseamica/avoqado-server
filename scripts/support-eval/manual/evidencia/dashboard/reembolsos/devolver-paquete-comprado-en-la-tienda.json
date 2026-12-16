@@ -1,0 +1,213 @@
+{
+  "pagina": "dashboard/reembolsos/devolver-paquete-comprado-en-la-tienda",
+  "sourceRepo": "avoqado-web-dashboard",
+  "sourceRef": "5622b2792008559c4ce89fb9d78842dbc432a337",
+  "version": "develop + rama feat/d18-paquete-en-el-folio (sin publicar)",
+  "pasos": [
+    {
+      "paso": 1,
+      "archivo": "src/locales/es/sidebar.json",
+      "linea": 48,
+      "cita": "\"orders\": \"Historial de ventas\","
+    },
+    {
+      "paso": 1,
+      "archivo": "src/locales/es/creditPacks.json",
+      "linea": 194,
+      "cita": "\"store\": \"Tienda · folio {{folio}}\","
+    },
+    {
+      "paso": 2,
+      "archivo": "src/pages/Order/components/sections/ItemsSection.tsx",
+      "linea": 155,
+      "cita": "{t('pack.actions.refund')}"
+    },
+    {
+      "paso": 2,
+      "archivo": "src/locales/es/orders.json",
+      "linea": 347,
+      "cita": "\"refund\": \"Devolver paquete\","
+    },
+    {
+      "paso": 2,
+      "archivo": "src/locales/es/orders.json",
+      "linea": 381,
+      "cita": "\"used_one\": \"Ya usó {{used}} de {{total}} clase\","
+    },
+    {
+      "paso": 3,
+      "archivo": "src/locales/es/orders.json",
+      "linea": 397,
+      "cita": "\"fromPayment\": \"Del cobro\","
+    },
+    {
+      "paso": 3,
+      "archivo": "src/locales/es/orders.json",
+      "linea": 400,
+      "cita": "\"to\": \"Se devuelve a\","
+    },
+    {
+      "paso": 3,
+      "archivo": "src/locales/es/orders.json",
+      "linea": 419,
+      "cita": "\"GAVETA\": \"Efectivo de la caja\","
+    },
+    {
+      "paso": 3,
+      "archivo": "src/locales/es/orders.json",
+      "linea": 421,
+      "cita": "\"TRANSFERENCIA\": \"Transferencia\","
+    },
+    {
+      "paso": 3,
+      "archivo": "src/locales/es/orders.json",
+      "linea": 422,
+      "cita": "\"SALDO_A_FAVOR\": \"Saldo a favor\","
+    },
+    {
+      "paso": 4,
+      "archivo": "src/locales/es/orders.json",
+      "linea": 383,
+      "cita": "\"amount\": \"Importe a devolver\","
+    },
+    {
+      "paso": 4,
+      "archivo": "src/locales/es/orders.json",
+      "linea": 384,
+      "cita": "\"suggested\": \"sugerido: {{amount}} · {{left}} de {{total}} clases sin usar\","
+    },
+    {
+      "paso": 4,
+      "archivo": "src/pages/Order/components/PackRefundSheet.tsx",
+      "linea": 304,
+      "cita": "const excede = !!cobro && montoCents !== null && montoCents > Math.min(cobro.quedanVentaCents, queda)"
+    },
+    {
+      "paso": 5,
+      "archivo": "src/locales/es/orders.json",
+      "linea": 404,
+      "cita": "\"refundAndRetire_other\": \"Devolver {{amount}} y retirar {{count}} clases\","
+    },
+    {
+      "paso": 5,
+      "archivo": "src/locales/es/orders.json",
+      "linea": 405,
+      "cita": "\"refundAndRetirePack\": \"Devolver {{amount}} y retirar el paquete\","
+    },
+    {
+      "paso": 5,
+      "archivo": "src/locales/es/orders.json",
+      "linea": 416,
+      "cita": "\"success\": \"Se devolvió el paquete\""
+    }
+  ],
+  "permisos": [
+    {
+      "permiso": "payments:refund",
+      "archivo": "avoqado-server/src/services/creditPacks/puertaDelPaquete.ts",
+      "linea": 335
+    },
+    {
+      "permiso": "creditPacks:delete",
+      "archivo": "avoqado-server/src/services/creditPacks/puertaDelPaquete.ts",
+      "linea": 336
+    },
+    {
+      "permiso": "payments:read",
+      "archivo": "avoqado-server/src/services/creditPacks/puertaDelPaquete.ts",
+      "linea": 334
+    },
+    {
+      "permiso": "orders:read",
+      "archivo": "src/routes/venueRoutes.tsx",
+      "linea": 283
+    }
+  ],
+  "plan": [],
+  "sinInternet": [],
+  "rutas": [
+    {
+      "ruta": "El botón «Devolver paquete» sale con puede.devolver = payments:refund y creditPacks:delete (el SERVIDOR lo calcula)",
+      "archivo": "avoqado-server/src/services/creditPacks/puertaDelPaquete.ts",
+      "linea": 338
+    },
+    {
+      "ruta": "«Devolver más» sólo si la puerta retiró el paquete y queda dinero por devolver",
+      "archivo": "avoqado-server/src/services/creditPacks/puertaDelPaquete.ts",
+      "linea": 423
+    },
+    {
+      "ruta": "Sugerido = total × clases sin usar ÷ clases, centavos hacia abajo",
+      "archivo": "avoqado-server/src/services/creditPacks/puertaDelPaquete.ts",
+      "linea": 298
+    },
+    {
+      "ruta": "Textos de rechazo (tabla de errores del paquete)",
+      "archivo": "avoqado-server/src/services/creditPacks/erroresDelPaquete.ts",
+      "linea": 8
+    },
+    {
+      "ruta": "Permiso para abrir la venta: «Ver pedidos» es el nombre de orders:read en «Roles y permisos»",
+      "archivo": "src/locales/es/settings.json",
+      "linea": 468
+    },
+    {
+      "ruta": "Permiso para abrir la venta: sin orders:read, «Historial de ventas» no sale en el menú",
+      "archivo": "src/components/Sidebar/app-sidebar.tsx",
+      "linea": 487
+    },
+    {
+      "ruta": "Permiso para abrir la venta: lo da quien puede cambiar los permisos de un puesto (settings:manage)",
+      "archivo": "avoqado-server/src/routes/dashboard.routes.ts",
+      "linea": 10356
+    },
+    {
+      "ruta": "Permiso para abrir la venta: de fábrica, settings:manage lo traen administrador y dueño",
+      "archivo": "avoqado-server/src/lib/permissions.ts",
+      "linea": 1333
+    },
+    {
+      "ruta": "Permiso para abrir la venta: sin orders:read, la hoja de reembolso no trae «Ir a la venta»",
+      "archivo": "src/pages/Payment/PaymentDrawerContent.tsx",
+      "linea": 599
+    },
+    {
+      "ruta": "Permiso para abrir la venta: sin orders:read, «Tienda · folio …» sale sin liga",
+      "archivo": "src/pages/CreditPacks/PurchaseOrigin.tsx",
+      "linea": 52
+    },
+    {
+      "ruta": "Permiso para abrir la venta: sin orders:read, «Devolver desde la venta» sale apagado",
+      "archivo": "src/pages/CreditPacks/CreditPackPurchases.tsx",
+      "linea": 330
+    }
+  ],
+  "aparato": {
+    "estado": "NO APLICA",
+    "fotos": [],
+    "filasCreadas": []
+  },
+  "navegador": {
+    "estado": "PROBADO",
+    "herramienta": "playwright",
+    "servidor": "http://localhost, SERVIDOR 8b6753285 (base av-db-25-d18-qa); DASHBOARD 5622b279; WIDGET 9a94eb1",
+    "fecha": "2026-12-15",
+    "fotos": [
+      "docs/audit/2026-12-12-tienda-hibrida-fase-b/full-testing/capturas/ft3-a-hoja.png",
+      "docs/audit/2026-12-12-tienda-hibrida-fase-b/full-testing/capturas/ft3-a-esperando.png",
+      "docs/audit/2026-12-12-tienda-hibrida-fase-b/full-testing/capturas/ft3-a-final.png",
+      "docs/audit/2026-12-12-tienda-hibrida-fase-b/full-testing/capturas/ft3-b-hoja.png",
+      "docs/audit/2026-12-12-tienda-hibrida-fase-b/full-testing/capturas/ft3-b-final.png",
+      "docs/audit/2026-12-12-tienda-hibrida-fase-b/full-testing/capturas/ft7-tarjeta-sin-destino.png",
+      "docs/audit/2026-12-12-tienda-hibrida-fase-b/full-testing/capturas/ft7-tarjeta-saldo.png",
+      "docs/audit/2026-12-12-tienda-hibrida-fase-b/full-testing/capturas/ft7-compras.png"
+    ],
+    "filasCreadas": [],
+    "nota": "/full-testingv2 del 15-dic-2026 (docs/audit/2026-12-12-tienda-hibrida-fase-b/full-testing/report.md). Pasos 1 a 5 como dueño, con la venta abierta por su dirección /orders/:id (la ficha de Historial de ventas): la hoja dice «Ya usó 0 de 5 clases», los dos cobros con lo que les queda, los destinos y el sugerido; «Devolver $850.00 y retirar 5 clases», con doble toque y la respuesta 3 s tarde, hizo un POST y una devolución, y salió «Se devolvió el paquete». «Devolver más» con 3 s por respuesta: «sugerido: $850.00, lo que falta», un POST. Pagado sólo con tarjeta de la terminal: sin destino elegido el botón está apagado; con «Saldo a favor» dice «Devolver $1,700.00 a saldo a favor y retirar 5 clases» (se miró y se canceló). En Compras: «Devuelto por … : $1,700.00, 5 clases». Sólo en el ensayo en navegador del mismo día con código anterior (SERVIDOR 74eac715f, DASHBOARD 2cf15ed2, WIDGET 57970b8): clases ya usadas, devolver de verdad a saldo a favor, el gerente, el cajero sin permiso y la salida de la caja. No consta en ninguno: «Efectivo de la caja» como destino ni la mayoría de los avisos de «Problemas frecuentes»."
+  },
+  "codex": {
+    "lote": 18,
+    "ronda": 0,
+    "veredicto": "PENDIENTE"
+  }
+}

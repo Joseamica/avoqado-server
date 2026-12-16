@@ -146,7 +146,7 @@
     "avoqado-android:app/src/main/java/com/avoqado/pos/auth/presentation/AppState.kt": [
       {
         "pagina": "android/impresoras/la-comanda-no-sale",
-        "sourceRef": "6eff35a3f7f15b01f03394eaac2589673478b337"
+        "sourceRef": "28380a362040f75e34e9ab081e53fd4f751d15ae"
       },
       {
         "pagina": "android/impresoras/pantalla-de-cocina-sin-internet",
@@ -154,7 +154,7 @@
       },
       {
         "pagina": "windows/impresoras/la-comanda-no-sale",
-        "sourceRef": "6eff35a3f7f15b01f03394eaac2589673478b337"
+        "sourceRef": "28380a362040f75e34e9ab081e53fd4f751d15ae"
       },
       {
         "pagina": "windows/impresoras/pantalla-de-cocina-sin-internet",
@@ -978,7 +978,7 @@
       },
       {
         "pagina": "android/recibos/imprimir-y-reimprimir-recibo",
-        "sourceRef": "f3795632d119e18f59d98d4f05b25ef31553648c"
+        "sourceRef": "8b0f2a8b3b027627b859a7be8789d36016c50678"
       },
       {
         "pagina": "android/reembolsos/hacer-cambio",
@@ -1098,7 +1098,7 @@
       },
       {
         "pagina": "windows/recibos/imprimir-y-reimprimir-recibo",
-        "sourceRef": "f3795632d119e18f59d98d4f05b25ef31553648c"
+        "sourceRef": "8b0f2a8b3b027627b859a7be8789d36016c50678"
       },
       {
         "pagina": "windows/reembolsos/hacer-cambio",
@@ -1136,7 +1136,7 @@
     "avoqado-android:app/src/main/java/com/avoqado/pos/core/domain/printing/ComandaDispatcher.kt": [
       {
         "pagina": "android/impresoras/la-comanda-no-sale",
-        "sourceRef": "6eff35a3f7f15b01f03394eaac2589673478b337"
+        "sourceRef": "28380a362040f75e34e9ab081e53fd4f751d15ae"
       },
       {
         "pagina": "android/impresoras/pantalla-de-cocina-sin-internet",
@@ -1144,7 +1144,7 @@
       },
       {
         "pagina": "windows/impresoras/la-comanda-no-sale",
-        "sourceRef": "6eff35a3f7f15b01f03394eaac2589673478b337"
+        "sourceRef": "28380a362040f75e34e9ab081e53fd4f751d15ae"
       },
       {
         "pagina": "windows/impresoras/pantalla-de-cocina-sin-internet",
@@ -2456,7 +2456,7 @@
     "avoqado-android:app/src/main/java/com/avoqado/pos/kds/data/PreparationDeliveryService.kt": [
       {
         "pagina": "android/impresoras/la-comanda-no-sale",
-        "sourceRef": "6eff35a3f7f15b01f03394eaac2589673478b337"
+        "sourceRef": "28380a362040f75e34e9ab081e53fd4f751d15ae"
       },
       {
         "pagina": "android/mesas/tiempos-cocina-y-liberar",
@@ -2464,7 +2464,7 @@
       },
       {
         "pagina": "windows/impresoras/la-comanda-no-sale",
-        "sourceRef": "6eff35a3f7f15b01f03394eaac2589673478b337"
+        "sourceRef": "28380a362040f75e34e9ab081e53fd4f751d15ae"
       },
       {
         "pagina": "windows/mesas/tiempos-cocina-y-liberar",
@@ -2524,7 +2524,7 @@
       },
       {
         "pagina": "windows/impresoras/la-comanda-no-sale",
-        "sourceRef": "6eff35a3f7f15b01f03394eaac2589673478b337"
+        "sourceRef": "28380a362040f75e34e9ab081e53fd4f751d15ae"
       },
       {
         "pagina": "windows/impresoras/pantalla-de-cocina-sin-internet",
@@ -2984,7 +2984,7 @@
       },
       {
         "pagina": "android/recibos/imprimir-y-reimprimir-recibo",
-        "sourceRef": "f3795632d119e18f59d98d4f05b25ef31553648c"
+        "sourceRef": "8b0f2a8b3b027627b859a7be8789d36016c50678"
       },
       {
         "pagina": "android/reembolsos/hacer-cambio",
@@ -3124,7 +3124,7 @@
       },
       {
         "pagina": "windows/recibos/imprimir-y-reimprimir-recibo",
-        "sourceRef": "f3795632d119e18f59d98d4f05b25ef31553648c"
+        "sourceRef": "8b0f2a8b3b027627b859a7be8789d36016c50678"
       },
       {
         "pagina": "windows/reembolsos/hacer-cambio",
@@ -3450,11 +3450,11 @@
     "avoqado-android:app/src/main/java/com/avoqado/pos/orders/presentation/OrdersScreen.kt": [
       {
         "pagina": "android/impresoras/la-comanda-no-sale",
-        "sourceRef": "6eff35a3f7f15b01f03394eaac2589673478b337"
+        "sourceRef": "28380a362040f75e34e9ab081e53fd4f751d15ae"
       },
       {
         "pagina": "android/recibos/imprimir-y-reimprimir-recibo",
-        "sourceRef": "f3795632d119e18f59d98d4f05b25ef31553648c"
+        "sourceRef": "8b0f2a8b3b027627b859a7be8789d36016c50678"
       },
       {
         "pagina": "android/tarjetas-de-regalo/cancelar-venta-de-tarjetas-de-regalo",
@@ -3470,11 +3470,11 @@
       },
       {
         "pagina": "windows/impresoras/la-comanda-no-sale",
-        "sourceRef": "6eff35a3f7f15b01f03394eaac2589673478b337"
+        "sourceRef": "28380a362040f75e34e9ab081e53fd4f751d15ae"
       },
       {
         "pagina": "windows/recibos/imprimir-y-reimprimir-recibo",
-        "sourceRef": "f3795632d119e18f59d98d4f05b25ef31553648c"
+        "sourceRef": "8b0f2a8b3b027627b859a7be8789d36016c50678"
       },
       {
         "pagina": "windows/tarjetas-de-regalo/cancelar-venta-de-tarjetas-de-regalo",
@@ -3492,19 +3492,19 @@
     "avoqado-android:app/src/main/java/com/avoqado/pos/orders/presentation/OrdersViewModel.kt": [
       {
         "pagina": "android/impresoras/la-comanda-no-sale",
-        "sourceRef": "6eff35a3f7f15b01f03394eaac2589673478b337"
+        "sourceRef": "28380a362040f75e34e9ab081e53fd4f751d15ae"
       },
       {
         "pagina": "android/recibos/imprimir-y-reimprimir-recibo",
-        "sourceRef": "f3795632d119e18f59d98d4f05b25ef31553648c"
+        "sourceRef": "8b0f2a8b3b027627b859a7be8789d36016c50678"
       },
       {
         "pagina": "windows/impresoras/la-comanda-no-sale",
-        "sourceRef": "6eff35a3f7f15b01f03394eaac2589673478b337"
+        "sourceRef": "28380a362040f75e34e9ab081e53fd4f751d15ae"
       },
       {
         "pagina": "windows/recibos/imprimir-y-reimprimir-recibo",
-        "sourceRef": "f3795632d119e18f59d98d4f05b25ef31553648c"
+        "sourceRef": "8b0f2a8b3b027627b859a7be8789d36016c50678"
       }
     ],
     "avoqado-android:app/src/main/java/com/avoqado/pos/payment/data/CancelacionDeCobroCoordinator.kt": [
@@ -3838,7 +3838,7 @@
       },
       {
         "pagina": "android/impresoras/la-comanda-no-sale",
-        "sourceRef": "6eff35a3f7f15b01f03394eaac2589673478b337"
+        "sourceRef": "28380a362040f75e34e9ab081e53fd4f751d15ae"
       },
       {
         "pagina": "android/impresoras/pantalla-de-cocina-sin-internet",
@@ -3890,7 +3890,7 @@
       },
       {
         "pagina": "windows/impresoras/la-comanda-no-sale",
-        "sourceRef": "6eff35a3f7f15b01f03394eaac2589673478b337"
+        "sourceRef": "28380a362040f75e34e9ab081e53fd4f751d15ae"
       },
       {
         "pagina": "windows/impresoras/pantalla-de-cocina-sin-internet",
@@ -3956,7 +3956,7 @@
       },
       {
         "pagina": "android/impresoras/la-comanda-no-sale",
-        "sourceRef": "6eff35a3f7f15b01f03394eaac2589673478b337"
+        "sourceRef": "28380a362040f75e34e9ab081e53fd4f751d15ae"
       },
       {
         "pagina": "android/impresoras/pantalla-de-cocina-sin-internet",
@@ -4028,7 +4028,7 @@
       },
       {
         "pagina": "windows/impresoras/la-comanda-no-sale",
-        "sourceRef": "6eff35a3f7f15b01f03394eaac2589673478b337"
+        "sourceRef": "28380a362040f75e34e9ab081e53fd4f751d15ae"
       },
       {
         "pagina": "windows/impresoras/pantalla-de-cocina-sin-internet",
@@ -4176,7 +4176,7 @@
       },
       {
         "pagina": "android/recibos/imprimir-y-reimprimir-recibo",
-        "sourceRef": "f3795632d119e18f59d98d4f05b25ef31553648c"
+        "sourceRef": "8b0f2a8b3b027627b859a7be8789d36016c50678"
       },
       {
         "pagina": "android/reportes/dia-de-negocio",
@@ -4220,7 +4220,7 @@
       },
       {
         "pagina": "windows/recibos/imprimir-y-reimprimir-recibo",
-        "sourceRef": "f3795632d119e18f59d98d4f05b25ef31553648c"
+        "sourceRef": "8b0f2a8b3b027627b859a7be8789d36016c50678"
       },
       {
         "pagina": "windows/reportes/dia-de-negocio",
@@ -4669,10 +4669,6 @@
         "sourceRef": "843c15ae06bf68dd0d9c755525a9971e701052b7"
       },
       {
-        "pagina": "android/impresoras/la-comanda-no-sale",
-        "sourceRef": "6eff35a3f7f15b01f03394eaac2589673478b337"
-      },
-      {
         "pagina": "android/lealtad/aplicar-premio-de-sellos",
         "sourceRef": "cbb8e3620ece246979440e4ddff1691358fb2e17"
       },
@@ -4735,10 +4731,6 @@
       {
         "pagina": "windows/cobro/dividir-la-cuenta",
         "sourceRef": "c07a2bbebf453598963bf96f3208f66193dd5efb"
-      },
-      {
-        "pagina": "windows/impresoras/la-comanda-no-sale",
-        "sourceRef": "6eff35a3f7f15b01f03394eaac2589673478b337"
       },
       {
         "pagina": "windows/lealtad/aplicar-premio-de-sellos",
@@ -5032,7 +5024,7 @@
       },
       {
         "pagina": "windows/impresoras/la-comanda-no-sale",
-        "sourceRef": "6eff35a3f7f15b01f03394eaac2589673478b337"
+        "sourceRef": "28380a362040f75e34e9ab081e53fd4f751d15ae"
       },
       {
         "pagina": "windows/impresoras/pantalla-de-cocina-sin-internet",
@@ -5042,11 +5034,11 @@
     "avoqado-android:app/src/main/java/com/avoqado/pos/printing/data/ComandasPendientesStore.kt": [
       {
         "pagina": "android/impresoras/la-comanda-no-sale",
-        "sourceRef": "6eff35a3f7f15b01f03394eaac2589673478b337"
+        "sourceRef": "28380a362040f75e34e9ab081e53fd4f751d15ae"
       },
       {
         "pagina": "windows/impresoras/la-comanda-no-sale",
-        "sourceRef": "6eff35a3f7f15b01f03394eaac2589673478b337"
+        "sourceRef": "28380a362040f75e34e9ab081e53fd4f751d15ae"
       }
     ],
     "avoqado-android:app/src/main/java/com/avoqado/pos/printing/data/EntregaPorWifi.kt": [
@@ -5062,11 +5054,11 @@
     "avoqado-android:app/src/main/java/com/avoqado/pos/printing/data/PoliticaDeReintento.kt": [
       {
         "pagina": "android/impresoras/la-comanda-no-sale",
-        "sourceRef": "6eff35a3f7f15b01f03394eaac2589673478b337"
+        "sourceRef": "28380a362040f75e34e9ab081e53fd4f751d15ae"
       },
       {
         "pagina": "windows/impresoras/la-comanda-no-sale",
-        "sourceRef": "6eff35a3f7f15b01f03394eaac2589673478b337"
+        "sourceRef": "28380a362040f75e34e9ab081e53fd4f751d15ae"
       }
     ],
     "avoqado-android:app/src/main/java/com/avoqado/pos/printing/data/PrinterService.kt": [
@@ -5082,7 +5074,7 @@
     "avoqado-android:app/src/main/java/com/avoqado/pos/printing/data/ReintentoDeComanda.kt": [
       {
         "pagina": "android/impresoras/la-comanda-no-sale",
-        "sourceRef": "6eff35a3f7f15b01f03394eaac2589673478b337"
+        "sourceRef": "28380a362040f75e34e9ab081e53fd4f751d15ae"
       },
       {
         "pagina": "android/impresoras/pantalla-de-cocina-sin-internet",
@@ -5094,7 +5086,7 @@
       },
       {
         "pagina": "windows/impresoras/la-comanda-no-sale",
-        "sourceRef": "6eff35a3f7f15b01f03394eaac2589673478b337"
+        "sourceRef": "28380a362040f75e34e9ab081e53fd4f751d15ae"
       },
       {
         "pagina": "windows/impresoras/pantalla-de-cocina-sin-internet",
@@ -5108,11 +5100,11 @@
     "avoqado-android:app/src/main/java/com/avoqado/pos/printing/data/ReplayDeComandasPendientes.kt": [
       {
         "pagina": "android/impresoras/la-comanda-no-sale",
-        "sourceRef": "6eff35a3f7f15b01f03394eaac2589673478b337"
+        "sourceRef": "28380a362040f75e34e9ab081e53fd4f751d15ae"
       },
       {
         "pagina": "windows/impresoras/la-comanda-no-sale",
-        "sourceRef": "6eff35a3f7f15b01f03394eaac2589673478b337"
+        "sourceRef": "28380a362040f75e34e9ab081e53fd4f751d15ae"
       }
     ],
     "avoqado-android:app/src/main/java/com/avoqado/pos/printing/data/model/PrinterModels.kt": [
@@ -5125,10 +5117,20 @@
         "sourceRef": "9a562f05ed6a24165a9d71630b595ed0142f72d9"
       }
     ],
+    "avoqado-android:app/src/main/java/com/avoqado/pos/printing/presentation/AvisoDeComandaQueNoSalio.kt": [
+      {
+        "pagina": "android/impresoras/la-comanda-no-sale",
+        "sourceRef": "28380a362040f75e34e9ab081e53fd4f751d15ae"
+      },
+      {
+        "pagina": "windows/impresoras/la-comanda-no-sale",
+        "sourceRef": "28380a362040f75e34e9ab081e53fd4f751d15ae"
+      }
+    ],
     "avoqado-android:app/src/main/java/com/avoqado/pos/printing/presentation/ImpresorasDeEstaCaja.kt": [
       {
         "pagina": "android/impresoras/la-comanda-no-sale",
-        "sourceRef": "6eff35a3f7f15b01f03394eaac2589673478b337"
+        "sourceRef": "28380a362040f75e34e9ab081e53fd4f751d15ae"
       },
       {
         "pagina": "windows/impresoras/agregar-y-probar-impresora",
@@ -5136,7 +5138,7 @@
       },
       {
         "pagina": "windows/impresoras/la-comanda-no-sale",
-        "sourceRef": "6eff35a3f7f15b01f03394eaac2589673478b337"
+        "sourceRef": "28380a362040f75e34e9ab081e53fd4f751d15ae"
       }
     ],
     "avoqado-android:app/src/main/java/com/avoqado/pos/printing/presentation/PrinterConfigSheet.kt": [
@@ -5169,6 +5171,10 @@
         "sourceRef": "b0243e9a0b15204991e59d5b6e55528a9628e128"
       },
       {
+        "pagina": "android/recibos/imprimir-y-reimprimir-recibo",
+        "sourceRef": "8b0f2a8b3b027627b859a7be8789d36016c50678"
+      },
+      {
         "pagina": "windows/cobro/redondeo-de-efectivo",
         "sourceRef": "5799db48ffea56d1972a3f0ea33e4c87bdad70e9"
       },
@@ -5179,6 +5185,10 @@
       {
         "pagina": "windows/mesas/pagar-mesa-con-varias-formas",
         "sourceRef": "b0243e9a0b15204991e59d5b6e55528a9628e128"
+      },
+      {
+        "pagina": "windows/recibos/imprimir-y-reimprimir-recibo",
+        "sourceRef": "8b0f2a8b3b027627b859a7be8789d36016c50678"
       }
     ],
     "avoqado-android:app/src/main/java/com/avoqado/pos/printing/receiptlayout/ReceiptLayoutModels.kt": [
@@ -5712,7 +5722,7 @@
       },
       {
         "pagina": "android/impresoras/la-comanda-no-sale",
-        "sourceRef": "6eff35a3f7f15b01f03394eaac2589673478b337"
+        "sourceRef": "28380a362040f75e34e9ab081e53fd4f751d15ae"
       },
       {
         "pagina": "android/impresoras/pantalla-de-cocina-sin-internet",
@@ -5752,7 +5762,7 @@
       },
       {
         "pagina": "android/recibos/imprimir-y-reimprimir-recibo",
-        "sourceRef": "f3795632d119e18f59d98d4f05b25ef31553648c"
+        "sourceRef": "8b0f2a8b3b027627b859a7be8789d36016c50678"
       },
       {
         "pagina": "android/reportes/dia-de-negocio",
@@ -5836,7 +5846,7 @@
       },
       {
         "pagina": "windows/impresoras/la-comanda-no-sale",
-        "sourceRef": "6eff35a3f7f15b01f03394eaac2589673478b337"
+        "sourceRef": "28380a362040f75e34e9ab081e53fd4f751d15ae"
       },
       {
         "pagina": "windows/impresoras/pantalla-de-cocina-sin-internet",
@@ -5888,7 +5898,7 @@
       },
       {
         "pagina": "windows/recibos/imprimir-y-reimprimir-recibo",
-        "sourceRef": "f3795632d119e18f59d98d4f05b25ef31553648c"
+        "sourceRef": "8b0f2a8b3b027627b859a7be8789d36016c50678"
       },
       {
         "pagina": "windows/reportes/dia-de-negocio",
@@ -6444,7 +6454,7 @@
       },
       {
         "pagina": "android/impresoras/la-comanda-no-sale",
-        "sourceRef": "6eff35a3f7f15b01f03394eaac2589673478b337"
+        "sourceRef": "28380a362040f75e34e9ab081e53fd4f751d15ae"
       },
       {
         "pagina": "android/lealtad/canjear-puntos",
@@ -6484,7 +6494,7 @@
       },
       {
         "pagina": "windows/impresoras/la-comanda-no-sale",
-        "sourceRef": "6eff35a3f7f15b01f03394eaac2589673478b337"
+        "sourceRef": "28380a362040f75e34e9ab081e53fd4f751d15ae"
       },
       {
         "pagina": "windows/lealtad/canjear-puntos",
@@ -6522,7 +6532,7 @@
       },
       {
         "pagina": "android/impresoras/la-comanda-no-sale",
-        "sourceRef": "6eff35a3f7f15b01f03394eaac2589673478b337"
+        "sourceRef": "28380a362040f75e34e9ab081e53fd4f751d15ae"
       },
       {
         "pagina": "android/impresoras/pantalla-de-cocina-sin-internet",
@@ -6554,7 +6564,7 @@
       },
       {
         "pagina": "windows/impresoras/la-comanda-no-sale",
-        "sourceRef": "6eff35a3f7f15b01f03394eaac2589673478b337"
+        "sourceRef": "28380a362040f75e34e9ab081e53fd4f751d15ae"
       },
       {
         "pagina": "windows/impresoras/pantalla-de-cocina-sin-internet",
@@ -6750,11 +6760,11 @@
     "avoqado-android:app/src/main/java/com/avoqado/pos/transactions/presentation/ImprimirTicketDelCobro.kt": [
       {
         "pagina": "android/recibos/imprimir-y-reimprimir-recibo",
-        "sourceRef": "f3795632d119e18f59d98d4f05b25ef31553648c"
+        "sourceRef": "8b0f2a8b3b027627b859a7be8789d36016c50678"
       },
       {
         "pagina": "windows/recibos/imprimir-y-reimprimir-recibo",
-        "sourceRef": "f3795632d119e18f59d98d4f05b25ef31553648c"
+        "sourceRef": "8b0f2a8b3b027627b859a7be8789d36016c50678"
       }
     ],
     "avoqado-android:app/src/main/java/com/avoqado/pos/transactions/presentation/IssueRefundSheet.kt": [
@@ -6790,7 +6800,7 @@
       },
       {
         "pagina": "android/recibos/imprimir-y-reimprimir-recibo",
-        "sourceRef": "f3795632d119e18f59d98d4f05b25ef31553648c"
+        "sourceRef": "8b0f2a8b3b027627b859a7be8789d36016c50678"
       },
       {
         "pagina": "android/reembolsos/hacer-cambio",
@@ -6814,7 +6824,7 @@
       },
       {
         "pagina": "windows/recibos/imprimir-y-reimprimir-recibo",
-        "sourceRef": "f3795632d119e18f59d98d4f05b25ef31553648c"
+        "sourceRef": "8b0f2a8b3b027627b859a7be8789d36016c50678"
       },
       {
         "pagina": "windows/reembolsos/hacer-cambio",
@@ -6828,7 +6838,7 @@
     "avoqado-android:app/src/main/java/com/avoqado/pos/transactions/presentation/TransactionsScreen.kt": [
       {
         "pagina": "android/recibos/imprimir-y-reimprimir-recibo",
-        "sourceRef": "f3795632d119e18f59d98d4f05b25ef31553648c"
+        "sourceRef": "8b0f2a8b3b027627b859a7be8789d36016c50678"
       },
       {
         "pagina": "android/reembolsos/hacer-cambio",
@@ -6840,7 +6850,7 @@
       },
       {
         "pagina": "windows/recibos/imprimir-y-reimprimir-recibo",
-        "sourceRef": "f3795632d119e18f59d98d4f05b25ef31553648c"
+        "sourceRef": "8b0f2a8b3b027627b859a7be8789d36016c50678"
       },
       {
         "pagina": "windows/reembolsos/hacer-cambio",
@@ -6978,7 +6988,7 @@
     "avoqado-android:app/src/main/java/com/avoqado/pos/transactions/presentation/exchange/TextosCambio.kt": [
       {
         "pagina": "android/recibos/imprimir-y-reimprimir-recibo",
-        "sourceRef": "f3795632d119e18f59d98d4f05b25ef31553648c"
+        "sourceRef": "8b0f2a8b3b027627b859a7be8789d36016c50678"
       },
       {
         "pagina": "android/reembolsos/hacer-cambio",
@@ -6990,7 +7000,7 @@
       },
       {
         "pagina": "windows/recibos/imprimir-y-reimprimir-recibo",
-        "sourceRef": "f3795632d119e18f59d98d4f05b25ef31553648c"
+        "sourceRef": "8b0f2a8b3b027627b859a7be8789d36016c50678"
       },
       {
         "pagina": "windows/reembolsos/hacer-cambio",
@@ -7330,7 +7340,7 @@
       },
       {
         "pagina": "android/impresoras/la-comanda-no-sale",
-        "sourceRef": "6eff35a3f7f15b01f03394eaac2589673478b337"
+        "sourceRef": "28380a362040f75e34e9ab081e53fd4f751d15ae"
       },
       {
         "pagina": "android/impresoras/pantalla-de-cocina-sin-internet",
@@ -7422,7 +7432,7 @@
       },
       {
         "pagina": "android/recibos/imprimir-y-reimprimir-recibo",
-        "sourceRef": "f3795632d119e18f59d98d4f05b25ef31553648c"
+        "sourceRef": "8b0f2a8b3b027627b859a7be8789d36016c50678"
       },
       {
         "pagina": "android/reembolsos/hacer-cambio",
@@ -7522,7 +7532,7 @@
       },
       {
         "pagina": "windows/impresoras/la-comanda-no-sale",
-        "sourceRef": "6eff35a3f7f15b01f03394eaac2589673478b337"
+        "sourceRef": "28380a362040f75e34e9ab081e53fd4f751d15ae"
       },
       {
         "pagina": "windows/impresoras/pantalla-de-cocina-sin-internet",
@@ -7630,7 +7640,7 @@
       },
       {
         "pagina": "windows/recibos/imprimir-y-reimprimir-recibo",
-        "sourceRef": "f3795632d119e18f59d98d4f05b25ef31553648c"
+        "sourceRef": "8b0f2a8b3b027627b859a7be8789d36016c50678"
       },
       {
         "pagina": "windows/reembolsos/hacer-cambio",
@@ -8628,7 +8638,7 @@
       },
       {
         "pagina": "windows/impresoras/la-comanda-no-sale",
-        "sourceRef": "6eff35a3f7f15b01f03394eaac2589673478b337"
+        "sourceRef": "28380a362040f75e34e9ab081e53fd4f751d15ae"
       }
     ],
     "avoqado-android:desktop/pos/src/main/kotlin/com/avoqado/pos/scale/UsbSerialScaleManager.kt": [
@@ -10309,6 +10319,12 @@
         "sourceRef": "f4e3180b42107eeb9e66a62174fa76fa21ffe9ad"
       }
     ],
+    "avoqado-web-dashboard:avoqado-android/app/src/main/java/com/avoqado/pos/onlineorders/presentation/TextosPedidosEnLinea.kt (origin/develop 5bb2ff5d1)": [
+      {
+        "pagina": "dashboard/pedidos-en-linea/vender-paquetes-en-la-tienda-en-linea",
+        "sourceRef": "5622b2792008559c4ce89fb9d78842dbc432a337"
+      }
+    ],
     "avoqado-web-dashboard:avoqado-android/app/src/main/java/com/avoqado/pos/payment/domain/RedondeoDeEfectivo.kt": [
       {
         "pagina": "dashboard/caja/redondeo-de-efectivo",
@@ -10339,6 +10355,12 @@
         "sourceRef": "60803518a3a0d48109f2ad624bd000a47541a185"
       }
     ],
+    "avoqado-web-dashboard:avoqado-booking-widget/src/order/components/TrackingScreen.tsx": [
+      {
+        "pagina": "dashboard/pedidos-en-linea/vender-paquetes-en-la-tienda-en-linea",
+        "sourceRef": "5622b2792008559c4ce89fb9d78842dbc432a337"
+      }
+    ],
     "avoqado-web-dashboard:avoqado-booking-widget/src/order/i18n/es.json": [
       {
         "pagina": "dashboard/pedidos-en-linea/devolver-pedido-pagado-en-linea",
@@ -10347,6 +10369,10 @@
       {
         "pagina": "dashboard/pedidos-en-linea/pagar-en-linea-pedidos-que-entran-solos",
         "sourceRef": "f4e3180b42107eeb9e66a62174fa76fa21ffe9ad"
+      },
+      {
+        "pagina": "dashboard/pedidos-en-linea/vender-paquetes-en-la-tienda-en-linea",
+        "sourceRef": "5622b2792008559c4ce89fb9d78842dbc432a337"
       }
     ],
     "avoqado-web-dashboard:avoqado-server/prisma/migrations/20261125190100_lealtad_vencimiento_apagado_en_configs_existentes/migration.sql": [
@@ -10469,6 +10495,26 @@
       {
         "pagina": "dashboard/facturas/reenviar-descargar-o-cancelar-factura",
         "sourceRef": "1fe15c5cd61ffe8386b239114ea6c8eb6f5e006a"
+      },
+      {
+        "pagina": "dashboard/pedidos-en-linea/vender-paquetes-en-la-tienda-en-linea",
+        "sourceRef": "5622b2792008559c4ce89fb9d78842dbc432a337"
+      },
+      {
+        "pagina": "dashboard/reembolsos/devolver-paquete-comprado-en-la-tienda",
+        "sourceRef": "5622b2792008559c4ce89fb9d78842dbc432a337"
+      },
+      {
+        "pagina": "dashboard/reembolsos/reembolsar-un-pago",
+        "sourceRef": "5622b2792008559c4ce89fb9d78842dbc432a337"
+      },
+      {
+        "pagina": "dashboard/reembolsos/registrar-devolucion-de-paquete-hecha-por-fuera",
+        "sourceRef": "5622b2792008559c4ce89fb9d78842dbc432a337"
+      },
+      {
+        "pagina": "dashboard/reembolsos/retirar-paquete-devuelto-en-la-terminal",
+        "sourceRef": "5622b2792008559c4ce89fb9d78842dbc432a337"
       }
     ],
     "avoqado-web-dashboard:avoqado-server/src/mcp/tools/payments.ts": [
@@ -10496,13 +10542,19 @@
       },
       {
         "pagina": "dashboard/reembolsos/reembolsar-un-pago",
-        "sourceRef": "fc7ad7c84b91b22b4549d21a4786d3f3be045c83"
+        "sourceRef": "5622b2792008559c4ce89fb9d78842dbc432a337"
       }
     ],
     "avoqado-web-dashboard:avoqado-server/src/middlewares/interVenueTransferCancelPermission.middleware.ts": [
       {
         "pagina": "dashboard/inventario/despachar-traslado",
         "sourceRef": "ccca8a4bed4d1eea1c545d8ad31be0963beb78ab"
+      }
+    ],
+    "avoqado-web-dashboard:avoqado-server/src/middlewares/permisoDeReembolso.middleware.ts": [
+      {
+        "pagina": "dashboard/reembolsos/reembolsar-un-pago",
+        "sourceRef": "5622b2792008559c4ce89fb9d78842dbc432a337"
       }
     ],
     "avoqado-web-dashboard:avoqado-server/src/middlewares/validation.ts": [
@@ -10613,6 +10665,10 @@
         "sourceRef": "17c489b4e9103f1b2b0e61dc96b4d18dd658ca07"
       },
       {
+        "pagina": "dashboard/pedidos-en-linea/vender-paquetes-en-la-tienda-en-linea",
+        "sourceRef": "5622b2792008559c4ce89fb9d78842dbc432a337"
+      },
+      {
         "pagina": "dashboard/plan/cambiar-tarjeta-del-plan",
         "sourceRef": "a46d25076605ab86106ddb206fb5bbe9a5a8cc6a"
       },
@@ -10629,8 +10685,20 @@
         "sourceRef": "6632a3e7b673a803c714bdd4216a71d262522038"
       },
       {
+        "pagina": "dashboard/reembolsos/devolver-paquete-comprado-en-la-tienda",
+        "sourceRef": "5622b2792008559c4ce89fb9d78842dbc432a337"
+      },
+      {
         "pagina": "dashboard/reembolsos/reembolsar-un-pago",
-        "sourceRef": "fc7ad7c84b91b22b4549d21a4786d3f3be045c83"
+        "sourceRef": "5622b2792008559c4ce89fb9d78842dbc432a337"
+      },
+      {
+        "pagina": "dashboard/reembolsos/registrar-devolucion-de-paquete-hecha-por-fuera",
+        "sourceRef": "5622b2792008559c4ce89fb9d78842dbc432a337"
+      },
+      {
+        "pagina": "dashboard/reembolsos/retirar-paquete-devuelto-en-la-terminal",
+        "sourceRef": "5622b2792008559c4ce89fb9d78842dbc432a337"
       },
       {
         "pagina": "dashboard/reportes/comparar-inicio-y-resumen-de-ventas",
@@ -10780,7 +10848,7 @@
     "avoqado-web-dashboard:avoqado-server/src/routes/dashboard/reservation.routes.ts": [
       {
         "pagina": "dashboard/reembolsos/reembolsar-un-pago",
-        "sourceRef": "fc7ad7c84b91b22b4549d21a4786d3f3be045c83"
+        "sourceRef": "5622b2792008559c4ce89fb9d78842dbc432a337"
       },
       {
         "pagina": "dashboard/reservaciones/agregar-a-lista-de-espera",
@@ -10819,6 +10887,36 @@
       {
         "pagina": "dashboard/menu/crear-producto",
         "sourceRef": "fc7ad7c84b91b22b4549d21a4786d3f3be045c83"
+      }
+    ],
+    "avoqado-web-dashboard:avoqado-server/src/services/creditPacks/entregaDelFolio.ts": [
+      {
+        "pagina": "dashboard/pedidos-en-linea/vender-paquetes-en-la-tienda-en-linea",
+        "sourceRef": "5622b2792008559c4ce89fb9d78842dbc432a337"
+      }
+    ],
+    "avoqado-web-dashboard:avoqado-server/src/services/creditPacks/erroresDelPaquete.ts": [
+      {
+        "pagina": "dashboard/reembolsos/devolver-paquete-comprado-en-la-tienda",
+        "sourceRef": "5622b2792008559c4ce89fb9d78842dbc432a337"
+      },
+      {
+        "pagina": "dashboard/reembolsos/registrar-devolucion-de-paquete-hecha-por-fuera",
+        "sourceRef": "5622b2792008559c4ce89fb9d78842dbc432a337"
+      }
+    ],
+    "avoqado-web-dashboard:avoqado-server/src/services/creditPacks/puertaDelPaquete.ts": [
+      {
+        "pagina": "dashboard/reembolsos/devolver-paquete-comprado-en-la-tienda",
+        "sourceRef": "5622b2792008559c4ce89fb9d78842dbc432a337"
+      },
+      {
+        "pagina": "dashboard/reembolsos/registrar-devolucion-de-paquete-hecha-por-fuera",
+        "sourceRef": "5622b2792008559c4ce89fb9d78842dbc432a337"
+      },
+      {
+        "pagina": "dashboard/reembolsos/retirar-paquete-devuelto-en-la-terminal",
+        "sourceRef": "5622b2792008559c4ce89fb9d78842dbc432a337"
       }
     ],
     "avoqado-web-dashboard:avoqado-server/src/services/credits/ilimitado.ts": [
@@ -10984,7 +11082,7 @@
     "avoqado-web-dashboard:avoqado-server/src/services/dashboard/refund.dashboard.service.ts": [
       {
         "pagina": "dashboard/reembolsos/reembolsar-un-pago",
-        "sourceRef": "fc7ad7c84b91b22b4549d21a4786d3f3be045c83"
+        "sourceRef": "5622b2792008559c4ce89fb9d78842dbc432a337"
       }
     ],
     "avoqado-web-dashboard:avoqado-server/src/services/dashboard/reservation.dashboard.service.ts": [
@@ -11184,7 +11282,7 @@
       },
       {
         "pagina": "dashboard/reembolsos/reembolsar-un-pago",
-        "sourceRef": "fc7ad7c84b91b22b4549d21a4786d3f3be045c83"
+        "sourceRef": "5622b2792008559c4ce89fb9d78842dbc432a337"
       }
     ],
     "avoqado-web-dashboard:avoqado-server/src/services/online-ordering/card/merchant.ts": [
@@ -11211,6 +11309,18 @@
         "sourceRef": "17c489b4e9103f1b2b0e61dc96b4d18dd658ca07"
       }
     ],
+    "avoqado-web-dashboard:avoqado-server/src/services/online-ordering/order.service.ts": [
+      {
+        "pagina": "dashboard/pedidos-en-linea/vender-paquetes-en-la-tienda-en-linea",
+        "sourceRef": "5622b2792008559c4ce89fb9d78842dbc432a337"
+      }
+    ],
+    "avoqado-web-dashboard:avoqado-server/src/services/online-ordering/paqueteDeLaTienda.ts": [
+      {
+        "pagina": "dashboard/pedidos-en-linea/vender-paquetes-en-la-tienda-en-linea",
+        "sourceRef": "5622b2792008559c4ce89fb9d78842dbc432a337"
+      }
+    ],
     "avoqado-web-dashboard:avoqado-server/src/services/online-ordering/settings.service.ts": [
       {
         "pagina": "dashboard/pedidos-en-linea/pagar-en-linea-pedidos-que-entran-solos",
@@ -11220,7 +11330,7 @@
     "avoqado-web-dashboard:avoqado-server/src/services/reservation/checkIn.service.ts": [
       {
         "pagina": "dashboard/reembolsos/reembolsar-un-pago",
-        "sourceRef": "fc7ad7c84b91b22b4549d21a4786d3f3be045c83"
+        "sourceRef": "5622b2792008559c4ce89fb9d78842dbc432a337"
       }
     ],
     "avoqado-web-dashboard:avoqado-server/src/services/reservation/citaPagada.service.ts": [
@@ -11238,13 +11348,13 @@
     "avoqado-web-dashboard:avoqado-server/src/services/reservation/createOrderFromReservation.ts": [
       {
         "pagina": "dashboard/reembolsos/reembolsar-un-pago",
-        "sourceRef": "fc7ad7c84b91b22b4549d21a4786d3f3be045c83"
+        "sourceRef": "5622b2792008559c4ce89fb9d78842dbc432a337"
       }
     ],
     "avoqado-web-dashboard:avoqado-server/src/services/reservation/reservationPrepaymentPredicates.ts": [
       {
         "pagina": "dashboard/reembolsos/reembolsar-un-pago",
-        "sourceRef": "fc7ad7c84b91b22b4549d21a4786d3f3be045c83"
+        "sourceRef": "5622b2792008559c4ce89fb9d78842dbc432a337"
       }
     ],
     "avoqado-web-dashboard:avoqado-server/src/services/shared/avisosDeCaja.ts": [
@@ -11288,7 +11398,7 @@
     "avoqado-web-dashboard:avoqado-server/src/services/shared/destinoDelReembolso.ts": [
       {
         "pagina": "dashboard/reembolsos/reembolsar-un-pago",
-        "sourceRef": "fc7ad7c84b91b22b4549d21a4786d3f3be045c83"
+        "sourceRef": "5622b2792008559c4ce89fb9d78842dbc432a337"
       }
     ],
     "avoqado-web-dashboard:avoqado-server/src/services/shared/efectivoSinCorte.ts": [
@@ -11369,6 +11479,12 @@
         "sourceRef": "fc7ad7c84b91b22b4549d21a4786d3f3be045c83"
       }
     ],
+    "avoqado-web-dashboard:avoqado-tpv/app/src/main/java/com/jaac/avoqado_tpv/core/presentation/screens/WelcomeScreen.kt (origin/main d13a442f)": [
+      {
+        "pagina": "dashboard/pedidos-en-linea/vender-paquetes-en-la-tienda-en-linea",
+        "sourceRef": "5622b2792008559c4ce89fb9d78842dbc432a337"
+      }
+    ],
     "avoqado-web-dashboard:avoqado-tpv/app/src/main/java/com/jaac/avoqado_tpv/features/onlineorders/data/VigiaDeFolios.kt": [
       {
         "pagina": "dashboard/pedidos-en-linea/pagar-en-linea-pedidos-que-entran-solos",
@@ -11379,6 +11495,12 @@
       {
         "pagina": "dashboard/pedidos-en-linea/pagar-en-linea-pedidos-que-entran-solos",
         "sourceRef": "f4e3180b42107eeb9e66a62174fa76fa21ffe9ad"
+      }
+    ],
+    "avoqado-web-dashboard:avoqado-tpv/app/src/main/java/com/jaac/avoqado_tpv/features/onlineorders/presentation/PorPagarViewModel.kt (origin/main d13a442f)": [
+      {
+        "pagina": "dashboard/pedidos-en-linea/vender-paquetes-en-la-tienda-en-linea",
+        "sourceRef": "5622b2792008559c4ce89fb9d78842dbc432a337"
       }
     ],
     "avoqado-web-dashboard:src/api.ts": [
@@ -11428,7 +11550,7 @@
       },
       {
         "pagina": "dashboard/reembolsos/reembolsar-un-pago",
-        "sourceRef": "fc7ad7c84b91b22b4549d21a4786d3f3be045c83"
+        "sourceRef": "5622b2792008559c4ce89fb9d78842dbc432a337"
       },
       {
         "pagina": "dashboard/reservaciones/agregar-a-lista-de-espera",
@@ -11476,7 +11598,7 @@
     "avoqado-web-dashboard:src/components/PaymentSourceBadge.tsx": [
       {
         "pagina": "dashboard/reembolsos/reembolsar-un-pago",
-        "sourceRef": "fc7ad7c84b91b22b4549d21a4786d3f3be045c83"
+        "sourceRef": "5622b2792008559c4ce89fb9d78842dbc432a337"
       }
     ],
     "avoqado-web-dashboard:src/components/Sidebar/app-sidebar.tsx": [
@@ -11617,6 +11739,10 @@
         "sourceRef": "fc7ad7c84b91b22b4549d21a4786d3f3be045c83"
       },
       {
+        "pagina": "dashboard/pedidos-en-linea/vender-paquetes-en-la-tienda-en-linea",
+        "sourceRef": "5622b2792008559c4ce89fb9d78842dbc432a337"
+      },
+      {
         "pagina": "dashboard/plan/cambiar-tarjeta-del-plan",
         "sourceRef": "a46d25076605ab86106ddb206fb5bbe9a5a8cc6a"
       },
@@ -11631,6 +11757,22 @@
       {
         "pagina": "dashboard/promociones/crear-o-editar-cupon",
         "sourceRef": "6632a3e7b673a803c714bdd4216a71d262522038"
+      },
+      {
+        "pagina": "dashboard/reembolsos/devolver-paquete-comprado-en-la-tienda",
+        "sourceRef": "5622b2792008559c4ce89fb9d78842dbc432a337"
+      },
+      {
+        "pagina": "dashboard/reembolsos/reembolsar-un-pago",
+        "sourceRef": "5622b2792008559c4ce89fb9d78842dbc432a337"
+      },
+      {
+        "pagina": "dashboard/reembolsos/registrar-devolucion-de-paquete-hecha-por-fuera",
+        "sourceRef": "5622b2792008559c4ce89fb9d78842dbc432a337"
+      },
+      {
+        "pagina": "dashboard/reembolsos/retirar-paquete-devuelto-en-la-terminal",
+        "sourceRef": "5622b2792008559c4ce89fb9d78842dbc432a337"
       },
       {
         "pagina": "dashboard/reportes/comparar-con-otro-periodo",
@@ -11774,7 +11916,7 @@
     "avoqado-web-dashboard:src/dashboard-main.tsx": [
       {
         "pagina": "dashboard/reembolsos/reembolsar-un-pago",
-        "sourceRef": "fc7ad7c84b91b22b4549d21a4786d3f3be045c83"
+        "sourceRef": "5622b2792008559c4ce89fb9d78842dbc432a337"
       }
     ],
     "avoqado-web-dashboard:src/features/master-catalog/errors.ts": [
@@ -11968,7 +12110,7 @@
       },
       {
         "pagina": "dashboard/reembolsos/reembolsar-un-pago",
-        "sourceRef": "fc7ad7c84b91b22b4549d21a4786d3f3be045c83"
+        "sourceRef": "5622b2792008559c4ce89fb9d78842dbc432a337"
       },
       {
         "pagina": "dashboard/reportes/comparar-inicio-y-resumen-de-ventas",
@@ -11995,6 +12137,14 @@
       {
         "pagina": "dashboard/menu/crear-o-editar-servicio",
         "sourceRef": "60803518a3a0d48109f2ad624bd000a47541a185"
+      },
+      {
+        "pagina": "dashboard/pedidos-en-linea/vender-paquetes-en-la-tienda-en-linea",
+        "sourceRef": "5622b2792008559c4ce89fb9d78842dbc432a337"
+      },
+      {
+        "pagina": "dashboard/reembolsos/devolver-paquete-comprado-en-la-tienda",
+        "sourceRef": "5622b2792008559c4ce89fb9d78842dbc432a337"
       }
     ],
     "avoqado-web-dashboard:src/locales/es/customers.json": [
@@ -12131,6 +12281,10 @@
       {
         "pagina": "dashboard/menu/crear-producto",
         "sourceRef": "fc7ad7c84b91b22b4549d21a4786d3f3be045c83"
+      },
+      {
+        "pagina": "dashboard/pedidos-en-linea/vender-paquetes-en-la-tienda-en-linea",
+        "sourceRef": "5622b2792008559c4ce89fb9d78842dbc432a337"
       }
     ],
     "avoqado-web-dashboard:src/locales/es/onlineOrdering.json": [
@@ -12141,9 +12295,25 @@
       {
         "pagina": "dashboard/pedidos-en-linea/pagar-en-linea-pedidos-que-entran-solos",
         "sourceRef": "f4e3180b42107eeb9e66a62174fa76fa21ffe9ad"
+      },
+      {
+        "pagina": "dashboard/pedidos-en-linea/vender-paquetes-en-la-tienda-en-linea",
+        "sourceRef": "5622b2792008559c4ce89fb9d78842dbc432a337"
       }
     ],
     "avoqado-web-dashboard:src/locales/es/orders.json": [
+      {
+        "pagina": "dashboard/reembolsos/devolver-paquete-comprado-en-la-tienda",
+        "sourceRef": "5622b2792008559c4ce89fb9d78842dbc432a337"
+      },
+      {
+        "pagina": "dashboard/reembolsos/registrar-devolucion-de-paquete-hecha-por-fuera",
+        "sourceRef": "5622b2792008559c4ce89fb9d78842dbc432a337"
+      },
+      {
+        "pagina": "dashboard/reembolsos/retirar-paquete-devuelto-en-la-terminal",
+        "sourceRef": "5622b2792008559c4ce89fb9d78842dbc432a337"
+      },
       {
         "pagina": "dashboard/reportes/dia-de-negocio",
         "sourceRef": "fc7ad7c84b91b22b4549d21a4786d3f3be045c83"
@@ -12164,7 +12334,7 @@
       },
       {
         "pagina": "dashboard/reembolsos/reembolsar-un-pago",
-        "sourceRef": "fc7ad7c84b91b22b4549d21a4786d3f3be045c83"
+        "sourceRef": "5622b2792008559c4ce89fb9d78842dbc432a337"
       },
       {
         "pagina": "dashboard/reportes/dia-de-negocio",
@@ -12285,6 +12455,10 @@
         "sourceRef": "d0a5b477285a60b0a7ff248486f82a340bce8fa4"
       },
       {
+        "pagina": "dashboard/pedidos-en-linea/vender-paquetes-en-la-tienda-en-linea",
+        "sourceRef": "5622b2792008559c4ce89fb9d78842dbc432a337"
+      },
+      {
         "pagina": "dashboard/plan/cambiar-tarjeta-del-plan",
         "sourceRef": "a46d25076605ab86106ddb206fb5bbe9a5a8cc6a"
       },
@@ -12295,6 +12469,22 @@
       {
         "pagina": "dashboard/plan/contratar-un-plan",
         "sourceRef": "1fe15c5cd61ffe8386b239114ea6c8eb6f5e006a"
+      },
+      {
+        "pagina": "dashboard/reembolsos/devolver-paquete-comprado-en-la-tienda",
+        "sourceRef": "5622b2792008559c4ce89fb9d78842dbc432a337"
+      },
+      {
+        "pagina": "dashboard/reembolsos/reembolsar-un-pago",
+        "sourceRef": "5622b2792008559c4ce89fb9d78842dbc432a337"
+      },
+      {
+        "pagina": "dashboard/reembolsos/registrar-devolucion-de-paquete-hecha-por-fuera",
+        "sourceRef": "5622b2792008559c4ce89fb9d78842dbc432a337"
+      },
+      {
+        "pagina": "dashboard/reembolsos/retirar-paquete-devuelto-en-la-terminal",
+        "sourceRef": "5622b2792008559c4ce89fb9d78842dbc432a337"
       }
     ],
     "avoqado-web-dashboard:src/locales/es/shifts.json": [
@@ -12437,6 +12627,10 @@
         "sourceRef": "f4e3180b42107eeb9e66a62174fa76fa21ffe9ad"
       },
       {
+        "pagina": "dashboard/pedidos-en-linea/vender-paquetes-en-la-tienda-en-linea",
+        "sourceRef": "5622b2792008559c4ce89fb9d78842dbc432a337"
+      },
+      {
         "pagina": "dashboard/plan/cambiar-tarjeta-del-plan",
         "sourceRef": "a46d25076605ab86106ddb206fb5bbe9a5a8cc6a"
       },
@@ -12453,8 +12647,16 @@
         "sourceRef": "6632a3e7b673a803c714bdd4216a71d262522038"
       },
       {
+        "pagina": "dashboard/reembolsos/devolver-paquete-comprado-en-la-tienda",
+        "sourceRef": "5622b2792008559c4ce89fb9d78842dbc432a337"
+      },
+      {
         "pagina": "dashboard/reembolsos/reembolsar-un-pago",
-        "sourceRef": "fc7ad7c84b91b22b4549d21a4786d3f3be045c83"
+        "sourceRef": "5622b2792008559c4ce89fb9d78842dbc432a337"
+      },
+      {
+        "pagina": "dashboard/reembolsos/retirar-paquete-devuelto-en-la-terminal",
+        "sourceRef": "5622b2792008559c4ce89fb9d78842dbc432a337"
       },
       {
         "pagina": "dashboard/reportes/comparar-con-otro-periodo",
@@ -12671,18 +12873,32 @@
       {
         "pagina": "dashboard/menu/crear-o-editar-paquete-de-creditos",
         "sourceRef": "60803518a3a0d48109f2ad624bd000a47541a185"
+      },
+      {
+        "pagina": "dashboard/reembolsos/devolver-paquete-comprado-en-la-tienda",
+        "sourceRef": "5622b2792008559c4ce89fb9d78842dbc432a337"
       }
     ],
     "avoqado-web-dashboard:src/pages/CreditPacks/CreditPacks.tsx": [
       {
         "pagina": "dashboard/menu/crear-o-editar-paquete-de-creditos",
         "sourceRef": "60803518a3a0d48109f2ad624bd000a47541a185"
+      },
+      {
+        "pagina": "dashboard/pedidos-en-linea/vender-paquetes-en-la-tienda-en-linea",
+        "sourceRef": "5622b2792008559c4ce89fb9d78842dbc432a337"
       }
     ],
     "avoqado-web-dashboard:src/pages/CreditPacks/PaquetesQueDejanDeVenderse.tsx": [
       {
         "pagina": "dashboard/menu/crear-o-editar-servicio",
         "sourceRef": "60803518a3a0d48109f2ad624bd000a47541a185"
+      }
+    ],
+    "avoqado-web-dashboard:src/pages/CreditPacks/PurchaseOrigin.tsx": [
+      {
+        "pagina": "dashboard/reembolsos/devolver-paquete-comprado-en-la-tienda",
+        "sourceRef": "5622b2792008559c4ce89fb9d78842dbc432a337"
       }
     ],
     "avoqado-web-dashboard:src/pages/Customers/CustomerDetail.tsx": [
@@ -12766,7 +12982,7 @@
     "avoqado-web-dashboard:src/pages/GiftCards/giftCardText.ts": [
       {
         "pagina": "dashboard/reembolsos/reembolsar-un-pago",
-        "sourceRef": "fc7ad7c84b91b22b4549d21a4786d3f3be045c83"
+        "sourceRef": "5622b2792008559c4ce89fb9d78842dbc432a337"
       },
       {
         "pagina": "dashboard/tarjetas-de-regalo/ajustar-bloquear-o-reponer-tarjeta-de-regalo",
@@ -13095,6 +13311,10 @@
       {
         "pagina": "dashboard/menu/crear-producto",
         "sourceRef": "fc7ad7c84b91b22b4549d21a4786d3f3be045c83"
+      },
+      {
+        "pagina": "dashboard/pedidos-en-linea/vender-paquetes-en-la-tienda-en-linea",
+        "sourceRef": "5622b2792008559c4ce89fb9d78842dbc432a337"
       }
     ],
     "avoqado-web-dashboard:src/pages/Menu/Products/components/GroupParentForm.tsx": [
@@ -13123,12 +13343,20 @@
       {
         "pagina": "dashboard/inventario/por-que-una-receta-no-descuenta",
         "sourceRef": "1fe15c5cd61ffe8386b239114ea6c8eb6f5e006a"
+      },
+      {
+        "pagina": "dashboard/pedidos-en-linea/vender-paquetes-en-la-tienda-en-linea",
+        "sourceRef": "5622b2792008559c4ce89fb9d78842dbc432a337"
       }
     ],
     "avoqado-web-dashboard:src/pages/Menu/Services/ServiceFormDialog.tsx": [
       {
         "pagina": "dashboard/menu/crear-o-editar-servicio",
         "sourceRef": "60803518a3a0d48109f2ad624bd000a47541a185"
+      },
+      {
+        "pagina": "dashboard/pedidos-en-linea/vender-paquetes-en-la-tienda-en-linea",
+        "sourceRef": "5622b2792008559c4ce89fb9d78842dbc432a337"
       }
     ],
     "avoqado-web-dashboard:src/pages/Menu/Services/ServiceTypeSelectorDialog.tsx": [
@@ -13147,6 +13375,10 @@
       {
         "pagina": "dashboard/pedidos-en-linea/pagar-en-linea-pedidos-que-entran-solos",
         "sourceRef": "f4e3180b42107eeb9e66a62174fa76fa21ffe9ad"
+      },
+      {
+        "pagina": "dashboard/pedidos-en-linea/vender-paquetes-en-la-tienda-en-linea",
+        "sourceRef": "5622b2792008559c4ce89fb9d78842dbc432a337"
       }
     ],
     "avoqado-web-dashboard:src/pages/OnlineOrdering/components/CardRefundSheet.tsx": [
@@ -13191,6 +13423,24 @@
         "sourceRef": "fc7ad7c84b91b22b4549d21a4786d3f3be045c83"
       }
     ],
+    "avoqado-web-dashboard:src/pages/Order/components/PackCaseBanner.tsx": [
+      {
+        "pagina": "dashboard/reembolsos/retirar-paquete-devuelto-en-la-terminal",
+        "sourceRef": "5622b2792008559c4ce89fb9d78842dbc432a337"
+      }
+    ],
+    "avoqado-web-dashboard:src/pages/Order/components/PackRefundSheet.tsx": [
+      {
+        "pagina": "dashboard/reembolsos/devolver-paquete-comprado-en-la-tienda",
+        "sourceRef": "5622b2792008559c4ce89fb9d78842dbc432a337"
+      }
+    ],
+    "avoqado-web-dashboard:src/pages/Order/components/sections/ItemsSection.tsx": [
+      {
+        "pagina": "dashboard/reembolsos/devolver-paquete-comprado-en-la-tienda",
+        "sourceRef": "5622b2792008559c4ce89fb9d78842dbc432a337"
+      }
+    ],
     "avoqado-web-dashboard:src/pages/Payment/AutofacturaPanel.tsx": [
       {
         "pagina": "dashboard/facturas/autofactura-con-qr-sin-terminal",
@@ -13200,7 +13450,7 @@
     "avoqado-web-dashboard:src/pages/Payment/IssueRefundSheet.tsx": [
       {
         "pagina": "dashboard/reembolsos/reembolsar-un-pago",
-        "sourceRef": "fc7ad7c84b91b22b4549d21a4786d3f3be045c83"
+        "sourceRef": "5622b2792008559c4ce89fb9d78842dbc432a337"
       },
       {
         "pagina": "dashboard/tarjetas-de-regalo/cancelar-venta-de-tarjetas-de-regalo",
@@ -13213,8 +13463,12 @@
         "sourceRef": "17c489b4e9103f1b2b0e61dc96b4d18dd658ca07"
       },
       {
+        "pagina": "dashboard/reembolsos/devolver-paquete-comprado-en-la-tienda",
+        "sourceRef": "5622b2792008559c4ce89fb9d78842dbc432a337"
+      },
+      {
         "pagina": "dashboard/reembolsos/reembolsar-un-pago",
-        "sourceRef": "fc7ad7c84b91b22b4549d21a4786d3f3be045c83"
+        "sourceRef": "5622b2792008559c4ce89fb9d78842dbc432a337"
       },
       {
         "pagina": "dashboard/tarjetas-de-regalo/cancelar-venta-de-tarjetas-de-regalo",
@@ -13232,7 +13486,7 @@
       },
       {
         "pagina": "dashboard/reembolsos/reembolsar-un-pago",
-        "sourceRef": "fc7ad7c84b91b22b4549d21a4786d3f3be045c83"
+        "sourceRef": "5622b2792008559c4ce89fb9d78842dbc432a337"
       },
       {
         "pagina": "dashboard/reportes/dia-de-negocio",
@@ -13242,7 +13496,7 @@
     "avoqado-web-dashboard:src/pages/Payment/etiquetaDeMetodo.ts": [
       {
         "pagina": "dashboard/reembolsos/reembolsar-un-pago",
-        "sourceRef": "fc7ad7c84b91b22b4549d21a4786d3f3be045c83"
+        "sourceRef": "5622b2792008559c4ce89fb9d78842dbc432a337"
       }
     ],
     "avoqado-web-dashboard:src/pages/PaymentLinks/CreatePaymentLinkDialog.tsx": [
@@ -13386,7 +13640,7 @@
     "avoqado-web-dashboard:src/pages/Reservations/ReservationDetail.tsx": [
       {
         "pagina": "dashboard/reembolsos/reembolsar-un-pago",
-        "sourceRef": "fc7ad7c84b91b22b4549d21a4786d3f3be045c83"
+        "sourceRef": "5622b2792008559c4ce89fb9d78842dbc432a337"
       },
       {
         "pagina": "dashboard/reservaciones/cambiar-reserva-de-clase",
@@ -13871,6 +14125,18 @@
       {
         "pagina": "dashboard/promociones/crear-o-editar-cupon",
         "sourceRef": "6632a3e7b673a803c714bdd4216a71d262522038"
+      },
+      {
+        "pagina": "dashboard/reembolsos/devolver-paquete-comprado-en-la-tienda",
+        "sourceRef": "5622b2792008559c4ce89fb9d78842dbc432a337"
+      },
+      {
+        "pagina": "dashboard/reembolsos/registrar-devolucion-de-paquete-hecha-por-fuera",
+        "sourceRef": "5622b2792008559c4ce89fb9d78842dbc432a337"
+      },
+      {
+        "pagina": "dashboard/reembolsos/retirar-paquete-devuelto-en-la-terminal",
+        "sourceRef": "5622b2792008559c4ce89fb9d78842dbc432a337"
       },
       {
         "pagina": "dashboard/reportes/comparar-inicio-y-resumen-de-ventas",
