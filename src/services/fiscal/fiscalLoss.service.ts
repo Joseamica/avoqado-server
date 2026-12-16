@@ -58,7 +58,7 @@ export async function setFiscalLoss(
   if (pending < 0) throw new BadRequestError('El saldo de pérdidas no puede ser negativo.')
 
   const scope = await resolveScopeOrNull(venueId)
-  if (!scope) throw new BadRequestError('El local no tiene RFC/emisor configurado.')
+  if (!scope) throw new BadRequestError('La sucursal no tiene RFC/emisor configurado.')
 
   const row = await prisma.fiscalLossCarryforward.upsert({
     where: { organizationId_rfc: { organizationId: scope.organizationId, rfc: scope.rfc } },

@@ -44,7 +44,7 @@ export async function createTestPaymentLink(input: CreateTestPaymentLinkInput): 
     include: { provider: { select: { code: true } } },
   })
   if (!merchant) {
-    throw new Error(`No hay un canal ${input.providerCode} conectado para este venue`)
+    throw new Error(`No hay un canal ${input.providerCode} conectado para esta sucursal`)
   }
 
   const link = (await createPaymentLinkInDashboard(

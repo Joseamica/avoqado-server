@@ -133,7 +133,7 @@ const emptyResult = (period: string, scope: { organizationId: string; rfc: strin
   incompletoPorFaltaDeGastos: true,
   rfcSpansMultipleOrgs: false,
   zeroActivity: true,
-  diot: { disponible: false, motivo: 'Configura la facturación (CFDI) del local para ver la DIOT.' },
+  diot: { disponible: false, motivo: 'Configura la facturación (CFDI) de la sucursal para ver la DIOT.' },
 })
 
 /**
@@ -216,10 +216,7 @@ export async function getIvaCashflow(venueId: string, period: string): Promise<I
     _sum: { taxCents: true },
     _count: { _all: true },
   })
-  const ivaAmparadoPorCfdiCents = cfdiPorTipo.reduce(
-    (s, g) => s + (g.type === CfdiType.EGRESO ? -1 : 1) * (g._sum.taxCents ?? 0),
-    0,
-  )
+  const ivaAmparadoPorCfdiCents = cfdiPorTipo.reduce((s, g) => s + (g.type === CfdiType.EGRESO ? -1 : 1) * (g._sum.taxCents ?? 0), 0)
   const cfdiCount = cfdiPorTipo.reduce((s, g) => s + g._count._all, 0)
 
   // Lado entradas (Fase 2): IVA acreditable pagado real del periodo (Buzón de CFDIs).

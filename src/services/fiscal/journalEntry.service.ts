@@ -69,7 +69,7 @@ const DATE_RE = /^\d{4}-\d{2}-\d{2}$/
 async function requireScope(venueId: string): Promise<CatalogScope> {
   const scope = await resolveScopeOrNull(venueId)
   if (!scope) {
-    throw new BadRequestError('Este local aún no tiene un RFC/emisor fiscal configurado. Configura la facturación (CFDI) primero.')
+    throw new BadRequestError('Esta sucursal aún no tiene un RFC/emisor fiscal configurado. Configura la facturación (CFDI) primero.')
   }
   return scope
 }

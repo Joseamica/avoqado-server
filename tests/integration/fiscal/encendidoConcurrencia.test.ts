@@ -568,7 +568,7 @@ describe('encendido del IVA por producto contra los demás caminos que bloquean 
       await esperarBloqueadosPor(pidEncender) // la emisión se formó DETRÁS del encendido (cola justa), no detrás del tapón
       const r = await encender
       expect(r).toEqual({ e: expect.objectContaining({ statusCode: 409, code: 'IVA_ENCENDIDO_OCUPADO' }) })
-      expect((r as { e: Error }).e.message).toBe('Hay facturas o ventas en proceso en tu organización; vuelve a intentar en un momento.')
+      expect((r as { e: Error }).e.message).toBe('Hay facturas o ventas en proceso en tu negocio; vuelve a intentar en un momento.')
       expect(msEncendido).toBeGreaterThanOrEqual(4_500)
       expect(msEncendido).toBeLessThan(9_000)
       // La emisión termina con el tapón TODAVÍA retenido: ya no espera al encendido.

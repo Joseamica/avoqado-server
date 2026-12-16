@@ -25,7 +25,7 @@ import { noEsElReciboFinal } from '../../middlewares/simCustodyIdempotency.middl
 function resolveVenueId(req: Request): string {
   const venueId = req.params.venueId
   if (!venueId) {
-    throw new BadRequestError('Venue ID requerido en la ruta')
+    throw new BadRequestError('Falta el ID de la sucursal en la ruta')
   }
   return venueId
 }

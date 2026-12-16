@@ -39,8 +39,8 @@ export function rejectForeignVenueInQuery(req: Request, res: Response, next: Nex
   return res.status(400).json({
     error: 'Bad Request',
     message:
-      'Este reporte no acepta ?venueId=: indica el venue en la ruta (/venues/:venueId/…) o en el header x-venue-id. ' +
-      'Sin eso se usa el venue de tu sesión.',
+      'Este reporte no acepta ?venueId=: indica la sucursal en la ruta (/venues/:venueId/…) o en el header x-venue-id. ' +
+      'Sin eso se usa la sucursal de tu sesión.',
   })
 }
 router.use(rejectForeignVenueInQuery)

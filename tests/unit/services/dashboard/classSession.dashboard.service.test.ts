@@ -1373,11 +1373,7 @@ describe('ClassSession Dashboard Service', () => {
       const [textosH, ...valoresH] = historial!
       expect((textosH as string[]).join('?')).toMatch(/UPDATE "Reservation"[\s\S]*"statusLog"/)
       expect(valoresH).toEqual(
-        expect.arrayContaining([
-          STAFF_ID,
-          'Sesión cancelada por el establecimiento',
-          expect.objectContaining({ values: ['res-a', 'res-b'] }),
-        ]),
+        expect.arrayContaining([STAFF_ID, 'Sesión cancelada por el negocio', expect.objectContaining({ values: ['res-a', 'res-b'] })]),
       )
       // Codex r14 #3: el panel espera 35 s. La transacción, con su espera por conexión, termina (o se deshace) antes: nunca se guarda
       // después de que RECEPCIÓN ya releyó la clase.

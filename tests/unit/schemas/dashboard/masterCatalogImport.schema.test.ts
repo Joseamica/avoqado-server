@@ -81,7 +81,7 @@ describe('master catalog import dashboard request schemas', () => {
     if (!result.success) {
       expect(result.error.issues.map(issue => issue.message)).toEqual(
         expect.arrayContaining([
-          'La organización es requerida.',
+          'El negocio es requerido.',
           'El batch de importación es requerido.',
           'El token de preview es requerido.',
           'Debes confirmar explícitamente la importación.',

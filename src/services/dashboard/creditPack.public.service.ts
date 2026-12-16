@@ -28,6 +28,7 @@ import { UNLIMITED_LATE_CANCEL_MARK, renglonesVivos, vigenciaAlEntregar } from '
 import { DEFAULT_TIMEZONE } from '@/utils/datetime'
 import { LUGAR_DEL_PASE } from '@/services/credits/ilimitado'
 import { llegaAlHorario, veredictoDelSaldo } from '@/services/credits/veredictoDelSaldo'
+import { PAQUETE_VENDIBLE_EN_LINEA } from '@/services/credits/paqueteVendible'
 import { assertVenueSalesEnabled } from '@/services/venueSalesGuard'
 
 const stripe = new Stripe(process.env.STRIPE_SECRET_KEY || '')
@@ -76,7 +77,7 @@ export async function getAvailablePacks(venueId: string, productId?: string, res
   const leidos = await prisma.$transaction(
     tx =>
       tx.creditPack.findMany({
-        where: { venueId, active: true },
+        where: { venueId, active: true, ...PAQUETE_VENDIBLE_EN_LINEA },
         include: {
           items: {
             include: {
@@ -268,8 +269,9 @@ export async function createCheckoutSession(
     etiqueta: 'createCheckoutSession',
   })
 
+  // hz:3a184f5b:D5: un paquete con una clase que no acepta paquetes no se cobra (la clienta no podría usarlo).
   const pack = await prisma.creditPack.findFirst({
-    where: { id: packId, venueId, active: true },
+    where: { id: packId, venueId, active: true, ...PAQUETE_VENDIBLE_EN_LINEA },
   })
 
   if (!pack) {
