@@ -1,12 +1,12 @@
 ---
-title: Cambiar o quitar artículos del carrito en el POS Android
-description: Cambia la cantidad o la nota de un artículo del carrito, quítalo o vacía el carrito antes de cobrar en el POS Android.
+title: Cambiar o quitar productos del carrito en el POS Android
+description: Cambia la cantidad o la nota de un producto del carrito, quítalo o vacía el carrito antes de cobrar en el POS Android.
 product: android
 category: ordenes
 task: cambiar-o-quitar-articulos-del-carrito
 requiredPermissions: []
 sourceRepo: avoqado-android
-sourceRef: b0243e9a0b15204991e59d5b6e55528a9628e128
+sourceRef: 276b0b523210fe37c2e6826390cc6693dc5b0cb4
 keywords:
   - cambiar cantidad
   - quitar producto del carrito
@@ -34,21 +34,21 @@ keywords:
 
 ## Antes de empezar
 
-En *Cobrar*, con artículos en el carrito. En el teléfono, toca antes *Ver carrito*.
+En *Cobrar*, con productos en el carrito. En el teléfono, toca antes *Ver carrito*.
 
 ## Pasos
 
-1. Toca el artículo en el carrito.
+1. Toca el producto en el carrito.
 2. Cambia la *Cantidad* con − y +.
-3. Para una indicación (sin cebolla, para llevar), toca *Nota del artículo*, escríbela y toca *Guardar nota*.
+3. Para una indicación (sin cebolla, para llevar), toca *Nota del producto* (en versiones anteriores, *Nota del artículo*), escríbela y toca *Guardar nota*.
 4. Para quitarlo, toca *Quitar producto* (en versiones anteriores, *Eliminar artículo*), o desliza su renglón hacia la izquierda.
 5. Para quitar todo, toca el botón de tres puntos (*Mas opciones*) arriba del carrito, luego *Vaciar carrito* y *Vaciar*.
 
 ## Problemas frecuentes
 
-- Un artículo de una promoción no se abre: deslízalo hacia la izquierda y toca *Quitar combo* para quitar el combo completo.
+- Un producto de una promoción no se abre: deslízalo hacia la izquierda y toca *Quitar combo* para quitar el combo completo.
 - Un producto que llegó con un vale (con candado) no se abre: para quitarlo, deslízalo hacia la izquierda. Si el vale trae más productos sale «Quitar el vale completo»: quitar uno quita todo el vale. Toca *Quitar vale* para quitarlo, o cierra la ventana para dejarlo; si el cliente sí se lleva alguno, agrégalo a mano. Lo mismo pasa en *Atajos* › *Cancelar productos* si marcas sólo una parte de un vale. Un vale de un solo producto se quita sin preguntar. El vale quitado sigue sin cobrar: puedes volver a escanearlo. Esta ventana existe desde la versión 2.25.62; en una versión anterior, deslizar un producto del vale quita el vale completo sin preguntar (actualiza la app para tener el aviso).
-- En un artículo vendido por peso no sale *Cantidad*: quítalo y vuelve a pesarlo.
+- En un producto vendido por peso no sale *Cantidad*: quítalo y vuelve a pesarlo.
 - Si aparece «No se puede vaciar», la venta de vales ya tiene un abono: cobra su saldo pendiente para terminarla.
 - Si aparece «El descuento «…» tiene tope de usos y no se puede poner en un vale: emite el vale sin ese descuento.» o «…no se puede usar en una venta con vales: quítalo de ese producto para cobrar.», quita del carrito el producto que lleva ese descuento y agrégalo otra vez sin él: un descuento con tope de usos no entra en una venta con vales.
 - Una venta con vales se cobra aunque un producto marque 0 o menos en inventario: el inventario queda en negativo, como en cualquier venta. Pide a un encargado que registre la entrada cuando llegue la mercancía.

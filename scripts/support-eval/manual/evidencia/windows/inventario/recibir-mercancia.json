@@ -1,8 +1,8 @@
 {
   "pagina": "windows/inventario/recibir-mercancia",
   "sourceRepo": "avoqado-android",
-  "sourceRef": "d376c01201591a46cd6102ebedbfd6bf5dff2f17",
-  "version": "sin publicar; sale en 2.25.78 o después",
+  "sourceRef": "276b0b523210fe37c2e6826390cc6693dc5b0cb4",
+  "version": "rama fix/a08efaeb-d7-ticket-producto (sin publicar): textos de la fase 3c de «un mismo nombre» (hz:a08efaeb:D7)",
   "pasos": [
     {
       "paso": 1,
@@ -13,7 +13,7 @@
     {
       "paso": 1,
       "archivo": "app/src/main/java/com/avoqado/pos/inventory/presentation/InventoryViewModel.kt",
-      "linea": 79,
+      "linea": 81,
       "cita": "PURCHASE_ORDERS(\"Órdenes de compra\"),"
     },
     {
@@ -67,7 +67,7 @@
     {
       "paso": 5,
       "archivo": "app/src/main/java/com/avoqado/pos/inventory/presentation/InventoryViewModel.kt",
-      "linea": 603,
+      "linea": 638,
       "cita": "_avisoDeExito.value = AvisoDeExito(\"¡Stock recibido!\", proveedor?.takeIf { it.isNotBlank() })"
     },
     {

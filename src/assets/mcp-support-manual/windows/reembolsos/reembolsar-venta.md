@@ -1,6 +1,6 @@
 ---
 title: Reembolsar una venta en el POS Windows
-description: Reembolsa una venta cobrada desde Ventas en el POS Windows, por artículos o por importe.
+description: Reembolsa una venta cobrada desde Ventas en el POS Windows, por productos o por importe.
 product: windows
 category: reembolsos
 task: reembolsar-venta
@@ -9,7 +9,7 @@ requiredPermissions:
 money: true
 versionMin: 2.25.32
 sourceRepo: avoqado-android
-sourceRef: b0243e9a0b15204991e59d5b6e55528a9628e128
+sourceRef: 276b0b523210fe37c2e6826390cc6693dc5b0cb4
 deviceTested: 2026-11-18
 keywords:
   - reembolso
@@ -28,8 +28,8 @@ keywords:
 ## Pasos
 
 1. En *Ventas*, toca la venta y luego *Emitir reembolso*.
-2. Elige *Reembolsar artículos* y marca los artículos (si un artículo tiene varias piezas, se marcan todas; ajústalas con *Menos* y *Más*), o *Reembolsos por importe* y escribe el importe.
-3. Si sale *Reabastecer existencias*, marca sólo los artículos que sí regresaron al inventario.
+2. Elige *Reembolsar productos* (antes *Reembolsar artículos*) y marca los productos (si uno tiene varias piezas, se marcan todas; ajústalas con *Menos* y *Más*), o *Reembolsos por importe* y escribe el importe.
+3. Si sale *Reabastecer existencias*, marca sólo los productos que sí regresaron al inventario.
 4. Si sale *Incluir propina en el reembolso*, revísala: marcada, también se devuelve propina, y puede venir ya marcada. En *Motivo del reembolso*, elige el motivo.
 5. Si sale *Reembolsar con* (en versiones anteriores, *Devolver con*), elige cómo devuelves el dinero. Si dice *Este cobro fue con tarjeta*, toca *Abrir en la terminal* y que ahí confirmen el reembolso con la tarjeta.
 6. Si no, toca *Reembolsar* con el importe.
