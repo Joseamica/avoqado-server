@@ -182,7 +182,8 @@ const HELP_HOME = 'https://avoqado.io/help'
 // La lista de una rama de antes de hz:96265c93:D6 trae además approvedBy/At/Hash: zod los ignora.
 const manifestSchema = z.object({
   version: z.literal(1),
-  retired: z.record(z.string(), z.string()).default({}),
+  // Sólo cuenta el id: un motivo mal escrito no puede dejar al bot sin ninguna guía.
+  retired: z.record(z.string(), z.unknown()).default({}),
   guides: z.record(z.string(), z.unknown()),
 })
 export type Manifest = z.infer<typeof manifestSchema>

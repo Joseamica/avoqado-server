@@ -495,6 +495,13 @@ describe('internal manual pages (decision 6)', () => {
     expect(load().map(g => g.id)).toEqual(all.filter(id => id !== ONE))
   })
 
+  it('a retired guide with a broken reason only leaves itself out, not the whole library (Codex D6 r2 #2)', () => {
+    const manifest = generate()
+    const all = load().map(g => g.id)
+    fs.writeFileSync(manifestFile, JSON.stringify({ ...manifest, retired: { [ONE]: null } }))
+    expect(load().map(g => g.id)).toEqual(all.filter(id => id !== ONE))
+  })
+
   it('a list of the old format, with its signature header, still loads (a branch from before)', () => {
     const manifest = generate()
     const all = load().map(g => g.id)
