@@ -86,12 +86,12 @@
     {
       "permiso": "inventory:update",
       "archivo": "avoqado-server/src/routes/mobile.routes.ts",
-      "linea": 4314
+      "linea": 4322
     },
     {
       "permiso": "inventory:update",
       "archivo": "avoqado-server/src/routes/mobile.routes.ts",
-      "linea": 4325
+      "linea": 4333
     }
   ],
   "plan": [
