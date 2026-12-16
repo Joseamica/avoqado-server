@@ -215,11 +215,17 @@ export async function comisionarPorRenglon(
         )
 
   // Qué renglones pagó cada cobro lo dice su reparto, nunca `splitType` (una cuenta mezcla formas de dividir y el efectivo lo reescribe) ni el
-  // `amount` de ese reparto, que es el precio lleno. Sin tope: truncar cambiaría dinero, y son los de UNA cuenta.
+  // `amount` de ese reparto, que es el precio lleno. El tope son todos los pares posibles de ESTA cuenta: no trunca nunca.
   const porProducto = todosGuardaron
     ? await db.paymentAllocation.findMany({
-        where: { orderId: payment.orderId, paymentId: { in: [payment.id, ...cobros.map(o => o.id)] }, orderItemId: { not: null } },
+        where: {
+          orderId: payment.orderId,
+          paymentId: { in: [payment.id, ...cobros.map(o => o.id)] },
+          orderItemId: { in: [...piezas.keys()] },
+        },
         select: { paymentId: true, orderItemId: true },
+        distinct: ['paymentId', 'orderItemId'],
+        take: (cobros.length + 1) * piezas.size,
       })
     : []
   /** Los renglones que pagó ESTE cobro. Vacío = no dijo cuáles. */
@@ -381,11 +387,12 @@ export async function comisionarPorRenglon(
   })
   // Trae algo de un esquema si puso dinero en un renglón suyo, si se lo comisiona o si lleva uno regalado ($0). Va por el dinero y no sólo por la base:
   // al que termina de pagar un postre puede no quedarle base (Codex r1 #1). El de sólo propina es de toda la cuenta: basta que ella lo tenga. Y lo
-  // regalado lo trae cualquier cobro de la cuenta: medirlo por el dinero que puso le quitaba su comisión a un abono de centavos (r3 #2).
-  // Un artículo que ya regresó entero no lo trae nadie.
+  // regalado lo trae cualquier cobro de la cuenta: medirlo por el dinero que puso le quitaba su comisión a un abono de centavos (r3 #2). Salvo uno
+  // «Por producto», que dice qué pagó: la propina del café no paga el postre de cortesía. Un artículo que ya regresó entero no lo trae nadie.
+  const loRegalado = (id: string) => !precios.get(id) && (losSuyos.size === 0 || losSuyos.has(id))
   const trae = (renglones: Record<string, Parte>) =>
     Object.entries(renglones).some(
-      ([id, [base]]) => sigue(id).gt(0) && (base > 0 || (puso.get(id) ?? 0) > 0 || !precios.get(id) || enLaOrden.cobro.isZero()),
+      ([id, [base]]) => sigue(id).gt(0) && (base > 0 || (puso.get(id) ?? 0) > 0 || loRegalado(id) || enLaOrden.cobro.isZero()),
     )
   return new Map(
     partes.flatMap(({ configId, renglones }) =>

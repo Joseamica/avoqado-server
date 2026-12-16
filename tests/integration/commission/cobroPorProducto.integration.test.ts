@@ -430,6 +430,21 @@ describe('D5 · la comisión sigue a los productos que pagó cada cobro (hz:b315
     expect(await bases(p1)).toEqual(['100.00', null, null])
   })
 
+  it('🔴 la propina de quien pagó sólo el café no paga el «Monto fijo» de un postre de cortesía (Codex código r1 #2)', async () => {
+    await mundoDeTres('d5-propina-cortesia', { calcType: 'FIXED', includeTips: true }, [10, 10, 10])
+    const o = await orden(m, {
+      subtotal: 100,
+      renglones: [
+        { categoryId: cafe, precio: 100 },
+        { categoryId: postre, precio: 50, cortesia: true },
+      ],
+    })
+    const [elCafe] = await idsDe(o)
+    const pago = await porProducto(o, 100, [elCafe], { propina: 20 })
+    expect(await bases(pago)).toEqual(['120.00', null, null])
+    expect(await quedaPorEsquema(o)).toEqual(['10.00', '0.00', '0.00'])
+  })
+
   it('un cobro rechazado no cuenta sus productos, y el mismo cobro planeado dos veces comisiona una', async () => {
     await mundoDeTres('d5-rechazado')
     const orderId = await orden(m, TRES_DE_90())
