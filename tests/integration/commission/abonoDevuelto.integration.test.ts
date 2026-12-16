@@ -372,3 +372,35 @@ describe('D3 · lo que no vuelve a deberse no cambia', () => {
     expect(await queda(orderId, m.configId, delPostre)).toEqual(['6.00', '4.00'])
   })
 })
+
+describe('con la propina en la comisión (hz:97eaf58b:D1)', () => {
+  it.each([
+    ['10 % de lo suyo y de la propina', {}, '7.00'],
+    ['monto fijo', { calcType: 'FIXED', defaultRate: 10 } as const, '10.00'],
+  ])('🔴 un abono con propina se devuelve entero y la cuenta se vuelve a cobrar: «Postres» gana una vez, %s', async (_, esquema, paga) => {
+    m = await crearMundoComisiones('d3-propina', { ...esquema, includeTips: true })
+    const [postres, cafes] = [await categoria(m), await categoria(m)]
+    await esquemaPorCategorias(m, [postres])
+    const orderId = await cuentaAbierta({
+      subtotal: 100,
+      renglones: [
+        { categoryId: postres, precio: 50 },
+        { categoryId: cafes, precio: 50 },
+      ],
+    })
+    const abono = await cobrar(orderId, 50, { propina: 10 })
+    await issueRefund({
+      venueId: m.venueId,
+      paymentId: abono,
+      salesRefundCents: 5000,
+      tipRefundCents: 1000,
+      amount: 6000,
+      reason: 'RETURNED_GOODS',
+      staffId: m.owner,
+    } as never)
+    await procesarEfectos(m)
+    expect(await queda(orderId, m.configId)).toEqual(['0.00'])
+    await cobrar(orderId, 100, { propina: 20 })
+    expect(await queda(orderId, m.configId)).toEqual([paga])
+  })
+})
