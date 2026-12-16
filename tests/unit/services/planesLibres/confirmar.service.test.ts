@@ -715,7 +715,7 @@ describe('confirmarIntento · el correo de la dueña, después del commit', () =
     await expect(confirmarIntento(INTENTO, STAFF, confirmacion())).resolves.toMatchObject({ yaEstaba: false })
   })
 
-  it('el aviso es de otro negocio en el depósito: no se mezcla (el venue del correo es el del aviso)', async () => {
+  it('el correo sale al negocio del aviso: resolvePlanNotificationTarget recibe el venue del aviso y ningún otro', async () => {
     ;(finPagado as jest.Mock).mockResolvedValue(new Date('2027-02-10T18:00:00.000Z'))
     await confirmarIntento(INTENTO, STAFF, confirmacion())
     expect(resolvePlanNotificationTarget).toHaveBeenCalledWith(VENUE)

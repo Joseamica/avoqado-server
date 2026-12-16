@@ -77,15 +77,15 @@ export function assertHybridSalesOpen() {
     throw new ConflictError('Las nuevas ofertas aún no están disponibles para contratar.', 'HYBRID_SALES_CLOSED')
 }
 
+/** Las funciones de los renglones sueltos (no de plan) del carrito. */
+const codigosSueltos = (lines: readonly QuoteLine[]) => lines.filter(line => !esLineaDePlan(line)).flatMap(line => line.featureCodes)
+
 /**
  * The purchase as obligations. A plan line sells its frozen composition AND what the vigente of its plan brings (rule 6, Task 12):
  * a loose function that keeps charging and that the incoming plan brings by the vigente is a double charge (`evaluarCompatibilidad`).
  * 🔴 Codex código r1 #1: la línea de un plan por su id (v2, `planTier: null`) también es PLAN; como PAQUETE, un negocio que ya paga
  * Pro abría un segundo cobro de plan. Con la v1 nunca hay `planId`: igual que antes.
  */
-/** Las funciones de los renglones sueltos (no de plan) del carrito. */
-const codigosSueltos = (lines: readonly QuoteLine[]) => lines.filter(line => !esLineaDePlan(line)).flatMap(line => line.featureCodes)
-
 export function hybridProjections(lines: ReturnType<typeof buildHybridQuote>['lines'], r: Repartos): ProyeccionDeCompra[] {
   return lines.map((line): ProyeccionDeCompra => {
     if (line.planTier) return { tipo: 'PLAN', tier: line.planTier, featureCodes: loQueTraeLaLinea(line, r) }

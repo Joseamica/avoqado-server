@@ -211,7 +211,7 @@ describe('los perfiles de Stripe borrados no se pierden', () => {
     expect(mockSdk.invoices.list.mock.calls.map(([p]) => p.customer)).toEqual([cliente])
   })
 
-  it('(r20 #4, Astra 4 §5) el perfil borrado lo retiran el alta y el aviso, en los dos órdenes y a la vez (dos conexiones): se archiva una sola vez, por quien lo retiró; el otro responde como B; ni consulta ni llamada a Stripe nuevas; GET del negocio no trae stripeCustomerIdsAnteriores', async () => {
+  it('(r20 #4; parte de Astra 4 §5) el perfil borrado lo retiran el alta y el aviso, en los dos órdenes y a la vez (dos conexiones): queda archivado una sola vez; el aviso que llega después responde sin pedirle suscripciones a Stripe y el alta que llega después devuelve false; la lectura por default del negocio no trae stripeCustomerIdsAnteriores', async () => {
     // El alta (`soltarClienteBorrado`) retira con `retirarPerfilDeStripe(prisma, …)`; el aviso, `handleCustomerDeleted`.
     const alta = (venueId: string, cliente: string) => retirarPerfilDeStripe(prisma, venueId, cliente)
 

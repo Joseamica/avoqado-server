@@ -429,16 +429,35 @@ describe('sueltasQueElPlanAbsorbe — el paso 3 de evaluarCompatibilidad, sacado
     expect(sueltasQueElPlanAbsorbe(vivas, c => c === 'RESERVATIONS')).toEqual([])
   })
 
-  it.each(conjuntos.flatMap(vivas => (['PRO', 'PREMIUM'] as const).map(tier => [vivas, tier] as const)))(
-    'equivalencia: comprar un plan da PLAN_ABSORBE_SUELTA con las mismas suscripciones que sueltasQueElPlanAbsorbe (%#)',
-    (vivas, tier) => {
-      const r = evaluarCompatibilidad(vivas, { tipo: 'PLAN', tier }, incluye)
-      const absorbidas = sueltasQueElPlanAbsorbe(vivas, code => incluye(tier, code))
-      if (absorbidas.length) {
-        expect(r).toEqual({ ok: false, codigo: 'PLAN_ABSORBE_SUELTA', suscripciones: [...new Set(absorbidas.map(x => x.sub))] })
-      } else {
-        expect(r).toEqual({ ok: true })
-      }
-    },
-  )
+  it('(r20 #3, Astra 4) un paquete con tarjeta que trae Inventario y la dueña compra Premium en «Tu plan»: PLAN_ABSORBE_SUELTA con ese paquete; uno que no lo trae: compra como B', () => {
+    const conInventario = [viva('sub_paq', { tipo: 'PAQUETE', featureCodes: ['INVENTORY_TRACKING', 'LOYALTY_PROGRAM'] })]
+    expect(evaluarCompatibilidad(conInventario, { tipo: 'PLAN', tier: 'PREMIUM' }, incluye)).toEqual({
+      ok: false,
+      codigo: 'PLAN_ABSORBE_SUELTA',
+      suscripciones: ['sub_paq'],
+    })
+    const sinInventario = [viva('sub_paq', { tipo: 'PAQUETE', featureCodes: ['LOYALTY_PROGRAM'] })]
+    expect(evaluarCompatibilidad(sinInventario, { tipo: 'PLAN', tier: 'PREMIUM' }, incluye)).toEqual({ ok: true })
+  })
+
+  // Lo que da el paso 3 con cada conjunto, escrito a mano (antes se comparaba contra sueltasQueElPlanAbsorbe, que el paso 3 llama).
+  const esperado: Array<[number, 'PRO' | 'PREMIUM', string[]]> = [
+    [0, 'PRO', []],
+    [0, 'PREMIUM', []],
+    [1, 'PRO', []],
+    [1, 'PREMIUM', ['sub_inv']],
+    [2, 'PRO', []],
+    [2, 'PREMIUM', ['sub_paq']],
+    [3, 'PRO', []],
+    [3, 'PREMIUM', []],
+    [4, 'PRO', ['sub_cfdi']],
+    [4, 'PREMIUM', ['sub_cfdi', 'sub_paq']],
+    [5, 'PRO', []],
+    [5, 'PREMIUM', ['sub_inv']],
+  ]
+  it.each(esperado)('conjunto %i comprando %s: PLAN_ABSORBE_SUELTA con %j (vacío: ok)', (i, tier, subs) => {
+    const r = evaluarCompatibilidad(conjuntos[i], { tipo: 'PLAN', tier }, incluye)
+    expect(r).toEqual(subs.length ? { ok: false, codigo: 'PLAN_ABSORBE_SUELTA', suscripciones: subs } : { ok: true })
+    expect([...new Set(sueltasQueElPlanAbsorbe(conjuntos[i], code => incluye(tier, code)).map(x => x.sub))]).toEqual(subs)
+  })
 })

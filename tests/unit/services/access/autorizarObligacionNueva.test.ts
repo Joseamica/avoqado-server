@@ -369,6 +369,20 @@ describe('hybrid durable admission alongside legacy checkout', () => {
     expect(crear).toHaveBeenCalledWith(prismaMock, expect.objectContaining({ vivas: [] }), false)
   })
 
+  it('(r20 #3, Astra 4) un paquete con tarjeta que trae Inventario y la dueña compra Premium en «Tu plan»: 409 PLAN_ABSORBE_SUELTA con el texto de B, sin crear nada', async () => {
+    mockInventario.mockResolvedValue({
+      vivas: [{ subscriptionId: 'sub_paq', proyecciones: [{ tipo: 'PAQUETE', featureCodes: ['INVENTORY_TRACKING'] }] }],
+      detalle: {},
+      conCambiosProgramados: [],
+    })
+    await expect(correr({ tipo: 'PLAN', tier: 'PREMIUM' })).rejects.toMatchObject({
+      statusCode: 409,
+      code: 'PLAN_ABSORBE_SUELTA',
+      message: 'Ese plan incluye una función que ya pagas por separado. Escríbenos para hacer el cambio sin cobrarte dos veces.',
+    })
+    expect(crear).not.toHaveBeenCalled()
+  })
+
   describe('Task 12a · lo que trae el plan que se compra es la VIGENTE', () => {
     // v3: INVENTORY_TRACKING entra a Pro y PROMOTIONS sale de Pro.
     const V3: Repartos = {
