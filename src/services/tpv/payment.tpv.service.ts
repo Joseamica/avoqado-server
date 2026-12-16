@@ -3070,14 +3070,6 @@ function conRedondeo<P extends PagoConRedondeo>(respuesta: P): P & { cashRoundin
  * Límite aceptado (Codex r1 #1, controlador 12-nov): una cuenta pagada en dos partes que cruza la medianoche, cuya parte sin red
  * sube DESPUÉS de la parte en línea, queda con la hora local de la parte sin red (el día anterior). Raro y sólo fecha la lealtad.
  */
-/**
- * D7 (encargo a25cd7): ¿este registro es una tarjeta que el banco YA aprobó? Lo que la terminal registra con tarjeta llega
- * después del cargo: rechazarlo no devuelve el dinero, sólo lo deja sin Payment. El efectivo y lo no completado no entran.
- */
-export function tarjetaYaCobradaPorElBanco(paymentData: Pick<PaymentCreationData, 'method' | 'status'>): boolean {
-  return paymentData.status === 'COMPLETED' && (paymentData.method === 'CREDIT_CARD' || paymentData.method === 'DEBIT_CARD')
-}
-
 function horaDeLaVentaDeLaCola(paymentData: PaymentCreationData, llegada: Date): Date | undefined {
   if (paymentData.isOfflineReplay !== true || paymentData.createdAtLocal == null) return undefined
   return horaDeLaVenta(paymentData, llegada)
@@ -4036,50 +4028,6 @@ export async function recordOrderPayment(
     throw new NotFoundError(`Order ${orderId} not found in venue ${venueId}`, 'ORDER_NOT_FOUND')
   }
 
-  // D7: la forma de dividir con la que se GUARDA este cobro. Sólo cambia cuando una tarjeta ya cobrada llega con otra forma que la
-  // cuenta (abajo): entonces queda con la de la cuenta y sin repartir por producto, para no marcar como pagado un producto ni cambiar la
-  // forma que leen la TPV y el POS (`lastSplitType`). La forma que mandó la terminal queda en `posRawData.splitType`.
-  let divisionDelCobro = paymentData.splitType
-  let sinRepartoPorProducto = false
-  // Validate splitType business logic
-  if (activeOrder.splitType && activeOrder.splitType !== paymentData.splitType) {
-    // Define allowed transitions based on business rules
-    const allowedTransitions = {
-      PERPRODUCT: ['PERPRODUCT', 'FULLPAYMENT'], // Can only continue with same method or pay full
-      EQUALPARTS: ['EQUALPARTS', 'FULLPAYMENT'], // Can only continue with same method or pay full
-      CUSTOMAMOUNT: ['PERPRODUCT', 'EQUALPARTS', 'CUSTOMAMOUNT', 'FULLPAYMENT'], // Can use any method
-      FULLPAYMENT: ['FULLPAYMENT'], // Only full payment allowed (order should be completed)
-    }
-
-    const allowedMethods = allowedTransitions[activeOrder.splitType] || []
-
-    if (
-      !allowedMethods.includes(paymentData.splitType) &&
-      activeOrder.splitType === 'FULLPAYMENT' &&
-      activeOrder.paymentStatus === 'PAID' &&
-      tarjetaYaCobradaPorElBanco(paymentData)
-    ) {
-      // 🔴 D7 (encargo a25cd7): la tarjeta ya la aprobó el banco. Si la cuenta se CERRÓ como «pago completo» mientras el registro
-      // llegaba (la cajera la cobró en efectivo y después llega el «Aprobado» de «partes iguales» o «por producto»), un 400 aquí deja
-      // dinero cobrado SIN Payment y la terminal reintenta para siempre. Se registra igual, como la tarjeta sobre una cuenta pagada
-      // o cancelada (`dineroCapturado`), y si pasa de la cuenta salta el aviso de sobrepago de siempre. Sólo «pago completo» YA PAGADA:
-      // una cuenta abierta (también una `FULLPAYMENT` con un abono parcial, que el POS deja así; Codex r4 #1) sigue como hoy.
-      logger.warn('⚠️ [recordOrderPayment] Tarjeta ya cobrada con otra forma de dividir: se registra igual', {
-        venueId,
-        orderId,
-        orderSplitType: activeOrder.splitType,
-        paymentSplitType: paymentData.splitType,
-        idempotencyKey: paymentData.idempotencyKey ?? null,
-      })
-      divisionDelCobro = activeOrder.splitType
-      sinRepartoPorProducto = true
-    } else if (!allowedMethods.includes(paymentData.splitType)) {
-      throw new BadRequestError(
-        `Order has splitType ${activeOrder.splitType}. Cannot use ${paymentData.splitType}. Allowed methods: ${allowedMethods.join(', ')}`,
-      )
-    }
-  }
-
   // hz:ddfcd1d0:D5 (B): la tarjeta que el banco YA aprobó (con su evidencia, Codex r4 #1) en una terminal autenticada se registra
   // aunque la sucursal tenga las ventas apagadas (el aprobado manda; la cuenta ya existe, la base no niega nada aquí). El aviso va
   // al final, ya registrado el cobro (Codex r4 #4). Lo demás sigue con el candado.
@@ -4445,7 +4393,9 @@ export async function recordOrderPayment(
             // guarda cuando el dinero NO pasó por Avoqado.
             externalSource: classicMethod === 'CASH' ? null : paymentData.externalSource?.trim()?.slice(0, 50) || null,
             status: paymentStatusSnapshot as any, // Direct enum mapping since frontend sends correct values
-            splitType: divisionDelCobro as SplitType, // D7: la de la cuenta si una tarjeta ya cobrada llegó con otra
+            // hz:59bd10f3:D1: una cuenta se paga con las formas de dividir que haga falta, en cualquier orden, también si ya se pagó: el
+            // registro llega con el dinero ya cobrado y rechazarlo sólo lo dejaba sin Payment. Cada cobro guarda la que eligió el mesero.
+            splitType: paymentData.splitType as SplitType,
             source: fuenteDelPago(paymentData.source, { registroExterno: classicMethod !== 'CASH' }),
             processor: 'TBD',
             // Snapshot de MERCHANT_ROUTING_RULES (por qué la TPV mostró/eligió este merchant)
@@ -4514,9 +4464,7 @@ export async function recordOrderPayment(
             feeAmount: 0, // TODO: Calculate based on amount and percentage
             netAmount: totalAmount + tipAmount, // For now, net amount = total
             posRawData: {
-              // D7: la forma con la que se guardó; si la terminal mandó otra (tarjeta ya cobrada sobre «pago completo»), va aparte.
-              splitType: divisionDelCobro,
-              ...(sinRepartoPorProducto && { splitTypeDeLaTerminal: paymentData.splitType }),
+              splitType: paymentData.splitType,
               staffId: validatedStaffId, // identidad efectiva validada (POS en relay; TPV en cobro directo)
               source: fuenteDelPago(paymentData.source, { registroExterno: classicMethod !== 'CASH' }),
               paidProductsId: paymentData.paidProductsId || [],
@@ -4637,7 +4585,7 @@ export async function recordOrderPayment(
         }
 
         // Handle split payment allocations based on splitType
-        if (!sinRepartoPorProducto && divisionDelCobro === 'PERPRODUCT' && paymentData.paidProductsId.length > 0) {
+        if (paymentData.splitType === 'PERPRODUCT' && paymentData.paidProductsId.length > 0) {
           // Create allocations for specific products
           const orderItems = activeOrder.items.filter((item: any) => paymentData.paidProductsId.includes(item.id))
 
