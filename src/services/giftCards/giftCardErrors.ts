@@ -37,6 +37,8 @@ export type GiftCardErrorCode =
   | 'GIFT_CARD_STAMP_REWARD_NOT_APPLIED'
   // 1b S2b (revisión): `pay-new-order` rechaza con 400 la mesa, `externalId` e `isOfflineReplay: true` (no los ignora).
   | 'GIFT_CARD_NEW_ORDER_FIELD_NOT_ALLOWED'
+  // hz:a029cb6b:D26: la caja cerró este intento (`…/payments/:key/close`); si el envío llega tarde, ya no cobra (aditivo).
+  | 'GIFT_CARD_PAYMENT_CLOSED'
   // 1b S4/S5 (índice, «Códigos nuevos»). `GIFT_CARD_RESEND_NOT_ALLOWED` no existe (Q16: lo de gerente va en su ruta).
   | 'GIFT_CARD_REVEAL_NOT_ALLOWED'
   | 'GIFT_CARD_NOT_DELIVERABLE'
