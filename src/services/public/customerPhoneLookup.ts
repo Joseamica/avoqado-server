@@ -16,15 +16,6 @@ export async function findCustomerIdByPhone(
   venueId: string,
   phone: string,
 ): Promise<string | null> {
-  return (await findCustomerByPhone(db, venueId, phone))?.id ?? null
-}
-
-/** Lo mismo, con el teléfono como está guardado: para decirle al personal con qué número la encuentra (hz:95925cb6:D9). */
-export async function findCustomerByPhone(
-  db: PrismaClient | Prisma.TransactionClient,
-  venueId: string,
-  phone: string,
-): Promise<{ id: string; phone: string | null } | null> {
   const last10 = phoneLast10(phone)
   if (!last10) return null
   const candidatos = await db.$queryRaw<{ id: string; phone: string | null }[]>`
@@ -36,5 +27,5 @@ export async function findCustomerByPhone(
     ORDER BY "createdAt" ASC
     LIMIT 20
   `
-  return candidatos.find(c => phonesMatch(c.phone, phone)) ?? null
+  return candidatos.find(c => phonesMatch(c.phone, phone))?.id ?? null
 }

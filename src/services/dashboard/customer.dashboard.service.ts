@@ -37,7 +37,7 @@ import {
   guardarLaCajaDelCobroEnTx,
 } from '../shared/paymentShiftClaim'
 import { phonesMatch } from '@/utils/phone'
-import { findCustomerByPhone } from '@/services/public/customerPhoneLookup'
+import { findCustomerIdByPhone } from '@/services/public/customerPhoneLookup'
 import { grantMarketingConsent, revokeMarketingConsent } from '@/services/customer/consent.service'
 import { NO_ES_COBRO_DEL_MOMENTO } from '../shared/porCobrar'
 import { notarDineroEnFolioCerradoEnTx } from '../shared/cuentaCancelada'
@@ -455,10 +455,10 @@ export async function createCustomer(
           venueId,
           phone,
         },
-      })) ?? (await findCustomerByPhone(prisma, venueId, phone))
+      })) ?? (await findCustomerIdByPhone(prisma, venueId, phone))
 
     if (existingByPhone) {
-      throw new BadRequestError(`Ya existe un cliente con el teléfono ${existingByPhone.phone} en este negocio`, CUSTOMER_PHONE_TAKEN)
+      throw new BadRequestError(`Ya existe un cliente con el teléfono ${phone} en este negocio`, CUSTOMER_PHONE_TAKEN)
     }
   }
 
@@ -676,10 +676,10 @@ export async function updateCustomer(venueId: string, customerId: string, data: 
       })) ??
       // hz:95925cb6:D9: otro formato también es repetido, salvo que sólo reescriban SU número: una ficha que ya estaba doble se
       // sigue pudiendo editar.
-      (phonesMatch(phone, existingCustomer.phone) ? null : await findCustomerByPhone(prisma, venueId, phone))
+      (phonesMatch(phone, existingCustomer.phone) ? null : await findCustomerIdByPhone(prisma, venueId, phone))
 
     if (duplicatePhone) {
-      throw new BadRequestError(`Ya existe un cliente con el teléfono ${duplicatePhone.phone} en este negocio`, CUSTOMER_PHONE_TAKEN)
+      throw new BadRequestError(`Ya existe un cliente con el teléfono ${phone} en este negocio`, CUSTOMER_PHONE_TAKEN)
     }
   }
 
