@@ -356,7 +356,7 @@ describe('CAMBIO', () => {
     })
   })
 
-  it('sin un contrato local que mande, hacia el mismo plan o sin días: 409 CAMBIO_SIN_ORIGEN o CAMBIO_SIN_DIAS', async () => {
+  it('sin un contrato local que mande o sin días: 409 CAMBIO_SIN_ORIGEN o CAMBIO_SIN_DIAS', async () => {
     const sinOrigen = {
       statusCode: 409,
       code: 'CAMBIO_SIN_ORIGEN',
@@ -367,15 +367,42 @@ describe('CAMBIO', () => {
     await expect(cotizar(tx(), VENUE, { motivo: 'CAMBIO', planId: 'PRO' }, AHORA)).rejects.toMatchObject(sinOrigen)
     manda({ fuente: 'LOCAL', tipo: 'PRORROGA', contratoId: 'cpro', planId: 'BASICO_2' })
     await expect(cotizar(tx(), VENUE, { motivo: 'CAMBIO', planId: 'PRO' }, AHORA)).rejects.toMatchObject(sinOrigen)
-    origenPrepago()
-    manda({ fuente: 'LOCAL', tipo: 'PREPAGO', contratoId: 'corig', planId: 'PRO' })
-    await expect(cotizar(tx(), VENUE, { motivo: 'CAMBIO', planId: 'PRO' }, AHORA)).rejects.toMatchObject(sinOrigen)
     // En su gracia: el origen ya terminó y no le quedan días.
     origenPrepago({ startsAt: hace(31), endsAt: hace(1) })
     await expect(cotizar(tx(), VENUE, { motivo: 'CAMBIO', planId: 'PRO' }, AHORA)).rejects.toMatchObject({
       statusCode: 409,
       code: 'CAMBIO_SIN_DIAS',
     })
+  })
+})
+
+describe('CAMBIO (revisión de C3)', () => {
+  it('CAMBIO al plan que ya tiene: 409 CAMBIO_AL_MISMO_PLAN «Ya tienes este plan», venga de un contrato local, híbrido o de Stripe', async () => {
+    const mismo = { statusCode: 409, code: 'CAMBIO_AL_MISMO_PLAN', message: 'Ya tienes este plan' }
+    for (const o of [
+      { fuente: 'LOCAL', tipo: 'PREPAGO', contratoId: 'corig', planId: 'PRO' },
+      { fuente: 'HIBRIDO', tipo: 'SUSCRIPCION', contratoId: 'chyb', planId: 'PRO' },
+      { fuente: 'CLASICO', planId: 'PRO' },
+    ]) {
+      manda(o)
+      await expect(cotizar(tx(), VENUE, { motivo: 'CAMBIO', planId: 'PRO' }, AHORA)).rejects.toMatchObject(mismo)
+    }
+    expect(db.contratoLocal.findUnique).not.toHaveBeenCalled()
+  })
+
+  it('CAMBIO desde un PREPAGO sin su intento o sin su depósito: 409 CAMBIO_SIN_PAGO_DEL_ORIGEN, nunca un crédito 0 en silencio', async () => {
+    const sinPago = {
+      statusCode: 409,
+      code: 'CAMBIO_SIN_PAGO_DEL_ORIGEN',
+      message: 'No encontramos el pago de tu plan actual. Escríbenos para cambiarlo.',
+    }
+    manda({ fuente: 'LOCAL', tipo: 'PREPAGO', contratoId: 'corig', planId: 'BASICO_2' })
+    db.contratoLocal.findUnique.mockResolvedValue({ id: 'corig', tipo: 'PREPAGO', startsAt: hace(3), endsAt: en(42), revision: 1 })
+    // Sin intento.
+    await expect(cotizar(tx(), VENUE, { motivo: 'CAMBIO', planId: 'PRO' }, AHORA)).rejects.toMatchObject(sinPago)
+    // Con intento y sin depósito.
+    db.intentoDePago.findUnique.mockResolvedValue({ id: 'cint', cotizacion: { opcion: 'MES', cambio: null } })
+    await expect(cotizar(tx(), VENUE, { motivo: 'CAMBIO', planId: 'PRO' }, AHORA)).rejects.toMatchObject(sinPago)
   })
 })
 

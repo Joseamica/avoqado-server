@@ -100,13 +100,9 @@ export async function cotizar(
   const vigente = await ofertaVigente(db)
   const destino = vendible(vigente, p.planId, p.ligaToken)
   const manda = await planQueManda(venueId, ahora, db)
+  if (manda.planId === p.planId) throw new ConflictError('Ya tienes este plan', 'CAMBIO_AL_MISMO_PLAN')
   const tipo = manda.tipo
-  if (
-    manda.fuente !== 'LOCAL' ||
-    !manda.contratoId ||
-    (tipo !== 'PRUEBA' && tipo !== 'PREPAGO' && tipo !== 'CORTESIA') ||
-    manda.planId === p.planId
-  )
+  if (manda.fuente !== 'LOCAL' || !manda.contratoId || (tipo !== 'PRUEBA' && tipo !== 'PREPAGO' && tipo !== 'CORTESIA'))
     throw new ConflictError('No tienes un plan que cambiar: elige uno de la oferta de hoy', 'CAMBIO_SIN_ORIGEN')
   const origen = await db.contratoLocal.findUnique({
     where: { id: manda.contratoId },
@@ -143,8 +139,11 @@ export async function cotizar(
     const deposito = intento
       ? await db.depositoRecibido.findUnique({ where: { intentoId: intento.id }, select: { aplicadoCents: true } })
       : null
+    // Sin lo que pagó no hay crédito que calcular: un 0 en silencio le cobraría de más (revisión de C3). Hoy sólo C6 crea PREPAGO.
+    if (!deposito)
+      throw new ConflictError('No encontramos el pago de tu plan actual. Escríbenos para cambiarlo.', 'CAMBIO_SIN_PAGO_DEL_ORIGEN')
     const traia = suya?.cambio?.creditoCents
-    origenPagadoCents = (deposito?.aplicadoCents ?? 0) + (Number.isSafeInteger(traia) ? (traia as number) : 0)
+    origenPagadoCents = deposito.aplicadoCents + (Number.isSafeInteger(traia) ? (traia as number) : 0)
   }
 
   const destinoCents = Math.floor((precio(destino, referencia) * dias) / DIAS_DE_REFERENCIA[referencia])
@@ -152,7 +151,7 @@ export async function cotizar(
     ? Number(
         new Prisma.Decimal(
           unusedPaidCredit({
-            paid: (origenPagadoCents / 100).toFixed(2),
+            paid: new Prisma.Decimal(origenPagadoCents).div(100).toFixed(2),
             refunded: '0',
             alreadyCredited: '0',
             start: origen.startsAt.getTime(),

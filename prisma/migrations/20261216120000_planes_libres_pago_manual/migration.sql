@@ -33,6 +33,12 @@ CREATE TABLE "IntentoDePago" (
     CONSTRAINT "IntentoDePago_cotizacion_check" CHECK (
         "motivo" = 'SIN_INSTRUCCION' OR ("cotizacion" IS NOT NULL AND "importeCents" IS NOT NULL AND "importeCents" > 0)
     ),
+    -- La cotización es un objeto (no un arreglo, un texto ni un número).
+    CONSTRAINT "IntentoDePago_cotizacion_objeto_check" CHECK ("cotizacion" IS NULL OR jsonb_typeof("cotizacion") = 'object'),
+    -- Con las dos, el importe de la cotización ES el de la columna: el mismo número JSON (falta o texto no cuentan como igual).
+    CONSTRAINT "IntentoDePago_importe_check" CHECK (
+        "cotizacion" IS NULL OR "importeCents" IS NULL OR ("cotizacion" -> 'importeCents') IS NOT DISTINCT FROM to_jsonb("importeCents")
+    ),
     -- LIGADO dice a qué intento, y sólo LIGADO lo dice.
     CONSTRAINT "IntentoDePago_ligado_check" CHECK (("estado" = 'LIGADO') = ("ligadoAId" IS NOT NULL))
 );

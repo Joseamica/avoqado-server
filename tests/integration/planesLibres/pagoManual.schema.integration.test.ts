@@ -74,7 +74,9 @@ describe('la base del pago manual', () => {
   it('(integración) la base rechaza un NUEVO sin cotización, un LIGADO sin ligadoAId y un depósito PLAN de un intento que no existe', async () => {
     // Un NUEVO, RENOVAR o CAMBIO sin cotización o sin importe que cobrar.
     await expect(intento({ cotizacion: null })).rejects.toThrow(/IntentoDePago_cotizacion_check/)
-    await expect(intento({ motivo: 'CAMBIO', importeCents: 0 })).rejects.toThrow(/IntentoDePago_cotizacion_check/)
+    await expect(
+      intento({ motivo: 'CAMBIO', importeCents: 0, cotizacion: JSON.stringify({ ...cotizacion, importeCents: 0 }) }),
+    ).rejects.toThrow(/IntentoDePago_cotizacion_check/)
     await expect(intento({ motivo: 'RENOVAR', importeCents: null })).rejects.toThrow(/IntentoDePago_cotizacion_check/)
     // Un SIN_INSTRUCCION sí nace sin ella (la recibe con «Elegir qué aplicar», C5).
     const sinInstruccion = await intento({ motivo: 'SIN_INSTRUCCION', cotizacion: null, importeCents: null })
@@ -104,6 +106,24 @@ describe('la base del pago manual', () => {
     expect(await prisma.intentoDePago.findUniqueOrThrow({ where: { id: conAbono }, include: { deposito: true } })).toMatchObject({
       deposito: { destino: 'PLAN', aplicadoCents: 115884 },
     })
+  })
+
+  it('(revisión de C3) la cotización es un objeto JSON y su importeCents es el de la columna', async () => {
+    // Un arreglo, un texto o un número no son una cotización.
+    for (const otra of ['[]', '"115884"', '115884'])
+      await expect(intento({ cotizacion: otra })).rejects.toThrow(/IntentoDePago_cotizacion_objeto_check/)
+    // El importe de la cotización y el de la columna no pueden decir cosas distintas, ni faltar en la cotización.
+    await expect(intento({ cotizacion: JSON.stringify({ ...cotizacion, importeCents: 115883 }) })).rejects.toThrow(
+      /IntentoDePago_importe_check/,
+    )
+    await expect(intento({ cotizacion: JSON.stringify({ motivo: 'NUEVO', planId: 'PRO' }) })).rejects.toThrow(/IntentoDePago_importe_check/)
+    await expect(intento({ cotizacion: JSON.stringify({ ...cotizacion, importeCents: '115884' }) })).rejects.toThrow(
+      /IntentoDePago_importe_check/,
+    )
+    // Iguales, entra; y un SIN_INSTRUCCION que ya recibió su cotización (C5) también debe cuadrar.
+    await intento()
+    await intento({ motivo: 'SIN_INSTRUCCION' })
+    await expect(intento({ motivo: 'SIN_INSTRUCCION', importeCents: 1 })).rejects.toThrow(/IntentoDePago_importe_check/)
   })
 
   it('(integración) dos PREPAGO con el mismo clientKey de intento chocan; dos comprobantes con la misma clientKey en el negocio chocan', async () => {

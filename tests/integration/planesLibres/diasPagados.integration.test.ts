@@ -204,7 +204,7 @@ describe('finPagado', () => {
 })
 
 describe('titular híbrida', () => {
-  it('(integración) titular híbrida que quitó su cobro automático: vence su periodo, el conciliador corre reconcileHybridInvoice y luego endLapsedHybridContracts; en sus 3 días RENOVAR cotiza con su ofertaNumero; al cuarto día, SIN_DERECHO_DE_TITULAR', async () => {
+  it('(integración) titular híbrida que quitó su cobro automático: con su último periodo ya entregado (sembrado, sin correr reconcileHybridInvoice), vence y endLapsedHybridContracts cierra su contrato; en sus 3 días RENOVAR cotiza con su ofertaNumero; al cuarto día, SIN_DERECHO_DE_TITULAR', async () => {
     const v = await negocio()
     const fin = new Date(Date.now() - DIA) // su último periodo terminó ayer
     const { compraId, planId } = await suscripcion(v, { finDelPlan: fin })
