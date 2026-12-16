@@ -664,7 +664,9 @@ prismaMock.$transaction = jest.fn((callback: any) => callback(prismaMock))
 // sin default, como antes.
 // Se llama como plantilla etiquetada (b23 #10): el primer argumento son las cadenas.
 const esLecturaDeVersiones = (sql: any) => Array.isArray(sql) && sql.join('?').includes('FROM "PlanOfferVersion" v')
-prismaMock.$queryRaw = jest.fn((sql: any) => (esLecturaDeVersiones(sql) ? Promise.resolve([]) : undefined))
+// Sellos (hz:eb3cbbf7:D1, dirección C): el sello sube y baja por la cadena de Cambios con una consulta recursiva. Por default, ninguno.
+const esCadenaDelCambio = (sql: any) => Array.isArray(sql) && sql.join('?').includes('cadena-del-cambio')
+prismaMock.$queryRaw = jest.fn((sql: any) => (esLecturaDeVersiones(sql) || esCadenaDelCambio(sql) ? Promise.resolve([]) : undefined))
 
 // Set safe default return values for mocks that are frequently queried
 prismaMock.productModifierGroup.findMany.mockResolvedValue([])
