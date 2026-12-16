@@ -46,7 +46,7 @@ import {
   validateDiscountScopeForItem,
 } from '../shared/discount.service'
 import { descuentosDeLosClientes } from '../shared/descuentoDelCliente.service'
-import { autorizadorDelDescuentoDelCliente } from '../mobile/permission-override.mobile.service'
+import { autorizadorDelDescuentoDelCliente, cubreElImporte, reclamarPinDeCuentaEnTx } from '../mobile/permission-override.mobile.service'
 import { CUPON_CAMBIO_DE_VALOR, apartarCupon, canjearCuponEnTx, cuponDeLaVenta, ligarCupon, montoDelCupon } from '../shared/cuponDeLaVenta'
 import { computeStoredOrderTotal, impuestoQueSeCobraAparte } from '../shared/orderBalance'
 import { restanteDeLaMesa } from './restanteDeLaMesa'
@@ -984,8 +984,14 @@ type TpvCreateOrderWithItemsInput = {
   customerId?: string | null
   discount?: number // pesos
   orderDiscountId?: string | null
-  /** Descuento del cliente: el token del PIN de gerente para ese cliente y su descuento. Se lee sin gastar y nunca rechaza. */
+  /**
+   * Descuento del cliente: el token del PIN de gerente para ese cliente y su descuento. Se lee sin gastar y nunca rechaza.
+   * 4d (hz:a3cf9914:D28): en un descuento A MANO o un CUPÓN es el PIN atado a esta venta (su `externalId`) y a su importe
+   * (`descuento-venta:manual|cupon:<externalId>:m<centavos>`), y la venta lo gasta en su transacción.
+   */
   autorizacionDelDescuento?: string | null
+  /** Server-owned (4d): lo que ESTE request acreditó del descuento a mano o del cupón: el permiso propio o el gerente del PIN del encabezado. */
+  descuentoDeCuenta?: { conPermisoPropio?: true; autorizadoPor?: string }
   /** D5: el cupón que la terminal validó. El servidor lo revalida y calcula; `discount` sólo tiene que coincidir. */
   couponCode?: string | null
   taxAmount: number // pesos (must be 0 in V1)
@@ -1332,6 +1338,68 @@ async function marcarComoPagarDespuesSiSigueAbierta(venueId: string, orderId: st
   }
 }
 
+/** El mismo código que el descuento de cuenta del POS: la TPV lee el texto tal cual. */
+const DESCUENTO_SIN_AUTORIZACION = 'DESCUENTO_DE_CUENTA_SIN_AUTORIZACION'
+
+/** 4d: el descuento de la cuenta que un gerente autoriza con su PIN: el escrito a mano o el cupón. */
+const DESCUENTO_A_MANO = { permiso: 'discounts:apply', etiqueta: 'manual', nombre: 'descuento' } as const
+const CUPON_CON_PIN = { permiso: 'coupons:redeem', etiqueta: 'cupon', nombre: 'cupón' } as const
+
+/**
+ * 🔴 DINERO (Permisos como Square 4d, hz:a3cf9914:D28). Quién autorizó el descuento A MANO o el CUPÓN de una venta de «Cobrar», juzgado
+ * DENTRO de su transacción: el permiso propio o el PIN del encabezado ya los acreditó la ruta; si no, el PIN del cuerpo se gasta aquí,
+ * sólo si es de ESTA venta (su `externalId`), de ESE permiso y su importe cubre la rebaja (el D21 del POS). Si no sirve, no nace la
+ * venta y la cajera lee por qué. Sin nada, como antes: la ruta ya exigió el permiso.
+ */
+async function autorizadorDelDescuentoEnTx(
+  tx: Prisma.TransactionClient,
+  venueId: string,
+  orderId: string,
+  input: Pick<TpvCreateOrderWithItemsInput, 'descuentoDeCuenta' | 'autorizacionDelDescuento' | 'externalId'>,
+  importe: { descuentoCents: number; subtotalCents: number },
+  que: typeof DESCUENTO_A_MANO | typeof CUPON_CON_PIN,
+): Promise<string | undefined> {
+  if (input.descuentoDeCuenta?.conPermisoPropio) return undefined
+  if (input.descuentoDeCuenta?.autorizadoPor) return input.descuentoDeCuenta.autorizadoPor
+  const token = input.autorizacionDelDescuento?.trim()
+  if (!token) return undefined
+  const pin = await reclamarPinDeCuentaEnTx(
+    tx,
+    venueId,
+    token,
+    que.etiqueta,
+    orderId,
+    undefined,
+    {
+      venta: input.externalId?.trim() || null,
+      cuadra: valor => cubreElImporte(valor, importe.descuentoCents, importe.subtotalCents),
+      soloAtada: true,
+    },
+    que.permiso,
+  )
+  if (pin.reclamado) return pin.autorizadoPor
+  const otraVez = `Quita el ${que.nombre} y vuelve a ponerlo para que el gerente lo autorice otra vez.`
+  if (pin.gerenteNoActivo) {
+    throw new ForbiddenError(
+      `El gerente que autorizó este ${que.nombre} ya no está activo en el negocio. ${otraVez}`,
+      DESCUENTO_SIN_AUTORIZACION,
+    )
+  }
+  if (pin.yaUsado) {
+    throw new ForbiddenError(
+      `El código del gerente para este ${que.nombre} ya se usó en otra venta. ${otraVez}`,
+      DESCUENTO_SIN_AUTORIZACION,
+    )
+  }
+  throw new ForbiddenError(
+    `El ${que.nombre} cambió o es de otra venta: el código del gerente no lo cubre. ${otraVez}`,
+    DESCUENTO_SIN_AUTORIZACION,
+  )
+}
+
+/** 4d: el descuento a mano o el cupón que autorizó un gerente con su PIN, para la bitácora (quién autorizó la fila y, si fue otro, el PIN). */
+type AutorizadoConPin = { cupon?: string; por: string; pin?: string }
+
 export async function createOrderWithItems(
   venueId: string,
   input: TpvCreateOrderWithItemsInput,
@@ -1622,9 +1690,13 @@ export async function createOrderWithItems(
 
   // Etapa 3 del KDS: un carrito GRATIS nace pagado en esta transacción ⇒ lleva la marca de cocina. FUERA de la tx.
   const marcarCocina = totalPesos === 0 ? await debeMarcarCocina(venueId) : false
+  // 4d: lo que un gerente autorizó con su PIN (descuento a mano o cupón) se anota en la bitácora tras crear la venta. Sale al retorno de
+  // la transacción (R65 b): un reintento por bloqueo no deja la anotación de un intento que no quedó. La venta que gana una carrera de
+  // la misma llave (P2002, abajo) ya anotó la suya: aquí queda en null.
+  let autorizadoConPin: AutorizadoConPin | null = null
   let createdOrder
   try {
-    createdOrder = await runCreateOrderTransaction()
+    ;({ order: createdOrder, autorizadoConPin } = await runCreateOrderTransaction())
   } catch (err: any) {
     // 🛡️ Carrera idempotente (espejo del sibling /mobile, payCashOrder): dos
     // retries con el MISMO externalId pueden pasar ambos el pre-check de arriba
@@ -1670,9 +1742,30 @@ export async function createOrderWithItems(
     })
   }
 
+  // 4d: el descuento a mano o el cupón que autorizó un gerente con su PIN queda en la bitácora del dueño, con quién lo autorizó (también
+  // queda en la fila del descuento). Fuera de la transacción y sin esperar, como el descuento del cliente de arriba.
+  const conPin = autorizadoConPin
+  if (conPin) {
+    void logAction({
+      staffId: input.performedBy ?? input.staffId ?? null,
+      venueId,
+      action: 'DISCOUNT_APPLIED',
+      entity: 'Order',
+      entityId: createdOrder.id,
+      data: {
+        amount: orderDiscountPesos,
+        ...(conPin.cupon ? { cupon: conPin.cupon } : { descuentoAMano: true }),
+        autorizadoPor: conPin.por,
+        ...(conPin.pin ? { pinDelDescuento: conPin.pin } : {}),
+        ...vendedorSiNoEsLaSesion(input),
+      },
+    })
+  }
+
   async function runCreateOrderTransaction() {
     return withDeadlockRetry(
       async tx => {
+        let anotacion: AutorizadoConPin | null = null
         // D13 (Codex r2 #4): el candado de la llave, primero (como el mostrador de /mobile): un reintento que revisa sus extras lo espera.
         if (externalId) await tx.$queryRaw(candadoDeLaLlave(venueId, externalId))
         if (input.tableId) await lockTableOrderScope(tx, { venueId, orderIds: [], tableIds: [input.tableId] })
@@ -1804,7 +1897,20 @@ export async function createOrderWithItems(
           })
         }
 
+        // 4d: el cupón de quien no tiene «Canjear cupones» lo autoriza el PIN del gerente, también si no rebaja nada (cuenta un uso).
+        const autorizoElCupon = cupon
+          ? await autorizadorDelDescuentoEnTx(
+              tx,
+              venueId,
+              order.id,
+              input,
+              { descuentoCents: Math.round(orderDiscountPesos * 100), subtotalCents: Math.round(grossSubtotalPesos * 100) },
+              CUPON_CON_PIN,
+            )
+          : undefined
         if (orderDiscount && orderDiscountPesos > 0) {
+          // Codex código r7 #2: se anota sólo el cupón que sí quedó en la venta (uno que no rebaja nada no tiene fila).
+          if (cupon && autorizoElCupon) anotacion = { cupon: cupon.code, por: autorizoElCupon }
           const fila = filaDeDescuentoDeCatalogoEnCuenta({
             orderId: order.id,
             discount: orderDiscount,
@@ -1816,17 +1922,38 @@ export async function createOrderWithItems(
                 ? Number(orderDiscount.maxDiscountAmount)
                 : null,
           })
-          await tx.orderDiscount.create({ data: cupon ? ligarCupon(fila, cupon) : filaDelCliente ? { ...fila, ...filaDelCliente } : fila })
+          await tx.orderDiscount.create({
+            data: cupon
+              ? { ...ligarCupon(fila, cupon), ...(autorizoElCupon ? { authorizedById: autorizoElCupon } : {}) }
+              : filaDelCliente
+                ? { ...fila, ...filaDelCliente }
+                : fila,
+          })
         }
         if (!orderDiscount && orderDiscountPesos > 0) {
+          const autorizoElDescuento = await autorizadorDelDescuentoEnTx(
+            tx,
+            venueId,
+            order.id,
+            input,
+            { descuentoCents: Math.round(orderDiscountPesos * 100), subtotalCents: Math.round(grossSubtotalPesos * 100) },
+            DESCUENTO_A_MANO,
+          )
+          // Codex r2 #1: el autorizador lo resuelve el controlador (gerente del PIN o quien cobra), nunca el vendedor del cuerpo.
+          const autorizadorDeLaFila = descuentoLibreRegala ? (input.regaloAutorizadoPor ?? autorizoElDescuento) : autorizoElDescuento
+          // Codex código r7 #1: la bitácora dice el mismo autorizador que la fila y, si el PIN fue de otro gerente, también a ése.
+          if (autorizoElDescuento)
+            anotacion = {
+              por: autorizadorDeLaFila ?? autorizoElDescuento,
+              ...(autorizadorDeLaFila && autorizadorDeLaFila !== autorizoElDescuento ? { pin: autorizoElDescuento } : {}),
+            }
           // P2 (founder, 1-oct): el descuento libre de la terminal tiene su fila; sólo en la cabecera, un recálculo lo borraba.
           await tx.orderDiscount.create({
             data: filaDeDescuentoDeCuenta({
               orderId: order.id,
               montoPesos: orderDiscountPesos,
               appliedById: autorDelDescuento,
-              // Codex r2 #1: el autorizador lo resuelve el controlador (gerente del PIN o quien cobra), nunca el vendedor del cuerpo.
-              ...(descuentoLibreRegala ? { authorizedById: input.regaloAutorizadoPor } : {}),
+              ...(autorizadorDeLaFila ? { authorizedById: autorizadorDeLaFila } : {}),
             }),
           })
         }
@@ -1915,7 +2042,7 @@ export async function createOrderWithItems(
           }
         }
 
-        return order
+        return { order, autorizadoConPin: anotacion }
       },
       { etiqueta: 'createOrderWithItems', ...ORDER_LOCK_WAIT_BUDGET },
     )

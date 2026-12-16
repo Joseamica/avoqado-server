@@ -264,7 +264,7 @@ describe('GET de «Roles y permisos» — lo que el editor necesita saber', () =
     expect(r.permissions).toEqual(['orders:read'])
     expect(r.listaExacta).toBe(true)
     expect(r.admiteCambios).toBe(true)
-    expect(r.version).toBe('2026-12-03T10:00:00.000Z')
+    expect(r.version).toMatch(/^2026-12-03T10:00:00\.000Z\|[0-9a-f]{12}$/) // fecha de la fila + huella del catálogo (4c, Codex r3)
   })
 
   it('la ruta individual de una fila heredada conserva sus permissions guardados y su modifier', async () => {
@@ -284,7 +284,7 @@ describe('GET de «Roles y permisos» — lo que el editor necesita saber', () =
     expect(r.modifier).toEqual(modifier)
     expect(r.listaExacta).toBe(false)
     expect(r.admiteCambios).toBe(false)
-    expect(r.version).toBe('2026-12-03T10:00:00.000Z')
+    expect(r.version).toMatch(/^2026-12-03T10:00:00\.000Z\|[0-9a-f]{12}$/) // fecha de la fila + huella del catálogo (4c, Codex r3)
   })
 
   it('la ruta individual de un puesto sin fila devuelve null (como getRolePermissions)', async () => {

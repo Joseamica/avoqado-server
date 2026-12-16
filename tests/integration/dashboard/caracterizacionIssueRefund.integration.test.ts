@@ -113,7 +113,17 @@ describe('CARACTERIZACION issueRefund (dashboard) — la fila exacta de hoy', ()
       amountCents: 6000,
       amount: 60,
       refundedItems: [
-        { orderItemId: items[0].id, quantity: 1, amountCents: 6000, amount: 60, productName: producto.name, productId: producto.id },
+        {
+          orderItemId: items[0].id,
+          quantity: 1,
+          amountCents: 6000,
+          amount: 60,
+          productName: producto.name,
+          productId: producto.id,
+          // hz:4df666f1:D1: a cuánto estaba el renglón entero al devolver; lo lee la comisión por categoría.
+          lineChargedCents: 12000,
+          lineQuantity: 2,
+        },
       ],
       shiftBackfilled: false,
     })

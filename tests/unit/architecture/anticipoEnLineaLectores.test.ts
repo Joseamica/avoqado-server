@@ -191,6 +191,8 @@ const LECTORES: Record<string, Decision> = {
   'services/dashboard/cashRoundingPreview.dashboard.service.ts': 'IGUAL: sólo efectivo (redondeo)',
   'services/dashboard/commission/commission-calculation.service.ts': 'IGUAL: es venta; comisiona, y su reverso la revierte',
   'services/dashboard/commission/commission-utils.ts': 'IGUAL: otros cobros de la cuenta para repartir la base; el anticipo es venta',
+  'services/dashboard/commission/comisionPorRenglon.ts':
+    'IGUAL: artículos de cada devolución para bajar sólo su comisión; el reverso de una llegada no trae artículos y usa la fracción de siempre',
   'services/dashboard/commission/sales-goal.service.ts': 'IGUAL: meta de ventas: la venta cuenta al llegar y el reverso la resta',
   'services/dashboard/customer.dashboard.service.ts': 'IGUAL: lo pagado de la cuenta para saber cuánto falta',
   'services/dashboard/indicadoresDelTablero.service.ts': 'IGUAL: cuenta cuentas vendidas, y la de la llegada lo es',
@@ -255,6 +257,8 @@ const LECTORES: Record<string, Decision> = {
   'services/shared/ligaDeClienteEnVenta.ts': 'IGUAL: lo cobrado decide «venta cobrada»',
   'services/shared/loyaltyOnLateCustomer.ts': 'IGUAL: lealtad tardía: el pago de la venta da puntos',
   'services/shared/loyaltyOnPaidOrder.ts': 'IGUAL: es pago real de la venta; da puntos',
+  'services/wallet/stampLedger.service.ts':
+    'IGUAL: sólo cuenta devoluciones para decidir si el sello se queda, igual que `ventaTieneReembolso`; la venta nueva de un Cambio no lleva anticipo',
   'services/shared/pagadaPeroAbierta.ts': 'IGUAL: lo pagado que cubre la cuenta; el reverso la deja cancelada',
   'services/shared/puntosAlReembolsar.ts': 'IGUAL: su reverso quita los puntos que dio',
   'services/shared/saldoReabiertoAlReembolsar.ts':

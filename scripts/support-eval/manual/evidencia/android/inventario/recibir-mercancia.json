@@ -1,8 +1,8 @@
 {
   "pagina": "android/inventario/recibir-mercancia",
   "sourceRepo": "avoqado-android",
-  "sourceRef": "276b0b523210fe37c2e6826390cc6693dc5b0cb4",
-  "version": "rama fix/a08efaeb-d7-ticket-producto (sin publicar): textos de la fase 3c de «un mismo nombre» (hz:a08efaeb:D7)",
+  "sourceRef": "7fd2597f4b6eaaa178d2e5c1d3c4fad5d8bd41b8",
+  "version": "rama feat/permisos-4c-secciones en 7fd2597f (ya con los nombres de «un mismo nombre»; sale en 2.25.81 o después)",
   "pasos": [
     {
       "paso": 1,
@@ -87,19 +87,29 @@
     {
       "permiso": "inventory:read",
       "archivo": "app/src/main/java/com/avoqado/pos/core/domain/RoleManager.kt",
-      "linea": 99
+      "linea": 78
     },
     {
       "permiso": "inventory:update",
       "archivo": "avoqado-server/src/routes/mobile.routes.ts",
       "linea": 4114
+    },
+    {
+      "permiso": "inventory:pos-section",
+      "archivo": "app/src/main/java/com/avoqado/pos/core/domain/RoleManager.kt",
+      "linea": 79
+    },
+    {
+      "permiso": "inventory:read",
+      "archivo": "app/src/main/java/com/avoqado/pos/core/domain/RoleManager.kt",
+      "linea": 79
     }
   ],
   "plan": [
     {
       "featureCode": "INVENTORY_TRACKING",
       "archivo": "app/src/main/java/com/avoqado/pos/inventory/presentation/InventoryViewModel.kt",
-      "linea": 143
+      "linea": 145
     },
     {
       "featureCode": "INVENTORY_TRACKING",
@@ -111,22 +121,22 @@
     {
       "afirmacion": "Sin red no queda en cola: cualquier fallo contesta «No supimos si se guardó la recepción» y relee la orden",
       "archivo": "app/src/main/java/com/avoqado/pos/inventory/data/InventoryRepository.kt",
-      "linea": 1287
+      "linea": 1298
     },
     {
       "afirmacion": "«No supimos si se guardó la recepción. Así quedó la orden: revisa «Ya recibidos»…»",
       "archivo": "app/src/main/java/com/avoqado/pos/inventory/data/InventoryRepository.kt",
-      "linea": 113
+      "linea": 120
     },
     {
       "afirmacion": "«No se pudo cargar cómo quedó: cuando vuelva la conexión, desliza la lista hacia abajo…»",
       "archivo": "app/src/main/java/com/avoqado/pos/inventory/data/InventoryRepository.kt",
-      "linea": 101
+      "linea": 108
     },
     {
       "afirmacion": "Respuesta sin éxito del servidor, 5xx, 408 o 429: se trata como «no supimos»",
       "archivo": "app/src/main/java/com/avoqado/pos/inventory/data/InventoryRepository.kt",
-      "linea": 1287
+      "linea": 1298
     },
     {
       "afirmacion": "Sin conexión con órdenes guardadas: «No se pudo actualizar: estas son las órdenes guardadas en este aparato.»",
@@ -173,7 +183,7 @@
     {
       "ruta": "«¿Son otras?» llega del servidor como 409 RECEIVE_LOOKS_REPEATED",
       "archivo": "app/src/main/java/com/avoqado/pos/inventory/data/InventoryRepository.kt",
-      "linea": 1296
+      "linea": 1307
     },
     {
       "ruta": "Ventana de «hace menos de 10 minutos» (servidor)",
@@ -193,12 +203,12 @@
     {
       "ruta": "«Alguien más cambió esta orden mientras capturabas: se borró tu captura…» (409 RECEIVE_ORDER_CHANGED)",
       "archivo": "app/src/main/java/com/avoqado/pos/inventory/data/InventoryRepository.kt",
-      "linea": 97
+      "linea": 104
     },
     {
       "ruta": "RECEIVE_ORDER_CHANGED",
       "archivo": "app/src/main/java/com/avoqado/pos/inventory/data/InventoryRepository.kt",
-      "linea": 1290
+      "linea": 1301
     },
     {
       "ruta": "Volver a capturar lo perdido no se suma dos veces: cada renglón manda lo que vio («Ya recibidos»)",

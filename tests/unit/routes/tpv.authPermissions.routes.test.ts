@@ -60,6 +60,7 @@ const venueRolePermissionFindUnique = (prisma as any).venueRolePermission.findUn
 const VENUE = 'venue-A'
 const STAFF = 'staff-1'
 const PERMISO = 'payments:resolve-no-instrument'
+const REVISADA = 'payments:reconcile-uncharged'
 
 let server: Server
 
@@ -200,6 +201,7 @@ describe('GET /tpv/auth/permissions · identidades autorizadas sin membresía (C
     expect(r.body.data.role).toBe(StaffRole.OWNER)
     expect(r.body.data.permissions).toContain(ajustes)
     expect(r.body.data.permissions).not.toContain(PERMISO)
+    expect(r.body.data.permissions).not.toContain(REVISADA) // también la exige de un miembro (`miembroDelVenue`)
   })
 
   it('el acceso maestro de la terminal conserva Ajustes y kiosco, sin la declaración', async () => {

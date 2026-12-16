@@ -618,10 +618,10 @@ export async function otrosCobros(
   db: Prisma.TransactionClient,
   payment: { id: string; venueId: string; orderId: string | null },
   configId: string,
-): Promise<OtroCobro[]> {
+): Promise<Array<OtroCobro & { id: string }>> {
   if (!payment.orderId) return []
   const filas = await db.$queryRaw<
-    Array<{ monto: Prisma.Decimal; registrado: boolean; base: Prisma.Decimal; descuento: Prisma.Decimal }>
+    Array<{ id: string; monto: Prisma.Decimal; registrado: boolean; base: Prisma.Decimal; descuento: Prisma.Decimal }>
   >(Prisma.sql`
     WITH otros_de_la_orden AS (
       SELECT p.id, p.amount AS monto FROM "Payment" p
@@ -642,12 +642,13 @@ export async function otrosCobros(
       WHERE e."venueId" = ${payment.venueId} AND e.kind = 'COMMISSION' AND e.status IN ('PENDING', 'PROCESSING', 'DEAD_LETTER')
         AND e.payload->>'configId' = ${configId} AND e."paymentId" IN (SELECT id FROM otros_de_la_orden)
     )
-    SELECT o.monto, COUNT(r.id) > 0 AS registrado,
+    SELECT o.id, o.monto, COUNT(r.id) > 0 AS registrado,
            COALESCE(SUM(r.base), 0) AS base, COALESCE(SUM(r.descuento), 0) AS descuento
     FROM otros_de_la_orden o LEFT JOIN registrado r ON r.id = o.id
     GROUP BY o.id, o.monto
   `)
   return filas.map(f => ({
+    id: f.id,
     monto: dec(f.monto),
     base: f.registrado ? dec(f.base) : null,
     descuento: f.registrado ? dec(f.descuento) : null,
@@ -913,6 +914,31 @@ function renglonCuadraConSuTotal(it: Parameters<typeof importeDelRenglon>[0] & {
   return [bruto, bruto - extras, bruto - descuento, bruto - extras - descuento].some(v => Math.abs(v - total) <= 1)
 }
 
+/** Un renglón de la orden con su id y sus piezas. */
+export type RenglonDeComision = OrderLineForCommission & { id: string; piezas: number }
+/** La orden ya leída, con su descuento de ORDEN separado del de renglón. */
+export type OrdenDeComision = {
+  lines: RenglonDeComision[]
+  orderLevelDiscount: number
+  partesDeOrden: number[] | null
+  ivaIncluidoEnPrecio: boolean
+}
+/** Las dos opciones de un esquema que cambian cuánto vale un renglón. */
+export type OpcionesDeBase = { includeTax: boolean; includeDiscount: boolean }
+/** Qué renglones de la orden cobra un esquema. */
+export type SeleccionDeRenglones = (linea: { categoryId: string | null }) => boolean
+
+/** Los de unas categorías. Un importe libre nunca se cuela aquí: no tiene categoría, su lugar es el sobrante. */
+export const deCategorias =
+  (categoryIds: string[]): SeleccionDeRenglones =>
+  linea =>
+    linea.categoryId !== null && categoryIds.includes(linea.categoryId)
+/** El sobrante: los que ninguna categoría reclamada cubre, y los de importe libre. */
+export const sobranteDe =
+  (reclamadas: string[]): SeleccionDeRenglones =>
+  linea =>
+    linea.categoryId === null || !reclamadas.includes(linea.categoryId)
+
 /** Cuántas filas de descuento de una orden lee la base por categoría (ver `descuentoDeOrdenDeLaVenta`). */
 const TOPE_DE_FILAS = 500
 
@@ -932,15 +958,7 @@ const TOPE_DE_FILAS = 500
  *    configuración por categoría. La selección ahora se hace en memoria, donde
  *    "sin categoría" es un caso explícito y no un accidente del filtro.
  */
-async function loadOrderCommissionLines(
-  orderId: string,
-  db: Prisma.TransactionClient = prisma,
-): Promise<{
-  lines: OrderLineForCommission[]
-  orderLevelDiscount: number
-  partesDeOrden: number[] | null
-  ivaIncluidoEnPrecio: boolean
-}> {
+export async function loadOrderCommissionLines(orderId: string, db: Prisma.TransactionClient = prisma): Promise<OrdenDeComision> {
   const [filas, orderItems, order] = await Promise.all([
     // Encargo 04edc5: las filas de descuento de UNA orden (unas cuantas). Una de más que el tope para saber si se cortó.
     // Va PRIMERO: el `take` de esta consulta no debe caer en la ventana del guardia de `orderItem.findMany` (que no lo lleva).
@@ -974,10 +992,12 @@ async function loadOrderCommissionLines(
     db.order.findUnique({ where: { id: orderId }, select: { discountAmount: true, contratoDePrecio: true, taxAmount: true } }),
   ])
 
-  const lines: OrderLineForCommission[] = orderItems.map(item => {
+  const lines: RenglonDeComision[] = orderItems.map(item => {
     // A1e: el renglón como lo cobró el POS: kilos en la venta por peso y extras con precio (Codex r4-1).
     const gross = importeDelRenglon(item)
     return {
+      id: item.id,
+      piezas: item.quantity,
       gross,
       // 🔴 hz:nube0000:na741eab (founder «C» 16-nov y «a» 17-nov: lo cobrado, cortesía en $0): una cortesía comisiona lo que COBRÓ.
       // Sus escritores guardan su regalo como `total` del renglón, que en un combo ya venía NETO de su promoción: precio × cantidad
@@ -1019,6 +1039,27 @@ async function loadOrderCommissionLines(
 }
 
 /**
+ * La base de los renglones que cobra un esquema, sobre la orden YA leída, y la de cada uno por separado: la única aritmética de la base por
+ * categoría, la del sobrante y lo que cada cobro guarda (`comisionPorRenglon.ts`). Las de cada renglón están al centavo por su lado: su suma
+ * puede diferir del total.
+ */
+export function baseDeRenglones(
+  orden: OrdenDeComision,
+  suyos: SeleccionDeRenglones,
+  config: OpcionesDeBase,
+): { total: number; porRenglon: Array<{ id: string; base: number }> } {
+  const { lines, orderLevelDiscount, partesDeOrden, ivaIncluidoEnPrecio } = orden
+  const selected = selectCommissionableLines({ orderLines: lines, orderLevelDiscount, partesDeOrden, include: suyos })
+  const base = resolveCommissionBase(config)
+  // A1e: «sin IVA» con los renglones trayendo el IVA ⇒ la regla de tasas de la póliza; lo demás, la aritmética de A1c.
+  const de = (cuales: typeof selected) =>
+    ivaIncluidoEnPrecio && !config.includeTax
+      ? baseSinIvaPorTasa(cuales, base)
+      : commissionableAmount(cuales, { base, includeTax: config.includeTax, ivaIncluidoEnPrecio })
+  return { total: de(selected), porRenglon: lines.filter(suyos).map((l, i) => ({ id: l.id, base: de([selected[i]]) })) }
+}
+
+/**
  * Base comisionable de las líneas de UNAS categorías (config con
  * `filterByCategories=true`).
  *
@@ -1037,20 +1078,7 @@ export async function calculateCategoryFilteredAmount(
   config: { includeTax: boolean; includeDiscount: boolean },
   db: Prisma.TransactionClient = prisma,
 ): Promise<number> {
-  const { lines, orderLevelDiscount, partesDeOrden, ivaIncluidoEnPrecio } = await loadOrderCommissionLines(orderId, db)
-
-  const selected = selectCommissionableLines({
-    orderLines: lines,
-    orderLevelDiscount,
-    partesDeOrden,
-    include: line => line.categoryId !== null && categoryIds.includes(line.categoryId),
-  })
-
-  const base = resolveCommissionBase(config)
-  // A1e: «sin IVA» con los renglones trayendo el IVA ⇒ la regla de tasas de la póliza; lo demás, la aritmética de A1c.
-  return ivaIncluidoEnPrecio && !config.includeTax
-    ? baseSinIvaPorTasa(selected, base)
-    : commissionableAmount(selected, { base, includeTax: config.includeTax, ivaIncluidoEnPrecio })
+  return baseDeRenglones(await loadOrderCommissionLines(orderId, db), deCategorias(categoryIds), config).total
 }
 
 /**
@@ -1066,20 +1094,7 @@ export async function calculateLeftoverAmount(
   config: { includeTax: boolean; includeDiscount: boolean },
   db: Prisma.TransactionClient = prisma,
 ): Promise<number> {
-  const { lines, orderLevelDiscount, partesDeOrden, ivaIncluidoEnPrecio } = await loadOrderCommissionLines(orderId, db)
-
-  const selected = selectCommissionableLines({
-    orderLines: lines,
-    orderLevelDiscount,
-    partesDeOrden,
-    include: line => line.categoryId === null || !claimedCategoryIds.includes(line.categoryId),
-  })
-
-  const base = resolveCommissionBase(config)
-  // A1e: «sin IVA» con los renglones trayendo el IVA ⇒ la regla de tasas de la póliza; lo demás, la aritmética de A1c.
-  return ivaIncluidoEnPrecio && !config.includeTax
-    ? baseSinIvaPorTasa(selected, base)
-    : commissionableAmount(selected, { base, includeTax: config.includeTax, ivaIncluidoEnPrecio })
+  return baseDeRenglones(await loadOrderCommissionLines(orderId, db), sobranteDe(claimedCategoryIds), config).total
 }
 
 /**

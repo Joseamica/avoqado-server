@@ -70,6 +70,27 @@ describe('reverseStampForOrder', () => {
     prismaMock.stampReward.updateMany.mockResolvedValue({ count: 0 } as any)
   })
 
+  it('🔴 hz:3a184f5b:D2: si la única devolución es la diferencia de un Cambio, el sello se queda', async () => {
+    // 1.ª cuenta: devoluciones que cuentan (`ventaTieneReembolso`, sin el gemelo del crédito ni la diferencia) = 0.
+    // 2.ª cuenta: devoluciones de cualquier tipo = 1 (la diferencia del Cambio).
+    prismaMock.payment.count.mockResolvedValueOnce(0 as any).mockResolvedValueOnce(1 as any)
+
+    const r = await reverseStampForOrder('v1', 'o1')
+
+    expect(r.reversed).toBe(false)
+    expect(prismaMock.stampEvent.create).not.toHaveBeenCalled()
+    expect(prismaMock.stampCard.update).not.toHaveBeenCalled()
+    expect(prismaMock.payment.count).toHaveBeenCalledWith(
+      expect.objectContaining({ where: expect.objectContaining({ venueId: 'v1', orderId: 'o1', type: 'REFUND' }) }),
+    )
+  })
+
+  it('hz:3a184f5b:D2: con una devolución que cuenta, el sello se va (no se pregunta más)', async () => {
+    prismaMock.payment.count.mockResolvedValueOnce(1 as any)
+    expect((await reverseStampForOrder('v1', 'o1')).reversed).toBe(true)
+    expect(prismaMock.payment.count).toHaveBeenCalledTimes(1)
+  })
+
   it('🔴 revierte el sello SIN borrar el original', async () => {
     const r = await reverseStampForOrder('v1', 'o1')
 
@@ -350,6 +371,70 @@ describe('reverseStampForOrder', () => {
 
     expect(r.reversed).toBe(false)
     expect(prismaMock.stampCard.update).not.toHaveBeenCalled()
+  })
+
+  describe('🔴 hz:eb3cbbf7:D1: devolver la venta NUEVA de un Cambio quita el sello de la compra original', () => {
+    // Dirección C (15-dic): la raíz sale de UNA consulta recursiva. Aquí se prueba el cableado; la consulta misma (Cambios no
+    // entregados, otro negocio, cadenas de más de 200, ramas) se prueba contra la base en exchangeLoyalty.integration.
+    const porDefecto = prismaMock.$queryRaw.getMockImplementation()
+    afterEach(() => prismaMock.$queryRaw.mockImplementation(porDefecto as never))
+    const textoDe = (sql: any) => (Array.isArray(sql) ? sql.join('?') : '')
+
+    /** La consulta de la raíz contesta `raiz`; las demás de la cadena, nada. */
+    function raizDeLaCadena(raiz: string | null) {
+      prismaMock.$queryRaw.mockImplementation(((sql: any, ...valores: unknown[]) => {
+        const t = textoDe(sql)
+        if (t.includes('cadena-del-cambio:raiz')) return Promise.resolve(raiz ? [{ id: raiz }] : [])
+        if (t.includes('cadena-del-cambio')) return Promise.resolve([])
+        return (porDefecto as any)?.(sql, ...valores)
+      }) as never)
+    }
+
+    /** La venta nueva (o-nueva) no dio sello; la original (o-raiz) sí. */
+    function ventaNuevaSinSello() {
+      prismaMock.stampEvent.findFirst.mockImplementation((async (args: any) =>
+        args?.where?.orderId === 'o-raiz' ? { id: 'se1', stampCardId: 'sc1', quantity: 1 } : null) as never)
+      raizDeLaCadena('o-raiz')
+    }
+
+    it('una devolución que cuenta en la venta nueva sube por la cadena y revierte el sello de la original', async () => {
+      ventaNuevaSinSello()
+      prismaMock.payment.count.mockResolvedValueOnce(1 as any) // la venta nueva tiene una devolución que cuenta
+      const r = await reverseStampForOrder('v1', 'o-nueva')
+      expect(r.reversed).toBe(true)
+      expect(prismaMock.stampEvent.create).toHaveBeenCalledWith(
+        expect.objectContaining({ data: expect.objectContaining({ orderId: 'o-raiz', type: 'REVERSAL' }) }),
+      )
+      // En la original no se pregunta «¿sólo devoluciones del Cambio?»: su gemelo del crédito no la frena.
+      expect(prismaMock.payment.count).toHaveBeenCalledTimes(1)
+    })
+
+    it('sin devolución que cuente en la venta nueva, el sello se queda', async () => {
+      ventaNuevaSinSello()
+      prismaMock.payment.count.mockResolvedValueOnce(0 as any)
+      const r = await reverseStampForOrder('v1', 'o-nueva')
+      expect(r.reversed).toBe(false)
+      expect(prismaMock.stampEvent.create).not.toHaveBeenCalled()
+    })
+
+    it('una venta sin sello que no es de un Cambio no hace nada más', async () => {
+      prismaMock.stampEvent.findFirst.mockResolvedValue(null)
+      raizDeLaCadena(null)
+      const r = await reverseStampForOrder('v1', 'o1')
+      expect(r.reversed).toBe(false)
+      expect(prismaMock.payment.count).not.toHaveBeenCalled()
+    })
+
+    it('la consulta de la raíz va acotada al negocio y a la venta devuelta', async () => {
+      prismaMock.stampEvent.findFirst.mockResolvedValue(null)
+      raizDeLaCadena(null)
+      await reverseStampForOrder('v1', 'o-nueva')
+      const llamada = (prismaMock.$queryRaw as jest.Mock).mock.calls.find(c => textoDe(c[0]).includes('cadena-del-cambio:raiz'))
+      expect(llamada).toBeDefined()
+      const valores = JSON.stringify(llamada!.slice(1))
+      expect(valores).toContain('"v1"')
+      expect(valores).toContain('"o-nueva"')
+    })
   })
 
   // ── H3 (auditoría de Codex del código, 15-oct-2026) ─────────────────────────────────────────────────────────────────────

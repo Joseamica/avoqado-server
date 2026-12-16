@@ -12,6 +12,9 @@
 import { Prisma } from '@prisma/client'
 import { FULL_PAYMENT_TOLERANCE } from '@/services/shared/orderBalance'
 
+/** El `kind` de `PaymentEffect` donde cada cobro guarda lo que comisionó de cada renglón (`comisionPorRenglon.ts`, hz:4df666f1). */
+export const COMISION_POR_RENGLON = 'COMMISSION_BY_ITEM'
+
 const CERO = new Prisma.Decimal(0)
 /** Precisión de sobra para multiplicar y dividir UNA vez al final, como el reverso de A3 (`commission-calculation.service`). */
 const Exacto = Prisma.Decimal.clone({ precision: 100 })

@@ -153,21 +153,7 @@ describe('panel y POS: guardan la unidad que llega, igual que develop (el SERVID
     expect(prismaMock.purchaseOrder.create).not.toHaveBeenCalled()
   })
 
-  it('ANDROID sin unidad: se guarda en la unidad del artículo (antes PIECE, que no se podía recibir en litros)', async () => {
-    prismaMock.purchaseOrder.findFirst.mockResolvedValue({
-      id: 'po-1',
-      venueId: VENUE,
-      orderNumber: 'OC-001',
-      status: 'DRAFT',
-      orderDate: new Date(),
-      supplier: { id: SUPPLIER, name: 'Proveedor' },
-      subtotal: 0,
-      taxAmount: 0,
-      total: 0,
-      items: [],
-      createdAt: new Date(),
-      updatedAt: new Date(),
-    })
+  it('ANDROID viejo sin unidad y un artículo en litros: 400 con la salida y no crea la orden (antes PIECE, que no se podía recibir)', async () => {
     const next = jest.fn()
     const res: any = { status: jest.fn().mockReturnThis(), json: jest.fn() }
     await createPurchaseOrderMovilHttp(
@@ -179,7 +165,9 @@ describe('panel y POS: guardan la unidad que llega, igual que develop (el SERVID
       res,
       next,
     )
-    expect(next).not.toHaveBeenCalled()
-    expect(renglonGuardado(prismaMock.purchaseOrder.create).unit).toBe('LITER')
+    expect(next).toHaveBeenCalledWith(
+      expect.objectContaining({ statusCode: 400, message: expect.stringContaining('Actualiza la app o haz la orden en el panel.') }),
+    )
+    expect(prismaMock.purchaseOrder.create).not.toHaveBeenCalled()
   })
 })

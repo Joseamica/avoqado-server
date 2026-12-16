@@ -64,9 +64,9 @@ beforeAll(async () => {
     if (role === 'VIEWER') readerId = staff.id
   }
   // Las pruebas de cortesía (Task3 comp*) actúan como el MESERO. Desde el 25-oct la cortesía pide `orders:comp`, que el mesero no trae
-  // de fábrica: aquí el dueño se la da a su rol desde el panel (`tpv-orders:comp`), el mismo camino que usa un negocio real.
+  // de fábrica: aquí el dueño se la da a su rol desde el panel («Cortesía», `orders:comp` desde 4d), como un negocio real.
   await prisma.venueRolePermission.create({
-    data: { venueId, role: 'WAITER', ...listaExacta('WAITER', ['tpv-orders:comp']), modifiedBy: managerId },
+    data: { venueId, role: 'WAITER', ...listaExacta('WAITER', ['orders:comp']), modifiedBy: managerId },
   })
 })
 

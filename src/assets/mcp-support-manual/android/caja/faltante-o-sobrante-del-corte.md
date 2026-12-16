@@ -6,9 +6,11 @@ category: caja
 task: faltante-o-sobrante-del-corte
 requiredPermissions:
   - payments:read
+  - cash-drawer:pos-section
+  - payments:create
 money: true
 sourceRepo: avoqado-android
-sourceRef: 85d6f0d3adac744d6a00dd8a001fa5f3a82e7fab
+sourceRef: 7fd2597f4b6eaaa178d2e5c1d3c4fad5d8bd41b8
 deviceTested: 2026-11-18
 keywords:
   - faltante
@@ -25,7 +27,7 @@ keywords:
 
 ## Antes de empezar
 
-*Caja* en *Más* es para cajero, gerente, administrador y dueño. El *Efectivo esperado* es el *Monto inicial* más las *Ventas en efectivo* y las *Entradas de efectivo*, menos los *Retiros de efectivo* y los *Reembolsos en efectivo*; lo cobrado con tarjeta no entra. El *Sobrante* o *Faltante* es el *Conteo real* menos el *Efectivo esperado*.
+*Caja* en *Más* sale a quien su puesto le da «Usar «Caja» y «Cierre del día» en el punto de venta» (de fábrica: cajero, gerente, administrador y dueño). El *Efectivo esperado* es el *Monto inicial* más las *Ventas en efectivo* y las *Entradas de efectivo*, menos los *Retiros de efectivo* y los *Reembolsos en efectivo*; lo cobrado con tarjeta no entra. El *Sobrante* o *Faltante* es el *Conteo real* menos el *Efectivo esperado*.
 
 ## Pasos
 

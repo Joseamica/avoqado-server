@@ -14,8 +14,9 @@ import logger from '../../config/logger'
 import { logAction } from '../dashboard/activity-log.service'
 import { BadRequestError, ConflictError, NotFoundError } from '../../errors/AppError'
 import { CON_PAQUETE, baseSinPaqueteDeLaCuentaEnTx } from '../shared/baseSinPaqueteTx'
-import { renglonesDePaqueteDeLaCuenta } from '../shared/devolucionQuitaLealtad'
 import { ventaTieneReembolso } from '../shared/ligaDeClienteEnVenta'
+import { WHERE_DEVOLUCION_NO_ES_DEL_CAMBIO } from '../exchanges/exchangeMarks'
+import { TERMINAL_REFUND_AFTER_EXCHANGE } from '../exchanges/exchangeTerminalRefund'
 import { decidirPromoDeLaVentaEnTx, lineasDeLaVenta, registrarUsoEnTx } from '../loyalty/promotions/promoDeLaVenta'
 import { lineaCoincide, sellosConPromo } from '../loyalty/promotions/evaluarPromo'
 import { productosDeCategorias } from '../loyalty/promotions/loyaltyPromotion.service'
@@ -793,6 +794,7 @@ export async function grantStamp(
         // bajo el candado de la venta: si la devolución entra DESPUÉS de esta lectura, su reversa espera ese mismo candado (ver
         // `reverseStampForOrder`) y quita el sello que esta transacción deje.
         if (await ventaTieneReembolso(tx, { venueId, orderId })) return { otorgado: false, reason: 'ORDER_REFUNDED' }
+        if (await cadenaDelCambioDevuelta(tx, { venueId, orderId })) return { otorgado: false, reason: 'ORDER_REFUNDED' }
 
         // H4, tercera ola: si OTRO cliente ya recibió los PUNTOS de esta venta, este sello tampoco se da.
         const puntosDeOtro = await tx.loyaltyTransaction.findFirst({
@@ -984,6 +986,87 @@ async function reintentarSiSeVence<T>(venueId: string, orderId: string, correr: 
 }
 
 /**
+ * Codex r4 #1: sólo un Cambio que se ENTREGÓ liga su venta nueva con la compra original: cerrado (aunque falte devolver la diferencia a
+ * la tarjeta), o cerrado y luego pasado a «Por revisar» porque la terminal devolvió dinero de la original después
+ * (`TERMINAL_REFUND_AFTER_EXCHANGE`: la pieza ya se entregó). Uno cancelado, sin cobrar o en revisión por su cargo no entregó la pieza:
+ * devolver ese cargo no es devolver la compra. Fragmento sobre el alias `e` de "Exchange".
+ */
+const CAMBIO_ENTREGADO_SQL = Prisma.sql`(e.status IN ('COMPLETED', 'COMPLETED_PENDING_CARD_REFUND')
+  OR (e.status = 'NEEDS_REVIEW' AND e."reviewReason" = ${TERMINAL_REFUND_AFTER_EXCHANGE}))`
+
+/** Las devoluciones que cuentan se buscan en tandas de este tamaño (una cadena enorme no arma un `IN` sin fin). */
+const TANDA_DE_VENTAS = 1000
+
+/**
+ * hz:eb3cbbf7:D1 (dirección C, 15-dic): si `orderId` es la venta nueva de un Cambio entregado, la venta RAÍZ de su cadena (la primera
+ * compra, la que tiene el sello); si no, `null`. UNA consulta recursiva, sin tope: `UNION` no repite ventas, así que datos rotos con un
+ * ciclo terminan (y sin raíz contestan `null`). Antes se subía eslabón por eslabón con tope de 200 (Codex r3 #5 / r4).
+ */
+async function ventaRaizDelCambio(venueId: string, orderId: string): Promise<string | null> {
+  const filas = await prisma.$queryRaw<Array<{ id: string }>>`/* cadena-del-cambio:raiz */
+    WITH RECURSIVE sube(id) AS (
+      SELECT ${orderId}::text
+      UNION
+      SELECT e."originalOrderId" FROM sube JOIN "Exchange" e ON e."newOrderId" = sube.id
+      WHERE e."venueId" = ${venueId} AND ${CAMBIO_ENTREGADO_SQL}
+    )
+    SELECT sube.id FROM sube
+    WHERE sube.id <> ${orderId}
+      AND NOT EXISTS (SELECT 1 FROM "Exchange" e WHERE e."newOrderId" = sube.id AND e."venueId" = ${venueId} AND ${CAMBIO_ENTREGADO_SQL})
+    LIMIT 1`
+  return filas[0]?.id ?? null
+}
+
+/**
+ * hz:eb3cbbf7:D1 (Codex r3 #4; dirección C): ¿alguna venta NUEVA de los Cambios entregados que salieron de esta venta (o de los Cambios
+ * de ésos, en cualquier rama) ya tiene una devolución que cuenta? Para el sello es como si la devolvieran a ella: el otorgamiento tardío
+ * de la raíz no la sella, igual que con `ventaTieneReembolso`. Sin esto, si el sello de la raíz seguía pendiente cuando devolvieron la
+ * pieza, la reversa no encontraba nada y el reintento de la lealtad lo daba después. Una consulta recursiva para las ramas, sin tope.
+ */
+async function cadenaDelCambioDevuelta(
+  db: Pick<Prisma.TransactionClient, '$queryRaw' | 'payment'>,
+  venta: { venueId: string; orderId: string },
+): Promise<boolean> {
+  const filas = await db.$queryRaw<Array<{ id: string }>>`/* cadena-del-cambio:ramas */
+    WITH RECURSIVE baja(id) AS (
+      SELECT ${venta.orderId}::text
+      UNION
+      SELECT e."newOrderId" FROM baja JOIN "Exchange" e ON e."originalOrderId" = baja.id
+      WHERE e."venueId" = ${venta.venueId} AND ${CAMBIO_ENTREGADO_SQL}
+    )
+    SELECT baja.id FROM baja WHERE baja.id <> ${venta.orderId}`
+  const ventas = filas.map(f => f.id)
+  for (let i = 0; i < ventas.length; i += TANDA_DE_VENTAS) {
+    const devueltas = await db.payment.count({
+      where: {
+        orderId: { in: ventas.slice(i, i + TANDA_DE_VENTAS) },
+        venueId: venta.venueId,
+        type: 'REFUND',
+        status: 'COMPLETED',
+        AND: [WHERE_DEVOLUCION_NO_ES_DEL_CAMBIO],
+      },
+    })
+    if (devueltas > 0) return true
+  }
+  return false
+}
+
+/**
+ * hz:3a184f5b:D2 y hz:433063d4:D18: ¿la venta tiene devoluciones y NINGUNA quita lealtad (`ventaTieneReembolso`)? Es decir, todo lo
+ * devuelto salió de un Cambio o, en una cuenta con paquete, no quita lealtad. Sin devoluciones contesta `false`: nunca frena otra reversa.
+ */
+async function ningunaDevolucionQuitaLealtad(
+  db: Pick<Prisma.TransactionClient, 'payment' | 'orderItem'>,
+  venta: { venueId: string; orderId: string },
+) {
+  if (await ventaTieneReembolso(db, venta)) return false
+  const devoluciones = await db.payment.count({
+    where: { orderId: venta.orderId, venueId: venta.venueId, type: 'REFUND', status: 'COMPLETED' },
+  })
+  return devoluciones > 0
+}
+
+/**
  * Revierte el sello que otorgó una venta que se reembolsó.
  *
  * 🔴 DINERO. Sin esto el cliente avanza en su cartilla por algo que devolvió, y acaba
@@ -1009,7 +1092,7 @@ async function reintentarSiSeVence<T>(venueId: string, orderId: string, correr: 
 export async function reverseStampForOrder(
   venueId: string,
   orderId: string,
-  options: { staffVenueId?: string } = {},
+  options: { staffVenueId?: string; porCadenaDelCambio?: boolean } = {},
 ): Promise<ReverseStampResult> {
   // 🔴 D3 (24-oct): el sello se busca bajo el candado de la VENTA, el mismo que `grantStamp` sostiene hasta su commit. Sin él, un
   // cobro que estaba otorgando cuando entró la devolución todavía no se veía aquí; la reversión salía sin hacer nada y el sello
@@ -1032,7 +1115,17 @@ export async function reverseStampForOrder(
       return { stampCardId: parte0.stampCardId, cantidad: demas.reduce((s, d) => s + d.quantity, parte0.quantity ?? 1) }
     }, PRESUPUESTO_DEL_SELLO),
   )
-  if (!otorgado) return { reversed: false }
+  if (!otorgado) {
+    // 🔴 hz:eb3cbbf7:D1: la venta NUEVA de un «Cambio» nunca da sello; el sello vive en la compra ORIGINAL. Si a la nueva le hacen
+    // una devolución que cuenta (la pieza de reemplazo, o lo que se pagó de más), el sello que se va es el de la original: se sube
+    // por la cadena de Cambios hasta la venta raíz. Sin esto, un Cambio parejo seguido de devolver la pieza dejaba el sello vivo.
+    if (options.porCadenaDelCambio) return { reversed: false }
+    const raiz = await ventaRaizDelCambio(venueId, orderId)
+    if (raiz && (await ventaTieneReembolso(prisma, { venueId, orderId }))) {
+      return reverseStampForOrder(venueId, raiz, { ...options, porCadenaDelCambio: true })
+    }
+    return { reversed: false }
+  }
 
   // 🔴 Un mismo cobro puede reembolsarse en partes, y cada parte pasa por aquí. Sin
   // este guard el cliente perdería dos sellos por una sola compra devuelta.
@@ -1041,13 +1134,14 @@ export async function reverseStampForOrder(
   })
   if (yaRevertido > 0) return { reversed: false, stampCardId: otorgado.stampCardId }
 
-  // 🔴 hz:433063d4:D18: en una cuenta con paquete, el sello sólo se va si alguna de sus devoluciones quita lealtad (la misma pregunta que
-  // frena el otorgamiento); una por importe o «Devolver paquete» no. Aquí, y no en cada quien llama: la terminal, el panel, el efecto
-  // encolado y la lealtad tardía pasan todos por esta función. Se llama con la devolución ya confirmada, y una que llegue después trae
-  // su propia reversa. Por la misma pregunta, aquí la diferencia devuelta de un Cambio deja el sello; en una venta sin paquete todavía se
-  // lo lleva: es un error aparte (hz:3a184f5b:D2).
-  if ((await renglonesDePaqueteDeLaCuenta(prisma, orderId)).size > 0 && !(await ventaTieneReembolso(prisma, { venueId, orderId })))
+  // 🔴 hz:3a184f5b:D2 y hz:433063d4:D18: si la venta tiene devoluciones y NINGUNA quita lealtad (`ventaTieneReembolso`), el sello se
+  // queda. Cubre las dos: lo que devuelve un Cambio (el gemelo del crédito y la diferencia devuelta; un Cambio no le quita el sello a la
+  // compra original, spec del Cambio §7.7) y, en una cuenta con paquete, la devolución por importe o «Devolver paquete». Aquí y no en
+  // cada quien llama: la terminal, el panel, Uber, el pedido en línea, el efecto encolado y la lealtad tardía pasan todos por esta
+  // función. Si llegamos por la cadena (hz:eb3cbbf7:D1), la devolución que cuenta está en la venta nueva: las de la original son del Cambio.
+  if (!options.porCadenaDelCambio && (await ningunaDevolucionQuitaLealtad(prisma, { venueId, orderId }))) {
     return { reversed: false, stampCardId: otorgado.stampCardId }
+  }
 
   const cantidad = otorgado.cantidad
   // El dueño de la cartilla del sello original: con él se forma el candado, igual que en `grantStamp`.

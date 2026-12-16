@@ -278,11 +278,29 @@ export async function nombrarDescuentos(
   if (!orderId || !t.desglosado || !t.discount) return t
   const filas = await db.orderDiscount.findMany({
     where: { orderId },
-    select: { name: true, amount: true },
+    select: {
+      name: true,
+      amount: true,
+      nameMayBeInternal: true,
+      isManual: true,
+      isComp: true,
+      discountId: true,
+      couponCodeId: true,
+      loyaltyTransactionId: true,
+    },
     orderBy: [{ createdAt: 'asc' }, { id: 'asc' }],
     take: 50, // con más, no cuadran y sale el «Descuento» de siempre
   })
-  return conNombresDelDescuento(t, filas)
+  // 🔴 Antes de D28 la terminal guardaba en `name` la «Razón» interna del personal: en esas filas, lo puesto a mano sin catálogo, cupón ni
+  // puntos dice «Descuento», como decía siempre. En las nuevas ese texto va en `reason`.
+  return conNombresDelDescuento(
+    t,
+    filas.map(f =>
+      f.nameMayBeInternal && f.isManual && !f.discountId && !f.couponCodeId && !f.loyaltyTransactionId
+        ? { ...f, name: f.isComp ? 'Cortesía' : 'Descuento' }
+        : f,
+    ),
+  )
 }
 
 /** Sólo el total de un cobro (o devolución), sin desglose: la salida segura cuando no se sabe más. */
