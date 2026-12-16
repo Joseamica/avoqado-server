@@ -541,13 +541,15 @@ const extrasGuardados = (it: RenglonGuardado) => (it.modifiers ?? []).reduce((s,
  * escritores lo guardan bruto. Lo que cada uno dejó fuera se le suma por QUÉ es el renglón, nunca porque los números coincidan:
  * - la pieza de combo y la cortesía en $0 lo guardan neto de su descuento (igual que los lee la póliza, `ivaDeOrden.ts`);
  * - el renglón que abre la llegada de una reserva (`createOrderFromReservation`) trae sólo el servicio, y sus extras ya multiplicados por
- *   todos los lugares: dos lugares de $100 con un extra de $15 cada uno son $230. Un combo que se agrega a esa cuenta ya trae los suyos.
+ *   todos los lugares: dos lugares de $100 con un extra de $15 cada uno son $230. Ese renglón nunca es de combo, ni por peso, ni de $0 (con
+ *   precio $0 nace con sus extras en el total): uno así se agregó después y ya trae los suyos.
  */
 function segunSuTotal(it: RenglonGuardado, { deReserva }: DeReserva): number | null {
   if (it.total == null) return null
   const total = Number(it.total)
   const yaDescontado = it.orderPromotionId || total === 0 ? Number(it.discountAmount ?? 0) : 0
-  const sinSusExtras = deReserva && !it.orderPromotionId && centavos(total) === centavos(Number(it.unitPrice) * it.quantity)
+  const seAgregoDespues = it.orderPromotionId || it.weightQuantity != null || total === 0
+  const sinSusExtras = deReserva && !seAgregoDespues && centavos(total) === centavos(Number(it.unitPrice) * it.quantity)
   return total + yaDescontado + (sinSusExtras ? extrasGuardados(it) : 0)
 }
 

@@ -91,6 +91,32 @@ async function cambiaPrecioYPiezas(orderId: string, precio: number, piezas: numb
   const { total } = await prisma.order.findUniqueOrThrow({ where: { id: orderId }, select: { total: true } })
   return { piezas: renglon.quantity, unitario: Number(renglon.unitPrice), importe: Number(renglon.total), cuenta: Number(total) }
 }
+/** RECEPCIÓN marca la llegada de una reserva de ese producto, por el servicio real. Devuelve la cuenta que abrió. */
+async function llegaReserva(productId: string, lugares: number, extra?: number): Promise<string> {
+  const enUnaHora = new Date(Date.now() + 3600_000)
+  const { id: reservationId } = await prisma.reservation.create({
+    data: {
+      venueId: m.venueId,
+      confirmationCode: m.key,
+      startsAt: enUnaHora,
+      endsAt: enUnaHora,
+      blockedEndsAt: enUnaHora,
+      duration: 60,
+      status: 'CHECKED_IN',
+      productId,
+      partySize: lugares,
+      guestName: 'Ana',
+      ...(extra ? { modifiers: { create: { productId, name: 'Esmalte', quantity: 1, price: extra } } } : {}),
+    },
+  })
+  const llegada = await prisma.$transaction(tx => createOrderFromReservation(tx, { reservationId, venueId: m.venueId }))
+  return llegada!.orderId
+}
+/** Un producto del negocio, sin venta. */
+async function producto(categoryId: string, precio: number): Promise<string> {
+  const orderId = await cuentaAbierta({ subtotal: precio, renglones: [{ categoryId, precio }] })
+  return (await prisma.orderItem.findFirstOrThrow({ where: { orderId } })).productId!
+}
 const queda = (orderId: string, ...configs: string[]) =>
   Promise.all(configs.map(configId => netoVivo({ venueId: m.venueId, orderId, configId })))
 
@@ -202,32 +228,32 @@ describe('D4 · el precio cambió y se subieron las piezas del mismo renglón (h
     m = await crearMundoComisiones('d4-reserva')
     const manos = await categoria(m)
     await esquemaPorCategorias(m, [manos])
-    const { productId } = await prisma.orderItem.findFirstOrThrow({
-      where: { orderId: await cuentaAbierta({ subtotal: 100, renglones: [{ categoryId: manos, precio: 100 }] }) },
-    })
-    const enUnaHora = new Date(Date.now() + 3600_000)
-    const { id: reservationId } = await prisma.reservation.create({
-      data: {
-        venueId: m.venueId,
-        confirmationCode: m.key,
-        startsAt: enUnaHora,
-        endsAt: enUnaHora,
-        blockedEndsAt: enUnaHora,
-        duration: 60,
-        status: 'CHECKED_IN',
-        productId,
-        partySize: 2,
-        guestName: 'Ana',
-        modifiers: { create: { productId: productId!, name: 'Esmalte', quantity: 1, price: 15 } },
-      },
-    })
-    const llegada = await prisma.$transaction(tx => createOrderFromReservation(tx, { reservationId, venueId: m.venueId }))
-    const { total } = await prisma.order.findUniqueOrThrow({ where: { id: llegada!.orderId }, select: { total: true } })
+    const orderId = await llegaReserva(await producto(manos, 100), 2, 15)
+    const { total } = await prisma.order.findUniqueOrThrow({ where: { id: orderId }, select: { total: true } })
     expect(total.toFixed(2)).toBe('230.00')
-    await cobrar(llegada!.orderId, 115)
-    await cobrar(llegada!.orderId, 115)
-    expect(await queda(llegada!.orderId, m.configId)).toEqual(['23.00'])
-    const orden = await prisma.order.findUniqueOrThrow({ where: { id: llegada!.orderId }, select: ORDEN_PARA_REPARTO_SELECT })
+    await cobrar(orderId, 115)
+    await cobrar(orderId, 115)
+    expect(await queda(orderId, m.configId)).toEqual(['23.00'])
+    const orden = await prisma.order.findUniqueOrThrow({ where: { id: orderId }, select: ORDEN_PARA_REPARTO_SELECT })
     expect(listaDeLaOrden(orden, { includeTax: true })).toBe(230)
+  })
+
+  it('🔴 Codex r4: a la cuenta de una reserva de $100 se agregan 0.5 kg a $100/kg con un extra de $50: cobra $200 y comisiona $200', async () => {
+    m = await crearMundoComisiones('d4-reserva-peso')
+    const todo = await categoria(m)
+    await esquemaPorCategorias(m, [todo])
+    const orderId = await llegaReserva(await producto(todo, 100), 1)
+    const porKilo = await producto(todo, 100)
+    await prisma.product.update({ where: { id: porKilo }, data: { soldByWeight: true } })
+    const extra = await prisma.modifier.create({
+      data: { name: 'Empaque', price: 50, group: { create: { venueId: m.venueId, name: 'Extras' } } },
+    })
+    const { version } = await prisma.order.findUniqueOrThrow({ where: { id: orderId }, select: { version: true } })
+    const agregado = { productId: porKilo, quantity: 1, weightQuantity: 0.5, modifierIds: [extra.id] }
+    await addItemsToOrder(m.venueId, orderId, [agregado], version, true)
+    const { total } = await prisma.order.findUniqueOrThrow({ where: { id: orderId }, select: { total: true } })
+    expect(total.toFixed(2)).toBe('200.00')
+    await cobrar(orderId, 200)
+    expect(await queda(orderId, m.configId)).toEqual(['20.00'])
   })
 })

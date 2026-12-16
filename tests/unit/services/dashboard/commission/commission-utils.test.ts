@@ -616,6 +616,24 @@ describe('🔴 la cortesía de Mesas y la de Mostrador comisionan lo mismo (enca
       expect(await calculateCategoryFilteredAmount('o', ['uno'], CONFIG_PRE_DESCUENTO)).toBe(220)
     })
 
+    it.each([
+      // 0.5 kg a $100/kg más un extra de $50: el total ($100) coincide con el precio de un kilo.
+      ['🔴 Codex r4: un producto por peso con extra', { ...conExtra(100, 1, 100, 50), weightQuantity: 0.5 }, 100, 100],
+      // Un producto de $0 con un extra de $20, regalado: cobra $0.
+      ['🔴 un producto de $0 con extra, de cortesía en $0', { ...conExtra(0, 1, 0, 20), isCortesia: true, discountAmount: 20 }, 0, 20],
+      ['un producto con extra', conExtra(100, 2, 220, 10), 220, 220],
+    ])('en la cuenta de una reserva, %s que se agrega después ya trae sus extras', async (_, renglon, cobrado, deLista) => {
+      montar([renglon] as Renglon[], 0)
+      ;(prisma.order.findUnique as jest.Mock).mockResolvedValue({
+        discountAmount: 0,
+        contratoDePrecio: null,
+        taxAmount: 0,
+        reservationId: 'r',
+      })
+      expect(await calculateCategoryFilteredAmount('o', ['uno'], CONFIG_DEFAULT)).toBe(cobrado)
+      expect(await calculateCategoryFilteredAmount('o', ['uno'], CONFIG_PRE_DESCUENTO)).toBe(deLista)
+    })
+
     it('🔴 Codex r1: fuera de una reserva, un precio que bajó justo lo que suman los extras no se confunde con «total sin extras»', async () => {
       // $100 + extra $10, y otra pieza a $80 + $10: la cuenta cobra $200. Por precio serían $220.
       montar([conExtra(100, 2, 200, 10)], 0)
