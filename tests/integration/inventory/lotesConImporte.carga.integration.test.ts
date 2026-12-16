@@ -299,11 +299,13 @@ describe('lotes con importe · la carga del encendido (T11)', () => {
   it('🔴 si a media carga deja de ser hora porque el reloj o el boleto se movieron, tampoco confirma antes de tiempo', async () => {
     const id = await lote({ rq: '2', cpu: '3' })
     await ponerBoleto()
-    const alCargar = cargarSiYaEsHora(prisma, {
-      // Faltan más de 10 minutos para el boleto: todavía no abre la ventana.
-      antesDeConfirmar: async tx =>
-        void (await tx.$executeRaw`UPDATE "ValuationSwitch" SET "boletoHasta" = "boletoHasta" + interval '1 hour' WHERE id = 'lotes:hora'`),
-    })
+    const alCargar = enEspera(
+      cargarSiYaEsHora(prisma, {
+        // Faltan más de 10 minutos para el boleto: todavía no abre la ventana.
+        antesDeConfirmar: async tx =>
+          void (await tx.$executeRaw`UPDATE "ValuationSwitch" SET "boletoHasta" = "boletoHasta" + interval '1 hour' WHERE id = 'lotes:hora'`),
+      }),
+    )
     await expect(alCargar).rejects.toThrow(/dejó de ser hora mientras cargaba/)
     expect(await importe(id)).toBeNull()
     expect((await filaLotes()).loadedAt).toBeNull()
