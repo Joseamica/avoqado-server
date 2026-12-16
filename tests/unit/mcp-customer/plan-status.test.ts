@@ -69,6 +69,48 @@ describe('get_venue_plan_status', () => {
     expect(result).toMatchObject({ venueId: 'v1', planTier: null, state: 'none' })
   })
 
+  // C9 (Codex b1b r1 #9): con un plan local que manda (prueba, prepago, cortesía o prórroga), el bloque del contrato, que gana a origin.
+  it('con un plan local que manda trae su bloque (tipo, plan, fin y fin de la gracia) sin cambiar los demás campos', async () => {
+    getPlanState.mockResolvedValue({
+      hasPlan: false,
+      state: 'none',
+      planTier: 'GRATIS',
+      trialEndsAt: null,
+      grandfathered: false,
+      origin: null,
+      planId: 'BASICO_2',
+      planName: 'Básico',
+      pagadoHasta: '2027-01-07T00:00:00.000Z',
+      // R7: la de toda la cadena llega más lejos; el bloque trae la de su contrato.
+      finDeGracia: '2027-02-10T00:00:00.000Z',
+      planLocal: {
+        tipo: 'PRUEBA',
+        planId: 'BASICO_2',
+        planName: 'Básico',
+        hasta: '2027-01-07T00:00:00.000Z',
+        finDeGracia: '2027-01-10T00:00:00.000Z',
+      },
+    })
+    const r = parse(await call('v1'))
+    expect(r.contratoLocal).toEqual({
+      tipo: 'PRUEBA',
+      planId: 'BASICO_2',
+      planName: 'Básico',
+      hasta: '2027-01-07T00:00:00.000Z',
+      finDeGracia: '2027-01-10T00:00:00.000Z',
+    })
+    expect(r).toMatchObject({ venueId: 'v1', planTier: 'GRATIS', state: 'none', origin: null, grandfathered: false })
+  })
+
+  it('sin plan local la respuesta no trae el bloque', async () => {
+    getPlanState.mockResolvedValue({ hasPlan: false, state: 'none', planTier: null, trialEndsAt: null, grandfathered: false, origin: null })
+    expect(parse(await call('v1'))).not.toHaveProperty('contratoLocal')
+  })
+
+  it('la descripción dice que el bloque del plan local gana a origin', () => {
+    expect(tools.get('get_venue_plan_status')!.desc).toMatch(/contratoLocal[^.]*gana[^.]*origin/i)
+  })
+
   it('tells the assistant the plan can come from a subscription, a contract or a courtesy', () => {
     const desc = tools.get('get_venue_plan_status')!.desc
     expect(desc).toMatch(/suscripci/i)

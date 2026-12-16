@@ -95,6 +95,19 @@ describe('autorizarObligacionNueva', () => {
     await expect(attempt).rejects.toMatchObject({ code: 'ONBOARDING_BILLING_IN_PROGRESS' })
     expect(crear).not.toHaveBeenCalled()
   })
+  it('🔴 HYBRID: el candado «stripe-obligaciones» va ANTES que el FOR UPDATE de la organización (el orden que la prueba local de B5 copia)', async () => {
+    await correr({ tipo: 'HYBRID', proyecciones: [{ tipo: 'FUNCION', featureCode: 'CFDI' }], reemplaza: [] }).catch(() => undefined)
+    const sentencias = (prismaMock.$queryRaw.mock.calls as unknown[][]).map(c => ({
+      sql: (c[0] as string[]).join('?'),
+      valores: c.slice(1),
+    }))
+    const candado = sentencias.findIndex(x => /pg_try_advisory_xact_lock/.test(x.sql) && x.valores.includes('stripe-obligaciones:cven1'))
+    const organizacion = sentencias.findIndex(x => /"Organization"[\s\S]*FOR UPDATE OF o/.test(x.sql))
+    // Si cambia, cámbialo también en `tests/integration/onboarding/pruebaLocal.integration.test.ts` (aceptacionHibrida) y revisa el
+    // orden de candados de `empezarPruebaLocal` (obligaciones → organización): al revés habría deadlock.
+    expect(candado).toBe(0)
+    expect(organizacion).toBe(1)
+  })
   it('blocks legacy checkouts too when a transferred customer balance has been reversed', async () => {
     prismaMock.hybridCreditAllocation.findFirst.mockResolvedValue({ id: 'credit' } as never)
     mockBalanceGuard.mockRejectedValue(Object.assign(new Error('Transferred credit reversed'), { code: 'HYBRID_TRANSFER_REVERSED' }))
@@ -440,5 +453,86 @@ describe('hybrid durable admission alongside legacy checkout', () => {
       expect(mockExpire).not.toHaveBeenCalled()
       expect(crear).not.toHaveBeenCalled()
     })
+  })
+})
+
+describe('Planes libres B4 (E10): nada clásico se vende encima de una obligación local', () => {
+  const DIA = 86_400_000
+  const prueba = { tipo: 'PRUEBA', endsAt: new Date(Date.now() + 20 * DIA), endedAt: null }
+  const yaTerminoSuAlta = { onboardingCompletedAt: new Date(), onboardingProgress: null }
+  // D8 parada 10 (a): la marca del negocio (la pone quien crea un contrato nuevo) viaja en la lectura del alta, que ya se hacía.
+  const marcado = (conContratosNuevos: boolean, organization: object = yaTerminoSuAlta) =>
+    prismaMock.venue.findUnique.mockResolvedValue({ conContratosNuevos, organization } as never)
+  beforeEach(() => marcado(true))
+  afterEach(() => prismaMock.contratoLocal.findMany.mockReset().mockResolvedValue([] as never))
+
+  it('🔴 sin la marca (hoy, todos): ni una consulta de contratos, como develop', async () => {
+    marcado(false)
+    await expect(correr()).resolves.toBe('https://checkout.stripe.com/c/pay/cs_nueva')
+    await expect(correr({ tipo: 'HYBRID', proyecciones: [{ tipo: 'PLAN', tier: 'PRO', featureCodes: [] }], reemplaza: [] })).resolves.toBe(
+      'https://checkout.stripe.com/c/pay/cs_nueva',
+    )
+    expect(prismaMock.contratoLocal.findMany).not.toHaveBeenCalled()
+  })
+
+  // Codex b1b r30 #2: la consulta de contratos iba ANTES de mirar el plazo del alta; si vencía en ese instante, se cerraba la liga.
+  it('🔴 con el alta confirmando su pago → su 409 de siempre, antes de preguntar por contratos y sin cerrar la liga', async () => {
+    prismaMock.contratoLocal.findMany.mockResolvedValue([prueba] as never)
+    marcado(true, {
+      onboardingCompletedAt: null,
+      onboardingProgress: {
+        completedAt: null,
+        planActivationStatus: 'IN_PROGRESS',
+        planActivationLeaseUntil: new Date(Date.now() + 60_000),
+      },
+    })
+    await expect(correr()).rejects.toMatchObject({ statusCode: 409, code: 'ONBOARDING_BILLING_IN_PROGRESS' })
+    expect(prismaMock.contratoLocal.findMany).not.toHaveBeenCalled()
+    expect(mockListSessions).not.toHaveBeenCalled()
+    expect(mockExpire).not.toHaveBeenCalled()
+  })
+
+  it('Checkout clásico de plan con una PRUEBA local → 409 PLAN_LOCAL_VIGENTE, sin tocar Stripe', async () => {
+    prismaMock.contratoLocal.findMany.mockResolvedValue([prueba] as never)
+    await expect(correr()).rejects.toMatchObject({ statusCode: 409, code: 'PLAN_LOCAL_VIGENTE' })
+    expect(mockListSessions).not.toHaveBeenCalled()
+    expect(mockInventario).not.toHaveBeenCalled()
+    expect(crear).not.toHaveBeenCalled()
+  })
+
+  it('PREPAGO local + un cambio de plan clásico (aunque una fila PLAN_PREMIUM gane hoy) → 409; se lee bajo el candado', async () => {
+    prismaMock.contratoLocal.findMany.mockResolvedValue([{ ...prueba, tipo: 'PREPAGO' }] as never)
+    await expect(correr({ tipo: 'CAMBIO_DE_PLAN', subscriptionId: 'sub_1', tierDestino: 'PREMIUM' })).rejects.toMatchObject({
+      code: 'PLAN_LOCAL_VIGENTE',
+    })
+    expect(prismaMock.contratoLocal.findMany.mock.invocationCallOrder[0]).toBeGreaterThan(prismaMock.$queryRaw.mock.invocationCallOrder[0])
+    expect(prismaMock.contratoLocal.findMany.mock.calls[0][0]).toMatchObject({ where: { venueId: 'cven1' } })
+  })
+
+  it('una compra HÍBRIDA sin plan (sólo funciones) con una PRUEBA local sí pasa (no pregunta por contratos locales)', async () => {
+    prismaMock.contratoLocal.findMany.mockResolvedValue([prueba] as never)
+    await expect(correr({ tipo: 'HYBRID', proyecciones: [], reemplaza: [] })).resolves.toBe('https://checkout.stripe.com/c/pay/cs_nueva')
+    expect(prismaMock.contratoLocal.findMany).not.toHaveBeenCalled()
+  })
+
+  // D8 (Astra #9, el sentido inverso): una línea de PLAN por tier (una campaña híbrida) no se vende encima de una obligación local.
+  it('🔴 una compra HÍBRIDA con una línea de PLAN y una PRUEBA local → 409 PLAN_LOCAL_VIGENTE, sin tocar Stripe', async () => {
+    prismaMock.contratoLocal.findMany.mockResolvedValue([prueba] as never)
+    await expect(
+      correr({ tipo: 'HYBRID', proyecciones: [{ tipo: 'PLAN', tier: 'PRO', featureCodes: [] }], reemplaza: [] }),
+    ).rejects.toMatchObject({ statusCode: 409, code: 'PLAN_LOCAL_VIGENTE' })
+    expect(mockListSessions).not.toHaveBeenCalled()
+    expect(crear).not.toHaveBeenCalled()
+  })
+
+  it('REGRESIÓN: la misma compra HÍBRIDA con plan, sin contratos locales (hoy), crea igual que antes', async () => {
+    await expect(correr({ tipo: 'HYBRID', proyecciones: [{ tipo: 'PLAN', tier: 'PRO', featureCodes: [] }], reemplaza: [] })).resolves.toBe(
+      'https://checkout.stripe.com/c/pay/cs_nueva',
+    )
+  })
+
+  it('sin contratos locales, el Checkout clásico crea igual que antes', async () => {
+    await expect(correr()).resolves.toBe('https://checkout.stripe.com/c/pay/cs_nueva')
+    expect(crear).toHaveBeenCalledTimes(1)
   })
 })

@@ -974,7 +974,7 @@
       },
       {
         "pagina": "android/reembolsos/hacer-cambio",
-        "sourceRef": "843c15ae06bf68dd0d9c755525a9971e701052b7"
+        "sourceRef": "440dfac2453b074f3500b39765d36147b608401a"
       },
       {
         "pagina": "android/reembolsos/reembolsar-venta",
@@ -1086,7 +1086,7 @@
       },
       {
         "pagina": "windows/reembolsos/hacer-cambio",
-        "sourceRef": "c07a2bbebf453598963bf96f3208f66193dd5efb"
+        "sourceRef": "440dfac2453b074f3500b39765d36147b608401a"
       },
       {
         "pagina": "windows/reembolsos/reembolsar-venta",
@@ -2780,7 +2780,7 @@
       },
       {
         "pagina": "android/ayuda/ajustes-de-este-aparato",
-        "sourceRef": "9b1e32d42021c096a7e2eb593816150ad3a3342d"
+        "sourceRef": "440dfac2453b074f3500b39765d36147b608401a"
       },
       {
         "pagina": "android/ayuda/cambiar-modo-del-aparato",
@@ -2876,7 +2876,7 @@
       },
       {
         "pagina": "android/reembolsos/hacer-cambio",
-        "sourceRef": "843c15ae06bf68dd0d9c755525a9971e701052b7"
+        "sourceRef": "440dfac2453b074f3500b39765d36147b608401a"
       },
       {
         "pagina": "android/reembolsos/reembolsar-venta",
@@ -3016,7 +3016,7 @@
       },
       {
         "pagina": "windows/reembolsos/hacer-cambio",
-        "sourceRef": "c07a2bbebf453598963bf96f3208f66193dd5efb"
+        "sourceRef": "440dfac2453b074f3500b39765d36147b608401a"
       },
       {
         "pagina": "windows/reembolsos/reembolsar-venta",
@@ -4136,7 +4136,7 @@
     "avoqado-android:app/src/main/java/com/avoqado/pos/payment/presentation/SonidoDeNoCobro.kt": [
       {
         "pagina": "android/ayuda/ajustes-de-este-aparato",
-        "sourceRef": "9b1e32d42021c096a7e2eb593816150ad3a3342d"
+        "sourceRef": "440dfac2453b074f3500b39765d36147b608401a"
       }
     ],
     "avoqado-android:app/src/main/java/com/avoqado/pos/payment/presentation/SplitPaymentSheet.kt": [
@@ -4308,7 +4308,7 @@
     "avoqado-android:app/src/main/java/com/avoqado/pos/pos/presentation/LadoDelCarrito.kt": [
       {
         "pagina": "android/ayuda/ajustes-de-este-aparato",
-        "sourceRef": "9b1e32d42021c096a7e2eb593816150ad3a3342d"
+        "sourceRef": "440dfac2453b074f3500b39765d36147b608401a"
       },
       {
         "pagina": "windows/ayuda/ajustes-de-este-aparato",
@@ -4846,7 +4846,7 @@
     "avoqado-android:app/src/main/java/com/avoqado/pos/pos/presentation/scanner/BarcodeScannerView.kt": [
       {
         "pagina": "android/ayuda/ajustes-de-este-aparato",
-        "sourceRef": "9b1e32d42021c096a7e2eb593816150ad3a3342d"
+        "sourceRef": "440dfac2453b074f3500b39765d36147b608401a"
       }
     ],
     "avoqado-android:app/src/main/java/com/avoqado/pos/pos/presentation/search/SearchOverlayView.kt": [
@@ -5532,7 +5532,7 @@
       },
       {
         "pagina": "android/ayuda/ajustes-de-este-aparato",
-        "sourceRef": "9b1e32d42021c096a7e2eb593816150ad3a3342d"
+        "sourceRef": "440dfac2453b074f3500b39765d36147b608401a"
       },
       {
         "pagina": "android/ayuda/cambiar-modo-del-aparato",
@@ -5834,7 +5834,7 @@
     "avoqado-android:app/src/main/java/com/avoqado/pos/settings/ajustes/CatalogoDeAjustes.kt": [
       {
         "pagina": "android/ayuda/ajustes-de-este-aparato",
-        "sourceRef": "9b1e32d42021c096a7e2eb593816150ad3a3342d"
+        "sourceRef": "440dfac2453b074f3500b39765d36147b608401a"
       },
       {
         "pagina": "android/clientes/pantalla-del-cliente",
@@ -5872,7 +5872,7 @@
       },
       {
         "pagina": "android/ayuda/ajustes-de-este-aparato",
-        "sourceRef": "9b1e32d42021c096a7e2eb593816150ad3a3342d"
+        "sourceRef": "440dfac2453b074f3500b39765d36147b608401a"
       },
       {
         "pagina": "android/clientes/crear-cliente",
@@ -5934,7 +5934,7 @@
       },
       {
         "pagina": "android/ayuda/ajustes-de-este-aparato",
-        "sourceRef": "9b1e32d42021c096a7e2eb593816150ad3a3342d"
+        "sourceRef": "440dfac2453b074f3500b39765d36147b608401a"
       },
       {
         "pagina": "windows/ayuda/actualizar-la-app",
@@ -6032,7 +6032,7 @@
     "avoqado-android:app/src/main/java/com/avoqado/pos/settings/domain/PreferenciasDelAparato.kt": [
       {
         "pagina": "android/ayuda/ajustes-de-este-aparato",
-        "sourceRef": "9b1e32d42021c096a7e2eb593816150ad3a3342d"
+        "sourceRef": "440dfac2453b074f3500b39765d36147b608401a"
       },
       {
         "pagina": "windows/ayuda/ajustes-de-este-aparato",
@@ -6666,7 +6666,7 @@
       },
       {
         "pagina": "android/reembolsos/hacer-cambio",
-        "sourceRef": "843c15ae06bf68dd0d9c755525a9971e701052b7"
+        "sourceRef": "440dfac2453b074f3500b39765d36147b608401a"
       },
       {
         "pagina": "android/reembolsos/reembolsar-venta",
@@ -6690,7 +6690,7 @@
       },
       {
         "pagina": "windows/reembolsos/hacer-cambio",
-        "sourceRef": "c07a2bbebf453598963bf96f3208f66193dd5efb"
+        "sourceRef": "440dfac2453b074f3500b39765d36147b608401a"
       },
       {
         "pagina": "windows/reembolsos/reembolsar-venta",
@@ -6704,7 +6704,7 @@
       },
       {
         "pagina": "android/reembolsos/hacer-cambio",
-        "sourceRef": "843c15ae06bf68dd0d9c755525a9971e701052b7"
+        "sourceRef": "440dfac2453b074f3500b39765d36147b608401a"
       },
       {
         "pagina": "android/reembolsos/reembolsar-venta",
@@ -6716,7 +6716,7 @@
       },
       {
         "pagina": "windows/reembolsos/hacer-cambio",
-        "sourceRef": "c07a2bbebf453598963bf96f3208f66193dd5efb"
+        "sourceRef": "440dfac2453b074f3500b39765d36147b608401a"
       },
       {
         "pagina": "windows/reembolsos/reembolsar-venta",
@@ -6744,21 +6744,21 @@
     "avoqado-android:app/src/main/java/com/avoqado/pos/transactions/presentation/exchange/ExchangeBottomBar.kt": [
       {
         "pagina": "android/reembolsos/hacer-cambio",
-        "sourceRef": "843c15ae06bf68dd0d9c755525a9971e701052b7"
+        "sourceRef": "440dfac2453b074f3500b39765d36147b608401a"
       },
       {
         "pagina": "windows/reembolsos/hacer-cambio",
-        "sourceRef": "c07a2bbebf453598963bf96f3208f66193dd5efb"
+        "sourceRef": "440dfac2453b074f3500b39765d36147b608401a"
       }
     ],
     "avoqado-android:app/src/main/java/com/avoqado/pos/transactions/presentation/exchange/ExchangeEntry.kt": [
       {
         "pagina": "android/reembolsos/hacer-cambio",
-        "sourceRef": "843c15ae06bf68dd0d9c755525a9971e701052b7"
+        "sourceRef": "440dfac2453b074f3500b39765d36147b608401a"
       },
       {
         "pagina": "windows/reembolsos/hacer-cambio",
-        "sourceRef": "c07a2bbebf453598963bf96f3208f66193dd5efb"
+        "sourceRef": "440dfac2453b074f3500b39765d36147b608401a"
       }
     ],
     "avoqado-android:app/src/main/java/com/avoqado/pos/transactions/presentation/exchange/ExchangePaymentViewModel.kt": [
@@ -6782,11 +6782,11 @@
     "avoqado-android:app/src/main/java/com/avoqado/pos/transactions/presentation/exchange/ExchangeReturnedList.kt": [
       {
         "pagina": "android/reembolsos/hacer-cambio",
-        "sourceRef": "843c15ae06bf68dd0d9c755525a9971e701052b7"
+        "sourceRef": "440dfac2453b074f3500b39765d36147b608401a"
       },
       {
         "pagina": "windows/reembolsos/hacer-cambio",
-        "sourceRef": "c07a2bbebf453598963bf96f3208f66193dd5efb"
+        "sourceRef": "440dfac2453b074f3500b39765d36147b608401a"
       }
     ],
     "avoqado-android:app/src/main/java/com/avoqado/pos/transactions/presentation/exchange/ExchangeScreen.kt": [
@@ -6796,7 +6796,7 @@
       },
       {
         "pagina": "android/reembolsos/hacer-cambio",
-        "sourceRef": "843c15ae06bf68dd0d9c755525a9971e701052b7"
+        "sourceRef": "440dfac2453b074f3500b39765d36147b608401a"
       },
       {
         "pagina": "windows/clientes/crear-cliente",
@@ -6804,47 +6804,47 @@
       },
       {
         "pagina": "windows/reembolsos/hacer-cambio",
-        "sourceRef": "c07a2bbebf453598963bf96f3208f66193dd5efb"
+        "sourceRef": "440dfac2453b074f3500b39765d36147b608401a"
       }
     ],
     "avoqado-android:app/src/main/java/com/avoqado/pos/transactions/presentation/exchange/ExchangeSettlement.kt": [
       {
         "pagina": "android/reembolsos/hacer-cambio",
-        "sourceRef": "843c15ae06bf68dd0d9c755525a9971e701052b7"
+        "sourceRef": "440dfac2453b074f3500b39765d36147b608401a"
       },
       {
         "pagina": "windows/reembolsos/hacer-cambio",
-        "sourceRef": "c07a2bbebf453598963bf96f3208f66193dd5efb"
+        "sourceRef": "440dfac2453b074f3500b39765d36147b608401a"
       }
     ],
     "avoqado-android:app/src/main/java/com/avoqado/pos/transactions/presentation/exchange/ExchangeSubmission.kt": [
       {
         "pagina": "android/reembolsos/hacer-cambio",
-        "sourceRef": "843c15ae06bf68dd0d9c755525a9971e701052b7"
+        "sourceRef": "440dfac2453b074f3500b39765d36147b608401a"
       },
       {
         "pagina": "windows/reembolsos/hacer-cambio",
-        "sourceRef": "c07a2bbebf453598963bf96f3208f66193dd5efb"
+        "sourceRef": "440dfac2453b074f3500b39765d36147b608401a"
       }
     ],
     "avoqado-android:app/src/main/java/com/avoqado/pos/transactions/presentation/exchange/ExchangeTakenPicker.kt": [
       {
         "pagina": "android/reembolsos/hacer-cambio",
-        "sourceRef": "843c15ae06bf68dd0d9c755525a9971e701052b7"
+        "sourceRef": "440dfac2453b074f3500b39765d36147b608401a"
       },
       {
         "pagina": "windows/reembolsos/hacer-cambio",
-        "sourceRef": "c07a2bbebf453598963bf96f3208f66193dd5efb"
+        "sourceRef": "440dfac2453b074f3500b39765d36147b608401a"
       }
     ],
     "avoqado-android:app/src/main/java/com/avoqado/pos/transactions/presentation/exchange/ExchangeViewModel.kt": [
       {
         "pagina": "android/reembolsos/hacer-cambio",
-        "sourceRef": "843c15ae06bf68dd0d9c755525a9971e701052b7"
+        "sourceRef": "440dfac2453b074f3500b39765d36147b608401a"
       },
       {
         "pagina": "windows/reembolsos/hacer-cambio",
-        "sourceRef": "c07a2bbebf453598963bf96f3208f66193dd5efb"
+        "sourceRef": "440dfac2453b074f3500b39765d36147b608401a"
       }
     ],
     "avoqado-android:app/src/main/java/com/avoqado/pos/transactions/presentation/exchange/TextosCambio.kt": [
@@ -6854,7 +6854,7 @@
       },
       {
         "pagina": "android/reembolsos/hacer-cambio",
-        "sourceRef": "843c15ae06bf68dd0d9c755525a9971e701052b7"
+        "sourceRef": "440dfac2453b074f3500b39765d36147b608401a"
       },
       {
         "pagina": "android/reembolsos/reembolsar-venta",
@@ -6866,7 +6866,7 @@
       },
       {
         "pagina": "windows/reembolsos/hacer-cambio",
-        "sourceRef": "c07a2bbebf453598963bf96f3208f66193dd5efb"
+        "sourceRef": "440dfac2453b074f3500b39765d36147b608401a"
       },
       {
         "pagina": "windows/reembolsos/reembolsar-venta",
@@ -7290,7 +7290,7 @@
       },
       {
         "pagina": "android/reembolsos/hacer-cambio",
-        "sourceRef": "843c15ae06bf68dd0d9c755525a9971e701052b7"
+        "sourceRef": "440dfac2453b074f3500b39765d36147b608401a"
       },
       {
         "pagina": "android/reembolsos/reembolsar-venta",
@@ -7490,7 +7490,7 @@
       },
       {
         "pagina": "windows/reembolsos/hacer-cambio",
-        "sourceRef": "c07a2bbebf453598963bf96f3208f66193dd5efb"
+        "sourceRef": "440dfac2453b074f3500b39765d36147b608401a"
       },
       {
         "pagina": "windows/reembolsos/reembolsar-venta",
@@ -8298,7 +8298,7 @@
       },
       {
         "pagina": "windows/reembolsos/hacer-cambio",
-        "sourceRef": "c07a2bbebf453598963bf96f3208f66193dd5efb"
+        "sourceRef": "440dfac2453b074f3500b39765d36147b608401a"
       }
     ],
     "avoqado-android:desktop/pos/src/main/kotlin/com/avoqado/pos/escritorio/Arranque.kt": [
@@ -8364,7 +8364,7 @@
       },
       {
         "pagina": "windows/reembolsos/hacer-cambio",
-        "sourceRef": "c07a2bbebf453598963bf96f3208f66193dd5efb"
+        "sourceRef": "440dfac2453b074f3500b39765d36147b608401a"
       }
     ],
     "avoqado-android:desktop/pos/src/main/kotlin/com/avoqado/pos/escritorio/VentanaDelCliente.kt": [
