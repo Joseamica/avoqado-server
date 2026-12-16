@@ -298,6 +298,7 @@ const prismaMock: any = {
   stampCard: createMockModel(),
   stampEvent: createMockModel(),
   stampReward: createMockModel(),
+  posSyncIntent: createMockModel(),
   // Discount & Coupon models
   discount: createMockModel(),
   couponCode: createMockModel(),
