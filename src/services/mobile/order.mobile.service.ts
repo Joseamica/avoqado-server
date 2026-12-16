@@ -297,6 +297,7 @@ import {
 import { capturadaAntesDeLlegar, conHoraRealDelAparato, horaRealDelAparato, llegadaDeLaPeticion } from '../shared/horaRealDelAparato'
 import { cajaDelCobroDeLaPeticion, prepararCajaDelCobro } from '../shared/cajaDelCobro'
 import { cajaDelPago } from '../shared/cajaDelAparato'
+import { nombreDelPago } from '../shared/nombreDelPago'
 import {
   CUENTA_CON_ABONO,
   CUENTA_CON_ABONO_SIN_DESCUENTOS,
@@ -897,14 +898,6 @@ function cobrosConSaldoVivos(
   if (orden.status === 'CANCELLED') return 0
   return pagos.filter(p => p.status === 'COMPLETED' && p.type !== 'REFUND' && isGiftCardTenderKind(p.tenderType?.systemKind)).length
 }
-
-/**
- * hz:89bb2e77:D1: cómo se llama la forma de pago en el ticket del cliente. Manda el nombre del catálogo. Sin catálogo, el POS guarda la
- * tarjeta de otra terminal como `OTHER` con este `externalSource`: sale con el texto de su botón. Cualquier otro `externalSource` es texto
- * interno («Conciliación turno noche») o un código (`UBER_EATS`, `DASHBOARD_MANUAL`) y no va al papel (Codex r6 #2).
- */
-const nombreDelPago = (p: { method: string; tenderLabel?: string | null; externalSource?: string | null }): string | null =>
-  p.tenderLabel?.trim() || (p.method === 'OTHER' && p.externalSource === 'Tarjeta (terminal externa)' ? 'Tarjeta (otra terminal)' : null)
 
 /** hz:fa9494ad:D14: ¿el pago es el anticipo «Pagado en línea» de la reserva (o su reverso de «Deshacer llegada»)? */
 const esAnticipoEnLinea = (p: { tenderType?: { systemKind: string | null } | null }): boolean =>
