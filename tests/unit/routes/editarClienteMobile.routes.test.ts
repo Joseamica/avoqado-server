@@ -38,7 +38,8 @@ describe('Esquema de editar cliente desde el POS (sólo contacto, en español)',
   })
 
   it('formatos inválidos se rechazan con mensaje en español', () => {
-    expect(mensajes(conCuerpo({ phone: '735 174 8538' }))).toEqual(['El teléfono debe tener de 10 a 15 dígitos'])
+    // hz:95925cb6:D17: con espacios ya entra (se guarda limpio); sólo el que de verdad no tiene 10 dígitos se rechaza.
+    expect(mensajes(conCuerpo({ phone: '735 174 853' }))).toEqual(['El teléfono debe tener de 10 a 15 dígitos'])
     expect(mensajes(conCuerpo({ email: 'ana@' }))).toEqual(['El correo no es válido'])
     expect(mensajes(conCuerpo({ firstName: '' }))).toEqual(['El nombre no puede quedar vacío'])
     expect(mensajes(conCuerpo({ lastName: 'x'.repeat(51) }))).toEqual(['El apellido es demasiado largo'])
