@@ -73,6 +73,7 @@ export async function buildAndSignPassForCustomer(venueId: string, customerId: s
       stampsRequired: stamps.stampsRequired,
       rewardLabel: stamps.rewardLabel,
       nextRewardLabel: stamps.nextRewardLabel,
+      pendingRewards: stamps.pendingRewards,
     },
     serialNumber: pass.serialNumber,
     authToken: pass.authToken,

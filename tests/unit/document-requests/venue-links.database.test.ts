@@ -34,6 +34,7 @@ import { signPrivateAttachmentUrl, deletePrivateFile } from '@/services/privateS
 import { createVenueWizard } from '@/controllers/superadmin/onboarding.controller'
 import { moduleService } from '@/services/modules/module.service'
 import { Prisma } from '@prisma/client'
+import { enEspera } from '../../__helpers__/candadosDePostgres'
 const prefix = 'LINKTEST-' + cuid(),
   token = 'ab'.repeat(32)
 const requestIds: string[] = [],
@@ -204,7 +205,7 @@ describeDb('venue document links disposable Postgres', () => {
   test('cross-organization/entity, draft and changed version reject without link writes', async () => {
     const id = await makeRequest()
     await link(id)
-    await expect(link(id, await makeVenue(otherOrgId))).rejects.toThrow('otra organización')
+    await expect(link(id, await makeVenue(otherOrgId))).rejects.toThrow('otro negocio')
     const other = await makeVenue()
     await db.venue.update({ where: { id: other }, data: { entityType: 'PERSONA_MORAL' } })
     await expect(link(id, other)).rejects.toThrow('tipo de persona')
@@ -263,7 +264,7 @@ describeDb('venue document links disposable Postgres', () => {
       { timeout: 10000 },
     )
     await held.promise
-    const moving = db.$transaction(tx => transfer(tx, v, orgId, otherOrgId), { timeout: 10000 })
+    const moving = enEspera(db.$transaction(tx => transfer(tx, v, orgId, otherOrgId), { timeout: 10000 }))
     release.release()
     await winner
     await expect(moving).rejects.toThrow('expedientes anexados')
@@ -288,11 +289,11 @@ describeDb('venue document links disposable Postgres', () => {
       read.release()
       return r
     }) as any)
-    const linking = link(id2, v2)
+    const linking = enEspera(link(id2, v2))
     await read.promise
     release2.release()
     await movingFirst
-    await expect(linking).rejects.toThrow('cambió de organización')
+    await expect(linking).rejects.toThrow('cambió de negocio')
     spy.mockRestore()
     expect(await db.documentRequestVenueLink.count({ where: { venueId: v2 } })).toBe(0)
   })
