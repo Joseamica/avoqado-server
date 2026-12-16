@@ -893,8 +893,11 @@ export function savedGuidesNeed(
  * lejos del tope de la barra 7.
  *   (Con «Caja que no falla», la huella cabe en 230; si una app pasa de 230 tras unir, la prueba lo dice.) * Huella + guías de traslados y de reintentar tarjeta (10-dic, hz:45c542ef:D1): la app más grande llega a 193 (231 con el 20 %),
  * así que sube a 240 (200 entre 1.2); ~70 tokens más por cada 10 guías, lejos del tope de la barra 7.
+ * Orden de compra en la tablet (15-dic, hz:99a60f18:D1): «Crear» y «Enviar orden de compra» llevan la app más grande a 201 (242 con
+ * el 20 %), así que sube a 250 (208 entre 1.2). Las 2 guías de más agregan ~140 tokens (~US$0.000016 por mensaje sin caché), lejos
+ * del tope de la barra 7.
  */
-export const UNDERSTAND_INDEX_CAP = 240
+export const UNDERSTAND_INDEX_CAP = 250
 /** Los ids de las guías que cita una respuesta guardada (`id@hash8`); una aclaración aporta sus opciones. */
 export const guideIdsOf = (sourceIds: string[]): string[] =>
   sourceIds.flatMap(ref => (ref === '#clarify' ? [] : (parseSourceRef(ref)?.id ?? [])))

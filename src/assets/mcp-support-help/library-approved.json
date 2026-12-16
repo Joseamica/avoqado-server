@@ -529,7 +529,7 @@
       ]
     },
     "dashboard/clientes/ajustar-sellos-de-un-cliente": {
-      "sha256": "92004b7af4bde36ef7c426e47a0da9fe2cda3a92b3eb231737970130acaf8504",
+      "sha256": "2951fd846abbc34536f01046b19ebf00653728107de53eea420dc65857b29cb0",
       "requiredPermissions": [
         "customers:read",
         "loyalty:read",
@@ -999,14 +999,14 @@
       ]
     },
     "dashboard/menu/crear-o-editar-paquete-de-creditos": {
-      "sha256": "3d94f1524b9430f89e66d3a6182d3bdafd7e11351ddab0124de61dd3d7caa1f7",
+      "sha256": "8c2d797a1d5c998aebbcf13fc0a4e22d7f9acf792f0e0eb0e3702889b519dd8c",
       "requiredPermissions": [
         "menu:read",
         "creditPacks:read"
       ]
     },
     "dashboard/menu/crear-o-editar-servicio": {
-      "sha256": "f8f3812452b5f82e0ec305ca01f49bea68a9d3097c6c60f7992061386aced513",
+      "sha256": "fb91d9810ae0f2203e8b772f5f36819ddd99e9062feca8c8540c9e344cb621e9",
       "requiredPermissions": [
         "menu:read"
       ]
