@@ -1,7 +1,7 @@
 {
   "pagina": "android/inventario/enviar-orden-de-compra",
   "sourceRepo": "avoqado-android",
-  "sourceRef": "7164069ab9c2e9ff76b4c89ed965bf3fdbbf874b",
+  "sourceRef": "2f20bb69d74b969cbd8b81c920726d6ace0c5570",
   "version": "2.25.79",
   "pasos": [
     {
@@ -115,7 +115,7 @@
     {
       "afirmacion": "Enviar otra vez una orden ya enviada no se repite (el SERVIDOR acepta Enviada → Enviada)",
       "archivo": "avoqado-server/src/services/mobile/purchase-order.mobile.service.ts",
-      "linea": 346
+      "linea": 348
     },
     {
       "afirmacion": "El correo sin red: «Sin conexión: el correo no se mandó…»",
@@ -157,7 +157,7 @@
     {
       "ruta": "«Enviar orden» con la orden editada en el panel: «…Revísala y vuelve a tocar «Enviar orden».»",
       "archivo": "avoqado-server/src/services/mobile/purchase-order.mobile.service.ts",
-      "linea": 393
+      "linea": 395
     },
     {
       "ruta": "La ficha con un correo que no salió: «El correo a … no salió»",

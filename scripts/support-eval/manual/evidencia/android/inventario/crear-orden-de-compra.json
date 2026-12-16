@@ -1,7 +1,7 @@
 {
   "pagina": "android/inventario/crear-orden-de-compra",
   "sourceRepo": "avoqado-android",
-  "sourceRef": "7164069ab9c2e9ff76b4c89ed965bf3fdbbf874b",
+  "sourceRef": "2f20bb69d74b969cbd8b81c920726d6ace0c5570",
   "version": "2.25.79",
   "pasos": [
     {
@@ -19,13 +19,13 @@
     {
       "paso": 1,
       "archivo": "app/src/main/java/com/avoqado/pos/inventory/presentation/purchaseorders/PurchaseOrdersView.kt",
-      "linea": 119,
+      "linea": 124,
       "cita": "contentDescription = \"Crear orden\","
     },
     {
       "paso": 1,
       "archivo": "app/src/main/java/com/avoqado/pos/inventory/presentation/purchaseorders/PurchaseOrdersView.kt",
-      "linea": 203,
+      "linea": 208,
       "cita": "text = \"Crear orden de compra\","
     },
     {
