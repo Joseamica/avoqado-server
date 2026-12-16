@@ -254,7 +254,8 @@ jobs:
   # (src, prisma, tests y scripts) con TS 7.0.2. SÓLO INFORMA: job aparte (dentro de Unit Tests, el 16-dic, el runner lo mató y tumbó
   # las pruebas), fuera de todo `needs` y de los checks obligatorios, y nunca pone rojo el CI. Deja cada error como «TS7-ERR …» y una
   # línea «TS7-SOMBRA: …» con errores, memoria y segundos; al final de la semana se cruzan con los del oficial. Si da lo mismo, TS 7
-  # pasa a ser el oficial (otro cambio).
+  # pasa a ser el oficial (otro cambio). Con 1 hilo (--checkers 1): medido en la nube, 12.5 GB y 52 s; con los 4 de fábrica, 18.4 GB,
+  # más que los 16 GB del runner.
   ts7-sombra:
     name: 🌗 Sombra TypeScript 7 (informativo)
     runs-on: ubuntu-latest
@@ -281,7 +282,7 @@ jobs:
         run: |
           set +e
           inicio=$(date +%s)
-          /usr/bin/time -v -o /tmp/ts7-time.txt npm run typecheck:fast -- --pretty false > /tmp/ts7-out.txt 2>&1
+          /usr/bin/time -v -o /tmp/ts7-time.txt npm run typecheck:fast -- --pretty false --checkers 1 > /tmp/ts7-out.txt 2>&1
           rc=$?
           seg=$(( $(date +%s) - inicio ))
           mb=$(awk -F': ' '/Maximum resident set size/ {printf "%d", $2/1024}' /tmp/ts7-time.txt 2>/dev/null)

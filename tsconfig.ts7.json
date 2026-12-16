@@ -1,12 +1,12 @@
 {
-  "//": "Typecheck R\u00c1PIDO con TypeScript 7 (compilador nativo en Go): mismo alcance que tsconfig.json y que `npm run typecheck` (src, prisma, tests y scripts; desde el 16-dic, hz:a001a134:D6) pero con moduleResolution bundler, que acepta los ~125 import() din\u00e1micos sin extensi\u00f3n que nodenext rechaza. NO emite nada y NO lo usa el build de producci\u00f3n (ese sigue en TS 5.8 + commonjs, sin cambios). Uso: npm run typecheck:fast. El compilador NO se instala como dependencia (colisionar\u00eda con el TS 5.8 de eslint/ts-jest): se invoca con npx -p. La verdad pre-commit sigue siendo tsconfig.typecheck.json (TS 5.8, sem\u00e1ntica id\u00e9ntica al build). Del 16 al 23-dic corre en SOMBRA en el CI (paso \u00abSombra TypeScript 7\u00bb del job de unitarias, s\u00f3lo informa) para comparar sus errores con los del oficial.",
+  "//": "Typecheck R\u00c1PIDO con TypeScript 7 (compilador nativo en Go): mismo alcance que tsconfig.json y que `npm run typecheck` (src, prisma, tests y scripts; desde el 16-dic, hz:a001a134:D6) pero con module preserve (acepta los import = require de las pruebas) y moduleResolution bundler, que acepta los ~125 import() din\u00e1micos sin extensi\u00f3n que nodenext rechaza. NO emite nada y NO lo usa el build de producci\u00f3n (ese sigue en TS 5.8 + commonjs, sin cambios). Uso: npm run typecheck:fast. El compilador NO se instala como dependencia (colisionar\u00eda con el TS 5.8 de eslint/ts-jest): se invoca con npx -p. La verdad pre-commit sigue siendo tsconfig.typecheck.json (TS 5.8, sem\u00e1ntica id\u00e9ntica al build). Del 16 al 23-dic corre en SOMBRA en el CI (job \u00abSombra TypeScript 7\u00bb, s\u00f3lo informa) para comparar sus errores con los del oficial.",
   "compilerOptions": {
     "paths": {
       "@/*": ["./src/*"],
       "@tests/*": ["./tests/*"]
     },
     "target": "es2020",
-    "module": "esnext",
+    "module": "preserve",
     "moduleResolution": "bundler",
     "esModuleInterop": true,
     "forceConsistentCasingInFileNames": true,
