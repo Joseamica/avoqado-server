@@ -18,7 +18,7 @@ import { logAction } from './activity-log.service'
 import { esSuperadminDeLaSesion } from '../access/rolVigente'
 import { esDuenoDeLaOrgEnSuSesion, exigirSesionDePersona, SesionDelPanel } from '../access/duenoDeEstaOrganizacion'
 import { auditarAccesoNegado } from './accesoNegado'
-import { fusionarV2SetupData } from '../onboarding/onboardingProgress.service'
+import { fusionarV2SetupData, getOrCreateOnboardingProgress } from '../onboarding/onboardingProgress.service'
 
 /** RFC de persona física (13) o moral (12), en mayúsculas. */
 const RFC_RE = /^[A-ZÑ&]{3,4}\d{6}[A-Z0-9]{3}$/
@@ -276,11 +276,6 @@ export async function updatePaymentActivationProfile(
   }
   if (secciones.length === 0) throw new BadRequestError('No mandaste nada que guardar', 'NOTHING_TO_UPDATE')
 
-  const progress = await prisma.onboardingProgress.findUnique({
-    where: { organizationId },
-    select: { step8_paymentInfo: true },
-  })
-
   // 🔴 Se FUSIONA por sección y NO se tocan `currentStep` ni `completedSteps`: este checklist
   // vive DESPUÉS del alta, y mover el puntero del asistente mandaría a alguien que ya terminó
   // de vuelta a una pantalla del alta. La fusión la hace Postgres en una sentencia (`fusionarV2SetupData`):
@@ -290,6 +285,12 @@ export async function updatePaymentActivationProfile(
   if (input.identity) secciones2.step5 = { ...input.identity }
   if (input.bank) secciones2.step7 = { ...input.bank, bankName: nombreDelBanco(input.bank) }
 
+  // 🔴 Una organización hecha a mano o vieja NO tiene fila de alta (hz:5c80eb2d:D1): escribirle sin fila daba P2025 y
+  // revertía también la dirección. La dirección vive en `Venue` y no la necesita; lo demás la crea con lo de fábrica
+  // (asistente v1, sin origen ni plan), que ningún lector toma por «alta a medias» salvo la etiqueta 🟠 del CRM
+  // (`altaPendienteSql`) en una organización que aún no cobra ni paga plan.
+  const tocaElAlta = Object.keys(secciones2).length > 0
+  const progress = tocaElAlta ? await getOrCreateOnboardingProgress(organizationId) : null
   const bancoActual = (progress?.step8_paymentInfo ?? {}) as Record<string, unknown>
 
   await prisma.$transaction(async tx => {
@@ -311,28 +312,26 @@ export async function updatePaymentActivationProfile(
       if (Object.keys(data).length > 0) await tx.venue.update({ where: { id: venueId }, data })
     }
 
-    await fusionarV2SetupData(tx, organizationId, {}, secciones2)
-    await tx.onboardingProgress.update({
-      where: { organizationId },
-      data: {
-        // 🔴 EL ESPEJO. `step8_paymentInfo` es lo que lee la revisión de KYC; sin esta línea, la
-        // CLABE capturada aquí no llega nunca a quien la necesita para dar de alta la cuenta.
-        ...(input.bank
-          ? {
-              step8_paymentInfo: {
-                ...bancoActual,
-                clabe: input.bank.clabe,
-                accountHolder: input.bank.accountHolder,
-                // 🔴 SIEMPRE se escribe, incluso `null`: este espejo describe la cuenta de HOY.
-                // Dejar el banco anterior cuando la CLABE cambió le pondría al revisor el nombre
-                // de OTRO banco encima de la cuenta nueva, que es peor que un hueco.
-                bankName: nombreDelBanco(input.bank),
-                ...(input.bank.accountType ? { accountType: input.bank.accountType } : {}),
-              } as Prisma.InputJsonValue,
-            }
-          : {}),
-      },
-    })
+    if (tocaElAlta) await fusionarV2SetupData(tx, organizationId, {}, secciones2)
+    if (input.bank) {
+      await tx.onboardingProgress.update({
+        where: { organizationId },
+        data: {
+          // 🔴 EL ESPEJO. `step8_paymentInfo` es lo que lee la revisión de KYC; sin esta línea, la
+          // CLABE capturada aquí no llega nunca a quien la necesita para dar de alta la cuenta.
+          step8_paymentInfo: {
+            ...bancoActual,
+            clabe: input.bank.clabe,
+            accountHolder: input.bank.accountHolder,
+            // 🔴 SIEMPRE se escribe, incluso `null`: este espejo describe la cuenta de HOY.
+            // Dejar el banco anterior cuando la CLABE cambió le pondría al revisor el nombre
+            // de OTRO banco encima de la cuenta nueva, que es peor que un hueco.
+            bankName: nombreDelBanco(input.bank),
+            ...(input.bank.accountType ? { accountType: input.bank.accountType } : {}),
+          } as Prisma.InputJsonValue,
+        },
+      })
+    }
   })
 
   // 🔴 La bitácora registra QUÉ SECCIONES se tocaron, nunca los valores: son datos fiscales.
