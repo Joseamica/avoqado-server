@@ -1,6 +1,5 @@
 // Lectura de los archivos de la biblioteca de soporte (modo híbrido). Sin base de datos ni variables de entorno: lo usan el
 // cargador de knowledge.service y el script scripts/support-eval/aprobar-biblioteca.ts, que debe poder correr suelto.
-import crypto from 'crypto'
 import fs from 'fs'
 import path from 'path'
 import logger from '@/config/logger'
@@ -142,7 +141,7 @@ const GATE_KINDS = ['CORE', 'FEATURE', 'MODULE', 'COMMISSIONS']
  * Lee los archivos de la biblioteca: guías por app/categoría, los resúmenes (una copia por app) y las páginas del manual
  * interno. «comingSoon» nunca entra. Una interna necesita su frontmatter completo (permisos, aunque sea `[]`, y de qué repo
  * y commit sale), nunca toma el id de una guía pública y, si es de dinero, entra sólo con su prueba (untestedReason).
- * Generar, firmar y cargar leen esta misma lista: lo firmado es exactamente lo que carga. `onExclude` recibe cada id que se
+ * Generar y cargar leen esta misma lista. `onExclude` recibe cada id que se
  * queda fuera con su motivo y, si sólo le falta la prueba, la fuente ya leída (el aviso de aprobar-biblioteca y el manual).
  */
 export function readLibrarySources(
@@ -246,18 +245,6 @@ export const canonical = (value: unknown): unknown =>
             .map(([key, item]) => [key, canonical(item)]),
         )
       : value
-
-/** Lo que sella la firma del manifiesto (R5-01): las entradas, las retiradas, quién y cuándo. sha256 del JSON canónico. */
-export const manifestApprovalHash = (m: {
-  approvedBy: string | null
-  approvedAt: string | null
-  retired: Record<string, string>
-  guides: Record<string, unknown>
-}): string =>
-  crypto
-    .createHash('sha256')
-    .update(JSON.stringify(canonical({ approvedAt: m.approvedAt, approvedBy: m.approvedBy, guides: m.guides, retired: m.retired })))
-    .digest('hex')
 
 /** Títulos que se repiten entre guías distintas (sin acentos, mayúsculas ni signos): la aclaración muestra cada opción por su título. */
 export function duplicateTitles(guides: { id: string; title: string }[]): string[][] {

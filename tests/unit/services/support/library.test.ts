@@ -1,19 +1,13 @@
+import { execFileSync } from 'child_process'
 import crypto from 'crypto'
 import fs from 'fs'
 import os from 'os'
 import path from 'path'
 import logger from '@/config/logger'
 import { isSupportHybridEnabled } from '@/config/supportWhatsapp'
-import {
-  libraryGuideHash,
-  loadSupportLibrary,
-  manifestApprovalHash,
-  parseSourceRef,
-  sourceRef,
-  resolveSourceRefs,
-} from '@/services/support/knowledge.service'
-import { readLibrarySources, SUPPORT_LIBRARY_MANIFEST } from '@/services/support/libraryFiles'
-import { buildManifest, outsideLines, signManifest, signableSources } from '../../../../scripts/support-eval/aprobar-biblioteca'
+import { libraryGuideHash, loadSupportLibrary, parseSourceRef, sourceRef, resolveSourceRefs } from '@/services/support/knowledge.service'
+import { duplicateTitles, readLibrarySources, SUPPORT_LIBRARY_MANIFEST } from '@/services/support/libraryFiles'
+import { buildManifest, manifestText, outsideLines, signableSources } from '../../../../scripts/support-eval/aprobar-biblioteca'
 
 jest.mock('@/config/logger', () => ({
   __esModule: true,
@@ -81,23 +75,16 @@ const entry = (dir: string, rel: string, gates: Record<string, unknown> = {}) =>
   requiredPermissions: [],
   ...gates,
 })
-const writeManifest = (guides: Record<string, unknown>, signed = true, retired: Record<string, string> = {}) => {
-  const body = {
-    approvedBy: signed ? 'Fundador' : null,
-    approvedAt: signed ? '2026-11-10T12:00:00.000Z' : null,
-    retired,
-    guides: guides as never,
-  }
-  fs.writeFileSync(manifestFile, JSON.stringify({ version: 1, ...body, approvedHash: signed ? manifestApprovalHash(body) : null }))
-}
+const writeManifest = (guides: Record<string, unknown>, retired: Record<string, string> = {}) =>
+  fs.writeFileSync(manifestFile, JSON.stringify({ version: 1, retired, guides }))
 const load = (options = {}) =>
   loadSupportLibrary({ helpDir: help, overviewDir: overviews, manualDir: manual, manifest: manifestFile, ...options })
 const sourcesNow = () => readLibrarySources(help, overviews, manual)
-/** Genera y firma el manifiesto de lo que hay en el directorio temporal, como el script. */
-const signAll = (previous: unknown = null) => {
-  const signed = signManifest(buildManifest(previous, sourcesNow()), sourcesNow(), 'Fundador')
-  fs.writeFileSync(manifestFile, JSON.stringify(signed))
-  return signed
+/** Genera la lista de lo que hay en el directorio temporal, como el script. */
+const generate = (previous: unknown = null) => {
+  const manifest = buildManifest(previous, sourcesNow())
+  fs.writeFileSync(manifestFile, JSON.stringify(manifest))
+  return manifest
 }
 const CASH = 'android/caja/abrir-caja'
 const PAX = 'tpv/cobro/cobrar-con-pax'
@@ -179,22 +166,21 @@ describe('loadSupportLibrary', () => {
     expect(load().find(g => g.id === ONE)?.body).toContain('## Pasos')
   })
 
-  it("an unsigned manifest loads nothing unless allowDraft; changing a guide's gates in the manifest changes its hash", () => {
-    writeManifest({ [ONE]: entry(help, 'dashboard/inicio/cambiar-sucursal.md') }, false)
-    expect(load()).toEqual([])
-    const draft = load({ allowDraft: true })
+  it("changing a guide's gates in the manifest changes its hash; a broken or missing manifest loads nothing", () => {
+    writeManifest({ [ONE]: entry(help, 'dashboard/inicio/cambiar-sucursal.md') })
+    const draft = load()
     expect(draft.map(g => g.id)).toEqual([ONE])
-    writeManifest({ [ONE]: entry(help, 'dashboard/inicio/cambiar-sucursal.md', { requiredPermissions: ['orders:read'] }) }, false)
-    const changed = load({ allowDraft: true })[0]
+    writeManifest({ [ONE]: entry(help, 'dashboard/inicio/cambiar-sucursal.md', { requiredPermissions: ['orders:read'] }) })
+    const changed = load()[0]
     expect(changed.hash).not.toBe(draft[0].hash)
     expect(changed.hash).toMatch(/^[a-f0-9]{64}$/)
-    writeManifest({ [ONE]: entry(help, 'dashboard/inicio/cambiar-sucursal.md') }, false)
-    expect(load({ allowDraft: true })[0].hash).toBe(draft[0].hash)
+    writeManifest({ [ONE]: entry(help, 'dashboard/inicio/cambiar-sucursal.md') })
+    expect(load()[0].hash).toBe(draft[0].hash)
     // Un manifiesto roto o ausente tampoco carga nada.
     fs.writeFileSync(manifestFile, '{ no es json')
-    expect(load({ allowDraft: true })).toEqual([])
+    expect(load()).toEqual([])
     fs.rmSync(manifestFile)
-    expect(load({ allowDraft: true })).toEqual([])
+    expect(load()).toEqual([])
   })
 
   it('libraryGuideHash is sha256(file + canonical gates json) and ignores key order', () => {
@@ -208,11 +194,11 @@ describe('loadSupportLibrary', () => {
     )
   })
 
-  it('two guides with the same normalized title: the load fails closed (empty library) and logs both ids', () => {
+  it('two guides with the same normalized title: only those two stay out and both ids are logged (hz:96265c93:D6)', () => {
     put(help, 'dashboard/inicio/editar-perfil.md', guide({ title: ' cambiár  de SUCURSAL! ' }))
     all()
     ;(logger.error as jest.Mock).mockClear()
-    expect(load()).toEqual([])
+    expect(load().map(g => g.id)).toEqual(['android/ventas/cobrar-en-efectivo'])
     expect(logger.error).toHaveBeenCalledWith('Support library has repeated titles', {
       code: 'SUPPORT_LIBRARY_DUPLICATE_TITLE',
       ids: [['dashboard/inicio/cambiar-sucursal', 'dashboard/inicio/editar-perfil']],
@@ -292,19 +278,14 @@ describe('loadSupportLibrary', () => {
     expect(new Set(loaded.filter(g => g.id === 'general/overview').map(g => g.hash)).size).toBe(1)
   })
 
-  it('🔴 real assets: the committed manifest is SIGNED and loads the same guides without allowDraft (Codex D21 r5 #2)', () => {
-    // Regenerar sin `--firmar` deja la firma en null y el bot carga CERO guías: quien toca una guía la firma en el mismo commit.
-    const firmada = loadSupportLibrary()
-    expect(firmada.length).toBeGreaterThan(0)
-    expect(firmada.map(g => g.id).sort()).toEqual(
-      loadSupportLibrary({ allowDraft: true })
-        .map(g => g.id)
-        .sort(),
-    )
+  it('🔴 real assets: the committed list is, byte for byte, what the generator writes today (a guide and its hash go in the same commit)', () => {
+    const committed = fs.readFileSync(SUPPORT_LIBRARY_MANIFEST, 'utf8')
+    expect(manifestText(buildManifest(JSON.parse(committed), readLibrarySources()))).toBe(committed)
+    expect(duplicateTitles(signableSources(readLibrarySources(), JSON.parse(committed)))).toEqual([])
   })
 
   it('real assets: the load returns exactly the ids of signableSources(readLibrarySources())', () => {
-    const real = loadSupportLibrary({ allowDraft: true })
+    const real = loadSupportLibrary()
     const manifest = JSON.parse(fs.readFileSync(SUPPORT_LIBRARY_MANIFEST, 'utf8'))
     const signable = [...new Set(signableSources(readLibrarySources(), manifest).map(s => s.id))].sort()
     // Cada guía firmable carga (hashes al día y candados válidos): una que se cae en silencio rompe aquí.
@@ -325,7 +306,7 @@ describe('internal manual pages (decision 6)', () => {
 
   it('loads internal pages from the manual root with gates, task, version and device from their frontmatter', () => {
     put(help, 'dashboard/inicio/editar-perfil.md', guide({ title: 'Editar mi perfil', extra: 'task: editar-perfil\n' }))
-    signAll()
+    generate()
     const loaded = load()
     expect(loaded.map(g => g.id)).toEqual([CASH, 'android/ventas/cobrar-en-efectivo', ONE, 'dashboard/inicio/editar-perfil', PAX])
     expect(loaded.find(g => g.id === CASH)).toMatchObject({
@@ -360,7 +341,7 @@ describe('internal manual pages (decision 6)', () => {
   })
 
   it('an internal page never has a publicUrl', () => {
-    signAll()
+    generate()
     const internals = load().filter(g => g.internal)
     expect(internals.map(g => g.id)).toEqual([CASH, PAX])
     for (const g of internals) expect(g.publicUrl).toBe('')
@@ -434,11 +415,12 @@ describe('internal manual pages (decision 6)', () => {
     expect(sourcesNow().map(s => s.id)).toContain(CASH)
   })
 
-  it('an internal page with the same normalized title as a public guide fails the load closed (empty library)', () => {
+  it('an internal page with the same normalized title as a public guide: both stay out, the rest load', () => {
     put(manual, 'android/caja/abrir-caja.md', manualPage({ title: ' cambiár  de SUCURSAL! ' }))
     writeManifest(buildManifest(null, sourcesNow()).guides)
     ;(logger.error as jest.Mock).mockClear()
-    expect(load()).toEqual([])
+    expect(load().map(g => g.id)).toEqual(expect.not.arrayContaining([ONE, CASH]))
+    expect(load().map(g => g.id)).toContain('android/ventas/cobrar-en-efectivo')
     expect(logger.error).toHaveBeenCalledWith('Support library has repeated titles', {
       code: 'SUPPORT_LIBRARY_DUPLICATE_TITLE',
       ids: [[ONE, CASH]],
@@ -448,9 +430,6 @@ describe('internal manual pages (decision 6)', () => {
   it('buildManifest copies frontmatter gates of internal pages and keeps the gates of public guides', () => {
     const previous = {
       version: 1,
-      approvedBy: null,
-      approvedAt: null,
-      approvedHash: null,
       retired: {},
       guides: {
         [ONE]: { sha256: 'viejo', requiredPermissions: ['orders:read'], featureCode: 'CFDI', gateKind: 'FEATURE', nota: 'revisada' },
@@ -480,63 +459,43 @@ describe('internal manual pages (decision 6)', () => {
     })
   })
 
-  it("a public guide listed in retired is not generated nor signed and stops loading; resolveSourceRefs of a ref to it returns no guide and same:false, the input of today's path", () => {
+  it("a public guide listed in retired is not listed and stops loading; resolveSourceRefs of a ref to it returns no guide and same:false, the input of today's path", () => {
     const RETIRED = 'android/ventas/cobrar-en-efectivo'
-    const first = signAll()
+    const first = generate()
     const before = load()
     const ref = sourceRef(before.find(g => g.id === RETIRED)!)
-    // Agregarla a retired sin regenerar no se puede firmar: lo firmado no es lo que se generó.
     const handEdited = { ...first, retired: { [RETIRED]: 'La cubre el manual: android/caja/abrir-caja' } }
-    expect(() => signManifest(handEdited, sourcesNow(), 'Fundador')).toThrow(/cambiaron/)
-    const next = buildManifest(handEdited, sourcesNow())
-    expect(next).toMatchObject({ approvedBy: null, approvedAt: null, approvedHash: null, retired: handEdited.retired })
+    // Aunque falte regenerar (su entrada sigue en guides), una retirada ya no carga.
+    fs.writeFileSync(manifestFile, JSON.stringify(handEdited))
+    expect(load().map(g => g.id)).not.toContain(RETIRED)
+    const next = generate(handEdited)
+    expect(next.retired).toEqual(handEdited.retired)
     expect(next.guides).not.toHaveProperty(RETIRED)
     expect(signableSources(sourcesNow(), next).map(s => s.id)).not.toContain(RETIRED)
-    const signed = signManifest(next, sourcesNow(), 'Fundador')
-    expect(signed.retired).toEqual(handEdited.retired)
-    expect(signed.guides).not.toHaveProperty(RETIRED)
-    fs.writeFileSync(manifestFile, JSON.stringify(signed))
     const after = load()
     expect(after.map(g => g.id)).toEqual(before.map(g => g.id).filter(id => id !== RETIRED))
     expect(resolveSourceRefs([ref], () => after)).toEqual({ clarify: false, guides: [], same: false })
     // Regenerar otra vez conserva retired.
-    expect(buildManifest(signed, sourcesNow()).retired).toEqual(handEdited.retired)
+    expect(generate(next).retired).toEqual(handEdited.retired)
   })
 
-  describe('the signature seals the whole manifest (R5-01)', () => {
-    const without = (o: object, key: string) => Object.fromEntries(Object.entries(o).filter(([k]) => k !== key))
-    it('a signed manifest with one entry removed from guides, keeping the signature, loads nothing', () => {
-      const signed = signAll()
-      expect(load().length).toBeGreaterThan(0)
-      fs.writeFileSync(manifestFile, JSON.stringify({ ...signed, guides: without(signed.guides, ONE) }))
-      ;(logger.error as jest.Mock).mockClear()
-      expect(load()).toEqual([])
-      expect(logger.error).toHaveBeenCalledWith('Support library manifest tampered', { code: 'SUPPORT_LIBRARY_MANIFEST_TAMPERED' })
-      // El examen (allowDraft) no lee la firma.
-      expect(load({ allowDraft: true }).length).toBeGreaterThan(0)
-    })
+  it('each guide is approved on its own: losing an entry or changing one file only takes that guide out (hz:96265c93:D6)', () => {
+    const manifest = generate()
+    const all = load().map(g => g.id)
+    const guides = Object.fromEntries(Object.entries(manifest.guides).filter(([id]) => id !== ONE))
+    fs.writeFileSync(manifestFile, JSON.stringify({ ...manifest, guides }))
+    expect(load().map(g => g.id)).toEqual(all.filter(id => id !== ONE))
+    generate(manifest)
+    fs.appendFileSync(path.join(help, 'dashboard/inicio/cambiar-sucursal.md'), ' ')
+    expect(load().map(g => g.id)).toEqual(all.filter(id => id !== ONE))
+  })
 
-    it('a signed manifest with a guide added to retired, keeping the signature, loads nothing', () => {
-      const signed = signAll()
-      fs.writeFileSync(manifestFile, JSON.stringify({ ...signed, retired: { [ONE]: 'quitada a mano' } }))
-      expect(load()).toEqual([])
-      // Una firma de antes de este cambio (sin approvedHash) tampoco carga.
-      fs.writeFileSync(manifestFile, JSON.stringify(without(signed, 'approvedHash')))
-      expect(load()).toEqual([])
-    })
-
-    it('signing again makes it load', () => {
-      const signed = signAll()
-      const all = load().map(g => g.id)
-      fs.writeFileSync(manifestFile, JSON.stringify({ ...signed, guides: without(signed.guides, ONE) }))
-      expect(load()).toEqual([])
-      signAll(JSON.parse(fs.readFileSync(manifestFile, 'utf8')))
-      expect(load().map(g => g.id)).toEqual(all)
-      fs.writeFileSync(manifestFile, JSON.stringify({ ...signed, retired: { [ONE]: 'ya la cubre otra' } }))
-      expect(load()).toEqual([])
-      signAll(JSON.parse(fs.readFileSync(manifestFile, 'utf8')))
-      expect(load().map(g => g.id)).toEqual(all.filter(id => id !== ONE))
-    })
+  it('a list of the old format, with its signature header, still loads (a branch from before)', () => {
+    const manifest = generate()
+    const all = load().map(g => g.id)
+    fs.writeFileSync(manifestFile, JSON.stringify({ ...manifest, approvedBy: null, approvedAt: null, approvedHash: null }))
+    expect(load().map(g => g.id)).toEqual(all)
+    expect(generate(JSON.parse(fs.readFileSync(manifestFile, 'utf8')))).toEqual(manifest)
   })
 })
 
@@ -559,7 +518,7 @@ describe('admissible sources: an internal money page needs its test (R1-09)', ()
   const generateSignLoad = () => {
     const reasons: string[] = []
     const sources = readLibrarySources(help, overviews, manual, (id, reason) => reasons.push(`${id}:${reason}`))
-    const signed = signAll()
+    const signed = generate()
     return {
       sources: [...new Set(sources.map(s => s.id))].sort(),
       signed: Object.keys(signed.guides).sort(),
@@ -674,7 +633,7 @@ describe('hybrid flag', () => {
 })
 
 describe('aprobar-biblioteca (manifest generator)', () => {
-  it('writes current hashes, keeps existing gates and labels, drops stale ids, and clears the signature', () => {
+  it('writes current hashes, keeps existing gates and labels, drops stale ids, and drops the old signature header', () => {
     put(overviews, '_overview.md', overview('Qué es Avoqado'))
     const previous = {
       version: 1,
@@ -686,9 +645,7 @@ describe('aprobar-biblioteca (manifest generator)', () => {
       },
     }
     const next = buildManifest(previous, sourcesNow())
-    expect(next.approvedBy).toBeNull()
-    expect(next.approvedAt).toBeNull()
-    expect(next.approvedHash).toBeNull()
+    expect(Object.keys(next)).toEqual(['version', 'retired', 'guides'])
     expect(next.retired).toEqual({})
     expect(Object.keys(next.guides)).toEqual([
       'android/ventas/cobrar-en-efectivo',
@@ -706,19 +663,32 @@ describe('aprobar-biblioteca (manifest generator)', () => {
     expect(next.guides['dashboard/inicio/editar-perfil'].requiredPermissions).toEqual([])
     // Y lo que escribe es cargable.
     fs.writeFileSync(manifestFile, JSON.stringify(next))
-    expect(new Set(load({ allowDraft: true }).map(g => g.id)).size).toBe(4)
+    expect(new Set(load().map(g => g.id)).size).toBe(4)
   })
 
-  it('signs only when no file changed since the manifest was written', () => {
-    const sources = sourcesNow()
-    const manifest = buildManifest(null, sources)
-    const signed = signManifest(manifest, sources, 'Fundador', new Date('2026-11-11T10:00:00Z'))
-    expect(signed).toMatchObject({ approvedBy: 'Fundador', approvedAt: '2026-11-11T10:00:00.000Z' })
-    expect(signed.approvedHash).toBe(manifestApprovalHash(signed))
-    expect(signed.guides).toEqual(manifest.guides)
-    fs.appendFileSync(path.join(help, 'dashboard/inicio/editar-perfil.md'), ' ')
-    expect(() => signManifest(manifest, sourcesNow(), 'Fundador')).toThrow(/cambiaron/)
-    expect(() => signManifest(manifest, sources, '  ')).toThrow(/nombre/)
+  it('🔴 two branches that change different guides merge without a conflict, and what git merges is what the generator writes (hz:96265c93:D6)', () => {
+    const git = (...args: string[]) =>
+      execFileSync('git', ['-C', root, '-c', 'user.name=t', '-c', 'user.email=t@t', ...args], { stdio: 'pipe' })
+    const write = () =>
+      fs.writeFileSync(manifestFile, manifestText(buildManifest(JSON.parse(fs.readFileSync(manifestFile, 'utf8')), sourcesNow())))
+    const branch = (name: string, file: string) => {
+      git('checkout', '-q', '-b', name, 'base')
+      fs.appendFileSync(path.join(help, file), `\nCambio de ${name}.\n`)
+      write()
+      git('commit', '-qam', name)
+    }
+    fs.writeFileSync(manifestFile, '{"version":1,"retired":{},"guides":{}}')
+    write()
+    git('init', '-q', '-b', 'base')
+    git('add', '.')
+    git('commit', '-qm', 'base')
+    // Vecinas en la lista: el caso más apretado.
+    branch('una', 'dashboard/inicio/cambiar-sucursal.md')
+    branch('otra', 'dashboard/inicio/editar-perfil.md')
+    git('merge', '-q', '--no-edit', 'una')
+    const merged = fs.readFileSync(manifestFile, 'utf8')
+    expect(manifestText(buildManifest(JSON.parse(merged), sourcesNow()))).toBe(merged)
+    expect(load()).toHaveLength(3)
   })
 })
 
