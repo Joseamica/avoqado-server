@@ -1,8 +1,8 @@
 {
   "pagina": "android/lealtad/premio-dice-agrega-producto",
   "sourceRepo": "avoqado-android",
-  "sourceRef": "e5cbb364133d632f0b27b42e9230fcc988883080",
-  "version": "2.25.80 (rama feat/sellos-combo, sin publicar; hz:ca384958:D3)",
+  "sourceRef": "8ab4fe2e2803aa7428db19e3e42c9585cffa0434",
+  "version": "2.25.80 (develop, sin publicar; hz:ca384958:D3 y hz:a029cb6b:D26)",
   "pasos": [
     {
       "paso": 1,
@@ -19,13 +19,13 @@
     {
       "paso": 1,
       "archivo": "app/src/main/java/com/avoqado/pos/pos/presentation/cart/CartViewModel.kt",
-      "linea": 3701,
+      "linea": 3704,
       "cita": "if (menu != null && (categoria == null || categoria !in menu)) return null"
     },
     {
       "paso": 1,
       "archivo": "app/src/main/java/com/avoqado/pos/pos/presentation/checkout/CheckoutScreen.kt",
-      "linea": 3545,
+      "linea": 3544,
       "cita": "text = \"Buscar\","
     },
     {
@@ -49,7 +49,7 @@
     {
       "paso": 3,
       "archivo": "app/src/main/java/com/avoqado/pos/pos/presentation/checkout/CheckoutScreen.kt",
-      "linea": 2727,
+      "linea": 2726,
       "cita": "message = \"Revisa el premio\""
     },
     {
@@ -67,7 +67,7 @@
     {
       "paso": 4,
       "archivo": "app/src/main/java/com/avoqado/pos/giftcards/data/CobroConSaldoCoordinator.kt",
-      "linea": 221,
+      "linea": 225,
       "cita": "DesenlaceDeCobro.Rechazado(TextosDeTarjetas.premioCambio(premioAhora)"
     },
     {
@@ -112,7 +112,7 @@
     {
       "ruta": "Si falta el producto del premio, el premio no viaja y la venta se cobra completa",
       "archivo": "app/src/main/java/com/avoqado/pos/payment/presentation/PaymentFlowViewModel.kt",
-      "linea": 10746
+      "linea": 10748
     },
     {
       "ruta": "Si el renglón dice «Se calcula al cobrar» (la caja no puede calcular el descuento)",
@@ -162,7 +162,7 @@
     {
       "ruta": "Si el aviso dice «Tiene un premio por cobrar, pero esta caja no lo puede leer. Avisa a soporte.»",
       "archivo": "app/src/main/java/com/avoqado/pos/pos/presentation/checkout/CheckoutScreen.kt",
-      "linea": 1979
+      "linea": 1980
     },
     {
       "ruta": "Antes de la 2.25.70 (o un premio sin producto elegido): «producto gratis» regala el artículo más caro de la venta",
@@ -177,7 +177,7 @@
     {
       "ruta": "Combo: «Usar sin …» pregunta «¿El cliente quiere usar su premio sin …?»",
       "archivo": "app/src/main/java/com/avoqado/pos/pos/presentation/cart/CartViewModel.kt",
-      "linea": 3675
+      "linea": 3678
     },
     {
       "ruta": "Combo: «Usar sin …» sólo si la venta ya trae una parte (lo ofrece el SERVIDOR)",
@@ -225,9 +225,24 @@
       "linea": 575
     },
     {
-      "ruta": "Combo: *Tarjeta de regalo* dice «No disponible con premio combo»",
+      "ruta": "Combo con *Tarjeta de regalo*: «El saldo no alcanza. El premio combo se cobra en un solo pago…»",
       "archivo": "app/src/main/java/com/avoqado/pos/giftcards/domain/TextosDeTarjetas.kt",
-      "linea": 87
+      "linea": 100
+    },
+    {
+      "ruta": "Combo con *Tarjeta de regalo*: «El saldo alcanza para la venta, pero no para la propina…»",
+      "archivo": "app/src/main/java/com/avoqado/pos/giftcards/domain/TextosDeTarjetas.kt",
+      "linea": 98
+    },
+    {
+      "ruta": "Combo con *Tarjeta de regalo*: «No se cobró y el premio sigue en el carrito: cobra otra vez.»",
+      "archivo": "app/src/main/java/com/avoqado/pos/giftcards/domain/TextosDeTarjetas.kt",
+      "linea": 85
+    },
+    {
+      "ruta": "Combo con *Tarjeta de regalo*: «El total cambió. Toca «Cobrar» otra vez.»",
+      "archivo": "app/src/main/java/com/avoqado/pos/loyalty/data/CotizacionDelCombo.kt",
+      "linea": 109
     },
     {
       "ruta": "Combo con *Ya pagó de otra forma*: «El total ya no es $X y el pago que ya hizo el cliente todavía no se registra»",
@@ -283,12 +298,18 @@
       "docs/audit/2026-12-05-tarjeta-de-sellos-fase-2/full-testing/capturas-15dic/r7-usarsin-1.png",
       "docs/audit/2026-12-05-tarjeta-de-sellos-fase-2/full-testing/capturas-15dic/r7-cortesia-2.png",
       "docs/audit/2026-12-05-tarjeta-de-sellos-fase-2/full-testing/capturas-15dic/r7-tarjeta-cancelar.png",
-      "docs/audit/2026-12-05-tarjeta-de-sellos-fase-2/full-testing/capturas-15dic/r7-tarjeta-cancelar-venta.png"
+      "docs/audit/2026-12-05-tarjeta-de-sellos-fase-2/full-testing/capturas-15dic/r7-tarjeta-cancelar-venta.png",
+      "docs/audit/2026-12-15-combo-con-tarjeta-de-regalo/full-testing/cap/d3-total-cambio.jpg",
+      "docs/audit/2026-12-15-combo-con-tarjeta-de-regalo/full-testing/cap/d3-cliente-premio.jpg",
+      "docs/audit/2026-12-15-combo-con-tarjeta-de-regalo/full-testing/cap/d3-pagado.jpg",
+      "docs/audit/2026-12-15-combo-con-tarjeta-de-regalo/full-testing/cap/d3-recuperado.jpg",
+      "docs/audit/2026-12-15-combo-con-tarjeta-de-regalo/full-testing/cap/20-saldo-corto.jpg",
+      "docs/audit/2026-12-15-combo-con-tarjeta-de-regalo/full-testing/cap/31-recuperado.jpg"
     ],
     "filasCreadas": [
       "Clientes de prueba con premios de producto y de categoría, y ventas de prueba (efectivo, dividido, saldo de tarjeta de regalo), todo en copias desechables de la base que ya se borraron"
     ],
-    "nota": "4-dic (Q2, hz:ca384958:D2), SAMSUNG con la APK de QA de cbb8e3620: sin el producto del premio el renglón dice «Agrega Café de olla para usar el premio» y al cobrar «Revisa el premio · No se aplicó el premio: Agrega Café de olla para usar el premio. Se cobra el precio completo.» con el premio sin gastar; al quitar el café ya premiado vuelve a pedirlo; premio «Se calcula al cobrar» con pago dividido y con saldo de tarjeta de regalo (primer toque «El premio ahora descuenta $45.00. Revisa el total y vuelve a cobrar.» sin debitar, segundo toque cobra); una APK anterior a esta función (fotos 60 y 61) regala el artículo más caro de la venta aunque el premio sea de un producto. No se vieron en aparato (sólo pruebas unitarias): «El premio ahora descuenta $X. No se aplicó a esta venta.» en efectivo o tarjeta y «…esta caja no lo puede leer. Avisa a soporte.». · Lo del premio combo se probó el 15-dic en la tablet CPAD del laboratorio con 1d2dcc21d (APK 1c1e8c8d4af4ffaf15f4fd7864d1e3346374d21b41447835473fc0375b76c5f1) contra el SERVIDOR 307f808c0."
+    "nota": "4-dic (Q2, hz:ca384958:D2), SAMSUNG con la APK de QA de cbb8e3620: sin el producto del premio el renglón dice «Agrega Café de olla para usar el premio» y al cobrar «Revisa el premio · No se aplicó el premio: Agrega Café de olla para usar el premio. Se cobra el precio completo.» con el premio sin gastar; al quitar el café ya premiado vuelve a pedirlo; premio «Se calcula al cobrar» con pago dividido y con saldo de tarjeta de regalo (primer toque «El premio ahora descuenta $45.00. Revisa el total y vuelve a cobrar.» sin debitar, segundo toque cobra); una APK anterior a esta función (fotos 60 y 61) regala el artículo más caro de la venta aunque el premio sea de un producto. No se vieron en aparato (sólo pruebas unitarias): «El premio ahora descuenta $X. No se aplicó a esta venta.» en efectivo o tarjeta y «…esta caja no lo puede leer. Avisa a soporte.». · Lo del premio combo se probó el 15-dic en la tablet CPAD del laboratorio con 1d2dcc21d (APK 1c1e8c8d4af4ffaf15f4fd7864d1e3346374d21b41447835473fc0375b76c5f1) contra el SERVIDOR 307f808c0. · La *Tarjeta de regalo* con premio combo se probó el 15-dic (hz:a029cb6b:D26) en la CPAD (143c0321a) y en la D3 (4135cf4ac) del laboratorio contra el SERVIDOR f03d7f2c7: paga el importe exacto, «El total cambió…» y la respuesta perdida. Los dos textos de saldo corto, con esa misma versión, se vieron en WINDOWS."
   },
   "codex": {
     "lote": 9,

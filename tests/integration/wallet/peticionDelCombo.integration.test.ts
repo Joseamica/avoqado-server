@@ -26,7 +26,6 @@ import { encryptGiftCardCode, generateGiftCardCode, generateOpaqueToken, hashGif
 import { ensureGiftCardTender } from '@/services/giftCards/giftCardTender'
 import { reiniciarSellosParaPruebas } from '@/services/giftCards/giftCardPayKey'
 import { createOrderWithItems, payGiftCardOnNewOrder } from '@/services/mobile/order.mobile.service'
-import { COMBO_CON_TARJETA_DE_REGALO } from '@/services/wallet/ventaConCombo'
 import { crearNegocioDePrueba, limpiarNegocioDePrueba } from '../giftCards/sembrarTarjetasDeRegalo'
 
 jest.setTimeout(120_000)
@@ -159,14 +158,7 @@ describe('S5 · petición guardada del combo · Postgres real', () => {
     expect(await premioDe(c.rewardId)).toEqual(antes)
   })
 
-  // Dirección A: con tarjeta de regalo el combo sale apagado; (c) prueba el mecanismo guardado, prendido.
-  const comboConRegaloDeFabrica = COMBO_CON_TARJETA_DE_REGALO.encendido
-  afterEach(() => {
-    COMBO_CON_TARJETA_DE_REGALO.encendido = comboConRegaloDeFabrica
-  })
-
-  it('(c) pay-new-order con combo e importe null (mecanismo guardado, prendido): 409 STAMP_COMBO_ONE_PAYMENT, sin débito, premio sin quemar, sin venta', async () => {
-    COMBO_CON_TARJETA_DE_REGALO.encendido = true
+  it('(c) pay-new-order con combo e importe null: 409 STAMP_COMBO_ONE_PAYMENT, sin débito, premio sin quemar, sin venta', async () => {
     const c = await clienteConCombo()
     const codigo = generateGiftCardCode()
     const sobre = await prisma.giftCard.create({
