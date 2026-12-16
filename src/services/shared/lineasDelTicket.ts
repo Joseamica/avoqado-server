@@ -86,10 +86,17 @@ export function copiaQueCuadra(raw: unknown, aplicadoCents: number): LineasDelTi
   return copia
 }
 
-/** La copia guardada en `Payment.processorData` (ya cuadró al escribirse), o null. */
+/**
+ * La copia guardada en `Payment.processorData` (ya cuadró al escribirse), o null.
+ * hz:a029cb6b:D28: la pantalla de cobro de una mesa manda un solo renglón «Pago parcial» aunque el cobro se lleve la cuenta completa, y
+ * tapaba los productos y los descuentos al reimprimir. Esa copia no dice nada: si el cobro SÍ es una parte, `ticketTotals.parcial` ya
+ * pinta el mismo renglón.
+ */
 export function copiaGuardada(processorData: unknown): LineasDelTicket | null {
   const raw = (processorData as { lineasDelTicket?: unknown } | null | undefined)?.lineasDelTicket
-  return raw === undefined || raw === null ? null : leer(raw)
+  const copia = raw === undefined || raw === null ? null : leer(raw)
+  const generica = copia?.lineas.length === 1 && copia.lineas[0].nombre === 'Pago parcial' && copia.descuentoCents === 0
+  return generica ? null : copia
 }
 
 /**

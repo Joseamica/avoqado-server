@@ -113,19 +113,45 @@ describe('copiaGuardada', () => {
     expect(copiaGuardada(null)).toBeNull()
     expect(copiaGuardada({})).toBeNull()
   })
+
+  it('hz:a029cb6b:D28: una mesa cobrada completa manda «Pago parcial» como copia; no tapa los productos', () => {
+    const generico = { nombre: 'Pago parcial', cantidad: 1, unitarioCents: 5710, totalCents: 5710 }
+    expect(copiaGuardada({ lineasDelTicket: { lineas: [generico], subtotalCents: 5710, descuentoCents: 0 } })).toBeNull()
+    // Con otro renglón o con su descuento sí dice algo: se queda.
+    expect(copiaGuardada({ lineasDelTicket: { lineas: [generico, agua], subtotalCents: 7710, descuentoCents: 0 } })).not.toBeNull()
+  })
 })
 
 describe('productosDeLaCopia', () => {
   it('traduce a pesos en el formato del recibo, con peso, nota, área y modificadores', () => {
     const productos = productosDeLaCopia({
-      lineas: [{ nombre: 'Queso', cantidad: 1, unitarioCents: 42000, totalCents: 18270, peso: '0.435 kg', nota: 'n', area: 'A',
-                 modificadores: ['Sin sal'] }],
+      lineas: [
+        {
+          nombre: 'Queso',
+          cantidad: 1,
+          unitarioCents: 42000,
+          totalCents: 18270,
+          peso: '0.435 kg',
+          nota: 'n',
+          area: 'A',
+          modificadores: ['Sin sal'],
+        },
+      ],
       subtotalCents: 18270,
       descuentoCents: 0,
     })
     expect(productos).toEqual([
-      { name: 'Queso', quantity: 1, price: 420, totalPrice: 182.7, weightKg: null, peso: '0.435 kg', nota: 'n', area: 'A',
-        modifiers: [{ name: 'Sin sal' }] },
+      {
+        name: 'Queso',
+        quantity: 1,
+        price: 420,
+        totalPrice: 182.7,
+        weightKg: null,
+        peso: '0.435 kg',
+        nota: 'n',
+        area: 'A',
+        modifiers: [{ name: 'Sin sal' }],
+      },
     ])
   })
 

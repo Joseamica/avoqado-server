@@ -184,12 +184,15 @@ describe('generateDigitalReceipt · la cortesía en $0 de Mesas (D41 «C»)', ()
     expect(snapshot.items.map((i: any) => i.total)).toEqual([25, 0, 30])
   })
 
-  it('Codex r2 #2: con copia D1 (un «Monto personalizado» por toda la cuenta) el recibo se guarda como hoy', async () => {
+  it('Codex r2 #2: con copia D1 de los productos que se pagaron, el recibo se guarda como hoy', async () => {
     const agua = renglon('i2', 'Agua', 0, { unitPrice: 20, discountAmount: 20, isCortesia: true })
     const copia = {
-      lineas: [{ nombre: 'Pago parcial', cantidad: 1, unitarioCents: 4950, totalCents: 4950 }],
-      subtotalCents: 4950,
-      descuentoCents: 0,
+      lineas: [
+        { nombre: 'Coca', cantidad: 1, unitarioCents: 2500, totalCents: 2500 },
+        { nombre: 'Café', cantidad: 1, unitarioCents: 3000, totalCents: 3000 },
+      ],
+      subtotalCents: 5500,
+      descuentoCents: 550,
     }
     prismaMock.payment.findUnique.mockResolvedValue({
       ...cobro({
@@ -213,6 +216,28 @@ describe('generateDigitalReceipt · la cortesía en $0 de Mesas (D41 «C»)', ()
     })
     expect(snapshot.items.map((i: any) => i.total)).toEqual([25, 0, 30])
     expect(snapshot.lineasDelTicket).toEqual(copia)
+  })
+
+  it('hz:a029cb6b:D28: una mesa cobrada completa con «Monto personalizado» (copia «Pago parcial») lleva sus productos y su cortesía', async () => {
+    const agua = renglon('i2', 'Agua', 0, { unitPrice: 20, discountAmount: 20, isCortesia: true })
+    const copia = {
+      lineas: [{ nombre: 'Pago parcial', cantidad: 1, unitarioCents: 4950, totalCents: 4950 }],
+      subtotalCents: 4950,
+      descuentoCents: 0,
+    }
+    prismaMock.payment.findUnique.mockResolvedValue({
+      ...cobro({
+        amount: 49.5,
+        tipAmount: 0,
+        order: { subtotal: 55, discountAmount: 5.5, serviceChargeAmount: 0, total: 49.5, items: [coca, agua, cafe] },
+      }),
+      processorData: { lineasDelTicket: copia },
+    })
+    await generateDigitalReceipt('pay_1')
+    const snapshot = snapshotCreado()
+    expect(snapshot.ticketTotals).toMatchObject({ desglosado: true, subtotal: 75, discount: 25.5, cortesia: 20, total: 49.5 })
+    expect(snapshot.items.map((i: any) => i.total)).toEqual([25, 20, 30])
+    expect(snapshot.lineasDelTicket).toBeUndefined()
   })
 
   it('Mostrador (a precio lleno + descuento) sigue igual: $75 · −$25.50 y la Agua en $20', async () => {
