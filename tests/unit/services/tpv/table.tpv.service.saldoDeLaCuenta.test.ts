@@ -129,7 +129,20 @@ describe('getTablesWithStatus: lo que falta de cada cuenta', () => {
     const [m] = await getTablesWithStatus('v1')
     expect(m.openOrders![0]).toMatchObject({ id: 'o1', orderNumber: 'A-1', total: 199, itemCount: 2, version: 3 })
     expect(Object.keys(m.openOrders![0]).sort()).toEqual(
-      ['covers', 'createdAt', 'id', 'itemCount', 'name', 'orderNumber', 'saldo', 'total', 'version', 'waiterId', 'waiterName'].sort(),
+      [
+        'covers',
+        'createdAt',
+        'cuentaAparteDe',
+        'id',
+        'itemCount',
+        'name',
+        'orderNumber',
+        'saldo',
+        'total',
+        'version',
+        'waiterId',
+        'waiterName',
+      ].sort(),
     )
   })
 })
