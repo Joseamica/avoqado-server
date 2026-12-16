@@ -175,12 +175,30 @@
       "featureCode": "INVENTORY_TRACKING",
       "gateKind": "FEATURE"
     },
+    "android/inventario/crear-orden-de-compra": {
+      "sha256": "51670723a989d93760d5ff3f14c1508c78ef13e9e6f5807409dc1739db27df0e",
+      "requiredPermissions": [
+        "inventory:read",
+        "inventory:create"
+      ],
+      "featureCode": "INVENTORY_TRACKING",
+      "gateKind": "FEATURE"
+    },
     "android/inventario/despachar-traslado": {
       "sha256": "b9fc59bebc85fc9744b4dd96d1af45d3b0e6393191ca359e9f36ccb9a575951d",
       "requiredPermissions": [
         "inventory-transfers:read",
         "inventory-transfers:approve",
         "inventory-transfers:dispatch"
+      ],
+      "featureCode": "INVENTORY_TRACKING",
+      "gateKind": "FEATURE"
+    },
+    "android/inventario/enviar-orden-de-compra": {
+      "sha256": "14578a17477e13aca3c43bca195b069b08cf33e5251ca513f4c04d6c9b339204",
+      "requiredPermissions": [
+        "inventory:read",
+        "inventory:update"
       ],
       "featureCode": "INVENTORY_TRACKING",
       "gateKind": "FEATURE"
@@ -1762,12 +1780,30 @@
       "featureCode": "INVENTORY_TRACKING",
       "gateKind": "FEATURE"
     },
+    "windows/inventario/crear-orden-de-compra": {
+      "sha256": "2a1cc384161fcf45f42b5de7e92cc2bfb1852dd7dd08636bcfdfcd36aae05a46",
+      "requiredPermissions": [
+        "inventory:read",
+        "inventory:create"
+      ],
+      "featureCode": "INVENTORY_TRACKING",
+      "gateKind": "FEATURE"
+    },
     "windows/inventario/despachar-traslado": {
       "sha256": "a4572a83ece08a4200f071f766b4532840073e8facd2b0da10fd7b2614f4cb6d",
       "requiredPermissions": [
         "inventory-transfers:read",
         "inventory-transfers:approve",
         "inventory-transfers:dispatch"
+      ],
+      "featureCode": "INVENTORY_TRACKING",
+      "gateKind": "FEATURE"
+    },
+    "windows/inventario/enviar-orden-de-compra": {
+      "sha256": "edfa50e51969a425279d192906197006108b0786f62270a1fd0be29d7069d7b1",
+      "requiredPermissions": [
+        "inventory:read",
+        "inventory:update"
       ],
       "featureCode": "INVENTORY_TRACKING",
       "gateKind": "FEATURE"
