@@ -31,7 +31,7 @@ export const MOTIVO_NO_INDIVIDUAL = 'Es una factura global o una nota de crédit
 export const MOTIVO_SELLO_DISTINTO = 'Un renglón de esa venta ya está sellado con otra tasa por otro documento'
 export const MOTIVO_CAMBIO_AL_REVISAR = 'La factura cambió mientras se revisaba; vuelve a guardar'
 /** Codex código r1 #1 (Ruling CX-1): sellarla exigiría la admisión de otra organización, que el encendido nunca pide. */
-export const MOTIVO_ORDEN_EN_OTRA_ORGANIZACION = 'Su venta pertenece a otra organización; pide ayuda a soporte'
+export const MOTIVO_ORDEN_EN_OTRA_ORGANIZACION = 'Su venta pertenece a otro negocio; pide ayuda a soporte'
 export const SIN_REPARAR = async (): Promise<undefined> => undefined
 const VIVAS = ['STAMPED', 'CANCEL_REQUESTED'] as const
 const PAGINA = 200

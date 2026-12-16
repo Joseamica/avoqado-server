@@ -209,7 +209,7 @@ export async function sellPackInPerson(
   const apagado = !pack.active
   if (!foto) {
     if (apagado && !yaCobrado) throw new BadRequestError('El paquete no está activo')
-    if (pack.items.length === 0) throw new BadRequestError('El paquete no incluye artículos')
+    if (pack.items.length === 0) throw new BadRequestError('El paquete no incluye productos')
   }
 
   const customer = await prisma.customer.findFirst({

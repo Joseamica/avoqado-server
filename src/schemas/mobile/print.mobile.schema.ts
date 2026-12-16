@@ -10,7 +10,7 @@ const JOB_STATUS = ['QUEUED', 'SENT', 'DONE', 'UNCERTAIN', 'OPERATOR_CONFIRMED',
 const PRINTER_STATUS = ['ONLINE', 'OFFLINE', 'PAPER_LOW', 'PAPER_OUT', 'ERROR'] as const
 
 export const printConfigParamSchema = z.object({
-  params: z.object({ venueId: z.string().min(1, 'El venue es requerido') }).passthrough(),
+  params: z.object({ venueId: z.string().min(1, 'La sucursal es requerida') }).passthrough(),
 })
 
 /** POST /mobile/venues/:venueId/print-jobs/sync — el gateway replica su outbox durable. */
@@ -46,7 +46,7 @@ export const syncPrintJobsSchema = z.object({
         .max(200, 'Máximo 200 jobs por lote'),
     })
     .strict(),
-  params: z.object({ venueId: z.string().min(1, 'El venue es requerido') }).passthrough(),
+  params: z.object({ venueId: z.string().min(1, 'La sucursal es requerida') }).passthrough(),
   query: z.object({}).passthrough().optional(),
 })
 
@@ -69,7 +69,7 @@ export const gatewayHeartbeatSchema = z.object({
         .optional(),
     })
     .strict(),
-  params: z.object({ venueId: z.string().min(1, 'El venue es requerido') }).passthrough(),
+  params: z.object({ venueId: z.string().min(1, 'La sucursal es requerida') }).passthrough(),
   query: z.object({}).passthrough().optional(),
 })
 
@@ -90,7 +90,7 @@ export const impresoraObservadaSchema = z.object({
     .strict(),
   params: z
     .object({
-      venueId: z.string().min(1, 'El venue es requerido'),
+      venueId: z.string().min(1, 'La sucursal es requerida'),
       printerId: z.string().min(1, 'La impresora es requerida'),
     })
     .passthrough(),

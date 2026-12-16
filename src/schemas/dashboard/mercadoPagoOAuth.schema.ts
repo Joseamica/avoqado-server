@@ -12,7 +12,7 @@ import { z } from 'zod'
  * The frontend "Connect MP" button passes venueId + ecommerceMerchantId.
  */
 export const initiateQuerySchema = z.object({
-  venueId: z.string().min(1, 'El ID del venue es requerido'),
+  venueId: z.string().min(1, 'El ID de la sucursal es requerido'),
   ecommerceMerchantId: z.string().min(1, 'El ID del merchant es requerido'),
 })
 
@@ -33,7 +33,7 @@ export const callbackQuerySchema = z.object({
  * Path params for DELETE /dashboard/venues/:venueId/ecommerce-merchants/:merchantId/mercadopago/oauth.
  */
 export const disconnectParamsSchema = z.object({
-  venueId: z.string().min(1, 'El ID del venue es requerido'),
+  venueId: z.string().min(1, 'El ID de la sucursal es requerido'),
   merchantId: z.string().min(1, 'El ID del merchant es requerido'),
 })
 

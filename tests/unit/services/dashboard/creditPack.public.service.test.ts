@@ -52,6 +52,7 @@ import { BadRequestError, NotFoundError } from '../../../../src/errors/AppError'
 import { UNLIMITED_LATE_CANCEL_MARK } from '../../../../src/services/credits/ilimitado'
 import { CreditPurchaseStatus } from '@prisma/client'
 import { Decimal } from '@prisma/client/runtime/library'
+import { PAQUETE_VENDIBLE_EN_LINEA } from '../../../../src/services/credits/paqueteVendible'
 
 // ==========================================
 // HELPERS
@@ -189,7 +190,7 @@ describe('CreditPack Public Service', () => {
       expect(result[0].items[1].product.name).toBe('Shake')
 
       expect(prismaMock.creditPack.findMany).toHaveBeenCalledWith({
-        where: { venueId: VENUE_ID, active: true },
+        where: { venueId: VENUE_ID, active: true, ...PAQUETE_VENDIBLE_EN_LINEA },
         include: {
           items: {
             include: {
@@ -282,7 +283,7 @@ describe('CreditPack Public Service', () => {
       // The query itself filters active: true
       expect(prismaMock.creditPack.findMany).toHaveBeenCalledWith(
         expect.objectContaining({
-          where: { venueId: VENUE_ID, active: true },
+          where: { venueId: VENUE_ID, active: true, ...PAQUETE_VENDIBLE_EN_LINEA },
         }),
       )
     })
@@ -678,6 +679,20 @@ describe('CreditPack Public Service', () => {
       await expect(createCheckoutSession(VENUE_ID, 'nonexistent-pack', email, phone, successUrl, cancelUrl)).rejects.toThrow(
         'Paquete no encontrado o no disponible',
       )
+    })
+
+    // hz:3a184f5b:D5: un paquete con una clase que no acepta paquetes no se cobra en línea (reservas y kiosco).
+    it('D5: sólo busca el paquete si todas sus clases aceptan paquetes, antes de Stripe', async () => {
+      prismaMock.creditPack.findFirst.mockResolvedValue(null)
+
+      await expect(createCheckoutSession(VENUE_ID, PACK_ID, email, phone, successUrl, cancelUrl)).rejects.toThrow(
+        'Paquete no encontrado o no disponible',
+      )
+      // La consulta también trae los renglones de la foto (hz:e681e423:D1); aquí sólo importa el filtro.
+      expect(prismaMock.creditPack.findFirst).toHaveBeenCalledWith(
+        expect.objectContaining({ where: { id: PACK_ID, venueId: VENUE_ID, active: true, ...PAQUETE_VENDIBLE_EN_LINEA } }),
+      )
+      expect(mockStripeCheckoutCreate).not.toHaveBeenCalled()
     })
 
     it('should check maxPerCustomer limit and throw BadRequestError if exceeded', async () => {

@@ -65,7 +65,7 @@ async function validateTerminalInOrg(terminalId: string, orgId: string) {
   }
 
   if (terminal.venue.organizationId !== orgId) {
-    throw new ForbiddenError('La terminal no pertenece a esta organización')
+    throw new ForbiddenError('La terminal no pertenece a este negocio')
   }
 
   return terminal
@@ -81,7 +81,7 @@ async function validateVenueInOrg(venueId: string, orgId: string) {
   })
 
   if (!venue) {
-    throw new ForbiddenError('La sucursal no pertenece a esta organización')
+    throw new ForbiddenError('La sucursal no pertenece a este negocio')
   }
 
   return venue
@@ -273,7 +273,7 @@ export async function sendCommandForOrg(
   const terminal = await validateTerminalInOrg(terminalId, orgId)
 
   if (!ORG_ALLOWED_COMMANDS.includes(command)) {
-    throw new BadRequestError(`Comando no permitido a nivel organización: ${command}`)
+    throw new BadRequestError(`Comando no permitido a nivel negocio: ${command}`)
   }
 
   logger.info('[OrgTerminals] Sending command', { orgId, terminalId, command, staffId, versionCode })
@@ -379,7 +379,7 @@ export async function bulkCommandForOrg(
   for (const terminalId of uniqueIds) {
     const terminal = validMap.get(terminalId)
     if (!terminal) {
-      results.push({ terminalId, success: false, error: 'Terminal no encontrada en esta organización' })
+      results.push({ terminalId, success: false, error: 'Terminal no encontrada en este negocio' })
       continue
     }
     try {
@@ -525,7 +525,7 @@ async function validateMerchantsInOrg(orgId: string, merchantIds: string[]) {
   if (validMerchants.length !== merchantIds.length) {
     const validIds = new Set(validMerchants.map(m => m.id))
     const invalidIds = merchantIds.filter(id => !validIds.has(id))
-    throw new ForbiddenError(`Cuentas de comercio no pertenecen a esta organización: ${invalidIds.join(', ')}`)
+    throw new ForbiddenError(`Cuentas de comercio no pertenecen a este negocio: ${invalidIds.join(', ')}`)
   }
 }
 

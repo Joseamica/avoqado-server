@@ -131,7 +131,7 @@ export async function sendReceiptWhatsapp(req: Request, res: Response, next: Nex
 
     // Extract data from snapshot for WhatsApp message
     const dataSnapshot = receipt.dataSnapshot as any
-    const venueName = dataSnapshot?.venue?.name || 'Establecimiento'
+    const venueName = dataSnapshot?.venue?.name || 'Sucursal'
     // m-1 (A7-R8): el MISMO total que el recibo, en magnitud (una cuenta dividida no dice el total de la orden; una devolución,
     // sin «−»). Sin el cobro en el snapshot, el respaldo de siempre.
     const totalAmount =

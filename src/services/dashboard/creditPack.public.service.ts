@@ -28,6 +28,7 @@ import { UNLIMITED_LATE_CANCEL_MARK, renglonesVivos, vigenciaAlEntregar } from '
 import { DEFAULT_TIMEZONE } from '@/utils/datetime'
 import { LUGAR_DEL_PASE } from '@/services/credits/ilimitado'
 import { llegaAlHorario, veredictoDelSaldo } from '@/services/credits/veredictoDelSaldo'
+import { PAQUETE_VENDIBLE_EN_LINEA } from '@/services/credits/paqueteVendible'
 import { assertVenueSalesEnabled } from '@/services/venueSalesGuard'
 import {
   buildCreditPackSnapshot,
@@ -112,7 +113,7 @@ export async function getAvailablePacks(venueId: string, productId?: string, res
   const leidos = await prisma.$transaction(
     tx =>
       tx.creditPack.findMany({
-        where: { venueId, active: true },
+        where: { venueId, active: true, ...PAQUETE_VENDIBLE_EN_LINEA },
         include: {
           items: {
             include: {
@@ -305,10 +306,11 @@ export async function createCheckoutSession(
   })
 
   // Codex r1 #2: cabecera (precio) y renglones (la foto) en UNA foto de la base; Prisma los lee en dos consultas.
+  // hz:3a184f5b:D5: un paquete con una clase que no acepta paquetes no se cobra (la clienta no podría usarlo).
   const pack = await prisma.$transaction(
     tx =>
       tx.creditPack.findFirst({
-        where: { id: packId, venueId, active: true },
+        where: { id: packId, venueId, active: true, ...PAQUETE_VENDIBLE_EN_LINEA },
         include: { items: { orderBy: { id: 'asc' }, take: RENGLONES_EN_LA_FOTO_TOPE + 1 } },
       }),
     { isolationLevel: Prisma.TransactionIsolationLevel.RepeatableRead },

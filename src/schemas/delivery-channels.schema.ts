@@ -21,7 +21,7 @@ export const createChannelSchema = z.object({
       config: z.record(z.any()).optional(),
     })
     .strict(),
-  params: z.object({ venueId: z.string().min(1, 'El venue es requerido') }).passthrough(),
+  params: z.object({ venueId: z.string().min(1, 'La sucursal es requerida') }).passthrough(),
   query: z.object({}).passthrough().optional(),
 })
 
@@ -45,7 +45,7 @@ export const updateChannelSchema = z.object({
     .refine(body => Object.keys(body).length > 0, { message: 'Envía al menos un campo para actualizar' }),
   params: z
     .object({
-      venueId: z.string().min(1, 'El venue es requerido'),
+      venueId: z.string().min(1, 'La sucursal es requerida'),
       linkId: z.string().min(1, 'El canal es requerido'),
     })
     .passthrough(),
@@ -63,7 +63,7 @@ export const pauseChannelSchema = z.object({
     .strict(),
   params: z
     .object({
-      venueId: z.string().min(1, 'El venue es requerido'),
+      venueId: z.string().min(1, 'La sucursal es requerida'),
       linkId: z.string().min(1, 'El canal es requerido'),
     })
     .passthrough(),
@@ -82,7 +82,7 @@ export const disconnectChannelSchema = z.object({
     .strict(),
   params: z
     .object({
-      venueId: z.string().min(1, 'El venue es requerido'),
+      venueId: z.string().min(1, 'La sucursal es requerida'),
       linkId: z.string().min(1, 'El canal es requerido'),
     })
     .passthrough(),
@@ -102,7 +102,7 @@ export const productoEnCanalesSchema = z.object({
     .strict(),
   params: z
     .object({
-      venueId: z.string().min(1, 'El venue es requerido'),
+      venueId: z.string().min(1, 'La sucursal es requerida'),
       productId: z.string().min(1, 'El producto es requerido'),
     })
     .passthrough(),
@@ -119,7 +119,7 @@ export const createActivationRequestSchema = z.object({
       note: z.string().max(1000, 'La nota es demasiado larga').optional(),
     })
     .strict(),
-  params: z.object({ venueId: z.string().min(1, 'El venue es requerido') }).passthrough(),
+  params: z.object({ venueId: z.string().min(1, 'La sucursal es requerida') }).passthrough(),
 })
 
 export type CreateActivationRequestBody = z.infer<typeof createActivationRequestSchema>['body']

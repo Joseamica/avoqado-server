@@ -49,7 +49,7 @@ describe('barreras: una sede con historia de pago al personal no se traslada ni 
     const CON_HISTORIA = {
       statusCode: 409,
       code: 'SEDE_CON_PAGO_AL_PERSONAL',
-      message: 'Esta sede tiene historial de pago al personal; no se puede trasladar a otra organización',
+      message: 'Esta sede tiene historial de pago al personal; no se puede trasladar a otro negocio',
     }
     const v = await conVentana('cv')
     const e = await conDevengo('cd')

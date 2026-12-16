@@ -176,7 +176,7 @@ export const exportProfitDataQuerySchema = z.object({
 /**
  * Enhanced venue creation schema with payment processing and pricing
  */
-const SIN_DUENO = 'Elige quién es el dueño del negocio (un dueño de la organización).'
+const SIN_DUENO = 'Elige quién es el propietario del negocio.'
 
 export const enhancedCreateVenueSchema = z.object({
   body: z
