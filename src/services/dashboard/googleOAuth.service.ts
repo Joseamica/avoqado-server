@@ -381,14 +381,7 @@ export async function loginWithGoogle(
       // Parity with invitation.service.ts: an OWNER invitation carrying `inviteToAllVenues` grants
       // EVERY venue in the org, not just the invitation's own venue.
       const permissions = invitation.permissions as { inviteToAllVenues?: boolean } | null
-      let venueIdsToAssign: string[] = [primaryVenueId]
-      if (canAutoAccept && permissions?.inviteToAllVenues === true) {
-        const orgVenues = await prisma.venue.findMany({
-          where: { organizationId: invitation.organizationId },
-          select: { id: true },
-        })
-        venueIdsToAssign = orgVenues.map(v => v.id)
-      }
+      const aTodasLasSucursales = canAutoAccept && permissions?.inviteToAllVenues === true
 
       // Parity with invitation.service.ts: an OWNER invitation must become an OWNER at the
       // ORGANIZATION level too. Hardcoding MEMBER here left every Google-signup owner unable to
@@ -398,7 +391,7 @@ export async function loginWithGoogle(
       // One transaction: a half-applied signup leaves an orphan Staff row that owns the (globally
       // unique) email but has no org and no venue — the person can then never be invited again.
       // Un bloqueo mutuo (40P01) la repite completa, como `acceptInvitation` (hz:be88a847:D1): el cuerpo sólo toca la base.
-      const createdStaffId = await withDeadlockRetry(
+      const { createdStaffId, venueCount } = await withDeadlockRetry(
         async tx => {
           // Free-tier seat cap: every venue here gets a BRAND-NEW seat. Cap usage counts pending invitations and this
           // very invite is still PENDING, so exclude it for its own venue (off-by-one). Counted under the venue's
@@ -408,13 +401,18 @@ export async function loginWithGoogle(
           if (canAutoAccept) await exigirQueQuienInvitaSigaSiendoSuperadmin(tx, invitation)
           // Se leyó viva antes de la transacción: bajo su candado tiene que SEGUIR viva y vigente, también con PIN (que crea
           // la cuenta y su membresía sin aceptarla). Si la cancelaron o venció en medio, no se entra (hz:77148fd2:D2, Codex r2 #4).
+          // Y con la MISMA sucursal: si borraron el negocio, la invitación se queda sin ella (hz:be88a847:D1, Codex r1 #2).
           const sigueViva = await tx.$queryRaw<{ id: string }[]>`
           SELECT "id" FROM "Invitation"
-          WHERE "id" = ${invitation.id} AND "status" = 'PENDING' AND "expiresAt" > NOW()
+          WHERE "id" = ${invitation.id} AND "status" = 'PENDING' AND "expiresAt" > NOW() AND "venueId" = ${primaryVenueId}
           FOR UPDATE`
           if (!sigueViva?.length) {
             throw new ConflictError('La invitación ya no está disponible. Pide que te la envíen de nuevo.', 'INVITATION_NOT_PENDING')
           }
+          // Las sucursales se leen en cada intento: una lista de antes del cruce puede traer una que ya borraron.
+          const venueIdsToAssign = aTodasLasSucursales
+            ? (await tx.venue.findMany({ where: { organizationId: invitation.organizationId }, select: { id: true } })).map(v => v.id)
+            : [primaryVenueId]
           if (canAutoAccept) {
             await lockSeatCap(tx, venueIdsToAssign)
             await assertCanAddSeatsBulk(venueIdsToAssign, { primaryVenueId, excludeInvitationId: invitation.id, db: tx })
@@ -469,7 +467,7 @@ export async function loginWithGoogle(
             }
           }
 
-          return created.id
+          return { createdStaffId: created.id, venueCount: venueIdsToAssign.length }
         },
         { etiqueta: 'loginWithGoogle' },
       )
@@ -480,7 +478,7 @@ export async function loginWithGoogle(
           staffId: createdStaffId,
           venueId: primaryVenueId,
           role: invitation.role,
-          venueCount: venueIdsToAssign.length,
+          venueCount,
         }
       }
 
@@ -518,7 +516,7 @@ export async function loginWithGoogle(
         email: googleUser.email.toLowerCase(),
         invitationId: invitation.id,
         autoAccepted: canAutoAccept,
-        venueCount: canAutoAccept ? venueIdsToAssign.length : 0,
+        venueCount: canAutoAccept ? venueCount : 0,
       })
 
       isNewUser = true

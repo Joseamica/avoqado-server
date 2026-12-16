@@ -1,7 +1,7 @@
 // hz:be88a847:D1 · Aceptar una invitación (formulario y primera entrada con Google) y «Volver a activarlas» se repiten solas si
 // Postgres las corta por un bloqueo mutuo (40P01). El cruce es DE VERDAD: las tres toman la invitación y luego el candado del tope
-// de usuarios; un rival los toma al revés y espera más que ellas (`deadlock_timeout`), así la víctima siempre es la acción probada.
-import { InvitationStatus, StaffRole } from '@prisma/client'
+// de usuarios; un rival los toma al revés y espera más que ellas (`deadlock_timeout`), así la víctima es la acción probada.
+import { InvitationStatus, Prisma, StaffRole } from '@prisma/client'
 import logger from '@/config/logger'
 import prisma from '@/utils/prismaClient'
 import { isDeadlockError, REINTENTO_POR_INTERBLOQUEO } from '@/utils/serializableRetry'
@@ -77,30 +77,56 @@ async function negocio() {
   return { venueId: venue.id, duena, invitacion, persona }
 }
 
-/** Corre `accion` y la mete en un bloqueo mutuo real del que ella es la víctima. */
-async function conCruce<T>(venueId: string, invitacionId: string, accion: () => Promise<T>): Promise<PromiseSettledResult<T>> {
-  let corriendo: Promise<PromiseSettledResult<T>[]> | undefined
-  await prisma.$transaction(
-    async rival => {
-      await rival.$executeRawUnsafe(`SET LOCAL deadlock_timeout = '20s'`)
-      await lockSeatCap(rival, [venueId])
-      const [{ pid }] = await rival.$queryRaw<{ pid: number }[]>`SELECT pg_backend_pid() AS pid`
-      corriendo = Promise.allSettled([accion()])
-      const limite = Date.now() + 10_000
-      for (;;) {
-        const [{ c }] = await prisma.$queryRaw<
-          { c: number }[]
-        >`SELECT count(*)::int AS c FROM pg_stat_activity WHERE ${pid}::int = ANY(pg_blocking_pids(pid))`
-        if (c > 0) break
-        if (Date.now() > limite) throw new Error('la acción nunca llegó a esperar el candado del tope')
-        await new Promise(r => setTimeout(r, 20))
-      }
-      // Se cierra el círculo: el rival espera la invitación que la acción ya tiene.
-      await rival.$queryRaw`SELECT "id" FROM "Invitation" WHERE "id" = ${invitacionId} FOR UPDATE`
-    },
-    { timeout: 30_000 },
-  )
-  return (await corriendo!)[0]
+interface Escenario {
+  venueId: string
+  invitacionId: string
+  bitacora: string
+  correr: () => Promise<unknown>
+  hecho: () => Promise<void>
+  nada: () => Promise<void>
+}
+
+/**
+ * Corre la acción y la mete en un bloqueo mutuo real. Postgres revisa UNA vez por espera: la acción a 1 s, el rival a 2 s. Si la
+ * máquina va tan lenta que el círculo se cierra después de la revisión de la acción, la víctima es el rival y no se probó nada: se
+ * repite con un escenario nuevo.
+ */
+async function conCruce(
+  armar: () => Promise<Escenario>,
+  alGanar?: (rival: Prisma.TransactionClient, venueId: string) => Promise<unknown>,
+): Promise<{ a: Escenario; r: PromiseSettledResult<unknown> }> {
+  for (let vuelta = 1; ; vuelta++) {
+    const a = await armar()
+    let corriendo: Promise<PromiseSettledResult<unknown>[]> | undefined
+    try {
+      await prisma.$transaction(
+        async rival => {
+          await rival.$executeRawUnsafe(`SET LOCAL deadlock_timeout = '2s'`)
+          await lockSeatCap(rival, [a.venueId])
+          const [{ pid }] = await rival.$queryRaw<{ pid: number }[]>`SELECT pg_backend_pid() AS pid`
+          corriendo = Promise.allSettled([a.correr()])
+          const limite = Date.now() + 10_000
+          for (;;) {
+            const [{ c }] = await prisma.$queryRaw<
+              { c: number }[]
+            >`SELECT count(*)::int AS c FROM pg_stat_activity WHERE ${pid}::int = ANY(pg_blocking_pids(pid))`
+            if (c > 0) break
+            if (Date.now() > limite) throw new Error('la acción nunca llegó a esperar el candado del tope')
+            await new Promise(r => setTimeout(r, 20))
+          }
+          // Se cierra el círculo: el rival espera la invitación que la acción ya tiene.
+          await rival.$queryRaw`SELECT "id" FROM "Invitation" WHERE "id" = ${a.invitacionId} FOR UPDATE`
+          await alGanar?.(rival, a.venueId)
+        },
+        { timeout: 30_000 },
+      )
+    } catch (error) {
+      await corriendo
+      if (!isDeadlockError(error) || vuelta >= 4) throw error
+      continue
+    }
+    return { a, r: (await corriendo!)[0] }
+  }
 }
 
 async function bitacoras(venueId: string, action: string): Promise<number> {
@@ -111,19 +137,24 @@ async function bitacoras(venueId: string, action: string): Promise<number> {
   return prisma.activityLog.count({ where: { venueId, action } })
 }
 
-const ACCIONES = {
+const sinRastro = async (email: string) => {
+  // La cuenta y su membresía se escriben antes del candado del tope: también se deshacen.
+  expect(await prisma.staff.count({ where: { email } })).toBe(0)
+}
+
+const ACCIONES: Record<string, () => Promise<Escenario>> = {
   acceptInvitation: async () => {
     const { venueId, invitacion } = await negocio()
     return {
       venueId,
       invitacionId: invitacion.id,
       bitacora: 'INVITATION_ACCEPTED',
-      correr: () =>
-        acceptInvitation(invitacion.token, { firstName: 'Nueva', lastName: 'X', password: 'Clave-segura-123' }) as Promise<unknown>,
+      correr: () => acceptInvitation(invitacion.token, { firstName: 'Nueva', lastName: 'X', password: 'Clave-segura-123' }),
       hecho: async () => {
         expect(await prisma.staffVenue.count({ where: { venueId, active: true, staff: { email: invitacion.email } } })).toBe(1)
         expect((await prisma.invitation.findUniqueOrThrow({ where: { id: invitacion.id } })).status).toBe(InvitationStatus.ACCEPTED)
       },
+      nada: () => sinRastro(invitacion.email),
     }
   },
   loginWithGoogle: async () => {
@@ -134,12 +165,13 @@ const ACCIONES = {
       bitacora: 'INVITATION_ACCEPTED',
       correr: () => {
         mockCorreoDeGoogle = invitacion.email
-        return loginWithGoogle('id-token', false) as Promise<unknown>
+        return loginWithGoogle('id-token', false)
       },
       hecho: async () => {
         expect(await prisma.staffVenue.count({ where: { venueId, active: true, staff: { email: invitacion.email } } })).toBe(1)
         expect((await prisma.invitation.findUniqueOrThrow({ where: { id: invitacion.id } })).status).toBe(InvitationStatus.ACCEPTED)
       },
+      nada: () => sinRastro(invitacion.email),
     }
   },
   reactivateSeatCapSuspended: async () => {
@@ -165,22 +197,27 @@ const ACCIONES = {
           actorStaffId: duena.id,
           callerRole: StaffRole.OWNER,
           staffVenueIds: [apagada.id],
-        }) as Promise<unknown>,
+        }),
       hecho: async () => {
         expect(await prisma.staffVenue.findUniqueOrThrow({ where: { id: apagada.id } })).toMatchObject({
           active: true,
           deactivatedBySeatCap: false,
         })
       },
+      nada: async () => {
+        expect(await prisma.staffVenue.findUniqueOrThrow({ where: { id: apagada.id } })).toMatchObject({
+          active: false,
+          deactivatedBySeatCap: true,
+        })
+      },
     }
   },
 }
 
-describe.each(Object.keys(ACCIONES) as (keyof typeof ACCIONES)[])('%s contra un bloqueo mutuo real', nombre => {
+describe.each(Object.keys(ACCIONES))('%s contra un bloqueo mutuo real', nombre => {
   it('se repite sola: termina bien, una sola vez y con una sola bitácora', async () => {
-    const a = await ACCIONES[nombre]()
     const avisos = jest.spyOn(logger, 'warn')
-    const r = await conCruce(a.venueId, a.invitacionId, a.correr)
+    const { a, r } = await conCruce(ACCIONES[nombre])
     expect(r).toMatchObject({ status: 'fulfilled' })
     // Hubo cruce de verdad, y fue esta transacción la que se repitió.
     expect(avisos).toHaveBeenCalledWith(expect.stringContaining('40P01'), { etiqueta: nombre, intento: 1 })
@@ -190,11 +227,23 @@ describe.each(Object.keys(ACCIONES) as (keyof typeof ACCIONES)[])('%s contra un 
 
   it('rojo: sin repetición, el mismo cruce sale como 40P01 y no guarda nada', async () => {
     REINTENTO_POR_INTERBLOQUEO.intentos = 1
-    const a = await ACCIONES[nombre]()
-    const r = await conCruce(a.venueId, a.invitacionId, a.correr)
+    const { a, r } = await conCruce(ACCIONES[nombre])
     expect(r.status).toBe('rejected')
     expect(isDeadlockError((r as PromiseRejectedResult).reason)).toBe(true)
     expect(await prisma.activityLog.count({ where: { venueId: a.venueId, action: a.bitacora } })).toBe(0)
     expect((await prisma.invitation.findUniqueOrThrow({ where: { id: a.invitacionId } })).status).toBe(InvitationStatus.PENDING)
+    await a.nada()
   })
+})
+
+// Codex r1 #1 y #2: si quien ganó el cruce BORRÓ el negocio, la repetición lo dice y no deja una cuenta sin acceso a nada.
+it.each([
+  ['acceptInvitation', 410, 'ya no existe'],
+  ['loginWithGoogle', 409, 'ya no está disponible'],
+])('%s: el cruce lo ganó el borrado del negocio ⇒ %s, y no nace ninguna cuenta', async (nombre, statusCode, mensaje) => {
+  const avisos = jest.spyOn(logger, 'warn')
+  const { a, r } = await conCruce(ACCIONES[nombre], (rival, venueId) => rival.venue.delete({ where: { id: venueId } }))
+  expect(avisos).toHaveBeenCalledWith(expect.stringContaining('40P01'), { etiqueta: nombre, intento: 1 })
+  expect(r).toMatchObject({ status: 'rejected', reason: { statusCode, message: expect.stringContaining(mensaje) } })
+  await a.nada()
 })

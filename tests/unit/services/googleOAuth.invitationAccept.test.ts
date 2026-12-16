@@ -72,9 +72,6 @@ jest.mock('../../../src/utils/prismaClient', () => ({
       findFirst: jest.fn(() => Promise.resolve(state.invitation)),
       findMany: jest.fn(() => Promise.resolve(state.pendingInvitations)),
     },
-    venue: {
-      findMany: jest.fn(() => Promise.resolve(state.orgVenues)),
-    },
     $transaction: jest.fn(async (cb: any) => {
       transactionRuns()
       const tx = {
@@ -82,6 +79,8 @@ jest.mock('../../../src/utils/prismaClient', () => ({
         staffOrganization: { create: txStaffOrganizationCreate },
         staffVenue: { createMany: txStaffVenueCreateMany, findFirst: txStaffVenueFindFirst },
         invitation: { updateMany: txInvitationUpdate },
+        // Dentro de la transacción: cada intento lee las sucursales de ese momento (hz:be88a847:D1).
+        venue: { findMany: jest.fn(() => Promise.resolve(state.orgVenues)) },
         $queryRaw: txQueryRaw,
       }
       return cb(tx)

@@ -205,6 +205,12 @@ export async function acceptInvitation(
         throw new AppError('La invitación ha expirado', 410)
       }
 
+      // Toda invitación nace con sucursal: sin ella, borraron el negocio (la llave foránea la deja en null). Antes se aceptaba
+      // igual y la persona veía «listo» sin acceso a nada (hz:be88a847:D1, Codex r1 #1).
+      if (!invitation.venueId) {
+        throw new AppError('El negocio de esta invitación ya no existe. Pide una nueva a quien te invitó.', 410)
+      }
+
       // hz:f26b3afc:D4: la contraseña de los usuarios demo es pública (PDF para prospectos). Una invitación a uno de esos
       // correos dejaría a cualquiera entrar a este negocio con ella. Aceptar es el único camino de toda invitación.
       if (esCorreoDemo(invitation.email)) {
