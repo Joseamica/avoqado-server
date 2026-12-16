@@ -10,7 +10,9 @@
  *   --testPathPattern tests/integration/commission/precioCambiado.integration.test.ts --ci
  */
 import prisma from '@/utils/prismaClient'
+import { listaDeLaOrden, ORDEN_PARA_REPARTO_SELECT } from '@/services/dashboard/commission/commission-utils'
 import { issueRefund } from '@/services/dashboard/refund.dashboard.service'
+import { createOrderFromReservation } from '@/services/reservation/createOrderFromReservation'
 import { addItemsToOrder } from '@/services/tpv/order.tpv.service'
 import {
   asegurarBaseDePrueba,
@@ -182,5 +184,38 @@ describe('D4 · el precio cambió y se subieron las piezas del mismo renglón (h
     await cambiaPrecioYPiezas(orderId, 120, 3)
     await cobrar(orderId, 360)
     expect(await queda(orderId, m.configId)).toEqual(['36.00'])
+  })
+
+  it('🔴 Codex r1: una reserva para dos con un extra de $15 por persona cobra $230 y comisiona $230, por categoría y a «precio de lista»', async () => {
+    m = await crearMundoComisiones('d4-reserva')
+    const manos = await categoria(m)
+    await esquemaPorCategorias(m, [manos])
+    const { productId } = await prisma.orderItem.findFirstOrThrow({
+      where: { orderId: await cuentaAbierta({ subtotal: 100, renglones: [{ categoryId: manos, precio: 100 }] }) },
+    })
+    const enUnaHora = new Date(Date.now() + 3600_000)
+    const { id: reservationId } = await prisma.reservation.create({
+      data: {
+        venueId: m.venueId,
+        confirmationCode: m.key,
+        startsAt: enUnaHora,
+        endsAt: enUnaHora,
+        blockedEndsAt: enUnaHora,
+        duration: 60,
+        status: 'CHECKED_IN',
+        productId,
+        partySize: 2,
+        guestName: 'Ana',
+        modifiers: { create: { productId: productId!, name: 'Esmalte', quantity: 1, price: 15 } },
+      },
+    })
+    const llegada = await prisma.$transaction(tx => createOrderFromReservation(tx, { reservationId, venueId: m.venueId }))
+    const { total } = await prisma.order.findUniqueOrThrow({ where: { id: llegada!.orderId }, select: { total: true } })
+    expect(total.toFixed(2)).toBe('230.00')
+    await cobrar(llegada!.orderId, 115)
+    await cobrar(llegada!.orderId, 115)
+    expect(await queda(llegada!.orderId, m.configId)).toEqual(['23.00'])
+    const orden = await prisma.order.findUniqueOrThrow({ where: { id: llegada!.orderId }, select: ORDEN_PARA_REPARTO_SELECT })
+    expect(listaDeLaOrden(orden, { includeTax: true })).toBe(230)
   })
 })

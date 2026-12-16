@@ -566,9 +566,34 @@ describe('🔴 la cortesía de Mesas y la de Mostrador comisionan lo mismo (enca
       expect(await calculateCategoryFilteredAmount('o', ['uno'], CONFIG_DEFAULT)).toBe(200)
     })
 
-    it('no cambia: los escritores que no suman los extras al total siguen con sus extras ($100 + $15)', async () => {
-      montar([{ ...r('a-uno', 100, 100, 0, 'uno'), modifiers: [{ price: 15, quantity: 1 }] } as Renglon], 0)
-      expect(await calculateCategoryFilteredAmount('o', ['uno'], CONFIG_DEFAULT)).toBe(115)
+    const conExtra = (precio: number, cantidad: number, total: number, extra: number) =>
+      ({ ...r('a-uno', precio, total, 0, 'uno', { quantity: cantidad }), modifiers: [{ price: extra, quantity: 1 }] }) as Renglon
+
+    it('🔴 Codex r1: la cuenta de una reserva guarda el total sin extras, y su extra ya por todos los lugares: 2 × $100 + $30 = $230', async () => {
+      montar([conExtra(100, 2, 200, 30)], 0)
+      ;(prisma.order.findUnique as jest.Mock).mockResolvedValue({
+        discountAmount: 0,
+        contratoDePrecio: null,
+        taxAmount: 0,
+        reservationId: 'r',
+      })
+      expect(await calculateCategoryFilteredAmount('o', ['uno'], CONFIG_DEFAULT)).toBe(230)
+    })
+
+    it('🔴 un pedido de delivery trae el extra igual, pero ya dentro del total: $230', async () => {
+      montar([conExtra(100, 2, 230, 30)], 0)
+      expect(await calculateCategoryFilteredAmount('o', ['uno'], CONFIG_DEFAULT)).toBe(230)
+    })
+
+    it('🔴 Codex r1: fuera de una reserva, un precio que bajó justo lo que suman los extras no se confunde con «total sin extras»', async () => {
+      // $100 + extra $10, y otra pieza a $80 + $10: la cuenta cobra $200. Por precio serían $220.
+      montar([conExtra(100, 2, 200, 10)], 0)
+      expect(await calculateCategoryFilteredAmount('o', ['uno'], CONFIG_DEFAULT)).toBe(200)
+    })
+
+    it('no cambia: el POS y la TPV suman al total el extra de cada pieza: 2 × ($100 + $15)', async () => {
+      montar([conExtra(100, 2, 230, 15)], 0)
+      expect(await calculateCategoryFilteredAmount('o', ['uno'], CONFIG_DEFAULT)).toBe(230)
     })
   })
 

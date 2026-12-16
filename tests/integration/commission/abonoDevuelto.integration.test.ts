@@ -11,6 +11,7 @@
  */
 import prisma from '@/utils/prismaClient'
 import { issueRefund } from '@/services/dashboard/refund.dashboard.service'
+import * as commissionUtils from '@/services/dashboard/commission/commission-utils'
 import { anularComision, createSplitCommissionForPayment } from '@/services/dashboard/commission/commission-calculation.service'
 import { recordRefund } from '@/services/tpv/refund.tpv.service'
 import {
@@ -346,5 +347,28 @@ describe('D3 · lo que no vuelve a deberse no cambia', () => {
     await issueRefund({ venueId: m.venueId, paymentId: pago, amount: 4000, reason: 'RETURNED_GOODS', staffId: m.owner })
     await procesarEfectos(m)
     expect(await queda(orderId, m.configId)).toEqual(['6.00'])
+  })
+
+  it('🔴 Codex r1: con la cuenta bloqueada, los otros cobros se leen una vez por esquema, no una por cada abono devuelto', async () => {
+    m = await crearMundoComisiones('d3-lecturas')
+    const [cafe, postre] = [await categoria(m), await categoria(m)]
+    await esquemaPorCategorias(m, [cafe])
+    const delPostre = await otroEsquema(m, [postre])
+    const orderId = await cuentaAbierta({
+      subtotal: 100,
+      renglones: [
+        { categoryId: cafe, precio: 60 },
+        { categoryId: postre, precio: 40 },
+      ],
+    })
+    for (const monto of [10, 20, 30]) await devolver(await cobrar(orderId, monto), monto / 2)
+    const pago = await cobro(m, orderId, 70)
+    const lecturas = jest.spyOn(commissionUtils, 'otrosCobros')
+    await planear(pago)
+    const esquemas = lecturas.mock.calls.map(([, , configId]) => configId)
+    lecturas.mockRestore()
+    expect(esquemas.sort()).toEqual(['', m.configId, delPostre].sort())
+    await procesarEfectos(m)
+    expect(await queda(orderId, m.configId, delPostre)).toEqual(['6.00', '4.00'])
   })
 })

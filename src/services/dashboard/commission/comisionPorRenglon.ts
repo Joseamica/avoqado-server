@@ -64,7 +64,11 @@ async function guardadoDe(db: Prisma.TransactionClient, venueId: string, cobros:
  * reversos; lo que no tiene filas (el dinero, lo que nadie cobra, una persona excluida), en la parte del cobro que sigue cobrada. Sólo reabre
  * una devolución por IMPORTE, así que cada renglón baja parejo.
  */
-async function sinLoReabierto(db: Prisma.TransactionClient, payment: Cobro, cobro: OtroDeLaOrden, g: Guardado): Promise<Guardado> {
+async function sinLoReabierto(
+  cobro: OtroDeLaOrden,
+  g: Guardado,
+  otrosDe: (configId: string) => Promise<OtroDeLaOrden[]>,
+): Promise<Guardado> {
   const bajar = <T extends Parte | Dinero>(renglones: Record<string, T>, filas?: Prisma.Decimal | null): Record<string, T> => {
     const [ids, antes] = [Object.keys(renglones), Object.values(renglones).map(([cents]) => cents)]
     const proporcional = dec(suma(antes)).mul(cobro.monto).div(cobro.monto.plus(cobro.reabierto))
@@ -73,7 +77,7 @@ async function sinLoReabierto(db: Prisma.TransactionClient, payment: Cobro, cobr
   }
   const esquemas: ParteDeEsquema[] = []
   for (const e of g.esquemas) {
-    const enFilas = e.configId ? (await otrosCobros(db, payment, e.configId)).find(o => o.id === cobro.id)?.base : null
+    const enFilas = e.configId ? (await otrosDe(e.configId)).find(o => o.id === cobro.id)?.base : null
     esquemas.push({ ...e, renglones: bajar(e.renglones, enFilas) })
   }
   return { esquemas, dinero: bajar(g.dinero) }
@@ -118,7 +122,13 @@ export async function comisionarPorRenglon(
   const { atribuible, cobradoCents } = await leerCobradoDeLaOrden(db, payment.orderId)
   const precios = atribuible ? cobradoCents : valeParaTerminos(LO_QUE_PAGA)
 
-  const cobros = await otrosCobros(db, payment, '')
+  // Una lectura por esquema: lo que ve no cambia mientras la orden siga bloqueada, y cada abono devuelto la vuelve a pedir (Codex r1).
+  const leidos = new Map<string, OtroDeLaOrden[]>()
+  const otrosDe = async (configId: string) => {
+    if (!leidos.has(configId)) leidos.set(configId, await otrosCobros(db, payment, configId))
+    return leidos.get(configId)!
+  }
+  const cobros = await otrosDe('')
   const guardado = await guardadoDe(
     db,
     payment.venueId,
@@ -126,7 +136,7 @@ export async function comisionarPorRenglon(
   )
   for (const o of cobros) {
     const suyo = guardado.get(o.id)
-    if (suyo && o.reabierto.gt(0)) guardado.set(o.id, await sinLoReabierto(db, payment, o, suyo))
+    if (suyo && o.reabierto.gt(0)) guardado.set(o.id, await sinLoReabierto(o, suyo, otrosDe))
   }
   /** ¿La cuenta es la misma que vio ese cobro? Los mismos renglones, piezas e importes. */
   const sinCambios = ({ dinero }: Guardado) => {
@@ -181,7 +191,7 @@ export async function comisionarPorRenglon(
     /** Lo que este esquema comisionó en sus filas y aquí no le cuenta: hoy lo cobra otro, o lo comisionó en otros términos (con o sin IVA). */
     let noLeCuenta = 0
     const otros: OtroCobro[] = []
-    for (const o of await otrosCobros(db, payment, config.id)) {
+    for (const o of await otrosDe(config.id)) {
       const suyas = guardado.get(o.id)?.esquemas
       if (!suyas) {
         otros.push(o)
