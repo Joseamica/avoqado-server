@@ -45,7 +45,7 @@ El programa de lealtad es para los negocios que lo tienen incluido en su plan. N
 
 1. En *Clientes* › *Tarjeta digital*, en *Tu programa de sellos*, prende *Tarjeta de sellos activa*.
 2. Escribe los *Sellos para llenar la cartilla* y, en *Cómo se lee el premio*, el nombre del premio.
-3. En *¿Qué da sello?*, busca en *Productos, servicios o clases* y elige en *Categorías* lo que da sello. Vacías, toda venta con cliente da sello.
+3. En *¿Qué da sello?*, busca en *Productos, servicios o clases* y elige en *Categorías* lo que da sello. Vacías, da sello toda venta con cliente que cobre algo.
 4. En *Qué se gana*, elige *Un producto gratis*, *Un porcentaje* o *Un monto fijo*. Con porcentaje o monto, escribe cuánto.
 5. Con *Un producto gratis*, en *¿Qué se regala?* toca *Un producto* y búscalo, o *1 de una categoría* y elige la categoría.
 6. Toca *Guardar programa*: sale «Programa de sellos guardado».

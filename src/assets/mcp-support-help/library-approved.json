@@ -310,7 +310,7 @@
       "gateKind": "FEATURE"
     },
     "android/lealtad/sello-que-no-se-sumo": {
-      "sha256": "5018990dfb177c7f0bbb0f6ee144c541129d31b5830791783045d9f36f36a202",
+      "sha256": "3aa0354629a5fc2088f8f12c4bfe7e499dc34b5a960011a376c2dd47a19fa66c",
       "requiredPermissions": [],
       "featureCode": "LOYALTY_PROGRAM",
       "gateKind": "FEATURE"
@@ -643,7 +643,7 @@
       "gateKind": "FEATURE"
     },
     "dashboard/clientes/configurar-tarjeta-de-sellos": {
-      "sha256": "7bc4e3b4e392d89a96f136d7fce92a0d5c0b5709f838dbd9c362f471b61ebe28",
+      "sha256": "f4286916afea135d4e9d2fdca42eedc111d8d9e646be69fc2907d1a9a7fae0eb",
       "requiredPermissions": [
         "loyalty:read",
         "loyalty:update"
@@ -1977,7 +1977,7 @@
       "gateKind": "FEATURE"
     },
     "windows/lealtad/sello-que-no-se-sumo": {
-      "sha256": "aadf0f3d82d9f72ea5793e622122b8ad4bfd9007ce8db9812ea8d71cf5d628ce",
+      "sha256": "fcd5838c43072384c36d59a3eea0fae7f643c59def69432479925b4433f7bc7b",
       "requiredPermissions": [],
       "featureCode": "LOYALTY_PROGRAM",
       "gateKind": "FEATURE"

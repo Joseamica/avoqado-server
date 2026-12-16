@@ -666,6 +666,90 @@ describe('qué da sello y la parte del premio', () => {
     expect(prismaMock.stampEvent.count).not.toHaveBeenCalled()
   })
 
+  describe('hz:797e1cc9:D3 · una venta en $0 no sella', () => {
+    // Un café de $80 con «Descuento de la cuenta» de $80, una cortesía, o un premio o puntos que cubren todo: total − propina = 0.
+    const venta = (total: number, tipAmount = 0, originSystem = 'AVOQADO') =>
+      prismaMock.order.findFirst.mockResolvedValue({
+        loyaltySaleAt: null,
+        loyaltyEligibleAt: null,
+        total: new Prisma.Decimal(total),
+        tipAmount: new Prisma.Decimal(tipAmount),
+        originSystem,
+        _count: { items: 0 },
+      } as any)
+
+    it.each<[string, number | null, boolean]>([
+      ['en $0', 0, false],
+      ['un centavo cobrado', 0.01, true],
+      ['$80 cobrados', 80, true],
+      ['monto desconocido: como siempre', null, true],
+    ])('con el monto dado (%s) ⇒ %p', async (_n, monto, califica) => {
+      expect(await ventaCalificaParaSello(prismaMock, 'v1', 'o1', SIN_REGLA, 0, monto)).toBe(califica)
+      expect(prismaMock.order.findFirst).not.toHaveBeenCalled()
+    })
+
+    it.each<[string, number, number, boolean]>([
+      ['$80 cobrados', 80, 0, true],
+      ['en $0', 0, 0, false],
+      ['sólo la propina', 20, 20, false],
+    ])('sin el monto, lo lee de la venta (%s) ⇒ %p', async (_n, total, propina, califica) => {
+      venta(total, propina)
+      expect(await ventaCalificaParaSello(prismaMock, 'v1', 'o1', SIN_REGLA)).toBe(califica)
+      expect(prismaMock.order.findFirst.mock.calls[0][0]!.where).toEqual({ id: 'o1', venueId: 'v1' })
+    })
+
+    it('pedido de plataforma: su total ya viene sin propina y no se resta otra vez (Codex r1 #1)', async () => {
+      venta(10, 15, 'DELIVERY_PLATFORM')
+      expect(await ventaCalificaParaSello(prismaMock, 'v1', 'o1', SIN_REGLA)).toBe(true)
+      venta(0, 15, 'DELIVERY_PLATFORM')
+      expect(await ventaCalificaParaSello(prismaMock, 'v1', 'o1', SIN_REGLA)).toBe(false)
+    })
+
+    it('con lista: una venta en $0 no sella aunque un renglón por peso deje fracciones de centavo (Codex r1 #2)', async () => {
+      venta(0)
+      prismaMock.$queryRaw.mockResolvedValue([renglon('latte', 'cat-cafe', 'Café', '0.00065')] as any)
+      expect(await ventaCalificaParaSello(prismaMock, 'v1', 'o1', REGLA_CAFE)).toBe(false)
+      expect(prismaMock.$queryRaw).not.toHaveBeenCalled()
+    })
+
+    it('con lista y la venta cobrada: sigue mandando la lista', async () => {
+      venta(80)
+      prismaMock.$queryRaw.mockResolvedValue([renglon('latte', 'cat-cafe', 'Café', '80')] as any)
+      expect(await ventaCalificaParaSello(prismaMock, 'v1', 'o1', REGLA_CAFE)).toBe(true)
+    })
+
+    it('la venta no existe: como siempre (no se niega un sello por no poder leerla)', async () => {
+      prismaMock.order.findFirst.mockResolvedValue(null)
+      expect(await ventaCalificaParaSello(prismaMock, 'v1', 'o1', SIN_REGLA)).toBe(true)
+    })
+
+    it('grantStamp: la venta en $0 no sella, aunque earnPoints le pase otro monto', async () => {
+      mockConfig({ maxStampsPerDay: 0 })
+      venta(0)
+
+      expect(await grantStamp('v1', 'c1', 'o1', { amount: 80 })).toEqual({ granted: false, reason: 'NOT_QUALIFYING' })
+      expect(prismaMock.stampEvent.create).not.toHaveBeenCalled()
+      expect(prismaMock.stampCard.create).not.toHaveBeenCalled()
+    })
+
+    it('grantStamp: «no califica» gana al tope del día también en $0', async () => {
+      mockConfig({ maxStampsPerDay: 1 })
+      prismaMock.stampEvent.count.mockResolvedValue(1)
+      venta(0)
+
+      expect(await grantStamp('v1', 'c1', 'o1')).toEqual({ granted: false, reason: 'NOT_QUALIFYING' })
+      expect(prismaMock.stampEvent.count).not.toHaveBeenCalled()
+    })
+
+    it('grantStamp: una venta que cobró sigue sellando UNA vez', async () => {
+      mockConfig({ maxStampsPerDay: 0 })
+      venta(80)
+
+      expect(await grantStamp('v1', 'c1', 'o1')).toMatchObject({ granted: true, stampsAdded: 1 })
+      expect(prismaMock.stampEvent.create).toHaveBeenCalledTimes(1)
+    })
+  })
+
   it('con regla y un café en la venta: sella UNA vez', async () => {
     mockConfig({ ...REGLA_CAFE, maxStampsPerDay: 0 })
     renglonesDeLaVenta([renglon('americano', 'cat-cafe', 'Café'), renglon('latte', 'cat-cafe', 'Café')])
