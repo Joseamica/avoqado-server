@@ -4144,17 +4144,6 @@ export async function recordOrderPayment(
           )
         }
 
-        // hz:59bd10f3:D1: una cuenta se paga con las formas de dividir que haga falta, en cualquier orden: este registro llega con el
-        // dinero ya cobrado (tarjeta aprobada o efectivo en el cajón) y rechazarlo sólo lo dejaba sin Payment.
-        // D7: si al tomar el candado la cuenta YA estaba pagada como «pago completo», se guarda así y sin repartir por producto (no le quita
-        // piezas de la meta a quien la cobró); lo que mandó la terminal queda en `posRawData.splitTypeDeLaTerminal`.
-        const cuentaAlCobrar =
-          paymentData.splitType === 'FULLPAYMENT'
-            ? null
-            : await tx.order.findFirst({ where: { id: activeOrder.id, venueId }, select: { splitType: true, paymentStatus: true } })
-        const yaPagadaCompleta = cuentaAlCobrar?.paymentStatus === 'PAID' && cuentaAlCobrar.splitType === 'FULLPAYMENT'
-        const divisionDelCobro = yaPagadaCompleta ? 'FULLPAYMENT' : paymentData.splitType
-
         await tx.$executeRawUnsafe('SAVEPOINT exchange_sale_policy')
         try {
           const exchange = await tx.exchange.findUnique({
@@ -4386,7 +4375,9 @@ export async function recordOrderPayment(
             // guarda cuando el dinero NO pasó por Avoqado.
             externalSource: classicMethod === 'CASH' ? null : paymentData.externalSource?.trim()?.slice(0, 50) || null,
             status: paymentStatusSnapshot as any, // Direct enum mapping since frontend sends correct values
-            splitType: divisionDelCobro as SplitType, // D7: «pago completo» si la cuenta ya estaba pagada así
+            // hz:59bd10f3:D1: una cuenta se paga con las formas de dividir que haga falta, en cualquier orden, también si ya se pagó: el
+            // registro llega con el dinero ya cobrado y rechazarlo sólo lo dejaba sin Payment. Cada cobro guarda la que eligió el mesero.
+            splitType: paymentData.splitType as SplitType,
             source: fuenteDelPago(paymentData.source, { registroExterno: classicMethod !== 'CASH' }),
             processor: 'TBD',
             // Snapshot de MERCHANT_ROUTING_RULES (por qué la TPV mostró/eligió este merchant)
@@ -4455,9 +4446,7 @@ export async function recordOrderPayment(
             feeAmount: 0, // TODO: Calculate based on amount and percentage
             netAmount: totalAmount + tipAmount, // For now, net amount = total
             posRawData: {
-              // D7: la forma con la que se guardó; si la terminal mandó otra (la cuenta ya estaba pagada), va aparte.
-              splitType: divisionDelCobro,
-              ...(yaPagadaCompleta && { splitTypeDeLaTerminal: paymentData.splitType }),
+              splitType: paymentData.splitType,
               staffId: validatedStaffId, // identidad efectiva validada (POS en relay; TPV en cobro directo)
               source: fuenteDelPago(paymentData.source, { registroExterno: classicMethod !== 'CASH' }),
               paidProductsId: paymentData.paidProductsId || [],
@@ -4569,16 +4558,16 @@ export async function recordOrderPayment(
           }
         }
 
-        // Update Order.splitType if this is the first payment
-        if (!activeOrder.splitType && !yaPagadaCompleta) {
-          await tx.order.update({
-            where: { id: activeOrder.id, venueId },
+        // Update Order.splitType if this is the first payment (`activeOrder` se leyó antes del candado: no pisa la que ya escribió otro cobro)
+        if (!activeOrder.splitType) {
+          await tx.order.updateMany({
+            where: { id: activeOrder.id, venueId, splitType: null },
             data: { splitType: paymentData.splitType as any },
           })
         }
 
         // Handle split payment allocations based on splitType
-        if (divisionDelCobro === 'PERPRODUCT' && paymentData.paidProductsId.length > 0) {
+        if (paymentData.splitType === 'PERPRODUCT' && paymentData.paidProductsId.length > 0) {
           // Create allocations for specific products
           const orderItems = activeOrder.items.filter((item: any) => paymentData.paidProductsId.includes(item.id))
 

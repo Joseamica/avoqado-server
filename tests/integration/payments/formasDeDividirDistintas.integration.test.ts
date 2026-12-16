@@ -162,7 +162,7 @@ describe('una cuenta abierta se termina de pagar con otra forma de dividir', () 
     expect(await loQueVeLaTerminal(mesa.id)).toEqual({ falta: 100, pagados: [mesa.platillos[2]] })
   })
 
-  it('el efectivo cierra la cuenta mientras la tarjeta «por producto» espera su turno: se registra y no se queda con el platillo', async () => {
+  it('el efectivo cierra la cuenta mientras la tarjeta «por producto» espera su turno: se registra con su platillo y la cuenta sigue como «pago completo»', async () => {
     const mesa = await mesaDeTres()
     await abonoEnEfectivo(mesa.id, 300)
     const pagada = await orden(mesa.id)
@@ -199,13 +199,14 @@ describe('una cuenta abierta se termina de pagar con otra forma de dividir', () 
     await cierre
     expect(espero).toBe(true)
 
-    expect(await tarjeta).toMatchObject({ status: 'COMPLETED', splitType: 'FULLPAYMENT' })
+    expect(await tarjeta).toMatchObject({ status: 'COMPLETED', splitType: 'PERPRODUCT' })
+    // La cuenta se leyó sin forma, pero el efectivo ya escribió la suya: no se pisa.
     expect(await orden(mesa.id)).toMatchObject({ splitType: 'FULLPAYMENT', paymentStatus: 'PAID' })
-    expect((await loQueVeLaTerminal(mesa.id)).pagados).toEqual([])
+    expect((await loQueVeLaTerminal(mesa.id)).pagados).toEqual([mesa.platillos[0]])
     expect(await f.esperar(async () => (await sobrepagos(mesa.id)).length > 0)).toBe(true)
   })
 
-  it.each(['CUSTOMAMOUNT', 'EQUALPARTS'] as const)(
+  it.each(FORMAS.filter(forma => forma !== 'PERPRODUCT'))(
     'la tarjeta «por producto» que llega cuando la cuenta de «%s» ya se pagó conserva su forma y su platillo',
     async forma => {
       const mesa = await mesaDeTres()
@@ -216,7 +217,8 @@ describe('una cuenta abierta se termina de pagar con otra forma de dividir', () 
       const tardia = await cobrar(mesa.id, 'PERPRODUCT', 100, { paidProductsId: [mesa.platillos[0]] })
 
       expect(tardia).toMatchObject({ status: 'COMPLETED', splitType: 'PERPRODUCT' })
-      // Sólo ese platillo es de quien lo cobró: sin reparto, la meta por piezas le acreditaba la mesa entera.
+      // Igual que si hubiera llegado antes del cierre: sólo ese platillo es de quien lo cobró (sin reparto, la meta por piezas le acreditaba la
+      // mesa entera).
       expect((await loQueVeLaTerminal(mesa.id)).pagados).toEqual([mesa.platillos[0]])
       expect(await f.esperar(async () => (await sobrepagos(mesa.id)).length > 0)).toBe(true)
     },

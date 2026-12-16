@@ -121,9 +121,8 @@ always sets it to `FULLPAYMENT`.
 the cash is in the drawer), so a 4xx here does not prevent a charge: it only leaves it without a `Payment` and the order with a balance
 that is too high. Until Dec 2026 an `allowedTransitions` table did exactly that (`Order has splitType X. Cannot use Y`).
 
-One exception to "keeps its own `splitType`": if the order was already `PAID` as `FULLPAYMENT` when a `PERPRODUCT`, `EQUALPARTS` or
-`CUSTOMAMOUNT` payment takes the order lock, the payment is stored as `FULLPAYMENT` and without product allocations (the terminal's
-value goes to `posRawData.splitTypeDeLaTerminal`). The overpayment alert fires when the excess is more than one cent.
+This also holds for a payment that arrives when the order is already `PAID`: it keeps its split type and its products, as if it had arrived
+before the order was closed, and the overpayment alert fires when the excess is more than one cent.
 
 ## Implementation Details
 

@@ -77,9 +77,8 @@ Invariantes de este lado que SIGUEN (no los debilites):
   (`tests/integration/payments/efectivoConTarjetaEnDuda.integration.test.ts`).
   🔴 **Un cobro no se rechaza por su forma de dividir** (hz:59bd10f3:D1, 15-dic): `recordOrderPayment` corre con el dinero ya
   cobrado, así que el viejo 400 «Cannot use EQUALPARTS» sólo dejaba la tarjeta sin Payment. Cualquier forma entra en cualquier
-  orden y cada cobro guarda la suya. Si la cuenta YA estaba `PAID` como `FULLPAYMENT` al tomar el candado (D7, encargo a25cd7), se
-  guarda así y sin reparto por producto (la de la terminal va en `posRawData.splitTypeDeLaTerminal`), y salta el sobrepago si pasa de un
-  centavo. En
+  orden y cada cobro guarda la suya. Si la cuenta YA estaba `PAID` es igual (D7, encargo a25cd7): conserva su forma y sus
+  productos, y salta el sobrepago si pasa de un centavo. En
   **Pago rápido** no hay cuenta con qué chocar: toda tarjeta que llega aprobada ≥ 1 min después de su intento (la TPV manda
   `edadDelIntentoMs`, una duración con su propio reloj; se guarda `processorData.intentoAbiertoEn` en el reloj del servidor) deja
   UNA fila `LATE_CARD_RECORDED` para que el dueño revise si se cobró de otra forma (`avisoDeTarjetaTardia.ts`), y abre su caso en

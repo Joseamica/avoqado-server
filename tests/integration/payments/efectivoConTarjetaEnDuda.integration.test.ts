@@ -590,14 +590,8 @@ describe('D7 · la tarjeta ya cobrada que llega tarde nunca se pierde', () => {
       )
       expect(lista).toHaveLength(2)
       expect(await orden(venta.id)).toMatchObject({ splitType: 'FULLPAYMENT', paymentStatus: 'PAID' })
-      // Se guarda con la forma de la cuenta (no cambia lo que leen la TPV, el POS ni el DASHBOARD) y sin repartir por producto; la
-      // que mandó la terminal queda aparte como evidencia.
-      const guardada = exigir(prisma.payment.findUnique({ where: { id: tarjeta.id }, include: { allocations: true } }))
-      expect(await guardada).toMatchObject({
-        splitType: 'FULLPAYMENT',
-        posRawData: expect.objectContaining({ splitType: 'FULLPAYMENT', splitTypeDeLaTerminal: splitType }),
-      })
-      expect((await guardada).allocations.every(a => a.orderItemId === null)).toBe(true)
+      // Con la forma que eligió el mesero; la cuenta conserva la suya (hz:59bd10f3:D1).
+      expect(tarjeta.splitType).toBe(splitType)
       expect(await f.esperar(async () => (await sobrepagos(venta.id)).length > 0)).toBe(true)
       expect((await sobrepagos(venta.id))[0].data).toMatchObject({ overpaidBy: 100, wasAlreadyPaid: true, paymentId: tarjeta.id })
     },
