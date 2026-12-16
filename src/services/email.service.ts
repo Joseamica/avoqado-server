@@ -155,8 +155,10 @@ export const METODOS_DE_PAGO_DEL_RECIBO: Record<string, string> = {
   OTHER: 'Otro método',
 }
 
-export function metodoDePagoDelRecibo(method: string | undefined): string {
+/** `nombre`: el que congeló el recibo («Tarjeta de regalo»). Sólo manda en `OTHER`; es texto del negocio: escápalo en el HTML. */
+export function metodoDePagoDelRecibo(method: string | undefined, nombre?: string): string {
   if (!method) return 'N/A'
+  if (method === 'OTHER' && nombre?.trim()) return nombre.trim()
   // Un valor nuevo que nadie tradujo sale como «Otro método», nunca como el código en inglés.
   return METODOS_DE_PAGO_DEL_RECIBO[method] ?? 'Otro método'
 }
@@ -205,6 +207,8 @@ interface ReceiptEmailData {
   cashRoundingAmount?: number
   // Payment info
   paymentMethod?: string
+  /** Nombre de la forma de pago cuando `paymentMethod` es `OTHER`. */
+  paymentMethodName?: string
   paymentDate?: string
   // People
   processedBy?: string
@@ -812,7 +816,7 @@ class EmailService {
       return new Intl.NumberFormat('es-MX', { style: 'currency', currency }).format(amount)
     }
 
-    const formatPaymentMethod = metodoDePagoDelRecibo
+    const formaDePago = metodoDePagoDelRecibo(data.paymentMethod, data.paymentMethodName)
 
     // Redondeo de efectivo: «Redondeo +$0.08» / «Redondeo −$0.42», sólo cuando hubo. La venta (el total) sigue exacta.
     const redondeo =
@@ -898,7 +902,7 @@ class EmailService {
         ${data.orderNumber ? `<tr><td style="padding: 4px 0; font-size: 14px; color: #666;">Orden</td><td style="padding: 4px 0; font-size: 14px; color: #000; text-align: right;">#${escapeHtml(data.orderNumber)}</td></tr>` : ''}
         ${data.paymentDate ? `<tr><td style="padding: 4px 0; font-size: 14px; color: #666;">Fecha</td><td style="padding: 4px 0; font-size: 14px; color: #000; text-align: right;">${data.paymentDate}</td></tr>` : ''}
         ${data.processedBy ? `<tr><td style="padding: 4px 0; font-size: 14px; color: #666;">Atendido por</td><td style="padding: 4px 0; font-size: 14px; color: #000; text-align: right;">${escapeHtml(data.processedBy)}</td></tr>` : ''}
-        <tr><td style="padding: 4px 0; font-size: 14px; color: #666;">Forma de pago</td><td style="padding: 4px 0; font-size: 14px; color: #000; text-align: right;">${formatPaymentMethod(data.paymentMethod)}</td></tr>
+        <tr><td style="padding: 4px 0; font-size: 14px; color: #666;">Forma de pago</td><td style="padding: 4px 0; font-size: 14px; color: #000; text-align: right;">${escapeHtml(formaDePago)}</td></tr>
       </table>
     </div>
 
@@ -982,7 +986,7 @@ ${data.tipAmount !== undefined && data.tipAmount > 0 ? `Propina: ${formatCurrenc
 ${data.esDevolucion ? 'Total reembolsado' : 'TOTAL'}: ${formatCurrency(data.totalAmount)}
 ${redondeo ? `Redondeo ${redondeo}` : ''}
 
-Forma de pago: ${formatPaymentMethod(data.paymentMethod)}
+Forma de pago: ${formaDePago}
 
 Ver ticket completo: ${data.receiptUrl}
 
