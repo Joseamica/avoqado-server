@@ -45,7 +45,7 @@ export async function deleteReview(venueId: string, reviewId: string): Promise<v
   })
 
   if (!review) {
-    throw new NotFoundError(`Review con ID ${reviewId} no encontrado en este venue`)
+    throw new NotFoundError(`Review con ID ${reviewId} no encontrado en esta sucursal`)
   }
 
   // Delete the review

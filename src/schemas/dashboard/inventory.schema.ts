@@ -97,9 +97,9 @@ const costoQueSeGuardaOCero = (negativo: string) =>
 export const CreateRawMaterialSchema = z.object({
   body: z
     .object({
-      name: z.string().min(1, 'El nombre de la materia prima es obligatorio'),
+      name: z.string().min(1, 'El nombre del insumo es obligatorio'),
       description: z.string().optional(),
-      sku: z.string().min(1, 'El SKU de la materia prima es obligatorio'),
+      sku: z.string().min(1, 'El SKU del insumo es obligatorio'),
       gtin: z.string().optional(),
       category: z.nativeEnum(RawMaterialCategory),
       currentStock: z.number().min(0, 'El stock actual no puede ser negativo'),
@@ -165,7 +165,7 @@ export const CreateRawMaterialSchema = z.object({
         return true
       },
       {
-        message: 'Las materias primas perecederas necesitan los días de vida útil',
+        message: 'Los insumos perecederos necesitan los días de vida útil',
         path: ['shelfLifeDays'],
       },
     ),
@@ -247,7 +247,7 @@ export const UpdateRawMaterialSchema = z.object({
         return true
       },
       {
-        message: 'Las materias primas perecederas necesitan los días de vida útil',
+        message: 'Los insumos perecederos necesitan los días de vida útil',
         path: ['shelfLifeDays'],
       },
     ),
@@ -683,8 +683,8 @@ export const GetPurchaseOrdersQuerySchema = z.object({
 const LISTA_DE_IDS = /^[A-Za-z0-9][A-Za-z0-9_-]{0,63}(,[A-Za-z0-9][A-Za-z0-9_-]{0,63}){0,99}$/
 const listaDeIds = () =>
   z
-    .string({ message: 'La lista de artículos no es válida' })
-    .regex(LISTA_DE_IDS, { message: 'La lista de artículos no es válida (hasta 100, separados por coma)' })
+    .string({ message: 'La lista de productos o insumos no es válida' })
+    .regex(LISTA_DE_IDS, { message: 'La lista de productos o insumos no es válida (hasta 100, separados por coma)' })
     .optional()
 
 export const YaPedidoQuerySchema = z.object({
@@ -1343,7 +1343,7 @@ export const GenerateLabelsSchema = z.object({
           quantity: z.number().int().min(1, 'La cantidad debe ser al menos 1'),
         }),
       )
-      .min(1, 'Agrega al menos un artículo'),
+      .min(1, 'Agrega al menos un producto'),
   }),
 })
 
@@ -1371,7 +1371,7 @@ export const GenerateProductLabelsSchema = z.object({
           quantity: z.number().int().min(1, 'La cantidad debe ser al menos 1'),
         }),
       )
-      .min(1, 'Se requiere al menos un artículo'),
+      .min(1, 'Se requiere al menos un producto'),
   }),
 })
 

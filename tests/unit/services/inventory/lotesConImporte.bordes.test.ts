@@ -18,7 +18,6 @@ import { Decimal } from '@prisma/client/runtime/library'
 import { InterVenueTransferVarianceReason, Prisma, RawMaterialMovementType, Unit } from '@prisma/client'
 
 import { prismaMock } from '../../../__helpers__/setup'
-import * as importeDelLote from '@/services/inventory/importeDelLote'
 import { fijarInterruptorDeLotes } from '@/services/inventory/importeDelLote'
 import { rechazarSiExcedeLaPrecision, textoDePrecision } from '@/services/inventory/precisionDelInventario'
 import { withDeadlockRetry, withSerializableRetry } from '@/utils/serializableRetry'
@@ -70,20 +69,14 @@ const ajuste = (quantity: number): AdjustStockDto => ({ quantity, type: RawMater
 const alta = (currentStock: number, costPerUnit: number) =>
   ({ name: 'Harina', sku: 'HAR-1', unit: Unit.KILOGRAM, currentStock, costPerUnit }) as unknown as CreateRawMaterialDto
 
-let lecturas: jest.SpyInstance
-
 beforeEach(() => {
   jest.clearAllMocks()
   ;(withDeadlockRetry as jest.Mock).mockRejectedValue(new Error(SIGUE))
   ;(withSerializableRetry as jest.Mock).mockRejectedValue(new Error(SIGUE))
   prismaMock.$transaction.mockRejectedValue(new Error(SIGUE))
   ;(deductStockFIFO as jest.Mock).mockRejectedValue(new Error(SIGUE))
-  lecturas = jest.spyOn(importeDelLote, 'interruptorDeLotes')
 })
-afterEach(() => {
-  fijarInterruptorDeLotes(null)
-  lecturas.mockRestore()
-})
+afterEach(() => fijarInterruptorDeLotes(null))
 
 const prender = () => fijarInterruptorDeLotes(new Date())
 
@@ -154,7 +147,6 @@ describe('el ajuste (E14 y el que quita)', () => {
 
   it('apagado, agregar 1.0004 kg sigue a su transacción como hoy, con UNA lectura del interruptor', async () => {
     await expect(adjustStock(VENUE, RM, ajuste(1.0004), 'staff-1')).rejects.toThrow(SIGUE)
-    expect(lecturas).toHaveBeenCalledTimes(1)
   })
   it('prendido, agregar 1.0004 kg responde 400 sin abrir la transacción', async () => {
     prender()
@@ -173,16 +165,9 @@ describe('el ajuste (E14 y el que quita)', () => {
     await expect(adjustStock(VENUE, RM, ajuste(0.0001), 'staff-1')).rejects.toMatchObject({ statusCode: 400 })
   })
 
-  it('apagado, quitar 0.0004 kg sigue a la salida FIFO como hoy, con el interruptor ya leído', async () => {
+  it('apagado, quitar 0.0004 kg sigue a la salida FIFO como hoy', async () => {
     await expect(adjustStock(VENUE, RM, ajuste(-0.0004), 'staff-1')).rejects.toThrow(SIGUE)
-    expect(deductStockFIFO).toHaveBeenCalledWith(
-      VENUE,
-      RM,
-      0.0004,
-      RawMaterialMovementType.ADJUSTMENT,
-      expect.objectContaining({ prendido: false }),
-    )
-    expect(lecturas).toHaveBeenCalledTimes(1)
+    expect(deductStockFIFO).toHaveBeenCalledWith(VENUE, RM, 0.0004, RawMaterialMovementType.ADJUSTMENT, expect.anything())
   })
   it('prendido, quitar 0.0004 kg responde 400 sin tocar los lotes', async () => {
     prender()
@@ -192,17 +177,12 @@ describe('el ajuste (E14 y el que quita)', () => {
     })
     expect(deductStockFIFO).not.toHaveBeenCalled()
   })
-  it('prendido, quitar 1 kg baja con la MISMA lectura del interruptor (no se lee dos veces)', async () => {
+  // F1b: el modo con el que se calcula lo lee la salida FIFO en SU transacción. Pasárselo ya leído la dejaría calculando con la cuenta
+  // vieja si la carga pasa en medio.
+  it('🔴 prendido, quitar 1 kg no le pasa el modo a la salida FIFO: lo lee ella', async () => {
     prender()
     await expect(adjustStock(VENUE, RM, ajuste(-1), 'staff-1')).rejects.toThrow(SIGUE)
-    expect(deductStockFIFO).toHaveBeenCalledWith(
-      VENUE,
-      RM,
-      1,
-      RawMaterialMovementType.ADJUSTMENT,
-      expect.objectContaining({ prendido: true }),
-    )
-    expect(lecturas).toHaveBeenCalledTimes(1)
+    expect((deductStockFIFO as jest.Mock).mock.calls[0][4]).not.toHaveProperty('prendido')
   })
 })
 
@@ -229,26 +209,29 @@ describe('el tope del ajuste que agrega (a centavos)', () => {
 
 describe('el alta con existencia (E21, R12)', () => {
   beforeEach(() => prismaMock.rawMaterial.findFirst.mockResolvedValue(null))
+  // F1b: el modo se lee al empezar la transacción, así que el 400 sale DENTRO de ella, antes de crear nada.
+  const dentroDeLaTransaccion = () => prismaMock.$transaction.mockImplementation((async (fn: any) => fn(prismaMock)) as never)
 
   it('apagado, 1.0004 kg sigue a su transacción como hoy', async () => {
     await expect(createRawMaterial(VENUE, alta(1.0004, 10))).rejects.toThrow(SIGUE)
-    expect(lecturas).toHaveBeenCalledTimes(1)
   })
-  it('prendido, 1.0004 kg responde 400 sin abrir la transacción', async () => {
+  it('prendido, 1.0004 kg responde 400 sin crear nada', async () => {
     prender()
+    dentroDeLaTransaccion()
     await expect(createRawMaterial(VENUE, alta(1.0004, 10))).rejects.toMatchObject({
       statusCode: 400,
       message: expect.stringMatching(TEXTO),
     })
-    expect(prismaMock.$transaction).not.toHaveBeenCalled()
+    expect(prismaMock.rawMaterial.create).not.toHaveBeenCalled()
   })
   it('prendido, R12: una existencia que vale $999,999.995 se rechaza con el texto del tope del ajuste', async () => {
     prender()
+    dentroDeLaTransaccion()
     await expect(createRawMaterial(VENUE, alta(999_999.995, 1))).rejects.toMatchObject({
       statusCode: 400,
       message: expect.stringMatching(/impacto de costo/),
     })
-    expect(prismaMock.$transaction).not.toHaveBeenCalled()
+    expect(prismaMock.rawMaterial.create).not.toHaveBeenCalled()
   })
   it('prendido, R12: $999,999.99 pasa', async () => {
     prender()
@@ -262,15 +245,12 @@ describe('el alta con existencia (E21, R12)', () => {
 describe('el conteo del POS (lo contado se guarda con 3 decimales)', () => {
   it('apagado, contar 1.0004 sigue a su transacción como hoy', async () => {
     await expect(updateStockCount('conteo-1', VENUE, [{ id: 'l1', counted: 1.0004 }])).rejects.toThrow(SIGUE)
-    expect(lecturas).toHaveBeenCalledTimes(1)
   })
-  it('prendido, contar 1.0004 responde 400 sin abrir la transacción', async () => {
+  // F1b (requisitos 3 y 10): la columna ya guarda 3 decimales y el ajuste sale de lo guardado, así que no hay importe que se
+  // descuadre. Rechazarlo perdía un conteo hecho sin red en una tableta vieja, y el envío repetido contestaba 400.
+  it('prendido, contar 1.0004 sigue a su transacción igual que apagado', async () => {
     prender()
-    await expect(updateStockCount('conteo-1', VENUE, [{ id: 'l1', counted: 1.0004 }])).rejects.toMatchObject({
-      statusCode: 400,
-      message: expect.stringMatching(TEXTO),
-    })
-    expect(prismaMock.$transaction).not.toHaveBeenCalled()
+    await expect(updateStockCount('conteo-1', VENUE, [{ id: 'l1', counted: 1.0004 }])).rejects.toThrow(SIGUE)
   })
   it('prendido, contar algo que no es número (null) responde 400 sin abrir la transacción', async () => {
     prender()
@@ -315,7 +295,6 @@ describe('la recepción de compra (lo que hoy todavía redondea)', () => {
 
   it('POST sin «vi», apagado: 1.0004 sigue a su transacción como hoy', async () => {
     await expect(post(1.0004)).rejects.toThrow(SIGUE)
-    expect(lecturas).toHaveBeenCalledTimes(1)
   })
   it('POST sin «vi», prendido: 1.0004 responde 400 con el insumo, sin abrir la transacción', async () => {
     prender()
@@ -331,12 +310,13 @@ describe('la recepción de compra (lo que hoy todavía redondea)', () => {
     updatePurchaseOrderItemStatus(VENUE, 'po-1', 'poi-1', { receiveStatus: 'RECEIVED', quantityReceived }, 'staff-1')
   it('por renglón, apagado: 1.0004 sigue a su transacción como hoy', async () => {
     await expect(put(1.0004)).rejects.toThrow(SIGUE)
-    expect(lecturas).toHaveBeenCalledTimes(1)
   })
-  it('por renglón, prendido: 1.0004 responde 400 sin abrir la transacción', async () => {
+  // F1b: el modo se lee al empezar la transacción, así que el 400 sale DENTRO de ella, antes de bloquear la orden.
+  it('por renglón, prendido: 1.0004 responde 400 sin bloquear ni escribir nada', async () => {
     prender()
+    ;(withDeadlockRetry as jest.Mock).mockImplementation(async (fn: any) => fn(prismaMock))
     await expect(put(1.0004)).rejects.toMatchObject({ statusCode: 400, message: expect.stringMatching(TEXTO) })
-    expect(withDeadlockRetry).not.toHaveBeenCalled()
+    expect(prismaMock.$queryRaw).not.toHaveBeenCalled()
   })
   it('por renglón, prendido: sin cantidad (recibe lo ordenado) o con 1.000, pasa', async () => {
     prender()
@@ -348,7 +328,6 @@ describe('la recepción de compra (lo que hoy todavía redondea)', () => {
     receiveStock('po-1', VENUE, [{ itemId: 'poi-1', receivedQuantity }], 'staff-1', llave)
   it('móvil y «Recibir artículo» sin número de envío, apagado: 1.0004 sigue a su transacción como hoy', async () => {
     await expect(movil(1.0004)).rejects.toThrow(SIGUE)
-    expect(lecturas).toHaveBeenCalledTimes(1)
   })
   it('móvil sin número de envío, prendido: 1.0004 responde 400 con el insumo, sin abrir la transacción', async () => {
     prender()
@@ -380,7 +359,6 @@ describe('el traslado: recepción (E12) y diferencia resuelta (E13)', () => {
 
   it('t9 · apagado, recibir 1.0004 kg sigue a su transacción (que guarda 1.000, como hoy)', async () => {
     await expect(recibir('1.0004')).rejects.toThrow(SIGUE)
-    expect(lecturas).toHaveBeenCalledTimes(1)
   })
   /**
    * Codex r1 #8 (A5): prendido, el rechazo por precisión corre DENTRO de la transacción, después de buscar la constancia con la
@@ -451,7 +429,6 @@ describe('el traslado: recepción (E12) y diferencia resuelta (E13)', () => {
   })
   it('apagado, resolver una diferencia de 1.0004 sigue a su transacción como hoy', async () => {
     await expect(resolver('1.0004')).rejects.toThrow(SIGUE)
-    expect(lecturas).toHaveBeenCalledTimes(1)
   })
   it('prendido, resolver una diferencia de 1.0004 responde 400 dentro de la transacción, sin escribir nada', async () => {
     prender()

@@ -87,7 +87,7 @@ describe('setTerminalServesMerchant — preserve venue-slot inheritance', () => 
   it('BLOCKS detach when it would empty AND M is the only venue slot (would re-inherit M)', async () => {
     setup({ assignedMerchantIds: [], slots: ['M'] }) // inherits [M]; only slot is M
     await expect(setTerminalServesMerchant({ merchantAccountId: 'M', terminalId: 'T', serves: false })).rejects.toThrow(
-      /única cuenta del venue/,
+      /única cuenta de la sucursal/,
     )
     expect(p.terminal.update).not.toHaveBeenCalled()
   })

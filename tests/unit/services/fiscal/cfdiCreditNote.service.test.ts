@@ -912,7 +912,7 @@ describe('C2 · notas v2', () => {
       eligible: false,
       reason: 'ARTICULO_EXCEDE_LO_FACTURADO',
       message:
-        'Se devolvieron $100.00 de «Pan dulce» que se facturó en $58.00: $42.00 de más. La nota no acredita más de lo facturado de ese artículo; revisa la devolución con tu contador.',
+        'Se devolvieron $100.00 de «Pan dulce» que se facturó en $58.00: $42.00 de más. La nota no acredita más de lo facturado de ese producto; revisa la devolución con tu contador.',
     })
   })
   it('🔴 (B): un artículo que la 6b dejó 1 ¢ debajo de lo cobrado se devuelve COMPLETO (cabe en su tasa) y el centavo queda registrado', () => {
@@ -1458,7 +1458,7 @@ describe('C2 · T7 ronda 1 · I3: los centavos de redondeo de una mixta se dicen
       eligible: false,
       reason: 'CENTAVOS_DE_REDONDEO',
       message:
-        'La devolución de un artículo excede por 1 ¢ lo que se facturó de él. Una diferencia de centavos así suele venir del redondeo de la factura original; esta nota no se puede timbrar aquí: hazla con tu contador.',
+        'La devolución de un producto excede por 1 ¢ lo que se facturó de él. Una diferencia de centavos así suele venir del redondeo de la factura original; esta nota no se puede timbrar aquí: hazla con tu contador.',
     })
   })
   const caso2 = () =>

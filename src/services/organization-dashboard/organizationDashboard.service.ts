@@ -2766,7 +2766,7 @@ class OrganizationDashboardService {
       select: { id: true },
     })
     if (!member) {
-      throw new NotFoundError('El empleado no pertenece a esta organización')
+      throw new NotFoundError('El empleado no pertenece a este negocio')
     }
   }
 
@@ -3024,7 +3024,7 @@ class OrganizationDashboardService {
   private async assertZoneInOrg(orgId: string, zoneId: string): Promise<void> {
     const zone = await prisma.zone.findFirst({ where: { id: zoneId, organizationId: orgId }, select: { id: true } })
     if (!zone) {
-      throw new NotFoundError('La zona no pertenece a esta organización')
+      throw new NotFoundError('La zona no pertenece a este negocio')
     }
   }
 
@@ -3193,7 +3193,7 @@ class OrganizationDashboardService {
     })
 
     if (!membresia?.staff) {
-      throw new NotFoundError('El usuario no pertenece a esta organización')
+      throw new NotFoundError('El usuario no pertenece a este negocio')
     }
     const persona = membresia.staff
 
@@ -3808,7 +3808,7 @@ class OrganizationDashboardService {
       select: { id: true },
     })
     if (!venue) {
-      throw new NotFoundError('El venue no pertenece a esta organización')
+      throw new NotFoundError('La sucursal no pertenece a este negocio')
     }
 
     if (data.promoterLocationStartHour !== undefined) {

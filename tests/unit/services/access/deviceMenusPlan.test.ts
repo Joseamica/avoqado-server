@@ -17,6 +17,11 @@
  * «Gratis» se prueba a nivel de NEGOCIO (sin plan): `elPlanConcede` sólo recibe PRO o PREMIUM (`BaseTier`) y, llamada con
  * otra cosa, contestaría como Pro.
  */
+// Planes libres (B4): sin contratos nuevos, el lector de hoy (el mock de prisma de este archivo no trae sus tablas).
+jest.mock('@/services/planesLibres/planQueManda', () => ({
+  ...jest.requireActual('@/services/planesLibres/planQueManda'),
+  contratosNuevosQueMandan: jest.fn(async () => new Map()),
+}))
 jest.mock('../../../../src/utils/prismaClient', () => ({
   __esModule: true,
   default: {

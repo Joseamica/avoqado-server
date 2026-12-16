@@ -1,8 +1,8 @@
 {
   "version": 1,
   "approvedBy": "Claude (regla del founder, 30-nov)",
-  "approvedAt": "2026-12-15T21:25:14.874Z",
-  "approvedHash": "5487af5ec1a2b80642ea6d0086f2cd5ce50f8d4323cc4a2b0518223803082e90",
+  "approvedAt": "2026-12-16T03:13:16.001Z",
+  "approvedHash": "c3312530dcd0b7a664c7b2792b93f3b2cd495e0ba7610d032b2ce2eeecab10a3",
   "retired": {
     "android/cobro/caja-cerrada-al-cobrar": "Promete «Abrir caja» al cobrar y la caja «Ninguna», apagadas (VERSION_MINIMA_VARIAS_CAJAS en null). Quitar este renglón al prenderlas (hz:nube0000:nadb8e1e).",
     "dashboard/terminales/elegir-caja-de-un-aparato": "Promete «Abrir caja» al cobrar y la caja «Ninguna», apagadas (VERSION_MINIMA_VARIAS_CAJAS en null). Quitar este renglón al prenderlas (hz:nube0000:nadb8e1e)."
@@ -13,7 +13,7 @@
       "requiredPermissions": []
     },
     "android/ayuda/ajustes-de-este-aparato": {
-      "sha256": "d982057b6d02e5b4f674da94459b18f755378838fa9671d57849ee1e20f10f24",
+      "sha256": "e0a5fb35e3d8aa1d00a47fd24fa2b13d9af630c511b2571afa3c86d860cb5bff",
       "requiredPermissions": []
     },
     "android/ayuda/cambiar-modo-del-aparato": {
@@ -27,13 +27,13 @@
       "requiredPermissions": []
     },
     "android/caja/abrir-y-cerrar-caja": {
-      "sha256": "f9a9688732ba42991934625a357e598fe2398df4c87f747c8614a8e18c9e2b82",
+      "sha256": "ae1518a3ada5dca90053e6d558f2717decfa3ab166f7f03cf01609337a6a2244",
       "requiredPermissions": [
         "payments:create"
       ]
     },
     "android/caja/faltante-o-sobrante-del-corte": {
-      "sha256": "b8a4087319a14553e19ba7774a14cc9c9ae4dd3435ccbfab3c5757075be195b6",
+      "sha256": "211624aae460ab4840fe016e3d793f8bbee8a29e14edbfaecddf445db30e28f5",
       "requiredPermissions": [
         "payments:read"
       ]
@@ -154,7 +154,7 @@
       "requiredPermissions": []
     },
     "android/impresoras/agregar-y-probar-impresora": {
-      "sha256": "b8ba866d9c19c41798ce885308da76b1e143826970667d3fbc0460c93d0931c3",
+      "sha256": "5785ae1ed717dc8a49c1d1dc8018bdbe5a530422106180f0983adcf9921bc3d4",
       "requiredPermissions": []
     },
     "android/impresoras/la-comanda-no-sale": {
@@ -257,7 +257,7 @@
       "gateKind": "FEATURE"
     },
     "android/lealtad/premio-dice-agrega-producto": {
-      "sha256": "785fb5a74cff79a421f335cd093e7d72701f745ce3443641a095608328ffd317",
+      "sha256": "7099b7bc2cd15cdd7f41a2d7db800c0c198caec9b1e1c3c3b21084fe68bd39cd",
       "requiredPermissions": [
         "loyalty:read"
       ],
@@ -395,7 +395,7 @@
       "requiredPermissions": []
     },
     "android/reembolsos/hacer-cambio": {
-      "sha256": "966ceb48147856b92d07e6ea55401da515c1cd8c49966cb6e26f2cecb25bc92a",
+      "sha256": "b280133e2c2d941ad8253534ac2bbc32b50e5b8b520632c9984ab02f7c8a84c4",
       "requiredPermissions": [
         "payments:refund"
       ]
@@ -500,6 +500,12 @@
         "shifts:update"
       ]
     },
+    "dashboard/caja/corte-que-cuadra-con-el-banco": {
+      "sha256": "d5e12f2130c4d1a6e69f358e288150165d07de98bfd9a3938f9f3eb8d15b0fd0",
+      "requiredPermissions": [
+        "venues:update"
+      ]
+    },
     "dashboard/caja/efectivo-sin-corte": {
       "sha256": "1ceba5a2cf1eddbcbec3a8f479728c60da3b251c0d3fa76d3f5da8d942976d2d",
       "requiredPermissions": [
@@ -514,7 +520,7 @@
       ]
     },
     "dashboard/caja/redondeo-de-efectivo": {
-      "sha256": "f5e00b0a225ab2205f4564f2b389ef93215fbc2b12719345d5c44cc6b47e922b",
+      "sha256": "5f2213f83bbd53d13c8b01f68d776c8e603e6d56bb1990c7dc51b60f928b9e93",
       "requiredPermissions": [
         "venues:update"
       ]
@@ -589,7 +595,7 @@
       "gateKind": "FEATURE"
     },
     "dashboard/clientes/configurar-tarjeta-de-sellos": {
-      "sha256": "3670617bf43a522b74aa29a32c796bc48a79cd3d278d5afb071256b5e690851b",
+      "sha256": "6768119aa3f5ce4f8d67d62eb85328f73f9480007801094b31002b5402468a80",
       "requiredPermissions": [
         "loyalty:read",
         "loyalty:update"
@@ -996,14 +1002,14 @@
       ]
     },
     "dashboard/menu/crear-o-editar-paquete-de-creditos": {
-      "sha256": "3953bfe2cc24248b2a870b58e316f7e7a358b314be46347ef06d0ffba4f4c8fe",
+      "sha256": "1d0e1263ab9666c49364074e1bf9229e569a374919272537bcc0beb1ff2476e6",
       "requiredPermissions": [
         "menu:read",
         "creditPacks:read"
       ]
     },
     "dashboard/menu/crear-o-editar-servicio": {
-      "sha256": "ef6935025b5bd1b487b680ebe5f355cea4559e889846bff3ef0875ba7715d292",
+      "sha256": "669393bc3a45ac41c4f83b65e987be50c46bc830ef8cdb114cccfbf2ccc0ef1b",
       "requiredPermissions": [
         "menu:read"
       ]
@@ -1493,7 +1499,7 @@
       "gateKind": "FEATURE"
     },
     "tpv/mesas/cobrar-cuenta-de-mesa": {
-      "sha256": "393f2db662e325b42dce44b16c0f2fab4e5c537926f81a94ebdecdfc9996a9eb",
+      "sha256": "2d2a762dfd18648619dd934891a890f204c7fe9049ec30783e48d3be274dd539",
       "requiredPermissions": [
         "payments:create"
       ],
@@ -1614,13 +1620,13 @@
       "requiredPermissions": []
     },
     "windows/caja/abrir-y-cerrar-caja": {
-      "sha256": "6d6f7f0fde9e47e43ce4a3d9e40afab3c2076a2dabf8bd342582c1d4504a73e9",
+      "sha256": "58a42ddf310c318c76d2976a1698252eb95da2950262bc13ba458b743276d3a5",
       "requiredPermissions": [
         "payments:create"
       ]
     },
     "windows/caja/faltante-o-sobrante-del-corte": {
-      "sha256": "8d822be72de8a1dbd03bfeaa9b3ce7b52c1209ce466ab23b4e656f034e7e93e8",
+      "sha256": "4d17dccf2eeca21ffe12dcef43f7ad2a17b0295e7552c7811f5cdbcf8506c70d",
       "requiredPermissions": [
         "payments:read"
       ]
@@ -1735,7 +1741,7 @@
       "requiredPermissions": []
     },
     "windows/impresoras/agregar-y-probar-impresora": {
-      "sha256": "7d2580f6d3ff3a9f369d36c5348cacb35f4e17f8b2d46ea1d9b452ec0be2faeb",
+      "sha256": "2edcc541a953dd0b4b8b36552a31483189bc6b0e59ee85c112f1edf09c11280f",
       "requiredPermissions": []
     },
     "windows/impresoras/la-comanda-no-sale": {
@@ -1821,7 +1827,15 @@
       "gateKind": "FEATURE"
     },
     "windows/lealtad/aplicar-premio-de-sellos": {
-      "sha256": "04687af7b31b945345e18de0ca979f59e37ddd3561d50aa9f1c29367ac902602",
+      "sha256": "0c0d3e48ddb568ec8a89b4bae2a1edc384da6ce3160af147874e88c7690a90db",
+      "requiredPermissions": [
+        "loyalty:read"
+      ],
+      "featureCode": "LOYALTY_PROGRAM",
+      "gateKind": "FEATURE"
+    },
+    "windows/lealtad/premio-dice-agrega-producto": {
+      "sha256": "7ab2d128c2e85ad4e8013b238fcb54ac5642eac9d492747517336160039ff4c2",
       "requiredPermissions": [
         "loyalty:read"
       ],
@@ -1928,7 +1942,7 @@
       "requiredPermissions": []
     },
     "windows/personal/bloqueo-de-pantalla": {
-      "sha256": "cb04734f6910e8436d7f05d6d6b1a2236cc9c6530b5b7c49e0916676b8b09124",
+      "sha256": "a301aaaa46cfc736adb1e5fb4ec9b787b12fbbdbbfd4d8ac2fcf568f0a1b7f35",
       "requiredPermissions": []
     },
     "windows/personal/cambiar-de-usuario": {
@@ -1968,7 +1982,7 @@
       "requiredPermissions": []
     },
     "windows/reembolsos/hacer-cambio": {
-      "sha256": "a7b0c2fe144076ec7798bf2a57c58f08569a801bcda486412ac78fbc5cf29d52",
+      "sha256": "c2c6daf3f43997c9d2a69a171ac660360027b32b2e8afabba12017f8fea89654",
       "requiredPermissions": [
         "payments:refund"
       ]

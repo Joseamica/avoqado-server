@@ -185,7 +185,21 @@ export const TIMEOUT_DE_LA_LIMPIEZA_DEMO_MS = 120_000
  * @param staffId - Who converts the venue (actor of the ActivityLog entry when the cleanup is skipped)
  * @returns Cleanup statistics
  */
-export async function cleanDemoData(venueId: string, staffId?: string | null): Promise<CleanupResult> {
+export async function cleanDemoData(
+  venueId: string,
+  staffId?: string | null,
+  /**
+   * Planes libres (D8, Codex b1b r13 #5): la conversión con prueba revisa aquí, como PRIMERA sentencia de la limpieza (antes de
+   * cualquier fila), que Stripe no pueda cobrarle un plan al negocio. Si lo impide o no se puede ver, la limpieza se deshace entera y
+   * la demo queda como estaba. `timeoutExtraMs`: lo que esa revisión puede tardar.
+   */
+  opciones: {
+    antesDeLimpiar?: (tx: Prisma.TransactionClient) => Promise<void>
+    /** D8 (parada 5): lo último de la misma transacción, si el negocio seguía en demo (la conversión con prueba escribe aquí la prueba). */
+    alTerminar?: (tx: Prisma.TransactionClient) => Promise<void>
+    timeoutExtraMs?: number
+  } = {},
+): Promise<CleanupResult> {
   logger.info(`🧹 Starting demo data cleanup for venue: ${venueId}`)
 
   // Use transaction to ensure atomicity. R65 b: el resultado nace DENTRO de cada intento y sale en el retorno; un intento abortado por
@@ -215,6 +229,7 @@ export async function cleanDemoData(venueId: string, staffId?: string | null): P
         deletedRawMaterials: 0,
         canalesEnLineaSinTarifa: [],
       }
+      if (opciones.antesDeLimpiar) await opciones.antesDeLimpiar(tx)
       // Canales que pierden su tarifa o costo (na4b2c82), juntados por canal.
       const canalesSinTarifa = new Map<string, CanalSinTarifa>()
       const anotarCanales = (
@@ -244,6 +259,7 @@ export async function cleanDemoData(venueId: string, staffId?: string | null): P
       }
       if (await tx.giftCard.findFirst({ where: { venueId }, select: { id: true } })) {
         result.skippedReason = 'GIFT_CARDS'
+        if (opciones.alTerminar) await opciones.alTerminar(tx) // la conversión sigue: con la prueba, se escribe aquí también
         return result
       }
 
@@ -674,11 +690,13 @@ export async function cleanDemoData(venueId: string, staffId?: string | null): P
       // NOTE: non-demo Inventory and RawMaterial stock is intentionally NOT
       // reset. The user captured that stock during the trial — it is real
       // data and must survive the conversion untouched.
+      // Planes libres (D8, parada 5 «A»): con la prueba, ésta se escribe al final de la MISMA transacción.
+      if (opciones.alTerminar) await opciones.alTerminar(tx)
       return result
     },
     {
       etiqueta: 'cleanDemoData',
-      timeout: TIMEOUT_DE_LA_LIMPIEZA_DEMO_MS, // 2 minute timeout for comprehensive cleanup
+      timeout: TIMEOUT_DE_LA_LIMPIEZA_DEMO_MS + (opciones.timeoutExtraMs ?? 0), // 2 minute timeout for comprehensive cleanup
     },
   )
 

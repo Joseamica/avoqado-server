@@ -341,6 +341,7 @@ beforeEach(() => {
       },
       // La comisión se encola bajo un SAVEPOINT para que su fallo no tumbe el cobro.
       $executeRawUnsafe: jest.fn().mockResolvedValue(0),
+      $executeRaw: jest.fn().mockResolvedValue(0),
       // El referido pregunta si la orden es la venta nueva de un cambio; aquí no lo es.
       exchange: { findUnique: jest.fn().mockResolvedValue(null) },
       commissionCalculation: { findMany: jest.fn().mockResolvedValue([]), create: jest.fn() },

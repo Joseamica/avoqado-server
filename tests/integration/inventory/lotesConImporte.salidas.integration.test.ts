@@ -24,7 +24,7 @@ import {
   createInterVenueTransfer,
   dispatchInterVenueTransfer,
 } from '@/services/dashboard/interVenueTransfer.service'
-import { fijarInterruptorDeLotes } from '@/services/inventory/importeDelLote'
+import { ponerModoDeLotes } from '@tests/__helpers__/modoDeLotes'
 
 jest.setTimeout(60_000)
 
@@ -64,7 +64,7 @@ describe('lotes con importe · salidas (T3)', () => {
     })
   })
 
-  afterEach(() => fijarInterruptorDeLotes(null))
+  afterEach(() => ponerModoDeLotes(null))
 
   afterAll(async () => {
     // Sin ids no se borra nada: Prisma ignora un filtro undefined y vaciaría la tabla.
@@ -204,7 +204,7 @@ describe('lotes con importe · salidas (T3)', () => {
     ['apagado = hoy', false],
     ['prendido = R1', true],
   ])('%s', (_nombre, prendido) => {
-    beforeEach(() => fijarInterruptorDeLotes(prendido ? new Date() : null))
+    beforeEach(() => ponerModoDeLotes(prendido ? new Date() : null))
 
     it('venta por receta: 1 de 3 kg', async () => {
       const rm = await insumo({ prendido, lote: true })

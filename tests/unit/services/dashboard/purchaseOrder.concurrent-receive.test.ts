@@ -38,7 +38,7 @@ describe('recepción de órdenes de compra: incremento atómico del saldo', () =
 
   it('usa increment en el camino legacy (receivePurchaseOrder)', () => {
     const legacy = fuente.slice(
-      fuente.indexOf('export async function receivePurchaseOrder'),
+      fuente.indexOf('async function recibirOrdenUnaVez'),
       fuente.indexOf('export async function applyItemReceiveStatusInTx'),
     )
 

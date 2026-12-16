@@ -114,6 +114,7 @@ async function classicPro(label: string, cents: number, start: number, end: numb
       },
     },
     conCambiosProgramados: [],
+    clientes: [],
   })
   const item = `si_cd_${label}_${stamp}`
   mockSubscriptionRetrieve.mockResolvedValue({

@@ -2502,7 +2502,7 @@ export async function cerrarAltaSinNavegador(
     select: { staffId: true },
     orderBy: { isPrimary: 'desc' },
   })
-  if (!duena) throw new Error('la organización no tiene dueña')
+  if (!duena) throw new Error('el negocio no tiene dueña')
 
   const m = sub.metadata
   // Lo que cobró su primera factura (sólo se lee con versión; 0 en prueba).

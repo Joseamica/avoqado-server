@@ -94,7 +94,8 @@ export async function claseDeLaVenta(
                  AND s.type = 'USAGE' AND s.quantity < 0 AND s."postingLineId" IS NULL
                  AND s.reference = ANY (${reservasDe(venueId, orderId)})
                  AND s."createdAt" < ${utcTs(loadedAt)})) AS "salidaDeAntes"`
-  // Una venta mezclada no se arma (la clase la fija el primer regreso); si apareciera, gana la regla de hoy.
+  // Una venta partida por la carga (cada renglón se descuenta en su propia transacción) es DE_ANTES entera: con la regla de hoy, el
+  // regreso de un renglón vale lo que salió de ESE renglón, así que el costo de ventas cuadra igual (`lotesConImporte.regresos`).
   if (fila?.regresosNuevos === true) return 'NUEVA'
   if (fila?.regresosNuevos === false) return 'DE_ANTES'
   return fila?.salidaDeAntes ? 'DE_ANTES' : 'NUEVA'

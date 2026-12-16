@@ -98,7 +98,7 @@ const REFUND_REASON_LABEL_ES: Record<RefundReason, string> = {
   CANCELLED_ORDER: 'Pedido cancelado',
   FRAUDULENT_CHARGE: 'Cargo fraudulento',
   OTHER: 'Otro motivo',
-  DELIVERY_ITEM_REMOVED: 'Artículo retirado por la app de reparto',
+  DELIVERY_ITEM_REMOVED: 'Producto retirado por la app de reparto',
 }
 
 /**
@@ -435,7 +435,7 @@ export function assertRefundableLines(lines: RefundableLine[], selectedIds: stri
   for (const [, grupo] of porPromocion) {
     const elegidas = grupo.filter(l => selected.has(l.id)).length
     if (elegidas > 0 && elegidas < grupo.length) {
-      throw new BadRequestError('Una promoción se reembolsa completa. Selecciona todos sus artículos o ninguno.')
+      throw new BadRequestError('Una promoción se reembolsa completa. Selecciona todos sus productos o ninguno.')
     }
   }
 }
@@ -593,6 +593,37 @@ export async function bloquearCobroParaReembolso(
     reservedByCardRefundsCents,
     remainingBeforeCents: Math.max(0, totalOriginalCents - alreadyRefundedCents - reservedByCardRefundsCents),
   }
+}
+
+/**
+ * hz:3a184f5b:D4: lo que le queda por devolver a un cobro, con la MISMA cuenta que `bloquearCobroParaReembolso` (venta + propina,
+ * menos lo devuelto y lo apartado para la tarjeta) pero SIN candado: es para las vistas previas, que sólo leen. La decisión que
+ * escribe sigue siendo la del candado. `null` si el cobro no es del negocio o no tiene orden. Las devoluciones se buscan igual que en
+ * la confirmación, en cualquier orden del negocio (Codex r3 #1: filtrarlas por la orden del cobro dejaba fuera las de un Cambio, que
+ * viven en otra orden, y la vista previa anunciaba de más). Cuesta lo mismo que la confirmación.
+ */
+export async function centavosQueLeQuedanAlCobro(
+  db: Prisma.TransactionClient,
+  i: { venueId: string; paymentId: string },
+): Promise<number | null> {
+  const original = await db.payment.findFirst({
+    where: { id: i.paymentId, venueId: i.venueId },
+    select: { amount: true, tipAmount: true, processorData: true, processorId: true, orderId: true },
+  })
+  // Sin orden la confirmación lo rechaza (`bloquearCobroParaReembolso`): aquí no hay saldo que anunciar.
+  if (!original?.orderId) return null
+  const filas = await db.$queryRaw<RefundPaymentRow[]>(Prisma.sql`
+    SELECT id, amount, "tipAmount", "processorData", "createdAt", status
+    FROM "Payment"
+    WHERE "venueId" = ${i.venueId}
+      AND type = CAST(${PaymentType.REFUND} AS "PaymentType")
+      AND "processorData"->>'originalPaymentId' = ${i.paymentId}
+  `)
+  const apartado = original.processorId
+    ? await centavosApartadosPorDevolucionesATarjeta(db, { venueId: i.venueId, paymentIntentId: original.processorId })
+    : 0
+  const total = toCents(original.amount) + toCents(original.tipAmount)
+  return Math.max(0, total - centavosYaDevueltos({ processorData: original.processorData, filas }) - apartado)
 }
 
 /** Estados de una devolución a la tarjeta que todavía pueden no tener renglón REFUND (espejo de `refund.service.ts`). */
@@ -1464,12 +1495,12 @@ export async function issueRefund(input: IssueRefundInput): Promise<IssueRefundR
                 const nombre = orderItem.productName ? ` («${orderItem.productName}»)` : ''
                 const quedan = Math.max(0, orderItem.quantity - alreadyRefundedQty)
                 throw new BadRequestError(
-                  `Este artículo${nombre} ya se devolvió en otro cobro de la misma cuenta; quedan ${quedan} de ${orderItem.quantity} por devolver.`,
+                  `Este producto${nombre} ya se devolvió en otro cobro de la misma cuenta; quedan ${quedan} de ${orderItem.quantity} por devolver.`,
                 )
               }
               const nombre = orderItem.productName ? ` («${orderItem.productName}»)` : ''
               throw new BadRequestError(
-                `No se pueden devolver ${refundQty} de este artículo${nombre}: sólo quedan ${orderItem.quantity - alreadyRefundedQty} de ${orderItem.quantity} por devolver.`,
+                `No se pueden devolver ${refundQty} de este producto${nombre}: sólo quedan ${orderItem.quantity - alreadyRefundedQty} de ${orderItem.quantity} por devolver.`,
               )
             }
 

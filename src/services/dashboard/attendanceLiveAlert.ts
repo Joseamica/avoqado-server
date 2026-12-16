@@ -190,7 +190,7 @@ export async function quienVaTarde(venueId: string, now: Date): Promise<{ venueI
   // DateTime inválido que deja el venue sin evaluar cada diez minutos sin que nadie lo sepa.
   const zona = venue?.timezone ?? ''
   if (!DateTime.local().setZone(zona).isValid) {
-    throw new Error(`Zona horaria inválida o ausente en el venue ${venueId}: ${JSON.stringify(venue?.timezone)}`)
+    throw new Error(`Zona horaria inválida o ausente en la sucursal ${venueId}: ${JSON.stringify(venue?.timezone)}`)
   }
   const graceMinutes = venue?.settings?.attendanceGraceMinutes ?? 10
   const hoy = DateTime.fromJSDate(now).setZone(zona)

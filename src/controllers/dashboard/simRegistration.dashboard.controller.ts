@@ -18,7 +18,7 @@ const ApproveBody = z.object({
 })
 
 const ApproveStockBody = z.object({
-  serializedItemIds: z.array(z.string().min(1)).min(1, 'Se requiere al menos un artículo').max(500, 'Máximo 500 artículos por solicitud'),
+  serializedItemIds: z.array(z.string().min(1)).min(1, 'Se requiere al menos un producto').max(500, 'Máximo 500 productos por solicitud'),
 })
 
 const RejectBody = z.object({
@@ -51,7 +51,7 @@ async function tenantOk(req: Request): Promise<boolean> {
 export async function listRequests(req: Request, res: Response, next: NextFunction) {
   try {
     if (!(await tenantOk(req))) {
-      return res.status(403).json({ error: 'TENANT_MISMATCH', message: 'Organización no coincide' })
+      return res.status(403).json({ error: 'TENANT_MISMATCH', message: 'Negocio no coincide' })
     }
     const data = await simRegistrationService.listPending(req.params.orgId)
     res.status(200).json({ success: true, data })
@@ -63,7 +63,7 @@ export async function listRequests(req: Request, res: Response, next: NextFuncti
 export async function countRequests(req: Request, res: Response, next: NextFunction) {
   try {
     if (!(await tenantOk(req))) {
-      return res.status(403).json({ error: 'TENANT_MISMATCH', message: 'Organización no coincide' })
+      return res.status(403).json({ error: 'TENANT_MISMATCH', message: 'Negocio no coincide' })
     }
     const count = await simRegistrationService.countPending(req.params.orgId)
     res.status(200).json({ success: true, data: { count } })
@@ -75,7 +75,7 @@ export async function countRequests(req: Request, res: Response, next: NextFunct
 export async function approveRequest(req: Request, res: Response, next: NextFunction) {
   try {
     if (!(await tenantOk(req))) {
-      return res.status(403).json({ error: 'TENANT_MISMATCH', message: 'Organización no coincide' })
+      return res.status(403).json({ error: 'TENANT_MISMATCH', message: 'Negocio no coincide' })
     }
     const parse = ApproveBody.safeParse(req.body)
     if (!parse.success) return mapZodError(res, parse.error)
@@ -99,7 +99,7 @@ export async function approveRequest(req: Request, res: Response, next: NextFunc
 export async function rejectRequest(req: Request, res: Response, next: NextFunction) {
   try {
     if (!(await tenantOk(req))) {
-      return res.status(403).json({ error: 'TENANT_MISMATCH', message: 'Organización no coincide' })
+      return res.status(403).json({ error: 'TENANT_MISMATCH', message: 'Negocio no coincide' })
     }
     const parse = RejectBody.safeParse(req.body)
     if (!parse.success) return mapZodError(res, parse.error)
@@ -127,7 +127,7 @@ export async function rejectRequest(req: Request, res: Response, next: NextFunct
 export async function listStockApprovals(req: Request, res: Response, next: NextFunction) {
   try {
     if (!(await tenantOk(req))) {
-      return res.status(403).json({ error: 'TENANT_MISMATCH', message: 'Organización no coincide' })
+      return res.status(403).json({ error: 'TENANT_MISMATCH', message: 'Negocio no coincide' })
     }
     const { cursor, limit, search } = req.query as { cursor?: string; limit?: string; search?: string }
     const data = await simRegistrationService.listPendingStockApprovals(req.params.orgId, {
@@ -144,7 +144,7 @@ export async function listStockApprovals(req: Request, res: Response, next: Next
 export async function countStockApprovals(req: Request, res: Response, next: NextFunction) {
   try {
     if (!(await tenantOk(req))) {
-      return res.status(403).json({ error: 'TENANT_MISMATCH', message: 'Organización no coincide' })
+      return res.status(403).json({ error: 'TENANT_MISMATCH', message: 'Negocio no coincide' })
     }
     const count = await simRegistrationService.countPendingStockApprovals(req.params.orgId)
     res.status(200).json({ success: true, data: { count } })
@@ -156,7 +156,7 @@ export async function countStockApprovals(req: Request, res: Response, next: Nex
 export async function approveStockItems(req: Request, res: Response, next: NextFunction) {
   try {
     if (!(await tenantOk(req))) {
-      return res.status(403).json({ error: 'TENANT_MISMATCH', message: 'Organización no coincide' })
+      return res.status(403).json({ error: 'TENANT_MISMATCH', message: 'Negocio no coincide' })
     }
     const parse = ApproveStockBody.safeParse(req.body)
     if (!parse.success) return mapZodError(res, parse.error)
