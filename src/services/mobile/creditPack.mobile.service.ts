@@ -161,6 +161,7 @@ async function quienVendio(tx: TxConReintento, venueId: string, asignacionDeLaSe
 const PURCHASE_INCLUDE = {
   creditPack: { select: { name: true } },
   itemBalances: {
+    orderBy: { id: 'asc' },
     include: { product: { select: { id: true, name: true, imageUrl: true } } },
   },
 } as const
@@ -368,6 +369,7 @@ export async function getCustomerCreditsById(venueId: string, customerId: string
       creditPack: { select: { name: true } },
       itemBalances: {
         where: { remainingQuantity: { gt: 0 } },
+        orderBy: { id: 'asc' },
         include: { product: { select: { id: true, name: true, type: true, imageUrl: true } } },
       },
     },
