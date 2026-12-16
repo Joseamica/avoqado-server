@@ -172,12 +172,13 @@ describe('una cuenta abierta se termina de pagar con otra forma de dividir', () 
 
     let soltar = () => {}
     const efectivoTermina = new Promise<void>(r => (soltar = r))
-    let tomado = () => {}
-    const candadoTomado = new Promise<void>(r => (tomado = r))
+    let tomado = (_sesion: number) => {}
+    const candadoTomado = new Promise<number>(r => (tomado = r))
     const cierre = prisma.$transaction(
       async tx => {
         await tx.$queryRaw`SELECT id FROM "Order" WHERE id = ${mesa.id} FOR UPDATE`
-        tomado()
+        const [{ sesion }] = await tx.$queryRaw<{ sesion: number }[]>`SELECT pg_backend_pid() AS sesion`
+        tomado(sesion)
         await efectivoTermina
         await tx.order.update({
           where: { id: mesa.id },
@@ -186,11 +187,11 @@ describe('una cuenta abierta se termina de pagar con otra forma de dividir', () 
       },
       { timeout: 20_000 },
     )
-    await candadoTomado
+    const sesionDelCierre = await candadoTomado
     const tarjeta = cobrar(mesa.id, 'PERPRODUCT', 100, { paidProductsId: [mesa.platillos[0]] })
     const espera = async () => {
       const [fila] = await prisma.$queryRaw<{ n: bigint }[]>`
-        SELECT COUNT(*) AS n FROM pg_stat_activity WHERE datname = current_database() AND wait_event_type = 'Lock'`
+        SELECT COUNT(*) AS n FROM pg_stat_activity WHERE ${sesionDelCierre}::int = ANY(pg_blocking_pids(pid))`
       return Number(fila.n) > 0
     }
     const espero = await f.esperar(espera, 10_000)

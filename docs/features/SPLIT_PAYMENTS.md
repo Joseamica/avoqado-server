@@ -114,15 +114,16 @@ model PaymentAllocation {
 ### Mixing split types on one order
 
 An order can be paid with any sequence of split types (one guest pays their items, the rest split what is left; a cash deposit and then
-a card by product). Each `Payment` keeps its own `splitType`; `Order.splitType` keeps the first one.
+a card by product). Each `Payment` keeps its own `splitType`. `Order.splitType` is only a header: the terminal writes it when it is empty, and cash taken from the POS (`payCashOrder`)
+always sets it to `FULLPAYMENT`.
 
 **`recordOrderPayment()` never rejects a payment because of its split type.** It runs after the money moved (the bank approved the card or
 the cash is in the drawer), so a 4xx here does not prevent a charge: it only leaves it without a `Payment` and the order with a balance
 that is too high. Until Dec 2026 an `allowedTransitions` table did exactly that (`Order has splitType X. Cannot use Y`).
 
-One exception to "keeps its own `splitType`": if the order was already `PAID` with another split type when the payment takes the order
-lock, the payment is stored with the order's split type and without product allocations (the terminal's value goes to
-`posRawData.splitTypeDeLaTerminal`), and the overpayment alert fires.
+One exception to "keeps its own `splitType`": if the order was already `PAID` with another split type when a `PERPRODUCT`, `EQUALPARTS` or
+`CUSTOMAMOUNT` payment takes the order lock, the payment is stored with the order's split type and without product allocations (the
+terminal's value goes to `posRawData.splitTypeDeLaTerminal`). The overpayment alert fires when the excess is more than one cent.
 
 ## Implementation Details
 
@@ -180,7 +181,7 @@ if (paymentData.splitType === 'PERPRODUCT' && paymentData.paidProductsId.length 
     data: {
       paymentId: newPayment.id,
       orderId: activeOrder.id,
-      amount: totalAmount + tipAmount,
+      amount: totalAmount, // without the tip
     },
   })
 }
