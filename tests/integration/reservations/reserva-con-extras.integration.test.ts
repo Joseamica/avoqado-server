@@ -141,6 +141,14 @@ describe('la cuenta de una reserva con extras los sigue cobrando (hz:e0a0a18d:D2
     })
     expect(ticketParaGlobal(await prisma.order.findUniqueOrThrow({ where: { id: orderId }, select: ORDER_SELECT }))).toMatchObject({
       ok: true,
+      motivoReales: null,
+      // De estos conceptos sale la factura del cliente si la pide después de la global.
+      orden: {
+        conceptosReales: [
+          { descripcion: 'Corte', cantidad: 2, precio: '100.000000' },
+          { descripcion: 'Esmalte (Corte)', cantidad: 2, precio: '15.000000' },
+        ],
+      },
     })
 
     // El PAC es SIEMPRE un doble: nada se timbra de verdad.

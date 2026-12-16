@@ -224,6 +224,12 @@ describe('Rappi 2b: ingesta de un pedido con repartidor propio en efectivo', () 
     ])
     expect(ticketParaGlobal(await prisma.order.findUniqueOrThrow({ where: { id: order.id }, select: ORDER_SELECT }))).toMatchObject({
       ok: true,
+      motivoReales: null,
+      orden: {
+        conceptosReales: expect.arrayContaining([
+          expect.objectContaining({ descripcion: 'Queso (Grilled Chicken Burger)', cantidad: 2, precio: '15.000000' }),
+        ]),
+      },
     })
   })
 })
