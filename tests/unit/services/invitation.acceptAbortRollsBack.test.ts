@@ -6,7 +6,8 @@
  */
 import { InvitationStatus, OrgRole, StaffRole } from '@prisma/client'
 
-jest.mock('../../../src/services/dashboard/activity-log.service', () => ({ logAction: jest.fn() }))
+const mockLogAction = jest.fn()
+jest.mock('../../../src/services/dashboard/activity-log.service', () => ({ logAction: (...a: unknown[]) => mockLogAction(...a) }))
 
 const INVITATION = {
   id: 'inv-cross',
@@ -25,6 +26,7 @@ const INVITATION = {
 }
 
 let mockLastTx: unknown = null
+const mockInvitationFindFirst = jest.fn()
 const mockInvitationUpdateMany = jest.fn()
 const mockCreateMembership = jest.fn()
 
@@ -34,7 +36,7 @@ jest.mock('../../../src/utils/prismaClient', () => ({
     $transaction: jest.fn(async (cb: (tx: unknown) => unknown) => {
       const tx = {
         $queryRaw: jest.fn().mockResolvedValue([]),
-        invitation: { findFirst: jest.fn().mockResolvedValue(INVITATION), updateMany: mockInvitationUpdateMany },
+        invitation: { findFirst: mockInvitationFindFirst, updateMany: mockInvitationUpdateMany },
         staff: {
           // Someone who already has an account in ANOTHER organization, verifying with her password.
           findUnique: jest.fn().mockResolvedValue({
@@ -84,11 +86,13 @@ jest.mock('../../../src/services/access/seatCap.service', () => ({
   lockSeatCap: jest.fn().mockResolvedValue(undefined),
 }))
 
+import prisma from '../../../src/utils/prismaClient'
 import { acceptInvitation } from '../../../src/services/invitation.service'
 
 describe('acceptInvitation — an aborted accept leaves nothing behind', () => {
   beforeEach(() => {
     jest.clearAllMocks()
+    mockInvitationFindFirst.mockResolvedValue(INVITATION)
     mockInvitationUpdateMany.mockResolvedValue({ count: 1 })
     mockCreateMembership.mockResolvedValue(undefined)
   })
@@ -104,5 +108,30 @@ describe('acceptInvitation — an aborted accept leaves nothing behind', () => {
       expect.objectContaining({ staffId: 'staff-ana', organizationId: 'org-1', role: OrgRole.MEMBER }),
       mockLastTx,
     )
+  })
+
+  it('[repetirNoDuplica:acceptInvitation] 40P01 al confirmar: se repite sola y la bitácora sale UNA vez, con el puesto del intento GANADOR', async () => {
+    const abrir = jest.mocked(prisma.$transaction)
+    const correr = abrir.getMockImplementation()!
+    abrir.mockImplementationOnce((async (cb: never) => {
+      await (correr as (c: never) => Promise<unknown>)(cb)
+      throw Object.assign(new Error('deadlock detected'), { code: '40P01' })
+    }) as never)
+    // Entre un intento y otro, la dueña cambió el puesto de la invitación.
+    mockInvitationFindFirst.mockResolvedValueOnce(INVITATION).mockResolvedValueOnce({ ...INVITATION, role: StaffRole.WAITER })
+
+    const r = await acceptInvitation('cross-org-token', { password: 'Password123' })
+
+    expect(abrir).toHaveBeenCalledTimes(2)
+    expect(mockLogAction).toHaveBeenCalledTimes(1)
+    expect(mockLogAction).toHaveBeenCalledWith(
+      expect.objectContaining({
+        action: 'INVITATION_ACCEPTED',
+        staffId: 'staff-ana',
+        venueId: 'venue-1',
+        data: { role: StaffRole.WAITER },
+      }),
+    )
+    expect(Object.keys(r).sort()).toEqual(['tokens', 'user']) // lo de la bitácora no se cuela en la respuesta
   })
 })
