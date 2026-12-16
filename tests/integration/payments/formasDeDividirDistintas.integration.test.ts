@@ -205,6 +205,23 @@ describe('una cuenta abierta se termina de pagar con otra forma de dividir', () 
     expect(await f.esperar(async () => (await sobrepagos(mesa.id)).length > 0)).toBe(true)
   })
 
+  it.each(['CUSTOMAMOUNT', 'EQUALPARTS'] as const)(
+    'la tarjeta «por producto» que llega cuando la cuenta de «%s» ya se pagó conserva su forma y su platillo',
+    async forma => {
+      const mesa = await mesaDeTres()
+      await cobrar(mesa.id, forma, 100)
+      await cobrar(mesa.id, 'FULLPAYMENT', 200)
+      expect(await orden(mesa.id)).toMatchObject({ splitType: forma, paymentStatus: 'PAID' })
+
+      const tardia = await cobrar(mesa.id, 'PERPRODUCT', 100, { paidProductsId: [mesa.platillos[0]] })
+
+      expect(tardia).toMatchObject({ status: 'COMPLETED', splitType: 'PERPRODUCT' })
+      // Sólo ese platillo es de quien lo cobró: sin reparto, la meta por piezas le acreditaba la mesa entera.
+      expect((await loQueVeLaTerminal(mesa.id)).pagados).toEqual([mesa.platillos[0]])
+      expect(await f.esperar(async () => (await sobrepagos(mesa.id)).length > 0)).toBe(true)
+    },
+  )
+
   it('reintentar la tarjeta con su misma llave, cuando la cuenta ya cambió de forma, devuelve el mismo cobro', async () => {
     const mesa = await mesaDeTres()
     const registro = { ...f.registroDeLaTerminal({ attemptId: randomUUID(), amount: 10000 }), splitType: 'EQUALPARTS' } as any
