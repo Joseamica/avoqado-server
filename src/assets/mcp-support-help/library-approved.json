@@ -155,7 +155,7 @@
       "requiredPermissions": []
     },
     "android/impresoras/la-comanda-no-sale": {
-      "sha256": "c7912be78d81e6929d474d13022d41e45b6f1818f47c1faa8f0855cc0914d635",
+      "sha256": "4ab023b26ce8550932078d89f6d7ddc706e1f5b93d3b00858afafe100702478b",
       "requiredPermissions": []
     },
     "android/impresoras/pantalla-de-cocina-sin-internet": {
@@ -1800,7 +1800,7 @@
       "requiredPermissions": []
     },
     "windows/impresoras/la-comanda-no-sale": {
-      "sha256": "e1f0bda4000cd877ec6de93a0f72ec4a799b56479b9a6931a3acdbc43655a11e",
+      "sha256": "0cccf79167da01750cff20fefbf9893f81b9d69a0b202075632becf40fd658ce",
       "requiredPermissions": []
     },
     "windows/impresoras/pantalla-de-cocina-sin-internet": {
