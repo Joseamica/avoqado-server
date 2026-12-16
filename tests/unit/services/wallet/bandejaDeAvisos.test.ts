@@ -130,7 +130,7 @@ describe('🔴 un pase que falla no detiene a los demás (hz:797e1cc9:D1, Astra)
     const r = await notifyCustomerPassUpdated('v', 'c')
     expect(sendSilentPush).toHaveBeenCalledTimes(1)
     expect(r).toEqual({ notified: 1 })
-    expect(prismaMock.$executeRaw.mock.calls.some(c => sqlDe(c).includes('DELETE FROM "WalletPassOutbox"'))).toBe(true)
+    expect(prismaMock.$executeRaw.mock.calls.some((c: any[]) => sqlDe(c).includes('DELETE FROM "WalletPassOutbox"'))).toBe(true)
   })
 
   it('Google falla primero: el iPhone igual recibe su aviso, y la obligación se conserva para reintentar Google', async () => {
@@ -144,7 +144,7 @@ describe('🔴 un pase que falla no detiene a los demás (hz:797e1cc9:D1, Astra)
     const r = await notifyCustomerPassUpdated('v', 'c')
     expect(sendSilentPush).toHaveBeenCalledTimes(1)
     expect(r).toEqual({ notified: 1, failed: true })
-    expect(prismaMock.$executeRaw.mock.calls.some(c => sqlDe(c).includes('DELETE FROM "WalletPassOutbox"'))).toBe(false)
+    expect(prismaMock.$executeRaw.mock.calls.some((c: any[]) => sqlDe(c).includes('DELETE FROM "WalletPassOutbox"'))).toBe(false)
   })
 
   it('pases lentos no le quitan el turno a nadie: el iPhone y el Google que sí contesta reciben su aviso, en cualquier orden (Codex r5-r6)', async () => {
