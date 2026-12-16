@@ -93,6 +93,8 @@ interface TableStatusResponse {
      * (la columna) no sirve para restar: a veces trae la propina y a veces no. `null` = de otro sistema o de reparto en efectivo.
      */
     saldo: { total: number; pagado: number; restante: number } | null
+    /** hz:d9cc7052:D2 (aditivo): la cuenta de la que nació por una ronda tardía. El efectivo sin red de ésa puede caer aquí. */
+    cuentaAparteDe: string | null
   }>
 }
 
@@ -143,6 +145,7 @@ export async function getTablesWithStatus(venueId: string): Promise<TableStatusR
       taxAmount: true,
       thirdPartyCashDue: true,
       cashTipDue: true,
+      rondaTardiaDeId: true,
       payments: {
         where: { status: { in: ESTADOS_DE_PAGO_DEL_RESTANTE } },
         select: { ...PAGO_PARA_SALDO_SELECT, status: true, thirdPartyCashAmount: true },
@@ -253,6 +256,7 @@ export async function getTablesWithStatus(venueId: string): Promise<TableStatusR
       waiterName: o.servedBy ? `${o.servedBy.firstName} ${o.servedBy.lastName}`.trim() : null,
       createdAt: o.createdAt,
       saldo: saldoParaElPlano(o),
+      cuentaAparteDe: o.rondaTardiaDeId ?? null,
     })),
   }))
 

@@ -84,6 +84,16 @@ it('cada cuenta dice en el plano lo mismo que al abrirla', async () => {
   expect(enElPlano.get(casos.deOtroSistema)).toBeNull()
 })
 
+it('una cuenta aparte dice de cuál nació: la terminal sabe si su efectivo en cola va a caer ahí', async () => {
+  const original = await cuentaEnMesa('1', { status: 'COMPLETED', paymentStatus: 'PAID' })
+  const aparte = await cuentaEnMesa('2', { rondaTardiaDeId: original, rondaTardiaAparato: 'TPV-1' })
+  const normal = await cuentaEnMesa('3', {})
+
+  const deCual = new Map((await getTablesWithStatus(venueId)).flatMap(m => m.openOrders ?? []).map(o => [o.id, o.cuentaAparteDe]))
+  expect(deCual.get(aparte)).toBe(original)
+  expect(deCual.get(normal)).toBeNull()
+})
+
 it('60 cuentas con 3 abonos cada una: los pagos salen en UNA consulta', async () => {
   for (let i = 1; i <= 60; i++)
     await cuentaEnMesa(String(i), { paymentStatus: 'PARTIAL' }, [{ amount: 10 }, { amount: 20 }, { amount: 30 }])
