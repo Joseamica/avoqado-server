@@ -111,42 +111,18 @@ model PaymentAllocation {
 
 ## Business Rules
 
-### Split Type Transition Rules
+### Mixing split types on one order
 
-Once an order has a split type, only certain transitions are allowed:
+An order can be paid with any sequence of split types (one guest pays their items, the rest split what is left; a cash deposit and then
+a card by product). Each `Payment` keeps its own `splitType`. `Order.splitType` is only a header: the terminal writes it when it is empty, and cash taken from the POS (`payCashOrder`)
+always sets it to `FULLPAYMENT`.
 
-```typescript
-const allowedTransitions = {
-  PERPRODUCT: ['PERPRODUCT', 'FULLPAYMENT'], // Continue same or finish
-  EQUALPARTS: ['EQUALPARTS', 'FULLPAYMENT'], // Continue same or finish
-  CUSTOMAMOUNT: ['PERPRODUCT', 'EQUALPARTS', 'CUSTOMAMOUNT', 'FULLPAYMENT'], // Most flexible
-  FULLPAYMENT: ['FULLPAYMENT'], // Order should be done
-}
-```
+**`recordOrderPayment()` never rejects a payment because of its split type.** It runs after the money moved (the bank approved the card or
+the cash is in the drawer), so a 4xx here does not prevent a charge: it only leaves it without a `Payment` and the order with a balance
+that is too high. Until Dec 2026 an `allowedTransitions` table did exactly that (`Order has splitType X. Cannot use Y`).
 
-**Example scenarios:**
-
-- Order started with PERPRODUCT → Can continue with PERPRODUCT or finish with FULLPAYMENT
-- Order started with CUSTOMAMOUNT → Can switch to any method
-- Order started with FULLPAYMENT → Should already be completed
-
-### Validation Logic
-
-Located in `recordOrderPayment()` function:
-
-```typescript
-// Validate splitType business logic
-if (activeOrder.splitType && activeOrder.splitType !== paymentData.splitType) {
-  const allowedMethods = allowedTransitions[activeOrder.splitType] || []
-
-  if (!allowedMethods.includes(paymentData.splitType)) {
-    throw new BadRequestError(
-      `Order has splitType ${activeOrder.splitType}. Cannot use ${paymentData.splitType}. ` +
-        `Allowed methods: ${allowedMethods.join(', ')}`,
-    )
-  }
-}
-```
+This also holds for a payment that arrives when the order is already `PAID`: it keeps its split type and its products, as if it had arrived
+before the order was closed, and the overpayment alert fires when the excess is more than one cent.
 
 ## Implementation Details
 
@@ -204,7 +180,7 @@ if (paymentData.splitType === 'PERPRODUCT' && paymentData.paidProductsId.length 
     data: {
       paymentId: newPayment.id,
       orderId: activeOrder.id,
-      amount: totalAmount + tipAmount,
+      amount: totalAmount, // without the tip
     },
   })
 }
@@ -280,7 +256,6 @@ await prisma.order.update({
 
 | Error                                            | Cause                         | Solution                                 |
 | ------------------------------------------------ | ----------------------------- | ---------------------------------------- |
-| `Order has splitType X. Cannot use Y`            | Invalid split type transition | Use allowed transition (see rules above) |
 | `Cannot complete order - insufficient inventory` | Pre-flight validation failed  | Check stock levels                       |
 | `Order not found in venue`                       | Invalid orderId               | Verify order exists and belongs to venue |
 
@@ -326,9 +301,9 @@ if (paymentData.referenceNumber) {
    - Pay $60 (arbitrary) → remainingBalance = $40
    - Pay $40 (remaining) → Order completed
 
-4. **Transition validation:**
-   - Start with PERPRODUCT → Try EQUALPARTS → Should fail
-   - Start with CUSTOMAMOUNT → Try PERPRODUCT → Should succeed
+4. **Mixed split types:**
+   - Pay 1 item with PERPRODUCT → Pay the rest with EQUALPARTS → Order completed, both payments recorded
+   - Cash deposit → Card with PERPRODUCT → Both payments recorded
 
 ### Database Verification
 
