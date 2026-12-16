@@ -215,13 +215,14 @@ describe('C1 · «Publicar» cambia qué contrato manda a media pasada (r9 #6, r
     const { v, e, a } = await aYB()
     const real = planQueManda.contratosNuevosQueMandan
     let llamadas = 0
-    // 1.ª lectura: el tope (getVenueSeatCap); 2.ª: el contrato que manda. La publicación se confirma justo entre las dos.
+    // 1.ª lectura: el tope sin candados; 2.ª: el tope bajo los candados (2, el de A); 3.ª: el contrato que manda.
+    // La publicación se confirma justo entre la 2.ª y la 3.ª, así la 3.ª ya ve a B (4).
     jest.spyOn(planQueManda, 'contratosNuevosQueMandan').mockImplementation(async (...args) => {
-      if (++llamadas === 2) publicar()
+      if (++llamadas === 3) publicar()
       return real(...args)
     })
     expect(await executeSeatReconciliation(v)).toBe(0)
-    expect(llamadas).toBe(2)
+    expect(llamadas).toBe(3)
     expect(await activos(v)).toBe(4)
     expect(await activa(e.c1)).toBe(true)
     expect(await usadaEn(a.id)).toBeNull() // la selección sigue sin usar
