@@ -41,8 +41,8 @@ export const CrearOrdenDeLaTabletSchema = z.object({
         .refine(i => !!i.productId !== !!i.rawMaterialId, 'Cada renglón debe indicar un insumo o un producto.')
         .refine(i => !i.productId || decimalesDe(i.unitCost) <= 2, 'El costo de un producto lleva a lo más 2 decimales.'),
     )
-    .min(1, 'Agrega al menos un artículo.')
-    .max(100, 'Una orden admite a lo más 100 artículos.'),
+    .min(1, 'Agrega al menos un producto o insumo.')
+    .max(100, 'Una orden admite a lo más 100 renglones.'),
 })
 
 export type CrearOrdenDeLaTablet = z.infer<typeof CrearOrdenDeLaTabletSchema>

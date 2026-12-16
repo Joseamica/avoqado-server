@@ -160,7 +160,7 @@ export const getCostosSugeridos = async (req: Request, res: Response, next: Next
             .map(id => id.trim())
             .filter(Boolean)
         : []
-    if (ids.length === 0) throw new BadRequestError('Indica al menos un artículo.')
+    if (ids.length === 0) throw new BadRequestError('Indica al menos un producto o insumo.')
     return res.json({ success: true, data: await poService.costosSugeridos(venueId, supplierId, ids) })
   } catch (error) {
     next(error)

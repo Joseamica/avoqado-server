@@ -94,7 +94,7 @@ describe('costosSugeridosDeCompra (hz:99a60f18:D1)', () => {
     const ids = Array.from({ length: 101 }, (_, i) => `id${i}`)
     await expect(costosSugeridosDeCompra(db({}), 'v', null, ids)).rejects.toMatchObject({
       statusCode: 400,
-      message: 'Máximo 100 artículos por consulta.',
+      message: 'Máximo 100 productos o insumos por consulta.',
     })
   })
 })

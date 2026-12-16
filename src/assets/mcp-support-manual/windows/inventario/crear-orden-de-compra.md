@@ -1,6 +1,6 @@
 ---
 title: Crear una orden de compra en el POS Windows
-description: Arma en el POS Windows un pedido al proveedor con el costo de cada artículo, y qué hacer si sale «Sin conexión» o «No pudimos confirmar la orden».
+description: Arma en el POS Windows un pedido al proveedor con el costo de cada producto o insumo, y qué hacer si sale «Sin conexión» o «No pudimos confirmar la orden».
 product: windows
 category: inventario
 task: crear-orden-de-compra
@@ -36,16 +36,16 @@ keywords:
 
 1. En *Inventario*, abre *Órdenes de compra* y toca el botón *+* (si todavía no hay ninguna, *Crear orden de compra*).
 2. En *Nueva orden de compra*, toca *Proveedor* y elige uno.
-3. Toca *+ Agregar artículo* y elige lo que vas a pedir: insumos o productos que compras ya hechos.
-4. En cada artículo escribe la *Cantidad*. El *Costo* ya viene escrito con el precio de ese proveedor o, si no tiene, con el costo del artículo; cámbialo si esta vez cuesta otro.
+3. Toca *+ Agregar producto o insumo* y elige lo que vas a pedir: insumos o productos que compras ya hechos.
+4. En cada renglón escribe la *Cantidad*. El *Costo* ya viene escrito con el precio de ese proveedor o, si no tiene, con su costo en el inventario; cámbialo si esta vez cuesta otro.
 5. Revisa *Subtotal*, *IVA estimado* y *Total estimado*. Si quieres, pon la *Fecha esperada de entrega* y *Notas (opcional)*.
 6. Toca *Crear orden*. Si sale «¡Orden creada!», queda como borrador: el proveedor todavía no se entera. Para mandársela, abre la orden y toca *Enviar orden*.
 
 ## Problemas frecuentes
 
-- *Crear orden* no hace nada mientras falte algo: debajo del artículo dice qué («La cantidad es un número entero mayor que cero», «Escribe el costo (hasta 2 decimales)»). Un costo vacío o en 0 no se acepta. Si dice «Para decimales usa punto (1.5); los miles van sin coma (1500)», el costo trae una coma de miles («1,500»): escríbelo sin coma.
-- Si un artículo dice «No encontramos este artículo: quítalo de la orden», quítalo con la X y vuelve a agregarlo.
-- Si un artículo dice que se prepara con receta, ese producto no se compra hecho: pide sus insumos.
+- *Crear orden* no hace nada mientras falte algo: debajo del renglón dice qué («La cantidad es un número entero mayor que cero», «Escribe el costo (hasta 2 decimales)»). Un costo vacío o en 0 no se acepta. Si dice «Para decimales usa punto (1.5); los miles van sin coma (1500)», el costo trae una coma de miles («1,500»): escríbelo sin coma.
+- Si un renglón dice «No encontramos este producto o insumo: quítalo de la orden», quítalo con la X y vuelve a agregarlo.
+- Si un renglón dice que se prepara con receta, ese producto no se compra hecho: pide sus insumos.
 - Si sale «No pudimos confirmar la orden. Toca «Reintentar»: no se va a repetir», toca *Reintentar*: aunque la primera sí haya llegado, no se crea dos veces.
 - Si el servidor no acepta la orden, el motivo sale arriba de *Crear orden* (por ejemplo, que no tienes permiso para crear en el inventario) y lo capturado se queda en la hoja. Si el motivo empieza con «No pudimos confirmar tu primer intento», esa orden pudo haberse creado: con el permiso de vuelta toca *Reintentar*, o revisa la lista antes de armarla otra vez.
 

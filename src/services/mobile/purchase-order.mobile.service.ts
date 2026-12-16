@@ -192,7 +192,7 @@ async function crearOReusar<T>(buscar: () => Promise<T | null>, crear: () => Pro
 
 const SIN_DESTINO = (n: number) =>
   `${n} renglón(es) de la orden no corresponden a ningún insumo ni producto de esta sucursal. ` +
-  `Revisa que los artículos existan antes de crear la orden.`
+  `Revisa que los productos o insumos existan antes de crear la orden.`
 
 /**
  * El alta de la tablet (hz:99a60f18:D1 + hz:db2bd45c:D1). Guarda con el alta del PANEL: cada renglón apunta al insumo o al producto
@@ -252,7 +252,9 @@ export async function createPurchaseOrder(input: CrearOrdenMovil) {
       return renglonDelPanel(item, s.tipo, item.unitCostPesos ?? s.costo ?? 0, unidad, item.ivaCompra ?? (s.ivaCompra as IvaCompra))
     })
     if (new Set(ids).size < ids.length) {
-      throw new BadRequestError('Hay artículos repetidos en más de un renglón. Junta las cantidades en un solo renglón por artículo.')
+      throw new BadRequestError(
+        'Hay productos o insumos repetidos en más de un renglón. Junta las cantidades en un solo renglón por producto o insumo.',
+      )
     }
   }
 

@@ -37,7 +37,8 @@ export async function costosSugeridosDeCompra(
   asOf: Date = new Date(),
 ): Promise<CostoSugerido[]> {
   const unicos = [...new Set(ids)]
-  if (unicos.length > MAX_ARTICULOS_POR_CONSULTA) throw new AppError(`Máximo ${MAX_ARTICULOS_POR_CONSULTA} artículos por consulta.`, 400)
+  if (unicos.length > MAX_ARTICULOS_POR_CONSULTA)
+    throw new AppError(`Máximo ${MAX_ARTICULOS_POR_CONSULTA} productos o insumos por consulta.`, 400)
   if (unicos.length === 0) return []
 
   const insumos = await db.rawMaterial.findMany({
