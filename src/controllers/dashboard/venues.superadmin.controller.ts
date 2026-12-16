@@ -114,7 +114,7 @@ const TIMEOUT_TRASLADO_MS = 10_000
  * no bastaba: no choca con el `FOR KEY SHARE` de quien está escribiendo su primer devengo.
  *
  * Invitaciones (hz:f5c19a81:D1): las pendientes se van con el negocio, como su personal. Se cancelan las de Propietario y las de
- * «a todas las sucursales»: las dio la organización de antes y, movidas, darían poder sobre la nueva.
+ * «a todas las sucursales»: las dio la organización de antes y, movidas, darían poder sobre la nueva. También las que no son del origen.
  * Un bloqueo mutuo (40P01) repite la transacción completa: su cuerpo sólo toca la base, y lo de después del commit sale de su retorno.
  */
 export async function transferVenue(req: Request, res: Response, next: NextFunction) {
@@ -224,7 +224,15 @@ export async function transferVenue(req: Request, res: Response, next: NextFunct
         // 5b. Sus invitaciones pendientes, releídas con el negocio ya tomado: nadie puede crear otra hasta el commit.
         const suyas = { venueId, status: InvitationStatus.PENDING }
         const { count: invitationsRevoked } = await tx.invitation.updateMany({
-          where: { ...suyas, OR: [{ role: StaffRole.OWNER }, { permissions: { path: ['inviteToAllVenues'], equals: true } }] },
+          where: {
+            ...suyas,
+            OR: [
+              { role: StaffRole.OWNER },
+              { permissions: { path: ['inviteToAllVenues'], equals: true } },
+              // Traía otra organización desde un traslado anterior y ya no se podía aceptar: moverla la volvería válida (Codex r1 #4).
+              { organizationId: { not: fromOrganizationId } },
+            ],
+          },
           data: { status: InvitationStatus.REVOKED },
         })
         const { count: invitationsMoved } = await tx.invitation.updateMany({

@@ -24,6 +24,7 @@ import {
   rolEfectivo,
 } from '../access/rangoEnLaSucursal'
 import { assertCanAddSeat, lockSeatCap } from '../access/seatCap.service'
+import { retenerSucursales } from '../invitation.service'
 import { withSerializableRetry } from '@/utils/serializableRetry'
 import { isLiveSlotHold } from './appointmentStaffAssignment.service'
 import { AsignacionDto, asignacionesVigentes } from './rh/asignaciones.service'
@@ -81,6 +82,9 @@ interface PaginatedTeamResponse {
 }
 
 const HARD_DELETE_COMMITMENT_MESSAGE = 'El miembro del equipo tiene compromisos futuros activos y no puede eliminarse'
+
+const negocioTrasladado = () =>
+  new ConflictError('Este negocio cambió mientras agregabas a la persona. Recarga la página e intenta de nuevo.', 'VENUE_MOVED')
 
 type InviteType = 'email' | 'tpv-only'
 
@@ -683,6 +687,9 @@ export async function inviteTeamMember(
       await lockSeatCap(tx, [venueId])
       await assertCanAddSeat(venueId, { db: tx })
     }
+    // El negocio sigue en la organización leída arriba, y ahí se queda hasta el commit: si lo trasladaron en medio, nacería una
+    // invitación con la organización de antes, que nadie podría aceptar (hz:f5c19a81:D1, Codex r1 #3).
+    if (!(await retenerSucursales(tx, { organizationId: venue.organizationId, venueId, aTodas: false })).length) throw negocioTrasladado()
     return tx.invitation.create({
       data: {
         email,
@@ -802,6 +809,8 @@ export async function inviteTeamMember(
           // This add's own PENDING invitation already reserves the seat it is about to fill: never count it twice.
           await assertCanAddSeat(v.id, { excludeInvitationId: invitation.id, db: tx })
         }
+        // Igual que la invitación: si trasladaron este negocio, el PIN abriría uno de otra organización (Codex r1 #1).
+        if (!(await retenerSucursales(tx, { organizationId: venue.organizationId, venueId: v.id, aTodas: false })).length) return null
         return tx.staffVenue.upsert({
           where: {
             staffId_venueId: {
@@ -823,6 +832,16 @@ export async function inviteTeamMember(
           },
         })
       })
+
+      if (!staffVenue) {
+        if (v.id !== venueId) continue // «a todas»: esa sucursal ya no es de esta organización
+        // Su correo es inventado: nadie la aceptaría y apartaría un lugar del plan.
+        await prisma.invitation.updateMany({
+          where: { id: invitation.id, status: InvitationStatus.PENDING },
+          data: { status: InvitationStatus.REVOKED },
+        })
+        throw negocioTrasladado()
+      }
 
       // Update staffVenueId for conflicts
       const conflict = pinConflicts.find(c => c.venueId === v.id)

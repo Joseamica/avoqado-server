@@ -48,7 +48,9 @@ const correo = () => `${marca}-${++n}@example.test`
 afterEach(() => jest.restoreAllMocks())
 
 afterAll(async () => {
-  const gente = (await prisma.staff.findMany({ where: { email: { startsWith: marca } }, select: { id: true }, take: 200 })).map(s => s.id)
+  const gente = (
+    await prisma.staff.findMany({ where: { OR: [{ email: { startsWith: marca } }, { lastName: marca }] }, select: { id: true }, take: 200 })
+  ).map(s => s.id)
   await prisma.activityLog.deleteMany({ where: { OR: [{ venueId: { in: venues } }, { staffId: { in: gente } }] } })
   await prisma.invitation.deleteMany({ where: { organizationId: { in: orgs } } })
   await prisma.session.deleteMany({ where: { staffId: { in: gente } } })
@@ -193,6 +195,72 @@ describe('el traslado se lleva las invitaciones pendientes', () => {
     await expect(PUERTAS.formulario(canceladas[0])).rejects.toMatchObject({ statusCode: 404 })
     await expect(PUERTAS.Google(canceladas[1])).rejects.toMatchObject({ statusCode: 403 })
     for (const { email } of canceladas) expect(await prisma.staff.count({ where: { email } })).toBe(0)
+  })
+
+  it('una que ya traía la organización equivocada se cancela: un segundo traslado no la vuelve válida (Codex r1 #4)', async () => {
+    const { A, B, principal, invitar } = await escenario()
+    const inv = await invitar()
+    // Trasladado antes de este arreglo: el negocio ya es de B y la invitación sigue diciendo A.
+    await prisma.venue.update({ where: { id: principal }, data: { organizationId: B } })
+    const C = await organizacion()
+
+    expect(await trasladar(principal, C)).toMatchObject(LISTO)
+    expect(await invitacion(inv.id)).toMatchObject({ status: 'REVOKED', organizationId: A })
+    await expect(PUERTAS.formulario(inv)).rejects.toMatchObject({ statusCode: 404 })
+    expect(await accesos(inv.email)).toEqual([])
+  })
+})
+
+// Quien invita leyó la organización del negocio antes del traslado y escribe después (Codex r1 #1 y #3).
+describe('trasladan el negocio mientras «Equipo» agrega a alguien', () => {
+  /** El traslado, ya con el negocio tomado, espera su commit; `agregar` se queda esperando detrás; luego el traslado termina. */
+  async function agregarDetrasDelTraslado(principal: string, B: string, agregar: () => Promise<unknown>) {
+    const aparcada = aparcarLaSiguienteTransaccion(prisma)
+    try {
+      const moviendo = enEspera(trasladar(principal, B))
+      const pid = await aTiempo(aparcada.pid, 10_000, 'el traslado no llegó a su commit')
+      const agregando = Promise.allSettled([agregar()])
+      expect(await esperarBloqueado(prisma, { bloqueadoPor: [pid], consulta: /./ })).not.toBeNull()
+      aparcada.soltar()
+      expect(await aTiempo(moviendo, 20_000, 'el traslado no terminó')).toMatchObject(LISTO)
+      return (await aTiempo(agregando, 20_000, 'el alta no terminó'))[0]
+    } finally {
+      aparcada.soltar()
+      aparcada.restaurar()
+    }
+  }
+
+  it('por correo: no nace una invitación que nadie podría aceptar; pide intentar de nuevo', async () => {
+    const { B, principal, duena } = await escenario()
+    const email = correo()
+    const r = await agregarDetrasDelTraslado(principal, B, () =>
+      inviteTeamMember(principal, duena, { email, firstName: 'Nueva', lastName: 'X', role: StaffRole.WAITER }),
+    )
+    expect(r).toMatchObject({ status: 'rejected', reason: { statusCode: 409, code: 'VENUE_MOVED' } })
+    expect(await prisma.invitation.count({ where: { email } })).toBe(0)
+  })
+
+  it('«Sólo TPV»: con la invitación ya creada, el traslado gana y el PIN no abre el negocio de la otra organización', async () => {
+    const { B, principal, duena } = await escenario()
+    // El traslado entra justo entre la invitación y la ficha: lo lanza la creación de la persona.
+    const crear = prisma.staff.create.bind(prisma.staff)
+    const espia = jest.spyOn(prisma.staff, 'create').mockImplementationOnce((async (a: never) => {
+      const persona = await crear(a)
+      expect(await trasladar(principal, B)).toMatchObject(LISTO)
+      return persona
+    }) as never)
+    const alta = inviteTeamMember(principal, duena, {
+      firstName: 'Caja',
+      lastName: marca,
+      role: StaffRole.CASHIER,
+      type: 'tpv-only',
+      pin: '483920',
+    } as never)
+    await expect(alta).rejects.toMatchObject({ statusCode: 409, code: 'VENUE_MOVED' })
+    espia.mockRestore()
+    expect(await prisma.staffVenue.count({ where: { venueId: principal, pin: '483920' } })).toBe(0)
+    // Ni queda una pendiente que nadie puede aceptar (su correo es inventado) ocupando un lugar del plan.
+    expect(await prisma.invitation.count({ where: { venueId: principal, status: 'PENDING' } })).toBe(0)
   })
 })
 
