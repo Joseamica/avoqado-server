@@ -76,7 +76,8 @@ describe('Customer Dashboard Service', () => {
   beforeEach(() => {
     jest.clearAllMocks()
     // Sin colas «Once» sobrantes de `$queryRaw` entre pruebas (ids de la búsqueda, el agregado de saldos de H6, métricas).
-    prismaMock.$queryRaw.mockReset()
+    // Por default nadie más tiene ese teléfono en otro formato (hz:95925cb6:D9).
+    prismaMock.$queryRaw.mockReset().mockResolvedValue([])
     // S5b: las escrituras sueltas ahora van por `withDeadlockRetry` (una `$transaction` de un solo paso). Un `mockResolvedValue([...])` de una
     // prueba anterior (la lista de clientes usa la forma en arreglo) no debe contaminar a las siguientes.
     prismaMock.$transaction.mockReset()
@@ -566,6 +567,17 @@ describe('Customer Dashboard Service', () => {
           phone: '+1234567890',
         }),
       ).rejects.toThrow('Ya existe un cliente con el teléfono +1234567890 en este negocio')
+    })
+
+    it('🔴 D9 · el mismo número guardado con otro formato también es «ya existe», con su código', async () => {
+      prismaMock.customer.findFirst.mockResolvedValue(null)
+      prismaMock.$queryRaw.mockResolvedValue([{ id: 'c-vieja', phone: '5512345678' }] as any)
+
+      await expect(createCustomer('venue-123', { phone: '+525512345678' })).rejects.toMatchObject({
+        code: 'CUSTOMER_PHONE_TAKEN',
+        message: 'Ya existe un cliente con el teléfono +525512345678 en este negocio',
+      })
+      expect(prismaMock.customer.create).not.toHaveBeenCalled()
     })
 
     it('should throw NotFoundError if customerGroupId does not exist in venue', async () => {
