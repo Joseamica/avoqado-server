@@ -17,6 +17,7 @@ import { Prisma } from '@prisma/client'
 import { leerCobradoDeLaOrden } from '../../fiscal/cobradoDeLaOrden'
 import { repartirProporcional } from '../../fiscal/ivaMath'
 import { sqlOrigenEconomico, sqlPaymentIsNotExchangeCredit } from '../../exchanges/exchangeMarks'
+import { parteDeUnidades } from '../../shared/parteDeUnidades'
 import {
   alreadyCommissionedItemBase,
   baseDelCobro,
@@ -229,16 +230,24 @@ export async function comisionarPorRenglon(
   )
 }
 
+/** Lo que regresó de un artículo: los centavos que se devolvieron por él y cuántas piezas. */
+type Regreso = { cents: Prisma.Decimal; piezas: Prisma.Decimal }
+
+const sumaDe = (rs: Regreso[]): Regreso => ({
+  cents: rs.reduce((t, r) => t.plus(r.cents), dec(0)),
+  piezas: rs.reduce((t, r) => t.plus(r.piezas), dec(0)),
+})
+
 /** Una fracción sin dividir: la división es la ÚLTIMA operación de quien la usa. `den` siempre es positivo. */
 export type Fraccion = { num: Prisma.Decimal; den: Prisma.Decimal }
 
 /**
- * Centavos y piezas que regresaron de cada artículo en TODAS las devoluciones completadas del cobro. Sólo cuentan las que sus artículos
+ * Centavos y piezas que regresaron de cada artículo en CADA devolución completada del cobro. Sólo cuentan las que sus artículos
  * suman exactamente la venta devuelta (un ajuste de la app de reparto los guarda en bruto, como registro). La diferencia de un cambio tampoco
  * dice qué regresó —el reparto la carga al primer renglón con dinero, y lo demás se fue a la venta nueva—: cuenta como importe.
  */
 async function devueltoPorArticulo(db: Prisma.TransactionClient, cobro: Cobro) {
-  const filas = await db.$queryRaw<Array<{ orderItemId: string; cents: Prisma.Decimal; piezas: Prisma.Decimal }>>(Prisma.sql`
+  const filas = await db.$queryRaw<Array<{ orderItemId: string } & Regreso>>(Prisma.sql`
     WITH articulos AS (
       SELECT p.id, ROUND(-p.amount * 100) AS venta, a->>'orderItemId' AS "orderItemId",
              CASE WHEN jsonb_typeof(a->'amountCents') = 'number' THEN (a->>'amountCents')::numeric ELSE 0 END AS cents,
@@ -258,8 +267,27 @@ async function devueltoPorArticulo(db: Prisma.TransactionClient, cobro: Cobro) {
     SELECT "orderItemId", SUM(cents) AS cents, SUM(piezas) AS piezas
     FROM articulos
     WHERE "orderItemId" IS NOT NULL AND id IN (SELECT id FROM articulos GROUP BY id, venta HAVING SUM(cents) = venta)
-    GROUP BY "orderItemId"`)
-  return new Map(filas.map(f => [f.orderItemId, { cents: dec(f.cents), piezas: dec(f.piezas) }]))
+    GROUP BY id, "orderItemId"`)
+  const porArticulo = new Map<string, Regreso[]>()
+  for (const { orderItemId, cents, piezas } of filas)
+    porArticulo.set(orderItemId, [...(porArticulo.get(orderItemId) ?? []), { cents: dec(cents), piezas: dec(piezas) }])
+  return porArticulo
+}
+
+/**
+ * Las piezas que regresaron de un renglón y lo que costaban cuando el cobro lo comisionó: si después subió de precio, lo de más es importe. Los
+ * centavos que no se parten parejo van con su pieza, igual que en la devolución (`parteDeUnidades`). Un paquete devuelto por partes trae menos
+ * dinero que su pieza: cuenta por el dinero que trae.
+ */
+function enPiezas(regresos: Regreso[], [, precio, piezas]: Dinero): Regreso {
+  let [cents, cuantas] = [dec(0), dec(0)]
+  for (const r of regresos) {
+    const k = r.piezas.toNumber()
+    const enteras = precio === 0 || (k > 0 && r.cents.gte(Math.floor(precio / piezas) * k))
+    cents = cents.plus(enteras ? Exacto.min(r.cents, parteDeUnidades(precio, piezas, 0, k)) : r.cents)
+    cuantas = cuantas.plus(enteras ? r.piezas : r.cents.mul(piezas).div(precio))
+  }
+  return { cents, piezas: cuantas }
 }
 
 /**
@@ -285,19 +313,19 @@ export async function fraccionesPorArticulos(
     let [total, regreso] = [dec(0), dec(0)]
     for (const [renglon, [base, valia]] of Object.entries(renglones)) {
       total = total.plus(base)
-      const d = devuelto.get(renglon)
-      const [puso, precio, piezas] = guardado.dinero[renglon]
-      if (!d || (base === 0 && puso === 0)) continue
-      // Qué parte de lo que ESTE cobro puso en el renglón regresó. Esa MISMA parte mueve la comisión y el dinero; lo demás que se devolvió es
-      // importe. Así la comisión que queda corresponde siempre al dinero que queda del cobro. Un regalo no devuelve dinero: cuentan sus piezas.
-      const pagadas = puso > 0 ? dec(piezas).mul(puso).div(precio) : dec(piezas).mul(base).div(valia)
-      const porDinero = puso > 0 ? Exacto.min(1, d.cents.div(puso)) : dec(1)
-      const porPiezas = d.piezas.gt(0) ? Exacto.min(1, d.piezas.div(pagadas)) : dec(puso > 0 ? 1 : 0)
-      // En «precio de lista» la base no es dinero: una pieza no quita más que lo de esa pieza, aunque traiga un centavo de más o haya subido
-      // de precio después del cobro (Codex r10 #1, r11 #1).
-      const parte = includeDiscount || puso === 0 ? Exacto.min(porDinero, porPiezas) : porDinero
-      regreso = regreso.plus(parte.mul(base))
-      enArticulos = enArticulos.plus(parte.mul(puso))
+      const regresos = devuelto.get(renglon)
+      if (!regresos) continue
+      const dinero = guardado.dinero[renglon]
+      const [puso, , piezas] = dinero
+      // Dos cuentas aparte: la comisión que se va y el dinero que se va, cada una hasta donde ESTE cobro llegó. No son la misma proporción en
+      // «precio de lista»: con un descuento grande, un centavo de más en una pieza valía varios de comisión, y se le cargaban a los demás
+      // artículos (Astra, Codex r10 a r12). Ahí la comisión va por pieza. En «lo cobrado» la base es dinero, y va por dinero. Un regalo no
+      // devuelve dinero: cuentan sus piezas.
+      const porPieza = includeDiscount || puso === 0
+      const suyo = includeDiscount ? enPiezas(regresos, dinero) : sumaDe(regresos)
+      const cents = Exacto.min(puso, suyo.cents)
+      enArticulos = enArticulos.plus(cents)
+      if (base > 0) regreso = regreso.plus(porPieza ? Exacto.min(base, suyo.piezas.mul(valia).div(piezas)) : cents.div(puso).mul(base))
     }
     return { configId, total, regreso }
   })

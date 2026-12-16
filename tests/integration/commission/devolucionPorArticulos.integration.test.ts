@@ -469,10 +469,9 @@ describe('D1 · devolver por artículos revierte la comisión de SU categoría (
     const pago = await cobrar(orderId, 200)
     const [idCafe] = await idsDe(orderId)
     await devolverArticulos(pago, [{ orderItemId: idCafe, quantity: 1 }]) // $33.34 de los $100 que cobró el renglón
-    // El centavo de más de esa pieza es importe: a lo más mueve un centavo.
-    expect(await queda(orderId, m.configId, delPostre)).toEqual(['100.00', '149.99'])
+    expect(await queda(orderId, m.configId, delPostre)).toEqual(['100.00', '150.00'])
     await devolverArticulos(pago, [{ orderItemId: idCafe, quantity: 2 }])
-    expect(await queda(orderId, m.configId, delPostre)).toEqual(['0.00', '149.99'])
+    expect(await queda(orderId, m.configId, delPostre)).toEqual(['0.00', '150.00'])
   })
 
   it.each([
@@ -690,6 +689,65 @@ describe('D1 · devolver por artículos revierte la comisión de SU categoría (
     const devolucion = await devolverArticulos(p1, [{ orderItemId: idCafe, quantity: 1 }]) // $100: la pieza costaba $50 en ese cobro
     const neto = (configId: string) => netoVivo({ venueId: m.venueId, configId, paymentId: { in: [p1, devolucion] } })
     expect([await neto(m.configId), await neto(delPostre)]).toEqual(['2.50', '7.50'])
+  })
+
+  it.each([
+    ['las tres juntas', [3]],
+    ['una y luego dos', [1, 2]],
+    ['de una en una', [1, 1, 1]],
+  ])('🔴 «precio de lista»: devolver %s le deja lo mismo al otro producto (Astra, Codex r12 #2)', async (_, partes) => {
+    await mundoCafeYPostre('d1-lista-partes', { includeDiscount: true })
+    const orderId = await orden(m, {
+      subtotal: 400,
+      discountAmount: 398,
+      renglones: [
+        { categoryId: cafe, precio: 100, cantidad: 3 },
+        { categoryId: postre, precio: 100 },
+      ],
+      dirigidos: [
+        { monto: 299, renglon: 0 },
+        { monto: 99, renglon: 1 },
+      ],
+    })
+    const pago = await cobrar(orderId, 2)
+    const [idCafe] = await idsDe(orderId)
+    for (const quantity of partes) await devolverArticulos(pago, [{ orderItemId: idCafe, quantity }])
+    expect(await queda(orderId, m.configId, delPostre)).toEqual(['0.00', '10.00'])
+  })
+
+  it('🔴 «precio de lista» con un descuento normal: la mitad de 100 piezas quita la mitad, y nada del otro producto (Astra)', async () => {
+    await mundoCafeYPostre('d1-lista-cien', { includeDiscount: true })
+    const orderId = await orden(m, {
+      subtotal: 200,
+      discountAmount: 0.5,
+      renglones: [
+        { categoryId: cafe, precio: 1, cantidad: 100 },
+        { categoryId: postre, precio: 100 },
+      ],
+      dirigidos: [{ monto: 0.5, renglon: 0 }], // $99.50: 50 piezas de $1.00 y 50 de $0.99
+    })
+    const pago = await cobrar(orderId, 199.5)
+    const [idCafe] = await idsDe(orderId)
+    await devolverArticulos(pago, [{ orderItemId: idCafe, quantity: 50 }])
+    expect(await queda(orderId, m.configId, delPostre)).toEqual(['5.00', '10.00'])
+  })
+
+  it('🔴 «precio de lista» en dos cobros: una de tres piezas no quita más que lo de una pieza (Codex r12 #1)', async () => {
+    await mundoCafeYPostre('d1-lista-abonos', { includeDiscount: true })
+    const orderId = await orden(m, {
+      subtotal: 399,
+      discountAmount: 299,
+      renglones: [
+        { categoryId: cafe, precio: 100, cantidad: 3 },
+        { categoryId: postre, precio: 99 },
+      ],
+      dirigidos: [{ monto: 299, renglon: 0 }],
+    })
+    const p1 = await cobrar(orderId, 34.49)
+    await cobrar(orderId, 65.51)
+    const [idCafe] = await idsDe(orderId)
+    await devolverArticulos(p1, [{ orderItemId: idCafe, quantity: 1 }])
+    expect((await queda(orderId, m.configId, delPostre))[0]).toBe('20.00')
   })
 
   it.each([
