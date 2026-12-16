@@ -507,7 +507,7 @@ export const CreateModifierSchema = z.object({
       .max(99, 'El máximo de veces no puede pasar de 99')
       .nullable()
       .optional(),
-    rawMaterialId: existingId('El ID de la materia prima no es válido').nullable().optional(),
+    rawMaterialId: existingId('El ID del insumo no es válido').nullable().optional(),
     quantityPerUnit: cantidadDelExtra().nullable().optional(),
     unit: z
       .enum(['UNIT', 'KILOGRAM', 'GRAM', 'LITER', 'MILLILITER', 'OUNCE', 'POUND', 'CUP', 'TABLESPOON', 'TEASPOON'])
@@ -544,7 +544,7 @@ export type UpdateModifierDto = z.infer<typeof UpdateModifierSchema>['body']
  */
 export const ConfigureModifierInventorySchema = z.object({
   body: z.object({
-    rawMaterialId: existingId('El ID de la materia prima no es válido').nullable(),
+    rawMaterialId: existingId('El ID del insumo no es válido').nullable(),
     quantityPerUnit: cantidadDelExtra(),
     unit: z.enum(['UNIT', 'KILOGRAM', 'GRAM', 'LITER', 'MILLILITER', 'OUNCE', 'POUND', 'CUP', 'TABLESPOON', 'TEASPOON']),
     inventoryMode: z.enum(['ADDITION', 'SUBSTITUTION']),
