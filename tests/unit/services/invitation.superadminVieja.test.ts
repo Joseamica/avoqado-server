@@ -36,7 +36,8 @@ jest.mock('../../../src/utils/prismaClient', () => ({
   default: {
     $transaction: jest.fn(async (cb: (tx: unknown) => unknown) => {
       const tx = {
-        $queryRaw: jest.fn().mockResolvedValue([]),
+        // La sucursal de la invitación, retenida y aún de su organización (hz:f5c19a81:D1).
+        $queryRaw: jest.fn().mockResolvedValue([{ id: 'venue-1' }]),
         invitation: { findFirst: jest.fn().mockResolvedValue(INVITATION), updateMany: jest.fn().mockResolvedValue({ count: 1 }) },
         staff: {
           findUnique: jest.fn().mockImplementation(async () => mockExistingStaff),

@@ -249,6 +249,18 @@ describe('D4 · el precio cambió y se subieron las piezas del mismo renglón (h
     expect(listaDeLaOrden(orden, { includeTax: true })).toBe(230)
   })
 
+  it('una cuenta de reserva abierta antes de hz:e0a0a18d:D2 (el renglón sin sus extras) sigue comisionando los $230 que cobra', async () => {
+    m = await crearMundoComisiones('d4-reserva-vieja')
+    const manos = await categoria(m)
+    await esquemaPorCategorias(m, [manos])
+    const orderId = await llegaReserva(await producto(manos, 100), 2, { price: 15 })
+    await prisma.orderItem.updateMany({ where: { orderId }, data: { total: 200 } })
+    await cobrar(orderId, 230)
+    expect(await queda(orderId, m.configId)).toEqual(['23.00'])
+    const orden = await prisma.order.findUniqueOrThrow({ where: { id: orderId }, select: ORDEN_PARA_REPARTO_SELECT })
+    expect(listaDeLaOrden(orden, { includeTax: true })).toBe(230)
+  })
+
   it('🔴 Codex r4: a la cuenta de una reserva de $100 se agregan 0.5 kg a $100/kg con un extra de $50: cobra $200 y comisiona $200', async () => {
     m = await crearMundoComisiones('d4-reserva-peso')
     const todo = await categoria(m)
@@ -288,14 +300,13 @@ describe('D4 · el precio cambió y se subieron las piezas del mismo renglón (h
     expect(await queda(orderId, m.configId)).toEqual(['30.00'])
   })
 
-  // hz:e0a0a18d:D2: al agregar un producto, la cuenta deja de cobrar el extra de la reserva. La comisión sigue a lo que cobró.
-  it('a una reserva de $100 + extra de $15 se le agrega una bebida de $50: la cuenta cobra $150 y comisiona $150', async () => {
+  it('🔴 hz:e0a0a18d:D2: a una reserva de $100 + extra de $15 se le agrega una bebida de $50: cobra $165 y comisiona $165', async () => {
     m = await crearMundoComisiones('d4-reserva-agrega')
     const todo = await categoria(m)
     await esquemaPorCategorias(m, [todo])
     const orderId = await llegaReserva(await producto(todo, 100), 1, { price: 15 })
-    const total = await guarda(orderId, { productId: await producto(todo, 50), quantity: 1 })
-    await cobrar(orderId, Number(total))
-    expect(await queda(orderId, m.configId)).toEqual([(Number(total) / 10).toFixed(2)])
+    expect(await guarda(orderId, { productId: await producto(todo, 50), quantity: 1 })).toBe('165.00')
+    await cobrar(orderId, 165)
+    expect(await queda(orderId, m.configId)).toEqual(['16.50'])
   })
 })

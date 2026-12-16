@@ -47,7 +47,7 @@ const txFalso = {
   staffVenue: { createMany: jest.fn().mockResolvedValue({ count: 1 }) },
   invitation: { update: jest.fn().mockResolvedValue({}) },
   // la invitación sigue viva bajo su candado (hz:77148fd2:D2)
-  $queryRaw: jest.fn().mockResolvedValue([{ id: 'inv-1' }]),
+  $queryRaw: jest.fn().mockResolvedValue([{ organizationId: 'org-1' }]),
 }
 jest.mock('../../../src/utils/prismaClient', () => ({
   __esModule: true,

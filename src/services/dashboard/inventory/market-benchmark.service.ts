@@ -3,9 +3,10 @@
  *
  * Flow:
  *  1. Resolve the venue's coordinates (Venue.latitude/longitude or geocoded address)
- *  2. Google Places Nearby Search → competitor restaurants/cafés in a 1km radius
- *  3. OpenAI: given product info + competitor names, estimate market median + confidence
- *  4. In-memory cache (24h TTL) keyed by (venueId, productId) — keeps API costs honest
+ *  2. Decide what kind of place sells this product (food businesses: always restaurants)
+ *  3. Google Places Nearby Search → places of that kind in a 1km radius
+ *  4. OpenAI: given product name + competitor names (never our price or cost), estimate market median + confidence
+ *  5. In-memory cache (24h TTL) keyed by (venueId, productId) — keeps API costs honest
  *
  * IMPORTANT: This is advisory ONLY. We never auto-apply a benchmark to a real
  * product price; the dashboard surfaces the estimate with a "verify before
@@ -13,10 +14,11 @@
  */
 
 import OpenAI from 'openai'
-import { TokenQueryType } from '@prisma/client'
+import { TokenQueryType, VenueType } from '@prisma/client'
 import prisma from '../../../utils/prismaClient'
 import AppError, { NotFoundError } from '../../../errors/AppError'
 import logger from '../../../config/logger'
+import { categoryOfVenueType } from '../../../utils/venueTypeCategory'
 import tokenBudgetService from '../token-budget.service'
 
 /** Conservative pre-flight estimate so we don't run the API when the budget
@@ -76,6 +78,79 @@ function writeCache(venueId: string, productId: string, value: MarketBenchmarkRe
   cache.set(cacheKey(venueId, productId), { value, expiresAt: Date.now() + CACHE_TTL_MS })
 }
 
+// ---- Contra quién se compara ----------------------------------------------
+
+/**
+ * Tipos de lugar de Google (Nearby Search legacy, tabla 1) contra los que se compara un producto, y cómo se
+ * nombran en el encargo. Se elige por PRODUCTO y no sólo por giro: un gimnasio vende cappuccinos y un salón,
+ * shampoo. `Product.type` no sirve para decidirlo: la tablet da de alta todo como comida.
+ */
+const TIPOS_DE_LUGAR = {
+  restaurant: 'restaurantes/cafés',
+  bar: 'bares',
+  night_club: 'antros',
+  clothing_store: 'tiendas de ropa',
+  shoe_store: 'zapaterías',
+  jewelry_store: 'joyerías',
+  electronics_store: 'tiendas de electrónica y celulares',
+  furniture_store: 'mueblerías',
+  home_goods_store: 'tiendas para el hogar',
+  hardware_store: 'ferreterías',
+  book_store: 'librerías y papelerías',
+  pet_store: 'tiendas de mascotas',
+  bicycle_store: 'tiendas de bicicletas',
+  florist: 'florerías',
+  liquor_store: 'vinaterías',
+  convenience_store: 'tiendas de conveniencia',
+  supermarket: 'supermercados',
+  department_store: 'tiendas departamentales',
+  pharmacy: 'farmacias',
+  hair_care: 'salones de belleza y barberías',
+  beauty_salon: 'estéticas y tiendas de belleza',
+  spa: 'spas',
+  gym: 'gimnasios y estudios de ejercicio',
+  doctor: 'consultorios médicos',
+  dentist: 'dentistas',
+  physiotherapist: 'fisioterapeutas',
+  veterinary_care: 'veterinarias',
+  car_repair: 'talleres mecánicos',
+  car_wash: 'autolavados',
+  laundry: 'lavanderías y tintorerías',
+  lodging: 'hoteles',
+  movie_theater: 'cines',
+  bowling_alley: 'boliches',
+  amusement_park: 'centros de entretenimiento',
+} as const
+
+type TipoDeLugar = keyof typeof TIPOS_DE_LUGAR
+
+/** Con menos no se propone precio. El propio negocio también sale en el mapa, así que 3 son al menos otros dos. */
+const MIN_COMPARABLES = 3
+
+function buildPlaceTypePrompt(opts: { venueType: VenueType; productName: string; category: string | null }): string {
+  return `Un negocio quiere comparar el precio de un producto o servicio con el de otros lugares que venden lo mismo.
+
+NEGOCIO (giro): ${opts.venueType}
+PRODUCTO: "${opts.productName}"
+CATEGORÍA: ${opts.category ?? 'Sin categoría'}
+
+TIPOS DE LUGAR:
+${Object.entries(TIPOS_DE_LUGAR)
+  .map(([tipo, nombre]) => `- ${tipo}: ${nombre}`)
+  .join('\n')}
+
+¿En qué tipo de lugar compraría un cliente normalmente este producto?
+- Lo que se hace o se consume ahí mismo (una clase, un corte, una botella en un antro, palomitas en un cine) se
+  compara con lugares del mismo giro del negocio.
+- Lo que el cliente se lleva a su casa (ropa, cosméticos, accesorios, abarrotes) se compara con la tienda donde
+  normalmente se compra, que puede ser de otro giro.
+- La comida y las bebidas preparadas (café, licuados, shakes, jugos) que vende un gimnasio, un estudio, un salón
+  o un spa se comparan con "restaurant".
+- Si ningún tipo de la lista lo vende, o el nombre no dice qué es y el giro tampoco ayuda, responde null.
+
+Responde SOLO con JSON válido: { "tipo": "<un tipo de la lista>" | null }`
+}
+
 // ---- Google Places --------------------------------------------------------
 
 interface NearbyVenue {
@@ -85,7 +160,7 @@ interface NearbyVenue {
   types: string[]
 }
 
-async function fetchNearbyVenues(lat: number, lng: number, radiusMeters = 1000): Promise<NearbyVenue[]> {
+async function fetchNearbyVenues(lat: number, lng: number, tipo: TipoDeLugar, radiusMeters = 1000): Promise<NearbyVenue[]> {
   const apiKey = process.env.GOOGLE_GEOLOCATION_API_KEY
   if (!apiKey) {
     throw new AppError('GOOGLE_GEOLOCATION_API_KEY is not configured', 500)
@@ -94,7 +169,7 @@ async function fetchNearbyVenues(lat: number, lng: number, radiusMeters = 1000):
   const url = new URL('https://maps.googleapis.com/maps/api/place/nearbysearch/json')
   url.searchParams.set('location', `${lat},${lng}`)
   url.searchParams.set('radius', String(radiusMeters))
-  url.searchParams.set('type', 'restaurant')
+  url.searchParams.set('type', tipo)
   url.searchParams.set('key', apiKey)
 
   const res = await fetch(url.toString())
@@ -145,55 +220,62 @@ interface OpenAIEstimate {
   reasoning: string
 }
 
+/** 🔴 Sin el precio ni el costo del negocio: con ellos a la vista, la IA los repite como si fueran el mercado. */
 function buildPrompt(opts: {
+  tipo: TipoDeLugar
   productName: string
   category: string | null
   currency: string
   city: string | null
   nearby: NearbyVenue[]
-  currentPrice: number
-  currentCost: number | null
 }): string {
-  const compList = opts.nearby.length
-    ? opts.nearby.map((v, i) => `${i + 1}. ${v.name}${v.rating ? ` (${v.rating}★ · ${v.userRatingsTotal ?? 0} reseñas)` : ''}`).join('\n')
-    : '(no se encontraron lugares cercanos)'
+  const compList = opts.nearby
+    .map((v, i) => `${i + 1}. ${v.name}${v.rating ? ` (${v.rating}★ · ${v.userRatingsTotal ?? 0} reseñas)` : ''}`)
+    .join('\n')
 
-  return `Eres un analista de precios para restaurantes en ${opts.city ?? 'México'}.
+  return `Eres un analista de precios para ${opts.tipo === 'restaurant' ? 'restaurantes' : TIPOS_DE_LUGAR[opts.tipo]} en ${opts.city ?? 'México'}.
 
 PRODUCTO A EVALUAR:
 - Nombre: "${opts.productName}"
 - Categoría: ${opts.category ?? 'Sin categoría'}
 - Moneda: ${opts.currency}
-- Precio actual del establecimiento: ${opts.currentPrice}
-${opts.currentCost !== null ? `- Costo unitario: ${opts.currentCost}` : ''}
 
-LUGARES CERCANOS (a 1km, restaurantes/cafés):
+LUGARES CERCANOS (a 1km, ${TIPOS_DE_LUGAR[opts.tipo]}):
 ${compList}
 
 TAREA:
-Estima cuánto costaría un producto comparable en estos lugares cercanos. Si el producto es muy
-específico ("Doradita Keto Cacao") y no hay equivalente claro en cadenas conocidas, indica
-confianza BAJA. Si es un producto estándar ("Cappuccino", "Latte"), puedes estimar con más
-confianza basándote en precios típicos de zona y los tipos de lugares listados.
+Estima la mediana de lo que paga HOY el cliente final por este producto en ${TIPOS_DE_LUGAR[opts.tipo]} como los de la
+lista, impuestos incluidos. Es lo que cobra ese tipo de lugar por servirlo o venderlo ahí, no el de una tienda, ni el
+de mayoreo, ni el de hace años: por ejemplo, una botella en un antro cuesta varias veces más que en
+una vinatería. Si el producto es muy específico ("Doradita Keto Cacao") y no hay equivalente claro, indica confianza baja.
 
 Reglas:
 - NUNCA inventes precios específicos de lugares específicos. Solo estima una mediana de mercado.
 - Si la zona es premium (Polanco, Lomas, Roma, Condesa), considera precios más altos.
 - "rangeLow" y "rangeHigh" deben representar el percentil 25 y 75 estimados.
-- "confidence" = "high" solo si el producto es genérico Y hay 5+ lugares comparables.
+- "confidence" = "medium" solo si el producto es estándar ("Cappuccino", "Corte de dama"); si no, "low".
 
 Responde SOLO con JSON válido en este formato exacto:
 {
   "medianEstimate": <number o null si no es estimable>,
   "rangeLow": <number o null>,
   "rangeHigh": <number o null>,
-  "confidence": "low" | "medium" | "high",
+  "confidence": "low" | "medium",
   "reasoning": "<una sola oración explicando la base del estimado, en español>"
 }`
 }
 
-async function askOpenAI(prompt: string): Promise<{
-  estimate: OpenAIEstimate
+/**
+ * El tipo de lugar lo elige el modelo barato. El precio no: medido el 16-dic, gpt-4o-mini daba la botella de un antro a
+ * precio de vinatería (1,200 contra unos 3,500) y gpt-4.1 acertó las tres veces.
+ */
+type Modelo = 'gpt-4o-mini' | 'gpt-4.1'
+
+async function askOpenAI(
+  prompt: string,
+  model: Modelo,
+): Promise<{
+  parsed: any
   promptTokens: number
   completionTokens: number
 }> {
@@ -203,7 +285,7 @@ async function askOpenAI(prompt: string): Promise<{
   const openai = new OpenAI({ apiKey })
 
   const completion = await openai.chat.completions.create({
-    model: 'gpt-4o-mini',
+    model,
     temperature: 0.2,
     response_format: { type: 'json_object' },
     messages: [
@@ -221,15 +303,20 @@ async function askOpenAI(prompt: string): Promise<{
   }
 
   return {
-    estimate: {
-      medianEstimate: typeof parsed.medianEstimate === 'number' ? parsed.medianEstimate : null,
-      rangeLow: typeof parsed.rangeLow === 'number' ? parsed.rangeLow : null,
-      rangeHigh: typeof parsed.rangeHigh === 'number' ? parsed.rangeHigh : null,
-      confidence: ['low', 'medium', 'high'].includes(parsed.confidence) ? parsed.confidence : 'low',
-      reasoning: typeof parsed.reasoning === 'string' ? parsed.reasoning : 'Sin contexto disponible.',
-    },
+    parsed,
     promptTokens: completion.usage?.prompt_tokens ?? 0,
     completionTokens: completion.usage?.completion_tokens ?? 0,
+  }
+}
+
+function toEstimate(parsed: any): OpenAIEstimate {
+  return {
+    medianEstimate: typeof parsed.medianEstimate === 'number' ? parsed.medianEstimate : null,
+    rangeLow: typeof parsed.rangeLow === 'number' ? parsed.rangeLow : null,
+    rangeHigh: typeof parsed.rangeHigh === 'number' ? parsed.rangeHigh : null,
+    // Nunca «high»: la IA ve los nombres de los lugares, no sus precios.
+    confidence: ['medium', 'high'].includes(parsed.confidence) ? 'medium' : 'low',
+    reasoning: typeof parsed.reasoning === 'string' ? parsed.reasoning : 'Sin contexto disponible.',
   }
 }
 
@@ -257,12 +344,10 @@ export async function getMarketBenchmark(
     select: {
       id: true,
       name: true,
-      price: true,
-      cost: true,
       category: { select: { name: true } },
-      recipe: { select: { totalCost: true } },
       venue: {
         select: {
+          type: true,
           currency: true,
           city: true,
           address: true,
@@ -291,40 +376,75 @@ export async function getMarketBenchmark(
     lng = geocoded.lng
   }
 
-  // 4. Find competitors
-  const nearby = await fetchNearbyVenues(lat, lng, 1000)
-  logger.info('[MARKET_BENCHMARK] competitors found', {
-    venueId,
-    productId,
-    count: nearby.length,
-  })
+  // 4. ¿Qué tipo de lugar vende esto? Los giros de comida van directo a restaurantes.
+  let promptTokens = 0
+  let completionTokens = 0
+  const ask = async (prompt: string, model: Modelo) => {
+    const answer = await askOpenAI(prompt, model)
+    promptTokens += answer.promptTokens
+    completionTokens += answer.completionTokens
+    return answer.parsed
+  }
 
-  // 5. Ask OpenAI
-  const cost = product.recipe?.totalCost?.toNumber() ?? product.cost?.toNumber() ?? null
-  const { estimate, promptTokens, completionTokens } = await askOpenAI(
-    buildPrompt({
-      productName: product.name,
-      category: product.category?.name ?? null,
-      currency: product.venue.currency,
-      city: product.venue.city,
-      nearby,
-      currentPrice: product.price.toNumber(),
-      currentCost: cost,
-    }),
-  )
+  const category = product.category?.name ?? null
+  let tipo: TipoDeLugar | null = 'restaurant'
+  let nearby: NearbyVenue[] = []
+  let estimate: OpenAIEstimate = {
+    medianEstimate: null,
+    rangeLow: null,
+    rangeHigh: null,
+    confidence: 'low',
+    reasoning: 'No hay suficientes negocios cercanos que vendan algo parecido para comparar.',
+  }
+  try {
+    const vendeComida = categoryOfVenueType(product.venue.type) === 'FOOD_SERVICE' || product.venue.type === 'HOTEL_RESTAURANT'
+    if (!vendeComida) {
+      const answer = await ask(buildPlaceTypePrompt({ venueType: product.venue.type, productName: product.name, category }), 'gpt-4o-mini')
+      tipo =
+        typeof answer?.tipo === 'string' && Object.prototype.hasOwnProperty.call(TIPOS_DE_LUGAR, answer.tipo)
+          ? (answer.tipo as TipoDeLugar)
+          : null
+    }
 
-  // 6. Record actual token usage (best-effort — failure here doesn't block result)
-  if (!options.skipBudget && (promptTokens > 0 || completionTokens > 0)) {
-    try {
-      await tokenBudgetService.recordTokenUsage({
-        venueId,
-        userId: options.userId ?? 'system',
-        promptTokens,
-        completionTokens,
-        queryType: TokenQueryType.COMPLEX_SINGLE,
-      })
-    } catch (err) {
-      logger.warn('[MARKET_BENCHMARK] failed to record token usage', { venueId, productId, error: err })
+    // 5. Find competitors and ask for the estimate. Con muy pocos parecidos cerca no se inventa un precio.
+    if (tipo) nearby = await fetchNearbyVenues(lat, lng, tipo)
+    logger.info('[MARKET_BENCHMARK] competitors found', {
+      venueId,
+      productId,
+      placeType: tipo,
+      count: nearby.length,
+    })
+
+    if (tipo && nearby.length >= MIN_COMPARABLES) {
+      estimate = toEstimate(
+        await ask(
+          buildPrompt({
+            tipo,
+            productName: product.name,
+            category,
+            currency: product.venue.currency,
+            city: product.venue.city,
+            nearby,
+          }),
+          'gpt-4.1',
+        ),
+      )
+    }
+  } finally {
+    // 6. Record actual token usage, también si algo falló a la mitad: ya se gastaron. 🔴 UNA sola vez por análisis:
+    // cada registro puede disparar una recarga automática con cargo. Best-effort: si falla, no bloquea el resultado.
+    if (!options.skipBudget && (promptTokens > 0 || completionTokens > 0)) {
+      try {
+        await tokenBudgetService.recordTokenUsage({
+          venueId,
+          userId: options.userId ?? 'system',
+          promptTokens,
+          completionTokens,
+          queryType: TokenQueryType.COMPLEX_SINGLE,
+        })
+      } catch (err) {
+        logger.warn('[MARKET_BENCHMARK] failed to record token usage', { venueId, productId, error: err })
+      }
     }
   }
 
