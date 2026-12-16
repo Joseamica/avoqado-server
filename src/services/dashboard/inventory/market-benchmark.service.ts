@@ -224,9 +224,9 @@ function buildPrompt(opts: {
   currentPrice: number
   currentCost: number | null
 }): string {
-  const compList = opts.nearby.length
-    ? opts.nearby.map((v, i) => `${i + 1}. ${v.name}${v.rating ? ` (${v.rating}★ · ${v.userRatingsTotal ?? 0} reseñas)` : ''}`).join('\n')
-    : '(no se encontraron lugares cercanos)'
+  const compList = opts.nearby
+    .map((v, i) => `${i + 1}. ${v.name}${v.rating ? ` (${v.rating}★ · ${v.userRatingsTotal ?? 0} reseñas)` : ''}`)
+    .join('\n')
 
   return `Eres un analista de precios para ${opts.tipo === 'restaurant' ? 'restaurantes' : TIPOS_DE_LUGAR[opts.tipo]} en ${opts.city ?? 'México'}.
 
@@ -367,18 +367,30 @@ export async function getMarketBenchmark(
   }
 
   // 4. ¿Qué tipo de lugar vende esto? Los giros de comida van directo a restaurantes.
-  let promptTokens = 0
-  let completionTokens = 0
+  // Los tokens se cuentan en cada pregunta: si algo falla después, ya se gastaron. Que no se puedan contar no
+  // bloquea el resultado.
   const ask = async (prompt: string) => {
-    const answer = await askOpenAI(prompt)
-    promptTokens += answer.promptTokens
-    completionTokens += answer.completionTokens
-    return answer.parsed
+    const { parsed, promptTokens, completionTokens } = await askOpenAI(prompt)
+    if (!options.skipBudget && (promptTokens > 0 || completionTokens > 0)) {
+      try {
+        await tokenBudgetService.recordTokenUsage({
+          venueId,
+          userId: options.userId ?? 'system',
+          promptTokens,
+          completionTokens,
+          queryType: TokenQueryType.COMPLEX_SINGLE,
+        })
+      } catch (err) {
+        logger.warn('[MARKET_BENCHMARK] failed to record token usage', { venueId, productId, error: err })
+      }
+    }
+    return parsed
   }
 
   const category = product.category?.name ?? null
   let tipo: TipoDeLugar | null = 'restaurant'
-  if (categoryOfVenueType(product.venue.type) !== 'FOOD_SERVICE') {
+  const vendeComida = categoryOfVenueType(product.venue.type) === 'FOOD_SERVICE' || product.venue.type === 'HOTEL_RESTAURANT'
+  if (!vendeComida) {
     const answer = await ask(buildPlaceTypePrompt({ venueType: product.venue.type, productName: product.name, category }))
     tipo =
       typeof answer?.tipo === 'string' && Object.prototype.hasOwnProperty.call(TIPOS_DE_LUGAR, answer.tipo)
@@ -386,7 +398,7 @@ export async function getMarketBenchmark(
         : null
   }
 
-  // 5. Find competitors and ask for the estimate. Sin tipo de lugar no hay contra quién comparar: no se inventa.
+  // 5. Find competitors and ask for the estimate. Sin nadie parecido cerca no hay contra quién comparar: no se inventa.
   const nearby = tipo ? await fetchNearbyVenues(lat, lng, tipo, 1000) : []
   logger.info('[MARKET_BENCHMARK] competitors found', {
     venueId,
@@ -400,9 +412,9 @@ export async function getMarketBenchmark(
     rangeLow: null,
     rangeHigh: null,
     confidence: 'low',
-    reasoning: 'No encontramos un tipo de negocio que venda algo parecido para comparar.',
+    reasoning: 'No encontramos negocios cercanos que vendan algo parecido para comparar.',
   }
-  if (tipo) {
+  if (tipo && nearby.length > 0) {
     estimate = toEstimate(
       await ask(
         buildPrompt({
@@ -417,26 +429,9 @@ export async function getMarketBenchmark(
         }),
       ),
     )
-    // Sin nadie parecido cerca, la estimación no se apoya en la zona: «Aplicar todos» no la toma.
-    if (nearby.length === 0) estimate.confidence = 'low'
   }
 
-  // 6. Record actual token usage (best-effort — failure here doesn't block result)
-  if (!options.skipBudget && (promptTokens > 0 || completionTokens > 0)) {
-    try {
-      await tokenBudgetService.recordTokenUsage({
-        venueId,
-        userId: options.userId ?? 'system',
-        promptTokens,
-        completionTokens,
-        queryType: TokenQueryType.COMPLEX_SINGLE,
-      })
-    } catch (err) {
-      logger.warn('[MARKET_BENCHMARK] failed to record token usage', { venueId, productId, error: err })
-    }
-  }
-
-  // 7. Build result + cache
+  // 6. Build result + cache
   const result: MarketBenchmarkResult = {
     productId: product.id,
     productName: product.name,

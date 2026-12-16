@@ -259,8 +259,8 @@ describe('getMarketBenchmark', () => {
     const tipoBuscado = () => new URL(fetchMock.mock.calls[0][0]).searchParams.get('type')
     const encargo = (llamada: number) => mockChatCompletionsCreate.mock.calls[llamada][0].messages[1].content as string
 
-    it('un restaurante busca restaurantes, sin preguntar nada de más', async () => {
-      prismaMock.product.findFirst.mockResolvedValue(baseProduct() as any)
+    it.each(['RESTAURANT', 'HOTEL_RESTAURANT'])('%s busca restaurantes, sin preguntar nada de más', async type => {
+      prismaMock.product.findFirst.mockResolvedValue(giro(type, 'Cappuccino chico', 'Bebidas'))
       fetchMock.mockResolvedValueOnce(placesOk)
       mockChatCompletionsCreate.mockResolvedValueOnce(openAiOk())
 
@@ -319,18 +319,32 @@ describe('getMarketBenchmark', () => {
 
       await getMarketBenchmark('venue-1', 'prod-001')
 
-      expect(mockRecordTokenUsage).toHaveBeenCalledWith(expect.objectContaining({ promptTokens: 1500, completionTokens: 210 }))
+      expect(mockRecordTokenUsage.mock.calls.map(([u]) => [u.promptTokens, u.completionTokens])).toEqual([
+        [300, 10],
+        [1200, 200],
+      ])
     })
 
-    it('sin ningún lugar parecido cerca, la confianza es baja aunque la IA diga otra cosa', async () => {
+    it('si Google falla después de la primera pregunta, sus tokens ya quedaron contados', async () => {
+      prismaMock.product.findFirst.mockResolvedValue(giro('CLOTHING', 'Vestido midi lino', 'Vestidos'))
+      fetchMock.mockResolvedValueOnce({ ok: false, status: 503 })
+      mockChatCompletionsCreate.mockResolvedValueOnce(elige('clothing_store'))
+
+      await expect(getMarketBenchmark('venue-1', 'prod-001')).rejects.toThrow(/Google Places error: 503/)
+
+      expect(mockRecordTokenUsage).toHaveBeenCalledTimes(1)
+      expect(mockRecordTokenUsage).toHaveBeenCalledWith(expect.objectContaining({ promptTokens: 300, completionTokens: 10 }))
+    })
+
+    it('sin ningún lugar parecido cerca no propone precio', async () => {
       prismaMock.product.findFirst.mockResolvedValue(giro('BOWLING', 'Línea por hora', 'Boliche'))
       fetchMock.mockResolvedValueOnce({ ok: true, json: async () => ({ status: 'ZERO_RESULTS', results: [] }) })
-      mockChatCompletionsCreate.mockResolvedValueOnce(elige('bowling_alley')).mockResolvedValueOnce(openAiOk({ confidence: 'high' }))
+      mockChatCompletionsCreate.mockResolvedValueOnce(elige('bowling_alley'))
 
       const result = await getMarketBenchmark('venue-1', 'prod-001')
 
-      expect(result.comparablesFound).toBe(0)
-      expect(result.confidence).toBe('low')
+      expect(mockChatCompletionsCreate).toHaveBeenCalledTimes(1)
+      expect(result).toMatchObject({ medianEstimate: null, rangeLow: null, rangeHigh: null, confidence: 'low', comparablesFound: 0 })
     })
   })
 })
