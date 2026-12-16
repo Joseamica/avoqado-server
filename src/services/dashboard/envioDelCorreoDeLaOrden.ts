@@ -101,6 +101,10 @@ export async function empezarEnvio(
   return envio
 }
 
+/** Se contesta por un envío que ya salió: queda anotado que fue a ESTA confirmación, para reconocer su reintento (Codex r20 #1). */
+export const ligarEnvio = (tx: Db, envio: PurchaseOrderEmail, orderVersion: Date): Promise<PurchaseOrderEmail> =>
+  tx.purchaseOrderEmail.update({ where: { id: envio.id }, data: { orderVersion, confirmedRevision: envio.revision } })
+
 /** Otro intento del mismo envío. Si lo RETOMA otra confirmación, queda ligado a ella (`orderVersion`) para reconocer también SU reintento. */
 export async function repetirEnvio(tx: Db, envio: PurchaseOrderEmail, orderVersion?: Date): Promise<PurchaseOrderEmail> {
   const ahora = await cambio(tx, envio.purchaseOrderId)

@@ -24,6 +24,7 @@ import {
   empezarEnvio,
   envioDeEstaConfirmacion,
   envioEnDuda,
+  ligarEnvio,
   llaveDeResend,
   llaveVencida,
   repetirEnvio,
@@ -190,7 +191,9 @@ export async function mandarCorreoDeLaOrden(
     }
     // Lo que ya revisó el primer toque no se vuelve a revisar; si lo que ve es una duda con este mismo pedido, se termina ésa.
     const enDuda = propio ? null : await envioEnDuda(tx, args, requestHash)
-    if (enDuda?.status === PurchaseOrderEmailStatus.SENT) return { po, envio: enDuda, sealedRequest: null }
+    if (enDuda?.status === PurchaseOrderEmailStatus.SENT) {
+      return { po, envio: await ligarEnvio(tx, enDuda, new Date(args.vista)), sealedRequest: null }
+    }
     const envio = propio
       ? await repetirEnvio(tx, propio)
       : enDuda

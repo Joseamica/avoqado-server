@@ -580,6 +580,9 @@ describe('«Mandar por correo» la orden de compra (hz:99a60f18:D1, founder «A�
     expect(await mandar(n, po, { revision })).toMatchObject({ estado: 'ENVIADO' })
     expect(new Set(llaves()).size).toBe(correos)
     expect(await envios(po)).toHaveLength(correos)
+    // Queda anotado a qué envío le contestó: si se pierde la respuesta, el reintento (también el del MCP) lo reconoce (Codex r20 #1).
+    const confirmacion = { purchaseOrderId: po.id, staffId: n.staffId, vista: po.updatedAt.toISOString(), correo: PROVEEDOR, revision }
+    expect(await envioDeEstaConfirmacion(prisma, confirmacion)).toMatchObject({ status: 'SENT' })
   })
 
   it('P1 (Codex r19 #1) se retoma el que estaba en duda y se pierde la respuesta: «Reintentar» lo reconoce aunque el contacto cambie', async () => {
