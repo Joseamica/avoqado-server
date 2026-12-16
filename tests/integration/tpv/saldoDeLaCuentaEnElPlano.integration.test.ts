@@ -69,6 +69,7 @@ it('cada cuenta dice en el plano lo mismo que al abrirla', async () => {
     conDescuentoYCargo: await cuentaEnMesa('5', { discountAmount: 20, serviceChargeAmount: 15, total: 194 }, [{ amount: 50 }]),
     ivaAparte: await cuentaEnMesa('6', { contratoDePrecio: 'IVA_APARTE', taxAmount: 31.84, total: 230.84 }, [{ amount: 30.84 }]),
     enCurso: await cuentaEnMesa('7', {}, [{ amount: 40, status: 'PENDING' }]),
+    conUnCobroFallido: await cuentaEnMesa('10', { paymentStatus: 'PARTIAL' }, [{ amount: 60 }, { amount: 139, status: 'FAILED' }]),
     regalada: await cuentaEnMesa('8', { discountAmount: 199, total: 0 }),
     deOtroSistema: await cuentaEnMesa('9', { originSystem: 'POS_SOFTRESTAURANT' }),
   }

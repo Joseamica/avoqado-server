@@ -15,6 +15,7 @@ import { cajaDelCobroDeLaPeticion } from '../shared/cajaDelCobro'
 import { ORDER_LOCK_WAIT_BUDGET, lockExistingOrderForPayment, turnoDeLaOrdenQueNace, ventaDeLaColaEnTx } from '../shared/paymentShiftClaim'
 import { ESTADOS_FUERA_DE_LA_MESA, esCuentaVivaSinPagar } from '../shared/cuentaEnLaMesa'
 import { PAGO_PARA_SALDO_SELECT } from '../shared/orderBalance'
+import { ESTADOS_DE_PAGO_DEL_RESTANTE } from './restanteDeLaMesa'
 import { tarjetaDeLaCuenta } from './tarjetaDeLaCuenta'
 import { asegurarFichasLibres, cederNumeroDeFicha, rechazarSiEsFicha } from './fichas.service'
 import { assertCardOrderMoneyFrozenInTx } from '../online-ordering/card/guards'
@@ -142,7 +143,10 @@ export async function getTablesWithStatus(venueId: string): Promise<TableStatusR
       taxAmount: true,
       thirdPartyCashDue: true,
       cashTipDue: true,
-      payments: { select: { ...PAGO_PARA_SALDO_SELECT, status: true, thirdPartyCashAmount: true } },
+      payments: {
+        where: { status: { in: ESTADOS_DE_PAGO_DEL_RESTANTE } },
+        select: { ...PAGO_PARA_SALDO_SELECT, status: true, thirdPartyCashAmount: true },
+      },
     },
     orderBy: { createdAt: 'asc' },
   })

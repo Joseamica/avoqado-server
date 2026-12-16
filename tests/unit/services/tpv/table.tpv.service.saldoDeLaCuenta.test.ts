@@ -58,6 +58,16 @@ const cuenta = (extra: Record<string, unknown> = {}) => ({
   ...extra,
 })
 
+it('sólo pide a la base los pagos que cuentan para el saldo (Codex código r1 #4)', async () => {
+  prismaMock.order.findMany.mockResolvedValue([] as never)
+  prismaMock.table.findMany.mockResolvedValue([] as never)
+
+  await getTablesWithStatus('v1')
+
+  const select = (prismaMock.order.findMany.mock.calls[0][0] as any).select
+  expect(select.payments.where).toEqual({ status: { in: ['COMPLETED', 'PENDING', 'PROCESSING'] } })
+})
+
 const pago = (amount: string, extra: Record<string, unknown> = {}) => ({
   amount: new Decimal(amount),
   tipAmount: new Decimal('0'),
