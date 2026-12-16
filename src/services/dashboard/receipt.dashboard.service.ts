@@ -11,6 +11,7 @@ import emailService from '../email.service'
 import {
   contarCobrosDeVenta,
   cortesiaEnCeroDe,
+  nombrarDescuentos,
   ticketTotals,
   ticketTotalsDelSnapshot,
   ticketTotalsSinDesglose,
@@ -172,11 +173,15 @@ export async function generateAndStoreReceipt(
   // D41 «C»: con la cortesía que la venta guardó en $0 (Mesas), como la de Mostrador. Con copia D1 no: la copia manda en todo lo que
   // se pinta, y el recibo se guarda como hoy (Codex r2 #2).
   const copiaDelCobro = copiaGuardada(payment.processorData)
-  const totalesDelCobro = ticketTotals({
-    payment: { amount: payment.amount, tipAmount: payment.tipAmount, type: payment.type, status: payment.status },
-    order: { ...order, cortesiaEnCero: copiaDelCobro ? null : cortesiaEnCeroDe(orderItems) },
-    cobrosDeVenta: await contarCobrosDeVenta(db, payment.orderId),
-  })
+  const totalesDelCobro = await nombrarDescuentos(
+    db,
+    payment.orderId,
+    ticketTotals({
+      payment: { amount: payment.amount, tipAmount: payment.tipAmount, type: payment.type, status: payment.status },
+      order: { ...order, cortesiaEnCero: copiaDelCobro ? null : cortesiaEnCeroDe(orderItems) },
+      cobrosDeVenta: await contarCobrosDeVenta(db, payment.orderId),
+    }),
+  )
 
   // Create data snapshot with all information needed to render the receipt
   const baseAmount = parseFloat(payment.amount.toString())
@@ -328,6 +333,7 @@ export async function sendReceiptByEmail(receiptId: string): Promise<DigitalRece
       // Totals (IVA por producto, plan 7): misma regla de cuadre que el ticket (subtotal − descuento + cargo + IVA + propina = total)
       subtotal: totales.subtotal,
       discountAmount: totales.discount,
+      discounts: totales.discounts,
       serviceChargeAmount: totales.serviceCharge,
       taxAmount: totales.addedTax,
       tipAmount: totales.tip,

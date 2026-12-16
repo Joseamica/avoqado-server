@@ -351,11 +351,13 @@ export function partesSinUsarDe(origen: OrigenDelCanje): ParteSinUsar[] | undefi
 
 /** «Pan y café (sin Café)»: el nombre de la fila con las partes que la clienta dejó. */
 function nombreDeLaFila(rewardLabel: string, parts: unknown, restantes: number[] | undefined): string {
-  if (!restantes) return rewardLabel
+  // hz:a029cb6b:D28: «Premio: …», como lo lee el cliente en la pantalla y en el ticket; antes el papel sólo decía «Descuento».
+  const premio = `Premio: ${rewardLabel}`
+  if (!restantes) return premio
   const partes = leerPartes(parts) ?? []
   const nombres = partes.filter((_, i) => !restantes.includes(i)).map(p => p.nombre)
   const lista = nombres.length <= 1 ? nombres.join('') : `${nombres.slice(0, -1).join(', ')} y ${nombres[nombres.length - 1]}`
-  return `${rewardLabel} (sin ${lista})`
+  return `${premio} (sin ${lista})`
 }
 export const MENSAJE_SOLO_EN_LA_CAJA = 'Este premio se canjea en la caja al cobrar'
 
