@@ -647,6 +647,33 @@ describe('D1 · devolver por artículos revierte la comisión de SU categoría (
     })
   })
 
+  it('🔴 un paquete devuelto en dos partes junto a un café: sólo baja lo del paquete, por dinero y no por piezas (hz:433063d4:D18)', async () => {
+    m = await crearMundoComisiones('d1-paquete')
+    cafe = await categoria(m)
+    await esquemaPorCategorias(m, [cafe])
+    const general = await otroEsquema(m, [])
+    const orderId = await orden(m, {
+      subtotal: 520,
+      renglones: [
+        { categoryId: cafe, precio: 20 },
+        { categoryId: cafe, precio: 500, sinProducto: true }, // el renglón del paquete no trae producto
+      ],
+    })
+    const pago = await cobrar(orderId, 520)
+    const [, idPaquete] = await idsDe(orderId)
+    // «Devolver paquete» por una parte lleva cantidad 1; «Devolver más», cantidad 0: la unidad cuenta una sola vez en los reportes.
+    const parte = async (pesos: number, quantity: number) => {
+      await devolver(m, pago, pesos, 0, despues(), [{ orderItemId: idPaquete, quantity, amountCents: pesos * 100 }])
+      await procesarEfectos(m)
+      return queda(orderId, m.configId, general)
+    }
+    expect(await parte(200, 1)).toEqual(['2.00', '30.00'])
+    expect(await parte(300, 0)).toEqual(['2.00', '0.00'])
+    // «Ya se devolvió por fuera» asienta lo demás de la venta como importe.
+    await devolverImporte(pago, 20)
+    expect(await queda(orderId, m.configId, general)).toEqual(['0.00', '0.00'])
+  })
+
   it('🔴 quitar un descuento después de devolver no cambia cómo contó esa devolución (Codex r9 #2)', async () => {
     await mundoCafeYPostre('d1-quitar-despues')
     const orderId = await orden(m, {
