@@ -127,6 +127,27 @@ describe('createOrderWithItems (TPV) — descuento a mano con el PIN de un geren
     ])
   })
 
+  it('Codex código r7 #1: un descuento del 100 % (cortesía de A) con el PIN de B anota a los dos, igual que la fila', async () => {
+    prismaMock.payment.create.mockResolvedValue({ id: 'pago-0' } as any)
+    ;(prismaMock as any).paymentAllocation ??= { create: jest.fn() }
+    ;(prismaMock as any).paymentAllocation.create.mockResolvedValue({ id: 'reparto-0' })
+    await createOrderWithItems(
+      VENUE,
+      venta({
+        discount: 100,
+        total: 0,
+        canCompItems: true,
+        performedBy: 'user-1',
+        regaloAutorizadoPor: 'sv-gerente-a',
+        autorizacionDelDescuento: TOKEN,
+      }),
+    )
+    expect(filaManual()).toMatchObject({ authorizedById: 'sv-gerente-a' })
+    expect(auditoria()).toEqual([
+      expect.objectContaining({ data: expect.objectContaining({ autorizadoPor: 'sv-gerente-a', pinDelDescuento: GERENTE }) }),
+    ])
+  })
+
   it('con «Aplicar descuentos» propio no se anota (como antes)', async () => {
     await createOrderWithItems(VENUE, venta({ descuentoDeCuenta: { conPermisoPropio: true } }))
     expect(auditoria()).toEqual([])
@@ -177,6 +198,27 @@ describe('createOrderWithItems (TPV) — cupón con el PIN de un gerente (4d)', 
         data: expect.objectContaining({ amount: 10, cupon: 'DESC10', autorizadoPor: GERENTE }),
       }),
     ])
+  })
+
+  it('Codex código r7 #2: un cupón que no rebaja nada no queda en la venta y tampoco se anota como descuento', async () => {
+    ;(cuponDeLaVenta as jest.Mock).mockResolvedValue({
+      id: 'cup-1',
+      code: 'DESC1',
+      minimo: null,
+      discount: { id: 'desc-1', type: 'PERCENTAGE', value: 1, name: 'Uno', requiresApproval: false, maxDiscountAmount: null },
+    })
+    await createOrderWithItems(
+      VENUE,
+      ventaConCupon({
+        items: [{ name: 'Importe', quantity: 1, unitPrice: 0.2 }],
+        subtotal: 0.2,
+        discount: 0,
+        total: 0.2,
+        autorizacionDelDescuento: TOKEN,
+      }),
+    )
+    expect(filaDelCupon()).toBeUndefined()
+    expect(auditoria()).toEqual([])
   })
 
   it('el PIN no cubre este cupón: no crea la venta y lo dice del cupón', async () => {

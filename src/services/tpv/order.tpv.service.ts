@@ -1686,7 +1686,7 @@ export async function createOrderWithItems(
   const marcarCocina = totalPesos === 0 ? await debeMarcarCocina(venueId) : false
   // 4d: lo que un gerente autorizó con su PIN (descuento a mano o cupón) se anota en la bitácora tras crear la venta. Se escribe dentro
   // de la transacción y se reinicia en cada intento: un reintento por bloqueo no deja la anotación de un intento que no quedó.
-  let autorizadoConPin: { cupon?: string; por: string } | null = null
+  let autorizadoConPin: { cupon?: string; por: string; pin?: string } | null = null
   let createdOrder
   try {
     createdOrder = await runCreateOrderTransaction()
@@ -1737,7 +1737,7 @@ export async function createOrderWithItems(
 
   // 4d: el descuento a mano o el cupón que autorizó un gerente con su PIN queda en la bitácora del dueño, con quién lo autorizó (también
   // queda en la fila del descuento). Fuera de la transacción y sin esperar, como el descuento del cliente de arriba.
-  const conPin = autorizadoConPin as { cupon?: string; por: string } | null
+  const conPin = autorizadoConPin as { cupon?: string; por: string; pin?: string } | null
   if (conPin) {
     void logAction({
       staffId: input.performedBy ?? input.staffId ?? null,
@@ -1749,6 +1749,7 @@ export async function createOrderWithItems(
         amount: orderDiscountPesos,
         ...(conPin.cupon ? { cupon: conPin.cupon } : { descuentoAMano: true }),
         autorizadoPor: conPin.por,
+        ...(conPin.pin ? { pinDelDescuento: conPin.pin } : {}),
         ...vendedorSiNoEsLaSesion(input),
       },
     })
@@ -1900,8 +1901,9 @@ export async function createOrderWithItems(
               CUPON_CON_PIN,
             )
           : undefined
-        if (cupon && autorizoElCupon) autorizadoConPin = { cupon: cupon.code, por: autorizoElCupon }
         if (orderDiscount && orderDiscountPesos > 0) {
+          // Codex código r7 #2: se anota sólo el cupón que sí quedó en la venta (uno que no rebaja nada no tiene fila).
+          if (cupon && autorizoElCupon) autorizadoConPin = { cupon: cupon.code, por: autorizoElCupon }
           const fila = filaDeDescuentoDeCatalogoEnCuenta({
             orderId: order.id,
             discount: orderDiscount,
@@ -1930,19 +1932,21 @@ export async function createOrderWithItems(
             { descuentoCents: Math.round(orderDiscountPesos * 100), subtotalCents: Math.round(grossSubtotalPesos * 100) },
             DESCUENTO_A_MANO,
           )
-          if (autorizoElDescuento) autorizadoConPin = { por: autorizoElDescuento }
+          // Codex r2 #1: el autorizador lo resuelve el controlador (gerente del PIN o quien cobra), nunca el vendedor del cuerpo.
+          const autorizadorDeLaFila = descuentoLibreRegala ? (input.regaloAutorizadoPor ?? autorizoElDescuento) : autorizoElDescuento
+          // Codex código r7 #1: la bitácora dice el mismo autorizador que la fila y, si el PIN fue de otro gerente, también a ése.
+          if (autorizoElDescuento)
+            autorizadoConPin = {
+              por: autorizadorDeLaFila ?? autorizoElDescuento,
+              ...(autorizadorDeLaFila && autorizadorDeLaFila !== autorizoElDescuento ? { pin: autorizoElDescuento } : {}),
+            }
           // P2 (founder, 1-oct): el descuento libre de la terminal tiene su fila; sólo en la cabecera, un recálculo lo borraba.
           await tx.orderDiscount.create({
             data: filaDeDescuentoDeCuenta({
               orderId: order.id,
               montoPesos: orderDiscountPesos,
               appliedById: autorDelDescuento,
-              // Codex r2 #1: el autorizador lo resuelve el controlador (gerente del PIN o quien cobra), nunca el vendedor del cuerpo.
-              ...(descuentoLibreRegala
-                ? { authorizedById: input.regaloAutorizadoPor ?? autorizoElDescuento }
-                : autorizoElDescuento
-                  ? { authorizedById: autorizoElDescuento }
-                  : {}),
+              ...(autorizadorDeLaFila ? { authorizedById: autorizadorDeLaFila } : {}),
             }),
           })
         }
