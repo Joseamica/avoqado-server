@@ -1,6 +1,6 @@
 ---
 title: Contar la existencia del inventario en el POS Windows
-description: Haz un conteo completo o de algunos artículos en el POS Windows, revisa las diferencias y confírmalo para ajustar el inventario.
+description: Haz un conteo completo o de algunos productos en el POS Windows, revisa las diferencias y confírmalo para ajustar el inventario.
 product: windows
 category: inventario
 task: contar-existencia
@@ -12,7 +12,7 @@ requiredPermissions:
 featureCode: INVENTORY_TRACKING
 gateKind: FEATURE
 sourceRepo: avoqado-android
-sourceRef: 148ba9f28105dee9aa8eac715d283cfb68924b96
+sourceRef: 276b0b523210fe37c2e6826390cc6693dc5b0cb4
 keywords:
   - conteo de inventario
   - contar existencia
@@ -35,8 +35,8 @@ keywords:
 ## Pasos
 
 1. En *Inventario*, abre *Conteos* y toca *Contar existencia*.
-2. En *Tipo de conteo*, elige *Conteo completo* o *Conteo cíclico*; en el cíclico, toca *Agregar artículos* y elige cuáles.
-3. Escribe cuánto hay de cada artículo y toca *Siguiente artículo*; en el último, toca *Revisar conteo*.
+2. En *Tipo de conteo*, elige *Conteo completo* o *Conteo cíclico*; en el cíclico, toca *Agregar productos o insumos* (antes *Agregar artículos*) y elige cuáles.
+3. Escribe cuánto hay de cada producto y toca *Siguiente* (antes *Siguiente artículo*); en el último, toca *Revisar conteo*.
 4. Revisa *Esperado*, *Contado* y *Diferencia*; si quieres, toca *Agregar nota*.
 5. Toca *Confirmar* para ajustar el inventario con lo contado.
 
@@ -47,10 +47,10 @@ keywords:
 - Si aparece «Tienes un conteo sin terminar en este aparato…», termina o descarta ese conteo antes de empezar otro.
 - Si aparece «El conteo cambió en el servidor. Tu avance se conserva en este aparato.» o «Este conteo ya se cerró desde otro aparato. Lo que contaste aquí se conserva sólo para consulta.», lo que contaste aquí ya no se aplica: queda sólo para consulta. Al salir, toca *Seguir viendo*, *Salir y conservar para consulta* o *Descartar lo que conté aquí*; este último pide confirmar, borra lo contado sólo en esta computadora (no cancela nada en el servidor) y funciona también sin conexión.
 - Si al empezar otro conteo aparece «Tienes un conteo en este aparato que ya no se puede seguir. Ábrelo y descártalo para empezar otro.», abre ese conteo y toca *Descartar lo que conté aquí*; después ya puedes empezar otro.
-- Si aparece que un artículo «no entró al conteo», ese artículo no se ajusta en el inventario.
+- Si un producto dice «no entró al conteo», no se ajusta en el inventario.
 - Si aparece «No se aplicó» junto a un producto, ese producto no cambió en el inventario: debajo dice si hay que volver a contarlo o si lo resuelve el dueño en el panel.
 - Si aparece «No se pudo comprobar si todo se aplicó…», no repitas el conteo: con conexión, abre ese conteo en *Conteos* y revisa si algún producto dice «No se aplicó».
-- Si al seguir un conteo que ya estaba en *Conteos* aparece «A este conteo ya no se le pueden agregar artículos. Para contar otro artículo, crea un conteo nuevo.», cuenta los artículos que ya trae; para contar otro, termina este conteo y empieza uno nuevo con *Contar existencia*.
+- Si al seguir un conteo que ya estaba en *Conteos* aparece «A este conteo ya no se le pueden agregar productos ni insumos. Para contar otro, crea un conteo nuevo.», cuenta los productos que ya trae; para contar otro, termina este conteo y empieza uno nuevo con *Contar existencia*.
 - Si aparece «Este conteo ya se descartó y se cancelará en cuanto haya conexión. Para contar, crea un conteo nuevo.», ese conteo ya no se sigue: empieza otro con *Contar existencia*.
 
 ## Sin internet
