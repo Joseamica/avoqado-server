@@ -223,7 +223,7 @@ describe('🔴 la dueña de UNA sucursal ya no administra el equipo de toda la o
 
     expect(res.status).toBe(403)
     expect(res.body.code).toBe('ORG_OWNER_REQUIRED')
-    expect(res.body.message).toMatch(/Sólo el dueño de la organización/)
+    expect(res.body.message).toMatch(/Sólo el dueño del negocio/)
     expect(prismaMock.staffVenue.updateMany).not.toHaveBeenCalled()
     expect(prismaMock.staffVenue.upsert).not.toHaveBeenCalled()
     expect(prismaMock.staff.update).not.toHaveBeenCalled()
@@ -421,7 +421,7 @@ describe('🔴 «Desactivar» con candado: soporte cambia a la persona justo mie
     const res = await request(app()).patch(`${BASE}/admin-b/status`).set(como('dueno-org')).send({ active: true })
 
     expect(res.status).toBe(404)
-    expect(res.body.message).toBe('Esta persona ya no es parte de esta organización.')
+    expect(res.body.message).toBe('Esta persona ya no es parte de este negocio.')
     expect(prismaMock.staffVenue.updateMany).not.toHaveBeenCalled()
   })
 
@@ -555,7 +555,7 @@ describe('🔴 quien ya no es de la organización (soporte lo sacó) no se cambi
     const res = await request(app()).patch(`${BASE}/ex-miembro/${ruta}`).set(como('dueno-org')).send(body)
 
     expect(res.status).toBe(404)
-    expect(res.body.message).toBe('Esta persona ya no es parte de esta organización.')
+    expect(res.body.message).toBe('Esta persona ya no es parte de este negocio.')
     expect(prismaMock.staffVenue.updateMany).not.toHaveBeenCalled()
     expect(prismaMock.staffVenue.upsert).not.toHaveBeenCalled()
     expect(prismaMock.staff.update).not.toHaveBeenCalled()

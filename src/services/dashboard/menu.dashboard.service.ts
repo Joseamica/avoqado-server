@@ -150,7 +150,7 @@ export async function createMenuCategory(venueId: string, data: CreateMenuCatego
   })
 
   if ((existingCategory && !existingCategory.deletedAt) || (await hayVisibleConEseNombre(venueId, data.name))) {
-    throw new BadRequestError(`Ya existe una categoría con el nombre '${data.name}' en este establecimiento.`)
+    throw new BadRequestError(`Ya existe una categoría con el nombre '${data.name}' en esta sucursal.`)
   }
   // El nombre de una ELIMINADA (encargo bc1dcc) sí se puede usar: el dueño ya no la ve. Se REUSA esa misma fila, como cuando hoy
   // se vuelve a prender una apagada. Así nunca hay dos «EVENTO»: sus productos borrados, si regresan, caen en la que el dueño ve,
@@ -158,7 +158,7 @@ export async function createMenuCategory(venueId: string, data: CreateMenuCatego
   // Sólo con el MISMO nombre (sin mayúsculas ni espacios): «21» no reusa a «2+1» aunque compartan slug; eso se rechaza como hoy.
   const mismoNombreQue = (c: { name: string }) => c.name.trim().toLowerCase() === data.name.trim().toLowerCase()
   if (existingCategory?.deletedAt && !mismoNombreQue(existingCategory)) {
-    throw new BadRequestError(`Ya existe una categoría con el nombre '${data.name}' en este establecimiento.`)
+    throw new BadRequestError(`Ya existe una categoría con el nombre '${data.name}' en esta sucursal.`)
   }
   const reusar = existingCategory?.deletedAt ? existingCategory : await eliminadaConEseNombre(venueId, data.name)
 
@@ -282,7 +282,7 @@ export async function createMenuCategory(venueId: string, data: CreateMenuCatego
         .catch(e => {
           // Una importación o un producto que regresó la volvió a mostrar en medio: ya existe, como cualquier otra con ese nombre.
           if ((e as any)?.code === 'P2025') {
-            throw new BadRequestError(`Ya existe una categoría con el nombre '${data.name}' en este establecimiento.`)
+            throw new BadRequestError(`Ya existe una categoría con el nombre '${data.name}' en esta sucursal.`)
           }
           throw e
         })
@@ -423,7 +423,7 @@ export async function updateMenuCategory(venueId: string, categoryId: string, da
       where: { venueId_slug: { venueId, slug: newSlugFromName } }, // Use the string variable here
     })
     if (existingCategoryWithNewSlug && existingCategoryWithNewSlug.id !== categoryId) {
-      throw new BadRequestError(`Ya existe una categoría con el nombre '${data.name}' en este establecimiento.`) // mismo aviso que el alta (hz:5fad4f26:D2)
+      throw new BadRequestError(`Ya existe una categoría con el nombre '${data.name}' en esta sucursal.`) // mismo aviso que el alta (hz:5fad4f26:D2)
     }
   } else if (data.name) {
     updateData.name = data.name // Name provided but same as before, no slug change needed
@@ -1559,8 +1559,8 @@ async function findLinkableProductForModifier(
     const plan = await nombreDelPlanParaTexto(LIGA_DE_EXTRA_PLAN.feature, LIGA_DE_EXTRA_PLAN.plan)
     throw new AppError(
       plan === null
-        ? 'Ligar un extra a un platillo del menú ya no se incluye en los planes.'
-        : `Ligar un extra a un platillo del menú es parte del plan ${plan}. Sube a ${plan} para usarlo.`,
+        ? 'Ligar un extra a un producto del menú ya no se incluye en los planes.'
+        : `Ligar un extra a un producto del menú es parte del plan ${plan}. Sube a ${plan} para usarlo.`,
       403,
       true,
       'MODIFIER_LINK_REQUIRES_PREMIUM', // código fijo aunque cambie el plan: los clientes ya lo leen
@@ -1579,11 +1579,11 @@ async function findLinkableProductForModifier(
     },
   })
   if (!product) {
-    throw new NotFoundError('Ese platillo no existe en este negocio.', 'MODIFIER_LINK_PRODUCT_NOT_FOUND')
+    throw new NotFoundError('Ese producto no existe en este negocio.', 'MODIFIER_LINK_PRODUCT_NOT_FOUND')
   }
   if (product.soldByWeight) {
     throw new BadRequestError(
-      `«${product.name}» se vende por kilo: un extra no puede descontarlo. Elige un platillo que se venda por pieza.`,
+      `«${product.name}» se vende por kilo: un extra no puede descontarlo. Elige un producto que se venda por pieza.`,
       'MODIFIER_LINK_SOLD_BY_WEIGHT',
     )
   }
@@ -1600,8 +1600,8 @@ async function findLinkableProductForModifier(
     const plan = await nombreDelPlanParaTexto(LIGA_QUE_DESCUENTA_PLAN.feature, LIGA_QUE_DESCUENTA_PLAN.plan)
     throw new AppError(
       plan === null
-        ? `«${product.name}» lleva inventario: que un extra lo descuente ya no se incluye en los planes. Liga un platillo sin inventario (sólo cuenta en el reporte).`
-        : `«${product.name}» lleva inventario: que un extra lo descuente es del plan ${plan}. Liga un platillo sin inventario (sólo cuenta en el reporte) o sube a ${plan}.`,
+        ? `«${product.name}» lleva inventario: que un extra lo descuente ya no se incluye en los planes. Liga un producto sin inventario (sólo cuenta en el reporte).`
+        : `«${product.name}» lleva inventario: que un extra lo descuente es del plan ${plan}. Liga un producto sin inventario (sólo cuenta en el reporte) o sube a ${plan}.`,
       403,
       true,
       'MODIFIER_LINK_DEDUCT_REQUIRES_PREMIUM',
@@ -1674,7 +1674,7 @@ export async function searchLinkableProducts(venueId: string, query: { search?: 
 
 const linkAndRawMaterialError = () =>
   new BadRequestError(
-    'Un extra descuenta un insumo o un platillo del menú, no los dos. Quita uno antes de poner el otro.',
+    'Un extra descuenta un insumo o un producto del menú, no los dos. Quita uno antes de poner el otro.',
     'MODIFIER_LINK_AND_RAW_MATERIAL',
   )
 
@@ -1694,7 +1694,7 @@ function assertCostoDelExtraCabe(cost: Prisma.ModifierUpdateInput['cost']): void
   const guardable = Prisma.Decimal.isDecimal(cost) || typeof cost === 'number' || typeof cost === 'string'
   if (!guardable || fitsRecipeCostColumnV1(cost)) return
   throw new BadRequestError(
-    'El costo del extra (cantidad × costo del insumo, o el del platillo ligado) no cabe: el máximo es $999,999.99. Revisa la cantidad o la unidad.',
+    'El costo del extra (cantidad × costo del insumo, o el del producto ligado) no cabe: el máximo es $999,999.99. Revisa la cantidad o la unidad.',
     'MODIFIER_COST_TOO_LARGE',
   )
 }
@@ -1880,7 +1880,7 @@ export async function updateModifier(
         linkedProduct &&
         !(await tx.product.findFirst({ where: { id: linkedProduct.id, venueId, deletedAt: null }, select: { id: true } }))
       ) {
-        throw new NotFoundError('Ese platillo no existe en este negocio.', 'MODIFIER_LINK_PRODUCT_NOT_FOUND')
+        throw new NotFoundError('Ese producto no existe en este negocio.', 'MODIFIER_LINK_PRODUCT_NOT_FOUND')
       }
       return tx.modifier.update({
         where: { id: modifierId },

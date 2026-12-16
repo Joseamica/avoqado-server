@@ -80,7 +80,7 @@ async function assertActiveReferences(tx: Prisma.TransactionClient, organization
     family.parent.parentId !== null ||
     family.children.length
   ) {
-    throw new AppError('El artículo requiere una subfamilia hoja con familia padre activa.', 422, true, 'CATALOG_FAMILY_LEAF_REQUIRED')
+    throw new AppError('El producto requiere una subfamilia hoja con familia padre activa.', 422, true, 'CATALOG_FAMILY_LEAF_REQUIRED')
   }
 }
 
@@ -107,7 +107,7 @@ async function loadItem(tx: Prisma.TransactionClient, organizationId: string, ca
     where: { id: catalogItemId, organizationId },
     select: CATALOG_ITEM_DETAIL_SELECT,
   })
-  if (!row) throw new NotFoundError('Artículo de catálogo no encontrado.')
+  if (!row) throw new NotFoundError('Producto de catálogo no encontrado.')
   return mapItem(row)
 }
 
@@ -326,9 +326,9 @@ async function updateAggregate(
     where: { id: input.catalogItemId, organizationId: context.organizationId },
     select: { id: true, sku: true, status: true, revision: true },
   })
-  if (!current) throw new NotFoundError('Artículo de catálogo no encontrado.')
+  if (!current) throw new NotFoundError('Producto de catálogo no encontrado.')
   if (current.status !== CatalogItemStatus.ACTIVE)
-    throw new ConflictError('Un artículo retirado no puede reactivarse.', 'CATALOG_ITEM_RETIRED')
+    throw new ConflictError('Un producto retirado no puede reactivarse.', 'CATALOG_ITEM_RETIRED')
   await assertActiveReferences(tx, context.organizationId, validated)
   const existing = await tx.catalogItemPrice.findMany({
     where: { organizationId: context.organizationId, catalogItemId: input.catalogItemId, scope: CatalogItemPriceScope.ORGANIZATION },
@@ -347,7 +347,7 @@ async function updateAggregate(
     },
     data: updateData(validated, actorId),
   })
-  if (changed.count !== 1) throw new ConflictError('La revisión del artículo cambió.', 'CATALOG_REVISION_CONFLICT')
+  if (changed.count !== 1) throw new ConflictError('La revisión del producto cambió.', 'CATALOG_REVISION_CONFLICT')
   const projected = await tx.catalogIdentifier.updateMany({
     where: { catalogItemId: input.catalogItemId, organizationId: context.organizationId, type: CatalogIdentifierType.CORPORATE_SKU },
     data: { code: validated.sku, normalizedCode: validated.normalizedSku, status: CatalogIdentifierStatus.ACTIVE },
@@ -378,8 +378,8 @@ async function retireAggregate(
     where: { id: input.catalogItemId, organizationId: context.organizationId },
     select: { id: true, status: true, revision: true },
   })
-  if (!current) throw new NotFoundError('Artículo de catálogo no encontrado.')
-  if (current.status !== CatalogItemStatus.ACTIVE) throw new ConflictError('El artículo ya fue retirado.', 'CATALOG_ITEM_RETIRED')
+  if (!current) throw new NotFoundError('Producto de catálogo no encontrado.')
+  if (current.status !== CatalogItemStatus.ACTIVE) throw new ConflictError('El producto ya fue retirado.', 'CATALOG_ITEM_RETIRED')
   const changed = await tx.catalogItem.updateMany({
     where: {
       id: input.catalogItemId,
@@ -389,7 +389,7 @@ async function retireAggregate(
     },
     data: { status: CatalogItemStatus.RETIRED, updatedById: actorId, revision: { increment: 1 } },
   })
-  if (changed.count !== 1) throw new ConflictError('La revisión del artículo cambió.', 'CATALOG_REVISION_CONFLICT')
+  if (changed.count !== 1) throw new ConflictError('La revisión del producto cambió.', 'CATALOG_REVISION_CONFLICT')
   // WHY: Retirement mirrors a tombstone and deliberately retains the unique
   // normalized code; a former corporate SKU can never be recycled.
   const projected = await tx.catalogIdentifier.updateMany({
@@ -513,7 +513,7 @@ export async function getCatalogItem(context: CatalogReadContext, catalogItemId:
     where: { id: catalogItemId, organizationId: context.organizationId },
     select: CATALOG_ITEM_DETAIL_SELECT,
   })
-  if (!row) throw new NotFoundError('Artículo de catálogo no encontrado.')
+  if (!row) throw new NotFoundError('Producto de catálogo no encontrado.')
   return mapItem(row)
 }
 

@@ -333,7 +333,7 @@ describe('Credit Pack Dashboard Service', () => {
 
       await expect(createCreditPack('venue-123', createData)).rejects.toThrow(BadRequestError)
       await expect(createCreditPack('venue-123', createData)).rejects.toThrow(
-        'Uno o mas productos no existen o no estan activos en este venue',
+        'Uno o mas productos no existen o no estan activos en esta sucursal',
       )
     })
 
@@ -616,7 +616,7 @@ describe('Credit Pack Dashboard Service', () => {
         updateCreditPack('venue-123', 'pack-123', {
           items: [{ productId: 'nonexistent', quantity: 5 }],
         }),
-      ).rejects.toThrow('Uno o mas productos no existen o no estan activos en este venue')
+      ).rejects.toThrow('Uno o mas productos no existen o no estan activos en esta sucursal')
     })
 
     it('should not create Stripe price when price does not change', async () => {

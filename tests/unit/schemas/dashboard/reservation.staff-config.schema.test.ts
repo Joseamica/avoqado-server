@@ -156,10 +156,10 @@ describe('staff schedule schemas', () => {
       'El ID del profesionista es requerido',
     )
     expect(messages(staffScheduleParamsSchema.safeParse({ venueId: '', staffVenueId: '' }) as any)).toEqual(
-      expect.arrayContaining(['El ID del establecimiento es requerido', 'El ID del profesionista es requerido']),
+      expect.arrayContaining(['El ID de la sucursal es requerido', 'El ID del profesionista es requerido']),
     )
     expect(messages(productStaffParamsSchema.safeParse({ venueId: 1, productId: undefined }) as any)).toEqual(
-      expect.arrayContaining(['El ID del establecimiento debe ser texto', 'El ID del producto es requerido']),
+      expect.arrayContaining(['El ID de la sucursal debe ser texto', 'El ID del producto es requerido']),
     )
   })
 

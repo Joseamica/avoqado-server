@@ -328,8 +328,8 @@ describe('D8 · PDF de la orden de compra', () => {
 
   it('🔴 la página sigue de x = 50 a 560: el IVA sale del ancho del nombre y las otras columnas no se mueven', async () => {
     const c = await llamadas(ordenMixta())
-    const encabezado = (texto: string) => c.find(x => x.texto === texto && x.y === c.find(h => h.texto === 'Artículo')!.y)!
-    const art = encabezado('Artículo')
+    const encabezado = (texto: string) => c.find(x => x.texto === texto && x.y === c.find(h => h.texto === 'Producto')!.y)!
+    const art = encabezado('Producto')
     const iva = encabezado('IVA')
     expect(art.x).toBe(50)
     expect(art.opts.width).toBeLessThan(250)
@@ -359,7 +359,7 @@ describe('D8 · PDF de la orden de compra', () => {
     expect(t).toContain(`${conTasa('IVA', 0.16, 16)}:`)
     expect(t).not.toContain('IVA')
     expect(t).not.toContain('IVA estimado:')
-    const art = c.find(x => x.texto === 'Artículo')!
+    const art = c.find(x => x.texto === 'Producto')!
     expect([art.x, art.opts.width]).toEqual([50, 250])
     const nombre = c.find(x => x.texto === 'Insumo harina')!
     expect(nombre.opts.width).toBe(250)

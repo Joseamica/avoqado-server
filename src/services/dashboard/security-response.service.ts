@@ -87,7 +87,7 @@ const VIOLATION_MESSAGES: Record<SecurityViolationType, Record<Language, string>
     en: 'I cannot execute write operations or data modifications',
   },
   [SecurityViolationType.CROSS_ORGANIZATION_ACCESS]: {
-    es: 'no puedo acceder a información de otra organización',
+    es: 'no puedo acceder a información de otro negocio',
     en: 'I cannot access information from another organization',
   },
 }
@@ -218,8 +218,8 @@ const ALTERNATIVE_SUGGESTIONS: Record<SecurityViolationType, Record<Language, st
   },
   [SecurityViolationType.CROSS_ORGANIZATION_ACCESS]: {
     es: [
-      'Consultar solo datos de tu organización actual',
-      'Cambiar de organización desde el menú principal si tienes acceso múltiple',
+      'Consultar solo datos de tu negocio actual',
+      'Cambiar de negocio desde el menú principal si tienes acceso múltiple',
       'Solicitar a un administrador global reportes consolidados',
     ],
     en: [

@@ -448,7 +448,7 @@ export async function createStockCount(
   // guardó vacío. Mejor fallar aquí que archivar un conteo que miente.
   if (productsToCount.length === 0 && rawMaterialsToCount.length === 0) {
     throw new BadRequestError(
-      'Ninguno de los artículos seleccionados se puede contar. Los artículos con receta no ' +
+      'Ninguno de los productos seleccionados se puede contar. Los productos con receta no ' +
         'llevan existencia propia: cuenta sus insumos.',
     )
   }

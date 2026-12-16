@@ -266,7 +266,7 @@ export function leerVentaDeMostrador(
 
   // Validate required fields
   if (!items || !Array.isArray(items) || items.length === 0) {
-    return { error: 'Se requiere al menos un item' }
+    return { error: 'Se requiere al menos un producto' }
   }
 
   // Validate each item has required fields.
@@ -281,7 +281,7 @@ export function leerVentaDeMostrador(
       if (typeof item.cortesiaReason !== 'string' || !item.cortesiaReason.trim()) {
         return { error: 'La razón de cortesía es requerida.' }
       }
-      if (item.discountId) return { error: 'Un ítem no puede tener cortesía y descuento al mismo tiempo.' }
+      if (item.discountId) return { error: 'Un producto no puede tener cortesía y descuento al mismo tiempo.' }
       if (item.promotionRef) return { error: 'Una promoción no puede darse de cortesía al crear la cuenta' }
     }
     // Una línea de promoción no trae productId ni precio: trae QUÉ promoción
@@ -315,7 +315,7 @@ export function leerVentaDeMostrador(
         (typeof item.name === 'string' && item.name.length > 0) ||
         typeof item.unitPrice === 'number'
       if (traeLineaNormal) {
-        return { error: 'Un item no puede ser producto y promoción a la vez: manda la promoción en su propia línea' }
+        return { error: 'Un renglón no puede ser producto y promoción a la vez: manda la promoción en su propio renglón' }
       }
       // 🔴 El motor cobra UNA instancia por `promotionRef` y la cantidad se
       // ignora: 3 combos entraban al ticket como 1 — subcobro de 2/3 del

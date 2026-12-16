@@ -235,13 +235,13 @@ function assertAudience(
   organization: { id: string; createdAt: Date },
 ) {
   if (!audienceIncludes(campaign, organization))
-    throw new ConflictError('Esta oferta no está disponible para tu organización.', 'HYBRID_OFFER_INELIGIBLE')
+    throw new ConflictError('Esta oferta no está disponible para tu negocio.', 'HYBRID_OFFER_INELIGIBLE')
 }
 
 const OFFER_BLOCKED: Record<HybridOfferBlocker, () => ConflictError> = {
   UNAVAILABLE: () => new ConflictError('La oferta cambió o terminó. Revisa las condiciones vigentes.', 'HYBRID_OFFER_UNAVAILABLE'),
   FULL: () => new ConflictError('Se agotaron los lugares de la oferta.', 'HYBRID_OFFER_FULL'),
-  INELIGIBLE: () => new ConflictError('Esta oferta no está disponible para tu organización.', 'HYBRID_OFFER_INELIGIBLE'),
+  INELIGIBLE: () => new ConflictError('Esta oferta no está disponible para tu negocio.', 'HYBRID_OFFER_INELIGIBLE'),
   PREPARING: () => new ConflictError('La oferta todavía está preparando su cobro.', 'HYBRID_OFFER_UNAVAILABLE'),
 }
 const offerChanged = () => new ConflictError('La oferta cambió; revisa una cotización nueva.', 'HYBRID_OFFER_UNAVAILABLE')
@@ -377,7 +377,7 @@ export async function observeHybridQuote(venueId: string, body: z.output<typeof 
     orderBy: { id: 'asc' },
   })
   if (redeemed.length)
-    throw new ConflictError('Tu organización ya utilizó esta campaña o tiene una aceptación pendiente.', 'HYBRID_OFFER_REDEEMED')
+    throw new ConflictError('Tu negocio ya utilizó esta campaña o tiene una aceptación pendiente.', 'HYBRID_OFFER_REDEEMED')
   // Planes editables (B2, Task 10, §11 F, §11.2): con una versión del editor, un plan fuera de venta (sin una prueba vigente de ese
   // plan) y el Básico no se compran por aquí: 409 PLAN_NOT_ON_SALE, antes de leer Stripe. Sin ella no se lee más que el puntero, y
   // sólo para una línea de plan o el Básico.
@@ -665,7 +665,7 @@ export async function acceptHybridQuote(venueId: string, staffId: string, quoteI
         const old = await tx.hybridRedemption.findUnique({
           where: { campaignId_organizationId: { campaignId: campaign.id, organizationId: observed.venue.organizationId } },
         })
-        if (old && old.status !== 'RELEASED') throw new ConflictError('Tu organización ya utilizó esta campaña.', 'HYBRID_OFFER_REDEEMED')
+        if (old && old.status !== 'RELEASED') throw new ConflictError('Tu negocio ya utilizó esta campaña.', 'HYBRID_OFFER_REDEEMED')
         if (old) await tx.hybridRedemption.update({ where: { id: old.id }, data: { purchaseId: quoteId, status: 'RESERVED' } })
         else
           await tx.hybridRedemption.create({

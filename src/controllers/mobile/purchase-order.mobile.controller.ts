@@ -239,7 +239,7 @@ export const receiveStock = async (req: Request, res: Response, next: NextFuncti
     const { items } = req.body
 
     if (!items || !Array.isArray(items) || items.length === 0) {
-      return res.status(400).json({ success: false, message: 'Se requiere al menos un item (items)' })
+      return res.status(400).json({ success: false, message: 'Se requiere al menos un renglón (items)' })
     }
 
     // Map Android field name `purchaseOrderItemId` → service field `itemId`.

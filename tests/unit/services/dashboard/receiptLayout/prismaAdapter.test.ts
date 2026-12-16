@@ -142,7 +142,7 @@ describe('buildReceiptInput', () => {
   it('🔴 un artículo sin productName no imprime "undefined"', () => {
     const sinNombre = { ...order, items: [{ ...order.items[0], productName: null }] }
     const input = buildReceiptInput({ order: sinNombre as never, payment: payment as never, venue: venue as never })
-    expect(input.sale.items[0].name).toBe('Artículo')
+    expect(input.sale.items[0].name).toBe('Producto')
   })
 
   it('la venta por peso arma su renglón de resumen', () => {

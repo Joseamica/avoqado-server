@@ -600,10 +600,10 @@ describe('F6 · motivoDevolucionSinNotaEnLaGlobal — el texto de la guarda de l
     ))
   it('🔴 por importe, una: emite la nota para corregir la global, y la venta se factura con su contador', () =>
     expect(motivoDevolucionSinNotaEnLaGlobal({ n: 1, cents: 5000, porImporte: true })).toBe(
-      `${inicio} una devolución por $50.00 sin su nota de crédito timbrada contra esa factura. Emite esa nota desde el pago de la devolución para corregir la factura global. Como la devolución fue por importe (sin artículos), no se puede comprobar qué productos quedaron: factura esta venta con tu contador.`,
+      `${inicio} una devolución por $50.00 sin su nota de crédito timbrada contra esa factura. Emite esa nota desde el pago de la devolución para corregir la factura global. Como la devolución fue por importe (sin productos), no se puede comprobar qué productos quedaron: factura esta venta con tu contador.`,
     ))
   it('🔴 varias y alguna por importe: en plural, y también con su contador', () =>
     expect(motivoDevolucionSinNotaEnLaGlobal({ n: 2, cents: 8000, porImporte: true })).toBe(
-      `${inicio} 2 devoluciones por $80.00 sin sus notas de crédito timbradas contra esa factura. Emite esas notas desde el pago de cada devolución para corregir la factura global. Como alguna fue por importe (sin artículos), no se puede comprobar qué productos quedaron: factura esta venta con tu contador.`,
+      `${inicio} 2 devoluciones por $80.00 sin sus notas de crédito timbradas contra esa factura. Emite esas notas desde el pago de cada devolución para corregir la factura global. Como alguna fue por importe (sin productos), no se puede comprobar qué productos quedaron: factura esta venta con tu contador.`,
     ))
 })

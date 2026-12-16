@@ -519,7 +519,7 @@ async function recibirUnaVez(
       // Con número de envío, un renglón que ya no es de la orden lo decide la constancia (si ya entró, «ya registrada») y si no, el
       // «La orden cambió» de abajo: no un 404 antes de mirarla (Codex r5 #7).
       if (!renglon && llave) return []
-      if (!renglon) throw new NotFoundError('Artículo de la orden no encontrado')
+      if (!renglon) throw new NotFoundError('Renglón de la orden no encontrado')
       // En cajas, el peso se liga a ESTA entrega: las cajas tienen que contarse sobre lo que vio quien pesó (el panel lo manda).
       if (renglon.presentationFactor && i.quantityReceivedBefore == null) {
         throw new BadRequestError('Para recibir pesando un renglón en cajas, vuelve a abrir la orden y pesa otra vez.')
@@ -647,7 +647,7 @@ async function recibirUnaVez(
         const targetQty = meta.toNumber()
         if (meta.greaterThan(poItem.quantityOrdered)) {
           throw new BadRequestError(
-            `No se puede recibir ${receiveItem.receivedQuantity} ${poItem.unit} de "${poItem.rawMaterial?.name ?? poItem.product?.name ?? 'el artículo'}": ` +
+            `No se puede recibir ${receiveItem.receivedQuantity} ${poItem.unit} de "${poItem.rawMaterial?.name ?? poItem.product?.name ?? 'el producto o insumo'}": ` +
               `excede la cantidad ordenada (${Number(poItem.quantityOrdered)} ${poItem.unit}).`,
           )
         }
@@ -768,7 +768,7 @@ async function recepcionRepetida(
     const renglon = renglones.find(x => x.id === r.itemId)!
     return {
       itemId: r.itemId,
-      nombre: renglon.rawMaterial?.name ?? renglon.product?.name ?? 'el artículo',
+      nombre: renglon.rawMaterial?.name ?? renglon.product?.name ?? 'el producto o insumo',
       cantidad: r.receivedQuantity,
       unidad: renglon.unit,
       recibidoEn: ultimas.get(r.itemId)!.at.toISOString(),

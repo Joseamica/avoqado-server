@@ -134,7 +134,7 @@ describe('link_modifier_to_menu_item', () => {
   })
 
   it('sin Pro (plan Gratis) no liga y explica el plan; pide el del reporte, ADVANCED_REPORTS', async () => {
-    mockGate.mockResolvedValue('Ligar un extra a un platillo del menú no está incluido en el plan actual…')
+    mockGate.mockResolvedValue('Ligar un extra a un producto del menú no está incluido en el plan actual…')
     const out = parse(await call({ venueId: 'v1', modifierName: 'Papas', menuItemName: 'Papas' }))
     expect(out).toMatchObject({ ok: false, planRequired: true })
     expect(mockGate).toHaveBeenCalledWith('v1', 'ADVANCED_REPORTS', expect.any(String))

@@ -91,8 +91,7 @@ describe('sendTerminalPayment — cada rechazo de admisión sale con su código 
     },
     {
       nombre: 'terminal de otro establecimiento',
-      error: () =>
-        new TerminalUnavailableError('La terminal no pertenece a este establecimiento', 403, 'TERMINAL_NOT_IN_VENUE', { requestId }),
+      error: () => new TerminalUnavailableError('La terminal no pertenece a esta sucursal', 403, 'TERMINAL_NOT_IN_VENUE', { requestId }),
       httpStatus: 403,
       code: 'TERMINAL_NOT_IN_VENUE',
     },
@@ -270,7 +269,7 @@ describe('sendTerminalPayment — cada rechazo de admisión sale con su código 
   it('una terminal registrada en OTRO venue ya no se corta antes del servicio: el servicio la rechaza bajo el candado (con lápida)', async () => {
     getTerminalMock.mockReturnValue({ terminalId: 't-1', venueId: 'venue-OTRO', socketId: 'sock-1' })
     const res = await responder(
-      new TerminalUnavailableError('La terminal no pertenece a este establecimiento', 403, 'TERMINAL_NOT_IN_VENUE', { requestId }),
+      new TerminalUnavailableError('La terminal no pertenece a esta sucursal', 403, 'TERMINAL_NOT_IN_VENUE', { requestId }),
     )
     expect(sendPaymentToTerminalMock).toHaveBeenCalledTimes(1)
     expect(res.statusCode).toBe(403)

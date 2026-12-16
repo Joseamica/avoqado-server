@@ -449,7 +449,7 @@ export function requiredPermissionsForIntent(intent: SyncIntentInput): string[] 
 function invalidAddItemsReason(items: any[]): string | null {
   for (const item of items) {
     if (!Number.isInteger(item?.quantity) || item.quantity < 1) {
-      return 'La cantidad de cada artículo debe ser un entero mayor a cero'
+      return 'La cantidad de cada producto debe ser un entero mayor a cero'
     }
     if (item.customUnitPriceCents != null && (!Number.isInteger(item.customUnitPriceCents) || item.customUnitPriceCents < 0)) {
       return 'El precio de una línea de monto libre no puede ser negativo'
@@ -457,7 +457,7 @@ function invalidAddItemsReason(items: any[]): string | null {
     // Venta por peso: los kilos alimentan la misma deducción de inventario, así
     // que un peso cero o negativo tiene el mismo efecto que una cantidad mala.
     if (item.weightQuantity != null && (typeof item.weightQuantity !== 'number' || !(item.weightQuantity > 0))) {
-      return 'El peso de un artículo vendido por peso debe ser mayor a cero'
+      return 'El peso de un producto vendido por peso debe ser mayor a cero'
     }
   }
   return null
@@ -487,7 +487,7 @@ function invalidPromotionLinesReason(items: any[]): string | null {
       item.unitPrice != null ||
       item.customUnitPriceCents != null
     if (traeLineaNormal) {
-      return 'Un item no puede ser producto y promoción a la vez: manda la promoción en su propia línea'
+      return 'Un renglón no puede ser producto y promoción a la vez: manda la promoción en su propio renglón'
     }
     if (item.quantity != null && item.quantity !== 1) {
       return 'Una promoción no lleva cantidad: manda una línea por combo, cada una con su propio promotionInstanceId'
@@ -2718,7 +2718,7 @@ async function applySplitOrder(
       status: 'REJECTED',
       errorCode: 'ITEMS_NOT_RESOLVED',
       message:
-        'No se pudieron identificar todos los artículos a separar (pudieron eliminarse o moverse). ' +
+        'No se pudieron identificar todos los productos a separar (pudieron eliminarse o moverse). ' +
         'Revisa la cuenta y vuelve a separarla manualmente.',
     }
   }

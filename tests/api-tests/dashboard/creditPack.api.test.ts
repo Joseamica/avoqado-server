@@ -313,7 +313,7 @@ describe('Credit Pack API - Authentication, Authorization & Validation', () => {
       const res = await api().post(BASE).set('Authorization', `Bearer ${token}`).send({ name: 'Pack', price: 100, items: [] })
       expect(res.status).toBe(400)
       expect(res.body).toHaveProperty('message')
-      expect(res.body.message).toMatch(/item/i)
+      expect(res.body.message).toMatch(/producto/i)
     })
 
     it('should return 400 when price is negative', async () => {
@@ -552,7 +552,7 @@ describe('Credit Pack API - Authentication, Authorization & Validation', () => {
       const res = await api().patch(`${BASE}/${PACK_ID}`).set('Authorization', `Bearer ${token}`).send({ items: [] })
       expect(res.status).toBe(400)
       expect(res.body).toHaveProperty('message')
-      expect(res.body.message).toMatch(/item/i)
+      expect(res.body.message).toMatch(/producto/i)
     })
 
     it('should return 400 when items have quantity 0 on update', async () => {

@@ -6,7 +6,7 @@ import { z } from 'zod'
  */
 export const generateActivationCodeSchema = z.object({
   params: z.object({
-    venueId: z.string().cuid({ message: 'El ID del venue debe ser un CUID válido.' }),
+    venueId: z.string().cuid({ message: 'El ID de la sucursal debe ser un CUID válido.' }),
     terminalId: z.string().refine(
       val => {
         // Accept CUID, CUID2 (variable length 20-25 chars), and UUID (legacy terminals)
