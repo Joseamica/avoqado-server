@@ -123,6 +123,49 @@ describe('filtro de respuestas del catálogo de directorio', () => {
     expect(parsed(redactDirectoryResult(asText({ cajaId: 'c1', porCaja: [] }), 'daily_sales'))).toEqual({ cajaId: 'c1', porCaja: [] })
   })
 
+  // hz:5e629f81:D4 (Codex r3): surtir en presentación vive sólo en el MCP libre; el certificado responde lo que se revisó.
+  it('🔴 traslados y presentaciones certificados: sin precio de surtido, área, ubicación ni presentación', () => {
+    const revisado = { id: 'i1', quantityRequested: '21.96', quantityDispatched: '21.96', quantityReceived: '0', unit: 'KILOGRAM' }
+    const nuevo = {
+      presentationName: 'caja',
+      presentationFactor: '21.96',
+      presentationQuantityRequested: '1',
+      presentationQuantityDispatched: '1',
+      presentationQuantityReceived: null,
+      presentationQuantityPending: '1',
+      quantityPending: '21.96',
+      unitPrice: '600',
+      amount: '600.00',
+      destinationArea: 'Cocina',
+      rawMaterialName: 'Huevo',
+      storageLocation: 'A1-P2',
+    }
+    for (const tool of ['inter_venue_transfer_detail', 'create_inter_venue_transfer', 'receive_inter_venue_transfer']) {
+      const insumo = { id: 'r1', name: 'Huevo · caja · Cocina' }
+      const transfer = {
+        id: 't1',
+        version: 7,
+        totalAmount: '600.00',
+        items: [{ ...revisado, ...nuevo, sourceRawMaterial: { ...insumo, storageLocation: 'A1-P2' } }],
+      }
+      expect(parsed(redactDirectoryResult(asText({ ok: true, transfer }), tool))).toEqual({
+        ok: true,
+        transfer: { id: 't1', version: 7, items: [{ ...revisado, sourceRawMaterial: insumo }] },
+      })
+    }
+    const caja = { nombre: 'caja', equivaleAUnidadesBase: 21.96, empaqueVacio: 2.5 }
+    for (const tool of ['raw_material_presentations', 'set_raw_material_presentations'])
+      expect(parsed(redactDirectoryResult(asText({ presentaciones: [{ ...caja, precioDeSurtido: 600 }] }), tool))).toEqual({
+        presentaciones: [caja],
+      })
+    expect(parsed(redactDirectoryResult(asText({ ok: true, name: 'Huevo', storageLocation: 'A1' }), 'update_raw_material'))).toEqual({
+      ok: true,
+      name: 'Huevo',
+    })
+    // Otra herramienta con una llave del mismo nombre no pierde nada.
+    expect(parsed(redactDirectoryResult(asText({ amount: 5 }), 'list_payments'))).toEqual({ amount: 5 })
+  })
+
   // hz:de3ca3e4:D1 (v12.3 B11): lo que agregó «Caja que no falla» a cada sesión vive sólo en el MCP libre; el certificado responde lo
   // revisado. El MCP libre no pasa por aquí: lo devuelve todo.
   it('🔴 B11: las gavetas certificadas no publican llegoDespues, sus totales, su cursor, desgloseAlFirmar ni eventoId', () => {
