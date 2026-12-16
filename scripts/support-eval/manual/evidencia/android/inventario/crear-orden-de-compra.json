@@ -38,7 +38,7 @@
       "paso": 3,
       "archivo": "app/src/main/java/com/avoqado/pos/inventory/presentation/purchaseorders/CreatePurchaseOrderSheet.kt",
       "linea": 336,
-      "cita": "text = \"+ Agregar artículo\","
+      "cita": "text = \"+ Agregar producto o insumo\","
     },
     {
       "paso": 4,
@@ -137,12 +137,12 @@
       "linea": 56
     },
     {
-      "ruta": "«No encontramos este artículo: quítalo de la orden»",
+      "ruta": "«No encontramos este producto o insumo: quítalo de la orden»",
       "archivo": "app/src/main/java/com/avoqado/pos/inventory/presentation/purchaseorders/CuentasDeLaOrden.kt",
       "linea": 54
     },
     {
-      "ruta": "Artículo que no se compra (con receta): el motivo del SERVIDOR",
+      "ruta": "Producto que no se compra (con receta): el motivo del SERVIDOR",
       "archivo": "app/src/main/java/com/avoqado/pos/inventory/presentation/purchaseorders/CuentasDeLaOrden.kt",
       "linea": 55
     },
