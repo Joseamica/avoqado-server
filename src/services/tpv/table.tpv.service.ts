@@ -14,6 +14,9 @@ import { cajaDeLaPeticion } from '../shared/cajaDelAparato'
 import { cajaDelCobroDeLaPeticion } from '../shared/cajaDelCobro'
 import { ORDER_LOCK_WAIT_BUDGET, lockExistingOrderForPayment, turnoDeLaOrdenQueNace, ventaDeLaColaEnTx } from '../shared/paymentShiftClaim'
 import { ESTADOS_FUERA_DE_LA_MESA, esCuentaVivaSinPagar } from '../shared/cuentaEnLaMesa'
+import { PAGO_PARA_SALDO_SELECT } from '../shared/orderBalance'
+import { ESTADOS_DE_PAGO_DEL_RESTANTE } from './restanteDeLaMesa'
+import { tarjetaDeLaCuenta } from './tarjetaDeLaCuenta'
 import { asegurarFichasLibres, cederNumeroDeFicha, rechazarSiEsFicha } from './fichas.service'
 import { assertCardOrderMoneyFrozenInTx } from '../online-ordering/card/guards'
 
@@ -85,7 +88,20 @@ interface TableStatusResponse {
     waiterId: string | null
     waiterName: string | null
     createdAt: Date
+    /**
+     * hz:d9cc7052:D2 (aditivo): lo que debe la cuenta, en pesos, con los MISMOS números que «Ver cuenta» (`tarjetaDeLaCuenta`). `total`
+     * (la columna) no sirve para restar: a veces trae la propina y a veces no. `null` = de otro sistema o de reparto en efectivo.
+     */
+    saldo: { total: number; pagado: number; restante: number } | null
+    /** hz:d9cc7052:D2 (aditivo): la cuenta de la que nació por una ronda tardía. El efectivo sin red de ésa puede caer aquí. */
+    cuentaAparteDe: string | null
   }>
+}
+
+/** Sin descuentos ni cargos: sólo arman los renglones de la tarjeta, que el plano no usa; los totales salen de la cabecera y los pagos. */
+function saldoParaElPlano(orden: Parameters<typeof tarjetaDeLaCuenta>[0] & { payments: Parameters<typeof tarjetaDeLaCuenta>[3] }) {
+  const tarjeta = tarjetaDeLaCuenta(orden, [], [], orden.payments)
+  return tarjeta && { total: tarjeta.total, pagado: tarjeta.pagado, restante: tarjeta.restante }
 }
 
 /**
@@ -116,6 +132,24 @@ export async function getTablesWithStatus(venueId: string): Promise<TableStatusR
       _count: { select: { items: true } },
       servedById: true,
       servedBy: { select: { firstName: true, lastName: true } },
+      // Lo que pide `tarjetaDeLaCuenta` (olvidar uno no compila). Los pagos salen en UNA consulta más, sólo de las cuentas abiertas.
+      originSystem: true,
+      source: true,
+      externalId: true,
+      status: true,
+      paymentStatus: true,
+      contratoDePrecio: true,
+      subtotal: true,
+      discountAmount: true,
+      serviceChargeAmount: true,
+      taxAmount: true,
+      thirdPartyCashDue: true,
+      cashTipDue: true,
+      rondaTardiaDeId: true,
+      payments: {
+        where: { status: { in: ESTADOS_DE_PAGO_DEL_RESTANTE } },
+        select: { ...PAGO_PARA_SALDO_SELECT, status: true, thirdPartyCashAmount: true },
+      },
     },
     orderBy: { createdAt: 'asc' },
   })
@@ -221,6 +255,8 @@ export async function getTablesWithStatus(venueId: string): Promise<TableStatusR
       waiterId: o.servedById ?? null,
       waiterName: o.servedBy ? `${o.servedBy.firstName} ${o.servedBy.lastName}`.trim() : null,
       createdAt: o.createdAt,
+      saldo: saldoParaElPlano(o),
+      cuentaAparteDe: o.rondaTardiaDeId ?? null,
     })),
   }))
 
