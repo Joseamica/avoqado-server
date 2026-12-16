@@ -7,6 +7,7 @@
  */
 jest.mock('@/services/dashboard/activity-log.service', () => ({ logAction: jest.fn().mockResolvedValue(undefined) }))
 
+import { Prisma } from '@prisma/client'
 import {
   assertPaymentActivationAccess,
   getPaymentActivation,
@@ -49,6 +50,8 @@ beforeEach(() => {
     step8_paymentInfo: null,
   } as never)
   prismaMock.onboardingProgress.update.mockResolvedValue({} as never)
+  // La fusión del formulario (`fusionarV2SetupData`, un UPDATE) dice cuántas filas de alta tocó: 1 = la organización la tiene.
+  prismaMock.$executeRaw.mockResolvedValue(1 as never)
   prismaMock.terminal.count.mockResolvedValue(0 as never)
   prismaMock.ecommerceMerchant.findFirst.mockResolvedValue(null as never)
 })
@@ -242,6 +245,58 @@ describe('guardar el perfil', () => {
 })
 
 /**
+ * 🔴 hz:5c80eb2d:D1 (15-dic): una organización SIN fila de alta (hecha a mano o vieja) no podía guardar la dirección: el
+ * servicio hacía `onboardingProgress.update` aunque no tuviera nada que escribir ahí, Prisma lanzaba P2025 y la
+ * transacción revertía también la dirección (500 en «Guardar dirección»).
+ */
+describe('🔴 la organización sin fila de alta (hz:5c80eb2d:D1)', () => {
+  const sinFila = () => {
+    prismaMock.onboardingProgress.findUnique.mockResolvedValue(null as never)
+    prismaMock.$executeRaw.mockResolvedValue(0 as never)
+    prismaMock.onboardingProgress.update.mockRejectedValue(
+      new Prisma.PrismaClientKnownRequestError('No record was found for an update.', { code: 'P2025', clientVersion: 'test' }),
+    )
+  }
+
+  it('guarda la dirección del local sin tocar el alta (ni crear su fila)', async () => {
+    sinFila()
+    await updatePaymentActivationProfile(
+      'venue-1',
+      'org-1',
+      { venueAddress: { address: 'Av. Reforma 1', city: 'CDMX', state: 'CDMX', zipCode: '06600' } },
+      'staff-1',
+    )
+    expect(prismaMock.venue.update).toHaveBeenCalledWith({
+      where: { id: 'venue-1' },
+      data: { address: 'Av. Reforma 1', city: 'CDMX', state: 'CDMX', zipCode: '06600' },
+    })
+    expect(prismaMock.onboardingProgress.update).not.toHaveBeenCalled()
+    expect(prismaMock.onboardingProgress.upsert).not.toHaveBeenCalled()
+    expect(prismaMock.onboardingProgress.create).not.toHaveBeenCalled()
+    expect(seccionesGuardadas()).toEqual({})
+  })
+
+  it.each([
+    ['la CLABE', { bank: { clabe: '012180012345678909', accountHolder: 'Juan' } }],
+    ['la identidad', { identity: { legalFirstName: 'Juan', legalLastName: 'Pérez', rfc: 'XAXX010101000' } }],
+  ])('🔴 %s NO inventa una fila de alta (se vería como un alta a medias): 409 claro y no se escribe nada', async (_c, input) => {
+    sinFila()
+    await expect(
+      updatePaymentActivationProfile(
+        'venue-1',
+        'org-1',
+        { ...input, venueAddress: { address: 'Av. Reforma 1', city: 'CDMX', state: 'CDMX', zipCode: '06600' } } as never,
+        'staff-1',
+      ),
+    ).rejects.toMatchObject({ statusCode: 409, code: 'ONBOARDING_RECORD_MISSING' })
+    expect(prismaMock.onboardingProgress.upsert).not.toHaveBeenCalled()
+    expect(prismaMock.onboardingProgress.create).not.toHaveBeenCalled()
+    expect(prismaMock.onboardingProgress.update).not.toHaveBeenCalled()
+    expect(logAction).not.toHaveBeenCalled()
+  })
+})
+
+/**
  * 🔴 El BANCO. `kycReview.service.ts:227` hace `bankName: paymentInfo?.bankName || null`, así que
  * si este endpoint no lo guarda, TODO local nacido del alta corta llega a la revisión de KYC —y a
  * la hoja de Blumon— con el banco vacío. Este endpoint existe precisamente para que ese dato no se
@@ -305,13 +360,15 @@ describe('el banco llega hasta la revisión de KYC', () => {
   it('🔴 al cambiar la CLABE, el banco VIEJO no sobrevive: el espejo describe la cuenta de HOY', async () => {
     prismaMock.onboardingProgress.findUnique.mockResolvedValue({
       v2SetupData: { step7: { clabe: CLABE_BUENA, bankName: 'Banorte' } },
-      step8_paymentInfo: { clabe: CLABE_BUENA, bankName: 'Banorte', accountHolder: 'Juan' },
+      step8_paymentInfo: { clabe: CLABE_BUENA, bankName: 'Banorte', accountHolder: 'Juan', accountType: 'checking' },
     } as never)
 
     await updatePaymentActivationProfile('venue-1', 'org-1', { bank: { clabe: CLABE_BBVA, accountHolder: 'Juan' } }, 'staff-1')
     const { step7, step8 } = mirrorDe()
     expect(step8.bankName).toBe('BBVA México')
     expect(step7.bankName).toBe('BBVA México')
+    // Lo que el espejo ya tenía y no se mandó se conserva.
+    expect(step8.accountType).toBe('checking')
   })
 
   // ── REGRESIÓN ──────────────────────────────────────────────────────────────

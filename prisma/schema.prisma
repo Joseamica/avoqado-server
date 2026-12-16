@@ -605,9 +605,13 @@ model Venue {
   // ==========================================
   // CREDIT PACKS / BUNDLES
   // ==========================================
-  creditPacks         CreditPack[]
-  creditPackPurchases CreditPackPurchase[]
-  creditTransactions  CreditTransaction[]
+  creditPacks            CreditPack[]
+  creditPackPurchases    CreditPackPurchase[]
+  creditTransactions     CreditTransaction[]
+  creditPackLineTitulars CreditPackLineTitular[]
+  folioPackAbsorptions   FolioPackAbsorption[]
+  folioPackNotices       FolioPackNotice[]
+  externalRefundCaptures ExternalRefundCapture[]
 
   // ==========================================
   // PAYMENT LINKS
@@ -4944,7 +4948,11 @@ model Order {
   commissionCalculations CommissionCalculation[]
 
   // Credit Packs (for future TPV integration)
-  creditTransactions CreditTransaction[]
+  creditTransactions     CreditTransaction[]
+  // Paquete en el folio (hz:433063d4:D18): lo que el negocio absorbió, los avisos de la terminal y lo devuelto por fuera.
+  folioPackAbsorption    FolioPackAbsorption?
+  folioPackNotices       FolioPackNotice[]
+  externalRefundCaptures ExternalRefundCapture[]
 
   // Originating reservation — set by check-in auto-conversion so the cashier
   // sees the booked services + picked modifiers pre-populated. Idempotency
@@ -5143,6 +5151,9 @@ model OrderItem {
   /// NULL = sigue el `ivaTratamiento` VIVO del producto (todavía no se facturó, o el
   /// producto no ha cambiado desde entonces); no NULL = sellado — el renglón ya se
   /// facturó y su tratamiento queda congelado aunque el producto cambie después.
+  /// Excepción: el paquete de la tienda en línea (el IVA de su foto) y la tarjeta de
+  /// regalo (NO_OBJETO) lo traen desde que nacen, sin estar facturados. Para saber si
+  /// un renglón ya está en un CFDI se lee `OrderItemSelloIva`, nunca esta columna.
   /// Ver `src/services/fiscal/ivaDeRenglon.ts`.
   ivaTratamiento IvaTratamiento?
 
@@ -5259,6 +5270,9 @@ model OrderItem {
   creditPack         CreditPack?         @relation(fields: [creditPackId], references: [id], onDelete: Restrict)
   creditPackSnapshot Json?
   creditPackPurchase CreditPackPurchase?
+  /// Tienda en línea (hz:433063d4:D18): a quién se le entrega el paquete de este renglón. Aparte de la foto a propósito: la foto
+  /// la leen todos los lectores de renglones. Sólo la lee `titularDelRenglonEnTx`.
+  creditPackLineTitular CreditPackLineTitular?
 
   // ==========================================
   // SERIALIZED ITEM - Relation for unique barcode items
@@ -17209,6 +17223,10 @@ model CreditPack {
   badgeText String? @db.VarChar(40)
   badgeIcon String? @db.VarChar(20)
 
+  /// Tienda en línea (hz:433063d4:D18): la primera vez que un folio de este paquete se entregó o se retuvo al quedar pagado.
+  /// La lee la devolución sin venta: un negocio que ya vende paquetes en su tienda devuelve desde la venta. null = nunca.
+  soldInStoreAt DateTime?
+
   // Stripe (one-time product/price)
   stripeProductId String?
   stripePriceId   String?
@@ -17243,6 +17261,72 @@ model CreditPackItem {
 
   @@unique([creditPackId, productId])
   @@index([creditPackId])
+}
+
+/// Tienda en línea (hz:433063d4:D18): la titular (la compradora) de un renglón que vende un paquete. Una fila por renglón.
+/// NO va en `OrderItem.creditPackSnapshot`: la foto sale entera en cada lector de renglones (panel, TPV, POS, MCP). Sin fila
+/// (la caja del POS), la titular es el cliente de la cuenta. La ÚNICA lectura es `titularDelRenglonEnTx`
+/// (`src/services/shared/creditPacksOnPaidOrder.ts`). Sin llave a `Customer` a propósito: la entrega comprueba que sea clienta
+/// del negocio y, si no, retiene el renglón.
+model CreditPackLineTitular {
+  orderItemId String    @id
+  orderItem   OrderItem @relation(fields: [orderItemId], references: [id], onDelete: Cascade)
+  venueId     String
+  venue       Venue     @relation(fields: [venueId], references: [id], onDelete: Cascade)
+  customerId  String
+  createdAt   DateTime  @default(now())
+}
+
+/// Paquete en el folio (hz:433063d4:D18): lo que el negocio decidió absorber del faltante del paquete de una cuenta («El negocio
+/// absorbe»). Una fila por cuenta; lo absorbido baja lo que el paquete todavía pide (`reglaDelPaquete`).
+model FolioPackAbsorption {
+  id                 String   @id @default(cuid())
+  venueId            String
+  venue              Venue    @relation(fields: [venueId], references: [id], onDelete: Cascade)
+  orderId            String   @unique
+  order              Order    @relation(fields: [orderId], references: [id], onDelete: Cascade)
+  absorbedCents      Int
+  /// El faltante que vio quien absorbió, en centavos.
+  faltanteVistoCents Int
+  staffId            String
+  createdAt          DateTime @default(now())
+  updatedAt          DateTime @updatedAt
+}
+
+/// Paquete en el folio (hz:433063d4:D18): el aviso «se devolvió en la terminal en un folio con paquete», que no es caso. Uno por
+/// devolución; se quita con «Entendido».
+model FolioPackNotice {
+  id                 String    @id @default(cuid())
+  venueId            String
+  venue              Venue     @relation(fields: [venueId], references: [id], onDelete: Cascade)
+  orderId            String
+  order              Order     @relation(fields: [orderId], references: [id], onDelete: Cascade)
+  refundPaymentId    String    @unique
+  amountCents        Int
+  createdAt          DateTime  @default(now())
+  dismissedAt        DateTime?
+  dismissedByStaffId String?
+
+  @@index([orderId, dismissedAt])
+}
+
+/// Paquete en el folio (hz:433063d4:D18): «Ya se devolvió por fuera» sobre un cobro con tarjeta, con sus uno o dos asientos
+/// (`refundPaymentIds`). El mismo folio de la terminal no se registra dos veces en un cobro.
+model ExternalRefundCapture {
+  id                String   @id @default(cuid())
+  venueId           String
+  venue             Venue    @relation(fields: [venueId], references: [id], onDelete: Cascade)
+  orderId           String
+  order             Order    @relation(fields: [orderId], references: [id], onDelete: Cascade)
+  originalPaymentId String
+  receiptNumber     String?
+  description       String?
+  staffId           String
+  refundPaymentIds  String[]
+  createdAt         DateTime @default(now())
+
+  @@unique([originalPaymentId, receiptNumber])
+  @@index([orderId])
 }
 
 model CreditPackPurchase {
@@ -17286,6 +17370,11 @@ model CreditPackPurchase {
   // Llave de la entrega que manda el POS (D4, 5-nov): el aparato la guarda antes de cobrar. Una misma llave nunca crea dos
   // compras: el reintento tras perder la respuesta contesta la misma. Null = app vieja o MCP, como hoy.
   deliveryKey String?
+
+  // Paquete en el folio (hz:433063d4:D18): la decisión que devolvió o retiró el paquete, guardada donde se tomó.
+  // `{ origen: 'PUERTA' | 'RETIRAR' | 'POR_FUERA'; staffId; at; importeCents; clasesRetiradas: [{ productId; cantidad | null }];
+  //    faltanteVistoCents | null; devolucionesAlRetirar: string[] }`. null = ni devuelto ni retirado por la puerta (o compra de antes).
+  refundDecision Json?
 
   // Relations
   itemBalances CreditItemBalance[]

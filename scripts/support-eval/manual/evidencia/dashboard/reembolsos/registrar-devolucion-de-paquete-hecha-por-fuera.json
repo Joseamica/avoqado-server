@@ -1,0 +1,155 @@
+{
+  "pagina": "dashboard/reembolsos/registrar-devolucion-de-paquete-hecha-por-fuera",
+  "sourceRepo": "avoqado-web-dashboard",
+  "sourceRef": "5622b2792008559c4ce89fb9d78842dbc432a337",
+  "version": "develop + rama feat/d18-paquete-en-el-folio (sin publicar)",
+  "pasos": [
+    {
+      "paso": 1,
+      "archivo": "src/locales/es/orders.json",
+      "linea": 350,
+      "cita": "\"external\": \"Ya se devolvió por fuera\""
+    },
+    {
+      "paso": 1,
+      "archivo": "src/locales/es/orders.json",
+      "linea": 429,
+      "cita": "\"choosePayment\": \"¿De qué cobro con tarjeta?\","
+    },
+    {
+      "paso": 2,
+      "archivo": "src/locales/es/orders.json",
+      "linea": 430,
+      "cita": "\"previous\": \"Este cobro ya tiene devoluciones anotadas:\","
+    },
+    {
+      "paso": 2,
+      "archivo": "src/locales/es/orders.json",
+      "linea": 432,
+      "cita": "\"goToFolio\": \"Ir al folio\","
+    },
+    {
+      "paso": 2,
+      "archivo": "src/locales/es/orders.json",
+      "linea": 433,
+      "cita": "\"itIsAnother\": \"Es otra: seguir\","
+    },
+    {
+      "paso": 3,
+      "archivo": "src/locales/es/orders.json",
+      "linea": 434,
+      "cita": "\"receiptNumber\": \"Número de la devolución\","
+    },
+    {
+      "paso": 3,
+      "archivo": "src/locales/es/orders.json",
+      "linea": 436,
+      "cita": "\"noNumber\": \"Este comprobante no trae número\","
+    },
+    {
+      "paso": 3,
+      "archivo": "src/locales/es/orders.json",
+      "linea": 437,
+      "cita": "\"descriptionLabel\": \"¿Quién la hizo y cuándo?\","
+    },
+    {
+      "paso": 4,
+      "archivo": "src/locales/es/orders.json",
+      "linea": 438,
+      "cita": "\"whatWasRefunded\": \"¿Qué se devolvió?\","
+    },
+    {
+      "paso": 4,
+      "archivo": "src/locales/es/orders.json",
+      "linea": 439,
+      "cita": "\"rest\": \"Lo demás\","
+    },
+    {
+      "paso": 4,
+      "archivo": "src/locales/es/orders.json",
+      "linea": 444,
+      "cita": "\"review\": \"Revisar\","
+    },
+    {
+      "paso": 4,
+      "archivo": "src/locales/es/orders.json",
+      "linea": 448,
+      "cita": "\"confirmButton\": \"Sí, ya se devolvió\","
+    },
+    {
+      "paso": 4,
+      "archivo": "src/locales/es/orders.json",
+      "linea": 450,
+      "cita": "\"success\": \"Se registró la devolución\""
+    }
+  ],
+  "permisos": [
+    {
+      "permiso": "payments:refund",
+      "archivo": "avoqado-server/src/services/creditPacks/puertaDelPaquete.ts",
+      "linea": 335
+    },
+    {
+      "permiso": "creditPacks:delete",
+      "archivo": "avoqado-server/src/services/creditPacks/puertaDelPaquete.ts",
+      "linea": 336
+    },
+    {
+      "permiso": "orders:read",
+      "archivo": "src/routes/venueRoutes.tsx",
+      "linea": 283
+    }
+  ],
+  "plan": [],
+  "sinInternet": [],
+  "rutas": [
+    {
+      "ruta": "«Ya se devolvió por fuera» sólo para cobros con tarjeta (PACK_EXTERNAL_CARD_ONLY) y con comprobante único por folio (PACK_EXTERNAL_DUPLICATE)",
+      "archivo": "avoqado-server/src/services/creditPacks/erroresDelPaquete.ts",
+      "linea": 35
+    },
+    {
+      "ruta": "Permiso para abrir la venta: «Ver pedidos» es el nombre de orders:read en «Roles y permisos»",
+      "archivo": "src/locales/es/settings.json",
+      "linea": 468
+    },
+    {
+      "ruta": "Permiso para abrir la venta: sin orders:read, «Historial de ventas» no sale en el menú",
+      "archivo": "src/components/Sidebar/app-sidebar.tsx",
+      "linea": 487
+    },
+    {
+      "ruta": "Permiso para abrir la venta: lo da quien puede cambiar los permisos de un puesto (settings:manage)",
+      "archivo": "avoqado-server/src/routes/dashboard.routes.ts",
+      "linea": 10356
+    },
+    {
+      "ruta": "Permiso para abrir la venta: de fábrica, settings:manage lo traen administrador y dueño",
+      "archivo": "avoqado-server/src/lib/permissions.ts",
+      "linea": 1333
+    }
+  ],
+  "aparato": {
+    "estado": "NO APLICA",
+    "fotos": [],
+    "filasCreadas": []
+  },
+  "navegador": {
+    "estado": "PROBADO",
+    "herramienta": "playwright",
+    "servidor": "http://localhost:3043, SERVIDOR 74eac715f (base av-db-25-d18-qa); DASHBOARD 2cf15ed2",
+    "fecha": "2026-12-15",
+    "fotos": [
+      "docs/audit/2026-12-12-tienda-hibrida-fase-b/ensayo-navegador/f7-01-por-fuera-numero.png",
+      "docs/audit/2026-12-12-tienda-hibrida-fase-b/ensayo-navegador/f7-04-registrada.png",
+      "docs/audit/2026-12-12-tienda-hibrida-fase-b/ensayo-navegador/f7-06-mismo-comprobante.png"
+    ],
+    "filasCreadas": [],
+    "nota": "🔴 Con código ANTERIOR al de esta página: ensayo en navegador del 15-dic-2026 (docs/audit/2026-12-12-tienda-hibrida-fase-b/ensayo-navegador/report.md, flujos 7 y 8). $1,000 del paquete + $40 de «Lo demás» + $50 de propina: dos asientos y el paquete retirado; el mismo comprobante escrito de otra forma contesta «Esta devolución ya se registró · … · …»; con dos respuestas perdidas sale «No supimos si se guardó…» y otro clic deja una sola captura. Desde entonces la hoja cambió en importes y destinos de «Devolver paquete» (PackRefundSheet.tsx); los textos de «Ya se devolvió por fuera» no. El /full-testingv2 del mismo día, con el código de esta página, sólo enseña el botón: no repitió este flujo. No consta: el comprobante sin número ni «¿De qué cobro con tarjeta?»."
+  },
+  "codex": {
+    "lote": 18,
+    "ronda": 0,
+    "veredicto": "PENDIENTE"
+  }
+}

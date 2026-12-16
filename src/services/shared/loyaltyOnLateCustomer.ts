@@ -95,7 +95,10 @@ export interface SaleStampSnapshot {
   customerId: string
   status: string
   paymentStatus: string
-  /** Hay al menos un `Payment` REFUND COMPLETED (contado EXACTO, auditoría A #2). Un reembolso de la TPV deja la orden PAID. */
+  /**
+   * Hay al menos un `Payment` REFUND COMPLETED que quita lealtad (`ventaTieneReembolso`, contado EXACTO, auditoría A #2). Un reembolso
+   * de la TPV deja la orden PAID.
+   */
   reembolsada: boolean
   hasReversal: boolean
   primaryCustomerId: string | null
@@ -199,7 +202,7 @@ const VENTA_SELECT = {
 type Venta = Prisma.OrderGetPayload<{ select: typeof VENTA_SELECT }> & { reembolsada: boolean; esVentaNuevaDeCambio: boolean }
 
 /** El cliente global o el de una transacción (la reapertura lee DENTRO de la transacción de la liga). */
-type LectorDeVenta = Pick<Prisma.TransactionClient, 'order' | 'payment' | 'exchange'>
+type LectorDeVenta = Pick<Prisma.TransactionClient, 'order' | 'orderItem' | 'payment' | 'exchange'>
 
 export interface Programa {
   stampsEnabled: boolean

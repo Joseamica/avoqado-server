@@ -62,6 +62,7 @@ Para prenderlo hace falta:
 - Si la clienta dice «me salió pendiente en el banco»: es el dinero apartado. Si una caja abrió su pedido, ya se cobró. Si nadie lo abrió a tiempo o el cobro falló, se liberó y no se le cobró: quitar el pendiente depende de su banco y el negocio no lo puede acelerar. En *Ventas* › *Pedidos en línea* › *Bandeja*, en «Últimas 24 horas», el pedido dice «Venció sin respuesta» y «No se cobró la tarjeta» (no se cobró) o «Liberando la tarjeta…» (se está soltando).
 - Mientras espera a que una caja lo abra (hasta 10 minutos), el pedido pagado no sale en la *Bandeja* del panel: se abre y se cobra en la terminal o el POS, nunca en el panel. Sale en el panel al abrirse (en «Por entregar») o, si vence, en «Últimas 24 horas».
 - Si apagas *Pagar en línea*, cambias a «Sí, alguien del personal lo acepta» o apagas la tienda, los pedidos que ya se pagaron siguen sonando en las cajas hasta que alguien los abra o se liberen.
+- Un pedido que trae un paquete de clases nunca se paga en línea: la tienda dice «Este pedido trae un paquete: se paga en la caja.» y sólo ofrece pagar en caja, aunque *Pagar en línea* esté prendido.
 - Para devolver un pedido ya cobrado (no lo recogió o cambió de opinión), ve la guía de devolver un pedido en línea pagado con tarjeta.
 
 ## Sin internet
