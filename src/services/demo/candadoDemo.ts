@@ -408,6 +408,8 @@ export const APP_PERMITIDAS: ReadonlySet<string> = new Set([
   'auth',
   'cash-drawer',
   'categories',
+  // Sólo lee: qué renglones de una comanda pendiente ya se cancelaron (hz:ffa5d034:D6).
+  'comandas',
   'coupons',
   'credit-balances',
   'credit-packs',
