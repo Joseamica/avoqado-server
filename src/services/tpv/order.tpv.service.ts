@@ -4400,7 +4400,9 @@ export async function applyDiscount(
           data: {
             orderId,
             type: input.type,
-            name: input.reason || 'Descuento',
+            // hz:a029cb6b:D28: el nombre sale en el ticket del cliente; lo que escribió el personal va en su columna, para el reporte.
+            name: 'Descuento',
+            reason: input.reason || null,
             value: input.value,
             amount: discountAmount,
             taxReduction: 0,

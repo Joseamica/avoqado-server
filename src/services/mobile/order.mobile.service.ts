@@ -69,7 +69,7 @@ import {
 } from '../dashboard/tenderType.dashboard.service'
 import { deliveryTenderLabel } from '../delivery-channels/core/deliveryTenderProvisioning.service'
 import { avisarDineroDeRappi, type AvisoDeRappiEfectivo } from '../shared/avisoDeRappiEfectivo'
-import { copiaQueCuadra } from '../shared/lineasDelTicket'
+import { copiaQueCuadra, copiaSinProductos } from '../shared/lineasDelTicket'
 import { importePorPesoDeLaPeticionCents } from '../shared/importePorPeso'
 import { rechazarAccionDeCobroSobreRappiEnEfectivo } from '../shared/rappiEfectivoGuard'
 import { assertCardOrderMoneyFrozenInTx, assertNotCardOnlineOrderInTx, assertNotFolioInTx } from '../online-ordering/card/guards'
@@ -7107,6 +7107,9 @@ export async function registrarAbonoEnTx(
   if (entrada.lineasDelTicket != null && !copiaDelTicket) {
     logger.warn(`payCash: la copia del ticket no cuadra con lo cobrado o no cabe; no se guarda (orden ${orderId})`)
   }
+  // hz:a029cb6b:D28: el único cobro de la venta y al centavo: el comprobante enseña sus productos y descuentos, no «Pago parcial».
+  const cobraLaCuentaCompleta = saldaAqui && previousPayments.length === 0 && balance.total.eq(balance.paidAmount)
+  const guardarCopia = copiaDelTicket && !(cobraLaCuentaCompleta && copiaSinProductos(copiaDelTicket))
 
   const horaDelAparatoDelCobro = entrada.createdAt
     ? null
@@ -7135,7 +7138,7 @@ export async function registrarAbonoEnTx(
       // La cota de 24 h se mide contra la LLEGADA de la petición (Codex D93 r2 #2), no contra el momento de escribir.
       // (propiedad escrita, no `...`: la gramática cerrada del cobro, paymentShiftClaim.callers.guard)
       clientCreatedAt: horaDelAparatoDelCobro,
-      processorData: copiaDelTicket ? ({ lineasDelTicket: copiaDelTicket } as unknown as Prisma.InputJsonValue) : undefined,
+      processorData: guardarCopia ? ({ lineasDelTicket: copiaDelTicket } as unknown as Prisma.InputJsonValue) : undefined,
       amount: amountDecimal,
       tipAmount: tipDecimal,
       // Redondeo de efectivo: el ajuste del cajón, aparte de la venta (que queda exacta).

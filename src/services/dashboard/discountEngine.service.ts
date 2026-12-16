@@ -1886,7 +1886,7 @@ export async function aplicarDescuentosDelMotorEnTx(
  * @param orderId - Order ID
  * @param type - Discount type (PERCENTAGE, FIXED_AMOUNT, COMP)
  * @param value - Discount value
- * @param name - Discount name/reason
+ * @param name - Motivo que escribió el personal (se guarda en `reason`, nunca en el nombre público)
  * @param appliedById - Staff ID applying
  * @param authorizedById - Manager ID if comp
  * @param compReason - Reason for comp
@@ -1973,7 +1973,10 @@ export async function applyManualDiscount(
       data: {
         orderId,
         type: cortesia ? 'COMP' : type,
-        name,
+        // hz:a029cb6b:D28: el nombre sale en el ticket del cliente; lo que escribió el personal va en su columna, para el reporte.
+        name: cortesia ? 'Cortesía' : 'Descuento',
+        // Lo que las TPV 2.12–2.20 mandan cuando dejan vacía «Razón» no es un motivo (Codex r3): el reporte dice «Sin motivo».
+        reason: /^(descuento manual|cortes[ií]a)$/i.test(name.trim()) ? null : name || null,
         value,
         amount,
         taxReduction: 0, // Manual discounts don't adjust tax by default
