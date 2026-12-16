@@ -25,7 +25,13 @@ it('la bandeja cierra el caso de un paquete pagado en línea que no se pudo entr
     },
   })
 
-  const cerrado = await closeMoneyCase({ id: caso.id, tipo: 'DEVUELTO', texto: 'Se devolvió la parte que faltó', montoVisto: '1200.00', staffId: 'staff-prueba' })
+  const cerrado = await closeMoneyCase({
+    id: caso.id,
+    tipo: 'DEVUELTO',
+    texto: 'Se devolvió la parte que faltó',
+    montoVisto: '1200.00',
+    staffId: 'staff-prueba',
+  })
 
   expect(cerrado.resolutionKind).toBe('DEVUELTO')
   expect((await prisma.moneyAnomaly.findUniqueOrThrow({ where: { id: caso.id } })).resolvedAt).not.toBeNull()
