@@ -2998,6 +2998,9 @@ model RawMaterial {
   perishable    Boolean @default(false)
   shelfLifeDays Int? // Expected shelf life in days (used to calculate batch expiration dates)
 
+  /// «Ubicación en almacén» (CEDIS fase 2, hz:5e629f81:D4): texto libre («A1-P2») para encontrar el insumo; sale en la remisión.
+  storageLocation String?
+
   // Notifications
   notifyOnLowStock Boolean @default(true) // When false, low stock alerts still created but notifications are not sent
 
@@ -3063,6 +3066,9 @@ model RawMaterialPresentation {
   /// Sólo insumos que se miden por peso. Con él se recibe pesando: bruto − empaques × esto = lo que entra. NULL = sin empaque.
   /// CHECK `RawMaterialPresentation_tareWeight_no_negativo`.
   tareWeight   Decimal? @db.Decimal(14, 6)
+  /// «Precio de surtido» (CEDIS fase 2, hz:5e629f81:D4): lo que dice la remisión por UNA de esta presentación, con IVA incluido. No es
+  /// costo ni venta: nunca toca existencias ni lotes. NULL = sin precio. CHECK `RawMaterialPresentation_transferPrice_no_negativo`.
+  transferPrice Decimal? @db.Decimal(12, 2)
   isPurchase   Boolean @default(false) // unidad por defecto de COMPRA/entrada
   isDefaultOut Boolean @default(false) // unidad por defecto de SALIDA/remisión
 
@@ -3977,13 +3983,35 @@ model InterVenueTransferItem {
   dispatchShortfallReason  String? @db.Text
   notes                    String? @db.Text
 
+  /// CEDIS fase 2 (hz:5e629f81:D4): el renglón capturado en una presentación («3 caja»). Nombre, factor y precio se CONGELAN al crear el
+  /// traslado, como en la compra: cambiar después la presentación no mueve este renglón. Las cantidades de arriba siguen en la unidad
+  /// base. Nombre, factor y «pedido» van juntos o ninguno (CHECK). NULL = renglón en la unidad base, como siempre.
+  presentationName               String?
+  presentationFactor             Decimal? @db.Decimal(14, 6) // unidades BASE por cada 1 de la presentación
+  presentationQuantityRequested  Decimal? @db.Decimal(12, 3)
+  /// NULL tras despachar = salió en la unidad base (la tablet mandó kilos que no son cajas enteras): la remisión dice los kilos.
+  presentationQuantityDispatched Decimal? @db.Decimal(12, 3)
+  /// Cuántas se han recibido CAPTURADAS en la presentación: lo que entra es la diferencia del acumulado, para que recibir caja por caja
+  /// cierre exacto sin inventar ni esconder gramos (`baseDeLaPresentacion`).
+  presentationQuantityReceived   Decimal? @db.Decimal(12, 3)
+  /// Precio de surtido por presentación, con IVA incluido. Sólo para la remisión: el costo viaja en los lotes.
+  unitPrice                      Decimal? @db.Decimal(12, 2)
+  /// Para qué área de la tienda va («Cafetería»). Etiqueta de texto: el inventario sigue siendo por sucursal y no es una FulfillmentArea.
+  destinationArea                String?
+  /// El nombre y la «Ubicación en almacén» del insumo cuando salió: la remisión reimpresa dice lo mismo aunque después lo renombren o lo
+  /// muevan de lugar. NULL = todavía no sale.
+  rawMaterialName                String?
+  storageLocation                String?
+
   allocations   InterVenueTransferAllocation[]
   varianceLines InterVenueTransferVarianceLine[]
 
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
 
-  @@unique([transferId, sourceRawMaterialId, destinationRawMaterialId])
+  // Sin único por insumo a propósito: el mismo insumo puede ir en varias presentaciones o a varias áreas. El renglón idéntico lo rechaza
+  // el alta (`createInterVenueTransfer`), el único lugar donde nacen.
+  @@index([transferId])
   @@index([sourceRawMaterialId])
   @@index([destinationRawMaterialId])
 }
