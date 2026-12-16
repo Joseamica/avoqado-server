@@ -629,6 +629,8 @@ const MODEL_TO_DOMAIN: Record<string, string> = {
   DepositoRecibido: 'Modules, Features & Billing',
   SalidaBancaria: 'Modules, Features & Billing',
   EstrenoDelRegistroSpei: 'Modules, Features & Billing',
+  IntentoDePago: 'Modules, Features & Billing',
+  ComprobanteDePago: 'Modules, Features & Billing',
   CustomerDisplayDesign: 'Terminals / TPV Fleet',
   CustomerDisplayAsset: 'Terminals / TPV Fleet',
   AppUpdate: 'Terminals / TPV Fleet',
