@@ -28,15 +28,17 @@ import {
 } from './commission-utils'
 import { COMISION_POR_RENGLON, type CobroDeLaOrden, type OtroCobro } from './repartoPorCobro'
 
-/**
- * De un renglón, en un cobro: los centavos que comisionó; y cómo estaba el renglón entonces: los centavos que valía para ese esquema, sus
- * piezas y los centavos que cobraba la cuenta por él.
- */
-type Parte = [base: number, valia: number, piezas: number, precio: number]
+/** De un renglón, en un cobro: los centavos que le comisionó a su esquema y los que valía entonces para él. */
+type Parte = [base: number, valia: number]
+/** De un renglón, en un cobro: los centavos que puso el cliente por él; y cómo estaba entonces: lo que cobraba la cuenta por él y sus piezas. */
+type Dinero = [puso: number, precio: number, piezas: number]
 /** Los términos de lo que paga el cliente: con IVA y con sus descuentos. */
 const LO_QUE_PAGA: OpcionesDeBase = { includeTax: true, includeDiscount: false }
 /** Lo que un cobro le comisionó a un esquema, con sus opciones de ese día. `configId: null` = renglones que ningún esquema cobra. */
 export type ParteDeEsquema = OpcionesDeBase & { configId: string | null; renglones: Record<string, Parte> }
+
+/** Lo que guarda un cobro: qué comisionó, y cuánto dinero puso en cada renglón, que es lo que manda al devolver. */
+type Guardado = { esquemas: ParteDeEsquema[]; dinero: Record<string, Dinero> }
 
 type Cobro = { id: string; venueId: string; orderId: string }
 
@@ -45,14 +47,14 @@ const dec = (v: unknown) => new Exacto(v == null ? 0 : String(v))
 const suma = (ns: Iterable<number>) => [...ns].reduce((s, n) => s + n, 0)
 
 /** Lo guardado de estos cobros, por id. Un cobro sin nada guardado no aparece. */
-async function guardadoDe(db: Prisma.TransactionClient, venueId: string, cobros: string[]): Promise<Map<string, ParteDeEsquema[]>> {
+async function guardadoDe(db: Prisma.TransactionClient, venueId: string, cobros: string[]): Promise<Map<string, Guardado>> {
   if (cobros.length === 0) return new Map()
   const filas = await db.paymentEffect.findMany({
     where: { venueId, kind: COMISION_POR_RENGLON, paymentId: { in: cobros } },
     select: { paymentId: true, payload: true },
     take: cobros.length, // una por cobro (`dedupeKey`)
   })
-  return new Map(filas.map(f => [f.paymentId, (f.payload as unknown as { esquemas: ParteDeEsquema[] }).esquemas]))
+  return new Map(filas.map(f => [f.paymentId, f.payload as unknown as Guardado]))
 }
 
 /** Lo que vale cada renglón de una selección, en centavos que suman EXACTAMENTE su base. */
@@ -78,9 +80,7 @@ export async function comisionarPorRenglon(
   sinEsquema: SeleccionDeRenglones | null,
 ): Promise<Map<string, number>> {
   const piezas = new Map(orden.lines.map(l => [l.id, l.piezas]))
-  // Corre con la orden bloqueada: lo guardado se lee una vez y la cuenta se valúa una vez por combinación de términos (a lo más cuatro),
-  // no una por esquema y por cobro.
-  let guardado: Map<string, ParteDeEsquema[]> | undefined
+  // Corre con la orden bloqueada: la cuenta se valúa una vez por combinación de términos (a lo más cuatro), no una por esquema y por cobro.
   const valuada = new Map<string, Map<string, number>>()
   const valeParaTerminos = (o: OpcionesDeBase) => {
     const clave = `${o.includeTax}·${o.includeDiscount}`
@@ -95,72 +95,26 @@ export async function comisionarPorRenglon(
   // devolverá por artículo: basta lo que dice la comisión.
   const { atribuible, cobradoCents } = await leerCobradoDeLaOrden(db, payment.orderId)
   const precios = atribuible ? cobradoCents : valeParaTerminos(LO_QUE_PAGA)
+
+  const cobros = await otrosCobros(db, payment, '')
+  const guardado = await guardadoDe(
+    db,
+    payment.venueId,
+    cobros.map(o => o.id),
+  )
   /** ¿La cuenta es la misma que vio ese cobro? Los mismos renglones, piezas e importes. */
-  const sinCambios = (suyas: ParteDeEsquema[]) => {
-    const renglones = suyas.flatMap(e => Object.entries(e.renglones))
+  const sinCambios = ({ dinero }: Guardado) => {
+    const renglones = Object.entries(dinero)
     return (
-      renglones.length === piezas.size && renglones.every(([id, [, , pz, precio]]) => piezas.get(id) === pz && precios.get(id) === precio)
+      renglones.length === piezas.size && renglones.every(([id, [, precio, pz]]) => piezas.get(id) === pz && precios.get(id) === precio)
     )
   }
-  /** `null` mientras no se lee lo guardado; `true` si todos los otros cobros guardaron sus renglones y alguno vio otra cuenta. */
-  let laCuentaCambio: boolean | null = null
+  /** Todos los otros cobros guardaron sus renglones y alguno vio otra cuenta. */
+  const laCuentaCambio = cobros.every(o => guardado.has(o.id)) && cobros.some(o => !sinCambios(guardado.get(o.id)!))
 
-  /**
-   * La parte de este cobro en los renglones de un esquema. La cuenta es la de siempre (`baseDelCobro`); lo que cambia es cómo se cuenta lo que
-   * ya se llevaron los otros cobros: por renglón, lo que guardaron, sea de quien fuera ese día.
-   */
-  const parteDelEsquema = async (
-    configId: string | null,
-    opciones: OpcionesDeBase,
-    suyos: SeleccionDeRenglones,
-  ): Promise<ParteDeEsquema> => {
-    const vale = centavosPorRenglon(orden, suyos, opciones)
-    const cobros = await otrosCobros(db, payment, configId ?? '')
-    guardado ??= await guardadoDe(
-      db,
-      payment.venueId,
-      cobros.map(o => o.id),
-    )
-
-    const ya = new Map<string, number>()
-    /** Lo que este esquema comisionó en sus filas y aquí no le cuenta: hoy lo cobra otro, o lo comisionó en otros términos (con o sin IVA). */
-    let noLeCuenta = 0
-    const otros: OtroCobro[] = []
-    for (const o of cobros) {
-      const suyas = guardado.get(o.id)
-      if (!suyas) {
-        otros.push(o)
-        continue
-      }
-      let base = 0
-      for (const e of suyas) {
-        const mismosTerminos = e.includeTax === opciones.includeTax && e.includeDiscount === opciones.includeDiscount
-        for (const [id, [cents]] of Object.entries(e.renglones)) {
-          const suyo = vale.get(id)
-          let cuenta = 0
-          if (suyo === undefined) {
-            // Lo que ya no está en la cuenta se le sigue contando a quien lo comisionó: no pasa de lo que se vendió.
-            if (e.configId === configId && !piezas.has(id)) cuenta = cents
-          } else {
-            const valiaParaEl = mismosTerminos ? 0 : valeParaTerminos(e).get(id)!
-            if (mismosTerminos) cuenta = cents
-            else if (valiaParaEl > 0) cuenta = Math.round((cents * suyo) / valiaParaEl)
-            // En sus términos ese renglón vale $0 (un regalo, en «lo cobrado») y no dice cuánto cubrió: la parte proporcional de siempre.
-            else if (enLaOrden.totalOrden.gt(0)) cuenta = Math.round(Math.min(1, o.monto.div(enLaOrden.totalOrden).toNumber()) * suyo)
-            ya.set(id, (ya.get(id) ?? 0) + cuenta)
-          }
-          if (e.configId === configId) noLeCuenta += cents - cuenta
-          base += cuenta
-        }
-      }
-      otros.push({ ...o, base: new Prisma.Decimal(base).div(100) })
-    }
-
-    const enSusFilas = configId ? await alreadyCommissionedItemBase(payment.orderId, configId, db, true) : 0
-    // En centavos enteros: un resto en binario (0.1 + 0.2) no puede decidir un centavo.
+  /** La parte de este cobro en unos renglones, dado lo que ya se llevaron los otros cobros (`otros`, y `ya` de cada renglón). En centavos. */
+  const repartirEntre = (vale: Map<string, number>, otros: OtroCobro[], ya: Map<string, number>, tope: number): Map<string, number> => {
     const total = suma(vale.values())
-    const tope = Math.round(enSusFilas * 100) - noLeCuenta
-    laCuentaCambio ??= cobros.every(o => guardado!.has(o.id)) && cobros.some(o => !sinCambios(guardado!.get(o.id)!))
     let base: number
     if (laCuentaCambio) {
       // La parte proporcional de TODA la cuenta toparía con lo ya comisionado y lo que sobra se le quedaría al último cobro (Codex r5 #1): éste
@@ -170,24 +124,91 @@ export async function comisionarPorRenglon(
       const deLoQueFalta = { ...enLaOrden, totalOrden: enLaOrden.totalOrden.minus(cobrado) }
       base = baseDelCobro(deLoQueFalta, (total - llevado) / 100, (tope - llevado) / 100, [])
     } else base = baseDelCobro(enLaOrden, total / 100, Math.max(0, tope) / 100, otros)
-    const ids = [...vale.keys()]
     // A lo que falta de cada renglón: un cobro nunca vuelve a pagar un renglón que otro ya pagó entero.
+    const ids = [...vale.keys()]
     const partes = repartirProporcional(
       Math.round(base * 100),
       ids.map(id => Math.max(0, vale.get(id)! - (ya.get(id) ?? 0))),
     )
+    return new Map(ids.map((id, i) => [id, partes[i]]))
+  }
+
+  // El dinero que puso este cobro en cada renglón, aparte de lo que comisiona: a «precio de lista» no son proporcionales si el precio cambió a
+  // media cuenta, y la devolución va por dinero.
+  const yaPuesto = new Map<string, number>()
+  const puso = repartirEntre(
+    precios,
+    cobros.map(o => {
+      const suyo = guardado.get(o.id)
+      if (!suyo) return o
+      for (const [id, [cents]] of Object.entries(suyo.dinero)) yaPuesto.set(id, (yaPuesto.get(id) ?? 0) + cents)
+      return { ...o, base: new Prisma.Decimal(suma(Object.values(suyo.dinero).map(([cents]) => cents))).div(100) }
+    }),
+    yaPuesto,
+    0,
+  )
+
+  /** La parte de este cobro en los renglones de un esquema: lo que ya se llevaron los otros cobros cuenta por renglón, sea de quien fuera ese día. */
+  const parteDelEsquema = async (config: OpcionesDeBase & { id: string }, suyos: SeleccionDeRenglones): Promise<ParteDeEsquema> => {
+    const vale = centavosPorRenglon(orden, suyos, config)
+    const ya = new Map<string, number>()
+    /** Lo que este esquema comisionó en sus filas y aquí no le cuenta: hoy lo cobra otro, o lo comisionó en otros términos (con o sin IVA). */
+    let noLeCuenta = 0
+    const otros: OtroCobro[] = []
+    for (const o of await otrosCobros(db, payment, config.id)) {
+      const suyas = guardado.get(o.id)?.esquemas
+      if (!suyas) {
+        otros.push(o)
+        continue
+      }
+      let base = 0
+      for (const e of suyas) {
+        const mismosTerminos = e.includeTax === config.includeTax && e.includeDiscount === config.includeDiscount
+        for (const [id, [cents]] of Object.entries(e.renglones)) {
+          const suyo = vale.get(id)
+          let cuenta = 0
+          if (suyo === undefined) {
+            // Lo que ya no está en la cuenta se le sigue contando a quien lo comisionó: no pasa de lo que se vendió.
+            if (e.configId === config.id && !piezas.has(id)) cuenta = cents
+          } else {
+            const valiaParaEl = mismosTerminos ? 0 : valeParaTerminos(e).get(id)!
+            if (mismosTerminos) cuenta = cents
+            else if (valiaParaEl > 0) cuenta = Math.round((cents * suyo) / valiaParaEl)
+            // En sus términos ese renglón vale $0 (un regalo, en «lo cobrado») y no dice cuánto cubrió: la parte proporcional de siempre.
+            else if (enLaOrden.totalOrden.gt(0)) cuenta = Math.round(Math.min(1, o.monto.div(enLaOrden.totalOrden).toNumber()) * suyo)
+            ya.set(id, (ya.get(id) ?? 0) + cuenta)
+          }
+          if (e.configId === config.id) noLeCuenta += cents - cuenta
+          base += cuenta
+        }
+      }
+      otros.push({ ...o, base: new Prisma.Decimal(base).div(100) })
+    }
+    // En centavos enteros: un resto en binario (0.1 + 0.2) no puede decidir un centavo.
+    const enSusFilas = Math.round((await alreadyCommissionedItemBase(payment.orderId, config.id, db, true)) * 100)
+    const partes = repartirEntre(vale, otros, ya, enSusFilas - noLeCuenta)
     return {
-      configId,
-      includeTax: opciones.includeTax,
-      includeDiscount: opciones.includeDiscount,
-      renglones: Object.fromEntries(ids.map((id, i) => [id, [partes[i], vale.get(id)!, piezas.get(id)!, precios.get(id)!]])),
+      configId: config.id,
+      includeTax: config.includeTax,
+      includeDiscount: config.includeDiscount,
+      renglones: Object.fromEntries([...partes].map(([id, base]) => [id, [base, vale.get(id)!]])),
     }
   }
 
   const partes: ParteDeEsquema[] = []
-  for (const { config, suyos } of esquemas) partes.push(await parteDelEsquema(config.id, config, suyos))
-  // Para que devolver un artículo que nadie comisionó no le quite nada a los demás. Se mide en lo que pagó el cliente.
-  if (sinEsquema && orden.lines.some(sinEsquema)) partes.push(await parteDelEsquema(null, LO_QUE_PAGA, sinEsquema))
+  for (const { config, suyos } of esquemas) partes.push(await parteDelEsquema(config, suyos))
+  // Lo que nadie comisionó, medido en lo que pagó el cliente: devolverlo no le quita nada a los demás, y si mañana lo cobra un esquema, ya cuenta.
+  const deNadie = sinEsquema ? orden.lines.filter(sinEsquema) : []
+  if (deNadie.length > 0)
+    partes.push({
+      configId: null,
+      ...LO_QUE_PAGA,
+      renglones: Object.fromEntries(deNadie.map(l => [l.id, [puso.get(l.id) ?? 0, precios.get(l.id) ?? 0]])),
+    })
+  const lineas: Guardado = {
+    esquemas: partes,
+    dinero: Object.fromEntries(orden.lines.map(l => [l.id, [puso.get(l.id) ?? 0, precios.get(l.id) ?? 0, l.piezas]])),
+  }
   await db.paymentEffect.createMany({
     data: [
       {
@@ -196,7 +217,7 @@ export async function comisionarPorRenglon(
         orderId: payment.orderId,
         kind: COMISION_POR_RENGLON,
         dedupeKey: `commission-by-item:${payment.id}:v1`,
-        payload: { esquemas: partes } as unknown as Prisma.InputJsonValue,
+        payload: lineas as unknown as Prisma.InputJsonValue,
         status: 'DONE',
         completedAt: new Date(),
       },
@@ -255,30 +276,33 @@ export async function fraccionesPorArticulos(
 ): Promise<Map<string, Fraccion> | null> {
   const { id, venueId, orderId } = cobro
   if (!orderId) return null
-  const esquemas = (await guardadoDe(db, venueId, [id])).get(id)
-  if (!esquemas) return null
+  const guardado = (await guardadoDe(db, venueId, [id])).get(id)
+  if (!guardado) return null
   const devuelto = await devueltoPorArticulo(db, { id, venueId, orderId })
   if (devuelto.size === 0) return null
   let enArticulos = dec(0)
-  const porEsquema = esquemas.map(({ configId, includeDiscount, renglones }) => {
+  const porEsquema = guardado.esquemas.map(({ configId, includeDiscount, renglones }) => {
     let [total, regreso] = [dec(0), dec(0)]
-    for (const [renglon, [base, valia, piezas, precio]] of Object.entries(renglones)) {
+    for (const [renglon, [base, valia]] of Object.entries(renglones)) {
       total = total.plus(base)
       const d = devuelto.get(renglon)
-      if (!d || base === 0) continue
-      // Al artículo se le carga lo que ESTE cobro puso por él (`base × precio / valia`), y nunca más de lo que regresó. Lo demás es importe. Así
-      // la comisión que queda corresponde siempre al dinero que queda del cobro.
-      const suyo = Exacto.min(d.cents, dec(base).mul(precio).div(valia))
-      enArticulos = enArticulos.plus(suyo)
-      const porPiezas = Exacto.min(base, d.piezas.mul(valia).div(piezas))
-      // Un regalo que comisiona en «precio de lista» no devuelve dinero: cuentan sus piezas.
-      const porDinero = precio === 0 ? porPiezas : suyo.mul(valia).div(precio)
-      // Y en «precio de lista» la base no es dinero: el centavo de más de una pieza no pesa más que la pieza (Codex r10 #1).
-      regreso = regreso.plus(includeDiscount && d.piezas.gt(0) ? Exacto.min(porDinero, porPiezas) : porDinero)
+      const [puso, precio, piezas] = guardado.dinero[renglon]
+      if (!d || (base === 0 && puso === 0)) continue
+      // Qué parte de lo que ESTE cobro puso en el renglón regresó. Esa MISMA parte mueve la comisión y el dinero; lo demás que se devolvió es
+      // importe. Así la comisión que queda corresponde siempre al dinero que queda del cobro. Un regalo no devuelve dinero: cuentan sus piezas.
+      const pagadas = puso > 0 ? dec(piezas).mul(puso).div(precio) : dec(piezas).mul(base).div(valia)
+      const porDinero = puso > 0 ? Exacto.min(1, d.cents.div(puso)) : dec(1)
+      const porPiezas = d.piezas.gt(0) ? Exacto.min(1, d.piezas.div(pagadas)) : dec(puso > 0 ? 1 : 0)
+      // En «precio de lista» la base no es dinero: una pieza no quita más que lo de esa pieza, aunque traiga un centavo de más o haya subido
+      // de precio después del cobro (Codex r10 #1, r11 #1).
+      const parte = includeDiscount || puso === 0 ? Exacto.min(porDinero, porPiezas) : porDinero
+      regreso = regreso.plus(parte.mul(base))
+      enArticulos = enArticulos.plus(parte.mul(puso))
     }
     return { configId, total, regreso }
   })
 
+  enArticulos = enArticulos.toDecimalPlaces(50) // un tercio por tres vuelve a ser uno
   const cobrado = dec(cobro.amount).mul(100)
   const queda = Exacto.max(cobrado.minus(enArticulos), 0)
   const suelto = Exacto.min(Exacto.max(dec(ventaDevuelta).mul(100).minus(enArticulos), 0), queda)
