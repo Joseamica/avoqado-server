@@ -1,6 +1,6 @@
 /**
  * Un mismo nombre para cada cosa (glosario del 12-dic, hz:a08efaeb:D7): los textos en español que arma el SERVIDOR dicen «sucursal»,
- * «producto» y «negocio». Los avisos viejos se escapaban del barrido a mano ronda tras ronda; aquí se leen con el compilador.
+ * «producto», «insumo» y «negocio». Los avisos viejos se escapaban del barrido a mano ronda tras ronda; aquí se leen con el compilador.
  *
  * ¿Te frenó? Cambia la palabra del texto. Sólo va a `textosConElGlosario.reviewed.json` lo que NO se puede cambiar (una app vieja compara
  * ese texto exacto, es un nombre oficial, o no lo lee nadie del negocio), con su porqué. La lista sólo baja: una excepción que ya no
@@ -27,6 +27,7 @@ const sinAcentosHtml = (t: string) =>
 // Con la palabra suelta: ni llaves (`venueId`, `items:`), ni rutas (`/venues/`), ni `interpolaciones`.
 const VIEJA = /(?<![\w.$/`«-])(venues?|articulos?|platillos?|establecimientos?)(?![\w/`=-])/i
 const LOCAL = /\b(este|ese|del|el|al|un|otro|tu|su|sin) local\b(?! y )/i
+const MATERIA = /\bmaterias? primas?\b/i // glosario: «insumo»
 const ITEM_CON_ACENTO = /(?<![\p{L}\w])ítems?(?![\p{L}\w])/iu
 const ITEM = /\b(un|el|cada|por|de|del|los|algun|ningun) items?\b(?! of\b)/i
 const ORGANIZACION = /\borganizacion(es)?\b/i
@@ -60,7 +61,7 @@ export function palabraVieja(texto: string, archivo = ''): string | null {
   if (!/\s/.test(v) && !/>[^<]+</.test(texto)) return null
   if (!ESPANOL.test(texto)) return null
   const plano = sinAcentosHtml(v)
-  const reglas = ES_DEL_SUPERADMIN.test(archivo) ? [VIEJA, LOCAL, ITEM] : [VIEJA, LOCAL, ITEM, ORGANIZACION]
+  const reglas = ES_DEL_SUPERADMIN.test(archivo) ? [VIEJA, LOCAL, ITEM, MATERIA] : [VIEJA, LOCAL, ITEM, MATERIA, ORGANIZACION]
   for (const r of reglas) {
     const m = r.exec(plano)
     if (m) return m[0]
@@ -135,7 +136,7 @@ describe('los textos en español del SERVIDOR usan las palabras del glosario', (
   const llave = (x: { archivo: string; texto: string }) => `${x.archivo} | ${x.texto}`
   const permitidos = new Set(textos.map(llave))
 
-  it('no entra ningún texto nuevo con «venue», «artículo», «platillo», «establecimiento», «local», «item» u «organización»', () => {
+  it('no entra ningún texto nuevo con «venue», «artículo», «platillo», «establecimiento», «local», «item», «materia prima» u «organización»', () => {
     const nuevos = hallados.filter(h => !interno(h.archivo) && !permitidos.has(llave(h)))
     expect(nuevos.map(h => `${h.archivo}:${h.linea} «${h.palabra}» → ${h.texto}`)).toEqual([])
   })
@@ -152,6 +153,7 @@ describe('los textos en español del SERVIDOR usan las palabras del glosario', (
     expect(de("throw new E('La mesa no pertenece a este venue')")).toEqual(['venue'])
     expect(de('const m = `Ya se devolvió este artículo: ${n}`')).toEqual(['articulo'])
     expect(de('const h = `<td>Articulo</td><p style="x">de ${a}</p>`')).toEqual(['articulo'])
+    expect(de("const m = 'El nombre de la materia prima es obligatorio'")).toEqual(['materia prima'])
     expect(de("const m = 'Este local no tiene RFC'")).toEqual(['este local'])
     expect(de("const m = 'Se requiere al menos un item'")).toEqual(['un item'])
     expect(de("const m = 'Pertenece a otra organización'")).toEqual(['organizacion'])
