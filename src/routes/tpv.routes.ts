@@ -2971,29 +2971,6 @@ router.get('/auth/permissions', authenticateTokenMiddleware, async (req: Request
       expandedPermissions = listaDeLaTpv(role, customPerms)
     }
 
-    // La DUEÑA de la organización con una fila menor aquí (activa o no): la ruta la autoriza como OWNER, con el conjunto de su
-    // fila si tiene uno (`resolveUserRoleForVenue`). La terminal enseña lo mismo y no le pide un PIN de más (Codex 4d código r4
-    // #3, r5 #3). Las dos declaraciones de un cobro no hecho las sigue decidiendo su fila (`miembroDelVenue`), también sin red
-    // (r5 #4): una fila inactiva no declara.
-    const {
-      role: rolDeLaRuta,
-      source,
-      permissionSet: conjuntoDeLaRuta,
-    } = await resolveUserRoleForVenue({
-      userId: staffId,
-      targetVenueId: venueId,
-      req,
-    })
-    if (source === 'orgOwner' && rolDeLaRuta) {
-      const deLaRuta = conjuntoDeLaRuta
-        ? expandWildcards(Array.from(resolvePermissions(conjuntoDeLaRuta.permissions)))
-        : listaDeLaTpv(rolDeLaRuta, await rolePermissionService.getRolePermissions(venueId, rolDeLaRuta))
-      expandedPermissions = [
-        ...deLaRuta.filter(p => !DECLARACIONES_DEL_MIEMBRO.includes(p)),
-        ...expandedPermissions.filter(p => DECLARACIONES_DEL_MIEMBRO.includes(p)),
-      ]
-    }
-
     logger.info(`[TPV] Permissions fetched for staff ${staffId} (${role}): ${expandedPermissions.length} permissions`)
 
     return res.json({
