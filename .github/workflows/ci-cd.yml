@@ -227,7 +227,30 @@ jobs:
       # Las 2 partes de unitarias de `npm run typecheck` (las de integración van en test-and-build). Van aquí porque este
       # job termina ~30 min antes que test-and-build: así el CI no se alarga (hz:77bc0e80:D62).
       - name: 🔍 TypeScript compilation check (pruebas unitarias)
+        id: tc_unit
         run: npm run typecheck:unitarias
+
+      # Sombra de TypeScript 7 (hz:a001a134:D6, del 16 al 23-dic): `npm run typecheck:fast` revisa lo mismo que `npm run typecheck`
+      # (src, prisma, tests y scripts) con TS 7.0.2. SÓLO INFORMA: nunca pone rojo el CI y corre aunque el oficial falle, para comparar
+      # también los rojos. Deja en el log cada error como «TS7-ERR …» y una línea «TS7-SOMBRA: …» con errores, memoria y segundos;
+      # al final de la semana se cruzan con los errores del oficial. Si da lo mismo, TS 7 pasa a ser el oficial (otro cambio).
+      - name: 🌗 Sombra TypeScript 7 (informativo)
+        if: ${{ !cancelled() }}
+        continue-on-error: true
+        run: |
+          set +e
+          inicio=$(date +%s)
+          /usr/bin/time -v -o /tmp/ts7-time.txt npm run typecheck:fast -- --pretty false > /tmp/ts7-out.txt 2>&1
+          rc=$?
+          seg=$(( $(date +%s) - inicio ))
+          mb=$(awk -F': ' '/Maximum resident set size/ {printf "%d", $2/1024}' /tmp/ts7-time.txt 2>/dev/null)
+          errores=$(grep -c 'error TS' /tmp/ts7-out.txt)
+          grep 'error TS' /tmp/ts7-out.txt | sed 's/^/TS7-ERR /'
+          [ "$rc" -ne 0 ] && [ "$errores" -eq 0 ] && tail -20 /tmp/ts7-out.txt
+          linea="TS7-SOMBRA: errores=$errores exit=$rc memoria_mb=${mb:-?} segundos=$seg oficial_unitarias=${{ steps.tc_unit.outcome }}"
+          echo "$linea"
+          echo "$linea" >> "$GITHUB_STEP_SUMMARY"
+          exit 0
 
       - name: 💾 Restore Jest cache
         uses: actions/cache@v4
