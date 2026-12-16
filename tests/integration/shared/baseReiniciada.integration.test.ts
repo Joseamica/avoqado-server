@@ -6,6 +6,7 @@
  * Lo que se vigila de verdad: que nada se escriba dos veces y que limpiar no corte una transacción sana.
  */
 import { Client } from 'pg'
+import { runWithContext, type RequestCancellation } from '@/observability/executionContext'
 
 const APLICACION = `base-reiniciada-${process.pid}`
 const TABLA = '"_PruebaBaseReiniciada"'
@@ -145,6 +146,38 @@ describe('limpiar no toca lo que va sano', () => {
     await expect(larga).resolves.toBe('bien')
     expect(await guardado()).toEqual(['cobro 1', 'cobro 2'])
     expect(await conexiones()).toBeLessThanOrEqual(6)
+  })
+
+  it('con el juego lleno de trabajo sano, la limpieza no le quita su turno a nadie', async () => {
+    await reiniciarLaBase(2)
+    // 24 cobros de ~60 ms para 6 conexiones, y tres personas que se topan con las muertas a la vez.
+    const cobros = Array.from({ length: 24 }, (_, i) =>
+      codigo(
+        prisma.$transaction(async tx => {
+          await escribir(tx, `cobro ${String(i).padStart(2, '0')}`)
+          await espera(60)
+        }),
+      ),
+    )
+    const inicio = Date.now()
+    const lecturas = await Promise.all(Array.from({ length: 3 }, () => codigo(prisma.venue.count())))
+    expect(Date.now() - inicio).toBeLessThan(2_000)
+    expect(new Set([...(await Promise.all(cobros)), ...lecturas])).toEqual(new Set(['bien']))
+    expect(await guardado()).toHaveLength(24)
+  })
+
+  it('una petición del MCP cancelada mientras se limpia no repite su lectura, y ya no puede escribir', async () => {
+    await reiniciarLaBase()
+    const controller = new AbortController()
+    const cancellation: RequestCancellation = { signal: controller.signal, hasWritten: false, refused: false, activeWork: 0 }
+    await runWithContext({ correlationId: 'base-reiniciada', source: 'http', entrypoint: 'POST /mcp prueba', cancellation }, async () => {
+      const lectura = codigo(prisma.venue.count())
+      await new Promise(r => setImmediate(r)) // ya pasó el freno y va en camino a la base
+      controller.abort()
+      await expect(lectura).resolves.toMatch(/ya nadie esperaba la respuesta/)
+      await expect(codigo(escribir(prisma, 'borrador'))).resolves.toMatch(/ya nadie esperaba la respuesta/)
+    })
+    expect(await guardado()).toEqual([])
   })
 
   it('un error que no es de conexión no limpia nada', async () => {

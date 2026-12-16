@@ -13,7 +13,11 @@
  */
 import { Prisma, type PrismaClient } from '@prisma/client'
 import logger from '../config/logger'
-import { READ_OPERATIONS } from './requestCancellation'
+import { READ_OPERATIONS, refuseNewWork } from './requestCancellation'
+
+/** Topes para no estorbar: con el juego lleno, la limpieza suelta su turno pronto, y quien espera la limpieza sigue aunque no acabe. */
+const TURNO_MS = 250
+const ESPERA_MS = 500
 
 let cliente: Pick<PrismaClient, '$transaction'> | undefined
 let conexiones = 0
@@ -38,11 +42,11 @@ function sacarLasMuertas(): Promise<void> {
     const inicio = Date.now()
     // Todas a la vez a propósito: de una en una, el juego prestaría varias veces la misma conexión sana.
     const resultados = await Promise.allSettled(
-      Array.from({ length: conexiones }, async () => cliente?.$transaction(async () => undefined)),
+      Array.from({ length: conexiones }, async () => cliente?.$transaction(async () => undefined, { maxWait: TURNO_MS })),
     )
     limpieza = undefined
     logger.warn('[base-reiniciada] la base cerró conexiones: se sacaron las muertas', {
-      muertas: resultados.filter(r => r.status === 'rejected').length,
+      muertas: resultados.filter(r => r.status === 'rejected' && esConexionMuerta(r.reason)).length,
       ms: Date.now() - inicio,
       limpiezas,
     })
@@ -58,7 +62,12 @@ async function conLimpieza<T>(operacion: () => Promise<T>, sePuedeRepetir: () =>
     if (!esConexionMuerta(error)) throw error
     const limpia = sacarLasMuertas()
     if (!sePuedeRepetir()) throw error
-    await limpia
+    let reloj: NodeJS.Timeout | undefined
+    await Promise.race([limpia, new Promise(seguir => (reloj = setTimeout(seguir, ESPERA_MS)))])
+    clearTimeout(reloj)
+    // La repetición entra por debajo del freno del MCP: si mientras tanto cancelaron la petición, se rechaza como cualquier lectura nueva.
+    const cancelada = refuseNewWork()
+    if (cancelada) throw cancelada
     return operacion()
   }
 }
