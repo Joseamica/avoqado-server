@@ -1,8 +1,8 @@
 {
   "version": 1,
   "approvedBy": "Claude (regla del founder, 30-nov)",
-  "approvedAt": "2026-12-16T04:15:39.635Z",
-  "approvedHash": "68b072060731a9bf831c2c11f5364145c812112715cf40a2cd54e5ad8ab5eadb",
+  "approvedAt": "2026-12-16T07:24:49.979Z",
+  "approvedHash": "ff2604c489a483a9018be5f8b0a02a806db2bfbfc889efd3e1fb256cf1a55d88",
   "retired": {
     "android/cobro/caja-cerrada-al-cobrar": "Promete «Abrir caja» al cobrar y la caja «Ninguna», apagadas (VERSION_MINIMA_VARIAS_CAJAS en null). Quitar este renglón al prenderlas (hz:nube0000:nadb8e1e).",
     "dashboard/terminales/elegir-caja-de-un-aparato": "Promete «Abrir caja» al cobrar y la caja «Ninguna», apagadas (VERSION_MINIMA_VARIAS_CAJAS en null). Quitar este renglón al prenderlas (hz:nube0000:nadb8e1e)."
@@ -158,7 +158,7 @@
       "requiredPermissions": []
     },
     "android/impresoras/la-comanda-no-sale": {
-      "sha256": "591d6bd0b749e5cd5dba74873237ce4bc38098e2a6ee77fc50c580ffc4d73f5f",
+      "sha256": "76b8770e82b1bf4c87e8de748837b9d11c9e9c951289f8cfbe94a42c4e55d4c0",
       "requiredPermissions": []
     },
     "android/impresoras/pantalla-de-cocina-sin-internet": {
@@ -1745,7 +1745,7 @@
       "requiredPermissions": []
     },
     "windows/impresoras/la-comanda-no-sale": {
-      "sha256": "c0f0994b771611e2407ec387c76e00d26882badc553a1c4dc89fbd0e3c40001f",
+      "sha256": "8c07e16967d91d1a2051da168656b1d2d5f38e9d6cf9f1072e57de826751a2fb",
       "requiredPermissions": []
     },
     "windows/impresoras/pantalla-de-cocina-sin-internet": {
