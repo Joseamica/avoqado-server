@@ -103,7 +103,7 @@ describe('renderItems', () => {
       W,
     )
     expect(r).toEqual([
-      left('Cant Artículo             Precio', true),
+      left('Cant Producto             Precio', true),
       left('-'.repeat(32)),
       left('2    Galleta              $90.00'),
       left('  + Sin azúcar'),

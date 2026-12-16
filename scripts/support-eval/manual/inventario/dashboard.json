@@ -4722,8 +4722,7 @@
       "origen": "src/pages/Inventory/InterVenueTransfers/InterVenueTransfersPage.tsx:47",
       "quienLaVe": "Permisos inventory:read e inventory-transfers:read (src/routes/venueRoutes.tsx:990, src/routes/venueRoutes.tsx:1011); por omisión MANAGER, ADMIN y OWNER. Plan: <FeatureGate feature=\"INVENTORY_TRACKING\"> (src/pages/Inventory/InterVenueTransfers/InterVenueTransfersPage.tsx:123).",
       "paginas": [
-        "dashboard/inventario/pedir-traslado",
-        "dashboard/inventario/ver-surtido-por-area"
+        "dashboard/inventario/pedir-traslado"
       ]
     },
     {
@@ -4734,16 +4733,6 @@
       "quienLaVe": "Permiso inventory-transfers:request (src/pages/Inventory/InterVenueTransfers/InterVenueTransfersPage.tsx:130); por omisión MANAGER, ADMIN y OWNER.",
       "paginas": [
         "dashboard/inventario/pedir-traslado"
-      ]
-    },
-    {
-      "id": "accion:ruta:venue/inventory/inter-venue-transfers/surtido-por-area",
-      "tipo": "accion",
-      "nombre": "Surtido por área",
-      "origen": "src/pages/Inventory/InterVenueTransfers/SurtidoPorArea.tsx:23",
-      "quienLaVe": "Permisos inventory:read e inventory-transfers:read (src/routes/venueRoutes.tsx:1030); por omisión MANAGER, ADMIN y OWNER.",
-      "paginas": [
-        "dashboard/inventario/ver-surtido-por-area"
       ]
     },
     {
@@ -4795,16 +4784,6 @@
       "origen": "src/pages/Inventory/InterVenueTransfers/InterVenueTransferDetailPage.tsx:407",
       "quienLaVe": "Permiso inventory-transfers:receive (src/pages/Inventory/InterVenueTransfers/InterVenueTransferDetailPage.tsx:406); por omisión MANAGER, ADMIN y OWNER.",
       "paginas": ["dashboard/inventario/recibir-traslado"]
-    },
-    {
-      "id": "accion:ruta:venue/inventory/inter-venue-transfers/:transferId/descargar-remision",
-      "tipo": "accion",
-      "nombre": "Descargar remisión",
-      "origen": "src/pages/Inventory/InterVenueTransfers/InterVenueTransferDetailPage.tsx:529",
-      "quienLaVe": "Permiso inventory-transfers:read (src/routes/venueRoutes.tsx:1030), cuando el traslado ya salió; por omisión MANAGER, ADMIN y OWNER.",
-      "paginas": [
-        "dashboard/inventario/despachar-traslado"
-      ]
     },
     {
       "id": "ruta:venue/inventory/modifier-analytics",

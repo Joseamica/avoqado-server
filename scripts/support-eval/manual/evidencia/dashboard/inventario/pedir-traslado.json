@@ -1,8 +1,8 @@
 {
   "pagina": "dashboard/inventario/pedir-traslado",
   "sourceRepo": "avoqado-web-dashboard",
-  "sourceRef": "ccca8a4bed4d1eea1c545d8ad31be0963beb78ab",
-  "version": "sin publicar; sale con el PR de hz:5e629f81:D4 a develop",
+  "sourceRef": "82c13670f9a2ed00e0a51df13d947ab81ea72ce5",
+  "version": "main",
   "pasos": [
     {
       "paso": 1,
@@ -13,79 +13,49 @@
     {
       "paso": 1,
       "archivo": "src/locales/es/inventory.json",
-      "linea": 1521,
+      "linea": 1482,
       "cita": "\"create\": \"Nuevo traslado\","
     },
     {
       "paso": 2,
       "archivo": "src/locales/es/inventory.json",
-      "linea": 1545,
+      "linea": 1505,
       "cita": "\"PULL\": \"Solicitud del destino\","
     },
     {
       "paso": 2,
       "archivo": "src/locales/es/inventory.json",
-      "linea": 1546,
+      "linea": 1506,
       "cita": "\"PUSH\": \"Envío del origen\""
     },
     {
       "paso": 3,
       "archivo": "src/pages/Inventory/InterVenueTransfers/CreateTransferDialog.tsx",
-      "linea": 224,
+      "linea": 168,
       "cita": "const counterpartLabel = mode === 'PULL' ? t('interVenueTransfers.form.sourceVenue') : t('interVenueTransfers.form.destinationVenue')"
     },
     {
       "paso": 4,
       "archivo": "src/locales/es/inventory.json",
-      "linea": 1568,
+      "linea": 1528,
       "cita": "\"sourceMaterial\": \"Insumo de origen\","
     },
     {
       "paso": 4,
       "archivo": "src/locales/es/inventory.json",
-      "linea": 1572,
+      "linea": 1532,
       "cita": "\"addItem\": \"Agregar insumo\","
     },
     {
-      "paso": 4,
-      "archivo": "src/locales/es/inventory.json",
-      "linea": 1590,
-      "cita": "\"presentation\": \"Presentación\","
-    },
-    {
-      "paso": 4,
-      "archivo": "src/locales/es/inventory.json",
-      "linea": 1594,
-      "cita": "\"inBaseUnit\": \"Por {{unit}}\","
-    },
-    {
       "paso": 5,
       "archivo": "src/locales/es/inventory.json",
-      "linea": 1571,
-      "cita": "\"quantity\": \"Cantidad\","
-    },
-    {
-      "paso": 5,
-      "archivo": "src/locales/es/inventory.json",
-      "linea": 1595,
-      "cita": "\"area\": \"Área (opcional)\","
-    },
-    {
-      "paso": 5,
-      "archivo": "src/locales/es/inventory.json",
-      "linea": 1572,
-      "cita": "\"addItem\": \"Agregar insumo\","
-    },
-    {
-      "paso": 6,
-      "archivo": "src/locales/es/inventory.json",
-      "linea": 1576,
+      "linea": 1536,
       "cita": "\"submit\": \"Crear traslado\","
     },
     {
-      "paso": 6,
+      "paso": 5,
       "archivo": "src/locales/es/inventory.json",
-      "linea": 1670,
+      "linea": 1608,
       "cita": "\"created\": \"Traslado creado.\","
     }
   ],
@@ -93,24 +63,24 @@
     {
       "permiso": "inventory:read",
       "archivo": "src/routes/venueRoutes.tsx",
-      "linea": 1017
+      "linea": 1009
     },
     {
       "permiso": "inventory-transfers:read",
       "archivo": "src/routes/venueRoutes.tsx",
-      "linea": 1038
+      "linea": 1030
     },
     {
       "permiso": "inventory-transfers:request",
       "archivo": "src/pages/Inventory/InterVenueTransfers/InterVenueTransfersPage.tsx",
-      "linea": 131
+      "linea": 130
     }
   ],
   "plan": [
     {
       "featureCode": "INVENTORY_TRACKING",
       "archivo": "src/pages/Inventory/InterVenueTransfers/InterVenueTransfersPage.tsx",
-      "linea": 124
+      "linea": 123
     }
   ],
   "sinInternet": [],
@@ -118,52 +88,32 @@
     {
       "ruta": "Sólo sucursales activas de la misma organización",
       "archivo": "src/pages/Inventory/InterVenueTransfers/CreateTransferDialog.tsx",
-      "linea": 115
+      "linea": 93
     },
     {
       "ruta": "Envío del origen nace aprobado",
       "archivo": "avoqado-server/src/services/dashboard/interVenueTransfer.service.ts",
-      "linea": 561
+      "linea": 279
     },
     {
       "ruta": "«Los insumos deben usar la misma unidad base.»",
       "archivo": "src/locales/es/inventory.json",
-      "linea": 1578
+      "linea": 1538
     },
     {
-      "ruta": "«<insumo> está repetido…»",
+      "ruta": "«No se puede repetir el mismo insumo…»",
       "archivo": "avoqado-server/src/services/dashboard/interVenueTransfer.service.ts",
-      "linea": 538
+      "linea": 275
     },
     {
       "ruta": "«No se pudo crear el traslado.»",
       "archivo": "src/locales/es/inventory.json",
-      "linea": 1671
+      "linea": 1609
     },
     {
       "ruta": "Crear no lleva llave: reenviar crea otro",
       "archivo": "avoqado-server/src/routes/dashboard/inventory.routes.ts",
-      "linea": 1949
-    },
-    {
-      "ruta": "«La presentación … cambió mientras capturabas…»: no se crea nada",
-      "archivo": "avoqado-server/src/services/dashboard/interVenueTransfer.service.ts",
-      "linea": 520
-    },
-    {
-      "ruta": "«<insumo>» ya no tiene la presentación «<nombre>»: no se crea nada",
-      "archivo": "avoqado-server/src/services/dashboard/interVenueTransfer.service.ts",
-      "linea": 504
-    },
-    {
-      "ruta": "«<presentación>» cambió mientras capturabas: el renglón pide elegirla otra vez",
-      "archivo": "src/locales/es/inventory.json",
-      "linea": 1593
-    },
-    {
-      "ruta": "El área se guarda como texto y no separa existencias",
-      "archivo": "avoqado-server/src/services/dashboard/interVenueTransfer.service.ts",
-      "linea": 263
+      "linea": 1904
     }
   ],
   "aparato": {
@@ -172,20 +122,9 @@
     "filasCreadas": []
   },
   "navegador": {
-    "estado": "PROBADO",
-    "herramienta": "playwright",
-    "servidor": "http://localhost:3013 (SERVIDOR feat/cedis-fase-2-surtir, base desechable av-db-25-cedis2); panel en Vite :5191",
-    "fecha": "2026-12-15",
-    "fotos": [
-      "docs/audit/2026-12-15-cedis-fase-2/full-testing/capturas/02-alta-vacia.png",
-      "docs/audit/2026-12-15-cedis-fase-2/full-testing/capturas/03-alta-llena.png",
-      "docs/audit/2026-12-15-cedis-fase-2/full-testing/capturas/04-detalle-pedido.png",
-      "docs/audit/2026-12-15-cedis-fase-2/full-testing/capturas/45-precio-cambio.png",
-      "docs/audit/2026-12-15-cedis-fase-2/full-testing/capturas/49-lo-elegido-cambio.png",
-      "docs/audit/2026-12-15-cedis-fase-2/full-testing/capturas/50-elegida-otra-vez.png",
-      "docs/audit/2026-12-15-cedis-fase-2/full-testing/capturas/56-la-caja-ya-no-existe.png"
-    ],
-    "filasCreadas": ["TR-20261215-DF15CAFB: 3 renglones del mismo insumo (3 caja, 2 cono, 50.5 kilo)"]
+    "estado": "NO PROBADO EN NAVEGADOR",
+    "fotos": [],
+    "filasCreadas": []
   },
   "codex": {
     "lote": 18,

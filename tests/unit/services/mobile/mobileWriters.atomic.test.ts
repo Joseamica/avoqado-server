@@ -218,7 +218,7 @@ const NOT_FOUND_MESSAGE: Record<Writer, string> = {
   removeDiscount: 'Order not found',
   split: 'Order not found',
   splitBySeat: 'Order not found',
-  applyPromotion: 'No encontramos esa cuenta en este establecimiento.',
+  applyPromotion: 'No encontramos esa cuenta en esta sucursal.',
   removePromotion: 'No encontramos esa promoción en la cuenta.',
   redeemPoints: 'Orden no encontrada',
   redeemStamp: 'Orden no encontrada',
@@ -691,7 +691,7 @@ describe('writer-specific fresh decisions', () => {
     tx.order.findFirst.mockResolvedValue({ ...ORDER, items: [{ id: 'i1', orderPromotionId: null, seat: 1 }] })
 
     await expect(splitOrderItems('venue', 'order', ['i1'], 'staff')).rejects.toThrow(
-      'Debe quedar al menos un artículo en la cuenta original',
+      'Debe quedar al menos un producto en la cuenta original',
     )
     expect(txWrites()).toEqual([])
   })

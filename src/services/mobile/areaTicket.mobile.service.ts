@@ -235,7 +235,7 @@ function messageForState(state: AreaTicketResolution, ticket: AreaTicketView | n
     case 'CANCELLED':
       return 'Esta cuenta fue cancelada.'
     case 'NOT_FOUND':
-      return 'Ese código no corresponde a ningún vale de este local. Verifica los 10 dígitos.'
+      return 'Ese código no corresponde a ningún vale de esta sucursal. Verifica los 10 dígitos.'
   }
 }
 
@@ -304,7 +304,7 @@ async function resolveTerminal(venueId: string, deviceUid: string | null | undef
     // primerísimo request la terminal puede no existir todavía. El cliente pide su
     // partición al entrar, que es justo lo que crea/completa este renglón.
     throw new ConflictError(
-      'Este dispositivo todavía no está registrado en el local. Vuelve a iniciar sesión para asignarle su partición.',
+      'Este dispositivo todavía no está registrado en la sucursal. Vuelve a iniciar sesión para asignarle su partición.',
       'DEVICE_NOT_REGISTERED',
     )
   }
@@ -380,7 +380,7 @@ export async function assignDevicePartition(venueId: string, input: AssignPartit
     })
     if (!terminal) {
       throw new ConflictError(
-        'Este dispositivo todavía no está registrado en el local. Abre la app con sesión iniciada y vuelve a intentar.',
+        'Este dispositivo todavía no está registrado en la sucursal. Abre la app con sesión iniciada y vuelve a intentar.',
         'DEVICE_NOT_REGISTERED',
       )
     }
@@ -408,7 +408,7 @@ export async function assignDevicePartition(venueId: string, input: AssignPartit
     }
     if (next == null) {
       throw new ConflictError(
-        `Este local ya usó las ${MAX_DEVICE_PARTITION - MIN_DEVICE_PARTITION + 1} particiones de dispositivo disponibles. Retira dispositivos viejos desde el dashboard.`,
+        `Esta sucursal ya usó las ${MAX_DEVICE_PARTITION - MIN_DEVICE_PARTITION + 1} particiones de dispositivo disponibles. Retira dispositivos viejos desde el dashboard.`,
         'AREA_PARTITIONS_EXHAUSTED',
       )
     }
@@ -563,15 +563,9 @@ export async function openAreaTicket(venueId: string, input: OpenAreaTicketInput
   // intento terminó mientras éste revisaba), se devuelve esa cuenta, como el reintento de siempre (Codex D11 r4 #2).
   let construido: Awaited<ReturnType<typeof buildOrderItemsData>>
   try {
-    construido = await buildOrderItemsData(
-      venueId,
-      input.items,
-      terminal.fulfillmentAreaId,
-      undefined,
-      undefined,
-      input,
-      { sinDescuentosConTope: 'VALE' },
-    )
+    construido = await buildOrderItemsData(venueId, input.items, terminal.fulfillmentAreaId, undefined, undefined, input, {
+      sinDescuentosConTope: 'VALE',
+    })
   } catch (error) {
     if (!esRechazoPorTopeEnVales(error)) throw error
     const yaAbierta = await findTicketByCode(venueId, parsed.code)
@@ -955,12 +949,12 @@ export async function fulfillOrderArea(
     include: areaTicketInclude,
   })
   if (!order) {
-    throw new NotFoundError('Esa cuenta no existe en este local.')
+    throw new NotFoundError('Esa cuenta no existe en esta sucursal.')
   }
 
   const area = await prisma.fulfillmentArea.findFirst({ where: { id: areaId, venueId }, select: { id: true, name: true } })
   if (!area) {
-    throw new NotFoundError('Esa área de entrega no existe en este local.')
+    throw new NotFoundError('Esa área de entrega no existe en esta sucursal.')
   }
 
   // Idempotencia PRIMERO: si ya se entregó, respondemos con el registro original SIN

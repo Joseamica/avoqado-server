@@ -134,7 +134,7 @@ function pinDeGerenteValido() {
 const NEGADO_POR_EL_SERVICIO = () => new ForbiddenError('No tienes permiso para esta operación de inventario.', 'WASTE_PERMISSION_DENIED')
 
 const INVENTARIO_APAGADO = () =>
-  new ForbiddenError('El inventario no está habilitado para tu usuario en este establecimiento.', 'WASTE_INVENTORY_DISABLED')
+  new ForbiddenError('El inventario no está habilitado para tu usuario en esta sucursal.', 'WASTE_INVENTORY_DISABLED')
 
 /** El WAITER con `inventory:log-waste` revocado por su venue, con la membresía intacta. */
 function revocarLogWaste() {
@@ -276,9 +276,9 @@ describe('POST …/inventory/waste', () => {
   })
 
   it.each([
-    ['WASTE_INVENTORY_DISABLED', 'El inventario no está habilitado para tu usuario en este establecimiento.'],
+    ['WASTE_INVENTORY_DISABLED', 'El inventario no está habilitado para tu usuario en esta sucursal.'],
     ['WASTE_ACCOUNT_INACTIVE', 'La cuenta ya no está activa.'],
-    ['WASTE_ACCESS_REVOKED', 'Ya no tienes acceso a este establecimiento.'],
+    ['WASTE_ACCESS_REVOKED', 'Ya no tienes acceso a esta sucursal.'],
   ])('🔴 el paso previo (activación / cuenta / acceso) corta con 403 %s antes de registrar', async (code, message) => {
     requireWasteActivation.mockRejectedValue(new ForbiddenError(message, code))
     const res = await request(app)

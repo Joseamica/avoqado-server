@@ -159,7 +159,7 @@ async function calcular(
   // B14-fix F2 (Codex participación r1 #2): la sede se preparó ANTES de la foto; si un traslado la sacó de la organización
   // entretanto, lo que vende ahora es de OTRA: «sede ajena» (409), nunca sus montos. La zona, también de la foto.
   const zona = (await zonasEnLaFoto(tx, preparada.organizationId, [input.sedeId])).get(input.sedeId)
-  if (!zona) throw new ConflictError(`La sede ${preparada.nombre} ya no pertenece a esta organización`, 'SEDE_EN_OTRA_ORGANIZACION')
+  if (!zona) throw new ConflictError(`La sede ${preparada.nombre} ya no pertenece a este negocio`, 'SEDE_EN_OTRA_ORGANIZACION')
   const sede = { ...preparada, tz: zona }
   const ahora = input.ahora ?? new Date()
   const hoy = reglasDeSede.hoyBajoCandado(sede.tz, ahora, undefined)

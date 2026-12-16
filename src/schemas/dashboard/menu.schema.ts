@@ -515,7 +515,7 @@ export const CreateModifierSchema = z.object({
       .optional(),
     inventoryMode: z.enum(['ADDITION', 'SUBSTITUTION']).nullable().optional(),
     /** Platillo del menú que este extra «es» (encargo 27771e): al venderse descuenta su inventario. null lo quita. */
-    linkedProductId: existingId('El ID del platillo ligado no es válido').nullable().optional(),
+    linkedProductId: existingId('El ID del producto ligado no es válido').nullable().optional(),
   }),
   params: z.object({
     venueId: z.string().cuid('El ID del negocio no es válido'),

@@ -83,7 +83,7 @@ export const manifestSchema = z.discriminatedUnion('action', [
       .strict(),
   ),
   manifestShape('clearTable', z.object({ tableId: idSchema }).strict(), emptyPayload),
-  manifestShape('splitOrder', orderRefs, z.object({ itemIds: z.array(idSchema).min(1, 'Selecciona artículos') }).strict()),
+  manifestShape('splitOrder', orderRefs, z.object({ itemIds: z.array(idSchema).min(1, 'Selecciona productos') }).strict()),
   manifestShape('removeServiceCharge', removeChargeRefs, emptyPayload),
   manifestShape(
     'redeemLoyaltyPoints',
@@ -418,7 +418,7 @@ function decode(row: Stored, i: OperationInput, requirePostActor: boolean): Http
 }
 async function readResolveAccess(i: OperationInput): Promise<{ delegated: boolean }> {
   const current = await resolveUserRoleForVenue({ userId: i.actorId, targetVenueId: i.venueId })
-  if (!current.role) throw new ForbiddenError('Ya no tienes acceso a este establecimiento', 'HTTP_OPERATION_ACCESS_DENIED')
+  if (!current.role) throw new ForbiddenError('Ya no tienes acceso a esta sucursal', 'HTTP_OPERATION_ACCESS_DENIED')
   const custom = current.permissionSet
     ? null
     : await prisma.venueRolePermission.findUnique({
@@ -442,7 +442,7 @@ async function resolveStored(row: Stored, i: OperationInput): Promise<OperationR
 }
 async function verifyReceiptRefs(tx: Prisma.TransactionClient, i: OperationInput): Promise<'VERIFIED' | 'UNKNOWN'> {
   const m = i.manifest
-  const denied = () => new ForbiddenError('La operación no pertenece a este establecimiento o cuenta', 'HTTP_OPERATION_ACCESS_DENIED')
+  const denied = () => new ForbiddenError('La operación no pertenece a esta sucursal o cuenta', 'HTTP_OPERATION_ACCESS_DENIED')
   if (m.action === 'clearTable') {
     if (!(await tx.table.findFirst({ where: { id: m.refs.tableId, venueId: i.venueId }, select: { id: true } }))) throw denied()
     return 'VERIFIED'

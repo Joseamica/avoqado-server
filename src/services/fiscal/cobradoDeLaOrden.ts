@@ -13,10 +13,10 @@ type Db = Pick<Prisma.TransactionClient, 'order' | 'orderItem' | '$queryRaw'>
 
 /** Por qué no se puede devolver por artículos (C2 A-1 ronda 1, M1): el 400 dice la causa real y manda a devolver por importe. */
 export const NO_SE_PUEDE_POR_ARTICULOS = {
-  DESCUENTOS: 'Esta venta tiene descuentos que no se pueden repartir por artículo; haz la devolución por importe.',
-  TOPE: 'Esta venta tiene demasiados artículos, descuentos o devoluciones para devolverla por artículo; haz la devolución por importe.',
+  DESCUENTOS: 'Esta venta tiene descuentos que no se pueden repartir por producto; haz la devolución por importe.',
+  TOPE: 'Esta venta tiene demasiados productos, descuentos o devoluciones para devolverla por producto; haz la devolución por importe.',
   SIN_ORDEN: 'No se encontró la venta de este cobro; haz la devolución por importe.',
-  SIN_ARTICULO: 'No se pudo leer lo que cobró este artículo; haz la devolución por importe.',
+  SIN_ARTICULO: 'No se pudo leer lo que cobró este producto; haz la devolución por importe.',
 } as const
 
 export type CobradoDeLaOrden = {

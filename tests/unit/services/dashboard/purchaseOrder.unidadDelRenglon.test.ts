@@ -45,7 +45,7 @@ describe('motivoDeUnidadQueNoCuadra', () => {
 
   it('dice qué unidad no cuadra y en cuál se lleva, antes del nombre del artículo', () => {
     expect(motivoDeUnidadQueNoCuadra('KILOGRAM', { name: 'Mayonesa', unit: 'LITER' }, false)).toBe(
-      'Unidad KILOGRAM no cuadra: el artículo se lleva en LITER (Mayonesa)',
+      'Unidad KILOGRAM no cuadra: el insumo o producto se lleva en LITER (Mayonesa)',
     )
   })
 })
@@ -73,7 +73,7 @@ describe('asistente del panel (chatbot): la unidad que dijo la persona', () => {
   it('🔴 2 KILOGRAM de mayonesa (en litros) da 400 «no cuadra» y no crea la orden', async () => {
     await expect(pedir('KILOGRAM')).rejects.toMatchObject({
       statusCode: 400,
-      message: 'Unidad KILOGRAM no cuadra: el artículo se lleva en LITER (Mayonesa)',
+      message: 'Unidad KILOGRAM no cuadra: el insumo o producto se lleva en LITER (Mayonesa)',
     })
     expect(prismaMock.purchaseOrder.create).not.toHaveBeenCalled()
   })

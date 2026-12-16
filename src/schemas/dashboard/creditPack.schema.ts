@@ -50,7 +50,7 @@ export const createCreditPackSchema = z.object({
           }),
           { required_error: 'Agrega al menos un producto al paquete' },
         )
-        .min(1, 'El paquete debe tener al menos un item'),
+        .min(1, 'El paquete debe tener al menos un producto'),
     })
     .superRefine(iconoSinTexto),
 })
@@ -81,7 +81,7 @@ export const updateCreditPackSchema = z.object({
             unlimited: z.boolean({ invalid_type_error: 'Ilimitado debe ser sí o no' }).optional(),
           }),
         )
-        .min(1, 'El paquete debe tener al menos un item')
+        .min(1, 'El paquete debe tener al menos un producto')
         .optional(),
     })
     .superRefine(iconoSinTexto),

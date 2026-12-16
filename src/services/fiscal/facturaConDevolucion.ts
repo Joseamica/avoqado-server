@@ -40,7 +40,7 @@ export const MOTIVO_DEMASIADAS_DEVOLUCIONES =
   'Esta venta tiene más devoluciones de las que se pueden revisar desde aquí; factúrala con tu contador.'
 /** R2: una devolución cuyos artículos (o reparto de entrega) no se leen: su nota nunca saldría. Se detiene ANTES de timbrar el ingreso. */
 export const motivoDevolucionIlegible = (cents: number) =>
-  `La devolución${Number.isFinite(cents) ? ` de $${(cents / 100).toFixed(2)}` : ''} de esta venta registra artículos que no se pueden leer o que no suman lo devuelto, así que su nota de crédito no podría salir. No se facturó: pide a soporte que corrija esa devolución.`
+  `La devolución${Number.isFinite(cents) ? ` de $${(cents / 100).toFixed(2)}` : ''} de esta venta registra productos que no se pueden leer o que no suman lo devuelto, así que su nota de crédito no podría salir. No se facturó: pide a soporte que corrija esa devolución.`
 
 export type TipoDeDevolucion = 'ARTICULOS' | 'ENTREGA' | 'IMPORTE' | 'ILEGIBLE'
 /**
