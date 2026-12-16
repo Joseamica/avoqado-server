@@ -6,7 +6,7 @@ category: impresoras
 task: la-comanda-no-sale
 requiredPermissions: []
 sourceRepo: avoqado-android
-sourceRef: 6eff35a3f7f15b01f03394eaac2589673478b337
+sourceRef: 2f5616008fcfe377cb30c8d30f8fc16ef5ead3c2
 keywords:
   - la comanda no sale
   - no salió la comanda
@@ -19,11 +19,16 @@ keywords:
   - liberar tiempo sale no tiene impresora
   - no sale reimprimir comanda
   - volver a imprimir pedido
+  - no salió la comanda en el plano de mesas
+  - ya no está pendiente la comanda
+  - ver la que falta
+  - hay otra comanda sin salir
+  - falta también lo de
 ---
 
 ## Antes de empezar
 
-El aviso «No salió la comanda de: …» dice qué no salió. Ese aviso no cancela la venta.
+El aviso «No salió la comanda de: …» dice qué no salió. Ese aviso no cancela la venta. Desde la 2.25.81 también sale en *Mesas* si ya regresaste al plano, y dice la mesa y los productos que trae.
 
 ## Pasos
 
@@ -40,6 +45,8 @@ El aviso «No salió la comanda de: …» dice qué no salió. Ese aviso no canc
 - Desde la 2.25.68, *Reimprimir comanda* no sale en *Cuentas* si el negocio no tiene cocina (ninguna estación que mande comanda ni impresora de cocina en esta caja): ahí sólo sale *Imprimir ticket*. Si el dueño acaba de agregar su primera cocina en el panel, el botón aparece después de la siguiente venta con productos o al volver a abrir la app.
 - Si aparece «Esa estación no tiene impresora: revisa la configuración de impresoras.», no sale *Volver a imprimir*: esa estación necesita una impresora.
 - Con una estación que sólo tiene pantalla de cocina, desde la 2.25.55 ya no sale «Esa estación no tiene impresora…» al mandar una ronda ni al liberar un tiempo si hay internet: la cocina lo ve en su pantalla. Si la caja no tiene internet y la pantalla de cocina tampoco le contesta por el WiFi del local, sí sale: en la cuenta como «No salió la comanda de: …» (se queda cerca de un minuto) y al liberar, en *Servicio y entregas*, a los pocos segundos. Avisa a cocina; al volver la red se manda una sola vez.
+- Desde la 2.25.81, si fallan varias, el aviso que estás leyendo no cambia solo: dice «Hay otra comanda sin salir.» y la siguiente sale al resolver ésa. Si aparece «Ya no está pendiente la comanda de: …» (en el plano o en *Cobrar*), esa ya salió o pasó de 8 horas: no la cantes sin preguntar en cocina. Toca *Ver la que falta* para ver la siguiente.
+- Si el aviso dice «Falta también lo de: …», esa estación no tiene impresora y sus productos no vienen en la lista: abre la cuenta, mira cuáles son y avísale a esa estación.
 - Tocar fuera del aviso sólo lo esconde: no la da por resuelta.
 - Si el aviso trae *Volver a imprimir* y la app sigue abierta, esa comanda se vuelve a intentar sola, y puede repetir lo que ya salió: si la cocina ya tiene todo, toca *Ya la canté*. Se guardan todas las que no salieron, de la más vieja a la más nueva, durante 8 horas; después, reimprímela desde *Pedidos* o desde la mesa.
 - Si en una reimpresión salen productos que normalmente no van a cocina, no es falla de la impresora.

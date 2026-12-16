@@ -13,6 +13,14 @@
  */
 // FT-GRAVES T2: este cobro encola su comisión en la transacción, con el MISMO gancho que la terminal. No es objeto de esta
 // suite (sus pruebas son tests/integration/commission/cobrosDelDashboard y cobrosEnLineaYCripto).
+// D18 (hz:433063d4:D18): estas cuentas no traen renglón de paquete; el gancho de «quedó pagada» sólo activa los sobres, como hoy (la
+// entrega de paquetes se prueba con la base real en `paqueteEnElFolio.entrega.integration.test.ts`).
+jest.mock('@/services/creditPacks/entregaDelFolio', () => ({
+  alQuedarPagadaEnTx: async (tx: unknown, p: unknown) => ({
+    ...(await require('@/services/giftCards/giftCardLedger').activarSobresDeCuentaPagadaEnTx(tx, p)),
+    paquetes: null,
+  }),
+}))
 jest.mock('@/services/tpv/paymentEffects.service', () => ({
   ...jest.requireActual('@/services/tpv/paymentEffects.service'),
   enqueuePaymentCommissionInTx: jest.fn().mockResolvedValue(undefined),

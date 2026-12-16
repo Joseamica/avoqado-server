@@ -27,6 +27,9 @@ keywords:
   - el paquete no aparece en la caja
   - el paquete no sale en reservas
   - acepta paquetes de créditos
+  - ya compró el máximo
+  - no se pudo revisar si ya lo compró
+  - cambié el paquete y recibió el de antes
 ---
 
 ## Antes de empezar
@@ -78,4 +81,8 @@ Cada producto, servicio o clase del paquete debe tener prendido *Acepta paquetes
   - «El Ilimitado es personal: cubre 1 lugar por clase, a nombre de quien lo compró. Los demás lugares se pagan aparte.»: se pidió más de un lugar con el pase.
 - «Esta reserva se pagó con un Ilimitado y va a nombre de su titular: no se le puede cambiar el nombre ni el contacto.»: sale al editar esa reserva en el panel; las notas sí se pueden cambiar.
 - En un Ilimitado no aparece *Ajustar Balance*: no tiene saldo que ajustar (desde una versión vieja sale «Un paquete Ilimitado no tiene saldo que ajustar.»). Si hace falta, reembolsa la compra o vende otra.
+- En el POS, en la ficha de la clienta, *Vender paquete* enseña un paquete en gris con «Ya compró el máximo»: ya llegó a su *Máximo por Cliente* y desde ahí no se le vende. Si aun así se cobra desde *Cobrar*, el paquete se le entrega: lo cobrado no se pierde. Sin internet sale «No se pudo revisar si ya lo compró»; vuelve a intentarlo con internet.
+- Si cambias un paquete (precio, productos o días) mientras una clienta lo está pagando en tu página de reservas, ella recibe el paquete como estaba cuando lo pagó. Las compras que empiezan después ya llevan el cambio.
+- Si el negocio vende en la tienda en línea y tu paquete no sale en la carta, revisa que esté activo, que cueste más de $0 y que no tenga *Máximo por Cliente*; con ese tope sólo se vende en la cuenta de la clienta. Los pasos completos están en la guía de vender paquetes en la tienda en línea.
+- Si la clienta pagó un paquete de la tienda en la caja, lo devuelves desde su venta (*Ventas* › *Historial de ventas*) con *Devolver paquete* en el renglón del paquete. En *Compras* esa compra dice «Tienda · folio …» y, si pides *Reembolsar*, sale «Esta compra se pagó en el folio …: devuélvela con «Devolver paquete».».
 - Si sale «Error», el aviso trae la razón; si no la trae, dice «Ocurrió un error». Si salió al crear el paquete, no lo vuelvas a crear: pudo quedar creado en un primer intento. Pide que lo revise una persona del equipo de Avoqado.

@@ -22,6 +22,7 @@ import { emitOnlineOrderCreated, fromQuoteSnapshot, lockAdmission, pickOrderNumb
 import { BENEFIT_UNAVAILABLE, simularBeneficios, type BeneficioElegido } from '../beneficios.service'
 import { despertarPasesTrasCommit } from '../cortesiaDeFolio'
 import type { CardDraftRequest } from './draft.service'
+import { rechazarSiTraePaquete } from '../paqueteDeLaTienda'
 import { chargeMerchant } from './merchant'
 import { CAPTURED_OUTSIDE, releaseCharge } from './release.service'
 
@@ -234,6 +235,9 @@ export async function confirmCardAuthorization(chargeId: string, now?: Date, lim
     }
     let created: { orderId: string; onlineOrderId: string; orderNumber: string; premio: boolean } | null
     try {
+      // Paquete en el folio (hz:433063d4:D18): un borrador nunca trae paquete (el borrador lo rechaza); si uno lo trajera, no nace un
+      // folio con tarjeta: se libera (abajo), como todo apartado que no se vuelve pedido.
+      rechazarSiTraePaquete(request.quote.packs ?? [])
       created = await withDeadlockRetry(
         async tx => {
           await lockAdmission(tx, charge.venueId)
@@ -290,6 +294,7 @@ export async function confirmCardAuthorization(chargeId: string, now?: Date, lim
     } catch (error) {
       // D661 (Ruling 10): nada se creó y el cargo sigue PENDING_AUTH; se libera como cualquier apartado que no se vuelve pedido.
       if (error instanceof AutorizacionTardia) return releaseLate(charge, auth, 'NADIE_DEADLINE_PASSED', { limites })
+      if (error instanceof AppError && error.code === 'PACK_PAY_AT_COUNTER') return releaseLate(charge, auth, error.code, { limites })
       // hz:ddfcd1d0:D5 (B): la sucursal apagó sus ventas entre el apartado y el pedido; la base no lo deja nacer. Es un apartado, no un
       // cobro: se libera, nunca se queda la tarjeta apartada sin pedido.
       if (error instanceof AppError && error.code === VENUE_SALES_DISABLED)

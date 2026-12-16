@@ -67,7 +67,7 @@ import { tomarCandadoPrimerSobreSiHaceFaltaEnTx } from '@/services/storeCredit/p
 import { prepararMediosDeSaldoAFavor, resolveStoreCreditTenderInTx, storeCreditAvailable } from '@/services/storeCredit/storeCreditTender'
 import { enqueueRefundPaymentEffectsInTx } from '@/services/tpv/paymentEffects.service'
 import { reverseStampForOrder } from '@/services/wallet/stampLedger.service'
-import { PRINT_CLAIM_TTL_MS } from '../constants'
+import { MAX_CART_LINES, PRINT_CLAIM_TTL_MS, tienePreparables } from '../constants'
 import { comandaAdmitida } from '../printClaim.service'
 import { emitOnlineOrderUpdated } from '../traySocket'
 import type { CardDraftRequest } from './draft.service'
@@ -978,7 +978,8 @@ async function decidirDevolucionEnTx(tx: Prisma.TransactionClient, s: Solicitud)
       notPickedUpAt: true,
       refundRequestedAt: true,
       refundedAt: true,
-      order: { select: { orderNumber: true } },
+      // hz:433063d4:D18: la regla del papel mira si algo del folio se prepara (un folio de paquetes no va a cocina).
+      order: { select: { orderNumber: true, items: { take: 2 * MAX_CART_LINES, select: { creditPackId: true } } } },
       charge: true,
     },
   })
@@ -1073,7 +1074,7 @@ async function decidirDevolucionEnTx(tx: Prisma.TransactionClient, s: Solicitud)
   if (nadie && papelEnVuelo(online, reservadaEn)) throw papelEnVueloError()
   // D661 (B3): si la regla del papel todavía admite su comanda (por entregar, o un «No lo recogió» dentro de su ventana), mientras se
   // devuelve tampoco debe salir: también se reserva, a cualquier destino (el saldo cierra en esta misma transacción con `refundedAt`).
-  const pidePapel = nadie && comandaAdmitida(online, reservadaEn)
+  const pidePapel = nadie && comandaAdmitida({ ...online, tienePreparables: tienePreparables(online.order.items) }, reservadaEn)
   if (reserva || pidePapel) {
     // La reserva ANTES de mover dinero, bajo este candado (el que también toma «Entregado»: su CAS no repite las marcas). El
     // reclamo de papel y el cierre del día NO toman el candado: el CAS repite sus condiciones y cada uno repite las suyas

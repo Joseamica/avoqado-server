@@ -1,14 +1,14 @@
 {
   "pagina": "android/promociones/crear-editar-o-eliminar-cupones-y-descuentos",
   "sourceRepo": "avoqado-android",
-  "sourceRef": "88ce27e99d5f0cf424487753b5ac3b4572f8590a",
-  "version": "rama feat/permisos-4c-secciones en 88ce27e9 (sale en 2.25.81 o después)",
+  "sourceRef": "7fd2597f4b6eaaa178d2e5c1d3c4fad5d8bd41b8",
+  "version": "rama feat/permisos-4c-secciones en 7fd2597f (ya con los nombres de «un mismo nombre»; sale en 2.25.81 o después)",
   "pasos": [
     {
       "paso": 1,
       "archivo": "app/src/main/java/com/avoqado/pos/settings/MoreMenuScreen.kt",
       "linea": 679,
-      "cita": "label = \"Artículos\","
+      "cita": "label = \"Catálogo\","
     },
     {
       "paso": 1,

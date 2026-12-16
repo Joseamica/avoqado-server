@@ -15,6 +15,8 @@ import type { McpScope } from '../scope'
 import { createGuard } from '../guard'
 import { text } from '../respond'
 import { auditMcpWrite } from '../audit'
+import { errorDePaquete } from '@/services/creditPacks/erroresDelPaquete'
+import { reembolsoTocaElPaquete } from '@/services/creditPacks/paqueteEnElFolio'
 import { centavosQueLeQuedanAlCobro, issueRefund, type RefundReason } from '@/services/dashboard/refund.dashboard.service'
 import { exigirSoloSaldoFueraDelPos } from '@/services/storeCredit/storeCreditRefund.service'
 import { exigirCancelacionParaDevolverEnTerminal } from '@/services/giftCards/giftCardCancel.service'
@@ -904,6 +906,19 @@ export function registerPaymentTools(server: McpServer, scope: McpScope) {
           : destino.destinoEfectivo === 'GAVETA' || paymentCountsAsDrawerCash(chain?.money ?? payment)
 
         if (!confirm) {
+          // hz:433063d4:D18: lo apartado para un paquete se dice desde la vista previa: nadie entrega billetes por un reembolso que el servicio
+          // va a rechazar. Al confirmar lo decide el servicio, después de reconocer la llave.
+          if (
+            payment.orderId &&
+            (await reembolsoTocaElPaquete(prisma, {
+              venueId,
+              orderId: payment.orderId,
+              paymentId,
+              propinaCents: Math.round(num(payment.tipAmount) * 100),
+              refundCents: Math.round(amount * 100),
+            }))
+          )
+            throw errorDePaquete('PACK_MONEY_RESERVED')
           return text({
             ok: false,
             requiresConfirmation: true,

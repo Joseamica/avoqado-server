@@ -7,7 +7,7 @@ task: registrar-merma
 requiredPermissions:
   - inventory:log-waste
 sourceRepo: avoqado-android
-sourceRef: c07a2bbebf453598963bf96f3208f66193dd5efb
+sourceRef: 276b0b523210fe37c2e6826390cc6693dc5b0cb4
 keywords:
   - merma
   - registrar merma
@@ -25,7 +25,7 @@ Hace falta el permiso de registrar merma; sin él, *Registrar merma* sale apagad
 ## Pasos
 
 1. En *Más*, toca *Registrar merma* (si tu puesto tiene «Inventario», también está en *Inventario*).
-2. Busca el artículo en «Busca por nombre o SKU» y tócalo.
+2. Busca el producto o insumo en «Busca por nombre o SKU» y tócalo.
 3. Escribe la *Cantidad*.
 4. Elige el *Motivo*; con *Otro* hay que escribir qué pasó en la nota.
 5. Toca *Registrar* y luego *Confirmar*.
@@ -42,4 +42,4 @@ Hace falta el permiso de registrar merma; sin él, *Registrar merma* sale apagad
 ## Sin internet
 
 - Si aparece «Sin conexión: la merma se guarda en este aparato y se sube sola.», regístrala igual: queda guardada en la computadora.
-- Si aparece «Sin catálogo guardado. Conéctate a internet para descargarlo.», no hay artículos para buscar hasta que vuelva la conexión.
+- Si aparece «Sin catálogo guardado. Conéctate a internet para descargarlo.», no hay productos para buscar hasta que vuelva la conexión.

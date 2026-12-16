@@ -33,6 +33,8 @@ import {
   porcentajeEnCentavos,
 } from '../shared/repartoDescuento'
 import { conservarDescuentoHistorico, filasDeLaOrden, renglonesParaReparto, sincronizarRepartos } from '../shared/repartoDescuentoTx'
+import { baseSinPaqueteDeLaCuentaEnTx, libreSinPaquete } from '../shared/baseSinPaqueteTx'
+import { esRenglonDePaquete } from '../shared/baseSinPaquete'
 import { ORDER_CANCEL_BLOCKED_BY_TERMINAL_CHARGE } from '../shared/orderCancelGuard'
 import {
   CUENTA_CON_ABONO,
@@ -493,7 +495,11 @@ export async function applyCouponCode(
       // La rama COMP ya restaba lo aplicado; ahora las tres comparten base.
       const subtotal = Number(order.subtotal)
       const alreadyDiscounted = Number(order.discountAmount)
-      const remainingDiscountable = Math.round(Math.max(0, subtotal - alreadyDiscounted) * 100) / 100
+      // hz:433063d4:D18: con un paquete en la cuenta, a lo más lo que no es paquete (el paquete se cobra a su precio).
+      const remainingDiscountable = libreSinPaquete(
+        Math.round(Math.max(0, subtotal - alreadyDiscounted) * 100) / 100,
+        order.items.some(esRenglonDePaquete) ? await baseSinPaqueteDeLaCuentaEnTx(tx, orderId) : null,
+      )
 
       if (remainingDiscountable <= 0) {
         return {

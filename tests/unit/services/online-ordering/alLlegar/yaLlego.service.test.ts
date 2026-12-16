@@ -270,7 +270,10 @@ describe('yaLlego: la caja convierte el pedido guardado en el folio normal', () 
     const r = await llamar()
 
     expect(r).toEqual({ outcome: 'OK', orderId: ORDER, folio: FOLIO, pagado: false, estadoFolio: 'POR_PAGAR' })
-    expect(prepararPedido).toHaveBeenCalledWith({ venueId: VENUE, items: REQUEST.items, now: LLEGA }, { modoCaja: true })
+    expect(prepararPedido).toHaveBeenCalledWith(
+      { venueId: VENUE, items: REQUEST.items, now: LLEGA, customerId: CLIENTA },
+      { modoCaja: true },
+    )
     expect(crearCuentaEnTx).toHaveBeenCalledTimes(1)
     const [tx, cuenta, opciones] = (crearCuentaEnTx as jest.Mock).mock.calls[0]
     expect(tx).toBe(prismaMock)

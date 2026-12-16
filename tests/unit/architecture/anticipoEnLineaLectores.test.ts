@@ -71,6 +71,11 @@ const LECTORES: Record<string, Decision> = {
   'services/superadmin/dashboard.service.ts': APARTE,
   'services/tpv/refund.tpv.service.ts': APARTE,
   // ── Sin PENDIENTE hoy (cuenta mal y está anotado: la prueba lo deja pasar, pero lo imprime). Los tres que lo fueron, decididos: ──
+  // hz:433063d4:D18: los dos leen sólo cuentas con renglón de paquete, y ese renglón nace sólo en un folio de la tienda, que no lleva
+  // reserva (el anticipo lo escribe sólo la llegada de SU reserva, y `reasignarCobro` no lo mueve a otra cuenta).
+  'services/creditPacks/paqueteEnElFolio.ts': 'IGUAL: lo devuelto de un renglón de paquete; el anticipo no llega a esa cuenta',
+  'services/creditPacks/puertaDelPaquete.ts':
+    'IGUAL: los cobros y devoluciones del folio con paquete; el anticipo no llega a esa cuenta y `decidirDestinoDelReembolso` no le da destino',
   'services/crm/clients.service.ts':
     'IGUAL: «Cobrado» del CRM interno (equipo de ventas): el depósito de una reserva no es un cobro de esta tabla, así que su dinero cuenta UNA vez, el día de la llegada; es una aproximación del volumen del negocio, no un corte',
   'services/dashboard/shift.dashboard.service.ts':
@@ -93,6 +98,8 @@ const LECTORES: Record<string, Decision> = {
   'routes/campo.tpv.routes.ts': 'NO-SUMA: busca el cobro por id para validar la sucursal',
   'routes/dashboard.routes.ts': 'NO-SUMA: no lee cobros (sólo un comentario de Swagger)',
   'routes/tpv.routes.ts': 'NO-SUMA: verificación de venta de SIM del cobro; el total sale de la cuenta',
+  'services/creditPacks/devolucionPorFuera.ts':
+    'NO-SUMA: busca el cobro por id; sólo registra sobre uno con tarjeta (`esCobroConTarjeta`) y el anticipo no lo es',
   'services/crm/realVenueSql.ts': 'NO-SUMA: existencia de un cobro mayor a 0',
   'services/crm/sweep.service.ts': 'NO-SUMA: fecha del primer cobro del negocio',
   'services/dashboard/cost-management.service.ts': 'NO-SUMA: sólo cuenta filas sin costo de cobro',
@@ -184,6 +191,8 @@ const LECTORES: Record<string, Decision> = {
   'services/dashboard/cashRoundingPreview.dashboard.service.ts': 'IGUAL: sólo efectivo (redondeo)',
   'services/dashboard/commission/commission-calculation.service.ts': 'IGUAL: es venta; comisiona, y su reverso la revierte',
   'services/dashboard/commission/commission-utils.ts': 'IGUAL: otros cobros de la cuenta para repartir la base; el anticipo es venta',
+  'services/dashboard/commission/comisionPorRenglon.ts':
+    'IGUAL: artículos de cada devolución para bajar sólo su comisión; el reverso de una llegada no trae artículos y usa la fracción de siempre',
   'services/dashboard/commission/sales-goal.service.ts': 'IGUAL: meta de ventas: la venta cuenta al llegar y el reverso la resta',
   'services/dashboard/customer.dashboard.service.ts': 'IGUAL: lo pagado de la cuenta para saber cuánto falta',
   'services/dashboard/indicadoresDelTablero.service.ts': 'IGUAL: cuenta cuentas vendidas, y la de la llegada lo es',
@@ -248,6 +257,8 @@ const LECTORES: Record<string, Decision> = {
   'services/shared/ligaDeClienteEnVenta.ts': 'IGUAL: lo cobrado decide «venta cobrada»',
   'services/shared/loyaltyOnLateCustomer.ts': 'IGUAL: lealtad tardía: el pago de la venta da puntos',
   'services/shared/loyaltyOnPaidOrder.ts': 'IGUAL: es pago real de la venta; da puntos',
+  'services/wallet/stampLedger.service.ts':
+    'IGUAL: sólo cuenta devoluciones para decidir si el sello se queda, igual que `ventaTieneReembolso`; la venta nueva de un Cambio no lleva anticipo',
   'services/shared/pagadaPeroAbierta.ts': 'IGUAL: lo pagado que cubre la cuenta; el reverso la deja cancelada',
   'services/shared/puntosAlReembolsar.ts': 'IGUAL: su reverso quita los puntos que dio',
   'services/shared/saldoReabiertoAlReembolsar.ts':

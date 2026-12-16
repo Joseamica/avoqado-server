@@ -41,6 +41,26 @@ export function sectorSatDefaults(venueType: VenueType): { productKey: string; u
 }
 
 /**
+ * La clave y la unidad SAT con que se factura un producto: la suya, si no la de su categoría, si no la del giro. La ÚNICA regla: la usan la
+ * factura (`cfdiPayloadBuilder`) y la tienda en línea al decidir qué paquete se vende y qué claves guarda su foto (hz:433063d4:D18).
+ */
+export function clavesSatDelProducto(
+  p: {
+    satProductKey: string | null
+    satUnitKey: string | null
+    categoryDefaultProductKey: string | null
+    categoryDefaultUnitKey: string | null
+  },
+  venueType: VenueType,
+): { satProductKey: string; satUnitKey: string } {
+  const sector = sectorSatDefaults(venueType)
+  return {
+    satProductKey: p.satProductKey ?? p.categoryDefaultProductKey ?? sector.productKey,
+    satUnitKey: p.satUnitKey ?? p.categoryDefaultUnitKey ?? sector.unitKey,
+  }
+}
+
+/**
  * Nombres del catálogo c_RegimenFiscal, los MISMOS que el dueño ve al elegirlo en el DASHBOARD
  * (`avoqado-web-dashboard/src/pages/Cfdi/components/receptor-catalog.ts`). Sólo para imprimirlo en el ticket (D3).
  */
