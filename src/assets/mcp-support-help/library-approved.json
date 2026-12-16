@@ -187,6 +187,15 @@
       "featureCode": "INVENTORY_TRACKING",
       "gateKind": "FEATURE"
     },
+    "android/inventario/crear-orden-de-compra": {
+      "sha256": "51670723a989d93760d5ff3f14c1508c78ef13e9e6f5807409dc1739db27df0e",
+      "requiredPermissions": [
+        "inventory:read",
+        "inventory:create"
+      ],
+      "featureCode": "INVENTORY_TRACKING",
+      "gateKind": "FEATURE"
+    },
     "android/inventario/despachar-traslado": {
       "sha256": "d0970963ee61a230fefa1f3aa65655723f8ed43574791caa77c8be4bcb818ff1",
       "requiredPermissions": [
@@ -199,8 +208,17 @@
       "featureCode": "INVENTORY_TRACKING",
       "gateKind": "FEATURE"
     },
+    "android/inventario/enviar-orden-de-compra": {
+      "sha256": "14578a17477e13aca3c43bca195b069b08cf33e5251ca513f4c04d6c9b339204",
+      "requiredPermissions": [
+        "inventory:read",
+        "inventory:update"
+      ],
+      "featureCode": "INVENTORY_TRACKING",
+      "gateKind": "FEATURE"
+    },
     "android/inventario/pedir-traslado": {
-      "sha256": "cb33bf20db7965077b6e8afada9b2b9033a9489fe46a9919c8fbb083f4e6118e",
+      "sha256": "4b5b9d76f6cd1ee98aaa0edf2db7329fbce8dfdab8c541ba8304b66b85719d41",
       "requiredPermissions": [
         "inventory-transfers:read",
         "inventory-transfers:request",
@@ -868,7 +886,7 @@
       "requiredPermissions": []
     },
     "dashboard/inventario/agregar-ingrediente": {
-      "sha256": "a9f1f0f2d44e9c8f5c213a8ed219b1b1095d23385f82ab15d00567718812bc45",
+      "sha256": "c5df295dce6f075c46b3445dadde0c74574f2f07360263645b4e37b1e16faa81",
       "requiredPermissions": [
         "inventory:read",
         "inventory:create"
@@ -896,7 +914,7 @@
       "gateKind": "FEATURE"
     },
     "dashboard/inventario/despachar-traslado": {
-      "sha256": "820bf63985438c38ea4bcd32b470085022a78e861330d0ed1e439bc7aed2e574",
+      "sha256": "71660c54eed346ec41d88effbe12cb9d44259ecc60d2e10e255ef65e9645386b",
       "requiredPermissions": [
         "inventory:read",
         "inventory-transfers:read",
@@ -923,7 +941,7 @@
       "gateKind": "FEATURE"
     },
     "dashboard/inventario/pedir-traslado": {
-      "sha256": "4d384e1f946dfa3afaccfa56b0841cce944ef7cd59d7a9fa888b2a11140221f4",
+      "sha256": "5756e8995889e583f2dfa2044bb9a80674a18782f14d81fbbf2f2f9960f6c4c4",
       "requiredPermissions": [
         "inventory:read",
         "inventory-transfers:read",
@@ -950,7 +968,7 @@
       "gateKind": "FEATURE"
     },
     "dashboard/inventario/recibir-traslado": {
-      "sha256": "5d211c7f499129b28fa83af9df6b6277b832faf5e8b81d5b9b665fc02d369174",
+      "sha256": "28439bfe29b2242990e22ecc749316ee74f4d0c1ba55b70540807f49e1387e4a",
       "requiredPermissions": [
         "inventory:read",
         "inventory-transfers:read",
@@ -980,6 +998,15 @@
       "featureCode": "INVENTORY_TRACKING",
       "gateKind": "FEATURE"
     },
+    "dashboard/inventario/ver-surtido-por-area": {
+      "sha256": "9ff483dc0e3578b3e3316e8e0023647dea502dc2b0cf2e3b86ec500154256581",
+      "requiredPermissions": [
+        "inventory:read",
+        "inventory-transfers:read"
+      ],
+      "featureCode": "INVENTORY_TRACKING",
+      "gateKind": "FEATURE"
+    },
     "dashboard/ligas-de-pago/cambiar-monto-de-liga-de-pago": {
       "sha256": "3f9c1360bdbf021b8eb6dea3e85a41f8db82217bcc70081dd54ea9c5a427ce64",
       "requiredPermissions": [
@@ -1004,7 +1031,7 @@
       ]
     },
     "dashboard/menu/configurar-menu-avanzado": {
-      "sha256": "0fa2a5ce81e6fd532ab768a8ce0e0ee8a4a0e101c1914e8559e73334c9984f9b",
+      "sha256": "0ce9ceaf79119f4196fe617c197fcacb00e687165d0546d3a4f8a0c49e1948d2",
       "requiredPermissions": [
         "menu:update"
       ]
@@ -1022,7 +1049,7 @@
       ]
     },
     "dashboard/menu/crear-o-editar-paquete-de-creditos": {
-      "sha256": "8c2d797a1d5c998aebbcf13fc0a4e22d7f9acf792f0e0eb0e3702889b519dd8c",
+      "sha256": "24b88447613b89a29893b139359ca51351f78acb8cd49f69a96af92a3b43b313",
       "requiredPermissions": [
         "menu:read",
         "creditPacks:read"
@@ -1067,9 +1094,17 @@
       ]
     },
     "dashboard/pedidos-en-linea/pagar-en-linea-pedidos-que-entran-solos": {
-      "sha256": "19affaca45bc39ea9f0e34c78a0a1aed5d123696145913c0d8db598d513f06e8",
+      "sha256": "806d0ba0b76cccd8943cfa778e40516726eabc8c62e780d5a861a089768144a2",
       "requiredPermissions": [
         "online-orders:manage"
+      ],
+      "featureCode": "ONLINE_ORDERING",
+      "gateKind": "FEATURE"
+    },
+    "dashboard/pedidos-en-linea/vender-paquetes-en-la-tienda-en-linea": {
+      "sha256": "7391ffb1ba2fdbf4a21655f100550c14eb715ff974c4dd672daa7333b19fac51",
+      "requiredPermissions": [
+        "creditPacks:update"
       ],
       "featureCode": "ONLINE_ORDERING",
       "gateKind": "FEATURE"
@@ -1107,10 +1142,33 @@
       "featureCode": "PROMOTIONS",
       "gateKind": "FEATURE"
     },
+    "dashboard/reembolsos/devolver-paquete-comprado-en-la-tienda": {
+      "sha256": "ecce4f07bf096cfe2a632a31405d1f4fede66e61c86fd08eac710296f5ba7220",
+      "requiredPermissions": [
+        "payments:refund",
+        "creditPacks:delete",
+        "orders:read"
+      ]
+    },
     "dashboard/reembolsos/reembolsar-un-pago": {
-      "sha256": "f94da25bd2dad4746d34c7f48bcbacb58aebd409c78cdb5e602c21070935e06e",
+      "sha256": "34c0917ac412aeaf1192df57e8f2372c72d9a3acf2346c84b3167bd1533d193d",
       "requiredPermissions": [
         "payments:refund"
+      ]
+    },
+    "dashboard/reembolsos/registrar-devolucion-de-paquete-hecha-por-fuera": {
+      "sha256": "6ca929762049e7e1c4de3d5f994d8f6ae3b3c861f6fd0b2f96ed3f989433114d",
+      "requiredPermissions": [
+        "payments:refund",
+        "creditPacks:delete",
+        "orders:read"
+      ]
+    },
+    "dashboard/reembolsos/retirar-paquete-devuelto-en-la-terminal": {
+      "sha256": "724f83830a25768722ad834f3f8a5a5a45e73f69d0f94ccdca0d9673e257a10d",
+      "requiredPermissions": [
+        "creditPacks:delete",
+        "orders:read"
       ]
     },
     "dashboard/reportes/comparar-con-otro-periodo": {
@@ -1372,7 +1430,7 @@
       ]
     },
     "dashboard/ventas/ver-pedidos": {
-      "sha256": "fd1cb2c7f172bea1243fdac7fd094fd70eb5ba5d4ebff1b5e638837d8247ab03",
+      "sha256": "f4ed4095a594a0dd97132aa3e93f6fa61a5bf890c666523a32d9b8fdaa39c33f",
       "requiredPermissions": [
         "orders:read"
       ]
@@ -1795,6 +1853,15 @@
       "featureCode": "INVENTORY_TRACKING",
       "gateKind": "FEATURE"
     },
+    "windows/inventario/crear-orden-de-compra": {
+      "sha256": "2a1cc384161fcf45f42b5de7e92cc2bfb1852dd7dd08636bcfdfcd36aae05a46",
+      "requiredPermissions": [
+        "inventory:read",
+        "inventory:create"
+      ],
+      "featureCode": "INVENTORY_TRACKING",
+      "gateKind": "FEATURE"
+    },
     "windows/inventario/despachar-traslado": {
       "sha256": "26d856ae558bce4be293ef5551710c4ea469c5ec418ca0b819ac4050cbd105ba",
       "requiredPermissions": [
@@ -1807,8 +1874,17 @@
       "featureCode": "INVENTORY_TRACKING",
       "gateKind": "FEATURE"
     },
+    "windows/inventario/enviar-orden-de-compra": {
+      "sha256": "edfa50e51969a425279d192906197006108b0786f62270a1fd0be29d7069d7b1",
+      "requiredPermissions": [
+        "inventory:read",
+        "inventory:update"
+      ],
+      "featureCode": "INVENTORY_TRACKING",
+      "gateKind": "FEATURE"
+    },
     "windows/inventario/pedir-traslado": {
-      "sha256": "f9b5e5b63268f6e9acb49da324093ae00c6141859f4ad915853a268fd4eaa9bd",
+      "sha256": "5b0533d722ed7377cb3f32bfc978f88282a16d3967aaa3f73db23d5dc3bb07c5",
       "requiredPermissions": [
         "inventory-transfers:read",
         "inventory-transfers:request",

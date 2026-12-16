@@ -1,0 +1,158 @@
+{
+  "pagina": "dashboard/reembolsos/retirar-paquete-devuelto-en-la-terminal",
+  "sourceRepo": "avoqado-web-dashboard",
+  "sourceRef": "5622b2792008559c4ce89fb9d78842dbc432a337",
+  "version": "develop + rama feat/d18-paquete-en-el-folio (sin publicar)",
+  "pasos": [
+    {
+      "paso": 1,
+      "archivo": "src/locales/es/orders.json",
+      "linea": 408,
+      "cita": "\"terminalCard\": \"Este paquete se pagó con tarjeta: devuélvelo en la terminal con la tarjeta de la clienta y luego toca «Retirar el paquete» en el folio\","
+    },
+    {
+      "paso": 2,
+      "archivo": "src/locales/es/sidebar.json",
+      "linea": 48,
+      "cita": "\"orders\": \"Historial de ventas\","
+    },
+    {
+      "paso": 2,
+      "archivo": "src/locales/es/orders.json",
+      "linea": 462,
+      "cita": "\"title\": \"Paquete sin respaldo · folio {{folio}}\","
+    },
+    {
+      "paso": 2,
+      "archivo": "src/locales/es/orders.json",
+      "linea": 482,
+      "cita": "\"text\": \"Se devolvieron {{amount}} en la terminal en un folio con paquete: si fue del paquete, retíralo\","
+    },
+    {
+      "paso": 3,
+      "archivo": "src/pages/Order/components/PackCaseBanner.tsx",
+      "linea": 142,
+      "cita": "{t('pack.actions.retire')}"
+    },
+    {
+      "paso": 3,
+      "archivo": "src/locales/es/orders.json",
+      "linea": 455,
+      "cita": "\"body_other\": \"Se retiran las {{count}} clases de «{{name}}» y no se devuelve dinero\","
+    },
+    {
+      "paso": 4,
+      "archivo": "src/locales/es/orders.json",
+      "linea": 458,
+      "cita": "\"success\": \"Se retiró el paquete\","
+    },
+    {
+      "paso": 4,
+      "archivo": "src/locales/es/orders.json",
+      "linea": 484,
+      "cita": "\"dismiss\": \"Entendido\""
+    },
+    {
+      "paso": 5,
+      "archivo": "src/locales/es/orders.json",
+      "linea": 470,
+      "cita": "\"absorb\": \"El negocio absorbe {{amount}}\","
+    },
+    {
+      "paso": 5,
+      "archivo": "src/locales/es/orders.json",
+      "linea": 473,
+      "cita": "\"absorbBody_other\": \"El paquete se queda con sus {{count}} clases\","
+    },
+    {
+      "paso": 5,
+      "archivo": "src/locales/es/orders.json",
+      "linea": 479,
+      "cita": "\"absorbed\": \"El negocio absorbe el faltante\""
+    }
+  ],
+  "permisos": [
+    {
+      "permiso": "creditPacks:delete",
+      "archivo": "avoqado-server/src/services/creditPacks/puertaDelPaquete.ts",
+      "linea": 336
+    },
+    {
+      "permiso": "payments:read",
+      "archivo": "avoqado-server/src/services/creditPacks/puertaDelPaquete.ts",
+      "linea": 334
+    },
+    {
+      "permiso": "payments:refund",
+      "archivo": "avoqado-server/src/services/creditPacks/puertaDelPaquete.ts",
+      "linea": 335
+    },
+    {
+      "permiso": "orders:read",
+      "archivo": "src/routes/venueRoutes.tsx",
+      "linea": 283
+    }
+  ],
+  "plan": [],
+  "sinInternet": [],
+  "rutas": [
+    {
+      "ruta": "puede.retirar = creditPacks:delete; puede.absorber = creditPacks:delete y payments:read; puede.quitarAviso = payments:refund",
+      "archivo": "avoqado-server/src/services/creditPacks/puertaDelPaquete.ts",
+      "linea": 338
+    },
+    {
+      "ruta": "«Absorber» guarda el faltante visto, con quién y cuándo",
+      "archivo": "avoqado-server/src/services/creditPacks/puertaDelPaquete.ts",
+      "linea": 991
+    },
+    {
+      "ruta": "Permiso para abrir la venta: «Ver pedidos» es el nombre de orders:read en «Roles y permisos»",
+      "archivo": "src/locales/es/settings.json",
+      "linea": 468
+    },
+    {
+      "ruta": "Permiso para abrir la venta: sin orders:read, «Historial de ventas» no sale en el menú",
+      "archivo": "src/components/Sidebar/app-sidebar.tsx",
+      "linea": 487
+    },
+    {
+      "ruta": "Permiso para abrir la venta: lo da quien puede cambiar los permisos de un puesto (settings:manage)",
+      "archivo": "avoqado-server/src/routes/dashboard.routes.ts",
+      "linea": 10356
+    },
+    {
+      "ruta": "Permiso para abrir la venta: de fábrica, settings:manage lo traen administrador y dueño",
+      "archivo": "avoqado-server/src/lib/permissions.ts",
+      "linea": 1333
+    }
+  ],
+  "aparato": {
+    "estado": "NO APLICA",
+    "fotos": [],
+    "filasCreadas": []
+  },
+  "navegador": {
+    "estado": "PROBADO",
+    "herramienta": "playwright",
+    "servidor": "http://localhost, SERVIDOR 8b6753285 (base av-db-25-d18-qa); DASHBOARD 5622b279; WIDGET 9a94eb1",
+    "fecha": "2026-12-15",
+    "fotos": [
+      "docs/audit/2026-12-12-tienda-hibrida-fase-b/full-testing/capturas/ft4-caso.png",
+      "docs/audit/2026-12-12-tienda-hibrida-fase-b/full-testing/capturas/ft4-absorbe-confirma.png",
+      "docs/audit/2026-12-12-tienda-hibrida-fase-b/full-testing/capturas/ft4-caso-cambiado.png",
+      "docs/audit/2026-12-12-tienda-hibrida-fase-b/full-testing/capturas/ft6-absorbe-esperando.png",
+      "docs/audit/2026-12-12-tienda-hibrida-fase-b/full-testing/capturas/ft6-absorbe-final.png",
+      "docs/audit/2026-12-12-tienda-hibrida-fase-b/full-testing/capturas/ft6-retirar-esperando.png",
+      "docs/audit/2026-12-12-tienda-hibrida-fase-b/full-testing/capturas/ft6-retirar-final.png",
+      "docs/audit/2026-12-12-tienda-hibrida-fase-b/full-testing/capturas/ft7-compras.png"
+    ],
+    "filasCreadas": [],
+    "nota": "/full-testingv2 del 15-dic-2026 (docs/audit/2026-12-12-tienda-hibrida-fase-b/full-testing/report.md). Pasos 2 a 5 en el panel: con la venta abierta, el caso «Paquete sin respaldo · folio …» salió solo a los 15 s; «Retirar el paquete» confirma «Se retiran las 5 clases de «…» y no se devuelve dinero» y salió «Se retiró el paquete» (un POST); «El negocio absorbe $…» confirma «El paquete se queda con sus 5 clases», un POST con doble toque, y el caso se cerró; si el caso cambia con la confirmación abierta, ésta se cierra. 🔴 El paso 1 (devolver en la terminal con la tarjeta) NO se probó en un aparato: el banco de pruebas lo rechaza siempre; su registro se mandó al SERVIDOR con la misma petición de la terminal. Sólo en el ensayo en navegador del mismo día con código anterior (SERVIDOR 74eac715f, DASHBOARD 2cf15ed2, WIDGET 57970b8): el aviso con «Entendido» e «Ir al paquete», y dos paquetes en un folio."
+  },
+  "codex": {
+    "lote": 18,
+    "ronda": 0,
+    "veredicto": "PENDIENTE"
+  }
+}

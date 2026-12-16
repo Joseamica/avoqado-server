@@ -2,6 +2,7 @@ import { registerPaymentTools } from '../../../src/mcp/tools/payments'
 import type { McpScope } from '../../../src/mcp/scope'
 import { GiftCardError } from '../../../src/services/giftCards/giftCardErrors'
 import { ConflictError } from '../../../src/errors/AppError'
+import { errorDePaquete } from '../../../src/services/creditPacks/erroresDelPaquete'
 import { ExchangeError } from '../../../src/services/exchanges/exchangeErrors'
 import { MENSAJE_MISMO_MEDIO, celda } from '../../__helpers__/matrizDelReembolso'
 
@@ -52,6 +53,8 @@ jest.mock('@/utils/prismaClient', () => ({
       groupBy: jest.fn(),
     },
     onlineOrder: { findFirst: (...a: unknown[]) => mockOnlineOrderFindFirst(...(a as [])) },
+    // hz:433063d4:D18: estas ventas no traen paquete (`reembolsoTocaElPaquete` lo pregunta primero).
+    orderItem: { findFirst: async () => null },
     venue: { findUnique: jest.fn() },
     venueSettings: { findUnique: (...a: unknown[]) => mockVenueSettingsFindUnique(...(a as [])) },
     exchangeCreditLink: { findFirst: (...a: unknown[]) => mockLinkFindFirst(...(a as [])) },
@@ -576,6 +579,17 @@ describe('issue_refund (critical money write, confirm-gated)', () => {
     mockPaymentFindFirst.mockResolvedValueOnce(completedPayment)
     mockIssue.mockRejectedValueOnce(new ConflictError('La llave ya pertenece a otra operación', 'IDEMPOTENCY_KEY_REUSED'))
     expect(parse(await call({ ...base, confirm: true }))).toMatchObject({ ok: false, code: 'IDEMPOTENCY_KEY_REUSED' })
+  })
+})
+
+it('hz:433063d4:D18: un reembolso que toca el dinero de un paquete contesta PACK_MONEY_RESERVED con el texto de la tabla, tal cual', async () => {
+  mockPaymentFindFirst.mockResolvedValueOnce(completedPayment)
+  mockIssue.mockRejectedValueOnce(errorDePaquete('PACK_MONEY_RESERVED'))
+  expect(parse(await call({ ...base, confirm: true }))).toEqual({
+    ok: false,
+    code: 'PACK_MONEY_RESERVED',
+    error:
+      'Lo del paquete se devuelve desde el panel, con «Devolver paquete». Si ya le devolviste el dinero, regístralo ahí con «Ya se devolvió por fuera».',
   })
 })
 

@@ -4,6 +4,14 @@
  * siempre (`reabrirSiRecibeDinero`). Su precio ya es el que vio la clienta (la cortesía se escribió al anular), así que $134 la saldan.
  * La transacción es un doble que guarda lo que escribe; lo de Postgres va en `anularFolioConBeneficios.integration.test.ts`.
  */
+// D18 (hz:433063d4:D18): estas cuentas no traen renglón de paquete; el gancho de «quedó pagada» sólo activa los sobres, como hoy (la
+// entrega de paquetes se prueba con la base real en `paqueteEnElFolio.entrega.integration.test.ts`).
+jest.mock('@/services/creditPacks/entregaDelFolio', () => ({
+  alQuedarPagadaEnTx: async (tx: unknown, p: unknown) => ({
+    ...(await require('@/services/giftCards/giftCardLedger').activarSobresDeCuentaPagadaEnTx(tx, p)),
+    paquetes: null,
+  }),
+}))
 jest.mock('@/services/mobile/areaTicketV7.mobile.service', () => ({
   lockAreaTicketCheckoutHierarchy: jest.fn().mockResolvedValue(null),
   cerrarSesionDeValesAlCerrarLaVenta: jest.fn().mockResolvedValue(false),
@@ -98,6 +106,7 @@ function txSobre(o: { status: 'CANCELLED' | 'DELETED'; folio: boolean }) {
               orderNumber: orden.orderNumber,
               contratoDePrecio: orden.contratoDePrecio,
               taxAmount: orden.taxAmount,
+              _count: { items: 0 }, // sin paquete (hz:433063d4:D18)
               onlineOrder: o.folio ? { id: 'conline00000000000000001a', status: 'EXPIRED', requiresAcceptance: false } : null,
             }
           : orden

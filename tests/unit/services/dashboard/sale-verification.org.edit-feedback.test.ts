@@ -54,7 +54,7 @@ jest.mock('@/utils/prismaClient', () => {
       })),
       update: jest.fn(),
     },
-    orderItem: { update: jest.fn() },
+    orderItem: { update: jest.fn(), findFirst: jest.fn(async () => null) },
     saleVerification: { update: jest.fn() },
     activityLog: { create: jest.fn() },
   }

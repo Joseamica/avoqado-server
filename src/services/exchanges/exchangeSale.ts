@@ -286,6 +286,7 @@ function buildSale(
         quantity: l.quantity,
         orderPromotionId: l.orderPromotionId,
         giftCardId: l.giftCardId,
+        creditPackId: l.creditPackId,
         serialized: l.serializedItem != null,
         product: p
           ? {

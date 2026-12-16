@@ -118,9 +118,9 @@
       "linea": 272
     },
     {
-      "ruta": "«No se puede repetir el mismo insumo…»",
+      "ruta": "«<insumo> está repetido…»",
       "archivo": "avoqado-server/src/services/dashboard/interVenueTransfer.service.ts",
-      "linea": 275
+      "linea": 538
     },
     {
       "ruta": "Crear no lleva llave: reenviar crea otra solicitud",

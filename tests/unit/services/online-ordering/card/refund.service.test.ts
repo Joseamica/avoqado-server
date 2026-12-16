@@ -1072,7 +1072,7 @@ describe('D661 (Task 5): devolver a la tarjeta un pedido de «Nadie»', () => {
     completedAt: null,
     printClaimedAt: null,
     printedAt: null,
-    order: { orderNumber: 'W-1' },
+    order: { orderNumber: 'W-1', items: [] },
   }
   let pedido: Pedido
   /** El doble de la tabla, tomado UNA vez (antes de envolverlo para registrar en qué transacción escribe). */
@@ -1419,7 +1419,7 @@ describe('D661 (Task 6): saldo a favor y devolución por fuera en Stripe', () =>
     completedAt: null,
     printClaimedAt: null,
     printedAt: null,
-    order: { orderNumber: 'W-1' },
+    order: { orderNumber: 'W-1', items: [] },
   }
   let pedido: Row
   let cargo: Row

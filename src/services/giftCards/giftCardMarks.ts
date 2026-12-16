@@ -15,9 +15,17 @@ import { PaymentStatus, PaymentType, Prisma, PrismaClient, TenderSystemKind } fr
 /** El renglón que hace de una orden una cuenta de tarjetas. La única definición: las marcas de abajo y el reclamo del turno la usan. */
 export const WHERE_RENGLON_DE_TARJETA = { giftCardId: { not: null } } satisfies Prisma.OrderItemWhereInput
 
-/** ¿La orden es una cuenta de tarjetas? Una consulta para toda venta normal; la segunda sólo si ya apareció una tarjeta. */
-export async function leerSiEsCuentaDeTarjetas(db: Prisma.TransactionClient | PrismaClient, orderId: string): Promise<boolean> {
-  const conTarjeta = await db.orderItem.findFirst({ where: { orderId, ...WHERE_RENGLON_DE_TARJETA }, select: { id: true } })
+/**
+ * ¿La orden es una cuenta de tarjetas? Una consulta para toda venta normal; la segunda sólo si ya apareció una tarjeta (`yaHayTarjeta`: quien
+ * llama ya vio una, y sólo falta la segunda).
+ */
+export async function leerSiEsCuentaDeTarjetas(
+  db: Prisma.TransactionClient | PrismaClient,
+  orderId: string,
+  yaHayTarjeta = false,
+): Promise<boolean> {
+  const conTarjeta =
+    yaHayTarjeta || (await db.orderItem.findFirst({ where: { orderId, ...WHERE_RENGLON_DE_TARJETA }, select: { id: true } }))
   if (!conTarjeta) return false
   const sinTarjeta = await db.orderItem.findFirst({ where: { orderId, giftCardId: null }, select: { id: true } })
   return !sinTarjeta

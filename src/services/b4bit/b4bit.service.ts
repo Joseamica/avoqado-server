@@ -24,7 +24,7 @@ import { operaConTodosLosPermisos } from '../access/marcaBlanca'
 import { logAction } from '../dashboard/activity-log.service'
 import prisma from '../../utils/prismaClient'
 import { withDeadlockRetry } from '../../utils/serializableRetry'
-import { activarSobresDeCuentaPagadaEnTx } from '../giftCards/giftCardLedger'
+import { alQuedarPagadaEnTx } from '../creditPacks/entregaDelFolio'
 import { applySalePosting, createSalePostingInTx } from '../inventory/inventoryPosting.service'
 import { computeOrderBalance, estadoDeCobroAlRecibirDinero } from '../shared/orderBalance'
 import { rechazarAccionDeCobroSobreRappiEnEfectivo } from '../shared/rappiEfectivoGuard'
@@ -1544,7 +1544,7 @@ async function settleOrderForConfirmedCryptoPayment(
               })
             }
             // R8: una cuenta de tarjetas pagada con cripto activa sus sobres en la MISMA transacción.
-            await activarSobresDeCuentaPagadaEnTx(tx, {
+            await alQuedarPagadaEnTx(tx, {
               venueId: payment.venueId,
               orderId: payment.orderId,
               staffId: payment.processedById ?? null,

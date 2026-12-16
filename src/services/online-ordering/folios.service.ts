@@ -2,7 +2,7 @@ import { OnlineOrderChargeStatus, OnlineOrderPaymentMode, OnlineOrderStatus, Ord
 import logger from '@/config/logger'
 import { logAction } from '@/services/dashboard/activity-log.service'
 import { bloquearDescuentosEnOrdenEnTx } from '@/services/dashboard/discountEngine.service'
-import { activarSobresDeCuentaPagadaEnTx } from '@/services/giftCards/giftCardLedger'
+import { alQuedarPagadaEnTx } from '@/services/creditPacks/entregaDelFolio'
 import { applySalePosting, createSalePostingInTx } from '@/services/inventory/inventoryPosting.service'
 import { bloquearDescuentoDelCupon, canjearCuponEnTx } from '@/services/shared/cuponDeLaVenta'
 import { debeMarcarCocina } from '@/services/kds/kitchenDisplayStations'
@@ -28,6 +28,8 @@ import {
   borradoresNadieWhere,
   foliosPorPagarWhere,
 } from './constants'
+// hz:433063d4:D18: el estado de un folio pagado vive en `constants` (lo usan también la reapertura del cobro y la aceptación).
+export { estadoDeFolioPagado } from './constants'
 // Ciclo a propósito: `inbox.service` usa las sincronizaciones de aquí y esta lista usa su forma; todo se usa al llamar, nunca al cargar.
 import { INBOX_SELECT, fromActiveCursor, toActiveCursor, toInboxOrder } from './inbox.service'
 import { GUARDADO_EN_LISTA_SELECT, buscarGuardadoWhere, guardadosEnListaWhere, guardadosParaCaja } from './alLlegar/listaDeLaCaja'
@@ -87,10 +89,19 @@ export async function prepararFolioPagadoEnTx(
     onlineData: now => ({ acceptedAt: now, estimatedReadyAt: new Date(now.getTime() + a.minutes * 60_000) }),
     orderExtra: now => (a.marcarCocina ? { kitchenPendingAt: now } : {}),
   })
-  if (r.r === 'OK' && a.marcarCocina && !r.orderWritten) {
+  const sinPreparar = r.r === 'OK' && r.onlineStatus === OnlineOrderStatus.COMPLETED
+  if (r.r === 'OK' && a.marcarCocina && !r.orderWritten && !sinPreparar) {
     await tx.order.updateMany({
       where: { id: a.orderId, venueId: a.venueId, status: { notIn: [OrderStatus.CANCELLED, OrderStatus.DELETED] } },
       data: { kitchenPendingAt: r.now },
+    })
+  }
+  // hz:433063d4:D18: un folio sólo de paquetes queda «Entregado» y sin marca de cocina (no hay comanda que armar ni que el barrido
+  // retome): se quita la que la escritura de arriba pudo poner.
+  if (sinPreparar) {
+    await tx.order.updateMany({
+      where: { id: a.orderId, venueId: a.venueId, kitchenPendingAt: { not: null } },
+      data: { kitchenPendingAt: null },
     })
   }
   return r
@@ -148,7 +159,7 @@ export async function cerrarFolioEnCeroEnTx(
     staffId: null,
   })
   // R8 (tarjetas de regalo): como cada vale de una venta saldada (la tienda hoy no vende tarjetas: no encuentra sobres).
-  await activarSobresDeCuentaPagadaEnTx(tx, { venueId: a.venueId, orderId: a.orderId, staffId: null, items: cuenta?.items ?? [] })
+  await alQuedarPagadaEnTx(tx, { venueId: a.venueId, orderId: a.orderId, staffId: null, items: cuenta?.items ?? [] })
   const cupon = await tx.orderDiscount.findFirst({
     where: { orderId: a.orderId, couponCodeId: { not: null } },
     select: { couponCodeId: true, amount: true, couponCode: { select: { discountId: true } } },
@@ -203,7 +214,7 @@ export function trasCerrarFolioEnCero(
   }
   if (c.cas.r !== 'OK') return
   announceAccepted({ venueId: i.venueId, orderId: i.orderId, staffId: i.staffId, minutes: i.minutes, marcarCocina: false }, c.cas)
-  if (i.marcarCocina) void armarComandasTrasCommit(i.venueId, i.orderId, 'ROUND')
+  if (i.marcarCocina && c.cas.onlineStatus !== OnlineOrderStatus.COMPLETED) void armarComandasTrasCommit(i.venueId, i.orderId, 'ROUND')
 }
 
 /** `prepararFolioPagadoEnTx` en su transacción y, tras el commit, los avisos de una aceptación y el armado de la comanda. */
@@ -233,7 +244,7 @@ export async function prepararFolioPagado(i: {
   if (r.releaseChargeId) void releaseCharge(r.releaseChargeId)
   // Con OK la cuenta quedó marcada (en su escritura o aparte): se arma aquí, también cuando la cuenta no se escribió.
   const result = announceAccepted({ venueId: i.venueId, orderId: i.orderId, staffId: i.staffId, minutes, marcarCocina: false }, r)
-  if (marcarCocina) void armarComandasTrasCommit(i.venueId, i.orderId, 'ROUND')
+  if (marcarCocina && r.onlineStatus !== OnlineOrderStatus.COMPLETED) void armarComandasTrasCommit(i.venueId, i.orderId, 'ROUND')
   return result
 }
 
@@ -331,14 +342,15 @@ export async function syncPaidClosedFolios(
         const acceptedAt = revivido.acceptedAt
         if (revivido.cocina) void armarComandasTrasCommit(row.venueId, row.orderId, 'ROUND')
         won += 1
+        // hz:433063d4:D18: un folio sólo de paquetes revive «Entregado» y no avisa «Aceptado» (nada que preparar); el demás, como hoy.
         emitOnlineOrderUpdated({
           venueId: row.venueId,
           orderId: row.orderId,
           orderNumber: row.order.orderNumber,
-          onlineStatus: OnlineOrderStatus.ACCEPTED,
+          onlineStatus: revivido.estado,
           now: acceptedAt,
         })
-        void notifyOrderEvent(row.orderId, 'ACCEPTED')
+        if (revivido.estado !== OnlineOrderStatus.COMPLETED) void notifyOrderEvent(row.orderId, 'ACCEPTED')
         void logAction({
           staffId: null,
           venueId: row.venueId,

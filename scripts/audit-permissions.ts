@@ -205,6 +205,11 @@ function extractBackendGates(): PermUsage[] {
     for (const m of matches) {
       usages.push({ perm: m[1], location: path.relative(ROOT, file), kind: 'checkPermission' })
     }
+    for (const m of content.matchAll(/checkTodosLosPermisos\(\s*\[([^\]]+)\]/g)) {
+      for (const p of m[1].matchAll(/['"`]([^'"`]+)['"`]/g)) {
+        usages.push({ perm: p[1], location: path.relative(ROOT, file), kind: 'checkTodosLosPermisos' })
+      }
+    }
   })
   return usages
 }
