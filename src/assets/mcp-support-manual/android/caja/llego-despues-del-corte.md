@@ -30,7 +30,7 @@ keywords:
 
 ## Antes de empezar
 
-*Caja* en *Más* sale a quien su puesto le da «Usar «Caja» y «Cierre del día» en el punto de venta» (de fábrica: cajero, gerente, administrador y dueño), y no sale si el aparato tiene la caja «Ninguna» en el panel. Si una tablet cobra en efectivo sin internet y la caja se cierra antes de que ese cobro llegue, el corte firmado no se toca: el cobro sale aparte, en *Llegó después*.
+*Caja* en *Más* sale si tu puesto tiene «Caja» (de fábrica: cajero, gerente, administrador y dueño), y no sale si el aparato tiene la caja «Ninguna» en el panel. Si una tablet cobra en efectivo sin internet y la caja se cierra antes de que ese cobro llegue, el corte firmado no se toca: el cobro sale aparte, en *Llegó después*.
 
 ## Pasos
 
