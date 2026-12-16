@@ -79,14 +79,7 @@ import { BadRequestError } from '@/errors/AppError'
 import { generateGiftCardCode, hashGiftCardCode } from '@/services/giftCards/giftCardCode'
 import { rechazoSellado, reiniciarSellosParaPruebas } from '@/services/giftCards/giftCardPayKey'
 import { montoDelCobroConSaldoEnTx, payGiftCardOnNewOrder } from '@/services/mobile/order.mobile.service'
-import { COMBO_CON_TARJETA_DE_REGALO } from '@/services/wallet/ventaConCombo'
 import { prismaMock } from '../../../__helpers__/setup'
-
-// Dirección A (hz:ca384958:D3): «Tarjeta de regalo» con combo sale APAGADA. Las pruebas del mecanismo guardado la prenden en su bloque.
-const COMBO_CON_REGALO_DE_FABRICA = COMBO_CON_TARJETA_DE_REGALO.encendido
-afterEach(() => {
-  COMBO_CON_TARJETA_DE_REGALO.encendido = COMBO_CON_REGALO_DE_FABRICA
-})
 
 const D = (v: number) => new Prisma.Decimal(v)
 const codigo = generateGiftCardCode()
@@ -617,10 +610,6 @@ describe('H2 · pay-new-order con el monto del premio que calculó la caja', () 
 describe('S4 · pay-new-order con un premio combo', () => {
   const { operationHash } = require('@/utils/operationHash')
   const GENERACION = '2026-10-01T12:00:00.000Z'
-  beforeEach(() => {
-    COMBO_CON_TARJETA_DE_REGALO.encendido = true
-  })
-
   const premioCombo = () => {
     canjearPremioMock.mockImplementation(jest.requireActual('@/services/wallet/redeemStampReward.service').canjearPremioEnTx)
     prismaMock.order.findFirst.mockResolvedValue({
@@ -790,7 +779,6 @@ describe('giftCard.mobile · S5 un solo pago con el combo', () => {
   }
 
   beforeEach(() => {
-    COMBO_CON_TARJETA_DE_REGALO.encendido = true
     // Las pruebas de la llave (Q91) dejan una ganadora en `payment.findFirst`/`giftCardActivity`: aquí cada prueba empieza sin ella.
     // El combo liquida la cuenta: los efectos del cobro completo leen el cobro por su orden.
     prismaMock.payment.findFirst.mockReset().mockResolvedValue({ orderId: 'order-1' } as any)
@@ -798,27 +786,6 @@ describe('giftCard.mobile · S5 un solo pago con el combo', () => {
     prismaMock.giftCardActivity.findMany.mockReset()
     cuentaConPremio()
     premioDe(PARTES)
-  })
-
-  it('🔴 dirección A: de fábrica, un combo con tarjeta de regalo ⇒ 409 STAMP_COMBO_NO_GIFT_CARD, sin débito ni canje', async () => {
-    expect(COMBO_CON_REGALO_DE_FABRICA).toBe(false)
-    COMBO_CON_TARJETA_DE_REGALO.encendido = COMBO_CON_REGALO_DE_FABRICA
-    const error = await payGiftCardOnNewOrder('venue-1', conCombo()).catch(e => e)
-    expect(error).toMatchObject({
-      statusCode: 409,
-      code: 'STAMP_COMBO_NO_GIFT_CARD',
-      message: 'El premio combo todavía no se puede pagar con tarjeta de regalo. Cobra de otra forma o quita el premio.',
-    })
-    sinDebito()
-    // El canje corrió dentro de la transacción que se deshace con el 409: no queda petición guardada ni premio quemado.
-    expect(peticionGuardada()).toBeUndefined()
-  })
-
-  it('dirección A: de fábrica, un premio de UNA parte con tarjeta de regalo sigue igual', async () => {
-    COMBO_CON_TARJETA_DE_REGALO.encendido = COMBO_CON_REGALO_DE_FABRICA
-    premioDe([PARTES[0]])
-    await payGiftCardOnNewOrder('venue-1', conCombo())
-    expect(canjearMock.mock.calls[0][1].amount).toEqual(D(900))
   })
 
   it('combo con saldo por todo lo que debe: liquida y canjea en una transacción', async () => {
@@ -856,10 +823,11 @@ describe('giftCard.mobile · S5 un solo pago con el combo', () => {
       [{ unitPriceCents: unit, displayedUnitPriceCents: displayed }] as unknown as Parameters<typeof montoDelCobroConSaldoEnTx>[4]
     const ventaDelCombo = { stampRewardId: 'rw-1', stampRewardExpectedDiscount: 10000 } as any
 
-    it('combo con un precio que bajó: liquida el monto nuevo', async () => {
-      // La app sumó $950 con la lista vieja; la venta debe $900 tras el premio: se cobra $900.
-      const r = await montoDelCobroConSaldoEnTx(tx, 'venue-1', 'order-1', D(950), cambio(10500, 10000), ventaDelCombo, premio)
-      expect(r).toEqual(D(900))
+    it('🔴 hz:a029cb6b:D26: combo con un precio que bajó: 409 sin débito, como en efectivo (la caja vuelve a calcular y enseña el total)', async () => {
+      // La clienta vio $950; la venta ahora debe $900 tras el premio.
+      await expect(
+        montoDelCobroConSaldoEnTx(tx, 'venue-1', 'order-1', D(950), cambio(10500, 10000), ventaDelCombo, premio),
+      ).rejects.toMatchObject({ statusCode: 409, code: 'STAMP_COMBO_ONE_PAYMENT' })
     })
 
     it('combo con un precio que subió: 409 sin débito', async () => {

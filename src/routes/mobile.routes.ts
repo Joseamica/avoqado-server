@@ -2144,6 +2144,14 @@ router.get(
   checkPermission('giftCards:redeem'),
   giftCardMobileController.getPaymentByKey,
 )
+// hz:a029cb6b:D26: cerrar un cobro con saldo en duda antes de soltar su venta (premio combo): después ya no se puede cobrar con esa llave.
+router.post(
+  '/venues/:venueId/gift-cards/payments/:idempotencyKey/close',
+  authenticateTokenMiddleware,
+  validateRequest(giftCardMobileSchemas.paymentByKeySchema),
+  checkPermission('giftCards:redeem'),
+  giftCardMobileController.closePaymentByKey,
+)
 // Cobrar con saldo y regresarlo son de CAJA, como `/orders/:orderId/pay`: con la propiedad de mesa encendida, la caja
 // liquida (y deshace su propio cobro con saldo en) un cheque ajeno con `tables:pay-any`, sin ganar el derecho a editarlo.
 // Nota 1 del coordinador: un código que no existe responde 404, así que cobrar lleva su límite de intentos FALLIDOS (sólo
