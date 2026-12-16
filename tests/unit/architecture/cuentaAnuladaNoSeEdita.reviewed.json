@@ -569,7 +569,23 @@
     "clase": "EDITOR_TOPOLOGICO"
   },
   "services/wallet/redeemStampReward.service.ts#canjearPremioEnTx": {
+    "clase": "EDITOR",
+    "candado": "calcularElCanjeEnTx"
+  },
+  "services/wallet/redeemStampReward.service.ts#leerElCanjeEnTx": {
     "clase": "EDITOR"
+  },
+  "services/wallet/redeemStampReward.service.ts#calcularElCanjeEnTx": {
+    "clase": "EDITOR",
+    "candado": "leerElCanjeEnTx"
+  },
+  "services/wallet/redeemStampReward.service.ts#simularCanjeEnTx": {
+    "clase": "EDITOR",
+    "candado": "calcularElCanjeEnTx"
+  },
+  "services/wallet/redeemStampReward.service.ts#escribirLaFilaDelPremioEnTx": {
+    "clase": "PUENTE",
+    "motivo": "Rumbo A del combo (hz:ca384958:D3): la fila del premio y su recálculo, extraídos de canjearPremioEnTx sin cambiarlos. Recibe el resultado de calcularElCanjeEnTx (leerElCanjeEnTx: bloquearCuentaParaEditar y sus rechazos); lo llaman el canje y su simulacro, cada llamador se revisa."
   },
   "services/shared/versionDeLaCuenta.ts#subirVersionDeLaCuenta": {
     "clase": "EXCEPCION",

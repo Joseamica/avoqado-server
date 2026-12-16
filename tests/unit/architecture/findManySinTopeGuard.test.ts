@@ -212,7 +212,8 @@ const INVENTARIO: Record<string, number> = {
   'src/services/dashboard/discount.dashboard.service.ts': 2,
   'src/services/dashboard/discountEngine.service.ts': 3,
   'src/services/dashboard/feature.service.ts': 2,
-  'src/services/dashboard/fifoBatch.service.ts': 3,
+  // 3 → 2 (2026-12-15): se fue `getActiveBatchesFIFO`, que nadie llamaba.
+  'src/services/dashboard/fifoBatch.service.ts': 2,
   // 2026-09-01: 19 → 3. Las 16 agregaciones se reescribieron a GROUP BY en
   // Postgres (golden snapshots al centavo + integración con base real). Los 3
   // que quedan devuelven las FILAS al dashboard (contrato de la API, con select

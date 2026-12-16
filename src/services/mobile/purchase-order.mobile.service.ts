@@ -15,6 +15,7 @@ import {
   recepcionYaHechaEnTx,
   renglonCerradoSinMercancia,
 } from '../shared/llaveDeLaRecepcion'
+import { revisarPesadas, type Pesada } from '../shared/pesadaDeRecepcion'
 import { logAction, type LogActionParams } from '../dashboard/activity-log.service'
 import {
   applyItemReceiveStatusInTx,
@@ -26,7 +27,6 @@ import {
 } from '../dashboard/purchaseOrder.service'
 import { recalcularRecetasDeInsumosSinEsperar } from '../dashboard/costRecalculationTrigger.service'
 import { withDeadlockRetry } from '../../utils/serializableRetry'
-import { interruptorDeLotes } from '../inventory/importeDelLote'
 import { cantidadDelInventario, rechazarSiExcedeLaPrecision } from '../inventory/precisionDelInventario'
 import { calcularTotalesPorRenglon } from '../shared/purchaseOrderAmounts'
 import { ivaDeCompraDe, ivaDeCompraDelProducto } from '../shared/ivaDeCompra'
@@ -34,6 +34,7 @@ import { motivoDeRenglonDeCompraInvalido, motivoDeUnidadDelRenglon } from '../sh
 import type { UpdatePurchaseOrderItemStatusDto } from '../../schemas/dashboard/inventory.schema'
 import { Prisma, PurchaseOrderItemStatus, PurchaseOrderStatus } from '@prisma/client'
 import { Decimal } from '@prisma/client/runtime/library'
+import { modoDeLotesEnTx, repetirSiCambioElModo } from '../inventory/modoDeLotes'
 
 // Sin orden, Postgres devuelve al final el renglón recién actualizado y quien recibe tecleando por posición se equivoca de
 // producto (hz:8a5afd58:D3). El id es cuid: orden de captura, el mismo que usa el panel.
@@ -483,6 +484,9 @@ interface ReceiveItem {
   receivedQuantity: number
   // «Ya recibidos» que vio quien capturó (hz:b269897f:D1, dirección 1). Sin él, se compara con la lectura de antes del candado.
   quantityReceivedBefore?: number | null
+  // «Pesar en báscula» (CEDIS, hz:8c61d087:D1): una por captura, con lo que marcó la báscula, el cartón y la nota. Opcional; sin
+  // ellas, todo como hoy.
+  pesadas?: Pesada[] | null
 }
 
 /**
@@ -495,7 +499,11 @@ interface ReceiveItem {
  * movement commit atomically, and over-receiving beyond quantityOrdered is
  * rejected.
  */
-export async function receiveStock(
+export function receiveStock(...a: Parameters<typeof recibirUnaVez>): ReturnType<typeof recibirUnaVez> {
+  return repetirSiCambioElModo(() => recibirUnaVez(...a))
+}
+
+async function recibirUnaVez(
   poId: string,
   venueId: string,
   items: ReceiveItem[],
@@ -550,21 +558,42 @@ export async function receiveStock(
   if (conPrecondicion && items.some(i => i.receivedQuantity > 0 && new Prisma.Decimal(i.receivedQuantity).decimalPlaces() > 3)) {
     throw new BadRequestError('La cantidad recibida lleva a lo más 3 decimales.')
   }
+  // Las pesadas se revisan antes de escribir nada: lo que entra de cada una, sumado, tiene que ser lo que se recibe, en un renglón
+  // comprado por peso.
+  const pesadas = items
+    .filter(i => enviado(i) && i.pesadas != null)
+    .flatMap(i => {
+      const renglon = po.items.find(r => r.id === i.itemId)
+      // Con número de envío, un renglón que ya no es de la orden lo decide la constancia (si ya entró, «ya registrada») y si no, el
+      // «La orden cambió» de abajo: no un 404 antes de mirarla (Codex r5 #7).
+      if (!renglon && llave) return []
+      if (!renglon) throw new NotFoundError('Artículo de la orden no encontrado')
+      // En cajas, el peso se liga a ESTA entrega: las cajas tienen que contarse sobre lo que vio quien pesó (el panel lo manda).
+      if (renglon.presentationFactor && i.quantityReceivedBefore == null) {
+        throw new BadRequestError('Para recibir pesando un renglón en cajas, vuelve a abrir la orden y pesa otra vez.')
+      }
+      return [revisarPesadas(renglon, i.receivedQuantity, i.pesadas)]
+    })
+  // Lo que pesó cada renglón en cajas (v4.1): el lote nace con esos kilos, no con cajas × factor.
+  const pesoDe = new Map(pesadas.flatMap(p => ('peso' in p && p.peso ? [[p.itemId, { cajas: p.cajas, peso: p.peso }] as const] : [])))
   const firma = llave ? firmaDeLaRecepcion(items) : ''
-  // Lotes con importe (hz:77bc0e80:D41): UNA lectura del interruptor por recepción, también a través de los reintentos.
-  const { prendido: lotesConImporte } = interruptorDeLotes()
+  // Lotes con importe (hz:77bc0e80:D41): con este modo se revisan los decimales ANTES de abrir la transacción, que lo compara con el suyo:
+  // si ya es otro, no escribe nada y se empieza de nuevo.
+  const { prendido: revisarDecimales } = await modoDeLotesEnTx(prisma)
   // T10, prendido: sin número de envío ni «vi», más de 3 decimales se rechaza antes de la transacción (con ellos ya se rechazaba).
   if (!conPrecondicion) {
     for (const i of items.filter(enviado)) {
-      rechazarSiExcedeLaPrecision(lotesConImporte, i.receivedQuantity, po.items.find(r => r.id === i.itemId)?.rawMaterial?.name)
+      rechazarSiExcedeLaPrecision(revisarDecimales, i.receivedQuantity, po.items.find(r => r.id === i.itemId)?.rawMaterial?.name)
     }
     // Prendido, lo validado es lo que se suma, se compara con lo ordenado y se recibe: 3 decimales (Codex r2 #1). Apagado, lo de hoy.
-    items = items.map(i => (enviado(i) ? { ...i, receivedQuantity: cantidadDelInventario(lotesConImporte, i.receivedQuantity) } : i))
+    items = items.map(i => (enviado(i) ? { ...i, receivedQuantity: cantidadDelInventario(revisarDecimales, i.receivedQuantity) } : i))
   }
   const { asientos, insumos, yaRegistrada, autoOrderChanged } = await withDeadlockRetry(
     async tx => {
       const asientos: LogActionParams[] = []
       const insumos = new Set<string>()
+      // Lotes con importe (hz:77bc0e80:D41): UNA lectura del modo por intento, para todos los renglones.
+      const { prendido: lotesConImporte } = await modoDeLotesEnTx(tx, revisarDecimales)
       // 🔴 La orden se bloquea y su estado se revisa otra vez (hz:a66e7173:D1): si «No recibido» la canceló mientras este escaneo
       // esperaba, la mercancía no se mete sobre una orden cancelada. El reintento de UNA tablet lo frena el número de envío
       // (`Idempotency-Key`).
@@ -686,6 +715,7 @@ export async function receiveStock(
           asientos,
           insumos,
           lotesConImporte,
+          pesoDe.get(poItem.id),
         )
         metio = entro || metio
       }
@@ -704,7 +734,14 @@ export async function receiveStock(
           take: enviados.length,
         })
         if (despues.some(f => bajoCandado.has(f.id) && new Prisma.Decimal(f.quantityReceived).greaterThan(bajoCandado.get(f.id)!))) {
-          await anotarRecepcionEnTx(tx, venueId, poId, llave, firma)
+          await anotarRecepcionEnTx(
+            tx,
+            venueId,
+            poId,
+            llave,
+            firma,
+            pesadas.length ? (JSON.parse(JSON.stringify(pesadas)) as Prisma.InputJsonValue) : undefined,
+          )
         }
       }
       return { asientos, insumos, yaRegistrada: false, autoOrderChanged }
@@ -726,6 +763,7 @@ export async function receiveStock(
     data: {
       itemsReceived: items.length,
       source: 'MOBILE',
+      ...(pesadas.length ? { pesadas } : {}),
     },
   })
 

@@ -1,0 +1,173 @@
+/**
+ * Planes libres (B4, E10 · r4 #6 y r5 #6): el SUPERADMIN no da ni activa un plan clásico encima de una obligación local (prueba,
+ * prepago o cortesía nueva): 409 `PLAN_LOCAL_VIGENTE`, dentro del candado de obligaciones y sin escribir nada. Lo que QUITA
+ * cobertura (desactivar el Pro clásico, pasar a Gratis) sigue pasando como hoy.
+ */
+import { prismaMock } from '../../../__helpers__/setup'
+
+const mockExigir = jest.fn()
+jest.mock('@/services/stripe.service', () => ({
+  ...jest.requireActual('@/services/stripe.service'),
+  exigirSinObligacionViva: (...a: unknown[]) => mockExigir(...a),
+}))
+jest.mock('@/services/onboarding/terminarAltaCobrada', () => ({
+  __esModule: true,
+  terminarAltaPorPlanRegalado: jest.fn().mockResolvedValue(true),
+}))
+jest.mock('@/services/dashboard/planState.service', () => ({
+  __esModule: true,
+  getPlanState: jest.fn().mockResolvedValue({ hasPlan: true }),
+}))
+jest.mock('stripe')
+jest.mock('@/services/planesLibres/contratoLocal.service', () => ({
+  ...jest.requireActual('@/services/planesLibres/contratoLocal.service'),
+  sincronizarTierDelNegocio: jest.fn().mockResolvedValue(undefined),
+}))
+import { sincronizarTierDelNegocio } from '@/services/planesLibres/contratoLocal.service'
+
+import {
+  activateVenuePlan,
+  adjustVenuePlanEndDate,
+  deactivateVenuePlan,
+  grantVenuePlanTrial,
+} from '@/services/superadmin/subscription.service'
+import { assignCompPlan, enableFeatureForVenue, extendPlanTrial, grantTrialForVenue } from '@/services/dashboard/superadmin.service'
+
+const PRO = { id: 'feature-pro', code: 'PLAN_PRO', monthlyPrice: 1158.84 }
+const PREMIUM = { id: 'feature-premium', code: 'PLAN_PREMIUM', monthlyPrice: 2318.84 }
+const DIA = 86_400_000
+const obligacion = (tipo: string) => ({ tipo, endsAt: new Date(Date.now() + 20 * DIA), endedAt: null })
+
+/** D8 parada 10 (a): la marca del negocio viaja en la lectura que cada puerta ya hace (o en su `FOR UPDATE`). */
+const marcado = (conContratosNuevos: boolean) => {
+  prismaMock.$queryRaw.mockReset().mockResolvedValue([{ id: 'cven1', conContratosNuevos }] as never)
+  prismaMock.venue.findUnique.mockResolvedValue({ id: 'cven1', conContratosNuevos } as never)
+}
+
+beforeEach(() => {
+  mockExigir.mockReset().mockResolvedValue(undefined)
+  marcado(true)
+  prismaMock.$executeRaw.mockReset().mockResolvedValue(0 as never)
+  prismaMock.$transaction.mockImplementation(async (cb: (tx: never) => Promise<unknown>) => cb(prismaMock as never))
+  prismaMock.venue.findFirst.mockResolvedValue({ id: 'cven1', name: 'N', slug: 'n', planTier: null, features: [], staff: [] } as never)
+  prismaMock.feature.findUnique.mockResolvedValue(PRO as never)
+  prismaMock.feature.findMany.mockResolvedValue([PRO, PREMIUM] as never)
+  prismaMock.venueFeature.findFirst.mockResolvedValue(null as never)
+  prismaMock.venueFeature.findUnique.mockResolvedValue(null as never)
+  prismaMock.venueFeature.findMany.mockReset().mockResolvedValue([] as never)
+  prismaMock.venueFeature.updateMany.mockReset().mockResolvedValue({ count: 1 } as never)
+  prismaMock.venueFeature.create.mockReset().mockResolvedValue({ id: 'vf-nueva' } as never)
+  prismaMock.contratoLocal.findMany.mockReset().mockResolvedValue([obligacion('PRUEBA')] as never)
+})
+
+describe('con una PRUEBA local vigente, las puertas que dan un plan clásico → 409 PLAN_LOCAL_VIGENTE', () => {
+  it.each([
+    ['«Activar» desde Suscripciones (activateVenuePlan)', () => activateVenuePlan('cven1', 'sa-1')],
+    ['prueba desde Suscripciones (grantVenuePlanTrial)', () => grantVenuePlanTrial('cven1', 30, 'sa-1')],
+    ['prueba genérica con PLAN_PRO (grantTrialForVenue)', () => grantTrialForVenue('cven1', 'PLAN_PRO', 30, 'sa-1')],
+    ['«Dar días de prueba» (extendPlanTrial → grantTrialForVenue)', () => extendPlanTrial('cven1', 'PRO', 30, 'sa-1')],
+    ['«Asignar plan comp» Pro (assignCompPlan)', () => assignCompPlan('cven1', 'PRO', 'sa-1')],
+    ['encender PLAN_PREMIUM por la ruta genérica (→ assignCompPlan)', () => enableFeatureForVenue('cven1', 'PLAN_PREMIUM', 'sa-1')],
+  ])('%s', async (_puerta, dar) => {
+    await expect(dar()).rejects.toMatchObject({
+      statusCode: 409,
+      code: 'PLAN_LOCAL_VIGENTE',
+      message: 'Este negocio tiene un plan nuevo vigente. Termínalo o espera a que venza antes de activar un plan clásico.',
+    })
+    expect(prismaMock.venueFeature.create).not.toHaveBeenCalled()
+    expect(prismaMock.venueFeature.updateMany).not.toHaveBeenCalled()
+    // Bajo el candado de obligaciones: se lee DESPUÉS de tomarlo, con la transacción.
+    const candado = prismaMock.$queryRaw.mock.invocationCallOrder[0]
+    expect(prismaMock.contratoLocal.findMany.mock.invocationCallOrder[0]).toBeGreaterThan(candado)
+  })
+
+  it('un PREPAGO o una CORTESIA también; una PRORROGA sola no es obligación', async () => {
+    prismaMock.contratoLocal.findMany.mockResolvedValue([obligacion('PREPAGO')] as never)
+    await expect(activateVenuePlan('cven1', 'sa-1')).rejects.toMatchObject({ code: 'PLAN_LOCAL_VIGENTE' })
+    prismaMock.contratoLocal.findMany.mockResolvedValue([obligacion('CORTESIA')] as never)
+    await expect(assignCompPlan('cven1', 'PREMIUM', 'sa-1')).rejects.toMatchObject({ code: 'PLAN_LOCAL_VIGENTE' })
+    prismaMock.contratoLocal.findMany.mockResolvedValue([obligacion('PRORROGA')] as never)
+    await expect(activateVenuePlan('cven1', 'sa-1')).resolves.toBeDefined()
+  })
+})
+
+describe('lo que quita cobertura sigue pasando (r5 #6)', () => {
+  it('deactivateVenuePlan con una cortesía nueva vigente sí apaga el Pro clásico', async () => {
+    prismaMock.contratoLocal.findMany.mockResolvedValue([obligacion('CORTESIA')] as never)
+    await expect(deactivateVenuePlan('cven1', 'sa-1')).resolves.toBeDefined()
+    expect(prismaMock.venueFeature.updateMany).toHaveBeenCalledWith(
+      expect.objectContaining({ data: expect.objectContaining({ active: false }) }),
+    )
+  })
+
+  // C10 (Codex b1b r1 #10): con un plan local vivo, apagar el Pro clásico vuelve a calcular el tier que leen las apps viejas.
+  it('deactivateVenuePlan con un contrato local vivo sincroniza el tier dentro de la misma transacción', async () => {
+    prismaMock.contratoLocal.findMany.mockResolvedValue([obligacion('CORTESIA')] as never)
+    prismaMock.contratoLocal.findFirst.mockResolvedValue({ id: 'cloc1' } as never)
+    await deactivateVenuePlan('cven1', 'sa-1')
+    expect(sincronizarTierDelNegocio).toHaveBeenCalledWith(prismaMock, 'cven1', expect.any(Date))
+    const filtro = prismaMock.contratoLocal.findFirst.mock.calls.at(-1)![0] as any
+    expect(filtro.where).toMatchObject({ venueId: 'cven1', endedAt: null })
+    expect(prismaMock.venueFeature.updateMany.mock.invocationCallOrder[0]).toBeLessThan(
+      (sincronizarTierDelNegocio as jest.Mock).mock.invocationCallOrder[0],
+    )
+  })
+
+  it('REGRESIÓN: deactivateVenuePlan sin contrato local vivo no toca el tier (como antes)', async () => {
+    prismaMock.contratoLocal.findFirst.mockResolvedValue(null as never)
+    ;(sincronizarTierDelNegocio as jest.Mock).mockClear()
+    await deactivateVenuePlan('cven1', 'sa-1')
+    expect(sincronizarTierDelNegocio).not.toHaveBeenCalled()
+  })
+
+  it('«Asignar plan comp» Gratis (quita el clásico) no pregunta por contratos locales', async () => {
+    await expect(assignCompPlan('cven1', 'FREE', 'sa-1')).resolves.toBeDefined()
+    expect(prismaMock.contratoLocal.findMany).not.toHaveBeenCalled()
+  })
+})
+
+describe('«Ajustar vigencia» del Pro clásico con una obligación local (M-1)', () => {
+  const filaPro = { id: 'vf-pro', endDate: new Date(Date.now() + 10 * DIA), stripeSubscriptionId: null }
+
+  it('alargar (+días) da cobertura clásica → 409 PLAN_LOCAL_VIGENTE bajo el candado, sin escribir', async () => {
+    prismaMock.venueFeature.findFirst.mockResolvedValue(filaPro as never)
+    await expect(adjustVenuePlanEndDate('cven1', 15, 'sa-1')).rejects.toMatchObject({ statusCode: 409, code: 'PLAN_LOCAL_VIGENTE' })
+    expect(prismaMock.venueFeature.updateMany).not.toHaveBeenCalled()
+    const candado = prismaMock.$queryRaw.mock.invocationCallOrder[0]
+    expect(prismaMock.contratoLocal.findMany.mock.invocationCallOrder[0]).toBeGreaterThan(candado)
+  })
+
+  it('acortar (−días) quita cobertura: sigue pasando y no pregunta por contratos locales', async () => {
+    prismaMock.venueFeature.findFirst.mockResolvedValue(filaPro as never)
+    await expect(adjustVenuePlanEndDate('cven1', -5, 'sa-1')).resolves.toBeDefined()
+    expect(prismaMock.venueFeature.updateMany).toHaveBeenCalledWith(
+      expect.objectContaining({ where: { id: 'vf-pro', stripeSubscriptionId: null } }),
+    )
+    expect(prismaMock.contratoLocal.findMany).not.toHaveBeenCalled()
+  })
+})
+
+describe('igual que antes: sin contratos locales', () => {
+  it('activar, dar prueba y cortesía conceden como hoy', async () => {
+    prismaMock.contratoLocal.findMany.mockResolvedValue([] as never)
+    await activateVenuePlan('cven1', 'sa-1')
+    await grantTrialForVenue('cven1', 'PLAN_PRO', 30, 'sa-1')
+    await assignCompPlan('cven1', 'PRO', 'sa-1')
+    expect(prismaMock.venueFeature.create).toHaveBeenCalledTimes(3)
+  })
+
+  // Codex b1b r31 #1: hoy ningún negocio tiene la marca; si la consulta de contratos fallara, fallaría lo que ya funciona.
+  it('🔴 sin la marca, ninguna puerta consulta contratos: aunque esa consulta fallara, todo concede y quita como hoy', async () => {
+    marcado(false)
+    prismaMock.contratoLocal.findMany.mockRejectedValue(new Error('P2024') as never)
+    prismaMock.contratoLocal.findFirst.mockRejectedValue(new Error('P2024') as never)
+    await activateVenuePlan('cven1', 'sa-1')
+    await grantTrialForVenue('cven1', 'PLAN_PRO', 30, 'sa-1')
+    await assignCompPlan('cven1', 'PRO', 'sa-1')
+    await deactivateVenuePlan('cven1', 'sa-1')
+    prismaMock.venueFeature.findFirst.mockResolvedValue({ id: 'vf-pro', endDate: null, stripeSubscriptionId: null } as never)
+    await adjustVenuePlanEndDate('cven1', 15, 'sa-1')
+    expect(prismaMock.venueFeature.create).toHaveBeenCalledTimes(3)
+    prismaMock.contratoLocal.findFirst.mockReset().mockResolvedValue(null as never)
+  })
+})
