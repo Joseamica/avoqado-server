@@ -22,12 +22,13 @@ export async function nombresDeLosCombos(
 /**
  * Los renglones de un comprobante con sus combos agrupados, como el papel del cobro (`ComboPrintLines.receipt` de ANDROID): el nombre del
  * combo con la suma de sus piezas, en el lugar de la primera, y debajo las piezas en $0 marcadas `pieza`. La suma no cambia.
+ * A `pieza` le llega el sufijo de una pieza regalada: sin importe, «(Cortesía)» es lo único que lo dice.
  */
 export function agruparCombos<T>(
-  renglones: readonly { combo?: string | null; total: number; renglon: T }[],
+  renglones: readonly { combo?: string | null; cortesia?: boolean | null; total: number; renglon: T }[],
   nombres: ReadonlyMap<string, string>,
   encabezado: (nombre: string, total: number) => T,
-  pieza: (renglon: T) => T,
+  pieza: (renglon: T, sufijo: string) => T,
 ): T[] {
   const vistos = new Set<string>()
   return renglones.flatMap(({ combo, renglon }) => {
@@ -37,6 +38,6 @@ export function agruparCombos<T>(
     vistos.add(combo)
     const suyos = renglones.filter(r => r.combo === combo)
     const centavos = suyos.reduce((s, r) => s + Math.round(r.total * 100), 0)
-    return [encabezado(nombre, centavos / 100), ...suyos.map(r => pieza(r.renglon))]
+    return [encabezado(nombre, centavos / 100), ...suyos.map(r => pieza(r.renglon, r.cortesia ? ' (Cortesía)' : ''))]
   })
 }

@@ -338,7 +338,7 @@ describe('generateAndStoreReceipt · combos (hz:eee2741e:D2)', () => {
       pieza('i1', 'Café', 'op1'),
       pieza('i2', 'Pan', 'op1'),
       pieza('i3', 'Café', 'op2'),
-      pieza('i4', 'Pan', 'op2'),
+      { ...pieza('i4', 'Pan', 'op2'), isCortesia: true },
     ])
     prismaMock.orderItemModifier.findMany.mockResolvedValue([])
     prismaMock.orderPromotion.findMany.mockResolvedValue([
@@ -354,7 +354,7 @@ describe('generateAndStoreReceipt · combos (hz:eee2741e:D2)', () => {
       ['Pan', 0, 0, true],
       ['Combo', 80, 80, false],
       ['Café', 0, 0, true],
-      ['Pan', 0, 0, true],
+      ['Pan (Cortesía)', 0, 0, true],
     ])
   })
 })

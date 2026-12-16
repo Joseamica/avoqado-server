@@ -267,7 +267,11 @@ describe('generateDigitalReceipt · combos', () => {
           subtotal: 100,
           serviceChargeAmount: 0,
           total: 100,
-          items: [renglon('i1', 'Café', 50, 40.01, 'op1'), renglon('i2', 'Agua', 20, 20), renglon('i3', 'Pan', 50, 39.99, 'op1')],
+          items: [
+            renglon('i1', 'Café', 50, 40.01, 'op1'),
+            renglon('i2', 'Agua', 20, 20),
+            { ...renglon('i3', 'Pan', 50, 39.99, 'op1'), isCortesia: true },
+          ],
         },
       }),
     )
@@ -276,7 +280,7 @@ describe('generateDigitalReceipt · combos', () => {
     expect(items.map((i: any) => [i.productName, i.unitPrice, i.total, i.pieza ?? false])).toEqual([
       ['Combo Desayuno', 80, 80, false],
       ['Café', 0, 0, true],
-      ['Pan', 0, 0, true],
+      ['Pan (Cortesía)', 0, 0, true],
       ['Agua', 20, 20, false],
     ])
     expect(items.reduce((s: number, i: any) => s + centavos(i.total), 0)).toBe(centavos(ticketTotals.subtotal))

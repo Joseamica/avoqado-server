@@ -291,6 +291,7 @@ export async function generateDigitalReceipt(paymentId: string): Promise<Digital
             const total = totalDelRenglonEnElTicket(item, totalesDelCobro)
             return {
               combo: item.orderPromotionId,
+              cortesia: item.isCortesia,
               total,
               renglon: {
                 id: item.id,
@@ -315,7 +316,14 @@ export async function generateDigitalReceipt(paymentId: string): Promise<Digital
           }),
           nombresDeCombos,
           (productName, total) => ({ id: '', productName, quantity: 1, unitPrice: total, total, weightKg: null, modifiers: [] }),
-          renglon => ({ ...renglon, unitPrice: 0, total: 0, weightKg: null, pieza: true }),
+          (renglon, sufijo) => ({
+            ...renglon,
+            productName: renglon.productName + sufijo,
+            unitPrice: 0,
+            total: 0,
+            weightKg: null,
+            pieza: true,
+          }),
         ),
         processedBy: paymentData.processedBy
           ? {

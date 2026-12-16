@@ -89,7 +89,7 @@ describe('getTransactionDetail · totales del comprobante', () => {
       order: {
         orderNumber: '42',
         items: [
-          renglon('cafe', { orderPromotionId: 'op1' }),
+          renglon('cafe', { orderPromotionId: 'op1', isCortesia: true }),
           renglon('jamon', { weightQuantity: new Prisma.Decimal('0.350') }),
           renglon('agua'),
         ],
@@ -98,7 +98,7 @@ describe('getTransactionDetail · totales del comprobante', () => {
     prismaMock.payment.findUnique.mockResolvedValue(paraElTicket(120, 0, { subtotal: 120 }))
     prismaMock.orderPromotion.findMany.mockResolvedValue([{ id: 'op1', snapshotJson: { name: 'Combo Desayuno' } }])
     const [cafe, jamon, agua] = (await getTransactionDetail('venue_1', 'pay_1')).items
-    expect(cafe).toMatchObject({ orderPromotionId: 'op1', promotionName: 'Combo Desayuno' })
+    expect(cafe).toMatchObject({ orderPromotionId: 'op1', promotionName: 'Combo Desayuno', isCortesia: true })
     expect(jamon).toMatchObject({ weightQuantity: 0.35 })
     expect(Object.keys(agua)).not.toEqual(expect.arrayContaining(['promotionName']))
     expect(agua).not.toHaveProperty('weightQuantity')

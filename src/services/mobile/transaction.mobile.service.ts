@@ -453,7 +453,11 @@ export async function getTransactionDetail(venueId: string, paymentId: string) {
         // Aditivos (hz:eee2741e:D2), para el papel de la reimpresión: de qué combo es la pieza (se agrupan por `orderPromotionId`) y los
         // kilos de lo vendido por peso. Ausentes en lo demás.
         ...(item.orderPromotionId
-          ? { orderPromotionId: item.orderPromotionId, promotionName: nombresDeCombos.get(item.orderPromotionId) ?? 'Combo' }
+          ? {
+              orderPromotionId: item.orderPromotionId,
+              promotionName: nombresDeCombos.get(item.orderPromotionId) ?? 'Combo',
+              ...(item.isCortesia ? { isCortesia: true } : {}),
+            }
           : {}),
         ...(item.weightQuantity != null ? { weightQuantity: Number(item.weightQuantity) } : {}),
         // Aditivo: sólo si la venta trae tiempos (`courseLabel` «Aperitivos», `courseOrder` su lugar). Sin tiempos, como antes.
