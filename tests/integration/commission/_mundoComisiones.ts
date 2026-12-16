@@ -299,7 +299,7 @@ export async function devolver(
   propina = 0,
   createdAt: Date = despues(),
   /** Los artículos que guarda la devolución (`processorData.refundedItems`); sin ellos, es por importe. */
-  refundedItems?: Array<{ orderItemId: string; quantity: number; amountCents: number }>,
+  refundedItems?: Array<{ orderItemId: string; quantity: number; amountCents: number; lineChargedCents?: number; lineQuantity?: number }>,
   /** Lo demás de `processorData` (p. ej. la marca de un cambio). */
   marcas: Prisma.InputJsonObject = {},
 ): Promise<string> {

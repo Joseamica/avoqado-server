@@ -291,6 +291,9 @@ interface RefundedItemSnapshot {
   amount: number
   productName: string | null
   productId: string | null
+  /** Lo que cobraba el renglón entero, y sus piezas, en el momento de devolver. */
+  lineChargedCents: number
+  lineQuantity: number
 }
 
 interface RefundTransactionResult {
@@ -1523,6 +1526,9 @@ export async function issueRefund(input: IssueRefundInput): Promise<IssueRefundR
               amount: centsToNumber(lineRefundCents),
               productName: orderItem.productName,
               productId: orderItem.productId,
+              // A cuánto estaba el renglón al devolver: la comisión necesita saber si subió de precio después del cobro (`comisionPorRenglon.ts`).
+              lineChargedCents,
+              lineQuantity: orderItem.quantity,
             })
           }
 

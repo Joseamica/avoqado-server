@@ -732,6 +732,34 @@ describe('D1 · devolver por artículos revierte la comisión de SU categoría (
     expect(await queda(orderId, m.configId, delPostre)).toEqual(['5.00', '10.00'])
   })
 
+  it.each([
+    ['la cara primero', [100, 60]],
+    ['la barata primero', [60, 100]],
+  ])('🔴 «precio de lista»: dos piezas devueltas a precios distintos dejan lo mismo, %s (Codex r14)', async (_, importes) => {
+    await mundoCafeYPostre('d1-lista-orden', { includeDiscount: true })
+    const orderId = await orden(m, {
+      subtotal: 400,
+      discountAmount: 80,
+      renglones: [
+        { categoryId: cafe, precio: 100, cantidad: 2 },
+        { categoryId: postre, precio: 200 },
+      ],
+      dirigidos: [
+        { monto: 40, renglon: 0 },
+        { monto: 40, renglon: 1 },
+      ],
+    })
+    const p1 = await cobrar(orderId, 304) // cada pieza costaba $80; después cambió de precio dos veces
+    const [idCafe] = await idsDe(orderId)
+    for (const pesos of importes) {
+      const renglon = { lineChargedCents: pesos * 200, lineQuantity: 2 } // a cuánto estaba al devolver, como lo guarda `issueRefund`
+      await devolver(m, p1, pesos, 0, despues(), [{ orderItemId: idCafe, quantity: 1, amountCents: pesos * 100, ...renglon }])
+    }
+    await procesarEfectos(m)
+    // $80 + $60 de las piezas, y $20 de importe sobre los $164 que le quedan al cobro.
+    expect((await queda(orderId, m.configId, delPostre))[1]).toBe('16.68')
+  })
+
   it('🔴 «precio de lista» y el precio bajó entre dos cobros: una pieza devuelta quita la comisión de una pieza', async () => {
     await mundoCafeYPostre('d1-lista-baja', { includeDiscount: true })
     const orderId = await orden(m, { subtotal: 200, renglones: [{ categoryId: cafe, precio: 100, cantidad: 2 }] })
@@ -768,8 +796,8 @@ describe('D1 · devolver por artículos revierte la comisión de SU categoría (
     await cobrar(orderId, 40.8)
     const [idCafe] = await idsDe(orderId)
     for (const quantity of partes) await devolverArticulos(p1, [{ orderItemId: idCafe, quantity }])
-    // Se devuelven $75.00 de piezas que en ese cobro costaban $74.75: los otros $0.25 son importe, sobre los $84.45 que le quedan.
-    expect((await queda(orderId, m.configId, delPostre))[1]).toBe('49.88')
+    // Se devuelven $75.00 de piezas de $1.00 que en ese cobro costaban $0.995: los otros $0.375 son importe.
+    expect((await queda(orderId, m.configId, delPostre))[1]).toBe('49.82')
   })
 
   it('🔴 «precio de lista» en dos cobros: una de tres piezas no quita más que lo de una pieza (Codex r12 #1)', async () => {
