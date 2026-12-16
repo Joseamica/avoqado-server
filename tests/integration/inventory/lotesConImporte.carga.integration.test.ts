@@ -434,7 +434,12 @@ describe('lotes con importe · la carga del encendido (T11)', () => {
     // Entre la carga y Postgres, un intermediario. Prisma manda la última sentencia en dos viajes (prepararla y ejecutarla): el segundo
     // llega con `demora`, y desde ahí ya no pasa nada en ningún sentido ni nadie cierra la conexión.
     const url = new URL(process.env.DATABASE_URL!)
-    const postgres = { host: url.hostname, port: Number(url.port || 5432) }
+    const puerto = Number(url.port || 5432)
+    // En la nube la URL trae `?host=/var/run/postgresql` (por TCP pide contraseña): ese `host` le gana al de la URL y Prisma se brincaba al
+    // intermediario. Se le quita a Prisma y es el intermediario quien entra por el socket (hz:f5c19a81:D3).
+    const socket = url.searchParams.get('host')
+    url.searchParams.delete('host')
+    const postgres = socket ? { path: `${socket}/.s.PGSQL.${puerto}` } : { host: url.hostname, port: puerto }
     const enchufes: Socket[] = []
     const ultima = compuerta()
     let preparada = false
