@@ -1,8 +1,8 @@
 {
   "pagina": "android/recibos/imprimir-y-reimprimir-recibo",
   "sourceRepo": "avoqado-android",
-  "sourceRef": "f3795632d119e18f59d98d4f05b25ef31553648c",
-  "version": "2.25.80 + rama fix/hzd97109a2-d2-ticket-final (sin publicar)",
+  "sourceRef": "02f825049b8973cc6c95530aac2b43c28f79cc31",
+  "version": "2.25.80 + rama fix/hzea7cb746-d2-ticket-de-un-pago (sin publicar)",
   "pasos": [
     {
       "paso": 1,
@@ -49,7 +49,7 @@
     {
       "paso": 4,
       "archivo": "app/src/main/java/com/avoqado/pos/settings/MoreMenuScreen.kt",
-      "linea": 631,
+      "linea": 647,
       "cita": "label = \"Cuentas\","
     },
     {
@@ -148,6 +148,11 @@
       "ruta": "Problema: «Imprimir ticket de la venta» sólo con dos cobros o más, sin devolución y que sumen la venta",
       "archivo": "app/src/main/java/com/avoqado/pos/orders/presentation/OrdersViewModel.kt",
       "linea": 490
+    },
+    {
+      "ruta": "Problema: una cuenta de un solo pago trae sus productos; sin respuesta del servidor dice «Saldo pendiente»",
+      "archivo": "app/src/main/java/com/avoqado/pos/payment/presentation/ReciboDeMesa.kt",
+      "linea": 106
     }
   ],
   "aparato": {
