@@ -103,6 +103,19 @@ describe('D6 · lo cancelado de una comanda pendiente', () => {
     expect((await llavesCanceladas(venueId, piezas)).sort()).toEqual(piezas)
   })
 
+  it('contesta con una sola foto: una consulta, para que no se mezclen dos momentos de la cuenta', async () => {
+    const { orderId, llaves, ids } = await ronda()
+    await voidOrderItem({ venueId, orderId, itemId: ids[0], reason: 'Cambió de parecer', actorId: mesera })
+    await cancelOrder(venueId, orderId, 'Se fueron', mesera)
+    const consultas = jest.spyOn(prisma, '$queryRaw')
+    try {
+      expect((await llavesCanceladas(venueId, llaves)).sort()).toEqual(llaves)
+      expect(consultas).toHaveBeenCalledTimes(1)
+    } finally {
+      consultas.mockRestore()
+    }
+  })
+
   it('una llave que el servidor no conoce, la de un UUID y la de otro negocio: nunca canceladas', async () => {
     const { orderId, llaves } = await ronda()
     await cancelOrder(venueId, orderId, 'Se fueron', mesera)

@@ -16,28 +16,31 @@ const LLAVE_DE_COMANDA = /^sync:[^:\s]+:\d+(:g:[^:\s]+)?$/
 export async function llavesCanceladas(venueId: string, llaves: string[]): Promise<string[]> {
   const pedidas = [...new Set(llaves.filter(llave => LLAVE_DE_COMANDA.test(llave)))]
   if (pedidas.length === 0) return []
-  // El orden importa: primero las marcas, que no se borran; después dónde vive cada renglón, en UNA lectura. Al revés, un renglón
-  // podría verse «en ninguna cuenta» con la foto vieja y darse por cancelado.
-  const buscadas = new Set(pedidas)
-  const canceladas = new Set<string>()
-  for (const { llaves: anuladas } of await prisma.$queryRaw<{ llaves: unknown }[]>(consultaDeLapidasDelNegocio(venueId, pedidas))) {
-    if (!Array.isArray(anuladas)) continue
-    for (const llave of anuladas) if (typeof llave === 'string' && buscadas.has(llave)) canceladas.add(llave)
-  }
-  const donde = await prisma.$queryRaw<{ llave: string; viva: boolean }[]>(Prisma.sql`
-    SELECT copia.llave, bool_or(o."status" NOT IN ('CANCELLED', 'DELETED')) AS viva
-    FROM (
-      SELECT oi."externalId" AS llave, oi."orderId"
-      FROM "OrderItem" oi
-      WHERE oi."externalId" = ANY(${pedidas}::text[])
-      OFFSET 0
-    ) copia
-    JOIN "Order" o ON o."id" = copia."orderId"
-    WHERE o."venueId" = ${venueId}
-    GROUP BY copia.llave`)
-  for (const { llave, viva } of donde) {
-    if (viva) canceladas.delete(llave)
-    else canceladas.add(llave)
-  }
-  return [...canceladas]
+  // UNA sola consulta, una sola foto: con dos lecturas, cancelar un producto y luego la cuenta entre ellas contestaba una mezcla que
+  // nunca existió (el producto vivo y lo demás cancelado), y la cocina recibía justo lo cancelado (Codex r5 #4).
+  const filas = await prisma.$queryRaw<{ llave: string }[]>(Prisma.sql`
+    WITH marcadas AS (
+      SELECT DISTINCT marca.llave
+      FROM (${consultaDeLapidasDelNegocio(venueId, pedidas)}) anulacion
+      CROSS JOIN LATERAL jsonb_array_elements_text(
+        CASE WHEN jsonb_typeof(anulacion.llaves) = 'array' THEN anulacion.llaves ELSE '[]'::jsonb END
+      ) marca(llave)
+    ), donde AS (
+      SELECT copia.llave, bool_or(o."status" NOT IN ('CANCELLED', 'DELETED')) AS viva
+      FROM (
+        SELECT oi."externalId" AS llave, oi."orderId"
+        FROM "OrderItem" oi
+        WHERE oi."externalId" = ANY(${pedidas}::text[])
+        OFFSET 0
+      ) copia
+      JOIN "Order" o ON o."id" = copia."orderId"
+      WHERE o."venueId" = ${venueId}
+      GROUP BY copia.llave
+    )
+    SELECT pedida.llave
+    FROM unnest(${pedidas}::text[]) pedida(llave)
+    LEFT JOIN donde ON donde.llave = pedida.llave
+    LEFT JOIN marcadas ON marcadas.llave = pedida.llave
+    WHERE NOT COALESCE(donde.viva, marcadas.llave IS NULL)`)
+  return filas.map(fila => fila.llave)
 }
