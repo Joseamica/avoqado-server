@@ -1,8 +1,8 @@
 {
   "version": 1,
   "approvedBy": "Claude (regla del founder, 30-nov)",
-  "approvedAt": "2026-12-16T04:24:16.473Z",
-  "approvedHash": "ff25986842db285ef612c5c819a2a8db5fc049a18f87f2696e2a749a24470d46",
+  "approvedAt": "2026-12-16T07:07:24.642Z",
+  "approvedHash": "5cb185f3feb986d2e3b0ec269e81f5a9e50a2285201f7e556dcb93dbc3860fe4",
   "retired": {
     "android/cobro/caja-cerrada-al-cobrar": "Promete «Abrir caja» al cobrar y la caja «Ninguna», apagadas (VERSION_MINIMA_VARIAS_CAJAS en null). Quitar este renglón al prenderlas (hz:nube0000:nadb8e1e).",
     "dashboard/terminales/elegir-caja-de-un-aparato": "Promete «Abrir caja» al cobrar y la caja «Ninguna», apagadas (VERSION_MINIMA_VARIAS_CAJAS en null). Quitar este renglón al prenderlas (hz:nube0000:nadb8e1e)."
@@ -95,7 +95,7 @@
       "requiredPermissions": []
     },
     "android/cobro/agregar-propina": {
-      "sha256": "112414ecfc1d0110dd04d402e72fdd94ae88d82f51e24f6a259fffe885d229f1",
+      "sha256": "2bc2d98df51419ae43c1eba0fd97308d68fe334f680d3722f9083a4a71bcf594",
       "requiredPermissions": [
         "payments:create"
       ]
@@ -1682,7 +1682,7 @@
       "requiredPermissions": []
     },
     "windows/cobro/agregar-propina": {
-      "sha256": "2ff2b7da7dbe383aa0862921052ccab2f3f1b78531e5a073b0f21419b59bd094",
+      "sha256": "5c4a2f542546971052cc1954d3a03f36164dd7a10691260cbbe4d8047ed44bb8",
       "requiredPermissions": [
         "payments:create"
       ]

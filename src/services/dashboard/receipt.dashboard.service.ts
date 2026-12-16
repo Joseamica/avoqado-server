@@ -19,6 +19,7 @@ import {
 import { ORDEN_RECIBO_CANONICO, reciboCanonicoDelPago } from '../shared/reciboCanonico'
 import { productosDelSnapshot } from '../shared/productosDelRecibo'
 import { redondeoDelRecibo } from '../shared/redondeoDeEfectivo'
+import { nombreEnElRecibo } from '../shared/nombreDelPago'
 
 // Main function to generate and store a digital receipt
 export async function generateAndStoreReceipt(paymentId: string, recipientEmail?: string): Promise<DigitalReceipt>
@@ -189,6 +190,7 @@ export async function generateAndStoreReceipt(
       tipAmount: tipAmount,
       totalAmount: baseAmount + tipAmount, // Standardized calculation
       method: payment.method.toString(),
+      ...nombreEnElRecibo(payment),
       status: payment.status.toString(),
       createdAt: payment.createdAt.toISOString(), // Convert to string for consistency
       // Redondeo de efectivo (UN contrato con el recibo de la TPV): pesos con signo, sólo si hubo.
@@ -338,6 +340,8 @@ export async function sendReceiptByEmail(receiptId: string): Promise<DigitalRece
       esDevolucion: totales.kind === 'DEVOLUCION',
       // Payment info
       paymentMethod: payment.method,
+      // Tal como se congeló en el recibo; uno viejo no lo trae y sale «Otro método».
+      paymentMethodName: typeof payment.tenderLabel === 'string' ? payment.tenderLabel : undefined,
       paymentDate,
       // People
       processedBy: dataSnapshot?.processedBy?.name || undefined,

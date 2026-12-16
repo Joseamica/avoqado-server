@@ -86,6 +86,7 @@ export const TOOL_EFFECTS: Record<string, 'read' | 'write'> = {
   configure_kitchen_release: 'write',
   configure_loyalty: 'write',
   configure_receipt_layout: 'write',
+  costo_sugerido_de_compra: 'read',
   configure_service_courses: 'write',
   configure_referral: 'write',
   configure_reservations: 'write',
@@ -349,6 +350,7 @@ export const TOOL_EFFECTS: Record<string, 'read' | 'write'> = {
   purchase_order_detail: 'read',
   close_purchase_order_remaining: 'write',
   resend_purchase_order_email: 'write',
+  send_purchase_order_email: 'write',
   quarantine_batch: 'write',
   quote_hybrid_purchase: 'write',
   rappi_connect_link: 'write',
@@ -509,6 +511,7 @@ export const TOOL_EFFECTS: Record<string, 'read' | 'write'> = {
   import_supplier_invoice_xml: 'write',
   identify_supplier_invoice_line: 'write',
   supplier_invoice_inventory: 'write',
+  supplied_by_area: 'read',
   tables_status: 'read',
   tender_commissions: 'read',
   terminal_checkout_screens: 'read',
@@ -721,7 +724,8 @@ export function configureToolCatalog(server: McpServer, scope: McpScope, profile
             // `null` es un valor que se VIO (sin cartilla): esos campos se atan por presencia. Los demás siguen con `!= null`, para
             // no atar un `null` que el esquema de otra herramienta no acepta.
             const presente = NULLABLE_CONFIRMATION_FIELDS.has(field) ? field in data : data[field] != null
-            if (config.inputSchema?.[field] && presente) confirmationArguments[field] = data[field]
+            // Con la entrada de ESTE perfil: lo que el certificado no acepta se descarta al confirmar y la firma ya no casaría (hz:5e629f81:D4).
+            if (inputSchema?.[field] && presente) confirmationArguments[field] = data[field]
           }
           return structureToolResult(
             text({
