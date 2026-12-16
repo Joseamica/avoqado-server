@@ -586,14 +586,19 @@ describe('🔴 la cortesía de Mesas y la de Mostrador comisionan lo mismo (enca
     const conExtra = (precio: number, cantidad: number, total: number, extra: number) =>
       ({ ...r('a-uno', precio, total, 0, 'uno', { quantity: cantidad }), modifiers: [{ price: extra, quantity: 1 }] }) as Renglon
 
-    it('🔴 Codex r1: la cuenta de una reserva guarda el total sin extras, y su extra ya por todos los lugares: 2 × $100 + $30 = $230', async () => {
-      montar([conExtra(100, 2, 200, 30)], 0)
-      ;(prisma.order.findUnique as jest.Mock).mockResolvedValue({
+    /** La cuenta nació de una reserva; su subtotal dice si cobra los extras aparte de los renglones. */
+    const deReserva = (subtotal: number) =>
+      (prisma.order.findUnique as jest.Mock).mockResolvedValue({
+        subtotal,
         discountAmount: 0,
         contratoDePrecio: null,
         taxAmount: 0,
         reservationId: 'r',
       })
+
+    it('🔴 Codex r1: la cuenta de una reserva guarda el total sin extras, y su extra ya por todos los lugares: 2 × $100 + $30 = $230', async () => {
+      montar([conExtra(100, 2, 200, 30)], 0)
+      deReserva(230)
       expect(await calculateCategoryFilteredAmount('o', ['uno'], CONFIG_DEFAULT)).toBe(230)
     })
 
@@ -606,12 +611,7 @@ describe('🔴 la cortesía de Mesas y la de Mostrador comisionan lo mismo (enca
       // Dos productos de $100 en combo por $160 y un extra de $20 en el primero: guarda $100 − $20 + $20 = $100. La cuenta cobra $180.
       const combo = { discountAmount: 20, orderPromotionId: 'promo' }
       montar([{ ...conExtra(100, 1, 100, 20), ...combo }, r('b-dos', 100, 80, 20, 'uno', { orderPromotionId: 'promo' })] as Renglon[], 0)
-      ;(prisma.order.findUnique as jest.Mock).mockResolvedValue({
-        discountAmount: 0,
-        contratoDePrecio: null,
-        taxAmount: 0,
-        reservationId: 'r',
-      })
+      deReserva(180)
       expect(await calculateCategoryFilteredAmount('o', ['uno'], CONFIG_DEFAULT)).toBe(180)
       expect(await calculateCategoryFilteredAmount('o', ['uno'], CONFIG_PRE_DESCUENTO)).toBe(220)
     })
@@ -622,14 +622,11 @@ describe('🔴 la cortesía de Mesas y la de Mostrador comisionan lo mismo (enca
       // Un producto de $0 con un extra de $20, regalado: cobra $0.
       ['🔴 un producto de $0 con extra, de cortesía en $0', { ...conExtra(0, 1, 0, 20), isCortesia: true, discountAmount: 20 }, 0, 20],
       ['un producto con extra', conExtra(100, 2, 220, 10), 220, 220],
+      // $100 + extra de $15 que bajó a $85 y se guardó en 2: 2 × ($85 + $15) = 2 × $100.
+      ['🔴 Codex r5: uno que bajó justo lo que vale su extra', conExtra(100, 2, 200, 15), 200, 200],
     ])('en la cuenta de una reserva, %s que se agrega después ya trae sus extras', async (_, renglon, cobrado, deLista) => {
       montar([renglon] as Renglon[], 0)
-      ;(prisma.order.findUnique as jest.Mock).mockResolvedValue({
-        discountAmount: 0,
-        contratoDePrecio: null,
-        taxAmount: 0,
-        reservationId: 'r',
-      })
+      deReserva(Number(renglon.total))
       expect(await calculateCategoryFilteredAmount('o', ['uno'], CONFIG_DEFAULT)).toBe(cobrado)
       expect(await calculateCategoryFilteredAmount('o', ['uno'], CONFIG_PRE_DESCUENTO)).toBe(deLista)
     })

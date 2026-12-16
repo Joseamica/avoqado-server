@@ -531,25 +531,34 @@ type RenglonGuardado = {
 
 const centavos = (pesos: number) => Math.round(pesos * 100)
 
-/** El renglón es de una cuenta que nació de una reserva (`Order.reservationId`). */
-type DeReserva = { deReserva: boolean }
-
 const extrasGuardados = (it: RenglonGuardado) => (it.modifiers ?? []).reduce((s, m) => s + Number(m.price) * m.quantity, 0)
 
 /**
- * Lo que valía UN renglón antes de descuentos según su `total`, que es lo que cobra la cuenta; `null` si no lo guardó. Casi todos los
- * escritores lo guardan bruto. Lo que cada uno dejó fuera se le suma por QUÉ es el renglón, nunca porque los números coincidan:
- * - la pieza de combo y la cortesía en $0 lo guardan neto de su descuento (igual que los lee la póliza, `ivaDeOrden.ts`);
- * - el renglón que abre la llegada de una reserva (`createOrderFromReservation`) trae sólo el servicio, y sus extras ya multiplicados por
- *   todos los lugares: dos lugares de $100 con un extra de $15 cada uno son $230. Ese renglón nunca es de combo, ni por peso, ni de $0 (con
- *   precio $0 nace con sus extras en el total): uno así se agregó después y ya trae los suyos.
+ * La cuenta cobra extras que ningún renglón trae en su `total`: su subtotal es mayor que la suma de ellos. Sólo pasa en la que abrió la
+ * llegada de una reserva (`createOrderFromReservation`: cada renglón guarda su servicio, y sus extras van al subtotal ya multiplicados por
+ * todos los lugares) mientras nadie la recalcule. Quien después guarda, quita o regala un renglón reescribe el subtotal como la suma de
+ * los `total`, y desde ahí la cuenta cobra eso. Se le pregunta a la cuenta y no al renglón: por sus números, un producto por peso o uno
+ * que bajó de precio se confundían con el original (Codex r4 y r5).
  */
-function segunSuTotal(it: RenglonGuardado, { deReserva }: DeReserva): number | null {
+function cobraExtrasAparte(
+  o: { reservationId: string | null; subtotal: Decimal | number } | null,
+  renglones: Array<{ total?: Decimal | number | null }>,
+): boolean {
+  return !!o?.reservationId && centavos(Number(o.subtotal)) > renglones.reduce((s, it) => s + centavos(Number(it.total ?? 0)), 0)
+}
+
+/**
+ * Lo que valía UN renglón antes de descuentos según su `total`, que es lo que cobra la cuenta; `null` si no lo guardó. Casi todos los
+ * escritores lo guardan bruto. Lo que quedó fuera se le suma:
+ * - la pieza de combo y la cortesía en $0 lo guardan neto de su descuento (igual que los lee la póliza, `ivaDeOrden.ts`);
+ * - si la cuenta cobra extras aparte (`cobraExtrasAparte`), los del renglón que guardó sólo su servicio. El de $0 pagado con paquete ya
+ *   los trae en su total.
+ */
+function segunSuTotal(it: RenglonGuardado, extrasAparte: boolean): number | null {
   if (it.total == null) return null
   const total = Number(it.total)
   const yaDescontado = it.orderPromotionId || total === 0 ? Number(it.discountAmount ?? 0) : 0
-  const seAgregoDespues = it.orderPromotionId || it.weightQuantity != null || total === 0
-  const sinSusExtras = deReserva && !seAgregoDespues && centavos(total) === centavos(Number(it.unitPrice) * it.quantity)
+  const sinSusExtras = extrasAparte && centavos(total) === centavos(Number(it.unitPrice) * it.quantity)
   return total + yaDescontado + (sinSusExtras ? extrasGuardados(it) : 0)
 }
 
@@ -572,8 +581,8 @@ function importePorPrecio(it: RenglonGuardado): number {
  * Por precio sólo lo que su `total` no puede decir: no lo guardó, trae IVA aparte (renglón de otro sistema; Avoqado guarda 0) o es un combo
  * regalado, que ya perdió lo que le descontaba la promoción.
  */
-function importeDelRenglon(it: RenglonGuardado, o: DeReserva): number {
-  const porTotal = segunSuTotal(it, o)
+function importeDelRenglon(it: RenglonGuardado, extrasAparte: boolean): number {
+  const porTotal = segunSuTotal(it, extrasAparte)
   return porTotal == null || Number(it.taxAmount ?? 0) > 0 || (it.isCortesia && it.orderPromotionId) ? importePorPrecio(it) : porTotal
 }
 
@@ -592,8 +601,8 @@ function importeDelRenglon(it: RenglonGuardado, o: DeReserva): number {
  */
 export function listaDeLaOrden(order: OrdenParaReparto, config: { includeTax: boolean }): number {
   const renglones = order.items ?? []
-  const deReserva = !!order.reservationId
-  const importe = (it: RenglonGuardado) => importeDelRenglon(it, { deReserva })
+  const extrasAparte = cobraExtrasAparte(order, renglones)
+  const importe = (it: RenglonGuardado) => importeDelRenglon(it, extrasAparte)
   const lista = (renglones.length ? renglones.reduce((s, it) => s.plus(importe(it)), CERO) : dec(order.subtotal)).plus(
     dec(order.serviceChargeAmount),
   )
@@ -1015,14 +1024,14 @@ export async function loadOrderCommissionLines(orderId: string, db: Prisma.Trans
     }),
     db.order.findUnique({
       where: { id: orderId },
-      select: { discountAmount: true, contratoDePrecio: true, taxAmount: true, reservationId: true },
+      select: { subtotal: true, discountAmount: true, contratoDePrecio: true, taxAmount: true, reservationId: true },
     }),
   ])
-  const deReserva = !!order?.reservationId
+  const extrasAparte = cobraExtrasAparte(order, orderItems)
 
   const lines: RenglonDeComision[] = orderItems.map(item => {
     // A1e: el renglón como lo cobró el POS: kilos en la venta por peso y extras con precio (Codex r4-1).
-    const gross = importeDelRenglon(item, { deReserva })
+    const gross = importeDelRenglon(item, extrasAparte)
     return {
       id: item.id,
       piezas: item.quantity,
@@ -1043,7 +1052,7 @@ export async function loadOrderCommissionLines(orderId: string, db: Prisma.Trans
   // Codex r5: las filas reparten sobre los `total` guardados. Si el importe de algún renglón no cuadra con el suyo (sin `total`, o con
   // IVA aparte), la regla de siempre. Una cortesía no entra a ese reparto (na741eab): cuadra siempre.
   const cuadra = (it: RenglonGuardado, gross: number) => {
-    const porTotal = segunSuTotal(it, { deReserva })
+    const porTotal = segunSuTotal(it, extrasAparte)
     return it.isCortesia || (porTotal != null && Math.abs(centavos(gross) - centavos(porTotal)) <= 1)
   }
   const legibles = filas.length <= TOPE_DE_FILAS && orderItems.every((it, i) => cuadra(it, lines[i].gross))

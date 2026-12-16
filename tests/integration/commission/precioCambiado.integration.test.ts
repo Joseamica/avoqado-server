@@ -92,7 +92,7 @@ async function cambiaPrecioYPiezas(orderId: string, precio: number, piezas: numb
   return { piezas: renglon.quantity, unitario: Number(renglon.unitPrice), importe: Number(renglon.total), cuenta: Number(total) }
 }
 /** RECEPCIÓN marca la llegada de una reserva de ese producto, por el servicio real. Devuelve la cuenta que abrió. */
-async function llegaReserva(productId: string, lugares: number, extra?: number): Promise<string> {
+async function llegaReserva(productId: string, lugares: number, extra?: { price: number; modifierId?: string }): Promise<string> {
   const enUnaHora = new Date(Date.now() + 3600_000)
   const { id: reservationId } = await prisma.reservation.create({
     data: {
@@ -106,7 +106,7 @@ async function llegaReserva(productId: string, lugares: number, extra?: number):
       productId,
       partySize: lugares,
       guestName: 'Ana',
-      ...(extra ? { modifiers: { create: { productId, name: 'Esmalte', quantity: 1, price: extra } } } : {}),
+      ...(extra ? { modifiers: { create: { productId, name: 'Esmalte', quantity: 1, ...extra } } } : {}),
     },
   })
   const llegada = await prisma.$transaction(tx => createOrderFromReservation(tx, { reservationId, venueId: m.venueId }))
@@ -116,6 +116,17 @@ async function llegaReserva(productId: string, lugares: number, extra?: number):
 async function producto(categoryId: string, precio: number): Promise<string> {
   const orderId = await cuentaAbierta({ subtotal: precio, renglones: [{ categoryId, precio }] })
   return (await prisma.orderItem.findFirstOrThrow({ where: { orderId } })).productId!
+}
+/** Un extra de ese precio en el catálogo del negocio. */
+async function extraDe(price: number): Promise<string> {
+  const group = { create: { venueId: m.venueId, name: 'Extras' } }
+  return (await prisma.modifier.create({ data: { name: `Extra de ${price}`, price, group } })).id
+}
+/** La TERMINAL guarda un renglón en la cuenta (con `externalId`, el que ya existe). Devuelve lo que cobra la cuenta. */
+async function guarda(orderId: string, renglon: Parameters<typeof addItemsToOrder>[2][number]): Promise<string> {
+  const { version } = await prisma.order.findUniqueOrThrow({ where: { id: orderId }, select: { version: true } })
+  await addItemsToOrder(m.venueId, orderId, [renglon], version)
+  return (await prisma.order.findUniqueOrThrow({ where: { id: orderId }, select: { total: true } })).total.toFixed(2)
 }
 const queda = (orderId: string, ...configs: string[]) =>
   Promise.all(configs.map(configId => netoVivo({ venueId: m.venueId, orderId, configId })))
@@ -228,7 +239,7 @@ describe('D4 · el precio cambió y se subieron las piezas del mismo renglón (h
     m = await crearMundoComisiones('d4-reserva')
     const manos = await categoria(m)
     await esquemaPorCategorias(m, [manos])
-    const orderId = await llegaReserva(await producto(manos, 100), 2, 15)
+    const orderId = await llegaReserva(await producto(manos, 100), 2, { price: 15 })
     const { total } = await prisma.order.findUniqueOrThrow({ where: { id: orderId }, select: { total: true } })
     expect(total.toFixed(2)).toBe('230.00')
     await cobrar(orderId, 115)
@@ -245,15 +256,46 @@ describe('D4 · el precio cambió y se subieron las piezas del mismo renglón (h
     const orderId = await llegaReserva(await producto(todo, 100), 1)
     const porKilo = await producto(todo, 100)
     await prisma.product.update({ where: { id: porKilo }, data: { soldByWeight: true } })
-    const extra = await prisma.modifier.create({
-      data: { name: 'Empaque', price: 50, group: { create: { venueId: m.venueId, name: 'Extras' } } },
-    })
-    const { version } = await prisma.order.findUniqueOrThrow({ where: { id: orderId }, select: { version: true } })
-    const agregado = { productId: porKilo, quantity: 1, weightQuantity: 0.5, modifierIds: [extra.id] }
-    await addItemsToOrder(m.venueId, orderId, [agregado], version, true)
-    const { total } = await prisma.order.findUniqueOrThrow({ where: { id: orderId }, select: { total: true } })
-    expect(total.toFixed(2)).toBe('200.00')
+    expect(await guarda(orderId, { productId: porKilo, quantity: 1, weightQuantity: 0.5, modifierIds: [await extraDe(50)] })).toBe('200.00')
     await cobrar(orderId, 200)
     expect(await queda(orderId, m.configId)).toEqual(['20.00'])
+  })
+
+  it('🔴 Codex r5: el servicio de la reserva ($100 + extra de $15) baja a $85 y la terminal lo guarda en 2: cobra $200 y comisiona $200', async () => {
+    m = await crearMundoComisiones('d4-reserva-baja')
+    const manos = await categoria(m)
+    await esquemaPorCategorias(m, [manos])
+    const productId = await producto(manos, 100)
+    const modifierId = await extraDe(15)
+    const orderId = await llegaReserva(productId, 1, { price: 15, modifierId })
+    const { id: externalId } = await prisma.orderItem.findFirstOrThrow({ where: { orderId } })
+    await prisma.product.update({ where: { id: productId }, data: { price: 85 } })
+    expect(await guarda(orderId, { productId, quantity: 2, modifierIds: [modifierId], externalId })).toBe('200.00')
+    await cobrar(orderId, 200)
+    expect(await queda(orderId, m.configId)).toEqual(['20.00'])
+  })
+
+  it('🔴 Codex r5: en la cuenta de una reserva, una bebida de $100 + extra de $20 baja a $80 y se guarda en 2: cobra $300 y comisiona $300', async () => {
+    m = await crearMundoComisiones('d4-reserva-bebida')
+    const todo = await categoria(m)
+    await esquemaPorCategorias(m, [todo])
+    const orderId = await llegaReserva(await producto(todo, 100), 1)
+    const bebida = { productId: await producto(todo, 100), modifierIds: [await extraDe(20)], externalId: 'bebida' }
+    expect(await guarda(orderId, { ...bebida, quantity: 1 })).toBe('220.00')
+    await prisma.product.update({ where: { id: bebida.productId }, data: { price: 80 } })
+    expect(await guarda(orderId, { ...bebida, quantity: 2 })).toBe('300.00')
+    await cobrar(orderId, 300)
+    expect(await queda(orderId, m.configId)).toEqual(['30.00'])
+  })
+
+  // hz:e0a0a18d:D2: al agregar un producto, la cuenta deja de cobrar el extra de la reserva. La comisión sigue a lo que cobró.
+  it('a una reserva de $100 + extra de $15 se le agrega una bebida de $50: la cuenta cobra $150 y comisiona $150', async () => {
+    m = await crearMundoComisiones('d4-reserva-agrega')
+    const todo = await categoria(m)
+    await esquemaPorCategorias(m, [todo])
+    const orderId = await llegaReserva(await producto(todo, 100), 1, { price: 15 })
+    const total = await guarda(orderId, { productId: await producto(todo, 50), quantity: 1 })
+    await cobrar(orderId, Number(total))
+    expect(await queda(orderId, m.configId)).toEqual([(Number(total) / 10).toFixed(2)])
   })
 })
