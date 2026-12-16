@@ -349,7 +349,8 @@ export async function createCommissionForPayment(
 
   // 1) Category-scoped configs — each bills ONLY the categories it owns (`duenoDeCategorias.ts`).
   for (const config of categoryScoped) {
-    if (!payment.orderId || !propias.get(config.id)?.length) continue
+    // 🔴 hz:97eaf58b:D1: sin nada de sus categorías en este cobro, la propina sola no le paga.
+    if (!porEsquema.has(config.id)) continue
     const amounts = deRenglones(config)
     if (amounts.baseAmount <= 0) continue
     const r = await createCalcForConfig(payment, config, amounts, options)
@@ -1417,7 +1418,12 @@ export async function createSplitCommissionForPayment(
       [{ config, suyos: deCategorias(config.categoryIds) }],
       sobranteDe(config.categoryIds),
     )
-    totalBaseAmount = porEsquema.get(config.id) ?? 0
+    const base = porEsquema.get(config.id)
+    if (base === undefined) {
+      logger.info('Skipping split commission: nothing of the scheme in this payment', { paymentId, configId: config.id })
+      return []
+    }
+    totalBaseAmount = base
     totalTipAmount = config.includeTips ? decimalToNumber(payment.tipAmount) : 0
     totalDiscountAmount = 0
     totalTaxAmount = 0
