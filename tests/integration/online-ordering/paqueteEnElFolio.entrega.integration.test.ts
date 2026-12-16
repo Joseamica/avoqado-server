@@ -394,11 +394,13 @@ const noche = () =>
     buscarCancelacionesAtoradas: async () => [],
     buscarCandidatasSinRespaldo: async () => [],
     buscarCandidatasEnCero: async () => [],
-    // Una sola página grande, filtrada a este negocio: así la paginación de la pasada no se come los de aquí.
+    // Una sola página sin tope, filtrada a este negocio: ni la paginación ni lo que dejen otras suites se comen los de aquí.
     buscarFoliosConPaquetePorEntregar: async o =>
       o.despuesDe
         ? []
-        : (await nocheReal.buscarFoliosConPaquetePorEntregar({ despuesDe: null, limite: 10_000 })).filter(c => c.venueId === venueId),
+        : (await nocheReal.buscarFoliosConPaquetePorEntregar({ despuesDe: null, limite: 2_147_483_647 })).filter(
+            c => c.venueId === venueId,
+          ),
   }).runNow()
 
 describe('1 · TPV: cobro de la cuenta (`settleStandalonePaymentInTx`)', () => {

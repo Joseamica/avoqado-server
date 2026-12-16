@@ -282,6 +282,8 @@ describe('Cambio de producto', () => {
     expect(await prisma.exchangeCreditLink.count({ where: { exchangeId: e.id } })).toBe(0)
     expect(await prisma.creditPackPurchase.findFirstOrThrow({ where: { orderItemId: v.mil } })).toMatchObject({ status: 'ACTIVE' })
 
+    // El más viejo de la base: cada vuelta toma 50 de toda la base; si el barrido lo considerara suyo, sería el primero.
+    await prisma.exchange.update({ where: { id: e.id }, data: { createdAt: new Date('2000-01-01T00:00:00Z') } })
     const barrido = new ExchangeCardSettlementJob()
     await barrido.run()
     await barrido.run()

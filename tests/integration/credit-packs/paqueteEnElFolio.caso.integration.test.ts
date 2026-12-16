@@ -38,7 +38,12 @@ import { llaveDelCasoDelPaquete } from '@/services/creditPacks/paqueteEnElFolio'
 import type { DecisionDelPaquete, EstadoDelPaqueteEnElFolio } from '@/services/creditPacks/puertaDelPaquete'
 import { redeemItemManually, updateCreditPack } from '@/services/dashboard/creditPack.dashboard.service'
 import { refundCreditsForReservation } from '@/services/dashboard/creditPack.public.service'
-import { abrirCasosDelVigilante, revisarCasosVencidosDelPaquete, type CandidatoDelVigilante } from '@/services/moneyCases/casosDelVigilante'
+import {
+  CASOS_POR_CORRIDA,
+  abrirCasosDelVigilante,
+  revisarCasosVencidosDelPaquete,
+  type CandidatoDelVigilante,
+} from '@/services/moneyCases/casosDelVigilante'
 import { redeemCreditsForReservation } from '@/services/reservation/creditRedemption.service'
 import { closeMoneyCase } from '@/services/superadmin/moneyCases.service'
 import { recordRefund } from '@/services/tpv/refund.tpv.service'
@@ -444,7 +449,7 @@ describe('hz:433063d4:D18 · «El negocio absorbe» un paquete retenido: la clie
   /** La revisión nocturna real: sus dos pasadas de paquetes, sólo sobre este negocio (la base desechable la comparten las suites). */
   const noche = async () => {
     const deAqui = async <T extends { venueId: string }>(filas: Promise<T[]>) => (await filas).filter(c => c.venueId === t.venueId)
-    const todas = { despuesDe: null, limite: 10_000 }
+    const todas = { despuesDe: null, limite: 2_147_483_647 } // sin tope: se filtra después, y otra suite puede dejar los suyos
     const r = await new GiftCardReconciliationJob({
       cron: { start: jest.fn(), stop: jest.fn() },
       buscarCuentasPagadasConPendientes: async () => [],
@@ -872,9 +877,16 @@ describe('hz:433063d4:D18 · quién puede', () => {
 // hz:80ad6cb1:D2 (develop): el vigilante es el único dueño del «Cobro de más» (`WATCHDOG_OVERPAYMENT`). En un folio con paquete los dos
 // casos conviven: cada uno con su llave, su monto y quién lo cierra.
 describe('hz:433063d4:D18 · la clienta pagó dos veces: el «Cobro de más» y el paquete, cada uno por su lado', () => {
-  /** Los casos que la consulta de producción propone para este folio. */
-  const delVigilante = async (f: Folio) =>
-    (await prisma.$queryRawUnsafe<CandidatoDelVigilante[]>(buildWatchdogSql().casos)).filter(c => c.order_id === f.orderId)
+  /**
+   * Los casos que la consulta de producción propone para este folio. Es la MISMA consulta, sin su tope por corrida: lee toda la base, y otra
+   * suite puede dejar más candidatos que ese tope (`mesas/httpOperationOutcome` deja ~1,600), así que este folio no alcanzaría a salir.
+   */
+  const delVigilante = async (f: Folio) => {
+    const { casos } = buildWatchdogSql()
+    const tope = new RegExp(`LIMIT ${CASOS_POR_CORRIDA}\\s*$`)
+    expect(casos).toMatch(tope)
+    return prisma.$queryRawUnsafe<CandidatoDelVigilante[]>(`SELECT * FROM (${casos.replace(tope, '')}) c WHERE c.order_id = $1`, f.orderId)
+  }
   const cobroDeMas = (f: Folio) =>
     prisma.moneyAnomaly.findFirstOrThrow({
       where: { category: 'WATCHDOG_OVERPAYMENT', expectedState: { path: ['orderId'], equals: f.orderId } },
@@ -916,9 +928,10 @@ describe('hz:433063d4:D18 · la clienta pagó dos veces: el «Cobro de más» y 
     // Cerrar el «Cobro de más» desde la bandeja no cierra el del paquete, tampoco cuando el vigilante lo revisa vencido.
     const deMas = await cobroDeMas(f)
     await closeMoneyCase({ id: deMas.id, tipo: 'DEVUELTO', texto: 'Devuelto en la terminal', montoVisto: '1000.00', staffId: t.staffId })
-    await prisma.moneyAnomaly.update({ where: { id: (await casoDe(f))!.id }, data: { dueAt: new Date('2026-01-02T00:00:00Z') } })
+    // El más viejo de la base: la corrida revisa 30 vencidos, y `escalatedAt` prueba que sí llegó a éste.
+    await prisma.moneyAnomaly.update({ where: { id: (await casoDe(f))!.id }, data: { dueAt: new Date('2000-01-01T00:00:00Z') } })
     await revisarCasosVencidosDelPaquete()
-    expect(await casoDe(f)).toMatchObject({ resolvedAt: null, amount: D(300) })
+    expect(await casoDe(f)).toMatchObject({ resolvedAt: null, amount: D(300), escalatedAt: expect.any(Date) })
     expect(await delVigilante(f)).toEqual([]) // lo ya atendido no vuelve
 
     // Y al revés: absorber cierra el del paquete y no reabre ni toca el otro.
