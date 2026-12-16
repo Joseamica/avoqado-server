@@ -5,4 +5,11 @@ const router = Router()
 router.post('/venues/:venueId/cortesia', controller.cortesia)
 router.post('/venues/:venueId/extender-prueba', controller.extender)
 router.patch('/contratos/:contratoId/fin', controller.corregir)
+// C5 · «Avisos de pago». `buscar` va antes de `:intentoId`, o Express lo tomaría como un id.
+router.get('/avisos-de-pago', controller.avisosDePago)
+router.get('/avisos-de-pago/buscar', controller.buscarAvisoPorFolio)
+router.get('/avisos-de-pago/:intentoId', controller.detalleDeAviso)
+router.post('/avisos-de-pago/:intentoId/elegir', controller.elegirOfertaDelAviso)
+router.post('/avisos-de-pago/:intentoId/ligar', controller.ligarAvisoAIntento)
+router.get('/pedidos-de-terminal', controller.pedidosDeTerminal)
 export default router

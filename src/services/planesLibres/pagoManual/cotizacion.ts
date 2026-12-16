@@ -49,7 +49,8 @@ export interface Cotizacion {
 const DIA = 86_400_000
 const GRACIA_MS = GRACIA_DIAS * DIA
 const esOpcion = (o: unknown): o is Opcion => o === 'MES' || o === 'TRES_MESES' || o === 'ANIO'
-const precio = (plan: PlanDePagoDeLaVersion, opcion: Opcion) =>
+/** El precio de lista de `plan` por `opcion` (lo usa C5 para enseñar el de hoy de un plan fuera de venta). */
+export const precio = (plan: PlanDePagoDeLaVersion, opcion: Opcion) =>
   opcion === 'ANIO' ? plan.annual.grossCents : MESES_DE[opcion] * plan.monthly.grossCents
 
 /** Un plan de pago de esa versión: Gratis no se paga. */
