@@ -493,7 +493,7 @@ export async function getIsrProvisional(venueId: string, period: string, regime:
   if (sociedad) {
     if (base.rfcSpansMultipleOrgs)
       throw new ConflictError(
-        'Este RFC está en más de una organización de Avoqado, así que no sabemos qué coeficiente de utilidad usar. Escríbenos a soporte para dejarlo en una sola.',
+        'Este RFC está en más de un negocio de Avoqado, así que no sabemos qué coeficiente de utilidad usar. Escríbenos a soporte para dejarlo en uno solo.',
         'RFC_EN_VARIAS_ORGANIZACIONES',
       )
     filas = await coeficientesDelEjercicio(scope.organizationId, scope.rfc, period)

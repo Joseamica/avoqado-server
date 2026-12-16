@@ -145,7 +145,7 @@ export async function getPaymentReadiness(venueId: string): Promise<PaymentReadi
   }
   if (kycApproved.status !== 'ok') {
     blockingItems.push('kycApproved')
-    if (!nextAction) nextAction = 'Aprobar documentos KYC del venue'
+    if (!nextAction) nextAction = 'Aprobar documentos KYC de la sucursal'
   }
 
   // 2. Terminal Registered (with real serial, not fake UUID)
@@ -239,7 +239,7 @@ export async function getPaymentReadiness(venueId: string): Promise<PaymentReadi
     status: hasPaymentConfig ? (configSource === 'organization' ? 'inherited' : 'ok') : 'missing',
     details: hasPaymentConfig
       ? configSource === 'organization'
-        ? 'Heredado de organizacion'
+        ? 'Heredado del negocio'
         : 'Configuracion de pago activa'
       : 'No hay VenuePaymentConfig',
   }
@@ -258,7 +258,7 @@ export async function getPaymentReadiness(venueId: string): Promise<PaymentReadi
     status: primaryPricing ? (pricingSource === 'organization' ? 'inherited' : isDefaultPricing ? 'default' : 'ok') : 'missing',
     details: primaryPricing
       ? pricingSource === 'organization'
-        ? `Heredado de organizacion (${Number(primaryPricing.debitRate) * 100}%)`
+        ? `Heredado del negocio (${Number(primaryPricing.debitRate) * 100}%)`
         : isDefaultPricing
           ? `Pricing por defecto (${Number(primaryPricing.debitRate) * 100}%)`
           : `Pricing personalizado (${Number(primaryPricing.debitRate) * 100}%)`
@@ -306,7 +306,7 @@ export async function getPaymentReadiness(venueId: string): Promise<PaymentReadi
   if (!nextAction && !canProcessPayments) {
     nextAction = 'Completar configuración de pagos'
   } else if (canProcessPayments) {
-    nextAction = 'Venue listo para procesar pagos'
+    nextAction = 'Sucursal lista para procesar pagos'
   }
 
   const response: PaymentReadinessResponse = {

@@ -1671,7 +1671,7 @@ export async function buildOrderItemsData(
   if (discounts.length !== discountIds.length) {
     const foundIds = discounts.map(discount => discount.id)
     const missingIds = discountIds.filter(id => !foundIds.includes(id))
-    throw new BadRequestError(`Descuento no encontrado o no pertenece a este local: ${missingIds.join(', ')}`)
+    throw new BadRequestError(`Descuento no encontrado o no pertenece a esta sucursal: ${missingIds.join(', ')}`)
   }
 
   // 🔴 D11: con la MISMA lectura que calcula la rebaja y antes de `validateDiscountActive`, la aprobación y la cortesía (un descuento ya
@@ -2168,7 +2168,7 @@ export async function prepararVentaDeMostrador(
   // de aquí sólo ve las líneas normales — sin este guard, un body vacío crearía
   // una orden de $0 en vez de rechazarse.
   if (input.items.length === 0) {
-    throw new BadRequestError('Se requiere al menos un artículo o una promoción')
+    throw new BadRequestError('Se requiere al menos un producto o una promoción')
   }
 
   for (const item of input.items) {
@@ -2182,7 +2182,7 @@ export async function prepararVentaDeMostrador(
     if (item.externalId != null && (typeof item.externalId !== 'string' || !item.externalId || item.externalId.length > 256)) {
       throw new BadRequestError('Identificador de producto inválido')
     }
-    if (item.discountId) throw new BadRequestError('Un artículo no puede tener cortesía y descuento al mismo tiempo')
+    if (item.discountId) throw new BadRequestError('Un producto no puede tener cortesía y descuento al mismo tiempo')
     if (item.promotionRef) throw new BadRequestError('Una promoción no puede darse de cortesía al crear la cuenta')
     if (input.canCompItems !== true || !input.performedBy) throw new ForbiddenError('No tienes permiso para dar cortesías')
   }
@@ -2496,7 +2496,7 @@ export async function crearVentaDeMostradorEnTx(
   const orderDiscount =
     cupon?.discount ?? (input.orderDiscountId ? await tx.discount.findFirst({ where: { id: input.orderDiscountId, venueId } }) : null)
   if (input.orderDiscountId && !orderDiscount) {
-    throw new BadRequestError(`Descuento no encontrado o no pertenece a este local: ${input.orderDiscountId}`)
+    throw new BadRequestError(`Descuento no encontrado o no pertenece a esta sucursal: ${input.orderDiscountId}`)
   }
   // El cupón ya se validó con sus fechas, que mandan sobre las del descuento.
   // D19 (encargo 01765a): en la cola el tope de usos no rechaza una venta ya cobrada (el efectivo ya está en el cajón); el uso cuenta.
@@ -3035,7 +3035,7 @@ export async function crearVentaDeMostradorEnTx(
     select: { subtotal: true, serviceChargeAmount: true, paidAmount: true },
   })
   if (!recalculada) {
-    throw new NotFoundError('No encontramos esa cuenta en este establecimiento.')
+    throw new NotFoundError('No encontramos esa cuenta en esta sucursal.')
   }
   // El subtotal SÍ es autoridad del motor (ya trae las líneas del combo).
   const subtotalConPromociones = Number(recalculada.subtotal)
@@ -3447,7 +3447,7 @@ export async function cotizarVentaDeMostrador(venueId: string, input: CreateOrde
 
   const orderDiscount = input.orderDiscountId ? await prisma.discount.findFirst({ where: { id: input.orderDiscountId, venueId } }) : null
   if (input.orderDiscountId && !orderDiscount) {
-    throw new BadRequestError(`Descuento no encontrado o no pertenece a este local: ${input.orderDiscountId}`)
+    throw new BadRequestError(`Descuento no encontrado o no pertenece a esta sucursal: ${input.orderDiscountId}`)
   }
   if (orderDiscount) validateDiscountActive(orderDiscount, { horaDeLaVenta: undefined, enLaCola: false })
   if (orderDiscount?.type === 'COMP' && (input.canCompItems !== true || !input.performedBy)) {
@@ -4024,17 +4024,19 @@ export async function getOrder(venueId: string, orderId: string): Promise<OrderD
       isCortesia: item.isCortesia ?? false,
       cortesiaReason: item.cortesiaReason ?? null,
     })),
-    payments: (flattenedOrder.payments || []).filter((p: any) => !esAnticipoEnLinea(p)).map((p: any) => ({
-      id: p.id,
-      amount: Number(p.amount),
-      tipAmount: Number(p.tipAmount),
-      method: p.method,
-      status: p.status,
-      createdAt: p.createdAt,
-      processedBy: p.processedBy ? `${p.processedBy.firstName} ${p.processedBy.lastName}`.trim() : null,
-      esSaldoDeTarjeta: isGiftCardTenderKind(p.tenderType?.systemKind),
-      tenderLabel: nombreDelPago(p),
-    })),
+    payments: (flattenedOrder.payments || [])
+      .filter((p: any) => !esAnticipoEnLinea(p))
+      .map((p: any) => ({
+        id: p.id,
+        amount: Number(p.amount),
+        tipAmount: Number(p.tipAmount),
+        method: p.method,
+        status: p.status,
+        createdAt: p.createdAt,
+        processedBy: p.processedBy ? `${p.processedBy.firstName} ${p.processedBy.lastName}`.trim() : null,
+        esSaldoDeTarjeta: isGiftCardTenderKind(p.tenderType?.systemKind),
+        tenderLabel: nombreDelPago(p),
+      })),
     promotions: (flattenedOrder.promotions || []).map((p: any) => {
       const snapshot = (p.snapshotJson ?? {}) as { name?: string; type?: string; pricingMode?: string }
       return {
@@ -4151,7 +4153,7 @@ export async function updateOrderDetailsInTransaction(
         where: { id: input.customerId, venueId },
         select: { id: true, firstName: true, lastName: true },
       })
-      if (!customer) throw new BadRequestError('Cliente no encontrado en este venue')
+      if (!customer) throw new BadRequestError('Cliente no encontrado en esta sucursal')
       data.customerId = customer.id
       // Follow the customer's name on the check label ONLY when the check has
       // no explicit name yet (never clobber a name the waiter typed). Checked
@@ -5183,14 +5185,14 @@ export async function splitOrderItemsInTransaction(
   const sourceItemIds = new Set(source.items.map(i => i.id))
   if (strictItems) {
     if (new Set(itemIds).size !== itemIds.length)
-      throw new BadRequestError('No repitas artículos al separar la cuenta', 'SPLIT_DUPLICATE_ITEM_IDS')
+      throw new BadRequestError('No repitas productos al separar la cuenta', 'SPLIT_DUPLICATE_ITEM_IDS')
     if (itemIds.some(id => !sourceItemIds.has(id)))
-      throw new BadRequestError('Todos los artículos deben pertenecer a esta cuenta', 'SPLIT_ITEM_NOT_IN_SOURCE')
+      throw new BadRequestError('Todos los productos deben pertenecer a esta cuenta', 'SPLIT_ITEM_NOT_IN_SOURCE')
   }
   const toMove = itemIds.filter(id => sourceItemIds.has(id))
-  if (toMove.length === 0) throw new BadRequestError('Los artículos no pertenecen a esta cuenta')
+  if (toMove.length === 0) throw new BadRequestError('Los productos no pertenecen a esta cuenta')
   if (toMove.length >= sourceItemIds.size) {
-    throw new BadRequestError('Debe quedar al menos un artículo en la cuenta original')
+    throw new BadRequestError('Debe quedar al menos un producto en la cuenta original')
   }
 
   // 🔴 Una promoción se mueve COMPLETA o no se mueve (audit 2026-08-13): mover
@@ -5209,7 +5211,7 @@ export async function splitOrderItemsInTransaction(
   const movedPromotionIds: string[] = []
   for (const [orderPromotionId, count] of promoLineCount) {
     if (count.moving > 0 && count.moving < count.total) {
-      throw new BadRequestError('Una promoción se mueve completa a la otra cuenta: selecciona todos sus artículos o ninguno.')
+      throw new BadRequestError('Una promoción se mueve completa a la otra cuenta: selecciona todos sus productos o ninguno.')
     }
     if (count.moving === count.total && count.moving > 0) movedPromotionIds.push(orderPromotionId)
   }
@@ -5404,7 +5406,7 @@ export async function splitOrderBySeatInTransaction(tx: TxConReintento, venueId:
 
   const seats = [...bySeat.keys()].sort((a, b) => a - b)
   if (seats.length < 2) {
-    throw new BadRequestError('Se necesitan al menos dos asientos con artículos para dividir por puesto')
+    throw new BadRequestError('Se necesitan al menos dos asientos con productos para dividir por puesto')
   }
 
   // El asiento más bajo se queda en la cuenta original.
@@ -5632,7 +5634,7 @@ export async function mergeOrdersInTransaction(
   rechazarSiLaCuentaTieneVales(target, source)
 
   if (source._count.items === 0) {
-    throw new BadRequestError('La cuenta origen no tiene artículos')
+    throw new BadRequestError('La cuenta origen no tiene productos')
   }
   if (source.orderDiscounts.length > 0) {
     throw new BadRequestError(
@@ -5705,7 +5707,7 @@ export async function mergeOrdersInTransaction(
   await rechazarSiEsCuentaDeTarjetas(tx, sourceOrderId, 'uniones con otra cuenta')
   await rechazarSiEsCuentaDeTarjetas(tx, targetOrderId, 'uniones con otra cuenta')
   if (freshSource._count.items === 0) {
-    throw new BadRequestError('La cuenta origen no tiene artículos')
+    throw new BadRequestError('La cuenta origen no tiene productos')
   }
   if (freshSource.orderDiscounts.length > 0 || freshSource.serviceCharges.some(sc => !sc.isAutomatic)) {
     throw new BadRequestError('La cuenta origen recibió descuentos o cobros durante la fusión — vuelve a intentar')
@@ -8798,10 +8800,8 @@ export async function terminarCobroConSaldo(ctx: ContextoDeCobroConSaldo, hecho:
 }
 
 /** S2b (Q58): `POST …/gift-cards/pay-new-order` — la venta de mostrador (como `createOrderWithItems`) y su cobro con saldo. */
-export interface PayGiftCardOnNewOrderInput extends Omit<
-  CreateOrderInput,
-  'externalId' | 'isOfflineReplay' | 'tableId' | 'tip' | 'splitType'
-> {
+export interface PayGiftCardOnNewOrderInput
+  extends Omit<CreateOrderInput, 'externalId' | 'isOfflineReplay' | 'tableId' | 'tip' | 'splitType'> {
   /** 8–64 [A-Za-z0-9_-]: la del `Payment` y, con `giftpay:`, la de la cuenta. */
   idempotencyKey: string
   proof: PruebaDePosesion

@@ -150,13 +150,13 @@ export async function setProfitCoefficient(
   validarCoeficiente(input.coeficiente, input.ptuPagadaCents)
   const ptuIn = input.ptuPagadaCents
   const { scope, base } = await contribuyente(venueId, period)
-  if (!scope) throw new BadRequestError('El local no tiene RFC/emisor configurado.')
+  if (!scope) throw new BadRequestError('La sucursal no tiene RFC/emisor configurado.')
   if (!base.personaMoral)
     throw new BadRequestError('El coeficiente de utilidad es sólo para una sociedad (RFC de 12 caracteres); una persona física no lo usa.')
   const { organizationId, rfc } = scope
   const enVarias = () =>
     new ConflictError(
-      'Este RFC está en más de una organización de Avoqado, así que no sabemos de cuál es el coeficiente de utilidad. Escríbenos a soporte para dejarlo en una sola.',
+      'Este RFC está en más de un negocio de Avoqado, así que no sabemos de cuál es el coeficiente de utilidad. Escríbenos a soporte para dejarlo en uno solo.',
       'RFC_EN_VARIAS_ORGANIZACIONES',
     )
   if (base.rfcEnVariasOrganizaciones) throw enVarias()

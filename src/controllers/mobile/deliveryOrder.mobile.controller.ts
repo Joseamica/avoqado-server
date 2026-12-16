@@ -19,7 +19,7 @@ import {
 const MOTIVOS: MotivoRechazo[] = ['OUT_OF_ITEMS', 'STORE_CLOSED', 'TOO_BUSY', 'OTHER']
 
 export const OPERACION_EN_CURSO: Record<string, string> = {
-  REMOVE_ITEM: 'se está retirando un artículo',
+  REMOVE_ITEM: 'se está retirando un producto',
   READY: 'se está marcando listo',
   DENY: 'se está rechazando el pedido',
   ACCEPT: 'se está aceptando el pedido',
@@ -54,7 +54,7 @@ function respuestaDeReserva(res: Response, r: RespuestaPedido) {
   if (r.outcome === 'LINE_ACTION_IN_PROGRESS') {
     return responderError(res, 409, {
       code: 'LINE_ACTION_IN_PROGRESS',
-      error: 'Espera: se está retirando un artículo de este pedido. Intenta cuando termine.',
+      error: 'Espera: se está retirando un producto de este pedido. Intenta cuando termine.',
     })
   }
   return null

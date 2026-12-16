@@ -616,7 +616,7 @@ describe('createOrderWithItems — líneas de promoción', () => {
   it('una orden sin artículos NI promociones se rechaza en español', async () => {
     await expect(
       createOrderWithItems('venue-1', { descuentoConPermisoPropio: true, staffId: 'staff-1', items: [] } as any),
-    ).rejects.toThrow('Se requiere al menos un artículo o una promoción')
+    ).rejects.toThrow('Se requiere al menos un producto o una promoción')
     expect(prismaMock.order.create).not.toHaveBeenCalled()
   })
 })

@@ -80,7 +80,7 @@ export const createPrinterSchema = z.object({
         ctx.addIssue({ code: z.ZodIssueCode.custom, path: ['address'], message: BLUETOOTH_ADDRESS_MESSAGE })
       }
     }),
-  params: z.object({ venueId: z.string().min(1, 'El venue es requerido') }).passthrough(),
+  params: z.object({ venueId: z.string().min(1, 'La sucursal es requerida') }).passthrough(),
   query: z.object({}).passthrough().optional(),
 })
 
@@ -99,7 +99,7 @@ export const updatePrinterSchema = z.object({
     .strict()
     .refine(b => Object.keys(b).length > 0, { message: 'Envía al menos un campo a actualizar' }),
   params: z
-    .object({ venueId: z.string().min(1, 'El venue es requerido'), printerId: z.string().min(1, 'La impresora es requerida') })
+    .object({ venueId: z.string().min(1, 'La sucursal es requerida'), printerId: z.string().min(1, 'La impresora es requerida') })
     .passthrough(),
   query: z.object({}).passthrough().optional(),
 })
@@ -124,7 +124,7 @@ export const createStationSchema = z.object({
       sendsComanda: z.boolean({ invalid_type_error: 'sendsComanda debe ser verdadero o falso' }).optional(),
     })
     .strict(),
-  params: z.object({ venueId: z.string().min(1, 'El venue es requerido') }).passthrough(),
+  params: z.object({ venueId: z.string().min(1, 'La sucursal es requerida') }).passthrough(),
   query: z.object({}).passthrough().optional(),
 })
 
@@ -148,7 +148,7 @@ export const updateStationSchema = z.object({
     .strict()
     .refine(b => Object.keys(b).length > 0, { message: 'Envía al menos un campo a actualizar' }),
   params: z
-    .object({ venueId: z.string().min(1, 'El venue es requerido'), stationId: z.string().min(1, 'La estación es requerida') })
+    .object({ venueId: z.string().min(1, 'La sucursal es requerida'), stationId: z.string().min(1, 'La estación es requerida') })
     .passthrough(),
   query: z.object({}).passthrough().optional(),
 })
@@ -162,13 +162,13 @@ export const upsertGatewaySchema = z.object({
       active: z.boolean().optional(),
     })
     .strict(),
-  params: z.object({ venueId: z.string().min(1, 'El venue es requerido') }).passthrough(),
+  params: z.object({ venueId: z.string().min(1, 'La sucursal es requerida') }).passthrough(),
   query: z.object({}).passthrough().optional(),
 })
 
 // ── Routing lists (opt-in pages; released clients may omit section) ──
 export const getRoutingSchema = z.object({
-  params: z.object({ venueId: z.string().min(1, 'El venue es requerido') }).passthrough(),
+  params: z.object({ venueId: z.string().min(1, 'La sucursal es requerida') }).passthrough(),
   query: z.object({
     section: z.enum(['categories', 'products', 'summary'], { message: 'Sección de ruteo inválida' }).optional(),
     page: z.coerce
@@ -208,7 +208,7 @@ export const assignRoutingSchema = z.object({
     .refine(b => (b.categories?.length ?? 0) > 0 || (b.products?.length ?? 0) > 0, {
       message: 'Envía al menos una asignación (categorías o productos)',
     }),
-  params: z.object({ venueId: z.string().min(1, 'El venue es requerido') }).passthrough(),
+  params: z.object({ venueId: z.string().min(1, 'La sucursal es requerida') }).passthrough(),
   query: z.object({}).passthrough().optional(),
 })
 
@@ -233,22 +233,22 @@ export const previewRoutingSchema = z.object({
         .max(100, 'Máximo 100 productos en la simulación'),
     })
     .strict(),
-  params: z.object({ venueId: z.string().min(1, 'El venue es requerido') }).passthrough(),
+  params: z.object({ venueId: z.string().min(1, 'La sucursal es requerida') }).passthrough(),
   query: z.object({}).passthrough().optional(),
 })
 
 // ── Param-only schemas ──────────────────────────────────────────────
 export const venueParamSchema = z.object({
-  params: z.object({ venueId: z.string().min(1, 'El venue es requerido') }).passthrough(),
+  params: z.object({ venueId: z.string().min(1, 'La sucursal es requerida') }).passthrough(),
 })
 export const printerParamSchema = z.object({
   params: z
-    .object({ venueId: z.string().min(1, 'El venue es requerido'), printerId: z.string().min(1, 'La impresora es requerida') })
+    .object({ venueId: z.string().min(1, 'La sucursal es requerida'), printerId: z.string().min(1, 'La impresora es requerida') })
     .passthrough(),
 })
 export const stationParamSchema = z.object({
   params: z
-    .object({ venueId: z.string().min(1, 'El venue es requerido'), stationId: z.string().min(1, 'La estación es requerida') })
+    .object({ venueId: z.string().min(1, 'La sucursal es requerida'), stationId: z.string().min(1, 'La estación es requerida') })
     .passthrough(),
 })
 
@@ -263,7 +263,7 @@ export const setKitchenDisplaySchema = z.object({
     })
     .strict('Sólo se acepta el campo enabled'),
   params: z
-    .object({ venueId: z.string().min(1, 'El venue es requerido'), stationId: z.string().min(1, 'La estación es requerida') })
+    .object({ venueId: z.string().min(1, 'La sucursal es requerida'), stationId: z.string().min(1, 'La estación es requerida') })
     .passthrough(),
 })
 

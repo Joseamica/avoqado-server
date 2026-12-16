@@ -342,7 +342,7 @@ describe('adjustVenuePlanEndDate', () => {
 
   it('throws BadRequestError when the venue has no PLAN_PRO feature', async () => {
     prismaMock.venueFeature.findFirst.mockResolvedValue(null)
-    await expect(adjustVenuePlanEndDate('cven1', 10, 'staff-1')).rejects.toThrow('El venue no tiene un plan PLAN_PRO')
+    await expect(adjustVenuePlanEndDate('cven1', 10, 'staff-1')).rejects.toThrow('La sucursal no tiene un plan PLAN_PRO')
     expect(prismaMock.venueFeature.update).not.toHaveBeenCalled()
   })
 })

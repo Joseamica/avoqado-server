@@ -748,7 +748,7 @@ export async function cancelClassSession(venueId: string, sessionId: string, act
            FOR UPDATE`
 
       // Cancel all active reservations for this session
-      const motivo = 'Sesión cancelada por el establecimiento'
+      const motivo = 'Sesión cancelada por el negocio'
       const canceladas = await tx.reservation.updateManyAndReturn({
         where: {
           classSessionId: sessionId,

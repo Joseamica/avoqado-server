@@ -348,7 +348,7 @@ export async function getPaymentsSummary(
   filters?: PaymentFilters,
   client?: PaymentClientFilters,
 ): Promise<PaymentsSummary> {
-  if (!venueId) throw new NotFoundError('Venue ID es requerido')
+  if (!venueId) throw new NotFoundError('El ID de la sucursal es requerido')
   filters = await conAparatosResueltos(venueId, filters)
 
   const withClient = hasClientFilters(client)
@@ -393,7 +393,7 @@ const uniqSorted = (values: Array<string | null | undefined>): string[] =>
  * y dos búsquedas por id para los nombres — no cinco escaneos en paralelo.
  */
 export async function getPaymentFilterOptions(venueId: string): Promise<PaymentFilterOptions> {
-  if (!venueId) throw new NotFoundError('Venue ID es requerido')
+  if (!venueId) throw new NotFoundError('El ID de la sucursal es requerido')
   const scope = paymentsSqlScope(venueId)
 
   const [facets] = await prisma.$queryRaw<

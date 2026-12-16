@@ -252,7 +252,7 @@ async function proposeBasketRules(venueId: string, since: Date): Promise<{ writt
   for (const pair of pairs) {
     const producto = porId.get(pair.suggestedProductId)
     if (!producto) {
-      discarded.push({ suggestedName: pair.suggestedName, reason: 'Ya no está en el catálogo de este venue' })
+      discarded.push({ suggestedName: pair.suggestedName, reason: 'Ya no está en el catálogo de esta sucursal' })
       continue
     }
     const rechazo = autoProposeRejectionReason(producto)

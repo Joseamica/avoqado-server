@@ -114,7 +114,7 @@ async function ensureFamilyDetachmentIsReportable(
     where: { organizationId, familyId: referenceId },
     select: { id: true },
   })
-  if (item) throw new ConflictError('La subfamilia está asignada a artículos y no puede separarse.', 'CATALOG_FAMILY_IN_USE')
+  if (item) throw new ConflictError('La subfamilia está asignada a productos y no puede separarse.', 'CATALOG_FAMILY_IN_USE')
 }
 
 async function assertReferenceCanRetire(
@@ -132,7 +132,7 @@ async function assertReferenceCanRetire(
         ? { organizationId, manufacturerId: referenceId }
         : { organizationId, familyId: referenceId }
   const item = await tx.catalogItem.findFirst({ where: itemWhere, select: { id: true } })
-  if (item) throw new ConflictError('La referencia está asignada a artículos y no puede retirarse.', 'CATALOG_REFERENCE_IN_USE')
+  if (item) throw new ConflictError('La referencia está asignada a productos y no puede retirarse.', 'CATALOG_REFERENCE_IN_USE')
 
   // WHY: A family root remains a required ACTIVE dependency of every durable
   // child, even when no CatalogItem points at the root directly.

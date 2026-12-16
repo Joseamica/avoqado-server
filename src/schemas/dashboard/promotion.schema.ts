@@ -1,11 +1,11 @@
 import { z } from 'zod'
 
 export const promotionVenueParamsSchema = z.object({
-  venueId: z.string().min(1, 'El establecimiento es requerido'),
+  venueId: z.string().min(1, 'La sucursal es requerida'),
 })
 
 export const promotionParamsSchema = z.object({
-  venueId: z.string().min(1, 'El establecimiento es requerido'),
+  venueId: z.string().min(1, 'La sucursal es requerida'),
   promotionId: z.string().min(1, 'La promoción es requerida'),
 })
 

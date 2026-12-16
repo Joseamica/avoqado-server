@@ -131,7 +131,7 @@ export const SIM_CUSTODY_ERROR_CODES: Record<SimCustodyErrorCode, SimCustodyErro
     code: 'CATEGORY_NOT_FOUND',
     httpStatus: 404,
     messages: {
-      es: 'La categoría indicada no existe en esta organización.',
+      es: 'La categoría indicada no existe en este negocio.',
       en: 'The provided category does not exist in this organization.',
     },
   },
@@ -163,7 +163,7 @@ export const SIM_CUSTODY_ERROR_CODES: Record<SimCustodyErrorCode, SimCustodyErro
     code: 'TENANT_MISMATCH',
     httpStatus: 403,
     messages: {
-      es: 'No tienes acceso a esta organización.',
+      es: 'No tienes acceso a este negocio.',
       en: 'You do not have access to this organization.',
     },
   },
@@ -179,7 +179,7 @@ export const SIM_CUSTODY_ERROR_CODES: Record<SimCustodyErrorCode, SimCustodyErro
     code: 'PROMOTER_NOT_FOUND',
     httpStatus: 404,
     messages: {
-      es: 'El promotor destino no existe o no pertenece a esta organización.',
+      es: 'El promotor destino no existe o no pertenece a este negocio.',
       en: 'The target promoter does not exist or does not belong to this organization.',
     },
   },
@@ -195,7 +195,7 @@ export const SIM_CUSTODY_ERROR_CODES: Record<SimCustodyErrorCode, SimCustodyErro
     code: 'SUPERVISOR_NOT_FOUND',
     httpStatus: 404,
     messages: {
-      es: 'El supervisor destino no existe, no está activo, o no pertenece a esta organización.',
+      es: 'El supervisor destino no existe, no está activo, o no pertenece a este negocio.',
       en: 'The target supervisor does not exist, is inactive, or does not belong to this organization.',
     },
   },

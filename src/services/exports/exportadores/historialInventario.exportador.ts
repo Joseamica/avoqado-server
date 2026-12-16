@@ -36,7 +36,7 @@ const TIPOS_DEL_FILTRO = new Set<string>(TIPOS_DEL_FILTRO_HISTORIAL)
 export const HISTORIAL_INVENTARIO_COLUMNAS: ExportColumnDef<FilaHistorial>[] = [
   { id: 'createdAt', label: 'Fecha', value: r => (r.createdAt ? new Date(r.createdAt).toISOString() : '') },
   { id: 'itemName', label: 'Nombre', value: r => r.itemName ?? '' },
-  { id: 'category', label: 'Artículo', value: r => (r.category === 'INGREDIENT' ? 'Insumo' : 'Producto') },
+  { id: 'category', label: 'Producto o insumo', value: r => (r.category === 'INGREDIENT' ? 'Insumo' : 'Producto') },
   { id: 'sku', label: 'SKU', value: r => r.sku ?? '' },
   // Un tipo sin traducir sale tal cual: sigue diciendo qué pasó; una celda vacía lo perdería.
   { id: 'type', label: 'Movimiento', value: r => TIPO_MOVIMIENTO[r.type] ?? r.type ?? '' },

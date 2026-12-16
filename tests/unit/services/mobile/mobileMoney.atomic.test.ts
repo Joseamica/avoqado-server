@@ -198,7 +198,7 @@ describe('mobile money writers own the lock and transaction', () => {
   })
   it('comp replay preserves its public message', async () => {
     tx.orderItem.findFirst.mockResolvedValue({ ...item, isCortesia: true })
-    await expect(comp()).rejects.toThrow('El artículo ya está dado de cortesía')
+    await expect(comp()).rejects.toThrow('El producto ya está dado de cortesía')
   })
   it('covers update and automatic charges share one tx', async () => {
     await expect(updateOrderDetails('venue', 'order', { covers: 9 })).resolves.toMatchObject({ covers: 9 })

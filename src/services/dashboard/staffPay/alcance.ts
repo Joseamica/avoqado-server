@@ -44,7 +44,7 @@ export async function sedesConVentana(db: Pick<Tx, '$queryRaw'>, organizationId:
     ORDER BY "venueId" LIMIT ${tope + 1}`)
   if (filas.length > tope) {
     throw new BadRequestError(
-      `Esta organización tiene más de ${tope} sedes con pago al personal: el cierre no puede continuar; contacta a Avoqado.`,
+      `Este negocio tiene más de ${tope} sedes con pago al personal: el cierre no puede continuar; contacta a Avoqado.`,
       'DEMASIADAS_SEDES',
     )
   }
