@@ -2431,7 +2431,11 @@ export async function crearVentaDeMostradorEnTx(
     // hz:e1c9f36f:D3: la cuenta de su llegada ya se juntó con otra y su servicio va allá; ligarle otra venta lo cobraría dos veces
     // (el índice de «una cuenta viva por reserva» ya no la ve). Como el anticipo, también desde la cola: queda visible en cuarentena.
     const unida = await cuentaUnidaDeLaLlegada(tx, { reservationId: linkedReservationId, venueId })
-    if (unida) throw new ConflictError(textoDeCuentaUnida(unida.destino, 'cóbrala ahí'), RESERVATION_ORDER_MERGED)
+    if (unida)
+      throw new ConflictError(
+        textoDeCuentaUnida(unida.destino, { siSeCobraAhi: 'cóbrala ahí', siNo: 'no se puede cobrar aquí' }),
+        RESERVATION_ORDER_MERGED,
+      )
   }
   // 🔴 D6 · B v2 (Codex código r1 #1): el gerente del PIN de D4 aprueba sólo si sigue ACTIVO, y queda tomado hasta confirmar (como en
   // Mesas). En línea, 403; de la cola nunca se rechaza: entra como «sin aprobación» (D4 r5), sin su firma.

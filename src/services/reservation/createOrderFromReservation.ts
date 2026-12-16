@@ -1,5 +1,5 @@
 import { lockTableOrderScope } from '@/services/shared/tableOrderLock'
-import { Prisma, OrderType, OrderSource, OrderStatus } from '@prisma/client'
+import { Prisma, OrderType, OrderSource, OrderStatus, PaymentStatus } from '@prisma/client'
 import { assertVenueSalesEnabled } from '@/services/venueSalesGuard'
 import { turnoAbiertoDeLaCaja } from '@/services/shared/turnoDeCaja'
 import { cajaDeLaPeticion } from '@/services/shared/cajaDelAparato'
@@ -41,6 +41,8 @@ function anticipoAplicable(
   return aplicado.greaterThan(0) ? aplicado : null
 }
 
+type DestinoDeLaUnion = { orderNumber: string; status: OrderStatus; paymentStatus: PaymentStatus }
+
 /**
  * hz:e1c9f36f:D3 · ¿La cuenta de esta llegada se juntó con otra («Fusionar cuentas»)? La fusión la deja CANCELLED con
  * `mergedIntoOrderId` y pasa su servicio a la cuenta destino, que no trae `reservationId`. Devuelve la cuenta donde hoy se cobra (sigue
@@ -50,7 +52,7 @@ function anticipoAplicable(
 export async function cuentaUnidaDeLaLlegada(
   tx: Prisma.TransactionClient,
   { reservationId, venueId }: { reservationId: string; venueId: string },
-): Promise<{ destino: { id: string; orderNumber: string; status: OrderStatus } | null } | null> {
+): Promise<{ destino: ({ id: string } & DestinoDeLaUnion) | null } | null> {
   const unida = await tx.order.findFirst({
     where: { reservationId, venueId, status: 'CANCELLED', mergedIntoOrderId: { not: null } },
     select: { mergedIntoOrderId: true },
@@ -61,11 +63,11 @@ export async function cuentaUnidaDeLaLlegada(
   for (let salto = 0; salto < 10; salto++) {
     const fila = await tx.order.findFirst({
       where: { id, venueId },
-      select: { id: true, orderNumber: true, status: true, mergedIntoOrderId: true },
+      select: { id: true, orderNumber: true, status: true, paymentStatus: true, mergedIntoOrderId: true },
     })
     if (!fila) return { destino: null }
     if (fila.status !== 'CANCELLED' || !fila.mergedIntoOrderId)
-      return { destino: { id: fila.id, orderNumber: fila.orderNumber, status: fila.status } }
+      return { destino: { id: fila.id, orderNumber: fila.orderNumber, status: fila.status, paymentStatus: fila.paymentStatus } }
     id = fila.mergedIntoOrderId
   }
   return { destino: null }
@@ -88,12 +90,19 @@ export async function cuentaVivaDeLaLlegada(
 /** hz:e1c9f36f:D3 · Código del 409 de una venta ligada a una cita cuya cuenta ya se juntó con otra. */
 export const RESERVATION_ORDER_MERGED = 'RESERVATION_ORDER_MERGED'
 
-/** hz:e1c9f36f:D3 · El texto de «la cuenta de esta cita se juntó con otra» para quien intenta otra acción sobre la cita. */
-export function textoDeCuentaUnida(destino: { orderNumber: string; status: OrderStatus } | null, accion: string): string {
-  if (!destino) return `La cuenta de esta cita ya se juntó con otra cuenta: ${accion}.`
+/** hz:e1c9f36f:D3 · El texto de «la cuenta de esta cita se juntó con otra». `siSeCobraAhi` sólo cuando la cuenta destino sigue por
+ *  cobrar (Codex r2 #4: nunca «cóbrala ahí» con una cuenta cancelada, pagada o perdida). */
+export function textoDeCuentaUnida(
+  destino: DestinoDeLaUnion | null,
+  { siSeCobraAhi, siNo }: { siSeCobraAhi: string; siNo: string },
+): string {
+  if (!destino) return `La cuenta de esta cita ya se juntó con otra cuenta: ${siNo}.`
+  const cuenta = `la cuenta ${destino.orderNumber}`
   if (ALIVE_ORDER_EXCLUDED_STATUSES.includes(destino.status))
-    return `La cuenta de esta cita se juntó con la cuenta ${destino.orderNumber}, que ya se canceló: ${accion}.`
-  return `La cuenta de esta cita ya se juntó con la cuenta ${destino.orderNumber}, donde va su servicio: ${accion}.`
+    return `La cuenta de esta cita se juntó con ${cuenta}, que ya se canceló: ${siNo}.`
+  if (destino.paymentStatus === 'PAID' || destino.status === 'COMPLETED')
+    return `La cuenta de esta cita se juntó con ${cuenta}, que ya se pagó: ${siNo}.`
+  return `La cuenta de esta cita ya se juntó con ${cuenta}, donde va su servicio: ${siSeCobraAhi}.`
 }
 
 /**

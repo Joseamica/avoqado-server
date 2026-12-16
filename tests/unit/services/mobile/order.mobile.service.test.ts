@@ -211,7 +211,13 @@ describe('order.mobile.service', () => {
       if (args?.where?.reservationId === 'res-1' && args?.where?.mergedIntoOrderId)
         return Promise.resolve({ mergedIntoOrderId: 'ord-bebida' })
       if (args?.where?.id === 'ord-bebida')
-        return Promise.resolve({ id: 'ord-bebida', orderNumber: 'ORD-7', status: 'CONFIRMED', mergedIntoOrderId: null })
+        return Promise.resolve({
+          id: 'ord-bebida',
+          orderNumber: 'ORD-7',
+          status: 'CONFIRMED',
+          paymentStatus: 'PENDING',
+          mergedIntoOrderId: null,
+        })
       return Promise.resolve(null)
     }) as any)
 

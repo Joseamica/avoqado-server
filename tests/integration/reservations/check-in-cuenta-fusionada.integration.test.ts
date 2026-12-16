@@ -215,7 +215,18 @@ describe('hz:e1c9f36f:D3 — la cita cuya cuenta se juntó con otra no se cobra 
     await mergeOrders(venueId!, bebida.id, primera.orderId!)
     await prisma.order.update({ where: { id: bebida.id }, data: { status: 'CANCELLED' } })
 
-    await expect(deshacer(r.id)).rejects.toThrow(/que ya se canceló/)
+    await expect(deshacer(r.id)).rejects.toThrow(/que ya se canceló: no se puede deshacer la llegada/)
+    // Codex r2 #4: la venta del POS tampoco dice «cóbrala ahí» con la cuenta destino cancelada.
+    await expect(
+      createOrderWithItems(venueId!, {
+        staffId: staffId!,
+        source: 'AVOQADO_ANDROID',
+        orderType: 'TAKEOUT',
+        items: [{ productId: corteId!, quantity: 1 }],
+        externalId: randomUUID(),
+        reservationId: r.id,
+      } as any),
+    ).rejects.toThrow(/que ya se canceló: no se puede cobrar aquí\./)
     const repetida = await llegada(r.id)
     expect(repetida.orderId).toBeNull()
     expect(await cuentasVivasConLaCita(r.id, [bebida.id])).toEqual([])

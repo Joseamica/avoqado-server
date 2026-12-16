@@ -602,9 +602,13 @@ export async function undoCheckIn(
   // llegada», y la llegada siguiente abría otra cuenta: la misma cita cobrada dos veces.
   const unida = await cuentaUnidaDeLaLlegada(tx, { reservationId: cmd.reservationId, venueId: cmd.venueId })
   if (unida) {
-    throw new ConflictError(textoDeCuentaUnida(unida.destino, 'no se puede deshacer la llegada'), CHECK_IN_UNDO_NOT_APPLICABLE, {
-      orderId: unida.destino?.id ?? null,
-    })
+    throw new ConflictError(
+      textoDeCuentaUnida(unida.destino, { siSeCobraAhi: 'no se puede deshacer la llegada', siNo: 'no se puede deshacer la llegada' }),
+      CHECK_IN_UNDO_NOT_APPLICABLE,
+      {
+        orderId: unida.destino?.id ?? null,
+      },
+    )
   }
 
   // El estado previo sale de la bitácora: la última entrada ANTES del CHECKED_IN.
