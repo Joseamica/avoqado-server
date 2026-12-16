@@ -282,6 +282,8 @@ export interface ExistingRefundedItem {
   orderItemId: string
   quantity: number
   amountCents: number
+  /** Alguna devolución guardada trae una fracción de pieza. Se marca por devolución: 0.1 + 0.05 + 0.05 + 0.8 suman 1 exacto. */
+  traeFraccion?: true
 }
 
 interface RefundedItemSnapshot {
@@ -360,6 +362,7 @@ export function collectExistingRefundedItems(
       const current = byOrderItemId.get(orderItemId) || { orderItemId, quantity: 0, amountCents: 0 }
       current.quantity += quantity
       current.amountCents += amountCents
+      if (!Number.isInteger(quantity)) current.traeFraccion = true
       byOrderItemId.set(orderItemId, current)
     }
   }
@@ -1481,13 +1484,14 @@ export async function issueRefund(input: IssueRefundInput): Promise<IssueRefundR
             const refundQty = req.quantity ?? orderItem.quantity
             const yaEnLaOrden = devueltoEnLaOrden.get(orderItem.id)
             const alreadyRefundedQty = yaEnLaOrden?.quantity ?? 0
-            const devueltoEnEsteCobro = refundedItemsByOrderItemId.get(orderItem.id)?.quantity ?? 0
+            const enEsteCobro = refundedItemsByOrderItemId.get(orderItem.id)
 
+            if (refundQty <= 0) {
+              throw new BadRequestError(`Invalid refund quantity ${refundQty} for item ${orderItem.id}`)
+            }
             // D6 (hz:b315a89d:D6): piezas completas, porque `OrderItem.quantity` es entera. Con 0.5 se devolvía media pieza y quedaba media por
-            // devolver. Un artículo que ya traía una fracción guardada se devuelve como siempre: por importe volvería a deberse (D19). Se mira
-            // en la cuenta y en este cobro: el panel sólo ve las de su cobro, y dos medias de cobros distintos suman una pieza entera.
-            const traeFraccion = !Number.isInteger(alreadyRefundedQty) || !Number.isInteger(devueltoEnEsteCobro)
-            if (!(refundQty > 0 && (Number.isSafeInteger(refundQty) || traeFraccion))) {
+            // devolver. Un artículo que ya traía una fracción guardada se devuelve como siempre: por importe volvería a deberse (D19).
+            if (!Number.isSafeInteger(refundQty) && !yaEnLaOrden?.traeFraccion && !enEsteCobro?.traeFraccion) {
               throw new BadRequestError('Los productos se devuelven por piezas completas. Para devolver sólo una parte, hazlo por importe.')
             }
             if (refundQty > orderItem.quantity) {
@@ -1496,7 +1500,7 @@ export async function issueRefund(input: IssueRefundInput): Promise<IssueRefundR
             assertPromotionLineFullQuantity(orderItem as any, refundQty)
             if (alreadyRefundedQty + refundQty > orderItem.quantity) {
               // Ronda 1 (I1): si lo que falta lo devolvió OTRO cobro de la misma cuenta, se dice así.
-              if (alreadyRefundedQty > devueltoEnEsteCobro) {
+              if (alreadyRefundedQty > (enEsteCobro?.quantity ?? 0)) {
                 const nombre = orderItem.productName ? ` («${orderItem.productName}»)` : ''
                 const quedan = Math.max(0, orderItem.quantity - alreadyRefundedQty)
                 throw new BadRequestError(

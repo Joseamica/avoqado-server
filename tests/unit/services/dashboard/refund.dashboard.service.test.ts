@@ -1979,7 +1979,7 @@ describe('refund.dashboard.service', () => {
     })
 
     // D6 (hz:b315a89d:D6): `OrderItem.quantity` es entera; media pieza dejaba media por devolver y comisiones e inventario a medias.
-    it.each([0.5, 1.5, 0, -1, Number.POSITIVE_INFINITY, Number.NaN, '1'])(
+    it.each([0.5, 1.5, Number.POSITIVE_INFINITY, Number.NaN, '1'])(
       'D6 · rechaza devolver quantity=%p de 2 piezas: se devuelven piezas completas',
       async quantity => {
         prismaMock.$queryRaw.mockResolvedValueOnce([cobro(200)]).mockResolvedValueOnce([])
@@ -2039,6 +2039,29 @@ describe('refund.dashboard.service', () => {
       venta([linea('A', { quantity: 3, unitPrice: new Decimal(10), total: new Decimal(30) })], 0)
 
       expect((await reembolsar([{ orderItemId: 'A', quantity: 1.5 }])).amount).toBe(15)
+    })
+
+    it('D6 · Codex r3 #1: cuatro fracciones de antes suman 1 exacto; el panel manda 0.9999… junto con otro artículo y salen los dos', async () => {
+      const deAntes = [conFraccion('r1', 0.1, 100), conFraccion('r2', 0.05, 50), conFraccion('r3', 0.05, 50), conFraccion('r4', 0.8, 800)]
+      prismaMock.$queryRaw.mockResolvedValueOnce([cobro(120)]).mockResolvedValueOnce(deAntes)
+      venta(
+        [
+          linea('A', { quantity: 2, unitPrice: new Decimal(10), total: new Decimal(20) }),
+          linea('B', { unitPrice: new Decimal(100), total: new Decimal(100) }),
+        ],
+        0,
+      )
+
+      const items = [{ orderItemId: 'A', quantity: 0.9999999999999998 }, { orderItemId: 'B' }]
+      expect((await reembolsar(items)).amount).toBe(110)
+    })
+
+    it.each([0, -1])('D6 · Codex r3 #2: quantity=%p se sigue rechazando con el aviso de siempre', async quantity => {
+      prismaMock.$queryRaw.mockResolvedValueOnce([cobro(200)]).mockResolvedValueOnce([conFraccion('r1', 0.5, 5000)])
+      venta([linea('A', { quantity: 2, total: new Decimal(200) })], 0)
+
+      await expect(reembolsar([{ orderItemId: 'A', quantity }])).rejects.toThrow(`Invalid refund quantity ${quantity} for item A`)
+      expect(prismaMock.payment.create).not.toHaveBeenCalled()
     })
 
     it('D6 · quantity null (el POS ANDROID manda la llave vacía) sigue siendo la línea completa', async () => {
