@@ -604,12 +604,12 @@
         "quote": "En *Inventario*, abre *Conteos* y toca *Contar existencia*."
       },
       {
-        "text": "En *Tipo de conteo*, elige *Conteo completo* o *Conteo cíclico*; en el cíclico, toca *Agregar productos o insumos* (antes *Agregar artículos*) y elige cuáles.",
-        "quote": "En *Tipo de conteo*, elige *Conteo completo* o *Conteo cíclico*; en el cíclico, toca *Agregar productos o insumos* (antes *Agregar artículos*) y elige cuáles."
+        "text": "En *Tipo de conteo*, elige *Conteo completo* o *Conteo cíclico*; en el cíclico, toca *Agregar artículos* y elige cuáles.",
+        "quote": "En *Tipo de conteo*, elige *Conteo completo* o *Conteo cíclico*; en el cíclico, toca *Agregar artículos* y elige cuáles."
       },
       {
-        "text": "Escribe cuánto hay de cada producto y toca *Siguiente* (antes *Siguiente artículo*); en el último, toca *Revisar conteo*.",
-        "quote": "Escribe cuánto hay de cada producto y toca *Siguiente* (antes *Siguiente artículo*); en el último, toca *Revisar conteo*."
+        "text": "Escribe cuánto hay de cada artículo y toca *Siguiente artículo*; en el último, toca *Revisar conteo*.",
+        "quote": "Escribe cuánto hay de cada artículo y toca *Siguiente artículo*; en el último, toca *Revisar conteo*."
       },
       {
         "text": "Revisa *Esperado*, *Contado* y *Diferencia*; si quieres, toca *Agregar nota*.",

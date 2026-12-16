@@ -1,8 +1,8 @@
 {
   "pagina": "android/mesas/abrir-mesa-y-ordenar",
   "sourceRepo": "avoqado-android",
-  "sourceRef": "276b0b523210fe37c2e6826390cc6693dc5b0cb4",
-  "version": "rama fix/a08efaeb-d7-ticket-producto (sin publicar): textos de la fase 3c de «un mismo nombre» (hz:a08efaeb:D7)",
+  "sourceRef": "843c15ae06bf68dd0d9c755525a9971e701052b7",
+  "version": "2.25.42",
   "pasos": [
     {
       "paso": 1,
@@ -13,79 +13,79 @@
     {
       "paso": 1,
       "archivo": "app/src/main/java/com/avoqado/pos/tables/presentation/TablesScreen.kt",
-      "linea": 256,
+      "linea": 199,
       "cita": "viewModel.selectTable(t.id)"
     },
     {
       "paso": 2,
       "archivo": "app/src/main/java/com/avoqado/pos/tables/presentation/TablesScreen.kt",
-      "linea": 948,
+      "linea": 749,
       "cita": "Text(\"Comensales\", modifier = Modifier.weight(1f))"
     },
     {
       "paso": 2,
       "archivo": "app/src/main/java/com/avoqado/pos/tables/presentation/TablesScreen.kt",
-      "linea": 1394,
-      "cita": "estado !is TableActionState.Working -> \"Abrir mesa y ordenar\""
+      "linea": 755,
+      "cita": "text = if (actionState is TableActionState.Working) \"Abriendo...\" else \"Abrir mesa y ordenar\","
     },
     {
       "paso": 2,
       "archivo": "app/src/main/java/com/avoqado/pos/tables/presentation/TablesScreen.kt",
-      "linea": 966,
+      "linea": 766,
       "cita": ") { Text(\"Sin comensales\") }"
     },
     {
       "paso": 3,
       "archivo": "app/src/main/java/com/avoqado/pos/tables/presentation/TableOrderScreen.kt",
-      "linea": 469,
+      "linea": 327,
       "cita": "if (product.hasModifiers) selectedProduct = product else viewModel.addProduct(product)"
     },
     {
       "paso": 3,
       "archivo": "app/src/main/java/com/avoqado/pos/tables/presentation/TableOrderScreen.kt",
-      "linea": 983,
+      "linea": 759,
       "cita": "ProductDetailPanel("
     },
     {
       "paso": 3,
       "archivo": "app/src/main/java/com/avoqado/pos/pos/presentation/product/ProductDetailPanel.kt",
-      "linea": 725,
+      "linea": 581,
       "cita": "text = \"Agregar al carrito\","
     },
     {
       "paso": 4,
       "archivo": "app/src/main/java/com/avoqado/pos/tables/presentation/TableOrderScreen.kt",
-      "linea": 1926,
+      "linea": 1667,
       "cita": "text = if (isSending) \"Enviando...\" else \"Enviar\","
     },
     {
       "paso": 4,
       "archivo": "app/src/main/java/com/avoqado/pos/tables/presentation/TableOrderScreen.kt",
-      "linea": 779,
+      "linea": 591,
       "cita": "text = \"Ver cheque\","
     },
     {
       "paso": 4,
       "archivo": "app/src/main/java/com/avoqado/pos/tables/presentation/TableOrderViewModel.kt",
-      "linea": 1349,
+      "linea": 774,
       "cita": "fun sendRound(alTerminar: (Boolean, String) -> Unit = { _, _ -> }) {"
     },
     {
       "paso": 5,
       "archivo": "app/src/main/java/com/avoqado/pos/tables/presentation/TableOrderScreen.kt",
-      "linea": 1988,
+      "linea": 1721,
       "cita": ") { Text(\"Guardar\") }"
     },
     {
       "paso": 5,
       "archivo": "app/src/main/java/com/avoqado/pos/tables/presentation/TableOrderScreen.kt",
-      "linea": 1662,
+      "linea": 1434,
       "cita": "contentDescription = \"Volver al plano\""
     },
     {
       "paso": 6,
       "archivo": "app/src/main/java/com/avoqado/pos/tables/presentation/TablesScreen.kt",
-      "linea": 254,
+      "linea": 197,
       "cita": "viewModel.startOrdering(t, onReady = onOpenTableOrder)"
     }
   ],

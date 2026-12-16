@@ -1,8 +1,8 @@
 {
   "pagina": "android/inventario/transferencias",
   "sourceRepo": "avoqado-android",
-  "sourceRef": "276b0b523210fe37c2e6826390cc6693dc5b0cb4",
-  "version": "rama fix/a08efaeb-d7-ticket-producto (sin publicar): textos de la fase 3c de «un mismo nombre» (hz:a08efaeb:D7)",
+  "sourceRef": "b0243e9a0b15204991e59d5b6e55528a9628e128",
+  "version": "2.25.79 + rama fix/d2-fase2-android (sin publicar)",
   "pasos": [
     {
       "paso": 1,
@@ -32,7 +32,7 @@
       "paso": 3,
       "archivo": "app/src/main/java/com/avoqado/pos/inventory/presentation/transfers/CreateTransferSheet.kt",
       "linea": 160,
-      "cita": "text = \"+ Agregar producto\","
+      "cita": "text = \"+ Agregar artículo\","
     },
     {
       "paso": 3,

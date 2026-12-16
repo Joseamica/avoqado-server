@@ -10,7 +10,7 @@ featureCode: INVENTORY_TRACKING
 gateKind: FEATURE
 versionMin: 2.25.78
 sourceRepo: avoqado-android
-sourceRef: 276b0b523210fe37c2e6826390cc6693dc5b0cb4
+sourceRef: b0243e9a0b15204991e59d5b6e55528a9628e128
 keywords:
   - transferencia
   - transferir inventario
@@ -29,7 +29,7 @@ La transferencia deja el registro de qué se movió de una ubicación a otra; no
 
 1. En *Inventario*, abre *Transferencias*.
 2. Toca *Crear transferencia* y elige «Ubicación de origen» y «Ubicación de destino».
-3. Toca *+ Agregar producto* (antes *+ Agregar artículo*), marca los productos, toca *Agregar* y ajusta las cantidades.
+3. Toca *+ Agregar artículo*, marca los artículos, toca *Agregar* y ajusta las cantidades.
 4. Toca *Crear transferencia*.
 5. Abre la transferencia y toca *Enviar*; cuando llegue, ábrela otra vez y toca *Completar*.
 6. Para cancelarla, toca *Cancelar transferencia* y confirma en «¿Cancelar la transferencia?»: no se puede deshacer.

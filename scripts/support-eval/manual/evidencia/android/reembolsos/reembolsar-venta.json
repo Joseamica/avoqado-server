@@ -1,8 +1,8 @@
 {
   "pagina": "android/reembolsos/reembolsar-venta",
   "sourceRepo": "avoqado-android",
-  "sourceRef": "276b0b523210fe37c2e6826390cc6693dc5b0cb4",
-  "version": "rama fix/a08efaeb-d7-ticket-producto (sin publicar): textos de la fase 3c de «un mismo nombre» (hz:a08efaeb:D7)",
+  "sourceRef": "b0243e9a0b15204991e59d5b6e55528a9628e128",
+  "version": "2.25.79 + rama fix/d2-fase2-android (sin publicar)",
   "pasos": [
     {
       "paso": 1,
@@ -32,7 +32,7 @@
       "paso": 2,
       "archivo": "app/src/main/java/com/avoqado/pos/transactions/presentation/IssueRefundSheet.kt",
       "linea": 572,
-      "cita": "label = \"Reembolsar productos\","
+      "cita": "label = \"Reembolsar artículos\","
     },
     {
       "paso": 2,
@@ -74,7 +74,7 @@
       "paso": 3,
       "archivo": "app/src/main/java/com/avoqado/pos/transactions/presentation/IssueRefundSheet.kt",
       "linea": 1398,
-      "cita": "text = \"Marca solo los productos que sí regresaron al inventario.\","
+      "cita": "text = \"Marca solo los artículos que sí regresaron al inventario.\","
     },
     {
       "paso": 4,

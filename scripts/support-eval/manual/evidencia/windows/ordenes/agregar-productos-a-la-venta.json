@@ -1,8 +1,8 @@
 {
   "pagina": "windows/ordenes/agregar-productos-a-la-venta",
   "sourceRepo": "avoqado-android",
-  "sourceRef": "276b0b523210fe37c2e6826390cc6693dc5b0cb4",
-  "version": "rama fix/a08efaeb-d7-ticket-producto (sin publicar): textos de la fase 3c de «un mismo nombre» (hz:a08efaeb:D7)",
+  "sourceRef": "213a69c21bac6cddb6fd64338567ddc203442939",
+  "version": "2.25.41-escritorio",
   "pasos": [
     {
       "paso": 1,
@@ -13,19 +13,19 @@
     {
       "paso": 1,
       "archivo": "app/src/main/java/com/avoqado/pos/pos/presentation/checkout/CheckoutScreen.kt",
-      "linea": 125,
+      "linea": 120,
       "cita": "PRODUCTS(\"Todos los productos\"),"
     },
     {
       "paso": 1,
       "archivo": "app/src/main/java/com/avoqado/pos/pos/presentation/checkout/CheckoutScreen.kt",
-      "linea": 2950,
+      "linea": 2850,
       "cita": "else -> cartViewModel.addProduct(product)"
     },
     {
       "paso": 2,
       "archivo": "app/src/main/java/com/avoqado/pos/pos/presentation/checkout/CheckoutScreen.kt",
-      "linea": 3452,
+      "linea": 3342,
       "cita": "text = \"Buscar\","
     },
     {
@@ -43,55 +43,55 @@
     {
       "paso": 3,
       "archivo": "app/src/main/java/com/avoqado/pos/pos/presentation/checkout/CheckoutScreen.kt",
-      "linea": 3494,
+      "linea": 3384,
       "cita": "contentDescription = \"Escanear código de barras\","
     },
     {
       "paso": 3,
       "archivo": "app/src/main/java/com/avoqado/pos/pos/presentation/checkout/CheckoutScreen.kt",
-      "linea": 847,
+      "linea": 825,
       "cita": "onBarcodeScan = { showBarcodeScanner = true },"
     },
     {
       "paso": 3,
       "archivo": "app/src/main/java/com/avoqado/pos/pos/presentation/checkout/CheckoutScreen.kt",
-      "linea": 1820,
+      "linea": 1751,
       "cita": "onBarcodeScanned = manejarCodigo,"
     },
     {
       "paso": 3,
       "archivo": "desktop/pos/src/main/kotlin/com/avoqado/pos/pos/presentation/scanner/BarcodeScannerView.kt",
-      "linea": 85,
+      "linea": 89,
       "cita": "text = \"La cámara no está disponible en Windows todavía. Escribe el código o usa un lector USB.\","
     },
     {
       "paso": 3,
       "archivo": "desktop/pos/src/main/kotlin/com/avoqado/pos/pos/presentation/scanner/BarcodeScannerView.kt",
-      "linea": 51,
+      "linea": 55,
       "cita": "manualTitle: String = \"Escanea con pistola o escribe el código\","
     },
     {
       "paso": 3,
       "archivo": "desktop/pos/src/main/kotlin/com/avoqado/pos/pos/presentation/scanner/BarcodeScannerView.kt",
-      "linea": 127,
-      "cita": ".mandaAlSoltarEnter { submitCode(manualCode) },"
+      "linea": 132,
+      "cita": "val isSubmitKey = event.key == Key.Enter || event.key == Key.Tab"
     },
     {
       "paso": 3,
       "archivo": "desktop/pos/src/main/kotlin/com/avoqado/pos/pos/presentation/scanner/BarcodeScannerView.kt",
-      "linea": 53,
+      "linea": 57,
       "cita": "actionText: String = \"Consultar código\","
     },
     {
       "paso": 3,
       "archivo": "desktop/pos/src/main/kotlin/com/avoqado/pos/pos/presentation/scanner/BarcodeScannerView.kt",
-      "linea": 135,
+      "linea": 147,
       "cita": "enabled = manualCode.isNotBlank() && !hasScanned,"
     },
     {
       "paso": 4,
       "archivo": "app/src/main/java/com/avoqado/pos/pos/presentation/checkout/CheckoutScreen.kt",
-      "linea": 2949,
+      "linea": 2849,
       "cita": "product.hasModifiers -> onSelectForDetail(product)"
     },
     {
@@ -157,7 +157,7 @@
     {
       "paso": 6,
       "archivo": "app/src/main/java/com/avoqado/pos/pos/presentation/checkout/CheckoutScreen.kt",
-      "linea": 2948,
+      "linea": 2848,
       "cita": "product.soldByWeight -> onSelectForWeight(product)"
     },
     {

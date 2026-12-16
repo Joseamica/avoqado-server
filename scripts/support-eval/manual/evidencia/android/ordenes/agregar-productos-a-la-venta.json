@@ -1,8 +1,8 @@
 {
   "pagina": "android/ordenes/agregar-productos-a-la-venta",
   "sourceRepo": "avoqado-android",
-  "sourceRef": "276b0b523210fe37c2e6826390cc6693dc5b0cb4",
-  "version": "rama fix/a08efaeb-d7-ticket-producto (sin publicar): textos de la fase 3c de «un mismo nombre» (hz:a08efaeb:D7)",
+  "sourceRef": "213a69c21bac6cddb6fd64338567ddc203442939",
+  "version": "2.25.42",
   "pasos": [
     {
       "paso": 1,
@@ -13,19 +13,19 @@
     {
       "paso": 1,
       "archivo": "app/src/main/java/com/avoqado/pos/pos/presentation/checkout/CheckoutScreen.kt",
-      "linea": 125,
+      "linea": 120,
       "cita": "PRODUCTS(\"Todos los productos\"),"
     },
     {
       "paso": 1,
       "archivo": "app/src/main/java/com/avoqado/pos/pos/presentation/checkout/CheckoutScreen.kt",
-      "linea": 2950,
+      "linea": 2850,
       "cita": "else -> cartViewModel.addProduct(product)"
     },
     {
       "paso": 2,
       "archivo": "app/src/main/java/com/avoqado/pos/pos/presentation/checkout/CheckoutScreen.kt",
-      "linea": 3452,
+      "linea": 3342,
       "cita": "text = \"Buscar\","
     },
     {
@@ -43,19 +43,19 @@
     {
       "paso": 3,
       "archivo": "app/src/main/java/com/avoqado/pos/pos/presentation/checkout/CheckoutScreen.kt",
-      "linea": 3494,
+      "linea": 3384,
       "cita": "contentDescription = \"Escanear código de barras\","
     },
     {
       "paso": 3,
       "archivo": "app/src/main/java/com/avoqado/pos/pos/presentation/checkout/CheckoutScreen.kt",
-      "linea": 847,
+      "linea": 825,
       "cita": "onBarcodeScan = { showBarcodeScanner = true },"
     },
     {
       "paso": 4,
       "archivo": "app/src/main/java/com/avoqado/pos/pos/presentation/checkout/CheckoutScreen.kt",
-      "linea": 2949,
+      "linea": 2849,
       "cita": "product.hasModifiers -> onSelectForDetail(product)"
     },
     {
@@ -121,7 +121,7 @@
     {
       "paso": 6,
       "archivo": "app/src/main/java/com/avoqado/pos/pos/presentation/checkout/CheckoutScreen.kt",
-      "linea": 2948,
+      "linea": 2848,
       "cita": "product.soldByWeight -> onSelectForWeight(product)"
     },
     {

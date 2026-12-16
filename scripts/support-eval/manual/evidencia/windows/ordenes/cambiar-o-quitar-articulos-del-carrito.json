@@ -1,8 +1,8 @@
 {
   "pagina": "windows/ordenes/cambiar-o-quitar-articulos-del-carrito",
   "sourceRepo": "avoqado-android",
-  "sourceRef": "276b0b523210fe37c2e6826390cc6693dc5b0cb4",
-  "version": "rama fix/a08efaeb-d7-ticket-producto (sin publicar): textos de la fase 3c de «un mismo nombre» (hz:a08efaeb:D7)",
+  "sourceRef": "b0243e9a0b15204991e59d5b6e55528a9628e128",
+  "version": "2.25.79 + rama fix/d2-fase2-android (sin publicar)",
   "pasos": [
     {
       "paso": 1,
@@ -38,7 +38,7 @@
       "paso": 3,
       "archivo": "app/src/main/java/com/avoqado/pos/pos/presentation/checkout/CheckoutScreen.kt",
       "linea": 3333,
-      "cita": "text = \"Nota del producto\","
+      "cita": "text = \"Nota del artículo\","
     },
     {
       "paso": 3,
