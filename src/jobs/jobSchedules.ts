@@ -41,6 +41,9 @@ export const DATABASE_JOB_SCHEDULES = {
   // Reconciliador del acceso al plan: «pagó y se quedó sin plan». Cada 10 min en el segundo :05,
   // hueco libre entre el watchdog de pagos (:08) y el de expiración (:04).
   planAccessReconciliation: '5 */10 * * * *',
+  // D8 (planes libres): el vigilante que recorta al equipo que no cabe en su tope. Cada 5 min en
+  // los minutos 4, 9, 14… y el segundo :39, libre en esos minutos (sólo lo usa el job de */15, que cae en 0, 15, 30 y 45).
+  planesLibresVigilante: '39 4-59/5 * * * *',
   // Fase 3 de la unificación de caja: repone ventas en efectivo sin evento en el cajón.
   // Segundo :02, cada 5 min — hueco libre antes del watchdog de pagos (:08).
   cashDrawerReconciler: '2 */5 * * * *',
@@ -148,4 +151,7 @@ export const DATABASE_JOB_SCHEDULES = {
   // el segundo :09 sólo lo usan altasAMedias (minutos 4, 19, 34, 49) y kdsArchiveClosedDay (7, 22, 37, 52), y el minuto 41 no es
   // ninguno de ellos. Tope de 500 negocios por corrida.
   pagadaAparte: '9 41 5 * * *',
+  // Lotes con importe, F1b: cada minuto mira si ya es hora de cargar el importe de los lotes (una lectura por llave) y se detiene sola
+  // en cuanto está prendido. Segundo :33: sólo lo usa crmDailyDigest (cada 15 min, de 8 a 11, entre semana).
+  encendidoDeLotes: '33 * * * * *',
 } as const

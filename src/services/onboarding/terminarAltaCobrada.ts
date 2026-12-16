@@ -1,3 +1,4 @@
+import type { Prisma } from '@prisma/client'
 import logger from '../../config/logger'
 import prisma from '../../utils/prismaClient'
 import { logAction } from '../dashboard/activity-log.service'
@@ -19,13 +20,28 @@ import { ALTA_DEL_ASISTENTE, altaSinTerminar } from '../mobile/altaSinTerminar'
  *
  * Nunca cobra, nunca toca Stripe ni manda correos: el cobro (`activatePlan`) ya mandó los suyos.
  */
-export type ViaDelCierre = 'cobro' | 'navegador' | 'aviso-stripe' | 'barrido' | 'plan-regalado'
+export type ViaDelCierre = 'cobro' | 'navegador' | 'aviso-stripe' | 'barrido' | 'plan-regalado' | 'prueba-local'
 
 /**
  * Con un plan REGALADO por el SUPERADMIN (D1, 5-nov-2026) el plan ya está confirmado sin Stripe: cuenta el alta que no
  * llegó a cobrar (NONE), la que rechazó la tarjeta (DECLINED) o la ya cobrada. Nunca con un cobro del alta EN CURSO.
  */
 const ESTADOS_DEL_REGALO = [PLAN_ACTIVATION_STATUS.NONE, PLAN_ACTIVATION_STATUS.DECLINED, PLAN_ACTIVATION_STATUS.ACTIVE]
+/**
+ * Planes libres B5 · C1 (Codex b1b r1 #1): la prueba local sin tarjeta tiene SUS estados, no los del regalo. Un alta que no cobró (NONE)
+ * o con la tarjeta rechazada (DECLINED); `ACTIVE` sólo SIN suscripción del alta: el único ACTIVE legítimo sin cobro es el alta que
+ * `cerrarAltaEnGratis` resolvió en Gratis (la prueba de Stripe terminó sin tarjeta y la suscripción salió del alta) y cuyo cierre
+ * quedó a medias. Un ACTIVE CON suscripción es un alta ya cobrada: `PLAN_YA_PAGADO`, nunca una prueba encima.
+ */
+const ESTADOS_SIN_COBRO = [PLAN_ACTIVATION_STATUS.NONE, PLAN_ACTIVATION_STATUS.DECLINED]
+const SIN_COBRO_DEL_ALTA_WHERE = {
+  OR: [
+    { planActivationStatus: { in: [...ESTADOS_SIN_COBRO] } },
+    { planActivationStatus: PLAN_ACTIVATION_STATUS.ACTIVE, planStripeSubscriptionId: null },
+  ],
+}
+const yaCobrada = (p: { planActivationStatus: string | null; planStripeSubscriptionId?: string | null }) =>
+  p.planActivationStatus === PLAN_ACTIVATION_STATUS.ACTIVE && !!p.planStripeSubscriptionId
 /** Documentos en revisión: ese negocio lo activa el SUPERADMIN al revisarlos, no un regalo. */
 const KYC_EN_REVISION = ['PENDING_REVIEW', 'IN_REVIEW'] as const
 
@@ -33,7 +49,7 @@ type NegocioDelAlta = { id: string; slug: string; name: string; status: string }
 
 export type ResultadoDelCierre =
   | { estado: 'TERMINADA' | 'YA_TERMINADA'; venue: NegocioDelAlta }
-  | { estado: 'NADA'; motivo: 'PLAN_NO_CONFIRMADO' | 'SIN_TERMINOS' | 'SIN_NEGOCIO' | 'CIERRE_EN_CURSO' }
+  | { estado: 'NADA'; motivo: 'PLAN_NO_CONFIRMADO' | 'PLAN_YA_PAGADO' | 'SIN_TERMINOS' | 'SIN_NEGOCIO' | 'CIERRE_EN_CURSO' }
 
 export interface OpcionesDelCierre {
   via: ViaDelCierre
@@ -48,6 +64,18 @@ export interface OpcionesDelCierre {
   repararParcial?: boolean
   /** Sólo `plan-regalado`: el negocio al que se le regaló el plan. Si el alta de la organización es de otro, no se cierra. */
   venueId?: string
+  /**
+   * Planes libres B5: la PRIMERA sentencia de la transacción, antes del `FOR UPDATE` de la organización. La prueba local toma ahí el
+   * candado de obligaciones del negocio (esperando), en el mismo orden que la aceptación híbrida (R6/R12): obligaciones → organización.
+   */
+  antesDelCierre?: (tx: Prisma.TransactionClient, venueId: string) => Promise<void>
+  /**
+   * Planes libres B5: corre bajo el candado de la organización y SÓLO si este cierre marcó el progreso (el alta seguía abierta), antes
+   * de activar el negocio y la organización. La prueba local escribe ahí su PRUEBA; si lanza, no se cierra nada. Sin otros candados.
+   */
+  dentroDelCierre?: (tx: Prisma.TransactionClient, venueId: string) => Promise<void>
+  /** F1: el `timeout` de la transacción cuando `antesDelCierre` espera un candado. Sin él, la transacción se abre como siempre. */
+  timeoutMs?: number
 }
 
 async function leerAlta(organizationId: string) {
@@ -65,6 +93,7 @@ async function leerAlta(organizationId: string) {
     completedAt: Date | null
     termsAcceptedAt: Date | null
     planActivationStatus: string | null
+    planStripeSubscriptionId?: string | null
     v2SetupData: unknown
   }
   const terminada = !!p.completedAt && !!organizacion?.onboardingCompletedAt && !!venue && venue.status !== 'ONBOARDING'
@@ -75,9 +104,15 @@ export async function terminarAltaCobrada(organizationId: string, opciones: Opci
   const { datos, p, venue, terminada } = await leerAlta(organizationId)
 
   const regalo = opciones.via === 'plan-regalado'
-  const confirmado = regalo
-    ? (ESTADOS_DEL_REGALO as readonly string[]).includes(String(p.planActivationStatus))
-    : p.planActivationStatus === PLAN_ACTIVATION_STATUS.ACTIVE
+  const pruebaLocal = opciones.via === 'prueba-local'
+  const sinCobro = regalo || pruebaLocal
+  if (pruebaLocal && yaCobrada(p)) return { estado: 'NADA', motivo: 'PLAN_YA_PAGADO' }
+  const confirmado = pruebaLocal
+    ? (ESTADOS_SIN_COBRO as readonly string[]).includes(String(p.planActivationStatus)) ||
+      p.planActivationStatus === PLAN_ACTIVATION_STATUS.ACTIVE
+    : regalo
+      ? (ESTADOS_DEL_REGALO as readonly string[]).includes(String(p.planActivationStatus))
+      : p.planActivationStatus === PLAN_ACTIVATION_STATUS.ACTIVE
   if (!confirmado) return { estado: 'NADA', motivo: 'PLAN_NO_CONFIRMADO' }
   if (!p.termsAcceptedAt) return { estado: 'NADA', motivo: 'SIN_TERMINOS' }
   if (!venue || (regalo && venue.id !== opciones.venueId)) return { estado: 'NADA', motivo: 'SIN_NEGOCIO' }
@@ -106,21 +141,25 @@ export async function terminarAltaCobrada(organizationId: string, opciones: Opci
 
   const plan = onboardingProgressService.parseV2Plan(p.v2SetupData)
   const ahora = new Date()
-  const cerrada = await prisma.$transaction(async tx => {
+  const cierre = async (tx: Prisma.TransactionClient) => {
+    if (opciones.antesDelCierre) await opciones.antesDelCierre(tx, venue.id)
     await tx.$queryRaw`SELECT id FROM "Organization" WHERE id = ${organizationId} FOR UPDATE`
-    // Con un regalo, la compra del alta que eligió y no pagó no cuenta (el plan es el regalado); una compra PENDIENTE sí frena.
-    await assertHybridOnboardingPurchase(organizationId, regalo ? undefined : plan?.hybridPurchaseId, tx)
+    // Con un regalo o la prueba local, la compra del alta que eligió y no pagó no cuenta; una compra PENDIENTE sí frena.
+    await assertHybridOnboardingPurchase(organizationId, sinCobro ? undefined : plan?.hybridPurchaseId, tx)
     const marca = await tx.onboardingProgress.updateMany({
       where: parcial
         ? { organizationId, completedAt: { not: null }, planActivationStatus: PLAN_ACTIVATION_STATUS.ACTIVE }
         : {
             organizationId,
             completedAt: null,
-            planActivationStatus: regalo ? { in: [...ESTADOS_DEL_REGALO] } : PLAN_ACTIVATION_STATUS.ACTIVE,
+            ...(pruebaLocal
+              ? SIN_COBRO_DEL_ALTA_WHERE
+              : { planActivationStatus: regalo ? { in: [...ESTADOS_DEL_REGALO] } : PLAN_ACTIVATION_STATUS.ACTIVE }),
           },
       data: parcial ? { currentStep: 7 } : { completedAt: ahora, currentStep: 7 },
     })
     if (marca.count === 0) return false
+    if (opciones.dentroDelCierre) await opciones.dentroDelCierre(tx, venue.id)
     // Sólo ONBOARDING → ACTIVE: un negocio suspendido o en revisión no se reactiva por terminar el alta.
     // 🔴 Con un regalo, también sin documentos en revisión EN ESTA MISMA ESCRITURA (Codex D1 r2): unos documentos enviados
     // entre la lectura y aquí lo dejarían activo. Si ya no se cumple, se deshace TODO el cierre (ninguna marca queda).
@@ -132,14 +171,18 @@ export async function terminarAltaCobrada(organizationId: string, opciones: Opci
     if (Object.keys(datosDelNegocio).length > 0) await tx.venue.update({ where: { id: venue.id }, data: datosDelNegocio })
     await tx.organization.updateMany({ where: { id: organizationId, onboardingCompletedAt: null }, data: { onboardingCompletedAt: ahora } })
     return true
-  })
+  }
+  const cerrada = opciones.timeoutMs
+    ? await prisma.$transaction(cierre, { timeout: opciones.timeoutMs })
+    : await prisma.$transaction(cierre)
 
   if (!cerrada) {
     // Otro cierre (el botón, el aviso o el barrido) ganó el candado: se contesta lo que dejó.
     const despues = await leerAlta(organizationId)
-    return despues.terminada && despues.venue
-      ? { estado: 'YA_TERMINADA', venue: despues.venue }
-      : { estado: 'NADA', motivo: 'CIERRE_EN_CURSO' }
+    if (despues.terminada && despues.venue) return { estado: 'YA_TERMINADA', venue: despues.venue }
+    // C1: el cobro del alta ganó a la prueba local: la respuesta es «ya está pagado», no «en curso».
+    if (pruebaLocal && yaCobrada(despues.p)) return { estado: 'NADA', motivo: 'PLAN_YA_PAGADO' }
+    return { estado: 'NADA', motivo: 'CIERRE_EN_CURSO' }
   }
 
   void logAction({

@@ -8,7 +8,7 @@ requiredPermissions:
   - payments:read
 money: true
 sourceRepo: avoqado-android
-sourceRef: b0243e9a0b15204991e59d5b6e55528a9628e128
+sourceRef: 85d6f0d3adac744d6a00dd8a001fa5f3a82e7fab
 deviceTested: 2026-11-18
 keywords:
   - faltante
@@ -39,6 +39,7 @@ keywords:
 - Si al cerrar se dejó fondo para mañana, el *Conteo real* es todo lo que había antes de retirar, y debajo salen *Fondo para mañana* y *Retiro calculado*.
 - Si aparece «¿Contaste lo que quedó dentro del cajón?» al cerrar, lo escrito es igual a lo que se acaba de retirar o al efectivo cobrado en esa caja: con *Volver a contar* se corrige antes de cerrar.
 - Si al cerrar con *Dejar fondo para mañana* dice «Escribiste $…, que es justo el fondo.», se escribió sólo el fondo: cuenta todo el cajón, también la venta del día, y el POS dice cuánto retirar.
+- Si en el panel está prendido *Corte que cuadra con el banco*, los cobros salen separados en *Lo deposita Avoqado* y *Otras formas de pago* (desde la versión 2.25.81); eso no cambia el *Efectivo esperado* ni el faltante.
 
 ## Sin internet
 

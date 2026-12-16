@@ -273,6 +273,34 @@ describe('cleanDemoData (trial→real conversion)', () => {
       expect(prismaMock.order.deleteMany).not.toHaveBeenCalled()
     })
 
+    // D8 (parada 5 «A»): la conversión con prueba revisa Stripe ANTES y escribe la prueba AL FINAL de la misma transacción.
+    it('🔴 los ganchos de la conversión con prueba: antes (primera sentencia) y al terminar; con NOT_DEMO, sólo el de antes', async () => {
+      const llamadas: string[] = []
+      const ganchos = {
+        antesDeLimpiar: jest.fn(async () => void llamadas.push('antes')),
+        alTerminar: jest.fn(async () => void llamadas.push('al terminar')),
+      }
+      prismaMock.payment.deleteMany.mockImplementation((async () => (llamadas.push('borra'), { count: 0 })) as never)
+      await cleanDemoData(VENUE_ID, 'staff-1', ganchos)
+      expect(llamadas[0]).toBe('antes')
+      expect(llamadas.at(-1)).toBe('al terminar')
+      expect(llamadas).toContain('borra')
+
+      llamadas.length = 0
+      estadoDelNegocio = 'PENDING_ACTIVATION'
+      await cleanDemoData(VENUE_ID, 'staff-1', ganchos)
+      expect(llamadas).toEqual(['antes'])
+    })
+
+    it('con tarjetas de regalo vendidas no borra nada, pero la prueba sí se escribe (la conversión sigue)', async () => {
+      prismaMock.giftCard.findFirst.mockResolvedValue({ id: 'cgift' } as never)
+      const alTerminar = jest.fn(async () => undefined)
+      const r = await cleanDemoData(VENUE_ID, 'staff-1', { alTerminar })
+      expect(r.skippedReason).toBe('GIFT_CARDS')
+      expect(alTerminar).toHaveBeenCalledTimes(1)
+      prismaMock.giftCard.findFirst.mockResolvedValue(null)
+    })
+
     it('regresión · en TRIAL limpia como hoy, sin skippedReason', async () => {
       const r = await cleanDemoData(VENUE_ID)
 

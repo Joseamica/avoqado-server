@@ -1,19 +1,17 @@
 /**
  * «Lotes con importe» (hz:77bc0e80:D41), F1, T9b (E24) — las semillas y los demos que crean lotes, contra PostgreSQL real.
  *
- * Cada semilla decide por la MARCA de la base (`ValuationSwitch.loadedAt` de la fila `lotes`), leída dentro de su propia transacción
- * con el candado compartido de la carga; nunca por el interruptor en memoria del servidor:
- *  - sin marca, escribe EXACTAMENTE lo de hoy: lotes sin importe y movimientos con el costo sin redondear;
- *  - con marca, cada lote guarda su importe en centavos y el movimiento que es TODA su entrada lleva ese mismo importe (I1).
+ * Cada semilla lee el modo en la base al empezar su propia transacción (`sembrarLoteEnSuTransaccion`):
+ *  - sin carga, escribe EXACTAMENTE lo de hoy: lotes sin importe y movimientos con el costo sin redondear;
+ *  - con carga, cada lote guarda su importe en centavos y el movimiento que es TODA su entrada lleva ese mismo importe (I1);
+ *  - mientras la carga corre, ESPERA y siembra ya con el modo nuevo.
  *
  * Qué corre entero y qué no:
  *  - `seedDemoVenue` (el alta de prueba) y `sembrarNegociosDemo` (los negocios demo por giro): corren enteros.
  *  - `prisma/seed.ts` y el script de la semilla de demo NO corren enteros: el primero vacía y vuelve a sembrar toda la base al
  *    importarse, y el segundo ya se detiene antes de llegar a los lotes (`saveVenueFeatures` está retirada, 410). Se prueba la pieza que
- *    crea sus lotes: la misma función y los mismos datos que usa cada uno (`sembrarLote`, con la forma exacta de sus lotes y
- *    movimientos), y una prueba de arquitectura vigila que sigan usándola.
- *  - Candado: una semilla de verdad ESPERA mientras otra transacción tiene el candado exclusivo (la carga) y, al soltarse, lee la
- *    marca que esa carga escribió; dos semillas compartidas no se estorban.
+ *    crea sus lotes: la misma función y los mismos datos que usa cada uno (con la forma exacta de sus lotes y movimientos), y una prueba
+ *    de arquitectura vigila que sigan usándola.
  */
 import { BatchStatus, Prisma, RawMaterialMovementType, Unit, VenueStatus } from '@prisma/client'
 
@@ -23,33 +21,20 @@ import { deleteVenueDataTx } from '@/services/cleanup/liveDemoCleanup.service'
 import { seedDemoVenue } from '@/services/onboarding/demoSeed.service'
 import { sembrarNegociosDemo } from '@/services/demo/negociosDemo.service'
 import { centavos, importeInicial } from '@/services/inventory/importeDelLote'
-import { sembrarLote, type LoteDeSemilla, type MovimientoDeSemilla } from '@/services/inventory/loteDeSemilla'
-import { LLAVE_DE_LA_CARGA, leerMarcaConCandadoCompartido, tomarCandadoExclusivoDeLaCarga } from '@/services/inventory/candadoDeLaCarga'
+import { sembrarLoteEnSuTransaccion, type LoteDeSemilla, type MovimientoDeSemilla } from '@/services/inventory/loteDeSemilla'
+import { alguienEspera, cerrarComoLaCarga, compuerta, hasta, ponerModoDeLotes } from '@tests/__helpers__/modoDeLotes'
 
 jest.setTimeout(180_000)
 
 const N = (v: Prisma.Decimal.Value) => new Prisma.Decimal(v)
 const txt = (v: Prisma.Decimal | null | undefined) => (v == null ? null : N(v).toFixed())
-const esperar = (ms: number) => new Promise<void>(r => setTimeout(r, ms))
-
-/** Una promesa que se resuelve desde afuera (para sostener una transacción abierta). */
-function compuerta() {
-  let abrir!: () => void
-  const promesa = new Promise<void>(r => (abrir = r))
-  return { promesa, abrir }
-}
-
 describe('lotes con importe · semillas y demos (T9b, E24)', () => {
   let orgId: string
   const venues: string[] = []
   let n = 0
   const tag = () => `${Date.now()}-${++n}`
 
-  /** La marca de la carga, escrita como la escribirá T11: con el reloj de la base, y nula para apagarla. */
-  const marcar = (puesta: boolean) =>
-    puesta
-      ? prisma.$executeRaw`UPDATE "ValuationSwitch" SET "loadedAt" = clock_timestamp() WHERE id = 'lotes'`
-      : prisma.$executeRaw`UPDATE "ValuationSwitch" SET "loadedAt" = NULL WHERE id = 'lotes'`
+  const marcar = (puesta: boolean) => ponerModoDeLotes(puesta ? new Date() : null)
 
   beforeAll(async () => {
     process.env.NEGOCIOS_DEMO_PASSWORD = 'demo-prueba-1234'
@@ -210,14 +195,10 @@ describe('lotes con importe · semillas y demos (T9b, E24)', () => {
     movimiento: Omit<MovimientoDeSemilla, 'venueId' | 'rawMaterialId'>
   }
 
-  /** La misma transacción que abre cada semilla: candado compartido, marca, y el lote con su movimiento. */
   const sembrarComoLasSemillas = (venueId: string, rawMaterialId: string, datos: DatosDeSemilla) =>
-    prisma.$transaction(async tx => {
-      const prendido = (await leerMarcaConCandadoCompartido(tx)) !== null
-      return sembrarLote(tx, prendido, {
-        lote: { ...datos.lote, venueId, rawMaterialId },
-        movimiento: { ...datos.movimiento, venueId, rawMaterialId },
-      })
+    sembrarLoteEnSuTransaccion(prisma, {
+      lote: { ...datos.lote, venueId, rawMaterialId },
+      movimiento: { ...datos.movimiento, venueId, rawMaterialId },
     })
 
   async function insumoDeDemo(venueId: string, costo: string, saldo: string) {
@@ -378,114 +359,31 @@ describe('lotes con importe · semillas y demos (T9b, E24)', () => {
     })
   })
 
-  // ── el candado de la carga, con dos transacciones reales ─────────────────
-
-  describe('candado de la carga', () => {
-    /** Cuántas transacciones esperan el candado de la carga (compartido o exclusivo) ahora mismo. */
-    const esperando = async () =>
-      (
-        await prisma.$queryRaw<{ n: number }[]>`
-          SELECT count(*)::int AS n FROM pg_locks
-          WHERE locktype = 'advisory' AND NOT granted
-            AND ((classid::bigint << 32) | objid::bigint) = hashtextextended(${LLAVE_DE_LA_CARGA}::text, 0)`
-      )[0].n
-
-    async function hasta(condicion: () => Promise<boolean>, ms = 30_000) {
-      const limite = Date.now() + ms
-      while (Date.now() < limite) {
-        if (await condicion()) return true
-        await esperar(100)
-      }
-      return false
+  it('🔴 una semilla de verdad ESPERA mientras la carga corre, y sus lotes nacen con importe', async () => {
+    const venueId = await venueDeDemo()
+    const suelta = compuerta()
+    const cargaTomada = compuerta()
+    const carga = prisma.$transaction(
+      async tx => {
+        await cerrarComoLaCarga(tx)
+        cargaTomada.abrir()
+        await suelta.promesa
+        await tx.$executeRaw`UPDATE "ValuationSwitch" SET "loadedAt" = clock_timestamp() WHERE id = 'lotes'`
+      },
+      { timeout: 120_000 },
+    )
+    await cargaTomada.promesa
+    const semilla = seedDemoVenue(venueId)
+    try {
+      expect(await hasta(alguienEspera, 30_000)).toBe(true)
+      expect(await prisma.stockBatch.count({ where: { venueId } })).toBe(0)
+    } finally {
+      suelta.abrir()
     }
+    await carga
+    await semilla
 
-    it('una semilla de verdad ESPERA mientras la carga tiene el candado exclusivo, y al soltarse lee la marca que escribió', async () => {
-      const venueId = await venueDeDemo()
-      const suelta = compuerta()
-      const cargaTomada = compuerta()
-      // La carga (T11): candado exclusivo, marca escrita al final, y confirma al soltarse.
-      const carga = prisma.$transaction(
-        async tx => {
-          await tomarCandadoExclusivoDeLaCarga(tx)
-          cargaTomada.abrir()
-          await suelta.promesa
-          await tx.$executeRaw`UPDATE "ValuationSwitch" SET "loadedAt" = clock_timestamp() WHERE id = 'lotes'`
-        },
-        { timeout: 120_000 },
-      )
-      await cargaTomada.promesa
-
-      let termino = false
-      const semilla = seedDemoVenue(venueId).then(() => {
-        termino = true
-      })
-
-      try {
-        // La semilla llega a su primer lote y se queda esperando el candado: ningún lote escrito y la semilla sin terminar.
-        expect(await hasta(async () => (await esperando()) > 0)).toBe(true)
-        await esperar(500)
-        expect(termino).toBe(false)
-        expect(await prisma.stockBatch.count({ where: { venueId } })).toBe(0)
-      } finally {
-        // Si algo de arriba falla, la carga se suelta igual: una transacción abierta trabaría las demás pruebas.
-        suelta.abrir()
-      }
-      await carga
-      await semilla
-
-      // Esperó, y vio la marca puesta: sus lotes nacieron con importe, no como si la carga no hubiera pasado.
-      const { lotes, movimientos } = await lotesDe(venueId)
-      verificarEnterosDeLaSemilla(lotes, movimientos, true)
-    })
-
-    it('dos semillas compartidas no se estorban: las dos están dentro con el candado a la vez', async () => {
-      const dentro = [compuerta(), compuerta()]
-      const toma = (propio: number, otro: number) =>
-        prisma.$transaction(async tx => {
-          await leerMarcaConCandadoCompartido(tx)
-          dentro[propio].abrir()
-          // Si el candado compartido bloqueara a la otra, la otra nunca entraría y esto vencería.
-          const entro = await Promise.race([dentro[otro].promesa.then(() => true), esperar(10_000).then(() => false)])
-          return entro
-        })
-
-      const [a, b] = await Promise.all([toma(0, 1), toma(1, 0)])
-
-      expect(a).toBe(true)
-      expect(b).toBe(true)
-    })
-
-    it('la carga exclusiva espera a una semilla en curso (no se cuela entre su lectura y sus escrituras)', async () => {
-      const semillaDentro = compuerta()
-      const suelta = compuerta()
-      const semilla = prisma.$transaction(
-        async tx => {
-          await leerMarcaConCandadoCompartido(tx)
-          semillaDentro.abrir()
-          await suelta.promesa
-        },
-        { timeout: 60_000 },
-      )
-      await semillaDentro.promesa
-
-      let cargo = false
-      const carga = prisma
-        .$transaction(async tx => {
-          await tomarCandadoExclusivoDeLaCarga(tx)
-          cargo = true
-        })
-        .then(() => undefined)
-
-      try {
-        expect(await hasta(async () => (await esperando()) > 0)).toBe(true)
-        await esperar(300)
-        expect(cargo).toBe(false)
-      } finally {
-        suelta.abrir()
-      }
-      await semilla
-      await carga
-      expect(cargo).toBe(true)
-    })
+    const { lotes, movimientos } = await lotesDe(venueId)
+    verificarEnterosDeLaSemilla(lotes, movimientos, true)
   })
 })

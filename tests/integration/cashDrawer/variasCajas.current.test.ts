@@ -800,6 +800,27 @@ describe('varias cajas · «Cierre del día» por caja (SQL real)', () => {
     expect(p2.get(s.id)!.llegoDespues).toHaveLength(1)
   })
 
+  // hz:80ad6cb1:D1 (Codex r8 #4): prendido, las tres partes salen de UNA sentencia con la SQL real (la unitaria sólo ve el texto).
+  it('🔴 corte que cuadra: la foto en tres partes sale de una sola consulta y cuadra con «Métodos de pago»', async () => {
+    const n = await negocio()
+    const s = await n.sesion(null, hace(300), 100)
+    await n.anotar(s.id, await n.cobro(50, hace(100), null))
+    await n.cobro(200, hace(90), null, { method: 'CREDIT_CARD' })
+
+    // Por su camino real: el switch de la sucursal (el único que decide el formato de la foto).
+    await prisma.venueSettings.update({ where: { venueId: n.venueId }, data: { corteQueCuadraEnabled: true } })
+    const foto = await calcularFotoDelDesglose(prisma, n.venueId, s.id, new Date())
+    expect(foto!.metodos).toEqual(
+      expect.arrayContaining([
+        { method: 'CASH', destino: 'GAVETA', total: 50, tips: 0 },
+        { method: 'CREDIT_CARD', destino: 'OTRO', total: 200, tips: 0 },
+      ]),
+    )
+    expect(foto!.porOrigen).toEqual(expect.arrayContaining([expect.objectContaining({ seccion: 'EFECTIVO', method: 'CASH', total: 50 })]))
+    const suma = (xs: { method: string; total: number }[], m: string) => xs.filter(x => x.method === m).reduce((a, x) => a + x.total, 0)
+    for (const m of ['CASH', 'CREDIT_CARD']) expect(suma(foto!.porOrigen!, m)).toBe(suma(foto!.metodos, m))
+  })
+
   // Codex v12 r1 #5 (no se arregla: muy raro): un QR que se confirma después de la firma no entra a la foto de la SIGUIENTE gaveta.
   it('#5: un QR de la ventana de la gaveta anterior, confirmado tarde, no entra al corte siguiente', async () => {
     const n = await negocio()

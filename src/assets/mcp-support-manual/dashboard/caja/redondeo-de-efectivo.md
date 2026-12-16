@@ -8,7 +8,7 @@ requiredPermissions:
   - venues:update
 money: true
 sourceRepo: avoqado-web-dashboard
-sourceRef: fc7ad7c84b91b22b4549d21a4786d3f3be045c83
+sourceRef: c1496d157bb199a6654ccdcac3b2dbaafdb1d005
 browserTested: 2026-11-28
 keywords:
   - redondeo
@@ -30,7 +30,7 @@ El redondeo sólo cambia lo que se cobra **en efectivo** en el POS (Android y Wi
 
 ## Pasos
 
-1. En *Configuración*, en *Esta sucursal*, entra a *Información de la sucursal* › *Información Básica*. La tarjeta *Redondeo de efectivo* está debajo de *PIN de gerente*.
+1. En *Configuración*, en *Esta sucursal*, entra a *Información de la sucursal* › *Información Básica*. La tarjeta *Redondeo de efectivo* está debajo de *Corte que cuadra con el banco*.
 2. Elige una opción: *Apagado* (se cobra exacto), *Hacia abajo* ($39.92 → $39.50), *Al más cercano* ($39.92 → $40.00) o *Hacia arriba* ($39.92 → $40.00).
 3. Revisa la vista previa: dice cuántos de tus cobros en efectivo de los últimos 30 días tenían centavos y cuánto habría sido la diferencia con esa opción. Es aproximada.
 4. Toca el *Guardar* de la tarjeta (no el de arriba de la página). Si sale «Redondeo de efectivo guardado», ya quedó; el POS lo toma solo al actualizar su configuración.
