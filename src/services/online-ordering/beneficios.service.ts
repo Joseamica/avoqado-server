@@ -26,6 +26,9 @@ import { isDeadlockError, isModelLockTimeoutError, withDeadlockRetry, type TxCon
 import { aplicarDescuentosDelMotorEnTx } from '@/services/dashboard/discountEngine.service'
 import { apartarCupon, bloquearDescuentoDelCupon, cuponDeLaVenta, ligarCupon, montoDelCupon } from '@/services/shared/cuponDeLaVenta'
 import { canjearPremioEnTx, premiosEnLaCuentaEnTx } from '@/services/wallet/redeemStampReward.service'
+import { tieneVariasPartes } from '@/services/wallet/partesDelPremio'
+import { premioEsComboSql } from '@/services/wallet/ventaConCombo'
+import { utcTs } from '@/utils/sqlDates'
 import { puntosQueSeCanjean, redeemPointsToOrderInTransaction } from '@/services/mobile/loyalty.mobile.service'
 import { comoJson, nuevoRepartoDeCuenta } from '@/services/shared/repartoDescuento'
 import { conservarDescuentoHistorico, sincronizarRepartos } from '@/services/shared/repartoDescuentoTx'
@@ -384,7 +387,7 @@ export async function aplicarBeneficiosEnTx(
       // hz:be99f328:D42: sólo la tarjeta de sellos; el interruptor de PUNTOS (`active`) no la apaga.
       if (!config?.stampsEnabled) throw new BadRequestError('La tarjeta de sellos no está activa en este negocio.')
       try {
-        return await canjearPremioEnTx(tx, venueId, orderId, premioId)
+        return await canjearPremioEnTx(tx, venueId, orderId, premioId, { origen: { tipo: 'TIENDA' } })
       } catch (error) {
         if (error instanceof AppError && error.code === 'STAMP_REWARD_MISSING_PARTS') sinPieza.texto = error.message
         throw error
@@ -609,23 +612,27 @@ async function leerOferta(
     status: StampRewardStatus.PENDING,
     OR: [{ expiresAt: null }, { expiresAt: { gt: ahora } }],
   }
-  const select = { id: true, rewardLabel: true, rewardType: true } as const
+  // S4 (hz:ca384958:D3): la tienda trata a todo combo como una caja vieja: no se ofrece. Se excluye EN la consulta, antes del tope.
+  // H8 (Codex código r1): hasta 100 candidatos, evaluados con una sola lectura por lote: con 20, el único que aplicaba podía quedar
+  // fuera. ponytail: tope de 100 (el mismo del escaneo); pasado 100, los más nuevos no se OFRECEN hasta cobrar los viejos, pero el
+  // ELEGIDO siempre entra (abajo). Para subirlo, paginar con un cursor (createdAt, id) en vez de crecer el tope.
   // hz:be99f328:D42: el premio de sellos sólo depende de la tarjeta de sellos, no del interruptor de PUNTOS.
-  const filas = config?.stampsEnabled
-    ? await prisma.stampReward.findMany({
-        where: pendienteYVigente,
-        orderBy: [{ createdAt: 'asc' }, { id: 'asc' }],
-        // H8 (Codex código r1): hasta 100 candidatos, evaluados con una sola lectura por lote: con 20, el único que aplicaba podía
-        // quedar fuera. ponytail: tope de 100 (el mismo del escaneo); pasado 100, los más nuevos no se OFRECEN hasta cobrar los viejos,
-        // pero el ELEGIDO siempre entra (abajo). Para subirlo, paginar con un cursor (createdAt, id) en vez de crecer el take.
-        take: 100,
-        select,
-      })
+  const filas: Array<{ id: string; rewardLabel: string; rewardType: StampRewardType }> = config?.stampsEnabled
+    ? await prisma.$queryRaw<Array<{ id: string; rewardLabel: string; rewardType: StampRewardType }>>`
+        SELECT sr.id, sr."rewardLabel", sr."rewardType" FROM "StampReward" sr
+        WHERE sr."venueId" = ${venueId} AND sr."customerId" = ${customerId} AND sr.status = 'PENDING'
+          AND (sr."expiresAt" IS NULL OR sr."expiresAt" > ${utcTs(ahora)})
+          AND NOT (${premioEsComboSql('sr')})
+        ORDER BY sr."createdAt" ASC, sr.id ASC
+        LIMIT 100`
     : []
   // Ronda 3 · R7: si quedaba fuera, la simulación sí lo canjeaba (el total traía el descuento) y `oferta.premio` salía vacío.
   if (config?.stampsEnabled && premioElegidoId && !filas.some(f => f.id === premioElegidoId)) {
-    const elegido = await prisma.stampReward.findFirst({ where: { ...pendienteYVigente, id: premioElegidoId }, select })
-    if (elegido) filas.push(elegido)
+    const elegido = await prisma.stampReward.findFirst({
+      where: { ...pendienteYVigente, id: premioElegidoId },
+      select: { id: true, rewardLabel: true, rewardType: true, parts: true },
+    })
+    if (elegido && !tieneVariasPartes(elegido.parts)) filas.push(elegido)
   }
   const premios: PremioOfrecible[] = filas.map(p => ({ id: p.id, etiqueta: p.rewardLabel, rewardType: p.rewardType }))
 
@@ -710,8 +717,11 @@ class Lugares {
 const lugaresGlobales = new Lugares(() => SIMULACION.global)
 const lugaresPorNegocio = new Map<string, Lugares>()
 
-/** Un lugar del negocio y uno global, con UNA espera total de `esperaPorLugarMs`; `null` si no alcanzó (R5'', R8'''). */
-async function tomarLugar(venueId: string): Promise<(() => void) | null> {
+/**
+ * Un lugar del negocio y uno global, con UNA espera total de `esperaPorLugarMs`; `null` si no alcanzó (R5'', R8'''). También lo toma la
+ * cotización del combo de la caja (hz:ca384958:D3): el mismo cupo para las dos.
+ */
+export async function tomarLugar(venueId: string): Promise<(() => void) | null> {
   if (SIMULACION.global <= 0) return null
   const limite = Date.now() + SIMULACION.esperaPorLugarMs
   let delNegocio = lugaresPorNegocio.get(venueId)
@@ -760,6 +770,12 @@ export function cedeLaSimulacion(error: unknown): boolean {
   return error instanceof Prisma.PrismaClientUnknownRequestError && /code: "(55P03|57014)"/.test(error.message)
 }
 
+/** Cede la simulación, nunca la caja: espera poco un candado y nunca deja una sentencia larga. También la usa la cotización del combo. */
+export async function techosDeLaSimulacionEnTx(tx: Prisma.TransactionClient): Promise<void> {
+  await tx.$executeRaw`SET LOCAL lock_timeout = '200ms'`
+  await tx.$executeRaw`SET LOCAL statement_timeout = '500ms'`
+}
+
 /** El resultado de la simulación viaja como error para que la transacción se deshaga; no es una traba: sale al primer intento. */
 class Simulada extends Error {
   constructor(readonly resultado: Awaited<ReturnType<typeof aplicarBeneficiosEnTx>>) {
@@ -790,9 +806,7 @@ async function simularLaCadena(
   const folio = `COTIZACION-${cuid()}`
   return withDeadlockRetry(
     async tx => {
-      // Cede ella, nunca la caja: espera poco un candado y nunca deja una sentencia larga.
-      await tx.$executeRaw`SET LOCAL lock_timeout = '200ms'`
-      await tx.$executeRaw`SET LOCAL statement_timeout = '500ms'`
+      await techosDeLaSimulacionEnTx(tx)
       const { orderId } = await crearCuentaDelPedidoEnTx(tx, {
         venueId,
         externalId: folio,

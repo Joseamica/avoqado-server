@@ -222,7 +222,10 @@ describe('hz:433063d4:D18 · una venta sin paquete se cobra y usa su lealtad con
   it.each<[string, (orderId: string, c: Awaited<ReturnType<typeof clienta>>) => Promise<unknown>]>([
     ['ver cuántos puntos caben', (orderId, c) => getCustomerLoyalty(venueId, c.customerId, orderId)],
     ['canjear puntos', (orderId, c) => redeemPointsToOrder(venueId, orderId, c.customerId, 30, staffId)],
-    ['canjear un premio de sellos', (orderId, c) => redeemStampReward(venueId, orderId, c.premioId, { staffId })],
+    [
+      'canjear un premio de sellos',
+      (orderId, c) => redeemStampReward(venueId, orderId, c.premioId, { staffId, origen: { tipo: 'PANEL' } }),
+    ],
     [
       'la tienda: cupón, premio y puntos a la vez',
       (orderId, { customerId, premioId }) =>

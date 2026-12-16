@@ -7542,6 +7542,14 @@
       "paginas": []
     },
     {
+      "id": "accion:ruta:venue/settings/local/basic-info/corte-que-cuadra-con-el-banco",
+      "tipo": "accion",
+      "nombre": "Corte que cuadra con el banco",
+      "origen": "src/pages/Venue/Edit/components/CorteQueCuadraSetting.tsx:26",
+      "quienLaVe": "Información Básica es de ADMIN, DUEÑO o quien tiene «Editar datos de la sucursal» (src/routes/venueRoutes.tsx:839); moverlo, con permiso venues:update (src/pages/Venue/Edit/components/CorteQueCuadraSetting.tsx:38); sin él, sólo lectura. Rama fix/d1-corte-que-cuadra (c1496d15).",
+      "paginas": ["dashboard/caja/corte-que-cuadra-con-el-banco"]
+    },
+    {
       "id": "accion:ruta:venue/settings/local/basic-info/redondeo-de-efectivo",
       "tipo": "accion",
       "nombre": "Redondeo de efectivo",

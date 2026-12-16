@@ -434,7 +434,8 @@ const WRITERS: Record<string, Writer> = {
       'src/services/tpv/order.tpv.service.ts#compItems',
       'src/services/tpv/order.tpv.service.ts#removeOrderItem',
       'src/services/tpv/order.tpv.service.ts#voidItems',
-      'src/services/wallet/redeemStampReward.service.ts#canjearPremioEnTx',
+      // Rumbo A del combo (hz:ca384958:D3): la fila del premio salió de canjearPremioEnTx (ver «El canje del premio: la cadena»).
+      'src/services/wallet/redeemStampReward.service.ts#escribirLaFilaDelPremioEnTx',
     ],
     proof: proof(
       REPARTO,
@@ -593,7 +594,8 @@ const WRITERS: Record<string, Writer> = {
       'src/services/mobile/service-charge.mobile.service.ts#syncAutomaticServiceChargesInTransaction',
       'src/services/promotions/promotion.service.ts#applyPromotionInTransaction',
       'src/services/promotions/promotion.service.ts#removePromotionFromOrder',
-      'src/services/wallet/redeemStampReward.service.ts#canjearPremioEnTx',
+      // Rumbo A del combo (hz:ca384958:D3): el recálculo del premio salió de canjearPremioEnTx (ver «El canje del premio: la cadena»).
+      'src/services/wallet/redeemStampReward.service.ts#escribirLaFilaDelPremioEnTx',
     ],
     proof: T4('applyOrderDiscount'),
   },
@@ -632,7 +634,17 @@ const WRITERS: Record<string, Writer> = {
     lock: LOCK,
     proof: T4('redeemPointsToOrder'),
   },
-  'src/services/wallet/redeemStampReward.service.ts#canjearPremioEnTx': { class: 'LOCKED', lock: LOCK, proof: T4('redeemStampReward') },
+  // Rumbo A del combo (hz:ca384958:D3): el canje se partió en leerElCanjeEnTx (candado fuerte de la cuenta y sus rechazos) →
+  // calcularElCanjeEnTx → esta fila con su recálculo. Sus dos llamadores (el canje y su simulacro de la cotización) llaman ANTES a
+  // calcularElCanjeEnTx en la misma transacción; su parámetro es ese resultado. La cadena la fija «El canje del premio: la cadena».
+  'src/services/wallet/redeemStampReward.service.ts#escribirLaFilaDelPremioEnTx': {
+    class: 'CALLER_LOCKED',
+    callers: [
+      'src/services/wallet/redeemStampReward.service.ts#canjearPremioEnTx',
+      'src/services/wallet/redeemStampReward.service.ts#simularCanjeEnTx',
+    ],
+    proof: T4('redeemStampReward'),
+  },
   'src/services/exchanges/exchangeTx.ts#createExchangeSaleInTx': {
     class: 'PRIVATE_CREATION',
     creates: ['.order.create('],
@@ -958,6 +970,10 @@ const LOCK_HOLDERS: Record<string, string[]> = {
   // la fija «S10 · quien hereda la cuenta» (abajo).
   'src/services/dashboard/discountEngine.service.ts#aplicarDescuentosDelMotorEnTx': [],
   'src/services/online-ordering/beneficios.service.ts#aplicarBeneficiosEnTx': [],
+  // Rumbo A del combo (hz:ca384958:D3): el canje y su simulacro toman el candado al llamar a calcularElCanjeEnTx, que llama a
+  // leerElCanjeEnTx (bloquearCuentaParaEditar en modo COBRO). «El canje del premio: la cadena» (abajo) fija los dos saltos.
+  'src/services/wallet/redeemStampReward.service.ts#canjearPremioEnTx': ['calcularElCanjeEnTx('],
+  'src/services/wallet/redeemStampReward.service.ts#simularCanjeEnTx': ['calcularElCanjeEnTx('],
   // D7: los dos que le pasan la cuenta a la cadena la acaban de crear en su misma transacción (nadie más la ve); «S10 · quien hereda
   // la cuenta» fija además que la crean ANTES de llamarla.
   'src/services/online-ordering/beneficios.service.ts#simularLaCadena': ['crearCuentaDelPedidoEnTx('],
@@ -1141,6 +1157,11 @@ const NON_FISCAL_ORDER_WRITERS: Record<string, OrderWriter> = {
     why: 'provider status marks',
   },
   'src/services/mobile/order.mobile.service.ts#cancelOrderInTransaction': CANCEL('assertOrderCancellableUnderLock'),
+  // S5 (hz:ca384958:D3): guarda la petición del combo (`stampRewardRequest`) en la transacción que crea la venta; sin columnas de dinero.
+  'src/services/mobile/order.mobile.service.ts#guardarPeticionDelComboEnTx': {
+    class: 'METADATA',
+    why: 'stamp-reward combo request and outcome (stampRewardRequest), written in the creating transaction',
+  },
   // Tarjetas de regalo (A8): cancela bajo el candado de topología después de regresar el saldo; sin columnas de dinero.
   'src/services/mobile/order.mobile.service.ts#returnGiftBalanceAndCancelOrder': CANCEL('assertNoLiveTerminalCharge'),
   // hz:fa9494ad:D14: «Deshacer llegada» anula el anticipo «Pagado en línea» y cancela la cuenta bajo su candado (molde de arriba).
@@ -1341,6 +1362,35 @@ describe('Plan 3b final manifest of the writers the documentary capture depends 
     }
   })
 
+  it('El canje del premio: la cadena (rumbo A, hz:ca384958:D3): la fila sólo se escribe después del candado y los rechazos', () => {
+    const W = 'src/services/wallet/redeemStampReward.service.ts'
+    const llamadores = [`${W}#canjearPremioEnTx`, `${W}#simularCanjeEnTx`]
+    // 1. Sólo el canje y su simulacro escriben la fila, y cada uno calcula ANTES (misma transacción) lo que escribe.
+    expect([...new Set(calls.filter(c => c.callee === 'escribirLaFilaDelPremioEnTx').map(c => c.owner))].sort()).toEqual(llamadores)
+    for (const llamador of llamadores) {
+      const cuerpo = codeOf(llamador)
+      const calcula = cuerpo.indexOf('calcularElCanjeEnTx(')
+      expect({ llamador, calculaAntes: calcula >= 0 && calcula < cuerpo.indexOf('escribirLaFilaDelPremioEnTx(') }).toEqual({
+        llamador,
+        calculaAntes: true,
+      })
+    }
+    // 2. El cálculo empieza leyendo con leerElCanjeEnTx. 3. Ésa toma el candado COBRO de la cuenta y luego rechaza.
+    expect(codeOf(`${W}#calcularElCanjeEnTx`)).toContain('leerElCanjeEnTx(')
+    const leer = codeOf(`${W}#leerElCanjeEnTx`)
+    expect(marcadorDeCandadoFiscal(leer, 'lockExistingOrderForPayment(')).toBe(true)
+    for (const rechazo of [
+      'rechazarSiCuentaCancelada(',
+      'rechazarSiEsImportada(',
+      'rechazarSiEsCuentaDeTarjetas(',
+      'rechazarPremioConAbonoOCobro(',
+    ])
+      expect({ rechazo, despuesDelCandado: leer.indexOf(rechazo) > leer.indexOf('bloquearCuentaParaEditar(') }).toEqual({
+        rechazo,
+        despuesDelCandado: true,
+      })
+  })
+
   it('C06/C09/C13 exchange recovery delegates to one budgeted opener and inherits its Order union', () => {
     const opener = 'src/services/mobile/order.mobile.service.ts#executeExchangeInTransaction'
     const finish = 'src/services/exchanges/exchangeTx.ts#finishExchangeInTx'
@@ -1476,6 +1526,7 @@ const ORDER_LOCK_TRANSACTIONS: Record<string, number> = {
   'src/services/mobile/order.mobile.service.ts#updateOrderDetails': 1,
   'src/services/mobile/order.mobile.service.ts#applyOrderDiscount': 1,
   'src/services/mobile/order.mobile.service.ts#removeOrderDiscount': 1,
+  'src/services/mobile/order.mobile.service.ts#respuestaGuardadaDelCombo': 1,
   'src/services/mobile/order.mobile.service.ts#splitOrderItems': 1,
   'src/services/mobile/order.mobile.service.ts#splitOrderBySeat': 1,
   'src/services/promotions/promotion.service.ts#applyPromotionToOrder': 1,
@@ -1631,6 +1682,11 @@ const OWN_BUDGET: Record<string, { options: string; reason: string }> = {
     options: "{ etiqueta: 'ingestDeliveryOrder', timeout: 20_000, maxWait: 10_000 }",
     reason:
       'hz:433063d4:D18: the Order lock reached through `alQuedarPagadaEnTx` only runs for a folio with a pack line; a delivery order is created in this same transaction from the platform payload (never a folio, never a pack line), so the pack delivery returns before locking. Its own budget (a real Uber order under load) is unchanged',
+  },
+  'src/jobs/abandoned-orders-cleanup.job.ts#liberarComboNoCobrado': {
+    options: "{ etiqueta: 'liberarComboNoCobrado', timeout: 5_000, maxWait: 5_000 }",
+    reason:
+      'S3 (hz:ca384958:D3): the combo-release sweep cancels ONE candidate per transaction with its own 5 s cap (plus SET LOCAL statement_timeout 5s); it never waits on the money locks (SKIP LOCKED / pg_try) and a candidate that runs out of time rolls back, warns and the cursor moves on, so it yields instead of holding the Order lock for the 15 s budget',
   },
   'src/services/tpv/payment.tpv.service.ts#recordOrderPayment': {
     options: 'OPCIONES_DE_TRANSACCION_DEL_INTENTO',
@@ -1807,12 +1863,17 @@ describe('R11 (Codex r5): quien rearma el dinero de una orden desde sus renglone
     'src/services/dashboard/paymentLink.service.ts#finalizePaymentLinkCheckout',
     // S10: el cupón de la tienda va sobre la cuenta que la cotización (o el folio) acaba de crear en la misma transacción.
     'src/services/online-ordering/beneficios.service.ts#aplicarCuponEnTx',
+    // Rumbo A del combo (hz:ca384958:D3): el ayudante del canje; sus llamadores rechazan la importada en leerElCanjeEnTx antes
+    // («El canje del premio: la cadena», en el manifiesto de arriba).
+    'src/services/wallet/redeemStampReward.service.ts#escribirLaFilaDelPremioEnTx',
   ])
   const rearman = [
     ...new Set(calls.filter(c => c.callee === 'sincronizarRepartos' || c.callee === 'recalculateOrderTotals').map(c => c.owner)),
   ].filter(o => !EXENTOS.has(o))
-  it('la red encuentra a los escritores (contados el 4-oct tras B2c T5: 23; si colapsa, se rompió el escáner)', () => {
-    expect(rearman.length).toBeGreaterThanOrEqual(23)
+  // Recontados el 14-dic (rumbo A, hz:ca384958:D3): 22, porque el ayudante del canje (escribirLaFilaDelPremioEnTx) pasó a EXENTOS
+  // con su cadena comprobada; ningún escritor desapareció.
+  it('la red encuentra a los escritores (contados el 14-dic: 22; si colapsa, se rompió el escáner)', () => {
+    expect(rearman.length).toBeGreaterThanOrEqual(22)
   })
   it.each([...rearman].sort())('%s rechaza (o, si es automático, salta) las órdenes importadas', key => {
     const cuerpo = code.get(key) ?? ''
