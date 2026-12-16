@@ -4,6 +4,7 @@
  */
 import { llaveDeFolio, llaveDeGuardado, llaveDeYaLlego, leerLlaveDePedido } from '@/services/online-ordering/llavesDeAutorizacion'
 import { createPermissionOverrideSchema } from '@/schemas/mobile/permissionOverride.mobile.schema'
+import { accionConPinSchema, cancelarGuardadoConPinSchema } from '@/schemas/online-ordering.schema'
 
 const ORDEN = 'cmn3a6xr8000kn227eg8zeh50'
 const GUARDADO = 'cmo9b1zz2000ab12cd34ef567'
@@ -65,4 +66,20 @@ describe('el validador del PIN acepta las llaves de los pedidos en línea (Codex
     `pedido-guardado:ya-llego:${GUARDADO}:t-:qOTRO`,
     `pedido-guardado:ya-llego:${GUARDADO}`,
   ])('rechaza %s', llave => expect(con('orders:update', llave).success).toBe(false))
+})
+
+describe('los esquemas con PIN de la TPV no rompen a las terminales viejas', () => {
+  it('«Listo», «Entregado», «Cancelar» y cancelar guardado sin cuerpo (como manda una TPV vieja) siguen pasando', () => {
+    expect(accionConPinSchema.safeParse({ params: { venueId: 'cmn3a6xr8000kn227eg8zeh51', orderId: ORDEN } }).success).toBe(true)
+    expect(cancelarGuardadoConPinSchema.safeParse({ params: { venueId: 'cmn3a6xr8000kn227eg8zeh51', guardadoId: GUARDADO } }).success).toBe(
+      true,
+    )
+  })
+  it('una autorización que no es un token se rechaza', () => {
+    const r = accionConPinSchema.safeParse({
+      params: { venueId: 'cmn3a6xr8000kn227eg8zeh51', orderId: ORDEN },
+      body: { autorizacion: 'x' },
+    })
+    expect(r.success).toBe(false)
+  })
 })

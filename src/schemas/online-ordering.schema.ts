@@ -165,11 +165,11 @@ export const yaLlegoSchema = z.object({
 export const cancelarGuardadoSchema = z.object({ params: venueParams.extend({ guardadoId: safeId('Pedido guardado inválido') }) })
 /**
  * Permisos 4d-2 (hz:a3cf9914:D28): las mismas acciones desde la TPV, con la autorización del PIN de un gerente (`autorizacion`, opcional;
- * sin ella, todo igual que hoy). Sólo las monta la TPV: `/mobile` y el panel siguen con sus esquemas de siempre.
+ * sin ella, todo igual que hoy; sin cuerpo, como una TPV vieja, también). Sólo las monta la TPV: `/mobile` y el panel siguen con sus esquemas.
  */
 const autorizacion = z.string().uuid('Autorización inválida').optional()
-export const accionConPinSchema = orderActionSchema.extend({ body: z.object({ autorizacion }) })
-export const cancelarGuardadoConPinSchema = cancelarGuardadoSchema.extend({ body: z.object({ autorizacion }) })
+export const accionConPinSchema = orderActionSchema.extend({ body: z.object({ autorizacion }).default({}) })
+export const cancelarGuardadoConPinSchema = cancelarGuardadoSchema.extend({ body: z.object({ autorizacion }).default({}) })
 export const yaLlegoConPinSchema = yaLlegoSchema.extend({ body: yaLlegoSchema.shape.body.extend({ autorizacion }) })
 /** Fase 2 (T10): devolver a la tarjeta. El monto va en PESOS (como todo el panel), con hasta dos decimales. */
 /** La llave idempotente de «Devolver a la tarjeta»: en el encabezado `Idempotency-Key` (como la TPV) o, por compatibilidad, en el cuerpo. */
