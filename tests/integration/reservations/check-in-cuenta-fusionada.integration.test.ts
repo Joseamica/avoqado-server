@@ -15,7 +15,8 @@ import { Prisma } from '@prisma/client'
 import prisma from '@/utils/prismaClient'
 import { checkInReservationAndOpenOrder, undoCheckInConSello, type CheckInActor } from '@/services/reservation/checkIn.service'
 import { abrirCuentaDeLaLlegadaEnTx } from '@/services/reservation/createOrderFromReservation'
-import { mergeOrders } from '@/services/mobile/order.mobile.service'
+import { randomUUID } from 'node:crypto'
+import { createOrderWithItems, mergeOrders } from '@/services/mobile/order.mobile.service'
 import { withDeadlockRetry, withSerializableRetry } from '@/utils/serializableRetry'
 import { PRESUPUESTO_DEL_SELLO } from '@/services/wallet/stampLedger.service'
 
@@ -164,7 +165,9 @@ describe('hz:e1c9f36f:D3 — la cita cuya cuenta se juntó con otra no se cobra 
     await expect(deshacer(r.id)).rejects.toThrow(/se junt/)
     // La cita sigue «Llegó»: otra llegada no abre nada.
     expect((await prisma.reservation.findUniqueOrThrow({ where: { id: r.id } })).status).toBe('CHECKED_IN')
-    await llegada(r.id)
+    // Codex r1 #2: la llegada repetida contesta con la cuenta que la recibió, no con «sin cuenta».
+    const repetida = await llegada(r.id)
+    expect(repetida.orderId).toBe(bebida.id)
 
     const vivas = await cuentasVivasConLaCita(r.id, [bebida.id])
     expect(vivas.map(o => o.id)).toEqual([bebida.id])
@@ -203,6 +206,38 @@ describe('hz:e1c9f36f:D3 — la cita cuya cuenta se juntó con otra no se cobra 
     const vivas = await cuentasVivasConLaCita(r.id, [bebida.id, otra.id])
     expect(vivas.map(o => o.id)).toEqual([otra.id])
     expect(Number(vivas[0].total)).toBe(300)
+  })
+
+  it('🔴 Codex r1 #3: si la cuenta que la recibió ya se canceló, el rechazo lo dice y ninguna llegada abre otra', async () => {
+    const r = await cita()
+    const primera = await llegada(r.id)
+    const bebida = await cuentaDeBebida()
+    await mergeOrders(venueId!, bebida.id, primera.orderId!)
+    await prisma.order.update({ where: { id: bebida.id }, data: { status: 'CANCELLED' } })
+
+    await expect(deshacer(r.id)).rejects.toThrow(/que ya se canceló/)
+    const repetida = await llegada(r.id)
+    expect(repetida.orderId).toBeNull()
+    expect(await cuentasVivasConLaCita(r.id, [bebida.id])).toEqual([])
+  })
+
+  it('🔴 Codex r1 #1: la venta del POS ligada a la cita («Inscribir y cobrar», cobrar la cita) se niega si su cuenta ya se juntó', async () => {
+    const r = await cita()
+    const primera = await llegada(r.id)
+    const bebida = await cuentaDeBebida()
+    await mergeOrders(venueId!, bebida.id, primera.orderId!)
+
+    const venta = createOrderWithItems(venueId!, {
+      staffId: staffId!,
+      source: 'AVOQADO_ANDROID',
+      orderType: 'TAKEOUT',
+      items: [{ productId: corteId!, quantity: 1 }],
+      externalId: randomUUID(),
+      reservationId: r.id,
+    } as any)
+    await expect(venta).rejects.toMatchObject({ statusCode: 409, code: 'RESERVATION_ORDER_MERGED' })
+    await expect(venta).rejects.toThrow(/cóbrala ahí/)
+    expect((await cuentasVivasConLaCita(r.id, [bebida.id])).map(o => o.id)).toEqual([bebida.id])
   })
 
   it('regresión: sin fusión, «Deshacer llegada» y la nueva llegada siguen como siempre (una sola cuenta viva)', async () => {

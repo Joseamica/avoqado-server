@@ -23,7 +23,12 @@ import { ConflictError, NotFoundError, ValidationError } from '@/errors/AppError
 import { getReservationSettings } from '@/services/dashboard/reservationSettings.service'
 import { RESERVATION_INCLUDE, reservaCambiada } from '@/services/dashboard/reservation.dashboard.service'
 import { resolveServicesMany } from '@/services/reservation/reservation-services.resolver'
-import { abrirCuentaDeLaLlegadaEnTx, cuentaUnidaDeLaLlegada } from '@/services/reservation/createOrderFromReservation'
+import {
+  abrirCuentaDeLaLlegadaEnTx,
+  cuentaUnidaDeLaLlegada,
+  cuentaVivaDeLaLlegada,
+  textoDeCuentaUnida,
+} from '@/services/reservation/createOrderFromReservation'
 import { ensureReservationPrepaymentTender } from '@/services/reservation/reservationPrepaymentTender'
 import { type TxConReintento, withDeadlockRetry, withSerializableRetry } from '@/utils/serializableRetry'
 import { ORDER_LOCK_WAIT_BUDGET } from '@/services/shared/paymentShiftClaim'
@@ -442,11 +447,9 @@ async function abrirOrden(cmd: CheckInCommand, result: CheckInResult): Promise<C
       })) != null ||
       (cmd.source === 'KIOSK' && (await llegadaSinIntentoDeCuenta(cmd.reservationId, cmd.venueId)))
     if (yaHuboCuenta) {
-      const alive = await prisma.order.findFirst({
-        where: { reservationId: cmd.reservationId, venueId: cmd.venueId, status: { notIn: ['CANCELLED', 'DELETED'] } },
-        select: { id: true },
-      })
-      return { ...result.reservation, services: result.services, orderId: alive?.id ?? null, orderCreated: false, outcome }
+      // hz:e1c9f36f:D3: si su cuenta se juntó con otra, contesta con la que la recibió.
+      const viva = await cuentaVivaDeLaLlegada(prisma, { reservationId: cmd.reservationId, venueId: cmd.venueId })
+      return { ...result.reservation, services: result.services, orderId: viva, orderCreated: false, outcome }
     }
   }
 
@@ -485,11 +488,9 @@ async function abrirOrden(cmd: CheckInCommand, result: CheckInResult): Promise<C
     // P2002 sobre el índice parcial de reservationId = perdimos la carrera contra otro
     // check-in que ya abrió la orden: releer la viva y devolverla (no es un error).
     if (err?.code === 'P2002' && String(err?.meta?.target ?? '').includes('reservationId')) {
-      const alive = await prisma.order.findFirst({
-        where: { reservationId: cmd.reservationId, venueId: cmd.venueId, status: { notIn: ['CANCELLED', 'DELETED'] } },
-        select: { id: true },
-      })
-      orderId = alive?.id ?? null
+      // hz:e1c9f36f:D3: la ganadora pudo juntarse con otra en la ventana: se contesta con la que la recibió.
+      const alive = await cuentaVivaDeLaLlegada(prisma, { reservationId: cmd.reservationId, venueId: cmd.venueId })
+      orderId = alive
       orderCreated = false
       if (!alive) {
         // Chocamos con el índice pero la orden ganadora ya no está viva (se canceló en la
@@ -601,12 +602,9 @@ export async function undoCheckIn(
   // llegada», y la llegada siguiente abría otra cuenta: la misma cita cobrada dos veces.
   const unida = await cuentaUnidaDeLaLlegada(tx, { reservationId: cmd.reservationId, venueId: cmd.venueId })
   if (unida) {
-    const donde = unida.destino ? `la cuenta ${unida.destino.orderNumber}` : 'otra cuenta'
-    throw new ConflictError(
-      `La cuenta de esta cita ya se juntó con ${donde}, y ahí se cobra su servicio: no se puede deshacer la llegada.`,
-      CHECK_IN_UNDO_NOT_APPLICABLE,
-      { orderId: unida.destino?.id ?? null },
-    )
+    throw new ConflictError(textoDeCuentaUnida(unida.destino, 'no se puede deshacer la llegada'), CHECK_IN_UNDO_NOT_APPLICABLE, {
+      orderId: unida.destino?.id ?? null,
+    })
   }
 
   // El estado previo sale de la bitácora: la última entrada ANTES del CHECKED_IN.

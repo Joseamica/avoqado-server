@@ -23,6 +23,7 @@ import { rechazarLlaveDeCambio, WHERE_NO_ES_CUENTA_APARTADA_DE_CAMBIO } from '..
 import { candadoDeLaLlave, rechazarSiLaLlaveSeCerroEnTx } from './pagarDespuesLlave'
 import type { ExchangeTxInput } from '../exchanges/exchange.service'
 import { lockTableOrderScope } from '@/services/shared/tableOrderLock'
+import { cuentaUnidaDeLaLlegada, RESERVATION_ORDER_MERGED, textoDeCuentaUnida } from '@/services/reservation/createOrderFromReservation'
 import type { AutomaticServiceChargeCapture } from './service-charge.mobile.service'
 /**
  * Mobile Order Service
@@ -2427,6 +2428,10 @@ export async function crearVentaDeMostradorEnTx(
     })
     if (reserva && reservaTraeAnticipoPorAplicar(reserva))
       throw new ConflictError(MENSAJE_LA_RESERVA_TRAE_ANTICIPO, RESERVATION_PREPAYMENT_NEEDS_CHECK_IN)
+    // hz:e1c9f36f:D3: la cuenta de su llegada ya se juntó con otra y su servicio va allá; ligarle otra venta lo cobraría dos veces
+    // (el índice de «una cuenta viva por reserva» ya no la ve). Como el anticipo, también desde la cola: queda visible en cuarentena.
+    const unida = await cuentaUnidaDeLaLlegada(tx, { reservationId: linkedReservationId, venueId })
+    if (unida) throw new ConflictError(textoDeCuentaUnida(unida.destino, 'cóbrala ahí'), RESERVATION_ORDER_MERGED)
   }
   // 🔴 D6 · B v2 (Codex código r1 #1): el gerente del PIN de D4 aprueba sólo si sigue ACTIVO, y queda tomado hasta confirmar (como en
   // Mesas). En línea, 403; de la cola nunca se rechaza: entra como «sin aprobación» (D4 r5), sin su firma.
@@ -3333,9 +3338,7 @@ export async function createOrderWithItems(venueId: string, input: CreateOrderIn
   // D13: con el vendedor de baja, el canje va a nombre de quien quedó la venta (la sesión).
   const staffDelCanje = prep.vendedorDeBaja ? prep.validatedStaffId : input.staffId
   // D7 B: si ya se canjeó dentro de la transacción (la caja nueva), aquí sólo va lo de después del commit.
-  const canjeRevisado = created.revisado
-    ? await terminarCanjeRevisado(venueId, order.id, input, created.revisado, staffDelCanje)
-    : null
+  const canjeRevisado = created.revisado ? await terminarCanjeRevisado(venueId, order.id, input, created.revisado, staffDelCanje) : null
   // S5: el combo canjeado en la transacción lo dice, con lo que falta cobrar leído AHÍ (la caja cobra eso, aunque falle la relectura).
   const stampReward = canjeRevisado
     ? created.amountDueCents !== undefined

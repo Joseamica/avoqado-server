@@ -71,6 +71,31 @@ export async function cuentaUnidaDeLaLlegada(
   return { destino: null }
 }
 
+/** hz:e1c9f36f:D3 · La cuenta viva de la llegada: la suya o, si se juntó con otra, la que la recibió (null si ninguna sigue viva). */
+export async function cuentaVivaDeLaLlegada(
+  tx: Prisma.TransactionClient,
+  { reservationId, venueId }: { reservationId: string; venueId: string },
+): Promise<string | null> {
+  const propia = await tx.order.findFirst({
+    where: { reservationId, venueId, status: { notIn: ALIVE_ORDER_EXCLUDED_STATUSES } },
+    select: { id: true },
+  })
+  if (propia) return propia.id
+  const unida = await cuentaUnidaDeLaLlegada(tx, { reservationId, venueId })
+  return unida?.destino && !ALIVE_ORDER_EXCLUDED_STATUSES.includes(unida.destino.status) ? unida.destino.id : null
+}
+
+/** hz:e1c9f36f:D3 · Código del 409 de una venta ligada a una cita cuya cuenta ya se juntó con otra. */
+export const RESERVATION_ORDER_MERGED = 'RESERVATION_ORDER_MERGED'
+
+/** hz:e1c9f36f:D3 · El texto de «la cuenta de esta cita se juntó con otra» para quien intenta otra acción sobre la cita. */
+export function textoDeCuentaUnida(destino: { orderNumber: string; status: OrderStatus } | null, accion: string): string {
+  if (!destino) return `La cuenta de esta cita ya se juntó con otra cuenta: ${accion}.`
+  if (ALIVE_ORDER_EXCLUDED_STATUSES.includes(destino.status))
+    return `La cuenta de esta cita se juntó con la cuenta ${destino.orderNumber}, que ya se canceló: ${accion}.`
+  return `La cuenta de esta cita ya se juntó con la cuenta ${destino.orderNumber}, donde va su servicio: ${accion}.`
+}
+
 /**
  * hz:fa9494ad:D14 · La cuenta de la llegada, con el anticipo que la clienta pagó en línea al reservar aplicado como un pago ya hecho
  * («Pagado en línea»): la caja cobra sólo lo que falta. Si el medio no está listo o algo de ese pago falla, la cuenta NO nace (la

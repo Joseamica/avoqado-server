@@ -202,6 +202,31 @@ describe('order.mobile.service', () => {
     expect(prismaMock.order.create).not.toHaveBeenCalled()
   })
 
+  // hz:e1c9f36f:D3 (Codex r1 #1): la cuenta de la llegada ya se juntó con otra (queda CANCELLED con `mergedIntoOrderId`, y el índice de
+  // «una cuenta viva por reserva» ya no la ve). Ligarle otra venta con su servicio sería cobrarlo dos veces.
+  it('🔴 rechaza ligar la venta a una cita cuya cuenta ya se juntó con otra, sin crear la cuenta', async () => {
+    mockBaseOrderCreate()
+    prismaMock.reservation.findFirst.mockResolvedValue({ id: 'res-1', depositStatus: null, depositAmount: null, refundStatus: null })
+    prismaMock.order.findFirst.mockImplementation(((args: any) => {
+      if (args?.where?.reservationId === 'res-1' && args?.where?.mergedIntoOrderId)
+        return Promise.resolve({ mergedIntoOrderId: 'ord-bebida' })
+      if (args?.where?.id === 'ord-bebida')
+        return Promise.resolve({ id: 'ord-bebida', orderNumber: 'ORD-7', status: 'CONFIRMED', mergedIntoOrderId: null })
+      return Promise.resolve(null)
+    }) as any)
+
+    await expect(
+      createOrderWithItems('venue-1', {
+        descuentoConPermisoPropio: true,
+        staffId: 'staff-1',
+        items: [{ productId: 'prod-class', quantity: 1 }],
+        source: 'AVOQADO_ANDROID',
+        reservationId: 'res-1',
+      }),
+    ).rejects.toMatchObject({ statusCode: 409, code: 'RESERVATION_ORDER_MERGED', message: expect.stringContaining('ORD-7') })
+    expect(prismaMock.order.create).not.toHaveBeenCalled()
+  })
+
   // Codex c2 #1: el aviso del pago confirma el anticipo ENTRE la lectura de afuera (PENDIENTE) y la escritura. Dentro de la transacción,
   // bajo el candado de la fila de la reserva (el de la llegada y el del pago del depósito), se vuelve a leer: la cuenta no nace.
   it('🔴 un anticipo que se paga entre la lectura y la escritura se vuelve a leer bajo el candado de la reserva: no nace la cuenta', async () => {
