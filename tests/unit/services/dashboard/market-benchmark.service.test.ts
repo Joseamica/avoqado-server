@@ -36,6 +36,7 @@ const baseProduct = (overrides: Record<string, any> = {}) => ({
   category: { name: 'Shake bar' },
   recipe: { totalCost: new Decimal(8.02) },
   venue: {
+    type: 'RESTAURANT',
     currency: 'MXN',
     city: 'Ciudad de México',
     address: 'Av. Test 100',
@@ -52,6 +53,7 @@ const placesOk = {
     results: [
       { name: 'Starbucks Polanco', business_status: 'OPERATIONAL', rating: 4.3, user_ratings_total: 250, types: ['cafe'] },
       { name: 'Café Cardinal', business_status: 'OPERATIONAL', rating: 4.6, user_ratings_total: 80, types: ['cafe'] },
+      { name: 'Cafetería Central', business_status: 'OPERATIONAL', rating: 4.1, user_ratings_total: 40, types: ['cafe'] },
       { name: 'Cerrado Bistro', business_status: 'CLOSED_PERMANENTLY', rating: 4.0, user_ratings_total: 10, types: ['restaurant'] },
     ],
   }),
@@ -96,7 +98,7 @@ describe('getMarketBenchmark', () => {
     expect(result.currency).toBe('MXN')
     expect(result.medianEstimate).toBe(65)
     expect(result.confidence).toBe('high')
-    expect(result.comparablesFound).toBe(2) // CLOSED_PERMANENTLY filtered out
+    expect(result.comparablesFound).toBe(3) // CLOSED_PERMANENTLY filtered out
     expect(result.comparableVenues).toContain('Starbucks Polanco')
     expect(result.cached).toBe(false)
   })
@@ -239,5 +241,110 @@ describe('getMarketBenchmark', () => {
 
     expect(mockCheckTokensAvailable).not.toHaveBeenCalled()
     expect(mockRecordTokenUsage).not.toHaveBeenCalled()
+  })
+
+  // hz:e25d6dd7:D6 — antes todos los giros se comparaban con restaurantes
+  describe('contra quién se compara', () => {
+    const giro = (type: string, name: string, category: string) =>
+      baseProduct({
+        name,
+        category: { name: category },
+        recipe: null,
+        cost: new Decimal(90),
+        venue: { ...baseProduct().venue, type },
+      }) as any
+    const elige = (tipo: unknown) => ({
+      choices: [{ message: { content: JSON.stringify({ tipo }) } }],
+      usage: { prompt_tokens: 300, completion_tokens: 10 },
+    })
+    const tipoBuscado = () => new URL(fetchMock.mock.calls[0][0]).searchParams.get('type')
+    const encargo = (llamada: number) => mockChatCompletionsCreate.mock.calls[llamada][0].messages[1].content as string
+
+    it.each(['RESTAURANT', 'HOTEL_RESTAURANT'])('%s busca restaurantes, sin preguntar nada de más', async type => {
+      prismaMock.product.findFirst.mockResolvedValue(giro(type, 'Cappuccino chico', 'Bebidas'))
+      fetchMock.mockResolvedValueOnce(placesOk)
+      mockChatCompletionsCreate.mockResolvedValueOnce(openAiOk())
+
+      await getMarketBenchmark('venue-1', 'prod-001')
+
+      expect(tipoBuscado()).toBe('restaurant')
+      expect(mockChatCompletionsCreate).toHaveBeenCalledTimes(1)
+      expect(encargo(0)).toContain('LUGARES CERCANOS (a 1km, restaurantes/cafés)')
+    })
+
+    it('una boutique se compara con tiendas de ropa y el encargo ya no habla de restaurantes', async () => {
+      prismaMock.product.findFirst.mockResolvedValue(giro('CLOTHING', 'Vestido midi lino', 'Vestidos'))
+      fetchMock.mockResolvedValueOnce(placesOk)
+      mockChatCompletionsCreate.mockResolvedValueOnce(elige('clothing_store')).mockResolvedValueOnce(openAiOk({ medianEstimate: 899 }))
+
+      const result = await getMarketBenchmark('venue-1', 'prod-001')
+
+      expect(encargo(0)).toContain('Vestido midi lino')
+      expect(encargo(0)).toContain('CLOTHING')
+      expect(tipoBuscado()).toBe('clothing_store')
+      expect(encargo(1)).toContain('LUGARES CERCANOS (a 1km, tiendas de ropa)')
+      expect(encargo(1)).not.toMatch(/restaurante/i)
+      expect(result.medianEstimate).toBe(899)
+    })
+
+    it('el café que vende un gimnasio se sigue comparando con restaurantes y cafés', async () => {
+      prismaMock.product.findFirst.mockResolvedValue(giro('FITNESS', 'Cappuccino chico', 'Shake bar'))
+      fetchMock.mockResolvedValueOnce(placesOk)
+      mockChatCompletionsCreate.mockResolvedValueOnce(elige('restaurant')).mockResolvedValueOnce(openAiOk())
+
+      await getMarketBenchmark('venue-1', 'prod-001')
+
+      expect(tipoBuscado()).toBe('restaurant')
+    })
+
+    it.each([null, 'toString', 'accounting', 7])(
+      'si ningún tipo de lugar lo vende (%p), no inventa precio ni busca lugares',
+      async tipo => {
+        prismaMock.product.findFirst.mockResolvedValue(giro('OTHER', 'Pieza a la medida', 'Varios'))
+        mockChatCompletionsCreate.mockResolvedValueOnce(elige(tipo))
+
+        const result = await getMarketBenchmark('venue-1', 'prod-001', { userId: 'staff-99' })
+
+        expect(fetchMock).not.toHaveBeenCalled()
+        expect(mockChatCompletionsCreate).toHaveBeenCalledTimes(1)
+        expect(result).toMatchObject({ medianEstimate: null, rangeLow: null, rangeHigh: null, confidence: 'low', comparablesFound: 0 })
+        // La pregunta sí gastó tokens: se cuentan.
+        expect(mockRecordTokenUsage).toHaveBeenCalledWith(expect.objectContaining({ promptTokens: 300, completionTokens: 10 }))
+      },
+    )
+
+    it('cuenta los tokens de las dos preguntas en un solo registro: cada registro puede disparar una recarga con cargo', async () => {
+      prismaMock.product.findFirst.mockResolvedValue(giro('SALON', 'Shampoo 300 ml', 'Retail'))
+      fetchMock.mockResolvedValueOnce(placesOk)
+      mockChatCompletionsCreate.mockResolvedValueOnce(elige('hair_care')).mockResolvedValueOnce(openAiOk())
+
+      await getMarketBenchmark('venue-1', 'prod-001')
+
+      expect(mockRecordTokenUsage).toHaveBeenCalledTimes(1)
+      expect(mockRecordTokenUsage).toHaveBeenCalledWith(expect.objectContaining({ promptTokens: 1500, completionTokens: 210 }))
+    })
+
+    it('si Google falla después de la primera pregunta, sus tokens ya quedaron contados', async () => {
+      prismaMock.product.findFirst.mockResolvedValue(giro('CLOTHING', 'Vestido midi lino', 'Vestidos'))
+      fetchMock.mockResolvedValueOnce({ ok: false, status: 503 })
+      mockChatCompletionsCreate.mockResolvedValueOnce(elige('clothing_store'))
+
+      await expect(getMarketBenchmark('venue-1', 'prod-001')).rejects.toThrow(/Google Places error: 503/)
+
+      expect(mockRecordTokenUsage).toHaveBeenCalledTimes(1)
+      expect(mockRecordTokenUsage).toHaveBeenCalledWith(expect.objectContaining({ promptTokens: 300, completionTokens: 10 }))
+    })
+
+    it.each([0, 1, 2])('con sólo %d lugares parecidos cerca no propone precio', async cuantos => {
+      prismaMock.product.findFirst.mockResolvedValue(giro('BOWLING', 'Línea por hora', 'Boliche'))
+      const results = Array.from({ length: cuantos }, (_, i) => ({ name: `Boliche ${i}`, business_status: 'OPERATIONAL' }))
+      fetchMock.mockResolvedValueOnce({ ok: true, json: async () => ({ status: cuantos ? 'OK' : 'ZERO_RESULTS', results }) })
+      mockChatCompletionsCreate.mockResolvedValueOnce(elige('bowling_alley'))
+
+      const result = await getMarketBenchmark('venue-1', 'prod-001')
+
+      expect(mockChatCompletionsCreate).toHaveBeenCalledTimes(1)
+      expect(result).toMatchObject({ medianEstimate: null, rangeLow: null, rangeHigh: null, confidence: 'low', comparablesFound: cuantos })
+    })
   })
 })
