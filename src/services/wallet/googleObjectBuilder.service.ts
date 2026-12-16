@@ -22,7 +22,7 @@ export interface BuildLoyaltyObjectArgs {
   revision: number
   /** Raíz pública del API, p.ej. `https://api.avoqado.io`. */
   baseUrl: string
-  content: { stampsEarned: number; stampsRequired: number; rewardLabel: string }
+  content: { stampsEarned: number; stampsRequired: number; rewardLabel: string; pendingRewards?: number }
 }
 
 export function googleObjectId(issuerId: string, walletPassId: string): string {
@@ -43,6 +43,7 @@ export function stampStripUrl(baseUrl: string, serialNumber: string, revision: n
 
 export function buildLoyaltyObject(args: BuildLoyaltyObjectArgs): Record<string, unknown> {
   const { issuerId, venueId, walletPassId, serialNumber, qrToken, revision, baseUrl, content } = args
+  const pendientes = content.pendingRewards ?? 0
 
   return {
     id: googleObjectId(issuerId, walletPassId),
@@ -67,6 +68,17 @@ export function buildLoyaltyObject(args: BuildLoyaltyObjectArgs): Record<string,
     // igual que la del iPhone.
     heroImage: { sourceUri: { uri: stampStripUrl(baseUrl, serialNumber, revision) } },
 
-    textModulesData: [{ header: 'Tu premio', body: content.rewardLabel, id: 'reward' }],
+    // hz:797e1cc9:D1 · cuántos premios tiene por usar, en el FRENTE (al llenar la tarjeta los sellos vuelven a 0/7 y, sin esto,
+    // se veía igual que sin premio). Corto a propósito: Google recomienda etiqueta ≤ 9 y valor ≤ 7 letras (Codex plan r1 · 2);
+    // la frase completa y el nombre del premio van en «Detalles». 🔴 Siempre presente, también en 0: `notifyGooglePass` usa
+    // `patch`, que no borra un campo que no se manda; si sólo fuera con premio, al usarlo se quedaría «1» para siempre.
+    secondaryLoyaltyPoints: { label: 'PREMIOS', balance: { string: String(pendientes) } },
+    textModulesData: [
+      {
+        header: pendientes === 1 ? 'Tienes 1 premio disponible' : pendientes > 1 ? `Tienes ${pendientes} premios disponibles` : 'Tu premio',
+        body: content.rewardLabel,
+        id: 'reward',
+      },
+    ],
   }
 }

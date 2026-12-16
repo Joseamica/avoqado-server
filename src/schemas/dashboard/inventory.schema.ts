@@ -97,9 +97,9 @@ const costoQueSeGuardaOCero = (negativo: string) =>
 export const CreateRawMaterialSchema = z.object({
   body: z
     .object({
-      name: z.string().min(1, 'El nombre de la materia prima es obligatorio'),
+      name: z.string().min(1, 'El nombre del insumo es obligatorio'),
       description: z.string().optional(),
-      sku: z.string().min(1, 'El SKU de la materia prima es obligatorio'),
+      sku: z.string().min(1, 'El SKU del insumo es obligatorio'),
       gtin: z.string().optional(),
       category: z.nativeEnum(RawMaterialCategory),
       currentStock: z.number().min(0, 'El stock actual no puede ser negativo'),
@@ -165,7 +165,7 @@ export const CreateRawMaterialSchema = z.object({
         return true
       },
       {
-        message: 'Las materias primas perecederas necesitan los días de vida útil',
+        message: 'Los insumos perecederos necesitan los días de vida útil',
         path: ['shelfLifeDays'],
       },
     ),
@@ -247,7 +247,7 @@ export const UpdateRawMaterialSchema = z.object({
         return true
       },
       {
-        message: 'Las materias primas perecederas necesitan los días de vida útil',
+        message: 'Los insumos perecederos necesitan los días de vida útil',
         path: ['shelfLifeDays'],
       },
     ),

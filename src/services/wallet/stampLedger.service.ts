@@ -891,16 +891,20 @@ export interface StampCardStatus {
  * proposito: la cartilla congela la regla con la que nacio, asi que un cliente que
  * junto 6 de 7 sigue viendo "de 7" aunque el negocio ya haya cambiado a 10.
  */
-export async function getStampCardStatus(venueId: string, customerId: string): Promise<StampCardStatus> {
+export async function getStampCardStatus(
+  venueId: string,
+  customerId: string,
+  db: Pick<Prisma.TransactionClient, 'loyaltyConfig' | 'stampCard' | 'stampReward'> = prisma,
+): Promise<StampCardStatus> {
   const [config, card, pendingRewards] = await Promise.all([
-    prisma.loyaltyConfig.findUnique({ where: { venueId } }),
+    db.loyaltyConfig.findUnique({ where: { venueId } }),
     // La abierta MÁS VIEJA: la misma que llena `grantStamp` (D2). Con una sola abierta es la de siempre.
-    prisma.stampCard.findFirst({
+    db.stampCard.findFirst({
       where: { venueId, customerId, completedAt: null },
       orderBy: { cycle: 'asc' },
       select: { id: true, stampsEarned: true, stampsRequired: true },
     }),
-    prisma.stampReward.count({ where: { venueId, customerId, status: StampRewardStatus.PENDING } }),
+    db.stampReward.count({ where: { venueId, customerId, status: StampRewardStatus.PENDING } }),
   ])
 
   return {
@@ -925,15 +929,26 @@ export async function getStampCardStatusParaElPase(
   venueId: string,
   customerId: string,
 ): Promise<StampCardStatus & { nextRewardLabel: string }> {
-  const estado = await getStampCardStatus(venueId, customerId)
-  const conSiguiente = { ...estado, nextRewardLabel: estado.rewardLabel }
-  if (estado.pendingRewards === 0) return conSiguiente
-  const ganado = await prisma.stampReward.findFirst({
-    where: { venueId, customerId, status: StampRewardStatus.PENDING },
-    orderBy: [{ createdAt: 'asc' }, { id: 'asc' }],
-    select: { rewardLabel: true },
-  })
-  return ganado ? { ...conSiguiente, rewardLabel: ganado.rewardLabel } : conSiguiente
+  // hz:797e1cc9:D1 · Codex plan r1 · 3 y código r1-r4: TODO el avance (sellos, cuántos premios y cuál es el más viejo) sale de la
+  // MISMA foto de la base (REPEATABLE READ). Con lecturas sueltas, un canje o el cobro del último sello a la mitad hacían que el
+  // pase dijera un premio de más, uno que nunca ganó, o «0/7» sin el premio recién ganado.
+  const [estado, masViejo] = await prisma.$transaction(
+    async tx => {
+      const leido = await getStampCardStatus(venueId, customerId, tx)
+      const premio =
+        leido.pendingRewards > 0
+          ? await tx.stampReward.findFirst({
+              where: { venueId, customerId, status: StampRewardStatus.PENDING },
+              orderBy: [{ createdAt: 'asc' }, { id: 'asc' }],
+              select: { rewardLabel: true },
+            })
+          : null
+      return [leido, premio] as const
+    },
+    { isolationLevel: Prisma.TransactionIsolationLevel.RepeatableRead },
+  )
+  const conSiguiente = { ...estado, nextRewardLabel: estado.rewardLabel, pendingRewards: masViejo ? estado.pendingRewards : 0 }
+  return masViejo ? { ...conSiguiente, rewardLabel: masViejo.rewardLabel } : conSiguiente
 }
 
 export interface ReverseStampResult {
