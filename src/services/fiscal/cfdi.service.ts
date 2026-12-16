@@ -1794,7 +1794,8 @@ const pesosTxt = (cents: number) => `$${(cents / 100).toFixed(2)}`
  *
  * 🔑 `OrderItem.total` NO significa lo mismo en todos los escritores (Codex, pasada 4): TPV y mobile
  * guardan `(precio + extras) × cantidad` ANTES del descuento de renglón (venta por peso: `precio ×
- * kilos`); las PROMOCIONES lo guardan ya neto; las RESERVAS guardan sólo el producto base. Por eso esto
+ * kilos`); las PROMOCIONES lo guardan ya neto; las RESERVAS abiertas antes de hz:e0a0a18d:D2 guardan sólo el
+ * producto base, y las de varios lugares llevan el precio del extra ya por todos (aquí no cuadran). Por eso esto
  * es un SOBRE SEGURO: se reconstruye sólo cuando las identidades del escritor normal se cumplen —
  * `total ≥ lista × cantidad`, extras con precio ⇔ `total − lista × cantidad > 0`, peso que cuadra — y
  * cualquier otro dato devuelve un MOTIVO para bloquear la factura con la razón escrita. Un `total` de

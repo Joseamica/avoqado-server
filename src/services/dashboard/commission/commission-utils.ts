@@ -534,11 +534,12 @@ const centavos = (pesos: number) => Math.round(pesos * 100)
 const extrasGuardados = (it: RenglonGuardado) => (it.modifiers ?? []).reduce((s, m) => s + Number(m.price) * m.quantity, 0)
 
 /**
- * La cuenta cobra extras que ningún renglón trae en su `total`: su subtotal es mayor que la suma de ellos. Sólo pasa en la que abrió la
- * llegada de una reserva (`createOrderFromReservation`: cada renglón guarda su servicio, y sus extras van al subtotal ya multiplicados por
+ * La cuenta cobra extras que ningún renglón trae en su `total`: su subtotal es mayor que la suma de ellos. Sólo pasa en las que abrió la
+ * llegada de una reserva ANTES de hz:e0a0a18d:D2 (cada renglón guardaba su servicio, y sus extras iban al subtotal ya multiplicados por
  * todos los lugares) mientras nadie la recalcule. Quien después guarda, quita o regala un renglón reescribe el subtotal como la suma de
- * los `total`, y desde ahí la cuenta cobra eso. Se le pregunta a la cuenta y no al renglón: por sus números, un producto por peso o uno
- * que bajó de precio se confundían con el original (Codex r4 y r5).
+ * los `total`, y desde ahí la cuenta cobra eso. Las nuevas guardan el renglón con sus extras y aquí dan `false`.
+ * Se le pregunta a la cuenta y no al renglón: por sus números, un producto por peso o uno que bajó de precio se confundían con el original
+ * (Codex r4 y r5).
  */
 function cobraExtrasAparte(
   o: { reservationId: string | null; subtotal: Decimal | number } | null,
