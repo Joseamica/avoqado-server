@@ -3,6 +3,7 @@ import hybridCampaignRoutes from './superadmin/hybridCampaign.routes'
 import hybridPricingRoutes from './superadmin/hybridPricing.routes'
 import planOfferRoutes from './superadmin/planOffer.routes'
 import planesLibresRoutes from './superadmin/planesLibres.routes'
+import depositosRoutes from './superadmin/depositos.routes'
 // src/routes/superadmin.routes.ts
 import express from 'express'
 import { authenticateTokenMiddleware } from '../middlewares/authenticateToken.middleware'
@@ -76,6 +77,8 @@ router.use('/hybrid-pricing', hybridPricingRoutes)
 router.use('/plan-offer', planOfferRoutes)
 // Planes libres B6: cortesía, extender prueba y corregir un fin de los contratos locales. Hereda el guardia de SUPERADMIN del padre.
 router.use('/planes-libres', planesLibresRoutes)
+// Planes libres C2: el registro de abonos SPEI (devolver, salidas, explicar, corregir).
+router.use('/depositos', depositosRoutes)
 // «Cliente de antes» de toda la organización (CRM C1): mismo controlador y esquema que la ruta legacy de /dashboard/superadmin.
 router.post(
   '/organizations/:organizationId/plan/grandfathered',

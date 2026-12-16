@@ -82,6 +82,13 @@ jest.mock('@/services/billing/planOfferImpacto', () => ({
   impactoEnLosNegocios: (...a: unknown[]) => mockImpacto(...a),
 }))
 
+// Planes libres C2 (Fallo #10): el estreno del registro de depósitos va en la transacción que publica la v2. Su lógica (candado,
+// conteo, marca) se prueba en su suite y contra Postgres; aquí sólo el cableado.
+const mockEstrenar = jest.fn()
+jest.mock('@/services/depositos/depositos.service', () => ({
+  estrenarRegistroDeDepositos: (...a: unknown[]) => mockEstrenar(...a),
+}))
+
 import logger from '@/config/logger'
 import { ofertaVigente, repartoDeDefinicion, soloV1, tomarCandadoDeLaOferta } from '@/services/billing/planOffer'
 import {
@@ -1621,6 +1628,37 @@ describe('Planes libres A6: publicar una v2 (todo o nada) y la liga de un plan o
         pendingPublicationId: version(atorada).hybridPublicationIds.PRO,
       })
       expect(accionesDeLaOferta()).toEqual(['PLAN_OFFER_PUBLISH_STARTED'])
+    })
+
+    it('Planes libres C2: publicar la PRIMERA v2 estrena el registro de depósitos con la transacción que tomó plan-offer-publish', async () => {
+      mockEstrenar.mockClear()
+      let candadosAlEstrenar: string[] = []
+      mockEstrenar.mockImplementation(async (tx: object) => {
+        candadosAlEstrenar = mockCandadosDe(tx)
+      })
+      await expect(publicarVersion(entradaV2Valida(), 1, STAFF)).resolves.toMatchObject({ number: 2 })
+      expect(mockEstrenar).toHaveBeenCalledTimes(1)
+      expect(mockEstrenar).toHaveBeenCalledWith(expect.anything(), STAFF)
+      expect(candadosAlEstrenar).toContain('plan-offer-publish')
+    })
+
+    it('Planes libres C2: si el estreno se niega (pedidos SPEI de antes), la v2 no se activa y nada se mueve', async () => {
+      mockEstrenar.mockClear()
+      mockEstrenar.mockRejectedValueOnce(
+        Object.assign(new Error('Hay 1 pedido de terminal por transferencia: el estreno espera su migración'), {
+          statusCode: 409,
+          code: 'PEDIDOS_SPEI_ANTES_DEL_ESTRENO',
+        }),
+      )
+      await expect(publicarVersion(entradaV2Valida(), 1, STAFF)).rejects.toMatchObject({ code: 'PEDIDOS_SPEI_ANTES_DEL_ESTRENO' })
+      expect(puntero()).toMatchObject({ currentVersionId: 'cv1', pendingVersionId: pendienteId() })
+      expect(version(pendienteId())).toMatchObject({ status: 'PREPARING', number: null })
+    })
+
+    it('Planes libres C2 (regresión): publicar una v1 no estrena nada', async () => {
+      mockEstrenar.mockClear()
+      await expect(publicarVersion(entrada({ PRO: PRO_MENSUAL_NUEVO }), 1, STAFF)).resolves.toMatchObject({ number: 2 })
+      expect(mockEstrenar).not.toHaveBeenCalled()
     })
 
     it('con una v2 YA vigente e interruptor apagado, publicar otra v2 sí activa (retirar u ocultar no se queda sin editor)', async () => {

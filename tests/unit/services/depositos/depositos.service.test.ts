@@ -1,0 +1,218 @@
+/**
+ * Planes libres C2: la entrada de un SPEI (abonos y salidas) y las piezas del registro que no necesitan la base. Lo que la base
+ * respalda (CHECK, triggers, dos conexiones) está en tests/integration/depositos/.
+ */
+const entorno: { SPEI_BANCO_DE_AVOQADO?: string } = {}
+jest.mock('@/config/env', () => ({ env: entorno }))
+jest.mock('@/services/moneyCases/abrirCasos', () => ({ abrirCasos: jest.fn().mockResolvedValue(1) }))
+jest.mock('@/services/activityAudit.service', () => ({ writeLegacyActivityAuditTx: jest.fn().mockResolvedValue(undefined) }))
+jest.mock('@/services/privateStorage.service', () => ({ buildPrivateFilePath: jest.fn(), savePrivateFileAtPath: jest.fn() }))
+
+import { abrirCasos } from '@/services/moneyCases/abrirCasos'
+import { writeLegacyActivityAuditTx } from '@/services/activityAudit.service'
+import {
+  bajarLoAplicado,
+  bancoDeAvoqado,
+  darDestino,
+  depositoSchema,
+  estrenarRegistroDeDepositos,
+  fechaCorta,
+  normalizarDeposito,
+  registrarAbono,
+} from '@/services/depositos/depositos.service'
+
+const valido = { bancoEmisor: '40012', fechaOperacion: '2026-12-14', clave: 'ABC123', montoCents: 54900 }
+
+describe('depositoSchema y normalizarDeposito (r16 #2)', () => {
+  it('«2001» (BANXICO) y «90601» (GBM) pasan sin confirmar', () => {
+    expect(depositoSchema.safeParse({ ...valido, bancoEmisor: '2001' }).success).toBe(true)
+    expect(depositoSchema.safeParse({ ...valido, bancoEmisor: '90601' }).success).toBe(true)
+  })
+
+  it('«600» y «Banorte» dan 400 con texto en español', () => {
+    for (const bancoEmisor of ['600', 'Banorte']) {
+      expect(() => normalizarDeposito({ ...valido, bancoEmisor })).toThrow(
+        expect.objectContaining({
+          statusCode: 400,
+          code: 'DEPOSITO_INVALIDO',
+          message: 'El banco emisor es el código del CEP: 4 o 5 dígitos.',
+        }),
+      )
+    }
+  })
+
+  it('un código de 5 dígitos fuera de la lista da 400 BANCO_POR_CONFIRMAR sin confirmar y pasa con bancoNuevoConfirmado', () => {
+    expect(() => normalizarDeposito({ ...valido, bancoEmisor: '99999' })).toThrow(
+      expect.objectContaining({
+        statusCode: 400,
+        code: 'BANCO_POR_CONFIRMAR',
+        message: 'Ese banco no está en nuestra lista: confirma que el CEP dice 99999',
+      }),
+    )
+    expect(normalizarDeposito({ ...valido, bancoEmisor: '99999', bancoNuevoConfirmado: true }).bancoEmisor).toBe('99999')
+  })
+
+  it('« ab 12 » y «AB12» dan la misma clave; el día queda a medianoche UTC', () => {
+    const a = normalizarDeposito({ ...valido, clave: ' ab 12 ' })
+    const b = normalizarDeposito({ ...valido, clave: 'AB12' })
+    expect(a.clave).toBe('AB12')
+    expect(b.clave).toBe('AB12')
+    expect(a.fechaOperacion.toISOString()).toBe('2026-12-14T00:00:00.000Z')
+  })
+
+  it('rechaza una clave con guiones o de más de 30, un día que no existe, un importe en cero, con decimales o negativo', () => {
+    for (const malo of [
+      { clave: 'AB-12' },
+      { clave: 'A'.repeat(31) },
+      { fechaOperacion: '2026-02-30' },
+      { fechaOperacion: '2026-12-14T10:00' },
+      { montoCents: 0 },
+      { montoCents: 10.5 },
+      { montoCents: -100 },
+    ])
+      expect(depositoSchema.safeParse({ ...valido, ...malo }).success).toBe(false)
+  })
+})
+
+describe('bancoDeAvoqado (r13 #3)', () => {
+  afterEach(() => delete entorno.SPEI_BANCO_DE_AVOQADO)
+  it('un código del CEP vale; vacío o «BBVA» cuenta como faltante (no tumba el arranque)', () => {
+    entorno.SPEI_BANCO_DE_AVOQADO = ' 40012 '
+    expect(bancoDeAvoqado()).toBe('40012')
+    entorno.SPEI_BANCO_DE_AVOQADO = 'BBVA'
+    expect(bancoDeAvoqado()).toBeNull()
+    delete entorno.SPEI_BANCO_DE_AVOQADO
+    expect(bancoDeAvoqado()).toBeNull()
+  })
+})
+
+describe('fechaCorta', () => {
+  it('el día en la zona del negocio: las 01:00 UTC del 5 son el 4-dic en México', () => {
+    expect(fechaCorta(new Date('2026-12-05T01:00:00Z'), 'America/Mexico_City')).toBe('4-dic')
+    expect(fechaCorta(new Date('2026-01-04T18:00:00Z'), null)).toBe('4-ene')
+  })
+})
+
+const txFalsa = (marca: unknown = { estrenadoEn: new Date() }) => ({
+  estrenoDelRegistroSpei: { findUnique: jest.fn().mockResolvedValue(marca) },
+  depositoRecibido: {
+    createMany: jest.fn(),
+    findUnique: jest.fn(),
+    findUniqueOrThrow: jest.fn(),
+    updateMany: jest.fn(),
+  },
+  terminalOrder: { count: jest.fn() },
+  moneyAnomaly: { findMany: jest.fn().mockResolvedValue([]), updateMany: jest.fn() },
+  venue: { findUnique: jest.fn() },
+  $executeRawUnsafe: jest.fn(),
+  $executeRaw: jest.fn(),
+})
+
+describe('sin estreno (r10 #3)', () => {
+  it('registrarAbono y darDestino dan 409 REGISTRO_SIN_ESTRENO sin escribir', async () => {
+    const tx = txFalsa(null)
+    const quien = { venueId: 'v', staffId: 's' }
+    await expect(registrarAbono(tx as any, normalizarDeposito(valido), quien)).rejects.toMatchObject({
+      statusCode: 409,
+      code: 'REGISTRO_SIN_ESTRENO',
+      message: 'Esto se abre al publicar la primera oferta v2',
+    })
+    await expect(darDestino(tx as any, 'd', 1, quien, { destino: 'PEDIDO_TERMINAL', terminalOrderId: 'p' })).rejects.toMatchObject({
+      code: 'REGISTRO_SIN_ESTRENO',
+    })
+    expect(tx.depositoRecibido.createMany).not.toHaveBeenCalled()
+    expect(tx.depositoRecibido.updateMany).not.toHaveBeenCalled()
+  })
+})
+
+describe('darDestino DEVOLUCION sin la cuenta de Avoqado (r13 #3)', () => {
+  it('503 FALTA_BANCO_DE_AVOQADO sin leer ni escribir el abono', async () => {
+    const tx = txFalsa()
+    await expect(
+      darDestino(tx as any, 'd', 1, { venueId: 'v', staffId: 's' }, { destino: 'DEVOLUCION', motivo: 'No era para nosotros' }),
+    ).rejects.toMatchObject({ statusCode: 503, code: 'FALTA_BANCO_DE_AVOQADO' })
+    expect(tx.depositoRecibido.findUnique).not.toHaveBeenCalled()
+    expect(tx.depositoRecibido.updateMany).not.toHaveBeenCalled()
+  })
+})
+
+describe('estrenarRegistroDeDepositos (Astra 4)', () => {
+  it('con la marca puesta no toma el candado ni cuenta', async () => {
+    const tx = txFalsa()
+    await estrenarRegistroDeDepositos(tx as any, 'staff')
+    expect(tx.$executeRawUnsafe).not.toHaveBeenCalled()
+    expect(tx.terminalOrder.count).not.toHaveBeenCalled()
+  })
+
+  it('con pedidos SPEI da 409 PEDIDOS_SPEI_ANTES_DEL_ESTRENO con el número, después del candado y sin marca', async () => {
+    const tx = txFalsa(null)
+    tx.terminalOrder.count.mockResolvedValue(2)
+    await expect(estrenarRegistroDeDepositos(tx as any, 'staff')).rejects.toMatchObject({
+      statusCode: 409,
+      code: 'PEDIDOS_SPEI_ANTES_DEL_ESTRENO',
+      message: 'Hay 2 pedidos de terminal por transferencia: el estreno espera su migración',
+    })
+    expect(tx.$executeRawUnsafe).toHaveBeenCalledWith('LOCK TABLE "TerminalOrder" IN SHARE ROW EXCLUSIVE MODE')
+    expect(tx.terminalOrder.count).toHaveBeenCalledWith({ where: { paymentMethod: 'SPEI' } })
+    expect(tx.$executeRaw).not.toHaveBeenCalled()
+  })
+
+  it('sin pedidos SPEI deja la marca (ON CONFLICT DO NOTHING)', async () => {
+    const tx = txFalsa(null)
+    tx.terminalOrder.count.mockResolvedValue(0)
+    await estrenarRegistroDeDepositos(tx as any, 'staff')
+    expect(tx.$executeRaw).toHaveBeenCalledTimes(1)
+    expect(String((tx.$executeRaw.mock.calls[0][0] as TemplateStringsArray).join('?'))).toContain('ON CONFLICT ("id") DO NOTHING')
+  })
+})
+
+describe('bajarLoAplicado (Fallo #3): el único que baja lo aplicado', () => {
+  const instante = new Date('2026-12-16T18:00:00.000Z')
+
+  it('CAS sobre un PLAN sin devuelto, explicado ni toma; abre UN SPEI_SOBRANTE por esta corrección con lo que bajó', async () => {
+    const tx = txFalsa()
+    tx.depositoRecibido.updateMany.mockResolvedValue({ count: 1 })
+    tx.depositoRecibido.findUniqueOrThrow.mockResolvedValue({
+      id: 'dep',
+      venueId: 'v',
+      bancoEmisor: '40012',
+      clave: 'ABC',
+      fechaOperacion: new Date('2026-12-14T00:00:00Z'),
+      aplicadoCents: 30000,
+      montoCents: 54900,
+    })
+
+    await bajarLoAplicado(tx as any, 'dep', { bajaCents: 24900, staffId: 's', instante })
+
+    expect(tx.depositoRecibido.updateMany).toHaveBeenCalledWith({
+      where: { id: 'dep', destino: 'PLAN', devueltoCents: 0, explicadoCents: 0, devolucionTomadaPor: null, aplicadoCents: { gte: 24900 } },
+      data: { aplicadoCents: { decrement: 24900 }, revision: { increment: 1 } },
+    })
+    expect(abrirCasos).toHaveBeenCalledWith(tx, [
+      expect.objectContaining({ category: 'SPEI_SOBRANTE', key: 'sobrante:dep:2026-12-16T18:00:00.000Z', venueId: 'v', amount: '249.00' }),
+    ])
+    // Nunca cambia el importe de un caso abierto.
+    expect(tx.moneyAnomaly.updateMany).not.toHaveBeenCalled()
+    expect(writeLegacyActivityAuditTx).toHaveBeenCalledWith(
+      tx,
+      expect.objectContaining({ action: 'DEPOSITO_SPEI_APLICADO_BAJO', entityId: 'dep' }),
+    )
+  })
+
+  it('si su sobrante ya se devuelve o ya se resolvió: 409 PAGO_CON_SOBRANTE_EN_CURSO y no abre caso', async () => {
+    const tx = txFalsa()
+    tx.depositoRecibido.updateMany.mockResolvedValue({ count: 0 })
+    ;(abrirCasos as jest.Mock).mockClear()
+    await expect(bajarLoAplicado(tx as any, 'dep', { bajaCents: 100, staffId: 's', instante })).rejects.toMatchObject({
+      statusCode: 409,
+      code: 'PAGO_CON_SOBRANTE_EN_CURSO',
+    })
+    expect(abrirCasos).not.toHaveBeenCalled()
+  })
+
+  it('lo que se acorta va en centavos enteros mayores que cero', async () => {
+    const tx = txFalsa()
+    await expect(bajarLoAplicado(tx as any, 'dep', { bajaCents: 0, staffId: 's', instante })).rejects.toMatchObject({ statusCode: 400 })
+    expect(tx.depositoRecibido.updateMany).not.toHaveBeenCalled()
+  })
+})

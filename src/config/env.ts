@@ -87,6 +87,12 @@ const envSchema = z.object({
   STRIPE_PUBLISHABLE_KEY: z.string().startsWith('pk_').optional(),
   STRIPE_WEBHOOK_SECRET: z.string().startsWith('whsec_').optional(),
 
+  // Planes libres C2 (r11 #3, r13 #3): el participante SPEI (código del CEP de Banxico) de la cuenta de Avoqado de donde salen las
+  // devoluciones de los abonos. Sin él no se reserva ni se toma una devolución (503 FALTA_BANCO_DE_AVOQADO), y una salida que llega
+  // sin él (o de otro banco) se guarda igual y abre su caso de revisión. Un valor que no es ^[0-9]{4,5}$ cuenta como faltante (no tumba
+  // el arranque por una variable opcional).
+  SPEI_BANCO_DE_AVOQADO: z.string().optional(),
+
   // OpenAI
   OPENAI_API_KEY: z.string().optional(),
 

@@ -597,3 +597,107 @@ describe('rejectSpei', () => {
     })
   })
 })
+
+/**
+ * Planes libres C2 (r7 #6, r17 #2, r19 #1, Astra 4): la subida lee la forma del pedido en la consulta que ya hacía; un pedido LIGA
+ * (todo pedido de antes del estreno) sube EXACTAMENTE como B; uno CON_DEPOSITO tiene archivo propio y escritura condicionada.
+ */
+describe('uploadSpeiProof · familia A (hoy no cambia) y CON_DEPOSITO', () => {
+  const archivo = { buffer: Buffer.from('hola'), mimetype: 'application/pdf', originalname: 'r.pdf', size: 100 }
+  const pedido = (aprobacionSpei: 'LIGA' | 'CON_DEPOSITO', paymentStatus = 'AWAITING_PROOF') => ({
+    id: 'ord_1',
+    orderNumber: 'AVO-0001',
+    venueId: 'v',
+    paymentMethod: 'SPEI',
+    paymentStatus,
+    aprobacionSpei,
+  })
+
+  beforeEach(() => {
+    jest.clearAllMocks()
+    uploadFileMock.mockResolvedValue('https://firebase-storage.test/url?token=abc')
+  })
+
+  it('LIGA: la misma consulta (más la forma), la ruta proof.<ext> de develop y update where { id } sin rechazo nuevo', async () => {
+    ;(prisma.terminalOrder.findUnique as jest.Mock).mockResolvedValue(pedido('LIGA', 'REJECTED'))
+    ;(prisma.terminalOrder.update as jest.Mock).mockResolvedValue({ id: 'ord_1', paymentStatus: 'PROOF_UPLOADED', items: [] })
+
+    await uploadSpeiProof({ orderId: 'ord_1', venueId: 'v', file: archivo })
+
+    expect(prisma.terminalOrder.findUnique).toHaveBeenCalledTimes(1)
+    expect(prisma.terminalOrder.findUnique).toHaveBeenCalledWith({ where: { id: 'ord_1' }, omit: { aprobacionSpei: false } })
+    expect(uploadFileMock).toHaveBeenCalledWith(archivo.buffer, 'dev/venues/v/tpv-orders/ord_1/proof.pdf', 'application/pdf')
+    const llamada = (prisma.terminalOrder.update as jest.Mock).mock.calls[0][0]
+    expect(llamada.where).toEqual({ id: 'ord_1' })
+    expect(llamada.include).toEqual({ items: true })
+    expect(Object.keys(llamada.data).sort()).toEqual(
+      [
+        'paymentStatus',
+        'speiApprovalToken',
+        'speiProofMimeType',
+        'speiProofUploadedAt',
+        'speiProofUrl',
+        'speiRejectionReason',
+        'speiTokenExpiresAt',
+      ].sort(),
+    )
+    expect(sendSpeiProofForSalesMock).toHaveBeenCalledWith(expect.objectContaining({ isResubmit: true }))
+  })
+
+  it('LIGA (r19 #1): un P2025 del update sale igual que en develop (sin «ya no acepta comprobantes»)', async () => {
+    ;(prisma.terminalOrder.findUnique as jest.Mock).mockResolvedValue(pedido('LIGA'))
+    const p2025 = Object.assign(new Error('Record to update not found.'), { code: 'P2025' })
+    ;(prisma.terminalOrder.update as jest.Mock).mockRejectedValue(p2025)
+    await expect(uploadSpeiProof({ orderId: 'ord_1', venueId: 'v', file: archivo })).rejects.toBe(p2025)
+  })
+
+  it('CON_DEPOSITO: archivo propio proof-<cuid>.<ext> y escritura condicionada al estado', async () => {
+    ;(prisma.terminalOrder.findUnique as jest.Mock).mockResolvedValue(pedido('CON_DEPOSITO'))
+    ;(prisma.terminalOrder.update as jest.Mock).mockResolvedValue({ id: 'ord_1', paymentStatus: 'PROOF_UPLOADED', items: [] })
+
+    await uploadSpeiProof({ orderId: 'ord_1', venueId: 'v', file: archivo })
+
+    expect(uploadFileMock.mock.calls[0][1]).toMatch(/^dev\/venues\/v\/tpv-orders\/ord_1\/proof-c[a-z0-9]{24}\.pdf$/)
+    expect((prisma.terminalOrder.update as jest.Mock).mock.calls[0][0].where).toEqual({
+      id: 'ord_1',
+      paymentStatus: { in: ['AWAITING_PROOF', 'REJECTED'] },
+    })
+  })
+
+  it('CON_DEPOSITO: si el pedido ya avanzó (otra subida, aprobado o vencido) → 409 «Este pedido ya no acepta comprobantes» sin correo', async () => {
+    ;(prisma.terminalOrder.findUnique as jest.Mock).mockResolvedValue(pedido('CON_DEPOSITO'))
+    ;(prisma.terminalOrder.update as jest.Mock).mockRejectedValue(Object.assign(new Error('not found'), { code: 'P2025' }))
+    await expect(uploadSpeiProof({ orderId: 'ord_1', venueId: 'v', file: archivo })).rejects.toMatchObject({
+      statusCode: 409,
+      message: 'Este pedido ya no acepta comprobantes',
+    })
+    expect(sendSpeiProofForSalesMock).not.toHaveBeenCalled()
+  })
+
+  it('CON_DEPOSITO: la revisión del estado va ANTES de escribir el archivo', async () => {
+    ;(prisma.terminalOrder.findUnique as jest.Mock).mockResolvedValue(pedido('CON_DEPOSITO', 'EXPIRED'))
+    await expect(uploadSpeiProof({ orderId: 'ord_1', venueId: 'v', file: archivo })).rejects.toThrow(/estado EXPIRED/)
+    expect(uploadFileMock).not.toHaveBeenCalled()
+  })
+})
+
+describe('approveSpei · familia A (la liga del correo no hace consultas nuevas)', () => {
+  beforeEach(() => jest.clearAllMocks())
+
+  it('una lectura y una escritura, como develop', async () => {
+    ;(prisma.terminalOrder.findUnique as jest.Mock).mockResolvedValue({
+      id: 'ord_1',
+      paymentStatus: 'PROOF_UPLOADED',
+      speiApprovalToken: 'T1',
+      items: [],
+    })
+    ;(prisma.terminalOrder.update as jest.Mock).mockResolvedValue({ id: 'ord_1', paymentStatus: 'PAID', items: [] })
+    await approveSpei({ orderId: 'ord_1', approvedBy: 'magic-link', token: 'T1' })
+    expect(prisma.terminalOrder.findUnique).toHaveBeenCalledTimes(1)
+    expect(prisma.terminalOrder.findUnique).toHaveBeenCalledWith({ where: { id: 'ord_1' }, include: { items: true } })
+    expect(prisma.terminalOrder.update).toHaveBeenCalledTimes(1)
+    expect(prisma.$transaction).not.toHaveBeenCalled()
+    expect(sendPaymentConfirmedMock).toHaveBeenCalledTimes(1)
+    expect(sendSerialAssignmentRequestMock).toHaveBeenCalledTimes(1)
+  })
+})

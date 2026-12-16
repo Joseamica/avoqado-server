@@ -158,11 +158,27 @@ export async function listMoneyCases(params: { estado: 'abiertos' | 'cerrados'; 
 const fechaLarga = (d: Date) =>
   d.toLocaleDateString('es-MX', { timeZone: 'America/Mexico_City', day: 'numeric', month: 'long', year: 'numeric' })
 
+/**
+ * Planes libres C2 (r8 #4): los casos que le deben algo a un abono SPEI los cierra su propio flujo (`darDestino`, `registrarSalida`,
+ * `explicarSobrante`), nunca el cierre genérico. La lista vive aquí a propósito: este servicio no importa nada de los depósitos.
+ */
+const CASOS_DE_FLUJO_PROPIO: Record<string, string> = {
+  SPEI_SIN_APLICAR: 'Este caso se cierra cuando el abono se aplica o se devuelve',
+  SPEI_DEVOLUCION: 'Este caso se cierra al guardar la evidencia de la devolución',
+  SPEI_SOBRANTE: 'Este caso se cierra al guardar la devolución del sobrante o su explicación',
+}
+
 export async function closeMoneyCase(params: { id: string; tipo: CierreTipo; texto: string; montoVisto: string | null; staffId: string }) {
   const { id, tipo, texto, montoVisto, staffId } = params
-  // Un solo UPDATE con candado: gana quien llega primero y sólo si el caso sigue abierto y con el monto que la persona vio.
+  // Un solo UPDATE con candado: gana quien llega primero y sólo si el caso sigue abierto, con el monto que la persona vio y no es
+  // de los que cierra su propio flujo.
   const cambio = await prisma.moneyAnomaly.updateMany({
-    where: { id, resolvedAt: null, amount: montoVisto === null ? null : new Prisma.Decimal(montoVisto) },
+    where: {
+      id,
+      resolvedAt: null,
+      amount: montoVisto === null ? null : new Prisma.Decimal(montoVisto),
+      category: { notIn: Object.keys(CASOS_DE_FLUJO_PROPIO) },
+    },
     data: { resolvedAt: new Date(), resolvedBy: staffId, resolution: texto, resolutionKind: tipo },
   })
 
@@ -173,6 +189,8 @@ export async function closeMoneyCase(params: { id: string; tipo: CierreTipo; tex
       const [quien] = await armar([actual], new Date())
       throw new ConflictError(`Este caso ya lo cerró ${quien.resolvedByName ?? 'otra persona'} el ${fechaLarga(actual.resolvedAt)}`)
     }
+    const flujoPropio = CASOS_DE_FLUJO_PROPIO[actual.category]
+    if (flujoPropio) throw new ConflictError(flujoPropio, 'CASO_SE_CIERRA_EN_SU_FLUJO')
     // Sigue abierto: lo que cambió es el monto (el vigilante lo actualiza si el cliente vuelve a pagar).
     throw new ConflictError(
       `El caso cambió: ahora ${actual.amount ? `son $${actual.amount.toFixed(2)}` : 'no tiene monto'}. Revísalo antes de cerrarlo.`,
