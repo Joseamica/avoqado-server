@@ -37,6 +37,7 @@ const baseProduct = (overrides: Record<string, any> = {}) => ({
   recipe: { totalCost: new Decimal(8.02) },
   venue: {
     type: 'RESTAURANT',
+    name: 'Café de Prueba',
     currency: 'MXN',
     city: 'Ciudad de México',
     address: 'Av. Test 100',
@@ -312,17 +313,15 @@ describe('getMarketBenchmark', () => {
       },
     )
 
-    it('cuenta los tokens de las dos preguntas', async () => {
+    it('cuenta los tokens de las dos preguntas en un solo registro: cada registro puede disparar una recarga con cargo', async () => {
       prismaMock.product.findFirst.mockResolvedValue(giro('SALON', 'Shampoo 300 ml', 'Retail'))
       fetchMock.mockResolvedValueOnce(placesOk)
       mockChatCompletionsCreate.mockResolvedValueOnce(elige('hair_care')).mockResolvedValueOnce(openAiOk())
 
       await getMarketBenchmark('venue-1', 'prod-001')
 
-      expect(mockRecordTokenUsage.mock.calls.map(([u]) => [u.promptTokens, u.completionTokens])).toEqual([
-        [300, 10],
-        [1200, 200],
-      ])
+      expect(mockRecordTokenUsage).toHaveBeenCalledTimes(1)
+      expect(mockRecordTokenUsage).toHaveBeenCalledWith(expect.objectContaining({ promptTokens: 1500, completionTokens: 210 }))
     })
 
     it('si Google falla después de la primera pregunta, sus tokens ya quedaron contados', async () => {
@@ -334,6 +333,21 @@ describe('getMarketBenchmark', () => {
 
       expect(mockRecordTokenUsage).toHaveBeenCalledTimes(1)
       expect(mockRecordTokenUsage).toHaveBeenCalledWith(expect.objectContaining({ promptTokens: 300, completionTokens: 10 }))
+    })
+
+    it('el propio negocio no cuenta como comparable, aunque Google lo escriba con otras mayúsculas o sin acento', async () => {
+      const producto = giro('CLOTHING', 'Vestido midi lino', 'Vestidos')
+      producto.venue = { ...producto.venue, name: 'Boutique Magnólia' }
+      prismaMock.product.findFirst.mockResolvedValue(producto)
+      fetchMock.mockResolvedValueOnce({
+        ok: true,
+        json: async () => ({ status: 'OK', results: [{ name: 'BOUTIQUE MAGNOLIA ', business_status: 'OPERATIONAL' }] }),
+      })
+      mockChatCompletionsCreate.mockResolvedValueOnce(elige('clothing_store'))
+
+      const result = await getMarketBenchmark('venue-1', 'prod-001')
+
+      expect(result).toMatchObject({ medianEstimate: null, comparablesFound: 0 })
     })
 
     it('sin ningún lugar parecido cerca no propone precio', async () => {

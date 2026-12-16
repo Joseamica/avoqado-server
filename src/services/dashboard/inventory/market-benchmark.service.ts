@@ -154,7 +154,13 @@ interface NearbyVenue {
   types: string[]
 }
 
-async function fetchNearbyVenues(lat: number, lng: number, tipo: TipoDeLugar, radiusMeters = 1000): Promise<NearbyVenue[]> {
+async function fetchNearbyVenues(
+  lat: number,
+  lng: number,
+  tipo: TipoDeLugar,
+  ownName: string,
+  radiusMeters = 1000,
+): Promise<NearbyVenue[]> {
   const apiKey = process.env.GOOGLE_GEOLOCATION_API_KEY
   if (!apiKey) {
     throw new AppError('GOOGLE_GEOLOCATION_API_KEY is not configured', 500)
@@ -176,15 +182,24 @@ async function fetchNearbyVenues(lat: number, lng: number, tipo: TipoDeLugar, ra
   }
 
   const results = data.results ?? []
-  return results
-    .filter(r => r.business_status === 'OPERATIONAL')
-    .slice(0, 15) // OpenAI doesn't need 60 names; 15 is enough signal
-    .map(r => ({
-      name: String(r.name ?? ''),
-      rating: typeof r.rating === 'number' ? r.rating : null,
-      userRatingsTotal: typeof r.user_ratings_total === 'number' ? r.user_ratings_total : null,
-      types: Array.isArray(r.types) ? r.types : [],
-    }))
+  return (
+    results
+      .filter(r => r.business_status === 'OPERATIONAL')
+      // El propio negocio también sale en el mapa: no se compara consigo mismo.
+      .filter(
+        r =>
+          String(r.name ?? '')
+            .trim()
+            .localeCompare(ownName.trim(), 'es', { sensitivity: 'base' }) !== 0,
+      )
+      .slice(0, 15) // OpenAI doesn't need 60 names; 15 is enough signal
+      .map(r => ({
+        name: String(r.name ?? ''),
+        rating: typeof r.rating === 'number' ? r.rating : null,
+        userRatingsTotal: typeof r.user_ratings_total === 'number' ? r.user_ratings_total : null,
+        types: Array.isArray(r.types) ? r.types : [],
+      }))
+  )
 }
 
 // ---- Geocoding (fallback when lat/lng are missing) -----------------------
@@ -337,6 +352,7 @@ export async function getMarketBenchmark(
       recipe: { select: { totalCost: true } },
       venue: {
         select: {
+          name: true,
           type: true,
           currency: true,
           city: true,
@@ -367,10 +383,63 @@ export async function getMarketBenchmark(
   }
 
   // 4. ¿Qué tipo de lugar vende esto? Los giros de comida van directo a restaurantes.
-  // Los tokens se cuentan en cada pregunta: si algo falla después, ya se gastaron. Que no se puedan contar no
-  // bloquea el resultado.
+  let promptTokens = 0
+  let completionTokens = 0
   const ask = async (prompt: string) => {
-    const { parsed, promptTokens, completionTokens } = await askOpenAI(prompt)
+    const answer = await askOpenAI(prompt)
+    promptTokens += answer.promptTokens
+    completionTokens += answer.completionTokens
+    return answer.parsed
+  }
+
+  const category = product.category?.name ?? null
+  let tipo: TipoDeLugar | null = 'restaurant'
+  let nearby: NearbyVenue[] = []
+  let estimate: OpenAIEstimate = {
+    medianEstimate: null,
+    rangeLow: null,
+    rangeHigh: null,
+    confidence: 'low',
+    reasoning: 'No encontramos negocios cercanos que vendan algo parecido para comparar.',
+  }
+  try {
+    const vendeComida = categoryOfVenueType(product.venue.type) === 'FOOD_SERVICE' || product.venue.type === 'HOTEL_RESTAURANT'
+    if (!vendeComida) {
+      const answer = await ask(buildPlaceTypePrompt({ venueType: product.venue.type, productName: product.name, category }))
+      tipo =
+        typeof answer?.tipo === 'string' && Object.prototype.hasOwnProperty.call(TIPOS_DE_LUGAR, answer.tipo)
+          ? (answer.tipo as TipoDeLugar)
+          : null
+    }
+
+    // 5. Find competitors and ask for the estimate. Sin nadie parecido cerca no hay contra quién comparar: no se inventa.
+    if (tipo) nearby = await fetchNearbyVenues(lat, lng, tipo, product.venue.name)
+    logger.info('[MARKET_BENCHMARK] competitors found', {
+      venueId,
+      productId,
+      placeType: tipo,
+      count: nearby.length,
+    })
+
+    if (tipo && nearby.length > 0) {
+      estimate = toEstimate(
+        await ask(
+          buildPrompt({
+            tipo,
+            productName: product.name,
+            category,
+            currency: product.venue.currency,
+            city: product.venue.city,
+            nearby,
+            currentPrice: product.price.toNumber(),
+            currentCost: product.recipe?.totalCost?.toNumber() ?? product.cost?.toNumber() ?? null,
+          }),
+        ),
+      )
+    }
+  } finally {
+    // 6. Record actual token usage, también si algo falló a la mitad: ya se gastaron. 🔴 UNA sola vez por análisis:
+    // cada registro puede disparar una recarga automática con cargo. Best-effort: si falla, no bloquea el resultado.
     if (!options.skipBudget && (promptTokens > 0 || completionTokens > 0)) {
       try {
         await tokenBudgetService.recordTokenUsage({
@@ -384,54 +453,9 @@ export async function getMarketBenchmark(
         logger.warn('[MARKET_BENCHMARK] failed to record token usage', { venueId, productId, error: err })
       }
     }
-    return parsed
   }
 
-  const category = product.category?.name ?? null
-  let tipo: TipoDeLugar | null = 'restaurant'
-  const vendeComida = categoryOfVenueType(product.venue.type) === 'FOOD_SERVICE' || product.venue.type === 'HOTEL_RESTAURANT'
-  if (!vendeComida) {
-    const answer = await ask(buildPlaceTypePrompt({ venueType: product.venue.type, productName: product.name, category }))
-    tipo =
-      typeof answer?.tipo === 'string' && Object.prototype.hasOwnProperty.call(TIPOS_DE_LUGAR, answer.tipo)
-        ? (answer.tipo as TipoDeLugar)
-        : null
-  }
-
-  // 5. Find competitors and ask for the estimate. Sin nadie parecido cerca no hay contra quién comparar: no se inventa.
-  const nearby = tipo ? await fetchNearbyVenues(lat, lng, tipo, 1000) : []
-  logger.info('[MARKET_BENCHMARK] competitors found', {
-    venueId,
-    productId,
-    placeType: tipo,
-    count: nearby.length,
-  })
-
-  let estimate: OpenAIEstimate = {
-    medianEstimate: null,
-    rangeLow: null,
-    rangeHigh: null,
-    confidence: 'low',
-    reasoning: 'No encontramos negocios cercanos que vendan algo parecido para comparar.',
-  }
-  if (tipo && nearby.length > 0) {
-    estimate = toEstimate(
-      await ask(
-        buildPrompt({
-          tipo,
-          productName: product.name,
-          category,
-          currency: product.venue.currency,
-          city: product.venue.city,
-          nearby,
-          currentPrice: product.price.toNumber(),
-          currentCost: product.recipe?.totalCost?.toNumber() ?? product.cost?.toNumber() ?? null,
-        }),
-      ),
-    )
-  }
-
-  // 6. Build result + cache
+  // 7. Build result + cache
   const result: MarketBenchmarkResult = {
     productId: product.id,
     productName: product.name,
