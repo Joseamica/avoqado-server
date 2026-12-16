@@ -1346,17 +1346,40 @@ describe('«No llegó» (C6-2, ruling C)', () => {
 })
 
 describe('«Devolver» (C6-2, r7 #7)', () => {
-  it('(r13 #3) sin la cuenta de Avoqado: 503 FALTA_BANCO_DE_AVOQADO antes de escribir; el aviso sigue AVISADO, sin abono nuevo, y uno ya registrado sigue SIN_APLICAR', async () => {
+  it('(r13 #3) sin la cuenta de Avoqado: el abono SÍ se registra (familia A) y da 503 FALTA_BANCO_DE_AVOQADO; nada más se escribe: el aviso sigue AVISADO, el abono SIN_APLICAR con su caso a las 24 h, y «No llegó» da AVISO_CON_DEPOSITO', async () => {
     bancoDeAvoqadoConfigurado(undefined)
-    const a = await aviso()
+    const a = await aviso({ comprobantes: [49900, 30000] })
     const d = f.spei(49900)
     await expect(devolver(a, d)).rejects.toMatchObject({ statusCode: 503, code: 'FALTA_BANCO_DE_AVOQADO' })
-    expect(await leerIntento(a.id)).toMatchObject({ estado: 'AVISADO', revision: a.revision })
-    expect(await prisma.depositoRecibido.count({ where: { clave: d.clave } })).toBe(0)
+    expect(await leerIntento(a.id)).toMatchObject({ estado: 'AVISADO', revision: a.revision, cerradoPorId: null, cerradoEn: null })
+    const abono = await abonoDe(d)
+    expect(abono).toMatchObject({
+      destino: 'SIN_APLICAR',
+      registradoEnIntentoId: a.id,
+      intentoId: null,
+      aplicadoCents: 0,
+      devolucionTomadaPor: null,
+    })
+    expect(await prisma.depositoRecibido.count({ where: { clave: d.clave } })).toBe(1)
+    expect(await casosDe('SPEI_DEVOLUCION', f.venueA)).toHaveLength(0)
+    expect(await logs('PLAN_PAGO_MANUAL_EN_DEVOLUCION')).toHaveLength(0)
+    expect(await logs('PLAN_AVISO_SEPARADO')).toHaveLength(0)
+    expect(
+      (await prisma.comprobanteDePago.findMany({ where: { id: { in: a.comprobantes } }, select: { intentoId: true }, take: 2 })).map(
+        c => c.intentoId,
+      ),
+    ).toEqual([a.id, a.id])
 
-    const { abono } = await registrarElAbonoDelAviso(a.id, f.ana, d)
+    // Reintentarlo no duplica nada: el mismo abono, otra vez 503.
     await expect(devolver(a, d)).rejects.toMatchObject({ statusCode: 503, code: 'FALTA_BANCO_DE_AVOQADO' })
-    expect(await abonoDe(d)).toMatchObject({ destino: 'SIN_APLICAR', revision: abono.revision, devolucionTomadaPor: null })
+    expect(await abonoDe(d)).toMatchObject({ id: abono.id, destino: 'SIN_APLICAR', revision: abono.revision })
+    await expect(noLlego(a)).rejects.toMatchObject(conDeposito(d, abono.id))
+
+    await deHace25Horas(abono.id)
+    await abrirCasosDeAbonosSinAplicar()
+    expect(await casosDe('SPEI_SIN_APLICAR', f.venueA)).toEqual([
+      expect.objectContaining({ stripeEventId: expect.stringContaining(abono.id), resolvedAt: null }),
+    ])
   })
 
   it('reserva el depósito: EN_DEVOLUCION con quién y cuándo, DEVOLUCION tomada por quien devuelve con su caso y la bitácora; la dueña ve «Importe en revisión»; reenviarlo da yaEstaba; ya no se confirma ni se marca «No llegó», y otro aviso no lo usa', async () => {

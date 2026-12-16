@@ -1,5 +1,7 @@
 // tests/unit/services/email.noLlegoYDevuelto.test.ts — Planes libres C6-2: «No encontramos tu depósito» y «Te devolvimos tu
 // transferencia» a la dueña (email-templates.md).
+import { readFileSync } from 'fs'
+import { join } from 'path'
 import emailService from '../../../src/services/email.service'
 
 const envio = jest.spyOn(emailService as unknown as { sendEmail: (o: unknown) => Promise<boolean> }, 'sendEmail').mockResolvedValue(true)
@@ -52,4 +54,11 @@ describe.each([
     expect(html).toContain('Tienda &lt;Centro&gt;')
     expect(html).not.toContain('Tienda <Centro>')
   })
+})
+
+// email-templates.md: lo que ve la dueña se prueba con `scripts/test-all-emails.ts` (el script manda correos reales: no se corre aquí).
+it('los tres correos de la transferencia a la dueña están en scripts/test-all-emails.ts', () => {
+  const guion = readFileSync(join(__dirname, '../../../scripts/test-all-emails.ts'), 'utf8')
+  for (const m of ['sendPagoConfirmadoEmail', 'sendPagoNoLlegoEmail', 'sendTransferenciaDevueltaEmail'])
+    expect(guion).toContain(`emailService.${m}(testEmail`)
 })

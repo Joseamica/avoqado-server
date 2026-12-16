@@ -18,11 +18,10 @@
  */
 import type { DepositoRecibido, IntentoDePago, Prisma } from '@prisma/client'
 import logger from '@/config/logger'
-import AppError, { BadRequestError, ConflictError, NotFoundError, ServiceUnavailableError } from '@/errors/AppError'
+import AppError, { BadRequestError, ConflictError, NotFoundError } from '@/errors/AppError'
 import { resolvePlanNotificationTarget } from '@/services/access/planNotification.service'
 import { writeLegacyActivityAuditTx } from '@/services/activityAudit.service'
 import {
-  bancoDeAvoqado,
   darDestino,
   fechaCorta,
   normalizarDeposito,
@@ -437,8 +436,9 @@ export async function marcarNoLlego(
 /**
  * El dinero sí llegó y se regresa (r7 #7). Registra el abono en ESTE aviso (§1) y, en una transacción sin candados de plan: CAS a
  * EN_DEVOLUCION y `darDestino` DEVOLUCION (C2: lo reserva, cierra su `SPEI_SIN_APLICAR`, abre `SPEI_DEVOLUCION` y lo deja tomado por
- * quien devuelve). Sin la cuenta de Avoqado, 503 antes de escribir nada (r13 #3). La dueña ve «Importe en revisión» (C4) y el correo
- * sale hasta que `registrarSalida` lo cierra con la evidencia (DEVUELTO).
+ * quien devuelve). Sin la cuenta de Avoqado, el abono queda registrado (el dinero llegó: familia A) y `darDestino` da 503 dentro de la
+ * transacción, que no escribe nada más: el aviso sigue AVISADO y el abono SIN_APLICAR, con su caso a las 24 h (r13 #3). La dueña ve
+ * «Importe en revisión» (C4) y el correo sale hasta que `registrarSalida` lo cierra con la evidencia (DEVUELTO).
  */
 export async function devolverAviso(
   intentoId: string,
@@ -449,7 +449,6 @@ export async function devolverAviso(
   const mismoAbono = marcadosDe(c.mismoAbono)
   const motivo = c.motivo?.trim()
   if (!motivo) throw new BadRequestError(TEXTOS.FALTA_MOTIVO_DEVOLUCION, 'MOTIVO_REQUERIDO')
-  if (!bancoDeAvoqado()) throw new ServiceUnavailableError(TEXTO.FALTA_BANCO, 'FALTA_BANCO_DE_AVOQADO')
   const d = normalizarDeposito(c.deposito)
 
   const devueltoCon = (i: Pick<IntentoDePago, 'id' | 'estado'>, a: Pick<DepositoRecibido, 'destino' | 'intentoId'>) =>

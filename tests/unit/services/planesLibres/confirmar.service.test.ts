@@ -38,7 +38,7 @@ jest.mock('@/services/planesLibres/pagoManual/avisosDePago.service', () => ({
   intentosDelAviso: jest.fn(),
 }))
 
-import { ConflictError } from '@/errors/AppError'
+import { ConflictError, ServiceUnavailableError } from '@/errors/AppError'
 import { resolvePlanNotificationTarget } from '@/services/access/planNotification.service'
 import { writeLegacyActivityAuditTx } from '@/services/activityAudit.service'
 import { bancoDeAvoqado, darDestino, porQueNoSePuede, registrarAbono, registroEstrenado } from '@/services/depositos/depositos.service'
@@ -821,7 +821,7 @@ describe('devolverAviso', () => {
     ;(darDestino as jest.Mock).mockResolvedValue(abono({ destino: 'DEVOLUCION', intentoId: INTENTO, aplicadoCents: 0 }))
   })
 
-  it('antes de escribir: sin estreno 409; sin marcar 400; más de 50 400; sin motivo 400 MOTIVO_REQUERIDO; sin el banco de Avoqado 503 — nada registrado', async () => {
+  it('antes de escribir: sin estreno 409; sin marcar 400; más de 50 400; sin motivo 400 MOTIVO_REQUERIDO — nada registrado', async () => {
     ;(registroEstrenado as jest.Mock).mockResolvedValueOnce(null)
     await expect(devolverAviso(INTENTO, STAFF, devolucion())).rejects.toMatchObject({ statusCode: 409, code: 'REGISTRO_SIN_ESTRENO' })
     await expect(devolverAviso(INTENTO, STAFF, devolucion({ mismoAbono: [] }))).rejects.toMatchObject({
@@ -837,14 +837,35 @@ describe('devolverAviso', () => {
       statusCode: 400,
       code: 'MOTIVO_REQUERIDO',
     })
-    ;(bancoDeAvoqado as jest.Mock).mockReturnValue(null)
-    await expect(devolverAviso(INTENTO, STAFF, devolucion())).rejects.toMatchObject({
-      statusCode: 503,
-      code: 'FALTA_BANCO_DE_AVOQADO',
-      message: 'Falta configurar la cuenta de Avoqado de donde salen las devoluciones: no transfieras todavía',
-    })
     expect(registrarAbono).not.toHaveBeenCalled()
     expect(prismaMock.intentoDePago.updateMany).not.toHaveBeenCalled()
+  })
+
+  it('(r13 #3) sin el banco de Avoqado: el abono SÍ se registra primero (familia A) y el 503 sale de darDestino dentro de la transacción; nada más se escribe', async () => {
+    ;(bancoDeAvoqado as jest.Mock).mockReturnValue(null)
+    const sinBanco = new ServiceUnavailableError(
+      'Falta configurar la cuenta de Avoqado de donde salen las devoluciones: no transfieras todavía',
+      'FALTA_BANCO_DE_AVOQADO',
+    )
+    ;(darDestino as jest.Mock).mockRejectedValueOnce(sinBanco)
+    await expect(devolverAviso(INTENTO, STAFF, devolucion())).rejects.toBe(sinBanco)
+    expect(registrarAbono).toHaveBeenCalledWith(prismaMock, expect.objectContaining({ clave: 'ABC123' }), {
+      venueId: VENUE,
+      staffId: STAFF,
+      registradoEnIntentoId: INTENTO,
+    })
+    expect(darDestino).toHaveBeenCalledWith(
+      prismaMock,
+      expect.any(String),
+      expect.any(Number),
+      expect.anything(),
+      expect.objectContaining({ destino: 'DEVOLUCION' }),
+    )
+    expect(writeLegacyActivityAuditTx).not.toHaveBeenCalledWith(
+      expect.anything(),
+      expect.objectContaining({ action: 'PLAN_PAGO_MANUAL_EN_DEVOLUCION' }),
+    )
+    expect(prismaMock.comprobanteDePago.updateMany).not.toHaveBeenCalled()
   })
 
   it('AVISADO: registra el abono en ESE aviso, CAS a EN_DEVOLUCION, darDestino DEVOLUCION con la revisión registrada, bitácora; sin plan ni correo', async () => {
