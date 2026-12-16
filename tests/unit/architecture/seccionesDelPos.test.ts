@@ -102,18 +102,26 @@ describe('casillas de secciones del POS (4c)', () => {
       'inventory:pos-section': 'Inventario',
       'cash-drawer:pos-section': 'Caja',
     }
+    // Lo que en el texto lleva a la pantalla de cada sección (Codex r6: «corte de caja» y *Cierre del día* son Caja).
+    const PANTALLAS: Record<string, string[]> = {
+      Ventas: ['*ventas*'],
+      Inventario: ['*inventario*'],
+      Caja: ['*caja*', 'corte de caja', '*cierre del día*'],
+    }
     const guias = ['android', 'windows'].flatMap(app =>
       (readdirSync(join(MANUAL, app), { recursive: true }) as string[]).filter(f => f.endsWith('.md')).map(f => join(MANUAL, app, f)),
     )
+    // Cualquier renglón (paso, problema frecuente o sin internet) que lleve a la pantalla nombra la casilla entre comillas
+    // («si tu puesto tiene «Caja»», o su nombre completo) en ese mismo renglón (Codex r6).
     const pasosSinAviso = (texto: string, seccion: string) =>
       texto
         .split('\n')
-        .filter(l => /^\s*\d+\.\s/.test(l) && l.includes(`*${seccion}*`))
-        .filter(l => !l.toLowerCase().includes(`si tu puesto tiene «${seccion.toLowerCase()}»`) && !l.includes('en el panel'))
+        .filter(l => PANTALLAS[seccion].some(p => l.toLowerCase().includes(p)))
+        .filter(l => !l.includes(`«${seccion}»`) && !l.includes('en el panel'))
 
     it('hay guías que revisar', () => expect(guias.length).toBeGreaterThan(50))
 
-    it.each(Object.keys(SECCION))('%s: toda guía con un paso hacia la sección la pide o avisa en el paso', casilla => {
+    it.each(Object.keys(SECCION))('%s: toda guía que lleva a la sección la pide o avisa en ese renglón', casilla => {
       const sinCasilla = guias.filter(g => {
         const texto = readFileSync(g, 'utf8')
         const cabecera = texto.slice(0, texto.indexOf('\n---', 4))
@@ -126,6 +134,13 @@ describe('casillas de secciones del POS (4c)', () => {
       expect(pasosSinAviso('2. Para contar, entra a *Inventario*: ahí todo funciona.', 'Inventario')).toHaveLength(1)
       expect(pasosSinAviso('2. Si tu puesto tiene «Inventario», entra a *Inventario*.', 'Inventario')).toHaveLength(0)
       expect(pasosSinAviso('4. Avísale a un gerente: lo resuelve en el panel, en *Ventas*.', 'Ventas')).toHaveLength(0)
+    })
+
+    it('regresión: también los renglones que no son pasos, y el corte de caja cuenta como Caja (Codex r6)', () => {
+      expect(pasosSinAviso('- Si no lo ves, sal a otra pestaña (por ejemplo *Ventas*).', 'Ventas')).toHaveLength(1)
+      expect(pasosSinAviso('4. En el corte de caja salen *Ventas en efectivo*.', 'Caja')).toHaveLength(1)
+      expect(pasosSinAviso('4. Si tu puesto tiene «Caja», en el corte de caja salen *Ventas en efectivo*.', 'Caja')).toHaveLength(0)
+      expect(pasosSinAviso('- *Ventas* sale a quien su puesto le da «Entrar a «Ventas» en el punto de venta».', 'Ventas')).toHaveLength(0)
     })
   })
 

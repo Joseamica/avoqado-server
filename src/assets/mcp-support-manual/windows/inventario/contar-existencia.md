@@ -31,7 +31,7 @@ keywords:
 
 ## Antes de empezar
 
-*Inventario* sale a quien su puesto le da «Entrar a «Inventario» en el punto de venta» y «Ver inventario» (de fábrica: gerente, administrador y dueño; antes de la 2.25.81, sólo por puesto). Los conteos dependen del plan: sin él, *Conteos* sale con candado.
+*Inventario* sale si tu puesto tiene «Inventario» (de fábrica: gerente, administrador y dueño). Los conteos dependen del plan: sin él, *Conteos* sale con candado.
 
 ## Pasos
 

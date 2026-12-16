@@ -39,7 +39,7 @@ keywords:
 - Si *Imprimir ticket* dice *Sin impresora · Configurar*, esta computadora no tiene impresora de tickets: tócalo y luego *Configurar impresora*.
 - Si sale «La impresora no tiene papel», pon papel y vuelve a imprimir.
 - *Ventas* sale a quien su puesto le da «Entrar a «Ventas» en el punto de venta» y el permiso de ver pagos (de fábrica: cajero, gerente, administrador y dueño): si no la ves o no abre, pide que reimprima el ticket alguien que sí pueda.
-- En *Cuentas*, *Imprimir ticket* no sale si la cuenta todavía debe algo ni a quien no tiene el permiso de ver pagos: reimprímelo desde *Ventas* o que lo haga alguien con ese permiso.
+- En *Cuentas*, *Imprimir ticket* no sale si la cuenta todavía debe algo ni a quien no tiene el permiso de ver pagos: reimprímelo desde *Ventas* si tu puesto tiene «Ventas», o que lo haga alguien con ese permiso.
 - *Imprimir ticket* trae el ticket del servidor: si sale «Sin conexión: el ticket se trae del servidor. Inténtalo cuando vuelva la red.», vuelve a tocarlo cuando regrese el internet.
 - Si sale «Este cobro ya es de otra cuenta. Cierra y vuelve a abrir la cuenta.», ese cobro se pasó a otra cuenta: cierra la cuenta, ábrela otra vez y vuelve a tocar.
 - Si una venta pagada en partes terminó de cobrarse sin internet o con internet muy lento, su ticket trae sólo el último cobro («Saldo pendiente»): cuando regrese el internet, imprime el completo con *Imprimir ticket de la venta* (paso 5).

@@ -1,8 +1,8 @@
 {
   "version": 1,
   "approvedBy": "Claude (regla del founder, 30-nov)",
-  "approvedAt": "2026-12-16T00:10:23.801Z",
-  "approvedHash": "390f99b12f0910bb65824a3d8309d81a50f5440bcd9ec7e33661cc28ca207ea0",
+  "approvedAt": "2026-12-16T00:22:10.767Z",
+  "approvedHash": "0f20d6a50f49b52930288d1f24c686bdf23ab463b7d7f8763fc89bfa701cf469",
   "retired": {
     "android/cobro/caja-cerrada-al-cobrar": "Promete «Abrir caja» al cobrar y la caja «Ninguna», apagadas (VERSION_MINIMA_VARIAS_CAJAS en null). Quitar este renglón al prenderlas (hz:nube0000:nadb8e1e).",
     "dashboard/terminales/elegir-caja-de-un-aparato": "Promete «Abrir caja» al cobrar y la caja «Ninguna», apagadas (VERSION_MINIMA_VARIAS_CAJAS en null). Quitar este renglón al prenderlas (hz:nube0000:nadb8e1e)."
@@ -155,13 +155,13 @@
       ]
     },
     "android/cobro/redondeo-de-efectivo": {
-      "sha256": "b47676a1f267775c7251969483c4bfd162ce20adc084f8e859eb0a69296a10c1",
+      "sha256": "f3d22999cbd668e393e9c14198efbe4c8f78a1d008dcd94ff9e2d9771495237b",
       "requiredPermissions": [
         "payments:create"
       ]
     },
     "android/cobro/sucursal-que-no-vende": {
-      "sha256": "d01bb83b3ec161cac6d14b406f459cd1d8fd81442500dddd341694ba25189a0f",
+      "sha256": "050dbfca917c1cf4d65e945397461ec638a0849913903cf8c0cc7e30151de244",
       "requiredPermissions": []
     },
     "android/impresoras/agregar-y-probar-impresora": {
@@ -179,7 +179,7 @@
       "gateKind": "FEATURE"
     },
     "android/inventario/contar-existencia": {
-      "sha256": "84e02a418afdd029b2e003d0262b19db032b6ac8f191747cb9dc99b02b7045e3",
+      "sha256": "181274014f181166c4952d35e12555b34cc0af5419acdcf2377cb84a4537013b",
       "requiredPermissions": [
         "inventory:read",
         "inventory:create",
@@ -412,7 +412,7 @@
       "gateKind": "FEATURE"
     },
     "android/recibos/imprimir-y-reimprimir-recibo": {
-      "sha256": "c3de21c65e8653e572fbfa142c8e4ae99fde9fca1f6e19ef28f7ce12c3e02685",
+      "sha256": "71f0af679ff56b36d470cc627b8a206a3578063f851c2160a7a5a464e87a9a83",
       "requiredPermissions": []
     },
     "android/reembolsos/hacer-cambio": {
@@ -430,13 +430,13 @@
       ]
     },
     "android/reportes/dia-de-negocio": {
-      "sha256": "9514d24714449b36aa328552dea645a7269909d3a7ff9333eed47a2154b0dd3f",
+      "sha256": "7f39428585b64a0bc93d6f9bcf7e004cee65c22ec01750f0bb77b36c85308192",
       "requiredPermissions": [
         "payments:read"
       ]
     },
     "android/reservas/atender-una-cita": {
-      "sha256": "bdd3702b97f0ddbd504c2383d9a0dfc4ad0245f2dc26a11883a807dd7276eb71",
+      "sha256": "8106cbece6f6ce522ea25a78259242dc0d126e96784499655d5cbe2c4a0d92c6",
       "requiredPermissions": [
         "reservations:read",
         "reservations:update"
@@ -1747,13 +1747,13 @@
       ]
     },
     "windows/cobro/redondeo-de-efectivo": {
-      "sha256": "f416aaf9734d07e3c0d1f9db21e12144bacbba73be642aad51ddd13be57f5663",
+      "sha256": "7f181f64cac5f6865a405dad86f90169f64ccc44c128315e04cb51b51bbffcf8",
       "requiredPermissions": [
         "payments:create"
       ]
     },
     "windows/cobro/sucursal-que-no-vende": {
-      "sha256": "aff7a4ff3afe9ab7c3f52fb47da5605d9f361564c9f633500d9cac126420d09d",
+      "sha256": "a3d31e0df41b514b747e8d5443b2e1a54ec8d0c9666526058bdd0e84042dd9eb",
       "requiredPermissions": []
     },
     "windows/impresoras/agregar-y-probar-impresora": {
@@ -1771,7 +1771,7 @@
       "gateKind": "FEATURE"
     },
     "windows/inventario/contar-existencia": {
-      "sha256": "efeb1f8dea92d163ee03520db7735032a88eaf9cbdf6cfb899715fa7e2e97d69",
+      "sha256": "51e2e9cac9a209525a75c41f1871c625e8f98b2c097e91ed09d3fc776e511fce",
       "requiredPermissions": [
         "inventory:read",
         "inventory:create",
@@ -1996,7 +1996,7 @@
       "gateKind": "FEATURE"
     },
     "windows/recibos/imprimir-y-reimprimir-recibo": {
-      "sha256": "393e928da6b153f11817dee4ebd4d61f3e1aed165d041eb9c1407276e43d2786",
+      "sha256": "f1855e3ef91b16722d346454343a752f1fc00857ac412cbab0a31abc63ed74e8",
       "requiredPermissions": []
     },
     "windows/reembolsos/hacer-cambio": {
@@ -2014,13 +2014,13 @@
       ]
     },
     "windows/reportes/dia-de-negocio": {
-      "sha256": "46614295c5f5ec9b2445301d948fc95f5bcd44fb8fd47ee1649a75e491a18c7a",
+      "sha256": "11aa51dcb3ad93aebc16f6950ae4b3812141ea16c9eee0a05503401db2162d42",
       "requiredPermissions": [
         "payments:read"
       ]
     },
     "windows/reservas/atender-una-cita": {
-      "sha256": "c65b445746cf728da1a71160df6688b7217f15b016c62a7ab6269f80f283e581",
+      "sha256": "c107d0bea3c4b3d2cdb790588c3f301d444e24258d52746e30e16f7433664182",
       "requiredPermissions": [
         "reservations:update"
       ],
