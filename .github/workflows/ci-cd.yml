@@ -280,6 +280,7 @@ jobs:
 
       - name: 🌗 TypeScript 7 (sólo informa)
         run: |
+          echo "::remove-matcher owner=tsc::"  # sin esto, setup-node pinta cada TS7-ERR como anotación roja en el PR
           set +e
           inicio=$(date +%s)
           /usr/bin/time -v -o /tmp/ts7-time.txt npm run typecheck:fast -- --pretty false --checkers 1 > /tmp/ts7-out.txt 2>&1
