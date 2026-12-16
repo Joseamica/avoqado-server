@@ -9,7 +9,7 @@ requiredPermissions:
 money: true
 versionMin: 2.25.32
 sourceRepo: avoqado-android
-sourceRef: 1e716891f7c0be73b44f32c5342d3da59615a2c7
+sourceRef: 248d4bbe5df1a8dd23741e29f92993460f671250
 deviceTested: 2026-11-18
 keywords:
   - tarjeta de regalo
@@ -46,7 +46,7 @@ Si en *Atajos* no sale *Tarjeta de regalo*, esta computadora no tiene las tarjet
 - Si aparece «Comprobando el cobro con saldo…», no vuelvas a cobrar con la tarjeta. Si tocas *Lo reviso después*, el aparato lo revisa solo cuando vuelve la conexión: sale «Cobro con saldo recuperado» (sí se cobró) o «Hay una venta por recuperar» (no se cobró: toca *Recuperar venta*).
 - Si arriba del carrito sale «Cobro con saldo sin confirmar: se pidieron $…», un cobro con tarjeta de regalo de este aparato sigue sin respuesta y todavía puede cobrarse: no vuelvas a cobrar esa venta, ni con la tarjeta ni en efectivo. Se quita sola cuando el cobro se confirma o se rechaza. Esa franja llega con una versión nueva de la app; si no la ves, igual no cobres otra vez esa venta.
 - Si aparece *Teléfono* al consultar, también puedes buscarla por el teléfono del cliente: toca *Teléfono*, escribe sus 10 dígitos y toca *Pedir código*; luego escribe el *Código de 6 dígitos* que le llega por WhatsApp (sólo si ese teléfono tiene tarjetas de regalo) y toca *Verificar*.
-- Si en el cobro la fila *Tarjeta de regalo* sale apagada con «Para pagar con tarjeta de regalo, la venta necesita artículos del catálogo.», la venta sólo trae montos tecleados: con saldo se pagan ventas con productos del catálogo.
+- Si en el cobro la fila *Tarjeta de regalo* sale apagada con «Para pagar con tarjeta de regalo, la venta necesita productos del catálogo.» (en una versión anterior, «…necesita artículos del catálogo.»), la venta sólo trae montos tecleados: con saldo se pagan ventas con productos del catálogo.
 - Si al salir sin cobrar lo que falta aparece «La cuenta sigue abierta con saldo por cobrar. También la encuentras en Más › Cuentas.», toca *Ver cuenta* para volver a cobrarla, o búscala después en *Más* › *Cuentas*. Su comanda sale hasta que la cobres completa.
 - Si el aviso «Cobro con saldo recuperado» (o la ventana de la cuenta, después de «Ya pagó … con saldo de la tarjeta…») dice «La venta quedó pagada. Si falta su ticket o su comanda, reimprímelos en Más › Cuentas.», el cobro sí se hizo y la venta ya está pagada: entra a *Más* › *Cuentas*, abre esa venta y toca *Reimprimir comanda* o imprime su ticket si no salieron. Ese texto llega con una versión nueva de la app.
 

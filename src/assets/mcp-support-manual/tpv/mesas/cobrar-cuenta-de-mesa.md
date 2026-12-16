@@ -1,6 +1,6 @@
 ---
 title: Cobrar la cuenta de una mesa en la terminal
-description: Cobra la cuenta de una mesa completa o dividida en partes iguales, por monto o por artículo, en efectivo o con tarjeta, desde la terminal.
+description: Cobra la cuenta de una mesa completa o dividida en partes iguales, por monto o por producto, en efectivo o con tarjeta, desde la terminal.
 product: tpv
 category: mesas
 task: cobrar-cuenta-de-mesa
@@ -11,7 +11,7 @@ gateKind: FEATURE
 money: true
 versionMin: 2.13.2
 sourceRepo: avoqado-tpv
-sourceRef: f36401460e21b5c726fb49d39d0ddedce934a13f
+sourceRef: 3e812e48ee5747b9a1a9327b4615a6dcafe706dd
 deviceTested: 2026-12-15
 keywords:
   - cobrar mesa
@@ -52,8 +52,8 @@ Abajo de las rondas, la cuenta enseña *Subtotal*, cada descuento con lo que de 
 ## Pasos
 
 1. En la cuenta de la mesa, toca *Pagar*.
-2. En *Cómo dividir el cobro*, deja *Cuenta completa* o elige *Monto personalizado*, *Partes iguales* o *Por artículo*.
-3. Monto personalizado: escribe el *Monto a cobrar*. Partes iguales: ajusta *Dividir entre* y *Cobrando*. Por artículo: marca los productos.
+2. En *Cómo dividir el cobro*, deja *Cuenta completa* o elige *Monto personalizado*, *Partes iguales* o *Por producto* (en versiones anteriores, *Por artículo*).
+3. Monto personalizado: escribe el *Monto a cobrar*. Partes iguales: ajusta *Dividir entre* y *Cobrando*. Por producto: marca los productos.
 4. Si dejan propina, escríbela en pesos en *Propina (opcional)*. Con tarjeta puedes dejarla vacía: la elige el cliente, si la pantalla de propina está encendida.
 5. Toca *Efectivo* o *Tarjeta*. Con efectivo sale *Cobro registrado*: toca *Cerrar*. Con tarjeta, la terminal la pide sin elegir *Tarjeta* otra vez. Si la cuenta quedó en $0.00, toca *Cerrar cuenta ($0.00)*.
 6. Si queda algo por cobrar: después del efectivo se ve en *Restante*; después de la tarjeta, toca *Continuar pagando* y luego *Pagar* otra vez.
@@ -69,8 +69,8 @@ Abajo de las rondas, la cuenta enseña *Subtotal*, cada descuento con lo que de 
 - Sale «No se pudo confirmar la cuenta con el servidor: no se cobró con tarjeta. Revisa la conexión e intenta de nuevo»: la terminal no alcanzó a revisar la cuenta y no pidió la tarjeta. Toca *Tarjeta* otra vez o cobra en *Efectivo*.
 - Si te regresas sin cobrar, lo escrito en *Propina (opcional)* sigue ahí. Si ya se intentó cobrar la tarjeta, escríbelo otra vez. En versiones anteriores se borra al regresar.
 - En la PAX con versiones anteriores, antes de pedir la tarjeta sale «Sincronizando cuenta…» unos 14 segundos: es normal, espera y no vuelvas a tocar.
-- Si ya pagaron una parte *Por artículo*, cobra lo que falta *Por artículo* o con *Cuenta completa*; si empezaron con *Partes iguales*, sigue con *Partes iguales* o *Cuenta completa*. No cambies a otra división: la tarjeta se puede aprobar sin que el cobro quede registrado en la cuenta. Si ya pasó y la cuenta sigue debiendo lo mismo, no vuelvas a cobrar la tarjeta y avisa a soporte.
-- *Por artículo* sólo se cobra con tarjeta: el botón de efectivo dice *Efectivo no disponible*.
+- Si ya pagaron una parte *Por producto*, cobra lo que falta *Por producto* o con *Cuenta completa*; si empezaron con *Partes iguales*, sigue con *Partes iguales* o *Cuenta completa*. No cambies a otra división: la tarjeta se puede aprobar sin que el cobro quede registrado en la cuenta. Si ya pasó y la cuenta sigue debiendo lo mismo, no vuelvas a cobrar la tarjeta y avisa a soporte.
+- *Por producto* sólo se cobra con tarjeta: el botón de efectivo dice *Efectivo no disponible*.
 - Si la mesa la atiende otro mesero y el negocio sólo deja cambiar su cuenta a quien la atiende, *Pagar* sólo sale a quien tiene permiso para cobrar cualquier mesa.
 - En la Nexgo, si la división no es *Cuenta completa*, sale «División no disponible en este equipo — cobra el total o usa efectivo».
 - Si un descuento dice «Fija: viene del cobro de vales» y su *Quitar* sale en gris (en versiones anteriores, un botón − en gris), al tocar el renglón aparece «Rebaja fija»: «Esta rebaja quedó fija al cobrar los vales y no se quita desde la caja. Si hay que cambiarla, avisa a un encargado.». Toca *Entendido*: esa rebaja no se quita desde la terminal. En versiones anteriores a la 2.22.1, el botón se ve activo y al tocarlo sale «Este descuento quedó fijo al cobrar los vales y no se quita desde la caja…».
