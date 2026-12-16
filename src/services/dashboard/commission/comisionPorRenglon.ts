@@ -225,13 +225,14 @@ export async function comisionarPorRenglon(
     ],
     skipDuplicates: true,
   })
-  // Trae algo de un esquema si le comisiona un renglón o lleva uno regalado ($0). Uno de sólo propina es de toda la cuenta: basta que ella lo tenga.
-  const trae = (renglones: Parte[]) => renglones.some(([base, valia]) => base > 0 || valia === 0 || enLaOrden.cobro.isZero())
+  // Trae algo de un esquema si puso dinero en un renglón suyo, si se lo comisiona o si lleva uno regalado ($0). Va por el dinero y no sólo por la base:
+  // al que termina de pagar un postre puede no quedarle base (Codex r1 #1). El de sólo propina es de toda la cuenta: basta que ella lo tenga.
+  const trae = (renglones: Record<string, Parte>) =>
+    Object.entries(renglones).some(([id, [base]]) => base > 0 || (puso.get(id) ?? 0) > 0 || !precios.get(id) || enLaOrden.cobro.isZero())
   return new Map(
-    partes.flatMap(({ configId, renglones }) => {
-      const suyos = Object.values(renglones)
-      return configId && trae(suyos) ? [[configId, suma(suyos.map(([base]) => base)) / 100] as const] : []
-    }),
+    partes.flatMap(({ configId, renglones }) =>
+      configId && trae(renglones) ? [[configId, suma(Object.values(renglones).map(([base]) => base)) / 100] as const] : [],
+    ),
   )
 }
 

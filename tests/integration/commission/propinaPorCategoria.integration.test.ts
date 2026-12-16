@@ -30,8 +30,8 @@ afterEach(() => borrarMundoComisiones(m))
 /** «Postres» con propina: $10 fijos por cobro, o el 20 %. */
 const FIJO = { calcType: 'FIXED', defaultRate: 10 } as const
 const PORCENTAJE = { calcType: 'PERCENTAGE', defaultRate: 0.2 } as const
-async function negocio(nombre: string, esquema: typeof FIJO | typeof PORCENTAJE): Promise<void> {
-  m = await crearMundoComisiones(`propina-${nombre}`, { ...esquema, includeTips: true })
+async function negocio(nombre: string, esquema: typeof FIJO | typeof PORCENTAJE, cambios: { includeTax?: boolean } = {}): Promise<void> {
+  m = await crearMundoComisiones(`propina-${nombre}`, { ...esquema, includeTips: true, ...cambios })
   ;[postres, cafes] = [await categoria(m), await categoria(m)]
   await esquemaPorCategorias(m, [postres])
 }
@@ -96,6 +96,14 @@ describe('lo que sigue igual', () => {
       { categoryId: postres, precio: 50, cortesia: true },
     ]
     expect(await cobrar(await orden(m, { subtotal: 100, renglones }), 100, 20)).toBe('4.00')
+  })
+
+  it('🔴 el cobro que puso dinero en el postre trae postre, aunque a su base ya no le quede nada: el IVA del producto cambió tras el abono', async () => {
+    await negocio('cambio-de-iva', FIJO, { includeTax: false })
+    const orderId = await orden(m, { subtotal: 100, renglones: [{ categoryId: postres, precio: 100, tratamiento: 'EXENTO' }] })
+    expect(await cobrar(orderId, 90, 0)).toBe('10.00') // comisionó $90; con el 16 % la cuenta entera vale $86.21
+    await prisma.product.updateMany({ where: { venueId: m.venueId }, data: { ivaTratamiento: 'IVA_16' } })
+    expect(await cobrar(orderId, 10, 20)).toBe('10.00')
   })
 
   it('un cobro de sólo propina, en una cuenta que trae postre', async () => {
