@@ -6,7 +6,7 @@
 // Load .env file for integration tests
 import * as dotenv from 'dotenv'
 import { motivoParaRechazarBaseDePruebas } from './baseDePruebasPermitida'
-import { quitarLlavesDeEnvio } from './sinLlavesDeEnvio'
+import { vaciarLlavesDeEnvio } from './sinLlavesDeEnvio'
 
 const testDatabaseUrlWasPresent = Object.prototype.hasOwnProperty.call(process.env, 'TEST_DATABASE_URL')
 const testDatabaseUrlFromCaller = process.env.TEST_DATABASE_URL
@@ -65,8 +65,9 @@ process.env.STRIPE_SECRET_KEY = 'sk_test_dummy_for_jest'
 process.env.RABBITMQ_URL = 'amqp://127.0.0.1:1'
 // Nunca mandar correo ni WhatsApp de verdad desde una prueba (hz:6dab954e:D1): `dotenv.config()` de arriba trae la llave real
 // de la Mac, y las pruebas de pedidos en línea mandaron ~40 correos en un minuto, gastando el cupo diario de Resend que
-// también usan el login y los recibos de clientes reales. Detalle y razones: sinLlavesDeEnvio.ts.
-quitarLlavesDeEnvio()
+// también usan el login y los recibos de clientes reales. VACÍAS y no borradas (hz:77c9a361:D1): borradas, @prisma/client relee el
+// .env y las revive; el 14-dic una corrida en la Mac mandó 185 correos a @test.com y dejó a producción sin correo hasta las 18:00.
+vaciarLlavesDeEnvio()
 
 console.log('ℹ️  Using caller-supplied TEST_DATABASE_URL for integration tests')
 

@@ -298,7 +298,7 @@ describe('getVenueTpvSettings — inheritance tests', () => {
   // ─── Error: empty venueId ──────────────────────────────────────────
 
   it('should throw NotFoundError when venueId is empty', async () => {
-    await expect(getVenueTpvSettings('')).rejects.toThrow('El ID del Venue es requerido.')
+    await expect(getVenueTpvSettings('')).rejects.toThrow('El ID de la sucursal es requerido.')
   })
 })
 

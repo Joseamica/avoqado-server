@@ -572,6 +572,8 @@ describe('🔴 ninguna llave foránea bloqueante queda sin atender', () => {
   const INALCANZABLES_EN_UN_DEMO: Record<string, string> = {
     AngelPayUserAccount: 'cuenta de cobro de AngelPay: activar cobros está cerrado en un demo',
     CapabilityGrant: 'funciones contratadas: plan y funciones sueltas cerrados en un demo (LIVE_DEMO no paga plan)',
+    ContratoLocal:
+      'planes locales (prueba, prepago, cortesía): no nacen en un demo (empezarPruebaLocal y darCortesia lo niegan; la conversión deja de ser demo al escribir la prueba)',
     CashMachineClose:
       'cierre de la máquina de efectivo: la sección cash-machine está en APP_BLOQUEADAS de candadoDemo, así que un demo no empareja máquina ni sube cierres',
     CashMachineIncident:

@@ -54,7 +54,12 @@ let staffId: string, staffVenueId: string, cafeId: string, panId: string, catego
 /** D5: el personal extra que crean sus pruebas (se borra con el de la suite, después de sus filas). */
 const personalExtra: string[] = []
 
-const filas = (orderId: string) => prisma.orderDiscount.findMany({ where: { orderId }, orderBy: [{ createdAt: 'asc' }, { id: 'asc' }] })
+// hz:a029cb6b:D28: un descuento a mano se llama «Descuento» y lo que escribió el personal va en `reason`; aquí se busca por ese texto.
+const filas = async (orderId: string) =>
+  (await prisma.orderDiscount.findMany({ where: { orderId }, orderBy: [{ createdAt: 'asc' }, { id: 'asc' }] })).map(f => ({
+    ...f,
+    name: f.name === 'Descuento' && f.reason ? f.reason : f.name,
+  }))
 const renglonDe = (orderId: string, productId: string) => prisma.orderItem.findFirstOrThrow({ where: { orderId, productId } })
 const cabecera = async (orderId: string) => {
   const o = await prisma.order.findUniqueOrThrow({ where: { id: orderId } })
@@ -672,7 +677,7 @@ describe('cartilla y cupón juntos', () => {
       data: { stampCardId: cartilla.id, customerId: cliente.id, venueId, rewardType: 'FREE_PRODUCT', rewardLabel: 'Café gratis' },
     })
     const { redeemStampReward } = await import('@/services/wallet/redeemStampReward.service')
-    await redeemStampReward(venueId, o.id, premio.id, { staffId })
+    await redeemStampReward(venueId, o.id, premio.id, { origen: { tipo: 'PANEL' }, staffId })
     await applyManualDiscount(o.id, 'FIXED_AMOUNT', 10, 'Diez', staffVenueId, undefined, undefined, venueId)
     const [cafe, pan] = [await renglonDe(o.id, cafeId), await renglonDe(o.id, panId)]
     const [filaPremio, filaDiez] = await filas(o.id)
@@ -731,7 +736,12 @@ describe('🔴 D1 (hz:6d7988af): el % de cuenta no cuenta la pieza que regaló u
       data: { venueId, name: `10 % D1 ${randomUUID()}`, type: 'PERCENTAGE', value: 10, scope: 'ORDER' },
     })
     const { redeemStampReward } = await import('@/services/wallet/redeemStampReward.service')
-    return { orderId: o.id, premioId: premio.id, canjear: () => redeemStampReward(venueId, o.id, premio.id, { staffId }), diez }
+    return {
+      orderId: o.id,
+      premioId: premio.id,
+      canjear: () => redeemStampReward(venueId, o.id, premio.id, { origen: { tipo: 'PANEL' }, staffId }),
+      diez,
+    }
   }
   /** Una clienta con su premio «Café gratis» por canjear (para la venta que la caja crea con el premio adentro). */
   async function clientaConPremio() {
@@ -751,7 +761,7 @@ describe('🔴 D1 (hz:6d7988af): el % de cuenta no cuenta la pieza que regaló u
     await canjear()
     await applyOrderDiscount(venueId, orderId, diez.id, staffId)
     expect(await porNombre(orderId)).toEqual([
-      ['Café gratis', 100],
+      ['Premio: Café gratis', 100],
       [diez.name, 10],
     ])
     expect(await cabecera(orderId)).toEqual({ subtotal: 200, descuento: 110, total: 90, saldo: 90 })
@@ -763,7 +773,7 @@ describe('🔴 D1 (hz:6d7988af): el % de cuenta no cuenta la pieza que regaló u
     await canjear()
     expect(await porNombre(orderId)).toEqual([
       [diez.name, 10],
-      ['Café gratis', 100],
+      ['Premio: Café gratis', 100],
     ])
     expect(await cabecera(orderId)).toEqual({ subtotal: 200, descuento: 110, total: 90, saldo: 90 })
   })
@@ -772,7 +782,7 @@ describe('🔴 D1 (hz:6d7988af): el % de cuenta no cuenta la pieza que regaló u
     await canjear()
     expect(await applyDiscountToOrder(orderId, diez.id, staffVenueId, undefined, venueId)).toMatchObject({ success: true, amount: 10 })
     expect(await porNombre(orderId)).toEqual([
-      ['Café gratis', 100],
+      ['Premio: Café gratis', 100],
       [diez.name, 10],
     ])
     expect(await cabecera(orderId)).toMatchObject({ descuento: 110, total: 90 })
@@ -818,9 +828,11 @@ describe('🔴 D1 (hz:6d7988af): el % de cuenta no cuenta la pieza que regaló u
     const { orderId, premioId, productos } = await cafeCubiertoAlCien([{ precio: 80 }])
     const { redeemStampReward } = await import('@/services/wallet/redeemStampReward.service')
     // En fd5294730 elegía el café (más caro): el 100 % se re-derivaba a $0, la cuenta seguía en $80 y el canje se rechazaba.
-    await expect(redeemStampReward(venueId, orderId, premioId, { staffId })).resolves.toMatchObject({ discountAmount: 80 })
+    await expect(redeemStampReward(venueId, orderId, premioId, { origen: { tipo: 'PANEL' }, staffId })).resolves.toMatchObject({
+      discountAmount: 80,
+    })
     const taza = await renglonDe(orderId, productos[0].id)
-    expect((await filas(orderId)).find(f => f.name === 'Café gratis')?.reparto).toMatchObject({ renglones: { [taza.id]: 8000 } })
+    expect((await filas(orderId)).find(f => f.name === 'Premio: Café gratis')?.reparto).toMatchObject({ renglones: { [taza.id]: 8000 } })
     expect(await cabecera(orderId)).toMatchObject({ subtotal: 180, descuento: 180, total: 0 })
   })
   it('🔴 Codex r3 #5: con todo ya en $0 (sólo el café, al 100 %), el premio no se ofrece (la tienda) ni se quema (el canje)', async () => {
@@ -828,7 +840,7 @@ describe('🔴 D1 (hz:6d7988af): el % de cuenta no cuenta la pieza que regaló u
     const { premiosEnLaCuentaEnTx, redeemStampReward } = await import('@/services/wallet/redeemStampReward.service')
     // En fd5294730 la lectura sumaba de vuelta el 100 % y ofrecía «$100»; al tocarlo, el canje lo rechazaba.
     expect((await premiosEnLaCuentaEnTx(prisma, venueId, orderId, [premioId])).get(premioId)).toMatchObject({ monto: 0, renglonId: null })
-    await expect(redeemStampReward(venueId, orderId, premioId, { staffId })).rejects.toThrow(
+    await expect(redeemStampReward(venueId, orderId, premioId, { origen: { tipo: 'PANEL' }, staffId })).rejects.toThrow(
       'Esta cuenta no tiene nada sobre lo que aplicar el premio.',
     )
     expect(await prisma.stampReward.findUniqueOrThrow({ where: { id: premioId } })).toMatchObject({
@@ -841,7 +853,7 @@ describe('🔴 D1 (hz:6d7988af): el % de cuenta no cuenta la pieza que regaló u
     await canjear()
     await applyOrderDiscount(venueId, orderId, diez.id, staffId)
     expect(await porNombre(orderId)).toEqual([
-      ['Café gratis', 70],
+      ['Premio: Café gratis', 70],
       [diez.name, 7],
     ])
     expect(await cabecera(orderId)).toEqual({ subtotal: 140, descuento: 77, total: 63, saldo: 63 })
@@ -876,7 +888,9 @@ describe('🔴 D1 (hz:6d7988af): el % de cuenta no cuenta la pieza que regaló u
     expect(await cabecera(orderId)).toMatchObject({ descuento: 20, total: 180 })
     // Y el canje que confirma esa baja entra igual: $90 de baja, cuenta en $90.
     const { redeemStampReward } = await import('@/services/wallet/redeemStampReward.service')
-    await expect(redeemStampReward(venueId, orderId, premioId, { staffId, bajaEsperada: 90 })).resolves.toMatchObject({
+    await expect(
+      redeemStampReward(venueId, orderId, premioId, { origen: { tipo: 'PANEL' }, staffId, bajaEsperada: 90 }),
+    ).resolves.toMatchObject({
       discountAmount: 100,
     })
     expect(await cabecera(orderId)).toMatchObject({ descuento: 110, total: 90 })
@@ -907,7 +921,7 @@ describe('🔴 D1 (hz:6d7988af): el % de cuenta no cuenta la pieza que regaló u
       expect(Number(creada.total)).toBe(80)
       expect(await porNombre(creada.id)).toEqual([
         ['Descuento de la cuenta', 20],
-        ['Café gratis', 100],
+        ['Premio: Café gratis', 100],
       ])
       expect(await cabecera(creada.id)).toEqual({ subtotal: 200, descuento: 120, total: 80, saldo: 80 })
     },
@@ -938,7 +952,7 @@ describe('🔴 D1 (hz:6d7988af): el % de cuenta no cuenta la pieza que regaló u
     const { orderId, canjear, diez } = await dosCafesConPremio()
     await canjear()
     await applyOrderDiscount(venueId, orderId, diez.id, staffId)
-    const premio = (await filas(orderId)).find(f => f.name === 'Café gratis')!
+    const premio = (await filas(orderId)).find(f => f.name === 'Premio: Café gratis')!
     await removeOrderDiscount(venueId, orderId, premio.id, staffId)
     expect(await porNombre(orderId)).toEqual([[diez.name, 20]])
     expect(await cabecera(orderId)).toEqual({ subtotal: 200, descuento: 20, total: 180, saldo: 180 })
@@ -1772,7 +1786,7 @@ describe('B2c: renglones que cambian debajo de un descuento (P4, P5)', () => {
       data: { stampCardId: cartilla.id, customerId: cliente.id, venueId, rewardType: 'FREE_PRODUCT', rewardLabel: 'Café gratis' },
     })
     const { redeemStampReward } = await import('@/services/wallet/redeemStampReward.service')
-    await redeemStampReward(venueId, o.id, premio.id, { staffId })
+    await redeemStampReward(venueId, o.id, premio.id, { origen: { tipo: 'PANEL' }, staffId })
     const cafe = await renglonDe(o.id, cafeId)
     await removeOrderItem(venueId, o.id, cafe.id, await version(o.id))
     expect(await filas(o.id)).toEqual([])
@@ -1811,7 +1825,7 @@ describe('B2c: renglones que cambian debajo de un descuento (P4, P5)', () => {
       },
     })
     const { redeemStampReward } = await import('@/services/wallet/redeemStampReward.service')
-    const r = await redeemStampReward(venueId, o.id, premio.id, { staffId })
+    const r = await redeemStampReward(venueId, o.id, premio.id, { origen: { tipo: 'PANEL' }, staffId })
     const pan = await renglonDe(o.id, panId)
     expect(r.discountAmount).toBe(50)
     expect((await filas(o.id)).map(f => f.reparto)).toEqual([

@@ -1,8 +1,8 @@
 {
   "pagina": "windows/clientes/crear-cliente",
   "sourceRepo": "avoqado-android",
-  "sourceRef": "1a36b66083d7d69e2942bf0cb1d0202f13253f9e",
-  "version": "2.25.79 + rama feat/permisos-fase-4-boton-con-pin (sin publicar)",
+  "sourceRef": "b451f93b277ca2080f1f9d4a706311782851974b",
+  "version": "2.25.80 + rama fix/hz95925cb6-d3-alta-y-sellos-sin-respuesta (sin publicar)",
   "pasos": [
     {
       "paso": 1,
@@ -85,7 +85,7 @@
     {
       "paso": 4,
       "archivo": "app/src/main/java/com/avoqado/pos/customers/presentation/CustomersViewModel.kt",
-      "linea": 209,
+      "linea": 221,
       "cita": "terminar(numero, repository.createCustomer(request))"
     }
   ],
@@ -93,18 +93,28 @@
     {
       "permiso": "customers:create",
       "archivo": "avoqado-server/src/routes/mobile.routes.ts",
-      "linea": 1626
+      "linea": 2014
     }
   ],
   "plan": [],
   "sinInternet": [
     {
-      "afirmacion": "Sin red el alta no se encola: el fallo de la petición vuelve como error",
+      "afirmacion": "Sin red el alta no se encola: lo que seguro no salió dice «Sin conexión: para crear al cliente necesitas internet.»",
       "archivo": "app/src/main/java/com/avoqado/pos/customers/data/CustomersRepository.kt",
-      "linea": 202
+      "linea": 175
     },
     {
-      "afirmacion": "El error del alta llega al diálogo del formulario",
+      "afirmacion": "«No se pudo confirmar»: se mandó y no se sabe si quedó",
+      "archivo": "app/src/main/java/com/avoqado/pos/customers/data/CustomersRepository.kt",
+      "linea": 173
+    },
+    {
+      "afirmacion": "Guardar otra vez sin cambiar los datos no duplica: va con la misma llave",
+      "archivo": "app/src/main/java/com/avoqado/pos/core/data/network/EnvioConLlave.kt",
+      "linea": 64
+    },
+    {
+      "afirmacion": "El error o la duda del alta llega al diálogo del formulario, que sigue abierto con lo escrito",
       "archivo": "app/src/main/java/com/avoqado/pos/customers/presentation/CustomersViewModel.kt",
       "linea": 242
     }
@@ -138,15 +148,20 @@
     {
       "ruta": "Problema: el servidor exige teléfono o correo",
       "archivo": "avoqado-server/src/services/dashboard/customer.dashboard.service.ts",
-      "linea": 394
+      "linea": 429
     },
     {
-      "ruta": "Problema: el formulario deja guardar con sólo un nombre (cualquiera de los 4 campos)",
+      "ruta": "Problema: «Guardar» está apagado sin teléfono ni correo",
       "archivo": "app/src/main/java/com/avoqado/pos/customers/presentation/CreateCustomerView.kt",
       "linea": 64
     },
     {
-      "ruta": "Problema: un rechazo sale en el diálogo «No se pudo crear el cliente»",
+      "ruta": "Problema: el formulario dice «Escribe el teléfono o el correo»",
+      "archivo": "app/src/main/java/com/avoqado/pos/customers/presentation/CreateCustomerView.kt",
+      "linea": 316
+    },
+    {
+      "ruta": "Problema: un rechazo sale en el diálogo «No se pudo crear el cliente», y la duda en «No se pudo confirmar»",
       "archivo": "app/src/main/java/com/avoqado/pos/customers/presentation/CreateCustomerView.kt",
       "linea": 340
     },
@@ -188,7 +203,7 @@
     {
       "ruta": "Problema: en el selector de una venta ya cobrada, «Crear» puede salir con candado",
       "archivo": "app/src/main/java/com/avoqado/pos/transactions/presentation/TransactionDetailSheet.kt",
-      "linea": 1206
+      "linea": 1208
     },
     {
       "ruta": "Problema: en la Devolución a saldo a favor, «Crear» puede salir con candado",
@@ -214,12 +229,31 @@
       "ruta": "Problema: al tocar «Crear» con candado se pide el código (abrirAltaConPin) antes de abrir el formulario",
       "archivo": "app/src/main/java/com/avoqado/pos/customers/presentation/CustomersViewModel.kt",
       "linea": 272
+    },
+    {
+      "ruta": "Problema: «Ya existe un cliente con el teléfono…» lo contesta el SERVIDOR",
+      "archivo": "avoqado-server/src/services/dashboard/customer.dashboard.service.ts",
+      "linea": 409
     }
   ],
   "aparato": {
-    "estado": "NO PROBADO EN APARATO",
-    "fotos": [],
-    "filasCreadas": []
+    "estado": "PROBADO",
+    "aparato": "POS de WINDOWS en la PC del laboratorio del Alien",
+    "version": "código de b451f93b2 (PR #562; la app es la de f164b93d6, después sólo cambiaron pruebas), contra el SERVIDOR 313ad70b3 en una copia local de la base",
+    "fecha": "2026-12-15",
+    "fotos": [
+      "docs/audit/2026-12-15-d3-alta-y-sellos-sin-respuesta/full-testing/capturas/win-08.png",
+      "docs/audit/2026-12-15-d3-alta-y-sellos-sin-respuesta/full-testing/capturas/win-09.png",
+      "docs/audit/2026-12-15-d3-alta-y-sellos-sin-respuesta/full-testing/capturas/win-15.png",
+      "docs/audit/2026-12-15-d3-alta-y-sellos-sin-respuesta/full-testing/capturas/win-16.png",
+      "docs/audit/2026-12-15-d3-alta-y-sellos-sin-respuesta/full-testing/capturas/win-17.png",
+      "docs/audit/2026-12-15-d3-alta-y-sellos-sin-respuesta/full-testing/capturas/win-28.png"
+    ],
+    "filasCreadas": [
+      "Customer FULLTEST-Win* (6 filas en la copia)"
+    ],
+    "nota": "Recorrido completo, con respuesta perdida, servidor colgado y red lenta: docs/audit/2026-12-15-d3-alta-y-sellos-sin-respuesta/full-testing/report.md",
+    "apkSha256": "f9afe13eb31f5101af58151267836cefdbd2bcce389be46df59c57a049111f79"
   },
   "codex": {
     "lote": 4,

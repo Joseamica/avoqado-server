@@ -54,6 +54,7 @@ import { admisionAlLlegar } from '../alLlegar/admision'
 import { decisionDeLaLlave as decisionComunDeLaLlave } from '../alLlegar/decisionDeLaLlave'
 import { getAcceptingStatus } from '../presence.service'
 import { quoteCart, toPublicQuote, type CartItemInput } from '../quote.service'
+import { rechazarSiTraePaquete } from '../paqueteDeLaTienda'
 import { generateTrackingToken } from '../trackingToken'
 import { cardOnlineAvailable, chargeMerchant, findCardMerchant, type MerchantSnapshot } from './merchant'
 
@@ -257,6 +258,9 @@ const findCharge = (db: Prisma.TransactionClient, venueId: string, idempotencyKe
   db.onlineOrderCharge.findUnique({ where: { venueId_idempotencyKey: { venueId, idempotencyKey } } })
 
 export async function createCardOnlineDraft(input: CreateCardDraftInput, opts: CreateOnlineOrderOptions): Promise<CardDraftResult> {
+  // Paquete en el folio (hz:433063d4:D18): con paquete se paga en la caja, en los dos modos («Mi equipo» y «Pagar en línea» de
+  // «Nadie»). Depende sólo de la solicitud: antes de la llave y de leer nada, y nada se escribe.
+  rechazarSiTraePaquete(input.items)
   const now = input.now ?? new Date()
   const { venueId, idempotencyKey } = input
   const externalId = `web:${idempotencyKey}`

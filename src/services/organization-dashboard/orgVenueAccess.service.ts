@@ -10,6 +10,7 @@ import {
 import { pinQueConserva } from '@/services/organization-dashboard/pinQueConserva'
 import type { TerminalActor } from '@/services/dashboard/terminals.superadmin.service'
 import { BadRequestError, ConflictError, ForbiddenError } from '@/errors/AppError'
+import { canAddSeat, lockSeatCap, SEAT_CAP_REACHED_CODE } from '@/services/access/seatCap.service'
 
 /**
  * Org-scoped wrappers around the venue-access service. Every venue touched by an
@@ -21,13 +22,44 @@ import { BadRequestError, ConflictError, ForbiddenError } from '@/errors/AppErro
 async function assertVenueInOrg(venueId: string, orgId: string) {
   const venue = await prisma.venue.findFirst({ where: { id: venueId, organizationId: orgId }, select: { id: true } })
   if (!venue) {
-    throw new ForbiddenError('La sucursal no pertenece a esta organización')
+    throw new ForbiddenError('La sucursal no pertenece a este negocio')
   }
 }
 
 /**
+ * Tope de usuarios del plan (hz:c2c36bfb:D4): cada persona que queda ACTIVA en la sucursal y hoy no lo está ocupa un lugar, como al
+ * invitar o al dar sucursales, y con el MISMO mecanismo que ellos (founder, 15-dic, «A»): candado del tope → quién ya está → conteo.
+ * Quien ya está activo (cambio de puesto o de PIN) no cuenta, y soporte (SUPERADMIN) nunca. Si no caben todos, 403 SEAT_CAP_REACHED
+ * y no se da ninguno. Los cruces rarísimos que comparten todas las altas con tope (una baja a la vez, la 2.ª conexión) se arreglan en
+ * un solo lugar: docs/audit/2026-12-15-tope-pin-perfil/direccion.md.
+ */
+async function respetarElTope(tx: Prisma.TransactionClient, venueId: string, grants: VenueAccessGrant[]) {
+  await lockSeatCap(tx, [venueId])
+  // El conteo ANTES de ver quién ya está: si alguien se da de baja entre las dos lecturas, se cuenta de más, nunca de menos.
+  // `canAddSeat` y no el de lote: aquí llegan VARIAS personas a UNA sucursal, y el tope se compara contra todas juntas.
+  // Por esta transacción: con el cliente global, muchas altas esperando el candado agotaban las conexiones (hz:fcd47470:D2).
+  const { cap, current } = await canAddSeat(venueId, { db: tx })
+  if (cap === null) return
+  const ids = grants.map(g => g.staffId)
+  const yaEstan = await tx.staffVenue.findMany({
+    where: { venueId, staffId: { in: ids }, active: true, role: { not: StaffRole.SUPERADMIN } },
+    select: { staffId: true },
+    take: ids.length,
+  })
+  const nuevos = grants.filter(g => g.role !== StaffRole.SUPERADMIN && !yaEstan.some(f => f.staffId === g.staffId)).length
+  if (current + nuevos <= cap) return
+  const libres = Math.max(cap - current, 0)
+  throw new ForbiddenError(
+    libres === 0
+      ? `Llegaste al límite de ${cap} usuarios de tu plan en esta sucursal (incluye invitaciones pendientes). Mejora a Pro para agregar usuarios ilimitados.`
+      : `En esta sucursal ${libres === 1 ? 'sólo cabe 1 persona más' : `sólo caben ${libres} personas más`}: tu plan permite ${cap} usuarios (incluye invitaciones pendientes). Quita a alguien de la lista o mejora a Pro.`,
+    SEAT_CAP_REACHED_CODE,
+  )
+}
+
+/**
  * «Conserva su PIN» (hz:c2c36bfb:D1): a quien va sin PIN escrito se le deja el suyo, sin que el número viaje al panel. Todo se lee y
- * se escribe en la misma transacción y con candado, en el orden de los demás (sucursales → membresías → fichas): si soporte traslada
+ * se escribe en la misma transacción y con candado, en el orden de los demás (sucursales → membresías → tope → fichas): si soporte traslada
  * la sucursal, o alguien cambia ese PIN o da de baja a la persona a la vez, uno espera al otro y nunca se copia un valor viejo.
  * La sucursal va con FOR KEY SHARE: choca con el traslado (FOR UPDATE) y no con sus cambios de diario, como el ajuste de cupos,
  * que toma las fichas primero (Codex r1 #5).
@@ -38,13 +70,15 @@ const conservarSuPin =
     const sedes = [...new Set([venueId, ...(sourceVenueId ? [sourceVenueId] : [])])]
     const suyas = await tx.$queryRaw<Array<{ id: string }>>`
       SELECT id FROM "Venue" WHERE id IN (${Prisma.join(sedes)}) AND "organizationId" = ${orgId} ORDER BY id FOR KEY SHARE`
-    if (suyas.length !== sedes.length) throw new ForbiddenError('La sucursal no pertenece a esta organización')
+    if (suyas.length !== sedes.length) throw new ForbiddenError('La sucursal no pertenece a este negocio')
+
+    const miembros = await tx.$queryRaw<Array<{ staffId: string }>>`
+      SELECT "staffId" FROM "StaffOrganization" WHERE "organizationId" = ${orgId} AND "staffId" IN (${Prisma.join(grants.map(g => g.staffId))})
+      ORDER BY "staffId" FOR SHARE`
+    await respetarElTope(tx, venueId, grants)
 
     const ids = grants.filter(g => !g.pin).map(g => g.staffId)
     if (ids.length === 0) return grants
-    const miembros = await tx.$queryRaw<Array<{ staffId: string }>>`
-      SELECT "staffId" FROM "StaffOrganization" WHERE "organizationId" = ${orgId} AND "staffId" IN (${Prisma.join(ids)})
-      ORDER BY "staffId" FOR SHARE`
     const fichas = await tx.$queryRaw<
       Array<{ staffId: string; venueId: string; pin: string | null; active: boolean; suspendida: boolean }>
     >`

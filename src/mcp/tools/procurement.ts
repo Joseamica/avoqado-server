@@ -18,8 +18,10 @@ import prisma from '@/utils/prismaClient'
 import { CreateSupplierSchema, costoQueSeGuarda } from '@/schemas/dashboard/inventory.schema'
 import {
   cerrarLoQueFalta,
+  datosDelCorreoDeLaOrden,
   getPurchaseOrders,
   getPurchaseOrder,
+  incluirParaElCorreo,
   type VistaPreviaDelCierre,
 } from '@/services/dashboard/purchaseOrder.service'
 import { pendientesDe } from '@/services/shared/cerrarLoQueFalta'
@@ -28,6 +30,10 @@ import { getPurchaseOrderWithReview, resendAutoReorderEmail, resendBlockMessages
 import { auditMcpWrite, mcpProvenance } from '../audit'
 import { invoiceLineIdentification } from '@/schemas/dashboard/supplierInvoiceInventory.schema'
 import { PurchaseOrderStatus } from '@prisma/client'
+import { costosSugeridosDeCompra, MAX_ARTICULOS_POR_CONSULTA } from '@/services/shared/costoSugeridoDeCompra'
+import { correoDeLaOrden, mandarCorreoDeLaOrden } from '@/services/dashboard/correoDeLaOrden.service'
+import { envioDeEstaConfirmacion } from '@/services/dashboard/envioDelCorreoDeLaOrden'
+import AppError from '@/errors/AppError'
 import { Decimal } from '@prisma/client/runtime/library'
 import { DECIMALES_DEL_COSTO_POR_UNIDAD } from '@/services/inventory/decimalesDelCosto'
 import { existingId } from '@/schemas/common/existingId.schema'
@@ -555,6 +561,89 @@ export function registerProcurementTools(server: McpServer, scope: McpScope) {
     },
   )
 
+  // hz:99a60f18:D1 (founder «A», como Square): el correo al proveedor es un paso aparte, confirmado por quien lo manda.
+  server.tool(
+    'send_purchase_order_email',
+    'Email one already-sent manual purchase order to its supplier, using the standard order email. Preview first: it says to which address it would go, lists the items, quantities, prices and total the email carries, and returns, as data, how the last email of the order ended (ultimoCorreo) and the one that may have reached the supplier (pudoLlegar), like the order screen shows them; the question itself does not warn (like Square). Send only after the operator approves, passing confirm:true with previewToken, orderVersion, supplierEmail and emailRevision from that preview. If the supplier email or the order changed since the preview, nothing is sent. If the result is uncertain (EN_DUDA) or the answer was lost, repeat with the same arguments, even after the preview expired: the supplier never gets it twice for the same confirmation. If it says it did not go out (NO_SALIO), that confirmation is closed: ask for a new preview. Does not change the order.',
+    {
+      venueId: z.string().cuid(),
+      purchaseOrderId: z.string().cuid(),
+      // `previewToken` y no `confirmationToken` (Codex r14 #1): con ese nombre el catálogo del MCP deja pasar la firma propia de esta
+      // herramienta (versión, destino y revisión del correo); con el otro la cambiaba por la suya, sin esos tres, y el correo nunca salía.
+      previewToken: z.string().optional(),
+      orderVersion: z.string().optional(),
+      supplierEmail: z.string().optional(),
+      emailRevision: z.number().int().min(0).optional(),
+      confirm: z.boolean().optional(),
+    },
+    async ({ venueId, purchaseOrderId, previewToken, orderVersion, supplierEmail, emailRevision, confirm }) => {
+      guard.venueFilter(venueId)
+      guard.requirePermission('inventory:update', venueId)
+      guard.requirePermission('mcp:write', venueId)
+      const gate = await planGateMessage(venueId, ...INVENTORY_GATE)
+      if (gate) return text({ ok: false, planRequired: true, error: gate })
+
+      const tool = 'send_purchase_order_email'
+      if (confirm && previewToken) {
+        // El correo va firmado (Codex r8 #1): la confirmación es de ESA dirección.
+        const args = { venueId, purchaseOrderId, orderVersion, supplierEmail, emailRevision }
+        const invalida = {
+          ok: false,
+          error: 'La confirmación no corresponde a esta orden y sucursal o ya venció. Solicita la vista previa.',
+        }
+        if (!orderVersion || !supplierEmail || emailRevision === undefined) return text(invalida)
+        const confirmacion = {
+          purchaseOrderId,
+          staffId: scope.staffId,
+          vista: orderVersion,
+          correo: supplierEmail,
+          revision: emailRevision,
+        }
+        // Codex r15 #5: la vista previa vence a los 10 min, pero una confirmación que ya empezó (se perdió la respuesta) se termina: su
+        // envío está guardado. Si nunca empezó, sí hace falta otra vista previa.
+        if (
+          !validConfirmation(previewToken, scope, tool, args) &&
+          !(validConfirmation(previewToken, scope, tool, args, true) && (await envioDeEstaConfirmacion(prisma, confirmacion)))
+        ) {
+          return text(invalida)
+        }
+        try {
+          const result = await mandarCorreoDeLaOrden({ ...confirmacion, venueId, provenance: await mcpProvenance(scope) })
+          return text({ ok: result.estado === 'ENVIADO', purchaseOrderId, ...result })
+        } catch (error) {
+          if (error instanceof AppError) return text({ ok: false, error: error.message })
+          throw error
+        }
+      }
+      // Codex r15 #1: lo que se enseña y la versión que se firma salen de la MISMA lectura, la que arma el correo.
+      const po = await prisma.purchaseOrder.findFirst({ where: { id: purchaseOrderId, venueId }, include: incluirParaElCorreo })
+      if (!po) return text({ ok: false, error: `No encontré la orden de compra "${purchaseOrderId}" en este local.` })
+      const correo = await correoDeLaOrden(po)
+      if (!correo.puedeMandar) return text({ ok: false, error: correo.motivo })
+      const version = po.updatedAt.toISOString()
+      const destino = correo.correo ?? ''
+      const firmados = { venueId, purchaseOrderId, orderVersion: version, supplierEmail: destino, emailRevision: correo.revision }
+      // Lo mismo que leerá el proveedor: quien confirma ve cantidades, precios y total de ESTA versión.
+      const pedido = datosDelCorreoDeLaOrden(po, null)
+      const renglones = pedido.items.map(i => `${i.quantity} ${i.unit} · ${i.name} a $${i.unitPrice} = $${i.total}`).join('; ')
+      return text({
+        ok: false,
+        requiresConfirmation: true,
+        purchaseOrderId,
+        orderVersion: version,
+        supplierEmail: destino,
+        emailRevision: correo.revision,
+        previewToken: issueConfirmation(scope, tool, firmados),
+        // Founder, 10-dic, «B» (como Square): la pregunta no avisa de un correo anterior; va como dato, igual que en la ficha de la orden.
+        ultimoCorreo: correo.ultimo,
+        pudoLlegar: correo.pudoLlegar,
+        preview:
+          `${po.orderNumber} · ¿Mandar el pedido a ${po.supplier.name} por correo (${correo.correo})? ` +
+          `Lleva: ${renglones}. Total $${pedido.total} (IVA $${pedido.taxAmount}).`,
+      })
+    },
+  )
+
   // D54: «¿ya pedí café?». Por nombre o SKU, porque quien pregunta no conoce los ids; revisa hasta 25 insumos y 25 productos.
   const ARTICULOS_POR_BUSQUEDA = 25
   server.tool(
@@ -665,6 +754,7 @@ export function registerProcurementTools(server: McpServer, scope: McpScope) {
             unit: string
             presentationName?: string | null
             presentationFactor?: unknown
+            weighedAt?: Date | null
             quantityOrdered: unknown
             quantityReceived: unknown
             quantityOrderedOriginal?: unknown
@@ -715,6 +805,9 @@ export function registerProcurementTools(server: McpServer, scope: McpScope) {
             // "50" sin saber 50 de QUÉ, y el precio parece 360 por pieza.
             purchaseUnit: it.presentationName ?? null,
             baseUnitsPerPurchaseUnit: it.presentationFactor != null ? num(it.presentationFactor) : null,
+            // Recibido pesando (cajas que cuentan, kilos que pagan): desde esa fecha lo que entró al inventario es el peso real de
+            // báscula, no cajas × baseUnitsPerPurchaseUnit (que queda como el estimado de la orden).
+            weighedAt: it.weighedAt?.toISOString() ?? null,
             quantityOrdered: num(it.quantityOrdered),
             quantityReceived: num(it.quantityReceived),
             // «Cerrar lo que falta» (hz:5e629f81:D1): lo pedido al principio (null si nunca se cerró) y cuánto se cerró sin llegar.
@@ -729,6 +822,25 @@ export function registerProcurementTools(server: McpServer, scope: McpScope) {
           })),
         },
       })
+    },
+  )
+
+  // hz:99a60f18:D1: el mismo costo que la tablet le pone a cada renglón al armar una orden de compra.
+  server.tool(
+    'costo_sugerido_de_compra',
+    'Suggested purchase cost per unit for items (insumos or resale products) of a venue you can access, the same one the POS tablet pre-fills when building a purchase order: the current price list of THAT supplier in the item unit if above zero, otherwise the item own cost, otherwise empty (null). Also returns the purchase IVA (IVA_16, IVA_0 or EXENTO), whether the item can be bought (a product prepared from a recipe cannot: buy its ingredients) and why not. Pesos, 1:1. Answers "¿a cuánto le compro X a este proveedor? ¿qué costo le pongo a la orden?". Pass venueId, the item ids (up to 100) and optionally supplierId. PREMIUM (INVENTORY_TRACKING).',
+    {
+      venueId: z.string().describe('Venue that owns the items (must be in your scope)'),
+      ids: z.array(z.string()).min(1).max(MAX_ARTICULOS_POR_CONSULTA).describe('Ids of the insumos or products to price (up to 100)'),
+      supplierId: z.string().optional().describe('Supplier whose current price list to use; without it, only the item cost'),
+    },
+    async ({ venueId, ids, supplierId }) => {
+      guard.venueFilter(venueId)
+      guard.requirePermission('inventory:read', venueId)
+      const gate = await planGateMessage(venueId, ...INVENTORY_GATE)
+      if (gate) return text({ ok: false, planRequired: true, error: gate })
+      const articulos = await costosSugeridosDeCompra(prisma, venueId, supplierId ?? null, ids)
+      return text({ ok: true, venueId, supplierId: supplierId ?? null, articulos })
     },
   )
 

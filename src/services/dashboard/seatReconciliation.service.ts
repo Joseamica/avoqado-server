@@ -26,8 +26,9 @@
 
 import { InvitationStatus, OrgRole, StaffRole, type Prisma } from '@prisma/client'
 import prisma from '../../utils/prismaClient'
+import { withDeadlockRetry } from '../../utils/serializableRetry'
 import logger from '../../config/logger'
-import { BadRequestError } from '../../errors/AppError'
+import AppError, { BadRequestError } from '../../errors/AppError'
 import { canAssignRole } from '@/lib/permissions'
 import { FILA_DE_SUPERADMIN } from '@/services/access/rangoEnLaSucursal'
 import {
@@ -37,11 +38,13 @@ import {
   getPendingInvitationCount,
   lockSeatCap,
 } from '@/services/access/seatCap.service'
+import { contratosNuevosQueMandan } from '@/services/planesLibres/planQueManda'
 import { GRANDFATHER_SELECT, resolveGrandfathered } from '@/services/access/grandfather'
 import { cancelPlan, type CancelPlanInput, type PlanState } from './planState.service'
 import { writeLegacyActivityAuditTx } from '../activityAudit.service'
 import { retrievePlanSubscription } from '../stripe.service'
 import { activeBasicSeatCaps } from '@/services/launchCampaigns/basicPlanAccess'
+import { utcTs } from '@/utils/sqlDates'
 
 /** Persisted shape of Venue.pendingSeatReconciliation. */
 export interface PendingSeatReconciliation {
@@ -140,11 +143,16 @@ export async function getDowngradePreview(venueId: string): Promise<DowngradePre
   }
 }
 
-/** Why this "who stays" selection can't be used on Free, or null when it can. Messages surface raw to the owner. */
-function keepSelectionError(keep: string[], validIds: Set<string>, ownerId: string | null): string | null {
-  if (keep.length > DOWNGRADE_CAP) return `Solo puedes conservar ${DOWNGRADE_CAP} usuarios en el plan Gratis.`
-  if (keep.some(id => !validIds.has(id))) return 'Uno de los usuarios seleccionados no pertenece a este venue o no está activo.'
-  if (!ownerId) return 'Este venue no tiene un propietario activo. Contacta a soporte.'
+/**
+ * Why this "who stays" selection can't be used, or null when it can — against the DESTINATION's cap (planes libres B3: a
+ * plan of 3 accepts 3 even though Free is 2). Messages surface raw to the owner.
+ * ponytail: a non-Free destination whose cap is exactly 2 reads «plan Gratis»; pass the plan's name if that ever matters.
+ */
+export function errorDeSeleccion(keep: string[], cap: number, validIds: Set<string>, ownerId: string | null): string | null {
+  if (keep.length > cap)
+    return `Solo puedes conservar ${cap} usuarios en ${cap === FREE_TIER_SEAT_CAP ? 'el plan Gratis' : 'tu nuevo plan'}.`
+  if (keep.some(id => !validIds.has(id))) return 'Uno de los usuarios seleccionados no pertenece a esta sucursal o no está activo.'
+  if (!ownerId) return 'Esta sucursal no tiene un propietario activo. Contacta a soporte.'
   if (!keep.includes(ownerId)) return 'El propietario debe conservar su acceso. Inclúyelo en la selección.'
   return null
 }
@@ -153,7 +161,7 @@ function keepSelectionError(keep: string[], validIds: Set<string>, ownerId: stri
 export async function assertKeepSelection(venueId: string, keepStaffVenueIds: string[]): Promise<void> {
   const keep = Array.from(new Set(keepStaffVenueIds))
   const [rows, owner] = await Promise.all([getCapCountingStaffVenues(venueId), findOwnerStaffVenue(venueId)])
-  const error = keepSelectionError(keep, new Set(rows.map(r => r.id)), owner?.id ?? null)
+  const error = errorDeSeleccion(keep, DOWNGRADE_CAP, new Set(rows.map(r => r.id)), owner?.id ?? null)
   if (error) throw new BadRequestError(error)
 }
 
@@ -193,7 +201,7 @@ export async function scheduleDowngradeToFree(
     if (keep.length === 0) {
       throw new BadRequestError(`Debes elegir hasta ${DOWNGRADE_CAP} usuarios que conservarán su acceso.`)
     }
-    const error = keepSelectionError(keep, validIds, owner?.id ?? null)
+    const error = errorDeSeleccion(keep, DOWNGRADE_CAP, validIds, owner?.id ?? null)
     if (error) throw new BadRequestError(error)
   }
 
@@ -260,11 +268,22 @@ export async function scheduleDowngradeToFree(
  *
  * @returns the number of seats deactivated.
  */
-export async function executeSeatReconciliation(venueId: string, options: { keepStaffVenueIds?: string[] } = {}): Promise<number> {
-  // Still unlimited (another paid plan covers it, or grandfathered): nothing to enforce. The pending selection is left
-  // alone: a late webhook of an OLDER subscription must not wipe the owner's choice for a later downgrade.
+export async function executeSeatReconciliation(
+  venueId: string,
+  options: {
+    keepStaffVenueIds?: string[]
+    /**
+     * D8: el vigilante de planes libres pregunta, ya con los candados, el reloj de después y la MISMA selección pendiente que se va a
+     * aplicar (Codex b1b r10 #5), si todavía no toca recortar.
+     */
+    noTodavia?: (tx: Prisma.TransactionClient, ahora: Date, pendiente: PendingSeatReconciliation | null) => Promise<boolean>
+  } = {},
+): Promise<number> {
+  // Ola 3 (Codex b1b r3 #3): like develop, the cap is read first WITHOUT locks. Unlimited (exempt, another paid plan) → nothing to
+  // trim and the pending selection stays, without opening the transaction: an accept holding its invitation can't make the end of a
+  // plan wait or fail. A number goes in and is re-read under the locks below (still unlimited there → leaves, B3 / r5 #4).
+  // ponytail: an unlimited plan that ends at this very instant is missed here, same as develop; its own change trims the team.
   if ((await getVenueSeatCap(venueId)) === null) return 0
-
   // All or nothing, audit row included: separate writes used to leave people deactivated with no audit row, and the
   // retry then had nothing left to record. A failure propagates, so the webhook event stays FAILED and the cron replays it.
   const outcome = await prisma.$transaction(async tx => {
@@ -273,92 +292,200 @@ export async function executeSeatReconciliation(venueId: string, options: { keep
     // no longer PENDING. Reading the team first let an accept slip in between, uncounted (Codex, 28-sep).
     await tx.$queryRaw`SELECT "id" FROM "Invitation" WHERE "venueId" = ${venueId} AND "status" = 'PENDING' FOR UPDATE`
     // And the seat-cap key: «Volver a activarlas» at the same moment either commits first (its people are trimmed below) or
-    // waits and then reads the Free cap (hz:4f44541a:D13).
+    // waits and then reads the Free cap (hz:4f44541a:D13). Planes libres B3 (r5 #4): a plan change that commits while this waits
+    // (an unlimited courtesy, say) is read here, never a cap read before it.
     await lockSeatCap(tx, [venueId])
-    // The plan is read again under the locks (Codex p2 #4): a paid plan confirmed while this waited wins, and nobody is cut.
-    const cap = await getVenueSeatCap(venueId)
+    // C12 (Codex b1b r1 #12): the clock is read AFTER the locks: a courtesy saved while this waited
+    // starts after a clock read before the wait and would be left out by `startsAt <= now`. Codex b1b r24 #1: and AT EACH read,
+    // like develop: a Básico that ends between two reads is read as ended by the second one.
+    // Still unlimited (another paid plan covers it, or grandfathered): nothing to enforce. The pending selection is left
+    // alone: a late webhook of an OLDER subscription must not wipe the owner's choice for a later downgrade.
+    // Codex b1b r25 #1: sin hora fijada, cada lectura del tope toma la suya al hacerse (como develop).
+    const cap = await getVenueSeatCap(venueId, tx)
     if (cap === null) return { deactivated: 0, revokedInvitations: 0, explicitSelection: false, cap }
-    // A paid Plan Básico covers the venue (final review #4): a late Pro→Free webhook trims to the Básico's cap, and the
-    // selection the owner made for THAT downgrade (fewer people) no longer applies. It is still cleared below.
-    const basicCovers = (await activeBasicSeatCaps([venueId], new Date())).has(venueId)
 
-    const venue = await tx.venue.findUnique({ where: { id: venueId }, select: { pendingSeatReconciliation: true } })
-    const pending = venue?.pendingSeatReconciliation as PendingSeatReconciliation | null | undefined
-    const rows = await getCapCountingStaffVenues(venueId, tx)
-    // An explicit choice (the one a hybrid checkout carried) wins over the pending one; empty means "none given".
-    const keep = options.keepStaffVenueIds?.length
-      ? options.keepStaffVenueIds
-      : !basicCovers && Array.isArray(pending?.keepStaffVenueIds)
-        ? pending.keepStaffVenueIds
-        : []
-    const owners = rows.filter(r => r.role === StaffRole.OWNER)
-    const others = rows.filter(r => r.role !== StaffRole.OWNER)
-    const outsideSelection = keep.length > 0 ? others.filter(r => !keep.includes(r.id)) : []
-    const candidates = keep.length > 0 ? others.filter(r => keep.includes(r.id)) : others
-    // Most recently active first, never-logged-in last; the id breaks ties so the outcome never depends on row order.
-    const lastSeen = (r: (typeof rows)[number]) => r.staff.lastLoginAt?.getTime() ?? -Infinity
-    const ranked = [...candidates].sort((a, b) => lastSeen(b) - lastSeen(a) || a.id.localeCompare(b.id))
-    const room = Math.max(0, cap - owners.length)
-    const toDeactivate = [...outsideSelection, ...ranked.slice(room)].map(r => r.id)
-
-    let deactivated = 0
-    if (toDeactivate.length > 0) {
-      const result = await tx.staffVenue.updateMany({
-        where: { venueId, active: true, id: { in: toDeactivate }, role: { notIn: [StaffRole.SUPERADMIN, StaffRole.OWNER] } },
-        // Mark these rows as "the seat cap turned this off" so the owner's «Volver a activarlas»
-        // (reactivateSeatCapSuspended) offers EXACTLY them — never people who were fired/quit
-        // (those rows keep deactivatedBySeatCap=false).
-        // DELIBERATE: pin is KEPT here (every baja path clears it instead) — these people
-        // didn't leave; when the owner brings them back they must keep their TPV PIN. If the
-        // venue reassigns the PIN meanwhile, the grant path frees it from this inactive row.
-        // (Allowlisted in tests/unit/services/staffvenue-baja-libera-pin.test.ts.)
-        data: { active: false, endDate: new Date(), deactivatedBySeatCap: true },
-      })
-      deactivated = result.count
-    }
-
-    // Pending invitations lose their seat first: the oldest keep whatever room the active team left, the rest are revoked.
-    const seatsLeft = room - Math.min(room, ranked.length)
-    const pendingInvites = {
-      venueId,
-      status: InvitationStatus.PENDING,
-      expiresAt: { gt: new Date() },
-      role: { not: StaffRole.SUPERADMIN },
-    }
-    const stillFit =
-      seatsLeft > 0
-        ? await tx.invitation.findMany({
-            where: pendingInvites,
-            orderBy: [{ createdAt: 'asc' }, { id: 'asc' }],
-            take: seatsLeft,
-            select: { id: true },
-          })
-        : []
-    const revoked = await tx.invitation.updateMany({
-      where: stillFit.length > 0 ? { ...pendingInvites, id: { notIn: stillFit.map(i => i.id) } } : pendingInvites,
-      data: { status: InvitationStatus.REVOKED },
+    // The pending choice belongs to the Pro→Free downgrade: with a paid Plan Básico (final review #4) or a new contract
+    // governing, a late Pro→Free webhook trims to THAT cap and the owner's selection (fewer people) no longer applies. It
+    // is still cleared below. Read in the same transaction, after the cap: an unlimited venue never gets here.
+    const hayBasico = (await activeBasicSeatCaps([venueId], new Date(), tx)).has(venueId)
+    // Codex b1b r26: «Quién se queda» se lee DESPUÉS de esa consulta, como develop: una elección que se guarda mientras tanto cuenta.
+    // D8 parada 10 (a): con la marca del negocio, en la misma lectura; sólo con «sí» se pregunta si manda un contrato nuevo.
+    const venue = await tx.venue.findUnique({
+      where: { id: venueId },
+      select: { pendingSeatReconciliation: true, conContratosNuevos: true },
     })
-
-    // Cleared once handled, so a re-delivered webhook (or a manual re-run) is a safe no-op.
-    if (pending) await tx.venue.update({ where: { id: venueId }, data: { pendingSeatReconciliation: null as unknown as object } })
-
-    if (deactivated > 0 || revoked.count > 0) {
-      await writeLegacyActivityAuditTx(tx, {
-        venueId,
-        action: 'SEAT_CAP_ENFORCED',
-        entity: 'Venue',
-        entityId: venueId,
-        data: { cap, deactivatedStaffVenueIds: toDeactivate, revokedInvitations: revoked.count, explicitSelection: keep.length > 0 },
-      })
-    }
-    return { deactivated, revokedInvitations: revoked.count, explicitSelection: keep.length > 0, cap }
+    const elDeAhora = venue?.conContratosNuevos ? (await contratosNuevosQueMandan([venueId], new Date(), tx)).get(venueId) : undefined
+    // Codex b1b r32: manda sólo si el tope que se aplica (leído arriba) es el SUYO. Un contrato que confirmó entre las dos lecturas no cuenta
+    // todavía: mezclar el tope de Gratis con su «la elección ya no aplica» apagaba justo a quien la dueña eligió conservar.
+    const nuevo = elDeAhora?.seatCap === cap ? elDeAhora : undefined
+    const anotherPlanGoverns = hayBasico || !!nuevo
+    const pending = venue?.pendingSeatReconciliation as PendingSeatReconciliation | null | undefined
+    if (options.noTodavia && (await options.noTodavia(tx, new Date(), pending ?? null))) return null
+    // An explicit choice (the one a hybrid checkout carried) wins over the pending one; empty means "none given". Codex b1b r31 #5: not
+    // under a LOCAL contract: it was made for what that purchase left (Free), and would turn off someone who fits in the prueba.
+    const keep =
+      options.keepStaffVenueIds?.length && nuevo?.fuente !== 'LOCAL'
+        ? options.keepStaffVenueIds
+        : !anotherPlanGoverns && Array.isArray(pending?.keepStaffVenueIds)
+          ? pending.keepStaffVenueIds
+          : []
+    // D8 parada 7: las invitaciones que alguien esté aceptando se esperan, como develop.
+    // Cleared once handled, so a re-delivered webhook (or a manual re-run) is a safe no-op. Before the audit row, as develop: a
+    // selection the owner saves meanwhile waits for this row and is kept (Codex b1b r27 #1).
+    const result = await ajustar(tx, venueId, cap, keep, 'esperar', async () => {
+      if (pending) await tx.venue.update({ where: { id: venueId }, data: { pendingSeatReconciliation: null as unknown as object } })
+    })
+    return { cap, ...result }
   })
 
-  if (outcome.deactivated > 0 || outcome.revokedInvitations > 0) {
+  if (outcome && (outcome.deactivated > 0 || outcome.revokedInvitations > 0)) {
     logger.info('🪑 Free seat cap enforced on the paid→Free transition', { venueId, ...outcome })
   }
 
-  return outcome.deactivated
+  return outcome?.deactivated ?? 0
+}
+
+/**
+ * «Who stays» inside the caller's transaction (planes libres B3, r6): the caller already holds the pending invitations
+ * FOR UPDATE and `lockSeatCap`, and passes the cap it just re-read. Uses ONLY the selection it receives (this change's),
+ * never another change's `pendingSeatReconciliation`; without one, today's automatic rule (owner, then the most recent).
+ * `cap` null = unlimited: nobody is touched. Audits inside the transaction. Returns how many were deactivated.
+ */
+export async function ajustarEquipoEn(
+  tx: Prisma.TransactionClient,
+  venueId: string,
+  o: { cap: number | null; keepStaffVenueIds?: string[] },
+): Promise<number> {
+  if (o.cap === null) return 0
+  return (await ajustar(tx, venueId, o.cap, o.keepStaffVenueIds ?? [], 'saltarYRepetir')).deactivated
+}
+
+/**
+ * Qué hace el recorte con una invitación pendiente que otra transacción tiene tomada (alguien la está aceptando):
+ * `esperar` = develop (la espera; quien la acepta no espera nada de este recorte); `saltarYRepetir` = la salta y, si ya no cabría,
+ * 409 INVITACION_EN_CURSO (quien llama tiene el tope que esa aceptación espera: Astra #10).
+ */
+type InvitacionesTomadas = 'esperar' | 'saltarYRepetir'
+
+/**
+ * The rule (founder, 2026-09-27 — Shopify's model): whoever doesn't fit is deactivated automatically, in a fixed order.
+ *   1. An explicit selection goes first: anyone outside it is deactivated.
+ *   2. The OWNER always stays (ownership can move after choosing; a locked-out owner can't even re-upgrade).
+ *      SUPERADMIN never counts.
+ *   3. Pending invitations lose their seat first (most recent first), then the users inactive the longest
+ *      (never logged in first).
+ * Deactivated = active:false + deactivatedBySeatCap, so a re-upgrade brings exactly them back. Nothing is deleted.
+ */
+async function ajustar(
+  tx: Prisma.TransactionClient,
+  venueId: string,
+  cap: number,
+  keep: string[],
+  tomadas: InvitacionesTomadas,
+  /** Codex b1b r27 #1: lo que develop escribe ANTES de la bitácora (limpiar «Quién se queda»). */
+  antesDeLaBitacora?: () => Promise<void>,
+) {
+  const rows = await getCapCountingStaffVenues(venueId, tx)
+  const owners = rows.filter(r => r.role === StaffRole.OWNER)
+  const others = rows.filter(r => r.role !== StaffRole.OWNER)
+  const outsideSelection = keep.length > 0 ? others.filter(r => !keep.includes(r.id)) : []
+  const candidates = keep.length > 0 ? others.filter(r => keep.includes(r.id)) : others
+  // Most recently active first, never-logged-in last; the id breaks ties so the outcome never depends on row order.
+  const lastSeen = (r: (typeof rows)[number]) => r.staff.lastLoginAt?.getTime() ?? -Infinity
+  const ranked = [...candidates].sort((a, b) => lastSeen(b) - lastSeen(a) || a.id.localeCompare(b.id))
+  const room = Math.max(0, cap - owners.length)
+  const toDeactivate = [...outsideSelection, ...ranked.slice(room)].map(r => r.id)
+
+  let deactivated = 0
+  if (toDeactivate.length > 0) {
+    const result = await tx.staffVenue.updateMany({
+      where: { venueId, active: true, id: { in: toDeactivate }, role: { notIn: [StaffRole.SUPERADMIN, StaffRole.OWNER] } },
+      // Mark these rows as "the seat cap turned this off" so the owner's «Volver a activarlas»
+      // (reactivateSeatCapSuspended) offers EXACTLY them — never people who were fired/quit
+      // (those rows keep deactivatedBySeatCap=false).
+      // DELIBERATE: pin is KEPT here (every baja path clears it instead) — these people
+      // didn't leave; when the owner brings them back they must keep their TPV PIN. If the
+      // venue reassigns the PIN meanwhile, the grant path frees it from this inactive row.
+      // (Allowlisted in tests/unit/services/staffvenue-baja-libera-pin.test.ts.)
+      data: { active: false, endDate: new Date(), deactivatedBySeatCap: true },
+    })
+    deactivated = result.count
+  }
+
+  // Pending invitations lose their seat first: the oldest keep whatever room the active team left, the rest are revoked.
+  const seatsLeft = room - Math.min(room, ranked.length)
+  const revoked = tomadas === 'esperar' ? await revocarComoDevelop(tx, venueId, seatsLeft) : await revocarSinEsperar(tx, venueId, seatsLeft)
+
+  await antesDeLaBitacora?.()
+  if (deactivated > 0 || revoked.count > 0) {
+    await writeLegacyActivityAuditTx(tx, {
+      venueId,
+      action: 'SEAT_CAP_ENFORCED',
+      entity: 'Venue',
+      entityId: venueId,
+      data: { cap, deactivatedStaffVenueIds: toDeactivate, revokedInvitations: revoked.count, explicitSelection: keep.length > 0 },
+    })
+  }
+  return { deactivated, revokedInvitations: revoked.count, explicitSelection: keep.length > 0 }
+}
+
+/** develop, tal cual: las que caben (las más viejas) se quedan; las demás se revocan, esperando la que alguien esté aceptando. */
+async function revocarComoDevelop(tx: Prisma.TransactionClient, venueId: string, seatsLeft: number) {
+  const pendingInvites = {
+    venueId,
+    status: InvitationStatus.PENDING,
+    expiresAt: { gt: new Date() },
+    role: { not: StaffRole.SUPERADMIN },
+  }
+  const stillFit =
+    seatsLeft > 0
+      ? await tx.invitation.findMany({
+          where: pendingInvites,
+          orderBy: [{ createdAt: 'asc' }, { id: 'asc' }],
+          take: seatsLeft,
+          select: { id: true },
+        })
+      : []
+  return tx.invitation.updateMany({
+    where: stillFit.length > 0 ? { ...pendingInvites, id: { notIn: stillFit.map(i => i.id) } } : pendingInvites,
+    data: { status: InvitationStatus.REVOKED },
+  })
+}
+
+/**
+ * D8 (Astra #10): only the ones this transaction can take. One another transaction holds (someone is accepting it) is skipped
+ * instead of waited for, so no cycle forms with an accept that waits for the seat-cap lock the caller has: its accept re-checks
+ * the cap under that lock once this commits. The rows this transaction already locked are never skipped.
+ */
+async function revocarSinEsperar(tx: Prisma.TransactionClient, venueId: string, seatsLeft: number) {
+  // Codex b1b r13 #6: UNA hora para la lectura y el conteo (una invitación que vence entre los dos no compensa a la que se saltó).
+  const vigentesDesde = new Date()
+  const pendientes = (
+    await tx.$queryRaw<Array<{ id: string }>>`
+      SELECT "id" FROM "Invitation"
+      WHERE "venueId" = ${venueId} AND "status" = 'PENDING' AND "expiresAt" > ${utcTs(vigentesDesde)} AND "role" <> 'SUPERADMIN'
+      ORDER BY "createdAt" ASC, "id" ASC
+      FOR UPDATE SKIP LOCKED`
+  ).map(r => r.id)
+  // Codex b1b r12 #6: si se saltó alguna que ya no cabría, no se deja «Pendiente» con el tope lleno: la transacción entera se repite
+  // después (el SUPERADMIN vuelve a intentar).
+  const todas = await tx.invitation.count({
+    where: { venueId, status: InvitationStatus.PENDING, expiresAt: { gt: vigentesDesde }, role: { not: StaffRole.SUPERADMIN } },
+  })
+  if (todas > pendientes.length && todas > Math.max(0, seatsLeft))
+    throw new AppError(
+      'Alguien está aceptando una invitación de este negocio en este momento. Intenta de nuevo en un minuto.',
+      409,
+      true,
+      'INVITACION_EN_CURSO',
+    )
+  const fuera = pendientes.slice(Math.max(0, seatsLeft))
+  return fuera.length > 0
+    ? tx.invitation.updateMany({
+        where: { id: { in: fuera }, status: InvitationStatus.PENDING },
+        data: { status: InvitationStatus.REVOKED },
+      })
+    : { count: 0 }
 }
 
 /**
@@ -430,7 +557,7 @@ async function quienesVolverian(
   venueId: string,
   opts: { callerRole: StaffRole; staffVenueIds?: string[] },
 ): Promise<{ cap: number | null; room: number | null; ids: string[]; people: SeatCapSuspendedPerson[] }> {
-  const cap = await getVenueSeatCap(venueId)
+  const cap = await getVenueSeatCap(venueId, db)
   let room: number | null = null
   if (cap !== null) {
     const [active, pending] = await Promise.all([
@@ -540,64 +667,68 @@ export async function reactivateSeatCapSuspended(
   cap: number | null
   remaining: number
 }> {
-  return prisma.$transaction(async tx => {
-    await tx.$queryRaw`SELECT "id" FROM "Invitation" WHERE "venueId" = ${venueId} AND "status" = 'PENDING' FOR UPDATE`
-    await lockSeatCap(tx, [venueId])
-    // Las fichas de la lista NO se toman (Codex c8 #3): se cruzaban con la reasignación del PIN de soporte. Si una elegida ya
-    // no puede volver al escribir (soporte la dio de baja o la ascendió), otra vuelta llena su lugar con la siguiente de la
-    // lista, hasta agotarla (Codex c6 #2, c7 #4, c8 #4): nunca se dice «no cupo» con un lugar libre. Cada vuelta prueba al
-    // menos una nueva, así que son a lo más tantas como la lista (≤ 100). El tope se lee ya con el candado.
-    const lista = [...new Set(opts.staffVenueIds)]
-    const probadas = new Set<string>()
-    const restored: string[] = []
-    let cap: number | null = null
-    for (let vuelta = 0; ; vuelta++) {
-      const resto = lista.filter(id => !probadas.has(id))
-      if (resto.length === 0) break
-      const elegidas = await quienesVolverian(tx, venueId, { ...opts, staffVenueIds: resto })
-      if (vuelta === 0) cap = elegidas.cap
-      if (elegidas.ids.length === 0) break
-      elegidas.ids.forEach(id => probadas.add(id))
-      const prendidas = (
-        await tx.staffVenue.updateManyAndReturn({
-          // El alcance se vuelve a exigir AL ESCRIBIR (Codex c3 #3), con las mismas condiciones de la lectura.
-          where: { AND: [APAGADOS_POR_EL_TOPE(venueId), alAlcanceDe(venueId, opts.callerRole), { id: { in: elegidas.ids } }] },
-          data: { active: true, endDate: null, deactivatedBySeatCap: false },
-          select: { id: true },
+  // Un bloqueo mutuo (40P01) la repite completa (hz:be88a847:D1): el cuerpo sólo toca la base, bitácora incluida.
+  return withDeadlockRetry(
+    async tx => {
+      await tx.$queryRaw`SELECT "id" FROM "Invitation" WHERE "venueId" = ${venueId} AND "status" = 'PENDING' FOR UPDATE`
+      await lockSeatCap(tx, [venueId])
+      // Las fichas de la lista NO se toman (Codex c8 #3): se cruzaban con la reasignación del PIN de soporte. Si una elegida ya
+      // no puede volver al escribir (soporte la dio de baja o la ascendió), otra vuelta llena su lugar con la siguiente de la
+      // lista, hasta agotarla (Codex c6 #2, c7 #4, c8 #4): nunca se dice «no cupo» con un lugar libre. Cada vuelta prueba al
+      // menos una nueva, así que son a lo más tantas como la lista (≤ 100). El tope se lee ya con el candado.
+      const lista = [...new Set(opts.staffVenueIds)]
+      const probadas = new Set<string>()
+      const restored: string[] = []
+      let cap: number | null = null
+      for (let vuelta = 0; ; vuelta++) {
+        const resto = lista.filter(id => !probadas.has(id))
+        if (resto.length === 0) break
+        const elegidas = await quienesVolverian(tx, venueId, { ...opts, staffVenueIds: resto })
+        if (vuelta === 0) cap = elegidas.cap
+        if (elegidas.ids.length === 0) break
+        elegidas.ids.forEach(id => probadas.add(id))
+        const prendidas = (
+          await tx.staffVenue.updateManyAndReturn({
+            // El alcance se vuelve a exigir AL ESCRIBIR (Codex c3 #3), con las mismas condiciones de la lectura.
+            where: { AND: [APAGADOS_POR_EL_TOPE(venueId), alAlcanceDe(venueId, opts.callerRole), { id: { in: elegidas.ids } }] },
+            data: { active: true, endDate: null, deactivatedBySeatCap: false },
+            select: { id: true },
+          })
+        ).map(row => row.id)
+        restored.push(...prendidas)
+        if (prendidas.length === elegidas.ids.length) break // nadie se cayó: ya se llenó el lugar o se acabó la lista
+      }
+      if (restored.length > 0) {
+        // Bitácora clasificada (Codex c3 #7): con la organización y `actorStaffId`, quién lo hizo no se pierde si después se
+        // borra su cuenta (la baja definitiva respeta esa referencia), como el check-in de una reserva.
+        const { organizationId } = await tx.venue.findUniqueOrThrow({ where: { id: venueId }, select: { organizationId: true } })
+        await tx.activityLog.create({
+          data: {
+            actorType: 'HUMAN',
+            organizationId,
+            staffId: opts.actorStaffId,
+            actorStaffId: opts.actorStaffId,
+            venueId,
+            action: 'SEAT_CAP_RESTORED',
+            entity: 'Venue',
+            entityId: venueId,
+            data: { restored, cap, reason: 'OWNER', ...opts.auditData } as Prisma.InputJsonValue,
+          },
         })
-      ).map(row => row.id)
-      restored.push(...prendidas)
-      if (prendidas.length === elegidas.ids.length) break // nadie se cayó: ya se llenó el lugar o se acabó la lista
-    }
-    if (restored.length > 0) {
-      // Bitácora clasificada (Codex c3 #7): con la organización y `actorStaffId`, quién lo hizo no se pierde si después se
-      // borra su cuenta (la baja definitiva respeta esa referencia), como el check-in de una reserva.
-      const { organizationId } = await tx.venue.findUniqueOrThrow({ where: { id: venueId }, select: { organizationId: true } })
-      await tx.activityLog.create({
-        data: {
-          actorType: 'HUMAN',
-          organizationId,
-          staffId: opts.actorStaffId,
-          actorStaffId: opts.actorStaffId,
-          venueId,
-          action: 'SEAT_CAP_RESTORED',
-          entity: 'Venue',
-          entityId: venueId,
-          data: { restored, cap, reason: 'OWNER', ...opts.auditData } as Prisma.InputJsonValue,
-        },
-      })
-    }
-    // Por qué no volvió cada una de las que faltan, leído bajo los mismos candados (parada 2, founder «b» del 14-dic): el
-    // aviso de Equipo ya no adivina antes del toque.
-    const notRestored = await porQueNoVuelven(
-      tx,
-      venueId,
-      lista.filter(id => !restored.includes(id)),
-      opts.callerRole,
-    )
-    const remaining = await tx.staffVenue.count({ where: APAGADOS_POR_EL_TOPE(venueId) })
-    return { restored, notRestored, cap, remaining }
-  })
+      }
+      // Por qué no volvió cada una de las que faltan, leído bajo los mismos candados (parada 2, founder «b» del 14-dic): el
+      // aviso de Equipo ya no adivina antes del toque.
+      const notRestored = await porQueNoVuelven(
+        tx,
+        venueId,
+        lista.filter(id => !restored.includes(id)),
+        opts.callerRole,
+      )
+      const remaining = await tx.staffVenue.count({ where: APAGADOS_POR_EL_TOPE(venueId) })
+      return { restored, notRestored, cap, remaining }
+    },
+    { etiqueta: 'reactivateSeatCapSuspended' },
+  )
 }
 
 /**
@@ -686,6 +817,7 @@ export default {
   executeSeatReconciliation,
   reactivateSeatCapSuspended,
   previewSeatCapReactivation,
+  ajustarEquipoEn,
   clearPendingReconciliation,
   getVenueSeatStatus,
   assertKeepSelection,

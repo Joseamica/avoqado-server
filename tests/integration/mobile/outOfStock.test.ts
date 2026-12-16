@@ -690,8 +690,8 @@ describe('«No tengo este artículo» desde el KDS (Tarea 14)', () => {
   })
 
   it.each([
-    ['PENDING', 'Espera: se está retirando otro artículo de este pedido; intenta en unos segundos.'],
-    ['UNCERTAIN', 'Otro artículo de este pedido espera confirmación de la app de reparto; reintenta ése primero.'],
+    ['PENDING', 'Espera: se está retirando otro producto de este pedido; intenta en unos segundos.'],
+    ['UNCERTAIN', 'Otro producto de este pedido espera confirmación de la app de reparto; reintenta ése primero.'],
   ])('otro artículo %s en el pedido ⇒ 409 LINE_ACTION_IN_PROGRESS con el texto que lo explica', async (estado, texto) => {
     const s = await sembrar()
     const a = await prisma.orderItem.findFirstOrThrow({ where: { orderId: s.order.id, externalLineId: 'a' } })

@@ -66,7 +66,14 @@ const esperaA = async (tx: Prisma.TransactionClient, consulta: RegExp) => {
 
 beforeAll(async () => {
   await prisma.organization.createMany({
-    data: [ORG, OTRA].map((id, i) => ({ id, name: `${tag} ${i}`, email: `${tag}-${i}@example.com`, phone: '5500000000' })),
+    // Exentas del tope de usuarios: aquí se prueba el PIN; el tope tiene su propia prueba (darAccesoRespetaElTope, hz:c2c36bfb:D4).
+    data: [ORG, OTRA].map((id, i) => ({
+      id,
+      name: `${tag} ${i}`,
+      email: `${tag}-${i}@example.com`,
+      phone: '5500000000',
+      seatCapExempt: true,
+    })),
   })
   for (const n of ['a', 'b', 'destino', 'traslado']) v[n] = await sucursal(n)
   for (const n of [

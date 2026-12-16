@@ -83,7 +83,7 @@ describe('resolveIccid', () => {
         findFirst: async () => ({ id: 'si1', status: 'AVAILABLE', organizationId: 'other-org' }),
       },
     })
-    expect(await resolveIccid('org1', 'x', tx as any)).toEqual({ error: 'ICCID pertenece a otra organización' })
+    expect(await resolveIccid('org1', 'x', tx as any)).toEqual({ error: 'ICCID pertenece a otro negocio' })
   })
 
   it('RETURNED/DAMAGED (not AVAILABLE, not SOLD) → not-exists error (not sellable)', async () => {

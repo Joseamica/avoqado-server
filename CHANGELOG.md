@@ -9,6 +9,15 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 
 ### Added
 
+- Surtir entre sucursales en caja, cono o kilo (hz:5e629f81:D4): `POST .../inventory/inter-venue-transfers` acepta por renglón, opcionales,
+  `presentationName`, `presentationQuantity`, `presentationFactor`, `presentationPrice` y `destinationArea`; el mismo insumo puede repetirse si
+  cambia la presentación o el área. Despachar y recibir aceptan `presentationQuantity` en lugar de `quantity`. El inventario y el costo siguen en
+  la unidad del insumo. Nuevo: `GET .../inter-venue-transfers/:transferId/remission` (PDF, sin valor fiscal), `GET .../inter-venue-transfers/supplied-by-area`,
+  `transferPrice` en las presentaciones y `storageLocation` en el insumo. Quien no manda nada de esto recibe lo mismo que antes.
+- Corte que cuadra con el banco (hz:80ad6cb1:D1): ajuste por sucursal `VenueSettings.corteQueCuadraEnabled` (apagado de fábrica, todos los
+  planes). Prendido, `GET /mobile/.../cash-drawer/tender-breakdown` le manda además al POS `porOrigen` (efectivo, lo que deposita Avoqado y
+  otras formas de pago con su nombre) y la foto al firmar lo guarda. Apagado, la respuesta y la foto son las de antes. La terminal, el panel
+  y el MCP certificado reciben lo mismo de siempre. Tool del MCP libre para verlo y cambiarlo.
 - Facturas de Avoqado (SUPERADMIN): `GET /superadmin/billing/invoices/:id/zip` baja el PDF y el XML en un solo .zip (`<serie><folio>.zip`); `GET /superadmin/billing/sat-catalog?type=product|unit&q=` busca en el catálogo del SAT con la llave de organización del emisor de Avoqado (sin llave guardada, la de pruebas; un fallo de Facturapi sale como 502); `GET /superadmin/billing/invoices` acepta `billingTaxProfileId` opcional (las facturas de un receptor suelto). Todo con `platform-billing:view`.
 - «ZIP del mes» (SUPERADMIN): `GET /superadmin/billing/invoices/month-zip?month=AAAA-MM` baja las facturas timbradas ese mes en hora de México (ingresos y complementos de pago) con su PDF y su XML, en `vigentes/` y `canceladas/`. Hasta 200 por descarga (más: 422 con el motivo). Una que Facturapi no entregue va listada en `NO-SE-PUDIERON-BAJAR.txt` y se cuenta en el encabezado `X-Cfdi-Faltantes` (expuesto en CORS); si no llega ninguna, 502.
 

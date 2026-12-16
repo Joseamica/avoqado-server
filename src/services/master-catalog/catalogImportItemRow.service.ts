@@ -281,7 +281,7 @@ export async function addCatalogImportRetireAncillaryFindingsV1(
         'corporate_sku',
         'CATALOG_RETIRE_ANCILLARY_FORBIDDEN',
         ancillaryRow.values.corporate_sku,
-        'Elimina esta fila ancillary para retirar el artículo.',
+        'Elimina esta fila ancillary para retirar el producto.',
       )
       const pause = checkpoint()
       if (pause) await pause

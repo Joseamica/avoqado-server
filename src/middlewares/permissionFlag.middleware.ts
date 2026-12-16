@@ -95,13 +95,17 @@ export async function permisosEnElVenue(req: Request, venueId: string, permisos:
  * (hz:a3cf9914:D31: el portal de Stripe pide «Gestionar Suscripciones» y «Gestionar Métodos de Pago»). No honra el PIN de gerente:
  * con dos `checkPermission` encadenados, cada uno podía gastar el PIN de una persona distinta (Codex r2 #1). Deja su rechazo en la
  * bitácora, como `checkPermission`.
+ *
+ * `tambien` (hz:433063d4:D18): otros permisos que la operación preguntará DESPUÉS y que no se exigen aquí. Se leen en la misma lectura y
+ * todo queda en `req.permisosLeidos`, para que el controlador no vuelva a leer el puesto y toda la operación decida con una sola foto.
  */
-export const checkTodosLosPermisos = (permisos: readonly string[], mensaje: string) => {
+export const checkTodosLosPermisos = (permisos: readonly string[], mensaje: string, tambien: readonly string[] = []) => {
   const middleware = async (req: Request, _res: Response, next: NextFunction): Promise<void> => {
     let rechazo: unknown
     try {
       const venueId = resolveRequestVenueId(req, (req as any).authContext ?? {})
-      const tiene = venueId ? await permisosEnElVenue(req, venueId, permisos) : {}
+      const tiene = venueId ? await permisosEnElVenue(req, venueId, [...permisos, ...tambien]) : {}
+      ;(req as any).permisosLeidos = tiene
       const faltan = permisos.filter(p => !tiene[p])
       if (faltan.length > 0) {
         rechazo = new ForbiddenError(mensaje, 'PERMISSION_DENIED')

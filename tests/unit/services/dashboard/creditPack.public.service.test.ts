@@ -52,6 +52,7 @@ import { BadRequestError, NotFoundError } from '../../../../src/errors/AppError'
 import { UNLIMITED_LATE_CANCEL_MARK } from '../../../../src/services/credits/ilimitado'
 import { CreditPurchaseStatus } from '@prisma/client'
 import { Decimal } from '@prisma/client/runtime/library'
+import { PAQUETE_VENDIBLE_EN_LINEA } from '../../../../src/services/credits/paqueteVendible'
 
 // ==========================================
 // HELPERS
@@ -189,7 +190,7 @@ describe('CreditPack Public Service', () => {
       expect(result[0].items[1].product.name).toBe('Shake')
 
       expect(prismaMock.creditPack.findMany).toHaveBeenCalledWith({
-        where: { venueId: VENUE_ID, active: true },
+        where: { venueId: VENUE_ID, active: true, ...PAQUETE_VENDIBLE_EN_LINEA },
         include: {
           items: {
             include: {
@@ -282,7 +283,7 @@ describe('CreditPack Public Service', () => {
       // The query itself filters active: true
       expect(prismaMock.creditPack.findMany).toHaveBeenCalledWith(
         expect.objectContaining({
-          where: { venueId: VENUE_ID, active: true },
+          where: { venueId: VENUE_ID, active: true, ...PAQUETE_VENDIBLE_EN_LINEA },
         }),
       )
     })
@@ -678,6 +679,19 @@ describe('CreditPack Public Service', () => {
       await expect(createCheckoutSession(VENUE_ID, 'nonexistent-pack', email, phone, successUrl, cancelUrl)).rejects.toThrow(
         'Paquete no encontrado o no disponible',
       )
+    })
+
+    // hz:3a184f5b:D5: un paquete con una clase que no acepta paquetes no se cobra en línea (reservas y kiosco).
+    it('D5: sólo busca el paquete si todas sus clases aceptan paquetes, antes de Stripe', async () => {
+      prismaMock.creditPack.findFirst.mockResolvedValue(null)
+
+      await expect(createCheckoutSession(VENUE_ID, PACK_ID, email, phone, successUrl, cancelUrl)).rejects.toThrow(
+        'Paquete no encontrado o no disponible',
+      )
+      expect(prismaMock.creditPack.findFirst).toHaveBeenCalledWith({
+        where: { id: PACK_ID, venueId: VENUE_ID, active: true, ...PAQUETE_VENDIBLE_EN_LINEA },
+      })
+      expect(mockStripeCheckoutCreate).not.toHaveBeenCalled()
     })
 
     it('should check maxPerCustomer limit and throw BadRequestError if exceeded', async () => {
@@ -1514,7 +1528,7 @@ describe('CreditPack Public Service', () => {
   // los paquetes normales y contradecía lo devuelto. La marca sigue AL FINAL, idéntica: el conteo de faltas lee `endsWith`.
   describe('razón de la devolución tardía de un Ilimitado', () => {
     const TARDE = { creditRefundMode: 'TIME_BASED' as const, creditFreeRefundHoursBefore: 24, creditLateRefundPercent: 0 }
-    const canje = (unlimited: boolean, status: CreditPurchaseStatus = CreditPurchaseStatus.ACTIVE) => ({
+    const canje = (unlimited: boolean) => ({
       id: 'ctx-1',
       venueId: VENUE_ID,
       customerId: CUSTOMER_ID,
@@ -1524,7 +1538,6 @@ describe('CreditPack Public Service', () => {
       quantity: -1,
       reservationId: 'res-1',
       creditItemBalance: { unlimited },
-      creditPackPurchase: { status },
     })
     const enUnaHora = () => new Date(Date.now() + 60 * 60 * 1000)
     const razon = () => (prismaMock.creditTransaction.create.mock.calls[0][0] as any).data.reason as string
@@ -1564,7 +1577,9 @@ describe('CreditPack Public Service', () => {
     })
 
     it('pase cuya compra ya se reembolsó: movimiento de 0, sin «%» y con la marca al final', async () => {
-      prismaMock.creditTransaction.findMany.mockResolvedValue([canje(true, CreditPurchaseStatus.REFUNDED)] as any)
+      prismaMock.creditTransaction.findMany.mockResolvedValue([canje(true)] as any)
+      // La compra se relee bajo su candado (hz:433063d4:D18).
+      prismaMock.$queryRaw.mockResolvedValue([{ id: 'purchase-001', status: CreditPurchaseStatus.REFUNDED }] as any)
 
       await refundCreditsForReservation({ venueId: VENUE_ID, reservationId: 'res-1', startsAt: enUnaHora(), policy: TARDE })
 

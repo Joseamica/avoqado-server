@@ -47,6 +47,8 @@ import {
   ResolveInterVenueTransferVarianceSchema,
   TransferActionSchema,
   TransferDecisionSchema,
+  SuppliedByAreaSchema,
+  TransferDestinationAreasSchema,
 } from '../../schemas/dashboard/interVenueTransfer.schema'
 
 // Import schemas
@@ -1280,6 +1282,22 @@ router.post(
 
 /**
  * @openapi
+ * /api/v1/dashboard/venues/{venueId}/inventory/purchase-orders/{poId}/receive-weighed-delivery:
+ *   post:
+ *     tags: [Inventory - Purchase Orders]
+ *     summary: Same as receive-delivery, for a shipment weighed on a scale (items carry `pesadas`)
+ */
+// «Pesar en báscula» (hz:8c61d087:D1): lo mismo que `/receive-delivery`, con su propio nombre para que un SERVIDOR anterior conteste 404
+// en vez de tirar las pesadas y recibir las cajas al peso estimado con «éxito» (pasaría sólo al regresar una versión).
+router.post(
+  '/purchase-orders/:poId/receive-weighed-delivery',
+  checkPermission('inventory:update'),
+  exigeNumeroDeEnvio,
+  purchaseOrderMobileController.receiveStock,
+)
+
+/**
+ * @openapi
  * /api/v1/dashboard/venues/{venueId}/inventory/purchase-orders/{purchaseOrderId}/receive-none:
  *   post:
  *     tags: [Inventory - Purchase Orders]
@@ -1898,6 +1916,25 @@ router.get(
   checkPermission('inventory-transfers:read'),
   validateRequest(ListInterVenueTransfersSchema),
   interVenueTransferController.listTransfers,
+)
+// CEDIS fase 2 (hz:5e629f81:D4). Antes de `/:transferId`, o Express la tomaría por un traslado llamado «destination-areas».
+router.get(
+  '/inter-venue-transfers/destination-areas',
+  checkPermission('inventory-transfers:request'),
+  validateRequest(TransferDestinationAreasSchema),
+  interVenueTransferController.listDestinationAreas,
+)
+router.get(
+  '/inter-venue-transfers/supplied-by-area',
+  checkPermission('inventory-transfers:read'),
+  validateRequest(SuppliedByAreaSchema),
+  interVenueTransferController.suppliedByArea,
+)
+router.get(
+  '/inter-venue-transfers/:transferId/remission',
+  checkPermission('inventory-transfers:read'),
+  validateRequest(GetInterVenueTransferSchema),
+  interVenueTransferController.getRemission,
 )
 router.get(
   '/inter-venue-transfers/:transferId',

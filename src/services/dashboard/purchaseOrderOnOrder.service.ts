@@ -71,7 +71,7 @@ export async function pedidoEnOrdenesAbiertas(
   const productIds = [...new Set(filtro.productIds ?? [])]
   if (rawMaterialIds.length + productIds.length === 0) return []
   if (rawMaterialIds.length + productIds.length > MAX_ARTICULOS_YA_PEDIDOS) {
-    throw new BadRequestError(`Se pueden consultar hasta ${MAX_ARTICULOS_YA_PEDIDOS} artículos a la vez.`)
+    throw new BadRequestError(`Se pueden consultar hasta ${MAX_ARTICULOS_YA_PEDIDOS} productos o insumos a la vez.`)
   }
 
   // Una orden hecha en la tablet guarda el producto como un insumo con su mismo SKU y su mismo nombre

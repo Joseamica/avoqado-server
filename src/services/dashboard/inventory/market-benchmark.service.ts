@@ -273,7 +273,7 @@ export async function getMarketBenchmark(
     },
   })
 
-  if (!product) throw new NotFoundError('Producto no encontrado en este venue')
+  if (!product) throw new NotFoundError('Producto no encontrado en esta sucursal')
 
   // 3. Resolve coordinates
   let lat = product.venue.latitude?.toNumber() ?? null
@@ -281,11 +281,11 @@ export async function getMarketBenchmark(
 
   if (lat === null || lng === null) {
     if (!product.venue.address) {
-      throw new AppError('No se puede analizar el mercado: el venue no tiene coordenadas ni dirección configurada.', 422)
+      throw new AppError('No se puede analizar el mercado: la sucursal no tiene coordenadas ni dirección configurada.', 422)
     }
     const geocoded = await geocode(product.venue.address)
     if (!geocoded) {
-      throw new AppError('No se pudo geocodificar la dirección del venue', 422)
+      throw new AppError('No se pudo geocodificar la dirección de la sucursal', 422)
     }
     lat = geocoded.lat
     lng = geocoded.lng

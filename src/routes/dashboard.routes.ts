@@ -134,6 +134,7 @@ import {
   confirmOrderPriceContractController,
   listCfdisController,
   extraccionesPendientesController,
+  productosSinClaveSatController,
   getCfdiStatusController,
   cancelCfdiController,
   replaceCfdiController,
@@ -449,6 +450,7 @@ import saleVerificationOrgDashboardRoutes from './dashboard/saleVerification.org
 // Stores Analysis routes for PlayTelecom/White-Label dashboard (venue-level org data)
 import storesAnalysisRoutes from './dashboard/storesAnalysis.routes'
 import creditPackRoutes from './dashboard/creditPack.routes'
+import creditPackFolioRoutes from './dashboard/creditPackFolio.routes'
 import giftCardsRoutes from './dashboard/giftCards.routes'
 // Campañas de correo a clientes (Fase 1C-A, Task 6)
 import marketingCampaignRoutes from './dashboard/marketingCampaign.routes'
@@ -3830,6 +3832,15 @@ router.get(
   checkPermission('cfdi:view'),
   extraccionesPendientesController,
 )
+// hz:0f68e878:D1 (opción C): los productos del menú que se facturan con la clave genérica 01010101 (aviso de Facturación). Sólo lectura,
+// mismo permiso que la lista. ANTES de /:cfdiId, o `productos-sin-clave` se leería como un id.
+router.get(
+  '/venues/:venueId/cfdi/productos-sin-clave',
+  authenticateTokenMiddleware,
+  checkFeatureAccess('CFDI'),
+  checkPermission('cfdi:view'),
+  productosSinClaveSatController,
+)
 
 // ---- CFDI lifecycle: status read + cancel ----
 router.get(
@@ -4808,6 +4819,8 @@ router.use('/venues/:venueId/google-calendar', authenticateTokenMiddleware, goog
 
 // Credit Packs / Bundles (multi-product packages with credits)
 router.use('/venues/:venueId/credit-packs', authenticateTokenMiddleware, creditPackRoutes)
+// El paquete vendido en la tienda, en su folio: su estado y la puerta que lo devuelve (hz:433063d4:D18)
+router.use('/venues/:venueId/orders/:orderId/credit-packs', authenticateTokenMiddleware, creditPackFolioRoutes)
 
 // Tarjetas de regalo (fase 1a): ajustes, lista, detalle con su libreta, acciones de gerente, cancelar una venta, reportes
 // para el contador y exportación de saldos vivos. Permisos `giftCards:*` dentro del sub-router; el plan sólo al prender (R9).

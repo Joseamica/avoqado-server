@@ -124,6 +124,8 @@ describe('Credit Pack Dashboard Service', () => {
     prismaMock.creditItemBalance.updateMany.mockResolvedValue({ count: 1 } as any)
     // clearAllMocks no vacía la fila de mockResolvedValueOnce: sin esto, una relectura que una prueba no consumió se le cuela a la siguiente.
     prismaMock.creditItemBalance.findUnique.mockReset()
+    // hz:433063d4:D18: la compra releída bajo su candado; por default sigue activa.
+    prismaMock.$queryRaw.mockResolvedValue([{ status: CreditPurchaseStatus.ACTIVE }] as any)
   })
 
   // ==========================================
@@ -163,7 +165,16 @@ describe('Credit Pack Dashboard Service', () => {
           items: {
             include: {
               product: {
-                select: { id: true, name: true, type: true, price: true, imageUrl: true },
+                select: {
+                  id: true,
+                  name: true,
+                  type: true,
+                  price: true,
+                  imageUrl: true,
+                  allowCreditRedemption: true,
+                  deletedAt: true,
+                  active: true,
+                },
               },
             },
           },
@@ -333,7 +344,7 @@ describe('Credit Pack Dashboard Service', () => {
 
       await expect(createCreditPack('venue-123', createData)).rejects.toThrow(BadRequestError)
       await expect(createCreditPack('venue-123', createData)).rejects.toThrow(
-        'Uno o mas productos no existen o no estan activos en este venue',
+        'Uno o mas productos no existen o no estan activos en esta sucursal',
       )
     })
 
@@ -616,7 +627,7 @@ describe('Credit Pack Dashboard Service', () => {
         updateCreditPack('venue-123', 'pack-123', {
           items: [{ productId: 'nonexistent', quantity: 5 }],
         }),
-      ).rejects.toThrow('Uno o mas productos no existen o no estan activos en este venue')
+      ).rejects.toThrow('Uno o mas productos no existen o no estan activos en esta sucursal')
     })
 
     it('should not create Stripe price when price does not change', async () => {
@@ -1314,6 +1325,7 @@ describe('Credit Pack Dashboard Service', () => {
 
       prismaMock.creditItemBalance.update.mockResolvedValue({ ...mockBalance, remainingQuantity: 5 })
       prismaMock.creditTransaction.create.mockResolvedValue(createMockTransaction({ type: 'ADJUST', quantity: 5 }))
+      prismaMock.$queryRaw.mockResolvedValue([{ status: CreditPurchaseStatus.EXHAUSTED }] as any)
 
       await adjustItemBalance('venue-123', 'balance-123', 5, 'Devolucion de creditos', 'staff-123')
 
@@ -1578,7 +1590,7 @@ describe('Credit Pack Dashboard Service', () => {
 
       expect(prismaMock.creditPackPurchase.findFirst).toHaveBeenCalledWith({
         where: { id: 'purchase-123', venueId: 'venue-123' },
-        include: { itemBalances: true },
+        include: { itemBalances: true, orderItem: { select: { order: { select: { orderNumber: true } } } } },
       })
     })
 

@@ -102,15 +102,15 @@ async function procesarUna(auto: AutomatizacionDelBarrido, ahora: Date, resultad
     return 0
   }
 
-  if (auto.venue?.status !== 'ACTIVE') return saltar(`el venue no está ACTIVE (${auto.venue?.status ?? 'sin venue'})`)
+  if (auto.venue?.status !== 'ACTIVE') return saltar(`la sucursal no está ACTIVE (${auto.venue?.status ?? 'sin sucursal'})`)
 
   const zona = auto.venue?.timezone
   const hoy = hoyEnElVenue(zona, ahora)
-  if (!hoy || !zona) return saltar('el venue no tiene una zona horaria utilizable')
+  if (!hoy || !zona) return saltar('la sucursal no tiene una zona horaria utilizable')
 
   // 🔴 El PLAN se revalida en CADA barrido, no sólo al encender: quien dejó de pagar deja
   // de mandar hoy mismo.
-  if (!(await venueHasFeatureAccess(auto.venueId, FEATURE))) return saltar('el venue ya no tiene el plan que incluye campañas')
+  if (!(await venueHasFeatureAccess(auto.venueId, FEATURE))) return saltar('la sucursal ya no tiene el plan que incluye campañas')
 
   const fechas = fechasPendientes({ desde: auto.lastEvaluatedLocalDate, hoy, daysBefore: auto.daysBefore })
   if (fechas.length === 0) return 0

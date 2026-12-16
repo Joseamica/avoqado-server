@@ -94,10 +94,11 @@ jest.mock('@/services/inventory/inventoryPosting.service', () => ({
   applySalePosting: (...a: any[]) => applySalePosting(...a),
 }))
 
-// R8 (tarjetas de regalo): la transición real a pagado por cripto activa los sobres de una cuenta de tarjetas.
+// R8 (tarjetas de regalo) + D18 (paquetes): la transición real a pagado por cripto llama `alQuedarPagadaEnTx` (activa los sobres de
+// una cuenta de tarjetas y entrega los paquetes de un folio) con los mismos argumentos de antes.
 const activarSobres = jest.fn()
-jest.mock('@/services/giftCards/giftCardLedger', () => ({
-  activarSobresDeCuentaPagadaEnTx: (...a: any[]) => activarSobres(...a),
+jest.mock('@/services/creditPacks/entregaDelFolio', () => ({
+  alQuedarPagadaEnTx: (...a: any[]) => activarSobres(...a),
 }))
 
 import { Prisma } from '@prisma/client'
@@ -194,7 +195,7 @@ beforeEach(() => {
   mockPrisma.orderItem.findMany.mockResolvedValue(ITEMS)
   createSalePostingInTx.mockResolvedValue({ id: POSTING_ID })
   applySalePosting.mockResolvedValue({ postingId: POSTING_ID, applied: true, issues: [] })
-  activarSobres.mockResolvedValue({ activated: [] })
+  activarSobres.mockResolvedValue({ activated: [], paquetes: null })
 })
 
 describe('b4bit — el vale de inventario de la venta saldada', () => {
@@ -212,7 +213,7 @@ describe('b4bit — el vale de inventario de la venta saldada', () => {
     )
   })
 
-  it('R8: la transición real a pagado activa los sobres en la MISMA transacción, con los renglones leídos', async () => {
+  it('R8 + D18: la transición real a pagado llama alQuedarPagadaEnTx en la MISMA transacción, con los renglones leídos', async () => {
     mockPrisma.payment.findUnique.mockResolvedValue(cryptoPayment())
     mockPrisma.order.findUnique.mockResolvedValue(freshOrder({ paymentStatus: 'PARTIAL' }))
     mockPrisma.payment.findMany.mockResolvedValue(pagosQueSaldan())

@@ -18,7 +18,7 @@ export async function offboardVenueStripeConnect(venueId: string, staffId?: stri
   })
 
   if (merchants.length === 0) {
-    throw new NotFoundError('No hay merchant Stripe Connect para este venue')
+    throw new NotFoundError('No hay merchant Stripe Connect para esta sucursal')
   }
 
   await prisma.ecommerceMerchant.updateMany({

@@ -52,6 +52,16 @@ beforeEach(() => {
 })
 
 describe('generateDigitalReceipt · ticketTotals', () => {
+  it('🔴 hz:86fd7984:D1: congela el nombre de la forma de pago; en efectivo no agrega la llave', async () => {
+    prismaMock.payment.findUnique.mockResolvedValue({ ...cobro(), method: 'OTHER', tenderLabel: 'Tarjeta de regalo' })
+    await generateDigitalReceipt('pay_1')
+    expect(snapshotCreado().payment).toMatchObject({ method: 'OTHER', tenderLabel: 'Tarjeta de regalo' })
+    jest.clearAllMocks()
+    prismaMock.payment.findUnique.mockResolvedValue(cobro())
+    await generateDigitalReceipt('pay_1')
+    expect(snapshotCreado().payment).not.toHaveProperty('tenderLabel')
+  })
+
   it('D1 fotocopia (Codex plan r2 #3): este generador también congela la copia del ticket del cobro', async () => {
     const copia = {
       lineas: [{ nombre: 'Café', cantidad: 1, unitarioCents: 3000, totalCents: 3000 }],

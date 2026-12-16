@@ -58,7 +58,7 @@ export async function requireVenueAccess(req: Request, res: Response, next: Next
     // guardaba. Sólo en su propia sesión de negocio (ni «Ver como» ni la de ayuda por WhatsApp, que no abre ningún
     // negocio) y en una sucursal que opera, como al cambiar de sucursal.
     if (isImpersonating || authContext.venueId === 'support-personal' || !(await esDuenoQueOpera(userId, venueId))) {
-      return res.status(403).json({ success: false, error: 'forbidden', message: 'Sin acceso a este venue' })
+      return res.status(403).json({ success: false, error: 'forbidden', message: 'Sin acceso a esta sucursal' })
     }
 
     next()

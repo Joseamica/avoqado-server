@@ -119,7 +119,18 @@ export function registerOrganizationTools(server: McpServer, scope: McpScope) {
         data: { copiaDe: modelo.id, name: hecha.name, supervisorStaffId: datos.supervisorStaffId },
       })
 
-      return text({ ok: true, venueId: hecha.venueId, slug: hecha.slug, name: hecha.name, message: `Tienda «${hecha.name}» creada.` })
+      return text({
+        ok: true,
+        venueId: hecha.venueId,
+        slug: hecha.slug,
+        name: hecha.name,
+        seatCapSuspended: hecha.seatCapSuspended,
+        message:
+          `Tienda «${hecha.name}» creada.` +
+          (hecha.seatCapSuspended
+            ? ` Personas que quedaron apagadas porque no cabían en el plan: ${hecha.seatCapSuspended}. Se activan en Equipo cuando haya lugar.`
+            : ''),
+      })
     },
   )
 }

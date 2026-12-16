@@ -3553,6 +3553,14 @@
       "paginas": []
     },
     {
+      "id": "accion:ruta:venue/cfdi/aviso-productos-con-clave-generica",
+      "tipo": "accion",
+      "nombre": "Aviso de productos con la clave genérica del SAT",
+      "origen": "src/pages/Cfdi/CfdiList.tsx:488",
+      "quienLaVe": "Permiso cfdi:view con plan CFDI (src/pages/Cfdi/CfdiList.tsx:227); las ligas a la categoría y al producto, con menu:read y menu:update (src/pages/Cfdi/CfdiList.tsx:490).",
+      "paginas": ["dashboard/facturas/productos-con-clave-generica-del-sat"]
+    },
+    {
       "id": "ruta:venue/cfdi/configuracion",
       "superficie": "ruta:venue/cfdi/configuracion",
       "tipo": "pantalla",
@@ -4714,7 +4722,8 @@
       "origen": "src/pages/Inventory/InterVenueTransfers/InterVenueTransfersPage.tsx:47",
       "quienLaVe": "Permisos inventory:read e inventory-transfers:read (src/routes/venueRoutes.tsx:990, src/routes/venueRoutes.tsx:1011); por omisión MANAGER, ADMIN y OWNER. Plan: <FeatureGate feature=\"INVENTORY_TRACKING\"> (src/pages/Inventory/InterVenueTransfers/InterVenueTransfersPage.tsx:123).",
       "paginas": [
-        "dashboard/inventario/pedir-traslado"
+        "dashboard/inventario/pedir-traslado",
+        "dashboard/inventario/ver-surtido-por-area"
       ]
     },
     {
@@ -4725,6 +4734,16 @@
       "quienLaVe": "Permiso inventory-transfers:request (src/pages/Inventory/InterVenueTransfers/InterVenueTransfersPage.tsx:130); por omisión MANAGER, ADMIN y OWNER.",
       "paginas": [
         "dashboard/inventario/pedir-traslado"
+      ]
+    },
+    {
+      "id": "accion:ruta:venue/inventory/inter-venue-transfers/surtido-por-area",
+      "tipo": "accion",
+      "nombre": "Surtido por área",
+      "origen": "src/pages/Inventory/InterVenueTransfers/SurtidoPorArea.tsx:23",
+      "quienLaVe": "Permisos inventory:read e inventory-transfers:read (src/routes/venueRoutes.tsx:1030); por omisión MANAGER, ADMIN y OWNER.",
+      "paginas": [
+        "dashboard/inventario/ver-surtido-por-area"
       ]
     },
     {
@@ -4776,6 +4795,16 @@
       "origen": "src/pages/Inventory/InterVenueTransfers/InterVenueTransferDetailPage.tsx:407",
       "quienLaVe": "Permiso inventory-transfers:receive (src/pages/Inventory/InterVenueTransfers/InterVenueTransferDetailPage.tsx:406); por omisión MANAGER, ADMIN y OWNER.",
       "paginas": ["dashboard/inventario/recibir-traslado"]
+    },
+    {
+      "id": "accion:ruta:venue/inventory/inter-venue-transfers/:transferId/descargar-remision",
+      "tipo": "accion",
+      "nombre": "Descargar remisión",
+      "origen": "src/pages/Inventory/InterVenueTransfers/InterVenueTransferDetailPage.tsx:529",
+      "quienLaVe": "Permiso inventory-transfers:read (src/routes/venueRoutes.tsx:1030), cuando el traslado ya salió; por omisión MANAGER, ADMIN y OWNER.",
+      "paginas": [
+        "dashboard/inventario/despachar-traslado"
+      ]
     },
     {
       "id": "ruta:venue/inventory/modifier-analytics",
@@ -5358,7 +5387,7 @@
       "nombre": "Editar",
       "origen": "src/pages/CreditPacks/CreditPacks.tsx:275",
       "quienLaVe": "Permiso creditPacks:update (src/pages/CreditPacks/CreditPacks.tsx:272); por omisión MANAGER, ADMIN y OWNER.",
-      "paginas": ["dashboard/menu/crear-o-editar-paquete-de-creditos"]
+      "paginas": ["dashboard/menu/crear-o-editar-paquete-de-creditos", "dashboard/pedidos-en-linea/vender-paquetes-en-la-tienda-en-linea"]
     },
     {
       "id": "ruta:venue/menumaker/menus",
@@ -6180,7 +6209,12 @@
       "nombre": "Emitir reembolso",
       "origen": "src/pages/Payment/PaymentDrawerContent.tsx:297",
       "quienLaVe": "Todos los que abren el pago (payments:read): el botón no tiene candado de permiso en la pantalla; sale deshabilitado si ya no queda nada por devolver (src/pages/Payment/PaymentDrawerContent.tsx:288).",
-      "paginas": ["dashboard/reembolsos/reembolsar-un-pago"]
+      "paginas": [
+        "dashboard/reembolsos/reembolsar-un-pago",
+        "dashboard/reembolsos/devolver-paquete-comprado-en-la-tienda",
+        "dashboard/reembolsos/retirar-paquete-devuelto-en-la-terminal",
+        "dashboard/reembolsos/registrar-devolucion-de-paquete-hecha-por-fuera"
+      ]
     },
     {
       "id": "accion:ruta:venue/payments/:paymentId/cambiar-cantidad-a-reembolsar",
@@ -7527,6 +7561,14 @@
       "origen": "src/pages/Venue/Edit/BasicInfo.tsx:1231",
       "quienLaVe": "Permiso venues:update (src/pages/Venue/Edit/BasicInfo.tsx:1232); por omisión ADMIN y OWNER.",
       "paginas": []
+    },
+    {
+      "id": "accion:ruta:venue/settings/local/basic-info/corte-que-cuadra-con-el-banco",
+      "tipo": "accion",
+      "nombre": "Corte que cuadra con el banco",
+      "origen": "src/pages/Venue/Edit/components/CorteQueCuadraSetting.tsx:26",
+      "quienLaVe": "Información Básica es de ADMIN, DUEÑO o quien tiene «Editar datos de la sucursal» (src/routes/venueRoutes.tsx:839); moverlo, con permiso venues:update (src/pages/Venue/Edit/components/CorteQueCuadraSetting.tsx:38); sin él, sólo lectura. Rama fix/d1-corte-que-cuadra (c1496d15).",
+      "paginas": ["dashboard/caja/corte-que-cuadra-con-el-banco"]
     },
     {
       "id": "accion:ruta:venue/settings/local/basic-info/redondeo-de-efectivo",

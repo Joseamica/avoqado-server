@@ -46,7 +46,7 @@ describe('AppUpdate audience targeting', () => {
 
     it('rejects VENUES with an empty venue list', () => {
       expect(normalizeTargeting({ targetType: 'VENUES', targetVenueIds: [] })).toEqual({
-        error: 'targetType VENUES requiere al menos un venue en targetVenueIds',
+        error: 'targetType VENUES requiere al menos una sucursal en targetVenueIds',
       })
     })
 
@@ -58,7 +58,7 @@ describe('AppUpdate audience targeting', () => {
 
     it('rejects VENUES when every entry is filtered out as non-string', () => {
       expect(normalizeTargeting({ targetType: 'VENUES', targetVenueIds: [1, 2, null] as unknown[] })).toEqual({
-        error: 'targetType VENUES requiere al menos un venue en targetVenueIds',
+        error: 'targetType VENUES requiere al menos una sucursal en targetVenueIds',
       })
     })
   })

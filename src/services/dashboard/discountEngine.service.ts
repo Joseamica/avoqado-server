@@ -62,6 +62,8 @@ import {
   totalSinPropinaDeLaCabecera,
 } from '../shared/cuentaConAbono'
 import { ACTOR_DE_LA_CORTESIA, endpointDeLaCortesiaDeMesa } from '../shared/llaveDelDescuentoDeMesa'
+import { esRenglonDePaquete } from '../shared/baseSinPaquete'
+import { CON_PAQUETE, baseSinPaqueteDeLaCuenta, baseSinPaqueteDeLaCuentaEnTx, libreSinPaquete } from '../shared/baseSinPaqueteTx'
 
 // ==========================================
 // TYPES & INTERFACES
@@ -227,7 +229,8 @@ export function baseDeLaCompraMinima<F extends FilaParaReparto>(
   sinContar?: (fila: F) => boolean,
 ): number {
   const { montosRederivados } = importesDeLasFilas(order.items, order.orderDiscounts)
-  const renglones = order.items.reduce((s, r) => s + aCentavos(r.total), 0)
+  // hz:433063d4:D18: el paquete no cuenta para la compra mínima (se cobra a su precio; ningún descuento lo toca).
+  const renglones = order.items.reduce((s, r) => (esRenglonDePaquete(r) ? s : s + aCentavos(r.total)), 0)
   const puestos = order.orderDiscounts.reduce((s, f) => (sinContar?.(f) ? s : s + aCentavos(montosRederivados.get(f.id) ?? f.amount)), 0)
   const historico = Math.max(0, aCentavos(order.discountAmount) - order.orderDiscounts.reduce((s, f) => s + aCentavos(f.amount), 0))
   return Math.max(0, renglones - puestos - historico) / 100
@@ -991,13 +994,20 @@ function contextoDeLaCuenta(order: EvaluationOrder): OrderContext {
   const regalado = regaladoPorRenglon(order.items, order.orderDiscounts)
   // hz:feb65e93:D1: y la base de un % de cuenta, sobre lo ya rebajado de cada renglón (la regla del recálculo).
   const fueraDeCuenta = fueraDeLaBaseDeCuenta(order.items, order.orderDiscounts)
+  // hz:433063d4:D18: la cuenta que ve el motor es lo que no es paquete (sus renglones ya quedan fuera: no tienen producto). Sin paquete,
+  // el subtotal de siempre.
+  const paquetes = order.items.filter(esRenglonDePaquete)
+  const sinPaquete = order.items.filter(item => !esRenglonDePaquete(item))
   return {
     orderId: order.id,
     venueId: order.venueId,
     customerId: order.customerId ?? undefined,
-    subtotal: Number(order.subtotal),
-    subtotalRegalado: order.items.reduce((s, item) => s + (regalado.get(item.id) ?? 0), 0) / 100,
-    subtotalFueraDeCuenta: order.items.reduce((s, item) => s + (fueraDeCuenta.get(item.id) ?? 0), 0) / 100,
+    subtotal:
+      paquetes.length === 0
+        ? Number(order.subtotal)
+        : (aCentavos(order.subtotal) - paquetes.reduce((s, item) => s + aCentavos(item.total), 0)) / 100,
+    subtotalRegalado: sinPaquete.reduce((s, item) => s + (regalado.get(item.id) ?? 0), 0) / 100,
+    subtotalFueraDeCuenta: sinPaquete.reduce((s, item) => s + (fueraDeCuenta.get(item.id) ?? 0), 0) / 100,
     // D16 (spec §4.8): el contrato y el impuesto de la cabecera y de cada renglón (el `include` ya los trae).
     contratoDePrecio: order.contratoDePrecio ?? null,
     taxAmount: Number(order.taxAmount ?? 0),
@@ -1358,7 +1368,7 @@ function anunciarDescuentosAplicados(audits: LogActionParams[], nombres: Readonl
  */
 async function applyEvaluatedDiscount(
   tx: TxConReintento,
-  order: Prisma.OrderGetPayload<{ include: { orderDiscounts: true } }>,
+  order: Prisma.OrderGetPayload<{ include: { orderDiscounts: true } }> & { items: Array<{ creditPackId: string | null }> },
   discount: DiscountCalculationResult,
   audits: LogActionParams[],
   appliedById?: string,
@@ -1396,9 +1406,13 @@ async function applyEvaluatedDiscount(
   // pasarse del subtotal y dejar `total` NEGATIVO — enmascarado como cuenta pagada por el
   // Math.max(0,…) de remainingBalance. Recortamos contra lo que queda por descontar.
   // Ver `applyManualDiscount` (misma defensa) y la memoria descuento-manual-acumula-sin-tope.
+  // hz:433063d4:D18: con paquete, lo que queda es lo que no es paquete: con eso ya en $0, el lote guardaba una fila de $0 y gastaba un uso.
   const subtotal = Number(order.subtotal)
   const alreadyDiscounted = Number(order.discountAmount)
-  const remainingDiscountable = Math.round(Math.max(0, subtotal - alreadyDiscounted) * 100) / 100
+  const remainingDiscountable = libreSinPaquete(
+    Math.round(Math.max(0, subtotal - alreadyDiscounted) * 100) / 100,
+    order.items?.some(esRenglonDePaquete) ? await baseSinPaqueteDeLaCuentaEnTx(tx, orderId) : null,
+  )
 
   if (remainingDiscountable <= 0) {
     return {
@@ -1839,7 +1853,16 @@ export async function aplicarDescuentosDelMotorEnTx(
       }) < discount.compraMinima
     )
       continue
-    const outcome = await applyEvaluatedDiscount(tx, current, discount, audits, o.appliedById, undefined, usedDiscountIds)
+    // hz:433063d4:D18: los renglones de arriba dicen si trae paquete (el lote no agrega ni quita renglones, y la cuenta está bloqueada).
+    const outcome = await applyEvaluatedDiscount(
+      tx,
+      { ...current, items: order.items },
+      discount,
+      audits,
+      o.appliedById,
+      undefined,
+      usedDiscountIds,
+    )
 
     if (outcome.success) {
       applied.push(discount)
@@ -1886,7 +1909,7 @@ export async function aplicarDescuentosDelMotorEnTx(
  * @param orderId - Order ID
  * @param type - Discount type (PERCENTAGE, FIXED_AMOUNT, COMP)
  * @param value - Discount value
- * @param name - Discount name/reason
+ * @param name - Motivo que escribió el personal (se guarda en `reason`, nunca en el nombre público)
  * @param appliedById - Staff ID applying
  * @param authorizedById - Manager ID if comp
  * @param compReason - Reason for comp
@@ -1912,7 +1935,8 @@ export async function applyManualDiscount(
   return prisma.$transaction(async tx => {
     // The remaining base below comes from THIS read, under the canonical Order lock.
     const tenant = await lockDiscountOrder(tx, orderId, venueId)
-    const order = tenant ? await tx.order.findUnique({ where: { id: orderId, venueId: tenant } }) : null
+    // hz:433063d4:D18: en la misma consulta de la cuenta se lee si trae un renglón de paquete (sin él, ninguna lectura más).
+    const order = tenant ? await tx.order.findUnique({ where: { id: orderId, venueId: tenant }, include: { _count: CON_PAQUETE } }) : null
     if (!order) return orderNotFound(venueId)
     // R11 (Codex r5): la cabecera de una importada manda y sus renglones traen el IVA dentro y por pieza; rearmarla aquí cobraría
     // el IVA dos veces (P12). Esos cambios se hacen en el POS externo.
@@ -1930,7 +1954,9 @@ export async function applyManualDiscount(
     // tres comparten la misma base.
     const subtotal = Number(order.subtotal)
     const alreadyDiscounted = Number(order.discountAmount)
-    const remainingDiscountable = Math.round(Math.max(0, subtotal - alreadyDiscounted) * 100) / 100
+    // hz:433063d4:D18: con un paquete en la cuenta, lo que queda por descontar es a lo más lo que no es paquete (`null` sin paquete).
+    const sinPaquete = order._count?.items ? await baseSinPaqueteDeLaCuentaEnTx(tx, orderId) : null
+    const remainingDiscountable = libreSinPaquete(Math.round(Math.max(0, subtotal - alreadyDiscounted) * 100) / 100, sinPaquete)
 
     if (remainingDiscountable <= 0) {
       return {
@@ -1973,7 +1999,10 @@ export async function applyManualDiscount(
       data: {
         orderId,
         type: cortesia ? 'COMP' : type,
-        name,
+        // hz:a029cb6b:D28: el nombre sale en el ticket del cliente; lo que escribió el personal va en su columna, para el reporte.
+        name: cortesia ? 'Cortesía' : 'Descuento',
+        // Lo que las TPV 2.12–2.20 mandan cuando dejan vacía «Razón» no es un motivo (Codex r3): el reporte dice «Sin motivo».
+        reason: /^(descuento manual|cortes[ií]a)$/i.test(name.trim()) ? null : name || null,
         value,
         amount,
         taxReduction: 0, // Manual discounts don't adjust tax by default
@@ -1999,9 +2028,17 @@ export async function applyManualDiscount(
       : { montosRederivados: new Map<string, number>(), descuento: alreadyDiscounted + amount }
     let descuento = rederivado
     if (montosRederivados.has(orderDiscount.id)) amount = montosRederivados.get(orderDiscount.id)!
+    // hz:433063d4:D18: con paquete, lo que no es paquete que queda tras este descuento (el fijo no recalcula: lo de antes menos él).
+    // Ahí se mide «regala» y lo que completa la cortesía: el paquete se sigue debiendo.
+    const quedaSinPaquete =
+      sinPaquete === null
+        ? null
+        : recalcula
+          ? baseSinPaqueteDeLaCuenta(renglones, filas, montosRederivados)
+          : Math.max(0, sinPaquete - aCentavos(amount))
     // Codex r1 #2: la cortesía completa lo que la ronda deja: un % guardado antes del arreglo (con el combo) baja en la ronda, y la
     // cuenta debe seguir en $0 ahora y después.
-    const falta = cortesia && recalcula ? aCentavos(subtotal) - aCentavos(descuento) : 0
+    const falta = cortesia && recalcula ? (quedaSinPaquete ?? aCentavos(subtotal) - aCentavos(descuento)) : 0
     if (falta > 0) {
       amount = (aCentavos(amount) + falta) / 100
       descuento = (aCentavos(descuento) + falta) / 100
@@ -2014,7 +2051,8 @@ export async function applyManualDiscount(
     // hz:e0b12f00:D1 (founder, 6-nov): dejar en $0 lo que queda de los productos es regalar la cuenta, aunque sea un % o un fijo.
     // Se decide con el resultado del recálculo, no con una predicción (como el POS): un 99 % con un combo no regala la cuenta. La
     // propina y el cargo por servicio no cuentan (Codex r1 #2).
-    const regala = aCentavos(subtotal) - aCentavos(descuento) <= 0 && type !== 'COMP'
+    const regala =
+      (quedaSinPaquete === null ? aCentavos(subtotal) - aCentavos(descuento) : quedaSinPaquete - Math.max(0, falta)) <= 0 && type !== 'COMP'
     if (regala && !puedeRegalar) throw new RegaloSinPermisoError()
     // Codex r2 #2: en un regalo nunca queda el `authorizedById` del cliente; sin autorizador verificado, queda vacío.
     const autorizo = regala ? autorizadorSiRegala : authorizedById

@@ -50,9 +50,80 @@ export const createCreditPackSchema = z.object({
           }),
           { required_error: 'Agrega al menos un producto al paquete' },
         )
-        .min(1, 'El paquete debe tener al menos un item'),
+        .min(1, 'El paquete debe tener al menos un producto'),
     })
     .superRefine(iconoSinTexto),
+})
+
+/**
+ * Lo que vio la hoja del DASHBOARD viaja de vuelta y se compara bajo el candado (hz:433063d4:D18). Un renglón por servicio del paquete, y
+ * el alta no tiene tope de servicios: este tope sólo frena un cuerpo absurdo (el tamaño lo limita la petición).
+ */
+const clasesVistas = z
+  .array(z.object({ productId: z.string().min(1), restantes: z.number().int().nullable() }), { required_error: 'Faltan las clases' })
+  .max(10_000, 'Demasiadas clases')
+const movimientosVistos = z.number({ required_error: 'Faltan los movimientos' }).int().min(0)
+const devolucionesDelFolioVistas = z
+  .array(z.string().min(1), { required_error: 'Faltan las devoluciones del folio' })
+  .max(2_001, 'Demasiadas devoluciones')
+const importeEnCentavos = z
+  .number({ required_error: 'Escribe el importe a devolver' })
+  .int('El importe va en centavos enteros')
+  .positive('El importe debe ser mayor a 0')
+
+/** «Devolver paquete» y «Devolver más» (hz:433063d4:D18). El formato de la llave lo valida `issueRefund`, como en todo reembolso. */
+export const refundPackInFolioSchema = z.object({
+  body: z.object({
+    idempotencyKey: z.string({ required_error: 'Falta la llave de la operación' }).min(1, 'Falta la llave de la operación'),
+    paymentId: z.string({ required_error: 'Elige de qué cobro se devuelve' }).min(1, 'Elige de qué cobro se devuelve'),
+    amountCents: importeEnCentavos,
+    destino: z.enum(['GAVETA', 'EFECTIVO_ESCOGIDO', 'TRANSFERENCIA', 'SALDO_A_FAVOR', 'MISMO_MEDIO'], {
+      errorMap: () => ({ message: 'Elige a dónde se devuelve' }),
+    }),
+    clasesVistas,
+    movimientosVistos,
+    devolucionesDelFolioVistas,
+  }),
+})
+
+/** «Ya se devolvió por fuera» (hz:433063d4:D18): la forma. El número normalizado, los renglones repetidos y los topes, en el servicio. */
+const centavosDesdeCero = z.number().int('El importe va en centavos enteros').min(0, 'El importe no puede ser negativo')
+export const externalRefundInFolioSchema = z.object({
+  body: z.object({
+    idempotencyKey: z
+      .string({ required_error: 'Falta la llave de la operación' })
+      .regex(/^[A-Za-z0-9_-]{8,64}$/, 'La llave de la operación no es válida'),
+    paymentId: z.string({ required_error: 'Elige de qué cobro se devolvió' }).min(1, 'Elige de qué cobro se devolvió'),
+    devolucionesDelFolioVistas,
+    receiptNumber: z.string().max(100, 'El número de la devolución es demasiado largo').nullable(),
+    description: z.string().max(500, 'La descripción es demasiado larga').nullable(),
+    paquetes: z
+      .array(z.object({ orderItemId: z.string().min(1), amountCents: importeEnCentavos, clasesVistas, movimientosVistos }))
+      .max(200, 'Demasiados paquetes'),
+    loDemasCents: centavosDesdeCero,
+    propinaCents: centavosDesdeCero,
+  }),
+})
+
+/** «Retirar el paquete» y «El negocio absorbe» (hz:433063d4:D18): no mueven dinero; lo visto se compara bajo el candado. */
+const llaveDelPanel = z
+  .string({ required_error: 'Falta la llave de la operación' })
+  .regex(/^[A-Za-z0-9_-]{8,64}$/, 'La llave de la operación no es válida')
+const faltanteVisto = z
+  .number({ required_error: 'Falta el faltante del caso', invalid_type_error: 'Falta el faltante del caso' })
+  .int('El faltante va en centavos enteros')
+  .positive('El faltante debe ser mayor a 0')
+export const retirePackInFolioSchema = z.object({
+  body: z.object({
+    idempotencyKey: llaveDelPanel,
+    clasesVistas,
+    movimientosVistos,
+    // `null` = desde el renglón del paquete, no desde el caso.
+    faltanteVistoCents: faltanteVisto.nullable(),
+  }),
+})
+export const absorbPackShortfallSchema = z.object({
+  body: z.object({ idempotencyKey: llaveDelPanel, faltanteVistoCents: faltanteVisto }),
 })
 
 export const updateCreditPackSchema = z.object({
@@ -81,7 +152,7 @@ export const updateCreditPackSchema = z.object({
             unlimited: z.boolean({ invalid_type_error: 'Ilimitado debe ser sí o no' }).optional(),
           }),
         )
-        .min(1, 'El paquete debe tener al menos un item')
+        .min(1, 'El paquete debe tener al menos un producto')
         .optional(),
     })
     .superRefine(iconoSinTexto),

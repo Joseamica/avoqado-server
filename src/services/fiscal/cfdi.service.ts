@@ -895,7 +895,7 @@ export async function ventaConDevolucion(orderId: string, db: Pick<Prisma.Transa
 }
 /** D9 (B3a): no queda ningún concepto con importe que facturar. */
 export const MOTIVO_TODO_CORTESIA =
-  'Esta venta no tiene importe que facturar: todos sus artículos son cortesía o tienen descuento completo.'
+  'Esta venta no tiene importe que facturar: todos sus productos son cortesía o tienen descuento completo.'
 /** Venta MIXTA sin contrato: el dueño la desbloquea confirmando que el precio ya incluía IVA (§4.6). */
 export const MOTIVO_CONTRATO_DESCONOCIDO =
   'Esta venta tiene productos con IVA distinto de 16 % y no consta que se cobró con IVA incluido; confírmalo antes de facturar.'
@@ -1678,6 +1678,8 @@ export type RenglonParaCfdi = {
   isCortesia?: boolean | null
   /** C1/C2: el OrderItem del que nace el concepto (también sus extras). No viaja al PAC. */
   origen?: string
+  /** Paquete en el folio (hz:433063d4:D18): su foto, de donde salen sus claves SAT (`clavesDelPaquete`). */
+  creditPackSnapshot?: unknown
 }
 
 const centavos = (d: any) => Math.round(Number(d ?? 0) * 100)
@@ -2309,6 +2311,8 @@ export async function loadOrderForCfdiFromDb(
           isCortesia: true,
           // Tarjetas de regalo: la cuenta de VENTA de tarjetas no se factura (motivo propio, abajo).
           giftCardId: true,
+          // Paquete en el folio: las claves SAT de un renglón sin producto (`clavesDelPaquete`).
+          creditPackSnapshot: true,
           modifiers: { select: { name: true, price: true, quantity: true } },
           product: {
             select: {

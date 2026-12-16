@@ -176,7 +176,7 @@ export async function enforceImpersonationRules(req: Request): Promise<Impersona
         ok: false,
         status: 403,
         code: IMPERSONATION_ERROR_CODES.TARGET_INVALID,
-        message: 'El usuario que estabas viendo ya no está activo en este venue.',
+        message: 'El usuario que estabas viendo ya no está activo en esta sucursal.',
         clearCookie: true,
       }
     }

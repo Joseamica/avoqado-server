@@ -10,6 +10,7 @@ import prisma from '../../utils/prismaClient'
 import { generateDigitalReceipt } from './digitalReceipt.tpv.service'
 import { RECIBO_CANONICO } from '../shared/reciboCanonico'
 import { esRenglonDeVale, esValeRevendido } from '../shared/renglonDeVale'
+import { antesDeLaFoto } from '../inventory/modoDeLotes'
 import { PostingFenceLostError } from '../inventory/postingFence'
 import { publishCommand } from '../../communication/rabbitmq/publisher'
 import { trackRecentPaymentCommand } from '../pos-sync/posSyncOrder.service'
@@ -388,6 +389,8 @@ import {
   entradaDelClaim,
 } from '../shared/paymentShiftClaim'
 import { avisarCobroDobleSobrePedidoConTarjeta } from '../online-ordering/card/guards'
+import type { FolioCambiado } from '../online-ordering/constants'
+import { publicarFolioCambiado } from '../online-ordering/traySocket'
 import { countPriorCompletedPayments } from '../shared/priorCompletedPayments'
 import { asegurarAvisoDeVentaApartada, enqueuePaymentEffect, enqueuePaymentCommissionInTx } from './paymentEffects.service'
 import { COSTO_PENDIENTE_PLAZO_MS, asegurarCostoSincrono } from '../payments/deferredTransactionCost.service'
@@ -455,7 +458,7 @@ import { getAreaTicketLineIdsCoveredByInventoryReservations } from './order.tpv.
 import { resolveFastPaymentTarget } from './fastPaymentTarget'
 import { linkCustomerToExistingOrder, normalizeRequestedCustomerId, resolveFastOrderCustomer } from './fastPaymentCustomer'
 import type { CustomerAttributionActor } from '../shared/customerAttributionPolicy'
-import { activarSobresDeCuentaPagadaEnTx } from '../giftCards/giftCardLedger'
+import { alQuedarPagadaEnTx } from '../creditPacks/entregaDelFolio'
 import { debeMarcarCocina } from '../kds/kitchenDisplayStations'
 import { armarComandasTrasCommit } from '../kds/kitchenTicketAuthoring.service'
 import { horaDeLaVenta } from '../mobile/precioQueVioElCliente'
@@ -1446,6 +1449,8 @@ type CommittedStandaloneSettlement = {
   postingId: string | null
   ventaCerrada: boolean
   reabiertaDeCancelada: boolean
+  /** hz:433063d4:D18: lo que la reapertura de un folio dejó cambiado; se publica tras el commit (`publicarFolioCambiado`). */
+  folioCambiado?: FolioCambiado
 }
 
 /** Caller holds the Order lock; money and its inventory/loyalty obligation share one commit. */
@@ -1508,10 +1513,12 @@ export async function settleStandalonePaymentInTx(
   // de quien llama), aunque esté cancelada: el dinero se registra y queda cancelada con su estado de cobro. La cancelada que DEBE se
   // reabre como siempre, y el origen de una reasignación (no entra dinero) también, como hoy.
   // `staffId` llega validado (`validateStaffVenue`) o ausente: la bitácora lo amarra por FK.
+  const folioCambiado: FolioCambiado = {}
   const status =
     entraDinero && esVentaCerrada(order.paymentStatus)
       ? order.status
       : await reabrirSiRecibeDinero(tx, {
+          folioCambiado,
           venueId,
           orderId,
           status: order.status,
@@ -1579,9 +1586,15 @@ export async function settleStandalonePaymentInTx(
   // venta los cobros previos la siguen «cubriendo» y un cobro tardío no es `firstSettlement`; sin esto ese cobro nunca llegaba a
   // la alerta PAID_WITH_DEACTIVATED (el reconciliador, sitio 3, sí). Idempotente y sin consultas en una cuenta sin tarjetas.
   if (efectosDeCierre && saldada) {
-    await activarSobresDeCuentaPagadaEnTx(tx, { venueId, orderId, staffId: staffId ?? null, items: order.items })
+    await alQuedarPagadaEnTx(tx, { venueId, orderId, staffId: staffId ?? null, items: order.items })
   }
-  return { firstSettlement, postingId: posting?.id ?? null, ventaCerrada: cobro.cerrada, reabiertaDeCancelada }
+  return {
+    firstSettlement,
+    postingId: posting?.id ?? null,
+    ventaCerrada: cobro.cerrada,
+    reabiertaDeCancelada,
+    ...(folioCambiado.estado ? { folioCambiado } : {}),
+  }
 }
 
 /**
@@ -2058,6 +2071,7 @@ async function updateOrderTotalsForStandalonePayment(
         async tx => {
           let tpvPostingId: string | null = options?.committedSettlement?.postingId ?? null
           let reabiertaEnEstaPasada = false
+          const folioCambiado: FolioCambiado = {}
           const updated = await (async () => {
             // Order lock first (Order → Payment → Shift), then the inputs again under it: a writer that committed after
             // the pre-read above must never be overwritten with totals computed from that stale read.
@@ -2089,6 +2103,7 @@ async function updateOrderTotalsForStandalonePayment(
             // R4-5: la venta CERRADA que recibe dinero no se reabre (decidido con el estado de cobro releído bajo el candado).
             if (!(entraDinero && esVentaCerrada(current.paymentStatus))) {
               const estadoTrasCobro = await reabrirSiRecibeDinero(tx, {
+                folioCambiado,
                 venueId: order.venueId,
                 orderId,
                 status: current.status,
@@ -2186,7 +2201,7 @@ async function updateOrderTotalsForStandalonePayment(
             // R8: también cuando los cobros YA cubrían la cuenta (reconciliador de pagadas): ahí no nace vale, pero los
             // sobres de una cuenta de tarjetas sí se activan. La activación es idempotente.
             if (isFullyPaid) {
-              await activarSobresDeCuentaPagadaEnTx(tx, {
+              await alQuedarPagadaEnTx(tx, {
                 venueId: updated.venueId,
                 orderId,
                 staffId: staffId ?? null,
@@ -2196,13 +2211,15 @@ async function updateOrderTotalsForStandalonePayment(
 
             return updated
           })()
-          return { updated, tpvPostingId, reabiertaEnEstaPasada }
+          return { updated, tpvPostingId, reabiertaEnEstaPasada, folioCambiado }
         },
         { etiqueta: 'updateOrderTotalsForStandalonePayment', ...ORDER_LOCK_WAIT_BUDGET },
       )
   if (resultado) {
     tpvPostingId = resultado.tpvPostingId
     reabiertaEnEstaPasada = resultado.reabiertaEnEstaPasada
+    // hz:433063d4:D18: un folio sólo de paquetes que esta reapertura dejó «Entregado» se publica ya con el commit hecho.
+    publicarFolioCambiado(order.venueId, orderId, resultado.folioCambiado)
   }
   const updatedOrder = sinTransaccion ? order : resultado!.updated
 
@@ -2645,6 +2662,8 @@ async function updateOrderTotalsForStandalonePayment(
   // por área ya consumieron inventario dentro de su transacción, pero también
   // deben redimir cupones, calificar referidos y acreditar lealtad. Antes esos
   // tres hooks vivían dentro del `!areaTicketAlreadyFinalized` y nunca corrían.
+  // hz:433063d4:D18: publicar lo que dejó la reapertura de un folio no depende de que corran los efectos de saldar.
+  publicarFolioCambiado(updatedOrder.venueId, orderId, options?.committedSettlement?.folioCambiado)
   if (correnEfectosDeSaldar) {
     try {
       await finalizeCouponsForOrder(updatedOrder.venueId, orderId)
@@ -3604,8 +3623,9 @@ async function finalizeCapturedAreaTicketPayment(input: {
 }): Promise<{ estado: 'PAID' | 'PARTIALLY_PAID'; ventaYaCerrada: boolean; primerSaldado?: boolean }> {
   const areaTicketPayment = await import('../mobile/areaTicketV7.mobile.service')
   const finalization = await prisma.$transaction(
-    tx =>
-      areaTicketPayment.finalizeAreaTicketPaymentInTransaction(tx, {
+    async tx => {
+      await antesDeLaFoto(tx) // 🔴 lo primero: ver su nota
+      return areaTicketPayment.finalizeAreaTicketPaymentInTransaction(tx, {
         venueId: input.venueId,
         orderId: input.orderId,
         paymentId: input.paymentId,
@@ -3615,7 +3635,8 @@ async function finalizeCapturedAreaTicketPayment(input: {
         reconcileCapturedPayment: true,
         marcarCocina: input.marcarCocina ?? false,
         locked: { sessionId: input.sessionId, attemptId: input.attemptId },
-      }),
+      })
+    },
     { isolationLevel: Prisma.TransactionIsolationLevel.Serializable },
   )
   return {

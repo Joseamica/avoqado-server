@@ -434,7 +434,7 @@ function extractBalancedBlock(text: string, openIndex: number): string | null {
 function extractPermissions(call: string): string[] {
   const permissions: string[] = []
   for (const match of call.matchAll(/checkPermission\(\s*['"]([^'"]+)['"]\s*\)/g)) permissions.push(match[1])
-  for (const match of call.matchAll(/check(?:Any|All)Permission[s]?\(\s*\[([^\]]+)\]/g)) {
+  for (const match of call.matchAll(/(?:check(?:Any|All)Permission[s]?|checkTodosLosPermisos)\(\s*\[([^\]]+)\]/g)) {
     for (const permission of match[1].matchAll(/['"]([^'"]+)['"]/g)) permissions.push(permission[1])
   }
   for (const match of call.matchAll(/verifyPermission\(\s*['"]([^'"]+)['"]\s*\)/g)) permissions.push(match[1])

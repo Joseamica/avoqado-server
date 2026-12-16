@@ -121,7 +121,7 @@ async function personaDeEstaOrg(req: Request, res: Response, next: NextFunction)
       select: { id: true },
     })
     if (!miembro) {
-      return res.status(404).json({ success: false, error: 'not_found', message: 'Esta persona ya no es parte de esta organización.' })
+      return res.status(404).json({ success: false, error: 'not_found', message: 'Esta persona ya no es parte de este negocio.' })
     }
     const soloLee = req.method === 'GET' || req.method === 'HEAD'
     if (!soloLee && (await esDeRangoMayor((req as any).authContext, staffId))) return res.status(403).json(RANGO_MAYOR)
@@ -161,7 +161,7 @@ export async function requireOrgStaff(req: Request, res: Response, next: NextFun
     })
 
     if (!assignment) {
-      return res.status(403).json({ success: false, error: 'forbidden', message: 'No perteneces a esta organización' })
+      return res.status(403).json({ success: false, error: 'forbidden', message: 'No perteneces a este negocio' })
     }
 
     next()
@@ -185,7 +185,7 @@ router.get('/org-goals', orgSettingsReadAccess, async (req: Request, res: Respon
     // goalResolutionService.getOrgGoals expects venueId and does venue->org lookup internally
     // We need to get any venueId from this org to pass to the service
     const venue = await prisma.venue.findFirst({ where: { organizationId: orgId }, select: { id: true } })
-    if (!venue) return res.status(404).json({ success: false, error: 'not_found', message: 'La organización no tiene sucursales.' })
+    if (!venue) return res.status(404).json({ success: false, error: 'not_found', message: 'El negocio no tiene sucursales.' })
 
     const goals = await goalResolutionService.getOrgGoals(venue.id)
     res.json({ success: true, data: goals })
@@ -202,7 +202,7 @@ router.post('/org-goals', orgGoalsWriteAccess, async (req: Request, res: Respons
     const { orgId } = req.params
     const { goal, goalType, period } = req.body
     const venue = await prisma.venue.findFirst({ where: { organizationId: orgId }, select: { id: true } })
-    if (!venue) return res.status(404).json({ success: false, error: 'not_found', message: 'La organización no tiene sucursales.' })
+    if (!venue) return res.status(404).json({ success: false, error: 'not_found', message: 'El negocio no tiene sucursales.' })
 
     const created = await goalResolutionService.createOrgGoal(venue.id, {
       goal: Number(goal),
@@ -223,7 +223,7 @@ router.patch('/org-goals/:goalId', orgGoalsWriteAccess, async (req: Request, res
     const { orgId, goalId } = req.params
     const { goal, goalType, period, active } = req.body
     const venue = await prisma.venue.findFirst({ where: { organizationId: orgId }, select: { id: true } })
-    if (!venue) return res.status(404).json({ success: false, error: 'not_found', message: 'La organización no tiene sucursales.' })
+    if (!venue) return res.status(404).json({ success: false, error: 'not_found', message: 'El negocio no tiene sucursales.' })
 
     const updated = await goalResolutionService.updateOrgGoal(venue.id, goalId, {
       goal: goal !== undefined ? Number(goal) : undefined,
@@ -244,10 +244,10 @@ router.delete('/org-goals/:goalId', orgGoalsWriteAccess, async (req: Request, re
   try {
     const { orgId, goalId } = req.params
     const venue = await prisma.venue.findFirst({ where: { organizationId: orgId }, select: { id: true } })
-    if (!venue) return res.status(404).json({ success: false, error: 'not_found', message: 'La organización no tiene sucursales.' })
+    if (!venue) return res.status(404).json({ success: false, error: 'not_found', message: 'El negocio no tiene sucursales.' })
 
     await goalResolutionService.deleteOrgGoal(venue.id, goalId)
-    res.json({ success: true, data: { message: 'Meta de la organización eliminada' } })
+    res.json({ success: true, data: { message: 'Meta del negocio eliminada' } })
   } catch (error) {
     next(error)
   }
@@ -796,7 +796,7 @@ router.patch('/team/:staffId/status', orgTeamMemberAccess, async (req: Request, 
           const ganan = fichas.filter(f => !f.active && f.role !== StaffRole.SUPERADMIN).map(f => f.venueId)
           if (ganan.length) {
             await lockSeatCap(tx, ganan)
-            await assertCanAddSeatsBulk(ganan)
+            await assertCanAddSeatsBulk(ganan, { db: tx })
           }
         }
         // Prender o apagar a mano quita la marca de «suspendida por cupo» (como «Equipo» de la sucursal): si no, al volver a un plan
@@ -813,7 +813,7 @@ router.patch('/team/:staffId/status', orgTeamMemberAccess, async (req: Request, 
       { etiqueta: 'org-team' },
     )
     if (result === 'YA_NO_ES_MIEMBRO') {
-      return res.status(404).json({ success: false, error: 'not_found', message: 'Esta persona ya no es parte de esta organización.' })
+      return res.status(404).json({ success: false, error: 'not_found', message: 'Esta persona ya no es parte de este negocio.' })
     }
     if (result === 'RANGO_MAYOR') return res.status(403).json(RANGO_MAYOR)
 
@@ -982,7 +982,7 @@ router.patch('/team/:staffId/venues', orgTeamMemberAccess, async (req: Request, 
               take: toAdd.length,
             })
             const ganan = toAdd.filter(id => !yaActivas.some(f => f.venueId === id))
-            if (defaultRole !== StaffRole.SUPERADMIN) await assertCanAddSeatsBulk(ganan)
+            if (defaultRole !== StaffRole.SUPERADMIN) await assertCanAddSeatsBulk(ganan, { db: tx })
             const escritas = []
             for (const addVenueId of toAdd) {
               escritas.push(
@@ -1020,10 +1020,12 @@ router.patch('/team/:staffId/venues', orgTeamMemberAccess, async (req: Request, 
     // the @@unique([venueId, pin]) counts inactive rows too. Una baja a mano quita la marca de «suspendida por cupo»: si no,
     // volver a un plan de pago le devolvía esta tienda (hz:4f44541a:D13).
     for (const removeVenueId of toRemove) {
-      await prisma.staffVenue.update({
-        where: { staffId_venueId: { staffId, venueId: removeVenueId } },
+      // updateMany: si mientras tanto borraron esa ficha no queda nada que quitar; `update` daba 500 con las altas ya hechas (hz:fcd47470:D2).
+      const { count } = await prisma.staffVenue.updateMany({
+        where: { staffId, venueId: removeVenueId },
         data: { active: false, pin: null, deactivatedBySeatCap: false },
       })
+      if (count === 0) continue
 
       const venueName = orgVenues.find(v => v.id === removeVenueId)?.name || removeVenueId
       logAction({
@@ -1084,7 +1086,7 @@ router.post('/team/:staffId/venues/:venueId/pin/mostrar', orgTeamMemberAccess, a
     if (!ficha) {
       return res
         .status(404)
-        .json({ success: false, error: 'not_found', message: 'Esta persona no tiene ficha en esa sucursal de tu organización.' })
+        .json({ success: false, error: 'not_found', message: 'Esta persona no tiene ficha en esa sucursal de tu negocio.' })
     }
     if (!ficha.pin) return res.json({ success: true, data: { pin: null } })
 
@@ -1125,44 +1127,58 @@ router.patch('/team/:staffId/pin', orgTeamMemberAccess, async (req: Request, res
       return res.status(400).json({ success: false, error: 'validation', message: motivoPin })
     }
 
-    // Get all org venue IDs
+    // Get all org venue IDs (con su nombre: el aviso de PIN repetido dice la sucursal, nunca su clave interna; hz:c2c36bfb:D2)
     const orgVenues = await prisma.venue.findMany({
       where: { organizationId: orgId },
-      select: { id: true },
+      select: { id: true, name: true },
     })
     const orgVenueIds = orgVenues.map(v => v.id)
+    const nombreDe = (venueId: string) => orgVenues.find(v => v.id === venueId)?.name ?? 'de este negocio'
 
-    // Check PIN uniqueness per venue — PIN must be unique within each venue
-    for (const venueId of orgVenueIds) {
-      const conflict = await prisma.staffVenue.findFirst({
-        where: {
-          venueId,
-          pin,
-          staffId: { not: staffId },
-          active: true,
-        },
+    // Check PIN uniqueness per venue — PIN must be unique within each venue (una sola consulta para todas las sucursales)
+    const conflict = await prisma.staffVenue.findFirst({
+      where: { venueId: { in: orgVenueIds }, pin, staffId: { not: staffId }, active: true },
+      select: { venueId: true },
+    })
+    if (conflict) {
+      return res.status(409).json({
+        success: false,
+        error: 'conflict',
+        message: `El PIN ya está en uso en la sucursal ${nombreDe(conflict.venueId)}`,
       })
-      if (conflict) {
-        const venueName = orgVenues.find(v => v.id === venueId)?.id || venueId
-        return res.status(409).json({
-          success: false,
-          error: 'conflict',
-          message: `El PIN ya está en uso en la sucursal ${venueName}`,
-        })
-      }
     }
 
     // Update PIN on ALL StaffVenue records for this staff in this org.
     // 🔴 Sólo toca las filas que YA existen: si la persona todavía no está asignada a la
     // sucursal donde va a usar la terminal, esto escribe en CERO filas. El orden correcto
     // es asignar la sucursal primero y el PIN después.
-    const result = await prisma.staffVenue.updateMany({
-      where: {
-        staffId,
-        venueId: { in: orgVenueIds },
-      },
-      data: { pin },
-    })
+    let result: { count: number }
+    try {
+      result = await prisma.staffVenue.updateMany({
+        where: {
+          staffId,
+          venueId: { in: orgVenueIds },
+        },
+        data: { pin },
+      })
+    } catch (e: any) {
+      if (e?.code !== 'P2002') throw e
+      // hz:c2c36bfb:D2: la llave es única por sucursal también entre fichas dadas de baja (@@unique([venueId, pin])). Antes era un
+      // 500; ahora un 409 que dice dónde. El PIN de una baja NO se libera aquí (founder, 15-dic, «A»: sólo lo que pide la tarjeta).
+      const quien = await prisma.staffVenue.findFirst({
+        where: { venueId: { in: orgVenueIds }, pin, staffId: { not: staffId } },
+        select: { venueId: true, active: true },
+      })
+      return res.status(409).json({
+        success: false,
+        error: 'conflict',
+        message: !quien
+          ? 'El PIN ya está en uso en una de sus sucursales'
+          : quien.active
+            ? `El PIN ya está en uso en la sucursal ${nombreDe(quien.venueId)}`
+            : `El PIN lo conserva una persona dada de baja en la sucursal ${nombreDe(quien.venueId)}. Elige otro.`,
+      })
+    }
 
     // 🔴 Un 200 que no dice CUÁNTAS sucursales tocó es un 200 mudo: cero se ve igual que
     // cincuenta y cinco. Ese silencio es lo que dejó a un operador cambiando el PIN dos
@@ -1172,14 +1188,29 @@ router.patch('/team/:staffId/pin', orgTeamMemberAccess, async (req: Request, res
         ? 'El PIN no se aplicó en ninguna sucursal: este usuario todavía no está asignado a ninguna. Asígnale primero su sucursal y vuelve a poner el PIN.'
         : null
 
-    logAction({
-      staffId: authContext?.userId || null,
-      venueId: null,
-      action: 'PIN_UPDATED',
-      entity: 'Staff',
-      entityId: staffId,
-      data: { orgId, venuesUpdated: result.count },
-    })
+    // hz:30834177:D1: una fila por sucursal tocada, con su venueId: la bitácora de cada tienda filtra por venueId y una fila
+    // sin sucursal no salía ahí. Mismo formato que el cambio de PIN desde «Equipo» de la sucursal; nunca el PIN en `data`.
+    const tocadas =
+      result.count > 0
+        ? await prisma.staffVenue.findMany({
+            where: { staffId, venueId: { in: orgVenueIds }, pin },
+            select: { venueId: true, staff: { select: { firstName: true, lastName: true } } },
+            take: orgVenueIds.length,
+          })
+        : []
+    const filas = tocadas.length > 0 ? tocadas.map(t => t.venueId) : [null]
+    const nombre = tocadas[0]?.staff ? `${tocadas[0].staff.firstName} ${tocadas[0].staff.lastName}`.trim() : undefined
+    for (const venueId of filas) {
+      logAction({
+        staffId: authContext?.userId || null,
+        venueId,
+        organizationId: orgId,
+        action: 'PIN_UPDATED',
+        entity: 'Staff',
+        entityId: staffId,
+        data: { orgId, venuesUpdated: result.count, ...(nombre ? { nombre } : {}) },
+      })
+    }
 
     res.json({
       success: true,

@@ -40,7 +40,7 @@ beforeEach(() => {
 
 describe('awardLoyaltyForPaidOrder · tarjetas de regalo (R1)', () => {
   it('🔴 vender una tarjeta no da métricas de gasto, puntos ni sello, y la cuenta queda procesada', async () => {
-    p.orderItem.findFirst.mockResolvedValueOnce({ id: 'oi-gc' }).mockResolvedValueOnce(null)
+    p.orderItem.findFirst.mockResolvedValueOnce({ giftCardId: 'gc1' }).mockResolvedValueOnce(null)
     const r = await awardLoyaltyForPaidOrder({ venueId: 'v1', orderId: 'o-gc', orderTotal: 500, staffId: 's1' })
     expect(r).toEqual({ complete: true, errors: [] })
     expect(updateCustomerMetrics).not.toHaveBeenCalled()

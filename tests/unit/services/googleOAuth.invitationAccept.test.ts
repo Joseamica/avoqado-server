@@ -72,9 +72,6 @@ jest.mock('../../../src/utils/prismaClient', () => ({
       findFirst: jest.fn(() => Promise.resolve(state.invitation)),
       findMany: jest.fn(() => Promise.resolve(state.pendingInvitations)),
     },
-    venue: {
-      findMany: jest.fn(() => Promise.resolve(state.orgVenues)),
-    },
     $transaction: jest.fn(async (cb: any) => {
       transactionRuns()
       const tx = {
@@ -82,6 +79,8 @@ jest.mock('../../../src/utils/prismaClient', () => ({
         staffOrganization: { create: txStaffOrganizationCreate },
         staffVenue: { createMany: txStaffVenueCreateMany, findFirst: txStaffVenueFindFirst },
         invitation: { updateMany: txInvitationUpdate },
+        // Dentro de la transacción: cada intento lee las sucursales de ese momento (hz:be88a847:D1).
+        venue: { findMany: jest.fn(() => Promise.resolve(state.orgVenues)) },
         $queryRaw: txQueryRaw,
       }
       return cb(tx)
@@ -277,6 +276,7 @@ describe('loginWithGoogle — invitation acceptance parity with the password pat
       expect(assertCanAddSeatsBulk).toHaveBeenCalledWith(['venue-1', 'venue-2', 'venue-3'], {
         primaryVenueId: 'venue-1',
         excludeInvitationId: 'inv-1',
+        db: lockSeatCap.mock.calls[0][0], // la misma conexión que el candado (hz:fcd47470:D2)
       })
     })
 
@@ -292,6 +292,24 @@ describe('loginWithGoogle — invitation acceptance parity with the password pat
       expect(txQueryRaw.mock.invocationCallOrder[0]).toBeLessThan(lockSeatCap.mock.invocationCallOrder[0])
       expect(lockSeatCap.mock.invocationCallOrder[0]).toBeLessThan(assertCanAddSeatsBulk.mock.invocationCallOrder[0])
       expect(assertCanAddSeatsBulk.mock.invocationCallOrder[0]).toBeLessThan(txStaffVenueCreateMany.mock.invocationCallOrder[0])
+    })
+
+    it('hz:be88a847:D1: tras un 40P01 vuelve a leer las sucursales; la que borraron en medio ya no entra', async () => {
+      state.invitation = buildInvitation({ role: StaffRole.OWNER, permissions: { inviteToAllVenues: true } })
+      state.orgVenues = [{ id: 'venue-1' }, { id: 'venue-borrada' }]
+      state.staffAfterCreate = buildStaffAfterCreate(['venue-1'], StaffRole.OWNER)
+      txStaffVenueCreateMany.mockImplementationOnce(async () => {
+        state.orgVenues = [{ id: 'venue-1' }]
+        throw Object.assign(new Error('deadlock detected'), { code: '40P01' })
+      })
+
+      await loginWithGoogle('id-token', false)
+
+      expect(transactionRuns).toHaveBeenCalledTimes(2)
+      expect(txStaffVenueCreateMany.mock.calls.map(([{ data }]) => data.map((r: any) => r.venueId))).toEqual([
+        ['venue-1', 'venue-borrada'],
+        ['venue-1'],
+      ])
     })
 
     it('grants only the invitation venue without the flag (regression)', async () => {

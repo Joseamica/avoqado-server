@@ -340,7 +340,11 @@ const writers = [
     (o: Fixture, v = venueId) => removePromotionFromOrder({ venueId: v, orderId: o.id, orderPromotionId: o.orderPromotionId }),
   ],
   ['redeemPoints', 'plain', (o: Fixture, v = venueId) => redeemPointsToOrder(v, o.id, customerId, 1000, staffId)],
-  ['redeemStamp', 'reward', (o: Fixture, v = venueId) => redeemStampReward(v, o.id, o.rewardIds[0], { staffId })],
+  [
+    'redeemStamp',
+    'reward',
+    (o: Fixture, v = venueId) => redeemStampReward(v, o.id, o.rewardIds[0], { origen: { tipo: 'PANEL' }, staffId }),
+  ],
 ] as const
 type Name = (typeof writers)[number][0]
 const PAID_MESSAGE: Record<Name, string> = {
@@ -358,7 +362,7 @@ const NOT_FOUND_MESSAGE: Record<Name, string> = {
   removeDiscount: 'Order not found',
   split: 'Order not found',
   splitBySeat: 'Order not found',
-  applyPromotion: 'No encontramos esa cuenta en este establecimiento.',
+  applyPromotion: 'No encontramos esa cuenta en esta sucursal.',
   removePromotion: 'No encontramos esa promoción en la cuenta.',
   redeemPoints: 'Orden no encontrada',
   redeemStamp: 'Orden no encontrada',
@@ -732,7 +736,7 @@ describe('D1 + D13-B — la cortesía del catálogo en Mesas', () => {
     const antes = await usos()
     await expect(applyOrderDiscount(venueId, o.id, compId, staffId, true)).rejects.toMatchObject({
       statusCode: 400,
-      message: 'La cuenta no tiene artículos por dar de cortesía',
+      message: 'La cuenta no tiene productos por dar de cortesía',
     })
     expect(await usos()).toBe(antes)
   })
@@ -949,7 +953,7 @@ describe('fresh decisions after waiting', () => {
       },
       () => splitOrderItems(venueId, o.id, [o.items[1]], staffId),
     )
-    expect(writer.error?.message).toBe('Debe quedar al menos un artículo en la cuenta original')
+    expect(writer.error?.message).toBe('Debe quedar al menos un producto en la cuenta original')
     const after = await state(o)
     expect(after.venueOrders).toBe(before.venueOrders)
     expect(after.order.items.map(i => i.id)).toEqual([o.items[1]])
@@ -1008,7 +1012,7 @@ describe('fresh decisions after waiting', () => {
       tx => tx.orderItem.update({ where: { id: o.items[1] }, data: { seat: 1 } }),
       () => splitOrderBySeat(venueId, o.id, staffId),
     )
-    expect(writer.error?.message).toBe('Se necesitan al menos dos asientos con artículos para dividir por puesto')
+    expect(writer.error?.message).toBe('Se necesitan al menos dos asientos con productos para dividir por puesto')
     expect((await state(o)).venueOrders).toBe(before.venueOrders)
   })
 
@@ -1097,7 +1101,7 @@ describe('fresh decisions after waiting', () => {
         })
         await tx.order.update({ where: { id: o.id }, data: { subtotal: 270, total: 270, remainingBalance: 270 } })
       },
-      () => redeemStampReward(venueId, o.id, reward.id, { staffId }),
+      () => redeemStampReward(venueId, o.id, reward.id, { origen: { tipo: 'PANEL' }, staffId }),
     )
     expect(writer.error).toBeUndefined()
     expect(writer.value.discountAmount).toBe(120)
@@ -1112,8 +1116,8 @@ describe('fresh decisions after waiting', () => {
     try {
       await fiscal.entered
       jobs = [
-        resultOf(redeemStampReward(venueId, o.id, r1.id, { staffId })),
-        resultOf(redeemStampReward(venueId, o.id, r2.id, { staffId })),
+        resultOf(redeemStampReward(venueId, o.id, r1.id, { origen: { tipo: 'PANEL' }, staffId })),
+        resultOf(redeemStampReward(venueId, o.id, r2.id, { origen: { tipo: 'PANEL' }, staffId })),
       ]
       await waitingOn('%"Order"%', 2)
     } finally {
@@ -1148,7 +1152,7 @@ describe('fresh decisions after waiting', () => {
         },
       },
     })
-    const one = resultOf(redeemStampReward(venueId, first.id, reward.id, { staffId }))
+    const one = resultOf(redeemStampReward(venueId, first.id, reward.id, { origen: { tipo: 'PANEL' }, staffId }))
     let two: ReturnType<typeof resultOf> | undefined
     try {
       await Promise.race([
@@ -1157,7 +1161,7 @@ describe('fresh decisions after waiting', () => {
           throw new Error('first redemption never burned the reward')
         }),
       ])
-      two = resultOf(redeemStampReward(venueId, second.id, reward.id, { staffId }))
+      two = resultOf(redeemStampReward(venueId, second.id, reward.id, { origen: { tipo: 'PANEL' }, staffId }))
       await waitingOn('%"StampReward"%')
     } finally {
       resume.release()

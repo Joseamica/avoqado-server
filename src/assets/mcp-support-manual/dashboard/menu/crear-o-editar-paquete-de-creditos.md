@@ -8,7 +8,7 @@ requiredPermissions:
   - menu:read
   - creditPacks:read
 sourceRepo: avoqado-web-dashboard
-sourceRef: d883562edd583becbc3b9e0b4d800e6717d0a0d2
+sourceRef: 60803518a3a0d48109f2ad624bd000a47541a185
 keywords:
   - crear paquete de clases
   - paquete de créditos
@@ -23,18 +23,24 @@ keywords:
   - más popular
   - etiqueta del paquete
   - paquete recomendado
+  - no se vende
+  - el paquete no aparece en la caja
+  - el paquete no sale en reservas
+  - acepta paquetes de créditos
 ---
 
 ## Antes de empezar
 
 *Paquetes de Créditos* sale en el menú de tu catálogo si tienes permiso para ver paquetes. Para crear uno necesitas permiso para crear paquetes, y para cambiarlo, permiso para editar paquetes.
 
+Cada producto, servicio o clase del paquete debe tener prendido *Acepta paquetes de créditos* en su ficha: si uno no lo tiene, el paquete no se vende. Para venderse en tu página de reservas y en el kiosco, además deben estar disponibles.
+
 ## Pasos
 
 1. En la barra lateral, abre el menú de tu catálogo (su nombre cambia según tu giro, por ejemplo *Menú* o *Catálogo*), entra a *Paquetes de Créditos* y toca *Crear Paquete*.
 2. Escribe el *Nombre del Paquete* y el *Precio*; si quieres, también *Días de Validez* y *Máximo por Cliente*.
 3. Si quieres destacarlo, en *Destacar este paquete (opcional)* escribe la *Etiqueta (opcional)*, de hasta 40 caracteres (por ejemplo, «Más popular»), y elige un ícono; la *Vista previa* enseña cómo saldrá.
-4. En *Items del Paquete*, elige el *Producto* y escribe la *Cantidad*. Con *Agregar Item* sumas otro.
+4. En *Productos del paquete*, elige el *Producto* y escribe la *Cantidad*. Con *Agregar producto* sumas otro.
 5. Toca *Guardar Cambios*: sale «Paquete de créditos creado exitosamente».
 6. Para cambiar uno, en la lista toca ⋯ › *Editar*, haz el cambio y toca *Guardar Cambios*.
 
@@ -56,6 +62,8 @@ keywords:
 
 ## Problemas frecuentes
 
+- En la lista sale «No se vende» junto al paquete: uno de sus productos, servicios o clases no acepta paquetes. Debajo dice cuál («Lo frena «Yoga»…»). En su ficha prende *Acepta paquetes de créditos*; si lo borraste, quítalo del paquete o, si era el único, desactiva el paquete. Mientras tanto, el paquete no sale en la caja, en tu página de reservas ni en el kiosco. Quien ya lo compró conserva su saldo.
+- En la lista sale «Sólo en caja» junto al paquete: uno de sus servicios o clases no está *Disponible*. El paquete se sigue vendiendo en la caja, pero no sale en tu página de reservas ni en el kiosco. Debajo dice cuál; para venderlo en línea, vuelve a marcarlo como *Disponible* en el menú.
 - Los íconos del destacado salen apagados y abajo dice «Escribe primero la etiqueta»: escribe la *Etiqueta (opcional)* y se prenden.
 - Debajo del campo sale lo que falta: «El nombre es requerido», «El precio es requerido» o «El producto es requerido».
 - «Un paquete Ilimitado necesita días de vigencia»: sale debajo de *Días de Validez*; escríbelos antes de guardar.
@@ -70,4 +78,6 @@ keywords:
   - «El Ilimitado es personal: cubre 1 lugar por clase, a nombre de quien lo compró. Los demás lugares se pagan aparte.»: se pidió más de un lugar con el pase.
 - «Esta reserva se pagó con un Ilimitado y va a nombre de su titular: no se le puede cambiar el nombre ni el contacto.»: sale al editar esa reserva en el panel; las notas sí se pueden cambiar.
 - En un Ilimitado no aparece *Ajustar Balance*: no tiene saldo que ajustar (desde una versión vieja sale «Un paquete Ilimitado no tiene saldo que ajustar.»). Si hace falta, reembolsa la compra o vende otra.
+- Si el negocio vende en la tienda en línea y tu paquete no sale en la carta, revisa que esté activo, que cueste más de $0 y que no tenga *Máximo por Cliente*; con ese tope sólo se vende en la cuenta de la clienta. Los pasos completos están en la guía de vender paquetes en la tienda en línea.
+- Si la clienta pagó un paquete de la tienda en la caja, lo devuelves desde su venta (*Ventas* › *Historial de ventas*) con *Devolver paquete* en el renglón del paquete. En *Compras* esa compra dice «Tienda · folio …» y, si pides *Reembolsar*, sale «Esta compra se pagó en el folio …: devuélvela con «Devolver paquete».».
 - Si sale «Error», el aviso trae la razón; si no la trae, dice «Ocurrió un error». Si salió al crear el paquete, no lo vuelvas a crear: pudo quedar creado en un primer intento. Pide que lo revise una persona del equipo de Avoqado.

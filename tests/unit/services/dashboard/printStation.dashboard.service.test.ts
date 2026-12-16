@@ -188,7 +188,7 @@ describe('printStation.dashboard.service', () => {
     it('validates the printer belongs to the venue', async () => {
       mockPrisma.printer.findFirst.mockResolvedValue(null) // printer not in venue
       await expect(svc.createStation(VENUE, { name: 'Cocina', printerId: 'pr_foreign' } as any)).rejects.toThrow(
-        /no pertenece a este venue/,
+        /no pertenece a esta sucursal/,
       )
     })
   })
@@ -198,7 +198,7 @@ describe('printStation.dashboard.service', () => {
     it('rejects a target station that does not belong to the venue', async () => {
       mockPrisma.printStation.findMany.mockResolvedValue([]) // no matching stations in venue
       await expect(svc.assignRouting(VENUE, { categories: [{ id: 'cat_1', printStationId: 'st_foreign' }] } as any)).rejects.toThrow(
-        /no pertenecen a este venue/,
+        /no pertenecen a esta sucursal/,
       )
     })
 
@@ -287,7 +287,7 @@ describe('printStation.dashboard.service', () => {
       ;(routingConfigFrom as jest.Mock).mockReturnValue({ defaultStationId: null, activeStationIds: new Set() })
       mockPrisma.product.findMany.mockResolvedValue([]) // product not found in venue
       await expect(svc.previewRouting(VENUE, { items: [{ productId: 'p_foreign', quantity: 1 }] })).rejects.toThrow(
-        /no pertenecen a este venue/,
+        /no pertenecen a esta sucursal/,
       )
     })
   })

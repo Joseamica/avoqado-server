@@ -126,6 +126,8 @@ beforeEach(() => {
     a.where.id.in.includes(VENUE) ? [{ id: VENUE, seatCapExempt: exempt.venue, organization: { seatCapExempt: exempt.org } }] : [],
   )
   prismaMock.venueFeature.findMany.mockResolvedValue([])
+  // Planes libres B4: the cap first asks for new contracts — there are none here.
+  prismaMock.contratoLocal.findMany.mockResolvedValue([])
   prismaMock.staffVenue.count.mockImplementation(async (a: any) => seats.filter(s => matches(s, a.where)).length)
   prismaMock.staffVenue.findMany.mockImplementation(async (a: any) =>
     sortBy(
@@ -165,6 +167,14 @@ beforeEach(() => {
     hit.forEach(i => Object.assign(i, a.data))
     return { count: hit.length }
   })
+  // D8 (Astra #10): el recorte toma las invitaciones que revoca con FOR UPDATE SKIP LOCKED (aquí ninguna está tomada por otro).
+  prismaMock.$queryRaw.mockImplementation((async (sql: any) =>
+    (Array.isArray(sql) ? sql.join('?') : String(sql)).includes('SKIP LOCKED')
+      ? sortBy(
+          invites.filter(i => i.status === 'PENDING' && i.role !== StaffRole.SUPERADMIN),
+          [{ createdAt: 'asc' }, { id: 'asc' }],
+        ).map(i => ({ id: i.id }))
+      : []) as never)
   prismaMock.activityLog.create.mockResolvedValue({})
   prismaMock.venue.findUniqueOrThrow.mockResolvedValue({ organizationId: 'org_1' })
   prismaMock.hybridContract.findMany.mockImplementation(async (a: any) => {
@@ -193,8 +203,8 @@ describe('los dos lectores del tope honran un Básico vigente', () => {
     team(2, 3)
     grants = [covering(null)]
     expect(await getVenueSeatCap(VENUE)).toBeNull()
-    await expect(assertCanAddSeat(VENUE)).resolves.toBeUndefined()
-    await expect(assertCanAddSeatsBulk([VENUE])).resolves.toBeUndefined()
+    await expect(assertCanAddSeat(VENUE, { db: prismaMock })).resolves.toBeUndefined()
+    await expect(assertCanAddSeatsBulk([VENUE], { db: prismaMock })).resolves.toBeUndefined()
     await settleBasicSeats(VENUE)
     expect(activeCount()).toBe(2)
     expect(await laDuenaLasReactiva()).toBe(3)
@@ -208,16 +218,16 @@ describe('los dos lectores del tope honran un Básico vigente', () => {
     await settleBasicSeats(VENUE)
     expect(activeCount()).toBe(5)
     expect(seats.find(s => s.role === StaffRole.OWNER)!.active).toBe(true)
-    await expect(assertCanAddSeat(VENUE)).rejects.toMatchObject({ code: SEAT_CAP_REACHED_CODE })
-    await expect(assertCanAddSeatsBulk([VENUE])).rejects.toMatchObject({ code: SEAT_CAP_REACHED_CODE })
-    await expect(assertCanAddSeat(VENUE)).rejects.toThrow('Llegaste al límite de 5 usuarios de tu Plan Básico')
+    await expect(assertCanAddSeat(VENUE, { db: prismaMock })).rejects.toMatchObject({ code: SEAT_CAP_REACHED_CODE })
+    await expect(assertCanAddSeatsBulk([VENUE], { db: prismaMock })).rejects.toMatchObject({ code: SEAT_CAP_REACHED_CODE })
+    await expect(assertCanAddSeat(VENUE, { db: prismaMock })).rejects.toThrow('Llegaste al límite de 5 usuarios de tu Plan Básico')
   })
 
   it('con 4 de 5 los dos caminos dejan pasar al 5.º', async () => {
     team(4)
     grants = [covering(5)]
-    await expect(assertCanAddSeat(VENUE)).resolves.toBeUndefined()
-    await expect(assertCanAddSeatsBulk([VENUE])).resolves.toBeUndefined()
+    await expect(assertCanAddSeat(VENUE, { db: prismaMock })).resolves.toBeUndefined()
+    await expect(assertCanAddSeatsBulk([VENUE], { db: prismaMock })).resolves.toBeUndefined()
   })
 
   it('exento por organización sigue exento aunque tenga un Básico con tope', async () => {
@@ -228,8 +238,8 @@ describe('los dos lectores del tope honran un Básico vigente', () => {
     await settleBasicSeats(VENUE)
     expect(await executeSeatReconciliation(VENUE)).toBe(0)
     expect(activeCount()).toBe(7)
-    await expect(assertCanAddSeat(VENUE)).resolves.toBeUndefined()
-    await expect(assertCanAddSeatsBulk([VENUE])).resolves.toBeUndefined()
+    await expect(assertCanAddSeat(VENUE, { db: prismaMock })).resolves.toBeUndefined()
+    await expect(assertCanAddSeatsBulk([VENUE], { db: prismaMock })).resolves.toBeUndefined()
   })
 
   it('si dos Básicos cubren (no debería pasar), gana el más permisivo', async () => {
@@ -282,7 +292,7 @@ describe('el Básico deja de cubrir → vuelve el tope de Gratis', () => {
     const first = await sweepLapsedBasicSeats(now())
     expect(first).toMatchObject({ checked: 1, failed: 0 })
     expect(activeCount()).toBe(2)
-    await expect(assertCanAddSeat(VENUE)).rejects.toMatchObject({ code: SEAT_CAP_REACHED_CODE })
+    await expect(assertCanAddSeat(VENUE, { db: prismaMock })).rejects.toMatchObject({ code: SEAT_CAP_REACHED_CODE })
     // Idempotente: otra pasada no cambia nada.
     await sweepLapsedBasicSeats(now())
     expect(activeCount()).toBe(2)
@@ -500,10 +510,10 @@ describe('volver a cubrir: nadie vuelve solo, la dueña los regresa (hz:4f44541a
     // El dueño da de baja a 2 (bajas reales, no del tope) e invita a 2: 3 activos + 2 pendientes = 5.
     for (const id of ['sv_07', 'sv_08']) Object.assign(seats.find(s => s.id === id)!, { active: false, deactivatedBySeatCap: false })
     for (const id of ['inv_1', 'inv_2']) {
-      await assertCanAddSeat(VENUE)
+      await assertCanAddSeat(VENUE, { db: prismaMock })
       invites.push({ id, venueId: VENUE, role: StaffRole.WAITER, status: 'PENDING', createdAt: new Date() })
     }
-    await expect(assertCanAddSeat(VENUE)).rejects.toMatchObject({ code: SEAT_CAP_REACHED_CODE })
+    await expect(assertCanAddSeat(VENUE, { db: prismaMock })).rejects.toMatchObject({ code: SEAT_CAP_REACHED_CODE })
 
     // Renovación y otro toque: nadie regresa y nadie pierde su invitación.
     await settleBasicSeats(VENUE)
@@ -511,8 +521,10 @@ describe('volver a cubrir: nadie vuelve solo, la dueña los regresa (hz:4f44541a
     expect(activeCount()).toBe(3)
     expect(invites.filter(i => i.status === 'PENDING')).toHaveLength(2)
     // Los dos invitados pueden aceptar (el que acepta no se cuenta dos veces).
-    await expect(assertCanAddSeat(VENUE, { excludeInvitationId: 'inv_1' })).resolves.toBeUndefined()
-    await expect(assertCanAddSeatsBulk([VENUE], { primaryVenueId: VENUE, excludeInvitationId: 'inv_2' })).resolves.toBeUndefined()
+    await expect(assertCanAddSeat(VENUE, { db: prismaMock, excludeInvitationId: 'inv_1' })).resolves.toBeUndefined()
+    await expect(
+      assertCanAddSeatsBulk([VENUE], { db: prismaMock, primaryVenueId: VENUE, excludeInvitationId: 'inv_2' }),
+    ).resolves.toBeUndefined()
   })
 
   it('«Volver a activarlas» cuenta las invitaciones pendientes y toma el candado de invitaciones y el del tope', async () => {

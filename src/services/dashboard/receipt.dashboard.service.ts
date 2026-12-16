@@ -11,6 +11,7 @@ import emailService from '../email.service'
 import {
   contarCobrosDeVenta,
   cortesiaEnCeroDe,
+  nombrarDescuentos,
   ticketTotals,
   ticketTotalsDelSnapshot,
   ticketTotalsSinDesglose,
@@ -19,6 +20,7 @@ import {
 import { ORDEN_RECIBO_CANONICO, reciboCanonicoDelPago } from '../shared/reciboCanonico'
 import { productosDelSnapshot } from '../shared/productosDelRecibo'
 import { redondeoDelRecibo } from '../shared/redondeoDeEfectivo'
+import { nombreEnElRecibo } from '../shared/nombreDelPago'
 
 // Main function to generate and store a digital receipt
 export async function generateAndStoreReceipt(paymentId: string, recipientEmail?: string): Promise<DigitalReceipt>
@@ -172,11 +174,15 @@ export async function generateAndStoreReceipt(
   // D41 «C»: con la cortesía que la venta guardó en $0 (Mesas), como la de Mostrador. Con copia D1 no: la copia manda en todo lo que
   // se pinta, y el recibo se guarda como hoy (Codex r2 #2).
   const copiaDelCobro = copiaGuardada(payment.processorData)
-  const totalesDelCobro = ticketTotals({
-    payment: { amount: payment.amount, tipAmount: payment.tipAmount, type: payment.type, status: payment.status },
-    order: { ...order, cortesiaEnCero: copiaDelCobro ? null : cortesiaEnCeroDe(orderItems) },
-    cobrosDeVenta: await contarCobrosDeVenta(db, payment.orderId),
-  })
+  const totalesDelCobro = await nombrarDescuentos(
+    db,
+    payment.orderId,
+    ticketTotals({
+      payment: { amount: payment.amount, tipAmount: payment.tipAmount, type: payment.type, status: payment.status },
+      order: { ...order, cortesiaEnCero: copiaDelCobro ? null : cortesiaEnCeroDe(orderItems) },
+      cobrosDeVenta: await contarCobrosDeVenta(db, payment.orderId),
+    }),
+  )
 
   // Create data snapshot with all information needed to render the receipt
   const baseAmount = parseFloat(payment.amount.toString())
@@ -189,6 +195,7 @@ export async function generateAndStoreReceipt(
       tipAmount: tipAmount,
       totalAmount: baseAmount + tipAmount, // Standardized calculation
       method: payment.method.toString(),
+      ...nombreEnElRecibo(payment),
       status: payment.status.toString(),
       createdAt: payment.createdAt.toISOString(), // Convert to string for consistency
       // Redondeo de efectivo (UN contrato con el recibo de la TPV): pesos con signo, sólo si hubo.
@@ -311,7 +318,7 @@ export async function sendReceiptByEmail(receiptId: string): Promise<DigitalRece
     // Send actual email using the email service with full receipt data
     const emailSent = await emailService.sendReceiptEmail(receipt.recipientEmail, {
       // Venue info
-      venueName: venue.name || 'Establecimiento',
+      venueName: venue.name || 'Sucursal',
       venueLogoUrl: venue.logo || undefined,
       venueAddress: venue.address || undefined,
       venueCity: venue.city || undefined,
@@ -328,6 +335,7 @@ export async function sendReceiptByEmail(receiptId: string): Promise<DigitalRece
       // Totals (IVA por producto, plan 7): misma regla de cuadre que el ticket (subtotal − descuento + cargo + IVA + propina = total)
       subtotal: totales.subtotal,
       discountAmount: totales.discount,
+      discounts: totales.discounts,
       serviceChargeAmount: totales.serviceCharge,
       taxAmount: totales.addedTax,
       tipAmount: totales.tip,
@@ -338,6 +346,8 @@ export async function sendReceiptByEmail(receiptId: string): Promise<DigitalRece
       esDevolucion: totales.kind === 'DEVOLUCION',
       // Payment info
       paymentMethod: payment.method,
+      // Tal como se congeló en el recibo; uno viejo no lo trae y sale «Otro método».
+      paymentMethodName: typeof payment.tenderLabel === 'string' ? payment.tenderLabel : undefined,
       paymentDate,
       // People
       processedBy: dataSnapshot?.processedBy?.name || undefined,

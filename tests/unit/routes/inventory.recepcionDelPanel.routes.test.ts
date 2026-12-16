@@ -104,4 +104,18 @@ describe('POST /purchase-orders/:poId/receive-delivery (recepción del panel con
     expect(res.body).toEqual({ success: false, message: 'Lo recibido que viste no es válido' })
     expect(receiveStock).not.toHaveBeenCalled()
   })
+
+  // hz:8c61d087:D1: el envío pesado va a su propia ruta, para que un SERVIDOR sin ella conteste 404 en vez de tirar las pesadas.
+  it('🔴 `/receive-weighed-delivery` es la misma recepción, con sus pesadas y con el número obligatorio', async () => {
+    const PESADAS = RUTA.replace('receive-delivery', 'receive-weighed-delivery')
+    const pesadas = [{ empaques: 2, bruto: 45, empaqueVacio: 4, nota: 43 }]
+    const items = [{ itemId: 'item-1', receivedQuantity: 2, quantityReceivedBefore: 0, pesadas }]
+
+    expect((await request(app).post(PESADAS).send({ items })).status).toBe(400)
+    expect(receiveStock).not.toHaveBeenCalled()
+
+    expect((await request(app).post(PESADAS).set('Idempotency-Key', 'envio-123').send({ items })).status).toBe(200)
+    expect(receiveStock).toHaveBeenCalledWith('po-1', 'venue-1', items, 'gerente-1', 'envio-123', { permitirBorrador: true })
+    expect(mockPermisos).toContain('inventory:update')
+  })
 })

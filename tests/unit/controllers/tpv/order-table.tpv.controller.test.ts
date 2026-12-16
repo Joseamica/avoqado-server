@@ -136,7 +136,7 @@ describe('order-table.tpv.controller — splitOrderBySeat', () => {
   })
 
   it('responde 400 en español cuando el servicio rechaza (menos de 2 asientos)', async () => {
-    splitOrderBySeatMock.mockRejectedValue(new BadRequestError('Se necesitan al menos dos asientos con artículos para dividir por puesto'))
+    splitOrderBySeatMock.mockRejectedValue(new BadRequestError('Se necesitan al menos dos asientos con productos para dividir por puesto'))
     const req: any = { params: { venueId: 'v', orderId: 'o' }, body: {}, authContext: { userId: 's' } }
     const res = mockRes()
 

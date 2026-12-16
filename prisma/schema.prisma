@@ -201,6 +201,7 @@ model Venue {
   onlineOrderCajaSignals OnlineOrderingCajaSignal[]
   documentRequestLinks   DocumentRequestVenueLink[]
   capabilityGrants       CapabilityGrant[]
+  contratosLocales       ContratoLocal[]
   hybridPurchases        HybridPurchase[]
   hybridContracts        HybridContract[]
   hybridPaymentPeriods   HybridPaymentPeriod[]
@@ -356,6 +357,10 @@ model Venue {
   // today). New venues completing onboarding get PRO. See
   // docs/superpowers/specs/2026-06-02-venue-base-subscription-design.md
   planTier PlanTier?
+
+  // Planes libres (D8): «sí» desde que el negocio tiene su primer contrato nuevo (local o híbrido v2). Lo escribe su escritor en la
+  // MISMA transacción; nunca vuelve a «no». Con «no» el plan del negocio se resuelve como siempre, sin leer los contratos nuevos.
+  conContratosNuevos Boolean @default(false)
 
   // GRANDFATHER FLAG. true = this venue is grandfathered: it operates as it did
   // BEFORE the tier monetization, exempt from the new tier gating on BOTH axes:
@@ -600,9 +605,13 @@ model Venue {
   // ==========================================
   // CREDIT PACKS / BUNDLES
   // ==========================================
-  creditPacks         CreditPack[]
-  creditPackPurchases CreditPackPurchase[]
-  creditTransactions  CreditTransaction[]
+  creditPacks            CreditPack[]
+  creditPackPurchases    CreditPackPurchase[]
+  creditTransactions     CreditTransaction[]
+  creditPackLineTitulars CreditPackLineTitular[]
+  folioPackAbsorptions   FolioPackAbsorption[]
+  folioPackNotices       FolioPackNotice[]
+  externalRefundCaptures ExternalRefundCapture[]
 
   // ==========================================
   // PAYMENT LINKS
@@ -1305,6 +1314,11 @@ model VenueSettings {
   /// 🔴 Nace OFF — ningún venue existente amanece pidiendo PINs. Core, sin candado
   /// de plan. Switch canónico en el dashboard; el POS sólo lo lee.
   managerPinOverrideEnabled Boolean @default(false)
+
+  /// hz:80ad6cb1:D1 «Corte que cuadra con el banco»: el corte de caja del POS sale en tres partes (Efectivo, Lo deposita Avoqado,
+  /// Otras formas de pago con su nombre). Nace OFF, todos los planes. Switch canónico en el dashboard; el POS no lo lee: el SERVIDOR
+  /// decide si manda `porOrigen`. Un corte firmado conserva lo que traía al firmar, aunque después se apague.
+  corteQueCuadraEnabled Boolean @default(false)
 
   /// Redondeo del cobro en efectivo al $0.50 (spec 2026-11-27-redondeo-de-efectivo): apagado, hacia abajo, al más cercano
   /// (el empate de 25¢ sube) o hacia arriba. Nace OFF, todos los planes. Switch canónico en el dashboard; el POS sólo lo lee
@@ -2984,6 +2998,9 @@ model RawMaterial {
   perishable    Boolean @default(false)
   shelfLifeDays Int? // Expected shelf life in days (used to calculate batch expiration dates)
 
+  /// «Ubicación en almacén» (CEDIS fase 2, hz:5e629f81:D4): texto libre («A1-P2») para encontrar el insumo; sale en la remisión.
+  storageLocation String?
+
   // Notifications
   notifyOnLowStock Boolean @default(true) // When false, low stock alerts still created but notifications are not sent
 
@@ -3045,6 +3062,13 @@ model RawMaterialPresentation {
 
   name         String // "cono", "caja", "kilo"… libre, no es el enum Unit
   factorToBase Decimal @db.Decimal(14, 6) // cuántas unidades BASE hay en UNA de esta presentación
+  /// «Empaque vacío» (CEDIS, hz:8c61d087:D1): lo que pesa el empaque solo (el cartón de la caja), en la unidad BASE del insumo.
+  /// Sólo insumos que se miden por peso. Con él se recibe pesando: bruto − empaques × esto = lo que entra. NULL = sin empaque.
+  /// CHECK `RawMaterialPresentation_tareWeight_no_negativo`.
+  tareWeight   Decimal? @db.Decimal(14, 6)
+  /// «Precio de surtido» (CEDIS fase 2, hz:5e629f81:D4): lo que dice la remisión por UNA de esta presentación, con IVA incluido. No es
+  /// costo ni venta: nunca toca existencias ni lotes. NULL = sin precio. CHECK `RawMaterialPresentation_transferPrice_no_negativo`.
+  transferPrice Decimal? @db.Decimal(12, 2)
   isPurchase   Boolean @default(false) // unidad por defecto de COMPRA/entrada
   isDefaultOut Boolean @default(false) // unidad por defecto de SALIDA/remisión
 
@@ -3254,6 +3278,7 @@ model PurchaseOrder {
   items    PurchaseOrderItem[]
   invoices PurchaseOrderInvoice[]
   dispatch PurchaseOrderDispatch?
+  emails   PurchaseOrderEmail[]
 
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
@@ -3303,6 +3328,27 @@ model PurchaseOrderDispatch {
   emailId         String?
 
   @@index([emailStatus, nextAttemptAt])
+}
+
+/// One supplier email of a manual order (tablet, MCP or dashboard), saved before calling Resend: its id is the idempotency key.
+/// SENDING means on its way or unknown. `revision` is one counter per order, raised by every change to any of its emails.
+model PurchaseOrderEmail {
+  id                String                   @id @default(cuid())
+  purchaseOrderId   String
+  purchaseOrder     PurchaseOrder            @relation(fields: [purchaseOrderId], references: [id], onDelete: Cascade)
+  staffId           String? // Who confirmed it
+  to                String
+  orderVersion      DateTime // PurchaseOrder.updatedAt that person reviewed
+  requestHash       String // What the email says (data, not HTML)
+  status            PurchaseOrderEmailStatus @default(SENDING)
+  failureReason     String?
+  attempts          Int                      @default(1)
+  revision          Int
+  confirmedRevision Int // Revision when someone last confirmed this send; a late answer does not move it
+  createdAt         DateTime                 @default(now())
+  changedAt         DateTime                 @default(now())
+
+  @@unique([purchaseOrderId, revision])
 }
 
 // Individual items in a purchase order
@@ -3358,6 +3404,9 @@ model PurchaseOrderItem {
   // su factor original. Ambos null ⇒ camino legacy por `unit` + convertUnit.
   presentationName   String?
   presentationFactor Decimal? @db.Decimal(14, 6) // unidades BASE por cada 1 de la presentación
+  /// Peso variable (hz:8c61d087:D1): la primera entrega de este renglón EN CAJAS que se recibió pesando. Desde ahí sus lotes guardan el
+  /// peso real (no cajas × factor) y bajar cajas quita el promedio por caja. NULL = como siempre. Lo escribe sólo la recepción.
+  weighedAt          DateTime?
 
   // Receive status tracking
   receiveStatus PurchaseOrderItemStatus @default(PENDING)
@@ -3849,8 +3898,8 @@ model StockBatch {
 /// El interruptor y la marca de la carga de «lotes con importe» (hz:77bc0e80:D41): una fila por interruptor (`lotes`; la fila `deuda`
 /// llega en F4). `id` es el NOMBRE del interruptor (texto, no cuid). Las tres fechas son `timestamptz` a propósito: la carga las escribe
 /// con `clock_timestamp()` de la base, también desde `psql`, y una columna sin zona dependería de la zona de la sesión. Sin `createdAt`
-/// ni `updatedAt`. Todas nulas al nacer: `loadedAt` = la carga ya se hizo (desde ahí todo arranque es prendido), `boletoHasta` = hasta
-/// cuándo se puede cargar, `rescateEn` = cuándo lo borró el rescate. La migración inserta sólo la fila `lotes`.
+/// ni `updatedAt`. Todas nulas al nacer: `loadedAt` = la carga ya se hizo (para siempre) y, en la fila `<id>:hora`,
+/// `boletoHasta` = hasta cuándo se puede cargar (se carga en los 10 minutos de antes). `rescateEn`: sin uso desde F1b.
 model ValuationSwitch {
   id          String    @id
   loadedAt    DateTime? @db.Timestamptz(3)
@@ -3934,13 +3983,35 @@ model InterVenueTransferItem {
   dispatchShortfallReason  String? @db.Text
   notes                    String? @db.Text
 
+  /// CEDIS fase 2 (hz:5e629f81:D4): el renglón capturado en una presentación («3 caja»). Nombre, factor y precio se CONGELAN al crear el
+  /// traslado, como en la compra: cambiar después la presentación no mueve este renglón. Las cantidades de arriba siguen en la unidad
+  /// base. Nombre, factor y «pedido» van juntos o ninguno (CHECK). NULL = renglón en la unidad base, como siempre.
+  presentationName               String?
+  presentationFactor             Decimal? @db.Decimal(14, 6) // unidades BASE por cada 1 de la presentación
+  presentationQuantityRequested  Decimal? @db.Decimal(12, 3)
+  /// NULL tras despachar = salió en la unidad base (la tablet mandó kilos que no son cajas enteras): la remisión dice los kilos.
+  presentationQuantityDispatched Decimal? @db.Decimal(12, 3)
+  /// Cuántas se han recibido CAPTURADAS en la presentación: lo que entra es la diferencia del acumulado, para que recibir caja por caja
+  /// cierre exacto sin inventar ni esconder gramos (`baseDeLaPresentacion`).
+  presentationQuantityReceived   Decimal? @db.Decimal(12, 3)
+  /// Precio de surtido por presentación, con IVA incluido. Sólo para la remisión: el costo viaja en los lotes.
+  unitPrice                      Decimal? @db.Decimal(12, 2)
+  /// Para qué área de la tienda va («Cafetería»). Etiqueta de texto: el inventario sigue siendo por sucursal y no es una FulfillmentArea.
+  destinationArea                String?
+  /// El nombre y la «Ubicación en almacén» del insumo cuando salió: la remisión reimpresa dice lo mismo aunque después lo renombren o lo
+  /// muevan de lugar. NULL = todavía no sale.
+  rawMaterialName                String?
+  storageLocation                String?
+
   allocations   InterVenueTransferAllocation[]
   varianceLines InterVenueTransferVarianceLine[]
 
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
 
-  @@unique([transferId, sourceRawMaterialId, destinationRawMaterialId])
+  // Sin único por insumo a propósito: el mismo insumo puede ir en varias presentaciones o a varias áreas. El renglón idéntico lo rechaza
+  // el alta (`createInterVenueTransfer`), el único lugar donde nacen.
+  @@index([transferId])
   @@index([sourceRawMaterialId])
   @@index([destinationRawMaterialId])
 }
@@ -4747,6 +4818,8 @@ model Order {
   // `Terminal` por (venueId, deviceUid). Lo escribe sola la extensión `extensionAparatoDelPos`; NO es `terminalId` (ése dice «se cobró
   // en una terminal» y lo leen el efectivo duplicado, los reembolsos y el origen de la venta). Campo nuevo y opcional en las respuestas.
   createdByDeviceUid String?
+  /// Tarjeta de sellos fase 2 (hz:ca384958:D3): lo que pidió la caja nueva para el combo de esta venta y cómo terminó su canje (S5).
+  stampRewardRequest Json?
 
   // Relations
   tableId      String?
@@ -4875,7 +4948,11 @@ model Order {
   commissionCalculations CommissionCalculation[]
 
   // Credit Packs (for future TPV integration)
-  creditTransactions CreditTransaction[]
+  creditTransactions     CreditTransaction[]
+  // Paquete en el folio (hz:433063d4:D18): lo que el negocio absorbió, los avisos de la terminal y lo devuelto por fuera.
+  folioPackAbsorption    FolioPackAbsorption?
+  folioPackNotices       FolioPackNotice[]
+  externalRefundCaptures ExternalRefundCapture[]
 
   // Originating reservation — set by check-in auto-conversion so the cashier
   // sees the booked services + picked modifiers pre-populated. Idempotency
@@ -5074,6 +5151,9 @@ model OrderItem {
   /// NULL = sigue el `ivaTratamiento` VIVO del producto (todavía no se facturó, o el
   /// producto no ha cambiado desde entonces); no NULL = sellado — el renglón ya se
   /// facturó y su tratamiento queda congelado aunque el producto cambie después.
+  /// Excepción: el paquete de la tienda en línea (el IVA de su foto) y la tarjeta de
+  /// regalo (NO_OBJETO) lo traen desde que nacen, sin estar facturados. Para saber si
+  /// un renglón ya está en un CFDI se lee `OrderItemSelloIva`, nunca esta columna.
   /// Ver `src/services/fiscal/ivaDeRenglon.ts`.
   ivaTratamiento IvaTratamiento?
 
@@ -5190,6 +5270,9 @@ model OrderItem {
   creditPack         CreditPack?         @relation(fields: [creditPackId], references: [id], onDelete: Restrict)
   creditPackSnapshot Json?
   creditPackPurchase CreditPackPurchase?
+  /// Tienda en línea (hz:433063d4:D18): a quién se le entrega el paquete de este renglón. Aparte de la foto a propósito: la foto
+  /// la leen todos los lectores de renglones. Sólo la lee `titularDelRenglonEnTx`.
+  creditPackLineTitular CreditPackLineTitular?
 
   // ==========================================
   // SERIALIZED ITEM - Relation for unique barcode items
@@ -5963,6 +6046,9 @@ model CapabilityGrant {
   contract        HybridContract?      @relation(fields: [contractId], references: [id], onDelete: Restrict)
   paymentPeriodId String?
   paymentPeriod   HybridPaymentPeriod? @relation(fields: [paymentPeriodId], references: [id], onDelete: Restrict)
+  /// Origen local (prueba, prepago, cortesía o prórroga): nunca junto a `contractId` y del mismo negocio (trigger SQL).
+  localContractId String?
+  localContract   ContratoLocal?       @relation(fields: [localContractId], references: [id], onDelete: Restrict)
   startsAt        DateTime
   endsAt          DateTime
   revokedAt       DateTime?
@@ -5974,6 +6060,38 @@ model CapabilityGrant {
   @@index([sourceId])
   @@index([contractId])
   @@index([paymentPeriodId])
+  @@index([localContractId])
+}
+
+/// Contrato de un plan que no pasa por Stripe: prueba, prepago, cortesía o prórroga. Sólo da acceso, nunca cobertura pagada.
+/// SQL: CHECK de `tipo`, PRORROGA ⇔ `prorrogaDe`, `endsAt > startsAt` y una sola PRUEBA por negocio (índice parcial).
+model ContratoLocal {
+  id           String            @id @default(cuid())
+  venueId      String
+  venue        Venue             @relation(fields: [venueId], references: [id], onDelete: Restrict)
+  tipo         String
+  /// PRORROGA: el contrato (local o híbrido) cuyo corte espera.
+  prorrogaDe   String?
+  planId       String
+  /// Versión de la oferta cuyo plan congela.
+  ofertaNumero Int
+  featureCodes String[]
+  /// null = sin límite.
+  seatCap      Int?
+  startsAt     DateTime
+  /// Fin de la cobertura; las concesiones duran endsAt + GRACIA_DIAS.
+  endsAt       DateTime
+  endedAt      DateTime?
+  clientKey    String?
+  /// Staff, sin FK (como HybridPurchase.quotedById).
+  creadoPorId  String?
+  revision     Int               @default(1)
+  createdAt    DateTime          @default(now())
+  updatedAt    DateTime          @updatedAt
+  grants       CapabilityGrant[]
+
+  @@unique([venueId, clientKey])
+  @@index([venueId, endedAt, endsAt])
 }
 
 /// Configuration shared by all supported hybrid onboarding flows. Publishing freezes a version.
@@ -6166,6 +6284,10 @@ model HybridContract {
   stripeItemId         String                 @unique
   featureCodes         String[]
   planTier             String?
+  /// Identidad comercial v2, congelada al aprovisionar; null en los contratos clásicos. `seatCap` null con `planId` = sin límite.
+  planId               String?
+  ofertaNumero         Int?
+  seatCap              Int?
   startsAt             DateTime
   paidThrough          DateTime?
   endedAt              DateTime?
@@ -6243,6 +6365,8 @@ model HybridPaymentPeriod {
   refundedAmount       Decimal           @default(0) @db.Decimal(12, 2)
   disputed             Boolean           @default(false)
   composition          Json
+  /// Último veredicto de la entrega, en la misma transacción que revoca o restaura: inválido = primera fecha; válido otra vez = null.
+  revertidoAt          DateTime?
   createdAt            DateTime          @default(now())
   updatedAt            DateTime          @updatedAt
   grants               CapabilityGrant[]
@@ -9392,6 +9516,9 @@ model LoyaltyConfig {
   /// Tarjeta de sellos fase 1: con "Un producto gratis", el premio puede ser UNA categoría en vez de un producto
   /// (nunca los dos). Sin FK a propósito: la categoría se puede archivar y el premio ya ganado conserva la suya congelada.
   stampRewardCategoryId String?
+  /// Tarjeta de sellos fase 2 (hz:ca384958:D3): el premio combo. 2-5 partes `{tipo:'PRODUCTO',productId}|{tipo:'CATEGORIA',categoryId}`;
+  /// null = sin combo; excluyente con `stampRewardProductId`/`stampRewardCategoryId`. Sin FK: igual que la categoría del premio.
+  stampRewardParts Json?
   /// Lo que lee el cliente en su tarjeta.
   stampRewardLabel     String          @default("Un producto gratis")
 
@@ -17096,6 +17223,10 @@ model CreditPack {
   badgeText String? @db.VarChar(40)
   badgeIcon String? @db.VarChar(20)
 
+  /// Tienda en línea (hz:433063d4:D18): la primera vez que un folio de este paquete se entregó o se retuvo al quedar pagado.
+  /// La lee la devolución sin venta: un negocio que ya vende paquetes en su tienda devuelve desde la venta. null = nunca.
+  soldInStoreAt DateTime?
+
   // Stripe (one-time product/price)
   stripeProductId String?
   stripePriceId   String?
@@ -17130,6 +17261,72 @@ model CreditPackItem {
 
   @@unique([creditPackId, productId])
   @@index([creditPackId])
+}
+
+/// Tienda en línea (hz:433063d4:D18): la titular (la compradora) de un renglón que vende un paquete. Una fila por renglón.
+/// NO va en `OrderItem.creditPackSnapshot`: la foto sale entera en cada lector de renglones (panel, TPV, POS, MCP). Sin fila
+/// (la caja del POS), la titular es el cliente de la cuenta. La ÚNICA lectura es `titularDelRenglonEnTx`
+/// (`src/services/shared/creditPacksOnPaidOrder.ts`). Sin llave a `Customer` a propósito: la entrega comprueba que sea clienta
+/// del negocio y, si no, retiene el renglón.
+model CreditPackLineTitular {
+  orderItemId String    @id
+  orderItem   OrderItem @relation(fields: [orderItemId], references: [id], onDelete: Cascade)
+  venueId     String
+  venue       Venue     @relation(fields: [venueId], references: [id], onDelete: Cascade)
+  customerId  String
+  createdAt   DateTime  @default(now())
+}
+
+/// Paquete en el folio (hz:433063d4:D18): lo que el negocio decidió absorber del faltante del paquete de una cuenta («El negocio
+/// absorbe»). Una fila por cuenta; lo absorbido baja lo que el paquete todavía pide (`reglaDelPaquete`).
+model FolioPackAbsorption {
+  id                 String   @id @default(cuid())
+  venueId            String
+  venue              Venue    @relation(fields: [venueId], references: [id], onDelete: Cascade)
+  orderId            String   @unique
+  order              Order    @relation(fields: [orderId], references: [id], onDelete: Cascade)
+  absorbedCents      Int
+  /// El faltante que vio quien absorbió, en centavos.
+  faltanteVistoCents Int
+  staffId            String
+  createdAt          DateTime @default(now())
+  updatedAt          DateTime @updatedAt
+}
+
+/// Paquete en el folio (hz:433063d4:D18): el aviso «se devolvió en la terminal en un folio con paquete», que no es caso. Uno por
+/// devolución; se quita con «Entendido».
+model FolioPackNotice {
+  id                 String    @id @default(cuid())
+  venueId            String
+  venue              Venue     @relation(fields: [venueId], references: [id], onDelete: Cascade)
+  orderId            String
+  order              Order     @relation(fields: [orderId], references: [id], onDelete: Cascade)
+  refundPaymentId    String    @unique
+  amountCents        Int
+  createdAt          DateTime  @default(now())
+  dismissedAt        DateTime?
+  dismissedByStaffId String?
+
+  @@index([orderId, dismissedAt])
+}
+
+/// Paquete en el folio (hz:433063d4:D18): «Ya se devolvió por fuera» sobre un cobro con tarjeta, con sus uno o dos asientos
+/// (`refundPaymentIds`). El mismo folio de la terminal no se registra dos veces en un cobro.
+model ExternalRefundCapture {
+  id                String   @id @default(cuid())
+  venueId           String
+  venue             Venue    @relation(fields: [venueId], references: [id], onDelete: Cascade)
+  orderId           String
+  order             Order    @relation(fields: [orderId], references: [id], onDelete: Cascade)
+  originalPaymentId String
+  receiptNumber     String?
+  description       String?
+  staffId           String
+  refundPaymentIds  String[]
+  createdAt         DateTime @default(now())
+
+  @@unique([originalPaymentId, receiptNumber])
+  @@index([orderId])
 }
 
 model CreditPackPurchase {
@@ -17173,6 +17370,11 @@ model CreditPackPurchase {
   // Llave de la entrega que manda el POS (D4, 5-nov): el aparato la guarda antes de cobrar. Una misma llave nunca crea dos
   // compras: el reintento tras perder la respuesta contesta la misma. Null = app vieja o MCP, como hoy.
   deliveryKey String?
+
+  // Paquete en el folio (hz:433063d4:D18): la decisión que devolvió o retiró el paquete, guardada donde se tomó.
+  // `{ origen: 'PUERTA' | 'RETIRAR' | 'POR_FUERA'; staffId; at; importeCents; clasesRetiradas: [{ productId; cantidad | null }];
+  //    faltanteVistoCents | null; devolucionesAlRetirar: string[] }`. null = ni devuelto ni retirado por la puerta (o compra de antes).
+  refundDecision Json?
 
   // Relations
   itemBalances CreditItemBalance[]

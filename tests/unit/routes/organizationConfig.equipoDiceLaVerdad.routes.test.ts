@@ -54,6 +54,7 @@ jest.mock('@/services/organization-dashboard/organizationDashboard.service', () 
 }))
 
 import organizationConfigRouter from '@/routes/dashboard/organizationConfig.routes'
+import { logAction } from '@/services/dashboard/activity-log.service'
 
 const ORG_ID = 'org-test-123'
 const VENUE_A = 'venue-aaa'
@@ -295,8 +296,101 @@ describe('Equipo de la organización — la respuesta no puede mentir', () => {
   describe('PATCH /team/:staffId/pin', () => {
     beforeEach(() => {
       prismaMock.staffOrganization.findFirst.mockResolvedValue({ id: 'so-1', staffId: STAFF_ID } as any)
-      prismaMock.venue.findMany.mockResolvedValue([{ id: VENUE_A }, { id: VENUE_B }] as any)
+      prismaMock.venue.findMany.mockResolvedValue([
+        { id: VENUE_A, name: 'Sucursal Centro' },
+        { id: VENUE_B, name: 'Sucursal Norte' },
+      ] as any)
       prismaMock.staffVenue.findFirst.mockResolvedValue(null) // sin conflicto de PIN
+      prismaMock.staffVenue.findMany.mockResolvedValue([])
+      ;(logAction as jest.Mock).mockClear()
+    })
+
+    const url = () => `/dashboard/organizations/${ORG_ID}/team/${STAFF_ID}/pin`
+
+    it('🔴 hz:30834177:D1 · la bitácora lleva una fila POR SUCURSAL tocada, con su venueId (la de cada tienda filtra por venueId)', async () => {
+      prismaMock.staffVenue.updateMany.mockResolvedValue({ count: 2 } as any)
+      prismaMock.staffVenue.findMany.mockResolvedValue([
+        { venueId: VENUE_A, staff: { firstName: 'Persona', lastName: 'Prueba' } },
+        { venueId: VENUE_B, staff: { firstName: 'Persona', lastName: 'Prueba' } },
+      ] as any)
+
+      const res = await request(server)
+        .patch(url())
+        .set(...header)
+        .send({ pin: '4321' })
+
+      expect(res.status).toBe(200)
+      const filas = (logAction as jest.Mock).mock.calls.map(([a]: any) => a)
+      expect(filas.map((f: any) => f.venueId).sort()).toEqual([VENUE_A, VENUE_B])
+      for (const f of filas) {
+        expect(f).toMatchObject({ action: 'PIN_UPDATED', entity: 'Staff', entityId: STAFF_ID, organizationId: ORG_ID, staffId: 'user-1' })
+        expect(f.data).toEqual({ orgId: ORG_ID, venuesUpdated: 2, nombre: 'Persona Prueba' })
+        expect(JSON.stringify(f.data)).not.toContain('4321')
+      }
+    })
+
+    it('hz:30834177:D1 · CERO sucursales: una sola fila de la organización (sin sucursal), como antes', async () => {
+      prismaMock.staffVenue.updateMany.mockResolvedValue({ count: 0 } as any)
+
+      await request(server)
+        .patch(url())
+        .set(...header)
+        .send({ pin: '4321' })
+
+      expect(prismaMock.staffVenue.findMany).not.toHaveBeenCalledWith(
+        expect.objectContaining({ where: expect.objectContaining({ pin: '4321' }) }),
+      )
+      const filas = (logAction as jest.Mock).mock.calls.map(([a]: any) => a)
+      expect(filas).toHaveLength(1)
+      expect(filas[0]).toMatchObject({
+        venueId: null,
+        organizationId: ORG_ID,
+        action: 'PIN_UPDATED',
+        data: { orgId: ORG_ID, venuesUpdated: 0 },
+      })
+    })
+
+    it('🔴 hz:c2c36bfb:D2 · PIN repetido: el aviso dice el NOMBRE de la sucursal, nunca su clave interna', async () => {
+      prismaMock.staffVenue.findFirst.mockResolvedValueOnce({ venueId: VENUE_B } as any)
+      prismaMock.staffVenue.updateMany.mockClear()
+
+      const res = await request(server)
+        .patch(url())
+        .set(...header)
+        .send({ pin: '4321' })
+
+      expect(res.status).toBe(409)
+      expect(res.body.message).toBe('El PIN ya está en uso en la sucursal Sucursal Norte')
+      expect(res.body.message).not.toContain(VENUE_B)
+      expect(prismaMock.staffVenue.updateMany).not.toHaveBeenCalled()
+    })
+
+    it('🔴 hz:c2c36bfb:D2 · el PIN que conserva una persona DE BAJA: 409 que dice dónde (antes: 500 por la llave única)', async () => {
+      prismaMock.staffVenue.updateMany.mockRejectedValueOnce(Object.assign(new Error('unique'), { code: 'P2002' }))
+      prismaMock.staffVenue.findFirst
+        .mockResolvedValueOnce(null) // ninguna ficha ACTIVA lo tiene
+        .mockResolvedValueOnce({ venueId: VENUE_A, active: false } as any) // lo conserva una baja en Centro
+
+      const res = await request(server)
+        .patch(url())
+        .set(...header)
+        .send({ pin: '4321' })
+
+      expect(res.status).toBe(409)
+      expect(res.body.message).toBe('El PIN lo conserva una persona dada de baja en la sucursal Sucursal Centro. Elige otro.')
+    })
+
+    it('hz:c2c36bfb:D2 · dos a la vez con el mismo PIN (llave única): 409 con el nombre, no 500', async () => {
+      prismaMock.staffVenue.updateMany.mockRejectedValueOnce(Object.assign(new Error('unique'), { code: 'P2002' }))
+      prismaMock.staffVenue.findFirst.mockResolvedValueOnce(null).mockResolvedValueOnce({ venueId: VENUE_B, active: true } as any)
+
+      const res = await request(server)
+        .patch(url())
+        .set(...header)
+        .send({ pin: '4321' })
+
+      expect(res.status).toBe(409)
+      expect(res.body.message).toBe('El PIN ya está en uso en la sucursal Sucursal Norte')
     })
 
     it('devuelve en cuántas sucursales quedó el PIN', async () => {
@@ -410,7 +504,7 @@ describe('Equipo de la organización — la respuesta no puede mentir', () => {
       prismaMock.staffVenue.findMany.mockResolvedValue([
         { id: 'sv-a', venueId: VENUE_A, active: true, pin: '1292', role: 'WAITER', venue: { name: 'BAE CANDILES' } },
       ] as any)
-      prismaMock.staffVenue.update.mockResolvedValue({ id: 'sv-a' } as any)
+      prismaMock.staffVenue.updateMany.mockResolvedValue({ count: 1 } as any)
 
       const res = await request(server)
         .patch(`/dashboard/organizations/${ORG_ID}/team/${STAFF_ID}/venues`)
@@ -419,7 +513,7 @@ describe('Equipo de la organización — la respuesta no puede mentir', () => {
 
       expect(res.status).toBe(200)
       expect(res.body.data.removed).toBe(1)
-      expect(prismaMock.staffVenue.update).toHaveBeenCalledWith(
+      expect(prismaMock.staffVenue.updateMany).toHaveBeenCalledWith(
         expect.objectContaining({ data: { active: false, pin: null, deactivatedBySeatCap: false } }),
       )
     })

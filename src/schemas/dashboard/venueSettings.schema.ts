@@ -8,7 +8,7 @@ import { validateGoogleReviewLink } from '../../utils/googleReviewLink'
  */
 export const UpdateTpvSettingsSchema = z.object({
   params: z.object({
-    venueId: z.string().min(1, 'El ID del venue es requerido'),
+    venueId: z.string().min(1, 'El ID de la sucursal es requerido'),
   }),
   body: z.object({
     showReviewScreen: z.boolean().optional(),
@@ -67,6 +67,8 @@ export const UpdateVenueSettingsSchema = z.object({
     // el POS sólo lo lee. Sin esta línea el PUT descartaba el campo en silencio
     // y el switch parecería funcionar sin guardar nada.
     managerPinOverrideEnabled: z.boolean().optional(),
+    // hz:80ad6cb1:D1 «Corte que cuadra con el banco»: el switch canónico vive aquí. Sin esta línea el middleware lo tiraría en silencio.
+    corteQueCuadraEnabled: z.boolean().optional(),
     // Redondeo de efectivo (spec 2026-11-27): el switch canónico vive aquí; el POS sólo lo lee. Sin esta línea el middleware
     // tiraría el campo en silencio.
     cashRoundingMode: z

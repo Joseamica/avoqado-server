@@ -161,7 +161,7 @@ describe('gerente de una sucursal de la org (piso de supervisor)', () => {
 
     expect(res.status).toBe(403)
     expect(res.body.code).toBe('ORG_OWNER_REQUIRED')
-    expect(res.body.message).toMatch(/dueño de la organización/)
+    expect(res.body.message).toMatch(/dueño del negocio/)
     expect(sendCommandForOrgMock).not.toHaveBeenCalled()
     expect(denegacionesDelDueno()).toHaveLength(1)
     expect(denegacionesDelDueno()[0][0]).toMatchObject({ staffId: 'gerente', venueId: VENUE, entityId: command })

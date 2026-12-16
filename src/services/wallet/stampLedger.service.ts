@@ -13,13 +13,14 @@ import { venueStartOfDay, venueEndOfDay } from '../../utils/datetime'
 import logger from '../../config/logger'
 import { logAction } from '../dashboard/activity-log.service'
 import { BadRequestError, ConflictError, NotFoundError } from '../../errors/AppError'
+import { CON_PAQUETE, baseSinPaqueteDeLaCuentaEnTx } from '../shared/baseSinPaqueteTx'
 import { ventaTieneReembolso } from '../shared/ligaDeClienteEnVenta'
 import { WHERE_DEVOLUCION_NO_ES_DEL_CAMBIO } from '../exchanges/exchangeMarks'
 import { TERMINAL_REFUND_AFTER_EXCHANGE } from '../exchanges/exchangeTerminalRefund'
 import { decidirPromoDeLaVentaEnTx, lineasDeLaVenta, registrarUsoEnTx } from '../loyalty/promotions/promoDeLaVenta'
 import { lineaCoincide, sellosConPromo } from '../loyalty/promotions/evaluarPromo'
 import { productosDeCategorias } from '../loyalty/promotions/loyaltyPromotion.service'
-import type { ParteDelPremio } from './partesDelPremio'
+import { leerPartesDeConfig, type ParteDeConfig, type ParteDelPremio } from './partesDelPremio'
 
 /**
  * Cuarta ola (15-oct-2026): el MISMO presupuesto que la escritura de los puntos (`PRESUPUESTO_DE_LA_LEALTAD_DE_LA_VENTA` en
@@ -167,6 +168,8 @@ export type StampConfigView = Pick<
   | 'stampEarnCategoryIds'
   | 'stampEarnCategoryProductIds'
   | 'stampRewardCategoryId'
+  // Fase 2 (hz:ca384958:D3): el combo de 2 a 5 partes (excluyente con producto y categoría).
+  | 'stampRewardParts'
 >
 
 export interface GrantStampOptions {
@@ -341,6 +344,8 @@ export async function partesDeLaConfigEnTx(
   if (config.stampRewardType !== 'FREE_PRODUCT') return null
   // `leerPartes` exige un nombre: sin él, el premio entero sería ilegible.
   const nombreDeRespaldo = config.stampRewardLabel?.trim() || 'el producto del premio'
+  const combo = leerPartesDeConfig(config.stampRewardParts)
+  if (combo) return partesDelCombo(tx, venueId, combo, nombreDeRespaldo)
   const productId = config.stampRewardProductId
   if (productId) {
     const producto = await tx.product.findFirst({ where: { id: productId, venueId }, select: { name: true } })
@@ -360,16 +365,62 @@ export async function partesDeLaConfigEnTx(
 }
 
 /**
- * Tarjeta de sellos, fase 1 (spec 2026-12-02 §5.1): ¿esta venta da sello? Sin lista de «qué da sello», sí, como siempre, y ni se leen
- * sus renglones. Con lista, si AL MENOS un renglón coincide —producto en la lista, categoría de hoy en la lista o producto en la foto;
- * sin comparar nombres de categoría— con la misma comparación de las promos (`lineaCoincide`). Cuenta la regla vigente al procesar
- * la venta. Una configuración sin estos campos (una lectura parcial o anterior a la fase 1) es «sin lista».
+ * Fase 2 (hz:ca384958:D3): una `ParteDelPremio` por parte del combo, en orden. Los nombres de los productos, en UNA lectura; el nombre
+ * y la foto de cada categoría DISTINTA, una sola vez (un «2 de Cafés» congela dos partes iguales con la misma foto). Sin la fila de un
+ * producto o categoría (los productos sólo se archivan) se congela con la etiqueta del programa, como la fase 1.
+ */
+async function partesDelCombo(
+  tx: Prisma.TransactionClient,
+  venueId: string,
+  combo: ParteDeConfig[],
+  nombreDeRespaldo: string,
+): Promise<ParteDelPremio[]> {
+  const idsDeProductos = [...new Set(combo.flatMap(p => (p.tipo === 'PRODUCTO' ? [p.productId] : [])))]
+  const idsDeCategorias = [...new Set(combo.flatMap(p => (p.tipo === 'CATEGORIA' ? [p.categoryId] : [])))]
+  const productos = idsDeProductos.length
+    ? await tx.product.findMany({
+        where: { venueId, id: { in: idsDeProductos } },
+        select: { id: true, name: true },
+        take: idsDeProductos.length,
+      })
+    : []
+  const categorias = idsDeCategorias.length
+    ? await tx.menuCategory.findMany({
+        where: { venueId, id: { in: idsDeCategorias } },
+        select: { id: true, name: true },
+        take: idsDeCategorias.length,
+      })
+    : []
+  const fotos = new Map<string, string[]>()
+  for (const id of idsDeCategorias) fotos.set(id, await productosDeCategorias(tx, venueId, [id]))
+  const nombreDeProducto = new Map(productos.map(p => [p.id, p.name]))
+  const nombreDeCategoria = new Map(categorias.map(c => [c.id, c.name]))
+  return combo.map(p =>
+    p.tipo === 'PRODUCTO'
+      ? { tipo: 'PRODUCTO', productId: p.productId, nombre: nombreDeProducto.get(p.productId) || nombreDeRespaldo }
+      : {
+          tipo: 'CATEGORIA',
+          categoryId: p.categoryId,
+          nombre: nombreDeCategoria.get(p.categoryId) || nombreDeRespaldo,
+          productIds: [...(fotos.get(p.categoryId) ?? [])],
+        },
+  )
+}
+
+/**
+ * Tarjeta de sellos, fase 1 (spec 2026-12-02 §5.1): ¿esta venta da sello? Sin lista de «qué da sello», sí, como siempre; si trae un
+ * paquete, sólo si se pagó algo fuera de él (hz:433063d4:D18). Con lista, si AL MENOS un renglón coincide —producto en la lista, categoría
+ * de hoy en la lista o producto en la foto; sin comparar nombres de categoría— con la misma comparación de las promos (`lineaCoincide`).
+ * Cuenta la regla vigente al procesar la venta. Una configuración sin estos campos (una lectura parcial o anterior a la fase 1) es «sin
+ * lista».
  */
 export async function ventaCalificaParaSello(
   db: Prisma.TransactionClient,
   venueId: string,
   orderId: string,
   config: Pick<StampConfigView, 'stampEarnProductIds' | 'stampEarnCategoryIds' | 'stampEarnCategoryProductIds'>,
+  /** Cuántos renglones de paquete trae la venta, si quien llama ya la leyó (`CON_PAQUETE`). Sin él, se pregunta. */
+  renglonesDePaquete?: number,
 ): Promise<boolean> {
   const listas = {
     productIds: config.stampEarnProductIds ?? [],
@@ -377,8 +428,15 @@ export async function ventaCalificaParaSello(
     categoryProductIds: config.stampEarnCategoryProductIds ?? [],
     categoryNames: [],
   }
-  if (listas.productIds.length === 0 && listas.categoryIds.length === 0) return true
-  return (await lineasDeLaVenta(db, venueId, orderId)).some(l => lineaCoincide(listas, l))
+  const conLista = listas.productIds.length > 0 || listas.categoryIds.length > 0
+  if (conLista) return (await lineasDeLaVenta(db, venueId, orderId)).some(l => lineaCoincide(listas, l))
+  if (renglonesDePaquete === 0) return true
+  // hz:433063d4:D18: lo que se pagó por el paquete no da sello (las clases se premian al llegar), así que tiene que haberse pagado algo fuera
+  // de él: un shake que un premio, los puntos o un cupón dejaron en $0 tampoco lo da, como una venta en $0. Se mide con la base de los
+  // beneficios, no con el neto de los reportes, que cuenta los extras una vez aunque el renglón lleve varias unidades. En las métricas del
+  // cliente sí cuenta como visita y como gasto (`updateCustomerMetrics`): el folio se paga en la caja.
+  const fueraDelPaquete = await baseSinPaqueteDeLaCuentaEnTx(db, orderId)
+  return fueraDelPaquete === null || fueraDelPaquete > 0
 }
 
 /**
@@ -728,7 +786,7 @@ export async function grantStamp(
 
         const venta = await tx.order.findFirst({
           where: { id: orderId, venueId },
-          select: { loyaltySaleAt: true, loyaltyEligibleAt: true, total: true, tipAmount: true },
+          select: { loyaltySaleAt: true, loyaltyEligibleAt: true, total: true, tipAmount: true, _count: CON_PAQUETE },
         })
         const soldAt = venta?.loyaltySaleAt ?? venta?.loyaltyEligibleAt ?? new Date()
 
@@ -747,8 +805,9 @@ export async function grantStamp(
 
         // Tarjeta de sellos, fase 1 (spec 2026-12-02 §5.1): sólo sella la venta que trae algo de la lista de «qué da sello». Antes del
         // tope del día: la precedencia es una sola en el otorgamiento, la vista previa y el resultado tardío (sellos apagados → no
-        // califica → tope). Sin lista no lee nada.
-        if (!(await ventaCalificaParaSello(tx, venueId, orderId, config))) return { otorgado: false, reason: 'NOT_QUALIFYING' }
+        // califica → tope). Sin lista y sin paquete no lee nada.
+        if (!(await ventaCalificaParaSello(tx, venueId, orderId, config, venta?._count?.items)))
+          return { otorgado: false, reason: 'NOT_QUALIFYING' }
 
         // 🔴 El tope se cuenta en el día del VENUE, y DENTRO del candado. Cuenta VISITAS (la parte 0 de cada venta y cada llegada
         // con sello, una vez), no sellos: una venta ×2 que cruzó de cartilla es una visita (spec §4.3 regla 9, ruling 8).
@@ -847,16 +906,20 @@ export interface StampCardStatus {
  * proposito: la cartilla congela la regla con la que nacio, asi que un cliente que
  * junto 6 de 7 sigue viendo "de 7" aunque el negocio ya haya cambiado a 10.
  */
-export async function getStampCardStatus(venueId: string, customerId: string): Promise<StampCardStatus> {
+export async function getStampCardStatus(
+  venueId: string,
+  customerId: string,
+  db: Pick<Prisma.TransactionClient, 'loyaltyConfig' | 'stampCard' | 'stampReward'> = prisma,
+): Promise<StampCardStatus> {
   const [config, card, pendingRewards] = await Promise.all([
-    prisma.loyaltyConfig.findUnique({ where: { venueId } }),
+    db.loyaltyConfig.findUnique({ where: { venueId } }),
     // La abierta MÁS VIEJA: la misma que llena `grantStamp` (D2). Con una sola abierta es la de siempre.
-    prisma.stampCard.findFirst({
+    db.stampCard.findFirst({
       where: { venueId, customerId, completedAt: null },
       orderBy: { cycle: 'asc' },
       select: { id: true, stampsEarned: true, stampsRequired: true },
     }),
-    prisma.stampReward.count({ where: { venueId, customerId, status: StampRewardStatus.PENDING } }),
+    db.stampReward.count({ where: { venueId, customerId, status: StampRewardStatus.PENDING } }),
   ])
 
   return {
@@ -881,15 +944,26 @@ export async function getStampCardStatusParaElPase(
   venueId: string,
   customerId: string,
 ): Promise<StampCardStatus & { nextRewardLabel: string }> {
-  const estado = await getStampCardStatus(venueId, customerId)
-  const conSiguiente = { ...estado, nextRewardLabel: estado.rewardLabel }
-  if (estado.pendingRewards === 0) return conSiguiente
-  const ganado = await prisma.stampReward.findFirst({
-    where: { venueId, customerId, status: StampRewardStatus.PENDING },
-    orderBy: [{ createdAt: 'asc' }, { id: 'asc' }],
-    select: { rewardLabel: true },
-  })
-  return ganado ? { ...conSiguiente, rewardLabel: ganado.rewardLabel } : conSiguiente
+  // hz:797e1cc9:D1 · Codex plan r1 · 3 y código r1-r4: TODO el avance (sellos, cuántos premios y cuál es el más viejo) sale de la
+  // MISMA foto de la base (REPEATABLE READ). Con lecturas sueltas, un canje o el cobro del último sello a la mitad hacían que el
+  // pase dijera un premio de más, uno que nunca ganó, o «0/7» sin el premio recién ganado.
+  const [estado, masViejo] = await prisma.$transaction(
+    async tx => {
+      const leido = await getStampCardStatus(venueId, customerId, tx)
+      const premio =
+        leido.pendingRewards > 0
+          ? await tx.stampReward.findFirst({
+              where: { venueId, customerId, status: StampRewardStatus.PENDING },
+              orderBy: [{ createdAt: 'asc' }, { id: 'asc' }],
+              select: { rewardLabel: true },
+            })
+          : null
+      return [leido, premio] as const
+    },
+    { isolationLevel: Prisma.TransactionIsolationLevel.RepeatableRead },
+  )
+  const conSiguiente = { ...estado, nextRewardLabel: estado.rewardLabel, pendingRewards: masViejo ? estado.pendingRewards : 0 }
+  return masViejo ? { ...conSiguiente, rewardLabel: masViejo.rewardLabel } : conSiguiente
 }
 
 export interface ReverseStampResult {
@@ -978,10 +1052,13 @@ async function cadenaDelCambioDevuelta(
 }
 
 /**
- * hz:3a184f5b:D2: ¿la venta tiene devoluciones y NINGUNA cuenta como devolución (`ventaTieneReembolso`)? Es decir, todo lo devuelto
- * salió de un Cambio. Sin devoluciones contesta `false`: esta pregunta sólo frena la reversa en el caso del Cambio, nunca en otro.
+ * hz:3a184f5b:D2 y hz:433063d4:D18: ¿la venta tiene devoluciones y NINGUNA quita lealtad (`ventaTieneReembolso`)? Es decir, todo lo
+ * devuelto salió de un Cambio o, en una cuenta con paquete, no quita lealtad. Sin devoluciones contesta `false`: nunca frena otra reversa.
  */
-async function soloDevolucionesDelCambio(db: Pick<Prisma.TransactionClient, 'payment'>, venta: { venueId: string; orderId: string }) {
+async function ningunaDevolucionQuitaLealtad(
+  db: Pick<Prisma.TransactionClient, 'payment' | 'orderItem'>,
+  venta: { venueId: string; orderId: string },
+) {
   if (await ventaTieneReembolso(db, venta)) return false
   const devoluciones = await db.payment.count({
     where: { orderId: venta.orderId, venueId: venta.venueId, type: 'REFUND', status: 'COMPLETED' },
@@ -1057,12 +1134,12 @@ export async function reverseStampForOrder(
   })
   if (yaRevertido > 0) return { reversed: false, stampCardId: otorgado.stampCardId }
 
-  // 🔴 hz:3a184f5b:D2: si TODAS las devoluciones de la venta son de un Cambio (el gemelo del crédito y la diferencia devuelta), el
-  // sello se queda: un Cambio no le quita el sello a la compra original (spec del Cambio §7.7), y sin esto un cambio por algo más
-  // barato se lo quitaba por el efecto que encola la diferencia. Aquí y no en cada quien llama: la terminal, el panel, Uber, el pedido
-  // en línea, el efecto encolado y la lealtad tardía pasan todos por esta función. También cubre los efectos que ya estaban en la cola.
-  // Si llegamos por la cadena (hz:eb3cbbf7:D1), la devolución que cuenta está en la venta nueva: las de la original son del Cambio.
-  if (!options.porCadenaDelCambio && (await soloDevolucionesDelCambio(prisma, { venueId, orderId }))) {
+  // 🔴 hz:3a184f5b:D2 y hz:433063d4:D18: si la venta tiene devoluciones y NINGUNA quita lealtad (`ventaTieneReembolso`), el sello se
+  // queda. Cubre las dos: lo que devuelve un Cambio (el gemelo del crédito y la diferencia devuelta; un Cambio no le quita el sello a la
+  // compra original, spec del Cambio §7.7) y, en una cuenta con paquete, la devolución por importe o «Devolver paquete». Aquí y no en
+  // cada quien llama: la terminal, el panel, Uber, el pedido en línea, el efecto encolado y la lealtad tardía pasan todos por esta
+  // función. Si llegamos por la cadena (hz:eb3cbbf7:D1), la devolución que cuenta está en la venta nueva: las de la original son del Cambio.
+  if (!options.porCadenaDelCambio && (await ningunaDevolucionQuitaLealtad(prisma, { venueId, orderId }))) {
     return { reversed: false, stampCardId: otorgado.stampCardId }
   }
 

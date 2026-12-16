@@ -231,7 +231,7 @@ describe('acceso — E6a-fix2 C2: dónde falta el permiso, en palabras', () => {
       statusCode: 403,
       code: 'FALTA_PERMISO_EN_SEDES',
       message:
-        'Para esto necesitas el permiso «Cerrar periodos y registrar pagos» en todas las sedes de la organización (te falta en: Bosques). Pídeselo al dueño del negocio.',
+        'Para esto necesitas el permiso «Cerrar periodos y registrar pagos» en todas las sedes del negocio (te falta en: Bosques). Pídeselo al dueño del negocio.',
     })
   })
   it('más de 500 sedes con el plan: la acción sigue dando su 400 y el booleano dice que no (sin tumbar GET /access)', async () => {

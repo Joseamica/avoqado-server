@@ -1,8 +1,8 @@
 {
   "pagina": "windows/impresoras/agregar-y-probar-impresora",
   "sourceRepo": "avoqado-android",
-  "sourceRef": "b0243e9a0b15204991e59d5b6e55528a9628e128",
-  "version": "2.25.79 + rama fix/d2-fase2-android (sin publicar)",
+  "sourceRef": "9a562f05ed6a24165a9d71630b595ed0142f72d9",
+  "version": "2.25.80 + develop (sin publicar)",
   "pasos": [
     {
       "paso": 1,
@@ -19,13 +19,13 @@
     {
       "paso": 1,
       "archivo": "app/src/main/java/com/avoqado/pos/settings/ajustes/CatalogoDelPos.kt",
-      "linea": 123,
+      "linea": 148,
       "cita": "seccion = SeccionDeAjustes.HARDWARE,"
     },
     {
       "paso": 1,
       "archivo": "app/src/main/java/com/avoqado/pos/settings/ajustes/CatalogoDelPos.kt",
-      "linea": 125,
+      "linea": 150,
       "cita": "titulo = \"Impresoras y cajón\","
     },
     {
@@ -43,7 +43,7 @@
     {
       "paso": 1,
       "archivo": "app/src/main/java/com/avoqado/pos/settings/ajustes/AjustesScreen.kt",
-      "linea": 471,
+      "linea": 488,
       "cita": "placeholder = \"Buscar ajustes\","
     },
     {
@@ -67,7 +67,7 @@
     {
       "paso": 1,
       "archivo": "app/src/main/java/com/avoqado/pos/settings/MoreMenuScreen.kt",
-      "linea": 1197,
+      "linea": 1206,
       "cita": "PaginaDeImpresoras(c, viewModel.printerService, printConfig, nombreDelAparato, viewModel.ligaDeImpresorasDelPanel)"
     },
     {
@@ -381,6 +381,31 @@
       "ruta": "Problema: luego «Imprimir página de prueba»",
       "archivo": "app/src/main/java/com/avoqado/pos/printing/presentation/PrinterConfigSheet.kt",
       "linea": 556
+    },
+    {
+      "ruta": "Problema: sin estaciones, la comanda sale en la primera de cocina y en las demás con el interruptor prendido",
+      "archivo": "app/src/main/java/com/avoqado/pos/printing/data/ComandaPrinter.kt",
+      "linea": 50
+    },
+    {
+      "ruta": "Problema: el aviso dice qué impresora falló",
+      "archivo": "app/src/main/java/com/avoqado/pos/printing/data/ComandaPrinter.kt",
+      "linea": 117
+    },
+    {
+      "ruta": "Problema: «El pedido #… no salió en … Revisa la impresora.» (pedido en línea)",
+      "archivo": "app/src/main/java/com/avoqado/pos/onlineorders/presentation/TextosPedidosEnLinea.kt",
+      "linea": 81
+    },
+    {
+      "ruta": "Problema: «Reimprimir» saca el pedido completo con «REIMPRESIÓN: revisa si ya salió»",
+      "archivo": "app/src/main/java/com/avoqado/pos/onlineorders/presentation/TextosPedidosEnLinea.kt",
+      "linea": 217
+    },
+    {
+      "ruta": "Problema: «Entendido» sólo quita el aviso, que vive en esta caja hasta cerrar la app",
+      "archivo": "app/src/main/java/com/avoqado/pos/onlineorders/data/ImpresionDePedidoEnLinea.kt",
+      "linea": 164
     }
   ],
   "aparato": {

@@ -240,6 +240,7 @@ const prismaMock: any = {
   // `fields`: el aviso de la prueba regalada compara columna contra columna (`freeTrialNoticeFor` ≠ `endDate`).
   venueFeature: Object.assign(createMockModel(), { fields: { endDate: { name: 'endDate' } } }),
   capabilityGrant: createMockModel(),
+  contratoLocal: createMockModel(),
   hybridCampaign: createMockModel(),
   hybridPurchase: createMockModel(),
   hybridContract: createMockModel(),
@@ -297,6 +298,7 @@ const prismaMock: any = {
   stampCard: createMockModel(),
   stampEvent: createMockModel(),
   stampReward: createMockModel(),
+  posSyncIntent: createMockModel(),
   // Discount & Coupon models
   discount: createMockModel(),
   couponCode: createMockModel(),
@@ -367,6 +369,15 @@ const prismaMock: any = {
   supplier: createMockModel(),
   purchaseOrder: createMockModel(),
   purchaseOrderDispatch: createMockModel(),
+  // Cada correo de una orden es una fila (hz:99a60f18:D1): sin ella no sale. Por default, ninguno todavía y se guarda lo que llegue.
+  purchaseOrderEmail: {
+    ...createMockModel(),
+    findFirst: jest.fn().mockResolvedValue(null),
+    aggregate: jest.fn().mockResolvedValue({ _max: { revision: null } }),
+    create: jest.fn(async ({ data }: any) => ({ id: 'correo-1', attempts: 1, status: 'SENDING', ...data })),
+    findUniqueOrThrow: jest.fn(async ({ where }: any) => ({ id: where.id, attempts: 1, status: 'SENDING' })),
+    update: jest.fn(async ({ where, data }: any) => ({ id: where.id, attempts: 1, ...data })),
+  },
   // Limpieza de negocios demo (deleteVenueDataTx) borra también cotizaciones y traspasos.
   estimate: createMockModel(),
   deviceToken: createMockModel(), // dueños de los teléfonos (candado de avisos push de los negocios demo)
@@ -477,6 +488,10 @@ const prismaMock: any = {
   creditPack: createMockModel(),
   creditPackItem: createMockModel(),
   creditPackPurchase: createMockModel(),
+  creditPackLineTitular: createMockModel(),
+  folioPackAbsorption: createMockModel(),
+  folioPackNotice: createMockModel(),
+  externalRefundCapture: createMockModel(),
   creditItemBalance: createMockModel(),
   creditTransaction: createMockModel(),
   // Catálogo central. 🔴 Faltaban, y el mock tiene LISTA FIJA: en cuanto la limpieza de demos
@@ -682,6 +697,9 @@ prismaMock.shopifyLocationLink.findUnique.mockResolvedValue(null)
 prismaMock.shopifyVariantLink.findMany.mockResolvedValue([])
 prismaMock.shopifyVariantLink.findUnique.mockResolvedValue(null)
 prismaMock.orderItem.findMany.mockResolvedValue([])
+// hz:433063d4:D18: como Prisma, «no hay renglón» es `null` (no `undefined`). Sin esto, `estadoDelPaqueteEnTx` (el escritor común de
+// devoluciones lo lee en cada reembolso) vería un renglón de paquete en toda cuenta de las unitarias que no lo mockean.
+prismaMock.orderItem.findFirst.mockResolvedValue(null)
 // Tarjetas de regalo: la activación, la cancelación de una cuenta sin cobrar y la revisión de la libreta consultan
 // sobres en caminos que muchas pruebas recorren sin saberlo. Sin sobres por default, igual que antes de la función.
 prismaMock.giftCard.findMany.mockResolvedValue([])
@@ -720,6 +738,11 @@ prismaMock.capabilityGrant.findMany.mockResolvedValue([])
 // Tope de usuarios (Task 3 del Plan Básico): getVenueSeatCap / assertCanAddSeatsBulk preguntan por un Básico vigente con
 // hybridContract.findMany. Por default ninguno (= tope de Gratis), igual que venueFeature.findMany arriba.
 prismaMock.hybridContract.findMany.mockResolvedValue([])
+// Planes libres (B4): el tope, `/plan-tier`, «Tu plan» y la regla común preguntan si manda un contrato nuevo
+// (`contratosNuevosQueMandan` → venue.findMany) o si hay una obligación local (`hayObligacionLocal` → contratoLocal.findMany).
+// Por default ninguno: un negocio de hoy, que contesta igual que antes.
+prismaMock.venue.findMany.mockResolvedValue([])
+prismaMock.contratoLocal.findMany.mockResolvedValue([])
 // Planes editables F2 (Task 10): `planDelNegocio` lee en cada portón los contratos de plan con concesión vigente
 // (`hybridContract.groupBy`). Por default ninguno, igual que venueFeature.findMany arriba.
 prismaMock.hybridContract.groupBy.mockResolvedValue([])
@@ -793,6 +816,15 @@ primeReservationStaffMocks()
 jest.mock('@/utils/prismaClient', () => ({
   __esModule: true,
   default: prismaMock,
+}))
+
+// Lotes con importe (hz:77bc0e80:D41, F1b): el modo se lee en la base con un `$queryRaw` más, que correría la fila de respuestas de cada
+// prueba. Aquí manda la memoria: la prueba que lo necesite prendido llama a `fijarInterruptorDeLotes`. El de verdad se prueba en
+// `cargaDelEncendido.test.ts` y en todas las integraciones de lotes.
+jest.mock('@/services/inventory/modoDeLotes', () => ({
+  __esModule: true,
+  ...jest.requireActual('@/services/inventory/modoDeLotes'),
+  modoDeLotesEnTx: jest.fn(async () => jest.requireActual('@/services/inventory/importeDelLote').interruptorDeLotes()),
 }))
 
 // Mock logger to prevent console noise during tests
