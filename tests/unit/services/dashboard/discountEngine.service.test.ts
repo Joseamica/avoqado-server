@@ -1917,6 +1917,12 @@ describe('Discount Engine Service', () => {
           }),
         }),
       )
+
+      // Codex r3: el texto que la TPV vieja pone sola al dejar vacía «Razón» no es un motivo.
+      await applyManualDiscount('order-123', 'PERCENTAGE', 15, 'Descuento manual', 'staff-1')
+      expect(prismaMock.orderDiscount.create).toHaveBeenLastCalledWith(
+        expect.objectContaining({ data: expect.objectContaining({ name: 'Descuento', reason: null }) }),
+      )
     })
 
     it('should apply fixed amount manual discount', async () => {

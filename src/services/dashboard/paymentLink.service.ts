@@ -30,7 +30,7 @@ import { isEcommerceMerchantChargeable } from '@/services/payments/ecommerceCapa
 import { calculateApplicationFeeWithVAT, getStripeChargeBoundsCents, toStripeAmount } from '@/services/payments/providers/money'
 import { getVatRateBps } from '@/services/superadmin/platformSettings.service'
 import emailService from '@/services/email.service'
-import { totalesDelComprobante } from '@/services/shared/ticketTotals'
+import { comprobanteDelPago } from '@/services/shared/ticketTotals'
 import { generateDigitalReceipt } from '@/services/tpv/digitalReceipt.tpv.service'
 import { formatInTimeZone } from 'date-fns-tz'
 import { es as esLocale } from 'date-fns/locale'
@@ -4364,9 +4364,17 @@ export async function sendPaymentLinkReceiptEmail(shortCode: string, sessionId: 
       : undefined,
   }))
 
-  // hz:a029cb6b:D28: los mismos nombres de descuento que el recibo web; sólo si son del mismo importe.
+  // hz:a029cb6b:D28: los mismos nombres de descuento que el recibo web; sólo si son de ESTA cuenta (Soporte pudo mover el cobro) y del
+  // mismo importe. Es un adorno: si su lectura falla, el correo sale con «Descuento» (Codex r3).
   const discountAmount = payment.order && Number(payment.order.discountAmount) > 0 ? Number(payment.order.discountAmount) : undefined
-  const comprobante = discountAmount ? await totalesDelComprobante(prisma, payment.id) : null
+  const comprobante = discountAmount
+    ? await comprobanteDelPago(prisma, payment.id).catch(error => {
+        logger.warn('Correo de la liga: sin los nombres del descuento', { paymentId: payment.id, error })
+        return null
+      })
+    : null
+  const nombres =
+    comprobante && (comprobante.ordenDelRecibo === undefined || comprobante.ordenDelRecibo === payment.orderId) ? comprobante.totales : null
 
   await emailService.sendReceiptEmail(email, {
     venueName: payment.venue.name,
@@ -4383,7 +4391,7 @@ export async function sendPaymentLinkReceiptEmail(shortCode: string, sessionId: 
     // La venta antes del descuento y el descuento, de la orden (sin descuento, el subtotal es lo cobrado, como antes).
     subtotal: payment.order ? Number(payment.order.subtotal) : Number(payment.amount),
     discountAmount,
-    discounts: comprobante?.discount === discountAmount ? comprobante?.discounts : undefined,
+    discounts: nombres?.discount === discountAmount ? nombres?.discounts : undefined,
     tipAmount: payment.tipAmount ? Number(payment.tipAmount) : undefined,
     totalAmount: total,
     paymentMethod,

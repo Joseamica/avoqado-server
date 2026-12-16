@@ -1975,7 +1975,8 @@ export async function applyManualDiscount(
         type: cortesia ? 'COMP' : type,
         // hz:a029cb6b:D28: el nombre sale en el ticket del cliente; lo que escribió el personal va en su columna, para el reporte.
         name: cortesia ? 'Cortesía' : 'Descuento',
-        reason: name || null,
+        // Lo que las TPV 2.12–2.20 mandan cuando dejan vacía «Razón» no es un motivo (Codex r3): el reporte dice «Sin motivo».
+        reason: /^(descuento manual|cortes[ií]a)$/i.test(name.trim()) ? null : name || null,
         value,
         amount,
         taxReduction: 0, // Manual discounts don't adjust tax by default

@@ -139,6 +139,40 @@ describe('ligas de pago — recibo de la sesión (D7)', () => {
     expect(JSON.stringify(llamada)).toContain(`${FRONTEND}/receipts/public/ak-3`)
   })
 
+  // hz:a029cb6b:D28 (Codex r3)
+  const correoConNombre = async (ordenDelRecibo: string, falla = false) => {
+    prismaMock.checkoutSession.findUnique.mockResolvedValueOnce(sesionMP as any)
+    prismaMock.payment.findFirst.mockResolvedValueOnce({ ...pagoMP, orderId: 'ord-1' } as any)
+    mockGenerar.mockResolvedValueOnce({ accessKey: 'ak-4' })
+    const recibo = {
+      dataSnapshot: {
+        order: { id: ordenDelRecibo },
+        ticketTotals: { desglosado: true, subtotal: 10, discount: 1, total: 9, discounts: [{ name: 'Promo 10', amount: 1 }] },
+      },
+    }
+    if (falla) prismaMock.digitalReceipt.findFirst.mockRejectedValueOnce(new Error('la base no contestó'))
+    else prismaMock.digitalReceipt.findFirst.mockResolvedValueOnce(recibo as any)
+    ;(emailService.sendReceiptEmail as jest.Mock).mockClear()
+    await sendPaymentLinkReceiptEmail('abc12345', 'cs_mp_abc', 'cliente@example.com')
+    return (emailService.sendReceiptEmail as jest.Mock).mock.calls[0][1]
+  }
+
+  it('el correo dice el nombre del descuento que trae el recibo de ESA cuenta', async () => {
+    expect((await correoConNombre('ord-1')).discounts).toEqual([{ name: 'Promo 10', amount: 1 }])
+  })
+
+  it('un cobro movido a otra cuenta no lleva el nombre del descuento de la cuenta anterior', async () => {
+    const datos = await correoConNombre('ord-anterior')
+    expect(datos.discounts).toBeUndefined()
+    expect(datos.discountAmount).toBe(1)
+  })
+
+  it('si falla la lectura de los nombres, el correo sale igual con «Descuento»', async () => {
+    const datos = await correoConNombre('ord-1', true)
+    expect(datos.discounts).toBeUndefined()
+    expect(datos.discountAmount).toBe(1)
+  })
+
   it('Stripe sin su receipt_url (falló la consulta a Stripe): da el recibo de Avoqado en vez de «no disponible»', async () => {
     prismaMock.checkoutSession.findUnique.mockResolvedValueOnce({ ...sesionMP, sessionId: 'pi_456', paymentId: null } as any)
     prismaMock.payment.findFirst.mockResolvedValueOnce({ ...pagoMP, id: 'pay-st-1' } as any)
@@ -153,7 +187,10 @@ describe('ligas de pago — recibo de la sesión (D7)', () => {
   it('si el recibo ya existía con datos del cliente (generado desde el panel), la página de la liga no lo da', async () => {
     prismaMock.checkoutSession.findUnique.mockResolvedValueOnce(sesionMP as any)
     prismaMock.payment.findFirst.mockResolvedValueOnce(pagoMP as any)
-    mockGenerar.mockResolvedValueOnce({ accessKey: 'ak-5', dataSnapshot: { customer: { name: 'Otra Persona', email: 'otra@example.com' } } })
+    mockGenerar.mockResolvedValueOnce({
+      accessKey: 'ak-5',
+      dataSnapshot: { customer: { name: 'Otra Persona', email: 'otra@example.com' } },
+    })
 
     const r = await getSessionStatus('abc12345', 'cs_mp_abc')
 
