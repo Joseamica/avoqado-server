@@ -1012,6 +1012,38 @@ describe('hz:433063d4:D18 · «issue_refund» del MCP en una cuenta con paquete'
     expect(await devoluciones(g)).toHaveLength(0)
   })
 
+  it('hz:3a184f5b:D4: con algo ya devuelto, la vista previa rechaza igual que el confirmar (lo que le queda al cobro y lo del paquete) y no escribe', async () => {
+    const reembolsar = await herramienta()
+    const igual = async (f: Folio, importe: number) => {
+      const antes = await devoluciones(f)
+      const previa = await reembolsar(f, importe)
+      expect(previa).toMatchObject({ ok: false })
+      expect(previa.requiresConfirmation).toBeUndefined()
+      expect(await reembolsar(f, importe, { confirm: true })).toEqual(previa)
+      expect(await devoluciones(f)).toEqual(antes)
+      return previa
+    }
+
+    // $1,100 (shake $100 + paquete $1,000) con $40 del shake ya devueltos: caben $60; desde $60.01 es del paquete, y más de $1,060 ya no
+    // le queda al cobro.
+    const f = await t.folio({ shake: true })
+    const llave = randomUUID()
+    expect(await reembolsar(f, 40, { confirm: true, llave })).toMatchObject({ ok: true })
+    for (const importe of [60.01, 1060]) expect(await igual(f, importe)).toMatchObject({ code: 'PACK_MONEY_RESERVED' })
+    expect((await igual(f, 1060.01)).error).toContain('sólo quedan $1060.00')
+    expect(await reembolsar(f, 60)).toMatchObject({ requiresConfirmation: true, preview: { payment: { remainingRefundable: 1060 } } })
+    // Con la llave de la que ya se hizo, lo dice en vez de volver a anunciarla.
+    expect(await reembolsar(f, 40, { llave })).toMatchObject({ ok: false, alreadyRecorded: true })
+    expect(await devoluciones(f)).toHaveLength(1)
+
+    // «Devolver paquete» también baja lo que le queda al cobro: sólo el shake.
+    const g = await t.folio({ shake: true })
+    bien(await devolver(g, { centavos: 100000 }))
+    expect((await igual(g, 100.01)).error).toContain('sólo quedan $100.00')
+    expect(await reembolsar(g, 100)).toMatchObject({ requiresConfirmation: true, preview: { payment: { remainingRefundable: 100 } } })
+    expect(await reembolsar(g, 100, { confirm: true })).toMatchObject({ ok: true })
+  })
+
   it('una cuenta sin paquete: la vista previa de siempre', async () => {
     const reembolsar = await herramienta()
     const f = await t.folio({ paquetes: 0, shake: true })
