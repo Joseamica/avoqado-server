@@ -1484,8 +1484,10 @@ export const splitOrderBySeat = async (req: Request, res: Response, next: NextFu
       }
     })
     const auditData = reply.kind === 'TERMINAL' ? (reply.audit as Parameters<typeof logAction>[0]['data'] | undefined) : undefined
-    if (reply.kind === 'TERMINAL' && reply.envelope.outcome === 'APPLIED' && reply.appliedNow)
+    if (reply.kind === 'TERMINAL' && reply.envelope.outcome === 'APPLIED' && reply.appliedNow) {
       void logAction({ action: 'ORDER_SPLIT_BY_SEAT', entity: 'Order', entityId: orderId, staffId, venueId, data: auditData })
+      avisarQueCambioLaCuenta(venueId, orderId)
+    }
     return sendHttpOperationReply(res, operation, reply)
   } catch (error) {
     next(error)
@@ -1596,8 +1598,10 @@ export const splitOrder = async (req: Request, res: Response, next: NextFunction
       }
     })
     const auditData = reply.kind === 'TERMINAL' ? (reply.audit as Parameters<typeof logAction>[0]['data'] | undefined) : undefined
-    if (reply.kind === 'TERMINAL' && reply.envelope.outcome === 'APPLIED' && reply.appliedNow)
+    if (reply.kind === 'TERMINAL' && reply.envelope.outcome === 'APPLIED' && reply.appliedNow) {
       void logAction({ action: 'ORDER_SPLIT', entity: 'Order', entityId: orderId, staffId, venueId, data: auditData })
+      avisarQueCambioLaCuenta(venueId, orderId)
+    }
     return sendHttpOperationReply(res, operation, reply)
   } catch (error) {
     next(error)

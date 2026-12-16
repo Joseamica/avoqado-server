@@ -64,6 +64,7 @@ import {
   mandarCambiosARevisarEnTx,
   sobresDeSaldoDelCobroEnTx,
 } from '../exchanges/exchangeTerminalRefund'
+import { avisarQueCambioLaCuenta } from '../shared/avisoDeCuentaCambiada'
 import { fijarSaldoReabiertoEnTx, subirVersionDeValesTrasCommit } from '../shared/saldoReabiertoAlReembolsar'
 import { anotarRegresoDeLaVentaEnTx, quedaTodaDevueltaEnTx } from '../inventory/reponerLoQueFalta'
 import { abrirCasos } from '../moneyCases/abrirCasos'
@@ -1580,6 +1581,7 @@ export async function recordRefund(
 
   // D19: la cuenta todavía debía y este reembolso devolvió un abono: vuelve a deberse.
   if (postCommitAuthority.saldoReabierto && postCommitAuthority.orderId) {
+    avisarQueCambioLaCuenta(venueId, postCommitAuthority.orderId) // hz:d9cc7052:D2: el plano de mesas dice lo que falta
     void logAction({
       staffId: userId,
       venueId,

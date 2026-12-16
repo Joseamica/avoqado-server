@@ -5309,6 +5309,7 @@ export async function splitOrderItems(venueId: string, orderId: string, itemIds:
     venueId,
     data: { newOrderId: newOrder.id, newOrderNumber: newOrder.orderNumber, items: movedCount },
   })
+  avisarQueCambioLaCuenta(venueId, source.id) // hz:d9cc7052:D2: la mesa pasó a tener otra cuenta y ésta debe menos
 
   return {
     source: { id: source.id, orderNumber: source.orderNumber, total: sourceTotals.total, version: sourceTotals.version },
@@ -5500,6 +5501,7 @@ export async function splitOrderBySeat(venueId: string, orderId: string, staffId
     venueId,
     data: { seats: created.seatsToMove, created: created.results.length },
   })
+  avisarQueCambioLaCuenta(venueId, created.source.id) // hz:d9cc7052:D2, igual que separar
 
   return {
     source: { id: created.source.id, orderNumber: created.source.orderNumber, total: sourceTotals.total, seat: created.seats[0] },
