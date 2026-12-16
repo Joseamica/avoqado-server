@@ -308,6 +308,26 @@ describe('S15: online_orders_list dice de quién es cada pedido y qué beneficio
     expect(b.orders.map((o: { cuenta: string }) => o.cuenta)).toEqual(['Con cuenta: Ana · Premio −$45.00', 'Sin cuenta'])
   })
 
+  it('hz:433063d4:D18: el renglón del paquete sale con esPaquete:true y su nombre; el de un producto, sin esa llave (Bandeja y folios)', async () => {
+    const conPaquete = {
+      ...FOLIO,
+      items: [
+        { name: 'Flautas', quantity: 2, productId: 'p1' },
+        { name: 'Paquete 10 clases', quantity: 1, productId: null, creditPackId: 'cp1' },
+      ],
+    }
+    mockListFolios.mockResolvedValue(folios([conPaquete], [conPaquete]))
+    const r = parse(await call('online_orders_list', { venueId: 'v1', status: 'to_pay' }))
+    for (const items of [r.toPay[0].items, r.toDeliver[0].items]) {
+      expect(items[0]).not.toHaveProperty('esPaquete')
+      expect(items[1]).toMatchObject({ name: 'Paquete 10 clases', esPaquete: true, creditPackId: 'cp1' })
+    }
+    mockListInbox.mockResolvedValue({ serverTime: 'x', counts: {}, orders: [conPaquete], truncated: false, nextCursor: null })
+    const b = parse(await call('online_orders_list', { venueId: 'v1' }))
+    expect(b.orders[0].items[0]).not.toHaveProperty('esPaquete')
+    expect(b.orders[0].items[1]).toMatchObject({ name: 'Paquete 10 clases', esPaquete: true })
+  })
+
   it('sólo lee: ninguna escritura ni auditoría, y la descripción lo cuenta sin nombrar internos', async () => {
     mockListFolios.mockResolvedValue(folios([FOLIO]))
     await call('online_orders_list', { venueId: 'v1', status: 'to_pay' })

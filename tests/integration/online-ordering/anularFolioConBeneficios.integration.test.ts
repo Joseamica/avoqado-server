@@ -402,7 +402,7 @@ async function fotoDeOrden(id: string): Promise<OrdenFoto> {
         select: { id: true, status: true, type: true, amount: true, tipAmount: true, reopenedAmount: true, reopenedTipAmount: true },
         take: 10,
       },
-      items: { select: { areaTicketLineId: true, giftCardId: true }, take: 10 },
+      items: { select: { areaTicketLineId: true, giftCardId: true, creditPackId: true }, take: 10 },
       onlineOrder: { select: { id: true } },
     },
   })

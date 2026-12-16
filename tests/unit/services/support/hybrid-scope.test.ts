@@ -205,7 +205,7 @@ describe('scopeSupportLibrary', () => {
   // c15, c38, c40 y c41 dependen de la versión y la siguen pidiendo. El cambio de T-F22 está en entender (hybrid-understand); esto
   // fija que el código no lo contradice.
   it('T-F22 (real library): the yes or no of c13 and its twin, answered by general/overview, asks nothing; c15, c38, c40 and c41 still ask the version', () => {
-    const library = loadSupportLibrary({ allowDraft: true })
+    const library = loadSupportLibrary()
     const need = (app: HelpApp, chosenIds: string[]) => {
       const chosen = hybridDraftGuides(chosenIds, scopeSupportLibrary(library, { app }).guides)
       expect(chosen.map(g => g.id)).toEqual(chosenIds)
@@ -361,7 +361,7 @@ describe('top-N before understand (Task 3)', () => {
   })
 
   it('T-F1: the cap fits every guide of the biggest app in the real library, with 20 % headroom', () => {
-    const library = loadSupportLibrary({ allowDraft: true })
+    const library = loadSupportLibrary()
     const apps: HelpApp[] = ['dashboard', 'android', 'windows', 'tpv']
     const scoped = apps.map(app => ({ app, guides: scopeSupportLibrary(library, { app }).guides }))
     const biggest = Math.max(...scoped.map(s => s.guides.length))

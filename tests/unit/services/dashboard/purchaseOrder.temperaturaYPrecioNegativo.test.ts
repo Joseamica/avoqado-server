@@ -373,8 +373,8 @@ describe('creación del móvil (no pasa por el esquema del panel)', () => {
         staffId: 'clstaff000000000000000001',
         supplierName: 'Nuevo',
         items: [
-          { id: RM, quantity: 1, unitCostPesos: 25, unit: null },
-          { id: RM, quantity: 2, unitCostPesos: 25, unit: null },
+          { id: RM, quantity: 1, unitCostPesos: 25, unit: 'KILOGRAM' },
+          { id: RM, quantity: 2, unitCostPesos: 25, unit: 'KILOGRAM' },
         ],
       }),
     ).rejects.toMatchObject({ statusCode: 400, message: expect.stringContaining('repetidos') })

@@ -5,6 +5,7 @@ import { PRESUPUESTO_DE_LA_LEALTAD_DE_LA_VENTA } from '@/services/dashboard/loya
 import { EXCHANGE_REFUND_ROLE, WHERE_PAYMENT_IS_NOT_EXCHANGE_CREDIT, origenEconomicoDeDevolucion } from '@/services/exchanges/exchangeMarks'
 import prisma from '@/utils/prismaClient'
 import { withDeadlockRetry, type TxConReintento } from '@/utils/serializableRetry'
+import { articulosDeLaDevolucion, devolucionQuitaLealtad, renglonesDePaqueteDeLaCuenta } from './devolucionQuitaLealtad'
 
 /**
  * D6 (5-nov-2026): al reembolsar una venta, el cliente pierde los puntos que ganó con ella (la regla de Square, help 6130).
@@ -173,6 +174,10 @@ export async function quitarPuntosPorReembolso(venueId: string, refundPaymentId:
   if (!refund?.orderId || refund.amount.isZero()) return
   // El gemelo del crédito no es dinero que salió (un cambio parejo conserva sus puntos). Normalmente ni siquiera encola; por si acaso.
   if (marcaDelCambio(refund.processorData)?.role === EXCHANGE_REFUND_ROLE.CREDIT) return
+  // hz:433063d4:D18: en una cuenta con paquete, una por importe o que sólo nombra el paquete no quita puntos. Sale sin escribir su fila de
+  // reversa, así que tampoco suma en lo ya devuelto que lee la siguiente (`reversaEnTx`).
+  const renglonesDePaquete = await renglonesDePaqueteDeLaCuenta(prisma, refund.orderId)
+  if (!devolucionQuitaLealtad({ refundedItems: articulosDeLaDevolucion(refund.processorData), renglonesDePaquete })) return
 
   const orderId = await ventaDeLosPuntos(venueId, { orderId: refund.orderId, processorData: refund.processorData })
   const movimiento = await withDeadlockRetry(
@@ -199,6 +204,9 @@ export async function quitarPuntosPorReembolso(venueId: string, refundPaymentId:
  * de la diferencia devuelta o de la cadena ya corrió sin encontrar nada, y `ventaTieneReembolso` no frena el otorgamiento porque un cambio
  * no le quita la lealtad a la venta original. Esto las pone al corriente, en la MISMA transacción del EARN y bajo su candado, para que la
  * venta siga dando puntos sólo sobre lo que no regresó. Quien llama sólo entra si la venta tuvo un cambio: no es el camino de cada cobro.
+ *
+ * hz:433063d4:D18: en una cuenta con paquete también cuentan todas, sin preguntar: la diferencia de un cambio nombra siempre lo que
+ * regresó, que nunca es el paquete, y la cadena devuelve la venta nueva, que nunca trae uno.
  */
 export async function quitarDevolucionesDelCambioEnTx(tx: TxConReintento, venueId: string, orderId: string): Promise<void> {
   // Por páginas y hasta que no quede ninguna: cada reversa escrita sale sola de la consulta (`NOT EXISTS`). Sin el gemelo del crédito ni

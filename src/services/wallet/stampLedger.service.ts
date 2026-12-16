@@ -13,6 +13,8 @@ import { venueStartOfDay, venueEndOfDay } from '../../utils/datetime'
 import logger from '../../config/logger'
 import { logAction } from '../dashboard/activity-log.service'
 import { BadRequestError, ConflictError, NotFoundError } from '../../errors/AppError'
+import { CON_PAQUETE, baseSinPaqueteDeLaCuentaEnTx } from '../shared/baseSinPaqueteTx'
+import { renglonesDePaqueteDeLaCuenta } from '../shared/devolucionQuitaLealtad'
 import { ventaTieneReembolso } from '../shared/ligaDeClienteEnVenta'
 import { decidirPromoDeLaVentaEnTx, lineasDeLaVenta, registrarUsoEnTx } from '../loyalty/promotions/promoDeLaVenta'
 import { lineaCoincide, sellosConPromo } from '../loyalty/promotions/evaluarPromo'
@@ -405,16 +407,19 @@ async function partesDelCombo(
 }
 
 /**
- * Tarjeta de sellos, fase 1 (spec 2026-12-02 §5.1): ¿esta venta da sello? Sin lista de «qué da sello», sí, como siempre, y ni se leen
- * sus renglones. Con lista, si AL MENOS un renglón coincide —producto en la lista, categoría de hoy en la lista o producto en la foto;
- * sin comparar nombres de categoría— con la misma comparación de las promos (`lineaCoincide`). Cuenta la regla vigente al procesar
- * la venta. Una configuración sin estos campos (una lectura parcial o anterior a la fase 1) es «sin lista».
+ * Tarjeta de sellos, fase 1 (spec 2026-12-02 §5.1): ¿esta venta da sello? Sin lista de «qué da sello», sí, como siempre; si trae un
+ * paquete, sólo si se pagó algo fuera de él (hz:433063d4:D18). Con lista, si AL MENOS un renglón coincide —producto en la lista, categoría
+ * de hoy en la lista o producto en la foto; sin comparar nombres de categoría— con la misma comparación de las promos (`lineaCoincide`).
+ * Cuenta la regla vigente al procesar la venta. Una configuración sin estos campos (una lectura parcial o anterior a la fase 1) es «sin
+ * lista».
  */
 export async function ventaCalificaParaSello(
   db: Prisma.TransactionClient,
   venueId: string,
   orderId: string,
   config: Pick<StampConfigView, 'stampEarnProductIds' | 'stampEarnCategoryIds' | 'stampEarnCategoryProductIds'>,
+  /** Cuántos renglones de paquete trae la venta, si quien llama ya la leyó (`CON_PAQUETE`). Sin él, se pregunta. */
+  renglonesDePaquete?: number,
 ): Promise<boolean> {
   const listas = {
     productIds: config.stampEarnProductIds ?? [],
@@ -422,8 +427,15 @@ export async function ventaCalificaParaSello(
     categoryProductIds: config.stampEarnCategoryProductIds ?? [],
     categoryNames: [],
   }
-  if (listas.productIds.length === 0 && listas.categoryIds.length === 0) return true
-  return (await lineasDeLaVenta(db, venueId, orderId)).some(l => lineaCoincide(listas, l))
+  const conLista = listas.productIds.length > 0 || listas.categoryIds.length > 0
+  if (conLista) return (await lineasDeLaVenta(db, venueId, orderId)).some(l => lineaCoincide(listas, l))
+  if (renglonesDePaquete === 0) return true
+  // hz:433063d4:D18: lo que se pagó por el paquete no da sello (las clases se premian al llegar), así que tiene que haberse pagado algo fuera
+  // de él: un shake que un premio, los puntos o un cupón dejaron en $0 tampoco lo da, como una venta en $0. Se mide con la base de los
+  // beneficios, no con el neto de los reportes, que cuenta los extras una vez aunque el renglón lleve varias unidades. En las métricas del
+  // cliente sí cuenta como visita y como gasto (`updateCustomerMetrics`): el folio se paga en la caja.
+  const fueraDelPaquete = await baseSinPaqueteDeLaCuentaEnTx(db, orderId)
+  return fueraDelPaquete === null || fueraDelPaquete > 0
 }
 
 /**
@@ -773,7 +785,7 @@ export async function grantStamp(
 
         const venta = await tx.order.findFirst({
           where: { id: orderId, venueId },
-          select: { loyaltySaleAt: true, loyaltyEligibleAt: true, total: true, tipAmount: true },
+          select: { loyaltySaleAt: true, loyaltyEligibleAt: true, total: true, tipAmount: true, _count: CON_PAQUETE },
         })
         const soldAt = venta?.loyaltySaleAt ?? venta?.loyaltyEligibleAt ?? new Date()
 
@@ -791,8 +803,9 @@ export async function grantStamp(
 
         // Tarjeta de sellos, fase 1 (spec 2026-12-02 §5.1): sólo sella la venta que trae algo de la lista de «qué da sello». Antes del
         // tope del día: la precedencia es una sola en el otorgamiento, la vista previa y el resultado tardío (sellos apagados → no
-        // califica → tope). Sin lista no lee nada.
-        if (!(await ventaCalificaParaSello(tx, venueId, orderId, config))) return { otorgado: false, reason: 'NOT_QUALIFYING' }
+        // califica → tope). Sin lista y sin paquete no lee nada.
+        if (!(await ventaCalificaParaSello(tx, venueId, orderId, config, venta?._count?.items)))
+          return { otorgado: false, reason: 'NOT_QUALIFYING' }
 
         // 🔴 El tope se cuenta en el día del VENUE, y DENTRO del candado. Cuenta VISITAS (la parte 0 de cada venta y cada llegada
         // con sello, una vez), no sellos: una venta ×2 que cruzó de cartilla es una visita (spec §4.3 regla 9, ruling 8).
@@ -1027,6 +1040,14 @@ export async function reverseStampForOrder(
     where: { venueId, orderId, type: StampEventType.REVERSAL },
   })
   if (yaRevertido > 0) return { reversed: false, stampCardId: otorgado.stampCardId }
+
+  // 🔴 hz:433063d4:D18: en una cuenta con paquete, el sello sólo se va si alguna de sus devoluciones quita lealtad (la misma pregunta que
+  // frena el otorgamiento); una por importe o «Devolver paquete» no. Aquí, y no en cada quien llama: la terminal, el panel, el efecto
+  // encolado y la lealtad tardía pasan todos por esta función. Se llama con la devolución ya confirmada, y una que llegue después trae
+  // su propia reversa. Por la misma pregunta, aquí la diferencia devuelta de un Cambio deja el sello; en una venta sin paquete todavía se
+  // lo lleva: es un error aparte (hz:3a184f5b:D2).
+  if ((await renglonesDePaqueteDeLaCuenta(prisma, orderId)).size > 0 && !(await ventaTieneReembolso(prisma, { venueId, orderId })))
+    return { reversed: false, stampCardId: otorgado.stampCardId }
 
   const cantidad = otorgado.cantidad
   // El dueño de la cartilla del sello original: con él se forma el candado, igual que en `grantStamp`.

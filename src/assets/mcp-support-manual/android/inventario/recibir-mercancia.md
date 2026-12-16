@@ -11,7 +11,7 @@ requiredPermissions:
 featureCode: INVENTORY_TRACKING
 gateKind: FEATURE
 sourceRepo: avoqado-android
-sourceRef: 88ce27e99d5f0cf424487753b5ac3b4572f8590a
+sourceRef: 7fd2597f4b6eaaa178d2e5c1d3c4fad5d8bd41b8
 versionMin: 2.25.76
 keywords:
   - recibir mercancía
@@ -41,19 +41,19 @@ keywords:
 
 1. En *Inventario*, abre *Órdenes de compra* y toca la orden que llegó.
 2. Toca *Recibir mercancía*; sólo sale si la orden ya fue enviada.
-3. En la hoja *Recibir mercancia*, cada artículo trae en *Recibir* lo que falta (*Por recibir*). Cambia el número por lo que de verdad llegó; pon 0 en lo que no llegó.
+3. En la hoja *Recibir mercancia*, cada producto trae en *Recibir* lo que falta (*Por recibir*). Cambia el número por lo que de verdad llegó; pon 0 en lo que no llegó.
 4. Toca *Confirmar recepcion*.
-5. Si sale «¡Stock recibido!», ya quedó; la orden muestra lo recibido y cada artículo suma a *Ya recibidos*.
+5. Si sale «¡Stock recibido!», ya quedó; la orden muestra lo recibido y cada producto suma a *Ya recibidos*.
 
 ## Problemas frecuentes
 
-- Si sale la ventana «¿Son otras?» con «Hace N min ya se registraron…», no se guardó nada: ese artículo ya tuvo esa misma cantidad hace menos de 10 minutos. Si son las mismas, toca *Volver* y pon ese renglón en 0; si llegaron otras, toca *Sí, llegaron otras*.
+- Si sale la ventana «¿Son otras?» con «Hace N min ya se registraron…», no se guardó nada: ese producto ya tuvo esa misma cantidad hace menos de 10 minutos. Si son las mismas, toca *Volver* y pon ese renglón en 0; si llegaron otras, toca *Sí, llegaron otras*.
 - Si sale «No se registró la entrega» con «¿Son otras?», la hoja ya estaba cerrada y no se guardó nada: si son otras, abre *Recibir mercancía* y captúralas de nuevo.
 - Si sale «Alguien más cambió esta orden mientras capturabas: se borró tu captura», no entró nada. Revisa cómo quedó la orden y captura sólo lo que llegó y todavía no aparece.
 - Si sale «No supimos si se guardó la recepción», se perdió la respuesta y la tablet no la repite sola. Revisa *Ya recibidos* y, si no aparece lo que capturaste, vuelve a capturarlo: no se suma dos veces.
 - Si sale «La orden debe estar enviada antes de recibir mercancía», la orden todavía no se envía al proveedor.
 - Si sale «No se pudo completar», lee el motivo: sin permiso para editar el inventario el servidor rechaza la recepción.
-- Si un artículo dice «Recíbelo desde el panel», lo pedido o lo ya recibido lleva decimales (por ejemplo 1.5 kg) y la tablet no lo recibe: su casilla queda apagada. Recíbelo en el panel web, en la misma orden de compra.
+- Si un producto dice «Recíbelo desde el panel», lo pedido o lo ya recibido lleva decimales (por ejemplo 1.5 kg) y la tablet no lo recibe: su casilla queda apagada. Recíbelo en el panel web, en la misma orden de compra.
 - Si ya recibiste de más, no captures otra vez: pide que lo revise una persona del equipo de Avoqado.
 
 ## Sin internet

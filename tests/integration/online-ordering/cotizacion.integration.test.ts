@@ -261,6 +261,33 @@ function espiarTransacciones() {
 
 // ── casos ─────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
 
+describe('hz:433063d4:D18 · el renglón cotizado dice su lugar en el carrito', () => {
+  it('cada renglón cotizado dice su lugar en el carrito, aunque otro salga con problema', async () => {
+    const categoria = await prisma.menuCategory.findFirstOrThrow({ where: { venueId } })
+    const inactivoId = (
+      await prisma.product.create({
+        data: {
+          venueId,
+          categoryId: categoria.id,
+          name: 'Apagado',
+          sku: `S10-Apagado-${RUN}`,
+          price: 5,
+          availableOnline: true,
+          active: false,
+        },
+      })
+    ).id
+    const q = await quoteCart(venueId, [
+      { productId: inactivoId, quantity: 1 },
+      { productId: combo, quantity: 1 },
+    ])
+    expect(q.issues[0].lineIndex).toBe(0)
+    expect(q.lines).toHaveLength(1)
+    expect(q.lines[0].lineIndex).toBe(1)
+    expect(toPublicQuote(q).lines[0].lineIndex).toBe(1)
+  })
+})
+
 describe("S10 · la cotización = el modo estricto, con la regla vigente de la caja (R1''')", () => {
   it('sin sesión: la de hoy (total = subtotal, sin beneficios)', async () => {
     const q = await cotizarConBeneficios(venueId, carrito(combo), { customerId: null, eleccion: { cupon: 'X' } })
@@ -411,7 +438,7 @@ describe('D8 · en qué renglón del carrito cae el premio de producto gratis (c
     expect(await foto(e)).toEqual(antes)
 
     const elegido = await cotizarConBeneficios(venueId, carro, { customerId: e.clientaId, eleccion: { premioId: e.premioId } })
-    expect(premioDe(elegido.aplicados!)).toMatchObject({ nombre: 'Café gratis', lineIndex: 1 })
+    expect(premioDe(elegido.aplicados!)).toMatchObject({ nombre: 'Premio: Café gratis', lineIndex: 1 })
     expect(PESOS(premioDe(elegido.aplicados!)!.monto)).toBe('100.00')
     expect(elegido.oferta?.premio?.lineIndex).toBe(1)
     expect(await foto(e)).toEqual(antes)

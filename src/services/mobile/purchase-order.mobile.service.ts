@@ -194,6 +194,11 @@ const SIN_DESTINO = (n: number) =>
   `${n} renglón(es) de la orden no corresponden a ningún insumo ni producto de esta sucursal. ` +
   `Revisa que los productos o insumos existan antes de crear la orden.`
 
+/** La tablet vieja no enseña ni manda la unidad: «2» pensando en 2 bolsas entraría como 2 kg. Sin unidad, sólo lo que va por pieza.
+ *  Hasta la 2.25.80 la app no pinta este motivo, sólo «Error al crear orden de compra (400)». */
+const SIN_UNIDAD = (nombre: string) =>
+  `"${nombre}" no se lleva por pieza y esta versión de la app no dice la unidad. Actualiza la app o haz la orden en el panel.`
+
 /**
  * El alta de la tablet (hz:99a60f18:D1 + hz:db2bd45c:D1). Guarda con el alta del PANEL: cada renglón apunta al insumo o al producto
  * que se pidió (ya no nace un insumo «sombra» que no subía las existencias del producto), con su costo, su unidad y su IVA de compra.
@@ -243,6 +248,7 @@ export async function createPurchaseOrder(input: CrearOrdenMovil) {
 
     items = input.items.map((item, i) => {
       const s = sugeridos.get(ids[i])!
+      if (!item.unit && s.unidad && s.unidad !== 'UNIT' && s.unidad !== 'PIECE') throw new BadRequestError(SIN_UNIDAD(s.nombre))
       const unidad = item.unit ?? s.unidad!
       // Lo mismo que revisa el panel, pero ANTES de crear un proveedor nuevo: una orden rechazada no deja altas sueltas (r6 #4).
       const motivo =

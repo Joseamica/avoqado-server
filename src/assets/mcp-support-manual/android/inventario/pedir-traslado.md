@@ -42,7 +42,7 @@ La sucursal en la que está la tablet es la que **recibe**: desde el POS se pide
 - Si dice «No tienes otra sucursal accesible», tu usuario no tiene acceso a otra sucursal: pide que te lo den.
 - Si los insumos de la otra sucursal no aparecen, revisa que estén dados de alta ahí y que tengas acceso a su inventario.
 - Si sale «Los insumos vinculados deben usar exactamente la misma unidad base», elige dos insumos con la misma unidad.
-- Si sale «No se puede repetir el mismo insumo dentro del traslado», junta las cantidades en un solo renglón.
+- Si sale un aviso de que el insumo «está repetido», junta las cantidades en un solo renglón.
 - Si sale «No se pudo completar», no la mandes otra vez todavía: regresa a la lista y revisa si ya aparece. Mandarla de nuevo crea una segunda solicitud.
 
 ## Sin internet

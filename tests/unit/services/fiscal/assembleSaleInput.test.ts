@@ -106,4 +106,30 @@ describe('assembleSaleInput', () => {
     expect(conFraccion.items[0]).toMatchObject({ unitPriceCents: 4500, unitPriceDecimal: '44.996747' })
     expect(assembleSaleInput(order, opts).items[0]).not.toHaveProperty('unitPriceDecimal')
   })
+
+  it('hz:433063d4:D18: el renglón de un paquete toma clave y unidad SAT de su foto; sin factura en la foto, o con producto, todo como hoy', () => {
+    const opts = {
+      receptor: { rfc: 'EKU9003173C9', razonSocial: 'X', regimenFiscal: '601', codigoPostal: '42501', usoCfdi: 'G03' },
+      paymentMethod: 'CASH' as const,
+      metodoPago: 'PUE' as const,
+      idempotencyKey: 'k',
+    }
+    const foto = (factura: object) => ({
+      v: 1,
+      creditPackId: 'p',
+      name: '10 clases',
+      items: [{ productId: 'c', quantity: 10, ...factura }],
+    })
+    const conFactura = foto({ satProductKey: '91101504', satUnitKey: 'E48' })
+    const paquete = { ...order.items[0], productName: '10 clases', product: null }
+    const claves = (item: LoadedOrderForCfdi['items'][number]) => {
+      const { satProductKey, satUnitKey } = assembleSaleInput({ ...order, items: [item] }, opts).items[0]
+      return [satProductKey, satUnitKey]
+    }
+    expect(claves({ ...paquete, creditPackSnapshot: conFactura })).toEqual(['91101504', 'E48'])
+    // La foto de la caja del POS no trae la factura; una a medias tampoco sirve: la clave del giro, como siempre.
+    for (const creditPackSnapshot of [null, foto({}), foto({ satProductKey: '91101504', satUnitKey: null }), {}])
+      expect(claves({ ...paquete, creditPackSnapshot })).toEqual([null, null])
+    expect(claves({ ...order.items[0], creditPackSnapshot: conFactura })).toEqual([null, null])
+  })
 })

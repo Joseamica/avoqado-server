@@ -10,6 +10,7 @@ import {
   COBROS_DE_VENTA,
   type EntradaDelTicket,
   cargarTotalesDelTicket,
+  conNombresDelDescuento,
   contarCobrosDeVenta,
   cortesiaEnCeroDe,
   totalDelRenglonEnElTicket,
@@ -322,6 +323,72 @@ describe('ticketTotalsDelSnapshot', () => {
   it('control — sin cobro no hay totales', () => {
     expect(ticketTotalsDelSnapshot({ order: { taxAmount: 16 } })).toBeNull()
     expect(ticketTotalsDelSnapshot(null)).toBeNull()
+  })
+})
+
+// hz:a029cb6b:D28: el comprobante dice el nombre de cada descuento, y nunca uno que no cuadre.
+describe('conNombresDelDescuento', () => {
+  const venta = (discountAmount: number, cortesiaEnCero = 0) =>
+    ticketTotals({
+      payment: cobro(200 - discountAmount),
+      order: orden({ subtotal: 200, discountAmount, cortesiaEnCero }),
+      cobrosDeVenta: 1,
+    })
+
+  it('cada descuento con su nombre; el mismo en dos productos es un renglón', () => {
+    const t = conNombresDelDescuento(venta(115), [
+      { name: 'Martes 2x1', amount: '12.50' },
+      { name: 'Martes 2x1', amount: 7.5 },
+      { name: 'Premio: Bebida + Flan', amount: new Prisma.Decimal(95) },
+    ])
+    expect(t.discounts).toEqual([
+      { name: 'Martes 2x1', amount: 20 },
+      { name: 'Premio: Bebida + Flan', amount: 95 },
+    ])
+    expect({ ...t, discounts: undefined }).toEqual({ ...venta(115), discounts: undefined })
+  })
+
+  it.each([
+    ['falta un centavo', [{ name: 'A', amount: 114.99 }]],
+    ['sin filas (venta vieja)', []],
+    ['una fila sin nombre', [{ name: ' ', amount: 115 }]],
+    ['un nombre de sólo emojis (el papel no lo imprime)', [{ name: '🎉', amount: 115 }]],
+    [
+      'una fila negativa',
+      [
+        { name: 'A', amount: 120 },
+        { name: 'B', amount: -5 },
+      ],
+    ],
+  ])('🔴 %s: sin nombres, los totales de siempre', (_caso, filas) => {
+    expect(conNombresDelDescuento(venta(115), filas)).toEqual(venta(115))
+  })
+
+  it('sin descuento o sin desglose no nombra nada', () => {
+    expect(conNombresDelDescuento(venta(0), [{ name: 'A', amount: 10 }])).toEqual(venta(0))
+    const parte = ticketTotals({ payment: cobro(50), order: orden({ subtotal: 200, discountAmount: 20 }), cobrosDeVenta: 2 })
+    expect(conNombresDelDescuento(parte, [{ name: 'A', amount: 20 }])).toEqual(parte)
+  })
+
+  it('la cortesía en $0 de Mesas sale como «Cortesía», y las apps viejas la reciben sin ella', () => {
+    const t = conNombresDelDescuento(venta(20, 30), [
+      { name: 'Buen Fin', amount: 15 },
+      { name: 'Cortesía', amount: 5 },
+    ])
+    expect(t.discounts).toEqual([
+      { name: 'Buen Fin', amount: 15 },
+      { name: 'Cortesía', amount: 35 },
+    ])
+    expect(totalesSinLaCortesia(t).totales).toMatchObject({
+      discount: 20,
+      discounts: [
+        { name: 'Buen Fin', amount: 15 },
+        { name: 'Cortesía', amount: 5 },
+      ],
+    })
+    const sola = conNombresDelDescuento(venta(0, 30), [])
+    expect(sola.discounts).toEqual([{ name: 'Cortesía', amount: 30 }])
+    expect(totalesSinLaCortesia(sola).totales).not.toHaveProperty('discounts')
   })
 })
 

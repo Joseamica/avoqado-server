@@ -742,7 +742,7 @@ describe('the hybrid bot mirrors the worker (T-F5)', () => {
       ['a', 'b', 'c', 'd'].map(id => ({ ...caso(id, { accion: 'no-se' }), mensaje: '¿Cómo encuentro un producto?' })),
     )
     escribir(dir, 'secuencias.json', [])
-    const library = loadSupportLibrary({ allowDraft: true })
+    const library = loadSupportLibrary()
     const products = library.find(g => g.id === PRODUCTS)!
     const overview = library.find(g => g.id === 'general/overview')!
     const lines = numberedGuide(products.body).lines
@@ -806,7 +806,7 @@ describe('the hybrid bot mirrors the worker (T-F5)', () => {
   it('the judge mini-exam has a third bar: detects missing ≥ 90 % on the «falta-advertencia» pairs; the old two bars keep their pairs', async () => {
     type Par = { id: string; guideId: string; supported: boolean; falta?: string }
     const pares: Par[] = leer('juez.json')
-    const library = loadSupportLibrary({ allowDraft: true })
+    const library = loadSupportLibrary()
     const lineOf = (p: Par) => numberedGuide(library.find(g => g.id === p.guideId)!.body).lines.indexOf(p.falta!) + 1
     const verdict = (p: Par, catches = true) =>
       reply(
