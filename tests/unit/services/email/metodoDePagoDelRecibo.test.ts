@@ -23,6 +23,12 @@ describe('método de pago del recibo por correo', () => {
     expect(metodoDePagoDelRecibo('ALGO_NUEVO')).toBe('Otro método')
   })
 
+  it('🔴 hz:86fd7984:D1: un cobro OTHER con nombre sale con su nombre; sin nombre, «Otro método»', () => {
+    expect(metodoDePagoDelRecibo('OTHER', 'Tarjeta de regalo')).toBe('Tarjeta de regalo')
+    expect(metodoDePagoDelRecibo('OTHER', undefined)).toBe('Otro método')
+    expect(metodoDePagoDelRecibo('CASH', 'Efectivo · máquina')).toBe('Efectivo')
+  })
+
   it('regresión: los de siempre', () => {
     expect(metodoDePagoDelRecibo('CASH')).toBe('Efectivo')
     expect(metodoDePagoDelRecibo(undefined)).toBe('N/A')

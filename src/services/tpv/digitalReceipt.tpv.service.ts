@@ -5,6 +5,7 @@ import { contarCobrosDeVenta, cortesiaEnCeroDe, ticketTotals, totalDelRenglonEnE
 import { copiaGuardada, type LineasDelTicket } from '../shared/lineasDelTicket'
 import { reciboCanonicoDelPago } from '../shared/reciboCanonico'
 import { redondeoDelRecibo } from '../shared/redondeoDeEfectivo'
+import { nombreEnElRecibo } from '../shared/nombreDelPago'
 
 /**
  * Interface for digital receipt data snapshot
@@ -16,6 +17,8 @@ interface ReceiptDataSnapshot {
     amount: number
     tipAmount: number
     method: string
+    /** Nombre de la forma de pago cuando `method` es `OTHER` («Tarjeta de regalo»); ausente si no. Mismo contrato que el DASHBOARD. */
+    tenderLabel?: string
     status: string
     splitType: string
     cardBrand?: string
@@ -227,6 +230,7 @@ export async function generateDigitalReceipt(paymentId: string): Promise<Digital
           amount: Number(paymentData.amount),
           tipAmount: Number(paymentData.tipAmount),
           method: paymentData.method,
+          ...nombreEnElRecibo(paymentData),
           status: paymentData.status,
           splitType: paymentData.splitType,
           cardBrand: paymentData.cardBrand || undefined,

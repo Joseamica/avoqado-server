@@ -54,6 +54,7 @@ jest.mock('@/services/organization-dashboard/organizationDashboard.service', () 
 }))
 
 import organizationConfigRouter from '@/routes/dashboard/organizationConfig.routes'
+import { logAction } from '@/services/dashboard/activity-log.service'
 
 const ORG_ID = 'org-test-123'
 const VENUE_A = 'venue-aaa'
@@ -300,9 +301,54 @@ describe('Equipo de la organización — la respuesta no puede mentir', () => {
         { id: VENUE_B, name: 'Sucursal Norte' },
       ] as any)
       prismaMock.staffVenue.findFirst.mockResolvedValue(null) // sin conflicto de PIN
+      prismaMock.staffVenue.findMany.mockResolvedValue([])
+      ;(logAction as jest.Mock).mockClear()
     })
 
     const url = () => `/dashboard/organizations/${ORG_ID}/team/${STAFF_ID}/pin`
+
+    it('🔴 hz:30834177:D1 · la bitácora lleva una fila POR SUCURSAL tocada, con su venueId (la de cada tienda filtra por venueId)', async () => {
+      prismaMock.staffVenue.updateMany.mockResolvedValue({ count: 2 } as any)
+      prismaMock.staffVenue.findMany.mockResolvedValue([
+        { venueId: VENUE_A, staff: { firstName: 'Persona', lastName: 'Prueba' } },
+        { venueId: VENUE_B, staff: { firstName: 'Persona', lastName: 'Prueba' } },
+      ] as any)
+
+      const res = await request(server)
+        .patch(url())
+        .set(...header)
+        .send({ pin: '4321' })
+
+      expect(res.status).toBe(200)
+      const filas = (logAction as jest.Mock).mock.calls.map(([a]: any) => a)
+      expect(filas.map((f: any) => f.venueId).sort()).toEqual([VENUE_A, VENUE_B])
+      for (const f of filas) {
+        expect(f).toMatchObject({ action: 'PIN_UPDATED', entity: 'Staff', entityId: STAFF_ID, organizationId: ORG_ID, staffId: 'user-1' })
+        expect(f.data).toEqual({ orgId: ORG_ID, venuesUpdated: 2, nombre: 'Persona Prueba' })
+        expect(JSON.stringify(f.data)).not.toContain('4321')
+      }
+    })
+
+    it('hz:30834177:D1 · CERO sucursales: una sola fila de la organización (sin sucursal), como antes', async () => {
+      prismaMock.staffVenue.updateMany.mockResolvedValue({ count: 0 } as any)
+
+      await request(server)
+        .patch(url())
+        .set(...header)
+        .send({ pin: '4321' })
+
+      expect(prismaMock.staffVenue.findMany).not.toHaveBeenCalledWith(
+        expect.objectContaining({ where: expect.objectContaining({ pin: '4321' }) }),
+      )
+      const filas = (logAction as jest.Mock).mock.calls.map(([a]: any) => a)
+      expect(filas).toHaveLength(1)
+      expect(filas[0]).toMatchObject({
+        venueId: null,
+        organizationId: ORG_ID,
+        action: 'PIN_UPDATED',
+        data: { orgId: ORG_ID, venuesUpdated: 0 },
+      })
+    })
 
     it('🔴 hz:c2c36bfb:D2 · PIN repetido: el aviso dice el NOMBRE de la sucursal, nunca su clave interna', async () => {
       prismaMock.staffVenue.findFirst.mockResolvedValueOnce({ venueId: VENUE_B } as any)
