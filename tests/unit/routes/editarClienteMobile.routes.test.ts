@@ -153,6 +153,7 @@ describe('Teléfono o correo ya registrados salen con código estable', () => {
     ;(prisma.customer.findFirst as jest.Mock)
       .mockResolvedValueOnce({ id: CLIENTE, venueId: VENUE, phone: null, email: null })
       .mockResolvedValueOnce(null)
+    ;(prisma.$queryRaw as jest.Mock).mockResolvedValueOnce([]) // ni en otro formato
     ;(prisma.customer.update as jest.Mock).mockRejectedValueOnce(
       new Prisma.PrismaClientKnownRequestError('Unique constraint failed', {
         code: 'P2002',
