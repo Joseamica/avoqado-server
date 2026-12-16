@@ -58,6 +58,42 @@ const LLAVES_DE_D1 = [
 ] as const
 
 /**
+ * hz:5e629f81:D4 (CEDIS fase 2, Codex r3): surtir en presentación, con área, precio de surtido y ubicación, nace sólo en el MCP libre. El
+ * nombre del insumo sí dice su presentación y su área («Huevo · caja · Cocina»): sin eso dos renglones del mismo insumo se ven iguales.
+ */
+const LLAVES_DEL_SURTIDO = new Set([
+  'presentationName',
+  'presentationFactor',
+  'presentationQuantityRequested',
+  'presentationQuantityDispatched',
+  'presentationQuantityReceived',
+  'presentationQuantityPending',
+  'quantityPending',
+  'unitPrice',
+  'amount',
+  'totalAmount',
+  'destinationArea',
+  'rawMaterialName',
+  'storageLocation',
+  // La vista previa de la recepción.
+  'expectedVersion',
+  'insumo',
+  'faltaPorRecibir',
+  'equivale',
+])
+const HERRAMIENTAS_DE_TRASLADOS = [
+  'list_inter_venue_transfers',
+  'inter_venue_transfer_detail',
+  'create_inter_venue_transfer',
+  'approve_inter_venue_transfer',
+  'reject_inter_venue_transfer',
+  'cancel_inter_venue_transfer',
+  'dispatch_inter_venue_transfer',
+  'receive_inter_venue_transfer',
+  'resolve_inter_venue_transfer_variance',
+]
+
+/**
  * Igual que `OMITTED_OUTPUT`, pero a CUALQUIER profundidad (la llave nueva vive dentro de cada sesión, no en el primer nivel). Sólo para
  * llaves que nacieron después de la revisión de ESA herramienta.
  */
@@ -65,6 +101,10 @@ const OMITTED_OUTPUT_DEEP: Record<string, ReadonlySet<string>> = {
   // Varias cajas (Task 11): la caja de cada gaveta nace sólo en el MCP libre.
   get_cash_drawer_status: new Set(['cajaId', 'cajaNombre', ...LLAVES_DE_D1]),
   list_cash_drawer_sessions: new Set(['cajaId', 'cajaNombre', ...LLAVES_DE_D1]),
+  ...Object.fromEntries(HERRAMIENTAS_DE_TRASLADOS.map(tool => [tool, LLAVES_DEL_SURTIDO])),
+  raw_material_presentations: new Set(['precioDeSurtido']),
+  set_raw_material_presentations: new Set(['precioDeSurtido']),
+  update_raw_material: new Set(['storageLocation']),
 }
 
 const UPSELL = / ?El dueño puede subir de plan en el dashboard \(Configuración → Plan\)\./g
