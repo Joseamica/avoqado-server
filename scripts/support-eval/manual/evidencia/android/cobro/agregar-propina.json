@@ -1,7 +1,7 @@
 {
   "pagina": "android/cobro/agregar-propina",
   "sourceRepo": "avoqado-android",
-  "sourceRef": "efd26bcddf369b7a65df650e9ec4570f1e0a9c18",
+  "sourceRef": "159d7df2e341d1ba7269d42ab4541283b933c2c7",
   "version": "2.25.80 (rama fix/hza029cb6b-d27-propina-sin-aviso, sin publicar; hz:a029cb6b:D27)",
   "pasos": [
     {
@@ -19,7 +19,7 @@
     {
       "paso": 1,
       "archivo": "app/src/main/java/com/avoqado/pos/pos/presentation/checkout/CheckoutScreen.kt",
-      "linea": 3683,
+      "linea": 3682,
       "cita": "text = \"Ver carrito\","
     },
     {
@@ -49,7 +49,7 @@
     {
       "paso": 2,
       "archivo": "app/src/main/java/com/avoqado/pos/pos/presentation/checkout/CheckoutScreen.kt",
-      "linea": 2664,
+      "linea": 2663,
       "cita": "onSkip = { resolveUpsell(accept = false) },"
     },
     {
@@ -318,7 +318,7 @@
     "filasCreadas": [
       "Payment cmwmn6v1w0161wayd36tidzen — el mismo cobro (propina $5.00)"
     ],
-    "nota": "Mismo cobro de cobrar-en-efectivo: *Omitir* en la experiencia → *Propina* con 10 %, 15 %, 20 % y su monto → *Otra cantidad* (viene en %, con «% → $») → cambiar a $ y teclear 5, 00 = «$ 5.00» → *Continuar ($55.00)* → el cobro trae la propina (Desglose: Propina $5.00, Total $55.00) → efectivo."
+    "nota": "Mismo cobro de cobrar-en-efectivo: *Omitir* en la experiencia → *Propina* con 10 %, 15 %, 20 % y su monto → *Otra cantidad* (viene en %, con «% → $») → cambiar a $ y teclear 5, 00 = «$ 5.00» → *Continuar ($55.00)* → el cobro trae la propina (Desglose: Propina $5.00, Total $55.00) → efectivo. · 15-dic-2026 (hz:a029cb6b:D27, CPAD): $100 + 10 % de propina → *Ya pagó de otra forma* → una forma sin propina → aviso «Esta forma de pago no lleva propina», *Elegir otra forma* conserva la propina y *Registrar $100.00 sin propina* deja un solo pago de $100. Fotos y detalle en el workspace: docs/audit/2026-12-15-propina-sin-aviso/full-testing/report.md"
   },
   "codex": {
     "lote": 2,

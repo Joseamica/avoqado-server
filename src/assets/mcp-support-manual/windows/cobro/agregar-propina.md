@@ -8,7 +8,7 @@ requiredPermissions:
   - payments:create
 money: true
 sourceRepo: avoqado-android
-sourceRef: efd26bcddf369b7a65df650e9ec4570f1e0a9c18
+sourceRef: 159d7df2e341d1ba7269d42ab4541283b933c2c7
 deviceTested: 2026-12-15
 keywords:
   - propina
