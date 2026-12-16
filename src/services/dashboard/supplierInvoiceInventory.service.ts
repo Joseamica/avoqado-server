@@ -5,6 +5,7 @@ import { Decimal } from '@prisma/client/runtime/library'
 import prisma from '../../utils/prismaClient'
 import { BadRequestError, ConflictError, NotFoundError } from '../../errors/AppError'
 import { areUnitsCompatible, convertUnit } from '../../utils/unitConversion'
+import { fitsInventory } from '../../utils/productPresentations'
 import { applyItemReceiveStatusInTx, apartarFolio } from './purchaseOrder.service'
 import { costosDeLaEntrada } from './fifoBatch.service'
 import { recalcularRecetasDeInsumosSinEsperar } from './costRecalculationTrigger.service'
@@ -14,10 +15,13 @@ import { createSupplierInTx } from './supplier.service'
 import { mismoNombre } from '../../utils/mismoNombre'
 import { withDeadlockRetry } from '../../utils/serializableRetry'
 import { COSTO_POR_UNIDAD_MAXIMO, DECIMALES_DEL_COSTO_POR_UNIDAD } from '../inventory/decimalesDelCosto'
-import { interruptorDeLotes } from '../inventory/importeDelLote'
+import { modoDeLotesEnTx } from '../inventory/modoDeLotes'
 
 const MAX_LINES = 200
 const receiveStatuses: PurchaseOrderStatus[] = [PurchaseOrderStatus.APPROVED, PurchaseOrderStatus.CONFIRMED, PurchaseOrderStatus.SHIPPED]
+
+const ordenModificada = () =>
+  new ConflictError('La orden fue modificada o ya tiene una recepción parcial. Revisa y recibe desde la orden para conservar su historial.')
 
 async function buildReview(db: Prisma.TransactionClient, venueId: string, invoiceId: string, includeIeps = false) {
   const invoice = await db.purchaseOrderInvoice.findFirst({
@@ -130,6 +134,13 @@ async function buildReview(db: Prisma.TransactionClient, venueId: string, invoic
     const presentation = line.presentationName
       ? presentations.find(p => p.rawMaterialId === line.rawMaterialId && p.name === line.presentationName)
       : null
+    if (line.presentationName && !orderItem && !presentation) {
+      // Preparada y sin su renglón: la orden se corrigió. Esa factura ya no se identifica; se recibe desde la orden.
+      if (invoice.purchaseOrder) throw ordenModificada()
+      throw new BadRequestError(
+        `La presentación "${line.presentationName}" de "${target.name}" ya no existe. Vuelve a identificar el renglón.`,
+      )
+    }
     const factor = orderItem?.presentationFactor ?? presentation?.factorToBase ?? null
     if (line.presentationName && (!factor || !factor.isFinite() || factor.lte(0)))
       throw new BadRequestError(`Configura la presentación "${line.presentationName}" de "${target.name}" antes de recibir.`)
@@ -155,6 +166,10 @@ async function buildReview(db: Prisma.TransactionClient, venueId: string, invoic
     // (`costAmount`), nunca la cantidad redondeada por el precio: 1,000.4 g a $1 el gramo quedan 1.000 kg por $1,000.40. Con
     // presentación no: lo recibido se vuelve a dividir entre el factor y contaría otras cajas (Codex r1 #3).
     const convertida = factor ? quantity.mul(factor) : convertUnit(quantity, unit, baseUnit)
+    if (factor && !fitsInventory(quantity, factor))
+      throw new BadRequestError(
+        `Con la presentación "${line.presentationName}", la cantidad de "${target.name}" da más de 3 decimales. Identifica el renglón con otra o ajusta su equivalencia en el insumo.`,
+      )
     const baseQuantity = convertida.isFinite() && !factor ? convertida.toDecimalPlaces(3) : convertida
     if (!baseQuantity.isFinite() || baseQuantity.lte(0) || baseQuantity.decimalPlaces() > 3 || baseQuantity.gt('999999999.999'))
       throw new BadRequestError(
@@ -216,9 +231,7 @@ async function buildReview(db: Prisma.TransactionClient, venueId: string, invoic
         !orderItem.total.eq(costAmount) ||
         orderItem.presentationName !== line.presentationName)
     ) {
-      throw new ConflictError(
-        'La orden fue modificada o ya tiene una recepción parcial. Revisa y recibe desde la orden para conservar su historial.',
-      )
+      throw ordenModificada()
     }
     sumAmount += line.importeCents
     sumDiscount += line.descuentoCents
@@ -303,12 +316,12 @@ export async function confirmSupplierInvoiceInventory(
 ) {
   // Repite sola la transacción si choca en un bloqueo mutuo con una venta (40P01, hz:a66e7173:D1). La bitácora de cada renglón
   // nace en cada intento y sale en su retorno: sólo la del intento que se confirmó entero (Codex D14 r6).
-  // Lotes con importe (hz:77bc0e80:D41): UNA lectura del interruptor para toda la factura, la misma para cada renglón.
-  const { prendido: lotesConImporte } = interruptorDeLotes()
   const { createdSupplier, asientos, insumos, ...result } = await withDeadlockRetry(
     async tx => {
       const asientos: LogActionParams[] = []
       const insumos = new Set<string>()
+      // Lotes con importe (hz:77bc0e80:D41): UNA lectura del modo para toda la factura, la misma para cada renglón.
+      const { prendido: lotesConImporte } = await modoDeLotesEnTx(tx)
       await tx.$queryRaw(Prisma.sql`SELECT id FROM "PurchaseOrderInvoice" WHERE id = ${invoiceId} AND "venueId" = ${venueId} FOR UPDATE`)
       const review = await buildReview(tx, venueId, invoiceId, includeIeps)
       if (review.confirmationToken !== confirmationToken)

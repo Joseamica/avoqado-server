@@ -13,6 +13,11 @@ import {
 import { MASTER_ADMIN_PRINCIPAL_ID } from '@/lib/authPrincipals'
 
 // Stripe is mocked module-wide; resolve subs/prices deterministically.
+// Planes libres (B4): sin obligaciones locales (el guardia 409 PLAN_LOCAL_VIGENTE se prueba en planLocalVigente.test.ts).
+jest.mock('@/services/planesLibres/planQueManda', () => ({
+  ...jest.requireActual('@/services/planesLibres/planQueManda'),
+  exigirSinObligacionLocal: jest.fn(async () => undefined),
+}))
 jest.mock('stripe')
 
 describe('monthlyMrrFromPrice', () => {
@@ -363,6 +368,8 @@ describe('audited venue plan mutations', () => {
         create: jest.fn().mockResolvedValue({ id: 'vf1' }),
       },
       activityLog: { create: jest.fn().mockResolvedValue({ id: 'audit-1' }) },
+      // C10: desactivar pregunta, con la misma transacción, si hay un contrato local vivo (aquí no).
+      contratoLocal: { findFirst: jest.fn().mockResolvedValue(null) },
     }
   }
 

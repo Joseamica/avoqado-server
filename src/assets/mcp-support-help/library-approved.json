@@ -1,8 +1,8 @@
 {
   "version": 1,
   "approvedBy": "Claude (regla del founder, 30-nov)",
-  "approvedAt": "2026-12-15T23:10:34.944Z",
-  "approvedHash": "2deafb5295281b532a9889d36f8b7208dd626503039e0f34aa0959650b8cb52c",
+  "approvedAt": "2026-12-16T00:13:25.513Z",
+  "approvedHash": "c3d394846ec28938cebeed951206e8267c235051ad8b3687ece23776f3736ea5",
   "retired": {
     "android/cobro/caja-cerrada-al-cobrar": "Promete «Abrir caja» al cobrar y la caja «Ninguna», apagadas (VERSION_MINIMA_VARIAS_CAJAS en null). Quitar este renglón al prenderlas (hz:nube0000:nadb8e1e).",
     "dashboard/terminales/elegir-caja-de-un-aparato": "Promete «Abrir caja» al cobrar y la caja «Ninguna», apagadas (VERSION_MINIMA_VARIAS_CAJAS en null). Quitar este renglón al prenderlas (hz:nube0000:nadb8e1e)."
@@ -13,7 +13,7 @@
       "requiredPermissions": []
     },
     "android/ayuda/ajustes-de-este-aparato": {
-      "sha256": "d982057b6d02e5b4f674da94459b18f755378838fa9671d57849ee1e20f10f24",
+      "sha256": "e0a5fb35e3d8aa1d00a47fd24fa2b13d9af630c511b2571afa3c86d860cb5bff",
       "requiredPermissions": []
     },
     "android/ayuda/cambiar-modo-del-aparato": {
@@ -395,7 +395,7 @@
       "requiredPermissions": []
     },
     "android/reembolsos/hacer-cambio": {
-      "sha256": "966ceb48147856b92d07e6ea55401da515c1cd8c49966cb6e26f2cecb25bc92a",
+      "sha256": "b280133e2c2d941ad8253534ac2bbc32b50e5b8b520632c9984ab02f7c8a84c4",
       "requiredPermissions": [
         "payments:refund"
       ]
@@ -1982,7 +1982,7 @@
       "requiredPermissions": []
     },
     "windows/reembolsos/hacer-cambio": {
-      "sha256": "a7b0c2fe144076ec7798bf2a57c58f08569a801bcda486412ac78fbc5cf29d52",
+      "sha256": "c2c6daf3f43997c9d2a69a171ac660360027b32b2e8afabba12017f8fea89654",
       "requiredPermissions": [
         "payments:refund"
       ]

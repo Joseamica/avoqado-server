@@ -595,6 +595,37 @@ export async function bloquearCobroParaReembolso(
   }
 }
 
+/**
+ * hz:3a184f5b:D4: lo que le queda por devolver a un cobro, con la MISMA cuenta que `bloquearCobroParaReembolso` (venta + propina,
+ * menos lo devuelto y lo apartado para la tarjeta) pero SIN candado: es para las vistas previas, que sólo leen. La decisión que
+ * escribe sigue siendo la del candado. `null` si el cobro no es del negocio o no tiene orden. Las devoluciones se buscan igual que en
+ * la confirmación, en cualquier orden del negocio (Codex r3 #1: filtrarlas por la orden del cobro dejaba fuera las de un Cambio, que
+ * viven en otra orden, y la vista previa anunciaba de más). Cuesta lo mismo que la confirmación.
+ */
+export async function centavosQueLeQuedanAlCobro(
+  db: Prisma.TransactionClient,
+  i: { venueId: string; paymentId: string },
+): Promise<number | null> {
+  const original = await db.payment.findFirst({
+    where: { id: i.paymentId, venueId: i.venueId },
+    select: { amount: true, tipAmount: true, processorData: true, processorId: true, orderId: true },
+  })
+  // Sin orden la confirmación lo rechaza (`bloquearCobroParaReembolso`): aquí no hay saldo que anunciar.
+  if (!original?.orderId) return null
+  const filas = await db.$queryRaw<RefundPaymentRow[]>(Prisma.sql`
+    SELECT id, amount, "tipAmount", "processorData", "createdAt", status
+    FROM "Payment"
+    WHERE "venueId" = ${i.venueId}
+      AND type = CAST(${PaymentType.REFUND} AS "PaymentType")
+      AND "processorData"->>'originalPaymentId' = ${i.paymentId}
+  `)
+  const apartado = original.processorId
+    ? await centavosApartadosPorDevolucionesATarjeta(db, { venueId: i.venueId, paymentIntentId: original.processorId })
+    : 0
+  const total = toCents(original.amount) + toCents(original.tipAmount)
+  return Math.max(0, total - centavosYaDevueltos({ processorData: original.processorData, filas }) - apartado)
+}
+
 /** Estados de una devolución a la tarjeta que todavía pueden no tener renglón REFUND (espejo de `refund.service.ts`). */
 const DEVOLUCION_A_TARJETA_SIN_RENGLON = ['REQUESTED', 'SENDING', 'PENDING', 'SUCCEEDED'] as const
 

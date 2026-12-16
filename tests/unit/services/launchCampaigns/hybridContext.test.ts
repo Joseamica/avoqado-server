@@ -16,7 +16,7 @@ describe('hybrid browser recovery and onboarding boundary', () => {
     await expect(assertHybridOnboardingPurchase('org', 'previously-completed')).rejects.toThrow()
   })
   it('keeps manual and complimentary access outside bundle slots', async () => {
-    jest.mocked(inventarioDeObligaciones).mockResolvedValue({ vivas: [], detalle: {}, conCambiosProgramados: [] })
+    jest.mocked(inventarioDeObligaciones).mockResolvedValue({ vivas: [], detalle: {}, conCambiosProgramados: [], clientes: [] })
     prismaMock.venueFeature.findMany.mockResolvedValue([{ feature: { code: 'CFDI' } }] as any)
     prismaMock.capabilityGrant.groupBy.mockResolvedValue([{ featureCode: 'LOYALTY_PROGRAM' }] as any)
     const result = await getHybridReplacementOptions('venue')
