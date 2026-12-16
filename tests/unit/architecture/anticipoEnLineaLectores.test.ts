@@ -282,6 +282,7 @@ const LECTORES: Record<string, Decision> = {
   'services/tpv/payment.tpv.service.ts': 'IGUAL: saldo de la cuenta e historial paginado',
   'services/tpv/paymentEffects.service.ts': 'IGUAL: comisiona y premia; su reverso lo revierte',
   'services/tpv/registroRepetido.ts': 'IGUAL: sólo devoluciones con tarjeta; el reverso del anticipo es OTHER',
+  'services/tpv/table.tpv.service.ts': 'IGUAL: lo que falta de cada cuenta en el plano; mismos números que «Ver cuenta»',
 }
 
 function archivosTs(dir: string): string[] {

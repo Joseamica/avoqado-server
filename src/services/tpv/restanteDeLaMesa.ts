@@ -1,4 +1,4 @@
-import { Prisma } from '@prisma/client'
+import { Prisma, TransactionStatus } from '@prisma/client'
 import { saldoPorCobrar, type CompletedPaymentForBalance } from '../shared/orderBalance'
 
 /**
@@ -27,6 +27,9 @@ export type PagoParaElRestante = CompletedPaymentForBalance & {
   status: string | null
   thirdPartyCashAmount?: Prisma.Decimal | number | string | null
 }
+
+/** Los únicos estados que mueven [restanteDeLaMesa] y la tarjeta de la cuenta: cobrado y en curso. Para no leer los demás. */
+export const ESTADOS_DE_PAGO_DEL_RESTANTE: TransactionStatus[] = ['COMPLETED', 'PENDING', 'PROCESSING']
 
 type CuentaParaElRestante = Parameters<typeof saldoPorCobrar>[0] & {
   total: Prisma.Decimal | number | string | null | undefined
