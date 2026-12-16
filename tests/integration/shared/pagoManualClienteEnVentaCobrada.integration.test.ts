@@ -506,7 +506,7 @@ describe('🔴 R6-2: una sola sucursal por operación — la de la URL (Codex re
     const antes = { a: await foto(orderId, nuevo), b: await fotoDeB() }
     const conCliente = await pagoManual(adminSinCobrar, 'ADMIN', pagoDe20(orderId, nuevo), { url: venueB!, token: venueId! })
     // El servicio opera en B: el cliente de A no es de B ⇒ 400, antes de abrir la transacción.
-    expect(conCliente).toMatchObject({ status: 400, mensaje: 'El cliente seleccionado no pertenece a este venue' })
+    expect(conCliente).toMatchObject({ status: 400, mensaje: 'El cliente seleccionado no pertenece a esta sucursal' })
     const sinCliente = await pagoManual(adminSinCobrar, 'ADMIN', pagoDe20(orderId), { url: venueB!, token: venueId! })
     // Sin cliente: la venta de A no existe en B ⇒ 404 y la transacción entera se revierte (también el turno de B).
     expect(sinCliente).toMatchObject({ status: 404, mensaje: 'Orden no encontrada' })

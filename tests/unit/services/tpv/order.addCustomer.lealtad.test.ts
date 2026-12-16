@@ -557,8 +557,8 @@ describe('TPV createAndAddCustomerToOrder', () => {
   })
 
   it.each([
-    ['correo', ['venueId', 'email'], 'Ya existe un cliente con ese email en este venue'],
-    ['teléfono', ['venueId', 'phone'], 'Ya existe un cliente con ese teléfono en este venue'],
+    ['correo', ['venueId', 'email'], 'Ya existe un cliente con ese email en esta sucursal'],
+    ['teléfono', ['venueId', 'phone'], 'Ya existe un cliente con ese teléfono en esta sucursal'],
   ])('regresión R3-3: un P2002 por %s duplicado (carrera) sigue siendo su 400 específico, sin reintentar', async (_c, target, mensaje) => {
     prismaMock.$transaction.mockRejectedValueOnce(choque(target))
     await expect(createAndAddCustomerToOrder(VENUE, 'order-1', { firstName: 'Dany' }, 'staff-1', CON_PERMISO)).rejects.toThrow(mensaje)
@@ -577,7 +577,7 @@ describe('TPV createAndAddCustomerToOrder', () => {
   it('regresión: teléfono repetido ⇒ 400, sin alta ni lealtad', async () => {
     prismaMock.customer.findUnique.mockResolvedValue({ id: 'ya-existe' } as any)
     await expect(createAndAddCustomerToOrder(VENUE, 'order-1', { phone: '5543453965' }, 'staff-1', CON_PERMISO)).rejects.toThrow(
-      'Ya existe un cliente con ese teléfono en este venue',
+      'Ya existe un cliente con ese teléfono en esta sucursal',
     )
     expect(prismaMock.customer.create).not.toHaveBeenCalled()
     expect(mockReabrir).not.toHaveBeenCalled()

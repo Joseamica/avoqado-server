@@ -92,7 +92,7 @@ describe('ligar un extra a un platillo (ADVANCED_REPORTS): «Pro» fijo', () => 
       mockVersion.mockResolvedValue(v)
       const err = await ponerLiga()
       expect(err.code).toBe('MODIFIER_LINK_REQUIRES_PREMIUM')
-      expect(err.message).toBe('Ligar un extra a un platillo del menú es parte del plan Pro. Sube a Pro para usarlo.')
+      expect(err.message).toBe('Ligar un extra a un producto del menú es parte del plan Pro. Sube a Pro para usarlo.')
     }
   })
 
@@ -102,7 +102,7 @@ describe('ligar un extra a un platillo (ADVANCED_REPORTS): «Pro» fijo', () => 
     const err = await ponerLiga()
     expect(err.statusCode).toBe(403)
     expect(err.code).toBe('MODIFIER_LINK_REQUIRES_PREMIUM')
-    expect(err.message).toBe('Ligar un extra a un platillo del menú es parte del plan Básico. Sube a Básico para usarlo.')
+    expect(err.message).toBe('Ligar un extra a un producto del menú es parte del plan Básico. Sube a Básico para usarlo.')
   })
 
   it('con BASICO_2 OCULTO, nombra el siguiente EN_VENTA que la trae', async () => {
@@ -127,7 +127,7 @@ describe('Codex código r1 #10: con una v2 donde ningún plan en venta trae la f
     const err = await ponerLiga()
     expect(err.statusCode).toBe(403)
     expect(err.code).toBe('MODIFIER_LINK_REQUIRES_PREMIUM')
-    expect(err.message).toBe('Ligar un extra a un platillo del menú ya no se incluye en los planes.')
+    expect(err.message).toBe('Ligar un extra a un producto del menú ya no se incluye en los planes.')
   })
 
   it('🔴 que la liga descuente (INVENTORY_TRACKING): «ya no se incluye en los planes», sin «sube a»; el código no cambia', async () => {
@@ -137,7 +137,7 @@ describe('Codex código r1 #10: con una v2 donde ningún plan en venta trae la f
     expect(err.statusCode).toBe(403)
     expect(err.code).toBe('MODIFIER_LINK_DEDUCT_REQUIRES_PREMIUM')
     expect(err.message).toBe(
-      '«Papas a la francesa» lleva inventario: que un extra lo descuente ya no se incluye en los planes. Liga un platillo sin inventario (sólo cuenta en el reporte).',
+      '«Papas a la francesa» lleva inventario: que un extra lo descuente ya no se incluye en los planes. Liga un producto sin inventario (sólo cuenta en el reporte).',
     )
   })
 })
@@ -149,7 +149,7 @@ describe('que la liga DESCUENTE inventario (INVENTORY_TRACKING): «Premium» fij
     const err = await altaConInventario()
     expect(err.code).toBe('MODIFIER_LINK_DEDUCT_REQUIRES_PREMIUM')
     expect(err.message).toBe(
-      '«Papas a la francesa» lleva inventario: que un extra lo descuente es del plan Premium. Liga un platillo sin inventario (sólo cuenta en el reporte) o sube a Premium.',
+      '«Papas a la francesa» lleva inventario: que un extra lo descuente es del plan Premium. Liga un producto sin inventario (sólo cuenta en el reporte) o sube a Premium.',
     )
   })
 

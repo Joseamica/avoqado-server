@@ -6,7 +6,7 @@ import { existingId } from '../common/existingId.schema'
 // ==========================================
 
 export const sessionParamsSchema = z.object({
-  venueId: z.string().cuid('Venue ID inválido'),
+  venueId: z.string().cuid('El ID de la sucursal no es válido'),
   sessionId: z.string().cuid('Session ID inválido'),
 })
 
@@ -48,7 +48,7 @@ export const listClassSessionsQuerySchema = z.object({
 })
 
 export const attendeeParamsSchema = z.object({
-  venueId: z.string().cuid('Venue ID inválido'),
+  venueId: z.string().cuid('El ID de la sucursal no es válido'),
   sessionId: z.string().cuid('Session ID inválido'),
   reservationId: z.string().cuid('Reservation ID inválido'),
 })

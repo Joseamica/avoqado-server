@@ -70,7 +70,7 @@ export function transaccionConPresupuesto<T>(
 /** El 409 de un candado que retiene OTRA operación (filas de `Organization` y `Venue`, la clase): el código por defecto. */
 export const OPERACION_EN_CURSO = {
   codigo: 'OPERACION_EN_CURSO',
-  mensaje: 'Otra operación está cambiando esta sede o su organización; intenta de nuevo en un momento',
+  mensaje: 'Otra operación está cambiando esta sede o su negocio; intenta de nuevo en un momento',
 } as const
 
 /** ¿Venció una espera de candado (`lock_timeout`, 55P03)? También la usan los candados de planes libres (F1). */

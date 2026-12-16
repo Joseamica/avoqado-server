@@ -508,7 +508,7 @@ describe('Dashboard Auth Controller', () => {
         path: '/',
       })
       expect(res.status).toHaveBeenCalledWith(200)
-      expect(res.json).toHaveBeenCalledWith({ success: true, message: 'Contexto de venue actualizado correctamente.' })
+      expect(res.json).toHaveBeenCalledWith({ success: true, message: 'Contexto de sucursal actualizado correctamente.' })
       expect(next).not.toHaveBeenCalled()
     })
 

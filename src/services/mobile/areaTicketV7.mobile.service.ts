@@ -252,8 +252,8 @@ function assertDeliveryMethodAllowed(verificationMode: AreaTicketDeliveryVerific
     409,
     'AREA_TICKET_DELIVERY_METHOD_NOT_ALLOWED',
     method === AreaTicketFulfillmentMethod.RECEIPT_SCAN
-      ? 'Este local no permite confirmar entregas escaneando el comprobante.'
-      : 'Este local no permite confirmar entregas con el vale de papel.',
+      ? 'Esta sucursal no permite confirmar entregas escaneando el comprobante.'
+      : 'Esta sucursal no permite confirmar entregas con el vale de papel.',
   )
 }
 
@@ -511,7 +511,7 @@ export async function resolveTerminal(venueId: string, deviceUid: string | null 
     },
   })
   if (!terminal) {
-    throw new ConflictError('Este dispositivo todavía no está registrado en el local. Vuelve a iniciar sesión.', 'DEVICE_NOT_REGISTERED')
+    throw new ConflictError('Este dispositivo todavía no está registrado en la sucursal. Vuelve a iniciar sesión.', 'DEVICE_NOT_REGISTERED')
   }
   return terminal
 }
@@ -523,7 +523,7 @@ async function getSettingsRecord(venueId: string, client: DbClient = prisma) {
 export async function assertAreaTicketsEnabled(venueId: string, client: DbClient = prisma) {
   const [entitled, settings] = await Promise.all([venueHasFeatureAccess(venueId, 'AREA_TICKETS'), getSettingsRecord(venueId, client)])
   if (!entitled || !settings?.enabled) {
-    throw new ForbiddenError('Los vales por área no están habilitados para este local.', 'AREA_TICKETS_DISABLED')
+    throw new ForbiddenError('Los vales por área no están habilitados para esta sucursal.', 'AREA_TICKETS_DISABLED')
   }
   return settings
 }
@@ -1346,7 +1346,7 @@ export async function cancelAreaTicket(venueId: string, ticketId: string, input:
     select: { id: true, status: true, externalSettlement: { select: { status: true } } },
   })
   if (!existing) {
-    throw domainError(404, 'AREA_TICKET_NOT_FOUND', 'No encontramos ese vale en este local.')
+    throw domainError(404, 'AREA_TICKET_NOT_FOUND', 'No encontramos ese vale en esta sucursal.')
   }
   if (existing.status === AreaTicketStatus.CANCELLED) {
     // Idempotente: ya cancelado. Ni siquiera se reabre la transacción — el
@@ -1375,7 +1375,7 @@ export async function cancelAreaTicket(venueId: string, ticketId: string, input:
       where: { id: ticketId, venueId },
       include: { externalSettlement: { select: { status: true } } },
     })
-    if (!fresh) throw new NotFoundError('No encontramos ese vale en este local.')
+    if (!fresh) throw new NotFoundError('No encontramos ese vale en esta sucursal.')
     if (fresh.status === AreaTicketStatus.CANCELLED) {
       return tx.areaTicket.findUniqueOrThrow({ where: { id: ticketId }, include: ticketInclude })
     }
@@ -1586,7 +1586,7 @@ export async function addTicketToCheckout(venueId: string, sessionId: string, ti
       },
     })
     if (!ticket) {
-      throw domainError(404, 'AREA_TICKET_NOT_FOUND', 'No encontramos ese vale en este local.')
+      throw domainError(404, 'AREA_TICKET_NOT_FOUND', 'No encontramos ese vale en esta sucursal.')
     }
     // Un vale EXTERNAL se cobra en la caja del otro POS, nunca en una de Avoqado.
     // El CHECK "area_ticket_external_no_avoqado_circuit" ya lo impide en la base
@@ -1686,7 +1686,7 @@ export async function removeTicketFromCheckout(venueId: string, sessionId: strin
       where: { id: ticketId, venueId },
       select: { id: true, status: true, version: true, checkoutSessionId: true },
     })
-    if (!ticket) throw domainError(404, 'AREA_TICKET_NOT_FOUND', 'No encontramos ese vale en este local.')
+    if (!ticket) throw domainError(404, 'AREA_TICKET_NOT_FOUND', 'No encontramos ese vale en esta sucursal.')
     if (ticket.checkoutSessionId == null && ticket.status === AreaTicketStatus.ISSUED) return
     if (ticket.checkoutSessionId !== current.id || ticket.status !== AreaTicketStatus.CLAIMED) {
       throw domainError(409, 'AREA_TICKET_ALREADY_CLAIMED', 'Ese vale no pertenece a esta sesión.')
@@ -2124,7 +2124,7 @@ export async function materializeAreaTicketCheckout(venueId: string, sessionId: 
   const settings = await getSettingsRecord(venueId)
   const normalItems = input.normalItems ?? []
   if (normalItems.length > 0 && settings?.allowMixedCart === false) {
-    throw domainError(409, 'MIXED_CART_DISABLED', 'Este local no permite mezclar vales con productos de caja.')
+    throw domainError(409, 'MIXED_CART_DISABLED', 'Esta sucursal no permite mezclar vales con productos de caja.')
   }
   // 🔴 D11: un descuento con tope de usos no entra a un suelto de la venta de vales; lo revisa `buildOrderItemsData` con la misma lectura
   // que calcula la rebaja, antes de crear la orden (sin folio gastado). La venta no se arma y los vales siguen en la caja. Si con esta
@@ -2691,7 +2691,7 @@ export async function recordAreaTicketPrintAttempt(venueId: string, ticketId: st
     where: { id: ticketId, venueId },
     include: ticketInclude,
   })
-  if (!ticket) throw domainError(404, 'AREA_TICKET_NOT_FOUND', 'No encontramos ese vale en este local.')
+  if (!ticket) throw domainError(404, 'AREA_TICKET_NOT_FOUND', 'No encontramos ese vale en esta sucursal.')
   if (terminal.id !== ticket.sourceTerminalId && !terminal.canIssueAreaTickets) {
     throw new ForbiddenError('Esta terminal no puede imprimir vales de área.', 'TERMINAL_AREA_MISMATCH')
   }
@@ -2929,7 +2929,7 @@ export async function resolveAreaTicketFulfillment(venueId: string, deliveryCode
       },
     },
   })
-  if (!order) throw domainError(404, 'AREA_TICKET_NOT_FOUND', 'No encontramos ese comprobante en este local.')
+  if (!order) throw domainError(404, 'AREA_TICKET_NOT_FOUND', 'No encontramos ese comprobante en esta sucursal.')
   if (order.paymentStatus === 'REFUNDED' || order.status === 'CANCELLED' || order.status === 'DELETED') {
     throw domainError(409, 'AREA_TICKET_ORDER_REFUNDED', 'La venta fue cancelada o reembolsada; no se puede entregar.')
   }
@@ -2974,7 +2974,7 @@ export async function fulfillAreaTicket(venueId: string, ticketId: string, input
           externalSettlement: { select: { status: true } },
         },
       })
-      if (!ticket) throw domainError(404, 'AREA_TICKET_NOT_FOUND', 'No encontramos ese vale en este local.')
+      if (!ticket) throw domainError(404, 'AREA_TICKET_NOT_FOUND', 'No encontramos ese vale en esta sucursal.')
       if (ticket.fulfillmentAreaId !== terminal.fulfillmentAreaId) {
         throw new ForbiddenError('El vale pertenece a otra área.', 'TERMINAL_AREA_MISMATCH')
       }

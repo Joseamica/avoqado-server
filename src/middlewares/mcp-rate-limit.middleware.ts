@@ -140,7 +140,7 @@ export const mcpRateLimitMiddleware = (req: Request, res: Response, next: NextFu
       checks.push({
         scope: 'ORG',
         key: activeOrg,
-        message: (c, m) => `Tu organización alcanzó el límite de solicitudes por hora (${c} de ${m}).`,
+        message: (c, m) => `Tu negocio alcanzó el límite de solicitudes por hora (${c} de ${m}).`,
       })
     }
 

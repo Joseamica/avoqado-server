@@ -172,7 +172,7 @@ export const createKdsOrder = async (req: Request, res: Response, next: NextFunc
     if (!items || !Array.isArray(items) || items.length === 0) {
       return res.status(400).json({
         success: false,
-        message: 'Se requiere al menos un item',
+        message: 'Se requiere al menos un producto',
       })
     }
 

@@ -10,7 +10,7 @@ export const MENSAJES = {
   IVA_TRATAMIENTO_CONTRADICTORIO: 'El IVA elegido no es válido. Usa 16 %, 0 % o Exento.',
   IVA_CONTABILIDAD_CON_HISTORIA:
     'Este negocio ya lleva contabilidad en Avoqado (pólizas o periodos cerrados) y la contabilidad todavía no maneja IVA distinto de 16 %. Por eso este producto se queda en IVA 16 %. Escríbenos a hola@avoqado.io si lo necesitas.',
-  IVA_NEGOCIO_CAMBIO_DE_ORGANIZACION: 'Este negocio acaba de cambiar de organización. Vuelve a intentarlo.',
+  IVA_NEGOCIO_CAMBIO_DE_ORGANIZACION: 'Esta sucursal acaba de cambiar de negocio. Vuelve a intentarlo.',
   IVA_TRASLADO_INCOMPATIBLE:
     'No se puede mover este negocio: la organización destino lleva contabilidad en Avoqado y el negocio tiene productos o facturas con IVA distinto de 16 %. La contabilidad todavía no maneja esa mezcla.',
   IVA_TRASLADO_CON_CONTABILIDAD:

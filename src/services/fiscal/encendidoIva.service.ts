@@ -158,8 +158,8 @@ export async function revisarEncendido(
       codigo: 'DOCUMENTOS_EN_VUELO',
       mensaje:
         ajenos === 1
-          ? 'Hay 1 factura en proceso en otra sucursal de tu organización'
-          : `Hay ${ajenos} facturas en proceso en otras sucursales de tu organización`,
+          ? 'Hay 1 factura en proceso en otra sucursal de tu negocio'
+          : `Hay ${ajenos} facturas en proceso en otras sucursales de tu negocio`,
       comoArreglar:
         ajenos === 1
           ? 'Quien la administra debe terminarla o cancelarla en Facturación; después vuelve a guardar.'
@@ -264,12 +264,12 @@ const bloqueado = (bloqueos: Bloqueo[]) => new ConflictError(MENSAJE_ENCENDIDO_B
  */
 export const ESPERA_ADMISION_EXCLUSIVA_MS = 5_000
 export const IVA_ENCENDIDO_OCUPADO = 'IVA_ENCENDIDO_OCUPADO'
-export const MENSAJE_ENCENDIDO_OCUPADO = 'Hay facturas o ventas en proceso en tu organización; vuelve a intentar en un momento.'
+export const MENSAJE_ENCENDIDO_OCUPADO = 'Hay facturas o ventas en proceso en tu negocio; vuelve a intentar en un momento.'
 
 /** Decisión del founder (12-oct): el primer encendido sólo lo hace el dueño o un administrador de la sede (o un SUPERADMIN activo). */
 export const ROLES_DE_LA_SEDE_QUE_ENCIENDEN = ['OWNER', 'ADMIN'] as const
 export const MENSAJE_ENCENDIDO_SOLO_DUENO =
-  'Es el primer producto con un IVA distinto de 16 %: encenderlo pausa la contabilidad automática de toda la organización, así que sólo lo puede hacer el dueño o un administrador.'
+  'Es el primer producto con un IVA distinto de 16 %: encenderlo pausa la contabilidad automática de todo el negocio, así que sólo lo puede hacer el dueño o un administrador.'
 
 /**
  * Decisión del founder (12-oct): el PRIMER encendido pausa la contabilidad de TODA la organización (marca pegajosa): sólo dueño o

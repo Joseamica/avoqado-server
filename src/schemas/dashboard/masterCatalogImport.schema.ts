@@ -22,7 +22,7 @@ function opaqueNonBlank(label: string, requiredMessage: string, max: number) {
     .refine(value => value.trim().length > 0, requiredMessage)
 }
 
-const organizationId = boundedRouteId('La organización', 'La organización es requerida.')
+const organizationId = boundedRouteId('El negocio', 'El negocio es requerido.')
 const importBatchId = boundedRouteId('El batch de importación', 'El batch de importación es requerido.')
 
 const inMemoryUpload = z.object({

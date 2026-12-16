@@ -189,7 +189,7 @@ export const venueRateLimiter: RateLimitRequestHandler = rateLimit({
     res.status(429).json({
       error: 'RATE_LIMIT_EXCEEDED',
       code: 'RATE_LIMIT_EXCEEDED',
-      message: 'Este local ha tenido demasiados intentos de inicio de sesión. Por favor intenta de nuevo en 15 minutos.',
+      message: 'Esta sucursal ha tenido demasiados intentos de inicio de sesión. Por favor intenta de nuevo en 15 minutos.',
       retryAfter: 15 * 60, // seconds
     })
   },
@@ -263,7 +263,7 @@ const masterVenueRateLimiter: RateLimitRequestHandler = rateLimit({
     res.status(429).json({
       error: 'RATE_LIMIT_EXCEEDED',
       code: 'RATE_LIMIT_EXCEEDED',
-      message: 'Este local ha tenido demasiados intentos de inicio de sesión. Por favor intenta de nuevo en 15 minutos.',
+      message: 'Esta sucursal ha tenido demasiados intentos de inicio de sesión. Por favor intenta de nuevo en 15 minutos.',
       retryAfter: 15 * 60,
     })
   },
