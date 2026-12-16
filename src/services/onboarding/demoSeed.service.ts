@@ -28,8 +28,7 @@ import {
 import { subDays, subHours } from 'date-fns'
 import prisma from '@/utils/prismaClient'
 import { withDeadlockRetry } from '@/utils/serializableRetry'
-import { TRANSACCION_DE_SEMILLA, leerMarcaConCandadoCompartido } from '@/services/inventory/candadoDeLaCarga'
-import { sembrarLote } from '@/services/inventory/loteDeSemilla'
+import { sembrarLoteEnSuTransaccion } from '@/services/inventory/loteDeSemilla'
 import logger from '@/config/logger'
 import {
   assertDemoSeedCatalogGovernance,
@@ -876,38 +875,35 @@ async function seedRawMaterials(venueId: string) {
     if (material.currentStock > 0) {
       const batchNumber = `BATCH-DEMO-${Date.now()}-${Math.random().toString(36).substring(2, 8).toUpperCase()}`
 
-      // «Lotes con importe» (E24): la marca de la carga se lee en ESTA transacción, con el candado compartido de la carga; con ella
-      // el lote nace con su importe, sin ella se escribe exactamente lo de siempre (`sembrarLote`).
-      await prisma.$transaction(async tx => {
-        const prendido = (await leerMarcaConCandadoCompartido(tx)) !== null
-        await sembrarLote(tx, prendido, {
-          lote: {
-            venueId,
-            rawMaterialId: created.id,
-            batchNumber,
-            initialQuantity: material.currentStock,
-            remainingQuantity: material.currentStock,
-            unit: material.unit,
-            costPerUnit: material.costPerUnit,
-            receivedDate: new Date(),
-            status: BatchStatus.ACTIVE,
-          },
-          // Create movement record for initial stock
-          movimiento: {
-            ligado: true,
-            venueId,
-            rawMaterialId: created.id,
-            type: RawMaterialMovementType.ADJUSTMENT,
-            quantity: material.currentStock,
-            unit: material.unit,
-            previousStock: 0,
-            newStock: material.currentStock,
-            costImpact: material.costPerUnit * material.currentStock,
-            reason: 'Stock inicial - Demo venue',
-            reference: `DEMO-${Date.now()}`,
-          },
-        })
-      }, TRANSACCION_DE_SEMILLA)
+      // «Lotes con importe» (E24): la marca de la carga se lee con su candado, dentro de la transacción del lote; con ella
+      // el lote nace con su importe, sin ella se escribe exactamente lo de siempre (`sembrarLoteEnSuTransaccion`).
+      await sembrarLoteEnSuTransaccion(prisma, {
+        lote: {
+          venueId,
+          rawMaterialId: created.id,
+          batchNumber,
+          initialQuantity: material.currentStock,
+          remainingQuantity: material.currentStock,
+          unit: material.unit,
+          costPerUnit: material.costPerUnit,
+          receivedDate: new Date(),
+          status: BatchStatus.ACTIVE,
+        },
+        // Create movement record for initial stock
+        movimiento: {
+          ligado: true,
+          venueId,
+          rawMaterialId: created.id,
+          type: RawMaterialMovementType.ADJUSTMENT,
+          quantity: material.currentStock,
+          unit: material.unit,
+          previousStock: 0,
+          newStock: material.currentStock,
+          costImpact: material.costPerUnit * material.currentStock,
+          reason: 'Stock inicial - Demo venue',
+          reference: `DEMO-${Date.now()}`,
+        },
+      })
     }
 
     createdMaterials.push(created)

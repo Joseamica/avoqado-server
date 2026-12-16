@@ -169,17 +169,31 @@ export const convertDemoVenueSchema = z.object({
       // propósito (b2-r3 #8): sin versión del editor no se lee (con `null` o un texto, el cuerpo pasa como hoy); con ella, lo revisa el
       // servicio (`leerPlanDeLaConversion`).
       plan: z.unknown().optional(),
+      // Planes libres B5 (E3): la prueba local sin tarjeta de un plan de la oferta v2 (la regla la decide el servicio). Se declaran aquí
+      // porque `validateRequest` quita lo que el esquema no conoce.
+      planId: z
+        .string()
+        .regex(/^[A-Z][A-Z0-9_]{1,23}$/, { message: 'El plan no es válido.' })
+        .optional(),
+      ligaToken: z.string().min(1, { message: 'La liga no es válida.' }).max(64, { message: 'La liga no es válida.' }).optional(),
     })
-    // Acta Constitutiva is required for PERSONA_MORAL
-    .refine(
-      data => {
-        if (data.entityType === EntityType.PERSONA_MORAL) {
-          return !!data.actaDocumentUrl
-        }
-        return true
-      },
-      { message: 'Acta Constitutiva es requerida para Persona Moral', path: ['actaDocumentUrl'] },
-    ),
+    // Una sola capa de refinamiento: `venueAdministration.schema.ts` lee los campos con `.innerType().shape`.
+    .superRefine((data, ctx) => {
+      // Acta Constitutiva is required for PERSONA_MORAL
+      if (data.entityType === EntityType.PERSONA_MORAL && !data.actaDocumentUrl)
+        ctx.addIssue({
+          code: z.ZodIssueCode.custom,
+          message: 'Acta Constitutiva es requerida para Persona Moral',
+          path: ['actaDocumentUrl'],
+        })
+      // C5 (Codex b1b r1 #5): la prueba gratis sin tarjeta y la tarjeta son dos formas de empezar; nunca las dos.
+      if (data.planId !== undefined && data.paymentMethodId !== undefined)
+        ctx.addIssue({
+          code: z.ZodIssueCode.custom,
+          message: 'Elige una sola forma de empezar: prueba gratis o tarjeta.',
+          path: ['paymentMethodId'],
+        })
+    }),
   // TODO: Re-enable when CSF extraction is implemented
   // RFC, legalName, and fiscalRegime will be extracted from Constancia de Situación Fiscal
   // .refine(

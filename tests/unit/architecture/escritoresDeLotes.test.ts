@@ -135,6 +135,13 @@ describe('escritores de los lotes de insumo y de su importe', () => {
     expect(faltan).toEqual([])
   })
 
+  // F1b: la memoria del proceso puede no saber que los lotes ya guardan su importe (otra instancia, un script, la operación que empezó un
+  // instante antes). Quien calcula lee la base en su propia transacción, con `modoDeLotesEnTx`.
+  it('🔴 nadie calcula con el modo que hay en memoria', () => {
+    const lectores = FUENTES.filter(({ texto }) => /\binterruptorDeLotes\b/.test(sinComentarios(texto))).map(({ f }) => f)
+    expect(lectores.sort()).toEqual(['src/app.ts', 'src/services/inventory/importeDelLote.ts', 'src/services/inventory/modoDeLotes.ts'])
+  })
+
   it('control: ve un escritor de Prisma, de SQL y de cada columna nueva, e ignora comentarios y lecturas', () => {
     expect(escriturasDeLotes('await tx.stockBatch.update({ where, data })')).toEqual(['stockBatch.update('])
     expect(escriturasDeLotes('await tx.stockBatch.createManyAndReturn({ data })')).toEqual(['stockBatch.createManyAndReturn('])
