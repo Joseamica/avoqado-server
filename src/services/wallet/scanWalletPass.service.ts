@@ -195,7 +195,7 @@ export async function scanWalletPass(
 
 /**
  * hz:797e1cc9:D2: la tarjeta de una clienta que la caja ya conoce: la escaneada o la elegida por nombre en «Cobrar»
- * (`GET …/stamp-card?forCheckout=true`). La misma respuesta para las dos, para que la caja abra el mismo aviso.
+ * (`GET …/stamp-card/checkout`). La misma respuesta para las dos, para que la caja abra el mismo aviso.
  */
 export async function tarjetaParaLaCaja(
   venueId: string,

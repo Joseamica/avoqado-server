@@ -4004,8 +4004,6 @@ router.get(
 /**
  * GET /api/v1/mobile/venues/:venueId/customers/:customerId/stamp-card
  * Cartilla de sellos del cliente (avance, `version` y `stampsEnabled`) para el ajuste manual.
- * `?forCheckout=true` (hz:797e1cc9:D2) agrega `checkoutCard`: lo mismo que el escaneo de su tarjeta, para ofrecer el premio en
- * «Cobrar» al elegirla por nombre. `&acceptsComboRewards=true`: la caja sabe canjear combos, igual que en el escaneo.
  */
 router.get(
   '/venues/:venueId/customers/:customerId/stamp-card',
@@ -4013,6 +4011,19 @@ router.get(
   checkFeatureAccess('LOYALTY_PROGRAM'),
   checkPermission('loyalty:read'),
   loyaltyDashboardController.getStampCardHandler,
+)
+
+/**
+ * GET /api/v1/mobile/venues/:venueId/customers/:customerId/stamp-card/checkout
+ * hz:797e1cc9:D2: la tarjeta para usar un premio en «Cobrar» con la clienta elegida por nombre: lo que contesta el escaneo, sin su
+ * nombre. `?acceptsComboRewards=true`: la caja sabe canjear combos (sin la marca no viajan), igual que en el escaneo.
+ */
+router.get(
+  '/venues/:venueId/customers/:customerId/stamp-card/checkout',
+  authenticateTokenMiddleware,
+  checkFeatureAccess('LOYALTY_PROGRAM'),
+  checkPermission('loyalty:read'),
+  loyaltyMobileController.getStampCardForCheckout,
 )
 
 /**
