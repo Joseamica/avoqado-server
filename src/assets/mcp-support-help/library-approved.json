@@ -277,7 +277,7 @@
       "gateKind": "FEATURE"
     },
     "android/lealtad/aplicar-premio-de-sellos": {
-      "sha256": "4142797906a69c0998ec2f1d9450efff6c8fefa49eb86607689dbe473f160a91",
+      "sha256": "27b22a437525b0e4005554d60b0c3cedbf10d42a4d45f6eab9222d1b76f2e5f1",
       "requiredPermissions": [
         "loyalty:read"
       ],
@@ -288,6 +288,14 @@
       "sha256": "c5106e3909f8e1d2656efc630342cde600d683d5afd39562c83c435aa23a64cf",
       "requiredPermissions": [
         "orders:update",
+        "loyalty:read"
+      ],
+      "featureCode": "LOYALTY_PROGRAM",
+      "gateKind": "FEATURE"
+    },
+    "android/lealtad/premio-de-sellos-sin-escanear": {
+      "sha256": "14c215643e0a146b8ce7300b9a73fcd58c8150e7964cfb511510270bdf5b53d9",
+      "requiredPermissions": [
         "loyalty:read"
       ],
       "featureCode": "LOYALTY_PROGRAM",
@@ -1945,7 +1953,15 @@
       "gateKind": "FEATURE"
     },
     "windows/lealtad/aplicar-premio-de-sellos": {
-      "sha256": "b468ff6c45b2fae735be74ee9fbd2fd446c1fc14b8472feb8cd0f5dffbd2841a",
+      "sha256": "80fecea000fd2959d84e75a847528d7a79a229778459a41b4c15cd879448fa70",
+      "requiredPermissions": [
+        "loyalty:read"
+      ],
+      "featureCode": "LOYALTY_PROGRAM",
+      "gateKind": "FEATURE"
+    },
+    "windows/lealtad/premio-de-sellos-sin-escanear": {
+      "sha256": "98c28e3578f1d4e050dc2322f806404fae39765eb2f0966ee12cb6211b8437bd",
       "requiredPermissions": [
         "loyalty:read"
       ],

@@ -1359,8 +1359,16 @@
         "sourceRef": "b451f93b277ca2080f1f9d4a706311782851974b"
       },
       {
+        "pagina": "android/lealtad/premio-de-sellos-sin-escanear",
+        "sourceRef": "09dd4dce3d3e5bc4ac4ecfe1e1ffcc7b7850079e"
+      },
+      {
         "pagina": "windows/lealtad/ajustar-sellos",
         "sourceRef": "b451f93b277ca2080f1f9d4a706311782851974b"
+      },
+      {
+        "pagina": "windows/lealtad/premio-de-sellos-sin-escanear",
+        "sourceRef": "09dd4dce3d3e5bc4ac4ecfe1e1ffcc7b7850079e"
       }
     ],
     "avoqado-android:app/src/main/java/com/avoqado/pos/customers/presentation/CustomersScreen.kt": [
@@ -2721,8 +2729,16 @@
         "sourceRef": "cbb8e3620ece246979440e4ddff1691358fb2e17"
       },
       {
+        "pagina": "android/lealtad/premio-de-sellos-sin-escanear",
+        "sourceRef": "09dd4dce3d3e5bc4ac4ecfe1e1ffcc7b7850079e"
+      },
+      {
         "pagina": "windows/lealtad/aplicar-premio-de-sellos",
         "sourceRef": "e5cbb364133d632f0b27b42e9230fcc988883080"
+      },
+      {
+        "pagina": "windows/lealtad/premio-de-sellos-sin-escanear",
+        "sourceRef": "09dd4dce3d3e5bc4ac4ecfe1e1ffcc7b7850079e"
       }
     ],
     "avoqado-android:app/src/main/java/com/avoqado/pos/loyalty/domain/SelloDeLaVenta.kt": [
@@ -4525,6 +4541,10 @@
         "sourceRef": "6eff35a3f7f15b01f03394eaac2589673478b337"
       },
       {
+        "pagina": "android/lealtad/premio-de-sellos-sin-escanear",
+        "sourceRef": "09dd4dce3d3e5bc4ac4ecfe1e1ffcc7b7850079e"
+      },
+      {
         "pagina": "android/lealtad/premio-dice-agrega-producto",
         "sourceRef": "8ab4fe2e2803aa7428db19e3e42c9585cffa0434"
       },
@@ -4581,6 +4601,10 @@
         "sourceRef": "6eff35a3f7f15b01f03394eaac2589673478b337"
       },
       {
+        "pagina": "windows/lealtad/premio-de-sellos-sin-escanear",
+        "sourceRef": "09dd4dce3d3e5bc4ac4ecfe1e1ffcc7b7850079e"
+      },
+      {
         "pagina": "windows/lealtad/premio-dice-agrega-producto",
         "sourceRef": "8ab4fe2e2803aa7428db19e3e42c9585cffa0434"
       },
@@ -4605,6 +4629,10 @@
       {
         "pagina": "android/lealtad/canjear-puntos",
         "sourceRef": "6eff35a3f7f15b01f03394eaac2589673478b337"
+      },
+      {
+        "pagina": "android/lealtad/premio-de-sellos-sin-escanear",
+        "sourceRef": "09dd4dce3d3e5bc4ac4ecfe1e1ffcc7b7850079e"
       },
       {
         "pagina": "android/lealtad/premio-dice-agrega-producto",
@@ -4633,6 +4661,10 @@
       {
         "pagina": "windows/lealtad/canjear-puntos",
         "sourceRef": "6eff35a3f7f15b01f03394eaac2589673478b337"
+      },
+      {
+        "pagina": "windows/lealtad/premio-de-sellos-sin-escanear",
+        "sourceRef": "09dd4dce3d3e5bc4ac4ecfe1e1ffcc7b7850079e"
       },
       {
         "pagina": "windows/lealtad/premio-dice-agrega-producto",
@@ -4703,6 +4735,10 @@
         "sourceRef": "6eff35a3f7f15b01f03394eaac2589673478b337"
       },
       {
+        "pagina": "android/lealtad/premio-de-sellos-sin-escanear",
+        "sourceRef": "09dd4dce3d3e5bc4ac4ecfe1e1ffcc7b7850079e"
+      },
+      {
         "pagina": "android/lealtad/premio-dice-agrega-producto",
         "sourceRef": "8ab4fe2e2803aa7428db19e3e42c9585cffa0434"
       },
@@ -4765,6 +4801,10 @@
       {
         "pagina": "windows/lealtad/canjear-puntos",
         "sourceRef": "6eff35a3f7f15b01f03394eaac2589673478b337"
+      },
+      {
+        "pagina": "windows/lealtad/premio-de-sellos-sin-escanear",
+        "sourceRef": "09dd4dce3d3e5bc4ac4ecfe1e1ffcc7b7850079e"
       },
       {
         "pagina": "windows/lealtad/premio-dice-agrega-producto",
