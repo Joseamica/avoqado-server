@@ -390,7 +390,7 @@ describe('D10, D13 y D14 · lo que regresa al cancelar un lugar en una clase (in
       for (const id of [ana.reservationId, eva.reservationId]) {
         const historial = (await prisma.reservation.findUniqueOrThrow({ where: { id }, select: { statusLog: true } })).statusLog as any[]
         expect(historial).toHaveLength(2)
-        expect(historial[1]).toMatchObject({ status: 'CANCELLED', by: staffId, reason: 'Sesión cancelada por el establecimiento' })
+        expect(historial[1]).toMatchObject({ status: 'CANCELLED', by: staffId, reason: 'Sesión cancelada por el negocio' })
         // Codex r13 #5: la hora es la de escribirlo (`clock_timestamp()`), en el mismo ISO del resto del historial y nunca antes de su
         // evento anterior.
         expect(historial[1].at).toMatch(/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z$/)

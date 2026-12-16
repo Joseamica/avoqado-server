@@ -6,7 +6,7 @@ import { z } from 'zod'
  */
 export const finishKdsOrderSchema = z.object({
   params: z.object({
-    venueId: z.string().min(1, { message: 'El ID del establecimiento es requerido.' }),
+    venueId: z.string().min(1, { message: 'El ID de la sucursal es requerido.' }),
     id: z.string().min(1, { message: 'El ID de la comanda es requerido.' }),
   }),
   body: z.object({

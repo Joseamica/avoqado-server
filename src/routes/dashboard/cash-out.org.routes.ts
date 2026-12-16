@@ -70,7 +70,7 @@ function requireOrgRole(allowedRoles: StaffRole[], forbiddenMessage: string) {
 }
 
 const MANAGE_ROLES: StaffRole[] = [StaffRole.MANAGER, StaffRole.ADMIN, StaffRole.OWNER, StaffRole.SUPERADMIN]
-const FORBIDDEN = 'No tienes permisos para gestionar comisiones de esta organización.'
+const FORBIDDEN = 'No tienes permisos para gestionar comisiones de este negocio.'
 
 router.get('/commission-rates', authenticateTokenMiddleware, requireOrgRole(MANAGE_ROLES, FORBIDDEN), ctrl.getOrgCommissionRates)
 router.put(

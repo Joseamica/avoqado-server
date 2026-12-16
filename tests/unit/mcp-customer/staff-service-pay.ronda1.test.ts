@@ -117,11 +117,8 @@ const SEDE = {
 
 describe('R1: staff_service_pay_config no se cae por la pantalla de sedes', () => {
   it.each([
-    ['DEMASIADAS_SEDES', 'Esta organización tiene más de 500 sedes: no se pueden mostrar todas; contacta a Avoqado.'],
-    [
-      'STAFF_PAY_DEMASIADAS_VENTANAS',
-      'Esta organización tiene demasiadas fechas de activación de sedes para leerlas; pide ayuda a Avoqado.',
-    ],
+    ['DEMASIADAS_SEDES', 'Este negocio tiene más de 500 sedes: no se pueden mostrar todas; contacta a Avoqado.'],
+    ['STAFF_PAY_DEMASIADAS_VENTANAS', 'Este negocio tiene demasiadas fechas de activación de sedes para leerlas; pide ayuda a Avoqado.'],
     ['LECTURA_VENCIDA', 'La consulta tardó demasiado y se canceló; intenta de nuevo en un momento'],
   ])('%s ⇒ responde igual, con sedes: null y el motivo en palabras', async (code, mensaje) => {
     mockEstadoSedes.mockRejectedValue(new ConflictError(mensaje, code))

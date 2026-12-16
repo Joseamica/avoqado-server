@@ -2,7 +2,7 @@ import { z } from 'zod'
 import { FLOOR_PLAN_LIMITS } from '../../services/dashboard/floorPlan/floorPlan.types'
 
 // Mensajes en español a propósito: el middleware de validación los muestra tal cual (regla de la casa).
-const venueParams = z.object({ venueId: z.string().min(1, 'El venue es requerido') }).passthrough()
+const venueParams = z.object({ venueId: z.string().min(1, 'La sucursal es requerida') }).passthrough()
 
 /**
  * Frases de un campo numérico. `campo` va en minúsculas y con su artículo («la posición», «las personas»): de ahí

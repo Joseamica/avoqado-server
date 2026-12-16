@@ -14,7 +14,7 @@ import { BadRequestError, UnauthorizedError } from '@/errors/AppError'
 export async function myClassNow(req: Request, res: Response, next: NextFunction) {
   try {
     const venueId = req.params.venueId
-    if (!venueId) throw new BadRequestError('Venue ID requerido en la ruta')
+    if (!venueId) throw new BadRequestError('Falta el ID de la sucursal en la ruta')
     const staffId = req.authContext?.userId
     if (!staffId) throw new UnauthorizedError('Sesión sin usuario')
 

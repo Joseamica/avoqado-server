@@ -82,11 +82,11 @@ const MENSAJES: Record<CodigoConflicto, string> = {
   LINE_ID_MISSING: 'Este renglón no se puede retirar: la app de delivery no nos dio su identificador.',
   NOT_DELIVERY: 'Este pedido no viene de una app de delivery.',
   LINK_UNRESOLVED: 'No encontramos la tienda de delivery que recibió este pedido.',
-  UNSUPPORTED_PROVIDER: 'Esta app de delivery no permite retirar artículos desde aquí.',
+  UNSUPPORTED_PROVIDER: 'Esta app de delivery no permite retirar productos desde aquí.',
   NOT_ACCEPTED: 'La app de delivery todavía no confirma que el pedido está aceptado. Acéptalo primero.',
-  ALREADY_READY: 'El pedido ya se marcó como listo: la app de delivery ya no deja quitar artículos.',
+  ALREADY_READY: 'El pedido ya se marcó como listo: la app de delivery ya no deja quitar productos.',
   DELIVERY_OP_IN_PROGRESS: 'Espera: hay otra operación en curso sobre este pedido. Intenta en un momento.',
-  LINE_ACTION_IN_PROGRESS: 'Espera: se está retirando otro artículo de este pedido; intenta en unos segundos.',
+  LINE_ACTION_IN_PROGRESS: 'Espera: se está retirando otro producto de este pedido; intenta en unos segundos.',
   RETRY_NOT_ELIGIBLE: 'Todavía no se puede reintentar, o alguien más ya lo reintentó. Actualiza la comanda.',
   STORE_NOT_CONNECTED: 'Uber está desconectada para esta tienda; reconéctala desde el panel.',
 }
@@ -97,8 +97,8 @@ const NO_SE_ENVIO = 'No se pudo contactar a Uber; no se envió nada, intenta de 
  * en vuelo (termina solo, en segundos), uno en duda (NO termina solo: §3.4 lo deja UNCERTAIN
  * mientras el renglón siga) y el respaldo de unicidad sobre el MISMO renglón.
  */
-const LINEA_EN_DUDA = 'Otro artículo de este pedido espera confirmación de la app de reparto; reintenta ése primero.'
-const MISMO_RENGLON = 'Alguien más acaba de pedir retirar este mismo artículo; actualiza la comanda.'
+const LINEA_EN_DUDA = 'Otro producto de este pedido espera confirmación de la app de reparto; reintenta ése primero.'
+const MISMO_RENGLON = 'Alguien más acaba de pedir retirar este mismo producto; actualiza la comanda.'
 
 const conflicto = (code: CodigoConflicto, extra: { ocupadaPor?: OperacionDeReparto; error?: string } = {}): ResultadoRetiro => ({
   kind: 'CONFLICTO',
@@ -185,7 +185,7 @@ async function loYaHecho(db: Prisma.TransactionClient, l: Linea, propio?: Propio
   return {
     kind: 'RECHAZADO',
     ...(CAUSA_TERMINAL_409.test(cuerpo) ? { reason: 'ALREADY_READY' as const } : {}),
-    error: `La app de delivery no aceptó retirar el artículo${cuerpo ? `: ${cuerpo.slice(0, 200)}` : '.'}`,
+    error: `La app de delivery no aceptó retirar el producto${cuerpo ? `: ${cuerpo.slice(0, 200)}` : '.'}`,
   }
 }
 

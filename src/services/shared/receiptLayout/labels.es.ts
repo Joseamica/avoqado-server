@@ -21,7 +21,7 @@ export const LABELS = {
   reimpresion: 'Reimpresión:',
   atendio: 'Atendió:',
   cant: 'Cant',
-  articulo: 'Artículo',
+  articulo: 'Producto',
   precio: 'Precio',
   nota: 'Nota:',
   cortesia: 'CORTESÍA',

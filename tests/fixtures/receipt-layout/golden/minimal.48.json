@@ -169,7 +169,7 @@
     },
     {
       "kind": "text",
-      "text": "Cant Artículo                             Precio",
+      "text": "Cant Producto                             Precio",
       "align": "left",
       "bold": true,
       "double": false

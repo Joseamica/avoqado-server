@@ -55,7 +55,7 @@ export async function generateProductLabels(
   }
 
   if (labelItems.length === 0) {
-    throw new AppError('Ninguno de los productos seleccionados pertenece a este venue', 400)
+    throw new AppError('Ninguno de los productos seleccionados pertenece a esta sucursal', 400)
   }
 
   return renderLabelsPdf(labelItems, config)

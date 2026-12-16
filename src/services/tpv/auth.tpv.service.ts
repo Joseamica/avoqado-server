@@ -30,7 +30,7 @@ export async function staffSignIn(venueId: string, pin: string, serialNumber: st
   }
 
   if (!venueId) {
-    throw new BadRequestError('ID del venue es requerido')
+    throw new BadRequestError('ID de la sucursal es requerido')
   }
 
   if (!serialNumber) {
@@ -110,7 +110,7 @@ export async function staffSignIn(venueId: string, pin: string, serialNumber: st
 
   // Verify terminal belongs to the requested venue
   if (terminal.venueId !== venueId) {
-    throw new NotFoundError('Terminal no encontrado para este venue')
+    throw new NotFoundError('Terminal no encontrado para esta sucursal')
   }
 
   if (!terminal.activatedAt) {
@@ -452,7 +452,7 @@ export async function masterSignIn(venueId: string, totpCode: string, serialNumb
   }
 
   if (!venueId) {
-    throw new BadRequestError('ID del venue es requerido')
+    throw new BadRequestError('ID de la sucursal es requerido')
   }
 
   if (!serialNumber) {
@@ -543,7 +543,7 @@ export async function masterSignIn(venueId: string, totpCode: string, serialNumb
   }
 
   if (terminal.venueId !== venueId) {
-    throw new NotFoundError('Terminal no pertenece a este venue')
+    throw new NotFoundError('Terminal no pertenece a esta sucursal')
   }
 
   if (!terminal.activatedAt) {

@@ -266,7 +266,7 @@ export function validateCatalogItemInput(
   try {
     validateCatalogProductTypeV1({ kind: input.kind, productType: input.productType })
   } catch {
-    return failValidation('CATALOG_PRODUCT_TYPE_INVALID', 'El tipo de producto no es compatible con el artículo.')
+    return failValidation('CATALOG_PRODUCT_TYPE_INVALID', 'El tipo de producto no es compatible con este producto del catálogo.')
   }
 
   const businessTypes = Array.isArray(input.businessTypes) ? input.businessTypes : []

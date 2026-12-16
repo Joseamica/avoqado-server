@@ -1525,9 +1525,9 @@ async function cuentaQueSigueAlCobro(tx: Prisma.TransactionClient, paymentId: st
     ...(orden && claseDeEstado(orden.status) === 'CANCELADA' ? ['la cuenta está cancelada'] : []),
     ...(cobro.status !== 'COMPLETED' || cobro.type === 'REFUND' ? ['el cobro no es un cobro completado'] : []),
     ...(!sinImporte(cobro.tipAmount) || (orden && !sinImporte(orden.tipAmount)) ? ['tiene propina'] : []),
-    ...(orden && !articulo ? ['no tiene exactamente un artículo'] : []),
+    ...(orden && !articulo ? ['no tiene exactamente un producto'] : []),
     ...(articulo && (articulo.quantity !== 1 || articulo.weightQuantity != null || articulo._count.modifiers > 0)
-      ? ['el artículo lleva cantidad, peso o modificadores']
+      ? ['el producto lleva cantidad, peso o modificadores']
       : []),
     ...(orden && (!sinImporte(orden.discountAmount) || (articulo && !sinImporte(articulo.discountAmount))) ? ['tiene descuento'] : []),
     ...(orden && (!sinImporte(orden.taxAmount) || (articulo && !sinImporte(articulo.taxAmount))) ? ['tiene IVA aparte'] : []),
@@ -1536,7 +1536,7 @@ async function cuentaQueSigueAlCobro(tx: Prisma.TransactionClient, paymentId: st
   ]
   if (motivos.length > 0 || !orden || !articulo) {
     const err = createServiceError(
-      `El importe de esta venta no se puede corregir aquí porque ${motivos.join(', ')}. Aquí sólo se corrigen ventas de un artículo con un solo cobro.`,
+      `El importe de esta venta no se puede corregir aquí porque ${motivos.join(', ')}. Aquí sólo se corrigen ventas de un producto con un solo cobro.`,
       409,
     ) as ServiceError & { code?: string; details?: Record<string, unknown> }
     err.code = 'SALE_AMOUNT_NOT_SIMPLE'
@@ -1640,7 +1640,7 @@ export async function editOrgSaleVerification(
 
   if (!existing) throw createServiceError('Venta no encontrada', 404)
   if (existing.venue?.organizationId !== orgId) {
-    throw createServiceError('La venta no pertenece a esta organización', 403)
+    throw createServiceError('La venta no pertenece a este negocio', 403)
   }
 
   const before = {
@@ -1893,7 +1893,7 @@ export async function setOrgSaleVerificationNumbers(
 ) {
   // Apagado ⇒ 403 antes que cualquier otra cosa (regla de todo el número de vinculación).
   if (!(await isLinkingNumberEnabledForOrg(orgId))) {
-    throw new ForbiddenError('El número de vinculación no está activo en esta organización', 'LINKING_NUMBER_DISABLED')
+    throw new ForbiddenError('El número de vinculación no está activo en este negocio', 'LINKING_NUMBER_DISABLED')
   }
   const fields = (
     [
@@ -1922,7 +1922,7 @@ export async function setOrgSaleVerificationNumbers(
     `
     if (!sv) throw createServiceError('Venta no encontrada', 404)
     const venue = await tx.venue.findUnique({ where: { id: sv.venueId }, select: { organizationId: true } })
-    if (venue?.organizationId !== orgId) throw createServiceError('La venta no pertenece a esta organización', 403)
+    if (venue?.organizationId !== orgId) throw createServiceError('La venta no pertenece a este negocio', 403)
     if (!sv.isPortabilidad && fields.some(f => f.field === 'portedNumber')) {
       throw new BadRequestError('Esta venta no es de portabilidad: no lleva número portado', 'NOT_PORTABILIDAD')
     }

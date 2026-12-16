@@ -254,7 +254,7 @@ describe('refresco: una sesión PIN no cae a otra sucursal cuando la suya deja d
     primeSesion({ authMethod: 'PIN', venueId: 'venue_actual' })
     primeStaff({ venues: [venue('venue_actual', 'SUSPENDED'), venue('otro_venue', 'CLOSED')] } as any)
 
-    await expect(refreshAccessToken('refresh-viejo')).rejects.toThrow('Ninguno de tus establecimientos está operativo')
+    await expect(refreshAccessToken('refresh-viejo')).rejects.toThrow('Ninguna de tus sucursales está operativa')
     expect(grants.rotateGrant).not.toHaveBeenCalled()
   })
 })
@@ -382,7 +382,7 @@ describe('refresco: el filtro de venue no operativo sigue vivo (no se re-impleme
   it('sigue rechazando un venue NO operativo', async () => {
     primeStaff({ venues: [venue('venue_actual'), venue('venue_suspendido', 'SUSPENDED')] } as any)
 
-    await expect(refreshAccessToken('refresh-viejo', 'venue_suspendido')).rejects.toThrow(/operativo/i)
+    await expect(refreshAccessToken('refresh-viejo', 'venue_suspendido')).rejects.toThrow(/operativ[oa]/i)
     expect(grants.rotateGrant).not.toHaveBeenCalled()
   })
 })

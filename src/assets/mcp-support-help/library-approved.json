@@ -1,8 +1,8 @@
 {
   "version": 1,
   "approvedBy": "Claude (regla del founder, 30-nov)",
-  "approvedAt": "2026-12-16T01:56:24.822Z",
-  "approvedHash": "58e05430a8ec2a22adf8e5118e3d2ae0a269c0cd0bdb9800f6c05b27af7ab156",
+  "approvedAt": "2026-12-16T03:13:16.001Z",
+  "approvedHash": "c3312530dcd0b7a664c7b2792b93f3b2cd495e0ba7610d032b2ce2eeecab10a3",
   "retired": {
     "android/cobro/caja-cerrada-al-cobrar": "Promete «Abrir caja» al cobrar y la caja «Ninguna», apagadas (VERSION_MINIMA_VARIAS_CAJAS en null). Quitar este renglón al prenderlas (hz:nube0000:nadb8e1e).",
     "dashboard/terminales/elegir-caja-de-un-aparato": "Promete «Abrir caja» al cobrar y la caja «Ninguna», apagadas (VERSION_MINIMA_VARIAS_CAJAS en null). Quitar este renglón al prenderlas (hz:nube0000:nadb8e1e)."
@@ -154,7 +154,7 @@
       "requiredPermissions": []
     },
     "android/impresoras/agregar-y-probar-impresora": {
-      "sha256": "b8ba866d9c19c41798ce885308da76b1e143826970667d3fbc0460c93d0931c3",
+      "sha256": "5785ae1ed717dc8a49c1d1dc8018bdbe5a530422106180f0983adcf9921bc3d4",
       "requiredPermissions": []
     },
     "android/impresoras/la-comanda-no-sale": {
@@ -532,7 +532,7 @@
       ]
     },
     "dashboard/clientes/ajustar-sellos-de-un-cliente": {
-      "sha256": "fc30346fe4ebff9478a9747ddbbc628392e34eadecc8a7bf792da0d184cfbf1c",
+      "sha256": "e925aae3b43b3fc6f4186e29431cfa1dd609eae4af5988b2e665e2a95ce1358c",
       "requiredPermissions": [
         "customers:read",
         "loyalty:read",
@@ -1002,14 +1002,14 @@
       ]
     },
     "dashboard/menu/crear-o-editar-paquete-de-creditos": {
-      "sha256": "3953bfe2cc24248b2a870b58e316f7e7a358b314be46347ef06d0ffba4f4c8fe",
+      "sha256": "1d0e1263ab9666c49364074e1bf9229e569a374919272537bcc0beb1ff2476e6",
       "requiredPermissions": [
         "menu:read",
         "creditPacks:read"
       ]
     },
     "dashboard/menu/crear-o-editar-servicio": {
-      "sha256": "ef6935025b5bd1b487b680ebe5f355cea4559e889846bff3ef0875ba7715d292",
+      "sha256": "669393bc3a45ac41c4f83b65e987be50c46bc830ef8cdb114cccfbf2ccc0ef1b",
       "requiredPermissions": [
         "menu:read"
       ]
@@ -1741,7 +1741,7 @@
       "requiredPermissions": []
     },
     "windows/impresoras/agregar-y-probar-impresora": {
-      "sha256": "7d2580f6d3ff3a9f369d36c5348cacb35f4e17f8b2d46ea1d9b452ec0be2faeb",
+      "sha256": "2edcc541a953dd0b4b8b36552a31483189bc6b0e59ee85c112f1edf09c11280f",
       "requiredPermissions": []
     },
     "windows/impresoras/la-comanda-no-sale": {

@@ -429,7 +429,7 @@ describe('order.mobile.service', () => {
         items: [{ productId: 'prod-1', quantity: 1, discountId: 'disc-does-not-exist' }],
         source: 'AVOQADO_IOS',
       }),
-    ).rejects.toThrow('Descuento no encontrado o no pertenece a este local: disc-does-not-exist')
+    ).rejects.toThrow('Descuento no encontrado o no pertenece a esta sucursal: disc-does-not-exist')
 
     expect(prismaMock.order.create).not.toHaveBeenCalled()
   })
@@ -733,7 +733,7 @@ describe('order.mobile.service', () => {
         items: [{ productId: 'prod-1', quantity: 1, discountId: 'disc-order' }],
         source: 'AVOQADO_IOS',
       }),
-    ).rejects.toThrow('Descuento "Descuento de orden" es de alcance de orden y no puede aplicarse a un artículo individual')
+    ).rejects.toThrow('Descuento "Descuento de orden" es de alcance de orden y no puede aplicarse a un producto individual')
 
     expect(prismaMock.order.create).not.toHaveBeenCalled()
   })

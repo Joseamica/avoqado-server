@@ -76,7 +76,7 @@ export async function ensureCrmTeamVenue(): Promise<{ venueId: string; organizat
     } catch (error) {
       // Another venue already has the slug: it is never adopted (the sellers would become its VIEWERs).
       if (error instanceof Prisma.PrismaClientKnownRequestError && error.code === 'P2002') {
-        throw new InternalServerError(`Ya hay un venue «${CRM_TEAM_VENUE_SLUG}» que no es del equipo de ventas: cámbiale el slug`)
+        throw new InternalServerError(`Ya hay una sucursal «${CRM_TEAM_VENUE_SLUG}» que no es del equipo de ventas: cámbiale el slug`)
       }
       throw error
     }

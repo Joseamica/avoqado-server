@@ -665,7 +665,7 @@ export class ConversationOrchestratorService {
         return this.queryResult(
           step.tool,
           links,
-          links.links.length > 0 ? `Tienes ${links.total} links de pago:\n${list}${more}` : 'No encontré links de pago para este venue.',
+          links.links.length > 0 ? `Tienes ${links.total} links de pago:\n${list}${more}` : 'No encontré links de pago para esta sucursal.',
           links.links.length,
         )
       }
@@ -690,7 +690,7 @@ export class ConversationOrchestratorService {
           summary,
           summary.totalLinks > 0
             ? `Tienes ${summary.totalLinks} links de pago: ${summary.activeLinks} activos y ${summary.pausedLinks} pausados. Han cobrado ${this.money(summary.totalCollected, summary.currency)} en ${summary.paymentCount} pagos y ${summary.checkoutSessionCount} sesiones de checkout.`
-            : 'No encontré links de pago para este venue.',
+            : 'No encontré links de pago para esta sucursal.',
         )
       }
       case 'reservations.summary': {
@@ -876,7 +876,7 @@ export class ConversationOrchestratorService {
           team,
           team.members.length > 0
             ? `Tienes ${team.total} miembros en tu equipo:\n${list}${more}`
-            : 'No encontré miembros de equipo para este venue.',
+            : 'No encontré miembros de equipo para esta sucursal.',
           team.members.length,
         )
       }
@@ -1089,7 +1089,7 @@ export class ConversationOrchestratorService {
       return `About ${topic}: ${reason} I can help with data and operations for the current venue.`
     }
 
-    return `Sobre ${topic}: ${reason} Puedo ayudarte con datos y operaciones del venue actual.`
+    return `Sobre ${topic}: ${reason} Puedo ayudarte con datos y operaciones de la sucursal actual.`
   }
 
   private violationTypeForUnsupported(topic: string, reason: string): SecurityViolationType {

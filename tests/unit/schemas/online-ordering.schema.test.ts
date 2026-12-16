@@ -72,7 +72,7 @@ describe('menuAvailabilityBody: ids seguros (A9)', () => {
     for (const mal of ['p1\u0000', 'p\u001b1', 'p 1', 'p'.repeat(41)]) {
       const r = marcar({ productIds: [mal] })
       expect(r.success).toBe(false)
-      expect(JSON.stringify(r)).toContain('Platillo inválido')
+      expect(JSON.stringify(r)).toContain('Producto inválido')
       const c = marcar({ categoryIds: [mal] })
       expect(c.success).toBe(false)
       expect(JSON.stringify(c)).toContain('Categoría inválida')

@@ -18,7 +18,7 @@ export const ACTIVA_EL = new Date('2026-09-20T18:00:00Z') // activar el 20-sep: 
 export const OPERACION_EN_CURSO = {
   statusCode: 409,
   code: 'OPERACION_EN_CURSO',
-  message: 'Otra operación está cambiando esta sede o su organización; intenta de nuevo en un momento',
+  message: 'Otra operación está cambiando esta sede o su negocio; intenta de nuevo en un momento',
 }
 export const DEMO_RECHAZADA = { statusCode: 409, code: 'LIVE_DEMO_CON_PAGO_AL_PERSONAL' }
 export const dormir = (ms: number) => new Promise(r => setTimeout(r, ms))
