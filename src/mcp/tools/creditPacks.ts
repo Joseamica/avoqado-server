@@ -11,6 +11,7 @@ import { auditMcpWrite } from '../audit'
 import { CreditPurchaseStatus } from '@prisma/client'
 import { formatInTimeZone } from 'date-fns-tz'
 import { es } from 'date-fns/locale'
+import { clasesQueNoAceptanPaquetes } from '@/services/credits/paqueteVendible'
 
 // Credit packs ("paquete de 10 clases / 10 masajes" — buy N, redeem over time): core to the
 // appointment-services ICP. Gated by creditPacks:read (mirrors the dashboard route). Money PESOS.
@@ -32,7 +33,7 @@ export function registerCreditPackTools(server: McpServer, scope: McpScope) {
 
   server.tool(
     'list_credit_packs',
-    'Prepaid credit packs / bundles (paquetes) a venue you can access sells — e.g. "Paquete 10 clases", "5 masajes": each with its name, price (pesos), what it INCLUDES (each product/service + how many credits, e.g. 10 classes), whether active, and how many have been SOLD. Answers "¿qué paquetes vendo? ¿cuánto cuesta el de 10 clases? ¿qué incluye?". Pass venueId. Requires creditPacks:read. For one customer\'s remaining balance use customer_credit_balance.',
+    'Prepaid credit packs / bundles (paquetes) a venue you can access sells — e.g. "Paquete 10 clases", "5 masajes": each with its name, price (pesos), what it INCLUDES (each product/service + how many credits, e.g. 10 classes), whether active, which included classes/services currently block selling it (notSellableBecause: deleted or not accepting packs), and how many have been SOLD. Answers "¿qué paquetes vendo? ¿cuánto cuesta el de 10 clases? ¿qué incluye?". Pass venueId. Requires creditPacks:read. For one customer\'s remaining balance use customer_credit_balance.',
     {
       venueId: z.string().describe('Venue whose credit packs to list (must be in your scope)'),
       includeInactive: z.boolean().optional().describe('Also include inactive packs (default: all packs are returned)'),
@@ -52,6 +53,8 @@ export function registerCreditPackTools(server: McpServer, scope: McpScope) {
           price: num(p.price), // pesos
           currency: p.currency,
           active: p.active,
+          // hz:3a184f5b:D5: «a la venta» pero sin venderse porque una de sus clases no acepta paquetes.
+          notSellableBecause: clasesQueNoAceptanPaquetes(p.items),
           sold: p._count.purchases,
           badge: p.badgeText ? { text: p.badgeText, icon: p.badgeIcon ?? null } : null,
           includes: p.items.map(renglonDelPaquete),
@@ -345,7 +348,10 @@ export function registerCreditPackTools(server: McpServer, scope: McpScope) {
           id: true,
           name: true,
           price: true,
-          items: { select: { quantity: true, unlimited: true, product: { select: { name: true } } } },
+          maxPerCustomer: true,
+          items: {
+            select: { quantity: true, unlimited: true, product: { select: { name: true, allowCreditRedemption: true, deletedAt: true } } },
+          },
         },
         take: 5,
       })
@@ -359,10 +365,35 @@ export function registerCreditPackTools(server: McpServer, scope: McpScope) {
         })
       }
       const pack = packs[0]
+      // hz:3a184f5b:D5: SÓLO en la vista previa: con ella la cajera cobra por fuera (Codex D5 r1 #4). Al confirmar ya cobró:
+      // se entrega aunque la clase se haya apagado entre medias (Codex D5 r2 #1), como toda entrega de lo cobrado.
+      const noAceptan = confirm ? [] : clasesQueNoAceptanPaquetes(pack.items)
+      if (noAceptan.length > 0) {
+        return text({
+          ok: false,
+          notSellable: true,
+          error:
+            `El paquete "${pack.name}" no se puede vender: ${noAceptan.map(n => `«${n}»`).join(', ')} no acepta paquetes. ` +
+            'Prende «Acepta paquetes de créditos» en su ficha (si la borraron, quítala del paquete o desactiva el paquete). No cobres todavía.',
+        })
+      }
       // El precio lo manda el catálogo, no quien llama.
       const price = num(pack.price)
 
       if (!confirm) {
+        // Codex D5 r3 #1: el tope por cliente también se dice ANTES de la vista previa (la entrega lo exige y la cajera ya cobró).
+        if (pack.maxPerCustomer != null) {
+          const previas = await prisma.creditPackPurchase.count({
+            where: { venueId, customerId: c.id, creditPackId: pack.id, status: { not: CreditPurchaseStatus.REFUNDED } },
+          })
+          if (previas >= pack.maxPerCustomer) {
+            return text({
+              ok: false,
+              notSellable: true,
+              error: `${customerName} ya compró el máximo de ${pack.maxPerCustomer} de "${pack.name}". No cobres.`,
+            })
+          }
+        }
         return text({
           ok: false,
           requiresConfirmation: true,
