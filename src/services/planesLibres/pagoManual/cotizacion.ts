@@ -114,12 +114,7 @@ export async function cotizar(
   const otro = await otroPrepagoVivo(db, venueId, origen.id, ahora)
   if (otro) {
     const venue = await db.venue.findUnique({ where: { id: venueId }, select: { timezone: true } })
-    const tz = venue?.timezone
-    throw new ConflictError(
-      `Ya tienes pagado otro periodo, del ${fechaCorta(otro.startsAt, tz)} al ${fechaCorta(otro.endsAt, tz)}: podrás cambiar de plan cuando sea tu plan activo`,
-      'CAMBIO_CON_PAGO_FUTURO',
-      { startsAt: otro.startsAt.toISOString(), endsAt: otro.endsAt.toISOString() },
-    )
+    throw errorDePagoFuturo(otro, venue?.timezone)
   }
 
   const quedanMs = origen.endsAt.getTime() - ahora.getTime()
@@ -221,6 +216,15 @@ export async function finPagado(db: Db, venueId: string): Promise<Date | null> {
           AND p."composition" @> jsonb_build_array(jsonb_build_object('contractId', c."id")))
     ) AS fin`
   return fila?.fin ?? null
+}
+
+/** CAMBIO con otro prepago vivo (r9 #4): el mismo 409 al cotizar (C3) y al confirmar (C6). */
+export function errorDePagoFuturo(otro: { startsAt: Date; endsAt: Date }, tz: string | null | undefined): ConflictError {
+  return new ConflictError(
+    `Ya tienes pagado otro periodo, del ${fechaCorta(otro.startsAt, tz)} al ${fechaCorta(otro.endsAt, tz)}: podrás cambiar de plan cuando sea tu plan activo`,
+    'CAMBIO_CON_PAGO_FUTURO',
+    { startsAt: otro.startsAt.toISOString(), endsAt: otro.endsAt.toISOString() },
+  )
 }
 
 /** CAMBIO: otro PREPAGO vivo del negocio que no es el origen, empezado o no (r8 #7, r9 #4): cambiar cobraría días que ya pagó. */

@@ -1,6 +1,6 @@
 /**
  * Planes libres, B6 (E9): las correcciones a mano del SUPERADMIN sobre los contratos locales, en /api/v1/superadmin/planes-libres.
- * C5: «Avisos de pago» (lista, detalle, elegir, ligar y buscar), en el mismo router.
+ * C5: «Avisos de pago» (lista, detalle, elegir, ligar y buscar), en el mismo router. C6-1: «Confirmar».
  * Hereda el token y el rol SUPERADMIN del router padre (`superadmin.routes.ts`).
  *
  * Delgado: `zod` revisa sólo la forma (estricta, en español) y responde 400 `PLANES_LIBRES_INVALIDO` antes de llamar al servicio; las
@@ -18,6 +18,7 @@ import {
   ligarAviso,
   listarAvisos,
 } from '@/services/planesLibres/pagoManual/avisosDePago.service'
+import { confirmarIntento, type Confirmacion } from '@/services/planesLibres/pagoManual/confirmar.service'
 import { asyncHandler } from '@/utils/asyncHandler'
 
 const errorMap: z.ZodErrorMap = () => ({ message: 'Falta este dato o no tiene el formato esperado.' })
@@ -81,6 +82,22 @@ const cuerpoDeElegir = z
   .strict(NO_ADMITIDO)
 const cuerpoDeLigar = z
   .object({ intentoId: id, revisiones: z.object({ aviso: revision, intento: revision }, { errorMap }).strict(NO_ADMITIDO) }, { errorMap })
+  .strict(NO_ADMITIDO)
+const centavos = z.number({ errorMap }).int('El monto va en centavos, sin decimales.').min(1, 'El monto debe ser mayor que cero.')
+/** El SPEI se revisa en `normalizarDeposito` (C2, la única entrada), con su propio 400; aquí sólo la forma de lo demás. */
+const cuerpoDeConfirmar = z
+  .object(
+    {
+      revision,
+      deposito: z.record(z.unknown(), { errorMap }),
+      mismoAbono: z.array(id, { errorMap }).max(50, 'Marca a lo más 50 comprobantes.'),
+      aceptarDiferencia: z
+        .object({ cotizadoCents: centavos, recibidoCents: centavos, motivo: z.string({ errorMap }) }, { errorMap })
+        .strict(NO_ADMITIDO)
+        .optional(),
+    },
+    { errorMap },
+  )
   .strict(NO_ADMITIDO)
 const consultaDeFolio = z.object(
   { venueId: id, folio: z.string({ errorMap }).trim().min(1, 'Escribe el folio.').max(20, 'El folio es de 20 caracteres a lo más.') },
@@ -156,6 +173,13 @@ export const ligarAvisoAIntento = asyncHandler(async (req, res) => {
   const avisoId = parse(id, req.params.intentoId)
   const { intentoId, revisiones } = parse(cuerpoDeLigar, req.body)
   res.json({ success: true, data: await ligarAviso(avisoId, intentoId, req.authContext!.userId, revisiones) })
+})
+
+/** `POST /avisos-de-pago/:intentoId/confirmar` — C6-1: registra el abono y aplica el plan cotizado (R34). */
+export const confirmarAviso = asyncHandler(async (req, res) => {
+  const intentoId = parse(id, req.params.intentoId)
+  const cuerpo = parse(cuerpoDeConfirmar, req.body)
+  res.json({ success: true, data: await confirmarIntento(intentoId, req.authContext!.userId, cuerpo as Confirmacion) })
 })
 
 /** `GET /pedidos-de-terminal?montoCents&fecha` — pedidos SPEI de toda la plataforma por monto, del más cercano a la fecha (R33). */

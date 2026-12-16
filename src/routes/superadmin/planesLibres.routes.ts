@@ -11,5 +11,6 @@ router.get('/avisos-de-pago/buscar', controller.buscarAvisoPorFolio)
 router.get('/avisos-de-pago/:intentoId', controller.detalleDeAviso)
 router.post('/avisos-de-pago/:intentoId/elegir', controller.elegirOfertaDelAviso)
 router.post('/avisos-de-pago/:intentoId/ligar', controller.ligarAvisoAIntento)
+router.post('/avisos-de-pago/:intentoId/confirmar', controller.confirmarAviso)
 router.get('/pedidos-de-terminal', controller.pedidosDeTerminal)
 export default router

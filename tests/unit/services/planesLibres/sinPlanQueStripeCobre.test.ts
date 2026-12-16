@@ -319,6 +319,8 @@ describe('C1: plan v2, sin vencer compras, sueltas que el plan trae y stripeCobr
         statusCode: 409,
         code: 'PLAN_ABSORBE_SUELTA',
         message: texto,
+        // C6 arma su propio texto para el founder con estos nombres.
+        details: { nombres: ['Inventario'] },
       })
       // Segunda lectura (una suelta que se compra mientras se revisan las ligas): también.
       mockInventario.mockReset().mockResolvedValueOnce(sinNada).mockResolvedValueOnce(vivo)

@@ -4146,6 +4146,31 @@ Aviso interno para el equipo de Avoqado. Aviso de privacidad: https://avoqado.io
     return this.sendEmail({ to: email, subject, html, text, idempotencyKey: data.idempotencyKey })
   }
 
+  /** Planes libres C6: el SUPERADMIN confirmó la transferencia del plan. `pagadoHasta` ya viene en «4-ene» (Fallo #4: `finPagado`). */
+  async sendPagoConfirmadoEmail(
+    email: string,
+    data: { venueName: string; planName: string; pagadoHasta: string; billingUrl: string; idempotencyKey: string },
+  ): Promise<boolean> {
+    const subject = 'Confirmamos tu pago'
+    const linea = `Confirmamos tu pago. Tu plan ${data.planName} está pagado hasta el ${data.pagadoHasta}`
+    const html = this.buildPlanEmailHtml({
+      locale: 'es',
+      title: subject,
+      venueName: data.venueName,
+      bodyHtml: `<p style="font-size: 16px; margin: 0 0 16px 0; color: #000;">${escapeHtml(linea)}</p>`,
+      ctaLabel: 'Ver mi plan',
+      ctaUrl: data.billingUrl,
+    })
+    const text = `${linea}
+
+Ver mi plan: ${data.billingUrl}
+
+---
+Servicios Tecnologicos Avo S.A. de C.V.
+Aviso de privacidad: https://avoqado.io/privacy`
+    return this.sendEmail({ to: email, subject, html, text, idempotencyKey: data.idempotencyKey })
+  }
+
   /**
    * Exportes en segundo plano: aviso de que el archivo quedó listo o de que no se pudo armar.
    * Plantilla canónica de `sendShopifyPorRevisarEmail`. EXENTO de baja: es un recibo de algo que la persona pidió con

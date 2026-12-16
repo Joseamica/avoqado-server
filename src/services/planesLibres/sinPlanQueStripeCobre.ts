@@ -96,10 +96,13 @@ async function revisarLoVivo(
         select: { code: true, name: true },
         take: codigos.length,
       })
-      const lista = codigos.map(code => nombres.find(f => f.code === code)?.name ?? code).join(', ')
+      const deCadaUna = codigos.map(code => nombres.find(f => f.code === code)?.name ?? code)
+      const lista = deCadaUna.join(', ')
+      // C6 dice lo mismo al founder con su propio texto (MENSAJE_CONFIRMAR_CON_SUELTA): los nombres viajan en `details`.
       throw new ConflictError(
         `Ya pagas ${lista} aparte con tarjeta: quítala en «Tu plan» y, cuando termine lo que ya pagaste de ella, paga este plan por transferencia`,
         'PLAN_ABSORBE_SUELTA',
+        { nombres: deCadaUna },
       )
     }
   }

@@ -59,7 +59,8 @@ const DIAS_DE_UN_INSTRUIDO = 30
 const TOPE_DE_LA_LISTA = 100
 
 const esP2002 = (e: unknown) => e instanceof Prisma.PrismaClientKnownRequestError && e.code === 'P2002'
-const folioNuevo = () => `AVQ-${Array.from({ length: 6 }, () => LETRAS_DEL_FOLIO[randomInt(LETRAS_DEL_FOLIO.length)]).join('')}`
+/** Un folio nuevo «AVQ-XXXXXX»; C6 lo usa para el aviso que recibe los comprobantes sobrantes. */
+export const folioNuevo = () => `AVQ-${Array.from({ length: 6 }, () => LETRAS_DEL_FOLIO[randomInt(LETRAS_DEL_FOLIO.length)]).join('')}`
 
 /** La cuenta del founder (la misma del pedido de terminales por SPEI); `null` si falta un dato. */
 function cuentaParaTransferir(): { beneficiario: string; clabe: string; rfc: string; banco: string } | null {

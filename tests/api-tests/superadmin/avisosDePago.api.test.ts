@@ -1,5 +1,5 @@
 /*
-  Planes libres C5: la capa HTTP de «Avisos de pago» en /api/v1/superadmin/planes-libres.
+  Planes libres C5 y C6-1: la capa HTTP de «Avisos de pago» (y «Confirmar») en /api/v1/superadmin/planes-libres.
 
   Arranca el Express real (token → SUPERADMIN del router padre → controlador) con el servicio simulado (sus reglas tienen su suite
   unit y su prueba contra Postgres): aquí se mide que las rutas estén montadas y guardadas, que `buscar` no se tome por un id, que los
@@ -24,6 +24,7 @@ const mockElegir = jest.fn()
 const mockLigar = jest.fn()
 const mockBuscar = jest.fn()
 const mockPedidos = jest.fn()
+const mockConfirmar = jest.fn()
 jest.mock('../../../src/services/planesLibres/pagoManual/avisosDePago.service', () => ({
   ESTADOS_DEL_INTENTO: ['INSTRUIDO', 'AVISADO', 'CONFIRMADO', 'NO_LLEGO', 'EN_DEVOLUCION', 'DEVUELTO', 'LIGADO'],
   listarAvisos: (...a: unknown[]) => mockListar(...a),
@@ -32,6 +33,10 @@ jest.mock('../../../src/services/planesLibres/pagoManual/avisosDePago.service', 
   ligarAviso: (...a: unknown[]) => mockLigar(...a),
   buscarIntento: (...a: unknown[]) => mockBuscar(...a),
   buscarPedidosDeTerminal: (...a: unknown[]) => mockPedidos(...a),
+}))
+
+jest.mock('../../../src/services/planesLibres/pagoManual/confirmar.service', () => ({
+  confirmarIntento: (...a: unknown[]) => mockConfirmar(...a),
 }))
 
 import jwt from 'jsonwebtoken'
@@ -58,15 +63,21 @@ const como = (role = 'SUPERADMIN') => ({ Authorization: `Bearer ${token(role)}` 
 
 const ELEGIR = { revision: 1, motivo: 'NUEVO', planId: 'PRO', opcion: 'MES' }
 const LIGAR = { intentoId: DESTINO, revisiones: { aviso: 1, intento: 2 } }
+const CONFIRMAR = {
+  revision: 1,
+  deposito: { bancoEmisor: '40012', fechaOperacion: '2026-12-14', clave: 'ABC123', montoCents: 49900 },
+  mismoAbono: ['ccomprobante0000000000001'],
+}
 const rutas = [
   { nombre: 'lista', metodo: 'get' as const, url: `${BASE}/avisos-de-pago` },
   { nombre: 'buscar folio', metodo: 'get' as const, url: `${BASE}/avisos-de-pago/buscar?venueId=${VENUE}&folio=AVQ-1` },
   { nombre: 'detalle', metodo: 'get' as const, url: `${BASE}/avisos-de-pago/${AVISO}` },
   { nombre: 'elegir', metodo: 'post' as const, url: `${BASE}/avisos-de-pago/${AVISO}/elegir`, cuerpo: ELEGIR },
   { nombre: 'ligar', metodo: 'post' as const, url: `${BASE}/avisos-de-pago/${AVISO}/ligar`, cuerpo: LIGAR },
+  { nombre: 'confirmar', metodo: 'post' as const, url: `${BASE}/avisos-de-pago/${AVISO}/confirmar`, cuerpo: CONFIRMAR },
   { nombre: 'pedidos de terminal', metodo: 'get' as const, url: `${BASE}/pedidos-de-terminal?montoCents=348000&fecha=2026-03-15` },
 ]
-const servicios = () => [mockListar, mockDetalle, mockElegir, mockLigar, mockBuscar, mockPedidos]
+const servicios = () => [mockListar, mockDetalle, mockElegir, mockLigar, mockBuscar, mockPedidos, mockConfirmar]
 
 beforeEach(() => {
   jest.clearAllMocks()
@@ -78,7 +89,7 @@ describe('«Avisos de pago» — montaje y guardia', () => {
     expect((await api()[r.metodo](r.url).send(r.cuerpo)).status).toBe(401)
   })
 
-  it.each(['OWNER', 'ADMIN', 'MANAGER'])('🔴 403 para %s en las seis rutas: son del founder', async role => {
+  it.each(['OWNER', 'ADMIN', 'MANAGER'])('🔴 403 para %s en las siete rutas: son del founder', async role => {
     for (const r of rutas) expect((await api()[r.metodo](r.url).set(como(role)).send(r.cuerpo)).status).toBe(403)
     for (const m of servicios()) expect(m).not.toHaveBeenCalled()
   })
@@ -108,8 +119,25 @@ describe('con SUPERADMIN', () => {
   })
 
   it('los pedidos de terminal reciben el monto como número', async () => {
-    expect((await api().get(rutas[5].url).set(como())).status).toBe(200)
+    expect((await api().get(rutas[6].url).set(como())).status).toBe(200)
     expect(mockPedidos).toHaveBeenCalledWith({ montoCents: 348000, fecha: '2026-03-15' })
+  })
+
+  it('confirmar llega con su id, el actor del token y el cuerpo tal cual (el SPEI lo revisa C2)', async () => {
+    const conDiferencia = { ...CONFIRMAR, aceptarDiferencia: { cotizadoCents: 49900, recibidoCents: 50000, motivo: 'Pagó de más' } }
+    for (const cuerpo of [CONFIRMAR, conDiferencia]) {
+      mockConfirmar.mockClear()
+      expect((await api().post(rutas[5].url).set(como()).send(cuerpo)).status).toBe(200)
+      expect(mockConfirmar).toHaveBeenCalledWith(AVISO, 'user_test', cuerpo)
+    }
+  })
+
+  it('el 409 de confirmar (Stripe cobra un plan) sale con su código y el texto del founder', async () => {
+    const texto = 'Este negocio paga su plan con tarjeta. Espera a que termine su plan para confirmar esta transferencia, o devuélvela.'
+    mockConfirmar.mockRejectedValueOnce(new ConflictError(texto, 'PLAN_CLASICO_CON_TARJETA'))
+    const res = await api().post(rutas[5].url).set(como()).send(CONFIRMAR)
+    expect(res.status).toBe(409)
+    expect(res.body).toMatchObject({ code: 'PLAN_CLASICO_CON_TARJETA', message: texto })
   })
 
   it('el 409 del servicio sale con su código y su texto', async () => {
@@ -131,6 +159,24 @@ describe('entradas inválidas: 400 PLANES_LIBRES_INVALIDO antes del servicio', (
     ['elegir con un campo de más', 'post', rutas[3].url, { ...ELEGIR, importeCents: 1 }],
     ['ligar sin revisiones', 'post', rutas[4].url, { intentoId: DESTINO }],
     ['ligar con un campo de más en revisiones', 'post', rutas[4].url, { ...LIGAR, revisiones: { aviso: 1, intento: 2, x: 1 } }],
+    ['confirmar sin revisión', 'post', rutas[5].url, { deposito: CONFIRMAR.deposito, mismoAbono: CONFIRMAR.mismoAbono }],
+    ['confirmar sin depósito', 'post', rutas[5].url, { revision: 1, mismoAbono: CONFIRMAR.mismoAbono }],
+    ['confirmar con el depósito como texto', 'post', rutas[5].url, { ...CONFIRMAR, deposito: 'ABC123' }],
+    ['confirmar sin «mismo abono»', 'post', rutas[5].url, { revision: 1, deposito: CONFIRMAR.deposito }],
+    ['confirmar con 51 comprobantes', 'post', rutas[5].url, { ...CONFIRMAR, mismoAbono: Array(51).fill(AVISO) }],
+    ['confirmar con un campo de más', 'post', rutas[5].url, { ...CONFIRMAR, staffId: 'otro' }],
+    [
+      'confirmar con la diferencia en pesos con decimales',
+      'post',
+      rutas[5].url,
+      { ...CONFIRMAR, aceptarDiferencia: { cotizadoCents: 499.5, recibidoCents: 500, motivo: 'x' } },
+    ],
+    [
+      'confirmar con un campo de más en la diferencia',
+      'post',
+      rutas[5].url,
+      { ...CONFIRMAR, aceptarDiferencia: { cotizadoCents: 49900, recibidoCents: 50000, motivo: 'x', ok: true } },
+    ],
     ['pedidos con monto 0', 'get', `${BASE}/pedidos-de-terminal?montoCents=0&fecha=2026-03-15`, undefined],
     ['pedidos con fecha mal escrita', 'get', `${BASE}/pedidos-de-terminal?montoCents=100&fecha=15-03-2026`, undefined],
   ]
