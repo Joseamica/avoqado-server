@@ -1074,7 +1074,7 @@ describe('CreditPack Public Service', () => {
         expect(prismaMock.moneyAnomaly.createMany).toHaveBeenCalledWith({
           data: [
             expect.objectContaining({
-              category: 'CREDIT_PACK_LINE_HELD',
+              category: 'CREDIT_PACK_ONLINE_LINE_MISSING',
               stripeEventId: `checkout:${checkoutSessionId}`,
               venueId: VENUE_ID,
               observedState: expect.objectContaining({ faltan: [{ productId: 'prod-shake', quantity: 2 }] }),
@@ -1103,7 +1103,7 @@ describe('CreditPack Public Service', () => {
           expect.objectContaining({
             data: [
               expect.objectContaining({
-                category: 'CREDIT_PACK_LINE_HELD',
+                category: 'CREDIT_PACK_ONLINE_LINE_MISSING',
                 observedState: expect.objectContaining({ faltan: [{ productId: 'prod-yoga', quantity: 10 }] }),
               }),
             ],
