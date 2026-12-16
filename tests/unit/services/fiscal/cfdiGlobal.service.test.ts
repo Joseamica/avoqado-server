@@ -456,6 +456,24 @@ describe('C1 · ticketParaGlobal — entra con su foto o sale con su motivo', ()
       orden: { porTratamiento: { IVA_0: 20000 } },
     })
   })
+  it('hz:e1c9f36f:D1 · mezclado, reserva para 2 con el extra ya por las 2 piezas: entra y congela 2 cortes y 2 esmaltes', () => {
+    const corte = item('corte', 'IVA_16', 230, {
+      quantity: 2,
+      unitPrice: Dc(100),
+      modifiers: [{ name: 'Esmalte', price: Dc(30), quantity: 1 }],
+    })
+    expect(ticketParaGlobal(ticket([corte, item('libro', 'EXENTO', 50)], 280, { reservationId: 'res-1' }) as any)).toMatchObject({
+      ok: true,
+      orden: {
+        porTratamiento: { IVA_16: 23000, EXENTO: 5000 },
+        conceptosReales: [
+          { cantidad: 2, precio: '100.000000', tratamiento: 'IVA_16' },
+          { cantidad: 2, precio: '15.000000', tratamiento: 'IVA_16' },
+          { cantidad: 1, precio: '50.000000', tratamiento: 'EXENTO' },
+        ],
+      },
+    })
+  })
   it('🔴 todo-16: entra con las líneas de hoy y la forma de su cobro mayor', () => {
     expect(ticketParaGlobal(ticket([item('pan', 'IVA_16', 116)], 116) as any)).toMatchObject({
       ok: true,
