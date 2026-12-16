@@ -999,7 +999,7 @@ async function responderSegundaCaptura(
 export function mapDigitalReceiptResponse<T extends { accessKey: string }>(
   receipt: T | null | undefined,
   autofacturaAvailable = false,
-): (T & { receiptUrl: string; autofacturaAvailable: boolean }) | null {
+): (T & { receiptUrl: string; autofacturaAvailable: boolean } & ReturnType<typeof nombresParaLaTerminal>) | null {
   if (!receipt) return null
   // Purely ADDITIVE: keep every field the idempotent branches already returned (id, accessKey,
   // dataSnapshot, status, …) and just ADD the constructed `receiptUrl` the TPV client needs.

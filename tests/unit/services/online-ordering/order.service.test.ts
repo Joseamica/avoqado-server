@@ -2125,7 +2125,7 @@ describe('getTrackingByToken', () => {
       ]
       prismaMock.onlineOrder.findUnique.mockResolvedValue(folio({ orderDiscounts: filas, _count: { orderDiscounts: 4 } }))
       const t = await getTrackingByToken('T'.repeat(32))
-      expect(t!.beneficios.map(b => b.nombre)).toEqual(['Descuento', 'Cortesía', '2x1 del martes', 'Cliente frecuente'])
+      expect(t!.beneficios?.map(b => b.nombre)).toEqual(['Descuento', 'Cortesía', '2x1 del martes', 'Cliente frecuente'])
     })
 
     it('un premio que sigue aplicado ⇒ beneficioRegresado false', async () => {
