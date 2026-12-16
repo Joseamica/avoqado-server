@@ -25,7 +25,7 @@ import {
   resolveInterVenueTransferVariance,
 } from '@/services/dashboard/interVenueTransfer.service'
 import { quarantineBatch, releaseBatchFromQuarantine } from '@/services/dashboard/fifoBatch.service'
-import { fijarInterruptorDeLotes } from '@/services/inventory/importeDelLote'
+import { ponerModoDeLotes } from '@tests/__helpers__/modoDeLotes'
 
 jest.setTimeout(60_000)
 
@@ -61,7 +61,7 @@ describe('lotes con importe · traslados (T7)', () => {
     })
   })
 
-  afterEach(() => fijarInterruptorDeLotes(null))
+  afterEach(() => ponerModoDeLotes(null))
 
   afterAll(async () => {
     // Sin ids no se borra nada: Prisma ignora un filtro undefined y vaciaría la tabla.
@@ -209,7 +209,7 @@ describe('lotes con importe · traslados (T7)', () => {
     ['apagado = hoy', false],
     ['prendido = R3', true],
   ])('%s', (_nombre, prendido) => {
-    beforeEach(() => fijarInterruptorDeLotes(prendido ? new Date() : null))
+    beforeEach(() => ponerModoDeLotes(prendido ? new Date() : null))
 
     it('I4: despachar 10 de dos lotes, recibir 4 + 5 y perder 1 suma lo que salió del origen', async () => {
       const origen = await insumo(origenVenue, Unit.KILOGRAM, '12', '1.5')
@@ -344,7 +344,55 @@ describe('lotes con importe · traslados (T7)', () => {
   // ── sólo prendido ───────────────────────────────────────────────────────────
 
   describe('prendido', () => {
-    beforeEach(() => fijarInterruptorDeLotes(new Date()))
+    // F1b, requisito 4: la salida contestaba distinto que la recepción y la diferencia (redondeaba sin decirlo).
+    it('🔴 despachar 0.9996 kg responde 400 y no escribe nada; repetir una salida que se hizo apagado contesta lo de siempre', async () => {
+      const origen = await insumo(origenVenue, Unit.KILOGRAM, '3', '10')
+      const destino = await insumo(destinoVenue, Unit.KILOGRAM, '0', '5')
+      const a = await loteDeOrigen(origen, Unit.KILOGRAM, '3', '10', '30.00', 2)
+      const crear = async () => {
+        const t = await createInterVenueTransfer(
+          origenVenue,
+          {
+            mode: InterVenueTransferMode.PUSH,
+            sourceVenueId: origenVenue,
+            destinationVenueId: destinoVenue,
+            items: [{ sourceRawMaterialId: origen, destinationRawMaterialId: destino, quantity: 1 }],
+          },
+          staffId,
+        )
+        const envio = {
+          idempotencyKey: randomUUID(),
+          items: [{ itemId: t.items[0].id, quantity: 0.9996, shortfallReason: 'Merma al pesar' }],
+        }
+        return () => dispatchInterVenueTransfer(origenVenue, t.id, envio, staffId)
+      }
+      const rechazada = await crear()
+      await expect(rechazada()).rejects.toMatchObject({
+        statusCode: 400,
+        message: expect.stringMatching(/excede la precisión del inventario/),
+      })
+      expect((await lotes(origen)).map(l => [l.id, l.q, l.rv])).toEqual([[a, '3', '30']])
+      expect(await costosDe(origen, RawMaterialMovementType.TRANSFER_OUT)).toEqual([])
+
+      await ponerModoDeLotes(null)
+      const hecha = await crear()
+      const primera = await hecha()
+      await ponerModoDeLotes(new Date())
+      expect((await hecha())?.status).toBe(primera?.status)
+    })
+
+    // F1b, requisito 6: el costo que ENSEÑA el lote del destino sale de lo que valió el envío, no del costo por unidad del origen.
+    it('🔴 3 kg que salieron por $10.00 llegan a un lote que dice $3.33333333 por kg, no $3.3333', async () => {
+      const origen = await insumo(origenVenue, Unit.KILOGRAM, '3', '3.3333')
+      const destino = await insumo(destinoVenue, Unit.KILOGRAM, '0', '5')
+      await loteDeOrigen(origen, Unit.KILOGRAM, '3', '3.3333', '10.00', 2)
+      const t = await despachar(origen, destino, '3')
+      await recibir(t, '3')
+      const [l] = await prisma.stockBatch.findMany({ where: { rawMaterialId: destino }, select: { costPerUnit: true }, take: 2 })
+      expect(txt(l.costPerUnit)).toBe('3.33333333')
+    })
+
+    beforeEach(() => ponerModoDeLotes(new Date()))
 
     it('I4 perdiendo primero: la diferencia toma el primer tramo y las recepciones siguen donde quedó', async () => {
       const origen = await insumo(origenVenue, Unit.KILOGRAM, '12', '1.5')
@@ -427,12 +475,11 @@ describe('lotes con importe · traslados (T7)', () => {
     it('una asignación despachada apagado (sin valueDispatched) sigue con la regla de hoy al recibirse prendido', async () => {
       const origen = await insumo(origenVenue, Unit.KILOGRAM, '3', '3.3333')
       const destino = await insumo(destinoVenue, Unit.KILOGRAM, '0', '10')
+      await ponerModoDeLotes(null)
       await loteDeOrigen(origen, Unit.KILOGRAM, '3', '3.3333', null, 2)
-
-      fijarInterruptorDeLotes(null)
       const t = await despachar(origen, destino, '2')
       expect(await asignaciones(t.itemId)).toEqual([['2', null]])
-      fijarInterruptorDeLotes(new Date())
+      await ponerModoDeLotes(new Date())
 
       await recibir(t, '1')
       await perder(t, '1')

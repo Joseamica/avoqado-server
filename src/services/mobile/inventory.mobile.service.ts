@@ -10,8 +10,8 @@ import { BadRequestError, ConflictError, NotFoundError } from '../../errors/AppE
 import { MovementType, Prisma, RawMaterialMovementType, StockCountStatus } from '@prisma/client'
 import { checkAndCreateLowStockAlert } from '../dashboard/rawMaterial.service'
 import { crearLoteEnTx, deductStockFIFOInTx } from '../dashboard/fifoBatch.service'
-import { centavos, interruptorDeLotes } from '../inventory/importeDelLote'
-import { rechazarSiExcedeLaPrecision } from '../inventory/precisionDelInventario'
+import { centavos } from '../inventory/importeDelLote'
+import { modoDeLotesEnTx } from '../inventory/modoDeLotes'
 import { CANTIDAD_INVALIDA } from '../shared/renglonDeCompra'
 import { withDeadlockRetry, withSerializableRetry } from '../../utils/serializableRetry'
 import { logAction } from '../dashboard/activity-log.service'
@@ -542,10 +542,9 @@ export async function updateStockCount(
   if (negativo) {
     throw new BadRequestError('La cantidad contada no puede ser negativa')
   }
-  // T10 (hz:77bc0e80:D41), prendido: lo contado con más de 3 decimales se rechaza antes de escribir (su columna guarda 3 y el ajuste
-  // del conteo valdría una cantidad que no entró). Apagado, lo de hoy.
-  const { prendido } = interruptorDeLotes()
-  for (const item of items) rechazarSiExcedeLaPrecision(prendido, item.counted)
+  // Lotes con importe (hz:77bc0e80:D41, F1b): lo contado con más de 3 decimales NO se rechaza, tampoco prendido. `counted` guarda 3 y el
+  // ajuste al confirmar sale de lo GUARDADO, así que el importe del lote nunca ve otra cantidad; y rechazarlo perdía el conteo de una
+  // tableta vieja (su teclado deja teclear los que sea) o hecho sin red, y contestaba 400 a un envío repetido que ya estaba aplicado.
 
   return prisma.$transaction(async tx => {
     const locked = await lockStockCount(tx, countId, venueId)
@@ -749,8 +748,6 @@ export async function confirmStockCount(
   opciones: { loContadoManda?: boolean } = {},
 ) {
   validateExpectedRevision(expectedRevision)
-  // Lotes con importe (hz:77bc0e80:D41): UNA lectura del interruptor para todo el conteo (lotes y movimientos de cada línea).
-  const { prendido: lotesConImporte } = interruptorDeLotes()
   const claimResult = await prisma.$transaction(async tx => {
     const locked = await lockStockCount(tx, countId, venueId)
     if (!locked) throw new NotFoundError('Conteo no encontrado o ya completado')
@@ -867,6 +864,8 @@ export async function confirmStockCount(
         // cuerpo sólo escribe en la base; lo de la bitácora sale en el retorno (`base`), así sólo cuenta el intento que ganó.
         const applied = await withSerializableRetry(
           async tx => {
+            // Lotes con importe (hz:77bc0e80:D41): una lectura del modo por línea, que es su transacción.
+            const { prendido: lotesConImporte } = await modoDeLotesEnTx(tx)
             // 🛡️ CLAIM por línea DENTRO de la tx (cerca contra el worker
             // original resucitado): el `item.appliedAt` del pre-read puede ser
             // stale — un reemplazo pudo aplicar esta línea después de que este

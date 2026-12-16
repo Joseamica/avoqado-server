@@ -47,7 +47,8 @@ import { toOfferRow } from '../services/launchCampaigns/launchCampaign.service'
 import { PLAN_ACTIVATION_STATUS } from '../services/launchCampaigns/launchCampaignEnums'
 import { standardPlanQuote } from '../services/access/planPricing.constants'
 import { MENSAJE_PLAN_NO_CONFIGURADO, versionQueCobra, type OfertaVigente } from '../services/billing/planOffer'
-import { ligaDeLaPeticion, planDePagoDe } from '../services/billing/planOfferV2'
+import { ID_DE_PLAN, ligaDeLaPeticion, planDePagoDe } from '../services/billing/planOfferV2'
+import { empezarPruebaLocal } from '../services/planesLibres/pruebaLocal.service'
 import { ofertaCambio } from '../services/billing/opcionesDeCompra'
 import { basicoDeLaBienvenida } from '../services/billing/avisosDelBasico'
 import { nombresDeLosPlanes } from '../services/billing/nombresDeLosPlanes'
@@ -2144,6 +2145,45 @@ export async function retomarPagoController(req: Request, res: Response, next: N
   try {
     const data = await planActivationService.retomarPagoDelAlta(req.params.organizationId)
     res.status(200).json({ success: true, data })
+  } catch (error) {
+    next(error)
+  }
+}
+
+/** Planes libres B5 (E1): `POST …/v2/start-local-trial`. Sólo forma; las reglas (interruptor, oferta, plan) las decide el servicio. */
+export const StartLocalTrialSchema = z.object({
+  params: z.object({ organizationId: z.string().cuid({ message: 'La organización no es válida.' }) }),
+  body: z.object({
+    planId: z.string({ required_error: 'Elige un plan.' }).regex(ID_DE_PLAN, 'El plan no es válido.'),
+    clientKey: z
+      .string({ required_error: 'Falta la llave de la petición.' })
+      .min(8, 'La llave de la petición no es válida.')
+      .max(120, 'La llave de la petición no es válida.')
+      .regex(/^[A-Za-z0-9_-]+$/, 'La llave de la petición no es válida.'),
+    ligaToken: z.string().min(1, 'La liga no es válida.').max(64, 'La liga no es válida.').optional(),
+  }),
+})
+
+/**
+ * POST /api/v1/onboarding/organizations/:organizationId/v2/start-local-trial
+ *
+ * Planes libres B5 (E1): la dueña termina el alta con la prueba gratis SIN tarjeta de un plan de la oferta v2. Con el interruptor
+ * apagado, 409 `PLANES_LIBRES_APAGADO`. `yaExistia: true` = la prueba que el negocio ya tenía, intacta (se usa una vez).
+ */
+export async function startLocalTrialController(req: Request, res: Response, next: NextFunction): Promise<void> {
+  try {
+    const authContext = (req as unknown as { authContext?: { userId?: string } }).authContext
+    if (!authContext?.userId) throw new BadRequestError('User authentication required')
+    const { planId, clientKey, ligaToken } = req.body as { planId: string; clientKey: string; ligaToken?: string }
+    const { contrato, yaExistia } = await empezarPruebaLocal(req.params.organizationId, authContext.userId, {
+      planId,
+      clientKey,
+      ligaToken,
+    })
+    res.status(200).json({
+      success: true,
+      data: { yaExistia, prueba: { id: contrato.id, planId: contrato.planId, startsAt: contrato.startsAt, endsAt: contrato.endsAt } },
+    })
   } catch (error) {
     next(error)
   }

@@ -48,7 +48,8 @@ import { logAction } from '../dashboard/activity-log.service'
 import { writeLegacyActivityAuditTx } from '../activityAudit.service'
 import { createStockBatch, escribirFaltanteSinLote } from '../dashboard/fifoBatch.service'
 // Con alias: este archivo ya tiene su propio `centavos` (pesos → centavos enteros) para los descuentos de los vales.
-import { centavos as aCentavos, interruptorDeLotes, tomarDelLote } from '../inventory/importeDelLote'
+import { centavos as aCentavos, tomarDelLote } from '../inventory/importeDelLote'
+import { modoDeLotesEnTx } from '../inventory/modoDeLotes'
 import { esInventarioDelExtra, type InventarioDelExtra } from '../inventory/inventarioDelExtra'
 import { convertUnit } from '../../utils/unitConversion'
 import { paraElAlmacen, porPorcion } from '../dashboard/recipe-cost-calculator'
@@ -1361,10 +1362,10 @@ export async function cancelAreaTicket(venueId: string, ticketId: string, input:
 
   const settings = await getSettingsRecord(venueId)
   const wastes = settings?.recordWasteOnCancel === true
-  // Lotes con importe (hz:77bc0e80:D41): UNA lectura del interruptor por cancelación; baja a cada reserva que regresa.
-  const { prendido } = interruptorDeLotes()
 
   const cancelled = await prisma.$transaction(async tx => {
+    // Lotes con importe (hz:77bc0e80:D41): UNA lectura del modo por cancelación; baja a cada reserva que regresa.
+    const { prendido } = await modoDeLotesEnTx(tx)
     // Mismo patrón que cancelAreaTicketCheckout: lock pesimista + relectura
     // dentro de la tx. Dos cancelaciones concurrentes del MISMO vale se
     // serializan aquí — la segunda ve el estado ya actualizado por la primera
@@ -3412,8 +3413,8 @@ async function consumeRawMaterialReservation(
   if (materials.length !== 1) {
     throw domainError(409, 'AREA_TICKET_INVENTORY_FINALIZATION_FAILED', 'No encontramos el insumo reservado.')
   }
-  // Una sola lectura del interruptor para el candado, cada lote y el faltante de este apartado.
-  const { prendido } = interruptorDeLotes()
+  // Una sola lectura del modo para el candado, cada lote y el faltante de este apartado.
+  const { prendido } = await modoDeLotesEnTx(tx)
   const batches = await tx.$queryRaw<
     Array<{
       id: string
@@ -4431,7 +4432,7 @@ async function consumeUnreservedAreaOrderInventory(
   const demands = await buildUnreservedAreaOrderInventoryDemands(tx, venueId, orderId)
   const lockedTargets: LockedAreaOrderInventoryTarget[] = []
   // Una sola lectura del interruptor para los candados, cada lote y los faltantes de esta orden (hz:77bc0e80:D41).
-  const { prendido } = interruptorDeLotes()
+  const { prendido } = await modoDeLotesEnTx(tx)
 
   for (const demand of demands) {
     const rows =

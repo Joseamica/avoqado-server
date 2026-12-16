@@ -337,8 +337,11 @@ export function conElPlanDeLaV2<
     origin?: { kind?: string; tier: string | null } | null
     grandfathered?: boolean
     basicPlan?: unknown
+    planId?: string | null
   },
 >(estado: T, vigente: { definition: CualquierDefinicion } | null): T & { planId?: string | null } {
+  // B4 (r4 #2): si `getPlanState` ya resolvió el plan (un contrato nuevo manda), se respeta tal cual con su nombre.
+  if (typeof estado.planId === 'string') return estado
   const definition = vigente?.definition
   if (definition?.schemaVersion !== 2) return estado
   const nadaCobra = estado.origin?.kind === 'NONE'
