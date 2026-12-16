@@ -723,7 +723,6 @@ async function anularAnticipoDeLaLlegadaEnTx(tx: TxConReintento, cmd: UndoCheckI
   const { bloquearCobroParaReembolso, writeRefundInTx } = await import('@/services/shared/writeRefundInTx')
   const { enqueueRefundPaymentEffectsInTx } = await import('@/services/tpv/paymentEffects.service')
   const { reverseSalePostingEnTx } = await import('@/services/inventory/reverseSalePosting.service')
-  const { interruptorDeLotes } = await import('@/services/inventory/importeDelLote')
   const { reconcileTableAfterOrderRemovedInTransaction } = await import('@/services/tpv/table.tpv.service')
 
   const kdsOrderIds = await cuentasDeSusComandas(tx, venueId, orderId)
@@ -774,7 +773,7 @@ async function anularAnticipoDeLaLlegadaEnTx(tx: TxConReintento, cmd: UndoCheckI
   await enqueueRefundPaymentEffectsInTx(tx, refundPaymentId, paymentId)
   // La cuenta nunca se consumió: lo que la llegada descontó del inventario regresa (es una cancelación, no un reembolso).
   // ponytail: si el lote con importe cambia un costo, sus recetas no se recalculan aquí (la transacción es de quien llama).
-  const inventario = await reverseSalePostingEnTx(tx, { venueId, orderId, reason: motivo, staffId }, interruptorDeLotes().prendido)
+  const inventario = await reverseSalePostingEnTx(tx, { venueId, orderId, reason: motivo, staffId })
 
   await tx.order.update({
     where: { id: orderId, venueId },

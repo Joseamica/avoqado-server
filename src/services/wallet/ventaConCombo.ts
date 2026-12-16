@@ -1,0 +1,41 @@
+/**
+ * S3 (hz:ca384958:D3): la venta que trae la fila viva de un premio combo (más de una parte) y nadie ha cobrado.
+ *
+ * 🔴 Regla del combo en SQL (la misma de S4): `StampReward.parts` sin partes es JSON null, no SQL NULL, así que nunca se compara con
+ * null a secas. Se pregunta el TIPO antes que el largo con un CASE: un `AND` no garantiza el orden de evaluación en Postgres, y
+ * `jsonb_array_length` sobre un JSON null lanza.
+ */
+import { Prisma } from '@prisma/client'
+import { cobradoQueCubreEnTx } from '../shared/saldoReabiertoAlReembolsar'
+
+export const STAMP_COMBO_ONE_PAYMENT = { code: 'STAMP_COMBO_ONE_PAYMENT', message: 'El premio combo se cobra en un solo pago' } as const
+
+const ALIAS = /^[a-z_][a-z0-9_]*$/
+
+/** ¿El premio del alias `sr` (StampReward) es un combo? Condición SQL. */
+export function premioEsComboSql(alias: string): Prisma.Sql {
+  if (!ALIAS.test(alias)) throw new Error(`alias inválido: ${alias}`)
+  return Prisma.raw(`CASE WHEN jsonb_typeof(${alias}.parts) = 'array' THEN jsonb_array_length(${alias}.parts) ELSE 0 END > 1`)
+}
+
+/** ¿La orden del alias trae la fila de descuento viva de un premio combo de su mismo negocio? Condición SQL. */
+export function filaDeComboVivaSql(orderAlias: string): Prisma.Sql {
+  if (!ALIAS.test(orderAlias)) throw new Error(`alias inválido: ${orderAlias}`)
+  const o = Prisma.raw(orderAlias)
+  return Prisma.sql`EXISTS (
+    SELECT 1 FROM "OrderDiscount" d
+    JOIN "StampReward" sr ON sr."orderDiscountId" = d.id AND sr."venueId" = ${o}."venueId"
+    WHERE d."orderId" = ${o}.id AND ${premioEsComboSql('sr')})`
+}
+
+/** Venta viva con la fila de un combo y sin ningún pago que cuente (un cierre de $0 también cuenta). */
+export async function ventaConComboSinPagarEnTx(
+  tx: Pick<Prisma.TransactionClient, '$queryRaw' | 'payment'>,
+  input: { venueId: string; orderId: string },
+): Promise<boolean> {
+  const filas = await tx.$queryRaw<Array<{ conCombo: boolean }>>`
+    SELECT (o.status <> 'CANCELLED' AND o.status <> 'DELETED' AND ${filaDeComboVivaSql('o')}) AS "conCombo"
+    FROM "Order" o WHERE o.id = ${input.orderId} AND o."venueId" = ${input.venueId}`
+  if (!filas[0]?.conCombo) return false
+  return (await cobradoQueCubreEnTx(tx, input)).cobros === 0
+}

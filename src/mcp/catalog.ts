@@ -73,6 +73,7 @@ export const TOOL_EFFECTS: Record<string, 'read' | 'write'> = {
   category_mix: 'read',
   cfdi_status: 'read',
   order_invoice_status: 'read',
+  products_with_generic_sat_key: 'read', // hz:0f68e878:D1: productos que salen con la clave genérica del SAT
   change_sim_category: 'write',
   channel_mix: 'read',
   chart_of_accounts: 'read',
@@ -240,6 +241,7 @@ export const TOOL_EFFECTS: Record<string, 'read' | 'write'> = {
   review_exchange: 'write',
   get_store_credit_settings: 'read',
   set_store_credit_only: 'write',
+  set_corte_que_cuadra: 'write',
   get_customer_store_credit: 'read',
   change_store_credit_phone: 'write',
   list_document_requests: 'read',

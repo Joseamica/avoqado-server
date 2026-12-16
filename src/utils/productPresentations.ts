@@ -105,3 +105,9 @@ export function assertValidPresentations(set: PresentationSet): void {
     }
   }
 }
+
+/** ¿`quantity` de esta presentación cabe en los 3 decimales del inventario? Una factura XML no se puede corregir: ésa no se usa. */
+export function fitsInventory(quantity: Decimal.Value, factorToBase: Decimal.Value): boolean {
+  const base = new Decimal(quantity).mul(factorToBase)
+  return base.isFinite() && base.gt(0) && base.decimalPlaces() <= 3
+}

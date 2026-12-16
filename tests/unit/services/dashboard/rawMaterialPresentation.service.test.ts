@@ -153,6 +153,74 @@ describe('rawMaterialPresentation.service', () => {
     })
   })
 
+  // CEDIS fase 1 (hz:8c61d087:D1): «Empaque vacío» = lo que pesa el empaque solo (el cartón de la caja), en la unidad base. Con él
+  // el almacenista recibe pesando: bruto − empaques × empaque vacío = lo que entra.
+  describe('setPresentations — empaque vacío (tara)', () => {
+    const KG = 'KILOGRAM'
+    beforeEach(() => {
+      prismaMock.rawMaterial.findFirst.mockResolvedValue({ id: RM, unit: KG })
+      prismaMock.rawMaterialPresentation.deleteMany.mockResolvedValue({ count: 0 })
+      prismaMock.rawMaterialPresentation.createMany.mockResolvedValue({ count: 1 })
+    })
+    const guardado = () => (prismaMock.rawMaterialPresentation.createMany.mock.calls[0][0] as any).data
+
+    it('guarda el empaque vacío de una presentación de un insumo por peso', async () => {
+      prismaMock.rawMaterialPresentation.findMany.mockResolvedValue([])
+      await setPresentations(VENUE, RM, [{ name: 'caja', factorToBase: 21.9, tareWeight: 2 }], 'staff-1')
+      expect(guardado()).toEqual([expect.objectContaining({ name: 'caja', tareWeight: '2' })])
+    })
+
+    it('sin el dato (pestaña vieja del panel o MCP) CONSERVA el empaque vacío ya guardado de esa presentación', async () => {
+      // La pestaña vieja manda la lista completa sin `tareWeight`: el reemplazo no puede borrar en silencio lo que otro capturó.
+      prismaMock.rawMaterialPresentation.findMany
+        .mockResolvedValueOnce([{ name: 'caja', tareWeight: new Decimal(2) }])
+        .mockResolvedValue([])
+      await setPresentations(
+        VENUE,
+        RM,
+        [
+          { name: 'caja', factorToBase: 21.9 },
+          { name: 'cono', factorToBase: 1.825 },
+        ],
+        'staff-1',
+      )
+      expect(guardado()).toEqual([
+        expect.objectContaining({ name: 'caja', tareWeight: '2' }),
+        expect.objectContaining({ name: 'cono', tareWeight: null }),
+      ])
+    })
+
+    it('null lo quita a propósito', async () => {
+      prismaMock.rawMaterialPresentation.findMany
+        .mockResolvedValueOnce([{ name: 'caja', tareWeight: new Decimal(2) }])
+        .mockResolvedValue([])
+      await setPresentations(VENUE, RM, [{ name: 'caja', factorToBase: 21.9, tareWeight: null }], 'staff-1')
+      expect(guardado()).toEqual([expect.objectContaining({ name: 'caja', tareWeight: null })])
+    })
+
+    it('rechaza empaque vacío en un insumo que NO se mide por peso, sin borrar nada', async () => {
+      prismaMock.rawMaterial.findFirst.mockResolvedValue({ id: RM, unit: 'PIECE' })
+      await expect(setPresentations(VENUE, RM, [{ name: 'caja', factorToBase: 360, tareWeight: 2 }], 'staff-1')).rejects.toThrow(
+        /sólo.*peso/i,
+      )
+      expect(prismaMock.rawMaterialPresentation.deleteMany).not.toHaveBeenCalled()
+    })
+
+    it('rechaza un empaque vacío negativo, sin borrar nada', async () => {
+      await expect(setPresentations(VENUE, RM, [{ name: 'caja', factorToBase: 21.9, tareWeight: -1 }], 'staff-1')).rejects.toThrow(
+        /empaque vacío/i,
+      )
+      expect(prismaMock.rawMaterialPresentation.deleteMany).not.toHaveBeenCalled()
+    })
+
+    it('REGRESIÓN: un insumo por pieza sin empaque vacío se guarda como siempre', async () => {
+      prismaMock.rawMaterial.findFirst.mockResolvedValue({ id: RM, unit: 'PIECE' })
+      prismaMock.rawMaterialPresentation.findMany.mockResolvedValue([])
+      await setPresentations(VENUE, RM, [{ name: 'caja', factorToBase: 360 }], 'staff-1')
+      expect(guardado()).toEqual([expect.objectContaining({ name: 'caja', tareWeight: null })])
+    })
+  })
+
   describe('listPresentations', () => {
     it('filtra por venue (tenant isolation)', async () => {
       prismaMock.rawMaterial.findFirst.mockResolvedValue({ id: RM, unit: 'PIECE' })

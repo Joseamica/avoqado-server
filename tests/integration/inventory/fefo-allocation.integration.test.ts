@@ -79,7 +79,7 @@ function batch(venue: string, rawMaterialId: string, received: string, expires: 
 }
 
 const orden = (venue: string, id: string, order: 'FIFO' | 'FEFO') =>
-  prisma.$transaction(async tx => (await lockWasteBatchesInTx(tx, venue, id, order)).map(b => b.id))
+  prisma.$transaction(async tx => (await lockWasteBatchesInTx(tx, venue, id, order, false)).map(b => b.id))
 
 test('🔴 FEFO pone primero el lote que vence antes, aunque se recibiera después', async () => {
   const item = await raw(venueId)
@@ -177,7 +177,7 @@ async function asignarMientrasOtraTxBloqueaElLote(order: 'FIFO' | 'FEFO') {
         async txB => {
           await txB.$executeRaw`SET LOCAL lock_timeout = '0'`
           await txB.$executeRaw`SET LOCAL statement_timeout = '0'`
-          return lockWasteBatchesInTx(txB, venueId, item.id, order)
+          return lockWasteBatchesInTx(txB, venueId, item.id, order, false)
         },
         { timeout: PLAZO_MS + 15_000, maxWait: 10_000 },
       )

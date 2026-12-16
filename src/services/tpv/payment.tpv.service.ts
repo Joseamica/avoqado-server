@@ -10,6 +10,7 @@ import prisma from '../../utils/prismaClient'
 import { generateDigitalReceipt } from './digitalReceipt.tpv.service'
 import { RECIBO_CANONICO } from '../shared/reciboCanonico'
 import { esRenglonDeVale, esValeRevendido } from '../shared/renglonDeVale'
+import { antesDeLaFoto } from '../inventory/modoDeLotes'
 import { PostingFenceLostError } from '../inventory/postingFence'
 import { publishCommand } from '../../communication/rabbitmq/publisher'
 import { trackRecentPaymentCommand } from '../pos-sync/posSyncOrder.service'
@@ -3604,8 +3605,9 @@ async function finalizeCapturedAreaTicketPayment(input: {
 }): Promise<{ estado: 'PAID' | 'PARTIALLY_PAID'; ventaYaCerrada: boolean; primerSaldado?: boolean }> {
   const areaTicketPayment = await import('../mobile/areaTicketV7.mobile.service')
   const finalization = await prisma.$transaction(
-    tx =>
-      areaTicketPayment.finalizeAreaTicketPaymentInTransaction(tx, {
+    async tx => {
+      await antesDeLaFoto(tx) // 🔴 lo primero: ver su nota
+      return areaTicketPayment.finalizeAreaTicketPaymentInTransaction(tx, {
         venueId: input.venueId,
         orderId: input.orderId,
         paymentId: input.paymentId,
@@ -3615,7 +3617,8 @@ async function finalizeCapturedAreaTicketPayment(input: {
         reconcileCapturedPayment: true,
         marcarCocina: input.marcarCocina ?? false,
         locked: { sessionId: input.sessionId, attemptId: input.attemptId },
-      }),
+      })
+    },
     { isolationLevel: Prisma.TransactionIsolationLevel.Serializable },
   )
   return {

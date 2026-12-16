@@ -31,9 +31,9 @@ import type { AdjustStockDto } from '@/schemas/dashboard/inventory.schema'
 import { quarantineBatch, releaseBatchFromQuarantine } from '@/services/dashboard/fifoBatch.service'
 import { applySalePosting, createSalePostingInTx } from '@/services/inventory/inventoryPosting.service'
 import { reverseSalePosting } from '@/services/inventory/reverseSalePosting.service'
-import { fijarInterruptorDeLotes } from '@/services/inventory/importeDelLote'
 import { cancelAreaTicket, issueAreaTicket } from '@/services/mobile/areaTicketV7.mobile.service'
 import { encenderIvaPorProducto } from '@tests/__helpers__/iva-por-producto'
+import { ponerModoDeLotes } from '@tests/__helpers__/modoDeLotes'
 
 jest.setTimeout(60_000)
 
@@ -93,7 +93,7 @@ describe('lotes con importe · cancelaciones (T8a)', () => {
     })
   })
 
-  afterEach(() => fijarInterruptorDeLotes(null))
+  afterEach(() => ponerModoDeLotes(null))
 
   afterAll(async () => {
     // Sin ids no se borra nada: Prisma ignora un filtro undefined y vaciaría la tabla.
@@ -264,7 +264,7 @@ describe('lotes con importe · cancelaciones (T8a)', () => {
     ['apagado = hoy', false],
     ['prendido', true],
   ])('E19 cancelar una venta · %s', (_nombre, prendido) => {
-    beforeEach(() => fijarInterruptorDeLotes(prendido ? new Date() : null))
+    beforeEach(() => ponerModoDeLotes(prendido ? new Date() : null))
 
     it('regresa a su lote original: 1 de 3 kg ($10.00) sale con $3.33 y regresa con $3.33', async () => {
       const rm = await insumo('3', '3.3333')
@@ -439,7 +439,7 @@ describe('lotes con importe · cancelaciones (T8a)', () => {
   })
 
   describe('E19 cancelar una venta · prendido', () => {
-    beforeEach(() => fijarInterruptorDeLotes(new Date()))
+    beforeEach(() => ponerModoDeLotes(new Date()))
 
     it('la venta salió de DOS lotes a costos distintos: cada uno recupera lo suyo ($10 a A y $20 a B)', async () => {
       const rm = await insumo('4', '17.5')
@@ -467,7 +467,7 @@ describe('lotes con importe · cancelaciones (T8a)', () => {
 
     it('R21: una salida SIN costo guardado (fila vieja) regresa a 1 kg × $5 del costo vigente, no a $0 ni al costo del lote', async () => {
       // Lote y venta de antes de prender (el lote sin importe); la salida se deja sin costo, como una fila vieja.
-      fijarInterruptorDeLotes(null)
+      await ponerModoDeLotes(null)
       const rm = await insumo('3', '4')
       const a = await lote(rm, '3', '4', '12.00', false)
       const orden = await vender(await platillo(rm, '1'))
@@ -477,7 +477,7 @@ describe('lotes con importe · cancelaciones (T8a)', () => {
       })
       expect(salidas.count).toBe(1)
       await prisma.rawMaterial.update({ where: { id: rm }, data: { costPerUnit: N(5), avgCostPerUnit: N(5) } })
-      fijarInterruptorDeLotes(new Date())
+      await ponerModoDeLotes(new Date())
 
       await cancelarVenta(orden)
 
@@ -496,7 +496,7 @@ describe('lotes con importe · cancelaciones (T8a)', () => {
     ['apagado = hoy', false],
     ['prendido', true],
   ])('E20 cancelar un vale por área · %s', (_nombre, prendido) => {
-    beforeEach(() => fijarInterruptorDeLotes(prendido ? new Date() : null))
+    beforeEach(() => ponerModoDeLotes(prendido ? new Date() : null))
 
     it('salida de dos lotes a distinto costo (0.5 kg de $40 y 1 kg de un lote de 3 kg por $100): regresa lo que salió', async () => {
       const rm = await insumo('3.5', '20')

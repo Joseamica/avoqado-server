@@ -22,16 +22,17 @@ import {
 } from '@/services/dashboard/purchaseOrder.service'
 import { confirmSupplierInvoiceInventory, previewSupplierInvoiceInventory } from '@/services/dashboard/supplierInvoiceInventory.service'
 import { approvePurchaseOrder } from '@/services/dashboard/purchaseOrderWorkflow.service'
-import { centavos, fijarInterruptorDeLotes, repartirEntrada } from '@/services/inventory/importeDelLote'
+import { centavos, repartirEntrada } from '@/services/inventory/importeDelLote'
 import { adjustStock } from '@/services/dashboard/rawMaterial.service'
 import { aTiempo, esperarBloqueado } from '../../__helpers__/candadosDePostgres'
+import { ponerModoDeLotes } from '@tests/__helpers__/modoDeLotes'
 
 jest.setTimeout(90_000)
 
 const N = (v: Prisma.Decimal.Value) => new Prisma.Decimal(v)
 const pesos = (v: Prisma.Decimal.Value | null | undefined) => (v == null ? null : N(v).toFixed(2))
 const cant = (v: Prisma.Decimal.Value) => N(v).toFixed(3)
-const prender = () => fijarInterruptorDeLotes(new Date())
+const prender = () => ponerModoDeLotes(new Date())
 const errorDe = (p: Promise<unknown>) =>
   p.then(
     () => null,
@@ -52,7 +53,7 @@ describe('lotes con importe · compras con la tarifa del renglón (T6, T6a)', ()
     staffIds.push(staffId)
   })
 
-  afterEach(() => fijarInterruptorDeLotes(null))
+  afterEach(() => ponerModoDeLotes(null))
 
   afterAll(async () => {
     // Sin ids no se borra nada: Prisma ignora un filtro vacío de `in` sólo si la lista existe.
@@ -274,7 +275,7 @@ describe('lotes con importe · compras con la tarifa del renglón (T6, T6a)', ()
     })
 
     it('prendido: 1 lb a $100 recibida completa es un lote de 0.454 kg por $100.00 (no $100.09), muestra 220.26431718 y marca', async () => {
-      prender()
+      await prender()
       const e = await escena({ insumo: Unit.KILOGRAM, renglones: [{ unidad: Unit.POUND, pedido: '1', precio: '100', total: '100' }] })
 
       await post(e, 1)
@@ -297,7 +298,7 @@ describe('lotes con importe · compras con la tarifa del renglón (T6, T6a)', ()
     ])(
       'prendido, diez entregas de 0.1 lb en una orden de %s: 6 lotes de 0.045 kg a $9.91 y 4 de 0.046 kg a $10.13, $99.98',
       async (_nombre, n) => {
-        prender()
+        await prender()
         const renglones: Renglon[] = [{ unidad: Unit.POUND, pedido: '1', precio: '100', total: '100' }]
         if (n === 2) renglones.push({ unidad: Unit.KILOGRAM, pedido: '1', precio: '10', total: '10' })
         const e = await escena({ insumo: Unit.KILOGRAM, renglones })
@@ -339,7 +340,7 @@ describe('lotes con importe · compras con la tarifa del renglón (T6, T6a)', ()
     )
 
     it('prendido, 11 lb por $1,100: recibir 10 lb (4.536 kg, $999.92) y corregir a 11 lb (0.454 kg, $100.08) suma $1,100.00', async () => {
-      prender()
+      await prender()
       const e = await escena({ insumo: Unit.KILOGRAM, renglones: [{ unidad: Unit.POUND, pedido: '11', precio: '100', total: '1100' }] })
 
       await post(e, 10)
@@ -356,7 +357,7 @@ describe('lotes con importe · compras con la tarifa del renglón (T6, T6a)', ()
     })
 
     it('prendido, entregas de 600 mg en un insumo en kilos: la segunda no mueve los gramos (sin lote ni dinero); la tercera los trae', async () => {
-      prender()
+      await prender()
       const e = await escena({
         insumo: Unit.KILOGRAM,
         renglones: [{ unidad: Unit.MILLIGRAM, pedido: '1800', precio: '0.01', total: '18' }],
@@ -379,12 +380,28 @@ describe('lotes con importe · compras con la tarifa del renglón (T6, T6a)', ()
       await cuadraI1(e)
     })
 
+    it('apagado, las mismas tres entregas de 600 mg entran como hoy: 1 g cada una', async () => {
+      const e = await escena({
+        insumo: Unit.KILOGRAM,
+        renglones: [{ unidad: Unit.MILLIGRAM, pedido: '1800', precio: '0.01', total: '18' }],
+      })
+
+      for (let i = 0; i < 3; i++) await post(e, 600)
+
+      expect((await lotes(e.renglon)).map(l => [cant(l.initialQuantity), l.remainingValue])).toEqual(Array(3).fill(['0.001', null]))
+      expect(await saldo(e.mpId)).toBe('0.003')
+      expect(cant(await recibido(e.renglon))).toBe('1800.000')
+    })
+
     it('prendido, Δ negativo (los lotes traen más que la meta): 409 sin tocar la existencia ni lo recibido', async () => {
-      prender()
+      await prender()
       const e = await escena({ insumo: Unit.KILOGRAM, renglones: [{ unidad: Unit.KILOGRAM, pedido: '2', precio: '10', total: '20' }] })
       await post(e, 0.5)
       const [lote] = await lotes(e.renglon)
-      await prisma.stockBatch.update({ where: { id: lote.id }, data: { initialQuantity: N('1.6'), remainingQuantity: N('1.6') } })
+      await prisma.stockBatch.update({
+        where: { id: lote.id },
+        data: { initialQuantity: N('1.6'), remainingQuantity: N('1.6'), remainingValue: lote.remainingValue },
+      })
 
       const error = await errorDe(post(e, 1))
 
@@ -395,7 +412,7 @@ describe('lotes con importe · compras con la tarifa del renglón (T6, T6a)', ()
     })
 
     it('prendido, renglón con total negativo (de antes de T0b): 400 sin tocar la existencia; apagado, se recibe como hoy', async () => {
-      prender()
+      await prender()
       const e = await escena({ insumo: Unit.KILOGRAM, renglones: [{ unidad: Unit.KILOGRAM, pedido: '2', precio: '10', total: '-20' }] })
 
       const error = await errorDe(post(e, 1))
@@ -404,13 +421,13 @@ describe('lotes con importe · compras con la tarifa del renglón (T6, T6a)', ()
       expect(error?.message).toMatch(/negativo/)
       expect(await saldo(e.mpId)).toBe('0.000')
       expect(await marca(e.renglon)).toBeNull()
-      fijarInterruptorDeLotes(null)
+      await ponerModoDeLotes(null)
       await post(e, 1)
       expect(await saldo(e.mpId)).toBe('1.000')
     })
 
     it('ajuste 2: 0.001 lb recibidas antes de F1b (sin lote) y 0.999 lb prendido: regla de hoy (0.453 kg por $99.90) y sin marca', async () => {
-      prender()
+      await prender()
       const e = await escena({
         insumo: Unit.KILOGRAM,
         estado: PurchaseOrderStatus.PARTIAL,
@@ -427,7 +444,7 @@ describe('lotes con importe · compras con la tarifa del renglón (T6, T6a)', ()
     })
 
     it('ajuste 2, prendido: 0.999 lb ($997.80); la última 0.001 lb sola es 400 por el POST y entra corrigiendo el renglón ($2.20)', async () => {
-      prender()
+      await prender()
       const e = await escena({
         insumo: Unit.KILOGRAM,
         renglones: [{ unidad: Unit.POUND, pedido: '1', precio: '1000', total: '1000' }],
@@ -454,7 +471,7 @@ describe('lotes con importe · compras con la tarifa del renglón (T6, T6a)', ()
       const e = await escena({ insumo: Unit.KILOGRAM, renglones: [{ unidad: Unit.POUND, pedido: '1', precio: '100', total: '100' }] })
       await post(e, 0.499)
       await cargaDelEncendido(e.renglon)
-      prender()
+      await prender()
 
       await post(e, 0.501)
 
@@ -468,7 +485,7 @@ describe('lotes con importe · compras con la tarifa del renglón (T6, T6a)', ()
       const e = await escena({ insumo: Unit.KILOGRAM, renglones: [{ unidad: Unit.POUND, pedido: '0.042', precio: '1000', total: '42' }] })
       for (let i = 0; i < 20; i++) await post(e, 0.002)
       await cargaDelEncendido(e.renglon)
-      prender()
+      await prender()
 
       await post(e, 0.002)
 
@@ -487,7 +504,7 @@ describe('lotes con importe · compras con la tarifa del renglón (T6, T6a)', ()
       ['apagado', false],
       ['prendido', true],
     ])('ajuste 2, %s: 400 mg que solos convierten a 0.000 kg siguen en 400, sin lote ni marca', async (_n, encendido) => {
-      if (encendido) prender()
+      if (encendido) await prender()
       const e = await escena({
         insumo: Unit.KILOGRAM,
         renglones: [{ unidad: Unit.MILLIGRAM, pedido: '1000', precio: '0.01', total: '10' }],
@@ -529,7 +546,7 @@ describe('lotes con importe · compras con la tarifa del renglón (T6, T6a)', ()
       ],
       ['3 cajas por $1,234.57 de una vez', Unit.PIECE, Unit.PIECE, '3', '411.5233', '1234.57', '3.000', '1234.57'],
     ])('%s', async (_n, insumo, unidad, pedido, precio, total, kilos, valor) => {
-      prender()
+      await prender()
       const e = await escena({ insumo, renglones: [{ unidad, pedido, precio, total }] })
 
       await receiveAllItems(e.venueId, e.poId, {}, staffId)
@@ -541,7 +558,7 @@ describe('lotes con importe · compras con la tarifa del renglón (T6, T6a)', ()
     })
 
     it('0.00349 lb: el lote muestra $3,490/kg contra el costo vigente del insumo; el dinero queda exacto', async () => {
-      prender()
+      await prender()
       const e = await escena({ insumo: Unit.KILOGRAM, renglones: [{ unidad: Unit.POUND, pedido: '0.003', precio: '1000', total: '3.49' }] })
 
       await receiveAllItems(e.venueId, e.poId, {}, staffId)
@@ -554,7 +571,7 @@ describe('lotes con importe · compras con la tarifa del renglón (T6, T6a)', ()
     })
 
     it('una orden con $100 de IVA en pesos: el lote suma el total del renglón, sin el IVA', async () => {
-      prender()
+      await prender()
       const e = await escena({
         insumo: Unit.KILOGRAM,
         impuesto: '100',
@@ -567,7 +584,7 @@ describe('lotes con importe · compras con la tarifa del renglón (T6, T6a)', ()
     })
 
     it('un renglón de reposición de 0 unidades por $0.00: «Recibir todo» no crea lote ni divide entre 0', async () => {
-      prender()
+      await prender()
       const e = await escena({ insumo: Unit.PIECE, renglones: [{ unidad: Unit.PIECE, pedido: '0', precio: '5', total: '0' }] })
 
       await receiveAllItems(e.venueId, e.poId, {}, staffId)
@@ -582,7 +599,7 @@ describe('lotes con importe · compras con la tarifa del renglón (T6, T6a)', ()
     ])(
       'factura XML: 3 kg con %s, confirmada desde la factura: el lote vale el total del renglón',
       async (_n, importe, descuento, unitario, iva, valor) => {
-        prender()
+        await prender()
         // La factura crea su propia orden desde el CFDI.
         const s = randomUUID().slice(0, 12)
         const org = await prisma.organization.create({ data: { name: `XML ${s}`, email: `xml-${s}@avoqado.test`, phone: '5550000000' } })
@@ -657,7 +674,7 @@ describe('lotes con importe · compras con la tarifa del renglón (T6, T6a)', ()
 
   describe('en partes y con correcciones', () => {
     it('3 cajas por $1,234.57 de 1 en 1: 3 × $411.52 = $1,234.56 (el límite declarado)', async () => {
-      prender()
+      await prender()
       const e = await escena({ insumo: Unit.PIECE, renglones: [{ unidad: Unit.PIECE, pedido: '3', precio: '411.5233', total: '1234.57' }] })
 
       for (let i = 0; i < 3; i++) await post(e, 1)
@@ -668,7 +685,7 @@ describe('lotes con importe · compras con la tarifa del renglón (T6, T6a)', ()
     })
 
     it('una orden de 3 kg por $10.00 recibida de 1 en 1 desde el móvil suma $9.99', async () => {
-      prender()
+      await prender()
       const e = await escena({ insumo: Unit.KILOGRAM, renglones: [{ unidad: Unit.KILOGRAM, pedido: '3', precio: '3.3333', total: '10' }] })
 
       for (let i = 0; i < 3; i++) await movil(e, 1)
@@ -680,7 +697,7 @@ describe('lotes con importe · compras con la tarifa del renglón (T6, T6a)', ()
     })
 
     it('5 unidades por $5.01: 3 ($3.01) + 2 ($2.00), bajar a 2 (R1: $2.00 y $1.00) y volver a 5 ($3.01) suma $5.02', async () => {
-      prender()
+      await prender()
       const e = await escena({ insumo: Unit.PIECE, renglones: [{ unidad: Unit.PIECE, pedido: '5', precio: '1.002', total: '5.01' }] })
 
       await post(e, 3)
@@ -705,7 +722,7 @@ describe('lotes con importe · compras con la tarifa del renglón (T6, T6a)', ()
     })
 
     it('9 unidades por $0.01: recibir 5 ($0.01), bajar a 3 y subir a 4: la entrega de 1 vale $0.00, nunca negativa', async () => {
-      prender()
+      await prender()
       const e = await escena({ insumo: Unit.PIECE, renglones: [{ unidad: Unit.PIECE, pedido: '9', precio: '0.0011', total: '0.01' }] })
 
       await post(e, 5)
@@ -720,7 +737,7 @@ describe('lotes con importe · compras con la tarifa del renglón (T6, T6a)', ()
     })
 
     it('3 kg por $100: recibir 2 ($66.67), bajar a 1 (−$33.34, queda $33.33) y completar (+$66.67) suma $100.00', async () => {
-      prender()
+      await prender()
       const e = await escena({
         insumo: Unit.KILOGRAM,
         renglones: [{ unidad: Unit.KILOGRAM, pedido: '3', precio: '33.3333', total: '100' }],
@@ -759,7 +776,7 @@ describe('lotes con importe · compras con la tarifa del renglón (T6, T6a)', ()
     })
 
     it('la corrección con deuda: el lote nuevo guarda lo que no se llevó la deuda (I1 con R2)', async () => {
-      prender()
+      await prender()
       const e = await escena({
         insumo: Unit.KILOGRAM,
         saldo: '-1',
@@ -782,7 +799,7 @@ describe('lotes con importe · compras con la tarifa del renglón (T6, T6a)', ()
 
   describe('caminos del renglón', () => {
     it('«No recibido» → «Recibir todo» prendido: baja a $0 y vuelve a $100; la orden pasa por CANCELLED y conserva la marca', async () => {
-      prender()
+      await prender()
       const e = await escena({
         insumo: Unit.KILOGRAM,
         renglones: [{ unidad: Unit.KILOGRAM, pedido: '3', precio: '33.3333', total: '100' }],
@@ -806,7 +823,7 @@ describe('lotes con importe · compras con la tarifa del renglón (T6, T6a)', ()
     })
 
     it('2 kg a $10.005/kg de un insumo en miligramos ($20.01) y «No recibido»: se van $20.01 y el Historial queda en $0', async () => {
-      prender()
+      await prender()
       const e = await escena({
         insumo: Unit.MILLIGRAM,
         renglones: [{ unidad: Unit.KILOGRAM, pedido: '2', precio: '10.005', total: '20.01' }],
@@ -828,7 +845,7 @@ describe('lotes con importe · compras con la tarifa del renglón (T6, T6a)', ()
       // La carga del encendido (T11) le da al lote el importe con que entró.
       const [lote] = await lotes(e.renglon)
       await prisma.stockBatch.update({ where: { id: lote.id }, data: { remainingValue: N('100.05') } })
-      prender()
+      await prender()
 
       await receiveNoItems(e.venueId, e.poId, {}, staffId)
 
@@ -843,7 +860,7 @@ describe('lotes con importe · compras con la tarifa del renglón (T6, T6a)', ()
       const [viejo] = await lotes(e.renglon)
       // La salida de 0.5 kg y la carga del encendido (T11): le queda cantidad × costo, 0.5 × 3.3333 = $1.67.
       await prisma.stockBatch.update({ where: { id: viejo.id }, data: { remainingQuantity: N('0.5'), remainingValue: N('1.67') } })
-      prender()
+      await prender()
 
       await corregir(e, 3)
 
@@ -854,7 +871,7 @@ describe('lotes con importe · compras con la tarifa del renglón (T6, T6a)', ()
     })
 
     it('«Recibir artículo» del panel sobre un BORRADOR (`permitirBorrador`): vale con la tarifa y marca el renglón', async () => {
-      prender()
+      await prender()
       const e = await escena({
         insumo: Unit.KILOGRAM,
         estado: PurchaseOrderStatus.DRAFT,
@@ -870,7 +887,7 @@ describe('lotes con importe · compras con la tarifa del renglón (T6, T6a)', ()
     })
 
     it('la respuesta de la ÚLTIMA entrega se pierde y se repite con la misma llave en una orden RECEIVED: gana la constancia, sin segundo lote', async () => {
-      prender()
+      await prender()
       const e = await escena({ insumo: Unit.KILOGRAM, renglones: [{ unidad: Unit.KILOGRAM, pedido: '2', precio: '10', total: '20' }] })
 
       await movil(e, 1, 'envio-1')
@@ -885,7 +902,7 @@ describe('lotes con importe · compras con la tarifa del renglón (T6, T6a)', ()
     })
 
     it('dos primeras entregas a la vez del mismo renglón: una sola marca, un lote por entrega con su importe', async () => {
-      prender()
+      await prender()
       const e = await escena({ insumo: Unit.KILOGRAM, renglones: [{ unidad: Unit.KILOGRAM, pedido: '10', precio: '10', total: '100' }] })
       // Un «estorbo» toma el candado de la orden; las dos entregas esperan y entran una tras otra.
       let soltar: () => void = () => undefined
@@ -927,7 +944,7 @@ describe('lotes con importe · compras con la tarifa del renglón (T6, T6a)', ()
     })
 
     it('prendido, recibido completo y con una salida: «No recibido» y «Dañado» se niegan como hoy, sin tocar nada', async () => {
-      prender()
+      await prender()
       const e = await escena({
         insumo: Unit.KILOGRAM,
         renglones: [{ unidad: Unit.KILOGRAM, pedido: '3', precio: '33.3333', total: '100' }],
@@ -949,7 +966,7 @@ describe('lotes con importe · compras con la tarifa del renglón (T6, T6a)', ()
     })
 
     it('prendido, después de una venta del mismo insumo: bajar el renglón y «Dañado» sacan con R1 y I1 se mantiene', async () => {
-      prender()
+      await prender()
       const e = await escena({
         insumo: Unit.KILOGRAM,
         renglones: [
@@ -994,7 +1011,7 @@ describe('lotes con importe · compras con la tarifa del renglón (T6, T6a)', ()
     })
 
     it('prendido, «Recibir» con total negativo: 400 sin tocar la existencia', async () => {
-      prender()
+      await prender()
       const e = await escena({ insumo: Unit.KILOGRAM, renglones: [{ unidad: Unit.KILOGRAM, pedido: '2', precio: '10', total: '-20' }] })
 
       const error = await errorDe(corregir(e, 2))
