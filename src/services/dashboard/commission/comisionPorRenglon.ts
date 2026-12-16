@@ -260,22 +260,21 @@ export async function fraccionesPorArticulos(
   const devuelto = await devueltoPorArticulo(db, { id, venueId, orderId })
   if (devuelto.size === 0) return null
   let enArticulos = dec(0)
-  const porEsquema = esquemas.map(({ configId, renglones }) => {
+  const porEsquema = esquemas.map(({ configId, includeDiscount, renglones }) => {
     let [total, regreso] = [dec(0), dec(0)]
     for (const [renglon, [base, valia, piezas, precio]] of Object.entries(renglones)) {
       total = total.plus(base)
       const d = devuelto.get(renglon)
       if (!d || base === 0) continue
-      if (precio === 0) {
-        // Un regalo que comisiona en «precio de lista»: no regresa dinero por él, se cuentan sus piezas.
-        regreso = regreso.plus(Exacto.min(base, d.piezas.mul(valia).div(piezas)))
-        continue
-      }
       // Al artículo se le carga lo que ESTE cobro puso por él (`base × precio / valia`), y nunca más de lo que regresó. Lo demás es importe. Así
       // la comisión que queda corresponde siempre al dinero que queda del cobro.
       const suyo = Exacto.min(d.cents, dec(base).mul(precio).div(valia))
-      regreso = regreso.plus(suyo.mul(valia).div(precio))
       enArticulos = enArticulos.plus(suyo)
+      const porPiezas = Exacto.min(base, d.piezas.mul(valia).div(piezas))
+      // Un regalo que comisiona en «precio de lista» no devuelve dinero: cuentan sus piezas.
+      const porDinero = precio === 0 ? porPiezas : suyo.mul(valia).div(precio)
+      // Y en «precio de lista» la base no es dinero: el centavo de más de una pieza no pesa más que la pieza (Codex r10 #1).
+      regreso = regreso.plus(includeDiscount && d.piezas.gt(0) ? Exacto.min(porDinero, porPiezas) : porDinero)
     }
     return { configId, total, regreso }
   })
