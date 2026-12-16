@@ -41,7 +41,10 @@ on:
 
 concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
-  cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
+  # develop va por lotes (hz:a001a134:D8): la corrida en curso termina y GitHub guarda UNA en espera, que se reemplaza por la
+  # unión más nueva. Cada corrida cubre las uniones que llegaron mientras tanto y la última siempre corre. Antes cada unión
+  # cancelaba la anterior: del 1 al 16-dic, 322 de 484 corridas, y develop pasaba horas sin veredicto.
+  cancel-in-progress: ${{ github.ref != 'refs/heads/main' && github.ref != 'refs/heads/develop' }}
 
 permissions:
   contents: write
