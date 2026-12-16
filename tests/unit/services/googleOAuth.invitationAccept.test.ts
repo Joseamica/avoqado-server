@@ -294,6 +294,33 @@ describe('loginWithGoogle — invitation acceptance parity with the password pat
       expect(assertCanAddSeatsBulk.mock.invocationCallOrder[0]).toBeLessThan(txStaffVenueCreateMany.mock.invocationCallOrder[0])
     })
 
+    it('hz:be88a847:D1: tras un 40P01 vuelve a leer las sucursales; la que borraron en medio ya no entra', async () => {
+      state.invitation = buildInvitation({ role: StaffRole.OWNER, permissions: { inviteToAllVenues: true } })
+      state.orgVenues = [{ id: 'venue-1' }, { id: 'venue-borrada' }]
+      state.staffAfterCreate = buildStaffAfterCreate(['venue-1'], StaffRole.OWNER)
+      txStaffVenueCreateMany.mockImplementationOnce(async () => {
+        state.orgVenues = [{ id: 'venue-1' }]
+        throw Object.assign(new Error('deadlock detected'), { code: '40P01' })
+      })
+
+      await loginWithGoogle('id-token', false)
+
+      expect(transactionRuns).toHaveBeenCalledTimes(2)
+      expect(txStaffVenueCreateMany.mock.calls.map(([{ data }]) => data.map((r: any) => r.venueId))).toEqual([
+        ['venue-1', 'venue-borrada'],
+        ['venue-1'],
+      ])
+    })
+
+    it('hz:be88a847:D1: si pasaron la sucursal a otra organización en medio, la invitación no se gasta sin dar acceso', async () => {
+      state.invitation = buildInvitation({ role: StaffRole.OWNER, permissions: { inviteToAllVenues: true } })
+      state.orgVenues = []
+
+      await loginWithGoogle('id-token', false)
+
+      expect(txStaffVenueCreateMany.mock.calls[0][0].data.map((r: any) => r.venueId)).toEqual(['venue-1'])
+    })
+
     it('grants only the invitation venue without the flag (regression)', async () => {
       await loginWithGoogle('id-token', false)
 

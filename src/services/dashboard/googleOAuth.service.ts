@@ -409,10 +409,12 @@ export async function loginWithGoogle(
           if (!sigueViva?.length) {
             throw new ConflictError('La invitación ya no está disponible. Pide que te la envíen de nuevo.', 'INVITATION_NOT_PENDING')
           }
-          // Las sucursales se leen en cada intento: una lista de antes del cruce puede traer una que ya borraron.
-          const venueIdsToAssign = aTodasLasSucursales
-            ? (await tx.venue.findMany({ where: { organizationId: invitation.organizationId }, select: { id: true } })).map(v => v.id)
-            : [primaryVenueId]
+          // Las sucursales se leen en cada intento: una lista de antes del cruce puede traer una que ya borraron. La de la invitación
+          // va siempre: si la pasaron a otra organización en medio, la lista saldría vacía y la invitación se gastaría sin dar acceso.
+          const deLaOrganizacion = aTodasLasSucursales
+            ? await tx.venue.findMany({ where: { organizationId: invitation.organizationId }, select: { id: true } })
+            : []
+          const venueIdsToAssign = [...new Set([primaryVenueId, ...deLaOrganizacion.map(v => v.id)])]
           if (canAutoAccept) {
             await lockSeatCap(tx, venueIdsToAssign)
             await assertCanAddSeatsBulk(venueIdsToAssign, { primaryVenueId, excludeInvitationId: invitation.id, db: tx })
