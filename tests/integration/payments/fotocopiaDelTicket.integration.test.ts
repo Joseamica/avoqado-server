@@ -91,12 +91,55 @@ describe('D1 · la copia del ticket de una parte', () => {
   it('el reintento con la misma llave no duplica el pago ni cambia la primera copia', async () => {
     const orderId = await cuentaAbierta()
     const llave = `foto-3-${orderId}`
-    const r1 = await payCashOrder(m.venueId, orderId, { amount: 3000, tip: 0, staffId: m.ana, idempotencyKey: llave, lineasDelTicket: copiaDelCafe })
+    const r1 = await payCashOrder(m.venueId, orderId, {
+      amount: 3000,
+      tip: 0,
+      staffId: m.ana,
+      idempotencyKey: llave,
+      lineasDelTicket: copiaDelCafe,
+    })
     const otra = { lineas: [{ ...cafe, nombre: 'Otro nombre' }], subtotalCents: 3000, descuentoCents: 0 }
-    const r2 = await payCashOrder(m.venueId, orderId, { amount: 3000, tip: 0, staffId: m.ana, idempotencyKey: llave, lineasDelTicket: otra })
+    const r2 = await payCashOrder(m.venueId, orderId, {
+      amount: 3000,
+      tip: 0,
+      staffId: m.ana,
+      idempotencyKey: llave,
+      lineasDelTicket: otra,
+    })
     expect(r2.paymentId).toBe(r1.paymentId)
     expect(await prisma.payment.count({ where: { orderId, status: 'COMPLETED' } })).toBe(1)
     expect((await guardada(r1.paymentId))?.lineasDelTicket).toEqual(copiaDelCafe)
+  })
+
+  // hz:a029cb6b:D28: la pantalla de cobro de una mesa manda «Pago parcial» como copia aunque el cobro se lleve la cuenta completa, y la
+  // reimpresión, el recibo digital y el correo perdían los productos y el nombre de los descuentos.
+  const generica = (cents: number) => ({
+    lineas: [{ nombre: 'Pago parcial', cantidad: 1, unitarioCents: cents, totalCents: cents }],
+    subtotalCents: cents,
+    descuentoCents: 0,
+  })
+  const cobrar = async (orderId: string, amount: number, lineasDelTicket: unknown) =>
+    payCashOrder(m.venueId, orderId, { amount, tip: 0, staffId: m.ana, idempotencyKey: `foto-g-${++n}-${orderId}`, lineasDelTicket })
+
+  it('🔴 D28: el cobro que se lleva la cuenta completa no guarda la copia «Pago parcial»', async () => {
+    const orderId = await cuentaAbierta()
+    const r = await cobrar(orderId, 5000, generica(5000))
+    expect((await guardada(r.paymentId))?.lineasDelTicket).toBeUndefined()
+    expect((await getTransactionDetail(m.venueId, r.paymentId)).ticketTotals).toMatchObject({ desglosado: true, subtotal: 50, total: 50 })
+  })
+
+  it('D28: si es una parte, si falta un centavo o si la copia trae productos, se guarda', async () => {
+    const partida = await cuentaAbierta()
+    const primera = await cobrar(partida, 2000, generica(2000))
+    const ultima = await cobrar(partida, 3000, generica(3000))
+    expect((await guardada(primera.paymentId))?.lineasDelTicket).toEqual(generica(2000))
+    expect((await guardada(ultima.paymentId))?.lineasDelTicket).toEqual(generica(3000))
+    const casi = await cobrar(await cuentaAbierta(), 4999, generica(4999))
+    expect((await guardada(casi.paymentId))?.lineasDelTicket).toEqual(generica(4999))
+    const agua = { nombre: 'Agua', cantidad: 1, unitarioCents: 2000, totalCents: 2000 }
+    const conProductos = { lineas: [cafe, agua], subtotalCents: 5000, descuentoCents: 0 }
+    const completa = await cobrar(await cuentaAbierta(), 5000, conProductos)
+    expect((await guardada(completa.paymentId))?.lineasDelTicket).toEqual(conProductos)
   })
 
   it('control: un cobro sin copia (apps viejas) deja `processorData` como siempre', async () => {

@@ -1,7 +1,8 @@
 /**
  * El IVA de UN renglón al facturar (plan 3 del IVA por producto). Regla única:
  *   sellado (OrderItem.ivaTratamiento) > tratamiento ACTUAL del producto > IVA_16 (sin producto).
- * Un renglón sellado ya pertenece a un documento y nunca vuelve a leer el producto.
+ * Un renglón sellado ya pertenece a un documento y nunca vuelve a leer el producto. El paquete de la tienda en línea y la
+ * tarjeta de regalo (renglones sin producto) traen su tratamiento desde que nacen, estén o no facturados.
  * La traducción al SAT sale de `trasladoSatDe` (plan 1), la misma regla que usa el trigger de la base.
  */
 import { IvaTratamiento, trasladoSatDe } from './ivaTratamiento'

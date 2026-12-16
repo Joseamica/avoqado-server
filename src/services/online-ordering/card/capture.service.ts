@@ -20,7 +20,7 @@ import logger from '@/config/logger'
 import prisma from '@/utils/prismaClient'
 import { withDeadlockRetry } from '@/utils/serializableRetry'
 import { logAction } from '@/services/dashboard/activity-log.service'
-import { activarSobresDeCuentaPagadaEnTx } from '@/services/giftCards/giftCardLedger'
+import { alQuedarPagadaEnTx } from '@/services/creditPacks/entregaDelFolio'
 import { applySalePosting, createSalePostingInTx } from '@/services/inventory/inventoryPosting.service'
 import { debeMarcarCocina } from '@/services/kds/kitchenDisplayStations'
 import { getProvider } from '@/services/payments/provider-registry'
@@ -345,7 +345,7 @@ export async function finishCapture(
         })
         const posting = await createSalePostingInTx(tx, { venueId, orderId, items: order.items as any, staffId: meta.staffId })
         // R8: como cada vale de una venta saldada (la tienda en línea hoy no vende tarjetas de regalo: no encuentra sobres).
-        await activarSobresDeCuentaPagadaEnTx(tx, { venueId, orderId, staffId: meta.staffId, items: order.items })
+        await alQuedarPagadaEnTx(tx, { venueId, orderId, staffId: meta.staffId, items: order.items })
 
         // La cuenta ya está pagada, así que la aceptación no mira la hora límite: el cobro empezó a tiempo.
         const r = await casTransitionInTx(tx, {

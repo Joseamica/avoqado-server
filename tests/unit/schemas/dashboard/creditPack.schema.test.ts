@@ -1,6 +1,7 @@
 import {
   createCreditPackSchema,
   updateCreditPackSchema,
+  retirePackInFolioSchema,
   CREDIT_PACK_BADGE_ICONS,
 } from '../../../../src/schemas/dashboard/creditPack.schema'
 
@@ -36,6 +37,23 @@ describe('renglón Ilimitado (D679)', () => {
 
   it('unlimited que no es booleano se rechaza', () => {
     expect(() => alta([{ productId: 'p1', unlimited: 'si' }])).toThrow()
+  })
+})
+
+// hz:433063d4:D18: el alta de un paquete no tiene tope de servicios; lo que se vende se tiene que poder retirar y devolver.
+describe('las clases que vio la hoja (clasesVistas)', () => {
+  const retirar = (n: number) =>
+    retirePackInFolioSchema.safeParse({
+      body: {
+        idempotencyKey: 'llave-de-prueba',
+        clasesVistas: Array.from({ length: n }, (_, i) => ({ productId: `p${i}`, restantes: 1 })),
+        movimientosVistos: 0,
+        faltanteVistoCents: null,
+      },
+    }).success
+
+  it('un paquete de más de 500 servicios pasa; el tope es 10,000', () => {
+    expect([501, 10_000, 10_001].map(retirar)).toEqual([true, true, false])
   })
 })
 

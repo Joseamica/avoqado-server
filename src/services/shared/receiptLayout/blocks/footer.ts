@@ -20,13 +20,26 @@ const AVOQADO_MARK_WIDTH_PCT = 15
  * `showTax` sólo apaga la leyenda. `showSubtotal: false` (plantilla «Mínimo») no imprime el subtotal: quedan el TOTAL y, si
  * los hubo, el descuento, el cargo, el IVA agregado y la propina.
  */
+/**
+ * hz:a029cb6b:D28: un renglón por descuento, con su nombre. `null` = sale el «Descuento:» de siempre: faltan nombres, alguno queda ilegible
+ * al sanearlo (sólo emojis) o no suman EXACTO el descuento del ticket. Espejo de `ReceiptLayoutInterpreter` (ANDROID).
+ */
+function renglonesDeDescuento(sale: ReceiptInput['sale']): { name: string; cents: number }[] | null {
+  const renglones = (sale.discounts ?? []).map(d => ({ name: forceReceiptText(d.name).trim(), cents: d.cents }))
+  if (renglones.length === 0 || renglones.some(d => !/[\p{L}\p{N}]/u.test(d.name) || d.cents <= 0)) return null
+  return renglones.reduce((s, d) => s + d.cents, 0) === Math.abs(sale.discountCents ?? 0) ? renglones : null
+}
+
 export function renderTotals(block: Of<'totals'>, input: ReceiptInput, width: PaperWidth): LogicalLine[] {
   const { sale } = input
   const money = (label: string, cents: number, opts: { bold?: boolean } = {}) =>
     twoColumnLines(label, formatMoney(cents), width).map(l => textLine(l, 'left', opts))
   const lines: LogicalLine[] = []
   if (block.showSubtotal) lines.push(...money(LABELS.subtotal, sale.subtotalCents))
-  if (sale.discountCents) lines.push(...money(LABELS.descuento, -Math.abs(sale.discountCents)))
+  if (sale.discountCents) {
+    for (const d of renglonesDeDescuento(sale) ?? [{ name: LABELS.descuento, cents: Math.abs(sale.discountCents) }])
+      lines.push(...money(d.name, -d.cents))
+  }
   if (sale.serviceChargeCents && sale.serviceChargeCents > 0) lines.push(...money(LABELS.cargoPorServicio, sale.serviceChargeCents))
   if (sale.taxCents > 0) lines.push(...money(LABELS.ivaAgregado, sale.taxCents))
   else if (block.showTax) lines.push(textLine(LABELS.ivaIncluidoCuandoAplica))

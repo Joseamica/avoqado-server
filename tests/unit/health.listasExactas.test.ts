@@ -261,7 +261,7 @@ describe('GET /health', () => {
     const [uno, dos] = await Promise.all([pedirSalud(), pedirSalud()])
     expect(consultasDeHuella()).toBe(1)
     for (const cuerpo of [uno, dos])
-      expect(cuerpo).toEqual({ status: 'ok', timestamp: expect.any(String), listasExactas: 1, ...LOTES_APAGADO })
+      expect(cuerpo).toEqual({ status: 'ok', timestamp: expect.any(String), listasExactas: 1, commit: null, ...LOTES_APAGADO })
     expect(MARCA_DE_SALUD).toEqual({ listasExactas: 1 })
     expect(logger.warn).toHaveBeenCalledTimes(1)
     expect(logger.warn).toHaveBeenCalledWith(expect.stringContaining('huella de la base'), expect.anything())
@@ -272,14 +272,21 @@ describe('GET /health', () => {
     prismaMock.$queryRaw.mockImplementationOnce(async () => [SYS])
     const res = await request(app).get('/health')
     expect(res.status).toBe(200)
-    expect(res.body).toEqual({ status: 'ok', timestamp: expect.any(String), listasExactas: 1, ...LOTES_APAGADO, bd: ESPERADA })
+    expect(res.body).toEqual({
+      status: 'ok',
+      timestamp: expect.any(String),
+      listasExactas: 1,
+      commit: null,
+      ...LOTES_APAGADO,
+      bd: ESPERADA,
+    })
   })
 
   it('si al siguiente minuto el cálculo falla, ya no trae `bd` (nunca una vencida) y sigue contestando ok', async () => {
     ahora.mockReturnValue(T0 + 2 * VIGENCIA_DE_LA_HUELLA_MS)
     const res = await request(app).get('/health')
     expect(res.status).toBe(200)
-    expect(res.body).toEqual({ status: 'ok', timestamp: expect.any(String), listasExactas: 1, ...LOTES_APAGADO })
+    expect(res.body).toEqual({ status: 'ok', timestamp: expect.any(String), listasExactas: 1, commit: null, ...LOTES_APAGADO })
   })
 
   it('🔴 lotes con importe: dice «prendido» sólo cuando el arranque ya fijó el interruptor prendido; los campos de siempre siguen', async () => {
@@ -291,6 +298,7 @@ describe('GET /health', () => {
         status: 'ok',
         timestamp: expect.any(String),
         listasExactas: 1,
+        commit: null,
         importeDeLotes: 'prendido',
         interruptoresQueConoce: ['lotes'],
       })
@@ -301,6 +309,7 @@ describe('GET /health', () => {
       status: 'ok',
       timestamp: expect.any(String),
       listasExactas: 1,
+      commit: null,
       ...LOTES_APAGADO,
     })
   })

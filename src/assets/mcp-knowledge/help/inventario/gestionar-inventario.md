@@ -29,13 +29,13 @@ Inventario combina varias piezas: existencias actuales, ingredientes, recetas, p
 de ajustar stock, identifica si el articulo se controla por cantidad directa o por receta. Cambiar inventario sin revisar el metodo puede
 producir diferencias en reportes de costo o disponibilidad.
 
-Tambien confirma que estas trabajando en la sucursal correcta. El stock es local: una misma materia prima puede tener existencias diferentes
+Tambien confirma que estas trabajando en la sucursal correcta. El stock es local: un mismo insumo puede tener existencias diferentes
 por ubicacion.
 
 ## Pasos
 
 1. Abre **Inventario > Resumen de existencias** para revisar el estado general.
-2. Usa **Ingredientes** para mantener materias primas, unidades y costos.
+2. Usa **Ingredientes** para mantener insumos, unidades y costos.
 3. Usa **Recetas** para relacionar productos de venta con ingredientes.
 4. Entra a **Historial** para auditar movimientos recientes.
 5. Revisa **Pedidos** y **Proveedores** cuando necesites abastecimiento.
