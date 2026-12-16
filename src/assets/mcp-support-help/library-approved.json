@@ -1,8 +1,8 @@
 {
   "version": 1,
-  "approvedBy": "Claude (regla del founder, 30-nov)",
-  "approvedAt": "2026-12-16T07:09:35.193Z",
-  "approvedHash": "19d2dff555b5e376a8acb1f68d4e3bdea15f9bc597490eefbfe5c474b5bbd37f",
+  "approvedBy": null,
+  "approvedAt": null,
+  "approvedHash": null,
   "retired": {
     "android/cobro/caja-cerrada-al-cobrar": "Promete «Abrir caja» al cobrar y la caja «Ninguna», apagadas (VERSION_MINIMA_VARIAS_CAJAS en null). Quitar este renglón al prenderlas (hz:nube0000:nadb8e1e).",
     "dashboard/terminales/elegir-caja-de-un-aparato": "Promete «Abrir caja» al cobrar y la caja «Ninguna», apagadas (VERSION_MINIMA_VARIAS_CAJAS en null). Quitar este renglón al prenderlas (hz:nube0000:nadb8e1e)."
@@ -1442,6 +1442,12 @@
       "sha256": "ba23b9af31f3545142410962332d766f167fa6a758b62fcdf597b28f53c96a27",
       "requiredPermissions": [
         "payments:create"
+      ]
+    },
+    "tpv/cobro/aplicar-descuento-o-cupon": {
+      "sha256": "a899eb5b7cdfab275b78d99f196efc77b23eac992e6f86d999ef5d80f1d15ddf",
+      "requiredPermissions": [
+        "discounts:apply"
       ]
     },
     "tpv/cobro/cobrar-con-tarjeta-nexgo": {

@@ -9,7 +9,8 @@ requiredPermissions:
 money: true
 versionMin: 2.14.0
 sourceRepo: avoqado-tpv
-sourceRef: beead385c4f3b2be23bac1c1c4f6dde1a18db83b
+sourceRef: 9d6886c2202ab256dcbd7473279d064aa762e865
+deviceTested: 2026-12-16
 keywords:
   - descuento en la terminal
   - descuento manual
