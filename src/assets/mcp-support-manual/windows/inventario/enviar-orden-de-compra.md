@@ -62,5 +62,6 @@ keywords:
 
 - Enviar la orden y mandar el correo necesitan internet y no quedan en cola.
 - Si sale «Sin conexión. Revisa la orden cuando vuelva la red e inténtalo otra vez.» al tocar *Enviar orden*, cuando regrese la red abre la orden: si sigue en borrador, toca *Enviar orden* otra vez (no se envía dos veces).
-- *Mandar por correo* aparece cuando la orden termina de leerse de internet (con la red lenta tarda unos segundos). Sin internet no sale: cuando regrese la red, sal de la orden y vuelve a abrirla.
+- *Mandar por correo* aparece cuando la orden termina de leerse de internet: mientras, dice «Leyendo la orden…» (con la red lenta tarda unos segundos).
+- Si la orden dice «No pudimos leer la orden de internet. Revisa la conexión y toca «Reintentar».», toca *Reintentar* ahí mismo cuando haya red: en cuanto se lee, sale *Mandar por correo*.
 - Si sale «Sin conexión: el correo no se mandó. Toca «Reintentar» cuando vuelva la red.» en la ventana del correo, toca *Reintentar* cuando regrese la red.
