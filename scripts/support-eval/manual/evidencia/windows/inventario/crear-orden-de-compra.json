@@ -1,7 +1,7 @@
 {
   "pagina": "windows/inventario/crear-orden-de-compra",
   "sourceRepo": "avoqado-android",
-  "sourceRef": "3411de1eb3fe0b918fbcd79373a97a5f7041c60d",
+  "sourceRef": "a56cee4a9f14b5ac0513853a366babdfbeb12456",
   "version": "2.25.79-escritorio",
   "pasos": [
     {
@@ -79,13 +79,13 @@
     {
       "paso": 6,
       "archivo": "app/src/main/java/com/avoqado/pos/inventory/presentation/InventoryViewModel.kt",
-      "linea": 773,
+      "linea": 807,
       "cita": "_avisoDeExito.value = AvisoDeExito(\"¡Orden creada!\", alta.proveedor.takeIf { it.isNotBlank() })"
     },
     {
       "paso": 6,
       "archivo": "app/src/main/java/com/avoqado/pos/inventory/presentation/purchaseorders/PurchaseOrderDetailView.kt",
-      "linea": 264,
+      "linea": 269,
       "cita": "text = \"Enviar orden\","
     }
   ],
@@ -105,7 +105,7 @@
     {
       "featureCode": "INVENTORY_TRACKING",
       "archivo": "app/src/main/java/com/avoqado/pos/inventory/presentation/InventoryViewModel.kt",
-      "linea": 174
+      "linea": 183
     },
     {
       "featureCode": "INVENTORY_TRACKING",
@@ -117,17 +117,17 @@
     {
       "afirmacion": "Sin red no queda en cola: «Sin conexión: la orden no se creó» y lo capturado se queda en la hoja",
       "archivo": "app/src/main/java/com/avoqado/pos/inventory/presentation/InventoryViewModel.kt",
-      "linea": 801
+      "linea": 835
     },
     {
       "afirmacion": "Si se cayó a medio camino, «Reintentar» manda la misma orden con su llave",
       "archivo": "app/src/main/java/com/avoqado/pos/inventory/presentation/InventoryViewModel.kt",
-      "linea": 800
+      "linea": 834
     },
     {
       "afirmacion": "«No pudimos confirmar la orden…»: el reintento no la repite",
       "archivo": "app/src/main/java/com/avoqado/pos/inventory/presentation/InventoryViewModel.kt",
-      "linea": 799
+      "linea": 833
     }
   ],
   "rutas": [
@@ -154,7 +154,7 @@
     {
       "ruta": "Sin permiso al reintentar una orden sin confirmar: «No pudimos confirmar tu primer intento…»",
       "archivo": "app/src/main/java/com/avoqado/pos/inventory/presentation/InventoryViewModel.kt",
-      "linea": 797
+      "linea": 831
     }
   ],
   "aparato": {

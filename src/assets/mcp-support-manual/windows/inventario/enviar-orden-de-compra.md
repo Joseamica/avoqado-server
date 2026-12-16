@@ -10,7 +10,7 @@ requiredPermissions:
 featureCode: INVENTORY_TRACKING
 gateKind: FEATURE
 sourceRepo: avoqado-android
-sourceRef: 3411de1eb3fe0b918fbcd79373a97a5f7041c60d
+sourceRef: a56cee4a9f14b5ac0513853a366babdfbeb12456
 versionMin: 2.25.81
 keywords:
   - enviar orden de compra
