@@ -261,7 +261,7 @@ export async function recibirEnGracia(celular: CelularDeCampo, e: Envio): Promis
   // 1. Nada de otra organización se retiene (Codex r1 P5).
   const venue = await prisma.venue.findUnique({ where: { id: e.venueId }, select: { organizationId: true } })
   if (venue?.organizationId !== celular.organizationId) {
-    throw new ForbiddenError('Esa sucursal no es de tu organización.', 'OTRA_ORGANIZACION')
+    throw new ForbiddenError('Esa sucursal no es de tu negocio.', 'OTRA_ORGANIZACION')
   }
   let cuerpo: unknown
   try {

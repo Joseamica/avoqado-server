@@ -142,13 +142,13 @@ async function requireSerializedInventoryModule(req: Request, res: Response, nex
   try {
     const { venueId } = (req as any).authContext ?? {}
     if (!venueId) {
-      return res.status(403).json({ ok: false, moduleRequired: true, error: 'Venue no identificado para verificar el módulo.' })
+      return res.status(403).json({ ok: false, moduleRequired: true, error: 'Sucursal no identificada para verificar el módulo.' })
     }
     const enabled = await moduleService.isModuleEnabled(venueId, MODULE_CODES.SERIALIZED_INVENTORY)
     if (!enabled) {
       return res
         .status(403)
-        .json({ ok: false, moduleRequired: true, error: 'El módulo de inventario serializado no está habilitado para esta organización.' })
+        .json({ ok: false, moduleRequired: true, error: 'El módulo de inventario serializado no está habilitado para este negocio.' })
     }
     next()
   } catch (err) {

@@ -22,7 +22,7 @@ let dueno: string
 let trio: string
 
 const TEXTO = (falta: string) =>
-  `Para esto necesitas el permiso «Cerrar periodos y registrar pagos» en todas las sedes de la organización (te falta en: ${falta}). Pídeselo al dueño del negocio.`
+  `Para esto necesitas el permiso «Cerrar periodos y registrar pagos» en todas las sedes del negocio (te falta en: ${falta}). Pídeselo al dueño del negocio.`
 
 beforeAll(async () => {
   // Organización exenta: todas sus sedes tienen el plan (resolver REAL de funciones).
@@ -140,7 +140,7 @@ describe('C2 · permiso de cierre en una sede y no en otra (entrando desde la se
     await expect(crearNivel({ organizationId: orgId, name: 'Coach', actorId: parcial, venueId: wellness })).rejects.toMatchObject({
       statusCode: 403,
       message:
-        'Para esto necesitas el permiso «Configurar pago al personal» en todas las sedes de la organización (te falta en: 1 sede donde no tienes acceso). Pídeselo al dueño del negocio.',
+        'Para esto necesitas el permiso «Configurar pago al personal» en todas las sedes del negocio (te falta en: 1 sede donde no tienes acceso). Pídeselo al dueño del negocio.',
     })
   })
 })

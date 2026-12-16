@@ -493,7 +493,7 @@ describe('issueRefund — por artículos y de $0, por el camino de siempre', () 
 
     await expect(
       issueRefund({ venueId: VENUE, paymentId: PAYMENT_2, items: [{ orderItemId: A }], reason: 'RETURNED_GOODS' }),
-    ).rejects.toThrow('Este artículo («A») ya se devolvió en otro cobro de la misma cuenta; quedan 0 de 1 por devolver.')
+    ).rejects.toThrow('Este producto («A») ya se devolvió en otro cobro de la misma cuenta; quedan 0 de 1 por devolver.')
     expect(prismaMock.payment.create).not.toHaveBeenCalled()
 
     // La lectura que hizo `issueRefund` es, texto y valores, la de `refundedItemsOfOrder`.

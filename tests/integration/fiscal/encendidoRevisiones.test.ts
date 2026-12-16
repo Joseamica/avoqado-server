@@ -251,7 +251,7 @@ describe('encendido del IVA por producto — las revisiones (integración)', () 
       expect(ajenos).toEqual([
         {
           codigo: 'DOCUMENTOS_EN_VUELO',
-          mensaje: 'Hay 3 facturas en proceso en otras sucursales de tu organización',
+          mensaje: 'Hay 3 facturas en proceso en otras sucursales de tu negocio',
           comoArreglar: 'Quien las administra debe terminarlas o cancelarlas en Facturación; después vuelve a guardar.',
         },
       ])
@@ -263,7 +263,7 @@ describe('encendido del IVA por producto — las revisiones (integración)', () 
       expect(await bloqueosDe(y)).toEqual([
         {
           codigo: 'DOCUMENTOS_EN_VUELO',
-          mensaje: 'Hay 1 factura en proceso en otra sucursal de tu organización',
+          mensaje: 'Hay 1 factura en proceso en otra sucursal de tu negocio',
           comoArreglar: 'Quien la administra debe terminarla o cancelarla en Facturación; después vuelve a guardar.',
         },
       ])
@@ -279,7 +279,7 @@ describe('encendido del IVA por producto — las revisiones (integración)', () 
       const y = await negocio()
       await extraccionPendiente(await hermano(y, 'Sucursal Sur'), '556')
       const ajenas = await bloqueosDe(y)
-      expect(ajenas).toEqual([expect.objectContaining({ mensaje: 'Hay 1 factura en proceso en otra sucursal de tu organización' })])
+      expect(ajenas).toEqual([expect.objectContaining({ mensaje: 'Hay 1 factura en proceso en otra sucursal de tu negocio' })])
       expect(JSON.stringify(ajenas)).not.toMatch(/556|Sucursal Sur/)
     })
     it('T6-1 · sin serie, folio ni UUID (un STAMPING recién creado) se nombra por cuándo se creó, en la hora del negocio; nunca «anterior»', async () => {
@@ -347,8 +347,8 @@ describe('encendido del IVA por producto — las revisiones (integración)', () 
     await prisma.order.update({ where: { id: f.orderId! }, data: { venueId: otra.venueId } })
     const bloqueos = await bloqueosDe(x)
     expect(bloqueos.map(b => b.codigo)).toEqual(['FACTURA_VIEJA_SIN_SELLO'])
-    expect(bloqueos[0].mensaje).toBe('La factura A-7741: Su venta pertenece a otra organización; pide ayuda a soporte')
-    expect(MOTIVO_ORDEN_EN_OTRA_ORGANIZACION).toBe('Su venta pertenece a otra organización; pide ayuda a soporte')
+    expect(bloqueos[0].mensaje).toBe('La factura A-7741: Su venta pertenece a otro negocio; pide ayuda a soporte')
+    expect(MOTIVO_ORDEN_EN_OTRA_ORGANIZACION).toBe('Su venta pertenece a otro negocio; pide ayuda a soporte')
   })
 
   describe('POS externo', () => {
@@ -612,7 +612,7 @@ describe('encendido del IVA por producto — las revisiones (integración)', () 
         )
         const mensajes = bloqueos.map(b => b.mensaje)
         expect(mensajes).toContain('La factura A-8882 se está procesando o cancelando')
-        expect(mensajes).toContain('Hay 1 factura en proceso en otra sucursal de tu organización')
+        expect(mensajes).toContain('Hay 1 factura en proceso en otra sucursal de tu negocio')
         expect(mensajes.filter(m => m.startsWith('La factura A-78')).sort()).toEqual([
           expect.stringContaining('A-7801'),
           `La factura A-7803: ${MOTIVO_ORDEN_EN_OTRA_ORGANIZACION}`,

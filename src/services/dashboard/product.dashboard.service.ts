@@ -1596,7 +1596,7 @@ const PRODUCT_TYPE_CONFIGS: ProductTypeConfig[] = [
   {
     code: 'REGULAR' as ProductType,
     label: 'Regular Item',
-    labelEs: 'Artículo Regular',
+    labelEs: 'Producto regular',
     description: 'Physical products that can be tracked in inventory',
     descriptionEs: 'Productos físicos que pueden rastrearse en inventario',
     fields: ['sku', 'trackInventory', 'inventoryMethod'],
@@ -1606,7 +1606,7 @@ const PRODUCT_TYPE_CONFIGS: ProductTypeConfig[] = [
   {
     code: 'FOOD_AND_BEV' as ProductType,
     label: 'Food & Beverage',
-    labelEs: 'Comida y Bebida',
+    labelEs: 'Bebidas y alimentos preparados',
     description: 'Food, drinks, and alcoholic beverages',
     descriptionEs: 'Comida, bebidas y bebidas alcohólicas',
     hasAlcoholToggle: true,
@@ -1637,7 +1637,7 @@ const PRODUCT_TYPE_CONFIGS: ProductTypeConfig[] = [
   {
     code: 'EVENT' as ProductType,
     label: 'Event Ticket',
-    labelEs: 'Boleto de Evento',
+    labelEs: 'Boleto de evento',
     description: 'Tickets for events, shows, or workshops',
     descriptionEs: 'Boletos para eventos, shows o talleres',
     fields: ['eventDate', 'eventTime', 'eventEndTime', 'eventCapacity', 'eventLocation'],
@@ -1647,7 +1647,7 @@ const PRODUCT_TYPE_CONFIGS: ProductTypeConfig[] = [
   {
     code: 'DIGITAL' as ProductType,
     label: 'Digital Product',
-    labelEs: 'Producto Digital',
+    labelEs: 'Producto digital',
     description: 'Downloadable content, licenses, or subscriptions',
     descriptionEs: 'Contenido descargable, licencias o suscripciones',
     fields: ['downloadUrl', 'downloadLimit', 'fileSize'],

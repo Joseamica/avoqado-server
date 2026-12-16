@@ -125,7 +125,7 @@ describe.each(ESCRITURAS)('%s · %s %s', (_puerta, metodo, ruta, escritor, que) 
 
     expect(r.status).toBe(403)
     expect(r.body.code).toBe('ORG_OWNER_REQUIRED')
-    expect(r.body.message).toBe(`Sólo el dueño de la organización puede cambiar las ${que} de todas las sucursales. Pídeselo al dueño.`)
+    expect(r.body.message).toBe(`Sólo el dueño del negocio puede cambiar las ${que} de todas las sucursales. Pídeselo al dueño.`)
     expect(escritor).not.toHaveBeenCalled()
   })
 

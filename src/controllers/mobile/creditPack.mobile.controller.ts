@@ -23,7 +23,7 @@ async function resolveStaffVenueId(venueId: string, userId: string): Promise<str
     where: { staffId_venueId: { staffId: userId, venueId } },
     select: { id: true },
   })
-  if (!sv) throw new Error('Staff no encontrado en este venue')
+  if (!sv) throw new Error('Staff no encontrado en esta sucursal')
   return sv.id
 }
 
