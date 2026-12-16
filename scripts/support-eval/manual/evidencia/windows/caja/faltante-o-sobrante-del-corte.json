@@ -1,8 +1,8 @@
 {
   "pagina": "windows/caja/faltante-o-sobrante-del-corte",
   "sourceRepo": "avoqado-android",
-  "sourceRef": "88ce27e99d5f0cf424487753b5ac3b4572f8590a",
-  "version": "rama feat/permisos-4c-secciones en 88ce27e9 (sale en 2.25.81 o después)",
+  "sourceRef": "7fd2597f4b6eaaa178d2e5c1d3c4fad5d8bd41b8",
+  "version": "rama feat/permisos-4c-secciones en 7fd2597f, al día con develop (sale en 2.25.81 o después)",
   "pasos": [
     {
       "paso": 1,
@@ -25,7 +25,7 @@
     {
       "paso": 2,
       "archivo": "app/src/main/java/com/avoqado/pos/cashdrawer/presentation/CashDrawerScreen.kt",
-      "linea": 1355,
+      "linea": 1357,
       "cita": "onClick = { onSessionTap(cerrada.caja) },"
     },
     {
@@ -37,25 +37,25 @@
     {
       "paso": 2,
       "archivo": "app/src/main/java/com/avoqado/pos/cashdrawer/presentation/DailyReportView.kt",
-      "linea": 189,
+      "linea": 191,
       "cita": "text = if (isPartial) \"Corte parcial\" else \"Corte de caja\","
     },
     {
       "paso": 3,
       "archivo": "app/src/main/java/com/avoqado/pos/cashdrawer/presentation/DailyReportView.kt",
-      "linea": 445,
+      "linea": 478,
       "cita": "label = \"Conteo real\","
     },
     {
       "paso": 3,
       "archivo": "app/src/main/java/com/avoqado/pos/cashdrawer/presentation/DailyReportView.kt",
-      "linea": 412,
+      "linea": 445,
       "cita": "label = \"Ventas en efectivo\","
     },
     {
       "paso": 3,
       "archivo": "app/src/main/java/com/avoqado/pos/cashdrawer/presentation/DailyReportView.kt",
-      "linea": 396,
+      "linea": 429,
       "cita": "label = \"Retiros de efectivo\","
     },
     {
@@ -67,7 +67,7 @@
     {
       "paso": 4,
       "archivo": "app/src/main/java/com/avoqado/pos/cashdrawer/presentation/DailyReportView.kt",
-      "linea": 551,
+      "linea": 584,
       "cita": "text = if (isPrinting) \"Imprimiendo…\" else \"Imprimir corte\","
     }
   ],
@@ -80,17 +80,17 @@
     {
       "permiso": "cash-drawer:pos-section",
       "archivo": "app/src/main/java/com/avoqado/pos/core/domain/RoleManager.kt",
-      "linea": 410
+      "linea": 423
     },
     {
       "permiso": "payments:read",
       "archivo": "app/src/main/java/com/avoqado/pos/core/domain/RoleManager.kt",
-      "linea": 410
+      "linea": 423
     },
     {
       "permiso": "payments:create",
       "archivo": "app/src/main/java/com/avoqado/pos/core/domain/RoleManager.kt",
-      "linea": 410
+      "linea": 423
     }
   ],
   "plan": [],
@@ -98,39 +98,34 @@
     {
       "afirmacion": "Si aparece «Sin conexión: este corte sólo cuenta lo cobrado en este aparato…»: puede faltar lo del panel o la terminal",
       "archivo": "app/src/main/java/com/avoqado/pos/cashdrawer/data/CorteTicketBuilder.kt",
-      "linea": 40
+      "linea": 41
     },
     {
       "afirmacion": "Si aparece: el historial lo marca sin confirmar sin servidor",
       "archivo": "app/src/main/java/com/avoqado/pos/cashdrawer/presentation/CashDrawerScreen.kt",
-      "linea": 794
+      "linea": 796
+    },
+    {
+      "afirmacion": "Sin conexión, el desglose sólo enseña el efectivo",
+      "archivo": "app/src/main/java/com/avoqado/pos/cashdrawer/presentation/DailyReportView.kt",
+      "linea": 335
     }
   ],
   "rutas": [
     {
       "ruta": "/venues/:venueId/cash-drawer/history",
       "archivo": "avoqado-server/src/routes/mobile.routes.ts",
-      "linea": 3578
-    },
-    {
-      "ruta": "«Caja» y «Cierre del día» en Más: puedeOperarCajon = casilla cash-drawer:pos-section con ver y procesar pagos (sin lista guardada con secciones, por puesto: cajero, gerente, administrador, dueño)",
-      "archivo": "app/src/main/java/com/avoqado/pos/core/domain/RoleManager.kt",
-      "linea": 410
+      "linea": 3764
     },
     {
       "ruta": "Antes: el esperado = inicial + ventas en efectivo + ingresos − todos los egresos (reembolsos incluidos)",
       "archivo": "app/src/main/java/com/avoqado/pos/cashdrawer/presentation/DailyReportView.kt",
-      "linea": 164
+      "linea": 166
     },
     {
       "ruta": "Antes: la diferencia = conteo − esperado",
       "archivo": "app/src/main/java/com/avoqado/pos/cashdrawer/presentation/DailyReportView.kt",
-      "linea": 166
-    },
-    {
-      "ruta": "Antes: Sobrante / Faltante",
-      "archivo": "app/src/main/java/com/avoqado/pos/cashdrawer/data/CorteTicketBuilder.kt",
-      "linea": 61
+      "linea": 168
     },
     {
       "ruta": "Antes: Sobrante / Faltante",
@@ -138,29 +133,34 @@
       "linea": 62
     },
     {
-      "ruta": "Antes: renglones del corte",
-      "archivo": "app/src/main/java/com/avoqado/pos/cashdrawer/presentation/DailyReportView.kt",
-      "linea": 379
+      "ruta": "Antes: Sobrante / Faltante",
+      "archivo": "app/src/main/java/com/avoqado/pos/cashdrawer/data/CorteTicketBuilder.kt",
+      "linea": 63
     },
     {
       "ruta": "Antes: renglones del corte",
       "archivo": "app/src/main/java/com/avoqado/pos/cashdrawer/presentation/DailyReportView.kt",
-      "linea": 387
+      "linea": 412
     },
     {
       "ruta": "Antes: renglones del corte",
       "archivo": "app/src/main/java/com/avoqado/pos/cashdrawer/presentation/DailyReportView.kt",
-      "linea": 402
+      "linea": 420
     },
     {
       "ruta": "Antes: renglones del corte",
       "archivo": "app/src/main/java/com/avoqado/pos/cashdrawer/presentation/DailyReportView.kt",
-      "linea": 427
+      "linea": 435
+    },
+    {
+      "ruta": "Antes: renglones del corte",
+      "archivo": "app/src/main/java/com/avoqado/pos/cashdrawer/presentation/DailyReportView.kt",
+      "linea": 460
     },
     {
       "ruta": "Antes: lo de tarjeta no entra al esperado (sólo eventos del cajón)",
       "archivo": "app/src/main/java/com/avoqado/pos/cashdrawer/data/CorteTicketBuilder.kt",
-      "linea": 182
+      "linea": 238
     },
     {
       "ruta": "Si aparece: la pregunta al cerrar (conteo igual a retiros o al efectivo cobrado)",
@@ -215,7 +215,22 @@
     {
       "ruta": "Problema: conteo ciego antes de cerrar",
       "archivo": "app/src/main/java/com/avoqado/pos/cashdrawer/presentation/CashDrawerScreen.kt",
-      "linea": 989
+      "linea": 991
+    },
+    {
+      "ruta": "Corte que cuadra con el banco: «Lo deposita Avoqado»",
+      "archivo": "app/src/main/java/com/avoqado/pos/cashdrawer/data/CorteTicketBuilder.kt",
+      "linea": 103
+    },
+    {
+      "ruta": "Corte que cuadra con el banco: «Otras formas de pago»",
+      "archivo": "app/src/main/java/com/avoqado/pos/cashdrawer/data/CorteTicketBuilder.kt",
+      "linea": 104
+    },
+    {
+      "ruta": "«Caja» y «Cierre del día» en Más: puedeOperarCajon = casilla cash-drawer:pos-section con ver y procesar pagos (sin lista guardada con secciones, por puesto: cajero, gerente, administrador, dueño)",
+      "archivo": "app/src/main/java/com/avoqado/pos/core/domain/RoleManager.kt",
+      "linea": 423
     }
   ],
   "aparato": {
@@ -230,7 +245,9 @@
       "docs/audit/2026-11-11-soporte-whatsapp-ampliar/jornada-aparatos/windows/caja/faltante-o-sobrante-del-corte/03-sw97-contaste.png",
       "docs/audit/2026-11-11-soporte-whatsapp-ampliar/jornada-aparatos/windows/caja/faltante-o-sobrante-del-corte/04-sw99-corte-de-caja.png"
     ],
-    "filasCreadas": ["La misma caja cmwmkkros00xvwayddw0m81ue (Avoqado Empty), cerrada con faltante de $9.50 a propósito"],
+    "filasCreadas": [
+      "La misma caja cmwmkkros00xvwayddw0m81ue (Avoqado Empty), cerrada con faltante de $9.50 a propósito"
+    ],
     "nota": "Más › Caja › Historial lista el turno («Conteo real $650.00 · Faltante $9.50») → al tocarlo abre Corte de caja con Monto inicial, Ingresos (pay-in), Egresos (pay-out), Reembolsos en efectivo, Ventas en efectivo, Efectivo esperado ($659.50 = 500 + 100 − 0 − 5 + 64.50), Conteo real y Faltante (Conteo real − Efectivo esperado), e Imprimir corte. El aviso «¿Contaste lo que quedó dentro del cajón?» salió al escribir el efectivo cobrado del turno ($64.50) y Volver a contar lo corrigió (fotos 3 y 4). Sin internet no recorrido."
   },
   "codex": {

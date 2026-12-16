@@ -621,8 +621,10 @@ export async function estadoDeCancelacionDeVenta(venueId: string, orderId: strin
  * El rechazo es el de la regla única (`evaluarCancelacionDeVenta`): sin iniciar, ya usada, otro día o una tarjeta bloqueada por otro
  * motivo. No frena lo que el gancho acepta SIN cancelación: el abono de una venta sin pagar (r1, fix 1) o pagada con TODOS sus sobres
  * PENDING (B1 r2), y el otro cobro de una venta ya cancelada (todos DEACTIVATED): frenarlos dejaría ese dinero sin salida.
+ * hz:eb3cbbf7:D2: también la usa la vista previa de `issue_refund` (MCP), y por eso dice si la cancelación ya está EN CURSO: ahí el
+ * panel exige devolver el cobro completo (`GIFT_CARD_SALE_REFUND_MUST_BE_FULL`).
  */
-export async function exigirCancelacionParaDevolverEnTerminal(venueId: string, orderId: string): Promise<void> {
+export async function exigirCancelacionParaDevolverEnTerminal(venueId: string, orderId: string): Promise<'IN_PROGRESS' | undefined> {
   if (!(await leerSiEsCuentaDeTarjetas(prisma, orderId))) return
   const ids = await sobresDeLaCuenta(prisma, orderId)
   const venue = await prisma.venue.findUnique({ where: { id: venueId }, select: { timezone: true } })
@@ -634,7 +636,7 @@ export async function exigirCancelacionParaDevolverEnTerminal(venueId: string, o
     timezone: venue.timezone || DEFAULT_TIMEZONE,
     ahora: new Date(),
   })
-  if (e.reason === 'IN_PROGRESS') return
+  if (e.reason === 'IN_PROGRESS') return 'IN_PROGRESS'
   const todos = (estado: GiftCardStatus) => e.sobres.length > 0 && e.sobres.every(s => s.status === estado)
   if (todos('PENDING') || todos('DEACTIVATED')) return
   throw (

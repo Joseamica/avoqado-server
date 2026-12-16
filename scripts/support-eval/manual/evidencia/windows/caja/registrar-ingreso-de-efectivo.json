@@ -1,8 +1,8 @@
 {
   "pagina": "windows/caja/registrar-ingreso-de-efectivo",
   "sourceRepo": "avoqado-android",
-  "sourceRef": "88ce27e99d5f0cf424487753b5ac3b4572f8590a",
-  "version": "rama feat/permisos-4c-secciones en 88ce27e9 (sale en 2.25.81 o después)",
+  "sourceRef": "7fd2597f4b6eaaa178d2e5c1d3c4fad5d8bd41b8",
+  "version": "rama feat/permisos-4c-secciones en 7fd2597f, al día con develop (sale en 2.25.81 o después)",
   "pasos": [
     {
       "paso": 1,
@@ -19,7 +19,7 @@
     {
       "paso": 1,
       "archivo": "app/src/main/java/com/avoqado/pos/settings/MoreMenuScreen.kt",
-      "linea": 1067,
+      "linea": 1069,
       "cita": "val isTablet = maxWidth >= 600.dp"
     },
     {
@@ -31,7 +31,7 @@
     {
       "paso": 2,
       "archivo": "app/src/main/java/com/avoqado/pos/cashdrawer/presentation/CashDrawerScreen.kt",
-      "linea": 1074,
+      "linea": 1076,
       "cita": "text = \"Entrada\","
     },
     {
@@ -68,17 +68,17 @@
     {
       "permiso": "cash-drawer:pos-section",
       "archivo": "app/src/main/java/com/avoqado/pos/core/domain/RoleManager.kt",
-      "linea": 410
+      "linea": 423
     },
     {
       "permiso": "payments:read",
       "archivo": "app/src/main/java/com/avoqado/pos/core/domain/RoleManager.kt",
-      "linea": 410
+      "linea": 423
     },
     {
       "permiso": "payments:create",
       "archivo": "app/src/main/java/com/avoqado/pos/core/domain/RoleManager.kt",
-      "linea": 410
+      "linea": 423
     }
   ],
   "plan": [],
@@ -89,14 +89,14 @@
       "linea": 46
     },
     {
-      "afirmacion": "El ingreso se guarda en Room y en la cola del cajón antes de la red",
+      "afirmacion": "La entrada se guarda en la cola del cajón y en Room antes de la red",
       "archivo": "app/src/main/java/com/avoqado/pos/cashdrawer/data/CashDrawerRepository.kt",
-      "linea": 2633
+      "linea": 2774
     },
     {
       "afirmacion": "Sólo se quita de la cola cuando el servidor lo confirma",
       "archivo": "app/src/main/java/com/avoqado/pos/cashdrawer/data/CashDrawerRepository.kt",
-      "linea": 2638
+      "linea": 2764
     },
     {
       "afirmacion": "Al volver la red, el sincronizador manda primero la cola del cajón",
@@ -107,6 +107,26 @@
       "afirmacion": "El sincronizador empieza por el cajón (sincronizarCajonPrimero)",
       "archivo": "app/src/main/java/com/avoqado/pos/payment/data/PaymentSyncService.kt",
       "linea": 836
+    },
+    {
+      "afirmacion": "Sale en Movimientos sin esperar al servidor",
+      "archivo": "app/src/main/java/com/avoqado/pos/cashdrawer/presentation/CashDrawerViewModel.kt",
+      "linea": 547
+    },
+    {
+      "afirmacion": "Aviso «No se pudo guardar la entrada en el aparato»",
+      "archivo": "app/src/main/java/com/avoqado/pos/cashdrawer/data/CashDrawerRepository.kt",
+      "linea": 2773
+    },
+    {
+      "afirmacion": "Aviso «La entrada quedó guardada para subir…»",
+      "archivo": "app/src/main/java/com/avoqado/pos/cashdrawer/data/CashDrawerRepository.kt",
+      "linea": 2783
+    },
+    {
+      "afirmacion": "Aviso «No se registró la entrada: no hay una caja abierta»",
+      "archivo": "app/src/main/java/com/avoqado/pos/cashdrawer/data/CashDrawerRepository.kt",
+      "linea": 2738
     }
   ],
   "rutas": [
@@ -128,12 +148,12 @@
     {
       "ruta": "«Caja» y «Cierre del día» en Más: puedeOperarCajon = casilla cash-drawer:pos-section con ver y procesar pagos (sin lista guardada con secciones, por puesto: cajero, gerente, administrador, dueño)",
       "archivo": "app/src/main/java/com/avoqado/pos/core/domain/RoleManager.kt",
-      "linea": 410
+      "linea": 423
     },
     {
       "ruta": "Antes: «Ingreso» sólo con la caja abierta (OpenDrawerContent)",
       "archivo": "app/src/main/java/com/avoqado/pos/cashdrawer/presentation/CashDrawerScreen.kt",
-      "linea": 837
+      "linea": 839
     }
   ],
   "aparato": {

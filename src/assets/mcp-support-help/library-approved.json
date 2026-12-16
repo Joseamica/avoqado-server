@@ -1,8 +1,8 @@
 {
   "version": 1,
   "approvedBy": "Claude (regla del founder, 30-nov)",
-  "approvedAt": "2026-12-16T00:59:57.801Z",
-  "approvedHash": "c224653f0f1d1b88b560e318c146296992d34df697111cf8833baf575b1236a3",
+  "approvedAt": "2026-12-16T01:33:04.887Z",
+  "approvedHash": "2d9331485e4fd349de8f4d6fc94aaa55ebca8c44d4ec827dfac40f03dd27f0ba",
   "retired": {
     "android/cobro/caja-cerrada-al-cobrar": "Promete «Abrir caja» al cobrar y la caja «Ninguna», apagadas (VERSION_MINIMA_VARIAS_CAJAS en null). Quitar este renglón al prenderlas (hz:nube0000:nadb8e1e).",
     "dashboard/terminales/elegir-caja-de-un-aparato": "Promete «Abrir caja» al cobrar y la caja «Ninguna», apagadas (VERSION_MINIMA_VARIAS_CAJAS en null). Quitar este renglón al prenderlas (hz:nube0000:nadb8e1e)."
@@ -13,7 +13,7 @@
       "requiredPermissions": []
     },
     "android/ayuda/ajustes-de-este-aparato": {
-      "sha256": "d982057b6d02e5b4f674da94459b18f755378838fa9671d57849ee1e20f10f24",
+      "sha256": "e0a5fb35e3d8aa1d00a47fd24fa2b13d9af630c511b2571afa3c86d860cb5bff",
       "requiredPermissions": []
     },
     "android/ayuda/cambiar-modo-del-aparato": {
@@ -27,7 +27,7 @@
       "requiredPermissions": []
     },
     "android/caja/abrir-y-cerrar-caja": {
-      "sha256": "b79a8e07c0caf33d761d012b99f0a8939fd6bf03b878be984928c95fc4af9c72",
+      "sha256": "6cdb7287802d7871a4af9f75721ec24b7de40296c92cdf246ffbdbb75d7332fd",
       "requiredPermissions": [
         "payments:create",
         "cash-drawer:pos-section",
@@ -35,7 +35,7 @@
       ]
     },
     "android/caja/faltante-o-sobrante-del-corte": {
-      "sha256": "f9cd4f1e030b7e2c879476eb959f3e305edec636173925b339d730a32bf3283c",
+      "sha256": "6ec9063f9af6b5ca35c3f7f7fa02d1969be1471c02368bd67ea18212c8343d4f",
       "requiredPermissions": [
         "payments:read",
         "cash-drawer:pos-section",
@@ -51,7 +51,7 @@
       ]
     },
     "android/caja/registrar-ingreso-de-efectivo": {
-      "sha256": "5e878f7d2b8e067e005b73acdd082de792d98a4f85d66a696ccc4af0e6e1eb3b",
+      "sha256": "304c8b566df50b260af17e1684e8b81fde62df6091582f4b6934d5bcac30caca",
       "requiredPermissions": [
         "payments:create",
         "cash-drawer:pos-section",
@@ -89,7 +89,7 @@
       "gateKind": "FEATURE"
     },
     "android/clientes/crear-cliente": {
-      "sha256": "253163e6653c0bc9a99311cd7b008eecdb30ad3dc6f91457913959cba33c696b",
+      "sha256": "91d2ba9927e94e1d89784e7ce04041501e55161b1ecd0528541e16c1b7259d75",
       "requiredPermissions": [
         "customers:create"
       ]
@@ -165,7 +165,7 @@
       "requiredPermissions": []
     },
     "android/impresoras/agregar-y-probar-impresora": {
-      "sha256": "61d0babf19fe7139b28e74d1adaa67bfdb0657e06b8b957c95520934f41078ab",
+      "sha256": "b8ba866d9c19c41798ce885308da76b1e143826970667d3fbc0460c93d0931c3",
       "requiredPermissions": []
     },
     "android/impresoras/la-comanda-no-sale": {
@@ -250,7 +250,7 @@
       "gateKind": "FEATURE"
     },
     "android/lealtad/ajustar-sellos": {
-      "sha256": "9e4c91899b15daa07f8e1d39c01d606328f8b0eb87483c5a3c333dba72a05b2c",
+      "sha256": "2915a8ff0394fcab88bafc35f9aa738a59028e3a94fd0010e177ac23346983a6",
       "requiredPermissions": [
         "customers:read",
         "loyalty:read",
@@ -277,7 +277,7 @@
       "gateKind": "FEATURE"
     },
     "android/lealtad/premio-dice-agrega-producto": {
-      "sha256": "785fb5a74cff79a421f335cd093e7d72701f745ce3443641a095608328ffd317",
+      "sha256": "7099b7bc2cd15cdd7f41a2d7db800c0c198caec9b1e1c3c3b21084fe68bd39cd",
       "requiredPermissions": [
         "loyalty:read"
       ],
@@ -416,7 +416,7 @@
       "requiredPermissions": []
     },
     "android/reembolsos/hacer-cambio": {
-      "sha256": "b68ed9abe8d416207d42628ce92494969c88ed07dc76494e4b54c0fcd81d2e8c",
+      "sha256": "634e9a8de5be28dd227ea725d72d68a090483a3e54498897f3f78308bc7cb00d",
       "requiredPermissions": [
         "payments:pos-section",
         "payments:refund"
@@ -523,6 +523,12 @@
         "shifts:update"
       ]
     },
+    "dashboard/caja/corte-que-cuadra-con-el-banco": {
+      "sha256": "d5e12f2130c4d1a6e69f358e288150165d07de98bfd9a3938f9f3eb8d15b0fd0",
+      "requiredPermissions": [
+        "venues:update"
+      ]
+    },
     "dashboard/caja/efectivo-sin-corte": {
       "sha256": "1ceba5a2cf1eddbcbec3a8f479728c60da3b251c0d3fa76d3f5da8d942976d2d",
       "requiredPermissions": [
@@ -537,7 +543,7 @@
       ]
     },
     "dashboard/caja/redondeo-de-efectivo": {
-      "sha256": "f5e00b0a225ab2205f4564f2b389ef93215fbc2b12719345d5c44cc6b47e922b",
+      "sha256": "5f2213f83bbd53d13c8b01f68d776c8e603e6d56bb1990c7dc51b60f928b9e93",
       "requiredPermissions": [
         "venues:update"
       ]
@@ -612,7 +618,7 @@
       "gateKind": "FEATURE"
     },
     "dashboard/clientes/configurar-tarjeta-de-sellos": {
-      "sha256": "3670617bf43a522b74aa29a32c796bc48a79cd3d278d5afb071256b5e690851b",
+      "sha256": "6768119aa3f5ce4f8d67d62eb85328f73f9480007801094b31002b5402468a80",
       "requiredPermissions": [
         "loyalty:read",
         "loyalty:update"
@@ -824,6 +830,16 @@
       "featureCode": "CFDI",
       "gateKind": "FEATURE"
     },
+    "dashboard/facturas/productos-con-clave-generica-del-sat": {
+      "sha256": "96fe4fc410d1d5c491bfee8aac4803d53d76cadf6533fb07574baf3922a0efe3",
+      "requiredPermissions": [
+        "cfdi:view",
+        "menu:read",
+        "menu:update"
+      ],
+      "featureCode": "CFDI",
+      "gateKind": "FEATURE"
+    },
     "dashboard/facturas/reenviar-descargar-o-cancelar-factura": {
       "sha256": "b129927b3800d276dbffa7b0aa46e5fb520173ecd8c0d08054eb8289c73ea87e",
       "requiredPermissions": [
@@ -902,7 +918,7 @@
       "gateKind": "FEATURE"
     },
     "dashboard/inventario/gestionar-inventario-avanzado": {
-      "sha256": "7c15f14a52bb45828778d50040ce8e2d290b4963ec97b88b03d0acf85ee82ebf",
+      "sha256": "2fdcb316ed76a46c1e25032a5999b4cffcf12fb4e2658209ed52969acb696949",
       "requiredPermissions": [
         "inventory:update"
       ],
@@ -1395,7 +1411,7 @@
       "requiredPermissions": []
     },
     "tpv/caja/abrir-y-cerrar-caja": {
-      "sha256": "12b4b8ba2dd87b8dc9eaed8cfeb3c55d06256bb23912fdfe377843bb540cc64b",
+      "sha256": "8909d17446088efde785c005d14fd80e98fe44ec677aafb14a0b2b2afa58f1e5",
       "requiredPermissions": [
         "tpv-shifts:create",
         "tpv-shifts:close"
@@ -1506,7 +1522,7 @@
       "gateKind": "FEATURE"
     },
     "tpv/mesas/cobrar-cuenta-de-mesa": {
-      "sha256": "393f2db662e325b42dce44b16c0f2fab4e5c537926f81a94ebdecdfc9996a9eb",
+      "sha256": "2d2a762dfd18648619dd934891a890f204c7fe9049ec30783e48d3be274dd539",
       "requiredPermissions": [
         "payments:create"
       ],
@@ -1627,7 +1643,7 @@
       "requiredPermissions": []
     },
     "windows/caja/abrir-y-cerrar-caja": {
-      "sha256": "291bab92a4366df5f2e4359801c583117d7fc2d05a071b9a8bf10a7193d43e60",
+      "sha256": "887a6c7fadd55ec9ee5e8158d06b3c65cd5bd6f650b773c2a3161f7148c67eb9",
       "requiredPermissions": [
         "payments:create",
         "cash-drawer:pos-section",
@@ -1635,7 +1651,7 @@
       ]
     },
     "windows/caja/faltante-o-sobrante-del-corte": {
-      "sha256": "d56a26013149ae9ee92eb6bf3015c600b25ee7a36ce4c3e13642019316858b8d",
+      "sha256": "01f1a199daa14edebc979b475e54018b4cf0f5b45d2b2ca8e681d352db0fa815",
       "requiredPermissions": [
         "payments:read",
         "cash-drawer:pos-section",
@@ -1651,7 +1667,7 @@
       ]
     },
     "windows/caja/registrar-ingreso-de-efectivo": {
-      "sha256": "4ecf7cc9beeb200bc19ae1e901d4a4ca7faab8b8be0c0e5cf09dba2308cfe0d3",
+      "sha256": "a59368bc04975f7bb19567cdb2df6e7d9d056279093c284820b939982c75c48a",
       "requiredPermissions": [
         "payments:create",
         "cash-drawer:pos-section",
@@ -1681,7 +1697,7 @@
       "gateKind": "FEATURE"
     },
     "windows/clientes/crear-cliente": {
-      "sha256": "f05e80f37bd741441a38df765a750408d0288ccf1f0cfd064cc2225e63cc0834",
+      "sha256": "58cead4c5c0182fdc4f568acf458c653ff170b0980a214c8f6e51b2186fdd90d",
       "requiredPermissions": [
         "customers:create"
       ]
@@ -1757,7 +1773,7 @@
       "requiredPermissions": []
     },
     "windows/impresoras/agregar-y-probar-impresora": {
-      "sha256": "aa08617ee0b5a7690f5741b14b3b98a4b218575f9fa827d62bff18eaba53a57c",
+      "sha256": "7d2580f6d3ff3a9f369d36c5348cacb35f4e17f8b2d46ea1d9b452ec0be2faeb",
       "requiredPermissions": []
     },
     "windows/impresoras/la-comanda-no-sale": {
@@ -1842,7 +1858,7 @@
       "gateKind": "FEATURE"
     },
     "windows/lealtad/ajustar-sellos": {
-      "sha256": "2c58b55ca4f51f853f931a33ba55c4a5f516a0d3a2797ffa80bc8778ed3bd574",
+      "sha256": "233e7b009ca04a1feb0fd5086e92512f3755740b45ccfd5b0a48e7ca860e1cb4",
       "requiredPermissions": [
         "customers:read",
         "loyalty:read",
@@ -1852,7 +1868,15 @@
       "gateKind": "FEATURE"
     },
     "windows/lealtad/aplicar-premio-de-sellos": {
-      "sha256": "04687af7b31b945345e18de0ca979f59e37ddd3561d50aa9f1c29367ac902602",
+      "sha256": "0c0d3e48ddb568ec8a89b4bae2a1edc384da6ce3160af147874e88c7690a90db",
+      "requiredPermissions": [
+        "loyalty:read"
+      ],
+      "featureCode": "LOYALTY_PROGRAM",
+      "gateKind": "FEATURE"
+    },
+    "windows/lealtad/premio-dice-agrega-producto": {
+      "sha256": "7ab2d128c2e85ad4e8013b238fcb54ac5642eac9d492747517336160039ff4c2",
       "requiredPermissions": [
         "loyalty:read"
       ],
@@ -2000,7 +2024,7 @@
       "requiredPermissions": []
     },
     "windows/reembolsos/hacer-cambio": {
-      "sha256": "56a7b95158348efef51761010db644a7dee7c24e7af28e0942bcfad6918842a4",
+      "sha256": "3cb8f807238bcf520ba4352f4c10bc52fbbe8ade10723e5b82a10f4dff3c183b",
       "requiredPermissions": [
         "payments:pos-section",
         "payments:refund"

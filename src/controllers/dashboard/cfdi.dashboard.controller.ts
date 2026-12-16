@@ -33,6 +33,7 @@ import { emitRefundCreditNote, getRefundCreditNoteStatus } from '@/services/fisc
 import { textoDeTimbreEnDuda, timbreEnDuda } from '@/services/fiscal/timbreEnDuda'
 import { emitRefundCreditNoteSchema } from '@/schemas/dashboard/cfdi.schema'
 import { searchSatCatalog } from '@/services/fiscal/satCatalogLookup.service'
+import { productosSinClaveSat } from '@/services/fiscal/productosSinClaveSat'
 import { SatCatalogUnavailableError } from '@/errors/AppError'
 import {
   emitirGlobalComplementaria,
@@ -433,6 +434,29 @@ export async function listCfdisController(req: Request, res: Response): Promise<
     const aviso = `[cfdi.controller] listCfdis failed for venue ${venueId}: ${message}`
     logger.error(aviso)
     res.status(500).json({ error: 'Error interno al listar los CFDIs' })
+  }
+}
+
+/**
+ * GET /api/v1/dashboard/venues/:venueId/cfdi/productos-sin-clave
+ *
+ * hz:0f68e878:D1 (opción C): cuántos productos activos del menú se facturan con la clave genérica 01010101 «No existe en el
+ * catálogo», en qué categorías (las 5 con más) y qué clave suele usar el giro. Alimenta el aviso de Facturación. Sólo lectura (sin
+ * ActivityLog) y acotada (un conteo, un agrupado con tope y los nombres de esas categorías). Mismo candado que la lista de facturas.
+ */
+export async function productosSinClaveSatController(req: Request, res: Response): Promise<void> {
+  const authContext = (req as any).authContext ?? {}
+  const venueId = resolveRequestVenueId(req, authContext)
+  if (!venueId) {
+    res.status(400).json({ error: 'Venue ID requerido' })
+    return
+  }
+  try {
+    res.status(200).json(await productosSinClaveSat(venueId))
+  } catch (err: unknown) {
+    const message = err instanceof Error ? err.message : String(err)
+    logger.error(`[cfdi.controller] productosSinClaveSat failed for venue ${venueId}: ${message}`)
+    res.status(500).json({ error: 'Error interno al consultar los productos sin clave SAT' })
   }
 }
 

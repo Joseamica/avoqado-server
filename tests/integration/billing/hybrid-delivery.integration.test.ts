@@ -555,18 +555,28 @@ describe('confirmed paid periods and atomic delivery', () => {
   })
   it('restores only the affected paid origin after a won dispute, never after a full refund', async () => {
     const f = await fixture()
+    // Planes libres B1: revertidoAt sigue el último veredicto del periodo (sellado con la primera fecha, null al ganar la disputa).
+    const revertidoAt = async () =>
+      (await prisma.hybridPaymentPeriod.findUniqueOrThrow({ where: { stripeInvoiceId: f.invoice.id } })).revertidoAt
     await reconcileHybridInvoice(f.venueId, f.purchase.id, f.invoice.id)
+    expect(await revertidoAt()).toBeNull()
     const charge = payments.get(f.invoice.id)[0].payment.charge
     charge.disputed = true
     disputes.set(charge.id, [{ status: 'under_review' }])
     await reconcileHybridInvoice(f.venueId, f.purchase.id, f.invoice.id)
     expect(await grantedCapabilityCodes(f.venueId)).toEqual([])
+    const sellado = await revertidoAt()
+    expect(sellado).toBeInstanceOf(Date)
+    await reconcileHybridInvoice(f.venueId, f.purchase.id, f.invoice.id)
+    expect(await revertidoAt()).toEqual(sellado)
     disputes.set(charge.id, [{ status: 'won' }])
     await reconcileHybridInvoice(f.venueId, f.purchase.id, f.invoice.id)
     expect(await grantedCapabilityCodes(f.venueId)).toEqual(['CFDI', 'LOYALTY_PROGRAM'])
+    expect(await revertidoAt()).toBeNull()
     charge.amount_refunded = charge.amount
     await reconcileHybridInvoice(f.venueId, f.purchase.id, f.invoice.id)
     expect(await grantedCapabilityCodes(f.venueId)).toEqual([])
+    expect(await revertidoAt()).toBeInstanceOf(Date)
   })
   it('does not resurrect an immediately canceled contract from a delayed paid event', async () => {
     const f = await fixture()

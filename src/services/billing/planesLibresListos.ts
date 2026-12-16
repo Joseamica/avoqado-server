@@ -18,7 +18,11 @@
  *    que los ids con `_` al final o doble den un slug aceptable (#5 y #11; `ID_DE_PLAN` los acepta a propósito);
  *  - B4 hace que el tope de Gratis (`getVenueSeatCap` y `assertCanAddSeatsBulk` en `seatCap.service.ts`) lea su plan, y sólo
  *    entonces se quita la regla de `problemasDeLaOfertaV2` que deja los usuarios de Gratis en `FREE_TIER_SEAT_CAP` (Codex código
- *    r3 #1: hoy B4 sólo cambia el tope de los contratos locales e híbridos).
+ *    r3 #1: hoy B4 sólo cambia el tope de los contratos locales e híbridos);
+ *  - D8: el escritor de los contratos híbridos v2 (E2) pone `Venue.conContratosNuevos = true` en su misma transacción (como
+ *    `crearContratoLocal`): sin eso, el plan del negocio que leen el POS y las apps no ve ese contrato;
+ *  - D8: con planes libres nadie vuelve solo cuando el tope sube (una prueba, una cortesía o una conversión de demo; rumbo B de
+ *    hz:4f44541a:D13). La dueña los regresa con «Volver a activarlas» de Equipo, que llega con D13: no se prende sin ella en develop.
  *
  * 🔴 Sólo se prende (decisión 8): con una v2 ya vigente, la vigente manda en cada venta aunque esto vuelva a `false` por un
  * despliegue. Entregar, renovar, confirmar avisos, el barrido, los correos y los cobros al vencer corren siempre.

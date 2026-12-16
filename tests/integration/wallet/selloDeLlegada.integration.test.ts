@@ -1119,7 +1119,7 @@ describe('deshacer la llegada quita su sello (S5, Postgres real)', () => {
     try {
       const deshaciendo = deshacer(r)
       const pid = await aTiempo(aparcada.pid, 8_000, 'deshacer no llegó al commit')
-      const canjeando = redeemStampReward(venueId!, cuenta, premio).then(
+      const canjeando = redeemStampReward(venueId!, cuenta, premio, { origen: { tipo: 'PANEL' } }).then(
         () => 'canjeado',
         (e: Error) => e.message,
       )
@@ -1146,7 +1146,7 @@ describe('deshacer la llegada quita su sello (S5, Postgres real)', () => {
     try {
       const deshaciendo = deshacer(r)
       await aTiempo(aparcada.pid, 8_000, 'deshacer no llegó al commit')
-      await aTiempo(redeemStampReward(venueId!, cuenta, rewardIds![0]), 5_000, 'el canje esperó')
+      await aTiempo(redeemStampReward(venueId!, cuenta, rewardIds![0], { origen: { tipo: 'PANEL' } }), 5_000, 'el canje esperó')
       aparcada.soltar()
       expect((await deshaciendo).outcome).toBe('UNDONE')
     } finally {
@@ -1191,7 +1191,7 @@ describe('deshacer la llegada quita su sello (S5, Postgres real)', () => {
     })
     // La CAJERA aplica el premio de B en una cuenta sin cobrar; después RECEPCIÓN deshace la llegada.
     const cuenta = await cuentaAbierta(c)
-    await redeemStampReward(venueId!, cuenta, premioB.id)
+    await redeemStampReward(venueId!, cuenta, premioB.id, { origen: { tipo: 'PANEL' } })
     expect(await deshacer(r).catch((e: unknown) => e)).toMatchObject({ code: 'CHECK_IN_UNDO_NOT_APPLICABLE', details: { orderId: cuenta } })
     expect(await reserva(r.id)).toMatchObject({ status: 'CHECKED_IN' })
     expect(await reversas(r.id)).toHaveLength(0)
@@ -1223,7 +1223,7 @@ describe('deshacer la llegada quita su sello (S5, Postgres real)', () => {
     const aparcada = aparcarLaSiguienteTransaccion(prisma)
     let deshacerTermino: unknown
     try {
-      const canjeando = redeemStampReward(venueId!, cuenta, premioB.id)
+      const canjeando = redeemStampReward(venueId!, cuenta, premioB.id, { origen: { tipo: 'PANEL' } })
       const pid = await aTiempo(aparcada.pid, 8_000, 'el canje no llegó al commit')
       const deshaciendo = deshacer(r).then(
         v => v,

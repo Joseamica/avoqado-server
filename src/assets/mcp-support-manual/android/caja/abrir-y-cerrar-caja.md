@@ -10,7 +10,7 @@ requiredPermissions:
   - payments:read
 money: true
 sourceRepo: avoqado-android
-sourceRef: 88ce27e99d5f0cf424487753b5ac3b4572f8590a
+sourceRef: 7fd2597f4b6eaaa178d2e5c1d3c4fad5d8bd41b8
 deviceTested: 2026-12-05
 keywords:
   - abrir caja
@@ -40,6 +40,10 @@ keywords:
 4. Para cerrar, toca *Cerrar caja* y escribe en *Conteo real ($)* todo el efectivo del cajón, con el fondo inicial y la venta del día. Si dejas fondo, prende *Dejar fondo para mañana* (desde la versión 2.25.71).
 5. Toca *Cerrar caja*. Si pregunta «¿Contaste lo que quedó dentro del cajón?», toca *Volver a contar* o *Cerrar con este conteo*.
 6. Sale el *Corte de caja* con el resultado. Toca *Imprimir corte* para sacarlo en papel.
+
+## El desglose por forma de pago
+
+Con *Corte que cuadra con el banco* prendido en el panel, el corte sale en *Efectivo*, *Lo deposita Avoqado* (antes de comisiones) y *Otras formas de pago*, cada una con su nombre; está desde la versión 2.25.81. El *Efectivo esperado* se calcula igual, y un corte ya cerrado sale siempre como se cerró.
 
 ## Dejar fondo para mañana
 
