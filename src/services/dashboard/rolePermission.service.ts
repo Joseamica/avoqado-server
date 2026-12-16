@@ -29,6 +29,7 @@ import {
   filaConcedeElCatalogoDeSucursal,
   listaTrasCambios,
   permisosConocidos,
+  conNombresNuevosAlGuardar,
   type CambiosDeCasillas,
   type FilaDeRol,
 } from '../../lib/permisosDelRol'
@@ -331,7 +332,13 @@ export async function guardarCambiosDelPuesto(p: {
   versionApariencia?: string
   cambioApariencia?: boolean
 }> {
-  const { venueId, role, cambios, version, modifiedById, modifierRole } = p
+  const { venueId, role, version, modifiedById, modifierRole } = p
+  // Una pestaña de antes de 4d marca o desmarca la cortesía con su nombre viejo: cuenta como la casilla que concede (Codex 4d código r2).
+  const cambios: CambiosDeCasillas = {
+    ...p.cambios,
+    marcar: conNombresNuevosAlGuardar(p.cambios.marcar),
+    desmarcar: conNombresNuevosAlGuardar(p.cambios.desmarcar),
+  }
   // `efectivosDeFila` no lee listas exactas en SUPERADMIN: guardarla volvería exacta una fila que nadie lee.
   if (role === StaffRole.SUPERADMIN) {
     throw puestoNoEditable()

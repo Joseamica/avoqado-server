@@ -6,6 +6,7 @@ import logger from '@/config/logger'
 import { exigirRangoSobreConjunto } from '@/services/access/rangoEnLaSucursal'
 import type { CreatePermissionSetInput, UpdatePermissionSetInput } from '../../schemas/dashboard/permissionSet.schema'
 import { logAction } from './activity-log.service'
+import { conNombresNuevosAlGuardar } from '@/lib/permisosDelRol'
 
 const MAX_PERMISSION_SETS_PER_VENUE = 20
 
@@ -48,7 +49,9 @@ export async function getById(venueId: string, id: string) {
   return permissionSet
 }
 
-export async function create(venueId: string, data: CreatePermissionSetInput, createdBy: string, callerRole?: StaffRole) {
+export async function create(venueId: string, pedido: CreatePermissionSetInput, createdBy: string, callerRole?: StaffRole) {
+  // Una pestaña de antes de 4d manda la cortesía con su nombre viejo: se guarda con el que concede (Codex 4d código r2).
+  const data = { ...pedido, permissions: conNombresNuevosAlGuardar(pedido.permissions) }
   // Check venue limit
   const count = await prisma.permissionSet.count({ where: { venueId } })
   if (count >= MAX_PERMISSION_SETS_PER_VENUE) {
@@ -107,7 +110,13 @@ const mismaLista = (a: readonly string[], b: readonly string[]) => {
   return new Set(a).size === sb.size && a.every(p => sb.has(p))
 }
 
-export async function update(venueId: string, id: string, data: UpdatePermissionSetInput, callerRole?: StaffRole) {
+export async function update(venueId: string, id: string, pedido: UpdatePermissionSetInput, callerRole?: StaffRole) {
+  // Igual que al crear: el nombre viejo de la cortesía se guarda con el que concede, también en la lista con que abrió el editor.
+  const data = {
+    ...pedido,
+    permissions: pedido.permissions && conNombresNuevosAlGuardar(pedido.permissions),
+    basePermissions: pedido.basePermissions && conNombresNuevosAlGuardar(pedido.basePermissions),
+  }
   // Verify it exists and belongs to the venue
   const existing = await prisma.permissionSet.findFirst({
     where: { id, venueId },

@@ -251,13 +251,22 @@ export function listaDeLaTpv(role: StaffRole, fila: FilaDeRol | null | undefined
  */
 const NOMBRE_VIEJO_DE_LA_TERMINAL: Readonly<Record<string, string>> = { 'tpv-orders:comp': 'orders:comp' }
 
+/**
+ * Al GUARDAR (4d, Codex código r2): una pestaña del DASHBOARD de antes de 4d marca la cortesía con el nombre viejo. Se guarda con el de
+ * la ruta, que es el que concede y el que el editor de hoy enseña marcado; el viejo vuelve a salir hacia las terminales por
+ * [conNombresViejosDeLaTerminal].
+ */
+export function conNombresNuevosAlGuardar(lista: string[]): string[] {
+  const tiene = new Set(lista)
+  const viejos = Object.keys(NOMBRE_VIEJO_DE_LA_TERMINAL)
+  const nuevos = viejos.filter(v => tiene.has(v)).map(v => NOMBRE_VIEJO_DE_LA_TERMINAL[v])
+  return [...lista.filter(p => !viejos.includes(p)), ...nuevos.filter(n => !tiene.has(n))]
+}
+
 export function conNombresViejosDeLaTerminal(lista: string[]): string[] {
   const viejos = Object.keys(NOMBRE_VIEJO_DE_LA_TERMINAL)
   const tiene = new Set(lista)
-  return [
-    ...lista.filter(p => !viejos.includes(p)),
-    ...viejos.filter(viejo => tiene.has(NOMBRE_VIEJO_DE_LA_TERMINAL[viejo])),
-  ]
+  return [...lista.filter(p => !viejos.includes(p)), ...viejos.filter(viejo => tiene.has(NOMBRE_VIEJO_DE_LA_TERMINAL[viejo]))]
 }
 
 let recursos: string[] | null = null

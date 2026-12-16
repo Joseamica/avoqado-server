@@ -155,6 +155,38 @@ describe('PermissionSet Service', () => {
 
   // «Ver el historial de ventas de todo el equipo» (orders:read-all): un conjunto reemplaza al rol, así que un panel que no
   // conoce el permiso lo guardaría sin él. El servidor lo conserva salvo que quien guarda lo quite a propósito.
+  describe('cortesía con el nombre viejo desde un panel de antes de 4d (Codex 4d código r2)', () => {
+    it('crear: `tpv-orders:comp` se guarda como `orders:comp`, el nombre que concede', async () => {
+      prismaMock.permissionSet.count.mockResolvedValue(0)
+      prismaMock.permissionSet.create.mockResolvedValue(mockPermissionSet())
+
+      await create('venue-1', { name: 'Caja', permissions: ['orders:create', 'tpv-orders:comp'], withoutTeamSalesHistory: true }, 'staff-1')
+
+      expect(prismaMock.permissionSet.create.mock.calls[0][0].data.permissions).toEqual(['orders:create', 'orders:comp'])
+    })
+
+    it('editar: igual, y si ya traía el nuevo no lo repite', async () => {
+      prismaMock.permissionSet.findFirst.mockResolvedValue(mockPermissionSet({ permissions: ['orders:create'] }))
+      prismaMock.permissionSet.update.mockResolvedValue(mockPermissionSet())
+
+      await update('venue-1', 'ps-1', {
+        permissions: ['orders:create', 'tpv-orders:comp', 'orders:comp'],
+        withoutTeamSalesHistory: true,
+      })
+
+      expect(prismaMock.permissionSet.update.mock.calls[0][0].data.permissions).toEqual(['orders:create', 'orders:comp'])
+    })
+
+    it('regresión: una lista sin el nombre viejo se guarda tal cual', async () => {
+      prismaMock.permissionSet.count.mockResolvedValue(0)
+      prismaMock.permissionSet.create.mockResolvedValue(mockPermissionSet())
+
+      await create('venue-1', { name: 'Caja', permissions: ['orders:create', 'orders:comp'], withoutTeamSalesHistory: true }, 'staff-1')
+
+      expect(prismaMock.permissionSet.create.mock.calls[0][0].data.permissions).toEqual(['orders:create', 'orders:comp'])
+    })
+  })
+
   describe('historial del equipo en conjuntos', () => {
     const cuerpo = (extra: Record<string, any> = {}) => ({ name: 'Caja', permissions: ['orders:read', 'payments:create'], ...extra })
 
