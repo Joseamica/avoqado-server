@@ -411,7 +411,7 @@ describe('D8 · en qué renglón del carrito cae el premio de producto gratis (c
     expect(await foto(e)).toEqual(antes)
 
     const elegido = await cotizarConBeneficios(venueId, carro, { customerId: e.clientaId, eleccion: { premioId: e.premioId } })
-    expect(premioDe(elegido.aplicados!)).toMatchObject({ nombre: 'Café gratis', lineIndex: 1 })
+    expect(premioDe(elegido.aplicados!)).toMatchObject({ nombre: 'Premio: Café gratis', lineIndex: 1 })
     expect(PESOS(premioDe(elegido.aplicados!)!.monto)).toBe('100.00')
     expect(elegido.oferta?.premio?.lineIndex).toBe(1)
     expect(await foto(e)).toEqual(antes)

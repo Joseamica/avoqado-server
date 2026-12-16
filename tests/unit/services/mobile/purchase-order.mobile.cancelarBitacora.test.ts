@@ -29,7 +29,13 @@ describe('cancelar desde la tablet: la bitácora dice el estado desde el que de 
 
   beforeEach(() => {
     db.purchaseOrderItem.findFirst.mockResolvedValue(null)
-    db.purchaseOrder.update.mockResolvedValue({ ...orden, status: 'CANCELLED' })
+    db.purchaseOrder.updateMany.mockClear().mockResolvedValue({ count: 1 })
+    db.purchaseOrder.findFirstOrThrow.mockResolvedValue({
+      ...orden,
+      status: 'CANCELLED',
+      supplier: { id: 'sup1', name: 'Proveedor', email: null, active: true },
+    })
+    db.activityLog.findMany.mockResolvedValue([])
   })
 
   it('leída «Enviada», releída «Confirmada» bajo el candado → se escribe desde CONFIRMED y la bitácora dice CONFIRMED → CANCELLED', async () => {
@@ -37,7 +43,7 @@ describe('cancelar desde la tablet: la bitácora dice el estado desde el que de 
 
     await updateStatus('po1', 'v1', 'CANCELLED', 's1')
 
-    expect(db.purchaseOrder.update.mock.calls[0][0].where).toEqual({ id: 'po1', venueId: 'v1', status: 'CONFIRMED' })
+    expect(db.purchaseOrder.updateMany.mock.calls[0][0].where).toEqual({ id: 'po1', venueId: 'v1', status: 'CONFIRMED' })
     expect(logAction).toHaveBeenCalledWith(
       expect.objectContaining({ action: 'PURCHASE_ORDER_STATUS_UPDATED', data: { from: 'CONFIRMED', to: 'CANCELLED', source: 'MOBILE' } }),
     )

@@ -85,6 +85,9 @@ export type SealedEmailRequest = {
     html: string
     text: string
     tags: NonNullable<EmailOptionsWithSender['tags']>
+    /** Copia y respuesta a quien mandó la orden de compra (hz:99a60f18:D1); el reorden no las lleva. */
+    cc?: string
+    replyTo?: string
   }
   idempotencyKey: string
 }

@@ -9,6 +9,7 @@ const insertClass = jest.fn().mockResolvedValue({ data: {} })
 const getClass = jest.fn()
 const patchClass = jest.fn().mockResolvedValue({ data: {} })
 const insertObject = jest.fn().mockResolvedValue({ data: {} })
+const patchObject = jest.fn().mockResolvedValue({ data: {} })
 
 jest.mock('@/services/wallet/googleWalletClient', () => ({
   googleWalletAvailable: jest.fn(() => true),
@@ -24,14 +25,18 @@ jest.mock('@/services/wallet/googleWalletClient', () => ({
     // 🔴 Sin `get`: `issueGooglePass` decide si ya existe el pase por la BASE (el
     // `WalletPass.googleObjectId`), nunca preguntándole a Google. Nadie en producción
     // llama a `loyaltyobject.get`, así que un mock aquí quedaba sin usar.
-    loyaltyobject: { insert: insertObject },
+    loyaltyobject: { insert: insertObject, patch: patchObject },
   })),
 }))
 jest.mock('jsonwebtoken', () => ({ sign: jest.fn(() => 'JWT-FALSO') }))
+jest.mock('@/services/wallet/notifyPassUpdated.service', () => ({
+  notifyCustomerPassUpdated: jest.fn().mockResolvedValue({ notified: 1 }),
+}))
 
 import { ensureLoyaltyClass, issueGooglePass, buildSaveJwt } from '@/services/wallet/googleWalletPass.service'
 import { prismaMock } from '../../../__helpers__/setup'
 import jwt from 'jsonwebtoken'
+import { notifyCustomerPassUpdated } from '@/services/wallet/notifyPassUpdated.service'
 
 const VENUE = { id: 'v1', name: 'Testarudo Café', logo: null, primaryColor: null, secondaryColor: null }
 
@@ -133,6 +138,64 @@ describe('googleWalletPass', () => {
       where: { id: 'wp-1' },
       data: { googleObjectId: '338.pass-wp-1' },
     })
+  })
+
+  it('🔴 409: el objeto que ya existía se refresca por la COLA de avisos, nunca escribiéndolo directo (hz:797e1cc9:D1)', async () => {
+    // Pudo nacer antes, con otro avance o sin el contador de premios. Un PATCH directo con lo leído aquí podía llegar tarde y
+    // pisar un canje (Codex código r2 · 1); la cola relee al enviar, reintenta y va uno a la vez por clienta.
+    prismaMock.walletPass.findFirst.mockResolvedValue(null)
+    prismaMock.walletPass.create.mockResolvedValue({ id: 'wp-1', serialNumber: 'AVQ-1', qrToken: 'q'.repeat(48), revision: 1 } as any)
+    prismaMock.walletPass.update.mockResolvedValue({} as any)
+    prismaMock.walletPassOutbox.create.mockResolvedValue({} as any)
+    insertObject.mockRejectedValueOnce({ code: 409 })
+
+    await issueGooglePass('v1', 'c1')
+
+    expect(patchObject).not.toHaveBeenCalled()
+    expect(prismaMock.walletPassOutbox.create).toHaveBeenCalledWith({
+      data: expect.objectContaining({ venueId: 'v1', customerId: 'c1', motivo: 'RELECTURA' }),
+    })
+    // Y se despierta la cola al momento, como tras un sello.
+    expect(notifyCustomerPassUpdated).toHaveBeenCalledWith('v1', 'c1')
+  })
+
+  it('🔴 la liga NO espera al aviso; si el aviso falla, la clienta guarda igual (queda en la cola) (Astra)', async () => {
+    prismaMock.walletPass.findFirst.mockResolvedValue(null)
+    prismaMock.walletPass.create.mockResolvedValue({ id: 'wp-1', serialNumber: 'AVQ-1', qrToken: 'q'.repeat(48), revision: 1 } as any)
+    prismaMock.walletPass.update.mockResolvedValue({} as any)
+    prismaMock.walletPassOutbox.create.mockResolvedValue({} as any)
+    ;(notifyCustomerPassUpdated as jest.Mock).mockReturnValueOnce(new Promise(() => {}))
+    insertObject.mockRejectedValueOnce({ code: 409 })
+    await expect(issueGooglePass('v1', 'c1')).resolves.toMatchObject({ googleObjectId: '338.pass-wp-1' })
+    ;(notifyCustomerPassUpdated as jest.Mock).mockRejectedValueOnce(new Error('Google caído'))
+    insertObject.mockRejectedValueOnce({ code: 409 })
+    await expect(issueGooglePass('v1', 'c1')).resolves.toMatchObject({ googleObjectId: '338.pass-wp-1' })
+  })
+
+  it('409 y el aviso no se guarda: tampoco se da por guardado el id (el siguiente «Guardar» lo vuelve a intentar)', async () => {
+    prismaMock.walletPass.findFirst.mockResolvedValue(null)
+    prismaMock.walletPass.create.mockResolvedValue({ id: 'wp-1', serialNumber: 'AVQ-1', qrToken: 'q'.repeat(48), revision: 1 } as any)
+    prismaMock.walletPass.update.mockResolvedValue({} as any)
+    prismaMock.walletPassOutbox.create.mockRejectedValueOnce(new Error('base caída'))
+    insertObject.mockRejectedValueOnce({ code: 409 })
+
+    await expect(issueGooglePass('v1', 'c1')).rejects.toThrow('base caída')
+    expect(prismaMock.$transaction).toHaveBeenCalled()
+  })
+
+  it('pase nuevo: también se encola una relectura al ligar el id (un sello pudo llegar mientras se creaba) (Astra)', async () => {
+    prismaMock.walletPass.findFirst.mockResolvedValue(null)
+    prismaMock.walletPass.create.mockResolvedValue({ id: 'wp-1', serialNumber: 'AVQ-1', qrToken: 'q'.repeat(48), revision: 1 } as any)
+    prismaMock.walletPass.update.mockResolvedValue({} as any)
+    prismaMock.walletPassOutbox.create.mockResolvedValue({} as any)
+
+    await issueGooglePass('v1', 'c1')
+
+    expect(patchObject).not.toHaveBeenCalled()
+    expect(prismaMock.walletPassOutbox.create).toHaveBeenCalledWith({
+      data: expect.objectContaining({ venueId: 'v1', customerId: 'c1', motivo: 'RELECTURA' }),
+    })
+    expect(notifyCustomerPassUpdated).toHaveBeenCalledWith('v1', 'c1')
   })
 
   it('🔴 idempotente: un pase que ya existe se devuelve, no se crea otro', async () => {

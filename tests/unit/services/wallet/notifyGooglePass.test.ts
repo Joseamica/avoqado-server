@@ -66,6 +66,7 @@ describe('notifyCustomerPassUpdated con las dos plataformas', () => {
     prismaMock.loyaltyConfig.findUnique.mockResolvedValue({ stampsRequired: 7, stampRewardLabel: 'Un café gratis' })
     prismaMock.stampCard.findFirst.mockResolvedValue({ stampsEarned: 4, stampsRequired: 7 })
     prismaMock.stampReward.count.mockResolvedValue(0)
+    prismaMock.stampReward.findFirst.mockResolvedValue(null)
   })
 
   it('🔴 con las DOS tarjetas, avisa a las dos', async () => {
@@ -152,7 +153,9 @@ describe('H10 · el pase muestra el premio ya ganado', () => {
     await notifyCustomerPassUpdated('v1', 'c1')
 
     const body = patchObject.mock.calls[0][0].requestBody
-    expect(body.textModulesData).toEqual([{ header: 'Tu premio', body: 'Café gratis', id: 'reward' }])
+    // hz:797e1cc9:D1 · con un premio por usar, el pase lo dice (detalles y frente).
+    expect(body.textModulesData).toEqual([{ header: 'Tienes 1 premio disponible', body: 'Café gratis', id: 'reward' }])
+    expect(body.secondaryLoyaltyPoints).toEqual({ label: 'PREMIOS', balance: { string: '1' } })
     // El pendiente MÁS VIEJO de ESTA clienta en ESTE negocio.
     expect(prismaMock.stampReward.findFirst.mock.calls[0][0]).toMatchObject({
       where: { venueId: 'v1', customerId: 'c1', status: 'PENDING' },
@@ -162,12 +165,13 @@ describe('H10 · el pase muestra el premio ya ganado', () => {
 
   it('sin premios pendientes, el de la configuración, como hoy', async () => {
     prismaMock.stampReward.count.mockResolvedValue(0)
+    prismaMock.stampReward.findFirst.mockResolvedValue(null)
 
     await notifyCustomerPassUpdated('v1', 'c1')
 
     const body = patchObject.mock.calls[0][0].requestBody
     expect(body.textModulesData).toEqual([{ header: 'Tu premio', body: 'Postre gratis', id: 'reward' }])
-    expect(prismaMock.stampReward.findFirst).not.toHaveBeenCalled()
+    expect(body.secondaryLoyaltyPoints).toEqual({ label: 'PREMIOS', balance: { string: '0' } })
   })
 
   // Ronda 3 · R9: el pase lleva las DOS etiquetas: el ganado para el frente y el de la configuración para el reverso de Apple.
@@ -180,10 +184,23 @@ describe('H10 · el pase muestra el premio ya ganado', () => {
     })
 
     prismaMock.stampReward.count.mockResolvedValue(0)
+    prismaMock.stampReward.findFirst.mockResolvedValue(null)
     await expect(getStampCardStatusParaElPase('v1', 'c1')).resolves.toMatchObject({
       rewardLabel: 'Postre gratis',
       nextRewardLabel: 'Postre gratis',
     })
+  })
+
+  it('🔴 cuántos premios y cuál salen de la MISMA foto de la base (REPEATABLE READ), no de dos lecturas sueltas (hz:797e1cc9:D1)', async () => {
+    prismaMock.stampReward.count.mockResolvedValue(51)
+    prismaMock.stampReward.findFirst.mockResolvedValue({ rewardLabel: 'Café gratis' } as any)
+    await expect(getStampCardStatusParaElPase('v1', 'c1')).resolves.toMatchObject({ pendingRewards: 51, rewardLabel: 'Café gratis' })
+    expect(prismaMock.$transaction).toHaveBeenCalledWith(expect.any(Function), { isolationLevel: 'RepeatableRead' })
+
+    // Sin ningún pendiente en esa foto, el pase no anuncia premio (ni el de la configuración, que nunca ganó).
+    prismaMock.stampReward.count.mockResolvedValue(0)
+    prismaMock.stampReward.findFirst.mockResolvedValue(null)
+    await expect(getStampCardStatusParaElPase('v1', 'c1')).resolves.toMatchObject({ pendingRewards: 0, rewardLabel: 'Postre gratis' })
   })
 
   it('la huella de Google no cambia por el premio siguiente: el objeto sólo lleva el premio ganado', async () => {
