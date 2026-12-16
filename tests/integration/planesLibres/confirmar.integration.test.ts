@@ -4,8 +4,9 @@
  * con su caso cuando algo falla, los comprobantes que pasan a un aviso nuevo (y los depósitos que no, fallo C), y el sobrante de un
  * plan con sus salidas (las pruebas PLAN que C2 dejó para aquí).
  *
- * Stripe no se toca: lo que todavía cobra se simula SÓLO donde la prueba lo pone (`inventarioDeObligaciones`); si no, el inventario de
- * verdad, que en estos negocios no tiene nada ligado a Stripe. La vigente y el interruptor se simulan; la versión existe con su número.
+ * Stripe no se toca: lo que todavía cobra se simula SÓLO donde la prueba lo pone (`inventarioDeObligaciones`, o el SDK en su frontera
+ * con un cliente de Stripe en el negocio); si no, el inventario de verdad, que en estos negocios no tiene nada ligado a Stripe. La
+ * vigente y el interruptor se simulan; la versión existe con su número.
  */
 jest.mock('@/services/privateStorage.service', () => ({
   PRIVATE_PREFIX: 'private',
@@ -31,6 +32,15 @@ jest.mock('@/services/access/inventarioDeObligaciones', () => {
   const real = jest.requireActual('@/services/access/inventarioDeObligaciones')
   return { ...real, inventarioDeObligaciones: (...a: unknown[]) => mockInventario(...a) }
 })
+// Stripe en su frontera (el SDK): la revisión de C1 y el inventario corren de verdad y sólo contestan estas llamadas. Sin cliente de
+// Stripe en el negocio, nadie las hace.
+const mockStripe = {
+  subscriptions: { retrieve: jest.fn(), list: jest.fn() },
+  subscriptionSchedules: { retrieve: jest.fn() },
+  invoices: { list: jest.fn() },
+  checkout: { sessions: { list: jest.fn(), expire: jest.fn() } },
+}
+jest.mock('@/services/stripe.service', () => ({ ...jest.requireActual('@/services/stripe.service'), stripe: mockStripe }))
 // El aviso de «Ya te pagué» (C4) pregunta si Stripe cobra; aquí no importa. La revisión de `cambiarElPlan` (C1) sí es la de verdad.
 jest.mock('@/services/planesLibres/sinPlanQueStripeCobre', () => ({
   ...jest.requireActual('@/services/planesLibres/sinPlanQueStripeCobre'),
@@ -45,7 +55,6 @@ import {
   devolverDeposito,
   explicarSobrante,
   fechaCorta,
-  registrarAbono,
   registrarSalida,
   tomarDevolucion,
   type DepositoNormalizado,
@@ -58,11 +67,14 @@ import {
   confirmarIntento,
   MENSAJE_CONFIRMAR_CON_SUELTA,
   MENSAJE_CONFIRMAR_CON_TARJETA,
+  registrarElAbonoDelAviso,
   type Confirmacion,
 } from '@/services/planesLibres/pagoManual/confirmar.service'
 import { coberturaDe, cotizar, type Cotizacion } from '@/services/planesLibres/pagoManual/cotizacion'
 import { avisarPago } from '@/services/planesLibres/pagoManual/intentos.service'
-import { llaveDeCancelarElPlan, planQueManda } from '@/services/planesLibres/planQueManda'
+import { llaveDeCancelarElPlan, planQueManda, tomarCandadoDeObligaciones } from '@/services/planesLibres/planQueManda'
+import { MENSAJE_FACTURA_SIN_PAGAR } from '@/services/planesLibres/sinPlanQueStripeCobre'
+import { MENSAJE_COMPRA_CON_TARJETA_ABIERTA } from '@/services/access/autorizarObligacionNueva'
 import { definicionV2DePrueba } from '../../__helpers__/planOfferFixtures'
 import {
   BANCO_DE_AVOQADO,
@@ -84,6 +96,9 @@ let f: FixtureDeDepositos
 let estrenoAntes = false
 let versionId = ''
 let folios = 0
+const hibridos = { campaigns: [] as string[], publications: [] as string[] }
+const sinNada = { data: [], has_more: false }
+const noExiste = () => Object.assign(new Error('No such subscription'), { code: 'resource_missing' })
 
 beforeAll(async () => {
   estrenoAntes = await habiaEstreno()
@@ -102,9 +117,24 @@ beforeEach(async () => {
   mockCorreo.sendAvisoDePagoEmail.mockResolvedValue(true)
   mockInventario.mockReset().mockImplementation(jest.requireActual('@/services/access/inventarioDeObligaciones').inventarioDeObligaciones)
   ;(ofertaVigente as jest.Mock).mockResolvedValue({ number: OFERTA, versionId, definition: definicionV2DePrueba(), respaldo: false })
+  mockStripe.subscriptions.retrieve.mockReset().mockRejectedValue(noExiste())
+  suscripcionesDelCliente({})
+  mockStripe.subscriptionSchedules.retrieve.mockReset()
+  mockStripe.invoices.list.mockReset().mockResolvedValue(sinNada)
+  mockStripe.checkout.sessions.list.mockReset().mockResolvedValue(sinNada)
+  mockStripe.checkout.sessions.expire.mockReset()
 })
 afterEach(async () => {
   const venueId = { in: [f.venueA, f.venueB] }
+  await prisma.venue.updateMany({ where: { id: venueId }, data: { stripeCustomerId: null } })
+  // La compra y la publicación híbridas son inmutables por trigger: se borran con los triggers apagados SÓLO por lo sembrado.
+  await prisma.$transaction(async tx => {
+    await tx.$executeRaw`SET LOCAL session_replication_role = replica`
+    await tx.hybridContract.deleteMany({ where: { venueId } })
+    await tx.hybridPurchase.deleteMany({ where: { venueId } })
+    await tx.hybridOfferPublication.deleteMany({ where: { id: { in: hibridos.publications.splice(0) } } })
+    await tx.hybridCampaign.deleteMany({ where: { id: { in: hibridos.campaigns.splice(0) } } })
+  })
   await f.limpiar()
   await prisma.comprobanteDePago.deleteMany({ where: { venueId } })
   await prisma.intentoDePago.deleteMany({ where: { venueId } })
@@ -256,6 +286,162 @@ async function nadaEscrito(a: Aviso, d: DepositoNormalizado, prepagosAntes = 0) 
   expect(await abonoDe(d)).toMatchObject({ destino: 'SIN_APLICAR', intentoId: null, registradoEnIntentoId: a.id })
   expect(await prepagos()).toHaveLength(prepagosAntes)
   expect(mockCorreo.sendPagoConfirmadoEmail).not.toHaveBeenCalled()
+}
+/**
+ * Retiene el candado `stripe-obligaciones` del negocio en OTRA conexión mientras corre `fn`; `enFila(n)` espera a que `n`
+ * transacciones estén formadas detrás (Postgres las deja pasar en ese orden).
+ */
+async function conObligacionesRetenidas(venueId: string, fn: (enFila: (n: number) => Promise<void>) => Promise<void>) {
+  const llave = `stripe-obligaciones:${venueId}`
+  const enFila = async (n: number) => {
+    for (let i = 0; i < 300; i++) {
+      const [{ esperan }] = await prisma.$queryRaw<{ esperan: number }[]>`
+        SELECT count(*)::int AS esperan FROM pg_locks
+        WHERE locktype = 'advisory' AND NOT granted AND objsubid = 1
+          AND objid::bigint = (hashtext(${llave})::bigint & 4294967295)`
+      if (esperan >= n) return
+      await new Promise(r => setTimeout(r, 25))
+    }
+    throw new Error(`no se formaron ${n} detrás de ${llave}`)
+  }
+  let tomado!: () => void
+  let soltar!: () => void
+  const yaTomado = new Promise<void>(r => (tomado = r))
+  const suelto = new Promise<void>(r => (soltar = r))
+  const retenedor = prisma.$transaction(
+    async tx => {
+      await tomarCandadoDeObligaciones(tx, venueId, { esperar: true })
+      tomado()
+      await suelto
+    },
+    { timeout: 30_000 },
+  )
+  await yaTomado
+  try {
+    await fn(enFila)
+  } finally {
+    soltar()
+    await retenedor
+  }
+}
+
+// ── Stripe en su frontera ─────────────────────────────────────────────────────────────────────────────────────────────
+type Suscripcion = ReturnType<typeof suscripcion>
+/** Lo que `subscriptions.list` contesta por cliente (con `autoPagingEach`, como el SDK). */
+function suscripcionesDelCliente(porCliente: Record<string, Suscripcion[]>) {
+  mockStripe.subscriptions.list.mockReset().mockImplementation(({ customer }: { customer: string }) => ({
+    autoPagingEach: async (cada: (s: Suscripcion) => unknown) => {
+      for (const s of porCliente[customer] ?? []) if ((await cada(s)) === false) return
+    },
+  }))
+}
+const suscripcion = (o: {
+  id: string
+  customer: string
+  status?: string
+  cancelAtPeriodEnd?: boolean
+  items: { id: string; price: string; lookupKey?: string }[]
+}) => ({
+  id: o.id,
+  object: 'subscription',
+  status: o.status ?? 'active',
+  customer: o.customer,
+  cancel_at: null,
+  cancel_at_period_end: o.cancelAtPeriodEnd ?? false,
+  schedule: null,
+  pending_update: null,
+  pause_collection: null,
+  collection_method: 'charge_automatically',
+  metadata: {},
+  items: {
+    has_more: false,
+    data: o.items.map(it => ({
+      id: it.id,
+      quantity: 1,
+      current_period_end: Math.floor((Date.now() + 20 * DIA) / 1000),
+      price: { id: it.price, product: `prod_${it.price}`, lookup_key: it.lookupKey ?? null },
+    })),
+  },
+})
+/** El negocio con su cliente de Stripe de hoy (sin nada vivo, salvo lo que la prueba ponga). */
+async function conCliente(): Promise<string> {
+  const cliente = `cus_${f.sufijo.toLowerCase()}${++folios}`
+  await prisma.venue.update({ where: { id: f.venueA }, data: { stripeCustomerId: cliente } })
+  return cliente
+}
+/**
+ * Una titular híbrida con su tarjeta viva en Stripe: la compra, la publicación y el contrato en la base, y la suscripción que los
+ * reconoce (mismo cliente, renglón y precio). `planTier` = plan de la campaña; `planId` = plan v2; `basico` = el paquete del Básico.
+ */
+async function conTarjetaHibrida(o: { planTier?: 'PRO'; planId?: string; basico?: boolean }) {
+  const cliente = await conCliente()
+  const key = `${f.sufijo.toLowerCase()}h${++folios}`
+  const definition = {
+    schemaVersion: 1,
+    kind: 'PLAN',
+    terms: { currency: 'MXN', interval: 'MONTHLY', price: 499, taxIncluded: true },
+    ...(o.basico ? { basicPlan: true } : {}),
+  }
+  const campaign = await prisma.hybridCampaign.create({
+    data: {
+      code: key,
+      slug: key,
+      name: key,
+      draftDefinition: definition,
+      startsAt: new Date(Date.now() - 90 * DIA),
+      endsAt: new Date(Date.now() + 90 * DIA),
+      capacity: 5,
+      audience: 'ALL',
+      createdById: 'c6-test',
+    },
+  })
+  hibridos.campaigns.push(campaign.id)
+  const publicacion = await prisma.hybridOfferPublication.create({
+    data: {
+      campaignId: campaign.id,
+      version: 1,
+      name: key,
+      definition,
+      definitionHash: 'c'.repeat(64),
+      includedFeatureCodes: ['LOYALTY_PROGRAM'],
+      stripePriceId: `price_${key}`,
+      createdById: 'c6-test',
+    },
+  })
+  hibridos.publications.push(publicacion.id)
+  const sub = `sub_${key}`
+  const compra = await prisma.hybridPurchase.create({
+    data: {
+      venueId: f.venueA,
+      quotedById: 'c6-test',
+      quote: { schemaVersion: 1, featureCodes: [] },
+      quoteHash: key,
+      quoteExpiresAt: new Date(Date.now() + DIA),
+      status: 'COMPLETED',
+      stripeSubscriptionId: sub,
+      stripeCustomerId: cliente,
+    },
+  })
+  await prisma.hybridContract.create({
+    data: {
+      venueId: f.venueA,
+      purchaseId: compra.id,
+      publicationId: publicacion.id,
+      stripeSubscriptionId: sub,
+      stripeItemId: `si_${key}`,
+      featureCodes: ['LOYALTY_PROGRAM'],
+      planTier: o.planTier ?? null,
+      planId: o.planId ?? null,
+      startsAt: new Date(Date.now() - 10 * DIA),
+      paidThrough: new Date(Date.now() + 20 * DIA),
+    },
+  })
+  const s = suscripcion({ id: sub, customer: cliente, items: [{ id: `si_${key}`, price: `price_${key}` }] })
+  mockStripe.subscriptions.retrieve.mockImplementation(async (id: string) => {
+    if (id === sub) return s
+    throw noExiste()
+  })
+  suscripcionesDelCliente({ [cliente]: [s] })
 }
 
 // ── Confirmar ──────────────────────────────────────────────────────────────────────────────────────────────────────────
@@ -491,21 +677,48 @@ describe('confirmar: CAMBIO de plan (R11, R15, r9 #4, r12 #3, C3 #9)', () => {
     expect((await prepagos()).filter(p => p.id !== origen.id)).toHaveLength(1)
   })
 
-  it('(dos conexiones, r8 #8) confirmar un CAMBIO mientras otra cobertura pasa a mandar (una cortesía de Pro): o confirma y luego entra la cortesía, o 409 CAMBIO_ORIGEN_CAMBIO sin nada escrito', async () => {
+  // r8 #8: la cortesía y Confirmar se forman detrás del candado `stripe-obligaciones` en un orden conocido; cada orden tiene UN resultado.
+  const cortesiaDePro = () => darCortesia(f.venueA, f.beto, { planId: 'PRO', hasta: new Date(Date.now() + 60 * DIA) })
+
+  it('(dos conexiones, r8 #8) Confirmar de un CAMBIO formado ANTES que una cortesía de Pro: confirma (termina el origen y un PREPAGO) y luego entra la cortesía', async () => {
     const origen = await contrato()
     const a = await aviso({ cotizacion: cambio(origen) })
     const d = f.spei(49900)
-    const [conf, cort] = await Promise.allSettled([
-      confirmar(a, d),
-      darCortesia(f.venueA, f.beto, { planId: 'PRO', hasta: new Date(Date.now() + 60 * DIA) }),
-    ])
-    // La cortesía espera su turno (tope de 15 s); si se le agota, «cobro en curso» y nada más.
-    if (cort.status === 'rejected') expect(cort.reason).toMatchObject({ code: 'COBRO_EN_CURSO' })
-    if (conf.status === 'fulfilled') expect((await prepagos()).filter(p => p.id !== origen.id)).toHaveLength(1)
-    else {
-      expect(conf.reason).toMatchObject({ code: expect.stringMatching(/^(CAMBIO_ORIGEN_CAMBIO|COBRO_EN_CURSO)$/) })
-      await nadaEscrito(a, d, 1)
-    }
+    let conf!: Promise<unknown>
+    let cort!: Promise<unknown>
+    await conObligacionesRetenidas(f.venueA, async enFila => {
+      conf = confirmar(a, d).catch(e => e)
+      await enFila(1)
+      cort = cortesiaDePro().catch(e => e)
+      await enFila(2)
+    })
+    expect(await conf).toMatchObject({ yaEstaba: false, intento: { estado: 'CONFIRMADO' } })
+    expect(await cort).toMatchObject({ tipo: 'CORTESIA', planId: 'PRO' })
+    expect((await prepagos()).filter(p => p.id !== origen.id)).toHaveLength(1)
+    expect((await prisma.contratoLocal.findUniqueOrThrow({ where: { id: origen.id } })).endedAt).not.toBeNull()
+    expect(await abonoDe(d)).toMatchObject({ destino: 'PLAN', intentoId: a.id })
+  })
+
+  it('(dos conexiones, r8 #8) Confirmar de un CAMBIO formado DESPUÉS de una cortesía de Pro: la cortesía ya manda y Confirmar da 409 CAMBIO_ORIGEN_CAMBIO sin nada escrito', async () => {
+    const origen = await contrato()
+    const a = await aviso({ cotizacion: cambio(origen) })
+    const d = f.spei(49900)
+    let conf!: Promise<unknown>
+    let cort!: Promise<unknown>
+    await conObligacionesRetenidas(f.venueA, async enFila => {
+      cort = cortesiaDePro().catch(e => e)
+      await enFila(1)
+      conf = confirmar(a, d).catch(e => e)
+      await enFila(2)
+    })
+    expect(await cort).toMatchObject({ tipo: 'CORTESIA', planId: 'PRO' })
+    expect(await conf).toMatchObject({
+      statusCode: 409,
+      code: 'CAMBIO_ORIGEN_CAMBIO',
+      message: expect.stringMatching(/^Ya se le aplicó Pro el /),
+    })
+    await nadaEscrito(a, d, 1)
+    expect((await prisma.contratoLocal.findUniqueOrThrow({ where: { id: origen.id } })).endedAt).toBeNull()
   })
 })
 
@@ -556,21 +769,58 @@ describe('confirmar: elección, importe y diferencias (familia S, r9 #2)', () =>
     expect(await prisma.moneyAnomaly.count({ where: { venueId: f.venueA } })).toBe(0)
   })
 
-  it('(dos conexiones, r10 #1) confirmar el abono cotejado mientras otro SUPERADMIN corrige su importe: gana uno, nunca los dos', async () => {
+  it('(dos conexiones, r10 #1) Confirmar ya registró el abono y espera el candado; otro SUPERADMIN corrige SÓLO su clave: Confirmar da ABONO_CAMBIO y el abono queda SIN_APLICAR en su revisión nueva', async () => {
     const a = await aviso()
     const d = f.spei(49900)
-    const abono = await prisma.$transaction(tx => registrarAbono(tx, d, { venueId: f.venueA, staffId: f.ana, registradoEnIntentoId: a.id }))
-    const r = await Promise.allSettled([
-      confirmar(a, d),
-      corregirAbono(abono.id, f.beto, abono.revision, { ...d, montoCents: 49800 }, 'Se capturó mal'),
-    ])
-    expect(r.filter(x => x.status === 'fulfilled')).toHaveLength(1)
-    const despues = await abonoDe(d)
-    if (r[0].status === 'fulfilled') expect(despues).toMatchObject({ destino: 'PLAN', montoCents: 49900 })
-    else {
-      expect(r[0].reason).toMatchObject({ code: expect.stringMatching(/^(ABONO_CAMBIO|DEPOSITO_IMPORTE_DISTINTO|IMPORTE_NO_CUADRA)$/) })
-      expect(despues).toMatchObject({ destino: 'SIN_APLICAR', montoCents: 49800 })
-    }
+    const corregida = { ...d, clave: f.clave() }
+    let conf!: Promise<unknown>
+    let abono!: Awaited<ReturnType<typeof abonoDe>>
+    await conObligacionesRetenidas(f.venueA, async enFila => {
+      conf = confirmar(a, d).catch(e => e)
+      await enFila(1) // ya registró el abono (su propia transacción) y espera el candado de `cambiarElPlan`
+      abono = await abonoDe(d)
+      await corregirAbono(abono.id, f.beto, abono.revision, corregida, 'Se capturó mal la clave')
+    })
+    expect(await conf).toMatchObject({ statusCode: 409, code: 'ABONO_CAMBIO', message: 'Corrigieron este abono: vuelve a cotejarlo' })
+    expect(await prisma.depositoRecibido.findUniqueOrThrow({ where: { id: abono.id } })).toMatchObject({
+      destino: 'SIN_APLICAR',
+      revision: abono.revision + 1,
+      clave: corregida.clave,
+      montoCents: 49900,
+      intentoId: null,
+      registradoEnIntentoId: a.id,
+    })
+    expect(await leerIntento(a.id)).toMatchObject({ estado: 'AVISADO', revision: a.revision, contratoId: null })
+    expect(await prepagos()).toHaveLength(0)
+    expect(mockCorreo.sendPagoConfirmadoEmail).not.toHaveBeenCalled()
+  })
+
+  it('(r14 #3) abono registrado desde el aviso de A y confirmado desde un aviso de B: 409 DEPOSITO_EN_OTRO_NEGOCIO, nada aplicado; corregido a B, Confirmar en B pasa', async () => {
+    const enA = await aviso()
+    const d = f.spei(49900)
+    const { abono } = await registrarElAbonoDelAviso(enA.id, f.ana, d)
+    const enB = await aviso({ venueId: f.venueB })
+    await expect(confirmar(enB, d)).rejects.toMatchObject({
+      statusCode: 409,
+      code: 'DEPOSITO_EN_OTRO_NEGOCIO',
+      message: `Este depósito se registró en ${f.nombreA}. Si era para este negocio, corrígelo antes de aplicarlo`,
+    })
+    expect(await abonoDe(d)).toMatchObject({
+      venueId: f.venueA,
+      destino: 'SIN_APLICAR',
+      revision: abono.revision,
+      registradoEnIntentoId: enA.id,
+      intentoId: null,
+    })
+    expect(await leerIntento(enB.id)).toMatchObject({ estado: 'AVISADO', revision: enB.revision, contratoId: null })
+    expect(await prepagos(f.venueB)).toHaveLength(0)
+    expect(mockCorreo.sendPagoConfirmadoEmail).not.toHaveBeenCalled()
+
+    await corregirAbono(abono.id, f.beto, abono.revision, d, 'Era de la sucursal B', f.venueB)
+    expect((await confirmar(enB, d)).yaEstaba).toBe(false)
+    expect(await abonoDe(d)).toMatchObject({ venueId: f.venueB, destino: 'PLAN', intentoId: enB.id, aplicadoCents: 49900 })
+    expect(await prepagos(f.venueB)).toHaveLength(1)
+    expect(await leerIntento(enA.id)).toMatchObject({ estado: 'AVISADO', revision: enA.revision })
   })
 })
 
@@ -695,6 +945,107 @@ describe('confirmar: lo que Stripe todavía cobra (C1)', () => {
       })
       await nadaEscrito(a, d)
     }
+  })
+
+  const conTarjeta = (o: { message?: string } = {}) => ({
+    statusCode: 409,
+    code: 'PLAN_CLASICO_CON_TARJETA',
+    message: o.message ?? MENSAJE_CONFIRMAR_CON_TARJETA,
+  })
+
+  it.each([
+    ['suspendida (past_due)', { status: 'past_due' }],
+    ['programada para terminar (cancel_at_period_end)', { cancelAtPeriodEnd: true }],
+  ])('tarjeta clásica %s, leída de Stripe por el inventario de verdad: 409 PLAN_CLASICO_CON_TARJETA; nada escrito', async (_, o) => {
+    const cliente = await conCliente()
+    suscripcionesDelCliente({
+      [cliente]: [
+        suscripcion({
+          id: `sub_${cliente}`,
+          customer: cliente,
+          ...o,
+          items: [{ id: `si_${cliente}`, price: `price_${cliente}`, lookupKey: 'plan_pro_monthly' }],
+        }),
+      ],
+    })
+    const a = await aviso()
+    const d = f.spei(49900)
+    await expect(confirmar(a, d)).rejects.toMatchObject(conTarjeta())
+    expect(mockStripe.subscriptions.list).toHaveBeenCalledWith(expect.objectContaining({ customer: cliente }), expect.anything())
+    await nadaEscrito(a, d)
+  })
+
+  it.each([
+    ['plan v2 (por su id, sin tier)', { planId: 'PRO' }],
+    ['Básico (paquete de la publicación del Básico)', { basico: true }],
+  ])('%s con tarjeta viva: el mismo 409 PLAN_CLASICO_CON_TARJETA (C1); nada escrito', async (_, o) => {
+    await conTarjetaHibrida(o)
+    const a = await aviso()
+    const d = f.spei(49900)
+    await expect(confirmar(a, d)).rejects.toMatchObject(conTarjeta())
+    await nadaEscrito(a, d)
+  })
+
+  it('RENOVAR de una titular híbrida cuya tarjeta sigue cobrando: 409 PLAN_CLASICO_CON_TARJETA al confirmar; nada escrito', async () => {
+    await conTarjetaHibrida({ planTier: 'PRO' })
+    const a = await aviso({ cotizacion: cot({ motivo: 'RENOVAR' }) })
+    const d = f.spei(49900)
+    await expect(confirmar(a, d)).rejects.toMatchObject(conTarjeta())
+    await nadaEscrito(a, d)
+  })
+
+  it('liga de pago de un plan abierta: 409 COMPRA_CON_TARJETA_ABIERTA, expire nunca se llama y nada escrito; vencida la liga, Confirmar pasa', async () => {
+    const cliente = await conCliente()
+    mockStripe.checkout.sessions.list.mockResolvedValue({ data: [{ id: 'cs_plan', metadata: { kind: 'PLAN_CHECKOUT' } }], has_more: false })
+    const a = await aviso()
+    const d = f.spei(49900)
+    await expect(confirmar(a, d)).rejects.toMatchObject({
+      statusCode: 409,
+      code: 'COMPRA_CON_TARJETA_ABIERTA',
+      message: MENSAJE_COMPRA_CON_TARJETA_ABIERTA,
+    })
+    expect(mockStripe.checkout.sessions.list).toHaveBeenCalledWith(
+      expect.objectContaining({ customer: cliente, status: 'open' }),
+      expect.anything(),
+    )
+    expect(mockStripe.checkout.sessions.expire).not.toHaveBeenCalled()
+    await nadaEscrito(a, d)
+
+    mockStripe.checkout.sessions.list.mockResolvedValue(sinNada)
+    expect((await confirmar(a, d)).yaEstaba).toBe(false)
+    expect(mockStripe.checkout.sessions.expire).not.toHaveBeenCalled()
+  })
+
+  it('factura en borrador con saldo de un perfil anterior: 409 FACTURA_SIN_PAGAR y nada escrito', async () => {
+    await conCliente()
+    // El perfil anterior: una compra ligada cuya suscripción (ya cancelada) vive bajo otro cliente de Stripe.
+    const viejo = `cus_viejo_${f.sufijo.toLowerCase()}`
+    const subVieja = `sub_viejo_${f.sufijo.toLowerCase()}`
+    await prisma.hybridPurchase.create({
+      data: {
+        venueId: f.venueA,
+        quotedById: 'c6-test',
+        quote: { schemaVersion: 1, featureCodes: [] },
+        quoteHash: subVieja,
+        quoteExpiresAt: new Date(Date.now() + DIA),
+        status: 'COMPLETED',
+        stripeSubscriptionId: subVieja,
+        stripeCustomerId: viejo,
+      },
+    })
+    mockStripe.subscriptions.retrieve.mockImplementation(async (id: string) => {
+      if (id === subVieja) return suscripcion({ id: subVieja, customer: viejo, status: 'canceled', items: [] })
+      throw noExiste()
+    })
+    mockStripe.invoices.list.mockImplementation(async ({ customer, status }: { customer: string; status: string }) =>
+      customer === viejo && status === 'draft'
+        ? { data: [{ id: 'in_borrador', subscription: subVieja, amount_remaining: 49900 }], has_more: false }
+        : sinNada,
+    )
+    const a = await aviso()
+    const d = f.spei(49900)
+    await expect(confirmar(a, d)).rejects.toMatchObject({ statusCode: 409, code: 'FACTURA_SIN_PAGAR', message: MENSAJE_FACTURA_SIN_PAGAR })
+    await nadaEscrito(a, d)
   })
 
   it('(r13 #1) una suelta con tarjeta que el plan incluye: 409 PLAN_ABSORBE_SUELTA con MENSAJE_CONFIRMAR_CON_SUELTA; quitada, confirma', async () => {

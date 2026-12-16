@@ -152,6 +152,9 @@ export async function confirmarIntento(
     // Antes que el importe: un depósito ya usado o de otro negocio se dice tal cual (r14 #3); la garantía es el CAS de `darDestino`.
     const porQue = await porQueNoSePuede(tx, abono.id, venueId)
     if (porQue) throw porQue
+    // r10 #1: se aplica exactamente la revisión que se registró; una corrección entre medio (banco, fecha, clave o importe) se
+    // coteja otra vez, nunca se aplica en silencio. Después de `porQueNoSePuede`: aplicado en otro lado dice eso, no «corrigieron».
+    if (abono.revision !== registrado.abono.revision) throw new ConflictError(TEXTO.ABONO_CAMBIO, 'ABONO_CAMBIO')
     exigirImporte(abono.montoCents, intento.importeCents, c.aceptarDiferencia)
     if (cot.cambio) await revisarCambio(tx, venueId, cot, new Date(), tz)
     return {
@@ -186,7 +189,7 @@ export async function confirmarIntento(
     const aplicado = await darDestino(
       tx,
       abono.id,
-      abono.revision,
+      registrado.abono.revision,
       { venueId, staffId },
       {
         destino: 'PLAN',

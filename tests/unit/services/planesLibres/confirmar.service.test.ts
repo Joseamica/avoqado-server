@@ -302,6 +302,23 @@ describe('confirmarIntento · revisar (antes de Stripe)', () => {
     sinStripeNiEscritura()
   })
 
+  it('(r10 #1) el abono se corrigió entre el registro y revisar (sólo la clave): 409 ABONO_CAMBIO, sin Stripe ni escritura', async () => {
+    prismaMock.depositoRecibido.findUniqueOrThrow.mockResolvedValue(abono({ revision: 2, clave: 'ABC124' }))
+    await expect(confirmarIntento(INTENTO, STAFF, confirmacion())).rejects.toMatchObject({
+      statusCode: 409,
+      code: 'ABONO_CAMBIO',
+      message: 'Corrigieron este abono: vuelve a cotejarlo',
+    })
+    sinStripeNiEscritura()
+  })
+
+  it('(r10 #1) el abono cambió de revisión porque otro lo aplicó: dice la razón de C2 (DEPOSITO_YA_APLICADO), no ABONO_CAMBIO', async () => {
+    prismaMock.depositoRecibido.findUniqueOrThrow.mockResolvedValue(abono({ revision: 2, destino: 'PEDIDO_TERMINAL' }))
+    ;(porQueNoSePuede as jest.Mock).mockResolvedValue(new ConflictError('Ya se aplicó en otra sucursal', 'DEPOSITO_YA_APLICADO'))
+    await expect(confirmarIntento(INTENTO, STAFF, confirmacion())).rejects.toMatchObject({ code: 'DEPOSITO_YA_APLICADO' })
+    sinStripeNiEscritura()
+  })
+
   it('depósito ya aplicado o de otro negocio: el 409 de C2 (porQueNoSePuede) antes de Stripe', async () => {
     ;(porQueNoSePuede as jest.Mock).mockResolvedValue(new ConflictError('Este depósito se registró en Otra', 'DEPOSITO_EN_OTRO_NEGOCIO'))
     await expect(confirmarIntento(INTENTO, STAFF, confirmacion())).rejects.toMatchObject({ code: 'DEPOSITO_EN_OTRO_NEGOCIO' })
@@ -588,6 +605,78 @@ describe('confirmarIntento · escribir', () => {
       code: 'CAMBIO_CON_PAGO_FUTURO',
       message: 'Ya tienes pagado otro periodo, del 20-ene al 20-feb: podrás cambiar de plan cuando sea tu plan activo',
     })
+  })
+})
+
+describe('confirmarIntento · CAMBIO revisado otra vez bajo los candados (r8 #8)', () => {
+  const ORIGEN = 'corigen000000000000000001'
+  // Lo que cambia entre `revisar` (antes de Stripe) y `escribir` (bajo los candados): la segunda lectura es distinta de la primera.
+  beforeEach(() => {
+    const cambio = cotizacion({
+      motivo: 'CAMBIO',
+      opcion: null,
+      cambio: {
+        origenContratoId: ORIGEN,
+        origenRevision: 1,
+        dias: 42,
+        referencia: 'MES',
+        destinoCents: 70000,
+        origenPagadoCents: 0,
+        diasDelOrigen: 30,
+        creditoCents: 0,
+      },
+    })
+    prismaMock.intentoDePago.findUniqueOrThrow.mockResolvedValue(intento({ motivo: 'CAMBIO', cotizacion: cambio }))
+    ;(planQueManda as jest.Mock).mockResolvedValue({ fuente: 'LOCAL', contratoId: ORIGEN, planId: 'BASICO_2', planName: 'Básico' })
+    prismaMock.contratoLocal.findUnique.mockResolvedValue({ id: ORIGEN, revision: 1, endedAt: null })
+  })
+  const nadaEscritoTrasStripe = () => {
+    expect(llamadasAStripe).toBe(1)
+    expect(prismaMock.intentoDePago.updateMany).not.toHaveBeenCalled()
+    expect(darDestino).not.toHaveBeenCalled()
+    expect(terminarContratoLocal).not.toHaveBeenCalled()
+    expect(crearContratoLocal).not.toHaveBeenCalled()
+  }
+
+  it('el origen dejó de mandar mientras Stripe contestaba: 409 CAMBIO_ORIGEN_CAMBIO, sin CAS ni darDestino', async () => {
+    ;(planQueManda as jest.Mock)
+      .mockResolvedValueOnce({ fuente: 'LOCAL', contratoId: ORIGEN, planId: 'BASICO_2', planName: 'Básico' })
+      .mockResolvedValueOnce({ fuente: 'LOCAL', contratoId: 'cotro00000000000000000001', planId: 'PRO', planName: 'Pro' })
+    prismaMock.contratoLocal.findUnique.mockImplementation(({ where }: { where: { id: string } }) =>
+      Promise.resolve(
+        where.id === ORIGEN ? { id: ORIGEN, revision: 1, endedAt: null } : { startsAt: new Date('2027-01-05T18:00:00.000Z') },
+      ),
+    )
+    await expect(confirmarIntento(INTENTO, STAFF, confirmacion())).rejects.toMatchObject({
+      statusCode: 409,
+      code: 'CAMBIO_ORIGEN_CAMBIO',
+      message: 'Ya se le aplicó Pro el 5-ene',
+    })
+    nadaEscritoTrasStripe()
+  })
+
+  it('apareció otro prepago vivo mientras Stripe contestaba: 409 CAMBIO_CON_PAGO_FUTURO, sin CAS ni darDestino', async () => {
+    ;(otroPrepagoVivo as jest.Mock).mockResolvedValueOnce(null).mockResolvedValueOnce({
+      contratoId: 'cbasico000000000000000001',
+      startsAt: new Date('2027-01-20T18:00:00.000Z'),
+      endsAt: new Date('2027-02-20T18:00:00.000Z'),
+    })
+    await expect(confirmarIntento(INTENTO, STAFF, confirmacion())).rejects.toMatchObject({
+      statusCode: 409,
+      code: 'CAMBIO_CON_PAGO_FUTURO',
+    })
+    nadaEscritoTrasStripe()
+  })
+
+  it('la revisión del origen subió mientras Stripe contestaba: 409 CAMBIO_FECHAS_CAMBIARON, sin CAS ni darDestino', async () => {
+    prismaMock.contratoLocal.findUnique
+      .mockResolvedValueOnce({ id: ORIGEN, revision: 1, endedAt: null })
+      .mockResolvedValueOnce({ id: ORIGEN, revision: 2, endedAt: null })
+    await expect(confirmarIntento(INTENTO, STAFF, confirmacion())).rejects.toMatchObject({
+      statusCode: 409,
+      code: 'CAMBIO_FECHAS_CAMBIARON',
+    })
+    nadaEscritoTrasStripe()
   })
 })
 
