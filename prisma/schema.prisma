@@ -10816,8 +10816,9 @@ model OrderDiscount {
   // Discount details (denormalized for historical accuracy)
   type  DiscountType
   name  String
-  // hz:a029cb6b:D28: la migración puso true en las filas que ya existían: su `name` puede ser la razón interna que la terminal guardaba
-  // ahí. Las nuevas nacen en false (el motivo va en `reason`). Ningún escritor la toca; sólo la lee el comprobante.
+  // hz:a029cb6b:D28: true en las filas de antes de D28: su `name` puede ser la razón interna que la terminal guardaba ahí. Las nuevas
+  // nacen en false (el motivo va en `reason`). 🔴 En la base el default es true a propósito (filas de un SERVIDOR anterior); el false lo
+  // escribe el cliente de Prisma. No lo «alinees» con una migración. Sólo la lee el comprobante.
   nameMayBeInternal Boolean @default(false)
   value Decimal      @db.Decimal(10, 4) // Original value (% or fixed)
 
