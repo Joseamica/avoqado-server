@@ -30,7 +30,11 @@ afterEach(() => borrarMundoComisiones(m))
 /** «Postres» con propina: $10 fijos por cobro, o el 20 %. */
 const FIJO = { calcType: 'FIXED', defaultRate: 10 } as const
 const PORCENTAJE = { calcType: 'PERCENTAGE', defaultRate: 0.2 } as const
-async function negocio(nombre: string, esquema: typeof FIJO | typeof PORCENTAJE, cambios: { includeTax?: boolean } = {}): Promise<void> {
+async function negocio(
+  nombre: string,
+  esquema: typeof FIJO | typeof PORCENTAJE,
+  cambios: { includeTax?: boolean; includeDiscount?: boolean } = {},
+): Promise<void> {
   m = await crearMundoComisiones(`propina-${nombre}`, { ...esquema, includeTips: true, ...cambios })
   ;[postres, cafes] = [await categoria(m), await categoria(m)]
   await esquemaPorCategorias(m, [postres])
@@ -74,6 +78,23 @@ describe('la propina no paga la comisión de una categoría que el cobro no trae
     await agregarRenglon(m, orderId, { categoryId: cafes, precio: 50 })
     expect(await cobrar(orderId, 50, 20)).toBe('0.00')
   })
+
+  it.each([
+    ['lo cobrado', false],
+    ['precio de lista', true],
+  ])(
+    '🔴 %s: una tarjeta que se aprueba tarde, con la cuenta ya pagada, no vuelve a pagar el postre de cortesía',
+    async (_, includeDiscount) => {
+      await negocio('tarjeta-tardia', FIJO, { includeDiscount })
+      const renglones = [
+        { categoryId: cafes, precio: 100 },
+        { categoryId: postres, precio: 50, cortesia: true },
+      ]
+      const orderId = await orden(m, { subtotal: 100, renglones })
+      expect(await cobrar(orderId, 100, 20)).toBe('10.00')
+      expect(await cobrar(orderId, 100, 20)).toBe('0.00')
+    },
+  )
 })
 
 describe('lo que sigue igual', () => {
@@ -96,6 +117,12 @@ describe('lo que sigue igual', () => {
       { categoryId: postres, precio: 50, cortesia: true },
     ]
     expect(await cobrar(await orden(m, { subtotal: 100, renglones }), 100, 20)).toBe('4.00')
+  })
+
+  it('una cuenta de puro postre de cortesía con cargo por servicio: el que paga el cargo trae el postre', async () => {
+    await negocio('cortesia-con-cargo', FIJO)
+    const orderId = await orden(m, { subtotal: 0, cargo: 15, renglones: [{ categoryId: postres, precio: 50, cortesia: true }] })
+    expect(await cobrar(orderId, 15, 20)).toBe('10.00')
   })
 
   it('🔴 el cobro que puso dinero en el postre trae postre, aunque a su base ya no le quede nada: el IVA del producto cambió tras el abono', async () => {
