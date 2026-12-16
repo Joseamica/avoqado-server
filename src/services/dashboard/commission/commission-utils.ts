@@ -33,6 +33,7 @@ import {
 import { computeStoredOrderTotal } from '../../shared/orderBalance'
 import { splitPaymentIvaByOrderRates } from '../../fiscal/ivaMath'
 import { grossByRateFromOrder, ordenParaIvaSelect, tasaDelRenglon, type OrdenParaIva } from '../../fiscal/ivaDeOrden'
+import { sqlOrigenEconomico } from '../../exchanges/exchangeMarks'
 import { type CobroDeLaOrden, type OtroCobro, repartir } from './repartoPorCobro'
 import { validarTasa } from './tasasDelEsquema'
 import { importePorPesoCents, importePorPesoViejoCents } from '../../shared/importePorPeso'
@@ -604,6 +605,9 @@ export function listaDeLaOrden(order: OrdenParaReparto, config: { includeTax: bo
   return splitPaymentIvaByOrderRates(centavos, grossByRateFromOrder(antesDeDescuentos)).netCents / 100
 }
 
+/** Otro cobro de la orden, ya sin lo que sus devoluciones volvieron a deber (`reabierto`). */
+export type OtroDeLaOrden = OtroCobro & { id: string; reabierto: Prisma.Decimal }
+
 /**
  * Los OTROS cobros confirmados de la orden que se ven AHORA, con lo que ya recibió cada uno de ESTE esquema: sus filas no
  * anuladas más sus comisiones todavía en cola (el worker marca DONE en la misma transacción en que crea la fila: una foto
@@ -613,43 +617,67 @@ export function listaDeLaOrden(order: OrdenParaReparto, config: { includeTax: bo
  * ve al primero, sea cual sea la fecha de cada uno (Codex plan r2, el riesgo de A1b: ordenar por `createdAt` dejaba que dos
  * cobros confirmados al revés de sus fechas se llevaran cada uno 0.02 de un descuento de 0.03). Sin `take`: truncar
  * cambiaría dinero, y son los cobros de UNA orden.
+ *
+ * 🔴 hz:b315a89d:D3: lo que una devolución volvió a deber (`Payment.reopenedAmount`, D19: un abono devuelto con la cuenta abierta) ya no
+ * está cobrado. Se resta del monto del cobro (`reabierto` dice cuánto) y, con las filas del reverso de ESA devolución, de su base y de su
+ * descuento. Antes el abono devuelto seguía contando entero: $100 con $50 devueltos y $100 cobrados comisionaban $50. Una devolución que no
+ * reabre (un artículo, una venta ya cubierta) no resta nada aquí.
  */
 export async function otrosCobros(
   db: Prisma.TransactionClient,
   payment: { id: string; venueId: string; orderId: string | null },
   configId: string,
-): Promise<Array<OtroCobro & { id: string }>> {
+): Promise<OtroDeLaOrden[]> {
   if (!payment.orderId) return []
   const filas = await db.$queryRaw<
-    Array<{ id: string; monto: Prisma.Decimal; registrado: boolean; base: Prisma.Decimal; descuento: Prisma.Decimal }>
+    Array<{
+      id: string
+      monto: Prisma.Decimal
+      reabierto: Prisma.Decimal
+      registrado: boolean
+      base: Prisma.Decimal
+      descuento: Prisma.Decimal
+    }>
   >(Prisma.sql`
-    WITH otros_de_la_orden AS (
-      SELECT p.id, p.amount AS monto FROM "Payment" p
+    WITH reabre AS (
+      SELECT p.id, ${sqlOrigenEconomico('p')} AS cobro, p."reopenedAmount" AS monto FROM "Payment" p
+      WHERE p."venueId" = ${payment.venueId} AND p."orderId" = ${payment.orderId}
+        AND p.status = 'COMPLETED' AND p.type = 'REFUND' AND p."reopenedAmount" > 0
+    ),
+    otros_de_la_orden AS (
+      SELECT p.id, p.amount AS monto, COALESCE((SELECT SUM(r.monto) FROM reabre r WHERE r.cobro = p.id), 0) AS reabierto
+      FROM "Payment" p
       WHERE p."venueId" = ${payment.venueId} AND p."orderId" = ${payment.orderId} AND p.id <> ${payment.id}
         AND p.status = 'COMPLETED' AND (p.type IS NULL OR p.type NOT IN ('REFUND', 'TEST'))
     ),
+    -- Cada cobro con sus propias filas y las del reverso de lo que volvió a deber (que son negativas).
+    sus_filas AS (
+      SELECT id AS cobro, id AS fila FROM otros_de_la_orden
+      UNION ALL
+      SELECT cobro, id FROM reabre
+    ),
     registrado AS (
-      SELECT cc."paymentId" AS id, cc."baseAmount" - cc."tipAmount" AS base, cc."discountAmount" AS descuento
-      FROM "CommissionCalculation" cc
+      SELECT f.cobro AS id, f.cobro = f.fila AS original, cc."baseAmount" - cc."tipAmount" AS base, cc."discountAmount" AS descuento
+      FROM sus_filas f JOIN "CommissionCalculation" cc ON cc."paymentId" = f.fila
       WHERE cc."venueId" = ${payment.venueId} AND cc."configId" = ${configId} AND cc."voidedAt" IS NULL
-        AND cc."paymentId" IN (SELECT id FROM otros_de_la_orden)
       UNION ALL
       -- Al centavo, como lo guardaría el worker (Decimal(10,2)): un snapshot viejo trae binario (32.40000000000001). A6 F2.
-      SELECT e."paymentId",
+      SELECT f.cobro, f.cobro = f.fila,
              ROUND((e.payload->>'baseAmount')::numeric, 2) - COALESCE(ROUND((e.payload->>'tipAmount')::numeric, 2), 0),
              COALESCE(ROUND((e.payload->>'discountAmount')::numeric, 2), 0)
-      FROM "PaymentEffect" e
+      FROM sus_filas f JOIN "PaymentEffect" e ON e."paymentId" = f.fila
       WHERE e."venueId" = ${payment.venueId} AND e.kind = 'COMMISSION' AND e.status IN ('PENDING', 'PROCESSING', 'DEAD_LETTER')
-        AND e.payload->>'configId' = ${configId} AND e."paymentId" IN (SELECT id FROM otros_de_la_orden)
+        AND e.payload->>'configId' = ${configId}
     )
-    SELECT o.id, o.monto, COUNT(r.id) > 0 AS registrado,
-           COALESCE(SUM(r.base), 0) AS base, COALESCE(SUM(r.descuento), 0) AS descuento
+    SELECT o.id, o.monto - o.reabierto AS monto, o.reabierto, COUNT(*) FILTER (WHERE r.original) > 0 AS registrado,
+           GREATEST(COALESCE(SUM(r.base), 0), 0) AS base, GREATEST(COALESCE(SUM(r.descuento), 0), 0) AS descuento
     FROM otros_de_la_orden o LEFT JOIN registrado r ON r.id = o.id
-    GROUP BY o.id, o.monto
+    GROUP BY o.id, o.monto, o.reabierto
   `)
   return filas.map(f => ({
     id: f.id,
     monto: dec(f.monto),
+    reabierto: dec(f.reabierto),
     base: f.registrado ? dec(f.base) : null,
     descuento: f.registrado ? dec(f.descuento) : null,
   }))
