@@ -5,7 +5,7 @@
  *  1. Resolve the venue's coordinates (Venue.latitude/longitude or geocoded address)
  *  2. Decide what kind of place sells this product (food businesses: always restaurants)
  *  3. Google Places Nearby Search → places of that kind in a 1km radius
- *  4. OpenAI: given product info + competitor names, estimate market median + confidence
+ *  4. OpenAI: given product name + competitor names (never our price or cost), estimate market median + confidence
  *  5. In-memory cache (24h TTL) keyed by (venueId, productId) — keeps API costs honest
  *
  * IMPORTANT: This is advisory ONLY. We never auto-apply a benchmark to a real
@@ -220,6 +220,7 @@ interface OpenAIEstimate {
   reasoning: string
 }
 
+/** 🔴 Sin el precio ni el costo del negocio: con ellos a la vista, la IA los repite como si fueran el mercado. */
 function buildPrompt(opts: {
   tipo: TipoDeLugar
   productName: string
@@ -227,8 +228,6 @@ function buildPrompt(opts: {
   currency: string
   city: string | null
   nearby: NearbyVenue[]
-  currentPrice: number
-  currentCost: number | null
 }): string {
   const compList = opts.nearby
     .map((v, i) => `${i + 1}. ${v.name}${v.rating ? ` (${v.rating}★ · ${v.userRatingsTotal ?? 0} reseñas)` : ''}`)
@@ -240,35 +239,42 @@ PRODUCTO A EVALUAR:
 - Nombre: "${opts.productName}"
 - Categoría: ${opts.category ?? 'Sin categoría'}
 - Moneda: ${opts.currency}
-- Precio actual del negocio: ${opts.currentPrice}
-${opts.currentCost !== null ? `- Costo unitario: ${opts.currentCost}` : ''}
 
 LUGARES CERCANOS (a 1km, ${TIPOS_DE_LUGAR[opts.tipo]}):
 ${compList}
 
 TAREA:
-Estima cuánto costaría un producto comparable en estos lugares cercanos. Si el producto es muy
-específico ("Doradita Keto Cacao") y no hay equivalente claro en cadenas conocidas, indica
-confianza BAJA. Si es un producto estándar ("Cappuccino", "Latte"), puedes estimar con más
-confianza basándote en precios típicos de zona y los tipos de lugares listados.
+Estima la mediana de lo que paga HOY el cliente final por este producto en ${TIPOS_DE_LUGAR[opts.tipo]} como los de la
+lista, impuestos incluidos. Es lo que cobra ese tipo de lugar por servirlo o venderlo ahí, no el de una tienda, ni el
+de mayoreo, ni el de hace años: por ejemplo, una botella en un antro cuesta varias veces más que en
+una vinatería. Si el producto es muy específico ("Doradita Keto Cacao") y no hay equivalente claro, indica confianza baja.
 
 Reglas:
 - NUNCA inventes precios específicos de lugares específicos. Solo estima una mediana de mercado.
 - Si la zona es premium (Polanco, Lomas, Roma, Condesa), considera precios más altos.
 - "rangeLow" y "rangeHigh" deben representar el percentil 25 y 75 estimados.
-- "confidence" = "high" solo si el producto es genérico Y hay 5+ lugares comparables.
+- "confidence" = "medium" solo si el producto es estándar ("Cappuccino", "Corte de dama"); si no, "low".
 
 Responde SOLO con JSON válido en este formato exacto:
 {
   "medianEstimate": <number o null si no es estimable>,
   "rangeLow": <number o null>,
   "rangeHigh": <number o null>,
-  "confidence": "low" | "medium" | "high",
+  "confidence": "low" | "medium",
   "reasoning": "<una sola oración explicando la base del estimado, en español>"
 }`
 }
 
-async function askOpenAI(prompt: string): Promise<{
+/**
+ * El tipo de lugar lo elige el modelo barato. El precio no: medido el 16-dic, gpt-4o-mini daba la botella de un antro a
+ * precio de vinatería (1,200 contra unos 3,500) y gpt-4.1 acertó las tres veces.
+ */
+type Modelo = 'gpt-4o-mini' | 'gpt-4.1'
+
+async function askOpenAI(
+  prompt: string,
+  model: Modelo,
+): Promise<{
   parsed: any
   promptTokens: number
   completionTokens: number
@@ -279,7 +285,7 @@ async function askOpenAI(prompt: string): Promise<{
   const openai = new OpenAI({ apiKey })
 
   const completion = await openai.chat.completions.create({
-    model: 'gpt-4o-mini',
+    model,
     temperature: 0.2,
     response_format: { type: 'json_object' },
     messages: [
@@ -308,7 +314,8 @@ function toEstimate(parsed: any): OpenAIEstimate {
     medianEstimate: typeof parsed.medianEstimate === 'number' ? parsed.medianEstimate : null,
     rangeLow: typeof parsed.rangeLow === 'number' ? parsed.rangeLow : null,
     rangeHigh: typeof parsed.rangeHigh === 'number' ? parsed.rangeHigh : null,
-    confidence: ['low', 'medium', 'high'].includes(parsed.confidence) ? parsed.confidence : 'low',
+    // Nunca «high»: la IA ve los nombres de los lugares, no sus precios.
+    confidence: ['medium', 'high'].includes(parsed.confidence) ? 'medium' : 'low',
     reasoning: typeof parsed.reasoning === 'string' ? parsed.reasoning : 'Sin contexto disponible.',
   }
 }
@@ -337,10 +344,7 @@ export async function getMarketBenchmark(
     select: {
       id: true,
       name: true,
-      price: true,
-      cost: true,
       category: { select: { name: true } },
-      recipe: { select: { totalCost: true } },
       venue: {
         select: {
           type: true,
@@ -375,8 +379,8 @@ export async function getMarketBenchmark(
   // 4. ¿Qué tipo de lugar vende esto? Los giros de comida van directo a restaurantes.
   let promptTokens = 0
   let completionTokens = 0
-  const ask = async (prompt: string) => {
-    const answer = await askOpenAI(prompt)
+  const ask = async (prompt: string, model: Modelo) => {
+    const answer = await askOpenAI(prompt, model)
     promptTokens += answer.promptTokens
     completionTokens += answer.completionTokens
     return answer.parsed
@@ -395,7 +399,7 @@ export async function getMarketBenchmark(
   try {
     const vendeComida = categoryOfVenueType(product.venue.type) === 'FOOD_SERVICE' || product.venue.type === 'HOTEL_RESTAURANT'
     if (!vendeComida) {
-      const answer = await ask(buildPlaceTypePrompt({ venueType: product.venue.type, productName: product.name, category }))
+      const answer = await ask(buildPlaceTypePrompt({ venueType: product.venue.type, productName: product.name, category }), 'gpt-4o-mini')
       tipo =
         typeof answer?.tipo === 'string' && Object.prototype.hasOwnProperty.call(TIPOS_DE_LUGAR, answer.tipo)
           ? (answer.tipo as TipoDeLugar)
@@ -421,9 +425,8 @@ export async function getMarketBenchmark(
             currency: product.venue.currency,
             city: product.venue.city,
             nearby,
-            currentPrice: product.price.toNumber(),
-            currentCost: product.recipe?.totalCost?.toNumber() ?? product.cost?.toNumber() ?? null,
           }),
+          'gpt-4.1',
         ),
       )
     }
