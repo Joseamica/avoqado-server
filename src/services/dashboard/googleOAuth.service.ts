@@ -4,6 +4,7 @@ import { refreshGrantExpiry } from '@/services/mobile/auth.mobile.service'
 import crypto from 'crypto'
 import { AuthenticationError, ConflictError, ForbiddenError } from '../../errors/AppError'
 import prisma from '../../utils/prismaClient'
+import { withDeadlockRetry } from '../../utils/serializableRetry'
 import { StaffRole, OrgRole, InvitationStatus, AuthMethod, Prisma } from '@prisma/client'
 import { esCuentaProvisional } from '../cuentaProvisional'
 import { acceptInvitation, exigirQueQuienInvitaSigaSiendoSuperadmin } from '../invitation.service'
@@ -396,78 +397,82 @@ export async function loginWithGoogle(
 
       // One transaction: a half-applied signup leaves an orphan Staff row that owns the (globally
       // unique) email but has no org and no venue — the person can then never be invited again.
-      const createdStaffId = await prisma.$transaction(async tx => {
-        // Free-tier seat cap: every venue here gets a BRAND-NEW seat. Cap usage counts pending invitations and this
-        // very invite is still PENDING, so exclude it for its own venue (off-by-one). Counted under the venue's
-        // seat-cap lock shared with restoring seats and creating invitations (final review #8), taken after this
-        // invitation's row — the same order as invitation.service and the restore, so they never deadlock.
-        // Este camino no pasa por acceptInvitation: la misma revisión de la invitación SUPERADMIN vieja (hz:4f44541a:D1).
-        if (canAutoAccept) await exigirQueQuienInvitaSigaSiendoSuperadmin(tx, invitation)
-        // Se leyó viva antes de la transacción: bajo su candado tiene que SEGUIR viva y vigente, también con PIN (que crea
-        // la cuenta y su membresía sin aceptarla). Si la cancelaron o venció en medio, no se entra (hz:77148fd2:D2, Codex r2 #4).
-        const sigueViva = await tx.$queryRaw<{ id: string }[]>`
+      // Un bloqueo mutuo (40P01) la repite completa, como `acceptInvitation` (hz:be88a847:D1): el cuerpo sólo toca la base.
+      const createdStaffId = await withDeadlockRetry(
+        async tx => {
+          // Free-tier seat cap: every venue here gets a BRAND-NEW seat. Cap usage counts pending invitations and this
+          // very invite is still PENDING, so exclude it for its own venue (off-by-one). Counted under the venue's
+          // seat-cap lock shared with restoring seats and creating invitations (final review #8), taken after this
+          // invitation's row — the same order as invitation.service and the restore, so they never deadlock.
+          // Este camino no pasa por acceptInvitation: la misma revisión de la invitación SUPERADMIN vieja (hz:4f44541a:D1).
+          if (canAutoAccept) await exigirQueQuienInvitaSigaSiendoSuperadmin(tx, invitation)
+          // Se leyó viva antes de la transacción: bajo su candado tiene que SEGUIR viva y vigente, también con PIN (que crea
+          // la cuenta y su membresía sin aceptarla). Si la cancelaron o venció en medio, no se entra (hz:77148fd2:D2, Codex r2 #4).
+          const sigueViva = await tx.$queryRaw<{ id: string }[]>`
           SELECT "id" FROM "Invitation"
           WHERE "id" = ${invitation.id} AND "status" = 'PENDING' AND "expiresAt" > NOW()
           FOR UPDATE`
-        if (!sigueViva?.length) {
-          throw new ConflictError('La invitación ya no está disponible. Pide que te la envíen de nuevo.', 'INVITATION_NOT_PENDING')
-        }
-        if (canAutoAccept) {
-          await lockSeatCap(tx, venueIdsToAssign)
-          await assertCanAddSeatsBulk(venueIdsToAssign, { primaryVenueId, excludeInvitationId: invitation.id, db: tx })
-        }
-        const created = await tx.staff.create({
-          data: {
-            email: googleUser.email.toLowerCase(),
-            firstName: googleUser.given_name || googleUser.name.split(' ')[0] || 'Unknown',
-            lastName: googleUser.family_name || googleUser.name.split(' ').slice(1).join(' ') || '',
-            photoUrl: googleUser.picture,
-            emailVerified: true,
-            googleId: googleUser.id,
-            active: true,
-            lastLoginAt: new Date(),
-          },
-          select: { id: true },
-        })
-
-        await tx.staffOrganization.create({
-          data: {
-            staffId: created.id,
-            organizationId: invitation.organizationId,
-            role: orgRole,
-            isPrimary: true,
-            isActive: true,
-            joinedById: invitation.invitedById,
-          },
-        })
-
-        if (canAutoAccept) {
-          await tx.staffVenue.createMany({
-            data: venueIdsToAssign.map(venueId => ({
-              staffId: created.id,
-              venueId,
-              role: invitation.role,
-              active: true,
-            })),
-          })
-
-          // Only while it is STILL pending: this path read the invitation before the transaction, so a revocation in
-          // between (Free seat cap, or an admin) must win instead of being overwritten (Codex, 28-sep).
-          const marked = await tx.invitation.updateMany({
-            where: { id: invitation.id, status: InvitationStatus.PENDING },
-            data: {
-              status: InvitationStatus.ACCEPTED,
-              acceptedAt: new Date(),
-              acceptedById: created.id,
-            },
-          })
-          if (marked.count === 0) {
+          if (!sigueViva?.length) {
             throw new ConflictError('La invitación ya no está disponible. Pide que te la envíen de nuevo.', 'INVITATION_NOT_PENDING')
           }
-        }
+          if (canAutoAccept) {
+            await lockSeatCap(tx, venueIdsToAssign)
+            await assertCanAddSeatsBulk(venueIdsToAssign, { primaryVenueId, excludeInvitationId: invitation.id, db: tx })
+          }
+          const created = await tx.staff.create({
+            data: {
+              email: googleUser.email.toLowerCase(),
+              firstName: googleUser.given_name || googleUser.name.split(' ')[0] || 'Unknown',
+              lastName: googleUser.family_name || googleUser.name.split(' ').slice(1).join(' ') || '',
+              photoUrl: googleUser.picture,
+              emailVerified: true,
+              googleId: googleUser.id,
+              active: true,
+              lastLoginAt: new Date(),
+            },
+            select: { id: true },
+          })
 
-        return created.id
-      })
+          await tx.staffOrganization.create({
+            data: {
+              staffId: created.id,
+              organizationId: invitation.organizationId,
+              role: orgRole,
+              isPrimary: true,
+              isActive: true,
+              joinedById: invitation.invitedById,
+            },
+          })
+
+          if (canAutoAccept) {
+            await tx.staffVenue.createMany({
+              data: venueIdsToAssign.map(venueId => ({
+                staffId: created.id,
+                venueId,
+                role: invitation.role,
+                active: true,
+              })),
+            })
+
+            // Only while it is STILL pending: this path read the invitation before the transaction, so a revocation in
+            // between (Free seat cap, or an admin) must win instead of being overwritten (Codex, 28-sep).
+            const marked = await tx.invitation.updateMany({
+              where: { id: invitation.id, status: InvitationStatus.PENDING },
+              data: {
+                status: InvitationStatus.ACCEPTED,
+                acceptedAt: new Date(),
+                acceptedById: created.id,
+              },
+            })
+            if (marked.count === 0) {
+              throw new ConflictError('La invitación ya no está disponible. Pide que te la envíen de nuevo.', 'INVITATION_NOT_PENDING')
+            }
+          }
+
+          return created.id
+        },
+        { etiqueta: 'loginWithGoogle' },
+      )
 
       if (canAutoAccept) {
         acceptedInvitation = {
