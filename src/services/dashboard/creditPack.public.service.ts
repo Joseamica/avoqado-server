@@ -40,6 +40,12 @@ import {
 import { abrirCasos } from '@/services/moneyCases/abrirCasos'
 
 /**
+ * hz:e681e423:D1: un paquete pagado en línea que no se pudo entregar completo. No es `CREDIT_PACK_LINE_HELD`: ese lo cierra el folio
+ * (`CASOS_DEL_FOLIO`), y esta compra no tiene folio; éste lo cierra la bandeja de casos de dinero («Devuelto» o «Explicado»).
+ */
+export const CREDIT_PACK_ONLINE_LINE_MISSING = 'CREDIT_PACK_ONLINE_LINE_MISSING' as const
+
+/**
  * hz:e681e423:D1: la foto de lo que se cobra viaja en la metadata de la sesión de Stripe, en trozos ASCII de ≤ 500
  * caracteres (el tope de Stripe por valor). Si la dueña edita el paquete mientras la clienta paga, se entrega lo que vio.
  * ponytail: Stripe acepta 50 llaves por sesión: caben ~250 productos. Un paquete más grande abre el pago SIN foto y se entrega
@@ -930,7 +936,7 @@ export async function fulfillPurchase(checkoutSessionId: string, connectAccountI
       if (faltan.length) {
         await abrirCasos(tx, [
           {
-            category: CREDIT_PACK_LINE_HELD,
+            category: CREDIT_PACK_ONLINE_LINE_MISSING,
             key: `checkout:${checkoutSessionId}`,
             venueId,
             amount: amountPaid,
