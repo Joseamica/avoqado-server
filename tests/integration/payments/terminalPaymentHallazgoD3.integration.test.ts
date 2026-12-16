@@ -279,7 +279,11 @@ describe('Hallazgo D3 · aprobado exacto, recuperación financiera real', () => 
       const plan = await prisma.$queryRaw(Prisma.sql`EXPLAIN (ANALYZE, BUFFERS, FORMAT JSON) ${selector}`)
       console.log('[D3 selector default EXPLAIN]', JSON.stringify(plan))
       // Lo que se protege: sin lectura completa, la consulta SÍ puede llegar por índice.
-      expect(accesosPorIndice(await explicar(selector, ['enable_seqscan']))).not.toHaveLength(0)
+      const sinLecturaCompleta = await explicar(selector, ['enable_seqscan'])
+      // Salió vacío UNA vez en ~490 corridas de develop (run 47633167744, 6-dic) y el registro sólo traía el plan de arriba:
+      // si vuelve a pasar, queda el plan que falló para saber qué eligió el planeador (hz:a001a134:D2).
+      if (accesosPorIndice(sinLecturaCompleta).length === 0) console.log('[D3 selector sin seqscan EXPLAIN]', JSON.stringify(sinLecturaCompleta))
+      expect(accesosPorIndice(sinLecturaCompleta)).not.toHaveLength(0)
       // Las dos formas, forzadas, para que ninguna dependa de lo que el planeador elija ese día.
       const bitmap = await explicar(selector, ['enable_seqscan', 'enable_indexscan', 'enable_indexonlyscan'])
       expect(nodes(bitmap).some(n => n['Node Type'] === 'Bitmap Heap Scan' && n['Relation Name'] === 'ProviderEventLog')).toBe(true)
