@@ -113,24 +113,6 @@ describe('refund.dashboard.service', () => {
     },
   )
 
-  // D6 (hz:b315a89d:D6): `OrderItem.quantity` es entera; media pieza dejaba media por devolver y comisiones e inventario a medias.
-  it.each([0.5, 1.5, 0, -1, Number.POSITIVE_INFINITY, Number.NaN, '1'])(
-    'rechaza devolver quantity=%p de un artículo antes de abrir transacción: se devuelven piezas completas',
-    async quantity => {
-      await expect(
-        issueRefund({
-          venueId: 'venue-1',
-          paymentId: 'payment-original',
-          items: [{ orderItemId: 'A' }, { orderItemId: 'B', quantity: quantity as number }],
-          reason: 'RETURNED_GOODS',
-        }),
-      ).rejects.toMatchObject({ statusCode: 400, message: expect.stringMatching(/piezas completas.*por importe/i) })
-
-      expect(prismaMock.$transaction).not.toHaveBeenCalled()
-      expect(prismaMock.payment.create).not.toHaveBeenCalled()
-    },
-  )
-
   it('rejects refund quantity that exceeds previously refunded quantity for the same order item', async () => {
     prismaMock.$queryRaw
       .mockResolvedValueOnce([
@@ -1995,6 +1977,42 @@ describe('refund.dashboard.service', () => {
       await expect(reembolsar([{ orderItemId: 'X' }])).rejects.toMatchObject({ statusCode: 400, code: 'REFUND_ITEMS_NOT_ATTRIBUTABLE' })
       expect(prismaMock.payment.create).not.toHaveBeenCalled()
     })
+
+    // D6 (hz:b315a89d:D6): `OrderItem.quantity` es entera; media pieza dejaba media por devolver y comisiones e inventario a medias.
+    it.each([0.5, 1.5, 0, -1, Number.POSITIVE_INFINITY, Number.NaN, '1'])(
+      'D6 · rechaza devolver quantity=%p de 2 piezas: se devuelven piezas completas',
+      async quantity => {
+        prismaMock.$queryRaw.mockResolvedValueOnce([cobro(200)]).mockResolvedValueOnce([])
+        venta([linea('A', { quantity: 2, total: new Decimal(200) })], 0)
+
+        await expect(reembolsar([{ orderItemId: 'A', quantity: quantity as number }])).rejects.toMatchObject({
+          statusCode: 400,
+          message: expect.stringMatching(/piezas completas.*por importe/i),
+        })
+        expect(prismaMock.payment.create).not.toHaveBeenCalled()
+      },
+    )
+
+    // Codex r1: el panel manda lo que queda. Con media pieza ya devuelta queda una fracción; «por importe» la cuenta abierta la volvería a deber.
+    it.each([
+      [1.5, 150],
+      [1, 100],
+    ])(
+      'D6 · con media pieza devuelta antes de esta regla, se pueden devolver %p: lo que queda, o piezas completas',
+      async (quantity, importe) => {
+        const media = {
+          id: 'refund-viejo',
+          amount: -50,
+          tipAmount: 0,
+          status: TransactionStatus.COMPLETED,
+          processorData: { refundedItems: [{ orderItemId: 'A', quantity: 0.5, amountCents: 5000, amount: 50 }] },
+        }
+        prismaMock.$queryRaw.mockResolvedValueOnce([cobro(200)]).mockResolvedValueOnce([media])
+        venta([linea('A', { quantity: 2, total: new Decimal(200) })], 0)
+
+        expect((await reembolsar([{ orderItemId: 'A', quantity }])).amount).toBe(importe)
+      },
+    )
 
     it('D6 · quantity null (el POS ANDROID manda la llave vacía) sigue siendo la línea completa', async () => {
       prismaMock.$queryRaw.mockResolvedValueOnce([cobro(200)]).mockResolvedValueOnce([])

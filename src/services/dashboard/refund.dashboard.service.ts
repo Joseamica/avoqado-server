@@ -66,7 +66,6 @@ import {
   centavosYaDevueltos,
   esCantidadNoNegativaEnCentavos,
   esCantidadPositivaEnCentavos,
-  vieneAusente,
 } from '../shared/devueltoDeUnCobro'
 import { EXCHANGE_REFUND_ROLE, type ExchangeRefundRole } from '../exchanges/exchangeMarks'
 import { anotarRegresoDeArticulosEnTx, type Regreso } from '../inventory/reponerLoQueFalta'
@@ -1315,12 +1314,6 @@ export async function issueRefund(input: IssueRefundInput): Promise<IssueRefundR
     throw new BadRequestError('tipRefundCents debe ser un entero seguro no negativo expresado en centavos')
   }
 
-  // D6 (hz:b315a89d:D6): `OrderItem.quantity` es entera. Con 0.5 se devolvía la mitad del dinero de una pieza y quedaba media por devolver.
-  // Aquí, la única puerta de las devoluciones por artículos (panel y POS); sin cantidad, la línea completa.
-  if (input.items?.some(i => !vieneAusente(i.quantity) && !(Number.isSafeInteger(i.quantity) && i.quantity! > 0))) {
-    throw new BadRequestError('Los productos se devuelven por piezas completas. Para devolver sólo una parte, hazlo por importe.')
-  }
-
   if (input.refundMethod !== undefined && input.refundMethod !== 'CASH' && input.refundMethod !== 'BANK_TRANSFER') {
     throw new BadRequestError('refundMethod debe ser CASH o BANK_TRANSFER')
   }
@@ -1489,8 +1482,11 @@ export async function issueRefund(input: IssueRefundInput): Promise<IssueRefundR
             const yaEnLaOrden = devueltoEnLaOrden.get(orderItem.id)
             const alreadyRefundedQty = yaEnLaOrden?.quantity ?? 0
 
-            if (refundQty <= 0) {
-              throw new BadRequestError(`Invalid refund quantity ${refundQty} for item ${orderItem.id}`)
+            // D6 (hz:b315a89d:D6): piezas completas, porque `OrderItem.quantity` es entera. Con 0.5 se devolvía media pieza y quedaba media por
+            // devolver. Todo lo que QUEDA sí se acepta aunque sea fracción: termina una media guardada antes de esta regla, que por importe
+            // volvería a deberse en una cuenta abierta (D19).
+            if (!(refundQty > 0 && (Number.isSafeInteger(refundQty) || refundQty === orderItem.quantity - alreadyRefundedQty))) {
+              throw new BadRequestError('Los productos se devuelven por piezas completas. Para devolver sólo una parte, hazlo por importe.')
             }
             if (refundQty > orderItem.quantity) {
               throw new BadRequestError(`Invalid refund quantity ${refundQty} for item ${orderItem.id} (ordered ${orderItem.quantity})`)
