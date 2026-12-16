@@ -15,7 +15,7 @@ import { logAction } from '../dashboard/activity-log.service'
 import { BadRequestError, ConflictError, NotFoundError } from '../../errors/AppError'
 import { CON_PAQUETE, baseSinPaqueteDeLaCuentaEnTx } from '../shared/baseSinPaqueteTx'
 import { ventaTieneReembolso } from '../shared/ligaDeClienteEnVenta'
-import { esPedidoDePlataforma } from '../shared/ordenImportada'
+import { baseDeLealtadDeLaVenta } from '../shared/baseDeLealtad'
 import { WHERE_DEVOLUCION_NO_ES_DEL_CAMBIO } from '../exchanges/exchangeMarks'
 import { TERMINAL_REFUND_AFTER_EXCHANGE } from '../exchanges/exchangeTerminalRefund'
 import { decidirPromoDeLaVentaEnTx, lineasDeLaVenta, registrarUsoEnTx } from '../loyalty/promotions/promoDeLaVenta'
@@ -422,8 +422,8 @@ export async function ventaCalificaParaSello(
   config: Pick<StampConfigView, 'stampEarnProductIds' | 'stampEarnCategoryIds' | 'stampEarnCategoryProductIds'>,
   /** Cuántos renglones de paquete trae la venta, si quien llama ya la leyó (`CON_PAQUETE`). Sin él, se pregunta. */
   renglonesDePaquete?: number,
-  /** Total − propina de la venta, si quien llama ya la leyó; `null` = no se pudo leer. Sin él, se lee. */
-  montoSinPropina?: number | null,
+  /** La venta, si quien llama ya la leyó (para saber cuánto cobró); `null` = no se pudo leer. Sin ella, se lee. */
+  ventaLeida?: VentaParaLaBase | null,
 ): Promise<boolean> {
   const listas = {
     productIds: config.stampEarnProductIds ?? [],
@@ -434,9 +434,16 @@ export async function ventaCalificaParaSello(
   // hz:797e1cc9:D3: una venta que no cobró nada (descuento de toda la cuenta, cortesía, premio o puntos que la cubren) no da sello,
   // con lista o sin ella, como el folio en $0. Square y Toast tampoco premian lo que no se cobró. Va primero: con lista, un renglón por
   // peso podía dejar fracciones de centavo de «neto» en una venta en $0 (Codex r1 #2). La propina no cuenta. Si la venta no se puede
-  // leer, sigue como siempre: no se niega un sello por una lectura.
-  const monto = montoSinPropina === undefined ? await montoSinPropinaDeLaVenta(db, venueId, orderId) : montoSinPropina
-  if (monto !== null && monto <= 0) return false
+  // leer, sigue como siempre: no se niega un sello por una lectura. Lo cobrado es la misma base de los puntos (`baseDeLealtadDeLaVenta`):
+  // en un pedido de plataforma sale de sus cobros, porque su total puede venir con o sin la propina (Codex r1 #1 y r2).
+  const venta =
+    ventaLeida === undefined
+      ? await db.order.findFirst({
+          where: { id: orderId, venueId },
+          select: { id: true, originSystem: true, total: true, tipAmount: true },
+        })
+      : ventaLeida
+  if (venta?.total != null && (await baseDeLealtadDeLaVenta(db, { ...venta, venueId })) <= 0) return false
   const conLista = listas.productIds.length > 0 || listas.categoryIds.length > 0
   if (conLista) return (await lineasDeLaVenta(db, venueId, orderId)).some(l => lineaCoincide(listas, l))
   if (renglonesDePaquete !== 0) {
@@ -450,29 +457,7 @@ export async function ventaCalificaParaSello(
   return true
 }
 
-/** Lo cobrado sin propina (`montoSinPropinaDe`), o `null` si la venta no existe en ese negocio. */
-async function montoSinPropinaDeLaVenta(db: Prisma.TransactionClient, venueId: string, orderId: string): Promise<number | null> {
-  const venta = await db.order.findFirst({
-    where: { id: orderId, venueId },
-    select: { total: true, tipAmount: true, originSystem: true },
-  })
-  return venta ? montoSinPropinaDe(venta) : null
-}
-
-/**
- * Lo cobrado sin propina, sin bajar de 0; `null` si el total no se leyó (no se niega un sello por un dato que falta). Un pedido de
- * plataforma guarda su total YA sin propina (`deliveryOrderIngestion`), así que ahí no se resta otra vez (Codex r1 #1: $10 de venta y
- * $15 de propina daban $0). Si después la caja le cobró algo y su total trae la propina, cuenta de más: sólo puede dar el sello de siempre.
- */
-const montoSinPropinaDe = (venta: {
-  total?: Prisma.Decimal | null
-  tipAmount?: Prisma.Decimal | null
-  originSystem?: string | null
-}): number | null => {
-  if (venta.total == null) return null
-  const propina = esPedidoDePlataforma({ originSystem: venta.originSystem ?? null }) ? 0 : (venta.tipAmount ?? 0)
-  return Prisma.Decimal.max(0, new Prisma.Decimal(venta.total).minus(propina)).toDecimalPlaces(2).toNumber()
-}
+type VentaParaLaBase = Omit<Parameters<typeof baseDeLealtadDeLaVenta>[1], 'venueId'>
 
 /**
  * Abre la cartilla de un cliente que no tiene ninguna abierta: ciclo = último + 1, con la meta de HOY, que queda congelada en
@@ -821,7 +806,15 @@ export async function grantStamp(
 
         const venta = await tx.order.findFirst({
           where: { id: orderId, venueId },
-          select: { loyaltySaleAt: true, loyaltyEligibleAt: true, total: true, tipAmount: true, originSystem: true, _count: CON_PAQUETE },
+          select: {
+            id: true,
+            loyaltySaleAt: true,
+            loyaltyEligibleAt: true,
+            total: true,
+            tipAmount: true,
+            originSystem: true,
+            _count: CON_PAQUETE,
+          },
         })
         const soldAt = venta?.loyaltySaleAt ?? venta?.loyaltyEligibleAt ?? new Date()
 
@@ -840,9 +833,9 @@ export async function grantStamp(
 
         // Tarjeta de sellos, fase 1 (spec 2026-12-02 §5.1): sólo sella la venta que trae algo de la lista de «qué da sello». Antes del
         // tope del día: la precedencia es una sola en el otorgamiento, la vista previa y el resultado tardío (sellos apagados → no
-        // califica → tope). Sin lista y sin paquete no lee nada. hz:797e1cc9:D3: el monto es SIEMPRE total − propina de la venta, no
-        // `options.amount` (la base de los puntos, que resta el crédito de cambio y los paquetes): así la lealtad tardía contesta igual.
-        if (!(await ventaCalificaParaSello(tx, venueId, orderId, config, venta?._count?.items, venta ? montoSinPropinaDe(venta) : null)))
+        // califica → tope). hz:797e1cc9:D3: «¿cobró algo?» se mide con la venta ya leída (`baseDeLealtadDeLaVenta`), no con
+        // `options.amount` (que resta el crédito de cambio y los paquetes): así la lealtad tardía y la vista previa contestan igual.
+        if (!(await ventaCalificaParaSello(tx, venueId, orderId, config, venta?._count?.items, venta)))
           return { otorgado: false, reason: 'NOT_QUALIFYING' }
 
         // 🔴 El tope se cuenta en el día del VENUE, y DENTRO del candado. Cuenta VISITAS (la parte 0 de cada venta y cada llegada

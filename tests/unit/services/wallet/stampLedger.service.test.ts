@@ -670,6 +670,7 @@ describe('qué da sello y la parte del premio', () => {
     // Un café de $80 con «Descuento de la cuenta» de $80, una cortesía, o un premio o puntos que cubren todo: total − propina = 0.
     const venta = (total: number, tipAmount = 0, originSystem = 'AVOQADO') =>
       prismaMock.order.findFirst.mockResolvedValue({
+        id: 'o1',
         loyaltySaleAt: null,
         loyaltyEligibleAt: null,
         total: new Prisma.Decimal(total),
@@ -678,13 +679,21 @@ describe('qué da sello y la parte del premio', () => {
         _count: { items: 0 },
       } as any)
 
-    it.each<[string, number | null, boolean]>([
-      ['en $0', 0, false],
-      ['un centavo cobrado', 0.01, true],
-      ['$80 cobrados', 80, true],
-      ['monto desconocido: como siempre', null, true],
-    ])('con el monto dado (%s) ⇒ %p', async (_n, monto, califica) => {
-      expect(await ventaCalificaParaSello(prismaMock, 'v1', 'o1', SIN_REGLA, 0, monto)).toBe(califica)
+    const leida = (total: number, tipAmount = 0) => ({
+      id: 'o1',
+      originSystem: 'AVOQADO',
+      total: new Prisma.Decimal(total),
+      tipAmount: new Prisma.Decimal(tipAmount),
+    })
+
+    it.each<[string, ReturnType<typeof leida> | null, boolean]>([
+      ['en $0', leida(0), false],
+      ['un centavo cobrado', leida(0.01), true],
+      ['$80 cobrados', leida(80), true],
+      ['sólo la propina', leida(20, 20), false],
+      ['venta que no se pudo leer: como siempre', null, true],
+    ])('con la venta ya leída (%s) ⇒ %p', async (_n, ventaLeida, califica) => {
+      expect(await ventaCalificaParaSello(prismaMock, 'v1', 'o1', SIN_REGLA, 0, ventaLeida)).toBe(califica)
       expect(prismaMock.order.findFirst).not.toHaveBeenCalled()
     })
 
@@ -698,11 +707,18 @@ describe('qué da sello y la parte del premio', () => {
       expect(prismaMock.order.findFirst.mock.calls[0][0]!.where).toEqual({ id: 'o1', venueId: 'v1' })
     })
 
-    it('pedido de plataforma: su total ya viene sin propina y no se resta otra vez (Codex r1 #1)', async () => {
+    it('pedido de plataforma: lo cobrado sale de sus cobros, como los puntos (Codex r1 #1 y r2)', async () => {
+      const cobros = (monto: number) =>
+        prismaMock.payment.aggregate.mockResolvedValueOnce({ _sum: { amount: new Prisma.Decimal(monto) } } as any)
+      // $10 de venta y $15 de propina, con el total guardado SIN propina ($10): sella.
       venta(10, 15, 'DELIVERY_PLATFORM')
+      cobros(10)
       expect(await ventaCalificaParaSello(prismaMock, 'v1', 'o1', SIN_REGLA)).toBe(true)
-      venta(0, 15, 'DELIVERY_PLATFORM')
+      // Un descuento la dejó en $0 y la caja cobró $20 de propina: el total quedó en $20 CON propina, pero no se cobró venta.
+      venta(20, 20, 'DELIVERY_PLATFORM')
+      cobros(0)
       expect(await ventaCalificaParaSello(prismaMock, 'v1', 'o1', SIN_REGLA)).toBe(false)
+      expect(prismaMock.payment.aggregate.mock.calls[0][0]!.where).toMatchObject({ orderId: 'o1', venueId: 'v1' })
     })
 
     it('con lista: una venta en $0 no sella aunque un renglón por peso deje fracciones de centavo (Codex r1 #2)', async () => {
