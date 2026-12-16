@@ -1635,6 +1635,16 @@ const ORDER_LOCK_TRANSACTIONS: Record<string, number> = {
   'src/services/giftCards/giftCardCancel.service.ts#liberarCancelacionDeVenta': 1,
   // Tarjetas de regalo (B7): la revisión nocturna activa una cuenta pagada bajo el mismo candado que el cobro (Order → sobres).
   'src/jobs/giftCardReconciliation.job.ts#activarCuentaEnDb': 1,
+  // hz:433063d4:D18: la pasada de paquetes de la misma revisión entrega un folio pagado bajo el candado de la cuenta, como el cobro.
+  'src/jobs/giftCardReconciliation.job.ts#entregarPaquetesDeFolioEnDb': 1,
+  // hz:433063d4:D18: «Ya se devolvió por fuera»: la cuenta → su cobro → los saldos de clases → las compras → el turno.
+  'src/services/creditPacks/devolucionPorFuera.ts#registrarDevolucionPorFuera': 1,
+  // hz:433063d4:D18: la revisión nocturna y el vigilante recalculan «Paquete sin respaldo» con la cuenta antes que el caso, como la TPV.
+  'src/jobs/giftCardReconciliation.job.ts#recalcularCasoDelPaqueteEnDb': 1,
+  'src/services/moneyCases/casosDelVigilante.ts#revisarCasosVencidosDelPaquete': 1,
+  // hz:433063d4:D18: «Retirar el paquete» y «El negocio absorbe»: la cuenta → los saldos de clases → la compra que se retira → la entrega
+  // (renglones de paquete, sus casos retenidos y su CreditPack) → el caso. Sin dinero.
+  'src/services/creditPacks/puertaDelPaquete.ts#decidirEnElFolio': 1,
 }
 
 /** Lock-taking transactions whose wait is governed by their own protocol, pinned verbatim so a change is re-reviewed. */
@@ -1652,6 +1662,26 @@ const OWN_BUDGET: Record<string, { options: string; reason: string }> = {
     options: 'SIMULACION.transaccion',
     reason:
       "S10 (R5''): the quote simulation only locks its own NEW Order (created in the same transaction) and the customer's own rows; it yields instead of waiting: { maxWait: 300, timeout: 800 } plus SET LOCAL lock_timeout 200ms / statement_timeout 500ms, and degrades to calculados:false",
+  },
+  'src/services/dashboard/paymentLink.service.ts#finalizePaymentLinkCheckout': {
+    options: 'OPCIONES_DE_TRANSACCION_DEL_INTENTO',
+    reason:
+      'hz:433063d4:D18: the Order lock reached through `alQuedarPagadaEnTx` (the pack delivery of a folio) only runs for an account with a pack line on a folio; a link closes its OWN new sale (never a folio, never a pack line), so `entregarPaquetesSiProcedeEnTx` returns before locking. The transaction keeps the attempt-lock protocol of `recordOrderPayment`',
+  },
+  'src/services/dashboard/paymentLink.service.ts#completeCharge': {
+    options: 'OPCIONES_DE_TRANSACCION_DEL_INTENTO',
+    reason:
+      'hz:433063d4:D18: the Order lock reached through `alQuedarPagadaEnTx` (the pack delivery of a folio) only runs for an account with a pack line on a folio; a link closes its OWN new sale (never a folio, never a pack line), so `entregarPaquetesSiProcedeEnTx` returns before locking. The transaction keeps the attempt-lock protocol of `recordOrderPayment`',
+  },
+  'src/services/dashboard/paymentLink.service.ts#finalizeMercadoPagoCheckout': {
+    options: 'OPCIONES_DE_TRANSACCION_DEL_INTENTO',
+    reason:
+      'hz:433063d4:D18: the Order lock reached through `alQuedarPagadaEnTx` (the pack delivery of a folio) only runs for an account with a pack line on a folio; a link closes its OWN new sale (never a folio, never a pack line), so `entregarPaquetesSiProcedeEnTx` returns before locking. The transaction keeps the attempt-lock protocol of `recordOrderPayment`',
+  },
+  'src/services/delivery-channels/core/deliveryOrderIngestion.service.ts#ingestDeliveryOrder': {
+    options: "{ etiqueta: 'ingestDeliveryOrder', timeout: 20_000, maxWait: 10_000 }",
+    reason:
+      'hz:433063d4:D18: the Order lock reached through `alQuedarPagadaEnTx` only runs for a folio with a pack line; a delivery order is created in this same transaction from the platform payload (never a folio, never a pack line), so the pack delivery returns before locking. Its own budget (a real Uber order under load) is unchanged',
   },
   'src/jobs/abandoned-orders-cleanup.job.ts#liberarComboNoCobrado': {
     options: "{ etiqueta: 'liberarComboNoCobrado', timeout: 5_000, maxWait: 5_000 }",

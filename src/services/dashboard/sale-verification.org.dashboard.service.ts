@@ -16,6 +16,7 @@ import {
   cobrosDelProtocolo,
   efectivoManualEditable,
 } from '../shared/cobroDelProtocolo'
+import { errorDePaquete } from '../creditPacks/erroresDelPaquete'
 import { exchangeProtectedPayments, paymentProtectedByExchange } from '../exchanges/exchangeMarks'
 import { claseDeEstado, computeOrderBalance } from '../shared/orderBalance'
 import { ORDER_LOCK_WAIT_BUDGET, lockExistingOrderForPayment } from '../shared/paymentShiftClaim'
@@ -1676,6 +1677,13 @@ export async function editOrgSaleVerification(
   }
 
   const { sv: updated, statusBefore } = await prisma.$transaction(async tx => {
+    // hz:433063d4:D18: la venta que trae un paquete no se edita desde aquí (ni importe, ni forma, ni nada): su dinero está apartado.
+    const conPaquete = await tx.orderItem.findFirst({
+      where: { creditPackId: { not: null }, order: { venueId: existing.venueId, payments: { some: { id: existing.paymentId } } } },
+      select: { id: true },
+    })
+    if (conPaquete) throw errorDePaquete('PACK_IN_SALE_LOCKED')
+
     // 1. Payment (monto / forma de pago). Only rewrite `method` when the user
     // actually changed the payment-form bucket — otherwise an unrelated edit would
     // silently flip e.g. DEBIT_CARD → CREDIT_CARD (both render as "Tarjeta").

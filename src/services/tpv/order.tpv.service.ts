@@ -55,6 +55,9 @@ import { assertNoLiveTerminalCharge, devolverCanjesDeVentaAnuladaEnTx, rechazarC
 import { rechazarSiEsImportada } from '../shared/ordenImportada'
 import { rechazarSiEsCuentaDeTarjetas } from '../giftCards/cuentaDeTarjetas'
 import { ORDER_LOCK_WAIT_BUDGET } from '../shared/paymentShiftClaim'
+import { esRenglonDePaquete } from '../shared/baseSinPaquete'
+import { baseSinPaqueteDeLaCuentaEnTx, libreSinPaquete } from '../shared/baseSinPaqueteTx'
+import { errorDePaquete } from '../creditPacks/erroresDelPaquete'
 import {
   aCentavos,
   comoJson,
@@ -3505,9 +3508,13 @@ export async function compItems(venueId: string, orderId: string, input: CompIte
 
       // Determine which items to comp. T-15 (B2c): lo que ya es cortesía no se vuelve a regalar — una del móvil guarda total 0, y
       // regalarla otra vez le escribía discountAmount 0 y un espejo de $0 (como `compWholeOrder` del móvil, que ya la salta).
+      // hz:433063d4:D18: el paquete se cobra a su precio. La cortesía de toda la cuenta salta su renglón; pedirlo por id se rechaza.
+      if (input.itemIds.length > 0 && order.items.some(item => esRenglonDePaquete(item) && input.itemIds.includes(item.id))) {
+        throw errorDePaquete('PACK_LINE_LOCKED')
+      }
       const itemsToComp = (
         input.itemIds.length === 0
-          ? order.items // Comp entire order
+          ? order.items.filter(item => !esRenglonDePaquete(item)) // Comp entire order
           : order.items.filter(item => input.itemIds.includes(item.id))
       ).filter(item => !item.isCortesia)
 
@@ -4332,12 +4339,16 @@ export async function applyDiscount(
       // Calculate discount amount
       let discountAmount: number
 
+      // hz:433063d4:D18: con paquete en la cuenta, la base de un descuento de cuenta es lo que no es paquete (`null` sin paquete).
+      const sinPaquete = order.items.some(esRenglonDePaquete) ? await baseSinPaqueteDeLaCuentaEnTx(tx, orderId) : null
+
       if (input.itemIds && input.itemIds.length > 0) {
         // Item-level discount
         const itemsToDiscount = order.items.filter(item => input.itemIds!.includes(item.id))
         if (itemsToDiscount.length === 0) {
           throw new BadRequestError('No items found to apply discount')
         }
+        if (itemsToDiscount.some(esRenglonDePaquete)) throw errorDePaquete('PACK_LINE_LOCKED')
 
         const itemsSubtotal = itemsToDiscount.reduce((sum, item) => sum + Number(item.total), 0)
 
@@ -4349,7 +4360,7 @@ export async function applyDiscount(
         }
       } else {
         // Order-level discount
-        const orderSubtotal = Number(order.subtotal)
+        const orderSubtotal = sinPaquete === null ? Number(order.subtotal) : sinPaquete / 100
 
         if (input.type === 'PERCENTAGE') {
           discountAmount = porcentajeEnCentavos(aCentavos(orderSubtotal), input.value) / 100 // D2: ídem
@@ -4374,7 +4385,7 @@ export async function applyDiscount(
       // este "disponible" (su `remainingDiscountable`); este camino era el único que
       // faltaba. El `Math.max` del total es cinturón-y-tirantes: con el recorte ya
       // no puede dar negativo.
-      const remainingDiscountable = Math.max(0, Number(order.subtotal) - Number(order.discountAmount))
+      const remainingDiscountable = libreSinPaquete(Math.max(0, Number(order.subtotal) - Number(order.discountAmount)), sinPaquete)
       discountAmount = Math.min(discountAmount, remainingDiscountable)
       // hz:e0b12f00:D1 (founder, 6-nov): dejar en $0 lo que queda de los productos es una cortesía. Con este importe, en centavos;
       // aquí dos de 50 % sí pueden agotar la cuenta (cada % es sobre el subtotal: Codex r1, «bases»).
@@ -4395,7 +4406,10 @@ export async function applyDiscount(
       if (discountAmount > 0 && order.items.length > 0) {
         await conservarDescuentoHistorico(tx, orderId, order.discountAmount)
         const conArticulos = !!input.itemIds && input.itemIds.length > 0
-        const elegidos = conArticulos ? order.items.filter(item => input.itemIds!.includes(item.id)) : order.items
+        // hz:433063d4:D18: el de cuenta no apunta al renglón del paquete (el reparto ya no le da lugar).
+        const elegidos = conArticulos
+          ? order.items.filter(item => input.itemIds!.includes(item.id))
+          : order.items.filter(item => !esRenglonDePaquete(item))
         await tx.orderDiscount.create({
           data: {
             orderId,

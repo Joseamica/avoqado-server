@@ -197,6 +197,16 @@ describe('permisosEnElVenue y checkTodosLosPermisos', () => {
     }
   })
 
+  it('lo que la operación preguntará después se lee en la misma lectura, queda en el request y no se exige (hz:433063d4:D18)', async () => {
+    armar({ nombre: '', rol: 'MANAGER', custom: DOS, esperado: true })
+    const req = pedido()
+    const siguiente = jest.fn()
+    await checkTodosLosPermisos(DOS, 'Mensaje', ['payments:refund-to-cash'])(req, {} as any, siguiente)
+    expect(siguiente).toHaveBeenCalledWith()
+    expect((prismaMock as any).venueRolePermission.findUnique).toHaveBeenCalledTimes(1)
+    expect((req as any).permisosLeidos).toEqual({ [DOS[0]]: true, [DOS[1]]: true, 'payments:refund-to-cash': expect.any(Boolean) })
+  })
+
   it('🔴 no gasta un PIN de gerente: con X-Permission-Override y sin los permisos, igual 403', async () => {
     armar({ nombre: '', rol: 'MANAGER', esperado: false })
     const req = pedido()

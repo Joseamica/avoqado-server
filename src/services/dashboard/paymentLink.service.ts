@@ -35,7 +35,7 @@ import { generateDigitalReceipt } from '@/services/tpv/digitalReceipt.tpv.servic
 import { formatInTimeZone } from 'date-fns-tz'
 import { es as esLocale } from 'date-fns/locale'
 import { enqueuePaymentCommissionInTx } from '@/services/tpv/paymentEffects.service'
-import { activarSobresDeCuentaPagadaEnTx } from '../giftCards/giftCardLedger'
+import { alQuedarPagadaEnTx } from '../creditPacks/entregaDelFolio'
 import { OPCIONES_DE_TRANSACCION_DEL_INTENTO } from '@/services/tpv/candadoDeIntento'
 import { sendReceiptWhatsApp, sendPaymentLinkShareWhatsApp } from '@/services/whatsapp.service'
 import { venueHasFeatureAccess } from '@/services/access/basePlan.service'
@@ -3116,7 +3116,7 @@ export async function finalizePaymentLinkCheckout(args: {
       // D7: la sesión apunta a su pago, como en Mercado Pago (la página alojada de Stripe es `cs_…` y el pago `pi_…`).
       await tx.checkoutSession.update({ where: { id: session.id }, data: { paymentId: createdPayment.id } })
       // R8: activar sobres va DESPUÉS del Payment (compara lo cobrado). Las ligas venden catálogo: hoy no encuentra sobres.
-      await activarSobresDeCuentaPagadaEnTx(tx, {
+      await alQuedarPagadaEnTx(tx, {
         venueId,
         orderId: order.id,
         staffId: primaryStaffId ?? session.paymentLink!.createdById,
@@ -3988,7 +3988,7 @@ export async function completeCharge(shortCode: string, sessionId: string, _thre
         // D7: la sesión apunta a su pago, como en Mercado Pago (Blumon guarda el pago con su transactionId, no la sesión).
         await tx.checkoutSession.update({ where: { id: session.id }, data: { paymentId: createdPayment.id } })
         // R8: activar sobres va DESPUÉS del Payment (compara lo cobrado). Las ligas venden catálogo: hoy no encuentra sobres.
-        await activarSobresDeCuentaPagadaEnTx(tx, {
+        await alQuedarPagadaEnTx(tx, {
           venueId,
           orderId: order.id,
           staffId: primaryStaffId ?? session.paymentLink!.createdById,
@@ -5013,7 +5013,7 @@ export async function finalizeMercadoPagoCheckout(args: {
         })
         if (attributedStaffIds.length > 0) await enqueuePaymentCommissionInTx(tx, createdPayment.id, attributedStaffIds)
         // R8: activar sobres va DESPUÉS del Payment (compara lo cobrado). Las ligas venden catálogo: hoy no encuentra sobres.
-        await activarSobresDeCuentaPagadaEnTx(tx, {
+        await alQuedarPagadaEnTx(tx, {
           venueId,
           orderId: order.id,
           staffId: session.paymentLink?.createdById ?? null,
