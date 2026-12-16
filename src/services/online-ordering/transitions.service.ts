@@ -677,8 +677,12 @@ const pinYBitacoraEnTx =
     })
   }
 
-/** El MISMO PIN ya hizo esta acción (respuesta perdida): el éxito de la primera vez, con el estado de hoy. */
+/**
+ * El MISMO PIN ya hizo esta acción (respuesta perdida): el éxito de la primera vez, con el estado de hoy. Si después se devolvió o quedó
+ * «No lo recogió», manda el aviso de hoy («No lo entregues»), no el éxito viejo (Codex plan r3 nuevo #3).
+ */
 async function siYaLoAplicoEstePin(i: AccionDePersona, r: TransitionResult): Promise<TransitionResult> {
+  if (r.outcome === 'STALE' && (r.notPickedUpAt || r.refundRequestedAt || r.refundedAt)) return r
   const sinCambio = r.outcome === 'STALE' || (r.outcome === 'OK' && r.unchanged)
   if (!sinCambio || !r.status || !i.autorizacion || !(await pinGastadoEnSuLlave(prisma, i.venueId, i.autorizacion))) return r
   return { outcome: 'OK', status: r.status, aplicadoAqui: true }

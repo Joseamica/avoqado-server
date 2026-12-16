@@ -1199,6 +1199,27 @@ describe('Permisos 4d-2 (hz:a3cf9914:D28): «Listo», «Entregado» y «Cancelar
     expect(exigir).not.toHaveBeenCalled()
   })
 
+  it('reenvío de «Listo» o «Entregado» que este PIN ya hizo, con el pedido devuelto o «No lo recogió» después: el aviso de hoy, no un OK (Codex plan r3 nuevo #3)', async () => {
+    const MARCA = new Date('2026-12-16T18:00:00.000Z')
+    gastado.mockResolvedValue(true)
+    for (const marca of ['notPickedUpAt', 'refundRequestedAt', 'refundedAt'] as const) {
+      for (const [hacer, a] of [
+        [markOnlineOrderReady, LISTO],
+        [markOnlineOrderDelivered, ENTREGADO],
+      ] as const) {
+        prismaMock.onlineOrder.findFirst.mockResolvedValue({
+          ...row({ status: 'COMPLETED', order: PAID }),
+          paymentMode: 'CARD_ONLINE',
+          [marca]: MARCA,
+        } as any)
+        const r = await hacer({ ...base, autorizacion: a })
+        expect(r).toMatchObject({ outcome: 'STALE', status: 'COMPLETED', [marca]: MARCA.toISOString() })
+        expect(r).not.toHaveProperty('aplicadoAqui')
+      }
+    }
+    expect(exigir).not.toHaveBeenCalled()
+  })
+
   it('«Entregado»: el PIN se gasta en la transacción; el ya entregado por este mismo PIN sale con aplicadoAqui', async () => {
     prismaMock.onlineOrder.findFirst.mockResolvedValue(row({ status: 'READY', order: PAID }) as any)
     await expect(markOnlineOrderDelivered({ ...base, autorizacion: ENTREGADO })).resolves.toEqual({ outcome: 'OK', status: 'COMPLETED' })

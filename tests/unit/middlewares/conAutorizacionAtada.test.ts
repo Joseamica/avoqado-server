@@ -49,7 +49,7 @@ beforeEach(() => {
   cadena.length = 0
   ;(globalThis as any).__niega = false
   jest.clearAllMocks()
-  prismaMock.staffVenue.findUnique.mockResolvedValue({ id: 'sv-cajera' } as any)
+  prismaMock.staffVenue.findUnique.mockResolvedValue({ id: 'sv-cajera', active: true, staff: { active: true } } as any)
 })
 
 describe('conAutorizacionAtada', () => {
@@ -114,4 +114,20 @@ describe('conAutorizacionAtada', () => {
     expect(cadena).toEqual(['orders:update'])
     expect(rs.status).toHaveBeenCalledWith(403)
   })
+
+  it.each([
+    ['quitada de la sucursal', { id: 'sv-cajera', active: false, staff: { active: true } }],
+    ['dada de baja', { id: 'sv-cajera', active: true, staff: { active: false } }],
+  ])(
+    'cajera %s con una autorización pendiente: cae a la cadena de hoy (su 403), no se revisa el PIN (Codex plan r3 nuevo #1)',
+    async (_c, fila) => {
+      prismaMock.staffVenue.findUnique.mockResolvedValue(fila as any)
+      ;(globalThis as any).__niega = true
+      const rs = res()
+      await correr(conAutorizacionAtada(['orders:update'], llave), req({ autorizacion: TOKEN }), rs)
+      expect(cadena).toEqual(['orders:update'])
+      expect(rs.status).toHaveBeenCalledWith(403)
+      expect(autorizacionValeParaLeer).not.toHaveBeenCalled()
+    },
+  )
 })

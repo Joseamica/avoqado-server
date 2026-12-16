@@ -29,7 +29,7 @@ const fila = (o: Record<string, unknown> = {}) => ({
   ...o,
 })
 
-function base(o: { fila?: any; switchOn?: boolean; gerente?: any; rolPermite?: string[]; reclamo?: number } = {}) {
+function base(o: { fila?: any; switchOn?: boolean; gerente?: any; rolPermite?: string[]; reclamo?: number; cajeraViva?: boolean } = {}) {
   const db: any = {
     permissionOverride: {
       findFirst: jest.fn().mockResolvedValue(o.fila === undefined ? fila() : o.fila),
@@ -37,18 +37,23 @@ function base(o: { fila?: any; switchOn?: boolean; gerente?: any; rolPermite?: s
     },
     venueSettings: { findUnique: jest.fn().mockResolvedValue({ managerPinOverrideEnabled: o.switchOn ?? true }) },
     staffVenue: {
-      findMany: jest.fn().mockResolvedValue(o.gerente === null ? [] : [{ id: 'sv-gerente' }]),
-      findFirst: jest
+      // Membresías vivas de las pedidas: el gerente (salvo `gerente: null`) y la cajera que pidió (salvo `cajeraViva: false`).
+      findMany: jest
         .fn()
-        .mockResolvedValue(
-          o.gerente === null
-            ? null
-            : (o.gerente ?? {
-                role: StaffRole.MANAGER,
-                permissionSetId: 'ps-1',
-                permissionSet: { permissions: o.rolPermite ?? ['orders:update', 'payments:create'] },
-              }),
+        .mockImplementation(async ({ where }: any) =>
+          (where.id.in as string[])
+            .filter(id => (id === 'sv-gerente' ? o.gerente !== null : id === 'sv-cajera' ? o.cajeraViva !== false : false))
+            .map(id => ({ id })),
         ),
+      findFirst: jest.fn().mockResolvedValue(
+        o.gerente === null
+          ? null
+          : (o.gerente ?? {
+              role: StaffRole.MANAGER,
+              permissionSetId: 'ps-1',
+              permissionSet: { permissions: o.rolPermite ?? ['orders:update', 'payments:create'] },
+            }),
+      ),
     },
     venueRolePermission: { findUnique: jest.fn().mockResolvedValue(null) },
     $executeRaw: jest.fn().mockResolvedValue(1),
@@ -74,6 +79,7 @@ describe('exigirPinDeOperacionEnTx', () => {
     ['que no existe', { fila: null }],
     ['con el PIN de gerente apagado en el negocio', { switchOn: false }],
     ['ya gastado (otra petición lo ganó)', { reclamo: 0 }],
+    ['pedido por una cajera que ya no está activa (quitada o dada de baja después, Codex plan r3 nuevo #1)', { cajeraViva: false }],
   ])('%s: lanza 403 AUTORIZACION_NO_SIRVE', async (_n, o) => {
     const db = base(o as any)
     const e = await exigirPinDeOperacionEnTx(db, VENUE, a, AHORA).catch(x => x)

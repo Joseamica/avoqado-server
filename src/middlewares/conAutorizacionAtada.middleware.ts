@@ -35,9 +35,13 @@ export function conAutorizacionAtada(permisos: string[], llave: (req: Request) =
       const venueId = req.params.venueId
       const userId = (req as any).authContext?.userId
       const sesion = userId
-        ? await prisma.staffVenue.findUnique({ where: { staffId_venueId: { staffId: userId, venueId } }, select: { id: true } })
+        ? await prisma.staffVenue.findUnique({
+            where: { staffId_venueId: { staffId: userId, venueId } },
+            select: { id: true, active: true, staff: { select: { active: true } } },
+          })
         : null
-      if (!sesion) return enOrden(deHoy, req, res, next)
+      // Quitada de la sucursal o dada de baja: la cadena de hoy y su 403, aunque traiga un PIN que pidió antes (Codex plan r3 nuevo #1).
+      if (!sesion?.active || !sesion.staff.active) return enOrden(deHoy, req, res, next)
       const tiene = await permisosEnElVenue(req, venueId, permisos)
       const a: AutorizacionAtada = { token, llave: llave(req), permisos, pidio: sesion.id, requerido: permisos.some(p => !tiene[p]) }
       if (a.requerido) {

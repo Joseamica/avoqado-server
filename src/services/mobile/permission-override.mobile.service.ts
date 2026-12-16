@@ -583,7 +583,9 @@ export async function exigirPinDeOperacionEnTx(tx: DbDelPin, venueId: string, a:
   })
   if (reclamo.count !== 1) throw new AutorizacionNoSirveError('NO_SIRVE')
   // Con la fila del gerente tomada (`FOR SHARE`) hasta que confirme: una baja a la vez espera.
-  const vivas = await membresiasVivasEnTx(tx, venueId, [f.authorizedById])
+  // Y la de quien lo pidió: una cajera quitada o dada de baja después de pedirlo ya no lo usa (Codex plan r3 nuevo #1).
+  const vivas = await membresiasVivasEnTx(tx, venueId, [f.authorizedById, a.pidio])
+  if (!vivas.has(a.pidio)) throw new AutorizacionNoSirveError('NO_SIRVE')
   if (!vivas.has(f.authorizedById) || !(await gerentePuedeTodosEnTx(tx, venueId, f.authorizedById, a.permisos))) {
     throw new AutorizacionNoSirveError('GERENTE')
   }
