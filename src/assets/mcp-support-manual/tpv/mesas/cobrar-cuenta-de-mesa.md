@@ -48,6 +48,9 @@ keywords:
   - cobrar sin importe
   - no sale cobrar en la mesa
   - la mesa dice restante
+  - partes iguales cobra diferente a cada quien
+  - cada persona paga menos
+  - faltan por pagar
 ---
 
 ## Antes de empezar
@@ -84,7 +87,9 @@ Abajo de las rondas, la cuenta enseña *Subtotal*, cada descuento con lo que de 
 - Si te regresas sin cobrar, lo escrito en *Propina (opcional)* sigue ahí. Si ya se intentó cobrar la tarjeta, escríbelo otra vez. En versiones anteriores se borra al regresar.
 - En la PAX con versiones anteriores, antes de pedir la tarjeta sale «Sincronizando cuenta…» unos 14 segundos: es normal, espera y no vuelvas a tocar.
 - Cada parte de la cuenta se puede cobrar con una división distinta: por ejemplo, alguien paga lo suyo *Por producto* y lo que falta se divide en *Partes iguales*.
-- *Partes iguales* siempre divide lo que falta, no la cuenta completa: después de cobrar la primera parte, baja *Dividir entre* a las personas que faltan por pagar. Al último cóbrale con *Cuenta completa*.
+- *Partes iguales* recuerda cuántas personas faltan: después de cobrar una parte, *Dividir entre* cambia a *Faltan por pagar* y todas pagan lo mismo (puede variar un centavo). Cuando falta una sola, pasa a *Cuenta completa*. Si la tarjeta se rechaza, esa persona sigue contando como que falta.
+- Si a media división sales al plano de mesas, cierras la aplicación, u otro aparato cobra o devuelve algo de esa cuenta, *Partes iguales* empieza de nuevo: en *Dividir entre* pon sólo a las personas que faltan por pagar.
+- Cada persona paga menos que la anterior en *Partes iguales*: la terminal tiene una versión anterior, que en cada cobro vuelve a dividir lo que falta entre todas. Después de cobrar una parte, baja *Dividir entre* a las personas que faltan, y a la última cóbrale con *Cuenta completa*.
 - La terminal aprobó una tarjeta y la cuenta sigue debiendo lo mismo: no vuelvas a cobrar la tarjeta y avisa a soporte.
 - *Por producto* sólo se cobra con tarjeta: el botón de efectivo dice *Efectivo no disponible*.
 - Si la mesa la atiende otro mesero y el negocio sólo deja cambiar su cuenta a quien la atiende, *Pagar* sólo sale a quien tiene permiso para cobrar cualquier mesa.
