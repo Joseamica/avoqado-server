@@ -500,7 +500,12 @@ export async function createInterVenueTransfer(contextVenueId: string, input: Cr
     const presentationName = item.presentationName?.trim()
     const presentacion = presentationName === undefined ? null : source.presentations.find(p => p.name === presentationName)
     if (presentacion === undefined)
-      throw new AppError(`«${source.name}» ya no tiene la presentación «${presentationName}». Vuelve a elegirla.`, 400)
+      throw new AppError(
+        `«${source.name}» ya no tiene la presentación «${presentationName}». Elige otra vez en qué se surte.`,
+        409,
+        true,
+        'PRESENTATION_CHANGED',
+      )
     const requested = capturadoEnBase(item, presentacion?.factorToBase ?? null)
     if (presentacion && item.presentationQuantity === undefined)
       throw new AppError(`Indica cuántas («${presentacion.name}») van de «${source.name}»`, 400)
@@ -945,7 +950,9 @@ export async function dispatchInterVenueTransfer(
         if (!dispatchItem) throw new AppError('La salida contiene un insumo ajeno al traslado', 400)
         // Las columnas guardan 3 decimales: la salida se redondea igual que la recepción, para que el kardex del origen y lo que
         // recibe el destino usen la MISMA cantidad (D41 r3 #6: 0.0015 kg sacaba $90 y el destino recibía 0.002 kg por $120).
-        const quantity = capturadoEnBase(dispatchItem, item.presentationFactor).toDecimalPlaces(3)
+        const enBase = capturadoEnBase(dispatchItem, item.presentationFactor)
+        const quantity =
+          dispatchItem.quantity === undefined ? enBase.toDecimalPlaces(3) : new Decimal(dispatchItem.quantity).toDecimalPlaces(3)
         if (!quantity.greaterThan(0)) throw new AppError('La cantidad enviada debe ser de al menos 0.001', 400)
         assertTransferQuantities({ requested: item.quantityRequested, dispatched: quantity, received: 0, varianceResolved: 0 })
         // También en la presentación: 1.01 sobres de 62.5 g redondean a los mismos gramos que 1, pero la remisión cobraría 1.01.

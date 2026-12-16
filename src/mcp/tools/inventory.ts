@@ -974,34 +974,40 @@ export function registerInventoryTools(server: McpServer, scope: McpScope) {
       if (!rm) return text({ ok: false, error: 'Insumo no encontrado en este venue.' })
 
       const actuales = await listPresentations(venueId, rawMaterialId)
-      const describe = (list: { name: string; factorToBase: unknown; tareWeight?: unknown; transferPrice?: unknown }[]) =>
+      const describe = (list: { name: string; factorToBase: unknown; tareWeight?: unknown }[]) =>
         list.length === 0
           ? 'sin presentaciones'
           : list
               .map(
                 p =>
-                  `1 ${p.name} = ${Number(p.factorToBase)} ${rm.unit}${p.tareWeight != null ? ` (empaque vacío ${Number(p.tareWeight)})` : ''}${p.transferPrice != null ? ` (se surte a $${Number(p.transferPrice).toFixed(2)})` : ''}`,
+                  `1 ${p.name} = ${Number(p.factorToBase)} ${rm.unit}${p.tareWeight != null ? ` (empaque vacío ${Number(p.tareWeight)})` : ''}`,
               )
               .join(' · ')
+      // Aparte del texto y con su llave: el catálogo certificado la quita (`directory/redact.ts`) y dentro del texto se colaba.
+      const precios = (list: { name: string; transferPrice?: unknown }[]) =>
+        list
+          .filter(p => p.transferPrice != null)
+          .map(p => `1 ${p.name} se surte a $${Number(p.transferPrice).toFixed(2)}`)
+          .join(' · ') || 'sin precios'
 
       if (!confirm) {
+        // Sin empaque vacío o sin precio de surtido se conserva el guardado (como hace el guardado): el previo enseña ese.
+        const nuevas = presentations.map(p => {
+          const guardada = actuales.find(a => a.name === p.name.trim())
+          return {
+            ...p,
+            tareWeight: p.tareWeight === undefined ? guardada?.tareWeight : p.tareWeight,
+            transferPrice: p.transferPrice === undefined ? guardada?.transferPrice : p.transferPrice,
+          }
+        })
         return text({
           ok: false,
           requiresConfirmation: true,
           insumo: rm.name,
           preview: {
             actual: describe(actuales),
-            // Sin empaque vacío o sin precio de surtido se conserva el guardado (como hace el guardado): el previo enseña ese.
-            nuevo: describe(
-              presentations.map(p => {
-                const guardada = actuales.find(a => a.name === p.name.trim())
-                return {
-                  ...p,
-                  tareWeight: p.tareWeight === undefined ? guardada?.tareWeight : p.tareWeight,
-                  transferPrice: p.transferPrice === undefined ? guardada?.transferPrice : p.transferPrice,
-                }
-              }),
-            ),
+            nuevo: describe(nuevas),
+            precioDeSurtido: { actual: precios(actuales), nuevo: precios(nuevas) },
           },
           aviso: 'Afecta cómo se valúan y convierten las compras futuras de este insumo. Vuelve a llamar con confirm:true para aplicar.',
         })
@@ -1013,7 +1019,11 @@ export function registerInventoryTools(server: McpServer, scope: McpScope) {
         entity: 'RawMaterial',
         entityId: rawMaterialId,
         venueId,
-        data: { antes: describe(actuales), despues: describe(saved) },
+        data: {
+          antes: describe(actuales),
+          despues: describe(saved),
+          precioDeSurtido: { antes: precios(actuales), despues: precios(saved) },
+        },
       })
       return text({
         ok: true,

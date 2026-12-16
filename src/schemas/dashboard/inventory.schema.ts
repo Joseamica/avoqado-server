@@ -1011,6 +1011,20 @@ export const SetRawMaterialPresentationsSchema = z.object({
         }),
       )
       .max(20, 'Máximo 20 presentaciones por insumo'),
+    // Las que el panel tenía a la vista al editar (hz:5e629f81:D4): si ya cambiaron, 409 y no se guarda nada.
+    expectedPresentations: z
+      .array(
+        z.object({
+          name: z.string(),
+          factorToBase: z.number(),
+          tareWeight: z.number().nullable(),
+          transferPrice: z.number().nullable(),
+          isPurchase: z.boolean(),
+          isDefaultOut: z.boolean(),
+        }),
+      )
+      .max(100, 'Máximo 100 presentaciones')
+      .optional(),
   }),
 })
 

@@ -63,16 +63,37 @@ export async function listPresentations(venueId: string, rawMaterialId: string):
   })
 }
 
+/** Una lista de presentaciones, comparable sin importar el orden ni si el número viene de la base o de la petición. */
+type Comparable = {
+  name: string
+  factorToBase: unknown
+  tareWeight?: unknown
+  transferPrice?: unknown
+  isPurchase?: boolean
+  isDefaultOut?: boolean
+}
+const foto = (lista: Comparable[]) => {
+  const numero = (v: unknown) => (v == null ? null : Number(v))
+  return lista
+    .map(p => [p.name.trim(), numero(p.factorToBase), numero(p.tareWeight), numero(p.transferPrice), !!p.isPurchase, !!p.isDefaultOut])
+    .map(p => JSON.stringify(p))
+    .sort()
+    .join()
+}
+
 /**
  * Reemplaza el conjunto completo de presentaciones de un insumo (patrón
  * replace-all, como el editor de horarios de staff): valida TODO antes de
  * borrar, así un input inválido nunca deja al insumo sin configuración.
+ *
+ * `lasQueVio`: las que tenía a la vista quien guarda (el panel). Sin eso (pestaña vieja o MCP) no se compara.
  */
 export async function setPresentations(
   venueId: string,
   rawMaterialId: string,
   presentations: PresentationInput[],
   staffId?: string,
+  lasQueVio?: PresentationInput[],
 ): Promise<RawMaterialPresentation[]> {
   const rawMaterial = await assertRawMaterialInVenue(venueId, rawMaterialId)
 
@@ -119,18 +140,25 @@ export async function setPresentations(
     // Lo que ya tenía cada presentación, por nombre, para conservarlo si la petición no lo trae (ya bajo el candado).
     const antes = await tx.rawMaterialPresentation.findMany({
       where: { rawMaterialId, venueId },
-      select: { name: true, tareWeight: true, transferPrice: true },
+      select: { name: true, factorToBase: true, tareWeight: true, transferPrice: true, isPurchase: true, isDefaultOut: true },
       take: 100,
     })
-    // Con el mismo nombre, lo que no viene se conserva, como el empaque vacío. Un nombre nuevo que no dice su precio mientras desaparece
-    // una que sí lo tenía es un cambio de nombre desde una pestaña abierta antes de que existiera el precio: se perdería sin que nadie lo
-    // vea. Sólo quitar una es a propósito.
-    const conPrecioQueSePierde =
-      presentations.some(p => p.transferPrice === undefined && !antes.some(a => a.name === p.name.trim())) &&
-      antes.find(a => a.transferPrice != null && !presentations.some(p => p.name.trim() === a.name))
-    if (conPrecioQueSePierde)
+    // Se reemplaza el conjunto COMPLETO: guardar sobre una lista que ya cambió borraría en silencio lo que otra persona acaba de poner (un
+    // precio, un empaque, una presentación entera). Si ya está como se pide, es el mismo guardado que se repite tras perder la respuesta.
+    if (lasQueVio && foto(antes) !== foto(lasQueVio) && foto(antes) !== foto(presentations))
       throw new AppError(
-        `«${conPrecioQueSePierde.name}» tiene precio de surtido y se perdería con este cambio. Recarga la página y vuelve a hacerlo.`,
+        'Alguien cambió las presentaciones mientras las editabas. No se guardó nada: revisa cómo quedaron y vuelve a hacer tu cambio.',
+        409,
+        true,
+        'PRESENTATIONS_CHANGED',
+      )
+    // Con el mismo nombre, lo que no viene se conserva, como el empaque vacío. Una pestaña abierta antes de que existiera el precio nunca
+    // lo manda: si ahí se cambia un nombre, el precio se perdería sin que nadie lo vea. Sólo quitar una es a propósito.
+    const seVaConPrecio = antes.find(a => a.transferPrice != null && !presentations.some(p => p.name.trim() === a.name))
+    const nadieDiceSuPrecio = !lasQueVio && presentations.every(p => p.transferPrice === undefined)
+    if (seVaConPrecio && nadieDiceSuPrecio && presentations.some(p => !antes.some(a => a.name === p.name.trim())))
+      throw new AppError(
+        `«${seVaConPrecio.name}» tiene precio de surtido y se perdería con este cambio. Recarga la página y vuelve a hacerlo, o quita primero «${seVaConPrecio.name}» y luego agrega la otra.`,
         409,
       )
     const loGuardado = (p: PresentationInput, campo: 'tareWeight' | 'transferPrice') =>

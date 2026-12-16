@@ -1,5 +1,6 @@
 /** «Precio de surtido» de una presentación por el MCP (CEDIS fase 2, hz:5e629f81:D4): el previo enseña lo que de verdad va a quedar. */
 import { registerInventoryTools } from '../../../src/mcp/tools/inventory'
+import { redactDirectoryResult } from '../../../src/mcp/directory/redact'
 import type { McpScope } from '../../../src/mcp/scope'
 
 const mockListar = jest.fn()
@@ -40,14 +41,29 @@ it('la lectura dice el precio de surtido', async () => {
 })
 
 it.each([
-  ['cambia', { transferPrice: 900 }, '1 caja = 21.96 KILOGRAM (empaque vacío 1.2) (se surte a $900.00)'],
-  ['sin mandarlo se conserva', {}, '1 caja = 21.96 KILOGRAM (empaque vacío 1.2) (se surte a $600.00)'],
-  ['null lo quita', { transferPrice: null }, '1 caja = 21.96 KILOGRAM (empaque vacío 1.2)'],
+  ['cambia', { transferPrice: 900 }, '1 caja se surte a $900.00'],
+  ['sin mandarlo se conserva', {}, '1 caja se surte a $600.00'],
+  ['null lo quita', { transferPrice: null }, 'sin precios'],
 ])('previo: %s, y sin confirmar no guarda', async (_caso, campo, nuevo) => {
   const r = await llamar('set_raw_material_presentations', { presentations: [{ name: 'caja', factorToBase: 21.96, ...campo }] })
   expect(r.requiresConfirmation).toBe(true)
-  expect(r.preview).toEqual({ actual: '1 caja = 21.96 KILOGRAM (empaque vacío 1.2) (se surte a $600.00)', nuevo })
+  const caja = '1 caja = 21.96 KILOGRAM (empaque vacío 1.2)'
+  expect(r.preview).toEqual({ actual: caja, nuevo: caja, precioDeSurtido: { actual: '1 caja se surte a $600.00', nuevo } })
   expect(mockGuardar).not.toHaveBeenCalled()
+})
+
+// Codex r4 #1: el filtro del certificado quitaba la llave, pero el precio viajaba dentro del texto del previo.
+it('el catálogo certificado no enseña el precio de surtido en ninguna parte: ni en la lista, ni en el previo, ni al confirmar', async () => {
+  const presentations = [{ name: 'caja', factorToBase: 21.96, tareWeight: 2 }]
+  for (const [tool, args] of [
+    ['raw_material_presentations', {}],
+    ['set_raw_material_presentations', { presentations }],
+    ['set_raw_material_presentations', { presentations, confirm: true }],
+  ] as const) {
+    const libre = await handlers.get(tool)!({ venueId: 'v1', rawMaterialId: 'rm1', ...args }, {})
+    expect(libre.content[0].text).toMatch(/600/)
+    expect(redactDirectoryResult(libre, tool).content[0].text).not.toMatch(/600|surt/i)
+  }
 })
 
 it('confirmado, manda el precio al mismo servicio que el panel', async () => {

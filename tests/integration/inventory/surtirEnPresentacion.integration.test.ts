@@ -303,8 +303,9 @@ describe.each([false, true])('surtir en presentación (CEDIS fase 2) · lotes co
   it('una presentación que ya no existe en el almacén se dice en llano, con el nombre del insumo', async () => {
     const par = await insumo('Queso', 50, [{ name: 'pieza', factorToBase: 2 }])
     await expect(surtir([{ ...par, presentationName: 'caja', presentationQuantity: 1 }])).rejects.toMatchObject({
-      statusCode: 400,
-      message: '«Queso» ya no tiene la presentación «caja». Vuelve a elegirla.',
+      statusCode: 409,
+      code: 'PRESENTATION_CHANGED',
+      message: '«Queso» ya no tiene la presentación «caja». Elige otra vez en qué se surte.',
     })
   })
 
