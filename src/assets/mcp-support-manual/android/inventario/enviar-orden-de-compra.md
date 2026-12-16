@@ -10,7 +10,7 @@ requiredPermissions:
 featureCode: INVENTORY_TRACKING
 gateKind: FEATURE
 sourceRepo: avoqado-android
-sourceRef: 0270505544c24155d19018a0f62153275eb47e30
+sourceRef: 3411de1eb3fe0b918fbcd79373a97a5f7041c60d
 versionMin: 2.25.81
 keywords:
   - enviar orden de compra
@@ -62,4 +62,5 @@ keywords:
 
 - Enviar la orden y mandar el correo necesitan internet y no quedan en cola.
 - Si sale «Sin conexión. Revisa la orden cuando vuelva la red e inténtalo otra vez.» al tocar *Enviar orden*, cuando regrese la red abre la orden: si sigue en borrador, toca *Enviar orden* otra vez (no se envía dos veces).
+- *Mandar por correo* aparece cuando la orden termina de leerse de internet (con la red lenta tarda unos segundos). Sin internet no sale: cuando regrese la red, sal de la orden y vuelve a abrirla.
 - Si sale «Sin conexión: el correo no se mandó. Toca «Reintentar» cuando vuelva la red.» en la ventana del correo, toca *Reintentar* cuando regrese la red.

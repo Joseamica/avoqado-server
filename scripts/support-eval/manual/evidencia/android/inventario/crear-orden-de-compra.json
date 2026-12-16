@@ -1,7 +1,7 @@
 {
   "pagina": "android/inventario/crear-orden-de-compra",
   "sourceRepo": "avoqado-android",
-  "sourceRef": "0270505544c24155d19018a0f62153275eb47e30",
+  "sourceRef": "3411de1eb3fe0b918fbcd79373a97a5f7041c60d",
   "version": "2.25.79",
   "pasos": [
     {
@@ -79,7 +79,7 @@
     {
       "paso": 6,
       "archivo": "app/src/main/java/com/avoqado/pos/inventory/presentation/InventoryViewModel.kt",
-      "linea": 767,
+      "linea": 773,
       "cita": "_avisoDeExito.value = AvisoDeExito(\"¡Orden creada!\", alta.proveedor.takeIf { it.isNotBlank() })"
     },
     {
@@ -117,17 +117,17 @@
     {
       "afirmacion": "Sin red no queda en cola: «Sin conexión: la orden no se creó» y lo capturado se queda en la hoja",
       "archivo": "app/src/main/java/com/avoqado/pos/inventory/presentation/InventoryViewModel.kt",
-      "linea": 795
+      "linea": 801
     },
     {
       "afirmacion": "Si se cayó a medio camino, «Reintentar» manda la misma orden con su llave",
       "archivo": "app/src/main/java/com/avoqado/pos/inventory/presentation/InventoryViewModel.kt",
-      "linea": 794
+      "linea": 800
     },
     {
       "afirmacion": "«No pudimos confirmar la orden…»: el reintento no la repite",
       "archivo": "app/src/main/java/com/avoqado/pos/inventory/presentation/InventoryViewModel.kt",
-      "linea": 793
+      "linea": 799
     }
   ],
   "rutas": [
@@ -154,7 +154,7 @@
     {
       "ruta": "Sin permiso al reintentar una orden sin confirmar: «No pudimos confirmar tu primer intento…»",
       "archivo": "app/src/main/java/com/avoqado/pos/inventory/presentation/InventoryViewModel.kt",
-      "linea": 791
+      "linea": 797
     }
   ],
   "aparato": {

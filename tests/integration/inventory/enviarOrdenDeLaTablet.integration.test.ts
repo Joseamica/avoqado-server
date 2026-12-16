@@ -246,9 +246,9 @@ describe('«Mandar por correo» la orden de compra (hz:99a60f18:D1, founder «A�
     const n = await negocio()
     const po = await enviada(n)
 
-    const respuestas = await Promise.all([mandar(n, po), mandar(n, po)])
-    respuestas.push(await mandar(n, po))
-    expect(respuestas.map(r => r.estado)).toEqual(['ENVIADO', 'ENVIADO', 'ENVIADO'])
+    const dobleToque = await Promise.all([mandar(n, po), mandar(n, po)])
+    const reintento = await mandar(n, po)
+    expect([...dobleToque, reintento].map(r => r.estado)).toEqual(['ENVIADO', 'ENVIADO', 'ENVIADO'])
 
     const [fila, ...otras] = await envios(po)
     expect(otras).toEqual([])
@@ -262,7 +262,7 @@ describe('«Mandar por correo» la orden de compra (hz:99a60f18:D1, founder «A�
     }
 
     // Ya vio «enviado» (su pantalla trae esa revisión) y lo manda otra vez: otro correo (founder, 11-dic, como Square).
-    expect(await mandar(n, po, { revision: respuestas[2].correoAlProveedor.revision })).toMatchObject({ estado: 'ENVIADO' })
+    expect(await mandar(n, po, { revision: reintento.correoAlProveedor.revision })).toMatchObject({ estado: 'ENVIADO' })
     const dos = await envios(po)
     expect(dos).toHaveLength(2)
     expect(llaves().at(-1)).toBe(llaveDe(dos[1]))

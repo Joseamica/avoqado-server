@@ -1,8 +1,8 @@
 {
   "version": 1,
   "approvedBy": "Claude (regla del founder, 30-nov)",
-  "approvedAt": "2026-12-15T23:49:47.113Z",
-  "approvedHash": "98199522f538029c5add3c1d0f87a7d41139a2dbc89a46ddf3123defd71aeb1e",
+  "approvedAt": "2026-12-16T00:22:57.700Z",
+  "approvedHash": "5f014ffc06a81ed91a9b3eb018bd9e61b8584812ace36734a6e8d3fa8441f621",
   "retired": {
     "android/cobro/caja-cerrada-al-cobrar": "Promete «Abrir caja» al cobrar y la caja «Ninguna», apagadas (VERSION_MINIMA_VARIAS_CAJAS en null). Quitar este renglón al prenderlas (hz:nube0000:nadb8e1e).",
     "dashboard/terminales/elegir-caja-de-un-aparato": "Promete «Abrir caja» al cobrar y la caja «Ninguna», apagadas (VERSION_MINIMA_VARIAS_CAJAS en null). Quitar este renglón al prenderlas (hz:nube0000:nadb8e1e)."
@@ -179,7 +179,7 @@
       "gateKind": "FEATURE"
     },
     "android/inventario/crear-orden-de-compra": {
-      "sha256": "ac413c03cd893fe982aa3138e7919ccca30fa9eb4b41faaa9945f88e1feee3dd",
+      "sha256": "ff0db59cfb5dbf5f6c2f369b28533fbf3909b94f618eb5905469c4648d4d4f63",
       "requiredPermissions": [
         "inventory:read",
         "inventory:create"
@@ -198,7 +198,7 @@
       "gateKind": "FEATURE"
     },
     "android/inventario/enviar-orden-de-compra": {
-      "sha256": "5a9269b64f648894c0afa7a046205fcc8922a282ae0209cdc69beaa9735da2a2",
+      "sha256": "17fc62dbf5e3a463e5d17084c965540290d5bd6fa285e2de8480c6de69329457",
       "requiredPermissions": [
         "inventory:read",
         "inventory:update"
@@ -1784,7 +1784,7 @@
       "gateKind": "FEATURE"
     },
     "windows/inventario/crear-orden-de-compra": {
-      "sha256": "b361c820a90864a4e03a93ac6e81bd585e944718502bd7581557c809ebb308d1",
+      "sha256": "27941ea2b93fa58da6b65e4e2a157367d70f88523bbe706dd7425a6f18584469",
       "requiredPermissions": [
         "inventory:read",
         "inventory:create"
@@ -1803,7 +1803,7 @@
       "gateKind": "FEATURE"
     },
     "windows/inventario/enviar-orden-de-compra": {
-      "sha256": "f05d345f2ca53062810bdf37d6e44d01240a1bc01d8a93b9e80bd6c746ebb0bf",
+      "sha256": "b53f5b26ada2fce1c96e0cda55da2da74edc38088900119df5a176c6bfe9a68a",
       "requiredPermissions": [
         "inventory:read",
         "inventory:update"

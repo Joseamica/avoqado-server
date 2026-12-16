@@ -1,7 +1,7 @@
 {
   "pagina": "android/inventario/enviar-orden-de-compra",
   "sourceRepo": "avoqado-android",
-  "sourceRef": "0270505544c24155d19018a0f62153275eb47e30",
+  "sourceRef": "3411de1eb3fe0b918fbcd79373a97a5f7041c60d",
   "version": "2.25.79",
   "pasos": [
     {
@@ -25,7 +25,7 @@
     {
       "paso": 2,
       "archivo": "app/src/main/java/com/avoqado/pos/inventory/presentation/InventoryViewModel.kt",
-      "linea": 950,
+      "linea": 956,
       "cita": "val ofrecido = version != null && !releida && devuelta != null && ofrecerCorreo(devuelta)"
     },
     {
@@ -49,13 +49,13 @@
     {
       "paso": 3,
       "archivo": "app/src/main/java/com/avoqado/pos/inventory/presentation/InventoryViewModel.kt",
-      "linea": 955,
+      "linea": 961,
       "cita": "\"¡Orden enviada!\","
     },
     {
       "paso": 4,
       "archivo": "app/src/main/java/com/avoqado/pos/inventory/presentation/InventoryViewModel.kt",
-      "linea": 554,
+      "linea": 560,
       "cita": "if (desenlace is DesenlaceDelCorreo.Enviado) _avisoDeExito.value = AvisoDeExito(\"¡Correo enviado!\", desenlace.correo)"
     },
     {
@@ -132,7 +132,7 @@
     {
       "ruta": "«La orden cambió desde que la abriste…»",
       "archivo": "avoqado-server/src/services/dashboard/correoDeLaOrden.service.ts",
-      "linea": 157
+      "linea": 168
     },
     {
       "ruta": "Proveedor sin correo",
@@ -142,7 +142,7 @@
     {
       "ruta": "Correo del proveedor no válido",
       "archivo": "avoqado-server/src/services/dashboard/correoDeLaOrden.service.ts",
-      "linea": 248
+      "linea": 259
     },
     {
       "ruta": "Orden del reorden automático",
@@ -167,7 +167,7 @@
     {
       "ruta": "«El correo del proveedor cambió desde que lo viste…»",
       "archivo": "avoqado-server/src/services/dashboard/correoDeLaOrden.service.ts",
-      "linea": 162
+      "linea": 173
     },
     {
       "ruta": "Ventana con la duda: «El correo no se confirmó»",
@@ -182,7 +182,7 @@
     {
       "ruta": "Cerrar la ventana en duda y tocar «Mandar por correo» con el mismo pedido termina ese envío",
       "archivo": "avoqado-server/src/services/dashboard/envioDelCorreoDeLaOrden.ts",
-      "linea": 56
+      "linea": 59
     },
     {
       "ruta": "La ficha con uno anterior que sí salió: «Ya se le había mandado a…»",
