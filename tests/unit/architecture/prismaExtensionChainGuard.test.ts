@@ -35,23 +35,23 @@ const APPROVED_CHAIN = [
   // hz:ddfcd1d0:D5 (revisado): sólo envuelve la promesa de `query(args)` de una escritura de Order y cambia el error del disparador de
   // ventas apagadas por el 403; no lanza consultas propias, así que una operación de un lote sigue siendo una.
   { name: 'extensionVentasApagadas', module: './ventasApagadas', file: 'utils/ventasApagadas.ts' },
-  { name: 'extensionCancellableTransactions', module: './requestCancellation', file: 'utils/requestCancellation.ts' },
-  // hz:17c2d399:D1 (revisado): SÍ puede lanzar una consulta propia (repetir una lectura que se topó con una conexión muerta), pero sólo si la
-  // operación es suelta: con `__internalParams.transaction` (lote o interactiva) llama a `query(args)` y nada más, así que una operación de un
-  // lote sigue siendo una. La repetida entra por el cliente compartido y pasa por el freno como cualquier otra. Va al final a propósito.
+  // hz:17c2d399:D1 (revisado): repite con el mismo `query(args)` una LECTURA SUELTA que se topó con una conexión muerta, y limpia el juego con
+  // transacciones vacías del cliente base, sin extensiones (el freno no las ve ni las cuenta). Con `__internalParams.transaction` (lote o
+  // interactiva) sólo llama a `query(args)`: una operación de un lote sigue siendo una. Antes de la de transacciones, después de las demás, a propósito.
   { name: 'extensionBaseReiniciada', module: './baseReiniciada', file: 'utils/baseReiniciada.ts' },
+  { name: 'extensionCancellableTransactions', module: './requestCancellation', file: 'utils/requestCancellation.ts' },
 ]
 const APPROVED_NAMES = new Set(APPROVED_CHAIN.map(e => e.name))
 
 /** The runtime dependencies each module of the brake may load. Anything new needs a review. */
 const APPROVED_RUNTIME_DEPENDENCIES: Record<string, string[]> = {
+  'utils/baseReiniciada.ts': ['@prisma/client', '../config/logger', './requestCancellation'],
   'utils/queryResultGuard.ts': ['../config/logger'],
   'utils/requestCancellation.ts': ['@prisma/client', '@/observability/executionContext', './readOnlySql'],
   'utils/readOnlySql.ts': [],
   'utils/aparatoDelPos.ts': ['../observability/executionContext', './requestDeviceUid'],
   'utils/requestDeviceUid.ts': [],
   'utils/ventasApagadas.ts': ['../errors/AppError'],
-  'utils/baseReiniciada.ts': ['node:async_hooks', '@prisma/client', '../config/logger', './requestCancellation'],
   'errors/AppError.ts': [],
   'observability/executionContext.ts': ['node:async_hooks'],
 }
@@ -225,20 +225,13 @@ const read = (relative: string) => fs.readFileSync(path.join(SRC_DIR, relative),
 describe('la cadena de extensiones del cliente de Prisma compartido (freno del MCP, marca del lote)', () => {
   const clientSource = fs.readFileSync(PRISMA_CLIENT, 'utf8')
 
-  it('el cliente compartido es UNA cadena sobre el cliente base: la guardia de resultados, el freno de lecturas, el aparato del POS, el de transacciones y la base reiniciada', () => {
-    const shared: Array<string | undefined> = []
+  it('el cliente compartido es UNA cadena sobre el cliente base: la guardia de resultados, el freno de lecturas, el aparato del POS, las ventas apagadas, la base reiniciada y el de transacciones', () => {
     const chains: Array<{ base: string; args: string[] } | null> = []
     walk(parse(clientSource), node => {
-      if (ts.isVariableDeclaration(node) && ts.isIdentifier(node.name) && node.name.text === 'prisma')
-        shared.push(node.initializer?.getText())
-      // La cadena vive en `crearCliente` (hz:17c2d399:D1): si la base se reinicia, se arma otra igual para lo nuevo.
-      if (ts.isFunctionDeclaration(node) && node.name?.text === 'crearCliente') {
-        walk(node, inner => {
-          if (ts.isReturnStatement(inner) && inner.expression) chains.push(extendsChain(inner.expression))
-        })
+      if (ts.isVariableDeclaration(node) && ts.isIdentifier(node.name) && node.name.text === 'prisma' && node.initializer) {
+        chains.push(extendsChain(node.initializer))
       }
     })
-    expect(shared).toEqual(['clienteQueSeRenueva(crearCliente)'])
     expect(chains).toEqual([{ base: 'prismaBase', args: APPROVED_CHAIN.map(e => e.name) }])
     // …y no hay ningún otro `$extends` en el archivo: un acceso por cada eslabón de esa cadena.
     expect(extendsAccesses(clientSource)).toBe(APPROVED_CHAIN.length)

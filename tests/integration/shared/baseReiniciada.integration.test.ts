@@ -3,7 +3,7 @@
  *
  * Prisma 6 sólo revisa una conexión al prestarla si lleva 15 s sin revisarla: tras un reinicio, todo lo que tomaba una de las muertas fallaba
  * ~14 s con P1017, con la base ya arriba. Aquí se matan las conexiones de ESTE archivo (por su `application_name`), que deja el mismo estado.
- * Lo que se vigila de verdad: que nada se escriba dos veces y que renovar no corte una transacción sana.
+ * Lo que se vigila de verdad: que nada se escriba dos veces y que limpiar no corte una transacción sana.
  */
 import { Client } from 'pg'
 
@@ -13,8 +13,6 @@ const TABLA = '"_PruebaBaseReiniciada"'
 let prisma: typeof import('@/utils/prismaClient').default
 let veces: () => number
 let admin: Client
-let reloj: jest.SpyInstance
-let ahora = 0
 
 const espera = (ms: number) => new Promise(r => setTimeout(r, ms))
 const codigo = (p: PromiseLike<unknown>) =>
@@ -43,16 +41,12 @@ beforeAll(async () => {
   await admin.connect()
   await admin.query(`CREATE TABLE IF NOT EXISTS ${TABLA}(n text NOT NULL)`)
   prisma = (await import('@/utils/prismaClient')).default
-  veces = (await import('@/utils/baseReiniciada')).vecesRenovado
-  const real = Date.now.bind(Date)
-  reloj = jest.spyOn(Date, 'now').mockImplementation(() => real() + ahora)
+  veces = (await import('@/utils/baseReiniciada')).vecesLimpiado
 })
 beforeEach(async () => {
-  ahora += 60_000 // cada prueba empieza lejos de la renovación anterior
   await admin.query(`TRUNCATE ${TABLA}`)
 })
 afterAll(async () => {
-  reloj?.mockRestore()
   await prisma?.$disconnect()
   await admin?.query(`DROP TABLE IF EXISTS ${TABLA}`)
   await admin?.end()
@@ -67,10 +61,10 @@ describe('tras un reinicio de la base', () => {
     for (let i = 0; i < 12; i++) await expect(codigo(prisma.$queryRaw`SELECT 1`)).resolves.toBe('bien')
   })
 
-  it('muchas a la vez: ninguna lectura falla y hay un solo cambio', async () => {
+  it('muchas a la vez: ninguna lectura falla y hay una sola limpieza', async () => {
     const antes = veces()
     await reiniciarLaBase(6)
-    const r = await Promise.all(Array.from({ length: 18 }, () => codigo(prisma.venue.count())))
+    const r = await Promise.all(Array.from({ length: 6 }, () => codigo(prisma.venue.count())))
     expect(new Set(r)).toEqual(new Set(['bien']))
     expect(veces()).toBe(antes + 1)
   })
@@ -120,17 +114,12 @@ describe('tras un reinicio de la base', () => {
   })
 })
 
-describe('renovar no toca lo que va sano', () => {
-  it('una transacción a medias y una consulta larga terminan, y el juego viejo se cierra solo', async () => {
-    await reiniciarLaBase(6)
-    const antes = veces()
+describe('limpiar no toca lo que va sano', () => {
+  it('una transacción a medias y una consulta larga terminan, y un lote preparado antes de la limpieza entra entero', async () => {
     let seguir!: () => void
     const pausa = new Promise<void>(r => (seguir = r))
     let dentro!: () => void
     const yaEmpezo = new Promise<void>(r => (dentro = r))
-    // Se abre una conexión sana en el juego vigente y se deja a medias.
-    await prisma.venue.count()
-    ahora += 60_000
     const cobro = prisma.$transaction(
       async tx => {
         await escribir(tx, 'cobro 1')
@@ -142,22 +131,23 @@ describe('renovar no toca lo que va sano', () => {
     )
     await yaEmpezo
     const larga = codigo(prisma.$queryRaw`SELECT pg_sleep(0.8)::text`)
+    const preparada = escribir(prisma, 'lote 1')
     await espera(50)
-    // Muere sólo una en reposo; otra persona se topa con ella y renueva.
-    await Promise.all(Array.from({ length: 3 }, () => prisma.$queryRaw`SELECT pg_sleep(0.1)::text`))
-    await admin.query(`SELECT pg_terminate_backend(pid) FROM pg_stat_activity WHERE application_name = $1 AND state = 'idle'`, [APLICACION])
-    await espera(50)
-    await Promise.all(Array.from({ length: 4 }, () => prisma.venue.count()))
-    expect(veces()).toBeGreaterThan(antes + 1)
+    const antes = veces()
+    // Mueren sólo las que están en reposo; otra persona se topa con una.
+    await reiniciarLaBase(3)
+    await Promise.all(Array.from({ length: 3 }, () => prisma.venue.count()))
+    expect(veces()).toBe(antes + 1)
+    await expect(prisma.$transaction([preparada, prisma.$queryRawUnsafe('SELECT * FROM no_existe')])).rejects.toThrow()
+    expect(await guardado()).toEqual([])
     seguir()
     await cobro
     await expect(larga).resolves.toBe('bien')
     expect(await guardado()).toEqual(['cobro 1', 'cobro 2'])
-    await espera(1_000)
     expect(await conexiones()).toBeLessThanOrEqual(6)
   })
 
-  it('un error que no es de conexión no renueva nada', async () => {
+  it('un error que no es de conexión no limpia nada', async () => {
     const antes = veces()
     await expect(codigo(prisma.$queryRawUnsafe('SELECT * FROM no_existe'))).resolves.toBe('P2010')
     expect(veces()).toBe(antes)
