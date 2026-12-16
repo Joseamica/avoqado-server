@@ -1,8 +1,8 @@
 {
   "version": 1,
   "approvedBy": "Claude (regla del founder, 30-nov)",
-  "approvedAt": "2026-12-15T23:55:19.590Z",
-  "approvedHash": "bfbfc52f642196372c1121aec69fe8416b2ab0f5395d53a2949d8e5b63efd0bb",
+  "approvedAt": "2026-12-16T00:10:23.801Z",
+  "approvedHash": "390f99b12f0910bb65824a3d8309d81a50f5440bcd9ec7e33661cc28ca207ea0",
   "retired": {
     "android/cobro/caja-cerrada-al-cobrar": "Promete «Abrir caja» al cobrar y la caja «Ninguna», apagadas (VERSION_MINIMA_VARIAS_CAJAS en null). Quitar este renglón al prenderlas (hz:nube0000:nadb8e1e).",
     "dashboard/terminales/elegir-caja-de-un-aparato": "Promete «Abrir caja» al cobrar y la caja «Ninguna», apagadas (VERSION_MINIMA_VARIAS_CAJAS en null). Quitar este renglón al prenderlas (hz:nube0000:nadb8e1e)."
@@ -161,7 +161,7 @@
       ]
     },
     "android/cobro/sucursal-que-no-vende": {
-      "sha256": "2017f04fdf3c9702c0fd6418646619fc6593765c5b4a473825b7d8adb4da3d72",
+      "sha256": "d01bb83b3ec161cac6d14b406f459cd1d8fd81442500dddd341694ba25189a0f",
       "requiredPermissions": []
     },
     "android/impresoras/agregar-y-probar-impresora": {
@@ -235,7 +235,7 @@
       "gateKind": "FEATURE"
     },
     "android/inventario/registrar-merma": {
-      "sha256": "cdcf99aa316fe54f0458fddb22496feb41e3a7271cbddfbdde12bc3635e61906",
+      "sha256": "5e7ac0040430f4a2a22a1f0a5d366ea94b5f175e02ea834b141c9fa9e7249f7d",
       "requiredPermissions": [
         "inventory:log-waste"
       ]
@@ -412,7 +412,7 @@
       "gateKind": "FEATURE"
     },
     "android/recibos/imprimir-y-reimprimir-recibo": {
-      "sha256": "1ce220063a785f31544455a319dd01ea72bff6e364bc53d87f3e61d2e3c15ed8",
+      "sha256": "c3de21c65e8653e572fbfa142c8e4ae99fde9fca1f6e19ef28f7ce12c3e02685",
       "requiredPermissions": []
     },
     "android/reembolsos/hacer-cambio": {
@@ -1753,7 +1753,7 @@
       ]
     },
     "windows/cobro/sucursal-que-no-vende": {
-      "sha256": "4bcdd31d75eb0522b0a5a90561a9435533f1a5467abe5f17ddae6f4e4dace50b",
+      "sha256": "aff7a4ff3afe9ab7c3f52fb47da5605d9f361564c9f633500d9cac126420d09d",
       "requiredPermissions": []
     },
     "windows/impresoras/agregar-y-probar-impresora": {
@@ -1827,7 +1827,7 @@
       "gateKind": "FEATURE"
     },
     "windows/inventario/registrar-merma": {
-      "sha256": "215c105b904585a2d6fde1ff456005a4cf80b13047fa50db7f084befbcfab7ce",
+      "sha256": "be84941db119fea2a58b61ac4470222182993ec70427d22f42337128e3289789",
       "requiredPermissions": [
         "inventory:log-waste"
       ]
@@ -1996,7 +1996,7 @@
       "gateKind": "FEATURE"
     },
     "windows/recibos/imprimir-y-reimprimir-recibo": {
-      "sha256": "208113574c43f1e6e363e851c97894aa69eea97daa916449d541c69a046449a1",
+      "sha256": "393e928da6b153f11817dee4ebd4d61f3e1aed165d041eb9c1407276e43d2786",
       "requiredPermissions": []
     },
     "windows/reembolsos/hacer-cambio": {

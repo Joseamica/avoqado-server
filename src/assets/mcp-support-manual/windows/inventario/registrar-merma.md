@@ -24,7 +24,7 @@ Hace falta el permiso de registrar merma; sin él, *Registrar merma* sale apagad
 
 ## Pasos
 
-1. En *Más*, toca *Registrar merma* (también está en *Inventario*).
+1. En *Más*, toca *Registrar merma* (si tu puesto tiene «Inventario», también está en *Inventario*).
 2. Busca el artículo en «Busca por nombre o SKU» y tócalo.
 3. Escribe la *Cantidad*.
 4. Elige el *Motivo*; con *Otro* hay que escribir qué pasó en la nota.

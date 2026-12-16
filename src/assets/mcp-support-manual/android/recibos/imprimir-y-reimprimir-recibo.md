@@ -28,7 +28,7 @@ keywords:
 ## Pasos
 
 1. Al terminar un cobro, toca *Imprimir ticket* (en versiones anteriores, *Imprimir recibo*).
-2. Para una venta anterior, en *Ventas* toca la venta.
+2. Para una venta anterior, si tu puesto tiene «Ventas», en *Ventas* toca la venta (si no, desde *Cuentas*, paso 4).
 3. Toca el botón de tres puntos (*Más opciones*) y luego *Imprimir*.
 4. Desde la 2.25.68 también puedes, en *Más*, tocar *Cuentas*, abrir la cuenta ya cobrada y tocar *Imprimir ticket*.
 5. Si se pagó en partes, desde la 2.25.81 toca *Imprimir ticket de la venta*: sale uno solo con los productos y todas las formas de pago.

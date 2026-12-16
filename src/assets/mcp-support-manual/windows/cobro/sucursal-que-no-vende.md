@@ -30,7 +30,7 @@ Esto pasa cuando el dueño marcó la sucursal como almacén, o le apagó las ven
 ## Pasos
 
 1. En *Cobrar* (y en *Mesas*, si la usas) sale en gris «Esta sucursal es un almacén: aquí no se vende.» o «Esta sucursal tiene las ventas apagadas: aquí no se vende.».
-2. Para contar, registrar merma o recibir mercancía, entra a *Inventario*: ahí todo funciona como siempre.
+2. Si tu puesto tiene «Inventario», para contar, registrar merma o recibir mercancía entra a *Inventario*: ahí todo funciona como siempre.
 3. Si esa sucursal sí debe vender, pídele al dueño que lo revise en el panel; cuando lo cambie, entra otra vez a la sucursal en el POS.
 
 ## Problemas frecuentes

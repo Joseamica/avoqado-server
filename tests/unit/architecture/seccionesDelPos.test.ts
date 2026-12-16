@@ -91,29 +91,41 @@ describe('casillas de secciones del POS (4c)', () => {
   })
 
   /**
-   * Codex 4c r4 #5: una guía del bot cuyo PASO lleva a Ventas, Inventario o Caja del POS (ANDROID y WINDOWS) pide la casilla de esa
-   * sección; si no, a quien se la quitaron le da pasos a una pantalla que ya no le sale, sin el aviso «pide acceso».
+   * Codex 4c r4 #5 y r5 #3: una guía del bot cuyo PASO lleva a Ventas, Inventario o Caja del POS (ANDROID y WINDOWS) pide la casilla
+   * de esa sección, o el paso dice «si tu puesto tiene «<sección>»»; si no, a quien se la quitaron le da pasos a una pantalla que ya
+   * no le sale. Cuenta cualquier paso que nombre la pantalla, no sólo el que empieza con ella. «En el panel» es el DASHBOARD: no cuenta.
    */
   describe('guías del bot que llevan a una sección', () => {
     const MANUAL = join(__dirname, '../../../src/assets/mcp-support-manual')
-    const PASO: Record<string, RegExp> = {
-      'payments:pos-section': /^\d+\.\s+En \*Ventas\*/m,
-      'inventory:pos-section': /^\d+\.\s+En \*Inventario\*/m,
-      'cash-drawer:pos-section': /^\d+\.\s+(En \*Caja\*|.*\*Más\*.*toca \*Caja\*)/m,
+    const SECCION: Record<string, string> = {
+      'payments:pos-section': 'Ventas',
+      'inventory:pos-section': 'Inventario',
+      'cash-drawer:pos-section': 'Caja',
     }
     const guias = ['android', 'windows'].flatMap(app =>
       (readdirSync(join(MANUAL, app), { recursive: true }) as string[]).filter(f => f.endsWith('.md')).map(f => join(MANUAL, app, f)),
     )
+    const pasosSinAviso = (texto: string, seccion: string) =>
+      texto
+        .split('\n')
+        .filter(l => /^\s*\d+\.\s/.test(l) && l.includes(`*${seccion}*`))
+        .filter(l => !l.toLowerCase().includes(`si tu puesto tiene «${seccion.toLowerCase()}»`) && !l.includes('en el panel'))
 
     it('hay guías que revisar', () => expect(guias.length).toBeGreaterThan(50))
 
-    it.each(Object.keys(PASO))('%s: toda guía con un paso hacia la sección la pide', casilla => {
+    it.each(Object.keys(SECCION))('%s: toda guía con un paso hacia la sección la pide o avisa en el paso', casilla => {
       const sinCasilla = guias.filter(g => {
         const texto = readFileSync(g, 'utf8')
         const cabecera = texto.slice(0, texto.indexOf('\n---', 4))
-        return PASO[casilla].test(texto) && !cabecera.includes(`- ${casilla}`)
+        return pasosSinAviso(texto, SECCION[casilla]).length > 0 && !cabecera.includes(`- ${casilla}`)
       })
       expect(sinCasilla.map(g => g.slice(MANUAL.length + 1))).toEqual([])
+    })
+
+    it('regresión: la prueba ve un paso que nombra la pantalla a media línea (Codex r5 #3)', () => {
+      expect(pasosSinAviso('2. Para contar, entra a *Inventario*: ahí todo funciona.', 'Inventario')).toHaveLength(1)
+      expect(pasosSinAviso('2. Si tu puesto tiene «Inventario», entra a *Inventario*.', 'Inventario')).toHaveLength(0)
+      expect(pasosSinAviso('4. Avísale a un gerente: lo resuelve en el panel, en *Ventas*.', 'Ventas')).toHaveLength(0)
     })
   })
 
