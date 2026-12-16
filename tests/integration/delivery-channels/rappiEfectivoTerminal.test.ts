@@ -115,23 +115,31 @@ describe('Rappi 2b: la terminal registra dinero ya autorizado sobre un pedido de
     )
 
   const bitacora = (orderId: string, action: string) => prisma.activityLog.count({ where: { entityId: orderId, action } })
-  const esperar = () => new Promise(r => setTimeout(r, 300))
+  // El aviso se escribe «al aire» (`avisarDineroDeRappi` no se espera). 300 ms fijos no alcanzaban con el CI cargado (11-dic,
+  // hz:a001a134:D2): se espera a que aparezca, con tope; si nunca aparece, la aserción de abajo sigue fallando.
+  const bitacoraCuando = async (orderId: string, action: string) => {
+    const hasta = Date.now() + 10_000
+    let n = await bitacora(orderId, action)
+    while (n === 0 && Date.now() < hasta) {
+      await new Promise(r => setTimeout(r, 50))
+      n = await bitacora(orderId, action)
+    }
+    return n
+  }
 
   it('Rappi canceló: la terminal registra el dinero, el pedido SIGUE cancelado y queda el aviso', async () => {
     const { orderId, folio } = await pedido()
     await cancelDeliveryOrder(folio, DeliveryProvider.RAPPI, 'qa')
     await registrar(orderId, 20500).catch(() => undefined)
-    await esperar()
     expect(await prisma.payment.count({ where: { orderId, status: 'COMPLETED' } })).toBe(1)
     expect((await prisma.order.findUniqueOrThrow({ where: { id: orderId } })).status).toBe('CANCELLED')
-    expect(await bitacora(orderId, 'RAPPI_CASH_ON_CANCELLED_ORDER')).toBe(1)
+    expect(await bitacoraCuando(orderId, 'RAPPI_CASH_ON_CANCELLED_ORDER')).toBe(1)
   })
 
   it('pedido vivo: la terminal registra como siempre y avisa conciliar la tarifa de Rappi', async () => {
     const { orderId } = await pedido()
     await registrar(orderId, 20500).catch(() => undefined)
-    await esperar()
     expect(await prisma.payment.count({ where: { orderId, status: 'COMPLETED' } })).toBe(1)
-    expect(await bitacora(orderId, 'RAPPI_CASH_ORDER_OTHER_MEDIUM')).toBe(1)
+    expect(await bitacoraCuando(orderId, 'RAPPI_CASH_ORDER_OTHER_MEDIUM')).toBe(1)
   })
 })

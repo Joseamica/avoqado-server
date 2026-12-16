@@ -53,13 +53,16 @@ async function observeWait(key: number) {
       )[0]?.pid,
   )
 }
+// `pg_stat_activity` es una foto que Postgres toma al primer acceso; `pg_blocking_pids` se calcula en vivo. Sin pedir que la
+// misma foto ya diga «esperando un candado», la fila puede traer el bloqueo nuevo con el texto de la consulta ANTERIOR
+// (corrida 48367512306, 9-dic, hz:a001a134:D2). Con `wait_event_type='Lock'` el texto es el de la consulta que espera.
 async function observeBlockedBy(pid: number) {
   return eventually(
     async () =>
       (
         await observer.$queryRaw<
           Array<{ pid: number; blockers: number[]; query: string }>
-        >`SELECT pid,pg_blocking_pids(pid) blockers,query FROM pg_stat_activity WHERE ${pid}::int=ANY(pg_blocking_pids(pid))`
+        >`SELECT pid,pg_blocking_pids(pid) blockers,query FROM pg_stat_activity WHERE wait_event_type='Lock' AND ${pid}::int=ANY(pg_blocking_pids(pid))`
       )[0],
   )
 }
