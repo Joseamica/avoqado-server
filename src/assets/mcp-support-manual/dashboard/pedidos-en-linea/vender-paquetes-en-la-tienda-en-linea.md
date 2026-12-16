@@ -10,6 +10,7 @@ featureCode: ONLINE_ORDERING
 gateKind: FEATURE
 sourceRepo: avoqado-web-dashboard
 sourceRef: 5622b2792008559c4ce89fb9d78842dbc432a337
+browserTested: 2026-12-15
 keywords:
   - vender paquetes en la tienda en línea
   - mi paquete no sale en la tienda

@@ -135,10 +135,17 @@
     "filasCreadas": []
   },
   "navegador": {
-    "estado": "NO PROBADO EN NAVEGADOR",
-    "fotos": [],
+    "estado": "PROBADO",
+    "herramienta": "playwright",
+    "servidor": "http://localhost:3043, SERVIDOR 74eac715f (base av-db-25-d18-qa); DASHBOARD 2cf15ed2",
+    "fecha": "2026-12-15",
+    "fotos": [
+      "docs/audit/2026-12-12-tienda-hibrida-fase-b/ensayo-navegador/f7-01-por-fuera-numero.png",
+      "docs/audit/2026-12-12-tienda-hibrida-fase-b/ensayo-navegador/f7-04-registrada.png",
+      "docs/audit/2026-12-12-tienda-hibrida-fase-b/ensayo-navegador/f7-06-mismo-comprobante.png"
+    ],
     "filasCreadas": [],
-    "nota": "Pendiente: /full-testingv2 del panel de la rama feat/d18-paquete-en-el-folio. Al probarse, se agrega browserTested a la página y su evidencia, y se vuelve a firmar la lista."
+    "nota": "🔴 Con código ANTERIOR al de esta página: ensayo en navegador del 15-dic-2026 (docs/audit/2026-12-12-tienda-hibrida-fase-b/ensayo-navegador/report.md, flujos 7 y 8). $1,000 del paquete + $40 de «Lo demás» + $50 de propina: dos asientos y el paquete retirado; el mismo comprobante escrito de otra forma contesta «Esta devolución ya se registró · … · …»; con dos respuestas perdidas sale «No supimos si se guardó…» y otro clic deja una sola captura. Desde entonces la hoja cambió en importes y destinos de «Devolver paquete» (PackRefundSheet.tsx); los textos de «Ya se devolvió por fuera» no. El /full-testingv2 del mismo día, con el código de esta página, sólo enseña el botón: no repitió este flujo. No consta: el comprobante sin número ni «¿De qué cobro con tarjeta?»."
   },
   "codex": {
     "lote": 18,

@@ -1,8 +1,8 @@
 {
   "version": 1,
   "approvedBy": "Claude (regla del founder, 30-nov)",
-  "approvedAt": "2026-12-16T04:35:30.219Z",
-  "approvedHash": "62c4b346391dc73cf7907cc0e703ffef9942876e4d6077272f8ba6847a97278f",
+  "approvedAt": "2026-12-16T05:14:46.693Z",
+  "approvedHash": "b20e06f8c14fd1dc16c6eaa79a78ec9730663830540e55f1bc898b923d4e2ecc",
   "retired": {
     "android/cobro/caja-cerrada-al-cobrar": "Promete «Abrir caja» al cobrar y la caja «Ninguna», apagadas (VERSION_MINIMA_VARIAS_CAJAS en null). Quitar este renglón al prenderlas (hz:nube0000:nadb8e1e).",
     "dashboard/terminales/elegir-caja-de-un-aparato": "Promete «Abrir caja» al cobrar y la caja «Ninguna», apagadas (VERSION_MINIMA_VARIAS_CAJAS en null). Quitar este renglón al prenderlas (hz:nube0000:nadb8e1e)."
@@ -1055,7 +1055,7 @@
       "gateKind": "FEATURE"
     },
     "dashboard/pedidos-en-linea/vender-paquetes-en-la-tienda-en-linea": {
-      "sha256": "e9ae95d19fa3439437e96baeb6983efc88ba9f88d3692df398dd8c5bf30bd539",
+      "sha256": "1409df6f83100567dc55c46dde15908e2d5afcbcf261a50a3245ae026376341d",
       "requiredPermissions": [
         "creditPacks:update"
       ],
@@ -1095,10 +1095,33 @@
       "featureCode": "PROMOTIONS",
       "gateKind": "FEATURE"
     },
+    "dashboard/reembolsos/devolver-paquete-comprado-en-la-tienda": {
+      "sha256": "f4b5baa5b2cd4aa00081420892a024c05e76966400794ea6e411ee2f50d4c632",
+      "requiredPermissions": [
+        "payments:refund",
+        "creditPacks:delete",
+        "orders:read"
+      ]
+    },
     "dashboard/reembolsos/reembolsar-un-pago": {
       "sha256": "d9f8318a7c44afed0fa76e4497655b151b7843fa02133ba00205495f68402c83",
       "requiredPermissions": [
         "payments:refund"
+      ]
+    },
+    "dashboard/reembolsos/registrar-devolucion-de-paquete-hecha-por-fuera": {
+      "sha256": "01a7309b653cd1ca797b082325bf5bb1ba2a06333e565a9c99992369d14d1f93",
+      "requiredPermissions": [
+        "payments:refund",
+        "creditPacks:delete",
+        "orders:read"
+      ]
+    },
+    "dashboard/reembolsos/retirar-paquete-devuelto-en-la-terminal": {
+      "sha256": "6dc0c86cefb1ac27c520b4b5299201f206ceed2bd8c8fdd33d9b5142fa1e6336",
+      "requiredPermissions": [
+        "creditPacks:delete",
+        "orders:read"
       ]
     },
     "dashboard/reportes/comparar-con-otro-periodo": {

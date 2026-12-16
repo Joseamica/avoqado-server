@@ -133,10 +133,22 @@
     "filasCreadas": []
   },
   "navegador": {
-    "estado": "NO PROBADO EN NAVEGADOR",
-    "fotos": [],
+    "estado": "PROBADO",
+    "herramienta": "playwright",
+    "servidor": "http://localhost, SERVIDOR 8b6753285 (base av-db-25-d18-qa); DASHBOARD 5622b279; WIDGET 9a94eb1",
+    "fecha": "2026-12-15",
+    "fotos": [
+      "docs/audit/2026-12-12-tienda-hibrida-fase-b/full-testing/capturas/ft4-caso.png",
+      "docs/audit/2026-12-12-tienda-hibrida-fase-b/full-testing/capturas/ft4-absorbe-confirma.png",
+      "docs/audit/2026-12-12-tienda-hibrida-fase-b/full-testing/capturas/ft4-caso-cambiado.png",
+      "docs/audit/2026-12-12-tienda-hibrida-fase-b/full-testing/capturas/ft6-absorbe-esperando.png",
+      "docs/audit/2026-12-12-tienda-hibrida-fase-b/full-testing/capturas/ft6-absorbe-final.png",
+      "docs/audit/2026-12-12-tienda-hibrida-fase-b/full-testing/capturas/ft6-retirar-esperando.png",
+      "docs/audit/2026-12-12-tienda-hibrida-fase-b/full-testing/capturas/ft6-retirar-final.png",
+      "docs/audit/2026-12-12-tienda-hibrida-fase-b/full-testing/capturas/ft7-compras.png"
+    ],
     "filasCreadas": [],
-    "nota": "Pendiente: /full-testingv2 del panel de la rama feat/d18-paquete-en-el-folio. Al probarse, se agrega browserTested a la página y su evidencia, y se vuelve a firmar la lista."
+    "nota": "/full-testingv2 del 15-dic-2026 (docs/audit/2026-12-12-tienda-hibrida-fase-b/full-testing/report.md). Pasos 2 a 5 en el panel: con la venta abierta, el caso «Paquete sin respaldo · folio …» salió solo a los 15 s; «Retirar el paquete» confirma «Se retiran las 5 clases de «…» y no se devuelve dinero» y salió «Se retiró el paquete» (un POST); «El negocio absorbe $…» confirma «El paquete se queda con sus 5 clases», un POST con doble toque, y el caso se cerró; si el caso cambia con la confirmación abierta, ésta se cierra. 🔴 El paso 1 (devolver en la terminal con la tarjeta) NO se probó en un aparato: el banco de pruebas lo rechaza siempre; su registro se mandó al SERVIDOR con la misma petición de la terminal. Sólo en el ensayo en navegador del mismo día con código anterior (SERVIDOR 74eac715f, DASHBOARD 2cf15ed2, WIDGET 57970b8): el aviso con «Entendido» e «Ir al paquete», y dos paquetes en un folio."
   },
   "codex": {
     "lote": 18,

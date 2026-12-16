@@ -194,10 +194,19 @@
     "filasCreadas": []
   },
   "navegador": {
-    "estado": "NO PROBADO EN NAVEGADOR",
-    "fotos": [],
+    "estado": "PROBADO",
+    "herramienta": "playwright",
+    "servidor": "http://localhost, SERVIDOR 8b6753285 (base av-db-25-d18-qa); DASHBOARD 5622b279; WIDGET 9a94eb1",
+    "fecha": "2026-12-15",
+    "fotos": [
+      "docs/audit/2026-12-12-tienda-hibrida-fase-b/full-testing/capturas/ft10-carta.png",
+      "docs/audit/2026-12-12-tienda-hibrida-fase-b/full-testing/capturas/ft1-tras-agregar.png",
+      "docs/audit/2026-12-12-tienda-hibrida-fase-b/full-testing/capturas/ft2-tras-cobro-1.png",
+      "docs/audit/2026-12-12-tienda-hibrida-fase-b/full-testing/capturas/ft2-tras-cobro-2.png",
+      "docs/audit/2026-12-12-tienda-hibrida-fase-b/full-testing/capturas/ft2-mi-cuenta.png"
+    ],
     "filasCreadas": [],
-    "nota": "Pendiente: /full-testingv2 del panel de la rama feat/d18-paquete-en-el-folio. Al probarse, se agrega browserTested a la página y su evidencia, y se vuelve a firmar la lista."
+    "nota": "/full-testingv2 del 15-dic-2026 (docs/audit/2026-12-12-tienda-hibrida-fase-b/full-testing/report.md). Paso 5 y lo que ve la clienta, en la tienda: la carta trae «Paquetes»; sin entrar, agregar un paquete pide entrar; un folio pagado en dos cobros con la tienda abierta dijo solo «Se agregaron tus sesiones a «Mi cuenta».» y sus clases salen ahí. Paso 6 en aparatos del laboratorio, en efectivo: «Pedidos por pagar» en la N86 (TPV 2.24.1) y «Pedidos en línea» en la D3 (ANDROID 2.25.80); con tarjeta sin contacto, en la PAX. Pasos 1 y 2 sólo en el ensayo en navegador del mismo día con código anterior (SERVIDOR 74eac715f, DASHBOARD 2cf15ed2, WIDGET 57970b8): elegir «No, entran solos», encender la tienda y editar o apagar un paquete. 🔴 Los pasos 3 (mismo IVA) y 4 («Acepta paquetes de créditos» y «Disponible») NO se recorrieron en el navegador: salen del código y de sus pruebas."
   },
   "codex": {
     "lote": 18,

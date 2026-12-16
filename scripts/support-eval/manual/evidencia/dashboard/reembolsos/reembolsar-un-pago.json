@@ -458,7 +458,9 @@
       "docs/audit/2026-11-11-soporte-whatsapp-ampliar/manual/lote-3/fotos/reembolsar-un-pago/8.png",
       "docs/audit/2026-11-11-soporte-whatsapp-ampliar/manual/lote-3/fotos/reembolsar-un-pago/9.png",
       "docs/audit/2026-11-11-soporte-whatsapp-ampliar/manual/lote-3/fotos/reembolsar-un-pago/10.png",
-      "docs/audit/2026-11-11-soporte-whatsapp-ampliar/manual/lote-3/fotos/reembolsar-un-pago/11.png"
+      "docs/audit/2026-11-11-soporte-whatsapp-ampliar/manual/lote-3/fotos/reembolsar-un-pago/11.png",
+      "docs/audit/2026-12-12-tienda-hibrida-fase-b/full-testing/capturas/ft4-importe-con-propina.png",
+      "docs/audit/2026-12-12-tienda-hibrida-fase-b/full-testing/capturas/ft8-sin-ver-pedidos.png"
     ],
     "filasCreadas": [
       "Payment cmwe4ce6t01b5wald4biqoe5a — REFUND −$273.00 en efectivo del pago cmuyd9sku003ac97ageie0n84 (1 Alitas Buffalo + 1 de 3 Aros de Cebolla, sin propina, sin reabastecer)",
@@ -468,7 +470,7 @@
       "ActivityLog cmwe4cf7d01b7waldqyvl5vou — PAYMENT_WITHOUT_SHIFT",
       "ActivityLog cmwe4cjfk01bfwald8m513hla — REFUND_CREATED"
     ],
-    "nota": "Avoqado Full, OWNER del seed, pago en efectivo (el reembolso del panel no llama a ningún procesador). El detalle se abrió por su dirección /payments/:paymentId, la misma pantalla de Transacciones. Por importe sólo se comprobó el tope («El importe excede el máximo reembolsable», *Reembolsar* apagado), sin reembolsar. Un solo POST (201)."
+    "nota": "Avoqado Full, OWNER del seed, pago en efectivo (el reembolso del panel no llama a ningún procesador). El detalle se abrió por su dirección /payments/:paymentId, la misma pantalla de Transacciones. Por importe sólo se comprobó el tope («El importe excede el máximo reembolsable», *Reembolsar* apagado), sin reembolsar. Un solo POST (201). 15-dic-2026, sólo el párrafo de la venta con paquete (hz:433063d4:D18, docs/audit/2026-12-12-tienda-hibrida-fase-b/full-testing/report.md, http://localhost, SERVIDOR 8b6753285 (base av-db-25-d18-qa); DASHBOARD 5622b279; WIDGET 9a94eb1): en *Reembolsos por importe* sale «Lo del paquete se devuelve en la venta, con «Devolver paquete»» con *Ir a la venta* y «$185.00 como máximo» ($85 del otro producto + $100 de propina); un gerente sin «Ver pedidos» ve el aviso sin la liga. Ahí no se reembolsó: la fecha de prueba de la página sigue siendo la de sus pasos."
   },
   "codex": {
     "lote": 3,

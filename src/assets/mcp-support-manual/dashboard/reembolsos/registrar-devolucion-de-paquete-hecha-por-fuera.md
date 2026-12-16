@@ -11,6 +11,7 @@ requiredPermissions:
 money: true
 sourceRepo: avoqado-web-dashboard
 sourceRef: 5622b2792008559c4ce89fb9d78842dbc432a337
+browserTested: 2026-12-15
 keywords:
   - ya se devolvió por fuera
   - devolución por fuera de avoqado

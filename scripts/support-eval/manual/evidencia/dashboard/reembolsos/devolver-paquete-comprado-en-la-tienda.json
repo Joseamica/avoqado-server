@@ -188,10 +188,22 @@
     "filasCreadas": []
   },
   "navegador": {
-    "estado": "NO PROBADO EN NAVEGADOR",
-    "fotos": [],
+    "estado": "PROBADO",
+    "herramienta": "playwright",
+    "servidor": "http://localhost, SERVIDOR 8b6753285 (base av-db-25-d18-qa); DASHBOARD 5622b279; WIDGET 9a94eb1",
+    "fecha": "2026-12-15",
+    "fotos": [
+      "docs/audit/2026-12-12-tienda-hibrida-fase-b/full-testing/capturas/ft3-a-hoja.png",
+      "docs/audit/2026-12-12-tienda-hibrida-fase-b/full-testing/capturas/ft3-a-esperando.png",
+      "docs/audit/2026-12-12-tienda-hibrida-fase-b/full-testing/capturas/ft3-a-final.png",
+      "docs/audit/2026-12-12-tienda-hibrida-fase-b/full-testing/capturas/ft3-b-hoja.png",
+      "docs/audit/2026-12-12-tienda-hibrida-fase-b/full-testing/capturas/ft3-b-final.png",
+      "docs/audit/2026-12-12-tienda-hibrida-fase-b/full-testing/capturas/ft7-tarjeta-sin-destino.png",
+      "docs/audit/2026-12-12-tienda-hibrida-fase-b/full-testing/capturas/ft7-tarjeta-saldo.png",
+      "docs/audit/2026-12-12-tienda-hibrida-fase-b/full-testing/capturas/ft7-compras.png"
+    ],
     "filasCreadas": [],
-    "nota": "Pendiente: /full-testingv2 del panel de la rama feat/d18-paquete-en-el-folio. Al probarse, se agrega browserTested a la página y su evidencia, y se vuelve a firmar la lista."
+    "nota": "/full-testingv2 del 15-dic-2026 (docs/audit/2026-12-12-tienda-hibrida-fase-b/full-testing/report.md). Pasos 1 a 5 como dueño, con la venta abierta por su dirección /orders/:id (la ficha de Historial de ventas): la hoja dice «Ya usó 0 de 5 clases», los dos cobros con lo que les queda, los destinos y el sugerido; «Devolver $850.00 y retirar 5 clases», con doble toque y la respuesta 3 s tarde, hizo un POST y una devolución, y salió «Se devolvió el paquete». «Devolver más» con 3 s por respuesta: «sugerido: $850.00, lo que falta», un POST. Pagado sólo con tarjeta de la terminal: sin destino elegido el botón está apagado; con «Saldo a favor» dice «Devolver $1,700.00 a saldo a favor y retirar 5 clases» (se miró y se canceló). En Compras: «Devuelto por … : $1,700.00, 5 clases». Sólo en el ensayo en navegador del mismo día con código anterior (SERVIDOR 74eac715f, DASHBOARD 2cf15ed2, WIDGET 57970b8): clases ya usadas, devolver de verdad a saldo a favor, el gerente, el cajero sin permiso y la salida de la caja. No consta en ninguno: «Efectivo de la caja» como destino ni la mayoría de los avisos de «Problemas frecuentes»."
   },
   "codex": {
     "lote": 18,
