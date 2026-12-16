@@ -243,3 +243,22 @@ it('anyPermissions: avisa sólo si no tiene ninguno de los permisos', () => {
   // Junto con requiredPermissions, se piden las dos cosas.
   expect(supportWarnings({ ...guia, requiredPermissions: ['venues:read'] }, access(['venues:manage']))).toContain('pide acceso')
 })
+
+// Permisos 4c (Codex r7): si lo que falta es la casilla de una sección del POS, el aviso dice CUÁL pedir; una guía que manda a
+// «Ventas» a quien no la ve no sirve de nada con un «pide acceso» genérico.
+it('cuando falta la casilla de una sección del POS, el aviso la nombra', () => {
+  const access = (permissions: string[]): HelpAccess => ({ permissions, features: {}, activations: {}, fingerprint: 'x', role: 'CASHIER' })
+  const reembolso = { requiredPermissions: ['payments:pos-section', 'payments:refund'] }
+  expect(supportWarnings(reembolso, access(['payments:refund']))).toBe(
+    'Para realizarlo, pide a tu administrador la casilla «Entrar a «Ventas» en el punto de venta».',
+  )
+  expect(supportWarnings({ requiredPermissions: ['inventory:pos-section'] }, access([]))).toContain(
+    '«Entrar a «Inventario» en el punto de venta»',
+  )
+  expect(supportWarnings({ requiredPermissions: ['cash-drawer:pos-section'] }, access([]))).toContain(
+    '«Usar «Caja» y «Cierre del día» en el punto de venta»',
+  )
+  // Si falta otra cosa, el aviso sigue siendo el de siempre.
+  expect(supportWarnings(reembolso, access(['payments:pos-section']))).toBe('Para realizarlo, pide acceso a tu administrador.')
+  expect(supportWarnings(reembolso, access(['payments:pos-section', 'payments:refund']))).toBe('')
+})

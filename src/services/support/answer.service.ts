@@ -105,6 +105,13 @@ export async function selectSections(client: OpenAI, input: SelectionInput, pric
   }
 }
 /** Advertencias de permisos, plan y activación de una guía; las comparten la guía literal y la respuesta redactada. */
+/** El nombre con que el editor de «Roles y permisos» enseña cada casilla de sección del POS (4c). */
+const CASILLA_DE_SECCION: Record<string, string> = {
+  'payments:pos-section': '«Entrar a «Ventas» en el punto de venta»',
+  'inventory:pos-section': '«Entrar a «Inventario» en el punto de venta»',
+  'cash-drawer:pos-section': '«Usar «Caja» y «Cierre del día» en el punto de venta»',
+}
+
 export function supportWarnings(
   s: Pick<VerifiedSection, 'requiredPermissions' | 'anyPermissions' | 'featureCode' | 'activationKey'>,
   access: HelpAccess | null,
@@ -114,8 +121,14 @@ export function supportWarnings(
   const tiene = (p: string) => permissionListGrants(access.permissions, p)
   // hz:a3cf9914:D31 (Codex r15 #5): requiredPermissions, todos; anyPermissions, al menos uno.
   const faltaPermiso = s.requiredPermissions.some(p => !tiene(p)) || (!!s.anyPermissions?.length && !s.anyPermissions.some(tiene))
+  // Permisos 4c (Codex r7): si falta la casilla que abre una sección del POS, se dice cuál; la guía manda a esa pantalla.
+  const seccion = s.requiredPermissions.filter(p => !tiene(p) && CASILLA_DE_SECCION[p]).map(p => CASILLA_DE_SECCION[p])
   return [
-    faltaPermiso ? 'Para realizarlo, pide acceso a tu administrador.' : '',
+    faltaPermiso
+      ? seccion.length
+        ? `Para realizarlo, pide a tu administrador la casilla ${seccion.join(' y ')}.`
+        : 'Para realizarlo, pide acceso a tu administrador.'
+      : '',
     s.featureCode && !access.features[s.featureCode]?.included ? 'Esta función no está incluida en tu plan; consúltalo en el panel.' : '',
     s.activationKey && !access.activations[s.activationKey] ? 'Esta función está apagada; revísala con tu administrador en el panel.' : '',
   ]

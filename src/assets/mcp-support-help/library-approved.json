@@ -1,8 +1,8 @@
 {
   "version": 1,
   "approvedBy": "Claude (regla del founder, 30-nov)",
-  "approvedAt": "2026-12-16T00:22:10.767Z",
-  "approvedHash": "0f20d6a50f49b52930288d1f24c686bdf23ab463b7d7f8763fc89bfa701cf469",
+  "approvedAt": "2026-12-16T00:39:54.833Z",
+  "approvedHash": "cf0fda789a7500ddfffd4ad676123ce5d4359189944df1d3e12362b2765a7477",
   "retired": {
     "android/cobro/caja-cerrada-al-cobrar": "Promete «Abrir caja» al cobrar y la caja «Ninguna», apagadas (VERSION_MINIMA_VARIAS_CAJAS en null). Quitar este renglón al prenderlas (hz:nube0000:nadb8e1e).",
     "dashboard/terminales/elegir-caja-de-un-aparato": "Promete «Abrir caja» al cobrar y la caja «Ninguna», apagadas (VERSION_MINIMA_VARIAS_CAJAS en null). Quitar este renglón al prenderlas (hz:nube0000:nadb8e1e)."
@@ -179,7 +179,7 @@
       "gateKind": "FEATURE"
     },
     "android/inventario/contar-existencia": {
-      "sha256": "181274014f181166c4952d35e12555b34cc0af5419acdcf2377cb84a4537013b",
+      "sha256": "236e8b06849d0e046c981fe58c9d5e8a9ff11fa018be62ea9c2635bfab3aa736",
       "requiredPermissions": [
         "inventory:read",
         "inventory:create",
@@ -1771,7 +1771,7 @@
       "gateKind": "FEATURE"
     },
     "windows/inventario/contar-existencia": {
-      "sha256": "51e2e9cac9a209525a75c41f1871c625e8f98b2c097e91ed09d3fc776e511fce",
+      "sha256": "db95e5cd08938ba978d9766831222adb1479f3a0fa0fcb0181ca9254fd0f8e46",
       "requiredPermissions": [
         "inventory:read",
         "inventory:create",
