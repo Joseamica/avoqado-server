@@ -933,14 +933,6 @@
         "sourceRef": "148ba9f28105dee9aa8eac715d283cfb68924b96"
       },
       {
-        "pagina": "android/inventario/crear-orden-de-compra",
-        "sourceRef": "fda9d3a07e68e18e653d62801880fd78d56e3a81"
-      },
-      {
-        "pagina": "android/inventario/enviar-orden-de-compra",
-        "sourceRef": "fda9d3a07e68e18e653d62801880fd78d56e3a81"
-      },
-      {
         "pagina": "android/inventario/recibir-mercancia",
         "sourceRef": "d376c01201591a46cd6102ebedbfd6bf5dff2f17"
       },
@@ -1047,14 +1039,6 @@
       {
         "pagina": "windows/inventario/contar-existencia",
         "sourceRef": "148ba9f28105dee9aa8eac715d283cfb68924b96"
-      },
-      {
-        "pagina": "windows/inventario/crear-orden-de-compra",
-        "sourceRef": "fda9d3a07e68e18e653d62801880fd78d56e3a81"
-      },
-      {
-        "pagina": "windows/inventario/enviar-orden-de-compra",
-        "sourceRef": "fda9d3a07e68e18e653d62801880fd78d56e3a81"
       },
       {
         "pagina": "windows/inventario/recibir-mercancia",
@@ -1939,20 +1923,12 @@
     ],
     "avoqado-android:app/src/main/java/com/avoqado/pos/inventory/data/InventoryRepository.kt": [
       {
-        "pagina": "android/inventario/enviar-orden-de-compra",
-        "sourceRef": "fda9d3a07e68e18e653d62801880fd78d56e3a81"
-      },
-      {
         "pagina": "android/inventario/recibir-mercancia",
         "sourceRef": "d376c01201591a46cd6102ebedbfd6bf5dff2f17"
       },
       {
         "pagina": "android/inventario/transferencias",
         "sourceRef": "b0243e9a0b15204991e59d5b6e55528a9628e128"
-      },
-      {
-        "pagina": "windows/inventario/enviar-orden-de-compra",
-        "sourceRef": "fda9d3a07e68e18e653d62801880fd78d56e3a81"
       },
       {
         "pagina": "windows/inventario/recibir-mercancia",
@@ -1975,16 +1951,8 @@
     ],
     "avoqado-android:app/src/main/java/com/avoqado/pos/inventory/data/model/PurchaseOrderModels.kt": [
       {
-        "pagina": "android/inventario/enviar-orden-de-compra",
-        "sourceRef": "fda9d3a07e68e18e653d62801880fd78d56e3a81"
-      },
-      {
         "pagina": "android/inventario/recibir-mercancia",
         "sourceRef": "d376c01201591a46cd6102ebedbfd6bf5dff2f17"
-      },
-      {
-        "pagina": "windows/inventario/enviar-orden-de-compra",
-        "sourceRef": "fda9d3a07e68e18e653d62801880fd78d56e3a81"
       },
       {
         "pagina": "windows/inventario/recibir-mercancia",
@@ -2015,16 +1983,8 @@
         "sourceRef": "148ba9f28105dee9aa8eac715d283cfb68924b96"
       },
       {
-        "pagina": "android/inventario/crear-orden-de-compra",
-        "sourceRef": "fda9d3a07e68e18e653d62801880fd78d56e3a81"
-      },
-      {
         "pagina": "android/inventario/despachar-traslado",
         "sourceRef": "f32771f9ad5e9c997defb2bbc4cc77529baa8509"
-      },
-      {
-        "pagina": "android/inventario/enviar-orden-de-compra",
-        "sourceRef": "fda9d3a07e68e18e653d62801880fd78d56e3a81"
       },
       {
         "pagina": "android/inventario/pedir-traslado",
@@ -2051,16 +2011,8 @@
         "sourceRef": "148ba9f28105dee9aa8eac715d283cfb68924b96"
       },
       {
-        "pagina": "windows/inventario/crear-orden-de-compra",
-        "sourceRef": "fda9d3a07e68e18e653d62801880fd78d56e3a81"
-      },
-      {
         "pagina": "windows/inventario/despachar-traslado",
         "sourceRef": "f32771f9ad5e9c997defb2bbc4cc77529baa8509"
-      },
-      {
-        "pagina": "windows/inventario/enviar-orden-de-compra",
-        "sourceRef": "fda9d3a07e68e18e653d62801880fd78d56e3a81"
       },
       {
         "pagina": "windows/inventario/pedir-traslado",
@@ -2089,16 +2041,8 @@
         "sourceRef": "148ba9f28105dee9aa8eac715d283cfb68924b96"
       },
       {
-        "pagina": "android/inventario/crear-orden-de-compra",
-        "sourceRef": "fda9d3a07e68e18e653d62801880fd78d56e3a81"
-      },
-      {
         "pagina": "android/inventario/despachar-traslado",
         "sourceRef": "f32771f9ad5e9c997defb2bbc4cc77529baa8509"
-      },
-      {
-        "pagina": "android/inventario/enviar-orden-de-compra",
-        "sourceRef": "fda9d3a07e68e18e653d62801880fd78d56e3a81"
       },
       {
         "pagina": "android/inventario/pedir-traslado",
@@ -2121,16 +2065,8 @@
         "sourceRef": "148ba9f28105dee9aa8eac715d283cfb68924b96"
       },
       {
-        "pagina": "windows/inventario/crear-orden-de-compra",
-        "sourceRef": "fda9d3a07e68e18e653d62801880fd78d56e3a81"
-      },
-      {
         "pagina": "windows/inventario/despachar-traslado",
         "sourceRef": "f32771f9ad5e9c997defb2bbc4cc77529baa8509"
-      },
-      {
-        "pagina": "windows/inventario/enviar-orden-de-compra",
-        "sourceRef": "fda9d3a07e68e18e653d62801880fd78d56e3a81"
       },
       {
         "pagina": "windows/inventario/pedir-traslado",
@@ -2189,46 +2125,10 @@
         "sourceRef": "148ba9f28105dee9aa8eac715d283cfb68924b96"
       }
     ],
-    "avoqado-android:app/src/main/java/com/avoqado/pos/inventory/presentation/purchaseorders/CreatePurchaseOrderSheet.kt": [
-      {
-        "pagina": "android/inventario/crear-orden-de-compra",
-        "sourceRef": "fda9d3a07e68e18e653d62801880fd78d56e3a81"
-      },
-      {
-        "pagina": "windows/inventario/crear-orden-de-compra",
-        "sourceRef": "fda9d3a07e68e18e653d62801880fd78d56e3a81"
-      }
-    ],
-    "avoqado-android:app/src/main/java/com/avoqado/pos/inventory/presentation/purchaseorders/CuentasDeLaOrden.kt": [
-      {
-        "pagina": "android/inventario/crear-orden-de-compra",
-        "sourceRef": "fda9d3a07e68e18e653d62801880fd78d56e3a81"
-      },
-      {
-        "pagina": "windows/inventario/crear-orden-de-compra",
-        "sourceRef": "fda9d3a07e68e18e653d62801880fd78d56e3a81"
-      }
-    ],
     "avoqado-android:app/src/main/java/com/avoqado/pos/inventory/presentation/purchaseorders/PurchaseOrderDetailView.kt": [
-      {
-        "pagina": "android/inventario/crear-orden-de-compra",
-        "sourceRef": "fda9d3a07e68e18e653d62801880fd78d56e3a81"
-      },
-      {
-        "pagina": "android/inventario/enviar-orden-de-compra",
-        "sourceRef": "fda9d3a07e68e18e653d62801880fd78d56e3a81"
-      },
       {
         "pagina": "android/inventario/recibir-mercancia",
         "sourceRef": "d376c01201591a46cd6102ebedbfd6bf5dff2f17"
-      },
-      {
-        "pagina": "windows/inventario/crear-orden-de-compra",
-        "sourceRef": "fda9d3a07e68e18e653d62801880fd78d56e3a81"
-      },
-      {
-        "pagina": "windows/inventario/enviar-orden-de-compra",
-        "sourceRef": "fda9d3a07e68e18e653d62801880fd78d56e3a81"
       },
       {
         "pagina": "windows/inventario/recibir-mercancia",
@@ -2237,16 +2137,8 @@
     ],
     "avoqado-android:app/src/main/java/com/avoqado/pos/inventory/presentation/purchaseorders/PurchaseOrdersView.kt": [
       {
-        "pagina": "android/inventario/crear-orden-de-compra",
-        "sourceRef": "fda9d3a07e68e18e653d62801880fd78d56e3a81"
-      },
-      {
         "pagina": "android/inventario/recibir-mercancia",
         "sourceRef": "d376c01201591a46cd6102ebedbfd6bf5dff2f17"
-      },
-      {
-        "pagina": "windows/inventario/crear-orden-de-compra",
-        "sourceRef": "fda9d3a07e68e18e653d62801880fd78d56e3a81"
       },
       {
         "pagina": "windows/inventario/recibir-mercancia",
@@ -7341,14 +7233,6 @@
         "sourceRef": "148ba9f28105dee9aa8eac715d283cfb68924b96"
       },
       {
-        "pagina": "android/inventario/crear-orden-de-compra",
-        "sourceRef": "fda9d3a07e68e18e653d62801880fd78d56e3a81"
-      },
-      {
-        "pagina": "android/inventario/enviar-orden-de-compra",
-        "sourceRef": "fda9d3a07e68e18e653d62801880fd78d56e3a81"
-      },
-      {
         "pagina": "android/inventario/recibir-mercancia",
         "sourceRef": "d376c01201591a46cd6102ebedbfd6bf5dff2f17"
       },
@@ -7533,14 +7417,6 @@
         "sourceRef": "148ba9f28105dee9aa8eac715d283cfb68924b96"
       },
       {
-        "pagina": "windows/inventario/crear-orden-de-compra",
-        "sourceRef": "fda9d3a07e68e18e653d62801880fd78d56e3a81"
-      },
-      {
-        "pagina": "windows/inventario/enviar-orden-de-compra",
-        "sourceRef": "fda9d3a07e68e18e653d62801880fd78d56e3a81"
-      },
-      {
         "pagina": "windows/inventario/recibir-mercancia",
         "sourceRef": "d376c01201591a46cd6102ebedbfd6bf5dff2f17"
       },
@@ -7685,16 +7561,6 @@
         "sourceRef": "b0243e9a0b15204991e59d5b6e55528a9628e128"
       }
     ],
-    "avoqado-android:avoqado-server/src/services/dashboard/correoDeLaOrden.service.ts": [
-      {
-        "pagina": "android/inventario/enviar-orden-de-compra",
-        "sourceRef": "fda9d3a07e68e18e653d62801880fd78d56e3a81"
-      },
-      {
-        "pagina": "windows/inventario/enviar-orden-de-compra",
-        "sourceRef": "fda9d3a07e68e18e653d62801880fd78d56e3a81"
-      }
-    ],
     "avoqado-android:avoqado-server/src/services/dashboard/customer.dashboard.service.ts": [
       {
         "pagina": "android/clientes/agregar-cliente-a-la-venta",
@@ -7711,16 +7577,6 @@
       {
         "pagina": "windows/clientes/crear-cliente",
         "sourceRef": "b451f93b277ca2080f1f9d4a706311782851974b"
-      }
-    ],
-    "avoqado-android:avoqado-server/src/services/dashboard/envioDelCorreoDeLaOrden.ts": [
-      {
-        "pagina": "android/inventario/enviar-orden-de-compra",
-        "sourceRef": "fda9d3a07e68e18e653d62801880fd78d56e3a81"
-      },
-      {
-        "pagina": "windows/inventario/enviar-orden-de-compra",
-        "sourceRef": "fda9d3a07e68e18e653d62801880fd78d56e3a81"
       }
     ],
     "avoqado-android:avoqado-server/src/services/dashboard/interVenueTransfer.domain.ts": [
@@ -7929,16 +7785,8 @@
     ],
     "avoqado-android:avoqado-server/src/services/mobile/purchase-order.mobile.service.ts": [
       {
-        "pagina": "android/inventario/enviar-orden-de-compra",
-        "sourceRef": "fda9d3a07e68e18e653d62801880fd78d56e3a81"
-      },
-      {
         "pagina": "android/inventario/recibir-mercancia",
         "sourceRef": "d376c01201591a46cd6102ebedbfd6bf5dff2f17"
-      },
-      {
-        "pagina": "windows/inventario/enviar-orden-de-compra",
-        "sourceRef": "fda9d3a07e68e18e653d62801880fd78d56e3a81"
       },
       {
         "pagina": "windows/inventario/recibir-mercancia",

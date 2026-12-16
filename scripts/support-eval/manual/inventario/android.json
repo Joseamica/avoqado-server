@@ -1094,7 +1094,7 @@
       "nombre": "Crear orden de compra",
       "origen": "app/src/main/java/com/avoqado/pos/inventory/presentation/purchaseorders/PurchaseOrdersView.kt:138",
       "quienLaVe": "quien entra a Inventario (rol MANAGER, ADMIN, OWNER o SUPERADMIN, RoleManager.canAccessInventory, app/src/main/java/com/avoqado/pos/core/domain/RoleManager.kt:86-87) con plan con featureCode INVENTORY_TRACKING (sin él la sección sale con candado Premium; app/src/main/java/com/avoqado/pos/inventory/presentation/InventoryScreen.kt:554-562, 582-585; app/src/main/java/com/avoqado/pos/inventory/presentation/InventoryViewModel.kt:125); sección «Órdenes de compra» (app/src/main/java/com/avoqado/pos/inventory/presentation/InventoryViewModel.kt:71); hoja «Nueva orden de compra» (app/src/main/java/com/avoqado/pos/inventory/presentation/purchaseorders/CreatePurchaseOrderSheet.kt:150).",
-      "paginas": ["android/inventario/crear-orden-de-compra"]
+      "paginas": []
     },
     {
       "id": "accion:nav:MainTab.INVENTORY.route/enviar-orden-de-compra",
@@ -1102,7 +1102,7 @@
       "nombre": "Enviar orden",
       "origen": "app/src/main/java/com/avoqado/pos/inventory/presentation/purchaseorders/PurchaseOrderDetailView.kt:215",
       "quienLaVe": "quien entra a Inventario (rol MANAGER, ADMIN, OWNER o SUPERADMIN, RoleManager.canAccessInventory, app/src/main/java/com/avoqado/pos/core/domain/RoleManager.kt:86-87) con plan con featureCode INVENTORY_TRACKING (sin él la sección sale con candado Premium; app/src/main/java/com/avoqado/pos/inventory/presentation/InventoryScreen.kt:554-562, 582-585; app/src/main/java/com/avoqado/pos/inventory/presentation/InventoryViewModel.kt:125).",
-      "paginas": ["android/inventario/enviar-orden-de-compra"]
+      "paginas": []
     },
     {
       "id": "accion:nav:MainTab.INVENTORY.route/recibir-mercancia",
