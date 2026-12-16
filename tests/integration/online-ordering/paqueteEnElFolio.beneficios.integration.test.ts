@@ -16,7 +16,10 @@ import onlineOrderingPublicRoutes from '@/routes/public/onlineOrdering.public.ro
 import { SIMULACION } from '@/services/online-ordering/beneficios.service'
 import { clearPublicMenuCache } from '@/services/online-ordering/menu.service'
 import { awardLoyaltyForPaidOrder } from '@/services/shared/loyaltyOnPaidOrder'
+import type { ParteDelPremio } from '@/services/wallet/partesDelPremio'
+import { canjearPremioEnTx, valorarComboEnTx } from '@/services/wallet/redeemStampReward.service'
 import { ventaCalificaParaSello } from '@/services/wallet/stampLedger.service'
+import { withDeadlockRetry, type TxConReintento } from '@/utils/serializableRetry'
 import { leerReparto } from '@/services/shared/repartoDescuento'
 
 // Aquí se piden más de 5 folios por minuto desde la misma IP: el tope de la ruta no es lo que se prueba.
@@ -69,6 +72,8 @@ describe('Paquete en el folio: los beneficios y la lealtad no tocan el paquete (
   let orgId: string | undefined
   let venueId: string | undefined
   let shakeId: string
+  let jugoId: string
+  let yogaId: string
   let packId: string
   let n = 0
 
@@ -86,7 +91,9 @@ describe('Paquete en el folio: los beneficios y la lealtad no tocan el paquete (
     premioId?: string
   }
   /** Una clienta nueva con su sesión de «Entrar», `puntos` y, si se pide, un premio de sellos por cobrar. */
-  async function clienta(o: { puntos?: number; premio?: { tipo: StampRewardType; valor?: number } } = {}): Promise<Clienta> {
+  async function clienta(
+    o: { puntos?: number; premio?: { tipo: StampRewardType; valor?: number; partes?: ParteDelPremio[] } } = {},
+  ): Promise<Clienta> {
     const telefono = `+5255${String(RUN).slice(-6)}${String(++n).padStart(2, '0')}`
     const c = await prisma.customer.create({
       data: { venueId: venueId!, phone: telefono, firstName: `Ana ${n}`, loyaltyPoints: o.puntos ?? 0 },
@@ -105,6 +112,7 @@ describe('Paquete en el folio: los beneficios y la lealtad no tocan el paquete (
             venueId: venueId!,
             rewardType: o.premio.tipo,
             rewardValue: o.premio.valor ?? null,
+            ...(o.premio.partes ? { parts: o.premio.partes as unknown as Prisma.InputJsonValue } : {}),
             rewardLabel: o.premio.tipo === 'FREE_PRODUCT' ? 'Bebida gratis' : `Premio ${n}`,
             status: 'PENDING',
           },
@@ -199,7 +207,13 @@ describe('Paquete en el folio: los beneficios y la lealtad no tocan el paquete (
       })
     ).id
     shake.productId = shakeId
-    const yoga = (
+    jugoId = (
+      await prisma.product.create({
+        data: { venueId, sku: `JU-B-${RUN}`, name: 'Jugo', categoryId: category.id, price: new Prisma.Decimal(60), availableOnline: true },
+        select: { id: true },
+      })
+    ).id
+    yogaId = (
       await prisma.product.create({
         data: {
           venueId,
@@ -221,7 +235,7 @@ describe('Paquete en el folio: los beneficios y la lealtad no tocan el paquete (
           name: '10 clases',
           price: new Prisma.Decimal(1000),
           validityDays: 30,
-          items: { create: [{ productId: yoga, quantity: 10 }] },
+          items: { create: [{ productId: yogaId, quantity: 10 }] },
         },
         select: { id: true },
       })
@@ -411,6 +425,73 @@ describe('Paquete en el folio: los beneficios y la lealtad no tocan el paquete (
     const premio = await prisma.stampReward.findUniqueOrThrow({ where: { id: c.premioId! } })
     expect(await repartoDe(orderId, { id: premio.orderDiscountId! })).toEqual({ [(await renglonDelShake(orderId)).id]: 10000 })
     expect((await renglonDelPaquete(orderId)).discountAmount.toFixed(2)).toBe('0.00')
+  })
+
+  describe('premio combo (hz:ca384958:D3) en un folio con paquete', () => {
+    const producto = (productId: string, nombre: string): ParteDelPremio => ({ tipo: 'PRODUCTO', productId, nombre })
+    const jugo = () => ({ productId: jugoId, quantity: 1 })
+
+    it('la tienda no lo cotiza ni lo canjea, tampoco con un paquete en el pedido', async () => {
+      const c = await clienta({ premio: { tipo: 'FREE_PRODUCT', partes: [producto(shakeId, 'Shake'), producto(jugoId, 'Jugo')] } })
+      const q = await cotizar(c, [shake, jugo(), paquete], { premioId: c.premioId })
+      expect(q.status).toBe(200)
+      expect(q.body.data).toMatchObject({ total: 1160, aplicados: [], descartados: ['PREMIO'] })
+      expect(q.body.data.oferta.premio ?? null).toBeNull()
+      const r = await pedir(c, [shake, jugo(), paquete], '1000.00', { premioId: c.premioId })
+      expect(r.status).toBeGreaterThanOrEqual(400)
+      expect((await prisma.stampReward.findUniqueOrThrow({ where: { id: c.premioId! } })).status).toBe('PENDING')
+    })
+
+    /**
+     * Hoy ninguna caja llega aquí: un combo sólo se canjea al CREAR la venta y el renglón de paquete sólo nace en la tienda. Se fuerza con las
+     * funciones del canje, para que la regla no dependa de eso.
+     */
+    const enLaCaja = async (c: Clienta) => ({
+      origen: { tipo: 'CAJA' as const, partesAware: true, comboAware: true, replica: false, cobroDelMomento: true },
+      generacionEsperada: (await prisma.stampReward.findUniqueOrThrow({ where: { id: c.premioId! } })).createdAt,
+    })
+    const enTx = <T>(fn: (tx: TxConReintento) => Promise<T>) => withDeadlockRetry(fn, { etiqueta: 'prueba del combo' })
+
+    it('la caja: se topa con lo que NO es paquete al valorarlo y al canjearlo, y el paquete se cobra entero', async () => {
+      const c = await clienta({ premio: { tipo: 'FREE_PRODUCT', partes: [producto(shakeId, 'Shake'), producto(jugoId, 'Jugo')] } })
+      // Fuera del paquete hay $160 y un cupón ya se llevó $100: al premio de $160 sólo le quedan $60, aunque el folio sea de $1,060.
+      const r = await pedir(c, [shake, jugo(), paquete], '1060.00', { cupon: await cupon('FIXED_AMOUNT', 100) })
+      expect([r.status, r.body.data?.total]).toEqual([201, '1060.00'])
+      const { orderId } = r.body.data
+      const opciones = await enLaCaja(c)
+      const valor = await enTx(tx => valorarComboEnTx(tx, venueId!, orderId, c.premioId!, opciones))
+      expect([valor.faltantes, valor.completo?.monto]).toEqual([[], 60])
+
+      const canje = await enTx(tx => canjearPremioEnTx(tx, venueId!, orderId, c.premioId!, { ...opciones, descuentoEsperado: 60 }))
+      expect(canje.discountAmount).toBe(60)
+      const premio = await prisma.stampReward.findUniqueOrThrow({ where: { id: c.premioId! } })
+      const reparto = (await repartoDe(orderId, { id: premio.orderDiscountId! }))!
+      const delPaquete = await renglonDelPaquete(orderId)
+      expect(reparto).not.toHaveProperty(delPaquete.id)
+      expect(Object.values(reparto).reduce((s, v) => s + v, 0)).toBe(6000)
+      expect(delPaquete.discountAmount.toFixed(2)).toBe('0.00')
+      expect((await cuenta(orderId)).total.toFixed(2)).toBe('1000.00')
+    })
+
+    it('una clase del paquete no cubre la parte «Clase de yoga», ni por producto ni por categoría: el premio no se quema', async () => {
+      const partes: ParteDelPremio[] = [
+        producto(yogaId, 'Clase de yoga'),
+        { tipo: 'CATEGORIA', categoryId: 'ninguna', nombre: 'Clases', productIds: [yogaId] },
+      ]
+      for (const parte of partes) {
+        const c = await clienta({ premio: { tipo: 'FREE_PRODUCT', partes: [producto(shakeId, 'Shake'), parte] } })
+        const r = await pedir(c, [shake, paquete], '1100.00')
+        const { orderId } = r.body.data
+        const opciones = await enLaCaja(c)
+        const valor = await enTx(tx => valorarComboEnTx(tx, venueId!, orderId, c.premioId!, opciones))
+        expect([valor.faltantes, valor.completo]).toEqual([[1], null])
+        await expect(enTx(tx => canjearPremioEnTx(tx, venueId!, orderId, c.premioId!, opciones))).rejects.toMatchObject({
+          code: 'STAMP_REWARD_MISSING_PARTS',
+        })
+        expect((await prisma.stampReward.findUniqueOrThrow({ where: { id: c.premioId! } })).status).toBe('PENDING')
+        expect((await cuenta(orderId)).total.toFixed(2)).toBe('1100.00')
+      }
+    })
   })
 
   it('cupón de la tienda en folio mixto se calcula sobre $100', async () => {

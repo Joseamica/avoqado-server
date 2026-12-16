@@ -40,6 +40,7 @@ import { payGiftCardBalanceOnOrder } from '@/services/mobile/order.mobile.servic
 import { redeemCreditsForReservation } from '@/services/reservation/creditRedemption.service'
 import { undoNoShow } from '@/services/reservation/undoNoShow.service'
 import { cashRefundDrawerLocalId } from '@/services/shared/cashDrawerPosting'
+import { leerFotoConPorOrigen } from '@/services/shared/desgloseAlFirmar'
 import { issuePosRefund } from '@/services/storeCredit/storeCreditRefund.service'
 import { marcarDevolucionEnTerminal } from '@/services/storeCredit/terminalRefundMarker'
 import { recordRefund } from '@/services/tpv/refund.tpv.service'
@@ -259,6 +260,7 @@ const abrirCaja = () =>
   prisma.cashDrawerSession.create({
     data: { venueId: t.venueId, openedByStaffId: t.staffId, openedByName: 'Caja', startingAmount: D(5000) },
   })
+const clasesDe = (vista: Hoja) => ({ clasesVistas: vista.manda.clasesVistas, movimientosVistos: vista.manda.movimientosVistos })
 const cerrarCajas = () => prisma.cashDrawerSession.updateMany({ where: { venueId: t.venueId, status: 'OPEN' }, data: { status: 'CLOSED' } })
 
 // ────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
@@ -719,6 +721,106 @@ describe('hz:433063d4:D18 · «Devolver paquete» · por la app real y con sesi�
       // La misma llave con otros datos no es ese reembolso.
       rechazo(await sinTocar(f, () => devolver(f, { centavos: 50000, llave, vista })), 409, 'IDEMPOTENCY_KEY_REUSED')
     })
+  })
+
+  it('una venta con un premio combo ya usado: «Devolver paquete» no regresa el premio del producto que sí se quedó', async () => {
+    const f = await t.folio({ shake: true })
+    const clienta = t.clienteDeLaCuenta
+    const { id: shakeId } = await prisma.orderItem.findFirstOrThrow({
+      where: { orderId: f.orderId, creditPackId: null },
+      select: { id: true },
+    })
+    const fila = await prisma.orderDiscount.create({
+      data: {
+        orderId: f.orderId,
+        type: 'FIXED_AMOUNT',
+        name: 'Shake y pan',
+        value: D(20),
+        amount: D(20),
+        isManual: true,
+        reparto: { v: 1, alcance: 'DIRIGIDO', renglones: { [shakeId]: 2000 }, regalo: true },
+      },
+    })
+    const cartilla = await prisma.stampCard.create({
+      data: { customerId: clienta, venueId: t.venueId, cycle: 1, stampsRequired: 7, stampsEarned: 7, completedAt: new Date() },
+    })
+    const premio = await prisma.stampReward.create({
+      data: {
+        stampCardId: cartilla.id,
+        customerId: clienta,
+        venueId: t.venueId,
+        rewardType: 'FREE_PRODUCT',
+        rewardLabel: 'Shake y pan',
+        parts: [
+          { tipo: 'PRODUCTO', productId: t.yoga, nombre: 'Yoga' },
+          { tipo: 'PRODUCTO', productId: t.yoga, nombre: 'Yoga' },
+        ],
+        status: 'REDEEMED',
+        redeemedAt: new Date(),
+        orderDiscountId: fila.id,
+      },
+    })
+    try {
+      bien(await devolver(f, { centavos: 100000 }))
+      expect(await prisma.stampReward.findUniqueOrThrow({ where: { id: premio.id } })).toEqual(premio)
+      expect(await prisma.orderDiscount.findUniqueOrThrow({ where: { id: fila.id } })).toEqual(fila)
+      expect((await prisma.stampCard.findUniqueOrThrow({ where: { id: cartilla.id } })).stampsEarned).toBe(7)
+    } finally {
+      await prisma.stampReward.deleteMany({ where: { venueId: t.venueId } })
+      await prisma.stampCard.deleteMany({ where: { venueId: t.venueId } })
+    }
+  })
+
+  it('el corte que cuadra (hz:80ad6cb1:D1): «Devolver paquete» en efectivo sale una vez; «por fuera» sólo resta en la tarjeta y «Retirar» no mueve nada', async () => {
+    await prisma.venueSettings.create({ data: { venueId: t.venueId, corteQueCuadraEnabled: true } })
+    const caja = await abrirCaja()
+    const tarjeta = (pesos: number) => ({ ...t.TARJETA_TPV, pesos })
+    const enviar = (url: string, cuerpo: object) =>
+      request(server)
+        .post(url)
+        .set('Authorization', `Bearer ${t.gerente.token}`)
+        .send({ idempotencyKey: randomUUID(), ...cuerpo })
+    const eventos = () => prisma.cashDrawerEvent.count({ where: { venueId: t.venueId, sessionId: caja.id } })
+    const antes = await eventos()
+
+    const enEfectivo = await t.folio()
+    const llave = randomUUID()
+    const vista = await hoja(enEfectivo)
+    // Dos envíos de la misma devolución (respuesta perdida): una sola salida.
+    for (let vez = 0; vez < 2; vez++) bien(await devolver(enEfectivo, { centavos: 70000, llave, vista }))
+    expect(await eventos()).toBe(antes + 1)
+
+    const porFuera = await t.folio({ shake: true, cobros: [tarjeta(1100)] })
+    const anotada = await enviar(`${ruta(porFuera)}/external-refund`, {
+      paymentId: porFuera.pagos[0].id,
+      devolucionesDelFolioVistas: [],
+      receiptNumber: 'CORTE-1',
+      description: null,
+      paquetes: [{ orderItemId: porFuera.linea, amountCents: 100000, ...clasesDe(await hoja(porFuera)) }],
+      loDemasCents: 0,
+      propinaCents: 0,
+    })
+    expect([anotada.status, anotada.body.message]).toEqual([201, undefined])
+
+    const retirado = await t.folio({ cobros: [tarjeta(1000)] })
+    const retiro = await enviar(`${ruta(retirado)}/${retirado.linea}/retire`, {
+      ...clasesDe(await hoja(retirado)),
+      faltanteVistoCents: null,
+    })
+    expect([retiro.status, retiro.body]).toEqual([200, { resultado: 'RETIRADO' }])
+    expect(await eventos()).toBe(antes + 1)
+
+    await closeSession({ venueId: t.venueId, staffId: t.staffId, staffName: 'Caja', actualAmount: 4300 } as Parameters<
+      typeof closeSession
+    >[0])
+    const firmada = await prisma.cashDrawerSession.findUniqueOrThrow({ where: { id: caja.id } })
+    const { porOrigen, metodos } = leerFotoConPorOrigen(firmada.desgloseAlFirmar)!
+    // Efectivo: sólo los $700 que salieron. Tarjeta de la terminal: $1,100 − $1,000 por fuera + los $1,000 del que sólo se retiró.
+    expect(porOrigen!.map(r => [r.seccion, r.method, r.total])).toEqual([
+      ['EFECTIVO', 'CASH', -700],
+      ['AVOQADO', 'CREDIT_CARD', 1100],
+    ])
+    expect(metodos.filter(m => m.method === 'CASH').map(m => m.total)).toEqual([-700])
   })
 
   describe('las clases que vio el gerente', () => {
