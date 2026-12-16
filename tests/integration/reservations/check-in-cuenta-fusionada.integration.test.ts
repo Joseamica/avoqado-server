@@ -1,0 +1,218 @@
+/**
+ * Integration (REAL DB) — hz:e1c9f36f:D3: una cita no se cobra dos veces cuando su cuenta se juntó con otra («Fusionar cuentas»).
+ *
+ * Antes: RECEPCIÓN marca la llegada (cuenta de $200) → CAJERA la junta con la cuenta de una bebida ($50, queda en $250) → alguien
+ * deshace la llegada (MCP o la ruta del panel) → RECEPCIÓN vuelve a marcarla → nacía otra cuenta de $200 por la misma cita. La fusión
+ * deja la cuenta de la cita CANCELLED con `mergedIntoOrderId`, y ni «Deshacer llegada» ni la apertura de la cuenta la veían.
+ *
+ * Ahora: «Deshacer llegada» se niega mientras la cuenta de la cita esté unida a otra, y la apertura de la cuenta (cualquier camino:
+ * una llegada que se cuela, dos llegadas a la vez) contesta con la cuenta destino en vez de abrir otra.
+ */
+process.env.NODE_ENV = process.env.NODE_ENV || 'test'
+
+import '../../__helpers__/integration-setup'
+import { Prisma } from '@prisma/client'
+import prisma from '@/utils/prismaClient'
+import { checkInReservationAndOpenOrder, undoCheckInConSello, type CheckInActor } from '@/services/reservation/checkIn.service'
+import { abrirCuentaDeLaLlegadaEnTx } from '@/services/reservation/createOrderFromReservation'
+import { mergeOrders } from '@/services/mobile/order.mobile.service'
+import { withDeadlockRetry, withSerializableRetry } from '@/utils/serializableRetry'
+import { PRESUPUESTO_DEL_SELLO } from '@/services/wallet/stampLedger.service'
+
+jest.mock('@/communication/sockets', () => ({
+  __esModule: true,
+  default: { getBroadcastingService: jest.fn(() => null), broadcastToVenue: jest.fn() },
+}))
+jest.mock('@/communication/sockets/managers/socketManager', () => {
+  const sm = { getServer: jest.fn(), getBroadcastingService: jest.fn(() => null), broadcastToVenue: jest.fn() }
+  return { __esModule: true, default: sm, socketManager: sm }
+})
+jest.mock('@/services/wallet/notifyPassUpdated.service', () => ({
+  notifyCustomerPassUpdated: jest.fn().mockResolvedValue({ notified: 0 }),
+}))
+
+const RUN = `${Date.now()}${Math.random().toString(36).slice(2, 6)}`
+
+describe('hz:e1c9f36f:D3 — la cita cuya cuenta se juntó con otra no se cobra dos veces (integration, real DB)', () => {
+  let orgId: string | undefined
+  let venueId: string | undefined
+  let staffId: string | undefined
+  let actor: CheckInActor
+  let corteId: string
+  let k = 0
+
+  const cita = () =>
+    prisma.reservation.create({
+      data: {
+        venueId: venueId!,
+        confirmationCode: `ITEST-FUS-${RUN}-${++k}`,
+        startsAt: new Date(Date.now() + 3600_000),
+        endsAt: new Date(Date.now() + 7200_000),
+        blockedEndsAt: new Date(Date.now() + 7200_000),
+        duration: 60,
+        status: 'CONFIRMED',
+        productId: corteId,
+        guestName: 'Ana',
+        statusLog: [{ status: 'CONFIRMED', at: new Date().toISOString(), by: null }],
+      },
+    })
+
+  /** La cuenta de una bebida de $50, abierta en la caja. */
+  const cuentaDeBebida = async () => {
+    const o = await prisma.order.create({
+      data: {
+        venueId: venueId!,
+        orderNumber: `ITEST-FUS-${RUN}-B${++k}`,
+        subtotal: 50,
+        taxAmount: 0,
+        total: 50,
+        remainingBalance: 50,
+        paymentStatus: 'PENDING',
+        status: 'CONFIRMED',
+      },
+    })
+    await prisma.orderItem.create({ data: { orderId: o.id, productName: 'Bebida', quantity: 1, unitPrice: 50, taxAmount: 0, total: 50 } })
+    return o
+  }
+
+  const llegada = (reservationId: string) =>
+    checkInReservationAndOpenOrder({ reservationId, venueId: venueId!, actor, source: 'DASHBOARD', now: new Date() })
+
+  /** «Deshacer llegada» del panel y del MCP: la misma transacción que abre el controlador. */
+  const deshacer = (reservationId: string) =>
+    withDeadlockRetry(tx => undoCheckInConSello(tx, { reservationId, venueId: venueId!, actor, source: 'DASHBOARD', now: new Date() }), {
+      etiqueta: 'undoCheckIn',
+      ...PRESUPUESTO_DEL_SELLO,
+    })
+
+  /** Lo que la caja puede cobrar por ESTA cita: las cuentas vivas que traen su servicio (las de la cita y las que la recibieron). */
+  const cuentasVivasConLaCita = (reservationId: string, recibieron: string[] = []) =>
+    prisma.order.findMany({
+      where: {
+        venueId,
+        status: { notIn: ['CANCELLED', 'DELETED'] },
+        items: { some: { productId: corteId } },
+        OR: [{ reservationId }, { id: { in: recibieron } }],
+      },
+      select: { id: true, total: true },
+    })
+
+  beforeAll(async () => {
+    orgId = (await prisma.organization.create({ data: { name: 'ITEST FUS Org', email: `itest-fus-${RUN}@test.com`, phone: '5550000000' } }))
+      .id
+    venueId = (
+      await prisma.venue.create({
+        data: {
+          name: 'ITEST FUS Venue',
+          slug: `itest-fus-${RUN}`,
+          organizationId: orgId,
+          address: 'X',
+          city: 'X',
+          state: 'X',
+          country: 'MX',
+          zipCode: '00000',
+          timezone: 'America/Mexico_City',
+        },
+      })
+    ).id
+    staffId = (
+      await prisma.staff.create({
+        data: {
+          email: `recep-fus-${RUN}@test.com`,
+          firstName: 'Recepción',
+          lastName: 'ITEST',
+          venues: { create: { venueId: venueId!, role: 'CASHIER', active: true } },
+        },
+      })
+    ).id
+    actor = { type: 'HUMAN', staffId: staffId! }
+    const category = await prisma.menuCategory.create({ data: { venueId: venueId!, name: 'Servicios', slug: `serv-fus-${RUN}` } })
+    corteId = (
+      await prisma.product.create({
+        data: { venueId: venueId!, sku: `FUS-${RUN}`, name: 'Corte', categoryId: category.id, price: new Prisma.Decimal(200) },
+        select: { id: true },
+      })
+    ).id
+  })
+
+  afterAll(async () => {
+    const step = (fn: () => Promise<unknown>) => fn().catch(() => {})
+    // 🔴 Sin fixture no se limpia NADA.
+    if (!venueId) return
+    await step(() => prisma.orderItemModifier.deleteMany({ where: { orderItem: { order: { venueId } } } }))
+    await step(() => prisma.orderItem.deleteMany({ where: { order: { venueId } } }))
+    await step(() => prisma.order.deleteMany({ where: { venueId } }))
+    await step(() => prisma.activityLog.deleteMany({ where: { venueId } }))
+    await step(() => prisma.reservation.deleteMany({ where: { venueId } }))
+    await step(() => prisma.product.deleteMany({ where: { venueId } }))
+    await step(() => prisma.menuCategory.deleteMany({ where: { venueId } }))
+    await step(() => prisma.staffVenue.deleteMany({ where: { venueId } }))
+    await step(() => prisma.venue.deleteMany({ where: { id: venueId } }))
+    if (staffId) await step(() => prisma.staff.deleteMany({ where: { id: staffId } }))
+    if (orgId) await step(() => prisma.organization.deleteMany({ where: { id: orgId } }))
+    await prisma.$disconnect()
+  })
+
+  it('🔴 camino 1: «Deshacer llegada» se niega si la cuenta de la cita ya se juntó con otra, y no nace una segunda cuenta', async () => {
+    const r = await cita()
+    const primera = await llegada(r.id)
+    expect(primera.orderId).toBeTruthy()
+    const bebida = await cuentaDeBebida()
+    await mergeOrders(venueId!, bebida.id, primera.orderId!)
+
+    await expect(deshacer(r.id)).rejects.toMatchObject({ code: 'CHECK_IN_UNDO_NOT_APPLICABLE' })
+    await expect(deshacer(r.id)).rejects.toThrow(/se junt/)
+    // La cita sigue «Llegó»: otra llegada no abre nada.
+    expect((await prisma.reservation.findUniqueOrThrow({ where: { id: r.id } })).status).toBe('CHECKED_IN')
+    await llegada(r.id)
+
+    const vivas = await cuentasVivasConLaCita(r.id, [bebida.id])
+    expect(vivas.map(o => o.id)).toEqual([bebida.id])
+    expect(Number(vivas[0].total)).toBe(250)
+  })
+
+  it('🔴 la llegada que se cuela (el deshacer ya pasó, o dos llegadas a la vez) contesta con la cuenta destino y no abre otra', async () => {
+    const r = await cita()
+    const primera = await llegada(r.id)
+    const bebida = await cuentaDeBebida()
+    await mergeOrders(venueId!, bebida.id, primera.orderId!)
+    // Lo que dejaba un deshacer de antes de este arreglo (o uno que corrió a la vez que la fusión): la cita otra vez «Confirmada».
+    await prisma.reservation.update({ where: { id: r.id }, data: { status: 'CONFIRMED', checkedInAt: null } })
+
+    const segunda = await llegada(r.id)
+
+    expect(segunda.orderId).toBe(bebida.id)
+    expect(segunda.orderCreated).toBe(false)
+    expect((await cuentasVivasConLaCita(r.id, [bebida.id])).map(o => o.id)).toEqual([bebida.id])
+  })
+
+  it('🔴 dos uniones seguidas: la apertura sigue la cadena hasta la cuenta que de verdad la cobra', async () => {
+    const r = await cita()
+    const primera = await llegada(r.id)
+    const bebida = await cuentaDeBebida()
+    const otra = await cuentaDeBebida()
+    await mergeOrders(venueId!, bebida.id, primera.orderId!)
+    await mergeOrders(venueId!, otra.id, bebida.id)
+
+    // La llegada que registró la asistencia y abre su cuenta DESPUÉS de las uniones (camino 2 de la tarjeta).
+    const abierta = await withSerializableRetry(tx => abrirCuentaDeLaLlegadaEnTx(tx, { reservationId: r.id, venueId: venueId! }), {
+      etiqueta: 'itest',
+    })
+
+    expect(abierta).toEqual({ orderId: otra.id, created: false })
+    const vivas = await cuentasVivasConLaCita(r.id, [bebida.id, otra.id])
+    expect(vivas.map(o => o.id)).toEqual([otra.id])
+    expect(Number(vivas[0].total)).toBe(300)
+  })
+
+  it('regresión: sin fusión, «Deshacer llegada» y la nueva llegada siguen como siempre (una sola cuenta viva)', async () => {
+    const r = await cita()
+    const primera = await llegada(r.id)
+    const deshecho = await deshacer(r.id)
+    expect(deshecho.outcome).toBe('UNDONE')
+    // La cuenta de la llegada deshecha se queda abierta (no tenía cobro) y la nueva llegada la reusa.
+    const segunda = await llegada(r.id)
+    expect(segunda.orderId).toBe(primera.orderId)
+    expect((await cuentasVivasConLaCita(r.id)).map(o => o.id)).toEqual([primera.orderId])
+  })
+})

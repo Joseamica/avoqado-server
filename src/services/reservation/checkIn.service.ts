@@ -23,7 +23,7 @@ import { ConflictError, NotFoundError, ValidationError } from '@/errors/AppError
 import { getReservationSettings } from '@/services/dashboard/reservationSettings.service'
 import { RESERVATION_INCLUDE, reservaCambiada } from '@/services/dashboard/reservation.dashboard.service'
 import { resolveServicesMany } from '@/services/reservation/reservation-services.resolver'
-import { abrirCuentaDeLaLlegadaEnTx } from '@/services/reservation/createOrderFromReservation'
+import { abrirCuentaDeLaLlegadaEnTx, cuentaUnidaDeLaLlegada } from '@/services/reservation/createOrderFromReservation'
 import { ensureReservationPrepaymentTender } from '@/services/reservation/reservationPrepaymentTender'
 import { type TxConReintento, withDeadlockRetry, withSerializableRetry } from '@/utils/serializableRetry'
 import { ORDER_LOCK_WAIT_BUDGET } from '@/services/shared/paymentShiftClaim'
@@ -597,6 +597,17 @@ export async function undoCheckIn(
   if (cobros.cobroVivo) throw cobroRegistrado(cobros.cobroVivo)
   // Sin transacción con reintento (el rechazo de un pase) o con dos anticipos (no debería existir): el rechazo de siempre.
   if (anticipo && (!conReintento || cobros.anticipos.length > 1)) throw cobroRegistrado(anticipo.orderId)
+  // hz:e1c9f36f:D3: si su cuenta ya se juntó con otra, el servicio se cobra allá. Deshacer dejaría ese cobro colgando de una cita «sin
+  // llegada», y la llegada siguiente abría otra cuenta: la misma cita cobrada dos veces.
+  const unida = await cuentaUnidaDeLaLlegada(tx, { reservationId: cmd.reservationId, venueId: cmd.venueId })
+  if (unida) {
+    const donde = unida.destino ? `la cuenta ${unida.destino.orderNumber}` : 'otra cuenta'
+    throw new ConflictError(
+      `La cuenta de esta cita ya se juntó con ${donde}, y ahí se cobra su servicio: no se puede deshacer la llegada.`,
+      CHECK_IN_UNDO_NOT_APPLICABLE,
+      { orderId: unida.destino?.id ?? null },
+    )
+  }
 
   // El estado previo sale de la bitácora: la última entrada ANTES del CHECKED_IN.
   const entries = Array.isArray(current.statusLog) ? (current.statusLog as StatusLogEntry[]) : []

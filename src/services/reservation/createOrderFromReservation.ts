@@ -42,6 +42,36 @@ function anticipoAplicable(
 }
 
 /**
+ * hz:e1c9f36f:D3 · ¿La cuenta de esta llegada se juntó con otra («Fusionar cuentas»)? La fusión la deja CANCELLED con
+ * `mergedIntoOrderId` y pasa su servicio a la cuenta destino, que no trae `reservationId`. Devuelve la cuenta donde hoy se cobra (sigue
+ * la cadena si esa también se juntó con otra; `destino` null si ya no existe), o null si no se juntó. Lo leen la apertura de la cuenta
+ * (para no abrir otra: cobro doble) y «Deshacer llegada» (para negarse).
+ */
+export async function cuentaUnidaDeLaLlegada(
+  tx: Prisma.TransactionClient,
+  { reservationId, venueId }: { reservationId: string; venueId: string },
+): Promise<{ destino: { id: string; orderNumber: string; status: OrderStatus } | null } | null> {
+  const unida = await tx.order.findFirst({
+    where: { reservationId, venueId, status: 'CANCELLED', mergedIntoOrderId: { not: null } },
+    select: { mergedIntoOrderId: true },
+  })
+  if (!unida?.mergedIntoOrderId) return null
+  let id = unida.mergedIntoOrderId
+  // ponytail: tope de 10 uniones encadenadas (en la vida real son 1 o 2); más allá se trata como destino perdido.
+  for (let salto = 0; salto < 10; salto++) {
+    const fila = await tx.order.findFirst({
+      where: { id, venueId },
+      select: { id: true, orderNumber: true, status: true, mergedIntoOrderId: true },
+    })
+    if (!fila) return { destino: null }
+    if (fila.status !== 'CANCELLED' || !fila.mergedIntoOrderId)
+      return { destino: { id: fila.id, orderNumber: fila.orderNumber, status: fila.status } }
+    id = fila.mergedIntoOrderId
+  }
+  return { destino: null }
+}
+
+/**
  * hz:fa9494ad:D14 · La cuenta de la llegada, con el anticipo que la clienta pagó en línea al reservar aplicado como un pago ya hecho
  * («Pagado en línea»): la caja cobra sólo lo que falta. Si el medio no está listo o algo de ese pago falla, la cuenta NO nace (la
  * llegada queda y el siguiente toque la abre): abrirla sin el anticipo es el cobro doble.
@@ -92,6 +122,12 @@ export async function createOrderFromReservation(
     select: { id: true },
   })
   if (existing) return { orderId: existing.id, created: false }
+  // hz:e1c9f36f:D3: si su cuenta se juntó con otra, la cita ya se cobra allá: se contesta con esa (viva) y nunca se abre otra.
+  const unida = await cuentaUnidaDeLaLlegada(tx, { reservationId, venueId })
+  if (unida)
+    return unida.destino && !ALIVE_ORDER_EXCLUDED_STATUSES.includes(unida.destino.status)
+      ? { orderId: unida.destino.id, created: false }
+      : null
   // Codex c4 #2: la cuenta que anuló «Deshacer llegada» es de la llegada anterior y no frena la de la vigente.
   if (
     input.noReabrirAnulada &&
