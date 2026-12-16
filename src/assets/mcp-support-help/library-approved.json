@@ -1,8 +1,8 @@
 {
   "version": 1,
   "approvedBy": "Claude (regla del founder, 30-nov)",
-  "approvedAt": "2026-12-16T00:32:11.668Z",
-  "approvedHash": "0e160066b902863e94901038c836ae8bbb146eb4c5cd4cd6206814c8de81df8c",
+  "approvedAt": "2026-12-16T01:59:17.246Z",
+  "approvedHash": "709345983b7e5cab10d191c83fd358932e67e624ec8ef24bf4792dddf1469b26",
   "retired": {
     "android/cobro/caja-cerrada-al-cobrar": "Promete «Abrir caja» al cobrar y la caja «Ninguna», apagadas (VERSION_MINIMA_VARIAS_CAJAS en null). Quitar este renglón al prenderlas (hz:nube0000:nadb8e1e).",
     "dashboard/terminales/elegir-caja-de-un-aparato": "Promete «Abrir caja» al cobrar y la caja «Ninguna», apagadas (VERSION_MINIMA_VARIAS_CAJAS en null). Quitar este renglón al prenderlas (hz:nube0000:nadb8e1e)."
@@ -257,7 +257,7 @@
       "gateKind": "FEATURE"
     },
     "android/lealtad/premio-dice-agrega-producto": {
-      "sha256": "e845922d00f64729af1d9b337b13e503551aad7dcbe94c642ec3af7a7809e94a",
+      "sha256": "7099b7bc2cd15cdd7f41a2d7db800c0c198caec9b1e1c3c3b21084fe68bd39cd",
       "requiredPermissions": [
         "loyalty:read"
       ],
@@ -1507,7 +1507,7 @@
       "gateKind": "FEATURE"
     },
     "tpv/mesas/cobrar-cuenta-de-mesa": {
-      "sha256": "393f2db662e325b42dce44b16c0f2fab4e5c537926f81a94ebdecdfc9996a9eb",
+      "sha256": "2d2a762dfd18648619dd934891a890f204c7fe9049ec30783e48d3be274dd539",
       "requiredPermissions": [
         "payments:create"
       ],
@@ -1843,7 +1843,7 @@
       "gateKind": "FEATURE"
     },
     "windows/lealtad/premio-dice-agrega-producto": {
-      "sha256": "5366f6645e466dbf8549848be6f517c36dbc5f8aa3e763776f9642657ea6ed73",
+      "sha256": "7ab2d128c2e85ad4e8013b238fcb54ac5642eac9d492747517336160039ff4c2",
       "requiredPermissions": [
         "loyalty:read"
       ],
@@ -1950,7 +1950,7 @@
       "requiredPermissions": []
     },
     "windows/personal/bloqueo-de-pantalla": {
-      "sha256": "cb04734f6910e8436d7f05d6d6b1a2236cc9c6530b5b7c49e0916676b8b09124",
+      "sha256": "a301aaaa46cfc736adb1e5fb4ec9b787b12fbbdbbfd4d8ac2fcf568f0a1b7f35",
       "requiredPermissions": []
     },
     "windows/personal/cambiar-de-usuario": {

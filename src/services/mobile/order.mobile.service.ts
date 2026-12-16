@@ -248,7 +248,7 @@ import {
 } from '../giftCards/giftCardLedger'
 import { alQuedarPagadaEnTx } from '../creditPacks/entregaDelFolio'
 import { resolverPrueba, sobreDeLaPrueba, type PruebaDePosesion, type PruebaResuelta } from '../giftCards/giftCardProof'
-import { rechazoSellado, sellarSiEsDefinitivo, tomarLlaveDeCobro } from '../giftCards/giftCardPayKey'
+import { cerrarLlaveDeCobro, rechazoSellado, sellarSiEsDefinitivo, tomarLlaveDeCobro } from '../giftCards/giftCardPayKey'
 import { GiftCardError } from '../giftCards/giftCardErrors'
 import { MAX_SOBRES_POR_CUENTA, formatoPesos } from '../giftCards/giftCardLimits'
 import { ensureGiftCardTender, isGiftCardTenderKind, resolveGiftCardTenderForChargeInTx } from '../giftCards/giftCardTender'
@@ -259,7 +259,7 @@ import { MAX_TERMINAL_PAYMENT_CENTS } from '../shared/inputCaps'
 import type { SaleStampOutcome } from '../shared/loyaltyOnLateCustomer'
 import type { CalculoDelPremio, OpcionesDelCanje, OrigenDelCanje, StampRewardCanjeado } from '../wallet/redeemStampReward.service'
 import { textoDeFaltantes, tieneVariasPartes, type ParteDelPremio, type ParteSinUsar } from '../wallet/partesDelPremio'
-import { COMBO_CON_TARJETA_DE_REGALO, STAMP_COMBO_NO_GIFT_CARD, STAMP_COMBO_ONE_PAYMENT, ventaTraeComboEnTx } from '../wallet/ventaConCombo'
+import { STAMP_COMBO_ONE_PAYMENT } from '../wallet/ventaConCombo'
 import {
   CobroYaRegistrado,
   MesaAjenaSoloRecuperacion,
@@ -8386,6 +8386,23 @@ export async function getGiftCardPaymentByKey(venueId: string, idempotencyKey: s
 }
 
 /**
+ * 🔴 DINERO. hz:a029cb6b:D26: la caja no sabe cómo terminó un cobro con saldo que NO va a reenviar (una venta con premio combo). `null` =
+ * quedó CERRADO: no se cobró ni se cobrará aunque el primer envío llegue tarde, y la venta puede volver al carrito. Si ya se cobró,
+ * contesta ese cobro, igual que la consulta por llave.
+ */
+export async function cerrarCobroConSaldo(
+  venueId: string,
+  idempotencyKey: string,
+  staffId: string | null,
+): Promise<PayGiftCardBalanceResult | null> {
+  const cerrada = await prisma.$transaction(tx => cerrarLlaveDeCobro(tx, venueId, idempotencyKey, staffId), ORDER_LOCK_WAIT_BUDGET)
+  if (cerrada) return null
+  const cobro = await getGiftCardPaymentByKey(venueId, idempotencyKey)
+  if (!cobro) throw new GiftCardError('IDEMPOTENCY_KEY_REUSED', 'Esta llave ya registró otro cobro.', 409)
+  return cobro
+}
+
+/**
  * Cobrar con saldo de tarjeta de regalo en UNA transacción (R5): llave (Q91) → Order → sobre → turno; descuento condicionado; un REDEEM
  * por sobre y UN Payment del tender de sistema. Online-only. Nunca efectivo ni cambio: el monto no pasa de lo que debe la
  * cuenta y nunca hay vuelto. Cobrar no se gatea por plan (§ 6): una tarjeta vendida se honra aunque la función se apague.
@@ -8629,11 +8646,6 @@ export async function prepararAbonoConSaldoEnTx(
         rechazarCobroNuevoSobreCancelada(cuenta.fresh.status)
         // Rappi 2b (T7): releído bajo el candado (la lectura de arriba fue sin él).
         rechazarAccionDeCobroSobreRappiEnEfectivo(cuenta.fresh)
-        // Codex rumbo A código r3 #5 (dirección A): también la venta que YA existe (reabierta desde «Pedidos», o una mesa). El 409 del
-        // alta con saldo no la cubría. Bajo el candado de la Order: el canje del combo lo toma igual.
-        if (!COMBO_CON_TARJETA_DE_REGALO.encendido && (await ventaTraeComboEnTx(txCandado, { venueId, orderId }))) {
-          throw new ConflictError(STAMP_COMBO_NO_GIFT_CARD.message, STAMP_COMBO_NO_GIFT_CARD.code)
-        }
         // Codex #1 (cierre): el candado de la Order serializa escrituras, no el desenlace del banco. Con un cobro de terminal
         // cuyo resultado no está acreditado, el banco todavía puede aprobar ese dinero: descontar el saldo cobraría la venta
         // dos veces. Las salidas de repetición (la llave que ya cobró, la ganadora de una carrera) siguen antes y en el catch.
@@ -8973,13 +8985,13 @@ async function montoDeLaVentaNuevaEnTx(
 }
 
 /**
- * 🔴 DINERO. S5 (r6 #10, r7 #8; hz:ca384958:D3): lo que `pay-new-order` debita. Primero el ajuste de precio de siempre
- * (`montoDeLaVentaNuevaEnTx`). Con un combo, UN solo pago: lo debitado tiene que ser lo que la venta debe tras el premio (sin propina) y
- * con el importe que la cajera confirmó; otro monto (abono a mano, tarjeta que no alcanza, precio que subió) o «Se calcula al cobrar»
- * ⇒ 409 `STAMP_COMBO_ONE_PAYMENT` y la transacción se deshace: ni débito ni canje. La venta guarda su petición (`PAY_NEW_ORDER`). Un premio
- * de una parte y una venta sin premio siguen con el abono de hoy.
- * 🔴 Dirección A (14-dic): todo esto del combo está guardado detrás de `COMBO_CON_TARJETA_DE_REGALO`; apagado (como sale), un combo
- * aquí ⇒ 409 `STAMP_COMBO_NO_GIFT_CARD`.
+ * 🔴 DINERO. S5 (r6 #10, r7 #8; hz:ca384958:D3): lo que `pay-new-order` debita. Sin combo, el ajuste de precio de siempre
+ * (`montoDeLaVentaNuevaEnTx`). Con un combo, UN solo pago: lo que mandó la caja tiene que ser lo que la venta debe tras el premio (sin
+ * propina); otro monto (abono a mano, tarjeta que no alcanza, precio que subió o BAJÓ, hz:a029cb6b:D26) o «Se calcula al cobrar»
+ * ⇒ 409 `STAMP_COMBO_ONE_PAYMENT` y la transacción se deshace: ni débito ni canje. La venta guarda su petición (`PAY_NEW_ORDER`). Un
+ * premio de una parte y una venta sin premio siguen con el abono de hoy.
+ * 🔴 La caja manda el MISMO cuerpo que cotizó, con los precios vistos de los extras (`displayedModifierPrices`, hz:a029cb6b:D26): sin
+ * ellos, un extra que subió hace menos de 72 h haría deber aquí más que lo cotizado y cada intento acabaría en el 409.
  */
 export async function montoDelCobroConSaldoEnTx(
   tx: Prisma.TransactionClient,
@@ -8990,17 +9002,13 @@ export async function montoDelCobroConSaldoEnTx(
   venta: CreateOrderInput,
   premio: { reward: { parts: unknown } } | null,
 ): Promise<Prisma.Decimal> {
-  const montoACobrar = await montoDeLaVentaNuevaEnTx(tx, venueId, orderId, monto, cambiosDePrecio)
-  if (!premio || !tieneVariasPartes(premio.reward.parts)) return montoACobrar
-  // Dirección A (founder, 14-dic): «Tarjeta de regalo» con combo está apagada. Aquí el canje ya corrió en esta transacción: el 409 la
-  // deshace entera (ni débito ni canje ni venta).
-  if (!COMBO_CON_TARJETA_DE_REGALO.encendido) throw new ConflictError(STAMP_COMBO_NO_GIFT_CARD.message, STAMP_COMBO_NO_GIFT_CARD.code)
+  if (!premio || !tieneVariasPartes(premio.reward.parts)) return montoDeLaVentaNuevaEnTx(tx, venueId, orderId, monto, cambiosDePrecio)
   const debe = await saldoDeLaCuentaNuevaEnTx(tx, venueId, orderId)
-  if (typeof venta.stampRewardExpectedDiscount !== 'number' || !montoACobrar.equals(debe)) {
+  if (typeof venta.stampRewardExpectedDiscount !== 'number' || !monto.equals(debe)) {
     throw new ConflictError(STAMP_COMBO_ONE_PAYMENT.message, STAMP_COMBO_ONE_PAYMENT.code)
   }
   await guardarPeticionDelComboEnTx(tx, venueId, orderId, venta, 'PAY_NEW_ORDER')
-  return montoACobrar
+  return monto
 }
 
 /**
