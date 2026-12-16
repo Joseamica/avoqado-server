@@ -268,9 +268,9 @@ describe('generateDigitalReceipt · combos', () => {
           serviceChargeAmount: 0,
           total: 100,
           items: [
-            renglon('i1', 'Café', 50, 40.01, 'op1'),
+            { ...renglon('i1', 'Café', 50, 40.01, 'op1'), modifiers: [{ name: 'Leche de avena', quantity: 1, price: 10 }] },
             renglon('i2', 'Agua', 20, 20),
-            { ...renglon('i3', 'Pan', 50, 39.99, 'op1'), isCortesia: true },
+            { ...renglon('i3', 'Pan', 50, 39.99, 'op1'), isCortesia: true, modifiers: [{ name: 'Mantequilla', quantity: 1, price: 5 }] },
           ],
         },
       }),
@@ -284,6 +284,8 @@ describe('generateDigitalReceipt · combos', () => {
       ['Agua', 20, 20, false],
     ])
     expect(items.reduce((s: number, i: any) => s + centavos(i.total), 0)).toBe(centavos(ticketTotals.subtotal))
+    // El extra cobrado viaja con su precio; el de la pieza regalada, en 0: no se cobró.
+    expect(items.map((i: any) => i.modifiers.map((m: any) => m.price))).toEqual([[], [10], [0], []])
   })
 
   it('sin combos no consulta nada y los renglones salen como siempre', async () => {

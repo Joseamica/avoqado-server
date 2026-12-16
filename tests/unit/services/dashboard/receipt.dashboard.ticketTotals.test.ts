@@ -340,7 +340,10 @@ describe('generateAndStoreReceipt · combos (hz:eee2741e:D2)', () => {
       pieza('i3', 'Café', 'op2'),
       { ...pieza('i4', 'Pan', 'op2'), isCortesia: true },
     ])
-    prismaMock.orderItemModifier.findMany.mockResolvedValue([])
+    prismaMock.orderItemModifier.findMany.mockResolvedValue([
+      { orderItemId: 'i1', name: 'Leche de avena', price: 10, quantity: 1 },
+      { orderItemId: 'i4', name: 'Mantequilla', price: 5, quantity: 1 },
+    ])
     prismaMock.orderPromotion.findMany.mockResolvedValue([
       { id: 'op1', snapshotJson: { name: 'Combo Desayuno' } },
       { id: 'op2', snapshotJson: {} },
@@ -356,5 +359,7 @@ describe('generateAndStoreReceipt · combos (hz:eee2741e:D2)', () => {
       ['Café', 0, 0, true],
       ['Pan (Cortesía)', 0, 0, true],
     ])
+    // El extra cobrado viaja con su precio; el de la pieza regalada, en 0: no se cobró.
+    expect(items.map((i: any) => i.modifiers.map((m: any) => m.price))).toEqual([[], [10], [], [], [], [0]])
   })
 })

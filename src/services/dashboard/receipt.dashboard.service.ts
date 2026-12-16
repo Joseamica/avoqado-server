@@ -249,7 +249,16 @@ export async function generateAndStoreReceipt(
         }),
         nombresDeCombos,
         (name, total) => ({ name, quantity: 1, price: total, totalPrice: total, weightKg: null, modifiers: [] }),
-        (renglon, sufijo) => ({ ...renglon, name: renglon.name + sufijo, price: 0, totalPrice: 0, weightKg: null, pieza: true }),
+        (renglon, sufijo) => ({
+          ...renglon,
+          name: renglon.name + sufijo,
+          price: 0,
+          totalPrice: 0,
+          weightKg: null,
+          // Pieza regalada: su extra tampoco se cobró, y el recibo web diría «+$10.00 incluido».
+          modifiers: sufijo ? renglon.modifiers.map(m => ({ ...m, price: 0 })) : renglon.modifiers,
+          pieza: true,
+        }),
       ),
       subtotal: parseFloat(order.subtotal.toString()),
       taxAmount: parseFloat((order.taxAmount || (order as any).tax || 0).toString()), // Standardized to taxAmount

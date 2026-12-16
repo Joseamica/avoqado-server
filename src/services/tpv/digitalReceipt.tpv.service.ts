@@ -322,6 +322,8 @@ export async function generateDigitalReceipt(paymentId: string): Promise<Digital
             unitPrice: 0,
             total: 0,
             weightKg: null,
+            // Pieza regalada: su extra tampoco se cobró, y el recibo web diría «+$10.00 incluido».
+            modifiers: sufijo ? renglon.modifiers?.map(m => ({ ...m, price: 0 })) : renglon.modifiers,
             pieza: true,
           }),
         ),
