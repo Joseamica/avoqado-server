@@ -23,7 +23,14 @@ import { rechazarLlaveDeCambio, WHERE_NO_ES_CUENTA_APARTADA_DE_CAMBIO } from '..
 import { candadoDeLaLlave, rechazarSiLaLlaveSeCerroEnTx } from './pagarDespuesLlave'
 import type { ExchangeTxInput } from '../exchanges/exchange.service'
 import { lockTableOrderScope } from '@/services/shared/tableOrderLock'
-import { cuentaUnidaDeLaLlegada, RESERVATION_ORDER_MERGED, textoDeCuentaUnida } from '@/services/reservation/createOrderFromReservation'
+import {
+  CATEGORIA_VENTA_SIN_RED_DE_CITA_UNIDA,
+  cuentaUnidaDeLaLlegada,
+  RESERVATION_ORDER_MERGED,
+  textoDeCuentaUnida,
+  UNICO_CUENTA_DE_LA_RESERVA,
+} from '@/services/reservation/createOrderFromReservation'
+import { abrirCasos } from '@/services/moneyCases/abrirCasos'
 import type { AutomaticServiceChargeCapture } from './service-charge.mobile.service'
 /**
  * Mobile Order Service
@@ -2372,6 +2379,61 @@ function firmasDelDescuentoLibre(
   }
 }
 
+/** hz:e1c9f36f:D3 · El 409 de la venta ligada a una cita cuya cuenta ya se juntó con otra. */
+function errorDeCitaUnida(destino: Parameters<typeof textoDeCuentaUnida>[0]): ConflictError {
+  return new ConflictError(
+    textoDeCuentaUnida(destino, { siSeCobraAhi: 'cóbrala ahí', siNo: 'no se puede cobrar aquí' }),
+    RESERVATION_ORDER_MERGED,
+  )
+}
+
+/**
+ * hz:e1c9f36f:D3 · Lo que sale de `createOrderWithItems` cuando su venta ligada a una cita falló:
+ * - el choque del índice de «una cuenta por reserva» con una cuenta ya unida (la fusión confirmó después de la lectura, Codex r2 #1)
+ *   sale como el mismo 409 de la lectura, no como un 500;
+ * - si es una venta de la cola sin red y no es «Pagar después», el dinero ya se recibió y la venta no nace: se abre su caso en la
+ *   bandeja de casos de dinero (regla «Dinero: siempre hay un control»; Codex r2 #3), una sola vez por venta (llave por su
+ *   `externalId`). El importe no se sabe (el cobro viaja en otra petición que ya no sale): va «—».
+ * Mejor esfuerzo: si el caso no se puede escribir, el rechazo sale igual y queda en el log.
+ */
+async function rechazoDeVentaDeCitaUnida(
+  venueId: string,
+  input: CreateOrderInput,
+  reservationId: string | null,
+  externalId: string | null,
+  error: unknown,
+): Promise<unknown> {
+  if (!reservationId) return error
+  let rechazo = error
+  if (esChoqueDelUnico(error, UNICO_CUENTA_DE_LA_RESERVA)) {
+    const unida = await cuentaUnidaDeLaLlegada(prisma, { reservationId, venueId })
+    if (unida) rechazo = errorDeCitaUnida(unida.destino)
+  }
+  if (!(rechazo instanceof ConflictError) || rechazo.code !== RESERVATION_ORDER_MERGED) return rechazo
+  if (input.isOfflineReplay !== true || input.payLater === true) return rechazo
+  try {
+    await abrirCasos(prisma, [
+      {
+        category: CATEGORIA_VENTA_SIN_RED_DE_CITA_UNIDA,
+        key: `cita-unida:${venueId}:${externalId ?? reservationId}`,
+        venueId,
+        amount: null,
+        reservationId,
+        expectedState: { motivo: rechazo.message },
+        observedState: {
+          externalId,
+          metodoDePago: input.metodoDePago ?? null,
+          origen: input.source ?? null,
+          productos: input.items.length,
+        },
+      },
+    ])
+  } catch (casoError) {
+    logger.error('🚨 [CitaUnida] no se pudo abrir el caso de la venta sin red rechazada', { venueId, reservationId, externalId, casoError })
+  }
+  return rechazo
+}
+
 /**
  * El cuerpo de la transacción de `createOrderWithItems` (extraído sin cambiarlo, S2b): con la transacción de quien llama, nunca
  * abre otra ni usa `prisma`. Lo llaman `createOrderWithItems` y `payGiftCardOnNewOrder` (crear y cobrar con saldo juntos, Q58).
@@ -2431,11 +2493,7 @@ export async function crearVentaDeMostradorEnTx(
     // hz:e1c9f36f:D3: la cuenta de su llegada ya se juntó con otra y su servicio va allá; ligarle otra venta lo cobraría dos veces
     // (el índice de «una cuenta viva por reserva» ya no la ve). Como el anticipo, también desde la cola: queda visible en cuarentena.
     const unida = await cuentaUnidaDeLaLlegada(tx, { reservationId: linkedReservationId, venueId })
-    if (unida)
-      throw new ConflictError(
-        textoDeCuentaUnida(unida.destino, { siSeCobraAhi: 'cóbrala ahí', siNo: 'no se puede cobrar aquí' }),
-        RESERVATION_ORDER_MERGED,
-      )
+    if (unida) throw errorDeCitaUnida(unida.destino)
   }
   // 🔴 D6 · B v2 (Codex código r1 #1): el gerente del PIN de D4 aprueba sólo si sigue ACTIVO, y queda tomado hasta confirmar (como en
   // Mesas). En línea, 403; de la cola nunca se rechaza: entra como «sin aprobación» (D4 r5), sin su firma.
@@ -3324,7 +3382,7 @@ export async function createOrderWithItems(venueId: string, input: CreateOrderIn
       })
       if (winner) return responderConOrdenExistente(venueId, winner, input, true)
     }
-    throw error
+    throw await rechazoDeVentaDeCitaUnida(venueId, input, prep.linkedReservationId, externalId ?? null, error)
   }
   // Fuera de la transacción: el canje del premio del reintento usa `prisma`.
   if ('existente' in created) return responderConOrdenExistente(venueId, created.existente, input)

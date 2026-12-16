@@ -53,8 +53,10 @@ export async function cuentaUnidaDeLaLlegada(
   tx: Prisma.TransactionClient,
   { reservationId, venueId }: { reservationId: string; venueId: string },
 ): Promise<{ destino: ({ id: string } & DestinoDeLaUnion) | null } | null> {
+  // Manda la MARCA de la unión, no el estado (Astra): si dinero tardío le cambia el estado a la cuenta unida, su servicio sigue allá.
+  // El índice `Order_reservationId_alive_or_merged_key` deja una sola por reserva.
   const unida = await tx.order.findFirst({
-    where: { reservationId, venueId, status: 'CANCELLED', mergedIntoOrderId: { not: null } },
+    where: { reservationId, venueId, mergedIntoOrderId: { not: null } },
     select: { mergedIntoOrderId: true },
   })
   if (!unida?.mergedIntoOrderId) return null
@@ -66,7 +68,7 @@ export async function cuentaUnidaDeLaLlegada(
       select: { id: true, orderNumber: true, status: true, paymentStatus: true, mergedIntoOrderId: true },
     })
     if (!fila) return { destino: null }
-    if (fila.status !== 'CANCELLED' || !fila.mergedIntoOrderId)
+    if (!fila.mergedIntoOrderId)
       return { destino: { id: fila.id, orderNumber: fila.orderNumber, status: fila.status, paymentStatus: fila.paymentStatus } }
     id = fila.mergedIntoOrderId
   }
@@ -78,17 +80,23 @@ export async function cuentaVivaDeLaLlegada(
   tx: Prisma.TransactionClient,
   { reservationId, venueId }: { reservationId: string; venueId: string },
 ): Promise<string | null> {
+  const unida = await cuentaUnidaDeLaLlegada(tx, { reservationId, venueId })
+  if (unida) return unida.destino && !ALIVE_ORDER_EXCLUDED_STATUSES.includes(unida.destino.status) ? unida.destino.id : null
   const propia = await tx.order.findFirst({
     where: { reservationId, venueId, status: { notIn: ALIVE_ORDER_EXCLUDED_STATUSES } },
     select: { id: true },
   })
-  if (propia) return propia.id
-  const unida = await cuentaUnidaDeLaLlegada(tx, { reservationId, venueId })
-  return unida?.destino && !ALIVE_ORDER_EXCLUDED_STATUSES.includes(unida.destino.status) ? unida.destino.id : null
+  return propia?.id ?? null
 }
 
 /** hz:e1c9f36f:D3 · Código del 409 de una venta ligada a una cita cuya cuenta ya se juntó con otra. */
 export const RESERVATION_ORDER_MERGED = 'RESERVATION_ORDER_MERGED'
+
+/** hz:e1c9f36f:D3 · El índice de «una cuenta por reserva» (contando la unida). Forma del P2002 como `esChoqueDelUnico` la lee. */
+export const UNICO_CUENTA_DE_LA_RESERVA = { indice: 'Order_reservationId_alive_or_merged_key', columnas: ['reservationId'] }
+
+/** hz:e1c9f36f:D3 (Codex r2 #3) · Caso de dinero: una venta sin red, ya cobrada, ligada a una cita cuya cuenta ya se juntó con otra. */
+export const CATEGORIA_VENTA_SIN_RED_DE_CITA_UNIDA = 'OFFLINE_SALE_ON_MERGED_APPOINTMENT'
 
 /** hz:e1c9f36f:D3 · El texto de «la cuenta de esta cita se juntó con otra». `siSeCobraAhi` sólo cuando la cuenta destino sigue por
  *  cobrar (Codex r2 #4: nunca «cóbrala ahí» con una cuenta cancelada, pagada o perdida). */
@@ -151,17 +159,18 @@ export async function createOrderFromReservation(
   // CANCELLED, DELETED): a cancelled order must not block its replacement,
   // and two concurrent check-ins can't both insert (the loser gets P2002,
   // which the caller catches OUTSIDE the tx and resolves to the winner's order).
-  const existing = await tx.order.findFirst({
-    where: { reservationId, venueId, status: { notIn: ALIVE_ORDER_EXCLUDED_STATUSES } },
-    select: { id: true },
-  })
-  if (existing) return { orderId: existing.id, created: false }
-  // hz:e1c9f36f:D3: si su cuenta se juntó con otra, la cita ya se cobra allá: se contesta con esa (viva) y nunca se abre otra.
+  // hz:e1c9f36f:D3: si su cuenta se juntó con otra, la cita ya se cobra allá: se contesta con esa (viva) y nunca se abre otra. Va
+  // antes que la cuenta propia: la marca de la unión manda aunque dinero tardío le cambie el estado a la cuenta unida (Astra).
   const unida = await cuentaUnidaDeLaLlegada(tx, { reservationId, venueId })
   if (unida)
     return unida.destino && !ALIVE_ORDER_EXCLUDED_STATUSES.includes(unida.destino.status)
       ? { orderId: unida.destino.id, created: false }
       : null
+  const existing = await tx.order.findFirst({
+    where: { reservationId, venueId, status: { notIn: ALIVE_ORDER_EXCLUDED_STATUSES } },
+    select: { id: true },
+  })
+  if (existing) return { orderId: existing.id, created: false }
   // Codex c4 #2: la cuenta que anuló «Deshacer llegada» es de la llegada anterior y no frena la de la vigente.
   if (
     input.noReabrirAnulada &&

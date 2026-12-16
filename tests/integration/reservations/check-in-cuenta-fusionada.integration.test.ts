@@ -16,7 +16,8 @@ import prisma from '@/utils/prismaClient'
 import { checkInReservationAndOpenOrder, undoCheckInConSello, type CheckInActor } from '@/services/reservation/checkIn.service'
 import { abrirCuentaDeLaLlegadaEnTx } from '@/services/reservation/createOrderFromReservation'
 import { randomUUID } from 'node:crypto'
-import { createOrderWithItems, mergeOrders } from '@/services/mobile/order.mobile.service'
+import { createOrderWithItems, mergeOrders, mergeOrdersInTransaction } from '@/services/mobile/order.mobile.service'
+import { CATEGORIA_VENTA_SIN_RED_DE_CITA_UNIDA } from '@/services/reservation/createOrderFromReservation'
 import { withDeadlockRetry, withSerializableRetry } from '@/utils/serializableRetry'
 import { PRESUPUESTO_DEL_SELLO } from '@/services/wallet/stampLedger.service'
 
@@ -144,6 +145,7 @@ describe('hz:e1c9f36f:D3 — la cita cuya cuenta se juntó con otra no se cobra 
     await step(() => prisma.orderItem.deleteMany({ where: { order: { venueId } } }))
     await step(() => prisma.order.deleteMany({ where: { venueId } }))
     await step(() => prisma.activityLog.deleteMany({ where: { venueId } }))
+    await step(() => prisma.moneyAnomaly.deleteMany({ where: { venueId } }))
     await step(() => prisma.reservation.deleteMany({ where: { venueId } }))
     await step(() => prisma.product.deleteMany({ where: { venueId } }))
     await step(() => prisma.menuCategory.deleteMany({ where: { venueId } }))
@@ -248,6 +250,112 @@ describe('hz:e1c9f36f:D3 — la cita cuya cuenta se juntó con otra no se cobra 
     } as any)
     await expect(venta).rejects.toMatchObject({ statusCode: 409, code: 'RESERVATION_ORDER_MERGED' })
     await expect(venta).rejects.toThrow(/cóbrala ahí/)
+    expect((await cuentasVivasConLaCita(r.id, [bebida.id])).map(o => o.id)).toEqual([bebida.id])
+  })
+
+  /** La venta del carrito del POS ligada a la cita (lo que manda «Inscribir y cobrar» o cobrar la cita). */
+  const ventaDeLaCita = (reservationId: string, extra: Record<string, unknown> = {}) =>
+    createOrderWithItems(venueId!, {
+      staffId: staffId!,
+      source: 'AVOQADO_ANDROID',
+      orderType: 'TAKEOUT',
+      items: [{ productId: corteId!, quantity: 1 }],
+      externalId: randomUUID(),
+      reservationId,
+      ...extra,
+    } as any)
+
+  it('🔴 Codex r2 #1: la venta que cruza con la fusión en el mismo segundo no abre otra cuenta (lo impide la base)', async () => {
+    const r = await cita()
+    const primera = await llegada(r.id)
+    const bebida = await cuentaDeBebida()
+    let soltar!: () => void
+    const puerta = new Promise<void>(res => (soltar = res))
+    let avisarUnida!: () => void
+    const unida = new Promise<void>(res => (avisarUnida = res))
+    // CAJERA B junta las cuentas y su transacción sigue sin confirmar mientras CAJERA A cobra la cita.
+    const fusion = withDeadlockRetry(
+      async tx => {
+        await mergeOrdersInTransaction(tx, venueId!, bebida.id, primera.orderId!)
+        avisarUnida()
+        await puerta
+      },
+      { etiqueta: 'itest-fusion', timeout: 30_000, maxWait: 5_000 },
+    )
+    await unida
+    const venta = ventaDeLaCita(r.id).then(
+      () => null,
+      (e: unknown) => e,
+    )
+    // La venta ya leyó «sin unir» y su alta espera en la base a la fusión (choca con la cuenta de la cita).
+    const limite = Date.now() + 10_000
+    for (;;) {
+      const [{ n }] = await prisma.$queryRaw<Array<{ n: number }>>`
+        SELECT count(*)::int AS n FROM pg_locks WHERE NOT granted AND locktype = 'transactionid'`
+      if (n > 0) break
+      if (Date.now() > limite) throw new Error('la venta nunca llegó a esperar a la fusión')
+      await new Promise(res => setTimeout(res, 50))
+    }
+    soltar()
+    await fusion
+
+    expect(await venta).toMatchObject({ statusCode: 409, code: 'RESERVATION_ORDER_MERGED' })
+    expect((await cuentasVivasConLaCita(r.id, [bebida.id])).map(o => o.id)).toEqual([bebida.id])
+  })
+
+  it('🔴 la base no deja otra cuenta para la cita unida aunque un escritor no lea la marca de la unión', async () => {
+    const r = await cita()
+    const primera = await llegada(r.id)
+    const bebida = await cuentaDeBebida()
+    await mergeOrders(venueId!, bebida.id, primera.orderId!)
+
+    await expect(
+      prisma.order.create({
+        data: {
+          venueId: venueId!,
+          orderNumber: `ITEST-FUS-${RUN}-X${++k}`,
+          subtotal: 200,
+          taxAmount: 0,
+          total: 200,
+          remainingBalance: 200,
+          paymentStatus: 'PENDING',
+          status: 'CONFIRMED',
+          reservationId: r.id,
+        },
+      }),
+    ).rejects.toMatchObject({ code: 'P2002' })
+  })
+
+  it('🔴 Astra: si la cuenta unida cambia de estado después (dinero tardío), manda la marca de la unión', async () => {
+    const r = await cita()
+    const primera = await llegada(r.id)
+    const bebida = await cuentaDeBebida()
+    await mergeOrders(venueId!, bebida.id, primera.orderId!)
+    await prisma.order.update({ where: { id: primera.orderId! }, data: { status: 'COMPLETED' } })
+
+    expect((await llegada(r.id)).orderId).toBe(bebida.id)
+    await expect(deshacer(r.id)).rejects.toMatchObject({ code: 'CHECK_IN_UNDO_NOT_APPLICABLE' })
+    await expect(ventaDeLaCita(r.id)).rejects.toMatchObject({ code: 'RESERVATION_ORDER_MERGED' })
+  })
+
+  it('🔴 Codex r2 #3: la venta sin red ya cobrada que llega tras la unión se rechaza y abre UN caso de dinero', async () => {
+    const r = await cita()
+    const primera = await llegada(r.id)
+    const bebida = await cuentaDeBebida()
+    await mergeOrders(venueId!, bebida.id, primera.orderId!)
+    const externalId = randomUUID()
+    const deLaCola = () => ventaDeLaCita(r.id, { externalId, isOfflineReplay: true, payLater: false, metodoDePago: 'CASH' })
+
+    await expect(deLaCola()).rejects.toMatchObject({ statusCode: 409, code: 'RESERVATION_ORDER_MERGED' })
+    // «Reintentar» desde «Operaciones por revisar»: el mismo rechazo y ningún caso de más.
+    await expect(deLaCola()).rejects.toMatchObject({ code: 'RESERVATION_ORDER_MERGED' })
+    // En línea la CAJERA ve el aviso antes de cobrar, y «Pagar después» no recibió dinero: ninguno abre caso.
+    await expect(ventaDeLaCita(r.id)).rejects.toMatchObject({ code: 'RESERVATION_ORDER_MERGED' })
+    await expect(ventaDeLaCita(r.id, { isOfflineReplay: true, payLater: true })).rejects.toMatchObject({ code: 'RESERVATION_ORDER_MERGED' })
+
+    const casos = await prisma.moneyAnomaly.findMany({ where: { venueId, category: CATEGORIA_VENTA_SIN_RED_DE_CITA_UNIDA }, take: 5 })
+    expect(casos).toHaveLength(1)
+    expect(casos[0]).toMatchObject({ reservationId: r.id, stripeEventId: `cita-unida:${venueId}:${externalId}` })
     expect((await cuentasVivasConLaCita(r.id, [bebida.id])).map(o => o.id)).toEqual([bebida.id])
   })
 
