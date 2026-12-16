@@ -12,6 +12,7 @@
  * - `misIntentos`: lo de los últimos 90 días, sin Stripe (fallo #6).
  */
 import { randomInt } from 'node:crypto'
+import { formatInTimeZone } from 'date-fns-tz'
 import { Prisma, StaffRole, type IntentoDePago } from '@prisma/client'
 import logger from '@/config/logger'
 import { BadRequestError, ConflictError, NotFoundError } from '@/errors/AppError'
@@ -171,6 +172,9 @@ export async function avisarPago(
   const previo = await comprobanteGuardado(venueId, i.clientKey)
   if (previo) return respuesta(previo, venueId)
 
+  const venue = await prisma.venue.findUnique({ where: { id: venueId }, select: { name: true, timezone: true } })
+  if (i.fechaOperacion > formatInTimeZone(new Date(), venue?.timezone || 'America/Mexico_City', 'yyyy-MM-dd'))
+    throw new BadRequestError('La fecha de la transferencia no puede ser posterior a hoy.', 'AVISO_INVALIDO')
   const ext = EXTENSION[i.archivo.mimeType]
   if (!ext) throw new BadRequestError('El comprobante va en PDF, PNG, JPG o WEBP.', 'COMPROBANTE_INVALIDO')
   if (i.archivo.buffer.length > MAX_BYTES) throw new BadRequestError('El comprobante pesa más de 10 MB.', 'COMPROBANTE_INVALIDO')
@@ -200,7 +204,7 @@ export async function avisarPago(
   }
 
   const r = await respuesta({ intentoId: nuevo.intento.id }, venueId, nuevo.intento)
-  await avisarAlEquipo(venueId, { ...nuevo, montoCents: i.montoCents, conTarjetaViva: r.conTarjetaViva })
+  await avisarAlEquipo(venueId, venue?.name ?? venueId, { ...nuevo, montoCents: i.montoCents, conTarjetaViva: r.conTarjetaViva })
   return r
 }
 
@@ -249,29 +253,35 @@ const comprobanteGuardado = (venueId: string, clientKey: string) =>
 
 /** Su intento y su mensaje. La pista de tarjeta la decide Stripe y nunca frena el aviso (R3): si no responde, sin tarjeta. */
 async function respuesta(c: { intentoId: string }, venueId: string, leido?: IntentoDePago) {
-  const intento = leido ?? (await prisma.intentoDePago.findUnique({ where: { id: c.intentoId } }))
-  const conTarjetaViva = await stripeCobraUnPlan(venueId).catch(() => false)
-  return { intento: intento!, conTarjetaViva, mensaje: conTarjetaViva ? MENSAJE_AVISO_CON_TARJETA : MENSAJE_AVISO_SIN_TARJETA }
+  const intento = leido ?? (await prisma.intentoDePago.findFirst({ where: { id: c.intentoId, venueId } }))
+  if (!intento) throw new NotFoundError('No encontramos ese pago en tu negocio.', 'INTENTO_NO_ENCONTRADO')
+  const conTarjetaViva = await stripeCobraUnPlan(venueId).catch(e => {
+    logger.warn('planes libres: no se pudo leer si paga con tarjeta; el aviso sigue como sin tarjeta', {
+      venueId,
+      intentoId: intento.id,
+      error: e instanceof Error ? e.message : String(e),
+    })
+    return false
+  })
+  return { intento, conTarjetaViva, mensaje: conTarjetaViva ? MENSAJE_AVISO_CON_TARJETA : MENSAJE_AVISO_SIN_TARJETA }
 }
 
 /** Después del commit. Si falla, sólo el log: el aviso ya está en «Avisos de pago» (residuo aceptado de r6). */
 async function avisarAlEquipo(
   venueId: string,
+  venueName: string,
   a: { intento: IntentoDePago; comprobanteId: string; sinInstruccion: boolean; montoCents: number; conTarjetaViva: boolean },
 ): Promise<void> {
   try {
-    const [destinatarios, venue] = await Promise.all([
-      getDestinatariosDelAlta(),
-      prisma.venue.findUnique({ where: { id: venueId }, select: { name: true } }),
-    ])
+    const destinatarios = await getDestinatariosDelAlta()
     if (!destinatarios.length) {
       logger.warn('planes libres: aviso de pago sin destinatarios de avisos internos', { venueId, intentoId: a.intento.id })
       return
     }
     const base = (process.env.SUPERADMIN_URL || 'https://superadmin.avoqado.io').replace(/\/$/, '')
-    for (const to of destinatarios)
-      await emailService.sendAvisoDePagoEmail(to, {
-        venueName: venue?.name ?? venueId,
+    for (const to of destinatarios) {
+      const salio = await emailService.sendAvisoDePagoEmail(to, {
+        venueName,
         folio: a.intento.folio,
         montoCents: a.montoCents,
         importeEsperadoCents: a.intento.importeCents,
@@ -281,6 +291,15 @@ async function avisarAlEquipo(
         // Resend no acepta la misma llave con otro destinatario: una por persona.
         idempotencyKey: `aviso-de-pago-${a.comprobanteId}:${to}`,
       })
+      // `sendEmail` no lanza: devuelve false y su log no trae el folio.
+      if (!salio)
+        logger.warn('planes libres: no salió el correo del aviso de pago (el aviso ya quedó)', {
+          venueId,
+          intentoId: a.intento.id,
+          folio: a.intento.folio,
+          to,
+        })
+    }
   } catch (e) {
     logger.error('planes libres: no salió el correo del aviso de pago (el aviso ya quedó)', {
       venueId,
@@ -307,9 +326,10 @@ export async function misIntentos(venueId: string): Promise<{ intentos: IntentoP
   const ahora = Date.now()
   const where: Prisma.IntentoDePagoWhereInput = {
     venueId,
-    createdAt: { gte: new Date(ahora - DIAS_QUE_VE_LA_DUENA * DIA_MS) },
     OR: [
-      { estado: { notIn: ['INSTRUIDO', 'LIGADO'] } },
+      // Un aviso sin resolver nunca se cae de la lista (revisión #3).
+      { estado: 'AVISADO' },
+      { estado: { notIn: ['INSTRUIDO', 'LIGADO'] }, createdAt: { gte: new Date(ahora - DIAS_QUE_VE_LA_DUENA * DIA_MS) } },
       { estado: 'INSTRUIDO', createdAt: { gte: new Date(ahora - DIAS_DE_UN_INSTRUIDO * DIA_MS) } },
     ],
   }
@@ -322,7 +342,7 @@ export async function misIntentos(venueId: string): Promise<{ intentos: IntentoP
     }),
     prisma.intentoDePago.count({ where }),
   ])
-  const pagadoHasta = filas.some(f => f.estado === 'CONFIRMADO') ? await textoDePagadoHasta(venueId) : null
+  const ultimo = filas.some(f => f.estado === 'CONFIRMADO') ? await ultimoConfirmado(venueId) : null
   return {
     total,
     intentos: filas.map(f => {
@@ -331,9 +351,9 @@ export async function misIntentos(venueId: string): Promise<{ intentos: IntentoP
         f.estado === 'AVISADO'
           ? MENSAJE_AVISO_SIN_TARJETA
           : f.estado === 'CONFIRMADO'
-            ? pagadoHasta
-              ? `Confirmamos tu pago. Tu plan ${planName ? `${planName} ` : ''}está pagado hasta el ${pagadoHasta}`
-              : 'Confirmamos tu pago.'
+            ? f.id === ultimo?.id && ultimo.pagadoHasta
+              ? `Confirmamos tu pago. Tu plan ${planName ? `${planName} ` : ''}está pagado hasta el ${ultimo.pagadoHasta}`
+              : 'Confirmamos tu pago'
             : (MENSAJE_POR_ESTADO[f.estado] ?? null)
       return {
         id: f.id,
@@ -349,11 +369,19 @@ export async function misIntentos(venueId: string): Promise<{ intentos: IntentoP
   }
 }
 
-/** «Pagado hasta» = `finPagado` (fallo #4), en la zona del negocio. */
-async function textoDePagadoHasta(venueId: string): Promise<string | null> {
-  const [fin, venue] = await Promise.all([
+/**
+ * «Pagado hasta» = `finPagado` (fallo #4), en la zona del negocio. Es del negocio entero, así que sólo lo lleva el último CONFIRMADO
+ * (por confirmación): tras un CAMBIO, el del plan anterior no dice la fecha del nuevo (revisión #13).
+ */
+async function ultimoConfirmado(venueId: string): Promise<{ id: string; pagadoHasta: string | null } | null> {
+  const [ultimo, fin, venue] = await Promise.all([
+    prisma.intentoDePago.findFirst({
+      where: { venueId, estado: 'CONFIRMADO' },
+      orderBy: [{ cerradoEn: { sort: 'desc', nulls: 'last' } }, { createdAt: 'desc' }, { id: 'desc' }],
+      select: { id: true },
+    }),
     finPagado(prisma, venueId),
     prisma.venue.findUnique({ where: { id: venueId }, select: { timezone: true } }),
   ])
-  return fin ? fechaCorta(fin, venue?.timezone) : null
+  return ultimo && { id: ultimo.id, pagadoHasta: fin ? fechaCorta(fin, venue?.timezone) : null }
 }

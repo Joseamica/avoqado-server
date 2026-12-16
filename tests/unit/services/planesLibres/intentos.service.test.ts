@@ -8,6 +8,7 @@
  * almacenamiento privado y el correo se simulan.
  */
 import { Prisma } from '@prisma/client'
+import logger from '@/config/logger'
 import { prismaMock } from '@tests/__helpers__/setup'
 
 let mockListos = true
@@ -126,6 +127,25 @@ function casa(fila: Fila, where: Fila = {}): boolean {
   })
 }
 
+/** `orderBy` de Prisma como Postgres: en DESC los null van primero salvo `nulls: 'last'`. */
+function ordenar(filas: Fila[], orderBy: Fila[] = []): Fila[] {
+  const reglas = orderBy.map(o => {
+    const [campo, v] = Object.entries(o)[0]
+    const sort = typeof v === 'string' ? v : v.sort
+    return { campo, sort, nulls: (typeof v === 'object' && v.nulls) || (sort === 'desc' ? 'first' : 'last') }
+  })
+  return [...filas].sort((a, b) => {
+    for (const { campo, sort, nulls } of reglas) {
+      const x = a[campo]
+      const y = b[campo]
+      if (x === y) continue
+      if (x == null || y == null) return (x == null ? -1 : 1) * (nulls === 'first' ? 1 : -1)
+      return (x < y ? -1 : 1) * (sort === 'desc' ? -1 : 1)
+    }
+    return 0
+  })
+}
+
 function nuevoIntento(o: Fila): Fila {
   const ahora = o.createdAt ?? new Date()
   return {
@@ -158,8 +178,11 @@ function instalarBase() {
       intentos.push(fila)
       return { ...fila }
     }),
-    findFirst: jest.fn(async ({ where }: { where: Fila }) => {
-      const f = intentos.find(i => casa(i, where))
+    findFirst: jest.fn(async ({ where, orderBy }: { where: Fila; orderBy?: Fila[] }) => {
+      const f = ordenar(
+        intentos.filter(i => casa(i, where)),
+        orderBy,
+      )[0]
       return f ? { ...f } : null
     }),
     findUnique: jest.fn(async ({ where }: { where: Fila }) => {
@@ -233,7 +256,7 @@ const aviso = (o: Partial<Parameters<typeof avisarPago>[2]> = {}): Parameters<ty
   montoCents: 115884,
   banco: 'Banco de la dueña',
   cuentaOrigen: '1234',
-  fechaOperacion: '2027-01-05',
+  fechaOperacion: '2026-11-30',
   archivo: archivo(),
   ...o,
 })
@@ -435,7 +458,7 @@ describe('avisarPago', () => {
         montoCents: 115884,
         banco: 'Banco de la dueña',
         cuentaOrigen: '1234',
-        fechaOperacion: new Date('2027-01-05T00:00:00.000Z'),
+        fechaOperacion: new Date('2026-11-30T00:00:00.000Z'),
         creadoPorId: STAFF,
       }),
     ])
@@ -614,12 +637,53 @@ describe('avisarPago', () => {
     expect(comprobantes).toHaveLength(1)
   })
 
-  it('si el correo falla, la dueña no ve error (el aviso ya quedó)', async () => {
-    jest.mocked(emailService.sendAvisoDePagoEmail).mockRejectedValue(new Error('Resend caído'))
-    await expect(avisarPago(VENUE, STAFF, aviso())).resolves.toMatchObject({ mensaje: SIN_TARJETA })
+  it('si el correo falla (devuelve false), la dueña no ve error y queda un warn con el folio y el intento', async () => {
+    jest.mocked(emailService.sendAvisoDePagoEmail).mockResolvedValue(false)
+    const r = await avisarPago(VENUE, STAFF, aviso())
+    expect(r).toMatchObject({ mensaje: SIN_TARJETA })
+    expect(logger.warn).toHaveBeenCalledWith(
+      expect.stringContaining('correo del aviso de pago'),
+      expect.objectContaining({ venueId: VENUE, intentoId: r.intento.id, folio: r.intento.folio, to: 'equipo@example.com' }),
+    )
     jest.mocked(getDestinatariosDelAlta).mockRejectedValue(new Error('sin base'))
     await expect(avisarPago(VENUE, STAFF, aviso({ clientKey: 'clave-del-aviso-0009' }))).resolves.toMatchObject({ mensaje: SIN_TARJETA })
     expect(comprobantes).toHaveLength(2)
+  })
+})
+
+describe('avisarPago · arreglos de la revisión de C4', () => {
+  it('(#4) Stripe sin respuesta: sigue sin tarjeta (fallo #2) y deja un warn con el negocio y el intento', async () => {
+    mockInventario.mockRejectedValue(new Error('ETIMEDOUT'))
+    const r = await avisarPago(VENUE, STAFF, aviso())
+    expect(r).toMatchObject({ conTarjetaViva: false, mensaje: SIN_TARJETA })
+    expect(logger.warn).toHaveBeenCalledWith(
+      expect.stringContaining('tarjeta'),
+      expect.objectContaining({ venueId: VENUE, intentoId: r.intento.id }),
+    )
+  })
+
+  it('(#6) el reenvío lee su intento dentro del negocio: uno ajeno da 404 y no se filtra', async () => {
+    const ajeno = sembrar({ venueId: OTRO, estado: 'AVISADO', cotizacion: COTIZACION, importeCents: COTIZACION.importeCents })
+    comprobantes.push({ id: 'ccomprobanteajeno00000001', venueId: VENUE, intentoId: ajeno.id, clientKey: 'clave-del-aviso-0001' })
+    await expect(avisarPago(VENUE, STAFF, aviso())).rejects.toMatchObject({ statusCode: 404 })
+  })
+
+  it('(#10) la fecha de la transferencia no puede ser posterior a hoy en la zona del negocio', async () => {
+    // 5-ene 03:00 UTC = 4-ene 21:00 en Ciudad de México: el 5 todavía es mañana para el negocio.
+    jest.useFakeTimers({
+      now: new Date('2027-01-05T03:00:00.000Z'),
+      doNotFake: ['nextTick', 'queueMicrotask', 'setImmediate', 'setInterval', 'setTimeout', 'hrtime', 'performance'],
+    })
+    try {
+      await expect(avisarPago(VENUE, STAFF, aviso({ fechaOperacion: '2027-01-05' }))).rejects.toMatchObject({
+        statusCode: 400,
+        message: 'La fecha de la transferencia no puede ser posterior a hoy.',
+      })
+      expect(mockGuardar).not.toHaveBeenCalled()
+      await expect(avisarPago(VENUE, STAFF, aviso({ fechaOperacion: '2027-01-04' }))).resolves.toMatchObject({ mensaje: SIN_TARJETA })
+    } finally {
+      jest.useRealTimers()
+    }
   })
 })
 
@@ -663,6 +727,35 @@ describe('misIntentos', () => {
     })
     expect(mockInventario).not.toHaveBeenCalled()
     expect(jest.mocked((prismaMock as any).intentoDePago.findMany).mock.calls[0][0].take).toBeLessThanOrEqual(100)
+  })
+
+  it('(#3) un AVISADO nunca se cae de la lista, aunque su instrucción tenga más de 90 días', async () => {
+    const avisadoMuyViejo = sembrar({
+      estado: 'AVISADO',
+      cotizacion: COTIZACION,
+      importeCents: COTIZACION.importeCents,
+      createdAt: hace(120),
+    })
+    sembrar({ estado: 'CONFIRMADO', cotizacion: COTIZACION, importeCents: COTIZACION.importeCents, createdAt: hace(120) })
+    const r = await misIntentos(VENUE)
+    expect(r.total).toBe(1)
+    expect(r.intentos.map(i => [i.id, i.mensaje])).toEqual([[avisadoMuyViejo.id, SIN_TARJETA]])
+  })
+
+  it('(#13) sólo el CONFIRMADO más reciente (por confirmación) lleva el «pagado hasta»; los demás, «Confirmamos tu pago»', async () => {
+    jest.mocked(finPagado).mockResolvedValue(new Date('2027-04-04T18:00:00.000Z'))
+    const pro = { cotizacion: COTIZACION, importeCents: COTIZACION.importeCents }
+    const premium = { cotizacion: { ...COTIZACION, planName: 'Premium' }, importeCents: COTIZACION.importeCents }
+    // Instruido antes pero confirmado al último: es el que manda.
+    const ultimo = sembrar({ ...premium, estado: 'CONFIRMADO', createdAt: hace(20), cerradoEn: hace(1) })
+    const anterior = sembrar({ ...pro, estado: 'CONFIRMADO', createdAt: hace(3), cerradoEn: hace(2) })
+    const viejo = sembrar({ ...pro, estado: 'CONFIRMADO', createdAt: hace(40), cerradoEn: hace(39) })
+    const r = await misIntentos(VENUE)
+    expect(r.intentos.map(i => [i.id, i.mensaje])).toEqual([
+      [anterior.id, 'Confirmamos tu pago'],
+      [ultimo.id, 'Confirmamos tu pago. Tu plan Premium está pagado hasta el 4-abr'],
+      [viejo.id, 'Confirmamos tu pago'],
+    ])
   })
 
   it('sin intentos: lista vacía y no lee el «pagado hasta»', async () => {

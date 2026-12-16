@@ -15,7 +15,8 @@ const TIPOS = ['application/pdf', 'image/png', 'image/jpeg', 'image/webp']
 const comprobante = multer({
   storage: multer.memoryStorage(),
   // `+ 1`: busboy corta el archivo que LLEGA al límite; con el número pelón, 10 MB exactos no pasarían. El servicio vuelve a medir.
-  limits: { fileSize: 10 * 1024 * 1024 + 1, files: 1 },
+  // Seis campos de texto cortos (la llave, el intento, el monto, el banco, la cuenta y la fecha): con margen, nunca 1 MB por campo.
+  limits: { fileSize: 10 * 1024 * 1024 + 1, files: 1, fields: 10, fieldSize: 1024 },
   fileFilter: (_req, file, acepta) =>
     TIPOS.includes(file.mimetype) ? acepta(null, true) : acepta(new multer.MulterError('LIMIT_UNEXPECTED_FILE', file.fieldname)),
 })
@@ -28,7 +29,11 @@ function archivoDelComprobante(req: Request, res: Response, next: NextFunction) 
     if (!codigo) return next(error)
     return next(
       new BadRequestError(
-        codigo === 'LIMIT_FILE_SIZE' ? 'El comprobante pesa más de 10 MB.' : 'Sube un solo comprobante en PDF, PNG, JPG o WEBP.',
+        codigo === 'LIMIT_FILE_SIZE'
+          ? 'El comprobante pesa más de 10 MB.'
+          : codigo === 'LIMIT_FIELD_COUNT' || codigo === 'LIMIT_FIELD_VALUE' || codigo === 'LIMIT_FIELD_KEY'
+            ? 'El aviso trae datos de más o demasiado largos.'
+            : 'Sube un solo comprobante en PDF, PNG, JPG o WEBP.',
         'COMPROBANTE_INVALIDO',
       ),
     )
