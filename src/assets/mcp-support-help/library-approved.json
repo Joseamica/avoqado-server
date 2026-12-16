@@ -176,7 +176,7 @@
       "gateKind": "FEATURE"
     },
     "android/inventario/contar-existencia": {
-      "sha256": "ddc8f2818037d12173baee73cb4aac9654a7d0c508f7551badca67bf07b975f9",
+      "sha256": "aebaa7b87788ec5f4e629bafa98fb13488f7814187e7028503571aa563e16335",
       "requiredPermissions": [
         "inventory:read",
         "inventory:create",
@@ -188,10 +188,11 @@
       "gateKind": "FEATURE"
     },
     "android/inventario/crear-orden-de-compra": {
-      "sha256": "51670723a989d93760d5ff3f14c1508c78ef13e9e6f5807409dc1739db27df0e",
+      "sha256": "03f49cecfb6aa8f73940934c5506673a14ab60ab6f71d6a92856bd728adf70f7",
       "requiredPermissions": [
         "inventory:read",
-        "inventory:create"
+        "inventory:create",
+        "inventory:pos-section"
       ],
       "featureCode": "INVENTORY_TRACKING",
       "gateKind": "FEATURE"
@@ -209,10 +210,11 @@
       "gateKind": "FEATURE"
     },
     "android/inventario/enviar-orden-de-compra": {
-      "sha256": "14578a17477e13aca3c43bca195b069b08cf33e5251ca513f4c04d6c9b339204",
+      "sha256": "4f47845e4cf3bc141a3e52e456b52164418e2fe77114e84aeaff460ded008b55",
       "requiredPermissions": [
         "inventory:read",
-        "inventory:update"
+        "inventory:update",
+        "inventory:pos-section"
       ],
       "featureCode": "INVENTORY_TRACKING",
       "gateKind": "FEATURE"
@@ -1842,7 +1844,7 @@
       "gateKind": "FEATURE"
     },
     "windows/inventario/contar-existencia": {
-      "sha256": "1749ca48d5bfb8ff1588a772f06dab7d0249fc6edf461eccd2787e8e15a0244e",
+      "sha256": "7e566863e26fde43d1cca6086f7b95be895ecf431087bcc90ab88c677a69bd17",
       "requiredPermissions": [
         "inventory:read",
         "inventory:create",
@@ -1854,10 +1856,11 @@
       "gateKind": "FEATURE"
     },
     "windows/inventario/crear-orden-de-compra": {
-      "sha256": "2a1cc384161fcf45f42b5de7e92cc2bfb1852dd7dd08636bcfdfcd36aae05a46",
+      "sha256": "a4abaea10ec8c550b33ed47c7b4ff4047fbb22f545d795921ec0c986f139269e",
       "requiredPermissions": [
         "inventory:read",
-        "inventory:create"
+        "inventory:create",
+        "inventory:pos-section"
       ],
       "featureCode": "INVENTORY_TRACKING",
       "gateKind": "FEATURE"
@@ -1875,10 +1878,11 @@
       "gateKind": "FEATURE"
     },
     "windows/inventario/enviar-orden-de-compra": {
-      "sha256": "edfa50e51969a425279d192906197006108b0786f62270a1fd0be29d7069d7b1",
+      "sha256": "aa77afd39568d0ef18289319fe30b8d65887719b3b84b602e9bef55b2ac0e368",
       "requiredPermissions": [
         "inventory:read",
-        "inventory:update"
+        "inventory:update",
+        "inventory:pos-section"
       ],
       "featureCode": "INVENTORY_TRACKING",
       "gateKind": "FEATURE"
