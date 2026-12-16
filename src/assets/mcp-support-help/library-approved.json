@@ -166,7 +166,7 @@
       "requiredPermissions": []
     },
     "android/impresoras/la-comanda-no-sale": {
-      "sha256": "4ab023b26ce8550932078d89f6d7ddc706e1f5b93d3b00858afafe100702478b",
+      "sha256": "ac908ae0ec7f66967b76b4a51072d9f6ae6d98e5b68b616ba6c34f8a7bb719ca",
       "requiredPermissions": []
     },
     "android/impresoras/pantalla-de-cocina-sin-internet": {
@@ -1051,7 +1051,7 @@
       ]
     },
     "dashboard/menu/crear-o-editar-paquete-de-creditos": {
-      "sha256": "24b88447613b89a29893b139359ca51351f78acb8cd49f69a96af92a3b43b313",
+      "sha256": "c0f698099da1f96ff3f9cc9948b0b593ef93d659d93d19a58eaa9e41ed99a2a4",
       "requiredPermissions": [
         "menu:read",
         "creditPacks:read"
@@ -1834,7 +1834,7 @@
       "requiredPermissions": []
     },
     "windows/impresoras/la-comanda-no-sale": {
-      "sha256": "0cccf79167da01750cff20fefbf9893f81b9d69a0b202075632becf40fd658ce",
+      "sha256": "b17d769b7c2306f876c84eb8785d5947dbbf061f75c66f705c3d4848b6d50dad",
       "requiredPermissions": []
     },
     "windows/impresoras/pantalla-de-cocina-sin-internet": {
