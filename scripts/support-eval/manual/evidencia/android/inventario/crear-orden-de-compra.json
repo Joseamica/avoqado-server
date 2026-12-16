@@ -1,7 +1,7 @@
 {
   "pagina": "android/inventario/crear-orden-de-compra",
   "sourceRepo": "avoqado-android",
-  "sourceRef": "a56cee4a9f14b5ac0513853a366babdfbeb12456",
+  "sourceRef": "7164069ab9c2e9ff76b4c89ed965bf3fdbbf874b",
   "version": "2.25.79",
   "pasos": [
     {
@@ -13,7 +13,7 @@
     {
       "paso": 1,
       "archivo": "app/src/main/java/com/avoqado/pos/inventory/presentation/InventoryViewModel.kt",
-      "linea": 91,
+      "linea": 92,
       "cita": "PURCHASE_ORDERS(\"Órdenes de compra\"),"
     },
     {
@@ -79,7 +79,7 @@
     {
       "paso": 6,
       "archivo": "app/src/main/java/com/avoqado/pos/inventory/presentation/InventoryViewModel.kt",
-      "linea": 807,
+      "linea": 810,
       "cita": "_avisoDeExito.value = AvisoDeExito(\"¡Orden creada!\", alta.proveedor.takeIf { it.isNotBlank() })"
     },
     {
@@ -105,7 +105,7 @@
     {
       "featureCode": "INVENTORY_TRACKING",
       "archivo": "app/src/main/java/com/avoqado/pos/inventory/presentation/InventoryViewModel.kt",
-      "linea": 183
+      "linea": 184
     },
     {
       "featureCode": "INVENTORY_TRACKING",
@@ -117,17 +117,17 @@
     {
       "afirmacion": "Sin red no queda en cola: «Sin conexión: la orden no se creó» y lo capturado se queda en la hoja",
       "archivo": "app/src/main/java/com/avoqado/pos/inventory/presentation/InventoryViewModel.kt",
-      "linea": 835
+      "linea": 838
     },
     {
       "afirmacion": "Si se cayó a medio camino, «Reintentar» manda la misma orden con su llave",
       "archivo": "app/src/main/java/com/avoqado/pos/inventory/presentation/InventoryViewModel.kt",
-      "linea": 834
+      "linea": 837
     },
     {
       "afirmacion": "«No pudimos confirmar la orden…»: el reintento no la repite",
       "archivo": "app/src/main/java/com/avoqado/pos/inventory/presentation/InventoryViewModel.kt",
-      "linea": 833
+      "linea": 836
     }
   ],
   "rutas": [
@@ -154,7 +154,7 @@
     {
       "ruta": "Sin permiso al reintentar una orden sin confirmar: «No pudimos confirmar tu primer intento…»",
       "archivo": "app/src/main/java/com/avoqado/pos/inventory/presentation/InventoryViewModel.kt",
-      "linea": 831
+      "linea": 834
     }
   ],
   "aparato": {

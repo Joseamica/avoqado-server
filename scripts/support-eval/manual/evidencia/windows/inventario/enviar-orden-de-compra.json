@@ -1,7 +1,7 @@
 {
   "pagina": "windows/inventario/enviar-orden-de-compra",
   "sourceRepo": "avoqado-android",
-  "sourceRef": "a56cee4a9f14b5ac0513853a366babdfbeb12456",
+  "sourceRef": "7164069ab9c2e9ff76b4c89ed965bf3fdbbf874b",
   "version": "2.25.79-escritorio",
   "pasos": [
     {
@@ -13,7 +13,7 @@
     {
       "paso": 1,
       "archivo": "app/src/main/java/com/avoqado/pos/inventory/presentation/InventoryViewModel.kt",
-      "linea": 91,
+      "linea": 92,
       "cita": "PURCHASE_ORDERS(\"Órdenes de compra\"),"
     },
     {
@@ -25,7 +25,7 @@
     {
       "paso": 2,
       "archivo": "app/src/main/java/com/avoqado/pos/inventory/presentation/InventoryViewModel.kt",
-      "linea": 990,
+      "linea": 993,
       "cita": "val ofrecido = version != null && !releida && devuelta != null && ofrecerCorreo(devuelta)"
     },
     {
@@ -49,13 +49,13 @@
     {
       "paso": 3,
       "archivo": "app/src/main/java/com/avoqado/pos/inventory/presentation/InventoryViewModel.kt",
-      "linea": 995,
+      "linea": 998,
       "cita": "\"¡Orden enviada!\","
     },
     {
       "paso": 4,
       "archivo": "app/src/main/java/com/avoqado/pos/inventory/presentation/InventoryViewModel.kt",
-      "linea": 594,
+      "linea": 597,
       "cita": "if (desenlace is DesenlaceDelCorreo.Enviado) _avisoDeExito.value = AvisoDeExito(\"¡Correo enviado!\", desenlace.correo)"
     },
     {
@@ -98,7 +98,7 @@
     {
       "featureCode": "INVENTORY_TRACKING",
       "archivo": "app/src/main/java/com/avoqado/pos/inventory/presentation/InventoryViewModel.kt",
-      "linea": 183
+      "linea": 184
     },
     {
       "featureCode": "INVENTORY_TRACKING",
@@ -110,7 +110,7 @@
     {
       "afirmacion": "«Enviar orden» sin red: «Sin conexión. Revisa la orden cuando vuelva la red e inténtalo otra vez.»",
       "archivo": "app/src/main/java/com/avoqado/pos/inventory/presentation/InventoryViewModel.kt",
-      "linea": 127
+      "linea": 128
     },
     {
       "afirmacion": "Enviar otra vez una orden ya enviada no se repite (el SERVIDOR acepta Enviada → Enviada)",
@@ -132,27 +132,27 @@
     {
       "ruta": "«La orden cambió desde que la abriste…»",
       "archivo": "avoqado-server/src/services/dashboard/correoDeLaOrden.service.ts",
-      "linea": 168
+      "linea": 169
     },
     {
       "ruta": "Proveedor sin correo",
       "archivo": "avoqado-server/src/services/dashboard/correoDeLaOrden.service.ts",
-      "linea": 58
+      "linea": 59
     },
     {
       "ruta": "Correo del proveedor no válido",
       "archivo": "avoqado-server/src/services/dashboard/correoDeLaOrden.service.ts",
-      "linea": 262
+      "linea": 265
     },
     {
       "ruta": "Orden del reorden automático",
       "archivo": "avoqado-server/src/services/dashboard/correoDeLaOrden.service.ts",
-      "linea": 53
+      "linea": 54
     },
     {
       "ruta": "Compra registrada con la factura del proveedor",
       "archivo": "avoqado-server/src/services/dashboard/correoDeLaOrden.service.ts",
-      "linea": 54
+      "linea": 55
     },
     {
       "ruta": "«Enviar orden» con la orden editada en el panel: «…Revísala y vuelve a tocar «Enviar orden».»",
@@ -167,7 +167,7 @@
     {
       "ruta": "«El correo del proveedor cambió desde que lo viste…»",
       "archivo": "avoqado-server/src/services/dashboard/correoDeLaOrden.service.ts",
-      "linea": 173
+      "linea": 174
     },
     {
       "ruta": "Ventana con la duda: «El correo no se confirmó»",
@@ -192,7 +192,7 @@
     {
       "ruta": "Sin permiso de editar el inventario no sale «Mandar por correo»",
       "archivo": "app/src/main/java/com/avoqado/pos/inventory/presentation/InventoryViewModel.kt",
-      "linea": 380
+      "linea": 381
     },
     {
       "ruta": "La línea «Comisión» de la orden",
@@ -202,17 +202,17 @@
     {
       "ruta": "Mientras se lee la orden: «Leyendo la orden…»",
       "archivo": "app/src/main/java/com/avoqado/pos/inventory/presentation/InventoryViewModel.kt",
-      "linea": 149
+      "linea": 150
     },
     {
       "ruta": "No se pudo leer la orden: lo dice y ofrece «Reintentar»",
       "archivo": "app/src/main/java/com/avoqado/pos/inventory/presentation/InventoryViewModel.kt",
-      "linea": 150
+      "linea": 151
     },
     {
       "ruta": "Proveedor dado de baja",
       "archivo": "avoqado-server/src/services/dashboard/correoDeLaOrden.service.ts",
-      "linea": 59
+      "linea": 60
     }
   ],
   "aparato": {
