@@ -31,7 +31,7 @@ keywords:
 
 ## Antes de empezar
 
-*Inventario* sale si tu puesto tiene «Inventario». Los conteos dependen del plan: sin él, *Conteos* sale con candado.
+*Inventario* sale si tu puesto tiene «Inventario» (de fábrica: gerente, administrador y dueño). Los conteos dependen del plan: sin él, *Conteos* sale con candado.
 
 ## Pasos
 

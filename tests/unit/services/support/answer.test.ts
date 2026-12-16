@@ -1,5 +1,11 @@
 import { Prisma } from '@prisma/client'
-import { createSupportAiClient, selectSections, composeSupportAnswer, supportWarnings } from '@/services/support/answer.service'
+import {
+  createSupportAiClient,
+  selectSections,
+  composeSupportAnswer,
+  supportWarnings,
+  AVISO_DE_PERMISO,
+} from '@/services/support/answer.service'
 import { resolvePermissions } from '@/lib/permissions'
 import { LUNA_SUPPORT_PRICING as pricing } from '@/config/supportWhatsapp'
 import { SUPPORT_GUIDE_TOO_LONG, SUPPORT_LINK, SUPPORT_LITERAL_CAP, SUPPORT_NO_COVERAGE } from '@/services/support/texts'
@@ -244,21 +250,22 @@ it('anyPermissions: avisa sólo si no tiene ninguno de los permisos', () => {
   expect(supportWarnings({ ...guia, requiredPermissions: ['venues:read'] }, access(['venues:manage']))).toContain('pide acceso')
 })
 
-// Permisos 4c (Codex r7): si lo que falta es la casilla de una sección del POS, el aviso dice CUÁL pedir; una guía que manda a
-// «Ventas» a quien no la ve no sirve de nada con un «pide acceso» genérico.
-it('cuando falta la casilla de una sección del POS, el aviso la nombra', () => {
+// Permisos 4c (Codex r7 y r8): si lo que falta es la casilla de una sección del POS, el aviso dice cuál pedir; y nunca es más largo
+// que el de siempre, porque con dos guías un aviso más largo dejaba la segunda sin sus pasos.
+it('cuando falta la casilla de una sección del POS, el aviso la nombra sin crecer', () => {
   const access = (permissions: string[]): HelpAccess => ({ permissions, features: {}, activations: {}, fingerprint: 'x', role: 'CASHIER' })
   const reembolso = { requiredPermissions: ['payments:pos-section', 'payments:refund'] }
-  expect(supportWarnings(reembolso, access(['payments:refund']))).toBe(
-    'Para realizarlo, pide a tu administrador la casilla «Entrar a «Ventas» en el punto de venta».',
+  expect(supportWarnings(reembolso, access(['payments:refund']))).toBe('Pide a tu administrador la casilla «Ventas».')
+  expect(supportWarnings({ requiredPermissions: ['inventory:pos-section'] }, access([]))).toBe(
+    'Pide a tu administrador la casilla «Inventario».',
   )
-  expect(supportWarnings({ requiredPermissions: ['inventory:pos-section'] }, access([]))).toContain(
-    '«Entrar a «Inventario» en el punto de venta»',
+  expect(supportWarnings({ requiredPermissions: ['cash-drawer:pos-section'] }, access([]))).toBe(
+    'Pide a tu administrador la casilla «Caja».',
   )
-  expect(supportWarnings({ requiredPermissions: ['cash-drawer:pos-section'] }, access([]))).toContain(
-    '«Usar «Caja» y «Cierre del día» en el punto de venta»',
-  )
-  // Si falta otra cosa, el aviso sigue siendo el de siempre.
-  expect(supportWarnings(reembolso, access(['payments:pos-section']))).toBe('Para realizarlo, pide acceso a tu administrador.')
+  for (const p of ['payments:pos-section', 'inventory:pos-section', 'cash-drawer:pos-section'])
+    expect(supportWarnings({ requiredPermissions: [p] }, access([])).length).toBeLessThanOrEqual(AVISO_DE_PERMISO.length)
+  // Dos casillas, o si falta otra cosa: el aviso de siempre.
+  expect(supportWarnings({ requiredPermissions: ['payments:pos-section', 'cash-drawer:pos-section'] }, access([]))).toBe(AVISO_DE_PERMISO)
+  expect(supportWarnings(reembolso, access(['payments:pos-section']))).toBe(AVISO_DE_PERMISO)
   expect(supportWarnings(reembolso, access(['payments:pos-section', 'payments:refund']))).toBe('')
 })
