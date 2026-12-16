@@ -7,7 +7,7 @@ task: imprimir-y-reimprimir-recibo
 requiredPermissions: []
 versionMin: 2.25.32
 sourceRepo: avoqado-android
-sourceRef: 38e41a5add557d9f049346edbc67792db821276e
+sourceRef: d126be170ecc03da5ed13994eeafd7126d97f33b
 keywords:
   - imprimir recibo
   - reimprimir ticket
@@ -23,6 +23,8 @@ keywords:
   - ticket con todas las formas de pago
   - no sale el ticket final
   - sólo salió una parte en el ticket
+  - el ticket dice saldo pendiente
+  - el ticket no trae los productos
   - el ticket sólo dice descuento
   - nombre del descuento en el ticket
 ---
@@ -44,7 +46,8 @@ keywords:
 - En *Cuentas*, *Imprimir ticket* no sale si la cuenta todavía debe algo ni a quien no tiene el permiso de ver pagos: reimprímelo desde *Ventas* si tu puesto tiene «Ventas», o que lo haga alguien con ese permiso.
 - *Imprimir ticket* trae el ticket del servidor: si sale «Sin conexión: el ticket se trae del servidor. Inténtalo cuando vuelva la red.», vuelve a tocarlo cuando regrese el internet.
 - Si sale «Este cobro ya es de otra cuenta. Cierra y vuelve a abrir la cuenta.», ese cobro se pasó a otra cuenta: cierra la cuenta, ábrela otra vez y vuelve a tocar.
-- Si una venta pagada en partes terminó de cobrarse sin internet o con internet muy lento, su ticket trae sólo el último cobro («Saldo pendiente»): cuando regrese el internet, imprime el completo con *Imprimir ticket de la venta* (paso 5).
+- Si una cuenta de *Cuentas* o una venta pagada en partes se cobró sin internet o con internet muy lento, su ticket dice «Saldo pendiente» en vez de los productos: cuando regrese el internet, imprímelo otra vez desde *Cuentas* (pasos 4 y 5).
+- Antes de la 2.25.81, el ticket de una cuenta cobrada desde *Cuentas* dice «Saldo pendiente» aunque haya internet: actualiza el POS, y mientras tanto imprímelo desde *Cuentas* (paso 4).
 - *Imprimir ticket de la venta* no sale si la venta tuvo una devolución o se cobró de más. Si sale «Esta venta cambió después de cobrarse. Imprime el ticket de cada cobro.», usa los botones de cada cobro.
 - El ticket completo reimpreso no trae cuánto recibiste ni el cambio: ese dato sólo sale en el que se imprime al cobrar.
 - Desde la 2.25.81, el ticket dice el nombre de cada descuento («Buen Fin»), del premio («Premio: Bebida + Flan») o «Cortesía». El cliente lee el nombre que le puso el dueño o, si el descuento se puso a mano, lo que se escribió en «Nombre (opcional)»: no pongas ahí notas internas. El motivo de una cortesía nunca sale. Si dice sólo «Descuento», no tenía nombre o los importes por nombre no sumaban exacto: el total cobrado es el correcto.
