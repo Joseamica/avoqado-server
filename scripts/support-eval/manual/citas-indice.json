@@ -10502,7 +10502,7 @@
     "avoqado-web-dashboard:avoqado-server/src/middlewares/interVenueTransferCancelPermission.middleware.ts": [
       {
         "pagina": "dashboard/inventario/despachar-traslado",
-        "sourceRef": "aa7b0bb65a236af9656fe560d18c499f585f13fa"
+        "sourceRef": "ccca8a4bed4d1eea1c545d8ad31be0963beb78ab"
       }
     ],
     "avoqado-web-dashboard:avoqado-server/src/middlewares/validation.ts": [
@@ -10690,7 +10690,7 @@
     "avoqado-web-dashboard:avoqado-server/src/routes/dashboard/inventory.routes.ts": [
       {
         "pagina": "dashboard/inventario/agregar-ingrediente",
-        "sourceRef": "fc7ad7c84b91b22b4549d21a4786d3f3be045c83"
+        "sourceRef": "ccca8a4bed4d1eea1c545d8ad31be0963beb78ab"
       },
       {
         "pagina": "dashboard/inventario/crear-orden-de-compra",
@@ -10702,7 +10702,7 @@
       },
       {
         "pagina": "dashboard/inventario/pedir-traslado",
-        "sourceRef": "82c13670f9a2ed00e0a51df13d947ab81ea72ce5"
+        "sourceRef": "ccca8a4bed4d1eea1c545d8ad31be0963beb78ab"
       },
       {
         "pagina": "dashboard/inventario/por-que-una-receta-no-descuenta",
@@ -10890,25 +10890,25 @@
     "avoqado-web-dashboard:avoqado-server/src/services/dashboard/interVenueTransfer.domain.ts": [
       {
         "pagina": "dashboard/inventario/despachar-traslado",
-        "sourceRef": "aa7b0bb65a236af9656fe560d18c499f585f13fa"
+        "sourceRef": "ccca8a4bed4d1eea1c545d8ad31be0963beb78ab"
       },
       {
         "pagina": "dashboard/inventario/recibir-traslado",
-        "sourceRef": "17c489b4e9103f1b2b0e61dc96b4d18dd658ca07"
+        "sourceRef": "ccca8a4bed4d1eea1c545d8ad31be0963beb78ab"
       }
     ],
     "avoqado-web-dashboard:avoqado-server/src/services/dashboard/interVenueTransfer.service.ts": [
       {
         "pagina": "dashboard/inventario/despachar-traslado",
-        "sourceRef": "aa7b0bb65a236af9656fe560d18c499f585f13fa"
+        "sourceRef": "ccca8a4bed4d1eea1c545d8ad31be0963beb78ab"
       },
       {
         "pagina": "dashboard/inventario/pedir-traslado",
-        "sourceRef": "82c13670f9a2ed00e0a51df13d947ab81ea72ce5"
+        "sourceRef": "ccca8a4bed4d1eea1c545d8ad31be0963beb78ab"
       },
       {
         "pagina": "dashboard/inventario/recibir-traslado",
-        "sourceRef": "17c489b4e9103f1b2b0e61dc96b4d18dd658ca07"
+        "sourceRef": "ccca8a4bed4d1eea1c545d8ad31be0963beb78ab"
       }
     ],
     "avoqado-web-dashboard:avoqado-server/src/services/dashboard/loyalty.dashboard.service.ts": [
@@ -10973,6 +10973,12 @@
       {
         "pagina": "dashboard/inventario/por-que-una-receta-no-descuenta",
         "sourceRef": "1fe15c5cd61ffe8386b239114ea6c8eb6f5e006a"
+      }
+    ],
+    "avoqado-web-dashboard:avoqado-server/src/services/dashboard/rawMaterialPresentation.service.ts": [
+      {
+        "pagina": "dashboard/inventario/agregar-ingrediente",
+        "sourceRef": "ccca8a4bed4d1eea1c545d8ad31be0963beb78ab"
       }
     ],
     "avoqado-web-dashboard:avoqado-server/src/services/dashboard/refund.dashboard.service.ts": [
@@ -11390,7 +11396,7 @@
       },
       {
         "pagina": "dashboard/inventario/agregar-ingrediente",
-        "sourceRef": "fc7ad7c84b91b22b4549d21a4786d3f3be045c83"
+        "sourceRef": "ccca8a4bed4d1eea1c545d8ad31be0963beb78ab"
       },
       {
         "pagina": "dashboard/menu/crear-o-editar-menu",
@@ -11540,7 +11546,7 @@
       },
       {
         "pagina": "dashboard/inventario/agregar-ingrediente",
-        "sourceRef": "fc7ad7c84b91b22b4549d21a4786d3f3be045c83"
+        "sourceRef": "ccca8a4bed4d1eea1c545d8ad31be0963beb78ab"
       },
       {
         "pagina": "dashboard/inventario/crear-orden-de-compra",
@@ -11552,11 +11558,11 @@
       },
       {
         "pagina": "dashboard/inventario/despachar-traslado",
-        "sourceRef": "aa7b0bb65a236af9656fe560d18c499f585f13fa"
+        "sourceRef": "ccca8a4bed4d1eea1c545d8ad31be0963beb78ab"
       },
       {
         "pagina": "dashboard/inventario/pedir-traslado",
-        "sourceRef": "82c13670f9a2ed00e0a51df13d947ab81ea72ce5"
+        "sourceRef": "ccca8a4bed4d1eea1c545d8ad31be0963beb78ab"
       },
       {
         "pagina": "dashboard/inventario/por-que-una-receta-no-descuenta",
@@ -11568,7 +11574,7 @@
       },
       {
         "pagina": "dashboard/inventario/recibir-traslado",
-        "sourceRef": "17c489b4e9103f1b2b0e61dc96b4d18dd658ca07"
+        "sourceRef": "ccca8a4bed4d1eea1c545d8ad31be0963beb78ab"
       },
       {
         "pagina": "dashboard/inventario/registrar-merma",
@@ -11577,6 +11583,10 @@
       {
         "pagina": "dashboard/inventario/ver-existencias-y-movimientos",
         "sourceRef": "fc7ad7c84b91b22b4549d21a4786d3f3be045c83"
+      },
+      {
+        "pagina": "dashboard/inventario/ver-surtido-por-area",
+        "sourceRef": "ccca8a4bed4d1eea1c545d8ad31be0963beb78ab"
       },
       {
         "pagina": "dashboard/ligas-de-pago/cambiar-monto-de-liga-de-pago",
@@ -12044,7 +12054,7 @@
     "avoqado-web-dashboard:src/locales/es/inventory.json": [
       {
         "pagina": "dashboard/inventario/agregar-ingrediente",
-        "sourceRef": "fc7ad7c84b91b22b4549d21a4786d3f3be045c83"
+        "sourceRef": "ccca8a4bed4d1eea1c545d8ad31be0963beb78ab"
       },
       {
         "pagina": "dashboard/inventario/crear-receta",
@@ -12052,11 +12062,11 @@
       },
       {
         "pagina": "dashboard/inventario/despachar-traslado",
-        "sourceRef": "aa7b0bb65a236af9656fe560d18c499f585f13fa"
+        "sourceRef": "ccca8a4bed4d1eea1c545d8ad31be0963beb78ab"
       },
       {
         "pagina": "dashboard/inventario/pedir-traslado",
-        "sourceRef": "82c13670f9a2ed00e0a51df13d947ab81ea72ce5"
+        "sourceRef": "ccca8a4bed4d1eea1c545d8ad31be0963beb78ab"
       },
       {
         "pagina": "dashboard/inventario/por-que-una-receta-no-descuenta",
@@ -12064,7 +12074,7 @@
       },
       {
         "pagina": "dashboard/inventario/recibir-traslado",
-        "sourceRef": "17c489b4e9103f1b2b0e61dc96b4d18dd658ca07"
+        "sourceRef": "ccca8a4bed4d1eea1c545d8ad31be0963beb78ab"
       },
       {
         "pagina": "dashboard/inventario/registrar-merma",
@@ -12073,6 +12083,10 @@
       {
         "pagina": "dashboard/inventario/ver-existencias-y-movimientos",
         "sourceRef": "fc7ad7c84b91b22b4549d21a4786d3f3be045c83"
+      },
+      {
+        "pagina": "dashboard/inventario/ver-surtido-por-area",
+        "sourceRef": "ccca8a4bed4d1eea1c545d8ad31be0963beb78ab"
       },
       {
         "pagina": "dashboard/menu/crear-producto",
@@ -12372,7 +12386,7 @@
       },
       {
         "pagina": "dashboard/inventario/agregar-ingrediente",
-        "sourceRef": "fc7ad7c84b91b22b4549d21a4786d3f3be045c83"
+        "sourceRef": "ccca8a4bed4d1eea1c545d8ad31be0963beb78ab"
       },
       {
         "pagina": "dashboard/inventario/crear-receta",
@@ -12776,37 +12790,47 @@
     "avoqado-web-dashboard:src/pages/Inventory/InterVenueTransfers/CreateTransferDialog.tsx": [
       {
         "pagina": "dashboard/inventario/pedir-traslado",
-        "sourceRef": "82c13670f9a2ed00e0a51df13d947ab81ea72ce5"
+        "sourceRef": "ccca8a4bed4d1eea1c545d8ad31be0963beb78ab"
       }
     ],
     "avoqado-web-dashboard:src/pages/Inventory/InterVenueTransfers/InterVenueTransferDetailPage.tsx": [
       {
         "pagina": "dashboard/inventario/despachar-traslado",
-        "sourceRef": "aa7b0bb65a236af9656fe560d18c499f585f13fa"
+        "sourceRef": "ccca8a4bed4d1eea1c545d8ad31be0963beb78ab"
       },
       {
         "pagina": "dashboard/inventario/recibir-traslado",
-        "sourceRef": "17c489b4e9103f1b2b0e61dc96b4d18dd658ca07"
+        "sourceRef": "ccca8a4bed4d1eea1c545d8ad31be0963beb78ab"
       }
     ],
     "avoqado-web-dashboard:src/pages/Inventory/InterVenueTransfers/InterVenueTransfersPage.tsx": [
       {
         "pagina": "dashboard/inventario/despachar-traslado",
-        "sourceRef": "aa7b0bb65a236af9656fe560d18c499f585f13fa"
+        "sourceRef": "ccca8a4bed4d1eea1c545d8ad31be0963beb78ab"
       },
       {
         "pagina": "dashboard/inventario/pedir-traslado",
-        "sourceRef": "82c13670f9a2ed00e0a51df13d947ab81ea72ce5"
+        "sourceRef": "ccca8a4bed4d1eea1c545d8ad31be0963beb78ab"
       },
       {
         "pagina": "dashboard/inventario/recibir-traslado",
-        "sourceRef": "17c489b4e9103f1b2b0e61dc96b4d18dd658ca07"
+        "sourceRef": "ccca8a4bed4d1eea1c545d8ad31be0963beb78ab"
+      },
+      {
+        "pagina": "dashboard/inventario/ver-surtido-por-area",
+        "sourceRef": "ccca8a4bed4d1eea1c545d8ad31be0963beb78ab"
+      }
+    ],
+    "avoqado-web-dashboard:src/pages/Inventory/InterVenueTransfers/SurtidoPorArea.tsx": [
+      {
+        "pagina": "dashboard/inventario/ver-surtido-por-area",
+        "sourceRef": "ccca8a4bed4d1eea1c545d8ad31be0963beb78ab"
       }
     ],
     "avoqado-web-dashboard:src/pages/Inventory/InterVenueTransfers/renglonesAMandar.ts": [
       {
         "pagina": "dashboard/inventario/recibir-traslado",
-        "sourceRef": "17c489b4e9103f1b2b0e61dc96b4d18dd658ca07"
+        "sourceRef": "ccca8a4bed4d1eea1c545d8ad31be0963beb78ab"
       }
     ],
     "avoqado-web-dashboard:src/pages/Inventory/InventoryHistory.tsx": [
@@ -12824,7 +12848,7 @@
     "avoqado-web-dashboard:src/pages/Inventory/PurchaseOrders/PurchaseOrderDetailPage.tsx": [
       {
         "pagina": "dashboard/inventario/agregar-ingrediente",
-        "sourceRef": "fc7ad7c84b91b22b4549d21a4786d3f3be045c83"
+        "sourceRef": "ccca8a4bed4d1eea1c545d8ad31be0963beb78ab"
       },
       {
         "pagina": "dashboard/inventario/crear-orden-de-compra",
@@ -12872,7 +12896,7 @@
     "avoqado-web-dashboard:src/pages/Inventory/PurchaseOrders/components/PurchaseOrderWizard.tsx": [
       {
         "pagina": "dashboard/inventario/agregar-ingrediente",
-        "sourceRef": "fc7ad7c84b91b22b4549d21a4786d3f3be045c83"
+        "sourceRef": "ccca8a4bed4d1eea1c545d8ad31be0963beb78ab"
       },
       {
         "pagina": "dashboard/inventario/crear-orden-de-compra",
@@ -12894,7 +12918,7 @@
     "avoqado-web-dashboard:src/pages/Inventory/RawMaterials.tsx": [
       {
         "pagina": "dashboard/inventario/agregar-ingrediente",
-        "sourceRef": "fc7ad7c84b91b22b4549d21a4786d3f3be045c83"
+        "sourceRef": "ccca8a4bed4d1eea1c545d8ad31be0963beb78ab"
       },
       {
         "pagina": "dashboard/inventario/registrar-merma",
@@ -12942,7 +12966,7 @@
     "avoqado-web-dashboard:src/pages/Inventory/components/RawMaterialDialog.tsx": [
       {
         "pagina": "dashboard/inventario/agregar-ingrediente",
-        "sourceRef": "fc7ad7c84b91b22b4549d21a4786d3f3be045c83"
+        "sourceRef": "ccca8a4bed4d1eea1c545d8ad31be0963beb78ab"
       },
       {
         "pagina": "dashboard/inventario/crear-orden-de-compra",
@@ -13762,7 +13786,7 @@
       },
       {
         "pagina": "dashboard/inventario/agregar-ingrediente",
-        "sourceRef": "fc7ad7c84b91b22b4549d21a4786d3f3be045c83"
+        "sourceRef": "ccca8a4bed4d1eea1c545d8ad31be0963beb78ab"
       },
       {
         "pagina": "dashboard/inventario/crear-orden-de-compra",
@@ -13774,11 +13798,11 @@
       },
       {
         "pagina": "dashboard/inventario/despachar-traslado",
-        "sourceRef": "aa7b0bb65a236af9656fe560d18c499f585f13fa"
+        "sourceRef": "ccca8a4bed4d1eea1c545d8ad31be0963beb78ab"
       },
       {
         "pagina": "dashboard/inventario/pedir-traslado",
-        "sourceRef": "82c13670f9a2ed00e0a51df13d947ab81ea72ce5"
+        "sourceRef": "ccca8a4bed4d1eea1c545d8ad31be0963beb78ab"
       },
       {
         "pagina": "dashboard/inventario/por-que-una-receta-no-descuenta",
@@ -13790,7 +13814,7 @@
       },
       {
         "pagina": "dashboard/inventario/recibir-traslado",
-        "sourceRef": "17c489b4e9103f1b2b0e61dc96b4d18dd658ca07"
+        "sourceRef": "ccca8a4bed4d1eea1c545d8ad31be0963beb78ab"
       },
       {
         "pagina": "dashboard/inventario/registrar-merma",
@@ -13799,6 +13823,10 @@
       {
         "pagina": "dashboard/inventario/ver-existencias-y-movimientos",
         "sourceRef": "fc7ad7c84b91b22b4549d21a4786d3f3be045c83"
+      },
+      {
+        "pagina": "dashboard/inventario/ver-surtido-por-area",
+        "sourceRef": "ccca8a4bed4d1eea1c545d8ad31be0963beb78ab"
       },
       {
         "pagina": "dashboard/ligas-de-pago/cambiar-monto-de-liga-de-pago",

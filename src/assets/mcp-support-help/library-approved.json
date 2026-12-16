@@ -204,7 +204,7 @@
       "gateKind": "FEATURE"
     },
     "android/inventario/pedir-traslado": {
-      "sha256": "1799e68b3910571fd7f8cff29fa4c41b810dc84c970218401ffbc405b546caba",
+      "sha256": "eea96e644b0584d63f5a5a304c3a5a6258dcd015cf263a6443c9f46954c80911",
       "requiredPermissions": [
         "inventory-transfers:read",
         "inventory-transfers:request"
@@ -863,7 +863,7 @@
       "requiredPermissions": []
     },
     "dashboard/inventario/agregar-ingrediente": {
-      "sha256": "a9f1f0f2d44e9c8f5c213a8ed219b1b1095d23385f82ab15d00567718812bc45",
+      "sha256": "c5df295dce6f075c46b3445dadde0c74574f2f07360263645b4e37b1e16faa81",
       "requiredPermissions": [
         "inventory:read",
         "inventory:create"
@@ -891,7 +891,7 @@
       "gateKind": "FEATURE"
     },
     "dashboard/inventario/despachar-traslado": {
-      "sha256": "820bf63985438c38ea4bcd32b470085022a78e861330d0ed1e439bc7aed2e574",
+      "sha256": "71660c54eed346ec41d88effbe12cb9d44259ecc60d2e10e255ef65e9645386b",
       "requiredPermissions": [
         "inventory:read",
         "inventory-transfers:read",
@@ -918,7 +918,7 @@
       "gateKind": "FEATURE"
     },
     "dashboard/inventario/pedir-traslado": {
-      "sha256": "4d384e1f946dfa3afaccfa56b0841cce944ef7cd59d7a9fa888b2a11140221f4",
+      "sha256": "5756e8995889e583f2dfa2044bb9a80674a18782f14d81fbbf2f2f9960f6c4c4",
       "requiredPermissions": [
         "inventory:read",
         "inventory-transfers:read",
@@ -945,7 +945,7 @@
       "gateKind": "FEATURE"
     },
     "dashboard/inventario/recibir-traslado": {
-      "sha256": "5d211c7f499129b28fa83af9df6b6277b832faf5e8b81d5b9b665fc02d369174",
+      "sha256": "28439bfe29b2242990e22ecc749316ee74f4d0c1ba55b70540807f49e1387e4a",
       "requiredPermissions": [
         "inventory:read",
         "inventory-transfers:read",
@@ -971,6 +971,15 @@
       "sha256": "42721a2bda751f1a0c4dcceac877d559cd1fe397beb1a922e1446dfa4ef7fd8b",
       "requiredPermissions": [
         "inventory:read"
+      ],
+      "featureCode": "INVENTORY_TRACKING",
+      "gateKind": "FEATURE"
+    },
+    "dashboard/inventario/ver-surtido-por-area": {
+      "sha256": "9ff483dc0e3578b3e3316e8e0023647dea502dc2b0cf2e3b86ec500154256581",
+      "requiredPermissions": [
+        "inventory:read",
+        "inventory-transfers:read"
       ],
       "featureCode": "INVENTORY_TRACKING",
       "gateKind": "FEATURE"
@@ -1809,7 +1818,7 @@
       "gateKind": "FEATURE"
     },
     "windows/inventario/pedir-traslado": {
-      "sha256": "4c0d9ce69d94af441496957cd189fb071a6e9223654fcb2287e13dbaae3bcbc5",
+      "sha256": "3667f2fcaef4e78f5c3c72e60685f2abeab46d00d4c67cbaf8c4587ebc7f6bf4",
       "requiredPermissions": [
         "inventory-transfers:read",
         "inventory-transfers:request"
