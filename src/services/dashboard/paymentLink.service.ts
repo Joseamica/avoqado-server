@@ -30,11 +30,12 @@ import { isEcommerceMerchantChargeable } from '@/services/payments/ecommerceCapa
 import { calculateApplicationFeeWithVAT, getStripeChargeBoundsCents, toStripeAmount } from '@/services/payments/providers/money'
 import { getVatRateBps } from '@/services/superadmin/platformSettings.service'
 import emailService from '@/services/email.service'
+import { comprobanteDelPago } from '@/services/shared/ticketTotals'
 import { generateDigitalReceipt } from '@/services/tpv/digitalReceipt.tpv.service'
 import { formatInTimeZone } from 'date-fns-tz'
 import { es as esLocale } from 'date-fns/locale'
 import { enqueuePaymentCommissionInTx } from '@/services/tpv/paymentEffects.service'
-import { activarSobresDeCuentaPagadaEnTx } from '../giftCards/giftCardLedger'
+import { alQuedarPagadaEnTx } from '../creditPacks/entregaDelFolio'
 import { OPCIONES_DE_TRANSACCION_DEL_INTENTO } from '@/services/tpv/candadoDeIntento'
 import { sendReceiptWhatsApp, sendPaymentLinkShareWhatsApp } from '@/services/whatsapp.service'
 import { venueHasFeatureAccess } from '@/services/access/basePlan.service'
@@ -3115,7 +3116,7 @@ export async function finalizePaymentLinkCheckout(args: {
       // D7: la sesión apunta a su pago, como en Mercado Pago (la página alojada de Stripe es `cs_…` y el pago `pi_…`).
       await tx.checkoutSession.update({ where: { id: session.id }, data: { paymentId: createdPayment.id } })
       // R8: activar sobres va DESPUÉS del Payment (compara lo cobrado). Las ligas venden catálogo: hoy no encuentra sobres.
-      await activarSobresDeCuentaPagadaEnTx(tx, {
+      await alQuedarPagadaEnTx(tx, {
         venueId,
         orderId: order.id,
         staffId: primaryStaffId ?? session.paymentLink!.createdById,
@@ -3987,7 +3988,7 @@ export async function completeCharge(shortCode: string, sessionId: string, _thre
         // D7: la sesión apunta a su pago, como en Mercado Pago (Blumon guarda el pago con su transactionId, no la sesión).
         await tx.checkoutSession.update({ where: { id: session.id }, data: { paymentId: createdPayment.id } })
         // R8: activar sobres va DESPUÉS del Payment (compara lo cobrado). Las ligas venden catálogo: hoy no encuentra sobres.
-        await activarSobresDeCuentaPagadaEnTx(tx, {
+        await alQuedarPagadaEnTx(tx, {
           venueId,
           orderId: order.id,
           staffId: primaryStaffId ?? session.paymentLink!.createdById,
@@ -4363,6 +4364,18 @@ export async function sendPaymentLinkReceiptEmail(shortCode: string, sessionId: 
       : undefined,
   }))
 
+  // hz:a029cb6b:D28: los mismos nombres de descuento que el recibo web; sólo si son de ESTA cuenta (Soporte pudo mover el cobro) y del
+  // mismo importe. Es un adorno: si su lectura falla, el correo sale con «Descuento» (Codex r3).
+  const discountAmount = payment.order && Number(payment.order.discountAmount) > 0 ? Number(payment.order.discountAmount) : undefined
+  const comprobante = discountAmount
+    ? await comprobanteDelPago(prisma, payment.id).catch(error => {
+        logger.warn('Correo de la liga: sin los nombres del descuento', { paymentId: payment.id, error })
+        return null
+      })
+    : null
+  const nombres =
+    comprobante && (comprobante.ordenDelRecibo === undefined || comprobante.ordenDelRecibo === payment.orderId) ? comprobante.totales : null
+
   await emailService.sendReceiptEmail(email, {
     venueName: payment.venue.name,
     receiptUrl,
@@ -4377,7 +4390,8 @@ export async function sendPaymentLinkReceiptEmail(shortCode: string, sessionId: 
     items,
     // La venta antes del descuento y el descuento, de la orden (sin descuento, el subtotal es lo cobrado, como antes).
     subtotal: payment.order ? Number(payment.order.subtotal) : Number(payment.amount),
-    discountAmount: payment.order && Number(payment.order.discountAmount) > 0 ? Number(payment.order.discountAmount) : undefined,
+    discountAmount,
+    discounts: nombres?.discount === discountAmount ? nombres?.discounts : undefined,
     tipAmount: payment.tipAmount ? Number(payment.tipAmount) : undefined,
     totalAmount: total,
     paymentMethod,
@@ -4999,7 +5013,7 @@ export async function finalizeMercadoPagoCheckout(args: {
         })
         if (attributedStaffIds.length > 0) await enqueuePaymentCommissionInTx(tx, createdPayment.id, attributedStaffIds)
         // R8: activar sobres va DESPUÉS del Payment (compara lo cobrado). Las ligas venden catálogo: hoy no encuentra sobres.
-        await activarSobresDeCuentaPagadaEnTx(tx, {
+        await alQuedarPagadaEnTx(tx, {
           venueId,
           orderId: order.id,
           staffId: session.paymentLink?.createdById ?? null,

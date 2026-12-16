@@ -1911,9 +1911,17 @@ describe('Discount Engine Service', () => {
         expect.objectContaining({
           data: expect.objectContaining({
             isManual: true,
-            name: 'Employee discount',
+            // D28: el motivo del personal nunca es el nombre que lee el cliente.
+            name: 'Descuento',
+            reason: 'Employee discount',
           }),
         }),
+      )
+
+      // Codex r3: el texto que la TPV vieja pone sola al dejar vacía «Razón» no es un motivo.
+      await applyManualDiscount('order-123', 'PERCENTAGE', 15, 'Descuento manual', 'staff-1')
+      expect(prismaMock.orderDiscount.create).toHaveBeenLastCalledWith(
+        expect.objectContaining({ data: expect.objectContaining({ name: 'Descuento', reason: null }) }),
       )
     })
 

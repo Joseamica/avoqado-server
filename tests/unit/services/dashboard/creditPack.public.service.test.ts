@@ -1820,7 +1820,7 @@ describe('CreditPack Public Service', () => {
   // los paquetes normales y contradecía lo devuelto. La marca sigue AL FINAL, idéntica: el conteo de faltas lee `endsWith`.
   describe('razón de la devolución tardía de un Ilimitado', () => {
     const TARDE = { creditRefundMode: 'TIME_BASED' as const, creditFreeRefundHoursBefore: 24, creditLateRefundPercent: 0 }
-    const canje = (unlimited: boolean, status: CreditPurchaseStatus = CreditPurchaseStatus.ACTIVE) => ({
+    const canje = (unlimited: boolean) => ({
       id: 'ctx-1',
       venueId: VENUE_ID,
       customerId: CUSTOMER_ID,
@@ -1830,7 +1830,6 @@ describe('CreditPack Public Service', () => {
       quantity: -1,
       reservationId: 'res-1',
       creditItemBalance: { unlimited },
-      creditPackPurchase: { status },
     })
     const enUnaHora = () => new Date(Date.now() + 60 * 60 * 1000)
     const razon = () => (prismaMock.creditTransaction.create.mock.calls[0][0] as any).data.reason as string
@@ -1870,7 +1869,9 @@ describe('CreditPack Public Service', () => {
     })
 
     it('pase cuya compra ya se reembolsó: movimiento de 0, sin «%» y con la marca al final', async () => {
-      prismaMock.creditTransaction.findMany.mockResolvedValue([canje(true, CreditPurchaseStatus.REFUNDED)] as any)
+      prismaMock.creditTransaction.findMany.mockResolvedValue([canje(true)] as any)
+      // La compra se relee bajo su candado (hz:433063d4:D18).
+      prismaMock.$queryRaw.mockResolvedValue([{ id: 'purchase-001', status: CreditPurchaseStatus.REFUNDED }] as any)
 
       await refundCreditsForReservation({ venueId: VENUE_ID, reservationId: 'res-1', startsAt: enUnaHora(), policy: TARDE })
 

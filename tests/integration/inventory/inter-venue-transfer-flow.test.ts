@@ -18,6 +18,7 @@ import {
 } from '@/services/dashboard/interVenueTransfer.service'
 import { quarantineBatch } from '@/services/dashboard/fifoBatch.service'
 import { ponerModoDeLotes } from '@tests/__helpers__/modoDeLotes'
+import { enEspera } from '../../__helpers__/candadosDePostgres'
 
 describe('inter-venue raw-material transfer flow', () => {
   const suffix = `${Date.now()}-${Math.random().toString(36).slice(2, 7)}`
@@ -593,18 +594,20 @@ describe('inter-venue raw-material transfer flow', () => {
       { idempotencyKey: llave(2), expectedVersion: await version(), items: [{ itemId, quantity: 4 }] },
       'staff-receiver',
     )
-    const intento = receiveInterVenueTransfer(
-      destinationVenueId,
-      transfer.id,
-      {
-        idempotencyKey: llave(3),
-        expectedVersion: await version(),
-        items: [
-          { itemId, quantity: 3 },
-          { itemId: otroItemId, quantity: 0.0004 },
-        ],
-      },
-      'staff-receiver',
+    const intento = enEspera(
+      receiveInterVenueTransfer(
+        destinationVenueId,
+        transfer.id,
+        {
+          idempotencyKey: llave(3),
+          expectedVersion: await version(),
+          items: [
+            { itemId, quantity: 3 },
+            { itemId: otroItemId, quantity: 0.0004 },
+          ],
+        },
+        'staff-receiver',
+      ),
     )
     await expect(intento).rejects.toMatchObject({ statusCode: 400, message: 'La cantidad recibida debe ser de al menos 0.001' })
   })

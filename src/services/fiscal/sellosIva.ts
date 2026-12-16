@@ -58,9 +58,12 @@ export async function liberarSellosDe(tx: Tx, cfdiId: string): Promise<{ liberad
   `
   if (filas.length === 0) return { liberados: 0 }
 
+  // El renglón de un paquete (hz:433063d4:D18) nace con el IVA de su foto y no tiene producto al cual volver: en NULL se volvería a
+  // facturar al 16 % aunque el paquete sea exento. Se suelta su registro, nunca su IVA.
   await tx.$executeRaw`
     UPDATE "OrderItem" AS item SET "ivaTratamiento" = NULL
     WHERE item.id = ANY(${filas.map(f => f.orderItemId)}::text[])
+      AND item."creditPackId" IS NULL
       AND NOT EXISTS (
         SELECT 1 FROM "OrderItemSelloIva" AS sello WHERE sello."orderItemId" = item.id
       )

@@ -180,6 +180,11 @@ interface AjustarRepartoInput {
   refundedTipsCents: number
   refundCents: number
   requestedTipCents: number
+  /**
+   * hz:433063d4:D18: el tope del paquete de la cuenta (`estadoDelPaqueteEnTx`). Topa la venta restante: lo demás de venta es el dinero
+   * del paquete y sólo sale por «Devolver paquete». Negativo (regla rota) cuenta como 0. Ausente = como siempre.
+   */
+  topeVentaCents?: number
 }
 
 /**
@@ -195,7 +200,9 @@ export function ajustarRepartoAComponentesRestantes(input: AjustarRepartoInput):
   remainingSalesCents: number
   remainingTipsCents: number
 } {
-  const remainingSalesCents = Math.max(0, input.originalSalesCents - input.refundedSalesCents)
+  const restanteDelCobro = Math.max(0, input.originalSalesCents - input.refundedSalesCents)
+  const remainingSalesCents =
+    input.topeVentaCents === undefined ? restanteDelCobro : Math.min(restanteDelCobro, Math.max(0, input.topeVentaCents))
   const remainingTipsCents = Math.max(0, input.originalTipsCents - input.refundedTipsCents)
   const minimumTipCents = Math.max(0, input.refundCents - remainingSalesCents)
   const maximumTipCents = Math.min(input.refundCents, remainingTipsCents)

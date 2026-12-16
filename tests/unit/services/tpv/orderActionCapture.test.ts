@@ -773,7 +773,10 @@ describe('ActivityLog dual-write in order.tpv.service', () => {
         performedBy: 'user-A',
       })
 
-      expect(mockPrisma.orderDiscount.create).toHaveBeenCalledWith({ data: expect.objectContaining({ appliedById: 'sv-A' }) })
+      // D28: el motivo del personal nunca es el nombre que lee el cliente.
+      expect(mockPrisma.orderDiscount.create).toHaveBeenCalledWith({
+        data: expect.objectContaining({ appliedById: 'sv-A', name: 'Descuento', reason: 'Promo' }),
+      })
       expect(mockPrisma.orderAction.create).toHaveBeenCalledWith({
         data: expect.objectContaining({ actionType: 'DISCOUNT', performedById: 'user-A' }),
       })

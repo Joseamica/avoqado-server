@@ -1,8 +1,8 @@
 {
   "pagina": "tpv/mesas/cobrar-cuenta-de-mesa",
   "sourceRepo": "avoqado-tpv",
-  "sourceRef": "f36401460e21b5c726fb49d39d0ddedce934a13f",
-  "version": "2.24.1",
+  "sourceRef": "3e812e48ee5747b9a1a9327b4615a6dcafe706dd",
+  "version": "2.24.1 (main, con la fase 3c de «un mismo nombre», sin publicar; hz:a08efaeb:D7)",
   "pasos": [
     {
       "paso": 1,
@@ -38,7 +38,7 @@
       "paso": 2,
       "archivo": "app/src/main/java/com/jaac/avoqado_tpv/features/tables/presentation/TableCheckoutViewModel.kt",
       "linea": 69,
-      "cita": "PERPRODUCT(\"PERPRODUCT\", \"Por artículo\"),"
+      "cita": "PERPRODUCT(\"PERPRODUCT\", \"Por producto\"),"
     },
     {
       "paso": 3,

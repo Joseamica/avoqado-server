@@ -31,7 +31,12 @@ let staffId: string, staffVenueId: string, categoriaId: string
 const productos: Record<string, string> = {}
 
 const PESOS = (v: Prisma.Decimal | number | string) => new Prisma.Decimal(v).toFixed(2)
-const filas = (orderId: string) => prisma.orderDiscount.findMany({ where: { orderId }, orderBy: [{ createdAt: 'asc' }, { id: 'asc' }] })
+// hz:a029cb6b:D28: un descuento a mano se llama «Descuento» y lo que escribió el personal va en `reason`; aquí se busca por ese texto.
+const filas = async (orderId: string) =>
+  (await prisma.orderDiscount.findMany({ where: { orderId }, orderBy: [{ createdAt: 'asc' }, { id: 'asc' }] })).map(f => ({
+    ...f,
+    name: f.name === 'Descuento' && f.reason ? f.reason : f.name,
+  }))
 const montos = async (orderId: string) => (await filas(orderId)).map(f => [f.name, PESOS(f.amount)])
 const cabecera = async (orderId: string) => {
   const o = await prisma.order.findUniqueOrThrow({ where: { id: orderId } })

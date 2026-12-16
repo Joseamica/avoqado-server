@@ -314,6 +314,7 @@ describe('createRefund (móvil) — convención canónica de reembolso', () => {
           // Saldo a favor (S6): la transacción toma el candado «primer-sobre» y repite la comprobación de tarjetas activadas.
           $queryRaw: jest.fn().mockResolvedValue([]),
           giftCard: { findFirst: jest.fn().mockResolvedValue(null) },
+          creditPack: { findFirst: jest.fn().mockResolvedValue(null) },
           shift: {
             findFirst: jest.fn().mockResolvedValue({ id: 'shift-closing', status: 'CLOSING' }),
             updateMany: jest.fn(),
@@ -370,6 +371,7 @@ describe('createRefund (móvil) — convención canónica de reembolso', () => {
           // Saldo a favor (S6): la transacción toma el candado «primer-sobre» y repite la comprobación de tarjetas activadas.
           $queryRaw: jest.fn().mockResolvedValue([]),
           giftCard: { findFirst: jest.fn().mockResolvedValue(null) },
+          creditPack: { findFirst: jest.fn().mockResolvedValue(null) },
           shift: {
             findFirst: jest.fn().mockResolvedValue({ id: 'shift-open', status: 'OPEN' }),
             updateMany: jest.fn().mockImplementation(async () => {

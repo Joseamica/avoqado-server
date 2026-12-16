@@ -16,6 +16,28 @@ export const OPEN_ONLINE_STATUSES: OnlineOrderStatus[] = [
   OnlineOrderStatus.READY,
 ]
 
+/**
+ * hz:433063d4:D18: ¿algo de la cuenta se prepara en cocina? Falso sólo con renglones y TODOS de paquete (el paquete son clases, no
+ * un platillo): una cuenta sin paquete, o sin renglones, da `true` como siempre. Con `items` capado por quien lee, la regla sigue
+ * siendo «sin renglón de paquete = como hoy».
+ */
+export const tienePreparables = (items: ReadonlyArray<{ creditPackId?: string | null }>): boolean =>
+  items.length === 0 || items.some(i => !i.creditPackId)
+
+/**
+ * hz:433063d4:D18: el estado al que un folio PAGADO pasa en sus tres entradas (la aceptación, el barrido y la reapertura dentro del
+ * cobro): «Entregado» si nada se prepara (un folio sólo de paquetes: las clases ya están en «Mi cuenta» al pagar); si no, «Por
+ * entregar» como siempre.
+ */
+export const estadoDeFolioPagado = (items: ReadonlyArray<{ creditPackId?: string | null }>): OnlineOrderStatus =>
+  tienePreparables(items) ? OnlineOrderStatus.ACCEPTED : OnlineOrderStatus.COMPLETED
+
+/** Lo que la reapertura dentro de un cobro dejó cambiado en un folio: quien cobra lo publica DESPUÉS del commit si trae `estado`. */
+export interface FolioCambiado {
+  estado?: OnlineOrderStatus
+  orderNumber?: string
+}
+
 /** `cancelledBy` cuando la cuenta se canceló por otra vía: no sabemos quién, sí que fue el negocio y no el comensal. */
 export const CANCELLED_ELSEWHERE = 'ORDER_CANCELLED_ELSEWHERE'
 

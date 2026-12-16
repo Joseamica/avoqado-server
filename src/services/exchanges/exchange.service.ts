@@ -98,6 +98,8 @@ export interface SaleForExchange {
     quantity: number
     orderPromotionId: string | null
     giftCardId: string | null
+    /** hz:433063d4:D18: el renglón de un paquete no se cambia (`PACK_NO_EXCHANGE`). */
+    creditPackId: string | null
     serialized: boolean
     product: {
       type: string

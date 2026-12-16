@@ -1,8 +1,8 @@
 {
   "pagina": "windows/inventario/contar-existencia",
   "sourceRepo": "avoqado-android",
-  "sourceRef": "148ba9f28105dee9aa8eac715d283cfb68924b96",
-  "version": "develop en 148ba9f2 (árbol 2.25.69-escritorio, sin publicar: la 2.25.69 ya salió sin este cambio; sale en 2.25.70 o después)",
+  "sourceRef": "276b0b523210fe37c2e6826390cc6693dc5b0cb4",
+  "version": "rama fix/a08efaeb-d7-ticket-producto (sin publicar): textos de la fase 3c de «un mismo nombre» (hz:a08efaeb:D7)",
   "pasos": [
     {
       "paso": 1,
@@ -19,13 +19,13 @@
     {
       "paso": 1,
       "archivo": "app/src/main/java/com/avoqado/pos/inventory/presentation/InventoryViewModel.kt",
-      "linea": 72,
+      "linea": 80,
       "cita": "COUNTS(\"Conteos\"),"
     },
     {
       "paso": 1,
       "archivo": "app/src/main/java/com/avoqado/pos/inventory/presentation/InventoryScreen.kt",
-      "linea": 1065,
+      "linea": 1085,
       "cita": "text = \"Contar existencia\","
     },
     {
@@ -50,13 +50,13 @@
       "paso": 2,
       "archivo": "app/src/main/java/com/avoqado/pos/inventory/presentation/StockCountingView.kt",
       "linea": 948,
-      "cita": "text = \"Agregar artículos\","
+      "cita": "text = \"Agregar productos o insumos\","
     },
     {
       "paso": 3,
       "archivo": "app/src/main/java/com/avoqado/pos/inventory/presentation/StockCountingView.kt",
       "linea": 307,
-      "cita": "text = if (esUltimoArticulo) \"Revisar conteo\" else \"Siguiente artículo\","
+      "cita": "text = if (esUltimoArticulo) \"Revisar conteo\" else \"Siguiente\","
     },
     {
       "paso": 4,
@@ -97,13 +97,13 @@
     {
       "paso": 5,
       "archivo": "app/src/main/java/com/avoqado/pos/inventory/presentation/InventoryViewModel.kt",
-      "linea": 2262,
+      "linea": 2430,
       "cita": "fun confirmCount() {"
     },
     {
       "paso": 5,
       "archivo": "app/src/main/java/com/avoqado/pos/inventory/presentation/InventoryViewModel.kt",
-      "linea": 2441,
+      "linea": 2609,
       "cita": "// El conteo YA movió el stock: sin esto la descripción"
     }
   ],
