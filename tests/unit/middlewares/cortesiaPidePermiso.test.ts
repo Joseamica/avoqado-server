@@ -1,7 +1,8 @@
 /**
  * «Cobrar sin red» S9 (decisión del founder, 20-oct, «A»): regalar un producto (`items[].isCortesia === true`) al CREAR la orden
  * exige `orders:comp` — el mismo permiso que ya pide la cortesía de Mesas (el reducer de la cola, `requiredPermissionsForIntent`) y
- * la ruta `/tpv/.../comp`. En las apps llega por `tpv-orders:comp` (`permissions.ts`), que de fábrica traen MANAGER, ADMIN y OWNER.
+ * la ruta `/tpv/.../comp`. De fábrica la traen MANAGER, ADMIN y OWNER. Desde 4d el nombre viejo `tpv-orders:comp` ya no la concede: sólo
+ * se le manda a las terminales instaladas cuando el puesto trae `orders:comp`.
  *
  * Aplica a las tres puertas en línea que honran `isCortesia` (`order.tpv.service.ts` / `order.mobile.service.ts`):
  *   · POST /mobile/venues/:venueId/orders                  (la que usa la cola de la terminal)
@@ -330,12 +331,13 @@ describe('POST /mobile/venues/:venueId/orders — la cortesía pide orders:comp'
     expect(crearOrdenMobile).toHaveBeenCalledTimes(1)
   })
 
-  it('quien tiene `tpv-orders:comp` (lo que las apps leen) pasa: implica orders:comp', async () => {
+  it('quien tiene `orders:comp` pasa; con sólo el nombre viejo `tpv-orders:comp` ya no (4d, Codex código r1 #2)', async () => {
     mockState.role = 'CASHIER'
-    mockState.permissionSet = { permissions: ['orders:create', 'tpv-orders:comp'] }
-    const res = await postMobile(ventaMobile([cortesia]))
+    mockState.permissionSet = { permissions: ['orders:create', 'orders:comp'] }
+    expect((await postMobile(ventaMobile([cortesia]))).status).toBe(201)
 
-    expect(res.status).toBe(201)
+    mockState.permissionSet = { permissions: ['orders:create', 'tpv-orders:comp'] }
+    expect((await postMobile(ventaMobile([cortesia]))).status).toBe(403)
   })
 
   it('quien tiene `orders:create` y NO `tpv-orders:comp` (lista propia) no regala: ⇒ 403', async () => {
@@ -410,11 +412,12 @@ describe('POST /tpv/venues/:venueId/orders/with-items — la cortesía pide orde
     expect(res.status).toBe(201)
   })
 
-  it('quien tiene `tpv-orders:comp` (lo que las apps leen) pasa: implica orders:comp', async () => {
-    mockState.permissionSet = { permissions: ['orders:create', 'tpv-orders:comp'] }
-    const res = await postTpv(ventaTpv([cortesia]))
+  it('quien tiene `orders:comp` pasa; con sólo el nombre viejo `tpv-orders:comp` ya no (4d, Codex código r1 #2)', async () => {
+    mockState.permissionSet = { permissions: ['orders:create', 'orders:comp'] }
+    expect((await postTpv(ventaTpv([cortesia]))).status).toBe(201)
 
-    expect(res.status).toBe(201)
+    mockState.permissionSet = { permissions: ['orders:create', 'tpv-orders:comp'] }
+    expect((await postTpv(ventaTpv([cortesia]))).status).toBe(403)
   })
 
   it('🔴 el candado va DESPUÉS de la validación: un cuerpo mal armado con cortesía sigue siendo 400 del validador, no 403', async () => {
@@ -468,9 +471,12 @@ describe('POST /mobile/venues/:venueId/orders/:orderId/items — agregar una ron
     expect(res.status).toBe(200)
   })
 
-  it('quien tiene `tpv-orders:comp` pasa; con lista propia sin él, no', async () => {
-    mockState.permissionSet = { permissions: ['orders:create', 'tpv-orders:comp'] }
+  it('quien tiene `orders:comp` pasa; con lista propia sin él, no (el nombre viejo solo tampoco, 4d)', async () => {
+    mockState.permissionSet = { permissions: ['orders:create', 'orders:comp'] }
     expect((await postRonda(rondaMobile([cortesia]))).status).toBe(200)
+
+    mockState.permissionSet = { permissions: ['orders:create', 'tpv-orders:comp'] }
+    expect((await postRonda(rondaMobile([cortesia]))).status).toBe(403)
 
     mockState.permissionSet = { permissions: ['orders:create'] }
     expect((await postRonda(rondaMobile([cortesia]))).status).toBe(403)
@@ -737,6 +743,83 @@ for (const puerta of [
     })
   })
 }
+
+describe('Permisos como Square 4d (hz:a3cf9914:D28): /tpv/with-items, descuento a mano con el PIN atado a la venta', () => {
+  const LLAVE = 'b3c2a1d0-1111-4222-8333-944455556666'
+  beforeEach(() => {
+    mockState.permissionSet = { permissions: ['orders:create'] }
+  })
+
+  it('PIN del cuerpo + la llave de la venta: pasa sin gastarlo (lo juzga y lo gasta la venta)', async () => {
+    const res = await postTpv(ventaTpv([normal], { discount: 1, externalId: LLAVE, autorizacionDelDescuento: 'pin-atado' }))
+    expect(res.status).toBe(201)
+    const input = (crearOrdenTpv as jest.Mock).mock.calls[0][1]
+    expect(input).toMatchObject({ autorizacionDelDescuento: 'pin-atado', externalId: LLAVE })
+    expect(input.descuentoDeCuenta).toBeUndefined()
+  })
+
+  it('PIN del cuerpo SIN la llave de la venta: 403 que pide el PIN, sin crear', async () => {
+    const res = await postTpv(ventaTpv([normal], { discount: 1, autorizacionDelDescuento: 'pin-atado' }))
+    expect(res.status).toBe(403)
+    expect(res.body.required).toBe('discounts:apply')
+    expect(crearOrdenTpv).not.toHaveBeenCalled()
+  })
+
+  it('permiso propio: la venta recibe «con permiso propio» y el cuerpo no puede fingirlo', async () => {
+    mockState.permissionSet = { permissions: ['orders:create', 'discounts:apply'] }
+    const res = await postTpv(ventaTpv([normal], { discount: 1, externalId: LLAVE }))
+    expect(res.status).toBe(201)
+    expect((crearOrdenTpv as jest.Mock).mock.calls[0][1].descuentoDeCuenta).toEqual({ conPermisoPropio: true })
+  })
+
+  it('el cuerpo no puede traer su propio «descuentoDeCuenta»', async () => {
+    const res = await postTpv(ventaTpv([normal], { discount: 1, descuentoDeCuenta: { conPermisoPropio: true } }))
+    expect(res.status).toBe(403)
+    expect(crearOrdenTpv).not.toHaveBeenCalled()
+  })
+
+  it('PIN del encabezado (TPV de antes): se gasta en la ruta y la venta recibe al gerente', async () => {
+    mockState.pinEnabled = true
+    const ficha = fichaDeGerente('pin-encabezado-tpv', 'discounts:apply')
+    mockState.overrides.push(ficha)
+    const res = await postTpv(ventaTpv([normal], { discount: 1 }), conPin(ficha.token))
+    expect(res.status).toBe(201)
+    expect(ficha.consumedAt).not.toBeNull()
+    expect((crearOrdenTpv as jest.Mock).mock.calls[0][1].descuentoDeCuenta).toEqual({ autorizadoPor: 'staffvenue-gerente' })
+  })
+
+  describe('el cupón, con «Canjear cupones» o el PIN atado a la venta', () => {
+    const conCupon = (o: Record<string, any> = {}) => ventaTpv([normal], { discount: 1, couponCode: 'DESC10', ...o })
+
+    it('sin el permiso ni PIN: 403 que pide «Canjear cupones», sin crear', async () => {
+      const res = await postTpv(conCupon({ externalId: LLAVE }))
+      expect(res.status).toBe(403)
+      expect(res.body.required).toBe('coupons:redeem')
+      expect(crearOrdenTpv).not.toHaveBeenCalled()
+    })
+
+    it('PIN del cuerpo + la llave de la venta: pasa sin gastarlo (lo juzga y lo gasta la venta)', async () => {
+      const res = await postTpv(conCupon({ externalId: LLAVE, autorizacionDelDescuento: 'pin-cupon' }))
+      expect(res.status).toBe(201)
+      const input = (crearOrdenTpv as jest.Mock).mock.calls[0][1]
+      expect(input).toMatchObject({ autorizacionDelDescuento: 'pin-cupon', externalId: LLAVE, couponCode: 'DESC10' })
+      expect(input.descuentoDeCuenta).toBeUndefined()
+    })
+
+    it('PIN del cuerpo SIN la llave de la venta: 403', async () => {
+      const res = await postTpv(conCupon({ autorizacionDelDescuento: 'pin-cupon' }))
+      expect(res.status).toBe(403)
+      expect(res.body.required).toBe('coupons:redeem')
+    })
+
+    it('permiso propio: la venta recibe «con permiso propio»', async () => {
+      mockState.permissionSet = { permissions: ['orders:create', 'coupons:redeem'] }
+      const res = await postTpv(conCupon({ externalId: LLAVE }))
+      expect(res.status).toBe(201)
+      expect((crearOrdenTpv as jest.Mock).mock.calls[0][1].descuentoDeCuenta).toEqual({ conPermisoPropio: true })
+    })
+  })
+})
 
 it('mobile ignora el descuento no numérico como antes; no lo transforma en rebaja', async () => {
   mockState.permissionSet = { permissions: ['orders:create'] }

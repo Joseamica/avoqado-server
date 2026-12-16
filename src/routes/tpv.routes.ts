@@ -48,13 +48,13 @@ import campoTpvRouter from './campo.tpv.routes'
 import AppError from '../errors/AppError'
 import { getPromoterCashOut, withdrawAsPromoter } from '../services/dashboard/cash-out/cash-out.promoter.service'
 import { expandWildcards, resolvePermissions } from '../lib/permissions'
-import { listaDeLaTpv } from '../lib/permisosDelRol'
+import { conNombresViejosDeLaTerminal, listaDeLaTpv } from '../lib/permisosDelRol'
 import { authenticateTokenMiddleware } from '../middlewares/authenticateToken.middleware'
 import * as kioskCheckInController from '../controllers/kiosk/kioskCheckIn.controller'
 import { checkFeatureAccess } from '../middlewares/checkFeatureAccess.middleware'
 import { checkPermission, resolveUserRoleForVenue } from '../middlewares/checkPermission.middleware'
 import { MASTER_ADMIN_PRINCIPAL_ID } from '../lib/authPrincipals'
-import { NO_INSTRUMENT_PERMISSION } from '../services/tpv/no-instrument-resolution.service'
+import { CHECKED_UNCHARGED_PERMISSION, NO_INSTRUMENT_PERMISSION } from '../services/tpv/no-instrument-resolution.service'
 import { noInstrumentPinRateLimiter, pinLoginRateLimiter, pinMasterRateLimiter } from '../middlewares/pin-login-rate-limit.middleware'
 import { touchTerminalHeartbeatMiddleware } from '../middlewares/touchTerminalHeartbeat.middleware'
 import { requireVenueMembership, validateVenueAccess } from '../middlewares/validateVenueAccess.middleware'
@@ -145,7 +145,7 @@ import * as walletScanController from '../controllers/tpv/walletScan.tpv.control
 import { avisarSiLaVentaDeLaColaFalla } from '../services/mobile/avisoDeVentaSinRed'
 import {
   checkCortesiaPermissionIfPresent,
-  checkCuponPermissionIfPresent,
+  checkCuponConPinIfPresent,
   checkDescuentoManualPermissionIfPresent,
   checkCortesiaEnDescuento,
 } from '../middlewares/cortesiaPidePermiso.middleware'
@@ -751,7 +751,7 @@ router.post(
   // 403), y el candado lee el cuerpo ya parseado, el mismo que recibe el controlador.
   checkCortesiaPermissionIfPresent,
   checkDescuentoManualPermissionIfPresent,
-  checkCuponPermissionIfPresent,
+  checkCuponConPinIfPresent,
   orderController.createOrderWithItems,
 )
 
@@ -2889,6 +2889,9 @@ async function rolAutorizadoSinMembresia(staffId: string, venueId: string, isImp
   return source === 'orgOwner' ? StaffRole.OWNER : null
 }
 
+/** Las declaraciones de un cobro no hecho: el servidor sólo las acepta de un MIEMBRO activo del negocio (`miembroDelVenue`). */
+const DECLARACIONES_DEL_MIEMBRO: readonly string[] = [NO_INSTRUMENT_PERMISSION, CHECKED_UNCHARGED_PERMISSION]
+
 router.get('/auth/permissions', authenticateTokenMiddleware, async (req: Request, res: Response) => {
   try {
     // Get authenticated user from authContext (set by authenticateTokenMiddleware)
@@ -2933,7 +2936,9 @@ router.get('/auth/permissions', authenticateTokenMiddleware, async (req: Request
         })
       }
       const customPermsSinMembresia = await rolePermissionService.getRolePermissions(venueId, rolSinMembresia)
-      const permissionsSinMembresia = listaDeLaTpv(rolSinMembresia, customPermsSinMembresia).filter(p => p !== NO_INSTRUMENT_PERMISSION)
+      const permissionsSinMembresia = conNombresViejosDeLaTerminal(listaDeLaTpv(rolSinMembresia, customPermsSinMembresia)).filter(
+        p => !DECLARACIONES_DEL_MIEMBRO.includes(p),
+      )
       logger.info(
         `[TPV] Permissions fetched for ${staffId} WITHOUT venue membership (${rolSinMembresia}): ${permissionsSinMembresia.length}`,
       )
@@ -2974,7 +2979,8 @@ router.get('/auth/permissions', authenticateTokenMiddleware, async (req: Request
         staffId,
         venueId,
         role,
-        permissions: expandedPermissions,
+        // La terminal instalada busca la cortesía con su nombre viejo; llega sólo si llega el de la ruta (4d).
+        permissions: conNombresViejosDeLaTerminal(expandedPermissions),
       },
     })
   } catch (error) {

@@ -9112,17 +9112,23 @@
       },
       {
         "pagina": "tpv/cobro/aplicar-descuento-o-cupon",
-        "sourceRef": "031f14db2969606125a4a04c9f8f30bdd402a660"
+        "sourceRef": "9d6886c2202ab256dcbd7473279d064aa762e865"
       },
       {
         "pagina": "tpv/ventas/vender-con-cobrar",
         "sourceRef": "7810f438f2fdbe991f425903b941e67a7db20449"
       }
     ],
+    "avoqado-tpv:app/src/main/java/com/jaac/avoqado_tpv/features/checkout/presentation/CheckoutViewModel.kt": [
+      {
+        "pagina": "tpv/cobro/aplicar-descuento-o-cupon",
+        "sourceRef": "9d6886c2202ab256dcbd7473279d064aa762e865"
+      }
+    ],
     "avoqado-tpv:app/src/main/java/com/jaac/avoqado_tpv/features/checkout/presentation/InputTab.kt": [
       {
         "pagina": "tpv/cobro/aplicar-descuento-o-cupon",
-        "sourceRef": "031f14db2969606125a4a04c9f8f30bdd402a660"
+        "sourceRef": "9d6886c2202ab256dcbd7473279d064aa762e865"
       },
       {
         "pagina": "tpv/ventas/vender-con-cobrar",
@@ -9144,7 +9150,7 @@
     "avoqado-tpv:app/src/main/java/com/jaac/avoqado_tpv/features/checkout/presentation/components/ShortcutsGridView.kt": [
       {
         "pagina": "tpv/cobro/aplicar-descuento-o-cupon",
-        "sourceRef": "031f14db2969606125a4a04c9f8f30bdd402a660"
+        "sourceRef": "9d6886c2202ab256dcbd7473279d064aa762e865"
       }
     ],
     "avoqado-tpv:app/src/main/java/com/jaac/avoqado_tpv/features/checkout/presentation/components/cart/CartDetailsSheet.kt": [
@@ -9158,7 +9164,7 @@
       },
       {
         "pagina": "tpv/cobro/aplicar-descuento-o-cupon",
-        "sourceRef": "031f14db2969606125a4a04c9f8f30bdd402a660"
+        "sourceRef": "9d6886c2202ab256dcbd7473279d064aa762e865"
       },
       {
         "pagina": "tpv/ventas/vender-con-cobrar",
@@ -9180,13 +9186,13 @@
     "avoqado-tpv:app/src/main/java/com/jaac/avoqado_tpv/features/checkout/presentation/components/shortcuts/CouponSubView.kt": [
       {
         "pagina": "tpv/cobro/aplicar-descuento-o-cupon",
-        "sourceRef": "031f14db2969606125a4a04c9f8f30bdd402a660"
+        "sourceRef": "9d6886c2202ab256dcbd7473279d064aa762e865"
       }
     ],
     "avoqado-tpv:app/src/main/java/com/jaac/avoqado_tpv/features/checkout/presentation/components/shortcuts/ManualDiscountSubView.kt": [
       {
         "pagina": "tpv/cobro/aplicar-descuento-o-cupon",
-        "sourceRef": "031f14db2969606125a4a04c9f8f30bdd402a660"
+        "sourceRef": "9d6886c2202ab256dcbd7473279d064aa762e865"
       }
     ],
     "avoqado-tpv:app/src/main/java/com/jaac/avoqado_tpv/features/messaging/presentation/TpvMessageViewModel.kt": [

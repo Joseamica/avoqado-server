@@ -121,7 +121,6 @@ export const DEPENDENCIAS_DEL_EDITOR: Readonly<Record<string, readonly string[]>
 
   // Terminal
   'tpv-kiosk:enable': ['tpv-terminal:settings'],
-  'tpv-orders:comp': ['orders:comp'],
   'tpv-orders:void': ['orders:void'],
   'tpv-shifts:create': ['shifts:read'],
   'tpv-shifts:close': ['shifts:read'],

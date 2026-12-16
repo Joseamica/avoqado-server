@@ -1502,7 +1502,7 @@
       ]
     },
     "tpv/cobro/aplicar-descuento-o-cupon": {
-      "sha256": "3a0af4c463bc0065502858321a2474b30d2ca964b7c25a5b70715260226059a7",
+      "sha256": "73670bba8cecb9482f2cf338e59ac8b002efc9038ce41bbbd67d8b755cea9fb3",
       "requiredPermissions": [
         "discounts:apply"
       ]

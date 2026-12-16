@@ -67,6 +67,14 @@ beforeEach(() => {
 const escritos = () => prismaMock.venueRolePermission.upsert.mock.calls.length
 
 describe('guardarCambiosDelPuesto', () => {
+  // 4d-1, opción 3: el nombre viejo de la cortesía ya no llega aquí; lo rechaza la ruta (`editorDePermisosAlDia.test.ts`).
+  it('marcar la cortesía guarda el nombre de su ruta, sin el nombre viejo', async () => {
+    filas.CASHIER = exacta(['orders:read', 'orders:create'])
+    await guardar(StaffRole.CASHIER, { marcar: ['orders:comp'], desmarcar: [] })
+    expect(filas.CASHIER!.exactPermissions).toContain('orders:comp')
+    expect(filas.CASHIER!.exactPermissions).not.toContain('tpv-orders:comp')
+  })
+
   it('🔴 caso del Mesero: desmarcar una casilla deja exactamente lo marcado, como lista exacta', async () => {
     filas.WAITER = exacta(['orders:read', 'menu:read', 'tables:read'])
     const r = await guardar(StaffRole.WAITER, { marcar: [], desmarcar: ['tables:read'] })

@@ -8,7 +8,7 @@
  * El dueño activo de la organización cuenta como DUEÑO aunque su fila aquí sea menor, igual que `checkPermission` resuelve a
  * quien pide (`resolveUserRoleForVenue`).
  */
-import { OrgRole, StaffRole } from '@prisma/client'
+import { OrgRole, Prisma, StaffRole } from '@prisma/client'
 import prisma from '@/utils/prismaClient'
 import { canAssignRole } from '@/lib/permissions'
 import { ForbiddenError } from '@/errors/AppError'
@@ -141,14 +141,19 @@ export async function exigirRangoSobreMiembro(
  * permisos (con un conjunto, la persona tiene EXACTAMENTE lo del conjunto, también el dueño). Dos lecturas acotadas, sin recorrer
  * a todos los que usan el conjunto.
  */
-export async function exigirRangoSobreConjunto(venueId: string, permissionSetId: string, callerRole?: StaffRole | null): Promise<void> {
+export async function exigirRangoSobreConjunto(
+  venueId: string,
+  permissionSetId: string,
+  callerRole?: StaffRole | null,
+  db: Prisma.TransactionClient = prisma,
+): Promise<void> {
   if (!callerRole) return
   const arriba = Object.values(StaffRole).filter(r => !canAssignRole(callerRole, r))
   if (!arriba.length) return
   const venue = arriba.includes(StaffRole.OWNER)
-    ? await prisma.venue.findUnique({ where: { id: venueId }, select: { organizationId: true } })
+    ? await db.venue.findUnique({ where: { id: venueId }, select: { organizationId: true } })
     : null
-  const alguien = await prisma.staffVenue.findFirst({
+  const alguien = await db.staffVenue.findFirst({
     where: {
       venueId,
       permissionSetId,

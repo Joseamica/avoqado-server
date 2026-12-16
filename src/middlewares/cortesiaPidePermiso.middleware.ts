@@ -20,8 +20,52 @@ export const traeDescuentoManual = (body: any): boolean =>
 export const checkCuponPermissionIfPresent = (req: Request, res: Response, next: NextFunction) =>
   traeCuponEnLinea(req.body) ? checkPermission('coupons:redeem')(req, res, next) : next()
 
-export const checkDescuentoManualPermissionIfPresent = (req: Request, res: Response, next: NextFunction) =>
-  traeDescuentoManual(req.body) ? checkPermission('discounts:apply')(req, res, next) : next()
+/**
+ * El descuento a mano de una venta nueva de la TPV pide `discounts:apply`. Permisos como Square 4d (hz:a3cf9914:D28): con el permiso
+ * propio o con el PIN del encabezado se acredita ESTE request; sin ellos y con el PIN del CUERPO atado a la venta
+ * (`autorizacionDelDescuento` + su llave `externalId`, como el D21 del POS), pasa: lo juzga y lo gasta la venta en su transacción.
+ */
+export const checkDescuentoManualPermissionIfPresent = async (req: Request, res: Response, next: NextFunction) => {
+  if (!traeDescuentoManual(req.body)) return next()
+  let propio: boolean
+  try {
+    propio = await tienePermisoEnVenue(req, 'discounts:apply')
+  } catch (error) {
+    return next(error ?? new Error('No se pudo revisar el permiso del descuento'))
+  }
+  if (propio) {
+    acreditarDescuentoDeCuenta(req, undefined)
+    return next()
+  }
+  const conLlave = typeof req.body?.externalId === 'string' && req.body.externalId.trim() !== ''
+  if (traeAutorizacionDelDescuento(req.body) && conLlave) return next()
+  return exigirDescuentoDeCuenta(req, res, next)
+}
+
+/**
+ * El cupón de una venta nueva de «Cobrar» en la TPV (Permisos como Square 4d, hz:a3cf9914:D28): como el descuento a mano, con
+ * «Canjear cupones» propio o el PIN del encabezado se acredita ESTE request; sin ellos y con el PIN del CUERPO atado a la venta
+ * (`autorizacionDelDescuento` + `externalId`), pasa: lo juzga y lo gasta la venta. Sólo para `/tpv/.../orders/with-items`, cuyo
+ * servicio gasta ese PIN; las rutas del POS siguen con `checkCuponPermissionIfPresent`.
+ */
+export const checkCuponConPinIfPresent = async (req: Request, res: Response, next: NextFunction) => {
+  if (!traeCuponEnLinea(req.body)) return next()
+  let propio: boolean
+  try {
+    propio = await tienePermisoEnVenue(req, 'coupons:redeem')
+  } catch (error) {
+    return next(error ?? new Error('No se pudo revisar el permiso del cupón'))
+  }
+  if (propio) {
+    acreditarDescuentoDeCuenta(req, undefined)
+    return next()
+  }
+  const conLlave = typeof req.body?.externalId === 'string' && req.body.externalId.trim() !== ''
+  if (traeAutorizacionDelDescuento(req.body) && conLlave) return next()
+  return exigirConPin(req, res, next, 'coupons:redeem', porPin => {
+    acreditarDescuentoDeCuenta(req, porPin)
+  })
+}
 
 /** Descuento del cliente (fase 2): el descuento manual de la venta trae la etiqueta `descuentoDelCliente`. */
 export const traeDescuentoDelCliente = (body: any): boolean => traeDescuentoManual(body) && body?.descuentoDelCliente != null
