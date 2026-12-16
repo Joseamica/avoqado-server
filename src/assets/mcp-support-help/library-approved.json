@@ -1,8 +1,8 @@
 {
   "version": 1,
   "approvedBy": "Claude (regla del founder, 30-nov)",
-  "approvedAt": "2026-12-16T01:36:57.074Z",
-  "approvedHash": "c811109b344c739552864ff70f61bea06675518621536f5e5c2df338e9245204",
+  "approvedAt": "2026-12-16T03:05:49.582Z",
+  "approvedHash": "5b6f2f0453f229a7efb4a4e8254a96a0da6bc1bcb0a32292c21bffb416221924",
   "retired": {
     "android/cobro/caja-cerrada-al-cobrar": "Promete «Abrir caja» al cobrar y la caja «Ninguna», apagadas (VERSION_MINIMA_VARIAS_CAJAS en null). Quitar este renglón al prenderlas (hz:nube0000:nadb8e1e).",
     "dashboard/terminales/elegir-caja-de-un-aparato": "Promete «Abrir caja» al cobrar y la caja «Ninguna», apagadas (VERSION_MINIMA_VARIAS_CAJAS en null). Quitar este renglón al prenderlas (hz:nube0000:nadb8e1e)."
@@ -178,12 +178,30 @@
       "featureCode": "INVENTORY_TRACKING",
       "gateKind": "FEATURE"
     },
+    "android/inventario/crear-orden-de-compra": {
+      "sha256": "aea82adac04a00b899e40e09295ca6a127d5df84d36932ba955a3a7d64385c07",
+      "requiredPermissions": [
+        "inventory:read",
+        "inventory:create"
+      ],
+      "featureCode": "INVENTORY_TRACKING",
+      "gateKind": "FEATURE"
+    },
     "android/inventario/despachar-traslado": {
       "sha256": "c05c94fa21f9a0aff2f8505cea4306bcfdf615eb946993b7588c13bf85baf988",
       "requiredPermissions": [
         "inventory-transfers:read",
         "inventory-transfers:approve",
         "inventory-transfers:dispatch"
+      ],
+      "featureCode": "INVENTORY_TRACKING",
+      "gateKind": "FEATURE"
+    },
+    "android/inventario/enviar-orden-de-compra": {
+      "sha256": "52f3ec7face9eb0bf843d6ce01e9f02de008088f031d5b7f3b20beea2d4ade7c",
+      "requiredPermissions": [
+        "inventory:read",
+        "inventory:update"
       ],
       "featureCode": "INVENTORY_TRACKING",
       "gateKind": "FEATURE"
@@ -1765,12 +1783,30 @@
       "featureCode": "INVENTORY_TRACKING",
       "gateKind": "FEATURE"
     },
+    "windows/inventario/crear-orden-de-compra": {
+      "sha256": "6ab7c49988ffffe2dcfd4bd5429df4e377649059df91bcc0c864f609a7c40b54",
+      "requiredPermissions": [
+        "inventory:read",
+        "inventory:create"
+      ],
+      "featureCode": "INVENTORY_TRACKING",
+      "gateKind": "FEATURE"
+    },
     "windows/inventario/despachar-traslado": {
       "sha256": "7c0ab2f692a1ff34cbbd90dc75de781f1d59df91f020795852a2c42ee9a7e662",
       "requiredPermissions": [
         "inventory-transfers:read",
         "inventory-transfers:approve",
         "inventory-transfers:dispatch"
+      ],
+      "featureCode": "INVENTORY_TRACKING",
+      "gateKind": "FEATURE"
+    },
+    "windows/inventario/enviar-orden-de-compra": {
+      "sha256": "18ec901fe5b623764ed92907af65bc69a85cae4d81812b936ba78bff58215110",
+      "requiredPermissions": [
+        "inventory:read",
+        "inventory:update"
       ],
       "featureCode": "INVENTORY_TRACKING",
       "gateKind": "FEATURE"
