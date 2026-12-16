@@ -1,5 +1,6 @@
 // Lectura de los archivos de la biblioteca de soporte (modo híbrido). Sin base de datos ni variables de entorno: lo usan el
 // cargador de knowledge.service y el script scripts/support-eval/aprobar-biblioteca.ts, que debe poder correr suelto.
+import crypto from 'crypto'
 import fs from 'fs'
 import path from 'path'
 import logger from '@/config/logger'
@@ -245,6 +246,14 @@ export const canonical = (value: unknown): unknown =>
             .map(([key, item]) => [key, canonical(item)]),
         )
       : value
+
+/** Cambia si cambia el archivo o cualquiera de sus candados: lo aprobado es el conjunto. */
+export const libraryGuideHash = (file: Buffer | string, gates: object): string =>
+  crypto
+    .createHash('sha256')
+    .update(file)
+    .update(JSON.stringify(canonical(gates)))
+    .digest('hex')
 
 /** Títulos que se repiten entre guías distintas (sin acentos, mayúsculas ni signos): la aclaración muestra cada opción por su título. */
 export function duplicateTitles(guides: { id: string; title: string }[]): string[][] {

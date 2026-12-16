@@ -7,7 +7,13 @@ import logger from '@/config/logger'
 import { isSupportHybridEnabled } from '@/config/supportWhatsapp'
 import { libraryGuideHash, loadSupportLibrary, parseSourceRef, sourceRef, resolveSourceRefs } from '@/services/support/knowledge.service'
 import { duplicateTitles, readLibrarySources, SUPPORT_LIBRARY_MANIFEST } from '@/services/support/libraryFiles'
-import { buildManifest, manifestText, outsideLines, signableSources } from '../../../../scripts/support-eval/aprobar-biblioteca'
+import {
+  assertUpToDate,
+  buildManifest,
+  manifestText,
+  outsideLines,
+  signableSources,
+} from '../../../../scripts/support-eval/aprobar-biblioteca'
 
 jest.mock('@/config/logger', () => ({
   __esModule: true,
@@ -70,11 +76,12 @@ const put = (dir: string, rel: string, content: string) => {
   fs.mkdirSync(path.dirname(path.join(dir, rel)), { recursive: true })
   fs.writeFileSync(path.join(dir, rel), content)
 }
-const entry = (dir: string, rel: string, gates: Record<string, unknown> = {}) => ({
-  sha256: sha(fs.readFileSync(path.join(dir, rel))),
-  requiredPermissions: [],
-  ...gates,
-})
+const GATES = ['requiredPermissions', 'anyPermissions', 'featureCode', 'gateKind', 'activationKey']
+const entry = (dir: string, rel: string, gates: Record<string, unknown> = {}) => {
+  const all: Record<string, unknown> = { requiredPermissions: [], ...gates }
+  const sealed = Object.fromEntries(Object.entries(all).filter(([key]) => GATES.includes(key)))
+  return { sha256: libraryGuideHash(fs.readFileSync(path.join(dir, rel)), sealed), ...all }
+}
 const writeManifest = (guides: Record<string, unknown>, retired: Record<string, string> = {}) =>
   fs.writeFileSync(manifestFile, JSON.stringify({ version: 1, retired, guides }))
 const load = (options = {}) =>
@@ -255,11 +262,10 @@ describe('loadSupportLibrary', () => {
     put(overviews, '_overview.md', overview('Qué es Avoqado'))
     put(overviews, '_facturacion-y-contabilidad.md', overview('Cómo funciona la facturación'))
     writeManifest({
-      'general/overview': { sha256: sha(fs.readFileSync(path.join(overviews, '_overview.md'))), requiredPermissions: [] },
-      'general/facturacion-y-contabilidad': {
-        sha256: sha(fs.readFileSync(path.join(overviews, '_facturacion-y-contabilidad.md'))),
+      'general/overview': entry(overviews, '_overview.md'),
+      'general/facturacion-y-contabilidad': entry(overviews, '_facturacion-y-contabilidad.md', {
         requiredPermissions: [],
-      },
+      }),
     })
     const loaded = load()
     expect(loaded).toHaveLength(8)
@@ -438,25 +444,24 @@ describe('internal manual pages (decision 6)', () => {
       },
     }
     const next = buildManifest(previous, sourcesNow())
-    expect(next.guides[ONE]).toEqual({
-      sha256: sha(fs.readFileSync(path.join(help, 'dashboard/inicio/cambiar-sucursal.md'))),
-      requiredPermissions: ['orders:read'],
-      featureCode: 'CFDI',
-      gateKind: 'FEATURE',
-      nota: 'revisada',
-    })
-    expect(next.guides[CASH]).toEqual({
-      sha256: sha(fs.readFileSync(path.join(manual, 'android/caja/abrir-caja.md'))),
-      requiredPermissions: ['shifts:create'],
-      featureCode: 'SHIFTS',
-      gateKind: 'FEATURE',
-      activationKey: 'enableShifts',
-      nota: 'caja',
-    })
-    expect(next.guides[PAX]).toEqual({
-      sha256: sha(fs.readFileSync(path.join(manual, 'tpv/cobro/cobrar-con-pax.md'))),
-      requiredPermissions: [],
-    })
+    expect(next.guides[ONE]).toEqual(
+      entry(help, 'dashboard/inicio/cambiar-sucursal.md', {
+        requiredPermissions: ['orders:read'],
+        featureCode: 'CFDI',
+        gateKind: 'FEATURE',
+        nota: 'revisada',
+      }),
+    )
+    expect(next.guides[CASH]).toEqual(
+      entry(manual, 'android/caja/abrir-caja.md', {
+        requiredPermissions: ['shifts:create'],
+        featureCode: 'SHIFTS',
+        gateKind: 'FEATURE',
+        activationKey: 'enableShifts',
+        nota: 'caja',
+      }),
+    )
+    expect(next.guides[PAX]).toEqual(entry(manual, 'tpv/cobro/cobrar-con-pax.md', {}))
   })
 
   it("a public guide listed in retired is not listed and stops loading; resolveSourceRefs of a ref to it returns no guide and same:false, the input of today's path", () => {
@@ -653,17 +658,36 @@ describe('aprobar-biblioteca (manifest generator)', () => {
       'dashboard/inicio/editar-perfil',
       'general/overview',
     ])
-    expect(next.guides[ONE]).toEqual({
-      sha256: sha(fs.readFileSync(path.join(help, 'dashboard/inicio/cambiar-sucursal.md'))),
-      requiredPermissions: ['orders:read'],
-      featureCode: 'CFDI',
-      gateKind: 'FEATURE',
-      nota: 'revisada',
-    })
+    expect(next.guides[ONE]).toEqual(
+      entry(help, 'dashboard/inicio/cambiar-sucursal.md', {
+        requiredPermissions: ['orders:read'],
+        featureCode: 'CFDI',
+        gateKind: 'FEATURE',
+        nota: 'revisada',
+      }),
+    )
     expect(next.guides['dashboard/inicio/editar-perfil'].requiredPermissions).toEqual([])
     // Y lo que escribe es cargable.
     fs.writeFileSync(manifestFile, JSON.stringify(next))
     expect(new Set(load().map(g => g.id)).size).toBe(4)
+  })
+
+  it('🔴 the hash covers the file AND its gates: the text changed in one branch and the permission in another is a conflict, never a silent mix (Codex D6 r1 #1)', () => {
+    const before = generate().guides[ONE].sha256
+    const gated = generate({ guides: { [ONE]: { requiredPermissions: ['menu:read'] } } })
+    expect(gated.guides[ONE].sha256).not.toBe(before)
+    expect(load().map(g => g.id)).toContain(ONE)
+    // Lo que dejaría una unión a mano: el permiso de una rama con la huella de la otra.
+    const mixed = { ...gated, guides: { ...gated.guides, [ONE]: { ...gated.guides[ONE], requiredPermissions: ['orders:read'] } } }
+    fs.writeFileSync(manifestFile, JSON.stringify(mixed))
+    expect(load().map(g => g.id)).not.toContain(ONE)
+  })
+
+  it('the old --firmar writes nothing: it only checks that the reviewed list is still the one of today (Codex D6 r1 #3)', () => {
+    const reviewed = manifestText(generate())
+    expect(() => assertUpToDate(reviewed, buildManifest(JSON.parse(reviewed), sourcesNow()))).not.toThrow()
+    fs.appendFileSync(path.join(help, 'dashboard/inicio/editar-perfil.md'), ' ')
+    expect(() => assertUpToDate(reviewed, buildManifest(JSON.parse(reviewed), sourcesNow()))).toThrow(/cambiaron/)
   })
 
   it('🔴 two branches that change different guides merge without a conflict, and what git merges is what the generator writes (hz:96265c93:D6)', () => {
@@ -687,6 +711,17 @@ describe('aprobar-biblioteca (manifest generator)', () => {
     branch('otra', 'dashboard/inicio/editar-perfil.md')
     git('merge', '-q', '--no-edit', 'una')
     const merged = fs.readFileSync(manifestFile, 'utf8')
+    // La misma guía: una rama cambia su texto y otra su permiso ⇒ choque, alguien lo mira.
+    branch('texto', 'dashboard/inicio/cambiar-sucursal.md')
+    git('checkout', '-q', '-b', 'permiso', 'base')
+    const base = JSON.parse(fs.readFileSync(manifestFile, 'utf8'))
+    base.guides[ONE].requiredPermissions = ['menu:read']
+    fs.writeFileSync(manifestFile, JSON.stringify(base))
+    write()
+    git('commit', '-qam', 'permiso')
+    expect(() => git('merge', '-q', '--no-edit', 'texto')).toThrow()
+    git('merge', '--abort')
+    git('checkout', '-q', 'otra')
     expect(manifestText(buildManifest(JSON.parse(merged), sourcesNow()))).toBe(merged)
     expect(load()).toHaveLength(3)
   })

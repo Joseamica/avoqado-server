@@ -1,5 +1,4 @@
 import type { HelpAccess, HelpContext, HelpGate } from './access.service'
-import crypto from 'crypto'
 import fs from 'fs'
 import path from 'path'
 import { z } from 'zod'
@@ -9,16 +8,16 @@ import { resolveHelpAccess } from './access.service'
 import {
   SUPPORT_HELP_DIRECTORY,
   SUPPORT_LIBRARY_MANIFEST,
-  canonical,
   compareVersions,
   duplicateTitles,
+  libraryGuideHash,
   products,
   readLibrarySources,
   slug,
   versionParts,
   wholeGuide,
 } from './libraryFiles'
-export { SUPPORT_HELP_DIRECTORY, compareVersions }
+export { SUPPORT_HELP_DIRECTORY, compareVersions, libraryGuideHash }
 export type HelpApp = 'dashboard' | 'android' | 'windows' | 'tpv'
 export interface HelpQuery {
   topic: string
@@ -180,14 +179,6 @@ export interface LibraryGuide extends VerifiedSection {
   task?: string
 }
 const HELP_HOME = 'https://avoqado.io/help'
-/** Cambia si cambia el archivo o cualquiera de sus candados: lo aprobado es el conjunto. */
-export const libraryGuideHash = (file: Buffer | string, gates: object): string =>
-  crypto
-    .createHash('sha256')
-    .update(file)
-    .update(JSON.stringify(canonical(gates)))
-    .digest('hex')
-
 // La lista de una rama de antes de hz:96265c93:D6 trae además approvedBy/At/Hash: zod los ignora.
 const manifestSchema = z.object({
   version: z.literal(1),
@@ -205,7 +196,7 @@ const entrySchema = z.object({
 })
 
 /**
- * Sólo carga lo aprobado, guía por guía: su entrada en la lista, el sha256 de su archivo y candados válidos; una retirada no
+ * Sólo carga lo aprobado, guía por guía: su entrada en la lista, con la huella de su archivo y sus candados, y candados válidos; una retirada no
  * carga. Lo que no cumple sale con un registro de su id, nunca de su texto, y las demás siguen (hz:96265c93:D6: antes una firma
  * única sellaba la lista entera, y dos PR con guías distintas siempre chocaban en ella). Dos guías con el mismo título salen las
  * dos: la aclaración se las muestra a la persona por su título.
@@ -239,7 +230,8 @@ export function loadSupportLibrary(
       continue
     }
     const { sha256, ...entry } = listed.data
-    if (sha256 !== crypto.createHash('sha256').update(source.raw).digest('hex')) {
+    // La huella cubre el archivo y sus candados: un texto nuevo con los permisos de otra versión no carga.
+    if (sha256 !== libraryGuideHash(source.raw, entry)) {
       exclude(source.id, 'changed')
       continue
     }
@@ -266,7 +258,7 @@ export function loadSupportLibrary(
       general: source.general,
       internal: source.internal,
       ...(source.task ? { task: source.task } : {}),
-      hash: libraryGuideHash(source.raw, entry),
+      hash: sha256,
     })
   }
   const repeated = duplicateTitles(guides)
