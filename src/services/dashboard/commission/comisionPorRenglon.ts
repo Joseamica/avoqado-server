@@ -69,7 +69,8 @@ function centavosPorRenglon(orden: OrdenDeComision, suyos: SeleccionDeRenglones,
 
 /**
  * Reparte ESTE cobro entre los esquemas de la cuenta —cada uno con los renglones que le tocan; `sinEsquema`, los que nadie cobra— y lo deja
- * guardado. Devuelve la base de cada esquema en pesos, sin propina. Un cobro ya guardado se queda como estaba. Con el candado de la orden.
+ * guardado. Devuelve la base en pesos, sin propina, de los esquemas de los que este cobro trae algo: el que no sale no cobra nada, ni por la
+ * propina (hz:97eaf58b:D1). Un cobro ya guardado se queda como estaba. Con el candado de la orden.
  */
 export async function comisionarPorRenglon(
   db: Prisma.TransactionClient,
@@ -224,8 +225,15 @@ export async function comisionarPorRenglon(
     ],
     skipDuplicates: true,
   })
+  // Trae algo de un esquema si puso dinero en un renglón suyo, si se lo comisiona o si lleva uno regalado ($0). Va por el dinero y no sólo por la base:
+  // al que termina de pagar un postre puede no quedarle base (Codex r1 #1). El de sólo propina es de toda la cuenta: basta que ella lo tenga. Y lo
+  // regalado lo trae cualquier cobro de la cuenta: medirlo por el dinero que puso le quitaba su comisión a un abono de centavos (r3 #2).
+  const trae = (renglones: Record<string, Parte>) =>
+    Object.entries(renglones).some(([id, [base]]) => base > 0 || (puso.get(id) ?? 0) > 0 || !precios.get(id) || enLaOrden.cobro.isZero())
   return new Map(
-    partes.flatMap(p => (p.configId ? [[p.configId, suma(Object.values(p.renglones).map(([base]) => base)) / 100] as const] : [])),
+    partes.flatMap(({ configId, renglones }) =>
+      configId && trae(renglones) ? [[configId, suma(Object.values(renglones).map(([base]) => base)) / 100] as const] : [],
+    ),
   )
 }
 
