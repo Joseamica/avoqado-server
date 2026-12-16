@@ -244,14 +244,15 @@ export type Fraccion = { num: Prisma.Decimal; den: Prisma.Decimal }
 /**
  * Centavos y piezas que regresaron de cada artículo en CADA devolución completada del cobro. Sólo cuentan las que sus artículos
  * suman exactamente la venta devuelta (un ajuste de la app de reparto los guarda en bruto, como registro). La diferencia de un cambio tampoco
- * dice qué regresó —el reparto la carga al primer renglón con dinero, y lo demás se fue a la venta nueva—: cuenta como importe.
+ * dice qué regresó —el reparto la carga al primer renglón con dinero, y lo demás se fue a la venta nueva—: cuenta como importe. En el orden en que se
+ * hicieron. Un paquete de la tienda se devuelve por importe, en partes, y su cantidad sólo lo cuenta una vez en los reportes: llega sin piezas.
  */
 async function devueltoPorArticulo(db: Prisma.TransactionClient, cobro: Cobro) {
   const filas = await db.$queryRaw<Array<{ orderItemId: string } & Regreso>>(Prisma.sql`
     WITH articulos AS (
-      SELECT p.id, ROUND(-p.amount * 100) AS venta, a->>'orderItemId' AS "orderItemId",
+      SELECT p.id, p."createdAt", ROUND(-p.amount * 100) AS venta, a->>'orderItemId' AS "orderItemId",
              CASE WHEN jsonb_typeof(a->'amountCents') = 'number' THEN (a->>'amountCents')::numeric ELSE 0 END AS cents,
-             CASE WHEN jsonb_typeof(a->'quantity') = 'number' THEN (a->>'quantity')::numeric ELSE 0 END AS piezas
+             CASE WHEN jsonb_typeof(a->'quantity') = 'number' AND p."processorData"->>'dePaquete' IS NULL THEN (a->>'quantity')::numeric ELSE 0 END AS piezas
       FROM "Payment" p
       CROSS JOIN LATERAL jsonb_array_elements(
         CASE WHEN jsonb_typeof(p."processorData"->'refundedItems') = 'array' THEN p."processorData"->'refundedItems' ELSE '[]'::jsonb END
@@ -267,7 +268,8 @@ async function devueltoPorArticulo(db: Prisma.TransactionClient, cobro: Cobro) {
     SELECT "orderItemId", SUM(cents) AS cents, SUM(piezas) AS piezas
     FROM articulos
     WHERE "orderItemId" IS NOT NULL AND id IN (SELECT id FROM articulos GROUP BY id, venta HAVING SUM(cents) = venta)
-    GROUP BY id, "orderItemId"`)
+    GROUP BY id, "createdAt", "orderItemId"
+    ORDER BY "createdAt", id`)
   const porArticulo = new Map<string, Regreso[]>()
   for (const { orderItemId, cents, piezas } of filas)
     porArticulo.set(orderItemId, [...(porArticulo.get(orderItemId) ?? []), { cents: dec(cents), piezas: dec(piezas) }])
@@ -275,17 +277,15 @@ async function devueltoPorArticulo(db: Prisma.TransactionClient, cobro: Cobro) {
 }
 
 /**
- * Las piezas que regresaron de un renglón y lo que costaban cuando el cobro lo comisionó: si después subió de precio, lo de más es importe. Los
- * centavos que no se parten parejo van con su pieza, igual que en la devolución (`parteDeUnidades`). Un paquete devuelto por partes trae menos
- * dinero que su pieza: cuenta por el dinero que trae.
+ * Las piezas que regresaron de un renglón, y de su dinero lo que esas piezas costaban cuando el cobro lo comisionó: si después subió de precio, lo
+ * de más es importe. En cuenta corrida, para que devolver lo mismo junto o en pedazos dé lo mismo: nunca más que las piezas más caras que van
+ * (`parteDeUnidades`, la que parte el renglón al devolver). Sin piezas (un paquete, por importe) cuenta por el dinero que trae.
  */
 function enPiezas(regresos: Regreso[], [, precio, piezas]: Dinero): Regreso {
   let [cents, cuantas] = [dec(0), dec(0)]
   for (const r of regresos) {
-    const k = r.piezas.toNumber()
-    const enteras = precio === 0 || (k > 0 && r.cents.gte(Math.floor(precio / piezas) * k))
-    cents = cents.plus(enteras ? Exacto.min(r.cents, parteDeUnidades(precio, piezas, 0, k)) : r.cents)
-    cuantas = cuantas.plus(enteras ? r.piezas : r.cents.mul(piezas).div(precio))
+    cuantas = cuantas.plus(r.piezas.gt(0) || precio === 0 ? r.piezas : r.cents.mul(piezas).div(precio))
+    cents = Exacto.min(cents.plus(r.cents), parteDeUnidades(precio, piezas, 0, cuantas.toNumber()))
   }
   return { cents, piezas: cuantas }
 }

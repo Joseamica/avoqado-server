@@ -732,6 +732,46 @@ describe('D1 · devolver por artículos revierte la comisión de SU categoría (
     expect(await queda(orderId, m.configId, delPostre)).toEqual(['5.00', '10.00'])
   })
 
+  it('🔴 «precio de lista» y el precio bajó entre dos cobros: una pieza devuelta quita la comisión de una pieza', async () => {
+    await mundoCafeYPostre('d1-lista-baja', { includeDiscount: true })
+    const orderId = await orden(m, { subtotal: 200, renglones: [{ categoryId: cafe, precio: 100, cantidad: 2 }] })
+    const p1 = await cobrar(orderId, 150) // pieza y media
+    await prisma.orderItem.updateMany({ where: { orderId }, data: { discountAmount: 20, total: 180 } })
+    await prisma.order.update({ where: { id: orderId }, data: { discountAmount: 20, total: 180 } })
+    await cobrar(orderId, 30)
+    const [idCafe] = await idsDe(orderId)
+    await devolverArticulos(p1, [{ orderItemId: idCafe, quantity: 1 }]) // $90: la pieza costaba $100 en ese cobro
+    expect((await queda(orderId, m.configId, delPostre))[0]).toBe('10.00')
+  })
+
+  it.each([
+    ['juntas', [75]],
+    ['50 y luego 25', [50, 25]],
+    ['25 y luego 50', [25, 50]],
+  ])('🔴 «precio de lista» y el precio subió entre dos cobros: 75 piezas devueltas %s dejan lo mismo (Codex r13)', async (_, partes) => {
+    await mundoCafeYPostre('d1-lista-corrida', { includeDiscount: true, defaultRate: 0.5 })
+    const orderId = await orden(m, {
+      subtotal: 200,
+      discountAmount: 1,
+      renglones: [
+        { categoryId: cafe, precio: 1, cantidad: 100 },
+        { categoryId: postre, precio: 100 },
+      ],
+      dirigidos: [
+        { monto: 0.5, renglon: 0 },
+        { monto: 0.5, renglon: 1 },
+      ],
+    })
+    const p1 = await cobrar(orderId, 159.2)
+    await prisma.orderDiscount.deleteMany({ where: { orderId } })
+    await prisma.order.update({ where: { id: orderId }, data: { discountAmount: 0, total: 200 } })
+    await cobrar(orderId, 40.8)
+    const [idCafe] = await idsDe(orderId)
+    for (const quantity of partes) await devolverArticulos(p1, [{ orderItemId: idCafe, quantity }])
+    // Se devuelven $75.00 de piezas que en ese cobro costaban $74.75: los otros $0.25 son importe, sobre los $84.45 que le quedan.
+    expect((await queda(orderId, m.configId, delPostre))[1]).toBe('49.88')
+  })
+
   it('🔴 «precio de lista» en dos cobros: una de tres piezas no quita más que lo de una pieza (Codex r12 #1)', async () => {
     await mundoCafeYPostre('d1-lista-abonos', { includeDiscount: true })
     const orderId = await orden(m, {
@@ -771,7 +811,8 @@ describe('D1 · devolver por artículos revierte la comisión de SU categoría (
       const [, idPaquete] = await idsDe(orderId)
       // «Devolver paquete» por una parte lleva cantidad 1; «Devolver más», cantidad 0: la unidad cuenta una sola vez en los reportes.
       const parte = async (pesos: number, quantity: number) => {
-        await devolver(m, pago, pesos, 0, despues(), [{ orderItemId: idPaquete, quantity, amountCents: pesos * 100 }])
+        const marca = { dePaquete: 'PUERTA' } // la pone `writeRefundInTx`: sin ella sería una pieza entera
+        await devolver(m, pago, pesos, 0, despues(), [{ orderItemId: idPaquete, quantity, amountCents: pesos * 100 }], marca)
         await procesarEfectos(m)
         return queda(orderId, m.configId, general)
       }
