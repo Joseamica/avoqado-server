@@ -406,7 +406,7 @@
       "gateKind": "FEATURE"
     },
     "android/recibos/imprimir-y-reimprimir-recibo": {
-      "sha256": "d7c3efe110ae79526d99f883b1c03b10038da50f3e3674d1d4498ada76f48d90",
+      "sha256": "d0d9aadc5824e8f93a3e159257e35841b8766ff7a3428378ae63a2f74b77a0ef",
       "requiredPermissions": []
     },
     "android/reembolsos/hacer-cambio": {
@@ -2051,7 +2051,7 @@
       "gateKind": "FEATURE"
     },
     "windows/recibos/imprimir-y-reimprimir-recibo": {
-      "sha256": "560d5f311d6c3f2f223315890e655e858ea4e9a2e9a9b247a1132354d76867ae",
+      "sha256": "e3ed3b201255d7e3dabc41c4f0d30c84016be842e8ce0c1e82ce56e5a5856eb5",
       "requiredPermissions": []
     },
     "windows/reembolsos/hacer-cambio": {
