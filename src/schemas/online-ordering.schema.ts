@@ -60,12 +60,12 @@ export const settingsPatchBody = z
 export const menuAvailabilityBody = z
   .object({
     availableOnline: z.boolean(),
-    productIds: z.array(safeId('Platillo inválido')).max(500, 'Máximo 500 platillos por vez').optional(),
+    productIds: z.array(safeId('Producto inválido')).max(500, 'Máximo 500 productos por vez').optional(),
     categoryIds: z.array(safeId('Categoría inválida')).max(100, 'Máximo 100 categorías por vez').optional(),
     allProducts: z.boolean().optional(),
   })
   .refine(b => b.allProducts === true || (b.productIds?.length ?? 0) > 0 || (b.categoryIds?.length ?? 0) > 0, {
-    message: 'Indica qué platillos cambiar',
+    message: 'Indica qué productos cambiar',
   })
 
 /** R12: lo que se puede frenar desde el piso (permiso `online-orders:pause`); `null` reanuda. */

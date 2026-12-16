@@ -150,8 +150,8 @@ export async function getDowngradePreview(venueId: string): Promise<DowngradePre
 export function errorDeSeleccion(keep: string[], cap: number, validIds: Set<string>, ownerId: string | null): string | null {
   if (keep.length > cap)
     return `Solo puedes conservar ${cap} usuarios en ${cap === FREE_TIER_SEAT_CAP ? 'el plan Gratis' : 'tu nuevo plan'}.`
-  if (keep.some(id => !validIds.has(id))) return 'Uno de los usuarios seleccionados no pertenece a este venue o no está activo.'
-  if (!ownerId) return 'Este venue no tiene un propietario activo. Contacta a soporte.'
+  if (keep.some(id => !validIds.has(id))) return 'Uno de los usuarios seleccionados no pertenece a esta sucursal o no está activo.'
+  if (!ownerId) return 'Esta sucursal no tiene un propietario activo. Contacta a soporte.'
   if (!keep.includes(ownerId)) return 'El propietario debe conservar su acceso. Inclúyelo en la selección.'
   return null
 }

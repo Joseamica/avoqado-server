@@ -26,7 +26,7 @@ describe('validatePromotionForPublish — qué NO se publica', () => {
 
     expect(validatePromotionForPublish(draft)).toEqual({
       ok: false,
-      errors: ['El producto p1 no pertenece a este establecimiento.'],
+      errors: ['El producto p1 no pertenece a esta sucursal.'],
     })
   })
 

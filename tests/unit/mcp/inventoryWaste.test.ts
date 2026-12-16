@@ -393,7 +393,7 @@ describe('MCP log_waste', () => {
   })
 
   it('un acceso revocado desde que se conectó se rechaza (lo decide el servicio, con su código)', async () => {
-    getWasteAccess.mockRejectedValue(new ForbiddenError('Ya no tienes acceso a este establecimiento.', 'WASTE_ACCESS_REVOKED'))
+    getWasteAccess.mockRejectedValue(new ForbiddenError('Ya no tienes acceso a esta sucursal.', 'WASTE_ACCESS_REVOKED'))
     await expect(tool('log_waste')(entrada)).rejects.toMatchObject({ code: 'WASTE_ACCESS_REVOKED' })
     expect(logWaste).not.toHaveBeenCalled()
   })

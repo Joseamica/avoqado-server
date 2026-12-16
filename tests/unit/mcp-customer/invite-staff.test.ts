@@ -22,7 +22,7 @@ jest.mock('@/services/dashboard/team.dashboard.service', () => ({
   inviteTeamMember: (...a: unknown[]) => mockInvite(...(a as [])),
   puedeInvitarComoDuenaDeLaOrg: (...a: unknown[]) => mockPuedeDarDueno(...(a as [])),
   SOLO_EL_DUENO_DE_LA_ORG:
-    'Sólo el dueño de la organización puede invitar a otro Propietario o dar acceso a todas las sucursales. Pídeselo al dueño.',
+    'Sólo el dueño del negocio puede invitar a otro Propietario o dar acceso a todas las sucursales. Pídeselo al dueño.',
 }))
 jest.mock('@/utils/prismaClient', () => ({ __esModule: true, default: { staffVenue: { findMany: jest.fn() } } }))
 
@@ -101,7 +101,7 @@ describe('invite_staff (critical write, confirm-gated)', () => {
     mockPuedeDarDueno.mockResolvedValue(false)
     for (const confirm of [undefined, true]) {
       const out = parse(await call({ ...base, role: 'owner', confirm }))
-      expect(out).toMatchObject({ ok: false, error: expect.stringMatching(/Sólo el dueño de la organización/) })
+      expect(out).toMatchObject({ ok: false, error: expect.stringMatching(/Sólo el dueño del negocio/) })
       expect(out.requiresConfirmation).toBeUndefined()
     }
     expect(mockInvite).not.toHaveBeenCalled()

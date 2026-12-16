@@ -114,7 +114,7 @@ export async function startImpersonation(params: StartImpersonationParams): Prom
       throw new ImpersonationError(
         404,
         IMPERSONATION_ERROR_CODES.INVALID_TARGET,
-        'El usuario objetivo no pertenece a este venue o está inactivo.',
+        'El usuario objetivo no pertenece a esta sucursal o está inactivo.',
       )
     }
     if (!staffVenue.staff.active) {
@@ -396,7 +396,7 @@ export async function resolveImpersonationVenueId(jwtVenueId: string, requestedV
   if (candidate !== jwtVenueId) {
     const exists = await prisma.venue.findUnique({ where: { id: candidate }, select: { id: true } })
     if (!exists) {
-      throw new ImpersonationError(404, IMPERSONATION_ERROR_CODES.INVALID_TARGET, 'El venue objetivo no existe.')
+      throw new ImpersonationError(404, IMPERSONATION_ERROR_CODES.INVALID_TARGET, 'La sucursal objetivo no existe.')
     }
   }
   return candidate

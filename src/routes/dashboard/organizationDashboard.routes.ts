@@ -122,7 +122,7 @@ export async function requireOrgOwner(req: Request, res: Response, next: NextFun
       return res.status(403).json({
         success: false,
         error: 'owner_required',
-        message: 'Solo el propietario de la organización puede modificar esta configuración.',
+        message: 'Solo el propietario del negocio puede modificar esta configuración.',
       })
     }
 
@@ -193,7 +193,7 @@ async function requireDuenoDeLaOrganizacion(req: Request, res: Response, next: N
     return res.status(403).json({
       success: false,
       error: 'owner_required',
-      message: 'Sólo el dueño de la organización puede ver el registro de actividad.',
+      message: 'Sólo el dueño del negocio puede ver el registro de actividad.',
     })
   } catch (error) {
     next(error)

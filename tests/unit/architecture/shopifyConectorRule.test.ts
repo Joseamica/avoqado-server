@@ -323,7 +323,7 @@ describe('regla del conector Shopify (índice v2 §9-§12, lo entregado)', () =>
     contieneTodas(['`SHOPIFY_SIN_PLAN` ya sale del servidor con texto de piloto (`TEXTO_SIN_ACCESO`', 'sin «plan» ni «actívalo», M2'])
     expect(regla).not.toContain('(el servidor dice «actívalo»)')
     expect(leer(`${SHOPIFY}/shopify.constants.ts`)).toContain(
-      "export const TEXTO_SIN_ACCESO = 'El conector con Shopify no está activo en este local (piloto por invitación).'",
+      "export const TEXTO_SIN_ACCESO = 'El conector con Shopify no está activo en esta sucursal (piloto por invitación).'",
     )
     for (const f of ['shopify.connect.service.ts', 'shopify.reconcile.service.ts']) {
       const src = leer(`${SHOPIFY}/${f}`)
@@ -332,7 +332,7 @@ describe('regla del conector Shopify (índice v2 §9-§12, lo entregado)', () =>
     }
     // C12 (N2): la razón del movimiento del conteo la ve el cajero en el POS; sin acceso no culpa a «el plan».
     const conteo = leer(`${SHOPIFY}/shopify.count.service.ts`)
-    expect(conteo).toContain("? 'el conector con Shopify no está activo en este local'")
+    expect(conteo).toContain("? 'el conector con Shopify no está activo en esta sucursal'")
     expect(conteo).not.toContain('por el plan')
     expect(leer('src/services/access/repartoDePlanes.ts')).toContain(
       "export const PREMIUM_ONLY_SIN_CATALOGO = ['SHOPIFY_INTEGRATION'] as const",

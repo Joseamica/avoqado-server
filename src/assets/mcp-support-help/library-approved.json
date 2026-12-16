@@ -151,7 +151,7 @@
       "requiredPermissions": []
     },
     "android/impresoras/agregar-y-probar-impresora": {
-      "sha256": "fe23981afb96c44f776153b111fe9b018f3f872101c24c2a8db6ca1e8ef46436",
+      "sha256": "27f1f289ef9ad1d327f211f82d16a3fb0a8da2a6b0c64039d9d356b8304eebd4",
       "requiredPermissions": []
     },
     "android/impresoras/la-comanda-no-sale": {
@@ -1738,7 +1738,7 @@
       "requiredPermissions": []
     },
     "windows/impresoras/agregar-y-probar-impresora": {
-      "sha256": "ce6009daca3bd0a62b2d2bdc4e24844dbc322c96039b19564e71440731b4ed96",
+      "sha256": "eddb4bc05c1426a20da18b931415837d8673eb8ecb88e298623120da1416eb77",
       "requiredPermissions": []
     },
     "windows/impresoras/la-comanda-no-sale": {

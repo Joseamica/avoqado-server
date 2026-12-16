@@ -644,7 +644,7 @@ export async function checkTerminalNumber(p: {
 }): Promise<{ duplicate: boolean }> {
   await assertSerializedInventoryVenue(p.venueId)
   if (!(await isLinkingNumberEnabledForOrg(p.orgId))) {
-    throw new ForbiddenError('El número de vinculación no está activo en esta organización', 'LINKING_NUMBER_DISABLED')
+    throw new ForbiddenError('El número de vinculación no está activo en este negocio', 'LINKING_NUMBER_DISABLED')
   }
   const digits = toTerminalDigits(p.kind, p.number)
 
@@ -1195,7 +1195,7 @@ export async function setNumberFromTerminal(p: {
 }): Promise<ProofOfSaleResult> {
   await assertSerializedInventoryVenue(p.venueId)
   if (!(await isLinkingNumberEnabledForOrg(p.orgId))) {
-    throw new ValidationError('El número de vinculación no está activo en esta organización', 'LINKING_NUMBER_DISABLED')
+    throw new ValidationError('El número de vinculación no está activo en este negocio', 'LINKING_NUMBER_DISABLED')
   }
   const field: NumberField = p.slot === 'VINCULACION' ? 'linking' : 'ported'
   const digits = toTerminalDigits(field, p.number)
