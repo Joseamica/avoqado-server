@@ -78,7 +78,7 @@ export async function loadExternalTicket(venueId: string, ticketId: string) {
     include: { externalSettlement: true, fulfillmentArea: true },
   })
   if (!ticket) {
-    throw domainError(404, 'AREA_TICKET_NOT_FOUND', 'No encontramos ese vale en este local.')
+    throw domainError(404, 'AREA_TICKET_NOT_FOUND', 'No encontramos ese vale en esta sucursal.')
   }
   if (ticket.settlementRoute !== AreaSettlementRoute.EXTERNAL || !ticket.externalSettlement) {
     throw domainError(409, 'AREA_TICKET_NOT_EXTERNAL', 'Este vale se cobra en Avoqado, no en una caja externa.')

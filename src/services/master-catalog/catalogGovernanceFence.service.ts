@@ -19,7 +19,7 @@ export async function acquireCatalogGovernanceVenueFence(
   // WHY: Every legacy Product create/activation and ENFORCED transition takes
   // this same row fence so commit order decides which side owns the cutoff.
   if (!input.venueId.trim() || !input.organizationId.trim()) {
-    throw new ValidationError('La organización y la sucursal son requeridas')
+    throw new ValidationError('El negocio y la sucursal son requeridos')
   }
 
   const rows = await tx.$queryRaw<CatalogGovernanceVenueFence[]>(Prisma.sql`

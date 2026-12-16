@@ -33,7 +33,7 @@ function getCredentials(merchant: EcommerceMerchantWithProvider): Record<string,
 function getAccessToken(merchant: EcommerceMerchantWithProvider): string {
   const accessToken = getCredentials(merchant).accessToken
   if (!accessToken || typeof accessToken !== 'string') {
-    throw new BadRequestError('Configuración de pago incompleta para este venue')
+    throw new BadRequestError('Configuración de pago incompleta para esta sucursal')
   }
 
   return accessToken

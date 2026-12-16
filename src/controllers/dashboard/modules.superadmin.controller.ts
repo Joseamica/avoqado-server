@@ -371,7 +371,7 @@ export async function deleteVenueModuleOverride(req: Request, res: Response, nex
 
     return res.status(200).json({
       success: true,
-      message: `Override eliminado para ${moduleCode} en ${venue.name}. Ahora hereda configuración de la organización.`,
+      message: `Override eliminado para ${moduleCode} en ${venue.name}. Ahora hereda configuración del negocio.`,
     })
   } catch (error) {
     logger.error('[MODULES] Error deleting venue module override', { error })

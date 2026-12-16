@@ -27,7 +27,7 @@ function fmtDateTime(iso: string | null): string {
 function buildResumenSheet(data: OrgStockOverview, orgSlug: string): XLSX.WorkSheet {
   const { summary } = data
   const rows = [
-    { Métrica: 'Organización', Valor: orgSlug },
+    { Métrica: 'Negocio', Valor: orgSlug },
     { Métrica: 'Fecha del reporte', Valor: fmtDate(summary.generatedAt) },
     { Métrica: '', Valor: '' },
     { Métrica: 'TOTAL SIMs cargadas', Valor: summary.totalSims },

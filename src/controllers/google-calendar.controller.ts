@@ -77,7 +77,7 @@ export async function oauthInit(req: Request, res: Response, next: NextFunction)
     const access = await getUserAccess(ctx.userId, exigirSucursalDelToken(ctx))
 
     if (intent === 'venue_master' && !hasPermission(access, 'calendar:manage_venue')) {
-      throw new ForbiddenError('No tienes permiso para conectar el calendario del establecimiento')
+      throw new ForbiddenError('No tienes permiso para conectar el calendario de la sucursal')
     }
     if (intent === 'staff_personal' && !hasPermission(access, 'calendar:connect_self')) {
       throw new ForbiddenError('No tienes permiso para conectar tu calendario personal')

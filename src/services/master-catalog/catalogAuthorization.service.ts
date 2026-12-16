@@ -64,7 +64,7 @@ export async function authorizeCatalogRequest(
     throw dependencyUnavailable()
   }
 
-  if (!organization) throw new NotFoundError('Organización no encontrada')
+  if (!organization) throw new NotFoundError('Negocio no encontrado')
 
   // Only the effective authenticated user becomes the actor. JWT org/venue/role
   // and realUserId are deliberately absent from this decision boundary.

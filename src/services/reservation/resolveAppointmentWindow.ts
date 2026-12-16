@@ -189,7 +189,7 @@ export async function resolveCanonicalAppointmentDuration(
   })
 
   if (products.length !== productIds.length) {
-    throw new BadRequestError('Uno o más servicios de cita no existen en este establecimiento')
+    throw new BadRequestError('Uno o más servicios de cita no existen en esta sucursal')
   }
 
   const byId = new Map(products.map(product => [product.id, product]))
@@ -198,7 +198,7 @@ export async function resolveCanonicalAppointmentDuration(
   for (const productId of productIds) {
     const product = byId.get(productId)
     if (!product) {
-      throw new BadRequestError('Uno o más servicios de cita no existen en este establecimiento')
+      throw new BadRequestError('Uno o más servicios de cita no existen en esta sucursal')
     }
     const duration = product.duration ?? product.durationMinutes ?? args.settings.scheduling.defaultDurationMin
     if (!Number.isInteger(duration) || duration <= 0) {

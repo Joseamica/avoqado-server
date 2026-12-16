@@ -73,7 +73,7 @@ export async function getOrgStockOverview(req: Request, res: Response, next: Nex
       return res.status(403).json({
         success: false,
         error: 'module_not_enabled',
-        message: 'Esta organización no tiene activo el módulo de inventario serializado. Pídeselo a Avoqado para habilitarlo.',
+        message: 'Este negocio no tiene activo el módulo de inventario serializado. Pídeselo a Avoqado para habilitarlo.',
       })
     }
 
@@ -98,7 +98,7 @@ export async function getOrgStockSummary(req: Request, res: Response, next: Next
       return res.status(403).json({
         success: false,
         error: 'module_not_enabled',
-        message: 'Esta organización no tiene activo el módulo de inventario serializado. Pídeselo a Avoqado para habilitarlo.',
+        message: 'Este negocio no tiene activo el módulo de inventario serializado. Pídeselo a Avoqado para habilitarlo.',
       })
     }
 
@@ -155,7 +155,7 @@ export async function getOrgStockItems(req: Request, res: Response, next: NextFu
       return res.status(403).json({
         success: false,
         error: 'module_not_enabled',
-        message: 'Esta organización no tiene activo el módulo de inventario serializado. Pídeselo a Avoqado para habilitarlo.',
+        message: 'Este negocio no tiene activo el módulo de inventario serializado. Pídeselo a Avoqado para habilitarlo.',
       })
     }
 
@@ -208,7 +208,7 @@ export async function getOrgStockCustody(req: Request, res: Response, next: Next
       return res.status(403).json({
         success: false,
         error: 'module_not_enabled',
-        message: 'Esta organización no tiene activo el módulo de inventario serializado. Pídeselo a Avoqado para habilitarlo.',
+        message: 'Este negocio no tiene activo el módulo de inventario serializado. Pídeselo a Avoqado para habilitarlo.',
       })
     }
 
@@ -242,7 +242,7 @@ export async function getOrgStockBulkGroups(req: Request, res: Response, next: N
       return res.status(403).json({
         success: false,
         error: 'module_not_enabled',
-        message: 'Esta organización no tiene activo el módulo de inventario serializado. Pídeselo a Avoqado para habilitarlo.',
+        message: 'Este negocio no tiene activo el módulo de inventario serializado. Pídeselo a Avoqado para habilitarlo.',
       })
     }
 
@@ -289,7 +289,7 @@ export async function exportOrgStockExcel(req: Request, res: Response, next: Nex
       return res.status(403).json({
         success: false,
         error: 'module_not_enabled',
-        message: 'Esta organización no tiene activo el módulo de inventario serializado. Pídeselo a Avoqado para habilitarlo.',
+        message: 'Este negocio no tiene activo el módulo de inventario serializado. Pídeselo a Avoqado para habilitarlo.',
       })
     }
 
@@ -298,7 +298,7 @@ export async function exportOrgStockExcel(req: Request, res: Response, next: Nex
       select: { slug: true, name: true },
     })
     if (!org) {
-      return res.status(404).json({ success: false, error: 'not_found', message: 'Organización no encontrada' })
+      return res.status(404).json({ success: false, error: 'not_found', message: 'Negocio no encontrado' })
     }
 
     const orgSlug = (org.slug || org.name || 'org').toLowerCase().replace(/[^a-z0-9-]+/g, '-')
@@ -358,7 +358,7 @@ export async function getOrgInventoryByResponsible(req: Request, res: Response, 
       return res.status(403).json({
         success: false,
         error: 'module_not_enabled',
-        message: 'Esta organización no tiene activo el módulo de inventario serializado. Pídeselo a Avoqado para habilitarlo.',
+        message: 'Este negocio no tiene activo el módulo de inventario serializado. Pídeselo a Avoqado para habilitarlo.',
       })
     }
 

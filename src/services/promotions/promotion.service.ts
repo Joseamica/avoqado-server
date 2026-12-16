@@ -112,7 +112,7 @@ async function applyPromotionInTransaction(
   const { venueId, orderId, promotionId, instanceId, selections, soldAt } = params
 
   if (!(await bloquearCuentaParaEditar(tx, { venueId, orderId }))) {
-    throw new NotFoundError('No encontramos esa cuenta en este establecimiento.')
+    throw new NotFoundError('No encontramos esa cuenta en esta sucursal.')
   }
   // Pedidos en línea fase 2: un pedido de tarjeta sin cobrar tiene un total fijo (el de la tarjeta apartada).
   await assertCardOrderMoneyFrozenInTx(tx, { venueId, orderId })
@@ -133,7 +133,7 @@ async function applyPromotionInTransaction(
     select: { paymentStatus: true, status: true, discountAmount: true, paidAmount: true, originSystem: true, tableId: true },
   })
   if (!order) {
-    throw new NotFoundError('No encontramos esa cuenta en este establecimiento.')
+    throw new NotFoundError('No encontramos esa cuenta en esta sucursal.')
   }
   // R11 (Codex r5): la cabecera de una importada manda y sus renglones traen el IVA dentro y por pieza; rearmarla aquí cobraría
   // el IVA dos veces (P12). Esos cambios se hacen en el POS externo.
@@ -154,7 +154,7 @@ async function applyPromotionInTransaction(
     },
   })
   if (!promotion) {
-    throw new NotFoundError('No encontramos esa promoción en este establecimiento.')
+    throw new NotFoundError('No encontramos esa promoción en esta sucursal.')
   }
   const archivada = promotion.status === 'ARCHIVED'
   if (promotion.status !== 'PUBLISHED' && !archivada) {
@@ -185,7 +185,7 @@ async function applyPromotionInTransaction(
     // no lo garantizan (Promotion→Venue y PromotionOption→Product son
     // independientes) y cobrar mercancía ajena sería invisible para ambos.
     if (option.product.venueId !== venueId) {
-      throw new BadRequestError(`La promoción referencia un producto que no pertenece a este establecimiento.`)
+      throw new BadRequestError(`La promoción referencia un producto que no pertenece a esta sucursal.`)
     }
     chosen.push({
       productId: option.productId,

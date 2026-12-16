@@ -97,7 +97,7 @@ function nadaSeEscribio() {
   expect(prismaMock.staffVenue.upsert).not.toHaveBeenCalled()
 }
 
-const MENSAJE = /Sólo el dueño de la organización/
+const MENSAJE = /Sólo el dueño del negocio/
 
 describe('hz:f65dda20:D3 · la dueña de UNA sucursal no crea dueños de la organización', () => {
   it('por correo, como Propietario: 403 y nada escrito', async () => {

@@ -253,7 +253,7 @@ describe('exchange mobile endpoint', () => {
   ])('rejects %s with 400 and Spanish validation', async (_case, changes) => {
     const response = await post({ ...validBody(), ...changes })
     expect(response.status).toBe(400)
-    expect(response.body.message).toMatch(/Error de validación|artículo.*repetido/)
+    expect(response.body.message).toMatch(/Error de validación|producto.*repetido/)
     expect(response.body.message).not.toMatch(/Required|Expected|Invalid|must|should/)
     expect(mockCreate).not.toHaveBeenCalled()
   })
@@ -263,7 +263,7 @@ describe('exchange mobile endpoint', () => {
     body.returned.push({ ...body.returned[0], restock: false })
     const response = await post(body)
     expect(response.status).toBe(400)
-    expect(response.body).toEqual({ code: 'EXCHANGE_DUPLICATE_LINE', message: expect.stringMatching(/artículo.*repetido/) })
+    expect(response.body).toEqual({ code: 'EXCHANGE_DUPLICATE_LINE', message: expect.stringMatching(/producto.*repetido/) })
     expect(mockCreate).not.toHaveBeenCalled()
   })
 
