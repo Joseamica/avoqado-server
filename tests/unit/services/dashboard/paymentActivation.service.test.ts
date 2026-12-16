@@ -50,8 +50,8 @@ beforeEach(() => {
     step8_paymentInfo: null,
   } as never)
   prismaMock.onboardingProgress.update.mockResolvedValue({} as never)
-  // Guardar lee el espejo del banco de la fila que asegura `getOrCreateOnboardingProgress` (un upsert).
-  prismaMock.onboardingProgress.upsert.mockResolvedValue({ step8_paymentInfo: null } as never)
+  // La fusión del formulario (`fusionarV2SetupData`, un UPDATE) dice cuántas filas de alta tocó: 1 = la organización la tiene.
+  prismaMock.$executeRaw.mockResolvedValue(1 as never)
   prismaMock.terminal.count.mockResolvedValue(0 as never)
   prismaMock.ecommerceMerchant.findFirst.mockResolvedValue(null as never)
 })
@@ -252,6 +252,7 @@ describe('guardar el perfil', () => {
 describe('🔴 la organización sin fila de alta (hz:5c80eb2d:D1)', () => {
   const sinFila = () => {
     prismaMock.onboardingProgress.findUnique.mockResolvedValue(null as never)
+    prismaMock.$executeRaw.mockResolvedValue(0 as never)
     prismaMock.onboardingProgress.update.mockRejectedValue(
       new Prisma.PrismaClientKnownRequestError('No record was found for an update.', { code: 'P2025', clientVersion: 'test' }),
     )
@@ -271,23 +272,27 @@ describe('🔴 la organización sin fila de alta (hz:5c80eb2d:D1)', () => {
     })
     expect(prismaMock.onboardingProgress.update).not.toHaveBeenCalled()
     expect(prismaMock.onboardingProgress.upsert).not.toHaveBeenCalled()
+    expect(prismaMock.onboardingProgress.create).not.toHaveBeenCalled()
     expect(seccionesGuardadas()).toEqual({})
   })
 
-  it('con la CLABE, crea la fila con lo de fábrica (sin marcarla como alta del asistente) y guarda el espejo', async () => {
+  it.each([
+    ['la CLABE', { bank: { clabe: '012180012345678909', accountHolder: 'Juan' } }],
+    ['la identidad', { identity: { legalFirstName: 'Juan', legalLastName: 'Pérez', rfc: 'XAXX010101000' } }],
+  ])('🔴 %s NO inventa una fila de alta (se vería como un alta a medias): 409 claro y no se escribe nada', async (_c, input) => {
     sinFila()
-    prismaMock.onboardingProgress.upsert.mockResolvedValue({ step8_paymentInfo: null } as never)
-    prismaMock.onboardingProgress.update.mockResolvedValue({} as never)
-    await updatePaymentActivationProfile('venue-1', 'org-1', { bank: { clabe: CLABE_BBVA, accountHolder: 'Juan' } }, 'staff-1')
-
-    expect(prismaMock.onboardingProgress.upsert).toHaveBeenCalledWith({
-      where: { organizationId: 'org-1' },
-      update: {},
-      create: { organizationId: 'org-1', currentStep: 0, completedSteps: [] },
-    })
-    const { step7, step8 } = mirrorDe()
-    expect(step7.clabe).toBe(CLABE_BBVA)
-    expect(step8.clabe).toBe(CLABE_BBVA)
+    await expect(
+      updatePaymentActivationProfile(
+        'venue-1',
+        'org-1',
+        { ...input, venueAddress: { address: 'Av. Reforma 1', city: 'CDMX', state: 'CDMX', zipCode: '06600' } } as never,
+        'staff-1',
+      ),
+    ).rejects.toMatchObject({ statusCode: 409, code: 'ONBOARDING_RECORD_MISSING' })
+    expect(prismaMock.onboardingProgress.upsert).not.toHaveBeenCalled()
+    expect(prismaMock.onboardingProgress.create).not.toHaveBeenCalled()
+    expect(prismaMock.onboardingProgress.update).not.toHaveBeenCalled()
+    expect(logAction).not.toHaveBeenCalled()
   })
 })
 
@@ -353,7 +358,7 @@ describe('el banco llega hasta la revisión de KYC', () => {
   })
 
   it('🔴 al cambiar la CLABE, el banco VIEJO no sobrevive: el espejo describe la cuenta de HOY', async () => {
-    prismaMock.onboardingProgress.upsert.mockResolvedValue({
+    prismaMock.onboardingProgress.findUnique.mockResolvedValue({
       v2SetupData: { step7: { clabe: CLABE_BUENA, bankName: 'Banorte' } },
       step8_paymentInfo: { clabe: CLABE_BUENA, bankName: 'Banorte', accountHolder: 'Juan', accountType: 'checking' },
     } as never)
@@ -362,7 +367,7 @@ describe('el banco llega hasta la revisión de KYC', () => {
     const { step7, step8 } = mirrorDe()
     expect(step8.bankName).toBe('BBVA México')
     expect(step7.bankName).toBe('BBVA México')
-    // Lo que el espejo ya tenía y no se mandó se conserva (se lee de la fila que asegura el upsert).
+    // Lo que el espejo ya tenía y no se mandó se conserva.
     expect(step8.accountType).toBe('checking')
   })
 

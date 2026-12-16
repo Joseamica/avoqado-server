@@ -10,7 +10,6 @@
  */
 import prisma from '@/utils/prismaClient'
 import { updatePaymentActivationProfile } from '@/services/dashboard/paymentActivation.service'
-import { altaSinTerminar } from '@/services/mobile/altaSinTerminar'
 
 const CLABE_BBVA = '012180012345678909'
 const suf = `activacion-sin-alta-${process.pid}-${Date.now()}`
@@ -50,30 +49,43 @@ describe('activar cobros sin fila de alta', () => {
     expect(await prisma.onboardingProgress.findUnique({ where: { organizationId: orgId } })).toBeNull()
   })
 
-  it('con la CLABE crea la fila con lo de fábrica, sin parecer un alta del asistente a medias', async () => {
-    await updatePaymentActivationProfile(venueId, orgId, { bank: { clabe: CLABE_BBVA, accountHolder: 'Dueña Activa' } }, duenoId)
+  it('🔴 la CLABE sin fila de alta NO la inventa: 409 y la transacción no deja nada (ni la dirección que venía junto)', async () => {
+    await expect(
+      updatePaymentActivationProfile(
+        venueId,
+        orgId,
+        { venueAddress: { ...direccion, address: 'Av. Reforma 9' }, bank: { clabe: CLABE_BBVA, accountHolder: 'Dueña Activa' } },
+        duenoId,
+      ),
+    ).rejects.toMatchObject({ statusCode: 409, code: 'ONBOARDING_RECORD_MISSING' })
 
-    const fila = await prisma.onboardingProgress.findUniqueOrThrow({ where: { organizationId: orgId } })
-    expect(fila).toMatchObject({
-      currentStep: 0,
-      completedSteps: [],
-      wizardVersion: 1,
-      completedAt: null,
-      acquisitionSource: null,
-      planActivationStatus: 'NONE',
-    })
-    expect((fila.v2SetupData as any).step7.clabe).toBe(CLABE_BBVA)
-    expect((fila.step8_paymentInfo as any).clabe).toBe(CLABE_BBVA)
-    // El candado del POS (alta del asistente v2 sin terminar) no la toma por alta a medias.
-    expect(altaSinTerminar({ status: 'ONBOARDING', organization: { onboardingProgress: fila } })).toBe(false)
+    expect(await prisma.onboardingProgress.findUnique({ where: { organizationId: orgId } })).toBeNull()
+    expect((await prisma.venue.findUniqueOrThrow({ where: { id: venueId } })).address).toBe(direccion.address)
   })
 
-  it('con la fila ya creada, guardar la dirección otra vez no toca el formulario ni el espejo', async () => {
+  // ── REGRESIÓN: con fila de alta, todo igual que antes ──────────────────────
+  it('con fila de alta: la dirección no toca el formulario ni el espejo, y la CLABE se sigue espejando', async () => {
+    await prisma.onboardingProgress.create({
+      data: {
+        organizationId: orgId,
+        currentStep: 7,
+        completedSteps: [1, 2, 3, 4, 5, 6, 7],
+        v2SetupData: { step7: { clabe: '002010077777777771', bankName: 'Banamex' } },
+        step8_paymentInfo: { clabe: '002010077777777771', bankName: 'Banamex', accountHolder: 'Dueña', accountType: 'checking' },
+      },
+    })
     const antes = await prisma.onboardingProgress.findUniqueOrThrow({ where: { organizationId: orgId } })
+
     await updatePaymentActivationProfile(venueId, orgId, { venueAddress: { ...direccion, address: 'Av. Reforma 2' } }, duenoId)
-    const despues = await prisma.onboardingProgress.findUniqueOrThrow({ where: { organizationId: orgId } })
-    expect(despues.v2SetupData).toEqual(antes.v2SetupData)
-    expect(despues.step8_paymentInfo).toEqual(antes.step8_paymentInfo)
+    const trasDireccion = await prisma.onboardingProgress.findUniqueOrThrow({ where: { organizationId: orgId } })
+    expect(trasDireccion.v2SetupData).toEqual(antes.v2SetupData)
+    expect(trasDireccion.step8_paymentInfo).toEqual(antes.step8_paymentInfo)
     expect((await prisma.venue.findUniqueOrThrow({ where: { id: venueId } })).address).toBe('Av. Reforma 2')
+
+    await updatePaymentActivationProfile(venueId, orgId, { bank: { clabe: CLABE_BBVA, accountHolder: 'Dueña Activa' } }, duenoId)
+    const fila = await prisma.onboardingProgress.findUniqueOrThrow({ where: { organizationId: orgId } })
+    expect(fila).toMatchObject({ currentStep: 7, completedSteps: [1, 2, 3, 4, 5, 6, 7] })
+    expect((fila.v2SetupData as any).step7).toMatchObject({ clabe: CLABE_BBVA, bankName: 'BBVA México' })
+    expect(fila.step8_paymentInfo).toMatchObject({ clabe: CLABE_BBVA, bankName: 'BBVA México', accountType: 'checking' })
   })
 })
