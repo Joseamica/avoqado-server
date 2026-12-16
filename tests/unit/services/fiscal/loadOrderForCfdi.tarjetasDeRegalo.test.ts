@@ -120,7 +120,7 @@ describe('loadOrderForCfdiFromDb · tarjetas de regalo', () => {
     expect(bundle!.unsupportedReasons).toBeUndefined()
   })
 
-  it('regresión: un OTHER de un tipo propio (vale) sin comercio sigue sin facturarse aquí', async () => {
+  it('un OTHER de un tipo propio (vale) con su forma del SAT se factura con ella, no con la del saldo (hz:e1c9f36f:D4)', async () => {
     orderMock.mockResolvedValue(
       cuenta({
         payments: [
@@ -137,7 +137,7 @@ describe('loadOrderForCfdiFromDb · tarjetas de regalo', () => {
       }),
     )
     emisoresMock.mockResolvedValue([{ ...emisor, merchantConfigs: [{ facturacionEnabled: true, autofacturaEnabled: true }] }])
-    expect(await loadOrderForCfdiFromDb('o1')).toBeNull()
+    expect(await loadOrderForCfdiFromDb('o1')).toMatchObject({ paymentMethod: 'OTHER', tenderSatFormaPago: '08' })
   })
 
   describe('r1 B-2 · cuenta MIXTA (saldo + tarjeta del banco): gana la forma de MAYOR importe; el emisor sigue saliendo del comercio', () => {
@@ -260,7 +260,7 @@ describe('loadOrderForCfdiFromDb · tarjetas de regalo', () => {
     orderMock.mockResolvedValue(null)
     await loadOrderForCfdiFromDb('o1')
     const select = orderMock.mock.calls[0][0].select
-    expect(select.payments.select.tenderType).toEqual({ select: { systemKind: true } })
+    expect(select.payments.select.tenderType).toEqual({ select: { systemKind: true, name: true, satFormaPago: true } })
     expect(select.items.select.giftCardId).toBe(true)
   })
 })

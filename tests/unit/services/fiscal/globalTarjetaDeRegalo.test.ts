@@ -211,6 +211,6 @@ describe('ticketParaGlobal · «Pagado en línea» (anticipo de una reserva)', (
   })
 
   it('la captura lee el medio de sistema de cada cobro', () => {
-    expect(ORDER_SELECT.payments.select.tenderType).toEqual({ select: { systemKind: true } })
+    expect(ORDER_SELECT.payments.select.tenderType).toEqual({ select: { systemKind: true, satFormaPago: true } })
   })
 })

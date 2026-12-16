@@ -532,7 +532,7 @@ export const TEXTO_EXCLUSION_GLOBAL: Readonly<Record<MotivoExclusionGlobal, stri
     'Se cobró fuera de la terminal y tu configuración no incluye esas ventas en la factura global. Puedes activarlo en Facturación → tu RFC.',
   SIN_PAGAR: 'No tiene cobros que cuenten como venta (sólo pruebas, ajustes o devoluciones, o ninguno): no hay nada que facturar.',
   FORMA_DE_PAGO_SIN_DEFINIR:
-    'La mayor parte de esta venta se cobró con un tipo de pago sin forma del SAT: asígnala en Configuración → Tipos de pago para las próximas ventas; para ésta, escríbenos a soporte.',
+    'La mayor parte de esta venta se cobró con una forma de pago que todavía no tiene su clave del SAT: elígela en Configuración › Formas de pago y la venta entrará a la siguiente factura global.',
   PRODUCTO_POR_REVISAR:
     'Tiene un producto con el IVA por revisar (objeto de impuesto 03 o 04); corrígelo en el catálogo y la venta entrará a la siguiente factura global.',
   DESCUENTO_SIN_REPARTO:
@@ -562,7 +562,7 @@ export const TEXTO_EXCLUSION_GLOBAL: Readonly<Record<MotivoExclusionGlobal, stri
 
 /**
  * Ronda 1 (I2): el texto de `FORMA_DE_PAGO_SIN_DEFINIR` cuando la parte sin forma SAT NO es un tipo de pago propio (monedero, cripto, un `OTHER`
- * sin tipo del catálogo): esos no aparecen en Configuración → Tipos de pago, así que mandar ahí sería un callejón sin salida.
+ * sin tipo del catálogo): esos no aparecen en Configuración › Formas de pago, así que mandar ahí sería un callejón sin salida.
  */
 export const TEXTO_FORMA_DE_PAGO_SIN_CATALOGO =
   'Este tipo de cobro no tiene una forma de pago del SAT, así que no puede ir en la factura global. Escríbenos a soporte para facturarla.'

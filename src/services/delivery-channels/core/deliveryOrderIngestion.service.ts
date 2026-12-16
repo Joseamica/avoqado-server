@@ -487,6 +487,9 @@ export async function ingestDeliveryOrder(
                   // deben seguir contando lo que de verdad les costó.
                   tenderCommissionPercent: tender.commissionPercent,
                   tenderCommissionAmount: computeTenderCommission(tender.commissionPercent, D(p.externallyPaidSale)),
+                  // hz:e1c9f36f:D4: la forma de pago del SAT del canal, congelada como en los demás cobros. Sin ella la venta no se facturaba
+                  // ni entraba a la factura global aunque el dueño ya la hubiera elegido en «Formas de pago».
+                  tenderSatFormaPago: tender.satFormaPago,
                   tenderRevision: tender.revision,
                   externalSource: normalized.source, // 'UBER_EATS' | 'RAPPI' | ...
                   status: TransactionStatus.COMPLETED,

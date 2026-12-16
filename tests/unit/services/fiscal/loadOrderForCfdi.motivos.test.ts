@@ -160,6 +160,68 @@ describe('loadOrderForCfdiFromDb · por qué no se factura (D11)', () => {
       expect((await cargar()).motivo?.code).toBe('PAGO_SIN_RFC')
     })
 
+    // hz:e1c9f36f:D4: la pantalla «Formas de pago» promete que, con una forma del SAT asignada, la venta sí se factura.
+    it('🔴 un tipo de pago propio CON forma del SAT (Rappi → 31) y un solo RFC ⇒ se factura con esa forma', async () => {
+      orderMock.mockResolvedValue(anOrder({ payments: [{ ...transferencia, method: 'OTHER', tenderSatFormaPago: '31' }] }))
+      emisorMock.mockResolvedValue([unEmisor()])
+      const { bundle, motivo } = await cargar()
+      expect(motivo).toBeUndefined()
+      expect(bundle).toMatchObject({ paymentMethod: 'OTHER', tenderSatFormaPago: '31', emisor: { id: 'e1' } })
+    })
+
+    const rappi = (satFormaPago: string | null) => ({ tenderType: { name: 'Rappi', systemKind: null, satFormaPago } })
+
+    it('🔴 el cobro nació sin forma pero el dueño ya la eligió en «Formas de pago» ⇒ se factura con la de hoy', async () => {
+      orderMock.mockResolvedValue(anOrder({ payments: [{ ...transferencia, method: 'OTHER', tenderSatFormaPago: null, ...rappi('31') }] }))
+      emisorMock.mockResolvedValue([unEmisor()])
+      expect((await cargar()).bundle).toMatchObject({ paymentMethod: 'OTHER', tenderSatFormaPago: '31' })
+    })
+
+    it('la forma congelada en el cobro manda sobre la que el tipo de pago tiene hoy', async () => {
+      orderMock.mockResolvedValue(anOrder({ payments: [{ ...transferencia, method: 'OTHER', tenderSatFormaPago: '03', ...rappi('31') }] }))
+      emisorMock.mockResolvedValue([unEmisor()])
+      expect((await cargar()).bundle).toMatchObject({ tenderSatFormaPago: '03' })
+    })
+
+    it('🔴 un tipo de pago propio SIN forma del SAT ⇒ dice cuál es y dónde se elige', async () => {
+      orderMock.mockResolvedValue(anOrder({ payments: [{ ...transferencia, method: 'OTHER', tenderSatFormaPago: null, ...rappi(null) }] }))
+      emisorMock.mockResolvedValue([unEmisor()])
+      const { bundle, motivo } = await cargar()
+      expect(bundle).toBeNull()
+      expect(motivo?.code).toBe('FORMA_DE_PAGO_SIN_SAT')
+      expect(motivo?.texto).toContain('«Rappi»')
+      expect(motivo?.texto).toContain('Configuración › Formas de pago')
+      sinEfectivo(motivo)
+    })
+
+    it('🔴 Rappi cobrado en EFECTIVO por el negocio (cobro ligado al tipo «Rappi») ⇒ sigue en efectivo, nunca con la forma del canal', async () => {
+      orderMock.mockResolvedValue(anOrder({ payments: [{ ...efectivo, tenderSatFormaPago: null, ...rappi('31') }] }))
+      emisorMock.mockResolvedValue([unEmisor()])
+      expect((await cargar()).bundle).toMatchObject({ paymentMethod: 'CASH', tenderSatFormaPago: null })
+    })
+
+    it.each([
+      ['la app pagó más', 90, 26, { paymentMethod: 'OTHER', tenderSatFormaPago: '31' }],
+      ['el efectivo fue más', 26, 90, { paymentMethod: 'CASH', tenderSatFormaPago: null }],
+    ])('pedido pagado en parte en la app y en parte en efectivo (%s) ⇒ la forma de mayor importe', async (_n, app, caja, esperado) => {
+      orderMock.mockResolvedValue(
+        anOrder({
+          payments: [
+            { ...efectivo, amount: D(caja) },
+            { ...transferencia, method: 'OTHER', amount: D(app), tenderSatFormaPago: '31', ...rappi('31') },
+          ],
+        }),
+      )
+      emisorMock.mockResolvedValue([unEmisor()])
+      expect((await cargar()).bundle).toMatchObject(esperado)
+    })
+
+    it('un tipo de pago propio CON forma del SAT y dos RFC ⇒ no se adivina', async () => {
+      orderMock.mockResolvedValue(anOrder({ payments: [{ ...transferencia, method: 'OTHER', tenderSatFormaPago: '31' }] }))
+      emisorMock.mockResolvedValue([unEmisor(), unEmisor({ id: 'e2' })])
+      expect((await cargar()).motivo?.code).toBe('VARIOS_RFC')
+    })
+
     it('autofactura con efectivo y el interruptor apagado ⇒ motivo que nunca habla de efectivo', async () => {
       orderMock.mockResolvedValue(anOrder({ payments: [efectivo] }))
       emisorMock.mockResolvedValue([unEmisor()])

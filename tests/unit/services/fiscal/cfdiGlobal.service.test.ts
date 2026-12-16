@@ -768,14 +768,26 @@ describe('C1 · ticketParaGlobal — entra con su foto o sale con su motivo', ()
       expect(TEXTO_FORMA_DE_PAGO_SIN_CATALOGO).not.toMatch(/Tipos de pago/)
     },
   )
-  it('control — I2: un tipo de pago PROPIO sin forma SAT (con `tenderTypeId`) ⇒ Tipos de pago para las próximas ventas y soporte para ésta', () => {
+  it('control — I2: un tipo de pago PROPIO sin forma SAT (con `tenderTypeId`) ⇒ dice dónde elegirla', () => {
     const t = ticketParaGlobal(ticket([item('b', 'IVA_16', 100)], 100, { payments: [cobro('OTHER', 100, 'tt-vales')] }) as any)
     expect(t).toEqual({ ok: false, motivo: 'FORMA_DE_PAGO_SIN_DEFINIR', detalle: TEXTO_EXCLUSION_GLOBAL.FORMA_DE_PAGO_SIN_DEFINIR })
-    // Ajuste del controlador (ronda 1): la forma de un tipo propio se congela en cada cobro al cobrar, así que «Tipos de pago» sólo arregla las
-    // PRÓXIMAS ventas; para la ya cobrada, soporte. Las dos partes, sin callejón.
+    // hz:e1c9f36f:D4: elegirla también arregla lo ya cobrado sin forma (prueba siguiente), así que ya no manda a soporte.
     expect(TEXTO_EXCLUSION_GLOBAL.FORMA_DE_PAGO_SIN_DEFINIR).toBe(
-      'La mayor parte de esta venta se cobró con un tipo de pago sin forma del SAT: asígnala en Configuración → Tipos de pago para las próximas ventas; para ésta, escríbenos a soporte.',
+      'La mayor parte de esta venta se cobró con una forma de pago que todavía no tiene su clave del SAT: elígela en Configuración › Formas de pago y la venta entrará a la siguiente factura global.',
     )
+  })
+  it('🔴 hz:e1c9f36f:D4: el cobro nació sin forma y el dueño ya la eligió en su tipo de pago ⇒ el ticket entra con ésa; la congelada manda', () => {
+    const entra = (tenderSatFormaPago: string | null, satFormaPago: string | null, method = 'OTHER') =>
+      ticketParaGlobal(
+        ticket([item('b', 'IVA_16', 100)], 100, {
+          payments: [{ ...cobro(method, 100, 'tt-rappi'), tenderSatFormaPago, tenderType: { systemKind: null, satFormaPago } }],
+        }) as any,
+      )
+    expect(entra(null, '31')).toMatchObject({ ok: true, orden: { formaPago: '31' } })
+    expect(entra('03', '31')).toMatchObject({ ok: true, orden: { formaPago: '03' } })
+    // Rappi cobrado en efectivo: el cobro va ligado al tipo «Rappi», pero es efectivo (01).
+    expect(entra(null, '31', 'CASH')).toMatchObject({ ok: true, orden: { formaPago: '01' } })
+    expect((ORDER_SELECT.payments.select.tenderType.select as Record<string, unknown>).satFormaPago).toBe(true)
   })
   it('🔴 I2: si la parte sin forma mezcla un tipo propio con un monedero, el texto es el de soporte (el monedero no se arregla en Tipos de pago)', () => {
     const t = ticketParaGlobal(

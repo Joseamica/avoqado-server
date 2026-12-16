@@ -28,7 +28,7 @@ jest.mock('../../../../src/communication/sockets/managers/socketManager', () => 
 // El tender del canal se auto-provisiona contra la base real; aquí sólo interesa que el
 // Payment quede estampado con él (la provisión tiene su propio test de integración).
 jest.mock('../../../../src/services/delivery-channels/core/deliveryTenderProvisioning.service', () => ({
-  ensureDeliveryTenderType: jest.fn(async () => ({ id: 'tender-canal-1', revision: 1 })),
+  ensureDeliveryTenderType: jest.fn(async () => ({ id: 'tender-canal-1', revision: 1, satFormaPago: '31' })),
 }))
 
 jest.mock('../../../../src/services/delivery-channels/core/statusDispatcher.service', () => ({
@@ -393,6 +393,8 @@ describe('ingestDeliveryOrder', () => {
           originSystem: OriginSystem.DELIVERY_PLATFORM,
           externalId: 'DELIVERECT:UE-1-platform',
           posRawData: { any: 'payload' },
+          // hz:e1c9f36f:D4: la forma de pago del SAT del canal se congela en el cobro; sin ella no se podía facturar.
+          tenderSatFormaPago: '31',
         }),
       }),
     )
