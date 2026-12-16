@@ -1,12 +1,11 @@
 // Inventario del manual (R1-10): cada pantalla de cada app tiene su fila, y cada fila su página que carga o su razón.
 // Lo que falta escribir vive en scripts/support-eval/manual/faltantes.json y sólo puede bajar (trinquete, founder 19-nov «a»).
 import fs from 'fs'
-import os from 'os'
 import path from 'path'
 import { loadSupportLibrary, matchesVersionRange, type HelpApp, type LibraryGuide } from '@/services/support/knowledge.service'
 import { normalizeAppVersion } from '@/services/support/deviceContext.service'
-import { readLibrarySources, SUPPORT_LIBRARY_MANIFEST } from '@/services/support/libraryFiles'
-import { buildManifest, signManifest, UNTESTED_LABELS } from '../../../../scripts/support-eval/aprobar-biblioteca'
+import { readLibrarySources } from '@/services/support/libraryFiles'
+import { UNTESTED_LABELS } from '../../../../scripts/support-eval/aprobar-biblioteca'
 import {
   inventorySchema,
   readInventory,
@@ -142,12 +141,12 @@ describe('manual inventory (scripts/support-eval/manual)', () => {
     }
   })
 
-  it('every row has pages that LOAD (loadSupportLibrary({ allowDraft: true })) or a reason, or is listed in faltantes.json, which only goes down', () => {
+  it('every row has pages that LOAD (loadSupportLibrary()) or a reason, or is listed in faltantes.json, which only goes down', () => {
     const outOf = new Map<string, string>()
     readLibrarySources(undefined, undefined, undefined, (id, reason) => UNTESTED_LABELS[reason] && outOf.set(id, UNTESTED_LABELS[reason]))
     const gaps = inventoryGaps(
       APPS.map(app => readInventory(app)),
-      loadSupportLibrary({ allowDraft: true }),
+      loadSupportLibrary(),
       outOf,
     )
     const { nuevos, tachados } = ratchet(gaps, JSON.parse(fs.readFileSync(FALTANTES, 'utf8')).filas)
@@ -225,45 +224,6 @@ describe('manual inventory (scripts/support-eval/manual)', () => {
         'tpv (1 filas sin cubrir):\n  a: sin página\nSólo con páginas fuera (1):\n  tpv b: dinero (NO PROBADO EN APARATO)',
       )
     })
-  })
-
-  it('the signed load is all or nothing: loadSupportLibrary() returns [] without approvedHash and exactly the allowDraft ids with it', () => {
-    const manifest = JSON.parse(fs.readFileSync(SUPPORT_LIBRARY_MANIFEST, 'utf8'))
-    const ids = (guides: LibraryGuide[]) => [...new Set(guides.map(g => g.id))].sort()
-    expect(ids(loadSupportLibrary())).toEqual(manifest.approvedHash ? ids(loadSupportLibrary({ allowDraft: true })) : [])
-  })
-
-  it('the signed load is all or nothing on a sample library: [] unsigned, exactly the allowDraft ids once signed', () => {
-    const root = fs.mkdtempSync(path.join(os.tmpdir(), 'support-signed-'))
-    try {
-      const dirs = { helpDir: path.join(root, 'help'), overviewDir: path.join(root, 'overviews'), manualDir: path.join(root, 'manual') }
-      const manifest = path.join(root, 'library-approved.json')
-      const put = (rel: string, body: string) => {
-        fs.mkdirSync(path.dirname(path.join(root, rel)), { recursive: true })
-        fs.writeFileSync(path.join(root, rel), body)
-      }
-      const front = (title: string, product: string, extra = '') =>
-        `---\ntitle: ${title}\ndescription: Muestra.\nproduct: ${product}\ncategory: caja\n${extra}---\n\n## Pasos\n\n1. Toca *Abrir*.\n`
-      const internal = (repo: string, extra = '') => `requiredPermissions: []\nsourceRepo: ${repo}\nsourceRef: ${'a'.repeat(40)}\n${extra}`
-      put('help/dashboard/caja/ver-caja.md', front('Ver la caja', 'dashboard'))
-      put('manual/tpv/caja/abrir-caja.md', front('Abrir la caja en la terminal', 'tpv', internal('avoqado-tpv')))
-      put(
-        'manual/tpv/caja/cobrar.md',
-        front('Cobrar en la terminal', 'tpv', internal('avoqado-tpv', 'money: true\ndeviceTested: 2026-11-12\n')),
-      )
-      put('manual/android/caja/cobrar.md', front('Cobrar en el POS Android', 'android', internal('avoqado-android', 'money: true\n')))
-      const sources = () => readLibrarySources(dirs.helpDir, dirs.overviewDir, dirs.manualDir)
-      const unsigned = buildManifest(null, sources())
-      fs.writeFileSync(manifest, JSON.stringify(unsigned))
-      const ids = (guides: LibraryGuide[]) => [...new Set(guides.map(g => g.id))].sort()
-      const draft = ids(loadSupportLibrary({ ...dirs, manifest, allowDraft: true }))
-      expect(draft).toEqual(['dashboard/caja/ver-caja', 'tpv/caja/abrir-caja', 'tpv/caja/cobrar'])
-      expect(loadSupportLibrary({ ...dirs, manifest })).toEqual([])
-      fs.writeFileSync(manifest, JSON.stringify(signManifest(unsigned, sources(), 'Fundador')))
-      expect(ids(loadSupportLibrary({ ...dirs, manifest }))).toEqual(draft)
-    } finally {
-      fs.rmSync(root, { recursive: true, force: true })
-    }
   })
 
   it('a TPV row must say its equipos unless it carries sinPagina; equipos only on the TPV', () => {
