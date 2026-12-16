@@ -1,9 +1,9 @@
 import { Request, Response, NextFunction } from 'express'
+import { InvitationStatus, StaffRole } from '@prisma/client'
 import {
   cuentasDeLaOrganizacion,
   exigirConfirmacionDePosiciones,
   tomarCandado as tomarCandadoDePosiciones,
-  type CambioDePosicion,
 } from '@/services/shared/candadoDePosiciones'
 import { assertVenueHasNoDocumentLinksTx } from '../../services/document-requests/venueLinks.service'
 import prisma from '../../utils/prismaClient'
@@ -19,7 +19,8 @@ import {
   historiaDeSede,
   sedeConPagoAlPersonalError,
 } from '../../services/dashboard/staffPay/participacion'
-import { PresupuestoDeEspera } from '../../utils/esperaDeCandados'
+import { PresupuestoDeEspera, tomarCandado } from '../../utils/esperaDeCandados'
+import { withDeadlockRetry } from '../../utils/serializableRetry'
 import {
   bulkCreateVenues as bulkCreateVenuesService,
   ValidationError as BulkValidationError,
@@ -99,7 +100,6 @@ export async function createVenue(req: Request, res: Response, next: NextFunctio
 
 /** El traslado declara su timeout (antes heredaba los 5 s de Prisma); su presupuesto de espera sale de él (B9: 6 s). */
 const TIMEOUT_TRASLADO_MS = 10_000
-const OPCIONES_TRASLADO = { timeout: TIMEOUT_TRASLADO_MS }
 
 /**
  * PATCH /venues/:venueId/transfer
@@ -112,6 +112,10 @@ const OPCIONES_TRASLADO = { timeout: TIMEOUT_TRASLADO_MS }
  * Pago al personal (fase 3, B9; diseño r7.1): el negocio se toma `FOR UPDATE` ANTES de mirar su historia, y una sede con
  * historia de pago al personal (ventanas o devengos) no se traslada: 409 SEDE_CON_PAGO_AL_PERSONAL. `FOR NO KEY UPDATE`
  * no bastaba: no choca con el `FOR KEY SHARE` de quien está escribiendo su primer devengo.
+ *
+ * Invitaciones (hz:f5c19a81:D1): las pendientes se van con el negocio, como su personal. Se cancelan las de Propietario y las de
+ * «a todas las sucursales»: las dio la organización de antes y, movidas, darían poder sobre la nueva.
+ * Un bloqueo mutuo (40P01) repite la transacción completa: su cuerpo sólo toca la base, y lo de después del commit sale de su retorno.
  */
 export async function transferVenue(req: Request, res: Response, next: NextFunction) {
   try {
@@ -151,108 +155,138 @@ export async function transferVenue(req: Request, res: Response, next: NextFunct
 
     const sourceOrgName = venue.organization.name
 
-    let positionChanges: CambioDePosicion[] = []
-    const resultado = await prisma.$transaction(async tx => {
-      // B9: el presupuesto de espera de TODA la transacción, creado al entrar (las dos organizaciones y el negocio).
-      const presupuesto = PresupuestoDeEspera.para(TIMEOUT_TRASLADO_MS)
-      // 1. El origen, ya dentro de la transacción: sigue donde se validó, o alguien lo movió.
-      const [antes] = await tx.$queryRaw<Array<{ organizationId: string }>>`
+    const resultado = await withDeadlockRetry(
+      async tx => {
+        // B9: el presupuesto de espera de TODA la transacción, creado al entrar (las dos organizaciones y el negocio).
+        const presupuesto = PresupuestoDeEspera.para(TIMEOUT_TRASLADO_MS)
+        // 1. El origen, ya dentro de la transacción: sigue donde se validó, o alguien lo movió.
+        const [antes] = await tx.$queryRaw<Array<{ organizationId: string }>>`
         SELECT "organizationId" FROM "Venue" WHERE id = ${venueId}`
-      if (antes?.organizationId !== venue.organizationId) throw negocioCambioDeOrganizacionError()
-      const fromOrganizationId = antes.organizationId
+        if (antes?.organizationId !== venue.organizationId) throw negocioCambioDeOrganizacionError()
+        const fromOrganizationId = antes.organizationId
 
-      // 2. Las dos organizaciones en orden de id (el orden global: organización → negocio), una por una con el presupuesto.
-      for (const organizationId of [fromOrganizationId, targetOrganizationId as string].sort()) {
-        await bloquearOrganizacion(tx, organizationId, presupuesto)
-      }
+        // 2. Las dos organizaciones en orden de id (el orden global: organización → negocio), una por una con el presupuesto.
+        for (const organizationId of [fromOrganizationId, targetOrganizationId as string].sort()) {
+          await bloquearOrganizacion(tx, organizationId, presupuesto)
+        }
 
-      // 2b. Candado de posiciones (tarifa al comercio, paso 1; Codex p12-r1 #1): sin configuración propia el negocio pasa a las
-      // cuentas de la organización destino, y su tarifa de respaldo también cambia; eso se confirma antes de mover. Va DESPUÉS
-      // de las organizaciones (no chocan con quien inserta filas que apuntan a ellas) y ANTES del candado exclusivo del negocio
-      // (Codex p12-r3 #3 y r4 #1): así nadie del candado espera al negocio, y el negocio bloqueado —que hace esperar a los cobros
-      // que insertan su pago— no espera ningún candado de posiciones ni de tarifas. Si otro traslado lo movió mientras tanto,
-      // la relectura del paso 3 lo rechaza.
-      await tomarCandadoDePosiciones(tx, { venueId }, targetOrganizationId as string)
-      const configPropia = await tx.venuePaymentConfig.findUnique({
-        where: { venueId },
-        select: { primaryAccountId: true, secondaryAccountId: true, tertiaryAccountId: true },
-      })
-      positionChanges = await exigirConfirmacionDePosiciones(tx, {
-        objetivo: { venueId },
-        siguiente: configPropia
-          ? { PRIMARY: configPropia.primaryAccountId, SECONDARY: configPropia.secondaryAccountId, TERTIARY: configPropia.tertiaryAccountId }
-          : await cuentasDeLaOrganizacion(tx, targetOrganizationId as string),
-        organizacionDespues: targetOrganizationId as string,
-        siguienteCalculado: true,
-        confirmaciones: req.body.positionConfirmations,
-      })
+        // 2b. Candado de posiciones (tarifa al comercio, paso 1; Codex p12-r1 #1): sin configuración propia el negocio pasa a las
+        // cuentas de la organización destino, y su tarifa de respaldo también cambia; eso se confirma antes de mover. Va DESPUÉS
+        // de las organizaciones (no chocan con quien inserta filas que apuntan a ellas) y ANTES del candado exclusivo del negocio
+        // (Codex p12-r3 #3 y r4 #1): así nadie del candado espera al negocio, y el negocio bloqueado —que hace esperar a los cobros
+        // que insertan su pago— no espera ningún candado de posiciones ni de tarifas. Si otro traslado lo movió mientras tanto,
+        // la relectura del paso 3 lo rechaza.
+        await tomarCandadoDePosiciones(tx, { venueId }, targetOrganizationId as string)
+        const configPropia = await tx.venuePaymentConfig.findUnique({
+          where: { venueId },
+          select: { primaryAccountId: true, secondaryAccountId: true, tertiaryAccountId: true },
+        })
+        const positionChanges = await exigirConfirmacionDePosiciones(tx, {
+          objetivo: { venueId },
+          siguiente: configPropia
+            ? {
+                PRIMARY: configPropia.primaryAccountId,
+                SECONDARY: configPropia.secondaryAccountId,
+                TERTIARY: configPropia.tertiaryAccountId,
+              }
+            : await cuentasDeLaOrganizacion(tx, targetOrganizationId as string),
+          organizacionDespues: targetOrganizationId as string,
+          siguienteCalculado: true,
+          confirmaciones: req.body.positionConfirmations,
+        })
 
-      // 3. El negocio bajo candado EXCLUSIVO: si ya no está en el origen, otro traslado ganó.
-      const relectura = await bloquearSedeExclusiva(tx, venueId, presupuesto)
-      if (relectura?.organizationId !== fromOrganizationId) throw negocioCambioDeOrganizacionError()
+        // 2c. Las invitaciones pendientes ANTES que el negocio (hz:f5c19a81:D1): aceptar toma la invitación y luego el negocio, y al
+        // revés se trababan. También las vencidas («Reenviar» las revive). Una por una: cada espera cuenta contra el presupuesto.
+        const pendientes = await tx.$queryRaw<Array<{ id: string }>>`
+        SELECT "id" FROM "Invitation" WHERE "venueId" = ${venueId} AND "status" = 'PENDING' ORDER BY "id"`
+        for (const { id } of pendientes) {
+          await tomarCandado(tx, () => tx.$queryRaw`SELECT "id" FROM "Invitation" WHERE "id" = ${id} FOR UPDATE`, { presupuesto })
+        }
 
-      await assertVenueHasNoDocumentLinksTx(tx, venueId)
+        // 3. El negocio bajo candado EXCLUSIVO: si ya no está en el origen, otro traslado ganó.
+        const relectura = await bloquearSedeExclusiva(tx, venueId, presupuesto)
+        if (relectura?.organizationId !== fromOrganizationId) throw negocioCambioDeOrganizacionError()
 
-      // 3b. Su historia de pago al personal, en OTRA sentencia y ya con el candado: ve lo que confirmó quien esperaba.
-      if (await historiaDeSede(tx, venueId)) throw sedeConPagoAlPersonalError('trasladar')
+        await assertVenueHasNoDocumentLinksTx(tx, venueId)
 
-      // 4. Quién trabaja en el negocio, leído dentro de la transacción.
-      const staffIds = (await tx.staffVenue.findMany({ where: { venueId }, select: { staffId: true } })).map(sv => sv.staffId)
+        // 3b. Su historia de pago al personal, en OTRA sentencia y ya con el candado: ve lo que confirmó quien esperaba.
+        if (await historiaDeSede(tx, venueId)) throw sedeConPagoAlPersonalError('trasladar')
 
-      // 5. Move venue to target org (el trigger `Venue_trasladoIva_guard` impone la barrera de IVA)
-      await tx.venue.update({
-        where: { id: venueId },
-        data: { organizationId: targetOrganizationId },
-      })
+        // 4. Quién trabaja en el negocio, leído dentro de la transacción.
+        const staffIds = (await tx.staffVenue.findMany({ where: { venueId }, select: { staffId: true } })).map(sv => sv.staffId)
 
-      // 6. Ensure each staff member has a StaffOrganization in the target org
-      for (const staffId of staffIds) {
-        await tx.staffOrganization.upsert({
-          where: {
-            staffId_organizationId: {
+        // 5. Move venue to target org (el trigger `Venue_trasladoIva_guard` impone la barrera de IVA)
+        await tx.venue.update({
+          where: { id: venueId },
+          data: { organizationId: targetOrganizationId },
+        })
+
+        // 5b. Sus invitaciones pendientes, releídas con el negocio ya tomado: nadie puede crear otra hasta el commit.
+        const suyas = { venueId, status: InvitationStatus.PENDING }
+        const { count: invitationsRevoked } = await tx.invitation.updateMany({
+          where: { ...suyas, OR: [{ role: StaffRole.OWNER }, { permissions: { path: ['inviteToAllVenues'], equals: true } }] },
+          data: { status: InvitationStatus.REVOKED },
+        })
+        const { count: invitationsMoved } = await tx.invitation.updateMany({
+          where: suyas,
+          data: { organizationId: targetOrganizationId },
+        })
+
+        // 6. Ensure each staff member has a StaffOrganization in the target org
+        for (const staffId of staffIds) {
+          await tx.staffOrganization.upsert({
+            where: {
+              staffId_organizationId: {
+                staffId,
+                organizationId: targetOrganizationId,
+              },
+            },
+            create: {
               staffId,
               organizationId: targetOrganizationId,
+              role: 'MEMBER',
+              isPrimary: false,
+              isActive: true,
             },
-          },
-          create: {
-            staffId,
-            organizationId: targetOrganizationId,
-            role: 'MEMBER',
-            isPrimary: false,
-            isActive: true,
-          },
-          update: {
-            isActive: true,
+            update: {
+              isActive: true,
+            },
+          })
+        }
+
+        // 7. La marca del destino y el negocio tal como quedó DENTRO de la transacción (la respuesta no relee después).
+        const destino = await tx.organization.findUniqueOrThrow({
+          where: { id: targetOrganizationId },
+          select: { ivaMixtoAlgunaVez: true },
+        })
+        const updatedVenue = await tx.venue.findUnique({
+          where: { id: venueId },
+          include: {
+            organization: { select: { id: true, name: true } },
           },
         })
-      }
 
-      // 7. La marca del destino y el negocio tal como quedó DENTRO de la transacción (la respuesta no relee después).
-      const destino = await tx.organization.findUniqueOrThrow({
-        where: { id: targetOrganizationId },
-        select: { ivaMixtoAlgunaVez: true },
-      })
-      const updatedVenue = await tx.venue.findUnique({
-        where: { id: venueId },
-        include: {
-          organization: { select: { id: true, name: true } },
-        },
-      })
-
-      return {
-        fromOrganizationId,
-        toOrganizationId: targetOrganizationId as string,
-        staffMembersUpdated: staffIds.length,
-        ivaMixtoDestino: destino.ivaMixtoAlgunaVez,
-        venue: updatedVenue,
-      }
-    }, OPCIONES_TRASLADO)
+        return {
+          positionChanges,
+          invitationsMoved,
+          invitationsRevoked,
+          fromOrganizationId,
+          toOrganizationId: targetOrganizationId as string,
+          staffMembersUpdated: staffIds.length,
+          ivaMixtoDestino: destino.ivaMixtoAlgunaVez,
+          venue: updatedVenue,
+        }
+      },
+      { etiqueta: 'transferVenue', timeout: TIMEOUT_TRASLADO_MS },
+    )
 
     logger.info(`[VENUES_SUPERADMIN] Transferred venue "${venue.name}" from "${sourceOrgName}" to "${targetOrg.name}"`, {
       venueId,
       sourceOrganizationId: resultado.fromOrganizationId,
       targetOrganizationId,
       staffMembersUpdated: resultado.staffMembersUpdated,
+      invitationsMoved: resultado.invitationsMoved,
+      invitationsRevoked: resultado.invitationsRevoked,
       transferredBy,
     })
 
@@ -264,10 +298,12 @@ export async function transferVenue(req: Request, res: Response, next: NextFunct
       entity: 'Venue',
       entityId: venueId,
       data: {
-        positionChanges,
+        positionChanges: resultado.positionChanges,
         fromOrganizationId: resultado.fromOrganizationId,
         toOrganizationId: resultado.toOrganizationId,
         staffMembersUpdated: resultado.staffMembersUpdated,
+        invitationsMoved: resultado.invitationsMoved,
+        invitationsRevoked: resultado.invitationsRevoked,
         ivaMixtoDestino: resultado.ivaMixtoDestino,
       },
     })

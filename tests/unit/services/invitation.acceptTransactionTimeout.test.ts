@@ -40,7 +40,8 @@ jest.mock('../../../src/utils/prismaClient', () => ({
   default: {
     $transaction: jest.fn(async (cb: any) => {
       const tx = {
-        $queryRaw: jest.fn().mockResolvedValue([]),
+        // simulate a large org fan-out (the venues come locked, hz:f5c19a81:D1)
+        $queryRaw: jest.fn().mockResolvedValue(Array.from({ length: 40 }, (_, i) => ({ id: `venue-${i + 1}` }))),
         invitation: {
           findFirst: jest.fn().mockResolvedValue(INVITATION),
           updateMany: jest.fn().mockResolvedValue({ count: 1 }),
@@ -62,10 +63,6 @@ jest.mock('../../../src/utils/prismaClient', () => ({
         },
         staffOrganization: {
           create: jest.fn().mockResolvedValue({}),
-        },
-        venue: {
-          // simulate a large org fan-out
-          findMany: jest.fn().mockResolvedValue(Array.from({ length: 40 }, (_, i) => ({ id: `venue-${i + 1}` }))),
         },
       }
       return cb(tx)

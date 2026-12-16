@@ -221,7 +221,6 @@ const INVENTARIO: Record<string, number> = {
   // 2026-09-01 (tarde): 3 → 2. basic-metrics pasó a summary en SQL; sus listas de
   // compatibilidad llevan take (BASIC_METRICS_ROWS_CAP).
   'src/services/dashboard/generalStats.dashboard.service.ts': 2,
-  'src/services/dashboard/googleOAuth.service.ts': 1,
   'src/services/dashboard/impersonation.service.ts': 1,
   'src/services/dashboard/interVenueTransfer.service.ts': 4,
   'src/services/dashboard/itemCategory.dashboard.service.ts': 1,
@@ -333,7 +332,7 @@ const INVENTARIO: Record<string, number> = {
   'src/services/google-calendar/own-event-edit.service.ts': 1,
   'src/services/inventory/inventoryPosting.service.ts': 1,
   'src/services/inventory/reverseSalePosting.service.ts': 2,
-  'src/services/invitation.service.ts': 2,
+  'src/services/invitation.service.ts': 1,
   'src/services/launchCampaigns/launchCampaign.service.ts': 1,
   'src/services/legacy/mergedPayments.service.ts': 2,
   'src/services/liveDemo.service.ts': 1,
