@@ -1,7 +1,6 @@
 import { Prisma, type PrismaClient } from '@prisma/client'
 import { FULL_PAYMENT_TOLERANCE, impuestoQueSeCobraAparte } from './orderBalance'
 import { reciboCanonicoDelPago } from './reciboCanonico'
-import { filasNombradasEnElPos } from './llaveDelDescuentoDeMesa'
 
 /** Un importe en PESOS como llega de Prisma (Decimal), de un JSON congelado (number) o de un texto. */
 type Monto = Prisma.Decimal | number | string | null | undefined
@@ -270,57 +269,6 @@ export function conNombresDelDescuento(t: TicketTotals, filas: readonly { name: 
   return cuadra ? { ...t, discounts: renglones.map(([name, monto]) => ({ name, amount: monto.toNumber() })) } : t
 }
 
-/** Los nombres que escribe el sistema en una fila puesta a mano: nadie los tecleó. */
-const NOMBRES_DEL_SISTEMA = new Set([
-  'Descuento',
-  'Descuento manual',
-  'Descuento de la cuenta',
-  'Descuento del artículo',
-  'Descuento anterior',
-  'Ajuste de precio',
-  'Rebaja conservada (cambio)',
-  'Cortesía',
-])
-
-type FilaConOrigen = Prisma.OrderDiscountGetPayload<{
-  select: {
-    id: true
-    name: true
-    amount: true
-    isManual: true
-    isComp: true
-    discountId: true
-    couponCodeId: true
-    loyaltyTransactionId: true
-  }
-}>
-
-/**
- * 🔴 Antes de D28, las TPV guardaban en `name` la «Razón» que escribió el personal (hoy va en `reason`), y esas ventas se reimprimen y se
- * mandan por correo después. Un texto tecleado sólo es público si se sabe de dónde salió: «Nombre (opcional)» del POS, el premio de
- * sellos o una liga de pago. Si no, dice «Descuento» (o «Cortesía»).
- */
-async function sinMotivosInternos(db: Prisma.TransactionClient | PrismaClient, orderId: string, filas: FilaConOrigen[]) {
-  const dudosas = filas.filter(
-    f => f.isManual && !f.discountId && !f.couponCodeId && !f.loyaltyTransactionId && !NOMBRES_DEL_SISTEMA.has(f.name.trim()),
-  )
-  if (dudosas.length === 0) return filas
-  const orden = await db.order.findUnique({
-    where: { id: orderId },
-    select: { source: true, venue: { select: { organizationId: true } } },
-  })
-  if (orden?.source === 'PAYMENT_LINK') return filas
-  const premios = await db.stampReward.findMany({
-    where: { orderDiscountId: { in: dudosas.map(f => f.id) } },
-    select: { orderDiscountId: true },
-  })
-  const publicas = new Set([
-    ...premios.map(p => p.orderDiscountId),
-    ...(orden ? await filasNombradasEnElPos(db, orden.venue.organizationId, orderId) : []),
-  ])
-  return filas.map(f => (dudosas.includes(f) && !publicas.has(f.id) ? { ...f, name: f.isComp ? 'Cortesía' : 'Descuento' } : f))
-}
-
 /** Las filas de [conNombresDelDescuento], en el orden en que se aplicaron. Sólo consulta si hay un descuento que nombrar. */
 export async function nombrarDescuentos(
   db: Prisma.TransactionClient | PrismaClient,
@@ -331,9 +279,9 @@ export async function nombrarDescuentos(
   const filas = await db.orderDiscount.findMany({
     where: { orderId },
     select: {
-      id: true,
       name: true,
       amount: true,
+      nameMayBeInternal: true,
       isManual: true,
       isComp: true,
       discountId: true,
@@ -343,7 +291,16 @@ export async function nombrarDescuentos(
     orderBy: [{ createdAt: 'asc' }, { id: 'asc' }],
     take: 50, // con más, no cuadran y sale el «Descuento» de siempre
   })
-  return conNombresDelDescuento(t, await sinMotivosInternos(db, orderId, filas))
+  // 🔴 Antes de D28 la terminal guardaba en `name` la «Razón» interna del personal: en esas filas, lo puesto a mano sin catálogo, cupón ni
+  // puntos dice «Descuento», como decía siempre. En las nuevas ese texto va en `reason`.
+  return conNombresDelDescuento(
+    t,
+    filas.map(f =>
+      f.nameMayBeInternal && f.isManual && !f.discountId && !f.couponCodeId && !f.loyaltyTransactionId
+        ? { ...f, name: f.isComp ? 'Cortesía' : 'Descuento' }
+        : f,
+    ),
+  )
 }
 
 /** Sólo el total de un cobro (o devolución), sin desglose: la salida segura cuando no se sabe más. */

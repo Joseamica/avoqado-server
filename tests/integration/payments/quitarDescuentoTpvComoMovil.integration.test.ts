@@ -343,7 +343,10 @@ it('🔴 el comprobante tapa la «Razón» vieja de la terminal y conserva el «
   await applyOrderDiscount(venueId, orderId, { type: 'FIXED_AMOUNT', value: 10, name: 'Vecinos', llave: randomUUID() }, staffId)
   expect(await manual(orderId, 'FIXED_AMOUNT', 20, 'amigo del jefe')).toMatchObject({ success: true })
   // Como la dejaba el SERVIDOR antes de D28.
-  await prisma.orderDiscount.updateMany({ where: { orderId, name: 'Descuento' }, data: { name: 'amigo del jefe', reason: null } })
+  await prisma.orderDiscount.updateMany({
+    where: { orderId, name: 'Descuento' },
+    data: { name: 'amigo del jefe', reason: null, nameMayBeInternal: true },
+  })
   await payCashOrder(venueId, orderId, { amount: 7000, tip: 0, staffId, idempotencyKey: `d28-${orderId}` } as any)
   const pago = await prisma.payment.findFirstOrThrow({ where: { orderId } })
 

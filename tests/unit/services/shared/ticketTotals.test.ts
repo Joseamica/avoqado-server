@@ -393,19 +393,13 @@ describe('conNombresDelDescuento', () => {
   })
 })
 
-// hz:a029cb6b:D28: las TPV guardaban en `name` el motivo que escribió el personal. Ese texto nunca le llega al cliente.
-describe('nombrarDescuentos: un texto que no se sabe si es público dice «Descuento»', () => {
-  const prismaMock = {
-    orderDiscount: { findMany: jest.fn() },
-    order: { findUnique: jest.fn() },
-    stampReward: { findMany: jest.fn() },
-    idempotencyRequest: { findMany: jest.fn() },
-  } as any
+// hz:a029cb6b:D28: antes las TPV guardaban en `name` la razón que escribió el personal. Ese texto nunca le llega al cliente.
+describe('nombrarDescuentos: el motivo interno de una fila de antes de D28', () => {
   const totales = ticketTotals({ payment: cobro(150), order: orden({ subtotal: 200, discountAmount: 50 }), cobrosDeVenta: 1 })
   const fila = (extra: Record<string, unknown> = {}) => ({
-    id: 'od1',
     name: 'amigo del jefe',
     amount: new Prisma.Decimal(50),
+    nameMayBeInternal: true,
     isManual: true,
     isComp: false,
     discountId: null,
@@ -413,66 +407,30 @@ describe('nombrarDescuentos: un texto que no se sabe si es público dice «Descu
     loyaltyTransactionId: null,
     ...extra,
   })
-  const nombres = async (filas: unknown[]) => {
-    prismaMock.orderDiscount.findMany.mockResolvedValue(filas)
-    return (await nombrarDescuentos(prismaMock, 'o1', totales)).discounts
-  }
+  const nombres = async (filas: unknown[]) =>
+    (await nombrarDescuentos({ orderDiscount: { findMany: async () => filas } } as any, 'o1', totales)).discounts
 
-  beforeEach(() => {
-    jest.clearAllMocks()
-    prismaMock.order.findUnique.mockResolvedValue({ source: 'TPV', venue: { organizationId: 'org1' } })
-    prismaMock.stampReward.findMany.mockResolvedValue([])
-    prismaMock.idempotencyRequest.findMany.mockResolvedValue([])
-  })
-
-  it('🔴 la «Razón» vieja de la terminal sale como «Descuento»; si era cortesía, «Cortesía»', async () => {
+  it('🔴 sale como «Descuento»; si era cortesía, «Cortesía»; aunque coincida con un nombre del sistema', async () => {
     expect(await nombres([fila()])).toEqual([{ name: 'Descuento', amount: 50 }])
     expect(await nombres([fila({ isComp: true })])).toEqual([{ name: 'Cortesía', amount: 50 }])
+    expect(await nombres([fila({ name: 'Ajuste de precio' })])).toEqual([{ name: 'Descuento', amount: 50 }])
   })
 
   it('🔴 junto a uno del catálogo, sólo se tapa el dudoso', async () => {
-    expect(await nombres([fila({ amount: 20 }), fila({ id: 'od2', name: 'Buen Fin', discountId: 'd1', amount: 30 })])).toEqual([
+    expect(await nombres([fila({ amount: 20 }), fila({ name: 'Buen Fin', discountId: 'd1', amount: 30 })])).toEqual([
       { name: 'Descuento', amount: 20 },
       { name: 'Buen Fin', amount: 30 },
     ])
   })
 
   it.each([
-    ['del catálogo', { discountId: 'd1' }],
-    ['de un cupón', { couponCodeId: 'c1' }],
-    ['de puntos', { loyaltyTransactionId: 'l1' }],
-    ['automático', { isManual: false }],
-  ])('%s conserva su nombre, sin leer nada más', async (_caso, extra) => {
-    expect(await nombres([fila({ name: 'Buen Fin', ...extra })])).toEqual([{ name: 'Buen Fin', amount: 50 }])
-    expect(prismaMock.order.findUnique).not.toHaveBeenCalled()
-  })
-
-  it('un nombre que escribe el sistema se conserva, sin leer nada más', async () => {
-    expect(await nombres([fila({ name: 'Ajuste de precio' })])).toEqual([{ name: 'Ajuste de precio', amount: 50 }])
-    expect(prismaMock.order.findUnique).not.toHaveBeenCalled()
-  })
-
-  it('el premio de sellos conserva su nombre, aunque no empiece con «Premio:»', async () => {
-    prismaMock.stampReward.findMany.mockResolvedValue([{ orderDiscountId: 'od1' }])
-    expect(await nombres([fila({ name: 'Tu premio de cumpleaños' })])).toEqual([{ name: 'Tu premio de cumpleaños', amount: 50 }])
-  })
-
-  it('«Nombre (opcional)» del POS en Mesas es público: lo dice la constancia del envío de ESA fila', async () => {
-    prismaMock.idempotencyRequest.findMany.mockResolvedValue([{ responseBody: { orderDiscountId: 'od1', name: 'Vecinos', amount: 20 } }])
-    expect(await nombres([fila({ name: 'Vecinos', amount: 20 }), fila({ id: 'od2', amount: 30 })])).toEqual([
-      { name: 'Vecinos', amount: 20 },
-      { name: 'Descuento', amount: 30 },
-    ])
-    expect(prismaMock.idempotencyRequest.findMany.mock.calls[0][0].where).toEqual({
-      organizationId: 'org1',
-      actorStaffId: 'pos-mesas',
-      endpoint: 'POST /mobile/orders/o1/discounts/manual',
-    })
-  })
-
-  it('el de una liga de pago es público: la clienta ya lo leyó al pagar', async () => {
-    prismaMock.order.findUnique.mockResolvedValue({ source: 'PAYMENT_LINK', venue: { organizationId: 'org1' } })
-    expect(await nombres([fila({ name: 'Preventa' })])).toEqual([{ name: 'Preventa', amount: 50 }])
+    ['una fila nueva puesta a mano («Nombre (opcional)», premio, liga)', { nameMayBeInternal: false }],
+    ['una vieja del catálogo', { discountId: 'd1' }],
+    ['una vieja de un cupón', { couponCodeId: 'c1' }],
+    ['una vieja de puntos', { loyaltyTransactionId: 'l1' }],
+    ['una vieja automática', { isManual: false }],
+  ])('%s conserva su nombre', async (_caso, extra) => {
+    expect(await nombres([fila({ name: 'Vecinos', ...extra })])).toEqual([{ name: 'Vecinos', amount: 50 }])
   })
 })
 
