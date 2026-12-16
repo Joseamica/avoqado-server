@@ -8997,6 +8997,10 @@
         "sourceRef": "02e4c9e9b40c1c20fd0768442feace9d11ac667e"
       },
       {
+        "pagina": "tpv/mesas/colores-de-mesa-por-tiempo",
+        "sourceRef": "7153b5ae0e23f76d62420e8bb4948ab03a8cff33"
+      },
+      {
         "pagina": "tpv/mesas/descuento-en-la-cuenta-de-la-mesa",
         "sourceRef": "744f19298bfe21ef345db77a6e1aa4a40ba0558e"
       },
@@ -9903,6 +9907,10 @@
         "sourceRef": "02e4c9e9b40c1c20fd0768442feace9d11ac667e"
       },
       {
+        "pagina": "tpv/mesas/colores-de-mesa-por-tiempo",
+        "sourceRef": "7153b5ae0e23f76d62420e8bb4948ab03a8cff33"
+      },
+      {
         "pagina": "tpv/mesas/descuento-en-la-cuenta-de-la-mesa",
         "sourceRef": "744f19298bfe21ef345db77a6e1aa4a40ba0558e"
       },
@@ -9921,6 +9929,12 @@
         "sourceRef": "744f19298bfe21ef345db77a6e1aa4a40ba0558e"
       }
     ],
+    "avoqado-tpv:app/src/main/java/com/jaac/avoqado_tpv/features/tables/domain/ColoresPorTiempo.kt": [
+      {
+        "pagina": "tpv/mesas/colores-de-mesa-por-tiempo",
+        "sourceRef": "7153b5ae0e23f76d62420e8bb4948ab03a8cff33"
+      }
+    ],
     "avoqado-tpv:app/src/main/java/com/jaac/avoqado_tpv/features/tables/domain/model/AvailableDiscount.kt": [
       {
         "pagina": "tpv/mesas/descuento-en-la-cuenta-de-la-mesa",
@@ -9931,6 +9945,12 @@
       {
         "pagina": "tpv/mesas/cobrar-cuenta-de-mesa",
         "sourceRef": "02e4c9e9b40c1c20fd0768442feace9d11ac667e"
+      }
+    ],
+    "avoqado-tpv:app/src/main/java/com/jaac/avoqado_tpv/features/tables/domain/model/TableTimeColors.kt": [
+      {
+        "pagina": "tpv/mesas/colores-de-mesa-por-tiempo",
+        "sourceRef": "7153b5ae0e23f76d62420e8bb4948ab03a8cff33"
       }
     ],
     "avoqado-tpv:app/src/main/java/com/jaac/avoqado_tpv/features/tables/presentation/AssignWaiterSheet.kt": [
@@ -9949,6 +9969,12 @@
       {
         "pagina": "tpv/mesas/cancelar-cuenta",
         "sourceRef": "031f14db2969606125a4a04c9f8f30bdd402a660"
+      }
+    ],
+    "avoqado-tpv:app/src/main/java/com/jaac/avoqado_tpv/features/tables/presentation/ColoresDeMesa.kt": [
+      {
+        "pagina": "tpv/mesas/colores-de-mesa-por-tiempo",
+        "sourceRef": "7153b5ae0e23f76d62420e8bb4948ab03a8cff33"
       }
     ],
     "avoqado-tpv:app/src/main/java/com/jaac/avoqado_tpv/features/tables/presentation/DiscountPickerSheet.kt": [
@@ -10099,6 +10125,10 @@
       {
         "pagina": "tpv/mesas/cobrar-cuenta-de-mesa",
         "sourceRef": "02e4c9e9b40c1c20fd0768442feace9d11ac667e"
+      },
+      {
+        "pagina": "tpv/mesas/colores-de-mesa-por-tiempo",
+        "sourceRef": "7153b5ae0e23f76d62420e8bb4948ab03a8cff33"
       }
     ],
     "avoqado-tpv:app/src/main/java/com/jaac/avoqado_tpv/features/tables/presentation/TablesViewModel.kt": [
