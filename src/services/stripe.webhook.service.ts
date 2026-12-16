@@ -24,6 +24,7 @@ import {
   suscripcionVigente,
   suscripcionVendeElPlan,
   entregarSuscripcionDePlan,
+  retirarPerfilDeStripe,
   stripe,
   type FulfillPlanCheckoutResult,
 } from './stripe.service'
@@ -1426,8 +1427,9 @@ export async function handleCustomerDeleted(customer: Stripe.Customer) {
     await tx.$executeRaw`SET LOCAL lock_timeout = '15s'`
     await tx.$queryRaw`SELECT pg_advisory_xact_lock(hashtext(${`stripe-obligaciones:${venue.id}`}))::text`
 
-    // El id del cliente se limpia CONDICIONADO a que siga siendo el borrado: si el negocio ya tiene otro, no se pisa.
-    await tx.venue.updateMany({ where: { id: venue.id, stripeCustomerId: customerId }, data: { stripeCustomerId: null } })
+    // El id del cliente se limpia CONDICIONADO a que siga siendo el borrado: si el negocio ya tiene otro, no se pisa. C6b (r19 #4):
+    // en la misma escritura queda archivado, para que la conciliación de prepagos siga leyendo sus facturas.
+    await retirarPerfilDeStripe(tx, venue.id, customerId)
 
     if (!suyas || suyas.length === 0) return { count: 0 }
     return tx.venueFeature.updateMany({

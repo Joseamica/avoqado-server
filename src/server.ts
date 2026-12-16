@@ -115,6 +115,7 @@ import { planesLibresVigilanteJob } from './jobs/planes-libres-vigilante.job'
 import { altasAMedioPagoJob } from './jobs/altas-a-medio-pago.job'
 import { planOfferRenameJob } from './jobs/plan-offer-rename.job'
 import { pagadaAparteJob } from './jobs/pagada-aparte.job'
+import { conciliarPrepagosJob } from './jobs/conciliar-prepagos.job'
 import { paidOrderReconcilerJob } from './jobs/paid-order-reconciler.job'
 import { kdsArchiveClosedDayJob } from './jobs/kds-archive-closed-day.job'
 import { cashClosePairReconcilerJob } from './jobs/cash-close-pair-reconciler.job'
@@ -235,6 +236,7 @@ const gracefulShutdown = async (signal: string) => {
       altasAMedioPagoJob.stop()
       planOfferRenameJob.stop()
       pagadaAparteJob.stop()
+      conciliarPrepagosJob.stop()
       paidOrderReconcilerJob.stop()
       kdsArchiveClosedDayJob.stop()
       cashClosePairReconcilerJob.stop()
@@ -644,6 +646,8 @@ const startApplication = async (retries = 3) => {
       planOfferRenameJob.start()
       // Planes editables F2 (Task 23b): la red diaria de «paga aparte lo que su plan ya da» (conflicto + alerta, nada se cancela).
       pagadaAparteJob.start()
+      // Planes libres C6b: cada hora, cada PREPAGO contra lo que Stripe ya cobró (casos de dinero; nunca escribe en Stripe).
+      conciliarPrepagosJob.start()
       paidOrderReconcilerJob.start()
       // D17: lo viejo de la pantalla de cocina se archiva al cerrar el día (cuenta ya cerrada).
       kdsArchiveClosedDayJob.start()

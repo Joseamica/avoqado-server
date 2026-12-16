@@ -48,6 +48,8 @@ const serverOnlyOmit = {
     googleAccessToken: true,
     googleRefreshToken: true,
     posConfig: true,
+    // Planes libres C6b (r20 #4): los perfiles de Stripe retirados; sólo la conciliación de prepagos los pide con select.
+    stripeCustomerIdsAnteriores: true,
     ...SIN_DOCUMENTOS_KYC,
   },
   terminal: { deviceDiagnostics: true },

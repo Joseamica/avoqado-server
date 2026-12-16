@@ -151,4 +151,7 @@ export const DATABASE_JOB_SCHEDULES = {
   // el segundo :09 sólo lo usan altasAMedias (minutos 4, 19, 34, 49) y kdsArchiveClosedDay (7, 22, 37, 52), y el minuto 41 no es
   // ninguno de ellos. Tope de 500 negocios por corrida.
   pagadaAparte: '9 41 5 * * *',
+  // Planes libres C6b: la conciliación de los prepagos con lo que Stripe ya cobró, cada hora en el minuto 27, segundo :39 (el :39 sólo
+  // lo usan planesLibresVigilante, minutos 4, 9, 14…, y platformChargeDigest, */15; el 27 no es de ninguno).
+  conciliarPrepagos: '39 27 * * * *',
 } as const

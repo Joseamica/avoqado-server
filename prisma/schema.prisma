@@ -352,6 +352,8 @@ model Venue {
 
   // Stripe integration (for trial subscriptions)
   stripeCustomerId      String? @unique
+  /// Planes libres C6b (r19 #4): los perfiles de Stripe que se le retiraron (borrados). Sólo los lee la conciliación de prepagos, con select.
+  stripeCustomerIdsAnteriores String[] @default([])
   stripePaymentMethodId String?
 
   // Subscription plan tier. Null = legacy/untiered (existing venues, behaves as
@@ -6030,6 +6032,11 @@ model ContratoLocal {
   keepStaffVenueIds String[]          @default([])
   /// Cuándo se aplicó esa selección: se aplica una sola vez.
   seleccionUsadaEn  DateTime?
+  /// C6b: la conciliación con lo que Stripe ya cobró: el turno (último intento), dónde se quedó (`<cliente>/<última factura>`)
+  /// y la última vez que la revisó completa.
+  conciliacionIntentadaEn DateTime?
+  conciliacionCursor      String?
+  conciliadoEn            DateTime?
 
   @@unique([venueId, clientKey])
   @@index([venueId, endedAt, endsAt])

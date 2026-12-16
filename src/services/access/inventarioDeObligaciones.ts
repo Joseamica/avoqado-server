@@ -71,6 +71,24 @@ const incompleto = (motivo: string, cause?: unknown) =>
 
 const idDe = (x: string | { id: string } | null | undefined): string | null => (typeof x === 'string' ? x : (x?.id ?? null))
 
+/**
+ * El catálogo con que se clasifica lo que Stripe cobra: producto de Stripe → código de la función (incluye `PLAN_PRO`/`PLAN_PREMIUM`).
+ * Lo usan el inventario y la conciliación de prepagos (C6b). Más grande de lo que se lee: 503, como el resto del inventario.
+ */
+export async function catalogoDeCobro(): Promise<CatalogoDeCobro> {
+  const funciones = await prisma.feature.findMany({
+    where: { stripeProductId: { not: null } },
+    select: { code: true, stripeProductId: true },
+    orderBy: { id: 'asc' },
+    take: TOPE_CATALOGO + 1,
+  })
+  if (funciones.length > TOPE_CATALOGO) throw incompleto('catálogo más grande de lo que se lee')
+  return {
+    productoAFuncion: Object.fromEntries(funciones.map(f => [f.stripeProductId as string, f.code])),
+    productosAjenos: new Set(),
+  }
+}
+
 export async function inventarioDeObligaciones(
   venueId: string,
   /**
@@ -85,7 +103,7 @@ export async function inventarioDeObligaciones(
   const aTiempo = () => {
     if (sinTiempo()) throw incompleto('se agotó el tiempo para revisar los cobros')
   }
-  const [venue, vinculos, pendientes, funciones, hybridPurchases] = await Promise.all([
+  const [venue, vinculos, pendientes, catalogo, hybridPurchases] = await Promise.all([
     prisma.venue.findUnique({ where: { id: venueId }, select: { stripeCustomerId: true } }),
     prisma.venueFeature.findMany({
       where: { venueId, stripeSubscriptionId: { not: null } },
@@ -101,12 +119,7 @@ export async function inventarioDeObligaciones(
       orderBy: { createdAt: 'asc' },
       take: TOPE_VINCULOS + 1,
     }),
-    prisma.feature.findMany({
-      where: { stripeProductId: { not: null } },
-      select: { code: true, stripeProductId: true },
-      orderBy: { id: 'asc' },
-      take: TOPE_CATALOGO + 1,
-    }),
+    catalogoDeCobro(),
     prisma.hybridPurchase.findMany({
       where: { venueId, stripeSubscriptionId: { not: null } },
       orderBy: { id: 'asc' },
@@ -149,13 +162,6 @@ export async function inventarioDeObligaciones(
       ...hybridPurchases.map(p => p.stripeSubscriptionId as string),
     ]),
   ]
-  if (funciones.length > TOPE_CATALOGO) throw incompleto('catálogo más grande de lo que se lee')
-
-  const catalogo: CatalogoDeCobro = {
-    productoAFuncion: Object.fromEntries(funciones.map(f => [f.stripeProductId as string, f.code])),
-    productosAjenos: new Set(),
-  }
-
   const vistas = new Map<string, Stripe.Subscription>()
   const clientes = new Set<string>()
   if (venue?.stripeCustomerId) clientes.add(venue.stripeCustomerId)

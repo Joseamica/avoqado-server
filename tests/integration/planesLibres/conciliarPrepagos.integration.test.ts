@@ -1,0 +1,273 @@
+/**
+ * Planes libres C6b contra Postgres: la conciliación de un PREPAGO creado con el escritor de verdad (`crearContratoLocal`) con lo que
+ * Stripe ya cobró, y el perfil de Stripe borrado que no se pierde (r19 #4, r20 #4). Lo que la prueba unit no puede ver: la llave única
+ * de la bandeja con el responsable y el plazo que pone la base, el turno guardado en `ContratoLocal`, el `serverOnlyOmit` del archivo
+ * de perfiles y el retiro del perfil con dos conexiones de verdad.
+ *
+ * Stripe se simula en su frontera (el SDK `stripe`): nunca sale una llamada. La conciliación corre con el inventario de B y el catálogo
+ * de cobro de verdad; la función del catálogo es una propia de la prueba (código y producto que nadie más usa).
+ */
+const mockSdk = {
+  invoices: { list: jest.fn(), listLineItems: jest.fn() },
+  subscriptions: { list: jest.fn(), retrieve: jest.fn() },
+  customers: { retrieve: jest.fn(), create: jest.fn(), update: jest.fn() },
+}
+jest.mock('stripe', () => jest.fn().mockImplementation(() => mockSdk))
+
+import prisma from '@/utils/prismaClient'
+import { retirarPerfilDeStripe } from '@/services/stripe.service'
+import { handleCustomerDeleted } from '@/services/stripe.webhook.service'
+import { crearContratoLocal } from '@/services/planesLibres/contratoLocal.service'
+import {
+  anotarIntento,
+  CATEGORIA_PREPAGO_ENCIME,
+  conciliarPrepago,
+  contratosPorConciliar,
+  LOTE_DE_CONCILIACION,
+} from '@/services/planesLibres/conciliarPrepagos.service'
+import { definicionV2DePrueba } from '../../__helpers__/planOfferFixtures'
+
+jest.setTimeout(120_000)
+
+const stamp = `${Date.now()}${process.pid}`
+const DIA = 86_400_000
+const OFERTA = 600_000 + (Date.now() % 90_000)
+const CODIGO = `C6B_${stamp}`
+const PRODUCTO = `prod_c6b_${stamp}`
+let n = 0
+const unico = (p: string) => `${p}-c6b${stamp}-${++n}`
+const ids = { orgs: [] as string[], venues: [] as string[], oferta: '', feature: '' }
+const noExiste = () => Object.assign(new Error('No such customer'), { code: 'resource_missing', statusCode: 404 })
+const seg = (d: Date) => Math.floor(d.getTime() / 1000)
+
+beforeAll(async () => {
+  ids.oferta = (
+    await prisma.planOfferVersion.create({
+      data: { status: 'SUPERSEDED', number: OFERTA, definition: definicionV2DePrueba() as object, createdById: 'c6b-test' },
+    })
+  ).id
+  ids.feature = (
+    await prisma.feature.create({
+      data: { code: CODIGO, name: 'Conciliación C6b', category: 'OPERATIONS', monthlyPrice: 349, stripeProductId: PRODUCTO },
+    })
+  ).id
+})
+beforeEach(() => {
+  for (const grupo of Object.values(mockSdk)) for (const f of Object.values(grupo)) (f as jest.Mock).mockReset()
+  mockSdk.invoices.list.mockResolvedValue({ data: [], has_more: false })
+  mockSdk.subscriptions.retrieve.mockRejectedValue(noExiste())
+  // `list` sin await: el inventario llama `.autoPagingEach` sobre lo que devuelve; el aviso de borrado lo espera y lee `data`.
+  mockSdk.subscriptions.list.mockReturnValue({ data: [], has_more: false, autoPagingEach: async () => undefined })
+})
+afterAll(async () => {
+  const venueId = { in: ids.venues }
+  await prisma.moneyAnomaly.deleteMany({ where: { venueId } })
+  await prisma.activityLog.deleteMany({ where: { venueId } })
+  await prisma.capabilityGrant.deleteMany({ where: { venueId } })
+  await prisma.contratoLocal.deleteMany({ where: { venueId } })
+  await prisma.venueFeature.deleteMany({ where: { venueId } })
+  await prisma.venue.deleteMany({ where: { id: venueId } })
+  await prisma.organization.deleteMany({ where: { id: { in: ids.orgs } } })
+  await prisma.feature.delete({ where: { id: ids.feature } })
+  await prisma.planOfferVersion.delete({ where: { id: ids.oferta } })
+  await prisma.$disconnect()
+})
+
+async function negocio(stripeCustomerId: string | null) {
+  const id = unico('neg')
+  const org = await prisma.organization.create({ data: { name: `Org ${id}`, email: `${id}@example.test`, phone: '5550000000' } })
+  const venue = await prisma.venue.create({ data: { organizationId: org.id, name: `Negocio ${id}`, slug: id, stripeCustomerId } })
+  ids.orgs.push(org.id)
+  ids.venues.push(venue.id)
+  return venue.id
+}
+/** Un PREPAGO de verdad (contrato + concesiones + bitácora), del 10 al 40 días atrás… o lo que pida la prueba. */
+const prepago = (venueId: string, startsAt: Date, endsAt: Date) =>
+  prisma.$transaction(tx =>
+    crearContratoLocal(tx, {
+      venueId,
+      tipo: 'PREPAGO',
+      planId: 'BASICO_2',
+      ofertaNumero: OFERTA,
+      featureCodes: [CODIGO],
+      seatCap: 3,
+      startsAt,
+      endsAt,
+    }),
+  )
+/** Una factura pagada con un renglón de la función de la prueba, en el periodo dado. */
+const factura = (id: string, desde: Date, hasta: Date) => ({
+  id,
+  status: 'paid',
+  parent: { subscription_details: { subscription: `sub_${id}` } },
+  lines: {
+    data: [
+      {
+        id: `il_${id}`,
+        amount: 34900,
+        period: { start: seg(desde), end: seg(hasta) },
+        pricing: { type: 'price_details', price_details: { price: `price_${id}`, product: PRODUCTO } },
+        parent: null,
+      },
+    ],
+    has_more: false,
+  },
+})
+const anteriores = async (venueId: string) =>
+  await prisma.venue.findUniqueOrThrow({ where: { id: venueId }, select: { stripeCustomerId: true, stripeCustomerIdsAnteriores: true } })
+
+describe('conciliarPrepago contra Postgres', () => {
+  it('(Astra 3 · 1, contra Postgres) el caso nace con la llave prepago-encime:<factura>:1, responsable Avoqado y plazo de 3 días que pone la base; la segunda pasada no lo repite; el turno queda guardado en el contrato', async () => {
+    const ahora = new Date()
+    const cliente = unico('cus')
+    const venueId = await negocio(cliente)
+    const c = await prepago(venueId, new Date(ahora.getTime() - 10 * DIA), new Date(ahora.getTime() + 20 * DIA))
+    const facturaId = unico('in')
+    mockSdk.invoices.list.mockImplementation(async (p: { customer: string }) =>
+      p.customer === cliente
+        ? { data: [factura(facturaId, new Date(ahora.getTime() - 15 * DIA), new Date(ahora.getTime() + 15 * DIA))], has_more: false }
+        : { data: [], has_more: false },
+    )
+
+    expect(await conciliarPrepago(c.id, ahora)).toEqual({ casos: [`prepago-encime:${facturaId}:1`], completo: true })
+    expect(await conciliarPrepago(c.id, ahora)).toEqual({ casos: [], completo: true })
+    const casos = await prisma.moneyAnomaly.findMany({ where: { venueId, category: CATEGORIA_PREPAGO_ENCIME }, take: 5 })
+    expect(casos).toHaveLength(1)
+    expect(casos[0]).toMatchObject({ stripeEventId: `prepago-encime:${facturaId}:1`, owner: 'Avoqado', amount: null, resolvedAt: null })
+    const plazo = casos[0].dueAt!.getTime() - casos[0].detectedAt.getTime()
+    expect(Math.abs(plazo - 3 * DIA)).toBeLessThan(60_000)
+    // Pedidas sólo las pagadas, desde 400 días antes del prepago, de 99 + 1.
+    expect(mockSdk.invoices.list).toHaveBeenCalledWith(
+      expect.objectContaining({
+        customer: cliente,
+        status: 'paid',
+        limit: 100,
+        created: { gte: seg(new Date(c.startsAt.getTime() - 400 * DIA)) },
+      }),
+    )
+
+    // El turno: cada intento guarda su hora; el completo, conciliadoEn y el cursor en blanco.
+    await prisma.contratoLocal.update({ where: { id: c.id }, data: { conciliacionCursor: `${cliente}/in_x` } })
+    await anotarIntento({ id: c.id, venueId, createdAt: c.createdAt, conciliadoEn: null }, ahora, { completo: true })
+    expect(await prisma.contratoLocal.findUniqueOrThrow({ where: { id: c.id } })).toMatchObject({
+      conciliacionIntentadaEn: ahora,
+      conciliadoEn: ahora,
+      conciliacionCursor: null,
+    })
+  })
+
+  it('contratosPorConciliar corre contra Postgres: hasta 20 PREPAGO dentro de la ventana, los nunca intentados primero y luego por id', async () => {
+    const ahora = new Date()
+    const filas = await contratosPorConciliar(ahora)
+    expect(filas.length).toBeLessThanOrEqual(LOTE_DE_CONCILIACION)
+    const leidos = await prisma.contratoLocal.findMany({
+      where: { id: { in: filas.map(f => f.id) } },
+      select: { id: true, tipo: true, endsAt: true, conciliacionIntentadaEn: true },
+      take: LOTE_DE_CONCILIACION,
+    })
+    for (const f of leidos) {
+      expect(f.tipo).toBe('PREPAGO')
+      expect(f.endsAt.getTime()).toBeGreaterThan(ahora.getTime() - 121 * DIA)
+    }
+    const porId = new Map(leidos.map(f => [f.id, f]))
+    const orden = filas.map(f => porId.get(f.id)!)
+    for (let i = 1; i < orden.length; i++) {
+      const [a, b] = [
+        orden[i - 1].conciliacionIntentadaEn?.getTime() ?? -Infinity,
+        orden[i].conciliacionIntentadaEn?.getTime() ?? -Infinity,
+      ]
+      expect(a < b || (a === b && orden[i - 1].id < orden[i].id)).toBe(true)
+    }
+  })
+})
+
+describe('los perfiles de Stripe borrados no se pierden', () => {
+  it('(r19 #4) customer.deleted guarda el id en stripeCustomerIdsAnteriores en la misma updateMany (mismas consultas, misma respuesta y mismas funciones apagadas, con todo apagado); la conciliación lee también ese perfil y abre el caso de su factura encimada', async () => {
+    const ahora = new Date()
+    const cliente = unico('cus')
+    const venueId = await negocio(cliente)
+    const sub = unico('sub')
+    const suelta = await prisma.venueFeature.create({
+      data: { venueId, featureId: ids.feature, monthlyPrice: 349, active: true, stripeSubscriptionId: sub },
+    })
+    const c = await prepago(venueId, new Date(ahora.getTime() - 10 * DIA), new Date(ahora.getTime() + 20 * DIA))
+    mockSdk.subscriptions.list.mockReturnValue({ data: [{ id: sub }], has_more: false, autoPagingEach: async () => undefined })
+
+    // Como B: no devuelve nada, apaga la suelta que ese cliente respaldaba y suelta el perfil, que queda archivado.
+    expect(await handleCustomerDeleted({ id: cliente, object: 'customer' } as never)).toBeUndefined()
+    expect(await anteriores(venueId)).toEqual({ stripeCustomerId: null, stripeCustomerIdsAnteriores: [cliente] })
+    expect(await prisma.venueFeature.findUniqueOrThrow({ where: { id: suelta.id } })).toMatchObject({ active: false })
+    expect(mockSdk.subscriptions.list).toHaveBeenCalledTimes(1)
+    for (const f of [mockSdk.customers.retrieve, mockSdk.invoices.list]) expect(f).not.toHaveBeenCalled()
+
+    // La conciliación lee el perfil archivado: su factura encimada abre el caso.
+    const facturaId = unico('in')
+    mockSdk.invoices.list.mockImplementation(async (p: { customer: string }) =>
+      p.customer === cliente
+        ? { data: [factura(facturaId, new Date(ahora.getTime() - 5 * DIA), new Date(ahora.getTime() + 25 * DIA))], has_more: false }
+        : { data: [], has_more: false },
+    )
+    expect(await conciliarPrepago(c.id, ahora)).toEqual({ casos: [`prepago-encime:${facturaId}:1`], completo: true })
+    expect(mockSdk.invoices.list.mock.calls.map(([p]) => p.customer)).toEqual([cliente])
+  })
+
+  it('(r20 #4, Astra 4 §5) el perfil borrado lo retiran el alta y el aviso, en los dos órdenes y a la vez (dos conexiones): se archiva una sola vez, por quien lo retiró; el otro responde como B; ni consulta ni llamada a Stripe nuevas; GET del negocio no trae stripeCustomerIdsAnteriores', async () => {
+    // El alta (`soltarClienteBorrado`) retira con `retirarPerfilDeStripe(prisma, …)`; el aviso, `handleCustomerDeleted`.
+    const alta = (venueId: string, cliente: string) => retirarPerfilDeStripe(prisma, venueId, cliente)
+
+    // 1. El alta primero: el aviso que llega después no encuentra el negocio y responde como B (sin preguntar a Stripe).
+    let cliente = unico('cus')
+    let venueId = await negocio(cliente)
+    expect(await alta(venueId, cliente)).toBe(true)
+    expect(await handleCustomerDeleted({ id: cliente, object: 'customer' } as never)).toBeUndefined()
+    expect(await anteriores(venueId)).toEqual({ stripeCustomerId: null, stripeCustomerIdsAnteriores: [cliente] })
+    expect(mockSdk.subscriptions.list).not.toHaveBeenCalled()
+
+    // 2. El aviso primero: el alta ya no lo encuentra, no lo archiva otra vez y no escribe su bitácora (devuelve false).
+    cliente = unico('cus')
+    venueId = await negocio(cliente)
+    await handleCustomerDeleted({ id: cliente, object: 'customer' } as never)
+    expect(await alta(venueId, cliente)).toBe(false)
+    expect(await anteriores(venueId)).toEqual({ stripeCustomerId: null, stripeCustomerIdsAnteriores: [cliente] })
+
+    // 3. A la vez, con dos conexiones: la fila del negocio retenida en una tercera hasta que los dos esperan en ella.
+    cliente = unico('cus')
+    venueId = await negocio(cliente)
+    let soltar!: () => void
+    let tomada!: () => void
+    const yaTomada = new Promise<void>(r => (tomada = r))
+    const suelta = new Promise<void>(r => (soltar = r))
+    const retenedor = prisma.$transaction(
+      async tx => {
+        await tx.$queryRaw`SELECT "id" FROM "Venue" WHERE "id" = ${venueId} FOR UPDATE`
+        tomada()
+        await suelta
+      },
+      { timeout: 60_000 },
+    )
+    await yaTomada
+    const porAlta = alta(venueId, cliente)
+    const porAviso = handleCustomerDeleted({ id: cliente, object: 'customer' } as never)
+    let esperaron = 0
+    for (let i = 0; i < 100 && esperaron < 2; i++) {
+      const [{ esperan }] = await prisma.$queryRaw<{ esperan: number }[]>`
+        SELECT count(*)::int AS esperan FROM pg_stat_activity
+        WHERE datname = current_database() AND wait_event_type = 'Lock' AND query ILIKE '%UPDATE "public"."Venue"%'`
+      esperaron = esperan
+      if (esperaron < 2) await new Promise(r => setTimeout(r, 50))
+    }
+    soltar()
+    await retenedor
+    await Promise.all([porAlta, porAviso])
+    // Los dos llegaron a la escritura a la vez (si no, la prueba no probaría la carrera); uno archivó y el otro ya no encontró el perfil.
+    expect(esperaron).toBe(2)
+    expect(await anteriores(venueId)).toEqual({ stripeCustomerId: null, stripeCustomerIdsAnteriores: [cliente] })
+
+    // Fuera de toda respuesta: la lectura por default no lo trae; sólo quien lo pide con `select`.
+    const leido = await prisma.venue.findUniqueOrThrow({ where: { id: venueId } })
+    expect(leido).not.toHaveProperty('stripeCustomerIdsAnteriores')
+    expect(Object.keys(await prisma.venue.findFirstOrThrow({ where: { id: venueId }, include: { organization: true } }))).not.toContain(
+      'stripeCustomerIdsAnteriores',
+    )
+  })
+})
