@@ -19,10 +19,11 @@ export function issueConfirmation(scope: McpScope, tool: string, args: unknown):
   })
 }
 
-export function validConfirmation(token: unknown, scope: McpScope, tool: string, args: unknown): boolean {
+/** `aunqueVenza`: sólo para terminar una operación que YA empezó (la firma se revisa igual). */
+export function validConfirmation(token: unknown, scope: McpScope, tool: string, args: unknown, aunqueVenza = false): boolean {
   if (typeof token !== 'string') return false
   try {
-    const p = jwt.verify(token, secret(), { audience, algorithms: ['HS256'] }) as jwt.JwtPayload
+    const p = jwt.verify(token, secret(), { audience, algorithms: ['HS256'], ignoreExpiration: aunqueVenza }) as jwt.JwtPayload
     return p.sub === scope.staffId && p.org === scope.activeOrg && p.tool === tool && p.hash === operationHash(args)
   } catch {
     return false

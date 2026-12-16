@@ -14,6 +14,7 @@ import { pedirCuadreAlVolverACantidad, suspenderParejaPorReceta } from '../comme
 import { assertPostingFence, PostingFence } from '../inventory/postingFence'
 import { piezasQueAlcanzan, porPorcion } from './recipe-cost-calculator'
 import { areUnitsCompatible, convertUnit } from '../../utils/unitConversion'
+import { metodoDeInventarioEfectivo } from '../shared/productoComprable'
 
 /**
  * Product Inventory Integration Service
@@ -117,17 +118,7 @@ export async function getProductInventoryMethods(
     },
   })
 
-  for (const product of products) {
-    if (!product.trackInventory) {
-      methods.set(product.id, null)
-    } else if (product.inventoryMethod) {
-      methods.set(product.id, product.inventoryMethod)
-    } else if (product.recipe) {
-      methods.set(product.id, 'RECIPE')
-    } else {
-      methods.set(product.id, null)
-    }
-  }
+  for (const product of products) methods.set(product.id, metodoDeInventarioEfectivo(product))
 
   return methods
 }
