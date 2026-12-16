@@ -599,6 +599,22 @@ describe('«Mandar por correo» la orden de compra (hz:99a60f18:D1, founder «A�
     expect(new Set(llaves()).size).toBe(1)
   })
 
+  it('(Codex r21, aceptado) dos aparatos, una recepción en medio y dos respuestas perdidas: dice que la orden cambió, sin otro correo, y la ficha dice «enviado»', async () => {
+    const n = await negocio()
+    const po = await enviada(n)
+    sellado.mockResolvedValueOnce({ ok: false, transient: true, errorCode: 'TIMEOUT' })
+    expect(await mandar(n, po)).toMatchObject({ estado: 'EN_DUDA' })
+    // Se recibe una parte: cambia la versión de la orden, no lo que dice el correo.
+    const recibida = await prisma.purchaseOrder.update({ where: { id: po.id }, data: { status: 'PARTIAL' } })
+    const { revision } = await ficha(n, po) // el otro aparato la abre y la ve en duda
+    expect(await mandar(n, po)).toMatchObject({ estado: 'ENVIADO' }) // se pierde la respuesta
+    expect(await mandar(n, recibida, { revision })).toMatchObject({ estado: 'ENVIADO' })
+
+    await expect(mandar(n, po)).rejects.toMatchObject({ code: 'PURCHASE_ORDER_CHANGED' })
+    expect(new Set(llaves()).size).toBe(1)
+    expect(await ficha(n, po)).toMatchObject({ ultimo: { estado: 'ENVIADO' } })
+  })
+
   it('P1 el motivo guardado se repite igual: correo no válido sigue diciendo que se corrija', async () => {
     const n = await negocio()
     const po = await enviada(n)
