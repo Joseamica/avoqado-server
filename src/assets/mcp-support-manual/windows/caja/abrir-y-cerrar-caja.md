@@ -6,9 +6,11 @@ category: caja
 task: abrir-y-cerrar-caja
 requiredPermissions:
   - payments:create
+  - cash-drawer:pos-section
+  - payments:read
 money: true
 sourceRepo: avoqado-android
-sourceRef: 85d6f0d3adac744d6a00dd8a001fa5f3a82e7fab
+sourceRef: 7fd2597f4b6eaaa178d2e5c1d3c4fad5d8bd41b8
 deviceTested: 2026-12-05
 keywords:
   - abrir caja
@@ -28,7 +30,7 @@ keywords:
 
 ## Antes de empezar
 
-*Caja* en *Más* es sólo para cajero, gerente, administrador y dueño.
+*Caja* en *Más* sale a quien su puesto le da «Usar «Caja» y «Cierre del día» en el punto de venta» (de fábrica: cajero, gerente, administrador y dueño).
 
 ## Pasos
 

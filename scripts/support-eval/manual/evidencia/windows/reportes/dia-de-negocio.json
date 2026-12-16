@@ -1,8 +1,8 @@
 {
   "pagina": "windows/reportes/dia-de-negocio",
   "sourceRepo": "avoqado-android",
-  "sourceRef": "19f8accb6d6c00a89ef833c85fd6f364cc8df725",
-  "version": "2.25.69",
+  "sourceRef": "88ce27e99d5f0cf424487753b5ac3b4572f8590a",
+  "version": "rama feat/permisos-4c-secciones en 88ce27e9 (sale en 2.25.81 o después)",
   "pasos": [
     {
       "paso": 1,
@@ -13,7 +13,7 @@
     {
       "paso": 1,
       "archivo": "app/src/main/java/com/avoqado/pos/settings/MoreMenuScreen.kt",
-      "linea": 749,
+      "linea": 770,
       "cita": "label = \"Informes\","
     },
     {
@@ -43,7 +43,7 @@
     {
       "paso": 2,
       "archivo": "app/src/main/java/com/avoqado/pos/reports/presentation/ReportsViewModel.kt",
-      "linea": 298,
+      "linea": 308,
       "cita": "val primerDia = primerDiaDelPeriodo(period, DiaDeNegocio.de(ahora), WeekFields.of(Locale.getDefault()).firstDayOfWeek)"
     },
     {
@@ -55,31 +55,31 @@
     {
       "paso": 3,
       "archivo": "app/src/main/java/com/avoqado/pos/reports/presentation/ReportsViewModel.kt",
-      "linea": 332,
+      "linea": 349,
       "cita": "return DiaDeNegocio.inicio(fecha(desdeMillis), zona) to DiaDeNegocio.fin(fecha(hastaMillis), zona)"
     },
     {
       "paso": 3,
       "archivo": "app/src/main/java/com/avoqado/pos/reports/data/ReportsRepository.kt",
-      "linea": 133,
+      "linea": 134,
       "cita": "private val DIA_DE_NEGOCIO = \"&diaDeNegocio=1\""
     },
     {
       "paso": 4,
       "archivo": "app/src/main/java/com/avoqado/pos/settings/MoreMenuScreen.kt",
-      "linea": 740,
+      "linea": 761,
       "cita": "label = \"Cierre del día\","
     },
     {
       "paso": 4,
       "archivo": "app/src/main/java/com/avoqado/pos/cashdrawer/presentation/EndOfDayScreen.kt",
-      "linea": 369,
+      "linea": 486,
       "cita": "return if (esDiaDeNegocio) \"$fecha · de 4:00 a. m. a 4:00 a. m.\" else fecha"
     },
     {
       "paso": 4,
       "archivo": "app/src/main/java/com/avoqado/pos/cashdrawer/data/CashDrawerRepository.kt",
-      "linea": 1180,
+      "linea": 1422,
       "cita": "private val CIERRE_POR_DIA_DE_NEGOCIO = \"?diaDeNegocio=1\""
     },
     {
@@ -111,7 +111,7 @@
     {
       "afirmacion": "Texto «No se pudo cargar el cierre del día»",
       "archivo": "app/src/main/java/com/avoqado/pos/cashdrawer/presentation/EndOfDayScreen.kt",
-      "linea": 157
+      "linea": 183
     },
     {
       "afirmacion": "La venta en efectivo sin red dice «Se sincronizará cuando haya conexión»",
@@ -123,17 +123,17 @@
     {
       "ruta": "«Informes» sale en Más con canAccessReports (permiso reports:read)",
       "archivo": "app/src/main/java/com/avoqado/pos/core/domain/RoleManager.kt",
-      "linea": 246
+      "linea": 265
     },
     {
-      "ruta": "«Cierre del día» sale en Más con canManageCashDrawer = cajero, gerente, administrador, dueño (y superadmin)",
+      "ruta": "«Caja» y «Cierre del día» en Más: puedeOperarCajon = casilla cash-drawer:pos-section con ver y procesar pagos (sin lista guardada con secciones, por puesto: cajero, gerente, administrador, dueño)",
       "archivo": "app/src/main/java/com/avoqado/pos/core/domain/RoleManager.kt",
-      "linea": 381
+      "linea": 410
     },
     {
       "ruta": "La zona del negocio se toma al entrar",
       "archivo": "app/src/main/java/com/avoqado/pos/auth/data/AuthRepository.kt",
-      "linea": 148
+      "linea": 159
     }
   ],
   "aparato": {

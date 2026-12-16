@@ -1,8 +1,8 @@
 {
   "pagina": "android/recibos/imprimir-y-reimprimir-recibo",
   "sourceRepo": "avoqado-android",
-  "sourceRef": "02f825049b8973cc6c95530aac2b43c28f79cc31",
-  "version": "2.25.80 + rama fix/hzea7cb746-d2-ticket-de-un-pago (sin publicar)",
+  "sourceRef": "d126be170ecc03da5ed13994eeafd7126d97f33b",
+  "version": "develop en d126be170 (sale en 2.25.81 o después)",
   "pasos": [
     {
       "paso": 1,
@@ -49,7 +49,7 @@
     {
       "paso": 4,
       "archivo": "app/src/main/java/com/avoqado/pos/settings/MoreMenuScreen.kt",
-      "linea": 647,
+      "linea": 658,
       "cita": "label = \"Cuentas\","
     },
     {
@@ -120,11 +120,6 @@
       "linea": 48
     },
     {
-      "ruta": "Problema: *Ventas* sólo para cajero, gerente, administrador y dueño (por puesto, no por permiso)",
-      "archivo": "app/src/main/java/com/avoqado/pos/core/domain/RoleManager.kt",
-      "linea": 137
-    },
-    {
       "ruta": "Problema: Imprimir ticket sólo en un pedido que ya no debe y con payments:read",
       "archivo": "app/src/main/java/com/avoqado/pos/orders/presentation/OrdersViewModel.kt",
       "linea": 479
@@ -153,6 +148,11 @@
       "ruta": "El ticket dice el nombre de cada descuento, premio o cortesía; si no suman exacto, «Descuento»",
       "archivo": "app/src/main/java/com/avoqado/pos/printing/receiptlayout/ReceiptLayoutInterpreter.kt",
       "linea": 206
+    },
+    {
+      "ruta": "«Ventas»: canAccessTransactions = casilla payments:pos-section con ver pagos (sin lista guardada con secciones, por puesto: cajero, gerente, administrador, dueño)",
+      "archivo": "app/src/main/java/com/avoqado/pos/core/domain/RoleManager.kt",
+      "linea": 114
     },
     {
       "ruta": "Problema: una cuenta de un solo pago trae sus productos; sin respuesta del servidor dice «Saldo pendiente»",

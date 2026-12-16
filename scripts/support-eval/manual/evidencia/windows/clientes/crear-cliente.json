@@ -1,8 +1,8 @@
 {
   "pagina": "windows/clientes/crear-cliente",
   "sourceRepo": "avoqado-android",
-  "sourceRef": "b451f93b277ca2080f1f9d4a706311782851974b",
-  "version": "2.25.80 + rama fix/hz95925cb6-d3-alta-y-sellos-sin-respuesta (sin publicar)",
+  "sourceRef": "7fd2597f4b6eaaa178d2e5c1d3c4fad5d8bd41b8",
+  "version": "rama feat/permisos-4c-secciones en 7fd2597f, al día con develop (sale en 2.25.81 o después)",
   "pasos": [
     {
       "paso": 1,
@@ -13,13 +13,13 @@
     {
       "paso": 1,
       "archivo": "app/src/main/java/com/avoqado/pos/settings/MoreMenuScreen.kt",
-      "linea": 676,
+      "linea": 687,
       "cita": "label = \"Clientes\","
     },
     {
       "paso": 1,
       "archivo": "app/src/main/java/com/avoqado/pos/settings/MoreMenuScreen.kt",
-      "linea": 677,
+      "linea": 688,
       "cita": "onClick = { showCustomers = true },"
     },
     {
@@ -121,19 +121,14 @@
   ],
   "rutas": [
     {
-      "ruta": "Antes: «Crear cliente» sólo con rol gerente, administrador, dueño o superadmin (canManageCustomers)",
-      "archivo": "app/src/main/java/com/avoqado/pos/core/domain/RoleManager.kt",
-      "linea": 200
-    },
-    {
       "ruta": "Antes: «Clientes» se puede esconder en «Personalizar menú» de esta computadora",
       "archivo": "app/src/main/java/com/avoqado/pos/settings/MoreMenuScreen.kt",
-      "linea": 673
+      "linea": 684
     },
     {
       "ruta": "Antes: «Personalizar menú» es una página de Ajustes de este aparato",
       "archivo": "app/src/main/java/com/avoqado/pos/settings/ajustes/CatalogoDelPos.kt",
-      "linea": 212
+      "linea": 214
     },
     {
       "ruta": "Antes: lo que se esconde en «Personalizar menú» se guarda en las preferencias del equipo",
@@ -234,6 +229,11 @@
       "ruta": "Problema: «Ya existe un cliente con el teléfono…» lo contesta el SERVIDOR",
       "archivo": "avoqado-server/src/services/dashboard/customer.dashboard.service.ts",
       "linea": 409
+    },
+    {
+      "ruta": "«Crear cliente»: canManageCustomers = permiso customers:create (sin lista, por puesto: gerente para arriba)",
+      "archivo": "app/src/main/java/com/avoqado/pos/core/domain/RoleManager.kt",
+      "linea": 212
     }
   ],
   "aparato": {

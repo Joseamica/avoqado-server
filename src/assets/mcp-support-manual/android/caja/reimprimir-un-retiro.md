@@ -6,9 +6,11 @@ category: caja
 task: reimprimir-un-retiro
 requiredPermissions:
   - payments:read
+  - cash-drawer:pos-section
+  - payments:create
 money: true
 sourceRepo: avoqado-android
-sourceRef: b0243e9a0b15204991e59d5b6e55528a9628e128
+sourceRef: 88ce27e99d5f0cf424487753b5ac3b4572f8590a
 versionMin: 2.25.62
 deviceTested: 2026-11-27
 keywords:
@@ -24,8 +26,8 @@ keywords:
 
 ## Antes de empezar
 
-Hace falta la caja abierta y una impresora de tickets (o la impresora integrada del aparato). *Caja* en *Más* es sólo para
-cajero, gerente, administrador y dueño.
+Hace falta la caja abierta y una impresora de tickets (o la impresora integrada del aparato). *Caja* en *Más* sale a quien su puesto le da
+«Usar «Caja» y «Cierre del día» en el punto de venta» (de fábrica: cajero, gerente, administrador y dueño).
 
 ## Pasos
 

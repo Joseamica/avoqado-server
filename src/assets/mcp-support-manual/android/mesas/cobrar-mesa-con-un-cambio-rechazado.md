@@ -5,6 +5,7 @@ product: android
 category: mesas
 task: cobrar-mesa-con-un-cambio-rechazado
 requiredPermissions:
+  - payments:pos-section
   - tables:read
 featureCode: TABLE_SERVICE
 gateKind: FEATURE

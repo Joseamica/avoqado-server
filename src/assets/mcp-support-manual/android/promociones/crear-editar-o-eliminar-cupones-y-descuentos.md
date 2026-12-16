@@ -9,7 +9,7 @@ featureCode: PROMOTIONS
 gateKind: FEATURE
 versionMin: 2.17.1
 sourceRepo: avoqado-android
-sourceRef: 276b0b523210fe37c2e6826390cc6693dc5b0cb4
+sourceRef: 7fd2597f4b6eaaa178d2e5c1d3c4fad5d8bd41b8
 keywords:
   - crear cupón en la tablet
   - crear descuento en la tablet
@@ -27,7 +27,7 @@ keywords:
 
 ## Antes de empezar
 
-*Catálogo* (en versiones anteriores, *Artículos*) sale en *Más* para gerente, administrador o dueño (desde la 2.25.66, sólo si su puesto puede cambiar algo del catálogo). *Descuentos* y *Cupones* son de las promociones del plan Pro: sin él salen con su etiqueta de plan. Crear, cambiar y eliminar piden cada uno su permiso (de descuentos o de cupones); de fábrica los tiene el gerente para arriba. Un cupón es un código ligado a un descuento que ya existe.
+*Catálogo* (en versiones anteriores, *Artículos*) sale en *Más* a quien su puesto le deja cambiar algo del catálogo (de fábrica: gerente, administrador y dueño; antes de la 2.25.81, además tenía que ser uno de esos tres). *Descuentos* y *Cupones* son de las promociones del plan Pro: sin él salen con su etiqueta de plan. Crear, cambiar y eliminar piden cada uno su permiso (de descuentos o de cupones); de fábrica los tiene el gerente para arriba. Un cupón es un código ligado a un descuento que ya existe.
 
 ## Pasos
 

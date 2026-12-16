@@ -608,9 +608,15 @@ describe('qué da sello y la parte del premio', () => {
     neto,
   })
 
+  /** grantStamp hace dos lecturas crudas: la cadena del Cambio (aquí sin Cambios) y los renglones de la venta. */
+  const esCadena = (sql: any) => Array.isArray(sql) && sql.join('?').includes('cadena-del-cambio')
+  const renglonesDeLaVenta = (lineas: ReturnType<typeof renglon>[]) =>
+    prismaMock.$queryRaw.mockImplementation(((sql: any) => Promise.resolve(esCadena(sql) ? [] : lineas)) as never)
+
   beforeEach(() => {
     jest.clearAllMocks()
     prismaMock.$queryRaw.mockReset()
+    renglonesDeLaVenta([])
     prismaMock.stampEvent.findFirst.mockResolvedValue(null)
     prismaMock.loyaltyTransaction.findFirst.mockResolvedValue(null)
     prismaMock.stampEvent.count.mockResolvedValue(0)
@@ -642,7 +648,7 @@ describe('qué da sello y la parte del premio', () => {
 
   it('con regla de una categoría, una venta sólo de pan no sella', async () => {
     mockConfig({ ...REGLA_CAFE, maxStampsPerDay: 0 })
-    prismaMock.$queryRaw.mockResolvedValueOnce([renglon('pan', 'cat-pan', 'Pan')] as never)
+    renglonesDeLaVenta([renglon('pan', 'cat-pan', 'Pan')])
 
     const r = await grantStamp('v1', 'c1', 'o1')
 
@@ -654,7 +660,7 @@ describe('qué da sello y la parte del premio', () => {
   it('precedencia: «no califica» gana al tope del día (que ni se cuenta)', async () => {
     mockConfig({ ...REGLA_CAFE, maxStampsPerDay: 1 })
     prismaMock.stampEvent.count.mockResolvedValue(1)
-    prismaMock.$queryRaw.mockResolvedValueOnce([renglon('pan', 'cat-pan', 'Pan')] as never)
+    renglonesDeLaVenta([renglon('pan', 'cat-pan', 'Pan')])
 
     expect(await grantStamp('v1', 'c1', 'o1')).toEqual({ granted: false, reason: 'NOT_QUALIFYING' })
     expect(prismaMock.stampEvent.count).not.toHaveBeenCalled()
@@ -662,7 +668,7 @@ describe('qué da sello y la parte del premio', () => {
 
   it('con regla y un café en la venta: sella UNA vez', async () => {
     mockConfig({ ...REGLA_CAFE, maxStampsPerDay: 0 })
-    prismaMock.$queryRaw.mockResolvedValueOnce([renglon('americano', 'cat-cafe', 'Café'), renglon('latte', 'cat-cafe', 'Café')] as never)
+    renglonesDeLaVenta([renglon('americano', 'cat-cafe', 'Café'), renglon('latte', 'cat-cafe', 'Café')])
 
     expect(await grantStamp('v1', 'c1', 'o1')).toMatchObject({ granted: true, stampsAdded: 1 })
     expect(prismaMock.stampEvent.create).toHaveBeenCalledTimes(1)

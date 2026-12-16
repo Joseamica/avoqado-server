@@ -45,7 +45,7 @@ export const listPurchaseOrders = async (req: Request, res: Response, next: Next
  * - NUEVO: `{ operationId, supplierId, orderDate, items: [{ productId | rawMaterialId, quantity, unitCost (pesos), unit, ivaCompra }] }`.
  * - VIEJO (ANDROID 2.22, iOS 1.13 y anteriores): `{ supplierName, items: [{ productId | rawMaterialId, orderedQuantity | quantity,
  *   unitCost (pesos) | unitPrice (centavos)?, unit? }], notes?, expectedDeliveryDate | expectedDate }`. Sin costo, el servidor pone el
- *   sugerido; sin unidad, la del artículo.
+ *   sugerido; sin unidad, sólo acepta artículos que se llevan por pieza.
  * Los dos guardan con el alta del panel, en borrador y sin correo al proveedor.
  */
 export const createPurchaseOrder = async (req: Request, res: Response, next: NextFunction) => {

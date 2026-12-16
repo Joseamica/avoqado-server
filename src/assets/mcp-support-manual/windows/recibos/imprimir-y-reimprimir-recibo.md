@@ -7,7 +7,7 @@ task: imprimir-y-reimprimir-recibo
 requiredPermissions: []
 versionMin: 2.25.32
 sourceRepo: avoqado-android
-sourceRef: 02f825049b8973cc6c95530aac2b43c28f79cc31
+sourceRef: d126be170ecc03da5ed13994eeafd7126d97f33b
 keywords:
   - imprimir recibo
   - reimprimir ticket
@@ -32,7 +32,7 @@ keywords:
 ## Pasos
 
 1. Al terminar un cobro, toca *Imprimir ticket* (en versiones anteriores, *Imprimir recibo*).
-2. Para una venta anterior, en *Ventas* toca la venta.
+2. Para una venta anterior, si tu puesto tiene «Ventas», en *Ventas* toca la venta (si no, desde *Cuentas*, paso 4).
 3. Toca el botón de tres puntos (*Más opciones*) y luego *Imprimir*.
 4. Desde la 2.25.68 también puedes, en *Más*, tocar *Cuentas*, abrir la cuenta ya cobrada y tocar *Imprimir ticket*.
 5. Si se pagó en partes, desde la 2.25.81 toca *Imprimir ticket de la venta*: sale uno solo con los productos y todas las formas de pago.
@@ -42,8 +42,8 @@ keywords:
 
 - Si *Imprimir ticket* dice *Sin impresora · Configurar*, esta computadora no tiene impresora de tickets: tócalo y luego *Configurar impresora*.
 - Si sale «La impresora no tiene papel», pon papel y vuelve a imprimir.
-- *Ventas* les sale a cajero, gerente, administrador y dueño, y abrir una venta pide el permiso de ver pagos: si no la ves o no abre, pide que reimprima el ticket alguien que sí pueda.
-- En *Cuentas*, *Imprimir ticket* no sale si la cuenta todavía debe algo ni a quien no tiene el permiso de ver pagos: reimprímelo desde *Ventas* o que lo haga alguien con ese permiso.
+- *Ventas* sale a quien su puesto le da «Entrar a «Ventas» en el punto de venta» y el permiso de ver pagos (de fábrica: cajero, gerente, administrador y dueño): si no la ves o no abre, pide que reimprima el ticket alguien que sí pueda.
+- En *Cuentas*, *Imprimir ticket* no sale si la cuenta todavía debe algo ni a quien no tiene el permiso de ver pagos: reimprímelo desde *Ventas* si tu puesto tiene «Ventas», o que lo haga alguien con ese permiso.
 - *Imprimir ticket* trae el ticket del servidor: si sale «Sin conexión: el ticket se trae del servidor. Inténtalo cuando vuelva la red.», vuelve a tocarlo cuando regrese el internet.
 - Si sale «Este cobro ya es de otra cuenta. Cierra y vuelve a abrir la cuenta.», ese cobro se pasó a otra cuenta: cierra la cuenta, ábrela otra vez y vuelve a tocar.
 - Si una cuenta de *Cuentas* o una venta pagada en partes se cobró sin internet o con internet muy lento, su ticket dice «Saldo pendiente» en vez de los productos: cuando regrese el internet, imprímelo otra vez desde *Cuentas* (pasos 4 y 5).

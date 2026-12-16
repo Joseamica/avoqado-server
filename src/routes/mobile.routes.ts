@@ -107,6 +107,7 @@ import { cashPaymentByKeyParamsSchema } from '../schemas/mobile/paymentByKey.mob
 import { transactionCustomerSchema } from '../schemas/mobile/transactionCustomer.mobile.schema'
 import { manualOrderDiscountSchema } from '../schemas/mobile/manualOrderDiscount.mobile.schema'
 import { voidOrderItemSchema } from '../schemas/mobile/voidOrderItem.mobile.schema'
+import { comandaCanceladaSchema } from '../schemas/mobile/comandaCancelada.mobile.schema'
 import { handoffSchema, confirmExternalSettlementSchema, notChargedSchema } from '../schemas/mobile/areaTicketExternal.schema'
 import { areaRoleSchema } from '../schemas/mobile/areaTicketRole.schema'
 import { areaComandaSchema } from '../schemas/mobile/areaComanda.schema'
@@ -968,6 +969,19 @@ router.post(
   authenticateTokenMiddleware,
   checkPermission('orders:read'),
   orderMobileController.releaseOrderKey,
+)
+
+/**
+ * POST /api/v1/mobile/venues/:venueId/comandas/canceladas
+ * hz:ffa5d034:D6: antes de imprimir una comanda que se quedó pendiente, la caja pregunta cuáles de sus renglones ya se cancelaron.
+ * Sólo lee (POST por el tamaño de la lista). Body: { llaves }. `orders:read`, como leer la cuenta.
+ */
+router.post(
+  '/venues/:venueId/comandas/canceladas',
+  authenticateTokenMiddleware,
+  validateRequest(comandaCanceladaSchema),
+  checkPermission('orders:read'),
+  orderMobileController.comandasCanceladas,
 )
 
 /**
