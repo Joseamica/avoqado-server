@@ -252,14 +252,17 @@ export function listaDeLaTpv(role: StaffRole, fila: FilaDeRol | null | undefined
 const NOMBRE_VIEJO_DE_LA_TERMINAL: Readonly<Record<string, string>> = { 'tpv-orders:comp': 'orders:comp' }
 
 /**
- * Al GUARDAR (4d, Codex código r2): una pestaña del DASHBOARD de antes de 4d marca la cortesía con el nombre viejo. Se guarda con el de
- * la ruta, que es el que concede y el que el editor de hoy enseña marcado; el viejo vuelve a salir hacia las terminales por
- * [conNombresViejosDeLaTerminal].
+ * Al GUARDAR (4d, Codex código r2 y r3): una pestaña del DASHBOARD de antes de 4d MARCA la cortesía con el nombre viejo. El viejo no
+ * se guarda (ya no concede nada; vuelve a salir hacia las terminales por [conNombresViejosDeLaTerminal]) y, si quien guarda lo acaba
+ * de marcar (no venía en `guardada`), se guarda el de la ruta, el que concede. Si ya venía guardado, sólo se quita: el editor de hoy
+ * no lo enseña y lo devuelve tal cual, y convertirlo revivía la cortesía que el dueño acababa de apagar (r3 #1).
+ * Un DESMARCADO no pasa por aquí: desmarcar el viejo sólo quita el viejo, y la casilla que concede sigue como el dueño la ve (r3 #2).
  */
-export function conNombresNuevosAlGuardar(lista: string[]): string[] {
+export function conNombresNuevosAlGuardar(lista: string[], guardada: readonly string[] = []): string[] {
   const tiene = new Set(lista)
+  const yaEstaba = new Set(guardada)
   const viejos = Object.keys(NOMBRE_VIEJO_DE_LA_TERMINAL)
-  const nuevos = viejos.filter(v => tiene.has(v)).map(v => NOMBRE_VIEJO_DE_LA_TERMINAL[v])
+  const nuevos = viejos.filter(v => tiene.has(v) && !yaEstaba.has(v)).map(v => NOMBRE_VIEJO_DE_LA_TERMINAL[v])
   return [...lista.filter(p => !viejos.includes(p)), ...nuevos.filter(n => !tiene.has(n))]
 }
 

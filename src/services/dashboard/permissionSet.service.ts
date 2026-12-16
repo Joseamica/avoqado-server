@@ -111,12 +111,6 @@ const mismaLista = (a: readonly string[], b: readonly string[]) => {
 }
 
 export async function update(venueId: string, id: string, pedido: UpdatePermissionSetInput, callerRole?: StaffRole) {
-  // Igual que al crear: el nombre viejo de la cortesía se guarda con el que concede, también en la lista con que abrió el editor.
-  const data = {
-    ...pedido,
-    permissions: pedido.permissions && conNombresNuevosAlGuardar(pedido.permissions),
-    basePermissions: pedido.basePermissions && conNombresNuevosAlGuardar(pedido.basePermissions),
-  }
   // Verify it exists and belongs to the venue
   const existing = await prisma.permissionSet.findFirst({
     where: { id, venueId },
@@ -124,6 +118,14 @@ export async function update(venueId: string, id: string, pedido: UpdatePermissi
 
   if (!existing) {
     throw new NotFoundError('Conjunto de permisos no encontrado')
+  }
+
+  // Igual que al crear, contra lo guardado: el nombre viejo de la cortesía sólo da el que concede si se acaba de marcar (Codex
+  // 4d código r3 #1). La lista con que abrió el editor pasa igual, para que «sin tocar» siga comparando lo mismo.
+  const data = {
+    ...pedido,
+    permissions: pedido.permissions && conNombresNuevosAlGuardar(pedido.permissions, existing.permissions),
+    basePermissions: pedido.basePermissions && conNombresNuevosAlGuardar(pedido.basePermissions, existing.permissions),
   }
 
   // Quien guarda sin decir nada no cambia el historial del equipo: se queda como lo tenía el conjunto (ver la regla).

@@ -177,6 +177,30 @@ describe('PermissionSet Service', () => {
       expect(prismaMock.permissionSet.update.mock.calls[0][0].data.permissions).toEqual(['orders:create', 'orders:comp'])
     })
 
+    it('editar desde el panel de hoy: apagar «Cortesía» la apaga aunque el conjunto guardara también el nombre viejo, que no se ve (Codex 4d código r3 #1)', async () => {
+      const guardada = ['orders:create', 'tpv-orders:comp', 'orders:comp']
+      prismaMock.permissionSet.findFirst.mockResolvedValue(mockPermissionSet({ permissions: guardada }))
+      prismaMock.permissionSet.update.mockResolvedValue(mockPermissionSet())
+
+      await update('venue-1', 'ps-1', {
+        permissions: ['orders:create', 'tpv-orders:comp'],
+        basePermissions: guardada,
+        withoutTeamSalesHistory: true,
+      })
+
+      expect(prismaMock.permissionSet.update.mock.calls[0][0].data.permissions).toEqual(['orders:create'])
+    })
+
+    it('editar desde el panel de hoy sin tocar la lista: no escribe permisos aunque guardara el nombre viejo', async () => {
+      const guardada = ['orders:create', 'tpv-orders:comp', 'orders:comp']
+      prismaMock.permissionSet.findFirst.mockResolvedValue(mockPermissionSet({ permissions: guardada }))
+      prismaMock.permissionSet.update.mockResolvedValue(mockPermissionSet())
+
+      await update('venue-1', 'ps-1', { name: 'Otro', permissions: guardada, basePermissions: guardada, withoutTeamSalesHistory: true })
+
+      expect(prismaMock.permissionSet.update.mock.calls[0][0].data.permissions).toBeUndefined()
+    })
+
     it('regresión: una lista sin el nombre viejo se guarda tal cual', async () => {
       prismaMock.permissionSet.count.mockResolvedValue(0)
       prismaMock.permissionSet.create.mockResolvedValue(mockPermissionSet())

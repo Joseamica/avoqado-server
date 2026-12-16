@@ -337,7 +337,7 @@ export async function guardarCambiosDelPuesto(p: {
   const cambios: CambiosDeCasillas = {
     ...p.cambios,
     marcar: conNombresNuevosAlGuardar(p.cambios.marcar),
-    desmarcar: conNombresNuevosAlGuardar(p.cambios.desmarcar),
+    desmarcar: p.cambios.desmarcar,
   }
   // `efectivosDeFila` no lee listas exactas en SUPERADMIN: guardarla volvería exacta una fila que nadie lee.
   if (role === StaffRole.SUPERADMIN) {
