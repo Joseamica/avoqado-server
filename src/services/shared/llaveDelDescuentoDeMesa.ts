@@ -117,6 +117,20 @@ export async function anotarEnvioEnTx(
   })
 }
 
+/** hz:a029cb6b:D28: las filas de esta cuenta que nacieron del «Descuento manual» del POS: su «Nombre (opcional)» es para el cliente. */
+export async function filasNombradasEnElPos(
+  db: Pick<Prisma.TransactionClient, 'idempotencyRequest'>,
+  organizationId: string,
+  orderId: string,
+): Promise<string[]> {
+  const envios = await db.idempotencyRequest.findMany({
+    where: { organizationId, actorStaffId: ACTOR, endpoint: endpointDeLaLlave(orderId) },
+    select: { responseBody: true },
+    take: 50,
+  })
+  return envios.map(e => String((e.responseBody as { orderDiscountId?: string } | null)?.orderDiscountId ?? ''))
+}
+
 /**
  * D13-B (Codex de publicación r8 #1): la cortesía del catálogo SIN tope regala los platillos y no deja fila de descuento, así que el
  * «ya está» de la cola no tenía qué encontrar. Si el POST entró y se perdió la respuesta, el reenvío de `APPLY_DISCOUNT` salía
