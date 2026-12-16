@@ -319,7 +319,7 @@ export async function updatePaymentActivationProfile(
     const filasDeAlta = await fusionarV2SetupData(tx, organizationId, {}, secciones2)
     if (filasDeAlta === 0 && Object.keys(secciones2).length > 0) {
       throw new ConflictError(
-        'Esta organización no tiene registro de alta. Guarda la dirección y sube tus documentos: de ahí leemos tus datos fiscales y bancarios.',
+        'Este negocio no tiene registro de alta. Guarda la dirección y sube tus documentos: de ahí leemos tus datos fiscales y bancarios.',
         'ONBOARDING_RECORD_MISSING',
       )
     }
