@@ -1,8 +1,8 @@
 {
   "pagina": "android/reembolsos/hacer-cambio",
   "sourceRepo": "avoqado-android",
-  "sourceRef": "843c15ae06bf68dd0d9c755525a9971e701052b7",
-  "version": "2.25.42",
+  "sourceRef": "440dfac2453b074f3500b39765d36147b608401a",
+  "version": "2.25.80-dev",
   "pasos": [
     {
       "paso": 1,
@@ -13,37 +13,55 @@
     {
       "paso": 1,
       "archivo": "app/src/main/java/com/avoqado/pos/transactions/presentation/TransactionsScreen.kt",
-      "linea": 485,
+      "linea": 486,
       "cita": "onClick = { viewModel.selectTransaction(transaction.id) },"
     },
     {
       "paso": 1,
       "archivo": "app/src/main/java/com/avoqado/pos/transactions/presentation/TransactionDetailSheet.kt",
-      "linea": 384,
+      "linea": 392,
       "cita": "ActionButton(label = TextosCambio.CAMBIO, modifier = Modifier.weight(1f),"
     },
     {
       "paso": 1,
       "archivo": "app/src/main/java/com/avoqado/pos/transactions/presentation/exchange/TextosCambio.kt",
-      "linea": 21,
+      "linea": 23,
       "cita": "const val CAMBIO = \"Cambio\""
     },
     {
       "paso": 2,
       "archivo": "app/src/main/java/com/avoqado/pos/transactions/presentation/exchange/ExchangeTakenPicker.kt",
-      "linea": 74,
+      "linea": 105,
       "cita": "Column(Modifier.fillMaxWidth().clickable(enabled = enabled) { viewModel.addTaken(product) }"
+    },
+    {
+      "paso": 2,
+      "archivo": "app/src/main/java/com/avoqado/pos/transactions/presentation/exchange/TextosCambio.kt",
+      "linea": 80,
+      "cita": "const val BUSCAR = \"Buscar productos\""
+    },
+    {
+      "paso": 2,
+      "archivo": "app/src/main/java/com/avoqado/pos/transactions/presentation/exchange/ExchangeTakenPicker.kt",
+      "linea": 54,
+      "cita": "viewModel.codigosEscaneados.collect { if (!(recienLeidoEnElCampo() && query.endsWith(it.texto))) alDisparar(it) }"
+    },
+    {
+      "paso": 2,
+      "archivo": "app/src/main/java/com/avoqado/pos/transactions/presentation/exchange/ExchangeViewModel.kt",
+      "linea": 204,
+      "cita": "listOf(p.barcode, p.gtin).any { it.equals(query, ignoreCase = true) }"
     },
     {
       "paso": 3,
       "archivo": "app/src/main/java/com/avoqado/pos/transactions/presentation/exchange/ExchangeScreen.kt",
-      "linea": 180,
+      "linea": 203,
       "cita": "ExchangeReturnedList(state, viewModel)"
     },
     {
       "paso": 3,
       "archivo": "app/src/main/java/com/avoqado/pos/transactions/presentation/exchange/TextosCambio.kt",
-      "linea": 65,
+      "linea": 70,
       "cita": "const val REGRESA = \"REGRESA\""
     },
     {
@@ -55,7 +73,7 @@
     {
       "paso": 3,
       "archivo": "app/src/main/java/com/avoqado/pos/transactions/presentation/exchange/ExchangeViewModel.kt",
-      "linea": 158,
+      "linea": 162,
       "cita": "remaining else 1) else it"
     },
     {
@@ -67,19 +85,19 @@
     {
       "paso": 3,
       "archivo": "app/src/main/java/com/avoqado/pos/transactions/presentation/exchange/TextosCambio.kt",
-      "linea": 34,
+      "linea": 36,
       "cita": "const val AUMENTAR_CANTIDAD = \"Aumentar cantidad\""
     },
     {
       "paso": 3,
       "archivo": "app/src/main/java/com/avoqado/pos/transactions/presentation/exchange/TextosCambio.kt",
-      "linea": 68,
+      "linea": 73,
       "cita": "const val MOTIVO = \"Motivo\""
     },
     {
       "paso": 3,
       "archivo": "app/src/main/java/com/avoqado/pos/transactions/presentation/exchange/ExchangeScreen.kt",
-      "linea": 106,
+      "linea": 116,
       "cita": ".clickable { showCart = true }"
     },
     {
@@ -91,7 +109,7 @@
     {
       "paso": 4,
       "archivo": "app/src/main/java/com/avoqado/pos/transactions/presentation/exchange/TextosCambio.kt",
-      "linea": 72,
+      "linea": 77,
       "cita": "const val VUELVE_AL_INVENTARIO = \"Vuelve al inventario\""
     },
     {
@@ -103,25 +121,25 @@
     {
       "paso": 4,
       "archivo": "app/src/main/java/com/avoqado/pos/transactions/presentation/exchange/ExchangeViewModel.kt",
-      "linea": 170,
+      "linea": 174,
       "cita": "restock = if (reason == ExchangeReason.DEFECT) false else it.restock"
     },
     {
       "paso": 4,
       "archivo": "app/src/main/java/com/avoqado/pos/transactions/presentation/exchange/TextosCambio.kt",
-      "linea": 71,
+      "linea": 76,
       "cita": "const val DEFECTO = \"Defecto\""
     },
     {
       "paso": 4,
       "archivo": "app/src/main/java/com/avoqado/pos/transactions/presentation/exchange/TextosCambio.kt",
-      "linea": 67,
+      "linea": 72,
       "cita": "const val SE_LLEVA = \"SE LLEVA\""
     },
     {
       "paso": 4,
       "archivo": "app/src/main/java/com/avoqado/pos/transactions/presentation/exchange/ExchangeScreen.kt",
-      "linea": 192,
+      "linea": 215,
       "cita": "IconButton(onClick = { viewModel.removeTaken(index) }) {"
     },
     {
@@ -133,37 +151,37 @@
     {
       "paso": 5,
       "archivo": "app/src/main/java/com/avoqado/pos/transactions/presentation/exchange/TextosCambio.kt",
-      "linea": 81,
+      "linea": 86,
       "cita": "const val COBRAR = \"Cobrar {precio}\""
     },
     {
       "paso": 5,
       "archivo": "app/src/main/java/com/avoqado/pos/transactions/presentation/exchange/TextosCambio.kt",
-      "linea": 83,
-      "cita": "const val DEVOLVER = \"Devolver {precio}\""
+      "linea": 88,
+      "cita": "const val DEVOLVER = \"Reembolsar {precio}\""
     },
     {
       "paso": 5,
       "archivo": "app/src/main/java/com/avoqado/pos/transactions/presentation/exchange/TextosCambio.kt",
-      "linea": 79,
+      "linea": 84,
       "cita": "const val HACER_CAMBIO_PAREJO = \"Hacer cambio parejo\""
     },
     {
       "paso": 6,
       "archivo": "app/src/main/java/com/avoqado/pos/transactions/presentation/exchange/ExchangeScreen.kt",
-      "linea": 121,
+      "linea": 131,
       "cita": "else if (draft!!.settlement.kind == \"PAYOUT\") TextosCambio.ELIGE_DEVOLUCION else TextosCambio.ELIGE_METODO,"
     },
     {
       "paso": 6,
       "archivo": "app/src/main/java/com/avoqado/pos/transactions/presentation/exchange/TextosCambio.kt",
-      "linea": 84,
+      "linea": 89,
       "cita": "const val CAMBIO_HECHO = \"¡Cambio hecho!\""
     },
     {
       "paso": 6,
       "archivo": "app/src/main/java/com/avoqado/pos/transactions/presentation/exchange/ExchangeScreen.kt",
-      "linea": 88,
+      "linea": 98,
       "cita": "if (send.phase == ExchangeSendPhase.COMPLETED) PrimaryButton(TextosCambio.IMPRIMIR, payments::print, fullWidth = true)"
     }
   ],
@@ -171,7 +189,7 @@
     {
       "permiso": "payments:refund",
       "archivo": "app/src/main/java/com/avoqado/pos/core/domain/RoleManager.kt",
-      "linea": 227
+      "linea": 278
     },
     {
       "permiso": "payments:refund",
@@ -189,29 +207,29 @@
     {
       "afirmacion": "Sin conexión, la entrada a Cambio trae la razón SIN_CONEXION",
       "archivo": "app/src/main/java/com/avoqado/pos/transactions/presentation/exchange/ExchangeEntry.kt",
-      "linea": 15
+      "linea": 16
     },
     {
       "afirmacion": "Texto «El cambio necesita conexión»",
       "archivo": "app/src/main/java/com/avoqado/pos/transactions/presentation/exchange/TextosCambio.kt",
-      "linea": 49
+      "linea": 51
     },
     {
       "afirmacion": "Con razón, el botón no se puede usar (available = enabled && blockedReason == null)",
       "archivo": "app/src/main/java/com/avoqado/pos/transactions/presentation/TransactionDetailSheet.kt",
-      "linea": 605
+      "linea": 613
     }
   ],
   "rutas": [
     {
       "ruta": "Problema: «Transferencia» es una de las formas de devolver la diferencia",
       "archivo": "app/src/main/java/com/avoqado/pos/transactions/presentation/exchange/ExchangeSettlement.kt",
-      "linea": 71
+      "linea": 90
     },
     {
       "ruta": "Problema: texto «Transferencia»",
       "archivo": "app/src/main/java/com/avoqado/pos/transactions/presentation/exchange/TextosCambio.kt",
-      "linea": 87
+      "linea": 92
     },
     {
       "ruta": "Problema: con «COMPLETED» del servidor la app da el cambio por hecho (la transferencia no la hace nadie más)",
@@ -221,32 +239,32 @@
     {
       "ruta": "Problema: efectivo de otro medio sin payments:refund-to-cash",
       "archivo": "app/src/main/java/com/avoqado/pos/transactions/presentation/exchange/ExchangeSettlement.kt",
-      "linea": 28
+      "linea": 47
     },
     {
       "ruta": "Problema: con el código de encargado apagado, «Efectivo» apagado con su razón",
       "archivo": "app/src/main/java/com/avoqado/pos/transactions/presentation/exchange/ExchangeSettlement.kt",
-      "linea": 31
+      "linea": 50
     },
     {
       "ruta": "Problema: texto de la razón",
       "archivo": "app/src/main/java/com/avoqado/pos/transactions/presentation/exchange/TextosCambio.kt",
-      "linea": 11
+      "linea": 13
     },
     {
       "ruta": "Problema: con el código de encargado prendido, el aviso del código",
       "archivo": "app/src/main/java/com/avoqado/pos/transactions/presentation/exchange/ExchangeScreen.kt",
-      "linea": 128
+      "linea": 140
     },
     {
       "ruta": "Problema: texto del aviso del código",
       "archivo": "app/src/main/java/com/avoqado/pos/transactions/presentation/exchange/TextosCambio.kt",
-      "linea": 10
+      "linea": 12
     },
     {
       "ruta": "Problema: una opción con razón no se puede tocar",
       "archivo": "app/src/main/java/com/avoqado/pos/transactions/presentation/exchange/ExchangeScreen.kt",
-      "linea": 129
+      "linea": 142
     },
     {
       "ruta": "Antes: Cambio sólo con exchangesEnabled y permiso de reembolso (o código de encargado)",
@@ -257,29 +275,32 @@
       "ruta": "Antes: sin permiso ni código de encargado no sale",
       "archivo": "app/src/main/java/com/avoqado/pos/transactions/presentation/exchange/ExchangeEntry.kt",
       "linea": 13
+    },
+    {
+      "ruta": "Problema: texto «No hay productos para esta búsqueda»",
+      "archivo": "app/src/main/java/com/avoqado/pos/transactions/presentation/exchange/TextosCambio.kt",
+      "linea": 45
     }
   ],
   "aparato": {
     "estado": "PROBADO",
-    "aparato": "Sunmi D3 del laboratorio del Alien (serial D40625BRJ0469)",
-    "version": "2.25.42-dev (70), copia de QA com.avoqado.pos.soportewa compilada en v2.25.42 (843c15ae), contra el SERVIDOR local del 3000 (develop 94cc3d0e8)",
-    "apkSha256": "c109312a1a4e02448e2c7ab10a8a2c7a5b57920868f2190b3b969a6ed19e5d34",
-    "fecha": "2026-11-18",
+    "aparato": "Sunmi D3 (serial D40625BRJ0469) y tablet SAMSUNG (SM-X133) del laboratorio del Alien, con la pistola USB del founder y con una imitada (uinput)",
+    "version": "2.25.80-dev, copia de QA com.avoqado.pos.algoqa de la rama fix/f28a005c-escaner-sin-camara (440dfac24), contra el SERVIDOR local del 3000",
+    "apkSha256": "7763b053eac796bc5843d8d56008681630794ac1a27ee5210b6af41dced3f275",
+    "fecha": "2026-12-15",
     "fotos": [
-      "docs/audit/2026-11-11-soporte-whatsapp-ampliar/jornada-aparatos/android/reembolsos/hacer-cambio/1-venta-cambio.png",
-      "docs/audit/2026-11-11-soporte-whatsapp-ampliar/jornada-aparatos/android/reembolsos/hacer-cambio/2-lista-de-productos.png",
-      "docs/audit/2026-11-11-soporte-whatsapp-ampliar/jornada-aparatos/android/reembolsos/hacer-cambio/3-regresa-motivo-se-lleva.png",
-      "docs/audit/2026-11-11-soporte-whatsapp-ampliar/jornada-aparatos/android/reembolsos/hacer-cambio/4-como-se-paga.png",
-      "docs/audit/2026-11-11-soporte-whatsapp-ampliar/jornada-aparatos/android/reembolsos/hacer-cambio/5-cambio-hecho.png"
+      "docs/audit/2026-12-15-escaner-sin-camara-y-pistola/aparato/d3-06-cambio-cerrado-agua.png",
+      "docs/audit/2026-12-15-escaner-sin-camara-y-pistola/aparato/d3-07-cambio-gtin.png",
+      "docs/audit/2026-12-15-escaner-sin-camara-y-pistola/aparato/d3-13-final-cursor.png",
+      "docs/audit/2026-12-15-escaner-sin-camara-y-pistola/aparato/samsung-08-cursor.png",
+      "docs/audit/2026-12-15-escaner-sin-camara-y-pistola/aparato/samsung-10-ventana.png",
+      "docs/audit/2026-12-15-escaner-sin-camara-y-pistola/aparato/samsung-12-hecho.png"
     ],
     "filasCreadas": [
-      "Order cmwmnxspq019rwaydzrjig5us — ORD-1795039108766, la venta nueva del cambio (Coca-Cola)",
-      "Payment cmwmnxsvt019wwayddesfflk7 — -$18.00 OTHER (REFUND) de la Order cmwmniif4016uwaydna7ueilt",
-      "Payment cmwmnxsyy01a0waydf07s9i6m — $18.00 OTHER (crédito del cambio)",
-      "Payment cmwmnxt1q01a6wayd6vhbg7db — $7.00 CASH (diferencia)",
-      "VenueSettings de Avoqado Full: exchangesEnabled null → true → false"
+      "Order ORD-0000000000145 a ORD-0000000000148 en Avoqado Full de la base local (ventas y cambios de prueba)",
+      "VenueSettings de Avoqado Full: exchangesEnabled false → true → false"
     ],
-    "nota": "*Cambio* no salía en la venta porque Avoqado Full tenía los cambios apagados (exchangesEnabled en null): se prendieron un rato por el panel (PUT settings) y se volvieron a apagar (queda en false). *Ventas* → venta de $45 → *Cambio* → buscar Coca-Cola y tocarla (*SE LLEVA* +$25 con su X) → en *REGRESA* marcar Agua (-$18.00, con *Aumentar cantidad*, *Vuelve al inventario* marcada) y *Motivo* «Gusto» → «La clienta paga $7.00» → *Cobrar $7.00* → «Elige cómo se paga la diferencia»: *Efectivo* → «¡Cambio hecho!» con *Imprimir*."
+    "nota": "*Ventas* → venta de $90 → *Cambio* → disparar la etiqueta con el recuadro cerrado: sale «Coca-Cola 600ml» en la lista (también por GTIN y con el cursor en *Buscar productos*) → tocarla → en *REGRESA* marcar la cerveza → *Motivo* «Gusto» → *Reembolsar $20.00* → «Elige cómo se devuelve la diferencia»: *Efectivo* → «¡Cambio hecho!» con *Imprimir*. Sin red la búsqueda sigue y abajo dice «El cambio necesita conexión»."
   },
   "codex": {
     "lote": 2,

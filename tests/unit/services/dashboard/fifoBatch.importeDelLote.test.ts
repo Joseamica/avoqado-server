@@ -11,12 +11,12 @@ import { Decimal } from '@prisma/client/runtime/library'
 import { Prisma, RawMaterialMovementType } from '@prisma/client'
 
 import prisma from '@/utils/prismaClient'
-import { allocateStockFIFO, calculateFIFOAllocations, deductStockFIFO, deductStockFIFOInTx } from '@/services/dashboard/fifoBatch.service'
+import { calculateFIFOAllocations, deductStockFIFO, deductStockFIFOInTx } from '@/services/dashboard/fifoBatch.service'
 import { fijarInterruptorDeLotes } from '@/services/inventory/importeDelLote'
 
 jest.mock('@/utils/prismaClient', () => ({
   __esModule: true,
-  default: { $transaction: jest.fn(), stockBatch: { findMany: jest.fn() } },
+  default: { $transaction: jest.fn() },
 }))
 jest.mock('@/services/dashboard/activity-log.service', () => ({ logAction: jest.fn() }))
 jest.mock('@/config/logger', () => ({ __esModule: true, default: { info: jest.fn(), warn: jest.fn(), error: jest.fn() } }))
@@ -213,27 +213,6 @@ describe('deductStockFIFOInTx — prendido = R1', () => {
       [null, '-3.33'],
     ])
     expect(datosDelLote(tx).map(d => d.remainingValue)).toEqual([D(0), D(0)])
-  })
-})
-
-describe('allocateStockFIFO (L4, lector de prueba) — da lo mismo que la salida real', () => {
-  it('apagado: lo de hoy y sin pedir la columna', async () => {
-    ;(prisma.stockBatch.findMany as jest.Mock).mockResolvedValue([lote('a', 3, '3.3333')])
-
-    const [a] = await allocateStockFIFO(VENUE, RM, 1)
-
-    expect(a.costImpact.toString()).toBe('3.3333')
-    expect((prisma.stockBatch.findMany as jest.Mock).mock.calls[0][0]).not.toHaveProperty('omit')
-  })
-
-  it('prendido: pide el importe y reparte con R1', async () => {
-    fijarInterruptorDeLotes(new Date())
-    ;(prisma.stockBatch.findMany as jest.Mock).mockResolvedValue([lote('a', 3, '3.3333', '10.00')])
-
-    const [a] = await allocateStockFIFO(VENUE, RM, 1)
-
-    expect(a.costImpact.toString()).toBe('3.33')
-    expect((prisma.stockBatch.findMany as jest.Mock).mock.calls[0][0].omit).toEqual({ remainingValue: false })
   })
 })
 

@@ -11,8 +11,9 @@
  *        la pieza es el movimiento de la reserva (`inventoryMovementId`) y los insumos son todas las salidas FIFO que llevan la
  *        reserva en `reference` (una por lote). La cuenta de un vale por área cierra con un vale de inventario SIN líneas, así que
  *        sin esto todo lo de los vales salía «estimado» (Codex D19 #2).
- *      Es real sólo si TODOS sus movimientos traen costo mayor que 0. Un movimiento sin costo o en $0 es un insumo o producto al
- *      que nadie le puso costo: el renglón cae al estimado y la pantalla lo dice.
+ *      Es real sólo si TODOS sus movimientos traen costo. Uno sin costo o en $0 es un insumo o producto al que nadie le puso costo:
+ *      el renglón cae al estimado y la pantalla lo dice. Salvo la salida de $0.00 de un lote que SÍ tiene costo: con los lotes en
+ *      centavos (hz:77bc0e80:D41, F1b) una pizca se lleva $0.00 y ése es su costo real.
  *   2. Estimado: sin costo real (no lleva inventario, la cuenta sigue abierta, lo vendido sin reserva en un vale por área quedó
  *      agrupado por cuenta, o un movimiento no trae costo), el costo de HOY de su receta o de su producto × la cantidad (o × los
  *      kilos si se vende por peso). Sólo de un producto de la MISMA sucursal (una cotización convertida puede traer el producto de
@@ -41,6 +42,10 @@
 const REAL = 'crv'
 /** Alias de la receta del producto, para el estimado. */
 const RECETA = 'rcp'
+/** ¿El movimiento trae su costo? La pieza, si no es $0; el insumo también si su $0.00 salió de un lote con costo por unidad. */
+const CON_COSTO_LA_PIEZA = `im.quantity * im."unitCost" <> 0`
+const CON_COSTO_EL_INSUMO = `(rm."costImpact" <> 0 OR (rm."costImpact" = 0 AND EXISTS (
+                SELECT 1 FROM "StockBatch" sb WHERE sb.id = rm."batchId" AND sb."costPerUnit" > 0)))`
 
 /**
  * Joins que agrega la consulta principal del reporte cuando se pide el costo. Usa `o` (Order), `oi` (OrderItem) y `p` (Product).
@@ -50,19 +55,19 @@ const RECETA = 'rcp'
 export function sqlJoinsDelCosto(): string {
   return `
     LEFT JOIN LATERAL (
-      SELECT COUNT(*) AS movimientos, COUNT(NULLIF(m.costo, 0)) AS con_costo, SUM(m.costo) AS suma,
+      SELECT COUNT(*) AS movimientos, COUNT(*) FILTER (WHERE m.con_costo) AS con_costo, SUM(m.costo) AS suma,
              COUNT(*) FILTER (WHERE m.de = 'P') AS del_producto, COUNT(*) FILTER (WHERE m.de = 'X') AS de_extras
         FROM (
-          SELECT mv.costo, mv.de
+          SELECT mv.costo, mv.de, mv.con_costo
             FROM "InventoryPosting" ip
             JOIN "InventoryPostingLine" pl ON pl."postingId" = ip.id
             CROSS JOIN LATERAL (
-              SELECT ABS(im.quantity) * im."unitCost" AS costo, ${sqlDeQuienEsLaPieza('inv')} AS de
+              SELECT ABS(im.quantity) * im."unitCost" AS costo, ${sqlDeQuienEsLaPieza('inv')} AS de, ${CON_COSTO_LA_PIEZA} AS con_costo
                 FROM "InventoryMovement" im
                 JOIN "Inventory" inv ON inv.id = im."inventoryId"
                WHERE im."postingLineId" = pl.id AND im.type = 'SALE'
               UNION ALL
-              SELECT -rm."costImpact", ${sqlDeQuienEsElInsumo('rm', 'ip')}
+              SELECT -rm."costImpact", ${sqlDeQuienEsElInsumo('rm', 'ip')}, ${CON_COSTO_EL_INSUMO}
                 FROM "RawMaterialMovement" rm
                WHERE rm."postingLineId" = pl.id AND rm.type = 'USAGE'
             ) mv
@@ -71,7 +76,7 @@ export function sqlJoinsDelCosto(): string {
              AND ip."effectKind" = 'SALE'
              AND pl."orderItemId" = oi.id
           UNION ALL
-          SELECT ABS(im.quantity) * im."unitCost", ${sqlDeQuienEsLaPieza('inv')}
+          SELECT ABS(im.quantity) * im."unitCost", ${sqlDeQuienEsLaPieza('inv')}, ${CON_COSTO_LA_PIEZA}
             FROM "AreaTicketInventoryReservation" r
             JOIN "InventoryMovement" im ON im.id = r."inventoryMovementId" AND im.type = 'SALE'
             JOIN "Inventory" inv ON inv.id = im."inventoryId"
@@ -80,7 +85,7 @@ export function sqlJoinsDelCosto(): string {
              AND r.status = 'CONSUMED'
              AND r."inventoryKind" = 'QUANTITY_INVENTORY'
           UNION ALL
-          SELECT -rm."costImpact", NULL::text
+          SELECT -rm."costImpact", NULL::text, ${CON_COSTO_EL_INSUMO}
             FROM "AreaTicketInventoryReservation" r
             JOIN "RawMaterialMovement" rm
               ON rm."rawMaterialId" = r."inventoryId" AND rm.reference = r.id AND rm.type = 'USAGE' AND rm."venueId" = r."venueId"
@@ -117,7 +122,7 @@ function sqlDeQuienEsElInsumo(movimiento: string, vale: string): string {
     END)`
 }
 
-/** Costo REAL del renglón: la suma de sus movimientos si TODOS traen costo mayor que 0; `NULL` si no hay o si falta alguno. */
+/** Costo REAL del renglón: la suma de sus movimientos si TODOS traen costo; `NULL` si no hay o si falta alguno. */
 function sqlCostoReal(): string {
   return `(CASE WHEN ${REAL}.movimientos > 0 AND ${REAL}.con_costo = ${REAL}.movimientos THEN ${REAL}.suma END)`
 }

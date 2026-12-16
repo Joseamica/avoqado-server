@@ -1,6 +1,7 @@
 import { Prisma, Unit } from '@prisma/client'
 import { Decimal } from '@prisma/client/runtime/library'
 import { areUnitsCompatible } from '../../utils/unitConversion'
+import { fitsInventory } from '../../utils/productPresentations'
 import { invoicePurchaseUnit } from './invoicePurchaseUnit'
 import { BadRequestError, ConflictError, NotFoundError } from '../../errors/AppError'
 import logger from '../../config/logger'
@@ -404,9 +405,25 @@ export async function registerSupplierInvoice(params: RegisterSupplierInvoicePar
       )
     : new Map<string, KnownSupplierCode>()
 
+  // Lo aprendido guarda el nombre de la presentación: si la renombraron o la borraron, o con esta cantidad no cabe en el inventario, el
+  // renglón queda por identificar desde ahora y no falla hasta «Revisar» (hz:2f62da98:D1 y D2).
+  const conPresentacion = [...knownMaterials.values()].filter(k => k.rawMaterialId && k.presentationName)
+  const presentaciones = conPresentacion.length
+    ? await prisma.rawMaterialPresentation.findMany({
+        where: { venueId, OR: conPresentacion.map(k => ({ rawMaterialId: k.rawMaterialId!, name: k.presentationName! })) },
+        take: conPresentacion.length,
+      })
+    : []
+  const sirve = (known: KnownSupplierCode, cantidad: number) => {
+    const p = presentaciones.find(x => x.rawMaterialId === known.rawMaterialId && x.name === known.presentationName)
+    return !!p && fitsInventory(cantidad, p.factorToBase)
+  }
+
   let unidentifiedLines = 0
   const lines = conceptos.map(concepto => {
-    const known = concepto.supplierItemCode ? knownMaterials.get(concepto.supplierItemCode) : null
+    const aprendido = concepto.supplierItemCode ? knownMaterials.get(concepto.supplierItemCode) : null
+    const usaPresentacion = !!aprendido?.presentationName && aprendido.claveUnidad === concepto.claveUnidad
+    const known = aprendido && usaPresentacion && !sirve(aprendido, concepto.cantidad) ? null : aprendido
     if (!known) unidentifiedLines += 1
     return {
       purchaseOrderItemId: null,
@@ -506,6 +523,7 @@ export async function identifyInvoiceLine(params: IdentifyInvoiceLineParams) {
         supplierItemCode: true,
         descripcion: true,
         claveUnidad: true,
+        cantidad: true,
         purchaseUnit: true,
         presentationName: true,
         invoice: { select: { id: true, supplierId: true, inventoryPreparedAt: true, inventoryReceivedAt: true } },
@@ -525,6 +543,10 @@ export async function identifyInvoiceLine(params: IdentifyInvoiceLineParams) {
       const presentation = await tx.rawMaterialPresentation.findFirst({ where: { venueId, rawMaterialId, name: presentationName } })
       if (!presentation || new Decimal(presentation.factorToBase).lte(0))
         throw new BadRequestError('La presentación no existe o tiene un factor inválido. Configúrala en el insumo.')
+      if (!fitsInventory(line.cantidad, presentation.factorToBase))
+        throw new BadRequestError(
+          `Con la presentación "${presentationName}", la cantidad de esta factura da más de 3 decimales. Elige otra o ajusta su equivalencia en el insumo.`,
+        )
       purchaseUnit = target.unit
     } else if (purchaseUnit && invoicePurchaseUnit(line.claveUnidad) && purchaseUnit !== invoicePurchaseUnit(line.claveUnidad)) {
       throw new BadRequestError('La unidad de compra no coincide con el XML. Usa una presentación explícita para otra equivalencia.')

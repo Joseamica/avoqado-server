@@ -14,6 +14,7 @@ import { settleBasicSeats, settleSeatsAfterHybridDelivery, unsettledCheckoutSeat
 import { isBasicPlanDefinition } from './basicPlanAccess'
 import { finDelSegundoDeLaFrontera } from './hybridPlanCatchUp'
 import { detectarPagadaAparteDespues } from '@/services/billing/pagadaAparteQueElPlanDa'
+import { PLANES_LIBRES_LISTOS } from '@/services/billing/planesLibresListos'
 
 const idOf = (value: string | { id: string } | null | undefined) => (typeof value === 'string' ? value : value?.id)
 const mismatch = () =>
@@ -234,6 +235,10 @@ async function reconcileInvoice(venueId: string, purchaseId: string, invoiceId: 
     const current = await tx.hybridPurchase.findUniqueOrThrow({ where: { id: purchaseId, venueId } })
     if (['CANCELLED', 'EXPIRED'].includes(current.status)) throw mismatch()
     const before = await tx.hybridPaymentPeriod.findUnique({ where: { stripeInvoiceId: invoiceId } })
+    // Planes libres B1: el último veredicto del periodo, en la misma escritura y transacción que revoca o restaura sus
+    // concesiones (aunque tenga cero). Inválido = sellado con la PRIMERA fecha; válido otra vez (disputa ganada) = null.
+    // Es lo único que el lector de la cobertura mira.
+    const revertido = { revertidoAt: invalid ? (before?.revertidoAt ?? new Date()) : null }
     const period = await tx.hybridPaymentPeriod.upsert({
       where: { stripeInvoiceId: invoiceId },
       create: {
@@ -246,8 +251,9 @@ async function reconcileInvoice(venueId: string, purchaseId: string, invoiceId: 
         refundedAmount: funding.refunded,
         disputed,
         composition: composition as Prisma.InputJsonValue,
+        ...revertido,
       },
-      update: { fundedAmount: funding.funded, refundedAmount: funding.refunded, disputed },
+      update: { fundedAmount: funding.funded, refundedAmount: funding.refunded, disputed, ...revertido },
     })
     if (invalid) {
       const revoked = await tx.capabilityGrant.updateMany({
@@ -289,7 +295,9 @@ async function reconcileInvoice(venueId: string, purchaseId: string, invoiceId: 
       skipDuplicates: true,
     })
     const restored =
-      before && (before.disputed || before.fundedAmount.lt(expected))
+      // Un periodo sellado (revertidoAt) que vuelve a ser válido también restaura: «válido» y «restaurado» van juntos. Sólo con planes
+      // libres prendidos (Codex b1b r12 #4): apagado, como develop (anotado en docs/audit/2026-12-04-planes-libres/direccion-d8.md del workspace).
+      before && (before.disputed || before.fundedAmount.lt(expected) || (PLANES_LIBRES_LISTOS && before.revertidoAt))
         ? await tx.capabilityGrant.updateMany({
             where: {
               venueId,

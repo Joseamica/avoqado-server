@@ -9,7 +9,7 @@ requiredPermissions:
 featureCode: ONLINE_ORDERING
 gateKind: FEATURE
 sourceRepo: avoqado-web-dashboard
-sourceRef: 59822cd8fdb3836ad39245a3e7d67baa4e9115fe
+sourceRef: 5622b2792008559c4ce89fb9d78842dbc432a337
 keywords:
   - vender paquetes en la tienda en línea
   - mi paquete no sale en la tienda
@@ -73,4 +73,4 @@ Un paquete se paga siempre en la caja: la clienta pide en la tienda y paga en la
 - Si en la terminal el recuadro sale en gris, dice por qué: «Registra tu entrada», «Abre la caja primero» o «Sin conexión». Resuélvelo y se prende.
 - En el POS, «Pedidos en línea» pide el permiso «Ver pedidos»; su *Cobrar* pide «Procesar pagos» y «Actualizar pedidos».
 - «Compré un paquete y no me dio puntos ni sello»: así es. Lo que se paga por el paquete no da puntos ni sello; en ese pedido sólo cuenta lo demás que sí se pagó (un shake que salió gratis tampoco cuenta).
-- Para devolverle el dinero a la clienta, abre la venta en *Ventas* › *Historial de ventas* y toca *Devolver paquete* en el renglón del paquete; pide los permisos «Realizar reembolsos» y «Eliminar paquetes y reembolsar compras».
+- Para devolverle el dinero a la clienta, abre la venta en *Ventas* › *Historial de ventas* y toca *Devolver paquete* en el renglón del paquete; pide los permisos «Realizar reembolsos» y «Eliminar paquetes y reembolsar compras». Si no ves *Historial de ventas*, te falta el permiso «Ver pedidos»: pídeselo al dueño o a un administrador.

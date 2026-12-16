@@ -6,9 +6,10 @@ category: reembolsos
 task: retirar-paquete-devuelto-en-la-terminal
 requiredPermissions:
   - creditPacks:delete
+  - orders:read
 money: true
 sourceRepo: avoqado-web-dashboard
-sourceRef: 59822cd8fdb3836ad39245a3e7d67baa4e9115fe
+sourceRef: 5622b2792008559c4ce89fb9d78842dbc432a337
 keywords:
   - paquete sin respaldo
   - se devolvió el paquete en la terminal
@@ -30,7 +31,7 @@ Un paquete pagado con tarjeta de la terminal no se devuelve desde el panel: la t
 
 En cuanto la terminal devuelve dinero de un folio con paquete, o alguien lo anota en «Lo demás» de *Ya se devolvió por fuera*, ese folio puede quedar con el caso «Paquete sin respaldo · folio …»: «Salió dinero del paquete: la cuenta conserva $… y al paquete le quedan $…» (con dos o más paquetes, «… y a los paquetes les quedan $…», que es la suma). Debajo sale cada devolución que lo causó, sin su propina: «$… de la venta, devueltos en la terminal» (con su hora, terminal y tarjeta) o «$… de la venta, registrados por fuera» (con quién la anotó y la hora). Mientras no se resuelve, las clases siguen vivas; si nadie lo resuelve, el caso se escala a los 3 días.
 
-Para ver el caso y el aviso hace falta «Ver pagos y transacciones»; sin ese permiso no sale nada. *Retirar el paquete* pide el permiso «Eliminar paquetes y reembolsar compras». *El negocio absorbe* pide ese mismo y «Ver pagos y transacciones». Quitar el aviso con *Entendido* pide «Realizar reembolsos».
+Para abrir la venta hace falta «Ver pedidos»; si no ves *Historial de ventas*, te falta: pídeselo al dueño o a un administrador. Para ver el caso y el aviso hace falta «Ver pagos y transacciones»; sin ese permiso no sale nada. *Retirar el paquete* pide el permiso «Eliminar paquetes y reembolsar compras». *El negocio absorbe* pide ese mismo y «Ver pagos y transacciones». Quitar el aviso con *Entendido* pide «Realizar reembolsos».
 
 ## Pasos
 

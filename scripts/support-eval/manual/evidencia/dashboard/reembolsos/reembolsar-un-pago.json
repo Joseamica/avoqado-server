@@ -1,7 +1,7 @@
 {
   "pagina": "dashboard/reembolsos/reembolsar-un-pago",
   "sourceRepo": "avoqado-web-dashboard",
-  "sourceRef": "59822cd8fdb3836ad39245a3e7d67baa4e9115fe",
+  "sourceRef": "5622b2792008559c4ce89fb9d78842dbc432a337",
   "version": "main",
   "pasos": [
     {
@@ -184,12 +184,12 @@
     {
       "ruta": "Antes: la fila REFUND nace COMPLETED del procesador «dashboard», sin llamar a nadie",
       "archivo": "avoqado-server/src/services/dashboard/refund.dashboard.service.ts",
-      "linea": 1141
+      "linea": 1172
     },
     {
       "ruta": "Antes: issueRefund del panel escribe con writeRefundInTx",
       "archivo": "avoqado-server/src/services/dashboard/refund.dashboard.service.ts",
-      "linea": 1840
+      "linea": 1871
     },
     {
       "ruta": "Problema: Emitir reembolso apagado sin saldo por reembolsar",
@@ -254,7 +254,7 @@
     {
       "ruta": "Problema: el SERVIDOR revisa ese caso en el reembolso del panel",
       "archivo": "avoqado-server/src/services/dashboard/refund.dashboard.service.ts",
-      "linea": 1472
+      "linea": 1503
     },
     {
       "ruta": "Problema: el texto del SERVIDOR con código se muestra tal cual",
@@ -409,7 +409,32 @@
     {
       "ruta": "Problema (hz:433063d4:D18): el SERVIDOR rechaza lo que tocaría el dinero del paquete (PACK_MONEY_RESERVED)",
       "archivo": "avoqado-server/src/services/dashboard/refund.dashboard.service.ts",
-      "linea": 959
+      "linea": 990
+    },
+    {
+      "ruta": "Problema (hz:433063d4:D18): «Ver pedidos» es el nombre de orders:read en «Roles y permisos»",
+      "archivo": "src/locales/es/settings.json",
+      "linea": 468
+    },
+    {
+      "ruta": "Problema (hz:433063d4:D18): sin orders:read, «Historial de ventas» no sale en el menú",
+      "archivo": "src/components/Sidebar/app-sidebar.tsx",
+      "linea": 487
+    },
+    {
+      "ruta": "Problema (hz:433063d4:D18): lo da quien puede cambiar los permisos de un puesto (settings:manage)",
+      "archivo": "avoqado-server/src/routes/dashboard.routes.ts",
+      "linea": 10356
+    },
+    {
+      "ruta": "Problema (hz:433063d4:D18): de fábrica, settings:manage lo traen administrador y dueño",
+      "archivo": "avoqado-server/src/lib/permissions.ts",
+      "linea": 1333
+    },
+    {
+      "ruta": "Problema (hz:433063d4:D18): sin orders:read, la hoja de reembolso no trae «Ir a la venta»",
+      "archivo": "src/pages/Payment/PaymentDrawerContent.tsx",
+      "linea": 599
     }
   ],
   "aparato": {

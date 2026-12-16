@@ -7,9 +7,10 @@ task: registrar-devolucion-de-paquete-hecha-por-fuera
 requiredPermissions:
   - payments:refund
   - creditPacks:delete
+  - orders:read
 money: true
 sourceRepo: avoqado-web-dashboard
-sourceRef: 59822cd8fdb3836ad39245a3e7d67baa4e9115fe
+sourceRef: 5622b2792008559c4ce89fb9d78842dbc432a337
 keywords:
   - ya se devolvió por fuera
   - devolución por fuera de avoqado
@@ -30,7 +31,7 @@ Esto es para un paquete de la tienda en línea pagado con tarjeta cuyo dinero ya
 
 Sólo sirve para cobros con tarjeta. Efectivo, transferencia, saldo a favor y tarjeta de regalo los devuelve Avoqado con la guía de devolver un paquete comprado en la tienda; si lo intentas, sale «Ya se devolvió por fuera» es para cobros con tarjeta.
 
-Pide los permisos «Realizar reembolsos» y «Eliminar paquetes y reembolsar compras». Ten a la mano el comprobante de la devolución.
+Pide los permisos «Realizar reembolsos» y «Eliminar paquetes y reembolsar compras», y «Ver pedidos» para abrir la venta en *Ventas* › *Historial de ventas*; si no ves esa lista, pídeselo al dueño o a un administrador. Ten a la mano el comprobante de la devolución.
 
 ## Pasos
 

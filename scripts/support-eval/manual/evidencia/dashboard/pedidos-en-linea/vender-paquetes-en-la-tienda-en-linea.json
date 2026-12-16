@@ -1,7 +1,7 @@
 {
   "pagina": "dashboard/pedidos-en-linea/vender-paquetes-en-la-tienda-en-linea",
   "sourceRepo": "avoqado-web-dashboard",
-  "sourceRef": "59822cd8fdb3836ad39245a3e7d67baa4e9115fe",
+  "sourceRef": "5622b2792008559c4ce89fb9d78842dbc432a337",
   "version": "develop + rama feat/d18-paquete-en-el-folio (sin publicar)",
   "pasos": [
     {
@@ -49,13 +49,13 @@
     {
       "paso": 4,
       "archivo": "src/pages/Menu/Services/ServiceFormDialog.tsx",
-      "linea": 591,
+      "linea": 595,
       "cita": "{t('products.detail.allowCreditRedemption')}"
     },
     {
       "paso": 4,
       "archivo": "src/pages/Menu/Products/productId.tsx",
-      "linea": 1110,
+      "linea": 1114,
       "cita": "{t('products.detail.allowCreditRedemption')}"
     },
     {
@@ -67,7 +67,7 @@
     {
       "paso": 4,
       "archivo": "src/pages/Menu/Services/ServiceFormDialog.tsx",
-      "linea": 694,
+      "linea": 699,
       "cita": "{t('services.form.activeLabel')}"
     },
     {
@@ -135,7 +135,7 @@
     {
       "permiso": "creditPacks:update",
       "archivo": "src/pages/CreditPacks/CreditPacks.tsx",
-      "linea": 279
+      "linea": 307
     }
   ],
   "plan": [
@@ -166,6 +166,26 @@
       "ruta": "Qué ve la clienta: el SERVIDOR dice que un paquete está entregado si su compra existe y no está devuelta (creditPackDelivered)",
       "archivo": "avoqado-server/src/services/online-ordering/order.service.ts",
       "linea": 1641
+    },
+    {
+      "ruta": "Permiso para abrir la venta: «Ver pedidos» es el nombre de orders:read en «Roles y permisos»",
+      "archivo": "src/locales/es/settings.json",
+      "linea": 468
+    },
+    {
+      "ruta": "Permiso para abrir la venta: sin orders:read, «Historial de ventas» no sale en el menú",
+      "archivo": "src/components/Sidebar/app-sidebar.tsx",
+      "linea": 487
+    },
+    {
+      "ruta": "Permiso para abrir la venta: lo da quien puede cambiar los permisos de un puesto (settings:manage)",
+      "archivo": "avoqado-server/src/routes/dashboard.routes.ts",
+      "linea": 10356
+    },
+    {
+      "ruta": "Permiso para abrir la venta: de fábrica, settings:manage lo traen administrador y dueño",
+      "archivo": "avoqado-server/src/lib/permissions.ts",
+      "linea": 1333
     }
   ],
   "aparato": {

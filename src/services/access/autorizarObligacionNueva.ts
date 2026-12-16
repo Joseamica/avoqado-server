@@ -20,6 +20,7 @@ import { ofertaRota } from '@/services/billing/planOffer'
 import { avisarConflictoCreado, registrarConflictoDeObligacion } from './conflictosDeObligacion.service'
 import { inventarioDeObligaciones, type InventarioDeObligaciones } from './inventarioDeObligaciones'
 import { evaluarCompatibilidad, type CodigoDeIncompatibilidad, type Intencion } from './obligacionesDeCobro'
+import { hayObligacionLocal, MENSAJE_PLAN_LOCAL_PARA_EL_DUENO, PLAN_LOCAL_VIGENTE } from '@/services/planesLibres/planQueManda'
 
 const STRIPE = STRIPE_DENTRO_DEL_CANDADO
 
@@ -28,7 +29,7 @@ const STRIPE = STRIPE_DENTRO_DEL_CANDADO
  * ningún reintento del SDK; las LECTURAS (confirmaciones abiertas + inventario) tienen este presupuesto y, si se agota, no
  * se crea nada (503, ningún dinero se movió); y la transacción dura más que el peor caso de lecturas + creación.
  */
-const PRESUPUESTO_LECTURAS_MS = 45_000
+export const PRESUPUESTO_LECTURAS_MS = 45_000
 export const TIMEOUT_DE_LA_TRANSACCION_MS = 150_000
 
 /**
@@ -57,6 +58,117 @@ const esNuestra = (metadata: Record<string, string> | null | undefined) =>
   Boolean(metadata && (metadata.kind === 'PLAN_CHECKOUT' || metadata.kind === 'FEATURE_PURCHASE' || metadata.tierCode))
 
 type Resultado<T> = { creado: T; auditar: string[] } | { rechazo: AppError; auditar: string[] }
+
+/** Las confirmaciones de pago de PLAN nuestras (no las de una función suelta). La usa quien da cobertura local (D8, Astra). */
+export const esDePlan = (metadata: Record<string, string> | null | undefined) =>
+  Boolean(metadata && (metadata.kind === 'PLAN_CHECKOUT' || metadata.tierCode))
+
+/**
+ * Lo que puede estar cobrando EN ESTE MOMENTO sin verse todavía en Stripe: una compra híbrida pendiente, o el alta económica en
+ * curso (el lease de `activatePlan` o una marca temprana reciente del carril viejo). Dentro de la transacción del candado
+ * `stripe-obligaciones`. Devuelve el rechazo, o `null`, y la marca del negocio leída en la misma consulta (D8 parada 10 (a)).
+ */
+export async function barreraDeCobrosEnCurso(
+  tx: Prisma.TransactionClient,
+  venueId: string,
+  desdeElAlta: boolean,
+): Promise<{ rechazo: AppError | null; conContratosNuevos: boolean }> {
+  const pendingHybrid = await tx.hybridPurchase.findFirst({
+    where: { venueId, status: { notIn: ['QUOTED', 'COMPLETED', 'EXPIRED', 'CANCELLED'] } },
+    select: { id: true },
+  })
+  if (pendingHybrid)
+    return {
+      rechazo: new AppError(
+        'Ya hay una compra pendiente. Retoma ese intento para confirmar su resultado.',
+        409,
+        true,
+        'HYBRID_PURCHASE_IN_PROGRESS',
+        { purchaseId: pendingHybrid.id },
+      ),
+      conContratosNuevos: false, // no se leyó: con rechazo no hace falta
+    }
+
+  // 0. El alta económica en curso (su cobro todavía puede aparecer) no convive con otra compra.
+  const venue = await tx.venue.findUnique({
+    where: { id: venueId },
+    select: {
+      conContratosNuevos: true,
+      organization: {
+        select: {
+          onboardingCompletedAt: true,
+          onboardingProgress: { select: { completedAt: true, planActivationStatus: true, planActivationLeaseUntil: true } },
+        },
+      },
+    },
+  })
+  const conContratosNuevos = venue?.conContratosNuevos === true
+  const org = venue?.organization
+  const progreso = org?.onboardingProgress
+  // La barrera cubre SÓLO el cobro que puede estar en vuelo (su suscripción quizá aún no se ve en Stripe): el lease de
+  // `activatePlan` o una marca temprana reciente del carril viejo. Una marca vieja o un lease vencido no bloquean para
+  // siempre: el inventario ya ve lo que ese cobro haya dejado vivo.
+  const ahora = Date.now()
+  const activatePlanEnVuelo =
+    progreso?.planActivationStatus === 'IN_PROGRESS' && (progreso.planActivationLeaseUntil?.getTime() ?? 0) > ahora
+  const altaViejaEnVuelo = Boolean(progreso?.completedAt && progreso.completedAt.getTime() > ahora - VENTANA_DEL_ALTA_MS)
+  if (!desdeElAlta && progreso && !org?.onboardingCompletedAt && (activatePlanEnVuelo || altaViejaEnVuelo)) {
+    const rechazo = new AppError(
+      'El alta de este negocio todavía está confirmando su pago. Inténtalo cuando termine.',
+      409,
+      true,
+      'ONBOARDING_BILLING_IN_PROGRESS',
+    )
+    return { rechazo, conContratosNuevos }
+  }
+  return { rechazo: null, conContratosNuevos }
+}
+
+/**
+ * Paso 1: se expiran las confirmaciones abiertas del cliente que `cuales` reconoce (completar y expirar son excluyentes). Si una ya
+ * se completó, el rechazo (su entrega la resuelve); si no se pudo cerrar ni saber cómo quedó, 503.
+ */
+export async function expirarConfirmacionesAbiertas(
+  customerId: string,
+  aTiempo: () => void,
+  cuales: (metadata: Record<string, string> | null | undefined) => boolean,
+): Promise<AppError | null> {
+  aTiempo()
+  const abiertas = await stripe.checkout.sessions.list({ customer: customerId, status: 'open', limit: 100 }, STRIPE)
+  if (abiertas.has_more)
+    throw new AppError('No pudimos revisar todas las compras abiertas. Inténtalo en unos minutos.', 503, true, 'OBLIGATIONS_UNVERIFIED')
+  for (const sesion of abiertas.data) {
+    if (!cuales(sesion.metadata as Record<string, string> | null)) continue
+    aTiempo()
+    try {
+      await stripe.checkout.sessions.expire(sesion.id, {}, STRIPE)
+    } catch (error) {
+      let estado: string | null = null
+      try {
+        estado = (await stripe.checkout.sessions.retrieve(sesion.id, {}, STRIPE)).status ?? null
+      } catch {
+        estado = null
+      }
+      if (estado === 'complete') {
+        return new AppError(
+          'Tu compra anterior ya se pagó; la estamos activando. Revisa en unos momentos.',
+          409,
+          true,
+          'PURCHASE_ALREADY_COMPLETED',
+        )
+      }
+      if (estado !== 'expired') {
+        throw Object.assign(
+          new AppError('No pudimos cerrar una compra abierta. Inténtalo en unos minutos.', 503, true, 'OBLIGATIONS_UNVERIFIED'),
+          {
+            cause: error,
+          },
+        )
+      }
+    }
+  }
+  return null
+}
 
 export async function autorizarObligacionNueva<T>(
   venueId: string,
@@ -118,93 +230,23 @@ export async function autorizarObligacionNueva<T>(
           SELECT o.id FROM "Organization" o JOIN "Venue" v ON v."organizationId" = o.id
           WHERE v.id = ${venueId} AND o."onboardingCompletedAt" IS NULL FOR UPDATE OF o`
 
-      const pendingHybrid = await tx.hybridPurchase.findFirst({
-        where: { venueId, status: { notIn: ['QUOTED', 'COMPLETED', 'EXPIRED', 'CANCELLED'] } },
-        select: { id: true },
-      })
-      if (pendingHybrid)
-        return {
-          rechazo: new AppError(
-            'Ya hay una compra pendiente. Retoma ese intento para confirmar su resultado.',
-            409,
-            true,
-            'HYBRID_PURCHASE_IN_PROGRESS',
-            { purchaseId: pendingHybrid.id },
-          ),
-          auditar: [],
-        }
+      const enCurso = await barreraDeCobrosEnCurso(tx, venueId, Boolean(opciones.desdeElAlta))
+      if (enCurso.rechazo) return { rechazo: enCurso.rechazo, auditar: [] }
 
-      // 0. El alta económica en curso (su cobro todavía puede aparecer) no convive con otra compra.
-      const venue = await tx.venue.findUnique({
-        where: { id: venueId },
-        select: {
-          organization: {
-            select: {
-              onboardingCompletedAt: true,
-              onboardingProgress: { select: { completedAt: true, planActivationStatus: true, planActivationLeaseUntil: true } },
-            },
-          },
-        },
-      })
-      const org = venue?.organization
-      const progreso = org?.onboardingProgress
-      // La barrera cubre SÓLO el cobro que puede estar en vuelo (su suscripción quizá aún no se ve en Stripe): el lease de
-      // `activatePlan` o una marca temprana reciente del carril viejo. Una marca vieja o un lease vencido no bloquean para
-      // siempre: el inventario de abajo ya ve lo que ese cobro haya dejado vivo.
-      const ahora = Date.now()
-      const activatePlanEnVuelo =
-        progreso?.planActivationStatus === 'IN_PROGRESS' && (progreso.planActivationLeaseUntil?.getTime() ?? 0) > ahora
-      const altaViejaEnVuelo = Boolean(progreso?.completedAt && progreso.completedAt.getTime() > ahora - VENTANA_DEL_ALTA_MS)
-      if (!opciones.desdeElAlta && progreso && !org?.onboardingCompletedAt && (activatePlanEnVuelo || altaViejaEnVuelo)) {
-        return {
-          rechazo: new AppError(
-            'El alta de este negocio todavía está confirmando su pago. Inténtalo cuando termine.',
-            409,
-            true,
-            'ONBOARDING_BILLING_IN_PROGRESS',
-          ),
-          auditar: [],
-        }
-      }
+      // Planes libres (B4, E10 · r4 #6): un Checkout o un cambio clásico no vende encima de una obligación local (prueba, prepago o
+      // cortesía, vigente o futura), aunque una fila clásica de mayor rango gane hoy. Todo lo que no es HYBRID se niega (por defecto):
+      // hoy las funciones sueltas se compran como HYBRID, así que esto no las frena; una intención nueva tiene que decidirlo aquí.
+      // D8 (Astra #9, el sentido inverso): en la compra híbrida, sólo una línea de PLAN (las de la v2 por `planId` siguen cerradas
+      // hasta E2); lo demás pasa y decide el camino nuevo.
+      // D8 parada 10 (a): se pregunta con la marca que la barrera ya leyó (bajo este mismo candado, que toma quien crea una), después
+      // de comprobar el alta en curso y antes de tocar Stripe. Con «no», las consultas de develop.
+      const chocaConUnPlanLocal = intencion.tipo !== 'HYBRID' || intencion.proyecciones.some(p => p.tipo === 'PLAN')
+      if (enCurso.conContratosNuevos && chocaConUnPlanLocal && (await hayObligacionLocal(venueId, new Date(), tx)))
+        return { rechazo: new AppError(MENSAJE_PLAN_LOCAL_PARA_EL_DUENO, 409, true, PLAN_LOCAL_VIGENTE), auditar: [] }
 
       // 1. A lo sumo una confirmación nuestra abierta: se expiran las que hay (completar y expirar son excluyentes).
-      aTiempo()
-      const abiertas = await stripe.checkout.sessions.list({ customer: customerId, status: 'open', limit: 100 }, STRIPE)
-      if (abiertas.has_more)
-        throw new AppError('No pudimos revisar todas las compras abiertas. Inténtalo en unos minutos.', 503, true, 'OBLIGATIONS_UNVERIFIED')
-      for (const sesion of abiertas.data) {
-        if (!esNuestra(sesion.metadata as Record<string, string> | null)) continue
-        aTiempo()
-        try {
-          await stripe.checkout.sessions.expire(sesion.id, {}, STRIPE)
-        } catch (error) {
-          let estado: string | null = null
-          try {
-            estado = (await stripe.checkout.sessions.retrieve(sesion.id, {}, STRIPE)).status ?? null
-          } catch {
-            estado = null
-          }
-          if (estado === 'complete') {
-            return {
-              rechazo: new AppError(
-                'Tu compra anterior ya se pagó; la estamos activando. Revisa en unos momentos.',
-                409,
-                true,
-                'PURCHASE_ALREADY_COMPLETED',
-              ),
-              auditar: [],
-            }
-          }
-          if (estado !== 'expired') {
-            throw Object.assign(
-              new AppError('No pudimos cerrar una compra abierta. Inténtalo en unos minutos.', 503, true, 'OBLIGATIONS_UNVERIFIED'),
-              {
-                cause: error,
-              },
-            )
-          }
-        }
-      }
+      const yaPagada = await expirarConfirmacionesAbiertas(customerId, aTiempo, esNuestra)
+      if (yaPagada) return { rechazo: yaPagada, auditar: [] }
 
       // 2 y 3. Lo vivo en Stripe y su compatibilidad con lo que se quiere abrir.
       const inventory = await inventarioDeObligaciones(venueId, { limite, repartos })

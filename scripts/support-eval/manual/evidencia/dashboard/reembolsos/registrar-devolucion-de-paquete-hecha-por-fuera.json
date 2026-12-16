@@ -1,7 +1,7 @@
 {
   "pagina": "dashboard/reembolsos/registrar-devolucion-de-paquete-hecha-por-fuera",
   "sourceRepo": "avoqado-web-dashboard",
-  "sourceRef": "59822cd8fdb3836ad39245a3e7d67baa4e9115fe",
+  "sourceRef": "5622b2792008559c4ce89fb9d78842dbc432a337",
   "version": "develop + rama feat/d18-paquete-en-el-folio (sin publicar)",
   "pasos": [
     {
@@ -93,6 +93,11 @@
       "permiso": "creditPacks:delete",
       "archivo": "avoqado-server/src/services/creditPacks/puertaDelPaquete.ts",
       "linea": 336
+    },
+    {
+      "permiso": "orders:read",
+      "archivo": "src/routes/venueRoutes.tsx",
+      "linea": 283
     }
   ],
   "plan": [],
@@ -102,6 +107,26 @@
       "ruta": "«Ya se devolvió por fuera» sólo para cobros con tarjeta (PACK_EXTERNAL_CARD_ONLY) y con comprobante único por folio (PACK_EXTERNAL_DUPLICATE)",
       "archivo": "avoqado-server/src/services/creditPacks/erroresDelPaquete.ts",
       "linea": 35
+    },
+    {
+      "ruta": "Permiso para abrir la venta: «Ver pedidos» es el nombre de orders:read en «Roles y permisos»",
+      "archivo": "src/locales/es/settings.json",
+      "linea": 468
+    },
+    {
+      "ruta": "Permiso para abrir la venta: sin orders:read, «Historial de ventas» no sale en el menú",
+      "archivo": "src/components/Sidebar/app-sidebar.tsx",
+      "linea": 487
+    },
+    {
+      "ruta": "Permiso para abrir la venta: lo da quien puede cambiar los permisos de un puesto (settings:manage)",
+      "archivo": "avoqado-server/src/routes/dashboard.routes.ts",
+      "linea": 10356
+    },
+    {
+      "ruta": "Permiso para abrir la venta: de fábrica, settings:manage lo traen administrador y dueño",
+      "archivo": "avoqado-server/src/lib/permissions.ts",
+      "linea": 1333
     }
   ],
   "aparato": {

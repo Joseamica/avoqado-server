@@ -240,6 +240,7 @@ const prismaMock: any = {
   // `fields`: el aviso de la prueba regalada compara columna contra columna (`freeTrialNoticeFor` ≠ `endDate`).
   venueFeature: Object.assign(createMockModel(), { fields: { endDate: { name: 'endDate' } } }),
   capabilityGrant: createMockModel(),
+  contratoLocal: createMockModel(),
   hybridCampaign: createMockModel(),
   hybridPurchase: createMockModel(),
   hybridContract: createMockModel(),
@@ -725,6 +726,11 @@ prismaMock.capabilityGrant.findMany.mockResolvedValue([])
 // Tope de usuarios (Task 3 del Plan Básico): getVenueSeatCap / assertCanAddSeatsBulk preguntan por un Básico vigente con
 // hybridContract.findMany. Por default ninguno (= tope de Gratis), igual que venueFeature.findMany arriba.
 prismaMock.hybridContract.findMany.mockResolvedValue([])
+// Planes libres (B4): el tope, `/plan-tier`, «Tu plan» y la regla común preguntan si manda un contrato nuevo
+// (`contratosNuevosQueMandan` → venue.findMany) o si hay una obligación local (`hayObligacionLocal` → contratoLocal.findMany).
+// Por default ninguno: un negocio de hoy, que contesta igual que antes.
+prismaMock.venue.findMany.mockResolvedValue([])
+prismaMock.contratoLocal.findMany.mockResolvedValue([])
 // Planes editables F2 (Task 10): `planDelNegocio` lee en cada portón los contratos de plan con concesión vigente
 // (`hybridContract.groupBy`). Por default ninguno, igual que venueFeature.findMany arriba.
 prismaMock.hybridContract.groupBy.mockResolvedValue([])
@@ -798,6 +804,15 @@ primeReservationStaffMocks()
 jest.mock('@/utils/prismaClient', () => ({
   __esModule: true,
   default: prismaMock,
+}))
+
+// Lotes con importe (hz:77bc0e80:D41, F1b): el modo se lee en la base con un `$queryRaw` más, que correría la fila de respuestas de cada
+// prueba. Aquí manda la memoria: la prueba que lo necesite prendido llama a `fijarInterruptorDeLotes`. El de verdad se prueba en
+// `cargaDelEncendido.test.ts` y en todas las integraciones de lotes.
+jest.mock('@/services/inventory/modoDeLotes', () => ({
+  __esModule: true,
+  ...jest.requireActual('@/services/inventory/modoDeLotes'),
+  modoDeLotesEnTx: jest.fn(async () => jest.requireActual('@/services/inventory/importeDelLote').interruptorDeLotes()),
 }))
 
 // Mock logger to prevent console noise during tests

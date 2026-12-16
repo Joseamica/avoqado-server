@@ -30,7 +30,8 @@ import {
 import { acquireRecipeCostGraphVenueLockV1, lockRecipeCostGraphsForRawMaterialUpdateV1 } from './recipe-cost-graph-lock'
 import type { PostingFence } from '../inventory/postingFence'
 import { DECIMALES_DEL_COSTO_POR_UNIDAD } from '../inventory/decimalesDelCosto'
-import { centavos, interruptorDeLotes } from '../inventory/importeDelLote'
+import { centavos } from '../inventory/importeDelLote'
+import { modoDeLotesEnTx, repetirSiCambioElModo } from '../inventory/modoDeLotes'
 import { TOPE_DEL_IMPORTE_A_CENTAVOS, cantidadDelInventario, rechazarSiExcedeLaPrecision } from '../inventory/precisionDelInventario'
 import { claseDeLaVenta, creditoDeVentaNueva, guardarCreditoDelRegreso, ventaDelReembolso } from '../inventory/regresoConImporte'
 
@@ -276,19 +277,20 @@ export async function createRawMaterial(
   // OUTSIDE any transaction, then the movement in a third step — so a failure in
   // the batch/movement left the RM claiming currentStock with no batch to back it
   // (the same atomicity flaw that orphaned a batch in adjustStock, firma #27).
-  // Lotes con importe (hz:77bc0e80:D41): UNA lectura del interruptor para el lote y su movimiento.
-  const { prendido } = interruptorDeLotes()
-  if (data.currentStock > 0) {
-    // T10, prendido: la existencia inicial con más de 3 decimales, o que vale desde $999,999.995 (R12: a centavos ya es
-    // $1,000,000.00), se rechaza antes de crear nada. Apagado, lo de hoy.
-    rechazarSiExcedeLaPrecision(prendido, data.currentStock, data.name)
-    data = { ...data, currentStock: cantidadDelInventario(prendido, data.currentStock) }
-    if (prendido) {
-      const valor = new Decimal(data.currentStock).mul(data.costPerUnit || 0).abs()
-      if (valor.greaterThanOrEqualTo(TOPE_DEL_IMPORTE_A_CENTAVOS)) throw new AppError(textoDelTopeDelImporte(data.currentStock, valor), 400)
-    }
-  }
   const { rawMaterial, batch } = await prisma.$transaction(async tx => {
+    // Lotes con importe (hz:77bc0e80:D41): UNA lectura del modo para el lote y su movimiento.
+    const { prendido } = await modoDeLotesEnTx(tx)
+    if (data.currentStock > 0) {
+      // T10, prendido: la existencia inicial con más de 3 decimales, o que vale desde $999,999.995 (R12: a centavos ya es
+      // $1,000,000.00), se rechaza antes de crear nada. Apagado, lo de hoy.
+      rechazarSiExcedeLaPrecision(prendido, data.currentStock, data.name)
+      data = { ...data, currentStock: cantidadDelInventario(prendido, data.currentStock) }
+      if (prendido) {
+        const valor = new Decimal(data.currentStock).mul(data.costPerUnit || 0).abs()
+        if (valor.greaterThanOrEqualTo(TOPE_DEL_IMPORTE_A_CENTAVOS))
+          throw new AppError(textoDelTopeDelImporte(data.currentStock, valor), 400)
+      }
+    }
     const createdRm = await tx.rawMaterial.create({
       data: {
         ...restData,
@@ -756,7 +758,11 @@ export async function reactivateRawMaterial(venueId: string, rawMaterialId: stri
  * `regreso`: lo que regresa por un reembolso con «Reabastecer» (`restockItem`). Entra en un lote al costo con que salió por su
  * renglón (no al de hoy) y el movimiento queda ligado a la línea del vale CUSTOMER_RETURN: el costo de ventas sólo lo suma (D33).
  */
-export async function adjustStock(
+export function adjustStock(...a: Parameters<typeof ajustarUnaVez>): Promise<RawMaterial> {
+  return repetirSiCambioElModo(() => ajustarUnaVez(...a))
+}
+
+async function ajustarUnaVez(
   venueId: string,
   rawMaterialId: string,
   data: AdjustStockDto,
@@ -767,9 +773,9 @@ export async function adjustStock(
   if (movementType === RawMaterialMovementType.TRANSFER_OUT || movementType === RawMaterialMovementType.TRANSFER_IN) {
     throw new AppError('Los movimientos de traslado solo pueden generarse desde el flujo de traslados entre sucursales', 400)
   }
-  // Lotes con importe (hz:77bc0e80:D41): UNA lectura del interruptor por operación, también a través de los reintentos y de la
-  // salida FIFO (que la recibe en `prendido`).
-  const { prendido, loadedAt } = interruptorDeLotes()
+  // Lotes con importe (hz:77bc0e80:D41): con este modo se revisan decimales y topes ANTES de abrir la transacción. La transacción (la
+  // salida FIFO, o la entrada de abajo) lo compara con el suyo: si ya es otro, no escribe nada y se empieza de nuevo.
+  const { prendido: revisar } = await modoDeLotesEnTx(prisma)
   const rawMaterial = await prisma.rawMaterial.findFirst({
     where: { id: rawMaterialId, venueId },
   })
@@ -778,8 +784,8 @@ export async function adjustStock(
     throw new AppError(INSUMO_NO_ENCONTRADO, 404)
   }
   // T10, prendido: más de 3 decimales se rechaza antes de escribir (la existencia guarda 3 y redondearía en silencio).
-  rechazarSiExcedeLaPrecision(prendido, data.quantity, rawMaterial.name)
-  data = { ...data, quantity: cantidadDelInventario(prendido, data.quantity) }
+  rechazarSiExcedeLaPrecision(revisar, data.quantity, rawMaterial.name)
+  data = { ...data, quantity: cantidadDelInventario(revisar, data.quantity) }
 
   const previousStock = rawMaterial.currentStock
   const newStock = previousStock.add(data.quantity)
@@ -805,7 +811,7 @@ export async function adjustStock(
       reason: data.reason,
       reference: data.reference,
       createdBy: staffId,
-      prendido,
+      alRevisar: revisar,
     })
 
     // Fetch updated raw material
@@ -824,7 +830,7 @@ export async function adjustStock(
     // Un regreso no entra al costo de hoy (D33): su tope lo pone la columna dentro de la transacción (Codex D33 código r1 #8).
     // Prendido el importe nace a centavos: desde $999,999.995 ya es $1,000,000.00 y no cabe (T10, Codex plan r3 #8).
     const projectedCostImpact = rawMaterial.costPerUnit.mul(data.quantity).abs()
-    if (!regreso && projectedCostImpact.greaterThanOrEqualTo(prendido ? TOPE_DEL_IMPORTE_A_CENTAVOS : 1_000_000)) {
+    if (!regreso && projectedCostImpact.greaterThanOrEqualTo(revisar ? TOPE_DEL_IMPORTE_A_CENTAVOS : 1_000_000)) {
       throw new AppError(textoDelTopeDelImporte(data.quantity, projectedCostImpact), 400)
     }
 
@@ -834,6 +840,7 @@ export async function adjustStock(
     // Un cruce con una venta del mismo insumo (40P01) repite la transacción completa (hz:a66e7173:D1): sólo escribe en la base.
     const { batch, updated } = await withDeadlockRetry(
       async tx => {
+        const { prendido, loadedAt } = await modoDeLotesEnTx(tx, revisar)
         // E15/E16, prendido: el ajuste que agrega por un reembolso (con renglón, o sin él con la referencia del reembolso) es un
         // regreso de esa venta. Apagado no se busca nada: es lo de hoy.
         const ventaDelRegreso =

@@ -7,9 +7,10 @@ task: devolver-paquete-comprado-en-la-tienda
 requiredPermissions:
   - payments:refund
   - creditPacks:delete
+  - orders:read
 money: true
 sourceRepo: avoqado-web-dashboard
-sourceRef: 59822cd8fdb3836ad39245a3e7d67baa4e9115fe
+sourceRef: 5622b2792008559c4ce89fb9d78842dbc432a337
 keywords:
   - la clienta quiere que le devuelva el paquete
   - devolver paquete
@@ -32,6 +33,8 @@ keywords:
 Esto es para un paquete que la clienta pidió en la tienda en línea y pagó en la caja: en su venta, el renglón dice «Paquete». El dinero de ese paquete queda apartado: sólo se devuelve aquí, no desde *Transacciones*. En *Compras* no trae «Reembolsar»: trae *Devolver desde la venta*, que te lleva a ella.
 
 Necesitas dos permisos a la vez: «Realizar reembolsos» y «Eliminar paquetes y reembolsar compras». De fábrica los traen gerente, administrador y dueño; el cajero no. Si te falta alguno, el renglón dice «Para devolver un paquete hace falta el permiso de reembolsar compras de paquetes» y no sale *Devolver paquete*. Con sólo «Eliminar paquetes y reembolsar compras» sale, además de esa nota, *Retirar el paquete*, que no devuelve dinero: sólo quita las clases.
+
+Para abrir la venta necesitas «Ver pedidos». Sin él no salen *Historial de ventas* ni *Ir a la venta*, y en *Compras* no abren «Tienda · folio …» ni *Devolver desde la venta*: pídeselo al dueño o a un administrador.
 
 Para ver los cobros del paquete también necesitas «Ver pagos y transacciones»; sin él sale «Te falta el permiso «Ver pagos y transacciones» para ver los cobros de este paquete.».
 
