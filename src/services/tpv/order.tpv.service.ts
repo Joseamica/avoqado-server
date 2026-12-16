@@ -1684,6 +1684,9 @@ export async function createOrderWithItems(
 
   // Etapa 3 del KDS: un carrito GRATIS nace pagado en esta transacción ⇒ lleva la marca de cocina. FUERA de la tx.
   const marcarCocina = totalPesos === 0 ? await debeMarcarCocina(venueId) : false
+  // 4d: lo que un gerente autorizó con su PIN (descuento a mano o cupón) se anota en la bitácora tras crear la venta. Se escribe dentro
+  // de la transacción y se reinicia en cada intento: un reintento por bloqueo no deja la anotación de un intento que no quedó.
+  let autorizadoConPin: { cupon?: string; por: string } | null = null
   let createdOrder
   try {
     createdOrder = await runCreateOrderTransaction()
@@ -1732,9 +1735,29 @@ export async function createOrderWithItems(
     })
   }
 
+  // 4d: el descuento a mano o el cupón que autorizó un gerente con su PIN queda en la bitácora del dueño, con quién lo autorizó (también
+  // queda en la fila del descuento). Fuera de la transacción y sin esperar, como el descuento del cliente de arriba.
+  const conPin = autorizadoConPin as { cupon?: string; por: string } | null
+  if (conPin) {
+    void logAction({
+      staffId: input.performedBy ?? input.staffId ?? null,
+      venueId,
+      action: 'DISCOUNT_APPLIED',
+      entity: 'Order',
+      entityId: createdOrder.id,
+      data: {
+        amount: orderDiscountPesos,
+        ...(conPin.cupon ? { cupon: conPin.cupon } : { descuentoAMano: true }),
+        autorizadoPor: conPin.por,
+        ...vendedorSiNoEsLaSesion(input),
+      },
+    })
+  }
+
   async function runCreateOrderTransaction() {
     return withDeadlockRetry(
       async tx => {
+        autorizadoConPin = null
         // D13 (Codex r2 #4): el candado de la llave, primero (como el mostrador de /mobile): un reintento que revisa sus extras lo espera.
         if (externalId) await tx.$queryRaw(candadoDeLaLlave(venueId, externalId))
         if (input.tableId) await lockTableOrderScope(tx, { venueId, orderIds: [], tableIds: [input.tableId] })
@@ -1877,6 +1900,7 @@ export async function createOrderWithItems(
               CUPON_CON_PIN,
             )
           : undefined
+        if (cupon && autorizoElCupon) autorizadoConPin = { cupon: cupon.code, por: autorizoElCupon }
         if (orderDiscount && orderDiscountPesos > 0) {
           const fila = filaDeDescuentoDeCatalogoEnCuenta({
             orderId: order.id,
@@ -1906,6 +1930,7 @@ export async function createOrderWithItems(
             { descuentoCents: Math.round(orderDiscountPesos * 100), subtotalCents: Math.round(grossSubtotalPesos * 100) },
             DESCUENTO_A_MANO,
           )
+          if (autorizoElDescuento) autorizadoConPin = { por: autorizoElDescuento }
           // P2 (founder, 1-oct): el descuento libre de la terminal tiene su fila; sólo en la cabecera, un recálculo lo borraba.
           await tx.orderDiscount.create({
             data: filaDeDescuentoDeCuenta({

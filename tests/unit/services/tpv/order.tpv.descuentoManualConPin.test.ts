@@ -29,6 +29,7 @@ jest.mock('@/services/mobile/permission-override.mobile.service', () => ({
 import { createOrderWithItems } from '@/services/tpv/order.tpv.service'
 import { reclamarPinDeCuentaEnTx } from '@/services/mobile/permission-override.mobile.service'
 import { cuponDeLaVenta } from '@/services/shared/cuponDeLaVenta'
+import { logAction } from '@/services/dashboard/activity-log.service'
 
 const VENUE = 'venue-1'
 const TOKEN = 'token-del-gerente'
@@ -48,6 +49,7 @@ const venta = (o: Record<string, any> = {}): any => ({
   externalId: VENTA,
   ...o,
 })
+const auditoria = () => (logAction as jest.Mock).mock.calls.map(c => c[0]).filter((a: any) => a.action === 'DISCOUNT_APPLIED')
 const filaManual = () => (prismaMock.orderDiscount.create as jest.Mock).mock.calls.map(c => c[0].data).find((d: any) => d.isManual === true)
 
 beforeEach(() => {
@@ -113,6 +115,23 @@ describe('createOrderWithItems (TPV) — descuento a mano con el PIN de un geren
     expect(filaManual()).toMatchObject({ authorizedById: GERENTE })
   })
 
+  it('lo que autorizó el gerente con su PIN queda en la bitácora del dueño, con quién lo autorizó', async () => {
+    await createOrderWithItems(VENUE, venta({ autorizacionDelDescuento: TOKEN }))
+    expect(auditoria()).toEqual([
+      expect.objectContaining({
+        venueId: VENUE,
+        entity: 'Order',
+        entityId: 'order-1',
+        data: expect.objectContaining({ amount: 10, descuentoAMano: true, autorizadoPor: GERENTE }),
+      }),
+    ])
+  })
+
+  it('con «Aplicar descuentos» propio no se anota (como antes)', async () => {
+    await createOrderWithItems(VENUE, venta({ descuentoDeCuenta: { conPermisoPropio: true } }))
+    expect(auditoria()).toEqual([])
+  })
+
   it('una venta sin descuento a mano no mira nada de esto', async () => {
     await createOrderWithItems(VENUE, venta({ discount: 0, total: 100 }))
     expect(reclamar).not.toHaveBeenCalled()
@@ -148,6 +167,16 @@ describe('createOrderWithItems (TPV) — cupón con el PIN de un gerente (4d)', 
     expect(juicio.cuadra({ tipo: 'm', n: 1000 })).toBe(true)
     expect(juicio.cuadra({ tipo: 'm', n: 999 })).toBe(false)
     expect(filaDelCupon()).toMatchObject({ authorizedById: GERENTE })
+  })
+
+  it('el cupón que autorizó el gerente queda en la bitácora con su código y quién lo autorizó', async () => {
+    await createOrderWithItems(VENUE, ventaConCupon({ autorizacionDelDescuento: TOKEN }))
+    expect(auditoria()).toEqual([
+      expect.objectContaining({
+        entityId: 'order-1',
+        data: expect.objectContaining({ amount: 10, cupon: 'DESC10', autorizadoPor: GERENTE }),
+      }),
+    ])
   })
 
   it('el PIN no cubre este cupón: no crea la venta y lo dice del cupón', async () => {
