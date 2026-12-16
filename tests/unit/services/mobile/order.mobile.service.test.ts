@@ -207,6 +207,8 @@ describe('order.mobile.service', () => {
   it('🔴 rechaza ligar la venta a una cita cuya cuenta ya se juntó con otra, sin crear la cuenta', async () => {
     mockBaseOrderCreate()
     prismaMock.reservation.findFirst.mockResolvedValue({ id: 'res-1', depositStatus: null, depositAmount: null, refundStatus: null })
+    // `clearAllMocks` no borra implementaciones: se restaura al final para no ligar «unida» a las pruebas que siguen.
+    const original = prismaMock.order.findFirst.getMockImplementation()
     prismaMock.order.findFirst.mockImplementation(((args: any) => {
       if (args?.where?.reservationId === 'res-1' && args?.where?.mergedIntoOrderId)
         return Promise.resolve({ mergedIntoOrderId: 'ord-bebida' })
@@ -221,15 +223,19 @@ describe('order.mobile.service', () => {
       return Promise.resolve(null)
     }) as any)
 
-    await expect(
-      createOrderWithItems('venue-1', {
-        descuentoConPermisoPropio: true,
-        staffId: 'staff-1',
-        items: [{ productId: 'prod-class', quantity: 1 }],
-        source: 'AVOQADO_ANDROID',
-        reservationId: 'res-1',
-      }),
-    ).rejects.toMatchObject({ statusCode: 409, code: 'RESERVATION_ORDER_MERGED', message: expect.stringContaining('ORD-7') })
+    try {
+      await expect(
+        createOrderWithItems('venue-1', {
+          descuentoConPermisoPropio: true,
+          staffId: 'staff-1',
+          items: [{ productId: 'prod-class', quantity: 1 }],
+          source: 'AVOQADO_ANDROID',
+          reservationId: 'res-1',
+        }),
+      ).rejects.toMatchObject({ statusCode: 409, code: 'RESERVATION_ORDER_MERGED', message: expect.stringContaining('ORD-7') })
+    } finally {
+      prismaMock.order.findFirst.mockImplementation(original as any)
+    }
     expect(prismaMock.order.create).not.toHaveBeenCalled()
   })
 
