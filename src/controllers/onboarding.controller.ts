@@ -2152,7 +2152,7 @@ export async function retomarPagoController(req: Request, res: Response, next: N
 
 /** Planes libres B5 (E1): `POST …/v2/start-local-trial`. Sólo forma; las reglas (interruptor, oferta, plan) las decide el servicio. */
 export const StartLocalTrialSchema = z.object({
-  params: z.object({ organizationId: z.string().cuid({ message: 'La organización no es válida.' }) }),
+  params: z.object({ organizationId: z.string().cuid({ message: 'El negocio no es válido.' }) }),
   body: z.object({
     planId: z.string({ required_error: 'Elige un plan.' }).regex(ID_DE_PLAN, 'El plan no es válido.'),
     clientKey: z

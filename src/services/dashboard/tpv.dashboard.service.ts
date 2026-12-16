@@ -75,7 +75,7 @@ export async function getTerminalsData(
 ): Promise<PaginatedTerminalsResponse> {
   // 1. Validar parámetros de entrada
   if (!venueId) {
-    throw new NotFoundError('El ID del Venue es requerido.')
+    throw new NotFoundError('El ID de la sucursal es requerido.')
   }
 
   // 2. Calcular valores para la consulta de paginación
@@ -259,7 +259,7 @@ export async function getTpvById(
 > {
   // 1. Validar parámetros de entrada
   if (!venueId) {
-    throw new NotFoundError('El ID del Venue es requerido.')
+    throw new NotFoundError('El ID de la sucursal es requerido.')
   }
   if (!tpvId) {
     throw new NotFoundError('El ID del TPV es requerido.')
@@ -279,7 +279,7 @@ export async function getTpvById(
 
   // 3. Verificar si la terminal existe
   if (!terminal) {
-    throw new NotFoundError(`Terminal con ID ${tpvId} no encontrada en el venue ${venueId}.`)
+    throw new NotFoundError(`Terminal con ID ${tpvId} no encontrada en la sucursal ${venueId}.`)
   }
 
   return { ...toDeviceManagementDto(terminal), ...(await extrasDeLaFicha(venueId, terminal)) }
@@ -319,7 +319,7 @@ function parseTerminalConfig(config: unknown): Prisma.InputJsonValue {
 export async function updateTpv(venueId: string, tpvId: string, updateData: UpdateTpvBody, actor: UpdateTpvActor = {}): Promise<Terminal> {
   // 1. Validar parámetros de entrada
   if (!venueId) {
-    throw new NotFoundError('El ID del Venue es requerido.')
+    throw new NotFoundError('El ID de la sucursal es requerido.')
   }
   if (!tpvId) {
     throw new NotFoundError('El ID del TPV es requerido.')
@@ -335,7 +335,7 @@ export async function updateTpv(venueId: string, tpvId: string, updateData: Upda
   })
 
   if (!existingTerminal) {
-    throw new NotFoundError(`Terminal con ID ${tpvId} no encontrada en el venue ${venueId}.`)
+    throw new NotFoundError(`Terminal con ID ${tpvId} no encontrada en la sucursal ${venueId}.`)
   }
 
   // 3. 🔴 Sólo los campos editables llegan a Prisma, venga de donde venga la llamada (auditoría de
@@ -401,7 +401,7 @@ export async function updateTpv(venueId: string, tpvId: string, updateData: Upda
         })
   } catch (error) {
     if (error instanceof Prisma.PrismaClientKnownRequestError && error.code === 'P2025') {
-      throw new NotFoundError(`Terminal con ID ${tpvId} no encontrada en el venue ${venueId}.`)
+      throw new NotFoundError(`Terminal con ID ${tpvId} no encontrada en la sucursal ${venueId}.`)
     }
     if (error instanceof Prisma.PrismaClientKnownRequestError && error.code === 'P2002') {
       throw new ConflictError('Ya existe otra terminal con esa serie.', 'TERMINAL_SERIAL_TAKEN')
@@ -428,7 +428,7 @@ export async function updateTpv(venueId: string, tpvId: string, updateData: Upda
  * Crea una nueva terminal (TPV) para un venue.
  */
 export async function createTpv(venueId: string, payload: CreateTpvBody): Promise<Terminal> {
-  if (!venueId) throw new NotFoundError('El ID del Venue es requerido.')
+  if (!venueId) throw new NotFoundError('El ID de la sucursal es requerido.')
   const { name, serialNumber, status } = payload
   if (!name) {
     throw new NotFoundError('Nombre es requerido')
@@ -531,7 +531,7 @@ export async function createTpv(venueId: string, payload: CreateTpvBody): Promis
 export async function deleteTpv(venueId: string, tpvId: string): Promise<void> {
   // 1. Validar parámetros de entrada
   if (!venueId) {
-    throw new NotFoundError('El ID del Venue es requerido.')
+    throw new NotFoundError('El ID de la sucursal es requerido.')
   }
   if (!tpvId) {
     throw new NotFoundError('El ID del TPV es requerido.')
@@ -546,7 +546,7 @@ export async function deleteTpv(venueId: string, tpvId: string): Promise<void> {
   })
 
   if (!existingTerminal) {
-    throw new NotFoundError(`Terminal con ID ${tpvId} no encontrada en el venue ${venueId}.`)
+    throw new NotFoundError(`Terminal con ID ${tpvId} no encontrada en la sucursal ${venueId}.`)
   }
 
   // 3. SECURITY: No permitir eliminar terminales activadas
@@ -589,7 +589,7 @@ export async function deleteTpv(venueId: string, tpvId: string): Promise<void> {
   //    borrado, el negocio anterior ya no puede borrarla (auditoría de Codex, 4ª ronda, 2026-09-17).
   await writeScopedTerminal(
     () => prisma.terminal.delete({ where: scopedTerminalWhere(tpvId, { venueId }) }),
-    `Terminal con ID ${tpvId} no encontrada en el venue ${venueId}.`,
+    `Terminal con ID ${tpvId} no encontrada en la sucursal ${venueId}.`,
   )
 
   logAction({
@@ -614,7 +614,7 @@ export async function deleteTpv(venueId: string, tpvId: string): Promise<void> {
 export async function deactivateTpv(venueId: string, tpvId: string): Promise<Terminal> {
   // 1. Validar parámetros de entrada
   if (!venueId) {
-    throw new NotFoundError('El ID del Venue es requerido.')
+    throw new NotFoundError('El ID de la sucursal es requerido.')
   }
   if (!tpvId) {
     throw new NotFoundError('El ID del TPV es requerido.')
@@ -629,7 +629,7 @@ export async function deactivateTpv(venueId: string, tpvId: string): Promise<Ter
   })
 
   if (!existingTerminal) {
-    throw new NotFoundError(`Terminal con ID ${tpvId} no encontrada en el venue ${venueId}.`)
+    throw new NotFoundError(`Terminal con ID ${tpvId} no encontrada en la sucursal ${venueId}.`)
   }
 
   // 3. Verificar que la terminal está activada
@@ -1218,7 +1218,7 @@ const DEFAULT_VENUE_TPV_SETTINGS: VenueTpvSettings = {
  */
 export async function getVenueTpvSettings(venueId: string): Promise<VenueTpvSettings> {
   if (!venueId) {
-    throw new NotFoundError('El ID del Venue es requerido.')
+    throw new NotFoundError('El ID de la sucursal es requerido.')
   }
 
   const [terminal, venueSettings, venue] = await Promise.all([
@@ -1322,7 +1322,7 @@ export type VenueTpvSettingsSaved = VenueTpvSettings & {
 
 export async function updateVenueTpvSettings(venueId: string, settingsUpdate: Partial<VenueTpvSettings>): Promise<VenueTpvSettingsSaved> {
   if (!venueId) {
-    throw new NotFoundError('El ID del Venue es requerido.')
+    throw new NotFoundError('El ID de la sucursal es requerido.')
   }
 
   // 1. Separate venue-level VenueSettings fields from TpvConfig fields
@@ -1358,7 +1358,7 @@ export async function updateVenueTpvSettings(venueId: string, settingsUpdate: Pa
       SELECT id FROM "Terminal" WHERE "venueId" = ${venueId} ORDER BY id FOR NO KEY UPDATE
     `
     if (bloqueadas.length === 0) {
-      throw new NotFoundError('No hay terminales en este venue.')
+      throw new NotFoundError('No hay terminales en esta sucursal.')
     }
     // Se leen EXACTAMENTE las bloqueadas: una que llegue al negocio después no tiene candado y no se toca.
     const terminals = await tx.terminal.findMany({

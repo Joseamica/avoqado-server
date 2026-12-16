@@ -211,7 +211,7 @@ function mapEmployee(e: {
 async function requireScope(venueId: string) {
   const scope = await resolveScopeOrNull(venueId)
   if (!scope)
-    throw new BadRequestError('Este local aún no tiene un RFC/emisor fiscal configurado. Configura la facturación (CFDI) primero.')
+    throw new BadRequestError('Esta sucursal aún no tiene un RFC/emisor fiscal configurado. Configura la facturación (CFDI) primero.')
   return scope
 }
 

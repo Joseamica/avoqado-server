@@ -250,7 +250,7 @@ describe('set_product_iva', () => {
 
   it('un AppError 4xx (409 IVA_ENCENDIDO_OCUPADO) conserva su mensaje y código, y queda como warn con el negocio', async () => {
     const ocupado = new ConflictError(
-      'Hay facturas o ventas en proceso en tu organización; vuelve a intentar en un momento.',
+      'Hay facturas o ventas en proceso en tu negocio; vuelve a intentar en un momento.',
       'IVA_ENCENDIDO_OCUPADO',
     )
     const out = await confirmarConError(ocupado)

@@ -53,7 +53,8 @@ describe('casos dorados — el intérprete de referencia', () => {
       hash.update(readFileSync(resolve(ROOT, 'golden', file)))
     }
     // D2 (hz:abdd85a0:D2): cambia a propósito, por el glosario (Folio, Reembolso, Ticket, «Gracias por tu compra»).
-    expect(hash.digest('hex')).toBe('f516f87810be56158d78a4af3792711b082c05da589c02387eed3c431ce87df5')
+    // D7 (hz:a08efaeb:D7): la columna «Artículo» pasa a «Producto» (misma anchura: el papel no se mueve).
+    expect(hash.digest('hex')).toBe('8897ab448447daaab1f122a50559e8ac27c660d424f9db90ba711afd3ef49bad')
   })
 
   it.each(PAPER_WIDTHS)('EXCHANGE golden renders signed groups and the difference at width %i', width => {

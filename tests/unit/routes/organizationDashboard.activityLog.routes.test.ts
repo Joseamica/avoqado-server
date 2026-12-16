@@ -165,7 +165,7 @@ describe.each(PUERTAS)('%s', (_label, pedir, servicio) => {
 
     expect(res.status).toBe(403)
     expect(res.body).toMatchObject({ success: false, error: 'owner_required' })
-    expect(res.body.message).toMatch(/dueño de la organización/)
+    expect(res.body.message).toMatch(/dueño del negocio/)
     expect(servicio()).not.toHaveBeenCalled()
   })
 

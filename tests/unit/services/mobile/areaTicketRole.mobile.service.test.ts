@@ -117,7 +117,7 @@ describe('setTerminalAreaRole', () => {
   })
 
   it('con los vales apagados no cambia nada', async () => {
-    const disabled = Object.assign(new Error('Los vales por área no están habilitados para este local.'), {
+    const disabled = Object.assign(new Error('Los vales por área no están habilitados para esta sucursal.'), {
       statusCode: 403,
       code: 'AREA_TICKETS_DISABLED',
     })

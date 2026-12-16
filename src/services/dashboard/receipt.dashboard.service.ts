@@ -316,7 +316,7 @@ export async function sendReceiptByEmail(receiptId: string): Promise<DigitalRece
     // Send actual email using the email service with full receipt data
     const emailSent = await emailService.sendReceiptEmail(receipt.recipientEmail, {
       // Venue info
-      venueName: venue.name || 'Establecimiento',
+      venueName: venue.name || 'Sucursal',
       venueLogoUrl: venue.logo || undefined,
       venueAddress: venue.address || undefined,
       venueCity: venue.city || undefined,

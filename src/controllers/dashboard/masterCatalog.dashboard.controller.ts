@@ -91,7 +91,7 @@ function requestBody(req: Request): Record<string, unknown> {
   }
   const body = value as Record<string, unknown>
   if ('organizationId' in body || 'orgId' in body) {
-    throw new AppError('La organización sólo puede venir de la ruta', 422, true, 'CATALOG_SCOPE_FORGED')
+    throw new AppError('El negocio sólo puede venir de la ruta', 422, true, 'CATALOG_SCOPE_FORGED')
   }
   return body
 }

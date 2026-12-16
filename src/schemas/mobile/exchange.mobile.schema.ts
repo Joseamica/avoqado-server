@@ -40,10 +40,10 @@ export const createExchangeSchema = z.object({
               },
               objectOptions,
             ),
-            { required_error: 'Incluye los artículos que se devuelven.', invalid_type_error: 'Debe ser una lista de artículos.' },
+            { required_error: 'Incluye los productos que se devuelven.', invalid_type_error: 'Debe ser una lista de productos.' },
           )
-          .min(1, 'Incluye al menos un artículo que se devuelve.')
-          .max(100, 'Sólo se permiten hasta 100 artículos por cambio.'),
+          .min(1, 'Incluye al menos un producto que se devuelve.')
+          .max(100, 'Sólo se permiten hasta 100 productos por cambio.'),
         taken: z
           .array(
             z.object(
@@ -56,10 +56,10 @@ export const createExchangeSchema = z.object({
               },
               objectOptions,
             ),
-            { required_error: 'Incluye los artículos que se lleva.', invalid_type_error: 'Debe ser una lista de artículos.' },
+            { required_error: 'Incluye los productos que se lleva.', invalid_type_error: 'Debe ser una lista de productos.' },
           )
-          .min(1, 'Incluye al menos un artículo que se lleva.')
-          .max(100, 'Sólo se permiten hasta 100 artículos por cambio.'),
+          .min(1, 'Incluye al menos un producto que se lleva.')
+          .max(100, 'Sólo se permiten hasta 100 productos por cambio.'),
         staffId: id,
         deviceId: textSchema.min(1, 'El aparato es requerido.').max(128, 'El identificador del aparato no puede exceder 128 caracteres.'),
         createdAtLocal: dateTimeSchema,
@@ -98,7 +98,7 @@ export const createExchangeSchema = z.object({
           ctx.addIssue({
             code: z.ZodIssueCode.custom,
             path: ['returned', index, 'orderItemId'],
-            message: 'Un artículo está repetido en la devolución; junta su cantidad en un solo renglón.',
+            message: 'Un producto está repetido en la devolución; junta su cantidad en un solo renglón.',
             params: { code: 'EXCHANGE_DUPLICATE_LINE' },
           })
         }

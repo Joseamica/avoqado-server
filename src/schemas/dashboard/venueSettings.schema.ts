@@ -8,7 +8,7 @@ import { validateGoogleReviewLink } from '../../utils/googleReviewLink'
  */
 export const UpdateTpvSettingsSchema = z.object({
   params: z.object({
-    venueId: z.string().min(1, 'El ID del venue es requerido'),
+    venueId: z.string().min(1, 'El ID de la sucursal es requerido'),
   }),
   body: z.object({
     showReviewScreen: z.boolean().optional(),
