@@ -113,6 +113,7 @@ describe('D8 · alta de una orden de compra por renglón', () => {
       await prisma.purchaseOrder.deleteMany({ where: { venueId: { in: venueIds } } })
       await prisma.supplier.deleteMany({ where: { venueId: { in: venueIds } } })
       await prisma.rawMaterial.deleteMany({ where: { venueId: { in: venueIds } } })
+      await prisma.inventory.deleteMany({ where: { venueId: { in: venueIds } } })
       await prisma.product.deleteMany({ where: { venueId: { in: venueIds } } })
       await prisma.menuCategory.deleteMany({ where: { venueId: { in: venueIds } } })
       await prisma.activityLog.deleteMany({ where: { venueId: { in: venueIds } } })
@@ -577,7 +578,9 @@ describe('D8 · alta de una orden de compra por renglón', () => {
       expect([res.body.data.subtotal, res.body.data.taxAmount, res.body.data.total]).toEqual([20000, 1600, 21600])
     })
 
-    it('un producto IVA_0 sin insumo: la sombra nace IVA_0 y la orden no cobra IVA; el insumo ya existente no cambia', async () => {
+    // D1 (hz:99a60f18:D1): la tablet ya no crea insumos «sombra»: el producto de reventa es su propio renglón y toma el IVA de compra
+    // que le corresponde por su tratamiento de venta (`ivaDeCompraDelProducto`), igual que en el panel.
+    it('un producto IVA_0 de reventa: renglón del producto (sin sombra) y la orden no cobra IVA; si cambia su IVA, la siguiente sí', async () => {
       const n = await negocio()
       const categoria = await prisma.menuCategory.findFirstOrThrow({ where: { venueId: n.venueId } })
       const sufijo = randomUUID()
@@ -589,22 +592,23 @@ describe('D8 · alta de una orden de compra por renglón', () => {
           sku: `D8-AGUA-${sufijo}`.slice(0, 60),
           price: '20.00',
           trackInventory: true,
+          inventoryMethod: 'QUANTITY',
           unit: 'PIECE',
           ivaTratamiento: 'IVA_0',
         },
       })
+      await prisma.inventory.create({ data: { productId: agua.id, venueId: n.venueId, currentStock: new Decimal(0) } })
       const token = await conSesion(n)
       const res = await crearPorLaTablet(n, token, [{ productId: agua.id, quantity: 4, unitPrice: 2500 }])
       expect([res.status, res.body?.message]).toEqual([201, undefined])
 
-      const sombra = await prisma.rawMaterial.findFirstOrThrow({ where: { venueId: n.venueId, sku: agua.sku! } })
-      expect(sombra.ivaCompra).toBe('IVA_0')
+      expect(await prisma.rawMaterial.count({ where: { venueId: n.venueId, sku: agua.sku! } })).toBe(0)
       const orden = await leer(res.body.data.id as string)
       expect(importes(orden)).toEqual(['100.00', '0.00', '100.00'])
-      expect(orden.items.map(i => i.ivaCompra)).toEqual(['IVA_0'])
+      expect(orden.items.map(i => [i.productId, i.rawMaterialId, i.ivaCompra])).toEqual([[agua.id, null, 'IVA_0']])
 
-      // Si el dueño cambia la sombra a IVA_16, la siguiente orden de la tablet cobra su IVA (manda el insumo, no el producto).
-      await prisma.rawMaterial.update({ where: { id: sombra.id }, data: { ivaCompra: 'IVA_16' } })
+      // Si el dueño cambia el IVA del producto a 16 %, la siguiente orden de la tablet cobra su IVA.
+      await prisma.product.update({ where: { id: agua.id }, data: { ivaTratamiento: 'IVA_16' } })
       const otra = await leer(
         (await crearPorLaTablet(n, token, [{ productId: agua.id, quantity: 4, unitPrice: 2500 }])).body.data.id as string,
       )
