@@ -146,7 +146,7 @@
     "avoqado-android:app/src/main/java/com/avoqado/pos/auth/presentation/AppState.kt": [
       {
         "pagina": "android/impresoras/la-comanda-no-sale",
-        "sourceRef": "28380a362040f75e34e9ab081e53fd4f751d15ae"
+        "sourceRef": "2f5616008fcfe377cb30c8d30f8fc16ef5ead3c2"
       },
       {
         "pagina": "android/impresoras/pantalla-de-cocina-sin-internet",
@@ -154,7 +154,7 @@
       },
       {
         "pagina": "windows/impresoras/la-comanda-no-sale",
-        "sourceRef": "28380a362040f75e34e9ab081e53fd4f751d15ae"
+        "sourceRef": "2f5616008fcfe377cb30c8d30f8fc16ef5ead3c2"
       },
       {
         "pagina": "windows/impresoras/pantalla-de-cocina-sin-internet",
@@ -1136,7 +1136,7 @@
     "avoqado-android:app/src/main/java/com/avoqado/pos/core/domain/printing/ComandaDispatcher.kt": [
       {
         "pagina": "android/impresoras/la-comanda-no-sale",
-        "sourceRef": "28380a362040f75e34e9ab081e53fd4f751d15ae"
+        "sourceRef": "2f5616008fcfe377cb30c8d30f8fc16ef5ead3c2"
       },
       {
         "pagina": "android/impresoras/pantalla-de-cocina-sin-internet",
@@ -1144,7 +1144,7 @@
       },
       {
         "pagina": "windows/impresoras/la-comanda-no-sale",
-        "sourceRef": "28380a362040f75e34e9ab081e53fd4f751d15ae"
+        "sourceRef": "2f5616008fcfe377cb30c8d30f8fc16ef5ead3c2"
       },
       {
         "pagina": "windows/impresoras/pantalla-de-cocina-sin-internet",
@@ -2456,7 +2456,7 @@
     "avoqado-android:app/src/main/java/com/avoqado/pos/kds/data/PreparationDeliveryService.kt": [
       {
         "pagina": "android/impresoras/la-comanda-no-sale",
-        "sourceRef": "28380a362040f75e34e9ab081e53fd4f751d15ae"
+        "sourceRef": "2f5616008fcfe377cb30c8d30f8fc16ef5ead3c2"
       },
       {
         "pagina": "android/mesas/tiempos-cocina-y-liberar",
@@ -2464,7 +2464,7 @@
       },
       {
         "pagina": "windows/impresoras/la-comanda-no-sale",
-        "sourceRef": "28380a362040f75e34e9ab081e53fd4f751d15ae"
+        "sourceRef": "2f5616008fcfe377cb30c8d30f8fc16ef5ead3c2"
       },
       {
         "pagina": "windows/mesas/tiempos-cocina-y-liberar",
@@ -2524,7 +2524,7 @@
       },
       {
         "pagina": "windows/impresoras/la-comanda-no-sale",
-        "sourceRef": "28380a362040f75e34e9ab081e53fd4f751d15ae"
+        "sourceRef": "2f5616008fcfe377cb30c8d30f8fc16ef5ead3c2"
       },
       {
         "pagina": "windows/impresoras/pantalla-de-cocina-sin-internet",
@@ -3450,7 +3450,7 @@
     "avoqado-android:app/src/main/java/com/avoqado/pos/orders/presentation/OrdersScreen.kt": [
       {
         "pagina": "android/impresoras/la-comanda-no-sale",
-        "sourceRef": "28380a362040f75e34e9ab081e53fd4f751d15ae"
+        "sourceRef": "2f5616008fcfe377cb30c8d30f8fc16ef5ead3c2"
       },
       {
         "pagina": "android/recibos/imprimir-y-reimprimir-recibo",
@@ -3470,7 +3470,7 @@
       },
       {
         "pagina": "windows/impresoras/la-comanda-no-sale",
-        "sourceRef": "28380a362040f75e34e9ab081e53fd4f751d15ae"
+        "sourceRef": "2f5616008fcfe377cb30c8d30f8fc16ef5ead3c2"
       },
       {
         "pagina": "windows/recibos/imprimir-y-reimprimir-recibo",
@@ -3492,7 +3492,7 @@
     "avoqado-android:app/src/main/java/com/avoqado/pos/orders/presentation/OrdersViewModel.kt": [
       {
         "pagina": "android/impresoras/la-comanda-no-sale",
-        "sourceRef": "28380a362040f75e34e9ab081e53fd4f751d15ae"
+        "sourceRef": "2f5616008fcfe377cb30c8d30f8fc16ef5ead3c2"
       },
       {
         "pagina": "android/recibos/imprimir-y-reimprimir-recibo",
@@ -3500,7 +3500,7 @@
       },
       {
         "pagina": "windows/impresoras/la-comanda-no-sale",
-        "sourceRef": "28380a362040f75e34e9ab081e53fd4f751d15ae"
+        "sourceRef": "2f5616008fcfe377cb30c8d30f8fc16ef5ead3c2"
       },
       {
         "pagina": "windows/recibos/imprimir-y-reimprimir-recibo",
@@ -3838,7 +3838,7 @@
       },
       {
         "pagina": "android/impresoras/la-comanda-no-sale",
-        "sourceRef": "28380a362040f75e34e9ab081e53fd4f751d15ae"
+        "sourceRef": "2f5616008fcfe377cb30c8d30f8fc16ef5ead3c2"
       },
       {
         "pagina": "android/impresoras/pantalla-de-cocina-sin-internet",
@@ -3890,7 +3890,7 @@
       },
       {
         "pagina": "windows/impresoras/la-comanda-no-sale",
-        "sourceRef": "28380a362040f75e34e9ab081e53fd4f751d15ae"
+        "sourceRef": "2f5616008fcfe377cb30c8d30f8fc16ef5ead3c2"
       },
       {
         "pagina": "windows/impresoras/pantalla-de-cocina-sin-internet",
@@ -3956,7 +3956,7 @@
       },
       {
         "pagina": "android/impresoras/la-comanda-no-sale",
-        "sourceRef": "28380a362040f75e34e9ab081e53fd4f751d15ae"
+        "sourceRef": "2f5616008fcfe377cb30c8d30f8fc16ef5ead3c2"
       },
       {
         "pagina": "android/impresoras/pantalla-de-cocina-sin-internet",
@@ -4028,7 +4028,7 @@
       },
       {
         "pagina": "windows/impresoras/la-comanda-no-sale",
-        "sourceRef": "28380a362040f75e34e9ab081e53fd4f751d15ae"
+        "sourceRef": "2f5616008fcfe377cb30c8d30f8fc16ef5ead3c2"
       },
       {
         "pagina": "windows/impresoras/pantalla-de-cocina-sin-internet",
@@ -5024,7 +5024,7 @@
       },
       {
         "pagina": "windows/impresoras/la-comanda-no-sale",
-        "sourceRef": "28380a362040f75e34e9ab081e53fd4f751d15ae"
+        "sourceRef": "2f5616008fcfe377cb30c8d30f8fc16ef5ead3c2"
       },
       {
         "pagina": "windows/impresoras/pantalla-de-cocina-sin-internet",
@@ -5034,11 +5034,11 @@
     "avoqado-android:app/src/main/java/com/avoqado/pos/printing/data/ComandasPendientesStore.kt": [
       {
         "pagina": "android/impresoras/la-comanda-no-sale",
-        "sourceRef": "28380a362040f75e34e9ab081e53fd4f751d15ae"
+        "sourceRef": "2f5616008fcfe377cb30c8d30f8fc16ef5ead3c2"
       },
       {
         "pagina": "windows/impresoras/la-comanda-no-sale",
-        "sourceRef": "28380a362040f75e34e9ab081e53fd4f751d15ae"
+        "sourceRef": "2f5616008fcfe377cb30c8d30f8fc16ef5ead3c2"
       }
     ],
     "avoqado-android:app/src/main/java/com/avoqado/pos/printing/data/EntregaPorWifi.kt": [
@@ -5054,11 +5054,11 @@
     "avoqado-android:app/src/main/java/com/avoqado/pos/printing/data/PoliticaDeReintento.kt": [
       {
         "pagina": "android/impresoras/la-comanda-no-sale",
-        "sourceRef": "28380a362040f75e34e9ab081e53fd4f751d15ae"
+        "sourceRef": "2f5616008fcfe377cb30c8d30f8fc16ef5ead3c2"
       },
       {
         "pagina": "windows/impresoras/la-comanda-no-sale",
-        "sourceRef": "28380a362040f75e34e9ab081e53fd4f751d15ae"
+        "sourceRef": "2f5616008fcfe377cb30c8d30f8fc16ef5ead3c2"
       }
     ],
     "avoqado-android:app/src/main/java/com/avoqado/pos/printing/data/PrinterService.kt": [
@@ -5074,7 +5074,7 @@
     "avoqado-android:app/src/main/java/com/avoqado/pos/printing/data/ReintentoDeComanda.kt": [
       {
         "pagina": "android/impresoras/la-comanda-no-sale",
-        "sourceRef": "28380a362040f75e34e9ab081e53fd4f751d15ae"
+        "sourceRef": "2f5616008fcfe377cb30c8d30f8fc16ef5ead3c2"
       },
       {
         "pagina": "android/impresoras/pantalla-de-cocina-sin-internet",
@@ -5086,7 +5086,7 @@
       },
       {
         "pagina": "windows/impresoras/la-comanda-no-sale",
-        "sourceRef": "28380a362040f75e34e9ab081e53fd4f751d15ae"
+        "sourceRef": "2f5616008fcfe377cb30c8d30f8fc16ef5ead3c2"
       },
       {
         "pagina": "windows/impresoras/pantalla-de-cocina-sin-internet",
@@ -5100,11 +5100,11 @@
     "avoqado-android:app/src/main/java/com/avoqado/pos/printing/data/ReplayDeComandasPendientes.kt": [
       {
         "pagina": "android/impresoras/la-comanda-no-sale",
-        "sourceRef": "28380a362040f75e34e9ab081e53fd4f751d15ae"
+        "sourceRef": "2f5616008fcfe377cb30c8d30f8fc16ef5ead3c2"
       },
       {
         "pagina": "windows/impresoras/la-comanda-no-sale",
-        "sourceRef": "28380a362040f75e34e9ab081e53fd4f751d15ae"
+        "sourceRef": "2f5616008fcfe377cb30c8d30f8fc16ef5ead3c2"
       }
     ],
     "avoqado-android:app/src/main/java/com/avoqado/pos/printing/data/model/PrinterModels.kt": [
@@ -5120,17 +5120,17 @@
     "avoqado-android:app/src/main/java/com/avoqado/pos/printing/presentation/AvisoDeComandaQueNoSalio.kt": [
       {
         "pagina": "android/impresoras/la-comanda-no-sale",
-        "sourceRef": "28380a362040f75e34e9ab081e53fd4f751d15ae"
+        "sourceRef": "2f5616008fcfe377cb30c8d30f8fc16ef5ead3c2"
       },
       {
         "pagina": "windows/impresoras/la-comanda-no-sale",
-        "sourceRef": "28380a362040f75e34e9ab081e53fd4f751d15ae"
+        "sourceRef": "2f5616008fcfe377cb30c8d30f8fc16ef5ead3c2"
       }
     ],
     "avoqado-android:app/src/main/java/com/avoqado/pos/printing/presentation/ImpresorasDeEstaCaja.kt": [
       {
         "pagina": "android/impresoras/la-comanda-no-sale",
-        "sourceRef": "28380a362040f75e34e9ab081e53fd4f751d15ae"
+        "sourceRef": "2f5616008fcfe377cb30c8d30f8fc16ef5ead3c2"
       },
       {
         "pagina": "windows/impresoras/agregar-y-probar-impresora",
@@ -5138,7 +5138,7 @@
       },
       {
         "pagina": "windows/impresoras/la-comanda-no-sale",
-        "sourceRef": "28380a362040f75e34e9ab081e53fd4f751d15ae"
+        "sourceRef": "2f5616008fcfe377cb30c8d30f8fc16ef5ead3c2"
       }
     ],
     "avoqado-android:app/src/main/java/com/avoqado/pos/printing/presentation/PrinterConfigSheet.kt": [
@@ -5722,7 +5722,7 @@
       },
       {
         "pagina": "android/impresoras/la-comanda-no-sale",
-        "sourceRef": "28380a362040f75e34e9ab081e53fd4f751d15ae"
+        "sourceRef": "2f5616008fcfe377cb30c8d30f8fc16ef5ead3c2"
       },
       {
         "pagina": "android/impresoras/pantalla-de-cocina-sin-internet",
@@ -5846,7 +5846,7 @@
       },
       {
         "pagina": "windows/impresoras/la-comanda-no-sale",
-        "sourceRef": "28380a362040f75e34e9ab081e53fd4f751d15ae"
+        "sourceRef": "2f5616008fcfe377cb30c8d30f8fc16ef5ead3c2"
       },
       {
         "pagina": "windows/impresoras/pantalla-de-cocina-sin-internet",
@@ -6454,7 +6454,7 @@
       },
       {
         "pagina": "android/impresoras/la-comanda-no-sale",
-        "sourceRef": "28380a362040f75e34e9ab081e53fd4f751d15ae"
+        "sourceRef": "2f5616008fcfe377cb30c8d30f8fc16ef5ead3c2"
       },
       {
         "pagina": "android/lealtad/canjear-puntos",
@@ -6494,7 +6494,7 @@
       },
       {
         "pagina": "windows/impresoras/la-comanda-no-sale",
-        "sourceRef": "28380a362040f75e34e9ab081e53fd4f751d15ae"
+        "sourceRef": "2f5616008fcfe377cb30c8d30f8fc16ef5ead3c2"
       },
       {
         "pagina": "windows/lealtad/canjear-puntos",
@@ -6532,7 +6532,7 @@
       },
       {
         "pagina": "android/impresoras/la-comanda-no-sale",
-        "sourceRef": "28380a362040f75e34e9ab081e53fd4f751d15ae"
+        "sourceRef": "2f5616008fcfe377cb30c8d30f8fc16ef5ead3c2"
       },
       {
         "pagina": "android/impresoras/pantalla-de-cocina-sin-internet",
@@ -6564,7 +6564,7 @@
       },
       {
         "pagina": "windows/impresoras/la-comanda-no-sale",
-        "sourceRef": "28380a362040f75e34e9ab081e53fd4f751d15ae"
+        "sourceRef": "2f5616008fcfe377cb30c8d30f8fc16ef5ead3c2"
       },
       {
         "pagina": "windows/impresoras/pantalla-de-cocina-sin-internet",
@@ -7340,7 +7340,7 @@
       },
       {
         "pagina": "android/impresoras/la-comanda-no-sale",
-        "sourceRef": "28380a362040f75e34e9ab081e53fd4f751d15ae"
+        "sourceRef": "2f5616008fcfe377cb30c8d30f8fc16ef5ead3c2"
       },
       {
         "pagina": "android/impresoras/pantalla-de-cocina-sin-internet",
@@ -7532,7 +7532,7 @@
       },
       {
         "pagina": "windows/impresoras/la-comanda-no-sale",
-        "sourceRef": "28380a362040f75e34e9ab081e53fd4f751d15ae"
+        "sourceRef": "2f5616008fcfe377cb30c8d30f8fc16ef5ead3c2"
       },
       {
         "pagina": "windows/impresoras/pantalla-de-cocina-sin-internet",
@@ -8638,7 +8638,7 @@
       },
       {
         "pagina": "windows/impresoras/la-comanda-no-sale",
-        "sourceRef": "28380a362040f75e34e9ab081e53fd4f751d15ae"
+        "sourceRef": "2f5616008fcfe377cb30c8d30f8fc16ef5ead3c2"
       }
     ],
     "avoqado-android:desktop/pos/src/main/kotlin/com/avoqado/pos/scale/UsbSerialScaleManager.kt": [
