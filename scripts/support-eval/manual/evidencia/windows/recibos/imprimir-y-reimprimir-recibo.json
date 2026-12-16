@@ -1,8 +1,8 @@
 {
   "pagina": "windows/recibos/imprimir-y-reimprimir-recibo",
   "sourceRepo": "avoqado-android",
-  "sourceRef": "f3795632d119e18f59d98d4f05b25ef31553648c",
-  "version": "2.25.80 + rama fix/hzd97109a2-d2-ticket-final (sin publicar)",
+  "sourceRef": "8b0f2a8b3b027627b859a7be8789d36016c50678",
+  "version": "2.25.80 + rama fix/hza029cb6b-d28-ticket-con-nombre (sin publicar)",
   "pasos": [
     {
       "paso": 1,
@@ -148,6 +148,11 @@
       "ruta": "Problema: «Imprimir ticket de la venta» sólo con dos cobros o más, sin devolución y que sumen la venta",
       "archivo": "app/src/main/java/com/avoqado/pos/orders/presentation/OrdersViewModel.kt",
       "linea": 490
+    },
+    {
+      "ruta": "El ticket dice el nombre de cada descuento, premio o cortesía; si no suman exacto, «Descuento»",
+      "archivo": "app/src/main/java/com/avoqado/pos/printing/receiptlayout/ReceiptLayoutInterpreter.kt",
+      "linea": 206
     }
   ],
   "aparato": {
