@@ -38,8 +38,8 @@ describe('Feature X', () => {
 
 ## Testing Commands
 
-> 🔴 Las corridas pesadas (suite completa, `pre-deploy`, typecheck) van por `../scripts/avq-verify.sh` o por el carril `ci/<tema>`,
-> nunca a pelo en esta Mac compartida (ver «Verificación repartida» en `../CLAUDE.md`). Un archivo de test suelto sí corre directo.
+> 🔴 Las corridas pesadas (suite completa, `pre-deploy`, typecheck) van por `../scripts/avq-verify.sh` o por el carril `ci/<tema>`, nunca a
+> pelo en esta Mac compartida (ver «Verificación repartida» en `../CLAUDE.md`). Un archivo de test suelto sí corre directo.
 
 ```bash
 npm test              # Run all tests
@@ -49,7 +49,7 @@ npm run test:workflows # End-to-end workflow tests
 npm run test:tpv      # TPV-specific tests
 npm run test:coverage # Generate coverage report
 npm run test:watch    # Watch mode
-npm run pre-deploy    # CI/CD simulation (MUST pass before push)
+npm run pre-deploy    # CI/CD simulation (the PR's CI runs the full suite; see the checklist below)
 ```
 
 ---
@@ -125,8 +125,9 @@ This ensures zero prettier/eslint warnings in commits. 🔴 Not `npm run format`
 ## Pre-Commit Checklist
 
 1. [ ] Does this change affect existing documentation?
-2. [ ] Did I run the module suite, and the full suite via `avq-verify` (4 shards) or the `ci/<tema>` lane when the change is broad?
-3. [ ] Did `pre-deploy` (typecheck + build + suite) pass — via `avq-verify` or the `ci/<tema>` lane, never bare on this Mac?
+2. [ ] Did I run, each on its own via `avq-verify`, the tests for what I touched + `tests/unit/architecture`, and `npm run typecheck`?
+3. [ ] Full suite, build and integration: the PR's CI, green on the exact commit before merging (trial since 2026-12-16; the recipe and its
+       exceptions live in the workspace root `AGENTS.md`, «Verificar»).
 4. [ ] Did I delete temporary scripts?
 5. [ ] No regressions in related features?
 6. [ ] If schema change: Did I create a proper migration (NOT `db push`)?
@@ -135,10 +136,10 @@ This ensures zero prettier/eslint warnings in commits. 🔴 Not `npm run format`
 
 ## Git Policy
 
-**Commits y unir: manda `AGENTS.md` de la raíz del workspace («Árbol, git y base»).** Lo tuyo terminado y sellado (verde en «Verificar», sin bloqueantes de Codex y
-sin una decisión pendiente) se commitea y se une a `develop` sin preguntar, con `gh pr merge <n> --match-head-commit <sha>`.
-Commitea sólo tus rutas (`git commit -m "<msg>" -- <rutas>`), nunca `git add -A`. Publicar a `main` (producción), sólo con el
-«publica» del founder.
+**Commits y unir: manda `AGENTS.md` de la raíz del workspace («Árbol, git y base»).** Lo tuyo terminado y sellado (verde en «Verificar», sin
+bloqueantes de Codex y sin una decisión pendiente) se commitea y se une a `develop` sin preguntar, con
+`gh pr merge <n> --match-head-commit <sha>`. Commitea sólo tus rutas (`git commit -m "<msg>" -- <rutas>`), nunca `git add -A`. Publicar a
+`main` (producción), sólo con el «publica» del founder.
 
 **Co-Authored-By policy:**
 
