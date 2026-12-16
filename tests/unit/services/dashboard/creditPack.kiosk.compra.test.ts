@@ -253,7 +253,14 @@ describe('fulfillPurchase · foto del recibo (código r1 #16 y r2 #16)', () => {
 
     expect(prismaMock.product.findMany).toHaveBeenCalledWith({
       where: { id: { in: ['prod-1'] }, venueId: VENUE },
-      select: { id: true, name: true },
+      // Codex r3 #2 y r5 #1: ¿se sigue ofreciendo y sigue en el paquete?, en la misma consulta.
+      select: {
+        id: true,
+        name: true,
+        active: true,
+        deletedAt: true,
+        _count: { select: { creditPackItems: { where: { creditPackId: PACK.id } } } },
+      },
       take: 1,
     })
   })

@@ -65,6 +65,8 @@ const createMockPack = () => ({
   validityDays: 30,
   maxPerCustomer: null,
   active: true,
+  // hz:e681e423:D1: la foto de lo que se cobra viaja en la sesión; un paquete sin productos no abre el pago.
+  items: [{ id: 'item-1', creditPackId: PACK_ID, productId: 'prod-clase', quantity: 10, unlimited: false }],
 })
 
 /** Una compra guardada como la lee el recibo (lo que guardó + el nombre del paquete y de cada clase). */
