@@ -1394,6 +1394,9 @@ async function autorizadorDelDescuentoEnTx(
   )
 }
 
+/** 4d: el descuento a mano o el cupón que autorizó un gerente con su PIN, para la bitácora (quién autorizó la fila y, si fue otro, el PIN). */
+type AutorizadoConPin = { cupon?: string; por: string; pin?: string }
+
 export async function createOrderWithItems(
   venueId: string,
   input: TpvCreateOrderWithItemsInput,
@@ -1684,12 +1687,13 @@ export async function createOrderWithItems(
 
   // Etapa 3 del KDS: un carrito GRATIS nace pagado en esta transacción ⇒ lleva la marca de cocina. FUERA de la tx.
   const marcarCocina = totalPesos === 0 ? await debeMarcarCocina(venueId) : false
-  // 4d: lo que un gerente autorizó con su PIN (descuento a mano o cupón) se anota en la bitácora tras crear la venta. Se escribe dentro
-  // de la transacción y se reinicia en cada intento: un reintento por bloqueo no deja la anotación de un intento que no quedó.
-  let autorizadoConPin: { cupon?: string; por: string; pin?: string } | null = null
+  // 4d: lo que un gerente autorizó con su PIN (descuento a mano o cupón) se anota en la bitácora tras crear la venta. Sale al retorno de
+  // la transacción (R65 b): un reintento por bloqueo no deja la anotación de un intento que no quedó. La venta que gana una carrera de
+  // la misma llave (P2002, abajo) ya anotó la suya: aquí queda en null.
+  let autorizadoConPin: AutorizadoConPin | null = null
   let createdOrder
   try {
-    createdOrder = await runCreateOrderTransaction()
+    ;({ order: createdOrder, autorizadoConPin } = await runCreateOrderTransaction())
   } catch (err: any) {
     // 🛡️ Carrera idempotente (espejo del sibling /mobile, payCashOrder): dos
     // retries con el MISMO externalId pueden pasar ambos el pre-check de arriba
@@ -1737,7 +1741,7 @@ export async function createOrderWithItems(
 
   // 4d: el descuento a mano o el cupón que autorizó un gerente con su PIN queda en la bitácora del dueño, con quién lo autorizó (también
   // queda en la fila del descuento). Fuera de la transacción y sin esperar, como el descuento del cliente de arriba.
-  const conPin = autorizadoConPin as { cupon?: string; por: string; pin?: string } | null
+  const conPin = autorizadoConPin
   if (conPin) {
     void logAction({
       staffId: input.performedBy ?? input.staffId ?? null,
@@ -1758,7 +1762,7 @@ export async function createOrderWithItems(
   async function runCreateOrderTransaction() {
     return withDeadlockRetry(
       async tx => {
-        autorizadoConPin = null
+        let anotacion: AutorizadoConPin | null = null
         // D13 (Codex r2 #4): el candado de la llave, primero (como el mostrador de /mobile): un reintento que revisa sus extras lo espera.
         if (externalId) await tx.$queryRaw(candadoDeLaLlave(venueId, externalId))
         if (input.tableId) await lockTableOrderScope(tx, { venueId, orderIds: [], tableIds: [input.tableId] })
@@ -1903,7 +1907,7 @@ export async function createOrderWithItems(
           : undefined
         if (orderDiscount && orderDiscountPesos > 0) {
           // Codex código r7 #2: se anota sólo el cupón que sí quedó en la venta (uno que no rebaja nada no tiene fila).
-          if (cupon && autorizoElCupon) autorizadoConPin = { cupon: cupon.code, por: autorizoElCupon }
+          if (cupon && autorizoElCupon) anotacion = { cupon: cupon.code, por: autorizoElCupon }
           const fila = filaDeDescuentoDeCatalogoEnCuenta({
             orderId: order.id,
             discount: orderDiscount,
@@ -1936,7 +1940,7 @@ export async function createOrderWithItems(
           const autorizadorDeLaFila = descuentoLibreRegala ? (input.regaloAutorizadoPor ?? autorizoElDescuento) : autorizoElDescuento
           // Codex código r7 #1: la bitácora dice el mismo autorizador que la fila y, si el PIN fue de otro gerente, también a ése.
           if (autorizoElDescuento)
-            autorizadoConPin = {
+            anotacion = {
               por: autorizadorDeLaFila ?? autorizoElDescuento,
               ...(autorizadorDeLaFila && autorizadorDeLaFila !== autorizoElDescuento ? { pin: autorizoElDescuento } : {}),
             }
@@ -2035,7 +2039,7 @@ export async function createOrderWithItems(
           }
         }
 
-        return order
+        return { order, autorizadoConPin: anotacion }
       },
       { etiqueta: 'createOrderWithItems', ...ORDER_LOCK_WAIT_BUDGET },
     )
