@@ -3,25 +3,23 @@
  *
  * Prisma 6 sólo revisa una conexión al prestarla si lleva 15 s sin revisarla, y una consulta suelta que falla la REGRESA al juego: tras un
  * corte corto (<15 s) de la base, con ella ya arriba, lo que tomaba una muerta contestaba P1017 hasta ~14 s (medido el 16-dic-2026). En
- * cambio, una transacción que no puede ni empezar en ella SÍ la saca. Así que al primer P1017 se abren tantas transacciones vacías como
- * conexiones caben en el juego: las muertas salen (1 a 40 ms) y las sanas ni se enteran.
+ * cambio, una transacción que no puede ni empezar en ella SÍ la saca. Así que al primer P1017 se abren transacciones vacías, de una en una,
+ * hasta topar con una conexión sana (~20 ms para 18).
  *
- * 🔴 No cambiarlo por `$disconnect()`: corta las transacciones interactivas sanas, y una puede ser un cobro. Tampoco por un cliente nuevo: un
- * lote cuyas consultas se prepararon con los dos clientes se parte y deja de ser todo o nada (Codex r1).
- * 🔴 Sólo se repite lo que no pudo escribir: una lectura suelta del ORM, y una transacción cuyo callback no llegó a correr (falló su BEGIN).
- * Un P1017 también puede ser un COMMIT que sí guardó: una escritura, un SQL a mano, un lote o una transacción empezada dan su error.
+ * 🔴 No repite NADA: lo que falló contesta su error como siempre. Repetir, aunque sea una lectura, dejaba escribir a una petición del MCP ya
+ * cancelada (Codex r1 y r2).
+ * 🔴 De una en una a propósito: todas a la vez ocupaban el juego, y con la base congelada fallaban más cobros que sin esto (medido).
+ * 🔴 Ni `$disconnect()` (corta transacciones sanas) ni un cliente nuevo (un lote preparado a medias se parte en dos).
  */
-import { Prisma, type PrismaClient } from '@prisma/client'
+import type { PrismaClient } from '@prisma/client'
 import logger from '../config/logger'
-import { READ_OPERATIONS, refuseNewWork } from './requestCancellation'
 
-/** Topes para no estorbar: con el juego lleno, la limpieza suelta su turno pronto, y quien espera la limpieza sigue aunque no acabe. */
+/** Con el juego lleno, la limpieza suelta su turno pronto: lo que espera es trabajo de verdad. */
 const TURNO_MS = 250
-const ESPERA_MS = 500
 
 let cliente: Pick<PrismaClient, '$transaction'> | undefined
 let conexiones = 0
-let limpieza: Promise<void> | undefined
+let limpiando = false
 let limpiezas = 0
 
 /** Con qué cliente se limpia (el base, sin extensiones) y cuántas conexiones caben en su juego. Lo llama `prismaClient.ts` al crearlo. */
@@ -35,85 +33,42 @@ export const vecesLimpiado = (): number => limpiezas
 
 const esConexionMuerta = (error: unknown): boolean => (error as { code?: unknown } | null)?.code === 'P1017'
 
-/** Una sola limpieza a la vez: las que fallan juntas esperan la misma. Nunca lanza; si la base sigue abajo, no arregla nada y ya. */
-function sacarLasMuertas(): Promise<void> {
-  limpieza ??= (async () => {
-    limpiezas++
-    const inicio = Date.now()
-    // Todas a la vez a propósito: de una en una, el juego prestaría varias veces la misma conexión sana.
-    const resultados = await Promise.allSettled(
-      Array.from({ length: conexiones }, async () => cliente?.$transaction(async () => undefined, { maxWait: TURNO_MS })),
-    )
-    limpieza = undefined
-    logger.warn('[base-reiniciada] la base cerró conexiones: se sacaron las muertas', {
-      muertas: resultados.filter(r => r.status === 'rejected' && esConexionMuerta(r.reason)).length,
-      ms: Date.now() - inicio,
-      limpiezas,
-    })
-  })()
-  return limpieza
-}
-
-/** Corre la operación; si se topó con una conexión muerta, limpia, y si no alcanzó a escribir nada la repite UNA vez. */
-async function conLimpieza<T>(operacion: () => Promise<T>, sePuedeRepetir: () => boolean): Promise<T> {
-  try {
-    return await operacion()
-  } catch (error) {
-    if (!esConexionMuerta(error)) throw error
-    const limpia = sacarLasMuertas()
-    if (!sePuedeRepetir()) throw error
-    let reloj: NodeJS.Timeout | undefined
-    await Promise.race([limpia, new Promise(seguir => (reloj = setTimeout(seguir, ESPERA_MS)))])
-    clearTimeout(reloj)
-    // La repetición entra por debajo del freno del MCP: si mientras tanto cancelaron la petición, se rechaza como cualquier lectura nueva.
-    const cancelada = refuseNewWork()
-    if (cancelada) throw cancelada
-    return operacion()
+/** Una sola limpieza a la vez y nunca lanza. Se detiene en la primera sana, o en cualquier otro error (la base sigue abajo, juego lleno). */
+async function sacarLasMuertas(): Promise<void> {
+  if (limpiando || !cliente) return
+  limpiando = true
+  limpiezas++
+  let muertas = 0
+  while (muertas < conexiones) {
+    const error = await cliente
+      .$transaction(async () => undefined, { maxWait: TURNO_MS })
+      .then(
+        () => undefined,
+        e => e,
+      )
+    if (!esConexionMuerta(error)) break
+    muertas++
   }
+  limpiando = false
+  logger.warn('[base-reiniciada] la base cerró conexiones: se sacaron las muertas', { muertas, limpiezas })
 }
 
 interface Operacion {
-  model?: string
-  operation: string
   args: unknown
   query: (args: unknown) => Promise<unknown>
-  __internalParams?: { transaction?: unknown }
 }
 
-/**
- * En la cadena de `prismaClient.ts` va después de todas las de consultas y antes de la de transacciones: el `$transaction` de aquí abre con su
- * cliente padre, y sólo así el `tx` conserva el freno del MCP, el aparato y el candado de ventas apagadas.
- * Lo de adentro de una transacción o de un lote no se toca: responde por ello su `$transaction`.
- */
+/** Sólo mira el error de cada operación: no la cambia, no la repite y no la hace esperar. */
 export const extensionBaseReiniciada = {
   name: 'base-reiniciada',
   query: {
-    async $allOperations({ model, operation, args, query, __internalParams: interno }: Operacion) {
-      if (interno?.transaction) return query(args)
-      return conLimpieza(
-        () => query(args),
-        () => !!model && READ_OPERATIONS.has(operation),
-      )
-    },
-  },
-  client: {
-    $transaction(this: unknown, ...args: unknown[]): Promise<unknown> {
-      const { $parent } = Prisma.getExtensionContext(this) as unknown as {
-        $parent: { $transaction: (...transactionArgs: unknown[]) => Promise<unknown> }
+    async $allOperations({ args, query }: Operacion) {
+      try {
+        return await query(args)
+      } catch (error) {
+        if (esConexionMuerta(error)) void sacarLasMuertas()
+        throw error
       }
-      const [trabajo, ...opciones] = args
-      const esLote = typeof trabajo !== 'function'
-      let empezo = false
-      const anotado = esLote
-        ? trabajo
-        : (tx: unknown) => {
-            empezo = true
-            return trabajo(tx)
-          }
-      return conLimpieza(
-        () => $parent.$transaction(anotado, ...opciones),
-        () => !esLote && !empezo,
-      )
     },
   },
 } as const

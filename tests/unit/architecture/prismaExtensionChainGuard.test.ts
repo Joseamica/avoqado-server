@@ -35,9 +35,8 @@ const APPROVED_CHAIN = [
   // hz:ddfcd1d0:D5 (revisado): sólo envuelve la promesa de `query(args)` de una escritura de Order y cambia el error del disparador de
   // ventas apagadas por el 403; no lanza consultas propias, así que una operación de un lote sigue siendo una.
   { name: 'extensionVentasApagadas', module: './ventasApagadas', file: 'utils/ventasApagadas.ts' },
-  // hz:17c2d399:D1 (revisado): repite con el mismo `query(args)` una LECTURA SUELTA que se topó con una conexión muerta, y limpia el juego con
-  // transacciones vacías del cliente base, sin extensiones (el freno no las ve ni las cuenta). Con `__internalParams.transaction` (lote o
-  // interactiva) sólo llama a `query(args)`: una operación de un lote sigue siendo una. Antes de la de transacciones, después de las demás, a propósito.
+  // hz:17c2d399:D1 (revisado): llama a `query(args)` UNA vez y relanza su error; si fue una conexión muerta, limpia el juego aparte con
+  // transacciones vacías del cliente base, sin extensiones (el freno no las ve ni las cuenta). Una operación de un lote sigue siendo una.
   { name: 'extensionBaseReiniciada', module: './baseReiniciada', file: 'utils/baseReiniciada.ts' },
   { name: 'extensionCancellableTransactions', module: './requestCancellation', file: 'utils/requestCancellation.ts' },
 ]
@@ -45,7 +44,7 @@ const APPROVED_NAMES = new Set(APPROVED_CHAIN.map(e => e.name))
 
 /** The runtime dependencies each module of the brake may load. Anything new needs a review. */
 const APPROVED_RUNTIME_DEPENDENCIES: Record<string, string[]> = {
-  'utils/baseReiniciada.ts': ['@prisma/client', '../config/logger', './requestCancellation'],
+  'utils/baseReiniciada.ts': ['../config/logger'],
   'utils/queryResultGuard.ts': ['../config/logger'],
   'utils/requestCancellation.ts': ['@prisma/client', '@/observability/executionContext', './readOnlySql'],
   'utils/readOnlySql.ts': [],
