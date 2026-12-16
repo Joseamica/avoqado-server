@@ -291,9 +291,9 @@ interface RefundedItemSnapshot {
   amount: number
   productName: string | null
   productId: string | null
-  /** Lo que cobraba el renglón entero, y sus piezas, en el momento de devolver. */
-  lineChargedCents: number
-  lineQuantity: number
+  /** Lo que cobraba el renglón entero, y sus piezas, en el momento de devolver. Sólo una devolución por piezas lo dice. */
+  lineChargedCents?: number
+  lineQuantity?: number
 }
 
 interface RefundTransactionResult {
