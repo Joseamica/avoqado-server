@@ -1,8 +1,8 @@
 {
   "version": 1,
   "approvedBy": "Claude (regla del founder, 30-nov)",
-  "approvedAt": "2026-12-16T00:13:25.513Z",
-  "approvedHash": "c3d394846ec28938cebeed951206e8267c235051ad8b3687ece23776f3736ea5",
+  "approvedAt": "2026-12-16T00:58:01.493Z",
+  "approvedHash": "14a60c465e17a7a8eb1b5088bb04afd887fa37b98ca31c7bd24a06b3c1be25d2",
   "retired": {
     "android/cobro/caja-cerrada-al-cobrar": "Promete «Abrir caja» al cobrar y la caja «Ninguna», apagadas (VERSION_MINIMA_VARIAS_CAJAS en null). Quitar este renglón al prenderlas (hz:nube0000:nadb8e1e).",
     "dashboard/terminales/elegir-caja-de-un-aparato": "Promete «Abrir caja» al cobrar y la caja «Ninguna», apagadas (VERSION_MINIMA_VARIAS_CAJAS en null). Quitar este renglón al prenderlas (hz:nube0000:nadb8e1e)."
@@ -257,7 +257,7 @@
       "gateKind": "FEATURE"
     },
     "android/lealtad/premio-dice-agrega-producto": {
-      "sha256": "aa8f3137505e02b086f4128d68566f45cf706723bc6377e083c4266f83e4d2b9",
+      "sha256": "d34fe70d9178c90d551f732d8cbb168ebaff42edf37fb58edbe248e7d27d8cf4",
       "requiredPermissions": [
         "loyalty:read"
       ],
@@ -1835,7 +1835,7 @@
       "gateKind": "FEATURE"
     },
     "windows/lealtad/premio-dice-agrega-producto": {
-      "sha256": "87abc21584e0f310d10152823d4b477f1ae3f76ab3c0062fb8da8d698c3f662a",
+      "sha256": "0b57f67d23628a0eb48ff3b3d5c4df38deaab6bd15122551b06ec066ca1f3a2f",
       "requiredPermissions": [
         "loyalty:read"
       ],
