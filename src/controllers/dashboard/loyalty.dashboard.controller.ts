@@ -23,12 +23,14 @@ import * as cardDesignService from '@/services/wallet/cardDesign.service'
 import { logAction } from '@/services/dashboard/activity-log.service'
 import { tieneVariasPartes } from '@/services/wallet/partesDelPremio'
 import { redeemStampReward } from '@/services/wallet/redeemStampReward.service'
+import { tarjetaParaLaCaja } from '@/services/wallet/scanWalletPass.service'
 import { adjustStamps, contarVersionDeCartilla, getStampCardStatus } from '@/services/wallet/stampLedger.service'
 import { fetchDecodedPng, readPngSize } from '@/services/wallet/remotePng'
 import { stampStripPng } from '@/services/wallet/stampStripPng'
 import { buildStoragePath, uploadFileToStorage } from '@/services/storage.service'
 import { BadRequestError, NotFoundError } from '@/errors/AppError'
 import { MAX_PIXELES } from '@/services/wallet/pngDecode'
+import logger from '@/config/logger'
 import prisma from '@/utils/prismaClient'
 
 /**
@@ -414,8 +416,11 @@ export async function redeemStampRewardHandler(req: Request, res: Response) {
  */
 export async function getStampCardHandler(req: Request, res: Response) {
   const { venueId, customerId } = req.params
+  // hz:797e1cc9:D2: «Cobrar» del POS eligió a la clienta por nombre. Recibe además lo mismo que al escanear su tarjeta, para ofrecer el
+  // premio con el mismo aviso. Es aditivo: si esa lectura falla, la cartilla sale como siempre, sin el campo.
+  const paraCobrar = req.query?.forCheckout === 'true'
 
-  const [estado, pendientes, config] = await Promise.all([
+  const [estado, pendientes, config, checkoutCard] = await Promise.all([
     getStampCardStatus(venueId, customerId),
     prisma.stampReward.findMany({
       where: { venueId, customerId, status: 'PENDING' },
@@ -423,6 +428,12 @@ export async function getStampCardHandler(req: Request, res: Response) {
       orderBy: { createdAt: 'asc' },
     }),
     prisma.loyaltyConfig.findUnique({ where: { venueId } }),
+    paraCobrar
+      ? tarjetaParaLaCaja(venueId, customerId, { aceptaCombos: req.query.acceptsComboRewards === 'true' }).catch(error => {
+          logger.warn('No se pudo armar la tarjeta para cobrar; la cartilla sale sin ella', { venueId, customerId, error })
+          return undefined
+        })
+      : undefined,
   ])
 
   // `version` es la mitad del CAS del ajuste manual; `stampsEnabled` deja a la pantalla apagar el botón con su razón.
@@ -434,7 +445,7 @@ export async function getStampCardHandler(req: Request, res: Response) {
   // que `redeemStampReward` va a rechazar (`STAMP_REWARD_ONLY_AT_CHECKOUT`). Campo nuevo y opcional.
   const rewardsToClaim = pendientes.map(({ parts, ...premio }) => ({ ...premio, onlyAtCheckout: tieneVariasPartes(parts) }))
 
-  return res.status(200).json({ ...estado, version, stampsEnabled, rewardsToClaim })
+  return res.status(200).json({ ...estado, version, stampsEnabled, rewardsToClaim, ...(checkoutCard ? { checkoutCard } : {}) })
 }
 
 /**

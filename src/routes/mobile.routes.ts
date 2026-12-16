@@ -4004,6 +4004,8 @@ router.get(
 /**
  * GET /api/v1/mobile/venues/:venueId/customers/:customerId/stamp-card
  * Cartilla de sellos del cliente (avance, `version` y `stampsEnabled`) para el ajuste manual.
+ * `?forCheckout=true` (hz:797e1cc9:D2) agrega `checkoutCard`: lo mismo que el escaneo de su tarjeta, para ofrecer el premio en
+ * «Cobrar» al elegirla por nombre. `&acceptsComboRewards=true`: la caja sabe canjear combos, igual que en el escaneo.
  */
 router.get(
   '/venues/:venueId/customers/:customerId/stamp-card',
