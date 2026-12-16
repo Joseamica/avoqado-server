@@ -1,10 +1,9 @@
 /**
- * Permisos 4d-1, opción 3 (founder, 15-dic; hz:a3cf9914:D28): la migración `…_cortesia_un_solo_nombre`, contra Postgres real.
- *  - lo guardado con `tpv-orders:comp` pasa a `orders:comp`, sin repetirlo, en conjuntos y en puestos con lista exacta;
- *  - sólo cambia (y sólo avanza la fecha de) lo que traía el viejo; una segunda corrida no toca nada;
- *  - después la base rechaza guardar el viejo.
- * La base de pruebas ya corrió la migración (sus candados existen): la prueba los quita DENTRO de una transacción que se deshace,
- * siembra lo de antes, corre la migración y comprueba. No deja nada cambiado.
+ * Permisos 4d-1, opción 3 (founder, 15-dic; hz:a3cf9914:D28): la migración `…_cortesia_da_el_nombre_de_su_ruta`, contra Postgres.
+ *  - quien guardó SÓLO `tpv-orders:comp` recibe también `orders:comp` (regla 5), en conjuntos y en puestos con lista exacta;
+ *  - no le quita nada a nadie: el servidor anterior sigue contestando a las terminales mientras se publica (Codex 4d código r4 #2);
+ *  - sólo avanza la fecha de lo que cambió; una segunda corrida no toca nada.
+ * Siembra DENTRO de una transacción que se deshace, corre la migración y comprueba. No deja nada cambiado.
  * Correr (base desechable, nunca av-db-25): por avq-verify, en la nube, con el comando de integración del CI.
  */
 import '../../__helpers__/integration-setup'
@@ -16,8 +15,8 @@ import prisma from '@/utils/prismaClient'
 jest.setTimeout(60_000)
 
 const MIGRACIONES = path.join(__dirname, '../../../prisma/migrations')
-const carpeta = fs.readdirSync(MIGRACIONES).find(n => n.endsWith('_cortesia_un_solo_nombre'))
-if (!carpeta) throw new Error('Falta la migración …_cortesia_un_solo_nombre')
+const carpeta = fs.readdirSync(MIGRACIONES).find(n => n.endsWith('_cortesia_da_el_nombre_de_su_ruta'))
+if (!carpeta) throw new Error('Falta la migración …_cortesia_da_el_nombre_de_su_ruta')
 const SENTENCIAS = fs
   .readFileSync(path.join(MIGRACIONES, carpeta, 'migration.sql'), 'utf8')
   .replace(/--.*$/gm, '')
@@ -74,19 +73,6 @@ async function deshacer<T>(fn: (tx: Prisma.TransactionClient) => Promise<T>): Pr
   throw new Error('inalcanzable')
 }
 
-/** Lo que pasa si se intenta guardar algo: `null` si entró, el código de Postgres si la base lo rechazó. */
-async function intentar(tx: Prisma.TransactionClient, sql: string, ...valores: unknown[]): Promise<string | null> {
-  await tx.$executeRawUnsafe('SAVEPOINT intento')
-  try {
-    await tx.$executeRawUnsafe(sql, ...valores)
-    await tx.$executeRawUnsafe('RELEASE SAVEPOINT intento')
-    return null
-  } catch (e: any) {
-    await tx.$executeRawUnsafe('ROLLBACK TO SAVEPOINT intento')
-    return e?.meta?.code ?? e?.code ?? String(e)
-  }
-}
-
 const LISTAS: Record<string, string[]> = {
   soloViejo: ['orders:read', VIEJO],
   losDos: ['orders:comp', VIEJO, 'orders:read'],
@@ -94,8 +80,8 @@ const LISTAS: Record<string, string[]> = {
   ninguno: ['orders:read'],
 }
 const DESPUES: Record<string, string[]> = {
-  soloViejo: ['orders:read', 'orders:comp'],
-  losDos: ['orders:comp', 'orders:read'],
+  soloViejo: ['orders:read', VIEJO, 'orders:comp'],
+  losDos: ['orders:comp', VIEJO, 'orders:read'],
   soloNuevo: ['orders:comp'],
   ninguno: ['orders:read'],
 }
@@ -106,10 +92,8 @@ const PUESTOS: Record<string, StaffRole> = {
   ninguno: StaffRole.WAITER,
 }
 
-it('pasa el nombre viejo al nuevo sin repetirlo, sólo donde estaba, una sola vez; después la base ya no lo deja guardar', async () => {
+it('da el nombre nuevo sólo a quien tenía el viejo sin él, sin quitarle nada a nadie, una sola vez', async () => {
   const r = await deshacer(async tx => {
-    await tx.$executeRawUnsafe('ALTER TABLE "PermissionSet" DROP CONSTRAINT IF EXISTS "PermissionSet_cortesia_un_solo_nombre"')
-    await tx.$executeRawUnsafe('ALTER TABLE "VenueRolePermission" DROP CONSTRAINT IF EXISTS "VenueRolePermission_cortesia_un_solo_nombre"')
     for (const [clave, lista] of Object.entries(LISTAS)) {
       await tx.$executeRawUnsafe(
         `INSERT INTO "PermissionSet" (id, "venueId", name, permissions, "createdAt", "updatedAt") VALUES ($1, $2, $3, $4::text[], $5, $5)`,
@@ -143,19 +127,7 @@ it('pasa el nombre viejo al nuevo sin repetirlo, sólo donde estaba, una sola ve
     })
     let tocadasEnLaSegunda = 0
     for (const u of UPDATES) tocadasEnLaSegunda += await tx.$executeRawUnsafe(u)
-    const conjuntoConElViejo = await intentar(
-      tx,
-      `UPDATE "PermissionSet" SET permissions = array_append(permissions, $1) WHERE "venueId" = $2 AND name = 'ninguno'`,
-      VIEJO,
-      venueId,
-    )
-    const puestoConElViejo = await intentar(
-      tx,
-      `UPDATE "VenueRolePermission" SET "exactPermissions" = array_append("exactPermissions", $1) WHERE "venueId" = $2 AND role = 'WAITER'`,
-      VIEJO,
-      venueId,
-    )
-    return { conjuntos, puestos, tocadasEnLaSegunda, conjuntoConElViejo, puestoConElViejo }
+    return { conjuntos, puestos, tocadasEnLaSegunda }
   })
 
   for (const clave of Object.keys(LISTAS)) {
@@ -164,12 +136,9 @@ it('pasa el nombre viejo al nuevo sin repetirlo, sólo donde estaba, una sola ve
     expect([clave, conjunto.permissions]).toEqual([clave, DESPUES[clave]])
     expect([clave, puesto.exactPermissions]).toEqual([clave, DESPUES[clave]])
     // Sólo avanza la fecha de lo que cambió: un editor abierto sobre lo demás sigue guardando sin «Recarga la página».
-    const cambio = LISTAS[clave].includes(VIEJO)
+    const cambio = clave === 'soloViejo'
     expect([clave, conjunto.updatedAt.getTime() > ANTES.getTime()]).toEqual([clave, cambio])
     expect([clave, puesto.updatedAt.getTime() > ANTES.getTime()]).toEqual([clave, cambio])
   }
   expect(r.tocadasEnLaSegunda).toBe(0)
-  // 23514 = check_violation: la base rechaza el nombre viejo en un conjunto y en un puesto.
-  expect(r.conjuntoConElViejo).toBe('23514')
-  expect(r.puestoConElViejo).toBe('23514')
 })

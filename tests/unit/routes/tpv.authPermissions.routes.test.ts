@@ -37,7 +37,7 @@ jest.mock('@/utils/prismaClient', () => ({
     staffVenue: { findFirst: jest.fn(), findUnique: jest.fn() },
     venueRolePermission: { findUnique: jest.fn() },
     venue: { findUnique: jest.fn() },
-    staffOrganization: { findUnique: jest.fn() },
+    staffOrganization: { findUnique: jest.fn(), findFirst: jest.fn() },
   },
 }))
 
@@ -55,6 +55,7 @@ const staffVenueFindUnique = (prisma as any).staffVenue.findUnique as jest.Mock
 const staffVenueFindFirst = (prisma as any).staffVenue.findFirst as jest.Mock
 const venueFindUnique = (prisma as any).venue.findUnique as jest.Mock
 const staffOrganizationFindUnique = (prisma as any).staffOrganization.findUnique as jest.Mock
+const staffOrganizationFindFirst = (prisma as any).staffOrganization.findFirst as jest.Mock
 const venueRolePermissionFindUnique = (prisma as any).venueRolePermission.findUnique as jest.Mock
 
 const VENUE = 'venue-A'
@@ -80,6 +81,7 @@ beforeEach(() => {
   staffVenueFindFirst.mockResolvedValue(null)
   venueFindUnique.mockResolvedValue({ organizationId: 'org-1' })
   staffOrganizationFindUnique.mockResolvedValue(null)
+  staffOrganizationFindFirst.mockResolvedValue(null)
 })
 
 /** El token dice OWNER: es lo que la terminal trae desde que el dueño inició sesión. */
@@ -107,6 +109,17 @@ describe('GET /tpv/auth/permissions · la lista sale del rol VIGENTE, no del tok
     expect(r.body.data.role).toBe(StaffRole.CASHIER)
     expect(r.body.data.permissions).not.toContain(PERMISO)
     expect(r.body.data.permissions.sort()).toEqual(expandWildcards(resolveStaffVenuePermissions({ role: StaffRole.CASHIER }, null)).sort())
+  })
+
+  it('la DUEÑA de la organización con fila de CAJERA aquí recibe lo del OWNER, como la ruta; la declaración, de su fila (Codex 4d código r4 #3)', async () => {
+    staffVenueFindUnique.mockResolvedValue(miembro(StaffRole.CASHIER))
+    staffOrganizationFindFirst.mockResolvedValue({ id: 'so-1' })
+
+    const r = await conTokenDe(StaffRole.CASHIER)
+
+    expect(r.status).toBe(200)
+    expect(r.body.data.permissions).toEqual(expect.arrayContaining(['orders:comp', 'tpv-orders:comp']))
+    expect(r.body.data.permissions).not.toContain(PERMISO)
   })
 
   it('control · un OWNER vigente sí lo trae', async () => {

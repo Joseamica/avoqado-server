@@ -1,5 +1,6 @@
 import { getAll, getById, create, update, remove, duplicate } from '../../../../src/services/dashboard/permissionSet.service'
 import { prismaMock } from '../../../__helpers__/setup'
+import * as rangoEnLaSucursal from '../../../../src/services/access/rangoEnLaSucursal'
 import { BadRequestError, ConflictError, NotFoundError } from '../../../../src/errors/AppError'
 
 const mockPermissionSet = (overrides: Record<string, any> = {}) => ({
@@ -184,6 +185,49 @@ describe('PermissionSet Service', () => {
       prismaMock.permissionSet.update.mockResolvedValue(mockPermissionSet())
       await update('venue-1', 'ps-1', { name: 'Otro', permissions: ['reports:read'], basePermissions: ['reports:read'] }, 'OWNER' as any)
       expect((prismaMock.permissionSet.update.mock.calls[0][0] as any).data).toEqual({ name: 'Otro' })
+    })
+
+    it('un conjunto que ya traía el nombre viejo guardado: el panel de hoy lo devuelve en su lista y guarda sin él (Codex 4d código r4)', async () => {
+      prismaMock.staffVenue.findFirst.mockResolvedValue(null)
+      const guardada = ['orders:read', 'orders:comp', 'tpv-orders:comp']
+      prismaMock.permissionSet.findFirst.mockResolvedValue(mockPermissionSet({ permissions: guardada }))
+      prismaMock.permissionSet.update.mockResolvedValue(mockPermissionSet())
+      await update('venue-1', 'ps-1', { permissions: [...guardada, 'menu:read'], basePermissions: guardada }, 'MANAGER' as any)
+      expect((prismaMock.permissionSet.update.mock.calls[0][0] as any).data.permissions).toEqual([
+        'orders:read',
+        'orders:comp',
+        'menu:read',
+      ])
+    })
+
+    it('si otra persona ya lo guardó sin el nombre viejo, la lista con que se abrió no choca por él', async () => {
+      prismaMock.staffVenue.findFirst.mockResolvedValue(null)
+      prismaMock.permissionSet.findFirst.mockResolvedValue(mockPermissionSet({ permissions: ['orders:read', 'orders:comp'] }))
+      prismaMock.permissionSet.update.mockResolvedValue(mockPermissionSet())
+      const base = ['orders:read', 'orders:comp', 'tpv-orders:comp']
+      await update('venue-1', 'ps-1', { permissions: [...base, 'menu:read'], basePermissions: base }, 'OWNER' as any)
+      expect(prismaMock.permissionSet.update).toHaveBeenCalled()
+    })
+
+    it('crear y duplicar no guardan el nombre viejo', async () => {
+      prismaMock.permissionSet.count.mockResolvedValue(0)
+      prismaMock.permissionSet.create.mockResolvedValue(mockPermissionSet())
+      await create('venue-1', { name: 'Caja', permissions: ['orders:comp', 'tpv-orders:comp'], withoutTeamSalesHistory: true }, 'staff-1')
+      expect((prismaMock.permissionSet.create.mock.calls[0][0] as any).data.permissions).toEqual(['orders:comp'])
+      prismaMock.permissionSet.findFirst.mockResolvedValue(mockPermissionSet({ permissions: ['orders:comp', 'tpv-orders:comp'] }))
+      await duplicate('venue-1', 'ps-1', 'Copia', 'staff-1', 'MANAGER' as any)
+      expect((prismaMock.permissionSet.create.mock.calls[1][0] as any).data.permissions).toEqual(['orders:comp'])
+    })
+
+    it('la revisión de rango corre en la transacción del guardado, no en otra conexión (Codex 4d código r4 #5)', async () => {
+      const tx = Object.create(prismaMock)
+      prismaMock.$transaction.mockImplementationOnce((cb: any) => cb(tx))
+      const rango = jest.spyOn(rangoEnLaSucursal, 'exigirRangoSobreConjunto').mockResolvedValue(undefined)
+      prismaMock.permissionSet.findFirst.mockResolvedValue(mockPermissionSet({ permissions: ['orders:read'] }))
+      prismaMock.permissionSet.update.mockResolvedValue(mockPermissionSet())
+      await update('venue-1', 'ps-1', { permissions: ['orders:read', 'menu:read'], basePermissions: ['orders:read'] }, 'ADMIN' as any)
+      expect(rango).toHaveBeenCalledWith('venue-1', 'ps-1', 'ADMIN', tx)
+      rango.mockRestore()
     })
 
     it('la fila se aparta antes de leerla: dos guardados del mismo conjunto no se cruzan', async () => {

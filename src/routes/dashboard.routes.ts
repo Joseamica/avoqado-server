@@ -10338,7 +10338,7 @@ router.get(
  *                   showAsSeller: { type: boolean }
  *               editorDePermisos:
  *                 type: integer
- *                 description: 'Con qué editor guarda el panel (4d-1). Menor que el del SERVIDOR, sin él, o con el nombre viejo `tpv-orders:comp` en las casillas ⇒ 409 PANEL_DESACTUALIZADO («recarga la página del navegador») y no se escribe nada. También en crear y editar un conjunto.'
+ *                 description: 'Con qué editor guarda el panel (4d-1). Menor que el del SERVIDOR, o sin él ⇒ 409 PANEL_DESACTUALIZADO («recarga la página del navegador») y no se escribe nada. También en crear y editar un conjunto.'
  *               versionApariencia:
  *                 type: string
  *                 description: 'La `versionApariencia` del GET (`updatedAt` de su fila o `fabrica`). Si cambió, 409 EDITOR_DESACTUALIZADO y no se escribe nada. También sin `apariencia` (sólo casillas): un cambio ajeno del nombre da 409.'

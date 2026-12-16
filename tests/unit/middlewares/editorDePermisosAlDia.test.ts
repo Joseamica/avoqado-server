@@ -4,7 +4,8 @@
  * Una pestaña del DASHBOARD abierta antes de publicar 4d enseña la cortesía con su nombre viejo y con el significado de antes.
  * Guardar desde ahí cambiaría algo distinto de lo que el dueño ve. Por eso quien guarda casillas (un puesto o un conjunto) dice
  * con qué editor lo hace, y el SERVIDOR sólo acepta el de hoy o uno más nuevo: la pestaña vieja recibe «Recarga la página» y no
- * se escribe nada. El nombre viejo tampoco se acepta nunca: ya no se guarda (se genera sólo hacia la terminal instalada).
+ * se escribe nada. El nombre viejo de la cortesía no se rechaza aquí (un conjunto que ya lo traía lo devuelve el panel de hoy en
+ * su lista): lo quitan los servicios antes de escribir (Codex 4d código r4).
  */
 jest.mock('@/config/logger', () => ({
   __esModule: true,
@@ -49,13 +50,6 @@ describe('el editor de permisos que guarda debe estar al día', () => {
     expect(correr({ ...cambios(['orders:read']), editorDePermisos: EDITOR_DE_PERMISOS + 1 })).toBeUndefined()
   })
 
-  it.each([
-    ['marcar', cambios(['tpv-orders:comp'])],
-    ['desmarcar', cambios([], ['tpv-orders:comp'])],
-  ])('puesto: el nombre viejo de la cortesía al %s no se acepta, aunque el editor esté al día', (_, cuerpo) => {
-    esRecargar(correr({ ...cuerpo, editorDePermisos: EDITOR_DE_PERMISOS }))
-  })
-
   it('puesto con el cuerpo de antes de las listas exactas (`permissions`) también pide el editor', () => {
     esRecargar(correr({ permissions: ['orders:read'] }))
   })
@@ -64,14 +58,10 @@ describe('el editor de permisos que guarda debe estar al día', () => {
     esRecargar(correr({ name: 'Mesero plus', permissions: ['orders:read'] }))
   })
 
-  it('conjunto nuevo con el nombre viejo ⇒ «Recarga la página»', () => {
-    esRecargar(correr({ name: 'Mejorado', permissions: ['orders:read', 'tpv-orders:comp'], editorDePermisos: EDITOR_DE_PERMISOS }))
-  })
-
-  it('conjunto: si la lista con que abrió el editor trae el nombre viejo, es una pestaña de antes ⇒ «Recarga la página»', () => {
-    esRecargar(
+  it('conjunto que ya traía el nombre viejo guardado: el panel de hoy lo devuelve en su lista y guarda (Codex 4d código r4)', () => {
+    expect(
       correr({ permissions: ['orders:read'], basePermissions: ['orders:read', 'tpv-orders:comp'], editorDePermisos: EDITOR_DE_PERMISOS }),
-    )
+    ).toBeUndefined()
   })
 
   it('conjunto: el editor de hoy guarda, también «Todos los permisos»', () => {

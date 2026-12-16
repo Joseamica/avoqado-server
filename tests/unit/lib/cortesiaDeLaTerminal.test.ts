@@ -6,7 +6,13 @@
 import { StaffRole } from '@prisma/client'
 import { DEFAULT_PERMISSIONS, INDIVIDUAL_PERMISSIONS_BY_RESOURCE, evaluatePermissionList, hasPermission } from '@/lib/permissions'
 import { DEPENDENCIAS_DEL_EDITOR } from '@/lib/dependenciasDelEditor'
-import { PERMISOS_FUERA_DEL_CATALOGO, conNombresViejosDeLaTerminal, listaDeLaTpv, type FilaDeRol } from '@/lib/permisosDelRol'
+import {
+  PERMISOS_FUERA_DEL_CATALOGO,
+  conNombresViejosDeLaTerminal,
+  listaDeLaTpv,
+  listaTrasCambios,
+  type FilaDeRol,
+} from '@/lib/permisosDelRol'
 
 const exacta = (lista: string[]): FilaDeRol => ({
   permissions: [],
@@ -80,5 +86,32 @@ describe('cortesía: la terminal sigue a la ruta (`orders:comp`)', () => {
     for (const role of [StaffRole.MANAGER, StaffRole.ADMIN, StaffRole.OWNER]) {
       expect(conNombresViejosDeLaTerminal(listaDeLaTpv(role, null))).toEqual(expect.arrayContaining(['orders:comp', 'tpv-orders:comp']))
     }
+  })
+})
+
+// Codex 4d código r4 #1: «Todos los permisos» apagado o un comodín abierto armaban la lista con todo lo conocido, y el nombre viejo
+// es conocido (`PERMISOS_FUERA_DEL_CATALOGO`). Ningún guardado de un puesto lo escribe; lo que ya traía guardado se va al guardar.
+describe('guardar un puesto nunca escribe el nombre viejo de la cortesía', () => {
+  const lista = (r: ReturnType<typeof listaTrasCambios>) => {
+    if (!('lista' in r)) throw new Error(`esperaba lista: ${JSON.stringify(r)}`)
+    return r.lista
+  }
+
+  it('apagar «Todos los permisos» conserva la cortesía con su nombre, sin el viejo', () => {
+    const r = lista(listaTrasCambios(['*:*'], { marcar: [], desmarcar: [], accesoTotal: false }, StaffRole.ADMIN))
+    expect(r).toContain('orders:comp')
+    expect(r).not.toContain('tpv-orders:comp')
+  })
+
+  it('quitar otra casilla de un comodín de la terminal no hace aparecer el nombre viejo', () => {
+    const r = lista(listaTrasCambios(['tpv-orders:*', 'orders:comp'], { marcar: [], desmarcar: ['tpv-orders:void'] }, StaffRole.MANAGER))
+    expect(r).not.toContain('tpv-orders:comp')
+    expect(r).not.toContain('tpv-orders:void')
+  })
+
+  it('una fila que ya lo traía guardado lo pierde al guardar otra casilla, y la cortesía sigue', () => {
+    const r = lista(listaTrasCambios(['orders:read', 'orders:comp', 'tpv-orders:comp'], { marcar: ['menu:read'], desmarcar: [] }))
+    expect(r).toEqual(expect.arrayContaining(['orders:read', 'orders:comp', 'menu:read']))
+    expect(r).not.toContain('tpv-orders:comp')
   })
 })

@@ -2966,6 +2966,17 @@ router.get('/auth/permissions', authenticateTokenMiddleware, async (req: Request
       const customPerms = await rolePermissionService.getRolePermissions(venueId, role)
       // Nombres literales: en una fila de lista exacta también se abren los `*:acción` (`listaDeLaTpv`, Task 8).
       expandedPermissions = listaDeLaTpv(role, customPerms)
+      // La DUEÑA de la organización con una fila menor aquí: la ruta la autoriza como OWNER (`resolveUserRoleForVenue`), así que
+      // la terminal enseña lo del OWNER y no le pide un PIN de más (Codex 4d código r4 #3). La declaración «no se presentó
+      // tarjeta» la sigue decidiendo su fila (`miembroDelVenue`), como sin red.
+      const { role: rolDeLaRuta, source } = await resolveUserRoleForVenue({ userId: staffId, targetVenueId: venueId, req })
+      if (source === 'orgOwner' && rolDeLaRuta && rolDeLaRuta !== role) {
+        const deLaRuta = listaDeLaTpv(rolDeLaRuta, await rolePermissionService.getRolePermissions(venueId, rolDeLaRuta))
+        expandedPermissions = [
+          ...deLaRuta.filter(p => p !== NO_INSTRUMENT_PERMISSION),
+          ...expandedPermissions.filter(p => p === NO_INSTRUMENT_PERMISSION),
+        ]
+      }
     }
 
     logger.info(`[TPV] Permissions fetched for staff ${staffId} (${role}): ${expandedPermissions.length} permissions`)

@@ -1,6 +1,7 @@
 import prisma from '../../utils/prismaClient'
 import { BadRequestError, ConflictError, ForbiddenError, NotFoundError } from '../../errors/AppError'
 import { validatePermissionFormat, ungrantablePermissions, conHistorialDelEquipo } from '../../lib/permissions'
+import { sinNombresQueNoSeGuardan } from '../../lib/permisosDelRol'
 import type { Prisma, StaffRole } from '@prisma/client'
 import logger from '@/config/logger'
 import { exigirRangoSobreConjunto } from '@/services/access/rangoEnLaSucursal'
@@ -48,8 +49,18 @@ export async function getById(venueId: string, id: string) {
   return permissionSet
 }
 
-// El nombre viejo de la cortesía nunca llega a `create` ni a `update`: lo rechaza `exigirEditorDePermisosAlDia` en la ruta (4d-1).
-export async function create(venueId: string, data: CreatePermissionSetInput, createdBy: string, callerRole?: StaffRole) {
+/**
+ * El nombre viejo de la cortesía de la terminal no se guarda (4d-1, opción 3): se quita de lo que llega antes de validar, revisar
+ * el rango o comparar. Un conjunto que ya lo traía guardado lo devuelve el panel de hoy en sus listas (Codex 4d código r4).
+ */
+const sinNombresViejos = <T extends { permissions?: string[]; basePermissions?: string[] }>(data: T): T => ({
+  ...data,
+  ...(data.permissions && { permissions: sinNombresQueNoSeGuardan(data.permissions) }),
+  ...(data.basePermissions && { basePermissions: sinNombresQueNoSeGuardan(data.basePermissions) }),
+})
+
+export async function create(venueId: string, recibido: CreatePermissionSetInput, createdBy: string, callerRole?: StaffRole) {
+  const data = sinNombresViejos(recibido)
   // Check venue limit
   const count = await prisma.permissionSet.count({ where: { venueId } })
   if (count >= MAX_PERMISSION_SETS_PER_VENUE) {
@@ -138,9 +149,10 @@ async function actualizar(
   tx: Prisma.TransactionClient,
   venueId: string,
   id: string,
-  data: UpdatePermissionSetInput,
+  recibido: UpdatePermissionSetInput,
   callerRole?: StaffRole,
 ) {
+  const data = sinNombresViejos(recibido)
   // La fila se aparta ANTES de leerla (4d-1): dos guardados del mismo conjunto no se cruzan; el segundo compara contra lo que dejó
   // el primero.
   await tx.$queryRaw`SELECT 1 FROM "PermissionSet" WHERE id = ${id} AND "venueId" = ${venueId} FOR UPDATE`
@@ -157,7 +169,12 @@ async function actualizar(
   const sinTocar = data.permissions && data.basePermissions && mismaLista(data.permissions, data.basePermissions)
   // 4d-1, opción 3 (founder, 15-dic): quien sí tocó la lista la editó sobre la que abrió. Si otra persona la cambió mientras tanto,
   // guardar pisaría ese cambio sin verlo: «Recarga la página», como el editor de puestos, y no se escribe nada.
-  if (data.permissions && data.basePermissions && !sinTocar && !mismaLista(data.basePermissions, existing.permissions)) {
+  if (
+    data.permissions &&
+    data.basePermissions &&
+    !sinTocar &&
+    !mismaLista(data.basePermissions, sinNombresQueNoSeGuardan(existing.permissions))
+  ) {
     throw new ConflictError('Recarga la página: los permisos cambiaron desde que la abriste.', 'EDITOR_DESACTUALIZADO')
   }
   const pedida =
@@ -170,7 +187,8 @@ async function actualizar(
     // Privilege-escalation guard: can't grant permissions above the caller's own role.
     assertCanGrant(callerRole, data.permissions)
     // Ni cambiarle los permisos a alguien de rango mayor que lo usa (hz:4f44541a:D3).
-    await exigirRangoSobreConjunto(venueId, id, callerRole)
+    // Con la MISMA transacción: pedir otra conexión mientras ésta retiene la fila puede agotar el grupo (Codex 4d código r4 #5).
+    await exigirRangoSobreConjunto(venueId, id, callerRole, tx)
   }
 
   const permissionSet = await tx.permissionSet.update({
@@ -235,7 +253,8 @@ export async function duplicate(venueId: string, id: string, newName: string, cr
 
   // Privilege-escalation guard: can't duplicate a set whose permissions exceed the caller's
   // role (e.g. an ADMIN duplicating an OWNER-made `*:*` set to then assign it to themselves).
-  assertCanGrant(callerRole, existing.permissions as string[])
+  const permissions = sinNombresQueNoSeGuardan(existing.permissions)
+  assertCanGrant(callerRole, permissions)
 
   // Check venue limit
   const count = await prisma.permissionSet.count({ where: { venueId } })
@@ -248,7 +267,7 @@ export async function duplicate(venueId: string, id: string, newName: string, cr
       venueId,
       name: newName,
       description: existing.description,
-      permissions: existing.permissions,
+      permissions,
       color: existing.color,
       createdBy,
     },

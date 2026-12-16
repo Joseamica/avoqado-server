@@ -1,6 +1,5 @@
 import { NextFunction, Request, Response } from 'express'
 import { ConflictError } from '../errors/AppError'
-import { NOMBRES_QUE_NO_SE_GUARDAN } from '../lib/permisosDelRol'
 
 /**
  * El editor de permisos del DASHBOARD que puede guardar casillas (Permisos como Square 4d-1, opción 3 del founder, 15-dic;
@@ -22,14 +21,14 @@ export const panelDesactualizado = () =>
 /**
  * Va después del permiso y ANTES de validar el cuerpo (la validación quita los campos que no conoce). Una pestaña abierta antes de
  * publicar enseña casillas con el significado de antes: guardar desde ahí cambiaría algo distinto de lo que el dueño ve, así que
- * recibe «recarga la página del navegador» y no se escribe nada. El nombre viejo de la cortesía tampoco se acepta nunca: ya no se guarda.
- * Cambiar sólo el nombre o el color de un conjunto no toca casillas y pasa.
+ * recibe «recarga la página del navegador» y no se escribe nada. Cambiar sólo el nombre o el color de un conjunto no toca casillas
+ * y pasa. El nombre viejo de la cortesía NO se rechaza aquí: un conjunto que ya lo traía guardado lo devuelve el panel de hoy en su
+ * lista (lo rechazaría para siempre, Codex 4d código r4); lo quitan los servicios antes de escribir (`sinNombresQueNoSeGuardan`).
  */
 export function exigirEditorDePermisosAlDia(req: Request, _res: Response, next: NextFunction): void {
   const cuerpo = req.body ?? {}
   const listas = [cuerpo.cambios?.marcar, cuerpo.cambios?.desmarcar, cuerpo.permissions, cuerpo.basePermissions].filter(Array.isArray)
   if (cuerpo.cambios === undefined && listas.length === 0) return next()
   const alDia = typeof cuerpo.editorDePermisos === 'number' && cuerpo.editorDePermisos >= EDITOR_DE_PERMISOS
-  const traeNombreViejo = listas.some((l: unknown[]) => l.some(p => NOMBRES_QUE_NO_SE_GUARDAN.includes(p as string)))
-  next(alDia && !traeNombreViejo ? undefined : panelDesactualizado())
+  next(alDia ? undefined : panelDesactualizado())
 }
