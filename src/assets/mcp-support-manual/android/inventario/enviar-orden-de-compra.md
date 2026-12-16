@@ -7,6 +7,7 @@ task: enviar-orden-de-compra
 requiredPermissions:
   - inventory:read
   - inventory:update
+  - inventory:pos-section
 featureCode: INVENTORY_TRACKING
 gateKind: FEATURE
 sourceRepo: avoqado-android
@@ -31,7 +32,7 @@ keywords:
 
 ## Antes de empezar
 
-*Inventario* sale para gerente, administrador y dueño. *Órdenes de compra* depende del plan: sin él sale con candado. Para enviar la orden y mandar el correo hace falta el permiso de editar el inventario: sin él, la orden no muestra *Mandar por correo*. El correo del proveedor se pone en el panel de Avoqado.
+*Inventario* sale si tu puesto tiene «Inventario». *Órdenes de compra* depende del plan: sin él sale con candado. Para enviar la orden y mandar el correo hace falta el permiso de editar el inventario: sin él, la orden no muestra *Mandar por correo*. El correo del proveedor se pone en el panel de Avoqado.
 
 ## Pasos
 

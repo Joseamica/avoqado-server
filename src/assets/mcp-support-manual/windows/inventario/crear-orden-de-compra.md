@@ -7,6 +7,7 @@ task: crear-orden-de-compra
 requiredPermissions:
   - inventory:read
   - inventory:create
+  - inventory:pos-section
 featureCode: INVENTORY_TRACKING
 gateKind: FEATURE
 sourceRepo: avoqado-android
@@ -30,7 +31,7 @@ keywords:
 
 ## Antes de empezar
 
-*Inventario* sale para gerente, administrador y dueño. *Órdenes de compra* depende del plan: sin él sale con candado. Para crear la orden hace falta el permiso de crear en el inventario. El proveedor y su precio se dan de alta en el panel de Avoqado.
+*Inventario* sale si tu puesto tiene «Inventario». *Órdenes de compra* depende del plan: sin él sale con candado. Para crear la orden hace falta el permiso de crear en el inventario. El proveedor y su precio se dan de alta en el panel de Avoqado.
 
 ## Pasos
 

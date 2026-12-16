@@ -1,13 +1,13 @@
 {
   "pagina": "android/promociones/crear-editar-o-eliminar-cupones-y-descuentos",
   "sourceRepo": "avoqado-android",
-  "sourceRef": "276b0b523210fe37c2e6826390cc6693dc5b0cb4",
-  "version": "rama fix/a08efaeb-d7-ticket-producto (sin publicar): textos de la fase 3c de «un mismo nombre» (hz:a08efaeb:D7)",
+  "sourceRef": "7fd2597f4b6eaaa178d2e5c1d3c4fad5d8bd41b8",
+  "version": "rama feat/permisos-4c-secciones en 7fd2597f (ya con los nombres de «un mismo nombre»; sale en 2.25.81 o después)",
   "pasos": [
     {
       "paso": 1,
       "archivo": "app/src/main/java/com/avoqado/pos/settings/MoreMenuScreen.kt",
-      "linea": 668,
+      "linea": 679,
       "cita": "label = \"Catálogo\","
     },
     {
@@ -150,19 +150,19 @@
     {
       "permiso": "menu:read",
       "archivo": "app/src/main/java/com/avoqado/pos/core/domain/RoleManager.kt",
-      "linea": 479
+      "linea": 534
     },
     {
       "permiso": "discounts:read",
       "archivo": "app/src/main/java/com/avoqado/pos/articles/presentation/ArticlesViewModel.kt",
-      "linea": 199
+      "linea": 202
     }
   ],
   "plan": [
     {
       "featureCode": "PROMOTIONS",
       "archivo": "app/src/main/java/com/avoqado/pos/articles/presentation/ArticlesScreen.kt",
-      "linea": 342
+      "linea": 347
     }
   ],
   "sinInternet": [],
@@ -170,7 +170,7 @@
     {
       "ruta": "El descuento de un cupón no se cambia",
       "archivo": "app/src/main/java/com/avoqado/pos/articles/presentation/coupons/CouponFormSheet.kt",
-      "linea": 227
+      "linea": 231
     },
     {
       "ruta": "D7 (2.25.68): sin ver el menú, «Artículo» y «Categoría» salen apagados",
@@ -205,7 +205,7 @@
     {
       "ruta": "D7: cupón nuevo sin ver los descuentos, «Descuento» apagado",
       "archivo": "app/src/main/java/com/avoqado/pos/articles/presentation/coupons/CouponFormSheet.kt",
-      "linea": 200
+      "linea": 204
     },
     {
       "ruta": "D7: «Tu puesto no puede ver los descuentos: no puedes elegir a cuál aplica el cupón.»",
@@ -215,27 +215,27 @@
     {
       "ruta": "D7: cupón nuevo sin ver los descuentos, «Crear» apagado",
       "archivo": "app/src/main/java/com/avoqado/pos/articles/presentation/coupons/CouponFormSheet.kt",
-      "linea": 149
+      "linea": 151
     },
     {
       "ruta": "D7: «Tu puesto puede crear descuentos pero no ver la lista.»",
       "archivo": "app/src/main/java/com/avoqado/pos/articles/presentation/ArticlesViewModel.kt",
-      "linea": 1090
+      "linea": 1115
     },
     {
       "ruta": "D7: la lista de descuentos se pide de fondo",
       "archivo": "app/src/main/java/com/avoqado/pos/articles/data/ArticlesRepository.kt",
-      "linea": 735
+      "linea": 737
     },
     {
       "ruta": "D7: la lista de cupones se pide de fondo",
       "archivo": "app/src/main/java/com/avoqado/pos/articles/data/ArticlesRepository.kt",
-      "linea": 852
+      "linea": 854
     },
     {
       "ruta": "D7: un «no» de fondo no abre el aviso de permiso (ni el PIN)",
       "archivo": "app/src/main/java/com/avoqado/pos/core/data/network/ForbiddenInterceptor.kt",
-      "linea": 102
+      "linea": 120
     }
   ],
   "aparato": {

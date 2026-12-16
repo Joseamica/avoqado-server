@@ -5,6 +5,7 @@ product: windows
 category: maquina-de-efectivo
 task: pagar-te-debemos-de-la-maquina
 requiredPermissions:
+  - cash-drawer:pos-section
   - cash-drawer:pay-out
 money: true
 versionMin: 2.25.58
