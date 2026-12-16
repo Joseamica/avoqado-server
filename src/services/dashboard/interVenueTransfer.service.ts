@@ -755,7 +755,7 @@ export async function getSuppliedByArea(sourceVenueId: string, filters: { from?:
       missingPrice: boolean
     }>
   >`
-    SELECT t."destinationVenueId", v.name AS "destinationVenueName", MIN(i."destinationArea") AS area,
+    SELECT t."destinationVenueId", v.name AS "destinationVenueName", MIN(i."destinationArea" COLLATE "C") AS area, -- «Pastelería» antes que «pastelería» en cualquier base
            m.id AS "rawMaterialId", m.name, i.unit, SUM(i."quantityDispatched") AS quantity,
            SUM(ROUND(CASE WHEN i."presentationQuantityDispatched" IS NOT NULL
                           THEN i."presentationQuantityDispatched" * i."unitPrice"
