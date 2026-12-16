@@ -38,6 +38,7 @@ import {
   lockSeatCap,
 } from '@/services/access/seatCap.service'
 import { contratosNuevosQueMandan } from '@/services/planesLibres/planQueManda'
+import { marcarSeleccionUsada, seleccionPorAplicar } from '@/services/planesLibres/contratoLocal.service'
 import { GRANDFATHER_SELECT, resolveGrandfathered } from '@/services/access/grandfather'
 import { cancelPlan, type CancelPlanInput, type PlanState } from './planState.service'
 import { writeLegacyActivityAuditTx } from '../activityAudit.service'
@@ -316,24 +317,32 @@ export async function executeSeatReconciliation(
     const elDeAhora = venue?.conContratosNuevos ? (await contratosNuevosQueMandan([venueId], new Date(), tx)).get(venueId) : undefined
     // Codex b1b r32: manda sólo si el tope que se aplica (leído arriba) es el SUYO. Un contrato que confirmó entre las dos lecturas no cuenta
     // todavía: mezclar el tope de Gratis con su «la elección ya no aplica» apagaba justo a quien la dueña eligió conservar.
-    const nuevo = elDeAhora?.seatCap === cap ? elDeAhora : undefined
+    // C1 (r26 #1): si el cotejo falla (una publicación o una conversión entró entre las dos lecturas), esta pasada no suspende a nadie
+    // y sale, sin consulta nueva; la siguiente recalcula con el plan que ya manda. Con la marca apagada no hay segunda lectura: como B.
+    if (elDeAhora && elDeAhora.seatCap !== cap) return null
+    const nuevo = elDeAhora
     const anotherPlanGoverns = hayBasico || !!nuevo
     const pending = venue?.pendingSeatReconciliation as PendingSeatReconciliation | null | undefined
     if (options.noTodavia && (await options.noTodavia(tx, new Date(), pending ?? null))) return null
     // An explicit choice (the one a hybrid checkout carried) wins over the pending one; empty means "none given". Codex b1b r31 #5: not
     // under a LOCAL contract: it was made for what that purchase left (Free), and would turn off someone who fits in the prueba.
+    // C1 (r7 #10, r9 #6): under a LOCAL contract, the choice that contract carries (once), read from the contract that gave this cap.
+    const sel = nuevo?.fuente === 'LOCAL' ? await seleccionPorAplicar(tx, nuevo) : null
     const keep =
-      options.keepStaffVenueIds?.length && nuevo?.fuente !== 'LOCAL'
-        ? options.keepStaffVenueIds
-        : !anotherPlanGoverns && Array.isArray(pending?.keepStaffVenueIds)
-          ? pending.keepStaffVenueIds
-          : []
+      nuevo?.fuente === 'LOCAL'
+        ? (sel?.keep ?? [])
+        : options.keepStaffVenueIds?.length
+          ? options.keepStaffVenueIds
+          : !anotherPlanGoverns && Array.isArray(pending?.keepStaffVenueIds)
+            ? pending.keepStaffVenueIds
+            : []
     // D8 parada 7: las invitaciones que alguien esté aceptando se esperan, como develop.
     // Cleared once handled, so a re-delivered webhook (or a manual re-run) is a safe no-op. Before the audit row, as develop: a
     // selection the owner saves meanwhile waits for this row and is kept (Codex b1b r27 #1).
     const result = await ajustar(tx, venueId, cap, keep, 'esperar', async () => {
       if (pending) await tx.venue.update({ where: { id: venueId }, data: { pendingSeatReconciliation: null as unknown as object } })
     })
+    if (sel) await marcarSeleccionUsada(tx, sel.contratoId, new Date())
     return { cap, ...result }
   })
 

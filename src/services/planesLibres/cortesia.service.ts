@@ -14,13 +14,19 @@
  */
 import type { ContratoLocal, Prisma } from '@prisma/client'
 import AppError, { BadRequestError, ConflictError, NotFoundError } from '@/errors/AppError'
-import { topeDeUsuarios } from '@/services/access/seatCap.service'
+import { topeDeUsuarios, topeYContrato } from '@/services/access/seatCap.service'
 import { writeLegacyActivityAuditTx } from '@/services/activityAudit.service'
-import { ofertaVigente } from '@/services/billing/planOffer'
+import { ofertaVigente, tomarCandadoDeLaOferta } from '@/services/billing/planOffer'
 import { aV2, planDe } from '@/services/billing/planOfferV2'
 import prisma from '@/utils/prismaClient'
 import { DEMO_VENUE_STATUSES } from '@/lib/venueStatus.constants'
-import { ajustarEquipoEn, crearContratoLocal, moverFinDelContratoLocal } from './contratoLocal.service'
+import {
+  ajustarEquipoEn,
+  crearContratoLocal,
+  marcarSeleccionUsada,
+  moverFinDelContratoLocal,
+  seleccionPorAplicar,
+} from './contratoLocal.service'
 import {
   COBRO_EN_CURSO,
   cobroEnCursoSiVencio,
@@ -39,7 +45,7 @@ const CORREGIBLES = ['PRUEBA', 'PREPAGO', 'CORTESIA']
 export const MENSAJE_CORTESIA_APAGADA =
   'Los planes nuevos todavía no están prendidos. Publica una versión de planes libres antes de dar una cortesía.'
 
-type Tope = number | null
+export type Tope = number | null
 const baja = (antes: Tope, despues: Tope) => despues !== null && (antes === null || despues < antes)
 
 /**
@@ -47,8 +53,11 @@ const baja = (antes: Tope, despues: Tope) => despues !== null && (antes === null
  * revisión de Stripe (D8, parada 3 «A»: `exigirQueStripeNoCobreUnPlan`) → invitaciones y tope → tope de antes → `escribir` (contrato +
  * auditoría) → tope de después y recorte si bajó. Stripe va DESPUÉS de lo que puede fallar (Codex b1b r12 #7: un rechazo por una
  * pantalla vieja no le cierra a la dueña su liga de pago) y ANTES de cualquier fila.
+ * C1: devuelve lo que decide `escribir` (r7 #11). `revisado.funcionesDelPlan` y `o.sinVencerCompras` pasan a la revisión de Stripe
+ * (r13 #1, r7 #1); `o.conLaOferta` toma el candado de «Publicar» después de Stripe y antes de las filas (r8 #8), así lo que `escribir`
+ * lee de la oferta no cambia hasta el commit. Si el tope baja, el recorte usa la selección del contrato que dio ese tope (r7 #10).
  */
-async function cambiarElPlan<R extends { daCobertura: boolean }>(
+export async function cambiarElPlan<R extends { daCobertura: boolean; funcionesDelPlan?: string[] }, T>(
   venueId: string,
   revisar: (tx: Prisma.TransactionClient) => Promise<R>,
   escribir: (
@@ -56,8 +65,9 @@ async function cambiarElPlan<R extends { daCobertura: boolean }>(
     ahora: Date,
     topeAntes: Tope,
     revisado: R,
-  ) => Promise<{ contrato: ContratoLocal; auditar: (topeDespues: Tope) => Promise<void> }>,
-): Promise<ContratoLocal> {
+  ) => Promise<{ resultado: T; auditar: (topeDespues: Tope) => Promise<void> }>,
+  o: { sinVencerCompras?: boolean; conLaOferta?: boolean } = {},
+): Promise<T> {
   // F1: el lock_timeout de 15 s vence antes que este timeout; R5b: si las esperas suman el plazo (P2028), también 409 COBRO_EN_CURSO.
   const transaccion = prisma.$transaction(
     async tx => {
@@ -66,16 +76,29 @@ async function cambiarElPlan<R extends { daCobertura: boolean }>(
       // sin esperar: no forma ciclo) → 409 y no se escribe nada.
       if (!(await intentarCandadoDeCancelarElPlan(tx, venueId))) throw new AppError(MENSAJE_COBRO_EN_CURSO, 409, true, COBRO_EN_CURSO)
       const revisado = await revisar(tx)
-      if (revisado.daCobertura) await exigirQueStripeNoCobreUnPlan(tx, venueId)
+      if (revisado.daCobertura) {
+        const conStripe = {
+          ...(o.sinVencerCompras ? { sinVencerCompras: true } : {}),
+          ...(revisado.funcionesDelPlan ? { funcionesDelPlan: revisado.funcionesDelPlan } : {}),
+        }
+        // Sin opciones, la misma llamada de B (una cortesía sigue venciendo ligas y se da con una suelta viva, a propósito).
+        if (Object.keys(conStripe).length) await exigirQueStripeNoCobreUnPlan(tx, venueId, conStripe)
+        else await exigirQueStripeNoCobreUnPlan(tx, venueId)
+      }
+      if (o.conLaOferta) await tomarCandadoDeLaOferta(tx)
       // El candado de obligaciones otra vez (ya es de esta transacción: no espera), y las filas.
       await tomarCandadosDelPlan(tx, venueId, { esperar: true })
       const ahora = new Date()
       const topeAntes = await topeDeUsuarios(venueId, ahora, tx)
-      const { contrato, auditar } = await escribir(tx, ahora, topeAntes, revisado)
-      const topeDespues = await topeDeUsuarios(venueId, new Date(), tx)
+      const { resultado, auditar } = await escribir(tx, ahora, topeAntes, revisado)
+      const { cap: topeDespues, nuevo } = await topeYContrato(venueId, tx)
       await auditar(topeDespues)
-      if (baja(topeAntes, topeDespues)) await ajustarEquipoEn(tx, venueId, { cap: topeDespues })
-      return contrato
+      if (baja(topeAntes, topeDespues)) {
+        const sel = await seleccionPorAplicar(tx, nuevo)
+        await ajustarEquipoEn(tx, venueId, { cap: topeDespues, ...(sel ? { keepStaffVenueIds: sel.keep } : {}) })
+        if (sel) await marcarSeleccionUsada(tx, sel.contratoId, new Date())
+      }
+      return resultado
     },
     { timeout: TIMEOUT_CON_STRIPE_MS },
   )
@@ -136,7 +159,7 @@ export async function darCortesia(venueId: string, staffId: string, i: { planId:
           despues: { planId: plan.id, hasta: i.hasta.toISOString(), tope: topeDespues },
         },
       })
-    return { contrato, auditar }
+    return { resultado: contrato, auditar }
   })
 }
 
@@ -166,7 +189,7 @@ export async function extenderPrueba(venueId: string, staffId: string, i: { dias
           despues: { endsAt: contrato.endsAt.toISOString(), revision: contrato.revision, tope: topeDespues },
         },
       })
-    return { contrato, auditar }
+    return { resultado: contrato, auditar }
   })
 }
 
@@ -217,6 +240,6 @@ export async function corregirFin(
           },
         },
       })
-    return { contrato, auditar }
+    return { resultado: contrato, auditar }
   })
 }

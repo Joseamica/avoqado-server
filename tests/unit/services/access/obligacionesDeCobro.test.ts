@@ -11,6 +11,7 @@ import {
   clasificarSuscripcion,
   decidirEntregaDePlan,
   evaluarCompatibilidad,
+  sueltasQueElPlanAbsorbe,
   type CatalogoDeCobro,
   type ObligacionViva,
 } from '@/services/access/obligacionesDeCobro'
@@ -393,4 +394,51 @@ describe('decidirEntregaDePlan — una operación por FILA, no una sola acción'
       expect(decide({ filas: { PREMIUM: f(null, false) } })).toEqual({ filas: { PRO: { op: 'LIGAR', activar: true } }, reintentar: false })
     })
   })
+})
+
+describe('sueltasQueElPlanAbsorbe — el paso 3 de evaluarCompatibilidad, sacado sin cambiarlo (C1, r13 #1 y r20 #3)', () => {
+  const incluye = (tier: 'PRO' | 'PREMIUM', code: string) => code === 'CFDI' || (tier === 'PREMIUM' && code === 'INVENTORY_TRACKING')
+  const viva = (subscriptionId: string, ...proyecciones: ObligacionViva['proyecciones']): ObligacionViva => ({
+    subscriptionId,
+    proyecciones,
+  })
+  const conjuntos: ObligacionViva[][] = [
+    [],
+    [viva('sub_inv', { tipo: 'FUNCION', featureCode: 'INVENTORY_TRACKING' })],
+    [viva('sub_paq', { tipo: 'PAQUETE', featureCodes: ['INVENTORY_TRACKING', 'LOYALTY_PROGRAM'] })],
+    [viva('sub_paq', { tipo: 'PAQUETE', featureCodes: ['LOYALTY_PROGRAM'] })],
+    [
+      viva('sub_cfdi', { tipo: 'FUNCION', featureCode: 'CFDI' }),
+      viva('sub_paq', { tipo: 'PAQUETE', featureCodes: ['INVENTORY_TRACKING', 'RESERVATIONS'] }),
+    ],
+    [
+      viva('sub_otro', { tipo: 'AJENO', productId: 'prod_tokens' }),
+      viva('sub_inv', { tipo: 'FUNCION', featureCode: 'INVENTORY_TRACKING' }),
+    ],
+  ]
+
+  it('la suelta (FUNCION o dentro de un PAQUETE) que el plan trae sale, con su suscripción; la que no trae, no', () => {
+    const vivas = [
+      viva('sub_inv', { tipo: 'FUNCION', featureCode: 'INVENTORY_TRACKING' }),
+      viva('sub_paq', { tipo: 'PAQUETE', featureCodes: ['CFDI', 'LOYALTY_PROGRAM'] }),
+    ]
+    expect(sueltasQueElPlanAbsorbe(vivas, c => ['INVENTORY_TRACKING', 'CFDI'].includes(c))).toEqual([
+      { sub: 'sub_inv', code: 'INVENTORY_TRACKING' },
+      { sub: 'sub_paq', code: 'CFDI' },
+    ])
+    expect(sueltasQueElPlanAbsorbe(vivas, c => c === 'RESERVATIONS')).toEqual([])
+  })
+
+  it.each(conjuntos.flatMap(vivas => (['PRO', 'PREMIUM'] as const).map(tier => [vivas, tier] as const)))(
+    'equivalencia: comprar un plan da PLAN_ABSORBE_SUELTA con las mismas suscripciones que sueltasQueElPlanAbsorbe (%#)',
+    (vivas, tier) => {
+      const r = evaluarCompatibilidad(vivas, { tipo: 'PLAN', tier }, incluye)
+      const absorbidas = sueltasQueElPlanAbsorbe(vivas, code => incluye(tier, code))
+      if (absorbidas.length) {
+        expect(r).toEqual({ ok: false, codigo: 'PLAN_ABSORBE_SUELTA', suscripciones: [...new Set(absorbidas.map(x => x.sub))] })
+      } else {
+        expect(r).toEqual({ ok: true })
+      }
+    },
+  )
 })

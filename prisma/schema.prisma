@@ -6002,29 +6002,33 @@ model CapabilityGrant {
 /// Contrato de un plan que no pasa por Stripe: prueba, prepago, cortesía o prórroga. Sólo da acceso, nunca cobertura pagada.
 /// SQL: CHECK de `tipo`, PRORROGA ⇔ `prorrogaDe`, `endsAt > startsAt` y una sola PRUEBA por negocio (índice parcial).
 model ContratoLocal {
-  id           String            @id @default(cuid())
-  venueId      String
-  venue        Venue             @relation(fields: [venueId], references: [id], onDelete: Restrict)
-  tipo         String
+  id                String            @id @default(cuid())
+  venueId           String
+  venue             Venue             @relation(fields: [venueId], references: [id], onDelete: Restrict)
+  tipo              String
   /// PRORROGA: el contrato (local o híbrido) cuyo corte espera.
-  prorrogaDe   String?
-  planId       String
+  prorrogaDe        String?
+  planId            String
   /// Versión de la oferta cuyo plan congela.
-  ofertaNumero Int
-  featureCodes String[]
+  ofertaNumero      Int
+  featureCodes      String[]
   /// null = sin límite.
-  seatCap      Int?
-  startsAt     DateTime
+  seatCap           Int?
+  startsAt          DateTime
   /// Fin de la cobertura; las concesiones duran endsAt + GRACIA_DIAS.
-  endsAt       DateTime
-  endedAt      DateTime?
-  clientKey    String?
+  endsAt            DateTime
+  endedAt           DateTime?
+  clientKey         String?
   /// Staff, sin FK (como HybridPurchase.quotedById).
-  creadoPorId  String?
-  revision     Int               @default(1)
-  createdAt    DateTime          @default(now())
-  updatedAt    DateTime          @updatedAt
-  grants       CapabilityGrant[]
+  creadoPorId       String?
+  revision          Int               @default(1)
+  createdAt         DateTime          @default(now())
+  updatedAt         DateTime          @updatedAt
+  grants            CapabilityGrant[]
+  /// «Quién se queda» cuando el tope de ESTE contrato recorta (C1, r7 #10). Vacía = la regla de siempre.
+  keepStaffVenueIds String[]          @default([])
+  /// Cuándo se aplicó esa selección: se aplica una sola vez.
+  seleccionUsadaEn  DateTime?
 
   @@unique([venueId, clientKey])
   @@index([venueId, endedAt, endsAt])

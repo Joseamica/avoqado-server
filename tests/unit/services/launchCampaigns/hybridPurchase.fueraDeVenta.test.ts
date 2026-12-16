@@ -10,6 +10,9 @@
  *   también cita la vigente); sin versión del editor, todo como hoy
  *   (también la forma del `quote` y su hash).
  *
+ * C1: con la marca del negocio, cotizar y aceptar no venden una suelta que un prepago ya pagado trae (r14 #1); sin ella, ni lo
+ * preguntan (r19 #2).
+ *
  * Stripe, el inventario, la regla común (`autorizarObligacionNueva`, que aquí corre su callback con `prismaMock` como `tx`) y el
  * crédito de origen se simulan en su borde; la base es `prismaMock`.
  */
@@ -34,6 +37,11 @@ jest.mock('@/services/stripe.service', () => ({
 const autorizar = jest.fn()
 jest.mock('@/services/access/autorizarObligacionNueva', () => ({ autorizarObligacionNueva: (...a: unknown[]) => autorizar(...a) }))
 jest.mock('@/services/dashboard/seatReconciliation.service', () => ({ assertKeepSelection: jest.fn() }))
+// C1 (r14 #1, Astra 3): la comprobación de prepagos es la real (lee `prismaMock`); envuelta sólo para ver si se llama y con qué.
+jest.mock('@/services/planesLibres/contratoLocal.service', () => {
+  const real = jest.requireActual('@/services/planesLibres/contratoLocal.service')
+  return { ...real, exigirQueNingunPrepagoLaTraiga: jest.fn(real.exigirQueNingunPrepagoLaTraiga) }
+})
 const creditSource = jest.fn()
 jest.mock('@/services/launchCampaigns/hybridSources', () => ({ readHybridCreditSource: (...a: unknown[]) => creditSource(...a) }))
 
@@ -53,6 +61,7 @@ import { loQueTraeLaLinea } from '@/services/launchCampaigns/hybridQuote'
 import { compileHybridPublication } from '@/services/launchCampaigns/hybridOffer.service'
 import { hybridHash } from '@/services/launchCampaigns/hybridProvider'
 import { exigirCompraNuevaPermitida } from '@/services/billing/cotizacionDeLaOferta'
+import { exigirQueNingunPrepagoLaTraiga } from '@/services/planesLibres/contratoLocal.service'
 import { definicionDePrueba, definicionV2DePrueba, idsDeLaVersion, punteroA, versionUno } from '@tests/__helpers__/planOfferFixtures'
 
 const DIA = 86_400_000
@@ -652,5 +661,77 @@ describe('A7 · con una v2 vigente, la compra híbrida decide con planDisponible
     )
     pointer.mockResolvedValue(v1())
     await expect(exigirCompraNuevaPermitida(prismaMock, { venueId: 'venue', tier: 'PRO', basico: false })).resolves.toBeUndefined()
+  })
+})
+
+describe('C1 · una suelta que un prepago ya pagado trae (r14 #1, Astra 3, r19 #2)', () => {
+  const MAY_1 = new Date('2027-05-01T06:00:00.000Z')
+  const conLaMarca = (marca: boolean) =>
+    prismaMock.venue.findUnique.mockResolvedValue({
+      id: 'venue',
+      organizationId: 'org',
+      stripeCustomerId: 'cus_test',
+      timezone: 'America/Mexico_City',
+      conContratosNuevos: marca,
+      organization: { id: 'org', createdAt: new Date(now), email: 'test@example.test', name: 'Test' },
+    })
+  /** Un PREPAGO que trae `code` desde el 1-may (lo que contestaría la base para esas funciones). */
+  const prepagoCon = (code: string) =>
+    prismaMock.capabilityGrant.findFirst.mockImplementation((async ({ where }: any) =>
+      where.featureCode.in.includes(code)
+        ? { featureCode: code, startsAt: MAY_1, localContract: { endsAt: new Date('2027-06-01T06:00:00.000Z') } }
+        : null) as never)
+  const prepagoSpy = exigirQueNingunPrepagoLaTraiga as jest.Mock
+  beforeEach(() => {
+    prepagoSpy.mockClear()
+    inventory.mockResolvedValue({ vivas: [], detalle: {}, conCambiosProgramados: [] })
+    prismaMock.feature.findUnique.mockResolvedValue({ name: 'Facturación' } as never)
+    prismaMock.capabilityGrant.findFirst.mockReset().mockResolvedValue(null)
+    bajoLaRegla(() => undefined)
+  })
+
+  it('(r14 #1) prepago que empieza el 1-may con CFDI: cotizar CFDI suelto → 409 PLAN_ABSORBE_SUELTA, sin crear la cotización', async () => {
+    conLaMarca(true)
+    prepagoCon('CFDI')
+    await expect(createHybridQuote('venue', 'staff', looseInput)).rejects.toMatchObject({
+      statusCode: 409,
+      code: 'PLAN_ABSORBE_SUELTA',
+      message: 'Ya pagaste un plan que empieza el 1-may y trae Facturación',
+    })
+    expect(prismaMock.hybridPurchase.create).not.toHaveBeenCalled()
+  })
+
+  it('(r14 #1) el prepago se confirma entre cotizar y aceptar: aceptar → el mismo 409, bajo la regla común y antes del claim', async () => {
+    conLaMarca(true)
+    const purchase = await cotizado(looseInput)
+    // La marca la pasa la regla común a `crear` (la que leyó bajo el candado de obligaciones).
+    autorizar.mockImplementation(async (_v: string, _c: string, _i: unknown, crear: any) => {
+      prepagoCon('CFDI')
+      return crear(prismaMock, await inventory(), true)
+    })
+    await expect(aceptar(purchase)).rejects.toMatchObject({ code: 'PLAN_ABSORBE_SUELTA' })
+    expect(prismaMock.hybridPurchase.updateMany).not.toHaveBeenCalled()
+  })
+
+  it('(Astra 3, una comprobación) con la marca, cotizar y aceptar la llaman con las funciones de los renglones sueltos y la hora', async () => {
+    conLaMarca(true)
+    const purchase = await cotizado(looseInput)
+    expect(prepagoSpy).toHaveBeenCalledTimes(1)
+    expect(prepagoSpy.mock.calls[0]).toEqual([prismaMock, 'venue', ['CFDI'], expect.any(Date)])
+    autorizar.mockImplementation(async (_v: string, _c: string, _i: unknown, crear: any) => crear(prismaMock, await inventory(), true))
+    await aceptar(purchase).catch(() => undefined)
+    expect(prepagoSpy).toHaveBeenCalledTimes(3) // la re-observación de aceptar + la de bajo el candado
+    expect(prepagoSpy.mock.calls[2]).toEqual([prismaMock, 'venue', ['CFDI'], expect.any(Date)])
+  })
+
+  it('(r19 #2) sin la marca: ni cotizar ni aceptar la llaman ni hacen una consulta más que B', async () => {
+    conLaMarca(false)
+    prepagoCon('CFDI')
+    const purchase = await cotizado(looseInput)
+    autorizar.mockImplementation(async (_v: string, _c: string, _i: unknown, crear: any) => crear(prismaMock, await inventory(), false))
+    await aceptar(purchase).catch(() => undefined)
+    expect(prepagoSpy).not.toHaveBeenCalled()
+    expect(prismaMock.capabilityGrant.findFirst).not.toHaveBeenCalled()
+    expect(prismaMock.feature.findUnique).not.toHaveBeenCalled()
   })
 })

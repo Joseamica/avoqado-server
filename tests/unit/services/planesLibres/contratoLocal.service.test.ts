@@ -22,8 +22,11 @@ import {
   ajustarEquipoEn,
   crearContratoLocal,
   errorDeSeleccion,
+  exigirQueNingunPrepagoLaTraiga,
   finDeLasConcesiones,
+  marcarSeleccionUsada,
   moverFinDelContratoLocal,
+  seleccionPorAplicar,
   sincronizarTierDelNegocio,
   terminarContratoLocal,
   type NuevoContratoLocal,
@@ -88,13 +91,41 @@ beforeEach(() => {
   ;(topeDeUsuarios as jest.Mock).mockReset()
 
   prismaMock.contratoLocal.create.mockImplementation((async ({ data }: Fila) => {
-    const fila = { id: `clocal${++n}`, revision: 1, endedAt: null, prorrogaDe: null, clientKey: null, creadoPorId: null, ...data }
+    const fila = {
+      id: `clocal${++n}`,
+      revision: 1,
+      endedAt: null,
+      prorrogaDe: null,
+      clientKey: null,
+      creadoPorId: null,
+      keepStaffVenueIds: [],
+      seleccionUsadaEn: null,
+      ...data,
+    }
     contratos.push(fila)
     return { ...fila }
   }) as never)
   prismaMock.contratoLocal.findUnique.mockImplementation((async ({ where }: Fila) => {
     const fila = contratos.find(c => c.id === where.id)
     return fila ? { ...fila } : null
+  }) as never)
+  prismaMock.contratoLocal.findFirst.mockImplementation((async ({ where }: Fila) => {
+    const { id, ...resto } = where
+    const fila = contratos.find(c => cumple(c, resto) && (!id || (id.not ? c.id !== id.not : c.id === id)))
+    return fila ? { ...fila } : null
+  }) as never)
+  prismaMock.venue.findUnique.mockResolvedValue({ timezone: 'America/Mexico_City' } as never)
+  prismaMock.feature.findUnique.mockImplementation(
+    (async ({ where }: Fila) => ({ INVENTORY_TRACKING: { name: 'Inventario' } })[where.code as string] ?? null) as never,
+  )
+  prismaMock.capabilityGrant.findFirst.mockImplementation((async ({ where, orderBy }: Fila) => {
+    const { localContract, ...resto } = where
+    const filas = concesiones
+      .filter(g => cumple(g, resto))
+      .map(g => ({ ...g, localContract: contratos.find(c => c.id === g.localContractId) }))
+      .filter(g => g.localContract && cumple(g.localContract, localContract))
+      .sort((a, b) => (orderBy?.startsAt === 'asc' ? a.startsAt - b.startsAt : 0))
+    return filas[0] ?? null
   }) as never)
   prismaMock.contratoLocal.updateMany.mockImplementation((async ({ where, data }: Fila) => {
     const filas = contratos.filter(c => cumple(c, where))
@@ -380,5 +411,120 @@ describe('sincronizarTierDelNegocio: el tier del ganador, nunca el máximo', () 
     ganador({ fuente, baseTier, featureCodes: null, seatCap: null })
     await sincronizarTierDelNegocio(tx, V, DIC_15)
     expect(planTier).toBe(esperado)
+  })
+})
+
+describe('C1: los días vendidos no se pisan (r10 #4, exigirDiasLibres en el escritor)', () => {
+  const ABR_1 = D('2027-04-01T06:00:00.000Z')
+  const MAY_1 = D('2027-05-01T06:00:00.000Z')
+  const JUN_1 = D('2027-06-01T06:00:00.000Z')
+
+  it('alargar la prueba de abril sobre un mayo vendido: 409 DIAS_YA_VENDIDOS «Ya hay un periodo pagado desde el 1-may», sin tocar nada; hasta el 1-may exacto, pasa', async () => {
+    await crearContratoLocal(tx, nuevo({ tipo: 'PREPAGO', planId: 'PRO_2', startsAt: MAY_1, endsAt: JUN_1 }))
+    const prueba = await crearContratoLocal(tx, nuevo({ startsAt: D('2027-03-15T06:00:00.000Z'), endsAt: ABR_1 }))
+    const antes = JSON.stringify([contratos, concesiones])
+    await expect(moverFinDelContratoLocal(tx, prueba.id, D('2027-05-03T06:00:00.000Z'), 1)).rejects.toMatchObject({
+      statusCode: 409,
+      code: 'DIAS_YA_VENDIDOS',
+      message: 'Ya hay un periodo pagado desde el 1-may',
+    })
+    expect(JSON.stringify([contratos, concesiones])).toBe(antes)
+    await expect(moverFinDelContratoLocal(tx, prueba.id, MAY_1, 1)).resolves.toMatchObject({ endsAt: MAY_1, revision: 2 })
+  })
+
+  it('crear un PREPAGO que se encima con otro: 409; tocarse en el límite pasa; una CORTESIA o una PRORROGA encima, sí (no se revisan)', async () => {
+    await crearContratoLocal(tx, nuevo({ tipo: 'PREPAGO', planId: 'PRO_2', startsAt: MAY_1, endsAt: JUN_1 }))
+    await expect(
+      crearContratoLocal(
+        tx,
+        nuevo({ tipo: 'PREPAGO', planId: 'PRO_2', startsAt: D('2027-05-20T06:00:00.000Z'), endsAt: D('2027-06-20T06:00:00.000Z') }),
+      ),
+    ).rejects.toMatchObject({ code: 'DIAS_YA_VENDIDOS' })
+    expect(contratos).toHaveLength(1)
+    await crearContratoLocal(tx, nuevo({ tipo: 'PREPAGO', planId: 'PRO_2', startsAt: JUN_1, endsAt: D('2027-07-01T06:00:00.000Z') }))
+    await crearContratoLocal(tx, nuevo({ tipo: 'CORTESIA', startsAt: MAY_1, endsAt: JUN_1 }))
+    await crearContratoLocal(
+      tx,
+      nuevo({ tipo: 'PRORROGA', prorrogaDe: 'chybrid000000000000000001', startsAt: MAY_1, endsAt: D('2027-05-02T06:00:00.000Z') }),
+    )
+    expect(contratos).toHaveLength(4)
+  })
+
+  it('alargar el mismo PREPAGO no choca consigo mismo; acortar nunca revisa; uno terminado no cuenta', async () => {
+    const p = await crearContratoLocal(tx, nuevo({ tipo: 'PREPAGO', planId: 'PRO_2', startsAt: MAY_1, endsAt: JUN_1 }))
+    await moverFinDelContratoLocal(tx, p.id, D('2027-06-10T06:00:00.000Z'), 1)
+    prismaMock.contratoLocal.findFirst.mockClear()
+    await moverFinDelContratoLocal(tx, p.id, D('2027-06-05T06:00:00.000Z'), 2)
+    expect(prismaMock.contratoLocal.findFirst).not.toHaveBeenCalled()
+    contratos[0].endedAt = new Date()
+    await expect(crearContratoLocal(tx, nuevo({ tipo: 'PREPAGO', planId: 'PRO_2', startsAt: MAY_1, endsAt: JUN_1 }))).resolves.toBeDefined()
+  })
+
+  it('regresión: sin prepagos, crear y mover dan lo mismo que en B', async () => {
+    const c = await crearContratoLocal(tx, nuevo())
+    await expect(moverFinDelContratoLocal(tx, c.id, new Date(DIC_31.getTime() + 7 * DIA), 1)).resolves.toMatchObject({ revision: 2 })
+    expect(prismaMock.contratoLocal.create.mock.calls[0][0].data).not.toHaveProperty('keepStaffVenueIds')
+  })
+})
+
+describe('C1: exigirQueNingunPrepagoLaTraiga (r14 #1, Astra 3)', () => {
+  const AHORA = D('2027-04-20T18:00:00.000Z')
+  const MAY_1 = D('2027-05-01T06:00:00.000Z')
+  const JUN_1 = D('2027-06-01T06:00:00.000Z')
+  const pro = (o: Partial<NuevoContratoLocal> = {}) =>
+    nuevo({ tipo: 'PREPAGO', planId: 'PRO_2', featureCodes: ['INVENTORY_TRACKING', 'RESERVATIONS'], startsAt: MAY_1, endsAt: JUN_1, ...o })
+
+  it('un prepago que empieza el 1-may y trae Inventario: 409 PLAN_ABSORBE_SUELTA «Ya pagaste un plan que empieza el 1-may y trae Inventario»', async () => {
+    await crearContratoLocal(tx, pro())
+    await expect(exigirQueNingunPrepagoLaTraiga(tx, V, ['INVENTORY_TRACKING'], AHORA)).rejects.toMatchObject({
+      statusCode: 409,
+      code: 'PLAN_ABSORBE_SUELTA',
+      message: 'Ya pagaste un plan que empieza el 1-may y trae Inventario',
+    })
+  })
+
+  it('uno que ya empezó: «Ya pagaste un plan que trae Inventario hasta el 1-jun»', async () => {
+    await crearContratoLocal(tx, pro({ startsAt: D('2027-04-01T06:00:00.000Z') }))
+    await expect(exigirQueNingunPrepagoLaTraiga(tx, V, ['INVENTORY_TRACKING'], AHORA)).rejects.toMatchObject({
+      message: 'Ya pagaste un plan que trae Inventario hasta el 1-jun',
+    })
+  })
+
+  it('pasa: una función que el prepago no trae, una cortesía futura, un prepago terminado o ya vencido, una concesión revocada, ninguna función', async () => {
+    await crearContratoLocal(tx, nuevo({ tipo: 'CORTESIA', featureCodes: ['INVENTORY_TRACKING'], startsAt: MAY_1, endsAt: JUN_1 }))
+    const terminado = await crearContratoLocal(tx, pro())
+    contratos.find(c => c.id === terminado.id)!.endedAt = AHORA
+    await crearContratoLocal(tx, pro({ startsAt: D('2027-03-01T06:00:00.000Z'), endsAt: D('2027-04-01T06:00:00.000Z') }))
+    const revocado = await crearContratoLocal(tx, pro({ startsAt: D('2027-07-01T06:00:00.000Z'), endsAt: D('2027-08-01T06:00:00.000Z') }))
+    concesiones.filter(g => g.localContractId === revocado.id).forEach(g => (g.revokedAt = AHORA))
+    await expect(exigirQueNingunPrepagoLaTraiga(tx, V, ['PROMOTIONS'], AHORA)).resolves.toBeUndefined()
+    await expect(exigirQueNingunPrepagoLaTraiga(tx, V, ['INVENTORY_TRACKING'], AHORA)).resolves.toBeUndefined()
+    prismaMock.capabilityGrant.findFirst.mockClear()
+    await expect(exigirQueNingunPrepagoLaTraiga(tx, V, [], AHORA)).resolves.toBeUndefined()
+    expect(prismaMock.capabilityGrant.findFirst).not.toHaveBeenCalled()
+  })
+})
+
+describe('C1: la selección del contrato que manda se aplica una vez (r7 #10, r9 #6)', () => {
+  const manda = (o: Fila = {}) => ({ fuente: 'LOCAL', contratoId: null, ...o }) as never
+
+  it('LOCAL con selección sin usar → la devuelve; usada, vacía, de otra fuente o sin contrato → null, sin leer planQueManda', async () => {
+    const c = await crearContratoLocal(tx, nuevo({ tipo: 'PREPAGO', keepStaffVenueIds: ['sv_cajera'] }))
+    expect(prismaMock.contratoLocal.create.mock.calls[0][0].data.keepStaffVenueIds).toEqual(['sv_cajera'])
+    const sinSeleccion = await crearContratoLocal(tx, nuevo({ tipo: 'CORTESIA' }))
+    ;(planQueManda as jest.Mock).mockClear()
+    expect(await seleccionPorAplicar(tx, manda({ contratoId: c.id }))).toEqual({ contratoId: c.id, keep: ['sv_cajera'] })
+    expect(await seleccionPorAplicar(tx, manda({ fuente: 'HIBRIDO', contratoId: c.id }))).toBeNull()
+    expect(await seleccionPorAplicar(tx, undefined)).toBeNull()
+    expect(await seleccionPorAplicar(tx, manda())).toBeNull()
+    await marcarSeleccionUsada(tx, c.id, DIC_15)
+    expect(contratos[0].seleccionUsadaEn).toEqual(DIC_15)
+    expect(await seleccionPorAplicar(tx, manda({ contratoId: c.id }))).toBeNull()
+    // Marcarla otra vez no mueve la primera fecha.
+    await marcarSeleccionUsada(tx, c.id, DIC_31)
+    expect(contratos[0].seleccionUsadaEn).toEqual(DIC_15)
+    expect(contratos.find(x => x.id === sinSeleccion.id)!.keepStaffVenueIds).toEqual([])
+    expect(await seleccionPorAplicar(tx, manda({ contratoId: sinSeleccion.id }))).toBeNull()
+    expect(planQueManda).not.toHaveBeenCalled()
   })
 })

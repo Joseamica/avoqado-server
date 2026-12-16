@@ -170,11 +170,32 @@ export async function expirarConfirmacionesAbiertas(
   return null
 }
 
+/**
+ * Planes libres C1 (r7 #1): lo mismo que lista {@link expirarConfirmacionesAbiertas}, pero sin vencer nada: ¿hay alguna confirmación
+ * abierta del cliente que `cuales` reconoce? Una lista que no cabe en una página es 503 (`OBLIGATIONS_UNVERIFIED`), nunca «no hay».
+ */
+export async function hayConfirmacionesAbiertas(
+  customerId: string,
+  aTiempo: () => void,
+  cuales: (metadata: Record<string, string> | null | undefined) => boolean,
+): Promise<boolean> {
+  aTiempo()
+  const abiertas = await stripe.checkout.sessions.list({ customer: customerId, status: 'open', limit: 100 }, STRIPE)
+  if (abiertas.has_more)
+    throw new AppError('No pudimos revisar todas las compras abiertas. Inténtalo en unos minutos.', 503, true, 'OBLIGATIONS_UNVERIFIED')
+  return abiertas.data.some(sesion => cuales(sesion.metadata as Record<string, string> | null))
+}
+
+/** C1 (r7 #1): un cobro con tarjeta de un plan está abierto y no se vence: hay que esperar su resultado (409). */
+export const COMPRA_CON_TARJETA_ABIERTA = 'COMPRA_CON_TARJETA_ABIERTA'
+export const MENSAJE_COMPRA_CON_TARJETA_ABIERTA = 'Espera el resultado del cobro con tarjeta'
+
 export async function autorizarObligacionNueva<T>(
   venueId: string,
   customerId: string,
   intencion: Intencion,
-  crear: (tx: Prisma.TransactionClient, inventory: InventarioDeObligaciones) => Promise<T>,
+  /** C1 (r19 #2): el tercer argumento es la marca del negocio (`conContratosNuevos`) que la barrera ya leyó bajo el candado. */
+  crear: (tx: Prisma.TransactionClient, inventory: InventarioDeObligaciones, conContratosNuevos: boolean) => Promise<T>,
   /**
    * `desdeElAlta`: la llama el propio carril del alta, que marca «cobro en curso» ANTES de cobrar; sin esto se bloquearía
    * a sí mismo en el paso 0. Todo lo demás (candado, confirmaciones abiertas, lo vivo en Stripe) aplica igual.
@@ -303,7 +324,7 @@ export async function autorizarObligacionNueva<T>(
 
       // Se crea sólo si queda presupuesto: la creación (con sus reintentos) cabe en lo que resta de la transacción.
       aTiempo()
-      return { creado: await crear(tx, inventory), auditar }
+      return { creado: await crear(tx, inventory, enCurso.conContratosNuevos), auditar }
     },
     { maxWait: 10_000, timeout: TIMEOUT_DE_LA_TRANSACCION_MS },
   )

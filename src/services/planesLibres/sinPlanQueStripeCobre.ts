@@ -22,12 +22,17 @@ import type { Prisma } from '@prisma/client'
 import AppError, { ConflictError } from '@/errors/AppError'
 import {
   barreraDeCobrosEnCurso,
+  COMPRA_CON_TARJETA_ABIERTA,
   esDePlan,
   expirarConfirmacionesAbiertas,
+  hayConfirmacionesAbiertas,
+  MENSAJE_COMPRA_CON_TARJETA_ABIERTA,
   PRESUPUESTO_LECTURAS_MS,
 } from '@/services/access/autorizarObligacionNueva'
 import { inventarioDeObligaciones } from '@/services/access/inventarioDeObligaciones'
+import { sueltasQueElPlanAbsorbe } from '@/services/access/obligacionesDeCobro'
 import { stripe, STRIPE_DENTRO_DEL_CANDADO } from '@/services/stripe.service'
+import prisma from '@/utils/prismaClient'
 import { BASIC_PLAN_DEFINITION_WHERE } from '@/services/launchCampaigns/basicPlanAccess'
 import { MENSAJE_PLAN_CLASICO_CON_TARJETA, PLAN_CLASICO_CON_TARJETA, TIMEOUT_CON_ESPERA_DEL_CANDADO_MS } from './planQueManda'
 
@@ -49,6 +54,78 @@ const subscriptionDe = (f: { subscription?: unknown; parent?: { subscription_det
 const sinVerificar = () =>
   new AppError('No pudimos revisar los cobros de este negocio a tiempo. Inténtalo en unos minutos.', 503, true, 'OBLIGATIONS_UNVERIFIED')
 
+const conTarjeta = () => new ConflictError(MENSAJE_PLAN_CLASICO_CON_TARJETA, PLAN_CLASICO_CON_TARJETA)
+
+/**
+ * Lo vivo en Stripe: rechaza si algo cobra un plan (también un plan v2 por su id y el Básico, que se cobra como paquete), o algo que no se
+ * reconoce o un cambio programado. C1 (r13 #1): con `funcionesDelPlan` (las del plan que se paga por transferencia), también una suelta
+ * viva que ese plan trae (`PLAN_ABSORBE_SUELTA`, la regla de B); sin ellas, como hoy. Si no rechaza, los perfiles de Stripe del negocio.
+ */
+async function revisarLoVivo(
+  db: Prisma.TransactionClient,
+  venueId: string,
+  limite: number,
+  funcionesDelPlan?: string[],
+): Promise<string[]> {
+  const { vivas, conCambiosProgramados, clientes } = await inventarioDeObligaciones(venueId, { limite })
+  if (vivas.some(v => v.proyecciones.some(p => p.tipo === 'PLAN'))) throw conTarjeta()
+  if (conCambiosProgramados.length || vivas.some(v => v.proyecciones.some(p => p.tipo === 'DESCONOCIDO')))
+    throw new ConflictError(MENSAJE_COBRO_EN_STRIPE_SIN_REVISAR, COBRO_EN_STRIPE_SIN_REVISAR)
+  // Codex b1b r12 #1: el plan Básico se cobra como un paquete de la campaña híbrida (el inventario no lo distingue de unas
+  // funciones sueltas): es plan si su contrato vivo es de la publicación del Básico.
+  const conPaquete = vivas.filter(v => v.proyecciones.some(p => p.tipo === 'PAQUETE')).map(v => v.subscriptionId)
+  if (
+    conPaquete.length &&
+    (await db.hybridContract.findFirst({
+      where: {
+        venueId,
+        endedAt: null,
+        purchase: { stripeSubscriptionId: { in: conPaquete } },
+        publication: { definition: BASIC_PLAN_DEFINITION_WHERE },
+      },
+      select: { id: true },
+    }))
+  )
+    throw conTarjeta()
+  if (funcionesDelPlan) {
+    // Quitarla en «Tu plan» la deja viva hasta el fin de lo pagado: hasta entonces sigue frenando, como un plan programado para terminar.
+    const codigos = [...new Set(sueltasQueElPlanAbsorbe(vivas, code => funcionesDelPlan.includes(code)).map(x => x.code))]
+    if (codigos.length) {
+      const nombres = await db.feature.findMany({
+        where: { code: { in: codigos } },
+        select: { code: true, name: true },
+        take: codigos.length,
+      })
+      const lista = codigos.map(code => nombres.find(f => f.code === code)?.name ?? code).join(', ')
+      throw new ConflictError(
+        `Ya pagas ${lista} aparte con tarjeta: quítala en «Tu plan» y, cuando termine lo que ya pagaste de ella, paga este plan por transferencia`,
+        'PLAN_ABSORBE_SUELTA',
+      )
+    }
+  }
+  return clientes
+}
+
+/**
+ * C1 (r8 #10, fallo del plan #2): ¿Stripe cobra un plan a este negocio? La misma lectura de lo vivo que la revisión de abajo, sin
+ * candados ni transacción y sin tocar las ligas. `true` sólo con `PLAN_CLASICO_CON_TARJETA`; los demás 409 (`PLAN_ABSORBE_SUELTA`,
+ * `COBRO_EN_STRIPE_SIN_REVISAR`) se propagan, y no poder leer es 503. Un contrato híbrido abierto en la base no basta: decide Stripe.
+ */
+export async function stripeCobraUnPlan(
+  venueId: string,
+  db: Prisma.TransactionClient = prisma,
+  funcionesDelPlan?: string[],
+): Promise<boolean> {
+  try {
+    await revisarLoVivo(db, venueId, Date.now() + PRESUPUESTO_LECTURAS_MS, funcionesDelPlan)
+    return false
+  } catch (e) {
+    if (e instanceof AppError && e.code === PLAN_CLASICO_CON_TARJETA) return true
+    if (e instanceof AppError) throw e
+    throw Object.assign(sinVerificar(), { cause: e })
+  }
+}
+
 export async function exigirQueStripeNoCobreUnPlan(
   tx: Prisma.TransactionClient,
   venueId: string,
@@ -57,7 +134,16 @@ export async function exigirQueStripeNoCobreUnPlan(
    * `assertHybridOnboardingPurchase`); igual se revisa aquí, antes de Stripe (Codex b1b r16 #1: una compra que se entrega después de la
    * lectura de Stripe ya no se colaría).
    */
-  o: { desdeElAlta?: boolean } = {},
+  o: {
+    desdeElAlta?: boolean
+    /**
+     * C1 (r7 #1): en vez de vencer las ligas de plan abiertas, pregunta si hay alguna: con una, 409 `COMPRA_CON_TARJETA_ABIERTA` y no se
+     * escribe nada. Sin ella, como B: las cortesías siguen venciendo ligas.
+     */
+    sinVencerCompras?: boolean
+    /** C1 (r13 #1): las funciones del plan que entra; una suelta viva que las trae frena con `PLAN_ABSORBE_SUELTA`, en las dos lecturas. */
+    funcionesDelPlan?: string[]
+  } = {},
 ): Promise<void> {
   const limite = Date.now() + PRESUPUESTO_LECTURAS_MS
   const aTiempo = () => {
@@ -69,34 +155,9 @@ export async function exigirQueStripeNoCobreUnPlan(
       throw o.desdeElAlta && enCurso.code === 'HYBRID_PURCHASE_IN_PROGRESS'
         ? new ConflictError('Tienes una compra sin confirmar. Retoma el mismo intento antes de terminar.', 'HYBRID_ACTIVATION_PENDING')
         : enCurso
-    const conTarjeta = () => new ConflictError(MENSAJE_PLAN_CLASICO_CON_TARJETA, PLAN_CLASICO_CON_TARJETA)
-    /** Rechaza si algo vivo en Stripe cobra un plan; si no, los perfiles de Stripe de este negocio: el de hoy y los anteriores. */
-    const revisarLoVivo = async (): Promise<string[]> => {
-      const { vivas, conCambiosProgramados, clientes } = await inventarioDeObligaciones(venueId, { limite })
-      if (vivas.some(v => v.proyecciones.some(p => p.tipo === 'PLAN'))) throw conTarjeta()
-      if (conCambiosProgramados.length || vivas.some(v => v.proyecciones.some(p => p.tipo === 'DESCONOCIDO')))
-        throw new ConflictError(MENSAJE_COBRO_EN_STRIPE_SIN_REVISAR, COBRO_EN_STRIPE_SIN_REVISAR)
-      // Codex b1b r12 #1: el plan Básico se cobra como un paquete de la campaña híbrida (el inventario no lo distingue de unas
-      // funciones sueltas): es plan si su contrato vivo es de la publicación del Básico.
-      const conPaquete = vivas.filter(v => v.proyecciones.some(p => p.tipo === 'PAQUETE')).map(v => v.subscriptionId)
-      if (
-        conPaquete.length &&
-        (await tx.hybridContract.findFirst({
-          where: {
-            venueId,
-            endedAt: null,
-            purchase: { stripeSubscriptionId: { in: conPaquete } },
-            publication: { definition: BASIC_PLAN_DEFINITION_WHERE },
-          },
-          select: { id: true },
-        }))
-      )
-        throw conTarjeta()
-      return clientes
-    }
     // Primero TODO lo que sólo se lee, en cada perfil (Codex b1b r33 #2: la liga de una factura de un perfil anterior también se puede
     // pagar): un rechazo no le cierra a la dueña su liga (r14 #4, r34).
-    const clientes = await revisarLoVivo()
+    const clientes = await revisarLoVivo(tx, venueId, limite, o.funcionesDelPlan)
     for (const customer of clientes)
       for (const status of ['open', 'uncollectible', 'draft'] as const) {
         aTiempo()
@@ -107,11 +168,17 @@ export async function exigirQueStripeNoCobreUnPlan(
           throw new ConflictError(MENSAJE_FACTURA_SIN_PAGAR, FACTURA_SIN_PAGAR)
       }
     for (const customer of clientes) {
+      if (o.sinVencerCompras) {
+        // Mientras tanto no puede nacer otra liga: toda compra de plan toma `stripe-obligaciones`, que quien llama ya tiene.
+        if (await hayConfirmacionesAbiertas(customer, aTiempo, esDePlan))
+          throw new ConflictError(MENSAJE_COMPRA_CON_TARJETA_ABIERTA, COMPRA_CON_TARJETA_ABIERTA)
+        continue
+      }
       const yaPagada = await expirarConfirmacionesAbiertas(customer, aTiempo, esDePlan)
       if (yaPagada) throw yaPagada
     }
-    // Codex b1b r13 #1: con las ligas ya cerradas se lee otra vez: una que se pagó mientras tanto ya aparece.
-    if (clientes.length) await revisarLoVivo()
+    // Codex b1b r13 #1: con las ligas ya cerradas (o sin ninguna abierta) se lee otra vez: una que se pagó mientras tanto ya aparece.
+    if (clientes.length) await revisarLoVivo(tx, venueId, limite, o.funcionesDelPlan)
   } catch (e) {
     if (e instanceof AppError) throw e
     // Astra: un error de Stripe sin traducir (p. ej. al listar las compras abiertas) es «no pude ver», nunca un 500.
