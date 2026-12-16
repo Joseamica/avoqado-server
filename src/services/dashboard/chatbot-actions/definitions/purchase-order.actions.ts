@@ -184,7 +184,7 @@ export const purchaseOrderActions: ActionDefinition[] = [
       }
 
       if (resolvedItems.length === 0) {
-        throw new Error('La orden de compra necesita al menos un artículo.')
+        throw new Error('La orden de compra necesita al menos un producto o insumo.')
       }
 
       return purchaseOrderService.createPurchaseOrder(

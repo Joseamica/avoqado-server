@@ -264,8 +264,9 @@ describe('la configuración cambia entre la foto del gerente y su ajuste (pasada
     } finally {
       soltar()
     }
-    await retenedor
-    await expect(ajuste!).rejects.toMatchObject({ code: 'STAMPS_DISABLED' })
+    // Las dos JUNTAS: el ajuste puede rechazar antes de que el retenedor conteste, y un rechazo sin quien lo oiga tumba la prueba.
+    const r = await Promise.allSettled([retenedor, ajuste!])
+    expect(r).toMatchObject([{ status: 'fulfilled' }, { status: 'rejected', reason: { code: 'STAMPS_DISABLED' } }])
     expect(await prisma.stampEvent.count({ where: { venueId, stampCard: { customerId: c } } })).toBe(0)
     expect((await prisma.stampCard.findUniqueOrThrow({ where: { id: cardId } })).stampsEarned).toBe(0)
   })

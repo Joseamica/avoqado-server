@@ -30,7 +30,7 @@ export async function getVenueCommissionById(req: Request, res: Response, next: 
   try {
     const commission = await venueCommissionService.getVenueCommissionById(req.params.id)
     if (!commission) {
-      return res.status(404).json({ success: false, error: 'Comision de venue no encontrada' })
+      return res.status(404).json({ success: false, error: 'Comision de sucursal no encontrada' })
     }
     res.json({ success: true, data: commission })
   } catch (error) {
@@ -80,7 +80,7 @@ export async function createVenueCommission(req: Request, res: Response, next: N
     if (error?.code === 'P2002') {
       return res.status(409).json({
         success: false,
-        error: 'Este venue ya tiene una comision configurada',
+        error: 'Esta sucursal ya tiene una comision configurada',
       })
     }
     next(error)

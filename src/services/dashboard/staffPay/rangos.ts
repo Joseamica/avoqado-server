@@ -65,7 +65,7 @@ export const TOPE_VENTANAS = 5000
 /** B13 ronda 1 (R1): pasar el tope es volumen de datos, no un error de quien pregunta ⇒ 409 con texto (antes un Error crudo: 500). */
 export const demasiadasVentanas = () =>
   new ConflictError(
-    'Esta organización tiene demasiadas fechas de activación de sedes para leerlas; pide ayuda a Avoqado.',
+    'Este negocio tiene demasiadas fechas de activación de sedes para leerlas; pide ayuda a Avoqado.',
     'STAFF_PAY_DEMASIADAS_VENTANAS',
   )
 

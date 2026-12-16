@@ -1011,7 +1011,7 @@ describe('diot (read) — gated CFDI + accounting:read', () => {
 // «re-siembra el catálogo» sólo aplica cuando de verdad faltan cuentas.
 describe('activos fijos con la contabilidad pausada por IVA mixto', () => {
   const MOTIVO =
-    'La contabilidad de Avoqado todavía no maneja ventas con IVA distinto de 16 %. Como esta organización ya tuvo productos con otra tasa, las pólizas y el cierre de periodo están pausados. Escríbenos a hola@avoqado.io si lo necesitas.'
+    'La contabilidad de Avoqado todavía no maneja ventas con IVA distinto de 16 %. Como este negocio ya tuvo productos con otra tasa, las pólizas y el cierre de periodo están pausados. Escríbenos a hola@avoqado.io si lo necesitas.'
   const activo = (extra: Record<string, unknown>) => ({
     id: 'fa1',
     description: 'Laptop Dell',

@@ -106,3 +106,86 @@ it('el barrido reintenta sólo la lectura de entrada ante P1001 y mantiene su l�
     jest.useRealTimers()
   }
 })
+
+describe('🔴 un pase que falla no detiene a los demás (hz:797e1cc9:D1, Astra)', () => {
+  const sqlDe = (c: any[]) => (Array.isArray(c[0]) ? c[0].join('') : String(c[0]))
+  beforeEach(() => {
+    prismaMock.$executeRaw.mockResolvedValue(0)
+    prismaMock.$queryRaw
+      .mockReset()
+      .mockResolvedValue([])
+      .mockResolvedValueOnce([{ ocupado: false }])
+      .mockResolvedValueOnce([{ id: 'aviso', intentos: 0 }])
+    prismaMock.walletPassRegistration.findMany.mockResolvedValue([{ id: 'r1', pushToken: '1' }] as any)
+    prismaMock.walletPass.update.mockResolvedValue({ venueId: 'v', revision: 2 } as any)
+    ;(sendSilentPush as jest.Mock).mockReset().mockResolvedValue({ ok: true })
+  })
+  const apple = { id: 'pa', venueId: 'v', customerId: 'c', platform: 'APPLE', serialNumber: 'sa', qrToken: 'qa', googleObjectId: null }
+
+  it('Google a medio crear (sin objeto) va primero: el iPhone igual recibe su aviso y la obligación se cierra', async () => {
+    prismaMock.walletPass.findMany.mockResolvedValue([
+      { id: 'pg', venueId: 'v', customerId: 'c', platform: 'GOOGLE', serialNumber: 'sg', qrToken: 'qg', googleObjectId: null },
+      apple,
+    ] as any)
+    const r = await notifyCustomerPassUpdated('v', 'c')
+    expect(sendSilentPush).toHaveBeenCalledTimes(1)
+    expect(r).toEqual({ notified: 1 })
+    expect(prismaMock.$executeRaw.mock.calls.some((c: any[]) => sqlDe(c).includes('DELETE FROM "WalletPassOutbox"'))).toBe(true)
+  })
+
+  it('Google falla primero: el iPhone igual recibe su aviso, y la obligación se conserva para reintentar Google', async () => {
+    ;(walletClient as jest.Mock)
+      .mockReset()
+      .mockResolvedValue({ loyaltyobject: { patch: jest.fn().mockRejectedValue(new Error('google')) } })
+    prismaMock.walletPass.findMany.mockResolvedValue([
+      { id: 'pg', venueId: 'v', customerId: 'c', platform: 'GOOGLE', serialNumber: 'sg', qrToken: 'qg', googleObjectId: '338.pg' },
+      apple,
+    ] as any)
+    const r = await notifyCustomerPassUpdated('v', 'c')
+    expect(sendSilentPush).toHaveBeenCalledTimes(1)
+    expect(r).toEqual({ notified: 1, failed: true })
+    expect(prismaMock.$executeRaw.mock.calls.some((c: any[]) => sqlDe(c).includes('DELETE FROM "WalletPassOutbox"'))).toBe(false)
+  })
+
+  it('pases lentos no le quitan el turno a nadie: el iPhone y el Google que sí contesta reciben su aviso, en cualquier orden (Codex r5-r6)', async () => {
+    const patch = jest.fn().mockResolvedValue({})
+    const google = (id: string) => ({
+      id,
+      venueId: 'v',
+      customerId: 'c',
+      platform: 'GOOGLE',
+      serialNumber: id,
+      qrToken: id,
+      googleObjectId: `338.${id}`,
+    })
+    jest.useFakeTimers()
+    try {
+      for (const orden of [
+        [google('g1'), google('g2'), google('g3'), apple],
+        [apple, google('g1'), google('g2'), google('g3')],
+      ]) {
+        ;(sendSilentPush as jest.Mock).mockClear()
+        patch.mockClear()
+        prismaMock.$queryRaw
+          .mockReset()
+          .mockResolvedValue([])
+          .mockResolvedValueOnce([{ ocupado: false }])
+          .mockResolvedValueOnce([{ id: 'aviso', intentos: 0 }])
+        // Dos Google no contestan nunca; el tercero sí.
+        ;(walletClient as jest.Mock)
+          .mockReset()
+          .mockImplementationOnce(() => new Promise(() => undefined))
+          .mockImplementationOnce(() => new Promise(() => undefined))
+          .mockImplementationOnce(async () => ({ loyaltyobject: { patch } }))
+        prismaMock.walletPass.findMany.mockResolvedValue(orden as any)
+        const envio = notifyCustomerPassUpdated('v', 'c')
+        await jest.advanceTimersByTimeAsync(30_000)
+        expect(await envio).toMatchObject({ notified: 2, failed: true })
+        expect(sendSilentPush).toHaveBeenCalledTimes(1)
+        expect(patch).toHaveBeenCalledTimes(1)
+      }
+    } finally {
+      jest.useRealTimers()
+    }
+  })
+})

@@ -16,7 +16,7 @@ import AppError from '@/errors/AppError'
 export class CashOutModuleDisabledError extends AppError {
   constructor(venueId: string) {
     super(
-      `El esquema Cash Out requiere el módulo de inventario serializado (SERIALIZED_INVENTORY), que no está activo en este local (${venueId}).`,
+      `El esquema Cash Out requiere el módulo de inventario serializado (SERIALIZED_INVENTORY), que no está activo en esta sucursal (${venueId}).`,
       403,
     )
     this.name = 'CashOutModuleDisabledError'
@@ -153,7 +153,7 @@ export async function assertCashOutEnabledForOrg(orgId: string): Promise<void> {
   })
   if (!venueMod) {
     throw new AppError(
-      `El esquema Cash Out requiere el módulo de inventario serializado (SERIALIZED_INVENTORY), que no está activo en esta organización (${orgId}).`,
+      `El esquema Cash Out requiere el módulo de inventario serializado (SERIALIZED_INVENTORY), que no está activo en este negocio (${orgId}).`,
       403,
     )
   }

@@ -1,7 +1,7 @@
 import { z } from 'zod'
 import { MAX_DAYS_BEFORE } from '@/services/marketing/birthdayAutomation.service'
 
-const idVenue = z.string().cuid('ID de venue inválido')
+const idVenue = z.string().cuid('ID de sucursal inválido')
 
 export const obtenerAutomatizacionSchema = z.object({
   params: z.object({ venueId: idVenue }),

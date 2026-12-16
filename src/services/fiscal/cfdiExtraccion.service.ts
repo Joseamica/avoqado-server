@@ -117,7 +117,7 @@ export const motivoDevolucionSinNotaEnLaGlobal = (d: { n: number; cents: number;
   // Codex código r1 (P3-4) y Ruling CX-6: con una por importe o de ajuste de entrega, emitir la nota no basta: C3 no puede comprobar qué
   // productos quedaron (C3-P6 ⇒ contador).
   if (d.porImporte)
-    return `${faltan} Emite ${notas} para corregir la factura global. Como ${una ? 'la devolución' : 'alguna'} fue por importe (sin artículos), no se puede comprobar qué productos quedaron: factura esta venta con tu contador.`
+    return `${faltan} Emite ${notas} para corregir la factura global. Como ${una ? 'la devolución' : 'alguna'} fue por importe (sin productos), no se puede comprobar qué productos quedaron: factura esta venta con tu contador.`
   return `${faltan} Emite primero ${notas} (si ya ${una ? 'la emitiste, espera a que se timbre' : 'las emitiste, espera a que se timbren'}) y vuelve a facturar.`
 }
 const PUBLICO_EN_GENERAL = { rfc: 'XAXX010101000', razonSocial: 'PÚBLICO EN GENERAL', regimenFiscal: '616' } as const

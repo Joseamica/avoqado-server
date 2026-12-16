@@ -723,7 +723,7 @@ describe('getDeactivationImpact — aviso de custodia al dar de baja', () => {
     prismaMock.staffVenue.findFirst.mockResolvedValue(null)
 
     await expect(getDeactivationImpact(VENUE_ID, TEAM_MEMBER_ID)).rejects.toThrow(NotFoundError)
-    await expect(getDeactivationImpact(VENUE_ID, TEAM_MEMBER_ID)).rejects.toThrow('Miembro del equipo no encontrado en este venue')
+    await expect(getDeactivationImpact(VENUE_ID, TEAM_MEMBER_ID)).rejects.toThrow('Miembro del equipo no encontrado en esta sucursal')
 
     expect(prismaMock.serializedItem.count).not.toHaveBeenCalled()
     expect(prismaMock.saleVerification.count).not.toHaveBeenCalled()

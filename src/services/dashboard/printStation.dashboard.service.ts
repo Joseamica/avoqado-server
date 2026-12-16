@@ -183,7 +183,7 @@ export async function listStations(venueId: string) {
 async function assertPrinterInVenue(venueId: string, printerId: string | null | undefined): Promise<void> {
   if (!printerId) return
   const printer = await prisma.printer.findFirst({ where: { id: printerId, venueId }, select: { id: true } })
-  if (!printer) throw new BadRequestError('La impresora seleccionada no pertenece a este venue')
+  if (!printer) throw new BadRequestError('La impresora seleccionada no pertenece a esta sucursal')
 }
 
 /**
@@ -517,7 +517,7 @@ export async function assignRouting(venueId: string, input: AssignRoutingInput, 
     })
     const foundIds = new Set(found.map(s => s.id))
     const missing = [...new Set(targetStationIds)].filter(id => !foundIds.has(id))
-    if (missing.length > 0) throw new BadRequestError('Una o más estaciones destino no pertenecen a este venue')
+    if (missing.length > 0) throw new BadRequestError('Una o más estaciones destino no pertenecen a esta sucursal')
   }
 
   let categoriesUpdated = 0
@@ -575,7 +575,7 @@ export async function previewRouting(venueId: string, input: PreviewRoutingInput
   const productById = new Map(products.map(p => [p.id, p]))
 
   const missing = productIds.filter(id => !productById.has(id))
-  if (missing.length > 0) throw new BadRequestError('Uno o más productos no pertenecen a este venue')
+  if (missing.length > 0) throw new BadRequestError('Uno o más productos no pertenecen a esta sucursal')
 
   const items: RoutingItemInput[] = input.items.map((i, idx) => {
     const p = productById.get(i.productId)!

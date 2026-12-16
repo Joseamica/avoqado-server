@@ -60,5 +60,5 @@ export const customerDisplayAckSchema = z.object({
       },
     )
     .strict(),
-  params: z.object({ venueId: z.string().min(1, 'El venue es requerido') }).passthrough(),
+  params: z.object({ venueId: z.string().min(1, 'La sucursal es requerida') }).passthrough(),
 })

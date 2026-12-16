@@ -51,7 +51,7 @@ export async function reportDeviceCapabilities(req: Request, res: Response, next
       now: observedAt,
     })
     if (resultado === 'SIN_BINDING') {
-      return next(new ForbiddenError('El dispositivo no pertenece a este venue o no es un POS Android'))
+      return next(new ForbiddenError('El dispositivo no pertenece a esta sucursal o no es un POS Android'))
     }
 
     res.status(200).json({

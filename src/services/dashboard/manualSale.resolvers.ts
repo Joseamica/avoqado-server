@@ -48,7 +48,7 @@ export async function resolveIccid(
   }
 
   if (item.organizationId !== orgId) {
-    return { error: 'ICCID pertenece a otra organización' }
+    return { error: 'ICCID pertenece a otro negocio' }
   }
 
   if (item.status === 'SOLD') {
