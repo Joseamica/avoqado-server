@@ -3,6 +3,7 @@ import { extensionResultadoGigante } from './queryResultGuard'
 import { extensionCancellableReads, extensionCancellableTransactions } from './requestCancellation'
 import { buildDatasourceUrl } from './datasourceUrl'
 import { extensionAparatoDelPos } from './aparatoDelPos'
+import { clienteQueSeRenueva, extensionBaseReiniciada } from './baseReiniciada'
 import { extensionVentasApagadas } from './ventasApagadas'
 import { SIN_DOCUMENTOS_KYC } from './documentosKyc'
 
@@ -64,16 +65,17 @@ const serverOnlyOmit = {
 // TransactionClient ports. The stable public type preserves those ports while
 // the constructed runtime client still enforces the omit; H1 readers opt in
 // explicitly with select or omit:false.
-const prismaBase = datasourceUrl
-  ? new PrismaClient({
-      datasources: { db: { url: datasourceUrl } },
-      omit: serverOnlyOmit,
-      // log: process.env.NODE_ENV === 'development' ? ['query', 'info', 'warn', 'error'] : ['error'],
-    })
-  : new PrismaClient({
-      omit: serverOnlyOmit,
-      // log: process.env.NODE_ENV === 'development' ? ['query', 'info', 'warn', 'error'] : ['error'],
-    })
+const crearBase = () =>
+  datasourceUrl
+    ? new PrismaClient({
+        datasources: { db: { url: datasourceUrl } },
+        omit: serverOnlyOmit,
+        // log: process.env.NODE_ENV === 'development' ? ['query', 'info', 'warn', 'error'] : ['error'],
+      })
+    : new PrismaClient({
+        omit: serverOnlyOmit,
+        // log: process.env.NODE_ENV === 'development' ? ['query', 'info', 'warn', 'error'] : ['error'],
+      })
 
 // Guardia del incidente 2026-09-01: todo findMany que devuelva un resultado gigante se
 // denuncia en el log con modelo + tamaño (el contexto le estampa el endpoint). Nunca
@@ -86,14 +88,24 @@ const prismaBase = datasourceUrl
 // src/utils/requestCancellation.ts. La última extensión envuelve `$transaction`: dentro de una petición del MCP, una
 // transacción cuenta como UN trabajo de principio a fin y recupera el cupo antes de empezar; fuera, devuelve la promesa
 // de Prisma tal cual (el resto de la plataforma no cambia).
-const prisma = prismaBase
-  .$extends(extensionResultadoGigante)
-  .$extends(extensionCancellableReads)
-  // hz:6ee38407:D1: antes de la de transacciones, para que el `tx` de una transacción interactiva también anote el aparato.
-  .$extends(extensionAparatoDelPos)
-  // hz:ddfcd1d0:D5: traduce el rechazo del disparador de ventas apagadas al 403 de siempre; también dentro de un `tx`.
-  .$extends(extensionVentasApagadas)
-  .$extends(extensionCancellableTransactions) as unknown as PrismaClient
+// hz:17c2d399:D1: es una función porque, si la base se reinicia, `clienteQueSeRenueva` arma otro cliente igual para lo nuevo.
+function crearCliente(): PrismaClient {
+  const prismaBase = crearBase()
+  return (
+    prismaBase
+      .$extends(extensionResultadoGigante)
+      .$extends(extensionCancellableReads)
+      // hz:6ee38407:D1: antes de la de transacciones, para que el `tx` de una transacción interactiva también anote el aparato.
+      .$extends(extensionAparatoDelPos)
+      // hz:ddfcd1d0:D5: traduce el rechazo del disparador de ventas apagadas al 403 de siempre; también dentro de un `tx`.
+      .$extends(extensionVentasApagadas)
+      .$extends(extensionCancellableTransactions)
+      // hz:17c2d399:D1: al final, para contar la transacción completa en su juego de conexiones.
+      .$extends(extensionBaseReiniciada) as unknown as PrismaClient
+  )
+}
+
+const prisma = clienteQueSeRenueva(crearCliente)
 
 // Graceful shutdown to close database connections
 process.on('beforeExit', async () => {
