@@ -122,7 +122,7 @@ beforeEach(() => {
     const { localContract, ...resto } = where
     const filas = concesiones
       .filter(g => cumple(g, resto))
-      .map(g => ({ ...g, localContract: contratos.find(c => c.id === g.localContractId) }))
+      .map((g): Fila => ({ ...g, localContract: contratos.find(c => c.id === g.localContractId) }))
       .filter(g => g.localContract && cumple(g.localContract, localContract))
       .sort((a, b) => (orderBy?.startsAt === 'asc' ? a.startsAt - b.startsAt : 0))
     return filas[0] ?? null

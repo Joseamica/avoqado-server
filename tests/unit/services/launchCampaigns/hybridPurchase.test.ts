@@ -320,7 +320,7 @@ describe('spec §4.2: the quote checks dependencies over the whole purchase, wit
       details: [{ featureCode: 'UPSELL_AI', requiredFeatureCode: 'UPSELL', requiredUntil: null, unit: null }],
     })
     expect(prismaMock.capabilityGrant.findFirst.mock.calls[0][0].where).toMatchObject({ featureCode: { in: ['UPSELL_AI'] } })
-    const retenidas = prismaMock.capabilityGrant.findMany.mock.calls.map(c => c[0]?.where).filter(w => w?.endsAt)
+    const retenidas = prismaMock.capabilityGrant.findMany.mock.calls.map((c: any[]) => c[0]?.where).filter((w: any) => w?.endsAt)
     expect(retenidas.length).toBeGreaterThan(0)
     for (const w of retenidas) expect(w.startsAt).toEqual({ lte: expect.any(Date) })
   })
