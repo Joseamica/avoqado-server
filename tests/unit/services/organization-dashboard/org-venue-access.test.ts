@@ -23,7 +23,7 @@ describe('grantVenueAccessForOrg', () => {
     m.venue.findFirst.mockResolvedValue(null) // venue ∉ org
     await expect(
       grantVenueAccessForOrg('org-1', 'venue-x', [{ staffId: 's1', role: 'MANAGER' as any }], { staffId: 'o' } as any),
-    ).rejects.toThrow('no pertenece a esta organización')
+    ).rejects.toThrow('no pertenece a este negocio')
     expect(grantBatch).not.toHaveBeenCalled()
   })
 
@@ -141,14 +141,14 @@ describe('grantVenueAccessForOrg · nadie toca a un superadmin', () => {
 describe('listVenueAccessCandidatesForOrg', () => {
   it('rejects when the destination venue is not in the org', async () => {
     m.venue.findFirst.mockResolvedValue(null)
-    await expect(listVenueAccessCandidatesForOrg('org-1', 'venue-x')).rejects.toThrow('no pertenece a esta organización')
+    await expect(listVenueAccessCandidatesForOrg('org-1', 'venue-x')).rejects.toThrow('no pertenece a este negocio')
     expect(listCands).not.toHaveBeenCalled()
   })
 
   it('rejects when the SOURCE venue is not in the org', async () => {
     // dest passes, source fails
     m.venue.findFirst.mockResolvedValueOnce({ id: 'dest' }).mockResolvedValueOnce(null)
-    await expect(listVenueAccessCandidatesForOrg('org-1', 'dest', 'src-x')).rejects.toThrow('no pertenece a esta organización')
+    await expect(listVenueAccessCandidatesForOrg('org-1', 'dest', 'src-x')).rejects.toThrow('no pertenece a este negocio')
     expect(listCands).not.toHaveBeenCalled()
   })
 

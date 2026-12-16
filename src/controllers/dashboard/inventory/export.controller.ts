@@ -290,7 +290,7 @@ export async function exportPurchaseOrders(req: Request, res: Response, next: Ne
       // XOR: a line is either a raw material or a resale product, never both and never neither
       // (there is a CHECK constraint on the table). Reading only `rawMaterial` is how resale
       // lines ended up anonymous everywhere else in this codebase.
-      { id: 'article', label: 'Artículo', value: r => r.rawMaterial?.name ?? r.product?.name ?? '' },
+      { id: 'article', label: 'Producto o insumo', value: r => r.rawMaterial?.name ?? r.product?.name ?? '' },
       { id: 'sku', label: 'Clave', value: r => r.rawMaterial?.sku ?? r.product?.sku ?? '' },
       { id: 'quantityOrdered', label: 'Cantidad pedida', value: r => Number(r.quantityOrdered) || 0 },
       { id: 'quantityReceived', label: 'Cantidad recibida', value: r => Number(r.quantityReceived) || 0 },

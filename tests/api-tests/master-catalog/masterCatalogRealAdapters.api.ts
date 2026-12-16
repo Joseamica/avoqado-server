@@ -172,7 +172,7 @@ describe('production master-catalog controller adapters', () => {
       code: 'GATE_DISABLED',
     })
 
-    getCatalogItem.mockRejectedValueOnce(new NotFoundError('Artículo de catálogo no encontrado.'))
+    getCatalogItem.mockRejectedValueOnce(new NotFoundError('Producto de catálogo no encontrado.'))
     await api().get('/organizations/org-pits/master-catalog/items/foreign-item').set('Authorization', `Bearer ${token()}`).expect(404)
   })
 
@@ -212,7 +212,7 @@ describe('production master-catalog controller adapters', () => {
       .set('Authorization', `Bearer ${token()}`)
       .field('organizationId', 'org-foreign')
       .attach('file', Buffer.from('x'), 'catalog.xlsx')
-      .expect(422, { message: 'La organización sólo puede venir de la ruta', code: 'CATALOG_SCOPE_FORGED' })
+      .expect(422, { message: 'El negocio sólo puede venir de la ruta', code: 'CATALOG_SCOPE_FORGED' })
     expect(previewCatalogImport).not.toHaveBeenCalled()
   })
 

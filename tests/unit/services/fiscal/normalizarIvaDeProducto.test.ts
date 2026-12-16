@@ -147,7 +147,7 @@ describe('codigoDeBarreraIva', () => {
     })
     expect(codigoDeBarreraIva(deModelo('IVA_NEGOCIO_CAMBIO_DE_ORGANIZACION'))).toEqual({
       code: 'IVA_NEGOCIO_CAMBIO_DE_ORGANIZACION',
-      message: 'Este negocio acaba de cambiar de organización. Vuelve a intentarlo.',
+      message: 'Esta sucursal acaba de cambiar de negocio. Vuelve a intentarlo.',
     })
   })
 

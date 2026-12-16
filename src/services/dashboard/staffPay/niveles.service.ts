@@ -108,7 +108,7 @@ async function insertarAsignacion(
     where: { staffId: input.staffId, venue: { organizationId: input.organizationId } },
     select: { id: true },
   })
-  if (!miembro) throw new BadRequestError('Esa persona no pertenece a esta organización')
+  if (!miembro) throw new BadRequestError('Esa persona no pertenece a este negocio')
   const effectiveFrom = fechaComoDbDate(input.effectiveFrom)
   const ultima = await tx.staffPayLevelAssignment.findFirst({
     where: { organizationId: input.organizationId, staffId: input.staffId, effectiveFrom },

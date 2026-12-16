@@ -347,7 +347,7 @@ describe('F6 · facturaConDevolucion — bajo el candado de la orden, con lo que
     const r = await facturaConDevolucion(txCon([{ id: 'r1', amount: 'abc', processorData: null }]), params, bundle())
     expect(r).toEqual({
       caso: 'DETENIDA',
-      motivo: expect.stringMatching(/^La devolución de esta venta registra artículos que no se pueden leer/),
+      motivo: expect.stringMatching(/^La devolución de esta venta registra productos que no se pueden leer/),
     })
     expect((r as { motivo: string }).motivo).not.toMatch(/NaN/)
   })

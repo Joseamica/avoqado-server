@@ -27,7 +27,7 @@ async function requireStaffVenue(venueId: string, staffVenueId: string) {
     where: { id: staffVenueId, venueId },
     include: { staff: { select: { active: true } } },
   })
-  if (!member) throw new BadRequestError('El profesionista no pertenece a este establecimiento')
+  if (!member) throw new BadRequestError('El profesionista no pertenece a esta sucursal')
   return member
 }
 

@@ -279,7 +279,7 @@ describe('PATCH /api/v1/dashboard/organizations/:orgId/sale-verifications/:id (e
 
     expect({ status: res.status, body: res.body }).toMatchObject({
       status: 403,
-      body: { message: 'La venta no pertenece a esta organización' },
+      body: { message: 'La venta no pertenece a este negocio' },
     })
     // No financial write may happen on a cross-org sale.
     expect(prismaMock.payment.update).not.toHaveBeenCalled()

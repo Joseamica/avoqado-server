@@ -47,7 +47,7 @@ export const paymentActivationProfileSchema = z.object({
     .object({
       // 🔴 full-testing 26-sep: sin tope entraba una dirección de 5,000 caracteres, que luego sale en recibos y facturas.
       // Mismos topes que Configuración › Información básica (venue.schema.ts).
-      address: z.string().trim().min(1, 'Escribe la dirección del local').max(200, 'La dirección no puede pasar de 200 caracteres'),
+      address: z.string().trim().min(1, 'Escribe la dirección de la sucursal').max(200, 'La dirección no puede pasar de 200 caracteres'),
       city: z.string().trim().min(1, 'Escribe la ciudad').max(100, 'La ciudad no puede pasar de 100 caracteres'),
       state: z.string().trim().min(1, 'Escribe el estado').max(100, 'El estado no puede pasar de 100 caracteres'),
       zipCode: z.string().trim().min(1, 'Escribe el código postal').max(10, 'El código postal no puede pasar de 10 caracteres'),

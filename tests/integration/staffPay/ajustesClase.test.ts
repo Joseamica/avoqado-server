@@ -190,7 +190,7 @@ describe('ajustes de clase — la fila de la clase con presupuesto (B9 ronda 1, 
     expect(r.error).toMatchObject({
       statusCode: 409,
       code: 'OPERACION_EN_CURSO',
-      message: 'Otra operación está cambiando esta sede o su organización; intenta de nuevo en un momento',
+      message: 'Otra operación está cambiando esta sede o su negocio; intenta de nuevo en un momento',
     })
     expect(r.ms).toBeGreaterThanOrEqual(5_500)
     expect(r.ms).toBeLessThan(10_000)

@@ -11,7 +11,7 @@ import { CustomerCampaignAudience } from '@prisma/client'
  * un segundo mensaje de error más genérico para el mismo problema.
  */
 
-const idVenue = z.string().cuid('ID de venue inválido')
+const idVenue = z.string().cuid('ID de sucursal inválido')
 const idCampana = z.string().cuid('ID de campaña inválido')
 
 export const listarCampanasSchema = z.object({

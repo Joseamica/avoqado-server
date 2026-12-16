@@ -1389,7 +1389,7 @@ describe('sync.mobile.service processIntents', () => {
 
   // D13-B (hz:a3cf9914:D13): la cortesía del catálogo sin tope es «Cortesía en la cuenta»; sus rechazos (ya no hay platillos por
   // regalar, la cuenta tiene abono) son de negocio y quedan en cuarentena visible, nunca RETRY (cortaría el FIFO para siempre).
-  it.each(['La cuenta no tiene artículos por dar de cortesía', 'No se puede descontar una orden ya pagada'])(
+  it.each(['La cuenta no tiene productos por dar de cortesía', 'No se puede descontar una orden ya pagada'])(
     'D13-B: APPLY_DISCOUNT de una cortesía que el servicio rechaza (%s) ⇒ REJECTED con la causa',
     async message => {
       ;(prisma.order.findFirst as jest.Mock).mockResolvedValue({ version: 4 })

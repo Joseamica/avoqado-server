@@ -165,7 +165,7 @@ export const fulfillOrderArea = async (req: Request, res: Response, next: NextFu
     // silencioso y sólo visible en un reporte de entregas que no cuadra.
     const venueId = resolveRequestVenueId(req, (req as any).authContext ?? {})
     if (!venueId) {
-      return res.status(401).json({ success: false, message: 'No hay local en el contexto de sesión.' })
+      return res.status(401).json({ success: false, message: 'No hay sucursal en el contexto de sesión.' })
     }
     if (typeof fulfillmentAreaId !== 'string' || !fulfillmentAreaId.trim()) {
       return res.status(400).json({ success: false, message: 'fulfillmentAreaId es requerido.' })
@@ -214,7 +214,7 @@ export const assignDevicePartition = async (req: Request, res: Response, next: N
   try {
     const venueId = resolveRequestVenueId(req, (req as any).authContext ?? {})
     if (!venueId) {
-      return res.status(401).json({ success: false, message: 'No hay local en el contexto de sesión.' })
+      return res.status(401).json({ success: false, message: 'No hay sucursal en el contexto de sesión.' })
     }
 
     const deviceUid = readDeviceUid(req) ?? (typeof req.body?.deviceUid === 'string' ? req.body.deviceUid.trim() : undefined)
