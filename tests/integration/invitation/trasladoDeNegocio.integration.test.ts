@@ -240,28 +240,39 @@ describe('trasladan el negocio mientras «Equipo» agrega a alguien', () => {
     expect(await prisma.invitation.count({ where: { email } })).toBe(0)
   })
 
-  it('«Sólo TPV»: con la invitación ya creada, el traslado gana y el PIN no abre el negocio de la otra organización', async () => {
-    const { B, principal, duena } = await escenario()
-    // El traslado entra justo entre la invitación y la ficha: lo lanza la creación de la persona.
-    const crear = prisma.staff.create.bind(prisma.staff)
-    const espia = jest.spyOn(prisma.staff, 'create').mockImplementationOnce((async (a: never) => {
-      const persona = await crear(a)
-      expect(await trasladar(principal, B)).toMatchObject(LISTO)
-      return persona
-    }) as never)
-    const alta = inviteTeamMember(principal, duena, {
-      firstName: 'Caja',
-      lastName: marca,
-      role: StaffRole.CASHIER,
-      type: 'tpv-only',
-      pin: '483920',
-    } as never)
-    await expect(alta).rejects.toMatchObject({ statusCode: 409, code: 'VENUE_MOVED' })
-    espia.mockRestore()
-    expect(await prisma.staffVenue.count({ where: { venueId: principal, pin: '483920' } })).toBe(0)
-    // Ni queda una pendiente que nadie puede aceptar (su correo es inventado) ocupando un lugar del plan.
-    expect(await prisma.invitation.count({ where: { venueId: principal, status: 'PENDING' } })).toBe(0)
-  })
+  it.each([false, true])(
+    '«Sólo TPV»: queda igual que si el traslado llegara después, con membresía en la nueva (a todas: %s)',
+    async aTodas => {
+      const { A, B, principal, secundaria, duena } = await escenario()
+      // El traslado entra justo entre la invitación y la ficha: lo lanza la creación de la persona.
+      const crear = prisma.staff.create.bind(prisma.staff)
+      jest.spyOn(prisma.staff, 'create').mockImplementationOnce((async (a: never) => {
+        const persona = await crear(a)
+        expect(await trasladar(aTodas ? secundaria : principal, B)).toMatchObject(LISTO)
+        return persona
+      }) as never)
+      const leer = prisma.venue.findMany.bind(prisma.venue)
+      // «A todas» lee su lista después de crear a la persona: se le da la de antes del traslado.
+      if (aTodas)
+        jest
+          .spyOn(prisma.venue, 'findMany')
+          .mockImplementationOnce((() => leer({ where: { id: { in: [principal, secundaria] } } })) as never)
+      const alta = await inviteTeamMember(principal, duena, {
+        firstName: 'Caja',
+        lastName: marca,
+        role: StaffRole.ADMIN,
+        type: 'tpv-only',
+        pin: '483920',
+        inviteToAllVenues: aTodas,
+      })
+      const { email } = alta.invitation
+      expect(alta).toMatchObject({ invitation: { status: 'ACCEPTED' }, venuesAssigned: aTodas ? 2 : 1 })
+      expect(await accesos(email)).toEqual((aTodas ? [principal, secundaria] : [principal]).sort())
+      expect((await membresias(email)).map(m => m.organizationId)).toEqual([A, B].sort((x, y) => x.localeCompare(y)))
+      expect(await accesosSinMembresia(email)).toBe(0)
+      expect(await prisma.invitation.count({ where: { email, status: 'PENDING' } })).toBe(0)
+    },
+  )
 })
 
 // Las que ya estaban así (o una creada en pleno traslado): la invitación dice A y el negocio ya es de B.

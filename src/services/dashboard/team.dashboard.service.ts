@@ -809,8 +809,18 @@ export async function inviteTeamMember(
           // This add's own PENDING invitation already reserves the seat it is about to fill: never count it twice.
           await assertCanAddSeat(v.id, { excludeInvitationId: invitation.id, db: tx })
         }
-        // Igual que la invitación: si trasladaron este negocio, el PIN abriría uno de otra organización (Codex r1 #1).
-        if (!(await retenerSucursales(tx, { organizationId: venue.organizationId, venueId: v.id, aTodas: false })).length) return null
+        // Si trasladaron este negocio desde que se leyó, la persona queda como si la hubieran agregado justo antes: el traslado le da
+        // membresía en la organización nueva a todo su personal, y a ésta no la alcanzó a ver (hz:f5c19a81:D1, Codex r1 #1 y r2).
+        const [hoy] = await tx.$queryRaw<{ organizationId: string }[]>`
+          SELECT "organizationId" FROM "Venue" WHERE "id" = ${v.id} FOR KEY SHARE`
+        if (hoy && hoy.organizationId !== venue.organizationId) {
+          const { organizationId } = hoy
+          await tx.staffOrganization.upsert({
+            where: { staffId_organizationId: { staffId: tpvStaffId, organizationId } },
+            create: { staffId: tpvStaffId, organizationId, role: OrgRole.MEMBER, isPrimary: false, isActive: true },
+            update: { isActive: true },
+          })
+        }
         return tx.staffVenue.upsert({
           where: {
             staffId_venueId: {
@@ -832,16 +842,6 @@ export async function inviteTeamMember(
           },
         })
       })
-
-      if (!staffVenue) {
-        if (v.id !== venueId) continue // «a todas»: esa sucursal ya no es de esta organización
-        // Su correo es inventado: nadie la aceptaría y apartaría un lugar del plan.
-        await prisma.invitation.updateMany({
-          where: { id: invitation.id, status: InvitationStatus.PENDING },
-          data: { status: InvitationStatus.REVOKED },
-        })
-        throw negocioTrasladado()
-      }
 
       // Update staffVenueId for conflicts
       const conflict = pinConflicts.find(c => c.venueId === v.id)
