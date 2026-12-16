@@ -208,7 +208,7 @@ describe('una invitación vieja, con el negocio ya en otra organización', () =>
     for (const inv of [nueva, deAlguien]) {
       await expect(PUERTAS.formulario(inv)).rejects.toMatchObject({
         statusCode: 410,
-        message: 'El negocio de esta invitación cambió de organización. Pide una nueva a quien te invitó.',
+        message: 'Esta invitación ya no es válida. Pide una nueva a quien te invitó.',
       })
       expect(await invitacion(inv.id)).toMatchObject({ status: 'PENDING', organizationId: A })
       expect(await membresias(inv.email)).toEqual([])

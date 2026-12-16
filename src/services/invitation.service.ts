@@ -235,7 +235,7 @@ export async function acceptInvitation(
         aTodas,
       })
       if (!venuesToAssign.some(v => v.id === invitation.venueId)) {
-        throw new AppError('El negocio de esta invitación cambió de organización. Pide una nueva a quien te invitó.', 410)
+        throw new AppError('Esta invitación ya no es válida. Pide una nueva a quien te invitó.', 410)
       }
 
       // hz:f26b3afc:D4: la contraseña de los usuarios demo es pública (PDF para prospectos). Una invitación a uno de esos

@@ -125,7 +125,7 @@ describe('acceptInvitation — accept-time seat-cap off-by-one guard', () => {
       acceptInvitation('accept-token', { firstName: 'New', lastName: 'User', password: 'Zorro-verde-42' }),
     ).rejects.toMatchObject({
       statusCode: 410,
-      message: 'El negocio de esta invitación cambió de organización. Pide una nueva a quien te invitó.',
+      message: 'Esta invitación ya no es válida. Pide una nueva a quien te invitó.',
     })
     expect(mockTxStaffVenueCreate).not.toHaveBeenCalled()
   })
