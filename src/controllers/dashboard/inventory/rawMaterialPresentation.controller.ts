@@ -21,7 +21,13 @@ export async function setPresentations(req: Request, res: Response, next: NextFu
   try {
     const { venueId, rawMaterialId } = req.params
     const { userId: staffId } = (req as any).authContext
-    const presentations = await presentationService.setPresentations(venueId, rawMaterialId, req.body.presentations, staffId)
+    const presentations = await presentationService.setPresentations(
+      venueId,
+      rawMaterialId,
+      req.body.presentations,
+      staffId,
+      req.body.expectedPresentations,
+    )
     res.json({ success: true, data: presentations })
   } catch (error) {
     next(error)

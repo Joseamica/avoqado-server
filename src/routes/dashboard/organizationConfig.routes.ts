@@ -1188,14 +1188,29 @@ router.patch('/team/:staffId/pin', orgTeamMemberAccess, async (req: Request, res
         ? 'El PIN no se aplicó en ninguna sucursal: este usuario todavía no está asignado a ninguna. Asígnale primero su sucursal y vuelve a poner el PIN.'
         : null
 
-    logAction({
-      staffId: authContext?.userId || null,
-      venueId: null,
-      action: 'PIN_UPDATED',
-      entity: 'Staff',
-      entityId: staffId,
-      data: { orgId, venuesUpdated: result.count },
-    })
+    // hz:30834177:D1: una fila por sucursal tocada, con su venueId: la bitácora de cada tienda filtra por venueId y una fila
+    // sin sucursal no salía ahí. Mismo formato que el cambio de PIN desde «Equipo» de la sucursal; nunca el PIN en `data`.
+    const tocadas =
+      result.count > 0
+        ? await prisma.staffVenue.findMany({
+            where: { staffId, venueId: { in: orgVenueIds }, pin },
+            select: { venueId: true, staff: { select: { firstName: true, lastName: true } } },
+            take: orgVenueIds.length,
+          })
+        : []
+    const filas = tocadas.length > 0 ? tocadas.map(t => t.venueId) : [null]
+    const nombre = tocadas[0]?.staff ? `${tocadas[0].staff.firstName} ${tocadas[0].staff.lastName}`.trim() : undefined
+    for (const venueId of filas) {
+      logAction({
+        staffId: authContext?.userId || null,
+        venueId,
+        organizationId: orgId,
+        action: 'PIN_UPDATED',
+        entity: 'Staff',
+        entityId: staffId,
+        data: { orgId, venuesUpdated: result.count, ...(nombre ? { nombre } : {}) },
+      })
+    }
 
     res.json({
       success: true,
