@@ -16,6 +16,7 @@ import { CANTIDAD_INVALIDA } from '../shared/renglonDeCompra'
 import { withDeadlockRetry, withSerializableRetry } from '../../utils/serializableRetry'
 import { logAction } from '../dashboard/activity-log.service'
 import { computeInventoryAvailability } from '../dashboard/product.dashboard.service'
+import { productoComprable } from '../shared/productoComprable'
 import { resumirConteo, estadoParaClientes, retencionShopify } from '../shared/stockCountSummary'
 import {
   apartadasBajoCandado,
@@ -155,6 +156,8 @@ export async function getStockOverview(venueId: string, page: number, pageSize: 
       // los ignoran.
       inventoryMethod: p.inventoryMethod ?? null,
       limitingIngredientName: limitingIngredient?.name ?? null,
+      // ADITIVO (hz:99a60f18:D1): si la hoja de compras lo ofrece. Lo decide el mismo clasificador que el alta.
+      comprable: productoComprable(p),
     }
   })
 

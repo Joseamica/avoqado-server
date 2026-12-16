@@ -206,7 +206,9 @@ const INVENTARIO: Record<string, number> = {
   'src/services/dashboard/costRecalculationTrigger.service.ts': 2,
   'src/services/dashboard/creditPack.dashboard.service.ts': 4,
   // 4 → 3 (2026-11-30, kiosco r2 #16): los nombres de la foto del recibo se leen en la entrega con `take` = ids pedidos.
-  'src/services/dashboard/creditPack.public.service.ts': 3,
+  // 3 → 2 (hz:433063d4:D18): NO es que la lectura quedara acotada. `getAvailablePacks` lleva `take` sólo cuando recibe `ids` (la carta de la
+  // tienda), y esta guardia deja de contarla al ver ese `take`. Sin `ids` (la ruta pública, el kiosco y la app) sigue SIN tope, como siempre.
+  'src/services/dashboard/creditPack.public.service.ts': 2,
   'src/services/dashboard/customer.dashboard.service.ts': 1,
   'src/services/dashboard/customerGroup.dashboard.service.ts': 2,
   'src/services/dashboard/discount.dashboard.service.ts': 2,

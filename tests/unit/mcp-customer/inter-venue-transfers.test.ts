@@ -1,8 +1,14 @@
+import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js'
+import { Client } from '@modelcontextprotocol/sdk/client/index.js'
+import { InMemoryTransport } from '@modelcontextprotocol/sdk/inMemory.js'
+import { z } from 'zod'
+import { configureToolCatalog } from '@/mcp/catalog'
 import { registerInterVenueTransferTools } from '@/mcp/tools/interVenueTransfers'
 import type { McpScope } from '@/mcp/scope'
 
 const mockList = jest.fn()
 const mockGet = jest.fn()
+const mockSurtido = jest.fn()
 const mockCreate = jest.fn()
 const mockApprove = jest.fn()
 const mockReject = jest.fn()
@@ -16,6 +22,7 @@ const mockAudit = jest.fn()
 jest.mock('@/services/dashboard/interVenueTransfer.service', () => ({
   listInterVenueTransfers: (...args: unknown[]) => mockList(...(args as [])),
   getInterVenueTransfer: (...args: unknown[]) => mockGet(...(args as [])),
+  getSuppliedByArea: (...args: unknown[]) => mockSurtido(...(args as [])),
   createInterVenueTransfer: (...args: unknown[]) => mockCreate(...(args as [])),
   approveInterVenueTransfer: (...args: unknown[]) => mockApprove(...(args as [])),
   rejectInterVenueTransfer: (...args: unknown[]) => mockReject(...(args as [])),
@@ -25,6 +32,11 @@ jest.mock('@/services/dashboard/interVenueTransfer.service', () => ({
   resolveInterVenueTransferVariance: (...args: unknown[]) => mockResolve(...(args as [])),
 }))
 jest.mock('@/mcp/planGate', () => ({ planGateMessage: (...args: unknown[]) => mockPlanGate(...(args as [])) }))
+// Recibir entra al certificado con la tanda de escrituras, que todavía no se publica: aquí ya está puesta.
+jest.mock('@/mcp/directory/catalog', () => {
+  const real = jest.requireActual('@/mcp/directory/catalog')
+  return { ...real, DIRECTORY_TOOLS: real.directoryToolsForTier(real.DIRECTORY_TIERS.length - 1) }
+})
 jest.mock('@/mcp/audit', () => ({ auditMcpWrite: (...args: unknown[]) => mockAudit(...(args as [])) }))
 jest.mock('@/mcp/guard', () => ({
   createGuard: () => ({
@@ -37,13 +49,19 @@ jest.mock('@/mcp/guard', () => ({
 }))
 
 const handlers = new Map<string, (args: any, extra: unknown) => Promise<{ content: Array<{ text: string }> }>>()
+const entradas = new Map<string, z.ZodRawShape>()
 const scope = { staffId: 's1', activeOrg: 'o1', allowedVenueIds: ['v1', 'v2'], perVenueAccess: new Map() } as McpScope
 const call = (name: string, args: Record<string, unknown>) => handlers.get(name)!(args, {})
 const parse = (result: { content: Array<{ text: string }> }) => JSON.parse(result.content[0].text)
 
 beforeAll(() => {
   registerInterVenueTransferTools(
-    { tool: (...args: unknown[]) => handlers.set(args[0] as string, args[args.length - 1] as never) } as never,
+    {
+      tool: (...args: unknown[]) => {
+        handlers.set(args[0] as string, args[args.length - 1] as never)
+        entradas.set(args[0] as string, args[2] as z.ZodRawShape)
+      },
+    } as never,
     scope,
   )
 })
@@ -51,7 +69,7 @@ beforeAll(() => {
 beforeEach(() => {
   jest.clearAllMocks()
   mockPlanGate.mockResolvedValue(null)
-  mockGet.mockResolvedValue({ id: 't1', number: 'TR-1', sourceVenueId: 'v1', destinationVenueId: 'v2', items: [] })
+  mockGet.mockResolvedValue({ id: 't1', number: 'TR-1', version: 7, sourceVenueId: 'v1', destinationVenueId: 'v2', items: [] })
   mockDispatch.mockResolvedValue({ id: 't1', status: 'IN_TRANSIT' })
   mockReceive.mockResolvedValue({ id: 't1', status: 'PARTIALLY_RECEIVED' })
   mockResolve.mockResolvedValue({ id: 't1', status: 'COMPLETED_WITH_VARIANCE' })
@@ -102,4 +120,134 @@ it.each([
   await call(tool, { ...args, confirm: true })
   expect(write).toHaveBeenCalled()
   expect(mockAudit).toHaveBeenCalled()
+})
+
+// CEDIS fase 2 (hz:5e629f81:D4): lo que no esté en la entrada se pierde antes de llegar al servicio.
+describe('surtir en presentación', () => {
+  const entra = (tool: string, args: unknown) => z.object(entradas.get(tool)!).safeParse(args)
+  const llave = 'c5d2d49a-a693-4b10-97f3-c4ebcb40cd9d'
+
+  it('crea «3 cajas para Pastelería» con todo lo que se pidió', async () => {
+    mockCreate.mockResolvedValue({ id: 't1' })
+    const item = {
+      sourceRawMaterialId: 'a',
+      destinationRawMaterialId: 'b',
+      presentationName: 'caja',
+      presentationQuantity: 3,
+      presentationFactor: 21.96,
+      presentationPrice: null,
+      destinationArea: 'Pastelería',
+    }
+    const entrada = entra('create_inter_venue_transfer', {
+      venueId: 'v1',
+      mode: 'PUSH',
+      sourceVenueId: 'v1',
+      destinationVenueId: 'v2',
+      items: [item],
+    })
+    expect(entrada.success).toBe(true)
+    await call('create_inter_venue_transfer', entrada.data!)
+    expect(mockCreate.mock.calls[0][1].items).toEqual([item])
+  })
+
+  it.each([
+    ['dispatch_inter_venue_transfer', 'v1', mockDispatch],
+    ['receive_inter_venue_transfer', 'v2', mockReceive],
+  ] as const)('%s enseña y manda las cajas, y sigue aceptando la unidad base', async (tool, venueId, write) => {
+    const items = [
+      { itemId: 'i1', presentationQuantity: 2 },
+      { itemId: 'i2', quantity: 1.5 },
+    ]
+    const entrada = entra(tool, { venueId, transferId: 't1', idempotencyKey: llave, items })
+    expect(entrada.data?.items).toEqual(items)
+    expect(parse(await call(tool, entrada.data!)).change.items).toMatchObject(items)
+    await call(tool, { ...entrada.data!, confirm: true })
+    expect(write.mock.calls[0][2].items).toEqual(items)
+  })
+
+  // Codex r2 #11: entre la vista previa y el «sí» otra persona pudo registrar la misma caja en el panel.
+  it('recibir: la vista previa dice qué insumo y cuánto falta, y se confirma sobre la versión que se vio', async () => {
+    const insumo = { name: 'Huevo · caja · Pastelería' }
+    mockGet.mockResolvedValue({
+      id: 't1',
+      version: 7,
+      items: [
+        {
+          id: 'i1',
+          unit: 'KILOGRAM',
+          presentationName: 'caja',
+          presentationFactor: '21.9605',
+          presentationQuantityPending: '3',
+          destinationRawMaterial: insumo,
+        },
+      ],
+    })
+    const args = { venueId: 'v2', transferId: 't1', idempotencyKey: llave, items: [{ itemId: 'i1', presentationQuantity: 1 }] }
+    const previo = parse(await call('receive_inter_venue_transfer', args))
+    expect(previo).toMatchObject({
+      expectedVersion: 7,
+      change: {
+        items: [
+          { itemId: 'i1', presentationQuantity: 1, insumo: insumo.name, faltaPorRecibir: '3 caja', equivale: '1 caja = 21.9605 KILOGRAM' },
+        ],
+      },
+    })
+    const confirmar = { ...args, expectedVersion: 7, confirmarRepetida: true, confirm: true }
+    expect(entra('receive_inter_venue_transfer', confirmar).data).toEqual(confirmar)
+    await call('receive_inter_venue_transfer', confirmar)
+    expect(mockReceive.mock.calls[0][2]).toMatchObject({ expectedVersion: 7, confirmarRepetida: true })
+  })
+
+  // Codex r3 C: con 10 kg que salieron, 5 que llegaron y 2 cerrados como perdidos, faltan 3 y no 5.
+  it('recibir: lo que falta es el saldo del SERVIDOR, ya sin la diferencia cerrada', async () => {
+    const item = { id: 'i1', unit: 'KILOGRAM', quantityDispatched: '10', quantityReceived: '5', quantityPending: '3' }
+    mockGet.mockResolvedValue({ id: 't1', version: 7, items: [{ ...item, destinationRawMaterial: { name: 'Huevo' } }] })
+    const args = { venueId: 'v2', transferId: 't1', idempotencyKey: llave, items: [{ itemId: 'i1', quantity: 3 }] }
+    expect(parse(await call('receive_inter_venue_transfer', args)).change.items[0].faltaPorRecibir).toBe('3 KILOGRAM')
+  })
+
+  // Codex r3 A: el certificado descarta `expectedVersion` al confirmar; si la firma lo llevaba, pedía la vista previa para siempre.
+  it.each(['manual', 'directory'] as const)('recibir en el MCP %s: la confirmación de la vista previa sí recibe', async perfil => {
+    const item = { id: 'i1', unit: 'KILOGRAM', quantityPending: '3', destinationRawMaterial: { name: 'Huevo' } }
+    mockGet.mockResolvedValue({ id: 't1', version: 7, items: [item] })
+    const server = new McpServer({ name: 'traslados-test', version: '1' })
+    const client = new Client({ name: 'test', version: '1' })
+    const [a, b] = InMemoryTransport.createLinkedPair()
+    const conPermiso = { ...scope, scopes: ['mcp:read', 'mcp:write'] } as McpScope
+    configureToolCatalog(server, conPermiso, perfil)
+    registerInterVenueTransferTools(server, conPermiso)
+    await Promise.all([server.connect(a), client.connect(b)])
+    const recibir = async (args: Record<string, unknown>) =>
+      ((await client.callTool({ name: 'receive_inter_venue_transfer', arguments: args })).structuredContent as any).data
+    try {
+      const items = [{ itemId: 'i1', quantity: 3 }]
+      const previo = await recibir({ venueId: 'v2', transferId: 't1', idempotencyKey: llave, items })
+      expect(previo.requiresConfirmation).toBe(true)
+      if (perfil === 'directory') expect(previo.change.items).toEqual(items)
+      const hecho = await recibir({ ...previo.confirmationArguments, confirm: true, confirmationToken: previo.confirmationToken })
+      expect(hecho).toMatchObject({ ok: true, transfer: { id: 't1' } })
+      expect(mockReceive.mock.calls[0][2].expectedVersion).toBe(perfil === 'manual' ? 7 : undefined)
+    } finally {
+      await client.close()
+      await server.close()
+    }
+  })
+
+  it('media milésima de caja no pasa', () => {
+    const args = { venueId: 'v1', transferId: 't1', idempotencyKey: llave, items: [{ itemId: 'i1', presentationQuantity: 0.0005 }] }
+    expect(entra('dispatch_inter_venue_transfer', args).success).toBe(false)
+  })
+
+  it('lo surtido por área: pasa los días tal cual, rechaza una fecha mal escrita y respeta el plan', async () => {
+    mockSurtido.mockResolvedValue({ totalAmount: '3687.50', missingPrice: false, areas: [] })
+    const r = parse(await call('supplied_by_area', { venueId: 'v1', from: '2026-12-01', to: '2026-12-15' }))
+    expect(mockSurtido).toHaveBeenCalledWith('v1', { from: '2026-12-01', to: '2026-12-15' })
+    expect(r).toMatchObject({ ok: true, totalAmount: '3687.50' })
+    expect(z.object(entradas.get('supplied_by_area')!).safeParse({ venueId: 'v1', from: '1/12/2026' }).success).toBe(false)
+
+    mockPlanGate.mockResolvedValue('Pide el plan')
+    expect(parse(await call('supplied_by_area', { venueId: 'v1' }))).toMatchObject({ ok: false, planRequired: true })
+    expect(mockSurtido).toHaveBeenCalledTimes(1)
+    await expect(call('supplied_by_area', { venueId: 'ajena' })).rejects.toThrow('out of scope')
+  })
 })

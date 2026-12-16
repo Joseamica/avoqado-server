@@ -32,6 +32,7 @@ import { utcTs } from '@/utils/sqlDates'
 import { puntosQueSeCanjean, redeemPointsToOrderInTransaction } from '@/services/mobile/loyalty.mobile.service'
 import { comoJson, nuevoRepartoDeCuenta } from '@/services/shared/repartoDescuento'
 import { conservarDescuentoHistorico, sincronizarRepartos } from '@/services/shared/repartoDescuentoTx'
+import { CON_PAQUETE, baseDelCanjeDePuntos, baseSinPaqueteDeLaCuentaEnTx } from '@/services/shared/baseSinPaqueteTx'
 import { baseDeCargos, recalcularCargosPorServicio } from '@/services/shared/serviceCharges'
 import { computeStoredOrderTotal } from '@/services/shared/orderBalance'
 import { devolverUsoDelDescuentoEnTx } from '@/services/shared/usoDelDescuento'
@@ -211,10 +212,15 @@ async function aplicarCuponEnTx(
       paidAmount: true,
       contratoDePrecio: true,
       status: true,
+      // hz:433063d4:D18: ¿trae paquete? En esta misma consulta: sin paquete, el cupón no lee nada más.
+      _count: CON_PAQUETE,
     },
   })
   if (!order) throw new NotFoundError('Orden no encontrada')
-  const queda = Math.round(Math.max(0, Number(order.subtotal) - Number(order.discountAmount)) * 100) / 100
+  // Con paquete en el folio, el cupón (su mínimo y su monto) se mide sobre lo que no es paquete.
+  const sinPaquete = order._count?.items ? await baseSinPaqueteDeLaCuentaEnTx(tx, c.orderId) : null
+  const hoy = Math.round(Math.max(0, Number(order.subtotal) - Number(order.discountAmount)) * 100) / 100
+  const queda = sinPaquete === null ? hoy : Math.min(hoy, sinPaquete / 100)
   const cupon = await cuponDeLaVenta(tx, c.venueId, c.codigo, queda, c.customerId)
   // R2: lo que en caja pide autorización (aprobación de gerente o el permiso de cortesía) no se aplica desde la tienda: nadie lo autoriza.
   if (cupon.discount.requiresApproval || cupon.discount.type === 'COMP') {
@@ -421,9 +427,13 @@ export async function aplicarBeneficiosEnTx(
   // puntos ofrecidos usaría el canje y cuánto bajarían, con su misma regla y la misma base que él lee.
   let puntosUsables: { puntos: number; monto: number } | undefined
   if (simulacion && opciones.puntosOfrecidos && config?.active) {
-    const cuenta = await tx.order.findFirst({ where: { id: orderId, venueId }, select: { subtotal: true, discountAmount: true } })
+    const cuenta = await tx.order.findFirst({
+      where: { id: orderId, venueId },
+      select: { id: true, subtotal: true, discountAmount: true, _count: CON_PAQUETE },
+    })
     if (cuenta) {
-      const base = Math.max(0, Number(cuenta.subtotal) - Number(cuenta.discountAmount || 0))
+      // hz:433063d4:D18: la misma base que el canje (con paquete en el folio, lo que no es paquete).
+      const base = await baseDelCanjeDePuntos(tx, cuenta)
       puntosUsables = puntosQueSeCanjean(opciones.puntosOfrecidos, config.redemptionRate.toNumber(), base)
     }
   }
@@ -773,7 +783,12 @@ class Simulada extends Error {
   }
 }
 
-type CarritoCotizado = Pick<QuoteResult, 'subtotal' | 'total' | 'lines'>
+/**
+ * hz:433063d4:D18: con `packs`, la cuenta provisional lleva también el renglón del paquete (el mismo `crearCuentaDelPedidoEnTx`, con
+ * `sequence` = `lineIndex`): el total simulado es el real y `aplicados[].lineIndex` apunta al renglón correcto del carrito. Opcional:
+ * la foto de un borrador de tarjeta (`fromQuoteSnapshot`) no lo trae, y un borrador nunca lleva paquete.
+ */
+type CarritoCotizado = Pick<QuoteResult, 'subtotal' | 'total' | 'lines'> & Partial<Pick<QuoteResult, 'packs'>>
 
 /**
  * La SIMULACIÓN (R5'', R9): en una transacción acotada, la cuenta provisional `COTIZACION-<cuid>` (su `FOR KEY SHARE` de la clienta va
@@ -854,7 +869,8 @@ export async function cotizarConBeneficios(
   items: CartItemInput[],
   o: { customerId: string | null; eleccion: EleccionDeBeneficios | null; now?: Date },
 ): Promise<QuoteConBeneficios> {
-  const quote = await quoteCart(venueId, items, { now: o.now })
+  // Paquete en el folio: la sesión decide si un paquete se puede cotizar (`PACK_NEEDS_SESSION`).
+  const quote = await quoteCart(venueId, items, { now: o.now, customerId: o.customerId })
   if (!o.customerId || !quote.ok) return quote
   const customerId = o.customerId
 

@@ -45,7 +45,8 @@ jest.mock('@/utils/prismaClient', () => {
       create: jest.fn(),
     },
     order: { findUnique: jest.fn(), update: jest.fn(), updateMany: jest.fn(), create: jest.fn() },
-    orderItem: { findMany: jest.fn().mockResolvedValue([]) },
+    // D18: la entrega de paquetes pregunta si la cuenta trae un renglón de paquete; aquí no trae ninguno (como hoy).
+    orderItem: { findMany: jest.fn().mockResolvedValue([]), findFirst: jest.fn().mockResolvedValue(null) },
     venue: { findUnique: jest.fn() },
     venueCryptoConfig: { findUnique: jest.fn() },
     // S9 v5 (U10): la nota del cobro lee el folio de la cuenta; en esta suite no hay folio.

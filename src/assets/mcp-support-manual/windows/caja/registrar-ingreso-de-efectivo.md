@@ -6,9 +6,11 @@ category: caja
 task: registrar-ingreso-de-efectivo
 requiredPermissions:
   - payments:create
+  - cash-drawer:pos-section
+  - payments:read
 money: true
 sourceRepo: avoqado-android
-sourceRef: fe633c73efa5ed25f67b2ae5a29a84bf6acffc6c
+sourceRef: 7fd2597f4b6eaaa178d2e5c1d3c4fad5d8bd41b8
 deviceTested: 2026-11-18
 keywords:
   - ingreso de efectivo
@@ -26,7 +28,7 @@ keywords:
 
 ## Antes de empezar
 
-Hace falta la caja abierta. *Caja* en *Más* es sólo para cajero, gerente, administrador y dueño.
+Hace falta la caja abierta. *Caja* en *Más* sale a quien su puesto le da «Usar «Caja» y «Cierre del día» en el punto de venta» (de fábrica: cajero, gerente, administrador y dueño).
 
 ## Pasos
 

@@ -100,7 +100,7 @@ describe('S5 · «Usar sin …» en el canje', () => {
 
   it('la fila se llama «… (sin Limonada)»', async () => {
     await sinLimonada()
-    expect((prismaMock.orderDiscount.create.mock.calls[0][0] as any).data.name).toBe('Gel y limonada (sin Limonada)')
+    expect((prismaMock.orderDiscount.create.mock.calls[0][0] as any).data.name).toBe('Premio: Gel y limonada (sin Limonada)')
   })
 
   it('🔴 S4: con la Limonada en la cuenta, «sin Limonada» se rechaza con el importe del combo completo y no se quema', async () => {
@@ -219,7 +219,7 @@ describe('S5 · «Usar sin …» en el canje', () => {
       generacionEsperada: GENERACION,
     })
     expect(r.discountAmount).toBe(160)
-    expect((prismaMock.orderDiscount.create.mock.calls[0][0] as any).data.name).toBe('Gel y limonada')
+    expect((prismaMock.orderDiscount.create.mock.calls[0][0] as any).data.name).toBe('Premio: Gel y limonada')
   })
 
   it('la bitácora del canje lleva las partes que se dejaron (sólo si hay)', () => {

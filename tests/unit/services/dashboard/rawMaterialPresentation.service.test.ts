@@ -221,6 +221,140 @@ describe('rawMaterialPresentation.service', () => {
     })
   })
 
+  // CEDIS fase 2 (hz:5e629f81:D4): lo que dice la remisión por cada caja, cono o kilo. Misma regla de conservar que el empaque vacío.
+  describe('setPresentations — precio de surtido', () => {
+    beforeEach(() => {
+      prismaMock.rawMaterial.findFirst.mockResolvedValue({ id: RM, unit: 'PIECE' })
+      prismaMock.rawMaterialPresentation.deleteMany.mockResolvedValue({ count: 0 })
+      prismaMock.rawMaterialPresentation.createMany.mockResolvedValue({ count: 1 })
+      prismaMock.rawMaterialPresentation.findMany
+        .mockResolvedValueOnce([{ name: 'caja', tareWeight: null, transferPrice: new Decimal(600) }])
+        .mockResolvedValue([{ name: 'caja', factorToBase: new Decimal(360), tareWeight: null, transferPrice: new Decimal(600) }])
+    })
+    const guardado = () => (prismaMock.rawMaterialPresentation.createMany.mock.calls[0][0] as any).data[0].transferPrice
+
+    it.each([
+      ['lo guarda, en cualquier unidad', { transferPrice: 900.5 }, '900.5'],
+      ['cero es un precio', { transferPrice: 0 }, '0'],
+      ['sin el dato (pestaña vieja) CONSERVA el guardado', {}, '600'],
+      ['null lo quita a propósito', { transferPrice: null }, null],
+    ])('%s', async (_caso, campo, queda) => {
+      await setPresentations(VENUE, RM, [{ name: 'caja', factorToBase: 360, ...campo }], 'staff-1')
+      expect(guardado()).toBe(queda)
+    })
+
+    // Codex r2 #5: la pestaña abierta antes de que existiera el precio.
+    it('cambiarle el nombre desde una pestaña vieja no borra el precio en silencio: pide recargar', async () => {
+      await expect(setPresentations(VENUE, RM, [{ name: 'caja grande', factorToBase: 360 }], 'staff-1')).rejects.toMatchObject({
+        statusCode: 409,
+        message: expect.stringMatching(/«caja» tiene precio de surtido.*Recarga/),
+      })
+      expect(prismaMock.rawMaterialPresentation.deleteMany).not.toHaveBeenCalled()
+      await setPresentations(VENUE, RM, [{ name: 'caja grande', factorToBase: 360, transferPrice: null }], 'staff-1')
+      expect(guardado()).toBeNull()
+    })
+
+    // Codex r3 F: el panel ya no manda un precio que nadie tocó. Quitar la caja no es cambiarle el nombre.
+    it('quitar una que tiene precio, dejando otra sin tocar, se guarda', async () => {
+      prismaMock.rawMaterialPresentation.findMany.mockReset()
+      prismaMock.rawMaterialPresentation.findMany
+        .mockResolvedValueOnce([
+          { name: 'caja', tareWeight: null, transferPrice: new Decimal(600) },
+          { name: 'cono', tareWeight: null, transferPrice: new Decimal(60) },
+        ])
+        .mockResolvedValue([])
+      await setPresentations(VENUE, RM, [{ name: 'cono', factorToBase: 30 }], 'staff-1')
+      expect(guardado()).toBe('60')
+    })
+
+    // Codex r4 #4: quitar la caja y agregar otra, diciendo algún precio, no es la pestaña vieja.
+    it('quitar una con precio y agregar otra, cambiando el precio de una tercera, se guarda', async () => {
+      prismaMock.rawMaterialPresentation.findMany.mockReset()
+      prismaMock.rawMaterialPresentation.findMany
+        .mockResolvedValueOnce([
+          { name: 'caja', factorToBase: new Decimal(360), tareWeight: null, transferPrice: new Decimal(840) },
+          { name: 'cono', factorToBase: new Decimal(30), tareWeight: null, transferPrice: new Decimal(40) },
+        ])
+        .mockResolvedValue([])
+      await setPresentations(
+        VENUE,
+        RM,
+        [
+          { name: 'costal', factorToBase: 10 },
+          { name: 'cono', factorToBase: 30, transferPrice: 42 },
+        ],
+        'staff-1',
+      )
+      expect(guardado()).toBeNull()
+    })
+
+    // Codex r3 F y r4 #2: el panel reemplaza TODO, así que dice qué lista tenía a la vista.
+    describe('con la lista que se tenía a la vista', () => {
+      const enLaBase = (...filas: Record<string, unknown>[]) => {
+        prismaMock.rawMaterialPresentation.findMany.mockReset()
+        prismaMock.rawMaterialPresentation.findMany.mockResolvedValueOnce(filas).mockResolvedValue([])
+      }
+      const caja = { name: 'caja', factorToBase: 360, tareWeight: null, transferPrice: null }
+      const enBase = { name: 'caja', factorToBase: new Decimal('360.000000'), tareWeight: null, transferPrice: null }
+      const guardar = (quiere: Record<string, unknown>[], vio: Record<string, unknown>[]) =>
+        setPresentations(VENUE, RM, quiere as never, 'staff-1', vio as never)
+
+      it.each([
+        [
+          'otro le puso precio y aquí sólo cambia el nombre',
+          [{ ...enBase, transferPrice: new Decimal(840) }],
+          [{ ...caja, name: 'caja grande' }],
+        ],
+        ['otro cambió cuánto trae', [{ ...enBase, factorToBase: new Decimal(400) }], [{ ...caja, transferPrice: 600 }]],
+        ['otro la hizo la de compra', [{ ...enBase, isPurchase: true }], [{ ...caja, transferPrice: 600 }]],
+        ['otro agregó una', [enBase, { ...enBase, name: 'cono' }], [{ ...caja, transferPrice: 600 }]],
+        ['otro la quitó', [], [{ ...caja, transferPrice: 600 }]],
+      ])('%s: no guarda nada y lo dice', async (_caso, base, quiere) => {
+        enLaBase(...base)
+        await expect(guardar(quiere, [caja])).rejects.toMatchObject({ statusCode: 409, code: 'PRESENTATIONS_CHANGED' })
+        expect(prismaMock.rawMaterialPresentation.deleteMany).not.toHaveBeenCalled()
+      })
+
+      it('si nadie la movió, guarda (también un cambio de nombre sin precio), sin importar el orden', async () => {
+        enLaBase({ ...enBase, transferPrice: new Decimal('600.00') }, { ...enBase, name: 'cono' })
+        await guardar(
+          [{ ...caja, name: 'caja grande' }],
+          [
+            { ...caja, name: 'cono' },
+            { ...caja, transferPrice: 600 },
+          ],
+        )
+        expect(guardado()).toBeNull()
+      })
+
+      it('repetir el mismo guardado tras perder la respuesta no es un choque', async () => {
+        enLaBase({ ...enBase, transferPrice: new Decimal(600) })
+        await guardar([{ ...caja, transferPrice: 600 }], [caja])
+        expect(guardado()).toBe('600')
+      })
+
+      // Codex r5 #1: la base guarda 6 decimales; lo tecleado con más no puede parecer el cambio de otra persona.
+      it.each([
+        ['cuánto trae', { factorToBase: 21.9605004 }, { factorToBase: new Decimal('21.960500') }],
+        ['cuánto trae, a la mitad', { factorToBase: 21.9605005 }, { factorToBase: new Decimal('21.960501') }],
+        ['el empaque', { tareWeight: 0.5000004 }, { tareWeight: new Decimal('0.500000') }],
+      ])('repetirlo con más decimales de los que se guardan tampoco (%s)', async (_caso, tecleado, quedo) => {
+        prismaMock.rawMaterial.findFirst.mockResolvedValue({ id: RM, unit: 'KILOGRAM' })
+        enLaBase({ ...enBase, ...quedo })
+        await expect(guardar([{ ...caja, ...tecleado }], [{ ...caja, factorToBase: 5 }])).resolves.toBeDefined()
+      })
+    })
+
+    it('rechaza uno negativo sin borrar nada, y lo guardado queda en la bitácora', async () => {
+      await expect(setPresentations(VENUE, RM, [{ name: 'caja', factorToBase: 360, transferPrice: -1 }], 'staff-1')).rejects.toThrow(
+        /precio de surtido/i,
+      )
+      expect(prismaMock.rawMaterialPresentation.deleteMany).not.toHaveBeenCalled()
+      await setPresentations(VENUE, RM, [{ name: 'caja', factorToBase: 360 }], 'staff-1')
+      expect(logActionMock.mock.calls[0][0].data.presentations[0]).toEqual(expect.objectContaining({ transferPrice: '600' }))
+    })
+  })
+
   describe('listPresentations', () => {
     it('filtra por venue (tenant isolation)', async () => {
       prismaMock.rawMaterial.findFirst.mockResolvedValue({ id: RM, unit: 'PIECE' })

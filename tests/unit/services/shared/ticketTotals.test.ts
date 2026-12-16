@@ -10,6 +10,8 @@ import {
   COBROS_DE_VENTA,
   type EntradaDelTicket,
   cargarTotalesDelTicket,
+  conNombresDelDescuento,
+  nombrarDescuentos,
   contarCobrosDeVenta,
   cortesiaEnCeroDe,
   totalDelRenglonEnElTicket,
@@ -322,6 +324,113 @@ describe('ticketTotalsDelSnapshot', () => {
   it('control — sin cobro no hay totales', () => {
     expect(ticketTotalsDelSnapshot({ order: { taxAmount: 16 } })).toBeNull()
     expect(ticketTotalsDelSnapshot(null)).toBeNull()
+  })
+})
+
+// hz:a029cb6b:D28: el comprobante dice el nombre de cada descuento, y nunca uno que no cuadre.
+describe('conNombresDelDescuento', () => {
+  const venta = (discountAmount: number, cortesiaEnCero = 0) =>
+    ticketTotals({
+      payment: cobro(200 - discountAmount),
+      order: orden({ subtotal: 200, discountAmount, cortesiaEnCero }),
+      cobrosDeVenta: 1,
+    })
+
+  it('cada descuento con su nombre; el mismo en dos productos es un renglón', () => {
+    const t = conNombresDelDescuento(venta(115), [
+      { name: 'Martes 2x1', amount: '12.50' },
+      { name: 'Martes 2x1', amount: 7.5 },
+      { name: 'Premio: Bebida + Flan', amount: new Prisma.Decimal(95) },
+    ])
+    expect(t.discounts).toEqual([
+      { name: 'Martes 2x1', amount: 20 },
+      { name: 'Premio: Bebida + Flan', amount: 95 },
+    ])
+    expect({ ...t, discounts: undefined }).toEqual({ ...venta(115), discounts: undefined })
+  })
+
+  it.each([
+    ['falta un centavo', [{ name: 'A', amount: 114.99 }]],
+    ['sin filas (venta vieja)', []],
+    ['una fila sin nombre', [{ name: ' ', amount: 115 }]],
+    ['un nombre de sólo emojis (el papel no lo imprime)', [{ name: '🎉', amount: 115 }]],
+    [
+      'una fila negativa',
+      [
+        { name: 'A', amount: 120 },
+        { name: 'B', amount: -5 },
+      ],
+    ],
+  ])('🔴 %s: sin nombres, los totales de siempre', (_caso, filas) => {
+    expect(conNombresDelDescuento(venta(115), filas)).toEqual(venta(115))
+  })
+
+  it('sin descuento o sin desglose no nombra nada', () => {
+    expect(conNombresDelDescuento(venta(0), [{ name: 'A', amount: 10 }])).toEqual(venta(0))
+    const parte = ticketTotals({ payment: cobro(50), order: orden({ subtotal: 200, discountAmount: 20 }), cobrosDeVenta: 2 })
+    expect(conNombresDelDescuento(parte, [{ name: 'A', amount: 20 }])).toEqual(parte)
+  })
+
+  it('la cortesía en $0 de Mesas sale como «Cortesía», y las apps viejas la reciben sin ella', () => {
+    const t = conNombresDelDescuento(venta(20, 30), [
+      { name: 'Buen Fin', amount: 15 },
+      { name: 'Cortesía', amount: 5 },
+    ])
+    expect(t.discounts).toEqual([
+      { name: 'Buen Fin', amount: 15 },
+      { name: 'Cortesía', amount: 35 },
+    ])
+    expect(totalesSinLaCortesia(t).totales).toMatchObject({
+      discount: 20,
+      discounts: [
+        { name: 'Buen Fin', amount: 15 },
+        { name: 'Cortesía', amount: 5 },
+      ],
+    })
+    const sola = conNombresDelDescuento(venta(0, 30), [])
+    expect(sola.discounts).toEqual([{ name: 'Cortesía', amount: 30 }])
+    expect(totalesSinLaCortesia(sola).totales).not.toHaveProperty('discounts')
+  })
+})
+
+// hz:a029cb6b:D28: antes las TPV guardaban en `name` la razón que escribió el personal. Ese texto nunca le llega al cliente.
+describe('nombrarDescuentos: el motivo interno de una fila de antes de D28', () => {
+  const totales = ticketTotals({ payment: cobro(150), order: orden({ subtotal: 200, discountAmount: 50 }), cobrosDeVenta: 1 })
+  const fila = (extra: Record<string, unknown> = {}) => ({
+    name: 'amigo del jefe',
+    amount: new Prisma.Decimal(50),
+    nameMayBeInternal: true,
+    isManual: true,
+    isComp: false,
+    discountId: null,
+    couponCodeId: null,
+    loyaltyTransactionId: null,
+    ...extra,
+  })
+  const nombres = async (filas: unknown[]) =>
+    (await nombrarDescuentos({ orderDiscount: { findMany: async () => filas } } as any, 'o1', totales)).discounts
+
+  it('🔴 sale como «Descuento»; si era cortesía, «Cortesía»; aunque coincida con un nombre del sistema', async () => {
+    expect(await nombres([fila()])).toEqual([{ name: 'Descuento', amount: 50 }])
+    expect(await nombres([fila({ isComp: true })])).toEqual([{ name: 'Cortesía', amount: 50 }])
+    expect(await nombres([fila({ name: 'Ajuste de precio' })])).toEqual([{ name: 'Descuento', amount: 50 }])
+  })
+
+  it('🔴 junto a uno del catálogo, sólo se tapa el dudoso', async () => {
+    expect(await nombres([fila({ amount: 20 }), fila({ name: 'Buen Fin', discountId: 'd1', amount: 30 })])).toEqual([
+      { name: 'Descuento', amount: 20 },
+      { name: 'Buen Fin', amount: 30 },
+    ])
+  })
+
+  it.each([
+    ['una fila nueva puesta a mano («Nombre (opcional)», premio, liga)', { nameMayBeInternal: false }],
+    ['una vieja del catálogo', { discountId: 'd1' }],
+    ['una vieja de un cupón', { couponCodeId: 'c1' }],
+    ['una vieja de puntos', { loyaltyTransactionId: 'l1' }],
+    ['una vieja automática', { isManual: false }],
+  ])('%s conserva su nombre', async (_caso, extra) => {
+    expect(await nombres([fila({ name: 'Vecinos', ...extra })])).toEqual([{ name: 'Vecinos', amount: 50 }])
   })
 })
 

@@ -4,7 +4,7 @@ import logger from '../../config/logger'
 import { earnPoints } from '../dashboard/loyalty.dashboard.service'
 import { updateCustomerMetrics } from '../dashboard/customer.dashboard.service'
 import { cerrarLealtadDeLaVenta, registrarErrorDeLealtad } from './cierreDeLealtad'
-import { leerSiEsCuentaDeTarjetas } from '../giftCards/giftCardMarks'
+import { WHERE_RENGLON_DE_TARJETA, leerSiEsCuentaDeTarjetas } from '../giftCards/giftCardMarks'
 import { WHERE_PAYMENT_IS_EXCHANGE_CREDIT, esVentaNuevaDeCambio } from '../exchanges/exchangeMarks'
 import { beneficiarioDeLaVenta } from './beneficiarioDeLaVenta'
 
@@ -125,10 +125,11 @@ interface PremioDeLaVenta {
  * Cambio de producto (spec 2026-10-20 §7.7): la venta nueva de un cambio NO da sello —no es una visita nueva, aunque se haya
  * llevado algo sin regresar nada— y sus puntos salen sólo de lo cobrado de más: lo pagado con «Crédito de cambio» ya dio puntos
  * en la venta original. El sello lo decide SER la venta nueva de un cambio (`Exchange.newOrderId`), no el importe del crédito.
- * Una venta sin crédito que no es de un cambio sale igual que siempre (la base es `orderTotal`). Dos lecturas por índice.
+ * Una venta sin crédito que no es de un cambio sale igual que siempre (la base es `orderTotal`). Dos lecturas por índice (tres con
+ * paquete). hz:433063d4:D18: lo cobrado por un paquete tampoco da puntos (`valorDeLosPaquetes`); `conPaquete` lo dice quien llama.
  */
-async function premioDeLaVenta(venueId: string, orderId: string, orderTotal: number): Promise<PremioDeLaVenta> {
-  const [credito, sinSello] = await Promise.all([
+async function premioDeLaVenta(venueId: string, orderId: string, orderTotal: number, conPaquete: boolean): Promise<PremioDeLaVenta> {
+  const [credito, sinSello, paquetes] = await Promise.all([
     prisma.payment.aggregate({
       // Los cobros capturados con el crédito, sin reembolsos (`type` admite NULL: el `not` pelón la dejaría fuera).
       where: {
@@ -140,11 +141,25 @@ async function premioDeLaVenta(venueId: string, orderId: string, orderTotal: num
       _sum: { amount: true },
     }),
     esVentaNuevaDeCambio(prisma, orderId),
+    conPaquete ? valorDeLosPaquetes(orderId) : new Prisma.Decimal(0),
   ])
   const pagadoConCredito = credito._sum.amount ?? new Prisma.Decimal(0)
-  if (pagadoConCredito.lte(0)) return { orderTotal, base: orderTotal, sinSello }
+  const sinPuntos = pagadoConCredito.plus(paquetes)
+  if (sinPuntos.lte(0)) return { orderTotal, base: orderTotal, sinSello }
   // En Decimal: los pesos con centavos no se redondean de más ni de menos al restar.
-  return { orderTotal, base: Prisma.Decimal.max(0, new Prisma.Decimal(orderTotal).minus(pagadoConCredito)).toNumber(), sinSello }
+  return { orderTotal, base: Prisma.Decimal.max(0, new Prisma.Decimal(orderTotal).minus(sinPuntos)).toNumber(), sinSello }
+}
+
+/**
+ * hz:433063d4:D18: lo que la venta cobró por renglones de paquete (su total; un paquete no lleva descuento). No da puntos: las clases
+ * se premian al usarse. Sin renglón de paquete, 0. (Que tampoco den sello lo decide `ventaCalificaParaSello`.)
+ */
+async function valorDeLosPaquetes(orderId: string): Promise<Prisma.Decimal> {
+  const suma = await prisma.orderItem.aggregate({
+    where: { orderId, creditPackId: { not: null } },
+    _sum: { total: true, discountAmount: true },
+  })
+  return Prisma.Decimal.max(0, new Prisma.Decimal(suma?._sum?.total ?? 0).minus(suma?._sum?.discountAmount ?? 0))
 }
 
 /**
@@ -181,7 +196,12 @@ export async function awardLoyaltyForPaidOrder(
 
     // R1 (tarjetas de regalo): vender una tarjeta no es una compra — sin métricas de gasto, puntos ni sello. La cuenta queda
     // procesada abajo (`complete`), así el reconciliador no la repite. Usarla en otra cuenta sí acredita como cualquier compra.
-    const esVentaDeTarjetas = await leerSiEsCuentaDeTarjetas(prisma, orderId)
+    // hz:433063d4:D18: en la misma consulta de siempre se pregunta también por un paquete; una venta sin ninguno de los dos no hace otra.
+    const especial = await prisma.orderItem.findFirst({
+      where: { orderId, OR: [WHERE_RENGLON_DE_TARJETA, { creditPackId: { not: null } }] },
+      select: { giftCardId: true },
+    })
+    const esVentaDeTarjetas = !!especial && (await leerSiEsCuentaDeTarjetas(prisma, orderId, !!especial.giftCardId))
 
     // `?? []`: un mock sin lista (o una consulta rara) no puede convertir esto en
     // un TypeError que se trague el resto.
@@ -211,7 +231,7 @@ export async function awardLoyaltyForPaidOrder(
       })
     } else if (orderCustomers.length > 0) {
       // Si esta lectura truena, la venta queda pendiente (el reconciliador la reintenta) en vez de premiar el total.
-      const premio = await premioDeLaVenta(venueId, orderId, orderTotal)
+      const premio = await premioDeLaVenta(venueId, orderId, orderTotal, !!especial)
       // La visita (métricas) de UN cliente de la venta; un fallo no le quita el sello a nadie.
       const medirVisita = async (oc: (typeof orderCustomers)[number]) => {
         try {
@@ -254,7 +274,7 @@ export async function awardLoyaltyForPaidOrder(
       }
     } else if (args.legacyCustomer?.id) {
       const legacy = args.legacyCustomer
-      const premio = await premioDeLaVenta(venueId, orderId, orderTotal)
+      const premio = await premioDeLaVenta(venueId, orderId, orderTotal, !!especial)
       const medirVisitaHeredada = async () => {
         try {
           await actualizarMetricas(legacy.id, premio, orderId, venueId)

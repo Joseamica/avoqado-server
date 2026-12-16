@@ -1,49 +1,49 @@
 {
   "pagina": "windows/cobro/aplicar-cupon-o-promocion",
   "sourceRepo": "avoqado-android",
-  "sourceRef": "78e5372f37ed7791d86fc1fe621d4a073e5a09ff",
-  "version": "2.25.58-escritorio",
+  "sourceRef": "276b0b523210fe37c2e6826390cc6693dc5b0cb4",
+  "version": "rama fix/a08efaeb-d7-ticket-producto (sin publicar): textos de la fase 3c de «un mismo nombre» (hz:a08efaeb:D7)",
   "pasos": [
     {
       "paso": 1,
       "archivo": "app/src/main/java/com/avoqado/pos/pos/presentation/checkout/CheckoutScreen.kt",
-      "linea": 118,
+      "linea": 124,
       "cita": "SHORTCUTS(\"Atajos\"),"
     },
     {
       "paso": 1,
       "archivo": "app/src/main/java/com/avoqado/pos/pos/presentation/checkout/ShortcutsGridView.kt",
-      "linea": 283,
+      "linea": 285,
       "cita": "name = \"Cupones\","
     },
     {
       "paso": 2,
       "archivo": "app/src/main/java/com/avoqado/pos/pos/presentation/checkout/ShortcutsGridView.kt",
-      "linea": 928,
+      "linea": 1018,
       "cita": "label = { Text(\"Código de cupón\") },"
     },
     {
       "paso": 2,
       "archivo": "app/src/main/java/com/avoqado/pos/pos/presentation/checkout/ShortcutsGridView.kt",
-      "linea": 934,
+      "linea": 1028,
       "cita": "text = if (isValidating) \"Validando...\" else \"Validar cupón\","
     },
     {
       "paso": 3,
       "archivo": "app/src/main/java/com/avoqado/pos/pos/presentation/checkout/ShortcutsGridView.kt",
-      "linea": 1026,
+      "linea": 1120,
       "cita": "text = \"Ahorro estimado: ${formatMoney(savings)}\","
     },
     {
       "paso": 3,
       "archivo": "app/src/main/java/com/avoqado/pos/pos/presentation/checkout/ShortcutsGridView.kt",
-      "linea": 1033,
+      "linea": 1127,
       "cita": "text = \"Aplicar cupón\","
     },
     {
       "paso": 4,
       "archivo": "app/src/main/java/com/avoqado/pos/pos/presentation/checkout/CheckoutScreen.kt",
-      "linea": 125,
+      "linea": 131,
       "cita": "PROMOS(\"Promociones\"),"
     },
     {

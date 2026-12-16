@@ -38,12 +38,13 @@ jest.mock('@/services/access/basePlan.service', () => ({
 }))
 
 import { earnPoints } from '@/services/dashboard/loyalty.dashboard.service'
-import { grantStamp } from '@/services/wallet/stampLedger.service'
+import { grantStamp, reverseStampForOrder } from '@/services/wallet/stampLedger.service'
 import { logAction } from '@/services/dashboard/activity-log.service'
 import { addCustomerToOrder } from '@/services/tpv/order.tpv.service'
 import { awardLoyaltyForLateCustomer } from '@/services/shared/loyaltyOnLateCustomer'
 import { ensureExchangeCreditTender } from '@/services/exchanges/exchangeCreditTender'
 import { ventaTieneReembolso } from '@/services/shared/ligaDeClienteEnVenta'
+import { TERMINAL_REFUND_AFTER_EXCHANGE } from '@/services/exchanges/exchangeTerminalRefund'
 import { LoyaltyReconciliationJob } from '@/jobs/loyalty-reconciliation.job'
 import { crearNegocioDePrueba, limpiarNegocioDePrueba } from '../giftCards/sembrarTarjetasDeRegalo'
 
@@ -253,6 +254,251 @@ describe('ventaTieneReembolso against a real database: the refunds of an exchang
     expect(result.granted).toBe(granted)
     if (!granted) expect(result.reason).toBe('ORDER_REFUNDED')
     expect(await sellos(orderId, 'EARN')).toBe(granted ? 1 : 0)
+  })
+})
+
+describe('hz:3a184f5b:D2: la reversa del sello (la que encola la diferencia devuelta) respeta el Cambio', () => {
+  it('cambio por algo más barato con la diferencia en efectivo: el sello de la compra original se queda', async () => {
+    const carla = await cliente('Carla')
+    const original = await ventaPendiente(500, carla)
+    expect((await earnPoints(venueId, carla, 500, original.orderId)).pointsEarned).toBe(500)
+    expect(await sellos(original.orderId, 'EARN')).toBe(1)
+    const nueva = await ventaPendiente(0)
+    const { id: exchangeId } = await registrarCambio({
+      originalOrderId: original.orderId,
+      originalPaymentId: original.cobro.id,
+      newOrderId: nueva.orderId,
+      returned: 500,
+      taken: 300,
+    })
+    await movimiento(original.orderId, -300, {
+      ...conCredito,
+      type: 'REFUND',
+      tenderTypeId: ecTenderId,
+      processorData: marca(exchangeId, 'CREDIT', original.cobro.id),
+    })
+    await movimiento(original.orderId, -200, { type: 'REFUND', processorData: marca(exchangeId, 'DIFFERENCE', original.cobro.id) })
+
+    // Lo que corre el efecto STAMP_REVERSAL que la diferencia devuelta encola.
+    expect((await reverseStampForOrder(venueId, original.orderId)).reversed).toBe(false)
+    expect(await sellos(original.orderId, 'REVERSAL')).toBe(0)
+  })
+
+  it('una devolución normal sí se lleva el sello', async () => {
+    const dani = await cliente('Dani')
+    const venta = await ventaPendiente(500, dani)
+    expect((await earnPoints(venueId, dani, 500, venta.orderId)).pointsEarned).toBe(500)
+    await movimiento(venta.orderId, -100, { type: 'REFUND', processorData: { originalPaymentId: venta.cobro.id } })
+
+    expect((await reverseStampForOrder(venueId, venta.orderId)).reversed).toBe(true)
+    expect(await sellos(venta.orderId, 'REVERSAL')).toBe(1)
+  })
+})
+
+describe('hz:eb3cbbf7:D1: devolver la pieza de reemplazo de un Cambio parejo', () => {
+  it('quita el sello de la compra original (la reversa corre sobre la venta nueva y sube por la cadena)', async () => {
+    const eva = await cliente('Eva')
+    const original = await ventaPendiente(500, eva)
+    expect((await earnPoints(venueId, eva, 500, original.orderId)).pointsEarned).toBe(500)
+    const nueva = await ventaPendiente(0)
+    const { id: exchangeId } = await registrarCambio({
+      originalOrderId: original.orderId,
+      originalPaymentId: original.cobro.id,
+      newOrderId: nueva.orderId,
+      returned: 500,
+      taken: 500,
+    })
+    await movimiento(original.orderId, -500, {
+      ...conCredito,
+      type: 'REFUND',
+      tenderTypeId: ecTenderId,
+      processorData: marca(exchangeId, 'CREDIT', original.cobro.id),
+    })
+    const credito = await movimiento(nueva.orderId, 500, { ...conCredito, tenderTypeId: ecTenderId })
+    // El parejo solo no le quita el sello.
+    expect((await reverseStampForOrder(venueId, original.orderId)).reversed).toBe(false)
+
+    // La clienta devuelve la pieza de reemplazo: la devolución de la cadena vive en la venta nueva.
+    await movimiento(nueva.orderId, -500, { type: 'REFUND', processorData: marca(exchangeId, 'CHAIN', credito.id) })
+    expect((await reverseStampForOrder(venueId, nueva.orderId)).reversed).toBe(true)
+    expect(await sellos(original.orderId, 'REVERSAL')).toBe(1)
+    // Idempotente: otra parte de la misma devolución no quita otro sello.
+    expect((await reverseStampForOrder(venueId, nueva.orderId)).reversed).toBe(false)
+    expect(await sellos(original.orderId, 'REVERSAL')).toBe(1)
+  })
+
+  it('Codex r3 #4: con el sello de la original todavía pendiente, devolver la pieza hace que ya no se otorgue', async () => {
+    const fer = await cliente('Fer')
+    const original = await ventaPendiente(500, fer) // su sello aún no se da (la lealtad quedó pendiente)
+    const nueva = await ventaPendiente(0)
+    const { id: exchangeId } = await registrarCambio({
+      originalOrderId: original.orderId,
+      originalPaymentId: original.cobro.id,
+      newOrderId: nueva.orderId,
+      returned: 500,
+      taken: 500,
+    })
+    await movimiento(original.orderId, -500, {
+      ...conCredito,
+      type: 'REFUND',
+      tenderTypeId: ecTenderId,
+      processorData: marca(exchangeId, 'CREDIT', original.cobro.id),
+    })
+    const credito = await movimiento(nueva.orderId, 500, { ...conCredito, tenderTypeId: ecTenderId })
+    await movimiento(nueva.orderId, -500, { type: 'REFUND', processorData: marca(exchangeId, 'CHAIN', credito.id) })
+    // La reversa no encuentra sello que quitar…
+    expect((await reverseStampForOrder(venueId, nueva.orderId)).reversed).toBe(false)
+    // …y el otorgamiento tardío de la original ya no lo da.
+    const r = await grantStamp(venueId, fer, original.orderId)
+    expect(r.granted).toBe(false)
+    expect(r.reason).toBe('ORDER_REFUNDED')
+    expect(await sellos(original.orderId, 'EARN')).toBe(0)
+  })
+
+  it('Codex r4 #1: devolver el cargo tardío de un Cambio CANCELADO no le quita el sello pendiente a la original', async () => {
+    const hil = await cliente('Hil')
+    const original = await ventaPendiente(500, hil)
+    const nueva = await ventaPendiente(0)
+    const { id: exchangeId } = await registrarCambio({
+      originalOrderId: original.orderId,
+      originalPaymentId: original.cobro.id,
+      newOrderId: nueva.orderId,
+      returned: 500,
+      taken: 600,
+    })
+    await prisma.exchange.update({ where: { id: exchangeId }, data: { status: 'CANCELLED' } })
+    // El banco aprobó tarde la diferencia y el gerente la devolvió: una devolución que cuenta, en la venta nueva.
+    await movimiento(nueva.orderId, 100)
+    await movimiento(nueva.orderId, -100, { type: 'REFUND' })
+    expect((await reverseStampForOrder(venueId, nueva.orderId)).reversed).toBe(false)
+    expect((await grantStamp(venueId, hil, original.orderId)).granted).toBe(true)
+  })
+
+  it('regresión: un Cambio parejo SIN devolución no le quita el sello pendiente a la original', async () => {
+    const gil = await cliente('Gil')
+    const original = await ventaPendiente(500, gil)
+    const nueva = await ventaPendiente(0)
+    const { id: exchangeId } = await registrarCambio({
+      originalOrderId: original.orderId,
+      originalPaymentId: original.cobro.id,
+      newOrderId: nueva.orderId,
+      returned: 500,
+      taken: 500,
+    })
+    await movimiento(original.orderId, -500, {
+      ...conCredito,
+      type: 'REFUND',
+      tenderTypeId: ecTenderId,
+      processorData: marca(exchangeId, 'CREDIT', original.cobro.id),
+    })
+    await movimiento(nueva.orderId, 500, { ...conCredito, tenderTypeId: ecTenderId })
+    expect((await grantStamp(venueId, gil, original.orderId)).granted).toBe(true)
+  })
+})
+
+describe('hz:eb3cbbf7:D1 · dirección C: la cadena de Cambios se recorre con una consulta, sin tope', () => {
+  /** Cambios encadenados desde `desde` hasta `hasta` con `n` ventas intermedias (sus ids no necesitan existir: el Cambio no tiene FK). */
+  async function cadena(desde: { orderId: string; cobro: Payment }, hasta: string, n: number) {
+    let anterior = desde.orderId
+    for (let i = 1; i <= n + 1; i++) {
+      const siguiente = i === n + 1 ? hasta : cuid()
+      await registrarCambio({
+        originalOrderId: anterior,
+        originalPaymentId: desde.cobro.id,
+        newOrderId: siguiente,
+        returned: 500,
+        taken: 500,
+      })
+      anterior = siguiente
+    }
+  }
+
+  it('una cadena de 250 Cambios (más que el tope viejo de 200): devolver la última pieza quita el sello de la compra original', async () => {
+    const ivo = await cliente('Ivo')
+    const original = await ventaPendiente(500, ivo)
+    expect((await earnPoints(venueId, ivo, 500, original.orderId)).pointsEarned).toBe(500)
+    const ultima = await ventaPendiente(0)
+    await cadena(original, ultima.orderId, 249)
+    await movimiento(ultima.orderId, -500, { type: 'REFUND' })
+    expect((await reverseStampForOrder(venueId, ultima.orderId)).reversed).toBe(true)
+    expect(await sellos(original.orderId, 'REVERSAL')).toBe(1)
+  })
+
+  it('con el sello todavía pendiente, una cadena de 250 Cambios devuelta hace que ya no se otorgue', async () => {
+    const jaz = await cliente('Jaz')
+    const original = await ventaPendiente(500, jaz)
+    const ultima = await ventaPendiente(0)
+    await cadena(original, ultima.orderId, 249)
+    await movimiento(ultima.orderId, -500, { type: 'REFUND' })
+    const r = await grantStamp(venueId, jaz, original.orderId)
+    expect(r.granted).toBe(false)
+    expect(r.reason).toBe('ORDER_REFUNDED')
+  })
+
+  it('dos Cambios sobre la misma compra: basta con que UNA rama se haya devuelto', async () => {
+    const kim = await cliente('Kim')
+    const original = await ventaPendiente(500, kim)
+    const ramaQuieta = await ventaPendiente(0)
+    const ramaDevuelta = await ventaPendiente(0)
+    await cadena(original, ramaQuieta.orderId, 0)
+    await cadena(original, ramaDevuelta.orderId, 2)
+    await movimiento(ramaDevuelta.orderId, -500, { type: 'REFUND' })
+    expect((await grantStamp(venueId, kim, original.orderId)).reason).toBe('ORDER_REFUNDED')
+  })
+
+  it('un Cambio entregado que pasó a «Por revisar» porque la terminal devolvió dinero después SIGUE ligando la pieza con la compra', async () => {
+    const leo = await cliente('Leo')
+    const original = await ventaPendiente(500, leo)
+    expect((await earnPoints(venueId, leo, 500, original.orderId)).pointsEarned).toBe(500)
+    const nueva = await ventaPendiente(0)
+    const { id } = await registrarCambio({
+      originalOrderId: original.orderId,
+      originalPaymentId: original.cobro.id,
+      newOrderId: nueva.orderId,
+      returned: 500,
+      taken: 500,
+    })
+    await prisma.exchange.update({
+      where: { id },
+      data: { status: 'NEEDS_REVIEW', reviewReason: TERMINAL_REFUND_AFTER_EXCHANGE },
+    })
+    await movimiento(nueva.orderId, -500, { type: 'REFUND' })
+    expect((await reverseStampForOrder(venueId, nueva.orderId)).reversed).toBe(true)
+    expect(await sellos(original.orderId, 'REVERSAL')).toBe(1)
+  })
+
+  it.each([
+    ['PENDING_PAYMENT', null],
+    ['NEEDS_REVIEW', 'LATE_CHARGE_AFTER_RELEASE'],
+    ['NEEDS_REVIEW', 'CHARGE_AMOUNT_MISMATCH'],
+  ] as const)(
+    'un Cambio %s (%s) no entregó la pieza: devolver su cargo no le quita el sello pendiente a la original',
+    async (status, reviewReason) => {
+      const mia = await cliente(`Mia-${status}-${reviewReason ?? 'x'}`)
+      const original = await ventaPendiente(500, mia)
+      const nueva = await ventaPendiente(0)
+      const { id } = await registrarCambio({
+        originalOrderId: original.orderId,
+        originalPaymentId: original.cobro.id,
+        newOrderId: nueva.orderId,
+        returned: 500,
+        taken: 600,
+      })
+      await prisma.exchange.update({ where: { id }, data: { status, reviewReason } })
+      await movimiento(nueva.orderId, 100)
+      await movimiento(nueva.orderId, -100, { type: 'REFUND' })
+      expect((await reverseStampForOrder(venueId, nueva.orderId)).reversed).toBe(false)
+      expect((await grantStamp(venueId, mia, original.orderId)).granted).toBe(true)
+    },
+  )
+
+  it('datos rotos con un ciclo de Cambios: la consulta termina y no inventa una raíz', async () => {
+    const a = await ventaPendiente(0)
+    const b = await ventaPendiente(0)
+    await cadena(a, b.orderId, 0)
+    await cadena(b, a.orderId, 0)
+    await movimiento(b.orderId, -1, { type: 'REFUND' })
+    expect((await reverseStampForOrder(venueId, b.orderId)).reversed).toBe(false)
   })
 })
 

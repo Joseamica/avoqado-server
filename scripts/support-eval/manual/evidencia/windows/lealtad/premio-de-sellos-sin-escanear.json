@@ -1,0 +1,113 @@
+{
+  "pagina": "windows/lealtad/premio-de-sellos-sin-escanear",
+  "sourceRepo": "avoqado-android",
+  "sourceRef": "09dd4dce3d3e5bc4ac4ecfe1e1ffcc7b7850079e",
+  "version": "2.25.81-escritorio (develop, sin publicar; hz:797e1cc9:D2)",
+  "pasos": [
+    {
+      "paso": 1,
+      "archivo": "app/src/main/java/com/avoqado/pos/pos/presentation/cart/CartPanelView.kt",
+      "linea": 187,
+      "cita": "\"Agregar cliente\""
+    },
+    {
+      "paso": 2,
+      "archivo": "app/src/main/java/com/avoqado/pos/customers/presentation/CustomerStampsViewModel.kt",
+      "linea": 74,
+      "cita": "\"🎁 1 premio por cobrar\""
+    },
+    {
+      "paso": 2,
+      "archivo": "app/src/main/java/com/avoqado/pos/customers/presentation/CustomerStampsViewModel.kt",
+      "linea": 75,
+      "cita": "\"🎁 $premios premios por cobrar\""
+    },
+    {
+      "paso": 2,
+      "archivo": "app/src/main/java/com/avoqado/pos/pos/presentation/cart/CartPanelView.kt",
+      "linea": 575,
+      "cita": "text = \"Ver\""
+    },
+    {
+      "paso": 3,
+      "archivo": "app/src/main/java/com/avoqado/pos/pos/presentation/checkout/CheckoutScreen.kt",
+      "linea": 2026,
+      "cita": "\"🎁 Tiene un premio por cobrar: ${premio.rewardLabel}\""
+    },
+    {
+      "paso": 3,
+      "archivo": "app/src/main/java/com/avoqado/pos/pos/presentation/checkout/CheckoutScreen.kt",
+      "linea": 2056,
+      "cita": "text = com.avoqado.pos.loyalty.data.textoDelBotonDelPremio(p, premios)"
+    },
+    {
+      "paso": 4,
+      "archivo": "app/src/main/java/com/avoqado/pos/pos/presentation/cart/CartViewModel.kt",
+      "linea": 3566,
+      "cita": "fun setPendingStampReward("
+    }
+  ],
+  "permisos": [],
+  "plan": [],
+  "sinInternet": [
+    {
+      "afirmacion": "Sin red, al tocar el renglón: «El premio necesita internet. Toca otra vez cuando vuelva la red. La venta sigue igual.»",
+      "archivo": "app/src/main/java/com/avoqado/pos/loyalty/data/WalletScanRepository.kt",
+      "linea": 153
+    },
+    {
+      "afirmacion": "Clienta elegida sin red: «Sellos: sin conexión» y sin renglón",
+      "archivo": "app/src/main/java/com/avoqado/pos/customers/presentation/CustomerStampsViewModel.kt",
+      "linea": 52
+    }
+  ],
+  "rutas": [
+    {
+      "ruta": "No sale el renglón: sin premios, premio ya puesto, cobro por partes, cuenta de mesa, vales u «Otro importe»",
+      "archivo": "app/src/main/java/com/avoqado/pos/customers/presentation/CustomerStampsViewModel.kt",
+      "linea": 64
+    },
+    {
+      "ruta": "El aviso sólo dice el avance y «Listo»: el premio ya se usó en otra caja",
+      "archivo": "app/src/main/java/com/avoqado/pos/pos/presentation/checkout/CheckoutScreen.kt",
+      "linea": 2067
+    },
+    {
+      "ruta": "«Leyendo su premio…» hasta 10 segundos",
+      "archivo": "app/src/main/java/com/avoqado/pos/loyalty/data/WalletScanRepository.kt",
+      "linea": 203
+    },
+    {
+      "ruta": "se cierra con la ✕ mientras lee: sin botón, la venta sigue sin el premio",
+      "archivo": "app/src/main/java/com/avoqado/pos/pos/presentation/checkout/CheckoutScreen.kt",
+      "linea": 2044
+    },
+    {
+      "ruta": "«No se pudo leer su premio»",
+      "archivo": "app/src/main/java/com/avoqado/pos/loyalty/data/WalletScanRepository.kt",
+      "linea": 150
+    }
+  ],
+  "aparato": {
+    "estado": "PROBADO",
+    "aparato": "POS de WINDOWS en el escritorio del Alien, manejado por el agente de la puerta",
+    "version": "09dd4dce3 (develop, hz:797e1cc9:D2), paquete de prueba, contra el SERVIDOR b92af8e13 con una base desechable, por Toxiproxy :3003",
+    "apkSha256": "c4d9016e7a07f2c5aa4bd2e23afcf1ec338b49d373a020c9e83da28cf01ce154",
+    "fecha": "2026-12-16",
+    "fotos": [
+      "docs/audit/2026-12-15-premio-por-nombre-en-cobrar/recorrido/windows-develop/01-elegida-por-nombre.jpg",
+      "docs/audit/2026-12-15-premio-por-nombre-en-cobrar/recorrido/windows-develop/02-leyendo-sin-boton.jpg",
+      "docs/audit/2026-12-15-premio-por-nombre-en-cobrar/recorrido/windows-develop/03-aviso-con-premio.jpg",
+      "docs/audit/2026-12-15-premio-por-nombre-en-cobrar/recorrido/windows-develop/04-aplicado-20.jpg",
+      "docs/audit/2026-12-15-premio-por-nombre-en-cobrar/recorrido/windows-develop/05-quitado-vuelve-el-renglon.jpg",
+      "docs/audit/2026-12-15-premio-por-nombre-en-cobrar/recorrido/windows-develop/06-sin-conexion.jpg"
+    ],
+    "filasCreadas": [],
+    "nota": "En WINDOWS no se cobró: la receta del laboratorio no lo permite. El cobro con el premio se probó en la D3 y en la SAMSUNG con la PAX, con el mismo código del carrito."
+  },
+  "codex": {
+    "lote": 9,
+    "ronda": 0,
+    "veredicto": "PENDIENTE"
+  }
+}

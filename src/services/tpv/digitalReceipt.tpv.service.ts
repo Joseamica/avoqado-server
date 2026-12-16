@@ -1,10 +1,18 @@
 import prisma from '../../utils/prismaClient'
 import logger from '../../config/logger'
 import { DigitalReceipt, ReceiptStatus } from '@prisma/client'
-import { contarCobrosDeVenta, cortesiaEnCeroDe, ticketTotals, totalDelRenglonEnElTicket, type TicketTotals } from '../shared/ticketTotals'
+import {
+  contarCobrosDeVenta,
+  cortesiaEnCeroDe,
+  nombrarDescuentos,
+  ticketTotals,
+  totalDelRenglonEnElTicket,
+  type TicketTotals,
+} from '../shared/ticketTotals'
 import { copiaGuardada, type LineasDelTicket } from '../shared/lineasDelTicket'
 import { reciboCanonicoDelPago } from '../shared/reciboCanonico'
 import { redondeoDelRecibo } from '../shared/redondeoDeEfectivo'
+import { nombreEnElRecibo } from '../shared/nombreDelPago'
 
 /**
  * Interface for digital receipt data snapshot
@@ -16,6 +24,8 @@ interface ReceiptDataSnapshot {
     amount: number
     tipAmount: number
     method: string
+    /** Nombre de la forma de pago cuando `method` es `OTHER` («Tarjeta de regalo»); ausente si no. Mismo contrato que el DASHBOARD. */
+    tenderLabel?: string
     status: string
     splitType: string
     cardBrand?: string
@@ -211,14 +221,18 @@ export async function generateDigitalReceipt(paymentId: string): Promise<Digital
       // D41 «C»: con la cortesía que la venta guardó en $0 (Mesas), como la de Mostrador. Con copia D1 no: la copia manda en todo lo que
       // se pinta, y el recibo se guarda como hoy (Codex r2 #2).
       const copiaDelCobro = copiaGuardada(paymentData.processorData)
-      const totalesDelCobro = ticketTotals({
-        payment: { amount: paymentData.amount, tipAmount: paymentData.tipAmount, type: paymentData.type, status: paymentData.status },
-        order: paymentData.order && {
-          ...paymentData.order,
-          cortesiaEnCero: copiaDelCobro ? null : cortesiaEnCeroDe(paymentData.order.items),
-        },
-        cobrosDeVenta: await contarCobrosDeVenta(tx, paymentData.orderId),
-      })
+      const totalesDelCobro = await nombrarDescuentos(
+        tx,
+        paymentData.orderId,
+        ticketTotals({
+          payment: { amount: paymentData.amount, tipAmount: paymentData.tipAmount, type: paymentData.type, status: paymentData.status },
+          order: paymentData.order && {
+            ...paymentData.order,
+            cortesiaEnCero: copiaDelCobro ? null : cortesiaEnCeroDe(paymentData.order.items),
+          },
+          cobrosDeVenta: await contarCobrosDeVenta(tx, paymentData.orderId),
+        }),
+      )
 
       // Create comprehensive data snapshot
       const dataSnapshot: ReceiptDataSnapshot = {
@@ -227,6 +241,7 @@ export async function generateDigitalReceipt(paymentId: string): Promise<Digital
           amount: Number(paymentData.amount),
           tipAmount: Number(paymentData.tipAmount),
           method: paymentData.method,
+          ...nombreEnElRecibo(paymentData),
           status: paymentData.status,
           splitType: paymentData.splitType,
           cardBrand: paymentData.cardBrand || undefined,

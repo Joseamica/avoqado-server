@@ -75,7 +75,7 @@ import {
   MOTIVOS_DE_IVA,
   TEXTO_EXCLUSION_GLOBAL,
   TEXTO_FORMA_DE_PAGO_SIN_CATALOGO,
-  TRATAMIENTOS_GLOBAL,
+  esTratamientoGlobal,
   type ConceptoReal,
   type ExcluidasPorMotivo,
   type FormaDelMezclado,
@@ -85,6 +85,7 @@ import {
   type PorTratamientoGlobal,
   type TratamientoGlobal,
 } from './globalPorTratamiento'
+import { clavesDelPaquete } from './assembleSaleInput'
 import { clasificarOrden, hayBloqueados, resolverTratamiento } from './ivaDeRenglon'
 import { leerReparto, MOTIVO_SIN_REPARTO_IVA_MEZCLADO } from '../shared/repartoDescuento'
 import type { IvaTratamiento } from './ivaTratamiento'
@@ -316,7 +317,6 @@ export function leerGlobal(cfdi: any, modo: ModoDeLectura = 'PARA_ENVIAR'): Entr
 const REVISION_DE_SOPORTE = 'La entrada fiscal de esta factura requiere revisión de soporte.'
 const esCentavos = (v: unknown): v is number => Number.isSafeInteger(v) && Number(v) >= 0
 const esObjeto = (v: unknown): v is Record<string, any> => v !== null && typeof v === 'object' && !Array.isArray(v)
-const esTratamientoGlobal = (t: unknown): t is TratamientoGlobal => TRATAMIENTOS_GLOBAL.includes(t as TratamientoGlobal)
 /** Lo cobrado de cada tratamiento de la global: la suma de lo de sus tickets (Codex C1-35: cada tasa se cuadra contra lo suyo). */
 function cobradoPorTasaDe(ordenes: Array<Pick<OrdenGlobalV2, 'porTratamiento'>>): PorTratamientoGlobal {
   const m: PorTratamientoGlobal = {}
@@ -368,7 +368,9 @@ export function realValido(r: unknown): boolean {
     r.cantidad > 0 &&
     esCentavos(r.descuentoCents) &&
     typeof r.ivaIncluido === 'boolean' &&
-    esTratamientoGlobal(r.tratamiento)
+    esTratamientoGlobal(r.tratamiento) &&
+    (r.satProductKey === undefined || typeof r.satProductKey === 'string') &&
+    (r.satUnitKey === undefined || typeof r.satUnitKey === 'string')
   )
 }
 
@@ -2570,6 +2572,8 @@ export const ORDER_SELECT = {
       isCortesia: true,
       // Tarjetas de regalo (1a): una cuenta de VENTA de tarjetas sale entera con su motivo (`ticketParaGlobal`).
       giftCardId: true,
+      // Paquete en el folio: sus claves SAT van en el detalle del ticket (`conceptosReales`); el XML sigue con las genéricas.
+      creditPackSnapshot: true,
       modifiers: { select: { name: true, price: true, quantity: true } },
       // Ronda 1 (I1): `name`, como la individual: un renglón sin `productName` toma el nombre del producto (`examinarRenglon`), no «Producto».
       product: {
@@ -3000,6 +3004,8 @@ export interface GlobalCandidateOrder {
     isCortesia?: boolean | null
     /** Tarjetas de regalo (1a): el sobre que vende este renglón. Ausente = renglón de mercancía. */
     giftCardId?: string | null
+    /** Paquete en el folio (hz:433063d4:D18): la foto de lo vendido. Ausente o nula = no es un paquete. */
+    creditPackSnapshot?: unknown
     modifiers?: Array<{ name?: string | null; price: any; quantity?: number }> | null
     product: { name?: string | null; taxRate: any; objetoImp: string | null; ivaTratamiento?: IvaTratamiento | null } | null
   }>
@@ -3158,6 +3164,7 @@ function conceptosRealesDelTicket(
     descuentoCents: aCentavos(c.discountAmount),
     ivaIncluido,
     tratamiento: renglon(c).tratamiento,
+    ...clavesDelPaquete(c),
   }))
   // C1-30/C1-35: barrera y lo cobrado de cada tasa. C1-39/C1-43 (v7): con las filas D16 del ticket, por tasa.
   const cuadre = cuadrarPorTasa(reales.map(conceptoDeReal), paidCents, {

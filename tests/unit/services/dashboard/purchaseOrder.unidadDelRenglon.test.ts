@@ -4,7 +4,8 @@
  * En el asistente la unidad la dice una persona («2 kg de mayonesa»). Si no se podría recibir —insumo: otro tipo de unidad
  * (kilos contra litros); producto: otra unidad— el servidor responde 400 para que el asistente pregunte, y no crea la orden.
  * El SERVIDOR no corrige unidades a propósito (decisión A del founder, 8-dic): cambiar la unidad sin avisar cambia lo que se le
- * pide al proveedor. El panel y el POS guardan la unidad que llega, igual que develop.
+ * pide al proveedor. El panel guarda la unidad que llega, igual que develop. La tablet (hz:99a60f18:D1) la rechaza como el
+ * asistente, y si no manda unidad (ANDROID e iOS viejos) se usa la del artículo.
  */
 
 import { prismaMock } from '../../../__helpers__/setup'
@@ -17,6 +18,11 @@ import { motivoDeUnidadQueNoCuadra } from '@/services/shared/renglonDeCompra'
 
 jest.mock('@/services/dashboard/activity-log.service', () => ({ logAction: jest.fn() }))
 jest.mock('@/services/email.service', () => ({ sendEmail: jest.fn() }))
+
+// La respuesta de la orden trae lo del correo al proveedor (hz:99a60f18:D1), que lee la bitácora: sin intentos guardados.
+beforeEach(() => {
+  prismaMock.activityLog.findMany.mockResolvedValue([] as never)
+})
 
 const VENUE = 'clvenue000000000000000001'
 const SUPPLIER = 'clsupplier000000000000001'
@@ -135,17 +141,19 @@ describe('panel y POS: guardan la unidad que llega, igual que develop (el SERVID
     expect(renglonGuardado(prismaMock.purchaseOrder.create).unit).toBe('KILOGRAM')
   })
 
-  it('POS: KILOGRAM de un insumo en litros se guarda en KILOGRAM', async () => {
-    await createPurchaseOrderMovil({
-      venueId: VENUE,
-      staffId: 'clstaff000000000000000001',
-      supplierName: 'Proveedor',
-      items: [{ rawMaterialId: RM, quantity: 2, unitPrice: 5000, unit: 'KILOGRAM' }],
-    } as never)
-    expect(renglonGuardado(prismaMock.purchaseOrder.create).unit).toBe('KILOGRAM')
+  it('POS: KILOGRAM de un insumo en litros da 400 «no cuadra» y no crea la orden (hz:99a60f18:D1)', async () => {
+    await expect(
+      createPurchaseOrderMovil({
+        venueId: VENUE,
+        staffId: 'clstaff000000000000000001',
+        supplierName: 'Proveedor',
+        items: [{ id: RM, quantity: 2, unitCostPesos: 50, unit: 'KILOGRAM' }],
+      }),
+    ).rejects.toMatchObject({ statusCode: 400, message: expect.stringContaining('Unidad KILOGRAM no cuadra') })
+    expect(prismaMock.purchaseOrder.create).not.toHaveBeenCalled()
   })
 
-  it('ANDROID sin unidad: el controlador pone PIECE, como en develop', async () => {
+  it('ANDROID viejo sin unidad y un artículo en litros: 400 con la salida y no crea la orden (antes PIECE, que no se podía recibir)', async () => {
     const next = jest.fn()
     const res: any = { status: jest.fn().mockReturnThis(), json: jest.fn() }
     await createPurchaseOrderMovilHttp(
@@ -157,7 +165,9 @@ describe('panel y POS: guardan la unidad que llega, igual que develop (el SERVID
       res,
       next,
     )
-    expect(next).not.toHaveBeenCalled()
-    expect(renglonGuardado(prismaMock.purchaseOrder.create).unit).toBe('PIECE')
+    expect(next).toHaveBeenCalledWith(
+      expect.objectContaining({ statusCode: 400, message: expect.stringContaining('Actualiza la app o haz la orden en el panel.') }),
+    )
+    expect(prismaMock.purchaseOrder.create).not.toHaveBeenCalled()
   })
 })

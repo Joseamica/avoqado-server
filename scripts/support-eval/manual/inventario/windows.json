@@ -868,7 +868,7 @@
       "nombre": "Aplicar {premio}",
       "origen": "app/src/main/java/com/avoqado/pos/pos/presentation/checkout/CheckoutScreen.kt:1569",
       "quienLaVe": "Quien ve Cobrar (app/src/main/java/com/avoqado/pos/core/domain/RoleManager.kt:56) cuando el cliente elegido tiene un premio de sellos listo (el botón dice «Aplicar <premio>»); se quita con «Quitar premio» (app/src/main/java/com/avoqado/pos/pos/presentation/cart/CartPanelView.kt:1048).",
-      "paginas": ["windows/lealtad/aplicar-premio-de-sellos", "windows/lealtad/premio-dice-agrega-producto"]
+      "paginas": ["windows/lealtad/aplicar-premio-de-sellos", "windows/lealtad/premio-dice-agrega-producto", "windows/lealtad/premio-de-sellos-sin-escanear"]
     },
     {
       "id": "accion:nav:MainTab.CHECKOUT.route/canjear-membresia",
@@ -1226,7 +1226,7 @@
       "nombre": "Crear orden de compra",
       "origen": "app/src/main/java/com/avoqado/pos/inventory/presentation/purchaseorders/PurchaseOrdersView.kt:138",
       "quienLaVe": "Quien ve Inventario (rol MANAGER, ADMIN, OWNER o SUPERADMIN, app/src/main/java/com/avoqado/pos/core/domain/RoleManager.kt:87) con plan INVENTORY_TRACKING (Premium; app/src/main/java/com/avoqado/pos/inventory/presentation/InventoryViewModel.kt:125, candado de sección en app/src/main/java/com/avoqado/pos/inventory/presentation/InventoryScreen.kt:583); se guarda con «Crear orden» (app/src/main/java/com/avoqado/pos/inventory/presentation/purchaseorders/CreatePurchaseOrderSheet.kt:401).",
-      "paginas": []
+      "paginas": ["windows/inventario/crear-orden-de-compra"]
     },
     {
       "id": "accion:nav:MainTab.INVENTORY.route/enviar-orden-de-compra",
@@ -1234,7 +1234,7 @@
       "nombre": "Enviar orden",
       "origen": "app/src/main/java/com/avoqado/pos/inventory/presentation/purchaseorders/PurchaseOrderDetailView.kt:215",
       "quienLaVe": "Quien ve Inventario (rol MANAGER, ADMIN, OWNER o SUPERADMIN, app/src/main/java/com/avoqado/pos/core/domain/RoleManager.kt:87) con plan INVENTORY_TRACKING (Premium; app/src/main/java/com/avoqado/pos/inventory/presentation/InventoryViewModel.kt:125, candado de sección en app/src/main/java/com/avoqado/pos/inventory/presentation/InventoryScreen.kt:583), en el detalle de una orden.",
-      "paginas": []
+      "paginas": ["windows/inventario/enviar-orden-de-compra"]
     },
     {
       "id": "accion:nav:MainTab.INVENTORY.route/recibir-mercancia",

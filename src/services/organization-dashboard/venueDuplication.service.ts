@@ -17,7 +17,7 @@ import { MODULE_CODES, ModuleService, moduleService } from '../modules/module.se
 import * as notificationService from '../dashboard/notification.service'
 import { generateSlug, validateSlug } from '../../utils/slugify'
 import { nombreChoca } from './venueDuplication.rules'
-import { candadosDePuestos } from '../../lib/permisosDelRol'
+import { candadosDePuestos, sinNombresQueNoSeGuardan } from '../../lib/permisosDelRol'
 import { withDeadlockRetry } from '../../utils/serializableRetry'
 import { getVenueSeatCap } from '../access/seatCap.service'
 
@@ -354,7 +354,11 @@ async function copiarConfiguracion(tx: Prisma.TransactionClient, desde: string, 
     })
   if (permisos.length)
     await tx.venueRolePermission.createMany({
-      data: permisos.map(f => copia<Prisma.VenueRolePermissionCreateManyInput>('VenueRolePermission', f, hacia)),
+      // El nombre viejo de la cortesía de la terminal no se copia: ya no concede ni se guarda (4d-1, Codex 4d código r5 #2).
+      data: permisos.map(f => {
+        const fila = copia<Prisma.VenueRolePermissionCreateManyInput>('VenueRolePermission', f, hacia)
+        return Array.isArray(fila.exactPermissions) ? { ...fila, exactPermissions: sinNombresQueNoSeGuardan(fila.exactPermissions) } : fila
+      }),
     })
 }
 
@@ -383,7 +387,10 @@ async function copiarGente(
   const ids = [...new Set(filas.map(f => f.permissionSetId).filter((id): id is string => !!id))]
   for (const set of await tx.permissionSet.findMany({ where: { id: { in: ids }, venueId: desde }, take: TOPE_DE_COPIA })) {
     const clon = await tx.permissionSet.create({
-      data: copia<Prisma.PermissionSetUncheckedCreateInput>('PermissionSet', set, hacia),
+      data: {
+        ...copia<Prisma.PermissionSetUncheckedCreateInput>('PermissionSet', set, hacia),
+        permissions: sinNombresQueNoSeGuardan(set.permissions),
+      },
       select: { id: true },
     })
     conjuntos.set(set.id, clon.id)

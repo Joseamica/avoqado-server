@@ -1,6 +1,6 @@
 ---
 title: Cobrar la cuenta de una mesa en la terminal
-description: Cobra la cuenta de una mesa completa o dividida en partes iguales, por monto o por artículo, en efectivo o con tarjeta, desde la terminal.
+description: Cobra la cuenta de una mesa completa o dividida en partes iguales, por monto o por producto, en efectivo o con tarjeta, desde la terminal.
 product: tpv
 category: mesas
 task: cobrar-cuenta-de-mesa
@@ -11,8 +11,8 @@ gateKind: FEATURE
 money: true
 versionMin: 2.13.2
 sourceRepo: avoqado-tpv
-sourceRef: f36401460e21b5c726fb49d39d0ddedce934a13f
-deviceTested: 2026-12-15
+sourceRef: 02e4c9e9b40c1c20fd0768442feace9d11ac667e
+deviceTested: 2026-12-16
 keywords:
   - cobrar mesa
   - pagar la cuenta
@@ -41,6 +41,13 @@ keywords:
   - la cuenta cambió
   - no se pudo confirmar la cuenta
   - ya se cobró en otro aparato
+  - cobrar desde la mesa
+  - calcular el cambio
+  - cuánto cambio doy
+  - con cuánto paga
+  - cobrar sin importe
+  - no sale cobrar en la mesa
+  - la mesa dice restante
 ---
 
 ## Antes de empezar
@@ -51,15 +58,22 @@ Abajo de las rondas, la cuenta enseña *Subtotal*, cada descuento con lo que de 
 
 ## Pasos
 
-1. En la cuenta de la mesa, toca *Pagar*.
-2. En *Cómo dividir el cobro*, deja *Cuenta completa* o elige *Monto personalizado*, *Partes iguales* o *Por artículo*.
-3. Monto personalizado: escribe el *Monto a cobrar*. Partes iguales: ajusta *Dividir entre* y *Cobrando*. Por artículo: marca los productos.
+1. En *Mesas*, toca la mesa y luego *Cobrar $…*: dice lo que falta. Si ya estás dentro de la cuenta, o en versiones anteriores, toca *Pagar* en la cuenta.
+2. En *Cómo dividir el cobro*, deja *Cuenta completa* o elige *Monto personalizado*, *Partes iguales* o *Por producto* (en versiones anteriores, *Por artículo*).
+3. Monto personalizado: escribe el *Monto a cobrar*. Partes iguales: ajusta *Dividir entre* y *Cobrando*. Por producto: marca los productos.
 4. Si dejan propina, escríbela en pesos en *Propina (opcional)*. Con tarjeta puedes dejarla vacía: la elige el cliente, si la pantalla de propina está encendida.
 5. Toca *Efectivo* o *Tarjeta*. Con efectivo sale *Cobro registrado*: toca *Cerrar*. Con tarjeta, la terminal la pide sin elegir *Tarjeta* otra vez. Si la cuenta quedó en $0.00, toca *Cerrar cuenta ($0.00)*.
 6. Si queda algo por cobrar: después del efectivo se ve en *Restante*; después de la tarjeta, toca *Continuar pagando* y luego *Pagar* otra vez.
 
 ## Problemas frecuentes
 
+- El cliente paga con un billete más grande: en lugar de *Efectivo*, toca *¿Le dieron más? Calcular el cambio*. Toca el billete o escribe *Otro monto*, mira el *Cambio* y toca *Cobrar $…*. El recibo en pantalla repite cuánto recibiste y el cambio. En la caja sólo queda lo cobrado. En versiones anteriores no sale esa opción.
+- Al tocar la mesa, el botón dice *Cobrar* sin importe: la terminal no ha confirmado cuánto falta, porque no tiene conexión o le falta enviar algo de esa cuenta. Tócalo: adentro sale lo que falta. Si ahí sale «Sin conexión: esta mesa se cobra cuando vuelva la conexión.», espera a que vuelva el internet.
+- Al tocar la mesa sólo sale *Ver cuenta*, sin *Cobrar*: hay productos sin enviar, la mesa tiene varias cuentas (toca la que vas a cobrar), no falta nada por cobrar, tu puesto no puede cobrar mesas de otro mesero o la terminal tiene una versión anterior.
+- En el plano o en la lista, la mesa dice *Restante*: ya tiene un abono y ese importe es lo que falta, no la cuenta completa.
+- Con efectivo sale «La cuenta cambió: ahora falta $…. Revisa antes de cobrar.»: otra caja cobró o cambió la cuenta en ese momento. No se cobró. Si estaba abierta *¿Con cuánto paga?*, se cierra sola. Revisa *Restante* y cobra otra vez.
+- Sale «Mesa de …: tu puesto no puede cobrar mesas de otro mesero.»: la cuenta la atiende otra persona, o se la acaban de pasar. Que la cobre ella o un encargado.
+- Sale «No se pudo cargar la cuenta: toca Reintentar.»: la terminal no alcanzó a leer la cuenta. Toca *Reintentar*.
 - Después de *Tarjeta* sale *Forma de pago*: hay algo que elegir, como dos cuentas de cobro o meses sin intereses. Elige y toca *Tarjeta*. En versiones anteriores esa pantalla sale siempre: toca *Tarjeta* otra vez.
 - Si toda la cuenta quedó regalada (por ejemplo, con *Cortesía* de toda la cuenta), *Pagar* dice *Pagar · $0.00*: tócalo, revisa los productos y toca *Cerrar cuenta ($0.00)*. Sale *Cuenta cerrada* y la mesa queda libre.
 - En versiones anteriores a la 2.21, con *Tarjeta* no se cobra lo escrito en *Propina (opcional)*: esa casilla es para el efectivo.
@@ -69,8 +83,10 @@ Abajo de las rondas, la cuenta enseña *Subtotal*, cada descuento con lo que de 
 - Sale «No se pudo confirmar la cuenta con el servidor: no se cobró con tarjeta. Revisa la conexión e intenta de nuevo»: la terminal no alcanzó a revisar la cuenta y no pidió la tarjeta. Toca *Tarjeta* otra vez o cobra en *Efectivo*.
 - Si te regresas sin cobrar, lo escrito en *Propina (opcional)* sigue ahí. Si ya se intentó cobrar la tarjeta, escríbelo otra vez. En versiones anteriores se borra al regresar.
 - En la PAX con versiones anteriores, antes de pedir la tarjeta sale «Sincronizando cuenta…» unos 14 segundos: es normal, espera y no vuelvas a tocar.
-- Si ya pagaron una parte *Por artículo*, cobra lo que falta *Por artículo* o con *Cuenta completa*; si empezaron con *Partes iguales*, sigue con *Partes iguales* o *Cuenta completa*. No cambies a otra división: la tarjeta se puede aprobar sin que el cobro quede registrado en la cuenta. Si ya pasó y la cuenta sigue debiendo lo mismo, no vuelvas a cobrar la tarjeta y avisa a soporte.
-- *Por artículo* sólo se cobra con tarjeta: el botón de efectivo dice *Efectivo no disponible*.
+- Cada parte de la cuenta se puede cobrar con una división distinta: por ejemplo, alguien paga lo suyo *Por producto* y lo que falta se divide en *Partes iguales*.
+- *Partes iguales* siempre divide lo que falta, no la cuenta completa: después de cobrar la primera parte, baja *Dividir entre* a las personas que faltan por pagar. Al último cóbrale con *Cuenta completa*.
+- La terminal aprobó una tarjeta y la cuenta sigue debiendo lo mismo: no vuelvas a cobrar la tarjeta y avisa a soporte.
+- *Por producto* sólo se cobra con tarjeta: el botón de efectivo dice *Efectivo no disponible*.
 - Si la mesa la atiende otro mesero y el negocio sólo deja cambiar su cuenta a quien la atiende, *Pagar* sólo sale a quien tiene permiso para cobrar cualquier mesa.
 - En la Nexgo, si la división no es *Cuenta completa*, sale «División no disponible en este equipo — cobra el total o usa efectivo».
 - Si un descuento dice «Fija: viene del cobro de vales» y su *Quitar* sale en gris (en versiones anteriores, un botón − en gris), al tocar el renglón aparece «Rebaja fija»: «Esta rebaja quedó fija al cobrar los vales y no se quita desde la caja. Si hay que cambiarla, avisa a un encargado.». Toca *Entendido*: esa rebaja no se quita desde la terminal. En versiones anteriores a la 2.22.1, el botón se ve activo y al tocarlo sale «Este descuento quedó fijo al cobrar los vales y no se quita desde la caja…».

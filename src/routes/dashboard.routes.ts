@@ -276,6 +276,7 @@ import {
   UpdatePermissionSetSchema,
   DuplicatePermissionSetSchema,
 } from '../schemas/dashboard/permissionSet.schema'
+import { exigirEditorDePermisosAlDia } from '../middlewares/editorDePermisosAlDia.middleware'
 import { UpdateVenueSettingsSchema, UpdateTpvSettingsSchema } from '../schemas/dashboard/venueSettings.schema'
 import { cancelDisplayModeRequestSchema, createDisplayModeRequestSchema } from '../schemas/dashboard/displayModeRequest.schema'
 import {
@@ -450,6 +451,7 @@ import saleVerificationOrgDashboardRoutes from './dashboard/saleVerification.org
 // Stores Analysis routes for PlayTelecom/White-Label dashboard (venue-level org data)
 import storesAnalysisRoutes from './dashboard/storesAnalysis.routes'
 import creditPackRoutes from './dashboard/creditPack.routes'
+import creditPackFolioRoutes from './dashboard/creditPackFolio.routes'
 import giftCardsRoutes from './dashboard/giftCards.routes'
 // Campañas de correo a clientes (Fase 1C-A, Task 6)
 import marketingCampaignRoutes from './dashboard/marketingCampaign.routes'
@@ -4818,6 +4820,8 @@ router.use('/venues/:venueId/google-calendar', authenticateTokenMiddleware, goog
 
 // Credit Packs / Bundles (multi-product packages with credits)
 router.use('/venues/:venueId/credit-packs', authenticateTokenMiddleware, creditPackRoutes)
+// El paquete vendido en la tienda, en su folio: su estado y la puerta que lo devuelve (hz:433063d4:D18)
+router.use('/venues/:venueId/orders/:orderId/credit-packs', authenticateTokenMiddleware, creditPackFolioRoutes)
 
 // Tarjetas de regalo (fase 1a): ajustes, lista, detalle con su libreta, acciones de gerente, cancelar una venta, reportes
 // para el contador y exportación de saldos vivos. Permisos `giftCards:*` dentro del sub-router; el plan sólo al prender (R9).
@@ -10335,6 +10339,9 @@ router.get(
  *                   description: { type: string, maxLength: 200, description: 'vacía = sin descripción' }
  *                   color: { type: string, nullable: true, description: '#RRGGBB, o null para quitarlo' }
  *                   showAsSeller: { type: boolean }
+ *               editorDePermisos:
+ *                 type: integer
+ *                 description: 'Con qué editor guarda el panel (4d-1). Menor que el del SERVIDOR, o sin él ⇒ 409 PANEL_DESACTUALIZADO («recarga la página del navegador») y no se escribe nada. También en crear y editar un conjunto.'
  *               versionApariencia:
  *                 type: string
  *                 description: 'La `versionApariencia` del GET (`updatedAt` de su fila o `fabrica`). Si cambió, 409 EDITOR_DESACTUALIZADO y no se escribe nada. También sin `apariencia` (sólo casillas): un cambio ajeno del nombre da 409.'
@@ -10342,7 +10349,7 @@ router.get(
  *       200:
  *         description: Permissions updated successfully
  *       409:
- *         description: «Permisos como Square» — EDITOR_DESACTUALIZADO (el puesto cambió desde que se leyó, el editor no mandó una dependencia, o la migración a lista exacta todavía no corre), o PUESTO_CON_LISTA_EXACTA (un panel viejo intenta reescribir una lista exacta). Un 400 PERMISO_NECESARIO dice qué casilla marcada necesita la que se quitó.
+ *         description: «Permisos como Square» — PANEL_DESACTUALIZADO (el panel es de antes de un cambio de significado de las casillas), EDITOR_DESACTUALIZADO (el puesto cambió desde que se leyó, el editor no mandó una dependencia, o la migración a lista exacta todavía no corre), o PUESTO_CON_LISTA_EXACTA (un panel viejo intenta reescribir una lista exacta). Un 400 PERMISO_NECESARIO dice qué casilla marcada necesita la que se quitó.
  *       400: { $ref: '#/components/responses/BadRequestError' }
  *       401: { $ref: '#/components/responses/UnauthorizedError' }
  *       403: { $ref: '#/components/responses/ForbiddenError' }
@@ -10351,6 +10358,7 @@ router.put(
   '/venues/:venueId/role-permissions/:role',
   authenticateTokenMiddleware,
   checkPermission('settings:manage'),
+  exigirEditorDePermisosAlDia,
   rolePermissionController.updateRolePermissions,
 )
 
@@ -10435,6 +10443,7 @@ router.post(
   '/venues/:venueId/permission-sets',
   authenticateTokenMiddleware,
   checkPermission('settings:manage'),
+  exigirEditorDePermisosAlDia,
   validateRequest(CreatePermissionSetSchema),
   permissionSetController.create,
 )
@@ -10443,6 +10452,7 @@ router.put(
   '/venues/:venueId/permission-sets/:id',
   authenticateTokenMiddleware,
   checkPermission('settings:manage'),
+  exigirEditorDePermisosAlDia,
   validateRequest(UpdatePermissionSetSchema),
   permissionSetController.update,
 )

@@ -271,14 +271,15 @@ beforeAll(async () => {
       venueId: modeloId,
       role: 'MANAGER',
       permissions: ['menu:read'],
-      exactPermissions: ['orders:read', 'menu:update'],
+      // El nombre viejo de la cortesía de la terminal no se copia (4d-1, Codex 4d código r5 #2).
+      exactPermissions: ['orders:read', 'menu:update', 'tpv-orders:comp'],
       exactSince: new Date('2026-12-02T00:00:00Z'),
       modifiedBy: s.owner,
     },
   })
   permisoAdminId = (
     await prisma.permissionSet.create({
-      data: { venueId: modeloId, name: 'Back office', permissions: ['reports:read', 'staff:read'], createdBy: s.owner },
+      data: { venueId: modeloId, name: 'Back office', permissions: ['reports:read', 'staff:read', 'tpv-orders:comp'], createdBy: s.owner },
     })
   ).id
   await prisma.staffVenue.createMany({
@@ -399,7 +400,8 @@ describe('duplicateVenue — qué copia', () => {
       [modeloId, nueva].map(venueId => prisma.venueRolePermission.findMany({ where: { venueId }, ...orden })),
     )
     expect(permisos[1]).toHaveLength(2)
-    expect(permisos[1].map(f => sinLlaves(f))).toEqual(permisos[0].map(f => sinLlaves(f)))
+    const sinViejo = (f: (typeof permisos)[0][0]) => ({ ...f, exactPermissions: f.exactPermissions.filter(p => p !== 'tpv-orders:comp') })
+    expect(permisos[1].map(f => sinLlaves(f))).toEqual(permisos[0].map(f => sinLlaves(sinViejo(f))))
     const exacta = permisos[1].find(f => f.role === 'MANAGER')
     expect(exacta).toMatchObject({ exactPermissions: ['orders:read', 'menu:update'], exactSince: new Date('2026-12-02T00:00:00Z') })
   })
@@ -430,7 +432,7 @@ describe('duplicateVenue — qué copia', () => {
       [permisoAdminId, fila.permissionSetId!].map(id => prisma.permissionSet.findUniqueOrThrow({ where: { id } })),
     )
     expect(clon.venueId).toBe(nueva)
-    expect({ name: clon.name, permissions: clon.permissions }).toEqual({ name: original.name, permissions: original.permissions })
+    expect({ name: clon.name, permissions: clon.permissions }).toEqual({ name: original.name, permissions: ['reports:read', 'staff:read'] })
   })
 
   it('gente: OWNER y ADMIN de la organización + el supervisor como MANAGER; nadie más', async () => {

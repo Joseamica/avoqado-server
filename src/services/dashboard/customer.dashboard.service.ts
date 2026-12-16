@@ -22,7 +22,7 @@ import { CustomerApprovalStatus, OnlineOrderPaymentMode, OrderStatus, PaymentSta
 import { logAction } from './activity-log.service'
 import { decideCustomerApproval } from '@/services/public/customerBookingAccess.service'
 import { applySalePosting, createSalePostingInTx } from '../inventory/inventoryPosting.service'
-import { activarSobresDeCuentaPagadaEnTx } from '../giftCards/giftCardLedger'
+import { alQuedarPagadaEnTx } from '../creditPacks/entregaDelFolio'
 import { avisarEfectivoConTarjetaEnDuda } from '../shared/avisoDeEfectivoConTarjetaEnDuda'
 import { postCashSaleToDrawer } from '../shared/cashDrawerPosting'
 import { paymentCountsAsDrawerCash } from '../shared/tenderSemantics'
@@ -37,6 +37,7 @@ import {
   guardarLaCajaDelCobroEnTx,
 } from '../shared/paymentShiftClaim'
 import { phonesMatch } from '@/utils/phone'
+import { findCustomerIdByPhone } from '@/services/public/customerPhoneLookup'
 import { grantMarketingConsent, revokeMarketingConsent } from '@/services/customer/consent.service'
 import { NO_ES_COBRO_DEL_MOMENTO } from '../shared/porCobrar'
 import { notarDineroEnFolioCerradoEnTx } from '../shared/cuentaCancelada'
@@ -447,15 +448,17 @@ export async function createCustomer(
   }
 
   if (phone) {
-    const existingByPhone = await prisma.customer.findFirst({
-      where: {
-        venueId,
-        phone,
-      },
-    })
+    // hz:95925cb6:D9: primero tal cual (también un número que no se entiende) y luego el mismo número escrito de otra forma.
+    const existingByPhone =
+      (await prisma.customer.findFirst({
+        where: {
+          venueId,
+          phone,
+        },
+      })) ?? (await findCustomerIdByPhone(prisma, venueId, phone))
 
     if (existingByPhone) {
-      throw new BadRequestError(`Ya existe un cliente con el teléfono ${phone} en este negocio`)
+      throw new BadRequestError(`Ya existe un cliente con el teléfono ${phone} en este negocio`, CUSTOMER_PHONE_TAKEN)
     }
   }
 
@@ -663,13 +666,17 @@ export async function updateCustomer(venueId: string, customerId: string, data: 
   }
 
   if (phone && phone !== existingCustomer.phone) {
-    const duplicatePhone = await prisma.customer.findFirst({
-      where: {
-        venueId,
-        phone,
-        id: { not: customerId },
-      },
-    })
+    const duplicatePhone =
+      (await prisma.customer.findFirst({
+        where: {
+          venueId,
+          phone,
+          id: { not: customerId },
+        },
+      })) ??
+      // hz:95925cb6:D9: otro formato también es repetido, salvo que sólo reescriban SU número: una ficha que ya estaba doble se
+      // sigue pudiendo editar.
+      (phonesMatch(phone, existingCustomer.phone) ? null : await findCustomerIdByPhone(prisma, venueId, phone))
 
     if (duplicatePhone) {
       throw new BadRequestError(`Ya existe un cliente con el teléfono ${phone} en este negocio`, CUSTOMER_PHONE_TAKEN)
@@ -1150,7 +1157,7 @@ export async function settleCustomerBalance(
         const sesion = sesionesDeVales.get(orderId)
         if (sesion && (await cerrarSesionDeValesAlCerrarLaVenta(tx, sesion, { venueId, orderId }))) sesionesDeValesCerradas += 1
         // R8: liquidar el saldo de un cliente también activa los sobres de una cuenta de tarjetas.
-        await activarSobresDeCuentaPagadaEnTx(tx, { venueId, orderId, staffId: null, items: itemsParaPosting })
+        await alQuedarPagadaEnTx(tx, { venueId, orderId, staffId: null, items: itemsParaPosting })
         // FT-GRAVES T2: el MISMO gancho de comisión que la terminal, con el dinero. El esquema decide a quién; sin persona, nada.
         await enqueuePaymentCommissionInTx(tx, settlementPayment.id)
       }
