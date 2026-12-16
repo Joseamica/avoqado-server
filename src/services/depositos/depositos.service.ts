@@ -7,15 +7,20 @@
  * del banco (`SalidaBancaria`, una fila por transferencia) o explicándolo por escrito. La base respalda todo con CHECK y triggers
  * (migración `20261216090000_depositos_recibidos`).
  *
- * 🔴 No importa nada de planes ni de la oferta: los caminos de planes (C3–C6) lo llaman a él.
+ * 🔴 No importa nada de planes ni de la oferta: los caminos de planes (C3–C6) lo llaman a él. El aviso que se devolvía pasa a DEVUELTO
+ * aquí, con un CAS sobre su fila y sin servicios de planes (Fallo #5); su correo sale después del commit.
  */
 import { Prisma, type DepositoRecibido, type SalidaBancaria } from '@prisma/client'
 import cuid from 'cuid'
 import { z } from 'zod'
 import prisma from '@/utils/prismaClient'
+import logger from '@/config/logger'
 import { env } from '@/config/env'
 import { BadRequestError, ConflictError, NotFoundError, ServiceUnavailableError } from '@/errors/AppError'
 import { abrirCasos } from '@/services/moneyCases/abrirCasos'
+import { resolvePlanNotificationTarget } from '@/services/access/planNotification.service'
+import emailService from '@/services/email.service'
+import { billingPageUrl } from '@/utils/dashboardLinks'
 import { writeLegacyActivityAuditTx } from '@/services/activityAudit.service'
 import { buildPrivateFilePath, savePrivateFileAtPath } from '@/services/privateStorage.service'
 import { zonaValida } from '@/utils/datetime'
@@ -490,7 +495,7 @@ export async function darDestino(tx: Tx, depositoId: string, revision: number, r
 export async function bajarLoAplicado(
   tx: Tx,
   depositoId: string,
-  c: { bajaCents: number; staffId: string; instante: Date },
+  c: { bajaCents: number; staffId: string | null; instante: Date },
 ): Promise<DepositoRecibido> {
   if (!Number.isInteger(c.bajaCents) || c.bajaCents < 1) throw new BadRequestError('Lo que se acorta va en centavos, mayor que cero.')
   const cambio = await tx.depositoRecibido.updateMany({
@@ -726,7 +731,9 @@ const EXTENSION: Record<string, string> = { 'application/pdf': 'pdf', 'image/png
 /**
  * Una transferencia que salió del banco de Avoqado para devolver (r12 #2). Nunca se rechaza por importe ni por banco: hasta lo
  * pendiente suma a lo devuelto, lo que pase abre `SPEI_SALIDA_DE_MAS`, y un banco que no es el de Avoqado configurado abre
- * `SPEI_SALIDA_SIN_REVISAR`. La misma salida no cierra dos deudas (llave única).
+ * `SPEI_SALIDA_SIN_REVISAR`. La misma salida no cierra dos deudas (llave única). Cuando cubre todo lo pendiente de la devolución de un
+ * aviso, ese aviso pasa de EN_DEVOLUCION a DEVUELTO en la misma transacción y, después del commit, la dueña recibe «Te devolvimos tu
+ * transferencia» (C6-2): ese texto sólo sale con evidencia de todo.
  */
 export async function registrarSalida(
   depositoId: string,
@@ -755,8 +762,9 @@ export async function registrarSalida(
     await savePrivateFileAtPath(archivoPath, salida.archivo.buffer, salida.archivo.mimeType)
   }
 
+  let avisoDevuelto = null as { id: string; venueId: string } | null
   try {
-    return await prisma.$transaction(async tx => {
+    const r = await prisma.$transaction(async tx => {
       const [bloqueado] = await tx.$queryRaw<Array<{ id: string }>>`SELECT id FROM "DepositoRecibido" WHERE id = ${depositoId} FOR UPDATE`
       if (!bloqueado) throw new NotFoundError('No encontramos ese depósito')
       const abono = await tx.depositoRecibido.findUniqueOrThrow({ where: { id: depositoId } })
@@ -797,6 +805,8 @@ export async function registrarSalida(
       })
       const deposito = await tx.depositoRecibido.findUniqueOrThrow({ where: { id: depositoId } })
       if (devuelto > 0) await bajarLosCasosDeLaDeuda(tx, deposito, devuelto, pendienteDe(deposito))
+      if (deposito.destino === 'DEVOLUCION' && deposito.intentoId && pendienteDe(deposito) === 0)
+        avisoDevuelto = await avisoADevuelto(tx, deposito.intentoId, staffId, depositoId)
 
       const base = {
         depositoId,
@@ -849,10 +859,63 @@ export async function registrarSalida(
       })
       return { deposito, salida: fila, yaEstaba: false, deMasCents: deMas, tomadaPor: await tomadaPorOtro(abono), enRevision }
     })
+    if (avisoDevuelto) await avisarDevuelto(avisoDevuelto)
+    return r
   } catch (e) {
     // Dos a la vez con la misma salida en abonos distintos: la llave única decide.
     if (esP2002(e)) throw new ConflictError(TEXTO.SALIDA_YA_USADA, 'SALIDA_YA_USADA')
     throw e
+  }
+}
+
+/** CAS de EN_DEVOLUCION a DEVUELTO, con su bitácora. Conserva quién y cuándo decidió devolver (`cerradoPorId`, `cerradoEn`). */
+async function avisoADevuelto(
+  tx: Tx,
+  intentoId: string,
+  staffId: string,
+  depositoId: string,
+): Promise<{ id: string; venueId: string } | null> {
+  const paso = await tx.intentoDePago.updateMany({
+    where: { id: intentoId, estado: 'EN_DEVOLUCION' },
+    data: { estado: 'DEVUELTO', revision: { increment: 1 } },
+  })
+  if (!paso.count) return null
+  const aviso = await tx.intentoDePago.findUnique({ where: { id: intentoId }, select: { id: true, venueId: true, folio: true } })
+  if (!aviso) return null
+  await writeLegacyActivityAuditTx(tx, {
+    staffId,
+    venueId: aviso.venueId,
+    action: 'PLAN_AVISO_DEVUELTO',
+    entity: 'IntentoDePago',
+    entityId: intentoId,
+    data: { folio: aviso.folio, depositoId },
+  })
+  return { id: aviso.id, venueId: aviso.venueId }
+}
+
+/** «Te devolvimos tu transferencia», después del commit. Si falla, sólo el log: el aviso ya quedó DEVUELTO. */
+async function avisarDevuelto(aviso: { id: string; venueId: string }): Promise<void> {
+  const ctx = { venueId: aviso.venueId, intentoId: aviso.id }
+  try {
+    const [destino, venue] = await Promise.all([
+      resolvePlanNotificationTarget(aviso.venueId),
+      prisma.venue.findUnique({ where: { id: aviso.venueId }, select: { slug: true } }),
+    ])
+    if (!destino.email) {
+      logger.warn('depósitos: no hay a quién mandarle «Te devolvimos tu transferencia»', ctx)
+      return
+    }
+    const salio = await emailService.sendTransferenciaDevueltaEmail(destino.email, {
+      venueName: destino.venueName,
+      billingUrl: billingPageUrl(venue?.slug),
+      idempotencyKey: `devuelto-${aviso.id}`,
+    })
+    if (!salio) logger.warn('depósitos: no salió «Te devolvimos tu transferencia» (la salida ya quedó)', ctx)
+  } catch (e) {
+    logger.error('depósitos: no salió «Te devolvimos tu transferencia» (la salida ya quedó)', {
+      ...ctx,
+      error: e instanceof Error ? e.message : String(e),
+    })
   }
 }
 

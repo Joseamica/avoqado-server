@@ -1,5 +1,5 @@
 /**
- * Planes libres C6-1: «Confirmar» un aviso de pago contra Postgres. Lo que la prueba unit no puede ver: el CAS del aviso y el del
+ * Planes libres C6: «Confirmar», «No llegó» y «Devolver» un aviso de pago contra Postgres, y acortar un PREPAGO pagado (C6-2). Lo que la prueba unit no puede ver: el CAS del aviso y el del
  * depósito con dos conexiones de verdad, el PREPAGO con sus fechas (RENOVAR seguidos, CAMBIO, 29-feb), el abono que queda SIN_APLICAR
  * con su caso cuando algo falla, los comprobantes que pasan a un aviso nuevo (y los depósitos que no, fallo C), y el sobrante de un
  * plan con sus salidas (las pruebas PLAN que C2 dejó para aquí).
@@ -15,7 +15,12 @@ jest.mock('@/services/privateStorage.service', () => ({
   savePrivateFileAtPath: jest.fn(),
 }))
 // Nunca sale un correo: cada envío es un jest.fn (los que la prueba no nombra contestan «salió»).
-const mockCorreo: Record<string, jest.Mock> = { sendPagoConfirmadoEmail: jest.fn(), sendAvisoDePagoEmail: jest.fn() }
+const mockCorreo: Record<string, jest.Mock> = {
+  sendPagoConfirmadoEmail: jest.fn(),
+  sendAvisoDePagoEmail: jest.fn(),
+  sendPagoNoLlegoEmail: jest.fn(),
+  sendTransferenciaDevueltaEmail: jest.fn(),
+}
 jest.mock('@/services/email.service', () => ({
   __esModule: true,
   default: new Proxy(mockCorreo, { get: (t, k: string) => (t[k] ??= jest.fn().mockResolvedValue(true)) }),
@@ -65,13 +70,16 @@ import { corregirFin, darCortesia } from '@/services/planesLibres/cortesia.servi
 import { elegirOferta, ligarAviso } from '@/services/planesLibres/pagoManual/avisosDePago.service'
 import {
   confirmarIntento,
+  devolverAviso,
+  marcarNoLlego,
   MENSAJE_CONFIRMAR_CON_SUELTA,
   MENSAJE_CONFIRMAR_CON_TARJETA,
   registrarElAbonoDelAviso,
   type Confirmacion,
+  type Devolucion,
 } from '@/services/planesLibres/pagoManual/confirmar.service'
 import { coberturaDe, cotizar, type Cotizacion } from '@/services/planesLibres/pagoManual/cotizacion'
-import { avisarPago } from '@/services/planesLibres/pagoManual/intentos.service'
+import { avisarPago, misIntentos } from '@/services/planesLibres/pagoManual/intentos.service'
 import { llaveDeCancelarElPlan, planQueManda, tomarCandadoDeObligaciones } from '@/services/planesLibres/planQueManda'
 import { MENSAJE_FACTURA_SIN_PAGAR } from '@/services/planesLibres/sinPlanQueStripeCobre'
 import { MENSAJE_COMPRA_CON_TARJETA_ABIERTA } from '@/services/access/autorizarObligacionNueva'
@@ -115,6 +123,8 @@ beforeEach(async () => {
   bancoDeAvoqadoConfigurado(BANCO_DE_AVOQADO)
   mockCorreo.sendPagoConfirmadoEmail.mockResolvedValue(true)
   mockCorreo.sendAvisoDePagoEmail.mockResolvedValue(true)
+  mockCorreo.sendPagoNoLlegoEmail.mockResolvedValue(true)
+  mockCorreo.sendTransferenciaDevueltaEmail.mockResolvedValue(true)
   mockInventario.mockReset().mockImplementation(jest.requireActual('@/services/access/inventarioDeObligaciones').inventarioDeObligaciones)
   ;(ofertaVigente as jest.Mock).mockResolvedValue({ number: OFERTA, versionId, definition: definicionV2DePrueba(), respaldo: false })
   mockStripe.subscriptions.retrieve.mockReset().mockRejectedValue(noExiste())
@@ -231,6 +241,26 @@ const confirmar = (
   o: Partial<Confirmacion> = {},
   quien = f.ana,
 ) => confirmarIntento(a.id, quien, { revision: a.revision, deposito: cuerpo(d), mismoAbono: a.comprobantes.slice(0, 1), ...o })
+const noLlego = (a: { id: string; revision: number }, quien = f.ana) => marcarNoLlego(a.id, quien, { revision: a.revision })
+const devolver = (a: Pick<Aviso, 'id' | 'revision' | 'comprobantes'>, d: DepositoNormalizado, o: Partial<Devolucion> = {}, quien = f.ana) =>
+  devolverAviso(a.id, quien, {
+    revision: a.revision,
+    deposito: cuerpo(d),
+    mismoAbono: a.comprobantes.slice(0, 1),
+    motivo: 'No acepta el importe',
+    ...o,
+  })
+/** El 409 de «No llegó» con un abono sin aplicar en el negocio (ruling C): nombra fecha, monto y clave. */
+const conDeposito = (d: DepositoNormalizado, depositoId: string) => ({
+  statusCode: 409,
+  code: 'AVISO_CON_DEPOSITO',
+  message: `Ya registraste un depósito de este negocio sin aplicar (14-dic, $${(d.montoCents / 100).toFixed(2)}, clave ${d.clave}): confírmalo o devuélvelo`,
+  details: { depositoId },
+})
+const mensajeDe = async (id: string, venueId = f.venueA) => (await misIntentos(venueId)).intentos.find(i => i.id === id)?.mensaje
+const salidaDe = (montoCents: number) => ({
+  deposito: { bancoEmisor: BANCO_DE_AVOQADO, fechaOperacion: '2026-12-15', clave: f.clave(), montoCents },
+})
 const leerIntento = (id: string) => prisma.intentoDePago.findUniqueOrThrow({ where: { id } })
 const abonoDe = (d: DepositoNormalizado) => prisma.depositoRecibido.findFirstOrThrow({ where: { clave: d.clave } })
 const prepagos = (venueId = f.venueA) =>
@@ -795,7 +825,7 @@ describe('confirmar: elección, importe y diferencias (familia S, r9 #2)', () =>
     expect(mockCorreo.sendPagoConfirmadoEmail).not.toHaveBeenCalled()
   })
 
-  it('(r14 #3) abono registrado desde el aviso de A y confirmado desde un aviso de B: 409 DEPOSITO_EN_OTRO_NEGOCIO, nada aplicado; corregido a B, Confirmar en B pasa', async () => {
+  it('(r14 #3) abono registrado desde el aviso de A y confirmado desde un aviso de B: 409 DEPOSITO_EN_OTRO_NEGOCIO, nada aplicado y «No llegó» de A da AVISO_CON_DEPOSITO; corregido a B, Confirmar en B pasa y el aviso de A acepta «No llegó»', async () => {
     const enA = await aviso()
     const d = f.spei(49900)
     const { abono } = await registrarElAbonoDelAviso(enA.id, f.ana, d)
@@ -815,12 +845,14 @@ describe('confirmar: elección, importe y diferencias (familia S, r9 #2)', () =>
     expect(await leerIntento(enB.id)).toMatchObject({ estado: 'AVISADO', revision: enB.revision, contratoId: null })
     expect(await prepagos(f.venueB)).toHaveLength(0)
     expect(mockCorreo.sendPagoConfirmadoEmail).not.toHaveBeenCalled()
+    await expect(noLlego(enA)).rejects.toMatchObject(conDeposito(d, abono.id))
 
     await corregirAbono(abono.id, f.beto, abono.revision, d, 'Era de la sucursal B', f.venueB)
     expect((await confirmar(enB, d)).yaEstaba).toBe(false)
     expect(await abonoDe(d)).toMatchObject({ venueId: f.venueB, destino: 'PLAN', intentoId: enB.id, aplicadoCents: 49900 })
     expect(await prepagos(f.venueB)).toHaveLength(1)
     expect(await leerIntento(enA.id)).toMatchObject({ estado: 'AVISADO', revision: enA.revision })
+    expect((await noLlego(enA)).intento).toMatchObject({ estado: 'NO_LLEGO', revision: enA.revision + 1 })
   })
 })
 
@@ -843,7 +875,7 @@ describe('confirmar: comprobantes y avisos (r8 #5, r9 #3, C5)', () => {
     expect(await logs('PLAN_AVISO_SEPARADO')).toEqual([expect.objectContaining({ entityId: otro.intentoId })])
   })
 
-  it('(r9 #3, fallo C) dos abonos en un aviso: A no cuadra y queda SIN_APLICAR; se confirma B; el comprobante de A pasa al aviso nuevo y el abono de A NO se mueve, con su caso; Confirmar del aviso nuevo con los datos de A reusa el abono de A', async () => {
+  it('(r9 #3, fallo C) dos abonos en un aviso: A no cuadra y queda SIN_APLICAR; se confirma B; el comprobante de A pasa al aviso nuevo y el abono de A NO se mueve, con su caso; «No llegó» del aviso nuevo da AVISO_CON_DEPOSITO; Confirmar del aviso nuevo con los datos de A reusa el abono de A', async () => {
     const a = await aviso({ comprobantes: [49900, 60000] })
     const [compB, compA] = a.comprobantes
     const dA = f.spei(60000)
@@ -860,8 +892,12 @@ describe('confirmar: comprobantes y avisos (r8 #5, r9 #3, C5)', () => {
       expect.objectContaining({ stripeEventId: expect.stringContaining(abonoA.id), resolvedAt: null }),
     ])
 
-    // El founder le elige al aviso nuevo y lo confirma con los datos de A: la misma llave encuentra el abono de A.
+    // Ruling C: el abono de A sigue sin aplicar en el negocio, y «No llegó» del aviso nuevo lo nombra; nada cambia.
     const nuevo = await leerIntento(nuevoId)
+    await expect(noLlego(nuevo)).rejects.toMatchObject(conDeposito(dA, abonoA.id))
+    expect(await leerIntento(nuevoId)).toMatchObject({ estado: 'AVISADO', revision: nuevo.revision })
+
+    // El founder le elige al aviso nuevo y lo confirma con los datos de A: la misma llave encuentra el abono de A.
     const elegido = await elegirOferta(nuevoId, f.ana, { revision: nuevo.revision, motivo: 'RENOVAR', planId: 'BASICO_2', opcion: 'MES' })
     await confirmar({ id: nuevoId, revision: elegido.revision, comprobantes: [compA] }, dA, {
       ...(elegido.importeCents !== 60000
@@ -886,6 +922,24 @@ describe('confirmar: comprobantes y avisos (r8 #5, r9 #3, C5)', () => {
     const resto = await prisma.comprobanteDePago.findMany({ where: { id: { in: [b.comprobantes[0], c.comprobantes[0]] } }, take: 2 })
     expect(new Set(resto.map(x => x.intentoId)).size).toBe(1)
     expect(resto[0].intentoId).not.toBe(c.id)
+  })
+
+  it('(C5) un abono registrado desde A sin aplicar; tras ligar A→B→C, «No llegó» del destino C da AVISO_CON_DEPOSITO; Confirmar en C lo aplica y entonces un aviso del negocio acepta «No llegó»', async () => {
+    const c = await aviso()
+    const b = await aviso({ cotizacion: null })
+    const a = await aviso({ cotizacion: null })
+    const d = f.spei(49900)
+    const { abono } = await registrarElAbonoDelAviso(a.id, f.ana, d)
+    await ligarAviso(a.id, b.id, f.ana, { aviso: a.revision, intento: b.revision })
+    await ligarAviso(b.id, c.id, f.ana, { aviso: b.revision + 1, intento: c.revision })
+    const cAhora = await leerIntento(c.id)
+    await expect(noLlego(cAhora)).rejects.toMatchObject(conDeposito(d, abono.id))
+    expect(await leerIntento(c.id)).toMatchObject({ estado: 'AVISADO', revision: cAhora.revision })
+
+    await confirmar({ id: c.id, revision: cAhora.revision, comprobantes: [a.comprobantes[0]] }, d)
+    expect(await abonoDe(d)).toMatchObject({ id: abono.id, destino: 'PLAN', intentoId: c.id })
+    const otro = await aviso({ cotizacion: null })
+    expect((await noLlego(otro)).intento.estado).toBe('NO_LLEGO')
   })
 
   it('«Ya te pagué» antes del CAS sube la revisión → AVISO_CAMBIO; después, crea otro aviso SIN_INSTRUCCION y el confirmado no cambia', async () => {
@@ -1067,6 +1121,36 @@ describe('confirmar: lo que Stripe todavía cobra (C1)', () => {
     mockInventario.mockReset().mockImplementation(jest.requireActual('@/services/access/inventarioDeObligaciones').inventarioDeObligaciones)
     expect((await confirmar(a, d)).yaEstaba).toBe(false)
   })
+
+  it('(r15 NB) corregido a B, Confirmar del aviso de B frena por la tarjeta: el abono queda ligado a ese aviso y su «No llegó» da 409 AVISO_CON_DEPOSITO; A ya acepta «No llegó»; «Devolver» de B pasa sin los candados del plan', async () => {
+    const enA = await aviso()
+    const d = f.spei(49900)
+    const { abono } = await registrarElAbonoDelAviso(enA.id, f.ana, d)
+    await corregirAbono(abono.id, f.beto, abono.revision, d, 'Era de la sucursal B', f.venueB)
+    const enB = await aviso({ venueId: f.venueB })
+    mockInventario.mockReset().mockResolvedValue(conPlanQueStripeCobra())
+    await expect(confirmar(enB, d)).rejects.toMatchObject(conTarjeta())
+    expect(await abonoDe(d)).toMatchObject({
+      id: abono.id,
+      venueId: f.venueB,
+      destino: 'SIN_APLICAR',
+      registradoEnIntentoId: enB.id,
+      intentoId: null,
+    })
+    await expect(noLlego(enB)).rejects.toMatchObject(conDeposito(d, abono.id))
+    expect(await leerIntento(enB.id)).toMatchObject({ estado: 'AVISADO', revision: enB.revision })
+    expect((await noLlego(enA)).intento.estado).toBe('NO_LLEGO')
+
+    const llamadas = mockInventario.mock.calls.length
+    const r = await devolver(enB, d, { motivo: 'Paga su plan con tarjeta' })
+    expect(r).toMatchObject({
+      yaEstaba: false,
+      intento: { estado: 'EN_DEVOLUCION' },
+      deposito: { id: abono.id, destino: 'DEVOLUCION', intentoId: enB.id },
+    })
+    expect(mockInventario.mock.calls.length).toBe(llamadas)
+    expect(await prepagos(f.venueB)).toHaveLength(0)
+  })
 })
 
 // ── El sobrante de un plan (C2, parte PLAN de l.396, 397, 398, 401 y 402) ─────────────────────────────────────────────────
@@ -1163,5 +1247,274 @@ describe('el sobrante de un plan confirmado', () => {
     expect(await registrarSalida(abono.id, f.ana, s)).toMatchObject({ deMasCents: 700, yaEstaba: false })
     expect((await registrarSalida(abono.id, f.ana, s)).yaEstaba).toBe(true)
     expect((await casosDe('SPEI_SALIDA_DE_MAS', f.venueA)).map(c => c.amount?.toFixed(2))).toEqual(['7.00'])
+  })
+})
+
+// ── «No llegó», «Devolver» y acortar un PREPAGO pagado (C6-2) ─────────────────────────────────────────────────────────────
+describe('«No llegó» (C6-2, ruling C)', () => {
+  it('sin abonos por aplicar en el negocio: NO_LLEGO con quién y cuándo, su bitácora y el correo después del commit; «Tu plan» lo dice; reenviarlo da yaEstaba sin otro correo; ya no se confirma', async () => {
+    const a = await aviso()
+    const antes = Date.now()
+    const r = await noLlego(a)
+    expect(r).toMatchObject({ yaEstaba: false, intento: { estado: 'NO_LLEGO', revision: a.revision + 1, cerradoPorId: f.ana } })
+    expect(r.intento.cerradoEn!.getTime()).toBeGreaterThanOrEqual(antes - 1000)
+    expect(await logs('PLAN_AVISO_NO_LLEGO')).toEqual([expect.objectContaining({ entityId: a.id, staffId: f.ana })])
+    expect(mockCorreo.sendPagoNoLlegoEmail).toHaveBeenCalledTimes(1)
+    expect(mockCorreo.sendPagoNoLlegoEmail).toHaveBeenCalledWith(
+      expect.any(String),
+      expect.objectContaining({ idempotencyKey: `no-llego-${a.id}` }),
+    )
+    expect(await mensajeDe(a.id)).toBe('No encontramos tu depósito. Si ya transferiste, escríbenos')
+
+    expect(await noLlego(a)).toMatchObject({ yaEstaba: true, intento: { estado: 'NO_LLEGO', revision: a.revision + 1 } })
+    expect(mockCorreo.sendPagoNoLlegoEmail).toHaveBeenCalledTimes(1)
+    const d = f.spei(49900)
+    await expect(confirmar(a, d)).rejects.toMatchObject({ statusCode: 409, code: 'AVISO_RESUELTO' })
+    expect(await prisma.depositoRecibido.count({ where: { clave: d.clave } })).toBe(0)
+  })
+
+  it('con un abono registrado sin aplicar, tenga o no su caso todavía: 409 AVISO_CON_DEPOSITO que lo nombra, también desde otro aviso del negocio; otro negocio no se mezcla; ya con otro destino no cuenta', async () => {
+    const a = await aviso()
+    const d = f.spei(49900)
+    const { abono } = await registrarElAbonoDelAviso(a.id, f.ana, d)
+    await expect(noLlego(a)).rejects.toMatchObject(conDeposito(d, abono.id))
+    await deHace25Horas(abono.id)
+    await abrirCasosDeAbonosSinAplicar()
+    expect(await casosDe('SPEI_SIN_APLICAR', f.venueA)).toHaveLength(1)
+    await expect(noLlego(a)).rejects.toMatchObject(conDeposito(d, abono.id))
+    const otro = await aviso()
+    await expect(noLlego(otro)).rejects.toMatchObject(conDeposito(d, abono.id))
+    expect(await leerIntento(a.id)).toMatchObject({ estado: 'AVISADO', revision: a.revision })
+    expect(await leerIntento(otro.id)).toMatchObject({ estado: 'AVISADO', revision: otro.revision })
+    expect(await abonoDe(d)).toMatchObject({ destino: 'SIN_APLICAR', registradoEnIntentoId: a.id })
+    expect(await logs('PLAN_AVISO_NO_LLEGO')).toHaveLength(0)
+    expect(mockCorreo.sendPagoNoLlegoEmail).not.toHaveBeenCalled()
+
+    expect((await noLlego(await aviso({ venueId: f.venueB }))).intento.estado).toBe('NO_LLEGO')
+    await confirmar(a, d)
+    expect((await noLlego(otro)).intento.estado).toBe('NO_LLEGO')
+  })
+
+  it('(r9 #2) contra «Registrar el abono» del mismo aviso, los dos órdenes; (dos conexiones) a la vez queda uno de ellos: nunca NO_LLEGO con un abono sin aplicar registrado en él', async () => {
+    const uno = await aviso()
+    const d1 = f.spei(49900)
+    await registrarElAbonoDelAviso(uno.id, f.ana, d1)
+    await expect(noLlego(uno)).rejects.toMatchObject({ code: 'AVISO_CON_DEPOSITO' })
+    // «No llegó» y luego registrar (en B, sin abonos por aplicar): AVISO_RESUELTO y nada escrito.
+    const dos = await aviso({ venueId: f.venueB })
+    const d2 = f.spei(49900)
+    await noLlego(dos)
+    await expect(registrarElAbonoDelAviso(dos.id, f.ana, d2)).rejects.toMatchObject({ statusCode: 409, code: 'AVISO_RESUELTO' })
+    expect(await prisma.depositoRecibido.count({ where: { clave: d2.clave } })).toBe(0)
+
+    // A la vez (en B, que sigue sin abonos por aplicar).
+    const tres = await aviso({ venueId: f.venueB })
+    const d3 = f.spei(49900)
+    const [n, r] = await Promise.allSettled([noLlego(tres, f.beto), registrarElAbonoDelAviso(tres.id, f.ana, d3)])
+    expect([n, r].filter(x => x.status === 'fulfilled')).toHaveLength(1)
+    const final = await leerIntento(tres.id)
+    if (n.status === 'fulfilled') {
+      expect((r as PromiseRejectedResult).reason).toMatchObject({ code: 'AVISO_RESUELTO' })
+      expect(final.estado).toBe('NO_LLEGO')
+      expect(await prisma.depositoRecibido.count({ where: { clave: d3.clave } })).toBe(0)
+    } else {
+      expect(n.reason).toMatchObject({ code: 'AVISO_CON_DEPOSITO' })
+      expect(final).toMatchObject({ estado: 'AVISADO', revision: tres.revision })
+      expect(await abonoDe(d3)).toMatchObject({ destino: 'SIN_APLICAR', registradoEnIntentoId: tres.id })
+    }
+  })
+
+  it('(dos conexiones) «No llegó» y Confirmar a la vez: gana uno; el otro recibe AVISO_CAMBIO, AVISO_RESUELTO o AVISO_CON_DEPOSITO (Confirmar ya registró el abono)', async () => {
+    const a = await aviso()
+    const d = f.spei(49900)
+    const [c, n] = await Promise.allSettled([confirmar(a, d), noLlego(a, f.beto)])
+    expect([c, n].filter(x => x.status === 'fulfilled')).toHaveLength(1)
+    const perdio = (c.status === 'rejected' ? c : n) as PromiseRejectedResult
+    expect(['AVISO_CAMBIO', 'AVISO_RESUELTO', 'AVISO_CON_DEPOSITO']).toContain(perdio.reason.code)
+    const final = await leerIntento(a.id)
+    if (c.status === 'fulfilled') {
+      expect(final.estado).toBe('CONFIRMADO')
+      expect(await abonoDe(d)).toMatchObject({ destino: 'PLAN', intentoId: a.id })
+      expect(mockCorreo.sendPagoNoLlegoEmail).not.toHaveBeenCalled()
+    } else {
+      expect(final.estado).toBe('NO_LLEGO')
+      expect(await prisma.depositoRecibido.count({ where: { clave: d.clave } })).toBe(0)
+      expect(await prepagos()).toHaveLength(0)
+      expect(mockCorreo.sendPagoConfirmadoEmail).not.toHaveBeenCalled()
+    }
+  })
+})
+
+describe('«Devolver» (C6-2, r7 #7)', () => {
+  it('(r13 #3) sin la cuenta de Avoqado: 503 FALTA_BANCO_DE_AVOQADO antes de escribir; el aviso sigue AVISADO, sin abono nuevo, y uno ya registrado sigue SIN_APLICAR', async () => {
+    bancoDeAvoqadoConfigurado(undefined)
+    const a = await aviso()
+    const d = f.spei(49900)
+    await expect(devolver(a, d)).rejects.toMatchObject({ statusCode: 503, code: 'FALTA_BANCO_DE_AVOQADO' })
+    expect(await leerIntento(a.id)).toMatchObject({ estado: 'AVISADO', revision: a.revision })
+    expect(await prisma.depositoRecibido.count({ where: { clave: d.clave } })).toBe(0)
+
+    const { abono } = await registrarElAbonoDelAviso(a.id, f.ana, d)
+    await expect(devolver(a, d)).rejects.toMatchObject({ statusCode: 503, code: 'FALTA_BANCO_DE_AVOQADO' })
+    expect(await abonoDe(d)).toMatchObject({ destino: 'SIN_APLICAR', revision: abono.revision, devolucionTomadaPor: null })
+  })
+
+  it('reserva el depósito: EN_DEVOLUCION con quién y cuándo, DEVOLUCION tomada por quien devuelve con su caso y la bitácora; la dueña ve «Importe en revisión»; reenviarlo da yaEstaba; ya no se confirma ni se marca «No llegó», y otro aviso no lo usa', async () => {
+    const a = await aviso()
+    const d = f.spei(49900)
+    const r = await devolver(a, d)
+    expect(r).toMatchObject({
+      yaEstaba: false,
+      intento: { estado: 'EN_DEVOLUCION', revision: a.revision + 1, cerradoPorId: f.ana, cerradoEn: expect.any(Date) },
+      deposito: { destino: 'DEVOLUCION', intentoId: a.id, aplicadoCents: 0, devolucionTomadaPor: f.ana },
+    })
+    expect(await casosDe('SPEI_DEVOLUCION', f.venueA)).toEqual([expect.objectContaining({ resolvedAt: null })])
+    expect(await logs('PLAN_PAGO_MANUAL_EN_DEVOLUCION')).toEqual([expect.objectContaining({ entityId: a.id, staffId: f.ana })])
+    expect(await mensajeDe(a.id)).toBe('Importe en revisión')
+    expect(mockCorreo.sendTransferenciaDevueltaEmail).not.toHaveBeenCalled()
+    expect(mockCorreo.sendPagoConfirmadoEmail).not.toHaveBeenCalled()
+
+    expect(await devolver(a, d)).toMatchObject({ yaEstaba: true, deposito: { id: r.deposito.id } })
+    await expect(confirmar(a, d)).rejects.toMatchObject({ statusCode: 409, code: 'AVISO_RESUELTO' })
+    await expect(noLlego(r.intento)).rejects.toMatchObject({ statusCode: 409, code: 'AVISO_RESUELTO' })
+    const otro = await aviso()
+    await expect(confirmar(otro, d)).rejects.toMatchObject({ statusCode: 409, code: 'DEPOSITO_EN_DEVOLUCION' })
+    expect(await prepagos()).toHaveLength(0)
+  })
+
+  it('con la evidencia: una salida parcial no lo cierra; la que cubre todo pasa el aviso a DEVUELTO (conserva quién decidió), cierra el caso, la dueña ve «Te devolvimos…» y el correo sale una vez', async () => {
+    const a = await aviso()
+    const d = f.spei(49900)
+    const { deposito, intento } = await devolver(a, d)
+    await registrarSalida(deposito.id, f.ana, salidaDe(20000))
+    expect(await leerIntento(a.id)).toMatchObject({ estado: 'EN_DEVOLUCION', revision: a.revision + 1 })
+    expect(mockCorreo.sendTransferenciaDevueltaEmail).not.toHaveBeenCalled()
+
+    const s = salidaDe(29900)
+    await registrarSalida(deposito.id, f.beto, s)
+    expect(await leerIntento(a.id)).toMatchObject({
+      estado: 'DEVUELTO',
+      revision: a.revision + 2,
+      cerradoPorId: f.ana,
+      cerradoEn: intento.cerradoEn,
+    })
+    expect(await logs('PLAN_AVISO_DEVUELTO')).toEqual([expect.objectContaining({ entityId: a.id, staffId: f.beto })])
+    expect(await casosDe('SPEI_DEVOLUCION', f.venueA)).toEqual([expect.objectContaining({ resolvedAt: expect.any(Date) })])
+    expect(await mensajeDe(a.id)).toBe('Te devolvimos tu transferencia. Si tienes dudas, escríbenos')
+    expect(mockCorreo.sendTransferenciaDevueltaEmail).toHaveBeenCalledTimes(1)
+    expect(mockCorreo.sendTransferenciaDevueltaEmail).toHaveBeenCalledWith(
+      expect.any(String),
+      expect.objectContaining({ idempotencyKey: `devuelto-${a.id}` }),
+    )
+
+    expect((await registrarSalida(deposito.id, f.beto, s)).yaEstaba).toBe(true)
+    expect(mockCorreo.sendTransferenciaDevueltaEmail).toHaveBeenCalledTimes(1)
+    expect(await devolver(a, d)).toMatchObject({ yaEstaba: true })
+  })
+
+  it('con dos comprobantes de abonos distintos: el que no se marca pasa a un aviso SIN_INSTRUCCION nuevo en AVISADO', async () => {
+    const a = await aviso({ comprobantes: [49900, 30000] })
+    await devolver(a, f.spei(49900), { mismoAbono: [a.comprobantes[0]] })
+    const otro = await prisma.comprobanteDePago.findUniqueOrThrow({ where: { id: a.comprobantes[1] } })
+    expect(otro.intentoId).not.toBe(a.id)
+    expect(await leerIntento(otro.intentoId)).toMatchObject({ motivo: 'SIN_INSTRUCCION', estado: 'AVISADO', venueId: f.venueA })
+    expect((await prisma.comprobanteDePago.findUniqueOrThrow({ where: { id: a.comprobantes[0] } })).intentoId).toBe(a.id)
+    expect(await logs('PLAN_AVISO_SEPARADO')).toEqual([expect.objectContaining({ entityId: otro.intentoId })])
+  })
+})
+
+describe('acortar un PREPAGO pagado (C6-2: r11 #5, r12 #3, r12 #4; Fallo #3)', () => {
+  /** Un PREPAGO de `dias` exactos pagado con `montoCents` (un CAMBIO desde un contrato sin pago, para fijar los días). */
+  async function prepagoPagado(montoCents: number, dias: number, c: Partial<NonNullable<Cotizacion['cambio']>> = {}) {
+    const origen = await contrato()
+    const a = await aviso({ cotizacion: { ...cambio(origen, { dias, ...c }), importeCents: montoCents } })
+    const d = f.spei(montoCents)
+    await confirmar(a, d)
+    const p = await prisma.contratoLocal.findUniqueOrThrow({ where: { id: (await leerIntento(a.id)).contratoId! } })
+    return { p, deposito: await abonoDe(d) }
+  }
+  const sobrantes = (depositoId: string) =>
+    prisma.moneyAnomaly.findMany({
+      where: { stripeEventId: { startsWith: `sobrante:${depositoId}:` } },
+      orderBy: { stripeEventId: 'asc' }, // la llave lleva el instante ISO: ordena por fecha
+      take: 10,
+    })
+  const corregir = (p: { id: string; revision: number }, hasta: Date) =>
+    corregirFin(p.id, f.ana, { hasta, revision: p.revision, motivo: 'Se cobró de más' })
+  const depositoDe = (id: string) => prisma.depositoRecibido.findUniqueOrThrow({ where: { id } })
+
+  it('(r11 #5) mayo ($500, 31 días) acortado al día 15: baja 27,419 centavos y abre SPEI_SOBRANTE por $274.19; acortarlo otra vez abre OTRO caso por lo nuevo (Fallo #3); la salida de todo cierra los dos', async () => {
+    const { p, deposito } = await prepagoPagado(50000, 31)
+    expect(p.endsAt.getTime() - p.startsAt.getTime()).toBe(31 * DIA)
+    const p1 = await corregir(p, new Date(p.startsAt.getTime() + 14 * DIA))
+    expect(await depositoDe(deposito.id)).toMatchObject({ destino: 'PLAN', aplicadoCents: 22581, revision: deposito.revision + 1 })
+    expect((await sobrantes(deposito.id)).map(c => [c.category, c.amount?.toFixed(2), c.resolvedAt])).toEqual([
+      ['SPEI_SOBRANTE', '274.19', null],
+    ])
+    expect(await logs('DEPOSITO_SPEI_APLICADO_BAJO')).toEqual([expect.objectContaining({ staffId: f.ana })])
+
+    // 14 → 7 días: 22,581 × 7 / 14 = 11,290 (hacia abajo).
+    await corregir(p1, new Date(p.startsAt.getTime() + 7 * DIA))
+    expect((await depositoDe(deposito.id)).aplicadoCents).toBe(22581 - 11290)
+    expect((await sobrantes(deposito.id)).map(c => [c.amount?.toFixed(2), c.resolvedAt])).toEqual([
+      ['274.19', null],
+      ['112.90', null],
+    ])
+
+    await registrarSalida(deposito.id, f.ana, salidaDe(27419 + 11290))
+    expect((await sobrantes(deposito.id)).every(c => c.resolvedAt !== null)).toBe(true)
+    expect(await depositoDe(deposito.id)).toMatchObject({ destino: 'PLAN', aplicadoCents: 11291, devueltoCents: 38709 })
+  })
+
+  it('una cortesía se acorta como hoy (sin depósito); con el sobrante tomado para devolverlo, 409 PAGO_CON_SOBRANTE_EN_CURSO y ni el contrato ni el depósito cambian', async () => {
+    const cortesia = await contrato({ tipo: 'CORTESIA', endsAt: new Date(Date.now() + 40 * DIA) })
+    await corregir(cortesia, new Date(Date.now() + 10 * DIA))
+    expect(await logs('DEPOSITO_SPEI_APLICADO_BAJO')).toHaveLength(0)
+
+    const { p, deposito } = await prepagoPagado(50000, 31)
+    const p1 = await corregir(p, new Date(p.startsAt.getTime() + 14 * DIA))
+    await tomarDevolucion(deposito.id, f.beto, (await depositoDe(deposito.id)).revision)
+    const tomado = await depositoDe(deposito.id)
+    await expect(corregir(p1, new Date(p.startsAt.getTime() + 7 * DIA))).rejects.toMatchObject({
+      statusCode: 409,
+      code: 'PAGO_CON_SOBRANTE_EN_CURSO',
+    })
+    expect(await prisma.contratoLocal.findUniqueOrThrow({ where: { id: p.id } })).toMatchObject({
+      endsAt: p1.endsAt,
+      revision: p1.revision,
+    })
+    expect(await depositoDe(deposito.id)).toMatchObject({ aplicadoCents: 22581, revision: tomado.revision })
+    expect(await sobrantes(deposito.id)).toHaveLength(1)
+  })
+
+  it('(r12 #4) un PREPAGO nacido de un CAMBIO con crédito: 409 PREPAGO_CON_CREDITO y ni el contrato ni su depósito cambian', async () => {
+    const { p, deposito } = await prepagoPagado(49900, 42, { origenPagadoCents: 60000, creditoCents: 40000 })
+    await expect(corregir(p, new Date(p.startsAt.getTime() + 10 * DIA))).rejects.toMatchObject({
+      statusCode: 409,
+      code: 'PREPAGO_CON_CREDITO',
+      message: 'Este periodo se pagó en parte con el crédito de otro plan: no se puede acortar',
+    })
+    expect(await prisma.contratoLocal.findUniqueOrThrow({ where: { id: p.id } })).toMatchObject({ endsAt: p.endsAt, revision: p.revision })
+    expect(await depositoDe(deposito.id)).toMatchObject({ aplicadoCents: 49900, revision: deposito.revision })
+    expect(await sobrantes(deposito.id)).toHaveLength(0)
+  })
+
+  it('(r12 #3, secuencia completa) CAMBIO cotizado con 20 de 30 días de un prepago de $600 (crédito $400); «Corregir fin» quita 10 días ($200 pendientes, su caso); la dueña transfiere lo cotizado; Confirmar → 409 CAMBIO_FECHAS_CAMBIARON, nada aplicado y el abono SIN_APLICAR (a las 24 h, su caso)', async () => {
+    const { p, deposito } = await prepagoPagado(60000, 30)
+    const a = await aviso({ cotizacion: cambio(p, { dias: 20, origenPagadoCents: 60000, creditoCents: 40000 }) })
+    await corregir(p, new Date(p.endsAt.getTime() - 10 * DIA))
+    expect((await depositoDe(deposito.id)).aplicadoCents).toBe(40000)
+    expect((await sobrantes(deposito.id)).map(c => c.amount?.toFixed(2))).toEqual(['200.00'])
+
+    const d = f.spei(49900)
+    await expect(confirmar(a, d)).rejects.toMatchObject({ code: 'CAMBIO_FECHAS_CAMBIARON' })
+    expect(await leerIntento(a.id)).toMatchObject({ estado: 'AVISADO', revision: a.revision, contratoId: null })
+    const abono = await abonoDe(d)
+    expect(abono).toMatchObject({ destino: 'SIN_APLICAR', intentoId: null, registradoEnIntentoId: a.id })
+    await deHace25Horas(abono.id)
+    await abrirCasosDeAbonosSinAplicar()
+    expect(await casosDe('SPEI_SIN_APLICAR', f.venueA)).toEqual([
+      expect.objectContaining({ stripeEventId: expect.stringContaining(abono.id), resolvedAt: null }),
+    ])
   })
 })

@@ -37,8 +37,8 @@ import { Prisma } from '@prisma/client'
 import prisma from '@/utils/prismaClient'
 import { ofertaVigente } from '@/services/billing/planOffer'
 import { aprobarSpeiConDeposito, uploadSpeiProof } from '@/services/dashboard/terminalOrder/terminalOrder.service'
-import { devolverDeposito, type DepositoNormalizado } from '@/services/depositos/depositos.service'
-import { confirmarIntento } from '@/services/planesLibres/pagoManual/confirmar.service'
+import { devolverDeposito, registrarSalida, type DepositoNormalizado } from '@/services/depositos/depositos.service'
+import { confirmarIntento, devolverAviso } from '@/services/planesLibres/pagoManual/confirmar.service'
 import { avisarPago } from '@/services/planesLibres/pagoManual/intentos.service'
 import { definicionV2DePrueba } from '../../__helpers__/planOfferFixtures'
 import {
@@ -229,6 +229,41 @@ describe('un depósito, un solo destino (plan contra pedido de terminal, dos org
     await expect(aprobar(p, d)).rejects.toMatchObject({ statusCode: 409, code: 'DEPOSITO_EN_DEVOLUCION' })
     expect(await abonoDe(d)).toMatchObject({ destino: 'DEVOLUCION', intentoId: null, terminalOrderId: null })
     expect([await estadoDelAviso(a), await estadoDelPedido(p)]).toEqual(['AVISADO', 'PROOF_UPLOADED'])
+  })
+
+  it('(C6-2) «Devolver» desde el aviso: el depósito queda reservado y ni otro plan ni un pedido lo usan; con la evidencia, DEVUELTO y su caso cerrado, y sigue sin poderse usar', async () => {
+    const [a, p] = [await avisoDelPlan(), await pedidoConComprobante()]
+    const d = plan.spei(IMPORTE)
+    const { deposito } = await devolverAviso(a.intento.id, plan.ana, {
+      revision: a.intento.revision,
+      deposito: cuerpo(d),
+      mismoAbono: [a.comprobante],
+      motivo: 'Juntó el plan y la terminal',
+    })
+    expect(deposito).toMatchObject({ destino: 'DEVOLUCION', intentoId: a.intento.id, terminalOrderId: null })
+    const otro = await avisoDelPlan()
+    await expect(confirmar(otro, d)).rejects.toMatchObject({ statusCode: 409, code: 'DEPOSITO_EN_DEVOLUCION' })
+    await expect(aprobar(p, d)).rejects.toMatchObject({ statusCode: 409, code: 'DEPOSITO_EN_DEVOLUCION' })
+    expect([await estadoDelAviso(a), await estadoDelAviso(otro), await estadoDelPedido(p)]).toEqual([
+      'EN_DEVOLUCION',
+      'AVISADO',
+      'PROOF_UPLOADED',
+    ])
+
+    const salida = { bancoEmisor: BANCO_DE_AVOQADO, fechaOperacion: '2026-12-15', clave: plan.clave(), montoCents: IMPORTE }
+    await registrarSalida(deposito.id, plan.beto, { deposito: salida })
+    expect(await estadoDelAviso(a)).toBe('DEVUELTO')
+    expect(await prisma.moneyAnomaly.findFirstOrThrow({ where: { stripeEventId: `spei-devolucion:${deposito.id}` } })).toMatchObject({
+      resolvedAt: expect.any(Date),
+    })
+    await expect(aprobar(p, d)).rejects.toMatchObject({ statusCode: 409 })
+    expect(await abonoDe(d)).toMatchObject({
+      destino: 'DEVOLUCION',
+      intentoId: a.intento.id,
+      terminalOrderId: null,
+      devueltoCents: IMPORTE,
+    })
+    expect(await estadoDelPedido(p)).toBe('PROOF_UPLOADED')
   })
 
   it('con una subida tardía de cada lado: ni el pedido pagado vuelve a PROOF_UPLOADED, ni el aviso confirmado vuelve a AVISADO', async () => {

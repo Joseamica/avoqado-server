@@ -7,10 +7,16 @@ jest.mock('@/config/env', () => ({ env: entorno }))
 jest.mock('@/services/moneyCases/abrirCasos', () => ({ abrirCasos: jest.fn().mockResolvedValue(1) }))
 jest.mock('@/services/activityAudit.service', () => ({ writeLegacyActivityAuditTx: jest.fn().mockResolvedValue(undefined) }))
 jest.mock('@/services/privateStorage.service', () => ({ buildPrivateFilePath: jest.fn(), savePrivateFileAtPath: jest.fn() }))
+jest.mock('@/services/email.service', () => ({ __esModule: true, default: { sendTransferenciaDevueltaEmail: jest.fn() } }))
+jest.mock('@/services/access/planNotification.service', () => ({ resolvePlanNotificationTarget: jest.fn() }))
 
 import { Prisma } from '@prisma/client'
 import { prismaMock } from '@tests/__helpers__/setup'
+import { readFileSync } from 'fs'
+import { join } from 'path'
 import { abrirCasos } from '@/services/moneyCases/abrirCasos'
+import { resolvePlanNotificationTarget } from '@/services/access/planNotification.service'
+import emailService from '@/services/email.service'
 import { writeLegacyActivityAuditTx } from '@/services/activityAudit.service'
 import {
   bajarLoAplicado,
@@ -349,5 +355,125 @@ describe('revisión C2: el rastro del registro y la deuda que baja', () => {
       where: { id: 'caso_1', resolvedAt: null },
       data: { amount: expect.anything() },
     })
+  })
+})
+
+// ─── C6-2 · la devolución de un aviso termina en DEVUELTO (Fallo #5) ─────────────────────────────────────────────────────
+
+describe('registrarSalida · el aviso en devolución pasa a DEVUELTO (Fallo #5)', () => {
+  const sal = (montoCents: number) => ({
+    deposito: { ...valido, clave: 'SAL1', fechaOperacion: '2026-12-15', montoCents },
+  })
+  /** Un abono DEVOLUCION de `intentoId` por $50; la salida de `salidaCents` lo deja con lo devuelto que diga. */
+  function txDeDevolucion(o: { salidaCents: number; destino?: string; intentoId?: string | null; casCount?: number }) {
+    const deuda = {
+      id: 'dep_1',
+      venueId: 'v',
+      destino: o.destino ?? 'DEVOLUCION',
+      intentoId: o.intentoId === undefined ? 'int_1' : o.intentoId,
+      montoCents: 5000,
+      aplicadoCents: o.destino === 'PLAN' ? 4000 : 0,
+      devueltoCents: 0,
+      explicadoCents: 0,
+      devolucionTomadaPor: 's',
+      revision: 2,
+    }
+    const cubierto = Math.min(o.salidaCents, deuda.montoCents - deuda.aplicadoCents)
+    const tx = {
+      $queryRaw: jest.fn().mockResolvedValue([{ id: 'dep_1' }]),
+      depositoRecibido: {
+        findUniqueOrThrow: jest
+          .fn()
+          .mockResolvedValueOnce(deuda)
+          .mockResolvedValueOnce({ ...deuda, devueltoCents: cubierto, revision: 3 }),
+        findUnique: jest.fn().mockResolvedValue(null),
+        update: jest.fn(),
+      },
+      salidaBancaria: {
+        findUnique: jest.fn().mockResolvedValue(null),
+        create: jest.fn().mockResolvedValue({
+          id: 'sal_1',
+          bancoEmisor: '40012',
+          clave: 'SAL1',
+          fechaOperacion: new Date('2026-12-15T00:00:00.000Z'),
+          montoCents: o.salidaCents,
+          devueltoCents: cubierto,
+        }),
+      },
+      moneyAnomaly: { findMany: jest.fn().mockResolvedValue([]), updateMany: jest.fn().mockResolvedValue({ count: 0 }) },
+      intentoDePago: {
+        updateMany: jest.fn().mockResolvedValue({ count: o.casCount ?? 1 }),
+        findUnique: jest.fn().mockResolvedValue({ id: 'int_1', venueId: 'v', folio: 'AVQ-7K2M9Q' }),
+      },
+    }
+    prismaMock.$transaction.mockImplementationOnce((cb: any) => cb(tx))
+    return tx
+  }
+
+  beforeEach(() => {
+    jest.clearAllMocks()
+    entorno.SPEI_BANCO_DE_AVOQADO = '40012'
+    ;(resolvePlanNotificationTarget as jest.Mock).mockResolvedValue({ email: 'duena@example.com', venueName: 'Tienda Centro' })
+    ;(emailService.sendTransferenciaDevueltaEmail as jest.Mock).mockResolvedValue(true)
+    prismaMock.venue.findUnique.mockResolvedValue({ slug: 'tienda-centro' })
+  })
+  afterEach(() => {
+    delete entorno.SPEI_BANCO_DE_AVOQADO
+  })
+
+  it('la salida cubre todo lo pendiente: CAS de EN_DEVOLUCION a DEVUELTO en la misma transacción, su bitácora y, después del commit, «Te devolvimos…»', async () => {
+    const tx = txDeDevolucion({ salidaCents: 5000 })
+    await registrarSalida('dep_1', 's', sal(5000))
+    expect(tx.intentoDePago.updateMany).toHaveBeenCalledWith({
+      where: { id: 'int_1', estado: 'EN_DEVOLUCION' },
+      data: { estado: 'DEVUELTO', revision: { increment: 1 } },
+    })
+    expect(writeLegacyActivityAuditTx).toHaveBeenCalledWith(
+      tx,
+      expect.objectContaining({ action: 'PLAN_AVISO_DEVUELTO', entity: 'IntentoDePago', entityId: 'int_1', venueId: 'v', staffId: 's' }),
+    )
+    expect(resolvePlanNotificationTarget).toHaveBeenCalledWith('v')
+    expect(emailService.sendTransferenciaDevueltaEmail).toHaveBeenCalledWith('duena@example.com', {
+      venueName: 'Tienda Centro',
+      billingUrl: expect.stringContaining('/venues/tienda-centro/settings/billing/subscriptions'),
+      idempotencyKey: 'devuelto-int_1',
+    })
+    expect((emailService.sendTransferenciaDevueltaEmail as jest.Mock).mock.invocationCallOrder[0]).toBeGreaterThan(
+      tx.intentoDePago.updateMany.mock.invocationCallOrder[0],
+    )
+  })
+
+  it('una salida que no cubre todo, el sobrante de un PLAN o una devolución sin aviso: no toca el intento ni manda correo', async () => {
+    for (const o of [{ salidaCents: 1000 }, { salidaCents: 1000, destino: 'PLAN' }, { salidaCents: 5000, intentoId: null }]) {
+      const tx = txDeDevolucion(o)
+      await registrarSalida('dep_1', 's', sal(o.salidaCents))
+      expect(tx.intentoDePago.updateMany).not.toHaveBeenCalled()
+    }
+    expect(emailService.sendTransferenciaDevueltaEmail).not.toHaveBeenCalled()
+  })
+
+  it('el intento ya no estaba EN_DEVOLUCION (otra salida lo cerró): sin bitácora del aviso ni correo', async () => {
+    txDeDevolucion({ salidaCents: 5000, casCount: 0 })
+    await registrarSalida('dep_1', 's', sal(5000))
+    expect(writeLegacyActivityAuditTx).not.toHaveBeenCalledWith(
+      expect.anything(),
+      expect.objectContaining({ action: 'PLAN_AVISO_DEVUELTO' }),
+    )
+    expect(emailService.sendTransferenciaDevueltaEmail).not.toHaveBeenCalled()
+  })
+
+  it('si el correo falla (false o truena), la salida ya quedó: responde igual', async () => {
+    ;(emailService.sendTransferenciaDevueltaEmail as jest.Mock).mockResolvedValueOnce(false)
+    txDeDevolucion({ salidaCents: 5000 })
+    await expect(registrarSalida('dep_1', 's', sal(5000))).resolves.toMatchObject({ yaEstaba: false })
+    ;(emailService.sendTransferenciaDevueltaEmail as jest.Mock).mockRejectedValueOnce(new Error('resend caído'))
+    txDeDevolucion({ salidaCents: 5000 })
+    await expect(registrarSalida('dep_1', 's', sal(5000))).resolves.toMatchObject({ yaEstaba: false })
+  })
+
+  it('Fallo #5: depositos.service.ts no importa servicios de planes', () => {
+    const fuente = readFileSync(join(__dirname, '../../../../src/services/depositos/depositos.service.ts'), 'utf8')
+    const importa = [...fuente.matchAll(/from '([^']+)'/g)].map(m => m[1])
+    expect(importa.filter(r => /planesLibres|billing\/planOffer|cortesia|contratoLocal/.test(r))).toEqual([])
   })
 })

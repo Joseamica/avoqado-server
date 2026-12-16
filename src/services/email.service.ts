@@ -4171,6 +4171,54 @@ Aviso de privacidad: https://avoqado.io/privacy`
     return this.sendEmail({ to: email, subject, html, text, idempotencyKey: data.idempotencyKey })
   }
 
+  /** Planes libres C6-2: el SUPERADMIN marcó «No llegó» el aviso de transferencia de la dueña. */
+  async sendPagoNoLlegoEmail(email: string, data: { venueName: string; billingUrl: string; idempotencyKey: string }): Promise<boolean> {
+    return this.enviarAvisoDeTransferencia(
+      email,
+      data,
+      'No encontramos tu depósito',
+      'No encontramos tu depósito. Si ya transferiste, escríbenos',
+    )
+  }
+
+  /** Planes libres C6-2: las salidas del banco de Avoqado cubrieron toda la transferencia que se devolvía (sólo con evidencia). */
+  async sendTransferenciaDevueltaEmail(
+    email: string,
+    data: { venueName: string; billingUrl: string; idempotencyKey: string },
+  ): Promise<boolean> {
+    return this.enviarAvisoDeTransferencia(
+      email,
+      data,
+      'Te devolvimos tu transferencia',
+      'Te devolvimos tu transferencia. Si tienes dudas, escríbenos',
+    )
+  }
+
+  /** Una línea a la dueña sobre su transferencia, con «Ver mi plan» (la plantilla de `sendPagoConfirmadoEmail`). */
+  private async enviarAvisoDeTransferencia(
+    email: string,
+    data: { venueName: string; billingUrl: string; idempotencyKey: string },
+    subject: string,
+    linea: string,
+  ): Promise<boolean> {
+    const html = this.buildPlanEmailHtml({
+      locale: 'es',
+      title: subject,
+      venueName: data.venueName,
+      bodyHtml: `<p style="font-size: 16px; margin: 0 0 16px 0; color: #000;">${escapeHtml(linea)}</p>`,
+      ctaLabel: 'Ver mi plan',
+      ctaUrl: data.billingUrl,
+    })
+    const text = `${linea}
+
+Ver mi plan: ${data.billingUrl}
+
+---
+Servicios Tecnologicos Avo S.A. de C.V.
+Aviso de privacidad: https://avoqado.io/privacy`
+    return this.sendEmail({ to: email, subject, html, text, idempotencyKey: data.idempotencyKey })
+  }
+
   /**
    * Exportes en segundo plano: aviso de que el archivo quedó listo o de que no se pudo armar.
    * Plantilla canónica de `sendShopifyPorRevisarEmail`. EXENTO de baja: es un recibo de algo que la persona pidió con

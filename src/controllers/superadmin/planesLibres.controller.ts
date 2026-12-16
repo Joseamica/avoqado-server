@@ -1,6 +1,6 @@
 /**
  * Planes libres, B6 (E9): las correcciones a mano del SUPERADMIN sobre los contratos locales, en /api/v1/superadmin/planes-libres.
- * C5: «Avisos de pago» (lista, detalle, elegir, ligar y buscar), en el mismo router. C6-1: «Confirmar».
+ * C5: «Avisos de pago» (lista, detalle, elegir, ligar y buscar), en el mismo router. C6: «Confirmar», «No llegó» y «Devolver».
  * Hereda el token y el rol SUPERADMIN del router padre (`superadmin.routes.ts`).
  *
  * Delgado: `zod` revisa sólo la forma (estricta, en español) y responde 400 `PLANES_LIBRES_INVALIDO` antes de llamar al servicio; las
@@ -18,7 +18,13 @@ import {
   ligarAviso,
   listarAvisos,
 } from '@/services/planesLibres/pagoManual/avisosDePago.service'
-import { confirmarIntento, type Confirmacion } from '@/services/planesLibres/pagoManual/confirmar.service'
+import {
+  confirmarIntento,
+  devolverAviso,
+  marcarNoLlego,
+  type Confirmacion,
+  type Devolucion,
+} from '@/services/planesLibres/pagoManual/confirmar.service'
 import { asyncHandler } from '@/utils/asyncHandler'
 
 const errorMap: z.ZodErrorMap = () => ({ message: 'Falta este dato o no tiene el formato esperado.' })
@@ -95,6 +101,19 @@ const cuerpoDeConfirmar = z
         .object({ cotizadoCents: centavos, recibidoCents: centavos, motivo: z.string({ errorMap }) }, { errorMap })
         .strict(NO_ADMITIDO)
         .optional(),
+    },
+    { errorMap },
+  )
+  .strict(NO_ADMITIDO)
+const cuerpoDeNoLlego = z.object({ revision }, { errorMap }).strict(NO_ADMITIDO)
+/** Como confirmar, sin diferencia aceptada (se devuelve lo que llegó) y con el motivo de la devolución. */
+const cuerpoDeDevolver = z
+  .object(
+    {
+      revision,
+      deposito: z.record(z.unknown(), { errorMap }),
+      mismoAbono: z.array(id, { errorMap }).max(50, 'Marca a lo más 50 comprobantes.'),
+      motivo: z.string({ errorMap }).min(1, 'Escribe por qué se devuelve.'),
     },
     { errorMap },
   )
@@ -180,6 +199,20 @@ export const confirmarAviso = asyncHandler(async (req, res) => {
   const intentoId = parse(id, req.params.intentoId)
   const cuerpo = parse(cuerpoDeConfirmar, req.body)
   res.json({ success: true, data: await confirmarIntento(intentoId, req.authContext!.userId, cuerpo as Confirmacion) })
+})
+
+/** `POST /avisos-de-pago/:intentoId/no-llego` — C6-2: el abono no aparece en el banco (§4); 409 si el negocio tiene uno sin aplicar. */
+export const noLlegoAviso = asyncHandler(async (req, res) => {
+  const intentoId = parse(id, req.params.intentoId)
+  const cuerpo = parse(cuerpoDeNoLlego, req.body)
+  res.json({ success: true, data: await marcarNoLlego(intentoId, req.authContext!.userId, cuerpo) })
+})
+
+/** `POST /avisos-de-pago/:intentoId/devolver` — C6-2: registra el abono y lo reserva para devolverlo (§5, r7 #7). */
+export const devolverAvisoDePago = asyncHandler(async (req, res) => {
+  const intentoId = parse(id, req.params.intentoId)
+  const cuerpo = parse(cuerpoDeDevolver, req.body)
+  res.json({ success: true, data: await devolverAviso(intentoId, req.authContext!.userId, cuerpo as Devolucion) })
 })
 
 /** `GET /pedidos-de-terminal?montoCents&fecha` — pedidos SPEI de toda la plataforma por monto, del más cercano a la fecha (R33). */

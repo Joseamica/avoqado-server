@@ -1,5 +1,5 @@
 /*
-  Planes libres C5 y C6-1: la capa HTTP de «Avisos de pago» (y «Confirmar») en /api/v1/superadmin/planes-libres.
+  Planes libres C5 y C6: la capa HTTP de «Avisos de pago» («Confirmar», «No llegó» y «Devolver») en /api/v1/superadmin/planes-libres.
 
   Arranca el Express real (token → SUPERADMIN del router padre → controlador) con el servicio simulado (sus reglas tienen su suite
   unit y su prueba contra Postgres): aquí se mide que las rutas estén montadas y guardadas, que `buscar` no se tome por un id, que los
@@ -25,6 +25,8 @@ const mockLigar = jest.fn()
 const mockBuscar = jest.fn()
 const mockPedidos = jest.fn()
 const mockConfirmar = jest.fn()
+const mockNoLlego = jest.fn()
+const mockDevolver = jest.fn()
 jest.mock('../../../src/services/planesLibres/pagoManual/avisosDePago.service', () => ({
   ESTADOS_DEL_INTENTO: ['INSTRUIDO', 'AVISADO', 'CONFIRMADO', 'NO_LLEGO', 'EN_DEVOLUCION', 'DEVUELTO', 'LIGADO'],
   listarAvisos: (...a: unknown[]) => mockListar(...a),
@@ -37,6 +39,8 @@ jest.mock('../../../src/services/planesLibres/pagoManual/avisosDePago.service', 
 
 jest.mock('../../../src/services/planesLibres/pagoManual/confirmar.service', () => ({
   confirmarIntento: (...a: unknown[]) => mockConfirmar(...a),
+  marcarNoLlego: (...a: unknown[]) => mockNoLlego(...a),
+  devolverAviso: (...a: unknown[]) => mockDevolver(...a),
 }))
 
 import jwt from 'jsonwebtoken'
@@ -68,6 +72,8 @@ const CONFIRMAR = {
   deposito: { bancoEmisor: '40012', fechaOperacion: '2026-12-14', clave: 'ABC123', montoCents: 49900 },
   mismoAbono: ['ccomprobante0000000000001'],
 }
+const NO_LLEGO = { revision: 1 }
+const DEVOLVER = { ...CONFIRMAR, motivo: 'Paga su plan con tarjeta' }
 const rutas = [
   { nombre: 'lista', metodo: 'get' as const, url: `${BASE}/avisos-de-pago` },
   { nombre: 'buscar folio', metodo: 'get' as const, url: `${BASE}/avisos-de-pago/buscar?venueId=${VENUE}&folio=AVQ-1` },
@@ -76,8 +82,10 @@ const rutas = [
   { nombre: 'ligar', metodo: 'post' as const, url: `${BASE}/avisos-de-pago/${AVISO}/ligar`, cuerpo: LIGAR },
   { nombre: 'confirmar', metodo: 'post' as const, url: `${BASE}/avisos-de-pago/${AVISO}/confirmar`, cuerpo: CONFIRMAR },
   { nombre: 'pedidos de terminal', metodo: 'get' as const, url: `${BASE}/pedidos-de-terminal?montoCents=348000&fecha=2026-03-15` },
+  { nombre: 'no llegó', metodo: 'post' as const, url: `${BASE}/avisos-de-pago/${AVISO}/no-llego`, cuerpo: NO_LLEGO },
+  { nombre: 'devolver', metodo: 'post' as const, url: `${BASE}/avisos-de-pago/${AVISO}/devolver`, cuerpo: DEVOLVER },
 ]
-const servicios = () => [mockListar, mockDetalle, mockElegir, mockLigar, mockBuscar, mockPedidos, mockConfirmar]
+const servicios = () => [mockListar, mockDetalle, mockElegir, mockLigar, mockBuscar, mockPedidos, mockConfirmar, mockNoLlego, mockDevolver]
 
 beforeEach(() => {
   jest.clearAllMocks()
@@ -89,7 +97,7 @@ describe('«Avisos de pago» — montaje y guardia', () => {
     expect((await api()[r.metodo](r.url).send(r.cuerpo)).status).toBe(401)
   })
 
-  it.each(['OWNER', 'ADMIN', 'MANAGER'])('🔴 403 para %s en las siete rutas: son del founder', async role => {
+  it.each(['OWNER', 'ADMIN', 'MANAGER'])('🔴 403 para %s en las nueve rutas: son del founder', async role => {
     for (const r of rutas) expect((await api()[r.metodo](r.url).set(como(role)).send(r.cuerpo)).status).toBe(403)
     for (const m of servicios()) expect(m).not.toHaveBeenCalled()
   })
@@ -140,6 +148,21 @@ describe('con SUPERADMIN', () => {
     expect(res.body).toMatchObject({ code: 'PLAN_CLASICO_CON_TARJETA', message: texto })
   })
 
+  it('«No llegó» y «Devolver» llegan con su id, el actor del token y el cuerpo tal cual', async () => {
+    expect((await api().post(rutas[7].url).set(como()).send(NO_LLEGO)).status).toBe(200)
+    expect(mockNoLlego).toHaveBeenCalledWith(AVISO, 'user_test', NO_LLEGO)
+    expect((await api().post(rutas[8].url).set(como()).send(DEVOLVER)).status).toBe(200)
+    expect(mockDevolver).toHaveBeenCalledWith(AVISO, 'user_test', DEVOLVER)
+  })
+
+  it('el 409 de «No llegó» con un abono sin aplicar sale con su código y el texto que lo nombra', async () => {
+    const texto = 'Ya registraste un depósito de este negocio sin aplicar (14-dic, $499.00, clave ABC123): confírmalo o devuélvelo'
+    mockNoLlego.mockRejectedValueOnce(new ConflictError(texto, 'AVISO_CON_DEPOSITO'))
+    const res = await api().post(rutas[7].url).set(como()).send(NO_LLEGO)
+    expect(res.status).toBe(409)
+    expect(res.body).toMatchObject({ code: 'AVISO_CON_DEPOSITO', message: texto })
+  })
+
   it('el 409 del servicio sale con su código y su texto', async () => {
     mockLigar.mockRejectedValueOnce(new ConflictError('Llegó un comprobante nuevo: revísalo', 'AVISO_CAMBIO'))
     const res = await api().post(rutas[4].url).set(como()).send(LIGAR)
@@ -176,6 +199,19 @@ describe('entradas inválidas: 400 PLANES_LIBRES_INVALIDO antes del servicio', (
       'post',
       rutas[5].url,
       { ...CONFIRMAR, aceptarDiferencia: { cotizadoCents: 49900, recibidoCents: 50000, motivo: 'x', ok: true } },
+    ],
+    ['no llegó sin revisión', 'post', rutas[7].url, {}],
+    ['no llegó con un campo de más', 'post', rutas[7].url, { ...NO_LLEGO, staffId: 'otro' }],
+    ['devolver sin motivo', 'post', rutas[8].url, CONFIRMAR],
+    ['devolver con el motivo vacío', 'post', rutas[8].url, { ...DEVOLVER, motivo: '' }],
+    ['devolver sin depósito', 'post', rutas[8].url, { revision: 1, mismoAbono: CONFIRMAR.mismoAbono, motivo: 'x' }],
+    ['devolver sin «mismo abono»', 'post', rutas[8].url, { revision: 1, deposito: CONFIRMAR.deposito, motivo: 'x' }],
+    ['devolver con 51 comprobantes', 'post', rutas[8].url, { ...DEVOLVER, mismoAbono: Array(51).fill(AVISO) }],
+    [
+      'devolver con una diferencia aceptada (no aplica)',
+      'post',
+      rutas[8].url,
+      { ...DEVOLVER, aceptarDiferencia: { cotizadoCents: 1, recibidoCents: 2, motivo: 'x' } },
     ],
     ['pedidos con monto 0', 'get', `${BASE}/pedidos-de-terminal?montoCents=0&fecha=2026-03-15`, undefined],
     ['pedidos con fecha mal escrita', 'get', `${BASE}/pedidos-de-terminal?montoCents=100&fecha=15-03-2026`, undefined],

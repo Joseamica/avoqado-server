@@ -11,7 +11,10 @@ jest.mock('stripe')
 jest.mock('@/services/privateStorage.service', () => ({ PRIVATE_PREFIX: 'private', signPrivateFileUrl: jest.fn() }))
 jest.mock('@/services/superadmin/platformSettings.service', () => ({ getDestinatariosDelAlta: jest.fn() }))
 jest.mock('@/services/planesLibres/sinPlanQueStripeCobre', () => ({ stripeCobraUnPlan: jest.fn() }))
-jest.mock('@/services/email.service', () => ({ __esModule: true, default: { sendPagoConfirmadoEmail: jest.fn() } }))
+jest.mock('@/services/email.service', () => ({
+  __esModule: true,
+  default: { sendPagoConfirmadoEmail: jest.fn(), sendPagoNoLlegoEmail: jest.fn() },
+}))
 jest.mock('@/services/activityAudit.service', () => ({ writeLegacyActivityAuditTx: jest.fn().mockResolvedValue(undefined) }))
 jest.mock('@/services/access/planNotification.service', () => ({ resolvePlanNotificationTarget: jest.fn() }))
 jest.mock('@/services/planesLibres/cortesia.service', () => ({ cambiarElPlan: jest.fn() }))
@@ -20,6 +23,7 @@ jest.mock('@/services/planesLibres/contratoLocal.service', () => ({ crearContrat
 jest.mock('@/services/depositos/depositos.service', () => ({
   ...jest.requireActual('@/services/depositos/depositos.service'),
   registroEstrenado: jest.fn(),
+  bancoDeAvoqado: jest.fn(),
   registrarAbono: jest.fn(),
   porQueNoSePuede: jest.fn(),
   darDestino: jest.fn(),
@@ -37,13 +41,15 @@ jest.mock('@/services/planesLibres/pagoManual/avisosDePago.service', () => ({
 import { ConflictError } from '@/errors/AppError'
 import { resolvePlanNotificationTarget } from '@/services/access/planNotification.service'
 import { writeLegacyActivityAuditTx } from '@/services/activityAudit.service'
-import { darDestino, porQueNoSePuede, registrarAbono, registroEstrenado } from '@/services/depositos/depositos.service'
+import { bancoDeAvoqado, darDestino, porQueNoSePuede, registrarAbono, registroEstrenado } from '@/services/depositos/depositos.service'
 import emailService from '@/services/email.service'
 import { crearContratoLocal, terminarContratoLocal } from '@/services/planesLibres/contratoLocal.service'
 import { cambiarElPlan } from '@/services/planesLibres/cortesia.service'
 import { intentosDelAviso } from '@/services/planesLibres/pagoManual/avisosDePago.service'
 import {
   confirmarIntento,
+  devolverAviso,
+  marcarNoLlego,
   MENSAJE_CONFIRMAR_CON_SUELTA,
   MENSAJE_CONFIRMAR_CON_TARJETA,
   type Confirmacion,
@@ -129,7 +135,9 @@ function cambiarElPlanFalso() {
 }
 
 const modelo = () =>
-  Object.fromEntries(['findUnique', 'findUniqueOrThrow', 'findMany', 'count', 'create', 'update', 'updateMany'].map(m => [m, jest.fn()]))
+  Object.fromEntries(
+    ['findUnique', 'findUniqueOrThrow', 'findFirst', 'findMany', 'count', 'create', 'update', 'updateMany'].map(m => [m, jest.fn()]),
+  )
 
 beforeEach(() => {
   // Los modelos de planes libres no vienen en el prismaMock común.
@@ -169,6 +177,9 @@ beforeEach(() => {
     ownerName: 'Dueña',
   })
   ;(emailService.sendPagoConfirmadoEmail as jest.Mock).mockResolvedValue(true)
+  ;(emailService.sendPagoNoLlegoEmail as jest.Mock).mockResolvedValue(true)
+  ;(bancoDeAvoqado as jest.Mock).mockReturnValue('40012')
+  prismaMock.depositoRecibido.findFirst.mockResolvedValue(null)
 })
 
 describe('confirmarIntento · antes de escribir', () => {
@@ -709,5 +720,221 @@ describe('confirmarIntento · el correo de la dueña, después del commit', () =
     await confirmarIntento(INTENTO, STAFF, confirmacion())
     expect(resolvePlanNotificationTarget).toHaveBeenCalledWith(VENUE)
     expect(resolvePlanNotificationTarget).not.toHaveBeenCalledWith(OTRO)
+  })
+})
+
+// ─── C6-2 · «No llegó» ────────────────────────────────────────────────────────────────────────────────────────────────────
+
+describe('marcarNoLlego', () => {
+  it('sin estreno: 409 REGISTRO_SIN_ESTRENO (fallo #7), sin transacción', async () => {
+    ;(registroEstrenado as jest.Mock).mockResolvedValue(null)
+    await expect(marcarNoLlego(INTENTO, STAFF, { revision: 2 })).rejects.toMatchObject({ statusCode: 409, code: 'REGISTRO_SIN_ESTRENO' })
+    expect(prismaMock.$transaction).not.toHaveBeenCalled()
+  })
+
+  it('AVISADO sin abonos por aplicar: toma la fila, CAS a NO_LLEGO con quién y cuándo, la bitácora y, después del commit, el correo', async () => {
+    const r = await marcarNoLlego(INTENTO, STAFF, { revision: 2 })
+    expect(r).toMatchObject({ yaEstaba: false, intento: { id: INTENTO } })
+    const [sql] = prismaMock.$queryRaw.mock.calls[0]
+    expect(sql.join('?')).toMatch(/FROM "IntentoDePago" WHERE "id" = \? FOR UPDATE/)
+    expect(prismaMock.depositoRecibido.findFirst).toHaveBeenCalledWith(
+      expect.objectContaining({ where: { venueId: VENUE, destino: 'SIN_APLICAR' } }),
+    )
+    expect(prismaMock.intentoDePago.updateMany).toHaveBeenCalledWith({
+      where: { id: INTENTO, revision: 2, estado: 'AVISADO' },
+      data: { estado: 'NO_LLEGO', revision: { increment: 1 }, cerradoPorId: STAFF, cerradoEn: expect.any(Date) },
+    })
+    expect(writeLegacyActivityAuditTx).toHaveBeenCalledWith(
+      prismaMock,
+      expect.objectContaining({
+        action: 'PLAN_AVISO_NO_LLEGO',
+        entity: 'IntentoDePago',
+        entityId: INTENTO,
+        staffId: STAFF,
+        venueId: VENUE,
+      }),
+    )
+    expect(emailService.sendPagoNoLlegoEmail).toHaveBeenCalledWith('duena@example.com', {
+      venueName: 'Tienda Centro',
+      billingUrl: expect.stringContaining('/venues/tienda-centro/settings/billing/subscriptions'),
+      idempotencyKey: `no-llego-${INTENTO}`,
+    })
+    expect((emailService.sendPagoNoLlegoEmail as jest.Mock).mock.invocationCallOrder[0]).toBeGreaterThan(
+      prismaMock.$transaction.mock.invocationCallOrder[0],
+    )
+  })
+
+  it('(ruling C) con un abono SIN_APLICAR en el negocio: 409 AVISO_CON_DEPOSITO que lo nombra (fecha, monto, clave), sin CAS ni correo', async () => {
+    prismaMock.depositoRecibido.findFirst.mockResolvedValue(abono({ venueId: VENUE, registradoEnIntentoId: 'cotroaviso000000000000001' }))
+    await expect(marcarNoLlego(INTENTO, STAFF, { revision: 2 })).rejects.toMatchObject({
+      statusCode: 409,
+      code: 'AVISO_CON_DEPOSITO',
+      message: 'Ya registraste un depósito de este negocio sin aplicar (14-dic, $499.00, clave ABC123): confírmalo o devuélvelo',
+      details: { depositoId: ABONO },
+    })
+    expect(prismaMock.intentoDePago.updateMany).not.toHaveBeenCalled()
+    expect(writeLegacyActivityAuditTx).not.toHaveBeenCalled()
+    expect(emailService.sendPagoNoLlegoEmail).not.toHaveBeenCalled()
+  })
+
+  it('reenviado sobre un NO_LLEGO (respuesta perdida, otra revisión): yaEstaba, sin CAS ni correo', async () => {
+    prismaMock.intentoDePago.findUnique.mockResolvedValue(intento({ estado: 'NO_LLEGO', revision: 3 }))
+    await expect(marcarNoLlego(INTENTO, STAFF, { revision: 2 })).resolves.toMatchObject({ yaEstaba: true })
+    expect(prismaMock.intentoDePago.updateMany).not.toHaveBeenCalled()
+    expect(emailService.sendPagoNoLlegoEmail).not.toHaveBeenCalled()
+  })
+
+  it('resuelto de otra forma: 409 AVISO_RESUELTO; otra revisión o CAS perdido: 409 AVISO_CAMBIO; no existe: 404', async () => {
+    for (const estado of ['CONFIRMADO', 'LIGADO', 'EN_DEVOLUCION', 'DEVUELTO', 'INSTRUIDO']) {
+      prismaMock.intentoDePago.findUnique.mockResolvedValue(intento({ estado }))
+      await expect(marcarNoLlego(INTENTO, STAFF, { revision: 2 })).rejects.toMatchObject({ statusCode: 409, code: 'AVISO_RESUELTO' })
+    }
+    prismaMock.intentoDePago.findUnique.mockResolvedValue(intento())
+    await expect(marcarNoLlego(INTENTO, STAFF, { revision: 1 })).rejects.toMatchObject({ statusCode: 409, code: 'AVISO_CAMBIO' })
+    expect(prismaMock.intentoDePago.updateMany).not.toHaveBeenCalled()
+    prismaMock.intentoDePago.updateMany.mockResolvedValue({ count: 0 })
+    await expect(marcarNoLlego(INTENTO, STAFF, { revision: 2 })).rejects.toMatchObject({ statusCode: 409, code: 'AVISO_CAMBIO' })
+    prismaMock.intentoDePago.findUnique.mockResolvedValue(null)
+    await expect(marcarNoLlego(INTENTO, STAFF, { revision: 2 })).rejects.toMatchObject({ statusCode: 404, code: 'AVISO_NO_ENCONTRADO' })
+    expect(emailService.sendPagoNoLlegoEmail).not.toHaveBeenCalled()
+  })
+
+  it('si el correo falla (false o truena), el aviso ya quedó NO_LLEGO: responde igual', async () => {
+    ;(emailService.sendPagoNoLlegoEmail as jest.Mock).mockResolvedValueOnce(false)
+    await expect(marcarNoLlego(INTENTO, STAFF, { revision: 2 })).resolves.toMatchObject({ yaEstaba: false })
+    ;(emailService.sendPagoNoLlegoEmail as jest.Mock).mockRejectedValueOnce(new Error('resend caído'))
+    await expect(marcarNoLlego(INTENTO, STAFF, { revision: 2 })).resolves.toMatchObject({ yaEstaba: false })
+  })
+})
+
+// ─── C6-2 · «Devolver» ────────────────────────────────────────────────────────────────────────────────────────────────────
+
+describe('devolverAviso', () => {
+  const devolucion = (o: Partial<Parameters<typeof devolverAviso>[2]> = {}) => ({
+    revision: 2,
+    deposito: { bancoEmisor: '40012', fechaOperacion: '2026-12-14', clave: 'ABC123', montoCents: 49900 },
+    mismoAbono: [COMPROBANTE],
+    motivo: 'Paga su plan con tarjeta',
+    ...o,
+  })
+  beforeEach(() => {
+    ;(darDestino as jest.Mock).mockResolvedValue(abono({ destino: 'DEVOLUCION', intentoId: INTENTO, aplicadoCents: 0 }))
+  })
+
+  it('antes de escribir: sin estreno 409; sin marcar 400; más de 50 400; sin motivo 400 MOTIVO_REQUERIDO; sin el banco de Avoqado 503 — nada registrado', async () => {
+    ;(registroEstrenado as jest.Mock).mockResolvedValueOnce(null)
+    await expect(devolverAviso(INTENTO, STAFF, devolucion())).rejects.toMatchObject({ statusCode: 409, code: 'REGISTRO_SIN_ESTRENO' })
+    await expect(devolverAviso(INTENTO, STAFF, devolucion({ mismoAbono: [] }))).rejects.toMatchObject({
+      statusCode: 400,
+      code: 'FALTA_MARCAR_EL_ABONO',
+    })
+    const muchos = Array.from({ length: 51 }, (_, i) => `ccomprobante${String(i).padStart(13, '0')}`)
+    await expect(devolverAviso(INTENTO, STAFF, devolucion({ mismoAbono: muchos }))).rejects.toMatchObject({
+      statusCode: 400,
+      code: 'DEMASIADOS_COMPROBANTES',
+    })
+    await expect(devolverAviso(INTENTO, STAFF, devolucion({ motivo: '  ' }))).rejects.toMatchObject({
+      statusCode: 400,
+      code: 'MOTIVO_REQUERIDO',
+    })
+    ;(bancoDeAvoqado as jest.Mock).mockReturnValue(null)
+    await expect(devolverAviso(INTENTO, STAFF, devolucion())).rejects.toMatchObject({
+      statusCode: 503,
+      code: 'FALTA_BANCO_DE_AVOQADO',
+      message: 'Falta configurar la cuenta de Avoqado de donde salen las devoluciones: no transfieras todavía',
+    })
+    expect(registrarAbono).not.toHaveBeenCalled()
+    expect(prismaMock.intentoDePago.updateMany).not.toHaveBeenCalled()
+  })
+
+  it('AVISADO: registra el abono en ESE aviso, CAS a EN_DEVOLUCION, darDestino DEVOLUCION con la revisión registrada, bitácora; sin plan ni correo', async () => {
+    const r = await devolverAviso(INTENTO, STAFF, devolucion())
+    expect(registrarAbono).toHaveBeenCalledWith(prismaMock, expect.objectContaining({ clave: 'ABC123', montoCents: 49900 }), {
+      venueId: VENUE,
+      staffId: STAFF,
+      registradoEnIntentoId: INTENTO,
+    })
+    expect(prismaMock.intentoDePago.updateMany).toHaveBeenCalledWith({
+      where: { id: INTENTO, revision: 2, estado: 'AVISADO' },
+      data: { estado: 'EN_DEVOLUCION', revision: { increment: 1 }, cerradoPorId: STAFF, cerradoEn: expect.any(Date) },
+    })
+    expect(darDestino).toHaveBeenCalledWith(
+      prismaMock,
+      ABONO,
+      1,
+      { venueId: VENUE, staffId: STAFF },
+      { destino: 'DEVOLUCION', motivo: 'Paga su plan con tarjeta', intentoId: INTENTO },
+    )
+    expect(writeLegacyActivityAuditTx).toHaveBeenCalledWith(
+      prismaMock,
+      expect.objectContaining({ action: 'PLAN_PAGO_MANUAL_EN_DEVOLUCION', entity: 'IntentoDePago', entityId: INTENTO, staffId: STAFF }),
+    )
+    expect(r).toMatchObject({ yaEstaba: false, deposito: { destino: 'DEVOLUCION', intentoId: INTENTO } })
+    expect(cambiarElPlan).not.toHaveBeenCalled()
+    expect(emailService.sendPagoNoLlegoEmail).not.toHaveBeenCalled()
+    expect(emailService.sendPagoConfirmadoEmail).not.toHaveBeenCalled()
+  })
+
+  it('reenviado con el mismo depósito (EN_DEVOLUCION o DEVUELTO): yaEstaba, sin CAS ni darDestino', async () => {
+    for (const estado of ['EN_DEVOLUCION', 'DEVUELTO']) {
+      prismaMock.intentoDePago.findUnique.mockResolvedValue(intento({ estado, revision: 3 }))
+      prismaMock.depositoRecibido.findUnique.mockResolvedValue(abono({ destino: 'DEVOLUCION', intentoId: INTENTO }))
+      await expect(devolverAviso(INTENTO, STAFF, devolucion())).resolves.toMatchObject({
+        yaEstaba: true,
+        intento: { estado },
+        deposito: { id: ABONO },
+      })
+    }
+    expect(prismaMock.intentoDePago.updateMany).not.toHaveBeenCalled()
+    expect(darDestino).not.toHaveBeenCalled()
+  })
+
+  it('ya CONFIRMADO con ese depósito: 409 AVISO_RESUELTO, nunca yaEstaba', async () => {
+    prismaMock.intentoDePago.findUnique.mockResolvedValue(intento({ estado: 'CONFIRMADO', revision: 3 }))
+    prismaMock.depositoRecibido.findUnique.mockResolvedValue(abono({ destino: 'PLAN', intentoId: INTENTO }))
+    await expect(devolverAviso(INTENTO, STAFF, devolucion())).rejects.toMatchObject({ statusCode: 409, code: 'AVISO_RESUELTO' })
+    expect(darDestino).not.toHaveBeenCalled()
+  })
+
+  it('otra revisión, o un comprobante marcado fuera del conjunto: 409 AVISO_CAMBIO sin CAS', async () => {
+    await expect(devolverAviso(INTENTO, STAFF, devolucion({ revision: 1 }))).rejects.toMatchObject({ code: 'AVISO_CAMBIO' })
+    prismaMock.comprobanteDePago.findMany.mockResolvedValue([])
+    await expect(devolverAviso(INTENTO, STAFF, devolucion())).rejects.toMatchObject({ code: 'AVISO_CAMBIO' })
+    expect(prismaMock.intentoDePago.updateMany).not.toHaveBeenCalled()
+  })
+
+  it('depósito usado o de otro negocio: el 409 de C2 (porQueNoSePuede); corregido entre medio: ABONO_CAMBIO — sin CAS', async () => {
+    ;(porQueNoSePuede as jest.Mock).mockResolvedValueOnce(new ConflictError('Este depósito ya fue devuelto', 'DEPOSITO_DEVUELTO'))
+    await expect(devolverAviso(INTENTO, STAFF, devolucion())).rejects.toMatchObject({ code: 'DEPOSITO_DEVUELTO' })
+    prismaMock.depositoRecibido.findUniqueOrThrow.mockResolvedValue(abono({ revision: 2 }))
+    await expect(devolverAviso(INTENTO, STAFF, devolucion())).rejects.toMatchObject({ code: 'ABONO_CAMBIO' })
+    expect(prismaMock.intentoDePago.updateMany).not.toHaveBeenCalled()
+    expect(darDestino).not.toHaveBeenCalled()
+  })
+
+  it('CAS perdido: 409 AVISO_CAMBIO sin reservar el depósito', async () => {
+    prismaMock.intentoDePago.updateMany.mockResolvedValue({ count: 0 })
+    await expect(devolverAviso(INTENTO, STAFF, devolucion())).rejects.toMatchObject({ code: 'AVISO_CAMBIO' })
+    expect(darDestino).not.toHaveBeenCalled()
+  })
+
+  it('los comprobantes que no se marcan pasan a un aviso SIN_INSTRUCCION nuevo, con su bitácora', async () => {
+    prismaMock.comprobanteDePago.count.mockResolvedValue(1)
+    prismaMock.comprobanteDePago.updateMany.mockResolvedValue({ count: 1 })
+    prismaMock.intentoDePago.findUnique.mockImplementation(({ where }: { where: { id?: string; folio?: string } }) =>
+      Promise.resolve(where.folio ? null : intento()),
+    )
+    prismaMock.intentoDePago.create.mockImplementation(({ data }: { data: object }) =>
+      Promise.resolve({ id: 'cavisonuevo00000000000001', ...data }),
+    )
+    await devolverAviso(INTENTO, STAFF, devolucion())
+    expect(prismaMock.comprobanteDePago.updateMany).toHaveBeenCalledWith({
+      where: { intentoId: { in: [INTENTO] }, id: { notIn: [COMPROBANTE] } },
+      data: { intentoId: 'cavisonuevo00000000000001' },
+    })
+    expect(writeLegacyActivityAuditTx).toHaveBeenCalledWith(
+      prismaMock,
+      expect.objectContaining({ action: 'PLAN_AVISO_SEPARADO', entityId: 'cavisonuevo00000000000001' }),
+    )
   })
 })

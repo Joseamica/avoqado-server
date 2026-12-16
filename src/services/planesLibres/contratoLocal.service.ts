@@ -12,8 +12,10 @@ import { formatInTimeZone } from 'date-fns-tz'
 import { BadRequestError, ConflictError, NotFoundError } from '@/errors/AppError'
 import { writeLegacyActivityAuditTx } from '@/services/activityAudit.service'
 import { aPlanTierDeVenue, tierParaAppsViejas } from '@/services/billing/planOfferV2'
+import { bajarLoAplicado } from '@/services/depositos/depositos.service'
 import { zonaValida } from '@/utils/datetime'
 import { GRACIA_DIAS, planQueManda, type PlanQueManda } from './planQueManda'
+import type { Cotizacion } from './pagoManual/cotizacion'
 
 export { ajustarEquipoEn, errorDeSeleccion } from '@/services/dashboard/seatReconciliation.service'
 
@@ -140,6 +142,10 @@ export async function terminarContratoLocal(
  * sus concesiones; así «Extender prueba» nunca reabre una recortada). Sube `revision` y mueve el fin de sus concesiones a
  * {@link finDeLasConcesiones}. Si el nuevo fin queda en o antes de su inicio, no lo mueve: lo termina ahora. `porId`: quien lo
  * mueve (actor de la auditoría).
+ *
+ * C6-2 (r11 #5): acortar un PREPAGO pagado por transferencia baja lo aplicado de su depósito en proporción a los días que quita
+ * (`bajarLoAplicado`, el único escritor: un `SPEI_SOBRANTE` por corrección, Fallo #3), en esta misma transacción; su 409
+ * `PAGO_CON_SOBRANTE_EN_CURSO` deshace el cambio del contrato. Uno nacido de un CAMBIO con crédito no se acorta (r12 #4).
  */
 export async function moverFinDelContratoLocal(
   tx: Prisma.TransactionClient,
@@ -151,6 +157,8 @@ export async function moverFinDelContratoLocal(
   const antes = await tx.contratoLocal.findUnique({ where: { id: contratoId } })
   if (!antes) throw new NotFoundError('No encontramos ese plan.', 'CONTRATO_NO_ENCONTRADO')
   const sinPeriodo = endsAt <= antes.startsAt
+  // C6-2 (r11 #5, r12 #4): acortar un PREPAGO pagado por transferencia regresa a pendiente lo de los días que quita.
+  const pagado = antes.tipo === 'PREPAGO' && endsAt < antes.endsAt ? await depositoDelPrepago(tx, contratoId) : null
   // C1 (r10 #4): sólo lo que se agrega; acortar deja el hueco y nunca revisa.
   if (endsAt > antes.endsAt) await exigirDiasLibres(tx, antes.venueId, antes.tipo, antes.endsAt, endsAt, contratoId)
   const escrito = await tx.contratoLocal.updateMany({
@@ -161,6 +169,13 @@ export async function moverFinDelContratoLocal(
     const ahora = await tx.contratoLocal.findUnique({ where: { id: contratoId }, select: { endedAt: true } })
     if (ahora?.endedAt) throw new ConflictError('Este plan ya terminó.', 'CONTRATO_TERMINADO')
     throw new ConflictError('El plan cambió mientras tanto. Vuelve a cargarlo.', 'CONTRATO_CAMBIO')
+  }
+
+  if (pagado) {
+    // Hacia abajo, sobre lo que queda aplicado y el periodo de hoy; BigInt: centavos × milisegundos pasa de 2^53.
+    const quitado = BigInt(antes.endsAt.getTime() - Math.max(endsAt.getTime(), antes.startsAt.getTime()))
+    const baja = Number((BigInt(pagado.aplicadoCents) * quitado) / BigInt(antes.endsAt.getTime() - antes.startsAt.getTime()))
+    if (baja > 0) await bajarLoAplicado(tx, pagado.id, { bajaCents: baja, staffId: porId ?? null, instante: new Date() })
   }
 
   if (sinPeriodo) {
@@ -297,4 +312,20 @@ export async function sincronizarTierDelNegocio(
     where: { id: venueId },
     data: { planTier: aPlanTierDeVenue(tier), ...(o.conContratoNuevo ? { conContratosNuevos: true } : {}) },
   })
+}
+
+/**
+ * El depósito `PLAN` del aviso que creó este PREPAGO (`IntentoDePago.contratoId`), o null (prueba, cortesía, prepago sin
+ * transferencia). Uno nacido de un CAMBIO con crédito no se acorta (r12 #4): 409 `PREPAGO_CON_CREDITO`, antes de escribir.
+ */
+async function depositoDelPrepago(tx: Prisma.TransactionClient, contratoId: string): Promise<{ id: string; aplicadoCents: number } | null> {
+  const aviso = await tx.intentoDePago.findUnique({
+    where: { contratoId },
+    select: { cotizacion: true, deposito: { select: { id: true, destino: true, aplicadoCents: true } } },
+  })
+  const deposito = aviso?.deposito
+  if (!deposito || deposito.destino !== 'PLAN') return null
+  if (((aviso.cotizacion as unknown as Cotizacion | null)?.cambio?.creditoCents ?? 0) > 0)
+    throw new ConflictError('Este periodo se pagó en parte con el crédito de otro plan: no se puede acortar', 'PREPAGO_CON_CREDITO')
+  return { id: deposito.id, aplicadoCents: deposito.aplicadoCents }
 }
