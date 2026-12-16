@@ -352,6 +352,7 @@ describe('conNombresDelDescuento', () => {
     ['falta un centavo', [{ name: 'A', amount: 114.99 }]],
     ['sin filas (venta vieja)', []],
     ['una fila sin nombre', [{ name: ' ', amount: 115 }]],
+    ['un nombre de sólo emojis (el papel no lo imprime)', [{ name: '🎉', amount: 115 }]],
     [
       'una fila negativa',
       [

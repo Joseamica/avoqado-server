@@ -352,7 +352,7 @@ export function partesSinUsarDe(origen: OrigenDelCanje): ParteSinUsar[] | undefi
 /** «Pan y café (sin Café)»: el nombre de la fila con las partes que la clienta dejó. */
 function nombreDeLaFila(rewardLabel: string, parts: unknown, restantes: number[] | undefined): string {
   // hz:a029cb6b:D28: «Premio: …», como lo lee el cliente en la pantalla y en el ticket; antes el papel sólo decía «Descuento».
-  const premio = `Premio: ${rewardLabel}`
+  const premio = /premio/i.test(rewardLabel) ? rewardLabel : `Premio: ${rewardLabel}`
   if (!restantes) return premio
   const partes = leerPartes(parts) ?? []
   const nombres = partes.filter((_, i) => !restantes.includes(i)).map(p => p.nombre)

@@ -1911,7 +1911,9 @@ describe('Discount Engine Service', () => {
         expect.objectContaining({
           data: expect.objectContaining({
             isManual: true,
-            name: 'Employee discount',
+            // D28: el motivo del personal nunca es el nombre que lee el cliente.
+            name: 'Descuento',
+            reason: 'Employee discount',
           }),
         }),
       )

@@ -264,7 +264,7 @@ export function conNombresDelDescuento(t: TicketTotals, filas: readonly { name: 
   const renglones = [...suma]
   const cuadra =
     renglones.length > 0 &&
-    renglones.every(([nombre, monto]) => nombre && monto.gt(0)) &&
+    renglones.every(([nombre, monto]) => /[\p{L}\p{N}]/u.test(nombre) && monto.gt(0)) &&
     renglones.reduce((s, [, monto]) => s.plus(monto), CERO_DEC).equals(new Prisma.Decimal(String(t.discount)))
   return cuadra ? { ...t, discounts: renglones.map(([name, monto]) => ({ name, amount: monto.toNumber() })) } : t
 }
@@ -280,6 +280,7 @@ export async function nombrarDescuentos(
     where: { orderId },
     select: { name: true, amount: true },
     orderBy: [{ createdAt: 'asc' }, { id: 'asc' }],
+    take: 50, // con más, no cuadran y sale el «Descuento» de siempre
   })
   return conNombresDelDescuento(t, filas)
 }
