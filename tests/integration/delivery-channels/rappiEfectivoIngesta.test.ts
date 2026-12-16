@@ -8,6 +8,8 @@
  */
 import { DeliveryProvider, OrderSource, type DeliveryChannelLink } from '@prisma/client'
 import prisma from '@/utils/prismaClient'
+import { loadOrderForCfdiFromDb } from '@/services/fiscal/cfdi.service'
+import { ORDER_SELECT, ticketParaGlobal } from '@/services/fiscal/cfdiGlobal.service'
 import { ingestDeliveryOrder } from '@/services/delivery-channels/core/deliveryOrderIngestion.service'
 import { normalizeRappiOrder } from '@/services/delivery-channels/providers/rappi/rappi.mapper'
 import pedido881655210 from '../../unit/services/delivery-channels/fixtures/rappi/sandbox/new-order-marketplace-efectivo.json'
@@ -83,6 +85,7 @@ describe('Rappi 2b: ingesta de un pedido con repartidor propio en efectivo', () 
     await prisma.venueTenderType.deleteMany({ where: { venueId } })
     await prisma.product.deleteMany({ where: { venueId } })
     await prisma.menuCategory.deleteMany({ where: { venueId } })
+    await prisma.fiscalEmisor.deleteMany({ where: { venueId } })
     await prisma.venue.deleteMany({ where: { id: venueId } })
     await prisma.organization.deleteMany({ where: { id: orgId } })
   })
@@ -181,5 +184,46 @@ describe('Rappi 2b: ingesta de un pedido con repartidor propio en efectivo', () 
     const producto = await prisma.product.findUniqueOrThrow({ where: { id: envio.productId! } })
     expect(producto.trackInventory).toBe(false)
     expect((await prisma.product.findUniqueOrThrow({ where: { id: ajeno.id } })).name).toBe('Caja de envío (producto del negocio)')
+  })
+
+  // hz:e1c9f36f:D1 · el extra se guarda ya por las 2 piezas ($30) y la factura se detenía («no cuadra»).
+  it('2 platillos con queso extra, ya cobrados: la factura sale por lo cobrado y la global también la lleva', async () => {
+    const raw = conFolio(pedido881655210, 'f')
+    Object.assign(raw.order_detail.items[0], { quantity: 2, subitems: [{ id: 'q', sku: 'queso', name: 'Queso', price: 15, quantity: 1 }] })
+    Object.assign(raw.order_detail.totals, { total_order: 375, total_to_pay: 375, total_products: 310 })
+    Object.assign(raw.order_detail.totals, { total_products_with_discount: 310, total_products_without_discount: 310 })
+    const { order } = await ingestDeliveryOrder(normalizeRappiOrder(raw), link)
+    const burger = await prisma.orderItem.findFirstOrThrow({
+      where: { orderId: order.id, productName: 'Grilled Chicken Burger' },
+      include: { modifiers: true },
+    })
+    expect([burger.total.toFixed(2), ...burger.modifiers.map(x => x.price.toFixed(2))]).toEqual(['310.00', '30.00'])
+
+    await prisma.payment.create({
+      data: {
+        venueId: venueId!,
+        orderId: order.id,
+        amount: 345,
+        feePercentage: 0,
+        feeAmount: 0,
+        netAmount: 345,
+        method: 'CASH',
+        status: 'COMPLETED',
+      },
+    })
+    await prisma.fiscalEmisor.create({
+      data: { venueId: venueId!, rfc: 'AAA010101AAA', legalName: sufijo, regimenFiscal: '601', lugarExpedicion: '01000' },
+    })
+    const factura = (await loadOrderForCfdiFromDb(order.id, { permitirEfectivo: true }))!
+    expect(factura.unsupportedReasons ?? []).toEqual([])
+    expect(factura.totalCents).toBe(34500)
+    expect(factura.order.items.map(i => [i.productName, i.quantity, Number(i.unitPrice)]).sort()).toEqual([
+      ['Envío', 1, 35],
+      ['Grilled Chicken Burger', 2, 140],
+      ['Queso (Grilled Chicken Burger)', 2, 15],
+    ])
+    expect(ticketParaGlobal(await prisma.order.findUniqueOrThrow({ where: { id: order.id }, select: ORDER_SELECT }))).toMatchObject({
+      ok: true,
+    })
   })
 })

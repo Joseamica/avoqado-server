@@ -1795,8 +1795,8 @@ const pesosTxt = (cents: number) => `$${(cents / 100).toFixed(2)}`
  * 🔑 `OrderItem.total` NO significa lo mismo en todos los escritores (Codex, pasada 4): TPV y mobile
  * guardan `(precio + extras) × cantidad` ANTES del descuento de renglón (venta por peso: `precio ×
  * kilos`); las PROMOCIONES lo guardan ya neto; las RESERVAS abiertas antes de hz:e0a0a18d:D2 guardan sólo el
- * producto base, y las de varios lugares llevan el precio del extra ya por todos (aquí no cuadran). Por eso esto
- * es un SOBRE SEGURO: se reconstruye sólo cuando las identidades del escritor normal se cumplen —
+ * producto base (aquí no cuadran). Por eso esto es un SOBRE SEGURO: se reconstruye sólo cuando las identidades
+ * de sus escritores se cumplen —
  * `total ≥ lista × cantidad`, extras con precio ⇔ `total − lista × cantidad > 0`, peso que cuadra — y
  * cualquier otro dato devuelve un MOTIVO para bloquear la factura con la razón escrita. Un `total` de
  * 0 es dato (cortesía recalculada), no ausencia: nunca se reconstruye por `lineGross`.
@@ -1804,7 +1804,8 @@ const pesosTxt = (cents: number) => `$${(cents / 100).toFixed(2)}`
  * - Producto: cantidad y precio de lista REALES (el SAT exige cantidad y valor unitario); venta por
  *   peso: cantidad = kilos, unitario = precio por kilo (unidad KGM).
  * - Extras con precio: un concepto propio cada uno («Deslactosada (CAPUCCINO)»), con las claves SAT del
- *   producto padre; reparten `total − lista × cantidad` en proporción a su precio.
+ *   producto padre; reparten `total − lista × cantidad` en proporción a su precio. Las reservas y el delivery
+ *   guardan ese precio ya por todas las piezas (hz:e1c9f36f:D1): ahí van con sus piezas y su precio por pieza.
  * - Extras de $0 se quedan en el nombre del producto, como en el ticket.
  * - El descuento del renglón (cortesía incluida) se reparte entre el producto y sus extras en proporción
  *   a su importe: ningún concepto queda con descuento > importe.
@@ -1827,7 +1828,8 @@ export interface RenglonExaminado {
   /** Su descuento propio (`OrderItem.discountAmount`): de artículo, cortesía o promoción. */
   propioCents: number
   conceptos: RenglonParaCfdi[]
-  /** D9: el precio por kilo se derivó de lo cobrado (venta por peso con fracción de centavo); entra a `requiereReglaDelPac`. */
+  /** D9: el precio por kilo se derivó de lo cobrado (venta por peso con fracción de centavo); hz:e1c9f36f:D1: el precio por pieza de los
+   * extras salió de dividir el guardado. Entra a `requiereReglaDelPac`. */
   precioDerivado?: boolean
 }
 
@@ -1836,7 +1838,12 @@ export const llaveDeRenglon = (it: { id?: string | null }, indice: number): stri
 
 const grupoIvaDe = (it: RenglonParaCfdi): string => it.tratamiento ?? `tasa:${Number(it.product?.taxRate ?? 0.16)}`
 
-export function examinarRenglon(it: RenglonParaCfdi, indice: number): RenglonExaminado | { omitido: true } | { motivos: string[] } {
+export function examinarRenglon(
+  it: RenglonParaCfdi,
+  indice: number,
+  /** La cuenta nació de una reserva o del delivery: el precio de sus extras puede venir ya por todas las piezas del renglón. */
+  extrasPorTodas = false,
+): RenglonExaminado | { omitido: true } | { motivos: string[] } {
   const extras = it.modifiers ?? []
   // El nombre guardado en la venta manda; si el camino de venta no lo guardó, el del catálogo (como en
   // el ticket y el inventario). «Producto» sólo si no hay ninguno de los dos.
@@ -1870,7 +1877,8 @@ export function examinarRenglon(it: RenglonParaCfdi, indice: number): RenglonExa
   // Los extras deben explicar EXACTAMENTE la diferencia: precio por unidad × cantidad del padre (así lo
   // guardan TPV y mobile). Si no cuadra —p. ej. un cambio de precio a media cuenta que dejó `unitPrice`
   // viejo— no se inventa un extra con la diferencia.
-  const extrasEsperadosCents = conPrecio.reduce((sum, m) => sum + centavos(m.price) * (m.quantity ?? 1), 0) * (porPeso ? 1 : it.quantity)
+  const sumaExtrasCents = conPrecio.reduce((sum, m) => sum + centavos(m.price) * (m.quantity ?? 1), 0)
+  const extrasEsperadosCents = sumaExtrasCents * (porPeso ? 1 : it.quantity)
   let precioUnitario = new Prisma.Decimal(String(it.unitPrice))
   let precioDerivado = false
   let baseCents = importeConceptoCents({ unitPrice: precioUnitario, quantity: unidades })
@@ -1930,7 +1938,14 @@ export function examinarRenglon(it: RenglonParaCfdi, indice: number): RenglonExa
   if (porPeso && it.product?.satUnitKey !== 'KGM') {
     return { motivos: [`«${nombreProducto}»: venta por peso sin clave SAT de unidad de peso (KGM) en el producto.`] }
   }
-  if (extrasCents !== extrasEsperadosCents) {
+  // hz:e1c9f36f:D1 · la otra forma de guardarlos: 2 cortes con un esmalte de $15 cada uno ⇒ $30. Pide el ORIGEN de la cuenta: en la TPV un
+  // `unitPrice` viejo puede dar la misma suma por casualidad (2 × ($60 + $10) = 2 × $65 + $10). Y centavos exactos por pieza.
+  const yaPorTodas =
+    extrasPorTodas &&
+    extrasCents !== extrasEsperadosCents &&
+    extrasCents === sumaExtrasCents &&
+    conPrecio.every(m => centavos(m.price) % it.quantity === 0)
+  if (extrasCents !== extrasEsperadosCents && !yaPorTodas) {
     return {
       motivos: [
         `«${nombreProducto}»: el importe del renglón (${pesosTxt(brutoRenglonCents)}) no cuadra con precio × cantidad + extras (${pesosTxt(baseCents + extrasEsperadosCents)}).`,
@@ -1959,8 +1974,12 @@ export function examinarRenglon(it: RenglonParaCfdi, indice: number): RenglonExa
   )
   const conceptosExtras: RenglonParaCfdi[] = partesExtras.map((cents, i) => ({
     productName: `${conPrecio[i].name?.trim() || 'Extra'} (${nombreProducto})`,
-    quantity: 1,
-    unitPrice: new Prisma.Decimal(cents / 100),
+    ...(yaPorTodas
+      ? {
+          quantity: it.quantity * (conPrecio[i].quantity ?? 1),
+          unitPrice: new Prisma.Decimal(centavos(conPrecio[i].price) / it.quantity / 100),
+        }
+      : { quantity: 1, unitPrice: new Prisma.Decimal(cents / 100) }),
     discountAmount: 0,
     weightQuantity: null,
     modifiers: [],
@@ -1975,7 +1994,7 @@ export function examinarRenglon(it: RenglonParaCfdi, indice: number): RenglonExa
     brutoCents: brutoRenglonCents,
     propioCents: descuentoCents,
     conceptos: [producto, ...conceptosExtras],
-    precioDerivado,
+    precioDerivado: precioDerivado || yaPorTodas,
   }
 }
 
@@ -2043,6 +2062,9 @@ export interface OrdenParaConceptos {
   serviceChargeAmount?: any
   /** Filas `OrderDiscount` con su reparto (B2). Ausente = ninguna. */
   orderDiscounts?: FilaDeDescuento[] | null
+  /** hz:e1c9f36f:D1: de dónde nació la cuenta; las reservas y el delivery guardan los extras ya por todas las piezas. */
+  reservationId?: string | null
+  originSystem?: string | null
 }
 
 /**
@@ -2065,7 +2087,8 @@ export function motivosDeOrden(order: OrdenParaConceptos): string[] {
  */
 export function reconstruirConceptos(order: OrdenParaConceptos, _orderId: string): ConceptosDeRenglon {
   const motivos: string[] = motivosDeOrden(order)
-  const examinados = order.items.map((it, i) => examinarRenglon(it, i))
+  const extrasPorTodas = !!order.reservationId || order.originSystem === 'DELIVERY_PLATFORM'
+  const examinados = order.items.map((it, i) => examinarRenglon(it, i, extrasPorTodas))
   const vivos = examinados.filter((r): r is RenglonExaminado => !('motivos' in r) && !('omitido' in r))
   for (const r of examinados) if ('motivos' in r) motivos.push(...r.motivos)
   // Con un motivo ya no se timbra: los conceptos que se enseñan llevan sólo su descuento propio (como hasta hoy).
@@ -2107,7 +2130,7 @@ export function reconstruirConceptos(order: OrdenParaConceptos, _orderId: string
     examinados.some(r => 'omitido' in r) ||
     cobrables.length < items.length ||
     vivos.some(v => !!v.conceptos[0]?.orderPromotionId) ||
-    // Tarea 6 (Codex r3 R3-1): un precio por kilo derivado de lo cobrado, aunque quede con 2 decimales ($2.16).
+    // Tarea 6 (Codex r3 R3-1): un precio por kilo derivado de lo cobrado, aunque quede con 2 decimales ($2.16); y el de los extras.
     vivos.some(v => v.precioDerivado)
   return { items: cobrables, motivos: validarConceptos(cobrables), requiereReglaDelPac }
 }
@@ -2264,6 +2287,9 @@ export async function loadOrderForCfdiFromDb(
       contratoDePrecio: true,
       paymentStatus: true,
       status: true,
+      // hz:e1c9f36f:D1: cómo se guardó el precio de los extras (`reconstruirConceptos`).
+      reservationId: true,
+      originSystem: true,
       // B3a: las filas de descuento con su reparto (una página y una de más; ver filasDeDescuentoCompletas).
       orderDiscounts: DESCUENTOS_PARA_CONCEPTOS,
       venue: {

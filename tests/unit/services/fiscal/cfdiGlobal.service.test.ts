@@ -114,6 +114,28 @@ describe('globalLinesFromOrder — la línea global cuadra con el ticket (misma 
     expect(suma(lines)).toBe(11000) // 70 + 40, no 105
   })
 
+  it.each([
+    ['una reserva para 2', { reservationId: 'res-1' }],
+    ['un pedido de delivery', { originSystem: 'DELIVERY_PLATFORM' }],
+  ])('hz:e1c9f36f:D1 · %s, con el precio del extra ya por las 2 piezas, entra por lo cobrado (no se excluye)', (_caso, origen) => {
+    const lines = globalLinesFromOrder({
+      ...base,
+      ...origen,
+      payments: pagos(230),
+      items: [
+        itemP({
+          productName: 'Corte',
+          quantity: 2,
+          unitPrice: Dc(100),
+          total: Dc(230),
+          modifiers: [{ name: 'Esmalte', price: Dc(30), quantity: 1 }],
+        }),
+      ],
+    } as any)
+    expect(suma(lines)).toBe(23000)
+    expect(ORDER_SELECT).toMatchObject({ reservationId: true, originSystem: true })
+  })
+
   it('GROSS venta por peso: la línea vale lo cobrado (precio × kilos)', () => {
     const lines = globalLinesFromOrder({
       ...base,

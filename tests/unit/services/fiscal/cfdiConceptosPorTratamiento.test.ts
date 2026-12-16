@@ -868,6 +868,123 @@ const grano = () => conTratamiento('IVA_0', 'Grano', 50)
 const pan = (over: Record<string, any> = {}) => conTratamiento('IVA_16', 'Pan', 50, over)
 const conDescuentos = (i: { description: string; discountCents: number }) => [i.description, i.discountCents]
 
+/**
+ * hz:e1c9f36f:D1 · las reservas y el delivery guardan el precio del extra YA por todas las piezas del renglón (2 cortes con un esmalte de $15
+ * cada uno ⇒ $30); la TPV, el POS, las ligas y los pedidos en línea lo guardan por pieza. Las dos formas tienen que facturar lo cobrado.
+ */
+describe('extras con el precio ya por todas las piezas (reservas y delivery)', () => {
+  const RESERVA = { reservationId: 'res-1' }
+  const DELIVERY = { originSystem: 'DELIVERY_PLATFORM' }
+  /** 2 × Corte $100 con un esmalte de $15 por persona, como lo guarda la llegada de una reserva. */
+  const corte = (over: Record<string, any> = {}) =>
+    renglon({
+      id: 'oi-corte',
+      productName: 'Corte',
+      quantity: 2,
+      total: D(230),
+      modifiers: [{ name: 'Esmalte', price: D(30), quantity: 1 }],
+      product: producto({ name: 'Corte' }),
+      ...over,
+    })
+  const conceptos = (r: { payload: any }) => r.payload.items.map((i: any) => [i.description, i.quantity, i.unitPriceCents, i.discountCents])
+  const noCuadra = [expect.stringContaining('no cuadra con precio × cantidad + extras')]
+
+  it('🔴 reserva para 2: sale por los $230 cobrados, con 2 cortes de $100 y 2 esmaltes de $15', async () => {
+    const r = await resultadoDe(orden(230, { ...RESERVA, items: [corte()] }))
+    expect(r.motivos).toEqual([])
+    expect(r.status).toBe('STAMPED')
+    expect(conceptos(r)).toEqual([
+      ['Corte', 2, 10000, 0],
+      ['Esmalte (Corte)', 2, 1500, 0],
+    ])
+    expect(r.guardado.totalCents).toBe(23000)
+  })
+
+  it('🔴 delivery: 2 platillos con 2 extras de $10 cada uno ⇒ 4 extras de $10', async () => {
+    const item = corte({
+      productName: 'Ensalada',
+      unitPrice: D(50),
+      total: D(140),
+      modifiers: [{ name: 'Burrata', price: D(20), quantity: 2 }],
+    })
+    const r = await resultadoDe(orden(140, { ...DELIVERY, items: [item] }))
+    expect(r.motivos).toEqual([])
+    expect(conceptos(r)).toEqual([
+      ['Ensalada', 2, 5000, 0],
+      ['Burrata (Ensalada)', 4, 1000, 0],
+    ])
+    expect(r.guardado.totalCents).toBe(14000)
+  })
+
+  it('🔴 10 % de descuento de la cuenta: sale por los $207 cobrados', async () => {
+    const r = await resultadoDe(orden(207, { ...RESERVA, subtotal: D(230), discountAmount: D(23), items: [corte()] }))
+    expect(r.motivos).toEqual([])
+    expect(conceptos(r)).toEqual([
+      ['Corte', 2, 10000, 2000],
+      ['Esmalte (Corte)', 2, 1500, 300],
+    ])
+    expect(r.guardado.totalCents).toBe(20700)
+  })
+
+  it('🔴 lugares pagados con paquete (servicio en $0): sólo van sus extras', async () => {
+    const r = await resultadoDe(orden(30, { ...RESERVA, items: [corte({ unitPrice: D(0), total: D(30) })] }))
+    expect(r.motivos).toEqual([])
+    expect(conceptos(r)).toEqual([['Esmalte (Corte)', 2, 1500, 0]])
+  })
+
+  it('🔴 IVA mezclado: el extra lleva el IVA de su renglón', async () => {
+    const libro = conTratamiento('EXENTO', 'Libro', 50)
+    const r = await resultadoDe(orden(280, { ...RESERVA, items: [corte(), libro] }))
+    expect(r.motivos).toEqual([])
+    expect(r.payload.items.map((i: any) => [i.description, i.taxes])).toEqual([
+      ['Corte', TASA_16],
+      ['Esmalte (Corte)', TASA_16],
+      ['Libro', EXENTO],
+    ])
+    expect(r.guardado.totalCents).toBe(28000)
+  })
+
+  it('al 8 % sigue detenida, como todo lo recién desbloqueado', async () => {
+    const r = await resultadoDe(
+      orden(230, { ...RESERVA, items: [corte({ product: producto({ ivaTratamiento: 'IVA_8', taxRate: D(0.08) }) })] }),
+    )
+    expect(r.motivos).toEqual([MOTIVO_OCHO_SIN_REGLA])
+  })
+
+  it('control — precio por pieza (lo que agrega la TPV a esa misma cuenta): igual que siempre', async () => {
+    const r = await resultadoDe(orden(230, { ...RESERVA, items: [corte({ modifiers: [{ name: 'Esmalte', price: D(15), quantity: 1 }] })] }))
+    expect(r.motivos).toEqual([])
+    expect(conceptos(r)).toEqual([
+      ['Corte', 2, 10000, 0],
+      ['Esmalte (Corte)', 1, 3000, 0],
+    ])
+  })
+
+  it('control — regalado: no aparece', async () => {
+    const r = await resultadoDe(orden(100, { ...RESERVA, items: [corte({ total: D(0), isCortesia: true }), cafe()] }))
+    expect(r.motivos).toEqual([])
+    expect(r.payload.items.map((i: any) => i.description)).toEqual(['Latte'])
+  })
+
+  // Con el precio viejo en `unitPrice` (el producto bajó de $65 a $60 a media cuenta) los números coinciden por casualidad: 2 × ($60 + $10) =
+  // 2 × $65 + $10. Sólo el origen de la cuenta dice que ahí el precio del extra no viene por todas las piezas.
+  it('control — una venta de la TPV que coincide por casualidad sigue detenida: no se inventa el desglose', async () => {
+    const item = corte({ unitPrice: D(65), total: D(140), modifiers: [{ name: 'Esmalte', price: D(10), quantity: 1 }] })
+    expect((await resultadoDe(orden(140, { items: [item] }))).motivos).toEqual(noCuadra)
+  })
+
+  it.each([
+    ['el extra no cae en centavos exactos por pieza', 3, 310.01, 10.01],
+    ['el renglón no cuadra de ninguna forma', 2, 240, 30],
+    ['el renglón sólo trae el servicio (reservas de antes de hz:e0a0a18d:D2)', 2, 200, 30],
+  ])('control — %s: sigue detenida', async (_caso, quantity, total, price) => {
+    const item = corte({ quantity, total: D(total), modifiers: [{ name: 'Esmalte', price: D(price), quantity: 1 }] })
+    const r = await resultadoDe(orden(total, { ...RESERVA, items: [item] }))
+    expect(r.status).toBe('VALIDATION_FAILED')
+    expect(r.motivos).toEqual(noCuadra)
+  })
+})
+
 describe('B3a · descuentos de la cuenta', () => {
   it('E1 🔴 el reparto se LEE tal cual: $10 guardados como 7 y 3 salen 7 y 3 (no 5 y 5)', async () => {
     const r = await resultadoDe(
