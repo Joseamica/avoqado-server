@@ -1587,7 +1587,7 @@
       "gateKind": "FEATURE"
     },
     "tpv/mesas/cobrar-cuenta-de-mesa": {
-      "sha256": "e89cf98281c2dfceed0a05255e51e33ba743513c5443c4b3d8869f475bb865c0",
+      "sha256": "b785c3f56f15011d9a9b43bbedf4e34ff52bfc050a0d16ebc3d842e7b1ac4f45",
       "requiredPermissions": [
         "payments:create"
       ],
