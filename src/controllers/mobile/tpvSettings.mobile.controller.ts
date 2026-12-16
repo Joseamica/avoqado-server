@@ -523,7 +523,7 @@ export const updateTerminalSettings = async (req: Request, res: Response, next: 
         capabilitiesObservedAt: true,
       },
     })
-    if (!terminal) throw new NotFoundError('Este dispositivo no está registrado en este establecimiento.', 'DEVICE_NOT_FOUND')
+    if (!terminal) throw new NotFoundError('Este dispositivo no está registrado en esta sucursal.', 'DEVICE_NOT_FOUND')
 
     assertSettingsConfigurable(terminal, Object.keys(changes))
 

@@ -127,7 +127,7 @@ export async function createOrgCategory(venueId: string, data: CreateOrgCategory
   })
 
   if (existing) {
-    throw new BadRequestError(`Ya existe una categoría "${data.name}" a nivel organización`)
+    throw new BadRequestError(`Ya existe una categoría "${data.name}" a nivel negocio`)
   }
 
   // Get max sortOrder if not provided
@@ -176,7 +176,7 @@ export async function updateOrgCategory(venueId: string, categoryId: string, dat
   })
 
   if (!existing) {
-    throw new NotFoundError('Categoría de organización no encontrada')
+    throw new NotFoundError('Categoría del negocio no encontrada')
   }
 
   // Check for duplicate name if changing name
@@ -190,7 +190,7 @@ export async function updateOrgCategory(venueId: string, categoryId: string, dat
       },
     })
     if (duplicate) {
-      throw new BadRequestError(`Ya existe una categoría "${data.name}" a nivel organización`)
+      throw new BadRequestError(`Ya existe una categoría "${data.name}" a nivel negocio`)
     }
   }
 
@@ -232,7 +232,7 @@ export async function deleteOrgCategory(venueId: string, categoryId: string): Pr
   })
 
   if (!existing) {
-    throw new NotFoundError('Categoría de organización no encontrada')
+    throw new NotFoundError('Categoría del negocio no encontrada')
   }
 
   // Check if category has items
@@ -256,7 +256,7 @@ export async function deleteOrgCategory(venueId: string, categoryId: string): Pr
 
     return {
       deleted: true,
-      message: `Categoría desactivada. ${itemCount} items preservados.`,
+      message: `Categoría desactivada. ${itemCount} productos preservados.`,
     }
   }
 

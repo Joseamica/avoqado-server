@@ -23,7 +23,7 @@ export const SIN_REVISION_DE_LA_HUELLA = { message: 'Falta la revisión de la hu
  */
 export const switchUserSchema = z.object({
   params: z.object({
-    venueId: z.string().min(1, { message: 'El ID del establecimiento es requerido.' }),
+    venueId: z.string().min(1, { message: 'El ID de la sucursal es requerido.' }),
   }),
   body: z
     .object({
@@ -36,7 +36,7 @@ export const switchUserSchema = z.object({
 })
 
 const venueParams = z.object({
-  venueId: z.string().min(1, { message: 'El ID del establecimiento es requerido.' }),
+  venueId: z.string().min(1, { message: 'El ID de la sucursal es requerido.' }),
 })
 const pinDelPos = z.string().regex(PIN_REGEX, { message: 'El PIN debe tener entre 4 y 10 dígitos.' })
 

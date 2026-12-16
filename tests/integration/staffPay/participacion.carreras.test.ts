@@ -62,7 +62,7 @@ describe('el primer devengo de una sede contra su borrado o su traslado: nunca $
       expect(a.error).toMatchObject({
         statusCode: 409,
         code: 'SEDE_EN_OTRA_ORGANIZACION',
-        message: `La sede ${d.venueId} ya no pertenece a esta organización`,
+        message: `La sede ${d.venueId} ya no pertenece a este negocio`,
       })
       expect(await p.devengosDe(d.venueId)).toEqual([])
       expect(await p.devengosHuerfanos()).toBe(0)
@@ -214,7 +214,7 @@ describe('el primer devengo de una sede contra su borrado o su traslado: nunca $
       expect(a.error).toMatchObject({
         statusCode: 409,
         code: 'SEDE_EN_OTRA_ORGANIZACION',
-        message: `La sede ${m.key}-b ya no pertenece a esta organización`,
+        message: `La sede ${m.key}-b ya no pertenece a este negocio`,
       })
       expect(await p.sedeDe(b.venueId)).toMatchObject({ organizationId: z })
       expect(await p.devengosDe(b.venueId)).toEqual([])
@@ -233,7 +233,7 @@ describe('el primer devengo de una sede contra su borrado o su traslado: nunca $
       expect(t.valor).toMatchObject({
         statusCode: 409,
         code: 'SEDE_CON_PAGO_AL_PERSONAL',
-        message: 'Esta sede tiene historial de pago al personal; no se puede trasladar a otra organización',
+        message: 'Esta sede tiene historial de pago al personal; no se puede trasladar a otro negocio',
       })
       expect(await p.sedeDe(b.venueId)).toMatchObject({ organizationId: m.orgId })
       expect(await p.devengosHuerfanos()).toBe(0)

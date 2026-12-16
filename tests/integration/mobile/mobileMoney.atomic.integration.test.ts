@@ -321,7 +321,7 @@ describe('new atomic mobile money behavior', () => {
     }
     const result = await merging!
     if (change === 'empty') {
-      expect(result.error?.message).toBe('La cuenta origen no tiene artículos')
+      expect(result.error?.message).toBe('La cuenta origen no tiene productos')
       expect(await snapshot(target.id)).toEqual(originalTarget)
       expect(await snapshot(source.id)).toMatchObject({ status: source.status, version: source.version, items: [] })
       expect(logAction).not.toHaveBeenCalledWith(expect.objectContaining({ action: 'ORDERS_MERGED', entityId: target.id }))

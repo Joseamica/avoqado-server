@@ -176,7 +176,7 @@ const resolveAuthenticatedVenueContext = async (
       venueId: req.authContext.venueId,
       userId: req.authContext.userId,
     })
-    throw new ForbiddenError('No se encontró información del venue activo')
+    throw new ForbiddenError('No se encontró información de la sucursal activa')
   }
 
   if (options?.expectedVenueSlug && currentVenueRecord.slug !== options.expectedVenueSlug) {
@@ -192,7 +192,7 @@ const resolveAuthenticatedVenueContext = async (
         receivedSlug: options.expectedVenueSlug,
         userId: req.authContext.userId,
       })
-      throw new ForbiddenError('El venue seleccionado no existe o no está disponible.')
+      throw new ForbiddenError('La sucursal seleccionada no existe o no está disponible.')
     }
 
     try {
@@ -222,7 +222,7 @@ const resolveAuthenticatedVenueContext = async (
         userId: req.authContext.userId,
         error: error instanceof Error ? error.message : String(error),
       })
-      throw new ForbiddenError('No tienes acceso al venue seleccionado.')
+      throw new ForbiddenError('No tienes acceso a la sucursal seleccionada.')
     }
   }
 
@@ -321,10 +321,10 @@ export const processTextToSqlQuery = async (req: Request, res: Response, next: N
       res.json({
         success: true,
         data: {
-          response: 'No puedo acceder a información de otra sucursal. Solo puedo responder con datos del venue activo en tu sesión.',
+          response: 'No puedo acceder a información de otra sucursal. Solo puedo responder con datos de la sucursal activa en tu sesión.',
           suggestions: [
             'Muéstrame el inventario de esta sucursal',
-            '¿Cuántas recetas tengo en este venue?',
+            '¿Cuántas recetas tengo en esta sucursal?',
             'Dame las alertas de inventario de esta sucursal',
           ],
           metadata: {

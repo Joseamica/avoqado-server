@@ -98,7 +98,7 @@ export async function createAngelPayUserAccount(input: CreateAngelPayUserAccount
           },
         })
       }
-      throw new ConflictError('Ya existe una cuenta AngelPay con ese correo en este venue')
+      throw new ConflictError('Ya existe una cuenta AngelPay con ese correo en esta sucursal')
     }
 
     try {
@@ -119,7 +119,7 @@ export async function createAngelPayUserAccount(input: CreateAngelPayUserAccount
       // (venueId, email) pair between our findUnique and create, Prisma P2002
       // fires. Translate to ConflictError so the controller maps to HTTP 409.
       if (err?.code === 'P2002') {
-        throw new ConflictError('Ya existe una cuenta AngelPay con ese correo en este venue')
+        throw new ConflictError('Ya existe una cuenta AngelPay con ese correo en esta sucursal')
       }
       throw err
     }
@@ -183,7 +183,7 @@ export async function updateAngelPayUserAccountCredentials(
       if (written.count !== 1) throw angelPayIdentityConflict()
       return { ...existing, ...data }
     } catch (err: any) {
-      if (err?.code === 'P2002') throw new ConflictError('Ya existe una cuenta AngelPay con ese correo en este venue')
+      if (err?.code === 'P2002') throw new ConflictError('Ya existe una cuenta AngelPay con ese correo en esta sucursal')
       throw err
     }
   })
