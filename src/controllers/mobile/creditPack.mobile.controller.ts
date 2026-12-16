@@ -91,7 +91,7 @@ export const sellPack = async (req: Request, res: Response, next: NextFunction) 
       foto,
       cobradoEnOrden,
       // hz:1f4cd856:D1: opcional, sólo un registro. Uno ilegible se ignora en vez de un 400: no puede atorar un paquete ya cobrado.
-      soldByStaffId: typeof soldByStaffId === 'string' && soldByStaffId.trim() && soldByStaffId.length <= 64 ? soldByStaffId : undefined,
+      soldByStaffId: typeof soldByStaffId === 'string' && /^[\w-]{1,64}$/.test(soldByStaffId) ? soldByStaffId : undefined,
     })
     return res.status(201).json({ success: true, purchase })
   } catch (error) {

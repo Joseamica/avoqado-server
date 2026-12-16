@@ -123,7 +123,7 @@ describe('Paquetes del POS: llave y foto en el borde', () => {
     expect(llamada[4].soldByStaffId).toBe('staff-ana')
   })
 
-  it.each([[123], [''], ['   '], [{}], [null], ['x'.repeat(65)]])(
+  it.each([[123], [''], ['   '], [{}], [null], ['x'.repeat(65)], ['ana\u0000']])(
     'un vendedor ilegible (%p) se ignora: la entrega sigue',
     async soldByStaffId => {
       const { r } = await vender({ customerId: 'cust-1', deliveryKey: 'llave-1', soldByStaffId })
