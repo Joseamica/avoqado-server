@@ -17,7 +17,8 @@ jest.mock('../../../src/services/dashboard/activity-log.service', () => ({ logAc
 const mockStaffVenueUpdateMany = jest.fn().mockResolvedValue({ count: 1 })
 const mockStaffVenueFindFirst = jest.fn()
 const mockStaffVenueFindMany = jest.fn()
-const mockVenueFindMany = jest.fn()
+// Las sucursales que da la invitación, ya retenidas (hz:f5c19a81:D1).
+const mockSucursales = jest.fn()
 let mockInvitationPermissions: any = null
 let mockConContratosNuevos = false
 
@@ -26,7 +27,7 @@ jest.mock('../../../src/utils/prismaClient', () => ({
   default: {
     $transaction: jest.fn(async (cb: any) =>
       cb({
-        $queryRaw: jest.fn().mockResolvedValue([]),
+        $queryRaw: mockSucursales,
         invitation: {
           findFirst: jest.fn().mockImplementation(async () => ({
             id: 'inv-1',
@@ -56,7 +57,6 @@ jest.mock('../../../src/utils/prismaClient', () => ({
           }),
           update: jest.fn().mockResolvedValue({ id: 'staff-1', email: 'ana@test.com', firstName: 'Ana', lastName: 'López' }),
         },
-        venue: { findMany: mockVenueFindMany },
         staffVenue: {
           findFirst: mockStaffVenueFindFirst,
           findMany: mockStaffVenueFindMany,
@@ -113,6 +113,7 @@ describe('Invitación: PINs de asignaciones existentes', () => {
     jest.clearAllMocks()
     mockInvitationPermissions = null
     mockConContratosNuevos = false
+    mockSucursales.mockResolvedValue([{ id: 'venue-1' }])
     mockStaffVenueFindFirst.mockResolvedValue(null)
     mockStaffVenueFindMany.mockResolvedValue([])
     mockStaffVenueUpdateMany.mockResolvedValue({ count: 1 })
@@ -140,7 +141,7 @@ describe('Invitación: PINs de asignaciones existentes', () => {
 
   it('(c) secundaria activa con PIN: lo conserva al reinvitar a todas', async () => {
     mockInvitationPermissions = { inviteToAllVenues: true }
-    mockVenueFindMany.mockResolvedValue([{ id: 'venue-1' }, { id: 'venue-2' }])
+    mockSucursales.mockResolvedValue([{ id: 'venue-1' }, { id: 'venue-2' }])
     mockStaffVenueFindMany.mockResolvedValue([fila('venue-1'), fila('venue-2', { pin: '5555' })])
     await aceptar()
     expect(datosEscritos('venue-2')).not.toHaveProperty('pin')
@@ -148,7 +149,7 @@ describe('Invitación: PINs de asignaciones existentes', () => {
 
   it('(d) secundaria dada de baja con PIN viejo que se reactiva: queda sin PIN', async () => {
     mockInvitationPermissions = { inviteToAllVenues: true }
-    mockVenueFindMany.mockResolvedValue([{ id: 'venue-1' }, { id: 'venue-2' }])
+    mockSucursales.mockResolvedValue([{ id: 'venue-1' }, { id: 'venue-2' }])
     mockStaffVenueFindMany.mockResolvedValue([fila('venue-1'), fila('venue-2', { active: false, pin: '7777' })])
     await aceptar()
     expect(pinEscrito('venue-2')).toBeNull()
@@ -181,7 +182,7 @@ describe('Invitación: PINs de asignaciones existentes', () => {
   it('hz:6aeee04e:D1: «a todas» que prende una ficha apagada en OTRA sucursal cuenta ese lugar del plan', async () => {
     const { lockSeatCap, assertCanAddSeatsBulk } = jest.requireMock('../../../src/services/access/seatCap.service')
     mockInvitationPermissions = { inviteToAllVenues: true }
-    mockVenueFindMany.mockResolvedValue([{ id: 'venue-1' }, { id: 'venue-2' }, { id: 'venue-3' }])
+    mockSucursales.mockResolvedValue([{ id: 'venue-1' }, { id: 'venue-2' }, { id: 'venue-3' }])
     mockStaffVenueFindMany.mockResolvedValue([
       fila('venue-1', { active: false }), // la principal: su invitación ya reservaba el lugar
       fila('venue-2', { active: false }), // otra sucursal: vuelve a ocupar uno
@@ -245,7 +246,7 @@ describe('Invitación: PINs de asignaciones existentes', () => {
     const { ForbiddenError } = jest.requireActual('../../../src/errors/AppError')
     assertCanAddSeatsBulk.mockRejectedValueOnce(new ForbiddenError('Llegaste al límite', 'SEAT_CAP_REACHED'))
     mockInvitationPermissions = { inviteToAllVenues: true }
-    mockVenueFindMany.mockResolvedValue([{ id: 'venue-1' }, { id: 'venue-2' }])
+    mockSucursales.mockResolvedValue([{ id: 'venue-1' }, { id: 'venue-2' }])
     mockStaffVenueFindMany.mockResolvedValue([fila('venue-1'), fila('venue-2', { active: false })])
     await expect(aceptar()).rejects.toMatchObject({ code: 'SEAT_CAP_REACHED' })
     expect(mockStaffVenueUpdateMany).not.toHaveBeenCalled()

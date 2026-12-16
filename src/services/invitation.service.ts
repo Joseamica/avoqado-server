@@ -154,6 +154,21 @@ export async function exigirQueQuienInvitaSigaSiendoSuperadmin(
   }
 }
 
+/**
+ * Las sucursales a las que da acceso una invitación: la suya o, con «a todas», las de su organización; sólo las que HOY son de ella.
+ * Quedan retenidas hasta el commit (hz:f5c19a81:D1): sin eso, a media aceptación trasladaban una a otra organización y la persona
+ * entraba ahí sin ser miembro, o la borraban y la aceptación tronaba. KEY SHARE es el candado que de todos modos toma la llave foránea
+ * de la ficha: hace esperar al traslado y al borrado, y a nadie más. La usan las dos puertas, el formulario y la primera entrada con Google.
+ */
+export function retenerSucursales(
+  tx: Prisma.TransactionClient,
+  { organizationId, venueId, aTodas }: { organizationId: string; venueId: string; aTodas: boolean },
+): Promise<{ id: string }[]> {
+  return tx.$queryRaw<{ id: string }[]>`
+    SELECT "id" FROM "Venue" WHERE "organizationId" = ${organizationId} AND (${aTodas} OR "id" = ${venueId})
+    ORDER BY "id" FOR KEY SHARE`
+}
+
 export async function acceptInvitation(
   token: string,
   userData: AcceptInvitationData,
@@ -209,6 +224,18 @@ export async function acceptInvitation(
       // igual y la persona veía «listo» sin acceso a nada (hz:be88a847:D1, Codex r1 #1).
       if (!invitation.venueId) {
         throw new AppError('El negocio de esta invitación ya no existe. Pide una nueva a quien te invitó.', 410)
+      }
+
+      // Y en la organización que invitó. El traslado se lleva sus invitaciones; ésta es la defensa para las que ya estaban con la
+      // organización equivocada: daban acceso al negocio con membresía en la otra (hz:f5c19a81:D1).
+      const aTodas = (invitation.permissions as { inviteToAllVenues?: boolean } | null)?.inviteToAllVenues === true
+      const venuesToAssign = await retenerSucursales(tx, {
+        organizationId: invitation.organizationId,
+        venueId: invitation.venueId,
+        aTodas,
+      })
+      if (!venuesToAssign.some(v => v.id === invitation.venueId)) {
+        throw new AppError('Esta invitación ya no es válida. Pide una nueva a quien te invitó.', 410)
       }
 
       // hz:f26b3afc:D4: la contraseña de los usuarios demo es pública (PDF para prospectos). Una invitación a uno de esos
@@ -424,22 +451,11 @@ export async function acceptInvitation(
 
       // Create the staff-venue relationship if venue is specified
       if (invitation.venueId) {
-        // Check if invitation has inviteToAllVenues flag (for OWNER invitations)
-        const permissions = invitation.permissions as { inviteToAllVenues?: boolean } | null
-        const shouldInviteToAllVenues = permissions?.inviteToAllVenues === true
-
-        // Get all venues for the organization if inviteToAllVenues is true
-        let venuesToAssign = [{ id: invitation.venueId }]
-        if (shouldInviteToAllVenues) {
-          const orgVenues = await tx.venue.findMany({
-            where: { organizationId: invitation.organizationId },
-            select: { id: true },
-          })
-          venuesToAssign = orgVenues
+        if (aTodas) {
           logger.info('Assigning staff to all organization venues', {
             staffId: staff.id,
             organizationId: invitation.organizationId,
-            venueCount: orgVenues.length,
+            venueCount: venuesToAssign.length,
           })
         }
 

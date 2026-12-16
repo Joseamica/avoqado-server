@@ -54,6 +54,8 @@ describe('Invite to All Venues Feature', () => {
 
   beforeEach(() => {
     jest.clearAllMocks()
+    // El negocio sigue en su organización al guardar (hz:f5c19a81:D1).
+    ;(prismaMock.$queryRaw as jest.Mock).mockResolvedValue([{ id: 'venue' }])
 
     // Setup common mocks
     prismaMock.venue.findUnique.mockResolvedValue(mockVenue as any)
