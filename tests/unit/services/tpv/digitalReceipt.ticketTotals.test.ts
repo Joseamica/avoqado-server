@@ -240,3 +240,59 @@ describe('generateDigitalReceipt · la cortesía en $0 de Mesas (D41 «C»)', ()
     expect(snapshot.items.map((i: any) => i.total)).toEqual([25, 20, 30])
   })
 })
+
+// hz:eee2741e:D2: un combo de $80 (Café $50 + Pan $50, con $20 de rebaja repartidos) y un Agua suelta de $20.
+describe('generateDigitalReceipt · combos', () => {
+  const renglon = (id: string, nombre: string, unitPrice: number, total: number, orderPromotionId: string | null = null) => ({
+    id,
+    productName: nombre,
+    quantity: 1,
+    unitPrice,
+    total,
+    discountAmount: unitPrice - total,
+    isCortesia: false,
+    weightQuantity: null,
+    modifiers: [],
+    product: { name: nombre },
+    orderPromotionId,
+  })
+
+  it('🔴 el combo sale con su nombre y su precio, y sus piezas sin precio debajo; los renglones siguen sumando el subtotal', async () => {
+    prismaMock.orderPromotion.findMany.mockResolvedValue([{ id: 'op1', snapshotJson: { name: 'Combo Desayuno' } }])
+    prismaMock.payment.findUnique.mockResolvedValue(
+      cobro({
+        amount: 100,
+        tipAmount: 0,
+        order: {
+          subtotal: 100,
+          serviceChargeAmount: 0,
+          total: 100,
+          items: [renglon('i1', 'Café', 50, 40.01, 'op1'), renglon('i2', 'Agua', 20, 20), renglon('i3', 'Pan', 50, 39.99, 'op1')],
+        },
+      }),
+    )
+    await generateDigitalReceipt('pay_1')
+    const { items, ticketTotals } = snapshotCreado()
+    expect(items.map((i: any) => [i.productName, i.unitPrice, i.total, i.pieza ?? false])).toEqual([
+      ['Combo Desayuno', 80, 80, false],
+      ['Café', 0, 0, true],
+      ['Pan', 0, 0, true],
+      ['Agua', 20, 20, false],
+    ])
+    expect(items.reduce((s: number, i: any) => s + centavos(i.total), 0)).toBe(centavos(ticketTotals.subtotal))
+  })
+
+  it('sin combos no consulta nada y los renglones salen como siempre', async () => {
+    prismaMock.payment.findUnique.mockResolvedValue(
+      cobro({
+        amount: 20,
+        tipAmount: 0,
+        order: { subtotal: 20, serviceChargeAmount: 0, total: 20, items: [renglon('i2', 'Agua', 20, 20)] },
+      }),
+    )
+    await generateDigitalReceipt('pay_1')
+    expect(prismaMock.orderPromotion.findMany).not.toHaveBeenCalled()
+    expect(snapshotCreado().items).toHaveLength(1)
+    expect(snapshotCreado().items[0]).not.toHaveProperty('pieza')
+  })
+})
