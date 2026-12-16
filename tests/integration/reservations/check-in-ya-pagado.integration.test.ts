@@ -277,7 +277,7 @@ describe('D20 0a — check-in de una reserva ya pagada (integration, real DB)', 
       order.items.map(i => [i.quantity, Number(i.unitPrice), Number(i.total), i.modifiers.map(m => [m.quantity, Number(m.price)])]),
     ).toEqual([
       [1, 0, 50, [[1, 50]]],
-      [1, 200, 200, [[1, 50]]],
+      [1, 200, 250, [[1, 50]]],
     ])
     // Piezas del extra que lee inventario: cantidad del renglón × cantidad del extra, sumadas.
     expect(order.items.reduce((n, i) => n + i.quantity * i.modifiers.reduce((k, m) => k + m.quantity, 0), 0)).toBe(2)
