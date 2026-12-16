@@ -602,6 +602,20 @@ describe('🔴 la cortesía de Mesas y la de Mostrador comisionan lo mismo (enca
       expect(await calculateCategoryFilteredAmount('o', ['uno'], CONFIG_DEFAULT)).toBe(230)
     })
 
+    it('🔴 Astra p1: en la cuenta de una reserva, un combo cuyo descuento vale lo mismo que su extra no lo suma dos veces', async () => {
+      // Dos productos de $100 en combo por $160 y un extra de $20 en el primero: guarda $100 − $20 + $20 = $100. La cuenta cobra $180.
+      const combo = { discountAmount: 20, orderPromotionId: 'promo' }
+      montar([{ ...conExtra(100, 1, 100, 20), ...combo }, r('b-dos', 100, 80, 20, 'uno', { orderPromotionId: 'promo' })] as Renglon[], 0)
+      ;(prisma.order.findUnique as jest.Mock).mockResolvedValue({
+        discountAmount: 0,
+        contratoDePrecio: null,
+        taxAmount: 0,
+        reservationId: 'r',
+      })
+      expect(await calculateCategoryFilteredAmount('o', ['uno'], CONFIG_DEFAULT)).toBe(180)
+      expect(await calculateCategoryFilteredAmount('o', ['uno'], CONFIG_PRE_DESCUENTO)).toBe(220)
+    })
+
     it('🔴 Codex r1: fuera de una reserva, un precio que bajó justo lo que suman los extras no se confunde con «total sin extras»', async () => {
       // $100 + extra $10, y otra pieza a $80 + $10: la cuenta cobra $200. Por precio serían $220.
       montar([conExtra(100, 2, 200, 10)], 0)
