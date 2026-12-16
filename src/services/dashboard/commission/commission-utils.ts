@@ -463,6 +463,7 @@ export const ORDEN_PARA_REPARTO_SELECT = {
     ...ordenParaIvaSelect.items,
     select: {
       ...ordenParaIvaSelect.items.select,
+      taxAmount: true,
       weightQuantity: true,
       modifiers: { select: { price: true, quantity: true } },
     },
@@ -514,27 +515,65 @@ export function ivaDelCobro(payment: { amount: Decimal; order: OrdenParaIva | nu
   return new Prisma.Decimal(splitPaymentIvaByOrderRates(centavos, grossByRateFromOrder(payment.order)).taxCents).div(100)
 }
 
-/**
- * Lo que el POS le cobró a UN renglón antes de descuentos (A1e, Codex r4-1): por peso, precio/kg × kilos redondeado al centavo
- * —la expresión de `order.tpv.service.ts:1738` y `order.mobile.service.ts:666`; ninguno la exporta—; por pieza, precio ×
- * cantidad; y los extras, por unidad × cantidad. Las ventas por peso guardan `quantity = 1` y los kilos en `weightQuantity`:
- * multiplicar por `quantity` cobraba un kilo entero ($116 por 0.5 kg). Lo usan la lista de la orden y los renglones de
- * categorías.
- */
-function importeDelRenglon(it: {
+/** Un renglón como está guardado: lo que hace falta para saber cuánto cobró. */
+type RenglonGuardado = {
   quantity: number
   unitPrice: Decimal | number
   weightQuantity?: Decimal | number | null
   total?: Decimal | number | null
   discountAmount?: Decimal | number | null
+  taxAmount?: Decimal | number | null
+  isCortesia?: boolean | null
+  orderPromotionId?: string | null
   modifiers?: Array<{ price: Decimal | number; quantity: number }>
-}): number {
+}
+
+/**
+ * El importe de UN renglón según su PRECIO (A1e, Codex r4-1): por peso, precio/kg × kilos redondeado al centavo
+ * —la expresión de `order.tpv.service.ts:1738` y `order.mobile.service.ts:666`; ninguno la exporta—; por pieza, precio ×
+ * cantidad; y los extras, por unidad × cantidad. Las ventas por peso guardan `quantity = 1` y los kilos en `weightQuantity`:
+ * multiplicar por `quantity` cobraba un kilo entero ($116 por 0.5 kg).
+ */
+function importePorPrecio(it: RenglonGuardado): number {
   const extras = (it.modifiers ?? []).reduce((s, m) => s + Number(m.price) * m.quantity, 0) * it.quantity
   const base =
     it.weightQuantity != null
       ? basePorPesoCents({ ...it, weightQuantity: it.weightQuantity }, extras) / 100
       : Number(it.unitPrice) * it.quantity
   return base + extras
+}
+
+/**
+ * ¿`bruto` es el importe que guardó el `total` del renglón? (Codex r5) Vale cualquiera de las formas reales, al centavo: bruto
+ * (Mostrador), sin extras (los escritores que no los suman al `total`), neto de su descuento (cortesía de Mesas en $0, pieza de combo)
+ * o neto y sin extras.
+ */
+function cuadraConSuTotal(it: RenglonGuardado, bruto: number): boolean {
+  // na741eab: una cortesía no entra al reparto de las filas de cuenta (se re-derivan sin lo regalado) y su base sale de lo que
+  // cobró (`loadOrderCommissionLines`), no del precio × cantidad: cuadra en cualquiera de sus formas (la de Mesas con un combo es total
+  // 0 y un regalo NETO de su promoción, que ninguna de las de abajo reconoce).
+  if (it.isCortesia) return true
+  if (it.total == null) return false
+  const c = (n: number) => Math.round(n * 100)
+  const extras = c((it.modifiers ?? []).reduce((s, m) => s + Number(m.price) * m.quantity, 0) * it.quantity)
+  const descuento = c(Number(it.discountAmount ?? 0))
+  const total = c(Number(it.total))
+  return [0, extras, descuento, extras + descuento].some(menos => Math.abs(c(bruto) - menos - total) <= 1)
+}
+
+/**
+ * Lo que el POS le cobró a UN renglón antes de descuentos. Lo usan la lista de la orden y los renglones de categorías.
+ *
+ * 🔴 hz:b315a89d:D4: si el precio del renglón ya no explica su `total`, manda el `total`, que es lo que cobra la cuenta. Pasa cuando el
+ * dueño cambia el precio de un producto y la terminal vuelve a guardar ese renglón en una cuenta abierta: `quantity` y `total` se
+ * actualizan y `unitPrice` se queda (2 × $100 más una de $120 son $320; por precio comisionaba $300).
+ * - Una pieza de combo guarda su `total` ya sin su parte del descuento (`discountAmount`): se le suma, porque quien llama la resta.
+ * - Un renglón con IVA aparte (sólo los que trae otro sistema; Avoqado guarda 0) sigue por precio: su `total` puede traer ese IVA.
+ */
+function importeDelRenglon(it: RenglonGuardado): number {
+  const porPrecio = importePorPrecio(it)
+  if (it.total == null || Number(it.taxAmount ?? 0) > 0 || cuadraConSuTotal(it, porPrecio)) return porPrecio
+  return Number(it.total) + (it.orderPromotionId ? Number(it.discountAmount ?? 0) : 0)
 }
 
 /**
@@ -923,25 +962,6 @@ export async function findActiveCommissionConfigs(
   return orgConfigs.map(c => ({ ...c, roleRates: c.roleRates as RoleRates | null, tiers: c.tiers as CommissionTierData[] }))
 }
 
-/**
- * ¿El importe de lista del renglón (`importeDelRenglon`: precio × cantidad + extras) es el que guardó su `total`? (Codex r5)
- * Vale cualquiera de las formas reales, al centavo: bruto (Mostrador), sin extras (los escritores que no los suman al `total`),
- * neto de su descuento (cortesía de Mesas en $0, pieza de combo) o neto y sin extras.
- */
-function renglonCuadraConSuTotal(it: Parameters<typeof importeDelRenglon>[0] & { isCortesia?: boolean | null }): boolean {
-  // na741eab: una cortesía no entra al reparto de las filas de cuenta (se re-derivan sin lo regalado) y su base sale de lo que
-  // cobró (`loadOrderCommissionLines`), no del precio × cantidad: cuadra en cualquiera de sus formas (la de Mesas con un combo es total
-  // 0 y un regalo NETO de su promoción, que ninguna de las de abajo reconoce).
-  if (it.isCortesia) return true
-  if (it.total == null) return false
-  const c = (n: number) => Math.round(n * 100)
-  const bruto = c(importeDelRenglon(it))
-  const extras = c((it.modifiers ?? []).reduce((s, m) => s + Number(m.price) * m.quantity, 0) * it.quantity)
-  const descuento = c(Number(it.discountAmount ?? 0))
-  const total = c(Number(it.total))
-  return [bruto, bruto - extras, bruto - descuento, bruto - extras - descuento].some(v => Math.abs(v - total) <= 1)
-}
-
 /** Un renglón de la orden con su id y sus piezas. */
 export type RenglonDeComision = OrderLineForCommission & { id: string; piezas: number }
 /** La orden ya leída, con su descuento de ORDEN separado del de renglón. */
@@ -1011,6 +1031,8 @@ export async function loadOrderCommissionLines(orderId: string, db: Prisma.Trans
         taxAmount: true,
         discountAmount: true,
         isCortesia: true,
+        // D4: una pieza de combo guarda su `total` neto (`importeDelRenglon`).
+        orderPromotionId: true,
         // Final-fix I1: la tasa del renglón es la de la póliza (sello > tratamiento del producto > 16 %).
         ivaTratamiento: true,
         modifiers: { select: { price: true, quantity: true } },
@@ -1040,9 +1062,9 @@ export async function loadOrderCommissionLines(orderId: string, db: Prisma.Trans
     }
   })
 
-  // Codex r5: las filas reparten sobre los `total` guardados y esta base parte del precio × cantidad. Si algún renglón no cuadra
-  // (p. ej. precio cambiado a media cuenta: `total` nuevo, `unitPrice` viejo), la regla de siempre.
-  const filasLegibles = filas.length <= TOPE_DE_FILAS && orderItems.every(renglonCuadraConSuTotal) ? filas : null
+  // Codex r5: las filas reparten sobre los `total` guardados. Si el importe de algún renglón no cuadra con el suyo (sin `total`, o con
+  // IVA aparte), la regla de siempre. Un precio cambiado a media cuenta ya cuadra: su importe es su `total` (D4).
+  const filasLegibles = filas.length <= TOPE_DE_FILAS && orderItems.every((it, i) => cuadraConSuTotal(it, lines[i].gross)) ? filas : null
   const cabecera = decimalToNumber(order?.discountAmount)
 
   return {
