@@ -4289,6 +4289,17 @@ router.post(
 )
 
 /**
+ * GET /api/v1/mobile/venues/:venueId/purchase-orders/costos-sugeridos?supplierId=&ids=a,b
+ * hz:99a60f18:D1: costo sugerido por renglón. Va ANTES de `/:poId`, que tomaría «costos-sugeridos» como folio.
+ */
+router.get(
+  '/venues/:venueId/purchase-orders/costos-sugeridos',
+  authenticateTokenMiddleware,
+  checkPermission('inventory:read'),
+  purchaseOrderMobileController.getCostosSugeridos,
+)
+
+/**
  * GET /api/v1/mobile/venues/:venueId/purchase-orders/on-order
  * D54: por artículo, las órdenes abiertas que ya lo traen (aviso de «Nueva orden» en la tablet). Sólo lee.
  * Query: { productIds?, rawMaterialIds?, excludeOrderId? } — ids separados por coma, hasta 100.
@@ -4324,6 +4335,17 @@ router.put(
   // D44 (hz:77bc0e80:D44): «editar», como el panel; con «crear» se aprobaba y se metían existencias.
   checkPermission('inventory:update'),
   purchaseOrderMobileController.updateStatus,
+)
+
+/**
+ * POST /api/v1/mobile/venues/:venueId/purchase-orders/:poId/email
+ * «Mandar por correo» la orden al proveedor (hz:99a60f18:D1). `Idempotency-Key` por confirmación; body: { updatedAt, correo }
+ */
+router.post(
+  '/venues/:venueId/purchase-orders/:poId/email',
+  authenticateTokenMiddleware,
+  checkPermission('inventory:update'),
+  purchaseOrderMobileController.mandarPorCorreo,
 )
 
 /**

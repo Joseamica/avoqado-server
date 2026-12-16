@@ -29,6 +29,7 @@ describe('updateCustomer · marca de contacto cambiado por el personal', () => {
   beforeEach(() => {
     prismaMock.customer.findFirst.mockResolvedValueOnce(ficha() as any).mockResolvedValue(null)
     prismaMock.customer.update.mockResolvedValue(ficha() as any)
+    prismaMock.$queryRaw.mockResolvedValue([]) // nadie más con ese teléfono en otro formato
   })
   const dataEscrita = () => (prismaMock.customer.update.mock.calls[0][0] as any).data
 

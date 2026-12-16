@@ -83,6 +83,7 @@ beforeEach(() => {
 
 describe('correo de la orden de compra al proveedor', () => {
   const enviar = async (orden: unknown) => {
+    prismaMock.$queryRaw.mockResolvedValue([{ id: 'po-1' }]) // el candado de la orden
     prismaMock.purchaseOrder.findUnique.mockResolvedValue(orden)
     await expect(service.sendPurchaseOrderEmailAsync('venue-1', 'po-1')).resolves.toBe(true)
     return mockSend.mock.calls[0][0] as { subject: string; html: string; text: string }
@@ -136,6 +137,7 @@ describe('PDF de la orden de compra', () => {
   const textos = async (items: unknown[]) => {
     const text = jest.spyOn(PDFDocument.prototype, 'text')
     try {
+      prismaMock.$queryRaw.mockResolvedValue([{ id: 'po-1' }]) // el candado de la orden
       prismaMock.purchaseOrder.findUnique.mockResolvedValue(ordenCon(items))
       await service.generatePurchaseOrderPDF('venue-1', 'po-1')
       return text.mock.calls.map(args => ({ t: String(args[0]), y: args[2] as unknown as number }))
@@ -175,6 +177,7 @@ describe('PDF de la orden de compra', () => {
       return text.apply(this, a)
     }
     try {
+      prismaMock.$queryRaw.mockResolvedValue([{ id: 'po-1' }]) // el candado de la orden
       prismaMock.purchaseOrder.findUnique.mockResolvedValue({ ...ordenCon(items), ...extra })
       await service.generatePurchaseOrderPDF('venue-1', 'po-1')
       return dibujado
