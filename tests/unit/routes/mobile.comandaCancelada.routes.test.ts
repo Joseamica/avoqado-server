@@ -9,9 +9,7 @@ import { comandasCanceladas } from '@/controllers/mobile/order.mobile.controller
 import { comandaCanceladaSchema } from '@/schemas/mobile/comandaCancelada.mobile.schema'
 import { llavesCanceladas } from '@/services/mobile/comandaCancelada.mobile.service'
 
-const ruta = (mobileRouter as any).stack.find(
-  (l: any) => l.route?.path === '/venues/:venueId/comandas/canceladas' && l.route.methods.post,
-)
+const ruta = (mobileRouter as any).stack.find((l: any) => l.route?.path === '/venues/:venueId/comandas/canceladas' && l.route.methods.post)
 
 describe('comandas canceladas', () => {
   it('con sesión y orders:read, que ya trae quien manda comandas', () => {
