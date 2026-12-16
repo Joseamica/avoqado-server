@@ -150,6 +150,11 @@
       "linea": 490
     },
     {
+      "ruta": "El ticket dice el nombre de cada descuento, premio o cortesía; si no suman exacto, «Descuento»",
+      "archivo": "app/src/main/java/com/avoqado/pos/printing/receiptlayout/ReceiptLayoutInterpreter.kt",
+      "linea": 206
+    },
+    {
       "ruta": "Problema: una cuenta de un solo pago trae sus productos; sin respuesta del servidor dice «Saldo pendiente»",
       "archivo": "app/src/main/java/com/avoqado/pos/payment/presentation/ReciboDeMesa.kt",
       "linea": 106

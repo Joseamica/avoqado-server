@@ -190,15 +190,26 @@ export async function scanWalletPass(
   // Un código de otro negocio, uno revocado o basura escaneada: todos igual. No se
   // distingue entre ellos ni en la respuesta ni en el mensaje.
   if (!pass) return { found: false }
+  return tarjetaParaLaCaja(venueId, pass.customerId, opciones)
+}
 
+/**
+ * hz:797e1cc9:D2: la tarjeta de una clienta que la caja ya conoce: la escaneada o la elegida por nombre en «Cobrar»
+ * (`GET …/stamp-card/checkout`). La misma respuesta para las dos, para que la caja abra el mismo aviso.
+ */
+export async function tarjetaParaLaCaja(
+  venueId: string,
+  customerId: string,
+  opciones: { aceptaCombos?: boolean; conFicha?: boolean } = {},
+): Promise<ScanWalletPassResult> {
   const [customer, estado, { premios, total }, regla, stampThisSale, descuentos] = await Promise.all([
     prisma.customer.findFirst({
-      where: { id: pass.customerId, venueId },
+      where: { id: customerId, venueId },
       // 🔴 Sólo el nombre. Ver la nota de privacidad arriba.
       select: { id: true, firstName: true, lastName: true },
     }),
-    getStampCardStatus(venueId, pass.customerId),
-    premiosParaLaCaja(venueId, pass.customerId, opciones.aceptaCombos === true),
+    getStampCardStatus(venueId, customerId),
+    premiosParaLaCaja(venueId, customerId, opciones.aceptaCombos === true),
     // La regla de «qué da sello» no depende del pronóstico (que tiene plazo): la caja la necesita aunque salga `UNCHECKED`.
     // Codex código r1 · H5: es una lectura secundaria: si falla o tarda, el escaneo identifica al cliente igual y `earnRule` no viaja.
     conPlazo(
@@ -209,10 +220,10 @@ export async function scanWalletPass(
       PLAZO_DEL_PRONOSTICO_MS,
     ).catch(() => undefined), // `undefined` = no se pudo comprobar (distinto de `null`: «sin regla, toda venta suma»)
     // Si el pronóstico falla o tarda, el escaneo sale igual, con `UNCHECKED` (la app ni promete ni niega): nunca lo tumba ni lo atrasa.
-    conPlazo(pronosticoDelSello(venueId, pass.customerId), PLAZO_DEL_PRONOSTICO_MS).catch(() => SIN_COMPROBAR),
+    conPlazo(pronosticoDelSello(venueId, customerId), PLAZO_DEL_PRONOSTICO_MS).catch(() => SIN_COMPROBAR),
     // D4 · B: lectura secundaria, como la regla: si falla o tarda, el escaneo identifica a la clienta igual y el campo no viaja.
     opciones.conFicha
-      ? conPlazo(descuentosDeLosClientes(venueId, [pass.customerId]), PLAZO_DEL_PRONOSTICO_MS).catch(() => undefined)
+      ? conPlazo(descuentosDeLosClientes(venueId, [customerId]), PLAZO_DEL_PRONOSTICO_MS).catch(() => undefined)
       : undefined,
   ])
 

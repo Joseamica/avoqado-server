@@ -25,6 +25,8 @@ keywords:
   - sólo salió una parte en el ticket
   - el ticket dice saldo pendiente
   - el ticket no trae los productos
+  - el ticket sólo dice descuento
+  - nombre del descuento en el ticket
 ---
 
 ## Pasos
@@ -48,3 +50,4 @@ keywords:
 - Antes de la 2.25.81, el ticket de una cuenta cobrada desde *Cuentas* dice «Saldo pendiente» aunque haya internet: actualiza el POS, y mientras tanto imprímelo desde *Cuentas* (paso 4).
 - *Imprimir ticket de la venta* no sale si la venta tuvo una devolución o se cobró de más. Si sale «Esta venta cambió después de cobrarse. Imprime el ticket de cada cobro.», usa los botones de cada cobro.
 - El ticket completo reimpreso no trae cuánto recibiste ni el cambio: ese dato sólo sale en el que se imprime al cobrar.
+- Desde la 2.25.81, el ticket dice el nombre de cada descuento («Buen Fin»), del premio («Premio: Bebida + Flan») o «Cortesía». El cliente lee el nombre que le puso el dueño o, si el descuento se puso a mano, lo que se escribió en «Nombre (opcional)»: no pongas ahí notas internas. El motivo de una cortesía nunca sale. Si dice sólo «Descuento», no tenía nombre o los importes por nombre no sumaban exacto: el total cobrado es el correcto.
