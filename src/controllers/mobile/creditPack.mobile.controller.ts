@@ -64,7 +64,7 @@ export const getBalance = async (req: Request, res: Response, next: NextFunction
 export const sellPack = async (req: Request, res: Response, next: NextFunction) => {
   try {
     const { venueId, packId } = req.params
-    const { customerId, note, deliveryKey, saleProof, cobradoEnOrden } = req.body
+    const { customerId, note, deliveryKey, saleProof, cobradoEnOrden, soldByStaffId } = req.body
 
     if (!customerId) {
       return res.status(400).json({ success: false, message: 'customerId es requerido' })
@@ -90,6 +90,8 @@ export const sellPack = async (req: Request, res: Response, next: NextFunction) 
       deliveryKey,
       foto,
       cobradoEnOrden,
+      // hz:1f4cd856:D1: opcional, sólo un registro. Uno ilegible se ignora en vez de un 400: no puede atorar un paquete ya cobrado.
+      soldByStaffId: typeof soldByStaffId === 'string' && /^[\w-]{1,64}$/.test(soldByStaffId) ? soldByStaffId : undefined,
     })
     return res.status(201).json({ success: true, purchase })
   } catch (error) {
