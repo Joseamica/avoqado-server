@@ -255,6 +255,8 @@ const LECTORES: Record<string, Decision> = {
   'services/shared/ligaDeClienteEnVenta.ts': 'IGUAL: lo cobrado decide «venta cobrada»',
   'services/shared/loyaltyOnLateCustomer.ts': 'IGUAL: lealtad tardía: el pago de la venta da puntos',
   'services/shared/loyaltyOnPaidOrder.ts': 'IGUAL: es pago real de la venta; da puntos',
+  'services/wallet/stampLedger.service.ts':
+    'IGUAL: sólo cuenta devoluciones para decidir si el sello se queda, igual que `ventaTieneReembolso`; la venta nueva de un Cambio no lleva anticipo',
   'services/shared/pagadaPeroAbierta.ts': 'IGUAL: lo pagado que cubre la cuenta; el reverso la deja cancelada',
   'services/shared/puntosAlReembolsar.ts': 'IGUAL: su reverso quita los puntos que dio',
   'services/shared/saldoReabiertoAlReembolsar.ts':
