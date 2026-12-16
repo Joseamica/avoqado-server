@@ -5,7 +5,7 @@
 import { StaffRole } from '@prisma/client'
 import { loQueNecesita } from '@/lib/dependenciasDelEditor'
 import { permissionListGrants } from '@/lib/permissions'
-import { listaTrasCambios, permisosConocidos } from '@/lib/permisosDelRol'
+import { listaTrasCambios, NOMBRES_QUE_NO_SE_GUARDAN, permisosConocidos } from '@/lib/permisosDelRol'
 
 const lista = (r: ReturnType<typeof listaTrasCambios>): string[] => {
   if (!('lista' in r)) throw new Error(`esperaba lista, llegó ${JSON.stringify(r)}`)
@@ -85,9 +85,12 @@ describe('listaTrasCambios', () => {
     const r = lista(listaTrasCambios(['*:*'], { accesoTotal: false, marcar: [], desmarcar: [] }))
     expect(r).not.toContain('*:*')
     expect(r).toContain('orders:delete')
-    for (const p of permisosConocidos()) expect(permissionListGrants(r, p)).toBe(true)
+    // 4d-1: el nombre viejo de la cortesía de la terminal nunca se guarda (sólo sale en la respuesta a la TPV).
+    const seGuardan = permisosConocidos().filter(p => !NOMBRES_QUE_NO_SE_GUARDAN.includes(p))
+    for (const p of seGuardan) expect(permissionListGrants(r, p)).toBe(true)
+    expect(r).not.toContain('tpv-orders:comp')
     const sinUno = lista(listaTrasCambios(['*:*'], { accesoTotal: false, marcar: [], desmarcar: ['payments:refund-to-cash'] }))
-    expect(permisosConocidos().filter(p => !permissionListGrants(sinUno, p))).toEqual(['payments:refund-to-cash'])
+    expect(seGuardan.filter(p => !permissionListGrants(sinUno, p))).toEqual(['payments:refund-to-cash'])
   })
 
   it('SUPERADMIN al apagar «Todos»: las dos casillas del catálogo de sucursal sólo si ya estaban por nombre', () => {

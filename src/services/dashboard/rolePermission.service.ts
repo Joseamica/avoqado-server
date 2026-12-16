@@ -367,6 +367,7 @@ export async function guardarCambiosDelPuesto(p: {
   versionApariencia?: string
   cambioApariencia?: boolean
 }> {
+  // El nombre viejo de la cortesía nunca llega aquí: lo rechaza `exigirEditorDePermisosAlDia` en la ruta (4d-1, opción 3).
   const { venueId, role, cambios, version, modifiedById, modifierRole } = p
   // `efectivosDeFila` no lee listas exactas en SUPERADMIN: guardarla volvería exacta una fila que nadie lee.
   if (role === StaffRole.SUPERADMIN) {
