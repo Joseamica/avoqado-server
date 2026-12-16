@@ -1,0 +1,82 @@
+/**
+ * Planes libres C2 (revisión): aprobar un pedido SPEI con su depósito deja el PAID en la bitácora, dentro de la transacción que lo
+ * paga y a nombre del SUPERADMIN que aprobó. La liga del correo (familia A) no audita el PAID en B y sigue igual.
+ */
+import { prismaMock } from '@tests/__helpers__/setup'
+
+const mockRegistrar = jest.fn()
+const mockDarDestino = jest.fn()
+jest.mock('@/services/depositos/depositos.service', () => ({
+  ...jest.requireActual('@/services/depositos/depositos.service'),
+  registrarAbono: (...a: unknown[]) => mockRegistrar(...a),
+  darDestino: (...a: unknown[]) => mockDarDestino(...a),
+}))
+const mockAudit = jest.fn()
+jest.mock('@/services/activityAudit.service', () => ({ writeLegacyActivityAuditTx: (...a: unknown[]) => mockAudit(...a) }))
+jest.mock('@/services/email.service', () => ({
+  __esModule: true,
+  default: { sendTerminalOrderPaymentConfirmed: jest.fn(), sendTerminalOrderSerialAssignmentRequest: jest.fn() },
+}))
+
+import { aprobarSpeiConDeposito } from '@/services/dashboard/terminalOrder/terminalOrder.service'
+import { normalizarDeposito } from '@/services/depositos/depositos.service'
+
+const subido = new Date('2026-12-15T18:00:00.000Z')
+const pedido = {
+  id: 'ord_1',
+  venueId: 'v',
+  orderNumber: 'AVO-0001',
+  paymentMethod: 'SPEI',
+  paymentStatus: 'PROOF_UPLOADED',
+  totalCents: 116000,
+  speiProofUploadedAt: subido,
+}
+const deposito = () => normalizarDeposito({ bancoEmisor: '40012', fechaOperacion: '2026-12-14', clave: 'ABC123', montoCents: 116000 })
+const quien = { id: 'staff_1', email: 'super@avoqado.test' }
+
+function txQuePaga(cuantos: number) {
+  return {
+    terminalOrder: {
+      findUnique: jest.fn().mockResolvedValue(pedido),
+      updateMany: jest.fn().mockResolvedValue({ count: cuantos }),
+      findUniqueOrThrow: jest.fn().mockResolvedValue({ ...pedido, paymentStatus: 'PAID', items: [] }),
+    },
+  }
+}
+
+beforeAll(() => {
+  process.env.TERMINAL_ORDER_TOKEN_SECRET = 'test-secret-32chars-min-required-x'
+})
+beforeEach(() => {
+  jest.clearAllMocks()
+  mockRegistrar.mockResolvedValue({ id: 'dep_1', montoCents: 116000, revision: 1, destino: 'SIN_APLICAR', terminalOrderId: null })
+  mockDarDestino.mockResolvedValue({})
+})
+
+it('escribe PEDIDO_TERMINAL_SPEI_APROBADO después del PAID, en la misma transacción y a nombre de quien aprobó', async () => {
+  const tx = txQuePaga(1)
+  prismaMock.$transaction.mockImplementation((cb: any) => cb(tx))
+
+  await aprobarSpeiConDeposito('ord_1', quien, { comprobanteSubidoEn: subido, deposito: deposito() })
+
+  expect(mockAudit).toHaveBeenCalledTimes(1)
+  expect(mockAudit).toHaveBeenCalledWith(tx, {
+    staffId: 'staff_1',
+    venueId: 'v',
+    action: 'PEDIDO_TERMINAL_SPEI_APROBADO',
+    entity: 'TerminalOrder',
+    entityId: 'ord_1',
+    data: { orderNumber: 'AVO-0001', depositoId: 'dep_1', totalCents: 116000, aprobadoPor: 'super@avoqado.test' },
+  })
+  expect(tx.terminalOrder.updateMany.mock.invocationCallOrder[0]).toBeLessThan(mockAudit.mock.invocationCallOrder[0])
+})
+
+it('si subieron otro comprobante (COMPROBANTE_CAMBIO) no deja rastro de un PAID', async () => {
+  const tx = txQuePaga(0)
+  prismaMock.$transaction.mockImplementation((cb: any) => cb(tx))
+
+  await expect(aprobarSpeiConDeposito('ord_1', quien, { comprobanteSubidoEn: subido, deposito: deposito() })).rejects.toMatchObject({
+    code: 'COMPROBANTE_CAMBIO',
+  })
+  expect(mockAudit).not.toHaveBeenCalled()
+})

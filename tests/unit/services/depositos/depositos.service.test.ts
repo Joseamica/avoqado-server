@@ -8,6 +8,8 @@ jest.mock('@/services/moneyCases/abrirCasos', () => ({ abrirCasos: jest.fn().moc
 jest.mock('@/services/activityAudit.service', () => ({ writeLegacyActivityAuditTx: jest.fn().mockResolvedValue(undefined) }))
 jest.mock('@/services/privateStorage.service', () => ({ buildPrivateFilePath: jest.fn(), savePrivateFileAtPath: jest.fn() }))
 
+import { Prisma } from '@prisma/client'
+import { prismaMock } from '@tests/__helpers__/setup'
 import { abrirCasos } from '@/services/moneyCases/abrirCasos'
 import { writeLegacyActivityAuditTx } from '@/services/activityAudit.service'
 import {
@@ -19,6 +21,7 @@ import {
   fechaCorta,
   normalizarDeposito,
   registrarAbono,
+  registrarSalida,
 } from '@/services/depositos/depositos.service'
 
 const valido = { bancoEmisor: '40012', fechaOperacion: '2026-12-14', clave: 'ABC123', montoCents: 54900 }
@@ -214,5 +217,137 @@ describe('bajarLoAplicado (Fallo #3): el único que baja lo aplicado', () => {
     const tx = txFalsa()
     await expect(bajarLoAplicado(tx as any, 'dep', { bajaCents: 0, staffId: 's', instante })).rejects.toMatchObject({ statusCode: 400 })
     expect(tx.depositoRecibido.updateMany).not.toHaveBeenCalled()
+  })
+})
+
+describe('revisión C2: el rastro del registro y la deuda que baja', () => {
+  const dia = new Date('2026-12-14T00:00:00.000Z')
+  beforeEach(() => jest.clearAllMocks())
+  afterEach(() => {
+    delete entorno.SPEI_BANCO_DE_AVOQADO
+  })
+
+  it('registrarAbono: la primera vez escribe DEPOSITO_SPEI_REGISTRADO en su transacción; la misma llave otra vez, no', async () => {
+    const tx = txFalsa()
+    const d = normalizarDeposito(valido)
+    const fila = {
+      id: 'dep_1',
+      ...d,
+      venueId: 'v',
+      destino: 'SIN_APLICAR',
+      revision: 1,
+      registradoEnIntentoId: null,
+      registradoEnPedidoId: 'ped_1',
+    }
+    tx.depositoRecibido.createMany.mockResolvedValueOnce({ count: 1 }).mockResolvedValueOnce({ count: 0 })
+    tx.depositoRecibido.findUniqueOrThrow.mockResolvedValue(fila)
+    const quien = { venueId: 'v', staffId: 's', registradoEnPedidoId: 'ped_1' }
+
+    await registrarAbono(tx as any, d, quien)
+    expect(writeLegacyActivityAuditTx).toHaveBeenCalledWith(tx, {
+      staffId: 's',
+      venueId: 'v',
+      action: 'DEPOSITO_SPEI_REGISTRADO',
+      entity: 'DepositoRecibido',
+      entityId: 'dep_1',
+      data: {
+        bancoEmisor: '40012',
+        fechaOperacion: '2026-12-14',
+        clave: 'ABC123',
+        montoCents: 54900,
+        registradoEnIntentoId: null,
+        registradoEnPedidoId: 'ped_1',
+      },
+    })
+    await registrarAbono(tx as any, d, quien)
+    expect(writeLegacyActivityAuditTx).toHaveBeenCalledTimes(1)
+  })
+
+  it('darDestino a un pedido: DEPOSITO_SPEI_APLICADO lleva el terminalOrderId', async () => {
+    const tx = txFalsa()
+    const fila = {
+      id: 'dep_1',
+      venueId: 'v',
+      bancoEmisor: '40012',
+      clave: 'ABC123',
+      fechaOperacion: dia,
+      montoCents: 54900,
+      aplicadoCents: 0,
+      devueltoCents: 0,
+      explicadoCents: 0,
+      destino: 'SIN_APLICAR',
+      revision: 1,
+    }
+    tx.depositoRecibido.findUnique.mockResolvedValue(fila)
+    tx.depositoRecibido.updateMany.mockResolvedValue({ count: 1 })
+    tx.depositoRecibido.findUniqueOrThrow.mockResolvedValue({
+      ...fila,
+      destino: 'PEDIDO_TERMINAL',
+      terminalOrderId: 'ped_1',
+      aplicadoCents: 54900,
+      revision: 2,
+    })
+    await darDestino(tx as any, 'dep_1', 1, { venueId: 'v', staffId: 's' }, { destino: 'PEDIDO_TERMINAL', terminalOrderId: 'ped_1' })
+    expect(writeLegacyActivityAuditTx).toHaveBeenCalledWith(
+      tx,
+      expect.objectContaining({
+        action: 'DEPOSITO_SPEI_APLICADO',
+        entityId: 'dep_1',
+        data: expect.objectContaining({ destino: 'PEDIDO_TERMINAL', terminalOrderId: 'ped_1' }),
+      }),
+    )
+  })
+
+  it('registrarSalida que cubre una deuda en parte baja su caso SÓLO si sigue abierto (updateMany con resolvedAt: null)', async () => {
+    entorno.SPEI_BANCO_DE_AVOQADO = '40012'
+    const deuda = {
+      id: 'dep_1',
+      venueId: 'v',
+      destino: 'DEVOLUCION',
+      montoCents: 5000,
+      aplicadoCents: 0,
+      devueltoCents: 0,
+      explicadoCents: 0,
+      devolucionTomadaPor: 's',
+      revision: 2,
+    }
+    const tx = {
+      $queryRaw: jest.fn().mockResolvedValue([{ id: 'dep_1' }]),
+      depositoRecibido: {
+        findUniqueOrThrow: jest
+          .fn()
+          .mockResolvedValueOnce(deuda)
+          .mockResolvedValueOnce({ ...deuda, devueltoCents: 1000, revision: 3 }),
+        findUnique: jest.fn().mockResolvedValue(null),
+        update: jest.fn(),
+      },
+      salidaBancaria: {
+        findUnique: jest.fn().mockResolvedValue(null),
+        create: jest.fn().mockResolvedValue({
+          id: 'sal_1',
+          bancoEmisor: '40012',
+          clave: 'SAL1',
+          fechaOperacion: new Date('2026-12-15T00:00:00.000Z'),
+          montoCents: 1000,
+          devueltoCents: 1000,
+        }),
+      },
+      moneyAnomaly: {
+        findMany: jest
+          .fn()
+          .mockResolvedValue([{ id: 'caso_1', amount: new Prisma.Decimal('50.00'), stripeEventId: 'spei-devolucion:dep_1' }]),
+        update: jest.fn(),
+        updateMany: jest.fn().mockResolvedValue({ count: 1 }),
+      },
+    }
+    prismaMock.$transaction.mockImplementationOnce((cb: any) => cb(tx))
+
+    await registrarSalida('dep_1', 's', { deposito: { ...valido, clave: 'SAL1', fechaOperacion: '2026-12-15', montoCents: 1000 } })
+
+    expect(tx.moneyAnomaly.update).not.toHaveBeenCalled()
+    expect(tx.moneyAnomaly.updateMany).toHaveBeenCalledWith({
+      where: { id: 'caso_1', resolvedAt: null },
+      data: { amount: expect.anything() },
+    })
   })
 })

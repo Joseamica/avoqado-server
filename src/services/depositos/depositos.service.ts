@@ -239,7 +239,24 @@ export async function registrarAbono(
   })
   const abono = await tx.depositoRecibido.findUniqueOrThrow({ where: { bancoEmisor_fechaOperacion_clave: llave } })
   if (abono.montoCents !== d.montoCents) throw new ConflictError(TEXTO.IMPORTE_DISTINTO, 'DEPOSITO_IMPORTE_DISTINTO')
-  if (creado === 1) return abono
+  if (creado === 1) {
+    await writeLegacyActivityAuditTx(tx, {
+      staffId: r.staffId,
+      venueId: r.venueId,
+      action: 'DEPOSITO_SPEI_REGISTRADO',
+      entity: 'DepositoRecibido',
+      entityId: abono.id,
+      data: {
+        bancoEmisor: abono.bancoEmisor,
+        fechaOperacion: abono.fechaOperacion.toISOString().slice(0, 10),
+        clave: abono.clave,
+        montoCents: abono.montoCents,
+        registradoEnIntentoId: abono.registradoEnIntentoId,
+        registradoEnPedidoId: abono.registradoEnPedidoId,
+      },
+    })
+    return abono
+  }
 
   const ligar = r.registradoEnIntentoId ?? r.registradoEnPedidoId
   if (
@@ -340,7 +357,7 @@ async function bajarLosCasosDeLaDeuda(tx: Tx, d: DepositoRecibido, devueltoCents
       cerrar.push(c.id)
       porCubrir -= caso
     } else {
-      await tx.moneyAnomaly.update({ where: { id: c.id }, data: { amount: centsAPesos(caso - porCubrir) } })
+      await tx.moneyAnomaly.updateMany({ where: { id: c.id, resolvedAt: null }, data: { amount: centsAPesos(caso - porCubrir) } })
       porCubrir = 0
     }
   }
@@ -452,7 +469,13 @@ export async function darDestino(tx: Tx, depositoId: string, revision: number, r
     action: 'DEPOSITO_SPEI_APLICADO',
     entity: 'DepositoRecibido',
     entityId: depositoId,
-    data: { destino: a.destino, aplicadoCents: abono.aplicadoCents, pendienteCents: pendiente, revision: abono.revision },
+    data: {
+      destino: a.destino,
+      terminalOrderId: abono.terminalOrderId,
+      aplicadoCents: abono.aplicadoCents,
+      pendienteCents: pendiente,
+      revision: abono.revision,
+    },
   })
   return abono
 }

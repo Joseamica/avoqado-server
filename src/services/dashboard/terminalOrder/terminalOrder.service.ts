@@ -20,6 +20,7 @@ import cuid from 'cuid'
 import type { TerminalOrder, TerminalOrderItem } from '@prisma/client'
 import { ConflictError, NotFoundError } from '@/errors/AppError'
 import { darDestino, pesos, registrarAbono, type DepositoNormalizado } from '@/services/depositos/depositos.service'
+import { writeLegacyActivityAuditTx } from '@/services/activityAudit.service'
 
 export function calculateTotals(items: CreateOrderItemInput[]): OrderTotals {
   if (items.length === 0) {
@@ -517,6 +518,15 @@ export async function aprobarSpeiConDeposito(
       },
     })
     if (pagado.count !== 1) throw new ConflictError('Subieron otro comprobante: revísalo', 'COMPROBANTE_CAMBIO')
+    // La liga del correo (familia A) no audita su PAID en B; este camino sí, con quien aprobó.
+    await writeLegacyActivityAuditTx(tx, {
+      staffId: staff.id,
+      venueId: actual.venueId,
+      action: 'PEDIDO_TERMINAL_SPEI_APROBADO',
+      entity: 'TerminalOrder',
+      entityId: orderId,
+      data: { orderNumber: actual.orderNumber, depositoId: abono.id, totalCents: actual.totalCents, aprobadoPor: staff.email },
+    })
     return tx.terminalOrder.findUniqueOrThrow({ where: { id: orderId }, include: { items: true } })
   })
 

@@ -180,13 +180,40 @@ describe('aprobar con los datos del depósito', () => {
       registradoEnPedidoId: p.id,
       aplicadoCents: 116000,
     })
-    expect(await prisma.activityLog.count({ where: { action: 'DEPOSITO_SPEI_APLICADO', staffId: f.ana } })).toBe(1)
+    const abono = await abonoDe(d.clave)
+    const rastro = async () =>
+      prisma.activityLog.findMany({
+        where: { staffId: f.ana, action: { in: ['DEPOSITO_SPEI_REGISTRADO', 'DEPOSITO_SPEI_APLICADO', 'PEDIDO_TERMINAL_SPEI_APROBADO'] } },
+        select: { action: true, entityId: true, venueId: true, data: true },
+        take: 10,
+      })
+    // Revisión C2: el abono queda registrado, su destino nombra el pedido y el PAID lleva a quien aprobó (dos van en la misma
+    // transacción: su hora es la misma, así que no se compara el orden).
+    const filas = await rastro()
+    expect(filas).toHaveLength(3)
+    expect(filas).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({ action: 'DEPOSITO_SPEI_REGISTRADO', entityId: abono.id, venueId: f.venueA }),
+        expect.objectContaining({
+          action: 'DEPOSITO_SPEI_APLICADO',
+          entityId: abono.id,
+          data: expect.objectContaining({ terminalOrderId: p.id }),
+        }),
+        expect.objectContaining({
+          action: 'PEDIDO_TERMINAL_SPEI_APROBADO',
+          entityId: p.id,
+          venueId: f.venueA,
+          data: expect.objectContaining({ depositoId: abono.id, aprobadoPor: 'ana@avoqado.test' }),
+        }),
+      ]),
+    )
     expect(mockCorreos.sendTerminalOrderPaymentConfirmed).toHaveBeenCalledTimes(1)
     expect(mockCorreos.sendTerminalOrderSerialAssignmentRequest).toHaveBeenCalledTimes(1)
 
     const otraVez = await aprobarSpeiConDeposito(p.id, ana(), { comprobanteSubidoEn: p.speiProofUploadedAt, deposito: d })
     expect(otraVez.yaEstaba).toBe(true)
     expect(await prisma.depositoRecibido.count({ where: { clave: d.clave } })).toBe(1)
+    expect(await rastro()).toHaveLength(3)
     expect(mockCorreos.sendTerminalOrderPaymentConfirmed).toHaveBeenCalledTimes(1)
   })
 
