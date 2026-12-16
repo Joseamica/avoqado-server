@@ -2,27 +2,34 @@ import { readFileSync } from 'fs'
 import { join } from 'path'
 
 /**
- * Permisos 4d (Codex 4d código r3 #3): lo guardado con sólo `tpv-orders:comp` recibe `orders:comp`, que es el que hoy concede la
- * cortesía (regla 5: un renombre va con su migración). Se probó contra una copia de la base dentro de una transacción deshecha.
+ * Permisos 4d-1, opción 3 (founder, 15-dic; hz:a3cf9914:D28): la cortesía se guarda con UN solo nombre, el de su ruta.
+ * La migración cambia una vez lo guardado (`tpv-orders:comp` → `orders:comp`, sin repetir) y la base prohíbe guardar el viejo.
+ * La conversión y el candado se prueban contra Postgres en `tests/integration/permisos/cortesiaUnSoloNombre.migracion.integration.test.ts`.
  */
-const SQL = readFileSync(
-  join(__dirname, '../../../prisma/migrations/20261215190000_cortesia_con_el_nombre_de_su_ruta/migration.sql'),
-  'utf8',
-)
+const SQL = readFileSync(join(__dirname, '../../../prisma/migrations/20261216100000_cortesia_un_solo_nombre/migration.sql'), 'utf8')
 
-describe('migración: la cortesía guardada con el nombre viejo recibe el que concede', () => {
+describe('migración: la cortesía se guarda con un solo nombre', () => {
   it.each([
     ['PermissionSet', 'permissions'],
-    ['VenueRolePermission', 'exactPermissions'],
-  ])('%s.%s: agrega orders:comp sólo donde está el viejo y falta el nuevo (idempotente)', (tabla, columna) => {
-    const c = columna === 'permissions' ? 'permissions' : `"${columna}"`
+    ['VenueRolePermission', '"exactPermissions"'],
+  ])('%s: cambia el viejo por el nuevo sólo donde está el viejo, y avanza la fecha (un editor abierto antes recarga)', (tabla, c) => {
+    expect(SQL).toContain(`UPDATE "${tabla}"`)
     expect(SQL).toContain(
-      `UPDATE "${tabla}"\nSET ${columna === 'permissions' ? 'permissions' : `"${columna}"`} = array_append(${c}, 'orders:comp')`,
+      `SET ${c} = array_remove(CASE WHEN 'orders:comp' = ANY(${c}) THEN ${c} ELSE array_append(${c}, 'orders:comp') END, 'tpv-orders:comp'),`,
     )
-    expect(SQL).toContain(`WHERE 'tpv-orders:comp' = ANY(${c}) AND NOT ('orders:comp' = ANY(${c}));`)
+    expect(SQL).toContain(`WHERE 'tpv-orders:comp' = ANY(${c});`)
   })
 
-  it('no quita el nombre viejo ni toca otra cosa', () => {
-    expect(SQL).not.toMatch(/array_remove|DELETE|DROP|ALTER/i)
+  it.each([
+    ['PermissionSet', 'permissions'],
+    ['VenueRolePermission', '"exactPermissions"'],
+  ])('%s: la base ya no deja guardar el nombre viejo', (tabla, c) => {
+    expect(SQL).toContain(
+      `ALTER TABLE "${tabla}" ADD CONSTRAINT "${tabla}_cortesia_un_solo_nombre" CHECK (NOT ('tpv-orders:comp' = ANY(${c})));`,
+    )
+  })
+
+  it('no borra filas ni toca otra cosa', () => {
+    expect(SQL).not.toMatch(/DELETE|DROP|TRUNCATE/i)
   })
 })

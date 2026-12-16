@@ -1189,8 +1189,7 @@ export const DEFAULT_PERMISSIONS: Record<StaffRole, string[]> = {
     'features:write',
     'role-config:read', // Can view custom role display names
     // TPV-specific permissions
-    'orders:comp', // Cortesía (4d): el nombre de su ruta. Antes llegaba por la dependencia del nombre viejo de abajo.
-    'tpv-orders:comp', // Nombre viejo: sólo para las terminales instaladas (`conNombresViejosDeLaTerminal`)
+    'orders:comp', // Cortesía (4d): el nombre de su ruta. El viejo (`tpv-orders:comp`) ya no se guarda: lo genera la lista de la terminal.
     'tpv-orders:void', // Can void items
     'tpv-orders:discount', // Can apply custom discounts
     'tpv-tables:assign',
@@ -1347,7 +1346,6 @@ export const DEFAULT_PERMISSIONS: Record<StaffRole, string[]> = {
     'tpv-terminal:settings', // Can modify terminal configuration
     'tpv-devices:manage', // Can link external devices (iPad, tablets) for BLE payments
     'tpv-kiosk:enable', // Can enable/disable kiosk mode
-    'tpv-orders:comp',
     'tpv-orders:void',
     'tpv-orders:discount',
     // Turno de la terminal — abrir/cerrar el turno de la caja desde el POS.
@@ -1489,7 +1487,6 @@ export const DEFAULT_PERMISSIONS: Record<StaffRole, string[]> = {
     'tpv-terminal:settings',
     'tpv-devices:manage', // Can link external devices (iPad, tablets) for BLE payments
     'tpv-kiosk:enable', // Can enable/disable kiosk mode
-    'tpv-orders:comp',
     'tpv-orders:void',
     'tpv-orders:discount',
     // Turno de la terminal — abrir/cerrar el turno de la caja desde el POS.

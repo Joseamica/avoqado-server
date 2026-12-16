@@ -67,21 +67,12 @@ beforeEach(() => {
 const escritos = () => prismaMock.venueRolePermission.upsert.mock.calls.length
 
 describe('guardarCambiosDelPuesto', () => {
-  it('una pestaña de antes de 4d que marca la cortesía con el nombre viejo marca la casilla que concede (Codex 4d código r2)', async () => {
+  // 4d-1, opción 3: el nombre viejo de la cortesía ya no llega aquí; lo rechaza la ruta (`editorDePermisosAlDia.test.ts`).
+  it('marcar la cortesía guarda el nombre de su ruta, sin el nombre viejo', async () => {
     filas.CASHIER = exacta(['orders:read', 'orders:create'])
-    await guardar(StaffRole.CASHIER, { marcar: ['tpv-orders:comp'], desmarcar: [] })
+    await guardar(StaffRole.CASHIER, { marcar: ['orders:comp'], desmarcar: [] })
     expect(filas.CASHIER!.exactPermissions).toContain('orders:comp')
     expect(filas.CASHIER!.exactPermissions).not.toContain('tpv-orders:comp')
-  })
-
-  it('una pestaña de antes de 4d que desmarca SÓLO el nombre viejo deja la casilla que concede, que sigue marcada (Codex 4d código r3 #2)', async () => {
-    filas.CASHIER = exacta(['orders:read', 'orders:comp', 'tpv-orders:comp'])
-    await guardar(StaffRole.CASHIER, { marcar: [], desmarcar: ['tpv-orders:comp'] })
-    expect(filas.CASHIER!.exactPermissions).toContain('orders:comp')
-    expect(filas.CASHIER!.exactPermissions).not.toContain('tpv-orders:comp')
-
-    await guardar(StaffRole.CASHIER, { marcar: [], desmarcar: ['orders:comp'] })
-    expect(filas.CASHIER!.exactPermissions).not.toContain('orders:comp')
   })
 
   it('🔴 caso del Mesero: desmarcar una casilla deja exactamente lo marcado, como lista exacta', async () => {

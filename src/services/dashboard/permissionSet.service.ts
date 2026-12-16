@@ -1,12 +1,11 @@
 import prisma from '../../utils/prismaClient'
-import { BadRequestError, ForbiddenError, NotFoundError } from '../../errors/AppError'
+import { BadRequestError, ConflictError, ForbiddenError, NotFoundError } from '../../errors/AppError'
 import { validatePermissionFormat, ungrantablePermissions, conHistorialDelEquipo } from '../../lib/permissions'
-import type { StaffRole } from '@prisma/client'
+import type { Prisma, StaffRole } from '@prisma/client'
 import logger from '@/config/logger'
 import { exigirRangoSobreConjunto } from '@/services/access/rangoEnLaSucursal'
 import type { CreatePermissionSetInput, UpdatePermissionSetInput } from '../../schemas/dashboard/permissionSet.schema'
 import { logAction } from './activity-log.service'
-import { conNombresNuevosAlGuardar } from '@/lib/permisosDelRol'
 
 const MAX_PERMISSION_SETS_PER_VENUE = 20
 
@@ -49,9 +48,8 @@ export async function getById(venueId: string, id: string) {
   return permissionSet
 }
 
-export async function create(venueId: string, pedido: CreatePermissionSetInput, createdBy: string, callerRole?: StaffRole) {
-  // Una pestaña de antes de 4d manda la cortesía con su nombre viejo: se guarda con el que concede (Codex 4d código r2).
-  const data = { ...pedido, permissions: conNombresNuevosAlGuardar(pedido.permissions) }
+// El nombre viejo de la cortesía nunca llega a `create` ni a `update`: lo rechaza `exigirEditorDePermisosAlDia` en la ruta (4d-1).
+export async function create(venueId: string, data: CreatePermissionSetInput, createdBy: string, callerRole?: StaffRole) {
   // Check venue limit
   const count = await prisma.permissionSet.count({ where: { venueId } })
   if (count >= MAX_PERMISSION_SETS_PER_VENUE) {
@@ -110,52 +108,8 @@ const mismaLista = (a: readonly string[], b: readonly string[]) => {
   return new Set(a).size === sb.size && a.every(p => sb.has(p))
 }
 
-export async function update(venueId: string, id: string, pedido: UpdatePermissionSetInput, callerRole?: StaffRole) {
-  // Verify it exists and belongs to the venue
-  const existing = await prisma.permissionSet.findFirst({
-    where: { id, venueId },
-  })
-
-  if (!existing) {
-    throw new NotFoundError('Conjunto de permisos no encontrado')
-  }
-
-  // Igual que al crear, contra lo guardado: el nombre viejo de la cortesía sólo da el que concede si se acaba de marcar (Codex
-  // 4d código r3 #1). La lista con que abrió el editor pasa igual, para que «sin tocar» siga comparando lo mismo.
-  const data = {
-    ...pedido,
-    permissions: pedido.permissions && conNombresNuevosAlGuardar(pedido.permissions, existing.permissions),
-    basePermissions: pedido.basePermissions && conNombresNuevosAlGuardar(pedido.basePermissions, existing.permissions),
-  }
-
-  // Quien guarda sin decir nada no cambia el historial del equipo: se queda como lo tenía el conjunto (ver la regla).
-  // Si el editor no tocó la lista desde que la abrió, no hay lista que guardar, aunque la guardada haya cambiado (Codex r4 #1).
-  const sinTocar = data.permissions && data.basePermissions && mismaLista(data.permissions, data.basePermissions)
-  const pedida =
-    data.permissions && !sinTocar && conHistorialDelEquipo(data.permissions, data.withoutTeamSalesHistory === true, existing.permissions)
-  // El editor manda la lista completa aunque sólo cambie el nombre o el color: si la lista no cambia, ni se revisa ni se vuelve a
-  // escribir (un renombre no pisa un cambio de permisos que el dueño acaba de hacer; hz:4f44541a:D3, Codex r2 #4 y r3 #4).
-  const permissions = pedida && !mismaLista(pedida, existing.permissions) ? pedida : undefined
-  if (permissions && data.permissions) {
-    validatePermissions(data.permissions)
-    // Privilege-escalation guard: can't grant permissions above the caller's own role.
-    assertCanGrant(callerRole, data.permissions)
-    // Ni cambiarle los permisos a alguien de rango mayor que lo usa (hz:4f44541a:D3).
-    await exigirRangoSobreConjunto(venueId, id, callerRole)
-  }
-
-  const permissionSet = await prisma.permissionSet.update({
-    where: { id },
-    data: {
-      ...(data.name !== undefined && { name: data.name }),
-      ...(data.description !== undefined && { description: data.description }),
-      ...(permissions !== undefined && { permissions }),
-      ...(data.color !== undefined && { color: data.color }),
-    },
-    include: {
-      _count: { select: { staffVenues: true } },
-    },
-  })
+export async function update(venueId: string, id: string, data: UpdatePermissionSetInput, callerRole?: StaffRole) {
+  const { existing, permissionSet } = await prisma.$transaction(tx => actualizar(tx, venueId, id, data, callerRole))
 
   logger.info('Permission set updated', {
     venueId,
@@ -178,6 +132,60 @@ export async function update(venueId: string, id: string, pedido: UpdatePermissi
   })
 
   return permissionSet
+}
+
+async function actualizar(
+  tx: Prisma.TransactionClient,
+  venueId: string,
+  id: string,
+  data: UpdatePermissionSetInput,
+  callerRole?: StaffRole,
+) {
+  // La fila se aparta ANTES de leerla (4d-1): dos guardados del mismo conjunto no se cruzan; el segundo compara contra lo que dejó
+  // el primero.
+  await tx.$queryRaw`SELECT 1 FROM "PermissionSet" WHERE id = ${id} AND "venueId" = ${venueId} FOR UPDATE`
+  const existing = await tx.permissionSet.findFirst({
+    where: { id, venueId },
+  })
+
+  if (!existing) {
+    throw new NotFoundError('Conjunto de permisos no encontrado')
+  }
+
+  // Quien guarda sin decir nada no cambia el historial del equipo: se queda como lo tenía el conjunto (ver la regla).
+  // Si el editor no tocó la lista desde que la abrió, no hay lista que guardar, aunque la guardada haya cambiado (Codex r4 #1).
+  const sinTocar = data.permissions && data.basePermissions && mismaLista(data.permissions, data.basePermissions)
+  // 4d-1, opción 3 (founder, 15-dic): quien sí tocó la lista la editó sobre la que abrió. Si otra persona la cambió mientras tanto,
+  // guardar pisaría ese cambio sin verlo: «Recarga la página», como el editor de puestos, y no se escribe nada.
+  if (data.permissions && data.basePermissions && !sinTocar && !mismaLista(data.basePermissions, existing.permissions)) {
+    throw new ConflictError('Recarga la página: los permisos cambiaron desde que la abriste.', 'EDITOR_DESACTUALIZADO')
+  }
+  const pedida =
+    data.permissions && !sinTocar && conHistorialDelEquipo(data.permissions, data.withoutTeamSalesHistory === true, existing.permissions)
+  // El editor manda la lista completa aunque sólo cambie el nombre o el color: si la lista no cambia, ni se revisa ni se vuelve a
+  // escribir (un renombre no pisa un cambio de permisos que el dueño acaba de hacer; hz:4f44541a:D3, Codex r2 #4 y r3 #4).
+  const permissions = pedida && !mismaLista(pedida, existing.permissions) ? pedida : undefined
+  if (permissions && data.permissions) {
+    validatePermissions(data.permissions)
+    // Privilege-escalation guard: can't grant permissions above the caller's own role.
+    assertCanGrant(callerRole, data.permissions)
+    // Ni cambiarle los permisos a alguien de rango mayor que lo usa (hz:4f44541a:D3).
+    await exigirRangoSobreConjunto(venueId, id, callerRole)
+  }
+
+  const permissionSet = await tx.permissionSet.update({
+    where: { id },
+    data: {
+      ...(data.name !== undefined && { name: data.name }),
+      ...(data.description !== undefined && { description: data.description }),
+      ...(permissions !== undefined && { permissions }),
+      ...(data.color !== undefined && { color: data.color }),
+    },
+    include: {
+      _count: { select: { staffVenues: true } },
+    },
+  })
+  return { existing, permissionSet }
 }
 
 export async function remove(venueId: string, id: string, callerRole?: StaffRole) {

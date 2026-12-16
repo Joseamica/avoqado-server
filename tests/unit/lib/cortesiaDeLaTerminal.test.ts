@@ -4,7 +4,7 @@
  * `orders:comp`. Así desmarcar «Cortesía» la apaga en el panel, el POS y las dos terminales, y nunca se ve un botón que da 403.
  */
 import { StaffRole } from '@prisma/client'
-import { INDIVIDUAL_PERMISSIONS_BY_RESOURCE, evaluatePermissionList, hasPermission } from '@/lib/permissions'
+import { DEFAULT_PERMISSIONS, INDIVIDUAL_PERMISSIONS_BY_RESOURCE, evaluatePermissionList, hasPermission } from '@/lib/permissions'
 import { DEPENDENCIAS_DEL_EDITOR } from '@/lib/dependenciasDelEditor'
 import { PERMISOS_FUERA_DEL_CATALOGO, conNombresViejosDeLaTerminal, listaDeLaTpv, type FilaDeRol } from '@/lib/permisosDelRol'
 
@@ -63,5 +63,22 @@ describe('cortesía: la terminal sigue a la ruta (`orders:comp`)', () => {
     expect(delCatalogo()).not.toContain('tpv-orders:comp')
     expect(PERMISOS_FUERA_DEL_CATALOGO).toContain('tpv-orders:comp')
     expect(DEPENDENCIAS_DEL_EDITOR['tpv-orders:comp']).toBeUndefined()
+  })
+
+  // Opción 3 (founder, 15-dic): el nombre viejo NUNCA se guarda. Sale hacia la terminal instalada con la MISMA decisión que la
+  // ruta (`orders:comp`), comodines incluidos: un conjunto guarda `*:comp` o `orders:*` sin abrirlos.
+  it.each([['*:comp'], ['orders:*'], ['*:*']])('con el comodín %s la terminal instalada también recibe el nombre viejo', comodin => {
+    expect(evaluatePermissionList([comodin], 'orders:comp')).toBe(true)
+    expect(conNombresViejosDeLaTerminal([comodin])).toContain('tpv-orders:comp')
+  })
+
+  it('ningún puesto de fábrica guarda el nombre viejo (lo guardaría el primer «Guardar Cambios» de ese puesto)', () => {
+    expect(Object.values(DEFAULT_PERMISSIONS).flat()).not.toContain('tpv-orders:comp')
+  })
+
+  it('el gerente, el administrador y el dueño de fábrica la siguen teniendo en las dos terminales', () => {
+    for (const role of [StaffRole.MANAGER, StaffRole.ADMIN, StaffRole.OWNER]) {
+      expect(conNombresViejosDeLaTerminal(listaDeLaTpv(role, null))).toEqual(expect.arrayContaining(['orders:comp', 'tpv-orders:comp']))
+    }
   })
 })

@@ -276,6 +276,7 @@ import {
   UpdatePermissionSetSchema,
   DuplicatePermissionSetSchema,
 } from '../schemas/dashboard/permissionSet.schema'
+import { exigirEditorDePermisosAlDia } from '../middlewares/editorDePermisosAlDia.middleware'
 import { UpdateVenueSettingsSchema, UpdateTpvSettingsSchema } from '../schemas/dashboard/venueSettings.schema'
 import { cancelDisplayModeRequestSchema, createDisplayModeRequestSchema } from '../schemas/dashboard/displayModeRequest.schema'
 import {
@@ -10335,6 +10336,9 @@ router.get(
  *                   description: { type: string, maxLength: 200, description: 'vacía = sin descripción' }
  *                   color: { type: string, nullable: true, description: '#RRGGBB, o null para quitarlo' }
  *                   showAsSeller: { type: boolean }
+ *               editorDePermisos:
+ *                 type: integer
+ *                 description: 'Con qué editor guarda el panel (4d-1). Menor que el del SERVIDOR, sin él, o con el nombre viejo `tpv-orders:comp` en las casillas ⇒ 409 PANEL_DESACTUALIZADO («recarga la página del navegador») y no se escribe nada. También en crear y editar un conjunto.'
  *               versionApariencia:
  *                 type: string
  *                 description: 'La `versionApariencia` del GET (`updatedAt` de su fila o `fabrica`). Si cambió, 409 EDITOR_DESACTUALIZADO y no se escribe nada. También sin `apariencia` (sólo casillas): un cambio ajeno del nombre da 409.'
@@ -10342,7 +10346,7 @@ router.get(
  *       200:
  *         description: Permissions updated successfully
  *       409:
- *         description: «Permisos como Square» — EDITOR_DESACTUALIZADO (el puesto cambió desde que se leyó, el editor no mandó una dependencia, o la migración a lista exacta todavía no corre), o PUESTO_CON_LISTA_EXACTA (un panel viejo intenta reescribir una lista exacta). Un 400 PERMISO_NECESARIO dice qué casilla marcada necesita la que se quitó.
+ *         description: «Permisos como Square» — PANEL_DESACTUALIZADO (el panel es de antes de un cambio de significado de las casillas), EDITOR_DESACTUALIZADO (el puesto cambió desde que se leyó, el editor no mandó una dependencia, o la migración a lista exacta todavía no corre), o PUESTO_CON_LISTA_EXACTA (un panel viejo intenta reescribir una lista exacta). Un 400 PERMISO_NECESARIO dice qué casilla marcada necesita la que se quitó.
  *       400: { $ref: '#/components/responses/BadRequestError' }
  *       401: { $ref: '#/components/responses/UnauthorizedError' }
  *       403: { $ref: '#/components/responses/ForbiddenError' }
@@ -10351,6 +10355,7 @@ router.put(
   '/venues/:venueId/role-permissions/:role',
   authenticateTokenMiddleware,
   checkPermission('settings:manage'),
+  exigirEditorDePermisosAlDia,
   rolePermissionController.updateRolePermissions,
 )
 
@@ -10435,6 +10440,7 @@ router.post(
   '/venues/:venueId/permission-sets',
   authenticateTokenMiddleware,
   checkPermission('settings:manage'),
+  exigirEditorDePermisosAlDia,
   validateRequest(CreatePermissionSetSchema),
   permissionSetController.create,
 )
@@ -10443,6 +10449,7 @@ router.put(
   '/venues/:venueId/permission-sets/:id',
   authenticateTokenMiddleware,
   checkPermission('settings:manage'),
+  exigirEditorDePermisosAlDia,
   validateRequest(UpdatePermissionSetSchema),
   permissionSetController.update,
 )

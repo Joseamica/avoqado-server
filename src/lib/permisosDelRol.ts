@@ -69,7 +69,7 @@ export const MARCA_DE_SALUD = { listasExactas: 1 } as const
  * perdía `orders:delete`). `tests/unit/architecture/lectorUnicoDeRoles.test.ts` falla si una ruta exige uno que no se conozca.
  */
 export const PERMISOS_FUERA_DEL_CATALOGO = [
-  // La cortesía de las terminales instaladas: sigue a `orders:comp` (`conNombresViejosDeLaTerminal`, 4d). No es casilla.
+  // La cortesía de las terminales instaladas: sigue a `orders:comp` (`conNombresViejosDeLaTerminal`, 4d). No es casilla y no se guarda.
   'tpv-orders:comp',
   'system:manage',
   'system:config',
@@ -246,30 +246,17 @@ export function listaDeLaTpv(role: StaffRole, fila: FilaDeRol | null | undefined
 
 /**
  * Nombres que sólo buscan las terminales ya instaladas, cada uno con el de su ruta (4d, hz:a3cf9914:D28). La TPV nueva, el POS
- * y la ruta piden el de la derecha; la TPV instalada, el de la izquierda. La lista que recibe la terminal trae el viejo SÓLO si
- * trae el de la ruta: así una casilla manda en todos lados y nunca se ve un botón que contesta 403.
+ * y la ruta piden el de la derecha; la TPV instalada, el de la izquierda. El de la izquierda NUNCA se guarda (opción 3 del
+ * founder, 15-dic: la base lo rechaza, `…_cortesia_un_solo_nombre`, y un guardado que lo trae recibe «Recarga la página»,
+ * `editorDePermisosAlDia.middleware.ts`): sólo se genera en la lista que baja a la terminal, con la MISMA decisión que la ruta.
  */
 const NOMBRE_VIEJO_DE_LA_TERMINAL: Readonly<Record<string, string>> = { 'tpv-orders:comp': 'orders:comp' }
+export const NOMBRES_QUE_NO_SE_GUARDAN: readonly string[] = Object.keys(NOMBRE_VIEJO_DE_LA_TERMINAL)
 
-/**
- * Al GUARDAR (4d, Codex código r2 y r3): una pestaña del DASHBOARD de antes de 4d MARCA la cortesía con el nombre viejo. El viejo no
- * se guarda (ya no concede nada; vuelve a salir hacia las terminales por [conNombresViejosDeLaTerminal]) y, si quien guarda lo acaba
- * de marcar (no venía en `guardada`), se guarda el de la ruta, el que concede. Si ya venía guardado, sólo se quita: el editor de hoy
- * no lo enseña y lo devuelve tal cual, y convertirlo revivía la cortesía que el dueño acababa de apagar (r3 #1).
- * Un DESMARCADO no pasa por aquí: desmarcar el viejo sólo quita el viejo, y la casilla que concede sigue como el dueño la ve (r3 #2).
- */
-export function conNombresNuevosAlGuardar(lista: string[], guardada: readonly string[] = []): string[] {
-  const tiene = new Set(lista)
-  const yaEstaba = new Set(guardada)
-  const viejos = Object.keys(NOMBRE_VIEJO_DE_LA_TERMINAL)
-  const nuevos = viejos.filter(v => tiene.has(v) && !yaEstaba.has(v)).map(v => NOMBRE_VIEJO_DE_LA_TERMINAL[v])
-  return [...lista.filter(p => !viejos.includes(p)), ...nuevos.filter(n => !tiene.has(n))]
-}
-
+/** La lista que baja a la terminal: trae el nombre viejo si, y sólo si, la lista concede el de la ruta (comodines incluidos). */
 export function conNombresViejosDeLaTerminal(lista: string[]): string[] {
-  const viejos = Object.keys(NOMBRE_VIEJO_DE_LA_TERMINAL)
-  const tiene = new Set(lista)
-  return [...lista.filter(p => !viejos.includes(p)), ...viejos.filter(viejo => tiene.has(NOMBRE_VIEJO_DE_LA_TERMINAL[viejo]))]
+  const sinViejos = lista.filter(p => !NOMBRES_QUE_NO_SE_GUARDAN.includes(p))
+  return [...sinViejos, ...NOMBRES_QUE_NO_SE_GUARDAN.filter(viejo => permissionListGrants(sinViejos, NOMBRE_VIEJO_DE_LA_TERMINAL[viejo]))]
 }
 
 let recursos: string[] | null = null

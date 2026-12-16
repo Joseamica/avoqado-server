@@ -1,6 +1,6 @@
 import { getAll, getById, create, update, remove, duplicate } from '../../../../src/services/dashboard/permissionSet.service'
 import { prismaMock } from '../../../__helpers__/setup'
-import { BadRequestError, NotFoundError } from '../../../../src/errors/AppError'
+import { BadRequestError, ConflictError, NotFoundError } from '../../../../src/errors/AppError'
 
 const mockPermissionSet = (overrides: Record<string, any> = {}) => ({
   id: 'ps-1',
@@ -155,59 +155,44 @@ describe('PermissionSet Service', () => {
 
   // «Ver el historial de ventas de todo el equipo» (orders:read-all): un conjunto reemplaza al rol, así que un panel que no
   // conoce el permiso lo guardaría sin él. El servidor lo conserva salvo que quien guarda lo quite a propósito.
-  describe('cortesía con el nombre viejo desde un panel de antes de 4d (Codex 4d código r2)', () => {
-    it('crear: `tpv-orders:comp` se guarda como `orders:comp`, el nombre que concede', async () => {
-      prismaMock.permissionSet.count.mockResolvedValue(0)
-      prismaMock.permissionSet.create.mockResolvedValue(mockPermissionSet())
-
-      await create('venue-1', { name: 'Caja', permissions: ['orders:create', 'tpv-orders:comp'], withoutTeamSalesHistory: true }, 'staff-1')
-
-      expect(prismaMock.permissionSet.create.mock.calls[0][0].data.permissions).toEqual(['orders:create', 'orders:comp'])
+  // 4d-1, opción 3 (founder, 15-dic; hz:a3cf9914:D28): el nombre viejo de la cortesía ya no llega aquí (lo rechaza la ruta,
+  // `editorDePermisosAlDia`), y un conjunto existente se edita contra la lista con que se abrió el editor.
+  describe('editar contra la lista que se abrió (4d-1)', () => {
+    it('🔴 otra persona cambió la lista mientras el editor estaba abierto y quien guarda también la tocó: «Recarga» y no se escribe', async () => {
+      prismaMock.permissionSet.findFirst.mockResolvedValue(mockPermissionSet({ permissions: ['orders:read'] }))
+      const r = update(
+        'venue-1',
+        'ps-1',
+        { permissions: ['orders:read', 'orders:comp'], basePermissions: ['orders:read', 'reports:read'] },
+        'OWNER' as any,
+      )
+      await expect(r).rejects.toBeInstanceOf(ConflictError)
+      await expect(r).rejects.toMatchObject({ code: 'EDITOR_DESACTUALIZADO' })
+      expect(prismaMock.permissionSet.update).not.toHaveBeenCalled()
     })
 
-    it('editar: igual, y si ya traía el nuevo no lo repite', async () => {
-      prismaMock.permissionSet.findFirst.mockResolvedValue(mockPermissionSet({ permissions: ['orders:create'] }))
+    it('la misma lista que se abrió, tocada: se escribe', async () => {
+      prismaMock.staffVenue.findFirst.mockResolvedValue(null)
+      prismaMock.permissionSet.findFirst.mockResolvedValue(mockPermissionSet({ permissions: ['orders:read'] }))
       prismaMock.permissionSet.update.mockResolvedValue(mockPermissionSet())
-
-      await update('venue-1', 'ps-1', {
-        permissions: ['orders:create', 'tpv-orders:comp', 'orders:comp'],
-        withoutTeamSalesHistory: true,
-      })
-
-      expect(prismaMock.permissionSet.update.mock.calls[0][0].data.permissions).toEqual(['orders:create', 'orders:comp'])
+      await update('venue-1', 'ps-1', { permissions: ['orders:read', 'orders:comp'], basePermissions: ['orders:read'] }, 'OWNER' as any)
+      expect((prismaMock.permissionSet.update.mock.calls[0][0] as any).data.permissions).toEqual(['orders:read', 'orders:comp'])
     })
 
-    it('editar desde el panel de hoy: apagar «Cortesía» la apaga aunque el conjunto guardara también el nombre viejo, que no se ve (Codex 4d código r3 #1)', async () => {
-      const guardada = ['orders:create', 'tpv-orders:comp', 'orders:comp']
-      prismaMock.permissionSet.findFirst.mockResolvedValue(mockPermissionSet({ permissions: guardada }))
+    it('cambiar sólo el nombre con la lista sin tocar no choca aunque otra persona cambió la lista', async () => {
+      prismaMock.permissionSet.findFirst.mockResolvedValue(mockPermissionSet({ permissions: ['orders:read'] }))
       prismaMock.permissionSet.update.mockResolvedValue(mockPermissionSet())
-
-      await update('venue-1', 'ps-1', {
-        permissions: ['orders:create', 'tpv-orders:comp'],
-        basePermissions: guardada,
-        withoutTeamSalesHistory: true,
-      })
-
-      expect(prismaMock.permissionSet.update.mock.calls[0][0].data.permissions).toEqual(['orders:create'])
+      await update('venue-1', 'ps-1', { name: 'Otro', permissions: ['reports:read'], basePermissions: ['reports:read'] }, 'OWNER' as any)
+      expect((prismaMock.permissionSet.update.mock.calls[0][0] as any).data).toEqual({ name: 'Otro' })
     })
 
-    it('editar desde el panel de hoy sin tocar la lista: no escribe permisos aunque guardara el nombre viejo', async () => {
-      const guardada = ['orders:create', 'tpv-orders:comp', 'orders:comp']
-      prismaMock.permissionSet.findFirst.mockResolvedValue(mockPermissionSet({ permissions: guardada }))
+    it('la fila se aparta antes de leerla: dos guardados del mismo conjunto no se cruzan', async () => {
+      prismaMock.permissionSet.findFirst.mockResolvedValue(mockPermissionSet())
       prismaMock.permissionSet.update.mockResolvedValue(mockPermissionSet())
-
-      await update('venue-1', 'ps-1', { name: 'Otro', permissions: guardada, basePermissions: guardada, withoutTeamSalesHistory: true })
-
-      expect(prismaMock.permissionSet.update.mock.calls[0][0].data.permissions).toBeUndefined()
-    })
-
-    it('regresión: una lista sin el nombre viejo se guarda tal cual', async () => {
-      prismaMock.permissionSet.count.mockResolvedValue(0)
-      prismaMock.permissionSet.create.mockResolvedValue(mockPermissionSet())
-
-      await create('venue-1', { name: 'Caja', permissions: ['orders:create', 'orders:comp'], withoutTeamSalesHistory: true }, 'staff-1')
-
-      expect(prismaMock.permissionSet.create.mock.calls[0][0].data.permissions).toEqual(['orders:create', 'orders:comp'])
+      await update('venue-1', 'ps-1', { name: 'Otro' })
+      const [sql] = prismaMock.$queryRaw.mock.calls[0] as unknown as [TemplateStringsArray]
+      expect(sql.join('?')).toContain('FOR UPDATE')
+      expect(prismaMock.$queryRaw.mock.invocationCallOrder[0]).toBeLessThan(prismaMock.permissionSet.findFirst.mock.invocationCallOrder[0])
     })
   })
 
