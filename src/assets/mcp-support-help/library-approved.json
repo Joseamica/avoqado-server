@@ -1,8 +1,8 @@
 {
   "version": 1,
   "approvedBy": "Claude (regla del founder, 30-nov)",
-  "approvedAt": "2026-12-16T05:08:04.659Z",
-  "approvedHash": "901ba5bb1b07a975fe1373db0c5882e3afb8dc03710b3edf79adaafff26b7c86",
+  "approvedAt": "2026-12-16T04:15:39.635Z",
+  "approvedHash": "68b072060731a9bf831c2c11f5364145c812112715cf40a2cd54e5ad8ab5eadb",
   "retired": {
     "android/cobro/caja-cerrada-al-cobrar": "Promete «Abrir caja» al cobrar y la caja «Ninguna», apagadas (VERSION_MINIMA_VARIAS_CAJAS en null). Quitar este renglón al prenderlas (hz:nube0000:nadb8e1e).",
     "dashboard/terminales/elegir-caja-de-un-aparato": "Promete «Abrir caja» al cobrar y la caja «Ninguna», apagadas (VERSION_MINIMA_VARIAS_CAJAS en null). Quitar este renglón al prenderlas (hz:nube0000:nadb8e1e)."
@@ -95,7 +95,7 @@
       "requiredPermissions": []
     },
     "android/cobro/agregar-propina": {
-      "sha256": "112414ecfc1d0110dd04d402e72fdd94ae88d82f51e24f6a259fffe885d229f1",
+      "sha256": "2bc2d98df51419ae43c1eba0fd97308d68fe334f680d3722f9083a4a71bcf594",
       "requiredPermissions": [
         "payments:create"
       ]
@@ -391,7 +391,7 @@
       "gateKind": "FEATURE"
     },
     "android/recibos/imprimir-y-reimprimir-recibo": {
-      "sha256": "5561caf3b3fd2362d104abbe0f009a3f3981672d32740808952f7e644d5c7090",
+      "sha256": "2b36782d7ed796d4a4ca4ca7d8a91a7326bb68da1d9808ac481f00ec7d0f4ce4",
       "requiredPermissions": []
     },
     "android/reembolsos/hacer-cambio": {
@@ -1682,7 +1682,7 @@
       "requiredPermissions": []
     },
     "windows/cobro/agregar-propina": {
-      "sha256": "2ff2b7da7dbe383aa0862921052ccab2f3f1b78531e5a073b0f21419b59bd094",
+      "sha256": "5c4a2f542546971052cc1954d3a03f36164dd7a10691260cbbe4d8047ed44bb8",
       "requiredPermissions": [
         "payments:create"
       ]
@@ -1978,7 +1978,7 @@
       "gateKind": "FEATURE"
     },
     "windows/recibos/imprimir-y-reimprimir-recibo": {
-      "sha256": "eba6f80ea17f10a5c5332093b1fa3054bc3cf30d549bf14894c222fbc8ba1abf",
+      "sha256": "1eb2d95457e643de99b205c77466f8dc787f5647b89c142fe0d1c2695d00e23b",
       "requiredPermissions": []
     },
     "windows/reembolsos/hacer-cambio": {

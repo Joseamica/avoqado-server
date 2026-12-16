@@ -9,6 +9,8 @@ export const ReceiptDataSnapshotSchema = z.object({
     tipAmount: z.number(),
     totalAmount: z.number(), // amount + tipAmount for consistency
     method: z.string(),
+    /** Nombre de la forma de pago cuando `method` es `OTHER` («Tarjeta de regalo»); ausente en los demás y en recibos viejos. */
+    tenderLabel: z.string().optional(),
     status: z.string(),
     createdAt: z.string(),
     cardBrand: z.string().optional(),

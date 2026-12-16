@@ -7,7 +7,7 @@ task: imprimir-y-reimprimir-recibo
 requiredPermissions: []
 versionMin: 2.25.32
 sourceRepo: avoqado-android
-sourceRef: 8b0f2a8b3b027627b859a7be8789d36016c50678
+sourceRef: f3795632d119e18f59d98d4f05b25ef31553648c
 keywords:
   - imprimir recibo
   - reimprimir ticket
@@ -23,8 +23,6 @@ keywords:
   - ticket con todas las formas de pago
   - no sale el ticket final
   - sólo salió una parte en el ticket
-  - el ticket sólo dice descuento
-  - nombre del descuento en el ticket
 ---
 
 ## Pasos
@@ -47,4 +45,3 @@ keywords:
 - Si una venta pagada en partes terminó de cobrarse sin internet o con internet muy lento, su ticket trae sólo el último cobro («Saldo pendiente»): cuando regrese el internet, imprime el completo con *Imprimir ticket de la venta* (paso 5).
 - *Imprimir ticket de la venta* no sale si la venta tuvo una devolución o se cobró de más. Si sale «Esta venta cambió después de cobrarse. Imprime el ticket de cada cobro.», usa los botones de cada cobro.
 - El ticket completo reimpreso no trae cuánto recibiste ni el cambio: ese dato sólo sale en el que se imprime al cobrar.
-- Desde la 2.25.81, el ticket dice el nombre de cada descuento («Buen Fin»), del premio («Premio: Bebida + Flan») o «Cortesía». El cliente lee el nombre que le puso el dueño o, si el descuento se puso a mano, lo que se escribió en «Nombre (opcional)»: no pongas ahí notas internas. El motivo de una cortesía nunca sale. Si dice sólo «Descuento», no tenía nombre o los importes por nombre no sumaban exacto: el total cobrado es el correcto.

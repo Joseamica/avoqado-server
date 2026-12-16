@@ -22,6 +22,15 @@ async function enviar(data: Record<string, unknown>): Promise<Sent> {
   return sent[0]
 }
 
+describe('correo del recibo · forma de pago (hz:86fd7984:D1)', () => {
+  it('🔴 el nombre de la forma de pago sale en el HTML y en el texto, escapado en el HTML', async () => {
+    const s = await enviar({ paymentMethod: 'OTHER', paymentMethodName: 'Vales <b>Sí</b>', totalAmount: 50 })
+    expect(s.html!).toContain('Vales &lt;b&gt;Sí&lt;/b&gt;')
+    expect(s.html!).not.toContain('Vales <b>')
+    expect(s.text!).toContain('Forma de pago: Vales <b>Sí</b>')
+  })
+})
+
 describe('correo del recibo · IVA y cargo', () => {
   it('IVA agregado y cargo por servicio en su renglón; ya no dice «Impuestos»', async () => {
     const s = await enviar({ subtotal: 100, serviceChargeAmount: 15, taxAmount: 16, tipAmount: 10, totalAmount: 141, leyendaIva: false })
