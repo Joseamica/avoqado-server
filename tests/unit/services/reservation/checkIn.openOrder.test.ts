@@ -10,8 +10,11 @@ jest.mock('@/services/dashboard/reservation.dashboard.service', () => ({
   __esModule: true,
   RESERVATION_INCLUDE: {},
 }))
+// Las lecturas de la cuenta de la llegada (hz:e1c9f36f:D3: la suya o la que la recibió al juntarse) son las de verdad, sobre el
+// simulacro de `prisma`; sólo la apertura dentro de la transacción se simula.
 jest.mock('@/services/reservation/createOrderFromReservation', () => ({
   __esModule: true,
+  ...jest.requireActual('@/services/reservation/createOrderFromReservation'),
   abrirCuentaDeLaLlegadaEnTx: jest.fn(),
 }))
 jest.mock('@/services/reservation/reservationPrepaymentTender', () => ({

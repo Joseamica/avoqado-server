@@ -202,6 +202,7 @@ describe('hz:e1c9f36f:D3 — la cita cuya cuenta se juntó con otra no se cobra 
     // La llegada que registró la asistencia y abre su cuenta DESPUÉS de las uniones (camino 2 de la tarjeta).
     const abierta = await withSerializableRetry(tx => abrirCuentaDeLaLlegadaEnTx(tx, { reservationId: r.id, venueId: venueId! }), {
       etiqueta: 'itest',
+      reintentarInterbloqueo: true, // como la llegada real (`abrirOrden`): esa forma da la transacción con reintento
     })
 
     expect(abierta).toEqual({ orderId: otra.id, created: false })
