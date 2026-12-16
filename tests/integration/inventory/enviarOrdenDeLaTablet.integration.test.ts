@@ -11,7 +11,7 @@ import { Prisma } from '@prisma/client'
 
 import prisma from '@/utils/prismaClient'
 import { getPurchaseOrder, updateStatus } from '@/services/mobile/purchase-order.mobile.service'
-import { createPurchaseOrder } from '@/services/dashboard/purchaseOrder.service'
+import { createPurchaseOrder, sendPurchaseOrderEmailAsync } from '@/services/dashboard/purchaseOrder.service'
 import { mandarCorreoDeLaOrden } from '@/services/dashboard/correoDeLaOrden.service'
 import { envioDeEstaConfirmacion } from '@/services/dashboard/envioDelCorreoDeLaOrden'
 import { sendPurchaseOrderEmail } from '@/services/resend.service'
@@ -334,6 +334,17 @@ describe('«Mandar por correo» la orden de compra (hz:99a60f18:D1, founder «A�
     expect(await ficha(n, po)).toMatchObject({ ultimo: { estado: 'ENVIADO', correo: PROVEEDOR } })
   })
 
+  it('P1 (Codex r18 #4) si el alta del panel no puede guardar su envío, no lo manda: la ficha nunca calla un correo que salió', async () => {
+    const n = await negocio()
+    const po = await enviada(n)
+
+    // La bitácora rechaza a una persona que no existe y, con ella, toda la escritura del envío.
+    expect(await sendPurchaseOrderEmailAsync(n.venueId, po.id, 'no-existe')).toBe(false)
+
+    expect(correoDelPanel).not.toHaveBeenCalled()
+    expect(await envios(po)).toHaveLength(0)
+  })
+
   it('P1 el correo del alta del panel quedó en duda: la misma persona lo termina desde la tablet, sin otro correo', async () => {
     const n = await negocio()
     correoDelPanel.mockResolvedValueOnce(false) // pudo ser un error de red después de que Resend lo aceptó
@@ -489,10 +500,45 @@ describe('«Mandar por correo» la orden de compra (hz:99a60f18:D1, founder «A�
     expect(await mandar(n, po)).toEqual(primero)
     expect(sellado).toHaveBeenCalledTimes(1)
 
-    // Ya lo vio y lo manda otra vez: es otro envío y sí sale. La copia tardía del primero tampoco manda un tercero.
+    // Ya lo vio y lo manda otra vez: es otro envío y sí sale. La copia tardía del primero contesta por el primero y no manda un tercero.
     expect(await mandar(n, po, { revision: primero.correoAlProveedor.revision })).toMatchObject({ estado: 'ENVIADO' })
+    expect(await mandar(n, po)).toMatchObject({ estado: 'NO_SALIO' })
+    expect(sellado).toHaveBeenCalledTimes(2)
+  })
+
+  it('P1 (Codex r18 #1) salió y se perdió la respuesta; otro a propósito falló: «Reintentar» del primero contesta por el primero', async () => {
+    const n = await negocio()
+    const po = await enviada(n)
+    await mandar(n, po) // su respuesta no llegó a la tablet
+    const { revision } = await ficha(n, po) // en otra tablet ya se ve «Correo enviado»
+    sellado.mockResolvedValueOnce({ ok: false, transient: true, statusCode: 429, errorCode: 'rate_limit_exceeded', notSent: true })
+    expect(await mandar(n, po, { revision })).toMatchObject({ estado: 'NO_SALIO' })
+
     expect(await mandar(n, po)).toMatchObject({ estado: 'ENVIADO' })
     expect(sellado).toHaveBeenCalledTimes(2)
+  })
+
+  it('P1 (Codex r18 #3) confirmar tarde un envío viejo no esconde que el más reciente no salió', async () => {
+    const n = await negocio()
+    const po = await enviada(n)
+    let contestar!: (r: unknown) => void
+    sellado.mockImplementationOnce(() => new Promise(r => (contestar = r)))
+    const viejo = mandar(n, po)
+    while (sellado.mock.calls.length < 1) await new Promise(r => setTimeout(r, 10))
+    const nuevo = 'pedidos@proveedor-d1.mx'
+    await prisma.supplier.update({ where: { id: n.supplierId }, data: { email: nuevo } })
+    sellado.mockResolvedValueOnce({ ok: false, transient: true, statusCode: 429, errorCode: 'rate_limit_exceeded', notSent: true })
+    const { revision } = await ficha(n, po)
+    const reciente = await mandar(n, po, { revision, correo: nuevo })
+    contestar({ ok: true, transient: false })
+    await viejo
+
+    const info = await ficha(n, po)
+    expect(info).toMatchObject({
+      ultimo: { estado: 'NO_SALIO', correo: nuevo },
+      pudoLlegar: { estado: 'ENVIADO', correo: PROVEEDOR },
+    })
+    expect(info.revision).toBeGreaterThan(reciente.correoAlProveedor.revision)
   })
 
   it('P1 el motivo guardado se repite igual: correo no válido sigue diciendo que se corrija', async () => {

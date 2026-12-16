@@ -27,7 +27,7 @@ jest.mock('@/utils/prismaClient', () => ({
     stockBatch: { findFirst: jest.fn(), create: jest.fn(), update: jest.fn() },
     rawMaterialMovement: { create: jest.fn() },
     // La respuesta trae lo del correo al proveedor (hz:99a60f18:D1): sin envíos guardados.
-    purchaseOrderEmail: { findFirst: jest.fn(async () => null) },
+    purchaseOrderEmail: { findFirst: jest.fn(async () => null), aggregate: jest.fn(async () => ({ _max: { revision: null } })) },
     $transaction: jest.fn(),
   },
 }))
@@ -101,6 +101,7 @@ function wireTransaction(overrides: Record<string, unknown> = {}) {
       ...overrides,
       purchaseOrder: overrides.purchaseOrder ?? mockedPrisma.purchaseOrder,
       purchaseOrderItem: mockedPrisma.purchaseOrderItem,
+      purchaseOrderEmail: mockedPrisma.purchaseOrderEmail,
       rawMaterial: mockedPrisma.rawMaterial,
       stockBatch: mockedPrisma.stockBatch,
       rawMaterialMovement: mockedPrisma.rawMaterialMovement,

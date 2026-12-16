@@ -53,7 +53,7 @@ import * as fs from 'fs'
 import * as path from 'path'
 import { renderLabelsPdf, getUnitAbbreviation, type LabelItem } from '../labels/labelPdfRenderer'
 import { logAction, type LogActionParams } from './activity-log.service'
-import { bloquearOrden, empezarEnvio, llaveDeResend, terminarEnvio } from './envioDelCorreoDeLaOrden'
+import { bloquearParaElCorreo, empezarEnvio, llaveDeResend, terminarEnvio } from './envioDelCorreoDeLaOrden'
 import { operationHash } from '../../utils/operationHash'
 import { withDeadlockRetry } from '../../utils/serializableRetry'
 import { ordenCambio, renglonCerradoSinMercancia } from '../shared/llaveDeLaRecepcion'
@@ -642,18 +642,11 @@ export function datosDelCorreoDeLaOrden(
 export async function sendPurchaseOrderEmailAsync(venueId: string, purchaseOrderId: string, staffId?: string): Promise<boolean> {
   // Declared outside try so it is accessible in the catch block for the email-failure audit log
   let po: OrdenParaElCorreo | null = null
-  /** El correo del alta nunca se frena por no poder guardar su registro. */
-  const sinFrenarElCorreo = async <T>(id: string, escribir: (tx: Prisma.TransactionClient) => Promise<T>): Promise<T | null> => {
-    try {
-      return await prisma.$transaction(async tx => {
-        await bloquearOrden(tx, venueId, id)
-        return escribir(tx)
-      })
-    } catch (error) {
-      logger.error(`No se pudo guardar el registro del correo de la orden ${id}:`, error)
-      return null
-    }
-  }
+  const conLaOrden = <T>(id: string, escribir: (tx: Prisma.TransactionClient) => Promise<T>): Promise<T> =>
+    prisma.$transaction(async tx => {
+      await bloquearParaElCorreo(tx, venueId, id)
+      return escribir(tx)
+    })
   try {
     po = await prisma.purchaseOrder.findUnique({ where: { id: purchaseOrderId }, include: incluirParaElCorreo })
 
@@ -691,9 +684,10 @@ export async function sendPurchaseOrderEmailAsync(venueId: string, purchaseOrder
 
     // hz:99a60f18:D1: el mismo registro que «Mandar por correo» de la tablet y el MCP, guardado ANTES de mandarlo: la ficha lo enseña y,
     // si quedó en duda, quien la creó lo termina desde ahí sin que al proveedor le llegue otro. Un `false` pudo salir: se queda en duda.
+    // Si no se puede guardar, no sale (Codex r18 #4): la ficha dice que no se ha mandado y ahí se manda.
     const orden = po
     const datos = datosDelCorreoDeLaOrden(orden, staff)
-    const envio = await sinFrenarElCorreo(orden.id, tx =>
+    const envio = await conLaOrden(orden.id, tx =>
       empezarEnvio(
         tx,
         venueId,
@@ -707,9 +701,12 @@ export async function sendPurchaseOrderEmailAsync(venueId: string, purchaseOrder
         { source: 'DASHBOARD' },
       ),
     )
-    const emailSent = await sendPurchaseOrderEmail(datos, envio ? llaveDeResend(envio) : undefined)
-    if (envio && emailSent) {
-      await sinFrenarElCorreo(orden.id, tx => terminarEnvio(tx, venueId, envio.id, { salio: true }, { source: 'DASHBOARD' }))
+    const emailSent = await sendPurchaseOrderEmail(datos, llaveDeResend(envio))
+    if (emailSent) {
+      // Ya salió: si esto falla, la fila se queda en duda.
+      await conLaOrden(orden.id, tx => terminarEnvio(tx, venueId, envio.id, { salio: true }, { source: 'DASHBOARD' })).catch(error =>
+        logger.error(`No se pudo guardar cómo terminó el correo de la orden ${orden.id}:`, error),
+      )
     }
 
     if (emailSent) {

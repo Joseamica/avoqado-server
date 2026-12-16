@@ -10,7 +10,7 @@
  * aparte, el que PUDO LLEGARLE al proveedor. Dos personas que lo mandan a la vez mandan dos correos (founder, 10-dic: «B»), y la ventana
  * no avisa de un envío anterior (11-dic): lo dice la ficha. Ya confirmado, mandarlo otra vez a propósito es otro correo.
  */
-import { PurchaseOrderEmailStatus, PurchaseOrderStatus, type Prisma, type PurchaseOrderEmail } from '@prisma/client'
+import { PurchaseOrderEmailStatus, PurchaseOrderStatus, Prisma, type PurchaseOrderEmail } from '@prisma/client'
 import { ConflictError, NotFoundError } from '../../errors/AppError'
 import prisma from '../../utils/prismaClient'
 import { operationHash } from '../../utils/operationHash'
@@ -20,7 +20,7 @@ import { pedidoSellado } from '../resend.service'
 import { emailOutcomeUncertain } from './autoReorderDispatch.service'
 import {
   DIRECCION_NO_VALIDA,
-  bloquearOrden,
+  bloquearParaElCorreo,
   empezarEnvio,
   envioDeEstaConfirmacion,
   envioEnDuda,
@@ -110,19 +110,30 @@ const intento = (envio: PurchaseOrderEmail | null): Intento | null =>
   envio && { estado: estadoDe(envio), correo: envio.to, fecha: envio.changedAt.toISOString() }
 
 export async function correoDeLaOrden(po: OrdenQueSeRevisa): Promise<CorreoDeLaOrden> {
-  const masNuevo = (status?: PurchaseOrderEmailStatus) =>
-    prisma.purchaseOrderEmail.findFirst({ where: { purchaseOrderId: po.id, status }, orderBy: { revision: 'desc' } })
-  const [motivo, ultimo, salio, enDuda] = await Promise.all([
-    motivoSinCorreo(prisma, po),
-    masNuevo(),
-    masNuevo(PurchaseOrderEmailStatus.SENT),
-    masNuevo(PurchaseOrderEmailStatus.SENDING),
-  ])
+  const motivo = await motivoSinCorreo(prisma, po)
+  // Una sola foto: la revisión que se regresa al mandar es la de ESTOS envíos.
+  const [ultimo, salio, enDuda, { _max }] = await prisma.$transaction(
+    async tx => {
+      // «El último» es el que empezó al final, no el que cambió al final: confirmar tarde uno viejo no esconde el más reciente (r18 #3).
+      const masNuevo = (status?: PurchaseOrderEmailStatus) =>
+        tx.purchaseOrderEmail.findFirst({
+          where: { purchaseOrderId: po.id, status },
+          orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
+        })
+      return Promise.all([
+        masNuevo(),
+        masNuevo(PurchaseOrderEmailStatus.SENT),
+        masNuevo(PurchaseOrderEmailStatus.SENDING),
+        tx.purchaseOrderEmail.aggregate({ where: { purchaseOrderId: po.id }, _max: { revision: true } }),
+      ])
+    },
+    { isolationLevel: Prisma.TransactionIsolationLevel.RepeatableRead },
+  )
   return {
     correo: po.supplier.email?.trim() || null,
     puedeMandar: motivo === null,
     motivo: motivo && textoSinCorreo[motivo],
-    revision: ultimo?.revision ?? 0,
+    revision: _max.revision ?? 0,
     ultimo: intento(ultimo),
     pudoLlegar: intento(salio ?? enDuda),
   }
@@ -145,7 +156,7 @@ export async function mandarCorreoDeLaOrden(
 ): Promise<ResultadoDelCorreo> {
   const { venueId, purchaseOrderId: id, staffId, provenance } = args
   const { po, envio, sealedRequest } = await prisma.$transaction(async tx => {
-    if (!(await bloquearOrden(tx, venueId, id))) throw new NotFoundError('No encontramos esta orden de compra.')
+    if (!(await bloquearParaElCorreo(tx, venueId, id))) throw new NotFoundError('No encontramos esta orden de compra.')
     const po = await tx.purchaseOrder.findFirstOrThrow({ where: { id, venueId }, include: incluirParaElCorreo })
     // Va antes que la versión: si la respuesta se perdió y la orden cambió después, el reintento sabe cómo terminó.
     const propio = await envioDeEstaConfirmacion(tx, args)
@@ -214,7 +225,7 @@ export async function mandarCorreoDeLaOrden(
   )
   // Si esto falla, la fila sigue «en duda», que es la verdad: la tablet recibe un error y su «Reintentar» repite el mismo envío.
   const terminado = await prisma.$transaction(async tx => {
-    await bloquearOrden(tx, venueId, id)
+    await bloquearParaElCorreo(tx, venueId, id)
     return terminarEnvio(
       tx,
       venueId,

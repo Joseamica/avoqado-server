@@ -368,7 +368,15 @@ const prismaMock: any = {
   supplier: createMockModel(),
   purchaseOrder: createMockModel(),
   purchaseOrderDispatch: createMockModel(),
-  purchaseOrderEmail: createMockModel(),
+  // Cada correo de una orden es una fila (hz:99a60f18:D1): sin ella no sale. Por default, ninguno todavía y se guarda lo que llegue.
+  purchaseOrderEmail: {
+    ...createMockModel(),
+    findFirst: jest.fn().mockResolvedValue(null),
+    aggregate: jest.fn().mockResolvedValue({ _max: { revision: null } }),
+    create: jest.fn(async ({ data }: any) => ({ id: 'correo-1', attempts: 1, status: 'SENDING', ...data })),
+    findUniqueOrThrow: jest.fn(async ({ where }: any) => ({ id: where.id, attempts: 1, status: 'SENDING' })),
+    update: jest.fn(async ({ where, data }: any) => ({ id: where.id, attempts: 1, ...data })),
+  },
   // Limpieza de negocios demo (deleteVenueDataTx) borra también cotizaciones y traspasos.
   estimate: createMockModel(),
   deviceToken: createMockModel(), // dueños de los teléfonos (candado de avisos push de los negocios demo)

@@ -24,7 +24,7 @@ export const llaveVencida = (envio: Pick<PurchaseOrderEmail, 'createdAt'>) => Da
 export const llaveDeResend = (envio: Pick<PurchaseOrderEmail, 'id'>) => `orden-de-compra:${envio.id}`
 
 /** Bloquea la orden. `false` = no existe en esta sucursal. Toda función que escribe aquí necesita este candado. */
-export async function bloquearOrden(tx: Db, venueId: string, purchaseOrderId: string): Promise<boolean> {
+export async function bloquearParaElCorreo(tx: Db, venueId: string, purchaseOrderId: string): Promise<boolean> {
   const filas = await tx.$queryRaw<{ id: string }[]>`
     SELECT id FROM "PurchaseOrder" WHERE id = ${purchaseOrderId} AND "venueId" = ${venueId} FOR UPDATE`
   return filas.length > 0
@@ -39,7 +39,10 @@ export interface Confirmacion {
   revision: number
 }
 
-/** El envío que ESTA confirmación ya empezó, o `null` si es nueva. */
+/**
+ * El envío que ESTA confirmación ya empezó, o `null` si es nueva: el PRIMERO que empezó después de lo que enseñaba su pantalla. Los
+ * siguientes los pidió ya sabiendo cómo terminó ése (Codex r18 #1).
+ */
 export const envioDeEstaConfirmacion = (db: Db, c: Confirmacion): Promise<PurchaseOrderEmail | null> =>
   db.purchaseOrderEmail.findFirst({
     where: {
@@ -49,7 +52,7 @@ export const envioDeEstaConfirmacion = (db: Db, c: Confirmacion): Promise<Purcha
       to: c.correo.trim(),
       revision: { gt: c.revision },
     },
-    orderBy: { revision: 'desc' },
+    orderBy: [{ createdAt: 'asc' }, { id: 'asc' }],
   })
 
 /** Un envío de esta persona con el mismo pedido que quedó en duda y todavía se puede repetir: se termina ése, no se manda otro. */
