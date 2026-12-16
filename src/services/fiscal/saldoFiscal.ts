@@ -92,15 +92,15 @@ export const MOTIVO_XML_NO_CUADRA = 'El XML de la factura original no coincide c
 export const MOTIVO_OBJETO_NO_SOPORTADO =
   'La factura original tiene un concepto con un tipo de objeto de impuesto que Avoqado no maneja; la nota de crédito hazla con tu contador.'
 export const MOTIVO_ARTICULO_SIN_EVIDENCIA =
-  'No se puede comprobar cuánto se facturó de un artículo de esta devolución. Puedes acreditar lo devuelto por importe o hacer la nota con tu contador.'
+  'No se puede comprobar cuánto se facturó de un producto de esta devolución. Puedes acreditar lo devuelto por importe o hacer la nota con tu contador.'
 export const MOTIVO_ARTICULOS_NO_CUADRAN =
-  'Los artículos de esta devolución no suman lo devuelto; la nota de crédito no se emite por importe a ciegas. Revisa la devolución o hazla con tu contador.'
+  'Los productos de esta devolución no suman lo devuelto; la nota de crédito no se emite por importe a ciegas. Revisa la devolución o hazla con tu contador.'
 export const MOTIVO_SIN_MONTO_POR_ARTICULO =
-  'Esta factura no registró cuánto se facturó de cada artículo, así que la nota no se puede emitir por artículos. Puedes acreditar lo devuelto por importe (repartido por tasa en proporción a lo que queda) o hacerla con tu contador.'
+  'Esta factura no registró cuánto se facturó de cada producto, así que la nota no se puede emitir por productos. Puedes acreditar lo devuelto por importe (repartido por tasa en proporción a lo que queda) o hacerla con tu contador.'
 export const MOTIVO_REPARTO_DE_ENTREGA_INVALIDO =
   'El ajuste de la plataforma de entregas no trae un reparto por IVA que se pueda usar; la nota de crédito hazla con tu contador.'
 export const MOTIVO_MODALIDAD_NO_PERMITIDA =
-  '«Acreditar por importe» sólo se puede elegir cuando no hay forma de comprobar lo facturado de cada artículo.'
+  '«Acreditar por importe» sólo se puede elegir cuando no hay forma de comprobar lo facturado de cada producto.'
 export const MOTIVO_SALDO_DEL_DOCUMENTO =
   'Lo que se devuelve excede lo que queda por acreditar en la factura global; requiere revisión de soporte.'
 /**
@@ -109,7 +109,7 @@ export const MOTIVO_SALDO_DEL_DOCUMENTO =
  * original anterior, la nota se DETIENE (0 casos en producción al 8-oct).
  */
 export const MOTIVO_CONCEPTO_REGALADO =
-  'La factura original tiene un artículo regalado (con descuento del 100 %). Avoqado no emite notas de crédito sobre esa factura: hazla con tu contador o escríbenos a soporte.'
+  'La factura original tiene un producto regalado (con descuento del 100 %). Avoqado no emite notas de crédito sobre esa factura: hazla con tu contador o escríbenos a soporte.'
 /** Ronda 2 (M-B1): el importe devuelto tiene que ser centavos enteros ≥ 0; si no, la nota se detiene con motivo, nunca con un error. */
 export const MOTIVO_IMPORTE_DEVUELTO_INVALIDO =
   'El importe devuelto de este reembolso no es un monto válido (centavos enteros, cero o más); la nota de crédito no se emite. Revisa el reembolso o escríbenos a soporte.'
@@ -124,12 +124,12 @@ export function motivoArticuloExcede(
   quedaCents: number,
   facturadoCents: number,
 ): string {
-  const de = nombre ? `«${nombre}»` : 'un artículo'
+  const de = nombre ? `«${nombre}»` : 'un producto'
   const queda = quedaCents === facturadoCents ? '' : ` y al que le quedan ${pesos(quedaCents)} por acreditar`
   return (
     // C2 · OF-2 (nit N-a): el número es lo FACTURADO del artículo (con A, lo cobrado y lo facturado difieren a lo más en 1 ¢).
     `Se devolvieron ${pesos(devueltoCents)} de ${de} que se facturó en ${pesos(facturadoCents)}${queda}: ${pesos(devueltoCents - quedaCents)} de más. ` +
-    'La nota no acredita más de lo facturado de ese artículo; revisa la devolución con tu contador.'
+    'La nota no acredita más de lo facturado de ese producto; revisa la devolución con tu contador.'
   )
 }
 /**
@@ -144,7 +144,7 @@ export function motivoCentavosDeRedondeo(
   deQue: 'ARTICULO' | 'TASA',
   componente: ComponenteQueSePasa = 'TOTAL',
 ): string {
-  const de = nombre ? ` de ${nombre}` : deQue === 'ARTICULO' ? ' de un artículo' : ''
+  const de = nombre ? ` de ${nombre}` : deQue === 'ARTICULO' ? ' de un producto' : ''
   // C2 · OF-2 (T7 N2): de una TASA, dice qué se pasa —su base o su IVA— en vez de «la devolución excede» (con el total cabiendo).
   const [sujeto, contra] =
     deQue === 'ARTICULO'

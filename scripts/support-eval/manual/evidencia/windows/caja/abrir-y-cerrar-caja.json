@@ -1,8 +1,8 @@
 {
   "pagina": "windows/caja/abrir-y-cerrar-caja",
   "sourceRepo": "avoqado-android",
-  "sourceRef": "b0243e9a0b15204991e59d5b6e55528a9628e128",
-  "version": "2.25.79 + rama fix/d2-fase2-android (sin publicar)",
+  "sourceRef": "7fd2597f4b6eaaa178d2e5c1d3c4fad5d8bd41b8",
+  "version": "rama feat/permisos-4c-secciones en 7fd2597f, al día con develop (sale en 2.25.81 o después)",
   "pasos": [
     {
       "paso": 1,
@@ -13,13 +13,13 @@
     {
       "paso": 1,
       "archivo": "app/src/main/java/com/avoqado/pos/settings/MoreMenuScreen.kt",
-      "linea": 741,
+      "linea": 752,
       "cita": "label = \"Caja\","
     },
     {
       "paso": 1,
       "archivo": "app/src/main/java/com/avoqado/pos/settings/MoreMenuScreen.kt",
-      "linea": 1012,
+      "linea": 1025,
       "cita": "val isTablet = maxWidth >= 600.dp"
     },
     {
@@ -31,7 +31,7 @@
     {
       "paso": 2,
       "archivo": "app/src/main/java/com/avoqado/pos/cashdrawer/presentation/CashDrawerScreen.kt",
-      "linea": 908,
+      "linea": 910,
       "cita": "\"Abrir caja\","
     },
     {
@@ -49,19 +49,19 @@
     {
       "paso": 3,
       "archivo": "app/src/main/java/com/avoqado/pos/cashdrawer/presentation/CashDrawerScreen.kt",
-      "linea": 1126,
+      "linea": 1128,
       "cita": "text = if (isPrintingCorte) \"Imprimiendo…\" else \"Corte parcial\","
     },
     {
       "paso": 3,
       "archivo": "app/src/main/java/com/avoqado/pos/cashdrawer/presentation/CashDrawerScreen.kt",
-      "linea": 852,
+      "linea": 854,
       "cita": "onPrintPartial = { showPartialReport = true },"
     },
     {
       "paso": 4,
       "archivo": "app/src/main/java/com/avoqado/pos/cashdrawer/presentation/CashDrawerScreen.kt",
-      "linea": 1147,
+      "linea": 1149,
       "cita": "text = \"Cerrar caja\","
     },
     {
@@ -109,19 +109,19 @@
     {
       "paso": 6,
       "archivo": "app/src/main/java/com/avoqado/pos/cashdrawer/presentation/DailyReportView.kt",
-      "linea": 189,
+      "linea": 191,
       "cita": "text = if (isPartial) \"Corte parcial\" else \"Corte de caja\","
     },
     {
       "paso": 6,
       "archivo": "app/src/main/java/com/avoqado/pos/cashdrawer/presentation/DailyReportView.kt",
-      "linea": 551,
+      "linea": 584,
       "cita": "text = if (isPrinting) \"Imprimiendo…\" else \"Imprimir corte\","
     },
     {
       "paso": 6,
       "archivo": "app/src/main/java/com/avoqado/pos/cashdrawer/presentation/CashDrawerScreen.kt",
-      "linea": 276,
+      "linea": 277,
       "cita": "showDailyReport = true"
     }
   ],
@@ -135,6 +135,21 @@
       "permiso": "payments:create",
       "archivo": "avoqado-server/src/routes/mobile.routes.ts",
       "linea": 3568
+    },
+    {
+      "permiso": "cash-drawer:pos-section",
+      "archivo": "app/src/main/java/com/avoqado/pos/core/domain/RoleManager.kt",
+      "linea": 423
+    },
+    {
+      "permiso": "payments:read",
+      "archivo": "app/src/main/java/com/avoqado/pos/core/domain/RoleManager.kt",
+      "linea": 423
+    },
+    {
+      "permiso": "payments:create",
+      "archivo": "app/src/main/java/com/avoqado/pos/core/domain/RoleManager.kt",
+      "linea": 423
     }
   ],
   "plan": [],
@@ -147,27 +162,27 @@
     {
       "afirmacion": "La apertura se guarda en Room y en la cola del cajón ANTES de tocar la red",
       "archivo": "app/src/main/java/com/avoqado/pos/cashdrawer/data/CashDrawerRepository.kt",
-      "linea": 2373
+      "linea": 2474
     },
     {
       "afirmacion": "Texto «Caja abierta sin conexión: se sincronizará al recuperar la red»",
       "archivo": "app/src/main/java/com/avoqado/pos/cashdrawer/presentation/CashDrawerScreen.kt",
-      "linea": 1676
+      "linea": 1678
     },
     {
       "afirmacion": "El cierre se guarda y se encola antes de la red",
       "archivo": "app/src/main/java/com/avoqado/pos/cashdrawer/data/CashDrawerRepository.kt",
-      "linea": 3060
+      "linea": 3279
     },
     {
       "afirmacion": "El corte de un cierre sin confirmar lo dice (sinConfirmar)",
       "archivo": "app/src/main/java/com/avoqado/pos/cashdrawer/presentation/CashDrawerScreen.kt",
-      "linea": 333
+      "linea": 334
     },
     {
       "afirmacion": "Texto «Sin conexión: este corte sólo cuenta lo cobrado en este aparato…»",
       "archivo": "app/src/main/java/com/avoqado/pos/cashdrawer/data/CorteTicketBuilder.kt",
-      "linea": 40
+      "linea": 41
     },
     {
       "afirmacion": "Al volver la red, el sincronizador manda primero la cola del cajón",
@@ -178,6 +193,11 @@
       "afirmacion": "El sincronizador empieza por el cajón (sincronizarCajonPrimero)",
       "archivo": "app/src/main/java/com/avoqado/pos/payment/data/PaymentSyncService.kt",
       "linea": 836
+    },
+    {
+      "afirmacion": "Sin conexión, el desglose sólo enseña el efectivo",
+      "archivo": "app/src/main/java/com/avoqado/pos/cashdrawer/presentation/DailyReportView.kt",
+      "linea": 335
     }
   ],
   "rutas": [
@@ -189,17 +209,27 @@
     {
       "ruta": "WINDOWS: el tamaño de la ventana decide el diseño (WindowSizeClass del ancho real)",
       "archivo": "desktop/pos/src/main/kotlin/com/avoqado/pos/escritorio/AppEscritorio.kt",
-      "linea": 80
+      "linea": 87
     },
     {
       "ruta": "Antes: «Caja» sale en Más con canManageCashDrawer",
       "archivo": "app/src/main/java/com/avoqado/pos/settings/MoreMenuScreen.kt",
-      "linea": 737
+      "linea": 748
     },
     {
-      "ruta": "Antes: canManageCashDrawer = cajero, gerente, administrador, dueño (y superadmin)",
+      "ruta": "Corte que cuadra con el banco: «Lo deposita Avoqado»",
+      "archivo": "app/src/main/java/com/avoqado/pos/cashdrawer/data/CorteTicketBuilder.kt",
+      "linea": 103
+    },
+    {
+      "ruta": "Corte que cuadra con el banco: «Otras formas de pago»",
+      "archivo": "app/src/main/java/com/avoqado/pos/cashdrawer/data/CorteTicketBuilder.kt",
+      "linea": 104
+    },
+    {
+      "ruta": "«Caja» y «Cierre del día» en Más: puedeOperarCajon = casilla cash-drawer:pos-section con ver y procesar pagos (sin lista guardada con secciones, por puesto: cajero, gerente, administrador, dueño)",
       "archivo": "app/src/main/java/com/avoqado/pos/core/domain/RoleManager.kt",
-      "linea": 402
+      "linea": 423
     }
   ],
   "aparato": {

@@ -55,7 +55,7 @@ export async function create(venueId: string, pedido: CreatePermissionSetInput, 
   // Check venue limit
   const count = await prisma.permissionSet.count({ where: { venueId } })
   if (count >= MAX_PERMISSION_SETS_PER_VENUE) {
-    throw new BadRequestError(`No se pueden crear más de ${MAX_PERMISSION_SETS_PER_VENUE} conjuntos de permisos por venue`)
+    throw new BadRequestError(`No se pueden crear más de ${MAX_PERMISSION_SETS_PER_VENUE} conjuntos de permisos por sucursal`)
   }
 
   // Validate all permissions
@@ -232,7 +232,7 @@ export async function duplicate(venueId: string, id: string, newName: string, cr
   // Check venue limit
   const count = await prisma.permissionSet.count({ where: { venueId } })
   if (count >= MAX_PERMISSION_SETS_PER_VENUE) {
-    throw new BadRequestError(`No se pueden crear más de ${MAX_PERMISSION_SETS_PER_VENUE} conjuntos de permisos por venue`)
+    throw new BadRequestError(`No se pueden crear más de ${MAX_PERMISSION_SETS_PER_VENUE} conjuntos de permisos por sucursal`)
   }
 
   const permissionSet = await prisma.permissionSet.create({

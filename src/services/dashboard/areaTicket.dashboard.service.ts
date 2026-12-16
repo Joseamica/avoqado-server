@@ -82,10 +82,10 @@ async function assertFeature(
   if (!(await venueHasFeatureAccess(venueId, featureCode))) {
     const message =
       featureCode === 'AREA_TICKETS'
-        ? 'El plan de este local no incluye vales por área.'
+        ? 'El plan de esta sucursal no incluye vales por área.'
         : featureCode === 'SCALE_INTEGRATION'
-          ? 'El plan de este local no incluye integración con básculas.'
-          : 'El plan de este local no incluye etiquetas de peso variable.'
+          ? 'El plan de esta sucursal no incluye integración con básculas.'
+          : 'El plan de esta sucursal no incluye etiquetas de peso variable.'
     throw new ForbiddenError(message, `${featureCode}_NOT_ENTITLED`)
   }
 }
@@ -96,7 +96,7 @@ async function assertPrintStation(venueId: string, printStationId: string | null
     where: { id: printStationId, venueId, active: true },
     select: { id: true },
   })
-  if (!station) throw new BadRequestError('La estación de impresión no pertenece al venue o está inactiva.')
+  if (!station) throw new BadRequestError('La estación de impresión no pertenece a la sucursal o está inactiva.')
 }
 
 async function assertArea(venueId: string, areaId: string | null | undefined): Promise<void> {
@@ -105,7 +105,7 @@ async function assertArea(venueId: string, areaId: string | null | undefined): P
     where: { id: areaId, venueId, active: true },
     select: { id: true },
   })
-  if (!area) throw new BadRequestError('El área no pertenece al venue o está inactiva.')
+  if (!area) throw new BadRequestError('El área no pertenece a la sucursal o está inactiva.')
 }
 
 async function assertScaleProfile(venueId: string, profileId: string | null | undefined): Promise<void> {
@@ -114,7 +114,7 @@ async function assertScaleProfile(venueId: string, profileId: string | null | un
     where: { id: profileId, venueId, active: true },
     select: { id: true },
   })
-  if (!profile) throw new BadRequestError('El perfil de báscula no pertenece al venue o está inactivo.')
+  if (!profile) throw new BadRequestError('El perfil de báscula no pertenece a la sucursal o está inactivo.')
 }
 
 export async function getOverview(venueId: string) {

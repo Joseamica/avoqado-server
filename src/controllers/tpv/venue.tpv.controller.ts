@@ -8,7 +8,7 @@ export async function getVenueById(req: Request<{ venueId: string }>, res: Respo
     // const orgId = req.authContext?.orgId // 1. Extraer de req (Controller)
     // if (!orgId) {
     //   // 2. Sanity check básico (Controller)
-    //   return next(new Error('Contexto de organización no encontrado...'))
+    //   return next(new Error('Contexto del negocio no encontrado...'))
     // }
     const venueId: string = req.params.venueId // 3. Extraer de req (Controller, ya validado)
 

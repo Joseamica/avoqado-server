@@ -148,7 +148,7 @@ export async function createEcommerceMerchant(data: CreateEcommerceMerchantData)
     })
     if (channelCollision) {
       throw new BadRequestError(
-        `Ya existe un canal con el nombre "${data.channelName}" en este venue (proveedor actual: ${
+        `Ya existe un canal con el nombre "${data.channelName}" en esta sucursal (proveedor actual: ${
           channelCollision.provider?.name ?? '—'
         }). Elige otro nombre para tu canal de Stripe.`,
       )
@@ -158,7 +158,7 @@ export async function createEcommerceMerchant(data: CreateEcommerceMerchantData)
       where: { venueId: data.venueId, channelName: data.channelName },
     })
     if (existingChannel) {
-      throw new BadRequestError(`Ya existe un canal con el nombre "${data.channelName}" en este venue. Usa un nombre diferente.`)
+      throw new BadRequestError(`Ya existe un canal con el nombre "${data.channelName}" en esta sucursal. Usa un nombre diferente.`)
     }
   }
 
@@ -482,7 +482,7 @@ export async function updateEcommerceMerchant(merchantId: string, data: UpdateEc
     })
 
     if (duplicate) {
-      throw new BadRequestError(`Ya existe un canal con el nombre "${data.channelName}" en este venue. Usa un nombre diferente.`)
+      throw new BadRequestError(`Ya existe un canal con el nombre "${data.channelName}" en esta sucursal. Usa un nombre diferente.`)
     }
   }
 

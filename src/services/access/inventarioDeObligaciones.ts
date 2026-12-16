@@ -47,6 +47,8 @@ export interface InventarioDeObligaciones {
    * no se verifica aquí. La regla común bloquea mientras existan.
    */
   conCambiosProgramados: string[]
+  /** Los clientes de Stripe recorridos: el de hoy y los de sus suscripciones ligadas (un perfil anterior del mismo negocio). */
+  clientes: string[]
 }
 
 const incompleto = (motivo: string, cause?: unknown) =>
@@ -285,5 +287,5 @@ export async function inventarioDeObligaciones(
           : null,
     }
   }
-  return { vivas, detalle, conCambiosProgramados }
+  return { vivas, detalle, conCambiosProgramados, clientes: [...clientes] }
 }

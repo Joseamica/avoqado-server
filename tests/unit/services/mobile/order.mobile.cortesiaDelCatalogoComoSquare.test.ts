@@ -222,9 +222,9 @@ describe('D13-B · cortesía del catálogo SIN tope = «Cortesía en la cuenta»
 
   it('el rechazo de «Cortesía en la cuenta» (cuenta sin platillos por regalar) sale tal cual: la transacción revierte el uso', async () => {
     const { BadRequestError } = jest.requireActual('@/errors/AppError')
-    regalarCuenta.mockRejectedValue(new BadRequestError('La cuenta no tiene artículos por dar de cortesía'))
+    regalarCuenta.mockRejectedValue(new BadRequestError('La cuenta no tiene productos por dar de cortesía'))
     const { tx } = cuenta(catalogo())
-    await expect(aplicar(tx)).rejects.toMatchObject({ statusCode: 400, message: 'La cuenta no tiene artículos por dar de cortesía' })
+    await expect(aplicar(tx)).rejects.toMatchObject({ statusCode: 400, message: 'La cuenta no tiene productos por dar de cortesía' })
   })
 
   it('🔴 sin permiso de cortesía ⇒ 403, ni uso ni regalo', async () => {

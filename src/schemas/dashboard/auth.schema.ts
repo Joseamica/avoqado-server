@@ -9,8 +9,8 @@ export const loginSchema = z.object({
       .string({ required_error: 'La contraseña es requerida.' })
       .min(4, { message: 'La contraseña debe tener al menos 4 caracteres.' }),
     venueId: z
-      .string({ required_error: 'El ID del establecimiento (venue) es requerido.' })
-      .cuid({ message: 'El ID del venue debe ser un CUID válido.' })
+      .string({ required_error: 'El ID de la sucursal es requerido.' })
+      .cuid({ message: 'El ID de la sucursal debe ser un CUID válido.' })
       .optional(),
     // fcmToken es opcional, lo manejaremos en el servicio si es necesario
     fcmToken: z.string().optional(),
@@ -22,7 +22,7 @@ export const loginSchema = z.object({
 
 export const switchVenueSchema = z.object({
   body: z.object({
-    venueId: z.string().cuid({ message: 'El ID del venue es requerido y debe ser un CUID válido.' }),
+    venueId: z.string().cuid({ message: 'El ID de la sucursal es requerido y debe ser un CUID válido.' }),
   }),
 })
 

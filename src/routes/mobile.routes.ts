@@ -120,6 +120,7 @@ import { checkAnyPermission, checkPermission } from '../middlewares/checkPermiss
 import { marcarPermiso, PERMISO_VER_ESPERADO } from '../middlewares/permissionFlag.middleware'
 import { permisoDeLiberacion } from '../middlewares/permisoDeLiberacion.middleware'
 import { PAYMENT_OWNERSHIP_OVERRIDES, checkTableOwnership } from '../middlewares/checkTableOwnership.middleware'
+import { conClave } from '../middlewares/simCustodyIdempotency.middleware'
 import { validateVenueAccess, requireVenueMembership } from '../middlewares/validateVenueAccess.middleware'
 import {
   noInstrumentPinRateLimiter,
@@ -789,7 +790,8 @@ router.post('/auth/request-reset', authMobileController.requestReset)
  * Una venta sin `promotionRef` ni rebaja manual no paga ninguna consulta extra y se comporta
  * EXACTAMENTE igual que antes.
  */
-const checkPromotionGuardsIfPresent = (req: Request, res: Response, next: NextFunction, revisarDescuentoManual = true) => {
+/** El plan que pide la venta por su cuerpo: `PROMOTIONS` si trae una promoción y `TABLE_SERVICE` si trae tiempos de servicio. */
+const checkPlanDeLaVenta = (req: Request, res: Response, next: NextFunction) => {
   const items = Array.isArray(req.body?.items) ? req.body.items : []
   const hasServiceCourse = items.some(
     (item: any) =>
@@ -798,12 +800,17 @@ const checkPromotionGuardsIfPresent = (req: Request, res: Response, next: NextFu
         item.promotionRef.selections.some((selection: any) => selection?.serviceCourse != null)),
   )
   const afterPromotion = () => (hasServiceCourse ? checkFeatureAccess('TABLE_SERVICE')(req, res, next) : next())
+  return items.some((item: any) => item?.promotionRef) ? checkFeatureAccess('PROMOTIONS')(req, res, afterPromotion) : afterPromotion()
+}
+
+const checkPromotionGuardsIfPresent = (req: Request, res: Response, next: NextFunction, revisarDescuentoManual = true) => {
+  const items = Array.isArray(req.body?.items) ? req.body.items : []
   const hasPromotion = items.some((item: any) => item?.promotionRef)
   // D6 · B (hz:1d10e3f9:D6): el descuento de CUENTA (libre o del catálogo) ya no se juzga aquí: lo juzga quien escribe la venta, con
   // el que aplica de verdad (`conPermisoDelDescuentoDeCuenta` en el controlador). Aquí quedan la promoción y el descuento del cliente.
   const traeDelCliente = revisarDescuentoManual && traeDescuentoDelCliente(req.body)
-  if (!hasPromotion && !traeDelCliente) return afterPromotion()
-  const afterPermission = () => (hasPromotion ? checkFeatureAccess('PROMOTIONS')(req, res, afterPromotion) : afterPromotion())
+  const afterPermission = () => checkPlanDeLaVenta(req, res, next)
+  if (!hasPromotion && !traeDelCliente) return afterPermission()
   // La promoción pide `discounts:apply`; lo que acredita (permiso propio o el gerente del PIN por encabezado) también cubre el
   // descuento de cuenta de la venta: una sola ficha de gerente por petición. Una venta NUEVA de la cola nunca se rechaza por esto:
   // el escritor la marca si no hay permiso (Codex r1 #8).
@@ -831,6 +838,23 @@ router.post(
     }
   },
   orderMobileController.reviewPendingCourtesy,
+)
+
+/**
+ * S1 del rumbo A (hz:ca384958:D3): la cotización del premio combo de una venta nueva, con el cuerpo del alta. Los guardias de NEGOCIO del
+ * alta (`orders:create` con el alcance de la sucursal y el plan de la venta), pero ninguno que gaste el PIN del gerente: el encabezado
+ * `X-Permission-Override` se quita antes, y la cotización no juzga cortesías ni descuentos (los juzga y los gasta el alta real).
+ */
+router.post(
+  '/venues/:venueId/orders/stamp-reward-quote',
+  authenticateTokenMiddleware,
+  (req, _res, next) => {
+    delete req.headers['x-permission-override']
+    next()
+  },
+  checkPermission('orders:create'),
+  checkPlanDeLaVenta,
+  orderMobileController.quoteStampReward,
 )
 
 router.post(
@@ -936,6 +960,7 @@ router.get('/venues/:venueId/orders/:orderId', authenticateTokenMiddleware, chec
 /**
  * POST /api/v1/mobile/venues/:venueId/orders/by-external-id/:externalId/release
  * D9: el POS cierra la llave de una «Pagar después» rechazada al reenviarse, antes de devolver la venta a «Carritos guardados».
+ * hz:ca384958:D3: también la llave del alta (uuid) de un cobro en efectivo con premio combo que la cajera canceló sin respuesta.
  * `orders:read`, como leer la cuenta: un empleado al que le quitaron `orders:create` también recupera su venta.
  */
 router.post(
@@ -1973,9 +1998,15 @@ router.get('/venues/:venueId/customers', authenticateTokenMiddleware, checkPermi
  *   post:
  *     tags: [Mobile - Customers]
  *     summary: Create a new customer
+ *     description: >
+ *       `Idempotency-Key` opcional: con la misma llave y el mismo cuerpo contesta lo que ya hizo (mismo cliente), sin pedir otro PIN.
  *     security:
  *       - BearerAuth: []
  *     parameters:
+ *       - in: header
+ *         name: Idempotency-Key
+ *         schema:
+ *           type: string
  *       - in: path
  *         name: venueId
  *         required: true
@@ -2003,6 +2034,7 @@ router.get('/venues/:venueId/customers', authenticateTokenMiddleware, checkPermi
 router.post(
   '/venues/:venueId/customers',
   authenticateTokenMiddleware,
+  conClave, // hz:95925cb6:D3: antes del permiso, para que repetir no pida otro PIN de gerente
   checkPermission('customers:create'),
   customerController.createCustomer,
 )
@@ -2111,6 +2143,14 @@ router.get(
   validateRequest(giftCardMobileSchemas.paymentByKeySchema),
   checkPermission('giftCards:redeem'),
   giftCardMobileController.getPaymentByKey,
+)
+// hz:a029cb6b:D26: cerrar un cobro con saldo en duda antes de soltar su venta (premio combo): después ya no se puede cobrar con esa llave.
+router.post(
+  '/venues/:venueId/gift-cards/payments/:idempotencyKey/close',
+  authenticateTokenMiddleware,
+  validateRequest(giftCardMobileSchemas.paymentByKeySchema),
+  checkPermission('giftCards:redeem'),
+  giftCardMobileController.closePaymentByKey,
 )
 // Cobrar con saldo y regresarlo son de CAJA, como `/orders/:orderId/pay`: con la propiedad de mesa encendida, la caja
 // liquida (y deshace su propio cobro con saldo en) un cheque ajeno con `tables:pay-any`, sin ganar el derecho a editarlo.
@@ -3976,10 +4016,12 @@ router.get(
 /**
  * POST /api/v1/mobile/venues/:venueId/customers/:customerId/stamps/adjust
  * Ajuste manual de sellos desde el POS (deja la cartilla abierta en `stampsEarned`; 409 si cambió).
+ * `Idempotency-Key` opcional: con la misma llave y el mismo cuerpo contesta el ajuste que ya hizo.
  */
 router.post(
   '/venues/:venueId/customers/:customerId/stamps/adjust',
   authenticateTokenMiddleware,
+  conClave, // hz:95925cb6:D3: antes del permiso, para que repetir no pida otro PIN de gerente
   checkFeatureAccess('LOYALTY_PROGRAM'),
   checkPermission('loyalty:adjust'),
   validateRequest(AdjustStampsSchema),

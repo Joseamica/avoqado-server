@@ -13,6 +13,11 @@ import {
 import { MASTER_ADMIN_PRINCIPAL_ID } from '@/lib/authPrincipals'
 
 // Stripe is mocked module-wide; resolve subs/prices deterministically.
+// Planes libres (B4): sin obligaciones locales (el guardia 409 PLAN_LOCAL_VIGENTE se prueba en planLocalVigente.test.ts).
+jest.mock('@/services/planesLibres/planQueManda', () => ({
+  ...jest.requireActual('@/services/planesLibres/planQueManda'),
+  exigirSinObligacionLocal: jest.fn(async () => undefined),
+}))
 jest.mock('stripe')
 
 describe('monthlyMrrFromPrice', () => {
@@ -337,7 +342,7 @@ describe('adjustVenuePlanEndDate', () => {
 
   it('throws BadRequestError when the venue has no PLAN_PRO feature', async () => {
     prismaMock.venueFeature.findFirst.mockResolvedValue(null)
-    await expect(adjustVenuePlanEndDate('cven1', 10, 'staff-1')).rejects.toThrow('El venue no tiene un plan PLAN_PRO')
+    await expect(adjustVenuePlanEndDate('cven1', 10, 'staff-1')).rejects.toThrow('La sucursal no tiene un plan PLAN_PRO')
     expect(prismaMock.venueFeature.update).not.toHaveBeenCalled()
   })
 })
@@ -363,6 +368,8 @@ describe('audited venue plan mutations', () => {
         create: jest.fn().mockResolvedValue({ id: 'vf1' }),
       },
       activityLog: { create: jest.fn().mockResolvedValue({ id: 'audit-1' }) },
+      // C10: desactivar pregunta, con la misma transacción, si hay un contrato local vivo (aquí no).
+      contratoLocal: { findFirst: jest.fn().mockResolvedValue(null) },
     }
   }
 

@@ -494,6 +494,66 @@ export function registerCfdiTools(server: McpServer, scope: McpScope) {
     },
   )
 
+  // ─── Productos que salen con la clave genérica del SAT (hz:0f68e878:D1, opción C: nada se pone solo) ──────────────────────
+  //
+  // Lectura. Herramienta propia y no un campo de `cfdi_status` (Codex r7 #2): si este conteo se queda sin plazo, sólo falla él, y el
+  // estado de las facturas no se pierde. El mismo dato que el aviso de Facturación del dashboard (`productosSinClaveSat`).
+  server.tool(
+    'products_with_generic_sat_key',
+    "How many ACTIVE MENU products go out with the generic SAT key 01010101 «No existe en el catálogo» on a customer's own invoice (CFDI): no key of their own nor of their category, in a business type whose factory key is the generic one (a restaurant's is 90101500), or 01010101 saved by hand. The global invoice always uses 01010101 and is not what this counts. `total` and `porSucursal`; with venueId, also `enSuFicha` (those with 01010101 written on their own product page, which wins over the category: fixed on each product's page, or on its family's page for a variant such as a size; up to 5 by name), the `categorias` with the most products that inherit it (top 5: fixed once in Menú › Categorías, default SAT key) and the key the venue's business type usually uses (`sugerencia`, only a suggestion). Nothing is set automatically. Not counted: sales without products («Pago rápido», invoiced with 01010101), «Otro importe» lines (invoiced with the business type's factory key) and archived or inactive products. Only venues where you can view invoices and invoicing (CFDI) is active.",
+    {
+      venueId: z
+        .string()
+        .optional()
+        .describe('Focus one venue (must be in your scope) for the detail; omit for the count of all your venues'),
+    },
+    async ({ venueId }) => {
+      guard.venueFilter(venueId)
+      if (venueId) guard.requirePermission('cfdi:view', venueId)
+      // Igual que `cfdi_status`: la facturación es de paga y el MCP no la salta.
+      const entitled = await venuesWithFeatureAccess(scope.allowedVenueIds, 'CFDI')
+      if (venueId && !entitled.has(venueId)) {
+        return text({
+          ok: false,
+          planRequired: true,
+          feature: 'CFDI',
+          error: 'CFDI (facturación) no está activo en este local. Requiere la feature CFDI o un plan Avoqado activo.',
+        })
+      }
+      const venueIds = venueId
+        ? [venueId]
+        : [...entitled].filter(v => {
+            const access = scope.perVenueAccess.get(v)
+            return access && hasPermission(access, 'cfdi:view')
+          })
+      if (venueIds.length === 0) {
+        return text({ ok: false, planRequired: true, feature: 'CFDI', error: 'Ninguno de tus locales tiene CFDI (facturación) activo.' })
+      }
+      const nota =
+        'Es la clave de la factura de un cliente; la factura global siempre usa 01010101. Sólo productos activos del menú. No cuenta ventas sin productos («Pago rápido»: salen con 01010101), renglones de «Otro importe» (salen con la clave de fábrica del giro: 01010101, salvo restaurante) ni productos archivados o inactivos (p. ej. de delivery sin ligar). La clave escrita en la ficha de un producto gana a la de su categoría (en una variante, como una talla, se cambia en la ficha de su familia). Nada se pone solo.'
+      // Import perezoso, como los de arriba. Con venueId, el detalle en UNA foto para que el total y el detalle cuadren (Codex r5 #2);
+      // sin venueId, UNA consulta agrupada para todas las sucursales del alcance.
+      const { conteoSinClaveSatPorSucursal, productosSinClaveSat } = await import('@/services/fiscal/productosSinClaveSat')
+      if (venueId) {
+        const d = await productosSinClaveSat(venueId)
+        return text({
+          total: d.total,
+          porSucursal: [{ venueId, total: d.total }],
+          enSuFicha: d.enSuFicha,
+          categorias: d.categorias,
+          sugerencia: d.sugerencia,
+          nota,
+        })
+      }
+      const porSucursal = await conteoSinClaveSatPorSucursal(venueIds)
+      return text({
+        total: [...porSucursal.values()].reduce((a, n) => a + n, 0),
+        porSucursal: [...porSucursal].map(([vId, total]) => ({ venueId: vId, total })),
+        nota,
+      })
+    },
+  )
+
   // ─── ¿Esta venta ya está facturada? (28-oct-2026, «Nueva factura» en Facturas del dashboard) ──────────────────────────────
   //
   // Lectura. La regla es la del candado de emisión (`facturaDeLaVenta.ts`), la misma que marca el buscador del dashboard.

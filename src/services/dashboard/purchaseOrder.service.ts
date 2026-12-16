@@ -57,7 +57,8 @@ import { withDeadlockRetry } from '../../utils/serializableRetry'
 import { ordenCambio, renglonCerradoSinMercancia } from '../shared/llaveDeLaRecepcion'
 import { etiquetaDelEstadoDeLaOrden } from '../shared/etiquetasDeCompra'
 import { utcTs } from '../../utils/sqlDates'
-import { centavos, conTarifa, interruptorDeLotes, tomarDelLote, valorDeLaEntrega } from '../inventory/importeDelLote'
+import { centavos, conTarifa, tomarDelLote, valorDeLaEntrega } from '../inventory/importeDelLote'
+import { modoDeLotesEnTx, repetirSiCambioElModo } from '../inventory/modoDeLotes'
 import { cantidadDelInventario, rechazarSiExcedeLaPrecision } from '../inventory/precisionDelInventario'
 import { ivaDeCompraDelProducto } from '../shared/ivaDeCompra'
 import { calcularCierre, type Cierre, type OrdenParaCerrar } from '../shared/cerrarLoQueFalta'
@@ -247,8 +248,8 @@ async function verificarRenglonesDelVenue(
 
   if (articulosRepetidos.length > 0) {
     throw new AppError(
-      `Hay artículos repetidos en más de un renglón (${articulosRepetidos.join(', ')}). ` +
-        `Junta las cantidades en un solo renglón por artículo.`,
+      `Hay productos o insumos repetidos en más de un renglón (${articulosRepetidos.join(', ')}). ` +
+        `Junta las cantidades en un solo renglón por producto o insumo.`,
       400,
     )
   }
@@ -372,7 +373,7 @@ async function tarifaDelRenglonEnTx(tx: Prisma.TransactionClient, venueId: strin
     where: { id: itemId, purchaseOrder: { venueId } },
     select: { total: true, valuedAtLineRate: true },
   })
-  if (!fila) throw new AppError('Item de orden de compra no encontrado', 404)
+  if (!fila) throw new AppError('Renglón de la orden de compra no encontrado', 404)
   const lotes = await tx.stockBatch.aggregate({
     where: { purchaseOrderItemId: itemId, venueId },
     _sum: { initialQuantity: true },
@@ -1035,7 +1036,7 @@ async function checkDuplicatePurchaseOrder(
   if (existing) {
     // The panel lists every one of these before offering «create another»: nothing is confirmed unseen (100 = what
     // `allowDuplicateOf` accepts).
-    throw new ConflictError(`La orden ${existing.orderNumber} tiene los mismos artículos de este proveedor.`, 'PURCHASE_ORDER_DUPLICATE', {
+    throw new ConflictError(`La orden ${existing.orderNumber} tiene los mismos renglones de este proveedor.`, 'PURCHASE_ORDER_DUPLICATE', {
       ...existing,
       alsoMatching: matches.slice(1).map(({ id, orderNumber }) => ({ id, orderNumber })),
     })
@@ -1572,7 +1573,11 @@ function assertInvoicePurchaseApproved(
     throw new AppError('La compra preparada desde XML debe ser autorizada antes de recibir mercancía.', 409)
 }
 
-export async function receivePurchaseOrder(
+export function receivePurchaseOrder(...a: Parameters<typeof recibirOrdenUnaVez>): Promise<PurchaseOrder> {
+  return repetirSiCambioElModo(() => recibirOrdenUnaVez(...a))
+}
+
+async function recibirOrdenUnaVez(
   venueId: string,
   purchaseOrderId: string,
   data: ReceivePurchaseOrderDto,
@@ -1626,8 +1631,9 @@ export async function receivePurchaseOrder(
   const excedeLoOrdenado = (renglon: (typeof data.items)[number], insumo: { name: string }) =>
     new AppError(`Cannot receive ${renglon.quantityReceived} of ${insumo.name}. Total would exceed ordered quantity.`, 400)
 
-  // Lotes con importe (hz:77bc0e80:D41): UNA lectura del interruptor por operación, también a través de los reintentos.
-  const { prendido: lotesConImporte } = interruptorDeLotes()
+  // Lotes con importe (hz:77bc0e80:D41): con este modo se revisan los decimales ANTES de abrir la transacción, que lo compara con el suyo:
+  // si ya es otro, no escribe nada y se empieza de nuevo.
+  const { prendido: revisarDecimales } = await modoDeLotesEnTx(prisma)
 
   // Validate EVERY line first (pure reads) so nothing is written when any
   // renglón is invalid — the tx below assumes the whole batch is applicable.
@@ -1661,8 +1667,8 @@ export async function receivePurchaseOrder(
     // T10, prendido: sin «vi» la cantidad con más de 3 decimales se rechaza antes de la transacción (con «vi» ya se rechazaba arriba).
     // Prendido, lo validado es lo que se compara con lo ordenado, se calcula y se guarda: 3 decimales (Codex r1 #5, r2 #1).
     if (!conVi) {
-      rechazarSiExcedeLaPrecision(lotesConImporte, receivedItem.quantityReceived, orderItemRawMaterial.name)
-      receivedItem = { ...receivedItem, quantityReceived: cantidadDelInventario(lotesConImporte, receivedItem.quantityReceived) }
+      rechazarSiExcedeLaPrecision(revisarDecimales, receivedItem.quantityReceived, orderItemRawMaterial.name)
+      receivedItem = { ...receivedItem, quantityReceived: cantidadDelInventario(revisarDecimales, receivedItem.quantityReceived) }
     }
 
     const totalReceived = orderItem.quantityReceived.add(receivedItem.quantityReceived)
@@ -1690,6 +1696,8 @@ export async function receivePurchaseOrder(
   // bitácora de los lotes va después del commit.
   const { batches: createdBatches, autoOrderChanged } = await withDeadlockRetry(
     async tx => {
+      // Lotes con importe (hz:77bc0e80:D41): UNA lectura del modo por intento, para todos sus renglones.
+      const { prendido: lotesConImporte } = await modoDeLotesEnTx(tx, revisarDecimales)
       // 🔴 La orden se bloquea SIEMPRE (hz:a66e7173:D1): es el mismo candado con que entran el renglón, «Recibir todo», «No
       // recibido», la factura y el POS. Sin él, esta ruta validaba «no excede lo ordenado» con una lectura de ANTES de la
       // transacción y, si «Recibir todo» entraba en medio, creaba otras 5 en lotes y kardex sobre una orden de 5.
@@ -1736,7 +1744,7 @@ export async function receivePurchaseOrder(
           where: { id: orderItem.id, purchaseOrderId },
           select: { quantityReceived: true, quantityOrdered: true, weighedAt: true },
         })
-        if (!vigente) throw new AppError('Item de orden de compra no encontrado', 404)
+        if (!vigente) throw new AppError('Renglón de la orden de compra no encontrado', 404)
         const totalReceived = vigente.quantityReceived.add(receivedItem.quantityReceived)
         // Con lo que vio, el tope se revisa sólo aquí: el cruce ya descartó a otra recepción, así que pasarse es de esta.
         if (totalReceived.greaterThan(vigente.quantityOrdered) && receivedItem.quantityReceivedBefore != null)
@@ -2435,14 +2443,14 @@ export async function updatePurchaseOrderItemStatus(
 ): Promise<void> {
   // Repite sola la transacción si choca en un bloqueo mutuo con una venta (40P01, hz:a66e7173:D1); la bitácora, sólo la del
   // intento que se confirmó.
-  // Lotes con importe (hz:77bc0e80:D41): UNA lectura del interruptor por operación, también a través de los reintentos.
-  const { prendido: lotesConImporte } = interruptorDeLotes()
-  // T10, prendido: la cantidad recibida con más de 3 decimales se rechaza antes de bloquear nada.
-  if (data.quantityReceived != null) rechazarSiExcedeLaPrecision(lotesConImporte, data.quantityReceived)
   const { asientos, insumos, autoOrderChanged } = await withDeadlockRetry(
     async tx => {
       const asientos: LogActionParams[] = []
       const insumos = new Set<string>()
+      // Lotes con importe (hz:77bc0e80:D41): UNA lectura del modo por intento.
+      const { prendido: lotesConImporte } = await modoDeLotesEnTx(tx)
+      // T10, prendido: la cantidad recibida con más de 3 decimales se rechaza antes de bloquear nada.
+      if (data.quantityReceived != null) rechazarSiExcedeLaPrecision(lotesConImporte, data.quantityReceived)
       // This edit can put a cancelled order back among the open orders checked by automatic reorder.
       await apartarFolio(tx, venueId)
       // «¿Ya había entrado mercancía?» con la orden bloqueada y antes de escribir: el sello «Recibió» lo pone la primera entrega
@@ -2773,7 +2781,7 @@ export async function applyItemReceiveStatusInTx(
   const item = await loadItem()
 
   if (!item) {
-    throw new AppError('Item de orden de compra no encontrado', 404)
+    throw new AppError('Renglón de la orden de compra no encontrado', 404)
   }
   // Lo que vio quien capturó el renglón (hz:b269897f:D1, dirección 1): si otra recepción lo movió desde entonces, «La orden
   // cambió» antes de escribir nada. Sin el dato (la tablet, «Recibir todo», la factura), como siempre.
@@ -2936,7 +2944,7 @@ export async function applyItemReceiveStatusInTx(
       Prisma.sql`SELECT id FROM "StockBatch" WHERE "purchaseOrderItemId" = ${item.id} AND "venueId" = ${venueId} ORDER BY "receivedDate" ASC, id ASC FOR UPDATE`,
     )
     const fresco = await loadItem()
-    if (!fresco?.rawMaterial) throw new AppError('Item de orden de compra no encontrado', 404)
+    if (!fresco?.rawMaterial) throw new AppError('Renglón de la orden de compra no encontrado', 404)
     huella = huellaDe(fresco.batches)
     saldoDelInsumo = fresco.rawMaterial.currentStock
     newQtyInRmUnit = objetivoEnInsumo(huella.receivedTotal)
@@ -2946,7 +2954,7 @@ export async function applyItemReceiveStatusInTx(
     // antes del candado, una liberación confirmada en medio no contaba y la recepción metía otra vez lo que el lote ya traía.
     saldoDelInsumo = (await leerSaldoConCandado(tx, venueId, rawMaterial.id)) ?? saldoDelInsumo
     const fresco = await loadItem()
-    if (!fresco?.rawMaterial) throw new AppError('Item de orden de compra no encontrado', 404)
+    if (!fresco?.rawMaterial) throw new AppError('Renglón de la orden de compra no encontrado', 404)
     // hz:e178c47d:D1: leído con el insumo bloqueado, así que un borrado en curso ya terminó o espera. Sin esto, el saldo y el costo
     // de la mercancía entraban a un insumo que ya no se ve en ningún lado. Cerrar el renglón sin mercancía («No recibido») sí pasa.
     if (fresco.rawMaterial.deletedAt) {
@@ -2956,7 +2964,10 @@ export async function applyItemReceiveStatusInTx(
     newQtyInRmUnit = objetivoEnInsumo(huella.receivedTotal)
     // Si ya no amplía (lo liberado alcanza o rebasa lo nuevo), los lotes que habría que tocar no están bloqueados: se pide guardar otra vez.
     if (newQtyInRmUnit.lessThan(huella.receivedTotal)) {
-      throw new AppError('Un lote de este artículo cambió mientras guardabas (se liberó o se retuvo). Vuelve a guardar la recepción.', 409)
+      throw new AppError(
+        'Un lote de este producto o insumo cambió mientras guardabas (se liberó o se retuvo). Vuelve a guardar la recepción.',
+        409,
+      )
     }
   }
   const { liveBatches, receivedTotal, liveRemainingTotal, retainedRemainingTotal } = huella
@@ -2974,7 +2985,7 @@ export async function applyItemReceiveStatusInTx(
   // by recipes/sales — that history is locked in.
   if (newQtyInRmUnit.lessThan(consumedTotal)) {
     throw new AppError(
-      `No se puede ajustar a ${newQtyReceivedInPoUnit.toString()} ${item.unit}: ya se consumieron o caducaron ${consumedTotal.toString()} ${rawMaterial.unit} de este artículo en ventas u otros movimientos. Haz un ajuste manual de inventario si es necesario.`,
+      `No se puede ajustar a ${newQtyReceivedInPoUnit.toString()} ${item.unit}: ya se consumieron o caducaron ${consumedTotal.toString()} ${rawMaterial.unit} de este insumo en ventas u otros movimientos. Haz un ajuste manual de inventario si es necesario.`,
       400,
     )
   }
@@ -3322,12 +3333,12 @@ export async function receiveAllItems(
 
   // Repite sola la transacción si choca en un bloqueo mutuo con una venta (40P01, hz:a66e7173:D1). La bitácora nace en cada
   // intento y sale en su retorno: sólo la del intento que se confirmó entero (Codex D14 r6).
-  // Lotes con importe (hz:77bc0e80:D41): UNA lectura del interruptor por operación, también a través de los reintentos.
-  const { prendido: lotesConImporte } = interruptorDeLotes()
   const { asientos, insumos } = await withDeadlockRetry(
     async tx => {
       const asientos: LogActionParams[] = []
       const insumos = new Set<string>()
+      // Lotes con importe (hz:77bc0e80:D41): UNA lectura del modo por intento, para todos los renglones.
+      const { prendido: lotesConImporte } = await modoDeLotesEnTx(tx)
       // Conditional status claim — guards against two concurrent "receive all"
       // calls both passing the pre-check above and double-creating batches. Only
       // the transaction that flips the status proceeds; the loser sees count 0.
@@ -3434,11 +3445,11 @@ export async function receiveNoItems(
 
   // Repite sola la transacción si choca en un bloqueo mutuo con una venta (40P01, hz:a66e7173:D1). La bitácora nace en cada
   // intento y sale en su retorno: sólo la del intento que se confirmó entero (Codex D14 r6).
-  // Lotes con importe (hz:77bc0e80:D41): UNA lectura del interruptor por operación, también a través de los reintentos.
-  const { prendido: lotesConImporte } = interruptorDeLotes()
   const asientos = await withDeadlockRetry(
     async tx => {
       const asientos: LogActionParams[] = []
+      // Lotes con importe (hz:77bc0e80:D41): UNA lectura del modo por intento, para todos los renglones.
+      const { prendido: lotesConImporte } = await modoDeLotesEnTx(tx)
       // 🔴 This used to be a blind `updateMany` that set every line to NOT_PROCESSED with
       // `quantityReceived: 0` and NEVER touched stock. If goods had already been received, the
       // warehouse kept them while the system declared they never arrived — the two silently
@@ -3803,12 +3814,12 @@ export async function generatePurchaseOrderPDF(venueId: string, purchaseOrderId:
 
   // Items table
   const tableTop = doc.y + 20
-  // D8: una orden por renglón lleva una columna «IVA» por renglón. Su ancho sale del de «Artículo»: la tabla sigue de x = 50 a 560 y
+  // D8: una orden por renglón lleva una columna «IVA» por renglón. Su ancho sale del de «Producto»: la tabla sigue de x = 50 a 560 y
   // cantidad, precio y total no se mueven. Una orden en cabecera (D51) queda con sus cuatro columnas de siempre.
   const porRenglon = ordenPorRenglon(purchaseOrder)
   const tableHeaders = porRenglon
-    ? ['Artículo', 'IVA', 'Cantidad', 'Precio Unit.', 'Total']
-    : ['Artículo', 'Cantidad', 'Precio Unit.', 'Total']
+    ? ['Producto', 'IVA', 'Cantidad', 'Precio Unit.', 'Total']
+    : ['Producto', 'Cantidad', 'Precio Unit.', 'Total']
   const colWidths = porRenglon ? [185, 60, 80, 90, 90] : [250, 80, 90, 90]
   const colX = porRenglon ? [50, 235, 300, 380, 470] : [50, 300, 380, 470]
   const [colNombre, colIva, colCantidad, colPrecio, colTotal] = porRenglon ? [0, 1, 2, 3, 4] : [0, -1, 1, 2, 3]

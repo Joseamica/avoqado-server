@@ -31,7 +31,7 @@ import type { IvaTratamiento } from './ivaTratamiento'
 import type { DiferenciaDeConcordancia } from './entradaDocumental'
 
 export const MOTIVO_REMANENTE_NO_TRAZABLE =
-  'Esta venta tuvo una devolución parcial de un artículo o por importe dentro de la factura global: no se puede comprobar qué productos quedaron. Factúrala con tu contador.'
+  'Esta venta tuvo una devolución parcial de un producto o por importe dentro de la factura global: no se puede comprobar qué productos quedaron. Factúrala con tu contador.'
 export const MOTIVO_SIN_CONCEPTOS_REALES =
   'No se pudo comprobar qué productos tenía esta venta en la factura global; factúrala con tu contador.'
 export const MOTIVO_NO_CONCUERDA =

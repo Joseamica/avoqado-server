@@ -8,7 +8,7 @@ import { SIN_REVISION_DE_LA_HUELLA, camposDeLaHuella, revisionConLaPersona } fro
  */
 export const createPermissionOverrideSchema = z.object({
   params: z.object({
-    venueId: z.string().min(1, { message: 'El ID del establecimiento es requerido.' }),
+    venueId: z.string().min(1, { message: 'El ID de la sucursal es requerido.' }),
   }),
   body: z
     .object({

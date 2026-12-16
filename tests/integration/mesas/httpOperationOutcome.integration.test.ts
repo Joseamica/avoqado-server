@@ -2774,7 +2774,7 @@ describe('Task3 receipt coverage', () => {
     const reward = await prisma.stampReward.create({
       data: { stampCardId: card.id, customerId: customer.id, venueId, rewardType: 'FREE_PRODUCT', rewardLabel: 'Café gratis' },
     })
-    await redeemStampReward(venueId, order.id, reward.id, { staffId: authorId })
+    await redeemStampReward(venueId, order.id, reward.id, { origen: { tipo: 'PANEL' }, staffId: authorId })
     const discount = await prisma.orderDiscount.findFirstOrThrow({ where: { orderId: order.id } })
     expect(Number(discount.amount)).toBe(60)
     expect(discount.reparto).toEqual({

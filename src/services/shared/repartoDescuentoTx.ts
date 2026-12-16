@@ -285,7 +285,7 @@ export async function retirarImpuestoDeRenglones(
   const heredadas = reduccionesQueNoVuelven(orden.contratoDePrecio, filas)
   if (heredadas.length > 0) {
     throw new BadRequestError(
-      'Esta cuenta tiene un descuento que restó IVA con la regla anterior. Quita primero ese descuento (su IVA regresa a la cuenta) y vuelve a quitar el artículo.',
+      'Esta cuenta tiene un descuento que restó IVA con la regla anterior. Quita primero ese descuento (su IVA regresa a la cuenta) y vuelve a quitar el producto.',
       'DESCUENTO_CON_IVA_ANTERIOR',
       { descuentos: heredadas.map(f => ({ id: f.id, name: f.name })) },
     )

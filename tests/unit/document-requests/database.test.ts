@@ -24,6 +24,7 @@ import emailService from '../../../src/services/email.service'
 import * as service from '../../../src/services/document-requests/documentRequests.service'
 import { deliverNotifications } from '../../../src/services/document-requests/notifications'
 import { getRequirements } from '../../../src/services/document-requests/policy'
+import { enEspera } from '../../__helpers__/candadosDePostgres'
 const ids: string[] = []
 const contact = {
   businessName: 'Local prueba',
@@ -145,7 +146,7 @@ describeDb('disposable Postgres document requests', () => {
       await gate
     })
     const admission = await service.admitUpload(r.id, r.token)
-    const pending = service.uploadDocument(r.id, r.token, 'identification', cuid(), pdf(), admission)
+    const pending = enEspera(service.uploadDocument(r.id, r.token, 'identification', cuid(), pdf(), admission))
     await signal
     let newToken = ''
     if (operation === 'revoke') await service.revokeRequest(r.id)

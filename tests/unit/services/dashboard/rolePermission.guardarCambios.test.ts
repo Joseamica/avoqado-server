@@ -13,7 +13,12 @@ jest.mock('@/services/access/access.service', () => ({
 import { StaffRole } from '@prisma/client'
 import { prismaMock } from '@tests/__helpers__/setup'
 import { logAction } from '@/services/dashboard/activity-log.service'
-import { guardarCambiosDelPuesto } from '@/services/dashboard/rolePermission.service'
+import {
+  guardarCambiosDelPuesto,
+  huellaDelCatalogoPara,
+  versionDeFabrica,
+  versionDelPuesto,
+} from '@/services/dashboard/rolePermission.service'
 import { getEffectiveRolePermissions, permissionListGrants } from '@/lib/permissions'
 import { SIN_PERMISOS, efectivosDeFila, filaConcede, type FilaDeRol } from '@/lib/permisosDelRol'
 
@@ -29,7 +34,7 @@ const exacta = (lista: string[]): Fila => ({
   exactSince: new Date(reloj),
   updatedAt: new Date(reloj),
 })
-const version = (role: StaffRole) => filas[role]?.updatedAt.toISOString() ?? 'fabrica'
+const version = (role: StaffRole) => versionDelPuesto(filas[role] ?? null, role)
 const persona = (corePermissions: string[], role: StaffRole = StaffRole.OWNER) => getUserAccess.mockResolvedValue({ role, corePermissions })
 
 const guardar = (
@@ -85,11 +90,12 @@ describe('guardarCambiosDelPuesto', () => {
     expect(r).toMatchObject({ role: StaffRole.WAITER, listaExacta: true, cambio: true })
     expect(filas.WAITER!.exactPermissions).toEqual(['menu:read', 'orders:read'])
     expect(filas.WAITER!.exactSince).toBeInstanceOf(Date)
-    expect(r.version).toBe(filas.WAITER!.updatedAt.toISOString())
+    expect(r.version).toBe(versionDelPuesto(filas.WAITER!, StaffRole.WAITER))
+    expect(r.version.startsWith(filas.WAITER!.updatedAt.toISOString() + '|')).toBe(true)
   })
 
   it('un puesto sin fila parte de lo que la fábrica concede hoy; las columnas viejas quedan en []', async () => {
-    await guardar(StaffRole.VIEWER, { marcar: [], desmarcar: ['reviews:read'] }, 'fabrica')
+    await guardar(StaffRole.VIEWER, { marcar: [], desmarcar: ['reviews:read'] }, versionDeFabrica(StaffRole.VIEWER))
     const args = prismaMock.venueRolePermission.upsert.mock.calls[0][0] as any
     expect(args.create.permissions).toEqual([])
     expect(args.create.deniedPermissions).toEqual([])
@@ -154,6 +160,37 @@ describe('guardarCambiosDelPuesto', () => {
     })
     expect(filaConcede(StaffRole.MANAGER, filas.MANAGER, 'payments:read')).toBe(false)
     expect(filaConcede(StaffRole.MANAGER, filas.MANAGER, 'menu:read')).toBe(false)
+  })
+
+  it('hz:a3cf9914:D28 (4c, Codex r2 #10): una pestaña de un puesto de fábrica abierta antes de publicar permisos nuevos recibe 409 y no escribe', async () => {
+    // El panel abierto antes de la publicación trae la versión de antes ('fabrica') y el mapa de dependencias viejo.
+    await expect(guardar(StaffRole.MANAGER, { marcar: [], desmarcar: ['payments:read'] }, 'fabrica')).rejects.toMatchObject({
+      statusCode: 409,
+      code: 'EDITOR_DESACTUALIZADO',
+    })
+    expect(prismaMock.venueRolePermission.upsert).not.toHaveBeenCalled()
+    // La versión nueva lleva la huella del catálogo y de las dependencias; un puesto con fila sigue con su `updatedAt`.
+    expect(versionDeFabrica(StaffRole.MANAGER)).toMatch(/^fabrica:[0-9a-f]{12}$/)
+    expect(versionDeFabrica(StaffRole.MANAGER)).toBe(versionDeFabrica(StaffRole.MANAGER))
+    expect(versionDeFabrica(StaffRole.MANAGER)).not.toBe(versionDeFabrica(StaffRole.WAITER))
+  })
+
+  it('hz:a3cf9914:D28 (4c, Codex r3 #8): un puesto CON fila abierto antes de publicar (manda sólo su updatedAt) recibe 409 y no escribe', async () => {
+    // Una lista con `*:*` no la toca la migración: su `updatedAt` no cambia y antes el panel viejo pasaba con dependencias viejas.
+    filas.ADMIN = exacta(['*:*'])
+    const delPanelViejo = filas.ADMIN.updatedAt.toISOString()
+    await expect(guardar(StaffRole.ADMIN, { marcar: [], desmarcar: ['payments:read'] }, delPanelViejo)).rejects.toMatchObject({
+      statusCode: 409,
+      code: 'EDITOR_DESACTUALIZADO',
+    })
+    expect(prismaMock.venueRolePermission.upsert).not.toHaveBeenCalled()
+  })
+
+  it('hz:a3cf9914:D28 (4c, Codex r3 #8): la huella del catálogo no cambia por el orden en que se escribieron las claves', () => {
+    const deps = { 'b:uno': ['a:leer', 'a:ver'], 'a:dos': ['a:leer'] }
+    const alReves = { 'a:dos': ['a:leer'], 'b:uno': ['a:ver', 'a:leer'] }
+    expect(huellaDelCatalogoPara(['a:leer', 'a:ver', 'b:uno'], deps)).toBe(huellaDelCatalogoPara(['b:uno', 'a:ver', 'a:leer'], alReves))
+    expect(huellaDelCatalogoPara(['a:leer'], deps)).not.toBe(huellaDelCatalogoPara(['a:leer'], { ...deps, 'c:tres': ['a:leer'] }))
   })
 
   it('🔴 reintento tras respuesta perdida no revive lo que otro quitó', async () => {
@@ -243,7 +280,9 @@ describe('guardarCambiosDelPuesto', () => {
   })
 
   it('jerarquía: un ADMIN no edita al DUEÑO', async () => {
-    await expect(guardar(StaffRole.OWNER, { marcar: [], desmarcar: ['menu:read'] }, 'fabrica', StaffRole.ADMIN)).rejects.toMatchObject({
+    await expect(
+      guardar(StaffRole.OWNER, { marcar: [], desmarcar: ['menu:read'] }, versionDeFabrica(StaffRole.OWNER), StaffRole.ADMIN),
+    ).rejects.toMatchObject({
       statusCode: 403,
     })
     expect(prismaMock.$transaction).not.toHaveBeenCalled()
@@ -262,7 +301,7 @@ describe('guardarCambiosDelPuesto', () => {
   it('🔴 el puesto SUPERADMIN no se edita aquí (su lista exacta nadie la lee): 400 PUESTO_NO_EDITABLE sin escribir', async () => {
     persona(['*:*'], StaffRole.SUPERADMIN)
     await expect(
-      guardar(StaffRole.SUPERADMIN, { marcar: [], desmarcar: ['menu:read'] }, 'fabrica', StaffRole.SUPERADMIN),
+      guardar(StaffRole.SUPERADMIN, { marcar: [], desmarcar: ['menu:read'] }, versionDeFabrica(StaffRole.SUPERADMIN), StaffRole.SUPERADMIN),
     ).rejects.toMatchObject({
       statusCode: 400,
       code: 'PUESTO_NO_EDITABLE',
@@ -273,13 +312,19 @@ describe('guardarCambiosDelPuesto', () => {
   })
 
   it('un nombre desconocido o mal escrito se rechaza con 400', async () => {
-    await expect(guardar(StaffRole.VIEWER, { marcar: ['sin-dos-puntos'], desmarcar: [] }, 'fabrica')).rejects.toMatchObject({
+    await expect(
+      guardar(StaffRole.VIEWER, { marcar: ['sin-dos-puntos'], desmarcar: [] }, versionDeFabrica(StaffRole.VIEWER)),
+    ).rejects.toMatchObject({
       statusCode: 400,
     })
-    await expect(guardar(StaffRole.VIEWER, { marcar: [SIN_PERMISOS], desmarcar: [] }, 'fabrica')).rejects.toMatchObject({
+    await expect(
+      guardar(StaffRole.VIEWER, { marcar: [SIN_PERMISOS], desmarcar: [] }, versionDeFabrica(StaffRole.VIEWER)),
+    ).rejects.toMatchObject({
       statusCode: 400,
     })
-    await expect(guardar(StaffRole.VIEWER, { marcar: ['inventado:hoy'], desmarcar: [] }, 'fabrica')).rejects.toMatchObject({
+    await expect(
+      guardar(StaffRole.VIEWER, { marcar: ['inventado:hoy'], desmarcar: [] }, versionDeFabrica(StaffRole.VIEWER)),
+    ).rejects.toMatchObject({
       statusCode: 400,
     })
     expect(escritos()).toBe(0)

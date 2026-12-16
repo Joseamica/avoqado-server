@@ -7,10 +7,12 @@ task: pedir-traslado
 requiredPermissions:
   - inventory-transfers:read
   - inventory-transfers:request
+  - inventory:pos-section
+  - inventory:read
 featureCode: INVENTORY_TRACKING
 gateKind: FEATURE
 sourceRepo: avoqado-android
-sourceRef: 6d72f85f8ab454b9280fae7cfbb5f4b910c2f4cd
+sourceRef: 88ce27e99d5f0cf424487753b5ac3b4572f8590a
 versionMin: 2.22.2
 keywords:
   - pedir traslado
@@ -25,7 +27,7 @@ keywords:
 
 ## Antes de empezar
 
-La sucursal en la que está la computadora es la que **recibe**: desde el POS se pide; para mandar mercancía desde la tuya usa el panel. *Inventario* sale para gerente, administrador y dueño; *Traslados* depende del plan: sin él sale con candado. El insumo tiene que existir en las dos sucursales y con la misma unidad.
+La sucursal en la que está la computadora es la que **recibe**: desde el POS se pide; para mandar mercancía desde la tuya usa el panel. *Inventario* sale a quien su puesto le da «Entrar a «Inventario» en el punto de venta» y «Ver inventario» (de fábrica: gerente, administrador y dueño; antes de la 2.25.81, sólo por puesto); *Traslados* depende del plan: sin él sale con candado. El insumo tiene que existir en las dos sucursales y con la misma unidad.
 
 ## Pasos
 

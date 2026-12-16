@@ -71,6 +71,7 @@ const RUTAS: Array<[string, string, string]> = [
   ['post', CONSULTAR, 'giftCards:read'],
   ['post', COBRAR, 'giftCards:redeem'],
   ['get', '/venues/:venueId/gift-cards/payments/:idempotencyKey', 'giftCards:redeem'],
+  ['post', '/venues/:venueId/gift-cards/payments/:idempotencyKey/close', 'giftCards:redeem'],
   ['post', REGRESAR, 'giftCards:redeem'],
   ['post', '/venues/:venueId/gift-cards/orders/:orderId/cancel-sale', 'giftCards:manage'],
   ['post', '/venues/:venueId/gift-cards/orders/:orderId/release-cancel', 'giftCards:manage'],

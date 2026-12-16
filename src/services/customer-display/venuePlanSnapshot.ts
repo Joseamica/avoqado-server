@@ -50,9 +50,10 @@ export const PLAN_SNAPSHOT_TTL_MS = 60_000
 const cache = new SingleFlightCache<VenuePlanSnapshot>({ ttlMs: PLAN_SNAPSHOT_TTL_MS, maxEntradas: 5_000 })
 
 /**
- * UN trabajo del tope: se suelta cuando TODAS sus lecturas se asentaron (Codex r1 #2). Abre hasta 7 consultas a la vez
- * (las 5 ramas de `getVenuePlanInfo` y los dos grants); si la Task 13 mide que eso hace esperar a un cobro, el remedio es
- * leer los grants DESPUÉS del plan (dos `await` seguidos), no cambiar el 8. Las 5 ramas de `getVenuePlanInfo` también se
+ * UN trabajo del tope: se suelta cuando TODAS sus lecturas se asentaron (Codex r1 #2). Abre hasta 8 consultas a la vez
+ * (las 6 ramas de `getVenuePlanInfo` y los dos grants); después de las ramas, en serie, `getVenuePlanInfo` lee si manda un
+ * contrato nuevo (planes libres B4: una consulta sin contratos nuevos). Si la Task 13 mide que eso hace esperar a un cobro, el
+ * remedio es leer los grants DESPUÉS del plan (dos `await` seguidos), no cambiar el 8. Las 6 ramas de `getVenuePlanInfo` también se
  * esperan todas antes de propagar un error, con su opción explícita (Codex r2 #2): nada sale del lugar con trabajo vivo. SÓLO
  * aquí: los demás consumidores del lector siguen con su `Promise.all` (Codex r3 N2).
  */

@@ -7864,7 +7864,7 @@ router.post('/superadmin/modules/toggle', authenticateTokenMiddleware, async (re
       : await moduleService.disableModule(venueId, moduleCode as any)
 
     if (!enabled && !venueModule) {
-      throw new AppError(`Módulo ${moduleCode} no estaba habilitado para este venue`, 404)
+      throw new AppError(`Módulo ${moduleCode} no estaba habilitado para esta sucursal`, 404)
     }
 
     return res.status(200).json({
@@ -8684,6 +8684,11 @@ router.post('/kiosk/check-in-by-code', authenticateTokenMiddleware, kioskCheckIn
  *             required: [qrToken]
  *             properties:
  *               qrToken: { type: string }
+ *               acceptsComboRewards:
+ *                 type: boolean
+ *                 description: >
+ *                   La caja sabe canjear un premio combo (más de una parte). Sin la marca, los combos no viajan y
+ *                   pendingRewardsTotal cuenta sólo los compatibles; con ella, cada premio trae `version`.
  *     responses:
  *       200: { description: El cliente y su cartilla, o found:false }
  */

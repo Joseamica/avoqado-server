@@ -22,8 +22,17 @@ jest.mock('@/services/dashboard/planState.service', () => ({
 jest.mock('@/services/access/seatCap.service', () => {
   const actual = jest.requireActual('@/services/access/seatCap.service')
   // getVenueSeatCap stays REAL by default (getVenueSeatStatus tests need it); the execute tests drive it.
-  return { __esModule: true, ...actual, getActiveSeatCount: jest.fn(), getVenueSeatCap: jest.fn(actual.getVenueSeatCap) }
+  const getVenueSeatCap = jest.fn(actual.getVenueSeatCap)
+  // Planes libres B3: the cap is now re-read INSIDE the transaction by topeDeUsuarios; with no new contracts it answers
+  // getVenueSeatCap, so it delegates to the same driven mock (call shape changed, behavior did not).
+  const topeDeUsuarios = jest.fn((venueId: string) => getVenueSeatCap(venueId))
+  return { __esModule: true, ...actual, getActiveSeatCount: jest.fn(), getVenueSeatCap, topeDeUsuarios }
 })
+// Planes libres B3: no new contracts in these tests.
+jest.mock('@/services/planesLibres/planQueManda', () => ({
+  ...jest.requireActual('@/services/planesLibres/planQueManda'),
+  contratosNuevosQueMandan: jest.fn().mockResolvedValue(new Map()),
+}))
 jest.mock('@/services/stripe.service', () => ({
   __esModule: true,
   retrievePlanSubscription: jest.fn(),
@@ -40,6 +49,7 @@ import {
   clearPendingReconciliation,
   getVenueSeatStatus,
   assertKeepSelection,
+  ajustarEquipoEn,
 } from '@/services/dashboard/seatReconciliation.service'
 
 const cancelPlanMock = planState.cancelPlan as jest.Mock
@@ -158,7 +168,7 @@ describe('seatReconciliation.service', () => {
 
     it('rejects a StaffVenue id that is not an active seat of THIS venue', async () => {
       overCapSetup()
-      await expect(scheduleDowngradeToFree('venue_1', ['o', 'foreign'])).rejects.toThrow('no pertenece a este venue')
+      await expect(scheduleDowngradeToFree('venue_1', ['o', 'foreign'])).rejects.toThrow('no pertenece a esta sucursal')
       expect(cancelPlanMock).not.toHaveBeenCalled()
     })
 
@@ -206,7 +216,7 @@ describe('seatReconciliation.service', () => {
 
     it.each([
       [['o', 'a', 'b'], 'Solo puedes conservar 2'],
-      [['o', 'foreign'], 'no pertenece a este venue'],
+      [['o', 'foreign'], 'no pertenece a esta sucursal'],
       [['a', 'b'], 'propietario debe conservar'],
     ])('rejects %j', async (keep, message) => {
       await expect(assertKeepSelection('venue_1', keep)).rejects.toThrow(message)
@@ -233,13 +243,95 @@ describe('seatReconciliation.service', () => {
     })
     const deactivatedIds = () => prismaMock.staffVenue.updateMany.mock.calls[0]?.[0]?.where?.id?.in
 
+    /** The pending invitations the trim can take (`FOR UPDATE SKIP LOCKED`, oldest first); the other raw reads return nothing. */
+    let tomables: string[] = []
+    const sqlDe = (sql: unknown) => (Array.isArray(sql) ? sql.join('?') : String(sql))
     beforeEach(() => {
       capMock.mockResolvedValue(2) // dropped to Free
       prismaMock.staffVenue.updateMany.mockResolvedValue({ count: 0 })
       prismaMock.invitation.findMany.mockResolvedValue([])
       prismaMock.invitation.updateMany.mockResolvedValue({ count: 0 })
+      tomables = []
+      prismaMock.$queryRaw.mockImplementation((async (sql: unknown) =>
+        sqlDe(sql).includes('SKIP LOCKED') ? tomables.map(id => ({ id })) : []) as never)
     })
     afterEach(() => capMock.mockImplementation(jest.requireActual('@/services/access/seatCap.service').getVenueSeatCap))
+
+    // C12 (Codex b1b r1 #12): a courtesy saved while this waited for the locks starts AFTER a clock read before the wait; the
+    // plan that governs is read with the time taken AFTER the locks.
+    it('🔴 reads the cap with the time taken AFTER the locks, not before the wait', async () => {
+      const antes = new Date('2026-12-08T10:00:00.000Z')
+      const despues = new Date('2026-12-08T10:00:20.000Z')
+      jest.useFakeTimers({ now: antes, doNotFake: ['nextTick', 'setImmediate', 'queueMicrotask'] })
+      try {
+        prismaMock.$queryRaw.mockImplementation((async () => {
+          jest.setSystemTime(despues) // the wait for the invitations / seat-cap lock
+          return []
+        }) as never)
+        prismaMock.venue.findUnique.mockResolvedValue(pendingWith([]))
+        prismaMock.staffVenue.findMany.mockResolvedValue([seat('o', StaffRole.OWNER, null)])
+        // Codex b1b r25 #1: sin hora fijada; el tope lee la suya al hacerse, ya después de la espera (como develop).
+        const horas: number[] = []
+        capMock.mockImplementation(
+          (async (_v: string, _db: unknown, ahora?: Date) => (horas.push((ahora ?? new Date()).getTime()), 2)) as never,
+        )
+        await executeSeatReconciliation('venue_1')
+        expect(capMock.mock.calls.at(-1)).toHaveLength(2) // (venueId, tx): sin `ahora`
+        expect(horas.at(-1)).toBe(despues.getTime())
+      } finally {
+        jest.useRealTimers()
+        prismaMock.$queryRaw.mockReset()
+      }
+    })
+
+    // Codex b1b r26: como develop, «Quién se queda» se lee DESPUÉS de las consultas del plan (una elección guardada mientras tanto cuenta).
+    it('🔴 lee «Quién se queda» después de consultar si manda un Básico', async () => {
+      prismaMock.venue.findUnique.mockResolvedValue(pendingWith([]))
+      prismaMock.staffVenue.findMany.mockResolvedValue([seat('o', StaffRole.OWNER, null)])
+      await executeSeatReconciliation('venue_1')
+      const lecturaDeLaEleccion = prismaMock.venue.findUnique.mock.invocationCallOrder.at(-1)!
+      expect(prismaMock.hybridContract.findMany.mock.invocationCallOrder.at(-1)).toBeLessThan(lecturaDeLaEleccion)
+    })
+
+    // D8 parada 10 (a): la marca del negocio viaja en esa misma lectura; sólo con «sí» se pregunta si manda un contrato nuevo.
+    it('🔴 sin la marca no pregunta por contratos nuevos (como develop); con ella, el contrato que manda ignora la selección', async () => {
+      const { contratosNuevosQueMandan } = jest.requireMock('@/services/planesLibres/planQueManda')
+      const equipo = [
+        seat('o', StaffRole.OWNER, null),
+        seat('a', StaffRole.MANAGER, '2026-09-01T12:00:00Z'),
+        seat('b', StaffRole.WAITER, null),
+      ]
+      prismaMock.staffVenue.findMany.mockResolvedValue(equipo)
+      prismaMock.staffVenue.updateMany.mockResolvedValue({ count: 1 })
+      prismaMock.venue.findUnique.mockResolvedValue(pendingWith(['o', 'b']))
+      await executeSeatReconciliation('venue_1')
+      expect(contratosNuevosQueMandan).not.toHaveBeenCalled()
+      expect(deactivatedIds()).toEqual(['a']) // la selección de la dueña
+
+      prismaMock.staffVenue.updateMany.mockClear()
+      contratosNuevosQueMandan.mockResolvedValueOnce(new Map([['venue_1', { fuente: 'LOCAL', seatCap: 2 }]]))
+      prismaMock.venue.findUnique.mockResolvedValue({ ...pendingWith(['o', 'b']), conContratosNuevos: true })
+      await executeSeatReconciliation('venue_1')
+      expect(deactivatedIds()).toEqual(['b']) // la regla automática: manda otro plan
+    })
+
+    // Codex b1b r27 #1: como develop, «Quién se queda» se limpia ANTES de la bitácora (un guardado de la dueña en ese momento espera la
+    // fila y queda).
+    it('🔴 limpia «Quién se queda» antes de escribir la bitácora del recorte', async () => {
+      prismaMock.venue.findUnique.mockResolvedValue(pendingWith(['o', 'a']))
+      prismaMock.staffVenue.findMany.mockResolvedValue([
+        seat('o', StaffRole.OWNER, null),
+        seat('a', StaffRole.MANAGER, null),
+        seat('b', StaffRole.WAITER, null),
+      ])
+      prismaMock.staffVenue.updateMany.mockResolvedValue({ count: 1 })
+      await executeSeatReconciliation('venue_1')
+      const limpia = prismaMock.venue.update.mock.invocationCallOrder[0]
+      const bitacora = prismaMock.activityLog.create.mock.invocationCallOrder[0]
+      expect(limpia).toBeDefined()
+      expect(bitacora).toBeDefined()
+      expect(limpia).toBeLessThan(bitacora)
+    })
 
     it('explicit selection: deactivates exactly the non-kept seats (flagged for re-upgrade), never an OWNER, then clears the field', async () => {
       prismaMock.venue.findUnique.mockResolvedValue(pendingWith(['o', 'a']))
@@ -337,34 +429,88 @@ describe('seatReconciliation.service', () => {
       expect(prismaMock.venue.update).not.toHaveBeenCalled() // nothing pending to clear
     })
 
-    it('🔴 pending invitations lose their seat first, most recent first (the oldest keeps a free seat)', async () => {
-      prismaMock.venue.findUnique.mockResolvedValue(pendingWith([]))
+    it('🔴 pending invitations lose their seat first, most recent first (the oldest keeps a free seat) (cortesía: ajustarEquipoEn)', async () => {
       prismaMock.staffVenue.findMany.mockResolvedValue([seat('o', StaffRole.OWNER, null)])
-      prismaMock.invitation.findMany.mockResolvedValue([{ id: 'inv_oldest' }])
+      tomables = ['inv_oldest', 'inv_2', 'inv_3']
       prismaMock.invitation.updateMany.mockResolvedValue({ count: 2 })
 
-      await executeSeatReconciliation('venue_1')
+      await ajustarEquipoEn(prismaMock as never, 'venue_1', { cap: 2 })
 
-      const find = prismaMock.invitation.findMany.mock.calls[0][0]
-      expect(find.take).toBe(1) // one seat left after the owner
-      expect(find.orderBy).toEqual([{ createdAt: 'asc' }, { id: 'asc' }])
+      // One seat left after the owner: the oldest keeps it, the rest are revoked.
       const { where, data } = prismaMock.invitation.updateMany.mock.calls[0][0]
-      expect(where).toMatchObject({ venueId: 'venue_1', status: InvitationStatus.PENDING, id: { notIn: ['inv_oldest'] } })
-      expect(where.role).toEqual({ not: StaffRole.SUPERADMIN })
+      expect(where).toEqual({ id: { in: ['inv_2', 'inv_3'] }, status: InvitationStatus.PENDING })
       expect(data).toEqual({ status: InvitationStatus.REVOKED })
+      const lectura = prismaMock.$queryRaw.mock.calls.map((c: unknown[]) => sqlDe(c[0])).find((q: string) => q.includes('SKIP LOCKED'))!
+      expect(lectura).toContain('ORDER BY "createdAt" ASC, "id" ASC')
+      expect(lectura).toContain(`"role" <> 'SUPERADMIN'`)
       expect(prismaMock.staffVenue.updateMany).not.toHaveBeenCalled()
     })
 
-    it('🔴 no seat left for invitations → every pending invitation is revoked', async () => {
-      prismaMock.venue.findUnique.mockResolvedValue(pendingWith([]))
+    it('🔴 no seat left for invitations → every pending invitation it can take is revoked (cortesía: ajustarEquipoEn)', async () => {
       prismaMock.staffVenue.findMany.mockResolvedValue([seat('o', StaffRole.OWNER, null), seat('a', StaffRole.WAITER, null)])
+      tomables = ['i1', 'i2']
+
+      await ajustarEquipoEn(prismaMock as never, 'venue_1', { cap: 2 })
+
+      expect(prismaMock.invitation.updateMany.mock.calls[0][0].where).toEqual({
+        id: { in: ['i1', 'i2'] },
+        status: InvitationStatus.PENDING,
+      })
+    })
+
+    // D8 (Astra #10): an invitation someone is accepting (its row locked, waiting for the seat-cap lock this trim holds) is
+    // skipped, never waited for: no lock cycle. Its accept re-checks the cap under that lock.
+    // Codex b1b r12 #6: a skipped invitation that would no longer fit is not left «Pending» with the cap full: the whole
+    // transaction fails with a retryable 409 (the webhook replays, the vigilante's next pass, the SUPERADMIN tries again).
+    it('🔴 skipped one that would no longer fit (someone is accepting it) → 409 INVITACION_EN_CURSO, revokes nothing (cortesía: ajustarEquipoEn)', async () => {
+      prismaMock.staffVenue.findMany.mockResolvedValue([seat('o', StaffRole.OWNER, null), seat('a', StaffRole.WAITER, null)])
+      tomables = ['i1']
+      prismaMock.invitation.count.mockResolvedValueOnce(2) // one more than it could take
+      await expect(ajustarEquipoEn(prismaMock as never, 'venue_1', { cap: 2 })).rejects.toMatchObject({
+        statusCode: 409,
+        code: 'INVITACION_EN_CURSO',
+      })
+      expect(prismaMock.invitation.updateMany).not.toHaveBeenCalled()
+    })
+
+    it('a skipped one that still fits (seats left for every pending) → no error, nothing to revoke (cortesía: ajustarEquipoEn)', async () => {
+      prismaMock.staffVenue.findMany.mockResolvedValue([seat('o', StaffRole.OWNER, null)])
+      capMock.mockResolvedValue(5)
+      tomables = ['i1']
+      prismaMock.invitation.count.mockResolvedValueOnce(2)
+      await ajustarEquipoEn(prismaMock as never, 'venue_1', { cap: 5 })
+      expect(prismaMock.invitation.updateMany).not.toHaveBeenCalled()
+    })
+
+    it('🔴 takes the invitations it revokes with FOR UPDATE SKIP LOCKED; none it can take → no revoke (cortesía: ajustarEquipoEn)', async () => {
+      prismaMock.staffVenue.findMany.mockResolvedValue([seat('o', StaffRole.OWNER, null), seat('a', StaffRole.WAITER, null)])
+
+      await ajustarEquipoEn(prismaMock as never, 'venue_1', { cap: 2 })
+
+      expect(prismaMock.$queryRaw.mock.calls.some((c: unknown[]) => sqlDe(c[0]).includes('FOR UPDATE SKIP LOCKED'))).toBe(true)
+      expect(prismaMock.invitation.updateMany).not.toHaveBeenCalled()
+    })
+
+    // D8 parada 7 «A» (Codex b1b r22 #4 y r23 #1): el recorte del fin del Pro es el de develop (con D13): invitaciones → tope, y la
+    // que alguien esté aceptando se espera; ni saltar invitaciones ni 409.
+    it('🔴 el recorte del fin del Pro es el de develop — con el tope, sin saltar invitaciones y sin 409', async () => {
+      prismaMock.venue.findUnique.mockResolvedValue(pendingWith([]))
+      prismaMock.staffVenue.findMany.mockResolvedValue([seat('o', StaffRole.OWNER, null)])
+      prismaMock.invitation.findMany.mockResolvedValue([{ id: 'inv_oldest' }] as never)
+      prismaMock.invitation.updateMany.mockResolvedValue({ count: 2 })
+      prismaMock.invitation.count.mockClear()
 
       await executeSeatReconciliation('venue_1')
 
-      expect(prismaMock.invitation.findMany).not.toHaveBeenCalled()
-      const { where } = prismaMock.invitation.updateMany.mock.calls[0][0]
-      expect(where).toMatchObject({ venueId: 'venue_1', status: InvitationStatus.PENDING })
-      expect(where.id).toBeUndefined()
+      const sqls = prismaMock.$queryRaw.mock.calls.map((c: unknown[]) => sqlDe(c[0]))
+      expect(sqls.some((q: string) => q.includes('SKIP LOCKED'))).toBe(false)
+      expect(sqls.some((q: string) => q.includes('pg_advisory_xact_lock'))).toBe(true)
+      expect(prismaMock.invitation.count).not.toHaveBeenCalled()
+      expect(prismaMock.invitation.findMany.mock.calls[0][0]).toMatchObject({ take: 1, orderBy: [{ createdAt: 'asc' }, { id: 'asc' }] })
+      expect(prismaMock.invitation.updateMany.mock.calls[0][0]).toMatchObject({
+        where: { venueId: 'venue_1', status: InvitationStatus.PENDING, id: { notIn: ['inv_oldest'] } },
+        data: { status: InvitationStatus.REVOKED },
+      })
     })
 
     // 🔴 Codex (3rd audit): a late webhook of an OLD subscription must not wipe the selection of a LATER downgrade
@@ -377,6 +523,34 @@ describe('seatReconciliation.service', () => {
       expect(prismaMock.staffVenue.findMany).not.toHaveBeenCalled()
       expect(prismaMock.staffVenue.updateMany).not.toHaveBeenCalled()
       expect(prismaMock.invitation.updateMany).not.toHaveBeenCalled()
+      expect(prismaMock.venue.update).not.toHaveBeenCalled()
+      // Ola 3 F3 (Codex b1b r3 #3): like develop, an unlimited venue (exempt, another paid plan) leaves BEFORE the transaction:
+      // no invitation FOR UPDATE nor seat-cap lock, so an accept holding its invitation can never fail the end of Pro.
+      expect(prismaMock.$transaction).not.toHaveBeenCalled()
+      expect(prismaMock.$queryRaw).not.toHaveBeenCalled()
+    })
+
+    // B3 / r5 #4 stays: a number read without locks goes in; an unlimited plan that landed while it waited is re-read under them.
+    it('🔴 a cap outside but unlimited under the locks (a courtesy landed while it waited) → touches nobody, keeps the selection', async () => {
+      capMock.mockResolvedValueOnce(2).mockResolvedValueOnce(null)
+      prismaMock.venue.findUnique.mockResolvedValue(pendingWith(['o']))
+
+      expect(await executeSeatReconciliation('venue_1')).toBe(0)
+      expect(prismaMock.$transaction).toHaveBeenCalledTimes(1)
+      expect(prismaMock.staffVenue.updateMany).not.toHaveBeenCalled()
+      expect(prismaMock.venue.update).not.toHaveBeenCalled()
+    })
+
+    // D8: the planes-libres watcher asks, under the locks and with the clock taken after them, whether it is still too early.
+    it('🔴 `noTodavia` true under the locks → touches nobody, keeps the selection; it receives the tx, the post-lock clock and the selection', async () => {
+      capMock.mockResolvedValue(2)
+      prismaMock.venue.findUnique.mockResolvedValue(pendingWith(['o']))
+      const noTodavia = jest.fn().mockResolvedValue(true)
+
+      expect(await executeSeatReconciliation('venue_1', { noTodavia })).toBe(0)
+      // …with the same pending selection it would apply (Codex b1b r10 #5).
+      expect(noTodavia).toHaveBeenCalledWith(expect.anything(), expect.any(Date), expect.objectContaining({ keepStaffVenueIds: ['o'] }))
+      expect(prismaMock.staffVenue.updateMany).not.toHaveBeenCalled()
       expect(prismaMock.venue.update).not.toHaveBeenCalled()
     })
 
@@ -483,6 +657,7 @@ describe('seatReconciliation.service', () => {
       prismaMock.venue.findUnique.mockResolvedValue(pendingWith([]))
       prismaMock.staffVenue.findMany.mockResolvedValue([seat('o', StaffRole.OWNER, null), seat('a', StaffRole.WAITER, null)])
       prismaMock.invitation.updateMany.mockRejectedValueOnce(new Error('db down'))
+      tomables = ['i1']
 
       await expect(executeSeatReconciliation('venue_1')).rejects.toThrow('db down')
     })
@@ -510,6 +685,49 @@ describe('seatReconciliation.service', () => {
       await executeSeatReconciliation('venue_1', { keepStaffVenueIds: [] })
       expect(deactivatedIds()).toEqual(['b'])
     })
+
+    // Codex b1b r31 #5: la lista venía de «me quedo en Gratis» (2); si ya manda una PRUEBA local (3), no apaga a quien cabe en ella.
+    it('🔴 with a LOCAL contract governing, the choice carried by a checkout no longer applies; nobody who fits is turned off', async () => {
+      const { contratosNuevosQueMandan } = jest.requireMock('@/services/planesLibres/planQueManda')
+      capMock.mockResolvedValue(3)
+      prismaMock.staffVenue.findMany.mockResolvedValue([
+        seat('o', StaffRole.OWNER, null),
+        seat('a', StaffRole.MANAGER, null),
+        seat('b', StaffRole.CASHIER, null),
+      ])
+      prismaMock.venue.findUnique.mockResolvedValue({ pendingSeatReconciliation: null, conContratosNuevos: true })
+      contratosNuevosQueMandan.mockResolvedValueOnce(new Map([['venue_1', { fuente: 'LOCAL', seatCap: 3 }]]))
+      expect(await executeSeatReconciliation('venue_1', { keepStaffVenueIds: ['o', 'a'] })).toBe(0)
+      expect(prismaMock.staffVenue.updateMany).not.toHaveBeenCalled()
+    })
+
+    // Codex b1b r32: la conversión confirma su prueba (3) entre la lectura del tope (Gratis, 2) y la de qué plan manda. Se aplica entero el
+    // orden «recorte → conversión»: el tope viejo CON la elección de la dueña, la guardada y la que trae una compra.
+    it.each([3, null])(
+      '🔴 a contract that lands between the two reads (its cap: %s) does not drop the choice of the owner',
+      async seatCap => {
+        const { contratosNuevosQueMandan } = jest.requireMock('@/services/planesLibres/planQueManda')
+        prismaMock.staffVenue.findMany.mockResolvedValue([
+          seat('o', StaffRole.OWNER, null),
+          seat('ana', StaffRole.CASHIER, null), // la que lleva más sin entrar, y la que eligió
+          seat('berta', StaffRole.CASHIER, '2026-09-25T12:00:00Z'),
+        ])
+        prismaMock.staffVenue.updateMany.mockResolvedValue({ count: 1 })
+        contratosNuevosQueMandan.mockResolvedValue(new Map([['venue_1', { fuente: 'LOCAL', seatCap }]]))
+        try {
+          prismaMock.venue.findUnique.mockResolvedValue({ ...pendingWith(['o', 'ana']), conContratosNuevos: true })
+          await executeSeatReconciliation('venue_1')
+          expect(deactivatedIds()).toEqual(['berta'])
+
+          prismaMock.staffVenue.updateMany.mockClear()
+          prismaMock.venue.findUnique.mockResolvedValue({ pendingSeatReconciliation: null, conContratosNuevos: true })
+          await executeSeatReconciliation('venue_1', { keepStaffVenueIds: ['o', 'ana'] })
+          expect(deactivatedIds()).toEqual(['berta'])
+        } finally {
+          contratosNuevosQueMandan.mockResolvedValue(new Map())
+        }
+      },
+    )
 
     // The checkout choice is validated only at quote time and stored as sent: by the time the invoice is paid it may name
     // someone who left, repeat an id, or miss an owner who took over. None of that may fail or cost the owner the business.

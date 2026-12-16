@@ -5,6 +5,7 @@ product: windows
 category: clientes
 task: agregar-cliente-a-una-venta-cobrada
 requiredPermissions:
+  - payments:pos-section
   - customers:read
   - orders:attach-customer
 versionMin: 2.25.15

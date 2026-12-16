@@ -1,8 +1,8 @@
 {
   "pagina": "android/inventario/recibir-mercancia",
   "sourceRepo": "avoqado-android",
-  "sourceRef": "d376c01201591a46cd6102ebedbfd6bf5dff2f17",
-  "version": "sin publicar; sale en 2.25.78 o después",
+  "sourceRef": "88ce27e99d5f0cf424487753b5ac3b4572f8590a",
+  "version": "rama feat/permisos-4c-secciones en 88ce27e9 (sale en 2.25.81 o después)",
   "pasos": [
     {
       "paso": 1,
@@ -13,7 +13,7 @@
     {
       "paso": 1,
       "archivo": "app/src/main/java/com/avoqado/pos/inventory/presentation/InventoryViewModel.kt",
-      "linea": 79,
+      "linea": 81,
       "cita": "PURCHASE_ORDERS(\"Órdenes de compra\"),"
     },
     {
@@ -67,7 +67,7 @@
     {
       "paso": 5,
       "archivo": "app/src/main/java/com/avoqado/pos/inventory/presentation/InventoryViewModel.kt",
-      "linea": 603,
+      "linea": 638,
       "cita": "_avisoDeExito.value = AvisoDeExito(\"¡Stock recibido!\", proveedor?.takeIf { it.isNotBlank() })"
     },
     {
@@ -87,19 +87,29 @@
     {
       "permiso": "inventory:read",
       "archivo": "app/src/main/java/com/avoqado/pos/core/domain/RoleManager.kt",
-      "linea": 99
+      "linea": 78
     },
     {
       "permiso": "inventory:update",
       "archivo": "avoqado-server/src/routes/mobile.routes.ts",
       "linea": 4114
+    },
+    {
+      "permiso": "inventory:pos-section",
+      "archivo": "app/src/main/java/com/avoqado/pos/core/domain/RoleManager.kt",
+      "linea": 79
+    },
+    {
+      "permiso": "inventory:read",
+      "archivo": "app/src/main/java/com/avoqado/pos/core/domain/RoleManager.kt",
+      "linea": 79
     }
   ],
   "plan": [
     {
       "featureCode": "INVENTORY_TRACKING",
       "archivo": "app/src/main/java/com/avoqado/pos/inventory/presentation/InventoryViewModel.kt",
-      "linea": 143
+      "linea": 145
     },
     {
       "featureCode": "INVENTORY_TRACKING",
@@ -111,22 +121,22 @@
     {
       "afirmacion": "Sin red no queda en cola: cualquier fallo contesta «No supimos si se guardó la recepción» y relee la orden",
       "archivo": "app/src/main/java/com/avoqado/pos/inventory/data/InventoryRepository.kt",
-      "linea": 1287
+      "linea": 1298
     },
     {
       "afirmacion": "«No supimos si se guardó la recepción. Así quedó la orden: revisa «Ya recibidos»…»",
       "archivo": "app/src/main/java/com/avoqado/pos/inventory/data/InventoryRepository.kt",
-      "linea": 113
+      "linea": 120
     },
     {
       "afirmacion": "«No se pudo cargar cómo quedó: cuando vuelva la conexión, desliza la lista hacia abajo…»",
       "archivo": "app/src/main/java/com/avoqado/pos/inventory/data/InventoryRepository.kt",
-      "linea": 101
+      "linea": 108
     },
     {
       "afirmacion": "Respuesta sin éxito del servidor, 5xx, 408 o 429: se trata como «no supimos»",
       "archivo": "app/src/main/java/com/avoqado/pos/inventory/data/InventoryRepository.kt",
-      "linea": 1287
+      "linea": 1298
     },
     {
       "afirmacion": "Sin conexión con órdenes guardadas: «No se pudo actualizar: estas son las órdenes guardadas en este aparato.»",
@@ -173,7 +183,7 @@
     {
       "ruta": "«¿Son otras?» llega del servidor como 409 RECEIVE_LOOKS_REPEATED",
       "archivo": "app/src/main/java/com/avoqado/pos/inventory/data/InventoryRepository.kt",
-      "linea": 1296
+      "linea": 1307
     },
     {
       "ruta": "Ventana de «hace menos de 10 minutos» (servidor)",
@@ -193,12 +203,12 @@
     {
       "ruta": "«Alguien más cambió esta orden mientras capturabas: se borró tu captura…» (409 RECEIVE_ORDER_CHANGED)",
       "archivo": "app/src/main/java/com/avoqado/pos/inventory/data/InventoryRepository.kt",
-      "linea": 97
+      "linea": 104
     },
     {
       "ruta": "RECEIVE_ORDER_CHANGED",
       "archivo": "app/src/main/java/com/avoqado/pos/inventory/data/InventoryRepository.kt",
-      "linea": 1290
+      "linea": 1301
     },
     {
       "ruta": "Volver a capturar lo perdido no se suma dos veces: cada renglón manda lo que vio («Ya recibidos»)",

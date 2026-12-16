@@ -35,7 +35,7 @@ export const upsertFiscalProfileSchema = z.object({
     defaultUsoCfdi: z.string().trim().min(1, 'El uso de CFDI no puede estar vacío').optional(),
     email: z.string().email('El correo no es válido').optional(),
   }),
-  params: z.object({ venueId: z.string().min(1, 'El venue es requerido') }).passthrough(),
+  params: z.object({ venueId: z.string().min(1, 'La sucursal es requerida') }).passthrough(),
 })
 
 // ── POST /venues/:venueId/fiscal-profile/constancia ─────────────────
@@ -44,12 +44,12 @@ export const uploadConstanciaSchema = z.object({
     fileBase64: z.string({ required_error: 'El archivo en base64 es requerido' }).min(1, 'El archivo no puede estar vacío'),
     contentType: z.enum(['application/pdf', 'image/png', 'image/jpeg'], { invalid_type_error: 'Tipo de archivo no soportado' }).optional(),
   }),
-  params: z.object({ venueId: z.string().min(1, 'El venue es requerido') }).passthrough(),
+  params: z.object({ venueId: z.string().min(1, 'La sucursal es requerida') }).passthrough(),
 })
 
 // ── GET /venues/:venueId/fiscal-profile ──────────────────────────────
 export const venueParamSchema = z.object({
-  params: z.object({ venueId: z.string().min(1, 'El venue es requerido') }).passthrough(),
+  params: z.object({ venueId: z.string().min(1, 'La sucursal es requerida') }).passthrough(),
 })
 
 export type UpsertFiscalProfileBody = z.infer<typeof upsertFiscalProfileSchema>['body']

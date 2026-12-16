@@ -592,8 +592,8 @@
     "intro": null,
     "steps": [
       {
-        "text": "*Inventario* sale para gerente, administrador y dueño.",
-        "quote": "*Inventario* sale para gerente, administrador y dueño."
+        "text": "*Inventario* sale si tu puesto tiene «Inventario».",
+        "quote": "*Inventario* sale si tu puesto tiene «Inventario»."
       },
       {
         "text": "Los conteos dependen del plan: sin él, *Conteos* sale con candado.",

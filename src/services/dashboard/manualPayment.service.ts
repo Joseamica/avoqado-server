@@ -116,7 +116,7 @@ export async function createManualPayment(
       select: { staffId: true },
     })
     if (!staffVenue) {
-      throw new BadRequestError('El mesero seleccionado no pertenece a este venue')
+      throw new BadRequestError('El mesero seleccionado no pertenece a esta sucursal')
     }
   }
 
@@ -127,7 +127,7 @@ export async function createManualPayment(
       select: { id: true },
     })
     if (!customer) {
-      throw new BadRequestError('El cliente seleccionado no pertenece a este venue')
+      throw new BadRequestError('El cliente seleccionado no pertenece a esta sucursal')
     }
   }
 
@@ -138,7 +138,7 @@ export async function createManualPayment(
       select: { id: true },
     })
     if (!table) {
-      throw new BadRequestError('La mesa seleccionada no pertenece a este venue')
+      throw new BadRequestError('La mesa seleccionada no pertenece a esta sucursal')
     }
   }
 

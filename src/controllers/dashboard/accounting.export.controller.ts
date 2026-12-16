@@ -120,7 +120,7 @@ export async function exportExpenses(
     if (result.needsFiscalSetup) {
       res.status(400).json({
         success: false,
-        message: 'Este local aún no tiene un RFC/emisor fiscal configurado. Configura la facturación (CFDI) antes de exportar.',
+        message: 'Esta sucursal aún no tiene un RFC/emisor fiscal configurado. Configura la facturación (CFDI) antes de exportar.',
       })
       return
     }
@@ -199,7 +199,7 @@ export async function exportTrialBalance(
     if (result.needsFiscalSetup) {
       res.status(400).json({
         success: false,
-        message: 'Este local aún no tiene un RFC/emisor fiscal configurado. Configura la facturación (CFDI) antes de exportar.',
+        message: 'Esta sucursal aún no tiene un RFC/emisor fiscal configurado. Configura la facturación (CFDI) antes de exportar.',
       })
       return
     }

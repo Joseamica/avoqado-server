@@ -223,8 +223,29 @@ const SITIOS_CON_GUARDA = [
   'services/mobile/order.mobile.service.ts#applyOrderDiscountInTransaction',
   'services/tpv/discount.tpv.service.ts#applyCouponCode',
   'services/tpv/order.tpv.service.ts#applyDiscount',
-  'services/wallet/redeemStampReward.service.ts#canjearPremioEnTx',
+  // Rumbo A del combo (hz:ca384958:D3): canjearPremioEnTx ya no crea la fila; su escritor y su guarda se revisan en POR_CADENA.
 ]
+
+/**
+ * Rumbo A del combo (hz:ca384958:D3): el canje se partió en `leerElCanjeEnTx` (pregunta: `rechazarPremioConAbonoOCobro`) →
+ * `calcularElCanjeEnTx` → `escribirLaFilaDelPremioEnTx`, que crea la fila con lo que el cálculo devolvió (su parámetro es ese
+ * resultado). No es un exento: la cadena entera se comprueba abajo (quién llama al escritor, que calcule antes y que el cálculo pase
+ * por la función que pregunta).
+ */
+const POR_CADENA: Record<string, { llamadores: string[]; calcula: string; pregunta: string }> = {
+  'services/wallet/redeemStampReward.service.ts#escribirLaFilaDelPremioEnTx': {
+    llamadores: ['canjearPremioEnTx', 'simularCanjeEnTx'],
+    calcula: 'calcularElCanjeEnTx',
+    pregunta: 'leerElCanjeEnTx',
+  },
+}
+
+/** El cuerpo de la función de primer nivel `nombre`, sin comentarios. */
+function cuerpoDe(rel: string, nombre: string): string {
+  const sf = ts.createSourceFile(rel, fs.readFileSync(path.join(SRC, rel), 'utf8'), ts.ScriptTarget.Latest, true)
+  const f = sf.statements.find((s): s is ts.FunctionDeclaration => ts.isFunctionDeclaration(s) && s.name?.text === nombre)
+  return f?.body ? ts.createPrinter({ removeComments: true }).printNode(ts.EmitHint.Unspecified, f.body, sf) : ''
+}
 
 function sitios(): { guardados: string[]; sinGuarda: string[] } {
   const guardados: string[] = []
@@ -259,7 +280,20 @@ describe('D1: todo escritor de descuentos de cuenta pregunta por el abono (hz:bf
   const { guardados, sinGuarda } = sitios()
 
   it('cada función que crea un descuento de cuenta pregunta por el abono o está exenta con su razón', () => {
-    expect(sinGuarda.filter(s => !(s in EXENTOS))).toEqual([])
+    expect(sinGuarda.filter(s => !(s in EXENTOS) && !(s in POR_CADENA))).toEqual([])
+  })
+
+  it.each(Object.entries(POR_CADENA))('%s sólo escribe lo que calculó un llamador que pregunta por el abono', (sitio, c) => {
+    const [rel, nombre] = sitio.split('#')
+    expect(sinGuarda).toContain(sitio)
+    expect([...new Set(llamadasA(nombre).map(l => l.sitio))].sort()).toEqual(c.llamadores.map(l => `${rel}#${l}`).sort())
+    for (const llamador of c.llamadores) {
+      const cuerpo = cuerpoDe(rel, llamador)
+      const calcula = cuerpo.indexOf(`${c.calcula}(`)
+      expect({ llamador, calculaAntes: calcula >= 0 && calcula < cuerpo.indexOf(`${nombre}(`) }).toEqual({ llamador, calculaAntes: true })
+    }
+    expect(cuerpoDe(rel, c.calcula)).toContain(`${c.pregunta}(`)
+    expect(analizar(rel, fs.readFileSync(path.join(SRC, rel), 'utf8')).guardadas.has(`${rel}#${c.pregunta}`)).toBe(true)
   })
 
   it('cada exento sigue existiendo y sigue sin guarda (la lista sólo encoge)', () => {

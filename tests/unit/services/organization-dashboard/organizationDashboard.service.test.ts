@@ -876,7 +876,7 @@ describe('CEDIS fase 0: el tablero de la organización no trata al almacén como
 
     expect(prismaMock.venue.findMany.mock.calls[0][0]!.where).toMatchObject({ organizationId: orgId, operationalRole: SIN_CEDIS })
     expect(prismaMock.venue.count.mock.calls[0][0]!.where).toMatchObject({ organizationId: orgId, operationalRole: SIN_CEDIS })
-    // Codex r3 #6: consultar el almacén no borra las 3 tiendas de la organización.
+    // Codex r3 #6: consultar el almacén no borra las 3 tiendas del negocio.
     expect(r.totalStores).toBe(3)
   })
 

@@ -1,8 +1,8 @@
 {
   "pagina": "windows/inventario/recibir-traslado",
   "sourceRepo": "avoqado-android",
-  "sourceRef": "f32771f9ad5e9c997defb2bbc4cc77529baa8509",
-  "version": "sin publicar; sale en 2.25.80 o después",
+  "sourceRef": "88ce27e99d5f0cf424487753b5ac3b4572f8590a",
+  "version": "rama feat/permisos-4c-secciones en 88ce27e9 (sale en 2.25.81 o después)",
   "pasos": [
     {
       "paso": 1,
@@ -19,13 +19,13 @@
     {
       "paso": 1,
       "archivo": "app/src/main/java/com/avoqado/pos/inventory/presentation/traslados/InterVenueTransfersView.kt",
-      "linea": 133,
+      "linea": 142,
       "cita": "label = { Text(\"Requiere mi acción\") },"
     },
     {
       "paso": 2,
       "archivo": "app/src/main/java/com/avoqado/pos/inventory/presentation/traslados/InterVenueTransfersView.kt",
-      "linea": 395,
+      "linea": 405,
       "cita": "PrimaryButton(text = \"Recibir…\", onClick = { viewModel.openReceive(d.id) }, isLoading = isMutating)"
     },
     {
@@ -37,31 +37,31 @@
     {
       "paso": 3,
       "archivo": "app/src/main/java/com/avoqado/pos/inventory/presentation/traslados/InterVenueTransfersView.kt",
-      "linea": 738,
+      "linea": 748,
       "cita": "SubHeader(title = \"Recibir traslado\", onBack = { viewModel.openDetail(transferId) })"
     },
     {
       "paso": 3,
       "archivo": "app/src/main/java/com/avoqado/pos/inventory/presentation/traslados/InterVenueTransfersView.kt",
-      "linea": 773,
+      "linea": 783,
       "cita": "label = { Text(\"Cantidad recibida\") },"
     },
     {
       "paso": 3,
       "archivo": "app/src/main/java/com/avoqado/pos/inventory/presentation/traslados/InterVenueTransfersViewModel.kt",
-      "linea": 284,
+      "linea": 299,
       "cita": "val items = parsed.filter { (_, qty) -> (qty ?: 0.0) > 0.0 }"
     },
     {
       "paso": 4,
       "archivo": "app/src/main/java/com/avoqado/pos/inventory/presentation/traslados/InterVenueTransfersView.kt",
-      "linea": 795,
+      "linea": 805,
       "cita": "text = \"Confirmar recepción\","
     },
     {
       "paso": 5,
       "archivo": "app/src/main/java/com/avoqado/pos/inventory/presentation/traslados/InterVenueTransfersViewModel.kt",
-      "linea": 301,
+      "linea": 316,
       "cita": "mutate(\"Recepción registrada\", movesStock = true, transferId = id, sinRed = SIN_RED_AL_RECIBIR) {"
     }
   ],
@@ -69,12 +69,22 @@
     {
       "permiso": "inventory-transfers:read",
       "archivo": "app/src/main/java/com/avoqado/pos/core/domain/RoleManager.kt",
-      "linea": 529
+      "linea": 549
     },
     {
       "permiso": "inventory-transfers:receive",
       "archivo": "avoqado-server/src/routes/dashboard/inventory.routes.ts",
       "linea": 1936
+    },
+    {
+      "permiso": "inventory:pos-section",
+      "archivo": "app/src/main/java/com/avoqado/pos/core/domain/RoleManager.kt",
+      "linea": 79
+    },
+    {
+      "permiso": "inventory:read",
+      "archivo": "app/src/main/java/com/avoqado/pos/core/domain/RoleManager.kt",
+      "linea": 79
     }
   ],
   "plan": [
@@ -88,19 +98,19 @@
     {
       "afirmacion": "«No se pudo completar»",
       "archivo": "app/src/main/java/com/avoqado/pos/inventory/presentation/traslados/InterVenueTransfersView.kt",
-      "linea": 88
+      "linea": 89
     },
     {
       "afirmacion": "Sin conexión dice que toque otra vez «Confirmar recepción» al volver la red; no hay cola",
       "archivo": "app/src/main/java/com/avoqado/pos/inventory/presentation/traslados/InterVenueTransfersViewModel.kt",
-      "linea": 443
+      "linea": 478
     }
   ],
   "rutas": [
     {
       "ruta": "La pantalla dice que lo que falta queda pendiente y se cierra en el panel con «Cerrar diferencia»",
       "archivo": "app/src/main/java/com/avoqado/pos/inventory/presentation/traslados/InterVenueTransfersView.kt",
-      "linea": 749
+      "linea": 759
     },
     {
       "ruta": "El servidor deja el traslado en recepción parcial; no crea merma",
@@ -115,37 +125,37 @@
     {
       "ruta": "Motivo de mínimo 3 caracteres",
       "archivo": "app/src/main/java/com/avoqado/pos/inventory/presentation/traslados/InterVenueTransfersView.kt",
-      "linea": 467
+      "linea": 477
     },
     {
       "ruta": "«No puedes recibir más de lo que falta de…» (hasta 2.25.79: «más de lo despachado»)",
       "archivo": "app/src/main/java/com/avoqado/pos/inventory/presentation/traslados/InterVenueTransfersViewModel.kt",
-      "linea": 280
+      "linea": 295
     },
     {
       "ruta": "«Captura al menos una cantidad recibida»",
       "archivo": "app/src/main/java/com/avoqado/pos/inventory/presentation/traslados/InterVenueTransfersViewModel.kt",
-      "linea": 286
+      "linea": 301
     },
     {
       "ruta": "La captura de «Recibir» nace con su llave y la versión que vio: «Confirmar recepción» otra vez manda la misma llave",
       "archivo": "app/src/main/java/com/avoqado/pos/inventory/presentation/traslados/InterVenueTransfersViewModel.kt",
-      "linea": 187
+      "linea": 189
     },
     {
       "ruta": "«¿Son otras?»",
       "archivo": "app/src/main/java/com/avoqado/pos/inventory/presentation/traslados/InterVenueTransfersView.kt",
-      "linea": 715
+      "linea": 725
     },
     {
       "ruta": "«Sí, llegaron otras» manda lo mismo con la confirmación",
       "archivo": "app/src/main/java/com/avoqado/pos/inventory/presentation/traslados/InterVenueTransfersView.kt",
-      "linea": 719
+      "linea": 729
     },
     {
       "ruta": "«Volver» deja la captura para poner en 0 lo repetido",
       "archivo": "app/src/main/java/com/avoqado/pos/inventory/presentation/traslados/InterVenueTransfersView.kt",
-      "linea": 723
+      "linea": 733
     },
     {
       "ruta": "El servidor pregunta «¿Son otras?» si la misma cantidad del mismo insumo entró hace menos de 10 min",

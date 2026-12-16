@@ -2219,7 +2219,7 @@ export async function addItemsToOrder(
       // R11 (Codex r5): la cabecera de una importada manda y sus renglones traen el IVA dentro y por pieza; rearmarla aquí cobraría
       // el IVA dos veces (P12). Esos cambios se hacen en el POS externo.
       rechazarSiEsImportada(order)
-      await rechazarSiEsCuentaDeTarjetas(tx, orderId, 'cambios de artículos')
+      await rechazarSiEsCuentaDeTarjetas(tx, orderId, 'cambios de productos')
 
       // Optimistic concurrency check
       // ✅ P1 FIX: Use 409 Conflict instead of 400 Bad Request for version mismatch
@@ -3309,7 +3309,7 @@ export async function removeOrderItem(
       // Validate order is not paid
       if (order.paymentStatus === 'PAID') {
         throw new BadRequestError(
-          'Esta cuenta ya está pagada y ya no se le pueden quitar artículos. Si hay que devolver dinero, alguien con permiso lo hace con Reembolso en el POS o en el panel.',
+          'Esta cuenta ya está pagada y ya no se le pueden quitar productos. Si hay que devolver dinero, alguien con permiso lo hace con Reembolso en el POS o en el panel.',
         )
       }
       // D3 «como Square» (hz:bfdfe409:D3): con un abono (o la terminal cobrando) no se quita nada; primero se devuelve el pago.
@@ -5087,7 +5087,7 @@ export async function createAndAddCustomerToOrder(
       where: { venueId_email: { venueId, email: normalizedEmail } },
     })
     if (existingByEmail) {
-      throw new BadRequestError('Ya existe un cliente con ese email en este venue')
+      throw new BadRequestError('Ya existe un cliente con ese email en esta sucursal')
     }
   }
 
@@ -5096,7 +5096,7 @@ export async function createAndAddCustomerToOrder(
       where: { venueId_phone: { venueId, phone: customerData.phone } },
     })
     if (existingByPhone) {
-      throw new BadRequestError('Ya existe un cliente con ese teléfono en este venue')
+      throw new BadRequestError('Ya existe un cliente con ese teléfono en esta sucursal')
     }
   }
 
@@ -5165,10 +5165,10 @@ export async function createAndAddCustomerToOrder(
       // Correo o teléfono duplicados (otra alta ganó la carrera): su 400 específico, sin reintentar.
       if (esChoqueDeUnico(error)) {
         if (error.meta?.target?.includes('email')) {
-          throw new BadRequestError('Ya existe un cliente con ese email en este venue')
+          throw new BadRequestError('Ya existe un cliente con ese email en esta sucursal')
         }
         if (error.meta?.target?.includes('phone')) {
-          throw new BadRequestError('Ya existe un cliente con ese teléfono en este venue')
+          throw new BadRequestError('Ya existe un cliente con ese teléfono en esta sucursal')
         }
       }
       // 🔴 R3-3 (ronda 3; Important N1): el MISMO reintento que `addCustomerToOrder`. El candado crudo deja la serialización como
@@ -5240,7 +5240,7 @@ export async function addSerializedItemToOrder(
   const scanResult = await serializedInventoryService.scan(venueId, input.serialNumber)
 
   if (scanResult.status === 'already_sold') {
-    throw new BadRequestError(`Item ${input.serialNumber} ya fue vendido`)
+    throw new BadRequestError(`Producto ${input.serialNumber} ya fue vendido`)
   }
 
   if (scanResult.status === 'module_disabled') {
@@ -5282,7 +5282,7 @@ export async function addSerializedItemToOrder(
         throw new NotFoundError('Order not found')
       }
       // Tarjetas de regalo (R11): una cuenta de tarjetas no admite mercancía, tampoco serializada.
-      await rechazarSiEsCuentaDeTarjetas(tx, orderId, 'artículos serializados')
+      await rechazarSiEsCuentaDeTarjetas(tx, orderId, 'productos serializados')
 
       if (order.version !== expectedVersion) {
         throw new ConflictError('Order was modified by another user. Please refresh and try again.')
@@ -5305,7 +5305,7 @@ export async function addSerializedItemToOrder(
           include: { category: true },
         })
         if (!serializedItemWithCategory) throw new NotFoundError('Serialized item not found')
-        if (serializedItemWithCategory.status === 'SOLD') throw new BadRequestError(`Item ${input.serialNumber} ya fue vendido`)
+        if (serializedItemWithCategory.status === 'SOLD') throw new BadRequestError(`Producto ${input.serialNumber} ya fue vendido`)
       } else {
         // Item doesn't exist - register it
         if (!input.categoryId) {
@@ -5432,7 +5432,7 @@ export async function sellSerializedItem(
   const scanResult = await serializedInventoryService.scan(venueId, input.serialNumber)
 
   if (scanResult.status === 'already_sold') {
-    throw new BadRequestError(`Item ${input.serialNumber} ya fue vendido`)
+    throw new BadRequestError(`Producto ${input.serialNumber} ya fue vendido`)
   }
 
   if (scanResult.status === 'module_disabled') {

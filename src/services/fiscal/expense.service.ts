@@ -128,7 +128,7 @@ export interface ExpenseDTO {
 async function requireScope(venueId: string): Promise<CatalogScope> {
   const scope = await resolveScopeOrNull(venueId)
   if (!scope) {
-    throw new BadRequestError('Este local aún no tiene un RFC/emisor fiscal configurado. Configura la facturación (CFDI) primero.')
+    throw new BadRequestError('Esta sucursal aún no tiene un RFC/emisor fiscal configurado. Configura la facturación (CFDI) primero.')
   }
   return scope
 }
@@ -466,7 +466,7 @@ export async function listExpenses(venueId: string, filters: ListExpensesFilters
 export async function importExpenseFromXml(venueId: string, xml: string, actor: { staffId?: string | null }): Promise<ExpenseDTO> {
   const scope = await resolveScopeOrNull(venueId)
   if (!scope) {
-    throw new BadRequestError('Este local aún no tiene un RFC/emisor fiscal configurado. Configura la facturación (CFDI) primero.')
+    throw new BadRequestError('Esta sucursal aún no tiene un RFC/emisor fiscal configurado. Configura la facturación (CFDI) primero.')
   }
   const input = parseCfdiXml(xml, scope.rfc)
   return createExpense(venueId, { ...input, venueId }, actor)

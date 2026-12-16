@@ -84,7 +84,7 @@ describe('D · el 429 de los limitadores de PIN lleva `code` sin perder `retryAf
       401,
     )
     expect(pasaron).toBe(200)
-    cuerpoDel429(res, /Este local/)
+    cuerpoDel429(res, /Esta sucursal/)
   })
 
   it('cambio de usuario, cubeta por aparato: el 101º intento del mismo aparato ⇒ 429 con code', async () => {

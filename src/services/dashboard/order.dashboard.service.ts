@@ -126,7 +126,7 @@ export async function getOrders(
   options: OrderListOptions = {},
 ): Promise<PaginatedOrdersResponse> {
   if (!venueId) {
-    throw new NotFoundError('Venue ID es requerido')
+    throw new NotFoundError('El ID de la sucursal es requerido')
   }
 
   const skip = (page - 1) * pageSize
