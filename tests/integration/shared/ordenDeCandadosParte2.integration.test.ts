@@ -6,6 +6,7 @@
  * entonces se suelta y, si hay un círculo, Postgres lo corta con 40P01 a la que esperó primero.
  *  - Círculos reales (X5, X6, X10, X11): con `REINTENTO_POR_INTERBLOQUEO.intentos = 1` UNA aborta con 40P01 (el rojo: sin la red, el
  *    error llegaría al llamador); con 4 el log trae el `warn` y las dos terminan.
+ *  - En los círculos la víctima es siempre la que esperó primero: la detenida sube su `deadlock_timeout` (ver `aparcar`).
  *  - Prevención (X7, X8): las dos terminan aun con 1 intento y sin `warn`.
  *  - X11: el borrado abre `withSerializableRetry`; su rojo baja también `REINTENTO_SERIALIZABLE.intentos = 1` y el resultado público es
  *    `ConflictError` con `cause` = un 40P01.
@@ -114,10 +115,27 @@ afterAll(async () => {
 
 beforeEach(() => (logger.warn as jest.Mock).mockClear())
 
-/** Una prueba que falla a medias no deja transacciones colgadas que traben a la siguiente ni la limpieza. */
+/** Lo que la prueba en curso dejó detenido o corriendo: `afterEach` lo suelta y lo espera. */
+const barreras: Array<{ soltar: () => void; restaurar: () => void }> = []
+const enVuelo: Promise<unknown>[] = []
+const conSalida = <B extends { soltar: () => void; restaurar: () => void }>(barrera: B): B => {
+  barreras.push(barrera)
+  return barrera
+}
+
+/**
+ * Una prueba que falla a medias no deja transacciones colgadas que traben a la siguiente ni la limpieza: se sueltan sus barreras y se
+ * espera a que sus operaciones terminen solas.
+ * 🔴 Nunca `pg_terminate_backend` a lo que esté «idle in transaction» (hz:b315a89d:D7): puede caer el trabajo sano de después del
+ * commit (la póliza de inventario del folio); Prisma se quedaba con esa conexión muerta en su pool y TODO lo que seguía en el archivo fallaba
+ * con «Server has closed the connection» (CI del 16-dic).
+ */
 afterEach(async () => {
-  await prisma.$queryRaw`SELECT pg_terminate_backend(pid) FROM pg_stat_activity
-    WHERE datname = current_database() AND pid <> pg_backend_pid() AND (state = 'idle in transaction' OR wait_event_type = 'Lock')`
+  for (const b of barreras.splice(0)) {
+    b.soltar()
+    b.restaurar()
+  }
+  await aTiempo(Promise.allSettled(enVuelo.splice(0)), 30_000, 'las operaciones de la prueba terminan al soltar sus barreras')
 })
 
 /** Foto de quién espera a quién, para el mensaje de un fallo (nunca se cuelga: tiene su límite). */
@@ -196,6 +214,9 @@ function aparcar(punto: Punto) {
   const espia = jest.spyOn(prisma, '$transaction').mockImplementationOnce(((cuerpo: (tx: any) => Promise<unknown>, opciones?: object) =>
     original(
       async (tx: any) => {
+        // Postgres cancela a la PRIMERA que cumpla su `deadlock_timeout` (1 s). La otra empieza a esperar sólo unos ms antes que ésta, y
+        // macOS junta los dos relojes: la víctima salía al azar (hz:b315a89d:D7). Con 5 s aquí, la otra revisa primero y es la víctima.
+        await tx.$executeRaw`SET LOCAL deadlock_timeout = '5s'`
         const [{ pid: propio }] = await tx.$queryRaw`SELECT pg_backend_pid() AS pid`
         const alcanzar = async () => {
           if (++vistas !== nth) return
@@ -229,7 +250,7 @@ function aparcar(punto: Punto) {
       },
       { ...(opciones ?? {}), timeout: 60_000 },
     )) as never)
-  return { pid, soltar: () => soltar(), restaurar: () => espia.mockRestore() }
+  return conSalida({ pid, soltar: () => soltar(), restaurar: () => espia.mockRestore() })
 }
 
 /** Corre `fn` con el reintento por traba (y el serializable) en `n`; siempre los deja como estaban. */
@@ -251,9 +272,10 @@ const huboInterbloqueo = () =>
     ([m]) => typeof m === 'string' && /interbloqueo|deadlock|Serialization\/lock conflict/i.test(m),
   )
 
-/** Marca la promesa como atendida: si la prueba falla a medias, su rechazo no tumba la suite. */
+/** Marca la promesa como atendida (si la prueba falla a medias, su rechazo no tumba la suite) y la anota para que `afterEach` la espere. */
 const manejada = <T>(p: Promise<T>): Promise<T> => {
   p.catch(() => undefined)
+  enVuelo.push(p)
   return p
 }
 
@@ -771,7 +793,7 @@ describe('S11 · los cruces del folio de la tienda híbrida que canjea al crears
     const primero = await folio(n, c.id, { premioId: c.premios[0], puntos: 300 })
     await conIntentos(1, async () => {
       // La anulación termina su cuerpo (premio R1 y los puntos regresan: ya tiene la Customer) y espera antes del commit.
-      const parada = aparcarLaSiguienteTransaccion(prisma)
+      const parada = conSalida(aparcarLaSiguienteTransaccion(prisma))
       const anular = manejada(vencer(n, primero.orderId))
       const pid = await aTiempo(parada.pid, 15_000, 'la anulación detenida con R1 y la Customer').catch(e => {
         parada.restaurar()
@@ -857,7 +879,7 @@ describe('S11 · los cruces del folio de la tienda híbrida que canjea al crears
       prisma.walletPassOutbox.findMany({ where: { venueId: n.venueId }, select: { id: true, motivo: true, customerId: true } })
     const previas = new Set((await filas()).map(f => f.id))
     await conIntentos(1, async () => {
-      const parada = aparcarLaSiguienteTransaccion(prisma)
+      const parada = conSalida(aparcarLaSiguienteTransaccion(prisma))
       const anular = manejada(vencer(n, primero.orderId))
       const pid = await aTiempo(parada.pid, 15_000, 'la anulación detenida con R1 y la Customer').catch(e => {
         parada.restaurar()
