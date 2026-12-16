@@ -58,7 +58,7 @@ describe('CARACTERIZACION issueRefund (dashboard) — la fila exacta de hoy', ()
     const entera = await devolver(1)
     expect(entera).toMatchObject({ amount: 60, remainingRefundable: 60 })
 
-    // Codex r1: una media guardada ANTES de esta regla se termina por artículo (el panel manda lo que queda).
+    // Codex r1: una media guardada ANTES de esta regla se termina por artículo, como hoy (el panel manda lo que queda).
     const { processorData } = await prisma.payment.findUniqueOrThrow({ where: { id: entera.refundId } })
     const vieja = {
       ...(processorData as object),
@@ -66,7 +66,6 @@ describe('CARACTERIZACION issueRefund (dashboard) — la fila exacta de hoy', ()
     }
     await prisma.payment.update({ where: { id: entera.refundId }, data: { amount: -30, processorData: vieja } })
     await prisma.payment.update({ where: { id: pago.id }, data: { processorData: {} } })
-    await expect(devolver(0.5)).rejects.toMatchObject({ statusCode: 400 })
     expect(await devolver(1.5)).toMatchObject({ amount: 90, remainingRefundable: 0 })
   })
 

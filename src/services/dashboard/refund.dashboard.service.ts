@@ -1481,11 +1481,13 @@ export async function issueRefund(input: IssueRefundInput): Promise<IssueRefundR
             const refundQty = req.quantity ?? orderItem.quantity
             const yaEnLaOrden = devueltoEnLaOrden.get(orderItem.id)
             const alreadyRefundedQty = yaEnLaOrden?.quantity ?? 0
+            const devueltoEnEsteCobro = refundedItemsByOrderItemId.get(orderItem.id)?.quantity ?? 0
 
             // D6 (hz:b315a89d:D6): piezas completas, porque `OrderItem.quantity` es entera. Con 0.5 se devolvía media pieza y quedaba media por
-            // devolver. Todo lo que QUEDA sí se acepta aunque sea fracción: termina una media guardada antes de esta regla, que por importe
-            // volvería a deberse en una cuenta abierta (D19).
-            if (!(refundQty > 0 && (Number.isSafeInteger(refundQty) || refundQty === orderItem.quantity - alreadyRefundedQty))) {
+            // devolver. Un artículo que ya traía una fracción guardada se devuelve como siempre: por importe volvería a deberse (D19). Se mira
+            // en la cuenta y en este cobro: el panel sólo ve las de su cobro, y dos medias de cobros distintos suman una pieza entera.
+            const traeFraccion = !Number.isInteger(alreadyRefundedQty) || !Number.isInteger(devueltoEnEsteCobro)
+            if (!(refundQty > 0 && (Number.isSafeInteger(refundQty) || traeFraccion))) {
               throw new BadRequestError('Los productos se devuelven por piezas completas. Para devolver sólo una parte, hazlo por importe.')
             }
             if (refundQty > orderItem.quantity) {
@@ -1494,7 +1496,7 @@ export async function issueRefund(input: IssueRefundInput): Promise<IssueRefundR
             assertPromotionLineFullQuantity(orderItem as any, refundQty)
             if (alreadyRefundedQty + refundQty > orderItem.quantity) {
               // Ronda 1 (I1): si lo que falta lo devolvió OTRO cobro de la misma cuenta, se dice así.
-              if (alreadyRefundedQty > (refundedItemsByOrderItemId.get(orderItem.id)?.quantity ?? 0)) {
+              if (alreadyRefundedQty > devueltoEnEsteCobro) {
                 const nombre = orderItem.productName ? ` («${orderItem.productName}»)` : ''
                 const quedan = Math.max(0, orderItem.quantity - alreadyRefundedQty)
                 throw new BadRequestError(

@@ -1993,26 +1993,53 @@ describe('refund.dashboard.service', () => {
       },
     )
 
-    // Codex r1: el panel manda lo que queda. Con media pieza ya devuelta queda una fracción; «por importe» la cuenta abierta la volvería a deber.
+    // Codex r1 y r2: un artículo que ya traía una fracción guardada se devuelve como antes de esta regla. Mandarlo a «por importe» volvería a
+    // deberse en una cuenta abierta, y el panel suma lo devuelto en otro orden (0.4 contra 0.3999…).
+    const conFraccion = (id: string, quantity: number, amountCents: number) => ({
+      id,
+      amount: -amountCents / 100,
+      tipAmount: 0,
+      status: TransactionStatus.COMPLETED,
+      processorData: { refundedItems: [{ orderItemId: 'A', quantity, amountCents, amount: amountCents / 100 }] },
+    })
+
     it.each([
       [1.5, 150],
       [1, 100],
-    ])(
-      'D6 · con media pieza devuelta antes de esta regla, se pueden devolver %p: lo que queda, o piezas completas',
-      async (quantity, importe) => {
-        const media = {
-          id: 'refund-viejo',
-          amount: -50,
-          tipAmount: 0,
-          status: TransactionStatus.COMPLETED,
-          processorData: { refundedItems: [{ orderItemId: 'A', quantity: 0.5, amountCents: 5000, amount: 50 }] },
-        }
-        prismaMock.$queryRaw.mockResolvedValueOnce([cobro(200)]).mockResolvedValueOnce([media])
-        venta([linea('A', { quantity: 2, total: new Decimal(200) })], 0)
+      [0.5, 50],
+    ])('D6 · con media pieza devuelta de antes, %p se devuelve como hoy', async (quantity, importe) => {
+      prismaMock.$queryRaw.mockResolvedValueOnce([cobro(200)]).mockResolvedValueOnce([conFraccion('r1', 0.5, 5000)])
+      venta([linea('A', { quantity: 2, total: new Decimal(200) })], 0)
 
-        expect((await reembolsar([{ orderItemId: 'A', quantity }])).amount).toBe(importe)
-      },
-    )
+      expect((await reembolsar([{ orderItemId: 'A', quantity }])).amount).toBe(importe)
+    })
+
+    it('D6 · Codex r2 #1: 0.1 + 0.2 + 0.3 de antes; el panel pide 0.4 y el servidor calcula 0.3999…: se devuelve', async () => {
+      prismaMock.$queryRaw
+        .mockResolvedValueOnce([cobro(10)])
+        .mockResolvedValueOnce([conFraccion('r1', 0.1, 100), conFraccion('r2', 0.2, 200), conFraccion('r3', 0.3, 300)])
+      venta([linea('A', { unitPrice: new Decimal(10), total: new Decimal(10) })], 0)
+
+      expect((await reembolsar([{ orderItemId: 'A', quantity: 0.4 }])).amount).toBe(4)
+    })
+
+    it('D6 · Codex r2 #2: con una media de antes y otra pieza devuelta en OTRO cobro, el aviso sigue diciendo cuántas quedan', async () => {
+      const deEsteCobro = conFraccion('r1', 0.5, 500)
+      prismaMock.$queryRaw.mockResolvedValueOnce([cobro(50)]).mockResolvedValueOnce([deEsteCobro])
+      devolucionesDeLaOrden = [deEsteCobro, conFraccion('r2', 1, 1000)]
+      venta([linea('A', { quantity: 3, unitPrice: new Decimal(10), total: new Decimal(30) })], 0)
+
+      await expect(reembolsar([{ orderItemId: 'A', quantity: 2.5 }])).rejects.toThrow(/otro cobro de la misma cuenta; quedan 1\.5 de 3/)
+    })
+
+    it('D6 · media de antes en este cobro y media en otro suman una pieza entera: el panel de este cobro sigue viendo 0.5 y devuelve 1.5', async () => {
+      const deEsteCobro = conFraccion('r1', 0.5, 500)
+      prismaMock.$queryRaw.mockResolvedValueOnce([cobro(50)]).mockResolvedValueOnce([deEsteCobro])
+      devolucionesDeLaOrden = [deEsteCobro, conFraccion('r2', 0.5, 500)]
+      venta([linea('A', { quantity: 3, unitPrice: new Decimal(10), total: new Decimal(30) })], 0)
+
+      expect((await reembolsar([{ orderItemId: 'A', quantity: 1.5 }])).amount).toBe(15)
+    })
 
     it('D6 · quantity null (el POS ANDROID manda la llave vacía) sigue siendo la línea completa', async () => {
       prismaMock.$queryRaw.mockResolvedValueOnce([cobro(200)]).mockResolvedValueOnce([])
