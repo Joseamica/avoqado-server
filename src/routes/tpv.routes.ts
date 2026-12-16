@@ -54,7 +54,7 @@ import * as kioskCheckInController from '../controllers/kiosk/kioskCheckIn.contr
 import { checkFeatureAccess } from '../middlewares/checkFeatureAccess.middleware'
 import { checkPermission, resolveUserRoleForVenue } from '../middlewares/checkPermission.middleware'
 import { MASTER_ADMIN_PRINCIPAL_ID } from '../lib/authPrincipals'
-import { NO_INSTRUMENT_PERMISSION } from '../services/tpv/no-instrument-resolution.service'
+import { CHECKED_UNCHARGED_PERMISSION, NO_INSTRUMENT_PERMISSION } from '../services/tpv/no-instrument-resolution.service'
 import { noInstrumentPinRateLimiter, pinLoginRateLimiter, pinMasterRateLimiter } from '../middlewares/pin-login-rate-limit.middleware'
 import { touchTerminalHeartbeatMiddleware } from '../middlewares/touchTerminalHeartbeat.middleware'
 import { requireVenueMembership, validateVenueAccess } from '../middlewares/validateVenueAccess.middleware'
@@ -2889,6 +2889,9 @@ async function rolAutorizadoSinMembresia(staffId: string, venueId: string, isImp
   return source === 'orgOwner' ? StaffRole.OWNER : null
 }
 
+/** Las declaraciones de un cobro no hecho: el servidor sólo las acepta de un MIEMBRO activo del negocio (`miembroDelVenue`). */
+const DECLARACIONES_DEL_MIEMBRO: readonly string[] = [NO_INSTRUMENT_PERMISSION, CHECKED_UNCHARGED_PERMISSION]
+
 router.get('/auth/permissions', authenticateTokenMiddleware, async (req: Request, res: Response) => {
   try {
     // Get authenticated user from authContext (set by authenticateTokenMiddleware)
@@ -2934,7 +2937,7 @@ router.get('/auth/permissions', authenticateTokenMiddleware, async (req: Request
       }
       const customPermsSinMembresia = await rolePermissionService.getRolePermissions(venueId, rolSinMembresia)
       const permissionsSinMembresia = conNombresViejosDeLaTerminal(listaDeLaTpv(rolSinMembresia, customPermsSinMembresia)).filter(
-        p => p !== NO_INSTRUMENT_PERMISSION,
+        p => !DECLARACIONES_DEL_MIEMBRO.includes(p),
       )
       logger.info(
         `[TPV] Permissions fetched for ${staffId} WITHOUT venue membership (${rolSinMembresia}): ${permissionsSinMembresia.length}`,
@@ -2966,17 +2969,29 @@ router.get('/auth/permissions', authenticateTokenMiddleware, async (req: Request
       const customPerms = await rolePermissionService.getRolePermissions(venueId, role)
       // Nombres literales: en una fila de lista exacta también se abren los `*:acción` (`listaDeLaTpv`, Task 8).
       expandedPermissions = listaDeLaTpv(role, customPerms)
-      // La DUEÑA de la organización con una fila menor aquí: la ruta la autoriza como OWNER (`resolveUserRoleForVenue`), así que
-      // la terminal enseña lo del OWNER y no le pide un PIN de más (Codex 4d código r4 #3). La declaración «no se presentó
-      // tarjeta» la sigue decidiendo su fila (`miembroDelVenue`), como sin red.
-      const { role: rolDeLaRuta, source } = await resolveUserRoleForVenue({ userId: staffId, targetVenueId: venueId, req })
-      if (source === 'orgOwner' && rolDeLaRuta && rolDeLaRuta !== role) {
-        const deLaRuta = listaDeLaTpv(rolDeLaRuta, await rolePermissionService.getRolePermissions(venueId, rolDeLaRuta))
-        expandedPermissions = [
-          ...deLaRuta.filter(p => p !== NO_INSTRUMENT_PERMISSION),
-          ...expandedPermissions.filter(p => p === NO_INSTRUMENT_PERMISSION),
-        ]
-      }
+    }
+
+    // La DUEÑA de la organización con una fila menor aquí (activa o no): la ruta la autoriza como OWNER, con el conjunto de su
+    // fila si tiene uno (`resolveUserRoleForVenue`). La terminal enseña lo mismo y no le pide un PIN de más (Codex 4d código r4
+    // #3, r5 #3). Las dos declaraciones de un cobro no hecho las sigue decidiendo su fila (`miembroDelVenue`), también sin red
+    // (r5 #4): una fila inactiva no declara.
+    const {
+      role: rolDeLaRuta,
+      source,
+      permissionSet: conjuntoDeLaRuta,
+    } = await resolveUserRoleForVenue({
+      userId: staffId,
+      targetVenueId: venueId,
+      req,
+    })
+    if (source === 'orgOwner' && rolDeLaRuta) {
+      const deLaRuta = conjuntoDeLaRuta
+        ? expandWildcards(Array.from(resolvePermissions(conjuntoDeLaRuta.permissions)))
+        : listaDeLaTpv(rolDeLaRuta, await rolePermissionService.getRolePermissions(venueId, rolDeLaRuta))
+      expandedPermissions = [
+        ...deLaRuta.filter(p => !DECLARACIONES_DEL_MIEMBRO.includes(p)),
+        ...expandedPermissions.filter(p => DECLARACIONES_DEL_MIEMBRO.includes(p)),
+      ]
     }
 
     logger.info(`[TPV] Permissions fetched for staff ${staffId} (${role}): ${expandedPermissions.length} permissions`)

@@ -61,6 +61,7 @@ const venueRolePermissionFindUnique = (prisma as any).venueRolePermission.findUn
 const VENUE = 'venue-A'
 const STAFF = 'staff-1'
 const PERMISO = 'payments:resolve-no-instrument'
+const REVISADA = 'payments:reconcile-uncharged'
 
 let server: Server
 
@@ -120,6 +121,34 @@ describe('GET /tpv/auth/permissions · la lista sale del rol VIGENTE, no del tok
     expect(r.status).toBe(200)
     expect(r.body.data.permissions).toEqual(expect.arrayContaining(['orders:comp', 'tpv-orders:comp']))
     expect(r.body.data.permissions).not.toContain(PERMISO)
+  })
+
+  it('la DUEÑA de la organización con su fila de CAJERA INACTIVA recibe lo del OWNER, sin declarar (Codex 4d código r5 #3)', async () => {
+    staffVenueFindUnique.mockResolvedValue(miembro(StaffRole.CASHIER, { active: false }))
+    staffOrganizationFindUnique.mockResolvedValue({ role: 'OWNER', isActive: true })
+
+    const r = await conTokenDe(StaffRole.CASHIER)
+
+    expect(r.status).toBe(200)
+    expect(r.body.data.permissions).toEqual(expect.arrayContaining(['orders:comp', 'tpv-orders:comp']))
+    expect(r.body.data.permissions).not.toContain(PERMISO)
+    expect(r.body.data.permissions).not.toContain(REVISADA)
+  })
+
+  it('la DUEÑA con fila de CAJERA sin «Revisar cobros no realizados»: la terminal tampoco lo trae, como el servidor (Codex 4d código r5 #4)', async () => {
+    staffVenueFindUnique.mockResolvedValue(miembro(StaffRole.CASHIER))
+    staffOrganizationFindFirst.mockResolvedValue({ id: 'so-1' })
+    venueRolePermissionFindUnique.mockImplementation(async ({ where }: any) =>
+      where?.venueId_role?.role === StaffRole.CASHIER
+        ? { permissions: [], deniedPermissions: [], exactPermissions: ['orders:read'], exactSince: new Date('2026-12-02') }
+        : null,
+    )
+
+    const r = await conTokenDe(StaffRole.CASHIER)
+
+    expect(r.status).toBe(200)
+    expect(r.body.data.permissions).toContain('orders:comp')
+    expect(r.body.data.permissions).not.toContain(REVISADA)
   })
 
   it('control · un OWNER vigente sí lo trae', async () => {
@@ -213,6 +242,7 @@ describe('GET /tpv/auth/permissions · identidades autorizadas sin membresía (C
     expect(r.body.data.role).toBe(StaffRole.OWNER)
     expect(r.body.data.permissions).toContain(ajustes)
     expect(r.body.data.permissions).not.toContain(PERMISO)
+    expect(r.body.data.permissions).not.toContain(REVISADA) // también la exige de un miembro (`miembroDelVenue`)
   })
 
   it('el acceso maestro de la terminal conserva Ajustes y kiosco, sin la declaración', async () => {
