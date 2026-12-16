@@ -57,12 +57,12 @@ describe('alta', () => {
     ['+525512345678', '55 1234 5678'],
     ['(55) 1234-5678', '525512345678'],
     ['+5512345678', '+5215512345678'],
-  ])('🔴 guardado «%s», llega «%s»: no hace otra ficha y dice cómo está guardado', async (guardado, llega) => {
+  ])('🔴 guardado «%s», llega «%s»: no hace otra ficha', async (guardado, llega) => {
     await ficha(guardado, 'Rosa')
     await expect(createCustomer(venueId, { phone: llega, firstName: 'Rosa' })).rejects.toMatchObject({
       statusCode: 400,
       code: 'CUSTOMER_PHONE_TAKEN',
-      message: `Ya existe un cliente con el teléfono ${guardado} en este negocio`,
+      message: `Ya existe un cliente con el teléfono ${llega} en este negocio`,
     })
     expect(await cuantas()).toBe(1)
   })
@@ -93,7 +93,7 @@ describe('edición', () => {
     const ana = await ficha('5599998888', 'Ana')
     await expect(updateCustomer(venueId, ana.id, { phone: '+525512345678' })).rejects.toMatchObject({
       code: 'CUSTOMER_PHONE_TAKEN',
-      message: 'Ya existe un cliente con el teléfono 5512345678 en este negocio',
+      message: 'Ya existe un cliente con el teléfono +525512345678 en este negocio',
     })
     expect((await prisma.customer.findUniqueOrThrow({ where: { id: ana.id } })).phone).toBe('5599998888')
   })

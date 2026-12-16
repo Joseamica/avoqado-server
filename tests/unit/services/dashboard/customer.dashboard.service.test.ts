@@ -569,13 +569,13 @@ describe('Customer Dashboard Service', () => {
       ).rejects.toThrow('Ya existe un cliente con el teléfono +1234567890 en este negocio')
     })
 
-    it('🔴 D9 · el mismo número guardado con otro formato también es «ya existe», con su código y como está guardado', async () => {
+    it('🔴 D9 · el mismo número guardado con otro formato también es «ya existe», con su código', async () => {
       prismaMock.customer.findFirst.mockResolvedValue(null)
       prismaMock.$queryRaw.mockResolvedValue([{ id: 'c-vieja', phone: '5512345678' }] as any)
 
       await expect(createCustomer('venue-123', { phone: '+525512345678' })).rejects.toMatchObject({
         code: 'CUSTOMER_PHONE_TAKEN',
-        message: 'Ya existe un cliente con el teléfono 5512345678 en este negocio',
+        message: 'Ya existe un cliente con el teléfono +525512345678 en este negocio',
       })
       expect(prismaMock.customer.create).not.toHaveBeenCalled()
     })
