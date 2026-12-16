@@ -30,7 +30,7 @@ export const CATEGORIA_PREPAGO_ENCIME = 'PREPAGO_Y_STRIPE_COBRAN_LO_MISMO'
 export const LOTE_DE_CONCILIACION = 20
 /** Un día de margen después del corte de 120 días (r26 #2): la pasada posterior todavía ve lo pagado dentro del corte. */
 export const VENTANA_DIAS = 121
-/** Sin revisar completo más de esto: `prepago-encime:sin-revisar:<contrato>`. */
+/** Sin revisar completo más de esto: `prepago-encime:sin-revisar:<contrato>:<desde>`. */
 export const DIAS_SIN_REVISAR = 3
 /** Páginas de facturas por corrida y por contrato (r19 #3): el resto sigue en la corrida siguiente, desde su cursor. */
 export const PAGINAS_POR_CORRIDA = 10
@@ -453,7 +453,8 @@ export async function contratosPorConciliar(ahora: Date): Promise<ContratoPorCon
 /**
  * Cada intento, salga bien o mal, guarda `conciliacionIntentadaEn`. Completo: `conciliadoEn = ahora` y el cursor en blanco (la vuelta
  * siguiente empieza de cero, por las pagadas tarde). Fallido con su última revisión completa (o su alta) de hace más de 3 días:
- * `prepago-encime:sin-revisar:<contrato>`, con el motivo. Devuelve la llave de ese caso si nació.
+ * `prepago-encime:sin-revisar:<contrato>:<desde>`, con el motivo; `<desde>` (ISO) es el inicio de esta racha de fallas, así que una
+ * racha nueva, tras una revisión completa, abre otro caso aunque el anterior ya se haya cerrado. Devuelve la llave si nació.
  */
 export async function anotarIntento(
   c: ContratoPorConciliar,
@@ -469,7 +470,7 @@ export async function anotarIntento(
   const desde = c.conciliadoEn ?? c.createdAt
   if (ahora.getTime() - desde.getTime() <= DIAS_SIN_REVISAR * DIA) return null
   const motivo = resultado.error instanceof Error ? resultado.error.message : String(resultado.error)
-  const llave = `prepago-encime:sin-revisar:${c.id}`
+  const llave = `prepago-encime:sin-revisar:${c.id}:${desde.toISOString()}`
   const nacio = await abrirCasos(prisma, [
     {
       category: CATEGORIA_PREPAGO_ENCIME,

@@ -145,6 +145,26 @@ describe('darDestino DEVOLUCION sin la cuenta de Avoqado (r13 #3)', () => {
   })
 })
 
+describe('darDestino con una revisión vieja (revisión final, Menor 2)', () => {
+  it('revisión vieja y lo aplicado fuera de rango: 409 ABONO_CAMBIO (recarga), no 400 APLICADO_FUERA_DE_RANGO, y no escribe', async () => {
+    const tx = txFalsa()
+    tx.depositoRecibido.findUnique.mockResolvedValue({ id: 'd', venueId: 'v', destino: 'SIN_APLICAR', revision: 2, montoCents: 1000 })
+    await expect(
+      darDestino(tx as any, 'd', 1, { venueId: 'v', staffId: 's' }, { destino: 'PLAN', intentoId: 'i', aplicadoCents: 5000 }),
+    ).rejects.toMatchObject({ statusCode: 409, code: 'ABONO_CAMBIO' })
+    expect(tx.depositoRecibido.updateMany).not.toHaveBeenCalled()
+  })
+
+  it('regresión: con la revisión al día, lo aplicado fuera de rango sigue dando 400 APLICADO_FUERA_DE_RANGO', async () => {
+    const tx = txFalsa()
+    tx.depositoRecibido.findUnique.mockResolvedValue({ id: 'd', venueId: 'v', destino: 'SIN_APLICAR', revision: 1, montoCents: 1000 })
+    await expect(
+      darDestino(tx as any, 'd', 1, { venueId: 'v', staffId: 's' }, { destino: 'PLAN', intentoId: 'i', aplicadoCents: 5000 }),
+    ).rejects.toMatchObject({ statusCode: 400, code: 'APLICADO_FUERA_DE_RANGO' })
+    expect(tx.depositoRecibido.updateMany).not.toHaveBeenCalled()
+  })
+})
+
 describe('estrenarRegistroDeDepositos (Astra 4)', () => {
   it('con la marca puesta no toma el candado ni cuenta', async () => {
     const tx = txFalsa()

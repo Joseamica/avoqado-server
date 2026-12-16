@@ -444,6 +444,28 @@ describe('C1: los días vendidos no se pisan (r10 #4, exigirDiasLibres en el esc
     await expect(moverFinDelContratoLocal(tx, prueba.id, MAY_1, 1)).resolves.toMatchObject({ endsAt: MAY_1, revision: 2 })
   })
 
+  it('(revisión C1 a) alargar sobre un mayo vendido con una revisión vieja: 409 CONTRATO_CAMBIO (recarga), no DIAS_YA_VENDIDOS; ya terminado: CONTRATO_TERMINADO; sin tocar nada', async () => {
+    await crearContratoLocal(tx, nuevo({ tipo: 'PREPAGO', planId: 'PRO_2', startsAt: MAY_1, endsAt: JUN_1 }))
+    const prueba = await crearContratoLocal(tx, nuevo({ startsAt: D('2027-03-15T06:00:00.000Z'), endsAt: D('2027-03-20T06:00:00.000Z') }))
+    await moverFinDelContratoLocal(tx, prueba.id, ABR_1, 1)
+    const antes = JSON.stringify([contratos, concesiones])
+    await expect(moverFinDelContratoLocal(tx, prueba.id, D('2027-05-03T06:00:00.000Z'), 1)).rejects.toMatchObject({
+      statusCode: 409,
+      code: 'CONTRATO_CAMBIO',
+    })
+    expect(JSON.stringify([contratos, concesiones])).toBe(antes)
+    contratos.find(c => c.id === prueba.id)!.endedAt = D('2027-03-25T06:00:00.000Z')
+    await expect(moverFinDelContratoLocal(tx, prueba.id, D('2027-05-03T06:00:00.000Z'), 2)).rejects.toMatchObject({
+      statusCode: 409,
+      code: 'CONTRATO_TERMINADO',
+    })
+    // Al día y vivo, los días vendidos siguen frenando.
+    contratos.find(c => c.id === prueba.id)!.endedAt = null
+    await expect(moverFinDelContratoLocal(tx, prueba.id, D('2027-05-03T06:00:00.000Z'), 2)).rejects.toMatchObject({
+      code: 'DIAS_YA_VENDIDOS',
+    })
+  })
+
   it('crear un PREPAGO que se encima con otro: 409; tocarse en el límite pasa; una CORTESIA o una PRORROGA encima, sí (no se revisan)', async () => {
     await crearContratoLocal(tx, nuevo({ tipo: 'PREPAGO', planId: 'PRO_2', startsAt: MAY_1, endsAt: JUN_1 }))
     await expect(

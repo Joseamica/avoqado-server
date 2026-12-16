@@ -24,6 +24,7 @@ import {
   registrarSalida,
   tomarDevolucion,
 } from '@/services/depositos/depositos.service'
+import { abrirCasosDeAbonosSinAplicar } from '@/services/moneyCases/abonosSinAplicar'
 import { closeMoneyCase } from '@/services/superadmin/moneyCases.service'
 import {
   BANCO_DE_AVOQADO,
@@ -441,23 +442,52 @@ describe('devoluciones y salidas', () => {
     ])
   })
 
-  it('(r13 #3) sin SPEI_BANCO_DE_AVOQADO: tomar la devolución y reservar desde depositos/devolucion dan 503 FALTA_BANCO_DE_AVOQADO sin escribir; una salida que llega sin él se guarda, suma a lo devuelto y abre SPEI_SALIDA_SIN_REVISAR', async () => {
+  it('(r13 #3) sin SPEI_BANCO_DE_AVOQADO: tomar la devolución da 503 FALTA_BANCO_DE_AVOQADO sin escribir; una salida que llega sin él se guarda, suma a lo devuelto y abre SPEI_SALIDA_SIN_REVISAR', async () => {
     const abono = await enDevolucion(1500)
     bancoDeAvoqadoConfigurado(undefined)
     await expect(tomarDevolucion(abono.id, f.beto, abono.revision)).rejects.toMatchObject({
       statusCode: 503,
       code: 'FALTA_BANCO_DE_AVOQADO',
     })
-    const d = f.spei(1500)
-    await expect(devolverDeposito({ deposito: d, venueId: f.venueA, motivo: 'Duplicado' }, f.ana)).rejects.toMatchObject({
-      statusCode: 503,
-      code: 'FALTA_BANCO_DE_AVOQADO',
-    })
-    expect(await prisma.depositoRecibido.count({ where: { clave: d.clave } })).toBe(0)
     const r = await registrarSalida(abono.id, f.ana, salida(1500))
     expect(r.enRevision).toBe(true)
     expect((await leer(abono.id)).devueltoCents).toBe(1500)
     expect(await casosDe('SPEI_SALIDA_SIN_REVISAR', f.venueA)).toHaveLength(1)
+  })
+
+  it('(revisión final, Importante 1) sin SPEI_BANCO_DE_AVOQADO, reservar desde depositos/devolucion SÍ registra el abono (familia A) y da 503 FALTA_BANCO_DE_AVOQADO; nada más se escribe; reintentar da el mismo abono y otra vez 503; a las 24 h abre SPEI_SIN_APLICAR', async () => {
+    bancoDeAvoqadoConfigurado(undefined)
+    const p = await f.pedido(1500)
+    const d = f.spei(1500)
+    const devolver = () => devolverDeposito({ deposito: d, venueId: f.venueA, motivo: 'Duplicado', pedidoDeLaDevolucionId: p.id }, f.ana)
+    await expect(devolver()).rejects.toMatchObject({ statusCode: 503, code: 'FALTA_BANCO_DE_AVOQADO' })
+    const abono = await prisma.depositoRecibido.findFirstOrThrow({ where: { clave: d.clave } })
+    expect(abono).toMatchObject({
+      destino: 'SIN_APLICAR',
+      venueId: f.venueA,
+      registradoEnPedidoId: p.id,
+      aplicadoCents: 0,
+      devolucionTomadaPor: null,
+      motivo: null,
+    })
+    expect(await prisma.depositoRecibido.count({ where: { clave: d.clave } })).toBe(1)
+    expect(await casosDe('SPEI_DEVOLUCION', f.venueA)).toHaveLength(0)
+    expect(
+      (await prisma.activityLog.findMany({ where: { entityId: abono.id }, select: { action: true }, take: 10 })).map(l => l.action),
+    ).toEqual(['DEPOSITO_SPEI_REGISTRADO'])
+
+    await expect(devolver()).rejects.toMatchObject({ statusCode: 503, code: 'FALTA_BANCO_DE_AVOQADO' })
+    expect(await leer(abono.id)).toMatchObject({ id: abono.id, destino: 'SIN_APLICAR', revision: abono.revision })
+    expect(await prisma.depositoRecibido.count({ where: { clave: d.clave } })).toBe(1)
+
+    await prisma.$transaction(async tx => {
+      await tx.$executeRaw`SET LOCAL session_replication_role = replica`
+      await tx.$executeRaw`UPDATE "DepositoRecibido" SET "createdAt" = (now() AT TIME ZONE 'utc') - interval '25 hours' WHERE "id" = ${abono.id}`
+    })
+    await abrirCasosDeAbonosSinAplicar()
+    expect(await casosDe('SPEI_SIN_APLICAR', f.venueA)).toEqual([
+      expect.objectContaining({ stripeEventId: expect.stringContaining(abono.id), resolvedAt: null }),
+    ])
   })
 
   it('(dos conexiones, r11 #4 y r12) dos SUPERADMIN tocan «Devolver» a la vez: uno lo toma y el otro ve «La está devolviendo <persona>»; los dos registran a la vez una salida por lo pendiente: la primera lo cubre, la segunda abre SPEI_SALIDA_DE_MAS con tomadaPor, y ninguna se pierde', async () => {

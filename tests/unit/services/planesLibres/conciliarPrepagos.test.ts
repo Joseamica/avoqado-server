@@ -725,7 +725,7 @@ describe('el turno de cada contrato', () => {
   const corrida = (cuando: Date) =>
     new ConciliarPrepagosJob({ cron: { start: jest.fn(), stop: jest.fn() }, reloj: () => cuando.getTime() }).runNow(cuando)
 
-  it('(Astra 3 · 7) interruptor apagado, sin estreno y una factura pendiente del plan clásico que se paga: la reactivación de B igual y sin llamadas nuevas en handleStripeWebhookEvent; la corrida del trabajo no llama a Stripe', async () => {
+  it('(Astra 3 · 7, en parte) sin estreno (sólo una cortesía, ningún PREPAGO) y una factura pagada del plan clásico en Stripe: la corrida del trabajo no llama a Stripe ni escribe; el código de los avisos de Stripe no menciona la conciliación', async () => {
     // Sin estreno no hay ningún PREPAGO (una cortesía no cuenta): la corrida no lee Stripe ni escribe nada.
     contratos = [{ ...prepago('cc1', '2027-04-10', '2027-05-10'), tipo: 'CORTESIA' }]
     facturas.cus_1 = [factura('in_pro', [renglon('2027-04-01', '2027-05-01', { codigo: 'PLAN_PRO' })])]
@@ -804,19 +804,43 @@ describe('el turno de cada contrato', () => {
     expect(contratos[0]).toMatchObject({ conciliacionIntentadaEn: AHORA, conciliadoEn: AHORA, conciliacionCursor: null })
   })
 
-  it('(Astra 3 · 6) Stripe falla 3 días seguidos: prepago-encime:sin-revisar:<contrato>, y conciliadoEn no avanza mientras falla', async () => {
+  it('(Astra 3 · 6) Stripe falla 3 días seguidos: prepago-encime:sin-revisar:<contrato>:<desde>, y conciliadoEn no avanza mientras falla', async () => {
     contratos = [prepago('cp1', '2027-04-10', '2027-05-10')]
     const error = new Error('Stripe caído')
     // Revisado completo hace 2 días: todavía no.
     expect(await anotarIntento(fila({ conciliadoEn: new Date(AHORA.getTime() - 2 * DIA) }), AHORA, { error })).toBeNull()
     // Hace 3 días y un minuto: la revisión pendiente, con su motivo.
-    const llave = await anotarIntento(fila({ conciliadoEn: new Date(AHORA.getTime() - 3 * DIA - 60_000) }), AHORA, { error })
-    expect(llave).toBe('prepago-encime:sin-revisar:cp1')
+    const desde = new Date(AHORA.getTime() - 3 * DIA - 60_000)
+    const llave = await anotarIntento(fila({ conciliadoEn: desde }), AHORA, { error })
+    expect(llave).toBe(`prepago-encime:sin-revisar:cp1:${desde.toISOString()}`)
     expect(caso(llave!)).toMatchObject({ category: CATEGORIA_PREPAGO_ENCIME, venueId: V, amount: null })
     expect(caso(llave!).observedState).toMatchObject({ motivo: 'Stripe caído' })
     expect(contratos[0]).not.toHaveProperty('conciliadoEn')
-    // Nunca revisado: cuenta desde su alta. Repetir no abre otro.
-    expect(await anotarIntento(fila({ createdAt: D('2027-04-01') }), AHORA, { error })).toBeNull()
+    // La misma racha otra vez (el día siguiente): no abre otro.
+    expect(await anotarIntento(fila({ conciliadoEn: desde }), new Date(AHORA.getTime() + DIA), { error })).toBeNull()
     expect(casos).toHaveLength(1)
+    // Nunca revisado: cuenta desde su alta.
+    expect(await anotarIntento(fila({ createdAt: D('2027-04-01') }), AHORA, { error })).toBe(
+      'prepago-encime:sin-revisar:cp1:2027-04-01T00:00:00.000Z',
+    )
+  })
+
+  it('(revisión C6b, Menor 2) una racha cerrada «Explicado» y, días después, otra racha de fallas: abre un caso NUEVO; cada racha, uno solo', async () => {
+    contratos = [prepago('cp1', '2027-04-10', '2027-05-10')]
+    const error = new Error('Stripe caído')
+    const desde1 = new Date(AHORA.getTime() - 4 * DIA)
+    const llave1 = await anotarIntento(fila({ conciliadoEn: desde1 }), AHORA, { error })
+    expect(llave1).not.toBeNull()
+    caso(llave1!).resolvedAt = AHORA // la cierran «Explicado»
+    // Una revisión completa 2 días después y, desde ahí, otra racha de más de 3 días.
+    const desde2 = new Date(AHORA.getTime() + 2 * DIA)
+    const despues = new Date(desde2.getTime() + 4 * DIA)
+    const llave2 = await anotarIntento(fila({ conciliadoEn: desde2 }), despues, { error })
+    expect(llave2).not.toBeNull()
+    expect(llave2).not.toBe(llave1)
+    expect(caso(llave2!)).toMatchObject({ resolvedAt: null })
+    // La segunda racha, repetida: sigue habiendo uno por racha.
+    expect(await anotarIntento(fila({ conciliadoEn: desde2 }), new Date(despues.getTime() + DIA), { error })).toBeNull()
+    expect(casos).toHaveLength(2)
   })
 })

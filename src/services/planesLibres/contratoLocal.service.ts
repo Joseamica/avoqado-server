@@ -156,6 +156,9 @@ export async function moverFinDelContratoLocal(
 ): Promise<ContratoLocal> {
   const antes = await tx.contratoLocal.findUnique({ where: { id: contratoId } })
   if (!antes) throw new NotFoundError('No encontramos ese plan.', 'CONTRATO_NO_ENCONTRADO')
+  // Lo viejo antes que los días vendidos: quien trae otra revisión recarga (lo mismo que daría el CAS de abajo, que sigue mandando).
+  if (antes.endedAt) throw new ConflictError('Este plan ya terminó.', 'CONTRATO_TERMINADO')
+  if (antes.revision !== revisionEsperada) throw new ConflictError('El plan cambió mientras tanto. Vuelve a cargarlo.', 'CONTRATO_CAMBIO')
   const sinPeriodo = endsAt <= antes.startsAt
   // C6-2 (r11 #5, r12 #4): acortar un PREPAGO pagado por transferencia regresa a pendiente lo de los días que quita.
   const pagado = antes.tipo === 'PREPAGO' && endsAt < antes.endsAt ? await depositoDelPrepago(tx, contratoId) : null

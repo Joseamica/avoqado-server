@@ -386,6 +386,9 @@ export async function darDestino(tx: Tx, depositoId: string, revision: number, r
   }
   const actual = await tx.depositoRecibido.findUnique({ where: { id: depositoId } })
   if (!actual) throw new NotFoundError('No encontramos ese depósito')
+  // Lo viejo antes que el rango: quien trae otra revisión recarga (lo mismo que daría el CAS de abajo, que sigue mandando).
+  if (actual.destino !== 'SIN_APLICAR' || actual.revision !== revision || actual.venueId !== r.venueId)
+    throw (await porQueNoSePuede(tx, depositoId, r.venueId)) ?? new ConflictError(TEXTO.ABONO_CAMBIO, 'ABONO_CAMBIO')
   if (a.destino === 'PLAN' && (!Number.isInteger(a.aplicadoCents) || a.aplicadoCents < 1 || a.aplicadoCents > actual.montoCents))
     throw new BadRequestError('Lo aplicado va de un centavo al importe del depósito.', 'APLICADO_FUERA_DE_RANGO')
 
@@ -963,12 +966,15 @@ export async function explicarSobrante(depositoId: string, staffId: string, revi
 
 // ─── Devolver un depósito que no viene de un aviso (el de un pedido, o uno que juntó plan y terminal) ─────────────────────
 
-/** Registra el abono (si no estaba) en su transacción y, en otra, `darDestino` DEVOLUCION con la revisión registrada. */
+/**
+ * Registra el abono (si no estaba) en su transacción y, en otra, `darDestino` DEVOLUCION con la revisión registrada. Sin la cuenta de
+ * Avoqado, el abono queda registrado `SIN_APLICAR` (su caso a las 24 h) y el 503 `FALTA_BANCO_DE_AVOQADO` lo da `darDestino`, como en
+ * «Devolver» de un aviso (r13 #3).
+ */
 export async function devolverDeposito(
   i: { deposito: DepositoNormalizado; venueId: string; motivo: string; pedidoDeLaDevolucionId?: string },
   staffId: string,
 ): Promise<DepositoRecibido> {
-  exigirBancoDeAvoqado()
   if (!i.motivo?.trim()) throw new BadRequestError('Escribe por qué se devuelve.', 'MOTIVO_REQUERIDO')
   const quien = { venueId: i.venueId, staffId }
   if (i.pedidoDeLaDevolucionId) {
