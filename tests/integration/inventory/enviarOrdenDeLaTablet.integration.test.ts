@@ -541,6 +541,61 @@ describe('«Mandar por correo» la orden de compra (hz:99a60f18:D1, founder «A�
     expect(info.revision).toBeGreaterThan(reciente.correoAlProveedor.revision)
   })
 
+  it('P1 (Codex r19 #1) el envío de antes se confirma tarde y el nuevo falla sin respuesta: «Reintentar» contesta por el NUEVO', async () => {
+    const n = await negocio()
+    const po = await enviada(n)
+    let contestar!: (r: unknown) => void
+    sellado.mockImplementationOnce(() => new Promise(r => (contestar = r)))
+    const viejo = mandar(n, po)
+    while (sellado.mock.calls.length < 1) await new Promise(r => setTimeout(r, 10))
+    // El mismo correo, otro contacto: la versión de la orden no cambia y el pedido sí es otro.
+    await prisma.supplier.update({ where: { id: n.supplierId }, data: { contactName: 'Otra persona' } })
+    const { revision } = await ficha(n, po)
+    sellado.mockImplementationOnce(async () => {
+      contestar({ ok: true, transient: false })
+      await viejo
+      return { ok: false, transient: true, statusCode: 429, errorCode: 'rate_limit_exceeded', notSent: true }
+    })
+    expect(await mandar(n, po, { revision })).toMatchObject({ estado: 'NO_SALIO' }) // su respuesta no llegó a la tablet
+
+    expect(await mandar(n, po, { revision })).toMatchObject({ estado: 'NO_SALIO' })
+    expect(sellado).toHaveBeenCalledTimes(2)
+  })
+
+  it.each([
+    ['el mismo pedido: es ése, no sale otro', null, 1],
+    ['con otro contacto: es otro pedido y sí sale', 'Otra persona', 2],
+  ])('P1 (Codex r19 #1) se veía en duda y termina en «enviado» antes de tocar «Mandar»; %s', async (_caso, contactName, correos) => {
+    const n = await negocio()
+    const po = await enviada(n)
+    let contestar!: (r: unknown) => void
+    sellado.mockImplementationOnce(() => new Promise(r => (contestar = r)))
+    const viejo = mandar(n, po)
+    while (sellado.mock.calls.length < 1) await new Promise(r => setTimeout(r, 10))
+    const { revision } = await ficha(n, po)
+    if (contactName) await prisma.supplier.update({ where: { id: n.supplierId }, data: { contactName } })
+    contestar({ ok: true, transient: false })
+    await viejo
+
+    expect(await mandar(n, po, { revision })).toMatchObject({ estado: 'ENVIADO' })
+    expect(new Set(llaves()).size).toBe(correos)
+    expect(await envios(po)).toHaveLength(correos)
+  })
+
+  it('P1 (Codex r19 #1) se retoma el que estaba en duda y se pierde la respuesta: «Reintentar» lo reconoce aunque el contacto cambie', async () => {
+    const n = await negocio()
+    const po = await enviada(n)
+    sellado.mockResolvedValueOnce({ ok: false, transient: true, errorCode: 'TIMEOUT' })
+    expect(await mandar(n, po)).toMatchObject({ estado: 'EN_DUDA' })
+    const { revision } = await ficha(n, po)
+    expect(await mandar(n, po, { revision })).toMatchObject({ estado: 'ENVIADO' }) // su respuesta no llegó a la tablet
+    await prisma.supplier.update({ where: { id: n.supplierId }, data: { contactName: 'Otra persona' } })
+
+    expect(await mandar(n, po, { revision })).toMatchObject({ estado: 'ENVIADO' })
+    expect(await envios(po)).toHaveLength(1)
+    expect(new Set(llaves()).size).toBe(1)
+  })
+
   it('P1 el motivo guardado se repite igual: correo no válido sigue diciendo que se corrija', async () => {
     const n = await negocio()
     const po = await enviada(n)

@@ -5,8 +5,8 @@
  * Astra, 15-dic). `ActivityLog` queda sólo como rastro.
  *
  * Todo se escribe con la orden bloqueada y cada cambio sube `revision`, un solo contador por orden:
- * - quien confirma regresa la revisión que vio: un envío suyo, igual y más nuevo que eso, es EL MISMO que está pidiendo
- *   (`envioDeEstaConfirmacion`: doble toque, respuesta perdida);
+ * - quien confirma regresa la revisión que vio: el envío que se confirmó después de eso (`confirmedRevision`) es EL MISMO que está
+ *   pidiendo (`envioDeEstaConfirmacion`: doble toque, respuesta perdida). Que uno viejo termine tarde no lo vuelve suyo (Codex r19 #1);
  * - de dos lecturas del correo, la más nueva es la de revisión mayor (la versión de la orden no cambia al mandar un correo).
  *
  * `SENDING` = va en camino o no supimos cómo terminó. «Enviado» siempre gana; «no salió» sólo se guarda si es seguro.
@@ -40,8 +40,8 @@ export interface Confirmacion {
 }
 
 /**
- * El envío que ESTA confirmación ya empezó, o `null` si es nueva: el PRIMERO que empezó después de lo que enseñaba su pantalla. Los
- * siguientes los pidió ya sabiendo cómo terminó ése (Codex r18 #1).
+ * El envío que ESTA confirmación ya empezó (o retomó), o `null` si es nueva: el PRIMERO de los confirmados después de lo que enseñaba su
+ * pantalla. Los siguientes los pidió ya sabiendo cómo terminó ése (Codex r18 #1).
  */
 export const envioDeEstaConfirmacion = (db: Db, c: Confirmacion): Promise<PurchaseOrderEmail | null> =>
   db.purchaseOrderEmail.findFirst({
@@ -50,18 +50,24 @@ export const envioDeEstaConfirmacion = (db: Db, c: Confirmacion): Promise<Purcha
       staffId: c.staffId,
       orderVersion: new Date(c.vista),
       to: c.correo.trim(),
-      revision: { gt: c.revision },
+      confirmedRevision: { gt: c.revision },
     },
     orderBy: [{ createdAt: 'asc' }, { id: 'asc' }],
   })
 
-/** Un envío de esta persona con el mismo pedido que quedó en duda y todavía se puede repetir: se termina ése, no se manda otro. */
-export const envioEnDuda = (
-  db: Db,
-  e: { purchaseOrderId: string; staffId: string; requestHash: string },
-): Promise<PurchaseOrderEmail | null> =>
+/**
+ * Un envío de esta persona con el MISMO pedido que su pantalla enseñaba en duda: se termina ése, no se manda otro. Si mientras tanto se
+ * supo que sí salió, es ése también.
+ */
+export const envioEnDuda = (db: Db, c: Confirmacion, requestHash: string): Promise<PurchaseOrderEmail | null> =>
   db.purchaseOrderEmail.findFirst({
-    where: { ...e, status: PurchaseOrderEmailStatus.SENDING, createdAt: { gt: new Date(Date.now() - LLAVE_VIVA_MS) } },
+    where: {
+      purchaseOrderId: c.purchaseOrderId,
+      staffId: c.staffId,
+      requestHash,
+      createdAt: { gt: new Date(Date.now() - LLAVE_VIVA_MS) },
+      OR: [{ status: PurchaseOrderEmailStatus.SENDING }, { status: PurchaseOrderEmailStatus.SENT, revision: { gt: c.revision } }],
+    },
     orderBy: { revision: 'desc' },
   })
 
@@ -89,17 +95,20 @@ export async function empezarEnvio(
   datos: Pick<PurchaseOrderEmail, 'purchaseOrderId' | 'staffId' | 'to' | 'orderVersion' | 'requestHash'>,
   provenance: Record<string, string> = {},
 ): Promise<PurchaseOrderEmail> {
-  const envio = await tx.purchaseOrderEmail.create({ data: { ...datos, ...(await cambio(tx, datos.purchaseOrderId)) } })
+  const ahora = await cambio(tx, datos.purchaseOrderId)
+  const envio = await tx.purchaseOrderEmail.create({ data: { ...datos, ...ahora, confirmedRevision: ahora.revision } })
   await rastro(tx, venueId, envio, 'PURCHASE_ORDER_EMAIL_REQUESTED', provenance)
   return envio
 }
 
-/** Otro intento del mismo envío. `orderVersion` es la de quien lo repite, para reconocer también SU reintento. */
-export const repetirEnvio = async (tx: Db, envio: PurchaseOrderEmail, orderVersion: Date): Promise<PurchaseOrderEmail> =>
-  tx.purchaseOrderEmail.update({
+/** Otro intento del mismo envío. Si lo RETOMA otra confirmación, queda ligado a ella (`orderVersion`) para reconocer también SU reintento. */
+export async function repetirEnvio(tx: Db, envio: PurchaseOrderEmail, orderVersion?: Date): Promise<PurchaseOrderEmail> {
+  const ahora = await cambio(tx, envio.purchaseOrderId)
+  return tx.purchaseOrderEmail.update({
     where: { id: envio.id },
-    data: { attempts: { increment: 1 }, orderVersion, ...(await cambio(tx, envio.purchaseOrderId)) },
+    data: { attempts: { increment: 1 }, ...ahora, ...(orderVersion && { orderVersion, confirmedRevision: ahora.revision }) },
   })
+}
 
 /** Cómo terminó un intento, visto por quien llamó a Resend. `enDuda`: pudo salir. */
 export interface Desenlace {

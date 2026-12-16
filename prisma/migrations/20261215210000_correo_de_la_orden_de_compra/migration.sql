@@ -10,6 +10,7 @@ CREATE TABLE "PurchaseOrderEmail" (
     "failureReason" TEXT,
     "attempts" INTEGER NOT NULL DEFAULT 1,
     "revision" INTEGER NOT NULL,
+    "confirmedRevision" INTEGER NOT NULL,
     "createdAt" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
     "changedAt" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
 

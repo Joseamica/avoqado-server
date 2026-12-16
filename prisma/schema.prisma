@@ -3323,19 +3323,20 @@ model PurchaseOrderDispatch {
 /// One supplier email of a manual order (tablet, MCP or dashboard), saved before calling Resend: its id is the idempotency key.
 /// SENDING means on its way or unknown. `revision` is one counter per order, raised by every change to any of its emails.
 model PurchaseOrderEmail {
-  id              String                   @id @default(cuid())
-  purchaseOrderId String
-  purchaseOrder   PurchaseOrder            @relation(fields: [purchaseOrderId], references: [id], onDelete: Cascade)
-  staffId         String? // Who confirmed it
-  to              String
-  orderVersion    DateTime // PurchaseOrder.updatedAt that person reviewed
-  requestHash     String // What the email says (data, not HTML)
-  status          PurchaseOrderEmailStatus @default(SENDING)
-  failureReason   String?
-  attempts        Int                      @default(1)
-  revision        Int
-  createdAt       DateTime                 @default(now())
-  changedAt       DateTime                 @default(now())
+  id                String                   @id @default(cuid())
+  purchaseOrderId   String
+  purchaseOrder     PurchaseOrder            @relation(fields: [purchaseOrderId], references: [id], onDelete: Cascade)
+  staffId           String? // Who confirmed it
+  to                String
+  orderVersion      DateTime // PurchaseOrder.updatedAt that person reviewed
+  requestHash       String // What the email says (data, not HTML)
+  status            PurchaseOrderEmailStatus @default(SENDING)
+  failureReason     String?
+  attempts          Int                      @default(1)
+  revision          Int
+  confirmedRevision Int // Revision when someone last confirmed this send; a late answer does not move it
+  createdAt         DateTime                 @default(now())
+  changedAt         DateTime                 @default(now())
 
   @@unique([purchaseOrderId, revision])
 }

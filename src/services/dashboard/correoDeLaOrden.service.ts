@@ -189,15 +189,18 @@ export async function mandarCorreoDeLaOrden(
       )
     }
     // Lo que ya revisó el primer toque no se vuelve a revisar; si lo que ve es una duda con este mismo pedido, se termina ésa.
-    const repetido = propio ?? (await envioEnDuda(tx, { purchaseOrderId: id, staffId, requestHash }))
-    const envio = repetido
-      ? await repetirEnvio(tx, repetido, new Date(args.vista))
-      : await empezarEnvio(
-          tx,
-          venueId,
-          { purchaseOrderId: id, staffId, to: datos.supplierEmail, orderVersion: po.updatedAt, requestHash },
-          provenance,
-        )
+    const enDuda = propio ? null : await envioEnDuda(tx, args, requestHash)
+    if (enDuda?.status === PurchaseOrderEmailStatus.SENT) return { po, envio: enDuda, sealedRequest: null }
+    const envio = propio
+      ? await repetirEnvio(tx, propio)
+      : enDuda
+        ? await repetirEnvio(tx, enDuda, new Date(args.vista))
+        : await empezarEnvio(
+            tx,
+            venueId,
+            { purchaseOrderId: id, staffId, to: datos.supplierEmail, orderVersion: po.updatedAt, requestHash },
+            provenance,
+          )
     return { po, envio, sealedRequest: pedidoSellado(datos) }
   })
   if (!sealedRequest) return respuesta(po, envio)
