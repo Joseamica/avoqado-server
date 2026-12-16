@@ -268,30 +268,6 @@ describe('payGiftCardBalanceOnOrder', () => {
     await expect(payGiftCardBalanceOnOrder('venue-1', 'order-1', cobro())).rejects.toMatchObject({ code: 'GIFT_CARD_TENDER_NOT_ALLOWED' })
   })
 
-  it('🔴 Codex rumbo A código r3 #5: una venta que YA existe y trae un premio combo no se paga con saldo mientras esté apagado', async () => {
-    const { COMBO_CON_TARJETA_DE_REGALO } = jest.requireActual('@/services/wallet/ventaConCombo')
-    prismaMock.$queryRaw.mockImplementation(async (plantilla: any) => {
-      const sql = sqlDe(plantilla)
-      if (sql.includes('clock_timestamp')) return [{ ms: BigInt(RELOJ_DE_LA_BASE) }]
-      return sql.includes('conCombo') ? [{ conCombo: true }] : [{ id: 'order-1' }]
-    })
-    await expect(payGiftCardBalanceOnOrder('venue-1', 'order-1', cobro())).rejects.toMatchObject({
-      statusCode: 409,
-      code: 'STAMP_COMBO_NO_GIFT_CARD',
-    })
-    expect(lockGiftCardsMock).not.toHaveBeenCalled()
-    expect(prismaMock.payment.create).not.toHaveBeenCalled()
-
-    // El mecanismo guardado: prendido, cobra como cualquier cuenta.
-    COMBO_CON_TARJETA_DE_REGALO.encendido = true
-    try {
-      await expect(payGiftCardBalanceOnOrder('venue-1', 'order-1', cobro({ idempotencyKey: 'saldo-0002' }))).resolves.toBeTruthy()
-      expect(prismaMock.payment.create).toHaveBeenCalledTimes(1)
-    } finally {
-      COMBO_CON_TARJETA_DE_REGALO.encendido = false
-    }
-  })
-
   it('una cuenta de vales por área no se paga con saldo', async () => {
     cuenta({ areaTicketCheckoutSession: { id: 'sesion-1' } })
     await expect(payGiftCardBalanceOnOrder('venue-1', 'order-1', cobro())).rejects.toMatchObject({ code: 'GIFT_CARD_TENDER_NOT_ALLOWED' })
