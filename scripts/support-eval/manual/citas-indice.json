@@ -970,7 +970,7 @@
       },
       {
         "pagina": "android/recibos/imprimir-y-reimprimir-recibo",
-        "sourceRef": "f3795632d119e18f59d98d4f05b25ef31553648c"
+        "sourceRef": "8b0f2a8b3b027627b859a7be8789d36016c50678"
       },
       {
         "pagina": "android/reembolsos/hacer-cambio",
@@ -1082,7 +1082,7 @@
       },
       {
         "pagina": "windows/recibos/imprimir-y-reimprimir-recibo",
-        "sourceRef": "f3795632d119e18f59d98d4f05b25ef31553648c"
+        "sourceRef": "8b0f2a8b3b027627b859a7be8789d36016c50678"
       },
       {
         "pagina": "windows/reembolsos/hacer-cambio",
@@ -2876,7 +2876,7 @@
       },
       {
         "pagina": "android/recibos/imprimir-y-reimprimir-recibo",
-        "sourceRef": "f3795632d119e18f59d98d4f05b25ef31553648c"
+        "sourceRef": "8b0f2a8b3b027627b859a7be8789d36016c50678"
       },
       {
         "pagina": "android/reembolsos/hacer-cambio",
@@ -3016,7 +3016,7 @@
       },
       {
         "pagina": "windows/recibos/imprimir-y-reimprimir-recibo",
-        "sourceRef": "f3795632d119e18f59d98d4f05b25ef31553648c"
+        "sourceRef": "8b0f2a8b3b027627b859a7be8789d36016c50678"
       },
       {
         "pagina": "windows/reembolsos/hacer-cambio",
@@ -3346,7 +3346,7 @@
       },
       {
         "pagina": "android/recibos/imprimir-y-reimprimir-recibo",
-        "sourceRef": "f3795632d119e18f59d98d4f05b25ef31553648c"
+        "sourceRef": "8b0f2a8b3b027627b859a7be8789d36016c50678"
       },
       {
         "pagina": "android/tarjetas-de-regalo/cancelar-venta-de-tarjetas-de-regalo",
@@ -3366,7 +3366,7 @@
       },
       {
         "pagina": "windows/recibos/imprimir-y-reimprimir-recibo",
-        "sourceRef": "f3795632d119e18f59d98d4f05b25ef31553648c"
+        "sourceRef": "8b0f2a8b3b027627b859a7be8789d36016c50678"
       },
       {
         "pagina": "windows/tarjetas-de-regalo/cancelar-venta-de-tarjetas-de-regalo",
@@ -3388,7 +3388,7 @@
       },
       {
         "pagina": "android/recibos/imprimir-y-reimprimir-recibo",
-        "sourceRef": "f3795632d119e18f59d98d4f05b25ef31553648c"
+        "sourceRef": "8b0f2a8b3b027627b859a7be8789d36016c50678"
       },
       {
         "pagina": "windows/impresoras/la-comanda-no-sale",
@@ -3396,7 +3396,7 @@
       },
       {
         "pagina": "windows/recibos/imprimir-y-reimprimir-recibo",
-        "sourceRef": "f3795632d119e18f59d98d4f05b25ef31553648c"
+        "sourceRef": "8b0f2a8b3b027627b859a7be8789d36016c50678"
       }
     ],
     "avoqado-android:app/src/main/java/com/avoqado/pos/payment/data/CancelacionDeCobroCoordinator.kt": [
@@ -4068,7 +4068,7 @@
       },
       {
         "pagina": "android/recibos/imprimir-y-reimprimir-recibo",
-        "sourceRef": "f3795632d119e18f59d98d4f05b25ef31553648c"
+        "sourceRef": "8b0f2a8b3b027627b859a7be8789d36016c50678"
       },
       {
         "pagina": "android/reportes/dia-de-negocio",
@@ -4112,7 +4112,7 @@
       },
       {
         "pagina": "windows/recibos/imprimir-y-reimprimir-recibo",
-        "sourceRef": "f3795632d119e18f59d98d4f05b25ef31553648c"
+        "sourceRef": "8b0f2a8b3b027627b859a7be8789d36016c50678"
       },
       {
         "pagina": "windows/reportes/dia-de-negocio",
@@ -5061,6 +5061,10 @@
         "sourceRef": "b0243e9a0b15204991e59d5b6e55528a9628e128"
       },
       {
+        "pagina": "android/recibos/imprimir-y-reimprimir-recibo",
+        "sourceRef": "8b0f2a8b3b027627b859a7be8789d36016c50678"
+      },
+      {
         "pagina": "windows/cobro/redondeo-de-efectivo",
         "sourceRef": "5799db48ffea56d1972a3f0ea33e4c87bdad70e9"
       },
@@ -5071,6 +5075,10 @@
       {
         "pagina": "windows/mesas/pagar-mesa-con-varias-formas",
         "sourceRef": "b0243e9a0b15204991e59d5b6e55528a9628e128"
+      },
+      {
+        "pagina": "windows/recibos/imprimir-y-reimprimir-recibo",
+        "sourceRef": "8b0f2a8b3b027627b859a7be8789d36016c50678"
       }
     ],
     "avoqado-android:app/src/main/java/com/avoqado/pos/printing/receiptlayout/ReceiptLayoutModels.kt": [
@@ -5644,7 +5652,7 @@
       },
       {
         "pagina": "android/recibos/imprimir-y-reimprimir-recibo",
-        "sourceRef": "f3795632d119e18f59d98d4f05b25ef31553648c"
+        "sourceRef": "8b0f2a8b3b027627b859a7be8789d36016c50678"
       },
       {
         "pagina": "android/reportes/dia-de-negocio",
@@ -5780,7 +5788,7 @@
       },
       {
         "pagina": "windows/recibos/imprimir-y-reimprimir-recibo",
-        "sourceRef": "f3795632d119e18f59d98d4f05b25ef31553648c"
+        "sourceRef": "8b0f2a8b3b027627b859a7be8789d36016c50678"
       },
       {
         "pagina": "windows/reportes/dia-de-negocio",
@@ -6642,11 +6650,11 @@
     "avoqado-android:app/src/main/java/com/avoqado/pos/transactions/presentation/ImprimirTicketDelCobro.kt": [
       {
         "pagina": "android/recibos/imprimir-y-reimprimir-recibo",
-        "sourceRef": "f3795632d119e18f59d98d4f05b25ef31553648c"
+        "sourceRef": "8b0f2a8b3b027627b859a7be8789d36016c50678"
       },
       {
         "pagina": "windows/recibos/imprimir-y-reimprimir-recibo",
-        "sourceRef": "f3795632d119e18f59d98d4f05b25ef31553648c"
+        "sourceRef": "8b0f2a8b3b027627b859a7be8789d36016c50678"
       }
     ],
     "avoqado-android:app/src/main/java/com/avoqado/pos/transactions/presentation/IssueRefundSheet.kt": [
@@ -6682,7 +6690,7 @@
       },
       {
         "pagina": "android/recibos/imprimir-y-reimprimir-recibo",
-        "sourceRef": "f3795632d119e18f59d98d4f05b25ef31553648c"
+        "sourceRef": "8b0f2a8b3b027627b859a7be8789d36016c50678"
       },
       {
         "pagina": "android/reembolsos/hacer-cambio",
@@ -6706,7 +6714,7 @@
       },
       {
         "pagina": "windows/recibos/imprimir-y-reimprimir-recibo",
-        "sourceRef": "f3795632d119e18f59d98d4f05b25ef31553648c"
+        "sourceRef": "8b0f2a8b3b027627b859a7be8789d36016c50678"
       },
       {
         "pagina": "windows/reembolsos/hacer-cambio",
@@ -6720,7 +6728,7 @@
     "avoqado-android:app/src/main/java/com/avoqado/pos/transactions/presentation/TransactionsScreen.kt": [
       {
         "pagina": "android/recibos/imprimir-y-reimprimir-recibo",
-        "sourceRef": "f3795632d119e18f59d98d4f05b25ef31553648c"
+        "sourceRef": "8b0f2a8b3b027627b859a7be8789d36016c50678"
       },
       {
         "pagina": "android/reembolsos/hacer-cambio",
@@ -6732,7 +6740,7 @@
       },
       {
         "pagina": "windows/recibos/imprimir-y-reimprimir-recibo",
-        "sourceRef": "f3795632d119e18f59d98d4f05b25ef31553648c"
+        "sourceRef": "8b0f2a8b3b027627b859a7be8789d36016c50678"
       },
       {
         "pagina": "windows/reembolsos/hacer-cambio",
@@ -6870,7 +6878,7 @@
     "avoqado-android:app/src/main/java/com/avoqado/pos/transactions/presentation/exchange/TextosCambio.kt": [
       {
         "pagina": "android/recibos/imprimir-y-reimprimir-recibo",
-        "sourceRef": "f3795632d119e18f59d98d4f05b25ef31553648c"
+        "sourceRef": "8b0f2a8b3b027627b859a7be8789d36016c50678"
       },
       {
         "pagina": "android/reembolsos/hacer-cambio",
@@ -6882,7 +6890,7 @@
       },
       {
         "pagina": "windows/recibos/imprimir-y-reimprimir-recibo",
-        "sourceRef": "f3795632d119e18f59d98d4f05b25ef31553648c"
+        "sourceRef": "8b0f2a8b3b027627b859a7be8789d36016c50678"
       },
       {
         "pagina": "windows/reembolsos/hacer-cambio",
@@ -7306,7 +7314,7 @@
       },
       {
         "pagina": "android/recibos/imprimir-y-reimprimir-recibo",
-        "sourceRef": "f3795632d119e18f59d98d4f05b25ef31553648c"
+        "sourceRef": "8b0f2a8b3b027627b859a7be8789d36016c50678"
       },
       {
         "pagina": "android/reembolsos/hacer-cambio",
@@ -7506,7 +7514,7 @@
       },
       {
         "pagina": "windows/recibos/imprimir-y-reimprimir-recibo",
-        "sourceRef": "f3795632d119e18f59d98d4f05b25ef31553648c"
+        "sourceRef": "8b0f2a8b3b027627b859a7be8789d36016c50678"
       },
       {
         "pagina": "windows/reembolsos/hacer-cambio",
