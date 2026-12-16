@@ -179,6 +179,22 @@ describe('la orden de compra de la tablet (hz:99a60f18:D1)', () => {
     expect(inventario.currentStock.toString()).toBe('6')
   })
 
+  it('contrato viejo sin unidad y un producto en kilos: 400 con la salida; ni orden ni proveedor nuevo', async () => {
+    const n = await negocio()
+
+    await expect(
+      createPurchaseOrder({
+        venueId: n.venueId,
+        staffId: n.staffId,
+        supplierName: 'Proveedor nuevo del POS',
+        items: [{ id: n.quesoId, quantity: 2, unitCostPesos: null, unit: null }],
+      }),
+    ).rejects.toMatchObject({ statusCode: 400, message: expect.stringContaining('no se lleva por pieza') })
+
+    expect(await prisma.purchaseOrder.count({ where: { venueId: n.venueId } })).toBe(0)
+    expect(await prisma.supplier.count({ where: { venueId: n.venueId } })).toBe(1)
+  })
+
   it('bajo la «Orden Mínima» del proveedor: la tablet (nueva y vieja) recibe el motivo y no se guarda nada (hz:e0204fcf:D5)', async () => {
     const n = await negocio()
     const proveedor = await prisma.supplier.update({ where: { id: n.supplierId }, data: { minimumOrder: D(500) } })
