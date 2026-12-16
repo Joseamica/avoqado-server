@@ -11,8 +11,8 @@ gateKind: FEATURE
 money: true
 versionMin: 2.13.2
 sourceRepo: avoqado-tpv
-sourceRef: 3e812e48ee5747b9a1a9327b4615a6dcafe706dd
-deviceTested: 2026-12-15
+sourceRef: 02e4c9e9b40c1c20fd0768442feace9d11ac667e
+deviceTested: 2026-12-16
 keywords:
   - cobrar mesa
   - pagar la cuenta
@@ -41,6 +41,13 @@ keywords:
   - la cuenta cambió
   - no se pudo confirmar la cuenta
   - ya se cobró en otro aparato
+  - cobrar desde la mesa
+  - calcular el cambio
+  - cuánto cambio doy
+  - con cuánto paga
+  - cobrar sin importe
+  - no sale cobrar en la mesa
+  - la mesa dice restante
 ---
 
 ## Antes de empezar
@@ -51,7 +58,7 @@ Abajo de las rondas, la cuenta enseña *Subtotal*, cada descuento con lo que de 
 
 ## Pasos
 
-1. En la cuenta de la mesa, toca *Pagar*.
+1. En *Mesas*, toca la mesa y luego *Cobrar $…*: dice lo que falta. Si ya estás dentro de la cuenta, o en versiones anteriores, toca *Pagar* en la cuenta.
 2. En *Cómo dividir el cobro*, deja *Cuenta completa* o elige *Monto personalizado*, *Partes iguales* o *Por producto* (en versiones anteriores, *Por artículo*).
 3. Monto personalizado: escribe el *Monto a cobrar*. Partes iguales: ajusta *Dividir entre* y *Cobrando*. Por producto: marca los productos.
 4. Si dejan propina, escríbela en pesos en *Propina (opcional)*. Con tarjeta puedes dejarla vacía: la elige el cliente, si la pantalla de propina está encendida.
@@ -60,6 +67,13 @@ Abajo de las rondas, la cuenta enseña *Subtotal*, cada descuento con lo que de 
 
 ## Problemas frecuentes
 
+- El cliente paga con un billete más grande: en lugar de *Efectivo*, toca *¿Le dieron más? Calcular el cambio*. Toca el billete o escribe *Otro monto*, mira el *Cambio* y toca *Cobrar $…*. El recibo en pantalla repite cuánto recibiste y el cambio. En la caja sólo queda lo cobrado. En versiones anteriores no sale esa opción.
+- Al tocar la mesa, el botón dice *Cobrar* sin importe: la terminal no ha confirmado cuánto falta, porque no tiene conexión o le falta enviar algo de esa cuenta. Tócalo: adentro sale lo que falta. Si ahí sale «Sin conexión: esta mesa se cobra cuando vuelva la conexión.», espera a que vuelva el internet.
+- Al tocar la mesa sólo sale *Ver cuenta*, sin *Cobrar*: hay productos sin enviar, la mesa tiene varias cuentas (toca la que vas a cobrar), no falta nada por cobrar, tu puesto no puede cobrar mesas de otro mesero o la terminal tiene una versión anterior.
+- En el plano o en la lista, la mesa dice *Restante*: ya tiene un abono y ese importe es lo que falta, no la cuenta completa.
+- Con efectivo sale «La cuenta cambió: ahora falta $…. Revisa antes de cobrar.»: otra caja cobró o cambió la cuenta en ese momento. No se cobró. Si estaba abierta *¿Con cuánto paga?*, se cierra sola. Revisa *Restante* y cobra otra vez.
+- Sale «Mesa de …: tu puesto no puede cobrar mesas de otro mesero.»: la cuenta la atiende otra persona, o se la acaban de pasar. Que la cobre ella o un encargado.
+- Sale «No se pudo cargar la cuenta: toca Reintentar.»: la terminal no alcanzó a leer la cuenta. Toca *Reintentar*.
 - Después de *Tarjeta* sale *Forma de pago*: hay algo que elegir, como dos cuentas de cobro o meses sin intereses. Elige y toca *Tarjeta*. En versiones anteriores esa pantalla sale siempre: toca *Tarjeta* otra vez.
 - Si toda la cuenta quedó regalada (por ejemplo, con *Cortesía* de toda la cuenta), *Pagar* dice *Pagar · $0.00*: tócalo, revisa los productos y toca *Cerrar cuenta ($0.00)*. Sale *Cuenta cerrada* y la mesa queda libre.
 - En versiones anteriores a la 2.21, con *Tarjeta* no se cobra lo escrito en *Propina (opcional)*: esa casilla es para el efectivo.
