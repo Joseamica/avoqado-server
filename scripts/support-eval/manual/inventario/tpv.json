@@ -1858,7 +1858,7 @@
       "origen": "app/src/main/java/com/jaac/avoqado_tpv/features/tables/presentation/TablesScreen.kt:181",
       "quienLaVe": "Botón «Mesas» con Modo Restaurante (TpvSettings.kt:179, WelcomeScreen.kt:869-886); plan TABLE_SERVICE (Pro): sin plan se ve apagado con «Plan Pro» (WelcomeScreen.kt:603, WelcomeScreen.kt:870-872); se apaga sin caja abierta (si el negocio usa turnos de caja) o sin entrada registrada (si el negocio la exige) (WelcomeScreen.kt:671-679)",
       "equipos": ["PAX", "NEXGO"],
-      "paginas": ["tpv/mesas/abrir-mesa-y-enviar-ronda"]
+      "paginas": ["tpv/mesas/abrir-mesa-y-enviar-ronda", "tpv/mesas/colores-de-mesa-por-tiempo"]
     },
     {
       "id": "accion:nav:Tables/abrir-mesa",

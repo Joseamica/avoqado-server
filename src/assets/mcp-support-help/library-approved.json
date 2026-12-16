@@ -1594,6 +1594,12 @@
       "featureCode": "TABLE_SERVICE",
       "gateKind": "FEATURE"
     },
+    "tpv/mesas/colores-de-mesa-por-tiempo": {
+      "sha256": "1273e1cafefc165d406cb5ef9c2fbd5ba7cc583b98225af11c8db78309ba93e3",
+      "requiredPermissions": [],
+      "featureCode": "TABLE_SERVICE",
+      "gateKind": "FEATURE"
+    },
     "tpv/mesas/descuento-en-la-cuenta-de-la-mesa": {
       "sha256": "d96e9622bdb7eaeddd0c480585d722626933d1e238e207d662e7d062ee945170",
       "requiredPermissions": [
