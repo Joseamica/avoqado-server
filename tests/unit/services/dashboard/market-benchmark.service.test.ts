@@ -37,7 +37,6 @@ const baseProduct = (overrides: Record<string, any> = {}) => ({
   recipe: { totalCost: new Decimal(8.02) },
   venue: {
     type: 'RESTAURANT',
-    name: 'Café de Prueba',
     currency: 'MXN',
     city: 'Ciudad de México',
     address: 'Av. Test 100',
@@ -54,6 +53,7 @@ const placesOk = {
     results: [
       { name: 'Starbucks Polanco', business_status: 'OPERATIONAL', rating: 4.3, user_ratings_total: 250, types: ['cafe'] },
       { name: 'Café Cardinal', business_status: 'OPERATIONAL', rating: 4.6, user_ratings_total: 80, types: ['cafe'] },
+      { name: 'Cafetería Central', business_status: 'OPERATIONAL', rating: 4.1, user_ratings_total: 40, types: ['cafe'] },
       { name: 'Cerrado Bistro', business_status: 'CLOSED_PERMANENTLY', rating: 4.0, user_ratings_total: 10, types: ['restaurant'] },
     ],
   }),
@@ -98,7 +98,7 @@ describe('getMarketBenchmark', () => {
     expect(result.currency).toBe('MXN')
     expect(result.medianEstimate).toBe(65)
     expect(result.confidence).toBe('high')
-    expect(result.comparablesFound).toBe(2) // CLOSED_PERMANENTLY filtered out
+    expect(result.comparablesFound).toBe(3) // CLOSED_PERMANENTLY filtered out
     expect(result.comparableVenues).toContain('Starbucks Polanco')
     expect(result.cached).toBe(false)
   })
@@ -335,30 +335,16 @@ describe('getMarketBenchmark', () => {
       expect(mockRecordTokenUsage).toHaveBeenCalledWith(expect.objectContaining({ promptTokens: 300, completionTokens: 10 }))
     })
 
-    it('el propio negocio no cuenta como comparable, aunque Google lo escriba con otras mayúsculas o sin acento', async () => {
-      const producto = giro('CLOTHING', 'Vestido midi lino', 'Vestidos')
-      producto.venue = { ...producto.venue, name: 'Boutique Magnólia' }
-      prismaMock.product.findFirst.mockResolvedValue(producto)
-      fetchMock.mockResolvedValueOnce({
-        ok: true,
-        json: async () => ({ status: 'OK', results: [{ name: 'BOUTIQUE MAGNOLIA ', business_status: 'OPERATIONAL' }] }),
-      })
-      mockChatCompletionsCreate.mockResolvedValueOnce(elige('clothing_store'))
-
-      const result = await getMarketBenchmark('venue-1', 'prod-001')
-
-      expect(result).toMatchObject({ medianEstimate: null, comparablesFound: 0 })
-    })
-
-    it('sin ningún lugar parecido cerca no propone precio', async () => {
+    it.each([0, 1, 2])('con sólo %d lugares parecidos cerca no propone precio', async cuantos => {
       prismaMock.product.findFirst.mockResolvedValue(giro('BOWLING', 'Línea por hora', 'Boliche'))
-      fetchMock.mockResolvedValueOnce({ ok: true, json: async () => ({ status: 'ZERO_RESULTS', results: [] }) })
+      const results = Array.from({ length: cuantos }, (_, i) => ({ name: `Boliche ${i}`, business_status: 'OPERATIONAL' }))
+      fetchMock.mockResolvedValueOnce({ ok: true, json: async () => ({ status: cuantos ? 'OK' : 'ZERO_RESULTS', results }) })
       mockChatCompletionsCreate.mockResolvedValueOnce(elige('bowling_alley'))
 
       const result = await getMarketBenchmark('venue-1', 'prod-001')
 
       expect(mockChatCompletionsCreate).toHaveBeenCalledTimes(1)
-      expect(result).toMatchObject({ medianEstimate: null, rangeLow: null, rangeHigh: null, confidence: 'low', comparablesFound: 0 })
+      expect(result).toMatchObject({ medianEstimate: null, rangeLow: null, rangeHigh: null, confidence: 'low', comparablesFound: cuantos })
     })
   })
 })

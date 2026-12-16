@@ -124,6 +124,9 @@ const TIPOS_DE_LUGAR = {
 
 type TipoDeLugar = keyof typeof TIPOS_DE_LUGAR
 
+/** Con menos no se propone precio. El propio negocio también sale en el mapa, así que 3 son al menos otros dos. */
+const MIN_COMPARABLES = 3
+
 function buildPlaceTypePrompt(opts: { venueType: VenueType; productName: string; category: string | null }): string {
   return `Un negocio quiere comparar el precio de un producto o servicio con el de otros lugares que venden lo mismo.
 
@@ -137,7 +140,10 @@ ${Object.entries(TIPOS_DE_LUGAR)
   .join('\n')}
 
 ¿En qué tipo de lugar compraría un cliente normalmente este producto?
-- Casi siempre es el mismo giro del negocio. Cambia sólo si el producto es claramente de otro.
+- Lo que se hace o se consume ahí mismo (una clase, un corte, una botella en un antro, palomitas en un cine) se
+  compara con lugares del mismo giro del negocio.
+- Lo que el cliente se lleva a su casa (ropa, cosméticos, accesorios, abarrotes) se compara con la tienda donde
+  normalmente se compra, que puede ser de otro giro.
 - La comida y las bebidas preparadas (café, licuados, shakes, jugos) que vende un gimnasio, un estudio, un salón
   o un spa se comparan con "restaurant".
 - Si ningún tipo de la lista lo vende, o el nombre no dice qué es y el giro tampoco ayuda, responde null.
@@ -154,13 +160,7 @@ interface NearbyVenue {
   types: string[]
 }
 
-async function fetchNearbyVenues(
-  lat: number,
-  lng: number,
-  tipo: TipoDeLugar,
-  ownName: string,
-  radiusMeters = 1000,
-): Promise<NearbyVenue[]> {
+async function fetchNearbyVenues(lat: number, lng: number, tipo: TipoDeLugar, radiusMeters = 1000): Promise<NearbyVenue[]> {
   const apiKey = process.env.GOOGLE_GEOLOCATION_API_KEY
   if (!apiKey) {
     throw new AppError('GOOGLE_GEOLOCATION_API_KEY is not configured', 500)
@@ -182,24 +182,15 @@ async function fetchNearbyVenues(
   }
 
   const results = data.results ?? []
-  return (
-    results
-      .filter(r => r.business_status === 'OPERATIONAL')
-      // El propio negocio también sale en el mapa: no se compara consigo mismo.
-      .filter(
-        r =>
-          String(r.name ?? '')
-            .trim()
-            .localeCompare(ownName.trim(), 'es', { sensitivity: 'base' }) !== 0,
-      )
-      .slice(0, 15) // OpenAI doesn't need 60 names; 15 is enough signal
-      .map(r => ({
-        name: String(r.name ?? ''),
-        rating: typeof r.rating === 'number' ? r.rating : null,
-        userRatingsTotal: typeof r.user_ratings_total === 'number' ? r.user_ratings_total : null,
-        types: Array.isArray(r.types) ? r.types : [],
-      }))
-  )
+  return results
+    .filter(r => r.business_status === 'OPERATIONAL')
+    .slice(0, 15) // OpenAI doesn't need 60 names; 15 is enough signal
+    .map(r => ({
+      name: String(r.name ?? ''),
+      rating: typeof r.rating === 'number' ? r.rating : null,
+      userRatingsTotal: typeof r.user_ratings_total === 'number' ? r.user_ratings_total : null,
+      types: Array.isArray(r.types) ? r.types : [],
+    }))
 }
 
 // ---- Geocoding (fallback when lat/lng are missing) -----------------------
@@ -352,7 +343,6 @@ export async function getMarketBenchmark(
       recipe: { select: { totalCost: true } },
       venue: {
         select: {
-          name: true,
           type: true,
           currency: true,
           city: true,
@@ -400,7 +390,7 @@ export async function getMarketBenchmark(
     rangeLow: null,
     rangeHigh: null,
     confidence: 'low',
-    reasoning: 'No encontramos negocios cercanos que vendan algo parecido para comparar.',
+    reasoning: 'No hay suficientes negocios cercanos que vendan algo parecido para comparar.',
   }
   try {
     const vendeComida = categoryOfVenueType(product.venue.type) === 'FOOD_SERVICE' || product.venue.type === 'HOTEL_RESTAURANT'
@@ -412,8 +402,8 @@ export async function getMarketBenchmark(
           : null
     }
 
-    // 5. Find competitors and ask for the estimate. Sin nadie parecido cerca no hay contra quién comparar: no se inventa.
-    if (tipo) nearby = await fetchNearbyVenues(lat, lng, tipo, product.venue.name)
+    // 5. Find competitors and ask for the estimate. Con muy pocos parecidos cerca no se inventa un precio.
+    if (tipo) nearby = await fetchNearbyVenues(lat, lng, tipo)
     logger.info('[MARKET_BENCHMARK] competitors found', {
       venueId,
       productId,
@@ -421,7 +411,7 @@ export async function getMarketBenchmark(
       count: nearby.length,
     })
 
-    if (tipo && nearby.length > 0) {
+    if (tipo && nearby.length >= MIN_COMPARABLES) {
       estimate = toEstimate(
         await ask(
           buildPrompt({
