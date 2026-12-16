@@ -8,14 +8,17 @@ requiredPermissions:
   - payments:create
 money: true
 sourceRepo: avoqado-android
-sourceRef: 843c15ae06bf68dd0d9c755525a9971e701052b7
-deviceTested: 2026-11-18
+sourceRef: 159d7df2e341d1ba7269d42ab4541283b933c2c7
+deviceTested: 2026-12-15
 keywords:
   - propina
   - dejar propina
   - porcentaje de propina
   - otra cantidad
   - sin propina
+  - no se registró la propina
+  - se borró la propina
+  - forma de pago sin propina
 ---
 
 ## Antes de empezar
@@ -36,5 +39,6 @@ Estos pasos son para el carrito de *Cobrar*. En *Mesas*, abre la cuenta y toca *
 ## Problemas frecuentes
 
 - En *Propina*, *Continuar* se prende hasta que eliges un porcentaje o escribes una cantidad.
+- Si el cliente dejó propina y en *Ya pagó de otra forma* eliges una forma de pago que no la lleva, sale «Esta forma de pago no lleva propina». *Elegir otra forma* la conserva; *Registrar … sin propina* la quita.
 - En pesos, revisa el monto que sale antes de *Continuar*: 20 es $0.20.
 - Si este aparato tiene prendido *El cliente elige propina y calificación* y una pantalla del cliente que se puede tocar, la calificación y la propina las da el cliente en su pantalla: el POS dice «El cliente está calificando» o «El cliente está eligiendo propina». Para seguir sin eso, a los 8 segundos sale *Continuar sin calificación* o *Continuar sin propina*.

@@ -18,6 +18,12 @@ describe('interpretarBusquedaDeClientes', () => {
     ['525543453965', { kind: 'PHONE', digits: '5543453965' }],
     ['+52 55 4345 3965', { kind: 'PHONE', digits: '5543453965' }],
     ['5215543453965', { kind: 'PHONE', digits: '5543453965' }],
+    // hz:95925cb6:D9: los mismos prefijos que `phonesMatch` da por el mismo número; si no, «Ya existe…» manda a una búsqueda vacía.
+    ['00525543453965', { kind: 'PHONE', digits: '5543453965' }],
+    ['+52 1 55 4345 3965', { kind: 'PHONE', digits: '5543453965' }],
+    ['0445543453965', { kind: 'PHONE', digits: '5543453965' }],
+    ['045 55 4345 3965', { kind: 'PHONE', digits: '5543453965' }],
+    ['0012125550123', { kind: 'PHONE', digits: '0012125550123' }],
     ['+52 1 55 4345 3965', { kind: 'PHONE', digits: '5543453965' }],
     ['(55) 4345-3965', { kind: 'PHONE', digits: '5543453965' }],
     ['3965', { kind: 'PHONE', digits: '3965' }],

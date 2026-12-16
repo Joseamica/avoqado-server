@@ -2,6 +2,7 @@
   "archivosInternos": {
     "src/services/pos-sync/": "Puente con SoftRestaurant (legacy): errores de la cola, no los lee nadie del negocio",
     "src/services/delivery-channels/": "Errores internos del mapeo de Rappi, Uber y Deliverect con los campos de SU API; van al log",
+    "src/services/dashboard/chatbot-actions/action-classifier.service.ts": "Instrucciones para el modelo del asistente, no texto de pantalla",
     "src/services/dashboard/chatbot-actions/definitions/": "Instrucciones y ejemplos para el modelo del asistente, no texto de pantalla",
     "src/services/master-catalog/catalogImportStaged": "Invariantes internas de la importación del catálogo",
     "src/services/master-catalog/catalogImportReviewLines.service.ts": "Invariantes internas de la importación del catálogo",

@@ -1350,7 +1350,7 @@ describe('internal manual pages: cited by title, never by link (R1-08)', () => {
 // la repro real (sellos: 4 pasos en el panel, 3 en el POS, y sus dos condiciones) perdía «Estado del Programa en Activo» y «no
 // agregues el cliente … ni lo intentes otra vez». Con la biblioteca real.
 describe('a guide never goes out without its conditions (T-F5)', () => {
-  const library = loadSupportLibrary({ allowDraft: true })
+  const library = loadSupportLibrary()
   const real = (id: string) => library.find(g => g.id === id)!
   const card = real('dashboard/clientes/configurar-tarjeta-de-sellos')
   const stamp = real('android/lealtad/sello-que-no-se-sumo')
@@ -1452,7 +1452,7 @@ describe('a guide never goes out without its conditions (T-F5)', () => {
 
 // T-F6: la lista completa de la pasada exhaustiva de Codex (codex-tf-exhaustiva.md), con la biblioteca real.
 describe('T-F6: what the code writes never drops what the guide attaches (Codex exhaustive)', () => {
-  const library = loadSupportLibrary({ allowDraft: true })
+  const library = loadSupportLibrary()
   const real = (id: string) => library.find(g => g.id === id)!
   const stamp = real('android/lealtad/sello-que-no-se-sumo')
 
@@ -1486,7 +1486,7 @@ describe('T-F6: what the code writes never drops what the guide attaches (Codex 
 // («confírmalo para ajustar el inventario» sin «no repitas el conteo»). Sale su tarjeta: título, avisos de acceso, que es larga
 // y su enlace (una interna, su fuente del manual).
 describe('T-F6: a guide that does not fit whole goes as its card, never as summarised instructions (H3)', () => {
-  const library = loadSupportLibrary({ allowDraft: true })
+  const library = loadSupportLibrary()
   const real = (id: string) => library.find(g => g.id === id)!
   const contar = real('android/inventario/contar-existencia')
   const cardOf = (g: LibraryGuide, access: HelpAccess | null) =>
@@ -1575,7 +1575,7 @@ describe('T-F6: a guide that does not fit whole goes as its card, never as summa
 // the venue line, the resend notice and the old-version notice with the offer. Over the cap, the card as before. Drafted answers
 // keep 1,500, or 2,000 with «Importante».
 describe('T-F10c: the literal guide goes whole up to SUPPORT_LITERAL_CAP', () => {
-  const library = loadSupportLibrary({ allowDraft: true })
+  const library = loadSupportLibrary()
   const unique = library.filter((g, i) => library.findIndex(o => o.id === g.id) === i)
   const real = (id: string) => library.find(g => g.id === id)!
   const source = (g: LibraryGuide) => (g.internal ? supportManualSource(g.title) : g.publicUrl)
@@ -1662,7 +1662,7 @@ describe('T-F10c: the literal guide goes whole up to SUPPORT_LITERAL_CAP', () =>
 const missingAt = (g: LibraryGuide, line: number): MissingLine => ({ guideId: g.id, line })
 
 describe('T-F7 to T-F13: what the judge says is missing, by line number, sends the literal guide instead of the draft', () => {
-  const library = loadSupportLibrary({ allowDraft: true })
+  const library = loadSupportLibrary()
   const real = (id: string) => library.find(g => g.id === id)!
   /** The 7 drafts the judge rejected in the exam b-tf6-r1 (`salida.rechazada` of c04, c05, c21, c23, c29, c63 and c65), as they were. */
   const REJECTED: Record<string, SupportDraft> = {
@@ -2168,7 +2168,7 @@ renglones que sigue aquí. [10] ¿Y otra oración? [11] Sí.`)
 // quote inside a sentence or a table row stays whole (j21), and the judge is told the quotes were already checked letter by letter
 // (the fixed review). These pin what the judge RECEIVES; what it decides is the exam's.
 describe('T-F10: the judge reads ONE copy of each guide: as it is, with the number of each line inserted', () => {
-  const library = loadSupportLibrary({ allowDraft: true })
+  const library = loadSupportLibrary()
   const real = (id: string) => library.find(g => g.id === id)!
   const judgeRequest = async (question: string, draft: SupportDraft, cited: LibraryGuide[]) => {
     const { client, create } = fakeClient({ supported: true, missing: [] })
@@ -2465,7 +2465,7 @@ describe('T-F10: the judge reads ONE copy of each guide: as it is, with the numb
   })
 
   it('every guide of the library: its one copy without the numbers is the guide byte for byte, and every line has its number in order', () => {
-    const all = loadSupportLibrary({ allowDraft: true })
+    const all = loadSupportLibrary()
     expect(all.length).toBeGreaterThanOrEqual(138)
     for (const g of all) {
       expect([g.id, /\[\d+\] /.test(g.body)]).toEqual([g.id, false])
@@ -2481,7 +2481,7 @@ describe('T-F10: the judge reads ONE copy of each guide: as it is, with the numb
 // for the warning of line 13. T-F13 (PARADA): nothing is appended, so there is nothing to sort: any real line of the cited guide sends
 // the whole guide, where line 9 comes with its own warnings and line 13 next to 14.
 describe('T-F13: Codex repros on the reservations guide: any real line the judge gives sends the whole guide', () => {
-  const library = loadSupportLibrary({ allowDraft: true })
+  const library = loadSupportLibrary()
   const reservations = library.find(g => g.id === 'dashboard/reservaciones/confirmar-o-cancelar-reservacion')!
   const id = reservations.id
   const at = (n: number) => numberedGuide(reservations.body).lines[n - 1]
@@ -2554,7 +2554,7 @@ describe('T-F13: Codex repros on the reservations guide: any real line the judge
 // (scrubSupportText): en la vuelta siguiente entender y la redacción veían la pregunta, pero no que se le mandó una guía. Ahora esa
 // respuesta entra al historial como los títulos de sus guías, nunca como su texto. Lo que cabe en el historial no cambia.
 describe('T-F11: a literal answer too long for the history reaches the next turn as the titles of its guides, never its text', () => {
-  const library = loadSupportLibrary({ allowDraft: true })
+  const library = loadSupportLibrary()
   const real = (id: string) => library.find(g => g.id === id)!
   // 2,868 whole: over the 2,000 a history turn may have.
   const liga = real('dashboard/ventas/crear-liga-pago')
@@ -2618,7 +2618,7 @@ describe('T-F11: a literal answer too long for the history reaches the next turn
 // as drafted, the person gets the WHOLE guide verbatim, or its card if it does not fit. Codex's two repros of codex-tf12, and the
 // promise that no path ever outputs a partial guide section.
 describe('T-F13: no appended line and no partial section: the draft, the whole guide or its card', () => {
-  const library = loadSupportLibrary({ allowDraft: true })
+  const library = loadSupportLibrary()
   const unique = library.filter((g, i) => library.findIndex(o => o.id === g.id) === i)
   const real = (id: string) => library.find(g => g.id === id)!
   const source = (g: LibraryGuide) => (g.internal ? supportManualSource(g.title) : g.publicUrl)
