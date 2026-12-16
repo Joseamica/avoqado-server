@@ -7,7 +7,7 @@ task: agregar-y-probar-impresora
 requiredPermissions: []
 versionMin: 2.24.0
 sourceRepo: avoqado-android
-sourceRef: 0f81182e282289259ae2d3492db0ad54f7688a74
+sourceRef: 9a562f05ed6a24165a9d71630b595ed0142f72d9
 keywords:
   - agregar impresora
   - conectar impresora
