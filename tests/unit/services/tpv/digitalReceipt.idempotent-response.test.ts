@@ -84,6 +84,9 @@ describe('ensureDigitalReceiptResponse — respuesta idempotente sin recibo', ()
       })?.discounts,
     ).toEqual([{ name: 'Martes 2x1', amount: 15 }])
     expect(con({ discount: 35 })).not.toHaveProperty('discounts')
+    // El cargo por servicio viaja aparte; sin cargo, sin llave.
+    expect(con({ serviceCharge: 15 })).toHaveProperty('serviceCharge', 15)
+    expect(con({})).not.toHaveProperty('serviceCharge')
     expect(mapDigitalReceiptResponse({ accessKey: 'k' })).not.toHaveProperty('discounts')
   })
 

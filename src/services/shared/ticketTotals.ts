@@ -310,12 +310,16 @@ export async function nombrarDescuentos(
 }
 
 /**
- * hz:eee2741e:D3: los nombres del descuento que congeló el recibo, para el papel que imprime la TERMINAL al cobrar. Sin la cortesía en $0
- * ([totalesSinLaCortesia]): la terminal pinta esos renglones en $0. La llave sólo existe si hay nombres; sin ella dice «Descuento».
+ * hz:eee2741e:D3: lo que congeló el recibo y la TERMINAL no sabe al imprimir un cobro que pagó la cuenta completa: los nombres del
+ * descuento y el cargo por servicio (sin él su papel no cuadra y se calla el descuento). Sin la cortesía en $0 ([totalesSinLaCortesia]):
+ * la terminal pinta esos renglones en $0. Cada llave sólo existe si hay algo que decir; una terminal vieja las ignora.
  */
-export function nombresParaLaTerminal(snapshot: unknown): { discounts?: DescuentoConNombre[] } {
-  const discounts = totalesSinLaCortesia(ticketTotalsDelSnapshot(snapshot)).totales?.discounts
-  return discounts?.length ? { discounts } : {}
+export function desgloseParaLaTerminal(snapshot: unknown): { discounts?: DescuentoConNombre[]; serviceCharge?: number } {
+  const t = totalesSinLaCortesia(ticketTotalsDelSnapshot(snapshot)).totales
+  return {
+    ...(t?.discounts?.length ? { discounts: t.discounts } : {}),
+    ...(t?.kind === 'COBRO' && t.serviceCharge > 0 ? { serviceCharge: t.serviceCharge } : {}),
+  }
 }
 
 /** Sólo el total de un cobro (o devolución), sin desglose: la salida segura cuando no se sabe más. */
