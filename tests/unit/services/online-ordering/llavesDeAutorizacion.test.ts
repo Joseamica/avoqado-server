@@ -20,7 +20,9 @@ describe('llaves del PIN de los pedidos en línea', () => {
   it('«Ya llegó» sin cuerpo', () => expect(llaveDeYaLlego(GUARDADO)).toBe(`pedido-guardado:ya-llego:${GUARDADO}:t-:q-`))
 
   it('«Ya llegó» con el total en centavos y los beneficios ordenados y sin repetir', () => {
-    expect(llaveDeYaLlego(GUARDADO, '125.5', ['PUNTOS', 'CUPON', 'PUNTOS'])).toBe(`pedido-guardado:ya-llego:${GUARDADO}:t12550:qCUPON+PUNTOS`)
+    expect(llaveDeYaLlego(GUARDADO, '125.5', ['PUNTOS', 'CUPON', 'PUNTOS'])).toBe(
+      `pedido-guardado:ya-llego:${GUARDADO}:t12550:qCUPON+PUNTOS`,
+    )
     expect(llaveDeYaLlego(GUARDADO, '0', [])).toBe(`pedido-guardado:ya-llego:${GUARDADO}:t0:q-`)
     expect(llaveDeYaLlego(GUARDADO, '180.00')).toBe(`pedido-guardado:ya-llego:${GUARDADO}:t18000:q-`)
   })

@@ -225,7 +225,11 @@ describe('API del restaurante: permiso, candado de plan y esquema por ruta', () 
   it('pedir sin caja prendida: cancelar un guardado pide orders:cancel-unpaid en el POS, la TPV y el panel, con su esquema y sin plan', async () => {
     const esperado = { perms: ['orders:cancel-unpaid'], plans: [], schemas: ['cancelarGuardadoSchema'] }
     expect((await request(app).post(`${M}/guardados/g1/cancel`)).body).toEqual({ ...esperado, puerta: 'CAJA' })
-    expect((await request(app).post(`${T}/guardados/g1/cancel`)).body).toEqual({ ...esperado, schemas: ['cancelarGuardadoConPinSchema'], puerta: 'CAJA' })
+    expect((await request(app).post(`${T}/guardados/g1/cancel`)).body).toEqual({
+      ...esperado,
+      schemas: ['cancelarGuardadoConPinSchema'],
+      puerta: 'CAJA',
+    })
     expect((await request(app).post(`${P}/guardados/g1/cancel`)).body).toEqual({ ...esperado, puerta: 'PANEL' })
   })
 

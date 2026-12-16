@@ -38,6 +38,7 @@ import {
 } from '@/services/online-ordering/transitions.service'
 import { claimOnlineOrderPrint, confirmOnlineOrderPrinted } from '@/services/online-ordering/printClaim.service'
 import { yaLlego as convertirGuardado } from '@/services/online-ordering/alLlegar/yaLlego.service'
+import { autorizacionDelRequest } from '@/middlewares/conAutorizacionAtada.middleware'
 import { cancelarGuardado as cancelarElGuardado, type PuertaDeCancelar } from '@/services/online-ordering/alLlegar/cancelar.service'
 import { anotarSenalDeCaja, terminalDeLaCaja, type TipoDeSenal } from '@/services/online-ordering/alLlegar/cajaSignal.service'
 import { llegadaDeLaPeticion } from '@/services/shared/horaRealDelAparato'
@@ -323,7 +324,11 @@ export const reject = async (req: Request, res: Response, next: NextFunction) =>
 export const ready = async (req: Request, res: Response, next: NextFunction) => {
   try {
     const { venueId, orderId } = req.params
-    return reply(res, await markOnlineOrderReady({ venueId, orderId, staffId: staffOf(req) }), 'listo')
+    return reply(
+      res,
+      await markOnlineOrderReady({ venueId, orderId, staffId: staffOf(req), autorizacion: autorizacionDelRequest(req) }),
+      'listo',
+    )
   } catch (e) {
     return next(e)
   }
@@ -332,7 +337,10 @@ export const ready = async (req: Request, res: Response, next: NextFunction) => 
 export const delivered = async (req: Request, res: Response, next: NextFunction) => {
   try {
     const { venueId, orderId } = req.params
-    return reply(res, await markOnlineOrderDelivered({ venueId, orderId, staffId: staffOf(req) }))
+    return reply(
+      res,
+      await markOnlineOrderDelivered({ venueId, orderId, staffId: staffOf(req), autorizacion: autorizacionDelRequest(req) }),
+    )
   } catch (e) {
     return next(e)
   }
@@ -341,7 +349,10 @@ export const delivered = async (req: Request, res: Response, next: NextFunction)
 export const cancel = async (req: Request, res: Response, next: NextFunction) => {
   try {
     const { venueId, orderId } = req.params
-    return reply(res, await cancelOnlineOrderByStaff({ venueId, orderId, staffId: staffOf(req) }))
+    return reply(
+      res,
+      await cancelOnlineOrderByStaff({ venueId, orderId, staffId: staffOf(req), autorizacion: autorizacionDelRequest(req) }),
+    )
   } catch (e) {
     return next(e)
   }
@@ -369,7 +380,14 @@ export const yaLlego = async (req: Request, res: Response, next: NextFunction) =
     const { totalAceptado, quitarBeneficios } = (req.body ?? {}) as { totalAceptado?: string; quitarBeneficios?: BeneficioElegido[] }
     return res.json({
       success: true,
-      data: await convertirGuardado({ venueId, guardadoId, staffId: staffOf(req), totalAceptado, quitarBeneficios }),
+      data: await convertirGuardado({
+        venueId,
+        guardadoId,
+        staffId: staffOf(req),
+        totalAceptado,
+        quitarBeneficios,
+        autorizacion: autorizacionDelRequest(req),
+      }),
     })
   } catch (e) {
     return next(e)
@@ -383,7 +401,10 @@ export const yaLlego = async (req: Request, res: Response, next: NextFunction) =
 const cancelarGuardadoPor = (por: PuertaDeCancelar) => async (req: Request, res: Response, next: NextFunction) => {
   try {
     const { venueId, guardadoId } = req.params
-    return res.json({ success: true, data: await cancelarElGuardado({ venueId, guardadoId, por, staffId: staffOf(req) }) })
+    return res.json({
+      success: true,
+      data: await cancelarElGuardado({ venueId, guardadoId, por, staffId: staffOf(req), autorizacion: autorizacionDelRequest(req) }),
+    })
   } catch (e) {
     return next(e)
   }

@@ -518,7 +518,10 @@ export class AutorizacionNoSirveError extends ForbiddenError {
   }
 }
 
-type DbDelPin = Pick<Prisma.TransactionClient, 'permissionOverride' | 'staffVenue' | 'venueSettings' | 'venueRolePermission' | '$executeRaw'>
+type DbDelPin = Pick<
+  Prisma.TransactionClient,
+  'permissionOverride' | 'staffVenue' | 'venueSettings' | 'venueRolePermission' | '$executeRaw'
+>
 
 /**
  * ¿El gerente (membresía activa de una persona activa) tiene HOY todos `permisos`? UNA lectura de su puesto con la conexión que
@@ -535,21 +538,33 @@ export async function gerentePuedeTodosEnTx(db: DbDelPin, venueId: string, staff
     const lista = (gerente.permissionSet as { permissions: unknown }).permissions as string[]
     return permisos.every(p => evaluatePermissionList(lista, p))
   }
-  const fila = await db.venueRolePermission.findUnique({ where: { venueId_role: { venueId, role: gerente.role } }, select: SELECT_FILA_DE_ROL })
+  const fila = await db.venueRolePermission.findUnique({
+    where: { venueId_role: { venueId, role: gerente.role } },
+    select: SELECT_FILA_DE_ROL,
+  })
   return permisos.every(p => filaConcedeSinQueQuitarConceda(gerente.role, fila, p))
 }
 
 const filaDelPin = (db: DbDelPin, venueId: string, token: string) =>
   db.permissionOverride.findFirst({
     where: { token, venueId },
-    select: { operationKey: true, permission: true, requestedById: true, authorizedById: true, expiresAt: true, consumedAt: true, consumedRoute: true },
+    select: {
+      operationKey: true,
+      permission: true,
+      requestedById: true,
+      authorizedById: true,
+      expiresAt: true,
+      consumedAt: true,
+      consumedRoute: true,
+    },
   })
 
 const esDeEsta = (f: { operationKey: string | null; requestedById: string | null; permission: string }, a: AutorizacionAtada) =>
   f.operationKey === a.llave && f.requestedById === a.pidio && a.permisos.includes(f.permission)
 
 const interruptorPrendido = async (db: DbDelPin, venueId: string) =>
-  (await db.venueSettings.findUnique({ where: { venueId }, select: { managerPinOverrideEnabled: true } }))?.managerPinOverrideEnabled === true
+  (await db.venueSettings.findUnique({ where: { venueId }, select: { managerPinOverrideEnabled: true } }))?.managerPinOverrideEnabled ===
+  true
 
 /**
  * 🔴 Gasta el PIN DENTRO de la transacción que cambia el pedido y devuelve quién autorizó. Lanza `AutorizacionNoSirveError` si no es de

@@ -51,7 +51,12 @@ router.post('/:orderId/accept', validateRequest(acceptSchema), checkPermission('
 // 4d-2: «Listo», «Entregado» y «Cancelar folio», con el permiso o con el PIN de un gerente atado a ESE folio y ESA acción.
 const folio = (accion: 'listo' | 'entregado' | 'cancelar') => (req: Request) => llaveDeFolio(accion, req.params.orderId)
 router.post('/:orderId/ready', validateRequest(accionConPinSchema), conAutorizacionAtada(['orders:update'], folio('listo')), ctrl.ready)
-router.post('/:orderId/delivered', validateRequest(accionConPinSchema), conAutorizacionAtada(['orders:update'], folio('entregado')), ctrl.delivered)
+router.post(
+  '/:orderId/delivered',
+  validateRequest(accionConPinSchema),
+  conAutorizacionAtada(['orders:update'], folio('entregado')),
+  ctrl.delivered,
+)
 router.post(
   '/:orderId/cancel',
   validateRequest(accionConPinSchema),

@@ -1604,8 +1604,9 @@ const ORDER_LOCK_TRANSACTIONS: Record<string, number> = {
   // S11: crear el folio (y el pedido de tarjeta) canjea en la misma transacción: el premio bloquea la cuenta NUEVA
   // (bloquearCuentaParaEditar) y el $0 de «Nadie» pasa a «Por entregar» (casTransitionInTx), con el presupuesto único.
   'src/services/online-ordering/order.service.ts#createOnlineOrder': 1,
-  // F12 4b: «Ya llegó» crea el folio del pedido guardado con ese MISMO cuerpo (crearCuentaEnTx), en su propia transacción.
-  'src/services/online-ordering/alLlegar/yaLlego.service.ts#yaLlego': 1,
+  // F12 4b: «Ya llegó» crea el folio del pedido guardado con ese MISMO cuerpo (crearCuentaEnTx), en su propia transacción. Permisos 4d-2:
+  // el cuerpo se llama `convertir`; `yaLlego` sólo le agrega, afuera, el reconocimiento del reenvío del mismo PIN (sin transacción).
+  'src/services/online-ordering/alLlegar/yaLlego.service.ts#convertir': 1,
   // F12 4c1: la prueba de CAMBIO_DE_TOTAL corre ese mismo cuerpo en su propia transacción (a lo más 4 vueltas) y la deshace siempre.
   'src/services/online-ordering/alLlegar/yaLlego.service.ts#cambioDeTotal': 1,
   'src/services/online-ordering/card/confirm.service.ts#confirmCardAuthorization': 1,

@@ -38,9 +38,17 @@ function base(o: { fila?: any; switchOn?: boolean; gerente?: any; rolPermite?: s
     venueSettings: { findUnique: jest.fn().mockResolvedValue({ managerPinOverrideEnabled: o.switchOn ?? true }) },
     staffVenue: {
       findMany: jest.fn().mockResolvedValue(o.gerente === null ? [] : [{ id: 'sv-gerente' }]),
-      findFirst: jest.fn().mockResolvedValue(
-        o.gerente === null ? null : (o.gerente ?? { role: StaffRole.MANAGER, permissionSetId: 'ps-1', permissionSet: { permissions: o.rolPermite ?? ['orders:update', 'payments:create'] } }),
-      ),
+      findFirst: jest
+        .fn()
+        .mockResolvedValue(
+          o.gerente === null
+            ? null
+            : (o.gerente ?? {
+                role: StaffRole.MANAGER,
+                permissionSetId: 'ps-1',
+                permissionSet: { permissions: o.rolPermite ?? ['orders:update', 'payments:create'] },
+              }),
+        ),
     },
     venueRolePermission: { findUnique: jest.fn().mockResolvedValue(null) },
     $executeRaw: jest.fn().mockResolvedValue(1),
@@ -77,7 +85,12 @@ describe('exigirPinDeOperacionEnTx', () => {
 
   it('si el gerente ya no está activo o le falta uno de los permisos de la ruta: lanza con su texto', async () => {
     for (const o of [{ gerente: null }, { rolPermite: ['payments:create'] }]) {
-      const e = await exigirPinDeOperacionEnTx(base(o as any), VENUE, { ...a, permisos: ['payments:create', 'orders:update'] }, AHORA).catch(x => x)
+      const e = await exigirPinDeOperacionEnTx(
+        base(o as any),
+        VENUE,
+        { ...a, permisos: ['payments:create', 'orders:update'] },
+        AHORA,
+      ).catch(x => x)
       expect(e).toBeInstanceOf(AutorizacionNoSirveError)
       expect(e.message).toBe('El gerente que autorizó ya no puede autorizar esto. Pide el PIN a otro.')
     }
@@ -119,7 +132,14 @@ describe('pinGastadoEnSuLlave', () => {
     await expect(pinGastadoEnSuLlave(db, VENUE, a)).resolves.toBe(true)
     expect(db.permissionOverride.findFirst).toHaveBeenLastCalledWith(
       expect.objectContaining({
-        where: { token: 'tok-1', venueId: VENUE, operationKey: LLAVE, requestedById: 'sv-cajera', consumedRoute: LLAVE, consumedAt: { not: null } },
+        where: {
+          token: 'tok-1',
+          venueId: VENUE,
+          operationKey: LLAVE,
+          requestedById: 'sv-cajera',
+          consumedRoute: LLAVE,
+          consumedAt: { not: null },
+        },
       }),
     )
     db.permissionOverride.findFirst.mockResolvedValueOnce(null)

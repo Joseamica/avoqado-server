@@ -25,6 +25,7 @@ import { ORDER_LOCK_WAIT_BUDGET } from '@/services/shared/paymentShiftClaim'
 import { phonesMatch } from '@/utils/phone'
 import prisma from '@/utils/prismaClient'
 import { withDeadlockRetry, type TxConReintento } from '@/utils/serializableRetry'
+import { exigirPinDeOperacionEnTx, pinGastadoEnSuLlave, type AutorizacionAtada } from '@/services/mobile/permission-override.mobile.service'
 import { BENEFIT_UNAVAILABLE, type BeneficioElegido, type EleccionDeBeneficios } from '../beneficios.service'
 import { FOLIO_TIMEOUT_MINUTES, PREFIJO_CUENTA_DE_GUARDADO } from '../constants'
 import { despertarPasesTrasCommit } from '../cortesiaDeFolio'
@@ -48,6 +49,27 @@ export interface YaLlegoResultado {
   quitar?: BeneficioElegido[]
   motivo?: 'FICHA_INACTIVA' | 'PLAN' | 'NEGOCIO_INACTIVO' | 'TOTAL_EN_CERO'
   productos?: string[]
+  /** Permisos 4d-2: el reenvío del MISMO PIN tras una respuesta perdida; lo de esta respuesta ya lo había hecho ese PIN. */
+  aplicadoAqui?: true
+}
+
+type ConPin = { venueId: string; autorizacion?: AutorizacionAtada }
+
+/**
+ * Permisos 4d-2 (hz:a3cf9914:D28): con el PIN de un gerente (`requerido`), se gasta en la transacción que escribe y devuelve lo que
+ * se agrega a la bitácora. Sin PIN, nada.
+ */
+async function gastarPin(tx: TxConReintento, p: ConPin): Promise<{ autorizadoPor?: string }> {
+  return p.autorizacion?.requerido ? { autorizadoPor: await exigirPinDeOperacionEnTx(tx, p.venueId, p.autorizacion) } : {}
+}
+
+/**
+ * El MISMO PIN ya convirtió este guardado (respuesta perdida): el OK de la primera vez, con el estado de hoy del folio. Un cierre sin
+ * convertir no necesita esto: repetirlo ya contesta el mismo desenlace escrito.
+ */
+async function siYaLoAplicoEstePin(p: ConPin, r: YaLlegoResultado): Promise<YaLlegoResultado> {
+  if (r.outcome !== 'YA_LLEGO' || !p.autorizacion || !(await pinGastadoEnSuLlave(prisma, p.venueId, p.autorizacion))) return r
+  return { ...r, outcome: 'OK', pagado: r.estadoFolio === 'POR_ENTREGAR' || r.estadoFolio === 'ENTREGADO', aplicadoAqui: true }
 }
 
 /**
@@ -63,14 +85,21 @@ class MasCaroQueLoAceptado extends Error {}
 /** La ficha de la clienta ya no sirve (no existe, está dada de baja o ya no es de este teléfono). Revierte el intento entero. */
 class FichaInactiva extends Error {}
 
-export async function yaLlego(p: {
+type YaLlegoParams = {
   venueId: string
   guardadoId: string
   staffId: string | null
   totalAceptado?: string
   quitarBeneficios?: BeneficioElegido[]
   now?: Date
-}): Promise<YaLlegoResultado> {
+  autorizacion?: AutorizacionAtada
+}
+
+export async function yaLlego(p: YaLlegoParams): Promise<YaLlegoResultado> {
+  return siYaLoAplicoEstePin(p, await convertir(p))
+}
+
+async function convertir(p: YaLlegoParams): Promise<YaLlegoResultado> {
   const { venueId, guardadoId } = p
   // LLEGO y los cerrados (CANCELADO con su desenlace, CANCELADO_POR_CLIENTA) son terminales: se contestan sin candados y ANTES de
   // revisar negocio y plan, para que un 503 del plan no tape un cierre ya escrito (Codex servidor-carrera r2). El vencido se decide
@@ -141,6 +170,7 @@ export async function yaLlego(p: {
           )
           // La ficha, después del canje (donde se toca el saldo), nunca al principio: el orden del escritor de hoy (Codex r13 R13-01).
           if (conFicha && g.customerId && !(await fichaSirve(tx, g))) throw new FichaInactiva()
+          const pin = await gastarPin(tx, p)
           await tx.onlineOrderGuardado.update({
             where: { id: g.id },
             data: { status: 'LLEGO', llegoAt: ahora, orderId: created.orderId },
@@ -152,7 +182,7 @@ export async function yaLlego(p: {
               entityId: g.id,
               staffId: p.staffId,
               venueId,
-              data: { folio: g.folio, orderId: created.orderId, total: created.total.toFixed(2) },
+              data: { folio: g.folio, orderId: created.orderId, total: created.total.toFixed(2), ...pin },
             },
           })
           const pagado = created.cerrado?.cerrado === true
@@ -334,7 +364,7 @@ const beneficioQueFalto = (error: unknown): BeneficioElegido | null =>
  * misma transacción. Nada aquí lee con el `prisma` global: los nombres de los productos ya vienen leídos.
  */
 async function cerrarSinConvertir(
-  p: { venueId: string; guardadoId: string; staffId: string | null; now?: Date },
+  p: { venueId: string; guardadoId: string; staffId: string | null; now?: Date; autorizacion?: AutorizacionAtada },
   desenlace: DesenlaceDeCierre,
 ): Promise<YaLlegoResultado> {
   const escrito = desenlaceLimpio(desenlace)
@@ -345,6 +375,7 @@ async function cerrarSinConvertir(
       const ahora = p.now ?? new Date()
       const sinVida = await desenlaceSinVida(tx, g, ahora)
       if (sinVida) return sinVida
+      const pin = await gastarPin(tx, p)
       await tx.onlineOrderGuardado.update({
         where: { id: g.id },
         data: { status: 'CANCELADO', cerradoAt: ahora, desenlaceDeCierre: escrito },
@@ -356,7 +387,7 @@ async function cerrarSinConvertir(
           entityId: g.id,
           staffId: p.staffId,
           venueId: p.venueId,
-          data: { folio: g.folio, ...escrito },
+          data: { folio: g.folio, ...escrito, ...pin },
         },
       })
       return { ...escrito, folio: g.folio }

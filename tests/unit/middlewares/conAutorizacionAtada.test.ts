@@ -26,7 +26,11 @@ import { permisosEnElVenue } from '@/middlewares/permissionFlag.middleware'
 import { autorizacionValeParaLeer, AutorizacionNoSirveError } from '@/services/mobile/permission-override.mobile.service'
 
 const TOKEN = '6f1c2a8e-1234-4abc-9def-0123456789ab'
-const req = (body: any = {}): any => ({ params: { venueId: 'v1', orderId: 'cmn3a6xr8000kn227eg8zeh50' }, body, authContext: { userId: 'staff-1' } })
+const req = (body: any = {}): any => ({
+  params: { venueId: 'v1', orderId: 'cmn3a6xr8000kn227eg8zeh50' },
+  body,
+  authContext: { userId: 'staff-1' },
+})
 const res = (): any => {
   const r: any = {}
   r.status = jest.fn().mockReturnValue(r)
