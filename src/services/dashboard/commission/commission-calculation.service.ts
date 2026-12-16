@@ -57,8 +57,9 @@ import {
   applyCommissionBounds,
   calculateBaseAmount,
   alreadyCommissionedItemBase,
-  calculateCategoryFilteredAmount,
-  calculateLeftoverAmount,
+  deCategorias,
+  loadOrderCommissionLines,
+  sobranteDe,
   validateStaffForCommission,
   commissionExistsForPayment,
   decimalToNumber,
@@ -76,6 +77,7 @@ import { COMMISSION_BASE, resolveCommissionBase } from './commission-base'
 import { redondearRepartido, repartir } from './repartoPorCobro'
 import { aplicaALaPersona } from './personasElegidas'
 import { categoriasPropias } from './duenoDeCategorias'
+import { comisionarPorRenglon, type Fraccion, fraccionesPorArticulos } from './comisionPorRenglon'
 import { asegurarIdsDelNegocio } from './idsDelNegocio'
 import { subMonths, startOfMonth, endOfMonth } from 'date-fns'
 import { toZonedTime, fromZonedTime } from 'date-fns-tz'
@@ -320,38 +322,42 @@ export async function createCommissionForPayment(
 
   const results: CommissionCalculationResult[] = []
 
+  const generalConfig = catchAll[0]
+
+  // 🔴 MONEY: la base por categorías y la del sobrante vienen de los ITEMS DE LA ORDEN pero esto corre POR COBRO. Cada cobro se lleva su parte
+  // proporcional (antes el PRIMERO se llevaba toda: devolverlo dejaba la comisión en $0 aunque seguía cobrada la otra mitad) y nunca más de
+  // lo que queda por comisionar (Mindform, $34.20 sobre una venta de $380; 268c5fc6). Y queda guardado renglón por renglón
+  // (`comisionPorRenglon.ts`): lo leen el siguiente cobro de la cuenta y la devolución de éste.
+  const porEsquema =
+    categoryScoped.length > 0 && payment.orderId
+      ? await comisionarPorRenglon(
+          db,
+          { id: payment.id, venueId: payment.venueId, orderId: payment.orderId },
+          enLaOrden,
+          await loadOrderCommissionLines(payment.orderId, db),
+          [
+            ...categoryScoped.map(config => ({ config, suyos: deCategorias(propias.get(config.id) ?? []) })),
+            ...(generalConfig ? [{ config: generalConfig, suyos: sobranteDe(claimed) }] : []),
+          ],
+          generalConfig ? null : sobranteDe(claimed),
+        )
+      : new Map<string, number>()
+  const deRenglones = (config: CommissionConfigWithRelations) => {
+    const tip = config.includeTips ? decimalToNumber(payment.tipAmount) : 0
+    return { baseAmount: (porEsquema.get(config.id) ?? 0) + tip, tipAmount: tip, discountAmount: 0, taxAmount: 0 }
+  }
+
   // 1) Category-scoped configs — each bills ONLY the categories it owns (`duenoDeCategorias.ts`).
   for (const config of categoryScoped) {
-    const suyas = propias.get(config.id) ?? []
-    if (!payment.orderId || suyas.length === 0) continue
-    const orderBase = await calculateCategoryFilteredAmount(
-      payment.orderId,
-      suyas,
-      {
-        includeTax: config.includeTax,
-        includeDiscount: config.includeDiscount,
-      },
-      db,
-    )
-    // 🔴 MONEY: la base viene de los ITEMS DE LA ORDEN pero esto corre POR COBRO. Cada cobro se lleva su parte proporcional
-    // (antes el PRIMERO se llevaba toda: devolverlo dejaba la comisión en $0 aunque seguía cobrada la otra mitad) y nunca más
-    // de lo que queda por comisionar (Mindform, $34.20 sobre una venta de $380; 268c5fc6).
-    let base = baseDelCobro(
-      enLaOrden,
-      orderBase,
-      await alreadyCommissionedItemBase(payment.orderId, config.id, db, true),
-      await otrosCobros(db, payment, config.id),
-    )
-    const tip = config.includeTips ? decimalToNumber(payment.tipAmount) : 0
-    if (config.includeTips) base += tip
-    if (base <= 0) continue
-    const r = await createCalcForConfig(payment, config, { baseAmount: base, tipAmount: tip, discountAmount: 0, taxAmount: 0 }, options)
+    if (!payment.orderId || !propias.get(config.id)?.length) continue
+    const amounts = deRenglones(config)
+    if (amounts.baseAmount <= 0) continue
+    const r = await createCalcForConfig(payment, config, amounts, options)
     if (r) results.push(r)
   }
 
   // 2) Catch-all config (highest priority) — bills the leftover. If there are
   //    no category-scoped configs, claimed is empty → whole payment (today's behavior).
-  const generalConfig = catchAll[0]
   if (generalConfig) {
     let amounts: { baseAmount: number; tipAmount: number; discountAmount: number; taxAmount: number } | null = null
     const esLista = resolveCommissionBase(generalConfig) === COMMISSION_BASE.PRECIO_DE_LISTA
@@ -392,25 +398,7 @@ export async function createCommissionForPayment(
       // La fila guarda la propina que ENTRÓ a la base (el reverso de un reembolso lo lee así).
       amounts = { ...r, tipAmount: generalConfig.includeTips ? r.tipAmount : 0 }
     } else if (payment.orderId) {
-      const orderLeftover = await calculateLeftoverAmount(
-        payment.orderId,
-        claimed,
-        {
-          includeTax: generalConfig.includeTax,
-          includeDiscount: generalConfig.includeDiscount,
-        },
-        db,
-      )
-      // 🔴 MONEY: mismo reparto que la rama por categorías — el sobrante también es base DE ORDEN evaluada POR COBRO.
-      let base = baseDelCobro(
-        enLaOrden,
-        orderLeftover,
-        await alreadyCommissionedItemBase(payment.orderId, generalConfig.id, db, true),
-        await otrosCobros(db, payment, generalConfig.id),
-      )
-      const tip = generalConfig.includeTips ? decimalToNumber(payment.tipAmount) : 0
-      if (generalConfig.includeTips) base += tip
-      amounts = { baseAmount: base, tipAmount: tip, discountAmount: 0, taxAmount: 0 }
+      amounts = deRenglones(generalConfig)
     }
     if (amounts && amounts.baseAmount > 0) {
       const r = await createCalcForConfig(payment, generalConfig, amounts, options)
@@ -432,8 +420,6 @@ const Exacto = Prisma.Decimal.clone({ precision: 100 })
 const CERO = new Exacto(0)
 /** Un monto como venga —`Decimal` de la base, texto o número del efecto en cola, o nada— en decimal exacto. */
 const dec = (v: unknown) => new Exacto(v == null ? 0 : String(v))
-/** Una fracción sin dividir: la división es la ÚLTIMA operación, en `tramo`. `den` siempre es positivo. */
-type Fraccion = { num: Prisma.Decimal; den: Prisma.Decimal }
 
 const CAMPOS_DEL_REVERSO = ['baseAmount', 'tipAmount', 'discountAmount', 'taxAmount', 'grossCommission', 'netCommission'] as const
 type CampoDelReverso = (typeof CAMPOS_DEL_REVERSO)[number]
@@ -502,7 +488,8 @@ async function revertidoPorLasOtras(
 /**
  * Create negative commission records for a refund.
  *
- * Mirrors ALL original payment's commissions proportionally (one per config and staff).
+ * Mirrors ALL original payment's commissions (one per config and staff): proportional to the refunded part of the payment or, when the
+ * refund names its items, to what each category scheme billed for THOSE items (`comisionPorRenglon.ts`).
  *
  * 🔴 MONEY (fase 3, A3; Codex r1-4 y plan r1-1/2/3): corre bajo el candado de la orden, el mismo que toma TODO el que crea un
  * reverso (la terminal, el dashboard y el worker), así que las devoluciones confirmadas que se ven aquí son exactamente las
@@ -569,6 +556,8 @@ export async function createRefundCommission(
   }
   const saleRatio = fraccion(devuelto._sum.amount, originalPayment.amount)
   const tipRatio = fraccion(devuelto._sum.tipAmount, originalPayment.tipAmount)
+  // hz:4df666f1:D1: si la devolución dice sus artículos, cada esquema por categorías pierde lo de los SUYOS, no la fracción del cobro.
+  const porArticulos = await fraccionesPorArticulos(db, originalPayment, dec(devuelto._sum.amount).abs())
   const results: CommissionCalculationResult[] = []
 
   for (const originalCalc of originalCalcs) {
@@ -593,6 +582,7 @@ export async function createRefundCommission(
     })
     if (enCola) continue
 
+    const ventaRatio = porArticulos?.get(originalCalc.configId) ?? saleRatio
     const base = dec(originalCalc.baseAmount)
     // `tipAmount` de la fila = la propina que ENTRÓ a su base (0 si la config la excluye), así que la
     // propina devuelta sólo pesa en la comisión que la incluyó.
@@ -600,10 +590,10 @@ export async function createRefundCommission(
     // ((base − propina) × venta + propina × propina devuelta) / base, con las dos fracciones sobre un denominador común.
     const refundRatio: Fraccion = base.gt(0)
       ? {
-          num: base.minus(tipInBase).mul(saleRatio.num).mul(tipRatio.den).plus(tipInBase.mul(tipRatio.num).mul(saleRatio.den)),
-          den: base.mul(saleRatio.den).mul(tipRatio.den),
+          num: base.minus(tipInBase).mul(ventaRatio.num).mul(tipRatio.den).plus(tipInBase.mul(tipRatio.num).mul(ventaRatio.den)),
+          den: base.mul(ventaRatio.den).mul(tipRatio.den),
         }
-      : saleRatio
+      : ventaRatio
     if (refundRatio.num.lte(0)) continue
 
     const ya = await revertidoPorLasOtras(db, {
@@ -615,8 +605,14 @@ export async function createRefundCommission(
     })
     // Lo que debe quedar revertido con TODAS las devoluciones, al centavo (½ hacia arriba, como redondea Postgres), menos lo
     // que ya revirtieron las demás. Nunca negativo: un reverso de más que dejó el código anterior no se «regresa» aquí.
+    // Una pieza de tres no cabe exacta en `num`: a 50 decimales, 1.00499… vuelve a ser el 1.005 que se redondea hacia arriba.
     const tramo = (total: Prisma.Decimal, f: Fraccion, yaCampo: Prisma.Decimal) =>
-      new Prisma.Decimal(Exacto.max(CERO, total.mul(f.num).div(f.den).toDecimalPlaces(2, Exacto.ROUND_HALF_UP).minus(yaCampo)).toFixed(2))
+      new Prisma.Decimal(
+        Exacto.max(
+          CERO,
+          total.mul(f.num).div(f.den).toDecimalPlaces(50, Exacto.ROUND_HALF_UP).toDecimalPlaces(2, Exacto.ROUND_HALF_UP).minus(yaCampo),
+        ).toFixed(2),
+      )
     const reverso: CamposDelReverso = {
       baseAmount: tramo(base, refundRatio, ya.baseAmount),
       tipAmount: tramo(tipInBase, tipRatio, ya.tipAmount),
@@ -1410,16 +1406,18 @@ export async function createSplitCommissionForPayment(
   let totalTaxAmount: number
 
   if (config.filterByCategories && config.categoryIds.length > 0 && payment.orderId) {
-    const orderBase = await calculateCategoryFilteredAmount(
-      payment.orderId,
-      config.categoryIds,
-      { includeTax: config.includeTax, includeDiscount: config.includeDiscount },
-      db,
-    )
     // 🔴 MONEY: base DE ORDEN evaluada POR COBRO — su parte, y nunca más de lo que queda por comisionar (las N filas de un
     // cobro dividido suman la base completa, que es lo que `alreadyCommissionedItemBase` ve), contando también lo que sigue en
-    // cola, como la rama de una persona.
-    totalBaseAmount = baseDelCobro(enLaOrden, orderBase, await alreadyCommissionedItemBase(payment.orderId, config.id, db, true), otros)
+    // cola, como la rama de una persona. La liga paga con UN esquema: los renglones de los demás quedan guardados sin esquema.
+    const porEsquema = await comisionarPorRenglon(
+      db,
+      { id: payment.id, venueId: payment.venueId, orderId: payment.orderId },
+      enLaOrden,
+      await loadOrderCommissionLines(payment.orderId, db),
+      [{ config, suyos: deCategorias(config.categoryIds) }],
+      sobranteDe(config.categoryIds),
+    )
+    totalBaseAmount = porEsquema.get(config.id) ?? 0
     totalTipAmount = config.includeTips ? decimalToNumber(payment.tipAmount) : 0
     totalDiscountAmount = 0
     totalTaxAmount = 0
