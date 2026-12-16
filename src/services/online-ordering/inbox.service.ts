@@ -9,7 +9,7 @@ import logger from '@/config/logger'
 import prisma from '@/utils/prismaClient'
 import { announceCancelledElsewhere, cerrarCanceladasReleyendo } from './cancelledOrderSync'
 import { BadRequestError } from '@/errors/AppError'
-import { ACTIVE_CURSOR_PATTERN, INBOX_PAGE_SIZE, MAX_CART_LINES } from './constants'
+import { ACTIVE_CURSOR_PATTERN, INBOX_PAGE_SIZE, MAX_CART_LINES, tienePreparables } from './constants'
 import { syncPaidClosedFolios, syncPaidFolios } from './folios.service'
 import { announceCollectedAutomatically, syncOnlineOrdersOfPaidPickups } from './paidPickupSync'
 import { onlineOrderNeedsPrint } from './printClaim.service'
@@ -85,6 +85,8 @@ export interface InboxOrder {
   needsPrint: boolean
   items: Array<{
     productId: string | null
+    /** hz:433063d4:D18: sólo en el renglón de un paquete del folio; opcional para las apps viejas. */
+    creditPackId?: string
     categoryId: string | null
     name: string
     quantity: number
@@ -162,6 +164,8 @@ export const INBOX_SELECT = {
         select: {
           productName: true,
           productId: true,
+          // hz:433063d4:D18: el renglón de un paquete del folio (no se prepara; el panel lo pinta como paquete).
+          creditPackId: true,
           // La categoría sale del producto vivo (misma consulta, sin N+1); un renglón libre o de producto borrado da null.
           product: { select: { categoryId: true } },
           quantity: true,
@@ -215,9 +219,10 @@ export function toInboxOrder(r: Row, now: Date): InboxOrder {
     refundRequestedAt: r.refundRequestedAt?.toISOString() ?? null,
     refundedAt: r.refundedAt?.toISOString() ?? null,
     refund: devolucionPublica(r.charge?.cardRefunds ?? []) ?? null,
-    needsPrint: onlineOrderNeedsPrint(r, now),
+    needsPrint: onlineOrderNeedsPrint({ ...r, tienePreparables: tienePreparables(r.order.items) }, now),
     items: r.order.items.map(i => ({
       productId: i.productId ?? null,
+      ...(i.creditPackId ? { creditPackId: i.creditPackId } : {}),
       categoryId: i.product?.categoryId ?? null,
       name: i.productName ?? '',
       quantity: i.quantity,

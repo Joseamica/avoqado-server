@@ -522,6 +522,21 @@
     }
   },
   "aperturas": {
+    "src/services/invitation.service.ts#acceptInvitation": {
+      "etiqueta": "acceptInvitation",
+      "cantidad": 1,
+      "nota": "hz:be88a847:D1: aceptar toma la invitación y luego el candado del tope; la conversión o el borrado de la demo pueden cruzarse. repetirNoDuplica: quién, dónde y con qué puesto aceptó (la bitácora de después del commit) sale del retorno."
+    },
+    "src/services/dashboard/googleOAuth.service.ts#loginWithGoogle": {
+      "etiqueta": "loginWithGoogle",
+      "cantidad": 1,
+      "nota": "hz:be88a847:D1: la primera entrada con Google acepta la invitación con los mismos candados que acceptInvitation. El cuerpo sólo toca la base, lee las sucursales en cada intento y devuelve el id y cuántas fueron; la bitácora va después del commit."
+    },
+    "src/services/dashboard/seatReconciliation.service.ts#reactivateSeatCapSuspended": {
+      "etiqueta": "reactivateSeatCapSuspended",
+      "cantidad": 1,
+      "nota": "hz:be88a847:D1: «Volver a activarlas» toma las invitaciones pendientes y el candado del tope. El cuerpo sólo toca la base (su bitácora se escribe en la misma transacción) y todo lo que junta nace dentro del intento."
+    },
     "src/services/organization-dashboard/venueDuplication.service.ts#duplicateVenue": {
       "etiqueta": "venue-duplication",
       "cantidad": 1,
@@ -632,6 +647,26 @@
     },
     "src/jobs/giftCardReconciliation.job.ts#activarCuentaEnDb": {
       "etiqueta": "activarCuentaEnDb",
+      "cantidad": 1
+    },
+    "src/jobs/giftCardReconciliation.job.ts#entregarPaquetesDeFolioEnDb": {
+      "etiqueta": "entregarPaquetesDeFolioEnDb",
+      "cantidad": 1
+    },
+    "src/jobs/giftCardReconciliation.job.ts#recalcularCasoDelPaqueteEnDb": {
+      "etiqueta": "recalcularCasoDelPaqueteEnDb",
+      "cantidad": 1
+    },
+    "src/services/creditPacks/devolucionPorFuera.ts#registrarDevolucionPorFuera": {
+      "etiqueta": "registrarDevolucionPorFuera",
+      "cantidad": 1
+    },
+    "src/services/moneyCases/casosDelVigilante.ts#revisarCasosVencidosDelPaquete": {
+      "etiqueta": "revisarCasosVencidosDelPaquete",
+      "cantidad": 1
+    },
+    "src/services/creditPacks/puertaDelPaquete.ts#decidirEnElFolio": {
+      "etiqueta": "decidirEnElFolio",
       "cantidad": 1
     },
     "src/mcp/tools/customers.ts#registerCustomerTools": {

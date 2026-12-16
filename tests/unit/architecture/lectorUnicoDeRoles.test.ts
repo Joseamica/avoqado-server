@@ -74,7 +74,7 @@ function constantesDeCandadosSinCasilla(texto: string): string[] {
   )
   return [
     ...texto.matchAll(
-      /\b(?:checkPermission|checkAnyPermission|checkAllPermissions|requirePermission|gate)\s*\(\s*([A-Za-z_$][\w$]*)\s*[,)]/g,
+      /\b(?:checkPermission|checkAnyPermission|checkAllPermissions|checkTodosLosPermisos|requirePermission|gate)\s*\(\s*([A-Za-z_$][\w$]*)\s*[,)]/g,
     ),
   ]
     .map(m => [m[1], constantes.get(m[1])] as const)
@@ -144,7 +144,7 @@ describe('lector único de VenueRolePermission', () => {
 
   it('todo permiso que usa el código es conocido (si no, abrir un comodín para quitar una pieza lo perdería)', () => {
     const guardia =
-      /\b(?:checkPermission|checkAnyPermission|checkAllPermissions|requirePermission|hasPermission|filaConcede|permissionListGrants|evaluatePermissionList)\s*\(([^)]*)\)/g
+      /\b(?:checkPermission|checkAnyPermission|checkAllPermissions|checkTodosLosPermisos|requirePermission|hasPermission|filaConcede|permissionListGrants|evaluatePermissionList)\s*\(([^)]*)\)/g
     const forma = /'([a-z][a-zA-Z0-9-]*:[a-z][a-zA-Z0-9_-]*(?::[a-z][a-zA-Z0-9_-]*)?)'/g
     const recursos = new Set([...getAllIndividualPermissions(), ...getAllValidPermissions()].map(p => p.split(':')[0]))
     const desconocidos = new Set<string>()

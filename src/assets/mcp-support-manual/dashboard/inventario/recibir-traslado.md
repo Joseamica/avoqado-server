@@ -11,7 +11,7 @@ requiredPermissions:
 featureCode: INVENTORY_TRACKING
 gateKind: FEATURE
 sourceRepo: avoqado-web-dashboard
-sourceRef: 17c489b4e9103f1b2b0e61dc96b4d18dd658ca07
+sourceRef: ccca8a4bed4d1eea1c545d8ad31be0963beb78ab
 keywords:
   - recibir traslado
   - llegó un traslado
@@ -28,6 +28,9 @@ keywords:
   - se recibió dos veces
   - son otras
   - el traslado cambió mientras capturabas
+  - recibir en cajas
+  - contar en kilos lo que llegó en cajas
+  - llegó una caja incompleta
 ---
 
 ## Antes de empezar
@@ -38,9 +41,15 @@ Arriba, elige la sucursal que recibe. Los traslados son para los negocios que ti
 
 1. En *Inventario* › *Traslados entre sucursales*, abre el traslado que llegó. Con *Requieren mi acción* ves los que te toca atender.
 2. Toca *Recibir*; sale cuando está *En tránsito* o en *Recepción parcial*.
-3. En cada insumo, deja en *Cantidad* lo que de verdad llegó (viene con lo disponible). Si de un insumo no llegó nada, déjalo en 0: no se registra y sigue pendiente. Si quieres, escribe *Notas*.
+3. En cada insumo, deja en *Cantidad* lo que de verdad llegó (viene con lo pendiente). Si no llegó nada, déjalo en 0: no se registra y sigue pendiente. Si quieres, escribe *Notas*.
 4. Toca *Confirmar*.
 5. Si sale «El traslado se actualizó correctamente.», lo capturado ya entró. Queda *Completado*, o en *Recepción parcial* si falta algo.
+
+## Si se surtió en cajas
+
+- La cantidad se captura en cajas (o conos, o como se haya surtido). Si llegó una caja incompleta o prefieres pesar, toca *Contar en* kg y escribe los kilos. Con el mismo enlace regresas a cajas.
+- Puedes recibir unas en cajas y otras en kilos: lo pendiente sale en cajas sólo cuando son cajas completas.
+- *Cerrar diferencia* siempre va en la unidad del insumo (kilos, litros o piezas).
 
 ## Si llegó menos o llegó dañado
 

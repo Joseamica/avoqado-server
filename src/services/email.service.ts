@@ -85,6 +85,9 @@ export type SealedEmailRequest = {
     html: string
     text: string
     tags: NonNullable<EmailOptionsWithSender['tags']>
+    /** Copia y respuesta a quien mandó la orden de compra (hz:99a60f18:D1); el reorden no las lleva. */
+    cc?: string
+    replyTo?: string
   }
   idempotencyKey: string
 }
@@ -155,8 +158,10 @@ export const METODOS_DE_PAGO_DEL_RECIBO: Record<string, string> = {
   OTHER: 'Otro método',
 }
 
-export function metodoDePagoDelRecibo(method: string | undefined): string {
+/** `nombre`: el que congeló el recibo («Tarjeta de regalo»). Sólo manda en `OTHER`; es texto del negocio: escápalo en el HTML. */
+export function metodoDePagoDelRecibo(method: string | undefined, nombre?: string): string {
   if (!method) return 'N/A'
+  if (method === 'OTHER' && nombre?.trim()) return nombre.trim()
   // Un valor nuevo que nadie tradujo sale como «Otro método», nunca como el código en inglés.
   return METODOS_DE_PAGO_DEL_RECIBO[method] ?? 'Otro método'
 }
@@ -191,6 +196,8 @@ interface ReceiptEmailData {
   subtotal?: number
   /** Descuento en pesos (IVA por producto, plan 7, A7-R6). Sólo se pinta si es > 0, en negativo, entre Subtotal y Cargo. */
   discountAmount?: number
+  /** hz:a029cb6b:D28: el nombre de cada descuento (ya suman `discountAmount`: `conNombresDelDescuento`). Ausente ⇒ un solo «Descuento». */
+  discounts?: { name: string; amount: number }[]
   /** IVA agregado (el que la venta cobró aparte). Con IVA incluido va 0 y se pinta la leyenda si `leyendaIva`. */
   taxAmount?: number
   tipAmount?: number
@@ -205,6 +212,8 @@ interface ReceiptEmailData {
   cashRoundingAmount?: number
   // Payment info
   paymentMethod?: string
+  /** Nombre de la forma de pago cuando `paymentMethod` es `OTHER`. */
+  paymentMethodName?: string
   paymentDate?: string
   // People
   processedBy?: string
@@ -812,13 +821,19 @@ class EmailService {
       return new Intl.NumberFormat('es-MX', { style: 'currency', currency }).format(amount)
     }
 
-    const formatPaymentMethod = metodoDePagoDelRecibo
+    const formaDePago = metodoDePagoDelRecibo(data.paymentMethod, data.paymentMethodName)
 
     // Redondeo de efectivo: «Redondeo +$0.08» / «Redondeo −$0.42», sólo cuando hubo. La venta (el total) sigue exacta.
     const redondeo =
       data.cashRoundingAmount && Math.abs(data.cashRoundingAmount) >= 0.005
         ? `${data.cashRoundingAmount > 0 ? '+' : '−'}${formatCurrency(Math.abs(data.cashRoundingAmount))}`
         : null
+
+    // hz:a029cb6b:D28: cada descuento con su nombre, como el ticket; sin nombres, el «Descuento» de siempre.
+    const descuentos =
+      data.discountAmount !== undefined && data.discountAmount > 0
+        ? (data.discounts ?? [{ name: 'Descuento', amount: data.discountAmount }])
+        : []
 
     // Build items HTML
     const itemsHtml =
@@ -898,7 +913,7 @@ class EmailService {
         ${data.orderNumber ? `<tr><td style="padding: 4px 0; font-size: 14px; color: #666;">Orden</td><td style="padding: 4px 0; font-size: 14px; color: #000; text-align: right;">#${escapeHtml(data.orderNumber)}</td></tr>` : ''}
         ${data.paymentDate ? `<tr><td style="padding: 4px 0; font-size: 14px; color: #666;">Fecha</td><td style="padding: 4px 0; font-size: 14px; color: #000; text-align: right;">${data.paymentDate}</td></tr>` : ''}
         ${data.processedBy ? `<tr><td style="padding: 4px 0; font-size: 14px; color: #666;">Atendido por</td><td style="padding: 4px 0; font-size: 14px; color: #000; text-align: right;">${escapeHtml(data.processedBy)}</td></tr>` : ''}
-        <tr><td style="padding: 4px 0; font-size: 14px; color: #666;">Forma de pago</td><td style="padding: 4px 0; font-size: 14px; color: #000; text-align: right;">${formatPaymentMethod(data.paymentMethod)}</td></tr>
+        <tr><td style="padding: 4px 0; font-size: 14px; color: #666;">Forma de pago</td><td style="padding: 4px 0; font-size: 14px; color: #000; text-align: right;">${escapeHtml(formaDePago)}</td></tr>
       </table>
     </div>
 
@@ -925,7 +940,7 @@ class EmailService {
     <div style="padding: 24px 0; border-bottom: 1px solid #e0e0e0;">
       <table cellpadding="0" cellspacing="0" style="width: 100%;">
         ${data.subtotal !== undefined ? `<tr><td style="padding: 8px 0; font-size: 15px; color: #000;">Subtotal</td><td style="padding: 8px 0; font-size: 15px; color: #000; text-align: right;">${formatCurrency(data.subtotal)}</td></tr>` : ''}
-        ${data.discountAmount !== undefined && data.discountAmount > 0 ? `<tr><td style="padding: 8px 0; font-size: 15px; color: #000;">Descuento</td><td style="padding: 8px 0; font-size: 15px; color: #000; text-align: right;">${formatCurrency(-data.discountAmount)}</td></tr>` : ''}
+        ${descuentos.map(d => `<tr><td style="padding: 8px 0; font-size: 15px; color: #000;">${escapeHtml(d.name)}</td><td style="padding: 8px 0; font-size: 15px; color: #000; text-align: right;">${formatCurrency(-d.amount)}</td></tr>`).join('')}
         ${data.serviceChargeAmount !== undefined && data.serviceChargeAmount > 0 ? `<tr><td style="padding: 8px 0; font-size: 15px; color: #000;">Cargo por servicio</td><td style="padding: 8px 0; font-size: 15px; color: #000; text-align: right;">${formatCurrency(data.serviceChargeAmount)}</td></tr>` : ''}
         ${data.taxAmount !== undefined && data.taxAmount > 0 ? `<tr><td style="padding: 8px 0; font-size: 15px; color: #000;">IVA agregado</td><td style="padding: 8px 0; font-size: 15px; color: #000; text-align: right;">${formatCurrency(data.taxAmount)}</td></tr>` : data.leyendaIva ? `<tr><td colspan="2" style="padding: 8px 0; font-size: 13px; color: #666;">IVA incluido cuando aplica</td></tr>` : ''}
         ${data.tipAmount !== undefined && data.tipAmount > 0 ? `<tr><td style="padding: 8px 0; font-size: 15px; color: #000;">Propina</td><td style="padding: 8px 0; font-size: 15px; color: #1a73e8; text-align: right;">${formatCurrency(data.tipAmount)}</td></tr>` : ''}
@@ -975,14 +990,14 @@ ${data.processedBy ? `Atendido por: ${data.processedBy}` : ''}
 
 ${itemsText ? `PRODUCTOS:\n${itemsText}\n` : ''}
 ${data.subtotal !== undefined ? `Subtotal: ${formatCurrency(data.subtotal)}` : ''}
-${data.discountAmount !== undefined && data.discountAmount > 0 ? `Descuento: ${formatCurrency(-data.discountAmount)}` : ''}
+${descuentos.map(d => `${d.name}: ${formatCurrency(-d.amount)}`).join('\n')}
 ${data.serviceChargeAmount !== undefined && data.serviceChargeAmount > 0 ? `Cargo por servicio: ${formatCurrency(data.serviceChargeAmount)}` : ''}
 ${data.taxAmount !== undefined && data.taxAmount > 0 ? `IVA agregado: ${formatCurrency(data.taxAmount)}` : data.leyendaIva ? 'IVA incluido cuando aplica' : ''}
 ${data.tipAmount !== undefined && data.tipAmount > 0 ? `Propina: ${formatCurrency(data.tipAmount)}` : ''}
 ${data.esDevolucion ? 'Total reembolsado' : 'TOTAL'}: ${formatCurrency(data.totalAmount)}
 ${redondeo ? `Redondeo ${redondeo}` : ''}
 
-Forma de pago: ${formatPaymentMethod(data.paymentMethod)}
+Forma de pago: ${formaDePago}
 
 Ver ticket completo: ${data.receiptUrl}
 

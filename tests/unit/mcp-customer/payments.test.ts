@@ -892,6 +892,19 @@ describe('list_payments y list_refunds — «Pagado en línea» no es dinero que
     expect(r.summary.prepaidOnlineNote).toContain('Pagado en línea')
   })
 
+  it('🔴 hz:86fd7984:D1: un cobro «other» dice con qué se pagó; los demás no llevan la llave', async () => {
+    mockVenueFind.mockResolvedValue({ timezone: 'America/Mexico_City' })
+    mockGroupBy.mockResolvedValue([])
+    mockFindMany.mockResolvedValue([
+      filaDePago({ id: 'regalo', method: 'OTHER', tenderLabel: 'Tarjeta de regalo', tenderType: null }),
+      filaDePago({ id: 'efectivo', method: 'CASH', tenderLabel: null, tenderType: null }),
+    ])
+    const r = parse(await call({ venueId: 'v1' }))
+    expect(mockFindMany.mock.calls[0][0].select).toMatchObject({ tenderLabel: true, externalSource: true })
+    expect(r.payments[0]).toMatchObject({ method: 'OTHER', tenderLabel: 'Tarjeta de regalo' })
+    expect(r.payments[1]).not.toHaveProperty('tenderLabel')
+  })
+
   it('regresión — sin anticipos en la lista no hay marca ni nota', async () => {
     mockVenueFind.mockResolvedValue({ timezone: 'America/Mexico_City' })
     mockGroupBy.mockResolvedValue([])

@@ -5,6 +5,7 @@ import { isDeadlockError, isRetryableDbError } from '../../utils/serializableRet
 import { claseDeEstado, computeOrderBalance, esVentaCerrada, type OrderAmountsForBalance } from './orderBalance'
 import { cobradoQueCubreEnTx } from './saldoReabiertoAlReembolsar'
 import { WHERE_DEVOLUCION_NO_ES_DEL_CAMBIO } from '../exchanges/exchangeMarks'
+import { articulosDeLaDevolucion, devolucionQuitaLealtad, renglonesDePaqueteDeLaCuenta } from './devolucionQuitaLealtad'
 import {
   isCustomerAssignableSale,
   ownsRecentReceipt,
@@ -163,6 +164,9 @@ export async function ventaYaCobradaBajoCandado(
   }
 }
 
+/** Las devoluciones que se leen de UNA cuenta con paquete (cada una con su `processorData`). */
+const TOPE_DE_DEVOLUCIONES = 200
+
 /**
  * ¿Hay un reembolso COMPLETED de esta venta? Conteo EXACTO, sin lista con tope (auditoría A #2). Lo usa la lealtad tardía para decir
  * `NOT_PAID` (una venta con dinero devuelto no da sello). NO decide «cobrada» (R7-2).
@@ -170,21 +174,31 @@ export async function ventaYaCobradaBajoCandado(
  * Cambio de producto (spec 2026-10-20 §7.7): las devoluciones que escribe un cambio —el gemelo del crédito y la diferencia
  * devuelta— no cuentan: un cambio no le quita el sello a la venta original. La cadena y los reembolsos de siempre sí. Sigue
  * siendo UN conteo: lo que cuenta se nombra en la misma sentencia (`WHERE_DEVOLUCION_NO_ES_DEL_CAMBIO`, NULL-safe).
+ *
+ * hz:433063d4:D18: en una cuenta con renglón de paquete sólo cuenta la devolución que quita lealtad (`devolucionQuitaLealtad`). Sólo ahí,
+ * y sólo si hubo alguna, se leen sus filas.
  */
 export async function ventaTieneReembolso(
-  db: Pick<Prisma.TransactionClient, 'payment'>,
+  db: Pick<Prisma.TransactionClient, 'payment' | 'orderItem'>,
   venta: { venueId: string; orderId: string },
 ): Promise<boolean> {
-  const reembolsos = await db.payment.count({
-    where: {
-      orderId: venta.orderId,
-      venueId: venta.venueId,
-      type: 'REFUND',
-      status: 'COMPLETED',
-      AND: [WHERE_DEVOLUCION_NO_ES_DEL_CAMBIO],
-    },
-  })
-  return reembolsos > 0
+  const where = {
+    orderId: venta.orderId,
+    venueId: venta.venueId,
+    type: 'REFUND',
+    status: 'COMPLETED',
+    AND: [WHERE_DEVOLUCION_NO_ES_DEL_CAMBIO],
+  } satisfies Prisma.PaymentWhereInput
+  const reembolsos = await db.payment.count({ where })
+  if (!(reembolsos > 0)) return false
+  const renglonesDePaquete = await renglonesDePaqueteDeLaCuenta(db, venta.orderId)
+  if (renglonesDePaquete.size === 0) return true
+  // Con tope; pasado, cuenta como hoy (no se otorga): nunca se decide con una lista incompleta.
+  const devoluciones = await db.payment.findMany({ where, select: { processorData: true }, take: TOPE_DE_DEVOLUCIONES + 1 })
+  return (
+    devoluciones.length > TOPE_DE_DEVOLUCIONES ||
+    devoluciones.some(d => devolucionQuitaLealtad({ refundedItems: articulosDeLaDevolucion(d.processorData), renglonesDePaquete }))
+  )
 }
 
 export const MENSAJE_CLIENTE_DE_VENTA_COBRADA =

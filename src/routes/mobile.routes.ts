@@ -4014,6 +4014,19 @@ router.get(
 )
 
 /**
+ * GET /api/v1/mobile/venues/:venueId/customers/:customerId/stamp-card/checkout
+ * hz:797e1cc9:D2: la tarjeta para usar un premio en «Cobrar» con la clienta elegida por nombre: lo que contesta el escaneo, sin su
+ * nombre. `?acceptsComboRewards=true`: la caja sabe canjear combos (sin la marca no viajan), igual que en el escaneo.
+ */
+router.get(
+  '/venues/:venueId/customers/:customerId/stamp-card/checkout',
+  authenticateTokenMiddleware,
+  checkFeatureAccess('LOYALTY_PROGRAM'),
+  checkPermission('loyalty:read'),
+  loyaltyMobileController.getStampCardForCheckout,
+)
+
+/**
  * POST /api/v1/mobile/venues/:venueId/customers/:customerId/stamps/adjust
  * Ajuste manual de sellos desde el POS (deja la cartilla abierta en `stampsEarned`; 409 si cambió).
  * `Idempotency-Key` opcional: con la misma llave y el mismo cuerpo contesta el ajuste que ya hizo.
@@ -4275,6 +4288,17 @@ router.post(
 )
 
 /**
+ * GET /api/v1/mobile/venues/:venueId/purchase-orders/costos-sugeridos?supplierId=&ids=a,b
+ * hz:99a60f18:D1: costo sugerido por renglón. Va ANTES de `/:poId`, que tomaría «costos-sugeridos» como folio.
+ */
+router.get(
+  '/venues/:venueId/purchase-orders/costos-sugeridos',
+  authenticateTokenMiddleware,
+  checkPermission('inventory:read'),
+  purchaseOrderMobileController.getCostosSugeridos,
+)
+
+/**
  * GET /api/v1/mobile/venues/:venueId/purchase-orders/on-order
  * D54: por artículo, las órdenes abiertas que ya lo traen (aviso de «Nueva orden» en la tablet). Sólo lee.
  * Query: { productIds?, rawMaterialIds?, excludeOrderId? } — ids separados por coma, hasta 100.
@@ -4310,6 +4334,17 @@ router.put(
   // D44 (hz:77bc0e80:D44): «editar», como el panel; con «crear» se aprobaba y se metían existencias.
   checkPermission('inventory:update'),
   purchaseOrderMobileController.updateStatus,
+)
+
+/**
+ * POST /api/v1/mobile/venues/:venueId/purchase-orders/:poId/email
+ * «Mandar por correo» la orden al proveedor (hz:99a60f18:D1). `Idempotency-Key` por confirmación; body: { updatedAt, correo }
+ */
+router.post(
+  '/venues/:venueId/purchase-orders/:poId/email',
+  authenticateTokenMiddleware,
+  checkPermission('inventory:update'),
+  purchaseOrderMobileController.mandarPorCorreo,
 )
 
 /**
