@@ -1,5 +1,4 @@
 import {
-  ExchangeStatus,
   LoyaltyConfig,
   LoyaltyTransactionType,
   OrderStatus,
@@ -15,6 +14,8 @@ import logger from '../../config/logger'
 import { logAction } from '../dashboard/activity-log.service'
 import { BadRequestError, ConflictError, NotFoundError } from '../../errors/AppError'
 import { ventaTieneReembolso } from '../shared/ligaDeClienteEnVenta'
+import { WHERE_DEVOLUCION_NO_ES_DEL_CAMBIO } from '../exchanges/exchangeMarks'
+import { TERMINAL_REFUND_AFTER_EXCHANGE } from '../exchanges/exchangeTerminalRefund'
 import { decidirPromoDeLaVentaEnTx, lineasDeLaVenta, registrarUsoEnTx } from '../loyalty/promotions/promoDeLaVenta'
 import { lineaCoincide, sellosConPromo } from '../loyalty/promotions/evaluarPromo'
 import { productosDeCategorias } from '../loyalty/promotions/loyaltyPromotion.service'
@@ -910,52 +911,68 @@ async function reintentarSiSeVence<T>(venueId: string, orderId: string, correr: 
   }
 }
 
-/** Una cadena de Cambios no es más larga que esto; el tope sólo evita una vuelta infinita con datos rotos (Codex r3 #5: con 20 una
- * cadena real de 21 Cambios se quedaba a la mitad). */
-const TOPE_DE_CAMBIOS_EN_CADENA = 200
+/**
+ * Codex r4 #1: sólo un Cambio que se ENTREGÓ liga su venta nueva con la compra original: cerrado (aunque falte devolver la diferencia a
+ * la tarjeta), o cerrado y luego pasado a «Por revisar» porque la terminal devolvió dinero de la original después
+ * (`TERMINAL_REFUND_AFTER_EXCHANGE`: la pieza ya se entregó). Uno cancelado, sin cobrar o en revisión por su cargo no entregó la pieza:
+ * devolver ese cargo no es devolver la compra. Fragmento sobre el alias `e` de "Exchange".
+ */
+const CAMBIO_ENTREGADO_SQL = Prisma.sql`(e.status IN ('COMPLETED', 'COMPLETED_PENDING_CARD_REFUND')
+  OR (e.status = 'NEEDS_REVIEW' AND e."reviewReason" = ${TERMINAL_REFUND_AFTER_EXCHANGE}))`
 
-/** Codex r4 #1: sólo un Cambio que se entregó (cerrado, aunque falte devolver la diferencia a la tarjeta) liga su venta nueva con la
- * compra original. Uno cancelado, sin cobrar o en revisión no entregó la pieza: devolver su cargo tardío no es devolver la compra. */
-const CAMBIO_ENTREGADO: ExchangeStatus[] = [ExchangeStatus.COMPLETED, ExchangeStatus.COMPLETED_PENDING_CARD_REFUND]
+/** Las devoluciones que cuentan se buscan en tandas de este tamaño (una cadena enorme no arma un `IN` sin fin). */
+const TANDA_DE_VENTAS = 1000
 
 /**
- * hz:eb3cbbf7:D1: si `orderId` es la venta nueva de un Cambio (como `esVentaNuevaDeCambio`), la venta RAÍZ de su cadena (la primera compra, la que tiene
- * el sello); si no, `null`. Una lectura por eslabón, por la llave única `newOrderId`.
+ * hz:eb3cbbf7:D1 (dirección C, 15-dic): si `orderId` es la venta nueva de un Cambio entregado, la venta RAÍZ de su cadena (la primera
+ * compra, la que tiene el sello); si no, `null`. UNA consulta recursiva, sin tope: `UNION` no repite ventas, así que datos rotos con un
+ * ciclo terminan (y sin raíz contestan `null`). Antes se subía eslabón por eslabón con tope de 200 (Codex r3 #5 / r4).
  */
 async function ventaRaizDelCambio(venueId: string, orderId: string): Promise<string | null> {
-  let actual = orderId
-  for (let i = 0; i < TOPE_DE_CAMBIOS_EN_CADENA; i++) {
-    const cambio = await prisma.exchange.findUnique({
-      where: { newOrderId: actual },
-      select: { originalOrderId: true, venueId: true, status: true },
-    })
-    if (!cambio || cambio.venueId !== venueId || !CAMBIO_ENTREGADO.includes(cambio.status)) return actual === orderId ? null : actual
-    actual = cambio.originalOrderId
-  }
-  return actual === orderId ? null : actual
+  const filas = await prisma.$queryRaw<Array<{ id: string }>>`/* cadena-del-cambio:raiz */
+    WITH RECURSIVE sube(id) AS (
+      SELECT ${orderId}::text
+      UNION
+      SELECT e."originalOrderId" FROM sube JOIN "Exchange" e ON e."newOrderId" = sube.id
+      WHERE e."venueId" = ${venueId} AND ${CAMBIO_ENTREGADO_SQL}
+    )
+    SELECT sube.id FROM sube
+    WHERE sube.id <> ${orderId}
+      AND NOT EXISTS (SELECT 1 FROM "Exchange" e WHERE e."newOrderId" = sube.id AND e."venueId" = ${venueId} AND ${CAMBIO_ENTREGADO_SQL})
+    LIMIT 1`
+  return filas[0]?.id ?? null
 }
 
 /**
- * hz:eb3cbbf7:D1 (Codex r3 #4): ¿alguna venta NUEVA de los Cambios que salieron de esta venta (o de los Cambios de ésos) ya tiene una
- * devolución que cuenta? Para el sello es como si la devolvieran a ella: el otorgamiento tardío de la raíz no la sella, igual que con
- * `ventaTieneReembolso`. Sin esto, si el sello de la raíz seguía pendiente cuando devolvieron la pieza, la reversa no encontraba nada
- * y el reintento de la lealtad lo daba después.
+ * hz:eb3cbbf7:D1 (Codex r3 #4; dirección C): ¿alguna venta NUEVA de los Cambios entregados que salieron de esta venta (o de los Cambios
+ * de ésos, en cualquier rama) ya tiene una devolución que cuenta? Para el sello es como si la devolvieran a ella: el otorgamiento tardío
+ * de la raíz no la sella, igual que con `ventaTieneReembolso`. Sin esto, si el sello de la raíz seguía pendiente cuando devolvieron la
+ * pieza, la reversa no encontraba nada y el reintento de la lealtad lo daba después. Una consulta recursiva para las ramas, sin tope.
  */
 async function cadenaDelCambioDevuelta(
-  db: Pick<Prisma.TransactionClient, 'exchange' | 'payment'>,
+  db: Pick<Prisma.TransactionClient, '$queryRaw' | 'payment'>,
   venta: { venueId: string; orderId: string },
 ): Promise<boolean> {
-  let frente = [venta.orderId]
-  for (let i = 0; i < TOPE_DE_CAMBIOS_EN_CADENA && frente.length > 0; i++) {
-    const cambios = await db.exchange.findMany({
-      where: { venueId: venta.venueId, originalOrderId: { in: frente }, status: { in: CAMBIO_ENTREGADO } },
-      select: { newOrderId: true },
-      take: TOPE_DE_CAMBIOS_EN_CADENA,
+  const filas = await db.$queryRaw<Array<{ id: string }>>`/* cadena-del-cambio:ramas */
+    WITH RECURSIVE baja(id) AS (
+      SELECT ${venta.orderId}::text
+      UNION
+      SELECT e."newOrderId" FROM baja JOIN "Exchange" e ON e."originalOrderId" = baja.id
+      WHERE e."venueId" = ${venta.venueId} AND ${CAMBIO_ENTREGADO_SQL}
+    )
+    SELECT baja.id FROM baja WHERE baja.id <> ${venta.orderId}`
+  const ventas = filas.map(f => f.id)
+  for (let i = 0; i < ventas.length; i += TANDA_DE_VENTAS) {
+    const devueltas = await db.payment.count({
+      where: {
+        orderId: { in: ventas.slice(i, i + TANDA_DE_VENTAS) },
+        venueId: venta.venueId,
+        type: 'REFUND',
+        status: 'COMPLETED',
+        AND: [WHERE_DEVOLUCION_NO_ES_DEL_CAMBIO],
+      },
     })
-    frente = cambios.map(c => c.newOrderId)
-    for (const orderId of frente) {
-      if (await ventaTieneReembolso(db, { venueId: venta.venueId, orderId })) return true
-    }
+    if (devueltas > 0) return true
   }
   return false
 }

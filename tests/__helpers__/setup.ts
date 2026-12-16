@@ -649,7 +649,9 @@ prismaMock.$transaction = jest.fn((callback: any) => callback(prismaMock))
 // sin default, como antes.
 // Se llama como plantilla etiquetada (b23 #10): el primer argumento son las cadenas.
 const esLecturaDeVersiones = (sql: any) => Array.isArray(sql) && sql.join('?').includes('FROM "PlanOfferVersion" v')
-prismaMock.$queryRaw = jest.fn((sql: any) => (esLecturaDeVersiones(sql) ? Promise.resolve([]) : undefined))
+// Sellos (hz:eb3cbbf7:D1, dirección C): el sello sube y baja por la cadena de Cambios con una consulta recursiva. Por default, ninguno.
+const esCadenaDelCambio = (sql: any) => Array.isArray(sql) && sql.join('?').includes('cadena-del-cambio')
+prismaMock.$queryRaw = jest.fn((sql: any) => (esLecturaDeVersiones(sql) || esCadenaDelCambio(sql) ? Promise.resolve([]) : undefined))
 
 // Set safe default return values for mocks that are frequently queried
 prismaMock.productModifierGroup.findMany.mockResolvedValue([])
@@ -687,8 +689,6 @@ prismaMock.giftCardActivity.findMany.mockResolvedValue([])
 // IVA por producto B2: los escritores de descuentos sincronizan los repartos leyendo las filas de la orden
 // (`sincronizarRepartos`). Mismo patrón que `orderItem`: una orden sin filas, salvo que la prueba diga otra cosa.
 prismaMock.orderDiscount.findMany.mockResolvedValue([])
-// Sellos (Codex r3 #4, hz:eb3cbbf7:D1): grantStamp busca los Cambios hechos sobre la venta. Por default ninguno.
-prismaMock.exchange.findMany.mockResolvedValue([])
 prismaMock.inventoryPosting.create.mockResolvedValue({ id: 'posting-default', status: 'PENDING' })
 // Sellos tardíos R11-2: la decisión «A» de las ligas de cliente (`ventaYaCobradaBajoCandado`) suma los cobros capturados de
 // una venta abierta. Por default ninguno (la venta abierta sigue abierta), para que las pruebas de ligas que no ejercitan esa

@@ -374,12 +374,27 @@ describe('reverseStampForOrder', () => {
   })
 
   describe('🔴 hz:eb3cbbf7:D1: devolver la venta NUEVA de un Cambio quita el sello de la compra original', () => {
+    // Dirección C (15-dic): la raíz sale de UNA consulta recursiva. Aquí se prueba el cableado; la consulta misma (Cambios no
+    // entregados, otro negocio, cadenas de más de 200, ramas) se prueba contra la base en exchangeLoyalty.integration.
+    const porDefecto = prismaMock.$queryRaw.getMockImplementation()
+    afterEach(() => prismaMock.$queryRaw.mockImplementation(porDefecto as never))
+    const textoDe = (sql: any) => (Array.isArray(sql) ? sql.join('?') : '')
+
+    /** La consulta de la raíz contesta `raiz`; las demás de la cadena, nada. */
+    function raizDeLaCadena(raiz: string | null) {
+      prismaMock.$queryRaw.mockImplementation(((sql: any, ...valores: unknown[]) => {
+        const t = textoDe(sql)
+        if (t.includes('cadena-del-cambio:raiz')) return Promise.resolve(raiz ? [{ id: raiz }] : [])
+        if (t.includes('cadena-del-cambio')) return Promise.resolve([])
+        return (porDefecto as any)?.(sql, ...valores)
+      }) as never)
+    }
+
     /** La venta nueva (o-nueva) no dio sello; la original (o-raiz) sí. */
     function ventaNuevaSinSello() {
       prismaMock.stampEvent.findFirst.mockImplementation((async (args: any) =>
         args?.where?.orderId === 'o-raiz' ? { id: 'se1', stampCardId: 'sc1', quantity: 1 } : null) as never)
-      prismaMock.exchange.findUnique.mockImplementation((async (args: any) =>
-        args?.where?.newOrderId === 'o-nueva' ? { originalOrderId: 'o-raiz', venueId: 'v1', status: 'COMPLETED' } : null) as never)
+      raizDeLaCadena('o-raiz')
     }
 
     it('una devolución que cuenta en la venta nueva sube por la cadena y revierte el sello de la original', async () => {
@@ -404,48 +419,21 @@ describe('reverseStampForOrder', () => {
 
     it('una venta sin sello que no es de un Cambio no hace nada más', async () => {
       prismaMock.stampEvent.findFirst.mockResolvedValue(null)
-      prismaMock.exchange.findUnique.mockResolvedValue(null)
+      raizDeLaCadena(null)
       const r = await reverseStampForOrder('v1', 'o1')
       expect(r.reversed).toBe(false)
       expect(prismaMock.payment.count).not.toHaveBeenCalled()
     })
 
-    it('un Cambio de otro negocio no se sigue', async () => {
+    it('la consulta de la raíz va acotada al negocio y a la venta devuelta', async () => {
       prismaMock.stampEvent.findFirst.mockResolvedValue(null)
-      prismaMock.exchange.findUnique.mockResolvedValue({ originalOrderId: 'o-raiz', venueId: 'otro' } as any)
-      const r = await reverseStampForOrder('v1', 'o-nueva')
-      expect(r.reversed).toBe(false)
-      expect(prismaMock.stampEvent.create).not.toHaveBeenCalled()
-    })
-
-    it.each(['CANCELLED', 'NEEDS_REVIEW', 'PENDING_PAYMENT'])(
-      'Codex r4 #1: devolver el cargo de un Cambio %s (no entregado) no le quita el sello a la compra original',
-      async status => {
-        prismaMock.stampEvent.findFirst.mockImplementation((async (args: any) =>
-          args?.where?.orderId === 'o-raiz' ? { id: 'se1', stampCardId: 'sc1', quantity: 1 } : null) as never)
-        prismaMock.exchange.findUnique.mockResolvedValue({ originalOrderId: 'o-raiz', venueId: 'v1', status } as any)
-        prismaMock.payment.count.mockResolvedValue(1 as any)
-        const r = await reverseStampForOrder('v1', 'o-nueva')
-        expect(r.reversed).toBe(false)
-        expect(prismaMock.stampEvent.create).not.toHaveBeenCalled()
-      },
-    )
-
-    it('Codex r3 #5: una cadena de 25 Cambios llega a la compra original', async () => {
-      // o25 ← Cambio ← o24 ← … ← o1 ← Cambio ← o-raiz
-      prismaMock.stampEvent.findFirst.mockImplementation((async (args: any) =>
-        args?.where?.orderId === 'o-raiz' ? { id: 'se1', stampCardId: 'sc1', quantity: 1 } : null) as never)
-      prismaMock.exchange.findUnique.mockImplementation((async (args: any) => {
-        const n = Number(String(args?.where?.newOrderId).slice(1))
-        if (!Number.isInteger(n) || n < 1) return null
-        return { originalOrderId: n === 1 ? 'o-raiz' : `o${n - 1}`, venueId: 'v1', status: 'COMPLETED' }
-      }) as never)
-      prismaMock.payment.count.mockResolvedValueOnce(1 as any)
-      const r = await reverseStampForOrder('v1', 'o25')
-      expect(r.reversed).toBe(true)
-      expect(prismaMock.stampEvent.create).toHaveBeenCalledWith(
-        expect.objectContaining({ data: expect.objectContaining({ orderId: 'o-raiz', type: 'REVERSAL' }) }),
-      )
+      raizDeLaCadena(null)
+      await reverseStampForOrder('v1', 'o-nueva')
+      const llamada = (prismaMock.$queryRaw as jest.Mock).mock.calls.find(c => textoDe(c[0]).includes('cadena-del-cambio:raiz'))
+      expect(llamada).toBeDefined()
+      const valores = JSON.stringify(llamada!.slice(1))
+      expect(valores).toContain('"v1"')
+      expect(valores).toContain('"o-nueva"')
     })
   })
 
