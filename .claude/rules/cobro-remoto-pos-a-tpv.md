@@ -75,10 +75,10 @@ Invariantes de este lado que SIGUEN (no los debilites):
   Después del commit queda `CASH_WITH_CARD_IN_DOUBT` (`avisarEfectivoConTarjetaEnDuda`, sin esperarlo: nunca tumba ni demora el cobro).
   Si la tarjeta resulta aprobada (REST o webhook), su `Payment` se registra y grita 🚨 [Sobrepago] con `SOBREPAGO_DETECTADO`
   (`tests/integration/payments/efectivoConTarjetaEnDuda.integration.test.ts`).
-  🔴 **La tarjeta ya cobrada no se rechaza porque la cuenta se cerró como «pago completo»** (D7, encargo a25cd7, 22-nov): si la
-  cuenta quedó `FULLPAYMENT` (p. ej. en efectivo) y llega tarde una tarjeta COMPLETED de otra forma, `recordOrderPayment` la
-  registra (`tarjetaYaCobradaPorElBanco`) con la forma de la cuenta, sin reparto por producto (la de la terminal va en
-  `posRawData.splitTypeDeLaTerminal`), y salta el sobrepago. Un cruce entre divisiones de una cuenta ABIERTA sigue con el 400. En
+  🔴 **Un cobro no se rechaza por su forma de dividir** (hz:59bd10f3:D1, 15-dic): `recordOrderPayment` corre con el dinero ya
+  cobrado, así que el viejo 400 «Cannot use EQUALPARTS» sólo dejaba la tarjeta sin Payment. Cualquier forma entra en cualquier
+  orden y cada cobro guarda la suya. Si la cuenta YA estaba `PAID` con otra forma al tomar el candado (D7, encargo a25cd7), se guarda
+  con la de la cuenta y sin reparto por producto (la de la terminal va en `posRawData.splitTypeDeLaTerminal`), y salta el sobrepago. En
   **Pago rápido** no hay cuenta con qué chocar: toda tarjeta que llega aprobada ≥ 1 min después de su intento (la TPV manda
   `edadDelIntentoMs`, una duración con su propio reloj; se guarda `processorData.intentoAbiertoEn` en el reloj del servidor) deja
   UNA fila `LATE_CARD_RECORDED` para que el dueño revise si se cobró de otra forma (`avisoDeTarjetaTardia.ts`), y abre su caso en
