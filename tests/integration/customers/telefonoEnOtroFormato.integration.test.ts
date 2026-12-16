@@ -4,7 +4,7 @@
  * guardado para que la encuentren al buscar.
  */
 import prisma from '@/utils/prismaClient'
-import { createCustomer, updateCustomer } from '@/services/dashboard/customer.dashboard.service'
+import { createCustomer, getCustomers, updateCustomer } from '@/services/dashboard/customer.dashboard.service'
 
 jest.setTimeout(60000)
 
@@ -57,7 +57,9 @@ describe('alta', () => {
     ['+525512345678', '55 1234 5678'],
     ['(55) 1234-5678', '525512345678'],
     ['+5512345678', '+5215512345678'],
-  ])('🔴 guardado «%s», llega «%s»: no hace otra ficha', async (guardado, llega) => {
+    ['5512345678', '00525512345678'],
+    ['5512345678', '0445512345678'],
+  ])('🔴 guardado «%s», llega «%s»: no hace otra ficha, y buscar ese mismo número la encuentra', async (guardado, llega) => {
     await ficha(guardado, 'Rosa')
     await expect(createCustomer(venueId, { phone: llega, firstName: 'Rosa' })).rejects.toMatchObject({
       statusCode: 400,
@@ -65,6 +67,7 @@ describe('alta', () => {
       message: `Ya existe un cliente con el teléfono ${llega} en este negocio`,
     })
     expect(await cuantas()).toBe(1)
+    expect((await getCustomers(venueId, 1, 20, llega)).data.map(c => c.phone)).toEqual([guardado])
   })
 
   it('otro país con los mismos 10 dígitos no es la misma persona', async () => {

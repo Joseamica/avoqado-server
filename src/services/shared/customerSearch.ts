@@ -74,6 +74,8 @@ export function interpretarBusquedaDeClientes(raw: unknown): CustomerSearch | nu
   if (!texto) return null
   let digitos = texto.replace(/\D/g, '')
   if (/^[0-9 +\-()]+$/.test(texto) && digitos.length >= 4) {
+    // «0052…», «044…» y «045…» (marcación vieja): `phonesMatch` también los da por el mismo número (hz:95925cb6:D9).
+    if (digitos.length > 10) digitos = digitos.replace(/^00(?=52)|^04[45]/, '')
     if (digitos.length > 10 && digitos.startsWith('521')) digitos = digitos.slice(3)
     else if (digitos.length > 10 && digitos.startsWith('52')) digitos = digitos.slice(2)
     return { kind: 'PHONE', digits: digitos }
