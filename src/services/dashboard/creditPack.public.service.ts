@@ -28,6 +28,7 @@ import { UNLIMITED_LATE_CANCEL_MARK, renglonesVivos, vigenciaAlEntregar } from '
 import { DEFAULT_TIMEZONE } from '@/utils/datetime'
 import { LUGAR_DEL_PASE } from '@/services/credits/ilimitado'
 import { llegaAlHorario, veredictoDelSaldo } from '@/services/credits/veredictoDelSaldo'
+import { PAQUETE_VENDIBLE_EN_LINEA } from '@/services/credits/paqueteVendible'
 import { bloquearSaldosYComprasPorId } from '@/services/reservation/creditRedemption.service'
 import { assertVenueSalesEnabled } from '@/services/venueSalesGuard'
 
@@ -85,7 +86,8 @@ export async function getAvailablePacks(
   const leidos = await prisma.$transaction(
     tx =>
       tx.creditPack.findMany({
-        where: { venueId, active: true, ...(opts?.ids ? { id: { in: opts.ids } } : {}) },
+        // Con `ids` ya los escogió la tienda con SU regla (`paquetesVendiblesEnTienda`): ahí una bebida agotada no saca su paquete.
+        where: { venueId, active: true, ...(opts?.ids ? { id: { in: opts.ids } } : PAQUETE_VENDIBLE_EN_LINEA) },
         include: {
           items: {
             include: {
@@ -278,8 +280,9 @@ export async function createCheckoutSession(
     etiqueta: 'createCheckoutSession',
   })
 
+  // hz:3a184f5b:D5: un paquete con una clase que no acepta paquetes no se cobra (la clienta no podría usarlo).
   const pack = await prisma.creditPack.findFirst({
-    where: { id: packId, venueId, active: true },
+    where: { id: packId, venueId, active: true, ...PAQUETE_VENDIBLE_EN_LINEA },
   })
 
   if (!pack) {

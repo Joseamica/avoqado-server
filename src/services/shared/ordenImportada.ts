@@ -2,7 +2,7 @@ import { BadRequestError } from '../../errors/AppError'
 
 /** R11 (Codex r5): lo que ve el operador cuando intenta rearmar una cuenta importada. */
 export const MENSAJE_ORDEN_IMPORTADA =
-  'Esta cuenta viene de SoftRestaurant y su total lo manda ese sistema: quita, cancela, agrega, separa, junta, regala o descuenta artículos allá. Aquí sólo se cobra.'
+  'Esta cuenta viene de SoftRestaurant y su total lo manda ese sistema: quita, cancela, agrega, separa, junta, regala o descuenta productos allá. Aquí sólo se cobra.'
 
 /**
  * R11 (IVA por producto, B2b; Codex r5): una orden importada de SoftRestaurant trae renglones con precio CON IVA y su impuesto

@@ -111,7 +111,7 @@ export function resolveTerminalRefundTarget(payment: RefundablePaymentSnapshot |
   // Aislamiento por tenant antes que nada: nunca se abre en una terminal el
   // cobro de otro negocio, aunque quien pregunta tenga el id.
   if (payment.venueId !== venueId) {
-    return { eligible: false, reason: 'WRONG_VENUE', message: 'Ese cobro no pertenece a este establecimiento.' }
+    return { eligible: false, reason: 'WRONG_VENUE', message: 'Ese cobro no pertenece a esta sucursal.' }
   }
 
   if (payment.status !== 'COMPLETED') {

@@ -9,7 +9,7 @@ import { payRequestSchema } from './mercadoPagoPaymentIntent.schema'
 
 export const venueCheckoutInfoSchema = z.object({
   params: z.object({
-    venueSlug: z.string().min(1, 'Venue inválido'),
+    venueSlug: z.string().min(1, 'Sucursal inválida'),
   }),
 })
 
@@ -29,7 +29,7 @@ export const venueMpIntentSchema = z.object({
 })
 
 export const venueMpPaySchema = z.object({
-  params: z.object({ venueSlug: z.string().min(1, 'Venue inválido') }),
+  params: z.object({ venueSlug: z.string().min(1, 'Sucursal inválida') }),
   body: payRequestSchema,
 })
 

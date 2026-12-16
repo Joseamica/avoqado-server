@@ -910,7 +910,7 @@ async function createExchangeSaleInTx(
     items.filter(i => (i.discountAmount as Prisma.Decimal).gt(0)).length > TOPES_POR_ORDEN.descuentos
   )
     throw new ConflictError(
-      'El cambio genera demasiados renglones o rebajas para poder devolverlo por artículos y calcular sus reportes. Haz cambios más pequeños.',
+      'El cambio genera demasiados renglones o rebajas para poder devolverlo por productos y calcular sus reportes. Haz cambios más pequeños.',
       'EXCHANGE_SALE_TOO_LARGE',
     )
   const subtotal = items.reduce((sum, item) => sum.plus(new Prisma.Decimal(item.unitPrice as Prisma.Decimal).mul(item.quantity)), pesos(0))

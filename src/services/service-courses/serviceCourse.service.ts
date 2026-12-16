@@ -106,7 +106,7 @@ export async function getOrganizationServiceCourses(organizationId: string) {
     where: { id: organizationId },
     select: { id: true, name: true, ...savedSelect },
   })
-  if (!organization) throw new NotFoundError('No encontramos esta organización')
+  if (!organization) throw new NotFoundError('No encontramos este negocio')
   const [enabled, totalVenues, inheritingVenues] = await Promise.all([
     organizationHasFeatureAccess(organizationId, 'TABLE_SERVICE'),
     prisma.venue.count({ where: { organizationId } }),
@@ -182,7 +182,7 @@ export async function putOrganizationServiceCourses(organizationId: string, inpu
   })
   if (updated.count !== 1) {
     const latest = await prisma.organization.findUnique({ where: { id: organizationId }, select: savedSelect })
-    if (!latest) throw new NotFoundError('No encontramos esta organización')
+    if (!latest) throw new NotFoundError('No encontramos este negocio')
     stale(`o:${latest.serviceCoursesRevision}`)
   }
   const result = { ...current, source: 'ORGANIZATION', courses, revision: `o:${revision + 1}` }

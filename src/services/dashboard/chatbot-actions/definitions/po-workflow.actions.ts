@@ -146,7 +146,7 @@ export const poWorkflowActions: ActionDefinition[] = [
     previewTemplate: {
       title: 'Recibir todo: {{orderNumber}}',
       summary:
-        'Se registrará la recepción completa de la orden "{{orderNumber}}". Todos los artículos se recibirán a su cantidad ordenada y el stock se actualizará automáticamente.',
+        'Se registrará la recepción completa de la orden "{{orderNumber}}". Todos los renglones se recibirán a su cantidad ordenada y las existencias se actualizarán automáticamente.',
       showDiff: false,
       showImpact: true,
     },
@@ -198,7 +198,7 @@ export const poWorkflowActions: ActionDefinition[] = [
     previewTemplate: {
       title: 'Sin recepción: {{orderNumber}}',
       summary:
-        'Se marcará la orden "{{orderNumber}}" como no recibida. Todos los artículos quedarán en estado NO_PROCESADO y la orden se cancelará.',
+        'Se marcará la orden "{{orderNumber}}" como no recibida. Todos los renglones quedarán en estado NO_PROCESADO y la orden se cancelará.',
       showDiff: false,
       showImpact: true,
     },

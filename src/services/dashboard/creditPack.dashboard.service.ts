@@ -75,7 +75,16 @@ export async function getCreditPacks(venueId: string) {
           items: {
             include: {
               product: {
-                select: { id: true, name: true, type: true, price: true, imageUrl: true },
+                select: {
+                  id: true,
+                  name: true,
+                  type: true,
+                  price: true,
+                  imageUrl: true,
+                  allowCreditRedemption: true,
+                  active: true,
+                  deletedAt: true,
+                },
               },
             },
           },
@@ -133,7 +142,7 @@ export async function createCreditPack(
   })
 
   if (products.length !== productIds.length) {
-    throw new BadRequestError('Uno o mas productos no existen o no estan activos en este venue')
+    throw new BadRequestError('Uno o mas productos no existen o no estan activos en esta sucursal')
   }
 
   // Check for duplicate product IDs
@@ -288,7 +297,7 @@ export async function updateCreditPack(
       })
 
       if (products.length !== productIds.length) {
-        throw new BadRequestError('Uno o mas productos no existen o no estan activos en este venue')
+        throw new BadRequestError('Uno o mas productos no existen o no estan activos en esta sucursal')
       }
 
       // D679 (W4): un editor viejo (ninguna llave `unlimited`) no puede cambiar los productos de un paquete con un Ilimitado:

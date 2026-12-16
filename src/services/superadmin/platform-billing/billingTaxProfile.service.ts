@@ -31,7 +31,12 @@ export async function getBillingTaxProfileForCustomer(customerType: BillingCusto
 
 /** Lo que el SAT revisa: un veredicto sólo vale para estos cuatro datos. */
 type FiscalData = Pick<BillingTaxProfile, 'rfc' | 'razonSocial' | 'regimenFiscal' | 'codigoPostal'>
-const fiscalDataOf = ({ rfc, razonSocial, regimenFiscal, codigoPostal }: FiscalData): FiscalData => ({ rfc, razonSocial, regimenFiscal, codigoPostal })
+const fiscalDataOf = ({ rfc, razonSocial, regimenFiscal, codigoPostal }: FiscalData): FiscalData => ({
+  rfc,
+  razonSocial,
+  regimenFiscal,
+  codigoPostal,
+})
 
 /** El veredicto que entra en la MISMA escritura que los datos, para que nunca haya datos nuevos marcados «Verificado». */
 type TaxVerdict = Partial<Pick<BillingTaxProfile, 'facturapiCustomerId' | 'validationStatus' | 'validatedAt'>>
@@ -58,7 +63,7 @@ export async function upsertBillingTaxProfile(input: UpsertTaxProfileInput, verd
   }
 
   if (input.customerType === 'VENUE') {
-    if (!input.venueId) throw new PlatformBillingError('venueId es requerido para receptor de venue', 'VALIDATION')
+    if (!input.venueId) throw new PlatformBillingError('venueId es requerido para receptor de sucursal', 'VALIDATION')
     return prisma.billingTaxProfile.upsert({
       where: { venueId: input.venueId },
       create: { customerType: 'VENUE', venueId: input.venueId, ...common, createdById: input.performedById ?? null },
@@ -88,7 +93,10 @@ type SatAnswer = { customerId: string | null; validation: SatValidationResult }
  * BEST-EFFORT A PROPÓSITO: si no hay emisor, el CSD no sirve, o el PAC está caído, contesta `null`. Una caída del PAC no es
  * un veredicto sobre los datos del receptor, y no puede dejar al operador sin poder capturar ni corregir datos fiscales.
  */
-async function askSat(data: FiscalData & Pick<BillingTaxProfile, 'email' | 'facturapiCustomerId'>, label: string): Promise<SatAnswer | null> {
+async function askSat(
+  data: FiscalData & Pick<BillingTaxProfile, 'email' | 'facturapiCustomerId'>,
+  label: string,
+): Promise<SatAnswer | null> {
   const emisor = await getActivePlatformEmisor()
   if (!emisor) return null
   try {
@@ -142,7 +150,8 @@ export async function saveBillingTaxProfileIfSatAccepts(
     }
     const recorded = await recordVerdict(existing, sat)
     // Sólo si de verdad cambió: la escritura pudo fallar, o no aplicar porque otra pestaña los corrigió mientras tanto.
-    const markedInvalid = existing.validationStatus !== 'INVALID' && recorded.profile.validationStatus === 'INVALID' && recorded.validation !== null
+    const markedInvalid =
+      existing.validationStatus !== 'INVALID' && recorded.profile.validationStatus === 'INVALID' && recorded.validation !== null
     return { saved: false, profile: recorded.profile, validation: sat.validation, markedInvalid }
   }
 

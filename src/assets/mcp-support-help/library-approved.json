@@ -1,8 +1,8 @@
 {
   "version": 1,
   "approvedBy": "Claude (regla del founder, 30-nov)",
-  "approvedAt": "2026-12-16T01:59:17.246Z",
-  "approvedHash": "709345983b7e5cab10d191c83fd358932e67e624ec8ef24bf4792dddf1469b26",
+  "approvedAt": "2026-12-16T03:43:45.693Z",
+  "approvedHash": "ffd840fd4c2cef000587af0e95c9e86bf1670c5990cb010ea2178146ebfdf5b5",
   "retired": {
     "android/cobro/caja-cerrada-al-cobrar": "Promete «Abrir caja» al cobrar y la caja «Ninguna», apagadas (VERSION_MINIMA_VARIAS_CAJAS en null). Quitar este renglón al prenderlas (hz:nube0000:nadb8e1e).",
     "dashboard/terminales/elegir-caja-de-un-aparato": "Promete «Abrir caja» al cobrar y la caja «Ninguna», apagadas (VERSION_MINIMA_VARIAS_CAJAS en null). Quitar este renglón al prenderlas (hz:nube0000:nadb8e1e)."
@@ -154,7 +154,7 @@
       "requiredPermissions": []
     },
     "android/impresoras/agregar-y-probar-impresora": {
-      "sha256": "b8ba866d9c19c41798ce885308da76b1e143826970667d3fbc0460c93d0931c3",
+      "sha256": "5785ae1ed717dc8a49c1d1dc8018bdbe5a530422106180f0983adcf9921bc3d4",
       "requiredPermissions": []
     },
     "android/impresoras/la-comanda-no-sale": {
@@ -1002,14 +1002,14 @@
       ]
     },
     "dashboard/menu/crear-o-editar-paquete-de-creditos": {
-      "sha256": "56daee100526349562067bb7b0bd954dbd1dd339357174150eed5940154cbefd",
+      "sha256": "3b7880f53f605c6150bd1ed07cca29e4b141c61990717f3d104460b556eafc28",
       "requiredPermissions": [
         "menu:read",
         "creditPacks:read"
       ]
     },
     "dashboard/menu/crear-o-editar-servicio": {
-      "sha256": "ef6935025b5bd1b487b680ebe5f355cea4559e889846bff3ef0875ba7715d292",
+      "sha256": "669393bc3a45ac41c4f83b65e987be50c46bc830ef8cdb114cccfbf2ccc0ef1b",
       "requiredPermissions": [
         "menu:read"
       ]
@@ -1749,7 +1749,7 @@
       "requiredPermissions": []
     },
     "windows/impresoras/agregar-y-probar-impresora": {
-      "sha256": "7d2580f6d3ff3a9f369d36c5348cacb35f4e17f8b2d46ea1d9b452ec0be2faeb",
+      "sha256": "2edcc541a953dd0b4b8b36552a31483189bc6b0e59ee85c112f1edf09c11280f",
       "requiredPermissions": []
     },
     "windows/impresoras/la-comanda-no-sale": {

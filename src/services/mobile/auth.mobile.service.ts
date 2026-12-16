@@ -822,7 +822,7 @@ function puedeEntrarALaApp(venue: VenueConAlta): boolean {
  */
 export function pickOperationalVenueForLogin<T extends { venue: VenueConAlta }>(venues: T[], noAccessCode?: string): T {
   if (venues.length === 0) {
-    throw new ForbiddenError('No tienes acceso a ningún establecimiento', noAccessCode)
+    throw new ForbiddenError('No tienes acceso a ninguna sucursal', noAccessCode)
   }
 
   const operational = venues.filter(sv => puedeEntrarALaApp(sv.venue))
@@ -832,7 +832,7 @@ export function pickOperationalVenueForLogin<T extends { venue: VenueConAlta }>(
   throw new ForbiddenError(
     venues.length === 1
       ? venueStatusMessage(venues[0].venue.status)
-      : 'Ninguno de tus establecimientos está disponible en este momento. Contacta a soporte.',
+      : 'Ninguna de tus sucursales está disponible en este momento. Contacta a soporte.',
     'VENUE_NOT_OPERATIONAL',
   )
 }
@@ -947,7 +947,7 @@ export async function refreshAccessToken(refreshToken: string, requestedVenueId?
 
   // 3. Get first active venue
   if (staff.venues.length === 0) {
-    throw new ForbiddenError('No tienes acceso a ningún establecimiento')
+    throw new ForbiddenError('No tienes acceso a ninguna sucursal')
   }
 
   // 🔴 El venue NO puede salir de `venues[0]`.
@@ -983,11 +983,11 @@ export async function refreshAccessToken(refreshToken: string, requestedVenueId?
   const sesionEn = requested ?? (venueDeLaSesion ? staff.venues.find(v => v.venueId === venueDeLaSesion) : undefined)
   if (sesionEn && altaSinTerminar(sesionEn.venue)) throw new ForbiddenError(ALTA_SIN_TERMINAR, 'ALTA_SIN_TERMINAR')
   if (requested && !OPERATIONAL_VENUE_STATUSES.includes(requested.venue.status)) {
-    throw new ForbiddenError('Este establecimiento no está operativo')
+    throw new ForbiddenError('Esta sucursal no está operativa')
   }
   if (operationalVenues.length === 0) {
     if (staff.venues.every(sv => altaSinTerminar(sv.venue))) throw new ForbiddenError(ALTA_SIN_TERMINAR, 'ALTA_SIN_TERMINAR')
-    throw new ForbiddenError('Ninguno de tus establecimientos está operativo')
+    throw new ForbiddenError('Ninguna de tus sucursales está operativa')
   }
 
   const carried = venueDeLaSesion ? operationalVenues.find(v => v.venueId === venueDeLaSesion) : undefined

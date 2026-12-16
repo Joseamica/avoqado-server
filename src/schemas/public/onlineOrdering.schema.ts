@@ -42,7 +42,7 @@ const cartItem = z.object({
     .number()
     .int('La cantidad debe ser un número entero')
     .min(1, 'La cantidad mínima es 1')
-    .max(MAX_LINE_QUANTITY, `La cantidad máxima por platillo es ${MAX_LINE_QUANTITY}`),
+    .max(MAX_LINE_QUANTITY, `La cantidad máxima por producto es ${MAX_LINE_QUANTITY}`),
   modifiers: z
     .array(
       z.object({
@@ -55,7 +55,7 @@ const cartItem = z.object({
           .optional(),
       }),
     )
-    .max(30, 'Demasiadas opciones en un platillo')
+    .max(30, 'Demasiadas opciones en un producto')
     .optional(),
   note,
 })
@@ -68,7 +68,7 @@ const renglon = cartItem
   })
   .refine(i => i.creditPackId === undefined || i.quantity === 1, { message: 'Un paquete se compra de uno en uno', path: ['quantity'] })
 
-const items = z.array(renglon).min(1, 'Agrega al menos un platillo').max(MAX_CART_LINES, `Máximo ${MAX_CART_LINES} renglones por pedido`)
+const items = z.array(renglon).min(1, 'Agrega al menos un producto').max(MAX_CART_LINES, `Máximo ${MAX_CART_LINES} renglones por pedido`)
 
 export const publicVenueSchema = z.object({ params: slugParams })
 

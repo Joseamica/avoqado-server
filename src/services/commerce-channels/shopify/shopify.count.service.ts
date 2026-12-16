@@ -137,7 +137,7 @@ export async function refrescarEspejoParaConteo(venueId: string, productIds: str
               : link.importError === FALTA_PERMISO
                 ? 'falta un permiso en Shopify'
                 : !(await hasAccess(venueId))
-                  ? 'el conector con Shopify no está activo en este local'
+                  ? 'el conector con Shopify no está activo en esta sucursal'
                   : null
       if (motivo || link.status !== 'ACTIVE' || sinRed) {
         if (motivo) marcar(motivo)

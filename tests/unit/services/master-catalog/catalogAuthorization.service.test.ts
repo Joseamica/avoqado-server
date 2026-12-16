@@ -119,7 +119,7 @@ describe('authorizeCatalogRequest — route tenant and live role', () => {
   it('looks up the route organization before resolving access and returns 404 when it was deleted', async () => {
     organizationFindUnique.mockResolvedValue(null)
 
-    await expect(authorizeRead()).rejects.toMatchObject({ statusCode: 404, message: 'Organización no encontrada' })
+    await expect(authorizeRead()).rejects.toMatchObject({ statusCode: 404, message: 'Negocio no encontrado' })
 
     expect(staffFindUnique).not.toHaveBeenCalled()
   })

@@ -1,6 +1,7 @@
 import { Request, Response, NextFunction } from 'express'
 import * as creditPackService from '../../services/dashboard/creditPack.dashboard.service'
 import { firmarFotoDelPaquete } from '../../services/shared/creditPacksOnPaidOrder'
+import { clasesQueNoAceptanPaquetes } from '../../services/credits/paqueteVendible'
 import { BadRequestError, ForbiddenError } from '../../errors/AppError'
 import { tienePermisoEnElVenue } from '../../middlewares/permissionFlag.middleware'
 
@@ -11,7 +12,7 @@ import { tienePermisoEnElVenue } from '../../middlewares/permissionFlag.middlewa
  */
 function resolveVenueId(req: Request): string {
   const venueId = req.params.venueId
-  if (!venueId) throw new BadRequestError('Venue ID requerido en la ruta')
+  if (!venueId) throw new BadRequestError('Falta el ID de la sucursal en la ruta')
   return venueId
 }
 
@@ -26,7 +27,15 @@ export async function getCreditPacks(req: Request, res: Response, next: NextFunc
     const venueId = resolveVenueId(req)
     const packs = await creditPackService.getCreditPacks(venueId)
     // `saleProof`: el POS de ANDROID lee esta lista. Es la foto firmada de lo que hoy se vende; la devuelve al entregar (D4).
-    res.json(packs.map(pack => ({ ...pack, saleProof: pack.active ? firmarFotoDelPaquete(pack) : null })))
+    // hz:3a184f5b:D5: `clasesSinPaquetes` (campo nuevo) dice qué clases impiden venderlo; vacío = se vende. La foto se sigue firmando:
+    // lo que una caja ya tenga en su carrito se cobra y se entrega igual (las apps viejas no leen el campo nuevo).
+    res.json(
+      packs.map(pack => ({
+        ...pack,
+        clasesSinPaquetes: clasesQueNoAceptanPaquetes(pack.items),
+        saleProof: pack.active ? firmarFotoDelPaquete(pack) : null,
+      })),
+    )
   } catch (error) {
     next(error)
   }

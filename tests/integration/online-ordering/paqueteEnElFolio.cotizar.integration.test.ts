@@ -14,7 +14,8 @@ import { generateCustomerSession } from '@/jwt.service'
 import onlineOrderingPublicRoutes from '@/routes/public/onlineOrdering.public.routes'
 import { quoteCart, toPublicQuote } from '@/services/online-ordering/quote.service'
 import { fromQuoteSnapshot, toQuoteSnapshot } from '@/services/online-ordering/order.service'
-import { clearPublicMenuCache } from '@/services/online-ordering/menu.service'
+import { clearPublicMenuCache, getPublicMenu } from '@/services/online-ordering/menu.service'
+import { getAvailablePacks } from '@/services/dashboard/creditPack.public.service'
 import { encenderIvaPorProducto } from '../../__helpers__/iva-por-producto'
 
 jest.mock('@/communication/sockets', () => ({
@@ -347,9 +348,13 @@ describe('Paquete en el folio: qué paquete se vende en la tienda y cómo se cot
     expect(q.packs).toEqual([])
   })
 
-  it('un producto agotado hoy (apagado en la lista de productos) no saca su paquete: se cotiza como siempre', async () => {
+  it('un producto agotado hoy (apagado en la lista de productos) no saca su paquete: sale en la carta y se cotiza como siempre', async () => {
     const q = await quoteCart(venueId!, [{ creditPackId: conCafeAgotado, quantity: 1 }], { customerId })
     expect(q).toMatchObject({ ok: true, issues: [], packs: [{ creditPackId: conCafeAgotado }] })
+    clearPublicMenuCache()
+    expect((await getPublicMenu(venueId!)).paquetes?.map(p => p.id)).toContain(conCafeAgotado)
+    // La lista de reservas sí pide todo activo (hz:3a184f5b:D5): son dos reglas a propósito.
+    expect((await getAvailablePacks(venueId!)).map(p => p.id)).not.toContain(conCafeAgotado)
   })
 
   it('el mismo paquete dos veces → PACK_DUPLICATE en el segundo renglón (lineIndex 2)', async () => {

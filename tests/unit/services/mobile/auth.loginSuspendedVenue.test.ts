@@ -76,15 +76,15 @@ describe('pickOperationalVenueForLogin', () => {
   })
 
   it('🔴 stops the login when NOTHING of theirs is operational, naming the state', () => {
-    expect(() => pickOperationalVenueForLogin([venue('unica', 'SUSPENDED')])).toThrow(/suspendido temporalmente/i)
-    expect(() => pickOperationalVenueForLogin([venue('unica', 'ADMIN_SUSPENDED')])).toThrow(/suspendido por el administrador/i)
-    expect(() => pickOperationalVenueForLogin([venue('unica', 'CLOSED')])).toThrow(/cerrado permanentemente/i)
+    expect(() => pickOperationalVenueForLogin([venue('unica', 'SUSPENDED')])).toThrow(/suspendida temporalmente/i)
+    expect(() => pickOperationalVenueForLogin([venue('unica', 'ADMIN_SUSPENDED')])).toThrow(/suspendida por el administrador/i)
+    expect(() => pickOperationalVenueForLogin([venue('unica', 'CLOSED')])).toThrow(/cerrada permanentemente/i)
   })
 
   it('does not put a specific reason on several shops with different states', () => {
     // Saying "cerrado permanentemente" to someone whose other shop is only
     // paused for a week would be a lie that costs a support call.
-    expect(() => pickOperationalVenueForLogin([venue('a', 'CLOSED'), venue('b', 'SUSPENDED')])).toThrow(/ninguno de tus establecimientos/i)
+    expect(() => pickOperationalVenueForLogin([venue('a', 'CLOSED'), venue('b', 'SUSPENDED')])).toThrow(/ninguna de tus sucursales/i)
   })
 
   it('stops someone with no shops at all', () => {
@@ -102,7 +102,7 @@ describe('loginWithEmail — end to end', () => {
   it('🔴 refuses to sign in when the only shop is suspended', async () => {
     prismaMock.staff.findUnique.mockResolvedValue(staffWith([venue('unica', 'ADMIN_SUSPENDED')]))
 
-    await expect(loginWithEmail('gerente@local.com', 'la-contraseña')).rejects.toThrow(/suspendido por el administrador/i)
+    await expect(loginWithEmail('gerente@local.com', 'la-contraseña')).rejects.toThrow(/suspendida por el administrador/i)
     expect(jwtService.generateAccessToken).not.toHaveBeenCalled()
   })
 

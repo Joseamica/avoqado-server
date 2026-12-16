@@ -101,10 +101,10 @@ export async function compOrderItemInTransaction(
     where: { id: itemId, orderId },
     select: { id: true, productName: true, isCortesia: true, total: true, quantity: true, unitPrice: true, creditPackId: true },
   })
-  if (!item) throw new NotFoundError('Artículo no encontrado en la orden')
+  if (!item) throw new NotFoundError('Producto no encontrado en la orden')
   // hz:433063d4:D18: el paquete se cobra a su precio; quitarlo del folio sí se puede.
   if (esRenglonDePaquete(item)) throw errorDePaquete('PACK_LINE_LOCKED')
-  if (item.isCortesia) throw new BadRequestError('El artículo ya está dado de cortesía')
+  if (item.isCortesia) throw new BadRequestError('El producto ya está dado de cortesía')
 
   // R7-1 (ruling de B2): el recálculo es Σ filas; el resto de cabecera sin fila se congela en la suya ANTES del recorte.
   await conservarDescuentoHistorico(tx, orderId, order.discountAmount)
@@ -206,7 +206,7 @@ export async function compWholeOrderInTransaction(
     where: { orderId, isCortesia: false, creditPackId: null },
     select: { id: true, total: true },
   })
-  if (items.length === 0) throw new BadRequestError('La cuenta no tiene artículos por dar de cortesía')
+  if (items.length === 0) throw new BadRequestError('La cuenta no tiene productos por dar de cortesía')
 
   // R7-1 y P5, como en `compOrderItem`: conservar el resto de cabecera y retirar lo dirigido a los renglones ANTES de regalarlos.
   await conservarDescuentoHistorico(tx, orderId, order.discountAmount)

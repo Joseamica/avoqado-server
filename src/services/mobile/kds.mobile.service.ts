@@ -529,7 +529,7 @@ export async function createKdsOrder(venueId: string, input: CreateKdsOrderInput
     throw new BadRequestError('Se requiere orderNumber')
   }
   if (!input.items || input.items.length === 0) {
-    throw new BadRequestError('Se requiere al menos un item')
+    throw new BadRequestError('Se requiere al menos un producto')
   }
 
   // Etapa 1: sin pantalla de cocina, la venta no guarda comanda. Los pedidos de Uber NO pasan por aquí.

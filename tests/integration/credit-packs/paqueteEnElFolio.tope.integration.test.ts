@@ -375,7 +375,7 @@ describe('el escritor común respeta el tope del paquete', () => {
     ).rejects.toMatchObject({ code: 'PACK_MONEY_RESERVED', message: RESERVADO })
     // Sin el paquete, la misma promoción a medias contesta lo de hoy.
     await expect(panel({ paymentId: f.cobros[0], items: [{ orderItemId: f.promo[0] }] })).rejects.toMatchObject({
-      message: 'Una promoción se reembolsa completa. Selecciona todos sus artículos o ninguno.',
+      message: 'Una promoción se reembolsa completa. Selecciona todos sus productos o ninguno.',
     })
     expect(await reembolsos(f)).toHaveLength(0)
   })

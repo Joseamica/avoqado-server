@@ -3157,8 +3157,16 @@
     ],
     "avoqado-android:app/src/main/java/com/avoqado/pos/onlineorders/data/ImpresionDePedidoEnLinea.kt": [
       {
+        "pagina": "android/impresoras/agregar-y-probar-impresora",
+        "sourceRef": "9a562f05ed6a24165a9d71630b595ed0142f72d9"
+      },
+      {
         "pagina": "android/pedidos-en-linea/atender-pedidos-en-linea",
         "sourceRef": "a4e7d854341cdef73bf94ff109a9b54e0f029bf9"
+      },
+      {
+        "pagina": "windows/impresoras/agregar-y-probar-impresora",
+        "sourceRef": "9a562f05ed6a24165a9d71630b595ed0142f72d9"
       },
       {
         "pagina": "windows/pedidos-en-linea/atender-pedidos-en-linea",
@@ -3307,12 +3315,20 @@
     ],
     "avoqado-android:app/src/main/java/com/avoqado/pos/onlineorders/presentation/TextosPedidosEnLinea.kt": [
       {
+        "pagina": "android/impresoras/agregar-y-probar-impresora",
+        "sourceRef": "9a562f05ed6a24165a9d71630b595ed0142f72d9"
+      },
+      {
         "pagina": "android/pedidos-en-linea/atender-pedidos-en-linea",
         "sourceRef": "a4e7d854341cdef73bf94ff109a9b54e0f029bf9"
       },
       {
         "pagina": "android/pedidos-en-linea/cobrar-pedidos-que-se-preparan-al-llegar",
         "sourceRef": "131bd63d8bd5506f0592378e32a631650aafe17d"
+      },
+      {
+        "pagina": "windows/impresoras/agregar-y-probar-impresora",
+        "sourceRef": "9a562f05ed6a24165a9d71630b595ed0142f72d9"
       },
       {
         "pagina": "windows/pedidos-en-linea/atender-pedidos-en-linea",
@@ -4896,7 +4912,7 @@
     "avoqado-android:app/src/main/java/com/avoqado/pos/printing/data/ComandaPrinter.kt": [
       {
         "pagina": "android/impresoras/agregar-y-probar-impresora",
-        "sourceRef": "0f81182e282289259ae2d3492db0ad54f7688a74"
+        "sourceRef": "9a562f05ed6a24165a9d71630b595ed0142f72d9"
       },
       {
         "pagina": "android/impresoras/pantalla-de-cocina-sin-internet",
@@ -4904,7 +4920,7 @@
       },
       {
         "pagina": "windows/impresoras/agregar-y-probar-impresora",
-        "sourceRef": "0f81182e282289259ae2d3492db0ad54f7688a74"
+        "sourceRef": "9a562f05ed6a24165a9d71630b595ed0142f72d9"
       },
       {
         "pagina": "windows/impresoras/la-comanda-no-sale",
@@ -4948,11 +4964,11 @@
     "avoqado-android:app/src/main/java/com/avoqado/pos/printing/data/PrinterService.kt": [
       {
         "pagina": "android/impresoras/agregar-y-probar-impresora",
-        "sourceRef": "0f81182e282289259ae2d3492db0ad54f7688a74"
+        "sourceRef": "9a562f05ed6a24165a9d71630b595ed0142f72d9"
       },
       {
         "pagina": "windows/impresoras/agregar-y-probar-impresora",
-        "sourceRef": "0f81182e282289259ae2d3492db0ad54f7688a74"
+        "sourceRef": "9a562f05ed6a24165a9d71630b595ed0142f72d9"
       }
     ],
     "avoqado-android:app/src/main/java/com/avoqado/pos/printing/data/ReintentoDeComanda.kt": [
@@ -4994,11 +5010,11 @@
     "avoqado-android:app/src/main/java/com/avoqado/pos/printing/data/model/PrinterModels.kt": [
       {
         "pagina": "android/impresoras/agregar-y-probar-impresora",
-        "sourceRef": "0f81182e282289259ae2d3492db0ad54f7688a74"
+        "sourceRef": "9a562f05ed6a24165a9d71630b595ed0142f72d9"
       },
       {
         "pagina": "windows/impresoras/agregar-y-probar-impresora",
-        "sourceRef": "0f81182e282289259ae2d3492db0ad54f7688a74"
+        "sourceRef": "9a562f05ed6a24165a9d71630b595ed0142f72d9"
       }
     ],
     "avoqado-android:app/src/main/java/com/avoqado/pos/printing/presentation/ImpresorasDeEstaCaja.kt": [
@@ -5008,7 +5024,7 @@
       },
       {
         "pagina": "windows/impresoras/agregar-y-probar-impresora",
-        "sourceRef": "0f81182e282289259ae2d3492db0ad54f7688a74"
+        "sourceRef": "9a562f05ed6a24165a9d71630b595ed0142f72d9"
       },
       {
         "pagina": "windows/impresoras/la-comanda-no-sale",
@@ -5018,21 +5034,21 @@
     "avoqado-android:app/src/main/java/com/avoqado/pos/printing/presentation/PrinterConfigSheet.kt": [
       {
         "pagina": "android/impresoras/agregar-y-probar-impresora",
-        "sourceRef": "0f81182e282289259ae2d3492db0ad54f7688a74"
+        "sourceRef": "9a562f05ed6a24165a9d71630b595ed0142f72d9"
       },
       {
         "pagina": "windows/impresoras/agregar-y-probar-impresora",
-        "sourceRef": "0f81182e282289259ae2d3492db0ad54f7688a74"
+        "sourceRef": "9a562f05ed6a24165a9d71630b595ed0142f72d9"
       }
     ],
     "avoqado-android:app/src/main/java/com/avoqado/pos/printing/presentation/PrinterSettingsSheet.kt": [
       {
         "pagina": "android/impresoras/agregar-y-probar-impresora",
-        "sourceRef": "0f81182e282289259ae2d3492db0ad54f7688a74"
+        "sourceRef": "9a562f05ed6a24165a9d71630b595ed0142f72d9"
       },
       {
         "pagina": "windows/impresoras/agregar-y-probar-impresora",
-        "sourceRef": "0f81182e282289259ae2d3492db0ad54f7688a74"
+        "sourceRef": "9a562f05ed6a24165a9d71630b595ed0142f72d9"
       }
     ],
     "avoqado-android:app/src/main/java/com/avoqado/pos/printing/receiptlayout/ReceiptLayoutInterpreter.kt": [
@@ -5584,7 +5600,7 @@
       },
       {
         "pagina": "android/impresoras/agregar-y-probar-impresora",
-        "sourceRef": "0f81182e282289259ae2d3492db0ad54f7688a74"
+        "sourceRef": "9a562f05ed6a24165a9d71630b595ed0142f72d9"
       },
       {
         "pagina": "android/impresoras/la-comanda-no-sale",
@@ -5708,7 +5724,7 @@
       },
       {
         "pagina": "windows/impresoras/agregar-y-probar-impresora",
-        "sourceRef": "0f81182e282289259ae2d3492db0ad54f7688a74"
+        "sourceRef": "9a562f05ed6a24165a9d71630b595ed0142f72d9"
       },
       {
         "pagina": "windows/impresoras/la-comanda-no-sale",
@@ -5824,7 +5840,7 @@
       },
       {
         "pagina": "android/impresoras/agregar-y-probar-impresora",
-        "sourceRef": "0f81182e282289259ae2d3492db0ad54f7688a74"
+        "sourceRef": "9a562f05ed6a24165a9d71630b595ed0142f72d9"
       },
       {
         "pagina": "windows/clientes/pantalla-del-cliente",
@@ -5832,7 +5848,7 @@
       },
       {
         "pagina": "windows/impresoras/agregar-y-probar-impresora",
-        "sourceRef": "0f81182e282289259ae2d3492db0ad54f7688a74"
+        "sourceRef": "9a562f05ed6a24165a9d71630b595ed0142f72d9"
       }
     ],
     "avoqado-android:app/src/main/java/com/avoqado/pos/settings/ajustes/CatalogoDeAjustes.kt": [
@@ -5846,7 +5862,7 @@
       },
       {
         "pagina": "android/impresoras/agregar-y-probar-impresora",
-        "sourceRef": "0f81182e282289259ae2d3492db0ad54f7688a74"
+        "sourceRef": "9a562f05ed6a24165a9d71630b595ed0142f72d9"
       },
       {
         "pagina": "windows/ayuda/ajustes-de-este-aparato",
@@ -5858,7 +5874,7 @@
       },
       {
         "pagina": "windows/impresoras/agregar-y-probar-impresora",
-        "sourceRef": "0f81182e282289259ae2d3492db0ad54f7688a74"
+        "sourceRef": "9a562f05ed6a24165a9d71630b595ed0142f72d9"
       },
       {
         "pagina": "windows/personal/bloqueo-de-pantalla",
@@ -5888,7 +5904,7 @@
       },
       {
         "pagina": "android/impresoras/agregar-y-probar-impresora",
-        "sourceRef": "0f81182e282289259ae2d3492db0ad54f7688a74"
+        "sourceRef": "9a562f05ed6a24165a9d71630b595ed0142f72d9"
       },
       {
         "pagina": "android/lealtad/ajustar-sellos",
@@ -5912,7 +5928,7 @@
       },
       {
         "pagina": "windows/impresoras/agregar-y-probar-impresora",
-        "sourceRef": "0f81182e282289259ae2d3492db0ad54f7688a74"
+        "sourceRef": "9a562f05ed6a24165a9d71630b595ed0142f72d9"
       },
       {
         "pagina": "windows/lealtad/ajustar-sellos",
@@ -5966,7 +5982,7 @@
       },
       {
         "pagina": "android/impresoras/agregar-y-probar-impresora",
-        "sourceRef": "0f81182e282289259ae2d3492db0ad54f7688a74"
+        "sourceRef": "9a562f05ed6a24165a9d71630b595ed0142f72d9"
       },
       {
         "pagina": "windows/clientes/pantalla-del-cliente",
@@ -5974,7 +5990,7 @@
       },
       {
         "pagina": "windows/impresoras/agregar-y-probar-impresora",
-        "sourceRef": "0f81182e282289259ae2d3492db0ad54f7688a74"
+        "sourceRef": "9a562f05ed6a24165a9d71630b595ed0142f72d9"
       },
       {
         "pagina": "windows/personal/registrar-huellas",
@@ -8078,7 +8094,7 @@
     "avoqado-android:desktop/plataforma/src/main/java/android/bluetooth/BluetoothAdapter.java": [
       {
         "pagina": "windows/impresoras/agregar-y-probar-impresora",
-        "sourceRef": "0f81182e282289259ae2d3492db0ad54f7688a74"
+        "sourceRef": "9a562f05ed6a24165a9d71630b595ed0142f72d9"
       }
     ],
     "avoqado-android:desktop/plataforma/src/main/java/android/content/pm/PackageInfo.java": [
@@ -8416,7 +8432,7 @@
     "avoqado-android:desktop/pos/src/main/kotlin/com/avoqado/pos/escritorio/impresion/ImpresorasDeWindows.kt": [
       {
         "pagina": "windows/impresoras/agregar-y-probar-impresora",
-        "sourceRef": "0f81182e282289259ae2d3492db0ad54f7688a74"
+        "sourceRef": "9a562f05ed6a24165a9d71630b595ed0142f72d9"
       }
     ],
     "avoqado-android:desktop/pos/src/main/kotlin/com/avoqado/pos/escritorio/teclado/LectorDePistola.kt": [
@@ -8450,13 +8466,13 @@
     "avoqado-android:desktop/pos/src/main/kotlin/com/avoqado/pos/printing/data/SunmiInnerPrinter.kt": [
       {
         "pagina": "windows/impresoras/agregar-y-probar-impresora",
-        "sourceRef": "0f81182e282289259ae2d3492db0ad54f7688a74"
+        "sourceRef": "9a562f05ed6a24165a9d71630b595ed0142f72d9"
       }
     ],
     "avoqado-android:desktop/pos/src/main/kotlin/com/avoqado/pos/printing/data/UsbPrinterManager.kt": [
       {
         "pagina": "windows/impresoras/agregar-y-probar-impresora",
-        "sourceRef": "0f81182e282289259ae2d3492db0ad54f7688a74"
+        "sourceRef": "9a562f05ed6a24165a9d71630b595ed0142f72d9"
       },
       {
         "pagina": "windows/impresoras/la-comanda-no-sale",
@@ -10129,6 +10145,12 @@
         "sourceRef": "c1496d157bb199a6654ccdcac3b2dbaafdb1d005"
       }
     ],
+    "avoqado-web-dashboard:avoqado-android/app/src/main/java/com/avoqado/pos/customers/presentation/CustomerCreditsViewModel.kt": [
+      {
+        "pagina": "dashboard/menu/crear-o-editar-paquete-de-creditos",
+        "sourceRef": "60803518a3a0d48109f2ad624bd000a47541a185"
+      }
+    ],
     "avoqado-web-dashboard:avoqado-android/app/src/main/java/com/avoqado/pos/onlineorders/data/VigilanteDePedidosEnLinea.kt": [
       {
         "pagina": "dashboard/pedidos-en-linea/pagar-en-linea-pedidos-que-entran-solos",
@@ -10168,7 +10190,7 @@
     "avoqado-web-dashboard:avoqado-booking-widget/src/components/ui/PaqueteExtras.tsx": [
       {
         "pagina": "dashboard/menu/crear-o-editar-paquete-de-creditos",
-        "sourceRef": "d883562edd583becbc3b9e0b4d800e6717d0a0d2"
+        "sourceRef": "60803518a3a0d48109f2ad624bd000a47541a185"
       }
     ],
     "avoqado-web-dashboard:avoqado-booking-widget/src/order/components/TrackingScreen.tsx": [
@@ -10201,6 +10223,12 @@
       {
         "pagina": "dashboard/caja/corte-que-cuadra-con-el-banco",
         "sourceRef": "c1496d157bb199a6654ccdcac3b2dbaafdb1d005"
+      }
+    ],
+    "avoqado-web-dashboard:avoqado-server/src/controllers/dashboard/creditPack.dashboard.controller.ts": [
+      {
+        "pagina": "dashboard/menu/crear-o-editar-paquete-de-creditos",
+        "sourceRef": "60803518a3a0d48109f2ad624bd000a47541a185"
       }
     ],
     "avoqado-web-dashboard:avoqado-server/src/controllers/dashboard/financialConnection.controller.ts": [
@@ -10468,7 +10496,7 @@
       },
       {
         "pagina": "dashboard/menu/crear-o-editar-servicio",
-        "sourceRef": "1fe15c5cd61ffe8386b239114ea6c8eb6f5e006a"
+        "sourceRef": "60803518a3a0d48109f2ad624bd000a47541a185"
       },
       {
         "pagina": "dashboard/pagos/enviar-recibo-por-correo",
@@ -10550,7 +10578,7 @@
     "avoqado-web-dashboard:avoqado-server/src/routes/dashboard/creditPack.routes.ts": [
       {
         "pagina": "dashboard/menu/crear-o-editar-paquete-de-creditos",
-        "sourceRef": "d883562edd583becbc3b9e0b4d800e6717d0a0d2"
+        "sourceRef": "60803518a3a0d48109f2ad624bd000a47541a185"
       }
     ],
     "avoqado-web-dashboard:avoqado-server/src/routes/dashboard/financialConnection.routes.ts": [
@@ -10600,7 +10628,7 @@
       },
       {
         "pagina": "dashboard/menu/crear-o-editar-servicio",
-        "sourceRef": "1fe15c5cd61ffe8386b239114ea6c8eb6f5e006a"
+        "sourceRef": "60803518a3a0d48109f2ad624bd000a47541a185"
       },
       {
         "pagina": "dashboard/menu/crear-producto",
@@ -10732,7 +10760,17 @@
     "avoqado-web-dashboard:avoqado-server/src/services/credits/ilimitado.ts": [
       {
         "pagina": "dashboard/menu/crear-o-editar-paquete-de-creditos",
-        "sourceRef": "d883562edd583becbc3b9e0b4d800e6717d0a0d2"
+        "sourceRef": "60803518a3a0d48109f2ad624bd000a47541a185"
+      }
+    ],
+    "avoqado-web-dashboard:avoqado-server/src/services/credits/paqueteVendible.ts": [
+      {
+        "pagina": "dashboard/menu/crear-o-editar-paquete-de-creditos",
+        "sourceRef": "60803518a3a0d48109f2ad624bd000a47541a185"
+      },
+      {
+        "pagina": "dashboard/menu/crear-o-editar-servicio",
+        "sourceRef": "60803518a3a0d48109f2ad624bd000a47541a185"
       }
     ],
     "avoqado-web-dashboard:avoqado-server/src/services/dashboard/availableBalance.dashboard.service.ts": [
@@ -10750,7 +10788,17 @@
     "avoqado-web-dashboard:avoqado-server/src/services/dashboard/creditPack.dashboard.service.ts": [
       {
         "pagina": "dashboard/menu/crear-o-editar-paquete-de-creditos",
-        "sourceRef": "d883562edd583becbc3b9e0b4d800e6717d0a0d2"
+        "sourceRef": "60803518a3a0d48109f2ad624bd000a47541a185"
+      }
+    ],
+    "avoqado-web-dashboard:avoqado-server/src/services/dashboard/creditPack.public.service.ts": [
+      {
+        "pagina": "dashboard/menu/crear-o-editar-paquete-de-creditos",
+        "sourceRef": "60803518a3a0d48109f2ad624bd000a47541a185"
+      },
+      {
+        "pagina": "dashboard/menu/crear-o-editar-servicio",
+        "sourceRef": "60803518a3a0d48109f2ad624bd000a47541a185"
       }
     ],
     "avoqado-web-dashboard:avoqado-server/src/services/dashboard/customer.dashboard.service.ts": [
@@ -11310,11 +11358,11 @@
       },
       {
         "pagina": "dashboard/menu/crear-o-editar-paquete-de-creditos",
-        "sourceRef": "d883562edd583becbc3b9e0b4d800e6717d0a0d2"
+        "sourceRef": "60803518a3a0d48109f2ad624bd000a47541a185"
       },
       {
         "pagina": "dashboard/menu/crear-o-editar-servicio",
-        "sourceRef": "1fe15c5cd61ffe8386b239114ea6c8eb6f5e006a"
+        "sourceRef": "60803518a3a0d48109f2ad624bd000a47541a185"
       },
       {
         "pagina": "dashboard/menu/crear-producto",
@@ -11508,11 +11556,11 @@
       },
       {
         "pagina": "dashboard/menu/crear-o-editar-paquete-de-creditos",
-        "sourceRef": "d883562edd583becbc3b9e0b4d800e6717d0a0d2"
+        "sourceRef": "60803518a3a0d48109f2ad624bd000a47541a185"
       },
       {
         "pagina": "dashboard/menu/crear-o-editar-servicio",
-        "sourceRef": "1fe15c5cd61ffe8386b239114ea6c8eb6f5e006a"
+        "sourceRef": "60803518a3a0d48109f2ad624bd000a47541a185"
       },
       {
         "pagina": "dashboard/menu/crear-producto",
@@ -11682,11 +11730,11 @@
       },
       {
         "pagina": "dashboard/menu/crear-o-editar-paquete-de-creditos",
-        "sourceRef": "d883562edd583becbc3b9e0b4d800e6717d0a0d2"
+        "sourceRef": "60803518a3a0d48109f2ad624bd000a47541a185"
       },
       {
         "pagina": "dashboard/menu/crear-o-editar-servicio",
-        "sourceRef": "1fe15c5cd61ffe8386b239114ea6c8eb6f5e006a"
+        "sourceRef": "60803518a3a0d48109f2ad624bd000a47541a185"
       },
       {
         "pagina": "dashboard/menu/crear-producto",
@@ -11874,11 +11922,11 @@
       },
       {
         "pagina": "dashboard/menu/crear-o-editar-paquete-de-creditos",
-        "sourceRef": "d883562edd583becbc3b9e0b4d800e6717d0a0d2"
+        "sourceRef": "60803518a3a0d48109f2ad624bd000a47541a185"
       },
       {
         "pagina": "dashboard/menu/crear-o-editar-servicio",
-        "sourceRef": "1fe15c5cd61ffe8386b239114ea6c8eb6f5e006a"
+        "sourceRef": "60803518a3a0d48109f2ad624bd000a47541a185"
       },
       {
         "pagina": "dashboard/menu/crear-producto",
@@ -11912,7 +11960,11 @@
     "avoqado-web-dashboard:src/locales/es/creditPacks.json": [
       {
         "pagina": "dashboard/menu/crear-o-editar-paquete-de-creditos",
-        "sourceRef": "d883562edd583becbc3b9e0b4d800e6717d0a0d2"
+        "sourceRef": "60803518a3a0d48109f2ad624bd000a47541a185"
+      },
+      {
+        "pagina": "dashboard/menu/crear-o-editar-servicio",
+        "sourceRef": "60803518a3a0d48109f2ad624bd000a47541a185"
       },
       {
         "pagina": "dashboard/pedidos-en-linea/vender-paquetes-en-la-tienda-en-linea",
@@ -12043,8 +12095,12 @@
         "sourceRef": "1fe15c5cd61ffe8386b239114ea6c8eb6f5e006a"
       },
       {
+        "pagina": "dashboard/menu/crear-o-editar-paquete-de-creditos",
+        "sourceRef": "60803518a3a0d48109f2ad624bd000a47541a185"
+      },
+      {
         "pagina": "dashboard/menu/crear-o-editar-servicio",
-        "sourceRef": "1fe15c5cd61ffe8386b239114ea6c8eb6f5e006a"
+        "sourceRef": "60803518a3a0d48109f2ad624bd000a47541a185"
       },
       {
         "pagina": "dashboard/menu/crear-producto",
@@ -12376,7 +12432,7 @@
       },
       {
         "pagina": "dashboard/menu/crear-o-editar-paquete-de-creditos",
-        "sourceRef": "d883562edd583becbc3b9e0b4d800e6717d0a0d2"
+        "sourceRef": "60803518a3a0d48109f2ad624bd000a47541a185"
       },
       {
         "pagina": "dashboard/pagos/enviar-recibo-por-correo",
@@ -12634,13 +12690,13 @@
     "avoqado-web-dashboard:src/pages/CreditPacks/CreditPackForm.tsx": [
       {
         "pagina": "dashboard/menu/crear-o-editar-paquete-de-creditos",
-        "sourceRef": "d883562edd583becbc3b9e0b4d800e6717d0a0d2"
+        "sourceRef": "60803518a3a0d48109f2ad624bd000a47541a185"
       }
     ],
     "avoqado-web-dashboard:src/pages/CreditPacks/CreditPackPurchases.tsx": [
       {
         "pagina": "dashboard/menu/crear-o-editar-paquete-de-creditos",
-        "sourceRef": "d883562edd583becbc3b9e0b4d800e6717d0a0d2"
+        "sourceRef": "60803518a3a0d48109f2ad624bd000a47541a185"
       },
       {
         "pagina": "dashboard/reembolsos/devolver-paquete-comprado-en-la-tienda",
@@ -12650,11 +12706,17 @@
     "avoqado-web-dashboard:src/pages/CreditPacks/CreditPacks.tsx": [
       {
         "pagina": "dashboard/menu/crear-o-editar-paquete-de-creditos",
-        "sourceRef": "d883562edd583becbc3b9e0b4d800e6717d0a0d2"
+        "sourceRef": "60803518a3a0d48109f2ad624bd000a47541a185"
       },
       {
         "pagina": "dashboard/pedidos-en-linea/vender-paquetes-en-la-tienda-en-linea",
         "sourceRef": "5622b2792008559c4ce89fb9d78842dbc432a337"
+      }
+    ],
+    "avoqado-web-dashboard:src/pages/CreditPacks/PaquetesQueDejanDeVenderse.tsx": [
+      {
+        "pagina": "dashboard/menu/crear-o-editar-servicio",
+        "sourceRef": "60803518a3a0d48109f2ad624bd000a47541a185"
       }
     ],
     "avoqado-web-dashboard:src/pages/CreditPacks/PurchaseOrigin.tsx": [
@@ -12674,7 +12736,7 @@
       },
       {
         "pagina": "dashboard/menu/crear-o-editar-paquete-de-creditos",
-        "sourceRef": "d883562edd583becbc3b9e0b4d800e6717d0a0d2"
+        "sourceRef": "60803518a3a0d48109f2ad624bd000a47541a185"
       }
     ],
     "avoqado-web-dashboard:src/pages/Customers/CustomerGroups.tsx": [
@@ -13104,7 +13166,7 @@
     "avoqado-web-dashboard:src/pages/Menu/Services/ServiceFormDialog.tsx": [
       {
         "pagina": "dashboard/menu/crear-o-editar-servicio",
-        "sourceRef": "1fe15c5cd61ffe8386b239114ea6c8eb6f5e006a"
+        "sourceRef": "60803518a3a0d48109f2ad624bd000a47541a185"
       },
       {
         "pagina": "dashboard/pedidos-en-linea/vender-paquetes-en-la-tienda-en-linea",
@@ -13114,13 +13176,13 @@
     "avoqado-web-dashboard:src/pages/Menu/Services/ServiceTypeSelectorDialog.tsx": [
       {
         "pagina": "dashboard/menu/crear-o-editar-servicio",
-        "sourceRef": "1fe15c5cd61ffe8386b239114ea6c8eb6f5e006a"
+        "sourceRef": "60803518a3a0d48109f2ad624bd000a47541a185"
       }
     ],
     "avoqado-web-dashboard:src/pages/Menu/Services/Services.tsx": [
       {
         "pagina": "dashboard/menu/crear-o-editar-servicio",
-        "sourceRef": "1fe15c5cd61ffe8386b239114ea6c8eb6f5e006a"
+        "sourceRef": "60803518a3a0d48109f2ad624bd000a47541a185"
       }
     ],
     "avoqado-web-dashboard:src/pages/OnlineOrdering/OnlineOrderingPage.tsx": [
@@ -13848,11 +13910,11 @@
       },
       {
         "pagina": "dashboard/menu/crear-o-editar-paquete-de-creditos",
-        "sourceRef": "d883562edd583becbc3b9e0b4d800e6717d0a0d2"
+        "sourceRef": "60803518a3a0d48109f2ad624bd000a47541a185"
       },
       {
         "pagina": "dashboard/menu/crear-o-editar-servicio",
-        "sourceRef": "1fe15c5cd61ffe8386b239114ea6c8eb6f5e006a"
+        "sourceRef": "60803518a3a0d48109f2ad624bd000a47541a185"
       },
       {
         "pagina": "dashboard/menu/crear-producto",
@@ -14012,7 +14074,7 @@
     "avoqado-web-dashboard:src/types/creditPack.ts": [
       {
         "pagina": "dashboard/menu/crear-o-editar-paquete-de-creditos",
-        "sourceRef": "d883562edd583becbc3b9e0b4d800e6717d0a0d2"
+        "sourceRef": "60803518a3a0d48109f2ad624bd000a47541a185"
       }
     ],
     "avoqado-web-dashboard:src/utils/dashboard-comparison.ts": [

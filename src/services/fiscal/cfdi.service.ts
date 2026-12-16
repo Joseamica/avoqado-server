@@ -895,7 +895,7 @@ export async function ventaConDevolucion(orderId: string, db: Pick<Prisma.Transa
 }
 /** D9 (B3a): no queda ningún concepto con importe que facturar. */
 export const MOTIVO_TODO_CORTESIA =
-  'Esta venta no tiene importe que facturar: todos sus artículos son cortesía o tienen descuento completo.'
+  'Esta venta no tiene importe que facturar: todos sus productos son cortesía o tienen descuento completo.'
 /** Venta MIXTA sin contrato: el dueño la desbloquea confirmando que el precio ya incluía IVA (§4.6). */
 export const MOTIVO_CONTRATO_DESCONOCIDO =
   'Esta venta tiene productos con IVA distinto de 16 % y no consta que se cobró con IVA incluido; confírmalo antes de facturar.'

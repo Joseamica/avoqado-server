@@ -343,7 +343,7 @@ describe('póliza de BAJA al libro', () => {
 // esconde como `reason: 'error'`, que el MCP leía como «re-siembra el catálogo»).
 describe('pólizas del activo con la contabilidad pausada por IVA mixto', () => {
   const MOTIVO =
-    'La contabilidad de Avoqado todavía no maneja ventas con IVA distinto de 16 %. Como esta organización ya tuvo productos con otra tasa, las pólizas y el cierre de periodo están pausados. Escríbenos a hola@avoqado.io si lo necesitas.'
+    'La contabilidad de Avoqado todavía no maneja ventas con IVA distinto de 16 %. Como este negocio ya tuvo productos con otra tasa, las pólizas y el cierre de periodo están pausados. Escríbenos a hola@avoqado.io si lo necesitas.'
   const pausa = () => new ConflictError(MOTIVO, 'CONTABILIDAD_IVA_MIXTO')
 
   it('alta: el activo se registra igual y responde ledgerReason ivaMixto con el motivo', async () => {

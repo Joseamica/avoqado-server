@@ -21,6 +21,7 @@ const mockAudit = jest.fn()
 const mockVenueFindUnique = jest.fn()
 const mockPackFindMany = jest.fn()
 const mockSell = jest.fn()
+const mockPurchaseCount = jest.fn()
 
 jest.mock('@/services/dashboard/creditPack.dashboard.service', () => ({
   getCreditPacks: (...a: unknown[]) => mockGetPacks(...(a as [])),
@@ -48,6 +49,7 @@ jest.mock('@/utils/prismaClient', () => ({
     staffVenue: { findFirst: (...a: unknown[]) => mockStaffVenueFindFirst(...(a as [])) },
     venue: { findUnique: (...a: unknown[]) => mockVenueFindUnique(...(a as [])) },
     creditPack: { findMany: (...a: unknown[]) => mockPackFindMany(...(a as [])) },
+    creditPackPurchase: { count: (...a: unknown[]) => mockPurchaseCount(...(a as [])) },
   },
 }))
 
@@ -78,7 +80,7 @@ describe('list_credit_packs (read, creditPacks:read)', () => {
         currency: 'MXN',
         active: true,
         _count: { purchases: 7 },
-        items: [{ product: { name: 'Clase Yoga' }, quantity: 10 }],
+        items: [{ product: { name: 'Clase Yoga', allowCreditRedemption: true, deletedAt: null, active: true }, quantity: 10 }],
       },
       { id: 'cp2', name: 'Viejo', price: 100, currency: 'MXN', active: false, _count: { purchases: 0 }, items: [] },
     ])
@@ -88,9 +90,36 @@ describe('list_credit_packs (read, creditPacks:read)', () => {
       id: 'cp1',
       name: 'Paquete 10 clases',
       price: 1500,
+      notSellableBecause: [],
       sold: 7,
       includes: [{ product: 'Clase Yoga', credits: 10 }],
     })
+  })
+
+  // hz:3a184f5b:D5
+  it('dice qué clases impiden vender un paquete «a la venta» (no acepta paquetes o borrada; desactivada no)', async () => {
+    const clase = (name: string, extra = {}) => ({
+      product: { name, allowCreditRedemption: true, deletedAt: null, active: true, ...extra },
+      quantity: 1,
+    })
+    mockGetPacks.mockResolvedValueOnce([
+      {
+        id: 'cp1',
+        name: 'Mixto',
+        price: 1,
+        currency: 'MXN',
+        active: true,
+        _count: { purchases: 0 },
+        items: [
+          clase('Yoga', { allowCreditRedemption: false }),
+          clase('Spinning'),
+          clase('Pilates', { active: false }), // oculta del menú: se sigue canjeando en mostrador (Codex D5 r1 #5)
+          clase('Box', { deletedAt: new Date() }),
+        ],
+      },
+    ])
+    const out = parse(await call('list_credit_packs', { venueId: 'v1' }))
+    expect(out.creditPacks[0].notSellableBecause).toEqual(['Yoga', 'Box'])
   })
 
   it('reporta el destacado del paquete como badge, o null si no tiene', async () => {
@@ -367,6 +396,59 @@ describe('D679 · Ilimitado en las herramientas de créditos', () => {
       'number',
       'number',
     ])
+  })
+
+  // hz:3a184f5b:D5: con la vista previa la cajera cobra por fuera; por eso rechaza ANTES de ella (Codex r1 #4). Al confirmar
+  // ya cobró: se entrega aunque la clase se apagara entre medias (Codex r2 #1).
+  const yogaApagado = () => [
+    {
+      id: 'cp1',
+      name: 'Yoga y Spinning',
+      price: 1500,
+      items: [
+        { quantity: 5, product: { name: 'Yoga', allowCreditRedemption: false, deletedAt: null } },
+        { quantity: 5, product: { name: 'Spinning', allowCreditRedemption: true, deletedAt: null } },
+      ],
+    },
+  ]
+
+  it('sell_credit_pack no ofrece la vista previa de un paquete con una clase que no acepta paquetes', async () => {
+    mockCustomerFindMany.mockResolvedValueOnce([{ id: 'c1', firstName: 'Ana', lastName: 'T' }])
+    mockPackFindMany.mockResolvedValueOnce(yogaApagado())
+    const out = parse(await call('sell_credit_pack', { venueId: 'v1', customerSearch: 'ana', packSearch: 'yoga' }))
+    expect(out).toMatchObject({ ok: false, notSellable: true })
+    expect(out.error).toContain('«Yoga» no acepta paquetes')
+    expect(out).not.toHaveProperty('requiresConfirmation')
+    expect(mockSell).not.toHaveBeenCalled()
+  })
+
+  it('sell_credit_pack dice el tope por cliente ANTES de la vista previa (Codex D5 r3 #1)', async () => {
+    mockCustomerFindMany.mockResolvedValueOnce([{ id: 'c1', firstName: 'Ana', lastName: 'T' }])
+    mockPackFindMany.mockResolvedValueOnce([
+      {
+        id: 'cp1',
+        name: 'Bienvenida',
+        price: 100,
+        maxPerCustomer: 1,
+        items: [{ quantity: 1, product: { name: 'Yoga', allowCreditRedemption: true, deletedAt: null } }],
+      },
+    ])
+    mockPurchaseCount.mockResolvedValueOnce(1)
+    const out = parse(await call('sell_credit_pack', { venueId: 'v1', customerSearch: 'ana', packSearch: 'bien' }))
+    expect(out).toMatchObject({ ok: false, notSellable: true })
+    expect(out.error).toContain('máximo de 1')
+    expect(out).not.toHaveProperty('requiresConfirmation')
+    expect(mockPurchaseCount.mock.calls[0][0].where).toMatchObject({ venueId: 'v1', customerId: 'c1', creditPackId: 'cp1' })
+  })
+
+  it('sell_credit_pack al confirmar entrega aunque la clase se haya apagado después de la vista previa', async () => {
+    mockCustomerFindMany.mockResolvedValueOnce([{ id: 'c1', firstName: 'Ana', lastName: 'T' }])
+    mockPackFindMany.mockResolvedValueOnce(yogaApagado())
+    mockStaffVenueFindFirst.mockResolvedValueOnce({ id: 'sv-1' })
+    mockSell.mockResolvedValueOnce({ id: 'pur-1' })
+    const out = parse(await call('sell_credit_pack', { venueId: 'v1', customerSearch: 'ana', packSearch: 'yoga', confirm: true }))
+    expect(out).toMatchObject({ ok: true, sold: { purchaseId: 'pur-1' } })
+    expect(mockSell).toHaveBeenCalledTimes(1)
   })
 
   it('list_credit_packs y sell_credit_pack: el renglón Ilimitado agrega unlimited y display; el normal igual que hoy', async () => {
