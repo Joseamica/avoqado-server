@@ -1,0 +1,106 @@
+/**
+ * Planes libres C4: la dueña paga su plan por transferencia (/api/v1/dashboard/venues/:venueId/plan/transferencia). El token va en el
+ * montaje y el permiso en cada ruta (`planesLibres.routes.ts`).
+ *
+ * Delgado: `zod` revisa la forma (en español) y las reglas son de `intentos.service.ts`, cuyos errores pasan tal cual. En el aviso
+ * (multipart) los números llegan como texto.
+ */
+import { z } from 'zod'
+import { BadRequestError } from '@/errors/AppError'
+import { avisarPago, instruirTransferencia, misIntentos } from '@/services/planesLibres/pagoManual/intentos.service'
+import { asyncHandler } from '@/utils/asyncHandler'
+
+const errorMap: z.ZodErrorMap = () => ({ message: 'Falta este dato o no tiene el formato esperado.' })
+const NO_ADMITIDO = 'Trae un campo que no se conoce.'
+
+function parse<T extends z.ZodTypeAny>(schema: T, input: unknown): z.output<T> {
+  const result = schema.safeParse(input)
+  if (!result.success) {
+    const issues = result.error.issues.map(issue => ({ path: issue.path.join('.'), message: issue.message }))
+    throw new BadRequestError(
+      `Revisa lo que mandaste: ${issues.map(i => (i.path ? `${i.path}: ` : '') + i.message).join(' ')}`,
+      'TRANSFERENCIA_INVALIDA',
+      { issues },
+    )
+  }
+  return result.data
+}
+
+const cuerpoDeInstruir = z
+  .object(
+    {
+      motivo: z.enum(['NUEVO', 'RENOVAR', 'CAMBIO'], {
+        errorMap: () => ({ message: 'Elige si es un plan nuevo, una renovación o un cambio.' }),
+      }),
+      planId: z.string({ errorMap }).trim().min(1, 'Elige un plan.').max(24, 'Ese plan no existe.'),
+      opcion: z.enum(['MES', 'TRES_MESES', 'ANIO'], { errorMap: () => ({ message: 'Elige 1, 3 o 12 meses.' }) }).optional(),
+      ligaToken: z
+        .string({ errorMap })
+        .trim()
+        .min(1, 'La liga del plan viene vacía.')
+        .max(200, 'La liga del plan es demasiado larga.')
+        .optional(),
+      keepStaffVenueIds: z
+        .array(z.string({ errorMap }).min(1, 'Falta el identificador de una persona.'), { errorMap })
+        .max(500, 'Elige a lo más 500 personas.')
+        .optional(),
+    },
+    { errorMap },
+  )
+  .strict(NO_ADMITIDO)
+
+const fechaDeCalendario = (s: string) => {
+  const d = new Date(`${s}T00:00:00.000Z`)
+  return !Number.isNaN(d.getTime()) && d.toISOString().startsWith(s)
+}
+const cuerpoDeAviso = z
+  .object(
+    {
+      clientKey: z.string({ errorMap }).min(1, 'Falta la llave del aviso.'),
+      intentoId: z.string({ errorMap }).nullable(),
+      montoCents: z
+        .number({ errorMap })
+        .int('El monto va en centavos, sin decimales.')
+        .positive('Escribe cuánto transferiste.')
+        .max(100_000_000, 'Revisa el monto.'),
+      banco: z
+        .string({ errorMap })
+        .trim()
+        .min(1, 'Escribe el banco desde el que transferiste.')
+        .max(80, 'El banco es de 80 caracteres a lo más.'),
+      cuentaOrigen: z
+        .string({ errorMap })
+        .trim()
+        .min(1, 'Escribe la cuenta de origen (bastan los últimos 4 dígitos).')
+        .max(40, 'La cuenta de origen es de 40 caracteres a lo más.'),
+      fechaOperacion: z.string({ errorMap }).refine(fechaDeCalendario, 'La fecha de la transferencia va como AAAA-MM-DD.'),
+    },
+    { errorMap },
+  )
+  .strict(NO_ADMITIDO)
+
+/** `POST /venues/:venueId/plan/transferencia` — «Pagar por transferencia»: la cotización congelada, la cuenta y la nota. */
+export const instruir = asyncHandler(async (req, res) => {
+  const cuerpo = parse(cuerpoDeInstruir, req.body)
+  const r = await instruirTransferencia(req.params.venueId, req.authContext!.userId, cuerpo)
+  res.status(201).json({ success: true, data: r })
+})
+
+/** `GET /venues/:venueId/plan/transferencia/intentos` — sus intentos de los últimos 90 días, con su texto. */
+export const intentos = asyncHandler(async (req, res) => {
+  res.json({ success: true, data: await misIntentos(req.params.venueId) })
+})
+
+/** `POST /venues/:venueId/plan/transferencia/aviso` — «Ya te pagué» (multipart `comprobante`). */
+export const avisar = asyncHandler(async (req, res) => {
+  if (!req.file) throw new BadRequestError('Sube tu comprobante.', 'COMPROBANTE_INVALIDO')
+  const crudo: Record<string, unknown> = { ...(req.body ?? {}) }
+  if (typeof crudo.montoCents === 'string' && /^\d+$/.test(crudo.montoCents)) crudo.montoCents = Number(crudo.montoCents)
+  if (crudo.intentoId === undefined || crudo.intentoId === '') crudo.intentoId = null
+  const cuerpo = parse(cuerpoDeAviso, crudo)
+  const r = await avisarPago(req.params.venueId, req.authContext!.userId, {
+    ...cuerpo,
+    archivo: { buffer: req.file.buffer, mimeType: req.file.mimetype },
+  })
+  res.status(201).json({ success: true, data: r })
+})
