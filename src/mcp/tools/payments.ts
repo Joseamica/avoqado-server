@@ -38,6 +38,7 @@ import { assertCardRefundGoesThroughOnlineOrders } from '@/services/online-order
 // El carril del reembolso: la MISMA definición que usan los cuatro canales de
 // cobro, para que el MCP no pueda contradecir al saldo persistido.
 import { esVentaCerrada, summarizeRefunds } from '@/services/shared/orderBalance'
+import { nombreEnElRecibo } from '@/services/shared/nombreDelPago'
 import { getCashPaymentByKey } from '@/services/mobile/order.mobile.service'
 
 // Maps the tool's friendly reasons to the service's RefundReason values.
@@ -430,6 +431,8 @@ export function registerPaymentTools(server: McpServer, scope: McpScope) {
             status: true,
             type: true,
             method: true,
+            tenderLabel: true,
+            externalSource: true,
             source: true,
             amount: true,
             tipAmount: true,
@@ -493,6 +496,7 @@ export function registerPaymentTools(server: McpServer, scope: McpScope) {
           status: p.status, // COMPLETED | REFUNDED | FAILED | PENDING | PROCESSING
           type: p.type, // REGULAR | FAST | REFUND | ... (modern refunds are COMPLETED+REFUND)
           method: p.method,
+          ...nombreEnElRecibo(p), // `tenderLabel`: con qué se pagó un OTHER («Tarjeta de regalo»)
           source: p.source,
           amount: num(p.amount),
           tip: num(p.tipAmount),
