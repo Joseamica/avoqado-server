@@ -1642,9 +1642,9 @@ describe('the sync reducer classifies the locked writers as before', () => {
 
     // Codex r3 #4: «Cambiar usuario» (o le quitaron el permiso) con la unión en duda.
     it.each([
-      ['con otra persona en sesión', 'ACTOR_MISMATCH', 'otra-persona', () => true],
-      ['sin el permiso de hoy', 'PERMISSION_DENIED', undefined, () => false],
-    ])('🔴 la unión YA entró y la cola la reenvía %s: es ACKED; si no entró, %s', async (_caso, codigo, autor, authorizeIntent) => {
+      ['con otra persona en sesión', 'ACTOR_MISMATCH', 'otra-persona', true],
+      ['sin el permiso de hoy', 'PERMISSION_DENIED', undefined, false],
+    ])('🔴 la unión YA entró y la cola la reenvía %s: es ACKED; si no entró, %s', async (_caso, codigo, autor, permitido) => {
       const [destino, origen, tercera] = [await newOrder(), await newOrder(), await newOrder()]
       const llave = randomUUID()
       await post(unirEnElPos, destino.id, origen.id, llave)
@@ -1654,7 +1654,7 @@ describe('the sync reducer classifies the locked writers as before', () => {
           staffId,
           deviceId: 't4-device',
           intents: [{ ...union(id, destino.id, source), staffId: autor ?? staffId }],
-          authorizeIntent,
+          authorizeIntent: () => permitido,
         })
       expect(await reenviar(llave, origen.id)).toEqual(hecha(llave, destino.id, origen.id))
       expect(await reenviar(randomUUID(), tercera.id)).toMatchObject([{ status: 'REJECTED', errorCode: codigo }])
