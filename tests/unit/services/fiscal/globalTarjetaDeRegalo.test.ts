@@ -10,6 +10,7 @@ import {
   TEXTO_EXCLUSION_GLOBAL,
   pertenenciaAlEmisor,
 } from '@/services/fiscal/globalPorTratamiento'
+import { SELECT_CLAVE_SAT } from '../../../../src/services/fiscal/formaDePagoGanadora'
 
 const Dc = (n: number) => new Prisma.Decimal(n)
 const renglonDeTarjeta = (id: string, total: number) => ({
@@ -211,6 +212,6 @@ describe('ticketParaGlobal · «Pagado en línea» (anticipo de una reserva)', (
   })
 
   it('la captura lee el medio de sistema de cada cobro', () => {
-    expect(ORDER_SELECT.payments.select.tenderType).toEqual({ select: { systemKind: true } })
+    expect(ORDER_SELECT.payments.select.tenderType).toEqual({ select: { systemKind: true, ...SELECT_CLAVE_SAT } })
   })
 })

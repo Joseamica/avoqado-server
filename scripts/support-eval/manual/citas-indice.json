@@ -11325,6 +11325,12 @@
         "sourceRef": "76fa6f62fadd872c9e24d88fab6a5954448bbb16"
       }
     ],
+    "avoqado-web-dashboard:avoqado-server/src/services/delivery-channels/providers/rappi/rappi.mapper.ts": [
+      {
+        "pagina": "dashboard/facturas/facturar-una-venta",
+        "sourceRef": "17c489b4e9103f1b2b0e61dc96b4d18dd658ca07"
+      }
+    ],
     "avoqado-web-dashboard:avoqado-server/src/services/email.service.ts": [
       {
         "pagina": "dashboard/equipo/invitar-persona",
@@ -11360,6 +11366,12 @@
       }
     ],
     "avoqado-web-dashboard:avoqado-server/src/services/fiscal/cfdiGlobal.service.ts": [
+      {
+        "pagina": "dashboard/facturas/facturar-una-venta",
+        "sourceRef": "17c489b4e9103f1b2b0e61dc96b4d18dd658ca07"
+      }
+    ],
+    "avoqado-web-dashboard:avoqado-server/src/services/fiscal/formaDePagoGanadora.ts": [
       {
         "pagina": "dashboard/facturas/facturar-una-venta",
         "sourceRef": "17c489b4e9103f1b2b0e61dc96b4d18dd658ca07"
@@ -11511,6 +11523,12 @@
       {
         "pagina": "dashboard/reembolsos/reembolsar-un-pago",
         "sourceRef": "5622b2792008559c4ce89fb9d78842dbc432a337"
+      }
+    ],
+    "avoqado-web-dashboard:avoqado-server/src/services/shared/avisoDeRappiEfectivo.ts": [
+      {
+        "pagina": "dashboard/facturas/reenviar-descargar-o-cancelar-factura",
+        "sourceRef": "1fe15c5cd61ffe8386b239114ea6c8eb6f5e006a"
       }
     ],
     "avoqado-web-dashboard:avoqado-server/src/services/shared/avisosDeCaja.ts": [
@@ -12893,6 +12911,12 @@
         "sourceRef": "32252c7b2eafbd2fb0feea360ad9d6d62a0b6c84"
       }
     ],
+    "avoqado-web-dashboard:src/locales/es/tenderTypes.json": [
+      {
+        "pagina": "dashboard/facturas/facturar-una-venta",
+        "sourceRef": "17c489b4e9103f1b2b0e61dc96b4d18dd658ca07"
+      }
+    ],
     "avoqado-web-dashboard:src/locales/es/tpv.json": [
       {
         "pagina": "dashboard/aparatos/bloqueo-de-pantalla",
@@ -13939,6 +13963,10 @@
         "sourceRef": "c1496d157bb199a6654ccdcac3b2dbaafdb1d005"
       },
       {
+        "pagina": "dashboard/facturas/facturar-una-venta",
+        "sourceRef": "17c489b4e9103f1b2b0e61dc96b4d18dd658ca07"
+      },
+      {
         "pagina": "dashboard/plan/cambiar-tarjeta-del-plan",
         "sourceRef": "a46d25076605ab86106ddb206fb5bbe9a5a8cc6a"
       },
@@ -13949,6 +13977,12 @@
       {
         "pagina": "dashboard/plan/contratar-un-plan",
         "sourceRef": "1fe15c5cd61ffe8386b239114ea6c8eb6f5e006a"
+      }
+    ],
+    "avoqado-web-dashboard:src/pages/Settings/TenderTypes.tsx": [
+      {
+        "pagina": "dashboard/facturas/facturar-una-venta",
+        "sourceRef": "17c489b4e9103f1b2b0e61dc96b4d18dd658ca07"
       }
     ],
     "avoqado-web-dashboard:src/pages/Shift/ShiftId.tsx": [

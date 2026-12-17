@@ -846,7 +846,7 @@
       "requiredPermissions": []
     },
     "dashboard/facturas/facturar-una-venta": {
-      "sha256": "d1200c99c08a2b6d8a52724afd798257990b1a5c18b498eff4cd1985423ecfc6",
+      "sha256": "906ed4b160db25c0de048bc40a4bcc153014d9e091b382025bd7c05f95064e5b",
       "requiredPermissions": [
         "cfdi:view",
         "cfdi:issue",
@@ -866,7 +866,7 @@
       "gateKind": "FEATURE"
     },
     "dashboard/facturas/reenviar-descargar-o-cancelar-factura": {
-      "sha256": "52b760853dc278aaf3b65537432982209106307414dca7181d07604f488ae7a8",
+      "sha256": "e6a3f490db02edf0035cc13edf12f19ef1ab3b4bcee371ae7fc37ce1917bbfc4",
       "requiredPermissions": [
         "cfdi:view"
       ],
