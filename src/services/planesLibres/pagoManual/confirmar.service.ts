@@ -196,8 +196,10 @@ export async function confirmarIntento(
     if (yaConfirmadoCon(intento, abono)) return { daCobertura: false, yaEstaba: true, intento }
     // Primero el destino: un depósito ya usado o de otro negocio se dice tal cual (r14 #3), antes que el estado del aviso, el motivo
     // y el importe (Codex C r7 #2); la garantía es el CAS de `darDestino`. Codex C r4 #1: usado para OTRO destino, el 409 lleva su
-    // caso (lo abre el envoltorio de abajo, ya revertida la transacción).
-    const porQue = await porQueNoSePuede(tx, abono.id, venueId, { tipo: 'PLAN', id: intentoId, venueId })
+    // caso (lo abre el envoltorio de abajo, ya revertida la transacción). Ajuste de r7: un depósito ya ligado a ESTE aviso (p. ej. en
+    // devolución) lo dice el estado del aviso, como antes: AVISO_RESUELTO, sin caso.
+    const porQue =
+      abono.intentoId === intentoId ? null : await porQueNoSePuede(tx, abono.id, venueId, { tipo: 'PLAN', id: intentoId, venueId })
     if (porQue) throw porQue
     if (intento.estado !== 'AVISADO') throw avisoResuelto()
     if (intento.revision !== c.revision) throw avisoCambio()
@@ -499,8 +501,10 @@ export async function devolverAviso(
       const intento = await tx.intentoDePago.findUniqueOrThrow({ where: { id: intentoId } })
       const abono = await tx.depositoRecibido.findUniqueOrThrow({ where: { id: registrado.abono.id } })
       if (devueltoCon(intento, abono)) return { intento, deposito: abono, yaEstaba: true }
-      // Codex C r7 #2: primero el destino, después el estado del aviso y el motivo (como «Confirmar» y `darDestino`).
-      const porQue = await porQueNoSePuede(tx, abono.id, venueId, { tipo: 'DEVOLUCION', id: intentoId, venueId })
+      // Codex C r7 #2: primero el destino, después el estado del aviso y el motivo (como «Confirmar» y `darDestino`). Ya ligado a
+      // ESTE aviso (p. ej. confirmado), lo dice el estado del aviso, como antes: AVISO_RESUELTO, sin caso (ajuste de r7).
+      const porQue =
+        abono.intentoId === intentoId ? null : await porQueNoSePuede(tx, abono.id, venueId, { tipo: 'DEVOLUCION', id: intentoId, venueId })
       if (porQue) throw porQue
       if (intento.estado !== 'AVISADO') throw avisoResuelto()
       if (intento.revision !== c.revision) throw avisoCambio()

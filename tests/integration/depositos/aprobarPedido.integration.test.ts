@@ -26,7 +26,7 @@ jest.mock('@/services/billing/planesLibresListos', () => ({
 }))
 
 import prisma from '@/utils/prismaClient'
-import { estrenarRegistroDeDepositos, registrarAbono } from '@/services/depositos/depositos.service'
+import { devolverDeposito, estrenarRegistroDeDepositos, registrarAbono } from '@/services/depositos/depositos.service'
 import { aprobarSpeiConDeposito, approveSpei, rejectSpei, uploadSpeiProof } from '@/services/dashboard/terminalOrder/terminalOrder.service'
 import {
   BANCO_DE_AVOQADO,
@@ -292,6 +292,26 @@ describe('aprobar con los datos del depósito', () => {
     expect(r.filter(x => x.status === 'fulfilled')).toHaveLength(1)
     expect((r.find(x => x.status === 'rejected') as PromiseRejectedResult).reason).toMatchObject({ code: 'DEPOSITO_YA_APLICADO' })
     expect(await prisma.terminalOrder.count({ where: { id: { in: [q1.id, q2.id] }, paymentStatus: 'PAID' } })).toBe(1)
+  })
+
+  it('(ajuste de r7) el MISMO pedido con dos decisiones (aprobar y luego «Devolver» por ese pedido, o al revés): el 409 del depósito, sin caso SPEI_DESTINO_EN_CONFLICTO', async () => {
+    const p = await conComprobante(7000)
+    const d = f.spei(7000)
+    await aprobarSpeiConDeposito(p.id, ana(), { comprobanteSubidoEn: p.speiProofUploadedAt, deposito: d })
+    await expect(
+      devolverDeposito({ deposito: d, venueId: f.venueA, motivo: 'Se canceló', pedidoDeLaDevolucionId: p.id }, f.ana),
+    ).rejects.toMatchObject({ statusCode: 409, code: 'DEPOSITO_YA_APLICADO' })
+    expect(await abonoDe(d.clave)).toMatchObject({ destino: 'PEDIDO_TERMINAL', terminalOrderId: p.id })
+
+    const q = await conComprobante(8000)
+    const e = f.spei(8000)
+    await devolverDeposito({ deposito: e, venueId: f.venueA, motivo: 'Se canceló', pedidoDeLaDevolucionId: q.id }, f.ana)
+    await expect(aprobarSpeiConDeposito(q.id, ana(), { comprobanteSubidoEn: q.speiProofUploadedAt, deposito: e })).rejects.toMatchObject({
+      statusCode: 409,
+      code: 'DEPOSITO_EN_DEVOLUCION',
+    })
+    expect(await leerPedido(q.id)).toMatchObject({ paymentStatus: 'PROOF_UPLOADED' })
+    expect(await casosDe('SPEI_DESTINO_EN_CONFLICTO', f.venueA)).toHaveLength(0)
   })
 
   it('(r10 #3) sin estreno, aprobar con depósito da REGISTRO_SIN_ESTRENO sin escribir', async () => {

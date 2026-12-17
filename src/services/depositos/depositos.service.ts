@@ -586,6 +586,9 @@ const nombreDeSucursal = async (db: Db, venueId: string) =>
  *
  * Codex C r4 #1: con `intentado`, si ya tiene OTRO destino, el mismo 409 lleva su caso `SPEI_DESTINO_EN_CONFLICTO` (lo abre
  * `conCasoSiElImporteNoCuadra`). El mismo destino (respuesta perdida, doble clic) no abre caso. `corregirAbono` no lo pasa.
+ *
+ * Ajuste de r7: el MISMO aviso o pedido tampoco abre caso aunque cambie el tipo (Devolver y luego Confirmar el mismo aviso: dos
+ * decisiones sobre el mismo dinero, no una captura equivocada). El caso queda sólo entre avisos, pedidos o negocios DISTINTOS.
  */
 export async function porQueNoSePuede(
   db: Db,
@@ -595,8 +598,11 @@ export async function porQueNoSePuede(
 ): Promise<ConflictError | null> {
   const d = await db.depositoRecibido.findUnique({ where: { id: depositoId } })
   if (!d) throw new NotFoundError('No encontramos ese depósito')
+  const mismoObjeto = !!intentado?.id && [d.intentoId, d.terminalOrderId, d.pedidoDeLaDevolucionId].includes(intentado.id)
   const otro =
-    intentado && (intentado.tipo !== d.destino || (intentado.id ?? intentado.venueId) !== (ligadoA(d) ?? d.venueId)) ? intentado : null
+    intentado && !mismoObjeto && (intentado.tipo !== d.destino || (intentado.id ?? intentado.venueId) !== (ligadoA(d) ?? d.venueId))
+      ? intentado
+      : null
   const conflicto = (texto: string, code: string) =>
     otro ? new ConflictoConCaso(texto, code, destinoEnConflicto(d, otro)) : new ConflictError(texto, code)
   if (d.destino === 'PLAN' || d.destino === 'PEDIDO_TERMINAL') {

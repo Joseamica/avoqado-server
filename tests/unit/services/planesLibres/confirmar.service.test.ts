@@ -342,6 +342,20 @@ describe('confirmarIntento · revisar (antes de Stripe)', () => {
     sinStripeNiEscritura()
   })
 
+  it('(ajuste de r7) el depósito ya se está devolviendo por ESTE mismo aviso: 409 AVISO_RESUELTO como antes, sin consultar el destino ni abrir caso', async () => {
+    ;(porQueNoSePuede as jest.Mock).mockResolvedValue(new ConflictError('Se está devolviendo', 'DEPOSITO_EN_DEVOLUCION'))
+    prismaMock.intentoDePago.findUnique.mockResolvedValue(intento({ estado: 'EN_DEVOLUCION', revision: 3 }))
+    prismaMock.intentoDePago.findUniqueOrThrow.mockResolvedValue(intento({ estado: 'EN_DEVOLUCION', revision: 3 }))
+    prismaMock.depositoRecibido.findUnique.mockResolvedValue(abono({ destino: 'DEVOLUCION', intentoId: INTENTO }))
+    prismaMock.depositoRecibido.findUniqueOrThrow.mockResolvedValue(abono({ destino: 'DEVOLUCION', intentoId: INTENTO }))
+    await expect(confirmarIntento(INTENTO, STAFF, confirmacion({ revision: 3 }))).rejects.toMatchObject({
+      statusCode: 409,
+      code: 'AVISO_RESUELTO',
+    })
+    expect(porQueNoSePuede).not.toHaveBeenCalled()
+    sinStripeNiEscritura()
+  })
+
   it('SIN_INSTRUCCION sin elegir: 409 FALTA_ELECCION', async () => {
     const sinElegir = intento({ motivo: 'SIN_INSTRUCCION', cotizacion: null, importeCents: null })
     prismaMock.intentoDePago.findUnique.mockResolvedValue(sinElegir)
@@ -1058,12 +1072,14 @@ describe('devolverAviso', () => {
     expect(darDestino).not.toHaveBeenCalled()
   })
 
-  it('ya CONFIRMADO con ese depósito y sin objeción del destino: 409 AVISO_RESUELTO, nunca yaEstaba (el destino se revisa antes: r7 #2)', async () => {
+  it('ya CONFIRMADO con ese depósito (ligado a ESTE aviso): 409 AVISO_RESUELTO, nunca yaEstaba, sin consultar el destino ni abrir caso (ajuste de r7)', async () => {
+    ;(porQueNoSePuede as jest.Mock).mockResolvedValue(new ConflictError('Ya se aplicó', 'DEPOSITO_YA_APLICADO'))
     prismaMock.intentoDePago.findUnique.mockResolvedValue(intento({ estado: 'CONFIRMADO', revision: 3 }))
     prismaMock.intentoDePago.findUniqueOrThrow.mockResolvedValue(intento({ estado: 'CONFIRMADO', revision: 3 }))
     prismaMock.depositoRecibido.findUnique.mockResolvedValue(abono({ destino: 'PLAN', intentoId: INTENTO }))
     prismaMock.depositoRecibido.findUniqueOrThrow.mockResolvedValue(abono({ destino: 'PLAN', intentoId: INTENTO }))
     await expect(devolverAviso(INTENTO, STAFF, devolucion())).rejects.toMatchObject({ statusCode: 409, code: 'AVISO_RESUELTO' })
+    expect(porQueNoSePuede).not.toHaveBeenCalled()
     expect(darDestino).not.toHaveBeenCalled()
   })
 

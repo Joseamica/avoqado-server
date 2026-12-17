@@ -1449,15 +1449,26 @@ describe('«Devolver» (C6-2, r7 #7)', () => {
     expect(mockCorreo.sendPagoConfirmadoEmail).not.toHaveBeenCalled()
 
     expect(await devolver(a, d)).toMatchObject({ yaEstaba: true, deposito: { id: r.deposito.id } })
-    // Codex C r7 #2: el destino se revisa antes que el estado del aviso: confirmar lo que se está devolviendo lo dice, con su caso.
-    await expect(confirmar(a, d)).rejects.toMatchObject({ statusCode: 409, code: 'DEPOSITO_EN_DEVOLUCION' })
-    expect(await casosDe('SPEI_DESTINO_EN_CONFLICTO', f.venueA)).toEqual([
-      expect.objectContaining({ stripeEventId: `spei-destino-en-conflicto:${r.deposito.id}:${a.id}`, resolvedAt: null }),
-    ])
+    await expect(confirmar(a, d)).rejects.toMatchObject({ statusCode: 409, code: 'AVISO_RESUELTO' })
     await expect(noLlego(r.intento)).rejects.toMatchObject({ statusCode: 409, code: 'AVISO_RESUELTO' })
     const otro = await aviso()
     await expect(confirmar(otro, d)).rejects.toMatchObject({ statusCode: 409, code: 'DEPOSITO_EN_DEVOLUCION' })
     expect(await prepagos()).toHaveLength(0)
+  })
+
+  it('(ajuste de r7) el MISMO aviso con dos decisiones: Devolver y luego Confirmar, o Confirmar y luego Devolver, da AVISO_RESUELTO y 0 casos SPEI_DESTINO_EN_CONFLICTO', async () => {
+    const a = await aviso()
+    const d = f.spei(49900)
+    await devolver(a, d)
+    await expect(confirmar(a, d)).rejects.toMatchObject({ statusCode: 409, code: 'AVISO_RESUELTO' })
+    expect(await abonoDe(d)).toMatchObject({ destino: 'DEVOLUCION', intentoId: a.id })
+
+    const b = await aviso()
+    const e = f.spei(49900)
+    await confirmar(b, e)
+    await expect(devolver(b, e)).rejects.toMatchObject({ statusCode: 409, code: 'AVISO_RESUELTO' })
+    expect(await abonoDe(e)).toMatchObject({ destino: 'PLAN', intentoId: b.id })
+    expect(await casosDe('SPEI_DESTINO_EN_CONFLICTO', f.venueA)).toHaveLength(0)
   })
 
   it('con la evidencia: una salida parcial no lo cierra; la que cubre todo pasa el aviso a DEVUELTO (conserva quién decidió), cierra el caso, la dueña ve «Te devolvimos…» y el correo sale una vez', async () => {

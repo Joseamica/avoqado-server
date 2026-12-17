@@ -967,6 +967,35 @@ describe('el abono que ya tiene destino y se quiere usar para OTRO abre su caso 
     expect(otroAviso).toBeInstanceOf(ConflictoConCaso)
   })
 
+  it('(ajuste de r7) el MISMO aviso o pedido con OTRO tipo (Devolver y luego Confirmar, o al revés) tampoco abre caso; otro aviso o pedido sí', async () => {
+    const mismo = [
+      [enDevolucion, { tipo: 'PLAN', id: 'int_A' }, 'DEPOSITO_EN_DEVOLUCION'],
+      [
+        { ...alPedido, destino: 'PLAN', terminalOrderId: null, intentoId: 'int_A' },
+        { tipo: 'DEVOLUCION', id: 'int_A' },
+        'DEPOSITO_YA_APLICADO',
+      ],
+      [alPedido, { tipo: 'DEVOLUCION', id: 'ped_A' }, 'DEPOSITO_YA_APLICADO'],
+      [
+        { ...enDevolucion, intentoId: null, pedidoDeLaDevolucionId: 'ped_A' },
+        { tipo: 'PEDIDO_TERMINAL', id: 'ped_A' },
+        'DEPOSITO_EN_DEVOLUCION',
+      ],
+    ] as const
+    for (const [abono, i, code] of mismo) {
+      const e = await porQueNoSePuede(conAbono(abono) as any, 'dep_1', 'vA', { ...i, venueId: 'vA' })
+      expect(e).toMatchObject({ statusCode: 409, code })
+      expect(e).not.toBeInstanceOf(ConflictoConCaso)
+    }
+    // Regresión: otro aviso u otro pedido sigue abriendo su caso.
+    expect(
+      await porQueNoSePuede(conAbono(enDevolucion) as any, 'dep_1', 'vA', { tipo: 'PLAN', id: 'int_A2', venueId: 'vA' }),
+    ).toBeInstanceOf(ConflictoConCaso)
+    expect(
+      await porQueNoSePuede(conAbono(alPedido) as any, 'dep_1', 'vA', { tipo: 'DEVOLUCION', id: 'ped_A2', venueId: 'vA' }),
+    ).toBeInstanceOf(ConflictoConCaso)
+  })
+
   it('sin lo intentado (corregirAbono): el 409 de siempre, sin caso', async () => {
     const e = await porQueNoSePuede(conAbono(alPedido) as any, 'dep_1')
     expect(e).toMatchObject({ code: 'DEPOSITO_YA_APLICADO', message: 'Este depósito ya se aplicó a Sucursal A el 14-dic' })
