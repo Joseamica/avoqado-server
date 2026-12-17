@@ -6,10 +6,12 @@ import { prismaMock } from '@tests/__helpers__/setup'
 
 const mockRegistrar = jest.fn()
 const mockDarDestino = jest.fn()
+const mockPorQue = jest.fn()
 jest.mock('@/services/depositos/depositos.service', () => ({
   ...jest.requireActual('@/services/depositos/depositos.service'),
   registrarAbono: (...a: unknown[]) => mockRegistrar(...a),
   darDestino: (...a: unknown[]) => mockDarDestino(...a),
+  porQueNoSePuede: (...a: unknown[]) => mockPorQue(...a),
 }))
 const mockAbrirCasos = jest.fn()
 jest.mock('@/services/moneyCases/abrirCasos', () => ({ abrirCasos: (...a: unknown[]) => mockAbrirCasos(...a) }))
@@ -53,6 +55,7 @@ beforeEach(() => {
   jest.clearAllMocks()
   mockRegistrar.mockResolvedValue({ id: 'dep_1', montoCents: 116000, revision: 1, destino: 'SIN_APLICAR', terminalOrderId: null })
   mockDarDestino.mockResolvedValue({})
+  mockPorQue.mockResolvedValue(null)
   mockAbrirCasos.mockResolvedValue(1)
 })
 
@@ -94,5 +97,21 @@ it('(Codex C r4 #1) el depósito ya tiene OTRO destino: el 409 de darDestino abr
     code: 'DEPOSITO_YA_APLICADO',
   })
   expect(mockAbrirCasos).toHaveBeenCalledWith(prismaMock, [caso])
+  expect(tx.terminalOrder.updateMany).not.toHaveBeenCalled()
+})
+
+it('(Codex C r5 #1) el destino se revisa antes que el importe: con otro total y el depósito ya usado, su 409 con caso y no IMPORTE_NO_CUADRA', async () => {
+  const tx = txQuePaga(1)
+  prismaMock.$transaction.mockImplementation((cb: any) => cb(tx))
+  mockRegistrar.mockResolvedValue({ id: 'dep_1', montoCents: 50000, revision: 2, destino: 'PLAN', terminalOrderId: null })
+  const caso = { category: 'SPEI_DESTINO_EN_CONFLICTO', key: 'spei-destino-en-conflicto:dep_1:ord_1', venueId: 'otra' }
+  mockPorQue.mockResolvedValue(new ConflictoConCaso('Este depósito ya se aplicó a Otra el 14-dic', 'DEPOSITO_YA_APLICADO', caso as any))
+
+  await expect(aprobarSpeiConDeposito('ord_1', quien, { comprobanteSubidoEn: subido, deposito: deposito() })).rejects.toMatchObject({
+    code: 'DEPOSITO_YA_APLICADO',
+  })
+  expect(mockPorQue).toHaveBeenCalledWith(tx, 'dep_1', 'v', { tipo: 'PEDIDO_TERMINAL', id: 'ord_1', venueId: 'v' })
+  expect(mockAbrirCasos).toHaveBeenCalledWith(prismaMock, [caso])
+  expect(mockDarDestino).not.toHaveBeenCalled()
   expect(tx.terminalOrder.updateMany).not.toHaveBeenCalled()
 })

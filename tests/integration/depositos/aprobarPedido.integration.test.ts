@@ -227,7 +227,7 @@ describe('aprobar con los datos del depósito', () => {
     ['menor', 115000, '$1,150.00'],
     ['mayor', 117000, '$1,170.00'],
   ])(
-    '(r9 #9) un depósito %s que totalCents: IMPORTE_NO_CUADRA, el pedido sigue PROOF_UPLOADED y el abono queda SIN_APLICAR',
+    '(r9 #9) un depósito %s que totalCents: IMPORTE_NO_CUADRA, el pedido sigue PROOF_UPLOADED y el abono queda SIN_APLICAR; con el destino libre no abre caso (Codex C r5 #1)',
     async (_c, monto, texto) => {
       const p = await conComprobante(116000)
       const d = f.spei(monto)
@@ -238,6 +238,7 @@ describe('aprobar con los datos del depósito', () => {
       })
       expect(await leerPedido(p.id)).toMatchObject({ paymentStatus: 'PROOF_UPLOADED' })
       expect(await abonoDe(d.clave)).toMatchObject({ destino: 'SIN_APLICAR', registradoEnPedidoId: p.id })
+      expect(await prisma.moneyAnomaly.count({ where: { venueId: { in: [f.venueA, f.venueB] } } })).toBe(0)
     },
   )
 

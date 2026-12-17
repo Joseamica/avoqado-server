@@ -23,6 +23,7 @@ import {
   conCasoSiElImporteNoCuadra,
   darDestino,
   pesos,
+  porQueNoSePuede,
   registrarAbono,
   type DepositoNormalizado,
 } from '@/services/depositos/depositos.service'
@@ -503,6 +504,10 @@ export async function aprobarSpeiConDeposito(
       if (!actual) throw new NotFoundError('Pedido no encontrado')
       if (actual.paymentStatus !== 'PROOF_UPLOADED')
         throw new ConflictError(`El pedido no tiene comprobante por revisar (estado actual: ${actual.paymentStatus})`, 'SIN_COMPROBANTE')
+      // Codex C r5 #1: antes que el importe, como «Confirmar» y «Devolver» (r14 #3): un depósito ya usado en otro destino se dice
+      // tal cual, con su caso, aunque el total no cuadre. La garantía sigue siendo el CAS de `darDestino`.
+      const porQue = await porQueNoSePuede(tx, abono.id, actual.venueId, { tipo: 'PEDIDO_TERMINAL', id: orderId, venueId: actual.venueId })
+      if (porQue) throw porQue
       if (abono.montoCents !== actual.totalCents)
         throw new ConflictError(
           `El depósito es de ${pesos(abono.montoCents)} y el pedido de ${pesos(actual.totalCents)}. Si falta o sobra, devuélvelo y pide una transferencia por el total`,

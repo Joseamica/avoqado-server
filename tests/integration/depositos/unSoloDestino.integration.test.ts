@@ -139,8 +139,8 @@ async function avisoDelPlan() {
 }
 const PDF = { buffer: Buffer.from('%PDF-1.4 prueba'), mimetype: 'application/pdf', originalname: 'comprobante.pdf', size: 15 }
 /** El pedido de terminal del otro negocio, con su comprobante ya subido. */
-async function pedidoConComprobante(de = tienda) {
-  const p = await de.pedido(IMPORTE)
+async function pedidoConComprobante(de = tienda, totalCents = IMPORTE) {
+  const p = await de.pedido(totalCents)
   const subido = await uploadSpeiProof({ orderId: p.id, venueId: de.venueA, file: PDF })
   return { id: p.id, comprobanteSubidoEn: subido.speiProofUploadedAt! }
 }
@@ -194,6 +194,30 @@ describe('un depósito, un solo destino (plan contra pedido de terminal, dos org
       observedState: { intentado: { tipo: 'PEDIDO_TERMINAL', id: p.id, venueId: tienda.venueA }, clave: d.clave },
     })
     expect(Number(casos[0].amount)).toBe(IMPORTE / 100)
+    expect(await conflictosDe(tienda.venueA)).toEqual([])
+  })
+
+  it('(Codex C r5 #1) primero el plan y luego un pedido de OTRO total: el destino se revisa antes que el importe; DEPOSITO_YA_APLICADO con su caso (no IMPORTE_NO_CUADRA), uno solo aunque se reintente, y nada escrito', async () => {
+    const [a, p] = [await avisoDelPlan(), await pedidoConComprobante(tienda, IMPORTE + 10000)]
+    const d = plan.spei(IMPORTE)
+    expect((await confirmar(a, d)).yaEstaba).toBe(false)
+    const foto = async () => ({
+      abono: await abonoDe(d),
+      abonos: await prisma.depositoRecibido.count({ where: { clave: d.clave } }),
+      pedido: await prisma.terminalOrder.findUniqueOrThrow({ where: { id: p.id } }),
+      bitacora: await prisma.activityLog.count({ where: { entityId: p.id, action: 'PEDIDO_TERMINAL_SPEI_APROBADO' } }),
+    })
+    const antes = await foto()
+
+    for (let vez = 0; vez < 2; vez++)
+      await expect(aprobar(p, d)).rejects.toMatchObject({ statusCode: 409, code: 'DEPOSITO_YA_APLICADO', message: yaConCaso(plan.nombreA) })
+    expect(await foto()).toEqual(antes)
+    expect(antes).toMatchObject({
+      abono: { destino: 'PLAN', intentoId: a.intento.id },
+      abonos: 1,
+      pedido: { paymentStatus: 'PROOF_UPLOADED' },
+    })
+    expect((await conflictosDe(plan.venueA)).map(c => c.stripeEventId)).toEqual([`spei-destino-en-conflicto:${antes.abono.id}:${p.id}`])
     expect(await conflictosDe(tienda.venueA)).toEqual([])
   })
 
