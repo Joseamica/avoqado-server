@@ -1,25 +1,32 @@
 /**
- * hz:e9a77248:D6 — la ronda que el POS mandó SIN RED no se rechaza por «agotado» al volver la red. Postgres REAL.
+ * hz:e9a77248:D6 y hz:bddf63f4:D2 — una ronda de mesa no se rechaza por «agotado», ni la que llega de la cola ni la que se manda con
+ * red. Vender con existencia 0 se puede y queda en negativo, como Square (founder, 12-ago). Postgres REAL.
  *
  * El caso: el mesero agrega un producto de receta sin red; mientras tanto el insumo se acabó (otra caja vendió lo último). Al volver
  * la red la cola reproduce la ronda: antes salía REJECTED («está agotado») y caía en cuarentena, aunque lo servido ya estaba en la
- * mesa. Ahora la ronda de la cola entra a la cuenta. La ronda CON red del mismo producto sigue rechazándose como siempre.
+ * mesa. Con red era peor: la caja dejaba agregar el producto en 0 y al «Enviar» se rechazaba la ronda ENTERA, también lo que sí había.
  */
 import { randomUUID } from 'crypto'
 import prisma from '@/utils/prismaClient'
 import { processIntents } from '@/services/mobile/sync.mobile.service'
 import { assignTable } from '@/services/tpv/table.tpv.service'
 import { addItemsToOrder } from '@/services/tpv/order.tpv.service'
+import { payCashOrder } from '@/services/mobile/order.mobile.service'
 import { setupLimitedStock } from '@tests/helpers/inventory-test-helpers'
 import { applySalePosting, createSalePostingInTx } from '@/services/inventory/inventoryPosting.service'
 
-jest.mock('@/communication/sockets', () => ({ __esModule: true, default: { getBroadcastingService: () => null } }))
+jest.mock('@/communication/sockets', () => ({
+  __esModule: true,
+  default: { getBroadcastingService: () => null, broadcastToVenue: () => undefined },
+}))
 jest.setTimeout(60_000)
 
 const fixture = `d6a-${randomUUID().slice(0, 8)}`
 let venueId: string
 let mesero: string
 let agotado: string
+let enCero: string
+let conExistencia: string
 let insumo: string
 let seq = 0
 
@@ -47,12 +54,29 @@ beforeAll(async () => {
   })
   agotado = limitado.product.id
   insumo = limitado.rawMaterial.id
+  const porPiezas = async (nombre: string, existencia: number) => {
+    const p = await prisma.product.create({
+      data: {
+        venueId,
+        categoryId: cat.id,
+        name: `${nombre} ${fixture}`,
+        sku: `${nombre}-${fixture}`,
+        price: 40,
+        trackInventory: true,
+        inventoryMethod: 'QUANTITY',
+      },
+    })
+    await prisma.inventory.create({ data: { venueId, productId: p.id, currentStock: existencia, minimumStock: 0 } })
+    return p.id
+  }
+  enCero = await porPiezas('Agua', 0)
+  conExistencia = await porPiezas('Jugo', 10)
 })
 afterAll(async () => {
   await prisma.$disconnect()
 }) // Se conservan las filas únicas de esta corrida como evidencia.
 
-describe('D6 · ronda sin red de un producto que se agotó', () => {
+describe('una ronda de mesa con un producto agotado', () => {
   it('la cola la reproduce: ACKED y el renglón queda en la cuenta', async () => {
     const orderId = await cuentaAbierta()
     const [ack] = await processIntents({
@@ -86,13 +110,55 @@ describe('D6 · ronda sin red de un producto que se agotó', () => {
     expect(Number(currentStock)).toBe(-4)
   })
 
-  it('la ronda con red del mismo producto sigue rechazándose por «agotado»', async () => {
+  // hz:bddf63f4:D2: con red el SERVIDOR rechazaba la ronda ENTERA por un producto en 0, aunque la caja ya lo había dejado agregar.
+  it('la ronda con red entra completa: el que marca 0 y lo demás', async () => {
     const orderId = await cuentaAbierta()
     const { version } = await prisma.order.findUniqueOrThrow({ where: { id: orderId }, select: { version: true } })
+    const ronda = randomUUID()
 
-    await expect(
-      addItemsToOrder(venueId, orderId, [{ productId: agotado, quantity: 1, externalId: `sync:${randomUUID()}:0` }] as any, version, true),
-    ).rejects.toThrow('agotado')
-    expect(await prisma.orderItem.count({ where: { orderId } })).toBe(0)
+    await addItemsToOrder(
+      venueId,
+      orderId,
+      [
+        { productId: conExistencia, quantity: 2, externalId: `sync:${ronda}:0` },
+        { productId: enCero, quantity: 1, externalId: `sync:${ronda}:1` },
+        { productId: agotado, quantity: 1, externalId: `sync:${ronda}:2` },
+      ] as any,
+      version,
+      true,
+    )
+    const renglones = await prisma.orderItem.findMany({ where: { orderId }, select: { productId: true, quantity: true } })
+    expect(new Map(renglones.map(r => [r.productId, r.quantity]))).toEqual(
+      new Map([
+        [conExistencia, 2],
+        [enCero, 1],
+        [agotado, 1],
+      ]),
+    )
+
+    // Y la CAJERA la cobra de verdad: un pago, la cuenta cerrada, y lo que no había queda en negativo (0 − 1), la pieza y la receta.
+    const insumoAntes = Number((await prisma.rawMaterial.findUniqueOrThrow({ where: { id: insumo } })).currentStock)
+    const { total } = await prisma.order.findUniqueOrThrow({ where: { id: orderId }, select: { total: true } })
+    const pago = await payCashOrder(venueId, orderId, {
+      amount: Math.round(Number(total) * 100),
+      tip: 0,
+      staffId: mesero,
+      idempotencyKey: `ronda-${orderId}`,
+    })
+    expect(await prisma.payment.findMany({ where: { orderId }, select: { id: true, status: true } })).toEqual([
+      { id: pago.paymentId, status: 'COMPLETED' },
+    ])
+    expect((await prisma.order.findUniqueOrThrow({ where: { id: orderId } })).paymentStatus).toBe('PAID')
+
+    const existencias = async () => ({
+      enCero: Number((await prisma.inventory.findUniqueOrThrow({ where: { productId: enCero } })).currentStock),
+      conExistencia: Number((await prisma.inventory.findUniqueOrThrow({ where: { productId: conExistencia } })).currentStock),
+      insumo: Number((await prisma.rawMaterial.findUniqueOrThrow({ where: { id: insumo } })).currentStock),
+    })
+    const esperado = { enCero: -1, conExistencia: 8, insumo: insumoAntes - 5 }
+    // El inventario baja después de contestar el cobro.
+    for (let i = 0; i < 50 && JSON.stringify(await existencias()) !== JSON.stringify(esperado); i++)
+      await new Promise(r => setTimeout(r, 200))
+    expect(await existencias()).toEqual(esperado)
   })
 })
