@@ -449,10 +449,68 @@ describe('devoluciones y salidas', () => {
     })
     const otraVez = await registrarSalida(gano.id, f.ana, s)
     expect(otraVez.yaEstaba).toBe(true)
+    // Codex C r2 #1: la misma salida para dos devoluciones deja su caso (uno por devolución e importe, aunque se repita).
     await expect(registrarSalida(perdio.id, f.ana, s)).rejects.toMatchObject({
       code: 'SALIDA_YA_USADA',
-      message: 'Esa transferencia de salida ya cerró otra devolución',
+      message: 'Esa transferencia de salida ya cerró otra devolución. Quedó un caso en «Casos de dinero» para revisarlo',
     })
+    expect((await casosDe('SPEI_SALIDA_EN_OTRA_DEVOLUCION', f.venueA)).map(c => c.stripeEventId)).toEqual([
+      `spei-salida-en-otra:${otraVez.salida.id}:${perdio.id}:3000`,
+    ])
+  })
+
+  it('(Codex C r2 #1) la salida que ya cerró la devolución de A, capturada por otro importe en la devolución de B: 409 SALIDA_YA_USADA y UN caso SPEI_SALIDA_EN_OTRA_DEVOLUCION en A por lo capturado; repetirla no duplica; otro importe abre otro; B sigue debiendo todo; se cierra con el cierre genérico', async () => {
+    const enA = await enDevolucion(50000)
+    const quienB = { venueId: f.venueB, staffId: f.beto }
+    const abonoB = await registrar(50000, {}, quienB)
+    const enB = await prisma.$transaction(tx =>
+      darDestino(tx, abonoB.id, abonoB.revision, quienB, { destino: 'DEVOLUCION', motivo: 'No era para nosotros' }),
+    )
+    const clave = f.clave()
+    // La primera captura, por error en la devolución de A y por $500 (el banco dice $400): cierra A.
+    const r = await registrarSalida(enA.id, f.ana, salida(50000, { clave }))
+    await expect(registrarSalida(enB.id, f.beto, salida(40000, { clave }))).rejects.toMatchObject({
+      statusCode: 409,
+      code: 'SALIDA_YA_USADA',
+      message: 'Esa transferencia de salida ya cerró otra devolución. Quedó un caso en «Casos de dinero» para revisarlo',
+    })
+    await expect(registrarSalida(enB.id, f.beto, salida(40000, { clave }))).rejects.toMatchObject({ code: 'SALIDA_YA_USADA' })
+    let casos = await casosDe('SPEI_SALIDA_EN_OTRA_DEVOLUCION', f.venueA)
+    expect(casos).toEqual([
+      expect.objectContaining({ stripeEventId: `spei-salida-en-otra:${r.salida.id}:${enB.id}:40000`, resolvedAt: null }),
+    ])
+    expect(Number(casos[0].amount)).toBe(400)
+    expect(casos[0].expectedState).toMatchObject({
+      salidaId: r.salida.id,
+      depositoId: enA.id,
+      venueId: f.venueA,
+      motivo: expect.stringContaining('dos devoluciones'),
+    })
+    expect(casos[0].observedState).toMatchObject({
+      clave,
+      depositoLigado: enA.id,
+      depositoIntentado: enB.id,
+      guardado: '500.00',
+      capturado: '400.00',
+    })
+    expect(await casosDe('SPEI_SALIDA_EN_OTRA_DEVOLUCION', f.venueB)).toEqual([])
+    expect(await leer(enA.id)).toMatchObject({ devueltoCents: 50000 })
+    expect(await leer(enB.id)).toMatchObject({ devueltoCents: 0 })
+
+    await expect(registrarSalida(enB.id, f.beto, salida(50000, { clave }))).rejects.toMatchObject({ code: 'SALIDA_YA_USADA' })
+    casos = await casosDe('SPEI_SALIDA_EN_OTRA_DEVOLUCION', f.venueA)
+    expect(casos.map(c => [c.stripeEventId, Number(c.amount)])).toEqual([
+      [`spei-salida-en-otra:${r.salida.id}:${enB.id}:40000`, 400],
+      [`spei-salida-en-otra:${r.salida.id}:${enB.id}:50000`, 500],
+    ])
+    await closeMoneyCase({
+      id: casos[0].id,
+      tipo: 'EXPLICADO',
+      texto: 'La primera captura fue un error',
+      montoVisto: '400.00',
+      staffId: f.ana,
+    })
+    expect(await prisma.moneyAnomaly.findUniqueOrThrow({ where: { id: casos[0].id } })).toMatchObject({ resolvedBy: f.ana })
   })
 
   it('(Codex C r1 #1) la misma salida con otro importe: 409 SALIDA_IMPORTE_DISTINTO y UN caso SPEI_IMPORTE_DISTINTO en el negocio del abono; repetirla no duplica ni cambia lo devuelto', async () => {

@@ -535,6 +535,87 @@ describe('el mismo SPEI con otro importe (Codex C r1 #1)', () => {
   })
 })
 
+describe('una salida capturada en OTRA devolución (Codex C r2 #1)', () => {
+  beforeEach(() => jest.clearAllMocks())
+  /** La salida SAL1 de $500 ya cerró la devolución `dep_ligado` (negocio vA); ahora la capturan por $400 en `dep_intentado` (vB). */
+  function conSalidaEnOtraDevolucion() {
+    const tx = {
+      $queryRaw: jest.fn().mockResolvedValue([{ id: 'dep_intentado' }]),
+      depositoRecibido: {
+        findUniqueOrThrow: jest.fn().mockResolvedValue({ id: 'dep_intentado', venueId: 'vB', destino: 'DEVOLUCION' }),
+        findUnique: jest.fn().mockResolvedValue({ venueId: 'vA' }),
+      },
+      salidaBancaria: {
+        findUnique: jest.fn().mockResolvedValue({
+          id: 'sal_1',
+          depositoId: 'dep_ligado',
+          bancoEmisor: '40012',
+          clave: 'SAL1',
+          fechaOperacion: new Date('2026-12-15T00:00:00.000Z'),
+          montoCents: 50000,
+          devueltoCents: 50000,
+        }),
+      },
+    }
+    prismaMock.$transaction.mockImplementationOnce((cb: any) => cb(tx))
+    return tx
+  }
+  const capturar = () =>
+    registrarSalida('dep_intentado', 's', { deposito: { ...valido, clave: 'SAL1', fechaOperacion: '2026-12-15', montoCents: 40000 } })
+
+  it('409 SALIDA_YA_USADA con UN caso SPEI_SALIDA_EN_OTRA_DEVOLUCION, abierto fuera de la transacción, en el negocio del depósito ya ligado y por lo capturado', async () => {
+    const tx = conSalidaEnOtraDevolucion()
+    await expect(capturar()).rejects.toMatchObject({
+      statusCode: 409,
+      code: 'SALIDA_YA_USADA',
+      message: 'Esa transferencia de salida ya cerró otra devolución. Quedó un caso en «Casos de dinero» para revisarlo',
+    })
+    expect(tx.depositoRecibido.findUnique).toHaveBeenCalledWith({ where: { id: 'dep_ligado' }, select: { venueId: true } })
+    expect(abrirCasos).toHaveBeenCalledTimes(1)
+    expect(abrirCasos).toHaveBeenCalledWith(prismaMock, [
+      {
+        category: 'SPEI_SALIDA_EN_OTRA_DEVOLUCION',
+        key: 'spei-salida-en-otra:sal_1:dep_intentado:40000',
+        venueId: 'vA',
+        amount: '400.00',
+        expectedState: {
+          salidaId: 'sal_1',
+          depositoId: 'dep_ligado',
+          venueId: 'vA',
+          motivo:
+            'La misma transferencia de salida se capturó para dos devoluciones: coteja el estado de cuenta; si la primera captura fue un error, corrige esa devolución',
+        },
+        observedState: {
+          salidaId: 'sal_1',
+          bancoEmisor: '40012',
+          banco: expect.any(String),
+          fechaOperacion: '2026-12-15',
+          clave: 'SAL1',
+          depositoLigado: 'dep_ligado',
+          depositoIntentado: 'dep_intentado',
+          guardado: '500.00',
+          capturado: '400.00',
+        },
+      },
+    ])
+  })
+
+  it('si el caso no se abre: logger.error y sale el 409 de siempre, sin decir que quedó un caso', async () => {
+    conSalidaEnOtraDevolucion()
+    ;(abrirCasos as jest.Mock).mockRejectedValueOnce(new Error('base caída'))
+    const error = await capturar().catch(e => e)
+    expect(error).toMatchObject({
+      statusCode: 409,
+      code: 'SALIDA_YA_USADA',
+      message: 'Esa transferencia de salida ya cerró otra devolución',
+    })
+    expect(logger.error).toHaveBeenCalledWith(
+      expect.stringContaining('no se pudo abrir su caso'),
+      expect.objectContaining({ key: 'spei-salida-en-otra:sal_1:dep_intentado:40000', venueId: 'vA' }),
+    )
+  })
+})
+
 // ─── C6-2 · la devolución de un aviso termina en DEVUELTO (Fallo #5) ─────────────────────────────────────────────────────
 
 describe('registrarSalida · el aviso en devolución pasa a DEVUELTO (Fallo #5)', () => {

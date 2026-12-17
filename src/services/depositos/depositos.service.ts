@@ -125,6 +125,7 @@ export const CASO = {
   SALIDA_DE_MAS: 'SPEI_SALIDA_DE_MAS',
   SALIDA_SIN_REVISAR: 'SPEI_SALIDA_SIN_REVISAR',
   IMPORTE_DISTINTO: 'SPEI_IMPORTE_DISTINTO',
+  SALIDA_EN_OTRA_DEVOLUCION: 'SPEI_SALIDA_EN_OTRA_DEVOLUCION',
 } as const
 
 export const llaveDeAbonoSinAplicar = (depositoId: string) => `spei-sin-aplicar:${depositoId}`
@@ -137,6 +138,9 @@ export const llaveDeSalidaSinRevisar = (salidaId: string) => `spei-salida-sin-re
 /** Codex C r1 #1: un caso por cada importe distinto con que se captura la misma llave (abono o salida). */
 export const llaveDeImporteDistinto = (tipo: 'abono' | 'salida', filaId: string, capturadoCents: number) =>
   `spei-importe-distinto:${tipo}:${filaId}:${capturadoCents}`
+/** Codex C r2 #1: un caso por cada devolución e importe con que se captura una salida que ya cerró otra devolución. */
+export const llaveDeSalidaEnOtra = (salidaId: string, depositoIntentado: string, capturadoCents: number) =>
+  `spei-salida-en-otra:${salidaId}:${depositoIntentado}:${capturadoCents}`
 
 export const TEXTO = {
   SIN_ESTRENO: 'Esto se abre al publicar la primera oferta v2',
@@ -181,13 +185,13 @@ const pendienteDe = (d: Pick<DepositoRecibido, 'montoCents' | 'aplicadoCents' | 
 
 const esP2002 = (e: unknown) => e instanceof Prisma.PrismaClientKnownRequestError && e.code === 'P2002'
 
-// ─── El mismo SPEI con otro importe (Codex C r1 #1 y #2) ─────────────────────────────────────────────────────────────────
+// ─── Un 409 que lleva su caso: el mismo SPEI con otro importe (Codex C r1 #1 y #2) o en otra devolución (Codex C r2 #1) ────
 
 /**
- * El 409 de una llave SPEI que ya existe con otro importe. Lleva su caso: la transacción que lo lanza se revierte, así que el caso lo
- * abre `conCasoSiElImporteNoCuadra` DESPUÉS, fuera de ella.
+ * Un 409 que lleva su caso de dinero: la transacción que lo lanza se revierte, así que el caso lo abre `conCasoSiElImporteNoCuadra`
+ * DESPUÉS, fuera de ella.
  */
-export class ImporteDistintoError extends ConflictError {
+export class ConflictoConCaso extends ConflictError {
   constructor(
     readonly sinCaso: string,
     code: string,
@@ -224,25 +228,58 @@ function importeDistinto(tipo: 'abono' | 'salida', fila: FilaSpei, venueId: stri
 
 /** El abono de esa llave ya existe con otro importe: 409 `DEPOSITO_IMPORTE_DISTINTO` con su caso en el negocio del abono. */
 export const abonoConOtroImporte = (abono: FilaSpei & Pick<DepositoRecibido, 'venueId'>, capturadoCents: number) =>
-  new ImporteDistintoError(
-    TEXTO.IMPORTE_DISTINTO,
-    'DEPOSITO_IMPORTE_DISTINTO',
-    importeDistinto('abono', abono, abono.venueId, capturadoCents),
-  )
+  new ConflictoConCaso(TEXTO.IMPORTE_DISTINTO, 'DEPOSITO_IMPORTE_DISTINTO', importeDistinto('abono', abono, abono.venueId, capturadoCents))
 
 /**
- * Corre la transacción y, si salió con `ImporteDistintoError`, abre su caso (ya revertida) y lo vuelve a lanzar. Si el caso no se abre,
- * `logger.error` y sale el 409 de siempre, sin decir que quedó un caso.
+ * La salida ya cerró la devolución de otro depósito (Codex C r2 #1): una de las dos capturas está mal. El caso va al negocio del
+ * depósito al que quedó ligada (el que pudo cerrarse por error), por el importe capturado ahora.
+ */
+function salidaEnOtraDevolucion(
+  previa: Pick<SalidaBancaria, 'id' | 'depositoId' | 'bancoEmisor' | 'fechaOperacion' | 'clave' | 'montoCents'>,
+  venueId: string,
+  depositoIntentado: string,
+  capturadoCents: number,
+): CasoNuevo {
+  return {
+    category: CASO.SALIDA_EN_OTRA_DEVOLUCION,
+    key: llaveDeSalidaEnOtra(previa.id, depositoIntentado, capturadoCents),
+    venueId,
+    amount: centsAPesos(capturadoCents),
+    expectedState: {
+      salidaId: previa.id,
+      depositoId: previa.depositoId,
+      venueId,
+      motivo:
+        'La misma transferencia de salida se capturó para dos devoluciones: coteja el estado de cuenta; si la primera captura fue un error, corrige esa devolución',
+    },
+    observedState: {
+      salidaId: previa.id,
+      bancoEmisor: previa.bancoEmisor,
+      banco: PARTICIPANTES_SPEI[previa.bancoEmisor] ?? null,
+      fechaOperacion: previa.fechaOperacion.toISOString().slice(0, 10),
+      clave: previa.clave,
+      depositoLigado: previa.depositoId,
+      depositoIntentado,
+      guardado: centsAPesos(previa.montoCents),
+      capturado: centsAPesos(capturadoCents),
+    },
+  }
+}
+
+/**
+ * Corre la transacción y, si salió con un `ConflictoConCaso`, abre su caso (ya revertida) y lo vuelve a lanzar. Si el caso no se
+ * abre, `logger.error` y sale el 409 de siempre, sin decir que quedó un caso. Conserva su nombre de r1, pero no sólo cubre el otro
+ * importe: también la salida capturada en otra devolución (Codex C r2 #1).
  */
 export async function conCasoSiElImporteNoCuadra<T>(fn: () => Promise<T>): Promise<T> {
   try {
     return await fn()
   } catch (e) {
-    if (!(e instanceof ImporteDistintoError)) throw e
+    if (!(e instanceof ConflictoConCaso)) throw e
     try {
       await abrirCasos(prisma, [e.caso])
     } catch (error) {
-      logger.error('SPEI con otro importe: no se pudo abrir su caso de dinero', { key: e.caso.key, venueId: e.caso.venueId, error })
+      logger.error('SPEI en conflicto: no se pudo abrir su caso de dinero', { key: e.caso.key, venueId: e.caso.venueId, error })
       throw new ConflictError(e.sinCaso, e.code)
     }
     throw e
@@ -846,9 +883,10 @@ const EXTENSION: Record<string, string> = { 'application/pdf': 'pdf', 'image/png
 /**
  * Una transferencia que salió del banco de Avoqado para devolver (r12 #2). Nunca se rechaza por importe ni por banco: hasta lo
  * pendiente suma a lo devuelto, lo que pase abre `SPEI_SALIDA_DE_MAS`, y un banco que no es el de Avoqado configurado abre
- * `SPEI_SALIDA_SIN_REVISAR`. La misma salida no cierra dos deudas (llave única). Cuando cubre todo lo pendiente de la devolución de un
- * aviso, ese aviso pasa de EN_DEVOLUCION a DEVUELTO en la misma transacción y, después del commit, la dueña recibe «Te devolvimos tu
- * transferencia» (C6-2): ese texto sólo sale con evidencia de todo.
+ * `SPEI_SALIDA_SIN_REVISAR`. La misma salida no cierra dos deudas (llave única): capturarla en otra devolución da 409 `SALIDA_YA_USADA`
+ * con su caso `SPEI_SALIDA_EN_OTRA_DEVOLUCION` (Codex C r2 #1). Cuando cubre todo lo pendiente de la devolución de un aviso, ese aviso
+ * pasa de EN_DEVOLUCION a DEVUELTO en la misma transacción y, después del commit, la dueña recibe «Te devolvimos tu transferencia»
+ * (C6-2): ese texto sólo sale con evidencia de todo.
  */
 export async function registrarSalida(
   depositoId: string,
@@ -890,9 +928,16 @@ export async function registrarSalida(
 
         const previa = await tx.salidaBancaria.findUnique({ where: { bancoEmisor_fechaOperacion_clave: llave } })
         if (previa) {
-          if (previa.depositoId !== depositoId) throw new ConflictError(TEXTO.SALIDA_YA_USADA, 'SALIDA_YA_USADA')
+          if (previa.depositoId !== depositoId) {
+            const ligado = await tx.depositoRecibido.findUnique({ where: { id: previa.depositoId }, select: { venueId: true } })
+            throw new ConflictoConCaso(
+              TEXTO.SALIDA_YA_USADA,
+              'SALIDA_YA_USADA',
+              salidaEnOtraDevolucion(previa, ligado?.venueId ?? abono.venueId, depositoId, s.montoCents),
+            )
+          }
           if (previa.montoCents !== s.montoCents)
-            throw new ImporteDistintoError(
+            throw new ConflictoConCaso(
               TEXTO.SALIDA_IMPORTE_DISTINTO,
               'SALIDA_IMPORTE_DISTINTO',
               importeDistinto('salida', previa, abono.venueId, s.montoCents),
