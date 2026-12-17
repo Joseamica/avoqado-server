@@ -67,7 +67,7 @@ export class ConciliarPrepagosJob {
           const r = await conciliarPrepago(contrato.id, ahora)
           resultado.casos += r.casos.length
           if (r.completo) resultado.completos++
-          await anotarIntento(contrato, ahora, { completo: r.completo })
+          await anotarIntento(contrato, ahora, { completo: r.completo, inicio: r.inicio })
         } catch (error) {
           resultado.fallidos++
           logger.warn('Conciliar prepagos: no se pudo revisar un contrato; se reintenta en su turno', {

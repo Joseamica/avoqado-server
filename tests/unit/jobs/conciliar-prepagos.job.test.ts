@@ -36,11 +36,12 @@ describe('ConciliarPrepagosJob', () => {
     expect(server).toMatch(/pagadaAparteJob\.start\(\)\n(\s*\/\/.*\n)?\s*conciliarPrepagosJob\.start\(\)/)
   })
 
-  it('toma los contratos del servicio (el job no lee contratos), revisa cada uno y anota su intento con el resultado', async () => {
+  it('toma los contratos del servicio (el job no lee contratos), revisa cada uno y anota su intento con el resultado y el inicio de su vuelta (Codex C r2 #3)', async () => {
+    const INICIO = new Date(AHORA.getTime() - 3_600_000)
     mockPorConciliar.mockResolvedValue([fila('a'), fila('b')])
     mockConciliar
-      .mockResolvedValueOnce({ casos: ['prepago-encime:in_1:1'], completo: true })
-      .mockResolvedValueOnce({ casos: [], completo: false })
+      .mockResolvedValueOnce({ casos: ['prepago-encime:in_1:1'], completo: true, inicio: INICIO })
+      .mockResolvedValueOnce({ casos: [], completo: false, inicio: AHORA })
     const job = new ConciliarPrepagosJob({ cron: cron(), reloj: () => AHORA.getTime() })
 
     expect(await job.runNow(AHORA)).toEqual({ revisados: 2, completos: 1, fallidos: 0, casos: 1 })
@@ -50,8 +51,8 @@ describe('ConciliarPrepagosJob', () => {
       ['b', AHORA],
     ])
     expect(mockAnotar.mock.calls).toEqual([
-      [fila('a'), AHORA, { completo: true }],
-      [fila('b'), AHORA, { completo: false }],
+      [fila('a'), AHORA, { completo: true, inicio: INICIO }],
+      [fila('b'), AHORA, { completo: false, inicio: AHORA }],
     ])
   })
 

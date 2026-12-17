@@ -240,7 +240,7 @@ describe('conciliarPrepago', () => {
     // La suscripción ya está cancelada en Stripe: lo que manda es la factura PAGADA, no la suscripción viva.
     facturas.cus_1 = [factura('in_1', [renglon('2027-04-01', '2027-05-01')], { suscripcion: 'sub_cancelada' })]
 
-    expect(await pasada()).toEqual({ casos: ['prepago-encime:in_1:1'], completo: true })
+    expect(await pasada()).toEqual({ casos: ['prepago-encime:in_1:1'], completo: true, inicio: AHORA })
 
     const c = caso('prepago-encime:in_1:1')
     expect(c).toMatchObject({ category: CATEGORIA_PREPAGO_ENCIME, venueId: V, amount: null })
@@ -457,7 +457,7 @@ describe('conciliarPrepago', () => {
   it('(r21 #1) el paso normal: la tarjeta cubre hasta el 31 (period.end = día 1, 00:00) y el prepago empieza el 1: cero casos', async () => {
     contratos = [prepago('cp1', '2027-05-01', '2027-06-01')]
     facturas.cus_1 = [factura('in_pro', [renglon('2027-04-01', '2027-05-01', { codigo: 'PLAN_PRO' }), renglon('2027-04-01', '2027-05-01')])]
-    expect(await pasada()).toEqual({ casos: [], completo: true })
+    expect(await pasada()).toEqual({ casos: [], completo: true, inicio: AHORA })
     expect(prismaMock.moneyAnomaly.createMany).not.toHaveBeenCalled()
   })
 
@@ -645,7 +645,7 @@ describe('conciliarPrepago', () => {
       // Sin importe (un crédito o un renglón en 0) tampoco.
       factura('in_cero', [renglon('2027-04-10', '2027-05-10', { amount: 0 })]),
     ]
-    expect(await pasada()).toEqual({ casos: [], completo: true })
+    expect(await pasada()).toEqual({ casos: [], completo: true, inicio: AHORA })
     expect(casos).toEqual([])
   })
 
@@ -653,17 +653,17 @@ describe('conciliarPrepago', () => {
     contratos = [prepago('cp1', '2027-04-10', '2027-05-10')]
     mockCatalogo.mockResolvedValue({ productoAFuncion: { prod_inv: 'INVENTORY_TRACKING' }, productosAjenos: new Set(['prod_fuera']) })
     facturas.cus_1 = [factura('in_ajena', [renglon('2027-04-01', '2027-05-01', { codigo: 'FUERA' })])]
-    expect(await pasada()).toEqual({ casos: [], completo: true })
+    expect(await pasada()).toEqual({ casos: [], completo: true, inicio: AHORA })
     expect(casos).toEqual([])
   })
 
   it('(r19 #4) un negocio con PREPAGO sin ningún perfil que leer y con una compra híbrida en la base: prepago-encime:sin-perfil:<contrato> y no gana conciliadoEn; sin perfil ni rastro de Stripe: se sella sin caso', async () => {
     contratos = [prepago('cp1', '2027-04-10', '2027-05-10')]
     negocio = { stripeCustomerId: null, stripeCustomerIdsAnteriores: [] }
-    expect(await pasada()).toEqual({ casos: [], completo: true })
+    expect(await pasada()).toEqual({ casos: [], completo: true, inicio: AHORA })
     expect(mockFacturas).not.toHaveBeenCalled()
     compras = [{ stripeSubscriptionId: 'sub_vieja', contracts: [] }]
-    expect(await pasada()).toEqual({ casos: ['prepago-encime:sin-perfil:cp1'], completo: false })
+    expect(await pasada()).toEqual({ casos: ['prepago-encime:sin-perfil:cp1'], completo: false, inicio: AHORA })
     expect(caso('prepago-encime:sin-perfil:cp1').observedState.texto).toMatch(/^Falta evidencia/)
     compras = []
     rastroVenueFeature = true
@@ -680,21 +680,34 @@ describe('conciliarPrepago', () => {
     expect(mockFacturas.mock.calls.map(c => c[0])).toEqual(['cus_a', 'cus_b', 'cus_c'])
   })
 
-  it('(r19 #3) un perfil de 12 páginas: 10 en la primera corrida (cursor `<cliente>/<última factura>`, completo false) y el resto en la siguiente, sin repetir ni saltar', async () => {
+  it('(r19 #3; Codex C r2 #3) un perfil de 12 páginas: 10 en la primera corrida (cursor `<inicio>|<cliente>/<última factura>`, completo false) y el resto en la siguiente, sin repetir ni saltar', async () => {
     contratos = [prepago('cp1', '2027-04-10', '2027-05-10')]
     negocio = { stripeCustomerId: 'cus_1', stripeCustomerIdsAnteriores: ['cus_0'] }
     facturas.cus_0 = Array.from({ length: 12 * 99 }, (_, i) => factura(`in_${i}`, [renglon('2026-01-01', '2026-02-01')]))
     facturas.cus_1 = [factura('in_ultima', [renglon('2027-04-01', '2027-05-01')])]
-    expect(await pasada()).toEqual({ casos: [], completo: false })
+    expect(await pasada()).toEqual({ casos: [], completo: false, inicio: AHORA })
     expect(mockFacturas).toHaveBeenCalledTimes(PAGINAS_POR_CORRIDA)
-    expect(contratos[0].conciliacionCursor).toBe(`cus_0/in_${10 * 99 - 1}`)
+    expect(contratos[0].conciliacionCursor).toBe(`${AHORA.toISOString()}|cus_0/in_${10 * 99 - 1}`)
     mockFacturas.mockClear()
-    expect(await pasada()).toEqual({ casos: ['prepago-encime:in_ultima:1'], completo: true })
+    expect(await pasada()).toEqual({ casos: ['prepago-encime:in_ultima:1'], completo: true, inicio: AHORA })
     expect(mockFacturas.mock.calls.map(c => [c[0], c[1].starting_after])).toEqual([
       ['cus_0', `in_${10 * 99 - 1}`],
       ['cus_0', `in_${11 * 99 - 1}`],
       ['cus_1', undefined],
     ])
+  })
+
+  it('(Codex C r2 #3) la vuelta que sigue desde su cursor devuelve el INICIO del cursor; un cursor viejo sin «|» cuenta como una vuelta que empieza ahora y sigue desde su lugar', async () => {
+    const INICIO = new Date(AHORA.getTime() - 2 * H)
+    contratos = [{ ...prepago('cp1', '2027-04-10', '2027-05-10'), conciliacionCursor: `${INICIO.toISOString()}|cus_1/in_a` }]
+    facturas.cus_1 = [factura('in_a', [renglon('2026-01-01', '2026-02-01')]), factura('in_b', [renglon('2027-04-01', '2027-05-01')])]
+    expect(await pasada()).toEqual({ casos: ['prepago-encime:in_b:1'], completo: true, inicio: INICIO })
+    expect(mockFacturas.mock.calls.map(c => [c[0], c[1].starting_after])).toEqual([['cus_1', 'in_a']])
+
+    mockFacturas.mockClear()
+    contratos[0].conciliacionCursor = 'cus_1/in_a'
+    expect(await pasada()).toEqual({ casos: [], completo: true, inicio: AHORA })
+    expect(mockFacturas.mock.calls.map(c => [c[0], c[1].starting_after])).toEqual([['cus_1', 'in_a']])
   })
 
   it('los renglones de una factura larga se leen todos (listLineItems si lines.has_more)', async () => {
@@ -793,10 +806,11 @@ describe('el turno de cada contrato', () => {
     facturas.cus_1 = Array.from({ length: 12 * 99 }, (_, i) => factura(`in_${i}`, [renglon('2026-01-01', '2026-02-01')]))
     leidas.length = 0
     expect(await corrida(T1)).toMatchObject({ revisados: 1, completos: 0 })
-    expect(contratos[0]).toMatchObject({ conciliacionCursor: `cus_1/in_${10 * 99 - 1}` })
+    expect(contratos[0]).toMatchObject({ conciliacionCursor: `${T1.toISOString()}|cus_1/in_${10 * 99 - 1}` })
     expect(contratos[0].conciliadoEn).toBeUndefined()
     expect(await corrida(T2)).toMatchObject({ revisados: 1, completos: 1 })
-    expect(contratos[0]).toMatchObject({ conciliadoEn: T2, conciliacionCursor: null })
+    // Codex C r2 #3: se sella con la hora en que EMPEZÓ la vuelta, no con la del final.
+    expect(contratos[0]).toMatchObject({ conciliadoEn: T1, conciliacionCursor: null })
     expect(leidas).toHaveLength(12 * 99)
     expect(new Set(leidas).size).toBe(12 * 99)
   })
@@ -812,6 +826,23 @@ describe('el turno de cada contrato', () => {
     expect(abiertos()).toEqual(['prepago-encime:in_tarde:1'])
   })
 
+  it('(Codex C r2 #3, job) una vuelta de 12 páginas que EMPIEZA antes del corte y termina después deja el PREPAGO en turno; la que empieza después del corte lo saca', async () => {
+    contratos = [prepago('cp1', '2027-01-01', '2027-01-20', [])]
+    facturas.cus_1 = Array.from({ length: 12 * 99 }, (_, i) => factura(`in_${i}`, [renglon('2026-01-01', '2026-02-01')]))
+    const corte = new Date(D('2027-01-20').getTime() + 120 * DIA)
+    const antes = new Date(corte.getTime() - H)
+    expect(await corrida(antes)).toMatchObject({ revisados: 1, completos: 0 })
+    expect(await corrida(new Date(corte.getTime() + H))).toMatchObject({ revisados: 1, completos: 1 })
+    expect(contratos[0]).toMatchObject({ conciliadoEn: antes, conciliacionCursor: null })
+    expect((await contratosPorConciliar(new Date(corte.getTime() + 2 * H))).map(c => c.id)).toEqual(['cp1'])
+
+    const despues = new Date(corte.getTime() + 2 * H)
+    expect(await corrida(despues)).toMatchObject({ revisados: 1, completos: 0 })
+    expect(await corrida(new Date(corte.getTime() + 3 * H))).toMatchObject({ revisados: 1, completos: 1 })
+    expect(contratos[0]).toMatchObject({ conciliadoEn: despues, conciliacionCursor: null })
+    expect(await contratosPorConciliar(new Date(corte.getTime() + 4 * H))).toEqual([])
+  })
+
   const fila = (o: Partial<{ conciliadoEn: Date | null; createdAt: Date }> = {}) => ({
     id: 'cp1',
     venueId: V,
@@ -820,13 +851,16 @@ describe('el turno de cada contrato', () => {
     ...o,
   })
 
-  it('anotarIntento: completo gana conciliadoEn y limpia el cursor; incompleto sólo el turno', async () => {
-    contratos = [{ ...prepago('cp1', '2027-04-10', '2027-05-10'), conciliacionCursor: 'cus_1/in_9' }]
-    await anotarIntento(fila(), AHORA, { completo: false })
-    expect(contratos[0]).toMatchObject({ conciliacionIntentadaEn: AHORA, conciliacionCursor: 'cus_1/in_9' })
+  it('anotarIntento: completo gana conciliadoEn = el inicio de la vuelta (nunca después de ahora) y limpia el cursor; incompleto sólo el turno', async () => {
+    const INICIO = new Date(AHORA.getTime() - 2 * H)
+    contratos = [{ ...prepago('cp1', '2027-04-10', '2027-05-10'), conciliacionCursor: `${INICIO.toISOString()}|cus_1/in_9` }]
+    await anotarIntento(fila(), AHORA, { completo: false, inicio: INICIO })
+    expect(contratos[0]).toMatchObject({ conciliacionIntentadaEn: AHORA, conciliacionCursor: `${INICIO.toISOString()}|cus_1/in_9` })
     expect(contratos[0]).not.toHaveProperty('conciliadoEn')
-    await anotarIntento(fila(), AHORA, { completo: true })
-    expect(contratos[0]).toMatchObject({ conciliacionIntentadaEn: AHORA, conciliadoEn: AHORA, conciliacionCursor: null })
+    await anotarIntento(fila(), AHORA, { completo: true, inicio: INICIO })
+    expect(contratos[0]).toMatchObject({ conciliacionIntentadaEn: AHORA, conciliadoEn: INICIO, conciliacionCursor: null })
+    await anotarIntento(fila(), AHORA, { completo: true, inicio: new Date(AHORA.getTime() + H) })
+    expect(contratos[0]).toMatchObject({ conciliadoEn: AHORA })
   })
 
   it('(Astra 3 · 6) Stripe falla 3 días seguidos: prepago-encime:sin-revisar:<contrato>:<desde>, y conciliadoEn no avanza mientras falla', async () => {

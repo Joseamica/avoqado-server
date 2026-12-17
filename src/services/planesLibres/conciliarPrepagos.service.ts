@@ -13,7 +13,9 @@
  *
  * El turno (Codex C r1 #4): un PREPAGO se sigue revisando hasta que una revisión completa pasa después de su corte (120 días tras su
  * fin). Si las lecturas siguen fallando, se suelta a los 150 días: para entonces ya nació su caso «sin revisar» (3 días después de la
- * última revisión completa, que es anterior al corte).
+ * última revisión completa, que es anterior al corte). Una revisión de más de `PAGINAS_POR_CORRIDA` páginas se reparte en varias
+ * corridas y se sella con la hora en que EMPEZÓ (Codex C r2 #3): la que empezó antes del corte no cuenta como después de él, aunque
+ * termine después, porque sus primeras páginas se leyeron antes.
  *
  * Límite (extremadamente raro, estimado): una factura vieja pagada a mano más de 120 días después de que terminó el prepago no se revisa.
  */
@@ -43,7 +45,10 @@ export const CORTE_DIAS = 120
 export const VENTANA_DIAS = 150
 /** Sin revisar completo más de esto: `prepago-encime:sin-revisar:<contrato>:<desde>`. */
 export const DIAS_SIN_REVISAR = 3
-/** Páginas de facturas por corrida y por contrato (r19 #3): el resto sigue en la corrida siguiente, desde su cursor. */
+/**
+ * Páginas de facturas por corrida y por contrato (r19 #3): el resto sigue en la corrida siguiente, desde su cursor
+ * `<inicio ISO>|<cliente>/<factura>` (el inicio es el de la vuelta, Codex C r2 #3).
+ */
 export const PAGINAS_POR_CORRIDA = 10
 /** `getCustomerInvoices` pide una de más: 99 + 1 = las 100 que da Stripe. */
 const POR_PAGINA = 99
@@ -354,23 +359,33 @@ async function revisarFactura(l: Lecturas, dias: DiasPagados, cliente: string, f
 
 // ─── 2 y 5. Los perfiles del negocio, página por página, y la revisión sin evidencia ─────────────────────────────────────
 
-const leerCursor = (cursor: string | null): { cliente: string; factura: string | undefined } | null => {
+/** `<inicio ISO>|<cliente>/<factura>`; un cursor viejo sin «|» (o con un inicio que no se lee) cuenta como una vuelta que empieza `ahora`. */
+const leerCursor = (cursor: string | null, ahora: Date): { inicio: Date; cliente: string; factura: string | undefined } | null => {
   if (!cursor) return null
-  const corte = cursor.indexOf('/')
-  return corte < 0 ? null : { cliente: cursor.slice(0, corte), factura: cursor.slice(corte + 1) || undefined }
+  const barra = cursor.indexOf('|')
+  const leido = barra < 0 ? NaN : Date.parse(cursor.slice(0, barra))
+  const resto = cursor.slice(barra + 1)
+  const corte = resto.indexOf('/')
+  if (corte < 0) return null
+  return {
+    inicio: Number.isNaN(leido) ? ahora : new Date(leido),
+    cliente: resto.slice(0, corte),
+    factura: resto.slice(corte + 1) || undefined,
+  }
 }
 
 /**
  * Las facturas pagadas del negocio de UN contrato PREPAGO, cada una contra la unión de los PREPAGO del negocio (r24 #1); repetible.
  * `completo = false` si no pudo leer todo (tope de páginas: su cursor queda guardado; o un negocio sin perfil con rastro de Stripe):
- * quien llama no avanza su `conciliadoEn`. Lo que no pudo leer (Stripe, inventario incompleto) LANZA.
+ * quien llama no avanza su `conciliadoEn`. `inicio` es cuándo empezó la vuelta (la del cursor, o `ahora` si empezó en esta corrida):
+ * con él se sella al completarla (Codex C r2 #3). Lo que no pudo leer (Stripe, inventario incompleto) LANZA.
  */
-export async function conciliarPrepago(contratoId: string, ahora: Date): Promise<{ casos: string[]; completo: boolean }> {
+export async function conciliarPrepago(contratoId: string, ahora: Date): Promise<{ casos: string[]; completo: boolean; inicio: Date }> {
   const contrato = await prisma.contratoLocal.findUnique({
     where: { id: contratoId },
     select: { id: true, venueId: true, tipo: true, startsAt: true, conciliacionCursor: true },
   })
-  if (!contrato || contrato.tipo !== 'PREPAGO') return { casos: [], completo: true }
+  if (!contrato || contrato.tipo !== 'PREPAGO') return { casos: [], completo: true, inicio: ahora }
   const { venueId } = contrato
 
   const negocio = await prisma.venue.findUnique({
@@ -388,7 +403,7 @@ export async function conciliarPrepago(contratoId: string, ahora: Date): Promise
       prisma.hybridPurchase.findFirst({ where: { venueId, stripeSubscriptionId: { not: null } }, select: { id: true } }),
       prisma.venueFeature.findFirst({ where: { venueId, stripeSubscriptionId: { not: null } }, select: { id: true } }),
     ])
-    if (!compra && !fila) return { casos: [], completo: true }
+    if (!compra && !fila) return { casos: [], completo: true, inicio: ahora }
     const llave = `prepago-encime:sin-perfil:${contratoId}`
     const nacio = await abrirCasos(prisma, [
       {
@@ -404,13 +419,14 @@ export async function conciliarPrepago(contratoId: string, ahora: Date): Promise
         },
       },
     ])
-    return { casos: nacio ? [llave] : [], completo: false }
+    return { casos: nacio ? [llave] : [], completo: false, inicio: ahora }
   }
 
   const dias = await diasPagados(venueId)
   const lecturas: Lecturas = { venueId, catalogo: null, compras: new Map() }
   const createdGte = Math.floor((contrato.startsAt.getTime() - DIAS_DE_FACTURAS_ANTES * DIA) / 1000)
-  const cursor = leerCursor(contrato.conciliacionCursor)
+  const cursor = leerCursor(contrato.conciliacionCursor, ahora)
+  const inicio = cursor?.inicio ?? ahora
   const casos: string[] = []
   let paginas = 0
   for (const cliente of perfiles) {
@@ -418,8 +434,9 @@ export async function conciliarPrepago(contratoId: string, ahora: Date): Promise
     let despuesDe = cursor && cliente === cursor.cliente ? cursor.factura : undefined
     for (;;) {
       if (paginas === PAGINAS_POR_CORRIDA) {
-        await prisma.contratoLocal.updateMany({ where: { id: contratoId }, data: { conciliacionCursor: `${cliente}/${despuesDe ?? ''}` } })
-        return { casos, completo: false }
+        const conciliacionCursor = `${inicio.toISOString()}|${cliente}/${despuesDe ?? ''}`
+        await prisma.contratoLocal.updateMany({ where: { id: contratoId }, data: { conciliacionCursor } })
+        return { casos, completo: false, inicio }
       }
       const pagina = await getCustomerInvoices(cliente, { limit: POR_PAGINA, status: 'paid', createdGte, starting_after: despuesDe })
       paginas++
@@ -431,7 +448,7 @@ export async function conciliarPrepago(contratoId: string, ahora: Date): Promise
       despuesDe = pagina.lastInvoiceId
     }
   }
-  return { casos, completo: true }
+  return { casos, completo: true, inicio }
 }
 
 // ─── Quién lo corre: el turno de cada contrato ───────────────────────────────────────────────────────────────────────────
@@ -467,20 +484,21 @@ export async function contratosPorConciliar(ahora: Date): Promise<ContratoPorCon
 }
 
 /**
- * Cada intento, salga bien o mal, guarda `conciliacionIntentadaEn`. Completo: `conciliadoEn = ahora` y el cursor en blanco (la vuelta
- * siguiente empieza de cero, por las pagadas tarde). Fallido con su última revisión completa (o su alta) de hace más de 3 días:
+ * Cada intento, salga bien o mal, guarda `conciliacionIntentadaEn`. Completo: `conciliadoEn = inicio` de la vuelta (nunca después de
+ * `ahora`; Codex C r2 #3) y el cursor en blanco (la vuelta siguiente empieza de cero, por las pagadas tarde). Un sello más temprano es
+ * lo prudente: deja el PREPAGO en turno si la vuelta empezó antes del corte, y «sin revisar» cuenta sus 3 días desde ahí. Fallido con su última revisión completa (o su alta) de hace más de 3 días:
  * `prepago-encime:sin-revisar:<contrato>:<desde>`, con el motivo; `<desde>` (ISO) es el inicio de esta racha de fallas, así que una
  * racha nueva, tras una revisión completa, abre otro caso aunque el anterior ya se haya cerrado. Devuelve la llave si nació.
  */
 export async function anotarIntento(
   c: ContratoPorConciliar,
   ahora: Date,
-  resultado: { completo: boolean } | { error: unknown },
+  resultado: { completo: boolean; inicio: Date } | { error: unknown },
 ): Promise<string | null> {
-  const completo = 'completo' in resultado && resultado.completo
+  const sello = 'completo' in resultado && resultado.completo ? new Date(Math.min(resultado.inicio.getTime(), ahora.getTime())) : null
   await prisma.contratoLocal.updateMany({
     where: { id: c.id },
-    data: completo ? { conciliacionIntentadaEn: ahora, conciliadoEn: ahora, conciliacionCursor: null } : { conciliacionIntentadaEn: ahora },
+    data: sello ? { conciliacionIntentadaEn: ahora, conciliadoEn: sello, conciliacionCursor: null } : { conciliacionIntentadaEn: ahora },
   })
   if (!('error' in resultado)) return null
   const desde = c.conciliadoEn ?? c.createdAt

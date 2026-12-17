@@ -129,8 +129,8 @@ describe('conciliarPrepago contra Postgres', () => {
         : { data: [], has_more: false },
     )
 
-    expect(await conciliarPrepago(c.id, ahora)).toEqual({ casos: [`prepago-encime:${facturaId}:1`], completo: true })
-    expect(await conciliarPrepago(c.id, ahora)).toEqual({ casos: [], completo: true })
+    expect(await conciliarPrepago(c.id, ahora)).toEqual({ casos: [`prepago-encime:${facturaId}:1`], completo: true, inicio: ahora })
+    expect(await conciliarPrepago(c.id, ahora)).toEqual({ casos: [], completo: true, inicio: ahora })
     const casos = await prisma.moneyAnomaly.findMany({ where: { venueId, category: CATEGORIA_PREPAGO_ENCIME }, take: 5 })
     expect(casos).toHaveLength(1)
     expect(casos[0]).toMatchObject({ stripeEventId: `prepago-encime:${facturaId}:1`, owner: 'Avoqado', amount: null, resolvedAt: null })
@@ -148,7 +148,7 @@ describe('conciliarPrepago contra Postgres', () => {
 
     // El turno: cada intento guarda su hora; el completo, conciliadoEn y el cursor en blanco.
     await prisma.contratoLocal.update({ where: { id: c.id }, data: { conciliacionCursor: `${cliente}/in_x` } })
-    await anotarIntento({ id: c.id, venueId, createdAt: c.createdAt, conciliadoEn: null }, ahora, { completo: true })
+    await anotarIntento({ id: c.id, venueId, createdAt: c.createdAt, conciliadoEn: null }, ahora, { completo: true, inicio: ahora })
     expect(await prisma.contratoLocal.findUniqueOrThrow({ where: { id: c.id } })).toMatchObject({
       conciliacionIntentadaEn: ahora,
       conciliadoEn: ahora,
@@ -229,7 +229,7 @@ describe('los perfiles de Stripe borrados no se pierden', () => {
         ? { data: [factura(facturaId, new Date(ahora.getTime() - 5 * DIA), new Date(ahora.getTime() + 25 * DIA))], has_more: false }
         : { data: [], has_more: false },
     )
-    expect(await conciliarPrepago(c.id, ahora)).toEqual({ casos: [`prepago-encime:${facturaId}:1`], completo: true })
+    expect(await conciliarPrepago(c.id, ahora)).toEqual({ casos: [`prepago-encime:${facturaId}:1`], completo: true, inicio: ahora })
     expect(mockSdk.invoices.list.mock.calls.map(([p]) => p.customer)).toEqual([cliente])
   })
 
