@@ -166,6 +166,48 @@ describe('tenderType.dashboard.service', () => {
       await updateTenderType(VENUE, 'tt-1', 3, { posSection: 'MORE' as any, displayOrder: 2 })
       expect(prismaMock.venueTenderType.updateMany).toHaveBeenCalledTimes(1)
     })
+
+    // hz:9509ef76:D3: la ingesta y el efectivo de Rappi en el POS encuentran la forma del canal por su NOMBRE.
+    describe('la forma de pago de un canal conectado no se renombra', () => {
+      const rappi = { ...existingCustom, name: 'Rappi', normalizedName: 'rappi', systemKind: null }
+
+      it('con Rappi conectado, cambiarle el nombre a «Rappi» se rechaza sin tocar nada', async () => {
+        prismaMock.venueTenderType.findFirst.mockResolvedValue(rappi as any)
+        prismaMock.deliveryChannelLink.findFirst.mockResolvedValue({ id: 'link-1' } as any)
+
+        await expect(updateTenderType(VENUE, 'tt-1', 3, { name: 'Rappi 25%' })).rejects.toThrow(
+          'La forma de pago «Rappi» la usa tu conexión con Rappi',
+        )
+        expect(prismaMock.deliveryChannelLink.findFirst).toHaveBeenCalledWith(
+          expect.objectContaining({ where: { venueId: VENUE, provider: 'RAPPI' } }),
+        )
+        expect(prismaMock.venueTenderType.updateMany).not.toHaveBeenCalled()
+      })
+
+      it('su comisión y su clave del SAT sí se cambian, aunque el panel mande el mismo nombre (o en otras mayúsculas)', async () => {
+        prismaMock.venueTenderType.findFirst.mockResolvedValue(rappi as any)
+        prismaMock.deliveryChannelLink.findFirst.mockResolvedValue({ id: 'link-1' } as any)
+
+        await updateTenderType(VENUE, 'tt-1', 3, { name: ' RAPPI ', commissionPercent: 25, satFormaPago: '31' }, STAFF)
+        expect(prismaMock.venueTenderType.updateMany).toHaveBeenCalledTimes(1)
+      })
+
+      it('sin la conexión de ese canal, una «Rappi» hecha a mano sí se renombra', async () => {
+        prismaMock.venueTenderType.findFirst.mockResolvedValue(rappi as any)
+        prismaMock.deliveryChannelLink.findFirst.mockResolvedValue(null)
+
+        await updateTenderType(VENUE, 'tt-1', 3, { name: 'Rappi propio' }, STAFF)
+        expect(prismaMock.venueTenderType.updateMany).toHaveBeenCalledTimes(1)
+      })
+
+      it('una forma que no se llama como ningún canal se renombra sin preguntar por conexiones', async () => {
+        prismaMock.venueTenderType.findFirst.mockResolvedValue({ ...existingCustom, normalizedName: 'vale' } as any)
+
+        await updateTenderType(VENUE, 'tt-1', 3, { name: 'Vale de despensa' }, STAFF)
+        expect(prismaMock.deliveryChannelLink.findFirst).not.toHaveBeenCalled()
+        expect(prismaMock.venueTenderType.updateMany).toHaveBeenCalledTimes(1)
+      })
+    })
   })
 
   describe('ensureSystemTenderTypes', () => {
@@ -509,7 +551,14 @@ describe('tenderType.dashboard.service — tender de sistema «Tarjeta de regalo
   })
 
   it('resolveTenderForCharge pide systemKind al leer el tender (regresión: un tender normal sigue resolviendo)', async () => {
-    prismaMock.venueTenderType.findFirst.mockResolvedValue({ id: 'tt-1', baseMethod: 'OTHER', active: true, revision: 2, name: 'Uber Eats', systemKind: null })
+    prismaMock.venueTenderType.findFirst.mockResolvedValue({
+      id: 'tt-1',
+      baseMethod: 'OTHER',
+      active: true,
+      revision: 2,
+      name: 'Uber Eats',
+      systemKind: null,
+    })
     prismaMock.venueTenderTypeRevision.findFirst.mockResolvedValue({
       revision: 2,
       name: 'Uber Eats',
