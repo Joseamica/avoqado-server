@@ -3,8 +3,8 @@
  * «Regresa al almacén lo que salió menos lo que ya regresó», renglón por renglón y una sola vez (decisión «A» del founder,
  * 28-oct; promesa y plan en docs/audit/2026-10-28-inventario-reponer-lo-que-falta/).
  *
- * - «Salió» es la regla de HOY (`renglonesQueSeReponen`): no se cambia qué cuenta, así que nunca se repone más que hoy. Única
- *   excepción: la venta nueva de un cambio que nunca registró su venta no regresa nada.
+ * - «Salió» es `renglonesQueSeReponen`: piezas, o kilos si el renglón se vendió por peso (hz:7bbc2870:D2), igual que las descuenta la
+ *   venta. Única excepción: la venta nueva de un cambio que nunca registró su venta no regresa nada.
  * - «Ya resuelto» son las líneas CUSTOMER_RETURN de la venta (las que se reponen y las `NO_REPONER`). Las devoluciones anteriores a
  *   este arreglo no dejaron anotación y no se adivinan: para esas ventas, igual que hoy (decisión «A» del founder, 28-oct).
  * - Quien devuelve (la TPV, el panel o el POS, y el Cambio) lo calcula y anota DENTRO de su transacción, bajo el candado de la
@@ -13,19 +13,25 @@
 import { Prisma } from '@prisma/client'
 import logger from '@/config/logger'
 import { esValeRevendido } from '@/services/shared/renglonDeVale'
-import { createCustomerReturnPostingInTx } from './inventoryPosting.service'
+import { baseQuantity, createCustomerReturnPostingInTx } from './inventoryPosting.service'
 
 const TOPE = 500
 
-type Db = Pick<
-  Prisma.TransactionClient,
-  'orderItem' | 'inventoryPosting' | 'inventoryPostingLine' | 'exchange' | 'payment'
->
+type Db = Pick<Prisma.TransactionClient, 'orderItem' | 'inventoryPosting' | 'inventoryPostingLine' | 'exchange' | 'payment'>
+
+interface RenglonQueSeRepone {
+  orderItemId: string
+  productId: string
+  /** En la unidad del almacén: kilos si el renglón es una pesada; piezas si no. */
+  quantity: number
+  /** Vendido por peso: UN renglón de cantidad 1 con sus kilos en `weightQuantity`; se devuelve entero o no se devuelve. */
+  esPesada: boolean
+}
 
 /**
- * CUÁNTO repone hoy cada renglón de la venta, sin escribir nada: la cantidad original (o la elegida en `items`), sin productos
- * sueltos, sin vales revendidos y sin renglones liberados de área-ticket que esta cuenta no dedujo. NO mira si el inventario está
- * prendido: eso lo decide quien repone (`restockItem`) o la anotación (`createCustomerReturnPostingInTx`). Es la regla única que
+ * CUÁNTO repone cada renglón de la venta, sin escribir nada: lo que salió (o lo elegido en `items`, ya en la unidad del almacén), sin
+ * productos sueltos, sin vales revendidos y sin renglones liberados de área-ticket que esta cuenta no dedujo. NO mira si el inventario
+ * está prendido: eso lo decide quien repone (`restockItem`) o la anotación (`createCustomerReturnPostingInTx`). Es la regla única que
  * usan `restockOrderItems` y «lo que falta por reponer» (`inventory/reponerLoQueFalta.ts`).
  */
 export async function renglonesQueSeReponen(
@@ -33,9 +39,9 @@ export async function renglonesQueSeReponen(
   venueId: string,
   orderId: string,
   items?: Array<{ orderItemId: string; quantity: number }>,
-): Promise<Array<{ orderItemId: string; productId: string; quantity: number }>> {
+): Promise<RenglonQueSeRepone[]> {
   const selected = items ? new Map(items.map(item => [item.orderItemId, item.quantity])) : null
-  const result: Array<{ orderItemId: string; productId: string; quantity: number }> = []
+  const result: RenglonQueSeRepone[] = []
   let cursor: string | undefined
   do {
     const page = await db.orderItem.findMany({
@@ -44,6 +50,7 @@ export async function renglonesQueSeReponen(
         id: true,
         productId: true,
         quantity: true,
+        weightQuantity: true,
         areaTicketLineId: true,
         releasedAreaTicketLineId: true,
         areaTicketLine: { select: { areaTicket: { select: { orderId: true } } } },
@@ -67,12 +74,12 @@ export async function renglonesQueSeReponen(
       : null
     const deductionIds = new Set(ownPosting?.lines.map(line => line.effectKey))
     for (const item of page) {
-      const quantity = selected ? (selected.get(item.id) ?? 0) : item.quantity
+      const quantity = selected ? (selected.get(item.id) ?? 0) : baseQuantity(item).toNumber()
       if (!item.productId || quantity <= 0) continue
       // El posting propio también acredita una deducción PENDIENTE: su reposición la compensa cuando se recupere.
       if (esValeRevendido(item) || (item.areaTicketLineId && !item.areaTicketLine?.areaTicket.orderId && !deductionIds.has(item.id)))
         continue
-      result.push({ orderItemId: item.id, productId: item.productId, quantity })
+      result.push({ orderItemId: item.id, productId: item.productId, quantity, esPesada: item.weightQuantity != null })
     }
     cursor = page.length === 100 ? page[page.length - 1].id : undefined
   } while (cursor)
@@ -82,13 +89,21 @@ export async function renglonesQueSeReponen(
 export interface Falta {
   orderItemId: string
   productId: string
+  /** En la unidad del almacén: kilos de una pesada, piezas de lo demás. */
   falta: number
+  esPesada: boolean
 }
+
+/** Las piezas que pide devolver el panel, el POS o el Cambio, en la unidad del almacén y topadas por lo que falta: «1» de una pesada son
+ *  todos sus kilos. */
+export const enElAlmacen = (piezas: number, f: Falta): number => (f.esPesada && piezas > 0 ? f.falta : Math.min(piezas, f.falta))
 
 /** La venta nueva de un cambio que nunca registró su venta (cancelado, o cobro tardío tras liberarlo): no salió nada. */
 async function nuncaSalio(db: Db, venueId: string, orderId: string): Promise<boolean> {
   const cambio = await db.exchange.findFirst({ where: { venueId, newOrderId: orderId }, select: { status: true, reviewReason: true } })
-  return !!cambio && (cambio.status === 'CANCELLED' || (cambio.status === 'NEEDS_REVIEW' && cambio.reviewReason === 'LATE_CHARGE_AFTER_RELEASE'))
+  return (
+    !!cambio && (cambio.status === 'CANCELLED' || (cambio.status === 'NEEDS_REVIEW' && cambio.reviewReason === 'LATE_CHARGE_AFTER_RELEASE'))
+  )
 }
 
 /**
@@ -120,8 +135,10 @@ export async function faltaPorReponerEnTx(db: Db, venueId: string, orderId: stri
   const resuelto = await yaResuelto(db, venueId, orderId)
   if (!resuelto) return falta
   for (const r of renglones) {
-    const queda = Math.max(0, r.quantity - (resuelto.get(r.orderItemId) ?? 0))
-    if (queda > 0) falta.set(r.orderItemId, { orderItemId: r.orderItemId, productId: r.productId, falta: queda })
+    const ya = resuelto.get(r.orderItemId) ?? 0
+    // Una pesada con algo anotado ya está resuelta entera: antes de hz:7bbc2870:D2 se anotaba «1», no sus kilos.
+    const queda = r.esPesada && ya > 0 ? 0 : Math.max(0, r.quantity - ya)
+    if (queda > 0) falta.set(r.orderItemId, { orderItemId: r.orderItemId, productId: r.productId, falta: queda, esPesada: r.esPesada })
   }
   return falta
 }
@@ -172,7 +189,12 @@ export async function anotarRegresoEnTx(
     refundPaymentId: string
     staffId?: string | null
     motivo: string
-    reponer: Array<{ orderItemId: string; productId: string; cantidad: number; eligibility?: { inventoryMethod: string | null; eligible: boolean } }>
+    reponer: Array<{
+      orderItemId: string
+      productId: string
+      cantidad: number
+      eligibility?: { inventoryMethod: string | null; eligible: boolean }
+    }>
     noReponer: Array<{ orderItemId: string; productId: string; cantidad: number }>
   },
 ): Promise<Regreso> {
@@ -193,7 +215,10 @@ export async function anotarRegresoEnTx(
   const deReceta = new Set(productos.filter(p => p.trackInventory && p.inventoryMethod === 'RECIPE').map(p => p.id))
   const elegibilidad = (productId: string) => {
     const p = porId.get(productId)
-    return { inventoryMethod: p?.inventoryMethod ?? null, eligible: !!(p?.trackInventory && p.inventoryMethod === 'QUANTITY' && p.inventory) }
+    return {
+      inventoryMethod: p?.inventoryMethod ?? null,
+      eligible: !!(p?.trackInventory && p.inventoryMethod === 'QUANTITY' && p.inventory),
+    }
   }
   const posting = await createCustomerReturnPostingInTx(tx, {
     venueId: args.venueId,
@@ -208,12 +233,19 @@ export async function anotarRegresoEnTx(
         quantity: r.cantidad,
         eligibility: r.eligibility ?? elegibilidad(r.productId),
       })),
-      ...noReponer.map(r => ({ orderItemId: r.orderItemId, productId: r.productId, quantity: r.cantidad, noReponer: { reason: 'NOT_RESTOCKED' } })),
+      ...noReponer.map(r => ({
+        orderItemId: r.orderItemId,
+        productId: r.productId,
+        quantity: r.cantidad,
+        noReponer: { reason: 'NOT_RESTOCKED' },
+      })),
     ],
   })
   return {
     postingId: posting?.id ?? null,
-    recetas: reponer.filter(r => !r.eligibility && deReceta.has(r.productId)).map(r => ({ orderItemId: r.orderItemId, quantity: r.cantidad })),
+    recetas: reponer
+      .filter(r => !r.eligibility && deReceta.has(r.productId))
+      .map(r => ({ orderItemId: r.orderItemId, quantity: r.cantidad })),
   }
 }
 
@@ -254,7 +286,7 @@ export async function anotarRegresoDeArticulosEnTx(
   for (const [orderItemId, cantidad] of pedidos) {
     const f = falta.get(orderItemId)
     if (!f) continue
-    const linea = { orderItemId, productId: f.productId, cantidad: Math.min(cantidad, f.falta) }
+    const linea = { orderItemId, productId: f.productId, cantidad: enElAlmacen(cantidad, f) }
     ;(args.reponerIds.has(orderItemId) ? reponer : noReponer).push(linea)
   }
   return anotarRegresoEnTx(tx, { ...args, motivo: 'Devolución: regresa al inventario', reponer, noReponer })

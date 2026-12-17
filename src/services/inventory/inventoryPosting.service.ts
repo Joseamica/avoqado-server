@@ -116,8 +116,8 @@ export function ordenDescuentaInventarioSql(alias = 'o'): string {
           )`
 }
 
-/** Kilos para líneas por peso; piezas para el resto. */
-const baseQuantity = (item: SalePostingItem): Prisma.Decimal =>
+/** Kilos para líneas por peso; piezas para el resto. La usan la venta y el regreso (`reponerLoQueFalta.ts`): vuelve lo que salió. */
+export const baseQuantity = (item: Pick<SalePostingItem, 'quantity' | 'weightQuantity'>): Prisma.Decimal =>
   item.weightQuantity != null ? new Prisma.Decimal(item.weightQuantity as any) : new Prisma.Decimal(item.quantity)
 
 /**
