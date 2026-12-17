@@ -34,7 +34,12 @@ jest.mock('@/utils/prismaClient', () => ({
       delete: jest.fn(),
       deleteMany: jest.fn(),
     },
-    order: { findFirst: jest.fn(), updateMany: jest.fn() },
+    // findMany: ¿existen las dos cuentas de una unión? (aquí, siempre)
+    order: {
+      findFirst: jest.fn(),
+      updateMany: jest.fn(),
+      findMany: jest.fn(async (a: any) => a.where.id.in.map((id: string) => ({ id }))),
+    },
     // La nota de la cuenta aparte (D75b, CLEAR_TABLE de app vieja); sin nota = como hoy.
     activityLog: { findFirst: jest.fn(async () => null) },
     terminal: { findFirst: jest.fn() },
@@ -74,6 +79,7 @@ jest.mock('@/services/mobile/comp-item.mobile.service', () => ({
   CUENTA_YA_DE_CORTESIA: 'CUENTA_YA_DE_CORTESIA',
 }))
 jest.mock('@/services/mobile/service-charge.mobile.service', () => ({ applyServiceCharge: jest.fn(), aplicarCargoConRecibo: jest.fn() }))
+jest.mock('@/services/mobile/unirCuentas.mobile.service', () => jest.requireActual('../../__helpers__/unionSinRecibo'))
 jest.mock('@/services/promotions/promotion.service', () => ({ applyPromotionToOrder: jest.fn() }))
 jest.mock('@/middlewares/checkFeatureAccess.middleware', () => ({ hasFeatureAccess: jest.fn() }))
 jest.mock('@/middlewares/checkTableOwnership.middleware', () => ({
@@ -1984,6 +1990,13 @@ describe('sync.mobile.service processIntents', () => {
     )
 
     expect(orderMobileService.mergeOrders).toHaveBeenCalledWith(VENUE, 'order-40', 'order-41', STAFF, { porCuenta: false })
+    // hz:b7db38c8:D1: con la llave del intent (la del POST de ese toque) y la regla de mesa ajena, que se mira dentro del recibo.
+    expect(jest.requireMock('@/services/mobile/unirCuentas.mobile.service').unirCuentasConRecibo).toHaveBeenCalledWith(
+      expect.objectContaining({
+        operation: { version: 1, id: expect.any(String), deviceId: expect.any(String) },
+        cola: { soloSusMesas: false },
+      }),
+    )
     expect(acks[0]).toMatchObject({ status: 'ACKED', result: { orderId: 'order-40', mergedFromOrderId: 'order-41' } })
   })
 
