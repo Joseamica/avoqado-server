@@ -467,6 +467,18 @@ describe('corregirFin — PRUEBA, PREPAGO o CORTESIA; también hacia atrás', ()
     })
   })
 
+  it('(Codex C r7 #3) el mismo fin: el escritor no cambia nada (misma revisión) y no queda PLAN_LOCAL_FIN_CORREGIDO; devuelve el contrato tal cual', async () => {
+    const actual = contratoLocal({ tipo: 'PREPAGO' })
+    prismaMock.contratoLocal.findUnique.mockResolvedValue(actual as never)
+    ;(moverFinDelContratoLocal as jest.Mock).mockImplementationOnce(async () => {
+      orden.push('escribe')
+      return actual
+    })
+    await expect(corregirFin(CONTRATO, STAFF, { hasta: actual.endsAt, revision: 4, motivo: 'la misma' })).resolves.toEqual(actual)
+    expect(moverFinDelContratoLocal).toHaveBeenCalledWith(tx, CONTRATO, actual.endsAt, 4, STAFF)
+    expect(auditoria('PLAN_LOCAL_FIN_CORREGIDO')).toBeUndefined()
+  })
+
   it('revisión vieja → el 409 CONTRATO_CAMBIO del escritor sale tal cual y no audita', async () => {
     const { ConflictError } = jest.requireActual('@/errors/AppError')
     ;(moverFinDelContratoLocal as jest.Mock).mockRejectedValueOnce(

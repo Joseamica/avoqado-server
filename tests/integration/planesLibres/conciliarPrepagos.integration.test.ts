@@ -331,6 +331,48 @@ describe('conciliarPrepago contra Postgres', () => {
       }),
     ).toEqual({ endsAt: corto, revision: 2, conciliadoEn: null, conciliacionCursor: null, conciliacionIntentadaEn: ahora })
   })
+
+  it('(Codex C r7 #3) contra Postgres: con «Falta evidencia» abierto, guardar el MISMO fin no cambia nada (ni revisión, ni sello, ni concesiones, ni bitácora) y la falla siguiente no abre otro caso; acortarlo sí sube la revisión y lo regresa a la conciliación', async () => {
+    const ahora = new Date()
+    const venueId = await negocio(unico('cus'))
+    const inicio = new Date(ahora.getTime() - 300 * DIA)
+    const c = await prepago(venueId, inicio, new Date(inicio.getTime() + 365 * DIA))
+    const sello = new Date(ahora.getTime() - 5 * DIA)
+    await prisma.contratoLocal.update({ where: { id: c.id }, data: { conciliadoEn: sello } })
+    const error = new Error('Stripe no contesta')
+
+    const llave = await anotarIntento(await comoElTurno(c.id), ahora, { error })
+    expect(llave).toBe(`prepago-encime:sin-revisar:${c.id}:r1:${sello.toISOString()}`)
+    const concesiones = () =>
+      prisma.capabilityGrant.findMany({
+        where: { localContractId: c.id },
+        select: { id: true, endsAt: true },
+        orderBy: { id: 'asc' },
+        take: 20,
+      })
+    const antes = await concesiones()
+    const bitacora = () => prisma.activityLog.count({ where: { entityId: c.id, action: 'PLAN_LOCAL_FIN_MOVIDO' } })
+
+    const igual = await prisma.$transaction(tx => moverFinDelContratoLocal(tx, c.id, new Date(c.endsAt.getTime()), 1))
+    expect(igual).toMatchObject({ id: c.id, revision: 1, endsAt: c.endsAt, conciliadoEn: sello })
+    expect(await comoElTurno(c.id)).toMatchObject({ revision: 1, conciliadoEn: sello })
+    expect(await concesiones()).toEqual(antes)
+    expect(await bitacora()).toBe(0)
+
+    const despues = new Date(ahora.getTime() + 60_000)
+    expect(await anotarIntento(await comoElTurno(c.id), despues, { error })).toBeNull()
+    const abiertos = () =>
+      prisma.moneyAnomaly.findMany({
+        where: { venueId, category: CATEGORIA_PREPAGO_ENCIME, resolvedAt: null },
+        select: { stripeEventId: true },
+        take: 5,
+      })
+    expect(await abiertos()).toEqual([{ stripeEventId: llave }])
+
+    // Regresión: acortarlo sí sube la revisión y lo regresa a la conciliación.
+    await prisma.$transaction(tx => moverFinDelContratoLocal(tx, c.id, new Date(inicio.getTime() + 200 * DIA), 1))
+    expect(await comoElTurno(c.id)).toMatchObject({ revision: 2, conciliadoEn: null })
+  })
 })
 
 describe('los perfiles de Stripe borrados no se pierden', () => {

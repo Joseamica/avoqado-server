@@ -222,8 +222,10 @@ export async function corregirFin(
   }
   return cambiarElPlan(fuera.venueId, revisar, async (tx, _ahora, topeAntes, { antes }) => {
     const contrato = await moverFinDelContratoLocal(tx, contratoId, i.hasta, i.revision, staffId)
-    const auditar = async (topeDespues: Tope) =>
-      writeLegacyActivityAuditTx(tx, {
+    // Codex C r7 #3: el mismo fin no cambió nada (misma revisión): sin bitácora de una corrección que no hubo.
+    const auditar = async (topeDespues: Tope) => {
+      if (contrato.revision === i.revision) return
+      await writeLegacyActivityAuditTx(tx, {
         staffId,
         venueId: antes.venueId,
         action: 'PLAN_LOCAL_FIN_CORREGIDO',
@@ -243,6 +245,7 @@ export async function corregirFin(
           },
         },
       })
+    }
     return { resultado: contrato, auditar }
   })
 }

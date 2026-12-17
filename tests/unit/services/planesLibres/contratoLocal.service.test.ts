@@ -413,6 +413,30 @@ describe('moverFinDelContratoLocal', () => {
     expect(prismaMock.contratoLocal.updateMany).toHaveBeenCalledTimes(1)
   })
 
+  it('(Codex C r7 #3) el mismo fin no escribe nada: ni revisión, ni conciliación, ni concesiones, ni bitácora; devuelve el contrato tal cual', async () => {
+    const intento = D('2027-01-02T06:00:00.000Z')
+    const c = await crearContratoLocal(tx, nuevo({ tipo: 'PREPAGO', planId: 'PRO_2' }))
+    Object.assign(contratos[0], conciliado(intento))
+    const concesionesAntes = concesiones.map(g => ({ ...g }))
+    prismaMock.contratoLocal.updateMany.mockClear()
+    prismaMock.capabilityGrant.updateMany.mockClear()
+    prismaMock.activityLog.create.mockClear()
+    const r = await moverFinDelContratoLocal(tx, c.id, new Date(DIC_31.getTime()), 1, 'staff_admin')
+    expect(r).toMatchObject({ revision: 1, endsAt: DIC_31, ...conciliado(intento) })
+    expect(contratos[0]).toMatchObject({ revision: 1, endsAt: DIC_31, ...conciliado(intento) })
+    expect(concesiones).toEqual(concesionesAntes)
+    expect(prismaMock.contratoLocal.updateMany).not.toHaveBeenCalled()
+    expect(prismaMock.capabilityGrant.updateMany).not.toHaveBeenCalled()
+    expect(prismaMock.activityLog.create).not.toHaveBeenCalled()
+  })
+
+  it('(Codex C r7 #3, regresión) con el mismo fin, una revisión vieja sigue dando 409 CONTRATO_CAMBIO y uno terminado 409 CONTRATO_TERMINADO', async () => {
+    const c = await crearContratoLocal(tx, nuevo())
+    await expect(moverFinDelContratoLocal(tx, c.id, DIC_31, 0)).rejects.toMatchObject({ statusCode: 409, code: 'CONTRATO_CAMBIO' })
+    contratos[0].endedAt = new Date()
+    await expect(moverFinDelContratoLocal(tx, c.id, DIC_31, 1)).rejects.toMatchObject({ statusCode: 409, code: 'CONTRATO_TERMINADO' })
+  })
+
   it('(Codex C r6) acortarlo en o antes de su inicio (lo termina) también lo regresa a la conciliación', async () => {
     const intento = D('2027-01-02T06:00:00.000Z')
     const futuro = new Date(Date.now() + 10 * DIA)

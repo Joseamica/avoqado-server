@@ -159,6 +159,10 @@ export async function terminarContratoLocal(
  * hora del último intento se queda, sólo ordena el turno). Su corte (fin + 120 días) se adelanta y podía quedar antes del último sello:
  * el contrato salía del turno sin leer una factura pagada después de ese sello por días que siguen pagados. La vuelta que estaba en
  * curso no sella: su CAS por `revision` ya no casa (`conciliarPrepagos.service`).
+ *
+ * Codex C r7 #3: el mismo fin no escribe nada (ni revisión, ni conciliación, ni concesiones, ni bitácora) y devuelve el contrato tal
+ * cual, después de los 409 de terminado y de otra revisión. Si subiera la revisión, la siguiente falla de Stripe abriría otro «Falta
+ * evidencia» por el mismo periodo.
  */
 export async function moverFinDelContratoLocal(
   tx: Prisma.TransactionClient,
@@ -172,6 +176,7 @@ export async function moverFinDelContratoLocal(
   // Lo viejo antes que los días vendidos: quien trae otra revisión recarga (lo mismo que daría el CAS de abajo, que sigue mandando).
   if (antes.endedAt) throw new ConflictError('Este plan ya terminó.', 'CONTRATO_TERMINADO')
   if (antes.revision !== revisionEsperada) throw new ConflictError('El plan cambió mientras tanto. Vuelve a cargarlo.', 'CONTRATO_CAMBIO')
+  if (endsAt.getTime() === antes.endsAt.getTime()) return antes
   if (antes.tipo === 'PREPAGO' && endsAt > antes.endsAt) throw prepagoNoSeAlarga()
   const sinPeriodo = endsAt <= antes.startsAt
   // C6-2 (r11 #5, r12 #4): acortar un PREPAGO pagado por transferencia regresa a pendiente lo de los días que quita.
