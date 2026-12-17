@@ -69,7 +69,10 @@ jest.mock('@/services/mobile/order.mobile.service', () => ({
   splitOrderBySeat: jest.fn(),
   mergeOrders: jest.fn(),
 }))
-jest.mock('@/services/mobile/comp-item.mobile.service', () => ({ compWholeOrder: jest.fn(), CUENTA_YA_DE_CORTESIA: 'CUENTA_YA_DE_CORTESIA' }))
+jest.mock('@/services/mobile/comp-item.mobile.service', () => ({
+  compWholeOrder: jest.fn(),
+  CUENTA_YA_DE_CORTESIA: 'CUENTA_YA_DE_CORTESIA',
+}))
 jest.mock('@/services/mobile/service-charge.mobile.service', () => ({ applyServiceCharge: jest.fn(), aplicarCargoConRecibo: jest.fn() }))
 jest.mock('@/services/promotions/promotion.service', () => ({ applyPromotionToOrder: jest.fn() }))
 jest.mock('@/middlewares/checkFeatureAccess.middleware', () => ({ hasFeatureAccess: jest.fn() }))
@@ -1589,9 +1592,7 @@ describe('sync.mobile.service processIntents', () => {
     ;(compItemService.compWholeOrder as jest.Mock).mockRejectedValueOnce(
       new BadRequestError('La cuenta no tiene productos por dar de cortesía', 'CUENTA_YA_DE_CORTESIA'),
     )
-    const acks = await processIntents(
-      baseParams([{ id: 'i-comp-d15', type: 'COMP_ORDER', payload: { orderId: 'order-12', reason: 'x' } }]),
-    )
+    const acks = await processIntents(baseParams([{ id: 'i-comp-d15', type: 'COMP_ORDER', payload: { orderId: 'order-12', reason: 'x' } }]))
     expect(acks[0]).toEqual({ id: 'i-comp-d15', status: 'ACKED', result: { orderId: 'order-12', version: 2 } })
   })
 
