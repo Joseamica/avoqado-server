@@ -11,12 +11,18 @@
  * cada caso guarda, renglón por renglón, los tramos que cubre (instantes exactos). Lo ya cubierto no vuelve a contar; sólo lo nuevo
  * abre otro. Nada lo cierra solo. Sin evidencia, la misma bandeja: un renglón «Falta evidencia», `sin-revisar` o `sin-perfil`.
  *
+ * El turno (Codex C r1 #4): un PREPAGO se sigue revisando hasta que una revisión completa pasa después de su corte (120 días tras su
+ * fin). Si las lecturas siguen fallando, se suelta a los 150 días: para entonces ya nació su caso «sin revisar» (3 días después de la
+ * última revisión completa, que es anterior al corte).
+ *
  * Límite (extremadamente raro, estimado): una factura vieja pagada a mano más de 120 días después de que terminó el prepago no se revisa.
  */
+import { Prisma } from '@prisma/client'
 import type Stripe from 'stripe'
 import logger from '@/config/logger'
 import prisma from '@/utils/prismaClient'
 import { retry, shouldRetryDbConnectionError } from '@/utils/retry'
+import { utcTs } from '@/utils/sqlDates'
 import { getCustomerInvoices, stripe } from '@/services/stripe.service'
 import { catalogoDeCobro, inventarioDeObligaciones } from '@/services/access/inventarioDeObligaciones'
 import { clasificarSuscripcion, type CatalogoDeCobro } from '@/services/access/obligacionesDeCobro'
@@ -28,8 +34,13 @@ import { fromStripeAmount } from '@/services/payments/providers/money'
 export const CATEGORIA_PREPAGO_ENCIME = 'PREPAGO_Y_STRIPE_COBRAN_LO_MISMO'
 /** Contratos por corrida del trabajo. */
 export const LOTE_DE_CONCILIACION = 20
-/** Un día de margen después del corte de 120 días (r26 #2): la pasada posterior todavía ve lo pagado dentro del corte. */
-export const VENTANA_DIAS = 121
+/** El corte: lo pagado hasta 120 días después del fin del prepago se revisa (el «Límite» de arriba). */
+export const CORTE_DIAS = 120
+/**
+ * Codex C r1 #4: el tope del turno de un PREPAGO que no logra una revisión completa después de su corte. Más de 120 + 3 días, para que
+ * el caso «sin revisar» nazca antes de soltarlo.
+ */
+export const VENTANA_DIAS = 150
 /** Sin revisar completo más de esto: `prepago-encime:sin-revisar:<contrato>:<desde>`. */
 export const DIAS_SIN_REVISAR = 3
 /** Páginas de facturas por corrida y por contrato (r19 #3): el resto sigue en la corrida siguiente, desde su cursor. */
@@ -433,19 +444,24 @@ export interface ContratoPorConciliar {
 }
 
 /**
- * Hasta 20 PREPAGO cuyo contrato pagado terminó hace menos de 121 días (vivos, futuros y terminados), los que llevan más sin
- * intentarse primero (nulos primero, luego `id`): el turno es justo y los que fallan pasan al final (r19 #3). Lectura pura, con el
- * reintento de conexión de los trabajos.
+ * Hasta 20 PREPAGO (vivos, futuros y terminados) que terminaron hace menos de 150 días y todavía no tienen una revisión completa
+ * después de su corte (`conciliadoEn` nulo o antes de fin + 120 días; Codex C r1 #4), los que llevan más sin intentarse primero
+ * (nulos primero, luego `id`): el turno es justo y los que fallan pasan al final (r19 #3). Lectura pura, con el reintento de conexión
+ * de los trabajos. En SQL porque compara dos columnas.
  */
 export async function contratosPorConciliar(ahora: Date): Promise<ContratoPorConciliar[]> {
+  const desde = new Date(ahora.getTime() - VENTANA_DIAS * DIA)
+  const corte = Prisma.raw(`'${CORTE_DIAS} days'::interval`)
   return retry(
     () =>
-      prisma.contratoLocal.findMany({
-        where: { tipo: 'PREPAGO', endsAt: { gt: new Date(ahora.getTime() - VENTANA_DIAS * DIA) } },
-        orderBy: [{ conciliacionIntentadaEn: { sort: 'asc', nulls: 'first' } }, { id: 'asc' }],
-        take: LOTE_DE_CONCILIACION,
-        select: { id: true, venueId: true, createdAt: true, conciliadoEn: true },
-      }),
+      prisma.$queryRaw<ContratoPorConciliar[]>`
+        SELECT "id", "venueId", "createdAt", "conciliadoEn"
+        FROM "ContratoLocal"
+        WHERE "tipo" = 'PREPAGO'
+          AND "endsAt" > ${utcTs(desde)}
+          AND ("conciliadoEn" IS NULL OR "conciliadoEn" < "endsAt" + ${corte})
+        ORDER BY "conciliacionIntentadaEn" ASC NULLS FIRST, "id" ASC
+        LIMIT ${LOTE_DE_CONCILIACION}`,
     { retries: 2, initialDelay: 1500, shouldRetry: shouldRetryDbConnectionError, context: 'conciliar-prepagos.contratosPorConciliar' },
   )
 }

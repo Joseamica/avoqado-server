@@ -167,7 +167,7 @@ describe('conciliarPrepago contra Postgres', () => {
     })
     for (const f of leidos) {
       expect(f.tipo).toBe('PREPAGO')
-      expect(f.endsAt.getTime()).toBeGreaterThan(ahora.getTime() - 121 * DIA)
+      expect(f.endsAt.getTime()).toBeGreaterThan(ahora.getTime() - 150 * DIA)
     }
     const porId = new Map(leidos.map(f => [f.id, f]))
     const orden = filas.map(f => porId.get(f.id)!)
@@ -178,6 +178,28 @@ describe('conciliarPrepago contra Postgres', () => {
       ]
       expect(a < b || (a === b && orden[i - 1].id < orden[i].id)).toBe(true)
     }
+  })
+
+  it('(Codex C r1 #4) contra Postgres: un PREPAGO sigue en turno hasta una revisión completa después de su corte (120 días tras el fin), o hasta 150 días tras el fin', async () => {
+    // Un «ahora» lejano: en la ventana sólo caben los contratos de esta prueba.
+    const ahora = new Date('2100-01-01T00:00:00.000Z')
+    const hace = (dias: number) => new Date(ahora.getTime() - dias * DIA)
+    const termino = async (dias: number, conciliadoEn: Date | null) => {
+      const fin = hace(dias)
+      const c = await prepago(await negocio(null), new Date(fin.getTime() - 30 * DIA), fin)
+      if (conciliadoEn) await prisma.contratoLocal.update({ where: { id: c.id }, data: { conciliadoEn } })
+      return c.id
+    }
+    const antesDelCorte = await termino(130, new Date(hace(130).getTime() + 119 * DIA))
+    const despuesDelCorte = await termino(130, new Date(hace(130).getTime() + 121 * DIA))
+    const nunca = await termino(125, null)
+    const pasado = await termino(151, null)
+    const reciente = await termino(10, hace(1))
+
+    const turno = (await contratosPorConciliar(ahora)).map(f => f.id)
+    expect(turno).toEqual(expect.arrayContaining([antesDelCorte, nunca, reciente]))
+    expect(turno).not.toContain(despuesDelCorte)
+    expect(turno).not.toContain(pasado)
   })
 })
 
