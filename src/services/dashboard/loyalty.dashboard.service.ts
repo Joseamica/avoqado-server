@@ -1253,7 +1253,7 @@ export async function getLoyaltyTransactions(
       where: whereCondition,
       skip,
       take: pageSize,
-      orderBy: { createdAt: 'desc' },
+      orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
       include: {
         order: {
           select: {

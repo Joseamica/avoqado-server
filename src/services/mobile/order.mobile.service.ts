@@ -994,7 +994,7 @@ export async function listOrders(venueId: string, input: ListOrdersInput) {
           take: 2,
         },
       },
-      orderBy: { createdAt: 'desc' },
+      orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
       skip,
       take,
     }),
@@ -8845,8 +8845,10 @@ export async function terminarCobroConSaldo(ctx: ContextoDeCobroConSaldo, hecho:
 }
 
 /** S2b (Q58): `POST …/gift-cards/pay-new-order` — la venta de mostrador (como `createOrderWithItems`) y su cobro con saldo. */
-export interface PayGiftCardOnNewOrderInput
-  extends Omit<CreateOrderInput, 'externalId' | 'isOfflineReplay' | 'tableId' | 'tip' | 'splitType'> {
+export interface PayGiftCardOnNewOrderInput extends Omit<
+  CreateOrderInput,
+  'externalId' | 'isOfflineReplay' | 'tableId' | 'tip' | 'splitType'
+> {
   /** 8–64 [A-Za-z0-9_-]: la del `Payment` y, con `giftpay:`, la de la cuenta. */
   idempotencyKey: string
   proof: PruebaDePosesion

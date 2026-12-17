@@ -171,7 +171,7 @@ export async function getCouponCodes(
       where,
       skip,
       take: pageSize,
-      orderBy: { createdAt: 'desc' },
+      orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
       include: {
         discount: {
           select: {
@@ -937,7 +937,7 @@ export async function getCouponRedemptions(
       where,
       skip,
       take: pageSize,
-      orderBy: { redeemedAt: 'desc' },
+      orderBy: [{ redeemedAt: 'desc' }, { id: 'desc' }],
       include: {
         couponCode: {
           select: {
