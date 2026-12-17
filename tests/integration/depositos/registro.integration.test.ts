@@ -582,6 +582,50 @@ describe('devoluciones y salidas', () => {
     expect((await leer(abono.id)).devueltoCents).toBe(0)
   })
 
+  it('(Codex C r2 #2) «Corregir abono» con la clave de una salida ya registrada: 400 ABONO_ES_UNA_SALIDA y el abono no cambia', async () => {
+    const deuda = await enDevolucion(2000)
+    const s = salida(2000)
+    await registrarSalida(deuda.id, f.ana, s)
+    const libre = await registrar(2000)
+    await expect(
+      corregirAbono(libre.id, f.ana, libre.revision, normalizarDeposito(s.deposito), 'El CEP decía otra clave'),
+    ).rejects.toMatchObject({
+      statusCode: 400,
+      code: 'ABONO_ES_UNA_SALIDA',
+      message: 'Esa clave es de una transferencia que salió de Avoqado (una devolución), no de un depósito recibido',
+    })
+    expect(await leer(libre.id)).toMatchObject({ clave: libre.clave, revision: libre.revision })
+    expect(await prisma.depositoRecibido.count({ where: { clave: s.deposito.clave } })).toBe(0)
+  })
+
+  it('(Codex C r2 #2, dos conexiones) la salida con la clave K ya está escrita y sin confirmar, y llega «Corregir abono» a K: la corrección espera el candado de la llave y da ABONO_ES_UNA_SALIDA; K nunca queda en las dos tablas', async () => {
+    const deuda = await enDevolucion(2000)
+    const libre = await registrar(2000)
+    const s = salida(2000)
+    // Detiene la salida DESPUÉS de escribir su fila: al cerrar el caso de la deuda espera esta fila del caso.
+    let soltar!: () => void
+    const suelta = new Promise<void>(r => (soltar = r))
+    const deteniendo = prisma.$transaction(
+      async tx => {
+        await tx.$queryRaw`SELECT "id" FROM "MoneyAnomaly" WHERE "stripeEventId" = ${`spei-devolucion:${deuda.id}`} FOR UPDATE`
+        await suelta
+      },
+      { timeout: 60_000 },
+    )
+    await new Promise(r => setTimeout(r, 500))
+    const saliendo = registrarSalida(deuda.id, f.beto, s)
+    await new Promise(r => setTimeout(r, 1000))
+    const corrigiendo = corregirAbono(libre.id, f.ana, libre.revision, normalizarDeposito(s.deposito), 'El CEP decía otra clave')
+    await new Promise(r => setTimeout(r, 1500))
+    soltar()
+    const [, sal, cor] = await Promise.allSettled([deteniendo, saliendo, corrigiendo])
+    expect(sal.status).toBe('fulfilled')
+    expect(cor).toMatchObject({ status: 'rejected', reason: { code: 'ABONO_ES_UNA_SALIDA' } })
+    expect(await prisma.salidaBancaria.count({ where: { clave: s.deposito.clave } })).toBe(1)
+    expect(await prisma.depositoRecibido.count({ where: { clave: s.deposito.clave } })).toBe(0)
+    expect(await leer(libre.id)).toMatchObject({ clave: libre.clave, revision: libre.revision })
+  })
+
   it('(r13 #3) sin SPEI_BANCO_DE_AVOQADO: tomar la devolución da 503 FALTA_BANCO_DE_AVOQADO sin escribir; una salida que llega sin él se guarda, suma a lo devuelto y abre SPEI_SALIDA_SIN_REVISAR', async () => {
     const abono = await enDevolucion(1500)
     bancoDeAvoqadoConfigurado(undefined)

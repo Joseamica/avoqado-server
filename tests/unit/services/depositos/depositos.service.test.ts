@@ -22,6 +22,7 @@ import logger from '@/config/logger'
 import {
   bajarLoAplicado,
   bancoDeAvoqado,
+  corregirAbono,
   darDestino,
   depositoSchema,
   devolverDeposito,
@@ -138,6 +139,26 @@ describe('la llave de un SPEI es de un abono o de una salida, nunca de los dos (
     expect(llaveDelCandado(tx.$queryRaw)).toBe('spei-llave:40012:2026-12-14:ABC123')
     expect(tx.$queryRaw.mock.invocationCallOrder[0]).toBeLessThan(tx.salidaBancaria.findUnique.mock.invocationCallOrder[0])
     expect(tx.depositoRecibido.createMany).not.toHaveBeenCalled()
+  })
+
+  it('(Codex C r2 #2) corregirAbono a la llave de una salida ya registrada: 400 ABONO_ES_UNA_SALIDA, con el candado de la llave NUEVA tomado antes de leer la salida y sin leer ni escribir la fila del depósito', async () => {
+    const tx = txFalsa()
+    tx.salidaBancaria.findUnique.mockResolvedValue({ id: 'sal_1' })
+    prismaMock.$transaction.mockImplementationOnce((cb: any) => cb(tx))
+    const nueva = normalizarDeposito({ ...valido, clave: 'SAL1', fechaOperacion: '2026-12-15' })
+    await expect(corregirAbono('dep_1', 's', 1, nueva, 'El CEP decía otra clave')).rejects.toMatchObject({
+      statusCode: 400,
+      code: 'ABONO_ES_UNA_SALIDA',
+      message: 'Esa clave es de una transferencia que salió de Avoqado (una devolución), no de un depósito recibido',
+    })
+    expect(llaveDelCandado(tx.$queryRaw)).toBe('spei-llave:40012:2026-12-15:SAL1')
+    expect(tx.salidaBancaria.findUnique).toHaveBeenCalledWith({
+      where: { bancoEmisor_fechaOperacion_clave: { bancoEmisor: '40012', fechaOperacion: nueva.fechaOperacion, clave: 'SAL1' } },
+      select: { id: true },
+    })
+    expect(tx.$queryRaw.mock.invocationCallOrder[0]).toBeLessThan(tx.salidaBancaria.findUnique.mock.invocationCallOrder[0])
+    expect(tx.depositoRecibido.findUnique).not.toHaveBeenCalled()
+    expect(tx.depositoRecibido.updateMany).not.toHaveBeenCalled()
   })
 
   it('registrarSalida toma el candado de la llave de la salida ANTES del FOR UPDATE del depósito', async () => {

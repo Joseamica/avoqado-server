@@ -327,14 +327,16 @@ export async function estrenarRegistroDeDepositos(tx: Tx, staffId: string | null
 
 /**
  * Codex C r1 #3: una llave SPEI (banco emisor + fecha + clave) es de un abono (`DepositoRecibido`) o de una salida (`SalidaBancaria`),
- * nunca de los dos. Las dos tablas tienen su propia llave única y ninguna ve a la otra, así que los dos escritores toman este candado
- * de la llave antes de mirar la otra tabla: el segundo espera al primero y ve lo que escribió.
+ * nunca de los dos. Las dos tablas tienen su propia llave única y ninguna ve a la otra, así que los TRES escritores de una llave toman
+ * este candado antes de mirar la otra tabla: el segundo espera al primero y ve lo que escribió.
  *
  * Orden: el candado de la llave va antes que cualquier fila de depósito. `registrarSalida` lo toma antes del `FOR UPDATE` del
- * depósito que devuelve, y `registrarAbono` antes de su `createMany`. Con «Confirmar» no se pueden esperar en ciclo: sólo su primera
- * transacción (`registrarElAbonoDelAviso`) pide el candado, con el aviso tomado y sólo si el aviso sigue AVISADO; `registrarSalida`
- * sólo toca un aviso EN_DEVOLUCION (`avisoADevuelto`, el del depósito que devuelve), que no es ése. La transacción principal de
- * «Confirmar» nunca pide el candado. Lo mismo con el pedido de terminal: `registrarSalida` no toca pedidos.
+ * depósito que devuelve, `registrarAbono` antes de su `createMany` y `corregirAbono` (Codex C r2 #2, la llave nueva) antes de leer o
+ * escribir la fila que corrige. Ninguno toma un candado de llave teniendo ya una fila de depósito, así que entre ellos no hay ciclo.
+ * Con «Confirmar» tampoco: sólo su primera transacción (`registrarElAbonoDelAviso`) pide el candado, con el aviso tomado y sólo si el
+ * aviso sigue AVISADO; `registrarSalida` sólo toca un aviso EN_DEVOLUCION (`avisoADevuelto`, el del depósito que devuelve), que no es
+ * ése, y `corregirAbono` no toca avisos. La transacción principal de «Confirmar» nunca pide el candado. Lo mismo con el pedido de
+ * terminal: ni `registrarSalida` ni `corregirAbono` tocan pedidos.
  */
 async function candadoDeLaLlaveSpei(tx: Tx, llave: { bancoEmisor: string; fechaOperacion: Date; clave: string }): Promise<void> {
   const texto = `spei-llave:${llave.bancoEmisor}:${llave.fechaOperacion.toISOString().slice(0, 10)}:${llave.clave}`
@@ -718,6 +720,11 @@ export async function corregirAbono(
   if (!porQue) throw new BadRequestError('Escribe por qué se corrige.', 'MOTIVO_REQUERIDO')
   return prisma.$transaction(async tx => {
     await exigirEstreno(tx)
+    // Codex C r2 #2: la llave NUEVA tampoco puede ser de una salida; el candado va antes que la fila (ver candadoDeLaLlaveSpei).
+    const llave = { bancoEmisor: d.bancoEmisor, fechaOperacion: d.fechaOperacion, clave: d.clave }
+    await candadoDeLaLlaveSpei(tx, llave)
+    if (await tx.salidaBancaria.findUnique({ where: { bancoEmisor_fechaOperacion_clave: llave }, select: { id: true } }))
+      throw new BadRequestError(TEXTO.ABONO_ES_UNA_SALIDA, 'ABONO_ES_UNA_SALIDA')
     const antes = await tx.depositoRecibido.findUnique({ where: { id: depositoId } })
     if (!antes) throw new NotFoundError('No encontramos ese depósito')
     if (antes.destino !== 'SIN_APLICAR') throw (await porQueNoSePuede(tx, depositoId)) ?? new ConflictError(TEXTO.CON_DESTINO)
