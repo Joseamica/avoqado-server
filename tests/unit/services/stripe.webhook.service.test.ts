@@ -360,6 +360,35 @@ describe('Stripe Webhook Service - Critical Tests', () => {
       expect(prisma.venueFeature.updateMany).not.toHaveBeenCalled()
     })
 
+    it('(Codex C r2 #4) si el aviso soltó el perfil, deja en la bitácora la misma acción que el alta (STRIPE_CUSTOMER_RELEASED_DELETED), sin persona y con origen webhook; si no lo soltó, nada', async () => {
+      // `logAction` va mockeado en el setup global de las pruebas.
+      const { logAction } = jest.requireMock('@/services/dashboard/activity-log.service') as { logAction: jest.Mock }
+      logAction.mockClear()
+      ;(prisma.venue.findFirst as jest.Mock).mockResolvedValueOnce({ id: 'venue_1', name: 'V', slug: 'v' })
+      ;(prisma.venue.updateMany as jest.Mock).mockResolvedValueOnce({ count: 1 })
+      listarSuscripciones.mockResolvedValueOnce({ data: [] })
+
+      await handleCustomerDeleted({ id: 'cus_z', object: 'customer' } as Stripe.Customer)
+
+      expect(logAction).toHaveBeenCalledTimes(1)
+      expect(logAction).toHaveBeenCalledWith({
+        staffId: null,
+        venueId: 'venue_1',
+        action: 'STRIPE_CUSTOMER_RELEASED_DELETED',
+        entity: 'Venue',
+        entityId: 'venue_1',
+        data: { customerId: 'cus_z', origen: 'webhook' },
+      })
+
+      // El negocio ya tiene otro perfil (el CAS no tocó nada): no hay nada que anotar.
+      logAction.mockClear()
+      ;(prisma.venue.findFirst as jest.Mock).mockResolvedValueOnce({ id: 'venue_1', name: 'V', slug: 'v' })
+      ;(prisma.venue.updateMany as jest.Mock).mockResolvedValueOnce({ count: 0 })
+      listarSuscripciones.mockResolvedValueOnce({ data: [] })
+      await handleCustomerDeleted({ id: 'cus_z', object: 'customer' } as Stripe.Customer)
+      expect(logAction).not.toHaveBeenCalled()
+    })
+
     it('should handle missing venue gracefully', async () => {
       const mockCustomer: Stripe.Customer = {
         id: 'cus_orphaned_123',
