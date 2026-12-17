@@ -11,7 +11,7 @@
 import { randomUUID } from 'crypto'
 import prisma from '@/utils/prismaClient'
 import { processIntents } from '@/services/mobile/sync.mobile.service'
-import { cancelOrder, mergeOrders } from '@/services/mobile/order.mobile.service'
+import { cancelOrder, mergeOrders, splitOrderItems } from '@/services/mobile/order.mobile.service'
 import { assignTable } from '@/services/tpv/table.tpv.service'
 import { addItemsToOrder, voidItems } from '@/services/tpv/order.tpv.service'
 
@@ -210,6 +210,42 @@ describe('hz:ad478f92:D2 · la ronda repetida que ya está guardada no se rechaz
     expect(ack.status).toBe('ACKED')
     expect(await copias(`sync:${r}:1`)).toBe(0)
     expect(await fotoDe(b)).toEqual(destinoAntes)
+  })
+
+  it('una ronda de puros combos juntada en otra cuenta: el ACK dice dónde quedaron sus productos (Codex r2 #1)', async () => {
+    const instancia = randomUUID()
+    const { a, r, lineas } = await rondaGuardadaConRed(r => [
+      { promotionRef: { promotionId, promotionInstanceId: instancia, selections }, externalId: `sync:${r}:0` },
+    ])
+    const b = (await assignTable(venueId, await mesa(), caja, 2)).order.id
+    await mergeOrders(venueId, b, a, caja)
+    const destinoAntes = await fotoDe(b)
+
+    const [ack] = await replay([reenvio(r, a, lineas)])
+
+    // La instancia del combo se queda en la cuenta juntada (D34); sus productos pasan a B: el aviso nombra B.
+    expect(ack).toMatchObject({ status: 'ACKED', result: { orderId: a, cuentaAparte: { orderId: b } } })
+    expect(await prisma.orderPromotion.count({ where: { instanceId: instancia, order: { venueId } } })).toBe(1)
+    expect(await fotoDe(b)).toEqual(destinoAntes)
+  })
+
+  it('la ronda quedó repartida en dos cuentas: se confirma sin nombrar un folio que sólo tiene una parte (Codex r2 #2)', async () => {
+    const { a, r, lineas } = await rondaGuardadaConRed(r => [
+      { productId: cafe, quantity: 1, externalId: `sync:${r}:0` },
+      { productId: pan, quantity: 1, externalId: `sync:${r}:1` },
+    ])
+    const cafeId = (await prisma.orderItem.findFirstOrThrow({ where: { orderId: a, externalId: `sync:${r}:0` }, select: { id: true } })).id
+    const separada = (await splitOrderItems(venueId, a, [cafeId], caja)).created.id
+    const c = (await assignTable(venueId, await mesa(), caja, 2)).order.id
+    await mergeOrders(venueId, c, a, caja)
+
+    const [ack] = await replay([reenvio(r, a, lineas)])
+
+    expect(ack).toMatchObject({ status: 'ACKED', result: { orderId: a } })
+    expect((ack.result as any).cuentaAparte).toBeUndefined()
+    expect(await copias(`sync:${r}:0`)).toBe(1)
+    expect(await copias(`sync:${r}:1`)).toBe(1)
+    expect(await prisma.orderItem.count({ where: { orderId: separada, externalId: `sync:${r}:0` } })).toBe(1)
   })
 
   describe('lo que se sigue rechazando como antes', () => {
