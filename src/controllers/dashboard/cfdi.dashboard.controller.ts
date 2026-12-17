@@ -398,7 +398,9 @@ export async function confirmarFormaDePagoController(req: Request, res: Response
       res.status(200).json({ ok: true, clave: result.clave })
       return
     }
-    res.status(result.code === 'NO_ENCONTRADA' ? 404 : 409).json({ error: result.message, code: result.code })
+    res
+      .status(result.code === 'NO_ENCONTRADA' ? 404 : 409)
+      .json({ error: result.message, code: result.code, ...(result.code === 'CAMBIO_EN_OTRA_PANTALLA' ? { actual: result.actual } : {}) })
   } catch (err: unknown) {
     logger.error(`[cfdi.controller] comprobar la forma de pago falló para la venta ${orderId}`, {
       venueId,

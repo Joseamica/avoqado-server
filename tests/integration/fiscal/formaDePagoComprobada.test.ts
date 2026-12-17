@@ -108,8 +108,9 @@ describe('hz:9509ef76:D2 · forma de pago comprobada de un pedido de app', () =>
     const [a, b] = await Promise.all([confirmar('28', '31'), confirmar('04', '31')])
     const ganadora = [a, b].filter(r => r.ok)
     expect(ganadora).toHaveLength(1)
-    expect([a, b].filter(r => !r.ok)).toEqual([expect.objectContaining({ code: 'CAMBIO_EN_OTRA_PANTALLA' })])
     const clave = (ganadora[0] as { clave: string }).clave
+    // Codex código r3 #1/#5: el 409 trae la forma de ahora (la que guardó la otra persona).
+    expect([a, b].filter(r => !r.ok)).toEqual([expect.objectContaining({ code: 'CAMBIO_EN_OTRA_PANTALLA', actual: clave })])
     expect(await formaDeLaApp(venueId!, orderId)).toEqual({ app: 'Uber Eats', clave })
     const logs = await prisma.activityLog.findMany({ where: { venueId, action: 'PAYMENT_SAT_FORMA_CONFIRMED' }, take: 5 })
     expect(logs).toHaveLength(1)

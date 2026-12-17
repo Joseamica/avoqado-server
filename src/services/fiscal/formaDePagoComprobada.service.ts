@@ -57,7 +57,10 @@ export async function formaDeLaApp(venueId: string, orderId: string): Promise<{ 
 
 export type ResultadoForma =
   | { ok: true; clave: ClaveComprobable; cambio: boolean }
-  | { ok: false; code: 'NO_ENCONTRADA' | 'NO_ES_DE_APP' | 'CAMBIO_EN_OTRA_PANTALLA' | 'FACTURA_EN_CURSO'; message: string }
+  | { ok: false; code: 'NO_ENCONTRADA' | 'NO_ES_DE_APP' | 'FACTURA_EN_CURSO'; message: string }
+  // Codex código r3 #1/#5: con la de ahora, la pantalla se pone al día sin depender de otra consulta y el siguiente «Guardar» compara
+  // contra la que se le dijo a la persona.
+  | { ok: false; code: 'CAMBIO_EN_OTRA_PANTALLA'; message: string; actual: string }
 
 /**
  * Cambia la forma de lo que cobró la app en una venta. `anterior` es la forma que la persona VIO (la efectiva): si otra pantalla la cambió
@@ -96,6 +99,7 @@ export async function confirmarFormaDePago(params: {
       return {
         ok: false,
         code: 'CAMBIO_EN_OTRA_PANTALLA',
+        actual: cobros.clave,
         message:
           'Alguien más cambió la forma de pago de esta venta mientras la veías. Arriba ya sale la de ahora: revísala antes de guardar otra vez.',
       } as const
