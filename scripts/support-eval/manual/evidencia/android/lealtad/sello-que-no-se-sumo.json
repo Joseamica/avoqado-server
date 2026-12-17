@@ -1,7 +1,7 @@
 {
   "pagina": "android/lealtad/sello-que-no-se-sumo",
   "sourceRepo": "avoqado-android",
-  "sourceRef": "cbb8e3620ece246979440e4ddff1691358fb2e17",
+  "sourceRef": "098f8f3b5994f9bad53d3880db9b78e0006336a5",
   "version": "2.25.67",
   "pasos": [
     {
@@ -19,43 +19,43 @@
     {
       "paso": 1,
       "archivo": "app/src/main/java/com/avoqado/pos/payment/presentation/PaymentFlowScreen.kt",
-      "linea": 967,
+      "linea": 1036,
       "cita": "showCustomersSheet = true"
     },
     {
       "paso": 2,
       "archivo": "app/src/main/java/com/avoqado/pos/payment/presentation/PaymentFlowScreen.kt",
-      "linea": 1279,
+      "linea": 1338,
       "cita": "onCustomerSelected = { customer ->"
     },
     {
       "paso": 2,
       "archivo": "app/src/main/java/com/avoqado/pos/payment/presentation/PaymentFlowScreen.kt",
-      "linea": 962,
+      "linea": 1031,
       "cita": "customerName = if (customerAttachSending) \"Agregando...\" else attachedCustomerName,"
     },
     {
       "paso": 2,
       "archivo": "app/src/main/java/com/avoqado/pos/payment/presentation/PaymentFlowViewModel.kt",
-      "linea": 2308,
+      "linea": 2849,
       "cita": "_customerAttachResult.value = \"Cliente agregado: $customerName\""
     },
     {
       "paso": 2,
       "archivo": "app/src/main/java/com/avoqado/pos/payment/presentation/PaymentFlowViewModel.kt",
-      "linea": 2238,
+      "linea": 2779,
       "cita": "ligarClienteAVentaEncolada(encolada.colaDelCobro, customerId, customerName)"
     },
     {
       "paso": 2,
       "archivo": "app/src/main/java/com/avoqado/pos/payment/presentation/PaymentFlowViewModel.kt",
-      "linea": 2276,
+      "linea": 2817,
       "cita": "is ColaDelCobro.Outbox -> syncOutbox.pagoDelServidor(cola.intentId)"
     },
     {
       "paso": 3,
       "archivo": "app/src/main/java/com/avoqado/pos/payment/presentation/PaymentFlowViewModel.kt",
-      "linea": 2175,
+      "linea": 2716,
       "cita": "_renglonDelSello.value = RenglonDelSello.desde(sello)"
     },
     {
@@ -98,7 +98,7 @@
     {
       "afirmacion": "Si aparece: el mensaje sale cuando la liga falla por red",
       "archivo": "app/src/main/java/com/avoqado/pos/payment/presentation/PaymentFlowViewModel.kt",
-      "linea": 2323
+      "linea": 2864
     },
     {
       "afirmacion": "Si aparece «Esta venta aún no se sincroniza…»",
@@ -113,39 +113,44 @@
     {
       "afirmacion": "Si aparece «El sello se suma al sincronizar»: venta encolada que ya lleva al cliente",
       "archivo": "app/src/main/java/com/avoqado/pos/payment/presentation/PaymentFlowViewModel.kt",
-      "linea": 2164
+      "linea": 2695
     },
     {
       "afirmacion": "Si aparece: texto «El sello se suma al sincronizar»",
       "archivo": "app/src/main/java/com/avoqado/pos/loyalty/domain/SelloDeLaVenta.kt",
       "linea": 20
+    },
+    {
+      "afirmacion": "Desde la 2.25.81: venta cobrada sin internet que quedó en $0 sin contar la propina → «Esta compra no suma sello»",
+      "archivo": "app/src/main/java/com/avoqado/pos/loyalty/data/PartesDelPremio.kt",
+      "linea": 219
     }
   ],
   "rutas": [
     {
       "ruta": "Antes: tras pedir cancelar, si la terminal cobró, sale «La terminal sí cobró este pago…»",
       "archivo": "app/src/main/java/com/avoqado/pos/payment/presentation/PaymentFlowScreen.kt",
-      "linea": 986
+      "linea": 1055
     },
     {
       "ruta": "Antes: texto «La terminal sí cobró este pago: la venta queda pagada.»",
       "archivo": "app/src/main/java/com/avoqado/pos/payment/domain/CancelacionDeCobro.kt",
-      "linea": 233
+      "linea": 238
     },
     {
       "ruta": "Antes: ese camino aplica el cobro tras cancelar",
       "archivo": "app/src/main/java/com/avoqado/pos/payment/presentation/PaymentFlowViewModel.kt",
-      "linea": 8346
+      "linea": 9479
     },
     {
       "ruta": "Antes: el éxito guarda el paymentId que traiga (puede ser null tras una reconsulta sin red)",
       "archivo": "app/src/main/java/com/avoqado/pos/payment/presentation/PaymentFlowViewModel.kt",
-      "linea": 7332
+      "linea": 8364
     },
     {
       "ruta": "Antes: sin paymentId la liga va al último pago del mismo importe",
       "archivo": "app/src/main/java/com/avoqado/pos/payment/presentation/PaymentFlowViewModel.kt",
-      "linea": 2254
+      "linea": 2795
     },
     {
       "ruta": "Antes: el camino directo de tarjeta sólo da éxito con paymentId (si no, consulta)",
@@ -155,12 +160,12 @@
     {
       "ruta": "Antes: el éxito sin paymentId sólo sale de una consulta sobre un cobro ya marcado (camino no directo)",
       "archivo": "app/src/main/java/com/avoqado/pos/payment/data/TerminalPaymentService.kt",
-      "linea": 1073
+      "linea": 1074
     },
     {
       "ruta": "Antes: ese éxito sin paymentId",
       "archivo": "app/src/main/java/com/avoqado/pos/payment/data/TerminalPaymentService.kt",
-      "linea": 1074
+      "linea": 1075
     },
     {
       "ruta": "Antes: efectivo directo — el SERVIDOR siempre devuelve el id del pago (`CashPaymentResponse.paymentId: string`)",
@@ -170,7 +175,7 @@
     {
       "ruta": "Antes: efectivo directo — la app lo lee de `payment`/`data`",
       "archivo": "app/src/main/java/com/avoqado/pos/payment/data/OrderRepository.kt",
-      "linea": 303
+      "linea": 480
     },
     {
       "ruta": "Si aparece «Cobro sin confirmar»",
@@ -190,7 +195,7 @@
     {
       "ruta": "Si aparece «¿Se cobró …?»",
       "archivo": "app/src/main/java/com/avoqado/pos/payment/domain/CancelacionDeCobro.kt",
-      "linea": 135
+      "linea": 140
     },
     {
       "ruta": "Si aparece «✓ +1 sello»",
@@ -261,13 +266,18 @@
       "ruta": "Antes de la 2.25.70: un motivo que la caja no conoce (NOT_QUALIFYING) no pinta nada",
       "archivo": "app/src/main/java/com/avoqado/pos/loyalty/domain/SelloDeLaVenta.kt",
       "linea": 179
+    },
+    {
+      "ruta": "Desde la 2.25.81: si un premio o descuento pueden dejar la cuenta en $0, el aviso del escaneo calla y sólo enseña el avance",
+      "archivo": "app/src/main/java/com/avoqado/pos/loyalty/domain/SelloDeLaVenta.kt",
+      "linea": 48
     }
   ],
   "aparato": {
     "estado": "NO PROBADO EN APARATO",
     "fotos": [],
     "filasCreadas": [],
-    "nota": "4-dic (Q2, hz:ca384958:D2): lo nuevo —«Esta compra no suma sello» en el cobro terminado y «· esta compra no suma sello» en el aviso del escaneo— se vio en la SAMSUNG con la APK de QA de cbb8e3620 (fotos 20 y 22 de docs/audit/2026-12-02-tarjeta-de-sellos/full-testing-q2/) y en WINDOWS (foto 152). El resto de la página (agregar el cliente tras cobrar, sin red) no se probó en aparato."
+    "nota": "4-dic (Q2, hz:ca384958:D2): lo nuevo —«Esta compra no suma sello» en el cobro terminado y «· esta compra no suma sello» en el aviso del escaneo— se vio en la SAMSUNG con la APK de QA de cbb8e3620 (fotos 20 y 22 de docs/audit/2026-12-02-tarjeta-de-sellos/full-testing-q2/) y en WINDOWS (foto 152). El resto de la página (agregar el cliente tras cobrar, sin red) no se probó en aparato. 16-dic (hz:797e1cc9:D4): «· esta compra no suma sello» con descuento de toda la cuenta y, sin red, «Esta compra no suma sello» en una venta en $0 con propina se vieron en la SAMSUNG (APK de e2dbf1d31) y en la D3 (APK de 6d585973d, el commit unido); fotos en docs/audit/2026-12-16-venta-en-cero-sin-sello/fotos/ del workspace."
   },
   "codex": {
     "lote": 9,

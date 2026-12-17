@@ -19,6 +19,8 @@ keywords:
   - xml
   - cancelar factura
   - el cliente no recibió su factura
+  - cancelaron un pedido de rappi que ya facturé
+  - se canceló un pedido con factura
 ---
 
 ## Antes de empezar
@@ -38,3 +40,4 @@ Bajar una factura sólo pide ver facturas; reenviarla, permiso para facturar; ca
 - Después de «Cancelación solicitada.» la factura puede seguir vigente mientras el SAT responde; en el menú sale *Consultar estado*, que sólo pregunta.
 - Si sale «No quedó cancelada», la factura sigue vigente; debajo sale la razón del SAT, si la dio.
 - Si el importe de una factura de venta está mal, el menú trae *Corregir importe (sustituir)*: su ventana explica lo que va a pasar antes de confirmar.
+- Si llega el aviso «Se canceló un pedido con factura», un pedido de Rappi, Uber Eats o DiDi que ya tenía factura se canceló y Avoqado no cancela la factura sola. El aviso dice cuál pedido y cuál factura. Si la factura está «Timbrada» y la venta no se hizo, cancélala con el motivo *03 - No se llevó a cabo la operación*; si el aviso dice que entró a la factura global, no canceles la global: pide al contador que lo revise.

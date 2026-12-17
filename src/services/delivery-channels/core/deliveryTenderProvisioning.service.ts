@@ -19,21 +19,12 @@
 import { DeliveryProvider, PaymentMethod, Prisma, VenueTenderType } from '@prisma/client'
 import prisma from '../../../utils/prismaClient'
 import { normalizeTenderName } from '../../dashboard/tenderType.dashboard.service'
+import { deliveryTenderLabel } from './deliveryTenderLabels'
 
-/** Etiqueta visible por proveedor. Es lo que el dueño verá en reportes y en el POS. */
-const PROVIDER_LABEL: Record<DeliveryProvider, string> = {
-  [DeliveryProvider.UBER_EATS]: 'Uber Eats',
-  [DeliveryProvider.RAPPI]: 'Rappi',
-  [DeliveryProvider.DIDI_FOOD]: 'DiDi Food',
-  [DeliveryProvider.DELIVERECT]: 'Deliverect',
-}
+export { deliveryTenderLabel }
 
 function isUniqueViolation(e: unknown): boolean {
   return e instanceof Prisma.PrismaClientKnownRequestError && e.code === 'P2002'
-}
-
-export function deliveryTenderLabel(provider: DeliveryProvider): string {
-  return PROVIDER_LABEL[provider]
 }
 
 export async function ensureDeliveryTenderType(venueId: string, provider: DeliveryProvider): Promise<VenueTenderType> {

@@ -48,7 +48,8 @@ import { isGiftCardTenderKind } from '../giftCards/giftCardTender'
 import { isExchangeCreditTenderKind } from '../exchanges/exchangePredicates'
 import { isReservationPrepaymentTenderKind } from '../reservation/reservationPrepaymentPredicates'
 import { WHERE_ORDEN_DE_TARJETAS } from '../giftCards/giftCardMarks'
-import { formaGanadoraDeCobros } from './formaDePagoGanadora'
+import { formaDeclarada, formaGanadoraDeCobros, SELECT_CLAVE_SAT } from './formaDePagoGanadora'
+import { isFormaPagoAmbiguous, mapFormaPago } from './satCatalog'
 import { importePorPesoCents, importePorPesoViejoCents } from '../shared/importePorPeso'
 
 // ─── List CFDIs ───────────────────────────────────────────────────────────────
@@ -1135,13 +1136,14 @@ export async function emitirConEntrada(
     // de lo cobrado ni los motivos del cargador (hablan de reconstruir la orden, y estas facturas no lo hacen) aplican.
     if (extraidaDeLaOriginal) {
       // C3 (Tarea 7; spec §4.5): la sustituta de una factura por extracción CONSERVA lo extraído —mismos conceptos, montos, renglones y
-      // `extraccion`—; sólo cambian el receptor y la relación 04. F6 (Review Focus 5): igual la de una factura neta (`devoluciones`
-      // DESCONTADAS): recapturar la orden la volvería por el total.
+      // `extraccion`—; sólo cambian el receptor, la relación 04 y la forma de pago si el dueño la corrigió (hz:e1c9f36f:D4). F6 (Review
+      // Focus 5): igual la de una factura neta (`devoluciones` DESCONTADAS): recapturar la orden la volvería por el total.
       entrada = structuredClone({
         ...extraidaDeLaOriginal,
         replacesCfdiId: sustitucion!.id,
         params: {
           ...extraidaDeLaOriginal.params,
+          formaPago: mapFormaPago(bundle.paymentMethod, bundle.tenderSatFormaPago),
           receptor: params.receptor,
           relation: { tipoRelacion: '04', relatedUuids: [sustitucion!.uuid] },
         },
@@ -2139,14 +2141,6 @@ export function reconstruirConceptos(order: OrdenParaConceptos, _orderId: string
  * DB-backed order loader for CFDI issuance — extracted from defaultDeps so the tenant guard
  * (emisor.venueId MUST equal order.venueId) and merchant-resolution edge cases are unit-testable.
  */
-/**
- * Métodos que pueden facturarse sin comercio (el cobro no pasó por una terminal nuestra): efectivo, transferencia y tarjeta cobrada
- * en otra terminal. Los tipos del catálogo (`OTHER`: Uber Eats, vales…) y cripto quedan fuera: quién factura esa venta no es evidente.
- * 🔴 Excepción (tarjetas de regalo, spec §7): el cobro con SALDO (`OTHER` del tender de sistema, forma 01) sí se factura sin comercio:
- * el saldo es del negocio y la factura de la mercancía se emite al usarlo.
- */
-const METODOS_SIN_COMERCIO = new Set<string>(['CASH', 'BANK_TRANSFER', 'CREDIT_CARD', 'DEBIT_CARD'])
-
 /** Tarjetas de regalo (spec §7): el motivo que ve quien intenta facturar la VENTA de una tarjeta (panel, ticket y portal). */
 export const MOTIVO_TARJETA_DE_REGALO =
   'Esta venta es de tarjetas de regalo: no se factura al venderla. Se factura cuando el cliente usa el saldo para pagar su compra.'
@@ -2185,6 +2179,7 @@ export type CodigoNoFacturable =
   | 'COMERCIOS_DE_RFC_DISTINTO'
   | 'RFC_DE_OTRA_SUCURSAL'
   | 'PAGO_SIN_RFC'
+  | 'FORMA_DE_PAGO_SIN_SAT'
   | 'SIN_EMISOR'
   | 'VARIOS_RFC'
   | 'AUTOFACTURA_NO_DISPONIBLE'
@@ -2218,6 +2213,8 @@ function noFacturable(message: string, orderId: string, motivo: MotivoNoFacturab
   return new NoFacturableError(message, motivo)
 }
 const CONFIGURACION = 'Facturación › Configuración'
+/** Tipos de pago de una app que le cobra al cliente por el negocio, los cree el canal o el dueño a mano («Uber Eats», «Didi Food»). */
+const APP_DE_PEDIDOS = /^\s*(uber|rappi|didi)(?!.*(efectivo|cash))/i
 const delComercio = (nombre: string | null) =>
   nombre ? `El comercio «${nombre}» con el que se cobró esta venta` : 'El comercio con el que se cobró esta venta'
 export const TEXTOS_NO_FACTURABLE = {
@@ -2233,6 +2230,10 @@ export const TEXTOS_NO_FACTURABLE = {
     'El comercio con el que se cobró esta venta factura con el RFC de otra sucursal, así que no se puede facturar desde este negocio. Escríbenos a soporte para revisarlo.',
   PAGO_SIN_RFC: () =>
     'Esta venta se cobró con un tipo de pago que no pasa por una terminal ni es transferencia (por ejemplo, vales o una plataforma de pedidos), y todavía no se puede saber con qué RFC facturarla.',
+  FORMA_DE_PAGO_SIN_SAT: (nombre: string | null) =>
+    `Esta venta se cobró con «${nombre}», que todavía no tiene su forma de pago del SAT. Elígela en Configuración › Formas de pago${
+      APP_DE_PEDIDOS.test(nombre ?? '') ? ' (para lo que se paga dentro de la app es «31 — Intermediario de pagos»)' : ''
+    } y vuelve a facturar.`,
   SIN_EMISOR: () => `Este negocio todavía no tiene sus datos fiscales. Agrega su RFC y su certificado (CSD) en ${CONFIGURACION}.`,
   VARIOS_RFC: () => 'Esta venta se cobró sin terminal y el negocio tiene más de un RFC: todavía no se puede elegir con cuál facturarla.',
   AUTOFACTURA_NO_DISPONIBLE: () => 'El negocio no ofrece la autofactura de esta venta.',
@@ -2241,6 +2242,13 @@ export const TEXTOS_NO_FACTURABLE = {
   PAGADO_EN_LINEA: () =>
     'Esta venta se pagó, toda o en parte, con el anticipo de una reservación en línea («Pagado en línea»), y todavía no se puede facturar desde Avoqado.',
 } satisfies Record<CodigoNoFacturable, (nombre: string | null) => string>
+
+/** hz:e1c9f36f:D4: de los cobros a los que les falta su clave del SAT, el tipo que suma más: ponérsela a otro no destraba la factura. */
+const tipoQueMasSuma = (cobros: ReadonlyArray<{ amount: unknown; tenderType?: { name: string } | null }>): string | null => {
+  const suma = new Map<string, number>()
+  for (const { tenderType, amount } of cobros) if (tenderType) suma.set(tenderType.name, (suma.get(tenderType.name) ?? 0) + Number(amount))
+  return [...suma].sort((a, b) => b[1] - a[1])[0]?.[0] ?? null
+}
 
 /** El nombre que el dueño ve del comercio de un cobro (el mismo que la tabla de Configuración). */
 async function nombreDelComercio(
@@ -2313,11 +2321,14 @@ export async function loadOrderForCfdiFromDb(
           exchangeCreditAsCredit: {
             select: { venueId: true, originPayment: { select: { venueId: true, merchantAccountId: true, ecommerceMerchantId: true } } },
           },
+          processor: true,
           tenderSatFormaPago: true,
           amount: true,
           type: true,
-          // Tarjetas de regalo: el cobro con saldo se factura sin comercio (ver METODOS_SIN_COMERCIO).
-          tenderType: { select: { systemKind: true } },
+          // Tarjetas de regalo: el cobro con saldo se factura sin comercio. hz:e1c9f36f:D4: la forma de hoy de un tipo de pago propio
+          // (`formaDeclarada`) y su nombre, para decirle al dueño cuál le falta.
+          tenderCountsAsCash: true,
+          tenderType: { select: { systemKind: true, name: true, ...SELECT_CLAVE_SAT } },
         },
       },
       items: {
@@ -2384,15 +2395,16 @@ export async function loadOrderForCfdiFromDb(
     )
   )
     return sin('SALDO_SIN_ORIGEN')
-  const pays = cobros.map(pp =>
-    isExchangeCreditTenderKind(pp.tenderType?.systemKind)
+  const pays = cobros.map(pp => ({
+    ...pp,
+    tenderSatFormaPago: formaDeclarada(pp),
+    ...(isExchangeCreditTenderKind(pp.tenderType?.systemKind)
       ? {
-          ...pp,
           merchantAccountId: pp.exchangeCreditAsCredit!.originPayment.merchantAccountId,
           ecommerceMerchantId: pp.exchangeCreditAsCredit!.originPayment.ecommerceMerchantId,
         }
-      : pp,
-  )
+      : {}),
+  }))
   const pay = pays.find(pp => pp.merchantAccountId || pp.ecommerceMerchantId) ?? pays[0]
   if (!pay) return sin('SIN_COBRO')
 
@@ -2434,15 +2446,19 @@ export async function loadOrderForCfdiFromDb(
     // 698 ventas en efectivo y una transferencia de $3,082 en 30 días no se podían facturar porque el
     // emisor sólo se sacaba del comercio de la terminal. El emisor es el del NEGOCIO, y sólo cuando es
     // inequívoco: con UN solo RFC. Con dos o más no se adivina (queda como antes).
-    if (
-      pays.some(
-        pp =>
-          !METODOS_SIN_COMERCIO.has(pp.method) &&
-          !isGiftCardTenderKind(pp.tenderType?.systemKind) &&
-          !isExchangeCreditTenderKind(pp.tenderType?.systemKind),
-      )
+    // hz:e1c9f36f:D4: basta con que cada cobro tenga forma de pago del SAT. La de un tipo de pago propio (vales, otra terminal) la elige
+    // el dueño en «Formas de pago»; sin ella no se adivina, y el motivo dice cuál falta y dónde se pone. Al abono chico de un tipo propio no
+    // se le pide: la factura lleva la forma de mayor importe, como la global. El crédito de un Cambio pasa siempre (ya tiene el emisor de
+    // su dinero raíz).
+    const faltaLaMayor = formaGanadoraDeCobros(pays).forma === '99'
+    const sinForma = pays.filter(
+      pp =>
+        isFormaPagoAmbiguous(pp.method, pp.tenderSatFormaPago) &&
+        !isExchangeCreditTenderKind(pp.tenderType?.systemKind) &&
+        (faltaLaMayor || !pp.tenderType),
     )
-      return sin('PAGO_SIN_RFC')
+    if (sinForma.some(pp => !pp.tenderType)) return sin('PAGO_SIN_RFC')
+    if (sinForma.length > 0) return sin('FORMA_DE_PAGO_SIN_SAT', tipoQueMasSuma(sinForma))
     const emisores = await db.fiscalEmisor.findMany({
       where: { venueId: order.venueId },
       select: {
@@ -2506,7 +2522,8 @@ export async function loadOrderForCfdiFromDb(
   // cash-settled ticket must not self-invoice via the receipt QR). En una orden MIXTA basta que CUALQUIER
   // pago sea en efectivo para bloquearla — si no, se facturaría el total (incl. la parte de efectivo).
   // Salvo que la emita el personal a propósito (`permitirEfectivo`): ver `LoadOrderForCfdiOpts`.
-  const hasCash = pays.some(pp => pp.method === 'CASH')
+  // hz:e1c9f36f:D4: un tipo de pago propio que entra al cajón («Rappi efectivo») llega con método OTHER y también es efectivo.
+  const hasCash = pays.some(pp => pp.method === 'CASH' || pp.tenderCountsAsCash)
   if (hasCash && !cfg.fiscalEmisor.invoiceCashSales && !opts.permitirEfectivo) return sin('AUTOFACTURA_NO_DISPONIBLE')
 
   // Tenant isolation: a MerchantAccount can be shared across venues in the same org (via VenuePaymentConfig
@@ -2669,9 +2686,19 @@ export async function loadOrderForCfdiFromDb(
 
   // r1 B-2 (Anexo 20, spec §7): en una cuenta con cobro con SALDO, la forma del CFDI es la de MAYOR importe, con la MISMA regla que la
   // global; `pay` sigue siendo sólo quien resuelve el emisor (el cobro con comercio, arriba): $500 de saldo + $100 con tarjeta ⇒ 01.
-  // Con saldo de regalo o crédito de cambio gana la mayor forma; sin ellos se conserva la forma de siempre.
-  const conSaldo = pays.some(pp => isGiftCardTenderKind(pp.tenderType?.systemKind) || isExchangeCreditTenderKind(pp.tenderType?.systemKind))
-  const porForma = conSaldo ? (formaGanadoraDeCobros(pays).pagos[0] ?? pay) : pay
+  // Con saldo de regalo, crédito de cambio o un tipo de pago propio (hz:e1c9f36f:D4: pedido pagado en parte en la app y en parte en efectivo
+  // o con la terminal) gana la mayor forma; sin ellos se conserva la forma de siempre.
+  const ganaLaMayor = pays.some(
+    pp =>
+      isGiftCardTenderKind(pp.tenderType?.systemKind) ||
+      isExchangeCreditTenderKind(pp.tenderType?.systemKind) ||
+      (pp.method === 'OTHER' && !!pp.tenderType),
+  )
+  const ganadores = ganaLaMayor ? formaGanadoraDeCobros(pays).pagos : []
+  const porForma = ganadores[0] ?? pay
+  // La mayor parte se cobró con un tipo de pago al que le falta su forma: no se adivina con la de la terminal (la global tampoco lo hace).
+  if (porForma !== pay && porForma.tenderType && isFormaPagoAmbiguous(porForma.method, porForma.tenderSatFormaPago))
+    return sin('FORMA_DE_PAGO_SIN_SAT', tipoQueMasSuma(ganadores))
   return {
     venueId: order.venueId,
     venueSlug: order.venue.slug,
