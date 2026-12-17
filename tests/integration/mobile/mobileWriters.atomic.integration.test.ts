@@ -1619,6 +1619,27 @@ describe('the sync reducer classifies the locked writers as before', () => {
       expect(await replay(union(llave, destino.id, origen.id))).toEqual(hecha(llave, destino.id, origen.id))
     })
 
+    // Codex r3 #4: «Cambiar usuario» (o le quitaron el permiso) con la unión en duda.
+    it.each([
+      ['con otra persona en sesión', 'ACTOR_MISMATCH', 'otra-persona', () => true],
+      ['sin el permiso de hoy', 'PERMISSION_DENIED', undefined, () => false],
+    ])('🔴 la unión YA entró y la cola la reenvía %s: es ACKED; si no entró, %s', async (_caso, codigo, autor, authorizeIntent) => {
+      const [destino, origen, tercera] = [await newOrder(), await newOrder(), await newOrder()]
+      const llave = randomUUID()
+      await post(unirEnElPos, destino.id, origen.id, llave)
+      const reenviar = (id: string, source: string) =>
+        processIntents({
+          venueId,
+          staffId,
+          deviceId: 't4-device',
+          intents: [{ ...union(id, destino.id, source), staffId: autor ?? staffId }],
+          authorizeIntent,
+        })
+      expect(await reenviar(llave, origen.id)).toEqual(hecha(llave, destino.id, origen.id))
+      expect(await reenviar(randomUUID(), tercera.id)).toMatchObject([{ status: 'REJECTED', errorCode: codigo }])
+      expect(await renglones(destino.id, origen.id, tercera.id)).toEqual([4, 0, 2])
+    })
+
     it.each(['las mismas dos cuentas las unió otra caja', 'otra caja unió el origen a OTRA cuenta', 'otra caja canceló el origen'])(
       '🔴 si %s, este toque no entró: sigue por revisar y no escribe nada',
       async caso => {

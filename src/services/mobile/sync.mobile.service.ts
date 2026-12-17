@@ -744,7 +744,7 @@ export async function processIntents(params: {
     let ack: SyncIntentAck
     // KDS_TICKET_MARK queda exento: la tablet de cocina cambia de persona cada turno y la marca no mueve dinero.
     if (intent.staffId && intent.staffId !== staffId && intent.type !== 'KDS_TICKET_MARK') {
-      ack = {
+      ack = (await ackDeLaUnionYaHecha(venueId, deviceId, intent)) ?? {
         id: intent.id,
         status: 'REJECTED',
         errorCode: 'ACTOR_MISMATCH',
@@ -753,7 +753,10 @@ export async function processIntents(params: {
     } else {
       const requiredPermissions = permisosParaReproducir(intent, authorizeIntent)
       const missingPermission = requiredPermissions.find(permission => !authorizeIntent(intent, permission))
-      if (missingPermission) {
+      const yaUnida = missingPermission ? await ackDeLaUnionYaHecha(venueId, deviceId, intent) : null
+      if (yaUnida) {
+        ack = yaUnida
+      } else if (missingPermission) {
         ack = {
           id: intent.id,
           status: 'REJECTED',
@@ -882,8 +885,8 @@ async function intentarRetomar(p: {
     : undefined
   if (!mismoDueño || sinPermiso) {
     // D20: antes de rechazar, ¿la huella ya prueba el cobro? Entonces el dinero está registrado y se contesta con él.
-    const delCobro = await ackDelCobroYaRegistrado({ ...p, marca })
-    if (delCobro) return { tipo: 'contestar', ack: delCobro }
+    const yaHecho = (await ackDelCobroYaRegistrado({ ...p, marca })) ?? (await ackDeLaUnionYaHecha(p.venueId, p.deviceId, intent))
+    if (yaHecho) return { tipo: 'contestar', ack: yaHecho }
   }
   if (!mismoDueño) {
     return {
@@ -3081,12 +3084,31 @@ async function applyMergeOrders(
   })
   const noAplicado = ackDelReciboNoAplicado(intent, reply)
   if (noAplicado) return noAplicado
-  const current = await prisma.order.findFirst({ where: { id: targetOrderId, venueId }, select: { version: true } })
-  return {
-    id: intent.id,
-    status: 'ACKED',
-    result: { orderId: targetOrderId, mergedFromOrderId: sourceOrderId, version: current?.version ?? undefined },
-  }
+  return ackDeUnion(venueId, intent, targetOrderId, sourceOrderId)
+}
+
+async function ackDeUnion(venueId: string, intent: SyncIntentInput, orderId: string, mergedFromOrderId: string): Promise<SyncIntentAck> {
+  const current = await prisma.order.findFirst({ where: { id: orderId, venueId }, select: { version: true } })
+  return { id: intent.id, status: 'ACKED', result: { orderId, mergedFromOrderId, version: current?.version ?? undefined } }
+}
+
+/**
+ * hz:b7db38c8:D1 (Codex r3 #4): la unión entró por su POST, se perdió la respuesta y la cola la reenvía con otra persona en sesión o
+ * sin el permiso de hoy. Rechazarla decía «1 operación necesita revisión» de algo que sí pasó. Si el recibo de ESE toque, del mismo
+ * aparato, dice APLICADA, se contesta con él: no une nada. Sin recibo aplicado, null: el rechazo de siempre.
+ */
+async function ackDeLaUnionYaHecha(venueId: string, deviceId: string, intent: SyncIntentInput): Promise<SyncIntentAck | null> {
+  if (intent.type !== 'MERGE_ORDERS') return null
+  const { envelopeSchema, HTTP_PREFIX } = await import('./http-operation.mobile.service')
+  const recibo = await prisma.posSyncIntent.findUnique({
+    where: { venueId_idempotencyKey: { venueId, idempotencyKey: HTTP_PREFIX + llaveDelIntent(intent.id) } },
+    select: { deviceId: true, resultJson: true },
+  })
+  if (recibo?.deviceId !== aparatoDeLaLlave(deviceId)) return null
+  const sobre = envelopeSchema.safeParse(recibo.resultJson)
+  if (!sobre.success || sobre.data.action !== 'mergeOrders' || sobre.data.outcome !== 'APPLIED') return null
+  const { orderId, sourceOrderId } = sobre.data.request.refs
+  return ackDeUnion(venueId, intent, orderId, sourceOrderId)
 }
 
 function invalid(intent: SyncIntentInput, message: string): SyncIntentAck {
