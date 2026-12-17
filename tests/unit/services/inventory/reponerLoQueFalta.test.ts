@@ -50,10 +50,11 @@ describe('por peso', () => {
     expect(await falta({ quantity: 3, weightQuantity: null }, [1])).toMatchObject({ falta: 2 })
   })
 
-  it('una pesada ya anotada está resuelta entera, también si se anotó «1» antes de este arreglo', async () => {
+  it('de una pesada ya anotada falta lo que no ha vuelto: nada si volvió entera, el resto si una devolución vieja fue a medias', async () => {
     expect(await falta({ quantity: 1, weightQuantity: '2.5' }, [2.5])).toBeUndefined()
-    expect(await falta({ quantity: 1, weightQuantity: '2.5' }, [1])).toBeUndefined()
-    expect(await falta({ quantity: 1, weightQuantity: '0.4' }, [1])).toBeUndefined()
+    const medio = (await falta({ quantity: 1, weightQuantity: '1' }, [0.5]))!
+    expect(medio).toMatchObject({ falta: 0.5 })
+    expect(enElAlmacen(0.5, medio)).toBe(0.5)
   })
 
   it('devolver «1» de una pesada mueve todos sus kilos; de piezas, las pedidas topadas por lo que falta', async () => {

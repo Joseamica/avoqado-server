@@ -135,9 +135,7 @@ export async function faltaPorReponerEnTx(db: Db, venueId: string, orderId: stri
   const resuelto = await yaResuelto(db, venueId, orderId)
   if (!resuelto) return falta
   for (const r of renglones) {
-    const ya = resuelto.get(r.orderItemId) ?? 0
-    // Una pesada con algo anotado ya está resuelta entera: antes de hz:7bbc2870:D2 se anotaba «1», no sus kilos.
-    const queda = r.esPesada && ya > 0 ? 0 : Math.max(0, r.quantity - ya)
+    const queda = Math.max(0, r.quantity - (resuelto.get(r.orderItemId) ?? 0))
     if (queda > 0) falta.set(r.orderItemId, { orderItemId: r.orderItemId, productId: r.productId, falta: queda, esPesada: r.esPesada })
   }
   return falta

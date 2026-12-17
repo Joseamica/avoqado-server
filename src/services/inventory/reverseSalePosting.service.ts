@@ -145,9 +145,7 @@ async function loYaResuelto(tx: Prisma.TransactionClient, venueId: string, order
     take: TOPE_DE_REGRESOS + 1,
   })
   if (lineas.length === 0) return null
-  const renglones = await renglonesQueSeReponen(tx, venueId, orderId)
-  const de = new Map(renglones.map(r => [r.orderItemId, r.quantity]))
-  const pesadas = new Map(renglones.filter(r => r.esPesada).map(r => [r.orderItemId, r.quantity]))
+  const de = new Map((await renglonesQueSeReponen(tx, venueId, orderId)).map(r => [r.orderItemId, r.quantity]))
   const resuelto: LoResuelto = { de, noReponer: new Map(), piezas: new Map(), insumos: new Map(), sinRegreso: false }
   if (lineas.length > TOPE_DE_REGRESOS) {
     logger.error('Venta con demasiados regresos anotados: al cancelarla no regresa lo de sus renglones devueltos', { venueId, orderId })
@@ -157,9 +155,7 @@ async function loYaResuelto(tx: Prisma.TransactionClient, venueId: string, order
   for (const l of lineas) {
     const renglon = l.orderItemId!
     if (l.effectKey.endsWith(NO_REPONER)) {
-      // Una pesada se devuelve entera: queda fuera completa, también la que se anotó «1» antes de hz:7bbc2870:D2.
-      const fuera = pesadas.get(renglon) ?? (resuelto.noReponer.get(renglon) ?? 0) + Number(l.expectedQuantityBase)
-      resuelto.noReponer.set(renglon, fuera)
+      resuelto.noReponer.set(renglon, (resuelto.noReponer.get(renglon) ?? 0) + Number(l.expectedQuantityBase))
       continue
     }
     renglonDeLaLinea.set(l.id, renglon)
