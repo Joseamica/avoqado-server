@@ -63,7 +63,7 @@ export async function abrirCasosDeAnticiposSinAplicar(): Promise<number> {
 
 export async function abrirCasosDeAnticiposSinAplicarEn(db: Pick<Prisma.TransactionClient, '$queryRawUnsafe' | 'moneyAnomaly'>) {
   // `"Order"` va sin alias para reusar la suma neta del anticipo del Resumen de ventas tal cual. El filtro de cuenta viva repite el
-  // predicado del índice parcial `Order_reservationId_alive_key`; la ventana va por `Order_createdAt_idx`. «Pagado en caja» suma los
+  // predicado de las vivas del índice parcial `Order_reservationId_alive_or_merged_key`; la ventana va por `Order_createdAt_idx`. «Pagado en caja» suma los
   // cobros netos sin «Pagado en línea» (`paidAmount` puede seguir contando un anticipo ya anulado).
   const filas = await db.$queryRawUnsafe<
     Array<{

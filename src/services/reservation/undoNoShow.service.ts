@@ -167,7 +167,7 @@ async function readCredits(client: Client, venueId: string, reservationId: strin
 }
 
 /**
- * ¿Se cobró la clase en caja? Una venta VIVA ligada a la reserva (el criterio del índice `Order_reservationId_alive_key`:
+ * ¿Se cobró la clase en caja? Una venta VIVA ligada a la reserva (el criterio del índice `Order_reservationId_alive_or_merged_key`:
  * hay a lo más una) pagada o con abono. Sólo se pregunta para una clase: lo demás no puede quedar «clase no pagada».
  */
 async function hasPaidOrder(client: Client, venueId: string, reservationId: string, classSessionId: string | null) {

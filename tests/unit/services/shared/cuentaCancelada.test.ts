@@ -50,7 +50,10 @@ describe('Founder 3-oct: cobrar una cuenta CANCELADA (el núcleo del servidor)',
     ])
   })
 
-  const txDoble = () => ({ order: { update: jest.fn().mockResolvedValue({}) }, activityLog: { create: jest.fn().mockResolvedValue({}) } })
+  const txDoble = () => ({
+    order: { update: jest.fn().mockResolvedValue({}), findFirst: jest.fn().mockResolvedValue(null) },
+    activityLog: { create: jest.fn().mockResolvedValue({}) },
+  })
   it('🔴 dinero ya capturado sobre una cancelada de Avoqado ⇒ la reabre (PENDING) y deja UNA bitácora con el estado anterior, el canal y el cobro', async () => {
     const tx = txDoble()
     expect(
@@ -118,6 +121,22 @@ describe('Founder 3-oct: cobrar una cuenta CANCELADA (el núcleo del servidor)',
       }),
     ).toBe('PENDING')
     expect([tx.order.update.mock.calls.length, tx.activityLog.create.mock.calls.length]).toEqual([1, 1])
+  })
+
+  it('🔴 hz:e1c9f36f:D3: si su cita ya tiene otra cuenta (viva o unida), revive sin la liga a la cita y la bitácora dice cuál', async () => {
+    const tx = txDoble()
+    tx.order.findFirst.mockResolvedValueOnce({ reservationId: 'r' }).mockResolvedValueOnce({ id: 'otra' })
+    await reabrirSiRecibeDinero(tx as any, {
+      venueId: 'v',
+      orderId: 'o',
+      status: 'CANCELLED',
+      originSystem: 'AVOQADO',
+      cobrado: 200,
+      cubreComoCancelada: true,
+      canal: 'recordOrderPayment',
+    })
+    expect(tx.order.update).toHaveBeenCalledWith(expect.objectContaining({ data: { status: 'PENDING', reservationId: null } }))
+    expect(tx.activityLog.create.mock.calls[0][0].data.data).toMatchObject({ reservaSoltada: 'r', cuentaDeLaReserva: 'otra' })
   })
 
   // Codex r13 #2: la identidad del cobro, otra vez, bajo el candado.

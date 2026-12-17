@@ -228,6 +228,30 @@ const LO_QUE_LEE_LA_CONCILIACION = {
 } satisfies Prisma.OrderSelect
 
 /**
+ * hz:e1c9f36f:D3 · La base deja UNA cuenta por reserva, viva o unida a otra (`Order_reservationId_alive_or_merged_key`). Si la cita de
+ * esta cancelada ya tiene la suya, revivir ésta choca y el dinero ya capturado se quedaría sin registrar: revive sin su liga a la cita, y
+ * la bitácora guarda de cuál se soltó. `null` = conserva la suya. Sin candado de la reserva: si la otra cuenta nace en ese mismo
+ * instante, el choque revierte este intento y el reenvío del mismo cobro ya la ve.
+ */
+async function citaQueYaTieneOtraCuenta(
+  tx: Pick<Prisma.TransactionClient, 'order'>,
+  a: { venueId: string; orderId: string },
+): Promise<{ reservaSoltada: string; cuentaDeLaReserva: string } | null> {
+  const mia = await tx.order.findFirst({ where: { id: a.orderId, venueId: a.venueId }, select: { reservationId: true } })
+  if (!mia?.reservationId) return null
+  const otra = await tx.order.findFirst({
+    where: {
+      venueId: a.venueId,
+      reservationId: mia.reservationId,
+      id: { not: a.orderId },
+      OR: [{ status: { notIn: ['CANCELLED', 'DELETED'] } }, { mergedIntoOrderId: { not: null } }],
+    },
+    select: { id: true },
+  })
+  return otra ? { reservaSoltada: mia.reservationId, cuentaDeLaReserva: otra.id } : null
+}
+
+/**
  * Dinero YA capturado sobre una cancelada ⇒ la saca de CANCELADA según `estadoParaCobrar`, bajo el candado de la orden de quien
  * llama, y deja rastro: cambia un resultado firmado. Devuelve el estado con el que quien llama calcula y guarda. CALLER_LOCKED.
  * La bitácora va con el `tx` a propósito (preflight R-6): auditoría atómica de un resultado firmado, no `logAction`.
@@ -259,10 +283,11 @@ export async function reabrirSiRecibeDinero(
   if (a.folioCambiado) a.folioCambiado.estado = undefined // un reintento de la transacción vuelve a decidir; nada sobrevive de un intento revertido
   const estado = estadoParaCobrar(a, a.cobrado, a.cubreComoCancelada)
   if (estado === a.status) return estado
+  const soltada = await citaQueYaTieneOtraCuenta(tx, a)
   // La MISMA escritura trae lo que el pedido en línea necesita (sin otra lectura para las cuentas que no son web).
   const reabierta = await tx.order.update({
     where: { id: a.orderId, venueId: a.venueId },
-    data: { status: estado },
+    data: { status: estado, ...(soltada && { reservationId: null }) },
     select: LO_QUE_LEE_LA_CONCILIACION,
   })
   const datos = {
@@ -273,6 +298,7 @@ export async function reabrirSiRecibeDinero(
     paymentId: a.paymentId ?? null,
     idempotencyKey: a.idempotencyKey ?? null,
     cobrado: new Prisma.Decimal(a.cobrado).toFixed(2),
+    ...soltada,
   }
   await tx.activityLog.create({
     data: {

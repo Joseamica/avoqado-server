@@ -9650,6 +9650,9 @@ export async function payGiftCardOnNewOrder(
       if (await esLaMismaVentaConSaldo(venueId, ganador.paymentId, llave, huella)) return { ...ganador, replay: true }
       throw conflicto()
     }
+    // hz:e1c9f36f:D3: la cita se juntó con otra cuenta en ese mismo segundo; su aviso claro, no el de la llave repetida.
+    const deLaCita = await rechazoDeVentaDeCitaUnida(venueId, venta, prep.linkedReservationId, null, err)
+    if (deLaCita !== err) throw deLaCita
     if (err?.code === 'P2002' || err instanceof CobroYaRegistrado) throw conflicto()
     if (err?.code === 'PAY_CASH_CAS_LOST') {
       throw new ConflictError('Otro cobro cambió esta cuenta al mismo tiempo. Intenta otra vez.', 'ORDER_PAYMENT_CONFLICT')

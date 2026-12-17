@@ -105,7 +105,7 @@ describe('checkInReservationAndOpenOrder', () => {
 
   it('test 20: perdedor de carrera (P2002 sobre reservationId) → orderId del ganador releído fuera de tx, orderCreated:false', async () => {
     ;(createOrderFromReservation as jest.Mock).mockRejectedValue(
-      Object.assign(new Error('Unique constraint'), { code: 'P2002', meta: { target: 'Order_reservationId_alive_key' } }),
+      Object.assign(new Error('Unique constraint'), { code: 'P2002', meta: { target: 'Order_reservationId_alive_or_merged_key' } }),
     )
     prismaMock.order.findFirst.mockResolvedValue({ id: 'ord-winner' } as any)
 

@@ -16,7 +16,7 @@ import prisma from '@/utils/prismaClient'
 import { checkInReservationAndOpenOrder, undoCheckInConSello, type CheckInActor } from '@/services/reservation/checkIn.service'
 import { abrirCuentaDeLaLlegadaEnTx } from '@/services/reservation/createOrderFromReservation'
 import { randomUUID } from 'node:crypto'
-import { createOrderWithItems, mergeOrders, mergeOrdersInTransaction } from '@/services/mobile/order.mobile.service'
+import { createOrderWithItems, mergeOrders, mergeOrdersInTransaction, payCashOrder } from '@/services/mobile/order.mobile.service'
 import { CATEGORIA_VENTA_SIN_RED_DE_CITA_UNIDA } from '@/services/reservation/createOrderFromReservation'
 import { withDeadlockRetry, withSerializableRetry } from '@/utils/serializableRetry'
 import { PRESUPUESTO_DEL_SELLO } from '@/services/wallet/stampLedger.service'
@@ -141,6 +141,7 @@ describe('hz:e1c9f36f:D3 — la cita cuya cuenta se juntó con otra no se cobra 
     const step = (fn: () => Promise<unknown>) => fn().catch(() => {})
     // 🔴 Sin fixture no se limpia NADA.
     if (!venueId) return
+    await step(() => prisma.payment.deleteMany({ where: { venueId } }))
     await step(() => prisma.orderItemModifier.deleteMany({ where: { orderItem: { order: { venueId } } } }))
     await step(() => prisma.orderItem.deleteMany({ where: { order: { venueId } } }))
     await step(() => prisma.order.deleteMany({ where: { venueId } }))
@@ -358,6 +359,45 @@ describe('hz:e1c9f36f:D3 — la cita cuya cuenta se juntó con otra no se cobra 
     expect(casos).toHaveLength(1)
     expect(casos[0]).toMatchObject({ reservationId: r.id, stripeEventId: `cita-unida:${venueId}:${externalId}` })
     expect((await cuentasVivasConLaCita(r.id, [bebida.id])).map(o => o.id)).toEqual([bebida.id])
+  })
+
+  it.each([
+    ['sigue abierta', false],
+    ['ya se juntó con otra', true],
+  ])(
+    '🔴 el efectivo sin red de una cuenta cancelada de la cita se registra aunque la cita ya tenga otra cuenta que %s',
+    async (_, unir) => {
+      const r = await cita()
+      const vieja = (await llegada(r.id)).orderId!
+      await prisma.order.update({ where: { id: vieja }, data: { status: 'CANCELLED' } })
+      const nueva = (await ventaDeLaCita(r.id)).id
+      const bebida = await cuentaDeBebida()
+      if (unir) await mergeOrders(venueId!, bebida.id, nueva)
+
+      // La caja que estaba sin red ya había recibido $200 en la cuenta vieja: el dinero nunca se rechaza.
+      await payCashOrder(venueId!, vieja, {
+        amount: 20000,
+        tip: 0,
+        staffId: staffId!,
+        idempotencyKey: randomUUID(),
+        isOfflineReplay: true,
+      })
+
+      expect(await prisma.payment.count({ where: { orderId: vieja, status: 'COMPLETED' } })).toBe(1)
+      // Se reabre y se cierra pagada, pero suelta la cita, que es de la otra cuenta; la bitácora dice de cuál se soltó.
+      expect(await prisma.order.findUniqueOrThrow({ where: { id: vieja } })).toMatchObject({ paymentStatus: 'PAID', reservationId: null })
+      expect((await prisma.order.findUniqueOrThrow({ where: { id: nueva } })).reservationId).toBe(r.id)
+      const rastro = await prisma.activityLog.findFirstOrThrow({ where: { entityId: vieja, action: 'ORDER_REOPENED_BY_CAPTURED_PAYMENT' } })
+      expect(rastro.data).toMatchObject({ reservaSoltada: r.id, cuentaDeLaReserva: nueva })
+    },
+  )
+
+  it('control: sin otra cuenta, la cancelada que recibe dinero conserva su cita', async () => {
+    const r = await cita()
+    const vieja = (await llegada(r.id)).orderId!
+    await prisma.order.update({ where: { id: vieja }, data: { status: 'CANCELLED' } })
+    await payCashOrder(venueId!, vieja, { amount: 20000, tip: 0, staffId: staffId!, idempotencyKey: randomUUID(), isOfflineReplay: true })
+    expect(await prisma.order.findUniqueOrThrow({ where: { id: vieja } })).toMatchObject({ paymentStatus: 'PAID', reservationId: r.id })
   })
 
   it('regresión: sin fusión, «Deshacer llegada» y la nueva llegada siguen como siempre (una sola cuenta viva)', async () => {

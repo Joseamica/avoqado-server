@@ -155,8 +155,8 @@ export async function createOrderFromReservation(
   const { reservationId, venueId } = input
 
   // 1. Idempotency check — only an ALIVE order counts. Same predicate as the
-  // partial unique index `Order_reservationId_alive_key` (status NOT IN
-  // CANCELLED, DELETED): a cancelled order must not block its replacement,
+  // partial unique index `Order_reservationId_alive_or_merged_key` (alive, or
+  // merged into another one): a cancelled order must not block its replacement,
   // and two concurrent check-ins can't both insert (the loser gets P2002,
   // which the caller catches OUTSIDE the tx and resolves to the winner's order).
   // hz:e1c9f36f:D3: si su cuenta se juntó con otra, la cita ya se cobra allá: se contesta con esa (viva) y nunca se abre otra. Va
