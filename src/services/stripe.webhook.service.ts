@@ -16,6 +16,7 @@ import { zonaValida } from '@/utils/datetime'
 import emailService, { marcaLegible } from './email.service'
 import { resolvePlanNotificationTarget } from './access/planNotification.service'
 import { createNotification } from './dashboard/notification.dashboard.service'
+import { logAction } from './dashboard/activity-log.service'
 import { NotificationType, NotificationChannel, NotificationPriority, StaffRole, Prisma } from '@prisma/client'
 import {
   handlePaymentFailure,
@@ -24,6 +25,7 @@ import {
   suscripcionVigente,
   suscripcionVendeElPlan,
   entregarSuscripcionDePlan,
+  retirarPerfilDeStripe,
   stripe,
   type FulfillPlanCheckoutResult,
 } from './stripe.service'
@@ -1422,15 +1424,16 @@ export async function handleCustomerDeleted(customer: Stripe.Customer) {
     }
   })()
 
-  const deactivatedCount = await prisma.$transaction(async tx => {
+  const { soltado, ...deactivatedCount } = await prisma.$transaction(async tx => {
     await tx.$executeRaw`SET LOCAL lock_timeout = '15s'`
     await tx.$queryRaw`SELECT pg_advisory_xact_lock(hashtext(${`stripe-obligaciones:${venue.id}`}))::text`
 
-    // El id del cliente se limpia CONDICIONADO a que siga siendo el borrado: si el negocio ya tiene otro, no se pisa.
-    await tx.venue.updateMany({ where: { id: venue.id, stripeCustomerId: customerId }, data: { stripeCustomerId: null } })
+    // El id del cliente se limpia CONDICIONADO a que siga siendo el borrado: si el negocio ya tiene otro, no se pisa. C6b (r19 #4):
+    // en la misma escritura queda archivado, para que la conciliación de prepagos siga leyendo sus facturas.
+    const soltado = await retirarPerfilDeStripe(tx, venue.id, customerId)
 
-    if (!suyas || suyas.length === 0) return { count: 0 }
-    return tx.venueFeature.updateMany({
+    if (!suyas || suyas.length === 0) return { soltado, count: 0 }
+    const { count } = await tx.venueFeature.updateMany({
       where: {
         venueId: venue.id,
         active: true,
@@ -1440,7 +1443,21 @@ export async function handleCustomerDeleted(customer: Stripe.Customer) {
         active: false,
       },
     })
+    return { soltado, count }
   })
+
+  // Codex C r2 #4: la misma acción que el alta cuando suelta un perfil borrado (sin persona: lo hizo el aviso de Stripe).
+  // r3 #1: a nivel de plataforma (sin venueId), como MONEY_CASE_CLOSED: la «Bitácora» del DUEÑO lista por venueId y en develop
+  // este aviso no le dejaba nada. El negocio va en `data`.
+  if (soltado)
+    void logAction({
+      staffId: null,
+      venueId: null,
+      action: 'STRIPE_CUSTOMER_RELEASED_DELETED',
+      entity: 'Venue',
+      entityId: venue.id,
+      data: { customerId, origen: 'webhook', venueId: venue.id },
+    })
 
   logger.warn('⚠️ Webhook: Deactivated venue features due to customer deletion', {
     venueId: venue.id,

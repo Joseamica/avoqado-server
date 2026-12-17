@@ -176,3 +176,17 @@ it('regresión: el renglón que ninguna devolución tocó regresa completo aunqu
   expect(piezasDevueltas()).toEqual(['3'])
   expect(insumoDevuelto()).toEqual([])
 })
+
+// hz:7bbc2870:D2: la pesada (cantidad 1, 2.5 kg) que se devolvió sin reponer queda anotada en kilos.
+it('🔴 una pesada devuelta sin reponer no regresa nada al cancelar', async () => {
+  prismaMock.orderItem.findMany.mockResolvedValue([{ id: 'oi-1', productId: 'prod-1', quantity: 1, weightQuantity: D('2.5') }] as never)
+  prismaMock.inventoryMovement.findMany.mockResolvedValue([
+    { inventoryId: 'inv-1', postingLineId: 'l1', quantity: D('-2.5'), inventory: { productId: 'prod-1' } },
+  ] as never)
+  prismaMock.rawMaterialMovement.findMany.mockResolvedValue([] as never)
+  devoluciones([{ orderItemId: 'oi-1', productId: 'prod-1', cantidad: 2.5, noReponer: true }])
+
+  await cancelar()
+
+  expect(piezasDevueltas()).toEqual([])
+})

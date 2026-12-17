@@ -180,6 +180,7 @@ export async function uploadProofHandler(req: Request, res: Response, next: Next
     const updated = await uploadSpeiProof({
       orderId: id,
       venueId,
+      staffId: req.authContext?.userId,
       file: {
         buffer: file.buffer,
         mimetype: file.mimetype,

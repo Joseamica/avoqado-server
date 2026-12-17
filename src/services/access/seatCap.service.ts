@@ -7,7 +7,7 @@ import { getVenueBaseTier, PAID_PLAN_TIER_CODES } from './basePlan.service'
 // basePlan wholesale, and going through it would leave the resolver undefined inside the gate.
 import { GRANDFATHER_SELECT, resolveGrandfathered } from './grandfather'
 import { activeBasicSeatCaps } from '@/services/launchCampaigns/basicPlanAccess'
-import { contratosNuevosQueMandan } from '@/services/planesLibres/planQueManda'
+import { contratosNuevosQueMandan, type PlanQueManda } from '@/services/planesLibres/planQueManda'
 
 /**
  * Free-plan seat cap.
@@ -52,14 +52,31 @@ export const SEAT_CAP_REACHED_CODE = 'SEAT_CAP_REACHED'
  * would need a SECOND connection to let go of the first, and enough of them drain the pool (hz:fcd47470:D2).
  */
 export async function getVenueSeatCap(venueId: string, db: Prisma.TransactionClient = prisma, ahora?: Date): Promise<number | null> {
-  return (await leerTope(venueId, db, ahora)).cap
+  return (await topeYContrato(venueId, db, ahora)).cap
+}
+
+/**
+ * Planes libres C1 (r9 #6): lo mismo que {@link getVenueSeatCap}, más el contrato nuevo que dio ese tope, si lo hubo. Sale de la MISMA
+ * lectura (ninguna consulta de más): así el recorte aplica la selección del contrato cuyo tope aplica, nunca la de otro.
+ */
+export async function topeYContrato(
+  venueId: string,
+  db: Prisma.TransactionClient,
+  ahora?: Date,
+): Promise<{ cap: number | null; nuevo?: PlanQueManda }> {
+  const { cap, nuevo } = await leerTope(venueId, db, ahora)
+  return nuevo ? { cap, nuevo } : { cap }
 }
 
 /**
  * {@link getVenueSeatCap} y, si el tope sale de un contrato nuevo, el nombre de su plan (para el mensaje de «llegaste al límite»).
  * Sin `ahora`, cada lectura toma la hora al hacerse, como hoy (Astra #1: un Básico que vence entre lecturas no cuenta).
  */
-async function leerTope(venueId: string, db: Prisma.TransactionClient, ahora?: Date): Promise<{ cap: number | null; plan?: string }> {
+async function leerTope(
+  venueId: string,
+  db: Prisma.TransactionClient,
+  ahora?: Date,
+): Promise<{ cap: number | null; plan?: string; nuevo?: PlanQueManda }> {
   const venue = await db.venue.findUnique({
     where: { id: venueId },
     select: { ...GRANDFATHER_SELECT, conContratosNuevos: true },
@@ -75,7 +92,7 @@ async function leerTope(venueId: string, db: Prisma.TransactionClient, ahora?: D
   // D8 parada 10 (a): sólo si la marca del negocio (leída arriba, en la misma consulta) dice que alguna vez tuvo uno. Con «no»,
   // exactamente las consultas de develop: una de más antes de leer la hora cambia el resultado de un plan que vence en ese instante.
   const nuevo = venue.conContratosNuevos ? (await contratosNuevosQueMandan([venueId], ahora ?? new Date(), db)).get(venueId) : undefined
-  if (nuevo) return { cap: nuevo.seatCap, plan: nuevo.planName }
+  if (nuevo) return { cap: nuevo.seatCap, plan: nuevo.planName, nuevo }
 
   // Otherwise the entitled base tier decides. A paid tier → unlimited; no paid tier → Free.
   // Every read goes through `db` (planes libres B3, I-2): inside a transaction, no second connection and no stale answer.

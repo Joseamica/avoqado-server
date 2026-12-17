@@ -174,6 +174,17 @@ describe('sendReceiptByEmail · totales del correo', () => {
     expect(envio().discountAmount).toBeUndefined()
   })
 
+  it('🔴 hz:fe3173c2:D2: recibo de un pedido de Uber: el correo manda los cargos de la app congelados', async () => {
+    recibo({
+      payment: { amount: 199, tipAmount: 0, method: 'CARD' },
+      order: { subtotal: 194, taxAmount: 0, total: 199 },
+      venue: { name: 'Un negocio' },
+      ticketTotals: { kind: 'COBRO', desglosado: true, subtotal: 194, deliveryFee: 5, serviceCharge: 0, addedTax: 0, tip: 0, total: 199 },
+    })
+    await sendReceiptByEmail('r1')
+    expect(envio()).toMatchObject({ subtotal: 194, deliveryFeeAmount: 5, serviceChargeAmount: 0, totalAmount: 199 })
+  })
+
   it('🔴 A7-R6: recibo nuevo con descuento: el correo manda el subtotal BRUTO y el descuento congelados', async () => {
     recibo({
       payment: { amount: 121, tipAmount: 5, method: 'CASH' },

@@ -40,6 +40,7 @@ import {
   tierQueVendeLaSuscripcion,
   getOrCreateStripeCustomer,
   planLookupKey,
+  retirarPerfilDeStripe,
   stripeAfirmaQueNoExiste,
 } from '../stripe.service'
 import { autorizarObligacionNueva, TIMEOUT_DE_LA_TRANSACCION_MS } from '../access/autorizarObligacionNueva'
@@ -1303,14 +1304,15 @@ async function soltarClienteBorrado(venueId: string, organizationId: string, sta
   // 🔴 Fix round 2 (C2): esta lectura es la puerta antes de cobrar, así que va con las opciones del cliente de siempre (`{}`, con
   // sus reintentos), no con el tope de 5 s de las lecturas que sólo informan.
   if (!guardado || (await clienteDeStripeVivo(guardado, {})) !== null) return
-  const { count } = await prisma.venue.updateMany({ where: { id: venueId, stripeCustomerId: guardado }, data: { stripeCustomerId: null } })
+  // C6b (r19 #4): la misma escritura condicionada, que además lo archiva (la conciliación de prepagos sigue leyendo sus facturas).
+  const soltado = await retirarPerfilDeStripe(prisma, venueId, guardado)
   logger.warn('activate-plan: el cliente de Stripe del negocio ya no existe — se suelta y se crea otro', {
     organizationId,
     venueId,
     customerId: guardado,
-    soltado: count === 1,
+    soltado,
   })
-  if (count === 1) {
+  if (soltado) {
     await logAction({
       staffId,
       venueId,

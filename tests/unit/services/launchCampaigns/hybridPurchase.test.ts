@@ -303,6 +303,27 @@ describe('spec §4.2: the quote checks dependencies over the whole purchase, wit
       details: [{ featureCode: 'UPSELL_AI', requiredFeatureCode: 'UPSELL', requiredUntil: null, unit: null }],
     })
   })
+
+  // C1 (r15 #1): un prepago futuro que trae la dependencia (UPSELL desde dentro de 7 días) no la da por disponible desde hoy: sus
+  // concesiones no entran a lo que se conserva (sólo las que ya empezaron) y la cotización responde el mismo HYBRID_DEPENDENCY_TERM de B.
+  it('(r15 #1) with a future prepago bringing the dependency, the same HYBRID_DEPENDENCY_TERM as B; retained grants exclude future ones', async () => {
+    prismaMock.venue.findUnique.mockResolvedValue({
+      id: 'venue',
+      organizationId: 'org',
+      stripeCustomerId: 'cus_test',
+      conContratosNuevos: true,
+      organization: { id: 'org', createdAt: new Date(now), email: 'test@example.test', name: 'Test' },
+    } as never)
+    prismaMock.capabilityGrant.findFirst.mockResolvedValue(null) // el prepago trae UPSELL, no UPSELL_AI
+    await expect(buy()).rejects.toMatchObject({
+      code: 'HYBRID_DEPENDENCY_TERM',
+      details: [{ featureCode: 'UPSELL_AI', requiredFeatureCode: 'UPSELL', requiredUntil: null, unit: null }],
+    })
+    expect(prismaMock.capabilityGrant.findFirst.mock.calls[0][0].where).toMatchObject({ featureCode: { in: ['UPSELL_AI'] } })
+    const retenidas = prismaMock.capabilityGrant.findMany.mock.calls.map((c: any[]) => c[0]?.where).filter((w: any) => w?.endsAt)
+    expect(retenidas.length).toBeGreaterThan(0)
+    for (const w of retenidas) expect(w.startsAt).toEqual({ lte: expect.any(Date) })
+  })
 })
 
 // Codex C2: an END line runs `promotionCycles` months from its Stripe period start, which provisioning may open well

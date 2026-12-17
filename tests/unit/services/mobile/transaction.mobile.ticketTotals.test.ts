@@ -109,6 +109,12 @@ describe('getTransactionDetail · totales del comprobante', () => {
     const d = await getTransactionDetail('venue_1', 'pay_1')
     expect(d.ticketTotals).toEqual({ kind: 'COBRO', desglosado: true, subtotal: 100, serviceCharge: 0, addedTax: 16, tip: 10, total: 126 })
   })
+  it('🔴 hz:fe3173c2:D2: un pedido de Uber con cargos: las apps reciben el comprobante sin desglose (su papel no pinta el cargo)', async () => {
+    prismaMock.payment.findFirst.mockResolvedValue(detalle(199, 0))
+    prismaMock.payment.findUnique.mockResolvedValue(paraElTicket(199, 0, { subtotal: 194, deliveryFeeAmount: 5, total: 199 }))
+    const d = await getTransactionDetail('venue_1', 'pay_1')
+    expect(d.ticketTotals).toEqual({ kind: 'COBRO', desglosado: false, subtotal: 199, serviceCharge: 0, addedTax: 0, tip: 0, total: 199 })
+  })
   it('🔴 r2 R2-9: con recibo emitido manda el recibo aunque la orden se haya movido después', async () => {
     prismaMock.payment.findFirst.mockResolvedValue(detalle(116, 0))
     prismaMock.digitalReceipt.findFirst.mockResolvedValue({

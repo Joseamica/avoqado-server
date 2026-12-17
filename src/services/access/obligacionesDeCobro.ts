@@ -73,7 +73,8 @@ export function clasificarEstado(status: string): EstadoDeCobro {
 
 export interface ObligacionViva {
   subscriptionId: string
-  proyecciones: Proyeccion[]
+  /** Planes libres C1 (r7 #2): un contrato híbrido de un plan v2 vivo se proyecta como la línea de un plan por su id (sin tier). */
+  proyecciones: ProyeccionDeCompra[]
 }
 
 export type Intencion =
@@ -121,13 +122,7 @@ export function evaluarCompatibilidad(
           { subscriptionId: 'new-hybrid-purchase', proyecciones: intencion.proyecciones },
         ]
       : vivas
-  const items = resulting.flatMap(v =>
-    v.proyecciones.flatMap(p =>
-      p.tipo === 'PAQUETE'
-        ? p.featureCodes.map(code => ({ sub: v.subscriptionId, p: { tipo: 'FUNCION' as const, featureCode: code } }))
-        : [{ sub: v.subscriptionId, p }],
-    ),
-  )
+  const items = porItem(resulting)
   const subs = (xs: Array<{ sub: string }>) => [...new Set(xs.map(x => x.sub))]
   const no = (codigo: CodigoDeIncompatibilidad, xs: Array<{ sub: string }>): Compatibilidad => ({
     ok: false,
@@ -183,10 +178,34 @@ export function evaluarCompatibilidad(
     if (tierResultante && includesCurrent(intencion.featureCode)) return no('INCLUIDA_EN_EL_PLAN', planes)
     return { ok: true }
   }
-  // El plan que se compra (o al que se cambia) trae lo de la vigente: una suelta que ya trae se cobraría dos veces.
-  const absorbidas = tierResultante ? funciones.filter(x => incluye(tierResultante as Tier, x.code)) : []
+  // El plan que se compra (o al que se cambia) trae lo de la vigente: una suelta que ya trae se cobraría dos veces. Aquí la
+  // intención es PLAN o CAMBIO_DE_PLAN, así que `resulting` son las `vivas` tal cual.
+  const absorbidas = tierResultante ? sueltasQueElPlanAbsorbe(resulting, code => incluye(tierResultante as Tier, code)) : []
   if (absorbidas.length) return no('PLAN_ABSORBE_SUELTA', absorbidas)
   return { ok: true }
+}
+
+/** Cada ítem vivo por separado: un PAQUETE se desglosa en sus funciones (una por renglón), lo demás va tal cual. */
+function porItem(vivas: ObligacionViva[]) {
+  return vivas.flatMap(v =>
+    v.proyecciones.flatMap(p =>
+      p.tipo === 'PAQUETE'
+        ? p.featureCodes.map(code => ({ sub: v.subscriptionId, p: { tipo: 'FUNCION' as const, featureCode: code } }))
+        : [{ sub: v.subscriptionId, p }],
+    ),
+  )
+}
+
+/**
+ * Planes libres C1 (r13 #1): las sueltas vivas (FUNCION, o dentro de un PAQUETE) que `da` incluye. Es el paso 3 de
+ * {@link evaluarCompatibilidad} sacado sin cambiarlo (su `PLAN_ABSORBE_SUELTA` la llama); también la usa la revisión de lo que Stripe
+ * cobra antes de un plan pagado por transferencia.
+ */
+export function sueltasQueElPlanAbsorbe(
+  vivas: ObligacionViva[],
+  da: (featureCode: string) => boolean,
+): Array<{ sub: string; code: string }> {
+  return porItem(vivas).flatMap(x => (x.p.tipo === 'FUNCION' && da(x.p.featureCode) ? [{ sub: x.sub, code: x.p.featureCode }] : []))
 }
 
 export interface FilaDePlan {

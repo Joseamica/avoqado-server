@@ -15,7 +15,14 @@ import AppError from '@/errors/AppError'
 import prisma from '@/utils/prismaClient'
 import { stripe, stripeAfirmaQueNoExiste } from '@/services/stripe.service'
 import { subscriptionPeriod } from '@/utils/stripeSubscriptionPeriod'
-import { clasificarEstado, clasificarSuscripcion, type CatalogoDeCobro, type ObligacionViva, type Proyeccion } from './obligacionesDeCobro'
+import {
+  clasificarEstado,
+  clasificarSuscripcion,
+  type CatalogoDeCobro,
+  type ObligacionViva,
+  type Proyeccion,
+  type ProyeccionDeCompra,
+} from './obligacionesDeCobro'
 import { hybridScheduleReceipt } from '../launchCampaigns/hybridSchedule'
 import { codigosDelPlan, loQueDaElContrato, type Repartos } from './repartoDePlanes'
 import { versionDeLaMetadata } from './versionDeEntrada'
@@ -64,6 +71,24 @@ const incompleto = (motivo: string, cause?: unknown) =>
 
 const idDe = (x: string | { id: string } | null | undefined): string | null => (typeof x === 'string' ? x : (x?.id ?? null))
 
+/**
+ * El catálogo con que se clasifica lo que Stripe cobra: producto de Stripe → código de la función (incluye `PLAN_PRO`/`PLAN_PREMIUM`).
+ * Lo usan el inventario y la conciliación de prepagos (C6b). Más grande de lo que se lee: 503, como el resto del inventario.
+ */
+export async function catalogoDeCobro(): Promise<CatalogoDeCobro> {
+  const funciones = await prisma.feature.findMany({
+    where: { stripeProductId: { not: null } },
+    select: { code: true, stripeProductId: true },
+    orderBy: { id: 'asc' },
+    take: TOPE_CATALOGO + 1,
+  })
+  if (funciones.length > TOPE_CATALOGO) throw incompleto('catálogo más grande de lo que se lee')
+  return {
+    productoAFuncion: Object.fromEntries(funciones.map(f => [f.stripeProductId as string, f.code])),
+    productosAjenos: new Set(),
+  }
+}
+
 export async function inventarioDeObligaciones(
   venueId: string,
   /**
@@ -78,7 +103,7 @@ export async function inventarioDeObligaciones(
   const aTiempo = () => {
     if (sinTiempo()) throw incompleto('se agotó el tiempo para revisar los cobros')
   }
-  const [venue, vinculos, pendientes, funciones, hybridPurchases] = await Promise.all([
+  const [venue, vinculos, pendientes, catalogo, hybridPurchases] = await Promise.all([
     prisma.venue.findUnique({ where: { id: venueId }, select: { stripeCustomerId: true } }),
     prisma.venueFeature.findMany({
       where: { venueId, stripeSubscriptionId: { not: null } },
@@ -94,12 +119,7 @@ export async function inventarioDeObligaciones(
       orderBy: { createdAt: 'asc' },
       take: TOPE_VINCULOS + 1,
     }),
-    prisma.feature.findMany({
-      where: { stripeProductId: { not: null } },
-      select: { code: true, stripeProductId: true },
-      orderBy: { id: 'asc' },
-      take: TOPE_CATALOGO + 1,
-    }),
+    catalogoDeCobro(),
     prisma.hybridPurchase.findMany({
       where: { venueId, stripeSubscriptionId: { not: null } },
       orderBy: { id: 'asc' },
@@ -121,6 +141,7 @@ export async function inventarioDeObligaciones(
             stripeItemId: true,
             featureCodes: true,
             planTier: true,
+            planId: true,
             pendingEffectiveAt: true,
             createdAt: true,
             publication: { select: { stripePriceId: true, stripeRenewalPriceId: true } },
@@ -141,13 +162,6 @@ export async function inventarioDeObligaciones(
       ...hybridPurchases.map(p => p.stripeSubscriptionId as string),
     ]),
   ]
-  if (funciones.length > TOPE_CATALOGO) throw incompleto('catálogo más grande de lo que se lee')
-
-  const catalogo: CatalogoDeCobro = {
-    productoAFuncion: Object.fromEntries(funciones.map(f => [f.stripeProductId as string, f.code])),
-    productosAjenos: new Set(),
-  }
-
   const vistas = new Map<string, Stripe.Subscription>()
   const clientes = new Set<string>()
   if (venue?.stripeCustomerId) clientes.add(venue.stripeCustomerId)
@@ -252,8 +266,8 @@ export async function inventarioDeObligaciones(
     }))
     const classification = clasificarSuscripcion(items, catalogo)
     const variosItems = classification.variosItems
-    const proyecciones: Proyeccion[] = hybrid
-      ? (s.items?.data ?? []).map(item => {
+    const proyecciones: ProyeccionDeCompra[] = hybrid
+      ? (s.items?.data ?? []).map((item): ProyeccionDeCompra => {
           const contract = hybrid.contracts.find(c => c.stripeItemId === item.id)
           if (
             !contract ||
@@ -263,13 +277,15 @@ export async function inventarioDeObligaciones(
           )
             return { tipo: 'DESCONOCIDO', productId: idDe(item.price.product) }
           // Task 12b: con las versiones, un contrato de plan da también lo de la regla 6 (lo que pierde quien lo cambia).
-          return contract.planTier === 'PRO' || contract.planTier === 'PREMIUM'
-            ? {
-                tipo: 'PLAN',
-                tier: contract.planTier,
-                featureCodes: opciones.repartos ? loQueDaElContrato(contract, opciones.repartos) : contract.featureCodes,
-              }
-            : { tipo: 'PAQUETE', featureCodes: contract.featureCodes }
+          if (contract.planTier === 'PRO' || contract.planTier === 'PREMIUM')
+            return {
+              tipo: 'PLAN',
+              tier: contract.planTier,
+              featureCodes: opciones.repartos ? loQueDaElContrato(contract, opciones.repartos) : contract.featureCodes,
+            }
+          // Planes libres C1 (r7 #2): un plan v2 (por su id, sin tier) vivo es un plan, con su composición congelada.
+          if (contract.planId) return { tipo: 'PLAN', tier: null, planId: contract.planId, featureCodes: contract.featureCodes }
+          return { tipo: 'PAQUETE', featureCodes: contract.featureCodes }
         })
       : classification.proyecciones.map(p => conLoQueDaSuEntrada(s, p))
     if (hybrid && !proyecciones.length) proyecciones.push({ tipo: 'DESCONOCIDO', productId: null })

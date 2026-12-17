@@ -1,101 +1,127 @@
 {
   "pagina": "tpv/mesas/mover-mesa",
   "sourceRepo": "avoqado-tpv",
-  "sourceRef": "031f14db2969606125a4a04c9f8f30bdd402a660",
-  "version": "2.16.0",
+  "sourceRef": "a75ec61f64b608a80bf40287fdb0732a8e1fd120",
+  "version": "2.24.1 en la rama fix/hzad478f92-d3-mover-cuenta-sin-red a75ec61f (PR #240 a main; sale en 2.24.2)",
   "pasos": [
     {
       "paso": 1,
       "archivo": "app/src/main/java/com/jaac/avoqado_tpv/features/tables/presentation/TableOrderScreen.kt",
-      "linea": 807,
+      "linea": 988,
       "cita": "Icon(Icons.Default.MoreVert, contentDescription = \"Más acciones\")"
     },
     {
       "paso": 1,
       "archivo": "app/src/main/java/com/jaac/avoqado_tpv/features/tables/presentation/TableOrderScreen.kt",
-      "linea": 835,
+      "linea": 1016,
       "cita": "text = { Text(\"Mover mesa\") },"
     },
     {
       "paso": 2,
       "archivo": "app/src/main/java/com/jaac/avoqado_tpv/features/tables/presentation/MoveTableSheet.kt",
-      "linea": 76,
+      "linea": 77,
       "cita": "text = \"Elige la mesa libre a la que se mueve esta cuenta.\","
     },
     {
       "paso": 2,
       "archivo": "app/src/main/java/com/jaac/avoqado_tpv/features/tables/presentation/MoveTableSheet.kt",
-      "linea": 111,
+      "linea": 112,
       "cita": "MoveTargetRow(table = table, enabled = !isMoving, onClick = { onSelect(table) })"
     },
     {
       "paso": 2,
       "archivo": "app/src/main/java/com/jaac/avoqado_tpv/features/tables/presentation/TableOrderViewModel.kt",
-      "linea": 588,
-      "cita": "\"Cuenta movida a Mesa ${target.number}\""
+      "linea": 1131,
+      "cita": "\"Cuenta movida a ${etiquetaDeMesa(target.number)}\""
     }
   ],
   "permisos": [
     {
       "permiso": "tables:update",
       "archivo": "avoqado-server/src/services/mobile/sync.mobile.service.ts",
-      "linea": 262
+      "linea": 348
     }
   ],
   "plan": [
     {
       "featureCode": "TABLE_SERVICE",
       "archivo": "app/src/main/java/com/jaac/avoqado_tpv/core/presentation/screens/WelcomeScreen.kt",
-      "linea": 603
+      "linea": 606
     }
   ],
   "sinInternet": [
     {
       "afirmacion": "Mover siempre viaja por la cola (MOVE_ORDER) y se intenta enviar de inmediato",
       "archivo": "app/src/main/java/com/jaac/avoqado_tpv/features/tables/data/TablesRepository.kt",
-      "linea": 984
+      "linea": 1156
     },
     {
       "afirmacion": "Sin respuesta queda en la cola",
       "archivo": "app/src/main/java/com/jaac/avoqado_tpv/features/tables/data/TablesRepository.kt",
-      "linea": 993
+      "linea": 1166
     },
     {
       "afirmacion": "Mensaje del movimiento guardado",
       "archivo": "app/src/main/java/com/jaac/avoqado_tpv/features/tables/presentation/TableOrderViewModel.kt",
-      "linea": 586
+      "linea": 1129
+    },
+    {
+      "afirmacion": "La mesa de antes dice «Moviéndose a Mesa …» o «Actualizando mesas…»",
+      "archivo": "app/src/main/java/com/jaac/avoqado_tpv/features/tables/presentation/TablesViewModel.kt",
+      "linea": 116
+    },
+    {
+      "afirmacion": "Hoja de la mesa de antes: «Se movió a Mesa … sin internet…»",
+      "archivo": "app/src/main/java/com/jaac/avoqado_tpv/features/tables/presentation/TableSheet.kt",
+      "linea": 352
+    },
+    {
+      "afirmacion": "«Ver cuenta en Mesa …»",
+      "archivo": "app/src/main/java/com/jaac/avoqado_tpv/features/tables/presentation/TableSheet.kt",
+      "linea": 360
     }
   ],
   "rutas": [
     {
       "ruta": "Antes: «Ver cuenta» desde la mesa",
       "archivo": "app/src/main/java/com/jaac/avoqado_tpv/features/tables/presentation/TableSheet.kt",
-      "linea": 280
+      "linea": 330
     },
     {
       "ruta": "Sólo mesas libres en la lista",
       "archivo": "app/src/main/java/com/jaac/avoqado_tpv/features/tables/presentation/TableOrderViewModel.kt",
-      "linea": 539
+      "linea": 1087
     },
     {
       "ruta": "Problema: sin mesas libres",
       "archivo": "app/src/main/java/com/jaac/avoqado_tpv/features/tables/presentation/MoveTableSheet.kt",
-      "linea": 98
+      "linea": 99
     },
     {
       "ruta": "Problema: la lista no cargó",
       "archivo": "app/src/main/java/com/jaac/avoqado_tpv/features/tables/presentation/MoveTableSheet.kt",
-      "linea": 91
+      "linea": 92
     },
     {
       "ruta": "Problema: Reintentar del selector",
       "archivo": "app/src/main/java/com/jaac/avoqado_tpv/features/tables/presentation/MoveTableSheet.kt",
-      "linea": 193
+      "linea": 194
     }
   ],
   "aparato": {
-    "estado": "NO PROBADO EN APARATO",
-    "fotos": [],
+    "estado": "PROBADO",
+    "aparato": "PAX A910S del laboratorio del Alien",
+    "version": "2.24.1 sandbox, copia de QA com.jaac.avoqado_tpv.sandbox.d3mover compilada en a75ec61f, contra una copia del SERVIDOR (develop 1b145e072) detrás de Toxiproxy",
+    "apkSha256": "4de9bd98375ac73dbf4f5f6c092d63b1ec712bbf7e625278e765f575cfd804c0",
+    "fecha": "2026-12-17",
+    "fotos": [
+      "docs/audit/2026-12-16-mover-cuenta-sin-red/full-testing/fotos/03-plano-sin-red-tras-mover.png",
+      "docs/audit/2026-12-16-mover-cuenta-sin-red/full-testing/fotos/04-hoja-qa16-sin-red.png",
+      "docs/audit/2026-12-16-mover-cuenta-sin-red/full-testing/fotos/05-plano-con-red-confirmado.png",
+      "docs/audit/2026-12-16-mover-cuenta-sin-red/full-testing/fotos/08-rechazo-final.png",
+      "docs/audit/2026-12-16-mover-cuenta-sin-red/full-testing/fotos/09-aviso-rechazo.png",
+      "docs/audit/2026-12-16-mover-cuenta-sin-red/full-testing/fotos/11-plano-red-lenta.png"
+    ],
     "filasCreadas": []
   },
   "codex": {

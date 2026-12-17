@@ -27,7 +27,7 @@ const mockInventario = jest.fn()
 jest.mock('@/services/access/inventarioDeObligaciones', () => ({ inventarioDeObligaciones: (...a: unknown[]) => mockInventario(...a) }))
 
 import AppError from '@/errors/AppError'
-import { exigirQueStripeNoCobreUnPlan } from '@/services/planesLibres/sinPlanQueStripeCobre'
+import { exigirQueStripeNoCobreUnPlan, stripeCobraUnPlan } from '@/services/planesLibres/sinPlanQueStripeCobre'
 
 const V = 'cvenue000000000000000000a'
 const tx = prismaMock as never
@@ -260,5 +260,113 @@ describe('exigirQueStripeNoCobreUnPlan', () => {
   it('un «no pude ver» del inventario (503) pasa tal cual', async () => {
     mockInventario.mockRejectedValue(new AppError('No pudimos revisar', 503, true, 'OBLIGATIONS_UNVERIFIED'))
     await rechaza('OBLIGATIONS_UNVERIFIED', 503)
+  })
+})
+
+describe('C1: plan v2, sin vencer compras, sueltas que el plan trae y stripeCobraUnPlan', () => {
+  const planV2 = { tipo: 'PLAN', tier: null, planId: 'CRECE', featureCodes: ['CFDI'] }
+  const conPlanV2 = { ...sinNada, vivas: [{ subscriptionId: 'sub_v2', proyecciones: [planV2] }] }
+  const liga = { data: [sesion('cs_plan', { kind: 'PLAN_CHECKOUT' })], has_more: false }
+  const inventario = {
+    ...sinNada,
+    vivas: [{ subscriptionId: 'sub_inv', proyecciones: [{ tipo: 'FUNCION', featureCode: 'INVENTORY_TRACKING' }] }],
+  }
+  const enPaquete = {
+    ...sinNada,
+    vivas: [{ subscriptionId: 'sub_paq', proyecciones: [{ tipo: 'PAQUETE', featureCodes: ['RESERVATIONS', 'INVENTORY_TRACKING'] }] }],
+  }
+
+  it('(r7 #2) con un plan v2 y tarjeta viva, exigirQueStripeNoCobreUnPlan responde 409 PLAN_CLASICO_CON_TARJETA', async () => {
+    mockInventario.mockResolvedValue(conPlanV2)
+    await rechaza('PLAN_CLASICO_CON_TARJETA')
+    expect(mockList).not.toHaveBeenCalled()
+  })
+
+  it('(r7 #1) sinVencerCompras con una liga de plan abierta: 409 COMPRA_CON_TARJETA_ABIERTA y checkout.sessions.expire NUNCA se llama', async () => {
+    mockList.mockResolvedValue(liga)
+    await expect(exigirQueStripeNoCobreUnPlan(tx, V, { sinVencerCompras: true })).rejects.toMatchObject({
+      statusCode: 409,
+      code: 'COMPRA_CON_TARJETA_ABIERTA',
+      message: 'Espera el resultado del cobro con tarjeta',
+    })
+    expect(mockExpire).not.toHaveBeenCalled()
+    expect(mockRetrieve).not.toHaveBeenCalled()
+  })
+
+  it('(r7 #1) sinVencerCompras sin ligas abiertas: relee lo vivo; una liga pagada entre las dos lecturas da PLAN_CLASICO_CON_TARJETA', async () => {
+    mockList.mockResolvedValue({ data: [sesion('cs_suelta', { kind: 'FEATURE_PURCHASE' })], has_more: false })
+    mockInventario.mockResolvedValueOnce(sinNada).mockResolvedValueOnce(conPlanV2)
+    await expect(exigirQueStripeNoCobreUnPlan(tx, V, { sinVencerCompras: true })).rejects.toMatchObject({
+      code: 'PLAN_CLASICO_CON_TARJETA',
+    })
+    expect(mockInventario).toHaveBeenCalledTimes(2)
+    expect(mockExpire).not.toHaveBeenCalled()
+  })
+
+  it('regresión: sin la opción, la liga de plan abierta se vence como hoy', async () => {
+    mockList.mockResolvedValue(liga)
+    await expect(exigirQueStripeNoCobreUnPlan(tx, V)).resolves.toBeUndefined()
+    expect(mockExpire.mock.calls.map(c => c[0])).toEqual(['cs_plan'])
+  })
+
+  it('(r13 #1) Inventario suelto (FUNCION o dentro de un PAQUETE) y un plan que lo trae: 409 PLAN_ABSORBE_SUELTA, en las dos lecturas', async () => {
+    prismaMock.feature.findMany.mockResolvedValue([{ code: 'INVENTORY_TRACKING', name: 'Inventario' }] as never)
+    const texto =
+      'Ya pagas Inventario aparte con tarjeta: quítala en «Tu plan» y, cuando termine lo que ya pagaste de ella, paga este plan por transferencia'
+    for (const vivo of [inventario, enPaquete]) {
+      mockInventario.mockReset().mockResolvedValue(vivo)
+      await expect(exigirQueStripeNoCobreUnPlan(tx, V, { funcionesDelPlan: ['INVENTORY_TRACKING', 'CFDI'] })).rejects.toMatchObject({
+        statusCode: 409,
+        code: 'PLAN_ABSORBE_SUELTA',
+        message: texto,
+        // C6 arma su propio texto para el founder con estos nombres.
+        details: { nombres: ['Inventario'] },
+      })
+      // Segunda lectura (una suelta que se compra mientras se revisan las ligas): también.
+      mockInventario.mockReset().mockResolvedValueOnce(sinNada).mockResolvedValueOnce(vivo)
+      await expect(
+        exigirQueStripeNoCobreUnPlan(tx, V, { funcionesDelPlan: ['INVENTORY_TRACKING'], sinVencerCompras: true }),
+      ).rejects.toMatchObject({ code: 'PLAN_ABSORBE_SUELTA', message: texto })
+    }
+    // Varias, separadas por coma, con su nombre.
+    prismaMock.feature.findMany.mockResolvedValue([
+      { code: 'RESERVATIONS', name: 'Reservaciones' },
+      { code: 'INVENTORY_TRACKING', name: 'Inventario' },
+    ] as never)
+    mockInventario.mockReset().mockResolvedValue(enPaquete)
+    await expect(exigirQueStripeNoCobreUnPlan(tx, V, { funcionesDelPlan: ['INVENTORY_TRACKING', 'RESERVATIONS'] })).rejects.toMatchObject({
+      message: expect.stringMatching(/^Ya pagas Reservaciones, Inventario aparte con tarjeta/),
+    })
+  })
+
+  it('(r13 #1) una suelta que el plan no trae pasa; sin funcionesDelPlan, como hoy (ni la lee)', async () => {
+    mockInventario.mockResolvedValue(inventario)
+    await expect(exigirQueStripeNoCobreUnPlan(tx, V, { funcionesDelPlan: ['PROMOTIONS'] })).resolves.toBeUndefined()
+    await expect(exigirQueStripeNoCobreUnPlan(tx, V)).resolves.toBeUndefined()
+    expect(prismaMock.feature.findMany).not.toHaveBeenCalled()
+  })
+
+  it('stripeCobraUnPlan: contrato híbrido abierto en la base con su suscripción ya cancelada en Stripe → false; tarjeta viva → true; Stripe sin respuesta → 503', async () => {
+    // Lo cancelado en Stripe no sale en lo vivo, aunque su contrato siga abierto en la base: decide Stripe.
+    prismaMock.hybridContract.findFirst.mockResolvedValue({ id: 'contrato_abierto' } as never)
+    await expect(stripeCobraUnPlan(V)).resolves.toBe(false)
+    mockInventario.mockResolvedValue(conPlanV2)
+    await expect(stripeCobraUnPlan(V)).resolves.toBe(true)
+    mockInventario.mockRejectedValue(new Error('ETIMEDOUT'))
+    await expect(stripeCobraUnPlan(V)).rejects.toMatchObject({ statusCode: 503, code: 'OBLIGATIONS_UNVERIFIED' })
+    mockInventario.mockRejectedValue(new AppError('No pudimos revisar', 503, true, 'OBLIGATIONS_UNVERIFIED'))
+    await expect(stripeCobraUnPlan(V)).rejects.toMatchObject({ statusCode: 503 })
+    // Sin transacción, sin candados y sin tocar las ligas.
+    expect(prismaMock.$queryRaw).not.toHaveBeenCalled()
+    expect(mockList).not.toHaveBeenCalled()
+  })
+
+  it('(fallo #2) stripeCobraUnPlan sólo dice true con PLAN_CLASICO_CON_TARJETA; los demás 409 se propagan', async () => {
+    mockInventario.mockResolvedValue({ ...sinNada, conCambiosProgramados: ['sub_x'] })
+    await expect(stripeCobraUnPlan(V)).rejects.toMatchObject({ code: 'COBRO_EN_STRIPE_SIN_REVISAR' })
+    prismaMock.feature.findMany.mockResolvedValue([{ code: 'INVENTORY_TRACKING', name: 'Inventario' }] as never)
+    mockInventario.mockResolvedValue(inventario)
+    await expect(stripeCobraUnPlan(V, undefined, ['INVENTORY_TRACKING'])).rejects.toMatchObject({ code: 'PLAN_ABSORBE_SUELTA' })
+    await expect(stripeCobraUnPlan(V)).resolves.toBe(false)
   })
 })

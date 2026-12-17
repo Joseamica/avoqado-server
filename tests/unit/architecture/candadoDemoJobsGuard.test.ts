@@ -54,6 +54,8 @@ const NUNCA_TOCAN_UN_DEMO: Record<string, string> = {
   'plan-access-reconciliation.job.ts': 'planes de Stripe; el demo no puede contratar (capa 1)',
   'plan-offer-rename.job.ts':
     'no manda nada ni lee negocios: renombra los dos productos de Stripe de los planes de Avoqado (llega a stripe.service, que importa el correo)',
+  'conciliar-prepagos.job.ts':
+    'no manda nada: lee las facturas pagadas de Stripe y abre casos en la bandeja de casos de dinero de Avoqado (llega a stripe.service, que importa el correo)',
   'plan-renewal-reminder.job.ts': 'planes de Stripe; el demo no puede contratar (capa 1)',
   'plan-winback.job.ts': 'planes de Stripe; el demo no puede contratar (capa 1)',
   'platform-charge-digest.job.ts':

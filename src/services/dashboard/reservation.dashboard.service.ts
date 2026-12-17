@@ -3,6 +3,7 @@ import { vencerLigasAlCancelar } from '@/services/reservation/vencerLigasAlCance
 import { avisarClaseCancelada } from '@/services/reservation/avisosDeClase'
 import { buscarCitaIgual, MENSAJE_CITA_DUPLICADA, POSSIBLE_DUPLICATE_RESERVATION } from '@/services/reservation/citaIgual'
 import { laCitaEsta } from '@/services/reservation/estadoDeCita'
+import { ALIVE_ORDER_EXCLUDED_STATUSES, cuentaUnidaDeLaLlegada } from '@/services/reservation/createOrderFromReservation'
 import { CHOQUE_DE_ESPECIALISTA, MENSAJE_CHOQUE_DE_ESPECIALISTA } from '@/services/reservation/choqueDeEspecialista'
 import { Prisma, ReservationStatus, ReservationChannel, type Reservation } from '@prisma/client'
 import { BadRequestError, ConflictError, ForbiddenError, NotFoundError } from '../../errors/AppError'
@@ -1780,6 +1781,29 @@ export async function updateReservation(
     // Only allow updates on PENDING or CONFIRMED reservations
     if (!['PENDING', 'CONFIRMED'].includes(reservation.status)) {
       throw new BadRequestError(`No se puede cambiar: ${laCitaEsta(reservation.status)}.`)
+    }
+
+    // hz:62375354:D3: su cuenta ya nació (venta del POS ligada, o una llegada que se deshizo) y la llegada la reutiliza tal cual: con otras
+    // personas o servicio se cobraba lo de antes sin avisar. No se recalcula sola (puede traer más cosas, descuentos o pagos). Cuenta como
+    // la base (`Order_reservationId_alive_or_merged_key`): viva, o unida a otra aunque esa ya se haya cancelado, porque ya no nace otra.
+    // Va primero: los frenos de abajo mandan a cancelar la reserva y dejarían su cuenta suelta (Codex r1 y r2).
+    if (
+      (data.partySize !== undefined && data.partySize !== reservation.partySize) ||
+      (data.productId !== undefined && data.productId !== reservation.productId)
+    ) {
+      const unida = await cuentaUnidaDeLaLlegada(tx, { reservationId, venueId })
+      const cuenta = unida
+        ? unida.destino
+        : await tx.order.findFirst({
+            where: { reservationId, venueId, status: { notIn: ALIVE_ORDER_EXCLUDED_STATUSES } },
+            select: { orderNumber: true },
+          })
+      if (unida || cuenta) {
+        throw new BadRequestError(
+          `Esta reserva ya tiene su cuenta${cuenta ? ` ${cuenta.orderNumber}` : ''}, que no cambiaría sola: ya no se le pueden cambiar las personas ni el servicio. Para sumar a alguien, agenda otra reserva.`,
+          'RESERVATION_HAS_ORDER_EDIT_LOCKED',
+        )
+      }
     }
 
     // hz:ea4f509b:D2: una reserva de CLASE no cambia de hora sola: se mueve a otra clase (rescheduleClassReservation). Aquí la hora

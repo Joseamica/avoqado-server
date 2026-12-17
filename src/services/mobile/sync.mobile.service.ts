@@ -54,6 +54,7 @@ import {
 import * as tableService from '../tpv/table.tpv.service'
 import { nombreDeCuentaDe } from '../tpv/fichas.service'
 import { esperadoDeAnular, exigirQueNombreAlOrigen, formaDeEsperadoDeUnir } from '../shared/lugarEsperado'
+import type { OperationReply } from './http-operation.mobile.service'
 import * as orderTpvService from '../tpv/order.tpv.service'
 import * as orderMobileService from './order.mobile.service'
 import { logAction } from '../dashboard/activity-log.service'
@@ -149,9 +150,16 @@ const PROCESSING_TIMEOUT_MS = 5 * 60 * 1000
 
 const PROTOCOLO_HUELLA = 'huella-v1'
 /** Tipos con huella transaccional (su efecto principal y la huella commitean juntos). */
-// hz:6d7988af:D4: el cargo por servicio no deja huella: su recibo `http:v1:<id>` ya decide. Retomarlo vuelve a preguntarle al recibo,
+// hz:6d7988af:D4 (y hz:b7db38c8:D1, unir cuentas): el cargo por servicio no deja huella: su recibo `http:v1:<id>` ya decide. Retomarlo vuelve a preguntarle al recibo,
 // que contesta lo de la primera vez sin escribir (una reserva abierta tras un reinicio ya no termina en «necesita revisión»).
-const RETOMABLES: ReadonlySet<string> = new Set(['OPEN_TABLE', 'ADD_ITEMS', 'PAY_CASH', 'CANCEL_ORDER', 'APPLY_SERVICE_CHARGE'])
+const RETOMABLES: ReadonlySet<string> = new Set([
+  'OPEN_TABLE',
+  'ADD_ITEMS',
+  'PAY_CASH',
+  'CANCEL_ORDER',
+  'APPLY_SERVICE_CHARGE',
+  'MERGE_ORDERS',
+])
 /** Con la huella, la retoma decide por evidencia y no por el reloj: 60 s sólo evita competir con un ejecutor sano. */
 const RETOMA_MS = 60 * 1000
 
@@ -736,7 +744,7 @@ export async function processIntents(params: {
     let ack: SyncIntentAck
     // KDS_TICKET_MARK queda exento: la tablet de cocina cambia de persona cada turno y la marca no mueve dinero.
     if (intent.staffId && intent.staffId !== staffId && intent.type !== 'KDS_TICKET_MARK') {
-      ack = {
+      ack = (await ackDeLaUnionYaHecha(venueId, deviceId, intent)) ?? {
         id: intent.id,
         status: 'REJECTED',
         errorCode: 'ACTOR_MISMATCH',
@@ -745,7 +753,10 @@ export async function processIntents(params: {
     } else {
       const requiredPermissions = permisosParaReproducir(intent, authorizeIntent)
       const missingPermission = requiredPermissions.find(permission => !authorizeIntent(intent, permission))
-      if (missingPermission) {
+      const yaUnida = missingPermission ? await ackDeLaUnionYaHecha(venueId, deviceId, intent) : null
+      if (yaUnida) {
+        ack = yaUnida
+      } else if (missingPermission) {
         ack = {
           id: intent.id,
           status: 'REJECTED',
@@ -874,8 +885,8 @@ async function intentarRetomar(p: {
     : undefined
   if (!mismoDueño || sinPermiso) {
     // D20: antes de rechazar, ¿la huella ya prueba el cobro? Entonces el dinero está registrado y se contesta con él.
-    const delCobro = await ackDelCobroYaRegistrado({ ...p, marca })
-    if (delCobro) return { tipo: 'contestar', ack: delCobro }
+    const yaHecho = (await ackDelCobroYaRegistrado({ ...p, marca })) ?? (await ackDeLaUnionYaHecha(p.venueId, p.deviceId, intent))
+    if (yaHecho) return { tipo: 'contestar', ack: yaHecho }
   }
   if (!mismoDueño) {
     return {
@@ -1101,7 +1112,7 @@ async function applyIntent(ctx: {
       case 'SPLIT_BY_SEAT':
         return await applySplitBySeat(venueId, staffId, intent, localRefMap)
       case 'MERGE_ORDERS':
-        return await applyMergeOrders(venueId, staffId, intent, localRefMap)
+        return await applyMergeOrders(venueId, staffId, intent, localRefMap, ctx.deviceId)
       case 'KDS_TICKET_MARK':
         return await applyKdsTicketMark(venueId, intent)
       case 'KDS_ITEM_PROGRESS': {
@@ -1251,6 +1262,30 @@ const aparatoDeLaLlave = (deviceId: string) => (UUID.test(deviceId) ? deviceId.t
  * para siempre, frenando la cola): se usa un UUID fijo derivado de él, distinto para cada id.
  */
 const llaveDelIntent = (id: string) => (UUID.test(id) ? id.toLowerCase() : uuidV3(`avoqado-intent:${id}`))
+
+/** ¿La regla de propiedad de mesa le prohíbe a quien encoló tocar las mesas de otro? (la mesa se lee dentro del recibo). */
+async function soloPuedeTocarSusMesas(venueId: string, staffId: string): Promise<boolean> {
+  return (
+    (await isTableOwnershipEnforced(venueId)) &&
+    !(await staffCanManageAllTables(staffId, venueId, undefined, undefined, DEFAULT_OWNERSHIP_OVERRIDES))
+  )
+}
+
+/** El ack de un recibo que no aplicó (sigue en curso o se rechazó); null si aplicó. */
+function ackDelReciboNoAplicado(intent: SyncIntentInput, reply: OperationReply): SyncIntentAck | null {
+  if (reply.kind === 'RETRY')
+    return {
+      id: intent.id,
+      status: 'RETRY',
+      errorCode: reply.code,
+      message: 'La operación sigue procesándose. Reintenta en unos segundos.',
+    }
+  if (reply.envelope.outcome !== 'REJECTED') return null
+  const { code, message, details } = reply.envelope.rejection
+  // Sin código propio, la cola siempre ha dicho BUSINESS_RULE (lo mismo que el `catch` de `applyIntent`).
+  const errorCode = code === 'OPERATION_REJECTED' ? 'BUSINESS_RULE' : code
+  return { id: intent.id, status: 'REJECTED', errorCode, message, ...(details ? { details } : {}) }
+}
 
 function errorMesaAjena(ajena: { ownerName: string }): Error {
   const err: any = new Error(`Solo ${ajena.ownerName} puede modificar esta mesa`)
@@ -2564,9 +2599,7 @@ async function applyOrderMutation(
       // de este aparato: se rechaza como en `develop`, antes de apartar nada.
       if (!(await prisma.serviceCharge.findFirst({ where: { id: serviceChargeId, venueId }, select: { id: true } })))
         return { id: intent.id, status: 'REJECTED', errorCode: 'BUSINESS_RULE', message: 'Cobro por servicio no encontrado' }
-      const soloSusMesas =
-        (await isTableOwnershipEnforced(venueId)) &&
-        !(await staffCanManageAllTables(staffId, venueId, undefined, undefined, DEFAULT_OWNERSHIP_OVERRIDES))
+      const soloSusMesas = await soloPuedeTocarSusMesas(venueId, staffId)
       const { aplicarCargoConRecibo } = await import('./service-charge.mobile.service')
       const reply = await aplicarCargoConRecibo({
         venueId,
@@ -2576,17 +2609,8 @@ async function applyOrderMutation(
         operation: { version: 1, id: llaveDelIntent(intent.id), deviceId: aparatoDeLaLlave(deviceId) },
         cola: { soloSusMesas },
       })
-      if (reply.kind === 'RETRY')
-        return {
-          id: intent.id,
-          status: 'RETRY',
-          errorCode: reply.code,
-          message: 'La operación sigue procesándose. Reintenta en unos segundos.',
-        }
-      if (reply.envelope.outcome === 'REJECTED') {
-        const { code, message, details } = reply.envelope.rejection
-        return { id: intent.id, status: 'REJECTED', errorCode: code, message, ...(details ? { details } : {}) }
-      }
+      const noAplicado = ackDelReciboNoAplicado(intent, reply)
+      if (noAplicado) return noAplicado
       break
     }
     case 'COMP_ORDER': {
@@ -3010,6 +3034,7 @@ async function applyMergeOrders(
   staffId: string,
   intent: SyncIntentInput,
   localRefMap: Map<string, string>,
+  deviceId: string,
 ): Promise<SyncIntentAck> {
   await assertTableService(venueId)
   const p = intent.payload
@@ -3040,17 +3065,56 @@ async function applyMergeOrders(
     ),
   }
   exigirQueNombreAlOrigen(esperado, sourceOrderId)
-  await assertOwnership(venueId, staffId, targetOrderId)
-  await assertOwnership(venueId, staffId, sourceOrderId)
-
-  // El POS nuevo une cuenta por cuenta (`porCuenta: true`); sin la marca, el 409 de POS viejo sale REJECTED (no es transitorio).
-  await orderMobileService.mergeOrders(venueId, targetOrderId, sourceOrderId, staffId, { porCuenta: p.porCuenta === true, esperado })
-  const current = await prisma.order.findFirst({ where: { id: targetOrderId, venueId }, select: { version: true } })
-  return {
-    id: intent.id,
-    status: 'ACKED',
-    result: { orderId: targetOrderId, mergedFromOrderId: sourceOrderId, version: current?.version ?? undefined },
+  // Una cuenta que no existe aquí no puede probar su recibo (RETRY para siempre, frenaría la cola): se rechaza antes de apartar nada.
+  const existen = await prisma.order.findMany({
+    where: { id: { in: [targetOrderId, sourceOrderId] }, venueId },
+    select: { id: true },
+    take: 2,
+  })
+  const falta = [targetOrderId, sourceOrderId].find(id => !existen.some(o => o.id === id))
+  if (falta) {
+    const message = falta === targetOrderId ? 'Cuenta destino no encontrada' : 'Cuenta origen no encontrada'
+    return { id: intent.id, status: 'REJECTED', errorCode: 'BUSINESS_RULE', message }
   }
+  // 🔴 hz:b7db38c8:D1 · el MISMO recibo que el POST de ese toque (`http:v1:<id del intent>`): si la unión ya entró y se perdió la
+  // respuesta, contesta lo de la primera vez. El POS nuevo une cuenta por cuenta (`porCuenta`); sin la marca, REJECTED (no es transitorio).
+  const { unirCuentasConRecibo } = await import('./unirCuentas.mobile.service')
+  const { reply } = await unirCuentasConRecibo({
+    venueId,
+    orderId: targetOrderId,
+    sourceOrderId,
+    staffId,
+    unir: { porCuenta: p.porCuenta === true, esperado },
+    operation: { version: 1, id: llaveDelIntent(intent.id), deviceId: aparatoDeLaLlave(deviceId) },
+    cola: { soloSusMesas: await soloPuedeTocarSusMesas(venueId, staffId) },
+  })
+  const noAplicado = ackDelReciboNoAplicado(intent, reply)
+  if (noAplicado) return noAplicado
+  return ackDeUnion(venueId, intent, targetOrderId, sourceOrderId)
+}
+
+async function ackDeUnion(venueId: string, intent: SyncIntentInput, orderId: string, mergedFromOrderId: string): Promise<SyncIntentAck> {
+  const current = await prisma.order.findFirst({ where: { id: orderId, venueId }, select: { version: true } })
+  return { id: intent.id, status: 'ACKED', result: { orderId, mergedFromOrderId, version: current?.version ?? undefined } }
+}
+
+/**
+ * hz:b7db38c8:D1 (Codex r3 #4): la unión entró por su POST, se perdió la respuesta y la cola la reenvía con otra persona en sesión o
+ * sin el permiso de hoy. Rechazarla decía «1 operación necesita revisión» de algo que sí pasó. Si el recibo de ESE toque, del mismo
+ * aparato, dice APLICADA, se contesta con él: no une nada. Sin recibo aplicado, null: el rechazo de siempre.
+ */
+async function ackDeLaUnionYaHecha(venueId: string, deviceId: string, intent: SyncIntentInput): Promise<SyncIntentAck | null> {
+  if (intent.type !== 'MERGE_ORDERS') return null
+  const { envelopeSchema, HTTP_PREFIX } = await import('./http-operation.mobile.service')
+  const recibo = await prisma.posSyncIntent.findUnique({
+    where: { venueId_idempotencyKey: { venueId, idempotencyKey: HTTP_PREFIX + llaveDelIntent(intent.id) } },
+    select: { deviceId: true, resultJson: true },
+  })
+  if (recibo?.deviceId !== aparatoDeLaLlave(deviceId)) return null
+  const sobre = envelopeSchema.safeParse(recibo.resultJson)
+  if (!sobre.success || sobre.data.action !== 'mergeOrders' || sobre.data.outcome !== 'APPLIED') return null
+  const { orderId, sourceOrderId } = sobre.data.request.refs
+  return ackDeUnion(venueId, intent, orderId, sourceOrderId)
 }
 
 function invalid(intent: SyncIntentInput, message: string): SyncIntentAck {

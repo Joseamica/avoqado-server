@@ -8,10 +8,14 @@
  * exporta también desde aquí. Nadie vuelve solo cuando el tope sube (rumbo B de hz:4f44541a:D13, 13-dic): la dueña los regresa.
  */
 import type { ContratoLocal, Prisma } from '@prisma/client'
+import { formatInTimeZone } from 'date-fns-tz'
 import { BadRequestError, ConflictError, NotFoundError } from '@/errors/AppError'
 import { writeLegacyActivityAuditTx } from '@/services/activityAudit.service'
 import { aPlanTierDeVenue, tierParaAppsViejas } from '@/services/billing/planOfferV2'
-import { GRACIA_DIAS, planQueManda } from './planQueManda'
+import { bajarLoAplicado } from '@/services/depositos/depositos.service'
+import { zonaValida } from '@/utils/datetime'
+import { GRACIA_DIAS, planQueManda, type PlanQueManda } from './planQueManda'
+import type { Cotizacion } from './pagoManual/cotizacion'
 
 export { ajustarEquipoEn, errorDeSeleccion } from '@/services/dashboard/seatReconciliation.service'
 
@@ -31,6 +35,8 @@ export interface NuevoContratoLocal {
   prorrogaDe?: string
   clientKey?: string
   creadoPorId?: string | null
+  /** C1 (r7 #10): «quién se queda» si el tope de este contrato recorta; se aplica una sola vez ({@link seleccionPorAplicar}). */
+  keepStaffVenueIds?: string[]
 }
 
 /** El fin de las concesiones de un contrato: `endsAt` + GRACIA_DIAS; una PRORROGA, `endsAt` exacto (decisión 6, r4 #10). */
@@ -38,12 +44,17 @@ export function finDeLasConcesiones(c: Pick<ContratoLocal, 'tipo' | 'endsAt'>): 
   return c.tipo === 'PRORROGA' ? c.endsAt : new Date(c.endsAt.getTime() + GRACIA_DIAS * 86_400_000)
 }
 
+/** Codex C r5: el 409 de alargar un PREPAGO (lo lee el FOUNDER en el SUPERADMIN). Lo dicen `corregirFin`, antes de Stripe, y el escritor. */
+export const prepagoNoSeAlarga = () =>
+  new ConflictError('Un plan pagado no se alarga: para dar días de más, da una cortesía.', 'PREPAGO_NO_SE_ALARGA')
+
 export async function crearContratoLocal(tx: Prisma.TransactionClient, c: NuevoContratoLocal): Promise<ContratoLocal> {
   if ((c.tipo === 'PRORROGA') !== !!c.prorrogaDe)
     throw new BadRequestError('Una prórroga necesita el contrato que prorroga, y sólo una prórroga lo lleva.', 'PRORROGA_SIN_ORIGEN')
   if (!(c.endsAt > c.startsAt)) throw new BadRequestError('El plan debe terminar después de empezar.', 'CONTRATO_SIN_PERIODO')
   if (c.seatCap !== null && !(Number.isInteger(c.seatCap) && c.seatCap >= 1))
     throw new BadRequestError('El tope de usuarios debe ser al menos 1.', 'CONTRATO_TOPE_INVALIDO')
+  await exigirDiasLibres(tx, c.venueId, c.tipo, c.startsAt, c.endsAt)
 
   const contrato = await tx.contratoLocal.create({
     data: {
@@ -58,6 +69,7 @@ export async function crearContratoLocal(tx: Prisma.TransactionClient, c: NuevoC
       endsAt: c.endsAt,
       clientKey: c.clientKey ?? null,
       creadoPorId: c.creadoPorId ?? null,
+      ...(c.keepStaffVenueIds?.length ? { keepStaffVenueIds: c.keepStaffVenueIds } : {}),
     },
   })
   const codigos = [...new Set(c.featureCodes)]
@@ -134,6 +146,23 @@ export async function terminarContratoLocal(
  * sus concesiones; así «Extender prueba» nunca reabre una recortada). Sube `revision` y mueve el fin de sus concesiones a
  * {@link finDeLasConcesiones}. Si el nuevo fin queda en o antes de su inicio, no lo mueve: lo termina ahora. `porId`: quien lo
  * mueve (actor de la auditoría).
+ *
+ * C6-2 (r11 #5): acortar un PREPAGO pagado por transferencia baja lo aplicado de su depósito en proporción a los días que quita
+ * (`bajarLoAplicado`, el único escritor: un `SPEI_SOBRANTE` por corrección, Fallo #3), en esta misma transacción; su 409
+ * `PAGO_CON_SOBRANTE_EN_CURSO` deshace el cambio del contrato. Uno nacido de un CAMBIO con crédito no se acorta (r12 #4).
+ *
+ * Codex C r5 (dirección, 17-dic): un PREPAGO sólo se acorta; alargarlo da 409 `PREPAGO_NO_SE_ALARGA` antes de escribir nada. Los días de
+ * más se dan con una cortesía y el tiempo pagado de más llega con otro aviso: así un fin corregido nunca se encima con lo que Stripe ya
+ * cobró.
+ *
+ * Codex C r6: acortar un PREPAGO lo regresa a la conciliación (`conciliadoEn` y su cursor en blanco, en la misma escritura del CAS; la
+ * hora del último intento se queda, sólo ordena el turno). Su corte (fin + 120 días) se adelanta y podía quedar antes del último sello:
+ * el contrato salía del turno sin leer una factura pagada después de ese sello por días que siguen pagados. La vuelta que estaba en
+ * curso no sella: su CAS por `revision` ya no casa (`conciliarPrepagos.service`).
+ *
+ * Codex C r7 #3: el mismo fin no escribe nada (ni revisión, ni conciliación, ni concesiones, ni bitácora) y devuelve el contrato tal
+ * cual, después de los 409 de terminado y de otra revisión. Si subiera la revisión, la siguiente falla de Stripe abriría otro «Falta
+ * evidencia» por el mismo periodo.
  */
 export async function moverFinDelContratoLocal(
   tx: Prisma.TransactionClient,
@@ -144,15 +173,37 @@ export async function moverFinDelContratoLocal(
 ): Promise<ContratoLocal> {
   const antes = await tx.contratoLocal.findUnique({ where: { id: contratoId } })
   if (!antes) throw new NotFoundError('No encontramos ese plan.', 'CONTRATO_NO_ENCONTRADO')
+  // Lo viejo antes que los días vendidos: quien trae otra revisión recarga (lo mismo que daría el CAS de abajo, que sigue mandando).
+  if (antes.endedAt) throw new ConflictError('Este plan ya terminó.', 'CONTRATO_TERMINADO')
+  if (antes.revision !== revisionEsperada) throw new ConflictError('El plan cambió mientras tanto. Vuelve a cargarlo.', 'CONTRATO_CAMBIO')
+  if (endsAt.getTime() === antes.endsAt.getTime()) return antes
+  if (antes.tipo === 'PREPAGO' && endsAt > antes.endsAt) throw prepagoNoSeAlarga()
   const sinPeriodo = endsAt <= antes.startsAt
+  // C6-2 (r11 #5, r12 #4): acortar un PREPAGO pagado por transferencia regresa a pendiente lo de los días que quita.
+  const pagado = antes.tipo === 'PREPAGO' && endsAt < antes.endsAt ? await depositoDelPrepago(tx, contratoId) : null
+  // C1 (r10 #4): sólo lo que se agrega (una PRUEBA o una CORTESIA; un PREPAGO ya se negó arriba); acortar deja el hueco y nunca revisa.
+  if (endsAt > antes.endsAt) await exigirDiasLibres(tx, antes.venueId, antes.tipo, antes.endsAt, endsAt, contratoId)
+  // Codex C r6: acortar un PREPAGO (también en o antes de su inicio, que lo termina) lo regresa a la conciliación.
+  const reconciliar = antes.tipo === 'PREPAGO' && endsAt < antes.endsAt
   const escrito = await tx.contratoLocal.updateMany({
     where: { id: contratoId, revision: revisionEsperada, endedAt: null },
-    data: sinPeriodo ? { revision: { increment: 1 } } : { endsAt, revision: { increment: 1 } },
+    data: {
+      ...(sinPeriodo ? {} : { endsAt }),
+      ...(reconciliar ? { conciliadoEn: null, conciliacionCursor: null } : {}),
+      revision: { increment: 1 },
+    },
   })
   if (!escrito.count) {
     const ahora = await tx.contratoLocal.findUnique({ where: { id: contratoId }, select: { endedAt: true } })
     if (ahora?.endedAt) throw new ConflictError('Este plan ya terminó.', 'CONTRATO_TERMINADO')
     throw new ConflictError('El plan cambió mientras tanto. Vuelve a cargarlo.', 'CONTRATO_CAMBIO')
+  }
+
+  if (pagado) {
+    // Hacia abajo, sobre lo que queda aplicado y el periodo de hoy; BigInt: centavos × milisegundos pasa de 2^53.
+    const quitado = BigInt(antes.endsAt.getTime() - Math.max(endsAt.getTime(), antes.startsAt.getTime()))
+    const baja = Number((BigInt(pagado.aplicadoCents) * quitado) / BigInt(antes.endsAt.getTime() - antes.startsAt.getTime()))
+    if (baja > 0) await bajarLoAplicado(tx, pagado.id, { bajaCents: baja, staffId: porId ?? null, instante: new Date() })
   }
 
   if (sinPeriodo) {
@@ -176,6 +227,100 @@ export async function moverFinDelContratoLocal(
   return despues as ContratoLocal
 }
 
+const MESES = ['ene', 'feb', 'mar', 'abr', 'may', 'jun', 'jul', 'ago', 'sep', 'oct', 'nov', 'dic']
+
+/** «1-may» en la zona del negocio (lee su zona: sólo se llama para decir un rechazo). */
+async function diaDelNegocio(tx: Prisma.TransactionClient, venueId: string, d: Date): Promise<string> {
+  const negocio = await tx.venue.findUnique({ where: { id: venueId }, select: { timezone: true } })
+  const [dia, mes] = formatInTimeZone(d, zonaValida(negocio?.timezone), 'd|M').split('|')
+  return `${dia}-${MESES[Number(mes) - 1]}`
+}
+
+/**
+ * C1 (r10 #4, 2.ª dirección de Astra): el tramo nuevo `[desde, hasta)` de una PRUEBA (al crearla o alargarla) o de un PREPAGO (al crearlo:
+ * desde Codex C r5 no se alarga) no pisa otro PREPAGO vivo del negocio;
+ * tocarse en el límite sí se puede. No revisa una CORTESIA (la cortesía deliberada sobre un prepago) ni una PRORROGA. Corre bajo los
+ * candados de quien llama; si choca, 409 antes de escribir nada.
+ */
+async function exigirDiasLibres(
+  tx: Prisma.TransactionClient,
+  venueId: string,
+  tipo: string,
+  desde: Date,
+  hasta: Date,
+  excepto?: string,
+): Promise<void> {
+  if (tipo !== 'PRUEBA' && tipo !== 'PREPAGO') return
+  const vendido = await tx.contratoLocal.findFirst({
+    where: {
+      venueId,
+      tipo: 'PREPAGO',
+      endedAt: null,
+      startsAt: { lt: hasta },
+      endsAt: { gt: desde },
+      ...(excepto ? { id: { not: excepto } } : {}),
+    },
+    orderBy: { startsAt: 'asc' },
+    select: { startsAt: true },
+  })
+  if (vendido)
+    throw new ConflictError(`Ya hay un periodo pagado desde el ${await diaDelNegocio(tx, venueId, vendido.startsAt)}`, 'DIAS_YA_VENDIDOS')
+}
+
+/**
+ * C1 (r14 #1, Astra 3): ¿un PREPAGO del negocio, sin terminar, vivo o futuro, trae alguna de `funciones` en un día pagado desde `desde`
+ * (concesión no revocada, contrato con `endsAt > desde`)? Si sí, 409 `PLAN_ABSORBE_SUELTA`. Sólo lee: el candado lo toma quien la llama.
+ * Sólo se llama con `Venue.conContratosNuevos` (sin la marca no hay prepagos).
+ */
+export async function exigirQueNingunPrepagoLaTraiga(
+  db: Prisma.TransactionClient,
+  venueId: string,
+  funciones: string[],
+  desde: Date,
+): Promise<void> {
+  if (!funciones.length) return
+  const concesion = await db.capabilityGrant.findFirst({
+    where: {
+      venueId,
+      featureCode: { in: funciones },
+      revokedAt: null,
+      localContract: { tipo: 'PREPAGO', endedAt: null, endsAt: { gt: desde } },
+    },
+    orderBy: { startsAt: 'asc' },
+    select: { featureCode: true, startsAt: true, localContract: { select: { endsAt: true } } },
+  })
+  if (!concesion?.localContract) return
+  const funcion = await db.feature.findUnique({ where: { code: concesion.featureCode }, select: { name: true } })
+  const nombre = funcion?.name ?? concesion.featureCode
+  const mensaje =
+    concesion.startsAt > desde
+      ? `Ya pagaste un plan que empieza el ${await diaDelNegocio(db, venueId, concesion.startsAt)} y trae ${nombre}`
+      : `Ya pagaste un plan que trae ${nombre} hasta el ${await diaDelNegocio(db, venueId, concesion.localContract.endsAt)}`
+  throw new ConflictError(mensaje, 'PLAN_ABSORBE_SUELTA')
+}
+
+/**
+ * C1 (r7 #10, r9 #6): la selección del contrato YA leído (el que dio el tope): LOCAL, no vacía y sin usar. No vuelve a leer
+ * `planQueManda`: así el recorte aplica la selección del contrato cuyo tope aplica, nunca la de otro.
+ */
+export async function seleccionPorAplicar(
+  tx: Prisma.TransactionClient,
+  nuevo: PlanQueManda | undefined,
+): Promise<{ contratoId: string; keep: string[] } | null> {
+  if (nuevo?.fuente !== 'LOCAL' || !nuevo.contratoId) return null
+  const contrato = await tx.contratoLocal.findUnique({
+    where: { id: nuevo.contratoId },
+    select: { keepStaffVenueIds: true, seleccionUsadaEn: true },
+  })
+  if (!contrato?.keepStaffVenueIds?.length || contrato.seleccionUsadaEn) return null
+  return { contratoId: nuevo.contratoId, keep: contrato.keepStaffVenueIds }
+}
+
+/** Se aplica una sola vez: la primera fecha no se mueve. Nunca prende a nadie (D13): `ajustarEquipoEn` sólo conserva a quien sigue activo. */
+export async function marcarSeleccionUsada(tx: Prisma.TransactionClient, contratoId: string, ahora: Date): Promise<void> {
+  await tx.contratoLocal.updateMany({ where: { id: contratoId, seleccionUsadaEn: null }, data: { seleccionUsadaEn: ahora } })
+}
+
 /**
  * `Venue.planTier` (lo que leen las apps viejas): con un ganador LOCAL o HIBRIDO, `tierParaAppsViejas` de SUS funciones; con
  * CLASICO o NINGUNO, el tier clásico de hoy (el `baseTier` de B2). Nunca el máximo de los dos (r4 #1): con el reparto editado,
@@ -196,4 +341,20 @@ export async function sincronizarTierDelNegocio(
     where: { id: venueId },
     data: { planTier: aPlanTierDeVenue(tier), ...(o.conContratoNuevo ? { conContratosNuevos: true } : {}) },
   })
+}
+
+/**
+ * El depósito `PLAN` del aviso que creó este PREPAGO (`IntentoDePago.contratoId`), o null (prueba, cortesía, prepago sin
+ * transferencia). Uno nacido de un CAMBIO con crédito no se acorta (r12 #4): 409 `PREPAGO_CON_CREDITO`, antes de escribir.
+ */
+async function depositoDelPrepago(tx: Prisma.TransactionClient, contratoId: string): Promise<{ id: string; aplicadoCents: number } | null> {
+  const aviso = await tx.intentoDePago.findUnique({
+    where: { contratoId },
+    select: { cotizacion: true, deposito: { select: { id: true, destino: true, aplicadoCents: true } } },
+  })
+  const deposito = aviso?.deposito
+  if (!deposito || deposito.destino !== 'PLAN') return null
+  if (((aviso.cotizacion as unknown as Cotizacion | null)?.cambio?.creditoCents ?? 0) > 0)
+    throw new ConflictError('Este periodo se pagó en parte con el crédito de otro plan: no se puede acortar', 'PREPAGO_CON_CREDITO')
+  return { id: deposito.id, aplicadoCents: deposito.aplicadoCents }
 }

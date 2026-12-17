@@ -232,6 +232,7 @@ export async function generateDigitalReceipt(paymentId: string): Promise<Digital
           order: paymentData.order && {
             ...paymentData.order,
             cortesiaEnCero: copiaDelCobro ? null : cortesiaEnCeroDe(paymentData.order.items),
+            renglonesRetirados: paymentData.order.items.filter(i => i.removedAt).length,
           },
           cobrosDeVenta: await contarCobrosDeVenta(tx, paymentData.orderId),
         }),

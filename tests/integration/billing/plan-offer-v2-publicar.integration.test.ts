@@ -67,6 +67,8 @@ jest.mock('@/services/billing/planesLibresListos', () => ({
   get PLANES_LIBRES_LISTOS() {
     return mockPlanesLibres.listos
   },
+  // Codex C r3 #2 y #3 (Astra): la primera v2 estrena el registro de depósitos, que espera la corrección de capturas.
+  CORREGIR_CAPTURAS_SPEI_LISTO: true,
 }))
 
 import prisma from '@/utils/prismaClient'
