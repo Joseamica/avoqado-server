@@ -294,6 +294,16 @@
       "ruta": "Problema: título Lo que va a pasar",
       "archivo": "src/locales/es/cfdi.json",
       "linea": 688
+    },
+    {
+      "ruta": "Problema: aviso La plataforma canceló un pedido ya facturado",
+      "archivo": "avoqado-server/src/services/shared/avisoDeRappiEfectivo.ts",
+      "linea": 36
+    },
+    {
+      "ruta": "Problema: motivo 03",
+      "archivo": "src/locales/es/cfdi.json",
+      "linea": 94
     }
   ],
   "aparato": {

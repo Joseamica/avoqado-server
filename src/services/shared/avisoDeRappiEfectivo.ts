@@ -13,10 +13,13 @@ import socketManager from '../../communication/sockets'
  *  · `RAPPI_CASH_ORDER_OTHER_MEDIUM`: se cobró por otro medio (tarjeta, transferencia): la tarifa de Rappi no está en el cajón.
  *  · `DELIVERY_CANCELLED_AFTER_CASH`: la plataforma canceló un pedido que la caja ya había cobrado (la bitácora la escribe la
  *    cancelación dentro de su candado; aquí sólo se notifica).
+ *  · `DELIVERY_CANCELLED_AFTER_INVOICE`: la plataforma canceló un pedido que ya tiene factura (hz:e1c9f36f:D4). Nadie la cancela sola ante el
+ *    SAT: lo decide quien administra.
  */
 export type AvisoDeRappiEfectivo = 'RAPPI_CASH_ON_CANCELLED_ORDER' | 'RAPPI_CASH_ORDER_OTHER_MEDIUM'
+type MotivoDeAviso = AvisoDeRappiEfectivo | 'DELIVERY_CANCELLED_AFTER_CASH' | 'DELIVERY_CANCELLED_AFTER_INVOICE'
 
-const MENSAJE: Record<AvisoDeRappiEfectivo | 'DELIVERY_CANCELLED_AFTER_CASH', { titulo: string; texto: string }> = {
+const MENSAJE: Record<MotivoDeAviso, { titulo: string; texto: string }> = {
   RAPPI_CASH_ON_CANCELLED_ORDER: {
     titulo: 'Rappi canceló un pedido que se cobró',
     texto: 'Rappi canceló el pedido y se cobró en la caja: ponte de acuerdo con Rappi o devuélvele el dinero al cliente.',
@@ -29,6 +32,11 @@ const MENSAJE: Record<AvisoDeRappiEfectivo | 'DELIVERY_CANCELLED_AFTER_CASH', { 
     titulo: 'La plataforma canceló un pedido ya cobrado',
     texto: 'La plataforma canceló un pedido que ya se cobró en la caja: ponte de acuerdo con ella o devuélvele el dinero al cliente.',
   },
+  DELIVERY_CANCELLED_AFTER_INVOICE: {
+    titulo: 'La plataforma canceló un pedido ya facturado',
+    texto:
+      'La factura sigue vigente. Si la venta no se hizo, cancélala en Facturación con el motivo «03 - No se llevó a cabo la operación».',
+  },
 }
 
 /** Roles que administran el dinero del negocio: a ellos les llega el aviso. */
@@ -40,7 +48,7 @@ const ROLES_QUE_CONCILIAN = ['OWNER', 'ADMIN', 'MANAGER'] as const
  * Fire-and-forget: nunca lanza.
  */
 export async function notificarConciliacionDeReparto(a: {
-  motivo: AvisoDeRappiEfectivo | 'DELIVERY_CANCELLED_AFTER_CASH'
+  motivo: MotivoDeAviso
   venueId: string
   orderId: string
   paymentId?: string | null

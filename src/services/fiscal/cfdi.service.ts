@@ -2440,8 +2440,8 @@ export async function loadOrderForCfdiFromDb(
     // inequívoco: con UN solo RFC. Con dos o más no se adivina (queda como antes).
     // hz:e1c9f36f:D4: basta con que cada cobro tenga forma de pago del SAT. La de un tipo de pago propio (vales, otra terminal) la elige
     // el dueño en «Formas de pago»; sin ella no se adivina, y el motivo dice cuál falta y dónde se pone. Al abono chico de un tipo propio no
-    // se le pide: la factura lleva la forma de mayor importe, como la global. El crédito de un Cambio pasa siempre (ya tiene el emisor de
-    // su dinero raíz).
+    // se le pide: la factura lleva la forma de mayor importe, como la global. El motivo nombra al tipo que suma más: ponerle clave a otro no
+    // la destraba. El crédito de un Cambio pasa siempre (ya tiene el emisor de su dinero raíz).
     const faltaLaMayor = formaGanadoraDeCobros(pays).forma === '99'
     const sinForma = pays.filter(
       pp =>
@@ -2449,8 +2449,12 @@ export async function loadOrderForCfdiFromDb(
         !isExchangeCreditTenderKind(pp.tenderType?.systemKind) &&
         (faltaLaMayor || !pp.tenderType),
     )
-    if (sinForma.length > 0)
-      return sinForma.every(pp => !!pp.tenderType) ? sin('FORMA_DE_PAGO_SIN_SAT', sinForma[0].tenderType!.name) : sin('PAGO_SIN_RFC')
+    if (sinForma.some(pp => !pp.tenderType)) return sin('PAGO_SIN_RFC')
+    if (sinForma.length > 0) {
+      const suma = new Map<string, number>()
+      for (const pp of sinForma) suma.set(pp.tenderType!.name, (suma.get(pp.tenderType!.name) ?? 0) + Number(pp.amount))
+      return sin('FORMA_DE_PAGO_SIN_SAT', [...suma].sort((a, b) => b[1] - a[1])[0][0])
+    }
     const emisores = await db.fiscalEmisor.findMany({
       where: { venueId: order.venueId },
       select: {
@@ -2514,7 +2518,8 @@ export async function loadOrderForCfdiFromDb(
   // cash-settled ticket must not self-invoice via the receipt QR). En una orden MIXTA basta que CUALQUIER
   // pago sea en efectivo para bloquearla — si no, se facturaría el total (incl. la parte de efectivo).
   // Salvo que la emita el personal a propósito (`permitirEfectivo`): ver `LoadOrderForCfdiOpts`.
-  const hasCash = pays.some(pp => pp.method === 'CASH')
+  // hz:e1c9f36f:D4: un tipo de pago propio que entra al cajón («Rappi efectivo») llega con método OTHER y también es efectivo.
+  const hasCash = pays.some(pp => pp.method === 'CASH' || pp.tenderCountsAsCash)
   if (hasCash && !cfg.fiscalEmisor.invoiceCashSales && !opts.permitirEfectivo) return sin('AUTOFACTURA_NO_DISPONIBLE')
 
   // Tenant isolation: a MerchantAccount can be shared across venues in the same org (via VenuePaymentConfig

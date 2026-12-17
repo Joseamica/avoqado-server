@@ -443,7 +443,14 @@ export type Pertenencia = 'CANDIDATA' | 'AJENA' | 'EFECTIVO' | 'COMERCIO_FUERA' 
 /** La configuración fiscal del comercio de un cobro (`MerchantFiscalConfig`). */
 export type ConfigFiscal = { fiscalEmisorId: string; facturacionEnabled: boolean; includeInGlobal: boolean }
 
-type CobroParaPertenencia = { method: string; conComercio: boolean; config: ConfigFiscal | null; saldoDeRegalo?: boolean }
+/** `alCajon` = `Payment.tenderCountsAsCash`: un tipo de pago propio que entra al cajón llega con método OTHER y también es efectivo. */
+type CobroParaPertenencia = {
+  method: string
+  alCajon?: boolean | null
+  conComercio: boolean
+  config: ConfigFiscal | null
+  saldoDeRegalo?: boolean
+}
 /**
  * C1 (Codex C1-8): de quién es una venta y si entra a la global de este emisor. La MISMA regla que `dondePertenece` (SQL).
  * Precondición: `pagos` son SÓLO los cobros elegibles (`COBRO` de `cfdiGlobal.service.ts`: completados, tipo `REGULAR`/`FAST`/nulo; nunca `TEST` ni reembolsos).
@@ -465,7 +472,7 @@ export function pertenenciaAlEmisor(
       : p,
   )
   const conComercio = pagos.filter(p => p.conComercio)
-  const efectivoFuera = !emisor.invoiceCashSales && pagos.some(p => p.method === 'CASH')
+  const efectivoFuera = !emisor.invoiceCashSales && pagos.some(p => p.method === 'CASH' || p.alCajon)
   // Sin cobros con comercio (efectivo, transferencia, vales, tipos propios): con varios RFC, nadie sabe de quién es. Con uno solo es de él
   // (P3), pero 🔴 ajuste del founder (7-oct): la configuración del dueño manda; sólo entra a su global si pidió esas ventas
   // (`includeOffTerminalSalesInGlobal`, apagado de fábrica), y el efectivo además con «Facturar efectivo».

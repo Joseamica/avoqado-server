@@ -2433,7 +2433,7 @@ export function dondePertenece(
   const compatible = deConfig(configQueEntraALaGlobal(emisor.id))
   const ajeno = deConfig({ fiscalEmisorId: { not: emisor.id } })
   const incompatible: Prisma.PaymentWhereInput = { AND: [conComercio, { NOT: compatible }] }
-  const efectivo = porOrigen({ method: 'CASH' })
+  const efectivo = porOrigen({ OR: [{ method: 'CASH' }, { tenderCountsAsCash: true }] })
   const conEfectivo = emisor.invoiceCashSales ? NUNCA : algun(efectivo)
   const sinEfectivo = emisor.invoiceCashSales ? {} : ninguno(efectivo)
   // Ajuste del founder (7-oct): lo cobrado SÓLO fuera de la terminal (ningún cobro con comercio), con un solo RFC, se revisa como efectivo o

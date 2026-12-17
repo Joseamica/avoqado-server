@@ -14,6 +14,7 @@ import { logAction } from '@/services/dashboard/activity-log.service'
 import { reverseSalePosting } from '@/services/inventory/reverseSalePosting.service'
 import { tomarCandadoDeComandas } from '@/services/kds/kitchenTicketAuthoring.service'
 import { findLiveTerminalCharge } from '@/services/shared/orderCancelGuard'
+import { CFDI_VIVO } from '@/services/fiscal/exclusionGlobal'
 import { notificarConciliacionDeReparto } from '@/services/shared/avisoDeRappiEfectivo'
 import { ORDER_LOCK_WAIT_BUDGET, lockExistingOrderForPayment } from '@/services/shared/paymentShiftClaim'
 
@@ -117,7 +118,12 @@ export async function cancelDeliveryOrder(
     await decidirConLaCocina(tx, order, provider, externalId, motivo, staffId ?? null)
     await tx.kdsOrderItem.deleteMany({ where: { kdsOrder: { orderId: order.id } } })
     await tx.kdsOrder.deleteMany({ where: { orderId: order.id } })
-    return { yaCancelada: false as const, cobroVivo, cobradoEnCaja: cobradoEnCaja._count._all > 0 }
+    // hz:e1c9f36f:D4: lo pagado en la app ya se factura, también antes de entregarlo. Si la plataforma cancela, la factura sigue vigente.
+    const factura = await tx.cfdi.findFirst({
+      where: { orderId: order.id, type: 'INGRESO', isGlobal: false, ...CFDI_VIVO },
+      select: { id: true },
+    })
+    return { yaCancelada: false as const, cobroVivo, cobradoEnCaja: cobradoEnCaja._count._all > 0, facturaId: factura?.id ?? null }
   }, ORDER_LOCK_WAIT_BUDGET)
 
   if (bajoCandado.yaCancelada) {
@@ -136,6 +142,10 @@ export async function cancelDeliveryOrder(
       orderNumber: order.orderNumber,
       externalId,
     })
+  }
+
+  if (bajoCandado.facturaId) {
+    void notificarConciliacionDeReparto({ motivo: 'DELIVERY_CANCELLED_AFTER_INVOICE', venueId: order.venueId, orderId: order.id })
   }
 
   if (cobroVivo) {
@@ -170,7 +180,13 @@ export async function cancelDeliveryOrder(
     entity: 'Order',
     entityId: order.id,
     venueId: order.venueId,
-    data: { externalId, provider, motivo: motivo ?? null, total: (order.total as Prisma.Decimal).toString() },
+    data: {
+      externalId,
+      provider,
+      motivo: motivo ?? null,
+      total: (order.total as Prisma.Decimal).toString(),
+      ...(bajoCandado.facturaId ? { facturaVigente: bajoCandado.facturaId } : {}),
+    },
   })
 
   logger.info('🛵 [DeliveryCancel] pedido cancelado por el proveedor', {

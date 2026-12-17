@@ -252,6 +252,40 @@ describe('loadOrderForCfdiFromDb · por qué no se factura (D11)', () => {
       else expect(motivo).toMatchObject({ code: 'FORMA_DE_PAGO_SIN_SAT', texto: expect.stringContaining('«Vale»') })
     })
 
+    // Codex r4 #5: el aviso nombraba el cobro más reciente; configurarlo no destrababa la factura.
+    it('🔴 con dos tipos sin clave, el aviso nombra al que suma más, no al último que se cobró', async () => {
+      const propio = (name: string, importe: number) => ({
+        ...transferencia,
+        method: 'OTHER',
+        amount: D(importe),
+        tenderSatFormaPago: null,
+        tenderType: { name, systemKind: null, satFormaPago: null },
+      })
+      // Del más reciente al más viejo, como los entrega la consulta. «Uber» suma 60 en dos cobros.
+      orderMock.mockResolvedValue(
+        anOrder({ payments: [propio('Vale', 31), { ...transferencia, amount: D(25) }, propio('Uber', 30), propio('Uber', 30)] }),
+      )
+      emisorMock.mockResolvedValue([unEmisor()])
+      expect((await cargar()).motivo?.texto).toContain('«Uber»')
+    })
+
+    // Codex r4 #3: el interruptor «Facturar ventas en efectivo» sólo miraba el método CASH; un tipo propio que entra al cajón llega como OTHER.
+    it.each([
+      ['apagado', false, false, 'AUTOFACTURA_NO_DISPONIBLE'],
+      ['apagado, la emite el personal', false, true, undefined],
+      ['prendido', true, false, undefined],
+    ])(
+      '🔴 «Rappi efectivo» (01, entró al cajón) sigue «Facturar ventas en efectivo»: %s',
+      async (_n, invoiceCashSales, permitirEfectivo, code) => {
+        const tenderType = { name: 'Rappi efectivo', systemKind: null, satFormaPago: '01', countsAsPhysicalCash: true }
+        orderMock.mockResolvedValue(
+          anOrder({ payments: [{ ...transferencia, method: 'OTHER', tenderSatFormaPago: '01', tenderCountsAsCash: true, tenderType }] }),
+        )
+        emisorMock.mockResolvedValue([unEmisor({ invoiceCashSales })])
+        expect((await cargar({ permitirEfectivo })).motivo?.code).toBe(code)
+      },
+    )
+
     it.each([
       ['Uber', true],
       ['UBER', true],
