@@ -181,12 +181,22 @@ describe('ingestDeliveryOrder', () => {
     const normalized = makeNormalized({
       payment: makePayment({ merchantFees: '5.00', externallyPaidSale: '95.00' }),
     })
-    await ingestDeliveryOrder(normalized, link)
+    await ingestDeliveryOrder(normalized, { ...link, provider: 'UBER_EATS' })
     const callArg = (prisma.order.upsert as jest.Mock).mock.calls[0][0]
     expect(callArg.create.deliveryFeeAmount.toString()).toBe('5')
     expect(callArg.create.total.toString()).toBe('95') // venta + cargos, como antes
     // Una reingesta no toca el dinero que fijó el `create:` (lo cambia sólo el reprecio de la conciliación).
     expect(callArg.update).not.toHaveProperty('deliveryFeeAmount')
+  })
+
+  it('🔴 Codex r1 #1 · Deliverect: sus cargos no están comprobados como del negocio, la columna queda en 0 (su factura sigue detenida)', async () => {
+    const normalized = makeNormalized({
+      payment: makePayment({ merchantFees: '25.00', externallyPaidSale: '115.00' }),
+    })
+    await ingestDeliveryOrder(normalized, link) // `link` es de Deliverect
+    const callArg = (prisma.order.upsert as jest.Mock).mock.calls[0][0]
+    expect(callArg.create.deliveryFeeAmount.toString()).toBe('0')
+    expect(callArg.create.total.toString()).toBe('115') // el total y el cobro no cambian
   })
 
   it('control — sin cargos, `deliveryFeeAmount` queda en 0', async () => {

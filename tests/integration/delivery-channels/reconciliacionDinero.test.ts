@@ -217,7 +217,7 @@ describe('reconcileDeliveryOrderFromProvider (Tarea 13)', () => {
     expect(await prisma.activityLog.count({ where: { venueId, entityId: order.id, action: 'DELIVERY_ORDER_REPRICED' } })).toBe(1)
   })
 
-  it('hz:9509ef76:D1 · los cargos del comercio siguen a la foto: la columna que lee la factura queda con los de la foto nueva', async () => {
+  it('hz:9509ef76:D1 (Codex r1 #2) · el reprecio NO mueve los cargos del cobro: la factura de ingreso timbra los del cobro original', async () => {
     const { order, foto } = await sembrar(
       [
         { linea: 'a', nombre: 'Cochinita', precio: '150.00' },
@@ -232,7 +232,9 @@ describe('reconcileDeliveryOrderFromProvider (Tarea 13)', () => {
 
     expect(r.outcome).toBe('REFUNDED')
     const o = await prisma.order.findUniqueOrThrow({ where: { id: order.id } })
-    expect(o.deliveryFeeAmount.toString()).toBe('3')
+    // Los productos originales siguen en la cuenta (el retiro sólo los marca) y la factura de ingreso los timbra con ESTOS cargos:
+    // $150 + $50 + $5 = los $205 que se cobraron. Lo devuelto ($52) lleva su nota de crédito.
+    expect(o.deliveryFeeAmount.toString()).toBe('5')
     expect(o.total.toString()).toBe('153')
     expect(o.paidAmount.toString()).toBe('153')
   })

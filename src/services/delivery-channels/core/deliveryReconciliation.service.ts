@@ -587,11 +587,13 @@ async function reprecio(
 ) {
   const d = (v: string | undefined) => new Prisma.Decimal(v ?? '0')
   const pay = p.foto.payment
+  // hz:9509ef76:D1 (Codex r1 #2): `deliveryFeeAmount` NO se toca. Son los cargos del cobro original, que la factura de ingreso
+  // timbra junto a los productos originales (el retiro sólo los marca); lo devuelto lleva su propia nota de crédito. Si siguiera a la
+  // foto, un retiro que baja el cargo y quita un descuento por el mismo importe cuadraría con un desglose que nadie cobró.
   const data = {
     subtotal: d(pay.saleAmount),
     discountAmount: d(pay.discountAmount),
     tipAmount: d(pay.tipAmount),
-    deliveryFeeAmount: d(pay.merchantFees), // hz:9509ef76:D1: la columna que lee la factura sigue a la foto
     total: d(pay.saleAmount).plus(d(pay.merchantFees)).minus(d(pay.discountAmount)),
     paidAmount: pesos(p.pagadoCents),
     remainingBalance: d(pay.cashDueSale).plus(d(pay.cashDueTip)),

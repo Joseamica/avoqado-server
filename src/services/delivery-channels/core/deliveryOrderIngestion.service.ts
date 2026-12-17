@@ -3,6 +3,7 @@ import { withDeadlockRetry } from '../../../utils/serializableRetry'
 import logger from '../../../config/logger'
 import {
   DeliveryChannelLink,
+  DeliveryProvider,
   Order,
   OrderAcceptanceMode,
   OrderStatus,
@@ -141,6 +142,14 @@ const SKU_RENGLON_ENVIO = 'delivery-envio'
 const ID_PROPIO_ENVIO = 'AVOQADO:ENVIO_DE_REPARTO'
 /** Clave SAT «Servicios de envío» y unidad «Unidad de servicio»: el envío se factura como servicio. */
 const SAT_ENVIO = { satProductKey: '78102203', satUnitKey: 'E48' }
+
+/**
+ * hz:9509ef76:D1 (Codex r1 #1): los canales cuyos cargos del comercio (bolsa, envío propio, pedido pequeño) están documentados como
+ * ingreso del negocio. Sólo ellos llenan `deliveryFeeAmount`, que la factura timbra como «Cargos del pedido a domicilio». Deliverect
+ * suma `serviceCharge + deliveryCost` sin confirmar que se los liquide al comercio (su traductor dice «REVALIDAR EN STAGING»): con 0
+ * su factura sigue detenida por no cuadrar, como antes, en vez de facturar un envío que pudo quedarse la plataforma. Rappi manda 0.
+ */
+const CARGOS_QUE_FACTURA_EL_NEGOCIO: ReadonlySet<DeliveryProvider> = new Set<DeliveryProvider>([DeliveryProvider.UBER_EATS])
 
 /**
  * El producto «Envío» del venue: se busca por su marca propia; si no existe se crea inactivo, SIN inventario y con la clave SAT de
@@ -341,8 +350,9 @@ export async function ingestDeliveryOrder(
             contratoDePrecio: 'IVA_INCLUIDO',
             discountAmount: descuento,
             tipAmount: tip,
-            // hz:9509ef76:D1: los cargos del comercio (bolsa, envío propio) viven en su columna; la factura los lee de aquí.
-            deliveryFeeAmount: merchantFees,
+            // hz:9509ef76:D1: los cargos del comercio (bolsa, envío propio) del COBRO viven en su columna; la factura los lee de
+            // aquí. Sólo de los canales donde son del negocio; la reingesta y el reprecio no la mueven.
+            deliveryFeeAmount: CARGOS_QUE_FACTURA_EL_NEGOCIO.has(link.provider) ? merchantFees : new Prisma.Decimal(0),
             total,
             // Partial payment tracking: cuánto liquidó la plataforma vs. cuánto queda por
             // cobrar en persona (efectivo contra entrega).

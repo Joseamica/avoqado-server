@@ -2147,7 +2147,11 @@ export function reconstruirConceptos(order: OrdenParaConceptos, _orderId: string
   // D9 también después de los descuentos de la cuenta (Codex r1 #3): un concepto que un premio o un descuento dejó sin cobrar
   // nada no se manda al PAC (descuento = importe ⇒ base 0). Si no queda ninguno, no hay importe que facturar.
   const cobrables = items.filter(c => importeConceptoCents(c) - centavos(c.discountAmount) > 0)
-  if (cobrables.length === 0) return { items: [], motivos: [MOTIVO_TODO_CORTESIA] }
+  // hz:9509ef76:D1: los cargos de la app siguen el IVA de la comida cobrada; si una promoción la dejó toda en $0 (Codex r1 #4), el de
+  // la comida que se vendió. Un renglón registrado en $0 (omitido arriba) no aporta base: no decide la tasa.
+  const cargos = conceptoDeCargosDeLaApp(order)
+  const comidaDeLosCargos = cobrables.length > 0 ? cobrables : items
+  if (cobrables.length === 0 && !(cargos && comidaDeLosCargos.length > 0)) return { items: [], motivos: [MOTIVO_TODO_CORTESIA] }
   // B3a (Codex r3 R3-1 y r4 R4-1): también es nuevo todo lo que se quita —un renglón omitido arriba o un concepto que quita este
   // filtro— y quitar un concepto mueve el subtotal y el descuento que el PAC redondea: se calcula como el PAC. Ojo: el filtro
   // quita conceptos aunque no haya descuento de cuenta, porque `repartir` le da el centavo sobrante al primer concepto con saldo
@@ -2160,9 +2164,8 @@ export function reconstruirConceptos(order: OrdenParaConceptos, _orderId: string
     vivos.some(v => !!v.conceptos[0]?.orderPromotionId) ||
     // Tarea 6 (Codex r3 R3-1): un precio por kilo derivado de lo cobrado, aunque quede con 2 decimales ($2.16); y el de los extras.
     vivos.some(v => v.precioDerivado)
-  // hz:9509ef76:D1: los cargos de la app siguen el IVA de la comida; con productos a otra tasa no se sabe cuál, y se detiene.
-  const cargos = conceptoDeCargosDeLaApp(order)
-  if (cargos && cobrables.some(c => tasaDelConcepto(c) !== 0.16))
+  // Con comida a otra tasa no se sabe cuál llevan los cargos, y se detiene.
+  if (cargos && comidaDeLosCargos.some(c => tasaDelConcepto(c) !== 0.16))
     return { items: cobrables, motivos: [MOTIVO_CARGOS_DE_LA_APP_CON_IVA_DISTINTO] }
   const conceptos = cargos ? [...cobrables, cargos] : cobrables
   return { items: conceptos, motivos: validarConceptos(conceptos), requiereReglaDelPac }

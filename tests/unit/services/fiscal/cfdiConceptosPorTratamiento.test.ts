@@ -1042,6 +1042,41 @@ describe('hz:9509ef76:D1 · cargos del comercio de una app de reparto', () => {
     expect(r.motivos).toEqual([MOTIVO_CARGOS_DE_LA_APP_CON_IVA_DISTINTO])
   })
 
+  it('🔴 Codex r1 #4 · una promoción cubre toda la comida y se cobraron sólo los $5 de cargos: se factura el cargo', async () => {
+    const r = await resultadoDe(
+      orden(5, { ...DELIVERY, subtotal: D(194), discountAmount: D(194), deliveryFeeAmount: D(5), items: [hamburguesa()] }),
+    )
+    expect(r.motivos).toEqual([])
+    expect(r.status).toBe('STAMPED')
+    // La comida que la promoción dejó en $0 no va al PAC (D9); el cargo sí, con el IVA de esa comida.
+    expect(conceptos(r)).toEqual([['Cargos del pedido a domicilio', 1, 500, 0]])
+    expect(r.payload.items[0]).toMatchObject({ satProductKey: '90101800', taxes: TASA_16 })
+    expect(r.guardado.totalCents).toBe(500)
+  })
+
+  it('🔴 Codex r1 #4 · con toda la comida en $0 y a otra tasa: sigue detenida, no se adivina el IVA del cargo', async () => {
+    const pan = conTratamiento('IVA_0', 'Pan', 50)
+    const r = await resultadoDe(orden(5, { ...DELIVERY, subtotal: D(50), discountAmount: D(50), deliveryFeeAmount: D(5), items: [pan] }))
+    expect(r.status).toBe('VALIDATION_FAILED')
+    expect(r.motivos).toEqual([MOTIVO_CARGOS_DE_LA_APP_CON_IVA_DISTINTO])
+  })
+
+  it('Codex r1 #3 · un producto a otra tasa registrado en $0 no aporta base: no decide el IVA del cargo', async () => {
+    const regalo = conTratamiento('IVA_0', 'Pan de regalo', 0)
+    const r = await resultadoDe(orden(199, { ...DELIVERY, subtotal: D(194), deliveryFeeAmount: D(5), items: [hamburguesa(), regalo] }))
+    expect(r.motivos).toEqual([])
+    expect(r.status).toBe('STAMPED')
+    expect(conceptos(r)).toEqual([
+      ['Hamburguesa', 1, 19400, 0],
+      ['Cargos del pedido a domicilio', 1, 500, 0],
+    ])
+  })
+
+  it('control — sin cargos y toda la comida en $0: «no tiene importe que facturar», como siempre', async () => {
+    const r = await resultadoDe(orden(0, { ...DELIVERY, subtotal: D(194), discountAmount: D(194), items: [hamburguesa()] }))
+    expect(r.status).not.toBe('STAMPED')
+  })
+
   it('control — sin cargos: sólo la comida, como siempre', async () => {
     const r = await resultadoDe(orden(194, { ...DELIVERY, deliveryFeeAmount: D(0), items: [hamburguesa()] }))
     expect(r.motivos).toEqual([])
