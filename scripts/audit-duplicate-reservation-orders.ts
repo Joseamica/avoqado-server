@@ -8,16 +8,36 @@
  * resuelven A MANO (cancelar la orden sobrante). 🔴 Dos órdenes PAGADAS en la misma reserva ⇒
  * PARAR y preguntar: no se cancela dinero cobrado desde un script.
  *
+ * También lista las cuentas que se quedaron en el folio VIEJO de una clase que se cambió (hz:ca62cbc2:D1): las ventas nuevas ya siguen
+ * el cambio, pero una de antes del arreglo dejaría abrir otra cuenta al llegar la clienta. También las canceladas: el cambio de clase se
+ * lleva todas, y el dinero tardío las revive (Codex r2 #1). Medido el 17-dic-2026 en producción: 0. Correrlo otra vez DESPUÉS de
+ * publicar, ya sin el servidor anterior, cubre lo que se haya vendido mientras tanto.
+ *
  *   npx tsx scripts/audit-duplicate-reservation-orders.ts
  *   (contra prod: exportar DATABASE_URL de sólo lectura; el script NO escribe nada.
  *    ts-node revienta por memoria: typechea todo el proyecto; tsx es transpile-only.)
- *   Salida: exit 0 sin duplicados · exit 2 con duplicados listados · exit 1 error.
+ *   Salida: exit 0 sin duplicados ni folios viejos · exit 2 con los casos listados · exit 1 error.
  */
 import prisma from '../src/utils/prismaClient'
 
 type Row = { reservationId: string; venueIds: string[]; aliveOrders: number; paidOrders: number; orderIds: string[] }
 
+async function cuentasEnElFolioViejo() {
+  const filas = await prisma.$queryRaw<Array<{ id: string; venueId: string; vieja: string; siguiente: string; paymentStatus: string }>>`
+    SELECT o."id", o."venueId", r."id" AS "vieja", r."changedToReservationId" AS "siguiente", o."paymentStatus"::text AS "paymentStatus"
+    FROM "Order" o JOIN "Reservation" r ON r."id" = o."reservationId"
+    WHERE r."changedToReservationId" IS NOT NULL
+    ORDER BY o."createdAt"
+  `
+  if (filas.length === 0) return console.log('✅ Ninguna cuenta se quedó en el folio viejo de una clase cambiada.')
+  console.log(`⚠️  ${filas.length} cuenta(s) en el folio viejo de una clase cambiada — ligarlas A MANO a la reserva de hoy:`)
+  for (const f of filas) console.log(`  cuenta ${f.id} (${f.paymentStatus}) · negocio ${f.venueId} · reserva ${f.vieja} → ${f.siguiente}`)
+  process.exitCode = 2
+}
+
 async function main() {
+  await cuentasEnElFolioViejo()
+
   // Agrupa EXACTAMENTE como el índice parcial (sólo por reservationId, sin venue): dos
   // órdenes vivas de la misma reserva repartidas entre venues también harían fallar el índice.
   const rows = await prisma.$queryRaw<Row[]>`

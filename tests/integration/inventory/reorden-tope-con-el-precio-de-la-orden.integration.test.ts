@@ -205,9 +205,9 @@ describe('D42 · el reorden usa el mismo precio para el tope y para la orden', (
   }
 
   /** Guarda el ajuste en la sucursal (la corrida lo relee bajo el candado) y corre el reorden. */
-  async function correr(venueId: string, config: AutoReorderConfig, deps: Partial<AutoReorderDeps>) {
+  async function correr(venueId: string, config: AutoReorderConfig, deps: Partial<AutoReorderDeps>, source?: 'manual') {
     await prisma.venue.update({ where: { id: venueId }, data: { autoReorderConfig: config as any } })
-    return runAutoReorderForVenue(venueId, config, deps)
+    return runAutoReorderForVenue(venueId, config, deps, source)
   }
 
   const sendThroughResend = emailService.sendEmailWithResult.bind(emailService)
@@ -2822,7 +2822,9 @@ describe('D42 · el reorden usa el mismo precio para el tope y para la orden', (
       return po
     })
     await conFolio
-    const corrida = correr(n.venueId, { enabled: true, dailyCapMxn: null, minUrgency: 'LOW' }, reordenPremium)
+    // Como «Ejecutar ahora»: espera hasta 3 s a que se suelte el folio. Sin eso sólo esperaba ~550 ms, y en un CI lento la orden manual
+    // soltada a los 400 ms no alcanzaba a confirmar: AUTO_REORDER_BUSY.
+    const corrida = correr(n.venueId, { enabled: true, dailyCapMxn: null, minUrgency: 'LOW' }, reordenPremium, 'manual')
     await new Promise(r => setTimeout(r, 400))
     soltarManual()
     await manual
