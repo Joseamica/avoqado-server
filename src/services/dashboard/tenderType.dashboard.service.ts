@@ -24,7 +24,7 @@ import { WHERE_PAYMENT_IS_NOT_EXCHANGE_CREDIT } from '../exchanges/exchangeMarks
  *   offline replays must always resolve their reference).
  */
 
-import { OrderSource, PaymentFundsFlow, PaymentMethod, Prisma, TenderSection } from '@prisma/client'
+import { DeliveryProvider, OrderSource, PaymentFundsFlow, PaymentMethod, Prisma, TenderSection } from '@prisma/client'
 import prisma from '../../utils/prismaClient'
 import { BadRequestError, ConflictError, NotFoundError } from '../../errors/AppError'
 import { logAction } from './activity-log.service'
@@ -34,6 +34,7 @@ import { parseDbDateRange } from '../../utils/datetime'
 import { HORA_DE_CORTE } from '../../utils/diaDeNegocio'
 import { GiftCardError } from '../giftCards/giftCardErrors'
 import { isExchangeCreditTenderKind } from '../exchanges/exchangePredicates'
+import { deliveryTenderLabel } from '../delivery-channels/core/deliveryTenderLabels'
 import {
   RESERVATION_PREPAYMENT_TENDER_NOT_ALLOWED,
   isReservationPrepaymentTenderKind,
@@ -348,6 +349,19 @@ export async function updateTenderType(
     throw new BadRequestError(
       'Las formas de pago del sistema (Efectivo, Tarjetas, Transferencia) no se pueden renombrar ni cambiar su semántica de dinero. Crea una forma de pago personalizada si necesitas otro comportamiento.',
     )
+  }
+  // hz:9509ef76:D3: la ingesta de un canal de delivery y el efectivo de Rappi en el POS encuentran su forma de pago
+  // por el NOMBRE. Renombrarla haría que el siguiente pedido cree otra «Rappi» sin comisión ni clave del SAT. Cuenta
+  // también una conexión pendiente o desconectada: al confirmarse o al reconectar se vuelve a buscar por el nombre, y una
+  // desconectada sigue recibiendo los pedidos ya aceptados.
+  if (input.name !== undefined && normalizeTenderName(input.name) !== existing.normalizedName) {
+    const canal = Object.values(DeliveryProvider).find(p => normalizeTenderName(deliveryTenderLabel(p)) === existing.normalizedName)
+    if (canal && (await prisma.deliveryChannelLink.findFirst({ where: { venueId, provider: canal }, select: { id: true } }))) {
+      throw new BadRequestError(
+        `«${existing.name}» es la forma de pago de tu conexión con ${deliveryTenderLabel(canal)}: con ella se registran sus pedidos, aunque la conexión esté pendiente o desconectada. Su nombre no se puede cambiar; su comisión y su clave del SAT sí.`,
+        'DELIVERY_TENDER_RENAME_NOT_ALLOWED',
+      )
+    }
   }
 
   if (input.name !== undefined) {
