@@ -1628,7 +1628,7 @@
       "gateKind": "FEATURE"
     },
     "tpv/mesas/mover-mesa": {
-      "sha256": "aff55ba686c836683729b7cd5486c485257e09fbc83da8236cd80852a34667ab",
+      "sha256": "31008beadc267fda5ae035a859790542d044040027d1cfe6dcac0514db8ce31e",
       "requiredPermissions": [
         "tables:update"
       ],
