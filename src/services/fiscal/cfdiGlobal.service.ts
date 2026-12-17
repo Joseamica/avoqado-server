@@ -2552,6 +2552,7 @@ export const ORDER_SELECT = {
       id: true,
       createdAt: true,
       method: true,
+      processor: true,
       tenderSatFormaPago: true,
       tenderTypeId: true,
       amount: true,
@@ -2986,6 +2987,7 @@ export interface GlobalCandidateOrder extends Pick<OrdenParaConceptos, 'reservat
     id?: string
     createdAt?: Date | string | null
     method: any
+    processor?: string | null
     tenderSatFormaPago: string | null
     tenderTypeId?: string | null
     amount?: any

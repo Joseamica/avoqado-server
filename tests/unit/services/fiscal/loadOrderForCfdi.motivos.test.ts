@@ -206,6 +206,31 @@ describe('loadOrderForCfdiFromDb · por qué no se factura (D11)', () => {
       expect(select).toMatchObject({ tenderCountsAsCash: true, tenderType: { select: SELECT_CLAVE_SAT } })
     })
 
+    // Codex r6 #3: «Rappi» puesto para billetes (cajón, 01) también lo usa la integración: lo que el cliente pagó en la app salía como efectivo.
+    it.each([
+      ['entra al cajón, con 01', { satFormaPago: '01', countsAsPhysicalCash: true }, 'rappi', '31'],
+      ['trae 01 sin cajón', { satFormaPago: '01' }, 'uber_eats', '31'],
+      ['entra al cajón, sin clave', { countsAsPhysicalCash: true }, 'didi_food', '31'],
+      ['se llama distinto y no tiene clave', { name: 'Rappi pedidos', normalizedName: 'rappi pedidos' }, 'rappi', '31'],
+      ['trae otra clave del dueño', { satFormaPago: '04' }, 'rappi', '04'],
+      ['entra al cajón, con 01, y lo cobró la caja', { satFormaPago: '01', countsAsPhysicalCash: true }, null, '01'],
+    ])('🔴 lo que cobró la app lo dice el cobro y nunca es efectivo: «Rappi» %s', async (_n, cambio, processor, esperada) => {
+      const tenderType = {
+        name: 'Rappi',
+        normalizedName: 'rappi',
+        systemKind: null,
+        satFormaPago: null,
+        countsAsPhysicalCash: false,
+        ...cambio,
+      }
+      orderMock.mockResolvedValue(
+        anOrder({ payments: [{ ...transferencia, method: 'OTHER', processor, tenderSatFormaPago: null, tenderType }] }),
+      )
+      emisorMock.mockResolvedValue([unEmisor()])
+      expect((await cargar()).bundle).toMatchObject({ paymentMethod: 'OTHER', tenderSatFormaPago: esperada })
+      expect(orderMock.mock.calls[0][0].select.payments.select).toMatchObject({ processor: true })
+    })
+
     it.each([
       ['entra al cajón hoy', { countsAsPhysicalCash: true }, false],
       ['entró al cajón cuando se cobró', {}, true],

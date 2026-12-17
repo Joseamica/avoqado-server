@@ -37,13 +37,13 @@ const MENSAJE: Record<MotivoDeAviso, { titulo: string; texto: string }> = {
     texto: 'La plataforma canceló un pedido que ya se cobró en la caja: ponte de acuerdo con ella o devuélvele el dinero al cliente.',
   },
   DELIVERY_CANCELLED_AFTER_INVOICE: {
-    titulo: 'La plataforma canceló un pedido ya facturado',
+    titulo: 'La plataforma canceló un pedido con factura',
     texto:
-      'La factura sigue vigente. Si la venta no se hizo, cancélala en Facturación con el motivo «03 - No se llevó a cabo la operación».',
+      'Avoqado no la cancela sola: si su factura ya está timbrada y la venta no se hizo, cancélala en Facturación con el motivo «03 - No se llevó a cabo la operación».',
   },
   DELIVERY_CANCELLED_AFTER_GLOBAL: {
-    titulo: 'La plataforma canceló un pedido ya facturado',
-    texto: 'La venta ya está dentro de esa factura global. Si no se hizo, pídele a tu contador que revise cómo quitarla.',
+    titulo: 'La plataforma canceló un pedido con factura',
+    texto: 'La venta entró a la factura global: si ya está timbrada y la venta no se hizo, pídele a tu contador que revise cómo quitarla.',
   },
 }
 

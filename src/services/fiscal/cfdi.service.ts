@@ -2321,6 +2321,7 @@ export async function loadOrderForCfdiFromDb(
           exchangeCreditAsCredit: {
             select: { venueId: true, originPayment: { select: { venueId: true, merchantAccountId: true, ecommerceMerchantId: true } } },
           },
+          processor: true,
           tenderSatFormaPago: true,
           amount: true,
           type: true,

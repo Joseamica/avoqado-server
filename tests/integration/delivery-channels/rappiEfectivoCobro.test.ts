@@ -318,6 +318,8 @@ describe('Rappi 2b: cobrar un pedido con repartidor propio en efectivo', () => {
   // hz:e1c9f36f:D4, Codex r4 #2: lo pagado en la app se puede facturar antes de entregarlo. Si se cancela, alguien tiene que cancelar la factura.
   it.each([
     ['vigente', { status: 'STAMPED' }, 1],
+    // Codex r6 #2: se está timbrando. El aviso no puede decir que ya está vigente: puede que nunca se timbre.
+    ['a medio timbrar', { status: 'STAMPING' }, 1],
     ['ya cancelada ante el SAT', { status: 'CANCELLED', cancelStatus: 'ACCEPTED' }, 0],
   ] as const)(
     '🔴 la app cancela un pedido con su factura %s ⇒ el aviso sale una vez, aunque se repita, sólo si sigue vigente',
@@ -365,7 +367,9 @@ describe('Rappi 2b: cobrar un pedido con repartidor propio en efectivo', () => {
       expect(recibidos).toHaveLength(avisos)
       if (avisos) {
         expect(recibidos[0].message).toContain(`Pedido ${folio}, factura A-7.`)
+        expect(recibidos[0].message).toContain('si su factura ya está timbrada y la venta no se hizo')
         expect(recibidos[0].message).toContain('03 - No se llevó a cabo la operación')
+        expect(`${recibidos[0].title} ${recibidos[0].message}`).not.toMatch(/ya facturado|sigue vigente/)
       }
       expect((await prisma.order.findUniqueOrThrow({ where: { id: orderId } })).status).toBe('CANCELLED')
     },

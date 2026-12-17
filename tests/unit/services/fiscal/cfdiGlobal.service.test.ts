@@ -787,7 +787,22 @@ describe('C1 · ticketParaGlobal — entra con su foto o sale con su motivo', ()
     expect(entra('03', '31')).toMatchObject({ ok: true, orden: { formaPago: '03' } })
     // Rappi cobrado en efectivo: el cobro va ligado al tipo «Rappi», pero es efectivo (01).
     expect(entra(null, '31', 'CASH')).toMatchObject({ ok: true, orden: { formaPago: '01' } })
-    expect(ORDER_SELECT.payments.select).toMatchObject({ tenderCountsAsCash: true, tenderType: { select: SELECT_CLAVE_SAT } })
+    expect(ORDER_SELECT.payments.select).toMatchObject({
+      processor: true,
+      tenderCountsAsCash: true,
+      tenderType: { select: SELECT_CLAVE_SAT },
+    })
+    // Codex r6 #3: lo pagado en la app nunca es efectivo, aunque «Rappi» esté puesto para el cajón.
+    const deLaApp = {
+      ...cobro('OTHER', 100, 'tt-rappi'),
+      processor: 'rappi',
+      tenderSatFormaPago: null,
+      tenderType: { systemKind: null, satFormaPago: '01', normalizedName: 'rappi', countsAsPhysicalCash: true },
+    }
+    expect(ticketParaGlobal(ticket([item('b', 'IVA_16', 100)], 100, { payments: [deLaApp] }) as any)).toMatchObject({
+      ok: true,
+      orden: { formaPago: '31' },
+    })
   })
   it('🔴 I2: si la parte sin forma mezcla un tipo propio con un monedero, el texto es el de soporte (el monedero no se arregla en Tipos de pago)', () => {
     const t = ticketParaGlobal(

@@ -54,6 +54,7 @@ export async function cancelDeliveryOrder(
     // La devolución del stock SÍ se repite (es idempotente): si el proceso murió entre marcar la orden cancelada y devolver,
     // este reintento es la única oportunidad de cancelar el vale de la venta antes de que el barrido lo aplique (hz:a66e7173:D1).
     await devolverElStock(order, motivo, externalId)
+    await avisarSiTieneFactura(order)
     return { outcome: 'ALREADY_CANCELLED', orderId: order.id }
   }
 
@@ -118,17 +119,12 @@ export async function cancelDeliveryOrder(
     await decidirConLaCocina(tx, order, provider, externalId, motivo, staffId ?? null)
     await tx.kdsOrderItem.deleteMany({ where: { kdsOrder: { orderId: order.id } } })
     await tx.kdsOrder.deleteMany({ where: { orderId: order.id } })
-    // hz:e1c9f36f:D4: lo pagado en la app ya se factura, también antes de entregarlo. Si la plataforma cancela, la factura sigue vigente.
-    const individual = await tx.cfdi.findFirst({
-      where: { orderId: order.id, type: 'INGRESO', isGlobal: false, ...CFDI_VIVO },
-      select: { id: true, serie: true, folio: true },
-    })
-    const factura = individual ?? (await globalVivaDeLaOrden(tx, order.id))
-    return { yaCancelada: false as const, cobroVivo, cobradoEnCaja: cobradoEnCaja._count._all > 0, factura, esGlobal: !individual }
+    return { yaCancelada: false as const, cobroVivo, cobradoEnCaja: cobradoEnCaja._count._all > 0 }
   }, ORDER_LOCK_WAIT_BUDGET)
 
   if (bajoCandado.yaCancelada) {
     await devolverElStock(order, motivo, externalId)
+    await avisarSiTieneFactura(order)
     return { outcome: 'ALREADY_CANCELLED', orderId: order.id }
   }
   const { cobroVivo } = bajoCandado
@@ -142,17 +138,6 @@ export async function cancelDeliveryOrder(
       orderId: order.id,
       orderNumber: order.orderNumber,
       externalId,
-    })
-  }
-
-  const { factura } = bajoCandado
-  if (factura) {
-    const folio = [factura.serie, factura.folio].filter(Boolean).join('-')
-    void notificarConciliacionDeReparto({
-      motivo: bajoCandado.esGlobal ? 'DELIVERY_CANCELLED_AFTER_GLOBAL' : 'DELIVERY_CANCELLED_AFTER_INVOICE',
-      venueId: order.venueId,
-      orderId: order.id,
-      detalle: `Pedido ${order.orderNumber}${folio ? `, factura ${folio}` : ''}.`,
     })
   }
 
@@ -182,6 +167,7 @@ export async function cancelDeliveryOrder(
   // interactivas). Si la reversa falla, la cancelación YA quedó firme: se grita, y como la
   // reversa es idempotente el siguiente aviso de la plataforma la vuelve a intentar.
   await devolverElStock(order, motivo, externalId)
+  await avisarSiTieneFactura(order)
 
   void logAction({
     action: 'DELIVERY_ORDER_CANCELLED',
@@ -193,7 +179,6 @@ export async function cancelDeliveryOrder(
       provider,
       motivo: motivo ?? null,
       total: (order.total as Prisma.Decimal).toString(),
-      ...(factura ? { facturaVigente: factura.id } : {}),
     },
   })
 
@@ -204,6 +189,36 @@ export async function cancelDeliveryOrder(
     motivo,
   })
   return { outcome: 'CANCELLED', orderId: order.id }
+}
+
+/**
+ * hz:e1c9f36f:D4: lo pagado en la app se factura, también antes de entregarlo; si la plataforma cancela, alguien tiene que revisar esa factura.
+ * Fuera de la transacción (una falla aquí no puede dejar el pedido vivo en la cocina) y con `await`: si el proceso muere antes de avisar, el
+ * evento queda sin procesar y su reintento vuelve a pasar por aquí. Una por persona y pedido (`notificarConciliacionDeReparto`). Nunca lanza.
+ */
+async function avisarSiTieneFactura(order: { id: string; venueId: string; orderNumber: string }): Promise<void> {
+  try {
+    const individual = await prisma.cfdi.findFirst({
+      where: { orderId: order.id, type: 'INGRESO', isGlobal: false, ...CFDI_VIVO },
+      select: { serie: true, folio: true },
+    })
+    const factura = individual ?? (await globalVivaDeLaOrden(prisma, order.id))
+    if (!factura) return
+    const folio = [factura.serie, factura.folio].filter(Boolean).join('-')
+    await notificarConciliacionDeReparto({
+      motivo: individual ? 'DELIVERY_CANCELLED_AFTER_INVOICE' : 'DELIVERY_CANCELLED_AFTER_GLOBAL',
+      venueId: order.venueId,
+      orderId: order.id,
+      detalle: `Pedido ${order.orderNumber}${folio ? `, factura ${folio}` : ''}.`,
+    })
+  } catch (error) {
+    logger.error('🚨 [DeliveryCancel] pedido cancelado: no se pudo revisar si ya tenía factura — revísala en Facturación', {
+      venueId: order.venueId,
+      orderId: order.id,
+      orderNumber: order.orderNumber,
+      error: error instanceof Error ? error.message : String(error),
+    })
+  }
 }
 
 /**

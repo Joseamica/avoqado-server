@@ -13,7 +13,7 @@ import { isFormaPagoAmbiguous, mapFormaPago } from './satCatalog'
 export const SELECT_CLAVE_SAT = { satFormaPago: true, normalizedName: true, countsAsPhysicalCash: true } as const
 type TipoConClave = { satFormaPago?: string | null; normalizedName?: string; countsAsPhysicalCash?: boolean }
 
-/** Apps conectadas que le cobran al cliente por el negocio, como se llaman sus tipos de pago. */
+/** Apps conectadas que le cobran al cliente por el negocio, como se llaman sus tipos de pago. Con «_» es el `processor` que la ingesta le pone a su cobro. */
 const APPS_QUE_COBRAN = new Set(['rappi', 'uber eats', 'didi food'])
 
 /**
@@ -30,6 +30,8 @@ export const claveSatDelTipo = (t: TipoConClave): string | null =>
 
 export interface CobroConForma {
   method: PaymentMethod
+  /** Quién lo procesó: `rappi`, `uber_eats`, `didi_food` sólo los escribe la ingesta de pedidos. */
+  processor?: string | null
   tenderSatFormaPago?: string | null
   /** Si el dinero entró al cajón cuando se cobró. */
   tenderCountsAsCash?: boolean | null
@@ -42,10 +44,15 @@ export interface CobroConForma {
  * hz:e1c9f36f:D4: la forma del SAT que el negocio declaró para un cobro. Manda la congelada en el cobro; sólo si nació sin ninguna («por
  * definir») cuenta la que su tipo de pago tiene hoy, para que elegirla arregle también lo ya vendido. Un cobro en efectivo ligado al tipo de
  * pago de un canal (Rappi en efectivo) tiene forma por su método (01) y nunca toma la del canal; y lo que entró al cajón cuando se cobró lo
- * recibió el negocio: nunca hereda la 31.
+ * recibió el negocio: nunca hereda la 31. Lo que cobró la app lo dice el COBRO, no cómo se llame o esté puesta la forma de pago: es la clave que
+ * eligió el dueño, menos la de efectivo, o 31.
  */
 export const formaDeclarada = (p: CobroConForma): string | null => {
   if (!isFormaPagoAmbiguous(p.method, p.tenderSatFormaPago)) return p.tenderSatFormaPago ?? null
+  if (APPS_QUE_COBRAN.has((p.processor ?? '').replace('_', ' '))) {
+    const delDueno = p.tenderType?.satFormaPago
+    return delDueno && delDueno !== '01' ? delDueno : '31'
+  }
   const deHoy = p.tenderType ? claveSatDelTipo(p.tenderType) : null
   return deHoy === '31' && p.tenderCountsAsCash ? null : deHoy
 }
