@@ -2285,7 +2285,7 @@ export async function prepararVentaDeMostrador(
     // «Llegó» la devolvería con el total completo. La de la cola se rechaza bajo el candado (`crearVentaDeMostradorEnTx`): ahí, si su
     // dinero ya se recibió, abre su caso (hz:e1c9f36f:D3, Codex r4 #7).
     if (reservation && !enLaCola && reservaTraeAnticipoPorAplicar(reservation))
-      throw new ConflictError(MENSAJE_LA_RESERVA_TRAE_ANTICIPO, RESERVATION_PREPAYMENT_NEEDS_CHECK_IN)
+      throw await rechazoPorElAnticipo(prisma, { reservationId: reservation.id, venueId })
     if (reservation) {
       linkedReservationId = reservation.id
     } else {
@@ -2400,32 +2400,42 @@ const esRechazoDeLaCita = (error: unknown): error is ConflictError =>
   error instanceof ConflictError && RECHAZOS_DE_LA_CITA.includes(error.code ?? '')
 
 /**
- * El rechazo por la otra cuenta de la cita (y cuál es): la propia, abierta o pagada, o la que la recibió; null si no hay. `reservationId`
- * es la de hoy. Se lee PRIMERO la propia: una cuenta viva puede unirse entre las dos lecturas, una unida nunca vuelve a estar sola (hz:e1c9f36f:D3).
+ * El rechazo por la otra cuenta de la cita: la propia, abierta o pagada, o la que la recibió; null si no hay. `reservationId` es la de
+ * hoy. Se lee PRIMERO la propia: una cuenta viva puede unirse entre las dos lecturas, una unida nunca vuelve a estar sola (hz:e1c9f36f:D3).
  */
 async function rechazoPorLaCuentaDeLaCita(
   tx: Prisma.TransactionClient,
   { reservationId, venueId }: { reservationId: string; venueId: string },
-): Promise<{ error: ConflictError; orderId?: string } | null> {
+): Promise<ConflictError | null> {
   const propia = await tx.order.findFirst({
     where: { reservationId, venueId, mergedIntoOrderId: null, status: { notIn: ALIVE_ORDER_EXCLUDED_STATUSES } },
-    select: { id: true, orderNumber: true, status: true, paymentStatus: true },
+    select: { orderNumber: true, status: true, paymentStatus: true },
   })
-  if (propia) return { error: new ConflictError(textoDeCitaConCuenta(propia), RESERVATION_ORDER_EXISTS), orderId: propia.id }
+  if (propia) return new ConflictError(textoDeCitaConCuenta(propia), RESERVATION_ORDER_EXISTS)
   const unida = await cuentaUnidaDeLaLlegada(tx, { reservationId, venueId })
-  return unida && { error: errorDeCitaUnida(unida.destino), orderId: unida.destino?.id }
+  return unida && errorDeCitaUnida(unida.destino)
+}
+
+/**
+ * El rechazo de una cita con anticipo pagado en línea. Si su llegada ya abrió la cuenta, el anticipo está aplicado ahí y `depositStatus`
+ * sigue en PAID: se dice cuál es esa cuenta, no «marca su llegada» (hz:62375354:D2, Codex r3 #4).
+ */
+async function rechazoPorElAnticipo(
+  tx: Prisma.TransactionClient,
+  cita: { reservationId: string; venueId: string },
+): Promise<ConflictError> {
+  return (
+    (await rechazoPorLaCuentaDeLaCita(tx, cita)) ??
+    new ConflictError(MENSAJE_LA_RESERVA_TRAE_ANTICIPO, RESERVATION_PREPAYMENT_NEEDS_CHECK_IN)
+  )
 }
 
 /**
  * hz:62375354:D2 · ¿La venta de este carrito se rechazaría HOY por su cita? El POS lo pregunta al abrir el cobro, antes de que la cajera
  * reciba el dinero. Sólo lee, y contesta con las mismas reglas y textos que `crearVentaDeMostradorEnTx`, que es quien decide: entre esta
  * respuesta y la venta otra caja puede ganarle. Null = se puede (también un folio desconocido: la venta sólo le quita la liga).
- * `orderId` es la cuenta que estorba: el POS no avisa si es la de una venta que él mismo está cancelando.
  */
-export async function rechazoDeCobrarLaCita(
-  venueId: string,
-  folioDelCarrito: string,
-): Promise<{ code: string; message: string; orderId?: string } | null> {
+export async function rechazoDeCobrarLaCita(venueId: string, folioDelCarrito: string): Promise<{ code: string; message: string } | null> {
   const rechazo = await prisma.$transaction(
     async tx => {
       const reservationId = await leerReservaDeHoy(tx, { reservationId: folioDelCarrito, venueId })
@@ -2434,13 +2444,12 @@ export async function rechazoDeCobrarLaCita(
         select: { depositStatus: true, depositAmount: true, refundStatus: true },
       })
       if (!reserva) return null
-      if (reservaTraeAnticipoPorAplicar(reserva))
-        return { error: new ConflictError(MENSAJE_LA_RESERVA_TRAE_ANTICIPO, RESERVATION_PREPAYMENT_NEEDS_CHECK_IN) }
-      return rechazoPorLaCuentaDeLaCita(tx, { reservationId, venueId })
+      const cita = { reservationId, venueId }
+      return reservaTraeAnticipoPorAplicar(reserva) ? rechazoPorElAnticipo(tx, cita) : rechazoPorLaCuentaDeLaCita(tx, cita)
     },
     { isolationLevel: Prisma.TransactionIsolationLevel.RepeatableRead },
   )
-  return rechazo && { code: rechazo.error.code!, message: rechazo.error.message, orderId: rechazo.orderId }
+  return rechazo && { code: rechazo.code!, message: rechazo.message }
 }
 
 /**
@@ -2477,7 +2486,7 @@ async function rechazoDeVentaDeCitaUnida(
     // Espera por conexión como una consulta suelta (10 s), no los 2 s de una transacción.
     { isolationLevel: Prisma.TransactionIsolationLevel.RepeatableRead, maxWait: 10_000 },
   )
-  const rechazo = porSuCuenta?.error ?? error
+  const rechazo = porSuCuenta ?? error
   if (!esRechazoDeLaCita(rechazo)) return rechazo
   if (input.isOfflineReplay !== true) return rechazo
   const paraLaCola = new BadRequestError(rechazo.message, rechazo.code)
@@ -2558,7 +2567,7 @@ export async function crearVentaDeMostradorEnTx(
       select: { depositStatus: true, depositAmount: true, refundStatus: true },
     })
     if (reserva && reservaTraeAnticipoPorAplicar(reserva))
-      throw new ConflictError(MENSAJE_LA_RESERVA_TRAE_ANTICIPO, RESERVATION_PREPAYMENT_NEEDS_CHECK_IN)
+      throw await rechazoPorElAnticipo(tx, { reservationId: linkedReservationId, venueId })
     // hz:e1c9f36f:D3: la cuenta de su llegada ya se juntó con otra y su servicio va allá; ligarle otra venta lo cobraría dos veces
     // (el índice de «una cuenta viva por reserva» ya no la ve). Como el anticipo, también desde la cola: queda visible en cuarentena.
     const unida = await cuentaUnidaDeLaLlegada(tx, { reservationId: linkedReservationId, venueId })

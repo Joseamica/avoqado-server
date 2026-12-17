@@ -112,10 +112,9 @@ describe('hz:62375354:D2 — ¿la cita del carrito todavía se puede cobrar? (in
     })
 
   /** Dice que no, y la venta de verdad se rechaza con el MISMO código y el MISMO texto. */
-  const diceLoMismoQueLaVenta = async (reservationId: string, code: string, texto: RegExp, cuenta?: string) => {
+  const diceLoMismoQueLaVenta = async (reservationId: string, code: string, texto: RegExp) => {
     const r = await revisar(reservationId)
     expect(r.status).toBe(200)
-    expect(r.body.orderId).toBe(cuenta)
     expect(r.body).toMatchObject({ success: true, chargeable: false, code })
     expect(r.body.message).toMatch(texto)
     const rechazo: any = await vender(reservationId).catch(e => e)
@@ -218,15 +217,14 @@ describe('hz:62375354:D2 — ¿la cita del carrito todavía se puede cobrar? (in
 
   it('🔴 ya tiene su cuenta abierta: dice cuál, igual que la venta', async () => {
     const r = await reserva()
-    const { orderId } = await llegada(r.id)
-    await diceLoMismoQueLaVenta(r.id, 'RESERVATION_ORDER_EXISTS', /^Esta cita ya tiene su cuenta .+: cóbrala ahí\.$/, orderId!)
+    await llegada(r.id)
+    await diceLoMismoQueLaVenta(r.id, 'RESERVATION_ORDER_EXISTS', /^Esta cita ya tiene su cuenta .+: cóbrala ahí\.$/)
   })
 
   it('🔴 ya se pagó en otra cuenta: dice cuál, igual que la venta', async () => {
     const r = await reserva()
-    const { id } = await vender(r.id)
-    await cobrar(id)
-    await diceLoMismoQueLaVenta(r.id, 'RESERVATION_ORDER_EXISTS', /^Esta cita ya se pagó en la cuenta .+: no se cobra otra vez\./, id)
+    await cobrar((await vender(r.id)).id)
+    await diceLoMismoQueLaVenta(r.id, 'RESERVATION_ORDER_EXISTS', /^Esta cita ya se pagó en la cuenta .+: no se cobra otra vez\./)
   })
 
   it('🔴 su cuenta se juntó con otra: dice con cuál, igual que la venta', async () => {
@@ -248,12 +246,18 @@ describe('hz:62375354:D2 — ¿la cita del carrito todavía se puede cobrar? (in
       data: { orderId: bebida.id, productName: 'Bebida', quantity: 1, unitPrice: 50, taxAmount: 0, total: 50 },
     })
     await mergeOrders(venueId!, bebida.id, primera.orderId!)
-    await diceLoMismoQueLaVenta(r.id, 'RESERVATION_ORDER_MERGED', /se juntó con la cuenta .+cóbrala ahí\.$/, bebida.id)
+    await diceLoMismoQueLaVenta(r.id, 'RESERVATION_ORDER_MERGED', /se juntó con la cuenta .+cóbrala ahí\.$/)
   })
 
   it('🔴 trae un anticipo pagado en línea sin aplicar: manda a marcar la llegada, igual que la venta', async () => {
     const r = await reserva({ depositStatus: 'PAID', depositAmount: 100, depositPaidAt: new Date() })
     await diceLoMismoQueLaVenta(r.id, 'RESERVATION_PREPAYMENT_NEEDS_CHECK_IN', /trae un anticipo pagado en línea/)
+  })
+
+  it('🔴 con la llegada ya marcada, el anticipo está aplicado en su cuenta: dice cuál es, no «marca su llegada» (Codex r3 #4)', async () => {
+    const r = await reserva({ depositStatus: 'PAID', depositAmount: 100, depositPaidAt: new Date() })
+    await llegada(r.id)
+    await diceLoMismoQueLaVenta(r.id, 'RESERVATION_ORDER_EXISTS', /^Esta cita ya tiene su cuenta .+: cóbrala ahí\.$/)
   })
 
   it('🔴 la clase se cambió con el carrito abierto: contesta por la reserva de hoy, igual que la venta', async () => {
@@ -266,8 +270,8 @@ describe('hz:62375354:D2 — ¿la cita del carrito todavía se puede cobrar? (in
       audiencia: 'PERSONAL',
     })
     expect((await revisar(vieja.id)).body).toEqual({ success: true, chargeable: true })
-    const { orderId } = await llegada(nueva.id)
-    await diceLoMismoQueLaVenta(vieja.id, 'RESERVATION_ORDER_EXISTS', /ya tiene su cuenta/, orderId!)
+    await llegada(nueva.id)
+    await diceLoMismoQueLaVenta(vieja.id, 'RESERVATION_ORDER_EXISTS', /ya tiene su cuenta/)
   })
 
   it('🔴 una cuenta cancelada no estorba: la cita se puede volver a cobrar, igual que la venta', async () => {
