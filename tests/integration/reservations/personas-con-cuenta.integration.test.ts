@@ -13,7 +13,7 @@ import prisma from '@/utils/prismaClient'
 import { checkInReservationAndOpenOrder, undoCheckInConSello, type CheckInActor } from '@/services/reservation/checkIn.service'
 import { randomUUID } from 'node:crypto'
 import { updateReservation } from '@/services/dashboard/reservation.dashboard.service'
-import { createOrderWithItems, mergeOrders } from '@/services/mobile/order.mobile.service'
+import { cancelOrder, createOrderWithItems, mergeOrders, payCashOrder } from '@/services/mobile/order.mobile.service'
 import { withDeadlockRetry } from '@/utils/serializableRetry'
 import { PRESUPUESTO_DEL_SELLO } from '@/services/wallet/stampLedger.service'
 
@@ -165,18 +165,27 @@ describe('hz:62375354:D3 — cambiar las personas de una reserva que ya tiene cu
     await prisma.$disconnect()
   })
 
-  it('🔴 «Inscribir y cobrar» para 1 y luego editar a 2 → se niega, dice cuál es la cuenta y no cambia nada', async () => {
-    const r = await cita()
-    const venta = await ventaDeLaCita(r.id)
-    const cuenta = await cuentaDe(venta.id)
+  it.each([
+    ['sin cobrar', 0],
+    ['con un abono', 5000],
+    ['cobrada', 20000],
+  ])(
+    '🔴 «Inscribir y cobrar» para 1 (cuenta %s) y luego editar a 2 → se niega, dice cuál es la cuenta y no cambia nada',
+    async (_, pago) => {
+      const r = await cita()
+      const venta = await ventaDeLaCita(r.id)
+      if (pago) await payCashOrder(venueId!, venta.id, { amount: pago, tip: 0, staffId: staffId!, idempotencyKey: randomUUID() })
+      const cuenta = await cuentaDe(venta.id)
+      expect(Number(cuenta.paidAmount)).toBe(pago / 100)
 
-    const edicion = editar(r.id, { partySize: 2 })
-    await expect(edicion).rejects.toMatchObject({ statusCode: 400, code: 'RESERVATION_HAS_ORDER_EDIT_LOCKED' })
-    await expect(edicion).rejects.toThrow(cuenta.orderNumber)
-    expect(await personas(r.id)).toBe(1)
-    // La llegada sigue usando esa misma cuenta, por la persona que se cobró.
-    expect((await llegada(r.id)).orderId).toBe(venta.id)
-  })
+      const edicion = editar(r.id, { partySize: 2 })
+      await expect(edicion).rejects.toMatchObject({ statusCode: 400, code: 'RESERVATION_HAS_ORDER_EDIT_LOCKED' })
+      await expect(edicion).rejects.toThrow(cuenta.orderNumber)
+      expect(await personas(r.id)).toBe(1)
+      // La llegada sigue usando esa misma cuenta, por la persona que se cobró.
+      expect((await llegada(r.id)).orderId).toBe(venta.id)
+    },
+  )
 
   it('🔴 «Deshacer llegada» deja viva su cuenta: editar las personas o el servicio se niega', async () => {
     const r = await cita()
@@ -199,11 +208,11 @@ describe('hz:62375354:D3 — cambiar las personas de una reserva que ya tiene cu
     expect(await personas(r.id)).toBe(1)
   })
 
-  it('lo que dice el aviso funciona: cancelada la cuenta, se edita a 2 y la llegada abre otra por las 2', async () => {
+  it('cancelada la cuenta (la cancelación real del POS), se edita a 2 y la llegada abre otra por las 2', async () => {
     const r = await cita()
     const primera = await llegada(r.id)
     await deshacer(r.id)
-    await prisma.order.update({ where: { id: primera.orderId! }, data: { status: 'CANCELLED' } })
+    await cancelOrder(venueId!, primera.orderId!, 'Se abrió por error', staffId!)
 
     await editar(r.id, { partySize: 2 })
     const segunda = await llegada(r.id)

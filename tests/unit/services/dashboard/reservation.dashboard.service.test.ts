@@ -5626,25 +5626,28 @@ describe('rescheduleAppointmentReservation', () => {
       prismaMock.product.findFirst.mockResolvedValue({ id: 'product-1', type: 'APPOINTMENTS_SERVICE', eventCapacity: null } as any)
     })
 
-    const ABIERTA =
-      'Esta reserva ya tiene su cuenta RES-14508324, que no cambiaría sola: no se le pueden cambiar las personas ni el servicio. Para sumar a alguien, agenda otra reserva. Si de todos modos hay que cambiarla, cancela esa cuenta y vuelve a intentarlo.'
-    const COBRADA =
-      'Esta reserva ya se cobró en la cuenta RES-14508324: no se le pueden cambiar las personas ni el servicio. Para sumar a alguien, agenda otra reserva; para quitar a alguien, reembolsa su parte en esa cuenta.'
-
-    it.each([
-      ['DASHBOARD', 'CONFIRMED', 'PENDING', ABIERTA],
-      ['MCP', 'CONFIRMED', 'PARTIAL', ABIERTA],
-      ['DASHBOARD', 'COMPLETED', 'PAID', COBRADA],
-      ['MCP', 'COMPLETED', 'REFUNDED', COBRADA],
-    ] as const)('desde %s, cuenta %s/%s: se niega con su porqué y no escribe nada', async (writeOrigin, status, paymentStatus, message) => {
+    const conCuenta = () =>
       prismaMock.order.findFirst.mockImplementation((async ({ where }: any) =>
-        where.mergedIntoOrderId ? null : { id: 'order-1', orderNumber: 'RES-14508324', status, paymentStatus }) as any)
+        where.mergedIntoOrderId ? null : { id: 'order-1', orderNumber: 'RES-14508324' }) as any)
+
+    it.each(['DASHBOARD', 'MCP'] as const)('desde %s: se niega con la cuenta en el aviso y no escribe nada', async writeOrigin => {
+      conCuenta()
       await expect(updateReservation(VENUE, 'res-appt-1', { partySize: 2 }, { writeOrigin }, 'staff-1')).rejects.toMatchObject({
         statusCode: 400,
         code: 'RESERVATION_HAS_ORDER_EDIT_LOCKED',
-        message,
+        message:
+          'Esta reserva ya tiene su cuenta RES-14508324, que no cambiaría sola: aquí ya no se cambian las personas ni el servicio. Para sumar a alguien, agenda otra reserva; cualquier otro ajuste se hace en esa cuenta.',
       })
       expect(prismaMock.reservation.update).not.toHaveBeenCalled()
+    })
+
+    // Codex r1 #5: el freno del paquete manda a cancelar la reserva, y su cuenta se quedaría suelta.
+    it('pagada con paquete y con cuenta: manda el aviso de la cuenta', async () => {
+      conCuenta()
+      prismaMock.creditTransaction.aggregate.mockResolvedValue({ _sum: { quantity: -1 } } as any)
+      await expect(updateReservation(VENUE, 'res-appt-1', { partySize: 2 }, { writeOrigin: 'DASHBOARD' }, 'staff-1')).rejects.toMatchObject({
+        code: 'RESERVATION_HAS_ORDER_EDIT_LOCKED',
+      })
     })
 
     it('reenviar las mismas personas no consulta la cuenta', async () => {

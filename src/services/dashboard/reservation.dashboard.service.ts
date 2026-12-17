@@ -1811,6 +1811,20 @@ export async function updateReservation(
     const newProductIds = productIdentity.productIds
     const newPartySize = data.partySize ?? reservation.partySize
     const cambiaLoAceptado = productIdentity.changed || newPartySize !== reservation.partySize
+    // hz:62375354:D3: su cuenta ya nació (venta del POS ligada, o una llegada que se deshizo) y la llegada la reutiliza tal cual: con otras
+    // personas o servicio se cobraba lo de antes sin avisar. No se recalcula sola (puede traer más cosas, descuentos o pagos). Va antes que
+    // los frenos de lugares y paquetes, que mandan a cancelar la reserva y dejarían su cuenta suelta; y el texto vale esté abierta, con
+    // abonos, cobrada, reembolsada o unida a otra (Codex r1 #1-#5).
+    if (cambiaLoAceptado) {
+      const cuentaId = await cuentaVivaDeLaLlegada(tx, { reservationId, venueId })
+      const cuenta = cuentaId ? await tx.order.findFirst({ where: { id: cuentaId, venueId }, select: { orderNumber: true } }) : null
+      if (cuenta) {
+        throw new BadRequestError(
+          `Esta reserva ya tiene su cuenta ${cuenta.orderNumber}, que no cambiaría sola: aquí ya no se cambian las personas ni el servicio. Para sumar a alguien, agenda otra reserva; cualquier otro ajuste se hace en esa cuenta.`,
+          'RESERVATION_HAS_ORDER_EDIT_LOCKED',
+        )
+      }
+    }
     // Codex r1 #2: con lugares elegidos en su clase y el mapa prendido, otras personas dejarían lugares ≠ personas (la edición no
     // elige lugares). Con el mapa apagado los lugares viejos no cuentan y la edición sigue (Codex r2 #6).
     if (reservation.classSessionId && newPartySize !== reservation.partySize) {
@@ -1899,24 +1913,6 @@ export async function updateReservation(
         throw new BadRequestError(
           'Esta cita tiene un anticipo en línea pendiente de pago: no se le pueden cambiar los servicios ni el número de personas hasta que la clienta pague o venza su liga. Si hace falta cambiarla ya, cancélala y vuelve a agendarla.',
           'DEPOSIT_PENDING_EDIT_LOCKED',
-        )
-      }
-    }
-
-    // hz:62375354:D3: su cuenta ya nació (venta del POS ligada, o una llegada que se deshizo) y la llegada la reutiliza tal cual: con otras
-    // personas o servicio se cobraba lo de antes sin avisar. No se recalcula sola (puede traer más cosas, descuentos o pagos).
-    if (cambiaLoAceptado) {
-      const cuentaId = await cuentaVivaDeLaLlegada(tx, { reservationId, venueId })
-      const cuenta = cuentaId
-        ? await tx.order.findFirst({ where: { id: cuentaId, venueId }, select: { orderNumber: true, status: true, paymentStatus: true } })
-        : null
-      if (cuenta) {
-        const cobrada = cuenta.status === 'COMPLETED' || ['PAID', 'REFUNDED'].includes(cuenta.paymentStatus)
-        throw new BadRequestError(
-          cobrada
-            ? `Esta reserva ya se cobró en la cuenta ${cuenta.orderNumber}: no se le pueden cambiar las personas ni el servicio. Para sumar a alguien, agenda otra reserva; para quitar a alguien, reembolsa su parte en esa cuenta.`
-            : `Esta reserva ya tiene su cuenta ${cuenta.orderNumber}, que no cambiaría sola: no se le pueden cambiar las personas ni el servicio. Para sumar a alguien, agenda otra reserva. Si de todos modos hay que cambiarla, cancela esa cuenta y vuelve a intentarlo.`,
-          'RESERVATION_HAS_ORDER_EDIT_LOCKED',
         )
       }
     }
