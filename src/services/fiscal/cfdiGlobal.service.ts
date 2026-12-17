@@ -51,7 +51,7 @@ import {
   MX_TZ,
 } from './globalPeriod'
 import { validateBeforeStamp } from './cfdiValidation'
-import { formaGanadoraDeCobros } from './formaDePagoGanadora'
+import { type CobroConForma, formaGanadoraDeCobros, SELECT_CLAVE_SAT } from './formaDePagoGanadora'
 import { WHERE_COBRO_ES_SALDO_DE_REGALO } from '../giftCards/giftCardMarks'
 import type { CfdiItemInput, GlobalInvoiceParams } from './providers/fiscal-provider.interface'
 import { bloquearOrdenesParaFacturar } from './admisionIva'
@@ -2546,8 +2546,8 @@ export const ORDER_SELECT = {
     where: { status: 'COMPLETED' as const, ...COBRO_ELEGIBLE },
     orderBy: [{ createdAt: 'desc' as const }, { id: 'desc' as const }],
     // C1: `id`/`createdAt` (plan T6). Ronda 1: `tenderTypeId` dice si la forma SAT de un cobro se puede corregir en Tipos de pago (I2).
-    // hz:fa9494ad:D14: `systemKind` dice si un cobro es «Pagado en línea» (`ticketParaGlobal` lo deja fuera). hz:e1c9f36f:D4: `satFormaPago`
-    // es la forma de hoy del tipo de pago, para el cobro que nació sin ella (`formaDeclarada`).
+    // hz:fa9494ad:D14: `systemKind` dice si un cobro es «Pagado en línea» (`ticketParaGlobal` lo deja fuera). hz:e1c9f36f:D4: con
+    // `SELECT_CLAVE_SAT` se lee la forma de hoy del tipo de pago, para el cobro que nació sin ella (`formaDeclarada`).
     select: {
       id: true,
       createdAt: true,
@@ -2556,7 +2556,8 @@ export const ORDER_SELECT = {
       tenderTypeId: true,
       amount: true,
       type: true,
-      tenderType: { select: { systemKind: true, satFormaPago: true } },
+      tenderCountsAsCash: true,
+      tenderType: { select: { systemKind: true, ...SELECT_CLAVE_SAT } },
     },
   },
   items: {
@@ -2989,8 +2990,9 @@ export interface GlobalCandidateOrder extends Pick<OrdenParaConceptos, 'reservat
     tenderTypeId?: string | null
     amount?: any
     type?: string | null
-    /** hz:fa9494ad:D14: el medio de sistema del cobro. Ausente = ninguno. `satFormaPago`: la forma del SAT que tiene hoy su tipo de pago. */
-    tenderType?: { systemKind: string | null; satFormaPago?: string | null } | null
+    tenderCountsAsCash?: boolean | null
+    /** hz:fa9494ad:D14: el medio de sistema del cobro. Ausente = ninguno. Lo demás dice la forma del SAT de hoy (`claveSatDelTipo`). */
+    tenderType?: ({ systemKind: string | null } & NonNullable<CobroConForma['tenderType']>) | null
   }>
   items: Array<{
     id?: string

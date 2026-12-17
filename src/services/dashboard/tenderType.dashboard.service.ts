@@ -29,6 +29,7 @@ import prisma from '../../utils/prismaClient'
 import { BadRequestError, ConflictError, NotFoundError } from '../../errors/AppError'
 import { logAction } from './activity-log.service'
 import { esMedioDeSaldoAFavor } from '../fiscal/fiscalScope'
+import { claveSatDelTipo } from '../fiscal/formaDePagoGanadora'
 import { parseDbDateRange } from '../../utils/datetime'
 import { HORA_DE_CORTE } from '../../utils/diaDeNegocio'
 import { GiftCardError } from '../giftCards/giftCardErrors'
@@ -219,10 +220,11 @@ export async function ensureSystemTenderTypes(venueId: string): Promise<void> {
 /** Venue catalog, lazily seeded. Stable order: section → displayOrder → createdAt → id. */
 export async function listTenderTypes(venueId: string) {
   await ensureSystemTenderTypes(venueId)
-  return prisma.venueTenderType.findMany({
+  const tipos = await prisma.venueTenderType.findMany({
     where: { venueId },
     orderBy: [{ posSection: 'asc' }, { displayOrder: 'asc' }, { createdAt: 'asc' }, { id: 'asc' }],
   })
+  return tipos.map(t => ({ ...t, satFormaPago: claveSatDelTipo(t) }))
 }
 
 export async function createTenderType(venueId: string, input: CreateTenderTypeInput, performedBy?: string) {

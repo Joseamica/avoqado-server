@@ -846,7 +846,7 @@
       "requiredPermissions": []
     },
     "dashboard/facturas/facturar-una-venta": {
-      "sha256": "71aa7313d5616a0831c24a8a8670ba8a3e5c6f1a9669c958ce9c385381202ed9",
+      "sha256": "906ed4b160db25c0de048bc40a4bcc153014d9e091b382025bd7c05f95064e5b",
       "requiredPermissions": [
         "cfdi:view",
         "cfdi:issue",

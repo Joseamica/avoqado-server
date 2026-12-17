@@ -48,8 +48,8 @@ import { isGiftCardTenderKind } from '../giftCards/giftCardTender'
 import { isExchangeCreditTenderKind } from '../exchanges/exchangePredicates'
 import { isReservationPrepaymentTenderKind } from '../reservation/reservationPrepaymentPredicates'
 import { WHERE_ORDEN_DE_TARJETAS } from '../giftCards/giftCardMarks'
-import { formaDeclarada, formaGanadoraDeCobros } from './formaDePagoGanadora'
-import { isFormaPagoAmbiguous } from './satCatalog'
+import { formaDeclarada, formaGanadoraDeCobros, SELECT_CLAVE_SAT } from './formaDePagoGanadora'
+import { isFormaPagoAmbiguous, mapFormaPago } from './satCatalog'
 import { importePorPesoCents, importePorPesoViejoCents } from '../shared/importePorPeso'
 
 // ─── List CFDIs ───────────────────────────────────────────────────────────────
@@ -1136,13 +1136,14 @@ export async function emitirConEntrada(
     // de lo cobrado ni los motivos del cargador (hablan de reconstruir la orden, y estas facturas no lo hacen) aplican.
     if (extraidaDeLaOriginal) {
       // C3 (Tarea 7; spec §4.5): la sustituta de una factura por extracción CONSERVA lo extraído —mismos conceptos, montos, renglones y
-      // `extraccion`—; sólo cambian el receptor y la relación 04. F6 (Review Focus 5): igual la de una factura neta (`devoluciones`
-      // DESCONTADAS): recapturar la orden la volvería por el total.
+      // `extraccion`—; sólo cambian el receptor, la relación 04 y la forma de pago si el dueño la corrigió (hz:e1c9f36f:D4). F6 (Review
+      // Focus 5): igual la de una factura neta (`devoluciones` DESCONTADAS): recapturar la orden la volvería por el total.
       entrada = structuredClone({
         ...extraidaDeLaOriginal,
         replacesCfdiId: sustitucion!.id,
         params: {
           ...extraidaDeLaOriginal.params,
+          formaPago: mapFormaPago(bundle.paymentMethod, bundle.tenderSatFormaPago),
           receptor: params.receptor,
           relation: { tipoRelacion: '04', relatedUuids: [sustitucion!.uuid] },
         },
@@ -2318,7 +2319,8 @@ export async function loadOrderForCfdiFromDb(
           type: true,
           // Tarjetas de regalo: el cobro con saldo se factura sin comercio. hz:e1c9f36f:D4: la forma de hoy de un tipo de pago propio
           // (`formaDeclarada`) y su nombre, para decirle al dueño cuál le falta.
-          tenderType: { select: { systemKind: true, name: true, satFormaPago: true } },
+          tenderCountsAsCash: true,
+          tenderType: { select: { systemKind: true, name: true, ...SELECT_CLAVE_SAT } },
         },
       },
       items: {
@@ -2436,11 +2438,16 @@ export async function loadOrderForCfdiFromDb(
     // 698 ventas en efectivo y una transferencia de $3,082 en 30 días no se podían facturar porque el
     // emisor sólo se sacaba del comercio de la terminal. El emisor es el del NEGOCIO, y sólo cuando es
     // inequívoco: con UN solo RFC. Con dos o más no se adivina (queda como antes).
-    // hz:e1c9f36f:D4: basta con que cada cobro tenga forma de pago del SAT. La de un tipo de pago propio (Rappi, Uber Eats, vales) la
-    // elige el dueño en «Formas de pago»; sin ella no se adivina, y el motivo dice cuál falta y dónde se pone. El crédito de un Cambio
-    // pasa siempre (ya tiene el emisor de su dinero raíz).
+    // hz:e1c9f36f:D4: basta con que cada cobro tenga forma de pago del SAT. La de un tipo de pago propio (vales, otra terminal) la elige
+    // el dueño en «Formas de pago»; sin ella no se adivina, y el motivo dice cuál falta y dónde se pone. Al abono chico de un tipo propio no
+    // se le pide: la factura lleva la forma de mayor importe, como la global. El crédito de un Cambio pasa siempre (ya tiene el emisor de
+    // su dinero raíz).
+    const faltaLaMayor = formaGanadoraDeCobros(pays).forma === '99'
     const sinForma = pays.filter(
-      pp => isFormaPagoAmbiguous(pp.method, pp.tenderSatFormaPago) && !isExchangeCreditTenderKind(pp.tenderType?.systemKind),
+      pp =>
+        isFormaPagoAmbiguous(pp.method, pp.tenderSatFormaPago) &&
+        !isExchangeCreditTenderKind(pp.tenderType?.systemKind) &&
+        (faltaLaMayor || !pp.tenderType),
     )
     if (sinForma.length > 0)
       return sinForma.every(pp => !!pp.tenderType) ? sin('FORMA_DE_PAGO_SIN_SAT', sinForma[0].tenderType!.name) : sin('PAGO_SIN_RFC')

@@ -239,7 +239,24 @@ describe('tenderType.dashboard.service', () => {
       expect(q.where).toEqual({ venueId: VENUE })
       // Stable orderBy (paginación-inestable guard): id as final tiebreak.
       expect(q.orderBy[q.orderBy.length - 1]).toEqual({ id: 'asc' })
-      expect(out).toEqual([{ id: 'tt-1' }])
+      expect(out).toMatchObject([{ id: 'tt-1' }])
+    })
+
+    // hz:e1c9f36f:D4: el panel enseña la misma clave con la que sale la factura, aunque nadie la haya guardado.
+    it('🔴 «Rappi» sin clave se enseña con 31; lo que eligió el dueño, lo que entra al cajón y los demás nombres, tal cual', async () => {
+      prismaMock.venueTenderType.count.mockResolvedValue(SYSTEM_TENDER_SEEDS.length)
+      const fila = (normalizedName: string, satFormaPago: string | null, countsAsPhysicalCash = false) => ({
+        normalizedName,
+        satFormaPago,
+        countsAsPhysicalCash,
+      })
+      prismaMock.venueTenderType.findMany.mockResolvedValue([
+        fila('rappi', null),
+        fila('uber eats', '04'),
+        fila('didi food', null, true),
+        fila('deliverect', null),
+      ] as any)
+      expect((await listTenderTypes(VENUE)).map(t => t.satFormaPago)).toEqual(['31', '04', null, null])
     })
   })
 

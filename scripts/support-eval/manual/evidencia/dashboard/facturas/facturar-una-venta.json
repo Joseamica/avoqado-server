@@ -433,7 +433,7 @@
     {
       "ruta": "Problema (hz:e1c9f36f:D4, 16-dic): texto exacto de la forma de pago sin clave del SAT",
       "archivo": "avoqado-server/src/services/fiscal/cfdi.service.ts",
-      "linea": 2232
+      "linea": 2233
     },
     {
       "ruta": "Problema (D4): *Ir a Formas de pago* con permiso; sin él, «Pídele al dueño del negocio que lo revise.»",
@@ -448,7 +448,7 @@
     {
       "ruta": "Problema (D4): el lápiz abre la forma",
       "archivo": "src/pages/Settings/TenderTypes.tsx",
-      "linea": 261
+      "linea": 270
     },
     {
       "ruta": "Problema (D4): Forma de pago SAT (facturación)",
@@ -461,9 +461,9 @@
       "linea": 57
     },
     {
-      "ruta": "Problema (D4): una app conectada ya trae la 31",
-      "archivo": "avoqado-server/src/services/delivery-channels/core/deliveryTenderProvisioning.service.ts",
-      "linea": 38
+      "ruta": "Problema (D4): Rappi, Uber Eats y DiDi Food ya traen la 31, menos si entran al cajón",
+      "archivo": "avoqado-server/src/services/fiscal/formaDePagoGanadora.ts",
+      "linea": 28
     },
     {
       "ruta": "Problema (D4): la parte que paga Rappi no baja la venta",

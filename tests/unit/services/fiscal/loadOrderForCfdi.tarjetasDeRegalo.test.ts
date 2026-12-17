@@ -22,6 +22,7 @@ import prisma from '../../../../src/utils/prismaClient'
 import { MOTIVO_TARJETA_DE_REGALO, MOTIVO_VENTA_CANCELADA, loadOrderForCfdiFromDb } from '../../../../src/services/fiscal/cfdi.service'
 import { ventanaFiscal } from '../../../../src/services/fiscal/cfdiGlobal.service'
 import { mapFormaPago } from '../../../../src/services/fiscal/satCatalog'
+import { SELECT_CLAVE_SAT } from '../../../../src/services/fiscal/formaDePagoGanadora'
 
 const D = (n: number) => new Prisma.Decimal(n)
 const orderMock = prisma.order.findUnique as jest.Mock
@@ -260,7 +261,7 @@ describe('loadOrderForCfdiFromDb · tarjetas de regalo', () => {
     orderMock.mockResolvedValue(null)
     await loadOrderForCfdiFromDb('o1')
     const select = orderMock.mock.calls[0][0].select
-    expect(select.payments.select.tenderType).toEqual({ select: { systemKind: true, name: true, satFormaPago: true } })
+    expect(select.payments.select.tenderType).toEqual({ select: { systemKind: true, name: true, ...SELECT_CLAVE_SAT } })
     expect(select.items.select.giftCardId).toBe(true)
   })
 })

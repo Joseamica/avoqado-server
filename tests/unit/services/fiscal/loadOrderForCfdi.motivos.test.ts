@@ -20,6 +20,7 @@ jest.mock('../../../../src/config/logger', () => ({
 
 import prisma from '../../../../src/utils/prismaClient'
 import { loadOrderForCfdiFromDb, type MotivoNoFacturable } from '../../../../src/services/fiscal/cfdi.service'
+import { SELECT_CLAVE_SAT } from '@/services/fiscal/formaDePagoGanadora'
 
 const D = (n: number) => new Prisma.Decimal(n)
 const orderMock = prisma.order.findUnique as jest.Mock
@@ -183,10 +184,78 @@ describe('loadOrderForCfdiFromDb · por qué no se factura (D11)', () => {
       expect((await cargar()).bundle).toMatchObject({ tenderSatFormaPago: '03' })
     })
 
+    // hz:e1c9f36f:D4: nadie escribe la 31 por el dueño; se LEE así mientras él no elija otra (lo que enseña «Formas de pago» sale de la misma función).
     it.each([
-      ['Rappi', true],
-      ['UBER EATS', true],
-      ['Didi Food', true],
+      ['rappi', {}, '31'],
+      ['uber eats', {}, '31'],
+      ['didi food', {}, '31'],
+      ['rappi', { satFormaPago: '04' }, '04'],
+    ])('🔴 «%s» %j ⇒ se factura con %s aunque nadie le haya puesto clave', async (normalizedName, cambio, esperada) => {
+      const tenderType = {
+        name: normalizedName,
+        normalizedName,
+        systemKind: null,
+        satFormaPago: null,
+        countsAsPhysicalCash: false,
+        ...cambio,
+      }
+      orderMock.mockResolvedValue(anOrder({ payments: [{ ...transferencia, method: 'OTHER', tenderSatFormaPago: null, tenderType }] }))
+      emisorMock.mockResolvedValue([unEmisor()])
+      expect((await cargar()).bundle).toMatchObject({ paymentMethod: 'OTHER', tenderSatFormaPago: esperada })
+      const select = orderMock.mock.calls[0][0].select.payments.select
+      expect(select).toMatchObject({ tenderCountsAsCash: true, tenderType: { select: SELECT_CLAVE_SAT } })
+    })
+
+    it.each([
+      ['entra al cajón hoy', { countsAsPhysicalCash: true }, false],
+      ['entró al cajón cuando se cobró', {}, true],
+      ['entró al cajón cuando se cobró, aunque hoy diga 31', { satFormaPago: '31' }, true],
+      ['no es exactamente la app', { normalizedName: 'rappicard' }, false],
+    ])('🔴 «Rappi» que %s ⇒ no se factura con 31', async (_n, cambio, tenderCountsAsCash) => {
+      const tenderType = {
+        name: 'Rappi',
+        normalizedName: 'rappi',
+        systemKind: null,
+        satFormaPago: null,
+        countsAsPhysicalCash: false,
+        ...cambio,
+      }
+      orderMock.mockResolvedValue(
+        anOrder({ payments: [{ ...transferencia, method: 'OTHER', tenderSatFormaPago: null, tenderCountsAsCash, tenderType }] }),
+      )
+      emisorMock.mockResolvedValue([unEmisor()])
+      expect((await cargar()).motivo?.code).toBe('FORMA_DE_PAGO_SIN_SAT')
+    })
+
+    // Codex r3 #5: la global toma la forma de mayor importe; la individual pedía clave también al abono chico.
+    it.each([
+      ['la app fue más', 80, 20, { tenderSatFormaPago: '31' }],
+      ['el vale fue más', 20, 80, null],
+    ])('🔴 app + vale sin clave, sin terminal (%s) ⇒ sólo se detiene si al de mayor importe le falta', async (_n, app, vale, esperado) => {
+      orderMock.mockResolvedValue(
+        anOrder({
+          payments: [
+            { ...transferencia, method: 'OTHER', amount: D(app), tenderSatFormaPago: null, ...rappi('31') },
+            {
+              ...transferencia,
+              method: 'OTHER',
+              amount: D(vale),
+              tenderSatFormaPago: null,
+              tenderType: { name: 'Vale', systemKind: null, satFormaPago: null },
+            },
+          ],
+        }),
+      )
+      emisorMock.mockResolvedValue([unEmisor()])
+      const { bundle, motivo } = await cargar()
+      if (esperado) expect(bundle).toMatchObject(esperado)
+      else expect(motivo).toMatchObject({ code: 'FORMA_DE_PAGO_SIN_SAT', texto: expect.stringContaining('«Vale»') })
+    })
+
+    it.each([
+      ['Uber', true],
+      ['UBER', true],
+      ['Didi', true],
       ['Vale de despensa', false],
       ['Clip', false],
       ['Rappi efectivo', false],

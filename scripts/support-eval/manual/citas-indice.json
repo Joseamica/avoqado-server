@@ -11317,12 +11317,6 @@
         "sourceRef": "76fa6f62fadd872c9e24d88fab6a5954448bbb16"
       }
     ],
-    "avoqado-web-dashboard:avoqado-server/src/services/delivery-channels/core/deliveryTenderProvisioning.service.ts": [
-      {
-        "pagina": "dashboard/facturas/facturar-una-venta",
-        "sourceRef": "17c489b4e9103f1b2b0e61dc96b4d18dd658ca07"
-      }
-    ],
     "avoqado-web-dashboard:avoqado-server/src/services/delivery-channels/providers/rappi/rappi.mapper.ts": [
       {
         "pagina": "dashboard/facturas/facturar-una-venta",
@@ -11364,6 +11358,12 @@
       }
     ],
     "avoqado-web-dashboard:avoqado-server/src/services/fiscal/cfdiGlobal.service.ts": [
+      {
+        "pagina": "dashboard/facturas/facturar-una-venta",
+        "sourceRef": "17c489b4e9103f1b2b0e61dc96b4d18dd658ca07"
+      }
+    ],
+    "avoqado-web-dashboard:avoqado-server/src/services/fiscal/formaDePagoGanadora.ts": [
       {
         "pagina": "dashboard/facturas/facturar-una-venta",
         "sourceRef": "17c489b4e9103f1b2b0e61dc96b4d18dd658ca07"

@@ -787,7 +787,7 @@ describe('C1 · ticketParaGlobal — entra con su foto o sale con su motivo', ()
     expect(entra('03', '31')).toMatchObject({ ok: true, orden: { formaPago: '03' } })
     // Rappi cobrado en efectivo: el cobro va ligado al tipo «Rappi», pero es efectivo (01).
     expect(entra(null, '31', 'CASH')).toMatchObject({ ok: true, orden: { formaPago: '01' } })
-    expect((ORDER_SELECT.payments.select.tenderType.select as Record<string, unknown>).satFormaPago).toBe(true)
+    expect(ORDER_SELECT.payments.select).toMatchObject({ tenderCountsAsCash: true, tenderType: { select: SELECT_CLAVE_SAT } })
   })
   it('🔴 I2: si la parte sin forma mezcla un tipo propio con un monedero, el texto es el de soporte (el monedero no se arregla en Tipos de pago)', () => {
     const t = ticketParaGlobal(
@@ -2411,6 +2411,7 @@ import {
 } from '../../../../src/services/fiscal/cfdiGlobal.service'
 import { esLlaveComplementaria, llavePrincipalDe } from '../../../../src/services/fiscal/exclusionGlobal'
 import { MOTIVO_ANIO_FUERA } from '../../../../src/services/fiscal/globalPeriod'
+import { SELECT_CLAVE_SAT } from '../../../../src/services/fiscal/formaDePagoGanadora'
 
 describe('C1 · Tarea 11 — la global complementaria (unitarias)', () => {
   const P = 'cfdi-global-e1-2026-09-04'
