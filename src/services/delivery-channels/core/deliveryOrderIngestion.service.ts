@@ -140,8 +140,12 @@ const SKU_RENGLON_ENVIO = 'delivery-envio'
  * `delivery-envio` (y lleve existencias) no se toma ni se toca.
  */
 const ID_PROPIO_ENVIO = 'AVOQADO:ENVIO_DE_REPARTO'
-/** Clave SAT «Servicios de envío» y unidad «Unidad de servicio»: el envío se factura como servicio. */
-const SAT_ENVIO = { satProductKey: '78102203', satUnitKey: 'E48' }
+/**
+ * Clave SAT 90101800 «Servicios de comida para llevar y a domicilio» y unidad E48 «Unidad de servicio», la misma que el concepto
+ * «Cargos del pedido a domicilio» de Uber (cfdi.service). Antes era 78102203, que en el catálogo del SAT es envío de correo
+ * (hz:a0119304:D1); la migración 20261217180000 corrige los productos «Envío» ya creados.
+ */
+const SAT_ENVIO = { satProductKey: '90101800', satUnitKey: 'E48' }
 
 /**
  * hz:9509ef76:D1 (Codex r1 #1): los canales cuyos cargos del comercio (bolsa, envío propio, pedido pequeño) están documentados como

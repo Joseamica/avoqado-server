@@ -121,7 +121,7 @@ describe('Rappi 2b: ingesta de un pedido con repartidor propio en efectivo', () 
     const envio = o.items.find(i => i.productName === 'Envío')!
     expect(envio.externalId).toMatch(/-envio$/)
     const producto = await prisma.product.findUniqueOrThrow({ where: { id: envio.productId! } })
-    expect(producto.satProductKey).toBe('78102203')
+    expect(producto.satProductKey).toBe('90101800')
     expect(producto.active).toBe(false)
 
     const cocina = await prisma.kdsOrder.findMany({ where: { orderId: order.id }, include: { items: true } })
