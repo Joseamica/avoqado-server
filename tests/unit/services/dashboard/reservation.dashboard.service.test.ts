@@ -5617,6 +5617,44 @@ describe('rescheduleAppointmentReservation', () => {
     })
   })
 
+  // hz:62375354:D3: la reserva que ya tiene su cuenta viva no cambia de personas ni de servicio (la llegada reutiliza esa cuenta).
+  describe('D3 · personas de una reserva que ya tiene cuenta', () => {
+    beforeEach(() => {
+      jest.spyOn(appointmentSlotHoldService, 'lockReservationForReschedule').mockResolvedValue(lockedIdentity({ partySize: 1 }))
+      prismaMock.reservation.findFirst.mockResolvedValue(makeAppt({ partySize: 1 }) as any)
+      prismaMock.$queryRaw.mockResolvedValue([] as any)
+      prismaMock.product.findFirst.mockResolvedValue({ id: 'product-1', type: 'APPOINTMENTS_SERVICE', eventCapacity: null } as any)
+    })
+
+    const ABIERTA =
+      'Esta reserva ya tiene su cuenta RES-14508324, que no cambiaría sola: no se le pueden cambiar las personas ni el servicio. Para sumar a alguien, agenda otra reserva. Si de todos modos hay que cambiarla, cancela esa cuenta y vuelve a intentarlo.'
+    const COBRADA =
+      'Esta reserva ya se cobró en la cuenta RES-14508324: no se le pueden cambiar las personas ni el servicio. Para sumar a alguien, agenda otra reserva; para quitar a alguien, reembolsa su parte en esa cuenta.'
+
+    it.each([
+      ['DASHBOARD', 'CONFIRMED', 'PENDING', ABIERTA],
+      ['MCP', 'CONFIRMED', 'PARTIAL', ABIERTA],
+      ['DASHBOARD', 'COMPLETED', 'PAID', COBRADA],
+      ['MCP', 'COMPLETED', 'REFUNDED', COBRADA],
+    ] as const)('desde %s, cuenta %s/%s: se niega con su porqué y no escribe nada', async (writeOrigin, status, paymentStatus, message) => {
+      prismaMock.order.findFirst.mockImplementation((async ({ where }: any) =>
+        where.mergedIntoOrderId ? null : { id: 'order-1', orderNumber: 'RES-14508324', status, paymentStatus }) as any)
+      await expect(updateReservation(VENUE, 'res-appt-1', { partySize: 2 }, { writeOrigin }, 'staff-1')).rejects.toMatchObject({
+        statusCode: 400,
+        code: 'RESERVATION_HAS_ORDER_EDIT_LOCKED',
+        message,
+      })
+      expect(prismaMock.reservation.update).not.toHaveBeenCalled()
+    })
+
+    it('reenviar las mismas personas no consulta la cuenta', async () => {
+      prismaMock.order.findFirst.mockClear()
+      await updateReservation(VENUE, 'res-appt-1', { partySize: 1, specialRequests: 'Ventana' }, { writeOrigin: 'DASHBOARD' }, 'staff-1')
+      expect(prismaMock.order.findFirst).not.toHaveBeenCalled()
+      expect(prismaMock.reservation.update).toHaveBeenCalled()
+    })
+  })
+
   // hz:cf6cbc51:D2 (deuda 2026-12-06, Codex r1 #6): la cita pagada con créditos de un paquete normal cobró sus lugares al
   // reservar. Cambiarle las personas desde el panel o el MCP no ajustaba el canje: de 2 a 3 quedaba el cobro de 2 (una persona
   // gratis); de 2 a 1 no devolvía nada. Como el Ilimitado: se frena con su porqué y no se escribe nada.

@@ -23,6 +23,8 @@ keywords:
   - editar cita sin internet
   - guardando
   - no me deja cancelar una cita que ya llegó
+  - no me deja cambiar el número de personas de la cita
+  - esta reserva ya tiene su cuenta
 ---
 
 ## Antes de empezar
@@ -41,6 +43,7 @@ keywords:
 - *Reagendar* y *Cancelar* sólo se prenden antes de marcar la llegada del cliente. Si la cita ya cambió en otro aparato (otra recepción la canceló o ya marcó la llegada), el botón sale apagado.
 - Una cita cancelada no se puede volver a abrir.
 - Si sale «Sin número de teléfono», el cliente no recibirá aviso por WhatsApp ni SMS.
+- Si en *Editar* cambias cuántas personas son o el servicio y sale «Esta reserva ya tiene su cuenta…» o «Esta reserva ya se cobró en la cuenta…», no se guardó nada: la cuenta seguiría cobrando lo de antes. Para sumar a alguien, crea otra cita para esa persona. Si la cuenta sigue sin cobrar y de todos modos hay que cambiar la cita, cancela esa cuenta, vuelve a *Editar* y, al marcar la llegada, se abre otra cuenta con lo nuevo. Si ya se cobró y hay que quitar a alguien, reembolsa su parte en esa cuenta.
 
 ## Sin internet
 

@@ -3,6 +3,7 @@ import { vencerLigasAlCancelar } from '@/services/reservation/vencerLigasAlCance
 import { avisarClaseCancelada } from '@/services/reservation/avisosDeClase'
 import { buscarCitaIgual, MENSAJE_CITA_DUPLICADA, POSSIBLE_DUPLICATE_RESERVATION } from '@/services/reservation/citaIgual'
 import { laCitaEsta } from '@/services/reservation/estadoDeCita'
+import { cuentaVivaDeLaLlegada } from '@/services/reservation/createOrderFromReservation'
 import { CHOQUE_DE_ESPECIALISTA, MENSAJE_CHOQUE_DE_ESPECIALISTA } from '@/services/reservation/choqueDeEspecialista'
 import { Prisma, ReservationStatus, ReservationChannel, type Reservation } from '@prisma/client'
 import { BadRequestError, ConflictError, ForbiddenError, NotFoundError } from '../../errors/AppError'
@@ -1898,6 +1899,24 @@ export async function updateReservation(
         throw new BadRequestError(
           'Esta cita tiene un anticipo en línea pendiente de pago: no se le pueden cambiar los servicios ni el número de personas hasta que la clienta pague o venza su liga. Si hace falta cambiarla ya, cancélala y vuelve a agendarla.',
           'DEPOSIT_PENDING_EDIT_LOCKED',
+        )
+      }
+    }
+
+    // hz:62375354:D3: su cuenta ya nació (venta del POS ligada, o una llegada que se deshizo) y la llegada la reutiliza tal cual: con otras
+    // personas o servicio se cobraba lo de antes sin avisar. No se recalcula sola (puede traer más cosas, descuentos o pagos).
+    if (cambiaLoAceptado) {
+      const cuentaId = await cuentaVivaDeLaLlegada(tx, { reservationId, venueId })
+      const cuenta = cuentaId
+        ? await tx.order.findFirst({ where: { id: cuentaId, venueId }, select: { orderNumber: true, status: true, paymentStatus: true } })
+        : null
+      if (cuenta) {
+        const cobrada = cuenta.status === 'COMPLETED' || ['PAID', 'REFUNDED'].includes(cuenta.paymentStatus)
+        throw new BadRequestError(
+          cobrada
+            ? `Esta reserva ya se cobró en la cuenta ${cuenta.orderNumber}: no se le pueden cambiar las personas ni el servicio. Para sumar a alguien, agenda otra reserva; para quitar a alguien, reembolsa su parte en esa cuenta.`
+            : `Esta reserva ya tiene su cuenta ${cuenta.orderNumber}, que no cambiaría sola: no se le pueden cambiar las personas ni el servicio. Para sumar a alguien, agenda otra reserva. Si de todos modos hay que cambiarla, cancela esa cuenta y vuelve a intentarlo.`,
+          'RESERVATION_HAS_ORDER_EDIT_LOCKED',
         )
       }
     }
