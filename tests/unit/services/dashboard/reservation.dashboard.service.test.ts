@@ -4316,7 +4316,9 @@ describe('Reservation Dashboard Service', () => {
         // La lectura previa no la ve (la otra transacción aún no confirma); después del choque, sí.
         const yaChoco = () => prismaMock.reservation.create.mock.calls.length > 0
         prismaMock.reservation.findUnique.mockImplementation((async ({ where }: any) =>
-          where?.venueId_changeRequestKey && yaChoco() ? makeClassReservation({ id: 'res-otra', classSessionId: 'new-session' }) : null) as any)
+          where?.venueId_changeRequestKey && yaChoco()
+            ? makeClassReservation({ id: 'res-otra', classSessionId: 'new-session' })
+            : null) as any)
 
         const err = await fallo({ llaveDelCambio: 'llave-1' })
 
@@ -5636,7 +5638,7 @@ describe('rescheduleAppointmentReservation', () => {
         statusCode: 400,
         code: 'RESERVATION_HAS_ORDER_EDIT_LOCKED',
         message:
-          'Esta reserva ya tiene su cuenta RES-14508324, que no cambiaría sola: aquí ya no se cambian las personas ni el servicio. Para sumar a alguien, agenda otra reserva; cualquier otro ajuste se hace en esa cuenta.',
+          'Esta reserva ya tiene su cuenta RES-14508324, que no cambiaría sola: ya no se le pueden cambiar las personas ni el servicio. Para sumar a alguien, agenda otra reserva.',
       })
       expect(prismaMock.reservation.update).not.toHaveBeenCalled()
     })
@@ -5645,9 +5647,32 @@ describe('rescheduleAppointmentReservation', () => {
     it('pagada con paquete y con cuenta: manda el aviso de la cuenta', async () => {
       conCuenta()
       prismaMock.creditTransaction.aggregate.mockResolvedValue({ _sum: { quantity: -1 } } as any)
-      await expect(updateReservation(VENUE, 'res-appt-1', { partySize: 2 }, { writeOrigin: 'DASHBOARD' }, 'staff-1')).rejects.toMatchObject({
-        code: 'RESERVATION_HAS_ORDER_EDIT_LOCKED',
-      })
+      await expect(updateReservation(VENUE, 'res-appt-1', { partySize: 2 }, { writeOrigin: 'DASHBOARD' }, 'staff-1')).rejects.toMatchObject(
+        {
+          code: 'RESERVATION_HAS_ORDER_EDIT_LOCKED',
+        },
+      )
+    })
+
+    // Codex r2 #2: «Cancela y crea una nueva» (varios servicios) y «cancélala y reserva de nuevo» (clase) también dejarían la cuenta suelta.
+    it.each([
+      ['varios servicios', { productIds: ['product-1', 'product-2'] }],
+      ['una clase', { classSessionId: 'session-1' }],
+    ])('de %s y con cuenta, cambiar el servicio: manda el aviso de la cuenta', async (_caso, reserva) => {
+      conCuenta()
+      jest.spyOn(appointmentSlotHoldService, 'lockReservationForReschedule').mockResolvedValue(lockedIdentity({ partySize: 1, ...reserva }))
+      await expect(
+        updateReservation(VENUE, 'res-appt-1', { productId: 'product-9' }, { writeOrigin: 'DASHBOARD' }, 'staff-1'),
+      ).rejects.toMatchObject({ code: 'RESERVATION_HAS_ORDER_EDIT_LOCKED' })
+    })
+
+    // Codex r2 #4: unida a una cuenta que ya no se encuentra (cadena larga, borrada): tampoco nace otra, así que se niega sin número.
+    it('unida a una cuenta que ya no se encuentra: se niega igual', async () => {
+      prismaMock.order.findFirst.mockImplementation((async ({ where }: any) =>
+        where.mergedIntoOrderId ? { mergedIntoOrderId: 'perdida' } : null) as any)
+      await expect(updateReservation(VENUE, 'res-appt-1', { partySize: 2 }, { writeOrigin: 'DASHBOARD' }, 'staff-1')).rejects.toThrow(
+        'Esta reserva ya tiene su cuenta, que no cambiaría sola',
+      )
     })
 
     it('reenviar las mismas personas no consulta la cuenta', async () => {

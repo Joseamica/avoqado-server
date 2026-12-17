@@ -198,12 +198,15 @@ describe('hz:62375354:D3 — cambiar las personas de una reserva que ya tiene cu
     expect(Number((await cuentaDe(primera.orderId!)).total)).toBe(200)
   })
 
-  it('🔴 su cuenta se juntó con otra: se niega y nombra la cuenta donde hoy se cobra', async () => {
+  it('🔴 su cuenta se juntó con otra: se niega y nombra la cuenta donde hoy se cobra, aunque esa ya se haya cancelado', async () => {
     const r = await cita()
     const venta = await ventaDeLaCita(r.id)
     const bebida = await cuentaDeBebida()
     await mergeOrders(venueId!, bebida.id, venta.id)
 
+    await expect(editar(r.id, { partySize: 2 })).rejects.toThrow(bebida.orderNumber)
+    // Cancelada la que la recibió, la llegada ya no abre otra: dejar editar sería atender a 2 sin cobrarles.
+    await cancelOrder(venueId!, bebida.id, 'QA', staffId!)
     await expect(editar(r.id, { partySize: 2 })).rejects.toThrow(bebida.orderNumber)
     expect(await personas(r.id)).toBe(1)
   })

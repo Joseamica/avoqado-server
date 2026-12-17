@@ -3,7 +3,7 @@ import { vencerLigasAlCancelar } from '@/services/reservation/vencerLigasAlCance
 import { avisarClaseCancelada } from '@/services/reservation/avisosDeClase'
 import { buscarCitaIgual, MENSAJE_CITA_DUPLICADA, POSSIBLE_DUPLICATE_RESERVATION } from '@/services/reservation/citaIgual'
 import { laCitaEsta } from '@/services/reservation/estadoDeCita'
-import { cuentaVivaDeLaLlegada } from '@/services/reservation/createOrderFromReservation'
+import { ALIVE_ORDER_EXCLUDED_STATUSES, cuentaUnidaDeLaLlegada } from '@/services/reservation/createOrderFromReservation'
 import { CHOQUE_DE_ESPECIALISTA, MENSAJE_CHOQUE_DE_ESPECIALISTA } from '@/services/reservation/choqueDeEspecialista'
 import { Prisma, ReservationStatus, ReservationChannel, type Reservation } from '@prisma/client'
 import { BadRequestError, ConflictError, ForbiddenError, NotFoundError } from '../../errors/AppError'
@@ -1783,6 +1783,29 @@ export async function updateReservation(
       throw new BadRequestError(`No se puede cambiar: ${laCitaEsta(reservation.status)}.`)
     }
 
+    // hz:62375354:D3: su cuenta ya nació (venta del POS ligada, o una llegada que se deshizo) y la llegada la reutiliza tal cual: con otras
+    // personas o servicio se cobraba lo de antes sin avisar. No se recalcula sola (puede traer más cosas, descuentos o pagos). Cuenta como
+    // la base (`Order_reservationId_alive_or_merged_key`): viva, o unida a otra aunque esa ya se haya cancelado, porque ya no nace otra.
+    // Va primero: los frenos de abajo mandan a cancelar la reserva y dejarían su cuenta suelta (Codex r1 y r2).
+    if (
+      (data.partySize !== undefined && data.partySize !== reservation.partySize) ||
+      (data.productId !== undefined && data.productId !== reservation.productId)
+    ) {
+      const unida = await cuentaUnidaDeLaLlegada(tx, { reservationId, venueId })
+      const cuenta = unida
+        ? unida.destino
+        : await tx.order.findFirst({
+            where: { reservationId, venueId, status: { notIn: ALIVE_ORDER_EXCLUDED_STATUSES } },
+            select: { orderNumber: true },
+          })
+      if (unida || cuenta) {
+        throw new BadRequestError(
+          `Esta reserva ya tiene su cuenta${cuenta ? ` ${cuenta.orderNumber}` : ''}, que no cambiaría sola: ya no se le pueden cambiar las personas ni el servicio. Para sumar a alguien, agenda otra reserva.`,
+          'RESERVATION_HAS_ORDER_EDIT_LOCKED',
+        )
+      }
+    }
+
     // hz:ea4f509b:D2: una reserva de CLASE no cambia de hora sola: se mueve a otra clase (rescheduleClassReservation). Aquí la hora
     // cambiaba y la reserva seguía en la clase vieja (en su lista y con sus lugares). Vale para el panel, el POS y el MCP.
     const cambiaLaHora =
@@ -1811,20 +1834,6 @@ export async function updateReservation(
     const newProductIds = productIdentity.productIds
     const newPartySize = data.partySize ?? reservation.partySize
     const cambiaLoAceptado = productIdentity.changed || newPartySize !== reservation.partySize
-    // hz:62375354:D3: su cuenta ya nació (venta del POS ligada, o una llegada que se deshizo) y la llegada la reutiliza tal cual: con otras
-    // personas o servicio se cobraba lo de antes sin avisar. No se recalcula sola (puede traer más cosas, descuentos o pagos). Va antes que
-    // los frenos de lugares y paquetes, que mandan a cancelar la reserva y dejarían su cuenta suelta; y el texto vale esté abierta, con
-    // abonos, cobrada, reembolsada o unida a otra (Codex r1 #1-#5).
-    if (cambiaLoAceptado) {
-      const cuentaId = await cuentaVivaDeLaLlegada(tx, { reservationId, venueId })
-      const cuenta = cuentaId ? await tx.order.findFirst({ where: { id: cuentaId, venueId }, select: { orderNumber: true } }) : null
-      if (cuenta) {
-        throw new BadRequestError(
-          `Esta reserva ya tiene su cuenta ${cuenta.orderNumber}, que no cambiaría sola: aquí ya no se cambian las personas ni el servicio. Para sumar a alguien, agenda otra reserva; cualquier otro ajuste se hace en esa cuenta.`,
-          'RESERVATION_HAS_ORDER_EDIT_LOCKED',
-        )
-      }
-    }
     // Codex r1 #2: con lugares elegidos en su clase y el mapa prendido, otras personas dejarían lugares ≠ personas (la edición no
     // elige lugares). Con el mapa apagado los lugares viejos no cuentan y la edición sigue (Codex r2 #6).
     if (reservation.classSessionId && newPartySize !== reservation.partySize) {

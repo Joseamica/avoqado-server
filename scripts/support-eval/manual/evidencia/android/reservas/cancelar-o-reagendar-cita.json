@@ -284,7 +284,7 @@
     {
       "ruta": "Problema: la cita ya tiene cuenta y se cambian las personas o el servicio",
       "archivo": "avoqado-server/src/services/dashboard/reservation.dashboard.service.ts",
-      "linea": 1823
+      "linea": 1803
     }
   ],
   "aparato": {
