@@ -195,7 +195,13 @@ export async function getDrawerSessions(
   const where = { venueId, ...(sesionId ? { id: sesionId } : {}) }
 
   const [rows, total] = await Promise.all([
-    prisma.cashDrawerSession.findMany({ where, include: EVENTS_INCLUDE, orderBy: { openedAt: 'desc' }, skip, take: pageSize }),
+    prisma.cashDrawerSession.findMany({
+      where,
+      include: EVENTS_INCLUDE,
+      orderBy: [{ openedAt: 'desc' }, { id: 'desc' }],
+      skip,
+      take: pageSize,
+    }),
     prisma.cashDrawerSession.count({ where }),
   ])
 

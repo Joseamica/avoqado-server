@@ -3098,8 +3098,7 @@ class OrganizationDashboardService {
       // SaleVerification is the source of truth for both portabilidad and review status —
       // it's what the promoter captured at the TPV and what back-office acts on.
       const verification = (order.payments || []).map((p: any) => p.saleVerification).find((v: any) => v != null) as
-        | { status: string; isPortabilidad: boolean }
-        | undefined
+        { status: string; isPortabilidad: boolean } | undefined
 
       const isPortabilidad: boolean = verification?.isPortabilidad ?? (Array.isArray(order.tags) && order.tags.includes('portabilidad'))
 
@@ -4150,7 +4149,8 @@ class OrganizationDashboardService {
             select: { id: true, createdAt: true, payload: true, status: true },
           },
         },
-        orderBy,
+        // El id desempata terminales con el mismo valor (nombre, estado, latido nulo…) entre páginas.
+        orderBy: [orderBy, { id: sortOrder }],
         skip,
         take: pageSize,
       }),

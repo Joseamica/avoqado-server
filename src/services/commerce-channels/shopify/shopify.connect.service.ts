@@ -264,7 +264,7 @@ const LLAVES_CAMBIARON = () =>
   new ConflictError('Las llaves de esta tienda cambiaron mientras conectabas; vuelve a empezar.', 'SHOPIFY_LLAVES_CAMBIARON')
 
 /** 5a: lo de la app del comercio que viaja del intent a la tienda; en PILOTO todo es null (cambiar de método limpia lo otro). */
-type CredencialesDelComercio = { clientId: string | null; clientSecretCiphertext: Uint8Array | null; accessTokenExpiresAt: Date | null }
+type CredencialesDelComercio = { clientId: string | null; clientSecretCiphertext: Prisma.Bytes | null; accessTokenExpiresAt: Date | null }
 const credencialesDe = (intent: ShopifyConnectIntent): CredencialesDelComercio => ({
   clientId: intent.clientId,
   clientSecretCiphertext: intent.clientSecretCiphertext,
@@ -292,7 +292,7 @@ const credencialesDe = (intent: ShopifyConnectIntent): CredencialesDelComercio =
 async function renovarCredencial(
   tx: Prisma.TransactionClient,
   storeId: string,
-  d: { tokenCiphertext: Uint8Array; scopes: string; appKey: ShopifyAppKey } & CredencialesDelComercio,
+  d: { tokenCiphertext: Prisma.Bytes; scopes: string; appKey: ShopifyAppKey } & CredencialesDelComercio,
   intentCreadoEn?: Date,
 ): Promise<{ tokenVersion: number; sucursales: number; reencoladas: number }> {
   const ahora = new Date()
@@ -491,7 +491,7 @@ export async function conectarConAppDelComercio(i: {
   return { reautorizada: true }
 }
 
-type IntentListo = ShopifyConnectIntent & { tokenCiphertext: Uint8Array }
+type IntentListo = ShopifyConnectIntent & { tokenCiphertext: Prisma.Bytes }
 
 async function intentListo(i: { venueId: string; authUserId: string; intent: string }): Promise<IntentListo> {
   const id = readIntentId(i.intent)

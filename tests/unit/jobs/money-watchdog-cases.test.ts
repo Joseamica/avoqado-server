@@ -727,6 +727,8 @@ describe('detector de tarjetas tardías (hz:cf0cb7d8:D2)', () => {
   // hz:fa9494ad:D14: una cuenta viva de una reserva con anticipo pagado que no lo trae aplicado abre su caso (línea 2).
   const anticipo = (extra: Record<string, unknown> = {}) => ({
     order_id: 'ord-1',
+    cuenta_id: 'ord-1',
+    unida: false,
     venue_id: 'venue',
     folio: 'ORD-000000000123',
     estado: 'COMPLETED',
@@ -823,7 +825,10 @@ describe('detector de tarjetas tardías (hz:cf0cb7d8:D2)', () => {
     responder({})
     await casos.abrirCasosPorDetectores([])
     const sql = consultas().find(q => q.includes('JOIN "Reservation" res')) ?? ''
-    expect(sql).toContain(`"Order"."status" NOT IN (${ALIVE_ORDER_EXCLUDED_STATUSES.map(s => `'${s}'`).join(', ')})`)
+    // Viva la cuenta o, si se juntó con otra, la que la recibió (hz:e1c9f36f:D3).
+    expect(sql).toContain(
+      `COALESCE(destino."status", "Order"."status") NOT IN (${ALIVE_ORDER_EXCLUDED_STATUSES.map(s => `'${s}'`).join(', ')})`,
+    )
     expect(sql).toContain('"Order"."reservationId" IS NOT NULL')
     expect(sql).toContain('res."venueId" = "Order"."venueId"')
     expect(sql).toContain(`res."depositStatus" = 'PAID' AND res."refundStatus" IS NULL AND res."depositAmount" > 0`)

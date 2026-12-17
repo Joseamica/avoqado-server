@@ -36,6 +36,12 @@ export interface MobileTransactionFilters {
   method?: PaymentMethod
   dateFrom?: string // ISO date string
   dateTo?: string // ISO date string
+  /**
+   * hz:db9d6bcf:D3 (Codex r1 #4): id del último renglón que el POS ya tiene. Con `dateTo` (su hora), lo que sigue se pide
+   * DESPUÉS de ese renglón en el orden (hora, id) y `page` se ignora: un cobro nuevo con la misma hora ya no recorre a los demás.
+   * Opcional: las apps viejas no lo mandan y paginan por número como siempre.
+   */
+  despuesDe?: string
 }
 
 /**
@@ -46,7 +52,8 @@ export async function getTransactions(venueId: string, page: number, pageSize: n
     throw new NotFoundError('El ID de la sucursal es requerido')
   }
 
-  const skip = (page - 1) * pageSize
+  const porCursor = Boolean(filters?.despuesDe && filters?.dateTo)
+  const skip = porCursor ? 0 : (page - 1) * pageSize
   const take = pageSize
 
   // D1 (IQ, 5-nov-2026): un pago FAILED (no se cobró, p. ej. una venta duplicada anulada) tampoco va: las apps no leen `status`
@@ -68,9 +75,15 @@ export async function getTransactions(venueId: string, page: number, pageSize: n
       if (filters.dateFrom) {
         whereClause.createdAt.gte = new Date(filters.dateFrom)
       }
-      if (filters.dateTo) {
+      if (filters.dateTo && !porCursor) {
         whereClause.createdAt.lte = new Date(filters.dateTo)
       }
+    }
+
+    if (porCursor) {
+      // El mismo orden que la lista: hora desc, id desc. Lo que sigue = más viejo, o del mismo instante con id menor.
+      const hasta = new Date(filters.dateTo!)
+      whereClause.AND = [{ OR: [{ createdAt: { lt: hasta } }, { createdAt: hasta, id: { lt: filters.despuesDe } }] }]
     }
 
     if (filters.search) {
@@ -127,9 +140,7 @@ export async function getTransactions(venueId: string, page: number, pageSize: n
           },
         },
       },
-      orderBy: {
-        createdAt: 'desc',
-      },
+      orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
       skip,
       take,
     }),
@@ -176,6 +187,8 @@ export async function getTransactions(venueId: string, page: number, pageSize: n
       page,
       pageSize,
       pageCount: Math.ceil(total / pageSize),
+      // Con `despuesDe`, `total` es lo que queda desde ese renglón: hay más si `total` > lo que vino en `data`.
+      ...(porCursor ? { porCursor: true } : {}),
     },
   }
 }

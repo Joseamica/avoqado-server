@@ -133,6 +133,8 @@ import {
   issueCfdiForOrderController,
   quienFacturaLaVentaController,
   confirmOrderPriceContractController,
+  confirmarFormaDePagoController,
+  formaDePagoDeLaVentaController,
   listCfdisController,
   extraccionesPendientesController,
   productosSinClaveSatController,
@@ -377,6 +379,7 @@ import { createTerminalOrderSchema } from '../schemas/dashboard/terminalOrder.sc
 import {
   issueCfdiSchema,
   confirmPriceContractSchema,
+  formaDePagoComprobadaSchema,
   listCfdisSchema,
   cancelCfdiSchema,
   sendCfdiEmailSchema,
@@ -3816,6 +3819,23 @@ router.post(
   checkFeatureAccess('CFDI'),
   checkPermission('cfdi:configure'),
   confirmOrderPriceContractController,
+)
+
+// hz:9509ef76:D2: el dueño comprueba con el comprobante del cliente si lo cobrado en una app fue crédito o débito (sólo para la factura).
+router.get(
+  '/venues/:venueId/orders/:orderId/forma-de-pago-comprobada',
+  authenticateTokenMiddleware,
+  checkFeatureAccess('CFDI'),
+  checkPermission('cfdi:view'),
+  formaDePagoDeLaVentaController,
+)
+router.post(
+  '/venues/:venueId/orders/:orderId/forma-de-pago-comprobada',
+  authenticateTokenMiddleware,
+  validateRequest(formaDePagoComprobadaSchema),
+  checkFeatureAccess('CFDI'),
+  checkPermission('cfdi:configure'),
+  confirmarFormaDePagoController,
 )
 
 // ---- CFDI list (paginated) — MUST be registered BEFORE /:cfdiId so bare /cfdi is matched first ----

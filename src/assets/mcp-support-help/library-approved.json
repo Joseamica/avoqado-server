@@ -146,7 +146,7 @@
       ]
     },
     "android/cobro/dividir-la-cuenta": {
-      "sha256": "2371783fad82d5f39e76c03b0a37205068de007897f544b39a4f1b12a84e6e12",
+      "sha256": "5b6bad72955582bd40be9c9fffd01d3d19c8087e54c460ece76d04b886556d96",
       "requiredPermissions": [
         "payments:create"
       ]
@@ -461,7 +461,7 @@
       ]
     },
     "android/reservas/atender-una-cita": {
-      "sha256": "cd45462116d52cd15e7a44d0c669a7221a88f6ab28c26656b2abb22b6f86a8c2",
+      "sha256": "3c1281a24cf84e06c03cf0e07e8892a0f3a17f4404a8370f77c5a30403979721",
       "requiredPermissions": [
         "reservations:read",
         "reservations:update"
@@ -845,8 +845,19 @@
       "sha256": "1a2540f626b83637f6fc4b6c560e7cf32908dc6a41d48fa014c503e5b230d6d3",
       "requiredPermissions": []
     },
+    "dashboard/facturas/factura-con-tarjeta-de-un-pedido-de-app": {
+      "sha256": "3f70dbf4cc38583aea4a7307a665039639a39e1fd8612c4953da75d059713f34",
+      "requiredPermissions": [
+        "cfdi:view",
+        "cfdi:issue",
+        "cfdi:configure",
+        "orders:read"
+      ],
+      "featureCode": "CFDI",
+      "gateKind": "FEATURE"
+    },
     "dashboard/facturas/facturar-una-venta": {
-      "sha256": "906ed4b160db25c0de048bc40a4bcc153014d9e091b382025bd7c05f95064e5b",
+      "sha256": "2458bab227b9f1dc40867cd05d5230d347c2941b276575c7a8cfbe8a282910fd",
       "requiredPermissions": [
         "cfdi:view",
         "cfdi:issue",
@@ -1828,7 +1839,7 @@
       ]
     },
     "windows/cobro/dividir-la-cuenta": {
-      "sha256": "779df4fc4920d85867fdc1ebb66dff422688e1bedc1c8be38994bbbcfb1ac82b",
+      "sha256": "9842d0fb697dfff37a9da4ee90731d65513ea840644c4bef8e52ac02eba725ad",
       "requiredPermissions": [
         "payments:create"
       ]
@@ -2143,7 +2154,7 @@
       ]
     },
     "windows/reservas/atender-una-cita": {
-      "sha256": "1a97f951fab3f391438f05ee15dbbd36ebcd1d336ac3316dee655a14f597b17f",
+      "sha256": "18156c098624924cb7dd07f19b9ee42550460b7f4a924615a5550fb0458c9758",
       "requiredPermissions": [
         "reservations:update"
       ],

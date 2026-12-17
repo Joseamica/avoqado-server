@@ -262,6 +262,7 @@ describe('globalLinesFromOrder — sin renglones tampoco se salta las exclusione
 import { filasD16DelTicket, formaPagoDelTicket, lineasDeHoy, ticketParaGlobal } from '../../../../src/services/fiscal/cfdiGlobal.service'
 import { leerReparto, REPARTO_VERSION } from '../../../../src/services/shared/repartoDescuento'
 import { totalSegunElPacCents } from '../../../../src/services/fiscal/reglaDelPac' // v8 (C1-44)
+import { MOTIVO_CARGOS_DE_LA_APP_CON_IVA_DISTINTO } from '../../../../src/services/fiscal/cfdi.service'
 import {
   conceptoDeReal,
   cuadrarPorTasa,
@@ -473,6 +474,31 @@ describe('C1 · ticketParaGlobal — entra con su foto o sale con su motivo', ()
         ],
       },
     })
+  })
+  it('🔴 hz:9509ef76:D1 · pedido de una app con $5 de cargos del comercio, cobrado $199: entra completo', () => {
+    const t = ticketParaGlobal(
+      ticket([item('burger', 'IVA_16', 194)], 199, {
+        originSystem: 'DELIVERY_PLATFORM',
+        subtotal: Dc(194),
+        deliveryFeeAmount: Dc(5),
+      }) as any,
+    )
+    expect(t).toMatchObject({
+      ok: true,
+      motivoReales: null,
+      orden: { paidCents: 19900, porTratamiento: { IVA_16: 19900 }, lineas: [{ totalCents: 19900, taxRate: 0.16 }] },
+    })
+    expect(ORDER_SELECT).toMatchObject({ deliveryFeeAmount: true })
+  })
+  it('🔴 hz:9509ef76:D1 · cargos del comercio con productos a otra tasa: sale con su motivo', () => {
+    const t = ticketParaGlobal(
+      ticket([item('burger', 'IVA_16', 194), item('pan', 'IVA_0', 50)], 249, {
+        originSystem: 'DELIVERY_PLATFORM',
+        subtotal: Dc(244),
+        deliveryFeeAmount: Dc(5),
+      }) as any,
+    )
+    expect(t).toMatchObject({ ok: false, motivo: 'OTRO', detalle: MOTIVO_CARGOS_DE_LA_APP_CON_IVA_DISTINTO })
   })
   it('🔴 todo-16: entra con las líneas de hoy y la forma de su cobro mayor', () => {
     expect(ticketParaGlobal(ticket([item('pan', 'IVA_16', 116)], 116) as any)).toMatchObject({
@@ -803,6 +829,10 @@ describe('C1 · ticketParaGlobal — entra con su foto o sale con su motivo', ()
       ok: true,
       orden: { formaPago: '31' },
     })
+    // hz:9509ef76:D2: si el dueño comprobó crédito o débito antes de que la global se timbre, el ticket entra con esa forma.
+    expect(
+      ticketParaGlobal(ticket([item('b', 'IVA_16', 100)], 100, { payments: [{ ...deLaApp, formaPagoComprobada: '04' }] }) as any),
+    ).toMatchObject({ ok: true, orden: { formaPago: '04' } })
   })
   it('🔴 I2: si la parte sin forma mezcla un tipo propio con un monedero, el texto es el de soporte (el monedero no se arregla en Tipos de pago)', () => {
     const t = ticketParaGlobal(

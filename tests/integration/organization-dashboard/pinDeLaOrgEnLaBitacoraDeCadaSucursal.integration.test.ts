@@ -89,7 +89,8 @@ it('el cambio de PIN de la organización sale en la bitácora de cada sucursal t
   for (const venueId of [v.a, v.b]) {
     const logs = await bitacoraDe(venueId, 1)
     expect(logs).toHaveLength(1)
-    expect(JSON.stringify(logs[0])).not.toContain('5199')
+    // El valor completo: los ids de la fila (al azar) pueden traer esos 4 dígitos seguidos (hz:c35d6c34:D1).
+    expect(JSON.stringify(logs[0])).not.toContain('"5199"')
   }
   const filas = await prisma.activityLog.findMany({
     where: { action: 'PIN_UPDATED', entityId: persona },

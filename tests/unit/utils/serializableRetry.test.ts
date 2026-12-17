@@ -150,7 +150,10 @@ describe('serializableRetry', () => {
   })
 
   it('propagates reservation P2002 by identity without another attempt', async () => {
-    const original = Object.assign(new Error('Unique constraint'), { code: 'P2002', meta: { target: 'Order_reservationId_alive_key' } })
+    const original = Object.assign(new Error('Unique constraint'), {
+      code: 'P2002',
+      meta: { target: 'Order_reservationId_alive_or_merged_key' },
+    })
     prismaMock.$transaction.mockRejectedValue(original)
     const options = { timeoutMs: 15_000, maxWaitMs: 5_000, baseDelayMs: 0 }
 

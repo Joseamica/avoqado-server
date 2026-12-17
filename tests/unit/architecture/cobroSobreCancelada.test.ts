@@ -194,6 +194,11 @@ Object.assign(ESCRITORES, {
     clase: 'ADMIN: crea/corrige únicamente el cobro marcado de prueba del negocio de testing.',
     marcadores: [],
   },
+  'services/fiscal/formaDePagoComprobada.service.ts#confirmarFormaDePago': {
+    clase:
+      'ADMIN: el dueño anota con qué tarjeta se pagó en la app (sólo la forma de pago de la factura); no cambia importe, estado ni la cuenta.',
+    marcadores: [],
+  },
   'services/dashboard/testing.dashboard.service.ts#deleteTestPayment': {
     clase: 'ADMIN: borra únicamente el registro de prueba seleccionado por el operador autorizado.',
     marcadores: [],

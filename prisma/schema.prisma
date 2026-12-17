@@ -4960,9 +4960,9 @@ model Order {
   // Originating reservation — set by check-in auto-conversion so the cashier
   // sees the booked services + picked modifiers pre-populated. Idempotency
   // anchor: createOrderFromReservation skips when an ALIVE order already exists.
-  // DB-level guarantee (Fase 0.C, migration 20260822150000): partial unique index
-  // `Order_reservationId_alive_key` ON (reservationId) WHERE reservationId IS NOT NULL
-  // AND status NOT IN ('CANCELLED','DELETED') — Prisma can't express it here; the
+  // DB-level guarantee (migration 20261216180000): partial unique index
+  // `Order_reservationId_alive_or_merged_key` ON (reservationId) WHERE reservationId IS NOT NULL
+  // AND (status NOT IN ('CANCELLED','DELETED') OR mergedIntoOrderId IS NOT NULL) — Prisma can't express it here; the
   // loser of a concurrent check-in gets P2002 and is handed the winner's order.
   reservationId String?
   reservation   Reservation? @relation("OrderFromReservation", fields: [reservationId], references: [id], onDelete: SetNull)
@@ -5606,6 +5606,9 @@ model Payment {
   tenderCountsAsCash      Boolean?
   tenderCaptureTip        Boolean?
   tenderSatFormaPago      String?           @db.VarChar(2)
+  /// hz:9509ef76:D2: la forma del SAT que el dueño eligió con el comprobante del cliente (04 crédito, 28 débito, 31 intermediario) en
+  /// un cobro que hizo Rappi, Uber Eats o DiDi Food. Sólo la lee la factura (`formaDeclarada`); null = nadie la eligió.
+  formaPagoComprobada     String?           @db.VarChar(2)
   tenderCommissionPercent Decimal?          @db.Decimal(5, 2)
   tenderCommissionAmount  Decimal?          @db.Decimal(10, 2)
 
