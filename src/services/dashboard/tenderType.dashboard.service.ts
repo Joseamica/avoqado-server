@@ -642,29 +642,39 @@ export async function getTenderCommissionsReport(
   // `FAST`, y es justo donde más se usan los tipos propios. Filtrar por REGULAR mostraba
   // CERO en el caso más común (encontrado validando contra datos reales, no con mocks).
   const cobros = { type: { not: 'REFUND' as const } }
+  // Un renglón por TIPO, con su nombre de HOY, como el Resumen de ventas (D12.3): lo pagado dentro de Rappi/Uber guarda el cobro sin
+  // `tenderLabel` y el efectivo de Rappi sí lo guarda, así que agrupar por ese texto daba «Sin nombre» y partía el tipo (hz:9509ef76:D5).
   const conteos = await prisma.payment.groupBy({
-    by: ['tenderTypeId', 'tenderLabel'],
+    by: ['tenderTypeId'],
     where: { ...base, ...cobros },
     _count: { _all: true },
   })
   const grouped = await prisma.payment.groupBy({
-    by: ['tenderTypeId', 'tenderLabel'],
+    by: ['tenderTypeId'],
     where: {
       ...base,
       OR: [cobros, { type: 'REFUND', processorData: { path: ['provenance'], equals: 'PROVIDER_ADJUSTMENT' } }],
     },
     _sum: { tenderCommissionAmount: true, amount: true, tipAmount: true },
   })
-  const llave = (g: { tenderTypeId: string | null; tenderLabel: string | null }) => `${g.tenderTypeId}|${g.tenderLabel}`
-  const cobrosPorTipo = new Map(conteos.map(c => [llave(c), c._count._all]))
+  const ids = grouped.map(g => g.tenderTypeId as string)
+  const tipos = ids.length
+    ? await prisma.venueTenderType.findMany({
+        where: { venueId, id: { in: ids } },
+        select: { id: true, name: true },
+        take: ids.length,
+      })
+    : []
+  const nombrePorTipo = new Map(tipos.map(t => [t.id, t.name]))
+  const cobrosPorTipo = new Map(conteos.map(c => [c.tenderTypeId, c._count._all]))
 
   const rows: TenderCommissionRow[] = grouped.map(g => {
     const commission = Number(g._sum.tenderCommissionAmount ?? 0)
     const gross = Number(g._sum.amount ?? 0)
     return {
       tenderTypeId: g.tenderTypeId as string,
-      tenderLabel: g.tenderLabel ?? 'Sin nombre',
-      count: cobrosPorTipo.get(llave(g)) ?? 0,
+      tenderLabel: nombrePorTipo.get(g.tenderTypeId as string) ?? 'Sin nombre',
+      count: cobrosPorTipo.get(g.tenderTypeId) ?? 0,
       gross,
       commission,
       net: Number((gross - commission).toFixed(2)),
