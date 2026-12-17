@@ -540,19 +540,36 @@ describe('el mismo SPEI con otro importe (Codex C r1 #1)', () => {
     ])
   })
 
-  it('si el caso no se abre: logger.error y sale el 409 de siempre, sin decir que quedó un caso', async () => {
+  it('(Codex C r3 #4) si el caso no se guarda: logger.error y 503 CASO_NO_GUARDADO para reintentar, nunca el 409 sin caso', async () => {
     conAbonoExistente()
     ;(abrirCasos as jest.Mock).mockRejectedValueOnce(new Error('base caída'))
     const error = await devolver().catch(e => e)
     expect(error).toMatchObject({
-      statusCode: 409,
-      code: 'DEPOSITO_IMPORTE_DISTINTO',
-      message: 'Revisa los datos del SPEI: este depósito ya está registrado con otro importe',
+      statusCode: 503,
+      code: 'CASO_NO_GUARDADO',
+      message: 'No pudimos guardar el caso de este SPEI en «Casos de dinero». Intenta otra vez.',
     })
     expect(logger.error).toHaveBeenCalledWith(
       expect.stringContaining('no se pudo abrir su caso'),
       expect.objectContaining({ key: 'spei-importe-distinto:abono:dep_1:55000' }),
     )
+  })
+
+  it('(Codex C r3 #4) al reintentar, la misma captura vuelve a chocar y guarda el caso con la MISMA llave: sale el 409 con «Quedó un caso…»', async () => {
+    conAbonoExistente()
+    ;(abrirCasos as jest.Mock).mockRejectedValueOnce(new Error('base caída'))
+    await expect(devolver()).rejects.toMatchObject({ statusCode: 503, code: 'CASO_NO_GUARDADO' })
+
+    conAbonoExistente()
+    await expect(devolver()).rejects.toMatchObject({
+      statusCode: 409,
+      code: 'DEPOSITO_IMPORTE_DISTINTO',
+      message:
+        'Revisa los datos del SPEI: este depósito ya está registrado con otro importe. Quedó un caso en «Casos de dinero» para revisarlo',
+    })
+    expect(abrirCasos).toHaveBeenCalledTimes(2)
+    const llaves = (abrirCasos as jest.Mock).mock.calls.map(([, casos]) => casos[0].key)
+    expect(llaves).toEqual(['spei-importe-distinto:abono:dep_1:55000', 'spei-importe-distinto:abono:dep_1:55000'])
   })
 })
 
@@ -621,14 +638,14 @@ describe('una salida capturada en OTRA devolución (Codex C r2 #1)', () => {
     ])
   })
 
-  it('si el caso no se abre: logger.error y sale el 409 de siempre, sin decir que quedó un caso', async () => {
+  it('(Codex C r3 #4) si el caso no se guarda: logger.error y 503 CASO_NO_GUARDADO para reintentar, nunca el 409 sin caso', async () => {
     conSalidaEnOtraDevolucion()
     ;(abrirCasos as jest.Mock).mockRejectedValueOnce(new Error('base caída'))
     const error = await capturar().catch(e => e)
     expect(error).toMatchObject({
-      statusCode: 409,
-      code: 'SALIDA_YA_USADA',
-      message: 'Esa transferencia de salida ya cerró otra devolución',
+      statusCode: 503,
+      code: 'CASO_NO_GUARDADO',
+      message: 'No pudimos guardar el caso de este SPEI en «Casos de dinero». Intenta otra vez.',
     })
     expect(logger.error).toHaveBeenCalledWith(
       expect.stringContaining('no se pudo abrir su caso'),

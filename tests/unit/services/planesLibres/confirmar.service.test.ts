@@ -43,6 +43,7 @@ import { resolvePlanNotificationTarget } from '@/services/access/planNotificatio
 import { writeLegacyActivityAuditTx } from '@/services/activityAudit.service'
 import { bancoDeAvoqado, darDestino, porQueNoSePuede, registrarAbono, registroEstrenado } from '@/services/depositos/depositos.service'
 import emailService from '@/services/email.service'
+import * as abrirCasosMod from '@/services/moneyCases/abrirCasos'
 import { crearContratoLocal, terminarContratoLocal } from '@/services/planesLibres/contratoLocal.service'
 import { cambiarElPlan } from '@/services/planesLibres/cortesia.service'
 import { intentosDelAviso } from '@/services/planesLibres/pagoManual/avisosDePago.service'
@@ -251,7 +252,11 @@ describe('confirmarIntento · registrar el abono (r9, familia A)', () => {
   it('ya CONFIRMADO y la misma llave con otro importe: DEPOSITO_IMPORTE_DISTINTO, nunca yaEstaba', async () => {
     prismaMock.intentoDePago.findUnique.mockResolvedValue(intento({ estado: 'CONFIRMADO' }))
     prismaMock.depositoRecibido.findUnique.mockResolvedValue(abono({ destino: 'PLAN', intentoId: INTENTO, montoCents: 50000 }))
+    // Codex C r3 #4: el caso tiene que guardarse para que salga el 409 (si no, es un 503 para reintentar).
+    const abrir = jest.spyOn(abrirCasosMod, 'abrirCasos').mockResolvedValueOnce(1)
     await expect(confirmarIntento(INTENTO, STAFF, confirmacion())).rejects.toMatchObject({ code: 'DEPOSITO_IMPORTE_DISTINTO' })
+    expect(abrir).toHaveBeenCalledTimes(1)
+    abrir.mockRestore()
   })
 
   it('resuelto de otra forma (otro depósito, NO_LLEGO o LIGADO): 409 AVISO_RESUELTO sin escribir', async () => {

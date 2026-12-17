@@ -160,6 +160,7 @@ export const TEXTO = {
   SIN_PENDIENTE: 'Este depósito ya no tiene nada pendiente por resolver',
   CON_DESTINO: 'Este depósito ya tiene destino: no se corrige',
   PAGO_CON_SOBRANTE_EN_CURSO: 'El sobrante de este pago ya se está devolviendo o ya se resolvió: no se puede acortar',
+  CASO_NO_GUARDADO: 'No pudimos guardar el caso de este SPEI en «Casos de dinero». Intenta otra vez.',
 } as const
 
 export const devolucionTomada = (persona: string) => `La está devolviendo ${persona}`
@@ -193,7 +194,7 @@ const esP2002 = (e: unknown) => e instanceof Prisma.PrismaClientKnownRequestErro
  */
 export class ConflictoConCaso extends ConflictError {
   constructor(
-    readonly sinCaso: string,
+    sinCaso: string,
     code: string,
     readonly caso: CasoNuevo,
   ) {
@@ -267,9 +268,12 @@ function salidaEnOtraDevolucion(
 }
 
 /**
- * Corre la transacción y, si salió con un `ConflictoConCaso`, abre su caso (ya revertida) y lo vuelve a lanzar. Si el caso no se
- * abre, `logger.error` y sale el 409 de siempre, sin decir que quedó un caso. Conserva su nombre de r1, pero no sólo cubre el otro
- * importe: también la salida capturada en otra devolución (Codex C r2 #1).
+ * Corre la transacción y, si salió con un `ConflictoConCaso`, abre su caso (ya revertida) y lo vuelve a lanzar. Conserva su nombre
+ * de r1, pero no sólo cubre el otro importe: también la salida capturada en otra devolución (Codex C r2 #1).
+ *
+ * Codex C r3 #4: si el caso no se guarda, `logger.error` y un 503 `CASO_NO_GUARDADO` para que lo intenten otra vez, nunca el 409
+ * sin caso (la discrepancia que ya cotejó el founder quedaría sólo en el log). Al reintentar, la misma captura vuelve a chocar y
+ * vuelve a abrir el caso: su llave lo hace idempotente.
  */
 export async function conCasoSiElImporteNoCuadra<T>(fn: () => Promise<T>): Promise<T> {
   try {
@@ -280,7 +284,7 @@ export async function conCasoSiElImporteNoCuadra<T>(fn: () => Promise<T>): Promi
       await abrirCasos(prisma, [e.caso])
     } catch (error) {
       logger.error('SPEI en conflicto: no se pudo abrir su caso de dinero', { key: e.caso.key, venueId: e.caso.venueId, error })
-      throw new ConflictError(e.sinCaso, e.code)
+      throw new ServiceUnavailableError(TEXTO.CASO_NO_GUARDADO, 'CASO_NO_GUARDADO')
     }
     throw e
   }
