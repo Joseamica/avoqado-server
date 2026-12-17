@@ -16,11 +16,19 @@ describe('getTenderCommissionsReport', () => {
   beforeEach(() => {
     jest.clearAllMocks()
     prismaMock.venue.findUnique.mockResolvedValue({ id: 'venue-1', timezone: 'America/Mexico_City' })
+    // El catálogo del negocio: de aquí sale el nombre de cada renglón (el de HOY), no del cobro.
+    prismaMock.venueTenderType.findMany.mockResolvedValue([
+      { id: 'tender-uber', name: 'Uber Eats' },
+      { id: 'tender-rappi', name: 'Rappi' },
+      { id: 'tender-vale', name: 'Vale' },
+      { id: 't-a', name: 'Chico' },
+      { id: 't-b', name: 'Caro' },
+      { id: 'tender-anticipo', name: 'Pagado en línea' },
+    ])
   })
 
   const fila = (over: Record<string, unknown> = {}) => ({
     tenderTypeId: 'tender-uber',
-    tenderLabel: 'Uber Eats',
     _sum: { tenderCommissionAmount: 45, amount: 150, tipAmount: 0 },
     _count: { _all: 3 },
     ...over,
@@ -33,6 +41,33 @@ describe('getTenderCommissionsReport', () => {
 
     expect(r.rows[0]).toMatchObject({ tenderLabel: 'Uber Eats', commission: 45, gross: 150, count: 3 })
     expect(r.totalCommission).toBe(45)
+  })
+
+  it('🔴 lo pagado dentro de Rappi y de Uber (el cobro no guarda nombre) sale con el nombre del catálogo, no «Sin nombre» (hz:9509ef76:D5)', async () => {
+    prismaMock.payment.groupBy.mockResolvedValue([
+      fila({ tenderTypeId: 'tender-rappi', _sum: { tenderCommissionAmount: 99, amount: 495, tipAmount: 0 }, _count: { _all: 5 } }),
+      fila({ _sum: { tenderCommissionAmount: 30, amount: 194, tipAmount: 0 }, _count: { _all: 1 } }),
+    ])
+
+    const r = await getTenderCommissionsReport('venue-1', {})
+
+    expect(r.rows.map(x => [x.tenderLabel, x.count, x.gross])).toEqual([
+      ['Rappi', 5, 495],
+      ['Uber Eats', 1, 194],
+    ])
+    // Sólo el catálogo de ESTE negocio.
+    expect(prismaMock.venueTenderType.findMany.mock.calls[0][0].where).toEqual({
+      venueId: 'venue-1',
+      id: { in: ['tender-rappi', 'tender-uber'] },
+    })
+  })
+
+  it('🔴 un renglón por forma de pago: ni un cambio de nombre ni el efectivo de Rappi cobrado en la caja la parten en dos', async () => {
+    prismaMock.payment.groupBy.mockResolvedValue([fila()])
+
+    await getTenderCommissionsReport('venue-1', {})
+
+    for (const [args] of prismaMock.payment.groupBy.mock.calls) expect(args.by).toEqual(['tenderTypeId'])
   })
 
   it('el neto es lo que le queda al negocio después de la comisión', async () => {
@@ -48,7 +83,6 @@ describe('getTenderCommissionsReport', () => {
       fila(),
       fila({
         tenderTypeId: 'tender-vale',
-        tenderLabel: 'Vale',
         _sum: { tenderCommissionAmount: null, amount: 80, tipAmount: 0 },
         _count: { _all: 2 },
       }),
@@ -64,13 +98,11 @@ describe('getTenderCommissionsReport', () => {
     prismaMock.payment.groupBy.mockResolvedValue([
       fila({
         tenderTypeId: 't-a',
-        tenderLabel: 'Chico',
         _sum: { tenderCommissionAmount: 5, amount: 50, tipAmount: 0 },
         _count: { _all: 1 },
       }),
       fila({
         tenderTypeId: 't-b',
-        tenderLabel: 'Caro',
         _sum: { tenderCommissionAmount: 200, amount: 600, tipAmount: 0 },
         _count: { _all: 9 },
       }),
@@ -125,7 +157,6 @@ describe('getTenderCommissionsReport', () => {
     // La base contesta como Postgres: sin la marca que lo excluye, el grupo trae el anticipo aplicado al llegar.
     const anticipo = fila({
       tenderTypeId: 'tender-anticipo',
-      tenderLabel: 'Pagado en línea',
       _sum: { tenderCommissionAmount: null, amount: 50, tipAmount: 0 },
       _count: { _all: 1 },
     })

@@ -8,6 +8,7 @@
 
 import { PaymentMethod, Prisma, TransactionStatus } from '@prisma/client'
 import { filtroPorFolio } from '@/services/shared/filtroPorFolio'
+import { nombreDelPago } from '@/services/shared/nombreDelPago'
 import { NotFoundError } from '../../errors/AppError'
 import prisma from '../../utils/prismaClient'
 import { etiquetaDeFicha } from '../../utils/etiquetaDeCuenta'
@@ -99,6 +100,9 @@ export async function getTransactions(venueId: string, page: number, pageSize: n
         amount: true,
         tipAmount: true,
         method: true,
+        // hz:9509ef76:D6: con qué se pagó un `OTHER` (`nombreDelPago`).
+        tenderLabel: true,
+        externalSource: true,
         status: true,
         cardBrand: true,
         maskedPan: true,
@@ -146,6 +150,8 @@ export async function getTransactions(venueId: string, page: number, pageSize: n
       amount: Number(p.amount),
       tipAmount: Number(p.tipAmount),
       method: p.method,
+      // Aditivo (hz:9509ef76:D6): «Rappi», «Vales», «Tarjeta (otra terminal)»; null = basta el método.
+      tenderLabel: nombreDelPago(p),
       status: p.status,
       cardBrand: p.cardBrand,
       maskedPan: p.maskedPan,
@@ -401,7 +407,8 @@ export async function getTransactionDetail(venueId: string, paymentId: string) {
     storeCreditOption: opcionDeSaldoAFavor(cobroParaDevolver),
     // Aditivo: en la devolución a saldo, a quién se abonó (reimpresión del ticket).
     ...reimpresionDeSaldo(saldo),
-    tenderLabel: payment.tenderLabel ?? null,
+    // El mismo nombre que la lista, la cuenta y el recibo: lo pagado dentro de una app o en otra terminal no guarda `tenderLabel`.
+    tenderLabel: nombreDelPago(payment),
     // Aditivo (IVA por producto, plan 7a, D3; r1 #1, #2, #9; r2 R2-6, R2-9; r3 R3-11): el comprobante COMPLETO —subtotal, cargo,
     // IVA agregado, propina, total y si es devolución—, el mismo que el recibo digital. La reimpresión lo usa tal cual y no vuelve
     // a leer `amount`/`tipAmount` (que siguen aquí arriba, vivos, como siempre).
