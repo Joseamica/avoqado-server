@@ -30,6 +30,7 @@ import {
   RESERVATION_ORDER_MERGED,
   textoDeCitaConCuenta,
   textoDeCuentaUnida,
+  tomarReservaDeHoy,
   UNICO_CUENTA_DE_LA_RESERVA,
 } from '@/services/reservation/createOrderFromReservation'
 import { abrirCasos } from '@/services/moneyCases/abrirCasos'
@@ -2480,8 +2481,8 @@ export async function crearVentaDeMostradorEnTx(
     normalizedCustomerId,
     resolvedCustomerName,
     resolvedCustomerPhone,
-    linkedReservationId,
   } = prep
+  let { linkedReservationId } = prep
   // 🔴 Una venta, una orden. Con llave, PRIMERO su candado (antes que el de la mesa; nadie más toma esta clave) y la
   // re-verificación: un reintento que llega mientras el primer intento sigue en vuelo espera aquí y sale con ESA orden,
   // nunca con un 409 por un precio que ya se aceptó. Así un 409 de abajo queda acreditado: no había venta con esta llave.
@@ -2499,7 +2500,9 @@ export async function crearVentaDeMostradorEnTx(
   // (`registrarCobroDelDeposito`), la llegada y «Deshacer llegada», antes que la mesa (como la llegada). La lectura de afuera pudo
   // verlo pendiente y pagarse después: aquí, o se ve pagado (409) o el pago espera a que esta cuenta exista.
   if (linkedReservationId) {
-    await tx.$queryRaw`SELECT id FROM "Reservation" WHERE id = ${linkedReservationId} AND "venueId" = ${venueId} FOR UPDATE`
+    // hz:ca62cbc2:D1: si la clase se cambió con el carrito abierto, la venta es de la reserva de hoy: su anticipo, su cuenta y su liga.
+    // Se guarda en `prep` para que el rechazo (`rechazoDeVentaDeCitaUnida`) busque la cuenta de ESA reserva.
+    linkedReservationId = prep.linkedReservationId = await tomarReservaDeHoy(tx, { reservationId: linkedReservationId, venueId })
     const reserva = await tx.reservation.findFirst({
       where: { id: linkedReservationId, venueId },
       select: { depositStatus: true, depositAmount: true, refundStatus: true },

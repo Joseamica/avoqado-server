@@ -41,6 +41,29 @@ function anticipoAplicable(
   return aplicado.greaterThan(0) ? aplicado : null
 }
 
+/**
+ * hz:ca62cbc2:D1 · Toma, hasta el fin de la transacción, la reserva de HOY de un folio que pudo cambiarse de clase, y devuelve su id. El
+ * carrito del POS se queda con el folio con que se abrió; cobrarlo después del cambio debe dejar lo mismo que cobrarlo antes (el cambio
+ * se lleva las cuentas a la reserva nueva). Como en Square, donde una cita reagendada conserva su id, el cobro es de la cita de hoy.
+ *
+ * 🔴 Escribe la fila (sin cambiarle nada) y no sólo la bloquea: el cambio de clase corre en SERIALIZABLE y, si esperaba a esta venta, ya
+ * tomó su foto sin ella. Con un simple `FOR UPDATE` seguía de largo y la cuenta se quedaba en el folio viejo; con la escritura se repite
+ * (40001) y la ve. Cada cambio apunta a una reserva recién creada, así que la cadena siempre termina.
+ */
+export async function tomarReservaDeHoy(
+  tx: Pick<Prisma.TransactionClient, '$queryRaw'>,
+  { reservationId, venueId }: { reservationId: string; venueId: string },
+): Promise<string> {
+  let id = reservationId
+  for (;;) {
+    const filas = await tx.$queryRaw<{ changedToReservationId: string | null }[]>`
+      UPDATE "Reservation" SET "updatedAt" = "updatedAt" WHERE id = ${id} AND "venueId" = ${venueId} RETURNING "changedToReservationId"`
+    const siguiente = filas?.[0]?.changedToReservationId
+    if (!siguiente) return id
+    id = siguiente
+  }
+}
+
 type DestinoDeLaUnion = { orderNumber: string; status: OrderStatus; paymentStatus: PaymentStatus }
 
 /**
