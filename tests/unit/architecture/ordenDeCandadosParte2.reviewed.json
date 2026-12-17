@@ -525,12 +525,17 @@
     "src/services/invitation.service.ts#acceptInvitation": {
       "etiqueta": "acceptInvitation",
       "cantidad": 1,
-      "nota": "hz:be88a847:D1: aceptar toma la invitación y luego el candado del tope; la conversión o el borrado de la demo pueden cruzarse. repetirNoDuplica: quién, dónde y con qué puesto aceptó (la bitácora de después del commit) sale del retorno."
+      "nota": "hz:be88a847:D1: aceptar toma la invitación y luego el candado del tope; la conversión o el borrado de la demo pueden cruzarse. hz:f5c19a81:D1: entre los dos retiene sus sucursales (Venue KEY SHARE, por id). repetirNoDuplica: quién, dónde y con qué puesto aceptó (la bitácora de después del commit) sale del retorno."
     },
     "src/services/dashboard/googleOAuth.service.ts#loginWithGoogle": {
       "etiqueta": "loginWithGoogle",
       "cantidad": 1,
-      "nota": "hz:be88a847:D1: la primera entrada con Google acepta la invitación con los mismos candados que acceptInvitation. El cuerpo sólo toca la base, lee las sucursales en cada intento y devuelve el id y cuántas fueron; la bitácora va después del commit."
+      "nota": "hz:be88a847:D1: la primera entrada con Google acepta la invitación con los mismos candados que acceptInvitation (hz:f5c19a81:D1: con «a todas», también retiene las sucursales). El cuerpo sólo toca la base, lee la organización y las sucursales en cada intento y devuelve el id y cuántas fueron; la bitácora va después del commit."
+    },
+    "src/controllers/dashboard/venues.superadmin.controller.ts#transferVenue": {
+      "etiqueta": "transferVenue",
+      "cantidad": 1,
+      "nota": "hz:f5c19a81:D1: el traslado toma las invitaciones pendientes del negocio y luego el negocio, en el mismo orden que aceptar; una que nace y se acepta entre los dos pasos, o el borrado del negocio, pueden cruzarse. repetirNoDuplica: los cambios de posición y las invitaciones movidas y canceladas (la bitácora de después del commit) salen del retorno."
     },
     "src/services/dashboard/seatReconciliation.service.ts#reactivateSeatCapSuspended": {
       "etiqueta": "reactivateSeatCapSuspended",

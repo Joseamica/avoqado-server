@@ -2537,6 +2537,9 @@ export const ORDER_SELECT = {
   serviceChargeAmount: true,
   // C1: el contrato decide si un ticket con IVA mezclado entra (IVA incluido) o sale con su motivo.
   contratoDePrecio: true,
+  // hz:e1c9f36f:D1: cómo se guardó el precio de los extras (`reconstruirConceptos`), como la individual.
+  reservationId: true,
+  originSystem: true,
   // B3a: las filas de descuento con su reparto, como la individual (una página y una de más; ver filasDeDescuentoCompletas).
   orderDiscounts: DESCUENTOS_PARA_CONCEPTOS,
   payments: {
@@ -2964,7 +2967,7 @@ export function filtrosDeExclusion(): Prisma.OrderWhereInput[] {
 }
 
 /** Fila de orden tal como la carga `loadGlobalCandidates` (PURA para poder probarla sin Prisma). */
-export interface GlobalCandidateOrder {
+export interface GlobalCandidateOrder extends Pick<OrdenParaConceptos, 'reservationId' | 'originSystem'> {
   id: string
   orderNumber: string | null
   subtotal: any

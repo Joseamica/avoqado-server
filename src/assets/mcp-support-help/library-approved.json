@@ -325,7 +325,7 @@
       "gateKind": "FEATURE"
     },
     "android/mesas/abrir-mesa-y-ordenar": {
-      "sha256": "dc24d5ebc2f66d519c0401ca9df7e059956b31823a42091ff48d1145e3214bed",
+      "sha256": "e85d422b1649b1e425f8838f6e9c5f2d2acd280bd8b088f6d6df42717afda587",
       "requiredPermissions": [
         "tables:read",
         "menu:read",
@@ -1384,7 +1384,7 @@
       "gateKind": "FEATURE"
     },
     "dashboard/ventas/crear-liga-pago": {
-      "sha256": "4a4e5b0055c996a5a43d3b2b7674c120cf72404be4ac8ec74bc8b173a30c3ab9",
+      "sha256": "1fd1e9eab2c75fe7adda50095cbe807bc4e4999114ea72d34311362abf061730",
       "requiredPermissions": [
         "payment-link:create"
       ]
@@ -1591,6 +1591,12 @@
       "requiredPermissions": [
         "payments:create"
       ],
+      "featureCode": "TABLE_SERVICE",
+      "gateKind": "FEATURE"
+    },
+    "tpv/mesas/colores-de-mesa-por-tiempo": {
+      "sha256": "1273e1cafefc165d406cb5ef9c2fbd5ba7cc583b98225af11c8db78309ba93e3",
+      "requiredPermissions": [],
       "featureCode": "TABLE_SERVICE",
       "gateKind": "FEATURE"
     },
@@ -2017,7 +2023,7 @@
       "gateKind": "FEATURE"
     },
     "windows/mesas/abrir-mesa-y-ordenar": {
-      "sha256": "d27900750f47d43f650e6832777f85d4f430af0414410367697fcab7accd3ae5",
+      "sha256": "3186adcff5eb932728897e5edcca9c1c10011594bb67d62348f45bf69e6acb93",
       "requiredPermissions": [
         "orders:create"
       ],

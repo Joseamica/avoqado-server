@@ -422,6 +422,8 @@ export async function getCustomerPurchases(
         },
         creditPack: { select: { name: true } },
         itemBalances: {
+          // hz:3a184f5b:D6: sin orden, Postgres regresa al final la fila recién redimida y el segundo «Redimir» caía en otra clase.
+          orderBy: { id: 'asc' },
           include: {
             product: {
               select: { id: true, name: true, type: true },

@@ -1,0 +1,111 @@
+{
+  "pagina": "tpv/mesas/colores-de-mesa-por-tiempo",
+  "sourceRepo": "avoqado-tpv",
+  "sourceRef": "7153b5ae0e23f76d62420e8bb4948ab03a8cff33",
+  "version": "2.24.1 (main, con los colores por tiempo, sin publicar; hz:d9cc7052:D2)",
+  "pasos": [
+    {
+      "paso": 1,
+      "archivo": "app/src/main/java/com/jaac/avoqado_tpv/features/tables/presentation/ColoresDeMesa.kt",
+      "linea": 34,
+      "cita": "TableDisplayStatus.FREE -> conContorno"
+    },
+    {
+      "paso": 1,
+      "archivo": "app/src/main/java/com/jaac/avoqado_tpv/features/tables/presentation/ColoresDeMesa.kt",
+      "linea": 38,
+      "cita": "NivelDeEspera.NORMAL -> solida"
+    },
+    {
+      "paso": 1,
+      "archivo": "app/src/main/java/com/jaac/avoqado_tpv/features/tables/domain/ColoresPorTiempo.kt",
+      "linea": 42,
+      "cita": "minutos >= ajuste.orangeMinutes -> NivelDeEspera.NARANJA"
+    },
+    {
+      "paso": 1,
+      "archivo": "app/src/main/java/com/jaac/avoqado_tpv/features/tables/domain/ColoresPorTiempo.kt",
+      "linea": 41,
+      "cita": "minutos >= ajuste.redMinutes -> NivelDeEspera.ROJO"
+    },
+    {
+      "paso": 1,
+      "archivo": "app/src/main/java/com/jaac/avoqado_tpv/features/tables/domain/ColoresPorTiempo.kt",
+      "linea": 36,
+      "cita": "}.minOrNull()"
+    },
+    {
+      "paso": 1,
+      "archivo": "app/src/main/java/com/jaac/avoqado_tpv/features/tables/domain/model/TableTimeColors.kt",
+      "linea": 4,
+      "cita": "val orangeMinutes: Int = 45, val redMinutes: Int = 90"
+    },
+    {
+      "paso": 2,
+      "archivo": "app/src/main/java/com/jaac/avoqado_tpv/features/tables/domain/model/TableTimeColors.kt",
+      "linea": 3,
+      "cita": "ajuste de la sucursal, en el panel"
+    },
+    {
+      "paso": 3,
+      "archivo": "app/src/main/java/com/jaac/avoqado_tpv/features/tables/domain/ColoresPorTiempo.kt",
+      "linea": 40,
+      "cita": "!ajuste.enabled"
+    },
+    {
+      "paso": 4,
+      "archivo": "app/src/main/java/com/jaac/avoqado_tpv/features/tables/data/TablesRepository.kt",
+      "linea": 180,
+      "cita": "body.settings?.tableTimeColors"
+    },
+    {
+      "paso": 4,
+      "archivo": "app/src/main/java/com/jaac/avoqado_tpv/features/tables/presentation/TablesScreen.kt",
+      "linea": 300,
+      "cita": "AvoqadoPullToRefresh("
+    }
+  ],
+  "permisos": [],
+  "plan": [
+    {
+      "featureCode": "TABLE_SERVICE",
+      "archivo": "app/src/main/java/com/jaac/avoqado_tpv/core/presentation/screens/WelcomeScreen.kt",
+      "linea": 606
+    }
+  ],
+  "sinInternet": [
+    {
+      "afirmacion": "Los minutos y la hora quedan en la memoria de la app y siguen avanzando sin red",
+      "archivo": "app/src/main/java/com/jaac/avoqado_tpv/features/tables/domain/ColoresPorTiempo.kt",
+      "linea": 31
+    },
+    {
+      "afirmacion": "Una respuesta sin los minutos conserva los últimos",
+      "archivo": "app/src/main/java/com/jaac/avoqado_tpv/features/tables/data/TablesRepository.kt",
+      "linea": 185
+    }
+  ],
+  "rutas": [],
+  "aparato": {
+    "estado": "PROBADO",
+    "aparato": "PAX A910S y Nexgo N86 del laboratorio del Alien, 16-dic",
+    "version": "2.24.1, copias .sandbox.d2b3, reporte docs/audit/2026-12-15-mesas-tpv-cobrar-desde-la-mesa/full-testing/report-bloque-4.md",
+    "fotos": [
+      "docs/audit/2026-12-15-mesas-tpv-cobrar-desde-la-mesa/fotos/12-b4-02-plano-despues.jpg",
+      "docs/audit/2026-12-15-mesas-tpv-cobrar-desde-la-mesa/fotos/14-b4-06-lista-mesas.jpg",
+      "docs/audit/2026-12-15-mesas-tpv-cobrar-desde-la-mesa/fotos/15-b4-08-dueno-con-movimiento.jpg",
+      "docs/audit/2026-12-15-mesas-tpv-cobrar-desde-la-mesa/fotos/16-b4-09-apagados.jpg",
+      "docs/audit/2026-12-15-mesas-tpv-cobrar-desde-la-mesa/fotos/17-b4-10-sin-red.jpg",
+      "docs/audit/2026-12-15-mesas-tpv-cobrar-desde-la-mesa/fotos/32-b4-n86-importe-largo.jpg",
+      "docs/audit/2026-12-15-mesas-tpv-cobrar-desde-la-mesa/fotos/33-b4-n86-cruce-final.jpg"
+    ],
+    "filasCreadas": [],
+    "apkSha256": "9a6961b89d4a0e61d3bc79d68cd6e7d37cf4031cf505802e2eb1c428475ddcd8",
+    "fecha": "2026-12-16"
+  },
+  "codex": {
+    "lote": 1,
+    "ronda": 0,
+    "veredicto": "PENDIENTE"
+  }
+}
