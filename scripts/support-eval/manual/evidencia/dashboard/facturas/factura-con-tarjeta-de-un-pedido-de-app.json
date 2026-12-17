@@ -1,7 +1,7 @@
 {
   "pagina": "dashboard/facturas/factura-con-tarjeta-de-un-pedido-de-app",
   "sourceRepo": "avoqado-web-dashboard",
-  "sourceRef": "282438c593955b4d2b575abcbee914d1c25e1c64",
+  "sourceRef": "29de14b46768934e6ab6477c2f531545c65364a8",
   "version": "feat/hz9509ef76-d2-forma-comprobada",
   "pasos": [
     {
@@ -43,13 +43,13 @@
     {
       "paso": 2,
       "archivo": "src/pages/Cfdi/components/IssueCfdiDialog.tsx",
-      "linea": 430,
-      "cita": "<FormaDePagoDeApp orderId={orderId} open={open} />"
+      "linea": 435,
+      "cita": "<FormaDePagoDeApp orderId={orderId} open={open} onOcupado={setFormaOcupada} />"
     },
     {
       "paso": 2,
       "archivo": "src/pages/Cfdi/components/FormaDePagoDeApp.tsx",
-      "linea": 69,
+      "linea": 87,
       "cita": "<p className=\"font-medium\">{t('formaDePagoApp.title', { app: forma.app })}</p>"
     },
     {
@@ -67,7 +67,7 @@
     {
       "paso": 2,
       "archivo": "src/pages/Cfdi/components/FormaDePagoDeApp.tsx",
-      "linea": 90,
+      "linea": 109,
       "cita": "{t('formaDePagoApp.change')}"
     },
     {
@@ -85,19 +85,19 @@
     {
       "paso": 3,
       "archivo": "src/locales/es/cfdi.json",
-      "linea": 762,
+      "linea": 763,
       "cita": "\"04\": \"Tarjeta de crédito\","
     },
     {
       "paso": 3,
       "archivo": "src/locales/es/cfdi.json",
-      "linea": 763,
+      "linea": 764,
       "cita": "\"28\": \"Tarjeta de débito\","
     },
     {
       "paso": 3,
       "archivo": "src/pages/Cfdi/components/FormaDePagoDeApp.tsx",
-      "linea": 109,
+      "linea": 128,
       "cita": "<Label htmlFor=\"forma-app-nota\">{t('formaDePagoApp.noteLabel')}</Label>"
     },
     {
@@ -109,7 +109,7 @@
     {
       "paso": 4,
       "archivo": "src/pages/Cfdi/components/FormaDePagoDeApp.tsx",
-      "linea": 143,
+      "linea": 163,
       "cita": "{t('formaDePagoApp.save')}"
     },
     {
@@ -121,7 +121,7 @@
     {
       "paso": 4,
       "archivo": "src/pages/Cfdi/components/FormaDePagoDeApp.tsx",
-      "linea": 55,
+      "linea": 73,
       "cita": "toast({ title: t('formaDePagoApp.saved', { forma: `${clave} · ${nombre(clave)}` }) })"
     },
     {
@@ -150,7 +150,7 @@
     {
       "permiso": "cfdi:configure",
       "archivo": "src/pages/Cfdi/components/FormaDePagoDeApp.tsx",
-      "linea": 79
+      "linea": 97
     },
     {
       "permiso": "cfdi:view",
@@ -200,7 +200,7 @@
     {
       "ruta": "Problema: sin permiso, texto de pedírselo al dueño",
       "archivo": "src/pages/Cfdi/components/FormaDePagoDeApp.tsx",
-      "linea": 93
+      "linea": 112
     },
     {
       "ruta": "Problema: texto askOwner",
@@ -210,7 +210,7 @@
     {
       "ruta": "Problema: Guardar con 5 caracteres de nota",
       "archivo": "src/pages/Cfdi/components/FormaDePagoDeApp.tsx",
-      "linea": 45
+      "linea": 63
     },
     {
       "ruta": "Problema: alguien más la cambió (409)",
@@ -220,12 +220,12 @@
     {
       "ruta": "Problema: la factura se está timbrando (409)",
       "archivo": "avoqado-server/src/services/fiscal/formaDePagoComprobada.service.ts",
-      "linea": 118
+      "linea": 127
     },
     {
       "ruta": "Problema: el panel enseña el texto del servidor",
       "archivo": "src/pages/Cfdi/components/FormaDePagoDeApp.tsx",
-      "linea": 59
+      "linea": 77
     },
     {
       "ruta": "Problema: ⋯ › Corregir importe (sustituir)",
@@ -245,12 +245,12 @@
     {
       "ruta": "Problema: el recuadro sale al sustituir",
       "archivo": "src/pages/Cfdi/components/ReplaceCfdiDialog.tsx",
-      "linea": 158
+      "linea": 160
     },
     {
       "ruta": "Problema: el portal QR avisa al cliente",
       "archivo": "src/pages/Payment/AutofacturaPanel.tsx",
-      "linea": 492
+      "linea": 496
     },
     {
       "ruta": "Problema: texto del portal QR",
@@ -266,6 +266,21 @@
       "ruta": "Problema: sólo esa venta, sólo su factura",
       "archivo": "src/locales/es/cfdi.json",
       "linea": 756
+    },
+    {
+      "ruta": "Problema: Emitir factura / Corregir y sustituir apagados mientras el cambio está abierto",
+      "archivo": "src/pages/Cfdi/components/FormaDePagoDeApp.tsx",
+      "linea": 138
+    },
+    {
+      "ruta": "Problema: texto «Guarda o cancela este cambio…»",
+      "archivo": "src/locales/es/cfdi.json",
+      "linea": 761
+    },
+    {
+      "ruta": "Problema: la factura global que incluye la venta se está timbrando (409)",
+      "archivo": "avoqado-server/src/services/fiscal/formaDePagoComprobada.service.ts",
+      "linea": 126
     }
   ],
   "aparato": {

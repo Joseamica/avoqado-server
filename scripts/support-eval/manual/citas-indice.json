@@ -10604,7 +10604,7 @@
       },
       {
         "pagina": "dashboard/facturas/factura-con-tarjeta-de-un-pedido-de-app",
-        "sourceRef": "282438c593955b4d2b575abcbee914d1c25e1c64"
+        "sourceRef": "29de14b46768934e6ab6477c2f531545c65364a8"
       }
     ],
     "avoqado-web-dashboard:avoqado-server/src/controllers/public/reservation.public.controller.ts": [
@@ -10792,7 +10792,7 @@
       },
       {
         "pagina": "dashboard/facturas/factura-con-tarjeta-de-un-pedido-de-app",
-        "sourceRef": "282438c593955b4d2b575abcbee914d1c25e1c64"
+        "sourceRef": "29de14b46768934e6ab6477c2f531545c65364a8"
       },
       {
         "pagina": "dashboard/facturas/facturar-una-venta",
@@ -11388,13 +11388,13 @@
     "avoqado-web-dashboard:avoqado-server/src/services/fiscal/formaDePagoComprobada.service.ts": [
       {
         "pagina": "dashboard/facturas/factura-con-tarjeta-de-un-pedido-de-app",
-        "sourceRef": "282438c593955b4d2b575abcbee914d1c25e1c64"
+        "sourceRef": "29de14b46768934e6ab6477c2f531545c65364a8"
       }
     ],
     "avoqado-web-dashboard:avoqado-server/src/services/fiscal/formaDePagoGanadora.ts": [
       {
         "pagina": "dashboard/facturas/factura-con-tarjeta-de-un-pedido-de-app",
-        "sourceRef": "282438c593955b4d2b575abcbee914d1c25e1c64"
+        "sourceRef": "29de14b46768934e6ab6477c2f531545c65364a8"
       },
       {
         "pagina": "dashboard/facturas/facturar-una-venta",
@@ -11854,7 +11854,7 @@
       },
       {
         "pagina": "dashboard/facturas/factura-con-tarjeta-de-un-pedido-de-app",
-        "sourceRef": "282438c593955b4d2b575abcbee914d1c25e1c64"
+        "sourceRef": "29de14b46768934e6ab6477c2f531545c65364a8"
       },
       {
         "pagina": "dashboard/facturas/facturar-una-venta",
@@ -12238,7 +12238,7 @@
       },
       {
         "pagina": "dashboard/facturas/factura-con-tarjeta-de-un-pedido-de-app",
-        "sourceRef": "282438c593955b4d2b575abcbee914d1c25e1c64"
+        "sourceRef": "29de14b46768934e6ab6477c2f531545c65364a8"
       },
       {
         "pagina": "dashboard/facturas/facturar-una-venta",
@@ -12770,7 +12770,7 @@
       },
       {
         "pagina": "dashboard/facturas/factura-con-tarjeta-de-un-pedido-de-app",
-        "sourceRef": "282438c593955b4d2b575abcbee914d1c25e1c64"
+        "sourceRef": "29de14b46768934e6ab6477c2f531545c65364a8"
       },
       {
         "pagina": "dashboard/facturas/facturar-una-venta",
@@ -13020,7 +13020,7 @@
     "avoqado-web-dashboard:src/pages/Cfdi/CfdiList.tsx": [
       {
         "pagina": "dashboard/facturas/factura-con-tarjeta-de-un-pedido-de-app",
-        "sourceRef": "282438c593955b4d2b575abcbee914d1c25e1c64"
+        "sourceRef": "29de14b46768934e6ab6477c2f531545c65364a8"
       },
       {
         "pagina": "dashboard/facturas/facturar-una-venta",
@@ -13056,13 +13056,13 @@
     "avoqado-web-dashboard:src/pages/Cfdi/components/FormaDePagoDeApp.tsx": [
       {
         "pagina": "dashboard/facturas/factura-con-tarjeta-de-un-pedido-de-app",
-        "sourceRef": "282438c593955b4d2b575abcbee914d1c25e1c64"
+        "sourceRef": "29de14b46768934e6ab6477c2f531545c65364a8"
       }
     ],
     "avoqado-web-dashboard:src/pages/Cfdi/components/IssueCfdiDialog.tsx": [
       {
         "pagina": "dashboard/facturas/factura-con-tarjeta-de-un-pedido-de-app",
-        "sourceRef": "282438c593955b4d2b575abcbee914d1c25e1c64"
+        "sourceRef": "29de14b46768934e6ab6477c2f531545c65364a8"
       },
       {
         "pagina": "dashboard/facturas/facturar-una-venta",
@@ -13072,7 +13072,7 @@
     "avoqado-web-dashboard:src/pages/Cfdi/components/PickOrderToInvoiceDialog.tsx": [
       {
         "pagina": "dashboard/facturas/factura-con-tarjeta-de-un-pedido-de-app",
-        "sourceRef": "282438c593955b4d2b575abcbee914d1c25e1c64"
+        "sourceRef": "29de14b46768934e6ab6477c2f531545c65364a8"
       },
       {
         "pagina": "dashboard/facturas/facturar-una-venta",
@@ -13088,7 +13088,7 @@
     "avoqado-web-dashboard:src/pages/Cfdi/components/ReplaceCfdiDialog.tsx": [
       {
         "pagina": "dashboard/facturas/factura-con-tarjeta-de-un-pedido-de-app",
-        "sourceRef": "282438c593955b4d2b575abcbee914d1c25e1c64"
+        "sourceRef": "29de14b46768934e6ab6477c2f531545c65364a8"
       }
     ],
     "avoqado-web-dashboard:src/pages/Cfdi/components/SendCfdiEmailDialog.tsx": [
@@ -13688,7 +13688,7 @@
       },
       {
         "pagina": "dashboard/facturas/factura-con-tarjeta-de-un-pedido-de-app",
-        "sourceRef": "282438c593955b4d2b575abcbee914d1c25e1c64"
+        "sourceRef": "29de14b46768934e6ab6477c2f531545c65364a8"
       }
     ],
     "avoqado-web-dashboard:src/pages/Payment/IssueRefundSheet.tsx": [
@@ -14282,7 +14282,7 @@
       },
       {
         "pagina": "dashboard/facturas/factura-con-tarjeta-de-un-pedido-de-app",
-        "sourceRef": "282438c593955b4d2b575abcbee914d1c25e1c64"
+        "sourceRef": "29de14b46768934e6ab6477c2f531545c65364a8"
       },
       {
         "pagina": "dashboard/facturas/facturar-una-venta",

@@ -560,7 +560,7 @@ export function registerCfdiTools(server: McpServer, scope: McpScope) {
   // Lectura. La regla es la del candado de emisión (`facturaDeLaVenta.ts`), la misma que marca el buscador del dashboard.
   server.tool(
     'order_invoice_status',
-    "Is this sale already invoiced (CFDI)? Find ONE sale by its human order number (e.g. ORD-5454) or its internal id and say whether it already has its own invoice. `estado`: VIGENTE = it has a current individual invoice (issuing another one is refused); EN_CANCELACION = the cancellation of its invoice was requested and only a new issuing attempt confirms with the SAT whether it can be invoiced again; SIN_FACTURA = no current individual invoice (being inside a global invoice does not prevent invoicing it). When there is an invoice it returns its folio, UUID, recipient and total in pesos. Only venues where you can view invoices and invoicing (CFDI) is active. If several sales match, ask which venue or sale; never pick the newest automatically. `pagadoEnApp`: when a delivery app (Rappi, Uber Eats, DiDi Food) charged the sale, the SAT payment method its invoice carries — 31 «Intermediario de pagos» by default; 04 or 28 once the owner verified the card with the customer's receipt (that change is made in the dashboard, Facturar or Sustituir).",
+    "Is this sale already invoiced (CFDI)? Find ONE sale by its human order number (e.g. ORD-5454) or its internal id and say whether it already has its own invoice. `estado`: VIGENTE = it has a current individual invoice (issuing another one is refused); EN_CANCELACION = the cancellation of its invoice was requested and only a new issuing attempt confirms with the SAT whether it can be invoiced again; SIN_FACTURA = no current individual invoice (being inside a global invoice does not prevent invoicing it). When there is an invoice it returns its folio, UUID, recipient and total in pesos. Only venues where you can view invoices and invoicing (CFDI) is active. If several sales match, ask which venue or sale; never pick the newest automatically. `factura.formaDePago`: the SAT payment method the current invoice actually carries. `pagadoEnApp`: when a delivery app (Rappi, Uber Eats, DiDi Food) charged the sale, the SAT payment method a NEW invoice or a replacement of this sale would carry — 31 «Intermediario de pagos» by default; 04 or 28 once the owner verified the card with the customer's receipt (that change is made in the dashboard, Facturar or Sustituir). When it differs from the current invoice, `pagadoEnApp.aviso` says so: the current invoice does not change until it is replaced.",
     {
       venueId: z.string().optional().describe('Focus one venue (must be in your scope); ask for it when several sales match'),
       orderNumber: z.string().optional().describe('The human order number shown on receipts/screens (e.g. ORD-5454) — case-insensitive'),
@@ -621,6 +621,7 @@ export function registerCfdiTools(server: McpServer, scope: McpScope) {
               receptorRfc: true,
               totalCents: true,
               stampedAt: true,
+              formaPago: true,
             },
           },
         },
@@ -682,13 +683,20 @@ export function registerCfdiTools(server: McpServer, scope: McpScope) {
               receptorRfc: factura.receptorRfc,
               totalMxn: (factura.totalCents ?? 0) / 100,
               timbrada: factura.stampedAt ? formatInTimeZone(factura.stampedAt, tz, 'yyyy-MM-dd HH:mm') : null,
+              formaDePago: factura.formaPago ?? null,
             }
           : null,
+        // Codex código r1 #5: la de la PRÓXIMA factura (o la sustituta); la vigente no cambia hasta sustituirla.
         pagadoEnApp: app
           ? {
               app: app.app,
               formaDePago: app.clave,
               nombre: { '04': 'Tarjeta de crédito', '28': 'Tarjeta de débito', '31': 'Intermediario de pagos' }[app.clave] ?? app.clave,
+              ...(factura?.formaPago && factura.formaPago !== app.clave
+                ? {
+                    aviso: `La factura vigente salió con ${factura.formaPago}. Para que diga ${app.clave} hay que sustituirla en Facturas.`,
+                  }
+                : {}),
             }
           : null,
       })

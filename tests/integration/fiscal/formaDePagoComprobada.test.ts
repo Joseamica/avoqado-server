@@ -173,6 +173,47 @@ describe('hz:9509ef76:D2 · forma de pago comprobada de un pedido de app', () =>
     await prisma.cfdi.delete({ where: { id: enCurso.id } })
   })
 
+  it('🔴 Codex código r1 #2 · con una factura GLOBAL que trae la venta timbrándose o en duda tampoco se cambia', async () => {
+    const global = await prisma.cfdi.create({
+      data: {
+        venueId: venueId!,
+        fiscalEmisorId,
+        flow: 'STAFF_B',
+        isGlobal: true,
+        status: 'STAMPING',
+        protocoloIva: 1,
+        receptorRfc: 'XAXX010101000',
+        receptorNombre: 'PUBLICO EN GENERAL',
+        receptorRegimen: '616',
+        receptorCp: '64000',
+        usoCfdi: 'S01',
+        formaPago: '31',
+        metodoPago: 'PUE',
+        subtotalCents: 0,
+        taxCents: 0,
+        totalCents: 0,
+      },
+    })
+    await prisma.cfdiGlobalOrden.create({ data: { cfdiId: global.id, orderId, huella: 'h' } })
+    try {
+      expect(await confirmar('28', '31')).toMatchObject({ ok: false, code: 'FACTURA_EN_CURSO', message: expect.stringMatching(/global/) })
+      // En duda (el PAC pudo haberla timbrado): igual.
+      await prisma.cfdi.update({
+        where: { id: global.id },
+        data: { status: 'STAMP_FAILED', enviadoAt: new Date(), falloDefinitivo: false },
+      })
+      expect(await confirmar('28', '31')).toMatchObject({ ok: false, code: 'FACTURA_EN_CURSO' })
+      expect(await formaDeLaApp(venueId!, orderId)).toEqual({ app: 'Uber Eats', clave: '31' })
+      // Ya timbrada: sí (la individual que se haga después sale con la nueva).
+      await prisma.cfdi.update({ where: { id: global.id }, data: { status: 'STAMPED' } })
+      expect(await confirmar('28', '31')).toMatchObject({ ok: true, cambio: true })
+      expect(await confirmar('31', '28')).toMatchObject({ ok: true, cambio: true })
+    } finally {
+      await prisma.cfdiGlobalOrden.deleteMany({ where: { cfdiId: global.id } })
+      await prisma.cfdi.delete({ where: { id: global.id } })
+    }
+  })
+
   it('una venta que no cobró una app se rechaza, y la base no acepta otra clave', async () => {
     const venta = await prisma.order.create({
       data: { venueId: venueId!, orderNumber: `fa-${sufijo}`, subtotal: 100, taxAmount: 0, total: 100, paymentStatus: 'PAID' },

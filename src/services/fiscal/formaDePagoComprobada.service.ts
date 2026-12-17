@@ -100,22 +100,31 @@ export async function confirmarFormaDePago(params: {
           'Alguien más cambió la forma de pago de esta venta mientras la veías. Arriba ya sale la de ahora: revísala antes de guardar otra vez.',
       } as const
     }
+    // La de la venta, o una global que la trae en su manifiesto (Codex código r1 #2): la global la captura bajo este mismo candado de la
+    // orden y luego timbra fuera de él, así que mientras se timbra (o queda en duda) cambiarla diría «sale con 28» de algo que sale con 31.
+    // La global puede ser de otro negocio de la organización (el emisor), por eso esa rama no filtra por `venueId`.
     const enCurso = await tx.cfdi.findFirst({
       where: {
-        venueId,
-        orderId,
-        isGlobal: false,
         type: 'INGRESO',
-        OR: [{ status: 'STAMPING' }, DONDE_TIMBRE_EN_DUDA],
+        AND: [
+          { OR: [{ status: 'STAMPING' }, DONDE_TIMBRE_EN_DUDA] },
+          {
+            OR: [
+              { venueId, orderId, isGlobal: false },
+              { isGlobal: true, manifiestoGlobal: { some: { orderId } } },
+            ],
+          },
+        ],
       },
-      select: { id: true },
+      select: { isGlobal: true },
     })
     if (enCurso) {
       return {
         ok: false,
         code: 'FACTURA_EN_CURSO',
-        message:
-          'La factura de esta venta se está timbrando. Espera a que termine; si sale con la forma que no es, sustitúyela y cámbiala ahí.',
+        message: enCurso.isGlobal
+          ? 'La factura global que incluye esta venta se está timbrando. Espera a que termine y vuelve a intentarlo.'
+          : 'La factura de esta venta se está timbrando. Espera a que termine; si sale con la forma que no es, sustitúyela y cámbiala ahí.',
       } as const
     }
     const ids = cobros.pagos.map(p => p.id)

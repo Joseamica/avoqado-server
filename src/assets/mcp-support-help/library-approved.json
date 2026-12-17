@@ -846,7 +846,7 @@
       "requiredPermissions": []
     },
     "dashboard/facturas/factura-con-tarjeta-de-un-pedido-de-app": {
-      "sha256": "9c63ac3d6abbee909599ce5c95e202a790c23a3444e6a5c143cd2c9586ea1035",
+      "sha256": "f87053526a2715adb87836499a68e46f2152301322172068b11528be24ab8348",
       "requiredPermissions": [
         "cfdi:view",
         "cfdi:issue",

@@ -13,7 +13,7 @@ featureCode: CFDI
 gateKind: FEATURE
 money: true
 sourceRepo: avoqado-web-dashboard
-sourceRef: 282438c593955b4d2b575abcbee914d1c25e1c64
+sourceRef: 29de14b46768934e6ab6477c2f531545c65364a8
 browserTested: 2026-12-17
 keywords:
   - intermediario de pagos
@@ -42,8 +42,10 @@ Es sólo para ventas que el cliente pagó dentro de Rappi, Uber Eats o DiDi Food
 
 - Sin el permiso no sale *Cambiar forma de pago*; con la 31 dice «Si el cliente pagó con tarjeta, pídele al dueño que la cambie.».
 - *Guardar* se prende cuando *¿Cómo lo comprobaste?* trae al menos 5 caracteres.
+- Mientras el cambio está abierto, *Emitir factura* (y *Corregir y sustituir*) se apaga y sale «Guarda o cancela este cambio para poder emitir la factura.»: toca *Guardar* o *Cancelar* en el recuadro.
 - Si sale «Alguien más cambió la forma de pago de esta venta mientras la veías…», arriba ya sale la de ahora: revísala antes de guardar otra vez.
 - Si sale «La factura de esta venta se está timbrando…», espera a que termine. Si salió con la forma que no es, sustitúyela (abajo).
+- Si sale «La factura global que incluye esta venta se está timbrando…», espera a que termine y vuelve a intentarlo.
 - Si la factura ya se timbró con la 31, en *Facturas* toca ⋯ › *Corregir importe (sustituir)*: ahí sale el mismo recuadro para cambiarla antes de confirmar. Sustituir pide el mismo permiso.
 - El cliente que factura solo con el QR de su ticket lee que su factura sale con la 31 y que, si quiere que diga su tarjeta, te lo pida antes con su comprobante. Cámbiala aquí y después él factura, o factúrala tú.
 - El cambio es sólo de la factura de esa venta: no cambia cómo se devuelve el dinero en un reembolso, ni el corte, ni las demás ventas de la app.

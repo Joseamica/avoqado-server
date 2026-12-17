@@ -194,4 +194,16 @@ describe('order_invoice_status', () => {
     mockFormaDeLaApp.mockResolvedValue({ app: 'Rappi', clave: '28' })
     expect((await llamar({ orderNumber: 'ORD-77' })).pagadoEnApp).toEqual({ app: 'Rappi', formaDePago: '28', nombre: 'Tarjeta de débito' })
   })
+
+  it('Codex código r1 #5 · con la factura ya timbrada con 31, dice cuál lleva ella y que la 28 pide sustituirla', async () => {
+    mockOrderFindMany.mockResolvedValue([venta({ cfdis: [factura({ formaPago: '31' })] })])
+    mockFormaDeLaApp.mockResolvedValue({ app: 'Rappi', clave: '28' })
+    const res = await llamar({ orderNumber: 'ORD-77' })
+    expect(res).toMatchObject({ estado: 'VIGENTE', factura: { formaDePago: '31' } })
+    expect(res.pagadoEnApp).toMatchObject({ formaDePago: '28', aviso: expect.stringMatching(/salió con 31.*sustituirla/) })
+
+    // Ya coinciden: sin aviso.
+    mockOrderFindMany.mockResolvedValue([venta({ cfdis: [factura({ formaPago: '28' })] })])
+    expect((await llamar({ orderNumber: 'ORD-77' })).pagadoEnApp).toEqual({ app: 'Rappi', formaDePago: '28', nombre: 'Tarjeta de débito' })
+  })
 })
