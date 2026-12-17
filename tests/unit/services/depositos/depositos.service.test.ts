@@ -18,11 +18,13 @@ import { abrirCasos } from '@/services/moneyCases/abrirCasos'
 import { resolvePlanNotificationTarget } from '@/services/access/planNotification.service'
 import emailService from '@/services/email.service'
 import { writeLegacyActivityAuditTx } from '@/services/activityAudit.service'
+import logger from '@/config/logger'
 import {
   bajarLoAplicado,
   bancoDeAvoqado,
   darDestino,
   depositoSchema,
+  devolverDeposito,
   estrenarRegistroDeDepositos,
   fechaCorta,
   normalizarDeposito,
@@ -375,6 +377,78 @@ describe('revisión C2: el rastro del registro y la deuda que baja', () => {
       where: { id: 'caso_1', resolvedAt: null },
       data: { amount: expect.anything() },
     })
+  })
+})
+
+describe('el mismo SPEI con otro importe (Codex C r1 #1)', () => {
+  beforeEach(() => jest.clearAllMocks())
+  const existente = {
+    id: 'dep_1',
+    venueId: 'vA',
+    bancoEmisor: '40012',
+    fechaOperacion: new Date('2026-12-14T00:00:00.000Z'),
+    clave: 'ABC123',
+    montoCents: 54900,
+    destino: 'SIN_APLICAR',
+    revision: 1,
+  }
+  const devolver = () =>
+    devolverDeposito({ deposito: normalizarDeposito({ ...valido, montoCents: 55000 }), venueId: 'vB', motivo: 'No era' }, 's')
+  function conAbonoExistente() {
+    const tx = txFalsa()
+    tx.depositoRecibido.createMany.mockResolvedValue({ count: 0 })
+    tx.depositoRecibido.findUniqueOrThrow.mockResolvedValue(existente)
+    prismaMock.$transaction.mockImplementationOnce((cb: any) => cb(tx))
+    return tx
+  }
+
+  it('abre UN caso SPEI_IMPORTE_DISTINTO fuera de la transacción, en el negocio del abono y por la diferencia, y responde el 409 con «Quedó un caso…»', async () => {
+    conAbonoExistente()
+    await expect(devolver()).rejects.toMatchObject({
+      statusCode: 409,
+      code: 'DEPOSITO_IMPORTE_DISTINTO',
+      message:
+        'Revisa los datos del SPEI: este depósito ya está registrado con otro importe. Quedó un caso en «Casos de dinero» para revisarlo',
+    })
+    expect(abrirCasos).toHaveBeenCalledTimes(1)
+    expect(abrirCasos).toHaveBeenCalledWith(prismaMock, [
+      {
+        category: 'SPEI_IMPORTE_DISTINTO',
+        key: 'spei-importe-distinto:abono:dep_1:55000',
+        venueId: 'vA',
+        amount: '1.00',
+        expectedState: {
+          depositoId: 'dep_1',
+          venueId: 'vA',
+          motivo:
+            'Se capturó el mismo SPEI con otro importe: coteja el estado de cuenta y corrige lo que falte (devolver, cobrar o explicar)',
+        },
+        observedState: {
+          tipo: 'abono',
+          bancoEmisor: '40012',
+          banco: expect.any(String),
+          fechaOperacion: '2026-12-14',
+          clave: 'ABC123',
+          guardado: '549.00',
+          capturado: '550.00',
+        },
+      },
+    ])
+  })
+
+  it('si el caso no se abre: logger.error y sale el 409 de siempre, sin decir que quedó un caso', async () => {
+    conAbonoExistente()
+    ;(abrirCasos as jest.Mock).mockRejectedValueOnce(new Error('base caída'))
+    const error = await devolver().catch(e => e)
+    expect(error).toMatchObject({
+      statusCode: 409,
+      code: 'DEPOSITO_IMPORTE_DISTINTO',
+      message: 'Revisa los datos del SPEI: este depósito ya está registrado con otro importe',
+    })
+    expect(logger.error).toHaveBeenCalledWith(
+      expect.stringContaining('no se pudo abrir su caso'),
+      expect.objectContaining({ key: 'spei-importe-distinto:abono:dep_1:55000' }),
+    )
   })
 })
 

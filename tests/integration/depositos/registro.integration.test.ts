@@ -249,6 +249,35 @@ describe('registrar y dar destino', () => {
     expect(desdeB).toMatchObject({ id: a.id, venueId: f.venueA })
   })
 
+  it('(Codex C r1 #1) devolver con una llave ya registrada con otro importe: 409 DEPOSITO_IMPORTE_DISTINTO y UN caso SPEI_IMPORTE_DISTINTO del negocio del abono por la diferencia; repetirlo no duplica; otro importe abre otro; se cierra con el cierre genérico', async () => {
+    const clave = f.clave()
+    const a = await registrar(7000, { clave })
+    const devolver = (monto: number) =>
+      devolverDeposito({ deposito: f.spei(monto, { clave }), venueId: f.venueB, motivo: 'No era para nosotros' }, f.beto)
+    await expect(devolver(7100)).rejects.toMatchObject({
+      statusCode: 409,
+      code: 'DEPOSITO_IMPORTE_DISTINTO',
+      message:
+        'Revisa los datos del SPEI: este depósito ya está registrado con otro importe. Quedó un caso en «Casos de dinero» para revisarlo',
+    })
+    await expect(devolver(7100)).rejects.toMatchObject({ code: 'DEPOSITO_IMPORTE_DISTINTO' })
+    let casos = await casosDe('SPEI_IMPORTE_DISTINTO', f.venueA)
+    expect(casos).toEqual([expect.objectContaining({ stripeEventId: `spei-importe-distinto:abono:${a.id}:7100`, resolvedAt: null })])
+    expect(Number(casos[0].amount)).toBe(1)
+    expect(casos[0].expectedState).toMatchObject({ depositoId: a.id, venueId: f.venueA, motivo: expect.stringContaining('otro importe') })
+    expect(casos[0].observedState).toMatchObject({ tipo: 'abono', clave, guardado: '70.00', capturado: '71.00' })
+    expect(await leer(a.id)).toMatchObject({ montoCents: 7000, destino: 'SIN_APLICAR', revision: 1 })
+
+    await expect(devolver(6500)).rejects.toMatchObject({ code: 'DEPOSITO_IMPORTE_DISTINTO' })
+    casos = await casosDe('SPEI_IMPORTE_DISTINTO', f.venueA)
+    expect(casos.map(c => [c.stripeEventId, Number(c.amount)])).toEqual([
+      [`spei-importe-distinto:abono:${a.id}:7100`, 1],
+      [`spei-importe-distinto:abono:${a.id}:6500`, 5],
+    ])
+    await closeMoneyCase({ id: casos[0].id, tipo: 'EXPLICADO', texto: 'Era un error de captura', montoVisto: '1.00', staffId: f.ana })
+    expect(await prisma.moneyAnomaly.findUniqueOrThrow({ where: { id: casos[0].id } })).toMatchObject({ resolvedBy: f.ana })
+  })
+
   it('(r14 #3) abono registrado en A y darDestino desde B: 409 DEPOSITO_EN_OTRO_NEGOCIO y sigue SIN_APLICAR en A; corregirAbono a B con motivo sube la revisión, deja bitácora, mueve su caso y suelta su pedido de A; entonces darDestino en B pasa y el venueId no cambia al aplicar', async () => {
     const pedidoA = await f.pedido(8000)
     const abono = await prisma.$transaction(tx => registrarAbono(tx, f.spei(8000), { ...quienA(), registradoEnPedidoId: pedidoA.id }))
@@ -424,6 +453,23 @@ describe('devoluciones y salidas', () => {
       code: 'SALIDA_YA_USADA',
       message: 'Esa transferencia de salida ya cerró otra devolución',
     })
+  })
+
+  it('(Codex C r1 #1) la misma salida con otro importe: 409 SALIDA_IMPORTE_DISTINTO y UN caso SPEI_IMPORTE_DISTINTO en el negocio del abono; repetirla no duplica ni cambia lo devuelto', async () => {
+    const abono = await enDevolucion(5000)
+    const clave = f.clave()
+    const r = await registrarSalida(abono.id, f.ana, salida(2000, { clave }))
+    await expect(registrarSalida(abono.id, f.ana, salida(2500, { clave }))).rejects.toMatchObject({
+      statusCode: 409,
+      code: 'SALIDA_IMPORTE_DISTINTO',
+      message: 'Esa transferencia de salida ya está registrada con otro importe. Quedó un caso en «Casos de dinero» para revisarlo',
+    })
+    await expect(registrarSalida(abono.id, f.ana, salida(2500, { clave }))).rejects.toMatchObject({ code: 'SALIDA_IMPORTE_DISTINTO' })
+    const casos = await casosDe('SPEI_IMPORTE_DISTINTO', f.venueA)
+    expect(casos).toEqual([expect.objectContaining({ stripeEventId: `spei-importe-distinto:salida:${r.salida.id}:2500` })])
+    expect(Number(casos[0].amount)).toBe(5)
+    expect(casos[0].observedState).toMatchObject({ tipo: 'salida', clave, guardado: '20.00', capturado: '25.00' })
+    expect(await leer(abono.id)).toMatchObject({ devueltoCents: 2000 })
   })
 
   it('(r11 #3, r14 #2) la salida con la clave del abono original: 400 SALIDA_ES_UN_ABONO y no cierra nada; con un banco emisor que no es el configurado, se guarda, suma a lo devuelto y abre SPEI_SALIDA_SIN_REVISAR', async () => {

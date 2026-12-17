@@ -21,11 +21,12 @@ const mockCorreos = {
 jest.mock('@/services/email.service', () => ({ __esModule: true, default: mockCorreos }))
 
 import prisma from '@/utils/prismaClient'
-import { estrenarRegistroDeDepositos } from '@/services/depositos/depositos.service'
+import { estrenarRegistroDeDepositos, registrarAbono } from '@/services/depositos/depositos.service'
 import { aprobarSpeiConDeposito, approveSpei, rejectSpei, uploadSpeiProof } from '@/services/dashboard/terminalOrder/terminalOrder.service'
 import {
   BANCO_DE_AVOQADO,
   bancoDeAvoqadoConfigurado,
+  casosDe,
   crearFixtureDeDepositos,
   estreno,
   habiaEstreno,
@@ -234,6 +235,23 @@ describe('aprobar con los datos del depósito', () => {
       expect(await abonoDe(d.clave)).toMatchObject({ destino: 'SIN_APLICAR', registradoEnPedidoId: p.id })
     },
   )
+
+  it('(Codex C r1 #1) aprobar con una llave ya registrada con otro importe: 409 DEPOSITO_IMPORTE_DISTINTO, el pedido sigue PROOF_UPLOADED y queda UN caso SPEI_IMPORTE_DISTINTO', async () => {
+    const p = await conComprobante(116000)
+    const d = f.spei(116000)
+    const previo = await prisma.$transaction(tx => registrarAbono(tx, { ...d, montoCents: 115000 }, { venueId: f.venueA, staffId: f.ana }))
+    const aprobar = () => aprobarSpeiConDeposito(p.id, ana(), { comprobanteSubidoEn: p.speiProofUploadedAt, deposito: d })
+    await expect(aprobar()).rejects.toMatchObject({
+      statusCode: 409,
+      code: 'DEPOSITO_IMPORTE_DISTINTO',
+      message: expect.stringContaining('Quedó un caso en «Casos de dinero» para revisarlo'),
+    })
+    await expect(aprobar()).rejects.toMatchObject({ code: 'DEPOSITO_IMPORTE_DISTINTO' })
+    expect(await leerPedido(p.id)).toMatchObject({ paymentStatus: 'PROOF_UPLOADED' })
+    expect(await casosDe('SPEI_IMPORTE_DISTINTO', f.venueA)).toEqual([
+      expect.objectContaining({ stripeEventId: `spei-importe-distinto:abono:${previo.id}:116000`, resolvedAt: null }),
+    ])
+  })
 
   it('aprobar con un comprobante que cambió: COMPROBANTE_CAMBIO; el pedido no cambia y el abono queda SIN_APLICAR', async () => {
     const p = await conComprobante(5000)

@@ -19,7 +19,13 @@ import { cajaPorDefectoDelNegocio } from '@/services/shared/cajaPorDefecto'
 import cuid from 'cuid'
 import type { TerminalOrder, TerminalOrderItem } from '@prisma/client'
 import { ConflictError, NotFoundError } from '@/errors/AppError'
-import { darDestino, pesos, registrarAbono, type DepositoNormalizado } from '@/services/depositos/depositos.service'
+import {
+  conCasoSiElImporteNoCuadra,
+  darDestino,
+  pesos,
+  registrarAbono,
+  type DepositoNormalizado,
+} from '@/services/depositos/depositos.service'
 import { writeLegacyActivityAuditTx } from '@/services/activityAudit.service'
 
 export function calculateTotals(items: CreateOrderItemInput[]): OrderTotals {
@@ -474,12 +480,15 @@ export async function aprobarSpeiConDeposito(
   i: { comprobanteSubidoEn: Date; deposito: DepositoNormalizado },
 ): Promise<{ pedido: TerminalOrder; yaEstaba: boolean }> {
   const leerPedido = (db: Pick<typeof prisma, 'terminalOrder'>) => db.terminalOrder.findUnique({ where: { id: orderId } })
-  const abono = await prisma.$transaction(async tx => {
-    const pedido = await leerPedido(tx)
-    if (!pedido) throw new NotFoundError('Pedido no encontrado')
-    if (pedido.paymentMethod !== 'SPEI') throw new ConflictError('Este pedido no es por SPEI', 'PEDIDO_NO_ES_SPEI')
-    return registrarAbono(tx, i.deposito, { venueId: pedido.venueId, staffId: staff.id, registradoEnPedidoId: pedido.id })
-  })
+  // Codex C r1 #1: la misma llave con otro importe deja su caso de dinero (lo abre el envoltorio, con la transacción ya revertida).
+  const abono = await conCasoSiElImporteNoCuadra(() =>
+    prisma.$transaction(async tx => {
+      const pedido = await leerPedido(tx)
+      if (!pedido) throw new NotFoundError('Pedido no encontrado')
+      if (pedido.paymentMethod !== 'SPEI') throw new ConflictError('Este pedido no es por SPEI', 'PEDIDO_NO_ES_SPEI')
+      return registrarAbono(tx, i.deposito, { venueId: pedido.venueId, staffId: staff.id, registradoEnPedidoId: pedido.id })
+    }),
+  )
   if (abono.destino === 'PEDIDO_TERMINAL' && abono.terminalOrderId === orderId) {
     const pedido = await prisma.terminalOrder.findUniqueOrThrow({ where: { id: orderId } })
     return { pedido, yaEstaba: true }

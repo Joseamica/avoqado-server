@@ -22,6 +22,8 @@ import AppError, { BadRequestError, ConflictError, NotFoundError } from '@/error
 import { resolvePlanNotificationTarget } from '@/services/access/planNotification.service'
 import { writeLegacyActivityAuditTx } from '@/services/activityAudit.service'
 import {
+  abonoConOtroImporte,
+  conCasoSiElImporteNoCuadra,
   darDestino,
   fechaCorta,
   normalizarDeposito,
@@ -106,26 +108,29 @@ const yaConfirmadoCon = (i: Pick<IntentoDePago, 'id' | 'estado'>, d: Pick<Deposi
 /**
  * Toma la fila del aviso (la ordena con «No llegó», que toma la misma) y registra el abono si el aviso sigue AVISADO. Si ya está
  * resuelto con ESTE abono (respuesta perdida), lo devuelve igual; resuelto de otra forma, 409 `AVISO_RESUELTO` sin escribir. La misma
- * llave con otro importe es 409 `DEPOSITO_IMPORTE_DISTINTO` en los dos casos. Lo usa también «Devolver» (C6-2).
+ * llave con otro importe es 409 `DEPOSITO_IMPORTE_DISTINTO` en los dos casos, y deja su caso `SPEI_IMPORTE_DISTINTO` (Codex C r1 #2).
+ * Lo usa también «Devolver» (C6-2).
  */
 export async function registrarElAbonoDelAviso(
   intentoId: string,
   staffId: string,
   d: DepositoNormalizado,
 ): Promise<{ intento: IntentoDePago; abono: DepositoRecibido }> {
-  return prisma.$transaction(async tx => {
-    await tx.$queryRaw`SELECT "id" FROM "IntentoDePago" WHERE "id" = ${intentoId} FOR UPDATE`
-    const intento = await tx.intentoDePago.findUnique({ where: { id: intentoId } })
-    if (!intento) throw new NotFoundError(TEXTO_DE_AVISOS.NO_ENCONTRADO, 'AVISO_NO_ENCONTRADO')
-    if (intento.estado === 'AVISADO')
-      return { intento, abono: await registrarAbono(tx, d, { venueId: intento.venueId, staffId, registradoEnIntentoId: intentoId }) }
-    const abono = await tx.depositoRecibido.findUnique({
-      where: { bancoEmisor_fechaOperacion_clave: { bancoEmisor: d.bancoEmisor, fechaOperacion: d.fechaOperacion, clave: d.clave } },
-    })
-    if (abono && abono.montoCents !== d.montoCents) throw new ConflictError(TEXTO.IMPORTE_DISTINTO, 'DEPOSITO_IMPORTE_DISTINTO')
-    if (abono && abono.intentoId === intentoId) return { intento, abono }
-    throw avisoResuelto()
-  })
+  return conCasoSiElImporteNoCuadra(() =>
+    prisma.$transaction(async tx => {
+      await tx.$queryRaw`SELECT "id" FROM "IntentoDePago" WHERE "id" = ${intentoId} FOR UPDATE`
+      const intento = await tx.intentoDePago.findUnique({ where: { id: intentoId } })
+      if (!intento) throw new NotFoundError(TEXTO_DE_AVISOS.NO_ENCONTRADO, 'AVISO_NO_ENCONTRADO')
+      if (intento.estado === 'AVISADO')
+        return { intento, abono: await registrarAbono(tx, d, { venueId: intento.venueId, staffId, registradoEnIntentoId: intentoId }) }
+      const abono = await tx.depositoRecibido.findUnique({
+        where: { bancoEmisor_fechaOperacion_clave: { bancoEmisor: d.bancoEmisor, fechaOperacion: d.fechaOperacion, clave: d.clave } },
+      })
+      if (abono && abono.montoCents !== d.montoCents) throw abonoConOtroImporte(abono, d.montoCents)
+      if (abono && abono.intentoId === intentoId) return { intento, abono }
+      throw avisoResuelto()
+    }),
+  )
 }
 
 // ─── 2. Confirmar ─────────────────────────────────────────────────────────────────────────────────────────────────────────

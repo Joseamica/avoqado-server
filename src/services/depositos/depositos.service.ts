@@ -17,7 +17,7 @@ import prisma from '@/utils/prismaClient'
 import logger from '@/config/logger'
 import { env } from '@/config/env'
 import { BadRequestError, ConflictError, NotFoundError, ServiceUnavailableError } from '@/errors/AppError'
-import { abrirCasos } from '@/services/moneyCases/abrirCasos'
+import { abrirCasos, type CasoNuevo } from '@/services/moneyCases/abrirCasos'
 import { resolvePlanNotificationTarget } from '@/services/access/planNotification.service'
 import emailService from '@/services/email.service'
 import { billingPageUrl } from '@/utils/dashboardLinks'
@@ -124,6 +124,7 @@ export const CASO = {
   SOBRANTE: 'SPEI_SOBRANTE',
   SALIDA_DE_MAS: 'SPEI_SALIDA_DE_MAS',
   SALIDA_SIN_REVISAR: 'SPEI_SALIDA_SIN_REVISAR',
+  IMPORTE_DISTINTO: 'SPEI_IMPORTE_DISTINTO',
 } as const
 
 export const llaveDeAbonoSinAplicar = (depositoId: string) => `spei-sin-aplicar:${depositoId}`
@@ -133,6 +134,9 @@ export const llaveDeSobrante = (depositoId: string) => `spei-sobrante:${deposito
 export const llaveDeSobrantePorCorreccion = (depositoId: string, instante: Date) => `sobrante:${depositoId}:${instante.toISOString()}`
 export const llaveDeSalidaDeMas = (salidaId: string) => `spei-salida-de-mas:${salidaId}`
 export const llaveDeSalidaSinRevisar = (salidaId: string) => `spei-salida-sin-revisar:${salidaId}`
+/** Codex C r1 #1: un caso por cada importe distinto con que se captura la misma llave (abono o salida). */
+export const llaveDeImporteDistinto = (tipo: 'abono' | 'salida', filaId: string, capturadoCents: number) =>
+  `spei-importe-distinto:${tipo}:${filaId}:${capturadoCents}`
 
 export const TEXTO = {
   SIN_ESTRENO: 'Esto se abre al publicar la primera oferta v2',
@@ -175,6 +179,74 @@ const pendienteDe = (d: Pick<DepositoRecibido, 'montoCents' | 'aplicadoCents' | 
   d.montoCents - d.aplicadoCents - d.devueltoCents - d.explicadoCents
 
 const esP2002 = (e: unknown) => e instanceof Prisma.PrismaClientKnownRequestError && e.code === 'P2002'
+
+// ─── El mismo SPEI con otro importe (Codex C r1 #1 y #2) ─────────────────────────────────────────────────────────────────
+
+/**
+ * El 409 de una llave SPEI que ya existe con otro importe. Lleva su caso: la transacción que lo lanza se revierte, así que el caso lo
+ * abre `conCasoSiElImporteNoCuadra` DESPUÉS, fuera de ella.
+ */
+export class ImporteDistintoError extends ConflictError {
+  constructor(
+    readonly sinCaso: string,
+    code: string,
+    readonly caso: CasoNuevo,
+  ) {
+    super(`${sinCaso}. Quedó un caso en «Casos de dinero» para revisarlo`, code)
+  }
+}
+
+type FilaSpei = Pick<DepositoRecibido, 'id' | 'bancoEmisor' | 'fechaOperacion' | 'clave' | 'montoCents'>
+
+function importeDistinto(tipo: 'abono' | 'salida', fila: FilaSpei, venueId: string, capturadoCents: number): CasoNuevo {
+  return {
+    category: CASO.IMPORTE_DISTINTO,
+    key: llaveDeImporteDistinto(tipo, fila.id, capturadoCents),
+    venueId,
+    amount: centsAPesos(Math.abs(capturadoCents - fila.montoCents)),
+    expectedState: {
+      [tipo === 'abono' ? 'depositoId' : 'salidaId']: fila.id,
+      venueId,
+      motivo: 'Se capturó el mismo SPEI con otro importe: coteja el estado de cuenta y corrige lo que falte (devolver, cobrar o explicar)',
+    },
+    observedState: {
+      tipo,
+      bancoEmisor: fila.bancoEmisor,
+      banco: PARTICIPANTES_SPEI[fila.bancoEmisor] ?? null,
+      fechaOperacion: fila.fechaOperacion.toISOString().slice(0, 10),
+      clave: fila.clave,
+      guardado: centsAPesos(fila.montoCents),
+      capturado: centsAPesos(capturadoCents),
+    },
+  }
+}
+
+/** El abono de esa llave ya existe con otro importe: 409 `DEPOSITO_IMPORTE_DISTINTO` con su caso en el negocio del abono. */
+export const abonoConOtroImporte = (abono: FilaSpei & Pick<DepositoRecibido, 'venueId'>, capturadoCents: number) =>
+  new ImporteDistintoError(
+    TEXTO.IMPORTE_DISTINTO,
+    'DEPOSITO_IMPORTE_DISTINTO',
+    importeDistinto('abono', abono, abono.venueId, capturadoCents),
+  )
+
+/**
+ * Corre la transacción y, si salió con `ImporteDistintoError`, abre su caso (ya revertida) y lo vuelve a lanzar. Si el caso no se abre,
+ * `logger.error` y sale el 409 de siempre, sin decir que quedó un caso.
+ */
+export async function conCasoSiElImporteNoCuadra<T>(fn: () => Promise<T>): Promise<T> {
+  try {
+    return await fn()
+  } catch (e) {
+    if (!(e instanceof ImporteDistintoError)) throw e
+    try {
+      await abrirCasos(prisma, [e.caso])
+    } catch (error) {
+      logger.error('SPEI con otro importe: no se pudo abrir su caso de dinero', { key: e.caso.key, venueId: e.caso.venueId, error })
+      throw new ConflictError(e.sinCaso, e.code)
+    }
+    throw e
+  }
+}
 
 /** La cuenta de Avoqado de donde salen las devoluciones (r13 #3); un valor que no es un código del CEP cuenta como faltante. */
 export function bancoDeAvoqado(): string | null {
@@ -243,7 +315,7 @@ export async function registrarAbono(
     skipDuplicates: true,
   })
   const abono = await tx.depositoRecibido.findUniqueOrThrow({ where: { bancoEmisor_fechaOperacion_clave: llave } })
-  if (abono.montoCents !== d.montoCents) throw new ConflictError(TEXTO.IMPORTE_DISTINTO, 'DEPOSITO_IMPORTE_DISTINTO')
+  if (abono.montoCents !== d.montoCents) throw abonoConOtroImporte(abono, d.montoCents)
   if (creado === 1) {
     await writeLegacyActivityAuditTx(tx, {
       staffId: r.staffId,
@@ -767,101 +839,108 @@ export async function registrarSalida(
 
   let avisoDevuelto = null as { id: string; venueId: string } | null
   try {
-    const r = await prisma.$transaction(async tx => {
-      const [bloqueado] = await tx.$queryRaw<Array<{ id: string }>>`SELECT id FROM "DepositoRecibido" WHERE id = ${depositoId} FOR UPDATE`
-      if (!bloqueado) throw new NotFoundError('No encontramos ese depósito')
-      const abono = await tx.depositoRecibido.findUniqueOrThrow({ where: { id: depositoId } })
-      const tomadaPorOtro = async (d: DepositoRecibido) =>
-        d.devolucionTomadaPor && d.devolucionTomadaPor !== staffId ? devolucionTomada(await nombreDe(tx, d.devolucionTomadaPor)) : null
+    const r = await conCasoSiElImporteNoCuadra(() =>
+      prisma.$transaction(async tx => {
+        const [bloqueado] = await tx.$queryRaw<Array<{ id: string }>>`SELECT id FROM "DepositoRecibido" WHERE id = ${depositoId} FOR UPDATE`
+        if (!bloqueado) throw new NotFoundError('No encontramos ese depósito')
+        const abono = await tx.depositoRecibido.findUniqueOrThrow({ where: { id: depositoId } })
+        const tomadaPorOtro = async (d: DepositoRecibido) =>
+          d.devolucionTomadaPor && d.devolucionTomadaPor !== staffId ? devolucionTomada(await nombreDe(tx, d.devolucionTomadaPor)) : null
 
-      const previa = await tx.salidaBancaria.findUnique({ where: { bancoEmisor_fechaOperacion_clave: llave } })
-      if (previa) {
-        if (previa.depositoId !== depositoId) throw new ConflictError(TEXTO.SALIDA_YA_USADA, 'SALIDA_YA_USADA')
-        if (previa.montoCents !== s.montoCents) throw new ConflictError(TEXTO.SALIDA_IMPORTE_DISTINTO, 'SALIDA_IMPORTE_DISTINTO')
-        return {
-          deposito: abono,
-          salida: previa,
-          yaEstaba: true,
-          deMasCents: previa.montoCents - previa.devueltoCents,
-          tomadaPor: await tomadaPorOtro(abono),
-          enRevision: banco !== previa.bancoEmisor,
+        const previa = await tx.salidaBancaria.findUnique({ where: { bancoEmisor_fechaOperacion_clave: llave } })
+        if (previa) {
+          if (previa.depositoId !== depositoId) throw new ConflictError(TEXTO.SALIDA_YA_USADA, 'SALIDA_YA_USADA')
+          if (previa.montoCents !== s.montoCents)
+            throw new ImporteDistintoError(
+              TEXTO.SALIDA_IMPORTE_DISTINTO,
+              'SALIDA_IMPORTE_DISTINTO',
+              importeDistinto('salida', previa, abono.venueId, s.montoCents),
+            )
+          return {
+            deposito: abono,
+            salida: previa,
+            yaEstaba: true,
+            deMasCents: previa.montoCents - previa.devueltoCents,
+            tomadaPor: await tomadaPorOtro(abono),
+            enRevision: banco !== previa.bancoEmisor,
+          }
         }
-      }
-      if (await tx.depositoRecibido.findUnique({ where: { bancoEmisor_fechaOperacion_clave: llave }, select: { id: true } }))
-        throw new BadRequestError(TEXTO.SALIDA_ES_UN_ABONO, 'SALIDA_ES_UN_ABONO')
-      if (abono.destino === 'SIN_APLICAR') throw new ConflictError(TEXTO.SIN_RESERVAR, 'DEVOLUCION_SIN_RESERVAR')
+        if (await tx.depositoRecibido.findUnique({ where: { bancoEmisor_fechaOperacion_clave: llave }, select: { id: true } }))
+          throw new BadRequestError(TEXTO.SALIDA_ES_UN_ABONO, 'SALIDA_ES_UN_ABONO')
+        if (abono.destino === 'SIN_APLICAR') throw new ConflictError(TEXTO.SIN_RESERVAR, 'DEVOLUCION_SIN_RESERVAR')
 
-      const pendiente = pendienteDe(abono)
-      const devuelto = Math.min(s.montoCents, pendiente)
-      const deMas = s.montoCents - devuelto
-      const fila = await tx.salidaBancaria.create({
-        data: { ...llave, montoCents: s.montoCents, devueltoCents: devuelto, depositoId, archivoPath, registradoPorId: staffId },
-      })
-      const ahora = new Date()
-      await tx.depositoRecibido.update({
-        where: { id: depositoId },
-        data: {
-          devueltoCents: { increment: devuelto },
-          revision: { increment: 1 },
-          ...(abono.devolucionTomadaPor ? {} : { devolucionTomadaPor: staffId, devolucionTomadaEn: ahora }),
-        },
-      })
-      const deposito = await tx.depositoRecibido.findUniqueOrThrow({ where: { id: depositoId } })
-      if (devuelto > 0) await bajarLosCasosDeLaDeuda(tx, deposito, devuelto, pendienteDe(deposito))
-      if (deposito.destino === 'DEVOLUCION' && deposito.intentoId && pendienteDe(deposito) === 0)
-        avisoDevuelto = await avisoADevuelto(tx, deposito.intentoId, staffId, depositoId)
-
-      const base = {
-        depositoId,
-        salidaId: fila.id,
-        bancoEmisor: fila.bancoEmisor,
-        banco: PARTICIPANTES_SPEI[fila.bancoEmisor] ?? null,
-        clave: fila.clave,
-        fechaOperacion: fila.fechaOperacion.toISOString().slice(0, 10),
-        monto: centsAPesos(fila.montoCents),
-      }
-      const casos = []
-      if (deMas > 0)
-        casos.push({
-          category: CASO.SALIDA_DE_MAS,
-          key: llaveDeSalidaDeMas(fila.id),
-          venueId: deposito.venueId,
-          amount: centsAPesos(deMas),
-          expectedState: {
-            depositoId,
-            venueId: deposito.venueId,
-            motivo: 'Salió más de lo que se debía: que la dueña lo regrese o explicar que Avoqado lo absorbe',
+        const pendiente = pendienteDe(abono)
+        const devuelto = Math.min(s.montoCents, pendiente)
+        const deMas = s.montoCents - devuelto
+        const fila = await tx.salidaBancaria.create({
+          data: { ...llave, montoCents: s.montoCents, devueltoCents: devuelto, depositoId, archivoPath, registradoPorId: staffId },
+        })
+        const ahora = new Date()
+        await tx.depositoRecibido.update({
+          where: { id: depositoId },
+          data: {
+            devueltoCents: { increment: devuelto },
+            revision: { increment: 1 },
+            ...(abono.devolucionTomadaPor ? {} : { devolucionTomadaPor: staffId, devolucionTomadaEn: ahora }),
           },
-          observedState: { ...base, seDebian: centsAPesos(devuelto), deMas: centsAPesos(deMas) },
         })
-      if (enRevision)
-        casos.push({
-          category: CASO.SALIDA_SIN_REVISAR,
-          key: llaveDeSalidaSinRevisar(fila.id),
-          venueId: deposito.venueId,
-          amount: centsAPesos(fila.montoCents),
-          expectedState: { depositoId, venueId: deposito.venueId, motivo: 'Cotejar la salida con el estado de cuenta de Avoqado' },
-          observedState: { ...base, bancoDeAvoqadoConfigurado: banco },
-        })
-      await abrirCasos(tx, casos)
+        const deposito = await tx.depositoRecibido.findUniqueOrThrow({ where: { id: depositoId } })
+        if (devuelto > 0) await bajarLosCasosDeLaDeuda(tx, deposito, devuelto, pendienteDe(deposito))
+        if (deposito.destino === 'DEVOLUCION' && deposito.intentoId && pendienteDe(deposito) === 0)
+          avisoDevuelto = await avisoADevuelto(tx, deposito.intentoId, staffId, depositoId)
 
-      await writeLegacyActivityAuditTx(tx, {
-        staffId,
-        venueId: deposito.venueId,
-        action: 'DEPOSITO_SPEI_SALIDA_REGISTRADA',
-        entity: 'DepositoRecibido',
-        entityId: depositoId,
-        data: {
+        const base = {
+          depositoId,
           salidaId: fila.id,
-          montoCents: fila.montoCents,
-          devueltoCents: devuelto,
-          deMasCents: deMas,
-          enRevision,
-          revision: deposito.revision,
-        },
-      })
-      return { deposito, salida: fila, yaEstaba: false, deMasCents: deMas, tomadaPor: await tomadaPorOtro(abono), enRevision }
-    })
+          bancoEmisor: fila.bancoEmisor,
+          banco: PARTICIPANTES_SPEI[fila.bancoEmisor] ?? null,
+          clave: fila.clave,
+          fechaOperacion: fila.fechaOperacion.toISOString().slice(0, 10),
+          monto: centsAPesos(fila.montoCents),
+        }
+        const casos = []
+        if (deMas > 0)
+          casos.push({
+            category: CASO.SALIDA_DE_MAS,
+            key: llaveDeSalidaDeMas(fila.id),
+            venueId: deposito.venueId,
+            amount: centsAPesos(deMas),
+            expectedState: {
+              depositoId,
+              venueId: deposito.venueId,
+              motivo: 'Salió más de lo que se debía: que la dueña lo regrese o explicar que Avoqado lo absorbe',
+            },
+            observedState: { ...base, seDebian: centsAPesos(devuelto), deMas: centsAPesos(deMas) },
+          })
+        if (enRevision)
+          casos.push({
+            category: CASO.SALIDA_SIN_REVISAR,
+            key: llaveDeSalidaSinRevisar(fila.id),
+            venueId: deposito.venueId,
+            amount: centsAPesos(fila.montoCents),
+            expectedState: { depositoId, venueId: deposito.venueId, motivo: 'Cotejar la salida con el estado de cuenta de Avoqado' },
+            observedState: { ...base, bancoDeAvoqadoConfigurado: banco },
+          })
+        await abrirCasos(tx, casos)
+
+        await writeLegacyActivityAuditTx(tx, {
+          staffId,
+          venueId: deposito.venueId,
+          action: 'DEPOSITO_SPEI_SALIDA_REGISTRADA',
+          entity: 'DepositoRecibido',
+          entityId: depositoId,
+          data: {
+            salidaId: fila.id,
+            montoCents: fila.montoCents,
+            devueltoCents: devuelto,
+            deMasCents: deMas,
+            enRevision,
+            revision: deposito.revision,
+          },
+        })
+        return { deposito, salida: fila, yaEstaba: false, deMasCents: deMas, tomadaPor: await tomadaPorOtro(abono), enRevision }
+      }),
+    )
     if (avisoDevuelto) await avisarDevuelto(avisoDevuelto)
     return r
   } catch (e) {
@@ -981,8 +1060,8 @@ export async function devolverDeposito(
     const pedido = await prisma.terminalOrder.findUnique({ where: { id: i.pedidoDeLaDevolucionId }, select: { venueId: true } })
     if (!pedido || pedido.venueId !== i.venueId) throw new NotFoundError('Pedido no encontrado')
   }
-  const abono = await prisma.$transaction(tx =>
-    registrarAbono(tx, i.deposito, { ...quien, registradoEnPedidoId: i.pedidoDeLaDevolucionId }),
+  const abono = await conCasoSiElImporteNoCuadra(() =>
+    prisma.$transaction(tx => registrarAbono(tx, i.deposito, { ...quien, registradoEnPedidoId: i.pedidoDeLaDevolucionId })),
   )
   return prisma.$transaction(tx =>
     darDestino(tx, abono.id, abono.revision, quien, {

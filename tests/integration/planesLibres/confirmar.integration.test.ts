@@ -529,7 +529,15 @@ describe('confirmar: el camino normal y la respuesta perdida', () => {
     expect(otraVez).toMatchObject({ yaEstaba: true, intento: { id: a.id, estado: 'CONFIRMADO' } })
     expect(await prepagos()).toHaveLength(1)
     expect(mockCorreo.sendPagoConfirmadoEmail).toHaveBeenCalledTimes(1)
-    await expect(confirmar(a, { ...d, montoCents: 50000 })).rejects.toMatchObject({ statusCode: 409, code: 'DEPOSITO_IMPORTE_DISTINTO' })
+    await expect(confirmar(a, { ...d, montoCents: 50000 })).rejects.toMatchObject({
+      statusCode: 409,
+      code: 'DEPOSITO_IMPORTE_DISTINTO',
+      message: expect.stringContaining('Quedó un caso en «Casos de dinero» para revisarlo'),
+    })
+    // Codex C r1 #2: el ramo del aviso ya resuelto también deja su caso, del negocio del abono.
+    expect(await casosDe('SPEI_IMPORTE_DISTINTO', f.venueA)).toEqual([
+      expect.objectContaining({ stripeEventId: `spei-importe-distinto:abono:${(await abonoDe(d)).id}:50000`, resolvedAt: null }),
+    ])
   })
 
   it('(dos conexiones) doble clic: un solo PREPAGO; el segundo responde yaEstaba (o «Hay un cobro en curso», y reenviarlo da yaEstaba)', async () => {
