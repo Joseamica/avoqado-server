@@ -462,6 +462,18 @@ describe('hz:e1c9f36f:D3 — la cita cuya cuenta se juntó con otra no se cobra 
     expect(await casosDeLaCita(r.id)).toHaveLength(0)
   })
 
+  it('🔴 Codex r5: dos envíos de la misma venta a la vez y el anticipo se paga en medio: el segundo devuelve la venta que nació', async () => {
+    const r = await cita()
+    const deLaCola = { externalId: randomUUID(), isOfflineReplay: true, payLater: false, metodoDePago: 'CASH' }
+    const { id } = await ventaDeLaCita(r.id, deLaCola)
+    await prisma.reservation.update({ where: { id: r.id }, data: { depositStatus: 'PAID', depositAmount: 100, depositPaidAt: new Date() } })
+    // El segundo buscó por su llave cuando el primero todavía no confirmaba: esa primera búsqueda no encontró nada.
+    const busqueda = jest.spyOn(prisma.order, 'findUnique').mockResolvedValueOnce(null)
+    const segunda = await ventaDeLaCita(r.id, deLaCola).finally(() => busqueda.mockRestore())
+    expect(segunda.id).toBe(id)
+    expect(await casosDeLaCita(r.id)).toHaveLength(0)
+  })
+
   it('🔴 Codex r4 #3: si el caso falla al registrar el dinero tardío, no se guarda nada a medias y el reenvío entra completo', async () => {
     const r = await cita()
     const vieja = (await llegada(r.id)).orderId!
@@ -483,6 +495,7 @@ describe('hz:e1c9f36f:D3 — la cita cuya cuenta se juntó con otra no se cobra 
   it.each([
     ['una vez', 1],
     ['dos veces seguidas', 2],
+    ['doce veces seguidas (Codex r5 #1)', 12],
   ])('🔴 Codex r3 #7 y r4 #4: el anticipo que se paga en línea después de juntar la cuenta %s abre su caso', async (_, uniones) => {
     const r = await cita()
     const primera = await llegada(r.id)
@@ -493,8 +506,12 @@ describe('hz:e1c9f36f:D3 — la cita cuya cuenta se juntó con otra no se cobra 
       data: { depositStatus: 'PENDING', depositAmount: 100, checkoutSessionId: sesion },
     })
     await mergeOrders(venueId!, bebida.id, primera.orderId!)
-    const final = uniones === 2 ? await cuentaDeBebida() : bebida
-    if (uniones === 2) await mergeOrders(venueId!, final.id, bebida.id)
+    let final = bebida
+    for (let i = 1; i < uniones; i++) {
+      const siguiente = await cuentaDeBebida()
+      await mergeOrders(venueId!, siguiente.id, final.id)
+      final = siguiente
+    }
 
     await prisma.$transaction(tx =>
       registrarCobroDelDeposito(tx, {

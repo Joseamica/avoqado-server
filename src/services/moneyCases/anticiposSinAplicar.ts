@@ -39,20 +39,18 @@ export const ANTICIPOS_POR_CORRIDA = 500
 export const LIMITE_DE_ANTICIPOS_SIN_APLICAR_MS = 20_000
 
 /**
- * La cuenta donde se cobra la reserva: la suya o, si se juntó con otra, la última que la recibió (Codex r4 #4: una unión sobre otra).
- * Misma cadena y mismo tope de 10 que `cuentaUnidaDeLaLlegada`. Sin unión no lee nada.
+ * La cuenta donde se cobra la reserva: la suya o, si se juntó con otra, la última que la recibió (Codex r4 #4), sin importar cuántas
+ * uniones haya (r5 #1). `UNION` descarta repetidas, así que un ciclo no la deja girando. Sin unión no lee nada.
  */
 const LATERAL_DEL_DESTINO = `LEFT JOIN LATERAL (
        WITH RECURSIVE cadena AS (
-         SELECT o.id, o."mergedIntoOrderId", 1 AS salto FROM "Order" o
+         SELECT o.id, o."orderNumber", o.status, o.total, o."mergedIntoOrderId" FROM "Order" o
          WHERE o.id = "Order"."mergedIntoOrderId" AND o."venueId" = "Order"."venueId"
-         UNION ALL
-         SELECT o.id, o."mergedIntoOrderId", c.salto + 1 FROM cadena c
+         UNION
+         SELECT o.id, o."orderNumber", o.status, o.total, o."mergedIntoOrderId" FROM cadena c
          JOIN "Order" o ON o.id = c."mergedIntoOrderId" AND o."venueId" = "Order"."venueId"
-         WHERE c.salto < 10
        )
-       SELECT o.id, o."orderNumber", o.status, o.total FROM cadena c JOIN "Order" o ON o.id = c.id
-       ORDER BY c.salto DESC LIMIT 1
+       SELECT id, "orderNumber", status, total FROM cadena WHERE "mergedIntoOrderId" IS NULL LIMIT 1
      ) destino ON true`
 const DONDE_SE_COBRA = (columna: string) => `COALESCE(destino."${columna}", "Order"."${columna}")`
 const VIVA = `${DONDE_SE_COBRA('status')} NOT IN (${ALIVE_ORDER_EXCLUDED_STATUSES.map(s => `'${s}'`).join(', ')})`
