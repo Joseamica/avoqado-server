@@ -13,7 +13,7 @@ featureCode: CFDI
 gateKind: FEATURE
 money: true
 sourceRepo: avoqado-web-dashboard
-sourceRef: 09e2325de906d24cce24ad388ee4ba160f5283ff
+sourceRef: 83c73708c522a13bc8e44e35f4a5e7d0c2cb77e4
 browserTested: 2026-12-17
 keywords:
   - intermediario de pagos
