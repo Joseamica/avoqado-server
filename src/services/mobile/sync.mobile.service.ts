@@ -2302,6 +2302,20 @@ async function applyOrderMutation(
   if (!orderId) {
     return { id: intent.id, status: 'REJECTED', errorCode: 'INVALID_PAYLOAD', message: `${intent.type} requiere orderId/localOrderId` }
   }
+  // hz:95925cb6:D16 (Codex r2 #4): la cuenta ya es de quien pide el intent (el POST entró y se perdió la respuesta). No se escribe nada y
+  // va ANTES de la propiedad: quien pasó su mesa a otra persona ya no es su dueña y la repetición chocaba con su propio cambio.
+  if (intent.type === 'ASSIGN_ORDER') {
+    const cuentaHoy = await prisma.order.findFirst({
+      where: { id: orderId, venueId },
+      select: { servedById: true, status: true, version: true },
+    })
+    if (
+      cuentaHoy?.servedById &&
+      cuentaHoy.servedById === intent.payload.staffId &&
+      !['COMPLETED', 'CANCELLED', 'DELETED'].includes(cuentaHoy.status)
+    )
+      return { id: intent.id, status: 'ACKED', result: { orderId, version: cuentaHoy.version } }
+  }
   // El cargo revisa la mesa con la cuenta apartada, dentro de su recibo (`aplicarCargoConRecibo`, Codex r6 #2).
   if (intent.type !== 'APPLY_SERVICE_CHARGE') await assertOwnership(venueId, staffId, orderId)
   const p = intent.payload
@@ -2399,8 +2413,15 @@ async function applyOrderMutation(
     case 'COMP_ORDER': {
       const reason = typeof p.reason === 'string' && p.reason.trim().length > 0 ? p.reason : null
       if (!reason) return invalid(intent, 'COMP_ORDER requiere reason')
-      const { compWholeOrder } = await import('./comp-item.mobile.service')
-      await compWholeOrder({ venueId, orderId, reason, staffId })
+      const { compWholeOrder, CUENTA_YA_DE_CORTESIA } = await import('./comp-item.mobile.service')
+      try {
+        await compWholeOrder({ venueId, orderId, reason, staffId })
+      } catch (error) {
+        // 🔴 hz:95925cb6:D15: todo en la cuenta ya es cortesía (casi siempre: el POST entró y se perdió la respuesta). Lo que pedía el
+        // intent ya es cierto y no se escribió nada: ACKED, sin la falsa «operación por revisar» (como el descuento, hz:6d7988af:D3).
+        // Una cuenta sin productos sigue REJECTED; en línea sigue el 400 con su texto.
+        if ((error as { code?: unknown })?.code !== CUENTA_YA_DE_CORTESIA) throw error
+      }
       break
     }
     case 'UPDATE_DETAILS': {

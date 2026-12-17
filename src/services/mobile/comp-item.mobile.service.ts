@@ -53,6 +53,9 @@ export const COMP_REASONS = [
   'Especial del administrador',
 ] as const
 
+/** «Cortesía en la cuenta» sobre una cuenta en la que todo ya es cortesía: la cola lo toma como hecho (hz:95925cb6:D15). */
+export const CUENTA_YA_DE_CORTESIA = 'CUENTA_YA_DE_CORTESIA'
+
 /**
  * Never mutate the money of an order that was already paid (or partially). «Ya pagada» queda para la venta cerrada (devolver no la
  * reabre, así que no se pide) y para el pago anotado sólo en el resumen; con un abono registrado decide `rechazarQuitarConAbonoEnTx`
@@ -206,7 +209,18 @@ export async function compWholeOrderInTransaction(
     where: { orderId, isCortesia: false, creditPackId: null },
     select: { id: true, total: true },
   })
-  if (items.length === 0) throw new BadRequestError('La cuenta no tiene productos por dar de cortesía')
+  if (items.length === 0) {
+    // hz:95925cb6:D15: ¿no quedaba nada porque ESTA cortesía ya entró (se perdió la respuesta)? El texto es el mismo; el código lo
+    // distingue para la cola. La prueba es el motivo que la cortesía dejó en sus renglones, en su misma transacción (POS y TPV). No basta
+    // cualquier renglón regalado, ni si a la cuenta le separaron productos: lo separado se sigue debiendo en el otro folio y nadie lo
+    // regaló (Codex r1 #1, r2 #1 a #3). En la duda, el rechazo de siempre, que se ve.
+    const yaDada =
+      (await tx.orderItem.count({ where: { orderId, isCortesia: true, cortesiaReason: { in: [reason, reason.trim()] } } })) > 0 &&
+      (await tx.activityLog.count({
+        where: { venueId, entity: 'Order', entityId: orderId, action: { in: ['ORDER_SPLIT', 'ORDER_SPLIT_BY_SEAT'] } },
+      })) === 0
+    throw new BadRequestError('La cuenta no tiene productos por dar de cortesía', yaDada ? CUENTA_YA_DE_CORTESIA : undefined)
+  }
 
   // R7-1 y P5, como en `compOrderItem`: conservar el resto de cabecera y retirar lo dirigido a los renglones ANTES de regalarlos.
   await conservarDescuentoHistorico(tx, orderId, order.discountAmount)
