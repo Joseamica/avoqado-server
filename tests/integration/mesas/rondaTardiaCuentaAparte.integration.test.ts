@@ -12,7 +12,7 @@
 import { randomUUID } from 'crypto'
 import prisma from '@/utils/prismaClient'
 import { processIntents } from '@/services/mobile/sync.mobile.service'
-import { mergeOrders, payCashOrder } from '@/services/mobile/order.mobile.service'
+import { mergeOrders, payCashOrder, splitOrderItems } from '@/services/mobile/order.mobile.service'
 import { assignTable, clearTable } from '@/services/tpv/table.tpv.service'
 import { addItemsToOrder, getOrder } from '@/services/tpv/order.tpv.service'
 import { voidOrderItem } from '@/services/mobile/void-item.mobile.service'
@@ -475,6 +475,68 @@ describe('D7 · ronda sin red que llega a una cuenta que otra caja ya cobró', (
     const [ack] = await replay([ronda(cobrada)])
 
     expect(ack.status).toBe('REJECTED')
+    expect(await notasDe(cobrada)).toHaveLength(0)
+  })
+})
+
+describe('hz:6e59ff68:D2 · la ronda ya guardada quedó repartida en dos cuentas y la mesa ya se cobró', () => {
+  it('se confirma sin nombrar una cuenta que sólo tiene una parte, y no abre otra', async () => {
+    // La mesera manda Coca $25 con red (la cobrada la trae) y luego, con red, la ronda R (Agua + Coca) cuya respuesta se pierde.
+    const t = await mesa()
+    const cobrada = (await assignTable(venueId, t, mesera, 2)).order.id
+    const version = async () => (await prisma.order.findUniqueOrThrow({ where: { id: cobrada }, select: { version: true } })).version
+    await addItemsToOrder(venueId, cobrada, [{ productId: coca, quantity: 1 }] as any, await version(), true)
+    const r = randomUUID()
+    const lineas = [
+      { productId: agua, quantity: 1, externalId: `sync:${r}:0` },
+      { productId: coca, quantity: 1, externalId: `sync:${r}:1` },
+    ]
+    await addItemsToOrder(venueId, cobrada, lineas as any, await version(), true)
+    // Sin que la mesera lo sepa, la caja separa el Agua a una cuenta y la Coca de R a otra, y cobra la original ($25).
+    const idDe = async (llave: string) =>
+      (await prisma.orderItem.findFirstOrThrow({ where: { orderId: cobrada, externalId: llave }, select: { id: true } })).id
+    const conAgua = (await splitOrderItems(venueId, cobrada, [await idDe(`sync:${r}:0`)], caja)).created.id
+    const conCoca = (await splitOrderItems(venueId, cobrada, [await idDe(`sync:${r}:1`)], caja)).created.id
+    await payCashOrder(venueId, cobrada, { amount: 2500, tip: 0, staffId: caja, idempotencyKey: `caja-${cobrada}` })
+    expect(await fotoDe(cobrada)).toMatchObject({ paymentStatus: 'PAID', total: 25 })
+    const antes = { cobrada: await fotoDe(cobrada), conAgua: await fotoDe(conAgua), conCoca: await fotoDe(conCoca) }
+
+    const [ack] = await replay([
+      { id: r, seq: ++seq, type: 'ADD_ITEMS' as const, payload: { orderId: cobrada, items: lineas }, createdAtLocal: Date.now() - 60_000 },
+    ])
+
+    expect(ack).toMatchObject({ status: 'ACKED', result: { orderId: cobrada } })
+    // Antes nombraba la primera cuenta que encontrara (la del Agua o la de la Coca): el mesero creía que ahí estaba toda la ronda.
+    expect((ack.result as any).cuentaAparte).toBeUndefined()
+    expect({ cobrada: await fotoDe(cobrada), conAgua: await fotoDe(conAgua), conCoca: await fotoDe(conCoca) }).toEqual(antes)
+    expect(await notasDe(cobrada)).toHaveLength(0)
+  })
+
+  it('la ronda ya guardada está entera en UNA cuenta separada y abierta: el ACK la nombra con su folio y su total', async () => {
+    const t = await mesa()
+    const cobrada = (await assignTable(venueId, t, mesera, 2)).order.id
+    const version = async () => (await prisma.order.findUniqueOrThrow({ where: { id: cobrada }, select: { version: true } })).version
+    await addItemsToOrder(venueId, cobrada, [{ productId: coca, quantity: 1 }] as any, await version(), true)
+    const r = randomUUID()
+    const lineas = [{ productId: agua, quantity: 1, externalId: `sync:${r}:0` }]
+    await addItemsToOrder(venueId, cobrada, lineas as any, await version(), true)
+    const agua0 = (
+      await prisma.orderItem.findFirstOrThrow({ where: { orderId: cobrada, externalId: `sync:${r}:0` }, select: { id: true } })
+    ).id
+    const separada = (await splitOrderItems(venueId, cobrada, [agua0], caja)).created.id
+    await payCashOrder(venueId, cobrada, { amount: 2500, tip: 0, staffId: caja, idempotencyKey: `caja-${cobrada}` })
+
+    const [ack] = await replay([
+      { id: r, seq: ++seq, type: 'ADD_ITEMS' as const, payload: { orderId: cobrada, items: lineas }, createdAtLocal: Date.now() - 60_000 },
+    ])
+
+    expect(ack).toMatchObject({ status: 'ACKED', result: { orderId: cobrada } })
+    expect((ack.result as any).cuentaAparte).toEqual({
+      orderId: separada,
+      orderNumber: expect.any(String),
+      version: expect.any(Number),
+      total: 20,
+    })
     expect(await notasDe(cobrada)).toHaveLength(0)
   })
 })

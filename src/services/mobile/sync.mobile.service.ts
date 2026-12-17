@@ -1722,6 +1722,7 @@ async function applyAddItems(
       staffId,
       deviceId,
       intent,
+      items,
       original: { id: orderId, version: current.version, total: current.total, tableId: current.tableId, covers: current.covers },
       conPromocion,
       itemsWithKey,
@@ -2005,6 +2006,8 @@ async function aplicarRondaTardia(p: {
   staffId: string
   deviceId?: string
   intent: SyncIntentInput
+  /** Las piezas como llegaron, para nombrar dónde quedó la ronda con la misma regla que la cuenta juntada (hz:6e59ff68:D2). */
+  items: any[]
   original: { id: string; version: number; total: unknown; tableId: string; covers: number | null }
   conPromocion: any[]
   itemsWithKey: any[]
@@ -2017,7 +2020,10 @@ async function aplicarRondaTardia(p: {
   const pedida = { orderId: original.id, version: original.version, total: Number(original.total ?? 0) }
   const yaEn = await rondaYaEnAlgunaCuenta(venueId, p.conPromocion, p.itemsWithKey)
   if (yaEn) {
-    return { id: intent.id, status: 'ACKED', result: { ...pedida, ...(yaEn !== original.id ? { cuentaAparte: { orderId: yaEn } } : {}) } }
+    // hz:6e59ff68:D2: `yaEn` sólo dice que la ronda ya está guardada (una llave basta). Dónde quedó se nombra con la regla de la cuenta
+    // juntada: toda en UNA cuenta distinta y todavía en el plano. Repartida (otra caja separó una parte), no se nombra ninguna.
+    const aparte = yaEn === original.id ? null : await avisoDeCuentaAparte(venueId, original.id, intent.id, p.items)
+    return { id: intent.id, status: 'ACKED', result: { ...pedida, ...(aparte ? { cuentaAparte: aparte } : {}) } }
   }
   // «Anular producto» (Codex r2 #1): si una de sus llaves se ANULÓ, la ronda ya entró (se guarda entera en una transacción) y después
   // la anularon: no se abre una cuenta aparte para volver a cobrar lo anulado. D29: en cualquier cuenta del negocio, no sólo en la
