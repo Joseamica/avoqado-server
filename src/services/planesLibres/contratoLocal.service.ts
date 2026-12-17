@@ -153,7 +153,12 @@ export async function terminarContratoLocal(
  *
  * Codex C r5 (dirección, 17-dic): un PREPAGO sólo se acorta; alargarlo da 409 `PREPAGO_NO_SE_ALARGA` antes de escribir nada. Los días de
  * más se dan con una cortesía y el tiempo pagado de más llega con otro aviso: así un fin corregido nunca se encima con lo que Stripe ya
- * cobró ni con la conciliación que ya se hizo.
+ * cobró.
+ *
+ * Codex C r6: acortar un PREPAGO lo regresa a la conciliación (`conciliadoEn` y su cursor en blanco, en la misma escritura del CAS; la
+ * hora del último intento se queda, sólo ordena el turno). Su corte (fin + 120 días) se adelanta y podía quedar antes del último sello:
+ * el contrato salía del turno sin leer una factura pagada después de ese sello por días que siguen pagados. La vuelta que estaba en
+ * curso no sella: su CAS por `revision` ya no casa (`conciliarPrepagos.service`).
  */
 export async function moverFinDelContratoLocal(
   tx: Prisma.TransactionClient,
@@ -173,9 +178,15 @@ export async function moverFinDelContratoLocal(
   const pagado = antes.tipo === 'PREPAGO' && endsAt < antes.endsAt ? await depositoDelPrepago(tx, contratoId) : null
   // C1 (r10 #4): sólo lo que se agrega (una PRUEBA o una CORTESIA; un PREPAGO ya se negó arriba); acortar deja el hueco y nunca revisa.
   if (endsAt > antes.endsAt) await exigirDiasLibres(tx, antes.venueId, antes.tipo, antes.endsAt, endsAt, contratoId)
+  // Codex C r6: acortar un PREPAGO (también en o antes de su inicio, que lo termina) lo regresa a la conciliación.
+  const reconciliar = antes.tipo === 'PREPAGO' && endsAt < antes.endsAt
   const escrito = await tx.contratoLocal.updateMany({
     where: { id: contratoId, revision: revisionEsperada, endedAt: null },
-    data: sinPeriodo ? { revision: { increment: 1 } } : { endsAt, revision: { increment: 1 } },
+    data: {
+      ...(sinPeriodo ? {} : { endsAt }),
+      ...(reconciliar ? { conciliadoEn: null, conciliacionCursor: null } : {}),
+      revision: { increment: 1 },
+    },
   })
   if (!escrito.count) {
     const ahora = await tx.contratoLocal.findUnique({ where: { id: contratoId }, select: { endedAt: true } })

@@ -390,6 +390,54 @@ describe('moverFinDelContratoLocal', () => {
     expect(r.endsAt).toEqual(new Date(futuro.getTime() + 30 * DIA)) // no se movió: el CHECK endsAt > startsAt lo rechazaría
     expect(concesiones.every(g => g.revokedAt instanceof Date)).toBe(true) // aún no empezaba: se revocan
   })
+
+  const conciliado = (intento: Date) => ({
+    conciliadoEn: D('2027-01-01T06:00:00.000Z'),
+    conciliacionCursor: 'x|cus/in',
+    conciliacionIntentadaEn: intento,
+  })
+
+  it('(Codex C r6) acortar un PREPAGO ya conciliado lo regresa a la conciliación: conciliadoEn y cursor en blanco en la misma escritura del CAS; la hora del último intento se queda', async () => {
+    const intento = D('2027-01-02T06:00:00.000Z')
+    const c = await crearContratoLocal(tx, nuevo({ tipo: 'PREPAGO', planId: 'PRO_2' }))
+    Object.assign(contratos[0], conciliado(intento))
+    prismaMock.contratoLocal.updateMany.mockClear()
+    await moverFinDelContratoLocal(tx, c.id, DIC_15, 1)
+    expect(contratos[0]).toMatchObject({
+      endsAt: DIC_15,
+      conciliadoEn: null,
+      conciliacionCursor: null,
+      conciliacionIntentadaEn: intento,
+      revision: 2,
+    })
+    expect(prismaMock.contratoLocal.updateMany).toHaveBeenCalledTimes(1)
+  })
+
+  it('(Codex C r6) acortarlo en o antes de su inicio (lo termina) también lo regresa a la conciliación', async () => {
+    const intento = D('2027-01-02T06:00:00.000Z')
+    const futuro = new Date(Date.now() + 10 * DIA)
+    const c = await crearContratoLocal(
+      tx,
+      nuevo({ tipo: 'PREPAGO', planId: 'PRO_2', startsAt: futuro, endsAt: new Date(futuro.getTime() + 30 * DIA) }),
+    )
+    Object.assign(contratos[0], conciliado(intento))
+    const r = await moverFinDelContratoLocal(tx, c.id, futuro, 1)
+    expect(r.endedAt).toBeInstanceOf(Date)
+    expect(contratos[0]).toMatchObject({ conciliadoEn: null, conciliacionCursor: null, conciliacionIntentadaEn: intento, revision: 2 })
+  })
+
+  it('(Codex C r6) una PRUEBA o una CORTESIA conservan sus campos de conciliación al acortarse o alargarse', async () => {
+    for (const tipo of ['PRUEBA', 'CORTESIA'] as const) {
+      for (const fin of [DIC_15, new Date(DIC_31.getTime() + 7 * DIA)]) {
+        contratos.length = 0
+        const c = await crearContratoLocal(tx, nuevo({ tipo }))
+        const marcas = conciliado(D('2027-01-02T06:00:00.000Z'))
+        Object.assign(contratos[0], marcas)
+        await moverFinDelContratoLocal(tx, c.id, fin, 1)
+        expect(contratos[0]).toMatchObject({ ...marcas, endsAt: fin, revision: 2 })
+      }
+    }
+  })
 })
 
 describe('sincronizarTierDelNegocio: el tier del ganador, nunca el máximo', () => {

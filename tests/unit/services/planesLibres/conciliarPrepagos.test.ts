@@ -50,6 +50,8 @@ interface Contrato {
   endsAt: Date
   endedAt: Date | null
   createdAt: Date
+  /** El CAS de «Corregir fin» (sólo sube). */
+  revision: number
   conciliacionCursor: string | null
   conciliacionIntentadaEn?: Date | null
   conciliadoEn?: Date | null
@@ -91,6 +93,7 @@ function prepago(id: string, desde: string, hasta: string, featureCodes = ['INVE
     endsAt,
     endedAt: null,
     createdAt: startsAt,
+    revision: 1,
     conciliacionCursor: null,
     grants: featureCodes.map(featureCode => ({ featureCode, startsAt, endsAt: new Date(endsAt.getTime() + 3 * DIA) })),
     ...o,
@@ -149,9 +152,11 @@ beforeEach(() => {
   p.intentoDePago = { findMany: jest.fn() }
   p.hybridContractSelection = { findFirst: jest.fn() }
 
-  prismaMock.contratoLocal.findUnique.mockImplementation(
-    (async ({ where }: any) => contratos.find(c => c.id === where.id) ?? null) as never,
-  )
+  // Una copia, como Postgres: lo que se lee no cambia si después alguien corrige el contrato (Codex C r6).
+  prismaMock.contratoLocal.findUnique.mockImplementation((async ({ where }: any) => {
+    const c = contratos.find(x => x.id === where.id)
+    return c ? { ...c } : null
+  }) as never)
   prismaMock.contratoLocal.findMany.mockImplementation((async ({ where }: any) =>
     // `diasPagados`: los PREPAGO de un negocio.
     contratos.filter(c => c.venueId === where.venueId && c.tipo === where.tipo).sort((a, b) => +a.startsAt - +b.startsAt)) as never)
@@ -167,10 +172,11 @@ beforeEach(() => {
       .filter(c => !c.conciliadoEn || c.conciliadoEn.getTime() < c.endsAt.getTime() + 120 * DIA)
       .sort((a, b) => vez(a) - vez(b) || (a.id < b.id ? -1 : 1))
       .slice(0, LOTE_DE_CONCILIACION)
-      .map(c => ({ id: c.id, venueId: c.venueId, createdAt: c.createdAt, conciliadoEn: c.conciliadoEn ?? null }))
+      .map(c => ({ id: c.id, venueId: c.venueId, createdAt: c.createdAt, conciliadoEn: c.conciliadoEn ?? null, revision: c.revision }))
   }) as never)
   prismaMock.contratoLocal.updateMany.mockImplementation((async ({ where, data }: any) => {
-    const c = contratos.find(x => x.id === where.id)
+    // El CAS por `revision` (Codex C r6), como Postgres: con otra revisión no escribe.
+    const c = contratos.find(x => x.id === where.id && (where.revision === undefined || x.revision === where.revision))
     if (c) Object.assign(c, data)
     return { count: c ? 1 : 0 }
   }) as never)
@@ -734,6 +740,8 @@ describe('el turno de cada contrato', () => {
     const [partes, ...valores] = prismaMock.$queryRaw.mock.calls.find(([p]: any) => (p as string[]).join('?').includes('"ContratoLocal"'))!
     const sql = Prisma.sql(partes, ...valores)
     const texto = sql.sql.replace(/\s+/g, ' ')
+    // Codex C r6: también la revisión que leyó, con la que la vuelta sella.
+    expect(texto).toContain('SELECT "id", "venueId", "createdAt", "conciliadoEn", "revision"')
     expect(texto).toContain(`"tipo" = 'PREPAGO'`)
     expect(texto).toContain(`("conciliadoEn" IS NULL OR "conciliadoEn" < "endsAt" + '120 days'::interval)`)
     expect(texto).toContain('ORDER BY "conciliacionIntentadaEn" ASC NULLS FIRST, "id" ASC')
@@ -844,11 +852,12 @@ describe('el turno de cada contrato', () => {
     expect(await contratosPorConciliar()).toEqual([])
   })
 
-  const fila = (o: Partial<{ conciliadoEn: Date | null; createdAt: Date }> = {}) => ({
+  const fila = (o: Partial<{ conciliadoEn: Date | null; createdAt: Date; revision: number }> = {}) => ({
     id: 'cp1',
     venueId: V,
     createdAt: D('2027-04-01'),
     conciliadoEn: null as Date | null,
+    revision: 1,
     ...o,
   })
 
@@ -864,7 +873,7 @@ describe('el turno de cada contrato', () => {
     expect(contratos[0]).toMatchObject({ conciliadoEn: AHORA })
   })
 
-  it('(Astra 3 · 6) Stripe falla 3 días seguidos: prepago-encime:sin-revisar:<contrato>:<desde>, y conciliadoEn no avanza mientras falla', async () => {
+  it('(Astra 3 · 6, Codex C r6) Stripe falla 3 días seguidos: prepago-encime:sin-revisar:<contrato>:r<revisión>:<desde>, y conciliadoEn no avanza mientras falla', async () => {
     contratos = [prepago('cp1', '2027-04-10', '2027-05-10')]
     const error = new Error('Stripe caído')
     // Revisado completo hace 2 días: todavía no.
@@ -872,7 +881,7 @@ describe('el turno de cada contrato', () => {
     // Hace 3 días y un minuto: la revisión pendiente, con su motivo.
     const desde = new Date(AHORA.getTime() - 3 * DIA - 60_000)
     const llave = await anotarIntento(fila({ conciliadoEn: desde }), AHORA, { error })
-    expect(llave).toBe(`prepago-encime:sin-revisar:cp1:${desde.toISOString()}`)
+    expect(llave).toBe(`prepago-encime:sin-revisar:cp1:r1:${desde.toISOString()}`)
     expect(caso(llave!)).toMatchObject({ category: CATEGORIA_PREPAGO_ENCIME, venueId: V, amount: null })
     expect(caso(llave!).observedState).toMatchObject({ motivo: 'Stripe caído' })
     expect(contratos[0]).not.toHaveProperty('conciliadoEn')
@@ -881,7 +890,7 @@ describe('el turno de cada contrato', () => {
     expect(casos).toHaveLength(1)
     // Nunca revisado: cuenta desde su alta.
     expect(await anotarIntento(fila({ createdAt: D('2027-04-01') }), AHORA, { error })).toBe(
-      'prepago-encime:sin-revisar:cp1:2027-04-01T00:00:00.000Z',
+      'prepago-encime:sin-revisar:cp1:r1:2027-04-01T00:00:00.000Z',
     )
   })
 
@@ -902,5 +911,81 @@ describe('el turno de cada contrato', () => {
     // La segunda racha, repetida: sigue habiendo uno por racha.
     expect(await anotarIntento(fila({ conciliadoEn: desde2 }), new Date(despues.getTime() + DIA), { error })).toBeNull()
     expect(casos).toHaveLength(2)
+  })
+
+  it('(Codex C r6, cierra r5 #3) una racha nueva tras «Corregir fin» (conciliadoEn en blanco, desde = el alta otra vez) lleva otra revisión y abre su caso aunque el de la primera racha esté cerrado; repetida, la misma llave y un solo caso', async () => {
+    contratos = [prepago('cp1', '2027-04-10', '2027-05-10')]
+    const error = new Error('Stripe caído')
+    // Primera racha, nunca revisado completo: desde el alta.
+    const llave1 = await anotarIntento(fila(), AHORA, { error })
+    expect(llave1).toBe('prepago-encime:sin-revisar:cp1:r1:2027-04-01T00:00:00.000Z')
+    caso(llave1!).resolvedAt = AHORA // la cierran «Explicado»
+    // Se acorta: revisión 2, conciliadoEn en blanco; la racha nueva cuenta otra vez desde el alta.
+    const llave2 = await anotarIntento(fila({ revision: 2 }), new Date(AHORA.getTime() + DIA), { error })
+    expect(llave2).toBe('prepago-encime:sin-revisar:cp1:r2:2027-04-01T00:00:00.000Z')
+    expect(caso(llave2!)).toMatchObject({ resolvedAt: null })
+    // La misma racha repetida: la misma llave, ningún caso nuevo.
+    expect(await anotarIntento(fila({ revision: 2 }), new Date(AHORA.getTime() + 2 * DIA), { error })).toBeNull()
+    expect(abiertos()).toEqual([llave1, llave2])
+  })
+
+  /** «Corregir fin» como B, en el mundo: acorta, sube la revisión y regresa el contrato a la conciliación. */
+  const corregir = (c: Contrato, hasta: string) =>
+    Object.assign(c, conFin(c, hasta), { revision: c.revision + 1, conciliadoEn: null, conciliacionCursor: null })
+
+  it('(Codex C r6, cierra r5 #2) una corrección mientras la vuelta lee Stripe: la vuelta no sella ni deja cursor; la hora del intento sí avanza y el contrato sigue en turno', async () => {
+    const ayer = new Date(AHORA.getTime() - DIA)
+    contratos = [{ ...prepago('cp1', '2026-06-01', '2027-06-01'), conciliadoEn: ayer }]
+    const [leida] = await contratosPorConciliar()
+    expect(leida).toMatchObject({ id: 'cp1', revision: 1 })
+    const leer = mockFacturas.getMockImplementation()!
+    mockFacturas.mockImplementationOnce(async (...a: [string, { limit: number }]) => {
+      corregir(contratos[0], '2026-12-01') // el corte nuevo (1-dic + 120 días) queda antes de AHORA
+      return leer(...a)
+    })
+    const r = await conciliarPrepago('cp1', AHORA)
+    expect(r).toMatchObject({ completo: true })
+    await anotarIntento(leida, AHORA, r)
+    expect(contratos[0]).toMatchObject({ revision: 2, conciliadoEn: null, conciliacionCursor: null, conciliacionIntentadaEn: AHORA })
+    expect((await contratosPorConciliar()).map(c => c.id)).toEqual(['cp1'])
+
+    // La corrección antes de que la vuelta lea el contrato: tampoco sella con la revisión del turno.
+    const [otra] = await contratosPorConciliar()
+    corregir(contratos[0], '2026-11-01')
+    const despues = new Date(AHORA.getTime() + H)
+    await anotarIntento(otra, despues, await conciliarPrepago('cp1', despues))
+    expect(contratos[0]).toMatchObject({ revision: 3, conciliadoEn: null, conciliacionIntentadaEn: despues })
+
+    // Sin corrección (regresión), la vuelta completa sella como antes.
+    const [quieta] = await contratosPorConciliar()
+    const luego = new Date(AHORA.getTime() + 2 * H)
+    await anotarIntento(quieta, luego, await conciliarPrepago('cp1', luego))
+    expect(contratos[0]).toMatchObject({ revision: 3, conciliadoEn: luego, conciliacionIntentadaEn: luego })
+  })
+
+  it('(Codex C r6) una corrección a media vuelta de 12 páginas: el cursor de esa corrida no se guarda y la vuelta siguiente empieza de cero, con la revisión nueva', async () => {
+    contratos = [prepago('cp1', '2027-04-10', '2027-05-10')]
+    facturas.cus_1 = Array.from({ length: 12 * 99 }, (_, i) => factura(`in_${i}`, [renglon('2026-01-01', '2026-02-01')]))
+    const leer = mockFacturas.getMockImplementation()!
+    let paginas = 0
+    mockFacturas.mockImplementation(async (...a: [string, { limit: number }]) => {
+      if (++paginas === 5) corregir(contratos[0], '2027-05-01')
+      return leer(...a)
+    })
+    const [leida] = await contratosPorConciliar()
+    const r = await conciliarPrepago('cp1', AHORA)
+    expect(r).toMatchObject({ completo: false })
+    await anotarIntento(leida, AHORA, r)
+    expect(contratos[0]).toMatchObject({ revision: 2, conciliacionCursor: null, conciliadoEn: null, conciliacionIntentadaEn: AHORA })
+
+    // Regresión: sin otra corrección, el cursor sigue funcionando entre corridas y la vuelta se sella al completarse.
+    const T2 = new Date(AHORA.getTime() + H)
+    const [segunda] = await contratosPorConciliar()
+    await anotarIntento(segunda, T2, await conciliarPrepago('cp1', T2))
+    expect(contratos[0].conciliacionCursor).toBe(`${T2.toISOString()}|cus_1/in_${10 * 99 - 1}`)
+    const T3 = new Date(AHORA.getTime() + 2 * H)
+    const [tercera] = await contratosPorConciliar()
+    await anotarIntento(tercera, T3, await conciliarPrepago('cp1', T3))
+    expect(contratos[0]).toMatchObject({ conciliadoEn: T2, conciliacionCursor: null })
   })
 })

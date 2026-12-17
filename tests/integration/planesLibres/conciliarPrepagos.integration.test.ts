@@ -148,7 +148,10 @@ describe('conciliarPrepago contra Postgres', () => {
 
     // El turno: cada intento guarda su hora; el completo, conciliadoEn y el cursor en blanco.
     await prisma.contratoLocal.update({ where: { id: c.id }, data: { conciliacionCursor: `${cliente}/in_x` } })
-    await anotarIntento({ id: c.id, venueId, createdAt: c.createdAt, conciliadoEn: null }, ahora, { completo: true, inicio: ahora })
+    await anotarIntento({ id: c.id, venueId, createdAt: c.createdAt, conciliadoEn: null, revision: c.revision }, ahora, {
+      completo: true,
+      inicio: ahora,
+    })
     expect(await prisma.contratoLocal.findUniqueOrThrow({ where: { id: c.id } })).toMatchObject({
       conciliacionIntentadaEn: ahora,
       conciliadoEn: ahora,
@@ -205,11 +208,14 @@ describe('conciliarPrepago contra Postgres', () => {
     expect(turno).not.toContain(viejoRevisado)
   })
 
-  it('(Codex C r5) contra Postgres: alargar un PREPAGO ya conciliado da 409 PREPAGO_NO_SE_ALARGA y no cambia nada; acortarlo sigue y no toca su conciliación', async () => {
+  it('(Codex C r5, r6) contra Postgres: alargar un PREPAGO ya conciliado da 409 PREPAGO_NO_SE_ALARGA y no cambia nada; acortarlo lo regresa a la conciliación (conciliadoEn y cursor en blanco) y deja la hora del último intento', async () => {
     const ahora = new Date()
     const fin = new Date(ahora.getTime() - 170 * DIA)
     const c = await prepago(await negocio(null), new Date(fin.getTime() - 30 * DIA), fin)
-    await prisma.contratoLocal.update({ where: { id: c.id }, data: { conciliadoEn: ahora, conciliacionIntentadaEn: ahora } })
+    await prisma.contratoLocal.update({
+      where: { id: c.id },
+      data: { conciliadoEn: ahora, conciliacionIntentadaEn: ahora, conciliacionCursor: `${ahora.toISOString()}|cus_x/in_x` },
+    })
     const foto = async () => ({
       contrato: await prisma.contratoLocal.findUniqueOrThrow({
         where: { id: c.id },
@@ -247,10 +253,83 @@ describe('conciliarPrepago contra Postgres', () => {
     })
     expect((await foto()).contrato).toMatchObject({
       endsAt: corto,
-      conciliadoEn: ahora,
+      conciliadoEn: null,
       conciliacionCursor: null,
       conciliacionIntentadaEn: ahora,
     })
+  })
+
+  /** La fila como la lee el turno (`contratosPorConciliar`). */
+  const comoElTurno = (id: string) =>
+    prisma.contratoLocal.findUniqueOrThrow({
+      where: { id },
+      select: { id: true, venueId: true, createdAt: true, conciliadoEn: true, revision: true },
+    })
+
+  it('(Codex C r6) contra Postgres: un PREPAGO de 12 meses conciliado; después se paga en Stripe una factura atrasada del 2.º mes; el FOUNDER lo acorta al 3.er mes (el corte nuevo queda antes del sello): regresa al turno y la vuelta siguiente abre un solo caso de esa factura', async () => {
+    const ahora = new Date()
+    const cliente = unico('cus')
+    const venueId = await negocio(cliente)
+    const inicio = new Date(ahora.getTime() - 300 * DIA)
+    const c = await prepago(venueId, inicio, new Date(inicio.getTime() + 365 * DIA))
+
+    // 12:00: una vuelta completa, sin facturas pagadas, lo sella; sigue en turno (su corte es fin + 120 días).
+    const sello = new Date(ahora.getTime() - 20 * 60_000)
+    await anotarIntento(await comoElTurno(c.id), sello, await conciliarPrepago(c.id, sello))
+    expect(await comoElTurno(c.id)).toMatchObject({ conciliadoEn: sello, revision: 1 })
+
+    // 12:10: Stripe cobra una factura atrasada por el 2.º mes.
+    const facturaId = unico('in')
+    mockSdk.invoices.list.mockImplementation(async (p: { customer: string }) =>
+      p.customer === cliente
+        ? { data: [factura(facturaId, new Date(inicio.getTime() + 30 * DIA), new Date(inicio.getTime() + 60 * DIA))], has_more: false }
+        : { data: [], has_more: false },
+    )
+
+    // El FOUNDER corrige el fin al 3.er mes: el 2.º sigue pagado, y el corte nuevo queda antes del sello de las 12:00.
+    const corto = new Date(inicio.getTime() + 90 * DIA)
+    expect(corto.getTime() + 120 * DIA).toBeLessThan(sello.getTime())
+    await prisma.$transaction(tx => moverFinDelContratoLocal(tx, c.id, corto, 1))
+    const regresado = await comoElTurno(c.id)
+    expect(regresado).toMatchObject({ conciliadoEn: null, revision: 2 })
+    expect(await prisma.contratoLocal.findUniqueOrThrow({ where: { id: c.id }, select: { conciliacionCursor: true } })).toEqual({
+      conciliacionCursor: null,
+    })
+
+    // La vuelta siguiente lee la factura de las 12:10 y abre su caso; repetida, no abre otro.
+    const r = await conciliarPrepago(c.id, ahora)
+    expect(r).toEqual({ casos: [`prepago-encime:${facturaId}:1`], completo: true, inicio: ahora })
+    await anotarIntento(regresado, ahora, r)
+    expect(await comoElTurno(c.id)).toMatchObject({ conciliadoEn: ahora, revision: 2 })
+    expect(await conciliarPrepago(c.id, ahora)).toEqual({ casos: [], completo: true, inicio: ahora })
+    const casos = await prisma.moneyAnomaly.findMany({ where: { venueId, category: CATEGORIA_PREPAGO_ENCIME }, take: 5 })
+    expect(casos.map(x => x.stripeEventId)).toEqual([`prepago-encime:${facturaId}:1`])
+  })
+
+  it('(Codex C r6) contra Postgres: «Corregir fin» mientras la vuelta lee Stripe; la vuelta termina completa pero no sella (CAS por revisión); la hora del intento avanza y el contrato queda en turno', async () => {
+    const ahora = new Date()
+    const cliente = unico('cus')
+    const venueId = await negocio(cliente)
+    const inicio = new Date(ahora.getTime() - 300 * DIA)
+    const c = await prepago(venueId, inicio, new Date(inicio.getTime() + 365 * DIA))
+    const ayer = new Date(ahora.getTime() - DIA)
+    await prisma.contratoLocal.update({ where: { id: c.id }, data: { conciliadoEn: ayer } })
+    const leida = await comoElTurno(c.id)
+
+    const corto = new Date(inicio.getTime() + 90 * DIA)
+    mockSdk.invoices.list.mockImplementationOnce(async () => {
+      await prisma.$transaction(tx => moverFinDelContratoLocal(tx, c.id, corto, 1))
+      return { data: [], has_more: false }
+    })
+    const r = await conciliarPrepago(c.id, ahora)
+    expect(r).toEqual({ casos: [], completo: true, inicio: ahora })
+    await anotarIntento(leida, ahora, r)
+    expect(
+      await prisma.contratoLocal.findUniqueOrThrow({
+        where: { id: c.id },
+        select: { endsAt: true, revision: true, conciliadoEn: true, conciliacionCursor: true, conciliacionIntentadaEn: true },
+      }),
+    ).toEqual({ endsAt: corto, revision: 2, conciliadoEn: null, conciliacionCursor: null, conciliacionIntentadaEn: ahora })
   })
 })
 
