@@ -341,12 +341,13 @@ export async function updateTenderType(
   }
   // hz:9509ef76:D3: la ingesta de un canal de delivery y el efectivo de Rappi en el POS encuentran su forma de pago
   // por el NOMBRE. Renombrarla haría que el siguiente pedido cree otra «Rappi» sin comisión ni clave del SAT. Cuenta
-  // también una conexión desconectada (DISABLED): la app sigue mandando los pedidos ya aceptados y reconectar la reusa.
+  // también una conexión pendiente o desconectada: al confirmarse o al reconectar se vuelve a buscar por el nombre, y una
+  // desconectada sigue recibiendo los pedidos ya aceptados.
   if (input.name !== undefined && normalizeTenderName(input.name) !== existing.normalizedName) {
     const canal = Object.values(DeliveryProvider).find(p => normalizeTenderName(deliveryTenderLabel(p)) === existing.normalizedName)
     if (canal && (await prisma.deliveryChannelLink.findFirst({ where: { venueId, provider: canal }, select: { id: true } }))) {
       throw new BadRequestError(
-        `Con la forma de pago «${existing.name}» se registran tus pedidos de ${deliveryTenderLabel(canal)}, también si desconectas la app: su nombre no se puede cambiar. Su comisión y su clave del SAT sí.`,
+        `«${existing.name}» es la forma de pago de tu conexión con ${deliveryTenderLabel(canal)}: con ella se registran sus pedidos, aunque la conexión esté pendiente o desconectada. Su nombre no se puede cambiar; su comisión y su clave del SAT sí.`,
         'DELIVERY_TENDER_RENAME_NOT_ALLOWED',
       )
     }
