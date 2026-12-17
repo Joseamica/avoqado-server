@@ -132,7 +132,8 @@ afterAll(async () => {
 
 it('la lista de la dueña no trae ningún PIN', async () => {
   const r = await listVenueAccessCandidatesForOrg(ORG, v.destino)
-  expect(JSON.stringify(r)).not.toMatch(/4101|4201|4202|4401|4501|4502|4601|4701|4801/)
+  // Sólo valores completos ("4502"): un cuid o el correo al azar pueden traer esos 4 dígitos seguidos (hz:bddf63f4:D3).
+  expect(JSON.stringify(r)).not.toMatch(/"pin"|"(4101|4201|4202|4401|4501|4502|4601|4701|4801)"/)
   expect(r.find(c => c.staffId === s.varios)?.keepsPin).toBe('SEVERAL')
 })
 
