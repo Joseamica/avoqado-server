@@ -249,7 +249,7 @@ describe('registrar y dar destino', () => {
     expect(desdeB).toMatchObject({ id: a.id, venueId: f.venueA })
   })
 
-  it('(Codex C r1 #1) devolver con una llave ya registrada con otro importe: 409 DEPOSITO_IMPORTE_DISTINTO y UN caso SPEI_IMPORTE_DISTINTO del negocio del abono por la diferencia; repetirlo no duplica; otro importe abre otro; se cierra con el cierre genérico', async () => {
+  it('(Codex C r1 #1) devolver con una llave ya registrada con otro importe: 409 DEPOSITO_IMPORTE_DISTINTO y UN caso SPEI_IMPORTE_DISTINTO del negocio del abono por la diferencia; repetirlo no duplica; otro importe abre otro; el cierre genérico no lo cierra (Codex C r3 #2)', async () => {
     const clave = f.clave()
     const a = await registrar(7000, { clave })
     const devolver = (monto: number) =>
@@ -274,8 +274,18 @@ describe('registrar y dar destino', () => {
       [`spei-importe-distinto:abono:${a.id}:7100`, 1],
       [`spei-importe-distinto:abono:${a.id}:6500`, 5],
     ])
-    await closeMoneyCase({ id: casos[0].id, tipo: 'EXPLICADO', texto: 'Era un error de captura', montoVisto: '1.00', staffId: f.ana })
-    expect(await prisma.moneyAnomaly.findUniqueOrThrow({ where: { id: casos[0].id } })).toMatchObject({ resolvedBy: f.ana })
+    // Codex C r3 #2: no se cierra con el cierre genérico (dejaría las deudas al revés); lo cierra «Corregir captura» (B2).
+    await expect(
+      closeMoneyCase({ id: casos[0].id, tipo: 'EXPLICADO', texto: 'Era un error de captura', montoVisto: '1.00', staffId: f.ana }),
+    ).rejects.toMatchObject({
+      statusCode: 409,
+      code: 'CASO_SE_CIERRA_EN_SU_FLUJO',
+      message: 'Este caso se cierra al corregir la captura en el registro de depósitos',
+    })
+    expect(await prisma.moneyAnomaly.findUniqueOrThrow({ where: { id: casos[0].id } })).toMatchObject({
+      resolvedAt: null,
+      resolvedBy: null,
+    })
   })
 
   it('(r14 #3) abono registrado en A y darDestino desde B: 409 DEPOSITO_EN_OTRO_NEGOCIO y sigue SIN_APLICAR en A; corregirAbono a B con motivo sube la revisión, deja bitácora, mueve su caso y suelta su pedido de A; entonces darDestino en B pasa y el venueId no cambia al aplicar', async () => {
@@ -459,7 +469,7 @@ describe('devoluciones y salidas', () => {
     ])
   })
 
-  it('(Codex C r2 #1) la salida que ya cerró la devolución de A, capturada por otro importe en la devolución de B: 409 SALIDA_YA_USADA y UN caso SPEI_SALIDA_EN_OTRA_DEVOLUCION en A por lo capturado; repetirla no duplica; otro importe abre otro; B sigue debiendo todo; se cierra con el cierre genérico', async () => {
+  it('(Codex C r2 #1) la salida que ya cerró la devolución de A, capturada por otro importe en la devolución de B: 409 SALIDA_YA_USADA y UN caso SPEI_SALIDA_EN_OTRA_DEVOLUCION en A por lo capturado; repetirla no duplica; otro importe abre otro; B sigue debiendo todo; el cierre genérico no lo cierra (Codex C r3 #2)', async () => {
     const enA = await enDevolucion(50000)
     const quienB = { venueId: f.venueB, staffId: f.beto }
     const abonoB = await registrar(50000, {}, quienB)
@@ -503,14 +513,19 @@ describe('devoluciones y salidas', () => {
       [`spei-salida-en-otra:${r.salida.id}:${enB.id}:40000`, 400],
       [`spei-salida-en-otra:${r.salida.id}:${enB.id}:50000`, 500],
     ])
-    await closeMoneyCase({
-      id: casos[0].id,
-      tipo: 'EXPLICADO',
-      texto: 'La primera captura fue un error',
-      montoVisto: '400.00',
-      staffId: f.ana,
+    // Codex C r3 #2: «Explicado» no lo desaparece (A seguiría devuelta y B en revisión); lo cierra «Corregir captura» (B2).
+    for (const tipo of ['EXPLICADO', 'DEVUELTO'] as const)
+      await expect(
+        closeMoneyCase({ id: casos[0].id, tipo, texto: 'La primera captura fue un error', montoVisto: '400.00', staffId: f.ana }),
+      ).rejects.toMatchObject({
+        statusCode: 409,
+        code: 'CASO_SE_CIERRA_EN_SU_FLUJO',
+        message: 'Este caso se cierra al corregir la captura en el registro de depósitos',
+      })
+    expect(await prisma.moneyAnomaly.findUniqueOrThrow({ where: { id: casos[0].id } })).toMatchObject({
+      resolvedAt: null,
+      resolvedBy: null,
     })
-    expect(await prisma.moneyAnomaly.findUniqueOrThrow({ where: { id: casos[0].id } })).toMatchObject({ resolvedBy: f.ana })
   })
 
   it('(Codex C r1 #1) la misma salida con otro importe: 409 SALIDA_IMPORTE_DISTINTO y UN caso SPEI_IMPORTE_DISTINTO en el negocio del abono; repetirla no duplica ni cambia lo devuelto', async () => {

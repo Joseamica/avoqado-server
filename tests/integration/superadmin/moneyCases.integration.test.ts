@@ -375,6 +375,10 @@ describe('SUPERADMIN · casos de dinero', () => {
     ['SPEI_SIN_APLICAR', 'Este caso se cierra cuando el abono se aplica o se devuelve'],
     ['SPEI_DEVOLUCION', 'Este caso se cierra al guardar la evidencia de la devolución'],
     ['SPEI_SOBRANTE', 'Este caso se cierra al guardar la devolución del sobrante o su explicación'],
+    // Codex C r3 #2 (Astra): los de captura equivocada se cierran al corregir la captura (B2).
+    ['SPEI_IMPORTE_DISTINTO', 'Este caso se cierra al corregir la captura en el registro de depósitos'],
+    ['SPEI_SALIDA_EN_OTRA_DEVOLUCION', 'Este caso se cierra al corregir la captura en el registro de depósitos'],
+    ['SPEI_SENTIDO_EN_CONFLICTO', 'Este caso se cierra al corregir la captura en el registro de depósitos'],
   ])('(casos) el cierre genérico rechaza %s con CASO_SE_CIERRA_EN_SU_FLUJO y su texto; el caso sigue abierto', async (category, texto) => {
     const c = await sembrar({ category })
     const res = await cerrar(c.id, { tipo: 'EXPLICADO', texto: 'Lo cierro a mano', montoVisto: '100.00' })

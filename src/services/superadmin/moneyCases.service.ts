@@ -164,14 +164,23 @@ export async function listMoneyCases(params: { estado: 'abiertos' | 'cerrados'; 
 const fechaLarga = (d: Date) =>
   d.toLocaleDateString('es-MX', { timeZone: 'America/Mexico_City', day: 'numeric', month: 'long', year: 'numeric' })
 
+const SE_CIERRA_AL_CORREGIR_LA_CAPTURA = 'Este caso se cierra al corregir la captura en el registro de depósitos'
+
 /**
  * Planes libres C2 (r8 #4): los casos que le deben algo a un abono SPEI los cierra su propio flujo (`darDestino`, `registrarSalida`,
  * `explicarSobrante`), nunca el cierre genérico. La lista vive aquí a propósito: este servicio no importa nada de los depósitos.
+ *
+ * Codex C r3 #2 (Astra, `direccion-astra-codigo-c.md` §3): los de una captura equivocada (otro importe, la salida en otra devolución,
+ * la llave en el otro sentido) tampoco. «Explicado» o «Devuelto» los desaparecían dejando las deudas al revés; los cierra «Corregir
+ * captura» (B2), y hasta que exista el registro no se estrena (`CORREGIR_CAPTURAS_SPEI_LISTO`).
  */
 const CASOS_DE_FLUJO_PROPIO: Record<string, string> = {
   SPEI_SIN_APLICAR: 'Este caso se cierra cuando el abono se aplica o se devuelve',
   SPEI_DEVOLUCION: 'Este caso se cierra al guardar la evidencia de la devolución',
   SPEI_SOBRANTE: 'Este caso se cierra al guardar la devolución del sobrante o su explicación',
+  SPEI_IMPORTE_DISTINTO: SE_CIERRA_AL_CORREGIR_LA_CAPTURA,
+  SPEI_SALIDA_EN_OTRA_DEVOLUCION: SE_CIERRA_AL_CORREGIR_LA_CAPTURA,
+  SPEI_SENTIDO_EN_CONFLICTO: SE_CIERRA_AL_CORREGIR_LA_CAPTURA,
 }
 
 export async function closeMoneyCase(params: { id: string; tipo: CierreTipo; texto: string; montoVisto: string | null; staffId: string }) {
