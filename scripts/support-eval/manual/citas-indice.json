@@ -238,7 +238,7 @@
       },
       {
         "pagina": "android/caja/registrar-ingreso-de-efectivo",
-        "sourceRef": "7fd2597f4b6eaaa178d2e5c1d3c4fad5d8bd41b8"
+        "sourceRef": "1a387141c74d7460ff32c7d9d376864be8260ace"
       },
       {
         "pagina": "android/reportes/dia-de-negocio",
@@ -254,7 +254,7 @@
       },
       {
         "pagina": "windows/caja/registrar-ingreso-de-efectivo",
-        "sourceRef": "7fd2597f4b6eaaa178d2e5c1d3c4fad5d8bd41b8"
+        "sourceRef": "1a387141c74d7460ff32c7d9d376864be8260ace"
       },
       {
         "pagina": "windows/reportes/dia-de-negocio",
@@ -284,7 +284,7 @@
       },
       {
         "pagina": "android/caja/faltante-o-sobrante-del-corte",
-        "sourceRef": "7fd2597f4b6eaaa178d2e5c1d3c4fad5d8bd41b8"
+        "sourceRef": "1a387141c74d7460ff32c7d9d376864be8260ace"
       },
       {
         "pagina": "windows/caja/abrir-y-cerrar-caja",
@@ -292,7 +292,7 @@
       },
       {
         "pagina": "windows/caja/faltante-o-sobrante-del-corte",
-        "sourceRef": "7fd2597f4b6eaaa178d2e5c1d3c4fad5d8bd41b8"
+        "sourceRef": "1a387141c74d7460ff32c7d9d376864be8260ace"
       }
     ],
     "avoqado-android:app/src/main/java/com/avoqado/pos/cashdrawer/data/CorteTicketBuilder.kt": [
@@ -302,7 +302,7 @@
       },
       {
         "pagina": "android/caja/faltante-o-sobrante-del-corte",
-        "sourceRef": "7fd2597f4b6eaaa178d2e5c1d3c4fad5d8bd41b8"
+        "sourceRef": "1a387141c74d7460ff32c7d9d376864be8260ace"
       },
       {
         "pagina": "android/caja/llego-despues-del-corte",
@@ -314,7 +314,7 @@
       },
       {
         "pagina": "windows/caja/faltante-o-sobrante-del-corte",
-        "sourceRef": "7fd2597f4b6eaaa178d2e5c1d3c4fad5d8bd41b8"
+        "sourceRef": "1a387141c74d7460ff32c7d9d376864be8260ace"
       },
       {
         "pagina": "windows/caja/llego-despues-del-corte",
@@ -360,11 +360,11 @@
       },
       {
         "pagina": "android/caja/faltante-o-sobrante-del-corte",
-        "sourceRef": "7fd2597f4b6eaaa178d2e5c1d3c4fad5d8bd41b8"
+        "sourceRef": "1a387141c74d7460ff32c7d9d376864be8260ace"
       },
       {
         "pagina": "android/caja/registrar-ingreso-de-efectivo",
-        "sourceRef": "7fd2597f4b6eaaa178d2e5c1d3c4fad5d8bd41b8"
+        "sourceRef": "1a387141c74d7460ff32c7d9d376864be8260ace"
       },
       {
         "pagina": "android/caja/reimprimir-un-retiro",
@@ -376,11 +376,11 @@
       },
       {
         "pagina": "windows/caja/faltante-o-sobrante-del-corte",
-        "sourceRef": "7fd2597f4b6eaaa178d2e5c1d3c4fad5d8bd41b8"
+        "sourceRef": "1a387141c74d7460ff32c7d9d376864be8260ace"
       },
       {
         "pagina": "windows/caja/registrar-ingreso-de-efectivo",
-        "sourceRef": "7fd2597f4b6eaaa178d2e5c1d3c4fad5d8bd41b8"
+        "sourceRef": "1a387141c74d7460ff32c7d9d376864be8260ace"
       },
       {
         "pagina": "windows/maquina-de-efectivo/pagar-te-debemos-de-la-maquina",
@@ -398,7 +398,7 @@
       },
       {
         "pagina": "android/caja/faltante-o-sobrante-del-corte",
-        "sourceRef": "7fd2597f4b6eaaa178d2e5c1d3c4fad5d8bd41b8"
+        "sourceRef": "1a387141c74d7460ff32c7d9d376864be8260ace"
       },
       {
         "pagina": "android/caja/llego-despues-del-corte",
@@ -406,7 +406,7 @@
       },
       {
         "pagina": "android/caja/registrar-ingreso-de-efectivo",
-        "sourceRef": "7fd2597f4b6eaaa178d2e5c1d3c4fad5d8bd41b8"
+        "sourceRef": "1a387141c74d7460ff32c7d9d376864be8260ace"
       },
       {
         "pagina": "android/caja/reimprimir-un-retiro",
@@ -418,7 +418,7 @@
       },
       {
         "pagina": "windows/caja/faltante-o-sobrante-del-corte",
-        "sourceRef": "7fd2597f4b6eaaa178d2e5c1d3c4fad5d8bd41b8"
+        "sourceRef": "1a387141c74d7460ff32c7d9d376864be8260ace"
       },
       {
         "pagina": "windows/caja/llego-despues-del-corte",
@@ -426,7 +426,7 @@
       },
       {
         "pagina": "windows/caja/registrar-ingreso-de-efectivo",
-        "sourceRef": "7fd2597f4b6eaaa178d2e5c1d3c4fad5d8bd41b8"
+        "sourceRef": "1a387141c74d7460ff32c7d9d376864be8260ace"
       },
       {
         "pagina": "windows/maquina-de-efectivo/pagar-te-debemos-de-la-maquina",
@@ -450,7 +450,7 @@
       },
       {
         "pagina": "android/caja/faltante-o-sobrante-del-corte",
-        "sourceRef": "7fd2597f4b6eaaa178d2e5c1d3c4fad5d8bd41b8"
+        "sourceRef": "1a387141c74d7460ff32c7d9d376864be8260ace"
       },
       {
         "pagina": "windows/caja/abrir-y-cerrar-caja",
@@ -458,7 +458,7 @@
       },
       {
         "pagina": "windows/caja/faltante-o-sobrante-del-corte",
-        "sourceRef": "7fd2597f4b6eaaa178d2e5c1d3c4fad5d8bd41b8"
+        "sourceRef": "1a387141c74d7460ff32c7d9d376864be8260ace"
       }
     ],
     "avoqado-android:app/src/main/java/com/avoqado/pos/cashdrawer/presentation/DailyReportView.kt": [
@@ -468,7 +468,7 @@
       },
       {
         "pagina": "android/caja/faltante-o-sobrante-del-corte",
-        "sourceRef": "7fd2597f4b6eaaa178d2e5c1d3c4fad5d8bd41b8"
+        "sourceRef": "1a387141c74d7460ff32c7d9d376864be8260ace"
       },
       {
         "pagina": "android/caja/llego-despues-del-corte",
@@ -484,7 +484,7 @@
       },
       {
         "pagina": "windows/caja/faltante-o-sobrante-del-corte",
-        "sourceRef": "7fd2597f4b6eaaa178d2e5c1d3c4fad5d8bd41b8"
+        "sourceRef": "1a387141c74d7460ff32c7d9d376864be8260ace"
       },
       {
         "pagina": "windows/caja/llego-despues-del-corte",
@@ -552,11 +552,11 @@
     "avoqado-android:app/src/main/java/com/avoqado/pos/cashdrawer/presentation/PayInOutSheet.kt": [
       {
         "pagina": "android/caja/registrar-ingreso-de-efectivo",
-        "sourceRef": "7fd2597f4b6eaaa178d2e5c1d3c4fad5d8bd41b8"
+        "sourceRef": "1a387141c74d7460ff32c7d9d376864be8260ace"
       },
       {
         "pagina": "windows/caja/registrar-ingreso-de-efectivo",
-        "sourceRef": "7fd2597f4b6eaaa178d2e5c1d3c4fad5d8bd41b8"
+        "sourceRef": "1a387141c74d7460ff32c7d9d376864be8260ace"
       },
       {
         "pagina": "windows/maquina-de-efectivo/pagar-te-debemos-de-la-maquina",
@@ -898,7 +898,7 @@
       },
       {
         "pagina": "android/caja/faltante-o-sobrante-del-corte",
-        "sourceRef": "7fd2597f4b6eaaa178d2e5c1d3c4fad5d8bd41b8"
+        "sourceRef": "1a387141c74d7460ff32c7d9d376864be8260ace"
       },
       {
         "pagina": "android/caja/llego-despues-del-corte",
@@ -906,7 +906,7 @@
       },
       {
         "pagina": "android/caja/registrar-ingreso-de-efectivo",
-        "sourceRef": "7fd2597f4b6eaaa178d2e5c1d3c4fad5d8bd41b8"
+        "sourceRef": "1a387141c74d7460ff32c7d9d376864be8260ace"
       },
       {
         "pagina": "android/caja/reimprimir-un-retiro",
@@ -1026,7 +1026,7 @@
       },
       {
         "pagina": "windows/caja/faltante-o-sobrante-del-corte",
-        "sourceRef": "7fd2597f4b6eaaa178d2e5c1d3c4fad5d8bd41b8"
+        "sourceRef": "1a387141c74d7460ff32c7d9d376864be8260ace"
       },
       {
         "pagina": "windows/caja/llego-despues-del-corte",
@@ -1034,7 +1034,7 @@
       },
       {
         "pagina": "windows/caja/registrar-ingreso-de-efectivo",
-        "sourceRef": "7fd2597f4b6eaaa178d2e5c1d3c4fad5d8bd41b8"
+        "sourceRef": "1a387141c74d7460ff32c7d9d376864be8260ace"
       },
       {
         "pagina": "windows/clientes/agregar-cliente-a-la-venta",
@@ -2948,7 +2948,7 @@
       },
       {
         "pagina": "android/caja/registrar-ingreso-de-efectivo",
-        "sourceRef": "7fd2597f4b6eaaa178d2e5c1d3c4fad5d8bd41b8"
+        "sourceRef": "1a387141c74d7460ff32c7d9d376864be8260ace"
       },
       {
         "pagina": "android/caja/reimprimir-un-retiro",
@@ -3080,7 +3080,7 @@
       },
       {
         "pagina": "windows/caja/registrar-ingreso-de-efectivo",
-        "sourceRef": "7fd2597f4b6eaaa178d2e5c1d3c4fad5d8bd41b8"
+        "sourceRef": "1a387141c74d7460ff32c7d9d376864be8260ace"
       },
       {
         "pagina": "windows/clientes/agregar-cliente-a-una-venta-cobrada",
@@ -3626,7 +3626,7 @@
       },
       {
         "pagina": "android/caja/registrar-ingreso-de-efectivo",
-        "sourceRef": "7fd2597f4b6eaaa178d2e5c1d3c4fad5d8bd41b8"
+        "sourceRef": "1a387141c74d7460ff32c7d9d376864be8260ace"
       },
       {
         "pagina": "android/cobro/cobrar-en-efectivo",
@@ -3646,7 +3646,7 @@
       },
       {
         "pagina": "windows/caja/registrar-ingreso-de-efectivo",
-        "sourceRef": "7fd2597f4b6eaaa178d2e5c1d3c4fad5d8bd41b8"
+        "sourceRef": "1a387141c74d7460ff32c7d9d376864be8260ace"
       },
       {
         "pagina": "windows/cobro/cobrar-en-efectivo",
@@ -5780,7 +5780,7 @@
       },
       {
         "pagina": "android/caja/faltante-o-sobrante-del-corte",
-        "sourceRef": "7fd2597f4b6eaaa178d2e5c1d3c4fad5d8bd41b8"
+        "sourceRef": "1a387141c74d7460ff32c7d9d376864be8260ace"
       },
       {
         "pagina": "android/caja/llego-despues-del-corte",
@@ -5788,7 +5788,7 @@
       },
       {
         "pagina": "android/caja/registrar-ingreso-de-efectivo",
-        "sourceRef": "7fd2597f4b6eaaa178d2e5c1d3c4fad5d8bd41b8"
+        "sourceRef": "1a387141c74d7460ff32c7d9d376864be8260ace"
       },
       {
         "pagina": "android/caja/reimprimir-un-retiro",
@@ -5908,7 +5908,7 @@
       },
       {
         "pagina": "windows/caja/faltante-o-sobrante-del-corte",
-        "sourceRef": "7fd2597f4b6eaaa178d2e5c1d3c4fad5d8bd41b8"
+        "sourceRef": "1a387141c74d7460ff32c7d9d376864be8260ace"
       },
       {
         "pagina": "windows/caja/llego-despues-del-corte",
@@ -5916,7 +5916,7 @@
       },
       {
         "pagina": "windows/caja/registrar-ingreso-de-efectivo",
-        "sourceRef": "7fd2597f4b6eaaa178d2e5c1d3c4fad5d8bd41b8"
+        "sourceRef": "1a387141c74d7460ff32c7d9d376864be8260ace"
       },
       {
         "pagina": "windows/clientes/crear-cliente",
@@ -7366,7 +7366,7 @@
       },
       {
         "pagina": "android/caja/faltante-o-sobrante-del-corte",
-        "sourceRef": "7fd2597f4b6eaaa178d2e5c1d3c4fad5d8bd41b8"
+        "sourceRef": "1a387141c74d7460ff32c7d9d376864be8260ace"
       },
       {
         "pagina": "android/caja/llego-despues-del-corte",
@@ -7374,7 +7374,7 @@
       },
       {
         "pagina": "android/caja/registrar-ingreso-de-efectivo",
-        "sourceRef": "7fd2597f4b6eaaa178d2e5c1d3c4fad5d8bd41b8"
+        "sourceRef": "1a387141c74d7460ff32c7d9d376864be8260ace"
       },
       {
         "pagina": "android/caja/reimprimir-un-retiro",
@@ -7558,7 +7558,7 @@
       },
       {
         "pagina": "windows/caja/faltante-o-sobrante-del-corte",
-        "sourceRef": "7fd2597f4b6eaaa178d2e5c1d3c4fad5d8bd41b8"
+        "sourceRef": "1a387141c74d7460ff32c7d9d376864be8260ace"
       },
       {
         "pagina": "windows/caja/llego-despues-del-corte",
@@ -7566,7 +7566,7 @@
       },
       {
         "pagina": "windows/caja/registrar-ingreso-de-efectivo",
-        "sourceRef": "7fd2597f4b6eaaa178d2e5c1d3c4fad5d8bd41b8"
+        "sourceRef": "1a387141c74d7460ff32c7d9d376864be8260ace"
       },
       {
         "pagina": "windows/clientes/agregar-cliente-a-la-venta",
@@ -8492,7 +8492,7 @@
       },
       {
         "pagina": "windows/caja/registrar-ingreso-de-efectivo",
-        "sourceRef": "7fd2597f4b6eaaa178d2e5c1d3c4fad5d8bd41b8"
+        "sourceRef": "1a387141c74d7460ff32c7d9d376864be8260ace"
       },
       {
         "pagina": "windows/clientes/agregar-cliente-a-la-venta",
@@ -8548,7 +8548,7 @@
       },
       {
         "pagina": "windows/caja/registrar-ingreso-de-efectivo",
-        "sourceRef": "7fd2597f4b6eaaa178d2e5c1d3c4fad5d8bd41b8"
+        "sourceRef": "1a387141c74d7460ff32c7d9d376864be8260ace"
       },
       {
         "pagina": "windows/clientes/agregar-cliente-a-la-venta",
@@ -8614,7 +8614,7 @@
       },
       {
         "pagina": "windows/caja/registrar-ingreso-de-efectivo",
-        "sourceRef": "7fd2597f4b6eaaa178d2e5c1d3c4fad5d8bd41b8"
+        "sourceRef": "1a387141c74d7460ff32c7d9d376864be8260ace"
       },
       {
         "pagina": "windows/clientes/agregar-cliente-a-la-venta",

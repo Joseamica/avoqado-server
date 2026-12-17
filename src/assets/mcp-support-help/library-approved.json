@@ -32,7 +32,7 @@
       ]
     },
     "android/caja/faltante-o-sobrante-del-corte": {
-      "sha256": "ddc0e2704619f306c61892c8c0703955277ce4af4f24fb87d813e0f107316895",
+      "sha256": "f054e30857dbb1cc36c56ea7c6996abe1d1a5e397366cafd771ae462f34584fa",
       "requiredPermissions": [
         "payments:read",
         "cash-drawer:pos-section",
@@ -48,7 +48,7 @@
       ]
     },
     "android/caja/registrar-ingreso-de-efectivo": {
-      "sha256": "4c9c313d7ef8e9ab28376ad6e525d5aaba4c9a210527b3c741dc8e6593bc85cf",
+      "sha256": "ac7a5cb8e9af97881747a20368941ca47b345b84272048de900814270eb37bee",
       "requiredPermissions": [
         "payments:create",
         "cash-drawer:pos-section",
@@ -1733,7 +1733,7 @@
       ]
     },
     "windows/caja/faltante-o-sobrante-del-corte": {
-      "sha256": "471fca3d56302a4522f61bd3cfbde4d2a6b2f57b0679cbc53eb88f18fd3fa854",
+      "sha256": "eee99289bdf55ac8003a48aa1172183848239eb2abb1abee9773abc1c788198e",
       "requiredPermissions": [
         "payments:read",
         "cash-drawer:pos-section",
@@ -1749,7 +1749,7 @@
       ]
     },
     "windows/caja/registrar-ingreso-de-efectivo": {
-      "sha256": "9f91ad9b76d5b1136ad0541d3c04e40e22e28307277e681e85f895d358b98cea",
+      "sha256": "c44ab357fe9434481ccf56fea56e3b4d97d23b7f366016053716912fdc1a50c7",
       "requiredPermissions": [
         "payments:create",
         "cash-drawer:pos-section",
