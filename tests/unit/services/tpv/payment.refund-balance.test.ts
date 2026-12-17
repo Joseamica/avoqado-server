@@ -656,6 +656,7 @@ describe('Founder 3-oct (Codex r8 #2, r9 #1-#3, r12 #5): el cierre transaccional
         tipAmount: new Decimal(0),
         ...orden,
       }),
+      findFirst: jest.fn().mockResolvedValue(null), // hz:e1c9f36f:D3: la liga a su cita (aquí, sin cita)
       update: jest.fn().mockResolvedValue({}),
     },
     payment: { aggregate: jest.fn().mockResolvedValue({ _sum: { amount: new Decimal(cobrado), tipAmount: new Decimal(0) }, _count: 1 }) },
