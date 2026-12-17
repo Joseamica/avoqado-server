@@ -218,7 +218,8 @@ async function resolverProductoDeEnvio(tx: Prisma.TransactionClient, venueId: st
 /**
  * hz:a0119304:D1 (Codex r1 #2): un «Envío» con la clave de correo de antes pasa a la buena al volver a usarse. Cubre el que el
  * SERVIDOR anterior creó mientras se publicaba éste (después de la migración 20261217180000). Si el dueño lo metió en una familia, la
- * clave es de la familia (el disparador de variantes no deja cambiarla aquí) y se respeta, igual que en la migración.
+ * clave es de la familia (el disparador de variantes no deja cambiarla aquí) y se respeta; si lo ligó al catálogo maestro, la clave la
+ * publica el catálogo y tampoco se toca. Igual que en la migración.
  */
 async function corregirClaveDeCorreo(
   tx: Prisma.TransactionClient,
@@ -228,7 +229,7 @@ async function corregirClaveDeCorreo(
   if (envio.satProductKey !== SAT_ENVIO_VIEJA || envio.productGroupId) return
   // Condicionada a lo que se leyó (Codex r2): si otra ingesta ya lo corrigió o el dueño lo agrupó en medio, no escribe ni registra.
   const { count } = await tx.product.updateMany({
-    where: { id: envio.id, satProductKey: SAT_ENVIO_VIEJA, productGroupId: null },
+    where: { id: envio.id, satProductKey: SAT_ENVIO_VIEJA, productGroupId: null, catalogVenueBindings: { none: {} } },
     data: { satProductKey: SAT_ENVIO.satProductKey },
   })
   if (count !== 1) return
