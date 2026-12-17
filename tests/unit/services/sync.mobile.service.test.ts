@@ -79,15 +79,7 @@ jest.mock('@/services/mobile/comp-item.mobile.service', () => ({
   CUENTA_YA_DE_CORTESIA: 'CUENTA_YA_DE_CORTESIA',
 }))
 jest.mock('@/services/mobile/service-charge.mobile.service', () => ({ applyServiceCharge: jest.fn(), aplicarCargoConRecibo: jest.fn() }))
-// hz:b7db38c8:D1: la unión pasa por su recibo (probado con Postgres en mobileWriters.atomic); aquí sólo cuenta lo que hace el reducer.
-jest.mock('@/services/mobile/unirCuentas.mobile.service', () => ({
-  unirCuentasConRecibo: jest.fn(async (p: any) => {
-    await jest
-      .requireMock('@/services/mobile/order.mobile.service')
-      .mergeOrders(p.venueId, p.orderId, p.sourceOrderId, p.staffId, p.unir, p.operation, p.cola)
-    return { reply: { kind: 'TERMINAL', envelope: { outcome: 'APPLIED' } } }
-  }),
-}))
+jest.mock('@/services/mobile/unirCuentas.mobile.service', () => jest.requireActual('../../__helpers__/unionSinRecibo'))
 jest.mock('@/services/promotions/promotion.service', () => ({ applyPromotionToOrder: jest.fn() }))
 jest.mock('@/middlewares/checkFeatureAccess.middleware', () => ({ hasFeatureAccess: jest.fn() }))
 jest.mock('@/middlewares/checkTableOwnership.middleware', () => ({
@@ -1997,15 +1989,13 @@ describe('sync.mobile.service processIntents', () => {
       baseParams([{ id: 'i40', type: 'MERGE_ORDERS', payload: { localOrderId: 'local-T', sourceLocalOrderId: 'local-S' } }]),
     )
 
+    expect(orderMobileService.mergeOrders).toHaveBeenCalledWith(VENUE, 'order-40', 'order-41', STAFF, { porCuenta: false })
     // hz:b7db38c8:D1: con la llave del intent (la del POST de ese toque) y la regla de mesa ajena, que se mira dentro del recibo.
-    expect(orderMobileService.mergeOrders).toHaveBeenCalledWith(
-      VENUE,
-      'order-40',
-      'order-41',
-      STAFF,
-      { porCuenta: false, esperado: undefined },
-      { version: 1, id: expect.any(String), deviceId: expect.any(String) },
-      { soloSusMesas: false },
+    expect(jest.requireMock('@/services/mobile/unirCuentas.mobile.service').unirCuentasConRecibo).toHaveBeenCalledWith(
+      expect.objectContaining({
+        operation: { version: 1, id: expect.any(String), deviceId: expect.any(String) },
+        cola: { soloSusMesas: false },
+      }),
     )
     expect(acks[0]).toMatchObject({ status: 'ACKED', result: { orderId: 'order-40', mergedFromOrderId: 'order-41' } })
   })
