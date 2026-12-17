@@ -43,7 +43,7 @@ keywords:
 - *Reagendar* y *Cancelar* sólo se prenden antes de marcar la llegada del cliente. Si la cita ya cambió en otro aparato (otra recepción la canceló o ya marcó la llegada), el botón sale apagado.
 - Una cita cancelada no se puede volver a abrir.
 - Si sale «Sin número de teléfono», el cliente no recibirá aviso por WhatsApp ni SMS.
-- Si en *Editar* cambias cuántas personas son o el servicio y sale «Esta reserva ya tiene su cuenta…», no se guardó nada: esa cuenta seguiría cobrando lo de antes. Para sumar a alguien, crea otra cita para esa persona. Si es menos gente u otro servicio, la cita se queda como está y el cambio va en la cuenta que dice el aviso: si sigue abierta, corrígela ahí; si ya se cobró, reembolsa lo que corresponda.
+- Si en *Editar* cambias cuántas personas son o el servicio y sale «Esta reserva ya tiene su cuenta…», no se guardó nada: esa cuenta seguiría cobrando lo de antes. Para sumar a alguien, crea otra cita para esa persona. Si es menos gente u otro servicio, la cita se queda como está y el cambio va en la cuenta que dice el aviso: si todavía no tiene ningún pago, corrígela ahí; si ya tiene uno, primero se devuelve ese pago (o la parte que toque).
 
 ## Sin internet
 
