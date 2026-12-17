@@ -128,6 +128,21 @@ describe('Rappi 2b: ingesta de un pedido con repartidor propio en efectivo', () 
     expect(cocina.flatMap(k => k.items.map(i => i.productName))).toEqual(['Grilled Chicken Burger'])
   })
 
+  it('hz:a0119304:D1 (Codex r1 #2) · un «Envío» que quedó con la clave de correo (78102203) se corrige al volver a usarse', async () => {
+    // El SERVIDOR anterior pudo crearlo con la clave vieja mientras se publicaba el nuevo (después de la migración).
+    const envio = await prisma.product.findFirstOrThrow({ where: { venueId: venueId!, externalId: 'AVOQADO:ENVIO_DE_REPARTO' } })
+    await prisma.product.update({ where: { id: envio.id }, data: { satProductKey: '78102203' } })
+
+    await ingestDeliveryOrder(normalizeRappiOrder(conFolio(pedido881655210, 'clave-vieja')), link)
+
+    expect((await prisma.product.findUniqueOrThrow({ where: { id: envio.id } })).satProductKey).toBe('90101800')
+    expect(
+      await prisma.activityLog.count({
+        where: { venueId: venueId!, entityId: envio.id, action: 'DELIVERY_SHIPPING_PRODUCT_SAT_KEY_FIXED' },
+      }),
+    ).toBe(1)
+  })
+
   it('la reingesta del mismo pedido no crea renglones, pagos ni comandas nuevas', async () => {
     const raw = conFolio(pedido881655210, 'b')
     const { order } = await ingestDeliveryOrder(normalizeRappiOrder(raw), link)

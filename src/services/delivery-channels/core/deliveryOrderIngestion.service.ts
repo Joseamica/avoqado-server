@@ -146,6 +146,8 @@ const ID_PROPIO_ENVIO = 'AVOQADO:ENVIO_DE_REPARTO'
  * (hz:a0119304:D1); la migración 20261217180000 corrige los productos «Envío» ya creados.
  */
 const SAT_ENVIO = { satProductKey: '90101800', satUnitKey: 'E48' }
+/** La de antes: 78102203 «Servicios de envío, recogida o entrega de correo». */
+const SAT_ENVIO_VIEJA = '78102203'
 
 /**
  * hz:9509ef76:D1 (Codex r1 #1): los canales cuyos cargos del comercio (bolsa, envío propio, pedido pequeño) están documentados como
@@ -161,10 +163,17 @@ const CARGOS_QUE_FACTURA_EL_NEGOCIO: ReadonlySet<DeliveryProvider> = new Set<Del
  * producto, uno libre derivado.
  */
 async function resolverProductoDeEnvio(tx: Prisma.TransactionClient, venueId: string, precio: string): Promise<string> {
-  const buscar = () => tx.product.findFirst({ where: { venueId, externalId: ID_PROPIO_ENVIO }, select: { id: true } })
+  const buscar = () =>
+    tx.product.findFirst({
+      where: { venueId, externalId: ID_PROPIO_ENVIO },
+      select: { id: true, satProductKey: true, productGroupId: true },
+    })
   // Nace sin inventario (`trackInventory: false`); si el dueño lo activa a mano después, es decisión suya.
   const existente = await buscar()
-  if (existente) return existente.id
+  if (existente) {
+    await corregirClaveDeCorreo(tx, venueId, existente)
+    return existente.id
+  }
   await assertLegacyCatalogGovernanceForVenue(tx, {
     venueId,
     operation: 'CREATE',
@@ -204,6 +213,30 @@ async function resolverProductoDeEnvio(tx: Prisma.TransactionClient, venueId: st
     actor: { type: 'SERVICE', servicePrincipalId: 'DELIVERY_INGESTION' },
   })
   return created.id
+}
+
+/**
+ * hz:a0119304:D1 (Codex r1 #2): un «Envío» con la clave de correo de antes pasa a la buena al volver a usarse. Cubre el que el
+ * SERVIDOR anterior creó mientras se publicaba éste (después de la migración 20261217180000). Si el dueño lo metió en una familia, la
+ * clave es de la familia (el disparador de variantes no deja cambiarla aquí) y se respeta, igual que en la migración.
+ */
+async function corregirClaveDeCorreo(
+  tx: Prisma.TransactionClient,
+  venueId: string,
+  envio: { id: string; satProductKey: string | null; productGroupId: string | null },
+): Promise<void> {
+  if (envio.satProductKey !== SAT_ENVIO_VIEJA || envio.productGroupId) return
+  await tx.product.update({ where: { id: envio.id }, data: { satProductKey: SAT_ENVIO.satProductKey } })
+  await tx.activityLog.create({
+    data: {
+      venueId,
+      staffId: null,
+      action: 'DELIVERY_SHIPPING_PRODUCT_SAT_KEY_FIXED',
+      entity: 'Product',
+      entityId: envio.id,
+      data: { from: SAT_ENVIO_VIEJA, to: SAT_ENVIO.satProductKey },
+    },
+  })
 }
 
 /**
