@@ -9,13 +9,13 @@
 import { BatchStatus, Prisma, Unit } from '@prisma/client'
 
 import prisma from '@/utils/prismaClient'
-import { cargarSiYaEsHora } from '@/services/inventory/cargaDelEncendido'
 import { interruptorDeLotes } from '@/services/inventory/importeDelLote'
 import { isSerializationFailure } from '@/utils/serializableRetry'
 import { aTiempo } from '@tests/__helpers__/candadosDePostgres'
 import {
   alguienEspera,
   baseQueCuenta,
+  cargarComoLaTarea,
   compuerta,
   detenerSinTope,
   hasta,
@@ -207,7 +207,7 @@ describe('lotes con importe · la base exige el importe (F1b, E1)', () => {
       try {
         await aTiempo(escribio.promesa, 20_000, 'la venta no escribió')
         const cuenta = baseQueCuenta()
-        carga = cargarSiYaEsHora(cuenta.base)
+        carga = cargarComoLaTarea(cuenta.base)
         await cuenta.veces(2)
         expect(interruptorDeLotes().prendido).toBe(false)
       } finally {
@@ -241,7 +241,7 @@ describe('lotes con importe · la base exige el importe (F1b, E1)', () => {
         (e: unknown) => e,
       )
       await aTiempo(empezo.promesa, 20_000, 'la venta no empezó')
-      const carga = cargarSiYaEsHora(baseQueCuenta({ conTope: false }).base, {
+      const carga = cargarComoLaTarea(baseQueCuenta({ conTope: false }).base, {
         antesDeConfirmar: async tx => {
           await detenerSinTope(tx)
           cargando.abrir()
@@ -278,7 +278,7 @@ describe('lotes con importe · la base exige el importe (F1b, E1)', () => {
     )
     await aTiempo(tomado.promesa, 20_000, 'la venta no tomó el lote')
     const cuenta = baseQueCuenta()
-    const carga = cargarSiYaEsHora(cuenta.base)
+    const carga = cargarComoLaTarea(cuenta.base)
     await cuenta.veces(2)
     mover.abrir()
     await venta
