@@ -1,9 +1,10 @@
 /**
- * hz:e9a77248:D6 — la ronda que el POS mandó SIN RED no se rechaza por «agotado» al volver la red. Postgres REAL.
+ * hz:e9a77248:D6 y hz:bddf63f4:D2 — una ronda de mesa no se rechaza por «agotado», ni la que llega de la cola ni la que se manda con
+ * red. Vender con existencia 0 se puede y queda en negativo, como Square (founder, 12-ago). Postgres REAL.
  *
  * El caso: el mesero agrega un producto de receta sin red; mientras tanto el insumo se acabó (otra caja vendió lo último). Al volver
  * la red la cola reproduce la ronda: antes salía REJECTED («está agotado») y caía en cuarentena, aunque lo servido ya estaba en la
- * mesa. Ahora la ronda de la cola entra a la cuenta. La ronda CON red del mismo producto sigue rechazándose como siempre.
+ * mesa. Con red era peor: la caja dejaba agregar el producto en 0 y al «Enviar» se rechazaba la ronda ENTERA, también lo que sí había.
  */
 import { randomUUID } from 'crypto'
 import prisma from '@/utils/prismaClient'
@@ -20,6 +21,8 @@ const fixture = `d6a-${randomUUID().slice(0, 8)}`
 let venueId: string
 let mesero: string
 let agotado: string
+let enCero: string
+let conExistencia: string
 let insumo: string
 let seq = 0
 
@@ -47,12 +50,29 @@ beforeAll(async () => {
   })
   agotado = limitado.product.id
   insumo = limitado.rawMaterial.id
+  const porPiezas = async (nombre: string, existencia: number) => {
+    const p = await prisma.product.create({
+      data: {
+        venueId,
+        categoryId: cat.id,
+        name: `${nombre} ${fixture}`,
+        sku: `${nombre}-${fixture}`,
+        price: 40,
+        trackInventory: true,
+        inventoryMethod: 'QUANTITY',
+      },
+    })
+    await prisma.inventory.create({ data: { venueId, productId: p.id, currentStock: existencia, minimumStock: 0 } })
+    return p.id
+  }
+  enCero = await porPiezas('Agua', 0)
+  conExistencia = await porPiezas('Jugo', 10)
 })
 afterAll(async () => {
   await prisma.$disconnect()
 }) // Se conservan las filas únicas de esta corrida como evidencia.
 
-describe('D6 · ronda sin red de un producto que se agotó', () => {
+describe('una ronda de mesa con un producto agotado', () => {
   it('la cola la reproduce: ACKED y el renglón queda en la cuenta', async () => {
     const orderId = await cuentaAbierta()
     const [ack] = await processIntents({
@@ -86,13 +106,39 @@ describe('D6 · ronda sin red de un producto que se agotó', () => {
     expect(Number(currentStock)).toBe(-4)
   })
 
-  it('la ronda con red del mismo producto sigue rechazándose por «agotado»', async () => {
+  // hz:bddf63f4:D2: con red el SERVIDOR rechazaba la ronda ENTERA por un producto en 0, aunque la caja ya lo había dejado agregar.
+  it('la ronda con red entra completa: el que marca 0 y lo demás', async () => {
     const orderId = await cuentaAbierta()
     const { version } = await prisma.order.findUniqueOrThrow({ where: { id: orderId }, select: { version: true } })
+    const ronda = randomUUID()
 
-    await expect(
-      addItemsToOrder(venueId, orderId, [{ productId: agotado, quantity: 1, externalId: `sync:${randomUUID()}:0` }] as any, version, true),
-    ).rejects.toThrow('agotado')
-    expect(await prisma.orderItem.count({ where: { orderId } })).toBe(0)
+    await addItemsToOrder(
+      venueId,
+      orderId,
+      [
+        { productId: conExistencia, quantity: 2, externalId: `sync:${ronda}:0` },
+        { productId: enCero, quantity: 1, externalId: `sync:${ronda}:1` },
+        { productId: agotado, quantity: 1, externalId: `sync:${ronda}:2` },
+      ] as any,
+      version,
+      true,
+    )
+    const renglones = await prisma.orderItem.findMany({ where: { orderId }, select: { productId: true, quantity: true } })
+    expect(new Map(renglones.map(r => [r.productId, r.quantity]))).toEqual(
+      new Map([
+        [conExistencia, 2],
+        [enCero, 1],
+        [agotado, 1],
+      ]),
+    )
+
+    // Al cobrar, las piezas quedan en negativo (0 − 1 = −1), como en la caja: esa es la señal del descuadre.
+    const item = await prisma.orderItem.findFirstOrThrow({ where: { orderId, productId: enCero } })
+    const posting = await prisma.$transaction(tx =>
+      createSalePostingInTx(tx, { venueId, orderId, items: [{ id: item.id, productId: enCero, quantity: 1, modifiers: [] as any }] }),
+    )
+    await applySalePosting(posting.id)
+    const { currentStock } = await prisma.inventory.findUniqueOrThrow({ where: { productId: enCero }, select: { currentStock: true } })
+    expect(Number(currentStock)).toBe(-1)
   })
 })

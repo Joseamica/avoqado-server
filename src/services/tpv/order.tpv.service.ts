@@ -22,11 +22,7 @@ import { SocketEventType } from '../../communication/sockets/types'
 import { serializedInventoryService } from '../serialized-inventory/serializedInventory.service'
 import { simRegistrationService } from '../serialized-inventory/simRegistration.service'
 import { moduleService, MODULE_CODES } from '../modules/module.service'
-import {
-  deductInventoryForProduct,
-  getProductInventoryMethod,
-  getProductInventoryStatus,
-} from '../dashboard/productInventoryIntegration.service'
+import { deductInventoryForProduct, getProductInventoryMethod } from '../dashboard/productInventoryIntegration.service'
 import type { OrderModifierForInventory } from '../dashboard/rawMaterial.service'
 import type { ValesSoltados } from '../mobile/areaTicketV7.mobile.service'
 import { logAction } from '../dashboard/activity-log.service'
@@ -2144,13 +2140,7 @@ export async function addItemsToOrder(
    * cocina se cuentan desde ahí, como cuando la cola los guardaba aparte. Sin él, la hora de esta ronda (la venta con red).
    */
   combosVendidosEn?: Date,
-  /**
-   * hz:e9a77248:D6: `desdeLaColaSinRed` = la ronda la reproduce la cola sin red (reducer de intents). Lo servido sin red ya está en
-   * la mesa: nunca se rechaza por «agotado» (receta ni piezas), sólo lo decide quien llama, nunca la forma de la llave (la ronda
-   * con red usa la misma `sync:<ronda>:<n>`). Las demás validaciones del catálogo no cambian.
-   */
   opciones?: {
-    desdeLaColaSinRed?: boolean
     /**
      * D3 (Codex r8 #2): la ronda del POS sincroniza los cargos automáticos por comensales DENTRO de su transacción y la puerta compara
      * UNA vez el total final (ya con el cargo sincronizado) contra el de antes de la ronda. Si baja con la terminal cobrando o con un
@@ -2197,23 +2187,7 @@ export async function addItemsToOrder(
     )
   }
 
-  // Advisory stock preflight stays outside the transaction: its helper uses the global pool.
-  // Only availability is cached; Order/version and product prices are read again under Order lock.
   const uniqueProductIds = [...new Set(items.map(item => item.productId).filter((id): id is string => !!id))]
-  const unavailableProducts = new Set<string>()
-  if (asNewRound && !opciones?.desdeLaColaSinRed && uniqueProductIds.length > 0) {
-    const stockProducts = await prisma.product
-      .findMany({
-        where: { venueId, id: { in: uniqueProductIds } },
-        select: { id: true },
-        take: uniqueProductIds.length,
-      })
-      .catch(() => [])
-    for (const product of stockProducts) {
-      const status = await getProductInventoryStatus(venueId, product.id).catch(() => null)
-      if (status?.inventoryMethod && !status.available) unavailableProducts.add(product.id)
-    }
-  }
 
   // ¿El negocio tiene pantalla de cocina? Se pregunta FUERA de la transacción de dinero (nunca lanza): hacerlo con la orden
   // bloqueada deja esperando a cualquier escritura de la misma orden que llegue en ese momento. Se decide abajo, con la
@@ -2357,15 +2331,11 @@ export async function addItemsToOrder(
         throw new BadRequestError(`Products not found or do not belong to this venue: ${missingIds.join(', ')}`)
       }
 
-      // 🔴 Backstop de inventario para RONDAS: los tiles del cliente ya bloquean
-      // agotados, pero una app vieja (o un request directo) puede mandarlos igual.
-      // Solo productos RASTREADOS sin stock/porciones se rechazan — sin seguimiento
-      // nunca se bloquea (el inventario es opcional por producto). Corre ANTES de
-      // crear cualquier fila para no dejar rondas parciales, y falla ABIERTO si el
-      // status no se puede calcular (un error de inventario no debe tirar servicio).
+      // Un producto en 0 NO se rechaza (hz:bddf63f4:D2): vender sin existencia se puede, la caja avisa y queda en negativo, como
+      // Square (founder, 12-ago).
       // Réplica de la MISMA ronda (la cola la reenvía tras perder la respuesta): sus renglones con llave ya están guardados y
-      // se devuelven tal cual (abajo). Lo que depende del catálogo de HOY (agotado, venta por peso) sólo se valida en
-      // renglones NUEVOS: una ronda ya guardada no se rechaza porque el producto se agotó o cambió después.
+      // se devuelven tal cual (abajo). Lo que depende del catálogo de HOY (venta por peso) sólo se valida en
+      // renglones NUEVOS: una ronda ya guardada no se rechaza porque el producto cambió después.
       const llavesDeRonda = asNewRound
         ? normalizedItems.map(item => normalizeExternalId(item.externalId)).filter((llave): llave is string => !!llave)
         : []
@@ -2454,15 +2424,6 @@ export async function addItemsToOrder(
         // Como en develop, el reenvío vuelve a intentar armar la comanda tras el commit (Codex r14 #3): si el servidor se reinició
         // entre guardar la ronda y armarla, la cocina no espera al barrido. Armar es idempotente y nunca tumba la ronda.
         return { updatedOrder, newOrderItems: [], marcarCocina }
-      }
-
-      if (asNewRound) {
-        for (const product of products) {
-          const pedidoNuevo = normalizedItems.some(item => item.productId === product.id && !esReplica(item))
-          if (pedidoNuevo && unavailableProducts.has(product.id)) {
-            throw new BadRequestError(`"${product.name}" está agotado`)
-          }
-        }
       }
 
       // Fetch all modifiers if any items have modifiers
