@@ -360,7 +360,7 @@ describe('Stripe Webhook Service - Critical Tests', () => {
       expect(prisma.venueFeature.updateMany).not.toHaveBeenCalled()
     })
 
-    it('(Codex C r2 #4) si el aviso soltó el perfil, deja en la bitácora la misma acción que el alta (STRIPE_CUSTOMER_RELEASED_DELETED), sin persona y con origen webhook; si no lo soltó, nada', async () => {
+    it('(Codex C r2 #4, r3 #1) si el aviso soltó el perfil, deja en la bitácora DE PLATAFORMA (venueId null, el negocio en data) la misma acción que el alta, sin persona y con origen webhook; si no lo soltó, nada', async () => {
       // `logAction` va mockeado en el setup global de las pruebas.
       const { logAction } = jest.requireMock('@/services/dashboard/activity-log.service') as { logAction: jest.Mock }
       logAction.mockClear()
@@ -373,11 +373,12 @@ describe('Stripe Webhook Service - Critical Tests', () => {
       expect(logAction).toHaveBeenCalledTimes(1)
       expect(logAction).toHaveBeenCalledWith({
         staffId: null,
-        venueId: 'venue_1',
+        // r3 #1: a nivel de plataforma; con `venueId` saldría en la «Bitácora» del DUEÑO, que en develop no la tenía.
+        venueId: null,
         action: 'STRIPE_CUSTOMER_RELEASED_DELETED',
         entity: 'Venue',
         entityId: 'venue_1',
-        data: { customerId: 'cus_z', origen: 'webhook' },
+        data: { customerId: 'cus_z', origen: 'webhook', venueId: 'venue_1' },
       })
 
       // El negocio ya tiene otro perfil (el CAS no tocó nada): no hay nada que anotar.

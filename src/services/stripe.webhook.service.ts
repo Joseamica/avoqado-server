@@ -1446,15 +1446,17 @@ export async function handleCustomerDeleted(customer: Stripe.Customer) {
     return { soltado, count }
   })
 
-  // Codex C r2 #4: la misma bitácora que el alta cuando suelta un perfil borrado (sin persona: lo hizo el aviso de Stripe).
+  // Codex C r2 #4: la misma acción que el alta cuando suelta un perfil borrado (sin persona: lo hizo el aviso de Stripe).
+  // r3 #1: a nivel de plataforma (sin venueId), como MONEY_CASE_CLOSED: la «Bitácora» del DUEÑO lista por venueId y en develop
+  // este aviso no le dejaba nada. El negocio va en `data`.
   if (soltado)
     void logAction({
       staffId: null,
-      venueId: venue.id,
+      venueId: null,
       action: 'STRIPE_CUSTOMER_RELEASED_DELETED',
       entity: 'Venue',
       entityId: venue.id,
-      data: { customerId, origen: 'webhook' },
+      data: { customerId, origen: 'webhook', venueId: venue.id },
     })
 
   logger.warn('⚠️ Webhook: Deactivated venue features due to customer deletion', {
