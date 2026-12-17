@@ -66,12 +66,12 @@ export async function tomarReservaDeHoy(
 
 /** hz:ca62cbc2:D1 · La misma reserva de hoy, sólo leída: para decir en qué cuenta está cuando la venta ya falló. */
 export async function leerReservaDeHoy(
-  db: Pick<Prisma.TransactionClient, 'reservation'>,
+  tx: Prisma.TransactionClient,
   { reservationId, venueId }: { reservationId: string; venueId: string },
 ): Promise<string> {
   let id = reservationId
   for (;;) {
-    const fila = await db.reservation.findFirst({ where: { id, venueId }, select: { changedToReservationId: true } })
+    const fila = await tx.reservation.findFirst({ where: { id, venueId }, select: { changedToReservationId: true } })
     if (!fila?.changedToReservationId) return id
     id = fila.changedToReservationId
   }

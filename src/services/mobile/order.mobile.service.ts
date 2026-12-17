@@ -2422,18 +2422,23 @@ async function rechazoDeVentaDeCitaUnida(
 ): Promise<unknown> {
   const choco = esChoqueDelUnico(error, UNICO_CUENTA_DE_LA_RESERVA)
   if (!folioDelCarrito || (!choco && !esRechazoDeLaCita(error))) return error
-  // hz:ca62cbc2:D1: la cuenta y el caso son de la reserva de hoy, no del folio de antes de un cambio de clase.
-  const reservationId = await leerReservaDeHoy(prisma, { reservationId: folioDelCarrito, venueId })
+  // hz:ca62cbc2:D1: la cuenta y el caso son de la reserva de hoy, no del folio de antes de un cambio de clase. Todo se lee en la misma
+  // foto: otro cambio a media lectura se llevaría la cuenta y saldría el 500 (Codex r1 #2).
+  const { reservationId, propia, unida } = await prisma.$transaction(
+    async tx => {
+      const reservationId = await leerReservaDeHoy(tx, { reservationId: folioDelCarrito, venueId })
+      if (!choco) return { reservationId, propia: null, unida: null }
+      const propia = await tx.order.findFirst({
+        where: { reservationId, venueId, mergedIntoOrderId: null, status: { notIn: ALIVE_ORDER_EXCLUDED_STATUSES } },
+        select: { orderNumber: true, status: true, paymentStatus: true },
+      })
+      return { reservationId, propia, unida: propia ? null : await cuentaUnidaDeLaLlegada(tx, { reservationId, venueId }) }
+    },
+    { isolationLevel: Prisma.TransactionIsolationLevel.RepeatableRead },
+  )
   let rechazo = error
-  if (choco) {
-    const propia = await prisma.order.findFirst({
-      where: { reservationId, venueId, mergedIntoOrderId: null, status: { notIn: ALIVE_ORDER_EXCLUDED_STATUSES } },
-      select: { orderNumber: true, status: true, paymentStatus: true },
-    })
-    const unida = propia ? null : await cuentaUnidaDeLaLlegada(prisma, { reservationId, venueId })
-    if (propia) rechazo = new ConflictError(textoDeCitaConCuenta(propia), RESERVATION_ORDER_EXISTS)
-    else if (unida) rechazo = errorDeCitaUnida(unida.destino)
-  }
+  if (propia) rechazo = new ConflictError(textoDeCitaConCuenta(propia), RESERVATION_ORDER_EXISTS)
+  else if (unida) rechazo = errorDeCitaUnida(unida.destino)
   if (!esRechazoDeLaCita(rechazo)) return rechazo
   if (input.isOfflineReplay !== true) return rechazo
   const paraLaCola = new BadRequestError(rechazo.message, rechazo.code)
@@ -2441,7 +2446,8 @@ async function rechazoDeVentaDeCitaUnida(
   await abrirCasos(prisma, [
     {
       category: CATEGORIA_DINERO_DE_CITA_CON_CUENTA,
-      key: `cita-con-cuenta:${venueId}:${externalId ?? reservationId}`,
+      // Sin llave, el folio del carrito: el de hoy cambia con otro cambio de clase y abriría dos casos (Codex r1 #3).
+      key: `cita-con-cuenta:${venueId}:${externalId ?? folioDelCarrito}`,
       venueId,
       amount: null,
       reservationId,

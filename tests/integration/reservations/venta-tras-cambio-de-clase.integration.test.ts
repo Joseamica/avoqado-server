@@ -25,7 +25,13 @@ import {
 import { CATEGORIA_DINERO_DE_CITA_CON_CUENTA } from '@/services/shared/cuentaCancelada'
 import { withDeadlockRetry } from '@/utils/serializableRetry'
 import { PRESUPUESTO_DEL_SELLO } from '@/services/wallet/stampLedger.service'
+import { leerReservaDeHoy } from '@/services/reservation/createOrderFromReservation'
 
+// La de verdad, pero una prueba puede meter otro cambio de clase justo después de que conteste.
+jest.mock('@/services/reservation/createOrderFromReservation', () => {
+  const real = jest.requireActual('@/services/reservation/createOrderFromReservation')
+  return { ...real, leerReservaDeHoy: jest.fn(real.leerReservaDeHoy) }
+})
 jest.mock('@/communication/sockets', () => ({
   __esModule: true,
   default: { getBroadcastingService: jest.fn(() => null), broadcastToVenue: jest.fn() },
@@ -110,13 +116,14 @@ describe('hz:ca62cbc2:D1 — la venta de una clase cambiada queda en la reserva 
       take: 5,
     })
 
-  /** Espera a que alguien de ESTA base quede esperando a otra transacción. */
+  /** Espera a que un cambio de clase quede esperando la fila de una reserva que otra transacción tiene. */
   const esperarCandado = async (siNo: string) => {
     const limite = Date.now() + 10_000
     for (;;) {
       const [{ n }] = await prisma.$queryRaw<Array<{ n: number }>>`
         SELECT count(*)::int AS n FROM pg_locks l JOIN pg_stat_activity a ON a.pid = l.pid
-        WHERE NOT l.granted AND l.locktype = 'transactionid' AND a.datname = current_database()`
+        WHERE NOT l.granted AND l.locktype = 'transactionid' AND a.datname = current_database()
+          AND a.query ILIKE '%"Reservation"%' AND a.query NOT ILIKE '%pg_locks%'`
       if (n > 0) return
       if (Date.now() > limite) throw new Error(siNo)
       await new Promise(res => setTimeout(res, 50))
@@ -249,6 +256,36 @@ describe('hz:ca62cbc2:D1 — la venta de una clase cambiada queda en la reserva 
     await expect(vender(vieja.id, { externalId, ...SIN_RED })).rejects.toMatchObject({ statusCode: 400 })
     expect(await casos([vieja.id, nueva.id])).toMatchObject([{ reservationId: nueva.id }])
     expect((await cuentas([vieja.id, nueva.id])).map(o => o.id)).toEqual([suya])
+  })
+
+  it('🔴 Codex r1 #2: la clase cambia OTRA vez mientras se arma el aviso: sale la cuenta y su caso, no un error del servidor', async () => {
+    const vieja = await reserva()
+    const nueva = await cambiar(vieja.id)
+    const suya = await vender(nueva.id)
+    const real = jest.requireActual('@/services/reservation/createOrderFromReservation').leerReservaDeHoy
+    let tercera = ''
+    jest.mocked(leerReservaDeHoy).mockImplementationOnce(async (db, args) => {
+      const hoy = await real(db, args)
+      tercera = (await cambiar(nueva.id, 2)).id
+      return hoy
+    })
+
+    await expect(vender(vieja.id, SIN_RED)).rejects.toMatchObject({ statusCode: 400, code: 'RESERVATION_ORDER_EXISTS' })
+    expect(await casos([vieja.id, nueva.id, tercera])).toHaveLength(1)
+    expect(await cuentas([vieja.id, nueva.id, tercera])).toEqual([{ id: suya.id, reservationId: tercera, paymentStatus: 'PENDING' }])
+  })
+
+  it('🔴 Codex r1 #3: una venta sin llave que se reenvía tras otro cambio de clase deja UN caso de dinero, no dos', async () => {
+    const vieja = await reserva()
+    const nueva = await cambiar(vieja.id)
+    await vender(nueva.id)
+    const sinLlave = { externalId: undefined, ...SIN_RED }
+
+    await expect(vender(vieja.id, sinLlave)).rejects.toMatchObject({ statusCode: 400 })
+    const tercera = await cambiar(nueva.id, 2)
+    await expect(vender(vieja.id, sinLlave)).rejects.toMatchObject({ statusCode: 400 })
+
+    expect(await casos([vieja.id, nueva.id, tercera.id])).toHaveLength(1)
   })
 
   it('🔴 Codex r2 #2 de hz:e1c9f36f:D3: la cuenta de la llegada deshecha se juntó con otra y luego se cambió la clase', async () => {
