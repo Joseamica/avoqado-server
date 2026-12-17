@@ -33,6 +33,7 @@ import prisma from '../../../../src/utils/prismaClient'
 import { getVenueBaseTier } from '../../../../src/services/access/basePlan.service'
 import {
   getVenueSeatCap,
+  topeYContrato,
   getActiveSeatCount,
   getPendingInvitationCount,
   canAddSeat,
@@ -41,6 +42,7 @@ import {
   SEAT_CAP_REACHED_CODE,
 } from '../../../../src/services/access/seatCap.service'
 import { ForbiddenError } from '../../../../src/errors/AppError'
+import { contratosNuevosQueMandan } from '@/services/planesLibres/planQueManda'
 
 const findUnique = (prisma as any).venue.findUnique as jest.Mock
 const count = (prisma as any).staffVenue.count as jest.Mock
@@ -229,5 +231,27 @@ describe('assertCanAddSeat', () => {
     expect(err.message).toContain('límite de 2 usuarios del plan Gratis')
     expect(err.message).toContain('invitaciones pendientes')
     expect(err.message).toContain('Mejora a Pro')
+  })
+})
+
+describe('topeYContrato (C1, r9 #6): el tope y el contrato nuevo que lo dio, sin otra consulta', () => {
+  const nuevo = { fuente: 'LOCAL', contratoId: 'ccontrato', seatCap: 3, planName: 'Crece' }
+  const mandan = contratosNuevosQueMandan as jest.Mock
+
+  it('con un contrato nuevo que manda: su tope y el contrato, con las mismas lecturas que getVenueSeatCap', async () => {
+    findUnique.mockResolvedValue({ seatCapExempt: false, conContratosNuevos: true })
+    mandan.mockResolvedValue(new Map([['v', nuevo]]))
+    expect(await topeYContrato('v', prisma as never)).toEqual({ cap: 3, nuevo })
+    const lecturas = [findUnique.mock.calls.length, mandan.mock.calls.length]
+    expect(await getVenueSeatCap('v')).toBe(3)
+    expect([findUnique.mock.calls.length, mandan.mock.calls.length]).toEqual(lecturas.map(n => n * 2))
+    expect(baseTier).not.toHaveBeenCalled()
+  })
+
+  it('regresión: sin la marca, el tope de hoy y sin contrato (ni se pregunta por él)', async () => {
+    mandan.mockClear()
+    setup({ exempt: false, tier: null, seats: 0 })
+    expect(await topeYContrato('v', prisma as never)).toEqual({ cap: FREE_TIER_SEAT_CAP })
+    expect(mandan).not.toHaveBeenCalled()
   })
 })

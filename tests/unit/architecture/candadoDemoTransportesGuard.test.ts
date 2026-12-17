@@ -101,6 +101,7 @@ const POR_QUE_NO_LO_ALCANZA: Array<[prefijo: string, razon: string]> = [
     'services/onboarding/cerrarAltaEnGratis.ts',
     'services/launchCampaigns/',
     'services/access/inventarioDeObligaciones.ts',
+    'services/planesLibres/conciliarPrepagos.service.ts',
     'services/shared/cancellationReason.ts',
     'services/dashboard/venueFeature.dashboard.service.ts',
     'services/dashboard/token-budget.service.ts',

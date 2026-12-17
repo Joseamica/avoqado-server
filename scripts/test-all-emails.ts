@@ -246,8 +246,36 @@ async function sendAllTestEmails() {
   )
   console.log('   Done!')
 
+  // 14-16. Planes libres: la transferencia de la dueña (Confirmar, «No llegó» y la devolución hecha)
+  const billingUrl = 'https://dashboard.avoqado.io/venues/restaurante-demo/settings/billing/subscriptions'
+  console.log('14. Sending Pago Confirmado Email...')
+  await emailService.sendPagoConfirmadoEmail(testEmail, {
+    venueName: 'Restaurante Demo',
+    planName: 'Pro',
+    pagadoHasta: '31 de enero de 2027',
+    billingUrl,
+    idempotencyKey: `test-pago-confirmado-${Date.now()}`,
+  })
+  console.log('   Done!')
+
+  console.log('15. Sending Pago No Llegó Email...')
+  await emailService.sendPagoNoLlegoEmail(testEmail, {
+    venueName: 'Restaurante Demo',
+    billingUrl,
+    idempotencyKey: `test-no-llego-${Date.now()}`,
+  })
+  console.log('   Done!')
+
+  console.log('16. Sending Transferencia Devuelta Email...')
+  await emailService.sendTransferenciaDevueltaEmail(testEmail, {
+    venueName: 'Restaurante Demo',
+    billingUrl,
+    idempotencyKey: `test-devuelto-${Date.now()}`,
+  })
+  console.log('   Done!')
+
   console.log('\n========================================')
-  console.log('All 13 email templates sent successfully!')
+  console.log('All 16 email templates sent successfully!')
   console.log('========================================')
   console.log(`\nCheck your inbox at ${testEmail}`)
   console.log('Note: TPV Feedback email was sent to hola@avoqado.io')

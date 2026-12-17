@@ -588,6 +588,8 @@ describe('🔴 ninguna llave foránea bloqueante queda sin atender', () => {
     HybridContract: 'facturación híbrida: cerrada en un demo, y sus tablas son inmutables a propósito',
     HybridPaymentPeriod: 'facturación híbrida: cerrada en un demo, y sus tablas son inmutables a propósito',
     HybridPurchase: 'facturación híbrida: cerrada en un demo, y sus tablas son inmutables a propósito',
+    IntentoDePago:
+      'pago del plan por transferencia: sus dos entradas (POST plan/transferencia y su /aviso) las cierra la regla de plan de candadoDemo, y el SUPERADMIN sólo parte un aviso que ya existe',
     InterVenueTransfer: 'traspaso entre DOS sucursales: cada negocio demo vive solo en su organización',
     InterVenueTransferAllocation: 'traspaso entre DOS sucursales: cada negocio demo vive solo en su organización',
     InterVenueTransferItem: 'traspaso entre DOS sucursales: cada negocio demo vive solo en su organización',

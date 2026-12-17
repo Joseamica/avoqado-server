@@ -701,10 +701,11 @@ describe('seatReconciliation.service', () => {
       expect(prismaMock.staffVenue.updateMany).not.toHaveBeenCalled()
     })
 
-    // Codex b1b r32: la conversión confirma su prueba (3) entre la lectura del tope (Gratis, 2) y la de qué plan manda. Se aplica entero el
-    // orden «recorte → conversión»: el tope viejo CON la elección de la dueña, la guardada y la que trae una compra.
+    // Codex b1b r32: la conversión confirma su prueba (3) entre la lectura del tope (Gratis, 2) y la de qué plan manda.
+    // C1 (r26 #1): esa pasada ya no recorta con el tope viejo: no suspende a nadie y sale (ni limpia la elección ni escribe bitácora);
+    // la siguiente recalcula con el plan que ya manda. Así nunca se apaga a quien eligió la dueña, en ninguno de los dos órdenes.
     it.each([3, null])(
-      '🔴 a contract that lands between the two reads (its cap: %s) does not drop the choice of the owner',
+      '🔴 a contract that lands between the two reads (its cap: %s): nobody is suspended in this pass and the choice stays',
       async seatCap => {
         const { contratosNuevosQueMandan } = jest.requireMock('@/services/planesLibres/planQueManda')
         prismaMock.staffVenue.findMany.mockResolvedValue([
@@ -716,18 +717,65 @@ describe('seatReconciliation.service', () => {
         contratosNuevosQueMandan.mockResolvedValue(new Map([['venue_1', { fuente: 'LOCAL', seatCap }]]))
         try {
           prismaMock.venue.findUnique.mockResolvedValue({ ...pendingWith(['o', 'ana']), conContratosNuevos: true })
-          await executeSeatReconciliation('venue_1')
-          expect(deactivatedIds()).toEqual(['berta'])
+          expect(await executeSeatReconciliation('venue_1')).toBe(0)
+          expect(prismaMock.staffVenue.updateMany).not.toHaveBeenCalled()
+          expect(prismaMock.venue.update).not.toHaveBeenCalled() // la elección guardada se queda
+          expect(prismaMock.activityLog.create).not.toHaveBeenCalled()
 
-          prismaMock.staffVenue.updateMany.mockClear()
           prismaMock.venue.findUnique.mockResolvedValue({ pendingSeatReconciliation: null, conContratosNuevos: true })
-          await executeSeatReconciliation('venue_1', { keepStaffVenueIds: ['o', 'ana'] })
-          expect(deactivatedIds()).toEqual(['berta'])
+          expect(await executeSeatReconciliation('venue_1', { keepStaffVenueIds: ['o', 'ana'] })).toBe(0)
+          expect(prismaMock.staffVenue.updateMany).not.toHaveBeenCalled()
         } finally {
           contratosNuevosQueMandan.mockResolvedValue(new Map())
         }
       },
     )
+
+    // C1 (r7 #10, r9 #6): con el contrato LOCAL que dio el tope, su «Quién se queda» se aplica UNA vez y se marca usada en la misma
+    // transacción; la siguiente pasada vuelve a la regla automática. Sin la marca, ni se pregunta (como B).
+    it('🔴 un contrato LOCAL con selección: recorta con ella y la marca usada; la segunda pasada ya no la aplica', async () => {
+      const { contratosNuevosQueMandan } = jest.requireMock('@/services/planesLibres/planQueManda')
+      prismaMock.staffVenue.findMany.mockResolvedValue([
+        seat('o', StaffRole.OWNER, null),
+        seat('ana', StaffRole.CASHIER, null), // la que lleva más sin entrar: la regla automática la apagaría
+        seat('berta', StaffRole.CASHIER, '2026-09-25T12:00:00Z'),
+      ])
+      prismaMock.staffVenue.updateMany.mockResolvedValue({ count: 1 })
+      prismaMock.contratoLocal.updateMany.mockResolvedValue({ count: 1 })
+      prismaMock.venue.findUnique.mockResolvedValue({ pendingSeatReconciliation: null, conContratosNuevos: true })
+      contratosNuevosQueMandan.mockResolvedValue(new Map([['venue_1', { fuente: 'LOCAL', contratoId: 'cprepago', seatCap: 2 }]]))
+      try {
+        prismaMock.contratoLocal.findUnique.mockResolvedValueOnce({ keepStaffVenueIds: ['o', 'ana'], seleccionUsadaEn: null } as never)
+        await executeSeatReconciliation('venue_1')
+        expect(deactivatedIds()).toEqual(['berta'])
+        expect(prismaMock.contratoLocal.updateMany).toHaveBeenCalledWith({
+          where: { id: 'cprepago', seleccionUsadaEn: null },
+          data: { seleccionUsadaEn: expect.any(Date) },
+        })
+
+        prismaMock.staffVenue.updateMany.mockClear()
+        prismaMock.contratoLocal.updateMany.mockClear()
+        prismaMock.contratoLocal.findUnique.mockResolvedValueOnce({
+          keepStaffVenueIds: ['o', 'ana'],
+          seleccionUsadaEn: new Date(),
+        } as never)
+        await executeSeatReconciliation('venue_1')
+        expect(deactivatedIds()).toEqual(['ana']) // ya usada: la regla automática
+        expect(prismaMock.contratoLocal.updateMany).not.toHaveBeenCalled()
+      } finally {
+        contratosNuevosQueMandan.mockResolvedValue(new Map())
+      }
+    })
+
+    it('regresión: sin la marca, ni el contrato que manda ni su selección se leen (las consultas de B)', async () => {
+      const { contratosNuevosQueMandan } = jest.requireMock('@/services/planesLibres/planQueManda')
+      prismaMock.staffVenue.findMany.mockResolvedValue([seat('o', StaffRole.OWNER, null), seat('a', StaffRole.CASHIER, null)])
+      prismaMock.venue.findUnique.mockResolvedValue({ pendingSeatReconciliation: null })
+      await executeSeatReconciliation('venue_1')
+      expect(contratosNuevosQueMandan).not.toHaveBeenCalled()
+      expect(prismaMock.contratoLocal.findUnique).not.toHaveBeenCalled()
+      expect(prismaMock.contratoLocal.updateMany).not.toHaveBeenCalled()
+    })
 
     // The checkout choice is validated only at quote time and stored as sent: by the time the invoice is paid it may name
     // someone who left, repeat an id, or miss an owner who took over. None of that may fail or cost the owner the business.

@@ -44,6 +44,8 @@ export interface UploadSpeiProofInput {
   orderId: string
   /** Venue of the route: an order of another venue is "not found" (D1). */
   venueId: string
+  /** Codex C r5 #5: quién sube (`authContext.userId`); sólo lo usa la bitácora de un pedido CON_DEPOSITO. */
+  staffId?: string
   file: {
     buffer: Buffer
     mimetype: string

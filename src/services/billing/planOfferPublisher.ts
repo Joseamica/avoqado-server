@@ -32,6 +32,7 @@ import { finalizarListaDelPlanEn, prepararListaDelPlan, soltarListaPendienteDelP
 import { planesEditablesPrendidos } from './interruptorPlanesEditables'
 import { planOfferRenameJob } from '../../jobs/plan-offer-rename.job'
 import { olvidarRepartos, TOPE_DE_VERSIONES } from '../access/repartosDeLaOferta'
+import { estrenarRegistroDeDepositos } from '../depositos/depositos.service'
 import {
   asegurarPrecioDeLaRanura,
   ErrorDePreparacion,
@@ -691,6 +692,9 @@ async function moverPunterosEnUnaTransaccion(versionId: string, staffId: string)
     const vigente = await ofertaVigente(tx)
     exigirPlanesLibres(fila.definition.schemaVersion === 2, vigente.definition)
     await exigirSinCampanas(tx, vigente.definition, fila.definition)
+    // Planes libres C2 (Astra 4, Fallo #10): la primera v2 estrena el registro de depósitos en ESTA transacción; con pedidos SPEI de
+    // antes, 409 y nada se activa. Con la marca ya puesta no hace nada.
+    if (fila.definition.schemaVersion === 2) await estrenarRegistroDeDepositos(tx, staffId)
     const sinPrecio = ranurasDe(fila.definition).find(r => !precioDeLaRanura(fila.definition, r).stripePriceId)
     if (sinPrecio)
       throw errorDePreparacion(versionId, 'PRECIO', 'INCIERTO', { ...sinPrecio, nombre: nombreDelPlan(fila.definition, sinPrecio.planId) })

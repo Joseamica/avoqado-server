@@ -64,7 +64,7 @@ export function sueltaYaIncluida(lines: LineaQueTrae[], yaTiene: readonly string
   return null
 }
 
-const esLineaDePlan = (line: LineaQueTrae) => Boolean(line.planTier || line.planId)
+export const esLineaDePlan = (line: LineaQueTrae) => Boolean(line.planTier || line.planId)
 
 /** Provider-free: callers supply published terms and server-observed coverage, never browser prices. */
 export function buildHybridQuote(input: {

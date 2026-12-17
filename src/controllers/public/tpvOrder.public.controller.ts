@@ -3,6 +3,7 @@ import logger from '@/config/logger'
 import prisma from '@/utils/prismaClient'
 import { verifyApprovalToken, verifySerialAssignmentToken } from '@/services/dashboard/terminalOrder/token.service'
 import { approveSpei, assignSerials, rejectSpei } from '@/services/dashboard/terminalOrder/terminalOrder.service'
+import { buildMagicLinkUrls } from '@/services/dashboard/terminalOrder/urls'
 
 /**
  * Public, token-protected endpoints for the SPEI approve/reject magic-link
@@ -63,6 +64,17 @@ export async function approveOrderHandler(req: Request, res: Response, next: Nex
     })
   } catch (error) {
     const msg = error instanceof Error ? error.message : String(error)
+    // Planes libres C2: un pedido CON_DEPOSITO sólo se paga con los datos de su depósito; la base lo frena y aquí se dice dónde.
+    if (msg.includes('SPEI_SIN_DEPOSITO')) {
+      logger.info('approveOrderHandler: el pedido se aprueba con su depósito en el SUPERADMIN', { orderId: req.params.id })
+      res.status(409).json({
+        success: false,
+        code: 'APRUEBA_CON_CLAVE',
+        error: 'Apruébalo en el SUPERADMIN con los datos del depósito',
+        revisarEn: buildMagicLinkUrls(req.params.id, String(req.query.token ?? '')).adminUiUrl,
+      })
+      return
+    }
     if (isAlreadyAdvancedError(error)) {
       logger.info('approveOrderHandler idempotent re-fire (order already advanced)', {
         orderId: req.params.id,
