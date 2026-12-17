@@ -811,7 +811,8 @@ describe('D4 · previewUndoNoShow', () => {
     await previewUndoNoShow(client, 'venue-1', 'res-1', NOW)
 
     expect(client.reservation.findFirst.mock.calls[0][0].select).toMatchObject({ product: { select: { price: true } } })
-    expect(client.order.findFirst).toHaveBeenCalledTimes(1)
+    // Sólo «¿se cobró la clase?»: la marca de la unión (hz:e1c9f36f:D3) y la cuenta viva; ninguna lectura más por el precio.
+    expect(client.order.findFirst).toHaveBeenCalledTimes(2)
   })
 
   it.each(['CONFIRMED', 'CHECKED_IN', 'CANCELLED'])(

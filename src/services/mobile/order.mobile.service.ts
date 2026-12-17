@@ -2280,8 +2280,9 @@ export async function prepararVentaDeMostrador(
       select: { id: true, depositStatus: true, depositAmount: true, refundStatus: true },
     })
     // hz:fa9494ad:D14: la cuenta de una reserva con anticipo pagado en línea la abre sólo su llegada, que lo aplica. Creada aquí,
-    // «Llegó» la devolvería con el total completo.
-    if (reservation && reservaTraeAnticipoPorAplicar(reservation))
+    // «Llegó» la devolvería con el total completo. La de la cola se rechaza bajo el candado (`crearVentaDeMostradorEnTx`): ahí, si su
+    // dinero ya se recibió, abre su caso (hz:e1c9f36f:D3, Codex r4 #7).
+    if (reservation && !enLaCola && reservaTraeAnticipoPorAplicar(reservation))
       throw new ConflictError(MENSAJE_LA_RESERVA_TRAE_ANTICIPO, RESERVATION_PREPAYMENT_NEEDS_CHECK_IN)
     if (reservation) {
       linkedReservationId = reservation.id
@@ -2391,14 +2392,20 @@ function errorDeCitaUnida(destino: Parameters<typeof textoDeCuentaUnida>[0]): Co
   )
 }
 
+/** hz:e1c9f36f:D3 · Los rechazos por los que la venta ligada a una cita no nace: su servicio se cobra en otra cuenta. */
+const RECHAZOS_DE_LA_CITA = [RESERVATION_ORDER_MERGED, RESERVATION_ORDER_EXISTS, RESERVATION_PREPAYMENT_NEEDS_CHECK_IN]
+
 /**
  * hz:e1c9f36f:D3 · Lo que sale de `createOrderWithItems` cuando su venta ligada a una cita falló:
  * - el choque del índice de «una cuenta por reserva» sale como un 409 que dice cuál es esa cuenta, no como un 500 (ANDROID guarda un
- *   500 como «sin conexión» y le dice a la cajera que sí se cobró): la unida si la fusión confirmó después de la lectura (Codex r2
- *   #1), o la propia, abierta o pagada;
+ *   500 como «sin conexión» y le dice a la cajera que sí se cobró): la propia, abierta o pagada, o la que la recibió. Se lee PRIMERO
+ *   la propia: una cuenta viva puede unirse entre las dos lecturas, una unida nunca vuelve a estar sola (Codex r2 #1 y r4 #1);
  * - si es una venta de la cola sin red y no es «Pagar después», el dinero ya se recibió y la venta no nace: se abre su caso en la
  *   bandeja de casos de dinero (regla «Dinero: siempre hay un control»; Codex r2 #3), una sola vez por venta (llave por su
- *   `externalId`). El importe no se sabe (el cobro viaja en otra petición que ya no sale): va «—».
+ *   `externalId`). También si la cita trae un anticipo en línea sin aplicar (Codex r4 #7). El importe no se sabe (el cobro viaja en
+ *   otra petición que ya no sale): va «—»;
+ * - a la cola le contesta 400 y no 409, con el mismo código: las apps ya instaladas sólo enseñan el motivo del servidor en
+ *   «Operaciones por revisar» con un 400; con un 409 dicen «reintenta cuando el servidor esté disponible» (Codex r4 #2).
  * Si el caso no se puede escribir, sale ESE error (500) y no el rechazo: la cola la vuelve a mandar en vez de darla por resuelta sin
  * dejar rastro del dinero (Codex r3 #5).
  */
@@ -2412,19 +2419,18 @@ async function rechazoDeVentaDeCitaUnida(
   if (!reservationId) return error
   let rechazo = error
   if (esChoqueDelUnico(error, UNICO_CUENTA_DE_LA_RESERVA)) {
-    const unida = await cuentaUnidaDeLaLlegada(prisma, { reservationId, venueId })
-    const propia = unida
-      ? null
-      : await prisma.order.findFirst({
-          where: { reservationId, venueId, status: { notIn: ALIVE_ORDER_EXCLUDED_STATUSES } },
-          select: { orderNumber: true, status: true, paymentStatus: true },
-        })
-    if (unida) rechazo = errorDeCitaUnida(unida.destino)
-    else if (propia) rechazo = new ConflictError(textoDeCitaConCuenta(propia), RESERVATION_ORDER_EXISTS)
+    const propia = await prisma.order.findFirst({
+      where: { reservationId, venueId, mergedIntoOrderId: null, status: { notIn: ALIVE_ORDER_EXCLUDED_STATUSES } },
+      select: { orderNumber: true, status: true, paymentStatus: true },
+    })
+    const unida = propia ? null : await cuentaUnidaDeLaLlegada(prisma, { reservationId, venueId })
+    if (propia) rechazo = new ConflictError(textoDeCitaConCuenta(propia), RESERVATION_ORDER_EXISTS)
+    else if (unida) rechazo = errorDeCitaUnida(unida.destino)
   }
-  if (!(rechazo instanceof ConflictError) || ![RESERVATION_ORDER_MERGED, RESERVATION_ORDER_EXISTS].includes(rechazo.code ?? ''))
-    return rechazo
-  if (input.isOfflineReplay !== true || input.payLater === true) return rechazo
+  if (!(rechazo instanceof ConflictError) || !RECHAZOS_DE_LA_CITA.includes(rechazo.code ?? '')) return rechazo
+  if (input.isOfflineReplay !== true) return rechazo
+  const paraLaCola = new BadRequestError(rechazo.message, rechazo.code)
+  if (input.payLater === true) return paraLaCola
   await abrirCasos(prisma, [
     {
       category: CATEGORIA_DINERO_DE_CITA_CON_CUENTA,
@@ -2441,7 +2447,7 @@ async function rechazoDeVentaDeCitaUnida(
       },
     },
   ])
-  return rechazo
+  return paraLaCola
 }
 
 /**

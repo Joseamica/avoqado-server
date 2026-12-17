@@ -229,8 +229,9 @@ const LO_QUE_LEE_LA_CONCILIACION = {
 } satisfies Prisma.OrderSelect
 
 /**
- * hz:e1c9f36f:D3 · Caso de dinero: entró dinero de una cita que ya tenía OTRA cuenta, así que el servicio pudo cobrarse dos veces. Dos
- * orígenes: una venta sin red ya cobrada que se rechaza (no nace) y dinero tardío que revive una cuenta cancelada de la cita.
+ * hz:e1c9f36f:D3 · Caso de dinero: entró dinero de una cita que ya tenía OTRA cuenta (o un anticipo en línea sin aplicar), así que el
+ * servicio pudo cobrarse dos veces. Dos orígenes: una venta sin red ya cobrada que se rechaza (no nace) y dinero tardío que revive una
+ * cuenta cancelada de la cita.
  */
 export const CATEGORIA_DINERO_DE_CITA_CON_CUENTA = 'MONEY_ON_APPOINTMENT_WITH_ANOTHER_ORDER'
 

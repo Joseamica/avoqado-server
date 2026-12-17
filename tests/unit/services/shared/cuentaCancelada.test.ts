@@ -124,7 +124,7 @@ describe('Founder 3-oct: cobrar una cuenta CANCELADA (el núcleo del servidor)',
   })
 
   it('🔴 hz:e1c9f36f:D3: si su cita ya tiene otra cuenta (viva o unida), revive sin la liga a la cita y la bitácora dice cuál', async () => {
-    const tx = txDoble()
+    const tx = { ...txDoble(), moneyAnomaly: { createMany: jest.fn().mockResolvedValue({ count: 1 }) } }
     tx.order.findFirst.mockResolvedValueOnce({ reservationId: 'r' }).mockResolvedValueOnce({ id: 'otra' })
     await reabrirSiRecibeDinero(tx as any, {
       venueId: 'v',
@@ -137,6 +137,10 @@ describe('Founder 3-oct: cobrar una cuenta CANCELADA (el núcleo del servidor)',
     })
     expect(tx.order.update).toHaveBeenCalledWith(expect.objectContaining({ data: { status: 'PENDING', reservationId: null } }))
     expect(tx.activityLog.create.mock.calls[0][0].data.data).toMatchObject({ reservaSoltada: 'r', cuentaDeLaReserva: 'otra' })
+    // Y su caso va con el MISMO tx: o se guardan los dos o ninguno (Codex r3 #1).
+    expect(tx.moneyAnomaly.createMany.mock.calls[0][0].data).toEqual([
+      expect.objectContaining({ stripeEventId: 'cita-soltada:o', reservationId: 'r', amount: '200.00' }),
+    ])
   })
 
   // Codex r13 #2: la identidad del cobro, otra vez, bajo el candado.
