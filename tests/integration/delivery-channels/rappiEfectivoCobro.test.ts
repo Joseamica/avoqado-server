@@ -13,6 +13,9 @@ import { cancelDeliveryOrder } from '@/services/delivery-channels/core/cancelDel
 import { normalizeRappiOrder } from '@/services/delivery-channels/providers/rappi/rappi.mapper'
 import { getOrder, payCashOrder } from '@/services/mobile/order.mobile.service'
 import { notificarConciliacionDeReparto } from '@/services/shared/avisoDeRappiEfectivo'
+import { generateAndStoreReceipt } from '@/services/dashboard/receipt.dashboard.service'
+import { generateDigitalReceipt } from '@/services/tpv/digitalReceipt.tpv.service'
+import pedidoPagadoEnLaApp from '../../unit/services/delivery-channels/fixtures/rappi/sandbox/new-order-full-delivery-nuestro-menu.json'
 import pedido881655210 from '../../unit/services/delivery-channels/fixtures/rappi/sandbox/new-order-marketplace-efectivo.json'
 
 jest.setTimeout(60_000)
@@ -313,6 +316,22 @@ describe('Rappi 2b: cobrar un pedido con repartidor propio en efectivo', () => {
         where: { venueId: venueId!, recipientId: staffId!, metadata: { path: ['orderId'], equals: orderId } },
       }),
     ).toBe(1)
+  })
+
+  // La entrada guarda ese cobro sin nombre, sólo con el código de la app: el recibo decía «Otro método».
+  it.each([
+    ['del panel', generateAndStoreReceipt],
+    ['de la terminal', generateDigitalReceipt],
+  ])('🔴 hz:9509ef76:D4: lo pagado en la app dice «Rappi» en el recibo %s y en la cuenta del POS', async (_n, crearRecibo) => {
+    const raw = JSON.parse(JSON.stringify(pedidoPagadoEnLaApp))
+    raw.order_detail.order_id = `${raw.order_detail.order_id}-${sufijo}-${++n}`
+    const { order } = await ingestDeliveryOrder(normalizeRappiOrder(raw, { calibradas: new Set(['delivery']) } as any), link)
+    const [cobro] = await pagosDe(order.id)
+    expect(cobro).toMatchObject({ method: 'OTHER', tenderLabel: null, externalSource: 'RAPPI' })
+
+    const recibo = await crearRecibo(cobro.id)
+    expect((recibo.dataSnapshot as any).payment).toMatchObject({ method: 'OTHER', tenderLabel: 'Rappi' })
+    expect((await getOrder(venueId!, order.id)).payments).toMatchObject([{ method: 'OTHER', tenderLabel: 'Rappi' }])
   })
 
   // hz:e1c9f36f:D4, Codex r4 #2: lo pagado en la app se puede facturar antes de entregarlo. Si se cancela, alguien tiene que cancelar la factura.
