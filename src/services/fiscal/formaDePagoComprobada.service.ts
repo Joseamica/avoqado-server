@@ -96,7 +96,8 @@ export async function confirmarFormaDePago(params: {
       return {
         ok: false,
         code: 'CAMBIO_EN_OTRA_PANTALLA',
-        message: 'Alguien más cambió la forma de pago de esta venta mientras la veías. Arriba ya sale la de ahora: revísala antes de guardar otra vez.',
+        message:
+          'Alguien más cambió la forma de pago de esta venta mientras la veías. Arriba ya sale la de ahora: revísala antes de guardar otra vez.',
       } as const
     }
     const enCurso = await tx.cfdi.findFirst({

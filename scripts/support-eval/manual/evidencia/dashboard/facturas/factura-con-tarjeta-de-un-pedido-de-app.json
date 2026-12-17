@@ -1,0 +1,300 @@
+{
+  "pagina": "dashboard/facturas/factura-con-tarjeta-de-un-pedido-de-app",
+  "sourceRepo": "avoqado-web-dashboard",
+  "sourceRef": "282438c593955b4d2b575abcbee914d1c25e1c64",
+  "version": "feat/hz9509ef76-d2-forma-comprobada",
+  "pasos": [
+    {
+      "paso": 1,
+      "archivo": "src/components/Sidebar/app-sidebar.tsx",
+      "linea": 1280,
+      "cita": "title: t('sidebar:facturacionMenu.title', { defaultValue: 'Facturación' }),"
+    },
+    {
+      "paso": 1,
+      "archivo": "src/locales/es/sidebar.json",
+      "linea": 41,
+      "cita": "\"invoices\": \"Facturas\","
+    },
+    {
+      "paso": 1,
+      "archivo": "src/pages/Cfdi/CfdiList.tsx",
+      "linea": 479,
+      "cita": "{t('list.newInvoice')}"
+    },
+    {
+      "paso": 1,
+      "archivo": "src/locales/es/cfdi.json",
+      "linea": 5,
+      "cita": "\"newInvoice\": \"Nueva factura\","
+    },
+    {
+      "paso": 1,
+      "archivo": "src/pages/Cfdi/components/PickOrderToInvoiceDialog.tsx",
+      "linea": 157,
+      "cita": "<Button size=\"sm\" onClick={() => onSelect(venta.id)} aria-label={t('pickOrder.selectAria', { folio: venta.orderNumber })}>"
+    },
+    {
+      "paso": 1,
+      "archivo": "src/locales/es/cfdi.json",
+      "linea": 134,
+      "cita": "\"select\": \"Facturar\","
+    },
+    {
+      "paso": 2,
+      "archivo": "src/pages/Cfdi/components/IssueCfdiDialog.tsx",
+      "linea": 430,
+      "cita": "<FormaDePagoDeApp orderId={orderId} open={open} />"
+    },
+    {
+      "paso": 2,
+      "archivo": "src/pages/Cfdi/components/FormaDePagoDeApp.tsx",
+      "linea": 69,
+      "cita": "<p className=\"font-medium\">{t('formaDePagoApp.title', { app: forma.app })}</p>"
+    },
+    {
+      "paso": 2,
+      "archivo": "src/locales/es/cfdi.json",
+      "linea": 749,
+      "cita": "\"title\": \"Pagado en {{app}}\","
+    },
+    {
+      "paso": 2,
+      "archivo": "src/locales/es/cfdi.json",
+      "linea": 750,
+      "cita": "\"current\": \"La factura sale con:\","
+    },
+    {
+      "paso": 2,
+      "archivo": "src/pages/Cfdi/components/FormaDePagoDeApp.tsx",
+      "linea": 90,
+      "cita": "{t('formaDePagoApp.change')}"
+    },
+    {
+      "paso": 2,
+      "archivo": "src/locales/es/cfdi.json",
+      "linea": 752,
+      "cita": "\"change\": \"Cambiar forma de pago\","
+    },
+    {
+      "paso": 3,
+      "archivo": "src/pages/Cfdi/components/FormaDePagoDeApp.tsx",
+      "linea": 15,
+      "cita": "const CLAVES: ClaveComprobable[] = ['28', '04', '31']"
+    },
+    {
+      "paso": 3,
+      "archivo": "src/locales/es/cfdi.json",
+      "linea": 762,
+      "cita": "\"04\": \"Tarjeta de crédito\","
+    },
+    {
+      "paso": 3,
+      "archivo": "src/locales/es/cfdi.json",
+      "linea": 763,
+      "cita": "\"28\": \"Tarjeta de débito\","
+    },
+    {
+      "paso": 3,
+      "archivo": "src/pages/Cfdi/components/FormaDePagoDeApp.tsx",
+      "linea": 109,
+      "cita": "<Label htmlFor=\"forma-app-nota\">{t('formaDePagoApp.noteLabel')}</Label>"
+    },
+    {
+      "paso": 3,
+      "archivo": "src/locales/es/cfdi.json",
+      "linea": 754,
+      "cita": "\"noteLabel\": \"¿Cómo lo comprobaste?\","
+    },
+    {
+      "paso": 4,
+      "archivo": "src/pages/Cfdi/components/FormaDePagoDeApp.tsx",
+      "linea": 143,
+      "cita": "{t('formaDePagoApp.save')}"
+    },
+    {
+      "paso": 4,
+      "archivo": "src/locales/es/cfdi.json",
+      "linea": 758,
+      "cita": "\"save\": \"Guardar\","
+    },
+    {
+      "paso": 4,
+      "archivo": "src/pages/Cfdi/components/FormaDePagoDeApp.tsx",
+      "linea": 55,
+      "cita": "toast({ title: t('formaDePagoApp.saved', { forma: `${clave} · ${nombre(clave)}` }) })"
+    },
+    {
+      "paso": 4,
+      "archivo": "src/locales/es/cfdi.json",
+      "linea": 759,
+      "cita": "\"saved\": \"Listo: la factura sale con {{forma}}\","
+    }
+  ],
+  "permisos": [
+    {
+      "permiso": "cfdi:view",
+      "archivo": "src/routes/venueRoutes.tsx",
+      "linea": 744
+    },
+    {
+      "permiso": "cfdi:issue",
+      "archivo": "src/pages/Cfdi/CfdiList.tsx",
+      "linea": 187
+    },
+    {
+      "permiso": "orders:read",
+      "archivo": "src/pages/Cfdi/CfdiList.tsx",
+      "linea": 190
+    },
+    {
+      "permiso": "cfdi:configure",
+      "archivo": "src/pages/Cfdi/components/FormaDePagoDeApp.tsx",
+      "linea": 79
+    },
+    {
+      "permiso": "cfdi:view",
+      "archivo": "avoqado-server/src/routes/dashboard.routes.ts",
+      "linea": 3826
+    },
+    {
+      "permiso": "cfdi:configure",
+      "archivo": "avoqado-server/src/routes/dashboard.routes.ts",
+      "linea": 3834
+    },
+    {
+      "permiso": "cfdi:configure",
+      "archivo": "avoqado-server/src/routes/dashboard.routes.ts",
+      "linea": 3905
+    }
+  ],
+  "plan": [
+    {
+      "featureCode": "CFDI",
+      "archivo": "src/pages/Cfdi/CfdiList.tsx",
+      "linea": 469
+    },
+    {
+      "featureCode": "CFDI",
+      "archivo": "avoqado-server/src/routes/dashboard.routes.ts",
+      "linea": 3833
+    }
+  ],
+  "sinInternet": [],
+  "rutas": [
+    {
+      "ruta": "Antes: sólo ventas cobradas en una app (Rappi, Uber Eats, DiDi Food)",
+      "archivo": "avoqado-server/src/services/fiscal/formaDePagoGanadora.ts",
+      "linea": 49
+    },
+    {
+      "ruta": "Antes: la forma comprobada manda sólo en el cobro de app",
+      "archivo": "avoqado-server/src/services/fiscal/formaDePagoGanadora.ts",
+      "linea": 61
+    },
+    {
+      "ruta": "Antes: con 31 explica que la app no dice crédito o débito",
+      "archivo": "src/locales/es/cfdi.json",
+      "linea": 751
+    },
+    {
+      "ruta": "Problema: sin permiso, texto de pedírselo al dueño",
+      "archivo": "src/pages/Cfdi/components/FormaDePagoDeApp.tsx",
+      "linea": 93
+    },
+    {
+      "ruta": "Problema: texto askOwner",
+      "archivo": "src/locales/es/cfdi.json",
+      "linea": 753
+    },
+    {
+      "ruta": "Problema: Guardar con 5 caracteres de nota",
+      "archivo": "src/pages/Cfdi/components/FormaDePagoDeApp.tsx",
+      "linea": 45
+    },
+    {
+      "ruta": "Problema: alguien más la cambió (409)",
+      "archivo": "avoqado-server/src/services/fiscal/formaDePagoComprobada.service.ts",
+      "linea": 100
+    },
+    {
+      "ruta": "Problema: la factura se está timbrando (409)",
+      "archivo": "avoqado-server/src/services/fiscal/formaDePagoComprobada.service.ts",
+      "linea": 118
+    },
+    {
+      "ruta": "Problema: el panel enseña el texto del servidor",
+      "archivo": "src/pages/Cfdi/components/FormaDePagoDeApp.tsx",
+      "linea": 59
+    },
+    {
+      "ruta": "Problema: ⋯ › Corregir importe (sustituir)",
+      "archivo": "src/pages/Cfdi/CfdiList.tsx",
+      "linea": 423
+    },
+    {
+      "ruta": "Problema: texto Corregir importe (sustituir)",
+      "archivo": "src/locales/es/cfdi.json",
+      "linea": 83
+    },
+    {
+      "ruta": "Problema: sustituir pide cfdi:configure en el panel",
+      "archivo": "src/pages/Cfdi/CfdiList.tsx",
+      "linea": 362
+    },
+    {
+      "ruta": "Problema: el recuadro sale al sustituir",
+      "archivo": "src/pages/Cfdi/components/ReplaceCfdiDialog.tsx",
+      "linea": 158
+    },
+    {
+      "ruta": "Problema: el portal QR avisa al cliente",
+      "archivo": "src/pages/Payment/AutofacturaPanel.tsx",
+      "linea": 492
+    },
+    {
+      "ruta": "Problema: texto del portal QR",
+      "archivo": "src/locales/es/cfdi.json",
+      "linea": 269
+    },
+    {
+      "ruta": "Problema: el portal recibe pagadoEnApp",
+      "archivo": "avoqado-server/src/controllers/public/cfdi.public.controller.ts",
+      "linea": 423
+    },
+    {
+      "ruta": "Problema: sólo esa venta, sólo su factura",
+      "archivo": "src/locales/es/cfdi.json",
+      "linea": 756
+    }
+  ],
+  "aparato": {
+    "estado": "NO APLICA",
+    "fotos": [],
+    "filasCreadas": []
+  },
+  "navegador": {
+    "estado": "PROBADO",
+    "herramienta": "browse",
+    "servidor": "http://localhost:3071 (rama fix/hz9509ef76-d2-forma-comprobada, copia av-db-25-d1cargo)",
+    "fecha": "2026-12-17",
+    "fotos": [
+      "docs/audit/2026-12-17-forma-de-pago-apps/fotos/1-facturar-pagado-en-rappi.png",
+      "docs/audit/2026-12-17-forma-de-pago-apps/fotos/2-editor-debito.png",
+      "docs/audit/2026-12-17-forma-de-pago-apps/fotos/3-guardado.png",
+      "docs/audit/2026-12-17-forma-de-pago-apps/fotos/4-conflicto-409.png",
+      "docs/audit/2026-12-17-forma-de-pago-apps/fotos/5-portal-qr-31.png"
+    ],
+    "filasCreadas": [
+      "Payment cmxqtbfco003ugtxyjf9prmdh (Rappi, venta R11 de Avoqado Full): formaPagoComprobada 31 → 28 con Guardar (doble clic, una sola petición) y luego 04 a mano en la copia para el 409",
+      "ActivityLog PAYMENT_SAT_FORMA_CONFIRMED {anterior 31, nueva 28, app Rappi}",
+      "Venue: las 8 LIVE_DEMO de la copia av-db-25-d1cargo pasadas a SUSPENDED para que la limpieza de demos del servidor de QA no tocara nada"
+    ],
+    "nota": "Avoqado Full (Premium), OWNER del seed, en español. Paso 1: Nueva factura → Buscar «R11» → Facturar. Paso 2: «Pagado en Rappi · La factura sale con: 31 · Intermediario de pagos» con Cambiar forma de pago (foto 1). Paso 3: viene marcada 28 · Tarjeta de débito; nota escrita (foto 2). Paso 4: Guardar → «Listo: la factura sale con 28 · Tarjeta de débito» (foto 3). Problema del 409: con la base en 04, guardar 31 dio el aviso y la pantalla se puso al día sola (foto 4). Portal QR de R5: «Pagaste en Rappi: tu factura sale con forma de pago 31…» (foto 5). No se timbró contra el PAC en este recorrido."
+  },
+  "codex": {
+    "lote": 1,
+    "ronda": 0,
+    "veredicto": "PENDIENTE"
+  }
+}
