@@ -11,8 +11,9 @@ featureCode: TABLE_SERVICE
 gateKind: FEATURE
 versionMin: 2.9.1
 sourceRepo: avoqado-tpv
-sourceRef: 0b8e548eecbe1dcae189596e173b218f18e4a045
+sourceRef: 60f3e38ed9146329deaf0a2d901454050c8ccaa0
 keywords:
+  - mi ronda quedó en otra cuenta
   - abrir mesa
   - tomar orden
   - mandar a cocina
@@ -55,3 +56,4 @@ El botón *Mesas* sale en el inicio cuando la terminal tiene encendido el *Modo 
 - Si la conexión se cae al enviar, sale «Sin conexión — ronda guardada; se sincronizará sola» y esos productos dicen *Por sincronizar*: la ronda quedó guardada en la terminal y sube sola. No la captures otra vez.
 - «Lo que enviaste sin conexión está guardado en la terminal. Lo verás aquí en cuanto suba.»: la ronda está guardada aunque no salga en la lista. No la captures otra vez.
 - Una mesa abierta sin conexión sale en el plano de esa terminal con «Abierta sin internet»; tócala y sigue en la misma cuenta con *Ver cuenta*. En las versiones anteriores sale *Libre*: no la abras otra vez, porque al volver la conexión quedarían dos cuentas. Las demás terminales la ven cuando esa terminal recupera la conexión.
+- «Tu ronda no se perdió: quedó en otra cuenta por $….»: mientras no había conexión, otra caja cobró o cerró esa cuenta, y la ronda quedó en una cuenta nueva de la misma mesa. Toca *Abrir cuenta aparte* para verla y cobrarla; no la captures otra vez.
