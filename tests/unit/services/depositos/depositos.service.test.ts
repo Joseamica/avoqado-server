@@ -30,6 +30,7 @@ import logger from '@/config/logger'
 import {
   bajarLoAplicado,
   bancoDeAvoqado,
+  ConflictoConCaso,
   corregirAbono,
   darDestino,
   depositoSchema,
@@ -37,6 +38,7 @@ import {
   estrenarRegistroDeDepositos,
   fechaCorta,
   normalizarDeposito,
+  porQueNoSePuede,
   registrarAbono,
   registrarSalida,
 } from '@/services/depositos/depositos.service'
@@ -848,6 +850,142 @@ describe('la llave SPEI en el otro sentido abre su caso (Codex C r3 #3)', () => 
       'spei-sentido-en-conflicto:salida:sal_1:vB:55000',
       'spei-sentido-en-conflicto:abono:dep_1:dep_dev:50000',
       'spei-sentido-en-conflicto:abono:dep_1:dep_dev:50000',
+    ])
+  })
+})
+
+describe('el abono que ya tiene destino y se quiere usar para OTRO abre su caso (Codex C r4 #1)', () => {
+  beforeEach(() => jest.clearAllMocks())
+  afterEach(() => delete entorno.SPEI_BANCO_DE_AVOQADO)
+  const motivo =
+    'El mismo depósito se quiso usar para dos cosas: coteja en el banco de quién es la transferencia y, si la primera fue un error, corrige la captura'
+  /** El abono ABC123 de $549 de vA, aplicado el 14-dic al pedido `ped_A`. */
+  const alPedido = {
+    id: 'dep_1',
+    venueId: 'vA',
+    bancoEmisor: '40012',
+    fechaOperacion: new Date('2026-12-14T00:00:00.000Z'),
+    clave: 'ABC123',
+    montoCents: 54900,
+    aplicadoCents: 54900,
+    devueltoCents: 0,
+    explicadoCents: 0,
+    destino: 'PEDIDO_TERMINAL',
+    terminalOrderId: 'ped_A',
+    intentoId: null,
+    pedidoDeLaDevolucionId: null,
+    revision: 2,
+    aplicadoEn: new Date('2026-12-14T18:00:00.000Z'),
+    updatedAt: new Date('2026-12-14T18:00:00.000Z'),
+  }
+  const enDevolucion = { ...alPedido, destino: 'DEVOLUCION', terminalOrderId: null, intentoId: 'int_A', aplicadoCents: 0 }
+  function conAbono(abono: object) {
+    const tx = txFalsa()
+    tx.depositoRecibido.findUnique.mockResolvedValue(abono)
+    tx.venue.findUnique.mockResolvedValue({ name: 'Sucursal A', timezone: 'America/Mexico_City' })
+    return tx
+  }
+  const enB = { venueId: 'vB', staffId: 's' }
+  const alAvisoDeB = (tx: unknown) => darDestino(tx as any, 'dep_1', 1, enB, { destino: 'PLAN', intentoId: 'int_B', aplicadoCents: 54900 })
+
+  it('darDestino PLAN del aviso de B con el abono ya aplicado al pedido de A: 409 DEPOSITO_YA_APLICADO con su caso SPEI_DESTINO_EN_CONFLICTO en A, con las dos versiones; no escribe', async () => {
+    const tx = conAbono(alPedido)
+    const e = await alAvisoDeB(tx).catch(x => x)
+    expect(e).toBeInstanceOf(ConflictoConCaso)
+    expect(e).toMatchObject({
+      statusCode: 409,
+      code: 'DEPOSITO_YA_APLICADO',
+      message: 'Este depósito ya se aplicó a Sucursal A el 14-dic. Quedó un caso en «Casos de dinero» para revisarlo',
+    })
+    expect(e.caso).toEqual({
+      category: 'SPEI_DESTINO_EN_CONFLICTO',
+      key: 'spei-destino-en-conflicto:dep_1:int_B',
+      venueId: 'vA',
+      amount: '549.00',
+      expectedState: {
+        abono: { id: 'dep_1', destino: 'PEDIDO_TERMINAL', ligadoA: 'ped_A', venueId: 'vA', importe: '549.00', aplicadoCents: 54900 },
+        venueId: 'vA',
+        motivo,
+      },
+      observedState: {
+        intentado: { tipo: 'PLAN', id: 'int_B', venueId: 'vB' },
+        bancoEmisor: '40012',
+        banco: expect.any(String),
+        fechaOperacion: '2026-12-14',
+        clave: 'ABC123',
+      },
+    })
+    expect(tx.depositoRecibido.updateMany).not.toHaveBeenCalled()
+  })
+
+  it('en devolución o ya devuelto: el 409 de siempre (DEPOSITO_EN_DEVOLUCION / DEPOSITO_DEVUELTO) con su caso; una devolución sin aviso ni pedido lleva el negocio en la llave', async () => {
+    const aPedidoDeB = (tx: unknown) =>
+      darDestino(tx as any, 'dep_1', 1, enB, { destino: 'PEDIDO_TERMINAL', terminalOrderId: 'ped_B' }).catch(x => x)
+    const reservado = await aPedidoDeB(conAbono(enDevolucion))
+    expect(reservado).toMatchObject({
+      code: 'DEPOSITO_EN_DEVOLUCION',
+      message: 'Este depósito se está devolviendo. Quedó un caso en «Casos de dinero» para revisarlo',
+      caso: {
+        key: 'spei-destino-en-conflicto:dep_1:ped_B',
+        venueId: 'vA',
+        expectedState: { abono: { destino: 'DEVOLUCION', ligadoA: 'int_A', aplicadoCents: 0 } },
+        observedState: { intentado: { tipo: 'PEDIDO_TERMINAL', id: 'ped_B', venueId: 'vB' } },
+      },
+    })
+    const devuelto = await aPedidoDeB(conAbono({ ...enDevolucion, devueltoCents: 54900 }))
+    expect(devuelto).toMatchObject({ code: 'DEPOSITO_DEVUELTO', caso: { category: 'SPEI_DESTINO_EN_CONFLICTO' } })
+
+    entorno.SPEI_BANCO_DE_AVOQADO = '40012'
+    const devolverEnB = await darDestino(conAbono(alPedido) as any, 'dep_1', 1, enB, { destino: 'DEVOLUCION', motivo: 'No era' }).catch(
+      x => x,
+    )
+    expect(devolverEnB.caso).toMatchObject({
+      key: 'spei-destino-en-conflicto:dep_1:vB',
+      observedState: { intentado: { tipo: 'DEVOLUCION', id: null, venueId: 'vB' } },
+    })
+  })
+
+  it('el MISMO destino (respuesta perdida o doble clic, del pedido o del aviso) nunca abre caso: el 409 de siempre', async () => {
+    const delPedido = await darDestino(
+      conAbono(alPedido) as any,
+      'dep_1',
+      1,
+      { venueId: 'vA', staffId: 's' },
+      {
+        destino: 'PEDIDO_TERMINAL',
+        terminalOrderId: 'ped_A',
+      },
+    ).catch(x => x)
+    expect(delPedido).toMatchObject({ code: 'DEPOSITO_YA_APLICADO', message: 'Este depósito ya se aplicó a Sucursal A el 14-dic' })
+    expect(delPedido).not.toBeInstanceOf(ConflictoConCaso)
+
+    const alPlan = { ...alPedido, destino: 'PLAN', terminalOrderId: null, intentoId: 'int_A' }
+    const delAviso = await porQueNoSePuede(conAbono(alPlan) as any, 'dep_1', 'vA', { tipo: 'PLAN', id: 'int_A', venueId: 'vA' })
+    expect(delAviso).toMatchObject({ code: 'DEPOSITO_YA_APLICADO' })
+    expect(delAviso).not.toBeInstanceOf(ConflictoConCaso)
+    const otroAviso = await porQueNoSePuede(conAbono(alPlan) as any, 'dep_1', 'vA', { tipo: 'PLAN', id: 'int_A2', venueId: 'vA' })
+    expect(otroAviso).toBeInstanceOf(ConflictoConCaso)
+  })
+
+  it('sin lo intentado (corregirAbono): el 409 de siempre, sin caso', async () => {
+    const e = await porQueNoSePuede(conAbono(alPedido) as any, 'dep_1')
+    expect(e).toMatchObject({ code: 'DEPOSITO_YA_APLICADO', message: 'Este depósito ya se aplicó a Sucursal A el 14-dic' })
+    expect(e).not.toBeInstanceOf(ConflictoConCaso)
+  })
+
+  it('devolverDeposito (un llamador de verdad) abre el caso con la transacción ya revertida y vuelve a lanzar el 409', async () => {
+    entorno.SPEI_BANCO_DE_AVOQADO = '40012'
+    const tx = conAbono(alPedido)
+    tx.depositoRecibido.createMany.mockResolvedValue({ count: 0 })
+    tx.depositoRecibido.findUniqueOrThrow.mockResolvedValue(alPedido)
+    // Dos transacciones: registrar el abono (ya existe) y darle destino.
+    prismaMock.$transaction.mockImplementationOnce((cb: any) => cb(tx)).mockImplementationOnce((cb: any) => cb(tx))
+    await expect(devolverDeposito({ deposito: normalizarDeposito(valido), venueId: 'vB', motivo: 'No era' }, 's')).rejects.toMatchObject({
+      statusCode: 409,
+      code: 'DEPOSITO_YA_APLICADO',
+    })
+    expect(abrirCasos).toHaveBeenCalledWith(prismaMock, [
+      expect.objectContaining({ category: 'SPEI_DESTINO_EN_CONFLICTO', key: 'spei-destino-en-conflicto:dep_1:vB', venueId: 'vA' }),
     ])
   })
 })

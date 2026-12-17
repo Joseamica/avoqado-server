@@ -11,6 +11,8 @@ jest.mock('@/services/depositos/depositos.service', () => ({
   registrarAbono: (...a: unknown[]) => mockRegistrar(...a),
   darDestino: (...a: unknown[]) => mockDarDestino(...a),
 }))
+const mockAbrirCasos = jest.fn()
+jest.mock('@/services/moneyCases/abrirCasos', () => ({ abrirCasos: (...a: unknown[]) => mockAbrirCasos(...a) }))
 const mockAudit = jest.fn()
 jest.mock('@/services/activityAudit.service', () => ({ writeLegacyActivityAuditTx: (...a: unknown[]) => mockAudit(...a) }))
 jest.mock('@/services/email.service', () => ({
@@ -19,7 +21,7 @@ jest.mock('@/services/email.service', () => ({
 }))
 
 import { aprobarSpeiConDeposito } from '@/services/dashboard/terminalOrder/terminalOrder.service'
-import { normalizarDeposito } from '@/services/depositos/depositos.service'
+import { ConflictoConCaso, normalizarDeposito } from '@/services/depositos/depositos.service'
 
 const subido = new Date('2026-12-15T18:00:00.000Z')
 const pedido = {
@@ -51,6 +53,7 @@ beforeEach(() => {
   jest.clearAllMocks()
   mockRegistrar.mockResolvedValue({ id: 'dep_1', montoCents: 116000, revision: 1, destino: 'SIN_APLICAR', terminalOrderId: null })
   mockDarDestino.mockResolvedValue({})
+  mockAbrirCasos.mockResolvedValue(1)
 })
 
 it('escribe PEDIDO_TERMINAL_SPEI_APROBADO después del PAID, en la misma transacción y a nombre de quien aprobó', async () => {
@@ -79,4 +82,17 @@ it('si subieron otro comprobante (COMPROBANTE_CAMBIO) no deja rastro de un PAID'
     code: 'COMPROBANTE_CAMBIO',
   })
   expect(mockAudit).not.toHaveBeenCalled()
+})
+
+it('(Codex C r4 #1) el depósito ya tiene OTRO destino: el 409 de darDestino abre su caso con la transacción ya revertida; el pedido no se paga', async () => {
+  const tx = txQuePaga(1)
+  prismaMock.$transaction.mockImplementation((cb: any) => cb(tx))
+  const caso = { category: 'SPEI_DESTINO_EN_CONFLICTO', key: 'spei-destino-en-conflicto:dep_1:ord_1', venueId: 'otra' }
+  mockDarDestino.mockRejectedValue(new ConflictoConCaso('Este depósito ya se aplicó a Otra el 14-dic', 'DEPOSITO_YA_APLICADO', caso as any))
+
+  await expect(aprobarSpeiConDeposito('ord_1', quien, { comprobanteSubidoEn: subido, deposito: deposito() })).rejects.toMatchObject({
+    code: 'DEPOSITO_YA_APLICADO',
+  })
+  expect(mockAbrirCasos).toHaveBeenCalledWith(prismaMock, [caso])
+  expect(tx.terminalOrder.updateMany).not.toHaveBeenCalled()
 })

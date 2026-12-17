@@ -128,6 +128,7 @@ export const CASO = {
   IMPORTE_DISTINTO: 'SPEI_IMPORTE_DISTINTO',
   SALIDA_EN_OTRA_DEVOLUCION: 'SPEI_SALIDA_EN_OTRA_DEVOLUCION',
   SENTIDO_EN_CONFLICTO: 'SPEI_SENTIDO_EN_CONFLICTO',
+  DESTINO_EN_CONFLICTO: 'SPEI_DESTINO_EN_CONFLICTO',
 } as const
 
 export const llaveDeAbonoSinAplicar = (depositoId: string) => `spei-sin-aplicar:${depositoId}`
@@ -149,6 +150,8 @@ export const llaveDeSalidaEnOtra = (salidaId: string, depositoIntentado: string,
  */
 export const llaveDeSentidoEnConflicto = (existente: 'abono' | 'salida', filaId: string, intentado: string, capturadoCents: number) =>
   `spei-sentido-en-conflicto:${existente}:${filaId}:${intentado}:${capturadoCents}`
+/** Codex C r4 #1: un caso por cada abono y cada destino OTRO que se le quiso dar (el aviso, el pedido o el negocio de la devolución). */
+export const llaveDeDestinoEnConflicto = (abonoId: string, intentado: string) => `spei-destino-en-conflicto:${abonoId}:${intentado}`
 
 export const TEXTO = {
   SIN_ESTRENO: 'Esto se abre al publicar la primera oferta v2',
@@ -330,9 +333,57 @@ function sentidoEnConflicto(e: Existente, i: Intentado, venueId: string, captura
 }
 
 /**
+ * Codex C r4 #1: el destino que se le quiso dar a un abono. `id` es el aviso (PLAN), el pedido (PEDIDO_TERMINAL) o el aviso o pedido de
+ * la devolución; `null` si la devolución no es de ninguno (entonces lo identifica su negocio).
+ */
+export interface DestinoIntentado {
+  tipo: 'PLAN' | 'PEDIDO_TERMINAL' | 'DEVOLUCION'
+  id: string | null
+  venueId: string
+}
+
+/** A qué quedó ligado un abono con destino: lo mismo que `DestinoIntentado.id`. */
+const ligadoA = (d: Pick<DepositoRecibido, 'destino' | 'intentoId' | 'terminalOrderId' | 'pedidoDeLaDevolucionId'>) =>
+  d.destino === 'PEDIDO_TERMINAL' ? d.terminalOrderId : d.destino === 'DEVOLUCION' ? (d.intentoId ?? d.pedidoDeLaDevolucionId) : d.intentoId
+
+/**
+ * Codex C r4 #1: el abono ya tiene destino y se quiso usar para OTRO. Una de las dos capturas está mal (el dinero de uno pagó lo de otro).
+ * El caso va al negocio del abono, donde quedó aplicado (quizá por error), por todo su importe, con las dos versiones.
+ */
+function destinoEnConflicto(d: DepositoRecibido, i: DestinoIntentado): CasoNuevo {
+  return {
+    category: CASO.DESTINO_EN_CONFLICTO,
+    key: llaveDeDestinoEnConflicto(d.id, i.id ?? i.venueId),
+    venueId: d.venueId,
+    amount: centsAPesos(d.montoCents),
+    expectedState: {
+      abono: {
+        id: d.id,
+        destino: d.destino,
+        ligadoA: ligadoA(d),
+        venueId: d.venueId,
+        importe: centsAPesos(d.montoCents),
+        aplicadoCents: d.aplicadoCents,
+      },
+      venueId: d.venueId,
+      motivo:
+        'El mismo depósito se quiso usar para dos cosas: coteja en el banco de quién es la transferencia y, si la primera fue un error, corrige la captura',
+    },
+    observedState: {
+      intentado: { tipo: i.tipo, id: i.id, venueId: i.venueId },
+      bancoEmisor: d.bancoEmisor,
+      banco: PARTICIPANTES_SPEI[d.bancoEmisor] ?? null,
+      fechaOperacion: d.fechaOperacion.toISOString().slice(0, 10),
+      clave: d.clave,
+    },
+  }
+}
+
+/**
  * Corre la transacción y, si salió con un `ConflictoConCaso`, abre su caso (ya revertida) y lo vuelve a lanzar. Conserva su nombre
  * de r1, pero no sólo cubre el otro importe: también la salida capturada en otra devolución (Codex C r2 #1) y la llave capturada en
- * el otro sentido, abono contra salida (Codex C r3 #3). Todo llamador de `registrarAbono` y `registrarSalida` pasa por aquí.
+ * el otro sentido, abono contra salida (Codex C r3 #3), y el abono que ya tiene destino y se quiso usar para otro (Codex C r4 #1).
+ * Todo llamador de `registrarAbono`, `registrarSalida`, `darDestino` y `porQueNoSePuede` con lo intentado pasa por aquí.
  *
  * Codex C r3 #4: si el caso no se guarda, `logger.error` y un 503 `CASO_NO_GUARDADO` para que lo intenten otra vez, nunca el 409
  * sin caso (la discrepancia que ya cotejó el founder quedaría sólo en el log). Al reintentar, la misma captura vuelve a chocar y
@@ -532,21 +583,28 @@ const nombreDeSucursal = async (db: Db, venueId: string) =>
 /**
  * El destino ya tomado primero (r11 #6): aplicado, en devolución o devuelto. Luego, con `venueId`, si sigue sin destino en otro negocio
  * (r14 #3). `null` si sigue sin destino en este negocio (o sin `venueId`).
+ *
+ * Codex C r4 #1: con `intentado`, si ya tiene OTRO destino, el mismo 409 lleva su caso `SPEI_DESTINO_EN_CONFLICTO` (lo abre
+ * `conCasoSiElImporteNoCuadra`). El mismo destino (respuesta perdida, doble clic) no abre caso. `corregirAbono` no lo pasa.
  */
-export async function porQueNoSePuede(db: Db, depositoId: string, venueId?: string): Promise<ConflictError | null> {
+export async function porQueNoSePuede(
+  db: Db,
+  depositoId: string,
+  venueId?: string,
+  intentado?: DestinoIntentado,
+): Promise<ConflictError | null> {
   const d = await db.depositoRecibido.findUnique({ where: { id: depositoId } })
   if (!d) throw new NotFoundError('No encontramos ese depósito')
+  const otro =
+    intentado && (intentado.tipo !== d.destino || (intentado.id ?? intentado.venueId) !== (ligadoA(d) ?? d.venueId)) ? intentado : null
+  const conflicto = (texto: string, code: string) =>
+    otro ? new ConflictoConCaso(texto, code, destinoEnConflicto(d, otro)) : new ConflictError(texto, code)
   if (d.destino === 'PLAN' || d.destino === 'PEDIDO_TERMINAL') {
     const v = await nombreDeSucursal(db, d.venueId)
-    return new ConflictError(
-      yaAplicado(v?.name ?? 'otra sucursal', fechaCorta(d.aplicadoEn ?? d.updatedAt, v?.timezone)),
-      'DEPOSITO_YA_APLICADO',
-    )
+    return conflicto(yaAplicado(v?.name ?? 'otra sucursal', fechaCorta(d.aplicadoEn ?? d.updatedAt, v?.timezone)), 'DEPOSITO_YA_APLICADO')
   }
   if (d.destino === 'DEVOLUCION')
-    return pendienteDe(d) > 0
-      ? new ConflictError(TEXTO.EN_DEVOLUCION, 'DEPOSITO_EN_DEVOLUCION')
-      : new ConflictError(TEXTO.DEVUELTO, 'DEPOSITO_DEVUELTO')
+    return pendienteDe(d) > 0 ? conflicto(TEXTO.EN_DEVOLUCION, 'DEPOSITO_EN_DEVOLUCION') : conflicto(TEXTO.DEVUELTO, 'DEPOSITO_DEVUELTO')
   if (venueId && d.venueId !== venueId) {
     const v = await nombreDeSucursal(db, d.venueId)
     return new ConflictError(enOtroNegocio(v?.name ?? 'otra sucursal'), 'DEPOSITO_EN_OTRO_NEGOCIO')
@@ -614,7 +672,8 @@ async function bajarLosCasosDeLaDeuda(tx: Tx, d: DepositoRecibido, devueltoCents
 /**
  * El ÚNICO escritor del destino: un CAS de `SIN_APLICAR` a su destino con la revisión que se cotejó, sin cambiar su negocio. Cierra
  * el `SPEI_SIN_APLICAR` del abono; una `DEVOLUCION` abre `SPEI_DEVOLUCION` y queda tomada por quien la reserva; un `PLAN` con lo
- * aplicado menor que el monto abre `SPEI_SOBRANTE`.
+ * aplicado menor que el monto abre `SPEI_SOBRANTE`. Si el abono ya tiene OTRO destino, su 409 lleva el caso `SPEI_DESTINO_EN_CONFLICTO`
+ * (Codex C r4 #1): quien llama corre dentro de `conCasoSiElImporteNoCuadra`.
  */
 export async function darDestino(tx: Tx, depositoId: string, revision: number, r: Quien, a: Destino): Promise<DepositoRecibido> {
   await exigirEstreno(tx)
@@ -626,9 +685,20 @@ export async function darDestino(tx: Tx, depositoId: string, revision: number, r
   }
   const actual = await tx.depositoRecibido.findUnique({ where: { id: depositoId } })
   if (!actual) throw new NotFoundError('No encontramos ese depósito')
+  // Codex C r4 #1: con el destino intentado, otro destino ya tomado lleva su caso.
+  const intentado: DestinoIntentado = {
+    tipo: a.destino,
+    id:
+      a.destino === 'PLAN'
+        ? a.intentoId
+        : a.destino === 'PEDIDO_TERMINAL'
+          ? a.terminalOrderId
+          : (a.intentoId ?? a.pedidoDeLaDevolucionId ?? null),
+    venueId: r.venueId,
+  }
   // Lo viejo antes que el rango: quien trae otra revisión recarga (lo mismo que daría el CAS de abajo, que sigue mandando).
   if (actual.destino !== 'SIN_APLICAR' || actual.revision !== revision || actual.venueId !== r.venueId)
-    throw (await porQueNoSePuede(tx, depositoId, r.venueId)) ?? new ConflictError(TEXTO.ABONO_CAMBIO, 'ABONO_CAMBIO')
+    throw (await porQueNoSePuede(tx, depositoId, r.venueId, intentado)) ?? new ConflictError(TEXTO.ABONO_CAMBIO, 'ABONO_CAMBIO')
   if (a.destino === 'PLAN' && (!Number.isInteger(a.aplicadoCents) || a.aplicadoCents < 1 || a.aplicadoCents > actual.montoCents))
     throw new BadRequestError('Lo aplicado va de un centavo al importe del depósito.', 'APLICADO_FUERA_DE_RANGO')
 
@@ -661,7 +731,8 @@ export async function darDestino(tx: Tx, depositoId: string, revision: number, r
     if (esP2002(e) && a.destino === 'PEDIDO_TERMINAL') throw new ConflictError(TEXTO.PEDIDO_YA_PAGADO, 'PEDIDO_YA_PAGADO')
     throw e
   }
-  if (cambio.count === 0) throw (await porQueNoSePuede(tx, depositoId, r.venueId)) ?? new ConflictError(TEXTO.ABONO_CAMBIO, 'ABONO_CAMBIO')
+  if (cambio.count === 0)
+    throw (await porQueNoSePuede(tx, depositoId, r.venueId, intentado)) ?? new ConflictError(TEXTO.ABONO_CAMBIO, 'ABONO_CAMBIO')
 
   const abono = await tx.depositoRecibido.findUniqueOrThrow({ where: { id: depositoId } })
   const sinAplicar = await casosAbiertos(tx, CASO.SIN_APLICAR, [llaveDeAbonoSinAplicar(depositoId)])
@@ -1257,11 +1328,14 @@ export async function devolverDeposito(
   const abono = await conCasoSiElImporteNoCuadra(() =>
     prisma.$transaction(tx => registrarAbono(tx, i.deposito, { ...quien, registradoEnPedidoId: i.pedidoDeLaDevolucionId })),
   )
-  return prisma.$transaction(tx =>
-    darDestino(tx, abono.id, abono.revision, quien, {
-      destino: 'DEVOLUCION',
-      motivo: i.motivo,
-      pedidoDeLaDevolucionId: i.pedidoDeLaDevolucionId,
-    }),
+  // Codex C r4 #1: si el abono ya tiene otro destino, su caso se abre con la transacción ya revertida.
+  return conCasoSiElImporteNoCuadra(() =>
+    prisma.$transaction(tx =>
+      darDestino(tx, abono.id, abono.revision, quien, {
+        destino: 'DEVOLUCION',
+        motivo: i.motivo,
+        pedidoDeLaDevolucionId: i.pedidoDeLaDevolucionId,
+      }),
+    ),
   )
 }

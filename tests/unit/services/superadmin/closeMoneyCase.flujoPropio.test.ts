@@ -40,6 +40,8 @@ describe('closeMoneyCase: los casos SPEI que cierra su propio flujo', () => {
     ['SPEI_IMPORTE_DISTINTO', 'Este caso se cierra al corregir la captura en el registro de depósitos'],
     ['SPEI_SALIDA_EN_OTRA_DEVOLUCION', 'Este caso se cierra al corregir la captura en el registro de depósitos'],
     ['SPEI_SENTIDO_EN_CONFLICTO', 'Este caso se cierra al corregir la captura en el registro de depósitos'],
+    // Codex C r4 #1: el mismo depósito usado para dos destinos.
+    ['SPEI_DESTINO_EN_CONFLICTO', 'Este caso se cierra al corregir la captura en el registro de depósitos'],
   ])('%s: 409 CASO_SE_CIERRA_EN_SU_FLUJO con su texto, y el UPDATE excluye esas categorías', async (category, texto) => {
     prismaMock.moneyAnomaly.updateMany.mockResolvedValue({ count: 0 })
     prismaMock.moneyAnomaly.findUnique.mockResolvedValue(abierto(category))
@@ -58,6 +60,7 @@ describe('closeMoneyCase: los casos SPEI que cierra su propio flujo', () => {
               'SPEI_IMPORTE_DISTINTO',
               'SPEI_SALIDA_EN_OTRA_DEVOLUCION',
               'SPEI_SENTIDO_EN_CONFLICTO',
+              'SPEI_DESTINO_EN_CONFLICTO',
             ]),
           },
         }),

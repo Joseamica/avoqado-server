@@ -44,6 +44,7 @@ import { definicionV2DePrueba } from '../../__helpers__/planOfferFixtures'
 import {
   BANCO_DE_AVOQADO,
   bancoDeAvoqadoConfigurado,
+  casosDe,
   crearFixtureDeDepositos,
   cuerpo,
   estreno,
@@ -153,29 +154,91 @@ const aprobar = (p: Pedido, d: DepositoNormalizado, quien = tienda.ana) =>
 const abonoDe = (d: DepositoNormalizado) => prisma.depositoRecibido.findFirstOrThrow({ where: { clave: d.clave } })
 const estadoDelAviso = async (a: Aviso) => (await prisma.intentoDePago.findUniqueOrThrow({ where: { id: a.intento.id } })).estado
 const estadoDelPedido = async (p: Pedido) => (await prisma.terminalOrder.findUniqueOrThrow({ where: { id: p.id } })).paymentStatus
-const ya = (sucursal: string) => expect.stringMatching(new RegExp(`^Este depósito ya se aplicó a ${sucursal} el \\d{1,2}-[a-z]{3}$`))
+/** «Este depósito ya se aplicó a <sucursal> el <fecha>»; con OTRO destino intentado, con la frase de su caso (Codex C r4 #1). */
+const yaConCaso = (sucursal: string) =>
+  expect.stringMatching(
+    new RegExp(`^Este depósito ya se aplicó a ${sucursal} el \\d{1,2}-[a-z]{3}\\. Quedó un caso en «Casos de dinero» para revisarlo$`),
+  )
+const conflictosDe = (venueId: string) => casosDe('SPEI_DESTINO_EN_CONFLICTO', venueId)
 
 describe('un depósito, un solo destino (plan contra pedido de terminal, dos organizaciones)', () => {
-  it('primero el plan y luego el pedido: el pedido recibe «Este depósito ya se aplicó a <sucursal> el <fecha>» y sigue PROOF_UPLOADED; repetir el plan da yaEstaba', async () => {
+  it('primero el plan y luego el pedido: el pedido recibe «Este depósito ya se aplicó a <sucursal> el <fecha>» con su caso SPEI_DESTINO_EN_CONFLICTO (Codex C r4 #1) y sigue PROOF_UPLOADED; repetir los dos deja un solo caso; repetir el plan da yaEstaba', async () => {
     const [a, p] = [await avisoDelPlan(), await pedidoConComprobante()]
     const d = plan.spei(IMPORTE)
     expect((await confirmar(a, d)).yaEstaba).toBe(false)
-    await expect(aprobar(p, d)).rejects.toMatchObject({ statusCode: 409, code: 'DEPOSITO_YA_APLICADO', message: ya(plan.nombreA) })
+    await expect(aprobar(p, d)).rejects.toMatchObject({ statusCode: 409, code: 'DEPOSITO_YA_APLICADO', message: yaConCaso(plan.nombreA) })
     expect(await estadoDelPedido(p)).toBe('PROOF_UPLOADED')
     expect((await confirmar(a, d)).yaEstaba).toBe(true)
     await expect(aprobar(p, d)).rejects.toMatchObject({ code: 'DEPOSITO_YA_APLICADO' })
-    expect(await abonoDe(d)).toMatchObject({ destino: 'PLAN', venueId: plan.venueA, intentoId: a.intento.id, terminalOrderId: null })
+    const abono = await abonoDe(d)
+    expect(abono).toMatchObject({ destino: 'PLAN', venueId: plan.venueA, intentoId: a.intento.id, terminalOrderId: null })
+    expect(await estadoDelPedido(p)).toBe('PROOF_UPLOADED')
+
+    // Un solo caso, en el negocio donde quedó aplicado, con las dos versiones; nada en el del pedido.
+    const casos = await conflictosDe(plan.venueA)
+    expect(casos).toHaveLength(1)
+    expect(casos[0]).toMatchObject({
+      stripeEventId: `spei-destino-en-conflicto:${abono.id}:${p.id}`,
+      resolvedAt: null,
+      expectedState: {
+        abono: {
+          id: abono.id,
+          destino: 'PLAN',
+          ligadoA: a.intento.id,
+          venueId: plan.venueA,
+          importe: '499.00',
+          aplicadoCents: IMPORTE,
+        },
+        venueId: plan.venueA,
+      },
+      observedState: { intentado: { tipo: 'PEDIDO_TERMINAL', id: p.id, venueId: tienda.venueA }, clave: d.clave },
+    })
+    expect(Number(casos[0].amount)).toBe(IMPORTE / 100)
+    expect(await conflictosDe(tienda.venueA)).toEqual([])
   })
 
-  it('primero el pedido y luego el plan: el plan recibe el mismo 409 y el aviso sigue AVISADO, sin PREPAGO; repetir el pedido da yaEstaba', async () => {
+  it('primero el pedido y luego el plan: el plan recibe el mismo 409 con su caso (Codex C r4 #1) y el aviso sigue AVISADO, sin PREPAGO; repetir los dos deja un solo caso; repetir el pedido da yaEstaba', async () => {
     const [a, p] = [await avisoDelPlan(), await pedidoConComprobante()]
     const d = plan.spei(IMPORTE)
     expect((await aprobar(p, d)).yaEstaba).toBe(false)
-    await expect(confirmar(a, d)).rejects.toMatchObject({ statusCode: 409, code: 'DEPOSITO_YA_APLICADO', message: ya(tienda.nombreA) })
+    await expect(confirmar(a, d)).rejects.toMatchObject({
+      statusCode: 409,
+      code: 'DEPOSITO_YA_APLICADO',
+      message: yaConCaso(tienda.nombreA),
+    })
+    await expect(confirmar(a, d)).rejects.toMatchObject({ statusCode: 409, code: 'DEPOSITO_YA_APLICADO' })
     expect(await estadoDelAviso(a)).toBe('AVISADO')
     expect(await prisma.contratoLocal.count({ where: { venueId: plan.venueA } })).toBe(0)
     expect((await aprobar(p, d)).yaEstaba).toBe(true)
-    expect(await abonoDe(d)).toMatchObject({ destino: 'PEDIDO_TERMINAL', venueId: tienda.venueA, terminalOrderId: p.id, intentoId: null })
+    const abono = await abonoDe(d)
+    expect(abono).toMatchObject({ destino: 'PEDIDO_TERMINAL', venueId: tienda.venueA, terminalOrderId: p.id, intentoId: null })
+
+    const casos = await conflictosDe(tienda.venueA)
+    expect(casos).toHaveLength(1)
+    expect(casos[0]).toMatchObject({
+      stripeEventId: `spei-destino-en-conflicto:${abono.id}:${a.intento.id}`,
+      resolvedAt: null,
+      expectedState: { abono: { destino: 'PEDIDO_TERMINAL', ligadoA: p.id, venueId: tienda.venueA, aplicadoCents: IMPORTE } },
+      observedState: { intentado: { tipo: 'PLAN', id: a.intento.id, venueId: plan.venueA } },
+    })
+    expect(await conflictosDe(plan.venueA)).toEqual([])
+  })
+
+  it('(Codex C r4 #1, dos conexiones) el doble clic del MISMO destino, del aviso y del pedido: un solo destino y ningún caso', async () => {
+    const [a, p] = [await avisoDelPlan(), await pedidoConComprobante()]
+    const dA = plan.spei(IMPORTE)
+    const dP = tienda.spei(IMPORTE)
+    const avisos = await Promise.allSettled([confirmar(a, dA), confirmar(a, dA)])
+    const pedidos = await Promise.allSettled([aprobar(p, dP), aprobar(p, dP)])
+    const unoGanaYNingunCaso = (r: PromiseSettledResult<{ yaEstaba: boolean }>[]) => {
+      expect(r.filter(x => x.status === 'fulfilled' && !x.value.yaEstaba)).toHaveLength(1)
+      for (const x of r) if (x.status === 'rejected') expect(x.reason).not.toHaveProperty('caso')
+    }
+    unoGanaYNingunCaso(avisos)
+    unoGanaYNingunCaso(pedidos)
+    expect(await abonoDe(dA)).toMatchObject({ destino: 'PLAN', intentoId: a.intento.id })
+    expect(await abonoDe(dP)).toMatchObject({ destino: 'PEDIDO_TERMINAL', terminalOrderId: p.id })
+    expect([...(await conflictosDe(plan.venueA)), ...(await conflictosDe(tienda.venueA))]).toEqual([])
   })
 
   it('(dos conexiones) los dos a la vez: exactamente un destino; con la respuesta perdida, el reintento de cada lado no lo mueve', async () => {
@@ -216,7 +279,7 @@ describe('un depósito, un solo destino (plan contra pedido de terminal, dos org
     expect((r.find(x => x.status === 'rejected') as PromiseRejectedResult).reason).toMatchObject({
       statusCode: 409,
       code: 'DEPOSITO_YA_APLICADO',
-      message: ya(plan.nombreA),
+      message: yaConCaso(plan.nombreA),
     })
     expect(await abonoDe(d)).toMatchObject({ destino: r[0].status === 'fulfilled' ? 'PLAN' : 'PEDIDO_TERMINAL', venueId: plan.venueA })
   })

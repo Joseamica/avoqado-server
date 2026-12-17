@@ -41,7 +41,14 @@ jest.mock('@/services/planesLibres/pagoManual/avisosDePago.service', () => ({
 import { ConflictError, ServiceUnavailableError } from '@/errors/AppError'
 import { resolvePlanNotificationTarget } from '@/services/access/planNotification.service'
 import { writeLegacyActivityAuditTx } from '@/services/activityAudit.service'
-import { bancoDeAvoqado, darDestino, porQueNoSePuede, registrarAbono, registroEstrenado } from '@/services/depositos/depositos.service'
+import {
+  bancoDeAvoqado,
+  ConflictoConCaso,
+  darDestino,
+  porQueNoSePuede,
+  registrarAbono,
+  registroEstrenado,
+} from '@/services/depositos/depositos.service'
 import emailService from '@/services/email.service'
 import * as abrirCasosMod from '@/services/moneyCases/abrirCasos'
 import { crearContratoLocal, terminarContratoLocal } from '@/services/planesLibres/contratoLocal.service'
@@ -338,7 +345,23 @@ describe('confirmarIntento · revisar (antes de Stripe)', () => {
   it('depósito ya aplicado o de otro negocio: el 409 de C2 (porQueNoSePuede) antes de Stripe', async () => {
     ;(porQueNoSePuede as jest.Mock).mockResolvedValue(new ConflictError('Este depósito se registró en Otra', 'DEPOSITO_EN_OTRO_NEGOCIO'))
     await expect(confirmarIntento(INTENTO, STAFF, confirmacion())).rejects.toMatchObject({ code: 'DEPOSITO_EN_OTRO_NEGOCIO' })
-    expect(porQueNoSePuede).toHaveBeenCalledWith(prismaMock, ABONO, VENUE)
+    expect(porQueNoSePuede).toHaveBeenCalledWith(prismaMock, ABONO, VENUE, { tipo: 'PLAN', id: INTENTO, venueId: VENUE })
+    sinStripeNiEscritura()
+  })
+
+  it('(Codex C r4 #1) el depósito ya tiene OTRO destino: el 409 con su caso, que se abre después del rollback y antes de Stripe', async () => {
+    const caso = { category: 'SPEI_DESTINO_EN_CONFLICTO', key: `spei-destino-en-conflicto:${ABONO}:${INTENTO}`, venueId: OTRO }
+    ;(porQueNoSePuede as jest.Mock).mockResolvedValue(
+      new ConflictoConCaso('Este depósito ya se aplicó a Otra el 14-dic', 'DEPOSITO_YA_APLICADO', caso as any),
+    )
+    const abrir = jest.spyOn(abrirCasosMod, 'abrirCasos').mockResolvedValueOnce(1)
+    await expect(confirmarIntento(INTENTO, STAFF, confirmacion())).rejects.toMatchObject({
+      statusCode: 409,
+      code: 'DEPOSITO_YA_APLICADO',
+      message: 'Este depósito ya se aplicó a Otra el 14-dic. Quedó un caso en «Casos de dinero» para revisarlo',
+    })
+    expect(abrir).toHaveBeenCalledWith(prismaMock, [caso])
+    abrir.mockRestore()
     sinStripeNiEscritura()
   })
 
@@ -995,6 +1018,19 @@ describe('devolverAviso', () => {
         data: expect.objectContaining({ importeDelBanco: { recibidoCents: 50000 } }),
       }),
     )
+  })
+
+  it('(Codex C r4 #1) pasa lo intentado (la devolución de este aviso) y, si el depósito ya tiene otro destino, abre su caso', async () => {
+    const caso = { category: 'SPEI_DESTINO_EN_CONFLICTO', key: `spei-destino-en-conflicto:${ABONO}:${INTENTO}`, venueId: OTRO }
+    ;(porQueNoSePuede as jest.Mock).mockResolvedValueOnce(
+      new ConflictoConCaso('Este depósito ya se aplicó a Otra el 14-dic', 'DEPOSITO_YA_APLICADO', caso as any),
+    )
+    const abrir = jest.spyOn(abrirCasosMod, 'abrirCasos').mockResolvedValueOnce(1)
+    await expect(devolverAviso(INTENTO, STAFF, devolucion())).rejects.toMatchObject({ code: 'DEPOSITO_YA_APLICADO' })
+    expect(porQueNoSePuede).toHaveBeenCalledWith(prismaMock, ABONO, VENUE, { tipo: 'DEVOLUCION', id: INTENTO, venueId: VENUE })
+    expect(abrir).toHaveBeenCalledWith(prismaMock, [caso])
+    abrir.mockRestore()
+    expect(prismaMock.intentoDePago.updateMany).not.toHaveBeenCalled()
   })
 
   it('depósito usado o de otro negocio: el 409 de C2 (porQueNoSePuede); corregido entre medio: ABONO_CAMBIO — sin CAS', async () => {

@@ -496,48 +496,51 @@ export async function aprobarSpeiConDeposito(
 
   const serialToken = signSerialAssignmentToken(orderId)
   const tokenExpires = new Date(Date.now() + 30 * 24 * 60 * 60 * 1000)
-  const pedido = await prisma.$transaction(async tx => {
-    const actual = await leerPedido(tx)
-    if (!actual) throw new NotFoundError('Pedido no encontrado')
-    if (actual.paymentStatus !== 'PROOF_UPLOADED')
-      throw new ConflictError(`El pedido no tiene comprobante por revisar (estado actual: ${actual.paymentStatus})`, 'SIN_COMPROBANTE')
-    if (abono.montoCents !== actual.totalCents)
-      throw new ConflictError(
-        `El depósito es de ${pesos(abono.montoCents)} y el pedido de ${pesos(actual.totalCents)}. Si falta o sobra, devuélvelo y pide una transferencia por el total`,
-        'IMPORTE_NO_CUADRA',
+  // Codex C r4 #1: si el depósito ya tiene otro destino, el 409 de `darDestino` abre su caso después del rollback.
+  const pedido = await conCasoSiElImporteNoCuadra(() =>
+    prisma.$transaction(async tx => {
+      const actual = await leerPedido(tx)
+      if (!actual) throw new NotFoundError('Pedido no encontrado')
+      if (actual.paymentStatus !== 'PROOF_UPLOADED')
+        throw new ConflictError(`El pedido no tiene comprobante por revisar (estado actual: ${actual.paymentStatus})`, 'SIN_COMPROBANTE')
+      if (abono.montoCents !== actual.totalCents)
+        throw new ConflictError(
+          `El depósito es de ${pesos(abono.montoCents)} y el pedido de ${pesos(actual.totalCents)}. Si falta o sobra, devuélvelo y pide una transferencia por el total`,
+          'IMPORTE_NO_CUADRA',
+        )
+      await darDestino(
+        tx,
+        abono.id,
+        abono.revision,
+        { venueId: actual.venueId, staffId: staff.id },
+        { destino: 'PEDIDO_TERMINAL', terminalOrderId: orderId },
       )
-    await darDestino(
-      tx,
-      abono.id,
-      abono.revision,
-      { venueId: actual.venueId, staffId: staff.id },
-      { destino: 'PEDIDO_TERMINAL', terminalOrderId: orderId },
-    )
-    const pagado = await tx.terminalOrder.updateMany({
-      where: { id: orderId, paymentStatus: 'PROOF_UPLOADED', speiProofUploadedAt: i.comprobanteSubidoEn },
-      data: {
-        paymentStatus: 'PAID',
-        fulfillmentStatus: 'AWAITING_SERIALS',
-        speiApprovedAt: new Date(),
-        speiApprovedBy: staff.email,
-        speiApprovalToken: null,
-        speiTokenExpiresAt: null,
-        serialAssignmentToken: serialToken,
-        serialAssignmentTokenExpiresAt: tokenExpires,
-      },
-    })
-    if (pagado.count !== 1) throw new ConflictError('Subieron otro comprobante: revísalo', 'COMPROBANTE_CAMBIO')
-    // La liga del correo (familia A) no audita su PAID en B; este camino sí, con quien aprobó.
-    await writeLegacyActivityAuditTx(tx, {
-      staffId: staff.id,
-      venueId: actual.venueId,
-      action: 'PEDIDO_TERMINAL_SPEI_APROBADO',
-      entity: 'TerminalOrder',
-      entityId: orderId,
-      data: { orderNumber: actual.orderNumber, depositoId: abono.id, totalCents: actual.totalCents, aprobadoPor: staff.email },
-    })
-    return tx.terminalOrder.findUniqueOrThrow({ where: { id: orderId }, include: { items: true } })
-  })
+      const pagado = await tx.terminalOrder.updateMany({
+        where: { id: orderId, paymentStatus: 'PROOF_UPLOADED', speiProofUploadedAt: i.comprobanteSubidoEn },
+        data: {
+          paymentStatus: 'PAID',
+          fulfillmentStatus: 'AWAITING_SERIALS',
+          speiApprovedAt: new Date(),
+          speiApprovedBy: staff.email,
+          speiApprovalToken: null,
+          speiTokenExpiresAt: null,
+          serialAssignmentToken: serialToken,
+          serialAssignmentTokenExpiresAt: tokenExpires,
+        },
+      })
+      if (pagado.count !== 1) throw new ConflictError('Subieron otro comprobante: revísalo', 'COMPROBANTE_CAMBIO')
+      // La liga del correo (familia A) no audita su PAID en B; este camino sí, con quien aprobó.
+      await writeLegacyActivityAuditTx(tx, {
+        staffId: staff.id,
+        venueId: actual.venueId,
+        action: 'PEDIDO_TERMINAL_SPEI_APROBADO',
+        entity: 'TerminalOrder',
+        entityId: orderId,
+        data: { orderNumber: actual.orderNumber, depositoId: abono.id, totalCents: actual.totalCents, aprobadoPor: staff.email },
+      })
+      return tx.terminalOrder.findUniqueOrThrow({ where: { id: orderId }, include: { items: true } })
+    }),
+  )
 
   await avisarPagoSpeiAprobado(pedido, pedido.items, serialToken)
   return { pedido, yaEstaba: false }

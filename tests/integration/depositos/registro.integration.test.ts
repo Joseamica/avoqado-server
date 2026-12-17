@@ -368,7 +368,13 @@ describe('registrar y dar destino', () => {
       const perdedor = r.find(x => x.status === 'rejected') as PromiseRejectedResult
       expect(perdedor.reason).toMatchObject({
         code: 'DEPOSITO_YA_APLICADO',
-        message: expect.stringMatching(new RegExp(`^Este depósito ya se aplicó a ${f.nombreA} el \\d{1,2}-[a-z]{3}$`)),
+        // Codex C r4 #1: el otro pedido es OTRO destino; el caso lo abre el envoltorio de quien llama (aquí no hay).
+        message: expect.stringMatching(
+          new RegExp(
+            `^Este depósito ya se aplicó a ${f.nombreA} el \\d{1,2}-[a-z]{3}\\. Quedó un caso en «Casos de dinero» para revisarlo$`,
+          ),
+        ),
+        caso: expect.objectContaining({ category: 'SPEI_DESTINO_EN_CONFLICTO' }),
       })
     }
   })
@@ -378,11 +384,15 @@ describe('registrar y dar destino', () => {
     const reservado = await enDevolucion(2000)
     const aPedido = (d: { id: string; revision: number }) =>
       prisma.$transaction(tx => darDestino(tx, d.id, d.revision, quienA(), { destino: 'PEDIDO_TERMINAL', terminalOrderId: pedido.id }))
-    await expect(aPedido(reservado)).rejects.toMatchObject({ code: 'DEPOSITO_EN_DEVOLUCION', message: 'Este depósito se está devolviendo' })
+    const conCaso = '. Quedó un caso en «Casos de dinero» para revisarlo' // Codex C r4 #1: un pedido es OTRO destino
+    await expect(aPedido(reservado)).rejects.toMatchObject({
+      code: 'DEPOSITO_EN_DEVOLUCION',
+      message: `Este depósito se está devolviendo${conCaso}`,
+    })
     await registrarSalida(reservado.id, f.ana, salida(2000))
     await expect(aPedido(await leer(reservado.id))).rejects.toMatchObject({
       code: 'DEPOSITO_DEVUELTO',
-      message: 'Este depósito ya fue devuelto',
+      message: `Este depósito ya fue devuelto${conCaso}`,
     })
   })
 

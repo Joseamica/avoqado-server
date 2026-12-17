@@ -268,15 +268,20 @@ describe('aprobar con los datos del depósito', () => {
     expect(await abonoDe(d.clave)).toMatchObject({ destino: 'SIN_APLICAR', terminalOrderId: null })
   })
 
-  it('(Astra 4 §5) el mismo depósito en dos pedidos, uno tras otro y los dos a la vez: un solo destino; el otro, DEPOSITO_YA_APLICADO «Este depósito ya se aplicó a <sucursal> el <fecha>»', async () => {
+  it('(Astra 4 §5) el mismo depósito en dos pedidos, uno tras otro y los dos a la vez: un solo destino; el otro, DEPOSITO_YA_APLICADO «Este depósito ya se aplicó a <sucursal> el <fecha>» con su caso SPEI_DESTINO_EN_CONFLICTO (Codex C r4 #1)', async () => {
     const [p1, p2] = [await conComprobante(5000), await conComprobante(5000)]
     const d = f.spei(5000)
     await aprobarSpeiConDeposito(p1.id, ana(), { comprobanteSubidoEn: p1.speiProofUploadedAt, deposito: d })
     await expect(aprobarSpeiConDeposito(p2.id, ana(), { comprobanteSubidoEn: p2.speiProofUploadedAt, deposito: d })).rejects.toMatchObject({
       code: 'DEPOSITO_YA_APLICADO',
-      message: expect.stringMatching(new RegExp(`^Este depósito ya se aplicó a ${f.nombreA} el \\d{1,2}-[a-z]{3}$`)),
+      message: expect.stringMatching(
+        new RegExp(`^Este depósito ya se aplicó a ${f.nombreA} el \\d{1,2}-[a-z]{3}\\. Quedó un caso en «Casos de dinero» para revisarlo$`),
+      ),
     })
     expect(await leerPedido(p2.id)).toMatchObject({ paymentStatus: 'PROOF_UPLOADED' })
+    expect((await casosDe('SPEI_DESTINO_EN_CONFLICTO', f.venueA)).map(c => c.stripeEventId)).toEqual([
+      `spei-destino-en-conflicto:${(await abonoDe(d.clave)).id}:${p2.id}`,
+    ])
 
     const [q1, q2] = [await conComprobante(6000), await conComprobante(6000)]
     const e = f.spei(6000)

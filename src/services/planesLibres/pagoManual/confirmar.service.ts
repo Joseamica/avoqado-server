@@ -198,7 +198,8 @@ export async function confirmarIntento(
     const conjunto = await intentosDelAviso(tx, intentoId)
     const avisados = await exigirMarcados(tx, mismoAbono, conjunto)
     // Antes que el importe: un depósito ya usado o de otro negocio se dice tal cual (r14 #3); la garantía es el CAS de `darDestino`.
-    const porQue = await porQueNoSePuede(tx, abono.id, venueId)
+    // Codex C r4 #1: usado para OTRO destino, el 409 lleva su caso (lo abre el envoltorio de abajo, ya revertida la transacción).
+    const porQue = await porQueNoSePuede(tx, abono.id, venueId, { tipo: 'PLAN', id: intentoId, venueId })
     if (porQue) throw porQue
     // r10 #1: se aplica exactamente la revisión que se registró; una corrección entre medio (banco, fecha, clave o importe) se
     // coteja otra vez, nunca se aplica en silencio. Después de `porQueNoSePuede`: aplicado en otro lado dice eso, no «corrigieron».
@@ -308,9 +309,12 @@ export async function confirmarIntento(
     return { resultado: { intento: confirmado, yaEstaba: false }, auditar }
   }
 
-  const r = await cambiarElPlan(venueId, revisar, escribir, { sinVencerCompras: true, conLaOferta: true }).catch(e => {
-    throw conElTextoDelFounder(e)
-  })
+  // Codex C r4 #1: si el depósito ya tiene otro destino, su caso se abre después del rollback (sin candados ni Stripe).
+  const r = await conCasoSiElImporteNoCuadra(() =>
+    cambiarElPlan(venueId, revisar, escribir, { sinVencerCompras: true, conLaOferta: true }).catch(e => {
+      throw conElTextoDelFounder(e)
+    }),
+  )
   if (!r.yaEstaba) await avisarALaDuena(r.intento, cotizacionDe(r.intento)?.planName ?? '', venue)
   return r
 }
@@ -486,55 +490,58 @@ export async function devolverAviso(
   if (registrado.intento.estado !== 'AVISADO') throw avisoResuelto()
   const venueId = registrado.intento.venueId
 
-  return prisma.$transaction(async tx => {
-    const intento = await tx.intentoDePago.findUniqueOrThrow({ where: { id: intentoId } })
-    const abono = await tx.depositoRecibido.findUniqueOrThrow({ where: { id: registrado.abono.id } })
-    if (devueltoCon(intento, abono)) return { intento, deposito: abono, yaEstaba: true }
-    if (intento.estado !== 'AVISADO') throw avisoResuelto()
-    if (intento.revision !== c.revision) throw avisoCambio()
-    const conjunto = await intentosDelAviso(tx, intentoId)
-    const avisados = await exigirMarcados(tx, mismoAbono, conjunto)
-    const porQue = await porQueNoSePuede(tx, abono.id, venueId)
-    if (porQue) throw porQue
-    if (abono.revision !== registrado.abono.revision) throw new ConflictError(TEXTO.ABONO_CAMBIO, 'ABONO_CAMBIO')
-    exigirImporteDelAviso(avisados, abono.montoCents, c.importeDelBanco)
+  // Codex C r4 #1: si el depósito ya tiene otro destino, su caso se abre después del rollback.
+  return conCasoSiElImporteNoCuadra(() =>
+    prisma.$transaction(async tx => {
+      const intento = await tx.intentoDePago.findUniqueOrThrow({ where: { id: intentoId } })
+      const abono = await tx.depositoRecibido.findUniqueOrThrow({ where: { id: registrado.abono.id } })
+      if (devueltoCon(intento, abono)) return { intento, deposito: abono, yaEstaba: true }
+      if (intento.estado !== 'AVISADO') throw avisoResuelto()
+      if (intento.revision !== c.revision) throw avisoCambio()
+      const conjunto = await intentosDelAviso(tx, intentoId)
+      const avisados = await exigirMarcados(tx, mismoAbono, conjunto)
+      const porQue = await porQueNoSePuede(tx, abono.id, venueId, { tipo: 'DEVOLUCION', id: intentoId, venueId })
+      if (porQue) throw porQue
+      if (abono.revision !== registrado.abono.revision) throw new ConflictError(TEXTO.ABONO_CAMBIO, 'ABONO_CAMBIO')
+      exigirImporteDelAviso(avisados, abono.montoCents, c.importeDelBanco)
 
-    const cerrado = await tx.intentoDePago.updateMany({
-      where: { id: intentoId, revision: c.revision, estado: 'AVISADO' },
-      data: { estado: 'EN_DEVOLUCION', revision: { increment: 1 }, cerradoPorId: staffId, cerradoEn: new Date() },
-    })
-    if (!cerrado.count) throw avisoCambio()
-    const reservado = await darDestino(
-      tx,
-      abono.id,
-      registrado.abono.revision,
-      { venueId, staffId },
-      { destino: 'DEVOLUCION', motivo, intentoId },
-    )
-    const separado = await separarLosOtrosComprobantes(tx, intento, conjunto, mismoAbono, staffId)
-    await writeLegacyActivityAuditTx(tx, {
-      staffId,
-      venueId,
-      action: 'PLAN_PAGO_MANUAL_EN_DEVOLUCION',
-      entity: 'IntentoDePago',
-      entityId: intentoId,
-      data: {
-        folio: intento.folio,
-        motivo: intento.motivo,
-        motivoDeLaDevolucion: motivo,
-        deposito: {
-          id: reservado.id,
-          bancoEmisor: reservado.bancoEmisor,
-          fechaOperacion: reservado.fechaOperacion.toISOString().slice(0, 10),
-          clave: reservado.clave,
-          montoCents: reservado.montoCents,
+      const cerrado = await tx.intentoDePago.updateMany({
+        where: { id: intentoId, revision: c.revision, estado: 'AVISADO' },
+        data: { estado: 'EN_DEVOLUCION', revision: { increment: 1 }, cerradoPorId: staffId, cerradoEn: new Date() },
+      })
+      if (!cerrado.count) throw avisoCambio()
+      const reservado = await darDestino(
+        tx,
+        abono.id,
+        registrado.abono.revision,
+        { venueId, staffId },
+        { destino: 'DEVOLUCION', motivo, intentoId },
+      )
+      const separado = await separarLosOtrosComprobantes(tx, intento, conjunto, mismoAbono, staffId)
+      await writeLegacyActivityAuditTx(tx, {
+        staffId,
+        venueId,
+        action: 'PLAN_PAGO_MANUAL_EN_DEVOLUCION',
+        entity: 'IntentoDePago',
+        entityId: intentoId,
+        data: {
+          folio: intento.folio,
+          motivo: intento.motivo,
+          motivoDeLaDevolucion: motivo,
+          deposito: {
+            id: reservado.id,
+            bancoEmisor: reservado.bancoEmisor,
+            fechaOperacion: reservado.fechaOperacion.toISOString().slice(0, 10),
+            clave: reservado.clave,
+            montoCents: reservado.montoCents,
+          },
+          ...(c.importeDelBanco ? { importeDelBanco: c.importeDelBanco } : {}),
+          ...(separado ? { avisoNuevo: separado } : {}),
         },
-        ...(c.importeDelBanco ? { importeDelBanco: c.importeDelBanco } : {}),
-        ...(separado ? { avisoNuevo: separado } : {}),
-      },
-    })
-    return { intento: await tx.intentoDePago.findUniqueOrThrow({ where: { id: intentoId } }), deposito: reservado, yaEstaba: false }
-  })
+      })
+      return { intento: await tx.intentoDePago.findUniqueOrThrow({ where: { id: intentoId } }), deposito: reservado, yaEstaba: false }
+    }),
+  )
 }
 
 // ─── 5. Los correos ───────────────────────────────────────────────────────────────────────────────────────────────────────

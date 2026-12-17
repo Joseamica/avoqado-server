@@ -379,6 +379,8 @@ describe('SUPERADMIN · casos de dinero', () => {
     ['SPEI_IMPORTE_DISTINTO', 'Este caso se cierra al corregir la captura en el registro de depósitos'],
     ['SPEI_SALIDA_EN_OTRA_DEVOLUCION', 'Este caso se cierra al corregir la captura en el registro de depósitos'],
     ['SPEI_SENTIDO_EN_CONFLICTO', 'Este caso se cierra al corregir la captura en el registro de depósitos'],
+    // Codex C r4 #1: el mismo depósito usado para dos destinos.
+    ['SPEI_DESTINO_EN_CONFLICTO', 'Este caso se cierra al corregir la captura en el registro de depósitos'],
   ])('(casos) el cierre genérico rechaza %s con CASO_SE_CIERRA_EN_SU_FLUJO y su texto; el caso sigue abierto', async (category, texto) => {
     const c = await sembrar({ category })
     const res = await cerrar(c.id, { tipo: 'EXPLICADO', texto: 'Lo cierro a mano', montoVisto: '100.00' })
