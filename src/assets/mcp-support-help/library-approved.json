@@ -845,6 +845,17 @@
       "sha256": "1a2540f626b83637f6fc4b6c560e7cf32908dc6a41d48fa014c503e5b230d6d3",
       "requiredPermissions": []
     },
+    "dashboard/facturas/factura-con-tarjeta-de-un-pedido-de-app": {
+      "sha256": "3f70dbf4cc38583aea4a7307a665039639a39e1fd8612c4953da75d059713f34",
+      "requiredPermissions": [
+        "cfdi:view",
+        "cfdi:issue",
+        "cfdi:configure",
+        "orders:read"
+      ],
+      "featureCode": "CFDI",
+      "gateKind": "FEATURE"
+    },
     "dashboard/facturas/facturar-una-venta": {
       "sha256": "2458bab227b9f1dc40867cd05d5230d347c2941b276575c7a8cfbe8a282910fd",
       "requiredPermissions": [

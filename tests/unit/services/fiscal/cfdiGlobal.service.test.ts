@@ -829,6 +829,10 @@ describe('C1 · ticketParaGlobal — entra con su foto o sale con su motivo', ()
       ok: true,
       orden: { formaPago: '31' },
     })
+    // hz:9509ef76:D2: si el dueño comprobó crédito o débito antes de que la global se timbre, el ticket entra con esa forma.
+    expect(
+      ticketParaGlobal(ticket([item('b', 'IVA_16', 100)], 100, { payments: [{ ...deLaApp, formaPagoComprobada: '04' }] }) as any),
+    ).toMatchObject({ ok: true, orden: { formaPago: '04' } })
   })
   it('🔴 I2: si la parte sin forma mezcla un tipo propio con un monedero, el texto es el de soporte (el monedero no se arregla en Tipos de pago)', () => {
     const t = ticketParaGlobal(
