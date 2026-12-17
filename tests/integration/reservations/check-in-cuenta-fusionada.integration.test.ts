@@ -418,16 +418,23 @@ describe('hz:e1c9f36f:D3 — la cita cuya cuenta se juntó con otra no se cobra 
     const r = await cita()
     const primera = await llegada(r.id)
     const bebida = await cuentaDeBebida()
-    // La fusión cae justo después de la PRIMERA lectura que hace el rechazo (las de antes del choque van dentro de la transacción).
-    const leer = prisma.order.findFirst.bind(prisma.order)
+    // La fusión cae justo después de la PRIMERA lectura de cuentas que hace el rechazo, dentro de su foto (hz:ca62cbc2:D1).
+    const abrir = prisma.$transaction.bind(prisma) as any
     let junto = false
-    const espia = jest.spyOn(prisma.order, 'findFirst').mockImplementation((async (args: any) => {
-      const fila = await leer(args)
-      if (!junto && args?.where?.reservationId === r.id) {
-        junto = true
-        await mergeOrders(venueId!, bebida.id, primera.orderId!)
+    const espia = jest.spyOn(prisma, '$transaction').mockImplementation(((cuerpo: any, opciones: any) => {
+      if (opciones?.isolationLevel !== 'RepeatableRead') return abrir(cuerpo, opciones)
+      const conFusion = (tx: any) => {
+        const findFirst = async (args: any) => {
+          const fila = await tx.order.findFirst(args)
+          if (!junto && args?.where?.reservationId === r.id) {
+            junto = true
+            await mergeOrders(venueId!, bebida.id, primera.orderId!)
+          }
+          return fila
+        }
+        return cuerpo(new Proxy(tx, { get: (t, k) => (k === 'order' ? { findFirst } : t[k]) }))
       }
-      return fila
+      return abrir(conFusion, opciones)
     }) as any)
     const error: any = await ventaDeLaCita(r.id).catch(e => e)
     espia.mockRestore()
