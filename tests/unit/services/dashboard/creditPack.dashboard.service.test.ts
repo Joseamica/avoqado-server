@@ -801,7 +801,7 @@ describe('Credit Pack Dashboard Service', () => {
 
       expect(prismaMock.creditPackPurchase.findMany).toHaveBeenCalledWith(
         expect.objectContaining({
-          orderBy: { purchasedAt: 'desc' },
+          orderBy: [{ purchasedAt: 'desc' }, { id: 'desc' }],
         }),
       )
     })
@@ -892,7 +892,7 @@ describe('Credit Pack Dashboard Service', () => {
 
       expect(prismaMock.creditTransaction.findMany).toHaveBeenCalledWith(
         expect.objectContaining({
-          orderBy: { createdAt: 'desc' },
+          orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
         }),
       )
     })

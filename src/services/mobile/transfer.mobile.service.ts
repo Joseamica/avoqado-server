@@ -22,7 +22,7 @@ export async function listTransfers(venueId: string, page: number, pageSize: num
   const [transfers, total] = await Promise.all([
     prisma.inventoryTransfer.findMany({
       where: { venueId },
-      orderBy: { createdAt: 'desc' },
+      orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
       skip,
       take: pageSize,
     }),

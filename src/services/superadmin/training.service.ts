@@ -132,7 +132,7 @@ export async function listTrainingModules(filters: ListFilters) {
           },
         },
       },
-      orderBy: [{ position: 'asc' }, { createdAt: 'desc' }],
+      orderBy: [{ position: 'asc' }, { createdAt: 'desc' }, { id: 'desc' }],
       skip,
       take: limit,
     }),
