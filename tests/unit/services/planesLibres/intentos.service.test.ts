@@ -416,7 +416,7 @@ describe('instruirTransferencia', () => {
     jest.mocked(cotizar).mockResolvedValue({ ...COTIZACION, seatCap: 5 })
     await expect(instruir({ keepStaffVenueIds: [DUENA_SV, 'csv000000000000000000otro'] })).rejects.toMatchObject({
       statusCode: 400,
-      message: 'Uno de los usuarios seleccionados no pertenece a este venue o no está activo.',
+      message: 'Uno de los usuarios seleccionados no pertenece a esta sucursal o no está activo.',
     })
     await expect(instruir({ keepStaffVenueIds: [MESERO_SV] })).rejects.toMatchObject({
       statusCode: 400,
