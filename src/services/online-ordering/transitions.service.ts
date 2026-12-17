@@ -10,6 +10,7 @@ import {
 } from '@prisma/client'
 import prisma from '@/utils/prismaClient'
 import { withDeadlockRetry, type TxConReintento } from '@/utils/serializableRetry'
+import { exigirPinDeOperacionEnTx, pinGastadoEnSuLlave, type AutorizacionAtada } from '@/services/mobile/permission-override.mobile.service'
 import { BadRequestError, NotFoundError } from '@/errors/AppError'
 import { logAction } from '@/services/dashboard/activity-log.service'
 import { debeMarcarCocina } from '@/services/kds/kitchenDisplayStations'
@@ -41,7 +42,8 @@ const MARCAS_SELECT = { notPickedUpAt: true, refundRequestedAt: true, refundedAt
 
 export type TransitionResult =
   /** `unchanged`: ya estaba en ese estado y no se escribió nada (A12: entregar lo ya entregado). */
-  | { outcome: 'OK'; status: OnlineOrderStatus; estimatedReadyAt?: string | null; unchanged?: true }
+  /** `aplicadoAqui` (permisos 4d-2): el reenvío del MISMO PIN tras una respuesta perdida; ese PIN ya lo había hecho. */
+  | { outcome: 'OK'; status: OnlineOrderStatus; estimatedReadyAt?: string | null; unchanged?: true; aplicadoAqui?: true }
   /** D661 (Task 4): al entregar, las marcas ISO del estado real (opcionales: una app vieja sólo lee `status`). */
   | ({ outcome: 'STALE'; status: OnlineOrderStatus | null } & MarcasDeCierre<string>)
   | { outcome: 'NOT_FOUND' }
@@ -650,20 +652,55 @@ export async function expireOnlineOrder(i: { venueId: string; orderId: string; n
   return { outcome: 'OK', status: OnlineOrderStatus.EXPIRED }
 }
 
-export async function markOnlineOrderReady(i: {
-  venueId: string
-  orderId: string
-  staffId: string | null
-  now?: Date
-}): Promise<TransitionResult> {
-  const r = await casTransition({
-    kind: 'READY',
-    venueId: i.venueId,
-    orderId: i.orderId,
-    now: i.now,
-    onlineData: now => ({ readyAt: now }),
-  })
-  if (r.r !== 'OK') return settled(r)
+/** Permisos 4d-2: una acción de la caja, con el PIN de un gerente si quien la hace no tiene el permiso. */
+type AccionDePersona = { venueId: string; orderId: string; staffId: string | null; now?: Date; autorizacion?: AutorizacionAtada }
+
+/**
+ * Permisos 4d-2 (hz:a3cf9914:D28): con el PIN de un gerente (`requerido`), en la MISMA transacción que cambia el pedido: se gasta el PIN
+ * y se escribe la bitácora de siempre con quién autorizó. Si el PIN no sirve, lanza y no queda nada. Sin PIN, la bitácora sigue siendo
+ * la de después del commit (`logAction`).
+ */
+const pinYBitacoraEnTx =
+  (i: AccionDePersona, action: string) =>
+  async (tx: TxConReintento, cambio: { onlineOrderId: string; orderNumber: string }): Promise<void> => {
+    if (!i.autorizacion?.requerido) return
+    const autorizadoPor = await exigirPinDeOperacionEnTx(tx, i.venueId, i.autorizacion)
+    await tx.activityLog.create({
+      data: {
+        action,
+        entity: 'OnlineOrder',
+        entityId: cambio.onlineOrderId,
+        staffId: i.staffId,
+        venueId: i.venueId,
+        data: { orderNumber: cambio.orderNumber, autorizadoPor },
+      },
+    })
+  }
+
+/**
+ * El MISMO PIN ya hizo esta acción (respuesta perdida): el éxito de la primera vez, con el estado de hoy. Si después se devolvió o quedó
+ * «No lo recogió», manda el aviso de hoy («No lo entregues»), no el éxito viejo (Codex plan r3 nuevo #3).
+ */
+async function siYaLoAplicoEstePin(i: AccionDePersona, r: TransitionResult): Promise<TransitionResult> {
+  if (r.outcome === 'STALE' && (r.notPickedUpAt || r.refundRequestedAt || r.refundedAt)) return r
+  const sinCambio = r.outcome === 'STALE' || (r.outcome === 'OK' && r.unchanged)
+  if (!sinCambio || !r.status || !i.autorizacion || !(await pinGastadoEnSuLlave(prisma, i.venueId, i.autorizacion))) return r
+  return { outcome: 'OK', status: r.status, aplicadoAqui: true }
+}
+
+export async function markOnlineOrderReady(i: AccionDePersona): Promise<TransitionResult> {
+  const conPin = pinYBitacoraEnTx(i, 'ONLINE_ORDER_READY')
+  const r = await casTransition(
+    {
+      kind: 'READY',
+      venueId: i.venueId,
+      orderId: i.orderId,
+      now: i.now,
+      onlineData: now => ({ readyAt: now }),
+    },
+    async (tx, c) => (c.r === 'OK' ? conPin(tx, c) : undefined),
+  )
+  if (r.r !== 'OK') return siYaLoAplicoEstePin(i, settled(r))
 
   emitOnlineOrderUpdated({
     venueId: i.venueId,
@@ -674,39 +711,39 @@ export async function markOnlineOrderReady(i: {
     now: r.now,
   })
   void notifyOrderEvent(i.orderId, 'READY')
-  void logAction({
-    staffId: i.staffId,
-    venueId: i.venueId,
-    action: 'ONLINE_ORDER_READY',
-    entity: 'OnlineOrder',
-    entityId: r.onlineOrderId,
-    data: { orderNumber: r.orderNumber },
-  })
+  if (!i.autorizacion?.requerido)
+    void logAction({
+      staffId: i.staffId,
+      venueId: i.venueId,
+      action: 'ONLINE_ORDER_READY',
+      entity: 'OnlineOrder',
+      entityId: r.onlineOrderId,
+      data: { orderNumber: r.orderNumber },
+    })
   return { outcome: 'OK', status: OnlineOrderStatus.READY }
 }
 
-export async function markOnlineOrderDelivered(i: {
-  venueId: string
-  orderId: string
-  staffId: string | null
-  now?: Date
-}): Promise<TransitionResult> {
-  const r = await casTransition({
-    kind: 'DELIVER',
-    venueId: i.venueId,
-    orderId: i.orderId,
-    now: i.now,
-    onlineData: now => ({ completedAt: now }),
-    // El cobro normalmente ya dejó la Order completada con su `completedAt` real: sólo se completa la que siga abierta.
-    orderExtra: now => ({ completedAt: now }),
-  })
+export async function markOnlineOrderDelivered(i: AccionDePersona): Promise<TransitionResult> {
+  const conPin = pinYBitacoraEnTx(i, 'ONLINE_ORDER_COLLECTED')
+  const r = await casTransition(
+    {
+      kind: 'DELIVER',
+      venueId: i.venueId,
+      orderId: i.orderId,
+      now: i.now,
+      onlineData: now => ({ completedAt: now }),
+      // El cobro normalmente ya dejó la Order completada con su `completedAt` real: sólo se completa la que siga abierta.
+      orderExtra: now => ({ completedAt: now }),
+    },
+    async (tx, c) => (c.r === 'OK' ? conPin(tx, c) : undefined),
+  )
   // A12: «entregado» sobre lo que ya se entregó (la bandeja o el job lo cerraron al quedar pagado, o fue un doble toque) es
   // éxito: la caja pidió justo ese estado. Nada se escribe ni se audita otra vez. D661 (Task 4): un cierre que NO fue entrega
   // («No lo recogió», «Devuelto») no es éxito: va como STALE con sus marcas (409 con el estado real).
   if (r.r === 'STALE' && r.status === OnlineOrderStatus.COMPLETED && !r.notPickedUpAt && !r.refundRequestedAt && !r.refundedAt) {
-    return { outcome: 'OK', status: OnlineOrderStatus.COMPLETED, unchanged: true }
+    return siYaLoAplicoEstePin(i, { outcome: 'OK', status: OnlineOrderStatus.COMPLETED, unchanged: true })
   }
-  if (r.r !== 'OK') return settled(r)
+  if (r.r !== 'OK') return siYaLoAplicoEstePin(i, settled(r))
 
   emitOnlineOrderUpdated({
     venueId: i.venueId,
@@ -716,14 +753,15 @@ export async function markOnlineOrderDelivered(i: {
     orderStatus: r.orderStatus,
     now: r.now,
   })
-  void logAction({
-    staffId: i.staffId,
-    venueId: i.venueId,
-    action: 'ONLINE_ORDER_COLLECTED',
-    entity: 'OnlineOrder',
-    entityId: r.onlineOrderId,
-    data: { orderNumber: r.orderNumber },
-  })
+  if (!i.autorizacion?.requerido)
+    void logAction({
+      staffId: i.staffId,
+      venueId: i.venueId,
+      action: 'ONLINE_ORDER_COLLECTED',
+      entity: 'OnlineOrder',
+      entityId: r.onlineOrderId,
+      data: { orderNumber: r.orderNumber },
+    })
   return { outcome: 'OK', status: OnlineOrderStatus.COMPLETED }
 }
 
@@ -787,12 +825,7 @@ const STAFF_CANCELLABLE_WHERE = {
  * Se pasa `reason` vacío a propósito: con motivo, la cancelación existente sobrescribe `specialRequests`, que aquí es la nota
  * del comensal. En 1a la cancelación por personal no lleva motivo (el `ActivityLog` de abajo sólo registra el folio).
  */
-export async function cancelOnlineOrderByStaff(i: {
-  venueId: string
-  orderId: string
-  staffId: string | null
-  now?: Date
-}): Promise<TransitionResult> {
+export async function cancelOnlineOrderByStaff(i: AccionDePersona): Promise<TransitionResult> {
   const row = await prisma.onlineOrder.findFirst({
     where: { orderId: i.orderId, venueId: i.venueId },
     select: { id: true, status: true, requiresAcceptance: true, order: { select: { orderNumber: true } } },
@@ -800,7 +833,7 @@ export async function cancelOnlineOrderByStaff(i: {
   if (!row) return { outcome: 'NOT_FOUND' }
   const cancellable =
     STAFF_CANCELLABLE.includes(row.status) || (row.status === OnlineOrderStatus.PENDING_ACCEPTANCE && row.requiresAcceptance === false)
-  if (!cancellable) return { outcome: 'STALE', status: row.status }
+  if (!cancellable) return siYaLoAplicoEstePin(i, { outcome: 'STALE', status: row.status })
 
   const { cancelOrder } = await import('@/services/mobile/order.mobile.service')
   let cancelledAt = i.now ?? new Date()
@@ -812,11 +845,13 @@ export async function cancelOnlineOrderByStaff(i: {
         data: { status: OnlineOrderStatus.CANCELLED_BY_STAFF, cancelledAt, cancelledBy: i.staffId ?? 'STAFF' },
       })
       if (cas.count !== 1) throw new OnlineOrderChangedDuringCancel()
+      // Después de las guardas de la cancelación (dinero, cobro vivo): un folio que no se puede cancelar nunca gasta el PIN.
+      await pinYBitacoraEnTx(i, 'ONLINE_ORDER_CANCELLED_BY_STAFF')(tx, { onlineOrderId: row.id, orderNumber: row.order.orderNumber })
     })
   } catch (error) {
     if (error instanceof OnlineOrderChangedDuringCancel) {
       const current = await prisma.onlineOrder.findFirst({ where: { id: row.id }, select: { status: true } })
-      return { outcome: 'STALE', status: current?.status ?? null }
+      return siYaLoAplicoEstePin(i, { outcome: 'STALE', status: current?.status ?? null })
     }
     // La guarda existente responde 400 cuando la cuenta ya tiene dinero: el camino es reembolsar y luego cancelar.
     if (error instanceof BadRequestError) return { outcome: 'HAS_PAYMENTS' }
@@ -833,13 +868,14 @@ export async function cancelOnlineOrderByStaff(i: {
     now: cancelledAt,
   })
   void notifyOrderEvent(i.orderId, 'CANCELLED')
-  void logAction({
-    staffId: i.staffId,
-    venueId: i.venueId,
-    action: 'ONLINE_ORDER_CANCELLED_BY_STAFF',
-    entity: 'OnlineOrder',
-    entityId: row.id,
-    data: { orderNumber: row.order.orderNumber },
-  })
+  if (!i.autorizacion?.requerido)
+    void logAction({
+      staffId: i.staffId,
+      venueId: i.venueId,
+      action: 'ONLINE_ORDER_CANCELLED_BY_STAFF',
+      entity: 'OnlineOrder',
+      entityId: row.id,
+      data: { orderNumber: row.order.orderNumber },
+    })
   return { outcome: 'OK', status: OnlineOrderStatus.CANCELLED_BY_STAFF }
 }

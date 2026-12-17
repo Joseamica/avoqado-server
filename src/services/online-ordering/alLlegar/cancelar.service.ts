@@ -13,6 +13,7 @@ import { NotFoundError } from '@/errors/AppError'
 import { ORDER_LOCK_WAIT_BUDGET } from '@/services/shared/paymentShiftClaim'
 import prisma from '@/utils/prismaClient'
 import { withDeadlockRetry } from '@/utils/serializableRetry'
+import { exigirPinDeOperacionEnTx, pinGastadoEnSuLlave, type AutorizacionAtada } from '@/services/mobile/permission-override.mobile.service'
 import { getTrackingByToken, type PublicTracking } from '../order.service'
 import { cancelOnlineOrderByCustomer, type TransitionResult } from '../transitions.service'
 import { renglonesDeGuardados, type RenglonDelGuardado } from './listaDeLaCaja'
@@ -23,6 +24,8 @@ export type PuertaDeCancelar = 'CAJA' | 'PANEL' | 'MCP' | 'CLIENTA'
 
 export interface CancelarGuardadoResultado {
   outcome: 'CANCELADO' | 'CANCELADO_POR_CLIENTA' | 'YA_LLEGO' | 'VENCIDO'
+  /** Permisos 4d-2: el reenvío del MISMO PIN que ya lo canceló (respuesta perdida). */
+  aplicadoAqui?: true
 }
 
 const noEncontrado = () => new NotFoundError('Pedido guardado no encontrado', 'GUARDADO_NOT_FOUND')
@@ -36,6 +39,8 @@ export async function cancelarGuardado(p: {
   now?: Date
   /** MCP: su procedencia (`mcpProvenance`) va al final de los datos de la bitácora; así el MCP no deja otra entrada aparte. */
   procedencia?: Record<string, string>
+  /** Permisos 4d-2 (hz:a3cf9914:D28): el PIN de un gerente desde la TPV; con `requerido`, se gasta en la transacción que cancela. */
+  autorizacion?: AutorizacionAtada
 }): Promise<CancelarGuardadoResultado> {
   const { venueId } = p
   const guardadoId =
@@ -45,16 +50,18 @@ export async function cancelarGuardado(p: {
       : undefined)
   if (!guardadoId) throw noEncontrado()
 
-  return withDeadlockRetry(
+  const { r, escribio } = await withDeadlockRetry(
     async tx => {
       const g = await tomarGuardado(tx, venueId, guardadoId)
       if (!g) throw noEncontrado()
       const ahora = p.now ?? new Date()
-      if (g.status === 'LLEGO') return { outcome: 'YA_LLEGO' as const }
-      if (g.status === 'CANCELADO' || g.status === 'CANCELADO_POR_CLIENTA') return { outcome: g.status }
-      if (!guardadoVivo(g, ahora)) return { outcome: 'VENCIDO' as const }
+      const sin = (outcome: CancelarGuardadoResultado['outcome']) => ({ r: { outcome }, escribio: false })
+      if (g.status === 'LLEGO') return sin('YA_LLEGO')
+      if (g.status === 'CANCELADO' || g.status === 'CANCELADO_POR_CLIENTA') return sin(g.status)
+      if (!guardadoVivo(g, ahora)) return sin('VENCIDO')
 
       const status = p.por === 'CLIENTA' ? ('CANCELADO_POR_CLIENTA' as const) : ('CANCELADO' as const)
+      const pin = p.autorizacion?.requerido ? { autorizadoPor: await exigirPinDeOperacionEnTx(tx, venueId, p.autorizacion) } : {}
       await tx.onlineOrderGuardado.update({ where: { id: g.id }, data: { status, cerradoAt: ahora } })
       await tx.activityLog.create({
         data: {
@@ -64,13 +71,18 @@ export async function cancelarGuardado(p: {
           // La clienta nunca es una persona del negocio, aunque quien llama pase un staffId.
           staffId: p.por === 'CLIENTA' ? null : p.staffId,
           venueId,
-          data: { folio: g.folio, por: p.por, ...p.procedencia },
+          data: { folio: g.folio, por: p.por, ...p.procedencia, ...pin },
         },
       })
-      return { outcome: status }
+      return { r: { outcome: status } as CancelarGuardadoResultado, escribio: true }
     },
     { etiqueta: 'cancelarGuardado', ...ORDER_LOCK_WAIT_BUDGET },
   )
+  // El MISMO PIN ya lo había cancelado: el éxito de la primera vez.
+  if (!escribio && r.outcome === 'CANCELADO' && p.autorizacion && (await pinGastadoEnSuLlave(prisma, venueId, p.autorizacion))) {
+    return { ...r, aplicadoAqui: true }
+  }
+  return r
 }
 
 /** Lo que ve la clienta de su pedido guardado en la página de seguimiento de hoy. */

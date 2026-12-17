@@ -1,4 +1,5 @@
 import { z } from 'zod'
+import { FORMA_DE_LLAVE_DE_PEDIDO } from '@/services/online-ordering/llavesDeAutorizacion'
 import { PIN_REGEX } from '../common/pin.schema'
 import { SIN_REVISION_DE_LA_HUELLA, camposDeLaHuella, revisionConLaPersona } from './switchUser.mobile.schema'
 
@@ -23,14 +24,19 @@ export const createPermissionOverrideSchema = z.object({
       // ("descuento-cliente:<customerId>:<discountId>[:<topeCents>]", cada id con la forma de `.cuid()` de Zod, la misma que acepta la venta)
       // o un descuento de cuenta libre (D6: "descuento-cuenta:<discountId del catálogo | manual>", sin monto; D21: atado al carrito y al
       // valor, "descuento-venta:<discountId | manual>:<carrito>:<p diezmilésimas de % | m centavos>"; 4d: «cupon» es el cupón de «Cobrar»
-      // de la terminal, atado a su venta y a sus centavos).
+      // de la terminal, atado a su venta y a sus centavos; 4d-2: «Listo», «Entregado», «Cancelar» y «Ya llegó» de un pedido en línea,
+      // `llavesDeAutorizacion.ts`).
       // `validateRequest` reemplaza el cuerpo por lo validado: sin este campo la llave se perdía antes de llegar al controlador.
       operationKey: z
         .string()
         .min(1)
         .max(200)
         .regex(
-          /^(pay-out:[^:\s]{1,64}:\d{1,12}|descuento-cliente:c[^\s:-]{8,}:c[^\s:-]{8,}(:\d{1,12})?|descuento-cuenta:(c[^\s:-]{8,}|manual)|descuento-venta:(c[^\s:-]{8,}|manual|cupon):[A-Za-z0-9-]{8,64}:(p\d{1,7}|m\d{1,12}))$/,
+          new RegExp(
+            '^(pay-out:[^:\\s]{1,64}:\\d{1,12}|descuento-cliente:c[^\\s:-]{8,}:c[^\\s:-]{8,}(:\\d{1,12})?|descuento-cuenta:(c[^\\s:-]{8,}|manual)' +
+              '|descuento-venta:(c[^\\s:-]{8,}|manual|cupon):[A-Za-z0-9-]{8,64}:(p\\d{1,7}|m\\d{1,12})' +
+              `|${FORMA_DE_LLAVE_DE_PEDIDO})$`,
+          ),
           {
             message: 'Formato de operación inválido.',
           },
