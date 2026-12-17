@@ -74,6 +74,7 @@ describe('Rappi 2b: cobrar un pedido con repartidor propio en efectivo', () => {
     await prisma.orderItemModifier.deleteMany({ where: { orderItem: { orderId: { in: ids } } } })
     await prisma.kdsOrder.deleteMany({ where: { venueId } })
     await prisma.orderItem.deleteMany({ where: { orderId: { in: ids } } })
+    await prisma.cfdiGlobalOrden.deleteMany({ where: { cfdi: { venueId } } })
     await prisma.cfdi.deleteMany({ where: { venueId } })
     await prisma.fiscalEmisor.deleteMany({ where: { venueId } })
     await prisma.order.deleteMany({ where: { venueId } })
@@ -348,6 +349,8 @@ describe('Rappi 2b: cobrar un pedido con repartidor propio en efectivo', () => {
           subtotalCents: 15086,
           taxCents: 2414,
           totalCents: 17500,
+          serie: 'A',
+          folio: '7',
           ...estado,
         },
       })
@@ -360,10 +363,65 @@ describe('Rappi 2b: cobrar un pedido con repartidor propio en efectivo', () => {
         select: { title: true, message: true },
       })
       expect(recibidos).toHaveLength(avisos)
-      if (avisos) expect(recibidos[0].message).toContain('03 - No se llevó a cabo la operación')
+      if (avisos) {
+        expect(recibidos[0].message).toContain(`Pedido ${folio}, factura A-7.`)
+        expect(recibidos[0].message).toContain('03 - No se llevó a cabo la operación')
+      }
       expect((await prisma.order.findUniqueOrThrow({ where: { id: orderId } })).status).toBe('CANCELLED')
     },
   )
+
+  // Codex r5 #1 y #3: la venta que ya entró a la global tampoco avisaba, y el dueño de la organización (sin puesto en la sucursal) no lo recibía.
+  it('🔴 la app cancela un pedido que ya está en una factura global ⇒ el aviso la nombra y también le llega al dueño de la organización', async () => {
+    const orderId = await pedido()
+    const duena = await prisma.staff.create({ data: { email: `duena-${sufijo}@t.mx`, firstName: 'Dueña', lastName: 'Org' } })
+    await prisma.staffOrganization.create({ data: { staffId: duena.id, organizationId: orgId!, role: 'OWNER' } })
+    const emisor = await prisma.fiscalEmisor.create({
+      data: {
+        venueId: venueId!,
+        rfc: `AAA${String(++n).padStart(6, '0')}AA0`,
+        legalName: 'E',
+        regimenFiscal: '601',
+        lugarExpedicion: '01000',
+      },
+    })
+    await prisma.cfdi.create({
+      data: {
+        venueId: venueId!,
+        isGlobal: true,
+        manifiestoGlobal: { create: { orderId, huella: 'h' } },
+        fiscalEmisorId: emisor.id,
+        flow: 'STAFF_B',
+        protocoloIva: 1,
+        status: 'STAMPED',
+        serie: 'G',
+        folio: '3',
+        receptorRfc: 'XAXX010101000',
+        receptorNombre: 'PÚBLICO EN GENERAL',
+        receptorRegimen: '616',
+        receptorCp: '01000',
+        usoCfdi: 'S01',
+        formaPago: '31',
+        metodoPago: 'PUE',
+        subtotalCents: 15086,
+        taxCents: 2414,
+        totalCents: 17500,
+      },
+    })
+    const folio = (await prisma.order.findUniqueOrThrow({ where: { id: orderId } })).externalId!.split(':')[1]
+    await cancelDeliveryOrder(folio, DeliveryProvider.RAPPI, 'qa')
+    await new Promise(r => setTimeout(r, 300))
+    const recibidos = await prisma.notification.findMany({
+      where: { venueId: venueId!, entityId: orderId },
+      select: { recipientId: true, message: true },
+    })
+    expect(recibidos.map(r => r.recipientId).sort()).toEqual([staffId, duena.id].sort())
+    expect(recibidos[0].message).toContain(`Pedido ${folio}, factura G-3.`)
+    expect(recibidos[0].message).toContain('global')
+    await prisma.staffOrganization.deleteMany({ where: { staffId: duena.id } })
+    await prisma.notification.deleteMany({ where: { recipientId: duena.id } })
+    await prisma.staff.delete({ where: { id: duena.id } })
+  })
 
   it('código r2: dos avisos A LA VEZ del mismo pedido y motivo dejan UNA sola notificación por persona', async () => {
     const orderId = await pedido()

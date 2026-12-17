@@ -2243,6 +2243,13 @@ export const TEXTOS_NO_FACTURABLE = {
     'Esta venta se pagó, toda o en parte, con el anticipo de una reservación en línea («Pagado en línea»), y todavía no se puede facturar desde Avoqado.',
 } satisfies Record<CodigoNoFacturable, (nombre: string | null) => string>
 
+/** hz:e1c9f36f:D4: de los cobros a los que les falta su clave del SAT, el tipo que suma más: ponérsela a otro no destraba la factura. */
+const tipoQueMasSuma = (cobros: ReadonlyArray<{ amount: unknown; tenderType?: { name: string } | null }>): string | null => {
+  const suma = new Map<string, number>()
+  for (const { tenderType, amount } of cobros) if (tenderType) suma.set(tenderType.name, (suma.get(tenderType.name) ?? 0) + Number(amount))
+  return [...suma].sort((a, b) => b[1] - a[1])[0]?.[0] ?? null
+}
+
 /** El nombre que el dueño ve del comercio de un cobro (el mismo que la tabla de Configuración). */
 async function nombreDelComercio(
   db: Prisma.TransactionClient | typeof prisma,
@@ -2440,8 +2447,8 @@ export async function loadOrderForCfdiFromDb(
     // inequívoco: con UN solo RFC. Con dos o más no se adivina (queda como antes).
     // hz:e1c9f36f:D4: basta con que cada cobro tenga forma de pago del SAT. La de un tipo de pago propio (vales, otra terminal) la elige
     // el dueño en «Formas de pago»; sin ella no se adivina, y el motivo dice cuál falta y dónde se pone. Al abono chico de un tipo propio no
-    // se le pide: la factura lleva la forma de mayor importe, como la global. El motivo nombra al tipo que suma más: ponerle clave a otro no
-    // la destraba. El crédito de un Cambio pasa siempre (ya tiene el emisor de su dinero raíz).
+    // se le pide: la factura lleva la forma de mayor importe, como la global. El crédito de un Cambio pasa siempre (ya tiene el emisor de
+    // su dinero raíz).
     const faltaLaMayor = formaGanadoraDeCobros(pays).forma === '99'
     const sinForma = pays.filter(
       pp =>
@@ -2450,11 +2457,7 @@ export async function loadOrderForCfdiFromDb(
         (faltaLaMayor || !pp.tenderType),
     )
     if (sinForma.some(pp => !pp.tenderType)) return sin('PAGO_SIN_RFC')
-    if (sinForma.length > 0) {
-      const suma = new Map<string, number>()
-      for (const pp of sinForma) suma.set(pp.tenderType!.name, (suma.get(pp.tenderType!.name) ?? 0) + Number(pp.amount))
-      return sin('FORMA_DE_PAGO_SIN_SAT', [...suma].sort((a, b) => b[1] - a[1])[0][0])
-    }
+    if (sinForma.length > 0) return sin('FORMA_DE_PAGO_SIN_SAT', tipoQueMasSuma(sinForma))
     const emisores = await db.fiscalEmisor.findMany({
       where: { venueId: order.venueId },
       select: {
@@ -2690,10 +2693,11 @@ export async function loadOrderForCfdiFromDb(
       isExchangeCreditTenderKind(pp.tenderType?.systemKind) ||
       (pp.method === 'OTHER' && !!pp.tenderType),
   )
-  const porForma = ganaLaMayor ? (formaGanadoraDeCobros(pays).pagos[0] ?? pay) : pay
+  const ganadores = ganaLaMayor ? formaGanadoraDeCobros(pays).pagos : []
+  const porForma = ganadores[0] ?? pay
   // La mayor parte se cobró con un tipo de pago al que le falta su forma: no se adivina con la de la terminal (la global tampoco lo hace).
   if (porForma !== pay && porForma.tenderType && isFormaPagoAmbiguous(porForma.method, porForma.tenderSatFormaPago))
-    return sin('FORMA_DE_PAGO_SIN_SAT', porForma.tenderType.name)
+    return sin('FORMA_DE_PAGO_SIN_SAT', tipoQueMasSuma(ganadores))
   return {
     venueId: order.venueId,
     venueSlug: order.venue.slug,

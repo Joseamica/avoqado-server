@@ -253,7 +253,10 @@ describe('loadOrderForCfdiFromDb · por qué no se factura (D11)', () => {
     })
 
     // Codex r4 #5: el aviso nombraba el cobro más reciente; configurarlo no destrababa la factura.
-    it('🔴 con dos tipos sin clave, el aviso nombra al que suma más, no al último que se cobró', async () => {
+    it.each([
+      ['sin terminal', transferencia],
+      ['con una parte en la terminal (Codex r5 #4)', tarjeta],
+    ])('🔴 con dos tipos sin clave, el aviso nombra al que suma más, no al último que se cobró: %s', async (_n, otro) => {
       const propio = (name: string, importe: number) => ({
         ...transferencia,
         method: 'OTHER',
@@ -263,9 +266,10 @@ describe('loadOrderForCfdiFromDb · por qué no se factura (D11)', () => {
       })
       // Del más reciente al más viejo, como los entrega la consulta. «Uber» suma 60 en dos cobros.
       orderMock.mockResolvedValue(
-        anOrder({ payments: [propio('Vale', 31), { ...transferencia, amount: D(25) }, propio('Uber', 30), propio('Uber', 30)] }),
+        anOrder({ payments: [propio('Vale', 31), { ...otro, amount: D(25) }, propio('Uber', 30), propio('Uber', 30)] }),
       )
       emisorMock.mockResolvedValue([unEmisor()])
+      cfgMock.mockResolvedValue({ facturacionEnabled: true, autofacturaEnabled: true, fiscalEmisor: EMISOR })
       expect((await cargar()).motivo?.texto).toContain('«Uber»')
     })
 

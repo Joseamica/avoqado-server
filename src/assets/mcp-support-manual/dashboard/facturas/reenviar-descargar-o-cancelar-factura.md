@@ -40,4 +40,4 @@ Bajar una factura sólo pide ver facturas; reenviarla, permiso para facturar; ca
 - Después de «Cancelación solicitada.» la factura puede seguir vigente mientras el SAT responde; en el menú sale *Consultar estado*, que sólo pregunta.
 - Si sale «No quedó cancelada», la factura sigue vigente; debajo sale la razón del SAT, si la dio.
 - Si el importe de una factura de venta está mal, el menú trae *Corregir importe (sustituir)*: su ventana explica lo que va a pasar antes de confirmar.
-- Si llega el aviso «La plataforma canceló un pedido ya facturado», la factura de ese pedido de Rappi, Uber Eats o DiDi sigue vigente: Avoqado no la cancela sola. Si la venta no se hizo, cancélala con el motivo *03 - No se llevó a cabo la operación*.
+- Si llega el aviso «La plataforma canceló un pedido ya facturado», la factura de ese pedido de Rappi, Uber Eats o DiDi sigue vigente: Avoqado no la cancela sola. El aviso dice cuál pedido y cuál factura. Si la venta no se hizo, cancélala con el motivo *03 - No se llevó a cabo la operación*; si el aviso dice que está dentro de la factura global, no canceles la global: pide al contador que lo revise.

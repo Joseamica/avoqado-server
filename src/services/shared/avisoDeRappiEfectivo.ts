@@ -13,11 +13,15 @@ import socketManager from '../../communication/sockets'
  *  · `RAPPI_CASH_ORDER_OTHER_MEDIUM`: se cobró por otro medio (tarjeta, transferencia): la tarifa de Rappi no está en el cajón.
  *  · `DELIVERY_CANCELLED_AFTER_CASH`: la plataforma canceló un pedido que la caja ya había cobrado (la bitácora la escribe la
  *    cancelación dentro de su candado; aquí sólo se notifica).
- *  · `DELIVERY_CANCELLED_AFTER_INVOICE`: la plataforma canceló un pedido que ya tiene factura (hz:e1c9f36f:D4). Nadie la cancela sola ante el
- *    SAT: lo decide quien administra.
+ *  · `DELIVERY_CANCELLED_AFTER_INVOICE` / `…_AFTER_GLOBAL`: la plataforma canceló un pedido que ya tiene factura, suya o global
+ *    (hz:e1c9f36f:D4). Nadie la cancela sola ante el SAT: lo decide quien administra.
  */
 export type AvisoDeRappiEfectivo = 'RAPPI_CASH_ON_CANCELLED_ORDER' | 'RAPPI_CASH_ORDER_OTHER_MEDIUM'
-type MotivoDeAviso = AvisoDeRappiEfectivo | 'DELIVERY_CANCELLED_AFTER_CASH' | 'DELIVERY_CANCELLED_AFTER_INVOICE'
+type MotivoDeAviso =
+  | AvisoDeRappiEfectivo
+  | 'DELIVERY_CANCELLED_AFTER_CASH'
+  | 'DELIVERY_CANCELLED_AFTER_INVOICE'
+  | 'DELIVERY_CANCELLED_AFTER_GLOBAL'
 
 const MENSAJE: Record<MotivoDeAviso, { titulo: string; texto: string }> = {
   RAPPI_CASH_ON_CANCELLED_ORDER: {
@@ -37,10 +41,11 @@ const MENSAJE: Record<MotivoDeAviso, { titulo: string; texto: string }> = {
     texto:
       'La factura sigue vigente. Si la venta no se hizo, cancélala en Facturación con el motivo «03 - No se llevó a cabo la operación».',
   },
+  DELIVERY_CANCELLED_AFTER_GLOBAL: {
+    titulo: 'La plataforma canceló un pedido ya facturado',
+    texto: 'La venta ya está dentro de esa factura global. Si no se hizo, pídele a tu contador que revise cómo quitarla.',
+  },
 }
-
-/** Roles que administran el dinero del negocio: a ellos les llega el aviso. */
-const ROLES_QUE_CONCILIAN = ['OWNER', 'ADMIN', 'MANAGER'] as const
 
 /**
  * La notificación a quienes concilian, con el tipo EXISTENTE `PAYMENT_RECEIVED` (las apps publicadas tiran el buzón entero ante un
@@ -52,19 +57,19 @@ export async function notificarConciliacionDeReparto(a: {
   venueId: string
   orderId: string
   paymentId?: string | null
+  /** De cuál se habla («Pedido 123, factura A-7.»): va antes del texto. */
+  detalle?: string
 }): Promise<void> {
   try {
     const { titulo, texto } = MENSAJE[a.motivo]
     const clave = `${a.motivo}:${a.orderId}`
     // Codex código r2: «¿ya existe? → crear» bajo un candado de la base por motivo y pedido (sin Redis: `pg_advisory_xact_lock`).
     // Dos registros simultáneos del mismo pedido (dos aparatos sincronizando a la vez) dejan UNA notificación por persona.
+    // `import()` para no cerrar un ciclo con el circuito de cobro (igual que `devolucionDelDeposito`).
+    const { duenosYGerentes } = await import('@/services/tpv/avisoDeCobroTardio')
+    const personas = await duenosYGerentes(a.venueId)
     const creadas = await prisma.$transaction(async tx => {
       await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${'aviso-reparto:' + a.venueId + ':' + clave}))`
-      const personas = await tx.staffVenue.findMany({
-        where: { venueId: a.venueId, active: true, role: { in: [...ROLES_QUE_CONCILIAN] } },
-        select: { staffId: true },
-        take: 20,
-      })
       const nuevas = []
       for (const { staffId } of personas) {
         const ya = await tx.notification.count({
@@ -79,7 +84,7 @@ export async function notificarConciliacionDeReparto(a: {
               type: NotificationType.PAYMENT_RECEIVED,
               priority: NotificationPriority.HIGH,
               title: titulo,
-              message: texto,
+              message: a.detalle ? `${a.detalle} ${texto}` : texto,
               entityType: 'Order',
               entityId: a.orderId,
               metadata: { avisoDeReparto: clave, orderId: a.orderId, paymentId: a.paymentId ?? null, motivo: a.motivo },
