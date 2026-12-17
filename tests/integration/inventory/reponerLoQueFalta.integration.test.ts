@@ -3,6 +3,7 @@ import prisma from '@/utils/prismaClient'
 import { createExchange } from '@/services/exchanges/exchange.service'
 import { recordRefund } from '@/services/tpv/refund.tpv.service'
 import { issueRefund } from '@/services/dashboard/refund.dashboard.service'
+import { applySalePosting, createSalePostingInTx } from '@/services/inventory/inventoryPosting.service'
 import { seedClothingSale } from '../exchanges/seedExchange'
 
 jest.mock('@/communication/sockets', () => ({
@@ -155,7 +156,15 @@ describe('reponer lo que falta — los 6 casos de rM4', () => {
     const s = await seed({ card: true })
     await prisma.product.update({ where: { id: s.products[3].id }, data: { price: new Prisma.Decimal(0) } })
     const gratis = await prisma.orderItem.create({
-      data: { orderId: s.order.id, productId: s.products[2].id, productName: 'Falda XL', quantity: 1, unitPrice: 0, taxAmount: 0, total: 0 },
+      data: {
+        orderId: s.order.id,
+        productId: s.products[2].id,
+        productName: 'Falda XL',
+        quantity: 1,
+        unitPrice: 0,
+        taxAmount: 0,
+        total: 0,
+      },
     })
     const antes = await stock(s.products[2].id)
     await terminal(s, 50000)
@@ -300,5 +309,138 @@ describe('reponer lo que falta — igual que hoy', () => {
     await terminal(s, 50000)
     await asentado(s.order.id)
     expect(await stock(s.products[0].id)).toBe(antes + 3)
+  })
+})
+
+// hz:7bbc2870:D2: una pesada es UN renglón con cantidad 1 y sus kilos en `weightQuantity`. La venta descuenta los kilos; el regreso
+// leía la cantidad y metía «1 kg» siempre (0.4 vendidos → 0.6 de más; 2.5 vendidos → 1.5 de menos).
+describe('reponer lo que falta — producto vendido por peso', () => {
+  const kg = (v: number) => new Prisma.Decimal(v)
+  /** La venta sembrada pasa a ser una pesada de `kilos` y se descuenta con el vale real (10 − kilos). */
+  async function pesada(kilos: number, opts: Parameters<typeof seedClothingSale>[0] = {}) {
+    const s = await seed(opts)
+    await prisma.product.update({ where: { id: s.products[0].id }, data: { soldByWeight: true, unit: 'KILOGRAM' } })
+    await prisma.orderItem.update({
+      where: { id: s.order.items[0].id },
+      data: { weightQuantity: kg(kilos), weightUnit: 'KILOGRAM' },
+    })
+    return s
+  }
+  async function vender(s: Seed) {
+    const items = await prisma.orderItem.findMany({
+      where: { orderId: s.order.id },
+      include: { modifiers: { include: { modifier: true } } },
+    })
+    const vale = await prisma.$transaction(tx =>
+      createSalePostingInTx(tx, { venueId: s.venueId, orderId: s.order.id, items: items as never, staffId: s.staffId }),
+    )
+    await applySalePosting(vale.id, s.staffId)
+  }
+  const panel = (s: Seed, reponer: boolean) =>
+    issueRefund({
+      venueId: s.venueId,
+      staffId: s.staffId,
+      paymentId: s.payments[0].id,
+      reason: 'RETURNED_GOODS',
+      items: [{ orderItemId: s.order.items[0].id, quantity: 1 }],
+      ...(reponer ? { restockItemIds: [s.order.items[0].id] } : {}),
+    })
+
+  it.each([0.4, 2.5])('🔴 panel y POS: salen %s kg, se reembolsa con «Reabastecer» y entran esos kilos', async kilos => {
+    const s = await pesada(kilos)
+    await vender(s)
+    expect(await stock(s.products[0].id)).toBe(10 - kilos)
+    await panel(s, true)
+    await asentado(s.order.id)
+    expect(await stock(s.products[0].id)).toBe(10)
+  })
+
+  it.each([0.4, 2.5])('🔴 TPV: la terminal devuelve toda la venta de %s kg y entran esos kilos', async kilos => {
+    const s = await pesada(kilos, { card: true })
+    await vender(s)
+    await terminal(s, 50000)
+    await asentado(s.order.id)
+    expect(await stock(s.products[0].id)).toBe(10)
+  })
+
+  it('sin «Reabastecer» no entra nada y queda resuelta completa, en kilos', async () => {
+    const s = await pesada(2.5)
+    await vender(s)
+    await panel(s, false)
+    await asentado(s.order.id)
+    expect(await stock(s.products[0].id)).toBe(7.5)
+    const lineas = await prisma.inventoryPostingLine.findMany({
+      where: { posting: { orderId: s.order.id, effectKind: 'CUSTOMER_RETURN' } },
+    })
+    expect(lineas.map(l => [l.status, Number(l.expectedQuantityBase)])).toEqual([['SKIPPED', 2.5]])
+  })
+
+  it('🔴 Cambio: si con él la venta queda toda devuelta, la pesada que faltaba regresa en kilos', async () => {
+    const s = await seed({ card: true })
+    await prisma.orderItem.create({
+      data: {
+        orderId: s.order.id,
+        productId: s.products[2].id,
+        productName: 'Queso',
+        quantity: 1,
+        weightQuantity: kg(2.5),
+        weightUnit: 'KILOGRAM',
+        unitPrice: 0,
+        taxAmount: 0,
+        total: 0,
+      },
+    })
+    await vender(s)
+    expect(await stock(s.products[2].id)).toBe(7.5)
+    const { exchange } = await createExchange(s.input())
+    expect(exchange.status).toBe('COMPLETED')
+    await asentado(s.order.id)
+    expect(await stock(s.products[2].id)).toBe(10)
+  })
+
+  it('🔴 platillo con receta vendido por peso: regresan los insumos de los kilos vendidos', async () => {
+    const s = await pesada(0.4)
+    const insumo = await prisma.rawMaterial.create({
+      data: {
+        venueId: s.venueId,
+        name: 'Carne',
+        sku: `${s.venueId}-carne`,
+        category: 'MEAT',
+        unit: 'KILOGRAM',
+        unitType: 'WEIGHT',
+        currentStock: kg(10),
+        minimumStock: kg(0),
+        reorderPoint: kg(0),
+        costPerUnit: kg(100),
+        avgCostPerUnit: kg(100),
+      },
+    })
+    await prisma.stockBatch.create({
+      data: {
+        venueId: s.venueId,
+        rawMaterialId: insumo.id,
+        batchNumber: 'L-1',
+        initialQuantity: kg(10),
+        remainingQuantity: kg(10),
+        unit: 'KILOGRAM',
+        costPerUnit: kg(100),
+        receivedDate: new Date(),
+      },
+    })
+    await prisma.product.update({ where: { id: s.products[0].id }, data: { inventoryMethod: 'RECIPE' } })
+    await prisma.recipe.create({
+      data: {
+        productId: s.products[0].id,
+        portionYield: 1,
+        totalCost: kg(200),
+        lines: { create: { rawMaterialId: insumo.id, quantity: kg(2), unit: 'KILOGRAM' } },
+      },
+    })
+    const queda = async () => Number((await prisma.rawMaterial.findUniqueOrThrow({ where: { id: insumo.id } })).currentStock)
+    await vender(s)
+    expect(await queda()).toBe(9.2)
+    await panel(s, true)
+    await asentado(s.order.id)
+    expect(await queda()).toBe(10)
   })
 })
