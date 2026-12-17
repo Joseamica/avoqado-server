@@ -27,20 +27,26 @@ const venueId = `cero-${randomUUID()}`
 let staffId: string
 let pieza: string, bebida: string, sinInventario: string, polvo: string, crema: string, conCrema: string, conPieza: string
 
-/** Una venta de «Cobrar» como la manda la terminal; `gratis` = todos sus renglones en cortesía. */
-const vender = (renglones: Array<{ productId: string; modifierIds?: string[] }>, extra: { gratis: boolean; externalId?: string }) =>
-  createOrderWithItems(venueId, {
-    items: renglones.map(r => ({ ...r, quantity: 1, ...(extra.gratis ? { isCortesia: true, cortesiaReason: 'Invitación' } : {}) })),
+/** Una venta de «Cobrar» como la manda la terminal: con precio, con todo en cortesía o con un descuento por el total. */
+const vender = (
+  renglones: Array<{ productId: string; modifierIds?: string[]; quantity?: number }>,
+  modo: 'con precio' | 'cortesía' | 'descuento total',
+  externalId?: string,
+) => {
+  const subtotal = renglones.reduce((suma, r) => suma + 100 * (r.quantity ?? 1), 0)
+  return createOrderWithItems(venueId, {
+    items: renglones.map(r => ({ quantity: 1, ...r, ...(modo === 'cortesía' ? { isCortesia: true, cortesiaReason: 'Invitación' } : {}) })),
     staffId,
     performedBy: staffId,
     canCompItems: true,
     taxAmount: 0,
-    subtotal: 100 * renglones.length,
-    discount: 0,
-    total: extra.gratis ? 0 : 100 * renglones.length,
+    subtotal,
+    discount: modo === 'descuento total' ? subtotal : 0,
+    total: modo === 'con precio' ? subtotal : 0,
     tip: 0,
-    ...(extra.externalId ? { externalId: extra.externalId } : {}),
+    ...(externalId ? { externalId } : {}),
   } as any)
+}
 
 const valesDe = (orderId: string) => prisma.inventoryPosting.findMany({ where: { orderId, effectKind: 'SALE' }, include: { lines: true } })
 const existencias = async () => ({
@@ -158,7 +164,13 @@ afterAll(async () => {
 describe('venta de $0 de la terminal: su vale de inventario', () => {
   it('receta con extra y pieza: un vale APPLIED, cada cosa descontada una vez y sus movimientos ligados al vale', async () => {
     const antes = await existencias()
-    const orden = await vender([{ productId: bebida, modifierIds: [conCrema] }, { productId: pieza }], { gratis: true })
+    const orden = await vender(
+      [
+        { productId: bebida, modifierIds: [conCrema] },
+        { productId: pieza, quantity: 3 },
+      ],
+      'cortesía',
+    )
     expect(orden).toMatchObject({ status: 'COMPLETED', paymentStatus: 'PAID' })
 
     const [vale, ...otros] = await valesDe(orden.id)
@@ -167,7 +179,7 @@ describe('venta de $0 de la terminal: su vale de inventario', () => {
     expect(vale.lines.map(l => l.status)).toEqual(['APPLIED', 'APPLIED'])
 
     const despues = await existencias()
-    expect(despues.pieza).toBeCloseTo(antes.pieza - 1, 3)
+    expect(despues.pieza).toBeCloseTo(antes.pieza - 3, 3)
     expect(despues.polvo).toBeCloseTo(antes.polvo - 0.2, 3)
     expect(despues.crema).toBeCloseTo(antes.crema - 0.1, 3)
     const lineas = vale.lines.map(l => l.id)
@@ -176,11 +188,19 @@ describe('venta de $0 de la terminal: su vale de inventario', () => {
     expect(await prisma.inventoryMovement.count({ where: { postingLineId: { in: lineas } } })).toBe(1)
   })
 
+  it('en $0 por un descuento total, no por cortesía: el mismo vale y el mismo descuento', async () => {
+    const antes = await existencias()
+    const orden = await vender([{ productId: bebida, quantity: 2 }], 'descuento total')
+    expect(orden).toMatchObject({ status: 'COMPLETED', paymentStatus: 'PAID' })
+    expect(await valesDe(orden.id)).toMatchObject([{ status: 'APPLIED', lines: [{ status: 'APPLIED' }] }])
+    expect((await existencias()).polvo).toBeCloseTo(antes.polvo - 0.4, 3)
+  })
+
   it('la misma llave otra vez: la misma venta, un solo vale y ni un descuento más', async () => {
     const externalId = `llave-${randomUUID()}`
-    const a = await vender([{ productId: bebida }], { gratis: true, externalId })
+    const a = await vender([{ productId: bebida }], 'cortesía', externalId)
     const antes = await existencias()
-    const b = await vender([{ productId: bebida }], { gratis: true, externalId })
+    const b = await vender([{ productId: bebida }], 'cortesía', externalId)
     expect(b.id).toBe(a.id)
     expect(await valesDe(a.id)).toHaveLength(1)
     expect(await existencias()).toEqual(antes)
@@ -189,7 +209,7 @@ describe('venta de $0 de la terminal: su vale de inventario', () => {
   it('el descuento truena después de guardar: la venta sale bien, el vale queda PENDING y el barredor lo termina una sola vez', async () => {
     const antes = await existencias()
     const aplicar = jest.spyOn(vales, 'applySalePosting').mockRejectedValueOnce(new Error('se cayó el proceso'))
-    const orden = await vender([{ productId: bebida }], { gratis: true })
+    const orden = await vender([{ productId: bebida }], 'cortesía')
     expect(orden).toMatchObject({ status: 'COMPLETED', paymentStatus: 'PAID' })
     const [vale] = await valesDe(orden.id)
     expect(vale.status).toBe('PENDING')
@@ -212,12 +232,12 @@ describe('venta de $0 de la terminal: su vale de inventario', () => {
     const externalId = `sin-vale-${randomUUID()}`
     const antes = await existencias()
     jest.spyOn(vales, 'createSalePostingInTx').mockRejectedValueOnce(new Error('no se pudo guardar el vale'))
-    await expect(vender([{ productId: bebida }], { gratis: true, externalId })).rejects.toThrow('no se pudo guardar el vale')
+    await expect(vender([{ productId: bebida }], 'cortesía', externalId)).rejects.toThrow('no se pudo guardar el vale')
     expect(await prisma.order.count({ where: { venueId, externalId } })).toBe(0)
     expect(await existencias()).toEqual(antes)
 
     // El reintento de la terminal, con la misma llave, sí entra y descuenta una vez.
-    const orden = await vender([{ productId: bebida }], { gratis: true, externalId })
+    const orden = await vender([{ productId: bebida }], 'cortesía', externalId)
     expect(await valesDe(orden.id)).toMatchObject([{ status: 'APPLIED' }])
     expect((await existencias()).polvo).toBeCloseTo(antes.polvo - 0.2, 3)
   })
@@ -226,14 +246,14 @@ describe('venta de $0 de la terminal: su vale de inventario', () => {
     const externalId = `deshecha-${randomUUID()}`
     const antes = await prisma.inventoryPosting.count({ where: { venueId } })
     jest.spyOn(entrega, 'alQuedarPagadaEnTx').mockRejectedValueOnce(new Error('falló después del vale'))
-    await expect(vender([{ productId: bebida }], { gratis: true, externalId })).rejects.toThrow('falló después del vale')
+    await expect(vender([{ productId: bebida }], 'cortesía', externalId)).rejects.toThrow('falló después del vale')
     expect(await prisma.order.count({ where: { venueId, externalId } })).toBe(0)
     expect(await prisma.inventoryPosting.count({ where: { venueId } })).toBe(antes)
   })
 
   it('un platillo sin inventario con extras (un insumo y otro platillo): descuenta los dos extras', async () => {
     const antes = await existencias()
-    const orden = await vender([{ productId: sinInventario, modifierIds: [conCrema, conPieza] }], { gratis: true })
+    const orden = await vender([{ productId: sinInventario, modifierIds: [conCrema, conPieza] }], 'cortesía')
     expect(await valesDe(orden.id)).toMatchObject([{ status: 'APPLIED', lines: [{ status: 'APPLIED' }] }])
     const despues = await existencias()
     expect(despues.crema).toBeCloseTo(antes.crema - 0.1, 3)
@@ -241,13 +261,13 @@ describe('venta de $0 de la terminal: su vale de inventario', () => {
   })
 
   it('sin nada que descontar: el vale nace SKIPPED con su motivo', async () => {
-    const orden = await vender([{ productId: sinInventario }], { gratis: true })
+    const orden = await vender([{ productId: sinInventario }], 'cortesía')
     expect(await valesDe(orden.id)).toMatchObject([{ status: 'SKIPPED', skipReason: 'NO_TRACKED_ITEMS' }])
   })
 
   it('con precio: al crearla no hay vale ni descuento, los pone su cobro', async () => {
     const antes = await existencias()
-    const orden = await vender([{ productId: bebida }], { gratis: false })
+    const orden = await vender([{ productId: bebida }], 'con precio')
     expect(orden.paymentStatus).toBe('PENDING')
     expect(await valesDe(orden.id)).toHaveLength(0)
     expect(await existencias()).toEqual(antes)
