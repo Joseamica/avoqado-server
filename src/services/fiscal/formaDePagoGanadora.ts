@@ -38,7 +38,15 @@ export interface CobroConForma {
   amount?: unknown
   /** El tipo de pago propio del cobro, como está HOY (ver `formaDeclarada`). */
   tenderType?: TipoConClave | null
+  /** hz:9509ef76:D2: la forma que el dueño comprobó con el comprobante del cliente (04/28). Sólo cuenta en lo que cobró una app. */
+  formaPagoComprobada?: string | null
 }
+
+/** Para los cargadores que alimentan `formaDeclarada`: cada cobro trae también su forma comprobada. */
+export const SELECT_FORMA_COMPROBADA = { processor: true, formaPagoComprobada: true } as const
+
+/** Lo que cobró Rappi, Uber Eats o DiDi Food (el `processor` que la ingesta le pone a su cobro). */
+export const esCobroDeApp = (processor: string | null | undefined): boolean => APPS_QUE_COBRAN.has((processor ?? '').replace('_', ' '))
 
 /**
  * hz:e1c9f36f:D4: la forma del SAT que el negocio declaró para un cobro. Manda la congelada en el cobro; sólo si nació sin ninguna («por
@@ -48,8 +56,11 @@ export interface CobroConForma {
  * eligió el dueño, menos la de efectivo, o 31.
  */
 export const formaDeclarada = (p: CobroConForma): string | null => {
+  // hz:9509ef76:D2: la app no dice si fue crédito o débito; si el dueño lo comprobó con el comprobante del cliente, manda esa (sólo aquí:
+  // reembolsos, corte y «Formas de pago» siguen leyendo `tenderSatFormaPago`, que no se toca).
+  if (p.formaPagoComprobada && esCobroDeApp(p.processor)) return p.formaPagoComprobada
   if (!isFormaPagoAmbiguous(p.method, p.tenderSatFormaPago)) return p.tenderSatFormaPago ?? null
-  if (APPS_QUE_COBRAN.has((p.processor ?? '').replace('_', ' '))) {
+  if (esCobroDeApp(p.processor)) {
     const delDueno = p.tenderType?.satFormaPago
     return delDueno && delDueno !== '01' ? delDueno : '31'
   }

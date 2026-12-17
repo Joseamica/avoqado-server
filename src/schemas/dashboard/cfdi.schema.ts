@@ -63,6 +63,27 @@ export const confirmPriceContractSchema = z.object({
   }),
 })
 
+const CLAVE_COMPROBABLE = z.enum(['04', '28', '31'], {
+  errorMap: () => ({ message: 'La forma de pago debe ser 04 (crédito), 28 (débito) o 31 (intermediario de pagos)' }),
+})
+
+/** hz:9509ef76:D2: POST /venues/:venueId/orders/:orderId/forma-de-pago-comprobada */
+export const formaDePagoComprobadaSchema = z.object({
+  params: z.object({
+    venueId: z.string().min(1, 'El negocio es requerido'),
+    orderId: z.string().min(1, 'La venta es requerida'),
+  }),
+  body: z.object({
+    clave: CLAVE_COMPROBABLE,
+    anterior: CLAVE_COMPROBABLE,
+    nota: z
+      .string({ required_error: 'Escribe cómo lo comprobaste' })
+      .trim()
+      .min(5, 'Escribe cómo lo comprobaste (por ejemplo: «recibo de Rappi del cliente, tarjeta de débito»)')
+      .max(300, 'La nota no puede pasar de 300 caracteres'),
+  }),
+})
+
 // ==========================================
 // CANCEL CFDI SCHEMA
 // ==========================================

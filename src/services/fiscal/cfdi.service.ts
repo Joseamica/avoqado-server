@@ -2329,6 +2329,7 @@ export async function loadOrderForCfdiFromDb(
           // (`formaDeclarada`) y su nombre, para decirle al dueño cuál le falta.
           tenderCountsAsCash: true,
           tenderType: { select: { systemKind: true, name: true, ...SELECT_CLAVE_SAT } },
+          formaPagoComprobada: true, // hz:9509ef76:D2: la forma que el dueño comprobó (`formaDeclarada`)
         },
       },
       items: {

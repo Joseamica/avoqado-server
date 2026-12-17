@@ -1948,3 +1948,31 @@ describe('C1 · `origen` de cada concepto', () => {
     expect(JSON.stringify(r.payload)).not.toMatch(/origen|oi-cap/)
   })
 })
+
+/** hz:9509ef76:D2 · la forma que el dueño comprobó con el comprobante del cliente llega al PAC (motor completo, por el cargador). */
+describe('pedido pagado en una app: forma de pago comprobada (hz:9509ef76:D2)', () => {
+  const pagoDeRappi = (extra: Record<string, any> = {}) => ({
+    method: 'OTHER',
+    processor: 'rappi',
+    merchantAccountId: 'm1',
+    ecommerceMerchantId: null,
+    tenderSatFormaPago: null,
+    tenderType: { systemKind: null, name: 'Rappi', satFormaPago: null, normalizedName: 'rappi', countsAsPhysicalCash: false },
+    amount: D(116),
+    type: 'REGULAR',
+    ...extra,
+  })
+  const pedido = (pago: any) => orden(116, { originSystem: 'DELIVERY_PLATFORM', payments: [pago] })
+
+  it('sin comprobar: 31 «Intermediario pagos», como hoy', async () => {
+    const r = await resultadoDe(pedido(pagoDeRappi()))
+    expect(r.status).toBe('STAMPED')
+    expect(r.payload.formaPago).toBe('31')
+  })
+  it('🔴 comprobada con débito: la factura sale 28 y el total no cambia', async () => {
+    const r = await resultadoDe(pedido(pagoDeRappi({ formaPagoComprobada: '28' })))
+    expect(r.status).toBe('STAMPED')
+    expect(r.payload.formaPago).toBe('28')
+    expect(r.guardado.totalCents).toBe(11600)
+  })
+})

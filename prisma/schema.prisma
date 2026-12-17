@@ -5603,6 +5603,9 @@ model Payment {
   tenderCountsAsCash      Boolean?
   tenderCaptureTip        Boolean?
   tenderSatFormaPago      String?           @db.VarChar(2)
+  /// hz:9509ef76:D2: la forma del SAT que el dueño eligió con el comprobante del cliente (04 crédito, 28 débito, 31 intermediario) en
+  /// un cobro que hizo Rappi, Uber Eats o DiDi Food. Sólo la lee la factura (`formaDeclarada`); null = nadie la eligió.
+  formaPagoComprobada     String?           @db.VarChar(2)
   tenderCommissionPercent Decimal?          @db.Decimal(5, 2)
   tenderCommissionAmount  Decimal?          @db.Decimal(10, 2)
 
