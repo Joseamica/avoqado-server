@@ -797,6 +797,8 @@ export interface OrderDetailResponse {
   /** Optimistic concurrency del add-round: el POS refresca su sesión con esto. */
   version: number
   createdAt: Date
+  /** hz:b7db38c8:D2: ids de las cuentas que se juntaron en ésta («Fusionar cuentas»), también en cadena. */
+  cuentasUnidas: string[]
   items: Array<{
     id: string
     productId: string | null
@@ -3997,6 +3999,10 @@ export async function getOrder(venueId: string, orderId: string): Promise<OrderD
     throw new NotFoundError('Order not found')
   }
 
+  // hz:b7db38c8:D2 (aditivo): las cuentas que se juntaron en ésta; el POS frena «Pagar» por lo que le rechazaron de ellas.
+  const { cuentasUnidasEn } = await import('./unirCuentas.mobile.service')
+  const cuentasUnidas = await cuentasUnidasEn(prisma, venueId, orderId)
+
   // Flatten modifiers for mobile response
   const flattenedOrder = flattenOrderModifiers(order)
 
@@ -4079,6 +4085,7 @@ export async function getOrder(venueId: string, orderId: string): Promise<OrderD
     // Cada mutación del panel incrementa Order.version: exponerla deja al POS
     // refrescar su sesión y evita el 409 fantasma al Enviar (auditoría).
     version: flattenedOrder.version,
+    cuentasUnidas,
     createdAt: flattenedOrder.createdAt,
     items: flattenedOrder.items.map((item: any) => ({
       id: item.id,

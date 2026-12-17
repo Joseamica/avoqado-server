@@ -22,6 +22,7 @@ import { liberarLlaveDePagarDespues } from '../../services/mobile/pagarDespuesLl
 import * as orderTpvService from '../../services/tpv/order.tpv.service'
 import { BadRequestError, ForbiddenError, UnauthorizedError } from '@/errors/AppError'
 import { parseHttpOperation, manifestSchema, executeHttpOperation } from '@/services/mobile/http-operation.mobile.service'
+import { unirCuentasConRecibo } from '@/services/mobile/unirCuentas.mobile.service'
 import { sendHttpOperationReply } from './http-operation.mobile.controller'
 import { logAction } from '@/services/dashboard/activity-log.service'
 import { avisarQueCambioLaCuenta } from '@/services/shared/avisoDeCuentaCambiada'
@@ -1435,22 +1436,14 @@ export const mergeOrders = async (req: Request, res: Response, next: NextFunctio
     })
     if (!parsed.success || parsed.data.action !== 'mergeOrders')
       throw new BadRequestError('Datos de operación inválidos', 'HTTP_OPERATION_INVALID')
-    const manifest = parsed.data
-    const reply = await executeHttpOperation({ venueId, actorId: staffId, operation, manifest }, async tx => {
-      const result = await orderMobileService.mergeOrdersInTransaction(tx, venueId, orderId, manifest.refs.sourceOrderId, staffId, unir)
-      return { audit: result, response: { status: 200, body: { success: true, data: result.data } }, affectedRefs: result.affectedRefs }
+    const { reply } = await unirCuentasConRecibo({
+      venueId,
+      orderId,
+      sourceOrderId: parsed.data.refs.sourceOrderId,
+      staffId,
+      unir,
+      operation,
     })
-    const result =
-      reply.kind === 'TERMINAL'
-        ? (reply.audit as Awaited<ReturnType<typeof orderMobileService.mergeOrdersInTransaction>> | undefined)
-        : undefined
-    if (reply.kind === 'TERMINAL' && reply.envelope.outcome === 'APPLIED' && reply.appliedNow && result) {
-      try {
-        await orderMobileService.publishMergedOrders(venueId, result, staffId)
-      } catch (error) {
-        logger.error('mergeOrders committed; notification failed', error)
-      }
-    }
     return sendHttpOperationReply(res, operation, reply)
   } catch (error) {
     next(error)
