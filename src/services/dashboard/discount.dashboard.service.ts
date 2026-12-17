@@ -214,7 +214,7 @@ export async function getDiscounts(
       where,
       skip,
       take: pageSize,
-      orderBy: [{ priority: 'desc' }, { createdAt: 'desc' }],
+      orderBy: [{ priority: 'desc' }, { createdAt: 'desc' }, { id: 'desc' }],
       include: {
         customerGroup: {
           select: {

@@ -92,7 +92,7 @@ export async function listPurchaseOrders(venueId: string, page: number, pageSize
           },
         },
       },
-      orderBy: { createdAt: 'desc' },
+      orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
       skip,
       take: pageSize,
     }),

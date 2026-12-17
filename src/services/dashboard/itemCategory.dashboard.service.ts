@@ -456,7 +456,7 @@ export async function getCategoryItems(
   const [items, total] = await Promise.all([
     prisma.serializedItem.findMany({
       where,
-      orderBy: { createdAt: 'desc' },
+      orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
       skip,
       take: pageSize,
       select: {

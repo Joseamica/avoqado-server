@@ -123,9 +123,7 @@ export async function getTransactions(venueId: string, page: number, pageSize: n
           },
         },
       },
-      orderBy: {
-        createdAt: 'desc',
-      },
+      orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
       skip,
       take,
     }),

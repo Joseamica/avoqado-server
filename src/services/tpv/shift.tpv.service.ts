@@ -600,9 +600,7 @@ export async function getShifts(
     prisma.shift.findMany({
       where: whereClause,
       include: { staff: { select: STAFF_PUBLIC_SELECT } },
-      orderBy: {
-        createdAt: 'desc',
-      },
+      orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
       skip,
       take: pageSize,
     }),
