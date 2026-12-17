@@ -1802,9 +1802,9 @@ async function ackSiLaRondaYaEstaba(
 ): Promise<SyncIntentAck | null> {
   const code = (error as any)?.errorCode ?? (error as any)?.code
   if (code !== 'TABLE_OWNED_BY_OTHER' && code !== 'ORDER_CANCELLED_NO_EDIT') return null
-  let entera: boolean
+  let donde: { enOtraCuenta: string | null } | null
   try {
-    entera = await rondaEnteraEnElNegocio(venueId, orderId, intentId, items)
+    donde = await rondaEnteraEnElNegocio(venueId, orderId, intentId, items)
   } catch (fallo) {
     // Un tropiezo transitorio de la base se reintenta (RETRY): rechazar podría tirar una ronda que sí está. Otro fallo deja el rechazo
     // original, como antes de esta revisión.
@@ -1812,48 +1812,95 @@ async function ackSiLaRondaYaEstaba(
     logger.warn(`[POS SYNC] No se pudo revisar si la ronda ${intentId} ya estaba guardada; queda el rechazo ${code}`, { venueId, orderId })
     return null
   }
-  if (!entera) return null
-  const ahora = await prisma.order.findFirst({ where: { id: orderId, venueId }, select: { version: true, total: true } })
+  if (!donde) return null
+  const [ahora, aparte] = await Promise.all([
+    prisma.order.findFirst({ where: { id: orderId, venueId }, select: { version: true, total: true } }),
+    donde.enOtraCuenta
+      ? prisma.order.findFirst({
+          where: { id: donde.enOtraCuenta, venueId },
+          select: { id: true, orderNumber: true, version: true, total: true },
+        })
+      : null,
+  ])
   logger.info(`🔁 [POS SYNC] Ronda ${intentId} ya guardada en el negocio: se confirma sin escribir pese a ${code} (hz:ad478f92:D2)`, {
     venueId,
     orderId,
+    enOtraCuenta: donde.enOtraCuenta,
   })
-  return { id: intentId, status: 'ACKED', result: { orderId, version: ahora?.version, total: Number(ahora?.total ?? 0) } }
+  return {
+    id: intentId,
+    status: 'ACKED',
+    result: {
+      orderId,
+      version: ahora?.version,
+      total: Number(ahora?.total ?? 0),
+      // Codex r1 #3: la ronda vive en OTRA cuenta (la juntaron o la separaron). Es el mismo aviso de la ronda tardía (D7): ANDROID saca
+      // la ronda de «por sincronizar» y dice dónde quedó; sin él, releía la cuenta pedida (cancelada y vacía) y nunca la encontraba.
+      ...(aparte
+        ? {
+            cuentaAparte: {
+              orderId: aparte.id,
+              orderNumber: aparte.orderNumber ?? null,
+              version: aparte.version,
+              total: Number(aparte.total ?? 0),
+            },
+          }
+        : {}),
+    },
+  }
 }
 
 /**
  * hz:ad478f92:D2: ¿la ronda está ENTERA en el negocio? Cada llave (tras la misma normalización que escribe, como `rondaYaGuardada`)
- * vive en esta cuenta, en otra del negocio (juntar y separar conservan la llave, D29) o quedó como lápida de una anulación; y cada combo
- * tiene su instancia aquí o en otra cuenta (juntar deja la instancia en la cancelada, D34). Si falta cualquiera, no lo está.
+ * vive en una cuenta del negocio (juntar y separar conservan la llave, D29) o quedó como lápida de una anulación; y cada combo tiene
+ * su instancia en una cuenta del negocio (juntar deja la instancia en la cancelada, D34). Si falta cualquiera, devuelve null. Si no,
+ * dice si la ronda vive en otra cuenta (la primera que no es la pedida).
+ *
+ * El orden importa (Codex r1 #2): renglones primero, cada búsqueda en UNA sentencia (una sola foto, aunque otra caja mueva el renglón
+ * entre cuentas en ese momento), y las lápidas DESPUÉS. Un renglón que ya no está se anuló antes de esa lectura, y su lápida se
+ * escribe en la misma transacción que lo borra: la lectura de lápidas, posterior, la ve. En paralelo, las dos lecturas podían ver
+ * fotos distintas y perder el renglón y su lápida a la vez.
  */
-async function rondaEnteraEnElNegocio(venueId: string, orderId: string, intentId: string, items: any[]): Promise<boolean> {
+async function rondaEnteraEnElNegocio(
+  venueId: string,
+  orderId: string,
+  intentId: string,
+  items: any[],
+): Promise<{ enOtraCuenta: string | null } | null> {
   const instancias = items.filter(it => it.promotionRef).map(it => it.promotionRef?.promotionInstanceId)
-  if (!instancias.every((id: unknown) => typeof id === 'string' && id.length > 0)) return false
+  if (!instancias.every((id: unknown) => typeof id === 'string' && id.length > 0)) return null
   const unicas = [...new Set<string>(instancias)]
   const normales = llavesDeLaRonda(
     items.filter(it => !it.promotionRef),
     intentId,
   )
   const llaves = [...new Set(orderTpvService.normalizeAddItems(normales).map(it => it.externalId ?? ''))]
-  if (!llaves.every(esLlaveDeRonda)) return false
-  const [aqui, enOtra, anuladas, combosAqui, combosEnOtra] = await Promise.all([
+  if (!llaves.every(esLlaveDeRonda)) return null
+  // ponytail: tope de 4 copias por llave (separar por cantidad puede repetir la llave en otra cuenta). Si se pasa, una llave puede quedar
+  // sin ver y la ronda se rechaza como antes: nunca se confirma de más.
+  const [renglones, combos] = await Promise.all([
     llaves.length > 0
-      ? prisma.orderItem.findMany({ where: { orderId, externalId: { in: llaves } }, select: { externalId: true }, take: llaves.length })
-      : Promise.resolve([]),
-    orderTpvService.llavesEnOtraCuentaDelNegocio(prisma, venueId, orderId, llaves),
-    orderTpvService.llavesAnuladasEnElNegocio(prisma, venueId, llaves),
-    unicas.length > 0
-      ? prisma.orderPromotion.findMany({
-          where: { orderId, instanceId: { in: unicas } },
-          select: { instanceId: true },
-          take: unicas.length,
+      ? prisma.orderItem.findMany({
+          where: { externalId: { in: llaves }, order: { venueId } },
+          select: { externalId: true, orderId: true },
+          take: llaves.length * 4,
         })
       : Promise.resolve([]),
-    orderTpvService.instanciasEnOtraCuentaDelNegocio(prisma, venueId, orderId, unicas),
+    unicas.length > 0
+      ? prisma.orderPromotion.findMany({
+          where: { instanceId: { in: unicas }, order: { venueId } },
+          select: { instanceId: true, orderId: true },
+          take: unicas.length * 4,
+        })
+      : Promise.resolve([]),
   ])
-  const llavesVistas = new Set<string | null>([...aqui.map(r => r.externalId), ...enOtra, ...anuladas])
-  const combosVistos = new Set<string>([...combosAqui.map(c => c.instanceId), ...combosEnOtra])
-  return llaves.every(llave => llavesVistas.has(llave)) && unicas.every(instancia => combosVistos.has(instancia))
+  const vivas = new Set(renglones.map(r => r.externalId))
+  const faltan = llaves.filter(llave => !vivas.has(llave))
+  const anuladas = faltan.length > 0 ? await orderTpvService.llavesAnuladasEnElNegocio(prisma, venueId, faltan) : new Set<string>()
+  const combosVistos = new Set(combos.map(c => c.instanceId))
+  if (!faltan.every(llave => anuladas.has(llave)) || !unicas.every(instancia => combosVistos.has(instancia))) return null
+  const enOtraCuenta = [...renglones, ...combos].find(fila => fila.orderId !== orderId)?.orderId ?? null
+  return { enOtraCuenta }
 }
 
 // ─── D7: la ronda que llega después de que otra caja cobró la mesa ─────────────────────────────────────────────────────────────

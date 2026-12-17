@@ -55,12 +55,22 @@ const copias = (llave: string) => prisma.orderItem.count({ where: { externalId: 
 const mesa = async () =>
   (await prisma.table.create({ data: { venueId, number: randomUUID().slice(0, 6), capacity: 4, qrCode: randomUUID() } })).id
 
-/** La mesera abre una mesa y manda con red la ronda `r` (un café); el SERVIDOR la guarda y la respuesta se pierde. */
+/**
+ * La mesera abre una mesa y manda con red la ronda `r` (un café); el SERVIDOR la guarda y la respuesta se pierde. Sin combos va como el
+ * PATCH de la TPV (`asNewRound` = false, cada línea con su llave: Codex r1, «pruebas que faltan»); con combos, como ronda de mesa
+ * (ANDROID), porque el PATCH no acepta combos.
+ */
 async function rondaGuardadaConRed(items?: (r: string) => any[]): Promise<{ a: string; r: string; lineas: any[] }> {
   const a = (await assignTable(venueId, await mesa(), mesera, 2)).order.id
   const r = randomUUID()
   const lineas = items ? items(r) : [{ productId: cafe, quantity: 1, externalId: `sync:${r}:0` }]
-  await addItemsToOrder(venueId, a, lineas as any, await versionDe(a), true)
+  await addItemsToOrder(
+    venueId,
+    a,
+    lineas as any,
+    await versionDe(a),
+    lineas.some(it => it.promotionRef),
+  )
   return { a, r, lineas }
 }
 
@@ -125,9 +135,16 @@ describe('hz:ad478f92:D2 · la ronda repetida que ya está guardada no se rechaz
     const [ack] = await replay([reenvio(r, a, lineas)])
 
     expect(ack).toMatchObject({ id: r, status: 'ACKED' })
-    // La forma de siempre: la cuenta que el aparato conoce, con su versión y su total de hoy.
-    expect(Object.keys(ack.result as object).sort()).toEqual(['orderId', 'total', 'version'])
+    // La forma de siempre (la cuenta que el aparato conoce, con su versión y su total de hoy) y, como la ronda tardía (D7), dónde quedó
+    // la ronda: ANDROID la saca de «por sincronizar» con eso (Codex r1 #3).
+    expect(Object.keys(ack.result as object).sort()).toEqual(['cuentaAparte', 'orderId', 'total', 'version'])
     expect(ack.result).toMatchObject({ orderId: a, total: 0, version: await versionDe(a) })
+    expect((ack.result as any).cuentaAparte).toEqual({
+      orderId: b,
+      orderNumber: expect.any(String),
+      version: destinoAntes.version,
+      total: 40,
+    })
     expect(await copias(`sync:${r}:0`)).toBe(1)
     expect(await fotoDe(b)).toEqual(destinoAntes)
     expect(await fotoDe(a)).toMatchObject({ status: 'CANCELLED', total: 0, renglones: 0 })
@@ -145,7 +162,7 @@ describe('hz:ad478f92:D2 · la ronda repetida que ya está guardada no se rechaz
 
     const [ack] = await replay([reenvio(r, a, lineas)])
 
-    expect(ack.status).toBe('ACKED')
+    expect(ack).toMatchObject({ status: 'ACKED', result: { orderId: a, cuentaAparte: { orderId: b } } })
     expect(await prisma.orderPromotion.count({ where: { instanceId: instancia, order: { venueId } } })).toBe(1)
     expect(await copias(`sync:${r}:1`)).toBe(1)
     expect(await fotoDe(b)).toEqual(destinoAntes)
@@ -172,6 +189,7 @@ describe('hz:ad478f92:D2 · la ronda repetida que ya está guardada no se rechaz
     const [ack] = await replay([reenvio(r, a, lineas)])
 
     expect(ack).toMatchObject({ status: 'ACKED', result: { orderId: a, total: 40, version: antes.version } })
+    expect((ack.result as any).cuentaAparte).toBeUndefined() // la ronda sigue en su cuenta: ANDROID la ve al releer
     expect(await fotoDe(a)).toEqual(antes)
     expect(await copias(`sync:${r}:0`)).toBe(1)
   })
