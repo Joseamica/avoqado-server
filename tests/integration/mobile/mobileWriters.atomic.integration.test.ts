@@ -22,6 +22,7 @@ import {
   splitOrderBySeat,
   splitOrderItems,
 } from '@/services/mobile/order.mobile.service'
+import { unirCuentasConRecibo } from '@/services/mobile/unirCuentas.mobile.service'
 import { applyPromotionToOrder, removePromotionFromOrder } from '@/services/promotions/promotion.service'
 import { redeemPointsToOrder } from '@/services/mobile/loyalty.mobile.service'
 import { compWholeOrder, recalculateOrderTotals } from '@/services/mobile/comp-item.mobile.service'
@@ -1617,6 +1618,26 @@ describe('the sync reducer classifies the locked writers as before', () => {
       expect(await replay({ id: randomUUID(), ...ronda })).toMatchObject([{ status: 'REJECTED' }])
       await prisma.order.update({ where: { id: destino.id }, data: { paymentStatus: 'PAID', status: 'COMPLETED' } })
       expect(await replay(union(llave, destino.id, origen.id))).toEqual(hecha(llave, destino.id, origen.id))
+    })
+
+    // Codex r4 #3: la TPV no manda `porCuenta`; unir una ficha con dos cuentas se rechaza, y ese toque ya no vuelve a decidir.
+    it('una ficha con dos cuentas, sin porCuenta: el rechazo se guarda y el reenvío dice lo mismo aunque la ficha ya tenga una', async () => {
+      const ficha = await prisma.table.create({
+        data: { venueId, number: randomUUID().slice(0, 8), capacity: 1, qrCode: randomUUID(), isTabSlot: true },
+      })
+      const [destino, origen, otra] = [await newOrder(), await newOrder(), await newOrder()]
+      await prisma.order.updateMany({ where: { id: { in: [origen.id, otra.id] } }, data: { tableId: ficha.id } })
+      const llave = randomUUID()
+      const operation = { version: 1 as const, id: llave, deviceId: uuidDeLaTpv('t4-device') }
+      const unir = { porCuenta: false }
+      const { reply } = await unirCuentasConRecibo({ venueId, orderId: destino.id, sourceOrderId: origen.id, staffId, unir, operation })
+      expect(reply).toMatchObject({ envelope: { outcome: 'REJECTED', rejection: { code: 'TAB_SLOT_MERGE_NEEDS_UPDATE' } } })
+      await prisma.order.update({ where: { id: otra.id }, data: { status: 'CANCELLED' } })
+      const payload = { orderId: destino.id, sourceOrderId: origen.id }
+      expect(await replay({ id: llave, type: 'MERGE_ORDERS', payload })).toMatchObject([
+        { status: 'REJECTED', errorCode: 'TAB_SLOT_MERGE_NEEDS_UPDATE' },
+      ])
+      expect(await renglones(destino.id, origen.id)).toEqual([2, 2])
     })
 
     // Codex r3 #4: «Cambiar usuario» (o le quitaron el permiso) con la unión en duda.
