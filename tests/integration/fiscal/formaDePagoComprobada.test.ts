@@ -131,11 +131,15 @@ describe('hz:9509ef76:D2 · forma de pago comprobada de un pedido de app', () =>
     expect(esCobroConTarjeta(pago)).toBe(false)
   })
 
-  it('repetir la misma forma no escribe otra bitácora; 31 la regresa', async () => {
-    const antes = await prisma.activityLog.count({ where: { venueId, action: 'PAYMENT_SAT_FORMA_CONFIRMED' } })
-    expect(await confirmar('28', '28')).toMatchObject({ ok: true, cambio: false })
-    expect(await prisma.activityLog.count({ where: { venueId, action: 'PAYMENT_SAT_FORMA_CONFIRMED' } })).toBe(antes)
-    expect(await confirmar('31', '28')).toMatchObject({ ok: true, cambio: true })
+  it('🔴 doble clic: uno cambia, el otro ve que ya quedó; repetir no escribe otra bitácora', async () => {
+    const contar = () => prisma.activityLog.count({ where: { venueId, action: 'PAYMENT_SAT_FORMA_CONFIRMED' } })
+    const antes = await contar()
+    const [a, b] = await Promise.all([confirmar('31', '28'), confirmar('31', '28')])
+    expect([a.ok, b.ok]).toEqual([true, true])
+    expect([a, b].filter(r => r.ok && r.cambio)).toHaveLength(1)
+    expect(await contar()).toBe(antes + 1)
+    expect(await confirmar('31', '31')).toMatchObject({ ok: true, cambio: false })
+    expect(await contar()).toBe(antes + 1)
     expect(await formaDeLaFactura(orderId)).toBe('31')
   })
 
@@ -147,11 +151,14 @@ describe('hz:9509ef76:D2 · forma de pago comprobada de un pedido de app', () =>
         fiscalEmisorId,
         flow: 'STAFF_B',
         status: 'STAMPING',
+        protocoloIva: 1,
         receptorRfc: 'EKU9003173C9',
         receptorNombre: 'ESCUELA KEMPER URGATE',
         receptorRegimen: '601',
         receptorCp: '64000',
         usoCfdi: 'G03',
+        formaPago: '31',
+        metodoPago: 'PUE',
         subtotalCents: 0,
         taxCents: 0,
         totalCents: 0,

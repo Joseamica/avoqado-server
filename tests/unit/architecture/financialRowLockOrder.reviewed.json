@@ -552,6 +552,11 @@
       "loops": 0,
       "reason": "Una Order fiscal por transacción; admisión antes de la Order y sus Products después."
     },
+    "src/services/fiscal/formaDePagoComprobada.service.ts#confirmarFormaDePago#bloquearOrdenParaFacturar": {
+      "count": 1,
+      "loops": 0,
+      "reason": "hz:9509ef76:D2: una Order fiscal por transacción (el mismo candado que la emisión, para no cambiar la forma a media factura); después sólo los Payments de esa Order con updateMany. No pide sesiones ni vales."
+    },
     "src/services/fiscal/cfdiExtraccion.service.ts#emitirExtraccion#bloquearOrdenParaFacturar": {
       "count": 1,
       "loops": 0,

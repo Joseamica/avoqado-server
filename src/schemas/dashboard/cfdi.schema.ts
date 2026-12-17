@@ -75,7 +75,7 @@ export const formaDePagoComprobadaSchema = z.object({
   }),
   body: z.object({
     clave: CLAVE_COMPROBABLE,
-    anterior: CLAVE_COMPROBABLE,
+    anterior: z.string({ required_error: 'Falta la forma de pago que viste' }).regex(/^\d{2}$/, 'La forma de pago que viste no es válida'),
     nota: z
       .string({ required_error: 'Escribe cómo lo comprobaste' })
       .trim()

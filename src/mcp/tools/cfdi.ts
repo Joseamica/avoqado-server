@@ -26,6 +26,7 @@ import {
 import { DEFAULT_TIMEZONE } from '@/utils/datetime'
 import { MOTIVO_MODALIDAD_NO_PERMITIDA } from '@/services/fiscal/saldoFiscal'
 import { CAMPOS_DE_LA_REGLA, facturaDeLaVenta, FACTURAS_QUE_CUENTAN_DE_LA_VENTA } from '@/services/fiscal/facturaDeLaVenta'
+import { formaDeLaApp } from '@/services/fiscal/formaDePagoComprobada.service'
 import { motivosQueCierranElQr } from '@/services/fiscal/autofacturaDelTicket'
 
 /**
@@ -559,7 +560,7 @@ export function registerCfdiTools(server: McpServer, scope: McpScope) {
   // Lectura. La regla es la del candado de emisión (`facturaDeLaVenta.ts`), la misma que marca el buscador del dashboard.
   server.tool(
     'order_invoice_status',
-    'Is this sale already invoiced (CFDI)? Find ONE sale by its human order number (e.g. ORD-5454) or its internal id and say whether it already has its own invoice. `estado`: VIGENTE = it has a current individual invoice (issuing another one is refused); EN_CANCELACION = the cancellation of its invoice was requested and only a new issuing attempt confirms with the SAT whether it can be invoiced again; SIN_FACTURA = no current individual invoice (being inside a global invoice does not prevent invoicing it). When there is an invoice it returns its folio, UUID, recipient and total in pesos. Only venues where you can view invoices and invoicing (CFDI) is active. If several sales match, ask which venue or sale; never pick the newest automatically.',
+    "Is this sale already invoiced (CFDI)? Find ONE sale by its human order number (e.g. ORD-5454) or its internal id and say whether it already has its own invoice. `estado`: VIGENTE = it has a current individual invoice (issuing another one is refused); EN_CANCELACION = the cancellation of its invoice was requested and only a new issuing attempt confirms with the SAT whether it can be invoiced again; SIN_FACTURA = no current individual invoice (being inside a global invoice does not prevent invoicing it). When there is an invoice it returns its folio, UUID, recipient and total in pesos. Only venues where you can view invoices and invoicing (CFDI) is active. If several sales match, ask which venue or sale; never pick the newest automatically. `pagadoEnApp`: when a delivery app (Rappi, Uber Eats, DiDi Food) charged the sale, the SAT payment method its invoice carries — 31 «Intermediario de pagos» by default; 04 or 28 once the owner verified the card with the customer's receipt (that change is made in the dashboard, Facturar or Sustituir).",
     {
       venueId: z.string().optional().describe('Focus one venue (must be in your scope); ask for it when several sales match'),
       orderNumber: z.string().optional().describe('The human order number shown on receipts/screens (e.g. ORD-5454) — case-insensitive'),
@@ -659,6 +660,8 @@ export function registerCfdiTools(server: McpServer, scope: McpScope) {
           'La cancelación de su factura está pedida. Si el SAT ya la aceptó, se puede volver a facturar: al intentarlo, el sistema lo confirma.',
         SIN_FACTURA: 'La venta no tiene factura individual vigente: se puede facturar desde Facturas › Nueva factura o desde Pedidos.',
       }[estado]
+      // hz:9509ef76:D2: con qué forma sale la factura de lo que cobró una app (sólo lectura; cambiarla pide el comprobante y va en el panel).
+      const app = await formaDeLaApp(venta.venueId, venta.id)
       return text({
         found: true,
         orderId: venta.id,
@@ -679,6 +682,13 @@ export function registerCfdiTools(server: McpServer, scope: McpScope) {
               receptorRfc: factura.receptorRfc,
               totalMxn: (factura.totalCents ?? 0) / 100,
               timbrada: factura.stampedAt ? formatInTimeZone(factura.stampedAt, tz, 'yyyy-MM-dd HH:mm') : null,
+            }
+          : null,
+        pagadoEnApp: app
+          ? {
+              app: app.app,
+              formaDePago: app.clave,
+              nombre: { '04': 'Tarjeta de crédito', '28': 'Tarjeta de débito', '31': 'Intermediario de pagos' }[app.clave] ?? app.clave,
             }
           : null,
       })

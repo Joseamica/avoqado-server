@@ -71,7 +71,8 @@ export async function confirmarFormaDePago(params: {
   venueId: string
   orderId: string
   clave: ClaveComprobable
-  anterior: ClaveComprobable
+  /** La forma que la persona vio (la efectiva; puede ser otra clave si el dueño la puso en su tipo de pago). */
+  anterior: string
   nota: string
   staffId: string | null
 }): Promise<ResultadoForma> {
@@ -89,6 +90,8 @@ export async function confirmarFormaDePago(params: {
         message: 'Esta venta no se cobró en Rappi, Uber Eats ni DiDi Food: su forma de pago es la de su cobro.',
       } as const
     }
+    // Ya está como se pide (un doble clic, o dos personas eligiendo lo mismo): listo, sin otra bitácora.
+    if (cobros.clave === clave) return { ok: true, clave, cambio: false } as const
     if (cobros.clave !== anterior) {
       return {
         ok: false,
@@ -96,7 +99,6 @@ export async function confirmarFormaDePago(params: {
         message: 'Alguien más cambió la forma de pago de esta venta. Ciérrala y vuelve a abrirla para ver la de ahora.',
       } as const
     }
-    if (cobros.clave === clave) return { ok: true, clave, cambio: false } as const
     const enCurso = await tx.cfdi.findFirst({
       where: {
         venueId,
