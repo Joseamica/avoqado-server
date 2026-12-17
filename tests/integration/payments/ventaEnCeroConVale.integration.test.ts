@@ -8,6 +8,8 @@ import { Prisma, Unit, UnitType } from '@prisma/client'
 import prisma from '@/utils/prismaClient'
 import { createOrderWithItems } from '@/services/tpv/order.tpv.service'
 import * as vales from '@/services/inventory/inventoryPosting.service'
+import * as entrega from '@/services/creditPacks/entregaDelFolio'
+import { InventoryPostingSweeperJob } from '@/jobs/inventory-posting-sweeper.job'
 
 jest.mock('@/services/dashboard/activity-log.service', () => ({ logAction: jest.fn() }))
 jest.mock('@/communication/sockets', () => ({
@@ -23,7 +25,7 @@ if (!['localhost', '127.0.0.1'].includes(database.hostname) || !/^\/avoqado_[a-z
 const N = (v: string | number) => new Prisma.Decimal(v)
 const venueId = `cero-${randomUUID()}`
 let staffId: string
-let pieza: string, bebida: string, sinInventario: string, polvo: string, crema: string, conCrema: string
+let pieza: string, bebida: string, sinInventario: string, polvo: string, crema: string, conCrema: string, conPieza: string
 
 /** Una venta de «Cobrar» como la manda la terminal; `gratis` = todos sus renglones en cortesía. */
 const vender = (renglones: Array<{ productId: string; modifierIds?: string[] }>, extra: { gratis: boolean; externalId?: string }) =>
@@ -118,6 +120,7 @@ beforeAll(async () => {
       },
     })
   ).id
+  conPieza = (await prisma.modifier.create({ data: { groupId: grupo.id, name: 'Con pieza', price: N(0), linkedProductId: pieza } })).id
 })
 
 afterEach(() => jest.restoreAllMocks())
@@ -193,10 +196,48 @@ describe('venta de $0 de la terminal: su vale de inventario', () => {
     expect(await existencias()).toEqual(antes)
 
     aplicar.mockRestore()
-    await vales.applySalePosting(vale.id, null) // lo que hace `inventory-posting-sweeper`
-    await vales.applySalePosting(vale.id, null)
+    // El barredor de verdad, 4 min después (a los 3 retoma un vale pendiente), y otra pasada que ya no encuentra nada.
+    const barredor = new InventoryPostingSweeperJob({
+      cron: { start: jest.fn(), stop: jest.fn() },
+      now: () => new Date(Date.now() + 4 * 60_000),
+      apply: vales.applySalePosting,
+    })
+    await barredor.runNow()
+    await barredor.runNow()
     expect((await valesDe(orden.id))[0].status).toBe('APPLIED')
     expect((await existencias()).polvo).toBeCloseTo(antes.polvo - 0.2, 3)
+  })
+
+  it('si su vale no se puede guardar, la venta tampoco: nacen en la misma transacción', async () => {
+    const externalId = `sin-vale-${randomUUID()}`
+    const antes = await existencias()
+    jest.spyOn(vales, 'createSalePostingInTx').mockRejectedValueOnce(new Error('no se pudo guardar el vale'))
+    await expect(vender([{ productId: bebida }], { gratis: true, externalId })).rejects.toThrow('no se pudo guardar el vale')
+    expect(await prisma.order.count({ where: { venueId, externalId } })).toBe(0)
+    expect(await existencias()).toEqual(antes)
+
+    // El reintento de la terminal, con la misma llave, sí entra y descuenta una vez.
+    const orden = await vender([{ productId: bebida }], { gratis: true, externalId })
+    expect(await valesDe(orden.id)).toMatchObject([{ status: 'APPLIED' }])
+    expect((await existencias()).polvo).toBeCloseTo(antes.polvo - 0.2, 3)
+  })
+
+  it('si la venta se deshace después de crear el vale, el vale tampoco queda', async () => {
+    const externalId = `deshecha-${randomUUID()}`
+    const antes = await prisma.inventoryPosting.count({ where: { venueId } })
+    jest.spyOn(entrega, 'alQuedarPagadaEnTx').mockRejectedValueOnce(new Error('falló después del vale'))
+    await expect(vender([{ productId: bebida }], { gratis: true, externalId })).rejects.toThrow('falló después del vale')
+    expect(await prisma.order.count({ where: { venueId, externalId } })).toBe(0)
+    expect(await prisma.inventoryPosting.count({ where: { venueId } })).toBe(antes)
+  })
+
+  it('un platillo sin inventario con extras (un insumo y otro platillo): descuenta los dos extras', async () => {
+    const antes = await existencias()
+    const orden = await vender([{ productId: sinInventario, modifierIds: [conCrema, conPieza] }], { gratis: true })
+    expect(await valesDe(orden.id)).toMatchObject([{ status: 'APPLIED', lines: [{ status: 'APPLIED' }] }])
+    const despues = await existencias()
+    expect(despues.crema).toBeCloseTo(antes.crema - 0.1, 3)
+    expect(despues.pieza).toBeCloseTo(antes.pieza - 1, 3)
   })
 
   it('sin nada que descontar: el vale nace SKIPPED con su motivo', async () => {
