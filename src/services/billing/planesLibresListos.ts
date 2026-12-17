@@ -22,9 +22,21 @@
  *  - D8: el escritor de los contratos híbridos v2 (E2) pone `Venue.conContratosNuevos = true` en su misma transacción (como
  *    `crearContratoLocal`): sin eso, el plan del negocio que leen el POS y las apps no ve ese contrato;
  *  - D8: con planes libres nadie vuelve solo cuando el tope sube (una prueba, una cortesía o una conversión de demo; rumbo B de
- *    hz:4f44541a:D13). La dueña los regresa con «Volver a activarlas» de Equipo, que llega con D13: no se prende sin ella en develop.
+ *    hz:4f44541a:D13). La dueña los regresa con «Volver a activarlas» de Equipo, que llega con D13: no se prende sin ella en develop;
+ *  - C (Codex C r3 #2 y #3, Astra `direccion-astra-codigo-c.md`): la primera v2 estrena el registro de depósitos, y éste no se
+ *    estrena mientras {@link CORREGIR_CAPTURAS_SPEI_LISTO} siga apagado: prender esto sin aquello deja la primera publicación en 409.
  *
  * 🔴 Sólo se prende (decisión 8): con una v2 ya vigente, la vigente manda en cada venta aunque esto vuelva a `false` por un
  * despliegue. Entregar, renovar, confirmar avisos, el barrido, los correos y los cobros al vencer corren siempre.
  */
 export const PLANES_LIBRES_LISTOS: boolean = false
+
+/**
+ * Planes libres C (Codex C r3 #2 y #3; Astra, `direccion-astra-codigo-c.md` §3): el registro de depósitos SPEI no se estrena
+ * (`estrenarRegistroDeDepositos`) hasta que exista cómo corregir una captura equivocada. Hoy una captura mala (otro importe, la salida
+ * en otra devolución, la llave en el otro sentido) sólo deja su caso en «Casos de dinero», que el cierre genérico no cierra.
+ *
+ * 🔴 Se prende cuando B2 traiga «Corregir captura» desde «Casos de dinero» y la conciliación contra el banco. Con el registro ya
+ * estrenado no hace nada (la marca manda).
+ */
+export const CORREGIR_CAPTURAS_SPEI_LISTO: boolean = false

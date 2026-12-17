@@ -19,6 +19,11 @@ const mockCorreos = {
   sendTerminalOrderSpeiRejected: jest.fn().mockResolvedValue(undefined),
 }
 jest.mock('@/services/email.service', () => ({ __esModule: true, default: mockCorreos }))
+// Codex C r3 #2 y #3 (Astra): el estreno espera la corrección de capturas; aquí se prueba el estreno en sí, con ella prendida.
+jest.mock('@/services/billing/planesLibresListos', () => ({
+  ...jest.requireActual('@/services/billing/planesLibresListos'),
+  CORREGIR_CAPTURAS_SPEI_LISTO: true,
+}))
 
 import prisma from '@/utils/prismaClient'
 import { estrenarRegistroDeDepositos, registrarAbono } from '@/services/depositos/depositos.service'

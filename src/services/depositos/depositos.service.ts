@@ -23,6 +23,7 @@ import emailService from '@/services/email.service'
 import { billingPageUrl } from '@/utils/dashboardLinks'
 import { writeLegacyActivityAuditTx } from '@/services/activityAudit.service'
 import { buildPrivateFilePath, savePrivateFileAtPath } from '@/services/privateStorage.service'
+import { CORREGIR_CAPTURAS_SPEI_LISTO } from '@/services/billing/planesLibresListos'
 import { zonaValida } from '@/utils/datetime'
 import { PARTICIPANTES_SPEI } from './participantesSpei'
 
@@ -168,6 +169,8 @@ export const TEXTO = {
   CON_DESTINO: 'Este depósito ya tiene destino: no se corrige',
   PAGO_CON_SOBRANTE_EN_CURSO: 'El sobrante de este pago ya se está devolviendo o ya se resolvió: no se puede acortar',
   CASO_NO_GUARDADO: 'No pudimos guardar el caso de este SPEI en «Casos de dinero». Intenta otra vez.',
+  FALTA_CORREGIR_CAPTURAS:
+    'El registro de depósitos no se estrena hasta que exista la corrección de capturas y la conciliación contra el banco',
 } as const
 
 export const devolucionTomada = (persona: string) => `La está devolviendo ${persona}`
@@ -372,10 +375,13 @@ async function exigirEstreno(db: Db): Promise<void> {
 
 /**
  * En la transacción que activa la primera v2: frena las escrituras de pedidos hasta el commit, exige cero pedidos SPEI (los de antes
- * se migran aparte) y deja la marca. Si la marca ya existe, no hace nada más (publicar otra v2 no vuelve a estrenar).
+ * se migran aparte) y deja la marca. Si la marca ya existe, no hace nada más (publicar otra v2 no vuelve a estrenar). Sin la
+ * corrección de capturas (`CORREGIR_CAPTURAS_SPEI_LISTO`), 409 `FALTA_CORREGIR_CAPTURAS` antes del candado.
  */
 export async function estrenarRegistroDeDepositos(tx: Tx, staffId: string | null): Promise<void> {
   if (await registroEstrenado(tx)) return
+  // Codex C r3 #2 y #3 (Astra): sin «Corregir captura» ni la conciliación contra el banco, no se estrena (409, sin escribir).
+  if (!CORREGIR_CAPTURAS_SPEI_LISTO) throw new ConflictError(TEXTO.FALTA_CORREGIR_CAPTURAS, 'FALTA_CORREGIR_CAPTURAS')
   await tx.$executeRawUnsafe('LOCK TABLE "TerminalOrder" IN SHARE ROW EXCLUSIVE MODE')
   if (await registroEstrenado(tx)) return
   const pedidosSpei = await tx.terminalOrder.count({ where: { paymentMethod: 'SPEI' } })

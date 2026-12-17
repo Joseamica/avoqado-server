@@ -9,6 +9,14 @@ jest.mock('@/services/activityAudit.service', () => ({ writeLegacyActivityAuditT
 jest.mock('@/services/privateStorage.service', () => ({ buildPrivateFilePath: jest.fn(), savePrivateFileAtPath: jest.fn() }))
 jest.mock('@/services/email.service', () => ({ __esModule: true, default: { sendTransferenciaDevueltaEmail: jest.fn() } }))
 jest.mock('@/services/access/planNotification.service', () => ({ resolvePlanNotificationTarget: jest.fn() }))
+// Codex C r3 #2 y #3 (Astra): el estreno espera la corrección de capturas. Prendida en esta suite salvo donde una prueba la apaga.
+const mockCorregirCapturas = { listo: true }
+jest.mock('@/services/billing/planesLibresListos', () => ({
+  ...jest.requireActual('@/services/billing/planesLibresListos'),
+  get CORREGIR_CAPTURAS_SPEI_LISTO() {
+    return mockCorregirCapturas.listo
+  },
+}))
 
 import { Prisma } from '@prisma/client'
 import { prismaMock } from '@tests/__helpers__/setup'
@@ -259,6 +267,36 @@ describe('estrenarRegistroDeDepositos (Astra 4)', () => {
     expect(tx.$executeRawUnsafe).toHaveBeenCalledWith('LOCK TABLE "TerminalOrder" IN SHARE ROW EXCLUSIVE MODE')
     expect(tx.terminalOrder.count).toHaveBeenCalledWith({ where: { paymentMethod: 'SPEI' } })
     expect(tx.$executeRaw).not.toHaveBeenCalled()
+  })
+
+  describe('sin la corrección de capturas (Codex C r3 #2 y #3, Astra)', () => {
+    beforeEach(() => (mockCorregirCapturas.listo = false))
+    afterEach(() => (mockCorregirCapturas.listo = true))
+
+    it('el interruptor de verdad nace apagado', () => {
+      expect(jest.requireActual('@/services/billing/planesLibresListos').CORREGIR_CAPTURAS_SPEI_LISTO).toBe(false)
+    })
+
+    it('apagada y sin estreno: 409 FALTA_CORREGIR_CAPTURAS sin tomar el candado, sin contar y sin dejar la marca', async () => {
+      const tx = txFalsa(null)
+      tx.terminalOrder.count.mockResolvedValue(0)
+      await expect(estrenarRegistroDeDepositos(tx as any, 'staff')).rejects.toMatchObject({
+        statusCode: 409,
+        code: 'FALTA_CORREGIR_CAPTURAS',
+        message: 'El registro de depósitos no se estrena hasta que exista la corrección de capturas y la conciliación contra el banco',
+      })
+      expect(tx.$executeRawUnsafe).not.toHaveBeenCalled()
+      expect(tx.terminalOrder.count).not.toHaveBeenCalled()
+      expect(tx.$executeRaw).not.toHaveBeenCalled()
+    })
+
+    it('apagada con el registro ya estrenado: no hace nada (como hoy)', async () => {
+      const tx = txFalsa()
+      await expect(estrenarRegistroDeDepositos(tx as any, 'staff')).resolves.toBeUndefined()
+      expect(tx.$executeRawUnsafe).not.toHaveBeenCalled()
+      expect(tx.terminalOrder.count).not.toHaveBeenCalled()
+      expect(tx.$executeRaw).not.toHaveBeenCalled()
+    })
   })
 
   it('sin pedidos SPEI deja la marca (ON CONFLICT DO NOTHING)', async () => {
@@ -928,8 +966,12 @@ describe('registrarSalida · el aviso en devolución pasa a DEVUELTO (Fallo #5)'
   })
 
   it('Fallo #5: depositos.service.ts no importa servicios de planes', () => {
-    const fuente = readFileSync(join(__dirname, '../../../../src/services/depositos/depositos.service.ts'), 'utf8')
-    const importa = [...fuente.matchAll(/from '([^']+)'/g)].map(m => m[1])
+    const importaDe = (ruta: string) =>
+      [...readFileSync(join(__dirname, '../../../../src', ruta), 'utf8').matchAll(/from '([^']+)'/g)].map(m => m[1])
+    // Codex C r3 #2 y #3: sólo el interruptor `CORREGIR_CAPTURAS_SPEI_LISTO`, de un módulo de constantes que no importa nada.
+    const interruptor = '@/services/billing/planesLibresListos'
+    const importa = importaDe('services/depositos/depositos.service.ts').filter(r => r !== interruptor)
     expect(importa.filter(r => /planesLibres|billing\/planOffer|cortesia|contratoLocal/.test(r))).toEqual([])
+    expect(importaDe('services/billing/planesLibresListos.ts')).toEqual([])
   })
 })
