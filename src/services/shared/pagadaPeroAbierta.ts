@@ -61,7 +61,7 @@ export function pagadoQueCubreSql(alias = 'o'): string {
  * como SOBREPAGO de $300 con $0 cobrados.
  *
  * 🔴 Un pedido de PLATAFORMA (`esDeUnaPlataformaSql`) debe además los CARGOS DEL COMERCIO (bolsa, envío como cargo;
- * `merchantFees`), que no viven en ninguna columna (hz:d9cc7052:D1): cada pedido de Uber con cargos, cobrado completo, salía como
+ * `merchantFees`), que no vivían en ninguna columna (hz:d9cc7052:D1): cada pedido de Uber con cargos, cobrado completo, salía como
  * SOBREPAGO y abría un «Cobro de más» falso por el importe de los cargos. Su base es la mayor entre la de columnas y lo que la
  * PLATAFORMA liquidó: su cobro (`source = DELIVERY_PLATFORM`, que sólo escribe la ingesta, una vez, con venta + cargos −
  * promoción y la propina aparte) menos sus ajustes (`PROVIDER_ADJUSTMENT`, que bajan el bloque). Otra devolución (un contracargo de
@@ -69,8 +69,9 @@ export function pagadoQueCubreSql(alias = 'o'): string {
  * reescribe con `computeOrderBalance` (mercancía + propinas, sin los cargos) y la ingesta vieja de Uber lo guardaba con la
  * propina (Codex r1 #1 y #3). Rappi 2b en efectivo no trae cargos y su base sigue siendo la de columnas.
  * ponytail: un pedido con cargos POR COBRAR en efectivo (Uber no los manda; un Deliverect sin verificar sí) no los tiene en
- * ningún cobro de la plataforma: su base sigue siendo la de columnas. Si llega a existir, guardar `merchantFees` en
- * `deliveryFeeAmount` en la ingesta y el reprecio, y sumarlo aquí.
+ * ningún cobro de la plataforma: su base sigue siendo la de columnas. La ingesta y el reprecio ya guardan `merchantFees` en
+ * `deliveryFeeAmount` (hz:9509ef76:D1, para la factura); sumarlo aquí falta, y antes hay que medir si hay pedidos viejos con esa
+ * columna escrita por otro camino.
  */
 export function baseQueDebeCubrirseSql(alias = 'o'): string {
   const o = alias

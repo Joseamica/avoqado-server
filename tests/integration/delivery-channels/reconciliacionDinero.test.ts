@@ -41,12 +41,12 @@ describe('reconcileDeliveryOrderFromProvider (Tarea 13)', () => {
     total: r.precio,
   })
 
-  const pago = (venta: string, descuento: string, propina = '0.00'): NormalizedDeliveryPayment => {
-    const cobrado = new Prisma.Decimal(venta).minus(descuento).toFixed(2)
+  const pago = (venta: string, descuento: string, propina = '0.00', cargos = '0.00'): NormalizedDeliveryPayment => {
+    const cobrado = new Prisma.Decimal(venta).plus(cargos).minus(descuento).toFixed(2)
     return {
       currency: 'MXN',
       saleAmount: venta,
-      merchantFees: '0.00',
+      merchantFees: cargos,
       discountAmount: descuento,
       tipAmount: propina,
       externallyPaidSale: cobrado,
@@ -215,6 +215,26 @@ describe('reconcileDeliveryOrderFromProvider (Tarea 13)', () => {
     expect(accion).toMatchObject({ status: 'CONFIRMED', settlement: 'REFUNDED', refundPaymentId: refund.id, origin: 'PROVIDER' })
     expect((await prisma.orderItem.findUniqueOrThrow({ where: { id: item.b.id } })).removedAt).not.toBeNull()
     expect(await prisma.activityLog.count({ where: { venueId, entityId: order.id, action: 'DELIVERY_ORDER_REPRICED' } })).toBe(1)
+  })
+
+  it('hz:9509ef76:D1 · los cargos del comercio siguen a la foto: la columna que lee la factura queda con los de la foto nueva', async () => {
+    const { order, foto } = await sembrar(
+      [
+        { linea: 'a', nombre: 'Cochinita', precio: '150.00' },
+        { linea: 'b', nombre: 'Horchata', precio: '50.00' },
+      ],
+      pago('200.00', '0.00', '0.00', '5.00'),
+    )
+    expect((await prisma.order.findUniqueOrThrow({ where: { id: order.id } })).deliveryFeeAmount.toString()).toBe('5')
+    proveedorDevuelve(foto(['a'], pago('150.00', '0.00', '0.00', '3.00'), { providerAccepted: true }))
+
+    const r = await reconcileDeliveryOrderFromProvider(order.id, { trigger: 'ROUTE' })
+
+    expect(r.outcome).toBe('REFUNDED')
+    const o = await prisma.order.findUniqueOrThrow({ where: { id: order.id } })
+    expect(o.deliveryFeeAmount.toString()).toBe('3')
+    expect(o.total.toString()).toBe('153')
+    expect(o.paidAmount.toString()).toBe('153')
   })
 
   it('la linea SIGUE presente ⇒ CONFIRMED/PENDING, cero dinero, sigue en el barrido', async () => {

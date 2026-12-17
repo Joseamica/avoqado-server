@@ -591,6 +591,7 @@ async function reprecio(
     subtotal: d(pay.saleAmount),
     discountAmount: d(pay.discountAmount),
     tipAmount: d(pay.tipAmount),
+    deliveryFeeAmount: d(pay.merchantFees), // hz:9509ef76:D1: la columna que lee la factura sigue a la foto
     total: d(pay.saleAmount).plus(d(pay.merchantFees)).minus(d(pay.discountAmount)),
     paidAmount: pesos(p.pagadoCents),
     remainingBalance: d(pay.cashDueSale).plus(d(pay.cashDueTip)),

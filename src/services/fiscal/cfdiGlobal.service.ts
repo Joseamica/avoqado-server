@@ -2535,6 +2535,8 @@ export const ORDER_SELECT = {
   total: true,
   discountAmount: true,
   serviceChargeAmount: true,
+  // hz:9509ef76:D1: los cargos del comercio de un pedido de una app de reparto, como la individual (`reconstruirConceptos`).
+  deliveryFeeAmount: true,
   // C1: el contrato decide si un ticket con IVA mezclado entra (IVA incluido) o sale con su motivo.
   contratoDePrecio: true,
   // hz:e1c9f36f:D1: cómo se guardó el precio de los extras (`reconstruirConceptos`), como la individual.
@@ -2978,6 +2980,8 @@ export interface GlobalCandidateOrder extends Pick<OrdenParaConceptos, 'reservat
   total: any
   discountAmount?: any
   serviceChargeAmount?: any
+  /** hz:9509ef76:D1: cargos del comercio de un pedido de una app de reparto (`reconstruirConceptos`). */
+  deliveryFeeAmount?: any
   /** C1: el contrato con que se cobró (IVA incluido / aparte / sin constancia). Opcional sólo para las pruebas de antes de C1. */
   contratoDePrecio?: string | null
   /** B3a: filas `OrderDiscount` con su reparto (B2). Ausente = ninguna. */

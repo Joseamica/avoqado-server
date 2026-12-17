@@ -177,6 +177,24 @@ describe('ingestDeliveryOrder', () => {
     expect(callArg.update).not.toHaveProperty('contratoDePrecio')
   })
 
+  it('🔴 hz:9509ef76:D1 · los cargos del comercio (bolsa, envío propio) quedan en `deliveryFeeAmount`, que lee la factura', async () => {
+    const normalized = makeNormalized({
+      payment: makePayment({ merchantFees: '5.00', externallyPaidSale: '95.00' }),
+    })
+    await ingestDeliveryOrder(normalized, link)
+    const callArg = (prisma.order.upsert as jest.Mock).mock.calls[0][0]
+    expect(callArg.create.deliveryFeeAmount.toString()).toBe('5')
+    expect(callArg.create.total.toString()).toBe('95') // venta + cargos, como antes
+    // Una reingesta no toca el dinero que fijó el `create:` (lo cambia sólo el reprecio de la conciliación).
+    expect(callArg.update).not.toHaveProperty('deliveryFeeAmount')
+  })
+
+  it('control — sin cargos, `deliveryFeeAmount` queda en 0', async () => {
+    await ingestDeliveryOrder(makeNormalized(), link)
+    const callArg = (prisma.order.upsert as jest.Mock).mock.calls[0][0]
+    expect(callArg.create.deliveryFeeAmount.toString()).toBe('0')
+  })
+
   it('lanza si el venue del channel link no existe', async () => {
     ;(prisma.venue.findUnique as jest.Mock).mockResolvedValue(null)
 

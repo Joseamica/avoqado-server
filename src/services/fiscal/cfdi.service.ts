@@ -2062,11 +2062,37 @@ export interface OrdenParaConceptos {
   items: RenglonParaCfdi[]
   discountAmount?: any
   serviceChargeAmount?: any
+  /** hz:9509ef76:D1: en un pedido de una app de reparto, sus cargos del comercio (bolsa, envío propio); los guarda la ingesta. */
+  deliveryFeeAmount?: any
   /** Filas `OrderDiscount` con su reparto (B2). Ausente = ninguna. */
   orderDiscounts?: FilaDeDescuento[] | null
   /** hz:e1c9f36f:D1: de dónde nació la cuenta; las reservas y el delivery guardan los extras ya por todas las piezas. */
   reservationId?: string | null
   originSystem?: string | null
+}
+
+export const MOTIVO_CARGOS_DE_LA_APP_CON_IVA_DISTINTO =
+  'Este pedido de una app de reparto lleva cargos (bolsa o envío) y productos con IVA distinto de 16 %: la factura de esos cargos todavía no cubre ese caso. Repórtalo a soporte.'
+
+/**
+ * hz:9509ef76:D1 · Los cargos del comercio de un pedido de una app de reparto (bolsa, envío propio, pedido pequeño): la app se los
+ * cobra al cliente y se los liquida al negocio dentro del mismo cobro, así que son venta del negocio y van en su propio concepto.
+ * Uber sólo manda su suma, sin el tipo: un solo concepto con la clave general del SAT (catálogo del 4-dic-2026) 90101800 «Servicios
+ * de comida para llevar y a domicilio», E48 «Unidad de servicio», al 16 % (el IVA lo trae el precio). Investigación:
+ * `docs/audit/2026-12-16-cargo-del-comercio-uber/` del workspace.
+ */
+function conceptoDeCargosDeLaApp(order: OrdenParaConceptos): RenglonParaCfdi | null {
+  if (order.originSystem !== 'DELIVERY_PLATFORM') return null
+  const cents = centavos(order.deliveryFeeAmount)
+  if (cents <= 0) return null
+  return {
+    productName: 'Cargos del pedido a domicilio',
+    quantity: 1,
+    unitPrice: new Prisma.Decimal(cents).div(100),
+    discountAmount: 0,
+    product: { satProductKey: '90101800', satUnitKey: 'E48', objetoImp: '02', taxRate: 0.16, category: null },
+    tratamiento: 'IVA_16',
+  }
 }
 
 /**
@@ -2134,7 +2160,12 @@ export function reconstruirConceptos(order: OrdenParaConceptos, _orderId: string
     vivos.some(v => !!v.conceptos[0]?.orderPromotionId) ||
     // Tarea 6 (Codex r3 R3-1): un precio por kilo derivado de lo cobrado, aunque quede con 2 decimales ($2.16); y el de los extras.
     vivos.some(v => v.precioDerivado)
-  return { items: cobrables, motivos: validarConceptos(cobrables), requiereReglaDelPac }
+  // hz:9509ef76:D1: los cargos de la app siguen el IVA de la comida; con productos a otra tasa no se sabe cuál, y se detiene.
+  const cargos = conceptoDeCargosDeLaApp(order)
+  if (cargos && cobrables.some(c => tasaDelConcepto(c) !== 0.16))
+    return { items: cobrables, motivos: [MOTIVO_CARGOS_DE_LA_APP_CON_IVA_DISTINTO] }
+  const conceptos = cargos ? [...cobrables, cargos] : cobrables
+  return { items: conceptos, motivos: validarConceptos(conceptos), requiereReglaDelPac }
 }
 
 /**
@@ -2291,6 +2322,8 @@ export async function loadOrderForCfdiFromDb(
       tipAmount: true,
       discountAmount: true,
       serviceChargeAmount: true,
+      // hz:9509ef76:D1: los cargos del comercio de un pedido de una app de reparto (`conceptoDeCargosDeLaApp`).
+      deliveryFeeAmount: true,
       // Candados de la rama mixta (plan 3): cómo se cobró el precio y si la venta está liquidada.
       contratoDePrecio: true,
       paymentStatus: true,

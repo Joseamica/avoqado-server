@@ -341,6 +341,8 @@ export async function ingestDeliveryOrder(
             contratoDePrecio: 'IVA_INCLUIDO',
             discountAmount: descuento,
             tipAmount: tip,
+            // hz:9509ef76:D1: los cargos del comercio (bolsa, envío propio) viven en su columna; la factura los lee de aquí.
+            deliveryFeeAmount: merchantFees,
             total,
             // Partial payment tracking: cuánto liquidó la plataforma vs. cuánto queda por
             // cobrar en persona (efectivo contra entrega).
