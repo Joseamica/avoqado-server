@@ -1,5 +1,5 @@
 import { lockTableOrderScope } from '@/services/shared/tableOrderLock'
-import { Prisma, OrderType, OrderSource, OrderStatus } from '@prisma/client'
+import { Prisma, OrderType, OrderSource, OrderStatus, PaymentStatus } from '@prisma/client'
 import { assertVenueSalesEnabled } from '@/services/venueSalesGuard'
 import { turnoAbiertoDeLaCaja } from '@/services/shared/turnoDeCaja'
 import { cajaDeLaPeticion } from '@/services/shared/cajaDelAparato'
@@ -39,6 +39,87 @@ function anticipoAplicable(
   if (!reservaTraeAnticipoPorAplicar(reserva) || !reserva.depositAmount) return null
   const aplicado = Prisma.Decimal.min(reserva.depositAmount, total)
   return aplicado.greaterThan(0) ? aplicado : null
+}
+
+type DestinoDeLaUnion = { orderNumber: string; status: OrderStatus; paymentStatus: PaymentStatus }
+
+/**
+ * hz:e1c9f36f:D3 · ¿La cuenta de esta llegada se juntó con otra («Fusionar cuentas»)? La fusión la deja CANCELLED con
+ * `mergedIntoOrderId` y pasa su servicio a la cuenta destino, que no trae `reservationId`. Devuelve la cuenta donde hoy se cobra (sigue
+ * la cadena si esa también se juntó con otra; `destino` null si ya no existe), o null si no se juntó. Lo leen la apertura de la cuenta
+ * (para no abrir otra: cobro doble) y «Deshacer llegada» (para negarse).
+ */
+export async function cuentaUnidaDeLaLlegada(
+  tx: Prisma.TransactionClient,
+  { reservationId, venueId }: { reservationId: string; venueId: string },
+): Promise<{ destino: ({ id: string } & DestinoDeLaUnion) | null } | null> {
+  // Manda la MARCA de la unión, no el estado (Astra): si dinero tardío le cambia el estado a la cuenta unida, su servicio sigue allá.
+  // El índice `Order_reservationId_alive_or_merged_key` deja una sola por reserva.
+  const unida = await tx.order.findFirst({
+    where: { reservationId, venueId, mergedIntoOrderId: { not: null } },
+    select: { mergedIntoOrderId: true },
+  })
+  if (!unida?.mergedIntoOrderId) return null
+  let id = unida.mergedIntoOrderId
+  // ponytail: tope de 10 uniones encadenadas (en la vida real son 1 o 2); más allá se trata como destino perdido.
+  for (let salto = 0; salto < 10; salto++) {
+    const fila = await tx.order.findFirst({
+      where: { id, venueId },
+      select: { id: true, orderNumber: true, status: true, paymentStatus: true, mergedIntoOrderId: true },
+    })
+    if (!fila) return { destino: null }
+    if (!fila.mergedIntoOrderId)
+      return { destino: { id: fila.id, orderNumber: fila.orderNumber, status: fila.status, paymentStatus: fila.paymentStatus } }
+    id = fila.mergedIntoOrderId
+  }
+  return { destino: null }
+}
+
+/** hz:e1c9f36f:D3 · La cuenta viva de la llegada: la suya o, si se juntó con otra, la que la recibió (null si ninguna sigue viva). */
+export async function cuentaVivaDeLaLlegada(
+  tx: Prisma.TransactionClient,
+  { reservationId, venueId }: { reservationId: string; venueId: string },
+): Promise<string | null> {
+  const unida = await cuentaUnidaDeLaLlegada(tx, { reservationId, venueId })
+  if (unida) return unida.destino && !ALIVE_ORDER_EXCLUDED_STATUSES.includes(unida.destino.status) ? unida.destino.id : null
+  const propia = await tx.order.findFirst({
+    where: { reservationId, venueId, status: { notIn: ALIVE_ORDER_EXCLUDED_STATUSES } },
+    select: { id: true },
+  })
+  return propia?.id ?? null
+}
+
+/** hz:e1c9f36f:D3 · Código del 409 de una venta ligada a una cita cuya cuenta ya se juntó con otra. */
+export const RESERVATION_ORDER_MERGED = 'RESERVATION_ORDER_MERGED'
+
+/** hz:e1c9f36f:D3 · El índice de «una cuenta por reserva» (contando la unida). Forma del P2002 como `esChoqueDelUnico` la lee. */
+export const UNICO_CUENTA_DE_LA_RESERVA = { indice: 'Order_reservationId_alive_or_merged_key', columnas: ['reservationId'] }
+
+/** hz:e1c9f36f:D3 · Código del 409 de una venta ligada a una cita que ya tiene su cuenta, abierta o pagada (sin fusión). */
+export const RESERVATION_ORDER_EXISTS = 'RESERVATION_ORDER_EXISTS'
+
+/** hz:e1c9f36f:D3 · El texto de «la cuenta de esta cita se juntó con otra». `siSeCobraAhi` sólo cuando la cuenta destino sigue por
+ *  cobrar (Codex r2 #4: nunca «cóbrala ahí» con una cuenta cancelada, pagada o perdida). */
+export function textoDeCuentaUnida(
+  destino: DestinoDeLaUnion | null,
+  { siSeCobraAhi, siNo }: { siSeCobraAhi: string; siNo: string },
+): string {
+  if (!destino) return `La cuenta de esta cita ya se juntó con otra cuenta: ${siNo}.`
+  const cuenta = `la cuenta ${destino.orderNumber}`
+  if (ALIVE_ORDER_EXCLUDED_STATUSES.includes(destino.status))
+    return `La cuenta de esta cita se juntó con ${cuenta}, que ya se canceló: ${siNo}.`
+  if (destino.paymentStatus === 'PAID' || destino.status === 'COMPLETED')
+    return `La cuenta de esta cita se juntó con ${cuenta}, que ya se pagó: ${siNo}.`
+  return `La cuenta de esta cita ya se juntó con ${cuenta}, donde va su servicio: ${siSeCobraAhi}.`
+}
+
+/** hz:e1c9f36f:D3 · El texto de una venta ligada a una cita que ya tiene su cuenta viva, sin fusión. */
+export function textoDeCitaConCuenta(cuenta: DestinoDeLaUnion): string {
+  if (cuenta.paymentStatus === 'REFUNDED')
+    return `La cuenta ${cuenta.orderNumber} de esta cita ya se reembolsó: si la vuelves a cobrar, hazlo en una venta nueva.`
+  if (cuenta.paymentStatus === 'PAID' || cuenta.status === 'COMPLETED')
+    return `Esta cita ya se pagó en la cuenta ${cuenta.orderNumber}: no se cobra otra vez. Si vendes algo más, hazlo en una venta nueva.`
+  return `Esta cita ya tiene su cuenta ${cuenta.orderNumber}: cóbrala ahí.`
 }
 
 /**
@@ -83,10 +164,17 @@ export async function createOrderFromReservation(
   const { reservationId, venueId } = input
 
   // 1. Idempotency check — only an ALIVE order counts. Same predicate as the
-  // partial unique index `Order_reservationId_alive_key` (status NOT IN
-  // CANCELLED, DELETED): a cancelled order must not block its replacement,
+  // partial unique index `Order_reservationId_alive_or_merged_key` (alive, or
+  // merged into another one): a cancelled order must not block its replacement,
   // and two concurrent check-ins can't both insert (the loser gets P2002,
   // which the caller catches OUTSIDE the tx and resolves to the winner's order).
+  // hz:e1c9f36f:D3: si su cuenta se juntó con otra, la cita ya se cobra allá: se contesta con esa (viva) y nunca se abre otra. Va
+  // antes que la cuenta propia: la marca de la unión manda aunque dinero tardío le cambie el estado a la cuenta unida (Astra).
+  const unida = await cuentaUnidaDeLaLlegada(tx, { reservationId, venueId })
+  if (unida)
+    return unida.destino && !ALIVE_ORDER_EXCLUDED_STATUSES.includes(unida.destino.status)
+      ? { orderId: unida.destino.id, created: false }
+      : null
   const existing = await tx.order.findFirst({
     where: { reservationId, venueId, status: { notIn: ALIVE_ORDER_EXCLUDED_STATUSES } },
     select: { id: true },

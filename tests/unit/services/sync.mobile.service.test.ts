@@ -361,9 +361,6 @@ describe('sync.mobile.service processIntents', () => {
       true,
       expect.any(Function),
       undefined,
-      {
-        desdeLaColaSinRed: true,
-      },
     )
   })
 
@@ -529,7 +526,6 @@ describe('sync.mobile.service processIntents', () => {
       true,
       expect.any(Function),
       undefined,
-      { desdeLaColaSinRed: true },
     )
     expect(acks[1]).toMatchObject({ status: 'ACKED', result: { orderId: 'order-2', version: 8 } })
   })
@@ -859,7 +855,6 @@ describe('sync.mobile.service processIntents', () => {
       true,
       expect.any(Function),
       undefined,
-      { desdeLaColaSinRed: true },
     )
   })
 
@@ -2259,7 +2254,6 @@ describe('ADD_ITEMS — la cortesía y las cantidades no se cuelan por el replay
       true,
       expect.any(Function),
       expect.any(Date),
-      { desdeLaColaSinRed: true },
     )
   })
 

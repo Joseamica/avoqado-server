@@ -88,6 +88,7 @@ describe('D14 · deshacer la llegada con el anticipo pagado en línea', () => {
       },
       order: {
         findMany: jest.fn().mockResolvedValue(cuenta([anticipo])),
+        findFirst: jest.fn().mockResolvedValue(null),
         update: jest.fn().mockResolvedValue({ tableId: 'mesa-1' }),
       },
       payment: { count: jest.fn().mockResolvedValue(0) },
