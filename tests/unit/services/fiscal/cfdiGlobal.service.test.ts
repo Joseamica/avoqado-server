@@ -114,6 +114,28 @@ describe('globalLinesFromOrder — la línea global cuadra con el ticket (misma 
     expect(suma(lines)).toBe(11000) // 70 + 40, no 105
   })
 
+  it.each([
+    ['una reserva para 2', { reservationId: 'res-1' }],
+    ['un pedido de delivery', { originSystem: 'DELIVERY_PLATFORM' }],
+  ])('hz:e1c9f36f:D1 · %s, con el precio del extra ya por las 2 piezas, entra por lo cobrado (no se excluye)', (_caso, origen) => {
+    const lines = globalLinesFromOrder({
+      ...base,
+      ...origen,
+      payments: pagos(230),
+      items: [
+        itemP({
+          productName: 'Corte',
+          quantity: 2,
+          unitPrice: Dc(100),
+          total: Dc(230),
+          modifiers: [{ name: 'Esmalte', price: Dc(30), quantity: 1 }],
+        }),
+      ],
+    } as any)
+    expect(suma(lines)).toBe(23000)
+    expect(ORDER_SELECT).toMatchObject({ reservationId: true, originSystem: true })
+  })
+
   it('GROSS venta por peso: la línea vale lo cobrado (precio × kilos)', () => {
     const lines = globalLinesFromOrder({
       ...base,
@@ -432,6 +454,24 @@ describe('C1 · ticketParaGlobal — entra con su foto o sale con su motivo', ()
     expect(ticketParaGlobal(ticket([item('cafe', 'IVA_0', 200)], 200) as any)).toMatchObject({
       ok: true,
       orden: { porTratamiento: { IVA_0: 20000 } },
+    })
+  })
+  it('hz:e1c9f36f:D1 · mezclado, reserva para 2 con el extra ya por las 2 piezas: entra y congela 2 cortes y 2 esmaltes', () => {
+    const corte = item('corte', 'IVA_16', 230, {
+      quantity: 2,
+      unitPrice: Dc(100),
+      modifiers: [{ name: 'Esmalte', price: Dc(30), quantity: 1 }],
+    })
+    expect(ticketParaGlobal(ticket([corte, item('libro', 'EXENTO', 50)], 280, { reservationId: 'res-1' }) as any)).toMatchObject({
+      ok: true,
+      orden: {
+        porTratamiento: { IVA_16: 23000, EXENTO: 5000 },
+        conceptosReales: [
+          { cantidad: 2, precio: '100.000000', tratamiento: 'IVA_16' },
+          { cantidad: 2, precio: '15.000000', tratamiento: 'IVA_16' },
+          { cantidad: 1, precio: '50.000000', tratamiento: 'EXENTO' },
+        ],
+      },
     })
   })
   it('🔴 todo-16: entra con las líneas de hoy y la forma de su cobro mayor', () => {

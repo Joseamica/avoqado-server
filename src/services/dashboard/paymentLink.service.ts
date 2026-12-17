@@ -579,6 +579,19 @@ const WHERE_DE_LA_VISTA: Record<VistaDeLigas, Prisma.PaymentLinkWhereInput | nul
  */
 const PRODUCT_GROUP_SELECT = { select: { id: true, name: true } } as const
 
+/**
+ * Una liga de importe fijo no puede pasar del tope por cobro: el pago la rechazaría con «El monto excede el máximo
+ * permitido por transacción» cuando el cliente ya la abrió (hz:a9c7eb49:D1). Mismo tope que el cobro.
+ */
+export function exigirImporteDentroDelTope(amountType: string | null | undefined, amount: number | null | undefined) {
+  if (amountType !== 'FIXED' || amount == null) return
+  const maximo = getStripeChargeBoundsCents().max / 100
+  if (amount > maximo) {
+    const tope = maximo.toLocaleString('es-MX', { style: 'currency', currency: 'MXN' })
+    throw new BadRequestError(`El máximo por liga de pago es ${tope}. Divide el cobro en dos ligas.`)
+  }
+}
+
 export async function createPaymentLink(
   venueId: string,
   data: CreatePaymentLinkData,
@@ -606,6 +619,7 @@ export async function createPaymentLink(
   }
   const previous = await previousCreation()
   if (previous) return previous
+  exigirImporteDentroDelTope(data.amountType, data.amount)
   await assertVenueSalesEnabled(venueId)
   if (data.customerId) {
     const customer = await prisma.customer.findFirst({ where: { id: data.customerId, venueId, active: true }, select: { id: true } })
@@ -1165,6 +1179,7 @@ export async function updatePaymentLink(
   const effectiveAmountType = data.amountType ?? existing.amountType
   const effectiveAmount = data.amount !== undefined ? data.amount : existing.amount != null ? Number(existing.amount) : null
   const touchesBase = data.amount !== undefined || data.amountType !== undefined || data.items !== undefined
+  if (data.amount !== undefined || data.amountType !== undefined) exigirImporteDentroDelTope(effectiveAmountType, effectiveAmount)
   rechazarDescuentoEnDonacion(existing.purpose, data.discount)
   if (data.discount !== undefined || touchesBase) {
     const keptFoto = data.discount === undefined ? ((existing.discount as unknown as DescuentoDeLiga | null) ?? null) : null
