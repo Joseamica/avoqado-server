@@ -39,7 +39,7 @@
     {
       "permiso": "tables:update",
       "archivo": "avoqado-server/src/services/mobile/sync.mobile.service.ts",
-      "linea": 262
+      "linea": 348
     }
   ],
   "plan": [
