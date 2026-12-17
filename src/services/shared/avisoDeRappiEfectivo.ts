@@ -13,7 +13,7 @@ import socketManager from '../../communication/sockets'
  *  · `RAPPI_CASH_ORDER_OTHER_MEDIUM`: se cobró por otro medio (tarjeta, transferencia): la tarifa de Rappi no está en el cajón.
  *  · `DELIVERY_CANCELLED_AFTER_CASH`: la plataforma canceló un pedido que la caja ya había cobrado (la bitácora la escribe la
  *    cancelación dentro de su candado; aquí sólo se notifica).
- *  · `DELIVERY_CANCELLED_AFTER_INVOICE` / `…_AFTER_GLOBAL`: la plataforma canceló un pedido que ya tiene factura, suya o global
+ *  · `DELIVERY_CANCELLED_AFTER_INVOICE` / `…_AFTER_GLOBAL`: se canceló (la plataforma o el negocio) un pedido que ya tiene factura, suya o global
  *    (hz:e1c9f36f:D4). Nadie la cancela sola ante el SAT: lo decide quien administra.
  */
 export type AvisoDeRappiEfectivo = 'RAPPI_CASH_ON_CANCELLED_ORDER' | 'RAPPI_CASH_ORDER_OTHER_MEDIUM'
@@ -37,13 +37,14 @@ const MENSAJE: Record<MotivoDeAviso, { titulo: string; texto: string }> = {
     texto: 'La plataforma canceló un pedido que ya se cobró en la caja: ponte de acuerdo con ella o devuélvele el dinero al cliente.',
   },
   DELIVERY_CANCELLED_AFTER_INVOICE: {
-    titulo: 'La plataforma canceló un pedido con factura',
+    titulo: 'Se canceló un pedido con factura',
     texto:
       'Avoqado no la cancela sola: si su factura ya está timbrada y la venta no se hizo, cancélala en Facturación con el motivo «03 - No se llevó a cabo la operación».',
   },
   DELIVERY_CANCELLED_AFTER_GLOBAL: {
-    titulo: 'La plataforma canceló un pedido con factura',
-    texto: 'La venta entró a la factura global: si ya está timbrada y la venta no se hizo, pídele a tu contador que revise cómo quitarla.',
+    titulo: 'Se canceló un pedido con factura',
+    texto:
+      'La venta entró a la factura global de su periodo: si ya está timbrada y la venta no se hizo, pídele a tu contador que revise cómo quitarla.',
   },
 }
 

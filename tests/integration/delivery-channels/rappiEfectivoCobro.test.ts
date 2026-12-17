@@ -369,7 +369,7 @@ describe('Rappi 2b: cobrar un pedido con repartidor propio en efectivo', () => {
         expect(recibidos[0].message).toContain(`Pedido ${folio}, factura A-7.`)
         expect(recibidos[0].message).toContain('si su factura ya está timbrada y la venta no se hizo')
         expect(recibidos[0].message).toContain('03 - No se llevó a cabo la operación')
-        expect(`${recibidos[0].title} ${recibidos[0].message}`).not.toMatch(/ya facturado|sigue vigente/)
+        expect(recibidos[0].title).toBe('Se canceló un pedido con factura')
       }
       expect((await prisma.order.findUniqueOrThrow({ where: { id: orderId } })).status).toBe('CANCELLED')
     },
@@ -421,7 +421,7 @@ describe('Rappi 2b: cobrar un pedido con repartidor propio en efectivo', () => {
     })
     expect(recibidos.map(r => r.recipientId).sort()).toEqual([staffId, duena.id].sort())
     expect(recibidos[0].message).toContain(`Pedido ${folio}, factura G-3.`)
-    expect(recibidos[0].message).toContain('global')
+    expect(recibidos[0].message).toContain('la factura global de su periodo')
     await prisma.staffOrganization.deleteMany({ where: { staffId: duena.id } })
     await prisma.notification.deleteMany({ where: { recipientId: duena.id } })
     await prisma.staff.delete({ where: { id: duena.id } })

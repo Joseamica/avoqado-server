@@ -212,7 +212,8 @@ async function avisarSiTieneFactura(order: { id: string; venueId: string; orderN
       detalle: `Pedido ${order.orderNumber}${folio ? `, factura ${folio}` : ''}.`,
     })
   } catch (error) {
-    logger.error('🚨 [DeliveryCancel] pedido cancelado: no se pudo revisar si ya tenía factura — revísala en Facturación', {
+    // Con el prefijo que vigila BetterStack, como los demás avisos de reparto. El caso se encuentra siempre: venta cancelada con CFDI vivo.
+    logger.error('🚨 [Rappi efectivo] Pedido cancelado: no se pudo revisar si ya tenía factura — revísala en Facturación', {
       venueId: order.venueId,
       orderId: order.id,
       orderNumber: order.orderNumber,

@@ -301,12 +301,12 @@
       "linea": 94
     },
     {
-      "ruta": "Problema: aviso La plataforma canceló un pedido con factura",
+      "ruta": "Problema: aviso Se canceló un pedido con factura",
       "archivo": "avoqado-server/src/services/shared/avisoDeRappiEfectivo.ts",
       "linea": 40
     },
     {
-      "ruta": "Problema: aviso, entró a la factura global",
+      "ruta": "Problema: aviso, entró a la factura global de su periodo",
       "archivo": "avoqado-server/src/services/shared/avisoDeRappiEfectivo.ts",
       "linea": 46
     }

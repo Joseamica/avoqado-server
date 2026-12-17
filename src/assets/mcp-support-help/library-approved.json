@@ -866,7 +866,7 @@
       "gateKind": "FEATURE"
     },
     "dashboard/facturas/reenviar-descargar-o-cancelar-factura": {
-      "sha256": "cdef2cecf9f1c195d3f8f4d0d83db5156d600b76c4a76ecaa5b79d11c248fb30",
+      "sha256": "e6a3f490db02edf0035cc13edf12f19ef1ab3b4bcee371ae7fc37ce1917bbfc4",
       "requiredPermissions": [
         "cfdi:view"
       ],
