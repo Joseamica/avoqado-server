@@ -1,8 +1,8 @@
 {
   "pagina": "windows/recibos/imprimir-y-reimprimir-recibo",
   "sourceRepo": "avoqado-android",
-  "sourceRef": "d126be170ecc03da5ed13994eeafd7126d97f33b",
-  "version": "develop en d126be170 (sale en 2.25.81 o después)",
+  "sourceRef": "02776b67be619efa5bb2d06a13aab9499db2dfb6",
+  "version": "develop en 02776b67b (sale en 2.25.81 o después)",
   "pasos": [
     {
       "paso": 1,
@@ -55,37 +55,37 @@
     {
       "paso": 4,
       "archivo": "app/src/main/java/com/avoqado/pos/orders/presentation/OrdersScreen.kt",
-      "linea": 1069,
+      "linea": 1077,
       "cita": "\"Imprimir ticket\""
     },
     {
       "paso": 6,
       "archivo": "app/src/main/java/com/avoqado/pos/orders/presentation/OrdersScreen.kt",
-      "linea": 1071,
+      "linea": 1079,
       "cita": "\"Imprimir ticket ${i + 1} · ${cobro.methodLabel} ${\"$%,.2f\".format(cobro.amount)}\""
     },
     {
       "paso": 4,
       "archivo": "app/src/main/java/com/avoqado/pos/orders/presentation/OrdersViewModel.kt",
-      "linea": 515,
+      "linea": 585,
       "cita": "fun imprimirTicket(orderId: String, paymentId: String, deLaVenta: Boolean = false) {"
     },
     {
       "paso": 6,
       "archivo": "app/src/main/java/com/avoqado/pos/orders/presentation/OrdersViewModel.kt",
-      "linea": 515,
+      "linea": 585,
       "cita": "fun imprimirTicket(orderId: String, paymentId: String, deLaVenta: Boolean = false) {"
     },
     {
       "paso": 5,
       "archivo": "app/src/main/java/com/avoqado/pos/orders/presentation/OrdersScreen.kt",
-      "linea": 1065,
+      "linea": 1073,
       "cita": "PrimaryButton(text = \"Imprimir ticket de la venta\", onClick = imprimirVenta, enabled = !ticket.imprimiendo, fullWidth = true)"
     },
     {
       "paso": 5,
       "archivo": "app/src/main/java/com/avoqado/pos/orders/presentation/OrdersViewModel.kt",
-      "linea": 503,
+      "linea": 573,
       "cita": "fun imprimirTicketDeLaVenta(orderId: String) {"
     }
   ],
@@ -122,17 +122,17 @@
     {
       "ruta": "Problema: Imprimir ticket sólo en un pedido que ya no debe y con payments:read",
       "archivo": "app/src/main/java/com/avoqado/pos/orders/presentation/OrdersViewModel.kt",
-      "linea": 479
+      "linea": 549
     },
     {
       "ruta": "Problema: sin red, «Sin conexión: el ticket se trae del servidor…»",
       "archivo": "app/src/main/java/com/avoqado/pos/orders/presentation/OrdersViewModel.kt",
-      "linea": 54
+      "linea": 59
     },
     {
       "ruta": "Problema: cobro movido a otra venta, «Este cobro ya es de otra venta…»",
       "archivo": "app/src/main/java/com/avoqado/pos/orders/presentation/OrdersViewModel.kt",
-      "linea": 61
+      "linea": 66
     },
     {
       "ruta": "Problema: la venta cambió (devolución o cobro de más), «Esta venta cambió después de cobrarse…»",
@@ -142,7 +142,7 @@
     {
       "ruta": "Problema: «Imprimir ticket de la venta» sólo con dos cobros o más, sin devolución y que sumen la venta",
       "archivo": "app/src/main/java/com/avoqado/pos/orders/presentation/OrdersViewModel.kt",
-      "linea": 490
+      "linea": 560
     },
     {
       "ruta": "El ticket dice el nombre de cada descuento, premio o cortesía; si no suman exacto, «Descuento»",
@@ -158,6 +158,11 @@
       "ruta": "Problema: una cuenta de un solo pago trae sus productos; sin respuesta del servidor dice «Saldo pendiente»",
       "archivo": "app/src/main/java/com/avoqado/pos/payment/presentation/ReciboDeMesa.kt",
       "linea": 106
+    },
+    {
+      "ruta": "Un paquete sale con su precio y sus productos sin precio; el regalado dice «(Cortesía)»",
+      "archivo": "app/src/main/java/com/avoqado/pos/printing/data/model/ComboPrintLines.kt",
+      "linea": 60
     }
   ],
   "aparato": {

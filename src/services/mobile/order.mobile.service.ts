@@ -71,6 +71,7 @@ import {
 import { deliveryTenderLabel } from '../delivery-channels/core/deliveryTenderProvisioning.service'
 import { avisarDineroDeRappi, type AvisoDeRappiEfectivo } from '../shared/avisoDeRappiEfectivo'
 import { copiaQueCuadra, copiaSinProductos } from '../shared/lineasDelTicket'
+import { NOMBRE_DEL_DESCUENTO_SELECT, nombreParaElCliente } from '../shared/ticketTotals'
 import { importePorPesoDeLaPeticionCents } from '../shared/importePorPeso'
 import { rechazarAccionDeCobroSobreRappiEnEfectivo } from '../shared/rappiEfectivoGuard'
 import { assertCardOrderMoneyFrozenInTx, assertNotCardOnlineOrderInTx, assertNotFolioInTx } from '../online-ordering/card/guards'
@@ -3333,9 +3334,7 @@ export async function createOrderWithItems(venueId: string, input: CreateOrderIn
   // D13: con el vendedor de baja, el canje va a nombre de quien quedó la venta (la sesión).
   const staffDelCanje = prep.vendedorDeBaja ? prep.validatedStaffId : input.staffId
   // D7 B: si ya se canjeó dentro de la transacción (la caja nueva), aquí sólo va lo de después del commit.
-  const canjeRevisado = created.revisado
-    ? await terminarCanjeRevisado(venueId, order.id, input, created.revisado, staffDelCanje)
-    : null
+  const canjeRevisado = created.revisado ? await terminarCanjeRevisado(venueId, order.id, input, created.revisado, staffDelCanje) : null
   // S5: el combo canjeado en la transacción lo dice, con lo que falta cobrar leído AHÍ (la caja cobra eso, aunque falle la relectura).
   const stampReward = canjeRevisado
     ? created.amountDueCents !== undefined
@@ -3892,7 +3891,7 @@ export async function getOrder(venueId: string, orderId: string): Promise<OrderD
       },
       // D15: el reparto sólo para decir qué fila quedó fija al cobrar vales (`congeladoPorVales`); no viaja.
       orderDiscounts: {
-        select: { id: true, discountId: true, name: true, amount: true, reparto: true },
+        select: { id: true, amount: true, reparto: true, ...NOMBRE_DEL_DESCUENTO_SELECT },
       },
       // Promociones vendidas en la cuenta — el POS agrupa sus líneas bajo el
       // nombre del combo tal como se cobró (snapshot), no el nombre vivo.
@@ -3982,6 +3981,8 @@ export async function getOrder(venueId: string, orderId: string): Promise<OrderD
       id: d.id,
       discountId: d.discountId ?? null,
       name: d.name,
+      // hz:eee2741e:D3 (aditivo): el nombre para el papel del cliente; `name` puede ser la razón interna de una terminal vieja.
+      ticketName: nombreParaElCliente(d),
       amount: Number(d.amount),
       congeladoPorVales: esFilaDeValeV7(d.reparto),
     })),

@@ -1,67 +1,67 @@
 {
   "pagina": "tpv/recibos/imprimir-y-reimprimir-recibo",
   "sourceRepo": "avoqado-tpv",
-  "sourceRef": "031f14db2969606125a4a04c9f8f30bdd402a660",
-  "version": "2.16.0",
+  "sourceRef": "bf13c6afb9818f43dbec9440606a122ff5dcf2de",
+  "version": "main en bf13c6afb (sale en la siguiente a la 2.24.1)",
   "pasos": [
     {
       "paso": 1,
       "archivo": "app/src/main/java/com/jaac/avoqado_tpv/features/payment/presentation/PaymentScreen.kt",
-      "linea": 2275,
+      "linea": 2488,
       "cita": "text = if (isPrinting) \"...\" else \"Imprimir\""
     },
     {
       "paso": 1,
       "archivo": "app/src/main/java/com/jaac/avoqado_tpv/features/payment/presentation/angelpay/AngelPaySuccessContent.kt",
-      "linea": 583,
+      "linea": 608,
       "cita": "text = if (isPrinting) \"...\" else \"Imprimir\""
     },
     {
       "paso": 2,
       "archivo": "app/src/main/java/com/jaac/avoqado_tpv/core/presentation/screens/WelcomeScreen.kt",
-      "linea": 958,
+      "linea": 964,
       "cita": "label = \"Pagos\""
     },
     {
       "paso": 3,
       "archivo": "app/src/main/java/com/jaac/avoqado_tpv/features/payments/presentation/PaymentsScreen.kt",
-      "linea": 140,
+      "linea": 143,
       "cita": "contentDescription = \"Seleccionar para imprimir\""
     },
     {
       "paso": 3,
       "archivo": "app/src/main/java/com/jaac/avoqado_tpv/features/payments/presentation/PaymentsScreen.kt",
-      "linea": 395,
+      "linea": 405,
       "cita": "text = \"Toca los pagos para seleccionarlos (máx. 20)\""
     },
     {
       "paso": 4,
       "archivo": "app/src/main/java/com/jaac/avoqado_tpv/features/payments/presentation/PaymentsScreen.kt",
-      "linea": 175,
+      "linea": 179,
       "cita": "Text(\"${selectedPaymentsForPrint.size}\")"
     },
     {
       "paso": 5,
       "archivo": "app/src/main/java/com/jaac/avoqado_tpv/features/payments/presentation/PaymentsScreen.kt",
-      "linea": 884,
+      "linea": 896,
       "cita": "title = { Text(\"Imprimir pagos\") }"
     },
     {
       "paso": 5,
       "archivo": "app/src/main/java/com/jaac/avoqado_tpv/features/payments/presentation/PaymentsScreen.kt",
-      "linea": 923,
+      "linea": 935,
       "cita": "text = \"Individual\","
     },
     {
       "paso": 5,
       "archivo": "app/src/main/java/com/jaac/avoqado_tpv/features/payments/presentation/PaymentsScreen.kt",
-      "linea": 952,
+      "linea": 964,
       "cita": "text = \"Resumen\","
     },
     {
       "paso": 5,
       "archivo": "app/src/main/java/com/jaac/avoqado_tpv/features/payments/presentation/PaymentsScreen.kt",
-      "linea": 984,
+      "linea": 996,
       "cita": "Text(\"Imprimir\")"
     }
   ],
@@ -83,42 +83,47 @@
     {
       "ruta": "Antes Nexgo: sólo imprime el N86",
       "archivo": "app/src/main/java/com/jaac/avoqado_tpv/features/payment/presentation/angelpay/AngelPayPaymentViewModel.kt",
-      "linea": 433
+      "linea": 487
     },
     {
-      "ruta": "Antes PAX: los botones del recibo sólo con «Opciones de Recibo»",
+      "ruta": "Antes PAX: los botones del recibo sólo con «Opciones de ticket»",
       "archivo": "app/src/main/java/com/jaac/avoqado_tpv/features/payment/presentation/PaymentScreen.kt",
-      "linea": 2219
+      "linea": 2431
     },
     {
-      "ruta": "Antes PAX: el interruptor «Opciones de Recibo» en Configuración de Pago",
+      "ruta": "Antes PAX: el interruptor «Opciones de ticket» en Configuración de Pago",
       "archivo": "app/src/main/java/com/jaac/avoqado_tpv/features/settings/presentation/SettingsScreen.kt",
       "linea": 304
     },
     {
       "ruta": "Antes PAX: imprimir sólo con impresora disponible",
       "archivo": "app/src/production/java/com/jaac/avoqado_tpv/features/payment/presentation/PaymentViewModel.kt",
-      "linea": 584
+      "linea": 670
     },
     {
       "ruta": "Problema PAX: «No se pudo imprimir»: el cobro sí quedó aprobado",
       "archivo": "app/src/main/java/com/jaac/avoqado_tpv/features/payment/presentation/PaymentScreen.kt",
-      "linea": 1009
+      "linea": 1157
     },
     {
       "ruta": "Problema PAX: «El cobro sí quedó aprobado.»",
       "archivo": "app/src/main/java/com/jaac/avoqado_tpv/features/payment/presentation/PaymentScreen.kt",
-      "linea": 1005
+      "linea": 1149
     },
     {
-      "ruta": "Problema PAX: «Volver al recibo»",
+      "ruta": "Problema PAX: «Volver al ticket»",
       "archivo": "app/src/main/java/com/jaac/avoqado_tpv/features/payment/presentation/PaymentScreen.kt",
-      "linea": 1011
+      "linea": 1159
     },
     {
       "ruta": "Problema Nexgo: «Esta terminal no tiene impresora»",
       "archivo": "app/src/main/java/com/jaac/avoqado_tpv/features/payment/presentation/angelpay/AngelPayPaymentViewModel.kt",
-      "linea": 4950
+      "linea": 5633
+    },
+    {
+      "ruta": "El ticket dice el nombre de cada descuento; si no hay nombres o no suman exacto, «Descuento»",
+      "archivo": "app/src/main/java/com/jaac/avoqado_tpv/core/printer/TotalesDelCobro.kt",
+      "linea": 38
     }
   ],
   "aparato": {

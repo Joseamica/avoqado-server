@@ -44,6 +44,9 @@ export const ReceiptDataSnapshotSchema = z.object({
         quantity: z.number(),
         price: z.number(),
         totalPrice: z.number(),
+        weightKg: z.number().nullable().optional(),
+        // hz:eee2741e:D2: pieza de un combo, en $0; el renglón de arriba es el combo con su precio.
+        pieza: z.boolean().optional(),
         modifiers: z
           .array(
             z.object({
