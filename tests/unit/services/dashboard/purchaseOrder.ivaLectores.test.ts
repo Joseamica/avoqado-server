@@ -222,6 +222,7 @@ describe('D8 · PDF de la orden de compra', () => {
   const llamadas = async (o: unknown) => {
     const text = jest.spyOn(PDFDocument.prototype, 'text')
     try {
+      prismaMock.$queryRaw.mockResolvedValue([{ id: 'po-1' }]) // el candado de la orden
       prismaMock.purchaseOrder.findUnique.mockResolvedValue(o as never)
       await service.generatePurchaseOrderPDF('venue-1', 'po-1')
       return text.mock.calls.map(args => ({ texto: String(args[0]), x: args[1] as unknown, y: args[2] as unknown, opts: args[3] as any }))
@@ -327,8 +328,8 @@ describe('D8 · PDF de la orden de compra', () => {
 
   it('🔴 la página sigue de x = 50 a 560: el IVA sale del ancho del nombre y las otras columnas no se mueven', async () => {
     const c = await llamadas(ordenMixta())
-    const encabezado = (texto: string) => c.find(x => x.texto === texto && x.y === c.find(h => h.texto === 'Artículo')!.y)!
-    const art = encabezado('Artículo')
+    const encabezado = (texto: string) => c.find(x => x.texto === texto && x.y === c.find(h => h.texto === 'Producto')!.y)!
+    const art = encabezado('Producto')
     const iva = encabezado('IVA')
     expect(art.x).toBe(50)
     expect(art.opts.width).toBeLessThan(250)
@@ -358,7 +359,7 @@ describe('D8 · PDF de la orden de compra', () => {
     expect(t).toContain(`${conTasa('IVA', 0.16, 16)}:`)
     expect(t).not.toContain('IVA')
     expect(t).not.toContain('IVA estimado:')
-    const art = c.find(x => x.texto === 'Artículo')!
+    const art = c.find(x => x.texto === 'Producto')!
     expect([art.x, art.opts.width]).toEqual([50, 250])
     const nombre = c.find(x => x.texto === 'Insumo harina')!
     expect(nombre.opts.width).toBe(250)
@@ -382,6 +383,7 @@ describe('D8 · PDF de la orden de compra', () => {
 
 describe('D8 · correo de la orden de compra', () => {
   const enviar = async (o: unknown) => {
+    prismaMock.$queryRaw.mockResolvedValue([{ id: 'po-1' }]) // el candado de la orden
     prismaMock.purchaseOrder.findUnique.mockResolvedValue(o as never)
     await expect(service.sendPurchaseOrderEmailAsync('venue-1', 'po-1')).resolves.toBe(true)
     return mockSend.mock.calls[0][0] as { html: string; text: string }

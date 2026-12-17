@@ -207,8 +207,9 @@ describe('al lote de origen', () => {
 
     await cancelar()
 
-    // La cantidad, con el lote; el importe, después, con el insumo ya bloqueado (su candado trae el costo vigente).
-    expect(prismaMock.stockBatch.update.mock.calls[0][0].data).toEqual({ remainingQuantity: { increment: D(2) } })
+    // La cantidad, con el lote y nombrando el importe que ya tenía (la base rechaza una cantidad sin importe, F1b); lo que suma,
+    // después, con el insumo ya bloqueado (su candado trae el costo vigente).
+    expect(prismaMock.stockBatch.update.mock.calls[0][0].data).toEqual({ remainingQuantity: { increment: D(2) }, remainingValue: D(4) })
     expect(sqlDe(2)).toContain('costPerUnit')
     const valor = prismaMock.stockBatch.update.mock.calls[1][0]
     expect(valor.where).toEqual({ id: 'lote-a' })

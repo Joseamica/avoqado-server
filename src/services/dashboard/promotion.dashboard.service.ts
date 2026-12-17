@@ -49,7 +49,7 @@ function toDto(row: any) {
 
 async function findOwnedOrThrow(venueId: string, promotionId: string) {
   const row = await prisma.promotion.findFirst({ where: { id: promotionId, venueId }, include: includeEstructura })
-  if (!row) throw new NotFoundError('No encontramos esa promoción en este establecimiento.')
+  if (!row) throw new NotFoundError('No encontramos esa promoción en esta sucursal.')
   return row
 }
 
@@ -64,7 +64,7 @@ async function assertProductsBelongToVenue(venueId: string, productIds: string[]
   if (encontrados.length !== unicos.length) {
     const halladas = new Set(encontrados.map(p => p.id))
     const faltante = unicos.find(id => !halladas.has(id))
-    throw new BadRequestError(`El producto ${faltante} no existe o no pertenece a este establecimiento.`)
+    throw new BadRequestError(`El producto ${faltante} no existe o no pertenece a esta sucursal.`)
   }
 }
 

@@ -206,13 +206,16 @@ const INVENTARIO: Record<string, number> = {
   'src/services/dashboard/costRecalculationTrigger.service.ts': 2,
   'src/services/dashboard/creditPack.dashboard.service.ts': 4,
   // 4 → 3 (2026-11-30, kiosco r2 #16): los nombres de la foto del recibo se leen en la entrega con `take` = ids pedidos.
-  'src/services/dashboard/creditPack.public.service.ts': 3,
+  // 3 → 2 (hz:433063d4:D18): NO es que la lectura quedara acotada. `getAvailablePacks` lleva `take` sólo cuando recibe `ids` (la carta de la
+  // tienda), y esta guardia deja de contarla al ver ese `take`. Sin `ids` (la ruta pública, el kiosco y la app) sigue SIN tope, como siempre.
+  'src/services/dashboard/creditPack.public.service.ts': 2,
   'src/services/dashboard/customer.dashboard.service.ts': 1,
   'src/services/dashboard/customerGroup.dashboard.service.ts': 2,
   'src/services/dashboard/discount.dashboard.service.ts': 2,
   'src/services/dashboard/discountEngine.service.ts': 3,
   'src/services/dashboard/feature.service.ts': 2,
-  'src/services/dashboard/fifoBatch.service.ts': 3,
+  // 3 → 2 (2026-12-15): se fue `getActiveBatchesFIFO`, que nadie llamaba.
+  'src/services/dashboard/fifoBatch.service.ts': 2,
   // 2026-09-01: 19 → 3. Las 16 agregaciones se reescribieron a GROUP BY en
   // Postgres (golden snapshots al centavo + integración con base real). Los 3
   // que quedan devuelven las FILAS al dashboard (contrato de la API, con select
@@ -220,7 +223,6 @@ const INVENTARIO: Record<string, number> = {
   // 2026-09-01 (tarde): 3 → 2. basic-metrics pasó a summary en SQL; sus listas de
   // compatibilidad llevan take (BASIC_METRICS_ROWS_CAP).
   'src/services/dashboard/generalStats.dashboard.service.ts': 2,
-  'src/services/dashboard/googleOAuth.service.ts': 1,
   'src/services/dashboard/impersonation.service.ts': 1,
   'src/services/dashboard/interVenueTransfer.service.ts': 4,
   'src/services/dashboard/itemCategory.dashboard.service.ts': 1,
@@ -332,7 +334,7 @@ const INVENTARIO: Record<string, number> = {
   'src/services/google-calendar/own-event-edit.service.ts': 1,
   'src/services/inventory/inventoryPosting.service.ts': 1,
   'src/services/inventory/reverseSalePosting.service.ts': 2,
-  'src/services/invitation.service.ts': 2,
+  'src/services/invitation.service.ts': 1,
   'src/services/launchCampaigns/launchCampaign.service.ts': 1,
   'src/services/legacy/mergedPayments.service.ts': 2,
   'src/services/liveDemo.service.ts': 1,

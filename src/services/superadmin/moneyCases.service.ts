@@ -3,6 +3,12 @@ import { Prisma } from '@prisma/client'
 import { BadRequestError, ConflictError, NotFoundError } from '../../errors/AppError'
 import prisma from '../../utils/prismaClient'
 import { logAction } from '../dashboard/activity-log.service'
+import { errorDePaquete } from '../creditPacks/erroresDelPaquete'
+import { CREDIT_PACK_UNBACKED } from '../creditPacks/paqueteEnElFolio'
+import { CREDIT_PACK_LINE_HELD } from '../shared/creditPacksOnPaidOrder'
+
+/** hz:433063d4:D18: los casos del paquete los cierra el folio (la entrega, «Devolver paquete» o «Retirar el paquete»), nunca la bandeja. */
+const CASOS_DEL_FOLIO: string[] = [CREDIT_PACK_UNBACKED, CREDIT_PACK_LINE_HELD]
 
 export type CierreTipo = 'DEVUELTO' | 'EXPLICADO'
 
@@ -170,14 +176,15 @@ const CASOS_DE_FLUJO_PROPIO: Record<string, string> = {
 
 export async function closeMoneyCase(params: { id: string; tipo: CierreTipo; texto: string; montoVisto: string | null; staffId: string }) {
   const { id, tipo, texto, montoVisto, staffId } = params
-  // Un solo UPDATE con candado: gana quien llega primero y sólo si el caso sigue abierto, con el monto que la persona vio y no es
-  // de los que cierra su propio flujo.
+  // Un solo UPDATE con candado: gana quien llega primero y sólo si el caso sigue abierto y con el monto que la persona vio.
+  // La categoría va en el mismo `where`: un caso del folio o de los que cierra su propio flujo (planes libres C) no se cierra aquí
+  // (ni se bloquea su fila sin la cuenta) aunque cambie entretanto.
   const cambio = await prisma.moneyAnomaly.updateMany({
     where: {
       id,
       resolvedAt: null,
+      category: { notIn: [...CASOS_DEL_FOLIO, ...Object.keys(CASOS_DE_FLUJO_PROPIO)] },
       amount: montoVisto === null ? null : new Prisma.Decimal(montoVisto),
-      category: { notIn: Object.keys(CASOS_DE_FLUJO_PROPIO) },
     },
     data: { resolvedAt: new Date(), resolvedBy: staffId, resolution: texto, resolutionKind: tipo },
   })
@@ -185,6 +192,7 @@ export async function closeMoneyCase(params: { id: string; tipo: CierreTipo; tex
   if (cambio.count === 0) {
     const actual = await prisma.moneyAnomaly.findUnique({ where: { id }, select: SELECT })
     if (!actual) throw new NotFoundError('No encontramos ese caso')
+    if (CASOS_DEL_FOLIO.includes(actual.category)) throw errorDePaquete('PACK_CASE_IN_FOLIO')
     if (actual.resolvedAt) {
       const [quien] = await armar([actual], new Date())
       throw new ConflictError(`Este caso ya lo cerró ${quien.resolvedByName ?? 'otra persona'} el ${fechaLarga(actual.resolvedAt)}`)

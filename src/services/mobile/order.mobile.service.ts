@@ -13,7 +13,8 @@ import { nombreDeLaClienta } from '../../utils/nombreDeLaClienta'
 import { filtroPorFolio } from '@/services/shared/filtroPorFolio'
 import { inventarioDelExtra, type InventarioDelExtra } from '@/services/inventory/inventarioDelExtra'
 import type { ValesSoltados } from './areaTicketV7.mobile.service'
-import { NO_ES_FOLIO_POR_PAGAR } from '../online-ordering/constants'
+import { NO_ES_FOLIO_POR_PAGAR, type FolioCambiado } from '../online-ordering/constants'
+import { publicarFolioCambiado } from '../online-ordering/traySocket'
 import type { HttpEnvelope } from './http-operation.mobile.service'
 import { prepareExchangeInTx, finishExchangeInTx, type ExchangeTxOutcome, type ExchangeTxEarly } from '../exchanges/exchangeTx'
 import { ExchangeGenerationChanged, type ExchangeSettleTxInput } from '../exchanges/exchangeSettle'
@@ -69,7 +70,8 @@ import {
 } from '../dashboard/tenderType.dashboard.service'
 import { deliveryTenderLabel } from '../delivery-channels/core/deliveryTenderProvisioning.service'
 import { avisarDineroDeRappi, type AvisoDeRappiEfectivo } from '../shared/avisoDeRappiEfectivo'
-import { copiaQueCuadra } from '../shared/lineasDelTicket'
+import { copiaQueCuadra, copiaSinProductos } from '../shared/lineasDelTicket'
+import { NOMBRE_DEL_DESCUENTO_SELECT, nombreParaElCliente } from '../shared/ticketTotals'
 import { importePorPesoDeLaPeticionCents } from '../shared/importePorPeso'
 import { rechazarAccionDeCobroSobreRappiEnEfectivo } from '../shared/rappiEfectivoGuard'
 import { assertCardOrderMoneyFrozenInTx, assertNotCardOnlineOrderInTx, assertNotFolioInTx } from '../online-ordering/card/guards'
@@ -120,6 +122,8 @@ import {
   type DescuentoManualDeMesa,
 } from '../shared/llaveDelDescuentoDeMesa'
 import { apartarCupon, cuponDeLaVenta, ligarCupon, montoDelCupon, textoDeRechazoDeCupon } from '../shared/cuponDeLaVenta'
+import { esRenglonDePaquete } from '../shared/baseSinPaquete'
+import { CON_PAQUETE, baseSinPaqueteDeLaCuentaEnTx, libreSinPaquete } from '../shared/baseSinPaqueteTx'
 import {
   aCentavos,
   comoJson,
@@ -235,7 +239,6 @@ import { rechazarSiAlgunoTieneTope } from '../shared/descuentoConTopeEnVales'
 import { esRenglonDeVale } from '../shared/renglonDeVale'
 import { desactivarSobresPendientesDeCuentaEnTx, esCuentaDeTarjetasEnTx, rechazarSiEsCuentaDeTarjetas } from '../giftCards/cuentaDeTarjetas'
 import {
-  activarSobresDeCuentaPagadaEnTx,
   canjearSobresEnTx,
   lockGiftCardsForUpdate,
   rechazarSiRegresaASobreDesactivado,
@@ -244,8 +247,9 @@ import {
   sobresDelCanje,
   type LockedGiftCard,
 } from '../giftCards/giftCardLedger'
+import { alQuedarPagadaEnTx } from '../creditPacks/entregaDelFolio'
 import { resolverPrueba, sobreDeLaPrueba, type PruebaDePosesion, type PruebaResuelta } from '../giftCards/giftCardProof'
-import { rechazoSellado, sellarSiEsDefinitivo, tomarLlaveDeCobro } from '../giftCards/giftCardPayKey'
+import { cerrarLlaveDeCobro, rechazoSellado, sellarSiEsDefinitivo, tomarLlaveDeCobro } from '../giftCards/giftCardPayKey'
 import { GiftCardError } from '../giftCards/giftCardErrors'
 import { MAX_SOBRES_POR_CUENTA, formatoPesos } from '../giftCards/giftCardLimits'
 import { ensureGiftCardTender, isGiftCardTenderKind, resolveGiftCardTenderForChargeInTx } from '../giftCards/giftCardTender'
@@ -256,7 +260,7 @@ import { MAX_TERMINAL_PAYMENT_CENTS } from '../shared/inputCaps'
 import type { SaleStampOutcome } from '../shared/loyaltyOnLateCustomer'
 import type { CalculoDelPremio, OpcionesDelCanje, OrigenDelCanje, StampRewardCanjeado } from '../wallet/redeemStampReward.service'
 import { textoDeFaltantes, tieneVariasPartes, type ParteDelPremio, type ParteSinUsar } from '../wallet/partesDelPremio'
-import { COMBO_CON_TARJETA_DE_REGALO, STAMP_COMBO_NO_GIFT_CARD, STAMP_COMBO_ONE_PAYMENT, ventaTraeComboEnTx } from '../wallet/ventaConCombo'
+import { STAMP_COMBO_ONE_PAYMENT } from '../wallet/ventaConCombo'
 import {
   CobroYaRegistrado,
   MesaAjenaSoloRecuperacion,
@@ -294,6 +298,7 @@ import {
 import { capturadaAntesDeLlegar, conHoraRealDelAparato, horaRealDelAparato, llegadaDeLaPeticion } from '../shared/horaRealDelAparato'
 import { cajaDelCobroDeLaPeticion, prepararCajaDelCobro } from '../shared/cajaDelCobro'
 import { cajaDelPago } from '../shared/cajaDelAparato'
+import { nombreDelPago } from '../shared/nombreDelPago'
 import {
   CUENTA_CON_ABONO,
   CUENTA_CON_ABONO_SIN_DESCUENTOS,
@@ -894,14 +899,6 @@ function cobrosConSaldoVivos(
   if (orden.status === 'CANCELLED') return 0
   return pagos.filter(p => p.status === 'COMPLETED' && p.type !== 'REFUND' && isGiftCardTenderKind(p.tenderType?.systemKind)).length
 }
-
-/**
- * hz:89bb2e77:D1: cómo se llama la forma de pago en el ticket del cliente. Manda el nombre del catálogo. Sin catálogo, el POS guarda la
- * tarjeta de otra terminal como `OTHER` con este `externalSource`: sale con el texto de su botón. Cualquier otro `externalSource` es texto
- * interno («Conciliación turno noche») o un código (`UBER_EATS`, `DASHBOARD_MANUAL`) y no va al papel (Codex r6 #2).
- */
-const nombreDelPago = (p: { method: string; tenderLabel?: string | null; externalSource?: string | null }): string | null =>
-  p.tenderLabel?.trim() || (p.method === 'OTHER' && p.externalSource === 'Tarjeta (terminal externa)' ? 'Tarjeta (otra terminal)' : null)
 
 /** hz:fa9494ad:D14: ¿el pago es el anticipo «Pagado en línea» de la reserva (o su reverso de «Deshacer llegada»)? */
 const esAnticipoEnLinea = (p: { tenderType?: { systemKind: string | null } | null }): boolean =>
@@ -1678,7 +1675,7 @@ export async function buildOrderItemsData(
   if (discounts.length !== discountIds.length) {
     const foundIds = discounts.map(discount => discount.id)
     const missingIds = discountIds.filter(id => !foundIds.includes(id))
-    throw new BadRequestError(`Descuento no encontrado o no pertenece a este local: ${missingIds.join(', ')}`)
+    throw new BadRequestError(`Descuento no encontrado o no pertenece a esta sucursal: ${missingIds.join(', ')}`)
   }
 
   // 🔴 D11: con la MISMA lectura que calcula la rebaja y antes de `validateDiscountActive`, la aprobación y la cortesía (un descuento ya
@@ -2175,7 +2172,7 @@ export async function prepararVentaDeMostrador(
   // de aquí sólo ve las líneas normales — sin este guard, un body vacío crearía
   // una orden de $0 en vez de rechazarse.
   if (input.items.length === 0) {
-    throw new BadRequestError('Se requiere al menos un artículo o una promoción')
+    throw new BadRequestError('Se requiere al menos un producto o una promoción')
   }
 
   for (const item of input.items) {
@@ -2189,7 +2186,7 @@ export async function prepararVentaDeMostrador(
     if (item.externalId != null && (typeof item.externalId !== 'string' || !item.externalId || item.externalId.length > 256)) {
       throw new BadRequestError('Identificador de producto inválido')
     }
-    if (item.discountId) throw new BadRequestError('Un artículo no puede tener cortesía y descuento al mismo tiempo')
+    if (item.discountId) throw new BadRequestError('Un producto no puede tener cortesía y descuento al mismo tiempo')
     if (item.promotionRef) throw new BadRequestError('Una promoción no puede darse de cortesía al crear la cuenta')
     if (input.canCompItems !== true || !input.performedBy) throw new ForbiddenError('No tienes permiso para dar cortesías')
   }
@@ -2503,7 +2500,7 @@ export async function crearVentaDeMostradorEnTx(
   const orderDiscount =
     cupon?.discount ?? (input.orderDiscountId ? await tx.discount.findFirst({ where: { id: input.orderDiscountId, venueId } }) : null)
   if (input.orderDiscountId && !orderDiscount) {
-    throw new BadRequestError(`Descuento no encontrado o no pertenece a este local: ${input.orderDiscountId}`)
+    throw new BadRequestError(`Descuento no encontrado o no pertenece a esta sucursal: ${input.orderDiscountId}`)
   }
   // El cupón ya se validó con sus fechas, que mandan sobre las del descuento.
   // D19 (encargo 01765a): en la cola el tope de usos no rechaza una venta ya cobrada (el efectivo ya está en el cajón); el uso cuenta.
@@ -3042,7 +3039,7 @@ export async function crearVentaDeMostradorEnTx(
     select: { subtotal: true, serviceChargeAmount: true, paidAmount: true },
   })
   if (!recalculada) {
-    throw new NotFoundError('No encontramos esa cuenta en este establecimiento.')
+    throw new NotFoundError('No encontramos esa cuenta en esta sucursal.')
   }
   // El subtotal SÍ es autoridad del motor (ya trae las líneas del combo).
   const subtotalConPromociones = Number(recalculada.subtotal)
@@ -3337,9 +3334,7 @@ export async function createOrderWithItems(venueId: string, input: CreateOrderIn
   // D13: con el vendedor de baja, el canje va a nombre de quien quedó la venta (la sesión).
   const staffDelCanje = prep.vendedorDeBaja ? prep.validatedStaffId : input.staffId
   // D7 B: si ya se canjeó dentro de la transacción (la caja nueva), aquí sólo va lo de después del commit.
-  const canjeRevisado = created.revisado
-    ? await terminarCanjeRevisado(venueId, order.id, input, created.revisado, staffDelCanje)
-    : null
+  const canjeRevisado = created.revisado ? await terminarCanjeRevisado(venueId, order.id, input, created.revisado, staffDelCanje) : null
   // S5: el combo canjeado en la transacción lo dice, con lo que falta cobrar leído AHÍ (la caja cobra eso, aunque falle la relectura).
   const stampReward = canjeRevisado
     ? created.amountDueCents !== undefined
@@ -3454,7 +3449,7 @@ export async function cotizarVentaDeMostrador(venueId: string, input: CreateOrde
 
   const orderDiscount = input.orderDiscountId ? await prisma.discount.findFirst({ where: { id: input.orderDiscountId, venueId } }) : null
   if (input.orderDiscountId && !orderDiscount) {
-    throw new BadRequestError(`Descuento no encontrado o no pertenece a este local: ${input.orderDiscountId}`)
+    throw new BadRequestError(`Descuento no encontrado o no pertenece a esta sucursal: ${input.orderDiscountId}`)
   }
   if (orderDiscount) validateDiscountActive(orderDiscount, { horaDeLaVenta: undefined, enLaCola: false })
   if (orderDiscount?.type === 'COMP' && (input.canCompItems !== true || !input.performedBy)) {
@@ -3896,7 +3891,7 @@ export async function getOrder(venueId: string, orderId: string): Promise<OrderD
       },
       // D15: el reparto sólo para decir qué fila quedó fija al cobrar vales (`congeladoPorVales`); no viaja.
       orderDiscounts: {
-        select: { id: true, discountId: true, name: true, amount: true, reparto: true },
+        select: { id: true, amount: true, reparto: true, ...NOMBRE_DEL_DESCUENTO_SELECT },
       },
       // Promociones vendidas en la cuenta — el POS agrupa sus líneas bajo el
       // nombre del combo tal como se cobró (snapshot), no el nombre vivo.
@@ -3986,6 +3981,8 @@ export async function getOrder(venueId: string, orderId: string): Promise<OrderD
       id: d.id,
       discountId: d.discountId ?? null,
       name: d.name,
+      // hz:eee2741e:D3 (aditivo): el nombre para el papel del cliente; `name` puede ser la razón interna de una terminal vieja.
+      ticketName: nombreParaElCliente(d),
       amount: Number(d.amount),
       congeladoPorVales: esFilaDeValeV7(d.reparto),
     })),
@@ -4031,17 +4028,19 @@ export async function getOrder(venueId: string, orderId: string): Promise<OrderD
       isCortesia: item.isCortesia ?? false,
       cortesiaReason: item.cortesiaReason ?? null,
     })),
-    payments: (flattenedOrder.payments || []).filter((p: any) => !esAnticipoEnLinea(p)).map((p: any) => ({
-      id: p.id,
-      amount: Number(p.amount),
-      tipAmount: Number(p.tipAmount),
-      method: p.method,
-      status: p.status,
-      createdAt: p.createdAt,
-      processedBy: p.processedBy ? `${p.processedBy.firstName} ${p.processedBy.lastName}`.trim() : null,
-      esSaldoDeTarjeta: isGiftCardTenderKind(p.tenderType?.systemKind),
-      tenderLabel: nombreDelPago(p),
-    })),
+    payments: (flattenedOrder.payments || [])
+      .filter((p: any) => !esAnticipoEnLinea(p))
+      .map((p: any) => ({
+        id: p.id,
+        amount: Number(p.amount),
+        tipAmount: Number(p.tipAmount),
+        method: p.method,
+        status: p.status,
+        createdAt: p.createdAt,
+        processedBy: p.processedBy ? `${p.processedBy.firstName} ${p.processedBy.lastName}`.trim() : null,
+        esSaldoDeTarjeta: isGiftCardTenderKind(p.tenderType?.systemKind),
+        tenderLabel: nombreDelPago(p),
+      })),
     promotions: (flattenedOrder.promotions || []).map((p: any) => {
       const snapshot = (p.snapshotJson ?? {}) as { name?: string; type?: string; pricingMode?: string }
       return {
@@ -4158,7 +4157,7 @@ export async function updateOrderDetailsInTransaction(
         where: { id: input.customerId, venueId },
         select: { id: true, firstName: true, lastName: true },
       })
-      if (!customer) throw new BadRequestError('Cliente no encontrado en este venue')
+      if (!customer) throw new BadRequestError('Cliente no encontrado en esta sucursal')
       data.customerId = customer.id
       // Follow the customer's name on the check label ONLY when the check has
       // no explicit name yet (never clobber a name the waiter typed). Checked
@@ -4329,9 +4328,21 @@ export async function applyOrderDiscountInTransaction(
   await assertCardOrderMoneyFrozenInTx(tx, { venueId, orderId })
   const order = await tx.order.findFirst({
     where: { id: orderId, venueId },
-    select: { id: true, paymentStatus: true, discountAmount: true, paidAmount: true, subtotal: true, originSystem: true, customerId: true },
+    select: {
+      id: true,
+      paymentStatus: true,
+      discountAmount: true,
+      paidAmount: true,
+      subtotal: true,
+      originSystem: true,
+      customerId: true,
+      // hz:433063d4:D18: ¿trae un renglón de paquete? En esta misma consulta; sin él, ninguna lectura más.
+      _count: CON_PAQUETE,
+    },
   })
   if (!order) throw new NotFoundError('Order not found')
+  // hz:433063d4:D18: lo que no es paquete, en centavos, leído bajo el candado cuando se pide; `null` = la cuenta no trae paquete.
+  const sinPaqueteEnTx = async () => (order._count?.items ? baseSinPaqueteDeLaCuentaEnTx(tx, orderId) : null)
   // R11 (Codex r5): la cabecera de una importada manda y sus renglones traen el IVA dentro y por pieza; rearmarla aquí cobraría
   // el IVA dos veces (P12). Esos cambios se hacen en el POS externo.
   rechazarSiEsImportada(order)
@@ -4410,8 +4421,11 @@ export async function applyOrderDiscountInTransaction(
     await rechazarSiHayCobroEnLaTerminal(tx, { venueId, orderId })
 
     // 🔴 MONEY: en centavos enteros y sólo lo que TODAVÍA no está descontado (el mismo recorte que el del catálogo).
-    const subtotalCents = aCentavos(order.subtotal)
-    const quedaCents = Math.max(0, subtotalCents - aCentavos(order.discountAmount))
+    // hz:433063d4:D18: con un paquete en la cuenta, la base es lo que no es paquete (`null` sin paquete).
+    const sinPaquete = await sinPaqueteEnTx()
+    const subtotalCents = sinPaquete ?? aCentavos(order.subtotal)
+    const hoyCents = Math.max(0, aCentavos(order.subtotal) - aCentavos(order.discountAmount))
+    const quedaCents = sinPaquete === null ? hoyCents : Math.min(hoyCents, sinPaquete)
     if (quedaCents <= 0) throw new BadRequestError('La cuenta ya no tiene nada por descontar')
     const brutoCents = manual.type === 'PERCENTAGE' ? porcentajeEnCentavos(subtotalCents, value) : Math.min(aCentavos(value), subtotalCents)
     const amountCents = Math.min(brutoCents, quedaCents)
@@ -4441,7 +4455,9 @@ export async function applyOrderDiscountInTransaction(
     // 🔴 D1 (hz:6d7988af, dirección A, Codex r2 #4): se decide con el recálculo REAL, aquí dentro: ¿quedó en $0 la mercancía? Un % se
     // re-deriva sin la pieza que regaló un premio y otro % (el cupón de la TPV) puede subir: cuenta el resultado, no una predicción. Si
     // regala sin el permiso, el 403 deshace la transacción entera (la fila y el recálculo).
-    const regala = aCentavos(totalesManual.subtotal) - aCentavos(totalesManual.discountAmount) <= 0
+    // hz:433063d4:D18: con paquete, regala si deja en $0 lo que no es paquete (el paquete se sigue cobrando a su precio).
+    const regala =
+      (sinPaquete === null ? aCentavos(totalesManual.subtotal) - aCentavos(totalesManual.discountAmount) : (await sinPaqueteEnTx())!) <= 0
     if (regala && !puedeRegalar) throw new RegaloSinPermisoError()
     const autorizo = regala ? (aprobacion?.porPin ?? aplicoManual) : null
     if (autorizo) await tx.orderDiscount.update({ where: { id: fila.id }, data: { authorizedById: autorizo } })
@@ -4481,11 +4497,12 @@ export async function applyOrderDiscountInTransaction(
   // del tope; los candados de la ruta piden el PIN antes. Lo que reproduce la cola sin red (o una respuesta perdida) ya lo dio la mesa:
   // no se rechaza, como el tope de usos. El aviso dice en cuánto va la cuenta (QA en la D3: con otro descuento puesto, el «Subtotal» de
   // la pantalla ya llega al mínimo y el mesero no sabría por qué).
-  // `yaPuestos` (centavos) = los descuentos guardados sin ESTE.
-  const rechazarSiNoLlegaAlMinimo = (subtotal: unknown, yaPuestos: number) => {
+  // `yaPuestos` (centavos) = los descuentos guardados sin ESTE. hz:433063d4:D18: `sinPaquete` (centavos) = lo que no es paquete sin
+  // ESTE descuento: con un paquete en la cuenta, el mínimo no lo cuenta (`null` sin paquete).
+  const rechazarSiNoLlegaAlMinimo = (subtotal: unknown, yaPuestos: number, sinPaquete: number | null = null) => {
     if (discount.minPurchaseAmount == null) return
     const yaDescontado = Math.max(0, yaPuestos)
-    const baseDelMinimo = Math.max(0, aCentavos(subtotal) - yaDescontado)
+    const baseDelMinimo = Math.min(Math.max(0, aCentavos(subtotal) - yaDescontado), sinPaquete ?? Infinity)
     if (baseDelMinimo >= aCentavos(discount.minPurchaseAmount)) return
     const vaEn = `${yaDescontado > 0 ? 'con los descuentos ya puestos, ' : ''}la cuenta va en $${(baseDelMinimo / 100).toFixed(2)}`
     throw new BadRequestError(
@@ -4610,7 +4627,9 @@ export async function applyOrderDiscountInTransaction(
       await conservarDescuentoHistorico(tx, orderId, order.discountAmount)
       const { medirCuentaSinEscribir } = await import('../shared/repartoDescuentoTx')
       const cuenta = await medirCuentaSinEscribir(tx, orderId)
-      if (cuenta.renglones.some(r => !r.isCortesia)) rechazarSiNoLlegaAlMinimo(cuenta.subtotal, aCentavos(cuenta.descuento))
+      // hz:433063d4:D18: el renglón del paquete no es un platillo por regalar (la cortesía lo salta) ni cuenta para el mínimo.
+      if (cuenta.renglones.some(r => !r.isCortesia && !esRenglonDePaquete(r)))
+        rechazarSiNoLlegaAlMinimo(cuenta.subtotal, aCentavos(cuenta.descuento), await sinPaqueteEnTx())
     }
     const { compWholeOrderInTransaction } = await import('./comp-item.mobile.service')
     const reason = discount.name.trim() || 'Cortesía'
@@ -4654,7 +4673,8 @@ export async function applyOrderDiscountInTransaction(
   // Espejo de `applyDiscount` en order.tpv.service.ts y del
   // `remainingDiscountable` que ya usan discount.tpv.service.ts y
   // discountEngine.service.ts.
-  const remainingDiscountable = Math.max(0, subtotal - Number(order.discountAmount || 0))
+  // hz:433063d4:D18: con un paquete en la cuenta, a lo más lo que no es paquete (el paquete se cobra a su precio).
+  const remainingDiscountable = libreSinPaquete(Math.max(0, subtotal - Number(order.discountAmount || 0)), await sinPaqueteEnTx())
   // D2 (12-nov): el % en centavos enteros, mitad hacia arriba (en pesos flotantes 10 % de $21.35 daba $2.13).
   // D13: una cortesía CON tope descuenta lo que queda (hasta el tope, abajo), nunca su `value` guardado (100, o 0 si el panel lo esconde).
   const rawAmount =
@@ -4721,7 +4741,15 @@ export async function applyOrderDiscountInTransaction(
   }
   // Va después de «ya está aplicado» y del tope; los candados de la ruta piden el PIN antes. El importe de esta fila ya re-derivado se
   // descuenta de los descuentos guardados: lo que queda es la base sin ESTE descuento.
-  if (!opciones.enLaCola) rechazarSiNoLlegaAlMinimo(totals.subtotal, aCentavos(totals.discountAmount) - aCentavos(final))
+  if (!opciones.enLaCola) {
+    // hz:433063d4:D18: con paquete, lo que no es paquete tras el recálculo, más lo que guardó ESTE (la base sin él).
+    const sinPaquete = await sinPaqueteEnTx()
+    rechazarSiNoLlegaAlMinimo(
+      totals.subtotal,
+      aCentavos(totals.discountAmount) - aCentavos(final),
+      sinPaquete === null ? null : sinPaquete + aCentavos(final),
+    )
+  }
   return { row: { ...row, amount: final }, totals }
 }
 
@@ -5190,14 +5218,14 @@ export async function splitOrderItemsInTransaction(
   const sourceItemIds = new Set(source.items.map(i => i.id))
   if (strictItems) {
     if (new Set(itemIds).size !== itemIds.length)
-      throw new BadRequestError('No repitas artículos al separar la cuenta', 'SPLIT_DUPLICATE_ITEM_IDS')
+      throw new BadRequestError('No repitas productos al separar la cuenta', 'SPLIT_DUPLICATE_ITEM_IDS')
     if (itemIds.some(id => !sourceItemIds.has(id)))
-      throw new BadRequestError('Todos los artículos deben pertenecer a esta cuenta', 'SPLIT_ITEM_NOT_IN_SOURCE')
+      throw new BadRequestError('Todos los productos deben pertenecer a esta cuenta', 'SPLIT_ITEM_NOT_IN_SOURCE')
   }
   const toMove = itemIds.filter(id => sourceItemIds.has(id))
-  if (toMove.length === 0) throw new BadRequestError('Los artículos no pertenecen a esta cuenta')
+  if (toMove.length === 0) throw new BadRequestError('Los productos no pertenecen a esta cuenta')
   if (toMove.length >= sourceItemIds.size) {
-    throw new BadRequestError('Debe quedar al menos un artículo en la cuenta original')
+    throw new BadRequestError('Debe quedar al menos un producto en la cuenta original')
   }
 
   // 🔴 Una promoción se mueve COMPLETA o no se mueve (audit 2026-08-13): mover
@@ -5216,7 +5244,7 @@ export async function splitOrderItemsInTransaction(
   const movedPromotionIds: string[] = []
   for (const [orderPromotionId, count] of promoLineCount) {
     if (count.moving > 0 && count.moving < count.total) {
-      throw new BadRequestError('Una promoción se mueve completa a la otra cuenta: selecciona todos sus artículos o ninguno.')
+      throw new BadRequestError('Una promoción se mueve completa a la otra cuenta: selecciona todos sus productos o ninguno.')
     }
     if (count.moving === count.total && count.moving > 0) movedPromotionIds.push(orderPromotionId)
   }
@@ -5307,6 +5335,7 @@ export async function splitOrderItems(venueId: string, orderId: string, itemIds:
     venueId,
     data: { newOrderId: newOrder.id, newOrderNumber: newOrder.orderNumber, items: movedCount },
   })
+  avisarQueCambioLaCuenta(venueId, source.id) // hz:d9cc7052:D2: la mesa pasó a tener otra cuenta y ésta debe menos
 
   return {
     source: { id: source.id, orderNumber: source.orderNumber, total: sourceTotals.total, version: sourceTotals.version },
@@ -5411,7 +5440,7 @@ export async function splitOrderBySeatInTransaction(tx: TxConReintento, venueId:
 
   const seats = [...bySeat.keys()].sort((a, b) => a - b)
   if (seats.length < 2) {
-    throw new BadRequestError('Se necesitan al menos dos asientos con artículos para dividir por puesto')
+    throw new BadRequestError('Se necesitan al menos dos asientos con productos para dividir por puesto')
   }
 
   // El asiento más bajo se queda en la cuenta original.
@@ -5498,6 +5527,7 @@ export async function splitOrderBySeat(venueId: string, orderId: string, staffId
     venueId,
     data: { seats: created.seatsToMove, created: created.results.length },
   })
+  avisarQueCambioLaCuenta(venueId, created.source.id) // hz:d9cc7052:D2, igual que separar
 
   return {
     source: { id: created.source.id, orderNumber: created.source.orderNumber, total: sourceTotals.total, seat: created.seats[0] },
@@ -5639,7 +5669,7 @@ export async function mergeOrdersInTransaction(
   rechazarSiLaCuentaTieneVales(target, source)
 
   if (source._count.items === 0) {
-    throw new BadRequestError('La cuenta origen no tiene artículos')
+    throw new BadRequestError('La cuenta origen no tiene productos')
   }
   if (source.orderDiscounts.length > 0) {
     throw new BadRequestError(
@@ -5712,7 +5742,7 @@ export async function mergeOrdersInTransaction(
   await rechazarSiEsCuentaDeTarjetas(tx, sourceOrderId, 'uniones con otra cuenta')
   await rechazarSiEsCuentaDeTarjetas(tx, targetOrderId, 'uniones con otra cuenta')
   if (freshSource._count.items === 0) {
-    throw new BadRequestError('La cuenta origen no tiene artículos')
+    throw new BadRequestError('La cuenta origen no tiene productos')
   }
   if (freshSource.orderDiscounts.length > 0 || freshSource.serviceCharges.some(sc => !sc.isAutomatic)) {
     throw new BadRequestError('La cuenta origen recibió descuentos o cobros durante la fusión — vuelve a intentar')
@@ -6550,6 +6580,8 @@ export interface AbonoEnTx {
   ventaCerrada: boolean
   /** Pedidos en línea 1c (S1): la cuenta estaba CANCELADA y este dinero capturado la reabrió ⇒ quien llama no arma la comanda. */
   reabiertaDeCancelada: boolean
+  /** hz:433063d4:D18: lo que la reapertura de un folio dejó cambiado (un folio sólo de paquetes, «Entregado»): se publica tras el commit. */
+  folioCambiado?: FolioCambiado
   /**
    * hz:bdd815fd:D2: al leerla bajo el candado de este cobro, la cuenta estaba VIVA (ni anulada ni borrada) y era una cuenta propia de
    * Avoqado (no de SoftRestaurant, de una plataforma de reparto ni de Rappi): la única que puede callar el aviso de abono esperado.
@@ -6870,6 +6902,7 @@ export async function registrarAbonoEnTx(
   // 🔴 Rappi 2b (T8): el estado de un pedido de Rappi lo dicta Rappi. Si lo canceló y después llega efectivo ya capturado, el dinero
   // se registra, el pedido SIGUE cancelado y se avisa (post-commit). Antes salía de CANCELADA y quedaba COMPLETED si cubría.
   const rappiCanceladaConDinero = fresh.source === 'RAPPI' && claseDeEstado(fresh.status) === 'CANCELADA' && !cobroNuevo
+  const folioCambiado: FolioCambiado = {}
   const estado =
     !cobroNuevo && !lockedAreaCheckout && !esVentaCerrada(fresh.paymentStatus) && fresh.source !== 'RAPPI'
       ? await reabrirSiRecibeDinero(tx, {
@@ -6883,6 +6916,7 @@ export async function registrarAbonoEnTx(
           canal: canalDeReapertura,
           idempotencyKey: input.idempotencyKey ?? null,
           staffId: effectiveStaffId ?? null,
+          folioCambiado,
         })
       : fresh.status
   // 🔴 Pedidos en línea 1c, S1 (Codex plan r1 #7): una cuenta CANCELADA que se reabre por dinero ya capturado no vuelve a la
@@ -7112,6 +7146,9 @@ export async function registrarAbonoEnTx(
   if (entrada.lineasDelTicket != null && !copiaDelTicket) {
     logger.warn(`payCash: la copia del ticket no cuadra con lo cobrado o no cabe; no se guarda (orden ${orderId})`)
   }
+  // hz:a029cb6b:D28: el único cobro de la venta y al centavo: el comprobante enseña sus productos y descuentos, no «Pago parcial».
+  const cobraLaCuentaCompleta = saldaAqui && previousPayments.length === 0 && balance.total.eq(balance.paidAmount)
+  const guardarCopia = copiaDelTicket && !(cobraLaCuentaCompleta && copiaSinProductos(copiaDelTicket))
 
   const horaDelAparatoDelCobro = entrada.createdAt
     ? null
@@ -7140,7 +7177,7 @@ export async function registrarAbonoEnTx(
       // La cota de 24 h se mide contra la LLEGADA de la petición (Codex D93 r2 #2), no contra el momento de escribir.
       // (propiedad escrita, no `...`: la gramática cerrada del cobro, paymentShiftClaim.callers.guard)
       clientCreatedAt: horaDelAparatoDelCobro,
-      processorData: copiaDelTicket ? ({ lineasDelTicket: copiaDelTicket } as unknown as Prisma.InputJsonValue) : undefined,
+      processorData: guardarCopia ? ({ lineasDelTicket: copiaDelTicket } as unknown as Prisma.InputJsonValue) : undefined,
       amount: amountDecimal,
       tipAmount: tipDecimal,
       // Redondeo de efectivo: el ajuste del cajón, aparte de la venta (que queda exacta).
@@ -7281,14 +7318,14 @@ export async function registrarAbonoEnTx(
     })
     postingId = posting?.id ?? null
     // R8 (tarjetas de regalo): la cuenta de tarjetas que queda pagada activa sus sobres en ESTA transacción.
-    await activarSobresDeCuentaPagadaEnTx(tx, { venueId, orderId, staffId: effectiveStaffId ?? null, items: txItems })
+    await alQuedarPagadaEnTx(tx, { venueId, orderId, staffId: effectiveStaffId ?? null, items: txItems })
   } else if (cobro.cerrada && !areaFinalization.areaTicketOrder) {
     // S0.3: dinero ya capturado sobre una venta CERRADA (S1): sin efectos de saldar, pero una cuenta de tarjetas devuelta deja su
     // anomalía en ESTA transacción (no reactiva sobres: la función es idempotente). Sin renglón de tarjeta, sale sin consultar sobres.
     // `findFirst` y no un `findMany` con tope de 1: la ventana de `findManySinTopeGuard` vería ese tope y daría por acotado el
     // `txItems` de arriba, que no lo está.
     const renglonDeTarjeta = await tx.orderItem.findFirst({ where: { orderId, ...WHERE_RENGLON_DE_TARJETA }, select: { giftCardId: true } })
-    await activarSobresDeCuentaPagadaEnTx(tx, {
+    await alQuedarPagadaEnTx(tx, {
       venueId,
       orderId,
       staffId: effectiveStaffId ?? null,
@@ -7374,6 +7411,7 @@ export async function registrarAbonoEnTx(
     isFullyPaid: efectosDeSaldar,
     ventaCerrada: cobro.cerrada,
     reabiertaDeCancelada,
+    ...(folioCambiado.estado ? { folioCambiado } : {}),
     cuentaPropiaVivaAlCobrar: claseDeEstado(fresh.status) === 'VIVA' && fresh.originSystem === 'AVOQADO' && fresh.source !== 'RAPPI',
     aplicadoCents,
     cambioCents,
@@ -8151,6 +8189,7 @@ export async function payCashOrder(venueId: string, orderId: string, input: Cash
   if (orderFullyPaid && marcarCocina && !paymentResult.reabiertaDeCancelada) {
     await armarComandasTrasCommit(venueId, orderId, 'PAID')
   }
+  publicarFolioCambiado(venueId, orderId, paymentResult.folioCambiado)
   // S6 (ronda 1): «¿por qué no salió la comanda?» queda en ActivityLog, sólo cuando de verdad se omitió una (había cocina y se saldó).
   // hz:ce654971:D5 (Codex r1 #2): `debeMarcarCocina` contesta `true` en duda; aquí se AFIRMA que había cocina, así que se pregunta con
   // certeza (sólo en este caso raro: venta tardía de la terminal ya saldada).
@@ -8345,6 +8384,23 @@ export async function getGiftCardPaymentByKey(venueId: string, idempotencyKey: s
       ? mapDigitalReceiptResponse(payment.receipts[0], await resolveAutofacturaAvailable(payment.orderId))
       : null,
   }
+}
+
+/**
+ * 🔴 DINERO. hz:a029cb6b:D26: la caja no sabe cómo terminó un cobro con saldo que NO va a reenviar (una venta con premio combo). `null` =
+ * quedó CERRADO: no se cobró ni se cobrará aunque el primer envío llegue tarde, y la venta puede volver al carrito. Si ya se cobró,
+ * contesta ese cobro, igual que la consulta por llave.
+ */
+export async function cerrarCobroConSaldo(
+  venueId: string,
+  idempotencyKey: string,
+  staffId: string | null,
+): Promise<PayGiftCardBalanceResult | null> {
+  const cerrada = await prisma.$transaction(tx => cerrarLlaveDeCobro(tx, venueId, idempotencyKey, staffId), ORDER_LOCK_WAIT_BUDGET)
+  if (cerrada) return null
+  const cobro = await getGiftCardPaymentByKey(venueId, idempotencyKey)
+  if (!cobro) throw new GiftCardError('IDEMPOTENCY_KEY_REUSED', 'Esta llave ya registró otro cobro.', 409)
+  return cobro
 }
 
 /**
@@ -8591,11 +8647,6 @@ export async function prepararAbonoConSaldoEnTx(
         rechazarCobroNuevoSobreCancelada(cuenta.fresh.status)
         // Rappi 2b (T7): releído bajo el candado (la lectura de arriba fue sin él).
         rechazarAccionDeCobroSobreRappiEnEfectivo(cuenta.fresh)
-        // Codex rumbo A código r3 #5 (dirección A): también la venta que YA existe (reabierta desde «Pedidos», o una mesa). El 409 del
-        // alta con saldo no la cubría. Bajo el candado de la Order: el canje del combo lo toma igual.
-        if (!COMBO_CON_TARJETA_DE_REGALO.encendido && (await ventaTraeComboEnTx(txCandado, { venueId, orderId }))) {
-          throw new ConflictError(STAMP_COMBO_NO_GIFT_CARD.message, STAMP_COMBO_NO_GIFT_CARD.code)
-        }
         // Codex #1 (cierre): el candado de la Order serializa escrituras, no el desenlace del banco. Con un cobro de terminal
         // cuyo resultado no está acreditado, el banco todavía puede aprobar ese dinero: descontar el saldo cobraría la venta
         // dos veces. Las salidas de repetición (la llave que ya cobró, la ganadora de una carrera) siguen antes y en el catch.
@@ -8754,6 +8805,7 @@ export async function terminarCobroConSaldo(ctx: ContextoDeCobroConSaldo, hecho:
     }
   }
   if (isFullyPaid && marcarCocina && !abono.reabiertaDeCancelada) await armarComandasTrasCommit(venueId, orderId, 'PAID')
+  publicarFolioCambiado(venueId, orderId, abono.folioCambiado)
 
   const broadcastingService = socketManager.getBroadcastingService()
   if (broadcastingService) {
@@ -8793,10 +8845,8 @@ export async function terminarCobroConSaldo(ctx: ContextoDeCobroConSaldo, hecho:
 }
 
 /** S2b (Q58): `POST …/gift-cards/pay-new-order` — la venta de mostrador (como `createOrderWithItems`) y su cobro con saldo. */
-export interface PayGiftCardOnNewOrderInput extends Omit<
-  CreateOrderInput,
-  'externalId' | 'isOfflineReplay' | 'tableId' | 'tip' | 'splitType'
-> {
+export interface PayGiftCardOnNewOrderInput
+  extends Omit<CreateOrderInput, 'externalId' | 'isOfflineReplay' | 'tableId' | 'tip' | 'splitType'> {
   /** 8–64 [A-Za-z0-9_-]: la del `Payment` y, con `giftpay:`, la de la cuenta. */
   idempotencyKey: string
   proof: PruebaDePosesion
@@ -8934,13 +8984,13 @@ async function montoDeLaVentaNuevaEnTx(
 }
 
 /**
- * 🔴 DINERO. S5 (r6 #10, r7 #8; hz:ca384958:D3): lo que `pay-new-order` debita. Primero el ajuste de precio de siempre
- * (`montoDeLaVentaNuevaEnTx`). Con un combo, UN solo pago: lo debitado tiene que ser lo que la venta debe tras el premio (sin propina) y
- * con el importe que la cajera confirmó; otro monto (abono a mano, tarjeta que no alcanza, precio que subió) o «Se calcula al cobrar»
- * ⇒ 409 `STAMP_COMBO_ONE_PAYMENT` y la transacción se deshace: ni débito ni canje. La venta guarda su petición (`PAY_NEW_ORDER`). Un premio
- * de una parte y una venta sin premio siguen con el abono de hoy.
- * 🔴 Dirección A (14-dic): todo esto del combo está guardado detrás de `COMBO_CON_TARJETA_DE_REGALO`; apagado (como sale), un combo
- * aquí ⇒ 409 `STAMP_COMBO_NO_GIFT_CARD`.
+ * 🔴 DINERO. S5 (r6 #10, r7 #8; hz:ca384958:D3): lo que `pay-new-order` debita. Sin combo, el ajuste de precio de siempre
+ * (`montoDeLaVentaNuevaEnTx`). Con un combo, UN solo pago: lo que mandó la caja tiene que ser lo que la venta debe tras el premio (sin
+ * propina); otro monto (abono a mano, tarjeta que no alcanza, precio que subió o BAJÓ, hz:a029cb6b:D26) o «Se calcula al cobrar»
+ * ⇒ 409 `STAMP_COMBO_ONE_PAYMENT` y la transacción se deshace: ni débito ni canje. La venta guarda su petición (`PAY_NEW_ORDER`). Un
+ * premio de una parte y una venta sin premio siguen con el abono de hoy.
+ * 🔴 La caja manda el MISMO cuerpo que cotizó, con los precios vistos de los extras (`displayedModifierPrices`, hz:a029cb6b:D26): sin
+ * ellos, un extra que subió hace menos de 72 h haría deber aquí más que lo cotizado y cada intento acabaría en el 409.
  */
 export async function montoDelCobroConSaldoEnTx(
   tx: Prisma.TransactionClient,
@@ -8951,17 +9001,13 @@ export async function montoDelCobroConSaldoEnTx(
   venta: CreateOrderInput,
   premio: { reward: { parts: unknown } } | null,
 ): Promise<Prisma.Decimal> {
-  const montoACobrar = await montoDeLaVentaNuevaEnTx(tx, venueId, orderId, monto, cambiosDePrecio)
-  if (!premio || !tieneVariasPartes(premio.reward.parts)) return montoACobrar
-  // Dirección A (founder, 14-dic): «Tarjeta de regalo» con combo está apagada. Aquí el canje ya corrió en esta transacción: el 409 la
-  // deshace entera (ni débito ni canje ni venta).
-  if (!COMBO_CON_TARJETA_DE_REGALO.encendido) throw new ConflictError(STAMP_COMBO_NO_GIFT_CARD.message, STAMP_COMBO_NO_GIFT_CARD.code)
+  if (!premio || !tieneVariasPartes(premio.reward.parts)) return montoDeLaVentaNuevaEnTx(tx, venueId, orderId, monto, cambiosDePrecio)
   const debe = await saldoDeLaCuentaNuevaEnTx(tx, venueId, orderId)
-  if (typeof venta.stampRewardExpectedDiscount !== 'number' || !montoACobrar.equals(debe)) {
+  if (typeof venta.stampRewardExpectedDiscount !== 'number' || !monto.equals(debe)) {
     throw new ConflictError(STAMP_COMBO_ONE_PAYMENT.message, STAMP_COMBO_ONE_PAYMENT.code)
   }
   await guardarPeticionDelComboEnTx(tx, venueId, orderId, venta, 'PAY_NEW_ORDER')
-  return montoACobrar
+  return monto
 }
 
 /**
@@ -10351,14 +10397,20 @@ export async function cancelOrderInTransaction(
     throw error
   }
   await opcionesDeGuardia?.comprobarBajoElCandado?.(tx)
-  // Ola 4: bajo el candado de la anulación y antes de escribir, la cuenta sigue viva donde el POS la vio (409 ORDER_MOVED).
-  if (opcionesDeGuardia?.esperado) await exigirLugarEsperado(tx, venueId, [{ orderId, tableId: opcionesDeGuardia.esperado.tableId }])
   // hz:95925cb6:D1: la misma anulación otra vez (respuesta perdida; la app, la TPV o la cola la repiten). Corre todo lo que REPARA y es
   // idempotente (comandas que volvieron a cocina, la mesa que aún la señala, vales, canjes, sobres, Rappi y el cobro vivo siguen con
   // su guarda), pero no reescribe la cuenta (ni pisa su motivo) y `publishCancelledOrder` no repite su bitácora, sus referidos ni su
   // ORDER_UPDATED. Quien quiere el 409 lo pide con `rechazarYaCancelada` (el panel, la limpieza).
   const anterior = scope.orders.find(o => o.id === orderId)
   const yaEstabaCancelada = anterior?.status === 'CANCELLED' || anterior?.status === 'DELETED'
+  // Ola 4: bajo el candado de la anulación y antes de escribir, la cuenta sigue viva donde el POS la vio (409 ORDER_MOVED).
+  // hz:95925cb6:D16: la que ya está anulada no «cambió de lugar»: es la misma anulación repetida (D1), no una franja por revisar.
+  // La que se UNIÓ a otra también queda CANCELLED, pero nadie anuló sus productos: sigue siendo ORDER_MOVED (Codex r1 #2).
+  if (
+    opcionesDeGuardia?.esperado &&
+    (!yaEstabaCancelada || (await tx.order.count({ where: { id: orderId, venueId, mergedIntoOrderId: { not: null } } })) > 0)
+  )
+    await exigirLugarEsperado(tx, venueId, [{ orderId, tableId: opcionesDeGuardia.esperado.tableId }])
   const kds = await retirarComandasDeVentaAnulada(tx, venueId, orderId, { staffId: performedBy, reason })
   await assertOrderCancellableUnderLock(tx, { venueId, orderId }, opcionesDeGuardia)
   // 🔴 D2: una venta de vales queda como por la ruta de vales: sus vales vuelven a poder cobrarse (sin esperar por ellos).

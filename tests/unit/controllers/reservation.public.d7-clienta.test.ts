@@ -615,7 +615,7 @@ describe('D15 · la página sólo dice que el depósito venció cuando de verdad
 
   it.each([
     ['recepción canceló la reserva', 'personal-1', null, null],
-    ['el negocio canceló la clase', 'SYSTEM', 'Sesión cancelada por el establecimiento', null],
+    ['el negocio canceló la clase', 'SYSTEM', 'Sesión cancelada por el negocio', null],
     ['la clienta canceló', 'CUSTOMER', null, null],
     ['venció el plazo del depósito', 'SYSTEM', MOTIVO_PLAZO_VENCIDO, 'EXPIRED'],
     ['venció la liga de Stripe', 'SYSTEM', MOTIVO_SESION_VENCIDA, 'EXPIRED'],

@@ -37,7 +37,7 @@ describe('resolveTerminalRefundTarget — ¿se puede mandar este pago a la termi
     expect(target).toEqual({
       eligible: false,
       reason: 'WRONG_VENUE',
-      message: 'Ese cobro no pertenece a este establecimiento.',
+      message: 'Ese cobro no pertenece a esta sucursal.',
     })
   })
 

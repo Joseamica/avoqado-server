@@ -266,7 +266,7 @@ export function leerVentaDeMostrador(
 
   // Validate required fields
   if (!items || !Array.isArray(items) || items.length === 0) {
-    return { error: 'Se requiere al menos un item' }
+    return { error: 'Se requiere al menos un producto' }
   }
 
   // Validate each item has required fields.
@@ -281,7 +281,7 @@ export function leerVentaDeMostrador(
       if (typeof item.cortesiaReason !== 'string' || !item.cortesiaReason.trim()) {
         return { error: 'La razón de cortesía es requerida.' }
       }
-      if (item.discountId) return { error: 'Un ítem no puede tener cortesía y descuento al mismo tiempo.' }
+      if (item.discountId) return { error: 'Un producto no puede tener cortesía y descuento al mismo tiempo.' }
       if (item.promotionRef) return { error: 'Una promoción no puede darse de cortesía al crear la cuenta' }
     }
     // Una línea de promoción no trae productId ni precio: trae QUÉ promoción
@@ -315,7 +315,7 @@ export function leerVentaDeMostrador(
         (typeof item.name === 'string' && item.name.length > 0) ||
         typeof item.unitPrice === 'number'
       if (traeLineaNormal) {
-        return { error: 'Un item no puede ser producto y promoción a la vez: manda la promoción en su propia línea' }
+        return { error: 'Un renglón no puede ser producto y promoción a la vez: manda la promoción en su propio renglón' }
       }
       // 🔴 El motor cobra UNA instancia por `promotionRef` y la cantidad se
       // ignora: 3 combos entraban al ticket como 1 — subcobro de 2/3 del
@@ -1069,6 +1069,19 @@ export const voidOrderItem = async (req: Request, res: Response, next: NextFunct
   }
 }
 
+/**
+ * hz:ffa5d034:D6: de los renglones de una comanda pendiente, cuáles ya se cancelaron.
+ * @route POST /api/v1/mobile/venues/:venueId/comandas/canceladas
+ */
+export const comandasCanceladas = async (req: Request, res: Response, next: NextFunction) => {
+  try {
+    const { llavesCanceladas } = await import('../../services/mobile/comandaCancelada.mobile.service')
+    return res.json({ success: true, data: { canceladas: await llavesCanceladas(req.params.venueId, req.body.llaves) } })
+  } catch (error) {
+    next(error)
+  }
+}
+
 /** Las filas que una cortesía de cuenta retiró y los puntos o premios que regresó, para las referencias del recibo HTTP. */
 type BeneficioRegresado = {
   loyaltyRefund: { customerId: string; transactionId: string } | null
@@ -1484,8 +1497,10 @@ export const splitOrderBySeat = async (req: Request, res: Response, next: NextFu
       }
     })
     const auditData = reply.kind === 'TERMINAL' ? (reply.audit as Parameters<typeof logAction>[0]['data'] | undefined) : undefined
-    if (reply.kind === 'TERMINAL' && reply.envelope.outcome === 'APPLIED' && reply.appliedNow)
+    if (reply.kind === 'TERMINAL' && reply.envelope.outcome === 'APPLIED' && reply.appliedNow) {
       void logAction({ action: 'ORDER_SPLIT_BY_SEAT', entity: 'Order', entityId: orderId, staffId, venueId, data: auditData })
+      avisarQueCambioLaCuenta(venueId, orderId)
+    }
     return sendHttpOperationReply(res, operation, reply)
   } catch (error) {
     next(error)
@@ -1596,8 +1611,10 @@ export const splitOrder = async (req: Request, res: Response, next: NextFunction
       }
     })
     const auditData = reply.kind === 'TERMINAL' ? (reply.audit as Parameters<typeof logAction>[0]['data'] | undefined) : undefined
-    if (reply.kind === 'TERMINAL' && reply.envelope.outcome === 'APPLIED' && reply.appliedNow)
+    if (reply.kind === 'TERMINAL' && reply.envelope.outcome === 'APPLIED' && reply.appliedNow) {
       void logAction({ action: 'ORDER_SPLIT', entity: 'Order', entityId: orderId, staffId, venueId, data: auditData })
+      avisarQueCambioLaCuenta(venueId, orderId)
+    }
     return sendHttpOperationReply(res, operation, reply)
   } catch (error) {
     next(error)

@@ -20,7 +20,7 @@ import { releaseCharge } from './card/release.service'
 import { announceCancelledElsewhere, syncOnlineOrdersOfCancelledOrders, type CancelledElsewhere } from './cancelledOrderSync'
 import { despertarPasesTrasCommit } from './cortesiaDeFolio'
 import { esVentaCerrada } from '@/services/shared/orderBalance'
-import { OPEN_ORDER_STATUSES, PREPAID_MODES } from './constants'
+import { MAX_CART_LINES, OPEN_ORDER_STATUSES, PREPAID_MODES, estadoDeFolioPagado } from './constants'
 import { notifyOrderEvent } from './notifications.service'
 import { getSettings } from './settings.service'
 import { emitOnlineOrderUpdated } from './traySocket'
@@ -114,6 +114,11 @@ export type CasResult =
       orderWritten: boolean
       /** M-7: el estado al que esta transición movió la cuenta, o `null` si no la escribió. */
       orderStatus: OrderStatus | null
+      /**
+       * hz:433063d4:D18: el estado del pedido en línea que dejó la transición. Casi siempre es el de su regla; sólo la aceptación de un
+       * folio sin nada que preparar (sólo paquetes) lo deja «Entregado» en vez de «Por entregar».
+       */
+      onlineStatus: OnlineOrderStatus
       /**
        * Fase 2: esta transición canceló (o, D661, aceptó una cuenta ya pagada por otro camino) y pasó el cargo AUTHORIZED → RELEASING;
        * el llamador libera la tarjeta tras el commit (si no, el conciliador libera todo cargo RELEASING).
@@ -260,6 +265,19 @@ export async function casTransitionInTx(tx: TxConReintento, a: CasArgs): Promise
     return { r: 'PAYMENT_REQUIRED' }
   }
 
+  // hz:433063d4:D18: aceptar un folio sólo de paquetes lo deja «Entregado» (no hay nada que preparar): se lee bajo el candado. Una
+  // cuenta sin renglón de paquete (todas las demás) da la `to` de la regla, como siempre.
+  const items =
+    a.kind === 'ACCEPT' && row.requiresAcceptance === false
+      ? ((
+          await tx.order.findFirst({
+            where: { id: a.orderId, venueId: a.venueId },
+            select: { items: { take: 2 * MAX_CART_LINES, select: { creditPackId: true } } },
+          })
+        )?.items ?? [])
+      : null
+  const to = items ? estadoDeFolioPagado(items) : rule.to
+  const entregadoSinPreparar = to !== rule.to
   const cas = await tx.onlineOrder.updateMany({
     where: {
       id: row.id,
@@ -267,7 +285,7 @@ export async function casTransitionInTx(tx: TxConReintento, a: CasArgs): Promise
       ...(a.extraWhere?.(now, hasMoney) ?? {}),
       ...(venceSinCancelar ? { requiresAcceptance: false } : {}),
     },
-    data: { status: rule.to, ...a.onlineData(now) },
+    data: { status: to, ...a.onlineData(now), ...(entregadoSinPreparar ? { completedAt: now } : {}) },
   })
   if (cas.count !== 1) {
     // D661 (Task 4): con sus marcas: si el corte del día ganó, «Entregado» responde «No lo recogió», no éxito.
@@ -289,7 +307,10 @@ export async function casTransitionInTx(tx: TxConReintento, a: CasArgs): Promise
   const canjes = rule.cancels
     ? await devolverCanjesDeVentaAnuladaEnTx(tx, { venueId: a.venueId, orderId: a.orderId, camino: `pedidoEnLinea:${a.kind}` })
     : null
-  const orderData: Prisma.OrderUncheckedUpdateManyInput = { status: rule.order.to, ...(a.orderExtra?.(now) ?? {}) }
+  const orderData: Prisma.OrderUncheckedUpdateManyInput = {
+    status: rule.order.to,
+    ...(a.orderExtra?.(now) ?? {}),
+  }
   // R44: vencer sin cancelar no escribe la cuenta (queda como la dejó el reembolso).
   const written = venceSinCancelar
     ? { count: 0 }
@@ -322,6 +343,7 @@ export async function casTransitionInTx(tx: TxConReintento, a: CasArgs): Promise
     orderNumber: row.order.orderNumber,
     orderWritten,
     orderStatus: orderWritten ? rule.order.to : null,
+    onlineStatus: to,
     ...(releaseChargeId ? { releaseChargeId } : {}),
     ...(canjes?.clientasConPremio.length ? { clientasConPremio: canjes.clientasConPremio } : {}),
   }
@@ -506,16 +528,20 @@ export function announceAccepted(
   i: { venueId: string; orderId: string; staffId: string | null; minutes: number; marcarCocina: boolean },
   r: Extract<CasResult, { r: 'OK' }>,
 ): TransitionResult {
-  if (i.marcarCocina && r.orderWritten) void armarComandasTrasCommit(i.venueId, i.orderId, 'ROUND')
+  // hz:433063d4:D18: un folio sólo de paquetes ya quedó «Entregado» (`r.onlineStatus`): sin comanda y sin el aviso de «Aceptado, lo
+  // estamos preparando» (mentiría; y su plantilla de WhatsApp necesitaría la aprobación de Meta).
+  const estado = r.onlineStatus ?? OnlineOrderStatus.ACCEPTED
+  const sinPreparar = estado === OnlineOrderStatus.COMPLETED
+  if (i.marcarCocina && r.orderWritten && !sinPreparar) void armarComandasTrasCommit(i.venueId, i.orderId, 'ROUND')
   emitOnlineOrderUpdated({
     venueId: i.venueId,
     orderId: i.orderId,
     orderNumber: r.orderNumber,
-    onlineStatus: OnlineOrderStatus.ACCEPTED,
+    onlineStatus: estado,
     orderStatus: r.orderStatus,
     now: r.now,
   })
-  void notifyOrderEvent(i.orderId, 'ACCEPTED')
+  if (!sinPreparar) void notifyOrderEvent(i.orderId, 'ACCEPTED')
   void logAction({
     staffId: i.staffId,
     venueId: i.venueId,
@@ -526,7 +552,7 @@ export function announceAccepted(
   })
   return {
     outcome: 'OK',
-    status: OnlineOrderStatus.ACCEPTED,
+    status: estado,
     estimatedReadyAt: new Date(r.now.getTime() + i.minutes * 60_000).toISOString(),
   }
 }

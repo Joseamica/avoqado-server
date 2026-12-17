@@ -351,7 +351,7 @@ export async function sendKycSubmissionNotification(data: KycNotificationData): 
               <!-- Venue Info Box -->
               <div style="background: #f8f9ff; border-left: 4px solid #667eea; padding: 20px; margin: 30px 0; border-radius: 0 8px 8px 0;">
                 <p style="font-size: 14px; margin: 0 0 10px 0; color: #666;">
-                  🏢 <strong>Venue:</strong> ${escapeHtml(data.venueName)}
+                  🏢 <strong>Sucursal:</strong> ${escapeHtml(data.venueName)}
                 </p>
                 <p style="font-size: 14px; margin: 0; color: #666;">
                   🆔 <strong>ID:</strong> <code style="background: #e0e0e0; padding: 2px 6px; border-radius: 3px; font-family: monospace;">${data.venueId}</code>
@@ -391,7 +391,7 @@ export async function sendKycSubmissionNotification(data: KycNotificationData): 
               <!-- Info Note -->
               <div style="background: #f0f0f0; padding: 20px; margin: 30px 0; border-radius: 8px;">
                 <p style="font-size: 13px; margin: 0; color: #666; text-align: center;">
-                  💡 Este venue quedará en estado <strong>PENDING_REVIEW</strong> hasta que completes la revisión
+                  💡 Esta sucursal quedará en estado <strong>PENDING_REVIEW</strong> hasta que completes la revisión
                 </p>
               </div>
 
@@ -402,7 +402,7 @@ export async function sendKycSubmissionNotification(data: KycNotificationData): 
                 Notificación automática de Avoqado Platform
               </p>
               <p style="font-size: 12px; color: #999; text-align: center; margin: 0;">
-                Venue ID: ${data.venueId}
+                ID de la sucursal: ${data.venueId}
               </p>
             </div>
           </div>
@@ -417,8 +417,8 @@ Hola equipo Avoqado,
 
 ${data.venueName} ha completado el onboarding y ha enviado sus documentos KYC para revisión.
 
-INFORMACIÓN DEL VENUE:
-- Venue: ${data.venueName}
+INFORMACIÓN DE LA SUCURSAL:
+- Sucursal: ${data.venueName}
 - ID: ${data.venueId}
 
 ACCIÓN REQUERIDA:
@@ -429,11 +429,11 @@ ACCIÓN REQUERIDA:
 
 Revisar solicitud: ${fullActionUrl}
 
-Este venue quedará en estado PENDING_REVIEW hasta que completes la revisión.
+Esta sucursal quedará en estado PENDING_REVIEW hasta que completes la revisión.
 
 ---
 Notificación automática de Avoqado Platform
-Venue ID: ${data.venueId}
+ID de la sucursal: ${data.venueId}
     `
 
     logger.info(`📧 Sending KYC notification email to ${data.recipients.length} recipients for venue: ${data.venueName}`)
@@ -578,7 +578,7 @@ export async function sendNewVenueOnboardingDigest(data: NewVenueOnboardingDiges
   }
 
   const empezo = data.stage === 'STARTED'
-  const titulo = empezo ? 'Empezó el alta (falta el plan)' : 'Nuevo venue en onboarding'
+  const titulo = empezo ? 'Empezó el alta (falta el plan)' : 'Nuevo negocio en onboarding'
   const resumen = empezo
     ? 'creó su negocio en el alta. Todavía no elige plan ni pone su tarjeta: si no lo hace, escríbele hoy.'
     : 'completó el wizard de onboarding.'
@@ -595,7 +595,7 @@ export async function sendNewVenueOnboardingDigest(data: NewVenueOnboardingDiges
     'NEGOCIO',
     `  Nombre:        ${data.venueName}`,
     `  Slug:          ${data.venueSlug}`,
-    `  Venue ID:      ${data.venueId}`,
+    `  ID sucursal:   ${data.venueId}`,
     `  Status:        ${data.venueStatus}`,
     `  Tipo entidad:  ${data.businessInfo.entityType || '—'}`,
     `  Tel negocio:   ${waPlain(data.businessInfo.phone)}`,
@@ -666,7 +666,7 @@ export async function sendNewVenueOnboardingDigest(data: NewVenueOnboardingDiges
     <table cellpadding="0" cellspacing="0" style="width:100%;border-collapse:collapse;border:1px solid #e5e7eb;border-radius:8px;overflow:hidden;">
       ${row('Nombre', plain(data.venueName))}
       ${row('Slug', code(data.venueSlug))}
-      ${row('Venue ID', code(data.venueId))}
+      ${row('ID de la sucursal', code(data.venueId))}
       ${row('Status', plain(data.venueStatus))}
       ${row('KYC', plain(kycLabel))}
       ${row('Tipo entidad', plain(data.businessInfo.entityType))}
@@ -767,7 +767,7 @@ export async function sendNewVenueOnboardingDigest(data: NewVenueOnboardingDiges
       from: FROM_EMAIL,
       to: ONBOARDING_EMAIL,
       // No emoji in subject — per EMAIL_STANDARDS rules + better deliverability.
-      subject: `${empezo ? 'Empezó el alta (falta el plan)' : 'Nuevo venue'}: ${data.venueName}${data.businessInfo.city ? ` (${data.businessInfo.city})` : ''}`,
+      subject: `${empezo ? 'Empezó el alta (falta el plan)' : 'Nuevo negocio'}: ${data.venueName}${data.businessInfo.city ? ` (${data.businessInfo.city})` : ''}`,
       html,
       text,
     })
@@ -1482,7 +1482,7 @@ Descargar: ${data.blumonExcelUrl}
                   <strong>Fecha:</strong> ${approvalDateFormatted}
                 </p>
                 <p style="font-size: 12px; color: #999; margin: 0;">
-                  ID Venue: <code style="background: #e0e0e0; padding: 2px 6px; border-radius: 3px;">${data.venueId}</code>
+                  ID de la sucursal: <code style="background: #e0e0e0; padding: 2px 6px; border-radius: 3px;">${data.venueId}</code>
                 </p>
               </div>
 
@@ -1526,7 +1526,7 @@ ${documentRowsText}
 ${'='.repeat(50)}
 Aprobado por: ${data.approvedBy}
 Fecha: ${approvalDateFormatted}
-ID Venue: ${data.venueId}
+ID de la sucursal: ${data.venueId}
 
 ---
 Email automático de Avoqado Platform
@@ -1583,7 +1583,7 @@ export const conTasa = (nombre: string, tasa: number, importe: number) => {
   return porcentaje === '0' && importe > 0 ? nombre : `${nombre} (${porcentaje}%)`
 }
 
-interface PurchaseOrderEmailData {
+export interface PurchaseOrderEmailData {
   orderNumber: string
   orderDate: string
   expectedDeliveryDate?: string | null
@@ -1623,74 +1623,70 @@ interface PurchaseOrderEmailData {
  * Sends email to supplier (To:) with copy to staff (Cc:) and Reply-To set to staff email
  * Follows Square/Toast pattern for professional PO communication
  */
-export async function sendPurchaseOrderEmail(data: PurchaseOrderEmailData): Promise<boolean> {
-  if (!resend) {
-    logger.warn('📧 Resend not configured - skipping Purchase Order email')
-    return false
-  }
+/**
+ * El correo de la orden de compra al proveedor (asunto, HTML y texto), sin mandarlo. Lo usan el envío de siempre y «Mandar por
+ * correo» de la tablet (hz:99a60f18:D1), que reintenta con este mismo cuerpo y la misma llave.
+ */
+export function renderPurchaseOrderEmail(data: PurchaseOrderEmailData) {
+  const largo: Intl.DateTimeFormatOptions = { year: 'numeric', month: 'long', day: 'numeric' }
+  const orderDateFormatted = fechaDeLaOrden(data.orderDate, data.venueTimezone, largo)
+  const expectedDeliveryFormatted = data.expectedDeliveryDate ? fechaDeLaOrden(data.expectedDeliveryDate, data.venueTimezone, largo) : null
 
-  try {
-    const largo: Intl.DateTimeFormatOptions = { year: 'numeric', month: 'long', day: 'numeric' }
-    const orderDateFormatted = fechaDeLaOrden(data.orderDate, data.venueTimezone, largo)
-    const expectedDeliveryFormatted = data.expectedDeliveryDate
-      ? fechaDeLaOrden(data.expectedDeliveryDate, data.venueTimezone, largo)
-      : null
+  // Todo lo que se pinta aquí lo escribió alguien (proveedor, negocio, presentación, notas): en el HTML va escapado.
+  const subject = `Orden de compra ${data.orderNumber} de ${data.venueName}`
+  const logoUrl = 'https://avoqado.io/isotipo.svg'
+  const privacyUrl = 'https://avoqado.io/privacy'
 
-    // Todo lo que se pinta aquí lo escribió alguien (proveedor, negocio, presentación, notas): en el HTML va escapado.
-    const subject = `Orden de compra ${data.orderNumber} de ${data.venueName}`
-    const logoUrl = 'https://avoqado.io/isotipo.svg'
-    const privacyUrl = 'https://avoqado.io/privacy'
-
-    const celdaEtiqueta =
-      'padding: 12px 16px; border-bottom: 1px solid #e5e7eb; width: 160px; font-size: 13px; color: #666; vertical-align: top;'
-    const celdaValor = 'padding: 12px 16px; border-bottom: 1px solid #e5e7eb; font-size: 14px; color: #000;'
-    const fila = (etiqueta: string, valorHtml: string) => `
+  const celdaEtiqueta =
+    'padding: 12px 16px; border-bottom: 1px solid #e5e7eb; width: 160px; font-size: 13px; color: #666; vertical-align: top;'
+  const celdaValor = 'padding: 12px 16px; border-bottom: 1px solid #e5e7eb; font-size: 14px; color: #000;'
+  const fila = (etiqueta: string, valorHtml: string) => `
         <tr>
           <td style="${celdaEtiqueta}">${etiqueta}</td>
           <td style="${celdaValor}">${valorHtml}</td>
         </tr>`
-    const secundario = (texto: string) => `<div style="font-size: 13px; color: #666;">${escapeHtml(texto)}</div>`
-    const h2 = (texto: string) =>
-      `<h2 style="margin: 32px 0 12px; font-size: 13px; font-weight: 600; color: #666; text-transform: uppercase; letter-spacing: 0.5px;">${texto}</h2>`
+  const secundario = (texto: string) => `<div style="font-size: 13px; color: #666;">${escapeHtml(texto)}</div>`
+  const h2 = (texto: string) =>
+    `<h2 style="margin: 32px 0 12px; font-size: 13px; font-weight: 600; color: #666; text-transform: uppercase; letter-spacing: 0.5px;">${texto}</h2>`
 
-    const detalleHtml = [
-      fila('Proveedor', `${escapeHtml(data.supplierName)}${data.supplierContactName ? secundario(data.supplierContactName) : ''}`),
-      fila(
-        'Enviar a',
-        `${escapeHtml(data.venueName)}${secundario(`${data.venueAddress}, ${data.venueCity}, ${data.venueState}, ${data.venueZipCode}`)}`,
-      ),
-      fila('Pedido por', escapeHtml(data.staffName)),
-      fila('N&uacute;mero de orden', escapeHtml(data.orderNumber)),
-      expectedDeliveryFormatted ? fila('Fecha esperada de entrega', escapeHtml(expectedDeliveryFormatted)) : '',
-    ].join('')
+  const detalleHtml = [
+    fila('Proveedor', `${escapeHtml(data.supplierName)}${data.supplierContactName ? secundario(data.supplierContactName) : ''}`),
+    fila(
+      'Enviar a',
+      `${escapeHtml(data.venueName)}${secundario(`${data.venueAddress}, ${data.venueCity}, ${data.venueState}, ${data.venueZipCode}`)}`,
+    ),
+    fila('Pedido por', escapeHtml(data.staffName)),
+    fila('N&uacute;mero de orden', escapeHtml(data.orderNumber)),
+    expectedDeliveryFormatted ? fila('Fecha esperada de entrega', escapeHtml(expectedDeliveryFormatted)) : '',
+  ].join('')
 
-    const itemRowsHtml = data.items
-      .map(
-        item => `
+  const itemRowsHtml = data.items
+    .map(
+      item => `
         <tr>
           <td style="padding: 12px 16px; border-bottom: 1px solid #e5e7eb; font-size: 14px; color: #000;">${item.quantity} ${escapeHtml(item.unit)} &middot; ${escapeHtml(item.name)}</td>
           <td style="padding: 12px 16px; border-bottom: 1px solid #e5e7eb; font-size: 14px; color: #666; text-align: right;">$${conMiles(item.unitPrice)}</td>
           <td style="padding: 12px 16px; border-bottom: 1px solid #e5e7eb; font-size: 14px; color: #000; text-align: right; font-weight: 600;">$${conMiles(item.total)}</td>
         </tr>`,
-      )
-      .join('')
+    )
+    .join('')
 
-    // El texto plano va en ASCII (EMAIL_STANDARDS, regla 5): sin acentos ni «·» propios; los datos van tal cual.
-    const itemRowsText = data.items
-      .map(item => `${item.quantity} ${item.unit} - ${item.name} @ $${conMiles(item.unitPrice)} = $${conMiles(item.total)}`)
-      .join('\n')
+  // El texto plano va en ASCII (EMAIL_STANDARDS, regla 5): sin acentos ni «·» propios; los datos van tal cual.
+  const itemRowsText = data.items
+    .map(item => `${item.quantity} ${item.unit} - ${item.name} @ $${conMiles(item.unitPrice)} = $${conMiles(item.total)}`)
+    .join('\n')
 
-    const impuesto = (nombre: string) => (data.taxRate === null ? 'IVA estimado' : conTasa(nombre, data.taxRate, Number(data.taxAmount)))
-    const comision = (nombre: string, c: { rate: number; amount: string }) => conTasa(nombre, c.rate, Number(c.amount))
-    const th = (texto: string, align: 'left' | 'right') =>
-      `<th style="padding: 10px 16px; text-align: ${align}; font-size: 12px; font-weight: 600; color: #666; text-transform: uppercase; border-bottom: 2px solid #e5e7eb;">${texto}</th>`
-    const totalRow = (etiqueta: string, valor: string, fuerte = false) => `
+  const impuesto = (nombre: string) => (data.taxRate === null ? 'IVA estimado' : conTasa(nombre, data.taxRate, Number(data.taxAmount)))
+  const comision = (nombre: string, c: { rate: number; amount: string }) => conTasa(nombre, c.rate, Number(c.amount))
+  const th = (texto: string, align: 'left' | 'right') =>
+    `<th style="padding: 10px 16px; text-align: ${align}; font-size: 12px; font-weight: 600; color: #666; text-transform: uppercase; border-bottom: 2px solid #e5e7eb;">${texto}</th>`
+  const totalRow = (etiqueta: string, valor: string, fuerte = false) => `
         <tr>
           <td style="padding: 12px 16px; ${fuerte ? '' : 'border-bottom: 1px solid #e5e7eb; '}font-size: ${fuerte ? '16px' : '13px'}; color: ${fuerte ? '#000' : '#666'};${fuerte ? ' font-weight: 600;' : ''}">${etiqueta}</td>
           <td style="padding: 12px 16px; ${fuerte ? '' : 'border-bottom: 1px solid #e5e7eb; '}font-size: ${fuerte ? '16px' : '14px'}; color: #000; text-align: right;${fuerte ? ' font-weight: 600;' : ''}">${valor}</td>
         </tr>`
 
-    const html = `
+  const html = `
 <!DOCTYPE html>
 <html>
 <head>
@@ -1720,7 +1716,7 @@ export async function sendPurchaseOrderEmail(data: PurchaseOrderEmailData): Prom
     <table cellpadding="0" cellspacing="0" style="width: 100%; border-collapse: collapse; border: 1px solid #e5e7eb; border-radius: 8px; overflow: hidden;">
       <thead>
         <tr style="background-color: #f9fafb;">
-          ${th('Art&iacute;culo', 'left')}
+          ${th('Producto', 'left')}
           ${th('Precio unit.', 'right')}
           ${th('Total', 'right')}
         </tr>
@@ -1769,7 +1765,7 @@ ${
 </body>
 </html>`
 
-    const text = `ORDEN DE COMPRA ${data.orderNumber} DE ${data.venueName}
+  const text = `ORDEN DE COMPRA ${data.orderNumber} DE ${data.venueName}
 ${orderDateFormatted}
 
 Proveedor: ${data.supplierName}
@@ -1789,19 +1785,35 @@ ${data.notes ? `\nNOTAS\n${data.notes}\n` : ''}
 Comunicate con ${data.venueName} para obtener mas informacion sobre sus practicas de privacidad.
 Servicios Tecnologicos Avo S.A. de C.V.
 Aviso de privacidad de Avoqado: ${privacyUrl}`
+  return { subject, html, text }
+}
 
+/** La petición entera del correo de la orden, lista para mandarse con llave (`sendEmailWithResult`): la misma que la de siempre. */
+export function pedidoSellado(data: PurchaseOrderEmailData) {
+  const { subject, html, text } = renderPurchaseOrderEmail(data)
+  return {
+    from: FROM_EMAIL,
+    to: data.supplierEmail,
+    ...(data.staffEmail && { cc: data.staffEmail, replyTo: data.staffEmail }),
+    subject,
+    html,
+    text,
+    tags: [],
+  }
+}
+
+/** `idempotencyKey`: la del envío guardado (`PurchaseOrderEmail`); el cuerpo es el mismo de `pedidoSellado`, para poder repetirlo. */
+export async function sendPurchaseOrderEmail(data: PurchaseOrderEmailData, idempotencyKey?: string): Promise<boolean> {
+  if (!resend) {
+    logger.warn('📧 Resend not configured - skipping Purchase Order email')
+    return false
+  }
+
+  try {
     logger.info(`📧 Sending Purchase Order email for ${data.orderNumber}`)
     logger.info(`📧 To: ${data.supplierEmail}, Cc: ${data.staffEmail}, Reply-To: ${data.staffEmail}`)
 
-    const result = await enviarCorreo({
-      from: FROM_EMAIL,
-      to: data.supplierEmail,
-      cc: data.staffEmail,
-      replyTo: data.staffEmail,
-      subject,
-      html,
-      text,
-    })
+    const result = await enviarCorreo(pedidoSellado(data), idempotencyKey ? { idempotencyKey } : undefined)
 
     if (result.error) {
       logger.error(`Failed to send Purchase Order email:`, result.error)

@@ -160,7 +160,11 @@ describe('S2d · el canje de la cotización no quema el premio', () => {
     expect(prismaMock.stampReward.updateMany).not.toHaveBeenCalled()
     expect(prismaMock.walletPassOutbox.create).not.toHaveBeenCalled()
     expect(prismaMock.orderDiscount.create).toHaveBeenCalledTimes(1)
-    expect(prismaMock.orderDiscount.create.mock.calls[0][0].data).toMatchObject({ id: r.filaId, orderId: 'o1', name: 'Gel y limonada' })
+    expect(prismaMock.orderDiscount.create.mock.calls[0][0].data).toMatchObject({
+      id: r.filaId,
+      orderId: 'o1',
+      name: 'Premio: Gel y limonada',
+    })
     expect(Number(prismaMock.orderDiscount.create.mock.calls[0][0].data.amount)).toBe(160)
     expect(recalcularMock).toHaveBeenCalledTimes(1)
     expect(r).toMatchObject({

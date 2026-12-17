@@ -334,9 +334,7 @@ describe('Login Scenarios', () => {
       ;(mockPrisma.invitation.findMany as jest.Mock) = jest.fn().mockResolvedValue([])
 
       // Should fail because no venues and no pending invitations
-      await expect(loginStaff({ email: 'owner@test.com', password: validPassword })).rejects.toThrow(
-        'No tienes acceso a ningún establecimiento',
-      )
+      await expect(loginStaff({ email: 'owner@test.com', password: validPassword })).rejects.toThrow('No tienes acceso a ninguna sucursal')
     })
   })
 
@@ -494,9 +492,7 @@ describe('Login Scenarios', () => {
       ;(mockPrisma.staff.findUnique as jest.Mock) = jest.fn().mockResolvedValue(staff)
       ;(mockPrisma.invitation.findMany as jest.Mock) = jest.fn().mockResolvedValue([]) // No invitations
 
-      await expect(loginStaff({ email: 'test@test.com', password: validPassword })).rejects.toThrow(
-        'No tienes acceso a ningún establecimiento',
-      )
+      await expect(loginStaff({ email: 'test@test.com', password: validPassword })).rejects.toThrow('No tienes acceso a ninguna sucursal')
     })
   })
 
@@ -827,9 +823,7 @@ describe('Login Scenarios', () => {
       ;(mockPrisma.staff.findUnique as jest.Mock) = jest.fn().mockResolvedValue(staff)
       ;(mockPrisma.invitation.findMany as jest.Mock) = jest.fn().mockResolvedValue([])
 
-      await expect(loginStaff({ email: 'test@test.com', password: validPassword })).rejects.toThrow(
-        'No tienes acceso a ningún establecimiento',
-      )
+      await expect(loginStaff({ email: 'test@test.com', password: validPassword })).rejects.toThrow('No tienes acceso a ninguna sucursal')
 
       // Verify the query filtered by expiration
       expect(mockPrisma.invitation.findMany).toHaveBeenCalledWith(
@@ -861,9 +855,7 @@ describe('Login Scenarios', () => {
       ;(mockPrisma.staff.findUnique as jest.Mock) = jest.fn().mockResolvedValue(staff)
       ;(mockPrisma.invitation.findMany as jest.Mock) = jest.fn().mockResolvedValue([])
 
-      await expect(loginStaff({ email: 'test@test.com', password: validPassword })).rejects.toThrow(
-        'No tienes acceso a ningún establecimiento',
-      )
+      await expect(loginStaff({ email: 'test@test.com', password: validPassword })).rejects.toThrow('No tienes acceso a ninguna sucursal')
 
       // Verify the query filtered by PENDING status
       expect(mockPrisma.invitation.findMany).toHaveBeenCalledWith(

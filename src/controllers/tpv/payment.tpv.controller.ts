@@ -371,7 +371,7 @@ export async function sendPaymentReceiptWhatsApp(req: Request, res: Response, ne
 
     // Extract data from dataSnapshot for WhatsApp template
     const dataSnapshot = receipt.dataSnapshot as any
-    const venueName = dataSnapshot?.venue?.name || 'Establecimiento'
+    const venueName = dataSnapshot?.venue?.name || 'Sucursal'
     const baseAmount = parseFloat(dataSnapshot?.payment?.amount?.toString() || '0')
     const tipAmountVal = parseFloat(dataSnapshot?.payment?.tipAmount?.toString() || '0')
     // m-1 (A7-R8): el MISMO total que el recibo, en magnitud (una devolución sin «−»). Sin el cobro en el snapshot, lo de siempre.

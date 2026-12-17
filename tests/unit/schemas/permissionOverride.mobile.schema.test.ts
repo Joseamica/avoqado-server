@@ -27,6 +27,7 @@ describe('D21 · la llave del PIN del descuento de cuenta atada a ESE carrito y 
     `descuento-venta:${ID}:${CARRITO}:p100000`,
     `descuento-venta:manual:${CARRITO}:m1500`,
     `descuento-venta:${ID}:${CARRITO}:p123457`,
+    `descuento-venta:cupon:${CARRITO}:m1500`, // 4d: el cupón de «Cobrar» de la terminal (Codex código r1 #1)
   ])('acepta %s', k => {
     expect(createPermissionOverrideSchema.parse(con(k)).body.operationKey).toBe(k)
   })

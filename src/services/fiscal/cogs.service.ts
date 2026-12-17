@@ -26,9 +26,9 @@ import { resolveScopeOrNull } from './chartOfAccounts.service'
 import { parseDbDateRange } from '../../utils/datetime'
 import { utcTs } from '../../utils/sqlDates'
 import { salidaCancelada } from '../inventory/costoDelRegreso'
-import { interruptorDeLotes } from '../inventory/importeDelLote'
 import { creditosDelPeriodo, sinCreditoGuardado } from '../inventory/regresoConImporte'
 import logger from '../../config/logger'
+import { modoDeLotesEnTx } from '../inventory/modoDeLotes'
 
 const DEFAULT_TZ = 'America/Mexico_City'
 const PERIOD_RE = /^\d{4}-(0[1-9]|1[0-2])$/
@@ -126,7 +126,7 @@ function enCentavos(
 export async function computePeriodCogsCents(venueId: string, from: Date, to: Date): Promise<number> {
   // Lotes con importe (hz:77bc0e80:D41, L1): UNA lectura del interruptor por lectura del costo. Prendido, los regresos de las
   // ventas nuevas suman su crédito guardado y los de antes de la carga siguen con las consultas de hoy; apagado, el SQL de hoy.
-  const { prendido } = interruptorDeLotes()
+  const { prendido } = await modoDeLotesEnTx(prisma)
   const regresosDeHoy = prendido ? sinCreditoGuardado('r') : Prisma.empty
   // Las consultas en UNA foto de la base (Codex código r1 #2 de hz:7dc9092c:D5): una cancelación o un regreso que se guarda
   // entre ellas ya no deja el costo de insumos de antes con las piezas de después.

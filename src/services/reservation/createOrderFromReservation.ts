@@ -256,11 +256,11 @@ export async function createOrderFromReservation(
         categoryName: product.category?.name ?? null,
         unitPrice,
         taxAmount: SIN_IMPUESTO_SEPARADO,
-        // El total del renglón ES su precio de lista: el IVA ya está contenido. D20 0a: un renglón de $0 (pagado con paquete, o un
-        // servicio gratis del catálogo) lleva sus extras en el total, o la factura lo omitiría aunque la caja cobre los extras
-        // (Codex 0-r1 #8, 0-r3 #2). ponytail: los renglones con precio conservan la forma de siempre (total = sólo el servicio); el
-        // desajuste de esa forma con la factura cuando hay extras ya existía (deuda).
-        total: unitPrice.isZero() ? modLines.reduce((t, m) => t.add(m.price.mul(m.quantity)), lineSubtotal) : lineSubtotal,
+        // 🔴 DINERO (hz:e0a0a18d:D2): el total del renglón lleva SIEMPRE sus extras, como en la TPV y el POS. Todo recálculo de la cuenta
+        // (agregar, quitar, anular, descontar, regalar) la rehace sumando estos totales: con sólo el servicio, los extras dejaban de
+        // cobrarse. Vale igual para el renglón de $0 (pagado con paquete o gratis), que sin ellos la factura omitiría (D20 0a).
+        // `m.price` ya viene por todos los lugares del renglón. El IVA está contenido en el precio.
+        total: modLines.reduce((t, m) => t.add(m.price.mul(m.quantity)), lineSubtotal),
         modifiers: modLines,
         quantity: lugares,
         notes: tramo.pagado ? NOTA_PAGADA_CON_PAQUETE : null,

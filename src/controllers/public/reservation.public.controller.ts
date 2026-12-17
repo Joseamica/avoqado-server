@@ -540,7 +540,7 @@ export async function getVenueInfo(req: Request, res: Response, next: NextFuncti
     // that would just bounce the customer at checkout. Mirrors the gates in
     // getAvailability/createReservation/createHold.
     if (settings.publicBooking?.enabled === false) {
-      throw new BadRequestError('Las reservaciones en línea están deshabilitadas para este establecimiento.')
+      throw new BadRequestError('Las reservaciones en línea están deshabilitadas para esta sucursal.')
     }
 
     // Get public-safe venue info
@@ -761,7 +761,7 @@ export async function getAvailability(req: Request, res: Response, next: NextFun
     // leak the schedule (or worse, allow holds/reservations) when the venue
     // intentionally went private. This mirrors createReservation below.
     if (settings.publicBooking?.enabled === false) {
-      throw new BadRequestError('Las reservaciones en línea están deshabilitadas para este establecimiento.')
+      throw new BadRequestError('Las reservaciones en línea están deshabilitadas para esta sucursal.')
     }
     const tz = venue.timezone || 'America/Mexico_City'
 
@@ -1070,7 +1070,7 @@ export async function createReservation(req: Request, res: Response, next: NextF
         select: { id: true, type: true, duration: true, durationMinutes: true },
       })
       if (products.length !== incomingProductIds.length) {
-        throw new BadRequestError('Uno o mas productos no pertenecen a este venue')
+        throw new BadRequestError('Uno o mas productos no pertenecen a esta sucursal')
       }
       if (products.some(p => p.type === 'CLASS')) {
         throw new BadRequestError('Los productos de tipo clase usan classSessionId, no productIds')
@@ -2803,7 +2803,7 @@ export async function createClassReservation(
       const effectiveStatus: ReservationStatus = requiresUpfrontCash ? 'PENDING' : initialStatus
       const upfrontAmount = requiresUpfrontCash || owesAtVenue ? cashPrice * requestedPartySize : null
       const ownerAtVenueNote = owesAtVenue
-        ? `[PAY-AT-VENUE] Cliente debe $${cashPrice * requestedPartySize} al llegar (venue sin Stripe configurado)`
+        ? `[PAY-AT-VENUE] Cliente debe $${cashPrice * requestedPartySize} al llegar (no se pudo cobrar en línea)`
         : null
 
       const reservation = await tx.reservation.create({
@@ -3001,7 +3001,7 @@ export async function createHold(req: Request, res: Response, next: NextFunction
         select: { id: true, type: true },
       })
       if (products.length !== productIds.length) {
-        throw new BadRequestError('Uno o mas productos no pertenecen a este venue')
+        throw new BadRequestError('Uno o mas productos no pertenecen a esta sucursal')
       }
       if (products.some(p => p.type === 'CLASS')) {
         throw new BadRequestError('Los productos de tipo clase requieren classSessionId, no productIds')
@@ -3014,7 +3014,7 @@ export async function createHold(req: Request, res: Response, next: NextFunction
         select: { id: true },
       })
       if (!session) {
-        throw new NotFoundError('La sesion de clase no existe en este venue')
+        throw new NotFoundError('La sesion de clase no existe en esta sucursal')
       }
     }
 

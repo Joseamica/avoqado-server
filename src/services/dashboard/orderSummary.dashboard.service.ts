@@ -167,7 +167,7 @@ async function groupOrders(
 export const sumOrderGroupCount = (groups: OrderSummaryGroup[]): number => groups.reduce((s, g) => s + g.count, 0)
 
 export async function getOrdersSummary(venueId: string, filters?: OrderFilters, client?: OrderClientFilters): Promise<OrdersSummary> {
-  if (!venueId) throw new NotFoundError('Venue ID es requerido')
+  if (!venueId) throw new NotFoundError('El ID de la sucursal es requerido')
   const { groups, filteredGroups } = await groupOrders(
     ordersSqlScope(venueId, filters),
     hasOrderClientFilters(client) ? ordersClientSqlScope(client) : Prisma.sql`TRUE`,
@@ -200,7 +200,7 @@ export interface OrderFilterOptions {
  * órdenes + dos búsquedas por id.
  */
 export async function getOrderFilterOptions(venueId: string): Promise<OrderFilterOptions> {
-  if (!venueId) throw new NotFoundError('Venue ID es requerido')
+  if (!venueId) throw new NotFoundError('El ID de la sucursal es requerido')
   const scope = ordersSqlScope(venueId)
 
   const [facets] = await prisma.$queryRaw<

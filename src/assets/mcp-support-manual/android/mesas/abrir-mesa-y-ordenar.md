@@ -11,13 +11,16 @@ requiredPermissions:
 featureCode: TABLE_SERVICE
 gateKind: FEATURE
 sourceRepo: avoqado-android
-sourceRef: 843c15ae06bf68dd0d9c755525a9971e701052b7
+sourceRef: 9681b04e03f19f7430f7343cbaee2e21458e9d4b
 keywords:
   - abrir mesa
   - tomar la orden
   - mandar a cocina
   - enviar comanda
   - agregar productos a la mesa
+  - la pistola no agrega a la mesa
+  - escanear en la mesa
+  - lector de códigos en mesas
   - ronda
 ---
 
@@ -29,7 +32,7 @@ keywords:
 
 1. En *Mesas*, toca una mesa libre.
 2. Ajusta los *Comensales* con − y + y toca *Abrir mesa y ordenar*, o toca *Sin comensales*.
-3. Toca los productos para agregarlos; si un producto tiene opciones, elígelas y toca *Agregar al carrito*.
+3. Toca los productos para agregarlos; si un producto tiene opciones, elígelas y toca *Agregar al carrito*. En versiones nuevas, también con la pistola de códigos.
 4. Toca *Enviar* para mandar la ronda a cocina. En el teléfono, toca antes *Ver cheque*.
 5. Toca *Guardar* para regresar a *Mesas*.
 6. Para otra ronda, toca la mesa ocupada, agrega los productos y vuelve a tocar *Enviar*.
@@ -37,7 +40,9 @@ keywords:
 ## Problemas frecuentes
 
 - *Pagar* no responde mientras haya productos sin enviar: toca primero *Enviar*.
-- Si al salir aparece «Artículos sin enviar», *Descartar y salir* borra lo que no enviaste; para conservarlo, cierra el aviso y toca *Enviar*.
+- Si al salir aparece «Productos sin enviar» (antes «Artículos sin enviar»), *Descartar y salir* borra lo que no enviaste; para conservarlo, cierra el aviso y toca *Enviar*.
+- La pistola de códigos no agrega a la mesa: toca *Acciones* › *Escanear* y vuelve a disparar. Si así sí entra, el POS es de una versión anterior: actualízalo. Tampoco agrega si el cobro u otra ventana está encima, o si el cursor está en *Buscar*.
+- Si al disparar aparece «Producto no encontrado», ese código no está guardado en ningún producto.
 - Una mesa reservada no se abre aquí: se abre desde el check-in de su reservación.
 - Si aparece «… está atendiendo esta mesa en otro dispositivo», otro aparato ya tiene esa mesa: aquí no se abre.
 - Si aparece «Mesa de … — solo lectura», la mesa es de otro mesero: pídele a él que agregue los productos.

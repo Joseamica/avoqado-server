@@ -10,6 +10,7 @@ import prisma from '../../utils/prismaClient'
 import { generateDigitalReceipt } from './digitalReceipt.tpv.service'
 import { RECIBO_CANONICO } from '../shared/reciboCanonico'
 import { esRenglonDeVale, esValeRevendido } from '../shared/renglonDeVale'
+import { antesDeLaFoto } from '../inventory/modoDeLotes'
 import { PostingFenceLostError } from '../inventory/postingFence'
 import { publishCommand } from '../../communication/rabbitmq/publisher'
 import { trackRecentPaymentCommand } from '../pos-sync/posSyncOrder.service'
@@ -388,6 +389,8 @@ import {
   entradaDelClaim,
 } from '../shared/paymentShiftClaim'
 import { avisarCobroDobleSobrePedidoConTarjeta } from '../online-ordering/card/guards'
+import type { FolioCambiado } from '../online-ordering/constants'
+import { publicarFolioCambiado } from '../online-ordering/traySocket'
 import { countPriorCompletedPayments } from '../shared/priorCompletedPayments'
 import { asegurarAvisoDeVentaApartada, enqueuePaymentEffect, enqueuePaymentCommissionInTx } from './paymentEffects.service'
 import { COSTO_PENDIENTE_PLAZO_MS, asegurarCostoSincrono } from '../payments/deferredTransactionCost.service'
@@ -455,13 +458,14 @@ import { getAreaTicketLineIdsCoveredByInventoryReservations } from './order.tpv.
 import { resolveFastPaymentTarget } from './fastPaymentTarget'
 import { linkCustomerToExistingOrder, normalizeRequestedCustomerId, resolveFastOrderCustomer } from './fastPaymentCustomer'
 import type { CustomerAttributionActor } from '../shared/customerAttributionPolicy'
-import { activarSobresDeCuentaPagadaEnTx } from '../giftCards/giftCardLedger'
+import { alQuedarPagadaEnTx } from '../creditPacks/entregaDelFolio'
 import { debeMarcarCocina } from '../kds/kitchenDisplayStations'
 import { armarComandasTrasCommit } from '../kds/kitchenTicketAuthoring.service'
 import { horaDeLaVenta } from '../mobile/precioQueVioElCliente'
 import { conHoraRealDelAparato, horaRealDelAparato, llegadaDeLaPeticion } from '../shared/horaRealDelAparato'
 import { prepararCajaDelCobro } from '../shared/cajaDelCobro'
 import { cajaDelPago } from '../shared/cajaDelAparato'
+import { desgloseParaLaTerminal } from '../shared/ticketTotals'
 
 /**
  * Se lanza DENTRO de la transacción para abortarla sin escribir DINERO; el `catch` la convierte
@@ -995,7 +999,7 @@ async function responderSegundaCaptura(
 export function mapDigitalReceiptResponse<T extends { accessKey: string }>(
   receipt: T | null | undefined,
   autofacturaAvailable = false,
-): (T & { receiptUrl: string; autofacturaAvailable: boolean }) | null {
+): (T & { receiptUrl: string; autofacturaAvailable: boolean } & ReturnType<typeof desgloseParaLaTerminal>) | null {
   if (!receipt) return null
   // Purely ADDITIVE: keep every field the idempotent branches already returned (id, accessKey,
   // dataSnapshot, status, …) and just ADD the constructed `receiptUrl` the TPV client needs.
@@ -1004,6 +1008,7 @@ export function mapDigitalReceiptResponse<T extends { accessKey: string }>(
     ...receipt,
     receiptUrl: `${process.env.FRONTEND_URL || 'https://dashboardv2.avoqado.io'}/receipts/public/${receipt.accessKey}`,
     autofacturaAvailable,
+    ...desgloseParaLaTerminal((receipt as { dataSnapshot?: unknown }).dataSnapshot),
   }
 }
 
@@ -1446,6 +1451,8 @@ type CommittedStandaloneSettlement = {
   postingId: string | null
   ventaCerrada: boolean
   reabiertaDeCancelada: boolean
+  /** hz:433063d4:D18: lo que la reapertura de un folio dejó cambiado; se publica tras el commit (`publicarFolioCambiado`). */
+  folioCambiado?: FolioCambiado
 }
 
 /** Caller holds the Order lock; money and its inventory/loyalty obligation share one commit. */
@@ -1508,10 +1515,12 @@ export async function settleStandalonePaymentInTx(
   // de quien llama), aunque esté cancelada: el dinero se registra y queda cancelada con su estado de cobro. La cancelada que DEBE se
   // reabre como siempre, y el origen de una reasignación (no entra dinero) también, como hoy.
   // `staffId` llega validado (`validateStaffVenue`) o ausente: la bitácora lo amarra por FK.
+  const folioCambiado: FolioCambiado = {}
   const status =
     entraDinero && esVentaCerrada(order.paymentStatus)
       ? order.status
       : await reabrirSiRecibeDinero(tx, {
+          folioCambiado,
           venueId,
           orderId,
           status: order.status,
@@ -1579,9 +1588,15 @@ export async function settleStandalonePaymentInTx(
   // venta los cobros previos la siguen «cubriendo» y un cobro tardío no es `firstSettlement`; sin esto ese cobro nunca llegaba a
   // la alerta PAID_WITH_DEACTIVATED (el reconciliador, sitio 3, sí). Idempotente y sin consultas en una cuenta sin tarjetas.
   if (efectosDeCierre && saldada) {
-    await activarSobresDeCuentaPagadaEnTx(tx, { venueId, orderId, staffId: staffId ?? null, items: order.items })
+    await alQuedarPagadaEnTx(tx, { venueId, orderId, staffId: staffId ?? null, items: order.items })
   }
-  return { firstSettlement, postingId: posting?.id ?? null, ventaCerrada: cobro.cerrada, reabiertaDeCancelada }
+  return {
+    firstSettlement,
+    postingId: posting?.id ?? null,
+    ventaCerrada: cobro.cerrada,
+    reabiertaDeCancelada,
+    ...(folioCambiado.estado ? { folioCambiado } : {}),
+  }
 }
 
 /**
@@ -2058,6 +2073,7 @@ async function updateOrderTotalsForStandalonePayment(
         async tx => {
           let tpvPostingId: string | null = options?.committedSettlement?.postingId ?? null
           let reabiertaEnEstaPasada = false
+          const folioCambiado: FolioCambiado = {}
           const updated = await (async () => {
             // Order lock first (Order → Payment → Shift), then the inputs again under it: a writer that committed after
             // the pre-read above must never be overwritten with totals computed from that stale read.
@@ -2089,6 +2105,7 @@ async function updateOrderTotalsForStandalonePayment(
             // R4-5: la venta CERRADA que recibe dinero no se reabre (decidido con el estado de cobro releído bajo el candado).
             if (!(entraDinero && esVentaCerrada(current.paymentStatus))) {
               const estadoTrasCobro = await reabrirSiRecibeDinero(tx, {
+                folioCambiado,
                 venueId: order.venueId,
                 orderId,
                 status: current.status,
@@ -2186,7 +2203,7 @@ async function updateOrderTotalsForStandalonePayment(
             // R8: también cuando los cobros YA cubrían la cuenta (reconciliador de pagadas): ahí no nace vale, pero los
             // sobres de una cuenta de tarjetas sí se activan. La activación es idempotente.
             if (isFullyPaid) {
-              await activarSobresDeCuentaPagadaEnTx(tx, {
+              await alQuedarPagadaEnTx(tx, {
                 venueId: updated.venueId,
                 orderId,
                 staffId: staffId ?? null,
@@ -2196,13 +2213,15 @@ async function updateOrderTotalsForStandalonePayment(
 
             return updated
           })()
-          return { updated, tpvPostingId, reabiertaEnEstaPasada }
+          return { updated, tpvPostingId, reabiertaEnEstaPasada, folioCambiado }
         },
         { etiqueta: 'updateOrderTotalsForStandalonePayment', ...ORDER_LOCK_WAIT_BUDGET },
       )
   if (resultado) {
     tpvPostingId = resultado.tpvPostingId
     reabiertaEnEstaPasada = resultado.reabiertaEnEstaPasada
+    // hz:433063d4:D18: un folio sólo de paquetes que esta reapertura dejó «Entregado» se publica ya con el commit hecho.
+    publicarFolioCambiado(order.venueId, orderId, resultado.folioCambiado)
   }
   const updatedOrder = sinTransaccion ? order : resultado!.updated
 
@@ -2645,6 +2664,8 @@ async function updateOrderTotalsForStandalonePayment(
   // por área ya consumieron inventario dentro de su transacción, pero también
   // deben redimir cupones, calificar referidos y acreditar lealtad. Antes esos
   // tres hooks vivían dentro del `!areaTicketAlreadyFinalized` y nunca corrían.
+  // hz:433063d4:D18: publicar lo que dejó la reapertura de un folio no depende de que corran los efectos de saldar.
+  publicarFolioCambiado(updatedOrder.venueId, orderId, options?.committedSettlement?.folioCambiado)
   if (correnEfectosDeSaldar) {
     try {
       await finalizeCouponsForOrder(updatedOrder.venueId, orderId)
@@ -3051,14 +3072,6 @@ function conRedondeo<P extends PagoConRedondeo>(respuesta: P): P & { cashRoundin
  * Límite aceptado (Codex r1 #1, controlador 12-nov): una cuenta pagada en dos partes que cruza la medianoche, cuya parte sin red
  * sube DESPUÉS de la parte en línea, queda con la hora local de la parte sin red (el día anterior). Raro y sólo fecha la lealtad.
  */
-/**
- * D7 (encargo a25cd7): ¿este registro es una tarjeta que el banco YA aprobó? Lo que la terminal registra con tarjeta llega
- * después del cargo: rechazarlo no devuelve el dinero, sólo lo deja sin Payment. El efectivo y lo no completado no entran.
- */
-export function tarjetaYaCobradaPorElBanco(paymentData: Pick<PaymentCreationData, 'method' | 'status'>): boolean {
-  return paymentData.status === 'COMPLETED' && (paymentData.method === 'CREDIT_CARD' || paymentData.method === 'DEBIT_CARD')
-}
-
 function horaDeLaVentaDeLaCola(paymentData: PaymentCreationData, llegada: Date): Date | undefined {
   if (paymentData.isOfflineReplay !== true || paymentData.createdAtLocal == null) return undefined
   return horaDeLaVenta(paymentData, llegada)
@@ -3604,8 +3617,9 @@ async function finalizeCapturedAreaTicketPayment(input: {
 }): Promise<{ estado: 'PAID' | 'PARTIALLY_PAID'; ventaYaCerrada: boolean; primerSaldado?: boolean }> {
   const areaTicketPayment = await import('../mobile/areaTicketV7.mobile.service')
   const finalization = await prisma.$transaction(
-    tx =>
-      areaTicketPayment.finalizeAreaTicketPaymentInTransaction(tx, {
+    async tx => {
+      await antesDeLaFoto(tx) // 🔴 lo primero: ver su nota
+      return areaTicketPayment.finalizeAreaTicketPaymentInTransaction(tx, {
         venueId: input.venueId,
         orderId: input.orderId,
         paymentId: input.paymentId,
@@ -3615,7 +3629,8 @@ async function finalizeCapturedAreaTicketPayment(input: {
         reconcileCapturedPayment: true,
         marcarCocina: input.marcarCocina ?? false,
         locked: { sessionId: input.sessionId, attemptId: input.attemptId },
-      }),
+      })
+    },
     { isolationLevel: Prisma.TransactionIsolationLevel.Serializable },
   )
   return {
@@ -4015,50 +4030,6 @@ export async function recordOrderPayment(
     throw new NotFoundError(`Order ${orderId} not found in venue ${venueId}`, 'ORDER_NOT_FOUND')
   }
 
-  // D7: la forma de dividir con la que se GUARDA este cobro. Sólo cambia cuando una tarjeta ya cobrada llega con otra forma que la
-  // cuenta (abajo): entonces queda con la de la cuenta y sin repartir por producto, para no marcar como pagado un producto ni cambiar la
-  // forma que leen la TPV y el POS (`lastSplitType`). La forma que mandó la terminal queda en `posRawData.splitType`.
-  let divisionDelCobro = paymentData.splitType
-  let sinRepartoPorProducto = false
-  // Validate splitType business logic
-  if (activeOrder.splitType && activeOrder.splitType !== paymentData.splitType) {
-    // Define allowed transitions based on business rules
-    const allowedTransitions = {
-      PERPRODUCT: ['PERPRODUCT', 'FULLPAYMENT'], // Can only continue with same method or pay full
-      EQUALPARTS: ['EQUALPARTS', 'FULLPAYMENT'], // Can only continue with same method or pay full
-      CUSTOMAMOUNT: ['PERPRODUCT', 'EQUALPARTS', 'CUSTOMAMOUNT', 'FULLPAYMENT'], // Can use any method
-      FULLPAYMENT: ['FULLPAYMENT'], // Only full payment allowed (order should be completed)
-    }
-
-    const allowedMethods = allowedTransitions[activeOrder.splitType] || []
-
-    if (
-      !allowedMethods.includes(paymentData.splitType) &&
-      activeOrder.splitType === 'FULLPAYMENT' &&
-      activeOrder.paymentStatus === 'PAID' &&
-      tarjetaYaCobradaPorElBanco(paymentData)
-    ) {
-      // 🔴 D7 (encargo a25cd7): la tarjeta ya la aprobó el banco. Si la cuenta se CERRÓ como «pago completo» mientras el registro
-      // llegaba (la cajera la cobró en efectivo y después llega el «Aprobado» de «partes iguales» o «por producto»), un 400 aquí deja
-      // dinero cobrado SIN Payment y la terminal reintenta para siempre. Se registra igual, como la tarjeta sobre una cuenta pagada
-      // o cancelada (`dineroCapturado`), y si pasa de la cuenta salta el aviso de sobrepago de siempre. Sólo «pago completo» YA PAGADA:
-      // una cuenta abierta (también una `FULLPAYMENT` con un abono parcial, que el POS deja así; Codex r4 #1) sigue como hoy.
-      logger.warn('⚠️ [recordOrderPayment] Tarjeta ya cobrada con otra forma de dividir: se registra igual', {
-        venueId,
-        orderId,
-        orderSplitType: activeOrder.splitType,
-        paymentSplitType: paymentData.splitType,
-        idempotencyKey: paymentData.idempotencyKey ?? null,
-      })
-      divisionDelCobro = activeOrder.splitType
-      sinRepartoPorProducto = true
-    } else if (!allowedMethods.includes(paymentData.splitType)) {
-      throw new BadRequestError(
-        `Order has splitType ${activeOrder.splitType}. Cannot use ${paymentData.splitType}. Allowed methods: ${allowedMethods.join(', ')}`,
-      )
-    }
-  }
-
   // hz:ddfcd1d0:D5 (B): la tarjeta que el banco YA aprobó (con su evidencia, Codex r4 #1) en una terminal autenticada se registra
   // aunque la sucursal tenga las ventas apagadas (el aprobado manda; la cuenta ya existe, la base no niega nada aquí). El aviso va
   // al final, ya registrado el cobro (Codex r4 #4). Lo demás sigue con el candado.
@@ -4424,7 +4395,9 @@ export async function recordOrderPayment(
             // guarda cuando el dinero NO pasó por Avoqado.
             externalSource: classicMethod === 'CASH' ? null : paymentData.externalSource?.trim()?.slice(0, 50) || null,
             status: paymentStatusSnapshot as any, // Direct enum mapping since frontend sends correct values
-            splitType: divisionDelCobro as SplitType, // D7: la de la cuenta si una tarjeta ya cobrada llegó con otra
+            // hz:59bd10f3:D1: una cuenta se paga con las formas de dividir que haga falta, en cualquier orden, también si ya se pagó: el
+            // registro llega con el dinero ya cobrado y rechazarlo sólo lo dejaba sin Payment. Cada cobro guarda la que eligió el mesero.
+            splitType: paymentData.splitType as SplitType,
             source: fuenteDelPago(paymentData.source, { registroExterno: classicMethod !== 'CASH' }),
             processor: 'TBD',
             // Snapshot de MERCHANT_ROUTING_RULES (por qué la TPV mostró/eligió este merchant)
@@ -4493,9 +4466,7 @@ export async function recordOrderPayment(
             feeAmount: 0, // TODO: Calculate based on amount and percentage
             netAmount: totalAmount + tipAmount, // For now, net amount = total
             posRawData: {
-              // D7: la forma con la que se guardó; si la terminal mandó otra (tarjeta ya cobrada sobre «pago completo»), va aparte.
-              splitType: divisionDelCobro,
-              ...(sinRepartoPorProducto && { splitTypeDeLaTerminal: paymentData.splitType }),
+              splitType: paymentData.splitType,
               staffId: validatedStaffId, // identidad efectiva validada (POS en relay; TPV en cobro directo)
               source: fuenteDelPago(paymentData.source, { registroExterno: classicMethod !== 'CASH' }),
               paidProductsId: paymentData.paidProductsId || [],
@@ -4616,7 +4587,7 @@ export async function recordOrderPayment(
         }
 
         // Handle split payment allocations based on splitType
-        if (!sinRepartoPorProducto && divisionDelCobro === 'PERPRODUCT' && paymentData.paidProductsId.length > 0) {
+        if (paymentData.splitType === 'PERPRODUCT' && paymentData.paidProductsId.length > 0) {
           // Create allocations for specific products
           const orderItems = activeOrder.items.filter((item: any) => paymentData.paidProductsId.includes(item.id))
 
@@ -5401,6 +5372,7 @@ export async function recordOrderPayment(
           accessKey: digitalReceipt.accessKey,
           receiptUrl: `${process.env.FRONTEND_URL || 'https://dashboardv2.avoqado.io'}/receipts/public/${digitalReceipt.accessKey}`,
           autofacturaAvailable,
+          ...desgloseParaLaTerminal(digitalReceipt.dataSnapshot),
         }
       : null,
   }
@@ -6864,6 +6836,7 @@ export async function recordFastPayment(
           accessKey: digitalReceipt.accessKey,
           receiptUrl: `${process.env.FRONTEND_URL || 'https://dashboardv2.avoqado.io'}/receipts/public/${digitalReceipt.accessKey}`,
           autofacturaAvailable,
+          ...desgloseParaLaTerminal(digitalReceipt.dataSnapshot),
         }
       : null,
     // Campo ADITIVO: qué pasó con el cliente de esta venta. Un POS viejo lo ignora; los

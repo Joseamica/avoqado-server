@@ -178,7 +178,7 @@ async function captureRequests(
   for (const request of [...requests].sort((left, right) => compareOrdinal(left.field, right.field))) {
     // D15: una solicitud guardada antes del despliegue (vocabulario V1) tampoco se confirma.
     if (isCatalogIvaField(request.field)) throw catalogIvaNotManagedError()
-    if (!mask.includes(request.field)) throw new ValidationError('field no aplica al tipo de artículo')
+    if (!mask.includes(request.field)) throw new ValidationError('field no aplica al tipo de producto')
     const localValue = fieldValue(target, 'local', request.field)
     let corporateValue = fieldValue(target, 'corporate', request.field)
     if (request.field === 'cost') {

@@ -98,7 +98,11 @@ const vacioEsAusente = (v: unknown) => (v === null || (typeof v === 'string' && 
 const Texto = (q: string) => z.string({ invalid_type_error: `Se esperaba texto en ${q}` })
 const Genero = z.enum(['MALE', 'FEMALE', 'OTHER', 'PREFER_NOT_TO_SAY'], { errorMap: () => ({ message: 'Género no válido' }) })
 const Correo = Texto('el correo').email('El correo no es válido')
-const Telefono = Texto('el teléfono').regex(/^\+?[0-9]{10,15}$/, 'El teléfono debe tener de 10 a 15 dígitos')
+// hz:95925cb6:D17: un número pegado de WhatsApp («55 1234 5678») se rechazaba por los espacios. Se quitan espacios, guiones, puntos y
+// paréntesis y se guarda limpio; letras o un «+» a media cadena siguen siendo inválidos. (El POS de ANDROID ya lo manda limpio.)
+const sinSeparadores = (v: unknown) => (typeof v === 'string' ? v.replace(/[\s\-().]/g, '') : v)
+const TELEFONO = /^\+?[0-9]{10,15}$/
+const Telefono = z.preprocess(sinSeparadores, Texto('el teléfono').regex(TELEFONO, 'El teléfono debe tener de 10 a 15 dígitos'))
 
 export const CreateCustomerSchema = z.object({
   params: z.object({
@@ -162,10 +166,8 @@ export const MobileUpdateCustomerSchema = z.object({
     .object({
       firstName: z.string().min(1, 'El nombre no puede quedar vacío').max(50, 'El nombre es demasiado largo').optional(),
       lastName: z.string().min(1, 'El apellido no puede quedar vacío').max(50, 'El apellido es demasiado largo').optional(),
-      phone: z
-        .string()
-        .regex(/^\+?[0-9]{10,15}$/, 'El teléfono debe tener de 10 a 15 dígitos')
-        .optional(),
+      // Sin `Texto`: la ruta del POS conserva su mensaje de tipo («Se esperaba texto y llegó un número», D24).
+      phone: z.preprocess(sinSeparadores, z.string().regex(TELEFONO, 'El teléfono debe tener de 10 a 15 dígitos')).optional(),
       email: z.string().email('El correo no es válido').optional(),
     })
     .strict('Desde el POS sólo se edita nombre, apellido, teléfono y correo')

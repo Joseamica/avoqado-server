@@ -1,8 +1,8 @@
 {
   "pagina": "windows/cobro/agregar-propina",
   "sourceRepo": "avoqado-android",
-  "sourceRef": "c07a2bbebf453598963bf96f3208f66193dd5efb",
-  "version": "2.25.41-escritorio",
+  "sourceRef": "159d7df2e341d1ba7269d42ab4541283b933c2c7",
+  "version": "2.25.80 (rama fix/hza029cb6b-d27-propina-sin-aviso, sin publicar; hz:a029cb6b:D27)",
   "pasos": [
     {
       "paso": 1,
@@ -13,19 +13,19 @@
     {
       "paso": 1,
       "archivo": "app/src/main/java/com/avoqado/pos/pos/presentation/cart/CartPanelView.kt",
-      "linea": 457,
+      "linea": 510,
       "cita": "text = primaryActionLabel ?: \"Cobrar ${cartState.totalDisplay}\","
     },
     {
       "paso": 1,
       "archivo": "app/src/main/java/com/avoqado/pos/pos/presentation/checkout/CheckoutScreen.kt",
-      "linea": 3070,
+      "linea": 3682,
       "cita": "text = \"Ver carrito\","
     },
     {
       "paso": 2,
       "archivo": "app/src/main/java/com/avoqado/pos/pos/presentation/checkout/CheckoutScreen.kt",
-      "linea": 665,
+      "linea": 807,
       "cita": "upsellViewModel.offer(cartViewModel.cartState.value, upsellContext) != null) return"
     },
     {
@@ -49,13 +49,13 @@
     {
       "paso": 2,
       "archivo": "app/src/main/java/com/avoqado/pos/pos/presentation/checkout/CheckoutScreen.kt",
-      "linea": 2136,
+      "linea": 2663,
       "cita": "onSkip = { resolveUpsell(accept = false) },"
     },
     {
       "paso": 2,
       "archivo": "app/src/main/java/com/avoqado/pos/pos/presentation/checkout/CheckoutScreen.kt",
-      "linea": 624,
+      "linea": 763,
       "cita": "proceedToPayment(result.cart)"
     },
     {
@@ -73,19 +73,19 @@
     {
       "paso": 3,
       "archivo": "app/src/main/java/com/avoqado/pos/payment/presentation/RatingScreen.kt",
-      "linea": 91,
+      "linea": 99,
       "cita": "text = \"¿Cómo fue tu experiencia?\","
     },
     {
       "paso": 3,
       "archivo": "app/src/main/java/com/avoqado/pos/payment/presentation/RatingScreen.kt",
-      "linea": 113,
+      "linea": 146,
       "cita": "text = \"Continuar\","
     },
     {
       "paso": 3,
       "archivo": "app/src/main/java/com/avoqado/pos/payment/presentation/RatingScreen.kt",
-      "linea": 121,
+      "linea": 158,
       "cita": "Text(\"Omitir\")"
     },
     {
@@ -175,20 +175,44 @@
     {
       "paso": 6,
       "archivo": "app/src/main/java/com/avoqado/pos/payment/presentation/PaymentFlowViewModel.kt",
-      "linea": 2310,
+      "linea": 5540,
       "cita": "_state.value = PaymentFlowState.SelectingPaymentMethod(amount + tipCents)"
     },
     {
       "paso": 6,
       "archivo": "app/src/main/java/com/avoqado/pos/payment/presentation/PaymentMethodSelectionScreen.kt",
-      "linea": 232,
+      "linea": 736,
       "cita": "text = \"Efectivo\","
     },
     {
       "paso": 6,
       "archivo": "app/src/main/java/com/avoqado/pos/payment/presentation/PaymentMethodSelectionScreen.kt",
-      "linea": 309,
+      "linea": 829,
       "cita": "text = \"Cobrar con terminal\","
+    },
+    {
+      "paso": 6,
+      "archivo": "app/src/main/java/com/avoqado/pos/payment/presentation/PaymentMethodSelectionScreen.kt",
+      "linea": 934,
+      "cita": "title = \"Esta forma de pago no lleva propina\","
+    },
+    {
+      "paso": 6,
+      "archivo": "app/src/main/java/com/avoqado/pos/payment/presentation/PaymentMethodSelectionScreen.kt",
+      "linea": 944,
+      "cita": "PrimaryButton(text = \"Elegir otra forma\", onClick = elegirOtra"
+    },
+    {
+      "paso": 6,
+      "archivo": "app/src/main/java/com/avoqado/pos/payment/presentation/PaymentMethodSelectionScreen.kt",
+      "linea": 948,
+      "cita": "Text(\"Registrar $sinLaPropina sin propina\""
+    },
+    {
+      "paso": 6,
+      "archivo": "app/src/main/java/com/avoqado/pos/payment/presentation/PaymentFlowViewModel.kt",
+      "linea": 5872,
+      "cita": "if (!choice.sinPropina) return"
     }
   ],
   "permisos": [
@@ -209,32 +233,32 @@
     {
       "ruta": "WINDOWS: la ventana abre maximizada",
       "archivo": "desktop/pos/src/main/kotlin/com/avoqado/pos/escritorio/Main.kt",
-      "linea": 98
+      "linea": 127
     },
     {
       "ruta": "WINDOWS: el tamaño de la ventana decide el diseño (WindowSizeClass del ancho real)",
       "archivo": "desktop/pos/src/main/kotlin/com/avoqado/pos/escritorio/AppEscritorio.kt",
-      "linea": 49
+      "linea": 87
     },
     {
       "ruta": "Diseño de tableta desde el ancho Medium (600 dp); más angosta, el de teléfono",
       "archivo": "app/src/main/java/com/avoqado/pos/navigation/AvoqadoNavGraph.kt",
-      "linea": 159
+      "linea": 168
     },
     {
       "ruta": "Antes: la propina se pide sólo con showTipScreen",
       "archivo": "app/src/main/java/com/avoqado/pos/payment/presentation/PaymentFlowViewModel.kt",
-      "linea": 2280
+      "linea": 5392
     },
     {
       "ruta": "Antes: «Pedir propina» prende showTipScreen",
       "archivo": "app/src/main/java/com/avoqado/pos/settings/presentation/SetupWizardScreen.kt",
-      "linea": 226
+      "linea": 232
     },
     {
       "ruta": "Antes: «Pedir propina» enlazado a mostrarPropina = settings.showTipScreen",
       "archivo": "app/src/main/java/com/avoqado/pos/settings/presentation/SetupWizardScreen.kt",
-      "linea": 112
+      "linea": 118
     },
     {
       "ruta": "Problema: Continuar sólo con selección",
@@ -244,7 +268,7 @@
     {
       "ruta": "WINDOWS: la pantalla del cliente va en un segundo monitor, si lo hay",
       "archivo": "desktop/pos/src/main/kotlin/com/avoqado/pos/escritorio/Main.kt",
-      "linea": 138
+      "linea": 163
     },
     {
       "ruta": "WINDOWS: el monitor montado cuenta como pantalla tocable",
@@ -254,7 +278,7 @@
     {
       "ruta": "Ajuste de la computadora «El cliente elige propina y calificación»",
       "archivo": "app/src/main/java/com/avoqado/pos/settings/presentation/CustomerDisplaySheet.kt",
-      "linea": 118
+      "linea": 116
     },
     {
       "ruta": "Ese ajuste está apagado por omisión",
@@ -264,37 +288,37 @@
     {
       "ruta": "El cliente captura sólo con la pantalla montada, el ajuste prendido y la pantalla tocable",
       "archivo": "app/src/main/java/com/avoqado/pos/customerdisplay/CustomerDisplayState.kt",
-      "linea": 223
+      "linea": 249
     },
     {
       "ruta": "El cobro usa esa condición",
       "archivo": "app/src/main/java/com/avoqado/pos/payment/presentation/PaymentFlowViewModel.kt",
-      "linea": 302
+      "linea": 481
     },
     {
       "ruta": "Sólo con ella la caja espera; si no, califica y elige la propina la caja",
       "archivo": "app/src/main/java/com/avoqado/pos/payment/presentation/PaymentFlowScreen.kt",
-      "linea": 266
+      "linea": 676
     },
     {
       "ruta": "Pantalla del cliente: el cliente califica",
       "archivo": "app/src/main/java/com/avoqado/pos/payment/presentation/PaymentFlowScreen.kt",
-      "linea": 268
+      "linea": 678
     },
     {
       "ruta": "Pantalla del cliente: seguir sin calificación",
       "archivo": "app/src/main/java/com/avoqado/pos/payment/presentation/PaymentFlowScreen.kt",
-      "linea": 270
+      "linea": 680
     },
     {
       "ruta": "Pantalla del cliente: el cliente elige la propina",
       "archivo": "app/src/main/java/com/avoqado/pos/payment/presentation/PaymentFlowScreen.kt",
-      "linea": 289
+      "linea": 699
     },
     {
       "ruta": "Pantalla del cliente: seguir sin propina",
       "archivo": "app/src/main/java/com/avoqado/pos/payment/presentation/PaymentFlowScreen.kt",
-      "linea": 291
+      "linea": 701
     },
     {
       "ruta": "Pantalla del cliente: la salida aparece a los 8 segundos (nadie cambia el valor por omisión)",
@@ -328,7 +352,7 @@
     "filasCreadas": [
       "Order cmwmkqlg900yswaydkg943jt3 (Avoqado Empty) $15.00 + propina $1.50 = $16.50 en efectivo; CashDrawerEvent CASH_SALE cmwmkqm0n00z1wayd48kmisft"
     ],
-    "nota": "Teclado $15.00 → F12 (= Cobrar) → ¿Cómo fue tu experiencia? → F12 (= Omitir) → Propina con 10 % ($1.50), 15 % ($2.25), 20 % ($3.00), Otra cantidad y Sin propina; Continuar apagado. Otra cantidad: símbolo % y botón «%→$»; 10 → Continuar ($16.50); el botón cambia a $ y borra lo escrito; 2000 → $20.00 → Continuar ($35.00); luego se tocó 10 % → Continuar ($16.50) → la pantalla del cobro trae Propina $1.50 y Total $16.50 → cobrado en efectivo. No salió ¿Algo más? (sin sugerencias). La propina en pantalla del cliente no se probó (un solo monitor)."
+    "nota": "Teclado $15.00 → F12 (= Cobrar) → ¿Cómo fue tu experiencia? → F12 (= Omitir) → Propina con 10 % ($1.50), 15 % ($2.25), 20 % ($3.00), Otra cantidad y Sin propina; Continuar apagado. Otra cantidad: símbolo % y botón «%→$»; 10 → Continuar ($16.50); el botón cambia a $ y borra lo escrito; 2000 → $20.00 → Continuar ($35.00); luego se tocó 10 % → Continuar ($16.50) → la pantalla del cobro trae Propina $1.50 y Total $16.50 → cobrado en efectivo. No salió ¿Algo más? (sin sugerencias). La propina en pantalla del cliente no se probó (un solo monitor). · 15-dic-2026 (hz:a029cb6b:D27, Alienware): $100 + 10 % de propina → *Ya pagó de otra forma* → una forma sin propina → aviso «Esta forma de pago no lleva propina», *Elegir otra forma* conserva la propina y *Registrar $100.00 sin propina* deja un solo pago de $100. Fotos y detalle en el workspace: docs/audit/2026-12-15-propina-sin-aviso/full-testing/report.md"
   },
   "codex": {
     "lote": 2,

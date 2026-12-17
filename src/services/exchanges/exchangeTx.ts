@@ -22,6 +22,9 @@ import type { AbonoEnTx, AbonoEnTxContexto, AbonoEnTxEntrada } from '../mobile/o
 import type { TenderSemanticsPayment } from '../shared/tenderSemantics'
 import { paymentCountsAsDrawerCash } from '../shared/tenderSemantics'
 import { isGiftCardTenderKind } from '../giftCards/giftCardTender'
+import { errorDePaquete } from '../creditPacks/erroresDelPaquete'
+import { pasaDelTopeDelPaqueteEnTx, recalcularCasoDelPaqueteEnTx } from '../creditPacks/paqueteEnElFolio'
+import { esRenglonDePaquete } from '../shared/baseSinPaquete'
 import { bloquearSobresDelReembolsoEnTx, alRegistrarReembolsoEnTx } from '../giftCards/giftCardCancel.service'
 import { abonarSaldoAFavorEnTx, prepararSobreDeSaldoAFavorEnTx } from '../giftCards/giftCardLedger'
 import { tomarCandadoPrimerSobreSiHaceFaltaEnTx } from '../storeCredit/primerSobreLock'
@@ -207,6 +210,8 @@ export async function prepareExchangeInTx(
     const l = byId.get(r.orderItemId)
     if (!l) notReturnable('NOT_MERCHANDISE', r.orderItemId)
     const line = l!
+    // hz:433063d4:D18: el paquete no se cambia, se devuelve por su puerta (el detalle de la venta lo sigue pintando como no cambiable).
+    if (esRenglonDePaquete(line)) throw errorDePaquete('PACK_NO_EXCHANGE')
     const prior = sale.returnedByLine.get(line.id)
     const soFar = used.get(line.id) ?? { quantity: 0, cents: 0 }
     const left = line.quantity - (prior?.quantity ?? 0) - soFar.quantity
@@ -502,6 +507,10 @@ export async function prepareExchangeInTx(
       if (pedido > respaldo) throw raizYaDevuelta(respaldo)
     }
   }
+  // hz:433063d4:D18: con la diferencia en la terminal, los asientos se escriben hasta que ella cobre: el tope del paquete se mide ANTES
+  // de mandarla a cobrar. En los demás medios lo mide `writeRefundInTx` en esta misma transacción.
+  if (reserveCard && (await pasaDelTopeDelPaqueteEnTx(tx, { venueId, orderId: originalOrderId, ventaCents: calc.returnedCents })))
+    throw errorDePaquete('PACK_MONEY_RESERVED')
   // Todos los sobres se toman antes del primer reclamo de turno (también si otro cobro aporta crédito).
   const giftPayoutIds = slices
     .filter(s => s.role === 'PAYOUT' && isGiftCardTenderKind(paymentById.get(s.paymentId)!.money.tenderSystemKind))
@@ -728,6 +737,7 @@ export async function prepareExchangeCreditsInTx(
       shift: 'CLAIM_LIVE',
       bloqueado: snapshots.get(slice.paymentId),
       createdAt: accountingAt,
+      sinRecalcularPaquete: true,
       ...(credit
         ? { moneyAs: money, skipNegativeCostObligation: true }
         : aSaldo
@@ -790,6 +800,13 @@ export async function prepareExchangeCreditsInTx(
       sessionId: drawerId,
     })
   }
+  // hz:433063d4:D18: el caso del paquete, UNA vez por Cambio y con todos sus asientos ya escritos (la cuenta original va bloqueada).
+  await recalcularCasoDelPaqueteEnTx(tx, {
+    venueId,
+    orderId: originalOrderId,
+    motivo: `Cambio ${newOrder.orderNumber}`,
+    staffId: prepared.actorStaffId,
+  })
   const ctx: AbonoEnTxContexto = {
     venueId,
     orderId: newOrder.id,
@@ -893,7 +910,7 @@ async function createExchangeSaleInTx(
     items.filter(i => (i.discountAmount as Prisma.Decimal).gt(0)).length > TOPES_POR_ORDEN.descuentos
   )
     throw new ConflictError(
-      'El cambio genera demasiados renglones o rebajas para poder devolverlo por artículos y calcular sus reportes. Haz cambios más pequeños.',
+      'El cambio genera demasiados renglones o rebajas para poder devolverlo por productos y calcular sus reportes. Haz cambios más pequeños.',
       'EXCHANGE_SALE_TOO_LARGE',
     )
   const subtotal = items.reduce((sum, item) => sum.plus(new Prisma.Decimal(item.unitPrice as Prisma.Decimal).mul(item.quantity)), pesos(0))

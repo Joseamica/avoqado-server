@@ -1,3 +1,4 @@
+import { createHash } from 'crypto'
 import prisma from '../../utils/prismaClient'
 import { BadRequestError, ConflictError, ForbiddenError, NotFoundError } from '../../errors/AppError'
 import { Prisma, StaffRole } from '@prisma/client'
@@ -154,7 +155,7 @@ export async function getRolePermissionsParaElEditor(venueId: string, role: Staf
     ...fila,
     ...(campos.listaExacta ? { permissions: efectivosDeFila(role, fila).filter(p => p !== SIN_PERMISOS) } : {}),
     ...campos,
-    version: fila.updatedAt.toISOString(),
+    version: versionDelPuesto(fila, role),
   }
 }
 
@@ -251,7 +252,7 @@ export async function getAllRolePermissions(venueId: string, opciones: { verApar
       // «Permisos como Square» (hz:e255fb63:D3), campos nuevos y opcionales: un panel viejo los ignora.
       ...camposDelEditor(role, custom, admiteCambios),
       /** Lo que el editor manda de regreso para saber si otra persona cambió el puesto mientras lo editaba. */
-      version: custom ? custom.updatedAt.toISOString() : 'fabrica',
+      version: versionDelPuesto(custom ?? null, role),
       // D12, rumbo C (campos nuevos y opcionales): la Apariencia del puesto y su versión, que el guardado único manda de regreso.
       ...(verApariencia
         ? {
@@ -270,8 +271,43 @@ export async function getAllRolePermissions(venueId: string, opciones: { verApar
 const editorDesactualizado = () =>
   new ConflictError('Recarga la página: los permisos cambiaron desde que la abriste.', 'EDITOR_DESACTUALIZADO')
 
-/** La `version` que el GET le da al editor: `updatedAt` de la fila, o `'fabrica'` si el puesto no tiene fila. */
+/** La `version` de la Apariencia: `updatedAt` de su fila, o `'fabrica'` si el puesto no tiene fila. */
 const versionDeFila = (fila: { updatedAt: Date } | null) => (fila ? fila.updatedAt.toISOString() : 'fabrica')
+
+const huellasDeFabrica = new Map<StaffRole, string>()
+const sha12 = (x: unknown) => createHash('sha256').update(JSON.stringify(x)).digest('hex').slice(0, 12)
+/** El catálogo y las dependencias en orden fijo: la huella no cambia por el orden en que se escribieron (Codex r3 #8). */
+export const huellaDelCatalogoPara = (permisos: readonly string[], deps: Readonly<Record<string, readonly string[]>>) =>
+  sha12([
+    [...permisos].sort(),
+    Object.keys(deps)
+      .sort()
+      .map(k => [k, [...deps[k]].sort()]),
+  ])
+let huellaDelCatalogo: string | undefined
+const catalogoCanonico = () => (huellaDelCatalogo ??= huellaDelCatalogoPara(permisosConocidos(), DEPENDENCIAS_DEL_EDITOR))
+/**
+ * La `version` de las casillas de un puesto SIN fila (hz:a3cf9914:D28, 4c, Codex r2 #10). Lleva la huella del catálogo, de las
+ * dependencias y de la fábrica del puesto: el editor recibe el mapa de dependencias al abrir, y una pestaña abierta antes de
+ * publicar permisos nuevos daba vueltas con «Apagar las dos» porque `'fabrica'` seguía coincidiendo. Ahora recibe «Recarga la
+ * página» (409), como ya pasaba con un puesto con fila. Un panel viejo manda `'fabrica'` y también recibe el 409.
+ */
+export function versionDeFabrica(role: StaffRole): string {
+  let huella = huellasDeFabrica.get(role)
+  if (!huella) {
+    huella = `fabrica:${sha12([catalogoCanonico(), [...(DEFAULT_PERMISSIONS[role] || [])].sort()])}`
+    huellasDeFabrica.set(role, huella)
+  }
+  return huella
+}
+
+/**
+ * La `version` que el GET le da al editor. Un puesto CON fila lleva su `updatedAt` y la huella del catálogo (Codex r3 #8): una
+ * pestaña abierta antes de publicar permisos o dependencias nuevas recibe el 409 aunque la migración no haya tocado su fila (p. ej.
+ * una lista con `*:*`), en vez de guardar con un mapa de dependencias viejo.
+ */
+export const versionDelPuesto = (fila: { updatedAt: Date } | null, role: StaffRole) =>
+  fila ? `${fila.updatedAt.toISOString()}|${catalogoCanonico()}` : versionDeFabrica(role)
 
 /** Lo que el puesto no puede GANAR si quien edita no lo tiene: «Todos los permisos», lo de sistema y lo de fuera del catálogo. */
 const SENSIBLES = ['*:*', ...PERMISOS_FUERA_DEL_CATALOGO]
@@ -331,6 +367,7 @@ export async function guardarCambiosDelPuesto(p: {
   versionApariencia?: string
   cambioApariencia?: boolean
 }> {
+  // El nombre viejo de la cortesía nunca llega aquí: lo rechaza `exigirEditorDePermisosAlDia` en la ruta (4d-1, opción 3).
   const { venueId, role, cambios, version, modifiedById, modifierRole } = p
   // `efectivosDeFila` no lee listas exactas en SUPERADMIN: guardarla volvería exacta una fila que nadie lee.
   if (role === StaffRole.SUPERADMIN) {
@@ -356,7 +393,7 @@ export async function guardarCambiosDelPuesto(p: {
       where: { venueId_role: { venueId, role } },
       select: { ...SELECT_FILA_DE_ROL, updatedAt: true },
     })
-    if (versionDeFila(fila) !== version) throw editorDesactualizado()
+    if (versionDelPuesto(fila, role) !== version) throw editorDesactualizado()
     // La Apariencia se lee bajo el MISMO candado y con su propia versión: si otra persona la cambió, 409 y nada se escribe.
     // También sin Apariencia que guardar (Codex r18 #1): si el editor manda la versión que leyó, un cambio ajeno del nombre da 409.
     let filaApariencia: FilaDeApariencia | null = null
@@ -421,7 +458,7 @@ export async function guardarCambiosDelPuesto(p: {
         update: { exactPermissions: lista, exactSince: ahora, modifiedBy: modifiedById, updatedAt },
         select: { updatedAt: true },
       })
-      versionNueva = escrita.updatedAt.toISOString()
+      versionNueva = versionDelPuesto(escrita, role)
     }
 
     let apariencia = aparienciaActual
@@ -803,7 +840,7 @@ export async function deleteRolePermissions(
       where: { venueId_role: { venueId, role } },
       select: { ...SELECT_FILA_DE_ROL, updatedAt: true },
     })
-    if (version !== undefined && versionDeFila(fila) !== version) throw editorDesactualizado()
+    if (version !== undefined && versionDelPuesto(fila, role) !== version) throw editorDesactualizado()
     if (versionApariencia !== undefined) {
       const filaApariencia = await tx.venueRoleConfig.findUnique({
         where: { venueId_role: { venueId, role } },
@@ -828,7 +865,7 @@ export async function deleteRolePermissions(
     const antes = efectivosDeFila(role, fila).filter(x => x !== SIN_PERMISOS)
     // Ya es su fábrica como lista exacta: nada que escribir ni que auditar (Codex f3-código r1). Contesta éxito con su versión.
     const yaEsLaFabrica = esListaExacta(fila) && new Set(antes).size === lista.length && lista.every(x => antes.includes(x))
-    if (yaEsLaFabrica) return { lista, version: versionDeFila(fila), cambio: false }
+    if (yaEsLaFabrica) return { lista, version: versionDelPuesto(fila, role), cambio: false }
     await exigirQueQuienEditaTengaLoSensible(tx, performedBy, venueId, antes, lista)
     const ahora = new Date()
     const updatedAt = siguienteVersion(fila)
@@ -847,7 +884,7 @@ export async function deleteRolePermissions(
       update: { exactPermissions: lista, exactSince: ahora, modifiedBy: performedBy, updatedAt },
       select: { updatedAt: true },
     })
-    return { lista, version: r.updatedAt.toISOString(), cambio: true }
+    return { lista, version: versionDelPuesto(r, role), cambio: true }
   })
 
   if (escrita?.cambio !== false)

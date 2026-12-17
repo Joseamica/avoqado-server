@@ -42,7 +42,7 @@ export const updateDisplayModeSchema = z.object({
   body: z.union([legacyDisplayModeBody, appliedDisplayModeAckBody, rejectedDisplayModeAckBody]),
   params: z
     .object({
-      venueId: z.string().trim().min(1, 'El venue es requerido').max(128, 'El venue no puede exceder 128 caracteres'),
+      venueId: z.string().trim().min(1, 'La sucursal es requerida').max(128, 'La sucursal no puede exceder 128 caracteres'),
       terminalId: z.string().trim().min(1, 'La terminal es requerida').max(128, 'La terminal no puede exceder 128 caracteres'),
     })
     .strict(),
@@ -101,7 +101,7 @@ export const updateTerminalSettingsSchema = z.object({
   body: configurableTpvSettingsBody,
   params: z
     .object({
-      venueId: z.string().trim().min(1, 'El venue es requerido').max(128, 'El venue no puede exceder 128 caracteres'),
+      venueId: z.string().trim().min(1, 'La sucursal es requerida').max(128, 'La sucursal no puede exceder 128 caracteres'),
       terminalId: z.string().trim().min(1, 'La terminal es requerida').max(128, 'La terminal no puede exceder 128 caracteres'),
     })
     .strict(),

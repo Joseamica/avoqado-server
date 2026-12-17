@@ -36,7 +36,7 @@ export const releaseTerminalPaymentRequest = async (req: Request, res: Response,
       reason,
     })
     if (r.status === null) {
-      return res.status(404).json({ success: false, message: 'No existe ese cobro en ese establecimiento' })
+      return res.status(404).json({ success: false, message: 'No existe ese cobro en esa sucursal' })
     }
     return res.json({
       success: r.released,

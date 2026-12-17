@@ -55,8 +55,11 @@ const txStaffOrganizationCreate = jest.fn()
 const txStaffVenueCreateMany = jest.fn()
 const txInvitationUpdate = jest.fn()
 const transactionRuns = jest.fn()
-// La fila de la invitación bajo candado: viva y vigente (hz:77148fd2:D2). Vacío = la cancelaron o venció en medio.
-const txQueryRaw = jest.fn().mockResolvedValue([{ id: 'inv-1' }])
+// Dos lecturas con candado: la invitación viva y vigente (hz:77148fd2:D2; vacío = la cancelaron o venció en medio) y, con «a todas», las
+// sucursales de su organización en ese momento: cada intento las vuelve a leer (hz:be88a847:D1).
+const txQueryRaw = jest.fn()
+const leerConCandado = (sql: readonly string[]) =>
+  Promise.resolve(sql.join('?').includes('"Invitation"') ? [{ organizationId: 'org-1' }] : state.orgVenues)
 const txStaffVenueFindFirst = jest.fn().mockResolvedValue(null)
 
 jest.mock('../../../src/utils/prismaClient', () => ({
@@ -71,9 +74,6 @@ jest.mock('../../../src/utils/prismaClient', () => ({
     invitation: {
       findFirst: jest.fn(() => Promise.resolve(state.invitation)),
       findMany: jest.fn(() => Promise.resolve(state.pendingInvitations)),
-    },
-    venue: {
-      findMany: jest.fn(() => Promise.resolve(state.orgVenues)),
     },
     $transaction: jest.fn(async (cb: any) => {
       transactionRuns()
@@ -187,7 +187,7 @@ beforeEach(() => {
   txStaffOrganizationCreate.mockResolvedValue({})
   txStaffVenueCreateMany.mockResolvedValue({ count: 1 })
   txInvitationUpdate.mockResolvedValue({ count: 1 })
-  txQueryRaw.mockResolvedValue([{ id: 'inv-1' }])
+  txQueryRaw.mockImplementation(leerConCandado)
 
   state.invitation = buildInvitation()
   state.existingStaff = null
@@ -254,6 +254,16 @@ describe('loginWithGoogle — invitation acceptance parity with the password pat
       )
     })
 
+    it('hz:f5c19a81:D1: la membresía va a la organización de la fila YA bloqueada (el traslado se llevó la invitación)', async () => {
+      txQueryRaw.mockResolvedValueOnce([{ organizationId: 'org-nueva' }])
+
+      await loginWithGoogle('id-token', false)
+
+      expect(txStaffOrganizationCreate).toHaveBeenCalledWith(
+        expect.objectContaining({ data: expect.objectContaining({ organizationId: 'org-nueva' }) }),
+      )
+    })
+
     it('records who invited them on the org membership', async () => {
       await loginWithGoogle('id-token', false)
 
@@ -293,6 +303,24 @@ describe('loginWithGoogle — invitation acceptance parity with the password pat
       expect(txQueryRaw.mock.invocationCallOrder[0]).toBeLessThan(lockSeatCap.mock.invocationCallOrder[0])
       expect(lockSeatCap.mock.invocationCallOrder[0]).toBeLessThan(assertCanAddSeatsBulk.mock.invocationCallOrder[0])
       expect(assertCanAddSeatsBulk.mock.invocationCallOrder[0]).toBeLessThan(txStaffVenueCreateMany.mock.invocationCallOrder[0])
+    })
+
+    it('hz:be88a847:D1: tras un 40P01 vuelve a leer las sucursales; la que borraron en medio ya no entra', async () => {
+      state.invitation = buildInvitation({ role: StaffRole.OWNER, permissions: { inviteToAllVenues: true } })
+      state.orgVenues = [{ id: 'venue-1' }, { id: 'venue-borrada' }]
+      state.staffAfterCreate = buildStaffAfterCreate(['venue-1'], StaffRole.OWNER)
+      txStaffVenueCreateMany.mockImplementationOnce(async () => {
+        state.orgVenues = [{ id: 'venue-1' }]
+        throw Object.assign(new Error('deadlock detected'), { code: '40P01' })
+      })
+
+      await loginWithGoogle('id-token', false)
+
+      expect(transactionRuns).toHaveBeenCalledTimes(2)
+      expect(txStaffVenueCreateMany.mock.calls.map(([{ data }]) => data.map((r: any) => r.venueId))).toEqual([
+        ['venue-1', 'venue-borrada'],
+        ['venue-1'],
+      ])
     })
 
     it('grants only the invitation venue without the flag (regression)', async () => {

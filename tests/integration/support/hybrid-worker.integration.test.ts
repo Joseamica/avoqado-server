@@ -603,15 +603,15 @@ describe('hybrid worker', () => {
     expect((await attempts(id)).length).toBe(2)
   })
 
-  it('unsigned manifest → SUPPORT_HYBRID_UNKNOWN without calling the model', async () => {
+  it('a list without guides → SUPPORT_HYBRID_UNKNOWN without calling the model', async () => {
     const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'hybrid-manifest-'))
     const real = knowledge.loadSupportLibrary
     try {
       const manifest = path.join(dir, 'library-approved.json')
       const approved = JSON.parse(fs.readFileSync(path.join(knowledge.SUPPORT_HELP_DIRECTORY, 'library-approved.json'), 'utf8'))
-      fs.writeFileSync(manifest, JSON.stringify({ ...approved, approvedBy: null, approvedAt: null }))
-      // The guides themselves are fine: only the missing signature keeps them out.
-      expect(real({ manifest, allowDraft: true }).length).toBeGreaterThan(0)
+      fs.writeFileSync(manifest, JSON.stringify({ ...approved, guides: {} }))
+      // The files are fine: only their missing entries keep them out.
+      expect(real().length).toBeGreaterThan(0)
       const spy = jest.spyOn(knowledge, 'loadSupportLibrary').mockImplementation(() => real({ manifest }))
       const id = await enqueue()
       const p = provider([question, goodDraft, supported])

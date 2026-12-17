@@ -119,6 +119,22 @@ function deniedFor(role: StaffRole, keep: string[]): string[] {
   return [...new Set([...all, ...expandWildcards([...all])])].filter(p => !keep.includes(p))
 }
 
+/**
+ * El permiso de la B es «de hoy» (el día de calendario de la sucursal) y lo sembrado cae en la ventana de hoy (la de calendario o la del
+ * día de negocio, 4:00 a. m.): una prueba que cruce uno de esos cambios a media corrida sale roja sin que nada esté mal (hz:96265c93:D7).
+ */
+export function cambiaElDiaEn(ms: number, now = Date.now()): boolean {
+  const dias = (t: number) =>
+    ['America/Mexico_City', 'America/Cancun']
+      .flatMap(timezone => [venueDayKey(new Date(t), timezone), businessTodayBounds({ timezone, now: new Date(t) }).from.getTime()])
+      .join()
+  return dias(now) !== dias(now + ms)
+}
+/** Antes de cada prueba: si el cambio de día está encima, se espera a que pase (20 s bastan para una prueba y caben en su tiempo límite). */
+export async function esperarElCambioDeDia(): Promise<void> {
+  while (cambiaElDiaEn(20_000)) await new Promise(resolve => setTimeout(resolve, 1_000))
+}
+
 /** Persona MANAGER en sus tres sucursales, con su StaffOrganization MEMBER activa y vínculo vigente; prende soporte, híbrido y B. */
 export async function seedDataFixture(tag: string): Promise<DataFixture> {
   const suffix = `${tag}-${Date.now()}`
@@ -267,6 +283,7 @@ export async function seedDataFixture(tag: string): Promise<DataFixture> {
       await setFeatures(features)
     },
     async reset() {
+      await esperarElCambioDeDia()
       await clearSupport()
       await clearPermissions()
       await prisma.staff.update({ where: { id: staffId }, data: { active: true, lastPasswordReset: null, sessionsRevokedAt: null } })

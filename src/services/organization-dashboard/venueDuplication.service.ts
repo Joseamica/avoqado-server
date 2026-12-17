@@ -17,7 +17,7 @@ import { MODULE_CODES, ModuleService, moduleService } from '../modules/module.se
 import * as notificationService from '../dashboard/notification.service'
 import { generateSlug, validateSlug } from '../../utils/slugify'
 import { nombreChoca } from './venueDuplication.rules'
-import { candadosDePuestos } from '../../lib/permisosDelRol'
+import { candadosDePuestos, sinNombresQueNoSeGuardan } from '../../lib/permisosDelRol'
 import { withDeadlockRetry } from '../../utils/serializableRetry'
 import { getVenueSeatCap } from '../access/seatCap.service'
 
@@ -140,14 +140,14 @@ export async function duplicateVenue(input: DuplicateVenueInput): Promise<Duplic
       }
 
       if (!(await new ModuleService(tx as unknown as PrismaClient).isModuleEnabledForOrganization(orgId, MODULE_CODES.VENUE_DUPLICATION))) {
-        throw new ForbiddenError('La duplicación de tiendas no está activa para esta organización', 'module_disabled')
+        throw new ForbiddenError('La duplicación de tiendas no está activa para este negocio', 'module_disabled')
       }
 
       const modelo = await tx.venue.findFirst({
         where: { id: templateVenueId, organizationId: orgId },
         select: { ...COLUMNAS_DE_LA_MODELO, id: true, name: true },
       })
-      if (!modelo) throw new NotFoundError('No encontramos esa tienda en tu organización')
+      if (!modelo) throw new NotFoundError('No encontramos esa tienda en tu negocio')
       if (modelo.status !== VenueStatus.ACTIVE || !modelo.active) {
         throw new BadRequestError('Esa tienda ya no está activa; elige otra', 'TEMPLATE_NOT_ACTIVE')
       }
@@ -205,12 +205,12 @@ export async function duplicateVenue(input: DuplicateVenueInput): Promise<Duplic
         },
         select: { id: true },
       })
-      if (!supervisor) throw new BadRequestError('Esa persona no está activa en tu organización', 'SUPERVISOR_NOT_IN_ORG')
+      if (!supervisor) throw new BadRequestError('Esa persona no está activa en tu negocio', 'SUPERVISOR_NOT_IN_ORG')
 
       // ponytail: compara contra todas las tiendas de la organización (~60); es una revisión de exactitud, no un listado.
       const existentes = completas(
         await tx.venue.findMany({ where: { organizationId: orgId }, select: { name: true }, take: TOPE_DE_COPIA }),
-        'tiendas de la organización',
+        'tiendas del negocio',
       )
       const choque = nombreChoca(
         input.name,
@@ -354,7 +354,11 @@ async function copiarConfiguracion(tx: Prisma.TransactionClient, desde: string, 
     })
   if (permisos.length)
     await tx.venueRolePermission.createMany({
-      data: permisos.map(f => copia<Prisma.VenueRolePermissionCreateManyInput>('VenueRolePermission', f, hacia)),
+      // El nombre viejo de la cortesía de la terminal no se copia: ya no concede ni se guarda (4d-1, Codex 4d código r5 #2).
+      data: permisos.map(f => {
+        const fila = copia<Prisma.VenueRolePermissionCreateManyInput>('VenueRolePermission', f, hacia)
+        return Array.isArray(fila.exactPermissions) ? { ...fila, exactPermissions: sinNombresQueNoSeGuardan(fila.exactPermissions) } : fila
+      }),
     })
 }
 
@@ -383,7 +387,10 @@ async function copiarGente(
   const ids = [...new Set(filas.map(f => f.permissionSetId).filter((id): id is string => !!id))]
   for (const set of await tx.permissionSet.findMany({ where: { id: { in: ids }, venueId: desde }, take: TOPE_DE_COPIA })) {
     const clon = await tx.permissionSet.create({
-      data: copia<Prisma.PermissionSetUncheckedCreateInput>('PermissionSet', set, hacia),
+      data: {
+        ...copia<Prisma.PermissionSetUncheckedCreateInput>('PermissionSet', set, hacia),
+        permissions: sinNombresQueNoSeGuardan(set.permissions),
+      },
       select: { id: true },
     })
     conjuntos.set(set.id, clon.id)

@@ -63,6 +63,17 @@ describe('generateAndStoreReceipt · ticketTotals', () => {
     expect(prismaMock.digitalReceipt.create.mock.calls[0][0].data.dataSnapshot).not.toHaveProperty('lineasDelTicket', expect.anything())
   })
 
+  it('🔴 hz:86fd7984:D1: congela el nombre de la forma de pago, sin cambiar `method`', async () => {
+    preparar({ amount: 50, tipAmount: 0 }, { subtotal: 50, taxAmount: 0, total: 50 })
+    const pago = await prismaMock.payment.findUnique()
+    prismaMock.payment.findUnique.mockResolvedValue({ ...pago, method: 'OTHER', tenderLabel: 'Tarjeta de regalo' })
+    await generateAndStoreReceipt('pay_1')
+    expect(prismaMock.digitalReceipt.create.mock.calls[0][0].data.dataSnapshot.payment).toMatchObject({
+      method: 'OTHER',
+      tenderLabel: 'Tarjeta de regalo',
+    })
+  })
+
   it('el snapshot nuevo lleva los totales del cobro, del MISMO cobro y la MISMA orden que el resto (r2 R2-10)', async () => {
     preparar({ amount: 116, tipAmount: 10 }, { subtotal: 100, taxAmount: 16, total: 116 })
     await generateAndStoreReceipt('pay_1')
@@ -131,6 +142,17 @@ describe('sendReceiptByEmail · totales del correo', () => {
     expect(prismaMock.payment.findUnique).not.toHaveBeenCalled()
     expect(prismaMock.payment.count).not.toHaveBeenCalled()
     expect(prismaMock.order.findUnique).not.toHaveBeenCalled()
+  })
+
+  it('🔴 hz:86fd7984:D1: el correo recibe el nombre que congeló el recibo; uno viejo, sin nombre', async () => {
+    const pago = { amount: 50, tipAmount: 0, method: 'OTHER' }
+    recibo({ payment: { ...pago, tenderLabel: 'Tarjeta de regalo' }, order: { total: 50 }, venue: { name: 'Un negocio' } })
+    await sendReceiptByEmail('r1')
+    expect(envio()).toMatchObject({ paymentMethod: 'OTHER', paymentMethodName: 'Tarjeta de regalo' })
+    ;(emailService.sendReceiptEmail as jest.Mock).mockClear()
+    recibo({ payment: pago, order: { total: 50 }, venue: { name: 'Un negocio' } })
+    await sendReceiptByEmail('r1')
+    expect(envio().paymentMethodName).toBeUndefined()
   })
 
   it('recibo nuevo de una venta con IVA aparte y cargo: los renglones congelados', async () => {
@@ -267,5 +289,77 @@ describe('generateAndStoreReceipt · la cortesía en $0 de Mesas (D41 «C»)', (
       })
       expect(snapshot.order.items.map((i: any) => i.totalPrice)).toEqual([25, 20, 30])
     }
+  })
+})
+
+describe('generateAndStoreReceipt · combos (hz:eee2741e:D2)', () => {
+  it('🔴 dos combos iguales son dos renglones con su precio, cada uno con sus piezas sin precio', async () => {
+    jest.clearAllMocks()
+    prismaMock.payment.count.mockResolvedValue(1)
+    prismaMock.payment.findUnique.mockResolvedValue({
+      id: 'pay_1',
+      venueId: 'v1',
+      orderId: 'o1',
+      amount: 160,
+      tipAmount: 0,
+      type: 'REGULAR',
+      method: 'CASH',
+      status: 'COMPLETED',
+      createdAt: new Date('2026-12-16T18:00:00.000Z'),
+      processedById: null,
+    })
+    prismaMock.digitalReceipt.findFirst.mockResolvedValue(null)
+    prismaMock.venue.findUnique.mockResolvedValue({ id: 'v1', name: 'Negocio', currency: 'MXN' })
+    prismaMock.order.findUnique.mockResolvedValue({
+      id: 'o1',
+      orderNumber: 42,
+      subtotal: 160,
+      discountAmount: 0,
+      serviceChargeAmount: 0,
+      taxAmount: 0,
+      total: 160,
+      contratoDePrecio: 'IVA_INCLUIDO',
+      status: 'COMPLETED',
+      createdAt: new Date('2026-12-16T18:00:00.000Z'),
+    })
+    const pieza = (id: string, productName: string, orderPromotionId: string) => ({
+      id,
+      productName,
+      quantity: 1,
+      unitPrice: 50,
+      total: 40,
+      discountAmount: 10,
+      isCortesia: false,
+      weightQuantity: null,
+      product: null,
+      orderPromotionId,
+    })
+    prismaMock.orderItem.findMany.mockResolvedValue([
+      pieza('i1', 'Café', 'op1'),
+      pieza('i2', 'Pan', 'op1'),
+      pieza('i3', 'Café', 'op2'),
+      { ...pieza('i4', 'Pan', 'op2'), isCortesia: true },
+    ])
+    prismaMock.orderItemModifier.findMany.mockResolvedValue([
+      { orderItemId: 'i1', name: 'Leche de avena', price: 10, quantity: 1 },
+      { orderItemId: 'i4', name: 'Mantequilla', price: 5, quantity: 1 },
+    ])
+    prismaMock.orderPromotion.findMany.mockResolvedValue([
+      { id: 'op1', snapshotJson: { name: 'Combo Desayuno' } },
+      { id: 'op2', snapshotJson: {} },
+    ])
+    prismaMock.digitalReceipt.create.mockImplementation(async ({ data }: any) => ({ id: 'r1', ...data }))
+    await generateAndStoreReceipt('pay_1')
+    const { items } = prismaMock.digitalReceipt.create.mock.calls[0][0].data.dataSnapshot.order
+    expect(items.map((i: any) => [i.name, i.price, i.totalPrice, i.pieza ?? false])).toEqual([
+      ['Combo Desayuno', 80, 80, false],
+      ['Café', 0, 0, true],
+      ['Pan', 0, 0, true],
+      ['Combo', 80, 80, false],
+      ['Café', 0, 0, true],
+      ['Pan (Cortesía)', 0, 0, true],
+    ])
+    // El extra cobrado viaja con su precio; el de la pieza regalada, en 0: no se cobró.
+    expect(items.map((i: any) => i.modifiers.map((m: any) => m.price))).toEqual([[], [10], [], [], [], [0]])
   })
 })

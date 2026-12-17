@@ -114,13 +114,13 @@ export const ANALYTICS_VENUE_STATUSES: VenueStatus[] = [
 export function venueStatusMessage(status: VenueStatus): string {
   switch (status) {
     case VenueStatus.SUSPENDED:
-      return 'Este establecimiento está suspendido temporalmente. Contacta al administrador para más información.'
+      return 'Esta sucursal está suspendida temporalmente. Contacta al administrador para más información.'
     case VenueStatus.ADMIN_SUSPENDED:
-      return 'Este establecimiento ha sido suspendido por el administrador. Contacta a soporte para más información.'
+      return 'Esta sucursal ha sido suspendida por el administrador. Contacta a soporte para más información.'
     case VenueStatus.CLOSED:
-      return 'Este establecimiento ha sido cerrado permanentemente.'
+      return 'Esta sucursal ha sido cerrada permanentemente.'
     default:
-      return 'Este establecimiento no está operacional.'
+      return 'Esta sucursal no está operacional.'
   }
 }
 

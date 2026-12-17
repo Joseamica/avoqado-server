@@ -9,7 +9,8 @@ import { Prisma } from '@prisma/client'
 import prisma from '@/utils/prismaClient'
 import { compItems, createOrderWithItems as crearEnTerminal, removeOrderItem } from '@/services/tpv/order.tpv.service'
 import { applyDiscountToOrder, applyManualDiscount, removeDiscountFromOrder } from '@/services/dashboard/discountEngine.service'
-import { payCashOrder, removeOrderDiscount } from '@/services/mobile/order.mobile.service'
+import { applyOrderDiscount, payCashOrder, removeOrderDiscount } from '@/services/mobile/order.mobile.service'
+import { cargarTotalesDelTicket } from '@/services/shared/ticketTotals'
 import { applyServiceCharge } from '@/services/mobile/service-charge.mobile.service'
 
 jest.mock('@/services/dashboard/activity-log.service', () => ({ logAction: jest.fn() }))
@@ -31,7 +32,12 @@ let staffId: string, staffVenueId: string, categoriaId: string
 const productos: Record<string, string> = {}
 
 const PESOS = (v: Prisma.Decimal | number | string) => new Prisma.Decimal(v).toFixed(2)
-const filas = (orderId: string) => prisma.orderDiscount.findMany({ where: { orderId }, orderBy: [{ createdAt: 'asc' }, { id: 'asc' }] })
+// hz:a029cb6b:D28: un descuento a mano se llama «Descuento» y lo que escribió el personal va en `reason`; aquí se busca por ese texto.
+const filas = async (orderId: string) =>
+  (await prisma.orderDiscount.findMany({ where: { orderId }, orderBy: [{ createdAt: 'asc' }, { id: 'asc' }] })).map(f => ({
+    ...f,
+    name: f.name === 'Descuento' && f.reason ? f.reason : f.name,
+  }))
 const montos = async (orderId: string) => (await filas(orderId)).map(f => [f.name, PESOS(f.amount)])
 const cabecera = async (orderId: string) => {
   const o = await prisma.order.findUniqueOrThrow({ where: { id: orderId } })
@@ -79,6 +85,7 @@ afterAll(async () => {
   await prisma.orderAction.deleteMany({ where: { orderId: { in: ordenes } } })
   await prisma.orderItem.deleteMany({ where: { orderId: { in: ordenes } } })
   await prisma.order.deleteMany({ where: { id: { in: ordenes } } })
+  await prisma.idempotencyRequest.deleteMany({ where: { organizationId: venueId } })
   await prisma.activityLog.deleteMany({ where: { venueId } })
   await prisma.serviceCharge.deleteMany({ where: { venueId } })
   await prisma.discount.deleteMany({ where: { venueId } })
@@ -327,5 +334,28 @@ describe('W7 A1 · B: quitar un descuento en la TPV = quitarlo en el móvil (mis
     expect(await montos(enMovil)).toEqual(await montos(enTpv))
     expect((await cabecera(enTpv)).descuento).toBe('5.01')
     expect((await cabecera(enMovil)).descuento).toBe('5.01')
+  })
+})
+
+// hz:a029cb6b:D28: lo que el personal escribió en «Razón» antes de D28 vive en `name`; el ticket de esas ventas se vuelve a pedir después.
+it('🔴 el comprobante tapa la «Razón» vieja de la terminal y conserva el «Nombre (opcional)» que puso el POS', async () => {
+  const orderId = await cuenta([['Combo', 100]])
+  await applyOrderDiscount(venueId, orderId, { type: 'FIXED_AMOUNT', value: 10, name: 'Vecinos', llave: randomUUID() }, staffId)
+  expect(await manual(orderId, 'FIXED_AMOUNT', 20, 'amigo del jefe')).toMatchObject({ success: true })
+  // Como la dejaba el SERVIDOR antes de D28.
+  await prisma.orderDiscount.updateMany({
+    where: { orderId, name: 'Descuento' },
+    data: { name: 'amigo del jefe', reason: null, nameMayBeInternal: true },
+  })
+  await payCashOrder(venueId, orderId, { amount: 7000, tip: 0, staffId, idempotencyKey: `d28-${orderId}` } as any)
+  const pago = await prisma.payment.findFirstOrThrow({ where: { orderId } })
+
+  expect(await cargarTotalesDelTicket(prisma, pago.id)).toMatchObject({
+    discount: 30,
+    total: 70,
+    discounts: [
+      { name: 'Vecinos', amount: 10 },
+      { name: 'Descuento', amount: 20 },
+    ],
   })
 })

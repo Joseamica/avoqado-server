@@ -15,7 +15,7 @@ import { createSupplierInTx } from './supplier.service'
 import { mismoNombre } from '../../utils/mismoNombre'
 import { withDeadlockRetry } from '../../utils/serializableRetry'
 import { COSTO_POR_UNIDAD_MAXIMO, DECIMALES_DEL_COSTO_POR_UNIDAD } from '../inventory/decimalesDelCosto'
-import { interruptorDeLotes } from '../inventory/importeDelLote'
+import { modoDeLotesEnTx } from '../inventory/modoDeLotes'
 
 const MAX_LINES = 200
 const receiveStatuses: PurchaseOrderStatus[] = [PurchaseOrderStatus.APPROVED, PurchaseOrderStatus.CONFIRMED, PurchaseOrderStatus.SHIPPED]
@@ -114,10 +114,10 @@ async function buildReview(db: Prisma.TransactionClient, venueId: string, invoic
   const lines = invoice.lines.map(line => {
     const target = line.rawMaterial ?? line.product
     if (!target || !!line.rawMaterialId === !!line.productId)
-      throw new BadRequestError(`Identifica el artículo de "${line.descripcion}" antes de recibir.`)
-    if (target.venueId !== venueId) throw new BadRequestError('El artículo no pertenece a este negocio.')
-    if (target.deletedAt) throw new BadRequestError(`El artículo "${target.name}" está dado de baja.`)
-    if (!target.active) throw new BadRequestError(`El artículo "${target.name}" está inactivo.`)
+      throw new BadRequestError(`Identifica el producto o insumo de "${line.descripcion}" antes de recibir.`)
+    if (target.venueId !== venueId) throw new BadRequestError('El producto o insumo no pertenece a esta sucursal.')
+    if (target.deletedAt) throw new BadRequestError(`El producto o insumo "${target.name}" está dado de baja.`)
+    if (!target.active) throw new BadRequestError(`El producto o insumo "${target.name}" está inactivo.`)
     const baseUnit = target.unit
     if (!baseUnit || (line.product && !line.product.trackInventory))
       throw new BadRequestError(`Activa el control de inventario y la unidad de "${target.name}".`)
@@ -316,12 +316,12 @@ export async function confirmSupplierInvoiceInventory(
 ) {
   // Repite sola la transacción si choca en un bloqueo mutuo con una venta (40P01, hz:a66e7173:D1). La bitácora de cada renglón
   // nace en cada intento y sale en su retorno: sólo la del intento que se confirmó entero (Codex D14 r6).
-  // Lotes con importe (hz:77bc0e80:D41): UNA lectura del interruptor para toda la factura, la misma para cada renglón.
-  const { prendido: lotesConImporte } = interruptorDeLotes()
   const { createdSupplier, asientos, insumos, ...result } = await withDeadlockRetry(
     async tx => {
       const asientos: LogActionParams[] = []
       const insumos = new Set<string>()
+      // Lotes con importe (hz:77bc0e80:D41): UNA lectura del modo para toda la factura, la misma para cada renglón.
+      const { prendido: lotesConImporte } = await modoDeLotesEnTx(tx)
       await tx.$queryRaw(Prisma.sql`SELECT id FROM "PurchaseOrderInvoice" WHERE id = ${invoiceId} AND "venueId" = ${venueId} FOR UPDATE`)
       const review = await buildReview(tx, venueId, invoiceId, includeIeps)
       if (review.confirmationToken !== confirmationToken)

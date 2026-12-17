@@ -27,13 +27,16 @@ import type { IvaTratamiento } from './ivaTratamiento'
 
 export type TratamientoGlobal = 'IVA_16' | 'IVA_0' | 'EXENTO' | 'NO_OBJETO'
 export const TRATAMIENTOS_GLOBAL: readonly TratamientoGlobal[] = ['IVA_16', 'IVA_0', 'EXENTO', 'NO_OBJETO']
+/** ¿La factura global admite este IVA? (sin bloqueados ni el 8 %). Lo usan la global y la tienda en línea (paquete en el folio). */
+export const esTratamientoGlobal = (t: unknown): t is TratamientoGlobal => TRATAMIENTOS_GLOBAL.includes(t as TratamientoGlobal)
 /** Lo cobrado (con IVA) por tratamiento, en centavos. */
 export type PorTratamientoGlobal = Partial<Record<TratamientoGlobal, number>>
 
 /**
  * C1 → C3: un concepto REAL del ticket (el de la factura individual, B3a), congelado al capturar la global, ya cuadrado con lo cobrado
  * del ticket. C3 factura aparte con esto: productos, cantidades, precios y descuentos que se cobraron. Las claves SAT se resuelven al
- * facturar (son clasificación del catálogo, no dinero).
+ * facturar (son clasificación del catálogo, no dinero). Las de un paquete se anotan aquí sólo como registro: ni el XML de la global las
+ * usa (va con `01010101`/`ACT`) ni la factura aparte, que las vuelve a leer de la foto de su renglón (`clavesDelPaquete`).
  */
 export interface ConceptoReal {
   orderItemId: string | null
@@ -45,6 +48,9 @@ export interface ConceptoReal {
   descuentoCents: number
   ivaIncluido: boolean
   tratamiento: IvaTratamiento
+  /** Sólo en el renglón de un paquete (hz:433063d4:D18, `clavesDelPaquete`); ausentes en todo lo demás. */
+  satProductKey?: string
+  satUnitKey?: string
 }
 
 /** La foto de UN ticket dentro de la entrada v2 de la global. */
@@ -538,7 +544,7 @@ export const TEXTO_EXCLUSION_GLOBAL: Readonly<Record<MotivoExclusionGlobal, stri
   OCHO_SIN_REGLA:
     'Lleva productos al 8 % (frontera) y todavía no está comprobado cómo redondea el SAT esa tasa, así que no se puede asegurar que la factura dé exactamente lo cobrado. Factúrala con tu contador.',
   CARGO_POR_SERVICIO: 'La cuenta lleva cargo por servicio; la facturación de cargos por servicio llega en una versión siguiente.',
-  SIN_IMPORTE: 'No tiene importe que facturar: todos sus artículos son cortesía o tienen descuento completo, o se cobró $0.',
+  SIN_IMPORTE: 'No tiene importe que facturar: todos sus productos son cortesía o tienen descuento completo, o se cobró $0.',
   NO_CUADRA:
     'Lo cobrado no coincide con sus productos, o no hay forma de que la factura dé exactamente lo cobrado con el redondeo del SAT. No se declara con centavos inventados; revísala o repórtala a soporte.',
   // T11: ahora tiene camino (la complementaria del periodo, que pide una persona).

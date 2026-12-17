@@ -83,4 +83,43 @@ describe('buildLoyaltyObject', () => {
     const o = buildLoyaltyObject(BASE) as any
     expect(JSON.stringify(o.textModulesData)).toContain('Un café gratis')
   })
+
+  // hz:797e1cc9:D1 · Con un premio por usar, el frente lo dice (igual que el iPhone).
+  describe('premio por usar', () => {
+    it('🔴 sin premio: el frente dice «PREMIOS 0» (siempre presente: patch no borra un campo que no se manda)', () => {
+      for (const pendientes of [undefined, 0]) {
+        const o = buildLoyaltyObject({ ...BASE, content: { ...BASE.content, pendingRewards: pendientes } }) as any
+        expect(o.secondaryLoyaltyPoints).toEqual({ label: 'PREMIOS', balance: { string: '0' } })
+        expect(o.textModulesData[0].header).toBe('Tu premio')
+      }
+    })
+
+    it('con 1 premio: «PREMIOS 1» en el frente y «Tienes 1 premio disponible» en los detalles', () => {
+      const o = buildLoyaltyObject({ ...BASE, content: { ...BASE.content, stampsEarned: 0, pendingRewards: 1 } }) as any
+      expect(o.secondaryLoyaltyPoints).toEqual({ label: 'PREMIOS', balance: { string: '1' } })
+      expect(o.textModulesData[0].header).toBe('Tienes 1 premio disponible')
+      expect(o.loyaltyPoints.balance.string).toBe('0/7')
+    })
+
+    it('con 2 premios lo dice en plural', () => {
+      const o = buildLoyaltyObject({ ...BASE, content: { ...BASE.content, pendingRewards: 2 } }) as any
+      expect(o.secondaryLoyaltyPoints.balance.string).toBe('2')
+      expect(o.textModulesData[0].header).toBe('Tienes 2 premios disponibles')
+    })
+
+    it('🔴 la secuencia 0 → 1 → 2 → 0 cambia el objeto en cada paso y vuelve a ser el del inicio (la huella lo detecta)', () => {
+      const con = (n: number) => JSON.stringify(buildLoyaltyObject({ ...BASE, content: { ...BASE.content, pendingRewards: n } }))
+      const [a, b, c, d] = [con(0), con(1), con(2), con(0)]
+      expect(new Set([a, b, c]).size).toBe(3)
+      expect(d).toBe(a)
+    })
+
+    it('🔴 los textos del frente caben en lo que Google recomienda (etiqueta ≤ 9, valor ≤ 7)', () => {
+      const o = buildLoyaltyObject({ ...BASE, content: { ...BASE.content, pendingRewards: 12 } }) as any
+      for (const campo of [o.loyaltyPoints, o.secondaryLoyaltyPoints]) {
+        expect(campo.label.length).toBeLessThanOrEqual(9)
+        expect(campo.balance.string.length).toBeLessThanOrEqual(7)
+      }
+    })
+  })
 })

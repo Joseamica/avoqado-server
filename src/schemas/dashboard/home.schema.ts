@@ -88,7 +88,7 @@ import { z } from 'zod'
 // Schema común para parámetros de venue
 export const dashboardVenueParamsSchema = z.object({
   params: z.object({
-    venueId: z.string().cuid({ message: 'El ID del venue debe ser un CUID válido.' }),
+    venueId: z.string().cuid({ message: 'El ID de la sucursal debe ser un CUID válido.' }),
   }),
 })
 

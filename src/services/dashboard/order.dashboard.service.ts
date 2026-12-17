@@ -21,7 +21,7 @@ import { logAction } from './activity-log.service'
 import { palabrasDeBusqueda } from './listSummary.shared'
 import { FUERA_LA_CUENTA_UNIDA } from '../shared/cuentaUnida'
 import { applySalePosting, createSalePostingInTx } from '../inventory/inventoryPosting.service'
-import { activarSobresDeCuentaPagadaEnTx } from '../giftCards/giftCardLedger'
+import { alQuedarPagadaEnTx } from '../creditPacks/entregaDelFolio'
 import { avisarEfectivoConTarjetaEnDuda } from '../shared/avisoDeEfectivoConTarjetaEnDuda'
 import { postCashSaleToDrawer } from '../shared/cashDrawerPosting'
 import { paymentCountsAsDrawerCash } from '../shared/tenderSemantics'
@@ -126,7 +126,7 @@ export async function getOrders(
   options: OrderListOptions = {},
 ): Promise<PaginatedOrdersResponse> {
   if (!venueId) {
-    throw new NotFoundError('Venue ID es requerido')
+    throw new NotFoundError('El ID de la sucursal es requerido')
   }
 
   const skip = (page - 1) * pageSize
@@ -1303,7 +1303,7 @@ export async function settleOrder(
         })
         postingId = posting?.id ?? null
         // R8 / Review Focus 3: liquidar desde el dashboard activa los sobres de una cuenta de tarjetas en esta transacción.
-        await activarSobresDeCuentaPagadaEnTx(tx, { venueId, orderId, staffId: actorStaffId, items: itemsParaPosting })
+        await alQuedarPagadaEnTx(tx, { venueId, orderId, staffId: actorStaffId, items: itemsParaPosting })
         settlementPaymentId = settlementPayment.id
         // 🔴 R11-8: este vale ya tomó todos los renglones (también los del vale v7): la sesión deja de presentarse cobrable.
         if (vales) sesionDeValesCerrada = await cerrarSesionDeValesAlCerrarLaVenta(tx, vales.session, { venueId, orderId })

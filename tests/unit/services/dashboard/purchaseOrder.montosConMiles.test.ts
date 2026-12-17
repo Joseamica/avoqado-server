@@ -70,6 +70,7 @@ beforeAll(async () => {
 
 beforeEach(() => {
   mockSend.mockResolvedValue({ data: { id: 'email-1' }, error: null })
+  prismaMock.$queryRaw.mockResolvedValue([{ id: 'po-1' }]) // el candado de la orden
   prismaMock.purchaseOrder.findUnique.mockResolvedValue(orden)
 })
 
@@ -126,6 +127,7 @@ describe('Montos con coma de miles', () => {
   })
 
   it('🔴 la etiqueta del IVA sigue leyendo el monto SIN coma: tasa guardada en 0 con importe → «Impuesto estimado» a secas, no «(0%)»', async () => {
+    prismaMock.$queryRaw.mockResolvedValue([{ id: 'po-1' }]) // el candado de la orden
     prismaMock.purchaseOrder.findUnique.mockResolvedValue({ ...orden, taxRate: new Decimal('0'), taxAmount: new Decimal('200000') })
     await service.sendPurchaseOrderEmailAsync('venue-1', 'po-1')
     const { text } = mockSend.mock.calls[0][0] as { text: string }
@@ -148,6 +150,7 @@ describe('Montos con coma de miles', () => {
       commission: new Decimal('12499999.99'),
       total: new Decimal('12499999.99'),
     }
+    prismaMock.$queryRaw.mockResolvedValue([{ id: 'po-1' }]) // el candado de la orden
     prismaMock.purchaseOrder.findUnique.mockResolvedValue(grande)
     const original = PDFDocument.prototype.text
     const montos: { texto: string; derecha: number; ancho: boolean; sinCorte: boolean }[] = []

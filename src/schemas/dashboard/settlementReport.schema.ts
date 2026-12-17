@@ -46,7 +46,7 @@ const filtros = {
   ]),
   operations: lista(['SALE', 'REFUND', 'TIP_REFUND']),
 }
-const params = z.object({ venueId: z.string().cuid({ message: 'El ID del venue debe ser un CUID válido.' }) })
+const params = z.object({ venueId: z.string().cuid({ message: 'El ID de la sucursal debe ser un CUID válido.' }) })
 
 export const settlementReportCountSchema = z.object({ params, query: z.object(filtros) })
 export const settlementReportExportSchema = z.object({

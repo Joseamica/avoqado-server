@@ -5,7 +5,7 @@
  * pierde con un rollback) y «aplicarlo» con `darDestino`, un CAS de `SIN_APLICAR` a su destino dentro de la transacción de quien
  * aplica. Familia S: `montoCents = aplicadoCents + pendiente + devueltoCents + explicadoCents`; lo pendiente se resuelve con salidas
  * del banco (`SalidaBancaria`, una fila por transferencia) o explicándolo por escrito. La base respalda todo con CHECK y triggers
- * (migración `20261216090000_depositos_recibidos`).
+ * (migración `20261217001000_depositos_recibidos`).
  *
  * 🔴 No importa nada de planes ni de la oferta: los caminos de planes (C3–C6) lo llaman a él. El aviso que se devolvía pasa a DEVUELTO
  * aquí, con un CAS sobre su fila y sin servicios de planes (Fallo #5); su correo sale después del commit.

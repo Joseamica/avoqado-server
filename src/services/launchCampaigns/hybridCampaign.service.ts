@@ -86,7 +86,7 @@ function parse<T extends z.ZodTypeAny>(schema: T, input: unknown): z.output<T> {
 function draftData(input: z.infer<typeof hybridCampaignBody>) {
   if (Date.parse(input.startsAt) >= Date.parse(input.endsAt)) throw new BadRequestError('La vigencia debe terminar después de empezar.')
   if (input.audience === 'ORGANIZATIONS' && input.eligibleOrganizationIds.length === 0)
-    throw new BadRequestError('Selecciona al menos una organización para esta oferta.')
+    throw new BadRequestError('Selecciona al menos un negocio para esta oferta.')
   // Creating/editing is not publishing, but malformed pricing and unsupported compositions never persist.
   compileHybridPublication(input.definition)
   const { definition, ...data } = input

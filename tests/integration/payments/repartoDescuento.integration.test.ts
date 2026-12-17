@@ -54,7 +54,12 @@ let staffId: string, staffVenueId: string, cafeId: string, panId: string, catego
 /** D5: el personal extra que crean sus pruebas (se borra con el de la suite, después de sus filas). */
 const personalExtra: string[] = []
 
-const filas = (orderId: string) => prisma.orderDiscount.findMany({ where: { orderId }, orderBy: [{ createdAt: 'asc' }, { id: 'asc' }] })
+// hz:a029cb6b:D28: un descuento a mano se llama «Descuento» y lo que escribió el personal va en `reason`; aquí se busca por ese texto.
+const filas = async (orderId: string) =>
+  (await prisma.orderDiscount.findMany({ where: { orderId }, orderBy: [{ createdAt: 'asc' }, { id: 'asc' }] })).map(f => ({
+    ...f,
+    name: f.name === 'Descuento' && f.reason ? f.reason : f.name,
+  }))
 const renglonDe = (orderId: string, productId: string) => prisma.orderItem.findFirstOrThrow({ where: { orderId, productId } })
 const cabecera = async (orderId: string) => {
   const o = await prisma.order.findUniqueOrThrow({ where: { id: orderId } })
@@ -756,7 +761,7 @@ describe('🔴 D1 (hz:6d7988af): el % de cuenta no cuenta la pieza que regaló u
     await canjear()
     await applyOrderDiscount(venueId, orderId, diez.id, staffId)
     expect(await porNombre(orderId)).toEqual([
-      ['Café gratis', 100],
+      ['Premio: Café gratis', 100],
       [diez.name, 10],
     ])
     expect(await cabecera(orderId)).toEqual({ subtotal: 200, descuento: 110, total: 90, saldo: 90 })
@@ -768,7 +773,7 @@ describe('🔴 D1 (hz:6d7988af): el % de cuenta no cuenta la pieza que regaló u
     await canjear()
     expect(await porNombre(orderId)).toEqual([
       [diez.name, 10],
-      ['Café gratis', 100],
+      ['Premio: Café gratis', 100],
     ])
     expect(await cabecera(orderId)).toEqual({ subtotal: 200, descuento: 110, total: 90, saldo: 90 })
   })
@@ -777,7 +782,7 @@ describe('🔴 D1 (hz:6d7988af): el % de cuenta no cuenta la pieza que regaló u
     await canjear()
     expect(await applyDiscountToOrder(orderId, diez.id, staffVenueId, undefined, venueId)).toMatchObject({ success: true, amount: 10 })
     expect(await porNombre(orderId)).toEqual([
-      ['Café gratis', 100],
+      ['Premio: Café gratis', 100],
       [diez.name, 10],
     ])
     expect(await cabecera(orderId)).toMatchObject({ descuento: 110, total: 90 })
@@ -827,7 +832,7 @@ describe('🔴 D1 (hz:6d7988af): el % de cuenta no cuenta la pieza que regaló u
       discountAmount: 80,
     })
     const taza = await renglonDe(orderId, productos[0].id)
-    expect((await filas(orderId)).find(f => f.name === 'Café gratis')?.reparto).toMatchObject({ renglones: { [taza.id]: 8000 } })
+    expect((await filas(orderId)).find(f => f.name === 'Premio: Café gratis')?.reparto).toMatchObject({ renglones: { [taza.id]: 8000 } })
     expect(await cabecera(orderId)).toMatchObject({ subtotal: 180, descuento: 180, total: 0 })
   })
   it('🔴 Codex r3 #5: con todo ya en $0 (sólo el café, al 100 %), el premio no se ofrece (la tienda) ni se quema (el canje)', async () => {
@@ -848,7 +853,7 @@ describe('🔴 D1 (hz:6d7988af): el % de cuenta no cuenta la pieza que regaló u
     await canjear()
     await applyOrderDiscount(venueId, orderId, diez.id, staffId)
     expect(await porNombre(orderId)).toEqual([
-      ['Café gratis', 70],
+      ['Premio: Café gratis', 70],
       [diez.name, 7],
     ])
     expect(await cabecera(orderId)).toEqual({ subtotal: 140, descuento: 77, total: 63, saldo: 63 })
@@ -916,7 +921,7 @@ describe('🔴 D1 (hz:6d7988af): el % de cuenta no cuenta la pieza que regaló u
       expect(Number(creada.total)).toBe(80)
       expect(await porNombre(creada.id)).toEqual([
         ['Descuento de la cuenta', 20],
-        ['Café gratis', 100],
+        ['Premio: Café gratis', 100],
       ])
       expect(await cabecera(creada.id)).toEqual({ subtotal: 200, descuento: 120, total: 80, saldo: 80 })
     },
@@ -947,7 +952,7 @@ describe('🔴 D1 (hz:6d7988af): el % de cuenta no cuenta la pieza que regaló u
     const { orderId, canjear, diez } = await dosCafesConPremio()
     await canjear()
     await applyOrderDiscount(venueId, orderId, diez.id, staffId)
-    const premio = (await filas(orderId)).find(f => f.name === 'Café gratis')!
+    const premio = (await filas(orderId)).find(f => f.name === 'Premio: Café gratis')!
     await removeOrderDiscount(venueId, orderId, premio.id, staffId)
     expect(await porNombre(orderId)).toEqual([[diez.name, 20]])
     expect(await cabecera(orderId)).toEqual({ subtotal: 200, descuento: 20, total: 180, saldo: 180 })

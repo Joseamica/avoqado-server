@@ -64,10 +64,12 @@ import {
   mandarCambiosARevisarEnTx,
   sobresDeSaldoDelCobroEnTx,
 } from '../exchanges/exchangeTerminalRefund'
+import { avisarQueCambioLaCuenta } from '../shared/avisoDeCuentaCambiada'
 import { fijarSaldoReabiertoEnTx, subirVersionDeValesTrasCommit } from '../shared/saldoReabiertoAlReembolsar'
 import { anotarRegresoDeLaVentaEnTx, quedaTodaDevueltaEnTx } from '../inventory/reponerLoQueFalta'
 import { abrirCasos } from '../moneyCases/abrirCasos'
 import { applyCustomerReturnPosting } from '../inventory/inventoryPosting.service'
+import { estadoDelPaqueteEnTx, recalcularCasoDelPaqueteEnTx } from '../creditPacks/paqueteEnElFolio'
 
 /**
  * Refund request data from TPV Android app
@@ -1370,6 +1372,23 @@ export async function recordRefund(
             saldo: saldoDelCobro,
           })
 
+        // hz:433063d4:D18: el dinero ya salió en la terminal, así que el paquete nunca rechaza aquí. Con renglón de paquete, el caso de la
+        // cuenta sale de los números de ahora (la cuenta ya está bloqueada; el caso se toma después). Si la cuenta aparta algo, esta
+        // devolución llevó venta y la regla sigue en orden, el folio lleva un aviso (uno por devolución: `refundPaymentId` es único).
+        const paquete = locked.orderId ? await estadoDelPaqueteEnTx(tx, { venueId, orderId: locked.orderId }) : null
+        if (paquete && locked.orderId) {
+          await recalcularCasoDelPaqueteEnTx(tx, {
+            venueId,
+            orderId: locked.orderId,
+            motivo: `Devolución en la terminal ${refundPayment.id}`,
+            staffId: userId,
+          })
+          if (paquete.apartadoCents > 0 && reparto.salesRefundCents > 0 && !paquete.rota)
+            await tx.folioPackNotice.create({
+              data: { venueId, orderId: locked.orderId, refundPaymentId: refundPayment.id, amountCents: esteReembolsoCents },
+            })
+        }
+
         // «Regresa lo que salió menos lo que ya regresó» (28-oct): si con esta devolución la venta queda toda devuelta, lo que vuelve
         // al almacén se decide AQUÍ, bajo el candado de la orden, restando lo que ya regresó por un cambio o por el panel. El stock
         // se aplica después del commit (y el barrido lo recupera). Antes se decidía fuera de la transacción: dos devoluciones a la
@@ -1580,6 +1599,7 @@ export async function recordRefund(
 
   // D19: la cuenta todavía debía y este reembolso devolvió un abono: vuelve a deberse.
   if (postCommitAuthority.saldoReabierto && postCommitAuthority.orderId) {
+    avisarQueCambioLaCuenta(venueId, postCommitAuthority.orderId) // hz:d9cc7052:D2: el plano de mesas dice lo que falta
     void logAction({
       staffId: userId,
       venueId,

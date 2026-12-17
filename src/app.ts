@@ -363,6 +363,8 @@ app.get('/health', async (req: ExpressRequest, res: ExpressResponse) => {
     status: 'ok',
     timestamp: new Date().toISOString(),
     ...MARCA_DE_SALUD,
+    // hz:433063d4:D18: qué commit sirve este proceso (Render lo pone); lo lee la revisión de publicación. null fuera de Render.
+    commit: process.env.RENDER_GIT_COMMIT?.slice(0, 12) ?? null,
     importeDeLotes,
     interruptoresQueConoce: INTERRUPTORES_QUE_CONOCE,
     ...(bd ? { bd } : {}),

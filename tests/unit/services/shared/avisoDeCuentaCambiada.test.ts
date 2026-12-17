@@ -39,7 +39,7 @@ import * as discountTpvService from '@/services/tpv/discount.tpv.service'
 import { applyOrderDiscount, removeOrderDiscount } from '@/services/mobile/order.mobile.service'
 import { applyServiceCharge, removeServiceCharge } from '@/services/mobile/service-charge.mobile.service'
 import { compOrderItem, compWholeOrder } from '@/services/mobile/comp-item.mobile.service'
-import { publishMergedOrders, updateOrderDetails } from '@/services/mobile/order.mobile.service'
+import { publishMergedOrders, splitOrderBySeat, splitOrderItems, updateOrderDetails } from '@/services/mobile/order.mobile.service'
 import { syncAutomaticServiceCharges } from '@/services/mobile/service-charge.mobile.service'
 import * as cortesiaPendiente from '@/services/mobile/cortesia-pendiente.mobile.service'
 import * as orderMobileController from '@/controllers/mobile/order.mobile.controller'
@@ -237,6 +237,30 @@ describe('mobile (POS, cola sin red, MCP) · servicios', () => {
     expect(mockBroadcast).toHaveBeenCalledWith(VENUE, ...AVISO)
   })
 
+  it('separar o dividir por puesto: avisa después de guardar; si falla, no (hz:d9cc7052:D2)', async () => {
+    const partes = {
+      source: { id: ORDEN, orderNumber: '1' },
+      newOrder: { id: 'cnueva0000000000000000000', orderNumber: '2' },
+      movedCount: 1,
+      sourceTotals: { total: 60, version: 2 },
+      newTotals: { total: 40, version: 2 },
+      seats: [1, 2],
+      seatsToMove: [2],
+      results: [{ id: 'cnueva0000000000000000000', orderNumber: '2', seat: 2, total: 40 }],
+    }
+    for (const separar of [() => splitOrderItems(VENUE, ORDEN, ['i1'], 'cstaff'), () => splitOrderBySeat(VENUE, ORDEN, 'cstaff')]) {
+      mockBroadcast.mockClear()
+      retryMock.mockResolvedValueOnce(partes)
+      await separar()
+      expect(mockBroadcast).toHaveBeenCalledWith(VENUE, ...AVISO)
+
+      mockBroadcast.mockClear()
+      retryMock.mockRejectedValueOnce(new Error('candado'))
+      await expect(separar()).rejects.toThrow('candado')
+      expect(mockBroadcast).not.toHaveBeenCalled()
+    }
+  })
+
   it('revisar cortesía pendiente: avisa sólo si la aplicó (Codex r4 #4)', async () => {
     const parse = jest.spyOn(cortesiaPendiente.cortesiaPendienteInputSchema, 'safeParse')
     parse.mockReturnValue({
@@ -295,6 +319,8 @@ describe('mobile · controladores con llave de operación', () => {
     ['cortesía de un producto', orderMobileController.compOrderItem, { itemId: 'citem00000000000000000000' }, { reason: 'Cumpleaños' }],
     ['cortesía de la cuenta', orderMobileController.compWholeOrder, {}, { reason: 'Cortesía' }],
     ['cambiar comensales', orderMobileController.updateOrderDetails, {}, { covers: 8 }],
+    ['separar cuenta', orderMobileController.splitOrder, {}, { itemIds: ['citem00000000000000000000'] }],
+    ['dividir por puesto', orderMobileController.splitOrderBySeat, {}, {}],
   ]
 
   it.each(casos)('%s: avisa cuando se aplicó ahora; la respuesta repetida no avisa otra vez', async (_n, controlador, params, body) => {

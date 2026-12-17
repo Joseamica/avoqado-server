@@ -157,7 +157,7 @@ export class UpsellConversionError extends Error {
 export async function convertImpression(venueId: string, impressionId: string, orderId: string) {
   const order = await prisma.order.findFirst({ where: { id: orderId, venueId }, select: { id: true } })
   if (!order) {
-    throw new UpsellConversionError('Esa orden no pertenece a este venue.', 'ORDER_NOT_IN_VENUE', 404)
+    throw new UpsellConversionError('Esa orden no pertenece a esta sucursal.', 'ORDER_NOT_IN_VENUE', 404)
   }
 
   const existing = await prisma.upsellImpression.findUnique({

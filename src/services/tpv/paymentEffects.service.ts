@@ -549,6 +549,8 @@ export async function enqueuePaymentCommissionInTx(
 
 /**
  * Puntos y sello nacen en la MISMA transacción del reembolso: el trabajador los termina si el proceso muere tras el commit.
+ * hz:433063d4:D18: se encolan siempre; si esta devolución quita algo en una cuenta con paquete lo decide cada reversa al correr
+ * (`devolucionQuitaLealtad`), con la fila ya guardada.
  */
 export async function enqueueLoyaltyReversalsInTx(
   tx: Prisma.TransactionClient,

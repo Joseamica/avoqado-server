@@ -83,7 +83,7 @@ describe('enhancedCreateVenueSchema — cuenta principal con los cobros prendido
     expect(r.success).toBe(false)
     if (!r.success)
       expect(r.error.issues.map(i => [i.path, i.message])).toEqual([
-        [['body', 'ownerStaffId'], expect.stringMatching(/Elige quién es el dueño/)],
+        [['body', 'ownerStaffId'], expect.stringMatching(/Elige quién es el propietario del negocio/)],
       ])
     expect(parse({ ...base, ownerStaffId: '   ', enablePaymentProcessing: false }).success).toBe(false)
   })

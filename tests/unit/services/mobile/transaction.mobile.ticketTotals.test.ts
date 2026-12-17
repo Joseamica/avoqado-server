@@ -54,7 +54,11 @@ beforeEach(() => {
 
 describe('getTransactionDetail · totales del comprobante', () => {
   it('D1 fotocopia: el detalle trae la copia del ticket que guardó ESTE cobro, aparte de ticketTotals (las apps viejas no la ven)', async () => {
-    const copia = { lineas: [{ nombre: 'Café', cantidad: 1, unitarioCents: 3000, totalCents: 3000 }], subtotalCents: 3000, descuentoCents: 300 }
+    const copia = {
+      lineas: [{ nombre: 'Café', cantidad: 1, unitarioCents: 3000, totalCents: 3000 }],
+      subtotalCents: 3000,
+      descuentoCents: 300,
+    }
     prismaMock.payment.findFirst.mockResolvedValue({ ...detalle(27, 0), processorData: { lineasDelTicket: copia } })
     prismaMock.payment.findUnique.mockResolvedValue(paraElTicket(27, 0, { subtotal: 50 }, 2))
     const d = await getTransactionDetail('venue_1', 'pay_1')
@@ -66,6 +70,38 @@ describe('getTransactionDetail · totales del comprobante', () => {
     prismaMock.payment.findUnique.mockResolvedValue(paraElTicket(116, 10, { taxAmount: 16, contratoDePrecio: 'DESCONOCIDO' }))
     const d = await getTransactionDetail('venue_1', 'pay_1')
     expect(d.lineasDelTicket).toBeUndefined()
+  })
+  it('🔴 hz:eee2741e:D2: cada pieza dice de qué combo es y lo pesado trae sus kilos (para el papel de la reimpresión); lo demás, sin llaves', async () => {
+    const renglon = (id: string, extra: object = {}) => ({
+      id,
+      productName: id,
+      quantity: 1,
+      unitPrice: new Prisma.Decimal(50),
+      total: new Prisma.Decimal(40),
+      modifiers: [],
+      product: null,
+      orderPromotionId: null,
+      weightQuantity: null,
+      ...extra,
+    })
+    prismaMock.payment.findFirst.mockResolvedValue({
+      ...detalle(120, 0),
+      order: {
+        orderNumber: '42',
+        items: [
+          renglon('cafe', { orderPromotionId: 'op1', isCortesia: true }),
+          renglon('jamon', { weightQuantity: new Prisma.Decimal('0.350') }),
+          renglon('agua'),
+        ],
+      },
+    })
+    prismaMock.payment.findUnique.mockResolvedValue(paraElTicket(120, 0, { subtotal: 120 }))
+    prismaMock.orderPromotion.findMany.mockResolvedValue([{ id: 'op1', snapshotJson: { name: 'Combo Desayuno' } }])
+    const [cafe, jamon, agua] = (await getTransactionDetail('venue_1', 'pay_1')).items
+    expect(cafe).toMatchObject({ orderPromotionId: 'op1', promotionName: 'Combo Desayuno', isCortesia: true })
+    expect(jamon).toMatchObject({ weightQuantity: 0.35 })
+    expect(Object.keys(agua)).not.toEqual(expect.arrayContaining(['promotionName']))
+    expect(agua).not.toHaveProperty('weightQuantity')
   })
   it('una venta vieja con IVA aparte, cobrada completa en un solo pago y sin recibo: el comprobante desglosa el IVA agregado', async () => {
     prismaMock.payment.findFirst.mockResolvedValue(detalle(116, 10))

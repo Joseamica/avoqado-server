@@ -95,7 +95,7 @@ export async function setSalesRetention(
   if (isr < 0 || iva < 0) throw new BadRequestError('Los montos de retención no pueden ser negativos.')
 
   const scope = await resolveScopeOrNull(venueId)
-  if (!scope) throw new BadRequestError('El local no tiene RFC/emisor configurado.')
+  if (!scope) throw new BadRequestError('La sucursal no tiene RFC/emisor configurado.')
 
   const row = await prisma.salesRetention.upsert({
     where: { organizationId_rfc_period: { organizationId: scope.organizationId, rfc: scope.rfc, period } },

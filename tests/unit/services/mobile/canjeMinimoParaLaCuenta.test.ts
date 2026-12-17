@@ -52,6 +52,8 @@ function txFalso(saldo: number, orden: object) {
   return {
     order: { findFirst: jest.fn().mockResolvedValue({ id: 'o1', paidAmount: 0, originSystem: null, customerId: 'c1', ...orden }) },
     payment: { groupBy: jest.fn().mockResolvedValue(cobrosDeLaCuenta(orden as any)) },
+    // hz:433063d4:D18: la cuenta no trae renglón de paquete (la base del canje es la de siempre).
+    orderItem: { findFirst: jest.fn().mockResolvedValue(null) },
     customer: {
       findFirst: jest.fn().mockResolvedValue({ id: 'c1', loyaltyPoints: saldo }),
       updateMany: jest.fn().mockResolvedValue({ count: 1 }),

@@ -316,7 +316,7 @@ export async function revisarCortesiaPendiente(
   if (!parsed.success) throw new BadRequestError('La captura de cortesía debe estar completa y tener importe y propina cero.')
   const input = parsed.data
   if (new Set(input.lines.map(line => line.externalId)).size !== input.lines.length)
-    throw new BadRequestError('Los identificadores originales de los artículos deben ser únicos.')
+    throw new BadRequestError('Los identificadores originales de los productos deben ser únicos.')
   if (input.confirm && !input.expected) throw new BadRequestError('Revisa la cuenta antes de confirmar la cortesía.')
   const resolved = await prisma.order.findUnique({
     where: { venueId_externalId: { venueId, externalId: input.externalId } },

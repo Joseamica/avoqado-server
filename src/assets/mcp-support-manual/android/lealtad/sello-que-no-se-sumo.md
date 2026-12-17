@@ -40,7 +40,7 @@ Para sumar sello, la venta necesita un cliente, y el negocio su programa de sell
 - Si aparece «Esta venta ya sumó su sello a otro cliente», el sello de esa venta ya es de otra persona.
 - Si aparece «Pasaron más de 24 h: esta venta no suma sello», ya no se suma con esta venta.
 - Si aparece «Esta venta no está pagada completa: no suma sello», la venta no está pagada completa o se devolvió.
-- Si aparece «Esta compra no suma sello», el negocio eligió qué compras dan sello (por ejemplo, sólo los cafés) y la venta no trae nada de eso, o lo único que da sello salió gratis con un premio: es lo esperado y agregar al cliente no cambia nada. El aviso del escaneo ya lo dice antes de cobrar («· esta compra no suma sello»). Estos avisos salen desde la versión 2.25.70; antes, el cobro terminado no dice nada del sello en ese caso.
+- Si aparece «Esta compra no suma sello», el negocio eligió qué compras dan sello (por ejemplo, sólo los cafés) y la venta no trae nada de eso, o lo único que da sello salió gratis con un premio: es lo esperado y agregar al cliente no cambia nada. El aviso del escaneo ya lo dice antes de cobrar («· esta compra no suma sello»). También sale al cobrar una venta que quedó en $0 (descuento de toda la cuenta, cortesía, premio o puntos): lo que no se cobró no suma sello. Estos avisos salen desde la versión 2.25.70; antes, el cobro terminado no dice nada del sello en ese caso.
 - Si ya cerraste esa pantalla, o la venta debía sumar y no sumó, pide a un gerente que revise los sellos del cliente.
 
 ## Sin internet

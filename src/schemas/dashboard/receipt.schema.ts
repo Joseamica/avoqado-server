@@ -9,6 +9,8 @@ export const ReceiptDataSnapshotSchema = z.object({
     tipAmount: z.number(),
     totalAmount: z.number(), // amount + tipAmount for consistency
     method: z.string(),
+    /** Nombre de la forma de pago cuando `method` es `OTHER` («Tarjeta de regalo»); ausente en los demás y en recibos viejos. */
+    tenderLabel: z.string().optional(),
     status: z.string(),
     createdAt: z.string(),
     cardBrand: z.string().optional(),
@@ -42,6 +44,9 @@ export const ReceiptDataSnapshotSchema = z.object({
         quantity: z.number(),
         price: z.number(),
         totalPrice: z.number(),
+        weightKg: z.number().nullable().optional(),
+        // hz:eee2741e:D2: pieza de un combo, en $0; el renglón de arriba es el combo con su precio.
+        pieza: z.boolean().optional(),
         modifiers: z
           .array(
             z.object({
@@ -84,6 +89,8 @@ export const ReceiptDataSnapshotSchema = z.object({
       subtotal: z.number(),
       // Ronda 1 (A7-R6): descuento en pesos, sólo con desglose y > 0.
       discount: z.number().optional(),
+      // hz:a029cb6b:D28: el nombre de cada descuento; sólo si suman exacto `discount` (sin esta línea zod los quitaría).
+      discounts: z.array(z.object({ name: z.string(), amount: z.number() })).optional(),
       serviceCharge: z.number(),
       addedTax: z.number(),
       tip: z.number(),

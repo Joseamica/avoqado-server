@@ -55,7 +55,7 @@ export async function upsertVenueRoutingRule(
   const accounts = await getVisibleMerchants(venueId)
   const validIds = new Set<string>(accounts.map(a => a.id))
   if (!validIds.has(input.merchantAccountId)) {
-    throw new BadRequestError('El merchant no pertenece a la configuración de pagos de este venue')
+    throw new BadRequestError('El merchant no pertenece a la configuración de pagos de esta sucursal')
   }
 
   const where = { venueId_merchantAccountId: { venueId, merchantAccountId: input.merchantAccountId } }
@@ -103,7 +103,7 @@ export async function upsertVenueRoutingRule(
 export async function deleteVenueRoutingRule(venueId: string, merchantAccountId: string, performedBy?: string) {
   const where = { venueId_merchantAccountId: { venueId, merchantAccountId } }
   const previous = await prisma.merchantRoutingRule.findUnique({ where })
-  if (!previous) throw new NotFoundError('No existe una regla para este merchant en este venue')
+  if (!previous) throw new NotFoundError('No existe una regla para este merchant en esta sucursal')
 
   await prisma.merchantRoutingRule.delete({ where: { id: previous.id } })
 

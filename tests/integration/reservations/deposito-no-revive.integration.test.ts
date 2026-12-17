@@ -228,7 +228,7 @@ describe('D20 0b — el cobro de un depósito no revive lo cerrado (integration,
       const r = await mkReservation({
         status: 'CANCELLED',
         cancelledBy: 'SYSTEM',
-        cancellationReason: 'Sesión cancelada por el establecimiento',
+        cancellationReason: 'Sesión cancelada por el negocio',
         cancelledAt: new Date(),
         depositStatus: 'EXPIRED',
       })
@@ -327,9 +327,18 @@ describe('D20 0b — el cobro de un depósito no revive lo cerrado (integration,
     // con su devolución.
     describe('🔴 «Cancelar clase» cruzada con el pago tardío de una reserva vencida de esa clase (Codex r9 #2)', () => {
       const preparar = async (sufijo: string) => {
-        const categoria = await prisma.menuCategory.create({ data: { venueId: venueId!, name: `Clases ${sufijo}`, slug: `clases-${sufijo}-${RUN}` } })
+        const categoria = await prisma.menuCategory.create({
+          data: { venueId: venueId!, name: `Clases ${sufijo}`, slug: `clases-${sufijo}-${RUN}` },
+        })
         const producto = await prisma.product.create({
-          data: { venueId: venueId!, sku: `${sufijo}-${RUN}`, name: 'Pilates', categoryId: categoria.id, price: new Prisma.Decimal(200), type: 'CLASS' },
+          data: {
+            venueId: venueId!,
+            sku: `${sufijo}-${RUN}`,
+            name: 'Pilates',
+            categoryId: categoria.id,
+            price: new Prisma.Decimal(200),
+            type: 'CLASS',
+          },
         })
         const clase = await prisma.classSession.create({
           data: {
@@ -470,7 +479,7 @@ describe('D20 0b — el cobro de un depósito no revive lo cerrado (integration,
             await tx.$executeRaw`UPDATE "ClassSession" SET status = 'CANCELLED' WHERE id = ${clase.id}`
             await pausa
             await tx.$queryRaw`SELECT id FROM "Reservation" WHERE "classSessionId" = ${clase.id} FOR UPDATE`
-            await tx.$executeRaw`UPDATE "Reservation" SET status = 'CANCELLED', "cancelledBy" = 'SYSTEM', "cancellationReason" = 'Sesión cancelada por el establecimiento' WHERE "classSessionId" = ${clase.id} AND status IN ('PENDING', 'CONFIRMED')`
+            await tx.$executeRaw`UPDATE "Reservation" SET status = 'CANCELLED', "cancelledBy" = 'SYSTEM', "cancellationReason" = 'Sesión cancelada por el negocio' WHERE "classSessionId" = ${clase.id} AND status IN ('PENDING', 'CONFIRMED')`
           },
           { timeout: 20_000 },
         )
@@ -561,7 +570,9 @@ describe('D20 0b — el cobro de un depósito no revive lo cerrado (integration,
       expect(fila.depositStatus).toBe('REFUNDED')
       expect(fila.depositProcessorRef).toBe('pi_simulado')
       expect(provider.refund).toHaveBeenCalledTimes(1)
-      expect((await anomalias(r.id)).map(a => [a.category, a.resolvedAt !== null])).toEqual([['DEPOSIT_PAID_ON_CANCELLED_RESERVATION', true]])
+      expect((await anomalias(r.id)).map(a => [a.category, a.resolvedAt !== null])).toEqual([
+        ['DEPOSIT_PAID_ON_CANCELLED_RESERVATION', true],
+      ])
     })
 
     it('🔴 aviso tardío sobre un depósito vencido por el plazo (sin otra cancelación): se acepta igual que en la app (PAID y CONFIRMED)', async () => {
@@ -617,12 +628,15 @@ describe('D20 0b — el cobro de un depósito no revive lo cerrado (integration,
         refundRetryCount: 40,
         refundRequestedAt: new Date(Date.now() - 7 * 3_600_000),
       })
-      provider.getRefund.mockReset().mockResolvedValue({ refundId: 're_pendiente', status: 'PENDING', amountCents: 10000, failureReason: null })
+      provider.getRefund
+        .mockReset()
+        .mockResolvedValue({ refundId: 're_pendiente', status: 'PENDING', amountCents: 10000, failureReason: null })
       // La consulta es de toda la base: sólo esta reserva se deja leer, para no tocar las de otras pruebas que corren a la vez.
       const real = prisma.reservation.findFirst.bind(prisma.reservation)
       const espia = jest
         .spyOn(prisma.reservation, 'findFirst')
-        .mockImplementation(((a: { where?: { id?: string } }) => (a?.where?.id === r.id ? real(a as never) : Promise.resolve(null))) as never)
+        .mockImplementation(((a: { where?: { id?: string } }) =>
+          a?.where?.id === r.id ? real(a as never) : Promise.resolve(null)) as never)
       try {
         await expect(reintentarDevolucionesPedidas()).resolves.toBeGreaterThanOrEqual(1)
       } finally {

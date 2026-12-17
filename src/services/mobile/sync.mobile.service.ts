@@ -64,6 +64,7 @@ import { preparationPermissions } from '../kds/kitchenPreparation'
 import { motivoDelDescuento } from '../shared/motivoDelDescuento'
 import { DESCUENTO_YA_APLICADO } from '../shared/llaveDelDescuentoDeMesa'
 import { descuentoManualDeMesaSchema } from '../../schemas/mobile/manualOrderDiscount.mobile.schema'
+import { TIPO_CIERRE_DE_LLAVE } from '../giftCards/giftCardPayKey'
 import { horaRealDelAparato, llegadaDeLaPeticion } from '../shared/horaRealDelAparato'
 import { esLlaveDeRonda, llavesDeLaRonda, rondaDeLaLlave, rondaSegura } from './llaveDeRonda'
 import {
@@ -448,7 +449,7 @@ export function requiredPermissionsForIntent(intent: SyncIntentInput): string[] 
 function invalidAddItemsReason(items: any[]): string | null {
   for (const item of items) {
     if (!Number.isInteger(item?.quantity) || item.quantity < 1) {
-      return 'La cantidad de cada artículo debe ser un entero mayor a cero'
+      return 'La cantidad de cada producto debe ser un entero mayor a cero'
     }
     if (item.customUnitPriceCents != null && (!Number.isInteger(item.customUnitPriceCents) || item.customUnitPriceCents < 0)) {
       return 'El precio de una línea de monto libre no puede ser negativo'
@@ -456,7 +457,7 @@ function invalidAddItemsReason(items: any[]): string | null {
     // Venta por peso: los kilos alimentan la misma deducción de inventario, así
     // que un peso cero o negativo tiene el mismo efecto que una cantidad mala.
     if (item.weightQuantity != null && (typeof item.weightQuantity !== 'number' || !(item.weightQuantity > 0))) {
-      return 'El peso de un artículo vendido por peso debe ser mayor a cero'
+      return 'El peso de un producto vendido por peso debe ser mayor a cero'
     }
   }
   return null
@@ -486,7 +487,7 @@ function invalidPromotionLinesReason(items: any[]): string | null {
       item.unitPrice != null ||
       item.customUnitPriceCents != null
     if (traeLineaNormal) {
-      return 'Un item no puede ser producto y promoción a la vez: manda la promoción en su propia línea'
+      return 'Un renglón no puede ser producto y promoción a la vez: manda la promoción en su propio renglón'
     }
     if (item.quantity != null && item.quantity !== 1) {
       return 'Una promoción no lleva cantidad: manda una línea por combo, cada una con su propio promotionInstanceId'
@@ -2301,6 +2302,20 @@ async function applyOrderMutation(
   if (!orderId) {
     return { id: intent.id, status: 'REJECTED', errorCode: 'INVALID_PAYLOAD', message: `${intent.type} requiere orderId/localOrderId` }
   }
+  // hz:95925cb6:D16 (Codex r2 #4): la cuenta ya es de quien pide el intent (el POST entró y se perdió la respuesta). No se escribe nada y
+  // va ANTES de la propiedad: quien pasó su mesa a otra persona ya no es su dueña y la repetición chocaba con su propio cambio.
+  if (intent.type === 'ASSIGN_ORDER') {
+    const cuentaHoy = await prisma.order.findFirst({
+      where: { id: orderId, venueId },
+      select: { servedById: true, status: true, version: true },
+    })
+    if (
+      cuentaHoy?.servedById &&
+      cuentaHoy.servedById === intent.payload.staffId &&
+      !['COMPLETED', 'CANCELLED', 'DELETED'].includes(cuentaHoy.status)
+    )
+      return { id: intent.id, status: 'ACKED', result: { orderId, version: cuentaHoy.version } }
+  }
   // El cargo revisa la mesa con la cuenta apartada, dentro de su recibo (`aplicarCargoConRecibo`, Codex r6 #2).
   if (intent.type !== 'APPLY_SERVICE_CHARGE') await assertOwnership(venueId, staffId, orderId)
   const p = intent.payload
@@ -2398,8 +2413,15 @@ async function applyOrderMutation(
     case 'COMP_ORDER': {
       const reason = typeof p.reason === 'string' && p.reason.trim().length > 0 ? p.reason : null
       if (!reason) return invalid(intent, 'COMP_ORDER requiere reason')
-      const { compWholeOrder } = await import('./comp-item.mobile.service')
-      await compWholeOrder({ venueId, orderId, reason, staffId })
+      const { compWholeOrder, CUENTA_YA_DE_CORTESIA } = await import('./comp-item.mobile.service')
+      try {
+        await compWholeOrder({ venueId, orderId, reason, staffId })
+      } catch (error) {
+        // 🔴 hz:95925cb6:D15: todo en la cuenta ya es cortesía (casi siempre: el POST entró y se perdió la respuesta). Lo que pedía el
+        // intent ya es cierto y no se escribió nada: ACKED, sin la falsa «operación por revisar» (como el descuento, hz:6d7988af:D3).
+        // Una cuenta sin productos sigue REJECTED; en línea sigue el 400 con su texto.
+        if ((error as { code?: unknown })?.code !== CUENTA_YA_DE_CORTESIA) throw error
+      }
       break
     }
     case 'UPDATE_DETAILS': {
@@ -2717,7 +2739,7 @@ async function applySplitOrder(
       status: 'REJECTED',
       errorCode: 'ITEMS_NOT_RESOLVED',
       message:
-        'No se pudieron identificar todos los artículos a separar (pudieron eliminarse o moverse). ' +
+        'No se pudieron identificar todos los productos a separar (pudieron eliminarse o moverse). ' +
         'Revisa la cuenta y vuelve a separarla manualmente.',
     }
   }
@@ -2904,7 +2926,8 @@ function horaDeLaMarca(intent: SyncIntentInput): Date {
 /** Últimos intents procesados del venue — visibilidad de replays y rechazos. */
 export async function getRecentIntents(venueId: string, limit = 50) {
   return prisma.posSyncIntent.findMany({
-    where: { venueId, type: { not: 'HTTP_OP_V1' } },
+    // Ni las operaciones HTTP ni el cierre de un cobro con saldo (hz:a029cb6b:D26) son ventas de la cola sin red.
+    where: { venueId, type: { notIn: ['HTTP_OP_V1', TIPO_CIERRE_DE_LLAVE] } },
     orderBy: { createdAt: 'desc' },
     take: Math.min(limit, 200),
     select: {

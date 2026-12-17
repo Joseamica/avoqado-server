@@ -39,6 +39,8 @@ function base({ duenaDeLaOrg = false, superadminReal = false } = {}) {
 
 beforeEach(() => {
   jest.clearAllMocks()
+  // El negocio sigue en su organización al guardar (hz:f5c19a81:D1).
+  ;(prismaMock.$queryRaw as jest.Mock).mockResolvedValue([{ id: 'venue' }])
   prismaMock.venue.findUnique.mockResolvedValue({
     id: VENUE,
     slug: 'tienda-a',
@@ -97,7 +99,7 @@ function nadaSeEscribio() {
   expect(prismaMock.staffVenue.upsert).not.toHaveBeenCalled()
 }
 
-const MENSAJE = /Sólo el dueño de la organización/
+const MENSAJE = /Sólo el dueño del negocio/
 
 describe('hz:f65dda20:D3 · la dueña de UNA sucursal no crea dueños de la organización', () => {
   it('por correo, como Propietario: 403 y nada escrito', async () => {

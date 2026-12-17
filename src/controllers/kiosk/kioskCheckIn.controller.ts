@@ -46,10 +46,10 @@ function resolveVenueId(req: Request): string {
   const fromToken = req.authContext?.venueId
   const fromRoute = req.params.venueId
   if (fromRoute && fromToken && fromRoute !== fromToken) {
-    throw new UnauthorizedError('Tu sesión es de otro local', 'CUSTOMER_TOKEN_VENUE_MISMATCH')
+    throw new UnauthorizedError('Tu sesión es de otra sucursal', 'CUSTOMER_TOKEN_VENUE_MISMATCH')
   }
   const venueId = fromRoute || fromToken
-  if (!venueId) throw new UnauthorizedError('Sesión sin local')
+  if (!venueId) throw new UnauthorizedError('Sesión sin sucursal')
   return venueId
 }
 
@@ -317,7 +317,7 @@ export async function consumeChallenge(req: Request, res: Response, next: NextFu
 
     // El middleware ya compara token ↔ venue; esto es el cinturón del cinturón.
     if (auth.venueId !== venue.id) {
-      throw new UnauthorizedError('Tu sesión es de otro local', 'CUSTOMER_TOKEN_VENUE_MISMATCH')
+      throw new UnauthorizedError('Tu sesión es de otra sucursal', 'CUSTOMER_TOKEN_VENUE_MISMATCH')
     }
 
     const secret = String(req.body?.secret ?? '')
@@ -510,7 +510,7 @@ export async function consumeQr(req: Request, res: Response, next: NextFunction)
     const venue = (req as any).publicVenue as { id: string } | undefined
     if (!auth) throw new UnauthorizedError('Inicia sesión para hacer tu check-in', 'CUSTOMER_AUTH_REQUIRED')
     if (!venue) throw new BadRequestError('Local no resuelto')
-    if (auth.venueId !== venue.id) throw new UnauthorizedError('Tu sesión es de otro local', 'CUSTOMER_TOKEN_VENUE_MISMATCH')
+    if (auth.venueId !== venue.id) throw new UnauthorizedError('Tu sesión es de otra sucursal', 'CUSTOMER_TOKEN_VENUE_MISMATCH')
 
     const parsed = qrCheckInBody.safeParse(req.body ?? {})
     if (!parsed.success) throw new BadRequestError(parsed.error.issues[0]?.message ?? 'Código inválido')

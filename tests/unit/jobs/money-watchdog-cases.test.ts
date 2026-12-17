@@ -11,6 +11,8 @@ import { MoneyIntegrityWatchdogJob, buildWatchdogSql, TRIAGED_AWAITING_THIRD_PAR
 import * as casos from '@/services/moneyCases/casosDelVigilante'
 import { LEGACY_INVENTORY_NOTICE } from '@/jobs/money-integrity-watchdog-legacy'
 import { LIMITE_DE_DEPOSITOS_RECHAZADOS_MS } from '@/services/moneyCases/depositosRechazados'
+import { lockExistingOrderForPayment } from '@/services/shared/paymentShiftClaim'
+import { recalcularCasoDelPaqueteEnTx } from '@/services/creditPacks/paqueteEnElFolio'
 import { LIMITE_DE_ANTICIPOS_SIN_APLICAR_MS } from '@/services/moneyCases/anticiposSinAplicar'
 import { ABONOS_POR_CORRIDA, LIMITE_DE_ABONOS_SIN_APLICAR_MS } from '@/services/moneyCases/abonosSinAplicar'
 import { ALIVE_ORDER_EXCLUDED_STATUSES } from '@/services/reservation/createOrderFromReservation'
@@ -31,6 +33,15 @@ jest.mock('@/services/tpv/blumon-webhook.service', () => ({
 jest.mock('@/config/logger', () => ({
   __esModule: true,
   default: { info: jest.fn(), warn: jest.fn(), error: jest.fn() },
+}))
+// hz:433063d4:D18: los «Paquete sin respaldo» vencidos toman la cuenta antes que su caso.
+jest.mock('@/services/shared/paymentShiftClaim', () => ({
+  ORDER_LOCK_WAIT_BUDGET: { timeout: 15_000, maxWait: 5_000 },
+  lockExistingOrderForPayment: jest.fn(),
+}))
+jest.mock('@/services/creditPacks/paqueteEnElFolio', () => ({
+  CREDIT_PACK_UNBACKED: 'CREDIT_PACK_UNBACKED',
+  recalcularCasoDelPaqueteEnTx: jest.fn(),
 }))
 
 const db = prisma as unknown as {
@@ -133,12 +144,16 @@ function responder(r: {
   huerfanos?: unknown
   depositos?: unknown
   sucursal?: unknown
+  paquetes?: unknown
+  escaladoDelPaquete?: unknown
   anticipos?: unknown
   abonos?: unknown
 }) {
   const valor = (v: unknown) => (v instanceof Error ? Promise.reject(v) : Promise.resolve(v ?? []))
   db.$queryRawUnsafe.mockImplementation((sql: string, ...params: unknown[]) => {
     if (sql.includes('pg_try_advisory_xact_lock')) return Promise.resolve([{ ok: r.candado ?? true }])
+    if (params[0] === 'CREDIT_PACK_UNBACKED' && sql.includes('FROM "MoneyAnomaly" m')) return valor(r.paquetes)
+    if (sql.includes('SET "escalatedAt"') && sql.includes('RETURNING')) return valor(r.escaladoDelPaquete)
     if (sql.includes('FOR UPDATE OF m SKIP LOCKED')) return valor(r.vencidos)
     if (sql.includes("'sucursal-sin-ventas:'")) return valor(r.sucursal)
     if (sql.includes('JOIN "Reservation" res')) return valor(r.anticipos)
@@ -455,6 +470,90 @@ describe('el vigilante con sus casos', () => {
 
     expect(error).toHaveBeenCalledWith('❌ [Money watchdog] La revisión falló', expect.anything())
     expect(escalo()).toBe(true)
+  })
+})
+
+describe('hz:433063d4:D18 · «Paquete sin respaldo» vencidos: la cuenta antes que el caso', () => {
+  const lock = lockExistingOrderForPayment as jest.Mock
+  const recalcular = recalcularCasoDelPaqueteEnTx as jest.Mock
+  beforeEach(() => {
+    lock.mockReset().mockResolvedValue(true)
+    recalcular.mockReset()
+  })
+  const vencido = { id: 'caso-1', venue_id: 'venue', order_id: 'orden-1' }
+  /** La fila que devuelve el UPDATE … RETURNING, y cómo sale en la línea 🚨 (el monto en texto, como el lote general). */
+  const fila = (id: string) => ({ id, category: 'CREDIT_PACK_UNBACKED', amount: { toFixed: () => '900.00' } })
+  const enLaAlerta = (id: string) => ({ casos: [{ id, category: 'CREDIT_PACK_UNBACKED', amount: '900.00' }] })
+
+  it('el lote general de vencidos (que toma la fila del caso sin su cuenta) los deja fuera', async () => {
+    responder({})
+    await casos.abrirCasosPorDetectores([])
+    const sql = consultas().find(q => q.includes('FOR UPDATE OF m SKIP LOCKED')) ?? ''
+    expect(sql).toContain(`AND m.category <> 'CREDIT_PACK_UNBACKED'`)
+  })
+
+  it('lee sus candidatos SIN bloquear y, por cada uno, toma la cuenta y después recalcula el caso; si cerró, no escala', async () => {
+    responder({ paquetes: [vencido] })
+    recalcular.mockResolvedValue('CERRADO')
+
+    await expect(casos.revisarCasosVencidosDelPaquete()).resolves.toEqual({ cerrados: 1, escalados: 0 })
+
+    const lectura = consultas().find(q => q.includes('m.category = $1')) ?? ''
+    expect(lectura).not.toMatch(/FOR UPDATE|FOR SHARE/)
+    expect(lock).toHaveBeenCalledWith(db, { venueId: 'venue', orderId: 'orden-1' })
+    expect(recalcular).toHaveBeenCalledWith(db, expect.objectContaining({ venueId: 'venue', orderId: 'orden-1' }))
+    expect(lock.mock.invocationCallOrder[0]).toBeLessThan(recalcular.mock.invocationCallOrder[0])
+    expect(consultas().some(q => q.includes('SET "escalatedAt"'))).toBe(false)
+    expect(error.mock.calls.some(([m]) => String(m).includes('🚨'))).toBe(false)
+  })
+
+  it('si sigue roto, lo escala (ya con la cuenta tomada) con la línea 🚨 de siempre', async () => {
+    responder({ paquetes: [vencido], escaladoDelPaquete: [fila('caso-1')] })
+    recalcular.mockResolvedValue('SIN_CAMBIO')
+
+    await expect(casos.revisarCasosVencidosDelPaquete()).resolves.toEqual({ cerrados: 0, escalados: 1 })
+
+    expect(recalcular.mock.invocationCallOrder[0]).toBeLessThan(
+      db.$queryRawUnsafe.mock.invocationCallOrder[consultas().findIndex(q => q.includes('SET "escalatedAt"'))],
+    )
+    expect(error).toHaveBeenCalledWith('🚨 [Money watchdog] Casos de dinero vencidos', enLaAlerta('caso-1'))
+  })
+
+  it('🔴 la alerta sale ANTES de confirmar: si el proceso muere ahí, el caso ya se gritó (y la siguiente corrida lo repite)', async () => {
+    responder({ paquetes: [vencido], escaladoDelPaquete: [fila('caso-1')] })
+    recalcular.mockResolvedValue('SIN_CAMBIO')
+    db.$transaction.mockImplementation(async (fn: (tx: unknown) => unknown) => {
+      await fn(db)
+      throw new Error('murió antes de confirmar')
+    })
+
+    await expect(casos.revisarCasosVencidosDelPaquete()).resolves.toEqual({ cerrados: 0, escalados: 0 })
+
+    expect(error).toHaveBeenCalledWith('🚨 [Money watchdog] Casos de dinero vencidos', enLaAlerta('caso-1'))
+  })
+
+  it('si la cuenta del caso ya no existe, lo escala sin recalcular', async () => {
+    responder({ paquetes: [vencido], escaladoDelPaquete: [fila('caso-1')] })
+    lock.mockResolvedValue(false)
+
+    await expect(casos.revisarCasosVencidosDelPaquete()).resolves.toEqual({ cerrados: 0, escalados: 1 })
+
+    expect(recalcular).not.toHaveBeenCalled()
+    expect(error).toHaveBeenCalledWith('🚨 [Money watchdog] Casos de dinero vencidos', enLaAlerta('caso-1'))
+  })
+
+  it('uno que truena se reporta y los demás siguen; abrirCasosPorDetectores lo corre después del lote general', async () => {
+    responder({ paquetes: [vencido, { ...vencido, id: 'caso-2', order_id: 'orden-2' }], escaladoDelPaquete: [fila('caso-2')] })
+    recalcular.mockRejectedValueOnce(new Error('base lenta')).mockResolvedValue('SIN_CAMBIO')
+
+    await casos.abrirCasosPorDetectores([])
+
+    expect(error).toHaveBeenCalledWith('❌ [Casos de dinero] paquete sin respaldo vencido', { caso: 'caso-1', error: 'base lenta' })
+    expect(error).toHaveBeenCalledWith('🚨 [Money watchdog] Casos de dinero vencidos', enLaAlerta('caso-2'))
+    const orden = consultas()
+    expect(orden.findIndex(q => q.includes('FOR UPDATE OF m SKIP LOCKED'))).toBeLessThan(
+      orden.findIndex(q => q.includes('m.category = $1')),
+    )
   })
 })
 

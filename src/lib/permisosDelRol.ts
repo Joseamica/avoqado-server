@@ -69,6 +69,8 @@ export const MARCA_DE_SALUD = { listasExactas: 1 } as const
  * perdía `orders:delete`). `tests/unit/architecture/lectorUnicoDeRoles.test.ts` falla si una ruta exige uno que no se conozca.
  */
 export const PERMISOS_FUERA_DEL_CATALOGO = [
+  // La cortesía de las terminales instaladas: sigue a `orders:comp` (`conNombresViejosDeLaTerminal`, 4d). No es casilla y no se guarda.
+  'tpv-orders:comp',
   'system:manage',
   'system:config',
   'system:test',
@@ -242,6 +244,26 @@ export function listaDeLaTpv(role: StaffRole, fila: FilaDeRol | null | undefined
   return [...new Set([...expandWildcards(efectivos).filter(p => !deAccion.includes(p)), ...abrirComodines(deAccion)])].sort()
 }
 
+/**
+ * Nombres que sólo buscan las terminales ya instaladas, cada uno con el de su ruta (4d, hz:a3cf9914:D28). La TPV nueva, el POS
+ * y la ruta piden el de la derecha; la TPV instalada, el de la izquierda. El de la izquierda ya no concede nada y ningún
+ * escritor lo guarda (opción 3 del founder, 15-dic): `sinNombresQueNoSeGuardan` lo quita de toda lista antes de escribirla, y
+ * sólo se genera en la lista que baja a la terminal, con la MISMA decisión que la ruta. Las filas que ya lo traen lo pierden al
+ * guardarse; la limpieza de las demás y el candado de la base van en la fase 6 (D29), cuando ya no corra un servidor que lo
+ * mande guardado a la terminal (Codex 4d código r4 #2).
+ */
+const NOMBRE_VIEJO_DE_LA_TERMINAL: Readonly<Record<string, string>> = { 'tpv-orders:comp': 'orders:comp' }
+export const NOMBRES_QUE_NO_SE_GUARDAN: readonly string[] = Object.keys(NOMBRE_VIEJO_DE_LA_TERMINAL)
+
+/** La lista sin los nombres que sólo genera la terminal: lo que se guarda (y con lo que se compara lo guardado). */
+export const sinNombresQueNoSeGuardan = (lista: readonly string[]): string[] => lista.filter(p => !NOMBRES_QUE_NO_SE_GUARDAN.includes(p))
+
+/** La lista que baja a la terminal: trae el nombre viejo si, y sólo si, la lista concede el de la ruta (comodines incluidos). */
+export function conNombresViejosDeLaTerminal(lista: string[]): string[] {
+  const sinViejos = sinNombresQueNoSeGuardan(lista)
+  return [...sinViejos, ...NOMBRES_QUE_NO_SE_GUARDAN.filter(viejo => permissionListGrants(sinViejos, NOMBRE_VIEJO_DE_LA_TERMINAL[viejo]))]
+}
+
 let recursos: string[] | null = null
 function recursosConocidos(): string[] {
   recursos ??= [...new Set([...getAllValidPermissions(), ...permisosConocidos()].map(p => p.split(':')[0]))].filter(r => r !== '*')
@@ -328,7 +350,8 @@ export function listaTrasCambios(
 
   quitarDeLista(s, cambios.desmarcar)
 
-  const queda = [...s]
+  // Ni «Todos los permisos» apagado ni un comodín abierto guardan el nombre viejo de la terminal (Codex 4d código r4 #1).
+  const queda = sinNombresQueNoSeGuardan([...s])
   for (const y of cambios.desmarcar) {
     const x = losQueLoNecesitan(y).find(x => permissionListGrants(queda, x) && !(daba(x) && !daba(y)))
     if (x) return { error: 'PERMISO_NECESARIO', permiso: y, loNecesita: x }

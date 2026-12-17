@@ -204,7 +204,7 @@ describe('PUT .../goals: las metas de «Ingresos vs Meta» de toda la org, sólo
     expect(res.status).toBe(403)
     expect(res.body).toMatchObject({
       code: 'ORG_OWNER_REQUIRED',
-      message: 'Sólo el dueño de la organización puede cambiar las metas de todas las sucursales. Pídeselo al dueño.',
+      message: 'Sólo el dueño del negocio puede cambiar las metas de todas las sucursales. Pídeselo al dueño.',
     })
     expect(updateOrganizationGoal).not.toHaveBeenCalled()
   })

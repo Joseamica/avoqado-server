@@ -23,7 +23,7 @@ import {
 } from '@/services/mobile/order.mobile.service'
 import { applyPromotionToOrder, removePromotionFromOrder } from '@/services/promotions/promotion.service'
 import { redeemPointsToOrder } from '@/services/mobile/loyalty.mobile.service'
-import { recalculateOrderTotals } from '@/services/mobile/comp-item.mobile.service'
+import { compWholeOrder, recalculateOrderTotals } from '@/services/mobile/comp-item.mobile.service'
 import { redeemStampReward } from '@/services/wallet/redeemStampReward.service'
 import { processIntents, uuidDeLaTpv } from '@/services/mobile/sync.mobile.service'
 import { applyPredefinedDiscount } from '@/services/tpv/discount.tpv.service'
@@ -362,7 +362,7 @@ const NOT_FOUND_MESSAGE: Record<Name, string> = {
   removeDiscount: 'Order not found',
   split: 'Order not found',
   splitBySeat: 'Order not found',
-  applyPromotion: 'No encontramos esa cuenta en este establecimiento.',
+  applyPromotion: 'No encontramos esa cuenta en esta sucursal.',
   removePromotion: 'No encontramos esa promoción en la cuenta.',
   redeemPoints: 'Orden no encontrada',
   redeemStamp: 'Orden no encontrada',
@@ -736,7 +736,7 @@ describe('D1 + D13-B — la cortesía del catálogo en Mesas', () => {
     const antes = await usos()
     await expect(applyOrderDiscount(venueId, o.id, compId, staffId, true)).rejects.toMatchObject({
       statusCode: 400,
-      message: 'La cuenta no tiene artículos por dar de cortesía',
+      message: 'La cuenta no tiene productos por dar de cortesía',
     })
     expect(await usos()).toBe(antes)
   })
@@ -953,7 +953,7 @@ describe('fresh decisions after waiting', () => {
       },
       () => splitOrderItems(venueId, o.id, [o.items[1]], staffId),
     )
-    expect(writer.error?.message).toBe('Debe quedar al menos un artículo en la cuenta original')
+    expect(writer.error?.message).toBe('Debe quedar al menos un producto en la cuenta original')
     const after = await state(o)
     expect(after.venueOrders).toBe(before.venueOrders)
     expect(after.order.items.map(i => i.id)).toEqual([o.items[1]])
@@ -1012,7 +1012,7 @@ describe('fresh decisions after waiting', () => {
       tx => tx.orderItem.update({ where: { id: o.items[1] }, data: { seat: 1 } }),
       () => splitOrderBySeat(venueId, o.id, staffId),
     )
-    expect(writer.error?.message).toBe('Se necesitan al menos dos asientos con artículos para dividir por puesto')
+    expect(writer.error?.message).toBe('Se necesitan al menos dos asientos con productos para dividir por puesto')
     expect((await state(o)).venueOrders).toBe(before.venueOrders)
   })
 
@@ -1498,6 +1498,47 @@ describe('the sync reducer classifies the locked writers as before', () => {
     })
     expect(await filas()).toBe(1)
     expect(await usos()).toBe(usosAntes + 1)
+  })
+
+  // hz:95925cb6:D15: la misma respuesta perdida con «Cortesía en la cuenta». Antes: REJECTED «La cuenta no tiene productos por dar de
+  // cortesía» y la franja «1 operación necesita revisión», aunque la cuenta ya estaba en $0.
+  it('🔴 el reenvío por la cola de una «Cortesía en la cuenta» que YA entró es ACKED, sin escribir nada; una cuenta sin productos sigue REJECTED', async () => {
+    const o = await newOrder()
+    await compWholeOrder({ venueId, orderId: o.id, reason: 'Amigos y familia', staffId }) // la respuesta "se pierde"
+    const despuesDelPost = await state(o)
+    const audit = jest.spyOn(activityLog, 'logAction')
+    const auditAntes = audit.mock.calls.length
+
+    const id = randomUUID()
+    const acks = await replay({ id, type: 'COMP_ORDER', payload: { orderId: o.id, reason: 'Amigos y familia' } })
+
+    expect(acks).toEqual([{ id, status: 'ACKED', result: { orderId: o.id, version: expect.any(Number) } }])
+    expect(await persisted(id)).toMatchObject({ status: 'ACKED' })
+    expect(await state(o)).toEqual(despuesDelPost)
+    expect(audit.mock.calls).toHaveLength(auditAntes)
+
+    // En línea, quien lo toca otra vez sigue viendo el 400 con su texto.
+    await expect(compWholeOrder({ venueId, orderId: o.id, reason: 'x', staffId })).rejects.toMatchObject({
+      statusCode: 400,
+      message: 'La cuenta no tiene productos por dar de cortesía',
+    })
+
+    const vacia = await prisma.order.create({ data: { venueId, orderNumber: randomUUID(), subtotal: 0, taxAmount: 0, total: 0 } })
+    const [rechazo] = await replay({ id: randomUUID(), type: 'COMP_ORDER', payload: { orderId: vacia.id, reason: 'x' } })
+    expect(rechazo).toMatchObject({ status: 'REJECTED', message: 'La cuenta no tiene productos por dar de cortesía' })
+  })
+
+  // Codex r1 #1 y r2 #3: algo ya regalado y el platillo separado a otro folio mientras la cortesía esperaba en la cola. Nunca entró.
+  it.each([
+    ['con otro motivo', 'Otro', false],
+    ['con el mismo motivo, y a la cuenta le separaron productos', 'x', true],
+  ])('🔴 una cortesía vieja %s NO hace pasar por hecha una «Cortesía en la cuenta» que nunca entró', async (_caso, motivo, separada) => {
+    const o = await newOrder()
+    await prisma.orderItem.updateMany({ where: { orderId: o.id }, data: { isCortesia: true, cortesiaReason: motivo, total: 0 } })
+    // La bitácora se apaga en estas pruebas: es la fila que deja `splitOrderItems`.
+    if (separada) await prisma.activityLog.create({ data: { venueId, action: 'ORDER_SPLIT', entity: 'Order', entityId: o.id } })
+    const [ack] = await replay({ id: randomUUID(), type: 'COMP_ORDER', payload: { orderId: o.id, reason: 'x' } })
+    expect(ack).toMatchObject({ status: 'REJECTED', message: 'La cuenta no tiene productos por dar de cortesía' })
   })
 
   // hz:6d7988af:D3 (Codex r1 #1): la TPV aplica en línea, por su propia ruta, un descuento POR PRODUCTO; se pierde la respuesta y lo

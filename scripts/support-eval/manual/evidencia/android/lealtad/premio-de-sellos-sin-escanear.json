@@ -1,0 +1,121 @@
+{
+  "pagina": "android/lealtad/premio-de-sellos-sin-escanear",
+  "sourceRepo": "avoqado-android",
+  "sourceRef": "09dd4dce3d3e5bc4ac4ecfe1e1ffcc7b7850079e",
+  "version": "2.25.81 (develop, sin publicar; hz:797e1cc9:D2)",
+  "pasos": [
+    {
+      "paso": 1,
+      "archivo": "app/src/main/java/com/avoqado/pos/pos/presentation/cart/CartPanelView.kt",
+      "linea": 187,
+      "cita": "\"Agregar cliente\""
+    },
+    {
+      "paso": 2,
+      "archivo": "app/src/main/java/com/avoqado/pos/customers/presentation/CustomerStampsViewModel.kt",
+      "linea": 74,
+      "cita": "\"🎁 1 premio por cobrar\""
+    },
+    {
+      "paso": 2,
+      "archivo": "app/src/main/java/com/avoqado/pos/customers/presentation/CustomerStampsViewModel.kt",
+      "linea": 75,
+      "cita": "\"🎁 $premios premios por cobrar\""
+    },
+    {
+      "paso": 2,
+      "archivo": "app/src/main/java/com/avoqado/pos/pos/presentation/cart/CartPanelView.kt",
+      "linea": 575,
+      "cita": "text = \"Ver\""
+    },
+    {
+      "paso": 3,
+      "archivo": "app/src/main/java/com/avoqado/pos/pos/presentation/checkout/CheckoutScreen.kt",
+      "linea": 2026,
+      "cita": "\"🎁 Tiene un premio por cobrar: ${premio.rewardLabel}\""
+    },
+    {
+      "paso": 3,
+      "archivo": "app/src/main/java/com/avoqado/pos/pos/presentation/checkout/CheckoutScreen.kt",
+      "linea": 2056,
+      "cita": "text = com.avoqado.pos.loyalty.data.textoDelBotonDelPremio(p, premios)"
+    },
+    {
+      "paso": 4,
+      "archivo": "app/src/main/java/com/avoqado/pos/pos/presentation/cart/CartViewModel.kt",
+      "linea": 3566,
+      "cita": "fun setPendingStampReward("
+    }
+  ],
+  "permisos": [],
+  "plan": [],
+  "sinInternet": [
+    {
+      "afirmacion": "Sin red, al tocar el renglón: «El premio necesita internet. Toca otra vez cuando vuelva la red. La venta sigue igual.»",
+      "archivo": "app/src/main/java/com/avoqado/pos/loyalty/data/WalletScanRepository.kt",
+      "linea": 153
+    },
+    {
+      "afirmacion": "Clienta elegida sin red: «Sellos: sin conexión» y sin renglón",
+      "archivo": "app/src/main/java/com/avoqado/pos/customers/presentation/CustomerStampsViewModel.kt",
+      "linea": 52
+    }
+  ],
+  "rutas": [
+    {
+      "ruta": "No sale el renglón: sin premios, premio ya puesto, cobro por partes, cuenta de mesa, vales u «Otro importe»",
+      "archivo": "app/src/main/java/com/avoqado/pos/customers/presentation/CustomerStampsViewModel.kt",
+      "linea": 64
+    },
+    {
+      "ruta": "El aviso sólo dice el avance y «Listo»: el premio ya se usó en otra caja",
+      "archivo": "app/src/main/java/com/avoqado/pos/pos/presentation/checkout/CheckoutScreen.kt",
+      "linea": 2067
+    },
+    {
+      "ruta": "«Leyendo su premio…» hasta 10 segundos",
+      "archivo": "app/src/main/java/com/avoqado/pos/loyalty/data/WalletScanRepository.kt",
+      "linea": 203
+    },
+    {
+      "ruta": "se cierra con la ✕ mientras lee: sin botón, la venta sigue sin el premio",
+      "archivo": "app/src/main/java/com/avoqado/pos/pos/presentation/checkout/CheckoutScreen.kt",
+      "linea": 2044
+    },
+    {
+      "ruta": "«No se pudo leer su premio»",
+      "archivo": "app/src/main/java/com/avoqado/pos/loyalty/data/WalletScanRepository.kt",
+      "linea": 150
+    }
+  ],
+  "aparato": {
+    "estado": "PROBADO",
+    "aparato": "D3 y SAMSUNG SM-X133 del laboratorio del Alien, y la PAX A910S (TPV 2.24.1, sandbox) para el cobro con tarjeta",
+    "version": "1cd5b96f4 (rama de hz:797e1cc9:D2), copia de QA com.avoqado.pos.d2nombre, contra el SERVIDOR b92af8e13 con una base desechable, por Toxiproxy :3003",
+    "apkSha256": "14182605a596cd768cad77c613d137bade7950fa4c46f3f4152bfb403c7fc06b",
+    "fecha": "2026-12-16",
+    "fotos": [
+      "docs/audit/2026-12-15-premio-por-nombre-en-cobrar/recorrido/d3-final/f01-renata-por-nombre.png",
+      "docs/audit/2026-12-15-premio-por-nombre-en-cobrar/recorrido/d3-final/g01-leyendo-sin-boton.png",
+      "docs/audit/2026-12-15-premio-por-nombre-en-cobrar/recorrido/d3-final/g02-tras-cerrar.png",
+      "docs/audit/2026-12-15-premio-por-nombre-en-cobrar/recorrido/d3-final/f06-otra-caja.png",
+      "docs/audit/2026-12-15-premio-por-nombre-en-cobrar/recorrido/d3-final/f07-colgado.png",
+      "docs/audit/2026-12-15-premio-por-nombre-en-cobrar/recorrido/d3-final/f08-sin-red.png",
+      "docs/audit/2026-12-15-premio-por-nombre-en-cobrar/recorrido/d3-final/f13-cobrado.png",
+      "docs/audit/2026-12-15-premio-por-nombre-en-cobrar/recorrido/samsung-pax/01-aviso-por-telefono.png",
+      "docs/audit/2026-12-15-premio-por-nombre-en-cobrar/recorrido/samsung-pax/02-forma-de-pago.png",
+      "docs/audit/2026-12-15-premio-por-nombre-en-cobrar/recorrido/samsung-pax/04-pax-aprobado.png",
+      "docs/audit/2026-12-15-premio-por-nombre-en-cobrar/recorrido/samsung-pax/05-caja-cobrado.png",
+      "docs/audit/2026-12-15-premio-por-nombre-en-cobrar/recorrido/samsung-pax/06-venta-siguiente-sin-premio.png",
+      "docs/audit/2026-12-15-premio-por-nombre-en-cobrar/recorrido/samsung-pax/07-escaneo-igual.png"
+    ],
+    "filasCreadas": [
+      "ORD-…160 $20.00 en efectivo, ORD-…161 $0.00 y ORD-…162 $20.00 con tarjeta, cada una con su StampReward REDEEMED, en la base desechable av-db-25-d2nombre"
+    ]
+  },
+  "codex": {
+    "lote": 9,
+    "ronda": 0,
+    "veredicto": "PENDIENTE"
+  }
+}

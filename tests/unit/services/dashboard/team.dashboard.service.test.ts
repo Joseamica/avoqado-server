@@ -193,7 +193,8 @@ describe('invitaciones — vencimiento a 7 días exactos (D32)', () => {
     prismaMock.staffVenue.findUnique.mockResolvedValue({ id: TEAM_MEMBER_ID, active: true } as any)
     prismaMock.invitation.findFirst.mockResolvedValue(null)
     const crear = jest.fn().mockRejectedValue(ALTO)
-    prismaMock.$transaction.mockImplementationOnce((async (cb: any) => cb({ invitation: { create: crear } })) as any)
+    prismaMock.$transaction.mockImplementationOnce((async (cb: any) =>
+      cb({ $queryRaw: async () => [{ id: VENUE_ID }], invitation: { create: crear } })) as any)
 
     await expect(
       inviteTeamMember(VENUE_ID, 'inviter', {
@@ -723,7 +724,7 @@ describe('getDeactivationImpact — aviso de custodia al dar de baja', () => {
     prismaMock.staffVenue.findFirst.mockResolvedValue(null)
 
     await expect(getDeactivationImpact(VENUE_ID, TEAM_MEMBER_ID)).rejects.toThrow(NotFoundError)
-    await expect(getDeactivationImpact(VENUE_ID, TEAM_MEMBER_ID)).rejects.toThrow('Miembro del equipo no encontrado en este venue')
+    await expect(getDeactivationImpact(VENUE_ID, TEAM_MEMBER_ID)).rejects.toThrow('Miembro del equipo no encontrado en esta sucursal')
 
     expect(prismaMock.serializedItem.count).not.toHaveBeenCalled()
     expect(prismaMock.saleVerification.count).not.toHaveBeenCalled()

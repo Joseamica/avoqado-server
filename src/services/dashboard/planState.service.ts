@@ -719,7 +719,7 @@ async function assertProCanEndForBasic(venueId: string): Promise<void> {
 /** Shared cancel/reactivate core: validate plan + Stripe sub, flip the flag, return fresh state. */
 async function setCancelIntent(venueId: string, cancel: boolean, input: CancelPlanInput = {}): Promise<PlanState> {
   const vf = await findPlanProFeature(venueId)
-  if (!vf) throw new BadRequestError('Este venue no tiene un plan base activo.')
+  if (!vf) throw new BadRequestError('Esta sucursal no tiene un plan base activo.')
   if (!vf.stripeSubscriptionId) {
     throw new BadRequestError('No hay suscripción de Stripe que cancelar. Contacta a soporte.')
   }
@@ -890,7 +890,7 @@ export type RetentionOffer = 'discount' | 'pause'
 export async function applyRetentionOffer(venueId: string, offer: RetentionOffer = 'discount', actorId?: string): Promise<PlanState> {
   // Active base plan required (any paid tier).
   const tier = await getVenueBaseTier(venueId)
-  if (tier === null) throw new BadRequestError('Este venue no tiene un plan base activo.')
+  if (tier === null) throw new BadRequestError('Esta sucursal no tiene un plan base activo.')
 
   const vf = await findPlanProFeature(venueId)
   if (!vf?.stripeSubscriptionId) {
