@@ -23,7 +23,8 @@ const IV_LEN = 12
 const TAG_LEN = 16
 
 export interface TokenCipher {
-  encrypt(plaintext: string): Buffer
+  /** `Buffer<ArrayBuffer>` y no `Buffer` a secas: es lo que piden las columnas `Bytes` de Prisma desde TypeScript 5.9 (y 7). */
+  encrypt(plaintext: string): Buffer<ArrayBuffer>
   decrypt(blob: Buffer): string
   encryptToBase64(plaintext: string): string
   decryptFromBase64(b64: string): string
