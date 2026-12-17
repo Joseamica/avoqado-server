@@ -126,6 +126,7 @@ export const CASO = {
   SALIDA_SIN_REVISAR: 'SPEI_SALIDA_SIN_REVISAR',
   IMPORTE_DISTINTO: 'SPEI_IMPORTE_DISTINTO',
   SALIDA_EN_OTRA_DEVOLUCION: 'SPEI_SALIDA_EN_OTRA_DEVOLUCION',
+  SENTIDO_EN_CONFLICTO: 'SPEI_SENTIDO_EN_CONFLICTO',
 } as const
 
 export const llaveDeAbonoSinAplicar = (depositoId: string) => `spei-sin-aplicar:${depositoId}`
@@ -141,6 +142,12 @@ export const llaveDeImporteDistinto = (tipo: 'abono' | 'salida', filaId: string,
 /** Codex C r2 #1: un caso por cada devolución e importe con que se captura una salida que ya cerró otra devolución. */
 export const llaveDeSalidaEnOtra = (salidaId: string, depositoIntentado: string, capturadoCents: number) =>
   `spei-salida-en-otra:${salidaId}:${depositoIntentado}:${capturadoCents}`
+/**
+ * Codex C r3 #3: un caso por cada fila que ya existe en un sentido (`abono:<id>` o `salida:<id>`), lo que se intentó en el otro (la
+ * devolución, o el aviso, pedido o negocio del abono) y el importe capturado.
+ */
+export const llaveDeSentidoEnConflicto = (existente: 'abono' | 'salida', filaId: string, intentado: string, capturadoCents: number) =>
+  `spei-sentido-en-conflicto:${existente}:${filaId}:${intentado}:${capturadoCents}`
 
 export const TEXTO = {
   SIN_ESTRENO: 'Esto se abre al publicar la primera oferta v2',
@@ -186,7 +193,8 @@ const pendienteDe = (d: Pick<DepositoRecibido, 'montoCents' | 'aplicadoCents' | 
 
 const esP2002 = (e: unknown) => e instanceof Prisma.PrismaClientKnownRequestError && e.code === 'P2002'
 
-// ─── Un 409 que lleva su caso: el mismo SPEI con otro importe (Codex C r1 #1 y #2) o en otra devolución (Codex C r2 #1) ────
+// ─── Un 409 que lleva su caso: el mismo SPEI con otro importe (Codex C r1 #1 y #2), en otra devolución (Codex C r2 #1) o en el
+// otro sentido (Codex C r3 #3) ─────────────────────────────────────────────────────────────────────────────────────────────
 
 /**
  * Un 409 que lleva su caso de dinero: la transacción que lo lanza se revierte, así que el caso lo abre `conCasoSiElImporteNoCuadra`
@@ -267,9 +275,61 @@ function salidaEnOtraDevolucion(
   }
 }
 
+type Existente =
+  | { tipo: 'abono'; fila: FilaSpei & Pick<DepositoRecibido, 'venueId' | 'destino' | 'aplicadoCents'> }
+  | { tipo: 'salida'; fila: FilaSpei & Pick<SalidaBancaria, 'depositoId'>; venueId: string | null }
+type Intentado =
+  | { tipo: 'salida'; depositoId: string }
+  | { tipo: 'abono'; venueId: string; registradoEnIntentoId?: string; registradoEnPedidoId?: string }
+
+/**
+ * Codex C r3 #3: la misma llave SPEI ya es un abono y se captura como salida, o al revés. Una de las dos capturas está mal y no se
+ * sabe cuál sin el CEP. El caso lleva las dos versiones: la fila que existe y lo intentado. Va al negocio que puede quedar mal: el del
+ * abono que ya existe (se pudo aplicar con un ingreso que no existe) o el de la captura del abono.
+ */
+function sentidoEnConflicto(e: Existente, i: Intentado, venueId: string, capturadoCents: number): CasoNuevo {
+  const intentado = i.tipo === 'salida' ? i.depositoId : (i.registradoEnIntentoId ?? i.registradoEnPedidoId ?? i.venueId)
+  return {
+    category: CASO.SENTIDO_EN_CONFLICTO,
+    key: llaveDeSentidoEnConflicto(e.tipo, e.fila.id, intentado, capturadoCents),
+    venueId,
+    amount: centsAPesos(capturadoCents),
+    expectedState: {
+      existente: {
+        id: e.fila.id,
+        tipo: e.tipo,
+        venueId: e.tipo === 'abono' ? e.fila.venueId : e.venueId,
+        importe: centsAPesos(e.fila.montoCents),
+        ...(e.tipo === 'abono' ? { destino: e.fila.destino, aplicadoCents: e.fila.aplicadoCents } : { depositoId: e.fila.depositoId }),
+      },
+      venueId,
+      motivo:
+        'La misma clave SPEI se capturó como depósito recibido y como devolución: coteja en el banco a qué cuenta llegó (CEP) y corrige la captura equivocada',
+    },
+    observedState: {
+      intentado: {
+        tipo: i.tipo,
+        importe: centsAPesos(capturadoCents),
+        ...(i.tipo === 'salida'
+          ? { depositoId: i.depositoId }
+          : {
+              venueId: i.venueId,
+              registradoEnIntentoId: i.registradoEnIntentoId ?? null,
+              registradoEnPedidoId: i.registradoEnPedidoId ?? null,
+            }),
+      },
+      bancoEmisor: e.fila.bancoEmisor,
+      banco: PARTICIPANTES_SPEI[e.fila.bancoEmisor] ?? null,
+      fechaOperacion: e.fila.fechaOperacion.toISOString().slice(0, 10),
+      clave: e.fila.clave,
+    },
+  }
+}
+
 /**
  * Corre la transacción y, si salió con un `ConflictoConCaso`, abre su caso (ya revertida) y lo vuelve a lanzar. Conserva su nombre
- * de r1, pero no sólo cubre el otro importe: también la salida capturada en otra devolución (Codex C r2 #1).
+ * de r1, pero no sólo cubre el otro importe: también la salida capturada en otra devolución (Codex C r2 #1) y la llave capturada en
+ * el otro sentido, abono contra salida (Codex C r3 #3). Todo llamador de `registrarAbono` y `registrarSalida` pasa por aquí.
  *
  * Codex C r3 #4: si el caso no se guarda, `logger.error` y un 503 `CASO_NO_GUARDADO` para que lo intenten otra vez, nunca el 409
  * sin caso (la discrepancia que ya cotejó el founder quedaría sólo en el log). Al reintentar, la misma captura vuelve a chocar y
@@ -351,7 +411,8 @@ async function candadoDeLaLlaveSpei(tx: Tx, llave: { bancoEmisor: string; fechaO
 
 /**
  * Crea el abono `SIN_APLICAR` o encuentra el de esa llave (dos capturas a la vez dejan uno). Con otro importe, 409 sin escribir; con
- * el mismo, lo devuelve tenga o no destino: quien llama decide. Si el que ya existe es de este negocio, sigue sin destino y no está
+ * el mismo, lo devuelve tenga o no destino: quien llama decide. Si la llave ya es una salida, 409 `ABONO_ES_UNA_SALIDA` con su caso
+ * `SPEI_SENTIDO_EN_CONFLICTO` en el negocio de esta captura (Codex C r3 #3). Si el que ya existe es de este negocio, sigue sin destino y no está
  * ligado a ningún aviso ni pedido, lo liga al de esta captura (r15 NB) y lo deja en la bitácora (`DEPOSITO_SPEI_LIGADO`, Codex C r1 #6).
  */
 export async function registrarAbono(
@@ -362,8 +423,26 @@ export async function registrarAbono(
   await exigirEstreno(tx)
   const llave = { bancoEmisor: d.bancoEmisor, fechaOperacion: d.fechaOperacion, clave: d.clave }
   await candadoDeLaLlaveSpei(tx, llave)
-  if (await tx.salidaBancaria.findUnique({ where: { bancoEmisor_fechaOperacion_clave: llave }, select: { id: true } }))
-    throw new BadRequestError(TEXTO.ABONO_ES_UNA_SALIDA, 'ABONO_ES_UNA_SALIDA')
+  const salida = await tx.salidaBancaria.findUnique({ where: { bancoEmisor_fechaOperacion_clave: llave } })
+  if (salida) {
+    // Codex C r3 #3: 409 con su caso en el negocio de esta captura; la transacción se revierte y el caso lo abre el envoltorio.
+    const ligado = await tx.depositoRecibido.findUnique({ where: { id: salida.depositoId }, select: { venueId: true } })
+    throw new ConflictoConCaso(
+      TEXTO.ABONO_ES_UNA_SALIDA,
+      'ABONO_ES_UNA_SALIDA',
+      sentidoEnConflicto(
+        { tipo: 'salida', fila: salida, venueId: ligado?.venueId ?? null },
+        {
+          tipo: 'abono',
+          venueId: r.venueId,
+          registradoEnIntentoId: r.registradoEnIntentoId,
+          registradoEnPedidoId: r.registradoEnPedidoId,
+        },
+        r.venueId,
+        d.montoCents,
+      ),
+    )
+  }
   const { count: creado } = await tx.depositoRecibido.createMany({
     data: [
       {
@@ -895,7 +974,8 @@ const EXTENSION: Record<string, string> = { 'application/pdf': 'pdf', 'image/png
  * Una transferencia que salió del banco de Avoqado para devolver (r12 #2). Nunca se rechaza por importe ni por banco: hasta lo
  * pendiente suma a lo devuelto, lo que pase abre `SPEI_SALIDA_DE_MAS`, y un banco que no es el de Avoqado configurado abre
  * `SPEI_SALIDA_SIN_REVISAR`. La misma salida no cierra dos deudas (llave única): capturarla en otra devolución da 409 `SALIDA_YA_USADA`
- * con su caso `SPEI_SALIDA_EN_OTRA_DEVOLUCION` (Codex C r2 #1). Cuando cubre todo lo pendiente de la devolución de un aviso, ese aviso
+ * con su caso `SPEI_SALIDA_EN_OTRA_DEVOLUCION` (Codex C r2 #1), y con la llave de un abono, 409 `SALIDA_ES_UN_ABONO` con su caso
+ * `SPEI_SENTIDO_EN_CONFLICTO` en el negocio de ese abono (Codex C r3 #3). Cuando cubre todo lo pendiente de la devolución de un aviso, ese aviso
  * pasa de EN_DEVOLUCION a DEVUELTO en la misma transacción y, después del commit, la dueña recibe «Te devolvimos tu transferencia»
  * (C6-2): ese texto sólo sale con evidencia de todo.
  */
@@ -962,8 +1042,19 @@ export async function registrarSalida(
             enRevision: banco !== previa.bancoEmisor,
           }
         }
-        if (await tx.depositoRecibido.findUnique({ where: { bancoEmisor_fechaOperacion_clave: llave }, select: { id: true } }))
-          throw new BadRequestError(TEXTO.SALIDA_ES_UN_ABONO, 'SALIDA_ES_UN_ABONO')
+        const abonoDeLaLlave = await tx.depositoRecibido.findUnique({ where: { bancoEmisor_fechaOperacion_clave: llave } })
+        if (abonoDeLaLlave)
+          // Codex C r3 #3: 409 con su caso en el negocio del abono que ya existe (el que pudo aplicarse con un ingreso que no existe).
+          throw new ConflictoConCaso(
+            TEXTO.SALIDA_ES_UN_ABONO,
+            'SALIDA_ES_UN_ABONO',
+            sentidoEnConflicto(
+              { tipo: 'abono', fila: abonoDeLaLlave },
+              { tipo: 'salida', depositoId },
+              abonoDeLaLlave.venueId,
+              s.montoCents,
+            ),
+          )
         if (abono.destino === 'SIN_APLICAR') throw new ConflictError(TEXTO.SIN_RESERVAR, 'DEVOLUCION_SIN_RESERVAR')
 
         const pendiente = pendienteDe(abono)

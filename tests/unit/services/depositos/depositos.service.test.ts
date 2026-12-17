@@ -122,19 +122,33 @@ const txFalsa = (marca: unknown = { estrenadoEn: new Date() }) => ({
   $executeRaw: jest.fn(),
 })
 
+/** La salida SAL1 de $549 que ya cerró la devolución `dep_ligado` (negocio vA). */
+const salidaExistente = {
+  id: 'sal_1',
+  depositoId: 'dep_ligado',
+  bancoEmisor: '40012',
+  fechaOperacion: new Date('2026-12-14T00:00:00.000Z'),
+  clave: 'ABC123',
+  montoCents: 54900,
+  devueltoCents: 54900,
+}
+
 describe('la llave de un SPEI es de un abono o de una salida, nunca de los dos (Codex C r1 #3)', () => {
   beforeEach(() => jest.clearAllMocks())
   /** El texto con que `registrarAbono` y `registrarSalida` toman el candado de la llave. */
   const llaveDelCandado = (q: jest.Mock) =>
     q.mock.calls.find(([partes]) => (partes as string[]).join('?').includes('pg_advisory_xact_lock'))?.[1]
 
-  it('registrarAbono con la llave de una salida ya registrada: 400 ABONO_ES_UNA_SALIDA sin escribir, con el candado de la llave tomado antes de leer', async () => {
+  it('(Codex C r3 #3) registrarAbono con la llave de una salida ya registrada: 409 ABONO_ES_UNA_SALIDA con su caso, sin escribir, con el candado de la llave tomado antes de leer', async () => {
     const tx = txFalsa()
-    tx.salidaBancaria.findUnique.mockResolvedValue({ id: 'sal_1' })
+    tx.salidaBancaria.findUnique.mockResolvedValue({ ...salidaExistente })
+    tx.depositoRecibido.findUnique.mockResolvedValue({ venueId: 'vA' })
     await expect(registrarAbono(tx as any, normalizarDeposito(valido), { venueId: 'v', staffId: 's' })).rejects.toMatchObject({
-      statusCode: 400,
+      statusCode: 409,
       code: 'ABONO_ES_UNA_SALIDA',
-      message: 'Esa clave es de una transferencia que salió de Avoqado (una devolución), no de un depósito recibido',
+      message:
+        'Esa clave es de una transferencia que salió de Avoqado (una devolución), no de un depósito recibido. Quedó un caso en «Casos de dinero» para revisarlo',
+      caso: expect.objectContaining({ category: 'SPEI_SENTIDO_EN_CONFLICTO', venueId: 'v' }),
     })
     expect(llaveDelCandado(tx.$queryRaw)).toBe('spei-llave:40012:2026-12-14:ABC123')
     expect(tx.$queryRaw.mock.invocationCallOrder[0]).toBeLessThan(tx.salidaBancaria.findUnique.mock.invocationCallOrder[0])
@@ -651,6 +665,152 @@ describe('una salida capturada en OTRA devolución (Codex C r2 #1)', () => {
       expect.stringContaining('no se pudo abrir su caso'),
       expect.objectContaining({ key: 'spei-salida-en-otra:sal_1:dep_intentado:40000', venueId: 'vA' }),
     )
+  })
+})
+
+describe('la llave SPEI en el otro sentido abre su caso (Codex C r3 #3)', () => {
+  beforeEach(() => jest.clearAllMocks())
+  const motivo =
+    'La misma clave SPEI se capturó como depósito recibido y como devolución: coteja en el banco a qué cuenta llegó (CEP) y corrige la captura equivocada'
+
+  /** El abono ABC123 de $549 ya existe en vA, aplicado a un pedido; ahora capturan esa llave como la salida de la devolución `dep_dev` (vB). */
+  function conAbonoDeLaLlave() {
+    const tx = {
+      $queryRaw: jest.fn().mockResolvedValue([{ id: 'dep_dev' }]),
+      depositoRecibido: {
+        findUniqueOrThrow: jest.fn().mockResolvedValue({ id: 'dep_dev', venueId: 'vB', destino: 'DEVOLUCION' }),
+        findUnique: jest.fn().mockResolvedValue({
+          id: 'dep_1',
+          venueId: 'vA',
+          bancoEmisor: '40012',
+          fechaOperacion: new Date('2026-12-14T00:00:00.000Z'),
+          clave: 'ABC123',
+          montoCents: 54900,
+          destino: 'PEDIDO_TERMINAL',
+          aplicadoCents: 54900,
+        }),
+      },
+      salidaBancaria: { findUnique: jest.fn().mockResolvedValue(null), create: jest.fn() },
+    }
+    prismaMock.$transaction.mockImplementationOnce((cb: any) => cb(tx))
+    return tx
+  }
+  const salir = () => registrarSalida('dep_dev', 's', { deposito: { ...valido, montoCents: 50000 } })
+
+  it('registrarSalida con la llave de un abono: 409 SALIDA_ES_UN_ABONO y UN caso SPEI_SENTIDO_EN_CONFLICTO en el negocio del abono, por lo capturado y con las dos versiones; no escribe la salida', async () => {
+    const tx = conAbonoDeLaLlave()
+    await expect(salir()).rejects.toMatchObject({
+      statusCode: 409,
+      code: 'SALIDA_ES_UN_ABONO',
+      message:
+        'Esa clave es de un depósito que recibimos, no de la transferencia de salida. Quedó un caso en «Casos de dinero» para revisarlo',
+    })
+    expect(tx.salidaBancaria.create).not.toHaveBeenCalled()
+    expect(abrirCasos).toHaveBeenCalledTimes(1)
+    expect(abrirCasos).toHaveBeenCalledWith(prismaMock, [
+      {
+        category: 'SPEI_SENTIDO_EN_CONFLICTO',
+        key: 'spei-sentido-en-conflicto:abono:dep_1:dep_dev:50000',
+        venueId: 'vA',
+        amount: '500.00',
+        expectedState: {
+          existente: {
+            id: 'dep_1',
+            tipo: 'abono',
+            venueId: 'vA',
+            importe: '549.00',
+            destino: 'PEDIDO_TERMINAL',
+            aplicadoCents: 54900,
+          },
+          venueId: 'vA',
+          motivo,
+        },
+        observedState: {
+          intentado: { tipo: 'salida', importe: '500.00', depositoId: 'dep_dev' },
+          bancoEmisor: '40012',
+          banco: expect.any(String),
+          fechaOperacion: '2026-12-14',
+          clave: 'ABC123',
+        },
+      },
+    ])
+  })
+
+  /** La salida ABC123 de $549 ya cerró la devolución `dep_ligado` (vA); ahora la capturan como depósito recibido. */
+  function conSalidaDeLaLlave() {
+    const tx = txFalsa()
+    tx.salidaBancaria.findUnique.mockResolvedValue({ ...salidaExistente })
+    tx.depositoRecibido.findUnique.mockResolvedValue({ venueId: 'vA' })
+    prismaMock.$transaction.mockImplementationOnce((cb: any) => cb(tx))
+    return tx
+  }
+  const devolver = (extra: { pedidoDeLaDevolucionId?: string } = {}) =>
+    devolverDeposito({ deposito: normalizarDeposito({ ...valido, montoCents: 55000 }), venueId: 'vB', motivo: 'No era', ...extra }, 's')
+
+  it('un abono (por un llamador de verdad: devolverDeposito) con la llave de una salida: 409 ABONO_ES_UNA_SALIDA y UN caso en el negocio de esta captura, con las dos versiones; no escribe el abono', async () => {
+    const tx = conSalidaDeLaLlave()
+    await expect(devolver()).rejects.toMatchObject({
+      statusCode: 409,
+      code: 'ABONO_ES_UNA_SALIDA',
+      message:
+        'Esa clave es de una transferencia que salió de Avoqado (una devolución), no de un depósito recibido. Quedó un caso en «Casos de dinero» para revisarlo',
+    })
+    expect(tx.depositoRecibido.findUnique).toHaveBeenCalledWith({ where: { id: 'dep_ligado' }, select: { venueId: true } })
+    expect(tx.depositoRecibido.createMany).not.toHaveBeenCalled()
+    expect(abrirCasos).toHaveBeenCalledWith(prismaMock, [
+      {
+        category: 'SPEI_SENTIDO_EN_CONFLICTO',
+        key: 'spei-sentido-en-conflicto:salida:sal_1:vB:55000',
+        venueId: 'vB',
+        amount: '550.00',
+        expectedState: {
+          existente: { id: 'sal_1', tipo: 'salida', venueId: 'vA', importe: '549.00', depositoId: 'dep_ligado' },
+          venueId: 'vB',
+          motivo,
+        },
+        observedState: {
+          intentado: { tipo: 'abono', importe: '550.00', venueId: 'vB', registradoEnIntentoId: null, registradoEnPedidoId: null },
+          bancoEmisor: '40012',
+          banco: expect.any(String),
+          fechaOperacion: '2026-12-14',
+          clave: 'ABC123',
+        },
+      },
+    ])
+  })
+
+  it('la llave lleva lo intentado: el aviso si lo hay, si no el pedido, si no el negocio', async () => {
+    const quien = { venueId: 'vB', staffId: 's' }
+    const llave = async (r: Parameters<typeof registrarAbono>[2]) => {
+      const tx = txFalsa()
+      tx.salidaBancaria.findUnique.mockResolvedValue({ ...salidaExistente })
+      tx.depositoRecibido.findUnique.mockResolvedValue({ venueId: 'vA' })
+      const e = await registrarAbono(tx as any, normalizarDeposito(valido), r).catch(x => x)
+      return e.caso.key
+    }
+    expect(await llave({ ...quien, registradoEnIntentoId: 'int_1', registradoEnPedidoId: 'ped_1' })).toBe(
+      'spei-sentido-en-conflicto:salida:sal_1:int_1:54900',
+    )
+    expect(await llave({ ...quien, registradoEnPedidoId: 'ped_1' })).toBe('spei-sentido-en-conflicto:salida:sal_1:ped_1:54900')
+    expect(await llave(quien)).toBe('spei-sentido-en-conflicto:salida:sal_1:vB:54900')
+  })
+
+  it('al reintentar, la misma captura vuelve a chocar con la MISMA llave (un solo caso en la base), y si el caso no se guarda es 503 CASO_NO_GUARDADO', async () => {
+    conSalidaDeLaLlave()
+    ;(abrirCasos as jest.Mock).mockRejectedValueOnce(new Error('base caída'))
+    await expect(devolver()).rejects.toMatchObject({ statusCode: 503, code: 'CASO_NO_GUARDADO' })
+    conSalidaDeLaLlave()
+    await expect(devolver()).rejects.toMatchObject({ statusCode: 409, code: 'ABONO_ES_UNA_SALIDA' })
+    conAbonoDeLaLlave()
+    await expect(salir()).rejects.toMatchObject({ statusCode: 409, code: 'SALIDA_ES_UN_ABONO' })
+    conAbonoDeLaLlave()
+    await expect(salir()).rejects.toMatchObject({ statusCode: 409, code: 'SALIDA_ES_UN_ABONO' })
+    expect((abrirCasos as jest.Mock).mock.calls.map(([, casos]) => casos[0].key)).toEqual([
+      'spei-sentido-en-conflicto:salida:sal_1:vB:55000',
+      'spei-sentido-en-conflicto:salida:sal_1:vB:55000',
+      'spei-sentido-en-conflicto:abono:dep_1:dep_dev:50000',
+      'spei-sentido-en-conflicto:abono:dep_1:dep_dev:50000',
+    ])
   })
 })
 

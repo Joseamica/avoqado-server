@@ -530,13 +530,16 @@ describe('devoluciones y salidas', () => {
     expect(await leer(abono.id)).toMatchObject({ devueltoCents: 2000 })
   })
 
-  it('(r11 #3, r14 #2) la salida con la clave del abono original: 400 SALIDA_ES_UN_ABONO y no cierra nada; con un banco emisor que no es el configurado, se guarda, suma a lo devuelto y abre SPEI_SALIDA_SIN_REVISAR', async () => {
+  it('(r11 #3, r14 #2, Codex C r3 #3) la salida con la clave del abono original: 409 SALIDA_ES_UN_ABONO con su caso y no cierra nada; con un banco emisor que no es el configurado, se guarda, suma a lo devuelto y abre SPEI_SALIDA_SIN_REVISAR', async () => {
     const abono = await enDevolucion(2500)
     await expect(
       registrarSalida(abono.id, f.ana, {
         deposito: { bancoEmisor: abono.bancoEmisor, fechaOperacion: '2026-12-14', clave: abono.clave, montoCents: 2500 },
       }),
-    ).rejects.toMatchObject({ statusCode: 400, code: 'SALIDA_ES_UN_ABONO' })
+    ).rejects.toMatchObject({ statusCode: 409, code: 'SALIDA_ES_UN_ABONO' })
+    expect((await casosDe('SPEI_SENTIDO_EN_CONFLICTO', f.venueA)).map(c => c.stripeEventId)).toEqual([
+      `spei-sentido-en-conflicto:abono:${abono.id}:${abono.id}:2500`,
+    ])
     expect((await leer(abono.id)).devueltoCents).toBe(0)
     const r = await registrarSalida(abono.id, f.ana, salida(2500, { bancoEmisor: '40014' }))
     expect(r.enRevision).toBe(true)
@@ -546,16 +549,95 @@ describe('devoluciones y salidas', () => {
     ])
   })
 
-  it('(Codex C r1 #3) un abono con la clave de una salida ya registrada: 400 ABONO_ES_UNA_SALIDA y no se crea el depósito', async () => {
-    const abono = await enDevolucion(2000)
-    const s = salida(2000)
-    await registrarSalida(abono.id, f.ana, s)
-    await expect(prisma.$transaction(tx => registrarAbono(tx, normalizarDeposito(s.deposito), quienA()))).rejects.toMatchObject({
-      statusCode: 400,
-      code: 'ABONO_ES_UNA_SALIDA',
-      message: 'Esa clave es de una transferencia que salió de Avoqado (una devolución), no de un depósito recibido',
+  describe('(Codex C r3 #3) la llave en el otro sentido abre su caso, en los dos órdenes', () => {
+    const motivo =
+      'La misma clave SPEI se capturó como depósito recibido y como devolución: coteja en el banco a qué cuenta llegó (CEP) y corrige la captura equivocada'
+
+    it('el abono ya aplicado a un pedido de A y luego la salida de una devolución de B con su llave: 409 SALIDA_ES_UN_ABONO, UN caso SPEI_SENTIDO_EN_CONFLICTO en A con las dos versiones, nada escrito; reintentar no lo duplica', async () => {
+      const pedido = await f.pedido(10000)
+      const registrado = await registrar(10000)
+      const abono = await prisma.$transaction(tx =>
+        darDestino(tx, registrado.id, registrado.revision, quienA(), { destino: 'PEDIDO_TERMINAL', terminalOrderId: pedido.id }),
+      )
+      const quienB = { venueId: f.venueB, staffId: f.beto }
+      const deB = await registrar(7000, {}, quienB)
+      const enB = await prisma.$transaction(tx =>
+        darDestino(tx, deB.id, deB.revision, quienB, { destino: 'DEVOLUCION', motivo: 'No era para nosotros' }),
+      )
+      const conLaLlave = {
+        deposito: { bancoEmisor: abono.bancoEmisor, fechaOperacion: '2026-12-14', clave: abono.clave, montoCents: 7000 },
+      }
+
+      for (let i = 0; i < 2; i++)
+        await expect(registrarSalida(enB.id, f.beto, conLaLlave)).rejects.toMatchObject({
+          statusCode: 409,
+          code: 'SALIDA_ES_UN_ABONO',
+          message:
+            'Esa clave es de un depósito que recibimos, no de la transferencia de salida. Quedó un caso en «Casos de dinero» para revisarlo',
+        })
+      const casos = await casosDe('SPEI_SENTIDO_EN_CONFLICTO', f.venueA)
+      expect(casos).toEqual([
+        expect.objectContaining({ stripeEventId: `spei-sentido-en-conflicto:abono:${abono.id}:${enB.id}:7000`, resolvedAt: null }),
+      ])
+      expect(Number(casos[0].amount)).toBe(70)
+      expect(casos[0].expectedState).toEqual({
+        existente: {
+          id: abono.id,
+          tipo: 'abono',
+          venueId: f.venueA,
+          importe: '100.00',
+          destino: 'PEDIDO_TERMINAL',
+          aplicadoCents: 10000,
+        },
+        venueId: f.venueA,
+        motivo,
+      })
+      expect(casos[0].observedState).toMatchObject({
+        intentado: { tipo: 'salida', importe: '70.00', depositoId: enB.id },
+        bancoEmisor: abono.bancoEmisor,
+        fechaOperacion: '2026-12-14',
+        clave: abono.clave,
+      })
+      expect(await casosDe('SPEI_SENTIDO_EN_CONFLICTO', f.venueB)).toEqual([])
+      expect(await prisma.salidaBancaria.count({ where: { clave: abono.clave } })).toBe(0)
+      expect(await leer(enB.id)).toMatchObject({ devueltoCents: 0, revision: enB.revision })
+      expect(await leer(abono.id)).toMatchObject({ destino: 'PEDIDO_TERMINAL', revision: abono.revision })
     })
-    expect(await prisma.depositoRecibido.count({ where: { clave: s.deposito.clave } })).toBe(0)
+
+    it('la salida ya registrada en una devolución de A y luego un abono con su llave capturado en B (devolverDeposito, un llamador de verdad): 409 ABONO_ES_UNA_SALIDA, UN caso en B con las dos versiones, no se crea el depósito; reintentar no lo duplica', async () => {
+      const deuda = await enDevolucion(2000)
+      const s = salida(2000)
+      const r = await registrarSalida(deuda.id, f.ana, s)
+      const devolver = () =>
+        devolverDeposito({ deposito: normalizarDeposito({ ...s.deposito, montoCents: 2100 }), venueId: f.venueB, motivo: 'No era' }, f.beto)
+
+      for (let i = 0; i < 2; i++)
+        await expect(devolver()).rejects.toMatchObject({
+          statusCode: 409,
+          code: 'ABONO_ES_UNA_SALIDA',
+          message:
+            'Esa clave es de una transferencia que salió de Avoqado (una devolución), no de un depósito recibido. Quedó un caso en «Casos de dinero» para revisarlo',
+        })
+      const casos = await casosDe('SPEI_SENTIDO_EN_CONFLICTO', f.venueB)
+      expect(casos).toEqual([
+        expect.objectContaining({ stripeEventId: `spei-sentido-en-conflicto:salida:${r.salida.id}:${f.venueB}:2100`, resolvedAt: null }),
+      ])
+      expect(Number(casos[0].amount)).toBe(21)
+      expect(casos[0].expectedState).toEqual({
+        existente: { id: r.salida.id, tipo: 'salida', venueId: f.venueA, importe: '20.00', depositoId: deuda.id },
+        venueId: f.venueB,
+        motivo,
+      })
+      expect(casos[0].observedState).toMatchObject({
+        intentado: { tipo: 'abono', importe: '21.00', venueId: f.venueB, registradoEnIntentoId: null, registradoEnPedidoId: null },
+        bancoEmisor: BANCO_DE_AVOQADO,
+        fechaOperacion: '2026-12-15',
+        clave: s.deposito.clave,
+      })
+      expect(await casosDe('SPEI_SENTIDO_EN_CONFLICTO', f.venueA)).toEqual([])
+      expect(await prisma.depositoRecibido.count({ where: { clave: s.deposito.clave } })).toBe(0)
+      expect(await leer(deuda.id)).toMatchObject({ devueltoCents: 2000 })
+    })
   })
 
   it('(Codex C r1 #3, dos conexiones) el abono con la clave K se está registrando y llega la salida con la misma K: la salida espera el candado de la llave y da SALIDA_ES_UN_ABONO; K nunca queda en las dos tablas', async () => {
