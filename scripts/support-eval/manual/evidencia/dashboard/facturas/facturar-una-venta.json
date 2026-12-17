@@ -429,6 +429,41 @@
       "ruta": "Problema (D14): el panel enseña ese texto debajo de «Esta venta todavía no se puede facturar»",
       "archivo": "src/pages/Cfdi/components/IssueCfdiDialog.tsx",
       "linea": 404
+    },
+    {
+      "ruta": "Problema (hz:e1c9f36f:D4, 16-dic): texto exacto de la forma de pago sin clave del SAT",
+      "archivo": "avoqado-server/src/services/fiscal/cfdi.service.ts",
+      "linea": 2232
+    },
+    {
+      "ruta": "Problema (D4): Configuración › Formas de pago",
+      "archivo": "src/pages/Settings/SettingsLayout.tsx",
+      "linea": 129
+    },
+    {
+      "ruta": "Problema (D4): el lápiz abre la forma",
+      "archivo": "src/pages/Settings/TenderTypes.tsx",
+      "linea": 236
+    },
+    {
+      "ruta": "Problema (D4): Forma de pago SAT (facturación)",
+      "archivo": "src/locales/es/tenderTypes.json",
+      "linea": 44
+    },
+    {
+      "ruta": "Problema (D4): 31 — Intermediario de pagos",
+      "archivo": "src/locales/es/tenderTypes.json",
+      "linea": 54
+    },
+    {
+      "ruta": "Problema (D4): una app conectada ya trae la 31",
+      "archivo": "avoqado-server/src/services/delivery-channels/core/deliveryTenderProvisioning.service.ts",
+      "linea": 36
+    },
+    {
+      "ruta": "Problema (D4): la parte que paga Rappi no baja la venta",
+      "archivo": "avoqado-server/src/services/delivery-channels/providers/rappi/rappi.mapper.ts",
+      "linea": 359
     }
   ],
   "aparato": {

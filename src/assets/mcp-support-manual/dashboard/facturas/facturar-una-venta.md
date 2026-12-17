@@ -23,6 +23,9 @@ keywords:
   - timbrar
   - no me deja facturar la cita
   - pagado en línea
+  - facturar un pedido de rappi
+  - factura de uber eats
+  - forma de pago del sat
 ---
 
 ## Antes de empezar
@@ -43,6 +46,8 @@ Necesitas permiso para facturar y para ver pedidos, y que tu plan incluya factur
 - Si sale «No se pudo facturar:» con una lista, corrige lo que dice y vuelve a tocar *Emitir factura*.
 - Si sale «Esta venta todavía no se puede facturar», lee la razón debajo; con permiso sale *Ir a Configuración* para arreglarla.
 - Si la razón dice «Esta venta se pagó, toda o en parte, con el anticipo de una reservación en línea («Pagado en línea»), y todavía no se puede facturar desde Avoqado.», no hay nada que arreglar en *Configuración*: esa venta todavía no se factura en Avoqado, ni entra a la factura global. Si el cliente necesita su factura, pide que lo revise una persona del equipo de Avoqado.
+- Si la razón dice «Esta venta se cobró con «…», que todavía no tiene su forma de pago del SAT.», alguien con permiso para gestionar formas de pago abre *Configuración* › *Formas de pago*, toca el lápiz de esa forma, elige *Forma de pago SAT (facturación)* y toca *Guardar*. Después vuelve a facturar. Para lo que el cliente paga dentro de Rappi, Uber Eats o DiDi, la opción es *31 — Intermediario de pagos*; los pedidos de una app conectada a Avoqado ya la traen.
+- Si el cliente dice que la factura de su pedido de Rappi trae un total más alto que lo que él pagó, es porque Rappi le hizo un descuento de su propia bolsa: la venta y la factura salen por el precio de la comida que Rappi le paga al negocio, antes de su comisión. Si necesita otro total, pide que lo revise una persona del equipo de Avoqado.
 - «Factura emitida correctamente.» no confirma que el correo haya llegado. Si no le llega, no la vuelvas a emitir: reenvíala o descárgala con el botón ⋯ de la factura en *Facturas*.
 - Si dice que la venta es de antes de que el negocio marcara el IVA por producto, alguien con permiso para configurar la facturación toca *Confirmar que el precio ya incluía IVA*, revisa la venta y toca *Sí, el precio incluía IVA*; sin ese permiso, pídeselo al dueño o a un administrador.
 - Si sale «No hubo respuesta clara del PAC», no la vuelvas a emitir: la factura quedó en espera de confirmación. Si no aparece timbrada en *Facturas*, pide que lo revise una persona del equipo de Avoqado.
