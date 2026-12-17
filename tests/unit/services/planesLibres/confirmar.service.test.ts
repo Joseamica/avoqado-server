@@ -211,13 +211,26 @@ describe('confirmarIntento · antes de escribir', () => {
     expect(registrarAbono).not.toHaveBeenCalled()
   })
 
-  it('diferencia sin motivo: 400 FALTA_MOTIVO, sin registrar el abono', async () => {
+  it('(Codex C r7 #2) diferencia sin motivo: 400 FALTA_MOTIVO después de revisar el destino (el abono ya quedó registrado), sin Stripe ni escritura; con el abono en OTRO destino, ese 409 con su caso', async () => {
     const aceptarDiferencia = { cotizadoCents: 49900, recibidoCents: 50000, motivo: '   ' }
     await expect(confirmarIntento(INTENTO, STAFF, confirmacion({ aceptarDiferencia }))).rejects.toMatchObject({
       statusCode: 400,
       code: 'FALTA_MOTIVO',
     })
-    expect(registrarAbono).not.toHaveBeenCalled()
+    expect(registrarAbono).toHaveBeenCalledTimes(1)
+    expect(llamadasAStripe).toBe(0)
+    expect(darDestino).not.toHaveBeenCalled()
+
+    const caso = { category: 'SPEI_DESTINO_EN_CONFLICTO', key: `spei-destino-en-conflicto:${ABONO}:${INTENTO}`, venueId: OTRO }
+    ;(porQueNoSePuede as jest.Mock).mockResolvedValue(
+      new ConflictoConCaso('Este depósito ya se aplicó a Otra el 14-dic', 'DEPOSITO_YA_APLICADO', caso as any),
+    )
+    const abrir = jest.spyOn(abrirCasosMod, 'abrirCasos').mockResolvedValueOnce(1)
+    await expect(confirmarIntento(INTENTO, STAFF, confirmacion({ aceptarDiferencia }))).rejects.toMatchObject({
+      code: 'DEPOSITO_YA_APLICADO',
+    })
+    expect(abrir).toHaveBeenCalledWith(prismaMock, [caso])
+    abrir.mockRestore()
   })
 
   it('un SPEI mal escrito: el 400 de C2 (normalizarDeposito), sin registrar el abono', async () => {
@@ -283,6 +296,22 @@ describe('confirmarIntento · registrar el abono (r9, familia A)', () => {
     expect(registrarAbono).not.toHaveBeenCalled()
     expect(cambiarElPlan).not.toHaveBeenCalled()
   })
+
+  it('(Codex C r7 #2) resuelto de otra forma y ESE depósito ya tiene OTRO destino: el 409 con su caso, no AVISO_RESUELTO', async () => {
+    prismaMock.intentoDePago.findUnique.mockResolvedValue(intento({ estado: 'NO_LLEGO' }))
+    prismaMock.depositoRecibido.findUnique.mockResolvedValue(abono({ destino: 'PEDIDO_TERMINAL', venueId: OTRO }))
+    const caso = { category: 'SPEI_DESTINO_EN_CONFLICTO', key: `spei-destino-en-conflicto:${ABONO}:${INTENTO}`, venueId: OTRO }
+    ;(porQueNoSePuede as jest.Mock).mockResolvedValue(
+      new ConflictoConCaso('Este depósito ya se aplicó a Otra el 14-dic', 'DEPOSITO_YA_APLICADO', caso as any),
+    )
+    const abrir = jest.spyOn(abrirCasosMod, 'abrirCasos').mockResolvedValueOnce(1)
+    await expect(confirmarIntento(INTENTO, STAFF, confirmacion())).rejects.toMatchObject({ statusCode: 409, code: 'DEPOSITO_YA_APLICADO' })
+    expect(porQueNoSePuede).toHaveBeenCalledWith(prismaMock, ABONO, VENUE, { tipo: 'PLAN', id: INTENTO, venueId: VENUE })
+    expect(abrir).toHaveBeenCalledWith(prismaMock, [caso])
+    abrir.mockRestore()
+    expect(registrarAbono).not.toHaveBeenCalled()
+    expect(cambiarElPlan).not.toHaveBeenCalled()
+  })
 })
 
 describe('confirmarIntento · revisar (antes de Stripe)', () => {
@@ -298,6 +327,18 @@ describe('confirmarIntento · revisar (antes de Stripe)', () => {
       code: 'AVISO_CAMBIO',
       message: 'Llegó un comprobante nuevo: revísalo',
     })
+    sinStripeNiEscritura()
+  })
+
+  it('(Codex C r7 #2) otra revisión, sin elegir o un marcado ajeno, con el depósito en OTRO destino: el 409 de porQueNoSePuede antes que el del aviso', async () => {
+    ;(porQueNoSePuede as jest.Mock).mockResolvedValue(new ConflictError('Ya se aplicó en otra sucursal', 'DEPOSITO_YA_APLICADO'))
+    await expect(confirmarIntento(INTENTO, STAFF, confirmacion({ revision: 1 }))).rejects.toMatchObject({ code: 'DEPOSITO_YA_APLICADO' })
+    const sinElegir = intento({ motivo: 'SIN_INSTRUCCION', cotizacion: null, importeCents: null })
+    prismaMock.intentoDePago.findUniqueOrThrow.mockResolvedValue(sinElegir)
+    await expect(confirmarIntento(INTENTO, STAFF, confirmacion())).rejects.toMatchObject({ code: 'DEPOSITO_YA_APLICADO' })
+    prismaMock.intentoDePago.findUniqueOrThrow.mockResolvedValue(intento())
+    prismaMock.comprobanteDePago.findMany.mockResolvedValue([])
+    await expect(confirmarIntento(INTENTO, STAFF, confirmacion())).rejects.toMatchObject({ code: 'DEPOSITO_YA_APLICADO' })
     sinStripeNiEscritura()
   })
 
@@ -894,7 +935,7 @@ describe('devolverAviso', () => {
     ;(darDestino as jest.Mock).mockResolvedValue(abono({ destino: 'DEVOLUCION', intentoId: INTENTO, aplicadoCents: 0 }))
   })
 
-  it('antes de escribir: sin estreno 409; sin marcar 400; más de 50 400; sin motivo 400 MOTIVO_REQUERIDO — nada registrado', async () => {
+  it('antes de escribir: sin estreno 409; sin marcar 400; más de 50 400 — nada registrado', async () => {
     ;(registroEstrenado as jest.Mock).mockResolvedValueOnce(null)
     await expect(devolverAviso(INTENTO, STAFF, devolucion())).rejects.toMatchObject({ statusCode: 409, code: 'REGISTRO_SIN_ESTRENO' })
     await expect(devolverAviso(INTENTO, STAFF, devolucion({ mismoAbono: [] }))).rejects.toMatchObject({
@@ -906,12 +947,46 @@ describe('devolverAviso', () => {
       statusCode: 400,
       code: 'DEMASIADOS_COMPROBANTES',
     })
+    expect(registrarAbono).not.toHaveBeenCalled()
+    expect(prismaMock.intentoDePago.updateMany).not.toHaveBeenCalled()
+  })
+
+  it('(Codex C r7 #2) sin motivo: 400 MOTIVO_REQUERIDO después de revisar el destino (el abono queda registrado, familia A), sin CAS ni darDestino; con el depósito en OTRO destino, el 409 con su caso', async () => {
     await expect(devolverAviso(INTENTO, STAFF, devolucion({ motivo: '  ' }))).rejects.toMatchObject({
       statusCode: 400,
       code: 'MOTIVO_REQUERIDO',
+      message: 'Escribe por qué se devuelve.',
     })
-    expect(registrarAbono).not.toHaveBeenCalled()
+    expect(registrarAbono).toHaveBeenCalledTimes(1)
+
+    const caso = { category: 'SPEI_DESTINO_EN_CONFLICTO', key: `spei-destino-en-conflicto:${ABONO}:${INTENTO}`, venueId: OTRO }
+    ;(porQueNoSePuede as jest.Mock).mockResolvedValue(
+      new ConflictoConCaso('Este depósito ya se aplicó a Otra el 14-dic', 'DEPOSITO_YA_APLICADO', caso as any),
+    )
+    const abrir = jest.spyOn(abrirCasosMod, 'abrirCasos').mockResolvedValueOnce(1)
+    await expect(devolverAviso(INTENTO, STAFF, devolucion({ motivo: '  ' }))).rejects.toMatchObject({ code: 'DEPOSITO_YA_APLICADO' })
+    expect(abrir).toHaveBeenCalledWith(prismaMock, [caso])
+    abrir.mockRestore()
     expect(prismaMock.intentoDePago.updateMany).not.toHaveBeenCalled()
+    expect(darDestino).not.toHaveBeenCalled()
+  })
+
+  it('(Codex C r7 #2) otra revisión, o ya resuelto con OTRO depósito, y ESE depósito en otro destino: el 409 con su caso, no AVISO_CAMBIO ni AVISO_RESUELTO', async () => {
+    const caso = { category: 'SPEI_DESTINO_EN_CONFLICTO', key: `spei-destino-en-conflicto:${ABONO}:${INTENTO}`, venueId: OTRO }
+    ;(porQueNoSePuede as jest.Mock).mockResolvedValue(
+      new ConflictoConCaso('Este depósito ya se aplicó a Otra el 14-dic', 'DEPOSITO_YA_APLICADO', caso as any),
+    )
+    const abrir = jest.spyOn(abrirCasosMod, 'abrirCasos').mockResolvedValue(1)
+    await expect(devolverAviso(INTENTO, STAFF, devolucion({ revision: 1 }))).rejects.toMatchObject({ code: 'DEPOSITO_YA_APLICADO' })
+
+    prismaMock.intentoDePago.findUnique.mockResolvedValue(intento({ estado: 'CONFIRMADO', revision: 3 }))
+    prismaMock.depositoRecibido.findUnique.mockResolvedValue(abono({ destino: 'PEDIDO_TERMINAL', venueId: OTRO }))
+    await expect(devolverAviso(INTENTO, STAFF, devolucion())).rejects.toMatchObject({ code: 'DEPOSITO_YA_APLICADO' })
+    expect(porQueNoSePuede).toHaveBeenLastCalledWith(prismaMock, ABONO, VENUE, { tipo: 'DEVOLUCION', id: INTENTO, venueId: VENUE })
+    expect(abrir).toHaveBeenCalledTimes(2)
+    abrir.mockRestore()
+    expect(prismaMock.intentoDePago.updateMany).not.toHaveBeenCalled()
+    expect(darDestino).not.toHaveBeenCalled()
   })
 
   it('(r13 #3) sin el banco de Avoqado: el abono SÍ se registra primero (familia A) y el 503 sale de darDestino dentro de la transacción; nada más se escribe', async () => {
@@ -983,9 +1058,11 @@ describe('devolverAviso', () => {
     expect(darDestino).not.toHaveBeenCalled()
   })
 
-  it('ya CONFIRMADO con ese depósito: 409 AVISO_RESUELTO, nunca yaEstaba', async () => {
+  it('ya CONFIRMADO con ese depósito y sin objeción del destino: 409 AVISO_RESUELTO, nunca yaEstaba (el destino se revisa antes: r7 #2)', async () => {
     prismaMock.intentoDePago.findUnique.mockResolvedValue(intento({ estado: 'CONFIRMADO', revision: 3 }))
+    prismaMock.intentoDePago.findUniqueOrThrow.mockResolvedValue(intento({ estado: 'CONFIRMADO', revision: 3 }))
     prismaMock.depositoRecibido.findUnique.mockResolvedValue(abono({ destino: 'PLAN', intentoId: INTENTO }))
+    prismaMock.depositoRecibido.findUniqueOrThrow.mockResolvedValue(abono({ destino: 'PLAN', intentoId: INTENTO }))
     await expect(devolverAviso(INTENTO, STAFF, devolucion())).rejects.toMatchObject({ statusCode: 409, code: 'AVISO_RESUELTO' })
     expect(darDestino).not.toHaveBeenCalled()
   })

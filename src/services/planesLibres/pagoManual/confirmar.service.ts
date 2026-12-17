@@ -130,12 +130,14 @@ const yaConfirmadoCon = (i: Pick<IntentoDePago, 'id' | 'estado'>, d: Pick<Deposi
  * Toma la fila del aviso (la ordena con «No llegó», que toma la misma) y registra el abono si el aviso sigue AVISADO. Si ya está
  * resuelto con ESTE abono (respuesta perdida), lo devuelve igual; resuelto de otra forma, 409 `AVISO_RESUELTO` sin escribir. La misma
  * llave con otro importe es 409 `DEPOSITO_IMPORTE_DISTINTO` en los dos casos, y deja su caso `SPEI_IMPORTE_DISTINTO` (Codex C r1 #2).
- * Lo usa también «Devolver» (C6-2).
+ * Lo usa también «Devolver» (C6-2). Codex C r7 #2: antes del `AVISO_RESUELTO`, si ese abono ya tiene otro destino, su 409 con caso
+ * (`tipo` es lo que se intenta: PLAN al confirmar, DEVOLUCION al devolver).
  */
 export async function registrarElAbonoDelAviso(
   intentoId: string,
   staffId: string,
   d: DepositoNormalizado,
+  tipo: 'PLAN' | 'DEVOLUCION' = 'PLAN',
 ): Promise<{ intento: IntentoDePago; abono: DepositoRecibido }> {
   return conCasoSiElImporteNoCuadra(() =>
     prisma.$transaction(async tx => {
@@ -149,6 +151,8 @@ export async function registrarElAbonoDelAviso(
       })
       if (abono && abono.montoCents !== d.montoCents) throw abonoConOtroImporte(abono, d.montoCents)
       if (abono && abono.intentoId === intentoId) return { intento, abono }
+      const porQue = abono && (await porQueNoSePuede(tx, abono.id, intento.venueId, { tipo, id: intentoId, venueId: intento.venueId }))
+      if (porQue) throw porQue
       throw avisoResuelto()
     }),
   )
@@ -176,10 +180,9 @@ export async function confirmarIntento(
 ): Promise<{ intento: IntentoDePago; yaEstaba: boolean }> {
   if (!(await registroEstrenado())) throw new ConflictError(TEXTO.SIN_ESTRENO, 'REGISTRO_SIN_ESTRENO')
   const mismoAbono = marcadosDe(c.mismoAbono)
-  if (c.aceptarDiferencia && !c.aceptarDiferencia.motivo?.trim()) throw new BadRequestError(TEXTOS.FALTA_MOTIVO, 'FALTA_MOTIVO')
   const d = normalizarDeposito(c.deposito)
 
-  const registrado = await registrarElAbonoDelAviso(intentoId, staffId, d)
+  const registrado = await registrarElAbonoDelAviso(intentoId, staffId, d, 'PLAN')
   // Respuesta perdida o doble clic ya resuelto: sin candados, sin Stripe y sin correo.
   if (yaConfirmadoCon(registrado.intento, registrado.abono)) return { intento: registrado.intento, yaEstaba: true }
   const venueId = registrado.intento.venueId
@@ -191,16 +194,18 @@ export async function confirmarIntento(
     const abono = await tx.depositoRecibido.findUniqueOrThrow({ where: { id: registrado.abono.id } })
     // Dos «Confirmar» a la vez: el segundo llega aquí con el primero ya en la base.
     if (yaConfirmadoCon(intento, abono)) return { daCobertura: false, yaEstaba: true, intento }
+    // Primero el destino: un depósito ya usado o de otro negocio se dice tal cual (r14 #3), antes que el estado del aviso, el motivo
+    // y el importe (Codex C r7 #2); la garantía es el CAS de `darDestino`. Codex C r4 #1: usado para OTRO destino, el 409 lleva su
+    // caso (lo abre el envoltorio de abajo, ya revertida la transacción).
+    const porQue = await porQueNoSePuede(tx, abono.id, venueId, { tipo: 'PLAN', id: intentoId, venueId })
+    if (porQue) throw porQue
     if (intento.estado !== 'AVISADO') throw avisoResuelto()
     if (intento.revision !== c.revision) throw avisoCambio()
+    if (c.aceptarDiferencia && !c.aceptarDiferencia.motivo?.trim()) throw new BadRequestError(TEXTOS.FALTA_MOTIVO, 'FALTA_MOTIVO')
     const cot = cotizacionDe(intento)
     if (!cot || intento.importeCents === null) throw new ConflictError(TEXTOS.FALTA_ELECCION, 'FALTA_ELECCION')
     const conjunto = await intentosDelAviso(tx, intentoId)
     const avisados = await exigirMarcados(tx, mismoAbono, conjunto)
-    // Antes que el importe: un depósito ya usado o de otro negocio se dice tal cual (r14 #3); la garantía es el CAS de `darDestino`.
-    // Codex C r4 #1: usado para OTRO destino, el 409 lleva su caso (lo abre el envoltorio de abajo, ya revertida la transacción).
-    const porQue = await porQueNoSePuede(tx, abono.id, venueId, { tipo: 'PLAN', id: intentoId, venueId })
-    if (porQue) throw porQue
     // r10 #1: se aplica exactamente la revisión que se registró; una corrección entre medio (banco, fecha, clave o importe) se
     // coteja otra vez, nunca se aplica en silencio. Después de `porQueNoSePuede`: aplicado en otro lado dice eso, no «corrigieron».
     if (abono.revision !== registrado.abono.revision) throw new ConflictError(TEXTO.ABONO_CAMBIO, 'ABONO_CAMBIO')
@@ -480,14 +485,12 @@ export async function devolverAviso(
   if (!(await registroEstrenado())) throw new ConflictError(TEXTO.SIN_ESTRENO, 'REGISTRO_SIN_ESTRENO')
   const mismoAbono = marcadosDe(c.mismoAbono)
   const motivo = c.motivo?.trim()
-  if (!motivo) throw new BadRequestError(TEXTOS.FALTA_MOTIVO_DEVOLUCION, 'MOTIVO_REQUERIDO')
   const d = normalizarDeposito(c.deposito)
 
   const devueltoCon = (i: Pick<IntentoDePago, 'id' | 'estado'>, a: Pick<DepositoRecibido, 'destino' | 'intentoId'>) =>
     (i.estado === 'EN_DEVOLUCION' || i.estado === 'DEVUELTO') && a.destino === 'DEVOLUCION' && a.intentoId === i.id
-  const registrado = await registrarElAbonoDelAviso(intentoId, staffId, d)
+  const registrado = await registrarElAbonoDelAviso(intentoId, staffId, d, 'DEVOLUCION')
   if (devueltoCon(registrado.intento, registrado.abono)) return { intento: registrado.intento, deposito: registrado.abono, yaEstaba: true }
-  if (registrado.intento.estado !== 'AVISADO') throw avisoResuelto()
   const venueId = registrado.intento.venueId
 
   // Codex C r4 #1: si el depósito ya tiene otro destino, su caso se abre después del rollback.
@@ -496,12 +499,14 @@ export async function devolverAviso(
       const intento = await tx.intentoDePago.findUniqueOrThrow({ where: { id: intentoId } })
       const abono = await tx.depositoRecibido.findUniqueOrThrow({ where: { id: registrado.abono.id } })
       if (devueltoCon(intento, abono)) return { intento, deposito: abono, yaEstaba: true }
-      if (intento.estado !== 'AVISADO') throw avisoResuelto()
-      if (intento.revision !== c.revision) throw avisoCambio()
-      const conjunto = await intentosDelAviso(tx, intentoId)
-      const avisados = await exigirMarcados(tx, mismoAbono, conjunto)
+      // Codex C r7 #2: primero el destino, después el estado del aviso y el motivo (como «Confirmar» y `darDestino`).
       const porQue = await porQueNoSePuede(tx, abono.id, venueId, { tipo: 'DEVOLUCION', id: intentoId, venueId })
       if (porQue) throw porQue
+      if (intento.estado !== 'AVISADO') throw avisoResuelto()
+      if (intento.revision !== c.revision) throw avisoCambio()
+      if (!motivo) throw new BadRequestError(TEXTOS.FALTA_MOTIVO_DEVOLUCION, 'MOTIVO_REQUERIDO')
+      const conjunto = await intentosDelAviso(tx, intentoId)
+      const avisados = await exigirMarcados(tx, mismoAbono, conjunto)
       if (abono.revision !== registrado.abono.revision) throw new ConflictError(TEXTO.ABONO_CAMBIO, 'ABONO_CAMBIO')
       exigirImporteDelAviso(avisados, abono.montoCents, c.importeDelBanco)
 

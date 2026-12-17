@@ -220,12 +220,12 @@ describe('sin estreno (r10 #3)', () => {
 })
 
 describe('darDestino DEVOLUCION sin la cuenta de Avoqado (r13 #3)', () => {
-  it('503 FALTA_BANCO_DE_AVOQADO sin leer ni escribir el abono', async () => {
+  it('(Codex C r7 #2) un abono SIN_APLICAR de este negocio: 503 FALTA_BANCO_DE_AVOQADO después de leerlo, sin escribir', async () => {
     const tx = txFalsa()
+    tx.depositoRecibido.findUnique.mockResolvedValue({ id: 'd', venueId: 'v', destino: 'SIN_APLICAR', revision: 1, montoCents: 1000 })
     await expect(
       darDestino(tx as any, 'd', 1, { venueId: 'v', staffId: 's' }, { destino: 'DEVOLUCION', motivo: 'No era para nosotros' }),
     ).rejects.toMatchObject({ statusCode: 503, code: 'FALTA_BANCO_DE_AVOQADO' })
-    expect(tx.depositoRecibido.findUnique).not.toHaveBeenCalled()
     expect(tx.depositoRecibido.updateMany).not.toHaveBeenCalled()
   })
 })
@@ -987,6 +987,65 @@ describe('el abono que ya tiene destino y se quiere usar para OTRO abre su caso 
     expect(abrirCasos).toHaveBeenCalledWith(prismaMock, [
       expect.objectContaining({ category: 'SPEI_DESTINO_EN_CONFLICTO', key: 'spei-destino-en-conflicto:dep_1:vB', venueId: 'vA' }),
     ])
+  })
+
+  describe('(Codex C r7 #2) el destino se revisa antes que la cuenta de salida y el motivo', () => {
+    const devolverEnB = (tx: unknown, a: object = { motivo: 'No era' }) =>
+      darDestino(tx as any, 'dep_1', 1, enB, { destino: 'DEVOLUCION', ...a } as any).catch(x => x)
+
+    it('sin la cuenta de salida, «Devolver» un abono ya aplicado a OTRO negocio: 409 DEPOSITO_YA_APLICADO con su caso, no el 503, y no escribe', async () => {
+      const tx = conAbono(alPedido)
+      const e = await devolverEnB(tx)
+      expect(e).toBeInstanceOf(ConflictoConCaso)
+      expect(e).toMatchObject({ statusCode: 409, code: 'DEPOSITO_YA_APLICADO' })
+      expect(e.caso).toMatchObject({
+        category: 'SPEI_DESTINO_EN_CONFLICTO',
+        key: 'spei-destino-en-conflicto:dep_1:vB',
+        venueId: 'vA',
+        observedState: { intentado: { tipo: 'DEVOLUCION', id: null, venueId: 'vB' } },
+      })
+      expect(tx.depositoRecibido.updateMany).not.toHaveBeenCalled()
+    })
+
+    it('sin motivo, o de un aviso y un pedido a la vez, sobre un abono ya aplicado a OTRO negocio: también el 409 con su caso', async () => {
+      entorno.SPEI_BANCO_DE_AVOQADO = '40012'
+      for (const a of [{ motivo: '  ' }, { motivo: 'No era', intentoId: 'int_B', pedidoDeLaDevolucionId: 'ped_B' }]) {
+        const tx = conAbono(alPedido)
+        const e = await devolverEnB(tx, a)
+        expect(e).toBeInstanceOf(ConflictoConCaso)
+        expect(e).toMatchObject({ code: 'DEPOSITO_YA_APLICADO' })
+        expect(tx.depositoRecibido.updateMany).not.toHaveBeenCalled()
+      }
+    })
+
+    it('regresión: con el abono libre, sin motivo sigue siendo 400 MOTIVO_REQUERIDO y de los dos 400 DEVOLUCION_DE_DOS; nunca escribe', async () => {
+      entorno.SPEI_BANCO_DE_AVOQADO = '40012'
+      const libre = { ...alPedido, venueId: 'vB', destino: 'SIN_APLICAR', terminalOrderId: null, aplicadoCents: 0, revision: 1 }
+      const sinMotivo = conAbono(libre)
+      expect(await devolverEnB(sinMotivo, { motivo: '  ' })).toMatchObject({ statusCode: 400, code: 'MOTIVO_REQUERIDO' })
+      const deLosDos = conAbono(libre)
+      expect(await devolverEnB(deLosDos, { motivo: 'No era', intentoId: 'int_B', pedidoDeLaDevolucionId: 'ped_B' })).toMatchObject({
+        statusCode: 400,
+        code: 'DEVOLUCION_DE_DOS',
+      })
+      expect(sinMotivo.depositoRecibido.updateMany).not.toHaveBeenCalled()
+      expect(deLosDos.depositoRecibido.updateMany).not.toHaveBeenCalled()
+    })
+
+    it('devolverDeposito (un llamador de verdad) sin la cuenta y sin motivo: registra el abono, abre el caso del destino y lanza el 409', async () => {
+      const tx = conAbono(alPedido)
+      tx.depositoRecibido.createMany.mockResolvedValue({ count: 0 })
+      tx.depositoRecibido.findUniqueOrThrow.mockResolvedValue(alPedido)
+      prismaMock.$transaction.mockImplementationOnce((cb: any) => cb(tx)).mockImplementationOnce((cb: any) => cb(tx))
+      await expect(devolverDeposito({ deposito: normalizarDeposito(valido), venueId: 'vB', motivo: '  ' }, 's')).rejects.toMatchObject({
+        statusCode: 409,
+        code: 'DEPOSITO_YA_APLICADO',
+      })
+      expect(abrirCasos).toHaveBeenCalledWith(prismaMock, [
+        expect.objectContaining({ category: 'SPEI_DESTINO_EN_CONFLICTO', key: 'spei-destino-en-conflicto:dep_1:vB', venueId: 'vA' }),
+      ])
+      expect(tx.depositoRecibido.updateMany).not.toHaveBeenCalled()
+    })
   })
 })
 

@@ -797,13 +797,13 @@ describe('confirmar: elección, importe y diferencias (familia S, r9 #2)', () =>
     expect((await casosDe('SPEI_SOBRANTE', f.venueA)).map(c => [c.resolvedAt, c.amount?.toFixed(2)])).toEqual([[null, '100.00']])
   })
 
-  it('diferencia aceptada con faltante: aplica lo recibido con su motivo y no abre caso; sin motivo, 400 FALTA_MOTIVO sin registrar', async () => {
+  it('diferencia aceptada con faltante: aplica lo recibido con su motivo y no abre caso; sin motivo, 400 FALTA_MOTIVO con el abono registrado SIN_APLICAR (Codex C r7 #2: el motivo se exige después de revisar el destino)', async () => {
     const a = await aviso({ comprobantes: [40000] })
     const d = f.spei(40000)
     await expect(
       confirmar(a, d, { aceptarDiferencia: { cotizadoCents: 49900, recibidoCents: 40000, motivo: '  ' } }),
     ).rejects.toMatchObject({ statusCode: 400, code: 'FALTA_MOTIVO' })
-    expect(await prisma.depositoRecibido.count({ where: { clave: d.clave } })).toBe(0)
+    expect(await abonoDe(d)).toMatchObject({ destino: 'SIN_APLICAR', registradoEnIntentoId: a.id })
     await confirmar(a, d, { aceptarDiferencia: { cotizadoCents: 49900, recibidoCents: 40000, motivo: 'Descuento acordado' } })
     expect(await abonoDe(d)).toMatchObject({ destino: 'PLAN', aplicadoCents: 40000, motivoDiferencia: 'Descuento acordado' })
     expect(await prisma.moneyAnomaly.count({ where: { venueId: f.venueA } })).toBe(0)
@@ -1449,7 +1449,11 @@ describe('«Devolver» (C6-2, r7 #7)', () => {
     expect(mockCorreo.sendPagoConfirmadoEmail).not.toHaveBeenCalled()
 
     expect(await devolver(a, d)).toMatchObject({ yaEstaba: true, deposito: { id: r.deposito.id } })
-    await expect(confirmar(a, d)).rejects.toMatchObject({ statusCode: 409, code: 'AVISO_RESUELTO' })
+    // Codex C r7 #2: el destino se revisa antes que el estado del aviso: confirmar lo que se está devolviendo lo dice, con su caso.
+    await expect(confirmar(a, d)).rejects.toMatchObject({ statusCode: 409, code: 'DEPOSITO_EN_DEVOLUCION' })
+    expect(await casosDe('SPEI_DESTINO_EN_CONFLICTO', f.venueA)).toEqual([
+      expect.objectContaining({ stripeEventId: `spei-destino-en-conflicto:${r.deposito.id}:${a.id}`, resolvedAt: null }),
+    ])
     await expect(noLlego(r.intento)).rejects.toMatchObject({ statusCode: 409, code: 'AVISO_RESUELTO' })
     const otro = await aviso()
     await expect(confirmar(otro, d)).rejects.toMatchObject({ statusCode: 409, code: 'DEPOSITO_EN_DEVOLUCION' })

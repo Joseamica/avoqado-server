@@ -674,15 +674,12 @@ async function bajarLosCasosDeLaDeuda(tx: Tx, d: DepositoRecibido, devueltoCents
  * el `SPEI_SIN_APLICAR` del abono; una `DEVOLUCION` abre `SPEI_DEVOLUCION` y queda tomada por quien la reserva; un `PLAN` con lo
  * aplicado menor que el monto abre `SPEI_SOBRANTE`. Si el abono ya tiene OTRO destino, su 409 lleva el caso `SPEI_DESTINO_EN_CONFLICTO`
  * (Codex C r4 #1): quien llama corre dentro de `conCasoSiElImporteNoCuadra`.
+ *
+ * Codex C r7 #2: el destino se revisa ANTES que la cuenta de salida, el motivo y el importe. Un abono ya usado para otro destino da su
+ * 409 con caso aunque falte la cuenta de Avoqado (si no, el 503 lo escondía y nadie se enteraba del error de captura).
  */
 export async function darDestino(tx: Tx, depositoId: string, revision: number, r: Quien, a: Destino): Promise<DepositoRecibido> {
   await exigirEstreno(tx)
-  if (a.destino === 'DEVOLUCION') {
-    exigirBancoDeAvoqado()
-    if (!a.motivo?.trim()) throw new BadRequestError('Escribe por qué se devuelve.', 'MOTIVO_REQUERIDO')
-    if (a.intentoId && a.pedidoDeLaDevolucionId)
-      throw new BadRequestError('Una devolución es de un aviso o de un pedido, no de los dos.', 'DEVOLUCION_DE_DOS')
-  }
   const actual = await tx.depositoRecibido.findUnique({ where: { id: depositoId } })
   if (!actual) throw new NotFoundError('No encontramos ese depósito')
   // Codex C r4 #1: con el destino intentado, otro destino ya tomado lleva su caso.
@@ -699,6 +696,12 @@ export async function darDestino(tx: Tx, depositoId: string, revision: number, r
   // Lo viejo antes que el rango: quien trae otra revisión recarga (lo mismo que daría el CAS de abajo, que sigue mandando).
   if (actual.destino !== 'SIN_APLICAR' || actual.revision !== revision || actual.venueId !== r.venueId)
     throw (await porQueNoSePuede(tx, depositoId, r.venueId, intentado)) ?? new ConflictError(TEXTO.ABONO_CAMBIO, 'ABONO_CAMBIO')
+  if (a.destino === 'DEVOLUCION') {
+    exigirBancoDeAvoqado()
+    if (!a.motivo?.trim()) throw new BadRequestError('Escribe por qué se devuelve.', 'MOTIVO_REQUERIDO')
+    if (a.intentoId && a.pedidoDeLaDevolucionId)
+      throw new BadRequestError('Una devolución es de un aviso o de un pedido, no de los dos.', 'DEVOLUCION_DE_DOS')
+  }
   if (a.destino === 'PLAN' && (!Number.isInteger(a.aplicadoCents) || a.aplicadoCents < 1 || a.aplicadoCents > actual.montoCents))
     throw new BadRequestError('Lo aplicado va de un centavo al importe del depósito.', 'APLICADO_FUERA_DE_RANGO')
 
@@ -1313,13 +1316,13 @@ export async function explicarSobrante(depositoId: string, staffId: string, revi
 /**
  * Registra el abono (si no estaba) en su transacción y, en otra, `darDestino` DEVOLUCION con la revisión registrada. Sin la cuenta de
  * Avoqado, el abono queda registrado `SIN_APLICAR` (su caso a las 24 h) y el 503 `FALTA_BANCO_DE_AVOQADO` lo da `darDestino`, como en
- * «Devolver» de un aviso (r13 #3).
+ * «Devolver» de un aviso (r13 #3). Sin motivo, igual: queda registrado y `darDestino` da `MOTIVO_REQUERIDO` (Codex C r7 #2).
  */
 export async function devolverDeposito(
   i: { deposito: DepositoNormalizado; venueId: string; motivo: string; pedidoDeLaDevolucionId?: string },
   staffId: string,
 ): Promise<DepositoRecibido> {
-  if (!i.motivo?.trim()) throw new BadRequestError('Escribe por qué se devuelve.', 'MOTIVO_REQUERIDO')
+  // Codex C r7 #2: el motivo lo exige `darDestino` después de revisar el destino (un abono usado en otro lado abre su caso igual).
   const quien = { venueId: i.venueId, staffId }
   if (i.pedidoDeLaDevolucionId) {
     const pedido = await prisma.terminalOrder.findUnique({ where: { id: i.pedidoDeLaDevolucionId }, select: { venueId: true } })

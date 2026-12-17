@@ -781,6 +781,47 @@ describe('devoluciones y salidas', () => {
     ])
   })
 
+  it('(Codex C r7 #2) sin SPEI_BANCO_DE_AVOQADO, «Devolver» desde B un abono ya aplicado a un pedido de A: 409 DEPOSITO_YA_APLICADO con UN caso SPEI_DESTINO_EN_CONFLICTO en A, no el 503; nada más se escribe; reintentar (también sin motivo) no duplica el caso', async () => {
+    const p = await f.pedido(1500)
+    const d = f.spei(1500)
+    const registrado = await prisma.$transaction(tx => registrarAbono(tx, d, quienA()))
+    const aplicado = await prisma.$transaction(tx =>
+      darDestino(tx, registrado.id, registrado.revision, quienA(), { destino: 'PEDIDO_TERMINAL', terminalOrderId: p.id }),
+    )
+    bancoDeAvoqadoConfigurado(undefined)
+    const devolverDesdeB = (motivo: string) => devolverDeposito({ deposito: d, venueId: f.venueB, motivo }, f.ana)
+
+    await expect(devolverDesdeB('No era para nosotros')).rejects.toMatchObject({ statusCode: 409, code: 'DEPOSITO_YA_APLICADO' })
+    const casos = await casosDe('SPEI_DESTINO_EN_CONFLICTO', f.venueA)
+    expect(casos).toEqual([
+      expect.objectContaining({ stripeEventId: `spei-destino-en-conflicto:${registrado.id}:${f.venueB}`, resolvedAt: null }),
+    ])
+    expect(await leer(registrado.id)).toMatchObject({
+      destino: 'PEDIDO_TERMINAL',
+      terminalOrderId: p.id,
+      revision: aplicado.revision,
+      motivo: null,
+      devolucionTomadaPor: null,
+    })
+    expect(await casosDe('SPEI_DEVOLUCION', f.venueA)).toHaveLength(0)
+    expect(await casosDe('SPEI_DEVOLUCION', f.venueB)).toHaveLength(0)
+
+    await expect(devolverDesdeB('  ')).rejects.toMatchObject({ statusCode: 409, code: 'DEPOSITO_YA_APLICADO' })
+    expect(await casosDe('SPEI_DESTINO_EN_CONFLICTO', f.venueA)).toHaveLength(1)
+    expect(await leer(registrado.id)).toMatchObject({ destino: 'PEDIDO_TERMINAL', revision: aplicado.revision })
+  })
+
+  it('(Codex C r7 #2, regresión) con la cuenta configurada, una devolución sin motivo de un abono libre sigue dando 400 MOTIVO_REQUERIDO y el abono queda SIN_APLICAR', async () => {
+    const d = f.spei(1700)
+    await expect(devolverDeposito({ deposito: d, venueId: f.venueA, motivo: '  ' }, f.ana)).rejects.toMatchObject({
+      statusCode: 400,
+      code: 'MOTIVO_REQUERIDO',
+    })
+    const abono = await prisma.depositoRecibido.findFirst({ where: { clave: d.clave } })
+    expect(abono === null || abono.destino === 'SIN_APLICAR').toBe(true)
+    expect(await casosDe('SPEI_DEVOLUCION', f.venueA)).toHaveLength(0)
+  })
+
   it('(dos conexiones, r11 #4 y r12) dos SUPERADMIN tocan «Devolver» a la vez: uno lo toma y el otro ve «La está devolviendo <persona>»; los dos registran a la vez una salida por lo pendiente: la primera lo cubre, la segunda abre SPEI_SALIDA_DE_MAS con tomadaPor, y ninguna se pierde', async () => {
     const d = f.spei(4400)
     const abono = await prisma.$transaction(tx => registrarAbono(tx, d, quienA()))

@@ -115,3 +115,25 @@ it('(Codex C r5 #1) el destino se revisa antes que el importe: con otro total y 
   expect(mockDarDestino).not.toHaveBeenCalled()
   expect(tx.terminalOrder.updateMany).not.toHaveBeenCalled()
 })
+
+it('(Codex C r7 #2) el destino se revisa antes que el estado del pedido: ya sin comprobante por revisar y el depósito usado en otro destino, su 409 con caso y no SIN_COMPROBANTE', async () => {
+  const tx = txQuePaga(1)
+  tx.terminalOrder.findUnique.mockResolvedValue({ ...pedido, paymentStatus: 'PENDING' })
+  prismaMock.$transaction.mockImplementation((cb: any) => cb(tx))
+  mockRegistrar.mockResolvedValue({ id: 'dep_1', montoCents: 116000, revision: 2, destino: 'PLAN', terminalOrderId: null })
+  const caso = { category: 'SPEI_DESTINO_EN_CONFLICTO', key: 'spei-destino-en-conflicto:dep_1:ord_1', venueId: 'otra' }
+  mockPorQue.mockResolvedValue(new ConflictoConCaso('Este depósito ya se aplicó a Otra el 14-dic', 'DEPOSITO_YA_APLICADO', caso as any))
+
+  await expect(aprobarSpeiConDeposito('ord_1', quien, { comprobanteSubidoEn: subido, deposito: deposito() })).rejects.toMatchObject({
+    code: 'DEPOSITO_YA_APLICADO',
+  })
+  expect(mockAbrirCasos).toHaveBeenCalledWith(prismaMock, [caso])
+  expect(mockDarDestino).not.toHaveBeenCalled()
+  expect(tx.terminalOrder.updateMany).not.toHaveBeenCalled()
+
+  // Regresión: sin conflicto, el pedido sin comprobante sigue dando SIN_COMPROBANTE.
+  mockPorQue.mockResolvedValue(null)
+  await expect(aprobarSpeiConDeposito('ord_1', quien, { comprobanteSubidoEn: subido, deposito: deposito() })).rejects.toMatchObject({
+    code: 'SIN_COMPROBANTE',
+  })
+})
