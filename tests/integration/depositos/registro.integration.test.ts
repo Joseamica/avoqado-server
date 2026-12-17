@@ -488,6 +488,42 @@ describe('devoluciones y salidas', () => {
     ])
   })
 
+  it('(Codex C r1 #3) un abono con la clave de una salida ya registrada: 400 ABONO_ES_UNA_SALIDA y no se crea el depósito', async () => {
+    const abono = await enDevolucion(2000)
+    const s = salida(2000)
+    await registrarSalida(abono.id, f.ana, s)
+    await expect(prisma.$transaction(tx => registrarAbono(tx, normalizarDeposito(s.deposito), quienA()))).rejects.toMatchObject({
+      statusCode: 400,
+      code: 'ABONO_ES_UNA_SALIDA',
+      message: 'Esa clave es de una transferencia que salió de Avoqado (una devolución), no de un depósito recibido',
+    })
+    expect(await prisma.depositoRecibido.count({ where: { clave: s.deposito.clave } })).toBe(0)
+  })
+
+  it('(Codex C r1 #3, dos conexiones) el abono con la clave K se está registrando y llega la salida con la misma K: la salida espera el candado de la llave y da SALIDA_ES_UN_ABONO; K nunca queda en las dos tablas', async () => {
+    const abono = await enDevolucion(2000)
+    const s = salida(2000)
+    let soltar!: () => void
+    const suelta = new Promise<void>(r => (soltar = r))
+    const registrando = prisma.$transaction(
+      async tx => {
+        const a = await registrarAbono(tx, normalizarDeposito(s.deposito), quienA())
+        await suelta
+        return a
+      },
+      { timeout: 60_000 },
+    )
+    await new Promise(r => setTimeout(r, 500))
+    const saliendo = registrarSalida(abono.id, f.beto, s)
+    await new Promise(r => setTimeout(r, 1500))
+    soltar()
+    const [a, sal] = await Promise.allSettled([registrando, saliendo])
+    expect(a.status).toBe('fulfilled')
+    expect(sal).toMatchObject({ status: 'rejected', reason: { code: 'SALIDA_ES_UN_ABONO' } })
+    expect(await prisma.salidaBancaria.count({ where: { clave: s.deposito.clave } })).toBe(0)
+    expect((await leer(abono.id)).devueltoCents).toBe(0)
+  })
+
   it('(r13 #3) sin SPEI_BANCO_DE_AVOQADO: tomar la devolución da 503 FALTA_BANCO_DE_AVOQADO sin escribir; una salida que llega sin él se guarda, suma a lo devuelto y abre SPEI_SALIDA_SIN_REVISAR', async () => {
     const abono = await enDevolucion(1500)
     bancoDeAvoqadoConfigurado(undefined)

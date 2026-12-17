@@ -115,8 +115,46 @@ const txFalsa = (marca: unknown = { estrenadoEn: new Date() }) => ({
   terminalOrder: { count: jest.fn() },
   moneyAnomaly: { findMany: jest.fn().mockResolvedValue([]), updateMany: jest.fn() },
   venue: { findUnique: jest.fn() },
+  salidaBancaria: { findUnique: jest.fn().mockResolvedValue(null) },
+  $queryRaw: jest.fn().mockResolvedValue([]),
   $executeRawUnsafe: jest.fn(),
   $executeRaw: jest.fn(),
+})
+
+describe('la llave de un SPEI es de un abono o de una salida, nunca de los dos (Codex C r1 #3)', () => {
+  beforeEach(() => jest.clearAllMocks())
+  /** El texto con que `registrarAbono` y `registrarSalida` toman el candado de la llave. */
+  const llaveDelCandado = (q: jest.Mock) =>
+    q.mock.calls.find(([partes]) => (partes as string[]).join('?').includes('pg_advisory_xact_lock'))?.[1]
+
+  it('registrarAbono con la llave de una salida ya registrada: 400 ABONO_ES_UNA_SALIDA sin escribir, con el candado de la llave tomado antes de leer', async () => {
+    const tx = txFalsa()
+    tx.salidaBancaria.findUnique.mockResolvedValue({ id: 'sal_1' })
+    await expect(registrarAbono(tx as any, normalizarDeposito(valido), { venueId: 'v', staffId: 's' })).rejects.toMatchObject({
+      statusCode: 400,
+      code: 'ABONO_ES_UNA_SALIDA',
+      message: 'Esa clave es de una transferencia que salió de Avoqado (una devolución), no de un depósito recibido',
+    })
+    expect(llaveDelCandado(tx.$queryRaw)).toBe('spei-llave:40012:2026-12-14:ABC123')
+    expect(tx.$queryRaw.mock.invocationCallOrder[0]).toBeLessThan(tx.salidaBancaria.findUnique.mock.invocationCallOrder[0])
+    expect(tx.depositoRecibido.createMany).not.toHaveBeenCalled()
+  })
+
+  it('registrarSalida toma el candado de la llave de la salida ANTES del FOR UPDATE del depósito', async () => {
+    const tx = {
+      $queryRaw: jest.fn().mockResolvedValue([]),
+      depositoRecibido: { findUniqueOrThrow: jest.fn() },
+      salidaBancaria: { findUnique: jest.fn() },
+    }
+    prismaMock.$transaction.mockImplementationOnce((cb: any) => cb(tx))
+    await expect(
+      registrarSalida('dep_1', 's', { deposito: { ...valido, clave: 'SAL1', fechaOperacion: '2026-12-15', montoCents: 1000 } }),
+    ).rejects.toMatchObject({ statusCode: 404 })
+    const sql = tx.$queryRaw.mock.calls.map(([partes]) => (partes as string[]).join('?'))
+    expect(sql[0]).toContain('pg_advisory_xact_lock')
+    expect(sql[1]).toContain('FOR UPDATE')
+    expect(llaveDelCandado(tx.$queryRaw)).toBe('spei-llave:40012:2026-12-15:SAL1')
+  })
 })
 
 describe('sin estreno (r10 #3)', () => {

@@ -148,6 +148,7 @@ export const TEXTO = {
   FALTA_BANCO: 'Falta configurar la cuenta de Avoqado de donde salen las devoluciones: no transfieras todavía',
   YA_REGISTRADO: 'Ya hay otro depósito registrado con esos datos del SPEI',
   SALIDA_ES_UN_ABONO: 'Esa clave es de un depósito que recibimos, no de la transferencia de salida',
+  ABONO_ES_UNA_SALIDA: 'Esa clave es de una transferencia que salió de Avoqado (una devolución), no de un depósito recibido',
   SALIDA_YA_USADA: 'Esa transferencia de salida ya cerró otra devolución',
   SALIDA_IMPORTE_DISTINTO: 'Esa transferencia de salida ya está registrada con otro importe',
   SIN_RESERVAR: 'Primero reserva este depósito como devolución',
@@ -287,6 +288,22 @@ export async function estrenarRegistroDeDepositos(tx: Tx, staffId: string | null
     VALUES (1, (now() AT TIME ZONE 'utc'), ${staffId}) ON CONFLICT ("id") DO NOTHING`
 }
 
+/**
+ * Codex C r1 #3: una llave SPEI (banco emisor + fecha + clave) es de un abono (`DepositoRecibido`) o de una salida (`SalidaBancaria`),
+ * nunca de los dos. Las dos tablas tienen su propia llave única y ninguna ve a la otra, así que los dos escritores toman este candado
+ * de la llave antes de mirar la otra tabla: el segundo espera al primero y ve lo que escribió.
+ *
+ * Orden: el candado de la llave va antes que cualquier fila de depósito. `registrarSalida` lo toma antes del `FOR UPDATE` del
+ * depósito que devuelve, y `registrarAbono` antes de su `createMany`. Con «Confirmar» no se pueden esperar en ciclo: sólo su primera
+ * transacción (`registrarElAbonoDelAviso`) pide el candado, con el aviso tomado y sólo si el aviso sigue AVISADO; `registrarSalida`
+ * sólo toca un aviso EN_DEVOLUCION (`avisoADevuelto`, el del depósito que devuelve), que no es ése. La transacción principal de
+ * «Confirmar» nunca pide el candado. Lo mismo con el pedido de terminal: `registrarSalida` no toca pedidos.
+ */
+async function candadoDeLaLlaveSpei(tx: Tx, llave: { bancoEmisor: string; fechaOperacion: Date; clave: string }): Promise<void> {
+  const texto = `spei-llave:${llave.bancoEmisor}:${llave.fechaOperacion.toISOString().slice(0, 10)}:${llave.clave}`
+  await tx.$queryRaw`SELECT pg_advisory_xact_lock(hashtextextended(${texto}, 0))::text`
+}
+
 // ─── Paso 1: registrar el abono ───────────────────────────────────────────────────────────────────────────────────────────
 
 /**
@@ -301,6 +318,9 @@ export async function registrarAbono(
 ): Promise<DepositoRecibido> {
   await exigirEstreno(tx)
   const llave = { bancoEmisor: d.bancoEmisor, fechaOperacion: d.fechaOperacion, clave: d.clave }
+  await candadoDeLaLlaveSpei(tx, llave)
+  if (await tx.salidaBancaria.findUnique({ where: { bancoEmisor_fechaOperacion_clave: llave }, select: { id: true } }))
+    throw new BadRequestError(TEXTO.ABONO_ES_UNA_SALIDA, 'ABONO_ES_UNA_SALIDA')
   const { count: creado } = await tx.depositoRecibido.createMany({
     data: [
       {
@@ -841,6 +861,7 @@ export async function registrarSalida(
   try {
     const r = await conCasoSiElImporteNoCuadra(() =>
       prisma.$transaction(async tx => {
+        await candadoDeLaLlaveSpei(tx, llave) // antes de la fila del depósito (ver el orden en candadoDeLaLlaveSpei)
         const [bloqueado] = await tx.$queryRaw<Array<{ id: string }>>`SELECT id FROM "DepositoRecibido" WHERE id = ${depositoId} FOR UPDATE`
         if (!bloqueado) throw new NotFoundError('No encontramos ese depósito')
         const abono = await tx.depositoRecibido.findUniqueOrThrow({ where: { id: depositoId } })
