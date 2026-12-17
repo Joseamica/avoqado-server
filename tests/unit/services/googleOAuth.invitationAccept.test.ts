@@ -55,8 +55,11 @@ const txStaffOrganizationCreate = jest.fn()
 const txStaffVenueCreateMany = jest.fn()
 const txInvitationUpdate = jest.fn()
 const transactionRuns = jest.fn()
-// La fila de la invitación bajo candado: viva y vigente (hz:77148fd2:D2). Vacío = la cancelaron o venció en medio.
-const txQueryRaw = jest.fn().mockResolvedValue([{ id: 'inv-1' }])
+// Dos lecturas con candado: la invitación viva y vigente (hz:77148fd2:D2; vacío = la cancelaron o venció en medio) y, con «a todas», las
+// sucursales de su organización en ese momento: cada intento las vuelve a leer (hz:be88a847:D1).
+const txQueryRaw = jest.fn()
+const leerConCandado = (sql: readonly string[]) =>
+  Promise.resolve(sql.join('?').includes('"Invitation"') ? [{ organizationId: 'org-1' }] : state.orgVenues)
 const txStaffVenueFindFirst = jest.fn().mockResolvedValue(null)
 
 jest.mock('../../../src/utils/prismaClient', () => ({
@@ -79,8 +82,6 @@ jest.mock('../../../src/utils/prismaClient', () => ({
         staffOrganization: { create: txStaffOrganizationCreate },
         staffVenue: { createMany: txStaffVenueCreateMany, findFirst: txStaffVenueFindFirst },
         invitation: { updateMany: txInvitationUpdate },
-        // Dentro de la transacción: cada intento lee las sucursales de ese momento (hz:be88a847:D1).
-        venue: { findMany: jest.fn(() => Promise.resolve(state.orgVenues)) },
         $queryRaw: txQueryRaw,
       }
       return cb(tx)
@@ -186,7 +187,7 @@ beforeEach(() => {
   txStaffOrganizationCreate.mockResolvedValue({})
   txStaffVenueCreateMany.mockResolvedValue({ count: 1 })
   txInvitationUpdate.mockResolvedValue({ count: 1 })
-  txQueryRaw.mockResolvedValue([{ id: 'inv-1' }])
+  txQueryRaw.mockImplementation(leerConCandado)
 
   state.invitation = buildInvitation()
   state.existingStaff = null
@@ -250,6 +251,16 @@ describe('loginWithGoogle — invitation acceptance parity with the password pat
 
       expect(txStaffOrganizationCreate).toHaveBeenCalledWith(
         expect.objectContaining({ data: expect.objectContaining({ role: OrgRole.MEMBER }) }),
+      )
+    })
+
+    it('hz:f5c19a81:D1: la membresía va a la organización de la fila YA bloqueada (el traslado se llevó la invitación)', async () => {
+      txQueryRaw.mockResolvedValueOnce([{ organizationId: 'org-nueva' }])
+
+      await loginWithGoogle('id-token', false)
+
+      expect(txStaffOrganizationCreate).toHaveBeenCalledWith(
+        expect.objectContaining({ data: expect.objectContaining({ organizationId: 'org-nueva' }) }),
       )
     })
 

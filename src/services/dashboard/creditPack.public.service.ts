@@ -226,6 +226,7 @@ export async function lookupCustomerCredits(
           product: { allowCreditRedemption: true },
           ...(productIds ? { productId: { in: productIds } } : productId ? { productId } : {}),
         },
+        orderBy: { id: 'asc' },
         include: {
           product: {
             select: {

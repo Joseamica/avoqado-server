@@ -15,6 +15,7 @@ import { logAction } from '../dashboard/activity-log.service'
 import { BadRequestError, ConflictError, NotFoundError } from '../../errors/AppError'
 import { CON_PAQUETE, baseSinPaqueteDeLaCuentaEnTx } from '../shared/baseSinPaqueteTx'
 import { ventaTieneReembolso } from '../shared/ligaDeClienteEnVenta'
+import { baseDeLealtadDeLaVenta } from '../shared/baseDeLealtad'
 import { WHERE_DEVOLUCION_NO_ES_DEL_CAMBIO } from '../exchanges/exchangeMarks'
 import { TERMINAL_REFUND_AFTER_EXCHANGE } from '../exchanges/exchangeTerminalRefund'
 import { decidirPromoDeLaVentaEnTx, lineasDeLaVenta, registrarUsoEnTx } from '../loyalty/promotions/promoDeLaVenta'
@@ -408,8 +409,8 @@ async function partesDelCombo(
 }
 
 /**
- * Tarjeta de sellos, fase 1 (spec 2026-12-02 §5.1): ¿esta venta da sello? Sin lista de «qué da sello», sí, como siempre; si trae un
- * paquete, sólo si se pagó algo fuera de él (hz:433063d4:D18). Con lista, si AL MENOS un renglón coincide —producto en la lista, categoría
+ * Tarjeta de sellos, fase 1 (spec 2026-12-02 §5.1): ¿esta venta da sello? Nunca si no cobró nada (hz:797e1cc9:D3). Sin lista de «qué da
+ * sello», sí; si trae un paquete, sólo si se pagó algo fuera de él (hz:433063d4:D18). Con lista, si AL MENOS un renglón coincide —producto en la lista, categoría
  * de hoy en la lista o producto en la foto; sin comparar nombres de categoría— con la misma comparación de las promos (`lineaCoincide`).
  * Cuenta la regla vigente al procesar la venta. Una configuración sin estos campos (una lectura parcial o anterior a la fase 1) es «sin
  * lista».
@@ -421,6 +422,8 @@ export async function ventaCalificaParaSello(
   config: Pick<StampConfigView, 'stampEarnProductIds' | 'stampEarnCategoryIds' | 'stampEarnCategoryProductIds'>,
   /** Cuántos renglones de paquete trae la venta, si quien llama ya la leyó (`CON_PAQUETE`). Sin él, se pregunta. */
   renglonesDePaquete?: number,
+  /** La venta, si quien llama ya la leyó (para saber cuánto cobró); `null` = no se pudo leer. Sin ella, se lee. */
+  ventaLeida?: VentaParaLaBase | null,
 ): Promise<boolean> {
   const listas = {
     productIds: config.stampEarnProductIds ?? [],
@@ -428,16 +431,33 @@ export async function ventaCalificaParaSello(
     categoryProductIds: config.stampEarnCategoryProductIds ?? [],
     categoryNames: [],
   }
+  // hz:797e1cc9:D3: una venta que no cobró nada (descuento de toda la cuenta, cortesía, premio o puntos que la cubren) no da sello,
+  // con lista o sin ella, como el folio en $0. Square y Toast tampoco premian lo que no se cobró. Va primero: con lista, un renglón por
+  // peso podía dejar fracciones de centavo de «neto» en una venta en $0 (Codex r1 #2). La propina no cuenta. Si la venta no se puede
+  // leer, sigue como siempre: no se niega un sello por una lectura. Lo cobrado es la misma base de los puntos (`baseDeLealtadDeLaVenta`):
+  // en un pedido de plataforma sale de sus cobros, porque su total puede venir con o sin la propina (Codex r1 #1 y r2).
+  const venta =
+    ventaLeida === undefined
+      ? await db.order.findFirst({
+          where: { id: orderId, venueId },
+          select: { id: true, originSystem: true, total: true, tipAmount: true },
+        })
+      : ventaLeida
+  if (venta?.total != null && (await baseDeLealtadDeLaVenta(db, { ...venta, venueId })) <= 0) return false
   const conLista = listas.productIds.length > 0 || listas.categoryIds.length > 0
   if (conLista) return (await lineasDeLaVenta(db, venueId, orderId)).some(l => lineaCoincide(listas, l))
-  if (renglonesDePaquete === 0) return true
-  // hz:433063d4:D18: lo que se pagó por el paquete no da sello (las clases se premian al llegar), así que tiene que haberse pagado algo fuera
-  // de él: un shake que un premio, los puntos o un cupón dejaron en $0 tampoco lo da, como una venta en $0. Se mide con la base de los
-  // beneficios, no con el neto de los reportes, que cuenta los extras una vez aunque el renglón lleve varias unidades. En las métricas del
-  // cliente sí cuenta como visita y como gasto (`updateCustomerMetrics`): el folio se paga en la caja.
-  const fueraDelPaquete = await baseSinPaqueteDeLaCuentaEnTx(db, orderId)
-  return fueraDelPaquete === null || fueraDelPaquete > 0
+  if (renglonesDePaquete !== 0) {
+    // hz:433063d4:D18: lo que se pagó por el paquete no da sello (las clases se premian al llegar), así que tiene que haberse pagado algo
+    // fuera de él: un shake que un premio, los puntos o un cupón dejaron en $0 tampoco lo da, como una venta en $0. Se mide con la base de
+    // los beneficios, no con el neto de los reportes, que cuenta los extras una vez aunque el renglón lleve varias unidades. En las métricas
+    // del cliente sí cuenta como visita y como gasto (`updateCustomerMetrics`): el folio se paga en la caja.
+    const fueraDelPaquete = await baseSinPaqueteDeLaCuentaEnTx(db, orderId)
+    if (fueraDelPaquete !== null) return fueraDelPaquete > 0
+  }
+  return true
 }
+
+type VentaParaLaBase = Omit<Parameters<typeof baseDeLealtadDeLaVenta>[1], 'venueId'>
 
 /**
  * Abre la cartilla de un cliente que no tiene ninguna abierta: ciclo = último + 1, con la meta de HOY, que queda congelada en
@@ -786,7 +806,15 @@ export async function grantStamp(
 
         const venta = await tx.order.findFirst({
           where: { id: orderId, venueId },
-          select: { loyaltySaleAt: true, loyaltyEligibleAt: true, total: true, tipAmount: true, _count: CON_PAQUETE },
+          select: {
+            id: true,
+            loyaltySaleAt: true,
+            loyaltyEligibleAt: true,
+            total: true,
+            tipAmount: true,
+            originSystem: true,
+            _count: CON_PAQUETE,
+          },
         })
         const soldAt = venta?.loyaltySaleAt ?? venta?.loyaltyEligibleAt ?? new Date()
 
@@ -805,8 +833,9 @@ export async function grantStamp(
 
         // Tarjeta de sellos, fase 1 (spec 2026-12-02 §5.1): sólo sella la venta que trae algo de la lista de «qué da sello». Antes del
         // tope del día: la precedencia es una sola en el otorgamiento, la vista previa y el resultado tardío (sellos apagados → no
-        // califica → tope). Sin lista y sin paquete no lee nada.
-        if (!(await ventaCalificaParaSello(tx, venueId, orderId, config, venta?._count?.items)))
+        // califica → tope). hz:797e1cc9:D3: «¿cobró algo?» se mide con la venta ya leída (`baseDeLealtadDeLaVenta`), no con
+        // `options.amount` (que resta el crédito de cambio y los paquetes): así la lealtad tardía y la vista previa contestan igual.
+        if (!(await ventaCalificaParaSello(tx, venueId, orderId, config, venta?._count?.items, venta)))
           return { otorgado: false, reason: 'NOT_QUALIFYING' }
 
         // 🔴 El tope se cuenta en el día del VENUE, y DENTRO del candado. Cuenta VISITAS (la parte 0 de cada venta y cada llegada

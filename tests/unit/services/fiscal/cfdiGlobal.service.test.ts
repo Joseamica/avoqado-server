@@ -114,6 +114,28 @@ describe('globalLinesFromOrder — la línea global cuadra con el ticket (misma 
     expect(suma(lines)).toBe(11000) // 70 + 40, no 105
   })
 
+  it.each([
+    ['una reserva para 2', { reservationId: 'res-1' }],
+    ['un pedido de delivery', { originSystem: 'DELIVERY_PLATFORM' }],
+  ])('hz:e1c9f36f:D1 · %s, con el precio del extra ya por las 2 piezas, entra por lo cobrado (no se excluye)', (_caso, origen) => {
+    const lines = globalLinesFromOrder({
+      ...base,
+      ...origen,
+      payments: pagos(230),
+      items: [
+        itemP({
+          productName: 'Corte',
+          quantity: 2,
+          unitPrice: Dc(100),
+          total: Dc(230),
+          modifiers: [{ name: 'Esmalte', price: Dc(30), quantity: 1 }],
+        }),
+      ],
+    } as any)
+    expect(suma(lines)).toBe(23000)
+    expect(ORDER_SELECT).toMatchObject({ reservationId: true, originSystem: true })
+  })
+
   it('GROSS venta por peso: la línea vale lo cobrado (precio × kilos)', () => {
     const lines = globalLinesFromOrder({
       ...base,
@@ -240,6 +262,7 @@ describe('globalLinesFromOrder — sin renglones tampoco se salta las exclusione
 import { filasD16DelTicket, formaPagoDelTicket, lineasDeHoy, ticketParaGlobal } from '../../../../src/services/fiscal/cfdiGlobal.service'
 import { leerReparto, REPARTO_VERSION } from '../../../../src/services/shared/repartoDescuento'
 import { totalSegunElPacCents } from '../../../../src/services/fiscal/reglaDelPac' // v8 (C1-44)
+import { MOTIVO_CARGOS_DE_LA_APP_CON_IVA_DISTINTO } from '../../../../src/services/fiscal/cfdi.service'
 import {
   conceptoDeReal,
   cuadrarPorTasa,
@@ -433,6 +456,49 @@ describe('C1 · ticketParaGlobal — entra con su foto o sale con su motivo', ()
       ok: true,
       orden: { porTratamiento: { IVA_0: 20000 } },
     })
+  })
+  it('hz:e1c9f36f:D1 · mezclado, reserva para 2 con el extra ya por las 2 piezas: entra y congela 2 cortes y 2 esmaltes', () => {
+    const corte = item('corte', 'IVA_16', 230, {
+      quantity: 2,
+      unitPrice: Dc(100),
+      modifiers: [{ name: 'Esmalte', price: Dc(30), quantity: 1 }],
+    })
+    expect(ticketParaGlobal(ticket([corte, item('libro', 'EXENTO', 50)], 280, { reservationId: 'res-1' }) as any)).toMatchObject({
+      ok: true,
+      orden: {
+        porTratamiento: { IVA_16: 23000, EXENTO: 5000 },
+        conceptosReales: [
+          { cantidad: 2, precio: '100.000000', tratamiento: 'IVA_16' },
+          { cantidad: 2, precio: '15.000000', tratamiento: 'IVA_16' },
+          { cantidad: 1, precio: '50.000000', tratamiento: 'EXENTO' },
+        ],
+      },
+    })
+  })
+  it('🔴 hz:9509ef76:D1 · pedido de una app con $5 de cargos del comercio, cobrado $199: entra completo', () => {
+    const t = ticketParaGlobal(
+      ticket([item('burger', 'IVA_16', 194)], 199, {
+        originSystem: 'DELIVERY_PLATFORM',
+        subtotal: Dc(194),
+        deliveryFeeAmount: Dc(5),
+      }) as any,
+    )
+    expect(t).toMatchObject({
+      ok: true,
+      motivoReales: null,
+      orden: { paidCents: 19900, porTratamiento: { IVA_16: 19900 }, lineas: [{ totalCents: 19900, taxRate: 0.16 }] },
+    })
+    expect(ORDER_SELECT).toMatchObject({ deliveryFeeAmount: true })
+  })
+  it('🔴 hz:9509ef76:D1 · cargos del comercio con productos a otra tasa: sale con su motivo', () => {
+    const t = ticketParaGlobal(
+      ticket([item('burger', 'IVA_16', 194), item('pan', 'IVA_0', 50)], 249, {
+        originSystem: 'DELIVERY_PLATFORM',
+        subtotal: Dc(244),
+        deliveryFeeAmount: Dc(5),
+      }) as any,
+    )
+    expect(t).toMatchObject({ ok: false, motivo: 'OTRO', detalle: MOTIVO_CARGOS_DE_LA_APP_CON_IVA_DISTINTO })
   })
   it('🔴 todo-16: entra con las líneas de hoy y la forma de su cobro mayor', () => {
     expect(ticketParaGlobal(ticket([item('pan', 'IVA_16', 116)], 116) as any)).toMatchObject({
@@ -728,14 +794,41 @@ describe('C1 · ticketParaGlobal — entra con su foto o sale con su motivo', ()
       expect(TEXTO_FORMA_DE_PAGO_SIN_CATALOGO).not.toMatch(/Tipos de pago/)
     },
   )
-  it('control — I2: un tipo de pago PROPIO sin forma SAT (con `tenderTypeId`) ⇒ Tipos de pago para las próximas ventas y soporte para ésta', () => {
+  it('control — I2: un tipo de pago PROPIO sin forma SAT (con `tenderTypeId`) ⇒ dice dónde elegirla', () => {
     const t = ticketParaGlobal(ticket([item('b', 'IVA_16', 100)], 100, { payments: [cobro('OTHER', 100, 'tt-vales')] }) as any)
     expect(t).toEqual({ ok: false, motivo: 'FORMA_DE_PAGO_SIN_DEFINIR', detalle: TEXTO_EXCLUSION_GLOBAL.FORMA_DE_PAGO_SIN_DEFINIR })
-    // Ajuste del controlador (ronda 1): la forma de un tipo propio se congela en cada cobro al cobrar, así que «Tipos de pago» sólo arregla las
-    // PRÓXIMAS ventas; para la ya cobrada, soporte. Las dos partes, sin callejón.
+    // hz:e1c9f36f:D4: elegirla también arregla lo ya cobrado sin forma (prueba siguiente), así que ya no manda a soporte.
     expect(TEXTO_EXCLUSION_GLOBAL.FORMA_DE_PAGO_SIN_DEFINIR).toBe(
-      'La mayor parte de esta venta se cobró con un tipo de pago sin forma del SAT: asígnala en Configuración → Tipos de pago para las próximas ventas; para ésta, escríbenos a soporte.',
+      'La mayor parte de esta venta se cobró con una forma de pago que todavía no tiene su clave del SAT: elígela en Configuración › Formas de pago y la venta entrará a la factura global de su periodo; si esa global ya se emitió, emite una global complementaria del periodo.',
     )
+  })
+  it('🔴 hz:e1c9f36f:D4: el cobro nació sin forma y el dueño ya la eligió en su tipo de pago ⇒ el ticket entra con ésa; la congelada manda', () => {
+    const entra = (tenderSatFormaPago: string | null, satFormaPago: string | null, method = 'OTHER') =>
+      ticketParaGlobal(
+        ticket([item('b', 'IVA_16', 100)], 100, {
+          payments: [{ ...cobro(method, 100, 'tt-rappi'), tenderSatFormaPago, tenderType: { systemKind: null, satFormaPago } }],
+        }) as any,
+      )
+    expect(entra(null, '31')).toMatchObject({ ok: true, orden: { formaPago: '31' } })
+    expect(entra('03', '31')).toMatchObject({ ok: true, orden: { formaPago: '03' } })
+    // Rappi cobrado en efectivo: el cobro va ligado al tipo «Rappi», pero es efectivo (01).
+    expect(entra(null, '31', 'CASH')).toMatchObject({ ok: true, orden: { formaPago: '01' } })
+    expect(ORDER_SELECT.payments.select).toMatchObject({
+      processor: true,
+      tenderCountsAsCash: true,
+      tenderType: { select: SELECT_CLAVE_SAT },
+    })
+    // Codex r6 #3: lo pagado en la app nunca es efectivo, aunque «Rappi» esté puesto para el cajón.
+    const deLaApp = {
+      ...cobro('OTHER', 100, 'tt-rappi'),
+      processor: 'rappi',
+      tenderSatFormaPago: null,
+      tenderType: { systemKind: null, satFormaPago: '01', normalizedName: 'rappi', countsAsPhysicalCash: true },
+    }
+    expect(ticketParaGlobal(ticket([item('b', 'IVA_16', 100)], 100, { payments: [deLaApp] }) as any)).toMatchObject({
+      ok: true,
+      orden: { formaPago: '31' },
+    })
   })
   it('🔴 I2: si la parte sin forma mezcla un tipo propio con un monedero, el texto es el de soporte (el monedero no se arregla en Tipos de pago)', () => {
     const t = ticketParaGlobal(
@@ -2359,6 +2452,7 @@ import {
 } from '../../../../src/services/fiscal/cfdiGlobal.service'
 import { esLlaveComplementaria, llavePrincipalDe } from '../../../../src/services/fiscal/exclusionGlobal'
 import { MOTIVO_ANIO_FUERA } from '../../../../src/services/fiscal/globalPeriod'
+import { SELECT_CLAVE_SAT } from '../../../../src/services/fiscal/formaDePagoGanadora'
 
 describe('C1 · Tarea 11 — la global complementaria (unitarias)', () => {
   const P = 'cfdi-global-e1-2026-09-04'

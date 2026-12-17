@@ -978,6 +978,24 @@ describe('C3 · la nota de extracción de un ticket que está en la factura glob
     expect((s.sustituta.entrada as any).extraccion).toEqual((r.cfdi.entrada as any).extraccion)
   })
 
+  it('🔴 hz:e1c9f36f:D4: si el dueño corrige la clave del SAT de la forma de pago, la sustituta de la factura que salió de la global la lleva', async () => {
+    const t = await venta([{ productId: p16, precio: 58 }])
+    const uber = await prisma.venueTenderType.create({
+      data: { venueId, name: 'Uber Eats', normalizedName: 'uber eats', baseMethod: 'OTHER' },
+    })
+    await prisma.payment.updateMany({ where: { orderId: t.id }, data: { method: 'OTHER', tenderTypeId: uber.id } })
+    await laGlobal()
+    const r = await issue(t.id)
+    expect(r.status).toBe('STAMPED')
+    expect((r.cfdi.entrada as any).params.formaPago).toBe('31')
+    await prisma.venueTenderType.update({ where: { id: uber.id }, data: { satFormaPago: '04' } })
+    provider.cancelInvoice.mockResolvedValue({ status: 'canceled', cancelledAt: new Date() })
+    expect((await replaceCfdi({ cfdiId: r.cfdi.id, sandbox: true, expectedVenueId: venueId })).status).toBe('REPLACED')
+    const [payload] = provider.createInvoice.mock.calls.at(-1)!
+    expect(payload.formaPago).toBe('04')
+    expect(payload.items).toEqual((r.cfdi.entrada as any).params.items)
+  })
+
   // ─── Tarea 5: un ticket extraído nunca vuelve a otra global (con extracciones REALES; `cfdiGlobal.service.ts` no cambia, Codex C3-15) ───────────
   const periodoMayo = closedPeriodFor('MENSUAL', NOW)
   const emisorGlobal = () => prisma.fiscalEmisor.findUniqueOrThrow({ where: { id: fiscalEmisorId } })

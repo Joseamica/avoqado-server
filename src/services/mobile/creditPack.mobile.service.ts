@@ -132,9 +132,36 @@ export async function grantPackInTx(
   return sobreElTope ? Object.assign(newPurchase, { sobreElTope }) : newPurchase
 }
 
+/**
+ * hz:1f4cd856:D1 — QUIÉN VENDIÓ. La caja guarda a la persona al cobrar y la entrega puede subir con la sesión de otra (sin red, cambio
+ * por PIN, sesión vencida). Misma regla que abrir y cerrar caja (`abrirTurnoDeCaja`, `resolverQuienCerro`): se le cree al aparato si esa
+ * persona es del equipo ACTIVO de este negocio; si no, queda quien entrega. El permiso ya se revisó sobre la sesión, y nunca rechaza:
+ * el paquete ya se cobró. `nota` es lo que queda en la bitácora, o `null` si no se declaró a nadie o es la misma persona.
+ */
+async function quienVendio(tx: TxConReintento, venueId: string, asignacionDeLaSesion: string, declarado?: string) {
+  if (!declarado) return { asignacion: asignacionDeLaSesion, entrega: null, nota: null }
+  const sesion = await tx.staffVenue.findFirst({ where: { id: asignacionDeLaSesion, venueId }, select: { staffId: true } })
+  if (sesion?.staffId === declarado) return { asignacion: asignacionDeLaSesion, entrega: null, nota: null }
+  const suya = await tx.staffVenue.findUnique({
+    where: { staffId_venueId: { staffId: declarado, venueId } },
+    select: { id: true, active: true, staff: { select: { active: true, firstName: true, lastName: true } } },
+  })
+  const activa = !!suya?.active && suya.staff.active
+  return {
+    asignacion: activa ? suya.id : asignacionDeLaSesion,
+    entrega: sesion?.staffId ?? null,
+    nota: {
+      ...(suya ? { vendio: `${suya.staff.firstName} ${suya.staff.lastName}`.trim() } : {}),
+      vendioId: declarado,
+      quedoASuNombre: activa,
+    },
+  }
+}
+
 const PURCHASE_INCLUDE = {
   creditPack: { select: { name: true } },
   itemBalances: {
+    orderBy: { id: 'asc' },
     include: { product: { select: { id: true, name: true, imageUrl: true } } },
   },
 } as const
@@ -182,7 +209,14 @@ export async function sellPackInPerson(
   packId: string,
   customerId: string,
   staffId: string,
-  opts?: { note?: string; deliveryKey?: string; foto?: CreditPackSnapshot | null; cobradoEnOrden?: boolean },
+  opts?: {
+    note?: string
+    deliveryKey?: string
+    foto?: CreditPackSnapshot | null
+    cobradoEnOrden?: boolean
+    /** `Staff.id` de quien vendió según el aparato; `staffId` es la asignación de la sesión que ENTREGA. Ver `quienVendio`. */
+    soldByStaffId?: string
+  },
 ) {
   const deliveryKey = opts?.deliveryKey
   if (deliveryKey) {
@@ -248,11 +282,12 @@ export async function sellPackInPerson(
   try {
     purchase = await withDeadlockRetry(
       async tx => {
+        const vendedor = await quienVendio(tx, venueId, staffId, opts?.soldByStaffId)
         const entregada = await grantPackInTx(tx, {
           pack: vendido,
           venueId,
           customerId,
-          staffId,
+          staffId: vendedor.asignacion,
           amountPaid,
           deliveryKey,
           note: apagado ? [opts?.note, 'Ya cobrado: entregado con el paquete apagado'].filter(Boolean).join(' · ') : opts?.note,
@@ -260,6 +295,16 @@ export async function sellPackInPerson(
           countSpend: !opts?.cobradoEnOrden,
           topeSoloAviso: yaCobrado,
         })
+        if (vendedor.nota) {
+          await writeLegacyActivityAuditTx(tx, {
+            action: 'CREDIT_PACK_SALE_DELIVERED_BY_OTHER',
+            entity: 'CreditPackPurchase',
+            entityId: entregada.id,
+            staffId: vendedor.entrega,
+            venueId,
+            data: vendedor.nota,
+          })
+        }
         const sobreElTope = 'sobreElTope' in entregada ? entregada.sobreElTope : undefined
         if (sobreElTope || apagado) {
           // En la MISMA transacción (Codex r2 #5): un reintento sale por la llave antes de llegar aquí, así que una bitácora
@@ -324,6 +369,7 @@ export async function getCustomerCreditsById(venueId: string, customerId: string
       creditPack: { select: { name: true } },
       itemBalances: {
         where: { remainingQuantity: { gt: 0 } },
+        orderBy: { id: 'asc' },
         include: { product: { select: { id: true, name: true, type: true, imageUrl: true } } },
       },
     },

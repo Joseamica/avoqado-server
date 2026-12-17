@@ -269,6 +269,27 @@ export function conNombresDelDescuento(t: TicketTotals, filas: readonly { name: 
   return cuadra ? { ...t, discounts: renglones.map(([name, monto]) => ({ name, amount: monto.toNumber() })) } : t
 }
 
+/** Lo que [nombreParaElCliente] necesita de cada fila. */
+export const NOMBRE_DEL_DESCUENTO_SELECT = {
+  name: true,
+  nameMayBeInternal: true,
+  isManual: true,
+  isComp: true,
+  discountId: true,
+  couponCodeId: true,
+  loyaltyTransactionId: true,
+} satisfies Prisma.OrderDiscountSelect
+
+/**
+ * 🔴 El nombre de un descuento para lo que LEE EL CLIENTE (ticket, recibo, seguimiento de su pedido). Antes de D28 la terminal guardaba en
+ * `name` la «Razón» interna del personal: en esas filas, lo puesto a mano sin catálogo, cupón ni puntos dice «Descuento», como decía
+ * siempre. En las nuevas ese texto va en `reason`.
+ */
+export function nombreParaElCliente(f: Prisma.OrderDiscountGetPayload<{ select: typeof NOMBRE_DEL_DESCUENTO_SELECT }>): string {
+  const interno = f.nameMayBeInternal && f.isManual && !f.discountId && !f.couponCodeId && !f.loyaltyTransactionId
+  return interno ? (f.isComp ? 'Cortesía' : 'Descuento') : f.name
+}
+
 /** Las filas de [conNombresDelDescuento], en el orden en que se aplicaron. Sólo consulta si hay un descuento que nombrar. */
 export async function nombrarDescuentos(
   db: Prisma.TransactionClient | PrismaClient,
@@ -278,29 +299,27 @@ export async function nombrarDescuentos(
   if (!orderId || !t.desglosado || !t.discount) return t
   const filas = await db.orderDiscount.findMany({
     where: { orderId },
-    select: {
-      name: true,
-      amount: true,
-      nameMayBeInternal: true,
-      isManual: true,
-      isComp: true,
-      discountId: true,
-      couponCodeId: true,
-      loyaltyTransactionId: true,
-    },
+    select: { ...NOMBRE_DEL_DESCUENTO_SELECT, amount: true },
     orderBy: [{ createdAt: 'asc' }, { id: 'asc' }],
     take: 50, // con más, no cuadran y sale el «Descuento» de siempre
   })
-  // 🔴 Antes de D28 la terminal guardaba en `name` la «Razón» interna del personal: en esas filas, lo puesto a mano sin catálogo, cupón ni
-  // puntos dice «Descuento», como decía siempre. En las nuevas ese texto va en `reason`.
   return conNombresDelDescuento(
     t,
-    filas.map(f =>
-      f.nameMayBeInternal && f.isManual && !f.discountId && !f.couponCodeId && !f.loyaltyTransactionId
-        ? { ...f, name: f.isComp ? 'Cortesía' : 'Descuento' }
-        : f,
-    ),
+    filas.map(f => ({ ...f, name: nombreParaElCliente(f) })),
   )
+}
+
+/**
+ * hz:eee2741e:D3: lo que congeló el recibo y la TERMINAL no sabe al imprimir un cobro que pagó la cuenta completa: los nombres del
+ * descuento y el cargo por servicio (sin él su papel no cuadra y se calla el descuento). Sin la cortesía en $0 ([totalesSinLaCortesia]):
+ * la terminal pinta esos renglones en $0. Cada llave sólo existe si hay algo que decir; una terminal vieja las ignora.
+ */
+export function desgloseParaLaTerminal(snapshot: unknown): { discounts?: DescuentoConNombre[]; serviceCharge?: number } {
+  const t = totalesSinLaCortesia(ticketTotalsDelSnapshot(snapshot)).totales
+  return {
+    ...(t?.discounts?.length ? { discounts: t.discounts } : {}),
+    ...(t?.kind === 'COBRO' && t.serviceCharge > 0 ? { serviceCharge: t.serviceCharge } : {}),
+  }
 }
 
 /** Sólo el total de un cobro (o devolución), sin desglose: la salida segura cuando no se sabe más. */

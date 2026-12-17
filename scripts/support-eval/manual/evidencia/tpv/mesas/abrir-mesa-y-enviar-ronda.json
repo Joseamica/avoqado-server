@@ -1,91 +1,91 @@
 {
   "pagina": "tpv/mesas/abrir-mesa-y-enviar-ronda",
   "sourceRepo": "avoqado-tpv",
-  "sourceRef": "031f14db2969606125a4a04c9f8f30bdd402a660",
-  "version": "2.16.0",
+  "sourceRef": "0b8e548eecbe1dcae189596e173b218f18e4a045",
+  "version": "2.24.1 (main, con el aviso «Productos sin enviar», sin publicar; hz:403fe421:D6)",
   "pasos": [
     {
       "paso": 1,
       "archivo": "app/src/main/java/com/jaac/avoqado_tpv/core/presentation/screens/WelcomeScreen.kt",
-      "linea": 880,
+      "linea": 889,
       "cita": "label = \"Mesas\","
     },
     {
       "paso": 2,
       "archivo": "app/src/main/java/com/jaac/avoqado_tpv/features/tables/presentation/TableSheet.kt",
-      "linea": 158,
+      "linea": 176,
       "cita": "text = \"Comensales\","
     },
     {
       "paso": 2,
       "archivo": "app/src/main/java/com/jaac/avoqado_tpv/features/tables/presentation/TableSheet.kt",
-      "linea": 216,
+      "linea": 234,
       "cita": "Text(\"Abrir mesa y ordenar\")"
     },
     {
       "paso": 2,
       "archivo": "app/src/main/java/com/jaac/avoqado_tpv/features/tables/presentation/TableSheet.kt",
-      "linea": 280,
+      "linea": 331,
       "cita": "Text(\"Ver cuenta\")"
     },
     {
       "paso": 2,
       "archivo": "app/src/main/java/com/jaac/avoqado_tpv/features/tables/presentation/TablesScreen.kt",
-      "linea": 150,
+      "linea": 194,
       "cita": "onNavigateToTableOrder()"
     },
     {
       "paso": 3,
       "archivo": "app/src/main/java/com/jaac/avoqado_tpv/features/tables/presentation/TableOrderScreen.kt",
-      "linea": 913,
+      "linea": 1097,
       "cita": "Icon(Icons.Default.Add, contentDescription = \"Agregar productos\")"
     },
     {
       "paso": 3,
       "archivo": "app/src/main/java/com/jaac/avoqado_tpv/features/tables/presentation/TableMenuScreen.kt",
-      "linea": 123,
+      "linea": 136,
       "cita": "title = \"Agregar productos\","
     },
     {
       "paso": 3,
       "archivo": "app/src/main/java/com/jaac/avoqado_tpv/features/tables/presentation/TableMenuScreen.kt",
-      "linea": 169,
+      "linea": 191,
       "cita": "viewModel.addSimple(product)"
     },
     {
       "paso": 3,
       "archivo": "app/src/main/java/com/jaac/avoqado_tpv/features/tables/presentation/TableMenuScreen.kt",
-      "linea": 167,
+      "linea": 189,
       "cita": "modifierSheetProduct = product"
     },
     {
       "paso": 3,
       "archivo": "app/src/main/java/com/jaac/avoqado_tpv/features/tables/presentation/TableMenuScreen.kt",
-      "linea": 574,
-      "cita": "Text(\"Agregar\")"
+      "linea": 617,
+      "cita": "Text(rotuloDelBoton)"
     },
     {
       "paso": 4,
       "archivo": "app/src/main/java/com/jaac/avoqado_tpv/features/tables/presentation/TableMenuScreen.kt",
-      "linea": 132,
-      "cita": "text = if (cartCount > 0) \"Listo · $cartCount artículo"
+      "linea": 145,
+      "cita": "text = if (cartCount > 0) \"Listo · $cartCount producto"
     },
     {
       "paso": 4,
       "archivo": "app/src/main/java/com/jaac/avoqado_tpv/features/tables/presentation/TableOrderScreen.kt",
-      "linea": 545,
+      "linea": 667,
       "cita": "SectionHeader(\"Por enviar\")"
     },
     {
       "paso": 5,
       "archivo": "app/src/main/java/com/jaac/avoqado_tpv/features/tables/presentation/TableOrderScreen.kt",
-      "linea": 917,
+      "linea": 1101,
       "cita": "text = if (pendingCount > 0) \"Enviar ronda · ${moneyDisplay(pendingTotal)}\" else \"Enviar ronda\","
     },
     {
       "paso": 5,
       "archivo": "app/src/main/java/com/jaac/avoqado_tpv/features/tables/presentation/TableOrderViewModel.kt",
-      "linea": 325,
+      "linea": 790,
       "cita": "_notice.value = \"Ronda enviada a cocina\""
     }
   ],
@@ -93,56 +93,71 @@
     {
       "permiso": "tables:update",
       "archivo": "avoqado-server/src/routes/tpv.routes.ts",
-      "linea": 4451
+      "linea": 4695
     },
     {
       "permiso": "orders:create",
       "archivo": "avoqado-server/src/routes/tpv.routes.ts",
-      "linea": 4571
+      "linea": 4815
     }
   ],
   "plan": [
     {
       "featureCode": "TABLE_SERVICE",
       "archivo": "app/src/main/java/com/jaac/avoqado_tpv/core/presentation/screens/WelcomeScreen.kt",
-      "linea": 603
+      "linea": 606
     },
     {
       "featureCode": "TABLE_SERVICE",
       "archivo": "avoqado-server/src/routes/tpv.routes.ts",
-      "linea": 4450
+      "linea": 4694
     }
   ],
   "sinInternet": [
     {
-      "afirmacion": "Sin conexión el menú de la mesa no carga: «Sin conexión. Verifica tu red e intenta de nuevo.»",
+      "afirmacion": "Sin conexión y sin menú guardado, el menú de la mesa no carga: «Sin conexión y sin menú guardado en esta terminal. Verifica tu red e intenta de nuevo.»",
       "archivo": "app/src/main/java/com/jaac/avoqado_tpv/features/tables/presentation/TableMenuViewModel.kt",
-      "linea": 105
+      "linea": 135
     },
     {
       "afirmacion": "El catálogo de la mesa sólo se pide al servidor (sin copia guardada)",
       "archivo": "app/src/main/java/com/jaac/avoqado_tpv/features/tables/data/TablesRepository.kt",
-      "linea": 333
+      "linea": 364
     },
     {
       "afirmacion": "La ronda se escribe en la cola antes de intentar enviarla (ADD_ITEMS)",
       "archivo": "app/src/main/java/com/jaac/avoqado_tpv/features/tables/data/TablesRepository.kt",
-      "linea": 446
+      "linea": 466
     },
     {
       "afirmacion": "Sin red, la ronda sigue en la cola",
       "archivo": "app/src/main/java/com/jaac/avoqado_tpv/features/tables/data/TablesRepository.kt",
-      "linea": 460
+      "linea": 506
     },
     {
       "afirmacion": "Mensaje de ronda guardada",
       "archivo": "app/src/main/java/com/jaac/avoqado_tpv/features/tables/presentation/TableOrderViewModel.kt",
-      "linea": 311
+      "linea": 796
     },
     {
       "afirmacion": "Los productos encolados dicen «Por sincronizar»",
       "archivo": "app/src/main/java/com/jaac/avoqado_tpv/features/tables/presentation/TableOrderScreen.kt",
-      "linea": 664
+      "linea": 821
+    },
+    {
+      "afirmacion": "Aviso de que lo enviado sin conexión está guardado en la terminal",
+      "archivo": "app/src/main/java/com/jaac/avoqado_tpv/features/tables/presentation/TableOrderScreen.kt",
+      "linea": 740
+    },
+    {
+      "afirmacion": "La mesa abierta sin conexión sale en el plano con «Abierta sin internet»",
+      "archivo": "app/src/main/java/com/jaac/avoqado_tpv/features/tables/data/CuentasSinSubir.kt",
+      "linea": 42
+    },
+    {
+      "afirmacion": "Sin conexión se usa el menú guardado en la terminal",
+      "archivo": "app/src/main/java/com/jaac/avoqado_tpv/features/tables/presentation/TableMenuViewModel.kt",
+      "linea": 207
     }
   ],
   "rutas": [
@@ -159,37 +174,52 @@
     {
       "ruta": "Antes: sin el plan, Mesas sale apagado con «Plan Pro»",
       "archivo": "app/src/main/java/com/jaac/avoqado_tpv/core/presentation/screens/WelcomeScreen.kt",
-      "linea": 872
+      "linea": 881
     },
     {
       "ruta": "Problema: «Mesa de … — solo lectura» (otro mesero, candado del negocio)",
       "archivo": "app/src/main/java/com/jaac/avoqado_tpv/features/tables/presentation/TableOrderScreen.kt",
-      "linea": 765
+      "linea": 922
     },
     {
       "ruta": "Problema: el candado es del negocio (enforced) y de otro dueño",
       "archivo": "app/src/main/java/com/jaac/avoqado_tpv/features/tables/data/TablesRepository.kt",
-      "linea": 124
+      "linea": 137
     },
     {
       "ruta": "Problema: 409, la cuenta cambió en otro dispositivo",
       "archivo": "app/src/main/java/com/jaac/avoqado_tpv/features/tables/presentation/TableOrderViewModel.kt",
-      "linea": 337
+      "linea": 802
     },
     {
       "ruta": "Problema: la cuenta no cargó",
       "archivo": "app/src/main/java/com/jaac/avoqado_tpv/features/tables/presentation/TableOrderScreen.kt",
-      "linea": 631
+      "linea": 788
     },
     {
       "ruta": "Problema: Reintentar de la cuenta",
       "archivo": "app/src/main/java/com/jaac/avoqado_tpv/features/tables/presentation/TableOrderScreen.kt",
-      "linea": 640
+      "linea": 797
+    },
+    {
+      "ruta": "Problema: «Productos sin enviar» al salir, con «Volver a la cuenta» y «Descartar y salir»",
+      "archivo": "app/src/main/java/com/jaac/avoqado_tpv/features/tables/presentation/TableOrderScreen.kt",
+      "linea": 460
     }
   ],
   "aparato": {
-    "estado": "NO PROBADO EN APARATO",
-    "fotos": [],
+    "estado": "PROBADO",
+    "aparato": "PAX A910S del laboratorio, el 16-dic-2026",
+    "version": "2.24.1-sandbox (commit 9137504d), contra el SERVIDOR local; reporte docs/audit/2026-12-16-tpv-mesas-ronda-sin-enviar/full-testing/report.md (workspace)",
+    "apkSha256": "974fe2afcf26ed20f721b79e58391ea90d5f7a6eee9e61ddff7a27fd91c60f26",
+    "fecha": "2026-12-16",
+    "fotos": [
+      "docs/audit/2026-12-16-tpv-mesas-ronda-sin-enviar/full-testing/capturas/01-atras-pregunta.png",
+      "docs/audit/2026-12-16-tpv-mesas-ronda-sin-enviar/full-testing/capturas/03-servidor-colgado.png",
+      "docs/audit/2026-12-16-tpv-mesas-ronda-sin-enviar/full-testing/capturas/09-mesa-sin-red-ocupada.png",
+      "docs/audit/2026-12-16-tpv-mesas-ronda-sin-enviar/full-testing/capturas/10-hoja-sin-internet.png",
+      "docs/audit/2026-12-16-tpv-mesas-ronda-sin-enviar/full-testing/capturas/14-ronda-guardada-tras-cerrar-app.png"
+    ],
     "filasCreadas": []
   },
   "codex": {

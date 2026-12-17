@@ -140,7 +140,7 @@
       ]
     },
     "android/cobro/dar-descuento-o-cortesia": {
-      "sha256": "2a3d78abec529ac46c0a12a97a0dffb8d8bb7a26a9c8a47abf0926f4a5d6a0ba",
+      "sha256": "c6fcc9161f381caafcb30e56ec57e1c1e62f111c70c53acf78c704d864592efd",
       "requiredPermissions": [
         "discounts:apply"
       ]
@@ -310,7 +310,7 @@
       "gateKind": "FEATURE"
     },
     "android/lealtad/sello-que-no-se-sumo": {
-      "sha256": "5018990dfb177c7f0bbb0f6ee144c541129d31b5830791783045d9f36f36a202",
+      "sha256": "0295a3744dbf4b31b6f9257497d4c3331cb9cd13ab91e51643610cfe6002ade9",
       "requiredPermissions": [],
       "featureCode": "LOYALTY_PROGRAM",
       "gateKind": "FEATURE"
@@ -325,7 +325,7 @@
       "gateKind": "FEATURE"
     },
     "android/mesas/abrir-mesa-y-ordenar": {
-      "sha256": "dc24d5ebc2f66d519c0401ca9df7e059956b31823a42091ff48d1145e3214bed",
+      "sha256": "e85d422b1649b1e425f8838f6e9c5f2d2acd280bd8b088f6d6df42717afda587",
       "requiredPermissions": [
         "tables:read",
         "menu:read",
@@ -437,7 +437,7 @@
       "gateKind": "FEATURE"
     },
     "android/recibos/imprimir-y-reimprimir-recibo": {
-      "sha256": "340fc902d0ec1beebae27905ea5888316f97f251fc4fbd8282a8105fcaacabff",
+      "sha256": "ab324f2b6bc797f507fff927af41fbcb9f645c66c1b09b4b2288e47860f44961",
       "requiredPermissions": []
     },
     "android/reembolsos/hacer-cambio": {
@@ -643,7 +643,7 @@
       "gateKind": "FEATURE"
     },
     "dashboard/clientes/configurar-tarjeta-de-sellos": {
-      "sha256": "7bc4e3b4e392d89a96f136d7fce92a0d5c0b5709f838dbd9c362f471b61ebe28",
+      "sha256": "f4286916afea135d4e9d2fdca42eedc111d8d9e646be69fc2907d1a9a7fae0eb",
       "requiredPermissions": [
         "loyalty:read",
         "loyalty:update"
@@ -846,7 +846,7 @@
       "requiredPermissions": []
     },
     "dashboard/facturas/facturar-una-venta": {
-      "sha256": "d1200c99c08a2b6d8a52724afd798257990b1a5c18b498eff4cd1985423ecfc6",
+      "sha256": "2458bab227b9f1dc40867cd05d5230d347c2941b276575c7a8cfbe8a282910fd",
       "requiredPermissions": [
         "cfdi:view",
         "cfdi:issue",
@@ -866,7 +866,7 @@
       "gateKind": "FEATURE"
     },
     "dashboard/facturas/reenviar-descargar-o-cancelar-factura": {
-      "sha256": "52b760853dc278aaf3b65537432982209106307414dca7181d07604f488ae7a8",
+      "sha256": "e6a3f490db02edf0035cc13edf12f19ef1ab3b4bcee371ae7fc37ce1917bbfc4",
       "requiredPermissions": [
         "cfdi:view"
       ],
@@ -1384,7 +1384,7 @@
       "gateKind": "FEATURE"
     },
     "dashboard/ventas/crear-liga-pago": {
-      "sha256": "4a4e5b0055c996a5a43d3b2b7674c120cf72404be4ac8ec74bc8b173a30c3ab9",
+      "sha256": "1fd1e9eab2c75fe7adda50095cbe807bc4e4999114ea72d34311362abf061730",
       "requiredPermissions": [
         "payment-link:create"
       ]
@@ -1570,7 +1570,7 @@
       "requiredPermissions": []
     },
     "tpv/mesas/abrir-mesa-y-enviar-ronda": {
-      "sha256": "6d3ae9297deb33622e2ec28769446f08eaa4c3d2f91cb7fa2b28ef6dc710454b",
+      "sha256": "0c4f49bebc64f6bbcc27becaaea3e436acddc9dcfb8c80ccfc4ca78a82f04a42",
       "requiredPermissions": [
         "tables:update",
         "orders:create"
@@ -1579,7 +1579,7 @@
       "gateKind": "FEATURE"
     },
     "tpv/mesas/cancelar-cuenta": {
-      "sha256": "4330e9260d40c68acc25979f3596ba4ae140ca7c8d1d7e26f41746617dabe525",
+      "sha256": "6ffc67295f45923717a451aeed797d7abfa0406ced59b51ae6c9a1c018d51491",
       "requiredPermissions": [
         "orders:cancel-unpaid"
       ],
@@ -1587,10 +1587,16 @@
       "gateKind": "FEATURE"
     },
     "tpv/mesas/cobrar-cuenta-de-mesa": {
-      "sha256": "b785c3f56f15011d9a9b43bbedf4e34ff52bfc050a0d16ebc3d842e7b1ac4f45",
+      "sha256": "2f91ce012b80556e4ac12787a7388d164fa23d9cca00b50c07347ed26ebf9f3a",
       "requiredPermissions": [
         "payments:create"
       ],
+      "featureCode": "TABLE_SERVICE",
+      "gateKind": "FEATURE"
+    },
+    "tpv/mesas/colores-de-mesa-por-tiempo": {
+      "sha256": "1273e1cafefc165d406cb5ef9c2fbd5ba7cc583b98225af11c8db78309ba93e3",
+      "requiredPermissions": [],
       "featureCode": "TABLE_SERVICE",
       "gateKind": "FEATURE"
     },
@@ -1640,7 +1646,7 @@
       ]
     },
     "tpv/recibos/imprimir-y-reimprimir-recibo": {
-      "sha256": "e2c8fa07b845626972ae229633d77846a32095ccec4b6bee06bbc7be261be515",
+      "sha256": "24727484c94f4c9049607b9034366d3685c8a5d7f2a591b495ad54ce609342e7",
       "requiredPermissions": [
         "payments:read"
       ]
@@ -1816,7 +1822,7 @@
       ]
     },
     "windows/cobro/dar-descuento-o-cortesia": {
-      "sha256": "c0de68868322caa344e95413288ef087e85080b4ac2241737c2629132e7c6c66",
+      "sha256": "3638d8297fb0dd321049b891c43963affbdd7cfccdf8fbd8d9e735dade34177e",
       "requiredPermissions": [
         "discounts:apply"
       ]
@@ -1977,7 +1983,7 @@
       "gateKind": "FEATURE"
     },
     "windows/lealtad/sello-que-no-se-sumo": {
-      "sha256": "aadf0f3d82d9f72ea5793e622122b8ad4bfd9007ce8db9812ea8d71cf5d628ce",
+      "sha256": "12db99ab858121c5aeb4d6e90895c92436ba79c805931efc5311bc4c19984c46",
       "requiredPermissions": [],
       "featureCode": "LOYALTY_PROGRAM",
       "gateKind": "FEATURE"
@@ -2017,7 +2023,7 @@
       "gateKind": "FEATURE"
     },
     "windows/mesas/abrir-mesa-y-ordenar": {
-      "sha256": "d27900750f47d43f650e6832777f85d4f430af0414410367697fcab7accd3ae5",
+      "sha256": "3186adcff5eb932728897e5edcca9c1c10011594bb67d62348f45bf69e6acb93",
       "requiredPermissions": [
         "orders:create"
       ],
@@ -2113,7 +2119,7 @@
       "gateKind": "FEATURE"
     },
     "windows/recibos/imprimir-y-reimprimir-recibo": {
-      "sha256": "781c3f314bf7e53321167623799d663e2b60e9b6d140143c22e8e64405f0d2d4",
+      "sha256": "a15e6108279d77d1391274c87cfe61ff98d1285949408beac97baeb4b5ffdb83",
       "requiredPermissions": []
     },
     "windows/reembolsos/hacer-cambio": {

@@ -21,6 +21,7 @@ import { ORDEN_RECIBO_CANONICO, reciboCanonicoDelPago } from '../shared/reciboCa
 import { productosDelSnapshot } from '../shared/productosDelRecibo'
 import { redondeoDelRecibo } from '../shared/redondeoDeEfectivo'
 import { nombreEnElRecibo } from '../shared/nombreDelPago'
+import { agruparCombos, nombresDeLosCombos } from '../shared/combosDelRecibo'
 
 // Main function to generate and store a digital receipt
 export async function generateAndStoreReceipt(paymentId: string, recipientEmail?: string): Promise<DigitalReceipt>
@@ -184,6 +185,8 @@ export async function generateAndStoreReceipt(
     }),
   )
 
+  const nombresDeCombos = await nombresDeLosCombos(db, orderItems)
+
   // Create data snapshot with all information needed to render the receipt
   const baseAmount = parseFloat(payment.amount.toString())
   const tipAmount = parseFloat(payment.tipAmount.toString())
@@ -217,27 +220,46 @@ export async function generateAndStoreReceipt(
     order: {
       id: order.id,
       number: typeof order.orderNumber === 'number' ? order.orderNumber : 0,
-      items: orderItemsWithModifiers.map(item => {
-        // Prefer denormalized productName (always set at create time, survives
-        // product deletion). Fall back to live product relation, then to
-        // "Importe personalizado" for custom line items with no productId.
-        const name = item.productName || item.product?.name || 'Importe personalizado'
-        const unitPrice = parseFloat(item.unitPrice?.toString() || '0')
-        // D41 «C»: la cortesía en $0 se pinta a su bruto cuando el desglose la sumó (los renglones cuadran con el subtotal).
-        const totalPrice = totalDelRenglonEnElTicket(item, totalesDelCobro)
-        return {
-          name,
-          quantity: item.quantity,
-          price: unitPrice,
-          totalPrice,
-          // Venta por peso: kilos pesados (price = precio por kg); null en líneas normales.
-          weightKg: item.weightQuantity != null ? parseFloat(item.weightQuantity.toString()) : null,
-          modifiers: item.modifiers.map(mod => ({
-            name: mod.name || mod.modifier?.name || 'Modificador',
-            price: parseFloat(mod.price?.toString() || mod.modifier?.price?.toString() || '0'),
-          })),
-        }
-      }),
+      items: agruparCombos<ReceiptDataSnapshot['order']['items'][number]>(
+        orderItemsWithModifiers.map(item => {
+          // Prefer denormalized productName (always set at create time, survives
+          // product deletion). Fall back to live product relation, then to
+          // "Importe personalizado" for custom line items with no productId.
+          const name = item.productName || item.product?.name || 'Importe personalizado'
+          const unitPrice = parseFloat(item.unitPrice?.toString() || '0')
+          // D41 «C»: la cortesía en $0 se pinta a su bruto cuando el desglose la sumó (los renglones cuadran con el subtotal).
+          const totalPrice = totalDelRenglonEnElTicket(item, totalesDelCobro)
+          return {
+            combo: item.orderPromotionId,
+            cortesia: item.isCortesia,
+            total: totalPrice,
+            renglon: {
+              name,
+              quantity: item.quantity,
+              price: unitPrice,
+              totalPrice,
+              // Venta por peso: kilos pesados (price = precio por kg); null en líneas normales.
+              weightKg: item.weightQuantity != null ? parseFloat(item.weightQuantity.toString()) : null,
+              modifiers: item.modifiers.map(mod => ({
+                name: mod.name || mod.modifier?.name || 'Modificador',
+                price: parseFloat(mod.price?.toString() || mod.modifier?.price?.toString() || '0'),
+              })),
+            },
+          }
+        }),
+        nombresDeCombos,
+        (name, total) => ({ name, quantity: 1, price: total, totalPrice: total, weightKg: null, modifiers: [] }),
+        (renglon, sufijo) => ({
+          ...renglon,
+          name: renglon.name + sufijo,
+          price: 0,
+          totalPrice: 0,
+          weightKg: null,
+          // Pieza regalada: su extra tampoco se cobró, y el recibo web diría «+$10.00 incluido».
+          modifiers: sufijo ? renglon.modifiers.map(m => ({ ...m, price: 0 })) : renglon.modifiers,
+          pieza: true,
+        }),
+      ),
       subtotal: parseFloat(order.subtotal.toString()),
       taxAmount: parseFloat((order.taxAmount || (order as any).tax || 0).toString()), // Standardized to taxAmount
       total: parseFloat(order.total.toString()),

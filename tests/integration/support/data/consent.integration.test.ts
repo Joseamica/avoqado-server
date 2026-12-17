@@ -4,7 +4,7 @@ import { getDataAccess, grantDataAccess, readDataValidity } from '@/services/sup
 import { SUPPORT_DATA_NOTICE, supportDataNoticeHash } from '@/services/support/data/texts'
 import { getLinkStatus, unlink } from '@/services/support/link.service'
 import { venueDayKey } from '@/utils/venueDateKeys'
-import { changeSupportDataNotice } from '@tests/__helpers__/supportData'
+import { changeSupportDataNotice, esperarElCambioDeDia } from '@tests/__helpers__/supportData'
 
 const tag = `support-data-consent-${Date.now()}`
 const phone = `+5255${String(Date.now()).slice(-8)}`
@@ -73,6 +73,7 @@ beforeAll(async () => {
 })
 
 beforeEach(async () => {
+  await esperarElCambioDeDia()
   Object.assign(process.env, DATA_ON)
   await prisma.staffVenue.updateMany({ where: { staffId }, data: { role: 'VIEWER', active: true } })
   await prisma.venue.update({ where: { id: northId }, data: { kycStatus: 'NOT_SUBMITTED', status: 'ACTIVE' } })

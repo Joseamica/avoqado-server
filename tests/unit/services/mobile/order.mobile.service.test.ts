@@ -1355,6 +1355,31 @@ describe('cancelOrder — guard against live terminal charges', () => {
       expect(prismaMock.order.update).not.toHaveBeenCalled()
     })
 
+    // hz:95925cb6:D16: la respuesta de «Anular» se perdió y la cola la repite con su `esperado`: ya está anulada, no «cambió de lugar»
+    // (salía la franja falsa «1 operación necesita revisión»). hz:95925cb6:D1 ya la daba por hecha sin `esperado`.
+    it('🔴 ya anulada ⇒ se da por hecha, sin reescribir la cuenta', async () => {
+      prismaMock.order.findMany.mockResolvedValue([
+        { id: 'order-1', tableId: null, status: 'CANCELLED', paymentStatus: 'PENDING', servedById: null },
+      ])
+      prismaMock.order.findUnique.mockResolvedValue({ id: 'order-1', paymentStatus: 'PENDING', status: 'CANCELLED' })
+      await expect(cancelOrder('venue-1', 'order-1', 'x', 'staff-1', undefined, { tableId: null })).resolves.toBeUndefined()
+      expect(prismaMock.order.update).not.toHaveBeenCalled()
+    })
+
+    // Codex r1 #2: «Fusionar cuentas» deja el origen CANCELLED, pero sus productos se siguen debiendo en la otra cuenta.
+    it('🔴 cancelada porque se UNIÓ a otra ⇒ 409 ORDER_MOVED: nadie anuló esos productos', async () => {
+      prismaMock.order.findMany.mockResolvedValue([
+        { id: 'order-1', tableId: null, status: 'CANCELLED', paymentStatus: 'PENDING', servedById: null },
+      ])
+      prismaMock.order.findUnique.mockResolvedValue({ id: 'order-1', paymentStatus: 'PENDING', status: 'CANCELLED' })
+      prismaMock.order.count.mockResolvedValue(1)
+      await expect(cancelOrder('venue-1', 'order-1', 'x', 'staff-1', undefined, { tableId: null })).rejects.toMatchObject({
+        statusCode: 409,
+        code: 'ORDER_MOVED',
+      })
+      expect(prismaMock.order.update).not.toHaveBeenCalled()
+    })
+
     it('ya cobrada ⇒ 409 ORDER_MOVED (no el 400 de hoy) y no se anula', async () => {
       prismaMock.order.findUnique.mockResolvedValue({ id: 'order-1', paymentStatus: 'PAID', status: 'CONFIRMED' })
       await expect(cancelOrder('venue-1', 'order-1', 'x', 'staff-1', undefined, { tableId: null })).rejects.toMatchObject({

@@ -97,22 +97,28 @@ describe('getMarketBenchmark', () => {
     expect(result.productId).toBe('prod-001')
     expect(result.currency).toBe('MXN')
     expect(result.medianEstimate).toBe(65)
-    expect(result.confidence).toBe('high')
+    expect(result.confidence).toBe('medium') // la IA dijo «high», pero no ve precios reales
     expect(result.comparablesFound).toBe(3) // CLOSED_PERMANENTLY filtered out
     expect(result.comparableVenues).toContain('Starbucks Polanco')
     expect(result.cached).toBe(false)
   })
 
-  it('uses Product.cost for quantity products (no recipe)', async () => {
-    prismaMock.product.findFirst.mockResolvedValue(baseProduct({ recipe: null, cost: new Decimal(68) }) as any)
+  // hz:21f7a41b:D1 — con el precio o el costo a la vista, la IA repetía el precio del negocio como si fuera el del mercado
+  it('no le dice a la IA ni el precio ni el costo del negocio', async () => {
+    prismaMock.product.findFirst.mockResolvedValue(
+      baseProduct({ price: new Decimal(987.5), cost: new Decimal(654.25), recipe: { totalCost: new Decimal(321.75) } }) as any,
+    )
     fetchMock.mockResolvedValueOnce(placesOk)
-    mockChatCompletionsCreate.mockResolvedValueOnce(openAiOk({ medianEstimate: 90 }))
+    mockChatCompletionsCreate.mockResolvedValueOnce(openAiOk())
 
-    const result = await getMarketBenchmark('venue-1', 'prod-001')
-    expect(result.medianEstimate).toBe(90)
-    // Prompt should mention the wholesale cost — verify the prompt content
-    const prompt = mockChatCompletionsCreate.mock.calls[0][0].messages[1].content
-    expect(prompt).toContain('Costo unitario: 68')
+    await getMarketBenchmark('venue-1', 'prod-001')
+
+    const enviado = JSON.stringify(mockChatCompletionsCreate.mock.calls)
+    expect(enviado).toContain('Cappuccino chico')
+    expect(enviado).not.toMatch(/987|654|321/)
+    expect(enviado).not.toMatch(/precio actual|costo unitario/i)
+    // Sin esto, la botella de un antro salía a precio de vinatería.
+    expect(enviado).toContain('no el de una tienda')
   })
 
   it('returns cached result on second call within TTL', async () => {
@@ -283,6 +289,8 @@ describe('getMarketBenchmark', () => {
       expect(encargo(0)).toContain('CLOTHING')
       expect(tipoBuscado()).toBe('clothing_store')
       expect(encargo(1)).toContain('LUGARES CERCANOS (a 1km, tiendas de ropa)')
+      // El precio lo estima el modelo que sí distingue lo que cobra cada tipo de lugar; el barato sólo elige el tipo.
+      expect(mockChatCompletionsCreate.mock.calls.map(([c]) => c.model)).toEqual(['gpt-4o-mini', 'gpt-4.1'])
       expect(encargo(1)).not.toMatch(/restaurante/i)
       expect(result.medianEstimate).toBe(899)
     })

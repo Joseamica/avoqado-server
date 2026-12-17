@@ -169,9 +169,7 @@ export async function getTerminalsData(
   const [terminals, total] = await prisma.$transaction([
     prisma.terminal.findMany({
       where: whereClause,
-      orderBy: {
-        name: 'asc', // Ordenar alfabéticamente por nombre
-      },
+      orderBy: [{ name: 'asc' }, { id: 'asc' }], // alfabético; el id desempata nombres repetidos entre páginas
       skip,
       take,
       include: {

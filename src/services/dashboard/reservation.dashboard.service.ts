@@ -1022,7 +1022,7 @@ export async function getReservations(venueId: string, filters: ReservationFilte
     prisma.reservation.findMany({
       where,
       include: RESERVATION_INCLUDE,
-      orderBy: { startsAt: 'asc' },
+      orderBy: [{ startsAt: 'asc' }, { id: 'asc' }],
       skip,
       take: pageSize,
     }),

@@ -10,7 +10,7 @@ featureCode: TABLE_SERVICE
 gateKind: FEATURE
 versionMin: 2.9.1
 sourceRepo: avoqado-tpv
-sourceRef: 031f14db2969606125a4a04c9f8f30bdd402a660
+sourceRef: 0b8e548eecbe1dcae189596e173b218f18e4a045
 keywords:
   - cancelar cuenta
   - cancelar mesa
@@ -31,4 +31,4 @@ No se puede deshacer: la cuenta se cancela con lo que ya se envió a cocina. La 
 
 ## Sin internet
 
-Si no hay conexión, sale «Sin conexión — cancelación guardada; se sincronizará sola»: la cancelación quedó guardada en la terminal.
+Si no hay conexión, sale «Sin conexión — cancelación guardada; se sincronizará sola»: la cancelación quedó guardada en la terminal. También puede salir «Cancelación guardada: se hará en cuanto suba lo que falta»: primero sube lo que enviaste a esa mesa y luego se cancela sola. Mientras tanto la mesa puede seguir ocupada en el plano.

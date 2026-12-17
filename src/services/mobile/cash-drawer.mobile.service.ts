@@ -1246,7 +1246,7 @@ export async function getHistory(
     prisma.cashDrawerSession.findMany({
       where: { venueId, status: 'CLOSED', ...(sesionId ? { id: sesionId } : {}) },
       include: { events: eventosDelCorte({ orderBy: { createdAt: 'asc' } }) },
-      orderBy: { closedAt: 'desc' },
+      orderBy: [{ closedAt: 'desc' }, { id: 'desc' }],
       skip,
       take: pageSize,
     }),
