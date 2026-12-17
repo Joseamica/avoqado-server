@@ -2422,6 +2422,8 @@ async function rechazoDeVentaDeCitaUnida(
 ): Promise<unknown> {
   const choco = esChoqueDelUnico(error, UNICO_CUENTA_DE_LA_RESERVA)
   if (!folioDelCarrito || (!choco && !esRechazoDeLaCita(error))) return error
+  // En línea el rechazo ya dice todo: sin otra lectura que, con la base llena, lo cambiaría por un 500 (Codex r2 #2).
+  if (!choco && input.isOfflineReplay !== true) return error
   // hz:ca62cbc2:D1: la cuenta y el caso son de la reserva de hoy, no del folio de antes de un cambio de clase. Todo se lee en la misma
   // foto: otro cambio a media lectura se llevaría la cuenta y saldría el 500 (Codex r1 #2).
   const { reservationId, propia, unida } = await prisma.$transaction(
@@ -2434,7 +2436,8 @@ async function rechazoDeVentaDeCitaUnida(
       })
       return { reservationId, propia, unida: propia ? null : await cuentaUnidaDeLaLlegada(tx, { reservationId, venueId }) }
     },
-    { isolationLevel: Prisma.TransactionIsolationLevel.RepeatableRead },
+    // Espera por conexión como una consulta suelta (10 s), no los 2 s de una transacción.
+    { isolationLevel: Prisma.TransactionIsolationLevel.RepeatableRead, maxWait: 10_000 },
   )
   let rechazo = error
   if (propia) rechazo = new ConflictError(textoDeCitaConCuenta(propia), RESERVATION_ORDER_EXISTS)

@@ -9,7 +9,9 @@
  * PARAR y preguntar: no se cancela dinero cobrado desde un script.
  *
  * También lista las cuentas que se quedaron en el folio VIEJO de una clase que se cambió (hz:ca62cbc2:D1): las ventas nuevas ya siguen
- * el cambio, pero una de antes del arreglo dejaría abrir otra cuenta al llegar la clienta. Medido el 17-dic-2026 en producción: 0.
+ * el cambio, pero una de antes del arreglo dejaría abrir otra cuenta al llegar la clienta. También las canceladas: el cambio de clase se
+ * lleva todas, y el dinero tardío las revive (Codex r2 #1). Medido el 17-dic-2026 en producción: 0. Correrlo otra vez DESPUÉS de
+ * publicar, ya sin el servidor anterior, cubre lo que se haya vendido mientras tanto.
  *
  *   npx tsx scripts/audit-duplicate-reservation-orders.ts
  *   (contra prod: exportar DATABASE_URL de sólo lectura; el script NO escribe nada.
@@ -25,13 +27,10 @@ async function cuentasEnElFolioViejo() {
     SELECT o."id", o."venueId", r."id" AS "vieja", r."changedToReservationId" AS "siguiente", o."paymentStatus"::text AS "paymentStatus"
     FROM "Order" o JOIN "Reservation" r ON r."id" = o."reservationId"
     WHERE r."changedToReservationId" IS NOT NULL
-      AND (o."status" NOT IN ('CANCELLED', 'DELETED') OR o."mergedIntoOrderId" IS NOT NULL)
     ORDER BY o."createdAt"
   `
   if (filas.length === 0) return console.log('✅ Ninguna cuenta se quedó en el folio viejo de una clase cambiada.')
-  console.log(
-    `⚠️  ${filas.length} cuenta(s) en el folio viejo de una clase cambiada — ligarlas A MANO a la reserva de hoy antes de publicar:`,
-  )
+  console.log(`⚠️  ${filas.length} cuenta(s) en el folio viejo de una clase cambiada — ligarlas A MANO a la reserva de hoy:`)
   for (const f of filas) console.log(`  cuenta ${f.id} (${f.paymentStatus}) · negocio ${f.venueId} · reserva ${f.vieja} → ${f.siguiente}`)
   process.exitCode = 2
 }

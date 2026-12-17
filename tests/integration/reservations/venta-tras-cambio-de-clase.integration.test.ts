@@ -324,6 +324,21 @@ describe('hz:ca62cbc2:D1 — la venta de una clase cambiada queda en la reserva 
     expect(await cuentas([vieja.id, nueva.id])).toHaveLength(0)
   })
 
+  it('🔴 Codex r2 #2: con la base sin conexiones libres, un rechazo que ya se conoce sale tal cual en línea, no como un 500', async () => {
+    const vieja = await reserva({ depositStatus: 'PAID', depositAmount: 100, depositPaidAt: new Date() })
+    await cambiar(vieja.id)
+    const abrir = prisma.$transaction.bind(prisma) as any
+    const espia = jest.spyOn(prisma, '$transaction').mockImplementation(((cuerpo: any, opciones: any) => {
+      if (opciones?.isolationLevel !== 'RepeatableRead') return abrir(cuerpo, opciones)
+      return Promise.reject(
+        new Prisma.PrismaClientKnownRequestError('Unable to start a transaction', { code: 'P2028', clientVersion: 'x' }),
+      )
+    }) as any)
+    const error: any = await vender(vieja.id).catch(e => e)
+    espia.mockRestore()
+    expect(error).toMatchObject({ statusCode: 409, code: 'RESERVATION_PREPAYMENT_NEEDS_CHECK_IN' })
+  })
+
   it('🔴 la venta y el cambio en el mismo segundo: la venta todavía no confirma cuando se pide el cambio', async () => {
     const vieja = await reserva()
     let soltar!: () => void
