@@ -465,6 +465,7 @@ import { horaDeLaVenta } from '../mobile/precioQueVioElCliente'
 import { conHoraRealDelAparato, horaRealDelAparato, llegadaDeLaPeticion } from '../shared/horaRealDelAparato'
 import { prepararCajaDelCobro } from '../shared/cajaDelCobro'
 import { cajaDelPago } from '../shared/cajaDelAparato'
+import { desgloseParaLaTerminal } from '../shared/ticketTotals'
 
 /**
  * Se lanza DENTRO de la transacción para abortarla sin escribir DINERO; el `catch` la convierte
@@ -998,7 +999,7 @@ async function responderSegundaCaptura(
 export function mapDigitalReceiptResponse<T extends { accessKey: string }>(
   receipt: T | null | undefined,
   autofacturaAvailable = false,
-): (T & { receiptUrl: string; autofacturaAvailable: boolean }) | null {
+): (T & { receiptUrl: string; autofacturaAvailable: boolean } & ReturnType<typeof desgloseParaLaTerminal>) | null {
   if (!receipt) return null
   // Purely ADDITIVE: keep every field the idempotent branches already returned (id, accessKey,
   // dataSnapshot, status, …) and just ADD the constructed `receiptUrl` the TPV client needs.
@@ -1007,6 +1008,7 @@ export function mapDigitalReceiptResponse<T extends { accessKey: string }>(
     ...receipt,
     receiptUrl: `${process.env.FRONTEND_URL || 'https://dashboardv2.avoqado.io'}/receipts/public/${receipt.accessKey}`,
     autofacturaAvailable,
+    ...desgloseParaLaTerminal((receipt as { dataSnapshot?: unknown }).dataSnapshot),
   }
 }
 
@@ -5370,6 +5372,7 @@ export async function recordOrderPayment(
           accessKey: digitalReceipt.accessKey,
           receiptUrl: `${process.env.FRONTEND_URL || 'https://dashboardv2.avoqado.io'}/receipts/public/${digitalReceipt.accessKey}`,
           autofacturaAvailable,
+          ...desgloseParaLaTerminal(digitalReceipt.dataSnapshot),
         }
       : null,
   }
@@ -6833,6 +6836,7 @@ export async function recordFastPayment(
           accessKey: digitalReceipt.accessKey,
           receiptUrl: `${process.env.FRONTEND_URL || 'https://dashboardv2.avoqado.io'}/receipts/public/${digitalReceipt.accessKey}`,
           autofacturaAvailable,
+          ...desgloseParaLaTerminal(digitalReceipt.dataSnapshot),
         }
       : null,
     // Campo ADITIVO: qué pasó con el cliente de esta venta. Un POS viejo lo ignora; los

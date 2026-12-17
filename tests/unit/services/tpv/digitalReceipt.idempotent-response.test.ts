@@ -70,6 +70,26 @@ describe('ensureDigitalReceiptResponse — respuesta idempotente sin recibo', ()
 
   // Regresión del mapeador base: sigue devolviendo null cuando no hay recibo. Es correcto como
   // MAPEO puro — el arreglo fue no usarlo directo en las ramas idempotentes, no cambiarlo.
+  it('hz:eee2741e:D3: la terminal recibe los nombres del descuento que congeló el recibo, sin la cortesía en $0; sin nombres, sin llave', () => {
+    const totales = { kind: 'COBRO', desglosado: true, subtotal: 120, serviceCharge: 0, addedTax: 0, tip: 0, total: 85 }
+    const con = (t: object) => mapDigitalReceiptResponse({ accessKey: 'k', dataSnapshot: { ticketTotals: { ...totales, ...t } } })
+    expect(
+      con({
+        discount: 35,
+        cortesia: 20,
+        discounts: [
+          { name: 'Martes 2x1', amount: 15 },
+          { name: 'Cortesía', amount: 20 },
+        ],
+      })?.discounts,
+    ).toEqual([{ name: 'Martes 2x1', amount: 15 }])
+    expect(con({ discount: 35 })).not.toHaveProperty('discounts')
+    // El cargo por servicio viaja aparte; sin cargo, sin llave.
+    expect(con({ serviceCharge: 15 })).toHaveProperty('serviceCharge', 15)
+    expect(con({})).not.toHaveProperty('serviceCharge')
+    expect(mapDigitalReceiptResponse({ accessKey: 'k' })).not.toHaveProperty('discounts')
+  })
+
   it('mapDigitalReceiptResponse (mapeo puro) sigue devolviendo null sin recibo', () => {
     expect(mapDigitalReceiptResponse(null)).toBeNull()
     expect(mapDigitalReceiptResponse(undefined)).toBeNull()

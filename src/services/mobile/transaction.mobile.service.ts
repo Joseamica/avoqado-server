@@ -18,6 +18,7 @@ import { centavosDevueltosPorComponente, centavosYaDevueltos } from '../shared/d
 import { comprobanteDelPago, cortesiaEnCeroDe, totalDelRenglonEnElTicket, totalesSinLaCortesia } from '../shared/ticketTotals'
 import { copiaGuardada } from '../shared/lineasDelTicket'
 import { fotocopiaDelRecibo } from '../shared/fotocopiaDelRecibo'
+import { nombresDeLosCombos } from '../shared/combosDelRecibo'
 import { seDevuelveEnTerminal, sePuedeEscogerComoDevolver } from '../tpv/terminalRefundTarget'
 import { isGiftCardTenderKind } from '../giftCards/giftCardTender'
 import {
@@ -246,6 +247,7 @@ export async function getTransactionDetail(venueId: string, paymentId: string) {
               isCortesia: true,
               discountAmount: true,
               orderPromotionId: true,
+              weightQuantity: true,
               // «Ventas» del POS (5-dic): en qué tiempo iba cada producto, para agruparlos en el detalle (`tiemposDeLaVenta`).
               course: true,
               serviceCourse: true,
@@ -276,6 +278,7 @@ export async function getTransactionDetail(venueId: string, paymentId: string) {
 
   const { fields, itemExtras } = await exchangeDetailFields(prisma, venueId, paymentId)
   const tiempos = await tiemposDeLaVenta(venueId, payment.order?.items ?? [])
+  const nombresDeCombos = await nombresDeLosCombos(prisma, payment.order?.items ?? [])
   const cobroParaDevolver = { ...payment, tenderSystemKind: payment.tenderType?.systemKind ?? null }
   const saldo = esDevolucionASaldoAFavor(payment) ? (await saldosAFavorDeReembolsos(venueId, [payment.id])).get(payment.id) : undefined
 
@@ -447,6 +450,16 @@ export async function getTransactionDetail(venueId: string, paymentId: string) {
           price: Number(m.price),
         })),
         ...itemExtras.get(item.id),
+        // Aditivos (hz:eee2741e:D2), para el papel de la reimpresión: de qué combo es la pieza (se agrupan por `orderPromotionId`) y los
+        // kilos de lo vendido por peso. Ausentes en lo demás.
+        ...(item.orderPromotionId
+          ? {
+              orderPromotionId: item.orderPromotionId,
+              promotionName: nombresDeCombos.get(item.orderPromotionId) ?? 'Combo',
+              ...(item.isCortesia ? { isCortesia: true } : {}),
+            }
+          : {}),
+        ...(item.weightQuantity != null ? { weightQuantity: Number(item.weightQuantity) } : {}),
         // Aditivo: sólo si la venta trae tiempos (`courseLabel` «Aperitivos», `courseOrder` su lugar). Sin tiempos, como antes.
         ...tiempos.get(item.id),
       }
