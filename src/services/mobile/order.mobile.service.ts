@@ -2400,28 +2400,32 @@ const esRechazoDeLaCita = (error: unknown): error is ConflictError =>
   error instanceof ConflictError && RECHAZOS_DE_LA_CITA.includes(error.code ?? '')
 
 /**
- * El rechazo por la otra cuenta de la cita: la propia, abierta o pagada, o la que la recibió; null si no hay. `reservationId` es la de
- * hoy. Se lee PRIMERO la propia: una cuenta viva puede unirse entre las dos lecturas, una unida nunca vuelve a estar sola (hz:e1c9f36f:D3).
+ * El rechazo por la otra cuenta de la cita (y cuál es): la propia, abierta o pagada, o la que la recibió; null si no hay. `reservationId`
+ * es la de hoy. Se lee PRIMERO la propia: una cuenta viva puede unirse entre las dos lecturas, una unida nunca vuelve a estar sola (hz:e1c9f36f:D3).
  */
 async function rechazoPorLaCuentaDeLaCita(
   tx: Prisma.TransactionClient,
   { reservationId, venueId }: { reservationId: string; venueId: string },
-): Promise<ConflictError | null> {
+): Promise<{ error: ConflictError; orderId?: string } | null> {
   const propia = await tx.order.findFirst({
     where: { reservationId, venueId, mergedIntoOrderId: null, status: { notIn: ALIVE_ORDER_EXCLUDED_STATUSES } },
-    select: { orderNumber: true, status: true, paymentStatus: true },
+    select: { id: true, orderNumber: true, status: true, paymentStatus: true },
   })
-  if (propia) return new ConflictError(textoDeCitaConCuenta(propia), RESERVATION_ORDER_EXISTS)
+  if (propia) return { error: new ConflictError(textoDeCitaConCuenta(propia), RESERVATION_ORDER_EXISTS), orderId: propia.id }
   const unida = await cuentaUnidaDeLaLlegada(tx, { reservationId, venueId })
-  return unida ? errorDeCitaUnida(unida.destino) : null
+  return unida && { error: errorDeCitaUnida(unida.destino), orderId: unida.destino?.id }
 }
 
 /**
  * hz:62375354:D2 · ¿La venta de este carrito se rechazaría HOY por su cita? El POS lo pregunta al abrir el cobro, antes de que la cajera
  * reciba el dinero. Sólo lee, y contesta con las mismas reglas y textos que `crearVentaDeMostradorEnTx`, que es quien decide: entre esta
  * respuesta y la venta otra caja puede ganarle. Null = se puede (también un folio desconocido: la venta sólo le quita la liga).
+ * `orderId` es la cuenta que estorba: el POS no avisa si es la de una venta que él mismo está cancelando.
  */
-export async function rechazoDeCobrarLaCita(venueId: string, folioDelCarrito: string): Promise<{ code: string; message: string } | null> {
+export async function rechazoDeCobrarLaCita(
+  venueId: string,
+  folioDelCarrito: string,
+): Promise<{ code: string; message: string; orderId?: string } | null> {
   const rechazo = await prisma.$transaction(
     async tx => {
       const reservationId = await leerReservaDeHoy(tx, { reservationId: folioDelCarrito, venueId })
@@ -2431,12 +2435,12 @@ export async function rechazoDeCobrarLaCita(venueId: string, folioDelCarrito: st
       })
       if (!reserva) return null
       if (reservaTraeAnticipoPorAplicar(reserva))
-        return new ConflictError(MENSAJE_LA_RESERVA_TRAE_ANTICIPO, RESERVATION_PREPAYMENT_NEEDS_CHECK_IN)
+        return { error: new ConflictError(MENSAJE_LA_RESERVA_TRAE_ANTICIPO, RESERVATION_PREPAYMENT_NEEDS_CHECK_IN) }
       return rechazoPorLaCuentaDeLaCita(tx, { reservationId, venueId })
     },
     { isolationLevel: Prisma.TransactionIsolationLevel.RepeatableRead },
   )
-  return rechazo && { code: rechazo.code!, message: rechazo.message }
+  return rechazo && { code: rechazo.error.code!, message: rechazo.error.message, orderId: rechazo.orderId }
 }
 
 /**
@@ -2473,7 +2477,7 @@ async function rechazoDeVentaDeCitaUnida(
     // Espera por conexión como una consulta suelta (10 s), no los 2 s de una transacción.
     { isolationLevel: Prisma.TransactionIsolationLevel.RepeatableRead, maxWait: 10_000 },
   )
-  const rechazo = porSuCuenta ?? error
+  const rechazo = porSuCuenta?.error ?? error
   if (!esRechazoDeLaCita(rechazo)) return rechazo
   if (input.isOfflineReplay !== true) return rechazo
   const paraLaCola = new BadRequestError(rechazo.message, rechazo.code)

@@ -642,7 +642,7 @@ export const quoteStampReward = async (req: Request, res: Response, next: NextFu
 
 /**
  * hz:62375354:D2: antes de recibir el dinero, ¿la cita del carrito todavía se puede cobrar? 200 siempre que se pudo revisar:
- * `{ chargeable: true }` o `{ chargeable: false, code, message }`, con el código y el texto con que la venta se rechazaría.
+ * `{ chargeable: true }` o `{ chargeable: false, code, message, orderId? }`, con el código y el texto con que la venta se rechazaría.
  *
  * @route GET /api/v1/mobile/venues/:venueId/orders/reservation-check/:reservationId
  */
