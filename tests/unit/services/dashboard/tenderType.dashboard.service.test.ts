@@ -171,12 +171,12 @@ describe('tenderType.dashboard.service', () => {
     describe('la forma de pago de un canal conectado no se renombra', () => {
       const rappi = { ...existingCustom, name: 'Rappi', normalizedName: 'rappi', systemKind: null }
 
-      it('con Rappi conectado, cambiarle el nombre a «Rappi» se rechaza sin tocar nada', async () => {
+      it('con Rappi conectado (o desconectado: cualquier estado), cambiarle el nombre a «Rappi» se rechaza sin tocar nada', async () => {
         prismaMock.venueTenderType.findFirst.mockResolvedValue(rappi as any)
         prismaMock.deliveryChannelLink.findFirst.mockResolvedValue({ id: 'link-1' } as any)
 
         await expect(updateTenderType(VENUE, 'tt-1', 3, { name: 'Rappi 25%' })).rejects.toThrow(
-          'La forma de pago «Rappi» la usa tu conexión con Rappi',
+          'Con la forma de pago «Rappi» se registran tus pedidos de Rappi, también si desconectas la app',
         )
         expect(prismaMock.deliveryChannelLink.findFirst).toHaveBeenCalledWith(
           expect.objectContaining({ where: { venueId: VENUE, provider: 'RAPPI' } }),
