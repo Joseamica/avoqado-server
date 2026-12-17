@@ -2701,12 +2701,20 @@
         "sourceRef": "8ab4fe2e2803aa7428db19e3e42c9585cffa0434"
       },
       {
+        "pagina": "android/lealtad/sello-que-no-se-sumo",
+        "sourceRef": "098f8f3b5994f9bad53d3880db9b78e0006336a5"
+      },
+      {
         "pagina": "windows/lealtad/aplicar-premio-de-sellos",
         "sourceRef": "e5cbb364133d632f0b27b42e9230fcc988883080"
       },
       {
         "pagina": "windows/lealtad/premio-dice-agrega-producto",
         "sourceRef": "8ab4fe2e2803aa7428db19e3e42c9585cffa0434"
+      },
+      {
+        "pagina": "windows/lealtad/sello-que-no-se-sumo",
+        "sourceRef": "098f8f3b5994f9bad53d3880db9b78e0006336a5"
       }
     ],
     "avoqado-android:app/src/main/java/com/avoqado/pos/loyalty/data/PremioPorAplicar.kt": [
@@ -2744,11 +2752,11 @@
     "avoqado-android:app/src/main/java/com/avoqado/pos/loyalty/domain/SelloDeLaVenta.kt": [
       {
         "pagina": "android/lealtad/sello-que-no-se-sumo",
-        "sourceRef": "cbb8e3620ece246979440e4ddff1691358fb2e17"
+        "sourceRef": "098f8f3b5994f9bad53d3880db9b78e0006336a5"
       },
       {
         "pagina": "windows/lealtad/sello-que-no-se-sumo",
-        "sourceRef": "cbb8e3620ece246979440e4ddff1691358fb2e17"
+        "sourceRef": "098f8f3b5994f9bad53d3880db9b78e0006336a5"
       }
     ],
     "avoqado-android:app/src/main/java/com/avoqado/pos/maquina/AjustesDeLaMaquina.kt": [
@@ -3600,7 +3608,7 @@
     "avoqado-android:app/src/main/java/com/avoqado/pos/payment/data/OrderRepository.kt": [
       {
         "pagina": "android/lealtad/sello-que-no-se-sumo",
-        "sourceRef": "cbb8e3620ece246979440e4ddff1691358fb2e17"
+        "sourceRef": "098f8f3b5994f9bad53d3880db9b78e0006336a5"
       },
       {
         "pagina": "windows/cobro/dar-descuento-o-cortesia",
@@ -3608,7 +3616,7 @@
       },
       {
         "pagina": "windows/lealtad/sello-que-no-se-sumo",
-        "sourceRef": "cbb8e3620ece246979440e4ddff1691358fb2e17"
+        "sourceRef": "098f8f3b5994f9bad53d3880db9b78e0006336a5"
       }
     ],
     "avoqado-android:app/src/main/java/com/avoqado/pos/payment/data/PaymentSyncService.kt": [
@@ -3660,7 +3668,7 @@
       },
       {
         "pagina": "android/lealtad/sello-que-no-se-sumo",
-        "sourceRef": "cbb8e3620ece246979440e4ddff1691358fb2e17"
+        "sourceRef": "098f8f3b5994f9bad53d3880db9b78e0006336a5"
       },
       {
         "pagina": "android/mesas/pagar-mesa-con-varias-formas",
@@ -3672,7 +3680,7 @@
       },
       {
         "pagina": "windows/lealtad/sello-que-no-se-sumo",
-        "sourceRef": "cbb8e3620ece246979440e4ddff1691358fb2e17"
+        "sourceRef": "098f8f3b5994f9bad53d3880db9b78e0006336a5"
       },
       {
         "pagina": "windows/mesas/pagar-mesa-con-varias-formas",
@@ -3744,7 +3752,7 @@
       },
       {
         "pagina": "android/lealtad/sello-que-no-se-sumo",
-        "sourceRef": "cbb8e3620ece246979440e4ddff1691358fb2e17"
+        "sourceRef": "098f8f3b5994f9bad53d3880db9b78e0006336a5"
       },
       {
         "pagina": "windows/cobro/cancelar-cobro-en-la-terminal",
@@ -3760,7 +3768,7 @@
       },
       {
         "pagina": "windows/lealtad/sello-que-no-se-sumo",
-        "sourceRef": "cbb8e3620ece246979440e4ddff1691358fb2e17"
+        "sourceRef": "098f8f3b5994f9bad53d3880db9b78e0006336a5"
       }
     ],
     "avoqado-android:app/src/main/java/com/avoqado/pos/payment/domain/CardChargeOutcome.kt": [
@@ -3774,7 +3782,7 @@
       },
       {
         "pagina": "windows/lealtad/sello-que-no-se-sumo",
-        "sourceRef": "cbb8e3620ece246979440e4ddff1691358fb2e17"
+        "sourceRef": "098f8f3b5994f9bad53d3880db9b78e0006336a5"
       }
     ],
     "avoqado-android:app/src/main/java/com/avoqado/pos/payment/domain/OrigenDelCobro.kt": [
@@ -3882,7 +3890,7 @@
       },
       {
         "pagina": "android/lealtad/sello-que-no-se-sumo",
-        "sourceRef": "cbb8e3620ece246979440e4ddff1691358fb2e17"
+        "sourceRef": "098f8f3b5994f9bad53d3880db9b78e0006336a5"
       },
       {
         "pagina": "android/mesas/pagar-mesa-con-varias-formas",
@@ -3934,7 +3942,7 @@
       },
       {
         "pagina": "windows/lealtad/sello-que-no-se-sumo",
-        "sourceRef": "cbb8e3620ece246979440e4ddff1691358fb2e17"
+        "sourceRef": "098f8f3b5994f9bad53d3880db9b78e0006336a5"
       },
       {
         "pagina": "windows/mesas/pagar-mesa-con-varias-formas",
@@ -4004,7 +4012,7 @@
       },
       {
         "pagina": "android/lealtad/sello-que-no-se-sumo",
-        "sourceRef": "cbb8e3620ece246979440e4ddff1691358fb2e17"
+        "sourceRef": "098f8f3b5994f9bad53d3880db9b78e0006336a5"
       },
       {
         "pagina": "android/mesas/pagar-mesa-con-varias-formas",
@@ -4080,7 +4088,7 @@
       },
       {
         "pagina": "windows/lealtad/sello-que-no-se-sumo",
-        "sourceRef": "cbb8e3620ece246979440e4ddff1691358fb2e17"
+        "sourceRef": "098f8f3b5994f9bad53d3880db9b78e0006336a5"
       },
       {
         "pagina": "windows/maquina-de-efectivo/esperando-a-la-maquina",
@@ -4204,7 +4212,7 @@
       },
       {
         "pagina": "android/lealtad/sello-que-no-se-sumo",
-        "sourceRef": "cbb8e3620ece246979440e4ddff1691358fb2e17"
+        "sourceRef": "098f8f3b5994f9bad53d3880db9b78e0006336a5"
       },
       {
         "pagina": "android/recibos/imprimir-y-reimprimir-recibo",
@@ -4244,7 +4252,7 @@
       },
       {
         "pagina": "windows/lealtad/sello-que-no-se-sumo",
-        "sourceRef": "cbb8e3620ece246979440e4ddff1691358fb2e17"
+        "sourceRef": "098f8f3b5994f9bad53d3880db9b78e0006336a5"
       },
       {
         "pagina": "windows/maquina-de-efectivo/cobrar-en-la-maquina-de-efectivo",
@@ -7466,7 +7474,7 @@
       },
       {
         "pagina": "android/lealtad/sello-que-no-se-sumo",
-        "sourceRef": "cbb8e3620ece246979440e4ddff1691358fb2e17"
+        "sourceRef": "098f8f3b5994f9bad53d3880db9b78e0006336a5"
       },
       {
         "pagina": "android/mesas/abrir-mesa-y-ordenar",
@@ -7658,7 +7666,7 @@
       },
       {
         "pagina": "windows/lealtad/sello-que-no-se-sumo",
-        "sourceRef": "cbb8e3620ece246979440e4ddff1691358fb2e17"
+        "sourceRef": "098f8f3b5994f9bad53d3880db9b78e0006336a5"
       },
       {
         "pagina": "windows/maquina-de-efectivo/cobrar-en-la-maquina-de-efectivo",
@@ -8000,7 +8008,7 @@
       },
       {
         "pagina": "android/lealtad/sello-que-no-se-sumo",
-        "sourceRef": "cbb8e3620ece246979440e4ddff1691358fb2e17"
+        "sourceRef": "098f8f3b5994f9bad53d3880db9b78e0006336a5"
       },
       {
         "pagina": "android/reservas/atender-una-cita",
@@ -8016,7 +8024,7 @@
       },
       {
         "pagina": "windows/lealtad/sello-que-no-se-sumo",
-        "sourceRef": "cbb8e3620ece246979440e4ddff1691358fb2e17"
+        "sourceRef": "098f8f3b5994f9bad53d3880db9b78e0006336a5"
       },
       {
         "pagina": "windows/reservas/atender-una-cita",
@@ -8212,11 +8220,11 @@
     "avoqado-android:avoqado-server/src/services/shared/loyaltyOnLateCustomer.ts": [
       {
         "pagina": "android/lealtad/sello-que-no-se-sumo",
-        "sourceRef": "cbb8e3620ece246979440e4ddff1691358fb2e17"
+        "sourceRef": "098f8f3b5994f9bad53d3880db9b78e0006336a5"
       },
       {
         "pagina": "windows/lealtad/sello-que-no-se-sumo",
-        "sourceRef": "cbb8e3620ece246979440e4ddff1691358fb2e17"
+        "sourceRef": "098f8f3b5994f9bad53d3880db9b78e0006336a5"
       }
     ],
     "avoqado-android:avoqado-server/src/services/shared/orderCancelGuard.ts": [
