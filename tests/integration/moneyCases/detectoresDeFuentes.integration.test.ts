@@ -325,7 +325,8 @@ describe('Fuentes de casos de dinero: aprobado tardío y Blumon', () => {
     const deUna = await caso(`blumon-huerfano:${ids.huerfanoDeUna}`, 'BLUMON_CHARGE_WITHOUT_PAYMENT')
     expect(deUna).toEqual(expect.objectContaining({ venueId, owner: 'Avoqado' }))
     expect(deUna?.amount?.toFixed(2)).toBe('29150.00')
-    expect(JSON.stringify(deUna?.observedState)).not.toContain('4242')
+    // El valor completo: el id del aviso (al azar) puede traer esos 4 dígitos seguidos (hz:c35d6c34:D1).
+    expect(JSON.stringify(deUna?.observedState)).not.toContain('"4242"')
     const deVarias = await caso(`blumon-huerfano:${ids.huerfanoDeVarias}`, 'BLUMON_CHARGE_WITHOUT_PAYMENT')
     expect(deVarias).toEqual(expect.objectContaining({ venueId: null }))
     expect(deVarias?.amount?.toFixed(2)).toBe('80.50')
