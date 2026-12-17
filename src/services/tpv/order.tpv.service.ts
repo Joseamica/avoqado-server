@@ -22,8 +22,7 @@ import { SocketEventType } from '../../communication/sockets/types'
 import { serializedInventoryService } from '../serialized-inventory/serializedInventory.service'
 import { simRegistrationService } from '../serialized-inventory/simRegistration.service'
 import { moduleService, MODULE_CODES } from '../modules/module.service'
-import { deductInventoryForProduct, getProductInventoryMethod } from '../dashboard/productInventoryIntegration.service'
-import type { OrderModifierForInventory } from '../dashboard/rawMaterial.service'
+import { applySalePosting, createSalePostingInTx } from '../inventory/inventoryPosting.service'
 import type { ValesSoltados } from '../mobile/areaTicketV7.mobile.service'
 import { logAction } from '../dashboard/activity-log.service'
 import { membresiaDeQuienLlama } from './discount.tpv.service'
@@ -46,7 +45,7 @@ import { autorizadorDelDescuentoDelCliente, cubreElImporte, reclamarPinDeCuentaE
 import { CUPON_CAMBIO_DE_VALOR, apartarCupon, canjearCuponEnTx, cuponDeLaVenta, ligarCupon, montoDelCupon } from '../shared/cuponDeLaVenta'
 import { computeStoredOrderTotal, impuestoQueSeCobraAparte } from '../shared/orderBalance'
 import { restanteDeLaMesa } from './restanteDeLaMesa'
-import { esRenglonDeVale, esValeRevendido } from '../shared/renglonDeVale'
+import { esRenglonDeVale } from '../shared/renglonDeVale'
 import { assertNoLiveTerminalCharge, devolverCanjesDeVentaAnuladaEnTx, rechazarCancelacionLocalDeRappi } from '../shared/orderCancelGuard'
 import { rechazarSiEsImportada } from '../shared/ordenImportada'
 import { rechazarSiEsCuentaDeTarjetas } from '../giftCards/cuentaDeTarjetas'
@@ -54,6 +53,7 @@ import { ORDER_LOCK_WAIT_BUDGET } from '../shared/paymentShiftClaim'
 import { esRenglonDePaquete } from '../shared/baseSinPaquete'
 import { baseSinPaqueteDeLaCuentaEnTx, libreSinPaquete } from '../shared/baseSinPaqueteTx'
 import { errorDePaquete } from '../creditPacks/erroresDelPaquete'
+import { alQuedarPagadaEnTx } from '../creditPacks/entregaDelFolio'
 import {
   aCentavos,
   comoJson,
@@ -1103,19 +1103,7 @@ async function fetchOrderForTpvResponse(orderId: string) {
   })
 }
 
-/**
- * Free-cart inventory deduction. NEVER throws — the Order+Payment+Items
- * transaction has already committed by the time this runs (the inventory
- * helpers use the global prisma client and aren't safe to call inside a
- * Prisma $transaction). If deduction fails for any tracked product, we
- * write an `OrderAction{actionType:'INVENTORY_DEDUCTION_FAILED'}` row so
- * the failure is captured for reconciliation, but the order still ships
- * as COMPLETED + PAID. This is preferable to silent drift OR to a
- * customer-visible error after the cart already closed.
- */
-// Exported: also reused by the mobile cash path (payCashOrder in
-// order.mobile.service.ts), which historically never deducted inventory at all —
-// same never-throws contract there (payment success is never at risk).
+/** Los renglones de vale por área cuya reserva (ACTIVE o CONSUMED) ya cubre su descuento: el cobro de la terminal no los repite. */
 export async function getAreaTicketLineIdsCoveredByInventoryReservations(
   venueId: string,
   items: Array<{ areaTicketLineId?: string | null }>,
@@ -1140,143 +1128,6 @@ export async function getAreaTicketLineIdsCoveredByInventoryReservations(
     select: { areaTicketLineId: true },
   })
   return new Set(reservations.map(reservation => reservation.areaTicketLineId))
-}
-
-/** Espejo estructural de OrderInventoryWarning['issues'] (payment.tpv.service). */
-export type FreeCartInventoryIssue = {
-  productId: string
-  productName: string
-  requested: number | null
-  available: number | string | null
-  reason: string
-}
-
-export async function deductTrackedInventoryForFreeCart(order: any, staffId: string): Promise<FreeCartInventoryIssue[]> {
-  const deductionErrors: Array<{ productId: string; productName: string; error: string }> = []
-  // Faltantes que el cajero debe ver (Square-parity): stock que quedó en
-  // negativo (la deducción SÍ corrió) o líneas que no se pudieron descontar.
-  const issues: FreeCartInventoryIssue[] = []
-  const coveredAreaTicketLines = await getAreaTicketLineIdsCoveredByInventoryReservations(order.venueId, order.items || [])
-
-  for (const item of order.items || []) {
-    // D1: el vale de este renglón se volvió a cobrar en otra cuenta: su producto lo descuenta la otra.
-    if (esValeRevendido(item)) {
-      logger.info('⏭️ [WITH ITEMS] Skipping deduction for a vale line resold in another order', { orderId: order.id, orderItemId: item.id })
-      continue
-    }
-    if (item.areaTicketLineId && coveredAreaTicketLines.has(item.areaTicketLineId)) {
-      logger.info('⏭️ [WITH ITEMS] Skipping generic deduction for area-ticket line covered by reservation', {
-        orderId: order.id,
-        orderItemId: item.id,
-        areaTicketLineId: item.areaTicketLineId,
-        reason: 'AREA_TICKET_RESERVATION',
-      })
-      continue
-    }
-
-    if (!item.productId) {
-      logger.info('⏭️ [WITH ITEMS] Skipping inventory deduction for custom line item', {
-        orderId: order.id,
-        orderItemId: item.id,
-        productName: item.productName,
-        reason: 'CUSTOM_LINE_ITEM',
-      })
-      continue
-    }
-
-    const inventoryMethod = await getProductInventoryMethod(item.productId)
-    const hasInventoryModifiers = item.modifiers?.some(
-      (orderModifier: any) =>
-        (orderModifier.modifier?.rawMaterialId && orderModifier.modifier?.quantityPerUnit) || orderModifier.modifier?.linkedProductId,
-    )
-    if (!inventoryMethod && !hasInventoryModifiers) {
-      logger.info('⏭️ [WITH ITEMS] Skipping inventory deduction for untracked product', {
-        orderId: order.id,
-        orderItemId: item.id,
-        productId: item.productId,
-        productName: item.productName || item.product?.name,
-        reason: 'UNTRACKED_PRODUCT',
-      })
-      continue
-    }
-
-    try {
-      const orderModifiers: OrderModifierForInventory[] =
-        item.modifiers
-          ?.filter((m: any) => m.modifier)
-          .map((m: any) => ({
-            quantity: m.quantity,
-            modifier: {
-              id: m.modifier.id,
-              name: m.modifier.name,
-              groupId: m.modifier.groupId,
-              rawMaterialId: m.modifier.rawMaterialId,
-              quantityPerUnit: m.modifier.quantityPerUnit,
-              unit: m.modifier.unit,
-              inventoryMode: m.modifier.inventoryMode,
-              linkedProductId: m.modifier.linkedProductId,
-            },
-          })) || []
-
-      // Weighted lines deduct the weighed kilos, not the (always-1) quantity.
-      const effectiveQuantity = item.weightQuantity != null ? Number(item.weightQuantity) : item.quantity
-      const result: any = await deductInventoryForProduct(
-        order.venueId,
-        item.productId,
-        effectiveQuantity,
-        order.id,
-        staffId,
-        orderModifiers,
-      )
-      if (typeof result?.remainingStock === 'number' && result.remainingStock < 0) {
-        issues.push({
-          productId: item.productId,
-          productName: result.productName || item.productName || item.product?.name || 'Producto',
-          requested: effectiveQuantity ?? null,
-          available: result.remainingStock,
-          reason: 'la venta dejó el stock en negativo',
-        })
-      }
-    } catch (error: any) {
-      logger.error('❌ [WITH ITEMS] Failed to deduct inventory for free cart item', {
-        orderId: order.id,
-        orderItemId: item.id,
-        productId: item.productId,
-        error: error.message,
-      })
-      deductionErrors.push({
-        productId: item.productId,
-        productName: item.productName || item.product?.name || 'Unknown',
-        error: error.message,
-      })
-      issues.push({
-        productId: item.productId,
-        productName: item.productName || item.product?.name || 'Producto',
-        requested: item.weightQuantity != null ? Number(item.weightQuantity) : (item.quantity ?? null),
-        available: null,
-        reason: error.message,
-      })
-    }
-  }
-
-  if (deductionErrors.length > 0) {
-    // Order already shipped (COMPLETED + PAID) before we ran. Capture the
-    // drift in a structured log so Crashlytics/Sentry surface it for ops
-    // reconciliation. We do NOT throw — the visible state is consistent
-    // (order is closed, customer is happy); the worst case is dashboard
-    // stock numbers being stale until ops reconciles. Throwing here would
-    // surface a misleading client error while the order is already paid.
-    logger.error('❌ [WITH ITEMS] FREE_CART_INVENTORY_DRIFT', {
-      orderId: order.id,
-      venueId: order.venueId,
-      staffId,
-      failures: deductionErrors,
-      source: 'TPV_COBRAR_WITH_ITEMS',
-      severity: 'reconcile_required',
-    })
-  }
-
-  return issues
 }
 
 /**
@@ -1691,8 +1542,9 @@ export async function createOrderWithItems(
   // la misma llave (P2002, abajo) ya anotó la suya: aquí queda en null.
   let autorizadoConPin: AutorizadoConPin | null = null
   let createdOrder
+  let valeId: string | null = null
   try {
-    ;({ order: createdOrder, autorizadoConPin } = await runCreateOrderTransaction())
+    ;({ order: createdOrder, autorizadoConPin, valeId } = await runCreateOrderTransaction())
   } catch (err: any) {
     // 🛡️ Carrera idempotente (espejo del sibling /mobile, payCashOrder): dos
     // retries con el MISMO externalId pueden pasar ambos el pre-check de arriba
@@ -1989,6 +1841,7 @@ export async function createOrderWithItems(
           })
         }
 
+        let valeId: string | null = null
         if (isFreeCart) {
           // A $0 cortesía cart still needs a Payment row so financial views can
           // distinguish a completed free cart from an abandoned pending order.
@@ -2036,9 +1889,25 @@ export async function createOrderWithItems(
               amountSaved: decimalFromPesos(orderDiscountPesos),
             })
           }
+          // hz:99e60f58:D1: y por lo mismo su vale de inventario nace AQUÍ, como en cualquier cobro: si el proceso muere antes de
+          // descontar, el barredor lo termina. Con las filas ya leídas arriba, sin otra consulta de renglones.
+          const vale = await createSalePostingInTx(tx, {
+            venueId,
+            orderId: order.id,
+            staffId: input.staffId,
+            items: createdItems.map(({ id, line }) => ({
+              id,
+              productId: line.product?.id ?? null,
+              quantity: line.input.quantity,
+              modifiers: line.modifierRows.map(modifier => ({ quantity: 1, modifier })),
+            })),
+          })
+          valeId = vale.id
+          // R8: como cada vale de una venta saldada (la terminal hoy no vende tarjetas de regalo ni paquetes aquí: no encuentra nada).
+          await alQuedarPagadaEnTx(tx, { venueId, orderId: order.id, staffId: input.staffId })
         }
 
-        return { order, autorizadoConPin: anotacion }
+        return { order, autorizadoConPin: anotacion, valeId }
       },
       { etiqueta: 'createOrderWithItems', ...ORDER_LOCK_WAIT_BUDGET },
     )
@@ -2046,8 +1915,15 @@ export async function createOrderWithItems(
 
   const fullOrder = await fetchOrderForTpvResponse(createdOrder.id)
 
-  if (totalPesos === 0) {
-    await deductTrackedInventoryForFreeCart(fullOrder, input.staffId)
+  // Tras el commit: la venta ya existe, así que un fallo aquí nunca la tumba; el barredor retoma su vale.
+  if (valeId) {
+    await applySalePosting(valeId, input.staffId).catch(error =>
+      logger.error('❌ [WITH ITEMS] No se aplicó el vale de la venta en $0; lo retoma el barredor', {
+        orderId: createdOrder.id,
+        valeId,
+        error: error instanceof Error ? error.message : String(error),
+      }),
+    )
   }
 
   // D5: la cortesía de «Cobrar» también va a la bitácora del dueño (antes sólo a `OrderAction`), tras el commit.
