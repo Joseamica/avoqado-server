@@ -4126,7 +4126,7 @@
       },
       {
         "pagina": "android/cobro/dividir-la-cuenta",
-        "sourceRef": "843c15ae06bf68dd0d9c755525a9971e701052b7"
+        "sourceRef": "64c05b18b94c069f5d3afa42fd8fb12fa4db7f42"
       },
       {
         "pagina": "android/cobro/redondeo-de-efectivo",
@@ -4162,7 +4162,7 @@
       },
       {
         "pagina": "windows/cobro/dividir-la-cuenta",
-        "sourceRef": "c07a2bbebf453598963bf96f3208f66193dd5efb"
+        "sourceRef": "64c05b18b94c069f5d3afa42fd8fb12fa4db7f42"
       },
       {
         "pagina": "windows/cobro/redondeo-de-efectivo",
@@ -4204,7 +4204,7 @@
       },
       {
         "pagina": "android/cobro/dividir-la-cuenta",
-        "sourceRef": "843c15ae06bf68dd0d9c755525a9971e701052b7"
+        "sourceRef": "64c05b18b94c069f5d3afa42fd8fb12fa4db7f42"
       },
       {
         "pagina": "android/cobro/redondeo-de-efectivo",
@@ -4320,11 +4320,11 @@
     "avoqado-android:app/src/main/java/com/avoqado/pos/payment/presentation/SplitPaymentSheet.kt": [
       {
         "pagina": "android/cobro/dividir-la-cuenta",
-        "sourceRef": "843c15ae06bf68dd0d9c755525a9971e701052b7"
+        "sourceRef": "64c05b18b94c069f5d3afa42fd8fb12fa4db7f42"
       },
       {
         "pagina": "windows/cobro/dividir-la-cuenta",
-        "sourceRef": "c07a2bbebf453598963bf96f3208f66193dd5efb"
+        "sourceRef": "64c05b18b94c069f5d3afa42fd8fb12fa4db7f42"
       }
     ],
     "avoqado-android:app/src/main/java/com/avoqado/pos/payment/presentation/TerminalSelectionScreen.kt": [
@@ -4538,7 +4538,7 @@
       },
       {
         "pagina": "android/cobro/dividir-la-cuenta",
-        "sourceRef": "843c15ae06bf68dd0d9c755525a9971e701052b7"
+        "sourceRef": "64c05b18b94c069f5d3afa42fd8fb12fa4db7f42"
       },
       {
         "pagina": "android/lealtad/aplicar-premio-de-sellos",
@@ -4598,7 +4598,7 @@
       },
       {
         "pagina": "windows/cobro/dividir-la-cuenta",
-        "sourceRef": "c07a2bbebf453598963bf96f3208f66193dd5efb"
+        "sourceRef": "64c05b18b94c069f5d3afa42fd8fb12fa4db7f42"
       },
       {
         "pagina": "windows/lealtad/aplicar-premio-de-sellos",
@@ -4632,7 +4632,7 @@
       },
       {
         "pagina": "android/cobro/dividir-la-cuenta",
-        "sourceRef": "843c15ae06bf68dd0d9c755525a9971e701052b7"
+        "sourceRef": "64c05b18b94c069f5d3afa42fd8fb12fa4db7f42"
       },
       {
         "pagina": "android/lealtad/canjear-puntos",
@@ -4664,7 +4664,7 @@
       },
       {
         "pagina": "windows/cobro/dividir-la-cuenta",
-        "sourceRef": "c07a2bbebf453598963bf96f3208f66193dd5efb"
+        "sourceRef": "64c05b18b94c069f5d3afa42fd8fb12fa4db7f42"
       },
       {
         "pagina": "windows/lealtad/canjear-puntos",
@@ -4732,7 +4732,7 @@
       },
       {
         "pagina": "android/cobro/dividir-la-cuenta",
-        "sourceRef": "843c15ae06bf68dd0d9c755525a9971e701052b7"
+        "sourceRef": "64c05b18b94c069f5d3afa42fd8fb12fa4db7f42"
       },
       {
         "pagina": "android/lealtad/aplicar-premio-de-sellos",
@@ -4800,7 +4800,7 @@
       },
       {
         "pagina": "windows/cobro/dividir-la-cuenta",
-        "sourceRef": "c07a2bbebf453598963bf96f3208f66193dd5efb"
+        "sourceRef": "64c05b18b94c069f5d3afa42fd8fb12fa4db7f42"
       },
       {
         "pagina": "windows/lealtad/aplicar-premio-de-sellos",
@@ -7426,7 +7426,7 @@
       },
       {
         "pagina": "android/cobro/dividir-la-cuenta",
-        "sourceRef": "843c15ae06bf68dd0d9c755525a9971e701052b7"
+        "sourceRef": "64c05b18b94c069f5d3afa42fd8fb12fa4db7f42"
       },
       {
         "pagina": "android/cobro/redondeo-de-efectivo",
@@ -7618,7 +7618,7 @@
       },
       {
         "pagina": "windows/cobro/dividir-la-cuenta",
-        "sourceRef": "c07a2bbebf453598963bf96f3208f66193dd5efb"
+        "sourceRef": "64c05b18b94c069f5d3afa42fd8fb12fa4db7f42"
       },
       {
         "pagina": "windows/cobro/redondeo-de-efectivo",
