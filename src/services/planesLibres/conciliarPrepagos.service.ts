@@ -401,7 +401,9 @@ export async function conciliarPrepago(contratoId: string, ahora: Date): Promise
       prisma.venueFeature.findFirst({ where: { venueId, stripeSubscriptionId: { not: null } }, select: { id: true } }),
     ])
     if (!compra && !fila) return { casos: [], completo: true, inicio: ahora }
-    const llave = `prepago-encime:sin-perfil:${contratoId}`
+    // Codex C r7 #1: con la revisión, como «sin revisar»: una corrección que regresa el contrato al turno abre otro caso aunque el
+    // anterior ya se haya cerrado.
+    const llave = `prepago-encime:sin-perfil:${contratoId}:r${revision}`
     const nacio = await abrirCasos(prisma, [
       {
         category: CATEGORIA_PREPAGO_ENCIME,

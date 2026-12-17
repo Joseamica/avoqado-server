@@ -662,14 +662,14 @@ describe('conciliarPrepago', () => {
     expect(casos).toEqual([])
   })
 
-  it('(r19 #4) un negocio con PREPAGO sin ningún perfil que leer y con una compra híbrida en la base: prepago-encime:sin-perfil:<contrato> y no gana conciliadoEn; sin perfil ni rastro de Stripe: se sella sin caso', async () => {
+  it('(r19 #4) un negocio con PREPAGO sin ningún perfil que leer y con una compra híbrida en la base: prepago-encime:sin-perfil:<contrato>:r<revisión> y no gana conciliadoEn; sin perfil ni rastro de Stripe: se sella sin caso', async () => {
     contratos = [prepago('cp1', '2027-04-10', '2027-05-10')]
     negocio = { stripeCustomerId: null, stripeCustomerIdsAnteriores: [] }
     expect(await pasada()).toEqual({ casos: [], completo: true, inicio: AHORA })
     expect(mockFacturas).not.toHaveBeenCalled()
     compras = [{ stripeSubscriptionId: 'sub_vieja', contracts: [] }]
-    expect(await pasada()).toEqual({ casos: ['prepago-encime:sin-perfil:cp1'], completo: false, inicio: AHORA })
-    expect(caso('prepago-encime:sin-perfil:cp1').observedState.texto).toMatch(/^Falta evidencia/)
+    expect(await pasada()).toEqual({ casos: ['prepago-encime:sin-perfil:cp1:r1'], completo: false, inicio: AHORA })
+    expect(caso('prepago-encime:sin-perfil:cp1:r1').observedState.texto).toMatch(/^Falta evidencia/)
     compras = []
     rastroVenueFeature = true
     casos = []
@@ -932,6 +932,22 @@ describe('el turno de cada contrato', () => {
   /** «Corregir fin» como B, en el mundo: acorta, sube la revisión y regresa el contrato a la conciliación. */
   const corregir = (c: Contrato, hasta: string) =>
     Object.assign(c, conFin(c, hasta), { revision: c.revision + 1, conciliadoEn: null, conciliacionCursor: null })
+
+  it('(Codex C r7 #1) sin perfil: el caso cerrado como «Explicado» y luego una corrección: la siguiente vuelta abre OTRO caso con la revisión nueva; la misma revisión repetida no abre otro', async () => {
+    contratos = [prepago('cp1', '2027-04-10', '2027-05-10')]
+    negocio = { stripeCustomerId: null, stripeCustomerIdsAnteriores: [] }
+    compras = [{ stripeSubscriptionId: 'sub_vieja', contracts: [] }]
+    expect(await pasada()).toMatchObject({ casos: ['prepago-encime:sin-perfil:cp1:r1'], completo: false })
+    expect(await pasada()).toMatchObject({ casos: [], completo: false })
+    expect(casos.map(c => c.stripeEventId)).toEqual(['prepago-encime:sin-perfil:cp1:r1'])
+
+    caso('prepago-encime:sin-perfil:cp1:r1').resolvedAt = AHORA
+    corregir(contratos[0], '2027-05-01')
+    expect(await pasada()).toMatchObject({ casos: ['prepago-encime:sin-perfil:cp1:r2'], completo: false })
+    expect(caso('prepago-encime:sin-perfil:cp1:r2')).toMatchObject({ resolvedAt: null })
+    expect(await pasada()).toMatchObject({ casos: [], completo: false })
+    expect(casos.map(c => c.stripeEventId)).toEqual(['prepago-encime:sin-perfil:cp1:r1', 'prepago-encime:sin-perfil:cp1:r2'])
+  })
 
   it('(Codex C r6, cierra r5 #2) una corrección mientras la vuelta lee Stripe: la vuelta no sella ni deja cursor; la hora del intento sí avanza y el contrato sigue en turno', async () => {
     const ayer = new Date(AHORA.getTime() - DIA)
