@@ -44,6 +44,10 @@ export function finDeLasConcesiones(c: Pick<ContratoLocal, 'tipo' | 'endsAt'>): 
   return c.tipo === 'PRORROGA' ? c.endsAt : new Date(c.endsAt.getTime() + GRACIA_DIAS * 86_400_000)
 }
 
+/** Codex C r5: el 409 de alargar un PREPAGO (lo lee el FOUNDER en el SUPERADMIN). Lo dicen `corregirFin`, antes de Stripe, y el escritor. */
+export const prepagoNoSeAlarga = () =>
+  new ConflictError('Un plan pagado no se alarga: para dar días de más, da una cortesía.', 'PREPAGO_NO_SE_ALARGA')
+
 export async function crearContratoLocal(tx: Prisma.TransactionClient, c: NuevoContratoLocal): Promise<ContratoLocal> {
   if ((c.tipo === 'PRORROGA') !== !!c.prorrogaDe)
     throw new BadRequestError('Una prórroga necesita el contrato que prorroga, y sólo una prórroga lo lleva.', 'PRORROGA_SIN_ORIGEN')
@@ -147,7 +151,9 @@ export async function terminarContratoLocal(
  * (`bajarLoAplicado`, el único escritor: un `SPEI_SOBRANTE` por corrección, Fallo #3), en esta misma transacción; su 409
  * `PAGO_CON_SOBRANTE_EN_CURSO` deshace el cambio del contrato. Uno nacido de un CAMBIO con crédito no se acorta (r12 #4).
  *
- * Codex C r4 #2: mover el fin de un PREPAGO lo regresa a la conciliación (`conciliadoEn` y su cursor en blanco, en la misma escritura).
+ * Codex C r5 (dirección, 17-dic): un PREPAGO sólo se acorta; alargarlo da 409 `PREPAGO_NO_SE_ALARGA` antes de escribir nada. Los días de
+ * más se dan con una cortesía y el tiempo pagado de más llega con otro aviso: así un fin corregido nunca se encima con lo que Stripe ya
+ * cobró ni con la conciliación que ya se hizo.
  */
 export async function moverFinDelContratoLocal(
   tx: Prisma.TransactionClient,
@@ -161,22 +167,15 @@ export async function moverFinDelContratoLocal(
   // Lo viejo antes que los días vendidos: quien trae otra revisión recarga (lo mismo que daría el CAS de abajo, que sigue mandando).
   if (antes.endedAt) throw new ConflictError('Este plan ya terminó.', 'CONTRATO_TERMINADO')
   if (antes.revision !== revisionEsperada) throw new ConflictError('El plan cambió mientras tanto. Vuelve a cargarlo.', 'CONTRATO_CAMBIO')
+  if (antes.tipo === 'PREPAGO' && endsAt > antes.endsAt) throw prepagoNoSeAlarga()
   const sinPeriodo = endsAt <= antes.startsAt
   // C6-2 (r11 #5, r12 #4): acortar un PREPAGO pagado por transferencia regresa a pendiente lo de los días que quita.
   const pagado = antes.tipo === 'PREPAGO' && endsAt < antes.endsAt ? await depositoDelPrepago(tx, contratoId) : null
-  // C1 (r10 #4): sólo lo que se agrega; acortar deja el hueco y nunca revisa.
+  // C1 (r10 #4): sólo lo que se agrega (una PRUEBA o una CORTESIA; un PREPAGO ya se negó arriba); acortar deja el hueco y nunca revisa.
   if (endsAt > antes.endsAt) await exigirDiasLibres(tx, antes.venueId, antes.tipo, antes.endsAt, endsAt, contratoId)
-  // Codex C r4 #2: la conciliación de un PREPAGO cubría su periodo viejo; con otro fin empieza una vuelta nueva, después de esta
-  // corrección, que lee el periodo nuevo (los días agregados pueden encimarse con una factura de Stripe ya pagada). La hora del último
-  // intento se queda: sólo ordena el turno.
-  const reconciliar = antes.tipo === 'PREPAGO' && endsAt.getTime() !== antes.endsAt.getTime()
   const escrito = await tx.contratoLocal.updateMany({
     where: { id: contratoId, revision: revisionEsperada, endedAt: null },
-    data: {
-      ...(sinPeriodo ? {} : { endsAt }),
-      ...(reconciliar ? { conciliadoEn: null, conciliacionCursor: null } : {}),
-      revision: { increment: 1 },
-    },
+    data: sinPeriodo ? { revision: { increment: 1 } } : { endsAt, revision: { increment: 1 } },
   })
   if (!escrito.count) {
     const ahora = await tx.contratoLocal.findUnique({ where: { id: contratoId }, select: { endedAt: true } })
@@ -222,7 +221,8 @@ async function diaDelNegocio(tx: Prisma.TransactionClient, venueId: string, d: D
 }
 
 /**
- * C1 (r10 #4, 2.ª dirección de Astra): el tramo nuevo `[desde, hasta)` de una PRUEBA o un PREPAGO no pisa otro PREPAGO vivo del negocio;
+ * C1 (r10 #4, 2.ª dirección de Astra): el tramo nuevo `[desde, hasta)` de una PRUEBA (al crearla o alargarla) o de un PREPAGO (al crearlo:
+ * desde Codex C r5 no se alarga) no pisa otro PREPAGO vivo del negocio;
  * tocarse en el límite sí se puede. No revisa una CORTESIA (la cortesía deliberada sobre un prepago) ni una PRORROGA. Corre bajo los
  * candados de quien llama; si choca, 409 antes de escribir nada.
  */

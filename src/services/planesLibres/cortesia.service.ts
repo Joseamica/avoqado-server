@@ -25,6 +25,7 @@ import {
   crearContratoLocal,
   marcarSeleccionUsada,
   moverFinDelContratoLocal,
+  prepagoNoSeAlarga,
   seleccionPorAplicar,
 } from './contratoLocal.service'
 import {
@@ -195,7 +196,7 @@ export async function extenderPrueba(venueId: string, staffId: string, i: { dias
 
 /**
  * Corrige el fin de una PRUEBA, un PREPAGO o una CORTESIA con CAS por `revision` (409 `CONTRATO_CAMBIO`). Hacia atrás también; en o
- * antes de su inicio, lo termina (B3).
+ * antes de su inicio, lo termina (B3). Un PREPAGO sólo se acorta (Codex C r5): alargarlo da 409 `PREPAGO_NO_SE_ALARGA` antes de Stripe.
  */
 export async function corregirFin(
   contratoId: string,
@@ -214,7 +215,9 @@ export async function corregirFin(
     if (antes.revision !== i.revision) throw new ConflictError('El plan cambió mientras tanto. Vuelve a cargarlo.', 'CONTRATO_CAMBIO')
     // Codex b1b r13 #7: un contrato ya terminado no se corrige; se dice antes de Stripe, como el escritor.
     if (antes.endedAt) throw new ConflictError('Este plan ya terminó.', 'CONTRATO_TERMINADO')
-    // Alargarlo da más cobertura local (revisión de Stripe); acortarlo (la «cortesía negativa») siempre se puede.
+    // Codex C r5: un PREPAGO no se alarga; se dice antes de Stripe, como el escritor (que lo vuelve a exigir).
+    if (antes.tipo === 'PREPAGO' && i.hasta > antes.endsAt) throw prepagoNoSeAlarga()
+    // Alargar una PRUEBA o una CORTESIA da más cobertura local (revisión de Stripe); acortar (la «cortesía negativa») siempre se puede.
     return { daCobertura: i.hasta > antes.endsAt, antes }
   }
   return cambiarElPlan(fuera.venueId, revisar, async (tx, _ahora, topeAntes, { antes }) => {

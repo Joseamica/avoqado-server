@@ -1,6 +1,7 @@
-// C1 (r10 #4 y la prueba decisiva de Astra, familia D): los días vendidos se protegen en el escritor. Un tramo nuevo de una PRUEBA o
-// un PREPAGO (al crear: todo su periodo; al mover el fin: sólo lo que se agrega) no pisa otro PREPAGO vivo del negocio; tocarse en el
-// límite sí se puede, y una CORTESIA encima de un prepago se permite (B la admite a propósito). Contra Postgres de verdad.
+// C1 (r10 #4 y la prueba decisiva de Astra, familia D): los días vendidos se protegen en el escritor. Un tramo nuevo de una PRUEBA (al
+// crear y al alargarla: sólo lo que se agrega) o de un PREPAGO (al crear: todo su periodo; no se alarga, Codex C r5) no pisa otro
+// PREPAGO vivo del negocio; tocarse en el límite sí se puede, y una CORTESIA encima de un prepago se permite (B la admite a propósito).
+// Contra Postgres de verdad.
 //
 // «Vender» es crear el PREPAGO bajo el candado de obligaciones (el que toman Confirmar, en C6, y `cambiarElPlan`); «corregir» es mover
 // el fin bajo ese mismo candado.
@@ -132,7 +133,7 @@ describe('C1 · los días vendidos se protegen en el escritor', () => {
       else expect(correccion.value.endsAt).toEqual(dia('2027-05-10'))
     }, 30_000)
 
-    it('52 renovaciones seguidas se venden tocándose; alargar la 10.ª dentro de la 11.ª se niega con la fecha de la 11.ª', async () => {
+    it('52 renovaciones seguidas se venden tocándose; alargar la 10.ª se niega (un PREPAGO no se alarga, Codex C r5); una prueba que toca la 1.ª no entra en ella', async () => {
       const v = await negocio()
       const inicio = dia('2028-01-03')
       const semanas: ContratoLocal[] = []
@@ -143,9 +144,16 @@ describe('C1 · los días vendidos se protegen en el escritor', () => {
           ),
         )
       expect(await prisma.contratoLocal.count({ where: { venueId: v, tipo: 'PREPAGO', endedAt: null } })).toBe(52)
-      // La 10.ª (índice 9) termina donde empieza la 11.ª: el 13-mar de 2028.
-      await expect(corregir(v, semanas[9].id, new Date(semanas[9].endsAt.getTime() + HORA))).rejects.toMatchObject(yaVendidos('13-mar'))
+      // La 10.ª (índice 9) termina donde empieza la 11.ª: el 13-mar de 2028. Antes se negaba con DIAS_YA_VENDIDOS; ya ni se revisa.
+      await expect(corregir(v, semanas[9].id, new Date(semanas[9].endsAt.getTime() + HORA))).rejects.toMatchObject({
+        statusCode: 409,
+        code: 'PREPAGO_NO_SE_ALARGA',
+      })
       for (const s of semanas.slice(9, 11)) await conservaSusDias(s)
+      // Lo que esta prueba cuidaba sigue vivo con una PRUEBA: la que termina donde empieza la 1.ª se niega con la fecha de la 1.ª.
+      const p = await crear(contrato(v, { tipo: 'PRUEBA', planId: 'BASICO_2', seatCap: 3, startsAt: dia('2027-12-20'), endsAt: inicio }))
+      await expect(corregir(v, p.id, new Date(inicio.getTime() + HORA))).rejects.toMatchObject(yaVendidos('3-ene'))
+      await conservaSusDias(semanas[0])
     }, 120_000)
 
     it('una cortesía encima de un prepago se permite (B la admite) y el prepago conserva sus días', async () => {

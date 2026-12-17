@@ -19,6 +19,7 @@ jest.mock('@/services/billing/planOffer', () => ({
 }))
 jest.mock('@/services/onboarding/terminarAltaCobrada', () => ({ terminarAltaCobrada: jest.fn() }))
 jest.mock('@/services/planesLibres/contratoLocal.service', () => ({
+  prepagoNoSeAlarga: jest.requireActual('@/services/planesLibres/contratoLocal.service').prepagoNoSeAlarga,
   crearContratoLocal: jest.fn(),
   moverFinDelContratoLocal: jest.fn(),
   ajustarEquipoEn: jest.fn().mockResolvedValue(0),
@@ -398,6 +399,21 @@ describe('un solo plan cobrando a la vez: la revisión de Stripe antes de dar co
     await expect(corregirFin(CONTRATO, STAFF, { hasta: despues, revision: 4, motivo: 'x' })).rejects.toMatchObject(rechazo)
     expect(moverFinDelContratoLocal).not.toHaveBeenCalled()
     ;(exigirQueStripeNoCobreUnPlan as jest.Mock).mockClear()
+    const antes = new Date(Date.now() + 3 * DIA)
+    await corregirFin(CONTRATO, STAFF, { hasta: antes, revision: 4, motivo: 'se acortó' })
+    expect(exigirQueStripeNoCobreUnPlan).not.toHaveBeenCalled()
+    expect(moverFinDelContratoLocal).toHaveBeenCalledWith(tx, CONTRATO, antes, 4, STAFF)
+  })
+
+  it('🔴 (Codex C r5) corregirFin de un PREPAGO hacia adelante → 409 PREPAGO_NO_SE_ALARGA ANTES de hablar con Stripe; hacia atrás, sí', async () => {
+    prismaMock.contratoLocal.findUnique.mockResolvedValue(contratoLocal({ tipo: 'PREPAGO' }) as never)
+    await expect(corregirFin(CONTRATO, STAFF, { hasta: new Date(Date.now() + 40 * DIA), revision: 4, motivo: 'x' })).rejects.toMatchObject({
+      statusCode: 409,
+      code: 'PREPAGO_NO_SE_ALARGA',
+      message: 'Un plan pagado no se alarga: para dar días de más, da una cortesía.',
+    })
+    expect(exigirQueStripeNoCobreUnPlan).not.toHaveBeenCalled()
+    expect(moverFinDelContratoLocal).not.toHaveBeenCalled()
     const antes = new Date(Date.now() + 3 * DIA)
     await corregirFin(CONTRATO, STAFF, { hasta: antes, revision: 4, motivo: 'se acortó' })
     expect(exigirQueStripeNoCobreUnPlan).not.toHaveBeenCalled()

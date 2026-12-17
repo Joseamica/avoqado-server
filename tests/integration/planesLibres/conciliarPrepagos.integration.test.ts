@@ -205,37 +205,52 @@ describe('conciliarPrepago contra Postgres', () => {
     expect(turno).not.toContain(viejoRevisado)
   })
 
-  it('(Codex C r4 #2) contra Postgres: un PREPAGO ya conciliado al que «Corregir fin» le agrega días vuelve al turno, y la vuelta siguiente abre el caso de la factura de Stripe pagada dentro de esos días', async () => {
+  it('(Codex C r5) contra Postgres: alargar un PREPAGO ya conciliado da 409 PREPAGO_NO_SE_ALARGA y no cambia nada; acortarlo sigue y no toca su conciliación', async () => {
     const ahora = new Date()
-    const cliente = unico('cus')
-    const venueId = await negocio(cliente)
-    // Pagó por SPEI hasta hace 170 días; 5 días después contrató con tarjeta y Stripe cobró 30 días; su revisión completa fue hoy.
     const fin = new Date(ahora.getTime() - 170 * DIA)
-    const c = await prepago(venueId, new Date(fin.getTime() - 30 * DIA), fin)
+    const c = await prepago(await negocio(null), new Date(fin.getTime() - 30 * DIA), fin)
     await prisma.contratoLocal.update({ where: { id: c.id }, data: { conciliadoEn: ahora, conciliacionIntentadaEn: ahora } })
-    const facturaId = unico('in')
-    mockSdk.invoices.list.mockImplementation(async (p: { customer: string }) =>
-      p.customer === cliente
-        ? { data: [factura(facturaId, new Date(fin.getTime() + 5 * DIA), new Date(fin.getTime() + 35 * DIA))], has_more: false }
-        : { data: [], has_more: false },
-    )
-    // Con su periodo de hoy la factura no se encima, y el contrato ya salió del turno. Con menos de 20 en turno, la lista los trae a
-    // todos: así «no está» y «está» dicen algo.
-    expect(await conciliarPrepago(c.id, ahora)).toEqual({ casos: [], completo: true, inicio: ahora })
-    const antes = (await contratosPorConciliar()).map(f => f.id)
-    expect(antes.length).toBeLessThan(LOTE_DE_CONCILIACION)
-    expect(antes).not.toContain(c.id)
+    const foto = async () => ({
+      contrato: await prisma.contratoLocal.findUniqueOrThrow({
+        where: { id: c.id },
+        select: {
+          endsAt: true,
+          endedAt: true,
+          revision: true,
+          conciliadoEn: true,
+          conciliacionCursor: true,
+          conciliacionIntentadaEn: true,
+        },
+      }),
+      concesiones: await prisma.capabilityGrant.findMany({
+        where: { localContractId: c.id },
+        select: { featureCode: true, startsAt: true, endsAt: true, revokedAt: true },
+        orderBy: { featureCode: 'asc' },
+        take: 10,
+      }),
+    })
+    const antes = await foto()
 
-    // «Corregir fin» lo alarga 15 días: cubre del día 5 al 15 que Stripe ya cobró.
-    await prisma.$transaction(tx => moverFinDelContratoLocal(tx, c.id, new Date(fin.getTime() + 15 * DIA), 1))
-    expect(await prisma.contratoLocal.findUniqueOrThrow({ where: { id: c.id } })).toMatchObject({
-      conciliadoEn: null,
+    await expect(
+      prisma.$transaction(tx => moverFinDelContratoLocal(tx, c.id, new Date(fin.getTime() + 15 * DIA), 1)),
+    ).rejects.toMatchObject({
+      statusCode: 409,
+      code: 'PREPAGO_NO_SE_ALARGA',
+      message: 'Un plan pagado no se alarga: para dar días de más, da una cortesía.',
+    })
+    expect(await foto()).toEqual(antes)
+
+    const corto = new Date(fin.getTime() - 10 * DIA)
+    await expect(prisma.$transaction(tx => moverFinDelContratoLocal(tx, c.id, corto, 1))).resolves.toMatchObject({
+      endsAt: corto,
+      revision: 2,
+    })
+    expect((await foto()).contrato).toMatchObject({
+      endsAt: corto,
+      conciliadoEn: ahora,
       conciliacionCursor: null,
       conciliacionIntentadaEn: ahora,
     })
-    expect((await contratosPorConciliar()).map(f => f.id)).toContain(c.id)
-    expect(await conciliarPrepago(c.id, new Date())).toMatchObject({ casos: [`prepago-encime:${facturaId}:1`], completo: true })
-    expect(await prisma.moneyAnomaly.count({ where: { venueId, category: CATEGORIA_PREPAGO_ENCIME } })).toBe(1)
   })
 })
 

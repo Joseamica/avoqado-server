@@ -390,29 +390,6 @@ describe('moverFinDelContratoLocal', () => {
     expect(r.endsAt).toEqual(new Date(futuro.getTime() + 30 * DIA)) // no se movió: el CHECK endsAt > startsAt lo rechazaría
     expect(concesiones.every(g => g.revokedAt instanceof Date)).toBe(true) // aún no empezaba: se revocan
   })
-  it('(Codex C r4 #2) mover el fin de un PREPAGO ya conciliado lo regresa a la conciliación (conciliadoEn y cursor en blanco, en la misma escritura); la hora del último intento se queda', async () => {
-    const intento = D('2027-01-02T06:00:00.000Z')
-    const c = await crearContratoLocal(tx, nuevo({ tipo: 'PREPAGO', planId: 'PRO_2' }))
-    Object.assign(contratos[0], {
-      conciliadoEn: D('2027-01-01T06:00:00.000Z'),
-      conciliacionCursor: 'x|cus/in',
-      conciliacionIntentadaEn: intento,
-    })
-    await moverFinDelContratoLocal(tx, c.id, new Date(DIC_31.getTime() + 7 * DIA), 1)
-    expect(contratos[0]).toMatchObject({ conciliadoEn: null, conciliacionCursor: null, conciliacionIntentadaEn: intento, revision: 2 })
-    expect(prismaMock.contratoLocal.updateMany).toHaveBeenCalledTimes(1)
-  })
-
-  it('(Codex C r4 #2) una PRUEBA o una CORTESIA conservan sus campos de conciliación al mover el fin', async () => {
-    for (const tipo of ['PRUEBA', 'CORTESIA'] as const) {
-      contratos.length = 0
-      const c = await crearContratoLocal(tx, nuevo({ tipo }))
-      const marcas = { conciliadoEn: D('2027-01-01T06:00:00.000Z'), conciliacionCursor: 'x|cus/in' }
-      Object.assign(contratos[0], marcas)
-      await moverFinDelContratoLocal(tx, c.id, new Date(DIC_31.getTime() + 7 * DIA), 1)
-      expect(contratos[0]).toMatchObject({ ...marcas, revision: 2 })
-    }
-  })
 })
 
 describe('sincronizarTierDelNegocio: el tier del ganador, nunca el máximo', () => {
@@ -507,11 +484,20 @@ describe('C1: los días vendidos no se pisan (r10 #4, exigirDiasLibres en el esc
     expect(contratos).toHaveLength(4)
   })
 
-  it('alargar el mismo PREPAGO no choca consigo mismo; acortar nunca revisa; uno terminado no cuenta', async () => {
+  it('(Codex C r5) un PREPAGO no se alarga (409 PREPAGO_NO_SE_ALARGA, sin revisar días ni escribir); acortar nunca revisa; uno terminado no cuenta', async () => {
     const p = await crearContratoLocal(tx, nuevo({ tipo: 'PREPAGO', planId: 'PRO_2', startsAt: MAY_1, endsAt: JUN_1 }))
-    await moverFinDelContratoLocal(tx, p.id, D('2027-06-10T06:00:00.000Z'), 1)
+    const antes = JSON.stringify([contratos, concesiones])
     prismaMock.contratoLocal.findFirst.mockClear()
-    await moverFinDelContratoLocal(tx, p.id, D('2027-06-05T06:00:00.000Z'), 2)
+    prismaMock.contratoLocal.updateMany.mockClear()
+    await expect(moverFinDelContratoLocal(tx, p.id, D('2027-06-10T06:00:00.000Z'), 1)).rejects.toMatchObject({
+      statusCode: 409,
+      code: 'PREPAGO_NO_SE_ALARGA',
+      message: 'Un plan pagado no se alarga: para dar días de más, da una cortesía.',
+    })
+    expect(JSON.stringify([contratos, concesiones])).toBe(antes)
+    expect(prismaMock.contratoLocal.findFirst).not.toHaveBeenCalled()
+    expect(prismaMock.contratoLocal.updateMany).not.toHaveBeenCalled()
+    await moverFinDelContratoLocal(tx, p.id, D('2027-05-25T06:00:00.000Z'), 1)
     expect(prismaMock.contratoLocal.findFirst).not.toHaveBeenCalled()
     contratos[0].endedAt = new Date()
     await expect(crearContratoLocal(tx, nuevo({ tipo: 'PREPAGO', planId: 'PRO_2', startsAt: MAY_1, endsAt: JUN_1 }))).resolves.toBeDefined()
@@ -651,7 +637,7 @@ describe('C6-2: acortar un PREPAGO pagado regresa a pendiente lo de los días qu
     await expect(moverFinDelContratoLocal(tx, p.id, MAY_15, 1, 'staff_admin')).rejects.toMatchObject({ code: 'PAGO_CON_SOBRANTE_EN_CURSO' })
   })
 
-  it('sin depósito PLAN (una prueba, una cortesía, un PREPAGO sin aviso o con su depósito en otro destino), o al alargar: como hoy', async () => {
+  it('sin depósito PLAN (una prueba, una cortesía, un PREPAGO sin aviso o con su depósito en otro destino): como hoy; alargar un PREPAGO pagado se niega antes de leer su depósito', async () => {
     const prueba = await crearContratoLocal(tx, nuevo({ startsAt: MAY_1, endsAt: JUN_1 }))
     await moverFinDelContratoLocal(tx, prueba.id, MAY_15, 1)
     const cortesia = await crearContratoLocal(tx, nuevo({ tipo: 'CORTESIA', startsAt: MAY_1, endsAt: JUN_1 }))
@@ -673,7 +659,9 @@ describe('C6-2: acortar un PREPAGO pagado regresa a pendiente lo de los días qu
 
     avisos[otro.id].deposito = deposito()
     ;(prismaMock as Fila).intentoDePago.findUnique.mockClear()
-    await moverFinDelContratoLocal(tx, otro.id, D('2027-08-20T06:00:00.000Z'), 2)
+    await expect(moverFinDelContratoLocal(tx, otro.id, D('2027-08-20T06:00:00.000Z'), 2)).rejects.toMatchObject({
+      code: 'PREPAGO_NO_SE_ALARGA',
+    })
     expect((prismaMock as Fila).intentoDePago.findUnique).not.toHaveBeenCalled()
     expect(bajarLoAplicado).not.toHaveBeenCalled()
   })
