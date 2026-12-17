@@ -11,8 +11,10 @@ requiredPermissions:
 featureCode: TABLE_SERVICE
 gateKind: FEATURE
 sourceRepo: avoqado-android
-sourceRef: 9681b04e03f19f7430f7343cbaee2e21458e9d4b
+sourceRef: ca7a880077cc4c39c01738cf989592e5e9343bec
 keywords:
+  - la ronda se quedó por sincronizar
+  - la ronda quedó en otra cuenta
   - abrir mesa
   - tomar la orden
   - mandar a cocina
@@ -51,3 +53,6 @@ keywords:
 
 - Sin conexión la mesa se abre igual en el aparato, salvo que otro aparato ya la tenga (el aviso de «otro dispositivo» de arriba).
 - Si aparece «Sin conexión — ronda guardada; se sincronizará sola» o «No se pudo confirmar la ronda — se guardó; se reintentará sola», la ronda quedó guardada en el aparato y se manda sola: no la vuelvas a capturar.
+- «La ronda quedó en la cuenta #…. Ábrela desde el plano.»: mientras no había conexión, otra caja juntó, separó o cobró la cuenta, y la ronda quedó entera en esa otra cuenta. Ábrela desde *Mesas*; no la vuelvas a capturar.
+- «La ronda ya está guardada, pero ya no está en esta cuenta: otra caja la movió o la anuló.»: la ronda sí subió, pero otra caja la pasó a otra cuenta o la anuló. Ya no dice *Por sincronizar* ni se cobra en esta cuenta; búscala en las otras cuentas de la mesa.
+- En versiones anteriores, esa ronda puede quedarse *Por sincronizar* aunque ya subió: no la vuelvas a capturar; revisa las otras cuentas de la mesa.
