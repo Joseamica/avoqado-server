@@ -7,7 +7,7 @@ jest.mock('@/services/venueSalesGuard', () => ({
 }))
 
 import { Prisma } from '@prisma/client'
-import { createOrderFromReservation } from '@/services/reservation/createOrderFromReservation'
+import { createOrderFromReservation, textoDeCuentaUnida } from '@/services/reservation/createOrderFromReservation'
 import { prismaMock } from '@tests/__helpers__/setup'
 
 function reservation(assignedStaffId: string | null) {
@@ -321,5 +321,24 @@ describe('🔴 el precio de catálogo es FINAL: el IVA no se suma encima', () =>
     // (1000 + 200) × 3 = 3600, sin un peso de impuesto encima.
     expect(Number(order.total).toFixed(2)).toBe('3600.00')
     expect(Number(order.taxAmount)).toBe(0)
+  })
+})
+
+// hz:e1c9f36f:D3 (Codex r2 #4): «cóbrala ahí» sólo con la cuenta destino por cobrar.
+describe('textoDeCuentaUnida', () => {
+  const acciones = { siSeCobraAhi: 'cóbrala ahí', siNo: 'no se puede cobrar aquí' }
+  it('por cobrar: manda cobrar en la cuenta destino', () => {
+    expect(textoDeCuentaUnida({ orderNumber: 'ORD-7', status: 'CONFIRMED', paymentStatus: 'PENDING' }, acciones)).toBe(
+      'La cuenta de esta cita ya se juntó con la cuenta ORD-7, donde va su servicio: cóbrala ahí.',
+    )
+  })
+  it('pagada, cancelada o perdida: nunca «cóbrala ahí»', () => {
+    expect(textoDeCuentaUnida({ orderNumber: 'ORD-7', status: 'CONFIRMED', paymentStatus: 'PAID' }, acciones)).toBe(
+      'La cuenta de esta cita se juntó con la cuenta ORD-7, que ya se pagó: no se puede cobrar aquí.',
+    )
+    expect(textoDeCuentaUnida({ orderNumber: 'ORD-7', status: 'CANCELLED', paymentStatus: 'PENDING' }, acciones)).toBe(
+      'La cuenta de esta cita se juntó con la cuenta ORD-7, que ya se canceló: no se puede cobrar aquí.',
+    )
+    expect(textoDeCuentaUnida(null, acciones)).toBe('La cuenta de esta cita ya se juntó con otra cuenta: no se puede cobrar aquí.')
   })
 })

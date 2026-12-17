@@ -23,6 +23,16 @@ import { rechazarLlaveDeCambio, WHERE_NO_ES_CUENTA_APARTADA_DE_CAMBIO } from '..
 import { candadoDeLaLlave, rechazarSiLaLlaveSeCerroEnTx } from './pagarDespuesLlave'
 import type { ExchangeTxInput } from '../exchanges/exchange.service'
 import { lockTableOrderScope } from '@/services/shared/tableOrderLock'
+import {
+  ALIVE_ORDER_EXCLUDED_STATUSES,
+  cuentaUnidaDeLaLlegada,
+  RESERVATION_ORDER_EXISTS,
+  RESERVATION_ORDER_MERGED,
+  textoDeCitaConCuenta,
+  textoDeCuentaUnida,
+  UNICO_CUENTA_DE_LA_RESERVA,
+} from '@/services/reservation/createOrderFromReservation'
+import { abrirCasos } from '@/services/moneyCases/abrirCasos'
 import type { AutomaticServiceChargeCapture } from './service-charge.mobile.service'
 /**
  * Mobile Order Service
@@ -272,6 +282,7 @@ import {
   reabrirSiRecibeDinero,
   rechazarCobroNuevoSobreCancelada,
   salirSiLaLlaveYaTienePago,
+  CATEGORIA_DINERO_DE_CITA_CON_CUENTA,
 } from '../shared/cuentaCancelada'
 import { consultarCocina, debeMarcarCocina, assertPreparationAuthoringAccess } from '../kds/kitchenDisplayStations'
 import { notasDeLasPartes } from '../kds/kdsModifierLabels'
@@ -2269,8 +2280,9 @@ export async function prepararVentaDeMostrador(
       select: { id: true, depositStatus: true, depositAmount: true, refundStatus: true },
     })
     // hz:fa9494ad:D14: la cuenta de una reserva con anticipo pagado en línea la abre sólo su llegada, que lo aplica. Creada aquí,
-    // «Llegó» la devolvería con el total completo.
-    if (reservation && reservaTraeAnticipoPorAplicar(reservation))
+    // «Llegó» la devolvería con el total completo. La de la cola se rechaza bajo el candado (`crearVentaDeMostradorEnTx`): ahí, si su
+    // dinero ya se recibió, abre su caso (hz:e1c9f36f:D3, Codex r4 #7).
+    if (reservation && !enLaCola && reservaTraeAnticipoPorAplicar(reservation))
       throw new ConflictError(MENSAJE_LA_RESERVA_TRAE_ANTICIPO, RESERVATION_PREPAYMENT_NEEDS_CHECK_IN)
     if (reservation) {
       linkedReservationId = reservation.id
@@ -2372,6 +2384,72 @@ function firmasDelDescuentoLibre(
   }
 }
 
+/** hz:e1c9f36f:D3 · El 409 de la venta ligada a una cita cuya cuenta ya se juntó con otra. */
+function errorDeCitaUnida(destino: Parameters<typeof textoDeCuentaUnida>[0]): ConflictError {
+  return new ConflictError(
+    textoDeCuentaUnida(destino, { siSeCobraAhi: 'cóbrala ahí', siNo: 'no se puede cobrar aquí' }),
+    RESERVATION_ORDER_MERGED,
+  )
+}
+
+/** hz:e1c9f36f:D3 · Los rechazos por los que la venta ligada a una cita no nace: su servicio se cobra en otra cuenta. */
+const RECHAZOS_DE_LA_CITA = [RESERVATION_ORDER_MERGED, RESERVATION_ORDER_EXISTS, RESERVATION_PREPAYMENT_NEEDS_CHECK_IN]
+
+/**
+ * hz:e1c9f36f:D3 · Lo que sale de `createOrderWithItems` cuando su venta ligada a una cita falló:
+ * - el choque del índice de «una cuenta por reserva» sale como un 409 que dice cuál es esa cuenta, no como un 500 (ANDROID guarda un
+ *   500 como «sin conexión» y le dice a la cajera que sí se cobró): la propia, abierta o pagada, o la que la recibió. Se lee PRIMERO
+ *   la propia: una cuenta viva puede unirse entre las dos lecturas, una unida nunca vuelve a estar sola (Codex r2 #1 y r4 #1);
+ * - si es una venta de la cola sin red y no es «Pagar después», el dinero ya se recibió y la venta no nace: se abre su caso en la
+ *   bandeja de casos de dinero (regla «Dinero: siempre hay un control»; Codex r2 #3), una sola vez por venta (llave por su
+ *   `externalId`). También si la cita trae un anticipo en línea sin aplicar (Codex r4 #7). El importe no se sabe (el cobro viaja en
+ *   otra petición que ya no sale): va «—»;
+ * - a la cola le contesta 400 y no 409, con el mismo código: las apps ya instaladas sólo enseñan el motivo del servidor en
+ *   «Operaciones por revisar» con un 400; con un 409 dicen «reintenta cuando el servidor esté disponible» (Codex r4 #2).
+ * Si el caso no se puede escribir, sale ESE error (500) y no el rechazo: la cola la vuelve a mandar en vez de darla por resuelta sin
+ * dejar rastro del dinero (Codex r3 #5).
+ */
+async function rechazoDeVentaDeCitaUnida(
+  venueId: string,
+  input: CreateOrderInput,
+  reservationId: string | null,
+  externalId: string | null,
+  error: unknown,
+): Promise<unknown> {
+  if (!reservationId) return error
+  let rechazo = error
+  if (esChoqueDelUnico(error, UNICO_CUENTA_DE_LA_RESERVA)) {
+    const propia = await prisma.order.findFirst({
+      where: { reservationId, venueId, mergedIntoOrderId: null, status: { notIn: ALIVE_ORDER_EXCLUDED_STATUSES } },
+      select: { orderNumber: true, status: true, paymentStatus: true },
+    })
+    const unida = propia ? null : await cuentaUnidaDeLaLlegada(prisma, { reservationId, venueId })
+    if (propia) rechazo = new ConflictError(textoDeCitaConCuenta(propia), RESERVATION_ORDER_EXISTS)
+    else if (unida) rechazo = errorDeCitaUnida(unida.destino)
+  }
+  if (!(rechazo instanceof ConflictError) || !RECHAZOS_DE_LA_CITA.includes(rechazo.code ?? '')) return rechazo
+  if (input.isOfflineReplay !== true) return rechazo
+  const paraLaCola = new BadRequestError(rechazo.message, rechazo.code)
+  if (input.payLater === true) return paraLaCola
+  await abrirCasos(prisma, [
+    {
+      category: CATEGORIA_DINERO_DE_CITA_CON_CUENTA,
+      key: `cita-con-cuenta:${venueId}:${externalId ?? reservationId}`,
+      venueId,
+      amount: null,
+      reservationId,
+      expectedState: { motivo: rechazo.message },
+      observedState: {
+        externalId,
+        metodoDePago: input.metodoDePago ?? null,
+        origen: input.source ?? null,
+        productos: input.items.length,
+      },
+    },
+  ])
+  return paraLaCola
+}
+
 /**
  * El cuerpo de la transacción de `createOrderWithItems` (extraído sin cambiarlo, S2b): con la transacción de quien llama, nunca
  * abre otra ni usa `prisma`. Lo llaman `createOrderWithItems` y `payGiftCardOnNewOrder` (crear y cobrar con saldo juntos, Q58).
@@ -2428,6 +2506,10 @@ export async function crearVentaDeMostradorEnTx(
     })
     if (reserva && reservaTraeAnticipoPorAplicar(reserva))
       throw new ConflictError(MENSAJE_LA_RESERVA_TRAE_ANTICIPO, RESERVATION_PREPAYMENT_NEEDS_CHECK_IN)
+    // hz:e1c9f36f:D3: la cuenta de su llegada ya se juntó con otra y su servicio va allá; ligarle otra venta lo cobraría dos veces
+    // (el índice de «una cuenta viva por reserva» ya no la ve). Como el anticipo, también desde la cola: queda visible en cuarentena.
+    const unida = await cuentaUnidaDeLaLlegada(tx, { reservationId: linkedReservationId, venueId })
+    if (unida) throw errorDeCitaUnida(unida.destino)
   }
   // 🔴 D6 · B v2 (Codex código r1 #1): el gerente del PIN de D4 aprueba sólo si sigue ACTIVO, y queda tomado hasta confirmar (como en
   // Mesas). En línea, 403; de la cola nunca se rechaza: entra como «sin aprobación» (D4 r5), sin su firma.
@@ -3316,7 +3398,7 @@ export async function createOrderWithItems(venueId: string, input: CreateOrderIn
       })
       if (winner) return responderConOrdenExistente(venueId, winner, input, true)
     }
-    throw error
+    throw await rechazoDeVentaDeCitaUnida(venueId, input, prep.linkedReservationId, externalId ?? null, error)
   }
   // Fuera de la transacción: el canje del premio del reintento usa `prisma`.
   if ('existente' in created) return responderConOrdenExistente(venueId, created.existente, input)
@@ -8845,10 +8927,8 @@ export async function terminarCobroConSaldo(ctx: ContextoDeCobroConSaldo, hecho:
 }
 
 /** S2b (Q58): `POST …/gift-cards/pay-new-order` — la venta de mostrador (como `createOrderWithItems`) y su cobro con saldo. */
-export interface PayGiftCardOnNewOrderInput extends Omit<
-  CreateOrderInput,
-  'externalId' | 'isOfflineReplay' | 'tableId' | 'tip' | 'splitType'
-> {
+export interface PayGiftCardOnNewOrderInput
+  extends Omit<CreateOrderInput, 'externalId' | 'isOfflineReplay' | 'tableId' | 'tip' | 'splitType'> {
   /** 8–64 [A-Za-z0-9_-]: la del `Payment` y, con `giftpay:`, la de la cuenta. */
   idempotencyKey: string
   proof: PruebaDePosesion
@@ -9588,6 +9668,9 @@ export async function payGiftCardOnNewOrder(
       if (await esLaMismaVentaConSaldo(venueId, ganador.paymentId, llave, huella)) return { ...ganador, replay: true }
       throw conflicto()
     }
+    // hz:e1c9f36f:D3: la cita se juntó con otra cuenta en ese mismo segundo; su aviso claro, no el de la llave repetida.
+    const deLaCita = await rechazoDeVentaDeCitaUnida(venueId, venta, prep.linkedReservationId, null, err)
+    if (deLaCita !== err) throw deLaCita
     if (err?.code === 'P2002' || err instanceof CobroYaRegistrado) throw conflicto()
     if (err?.code === 'PAY_CASH_CAS_LOST') {
       throw new ConflictError('Otro cobro cambió esta cuenta al mismo tiempo. Intenta otra vez.', 'ORDER_PAYMENT_CONFLICT')

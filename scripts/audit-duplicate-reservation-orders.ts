@@ -2,7 +2,8 @@
  * Fase 0.C — auditoría de SOLO LECTURA: reservas con más de UNA orden viva.
  *
  * Correr ANTES de aplicar la migración que crea el índice único parcial
- * `Order_reservationId_alive_key` (reservationId WHERE status NOT IN ('CANCELLED','DELETED')):
+ * `Order_reservationId_alive_or_merged_key` (reservationId WHERE status NOT IN ('CANCELLED','DELETED') OR la cuenta se juntó con
+ * otra, `mergedIntoOrderId`; hz:e1c9f36f:D3 — antes `Order_reservationId_alive_key`, sin la cuenta unida):
  * si existe un duplicado, `prisma migrate deploy` falla al crear el índice. Los duplicados se
  * resuelven A MANO (cancelar la orden sobrante). 🔴 Dos órdenes PAGADAS en la misma reserva ⇒
  * PARAR y preguntar: no se cancela dinero cobrado desde un script.
@@ -27,7 +28,7 @@ async function main() {
            ARRAY_AGG("id" ORDER BY "createdAt")                            AS "orderIds"
     FROM "Order"
     WHERE "reservationId" IS NOT NULL
-      AND "status" NOT IN ('CANCELLED', 'DELETED')
+      AND ("status" NOT IN ('CANCELLED', 'DELETED') OR "mergedIntoOrderId" IS NOT NULL)
     GROUP BY "reservationId"
     HAVING COUNT(*) > 1
     ORDER BY "paidOrders" DESC, "aliveOrders" DESC
