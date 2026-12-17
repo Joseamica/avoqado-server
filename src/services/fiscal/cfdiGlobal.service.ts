@@ -2561,6 +2561,7 @@ export const ORDER_SELECT = {
       type: true,
       tenderCountsAsCash: true,
       tenderType: { select: { systemKind: true, ...SELECT_CLAVE_SAT } },
+      formaPagoComprobada: true, // hz:9509ef76:D2: la forma que el dueño comprobó (`formaDeclarada`)
     },
   },
   items: {

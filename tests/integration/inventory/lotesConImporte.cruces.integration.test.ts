@@ -758,7 +758,16 @@ describe('la carga del encendido cruzada con cada operación de lotes', () => {
     antesDeConfirmar?: (tx: Prisma.TransactionClient) => Promise<void>,
   ) => {
     await ponerBoletoDeLotes('5 minutes')
-    expect(await cargarSiYaEsHora(base, { interruptores: DE_OTRO_PROCESO, antesDeConfirmar })).toBe(true)
+    // Si el proceso se congela más de 300 ms a media carga (un CI con la CPU llena), Postgres corta la sesión (P1017) y la deshace
+    // entera; en producción la repite el minuto siguiente, y aquí también.
+    for (let intento = 1; ; intento++) {
+      try {
+        expect(await cargarSiYaEsHora(base, { interruptores: DE_OTRO_PROCESO, antesDeConfirmar })).toBe(true)
+        return
+      } catch (error) {
+        if (intento >= 3 || (error as { code?: unknown }).code !== 'P1017') throw error
+      }
+    }
   }
 
   const idsDe = async (insumos: string[]) =>
