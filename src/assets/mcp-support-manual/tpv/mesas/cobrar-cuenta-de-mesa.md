@@ -11,7 +11,7 @@ gateKind: FEATURE
 money: true
 versionMin: 2.13.2
 sourceRepo: avoqado-tpv
-sourceRef: 02e4c9e9b40c1c20fd0768442feace9d11ac667e
+sourceRef: 8f90a3f8b0825265eaf0b51e6697a5d789a3ebb2
 deviceTested: 2026-12-16
 keywords:
   - cobrar mesa
@@ -51,6 +51,7 @@ keywords:
   - partes iguales cobra diferente a cada quien
   - cada persona paga menos
   - faltan por pagar
+  - no me deja marcar un producto
 ---
 
 ## Antes de empezar
@@ -91,6 +92,7 @@ Abajo de las rondas, la cuenta enseña *Subtotal*, cada descuento con lo que de 
 - Si a media división sales al plano de mesas, cierras la aplicación, u otro aparato cobra o devuelve algo de esa cuenta, *Partes iguales* empieza de nuevo: en *Dividir entre* pon sólo a las personas que faltan por pagar.
 - Cada persona paga menos que la anterior en *Partes iguales*: la terminal tiene una versión anterior, que en cada cobro vuelve a dividir lo que falta entre todas. Después de cobrar una parte, baja *Dividir entre* a las personas que faltan, y a la última cóbrale con *Cuenta completa*.
 - La terminal aprobó una tarjeta y la cuenta sigue debiendo lo mismo: no vuelvas a cobrar la tarjeta y avisa a soporte.
+- En *Por producto*, un producto dice *Cortesía* y $0.00 y no se puede marcar: está regalado y nadie lo paga. En versiones anteriores sale a su precio: no lo marques, o se lo cobras al cliente.
 - *Por producto* sólo se cobra con tarjeta: el botón de efectivo dice *Efectivo no disponible*.
 - Si la mesa la atiende otro mesero y el negocio sólo deja cambiar su cuenta a quien la atiende, *Pagar* sólo sale a quien tiene permiso para cobrar cualquier mesa.
 - En la Nexgo, si la división no es *Cuenta completa*, sale «División no disponible en este equipo — cobra el total o usa efectivo».
