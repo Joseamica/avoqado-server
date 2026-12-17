@@ -43,6 +43,7 @@ import {
 } from '../shared/redondeoDeEfectivo'
 import { MAX_TERMINAL_PAYMENT_CENTS } from '../shared/inputCaps'
 import { esCobroCompletadoDeLaOrden } from '../shared/cuentaCancelada'
+import { ESTADOS_FUERA_DE_LA_MESA } from '../shared/cuentaEnLaMesa'
 import { hasFeatureAccess } from '../../middlewares/checkFeatureAccess.middleware'
 import {
   DEFAULT_OWNERSHIP_OVERRIDES,
@@ -1889,28 +1890,31 @@ async function rondaEnteraEnElNegocio(venueId: string, intentId: string, items: 
 }
 
 /**
- * hz:ad478f92:D2: el aviso de [cuentaAparteDeLaRonda] nunca cambia el desenlace de una ronda que ya está guardada. Un tropiezo
- * transitorio de la base se reintenta (RETRY: sólo lee); cualquier otro fallo confirma sin el aviso, como antes de él.
+ * hz:ad478f92:D2: el aviso de [cuentaAparteDeLaRonda] nunca cambia el desenlace de una ronda que ya está guardada: si su lectura falla
+ * (también un tropiezo transitorio de la base, Codex r3 #4), se confirma sin el aviso. Reintentar frenaría la cola del aparato, con sus
+ * cobros, por un dato que sólo es un aviso.
  */
 async function avisoDeCuentaAparte(venueId: string, orderId: string, intentId: string, items: any[]) {
   try {
     return await cuentaAparteDeLaRonda(venueId, orderId, intentId, items)
   } catch (fallo) {
-    if (esErrorTransitorio(fallo)) throw fallo
     logger.warn(`[POS SYNC] No se pudo leer dónde quedó la ronda ${intentId}; se confirma sin el aviso de cuenta aparte`, {
       venueId,
       orderId,
+      error: (fallo as Error)?.message,
     })
     return null
   }
 }
 
 /**
- * hz:ad478f92:D2 (Codex r1 #3 y r2): la cuenta donde quedó la ronda cuando no es la pedida (la juntaron o la separaron). Va en el ACK como
- * `cuentaAparte`, el mismo aviso de la ronda tardía (D7): ANDROID saca la ronda de «por sincronizar» y dice «La ronda quedó en la cuenta
- * aparte #…». Sólo si TODOS sus productos (renglones por su llave y los de cada combo, que juntar mueve aunque la instancia se quede)
- * están en UNA sola cuenta, distinta de la pedida y no cancelada. Repartida, o con esa cuenta ya juntada en otra, no se nombra ninguna:
- * un folio que sólo tiene una parte mandaría al mesero a capturar lo demás otra vez. Una sola sentencia: una sola foto.
+ * hz:ad478f92:D2 (Codex r1 #3, r2 y r3): la cuenta donde quedó la ronda cuando no es la pedida (la juntaron o la separaron). Va en el ACK
+ * como `cuentaAparte`, el mismo aviso de la ronda tardía (D7): ANDROID saca la ronda de «por sincronizar» y dice «La ronda quedó en la
+ * cuenta aparte #… Ábrela desde el plano». Sólo si TODOS sus productos (renglones por su llave y los de cada combo, que juntar mueve
+ * aunque la instancia se quede) están en UNA sola cuenta, distinta de la pedida y todavía en el plano (`ESTADOS_FUERA_DE_LA_MESA`).
+ * Repartida, juntada en otra o ya cobrada, no se nombra ninguna: un folio con sólo una parte, o que ya no está en el plano, mandaría al
+ * mesero a buscar (y capturar otra vez) lo que no encuentra. Cuentas y su estado en UNA sentencia: una sola foto, aunque otra caja
+ * separe o junte en ese momento (Codex r3 #2).
  */
 async function cuentaAparteDeLaRonda(
   venueId: string,
@@ -1920,23 +1924,26 @@ async function cuentaAparteDeLaRonda(
 ): Promise<{ orderId: string; orderNumber: string | null; version: number; total: number } | null> {
   const piezas = piezasDeLaRonda(intentId, items)
   if (!piezas || piezas.llaves.length + piezas.instancias.length === 0) return null
-  const donde = await prisma.orderItem.groupBy({
-    by: ['orderId'],
-    where: {
-      order: { venueId },
-      OR: [{ externalId: { in: piezas.llaves } }, { orderPromotion: { instanceId: { in: piezas.instancias } } }],
-    },
-    orderBy: { orderId: 'asc' },
-    take: 2,
-  })
-  if (donde.length !== 1 || donde[0].orderId === orderId) return null
-  const cuenta = await prisma.order.findFirst({
-    where: { id: donde[0].orderId, venueId, status: { not: 'CANCELLED' } },
-    select: { id: true, orderNumber: true, version: true, total: true },
-  })
-  return cuenta
-    ? { orderId: cuenta.id, orderNumber: cuenta.orderNumber ?? null, version: cuenta.version, total: Number(cuenta.total ?? 0) }
-    : null
+  // Primero los renglones de la ronda, por sus índices (`externalId`; `instanceId` → `orderPromotionId`), y luego sus cuentas por id:
+  // crece con lo que trae la ronda, no con el historial del negocio. El «o» de Prisma entre las dos tablas recorría todos los renglones
+  // (EXPLAIN en una copia local, Codex r3 «capacidad»: 44 mil renglones, 28 ms; así, 0.7 ms).
+  const cuentas = await prisma.$queryRaw<
+    Array<{ id: string; orderNumber: string | null; version: number; total: unknown; status: string }>
+  >`
+    WITH donde AS MATERIALIZED (
+      SELECT i."orderId" FROM "OrderItem" i WHERE i."externalId" = ANY(${piezas.llaves}::text[])
+      UNION
+      SELECT i."orderId" FROM "OrderItem" i JOIN "OrderPromotion" p ON p.id = i."orderPromotionId"
+       WHERE p."instanceId" = ANY(${piezas.instancias}::text[])
+    )
+    SELECT o.id, o."orderNumber", o.version, o.total, o.status::text AS status
+      FROM donde d JOIN "Order" o ON o.id = d."orderId"
+     WHERE o."venueId" = ${venueId}
+     LIMIT 2`
+  if (cuentas.length !== 1) return null
+  const [cuenta] = cuentas
+  if (cuenta.id === orderId || (ESTADOS_FUERA_DE_LA_MESA as readonly string[]).includes(cuenta.status)) return null
+  return { orderId: cuenta.id, orderNumber: cuenta.orderNumber ?? null, version: cuenta.version, total: Number(cuenta.total ?? 0) }
 }
 
 // ─── D7: la ronda que llega después de que otra caja cobró la mesa ─────────────────────────────────────────────────────────────

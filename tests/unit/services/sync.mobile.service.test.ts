@@ -2460,6 +2460,37 @@ describe('ADD_ITEMS con promoción — clasificación tras el candado de la orde
       )
     })
 
+    it('hz:ad478f92:D2 (Codex r3 #4): si sólo falla la lectura del aviso de cuenta aparte, la ronda guardada se confirma igual', async () => {
+      ;(prisma.order.findFirst as jest.Mock)
+        .mockResolvedValueOnce({ version: 8, status: 'PENDING', total: 0 })
+        .mockResolvedValueOnce({ version: 9, status: 'PENDING', total: 290 })
+      ;(prisma.orderPromotion.count as jest.Mock).mockResolvedValue(2)
+      ;(prisma.orderItem.findMany as jest.Mock).mockResolvedValue([{ externalId: 'sync:i-aviso:0' }, { externalId: 'sync:i-aviso:1' }])
+      // Sólo la lectura del aviso (la que busca dónde quedó la ronda) se cae por la base.
+      const lecturaDelAviso = jest.fn()
+      ;(prisma.$queryRaw as jest.Mock).mockImplementation((sql: TemplateStringsArray) => {
+        if (!sql.join('').includes('WITH donde')) return Promise.resolve([])
+        lecturaDelAviso()
+        return Promise.reject(Object.assign(new Error('pool timeout'), { code: 'P2024' }))
+      })
+
+      const [ack] = await processIntents(
+        baseParams([
+          {
+            id: 'i-aviso',
+            type: 'ADD_ITEMS',
+            payload: { orderId: 'order-1', items: [promo, otro, { productId: 'p-1', quantity: 2 }, { productId: 'p-1', quantity: 1 }] },
+          },
+        ]),
+      )
+
+      // Antes de r4 era RETRY: frenaba la cola del aparato (con sus cobros) por un dato que sólo es un aviso.
+      expect(ack).toMatchObject({ id: 'i-aviso', status: 'ACKED', result: { orderId: 'order-1', version: 9 } })
+      expect((ack.result as any).cuentaAparte).toBeUndefined()
+      expect(lecturaDelAviso).toHaveBeenCalled()
+      ;(prisma.$queryRaw as jest.Mock).mockReset() // `clearAllMocks` no quita la implementación: que no pase a las demás pruebas
+    })
+
     it('ronda guardada a MEDIAS (falta un combo o una de sus llaves): va completa a la transacción de la ronda', async () => {
       ;(prisma.orderPromotion.count as jest.Mock).mockResolvedValueOnce(1).mockResolvedValueOnce(2)
       // Falta un combo; después falta UNA de las llaves (la otra ya estaba, Codex r3 #1): ninguna de las dos está guardada.

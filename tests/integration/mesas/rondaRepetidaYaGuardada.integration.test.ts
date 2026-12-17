@@ -229,6 +229,23 @@ describe('hz:ad478f92:D2 · la ronda repetida que ya está guardada no se rechaz
     expect(await fotoDe(b)).toEqual(destinoAntes)
   })
 
+  it('el combo quedó en una cuenta que ya se cobró: se confirma sin mandar al mesero a una cuenta que ya no está en el plano (Codex r3 #3)', async () => {
+    const instancia = randomUUID()
+    const { a, r, lineas } = await rondaGuardadaConRed(r => [
+      { promotionRef: { promotionId, promotionInstanceId: instancia, selections }, externalId: `sync:${r}:0` },
+    ])
+    const b = (await assignTable(venueId, await mesa(), caja, 2)).order.id
+    await mergeOrders(venueId, b, a, caja)
+    // La caja cobra B antes de que vuelva la red (aquí sólo su estado: lo que mira el plano).
+    await prisma.order.update({ where: { id: b }, data: { status: 'COMPLETED', paymentStatus: 'PAID' } })
+
+    const [ack] = await replay([reenvio(r, a, lineas)])
+
+    expect(ack).toMatchObject({ status: 'ACKED', result: { orderId: a } })
+    expect((ack.result as any).cuentaAparte).toBeUndefined()
+    expect(await prisma.orderPromotion.count({ where: { instanceId: instancia, order: { venueId } } })).toBe(1)
+  })
+
   it('la ronda quedó repartida en dos cuentas: se confirma sin nombrar un folio que sólo tiene una parte (Codex r2 #2)', async () => {
     const { a, r, lineas } = await rondaGuardadaConRed(r => [
       { productId: cafe, quantity: 1, externalId: `sync:${r}:0` },
