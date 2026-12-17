@@ -1,7 +1,7 @@
 {
   "pagina": "dashboard/facturas/factura-con-tarjeta-de-un-pedido-de-app",
   "sourceRepo": "avoqado-web-dashboard",
-  "sourceRef": "29de14b46768934e6ab6477c2f531545c65364a8",
+  "sourceRef": "09e2325de906d24cce24ad388ee4ba160f5283ff",
   "version": "feat/hz9509ef76-d2-forma-comprobada",
   "pasos": [
     {
@@ -44,12 +44,12 @@
       "paso": 2,
       "archivo": "src/pages/Cfdi/components/IssueCfdiDialog.tsx",
       "linea": 435,
-      "cita": "<FormaDePagoDeApp orderId={orderId} open={open} onOcupado={setFormaOcupada} />"
+      "cita": "<FormaDePagoDeApp"
     },
     {
       "paso": 2,
       "archivo": "src/pages/Cfdi/components/FormaDePagoDeApp.tsx",
-      "linea": 87,
+      "linea": 97,
       "cita": "<p className=\"font-medium\">{t('formaDePagoApp.title', { app: forma.app })}</p>"
     },
     {
@@ -67,7 +67,7 @@
     {
       "paso": 2,
       "archivo": "src/pages/Cfdi/components/FormaDePagoDeApp.tsx",
-      "linea": 109,
+      "linea": 122,
       "cita": "{t('formaDePagoApp.change')}"
     },
     {
@@ -85,19 +85,19 @@
     {
       "paso": 3,
       "archivo": "src/locales/es/cfdi.json",
-      "linea": 763,
+      "linea": 764,
       "cita": "\"04\": \"Tarjeta de crédito\","
     },
     {
       "paso": 3,
       "archivo": "src/locales/es/cfdi.json",
-      "linea": 764,
+      "linea": 765,
       "cita": "\"28\": \"Tarjeta de débito\","
     },
     {
       "paso": 3,
       "archivo": "src/pages/Cfdi/components/FormaDePagoDeApp.tsx",
-      "linea": 128,
+      "linea": 141,
       "cita": "<Label htmlFor=\"forma-app-nota\">{t('formaDePagoApp.noteLabel')}</Label>"
     },
     {
@@ -109,7 +109,7 @@
     {
       "paso": 4,
       "archivo": "src/pages/Cfdi/components/FormaDePagoDeApp.tsx",
-      "linea": 163,
+      "linea": 176,
       "cita": "{t('formaDePagoApp.save')}"
     },
     {
@@ -121,7 +121,7 @@
     {
       "paso": 4,
       "archivo": "src/pages/Cfdi/components/FormaDePagoDeApp.tsx",
-      "linea": 73,
+      "linea": 79,
       "cita": "toast({ title: t('formaDePagoApp.saved', { forma: `${clave} · ${nombre(clave)}` }) })"
     },
     {
@@ -150,7 +150,7 @@
     {
       "permiso": "cfdi:configure",
       "archivo": "src/pages/Cfdi/components/FormaDePagoDeApp.tsx",
-      "linea": 97
+      "linea": 108
     },
     {
       "permiso": "cfdi:view",
@@ -200,7 +200,7 @@
     {
       "ruta": "Problema: sin permiso, texto de pedírselo al dueño",
       "archivo": "src/pages/Cfdi/components/FormaDePagoDeApp.tsx",
-      "linea": 112
+      "linea": 125
     },
     {
       "ruta": "Problema: texto askOwner",
@@ -210,7 +210,7 @@
     {
       "ruta": "Problema: Guardar con 5 caracteres de nota",
       "archivo": "src/pages/Cfdi/components/FormaDePagoDeApp.tsx",
-      "linea": 63
+      "linea": 69
     },
     {
       "ruta": "Problema: alguien más la cambió (409)",
@@ -225,7 +225,7 @@
     {
       "ruta": "Problema: el panel enseña el texto del servidor",
       "archivo": "src/pages/Cfdi/components/FormaDePagoDeApp.tsx",
-      "linea": 77
+      "linea": 84
     },
     {
       "ruta": "Problema: ⋯ › Corregir importe (sustituir)",
@@ -245,12 +245,12 @@
     {
       "ruta": "Problema: el recuadro sale al sustituir",
       "archivo": "src/pages/Cfdi/components/ReplaceCfdiDialog.tsx",
-      "linea": 160
+      "linea": 161
     },
     {
       "ruta": "Problema: el portal QR avisa al cliente",
       "archivo": "src/pages/Payment/AutofacturaPanel.tsx",
-      "linea": 496
+      "linea": 500
     },
     {
       "ruta": "Problema: texto del portal QR",
@@ -270,7 +270,7 @@
     {
       "ruta": "Problema: Emitir factura / Corregir y sustituir apagados mientras el cambio está abierto",
       "archivo": "src/pages/Cfdi/components/FormaDePagoDeApp.tsx",
-      "linea": 138
+      "linea": 151
     },
     {
       "ruta": "Problema: texto «Guarda o cancela este cambio…»",
@@ -281,6 +281,16 @@
       "ruta": "Problema: la factura global que incluye la venta se está timbrando (409)",
       "archivo": "avoqado-server/src/services/fiscal/formaDePagoComprobada.service.ts",
       "linea": 126
+    },
+    {
+      "ruta": "Problema: diálogo vuelto a abrir mientras se guarda (texto «Guardando…» y Emitir espera)",
+      "archivo": "src/pages/Cfdi/components/FormaDePagoDeApp.tsx",
+      "linea": 106
+    },
+    {
+      "ruta": "Problema: texto «Guardando el cambio de forma de pago…»",
+      "archivo": "src/locales/es/cfdi.json",
+      "linea": 762
     }
   ],
   "aparato": {

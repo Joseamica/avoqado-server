@@ -13,7 +13,7 @@ featureCode: CFDI
 gateKind: FEATURE
 money: true
 sourceRepo: avoqado-web-dashboard
-sourceRef: 29de14b46768934e6ab6477c2f531545c65364a8
+sourceRef: 09e2325de906d24cce24ad388ee4ba160f5283ff
 browserTested: 2026-12-17
 keywords:
   - intermediario de pagos
@@ -43,6 +43,7 @@ Es sólo para ventas que el cliente pagó dentro de Rappi, Uber Eats o DiDi Food
 - Sin el permiso no sale *Cambiar forma de pago*; con la 31 dice «Si el cliente pagó con tarjeta, pídele al dueño que la cambie.».
 - *Guardar* se prende cuando *¿Cómo lo comprobaste?* trae al menos 5 caracteres.
 - Mientras el cambio está abierto, *Emitir factura* (y *Corregir y sustituir*) se apaga y sale «Guarda o cancela este cambio para poder emitir la factura.»: toca *Guardar* o *Cancelar* en el recuadro.
+- Si cerraste la ventana mientras se guardaba, al abrirla otra vez sale «Guardando el cambio de forma de pago…» y *Emitir factura* espera a que termine.
 - Si sale «Alguien más cambió la forma de pago de esta venta mientras la veías…», arriba ya sale la de ahora: revísala antes de guardar otra vez.
 - Si sale «La factura de esta venta se está timbrando…», espera a que termine. Si salió con la forma que no es, sustitúyela (abajo).
 - Si sale «La factura global que incluye esta venta se está timbrando…», espera a que termine y vuelve a intentarlo.
