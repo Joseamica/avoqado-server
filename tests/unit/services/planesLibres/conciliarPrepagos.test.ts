@@ -155,16 +155,15 @@ beforeEach(() => {
   prismaMock.contratoLocal.findMany.mockImplementation((async ({ where }: any) =>
     // `diasPagados`: los PREPAGO de un negocio.
     contratos.filter(c => c.venueId === where.venueId && c.tipo === where.tipo).sort((a, b) => +a.startsAt - +b.startsAt)) as never)
-  // `contratosPorConciliar` (SQL, Codex C r1 #4): fin dentro de los 150 días y sin revisión completa después de su corte (120 días
-  // tras el fin); el turno, nulos primero y luego id, como Postgres. Lo demás sigue con el default del setup.
+  // `contratosPorConciliar` (SQL, Codex C r1 #4 y r3 #5): sin revisión completa después de su corte (120 días tras el fin), sin tope
+  // de días; el turno, nulos primero y luego id, como Postgres. Lo demás sigue con el default del setup.
   const otrasConsultas = prismaMock.$queryRaw.getMockImplementation()
   prismaMock.$queryRaw.mockImplementation((async (partes: any, ...valores: any[]) => {
     const sql = Prisma.sql(partes, ...valores)
     if (!sql.sql.includes('FROM "ContratoLocal"')) return otrasConsultas?.(partes, ...valores)
-    const desde = sql.values.find(v => v instanceof Date) as Date
     const vez = (c: Contrato) => c.conciliacionIntentadaEn?.getTime() ?? -Infinity
     return contratos
-      .filter(c => c.tipo === 'PREPAGO' && c.endsAt > desde)
+      .filter(c => c.tipo === 'PREPAGO')
       .filter(c => !c.conciliadoEn || c.conciliadoEn.getTime() < c.endsAt.getTime() + 120 * DIA)
       .sort((a, b) => vez(a) - vez(b) || (a.id < b.id ? -1 : 1))
       .slice(0, LOTE_DE_CONCILIACION)
@@ -730,20 +729,21 @@ describe('conciliarPrepago', () => {
 })
 
 describe('el turno de cada contrato', () => {
-  it('(Codex C r1 #4) contratosPorConciliar: hasta 20 PREPAGO que terminaron hace menos de 150 días y no tienen una revisión completa después de su corte (120 días tras el fin), los que llevan más sin intentarse primero (nulos primero, luego id)', async () => {
-    await contratosPorConciliar(AHORA)
+  it('(Codex C r1 #4, r3 #5) contratosPorConciliar: hasta 20 PREPAGO sin una revisión completa después de su corte (120 días tras el fin), sin tope de días, los que llevan más sin intentarse primero (nulos primero, luego id)', async () => {
+    await contratosPorConciliar()
     const [partes, ...valores] = prismaMock.$queryRaw.mock.calls.find(([p]: any) => (p as string[]).join('?').includes('"ContratoLocal"'))!
     const sql = Prisma.sql(partes, ...valores)
     const texto = sql.sql.replace(/\s+/g, ' ')
     expect(texto).toContain(`"tipo" = 'PREPAGO'`)
     expect(texto).toContain(`("conciliadoEn" IS NULL OR "conciliadoEn" < "endsAt" + '120 days'::interval)`)
     expect(texto).toContain('ORDER BY "conciliacionIntentadaEn" ASC NULLS FIRST, "id" ASC')
-    expect(texto).toContain(`"endsAt" > (? AT TIME ZONE 'UTC')`)
-    expect(sql.values).toEqual([new Date(AHORA.getTime() - 150 * DIA), LOTE_DE_CONCILIACION])
+    // r3 #5: sin el tope de 150 días; lo acota el LIMIT.
+    expect(texto).not.toContain('"endsAt" >')
+    expect(sql.values).toEqual([LOTE_DE_CONCILIACION])
     expect(LOTE_DE_CONCILIACION).toBe(20)
   })
 
-  it('(Codex C r1 #4) un PREPAGO que terminó hace 130 días sigue en turno mientras su última revisión completa sea anterior a su corte; con una después del corte, o terminado hace más de 150 días, sale', async () => {
+  it('(Codex C r1 #4, r3 #5) un PREPAGO sigue en turno, sin tope de días, mientras su última revisión completa sea anterior a su corte; con una después del corte, sale', async () => {
     const hace = (dias: number) => new Date(AHORA.getTime() - dias * DIA)
     const termino = (id: string, dias: number, conciliadoEn: Date | null) => ({
       ...prepago(id, '2026-01-01', '2026-02-01'),
@@ -754,10 +754,11 @@ describe('el turno de cada contrato', () => {
       termino('c1', 130, new Date(hace(130).getTime() + 119 * DIA)), // revisada antes del corte: sigue
       termino('c2', 130, new Date(hace(130).getTime() + 121 * DIA)), // revisada después del corte: sale
       termino('c3', 125, null), // nunca revisada completa: sigue
-      termino('c4', 151, null), // pasó de los 150 días: sale (su caso «sin revisar» ya nació)
+      termino('c4', 200, null), // r3 #5: terminó hace 200 días sin revisión después del corte: sigue (no hay tope de días)
       termino('c5', 10, hace(1)), // terminó hace poco: sigue
+      termino('c6', 200, new Date(hace(200).getTime() + 121 * DIA)), // hace 200 días, revisada después del corte: sale
     ]
-    expect((await contratosPorConciliar(AHORA)).map(c => c.id)).toEqual(['c1', 'c3', 'c5'])
+    expect((await contratosPorConciliar()).map(c => c.id)).toEqual(['c1', 'c3', 'c4', 'c5'])
   })
 
   const corrida = (cuando: Date) =>
@@ -834,13 +835,13 @@ describe('el turno de cada contrato', () => {
     expect(await corrida(antes)).toMatchObject({ revisados: 1, completos: 0 })
     expect(await corrida(new Date(corte.getTime() + H))).toMatchObject({ revisados: 1, completos: 1 })
     expect(contratos[0]).toMatchObject({ conciliadoEn: antes, conciliacionCursor: null })
-    expect((await contratosPorConciliar(new Date(corte.getTime() + 2 * H))).map(c => c.id)).toEqual(['cp1'])
+    expect((await contratosPorConciliar()).map(c => c.id)).toEqual(['cp1'])
 
     const despues = new Date(corte.getTime() + 2 * H)
     expect(await corrida(despues)).toMatchObject({ revisados: 1, completos: 0 })
     expect(await corrida(new Date(corte.getTime() + 3 * H))).toMatchObject({ revisados: 1, completos: 1 })
     expect(contratos[0]).toMatchObject({ conciliadoEn: despues, conciliacionCursor: null })
-    expect(await contratosPorConciliar(new Date(corte.getTime() + 4 * H))).toEqual([])
+    expect(await contratosPorConciliar()).toEqual([])
   })
 
   const fila = (o: Partial<{ conciliadoEn: Date | null; createdAt: Date }> = {}) => ({

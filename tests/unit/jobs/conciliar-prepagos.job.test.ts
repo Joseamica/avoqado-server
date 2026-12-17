@@ -45,7 +45,7 @@ describe('ConciliarPrepagosJob', () => {
     const job = new ConciliarPrepagosJob({ cron: cron(), reloj: () => AHORA.getTime() })
 
     expect(await job.runNow(AHORA)).toEqual({ revisados: 2, completos: 1, fallidos: 0, casos: 1 })
-    expect(mockPorConciliar).toHaveBeenCalledWith(AHORA)
+    expect(mockPorConciliar).toHaveBeenCalledWith()
     expect(mockConciliar.mock.calls).toEqual([
       ['a', AHORA],
       ['b', AHORA],

@@ -156,18 +156,17 @@ describe('conciliarPrepago contra Postgres', () => {
     })
   })
 
-  it('contratosPorConciliar corre contra Postgres: hasta 20 PREPAGO dentro de la ventana, los nunca intentados primero y luego por id', async () => {
-    const ahora = new Date()
-    const filas = await contratosPorConciliar(ahora)
+  it('contratosPorConciliar corre contra Postgres: hasta 20 PREPAGO sin revisión completa después de su corte, los nunca intentados primero y luego por id', async () => {
+    const filas = await contratosPorConciliar()
     expect(filas.length).toBeLessThanOrEqual(LOTE_DE_CONCILIACION)
     const leidos = await prisma.contratoLocal.findMany({
       where: { id: { in: filas.map(f => f.id) } },
-      select: { id: true, tipo: true, endsAt: true, conciliacionIntentadaEn: true },
+      select: { id: true, tipo: true, endsAt: true, conciliadoEn: true, conciliacionIntentadaEn: true },
       take: LOTE_DE_CONCILIACION,
     })
     for (const f of leidos) {
       expect(f.tipo).toBe('PREPAGO')
-      expect(f.endsAt.getTime()).toBeGreaterThan(ahora.getTime() - 150 * DIA)
+      if (f.conciliadoEn) expect(f.conciliadoEn.getTime()).toBeLessThan(f.endsAt.getTime() + 120 * DIA)
     }
     const porId = new Map(leidos.map(f => [f.id, f]))
     const orden = filas.map(f => porId.get(f.id)!)
@@ -180,9 +179,11 @@ describe('conciliarPrepago contra Postgres', () => {
     }
   })
 
-  it('(Codex C r1 #4) contra Postgres: un PREPAGO sigue en turno hasta una revisión completa después de su corte (120 días tras el fin), o hasta 150 días tras el fin', async () => {
-    // Un «ahora» lejano: en la ventana sólo caben los contratos de esta prueba.
-    const ahora = new Date('2100-01-01T00:00:00.000Z')
+  it('(Codex C r1 #4, r3 #5) contra Postgres: un PREPAGO sigue en turno, sin tope de días, hasta una revisión completa después de su corte (120 días tras el fin)', async () => {
+    // La cola es de TODA la base y los de esta prueba son los nunca intentados más nuevos (van al final de ésos): si otros archivos
+    // dejaran más de 16 pendientes, los 4 suyos que siguen no cabrían en las 20 y la prueba no diría nada del turno.
+    expect((await contratosPorConciliar()).length).toBeLessThanOrEqual(LOTE_DE_CONCILIACION - 4)
+    const ahora = new Date()
     const hace = (dias: number) => new Date(ahora.getTime() - dias * DIA)
     const termino = async (dias: number, conciliadoEn: Date | null) => {
       const fin = hace(dias)
@@ -193,13 +194,15 @@ describe('conciliarPrepago contra Postgres', () => {
     const antesDelCorte = await termino(130, new Date(hace(130).getTime() + 119 * DIA))
     const despuesDelCorte = await termino(130, new Date(hace(130).getTime() + 121 * DIA))
     const nunca = await termino(125, null)
-    const pasado = await termino(151, null)
+    // r3 #5: hace 200 días y sin revisión después del corte sigue en turno; con una, sale.
+    const viejo = await termino(200, null)
+    const viejoRevisado = await termino(200, new Date(hace(200).getTime() + 121 * DIA))
     const reciente = await termino(10, hace(1))
 
-    const turno = (await contratosPorConciliar(ahora)).map(f => f.id)
-    expect(turno).toEqual(expect.arrayContaining([antesDelCorte, nunca, reciente]))
+    const turno = (await contratosPorConciliar()).map(f => f.id)
+    expect(turno).toEqual(expect.arrayContaining([antesDelCorte, nunca, viejo, reciente]))
     expect(turno).not.toContain(despuesDelCorte)
-    expect(turno).not.toContain(pasado)
+    expect(turno).not.toContain(viejoRevisado)
   })
 })
 

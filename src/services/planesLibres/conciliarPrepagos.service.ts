@@ -11,11 +11,11 @@
  * cada caso guarda, renglón por renglón, los tramos que cubre (instantes exactos). Lo ya cubierto no vuelve a contar; sólo lo nuevo
  * abre otro. Nada lo cierra solo. Sin evidencia, la misma bandeja: un renglón «Falta evidencia», `sin-revisar` o `sin-perfil`.
  *
- * El turno (Codex C r1 #4): un PREPAGO se sigue revisando hasta que una revisión completa pasa después de su corte (120 días tras su
- * fin). Si las lecturas siguen fallando, se suelta a los 150 días: para entonces ya nació su caso «sin revisar» (3 días después de la
- * última revisión completa, que es anterior al corte). Una revisión de más de `PAGINAS_POR_CORRIDA` páginas se reparte en varias
- * corridas y se sella con la hora en que EMPEZÓ (Codex C r2 #3): la que empezó antes del corte no cuenta como después de él, aunque
- * termine después, porque sus primeras páginas se leyeron antes.
+ * El turno (Codex C r1 #4, r3 #5): un PREPAGO sigue en turno, sin tope de días, hasta que una vuelta que empezó después de su corte
+ * (120 días tras su fin) termina completa. Si las lecturas siguen fallando, sigue en turno: su caso «sin revisar» nace a los 3 días de
+ * falla y el listado sigue acotado por `LOTE_DE_CONCILIACION`. Una revisión de más de `PAGINAS_POR_CORRIDA` páginas se reparte en
+ * varias corridas y se sella con la hora en que EMPEZÓ (Codex C r2 #3): la que empezó antes del corte no cuenta como después de él,
+ * aunque termine después, porque sus primeras páginas se leyeron antes.
  *
  * Límite (extremadamente raro, estimado): una factura vieja pagada a mano más de 120 días después de que terminó el prepago no se revisa.
  */
@@ -24,7 +24,6 @@ import type Stripe from 'stripe'
 import logger from '@/config/logger'
 import prisma from '@/utils/prismaClient'
 import { retry, shouldRetryDbConnectionError } from '@/utils/retry'
-import { utcTs } from '@/utils/sqlDates'
 import { getCustomerInvoices, stripe } from '@/services/stripe.service'
 import { catalogoDeCobro, inventarioDeObligaciones } from '@/services/access/inventarioDeObligaciones'
 import { clasificarSuscripcion, type CatalogoDeCobro } from '@/services/access/obligacionesDeCobro'
@@ -38,11 +37,6 @@ export const CATEGORIA_PREPAGO_ENCIME = 'PREPAGO_Y_STRIPE_COBRAN_LO_MISMO'
 export const LOTE_DE_CONCILIACION = 20
 /** El corte: lo pagado hasta 120 días después del fin del prepago se revisa (el «Límite» de arriba). */
 export const CORTE_DIAS = 120
-/**
- * Codex C r1 #4: el tope del turno de un PREPAGO que no logra una revisión completa después de su corte. Más de 120 + 3 días, para que
- * el caso «sin revisar» nazca antes de soltarlo.
- */
-export const VENTANA_DIAS = 150
 /** Sin revisar completo más de esto: `prepago-encime:sin-revisar:<contrato>:<desde>`. */
 export const DIAS_SIN_REVISAR = 3
 /**
@@ -461,13 +455,13 @@ export interface ContratoPorConciliar {
 }
 
 /**
- * Hasta 20 PREPAGO (vivos, futuros y terminados) que terminaron hace menos de 150 días y todavía no tienen una revisión completa
- * después de su corte (`conciliadoEn` nulo o antes de fin + 120 días; Codex C r1 #4), los que llevan más sin intentarse primero
- * (nulos primero, luego `id`): el turno es justo y los que fallan pasan al final (r19 #3). Lectura pura, con el reintento de conexión
- * de los trabajos. En SQL porque compara dos columnas.
+ * Hasta 20 PREPAGO (vivos, futuros y terminados) que todavía no tienen una revisión completa después de su corte (`conciliadoEn`
+ * nulo o antes de fin + 120 días; Codex C r1 #4), sin tope de días (Codex C r3 #5: el que no logra revisarse sigue en turno hasta
+ * que una vuelta que empezó después de su corte termina completa), los que llevan más sin intentarse primero (nulos primero, luego
+ * `id`): el turno es justo y los que fallan pasan al final (r19 #3). Lectura pura, con el reintento de conexión de los trabajos. En
+ * SQL porque compara dos columnas.
  */
-export async function contratosPorConciliar(ahora: Date): Promise<ContratoPorConciliar[]> {
-  const desde = new Date(ahora.getTime() - VENTANA_DIAS * DIA)
+export async function contratosPorConciliar(): Promise<ContratoPorConciliar[]> {
   const corte = Prisma.raw(`'${CORTE_DIAS} days'::interval`)
   return retry(
     () =>
@@ -475,7 +469,6 @@ export async function contratosPorConciliar(ahora: Date): Promise<ContratoPorCon
         SELECT "id", "venueId", "createdAt", "conciliadoEn"
         FROM "ContratoLocal"
         WHERE "tipo" = 'PREPAGO'
-          AND "endsAt" > ${utcTs(desde)}
           AND ("conciliadoEn" IS NULL OR "conciliadoEn" < "endsAt" + ${corte})
         ORDER BY "conciliacionIntentadaEn" ASC NULLS FIRST, "id" ASC
         LIMIT ${LOTE_DE_CONCILIACION}`,

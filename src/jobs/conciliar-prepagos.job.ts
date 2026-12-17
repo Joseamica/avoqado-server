@@ -58,7 +58,7 @@ export class ConciliarPrepagosJob {
     if (this.corriendo) return resultado
     this.corriendo = true
     try {
-      const contratos = await contratosPorConciliar(ahora)
+      const contratos = await contratosPorConciliar()
       const inicio = this.reloj()
       for (const contrato of contratos) {
         if (this.reloj() - inicio > TOPE_DE_LA_CORRIDA_MS) break
