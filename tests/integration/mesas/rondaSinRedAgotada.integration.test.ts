@@ -11,10 +11,14 @@ import prisma from '@/utils/prismaClient'
 import { processIntents } from '@/services/mobile/sync.mobile.service'
 import { assignTable } from '@/services/tpv/table.tpv.service'
 import { addItemsToOrder } from '@/services/tpv/order.tpv.service'
+import { payCashOrder } from '@/services/mobile/order.mobile.service'
 import { setupLimitedStock } from '@tests/helpers/inventory-test-helpers'
 import { applySalePosting, createSalePostingInTx } from '@/services/inventory/inventoryPosting.service'
 
-jest.mock('@/communication/sockets', () => ({ __esModule: true, default: { getBroadcastingService: () => null } }))
+jest.mock('@/communication/sockets', () => ({
+  __esModule: true,
+  default: { getBroadcastingService: () => null, broadcastToVenue: () => undefined },
+}))
 jest.setTimeout(60_000)
 
 const fixture = `d6a-${randomUUID().slice(0, 8)}`
@@ -132,13 +136,29 @@ describe('una ronda de mesa con un producto agotado', () => {
       ]),
     )
 
-    // Al cobrar, las piezas quedan en negativo (0 − 1 = −1), como en la caja: esa es la señal del descuadre.
-    const item = await prisma.orderItem.findFirstOrThrow({ where: { orderId, productId: enCero } })
-    const posting = await prisma.$transaction(tx =>
-      createSalePostingInTx(tx, { venueId, orderId, items: [{ id: item.id, productId: enCero, quantity: 1, modifiers: [] as any }] }),
-    )
-    await applySalePosting(posting.id)
-    const { currentStock } = await prisma.inventory.findUniqueOrThrow({ where: { productId: enCero }, select: { currentStock: true } })
-    expect(Number(currentStock)).toBe(-1)
+    // Y la CAJERA la cobra de verdad: un pago, la cuenta cerrada, y lo que no había queda en negativo (0 − 1), la pieza y la receta.
+    const insumoAntes = Number((await prisma.rawMaterial.findUniqueOrThrow({ where: { id: insumo } })).currentStock)
+    const { total } = await prisma.order.findUniqueOrThrow({ where: { id: orderId }, select: { total: true } })
+    const pago = await payCashOrder(venueId, orderId, {
+      amount: Math.round(Number(total) * 100),
+      tip: 0,
+      staffId: mesero,
+      idempotencyKey: `ronda-${orderId}`,
+    })
+    expect(await prisma.payment.findMany({ where: { orderId }, select: { id: true, status: true } })).toEqual([
+      { id: pago.paymentId, status: 'COMPLETED' },
+    ])
+    expect((await prisma.order.findUniqueOrThrow({ where: { id: orderId } })).paymentStatus).toBe('PAID')
+
+    const existencias = async () => ({
+      enCero: Number((await prisma.inventory.findUniqueOrThrow({ where: { productId: enCero } })).currentStock),
+      conExistencia: Number((await prisma.inventory.findUniqueOrThrow({ where: { productId: conExistencia } })).currentStock),
+      insumo: Number((await prisma.rawMaterial.findUniqueOrThrow({ where: { id: insumo } })).currentStock),
+    })
+    const esperado = { enCero: -1, conExistencia: 8, insumo: insumoAntes - 5 }
+    // El inventario baja después de contestar el cobro.
+    for (let i = 0; i < 50 && JSON.stringify(await existencias()) !== JSON.stringify(esperado); i++)
+      await new Promise(r => setTimeout(r, 200))
+    expect(await existencias()).toEqual(esperado)
   })
 })
