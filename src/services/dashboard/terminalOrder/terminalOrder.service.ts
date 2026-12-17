@@ -28,6 +28,7 @@ import {
   type DepositoNormalizado,
 } from '@/services/depositos/depositos.service'
 import { writeLegacyActivityAuditTx } from '@/services/activityAudit.service'
+import { logAction } from '@/services/dashboard/activity-log.service'
 
 export function calculateTotals(items: CreateOrderItemInput[]): OrderTotals {
   if (items.length === 0) {
@@ -342,6 +343,23 @@ export async function uploadSpeiProof(input: UploadSpeiProofInput) {
       throw new ConflictError('Este pedido ya no acepta comprobantes', 'PEDIDO_NO_ACEPTA_COMPROBANTES')
     throw err
   }
+  // Codex C r5 #5: quién subió cada comprobante CON_DEPOSITO (sin transacción: `logAction` sin esperar, nunca tumba la subida).
+  // LIGA queda exactamente como en develop.
+  if (conDeposito)
+    void logAction({
+      staffId: input.staffId,
+      venueId: order.venueId,
+      action: 'PEDIDO_TERMINAL_COMPROBANTE_SUBIDO',
+      entity: 'TerminalOrder',
+      entityId: order.id,
+      data: {
+        orderNumber: order.orderNumber,
+        archivo: nombre,
+        nombreOriginal: input.file.originalname,
+        mimeType: input.file.mimetype,
+        desdeRechazo: wasRejected,
+      },
+    })
 
   // Fire sales notification (with attachment + magic links).
   // Don't fail the upload flow if email fails.

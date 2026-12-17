@@ -76,7 +76,8 @@ export async function crearFixtureDeDepositos(prefijo: string) {
       await tx.depositoRecibido.deleteMany({ where: { venueId: { in: venues } } })
       await tx.terminalOrderItem.deleteMany({ where: { order: { venueId: { in: venues } } } })
       await tx.terminalOrder.deleteMany({ where: { venueId: { in: venues } } })
-      await tx.activityLog.deleteMany({ where: { staffId: { in: staff } } })
+      // Codex C r5 #5: la subida CON_DEPOSITO deja su asiento sin actor en estas pruebas; también se va.
+      await tx.activityLog.deleteMany({ where: { OR: [{ staffId: { in: staff } }, { venueId: { in: venues } }] } })
     })
   }
   async function destruir() {
