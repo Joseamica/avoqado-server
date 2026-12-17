@@ -250,9 +250,9 @@ describe('order.mobile.service', () => {
     const candados: string[] = []
     prismaMock.$queryRaw.mockImplementation((sql: any, ...resto: any[]) => {
       const texto = Array.isArray(sql) ? sql.join('?') : ''
-      if (!texto.includes('FROM "Reservation"')) return original?.(sql, ...resto)
+      if (!texto.includes('"Reservation"')) return original?.(sql, ...resto)
       candados.push(texto)
-      return Promise.resolve([{ id: 'res-1' }])
+      return Promise.resolve([{ changedToReservationId: null }])
     })
     try {
       await expect(
@@ -267,7 +267,8 @@ describe('order.mobile.service', () => {
     } finally {
       prismaMock.$queryRaw.mockImplementation(original!)
     }
-    expect(candados).toEqual([expect.stringMatching(/FOR UPDATE/)])
+    // hz:ca62cbc2:D1: la toma escribiéndola, para que un cambio de clase que ya la esperaba se repita y vea la venta.
+    expect(candados).toEqual([expect.stringMatching(/UPDATE "Reservation"/)])
     expect(prismaMock.order.create).not.toHaveBeenCalled()
   })
 

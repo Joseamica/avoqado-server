@@ -26,6 +26,7 @@ import { lockTableOrderScope } from '@/services/shared/tableOrderLock'
 import {
   ALIVE_ORDER_EXCLUDED_STATUSES,
   cuentaUnidaDeLaLlegada,
+  leerReservaDeHoy,
   RESERVATION_ORDER_EXISTS,
   RESERVATION_ORDER_MERGED,
   textoDeCitaConCuenta,
@@ -2395,6 +2396,8 @@ function errorDeCitaUnida(destino: Parameters<typeof textoDeCuentaUnida>[0]): Co
 
 /** hz:e1c9f36f:D3 · Los rechazos por los que la venta ligada a una cita no nace: su servicio se cobra en otra cuenta. */
 const RECHAZOS_DE_LA_CITA = [RESERVATION_ORDER_MERGED, RESERVATION_ORDER_EXISTS, RESERVATION_PREPAYMENT_NEEDS_CHECK_IN]
+const esRechazoDeLaCita = (error: unknown): error is ConflictError =>
+  error instanceof ConflictError && RECHAZOS_DE_LA_CITA.includes(error.code ?? '')
 
 /**
  * hz:e1c9f36f:D3 · Lo que sale de `createOrderWithItems` cuando su venta ligada a una cita falló:
@@ -2413,13 +2416,16 @@ const RECHAZOS_DE_LA_CITA = [RESERVATION_ORDER_MERGED, RESERVATION_ORDER_EXISTS,
 async function rechazoDeVentaDeCitaUnida(
   venueId: string,
   input: CreateOrderInput,
-  reservationId: string | null,
+  folioDelCarrito: string | null,
   externalId: string | null,
   error: unknown,
 ): Promise<unknown> {
-  if (!reservationId) return error
+  const choco = esChoqueDelUnico(error, UNICO_CUENTA_DE_LA_RESERVA)
+  if (!folioDelCarrito || (!choco && !esRechazoDeLaCita(error))) return error
+  // hz:ca62cbc2:D1: la cuenta y el caso son de la reserva de hoy, no del folio de antes de un cambio de clase.
+  const reservationId = await leerReservaDeHoy(prisma, { reservationId: folioDelCarrito, venueId })
   let rechazo = error
-  if (esChoqueDelUnico(error, UNICO_CUENTA_DE_LA_RESERVA)) {
+  if (choco) {
     const propia = await prisma.order.findFirst({
       where: { reservationId, venueId, mergedIntoOrderId: null, status: { notIn: ALIVE_ORDER_EXCLUDED_STATUSES } },
       select: { orderNumber: true, status: true, paymentStatus: true },
@@ -2428,7 +2434,7 @@ async function rechazoDeVentaDeCitaUnida(
     if (propia) rechazo = new ConflictError(textoDeCitaConCuenta(propia), RESERVATION_ORDER_EXISTS)
     else if (unida) rechazo = errorDeCitaUnida(unida.destino)
   }
-  if (!(rechazo instanceof ConflictError) || !RECHAZOS_DE_LA_CITA.includes(rechazo.code ?? '')) return rechazo
+  if (!esRechazoDeLaCita(rechazo)) return rechazo
   if (input.isOfflineReplay !== true) return rechazo
   const paraLaCola = new BadRequestError(rechazo.message, rechazo.code)
   if (input.payLater === true) return paraLaCola
@@ -2501,8 +2507,7 @@ export async function crearVentaDeMostradorEnTx(
   // verlo pendiente y pagarse después: aquí, o se ve pagado (409) o el pago espera a que esta cuenta exista.
   if (linkedReservationId) {
     // hz:ca62cbc2:D1: si la clase se cambió con el carrito abierto, la venta es de la reserva de hoy: su anticipo, su cuenta y su liga.
-    // Se guarda en `prep` para que el rechazo (`rechazoDeVentaDeCitaUnida`) busque la cuenta de ESA reserva.
-    linkedReservationId = prep.linkedReservationId = await tomarReservaDeHoy(tx, { reservationId: linkedReservationId, venueId })
+    linkedReservationId = await tomarReservaDeHoy(tx, { reservationId: linkedReservationId, venueId })
     const reserva = await tx.reservation.findFirst({
       where: { id: linkedReservationId, venueId },
       select: { depositStatus: true, depositAmount: true, refundStatus: true },
