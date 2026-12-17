@@ -226,7 +226,12 @@ async function corregirClaveDeCorreo(
   envio: { id: string; satProductKey: string | null; productGroupId: string | null },
 ): Promise<void> {
   if (envio.satProductKey !== SAT_ENVIO_VIEJA || envio.productGroupId) return
-  await tx.product.update({ where: { id: envio.id }, data: { satProductKey: SAT_ENVIO.satProductKey } })
+  // Condicionada a lo que se leyó (Codex r2): si otra ingesta ya lo corrigió o el dueño lo agrupó en medio, no escribe ni registra.
+  const { count } = await tx.product.updateMany({
+    where: { id: envio.id, satProductKey: SAT_ENVIO_VIEJA, productGroupId: null },
+    data: { satProductKey: SAT_ENVIO.satProductKey },
+  })
+  if (count !== 1) return
   await tx.activityLog.create({
     data: {
       venueId,
