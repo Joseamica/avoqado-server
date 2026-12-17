@@ -1570,7 +1570,7 @@
       "requiredPermissions": []
     },
     "tpv/mesas/abrir-mesa-y-enviar-ronda": {
-      "sha256": "6d3ae9297deb33622e2ec28769446f08eaa4c3d2f91cb7fa2b28ef6dc710454b",
+      "sha256": "0c4f49bebc64f6bbcc27becaaea3e436acddc9dcfb8c80ccfc4ca78a82f04a42",
       "requiredPermissions": [
         "tables:update",
         "orders:create"
@@ -1579,7 +1579,7 @@
       "gateKind": "FEATURE"
     },
     "tpv/mesas/cancelar-cuenta": {
-      "sha256": "4330e9260d40c68acc25979f3596ba4ae140ca7c8d1d7e26f41746617dabe525",
+      "sha256": "6ffc67295f45923717a451aeed797d7abfa0406ced59b51ae6c9a1c018d51491",
       "requiredPermissions": [
         "orders:cancel-unpaid"
       ],
