@@ -211,13 +211,14 @@ export async function compWholeOrderInTransaction(
   })
   if (items.length === 0) {
     // hz:95925cb6:D15: ¿no quedaba nada porque ESTA cortesía ya entró (se perdió la respuesta)? El texto es el mismo; el código lo
-    // distingue para la cola. La prueba es su asiento en la bitácora con el mismo motivo, no un renglón de cortesía cualquiera: una
-    // bebida regalada antes y el resto separado a otro folio también dejan la cuenta «sin nada por dar» (Codex r1 #1). Sin asiento,
-    // el rechazo de siempre.
-    const yaDada = await tx.activityLog.findFirst({
-      where: { venueId, action: 'ORDER_COMPED', entity: 'Order', entityId: orderId, data: { path: ['reason'], equals: reason.trim() } },
-      select: { id: true },
-    })
+    // distingue para la cola. La prueba es el motivo que la cortesía dejó en sus renglones, en su misma transacción (POS y TPV). No basta
+    // cualquier renglón regalado, ni si a la cuenta le separaron productos: lo separado se sigue debiendo en el otro folio y nadie lo
+    // regaló (Codex r1 #1, r2 #1 a #3). En la duda, el rechazo de siempre, que se ve.
+    const yaDada =
+      (await tx.orderItem.count({ where: { orderId, isCortesia: true, cortesiaReason: { in: [reason, reason.trim()] } } })) > 0 &&
+      (await tx.activityLog.count({
+        where: { venueId, entity: 'Order', entityId: orderId, action: { in: ['ORDER_SPLIT', 'ORDER_SPLIT_BY_SEAT'] } },
+      })) === 0
     throw new BadRequestError('La cuenta no tiene productos por dar de cortesía', yaDada ? CUENTA_YA_DE_CORTESIA : undefined)
   }
 

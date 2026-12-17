@@ -1539,6 +1539,28 @@ describe('sync.mobile.service processIntents', () => {
     expect(acks[0]).toMatchObject({ status: 'REJECTED', errorCode: 'TABLE_OWNED_BY_OTHER' })
   })
 
+  // hz:95925cb6:D16 (Codex r2 #4): el mesero le pasó su mesa a Ana, el POST entró y se perdió la respuesta. La cola la repetía y chocaba
+  // con su propio cambio: «Solo Ana puede modificar esta mesa».
+  it.each([
+    ['staff-ana', 'ACKED'],
+    ['staff-luis', 'REJECTED'],
+  ])('🔴 ASSIGN_ORDER repetida a Ana con la cuenta ya de %s, propiedad encendida → %s, sin reasignar', async (duena, status) => {
+    ;(tableOwnership.isTableOwnershipEnforced as jest.Mock).mockResolvedValue(true)
+    ;(tableOwnership.staffCanManageAllTables as jest.Mock).mockResolvedValue(false)
+    ;(prisma.order.findFirst as jest.Mock).mockResolvedValue({
+      tableId: 't1',
+      status: 'CONFIRMED',
+      version: 4,
+      servedById: duena,
+      servedBy: { firstName: 'Ana', lastName: '' },
+    })
+    const [ack] = await processIntents(
+      baseParams([{ id: 'i-asigna', type: 'ASSIGN_ORDER', payload: { orderId: 'order-11', staffId: 'staff-ana' } }]),
+    )
+    expect(ack).toMatchObject({ status })
+    expect(tableService.assignOrderWaiter).not.toHaveBeenCalled()
+  })
+
   // 🔴 Caso #4 de la auditoría de permisos de piso: con la propiedad de mesa encendida
   // el CAJERO no podía liquidar una mesa abierta por un mesero. El override acotado
   // `tables:pay-any` exime SÓLO al cobro — y el reducer offline tiene que montar el

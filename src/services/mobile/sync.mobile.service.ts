@@ -2302,6 +2302,20 @@ async function applyOrderMutation(
   if (!orderId) {
     return { id: intent.id, status: 'REJECTED', errorCode: 'INVALID_PAYLOAD', message: `${intent.type} requiere orderId/localOrderId` }
   }
+  // hz:95925cb6:D16 (Codex r2 #4): la cuenta ya es de quien pide el intent (el POST entró y se perdió la respuesta). No se escribe nada y
+  // va ANTES de la propiedad: quien pasó su mesa a otra persona ya no es su dueña y la repetición chocaba con su propio cambio.
+  if (intent.type === 'ASSIGN_ORDER') {
+    const cuentaHoy = await prisma.order.findFirst({
+      where: { id: orderId, venueId },
+      select: { servedById: true, status: true, version: true },
+    })
+    if (
+      cuentaHoy?.servedById &&
+      cuentaHoy.servedById === intent.payload.staffId &&
+      !['COMPLETED', 'CANCELLED', 'DELETED'].includes(cuentaHoy.status)
+    )
+      return { id: intent.id, status: 'ACKED', result: { orderId, version: cuentaHoy.version } }
+  }
   // El cargo revisa la mesa con la cuenta apartada, dentro de su recibo (`aplicarCargoConRecibo`, Codex r6 #2).
   if (intent.type !== 'APPLY_SERVICE_CHARGE') await assertOwnership(venueId, staffId, orderId)
   const p = intent.payload

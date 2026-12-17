@@ -1505,10 +1505,6 @@ describe('the sync reducer classifies the locked writers as before', () => {
   it('🔴 el reenvío por la cola de una «Cortesía en la cuenta» que YA entró es ACKED, sin escribir nada; una cuenta sin productos sigue REJECTED', async () => {
     const o = await newOrder()
     await compWholeOrder({ venueId, orderId: o.id, reason: 'Amigos y familia', staffId }) // la respuesta "se pierde"
-    // La bitácora se apaga en estas pruebas: es la fila que deja `compWholeOrder`.
-    await prisma.activityLog.create({
-      data: { venueId, action: 'ORDER_COMPED', entity: 'Order', entityId: o.id, data: { reason: 'Amigos y familia' } },
-    })
     const despuesDelPost = await state(o)
     const audit = jest.spyOn(activityLog, 'logAction')
     const auditAntes = audit.mock.calls.length
@@ -1532,10 +1528,15 @@ describe('the sync reducer classifies the locked writers as before', () => {
     expect(rechazo).toMatchObject({ status: 'REJECTED', message: 'La cuenta no tiene productos por dar de cortesía' })
   })
 
-  // Codex r1 #1: una bebida ya regalada y el platillo separado a otro folio mientras la cortesía esperaba en la cola. Nunca entró.
-  it('🔴 una cortesía vieja de un producto NO hace pasar por hecha una «Cortesía en la cuenta» que nunca entró', async () => {
+  // Codex r1 #1 y r2 #3: algo ya regalado y el platillo separado a otro folio mientras la cortesía esperaba en la cola. Nunca entró.
+  it.each([
+    ['con otro motivo', 'Otro', false],
+    ['con el mismo motivo, y a la cuenta le separaron productos', 'x', true],
+  ])('🔴 una cortesía vieja %s NO hace pasar por hecha una «Cortesía en la cuenta» que nunca entró', async (_caso, motivo, separada) => {
     const o = await newOrder()
-    await prisma.orderItem.updateMany({ where: { orderId: o.id }, data: { isCortesia: true, cortesiaReason: 'x', total: 0 } })
+    await prisma.orderItem.updateMany({ where: { orderId: o.id }, data: { isCortesia: true, cortesiaReason: motivo, total: 0 } })
+    // La bitácora se apaga en estas pruebas: es la fila que deja `splitOrderItems`.
+    if (separada) await prisma.activityLog.create({ data: { venueId, action: 'ORDER_SPLIT', entity: 'Order', entityId: o.id } })
     const [ack] = await replay({ id: randomUUID(), type: 'COMP_ORDER', payload: { orderId: o.id, reason: 'x' } })
     expect(ack).toMatchObject({ status: 'REJECTED', message: 'La cuenta no tiene productos por dar de cortesía' })
   })
