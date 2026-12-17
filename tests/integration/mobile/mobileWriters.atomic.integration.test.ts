@@ -1505,6 +1505,10 @@ describe('the sync reducer classifies the locked writers as before', () => {
   it('🔴 el reenvío por la cola de una «Cortesía en la cuenta» que YA entró es ACKED, sin escribir nada; una cuenta sin productos sigue REJECTED', async () => {
     const o = await newOrder()
     await compWholeOrder({ venueId, orderId: o.id, reason: 'Amigos y familia', staffId }) // la respuesta "se pierde"
+    // La bitácora se apaga en estas pruebas: es la fila que deja `compWholeOrder`.
+    await prisma.activityLog.create({
+      data: { venueId, action: 'ORDER_COMPED', entity: 'Order', entityId: o.id, data: { reason: 'Amigos y familia' } },
+    })
     const despuesDelPost = await state(o)
     const audit = jest.spyOn(activityLog, 'logAction')
     const auditAntes = audit.mock.calls.length
@@ -1526,6 +1530,14 @@ describe('the sync reducer classifies the locked writers as before', () => {
     const vacia = await prisma.order.create({ data: { venueId, orderNumber: randomUUID(), subtotal: 0, taxAmount: 0, total: 0 } })
     const [rechazo] = await replay({ id: randomUUID(), type: 'COMP_ORDER', payload: { orderId: vacia.id, reason: 'x' } })
     expect(rechazo).toMatchObject({ status: 'REJECTED', message: 'La cuenta no tiene productos por dar de cortesía' })
+  })
+
+  // Codex r1 #1: una bebida ya regalada y el platillo separado a otro folio mientras la cortesía esperaba en la cola. Nunca entró.
+  it('🔴 una cortesía vieja de un producto NO hace pasar por hecha una «Cortesía en la cuenta» que nunca entró', async () => {
+    const o = await newOrder()
+    await prisma.orderItem.updateMany({ where: { orderId: o.id }, data: { isCortesia: true, cortesiaReason: 'x', total: 0 } })
+    const [ack] = await replay({ id: randomUUID(), type: 'COMP_ORDER', payload: { orderId: o.id, reason: 'x' } })
+    expect(ack).toMatchObject({ status: 'REJECTED', message: 'La cuenta no tiene productos por dar de cortesía' })
   })
 
   // hz:6d7988af:D3 (Codex r1 #1): la TPV aplica en línea, por su propia ruta, un descuento POR PRODUCTO; se pierde la respuesta y lo

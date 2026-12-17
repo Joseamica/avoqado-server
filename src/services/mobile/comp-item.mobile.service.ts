@@ -210,9 +210,14 @@ export async function compWholeOrderInTransaction(
     select: { id: true, total: true },
   })
   if (items.length === 0) {
-    // hz:95925cb6:D15: ¿no quedaba nada porque TODO ya es cortesía, o porque la cuenta no tiene productos? El texto es el mismo; el
-    // código lo distingue para la cola.
-    const yaDada = (await tx.orderItem.count({ where: { orderId, isCortesia: true } })) > 0
+    // hz:95925cb6:D15: ¿no quedaba nada porque ESTA cortesía ya entró (se perdió la respuesta)? El texto es el mismo; el código lo
+    // distingue para la cola. La prueba es su asiento en la bitácora con el mismo motivo, no un renglón de cortesía cualquiera: una
+    // bebida regalada antes y el resto separado a otro folio también dejan la cuenta «sin nada por dar» (Codex r1 #1). Sin asiento,
+    // el rechazo de siempre.
+    const yaDada = await tx.activityLog.findFirst({
+      where: { venueId, action: 'ORDER_COMPED', entity: 'Order', entityId: orderId, data: { path: ['reason'], equals: reason.trim() } },
+      select: { id: true },
+    })
     throw new BadRequestError('La cuenta no tiene productos por dar de cortesía', yaDada ? CUENTA_YA_DE_CORTESIA : undefined)
   }
 

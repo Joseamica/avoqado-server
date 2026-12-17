@@ -10404,7 +10404,11 @@ export async function cancelOrderInTransaction(
   const yaEstabaCancelada = anterior?.status === 'CANCELLED' || anterior?.status === 'DELETED'
   // Ola 4: bajo el candado de la anulación y antes de escribir, la cuenta sigue viva donde el POS la vio (409 ORDER_MOVED).
   // hz:95925cb6:D16: la que ya está anulada no «cambió de lugar»: es la misma anulación repetida (D1), no una franja por revisar.
-  if (opcionesDeGuardia?.esperado && !yaEstabaCancelada)
+  // La que se UNIÓ a otra también queda CANCELLED, pero nadie anuló sus productos: sigue siendo ORDER_MOVED (Codex r1 #2).
+  if (
+    opcionesDeGuardia?.esperado &&
+    (!yaEstabaCancelada || (await tx.order.count({ where: { id: orderId, venueId, mergedIntoOrderId: { not: null } } })) > 0)
+  )
     await exigirLugarEsperado(tx, venueId, [{ orderId, tableId: opcionesDeGuardia.esperado.tableId }])
   const kds = await retirarComandasDeVentaAnulada(tx, venueId, orderId, { staffId: performedBy, reason })
   await assertOrderCancellableUnderLock(tx, { venueId, orderId }, opcionesDeGuardia)

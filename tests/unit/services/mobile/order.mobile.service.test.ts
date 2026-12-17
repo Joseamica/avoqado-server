@@ -1329,6 +1329,20 @@ describe('cancelOrder — guard against live terminal charges', () => {
       expect(prismaMock.order.update).not.toHaveBeenCalled()
     })
 
+    // Codex r1 #2: «Fusionar cuentas» deja el origen CANCELLED, pero sus productos se siguen debiendo en la otra cuenta.
+    it('🔴 cancelada porque se UNIÓ a otra ⇒ 409 ORDER_MOVED: nadie anuló esos productos', async () => {
+      prismaMock.order.findMany.mockResolvedValue([
+        { id: 'order-1', tableId: null, status: 'CANCELLED', paymentStatus: 'PENDING', servedById: null },
+      ])
+      prismaMock.order.findUnique.mockResolvedValue({ id: 'order-1', paymentStatus: 'PENDING', status: 'CANCELLED' })
+      prismaMock.order.count.mockResolvedValue(1)
+      await expect(cancelOrder('venue-1', 'order-1', 'x', 'staff-1', undefined, { tableId: null })).rejects.toMatchObject({
+        statusCode: 409,
+        code: 'ORDER_MOVED',
+      })
+      expect(prismaMock.order.update).not.toHaveBeenCalled()
+    })
+
     it('ya cobrada ⇒ 409 ORDER_MOVED (no el 400 de hoy) y no se anula', async () => {
       prismaMock.order.findUnique.mockResolvedValue({ id: 'order-1', paymentStatus: 'PAID', status: 'CONFIRMED' })
       await expect(cancelOrder('venue-1', 'order-1', 'x', 'staff-1', undefined, { tableId: null })).rejects.toMatchObject({
