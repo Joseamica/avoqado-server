@@ -10,8 +10,8 @@ requiredPermissions:
   - payments:create
 money: true
 sourceRepo: avoqado-android
-sourceRef: 7fd2597f4b6eaaa178d2e5c1d3c4fad5d8bd41b8
-deviceTested: 2026-11-18
+sourceRef: 1a387141c74d7460ff32c7d9d376864be8260ace
+deviceTested: 2026-12-17
 keywords:
   - faltante
   - sobrante
@@ -23,6 +23,8 @@ keywords:
   - sobrante igual al gasto
   - fondo para mañana
   - ingresos y egresos
+  - retiro no registrado
+  - entrada no registrada
 ---
 
 ## Antes de empezar
@@ -42,6 +44,7 @@ keywords:
 - Si aparece «¿Contaste lo que quedó dentro del cajón?» al cerrar, lo escrito es igual a lo que se acaba de retirar o al efectivo cobrado en esa caja: con *Volver a contar* se corrige antes de cerrar.
 - Si al cerrar con *Dejar fondo para mañana* dice «Escribiste $…, que es justo el fondo.», se escribió sólo el fondo: cuenta todo el cajón, también la venta del día, y el POS dice cuánto retirar.
 - Si en el panel está prendido *Corte que cuadra con el banco*, los cobros salen separados en *Lo deposita Avoqado* y *Otras formas de pago* (desde la versión 2.25.81); eso no cambia el *Efectivo esperado* ni el faltante.
+- Si en *Movimientos* hay un renglón en gris y tachado, *Entrada no registrada* o *Retiro no registrado*, se hizo sin internet y el sistema no lo aceptó al volver: no cuenta en el *Efectivo esperado*. Si ese dinero sí entró o salió del cajón, la entrada sale como *Sobrante* y el retiro como *Faltante* (desde la versión 2.25.81; antes el aparato lo seguía contando y su corte no coincidía con el del panel).
 
 ## Sin internet
 
