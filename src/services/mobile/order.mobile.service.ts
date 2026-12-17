@@ -2424,10 +2424,12 @@ async function rechazoPorElAnticipo(
   tx: Prisma.TransactionClient,
   cita: { reservationId: string; venueId: string },
 ): Promise<ConflictError> {
-  return (
-    (await rechazoPorLaCuentaDeLaCita(tx, cita)) ??
-    new ConflictError(MENSAJE_LA_RESERVA_TRAE_ANTICIPO, RESERVATION_PREPAYMENT_NEEDS_CHECK_IN)
-  )
+  // Si releer la cuenta falla, el «no» del anticipo vale igual: un 500 la caja lo toma por falta de red y da por cobrado el efectivo (Codex r4 #4).
+  const porSuCuenta = await rechazoPorLaCuentaDeLaCita(tx, cita).catch(error => {
+    logger.warn('[citas] no se pudo leer la cuenta de una cita con anticipo; se rechaza por el anticipo', { ...cita, error })
+    return null
+  })
+  return porSuCuenta ?? new ConflictError(MENSAJE_LA_RESERVA_TRAE_ANTICIPO, RESERVATION_PREPAYMENT_NEEDS_CHECK_IN)
 }
 
 /**

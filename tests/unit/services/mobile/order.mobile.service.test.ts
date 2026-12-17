@@ -202,6 +202,30 @@ describe('order.mobile.service', () => {
     expect(prismaMock.order.create).not.toHaveBeenCalled()
   })
 
+  // hz:62375354:D2 (Codex r4 #4): si releer la cuenta de la cita falla, el «no» del anticipo vale igual. Un 500 aquí la caja lo toma por
+  // falta de red y da por cobrado el efectivo.
+  it('🔴 con el anticipo pagado, si no se puede leer la cuenta de la cita, rechaza por el anticipo (409, no 500)', async () => {
+    mockBaseOrderCreate()
+    prismaMock.reservation.findFirst.mockResolvedValue({
+      id: 'res-1',
+      depositStatus: 'PAID',
+      depositAmount: new Decimal(80),
+      refundStatus: null,
+    })
+    prismaMock.order.findFirst.mockRejectedValueOnce(new Error('se cerró la conexión'))
+
+    await expect(
+      createOrderWithItems('venue-1', {
+        descuentoConPermisoPropio: true,
+        staffId: 'staff-1',
+        items: [{ productId: 'prod-class', quantity: 1 }],
+        source: 'AVOQADO_ANDROID',
+        reservationId: 'res-1',
+      }),
+    ).rejects.toMatchObject({ statusCode: 409, code: 'RESERVATION_PREPAYMENT_NEEDS_CHECK_IN' })
+    expect(prismaMock.order.create).not.toHaveBeenCalled()
+  })
+
   // hz:e1c9f36f:D3 (Codex r1 #1): la cuenta de la llegada ya se juntó con otra (queda CANCELLED con `mergedIntoOrderId`, y el índice de
   // «una cuenta viva por reserva» ya no la ve). Ligarle otra venta con su servicio sería cobrarlo dos veces.
   it('🔴 rechaza ligar la venta a una cita cuya cuenta ya se juntó con otra, sin crear la cuenta', async () => {
