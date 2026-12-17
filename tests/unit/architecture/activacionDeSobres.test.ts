@@ -55,6 +55,8 @@ const SITIOS: Array<[string, string, string]> = [
   ['services/online-ordering/card/capture.service.ts', 'finishCapture', 'createSalePostingInTx('],
   // S11 (P2-4): el folio que un beneficio deja en $0 queda pagado sin cobro: su vale y sus sobres, en esa misma transacción.
   ['services/online-ordering/folios.service.ts', 'cerrarFolioEnCeroEnTx', 'createSalePostingInTx('],
+  // hz:99e60f58:D1: la venta de $0 de la terminal nace pagada sin pasar por ningún cobro.
+  ['services/tpv/order.tpv.service.ts', 'createOrderWithItems', 'createSalePostingInTx('],
 ]
 
 /**
