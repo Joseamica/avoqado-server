@@ -766,14 +766,16 @@ describe('confirmar: elección, importe y diferencias (familia S, r9 #2)', () =>
     const d0 = f.spei(49900)
     await expect(confirmar(a, d0)).rejects.toMatchObject({ code: 'FALTA_ELECCION', message: 'Elige qué aplicar antes de confirmar' })
     const elegido = await elegirOferta(a.id, f.ana, { revision: a.revision, motivo: 'NUEVO', planId: 'BASICO_2', opcion: 'MES' })
-    // El abono que ya se registró no cuadra con lo elegido: lo confirma un SPEI por el importe que vio el founder.
+    // El abono que ya se registró no cuadra con lo elegido: lo confirma un SPEI por el importe que vio el founder. La dueña avisó
+    // $499, así que el founder dice qué trae el estado de cuenta (Codex C r1 #2).
     const d = f.spei(elegido.importeCents!)
-    await confirmar({ ...a, revision: elegido.revision }, d)
+    await expect(confirmar({ ...a, revision: elegido.revision }, d)).rejects.toMatchObject({ code: 'IMPORTE_DISTINTO_AL_AVISO' })
+    await confirmar({ ...a, revision: elegido.revision }, d, { importeDelBanco: { recibidoCents: elegido.importeCents! } })
     expect(await abonoDe(d)).toMatchObject({ destino: 'PLAN', aplicadoCents: elegido.importeCents })
   })
 
   it('importe distinto: IMPORTE_NO_CUADRA y el abono SIN_APLICAR; a las 24 h un solo SPEI_SIN_APLICAR aunque el detector corra dos veces; otros montos tampoco; con los exactos y su motivo confirma y cierra el caso', async () => {
-    const a = await aviso()
+    const a = await aviso({ comprobantes: [59900] })
     const d = f.spei(59900)
     await expect(confirmar(a, d)).rejects.toMatchObject({
       code: 'IMPORTE_NO_CUADRA',
@@ -796,7 +798,7 @@ describe('confirmar: elección, importe y diferencias (familia S, r9 #2)', () =>
   })
 
   it('diferencia aceptada con faltante: aplica lo recibido con su motivo y no abre caso; sin motivo, 400 FALTA_MOTIVO sin registrar', async () => {
-    const a = await aviso()
+    const a = await aviso({ comprobantes: [40000] })
     const d = f.spei(40000)
     await expect(
       confirmar(a, d, { aceptarDiferencia: { cotizadoCents: 49900, recibidoCents: 40000, motivo: '  ' } }),
@@ -805,6 +807,37 @@ describe('confirmar: elección, importe y diferencias (familia S, r9 #2)', () =>
     await confirmar(a, d, { aceptarDiferencia: { cotizadoCents: 49900, recibidoCents: 40000, motivo: 'Descuento acordado' } })
     expect(await abonoDe(d)).toMatchObject({ destino: 'PLAN', aplicadoCents: 40000, motivoDiferencia: 'Descuento acordado' })
     expect(await prisma.moneyAnomaly.count({ where: { venueId: f.venueA } })).toBe(0)
+  })
+
+  it('(Codex C r1 #2) la dueña avisó $499 y se capturó $500: 409 IMPORTE_DISTINTO_AL_AVISO sin aplicar nada, aunque se acepte la diferencia; con importeDelBanco de $500 confirma y la bitácora lo guarda', async () => {
+    const a = await aviso()
+    const d = f.spei(50000)
+    const diferencia = { aceptarDiferencia: { cotizadoCents: 49900, recibidoCents: 50000, motivo: 'Pagó de más' } }
+    for (const o of [{}, diferencia, { ...diferencia, importeDelBanco: { recibidoCents: 49900 } }])
+      await expect(confirmar(a, d, o)).rejects.toMatchObject({
+        statusCode: 409,
+        code: 'IMPORTE_DISTINTO_AL_AVISO',
+        message: 'La dueña avisó $499.00 y capturaste $500.00: revisa el estado de cuenta. Si el banco dice $500.00, confírmalo',
+      })
+    await nadaEscrito(a, d)
+
+    await confirmar(a, d, { ...diferencia, importeDelBanco: { recibidoCents: 50000 } })
+    expect(await abonoDe(d)).toMatchObject({ destino: 'PLAN', intentoId: a.id, aplicadoCents: 49900 })
+    const [log] = await logs('PLAN_PAGO_MANUAL_CONFIRMADO')
+    expect(log.data).toMatchObject({ importeDelBanco: { recibidoCents: 50000 } })
+  })
+
+  it('(Codex C r1 #2) «Devolver» con lo capturado distinto de lo avisado: 409 IMPORTE_DISTINTO_AL_AVISO y el aviso sigue AVISADO; con importeDelBanco, EN_DEVOLUCION', async () => {
+    const a = await aviso()
+    const d = f.spei(50000)
+    await expect(devolver(a, d)).rejects.toMatchObject({ statusCode: 409, code: 'IMPORTE_DISTINTO_AL_AVISO' })
+    expect(await leerIntento(a.id)).toMatchObject({ estado: 'AVISADO', revision: a.revision })
+    expect(await abonoDe(d)).toMatchObject({ destino: 'SIN_APLICAR' })
+    await devolver(a, d, { importeDelBanco: { recibidoCents: 50000 } })
+    expect(await leerIntento(a.id)).toMatchObject({ estado: 'EN_DEVOLUCION' })
+    expect(await abonoDe(d)).toMatchObject({ destino: 'DEVOLUCION', intentoId: a.id })
+    const [log] = await logs('PLAN_PAGO_MANUAL_EN_DEVOLUCION')
+    expect(log.data).toMatchObject({ importeDelBanco: { recibidoCents: 50000 } })
   })
 
   it('(dos conexiones, r10 #1) Confirmar ya registró el abono y espera el candado; otro SUPERADMIN corrige SÓLO su clave: Confirmar da ABONO_CAMBIO y el abono queda SIN_APLICAR en su revisión nueva', async () => {
@@ -1168,7 +1201,7 @@ describe('el sobrante de un plan confirmado', () => {
   })
   /** Un plan confirmado con un depósito de `montoCents` contra $499: el resto queda de sobrante. */
   async function planConSobrante(montoCents: number) {
-    const a = await aviso()
+    const a = await aviso({ comprobantes: [montoCents] })
     const d = f.spei(montoCents)
     await confirmar(a, d, { aceptarDiferencia: { cotizadoCents: 49900, recibidoCents: montoCents, motivo: 'Pagó de más' } })
     return abonoDe(d)

@@ -90,6 +90,8 @@ const cuerpoDeLigar = z
   .object({ intentoId: id, revisiones: z.object({ aviso: revision, intento: revision }, { errorMap }).strict(NO_ADMITIDO) }, { errorMap })
   .strict(NO_ADMITIDO)
 const centavos = z.number({ errorMap }).int('El monto va en centavos, sin decimales.').min(1, 'El monto debe ser mayor que cero.')
+/** Codex C r1 #2: lo que dice el estado de cuenta, si ningún comprobante marcado trae lo capturado. */
+const importeDelBanco = z.object({ recibidoCents: centavos }, { errorMap }).strict(NO_ADMITIDO).optional()
 /** El SPEI se revisa en `normalizarDeposito` (C2, la única entrada), con su propio 400; aquí sólo la forma de lo demás. */
 const cuerpoDeConfirmar = z
   .object(
@@ -101,6 +103,7 @@ const cuerpoDeConfirmar = z
         .object({ cotizadoCents: centavos, recibidoCents: centavos, motivo: z.string({ errorMap }) }, { errorMap })
         .strict(NO_ADMITIDO)
         .optional(),
+      importeDelBanco,
     },
     { errorMap },
   )
@@ -114,6 +117,7 @@ const cuerpoDeDevolver = z
       deposito: z.record(z.unknown(), { errorMap }),
       mismoAbono: z.array(id, { errorMap }).max(50, 'Marca a lo más 50 comprobantes.'),
       motivo: z.string({ errorMap }).min(1, 'Escribe por qué se devuelve.'),
+      importeDelBanco,
     },
     { errorMap },
   )

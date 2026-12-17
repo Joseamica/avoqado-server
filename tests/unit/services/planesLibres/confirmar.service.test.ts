@@ -157,7 +157,7 @@ beforeEach(() => {
   )
   prismaMock.depositoRecibido.findUnique.mockResolvedValue(null)
   prismaMock.depositoRecibido.findUniqueOrThrow.mockResolvedValue(abono())
-  prismaMock.comprobanteDePago.findMany.mockResolvedValue([{ id: COMPROBANTE }])
+  prismaMock.comprobanteDePago.findMany.mockResolvedValue([{ id: COMPROBANTE, montoCents: 49900 }])
   prismaMock.comprobanteDePago.count.mockResolvedValue(0)
   prismaMock.comprobanteDePago.updateMany.mockResolvedValue({ count: 0 })
   prismaMock.venue.findUnique.mockResolvedValue({ slug: 'tienda-centro', timezone: 'America/Mexico_City' })
@@ -307,7 +307,7 @@ describe('confirmarIntento · revisar (antes de Stripe)', () => {
     ).rejects.toMatchObject({ code: 'AVISO_CAMBIO' })
     expect(prismaMock.comprobanteDePago.findMany).toHaveBeenCalledWith({
       where: { id: { in: [COMPROBANTE, 'cajeno0000000000000000001'] }, intentoId: { in: [INTENTO, 'cligado000000000000000001'] } },
-      select: { id: true },
+      select: { id: true, montoCents: true },
       take: 2,
     })
     sinStripeNiEscritura()
@@ -340,6 +340,7 @@ describe('confirmarIntento · revisar (antes de Stripe)', () => {
   it('importe distinto sin aceptarlo, o con otros montos: 409 IMPORTE_NO_CUADRA con los dos importes', async () => {
     ;(registrarAbono as jest.Mock).mockResolvedValue(abono({ montoCents: 50000 }))
     prismaMock.depositoRecibido.findUniqueOrThrow.mockResolvedValue(abono({ montoCents: 50000 }))
+    prismaMock.comprobanteDePago.findMany.mockResolvedValue([{ id: COMPROBANTE, montoCents: 50000 }])
     for (const aceptarDiferencia of [undefined, { cotizadoCents: 49900, recibidoCents: 49999, motivo: 'pagó de más' }]) {
       await expect(confirmarIntento(INTENTO, STAFF, confirmacion({ aceptarDiferencia }))).rejects.toMatchObject({
         statusCode: 409,
@@ -349,6 +350,49 @@ describe('confirmarIntento · revisar (antes de Stripe)', () => {
       })
     }
     sinStripeNiEscritura()
+  })
+
+  it('(Codex C r1 #2) ningún comprobante marcado dice lo capturado: 409 IMPORTE_DISTINTO_AL_AVISO con los dos importes, antes de IMPORTE_NO_CUADRA y de Stripe', async () => {
+    ;(registrarAbono as jest.Mock).mockResolvedValue(abono({ montoCents: 50000 }))
+    prismaMock.depositoRecibido.findUniqueOrThrow.mockResolvedValue(abono({ montoCents: 50000 }))
+    const diferencia = { cotizadoCents: 49900, recibidoCents: 50000, motivo: 'Pagó de más' }
+    for (const o of [{}, { aceptarDiferencia: diferencia }, { aceptarDiferencia: diferencia, importeDelBanco: { recibidoCents: 49900 } }]) {
+      await expect(
+        confirmarIntento(INTENTO, STAFF, confirmacion({ deposito: { ...confirmacion().deposito, montoCents: 50000 }, ...o })),
+      ).rejects.toMatchObject({
+        statusCode: 409,
+        code: 'IMPORTE_DISTINTO_AL_AVISO',
+        message: 'La dueña avisó $499.00 y capturaste $500.00: revisa el estado de cuenta. Si el banco dice $500.00, confírmalo',
+        details: { avisadosCents: [49900], capturadoCents: 50000 },
+      })
+    }
+    sinStripeNiEscritura()
+  })
+
+  it('(Codex C r1 #2) con importeDelBanco igual a lo capturado, o con UN marcado que lo dice, sigue: confirma y la bitácora guarda importeDelBanco', async () => {
+    ;(registrarAbono as jest.Mock).mockResolvedValue(abono({ montoCents: 50000 }))
+    prismaMock.depositoRecibido.findUniqueOrThrow.mockResolvedValue(abono({ montoCents: 50000 }))
+    const deposito = { ...confirmacion().deposito, montoCents: 50000 }
+    const aceptarDiferencia = { cotizadoCents: 49900, recibidoCents: 50000, motivo: 'Pagó de más' }
+    await confirmarIntento(INTENTO, STAFF, confirmacion({ deposito, aceptarDiferencia, importeDelBanco: { recibidoCents: 50000 } }))
+    expect(writeLegacyActivityAuditTx).toHaveBeenCalledWith(
+      prismaMock,
+      expect.objectContaining({
+        action: 'PLAN_PAGO_MANUAL_CONFIRMADO',
+        data: expect.objectContaining({ importeDelBanco: { recibidoCents: 50000 } }),
+      }),
+    )
+    prismaMock.comprobanteDePago.findMany.mockResolvedValue([
+      { id: COMPROBANTE, montoCents: 49900 },
+      { id: 'ccomprobante0000000000002', montoCents: 50000 },
+    ])
+    await expect(
+      confirmarIntento(
+        INTENTO,
+        STAFF,
+        confirmacion({ deposito, aceptarDiferencia, mismoAbono: [COMPROBANTE, 'ccomprobante0000000000002'] }),
+      ),
+    ).resolves.toMatchObject({ yaEstaba: false })
   })
 
   it('CAMBIO cuyo origen ya no manda: 409 CAMBIO_ORIGEN_CAMBIO «Ya se le aplicó <plan> el <fecha>», antes de Stripe', async () => {
@@ -495,6 +539,7 @@ describe('confirmarIntento · escribir', () => {
       ;(darDestino as jest.Mock).mockClear()
       ;(registrarAbono as jest.Mock).mockResolvedValue(abono({ montoCents: recibido }))
       prismaMock.depositoRecibido.findUniqueOrThrow.mockResolvedValue(abono({ montoCents: recibido }))
+      prismaMock.comprobanteDePago.findMany.mockResolvedValue([{ id: COMPROBANTE, montoCents: recibido }])
       const aceptarDiferencia = { cotizadoCents: 49900, recibidoCents: recibido, motivo: ' Pagó con otra cuenta ' }
       await confirmarIntento(INTENTO, STAFF, confirmacion({ aceptarDiferencia }))
       expect(darDestino).toHaveBeenCalledWith(prismaMock, ABONO, 1, expect.anything(), {
@@ -922,6 +967,29 @@ describe('devolverAviso', () => {
     prismaMock.comprobanteDePago.findMany.mockResolvedValue([])
     await expect(devolverAviso(INTENTO, STAFF, devolucion())).rejects.toMatchObject({ code: 'AVISO_CAMBIO' })
     expect(prismaMock.intentoDePago.updateMany).not.toHaveBeenCalled()
+  })
+
+  it('(Codex C r1 #2) ningún marcado dice lo capturado: 409 IMPORTE_DISTINTO_AL_AVISO sin CAS; con importeDelBanco igual, reserva y la bitácora lo guarda', async () => {
+    ;(registrarAbono as jest.Mock).mockResolvedValue(abono({ montoCents: 50000 }))
+    prismaMock.depositoRecibido.findUniqueOrThrow.mockResolvedValue(abono({ montoCents: 50000 }))
+    const deposito = { ...devolucion().deposito, montoCents: 50000 }
+    await expect(devolverAviso(INTENTO, STAFF, devolucion({ deposito }))).rejects.toMatchObject({
+      statusCode: 409,
+      code: 'IMPORTE_DISTINTO_AL_AVISO',
+      message: 'La dueña avisó $499.00 y capturaste $500.00: revisa el estado de cuenta. Si el banco dice $500.00, confírmalo',
+    })
+    expect(prismaMock.intentoDePago.updateMany).not.toHaveBeenCalled()
+    expect(darDestino).not.toHaveBeenCalled()
+
+    await devolverAviso(INTENTO, STAFF, devolucion({ deposito, importeDelBanco: { recibidoCents: 50000 } }))
+    expect(darDestino).toHaveBeenCalled()
+    expect(writeLegacyActivityAuditTx).toHaveBeenCalledWith(
+      prismaMock,
+      expect.objectContaining({
+        action: 'PLAN_PAGO_MANUAL_EN_DEVOLUCION',
+        data: expect.objectContaining({ importeDelBanco: { recibidoCents: 50000 } }),
+      }),
+    )
   })
 
   it('depósito usado o de otro negocio: el 409 de C2 (porQueNoSePuede); corregido entre medio: ABONO_CAMBIO — sin CAS', async () => {

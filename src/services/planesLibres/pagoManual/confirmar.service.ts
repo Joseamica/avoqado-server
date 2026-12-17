@@ -71,6 +71,8 @@ export interface Devolucion {
   /** Como al confirmar: los comprobantes del conjunto que son de este abono; los demás pasan a un aviso nuevo. */
   mismoAbono: string[]
   motivo: string
+  /** Codex C r1 #2: lo que dice el estado de cuenta cuando ningún comprobante marcado trae lo capturado. */
+  importeDelBanco?: { recibidoCents: number }
 }
 
 export interface Confirmacion {
@@ -79,6 +81,8 @@ export interface Confirmacion {
   /** r8 #5: los comprobantes del aviso (o de un aviso LIGADO a él) que el founder marca «Es el mismo abono»; al menos uno. */
   mismoAbono: string[]
   aceptarDiferencia?: { cotizadoCents: number; recibidoCents: number; motivo: string }
+  /** Codex C r1 #2: lo que dice el estado de cuenta cuando ningún comprobante marcado trae lo capturado. */
+  importeDelBanco?: { recibidoCents: number }
 }
 
 const avisoResuelto = () => new ConflictError(TEXTOS.AVISO_RESUELTO, 'AVISO_RESUELTO')
@@ -91,14 +95,31 @@ function marcadosDe(mismoAbono: string[] | undefined): string[] {
   if (marcados.length > TOPE_DE_MARCADOS) throw new BadRequestError(TEXTOS.DEMASIADOS_MARCADOS, 'DEMASIADOS_COMPROBANTES')
   return marcados
 }
-/** Los marcados son todos comprobantes del conjunto del aviso (r8 #5); si no, llegó o se movió uno: AVISO_CAMBIO. */
-async function exigirMarcados(tx: Tx, mismoAbono: string[], conjunto: string[]): Promise<void> {
+/**
+ * Los marcados son todos comprobantes del conjunto del aviso (r8 #5); si no, llegó o se movió uno: AVISO_CAMBIO. Devuelve el importe
+ * que avisó la dueña en cada uno.
+ */
+async function exigirMarcados(tx: Tx, mismoAbono: string[], conjunto: string[]): Promise<number[]> {
   const marcados = await tx.comprobanteDePago.findMany({
     where: { id: { in: mismoAbono }, intentoId: { in: conjunto } },
-    select: { id: true },
+    select: { id: true, montoCents: true },
     take: mismoAbono.length,
   })
   if (marcados.length !== mismoAbono.length) throw avisoCambio()
+  return marcados.map(m => m.montoCents)
+}
+/**
+ * Codex C r1 #2: lo capturado es lo que avisó la dueña en algún comprobante marcado, o el banco lo confirma (`importeDelBanco`). Si no,
+ * 409 `IMPORTE_DISTINTO_AL_AVISO` antes de escribir: un dedo de más al capturar no se aplica ni se devuelve.
+ */
+function exigirImporteDelAviso(avisados: number[], capturadoCents: number, banco: { recibidoCents: number } | undefined): void {
+  if (avisados.includes(capturadoCents) || banco?.recibidoCents === capturadoCents) return
+  const distintos = [...new Set(avisados)].sort((a, b) => a - b)
+  throw new ConflictError(
+    `La dueña avisó ${distintos.map(pesos).join(' o ')} y capturaste ${pesos(capturadoCents)}: revisa el estado de cuenta. Si el banco dice ${pesos(capturadoCents)}, confírmalo`,
+    'IMPORTE_DISTINTO_AL_AVISO',
+    { avisadosCents: distintos, capturadoCents },
+  )
 }
 const yaConfirmadoCon = (i: Pick<IntentoDePago, 'id' | 'estado'>, d: Pick<DepositoRecibido, 'destino' | 'intentoId'> | null) =>
   i.estado === 'CONFIRMADO' && d?.destino === 'PLAN' && d.intentoId === i.id
@@ -175,13 +196,14 @@ export async function confirmarIntento(
     const cot = cotizacionDe(intento)
     if (!cot || intento.importeCents === null) throw new ConflictError(TEXTOS.FALTA_ELECCION, 'FALTA_ELECCION')
     const conjunto = await intentosDelAviso(tx, intentoId)
-    await exigirMarcados(tx, mismoAbono, conjunto)
+    const avisados = await exigirMarcados(tx, mismoAbono, conjunto)
     // Antes que el importe: un depósito ya usado o de otro negocio se dice tal cual (r14 #3); la garantía es el CAS de `darDestino`.
     const porQue = await porQueNoSePuede(tx, abono.id, venueId)
     if (porQue) throw porQue
     // r10 #1: se aplica exactamente la revisión que se registró; una corrección entre medio (banco, fecha, clave o importe) se
     // coteja otra vez, nunca se aplica en silencio. Después de `porQueNoSePuede`: aplicado en otro lado dice eso, no «corrigieron».
     if (abono.revision !== registrado.abono.revision) throw new ConflictError(TEXTO.ABONO_CAMBIO, 'ABONO_CAMBIO')
+    exigirImporteDelAviso(avisados, abono.montoCents, c.importeDelBanco)
     exigirImporte(abono.montoCents, intento.importeCents, c.aceptarDiferencia)
     if (cot.cambio) await revisarCambio(tx, venueId, cot, new Date(), tz)
     return {
@@ -279,6 +301,7 @@ export async function confirmarIntento(
           },
           contrato: { id: contrato.id, startsAt: periodo.startsAt.toISOString(), endsAt: periodo.endsAt.toISOString() },
           tope: { antes: topeAntes, despues: topeDespues },
+          ...(c.importeDelBanco ? { importeDelBanco: c.importeDelBanco } : {}),
           ...(separado ? { avisoNuevo: separado } : {}),
         },
       })
@@ -470,10 +493,11 @@ export async function devolverAviso(
     if (intento.estado !== 'AVISADO') throw avisoResuelto()
     if (intento.revision !== c.revision) throw avisoCambio()
     const conjunto = await intentosDelAviso(tx, intentoId)
-    await exigirMarcados(tx, mismoAbono, conjunto)
+    const avisados = await exigirMarcados(tx, mismoAbono, conjunto)
     const porQue = await porQueNoSePuede(tx, abono.id, venueId)
     if (porQue) throw porQue
     if (abono.revision !== registrado.abono.revision) throw new ConflictError(TEXTO.ABONO_CAMBIO, 'ABONO_CAMBIO')
+    exigirImporteDelAviso(avisados, abono.montoCents, c.importeDelBanco)
 
     const cerrado = await tx.intentoDePago.updateMany({
       where: { id: intentoId, revision: c.revision, estado: 'AVISADO' },
@@ -505,6 +529,7 @@ export async function devolverAviso(
           clave: reservado.clave,
           montoCents: reservado.montoCents,
         },
+        ...(c.importeDelBanco ? { importeDelBanco: c.importeDelBanco } : {}),
         ...(separado ? { avisoNuevo: separado } : {}),
       },
     })

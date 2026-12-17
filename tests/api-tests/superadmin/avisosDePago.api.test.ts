@@ -133,7 +133,8 @@ describe('con SUPERADMIN', () => {
 
   it('confirmar llega con su id, el actor del token y el cuerpo tal cual (el SPEI lo revisa C2)', async () => {
     const conDiferencia = { ...CONFIRMAR, aceptarDiferencia: { cotizadoCents: 49900, recibidoCents: 50000, motivo: 'Pagó de más' } }
-    for (const cuerpo of [CONFIRMAR, conDiferencia]) {
+    const conBanco = { ...conDiferencia, importeDelBanco: { recibidoCents: 50000 } }
+    for (const cuerpo of [CONFIRMAR, conDiferencia, conBanco]) {
       mockConfirmar.mockClear()
       expect((await api().post(rutas[5].url).set(como()).send(cuerpo)).status).toBe(200)
       expect(mockConfirmar).toHaveBeenCalledWith(AVISO, 'user_test', cuerpo)
@@ -153,6 +154,9 @@ describe('con SUPERADMIN', () => {
     expect(mockNoLlego).toHaveBeenCalledWith(AVISO, 'user_test', NO_LLEGO)
     expect((await api().post(rutas[8].url).set(como()).send(DEVOLVER)).status).toBe(200)
     expect(mockDevolver).toHaveBeenCalledWith(AVISO, 'user_test', DEVOLVER)
+    const conBanco = { ...DEVOLVER, importeDelBanco: { recibidoCents: 50000 } }
+    expect((await api().post(rutas[8].url).set(como()).send(conBanco)).status).toBe(200)
+    expect(mockDevolver).toHaveBeenLastCalledWith(AVISO, 'user_test', conBanco)
   })
 
   it('el 409 de «No llegó» con un abono sin aplicar sale con su código y el texto que lo nombra', async () => {
@@ -200,6 +204,19 @@ describe('entradas inválidas: 400 PLANES_LIBRES_INVALIDO antes del servicio', (
       rutas[5].url,
       { ...CONFIRMAR, aceptarDiferencia: { cotizadoCents: 49900, recibidoCents: 50000, motivo: 'x', ok: true } },
     ],
+    [
+      'confirmar con el importe del banco en pesos con decimales',
+      'post',
+      rutas[5].url,
+      { ...CONFIRMAR, importeDelBanco: { recibidoCents: 499.5 } },
+    ],
+    [
+      'confirmar con un campo de más en el importe del banco',
+      'post',
+      rutas[5].url,
+      { ...CONFIRMAR, importeDelBanco: { recibidoCents: 1, ok: true } },
+    ],
+    ['devolver con el importe del banco en cero', 'post', rutas[8].url, { ...DEVOLVER, importeDelBanco: { recibidoCents: 0 } }],
     ['no llegó sin revisión', 'post', rutas[7].url, {}],
     ['no llegó con un campo de más', 'post', rutas[7].url, { ...NO_LLEGO, staffId: 'otro' }],
     ['devolver sin motivo', 'post', rutas[8].url, CONFIRMAR],
