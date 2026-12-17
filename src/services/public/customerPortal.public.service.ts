@@ -207,6 +207,7 @@ export async function getCustomerPortal(venueId: string, customerId: string, aut
             remainingQuantity: { gt: 0 },
             product: { allowCreditRedemption: true },
           },
+          orderBy: { id: 'asc' },
           include: {
             product: { select: { id: true, name: true, type: true, imageUrl: true } },
           },

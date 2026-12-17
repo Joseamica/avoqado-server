@@ -72,6 +72,7 @@ import {
 } from './card/estadoPublico'
 export type { DevolucionPublica, PublicCardStatus }
 import { getProvider } from '@/services/payments/provider-registry'
+import { nombreParaElCliente } from '@/services/shared/ticketTotals'
 import type { TxConReintento } from '@/utils/serializableRetry'
 import type { LogActionParams } from '@/services/dashboard/activity-log.service'
 import {
@@ -1656,7 +1657,7 @@ async function orderTracking(token: string): Promise<PublicTracking | null> {
     canCancel: tarjeta ? row.requiresAcceptance !== false && pending && row.charge?.status === OnlineOrderChargeStatus.AUTHORIZED : pending,
     requiresAcceptance: row.requiresAcceptance,
     channel: (row.channel as 'QR' | 'LINK' | null) ?? null,
-    ...beneficiosDeLaCuenta(row.order),
+    ...beneficiosDeLaCuenta(row.order, nombreParaElCliente),
     beneficioRegresado: regresado,
     lealtad,
     notPickedUpAt: row.notPickedUpAt?.toISOString() ?? null,
