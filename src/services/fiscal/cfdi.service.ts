@@ -2212,6 +2212,8 @@ function noFacturable(message: string, orderId: string, motivo: MotivoNoFacturab
   return new NoFacturableError(message, motivo)
 }
 const CONFIGURACION = 'Facturación › Configuración'
+/** Tipos de pago de una app que le cobra al cliente por el negocio, los cree el canal o el dueño a mano («Uber Eats», «Didi Food»). */
+const APP_DE_PEDIDOS = /^\s*(uber|rappi|didi)/i
 const delComercio = (nombre: string | null) =>
   nombre ? `El comercio «${nombre}» con el que se cobró esta venta` : 'El comercio con el que se cobró esta venta'
 export const TEXTOS_NO_FACTURABLE = {
@@ -2228,7 +2230,9 @@ export const TEXTOS_NO_FACTURABLE = {
   PAGO_SIN_RFC: () =>
     'Esta venta se cobró con un tipo de pago que no pasa por una terminal ni es transferencia (por ejemplo, vales o una plataforma de pedidos), y todavía no se puede saber con qué RFC facturarla.',
   FORMA_DE_PAGO_SIN_SAT: (nombre: string | null) =>
-    `Esta venta se cobró con «${nombre}», que todavía no tiene su forma de pago del SAT. Elígela en Configuración › Formas de pago y vuelve a facturar.`,
+    `Esta venta se cobró con «${nombre}», que todavía no tiene su forma de pago del SAT. Elígela en Configuración › Formas de pago${
+      APP_DE_PEDIDOS.test(nombre ?? '') ? ' (para lo que se paga dentro de la app es «31 — Intermediario de pagos»)' : ''
+    } y vuelve a facturar.`,
   SIN_EMISOR: () => `Este negocio todavía no tiene sus datos fiscales. Agrega su RFC y su certificado (CSD) en ${CONFIGURACION}.`,
   VARIOS_RFC: () => 'Esta venta se cobró sin terminal y el negocio tiene más de un RFC: todavía no se puede elegir con cuál facturarla.',
   AUTOFACTURA_NO_DISPONIBLE: () => 'El negocio no ofrece la autofactura de esta venta.',

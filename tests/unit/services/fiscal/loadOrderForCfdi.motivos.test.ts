@@ -183,6 +183,21 @@ describe('loadOrderForCfdiFromDb · por qué no se factura (D11)', () => {
       expect((await cargar()).bundle).toMatchObject({ tenderSatFormaPago: '03' })
     })
 
+    it.each([
+      ['Rappi', true],
+      ['UBER EATS', true],
+      ['Didi Food', true],
+      ['Vale de despensa', false],
+      ['Clip', false],
+    ])('sin forma del SAT, a «%s» se le sugiere la 31: %s (sólo las apps de pedidos cobran por el negocio)', async (name, sugiere) => {
+      const tenderType = { name, systemKind: null, satFormaPago: null }
+      orderMock.mockResolvedValue(anOrder({ payments: [{ ...transferencia, method: 'OTHER', tenderSatFormaPago: null, tenderType }] }))
+      emisorMock.mockResolvedValue([unEmisor()])
+      const { motivo } = await cargar()
+      expect(motivo?.texto).toContain(name)
+      expect(motivo?.texto.includes('«31 — Intermediario de pagos»')).toBe(sugiere)
+    })
+
     it('🔴 un tipo de pago propio SIN forma del SAT ⇒ dice cuál es y dónde se elige', async () => {
       orderMock.mockResolvedValue(anOrder({ payments: [{ ...transferencia, method: 'OTHER', tenderSatFormaPago: null, ...rappi(null) }] }))
       emisorMock.mockResolvedValue([unEmisor()])

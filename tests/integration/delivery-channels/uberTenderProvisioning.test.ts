@@ -41,7 +41,7 @@ describe('auto-provisión del tender de delivery (durable)', () => {
     expect(t.countsAsPhysicalCash).toBe(false) // no entra al cajón
     expect(t.captureTip).toBe(false) // la propina la liquida la plataforma
     expect(t.commissionPercent).toBeNull() // decisión comercial del venue: NO se inventa
-    expect(t.satFormaPago).toBeNull() // decisión fiscal del venue: NO se inventa
+    expect(t.satFormaPago).toBe('31') // «Intermediario pagos»: la app no informa la forma (RMF 2.7.1.37); el dueño la puede cambiar
     expect(t.isSystem).toBe(false)
   })
 
@@ -80,6 +80,7 @@ describe('auto-provisión del tender de delivery (durable)', () => {
     const rev = await prisma.venueTenderTypeRevision.findFirst({ where: { venueId, tenderTypeId: t.id, revision: t.revision } })
     expect(rev).not.toBeNull()
     expect(rev!.name).toBe('DiDi Food')
+    expect(rev!.satFormaPago).toBe('31')
   })
 
   it('dos activaciones concurrentes ⇒ UN solo tender (la carrera la resuelve el unique)', async () => {

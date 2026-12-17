@@ -28,6 +28,13 @@ const PROVIDER_LABEL: Record<DeliveryProvider, string> = {
   [DeliveryProvider.DELIVERECT]: 'Deliverect',
 }
 
+/**
+ * hz:e1c9f36f:D4 (founder, 16-dic-2026): lo pagado dentro de la app se factura con la 31 «Intermediario pagos». La regla 2.7.1.37 de la RMF
+ * la permite cuando el tercero que cobró no le informa al negocio la forma, y ninguna la informa: Uber no la manda y Rappi lista `cc` y `dc`
+ * en `payment_method` sin definirlos. Nunca traducir `cc` a 04: sería adivinar crédito. El dueño la puede cambiar en «Formas de pago».
+ */
+const SAT_INTERMEDIARIO_DE_PAGOS = '31'
+
 function isUniqueViolation(e: unknown): boolean {
   return e instanceof Prisma.PrismaClientKnownRequestError && e.code === 'P2002'
 }
@@ -57,11 +64,10 @@ export async function ensureDeliveryTenderType(venueId: string, provider: Delive
           // liquida la plataforma, no el mesero.
           countsAsPhysicalCash: false,
           captureTip: false,
-          // 🔴 Comisión y forma SAT quedan VACÍAS a propósito: son decisiones
-          // comercial y fiscal del venue. Inventarlas es peor que dejarlas en
-          // blanco — el panel las pide con aviso visible.
+          // 🔴 La comisión queda VACÍA a propósito: es decisión comercial del venue
+          // e inventarla es peor que dejarla en blanco — el panel la pide con aviso.
           commissionPercent: null,
-          satFormaPago: null,
+          satFormaPago: SAT_INTERMEDIARIO_DE_PAGOS,
           showOnPos: false, // no es un tender que el cajero elija: lo estampa la ingesta
           revision: 1,
         },
@@ -76,7 +82,7 @@ export async function ensureDeliveryTenderType(venueId: string, provider: Delive
           countsAsPhysicalCash: false,
           captureTip: false,
           commissionPercent: null,
-          satFormaPago: null,
+          satFormaPago: SAT_INTERMEDIARIO_DE_PAGOS,
           createdBy: null,
         },
       })
