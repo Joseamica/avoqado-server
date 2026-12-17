@@ -21,7 +21,8 @@ afterEach(async () => {
 })
 
 describe('D3 · cobros con la misma hora en la lista de Ventas del POS', () => {
-  it('🔴 45 cobros al mismo instante, leídos en 3 páginas de 20: cada uno sale una sola vez, desempatados por id', async () => {
+  /** 45 cobros al mismo instante, con ids revueltos; devuelve la hora y el id de la cuenta. */
+  async function sembrar() {
     const mediodia = new Date('2026-12-01T18:00:00.000Z')
     const D = (x: number) => new Prisma.Decimal(x)
     // Como «Subir ventas fuera de TPV»: el día entero comparte la hora. Una cuenta basta: la lista lee cobros.
@@ -61,6 +62,11 @@ describe('D3 · cobros con la misma hora en la lista de Ventas del POS', () => {
       })
     }
 
+    return { mediodia, orderId }
+  }
+
+  it('🔴 45 cobros al mismo instante, leídos en 3 páginas de 20: cada uno sale una sola vez, desempatados por id', async () => {
+    await sembrar()
     const vistos: string[] = []
     for (let page = 1; page <= 3; page++) {
       const r = await getTransactions(m.venueId, page, 20)
@@ -71,5 +77,40 @@ describe('D3 · cobros con la misma hora en la lista de Ventas del POS', () => {
     expect(new Set(vistos).size).toBe(45)
     // El orden es total y repetible: dentro del empate, del id mayor al menor.
     expect(vistos).toEqual([...vistos].sort().reverse())
+  })
+
+  it('🔴 Codex r1 #4: con «despuesDe», un cobro nuevo del mismo instante a media lista no recorre ni salta a los demás', async () => {
+    const { mediodia, orderId } = await sembrar()
+    const originales = (await getTransactions(m.venueId, 1, 50)).data.map(f => f.id)
+    expect(originales).toHaveLength(45)
+
+    // La cajera ve los primeros 20; luego se sube otro cobro de ese día (cuid más nuevo = id mayor = al principio del empate).
+    const vistos = (await getTransactions(m.venueId, 1, 20)).data
+    await prisma.payment.create({
+      data: {
+        venueId: m.venueId,
+        orderId,
+        amount: new Prisma.Decimal(99),
+        tipAmount: new Prisma.Decimal(0),
+        method: 'CASH',
+        status: 'COMPLETED',
+        type: 'FAST',
+        processedById: m.ana,
+        feePercentage: 0,
+        feeAmount: new Prisma.Decimal(0),
+        netAmount: new Prisma.Decimal(99),
+        createdAt: mediodia,
+      },
+    })
+    // Lo que sigue se pide desde el último renglón a la vista, como el POS: su hora y su id. `page` se ignora.
+    for (let vuelta = 0; vuelta < 5; vuelta++) {
+      const ultimo = vistos[vistos.length - 1]
+      const r = await getTransactions(m.venueId, 7, 21, { dateTo: ultimo.createdAt, despuesDe: ultimo.id })
+      expect(r.meta.porCursor).toBe(true)
+      vistos.push(...r.data)
+      if (r.data.length >= r.meta.total) break
+    }
+
+    expect(vistos.map(f => f.id)).toEqual(originales)
   })
 })
