@@ -49,7 +49,7 @@ jest.mock('@/services/tpv/payment.tpv.service', () => ({
 // payCashOrder pulls these lazily (dynamic import) — jest's module registry intercepta
 // los imports dinámicos también.
 //
-// La deducción post-cobro ya NO usa `deductTrackedInventoryForFreeCart`: ahora nace un
+// La deducción post-cobro es un
 // POSTING DURABLE dentro de la transacción del cobro (`createSalePostingInTx`) que se
 // aplica después del commit (`applySalePosting`), para que un proceso que muera a medias
 // deje un posting PENDING visible en vez de una deducción perdida. La INTENCIÓN de esta
