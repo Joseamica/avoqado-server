@@ -17,7 +17,11 @@ import { checkInReservationAndOpenOrder, undoCheckInConSello, type CheckInActor 
 import { abrirCuentaDeLaLlegadaEnTx } from '@/services/reservation/createOrderFromReservation'
 import { randomUUID } from 'node:crypto'
 import { createOrderWithItems, mergeOrders, mergeOrdersInTransaction, payCashOrder } from '@/services/mobile/order.mobile.service'
-import { CATEGORIA_VENTA_SIN_RED_DE_CITA_UNIDA } from '@/services/reservation/createOrderFromReservation'
+import { CATEGORIA_DINERO_DE_CITA_CON_CUENTA } from '@/services/shared/cuentaCancelada'
+import { abrirCasosDeAnticiposSinAplicar, CATEGORIA_ANTICIPO_SIN_APLICAR } from '@/services/moneyCases/anticiposSinAplicar'
+import { registrarCobroDelDeposito } from '@/services/payments/cobroDelDeposito'
+import { processIntents } from '@/services/mobile/sync.mobile.service'
+import * as casos from '@/services/moneyCases/abrirCasos'
 import { withDeadlockRetry, withSerializableRetry } from '@/utils/serializableRetry'
 import { PRESUPUESTO_DEL_SELLO } from '@/services/wallet/stampLedger.service'
 
@@ -267,6 +271,23 @@ describe('hz:e1c9f36f:D3 — la cita cuya cuenta se juntó con otra no se cobra 
       ...extra,
     } as any)
 
+  /** Espera a que alguien de ESTA base quede esperando a otra transacción. */
+  const esperarCandado = async (siNo: string) => {
+    const limite = Date.now() + 10_000
+    for (;;) {
+      const [{ n }] = await prisma.$queryRaw<Array<{ n: number }>>`
+        SELECT count(*)::int AS n FROM pg_locks l JOIN pg_stat_activity a ON a.pid = l.pid
+        WHERE NOT l.granted AND l.locktype = 'transactionid' AND a.datname = current_database()`
+      if (n > 0) return
+      if (Date.now() > limite) throw new Error(siNo)
+      await new Promise(res => setTimeout(res, 50))
+    }
+  }
+
+  /** Los casos de «dinero de una cita que ya tenía otra cuenta» de ESTA cita. */
+  const casosDeLaCita = (reservationId: string) =>
+    prisma.moneyAnomaly.findMany({ where: { venueId, reservationId, category: CATEGORIA_DINERO_DE_CITA_CON_CUENTA }, take: 5 })
+
   it('🔴 Codex r2 #1: la venta que cruza con la fusión en el mismo segundo no abre otra cuenta (lo impide la base)', async () => {
     const r = await cita()
     const primera = await llegada(r.id)
@@ -290,14 +311,7 @@ describe('hz:e1c9f36f:D3 — la cita cuya cuenta se juntó con otra no se cobra 
       (e: unknown) => e,
     )
     // La venta ya leyó «sin unir» y su alta espera en la base a la fusión (choca con la cuenta de la cita).
-    const limite = Date.now() + 10_000
-    for (;;) {
-      const [{ n }] = await prisma.$queryRaw<Array<{ n: number }>>`
-        SELECT count(*)::int AS n FROM pg_locks WHERE NOT granted AND locktype = 'transactionid'`
-      if (n > 0) break
-      if (Date.now() > limite) throw new Error('la venta nunca llegó a esperar a la fusión')
-      await new Promise(res => setTimeout(res, 50))
-    }
+    await esperarCandado('la venta nunca llegó a esperar a la fusión')
     soltar()
     await fusion
 
@@ -355,10 +369,77 @@ describe('hz:e1c9f36f:D3 — la cita cuya cuenta se juntó con otra no se cobra 
     await expect(ventaDeLaCita(r.id)).rejects.toMatchObject({ code: 'RESERVATION_ORDER_MERGED' })
     await expect(ventaDeLaCita(r.id, { isOfflineReplay: true, payLater: true })).rejects.toMatchObject({ code: 'RESERVATION_ORDER_MERGED' })
 
-    const casos = await prisma.moneyAnomaly.findMany({ where: { venueId, category: CATEGORIA_VENTA_SIN_RED_DE_CITA_UNIDA }, take: 5 })
-    expect(casos).toHaveLength(1)
-    expect(casos[0]).toMatchObject({ reservationId: r.id, stripeEventId: `cita-unida:${venueId}:${externalId}` })
+    const abiertos = await casosDeLaCita(r.id)
+    expect(abiertos).toHaveLength(1)
+    expect(abiertos[0]).toMatchObject({ amount: null, stripeEventId: `cita-con-cuenta:${venueId}:${externalId}` })
     expect((await cuentasVivasConLaCita(r.id, [bebida.id])).map(o => o.id)).toEqual([bebida.id])
+  })
+
+  it.each([
+    ['sigue abierta', false, /ya tiene su cuenta .+: cóbrala ahí\./],
+    ['ya se pagó', true, /ya se pagó en la cuenta .+: no se cobra otra vez/],
+  ])(
+    '🔴 revisión r3: sin fusión, la venta ligada a una cita cuya cuenta %s dice cuál es (409), y la de la cola abre UN caso',
+    async (_, pagada, texto) => {
+      const r = await cita()
+      const suya = (await llegada(r.id)).orderId!
+      if (pagada) await payCashOrder(venueId!, suya, { amount: 20000, tip: 0, staffId: staffId!, idempotencyKey: randomUUID() })
+
+      const enLinea = ventaDeLaCita(r.id)
+      await expect(enLinea).rejects.toMatchObject({ statusCode: 409, code: 'RESERVATION_ORDER_EXISTS' })
+      await expect(enLinea).rejects.toThrow(texto)
+      expect(await casosDeLaCita(r.id)).toHaveLength(0)
+
+      const externalId = randomUUID()
+      const deLaCola = () => ventaDeLaCita(r.id, { externalId, isOfflineReplay: true, payLater: false, metodoDePago: 'CASH' })
+      await expect(deLaCola()).rejects.toMatchObject({ statusCode: 409, code: 'RESERVATION_ORDER_EXISTS' })
+      await expect(deLaCola()).rejects.toMatchObject({ code: 'RESERVATION_ORDER_EXISTS' })
+      expect(await casosDeLaCita(r.id)).toHaveLength(1)
+      expect((await cuentasVivasConLaCita(r.id)).map(o => o.id)).toEqual([suya])
+    },
+  )
+
+  it('🔴 Codex r3 #5: si el caso no se puede escribir, la venta de la cola no recibe un rechazo definitivo (se reintenta)', async () => {
+    const r = await cita()
+    await llegada(r.id)
+    const deLaCola = { externalId: randomUUID(), isOfflineReplay: true, payLater: false, metodoDePago: 'CASH' }
+    const caida = jest.spyOn(casos, 'abrirCasos').mockRejectedValueOnce(new Error('la base no contestó'))
+    const error: any = await ventaDeLaCita(r.id, deLaCola).catch(e => e)
+    caida.mockRestore()
+    expect(error.statusCode).toBeUndefined() // sale como 500: la cola lo vuelve a mandar
+    await expect(ventaDeLaCita(r.id, deLaCola)).rejects.toMatchObject({ statusCode: 409 })
+    expect(await casosDeLaCita(r.id)).toHaveLength(1)
+  })
+
+  it('🔴 Codex r3 #7: el anticipo que se paga en línea después de juntar la cuenta abre su caso', async () => {
+    const r = await cita()
+    const primera = await llegada(r.id)
+    const bebida = await cuentaDeBebida()
+    const sesion = `cs_test_${RUN}_${++k}`
+    await prisma.reservation.update({
+      where: { id: r.id },
+      data: { depositStatus: 'PENDING', depositAmount: 100, checkoutSessionId: sesion },
+    })
+    await mergeOrders(venueId!, bebida.id, primera.orderId!)
+
+    await prisma.$transaction(tx =>
+      registrarCobroDelDeposito(tx, {
+        reservationId: r.id,
+        checkoutSessionId: sesion,
+        paymentIntentId: 'pi_test',
+        paidAt: new Date(),
+        desde: ['PENDING'],
+      }),
+    )
+
+    await abrirCasosDeAnticiposSinAplicar()
+    const abiertos = await prisma.moneyAnomaly.findMany({ where: { venueId, category: CATEGORIA_ANTICIPO_SIN_APLICAR }, take: 5 })
+    expect(abiertos).toHaveLength(1)
+    expect(abiertos[0]).toMatchObject({ reservationId: r.id, stripeEventId: `anticipo-sin-aplicar:${primera.orderId}` })
+    expect(Number(abiertos[0].amount)).toBe(100)
+    // La persona ve la cuenta donde se cobra el servicio, no la cancelada de $0.
+    expect(abiertos[0].expectedState).toMatchObject({ orderId: bebida.id })
+    expect(abiertos[0].observedState).toMatchObject({ causa: expect.stringContaining('se juntó con ésta') })
   })
 
   it.each([
@@ -389,8 +470,63 @@ describe('hz:e1c9f36f:D3 — la cita cuya cuenta se juntó con otra no se cobra 
       expect((await prisma.order.findUniqueOrThrow({ where: { id: nueva } })).reservationId).toBe(r.id)
       const rastro = await prisma.activityLog.findFirstOrThrow({ where: { entityId: vieja, action: 'ORDER_REOPENED_BY_CAPTURED_PAYMENT' } })
       expect(rastro.data).toMatchObject({ reservaSoltada: r.id, cuentaDeLaReserva: nueva })
+      // Codex r3 #1: el servicio quedó en dos cuentas; una persona lo revisa.
+      const abiertos = await casosDeLaCita(r.id)
+      expect(abiertos).toHaveLength(1)
+      expect(abiertos[0]).toMatchObject({ stripeEventId: `cita-soltada:${vieja}` })
+      expect(Number(abiertos[0].amount)).toBe(200)
+      expect(abiertos[0].observedState).toMatchObject({ orderId: vieja, cuentaDeLaReserva: nueva })
     },
   )
+
+  it('🔴 Codex r3 #2: si la otra cuenta de la cita nace en ese mismo instante, el efectivo sin red se reintenta y entra', async () => {
+    const r = await cita()
+    const vieja = (await llegada(r.id)).orderId!
+    await prisma.order.update({ where: { id: vieja }, data: { status: 'CANCELLED' } })
+    let soltar!: () => void
+    const puerta = new Promise<void>(res => (soltar = res))
+    let avisarNacio!: () => void
+    const nacio = new Promise<void>(res => (avisarNacio = res))
+    // CAJERA B abre la otra cuenta y su transacción sigue sin confirmar.
+    const otra = prisma.$transaction(
+      async tx => {
+        const { id } = await tx.order.create({
+          data: {
+            venueId: venueId!,
+            orderNumber: `ITEST-FUS-${RUN}-C${++k}`,
+            subtotal: 200,
+            taxAmount: 0,
+            total: 200,
+            remainingBalance: 200,
+            paymentStatus: 'PENDING',
+            status: 'CONFIRMED',
+            reservationId: r.id,
+          },
+          select: { id: true },
+        })
+        avisarNacio()
+        await puerta
+        return id
+      },
+      { timeout: 30_000, maxWait: 5_000 },
+    )
+    await nacio
+    // Por la cola de verdad: un rechazo la mandaría a «Operaciones por revisar»; RETRY la deja pendiente.
+    const intent = { id: randomUUID(), seq: 1, type: 'PAY_CASH' as const, payload: { orderId: vieja, amountCents: 20000, tipCents: 0 } }
+    const cola = () =>
+      processIntents({ venueId: venueId!, staffId: staffId!, deviceId: `aparato-${RUN}`, intents: [intent], authorizeIntent: () => true })
+    const primero = cola()
+    await esperarCandado('el cobro nunca llegó a esperar a la otra cuenta')
+    soltar()
+    const nueva = await otra
+
+    expect((await primero)[0]).toMatchObject({ status: 'RETRY' })
+    expect(await prisma.payment.count({ where: { orderId: vieja } })).toBe(0)
+    expect((await cola())[0]).toMatchObject({ status: 'ACKED' })
+    expect(await prisma.payment.count({ where: { orderId: vieja, status: 'COMPLETED' } })).toBe(1)
+    expect((await prisma.order.findUniqueOrThrow({ where: { id: nueva } })).reservationId).toBe(r.id)
+    expect(await casosDeLaCita(r.id)).toHaveLength(1)
+  })
 
   it('control: sin otra cuenta, la cancelada que recibe dinero conserva su cita', async () => {
     const r = await cita()

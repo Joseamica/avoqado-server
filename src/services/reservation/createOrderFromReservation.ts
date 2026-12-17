@@ -95,8 +95,8 @@ export const RESERVATION_ORDER_MERGED = 'RESERVATION_ORDER_MERGED'
 /** hz:e1c9f36f:D3 · El índice de «una cuenta por reserva» (contando la unida). Forma del P2002 como `esChoqueDelUnico` la lee. */
 export const UNICO_CUENTA_DE_LA_RESERVA = { indice: 'Order_reservationId_alive_or_merged_key', columnas: ['reservationId'] }
 
-/** hz:e1c9f36f:D3 (Codex r2 #3) · Caso de dinero: una venta sin red, ya cobrada, ligada a una cita cuya cuenta ya se juntó con otra. */
-export const CATEGORIA_VENTA_SIN_RED_DE_CITA_UNIDA = 'OFFLINE_SALE_ON_MERGED_APPOINTMENT'
+/** hz:e1c9f36f:D3 · Código del 409 de una venta ligada a una cita que ya tiene su cuenta, abierta o pagada (sin fusión). */
+export const RESERVATION_ORDER_EXISTS = 'RESERVATION_ORDER_EXISTS'
 
 /** hz:e1c9f36f:D3 · El texto de «la cuenta de esta cita se juntó con otra». `siSeCobraAhi` sólo cuando la cuenta destino sigue por
  *  cobrar (Codex r2 #4: nunca «cóbrala ahí» con una cuenta cancelada, pagada o perdida). */
@@ -111,6 +111,15 @@ export function textoDeCuentaUnida(
   if (destino.paymentStatus === 'PAID' || destino.status === 'COMPLETED')
     return `La cuenta de esta cita se juntó con ${cuenta}, que ya se pagó: ${siNo}.`
   return `La cuenta de esta cita ya se juntó con ${cuenta}, donde va su servicio: ${siSeCobraAhi}.`
+}
+
+/** hz:e1c9f36f:D3 · El texto de una venta ligada a una cita que ya tiene su cuenta viva, sin fusión. */
+export function textoDeCitaConCuenta(cuenta: DestinoDeLaUnion): string {
+  if (cuenta.paymentStatus === 'REFUNDED')
+    return `La cuenta ${cuenta.orderNumber} de esta cita ya se reembolsó: si la vuelves a cobrar, hazlo en una venta nueva.`
+  if (cuenta.paymentStatus === 'PAID' || cuenta.status === 'COMPLETED')
+    return `Esta cita ya se pagó en la cuenta ${cuenta.orderNumber}: no se cobra otra vez. Si vendes algo más, hazlo en una venta nueva.`
+  return `Esta cita ya tiene su cuenta ${cuenta.orderNumber}: cóbrala ahí.`
 }
 
 /**

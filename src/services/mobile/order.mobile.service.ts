@@ -24,9 +24,11 @@ import { candadoDeLaLlave, rechazarSiLaLlaveSeCerroEnTx } from './pagarDespuesLl
 import type { ExchangeTxInput } from '../exchanges/exchange.service'
 import { lockTableOrderScope } from '@/services/shared/tableOrderLock'
 import {
-  CATEGORIA_VENTA_SIN_RED_DE_CITA_UNIDA,
+  ALIVE_ORDER_EXCLUDED_STATUSES,
   cuentaUnidaDeLaLlegada,
+  RESERVATION_ORDER_EXISTS,
   RESERVATION_ORDER_MERGED,
+  textoDeCitaConCuenta,
   textoDeCuentaUnida,
   UNICO_CUENTA_DE_LA_RESERVA,
 } from '@/services/reservation/createOrderFromReservation'
@@ -280,6 +282,7 @@ import {
   reabrirSiRecibeDinero,
   rechazarCobroNuevoSobreCancelada,
   salirSiLaLlaveYaTienePago,
+  CATEGORIA_DINERO_DE_CITA_CON_CUENTA,
 } from '../shared/cuentaCancelada'
 import { consultarCocina, debeMarcarCocina, assertPreparationAuthoringAccess } from '../kds/kitchenDisplayStations'
 import { notasDeLasPartes } from '../kds/kdsModifierLabels'
@@ -2390,12 +2393,14 @@ function errorDeCitaUnida(destino: Parameters<typeof textoDeCuentaUnida>[0]): Co
 
 /**
  * hz:e1c9f36f:D3 · Lo que sale de `createOrderWithItems` cuando su venta ligada a una cita falló:
- * - el choque del índice de «una cuenta por reserva» con una cuenta ya unida (la fusión confirmó después de la lectura, Codex r2 #1)
- *   sale como el mismo 409 de la lectura, no como un 500;
+ * - el choque del índice de «una cuenta por reserva» sale como un 409 que dice cuál es esa cuenta, no como un 500 (ANDROID guarda un
+ *   500 como «sin conexión» y le dice a la cajera que sí se cobró): la unida si la fusión confirmó después de la lectura (Codex r2
+ *   #1), o la propia, abierta o pagada;
  * - si es una venta de la cola sin red y no es «Pagar después», el dinero ya se recibió y la venta no nace: se abre su caso en la
  *   bandeja de casos de dinero (regla «Dinero: siempre hay un control»; Codex r2 #3), una sola vez por venta (llave por su
  *   `externalId`). El importe no se sabe (el cobro viaja en otra petición que ya no sale): va «—».
- * Mejor esfuerzo: si el caso no se puede escribir, el rechazo sale igual y queda en el log.
+ * Si el caso no se puede escribir, sale ESE error (500) y no el rechazo: la cola la vuelve a mandar en vez de darla por resuelta sin
+ * dejar rastro del dinero (Codex r3 #5).
  */
 async function rechazoDeVentaDeCitaUnida(
   venueId: string,
@@ -2408,30 +2413,34 @@ async function rechazoDeVentaDeCitaUnida(
   let rechazo = error
   if (esChoqueDelUnico(error, UNICO_CUENTA_DE_LA_RESERVA)) {
     const unida = await cuentaUnidaDeLaLlegada(prisma, { reservationId, venueId })
+    const propia = unida
+      ? null
+      : await prisma.order.findFirst({
+          where: { reservationId, venueId, status: { notIn: ALIVE_ORDER_EXCLUDED_STATUSES } },
+          select: { orderNumber: true, status: true, paymentStatus: true },
+        })
     if (unida) rechazo = errorDeCitaUnida(unida.destino)
+    else if (propia) rechazo = new ConflictError(textoDeCitaConCuenta(propia), RESERVATION_ORDER_EXISTS)
   }
-  if (!(rechazo instanceof ConflictError) || rechazo.code !== RESERVATION_ORDER_MERGED) return rechazo
+  if (!(rechazo instanceof ConflictError) || ![RESERVATION_ORDER_MERGED, RESERVATION_ORDER_EXISTS].includes(rechazo.code ?? ''))
+    return rechazo
   if (input.isOfflineReplay !== true || input.payLater === true) return rechazo
-  try {
-    await abrirCasos(prisma, [
-      {
-        category: CATEGORIA_VENTA_SIN_RED_DE_CITA_UNIDA,
-        key: `cita-unida:${venueId}:${externalId ?? reservationId}`,
-        venueId,
-        amount: null,
-        reservationId,
-        expectedState: { motivo: rechazo.message },
-        observedState: {
-          externalId,
-          metodoDePago: input.metodoDePago ?? null,
-          origen: input.source ?? null,
-          productos: input.items.length,
-        },
+  await abrirCasos(prisma, [
+    {
+      category: CATEGORIA_DINERO_DE_CITA_CON_CUENTA,
+      key: `cita-con-cuenta:${venueId}:${externalId ?? reservationId}`,
+      venueId,
+      amount: null,
+      reservationId,
+      expectedState: { motivo: rechazo.message },
+      observedState: {
+        externalId,
+        metodoDePago: input.metodoDePago ?? null,
+        origen: input.source ?? null,
+        productos: input.items.length,
       },
-    ])
-  } catch (casoError) {
-    logger.error('🚨 [CitaUnida] no se pudo abrir el caso de la venta sin red rechazada', { venueId, reservationId, externalId, casoError })
-  }
+    },
+  ])
   return rechazo
 }
 
@@ -8912,10 +8921,8 @@ export async function terminarCobroConSaldo(ctx: ContextoDeCobroConSaldo, hecho:
 }
 
 /** S2b (Q58): `POST …/gift-cards/pay-new-order` — la venta de mostrador (como `createOrderWithItems`) y su cobro con saldo. */
-export interface PayGiftCardOnNewOrderInput extends Omit<
-  CreateOrderInput,
-  'externalId' | 'isOfflineReplay' | 'tableId' | 'tip' | 'splitType'
-> {
+export interface PayGiftCardOnNewOrderInput
+  extends Omit<CreateOrderInput, 'externalId' | 'isOfflineReplay' | 'tableId' | 'tip' | 'splitType'> {
   /** 8–64 [A-Za-z0-9_-]: la del `Payment` y, con `giftpay:`, la de la cuenta. */
   idempotencyKey: string
   proof: PruebaDePosesion

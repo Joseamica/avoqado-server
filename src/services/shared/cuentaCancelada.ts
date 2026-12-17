@@ -18,6 +18,7 @@ import {
   tienePreparables,
   type FolioCambiado,
 } from '@/services/online-ordering/constants'
+import { abrirCasos } from '@/services/moneyCases/abrirCasos'
 import { CON_PAQUETE } from './baseSinPaqueteTx'
 import { FOLIO_PAID_STATUSES, claseDeEstado, estadoAlRecibirDinero, impuestoQueSeCobraAparte } from './orderBalance'
 import { lockExistingOrderForPayment } from './paymentShiftClaim'
@@ -228,10 +229,16 @@ const LO_QUE_LEE_LA_CONCILIACION = {
 } satisfies Prisma.OrderSelect
 
 /**
+ * hz:e1c9f36f:D3 · Caso de dinero: entró dinero de una cita que ya tenía OTRA cuenta, así que el servicio pudo cobrarse dos veces. Dos
+ * orígenes: una venta sin red ya cobrada que se rechaza (no nace) y dinero tardío que revive una cuenta cancelada de la cita.
+ */
+export const CATEGORIA_DINERO_DE_CITA_CON_CUENTA = 'MONEY_ON_APPOINTMENT_WITH_ANOTHER_ORDER'
+
+/**
  * hz:e1c9f36f:D3 · La base deja UNA cuenta por reserva, viva o unida a otra (`Order_reservationId_alive_or_merged_key`). Si la cita de
  * esta cancelada ya tiene la suya, revivir ésta choca y el dinero ya capturado se quedaría sin registrar: revive sin su liga a la cita, y
  * la bitácora guarda de cuál se soltó. `null` = conserva la suya. Sin candado de la reserva: si la otra cuenta nace en ese mismo
- * instante, el choque revierte este intento y el reenvío del mismo cobro ya la ve.
+ * instante, el choque revierte este intento y el reenvío del mismo cobro ya la ve (en la cola es RETRY: `esErrorTransitorio`).
  */
 async function citaQueYaTieneOtraCuenta(
   tx: Pick<Prisma.TransactionClient, 'order'>,
@@ -259,7 +266,10 @@ async function citaQueYaTieneOtraCuenta(
  * La firma y el retorno no cambian (Codex plan r1 #13: la TPV usa el retorno como estado).
  */
 export async function reabrirSiRecibeDinero(
-  tx: Pick<Prisma.TransactionClient, 'order' | 'orderItem' | 'activityLog' | 'onlineOrder' | 'staffVenue' | 'notification'>,
+  tx: Pick<
+    Prisma.TransactionClient,
+    'order' | 'orderItem' | 'activityLog' | 'onlineOrder' | 'staffVenue' | 'notification' | 'moneyAnomaly'
+  >,
   a: {
     venueId: string
     orderId: string
@@ -310,6 +320,22 @@ export async function reabrirSiRecibeDinero(
       data: datos,
     },
   })
+  // hz:e1c9f36f:D3 (Codex r3 #1, #6, #8): el dinero se registra, pero el servicio de la cita quedó en dos cuentas. Con el MISMO `tx`
+  // se abre un caso para que una persona revise si se pagó en las dos y, si es así, devuelva una.
+  if (soltada)
+    await abrirCasos(tx, [
+      {
+        category: CATEGORIA_DINERO_DE_CITA_CON_CUENTA,
+        key: `cita-soltada:${a.orderId}`,
+        venueId: a.venueId,
+        amount: datos.cobrado,
+        reservationId: soltada.reservaSoltada,
+        expectedState: {
+          motivo: `Entró dinero de la cuenta ${reabierta.orderNumber}, que estaba cancelada, y su cita ya tiene otra cuenta: revisa si se cobró dos veces.`,
+        },
+        observedState: { orderId: a.orderId, ...datos },
+      },
+    ])
   logger.warn('🔁 [Cobro capturado] una cuenta CANCELADA recibió dinero ya cobrado y se reabrió', {
     venueId: a.venueId,
     orderId: a.orderId,
