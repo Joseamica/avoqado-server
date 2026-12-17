@@ -458,12 +458,12 @@
     {
       "ruta": "Problema (D4): 31 — Intermediario de pagos",
       "archivo": "src/locales/es/tenderTypes.json",
-      "linea": 56
+      "linea": 57
     },
     {
       "ruta": "Problema (D4): una app conectada ya trae la 31",
       "archivo": "avoqado-server/src/services/delivery-channels/core/deliveryTenderProvisioning.service.ts",
-      "linea": 37
+      "linea": 38
     },
     {
       "ruta": "Problema (D4): la parte que paga Rappi no baja la venta",

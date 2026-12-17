@@ -141,6 +141,14 @@ function validateSatFormaPago(code: string | null | undefined): void {
   }
 }
 
+/** hz:e1c9f36f:D4: con la 31 el cliente le pagó a un intermediario; lo que entra al cajón lo cobró el negocio y se factura con otra forma. */
+function validateIntermediario(countsAsPhysicalCash: boolean | undefined, satFormaPago: string | null | undefined): void {
+  if (countsAsPhysicalCash && satFormaPago === '31')
+    throw new BadRequestError(
+      '«31 — Intermediario de pagos» es para lo que tu cliente le paga a la app. Si ese dinero entra a tu cajón, elige «01 — Efectivo» u otra forma del SAT.',
+    )
+}
+
 function validateCommission(percent: number | null | undefined): void {
   if (percent == null) return
   if (typeof percent !== 'number' || Number.isNaN(percent) || percent < 0 || percent > 100) {
@@ -222,6 +230,7 @@ export async function createTenderType(venueId: string, input: CreateTenderTypeI
   if (!name) throw new BadRequestError('El nombre de la forma de pago es requerido.')
   if (name.length > 80) throw new BadRequestError('El nombre de la forma de pago no puede exceder 80 caracteres.')
   validateSatFormaPago(input.satFormaPago)
+  validateIntermediario(input.countsAsPhysicalCash, input.satFormaPago)
   validateCommission(input.commissionPercent)
 
   const normalizedName = normalizeTenderName(name)
@@ -345,6 +354,11 @@ export async function updateTenderType(
     if (name.length > 80) throw new BadRequestError('El nombre de la forma de pago no puede exceder 80 caracteres.')
   }
   validateSatFormaPago(input.satFormaPago)
+  if (input.countsAsPhysicalCash !== undefined || input.satFormaPago !== undefined)
+    validateIntermediario(
+      input.countsAsPhysicalCash ?? existing.countsAsPhysicalCash,
+      input.satFormaPago === undefined ? existing.satFormaPago : input.satFormaPago,
+    )
   validateCommission(input.commissionPercent)
 
   const data: Prisma.VenueTenderTypeUpdateManyMutationInput = {}
