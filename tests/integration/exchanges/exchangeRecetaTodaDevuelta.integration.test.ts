@@ -67,7 +67,7 @@ async function ventaConCafe() {
       lines: { create: [{ rawMaterialId: raw.id, quantity: D('0.2'), unit: 'KILOGRAM' }] },
     },
   })
-  await prisma.orderItem.create({
+  const renglonCafe = await prisma.orderItem.create({
     data: {
       orderId: s.order.id,
       productId: cafe.id,
@@ -83,7 +83,7 @@ async function ventaConCafe() {
   await prisma.payment.update({ where: { id: s.payments[0].id }, data: { amount: 550, netAmount: 550 } })
   const cafeMolido = async () => (await prisma.rawMaterial.findUniqueOrThrow({ where: { id: raw.id } })).currentStock.toString()
   const faldas = async () => Number((await prisma.inventory.findUniqueOrThrow({ where: { productId: s.products[0].id } })).currentStock)
-  return { s, raw, cafeMolido, faldas }
+  return { s, raw, renglonCafe, cafeMolido, faldas }
 }
 
 let ref = 0
@@ -109,7 +109,7 @@ const devolucionDeLaTerminal = (s: Seed, cents: number) =>
 
 describe('Cambio que deja la venta toda devuelta con un platillo de receta (hz:79185340:D2)', () => {
   it('regresa los ingredientes del platillo una sola vez, ligados a la devolución del Cambio', async () => {
-    const { s, raw, cafeMolido, faldas } = await ventaConCafe()
+    const { s, raw, renglonCafe, cafeMolido, faldas } = await ventaConCafe()
     const antes = await faldas()
     await devolucionDeLaTerminal(s, 5000) // $50 por importe: la venta todavía no queda toda devuelta
     expect(await cafeMolido()).toBe('10')
@@ -121,14 +121,15 @@ describe('Cambio que deja la venta toda devuelta con un platillo de receta (hz:7
     expect(await cafeMolido()).toBe('10.2')
     const movimientos = await prisma.rawMaterialMovement.findMany({
       where: { rawMaterialId: raw.id },
-      select: { quantity: true, reference: true },
+      select: { quantity: true, reference: true, postingLine: { select: { orderItemId: true, posting: true } } },
     })
     expect(movimientos).toHaveLength(1)
-    const devolucionDelCambio = await prisma.payment.findFirstOrThrow({
-      where: { venueId: s.venueId, orderId: s.order.id, type: 'REFUND', id: { in: movimientos.map(m => m.reference!) } },
-      select: { id: true },
+    // Ligado a la devolución que hizo ESTE Cambio (no a la de $50 de antes) y a la línea de regreso del renglón del café.
+    expect(movimientos[0].reference).toBe(exchange.refundPaymentIds[0])
+    expect(movimientos[0].postingLine).toMatchObject({
+      orderItemId: renglonCafe.id,
+      posting: { venueId: s.venueId, effectKind: 'CUSTOMER_RETURN', sourceId: exchange.refundPaymentIds[0] },
     })
-    expect(movimientos[0].reference).toBe(devolucionDelCambio.id)
 
     // La repetición por llave responde lo mismo y no vuelve a regresar nada.
     expect((await createExchange(s.input(cuerpo))).replay).toBe(true)
