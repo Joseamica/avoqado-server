@@ -390,6 +390,29 @@ describe('moverFinDelContratoLocal', () => {
     expect(r.endsAt).toEqual(new Date(futuro.getTime() + 30 * DIA)) // no se movió: el CHECK endsAt > startsAt lo rechazaría
     expect(concesiones.every(g => g.revokedAt instanceof Date)).toBe(true) // aún no empezaba: se revocan
   })
+  it('(Codex C r4 #2) mover el fin de un PREPAGO ya conciliado lo regresa a la conciliación (conciliadoEn y cursor en blanco, en la misma escritura); la hora del último intento se queda', async () => {
+    const intento = D('2027-01-02T06:00:00.000Z')
+    const c = await crearContratoLocal(tx, nuevo({ tipo: 'PREPAGO', planId: 'PRO_2' }))
+    Object.assign(contratos[0], {
+      conciliadoEn: D('2027-01-01T06:00:00.000Z'),
+      conciliacionCursor: 'x|cus/in',
+      conciliacionIntentadaEn: intento,
+    })
+    await moverFinDelContratoLocal(tx, c.id, new Date(DIC_31.getTime() + 7 * DIA), 1)
+    expect(contratos[0]).toMatchObject({ conciliadoEn: null, conciliacionCursor: null, conciliacionIntentadaEn: intento, revision: 2 })
+    expect(prismaMock.contratoLocal.updateMany).toHaveBeenCalledTimes(1)
+  })
+
+  it('(Codex C r4 #2) una PRUEBA o una CORTESIA conservan sus campos de conciliación al mover el fin', async () => {
+    for (const tipo of ['PRUEBA', 'CORTESIA'] as const) {
+      contratos.length = 0
+      const c = await crearContratoLocal(tx, nuevo({ tipo }))
+      const marcas = { conciliadoEn: D('2027-01-01T06:00:00.000Z'), conciliacionCursor: 'x|cus/in' }
+      Object.assign(contratos[0], marcas)
+      await moverFinDelContratoLocal(tx, c.id, new Date(DIC_31.getTime() + 7 * DIA), 1)
+      expect(contratos[0]).toMatchObject({ ...marcas, revision: 2 })
+    }
+  })
 })
 
 describe('sincronizarTierDelNegocio: el tier del ganador, nunca el máximo', () => {

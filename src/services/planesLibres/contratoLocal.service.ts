@@ -146,6 +146,8 @@ export async function terminarContratoLocal(
  * C6-2 (r11 #5): acortar un PREPAGO pagado por transferencia baja lo aplicado de su depósito en proporción a los días que quita
  * (`bajarLoAplicado`, el único escritor: un `SPEI_SOBRANTE` por corrección, Fallo #3), en esta misma transacción; su 409
  * `PAGO_CON_SOBRANTE_EN_CURSO` deshace el cambio del contrato. Uno nacido de un CAMBIO con crédito no se acorta (r12 #4).
+ *
+ * Codex C r4 #2: mover el fin de un PREPAGO lo regresa a la conciliación (`conciliadoEn` y su cursor en blanco, en la misma escritura).
  */
 export async function moverFinDelContratoLocal(
   tx: Prisma.TransactionClient,
@@ -164,9 +166,17 @@ export async function moverFinDelContratoLocal(
   const pagado = antes.tipo === 'PREPAGO' && endsAt < antes.endsAt ? await depositoDelPrepago(tx, contratoId) : null
   // C1 (r10 #4): sólo lo que se agrega; acortar deja el hueco y nunca revisa.
   if (endsAt > antes.endsAt) await exigirDiasLibres(tx, antes.venueId, antes.tipo, antes.endsAt, endsAt, contratoId)
+  // Codex C r4 #2: la conciliación de un PREPAGO cubría su periodo viejo; con otro fin empieza una vuelta nueva, después de esta
+  // corrección, que lee el periodo nuevo (los días agregados pueden encimarse con una factura de Stripe ya pagada). La hora del último
+  // intento se queda: sólo ordena el turno.
+  const reconciliar = antes.tipo === 'PREPAGO' && endsAt.getTime() !== antes.endsAt.getTime()
   const escrito = await tx.contratoLocal.updateMany({
     where: { id: contratoId, revision: revisionEsperada, endedAt: null },
-    data: sinPeriodo ? { revision: { increment: 1 } } : { endsAt, revision: { increment: 1 } },
+    data: {
+      ...(sinPeriodo ? {} : { endsAt }),
+      ...(reconciliar ? { conciliadoEn: null, conciliacionCursor: null } : {}),
+      revision: { increment: 1 },
+    },
   })
   if (!escrito.count) {
     const ahora = await tx.contratoLocal.findUnique({ where: { id: contratoId }, select: { endedAt: true } })
