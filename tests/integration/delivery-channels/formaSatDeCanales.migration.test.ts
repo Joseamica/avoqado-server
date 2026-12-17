@@ -82,17 +82,21 @@ describe('migración: la forma del SAT de los canales de pedidos', () => {
     expect(u.revisions[2].commissionPercent?.toString()).toBe('28.5')
   })
 
-  it('NO toca: el que hizo el dueño a mano, el que el dueño dejó «No facturable» después de tener forma, ni otro nombre', async () => {
+  it('NO toca: el que hizo el dueño a mano, el que el dueño dejó «No facturable» después de tener forma, Deliverect, ni otro nombre', async () => {
     const v = await negocio()
     const aMano = await tipo(v, 'Uber Eats', 'dueno')
     const quitada = await tipo(v, 'Rappi', null, [null, '31', null])
     const puesta = await tipo(v, 'DiDi Food', null, [null, '03'])
+    const deliverect = await tipo(v, 'Deliverect', null) // todavía no revierte un pedido cancelado afuera
     const otro = await tipo(v, 'Vale de despensa', null)
     await prisma.$executeRawUnsafe(SQL)
-    expect((await Promise.all([aMano, quitada, puesta, otro].map(ver))).map(t => [t.name, t.satFormaPago, t.revisions.length])).toEqual([
+    expect(
+      (await Promise.all([aMano, quitada, puesta, deliverect, otro].map(ver))).map(t => [t.name, t.satFormaPago, t.revisions.length]),
+    ).toEqual([
       ['Uber Eats', null, 1],
       ['Rappi', null, 3],
       ['DiDi Food', '03', 2],
+      ['Deliverect', null, 1],
       ['Vale de despensa', null, 1],
     ])
   })

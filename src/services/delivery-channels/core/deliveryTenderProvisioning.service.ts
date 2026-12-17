@@ -32,8 +32,14 @@ const PROVIDER_LABEL: Record<DeliveryProvider, string> = {
  * hz:e1c9f36f:D4 (founder, 16-dic-2026): lo pagado dentro de la app se factura con la 31 «Intermediario pagos». La regla 2.7.1.37 de la RMF
  * la permite cuando el tercero que cobró no le informa al negocio la forma, y ninguna la informa: Uber no la manda y Rappi lista `cc` y `dc`
  * en `payment_method` sin definirlos. Nunca traducir `cc` a 04: sería adivinar crédito. El dueño la puede cambiar en «Formas de pago».
+ * Deliverect no la lleva: todavía no revierte la venta de un pedido cancelado afuera, y con la 31 se podría facturar un pedido cancelado.
  */
-const SAT_INTERMEDIARIO_DE_PAGOS = '31'
+const FORMA_SAT_DEL_CANAL: Record<DeliveryProvider, string | null> = {
+  [DeliveryProvider.UBER_EATS]: '31',
+  [DeliveryProvider.RAPPI]: '31',
+  [DeliveryProvider.DIDI_FOOD]: '31',
+  [DeliveryProvider.DELIVERECT]: null,
+}
 
 function isUniqueViolation(e: unknown): boolean {
   return e instanceof Prisma.PrismaClientKnownRequestError && e.code === 'P2002'
@@ -43,11 +49,23 @@ export function deliveryTenderLabel(provider: DeliveryProvider): string {
   return PROVIDER_LABEL[provider]
 }
 
+/**
+ * El tipo de pago que ya existe, tal como está. Si NUNCA tuvo forma del SAT (hecho a mano antes de conectar la app), el pedido de la app va con
+ * la del canal sin escribirla en el tipo: subir su revisión rechazaría el cobro de una caja abierta. Si el dueño se la quitó, se respeta.
+ */
+async function buscarExistente(venueId: string, normalizedName: string, satDelCanal: string | null): Promise<VenueTenderType | null> {
+  const tipo = await prisma.venueTenderType.findFirst({ where: { venueId, normalizedName } })
+  if (!tipo || tipo.satFormaPago || !satDelCanal) return tipo
+  const conForma = await prisma.venueTenderTypeRevision.count({ where: { venueId, tenderTypeId: tipo.id, satFormaPago: { not: null } } })
+  return conForma > 0 ? tipo : { ...tipo, satFormaPago: satDelCanal }
+}
+
 export async function ensureDeliveryTenderType(venueId: string, provider: DeliveryProvider): Promise<VenueTenderType> {
   const name = deliveryTenderLabel(provider)
   const normalizedName = normalizeTenderName(name)
+  const satFormaPago = FORMA_SAT_DEL_CANAL[provider]
 
-  const existente = await prisma.venueTenderType.findFirst({ where: { venueId, normalizedName } })
+  const existente = await buscarExistente(venueId, normalizedName, satFormaPago)
   if (existente) return existente // el del dueño manda: jamás se sobrescribe
 
   try {
@@ -67,7 +85,7 @@ export async function ensureDeliveryTenderType(venueId: string, provider: Delive
           // 🔴 La comisión queda VACÍA a propósito: es decisión comercial del venue
           // e inventarla es peor que dejarla en blanco — el panel la pide con aviso.
           commissionPercent: null,
-          satFormaPago: SAT_INTERMEDIARIO_DE_PAGOS,
+          satFormaPago,
           showOnPos: false, // no es un tender que el cajero elija: lo estampa la ingesta
           revision: 1,
         },
@@ -82,7 +100,7 @@ export async function ensureDeliveryTenderType(venueId: string, provider: Delive
           countsAsPhysicalCash: false,
           captureTip: false,
           commissionPercent: null,
-          satFormaPago: SAT_INTERMEDIARIO_DE_PAGOS,
+          satFormaPago,
           createdBy: null,
         },
       })
@@ -91,7 +109,7 @@ export async function ensureDeliveryTenderType(venueId: string, provider: Delive
   } catch (error) {
     // Otra activación concurrente ganó la carrera: mismo resultado, se reusa el suyo.
     if (isUniqueViolation(error)) {
-      const ganador = await prisma.venueTenderType.findFirst({ where: { venueId, normalizedName } })
+      const ganador = await buscarExistente(venueId, normalizedName, satFormaPago)
       if (ganador) return ganador
     }
     throw error

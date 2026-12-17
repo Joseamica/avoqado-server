@@ -532,7 +532,7 @@ export const TEXTO_EXCLUSION_GLOBAL: Readonly<Record<MotivoExclusionGlobal, stri
     'Se cobró fuera de la terminal y tu configuración no incluye esas ventas en la factura global. Puedes activarlo en Facturación → tu RFC.',
   SIN_PAGAR: 'No tiene cobros que cuenten como venta (sólo pruebas, ajustes o devoluciones, o ninguno): no hay nada que facturar.',
   FORMA_DE_PAGO_SIN_DEFINIR:
-    'La mayor parte de esta venta se cobró con una forma de pago que todavía no tiene su clave del SAT: elígela en Configuración › Formas de pago y la venta entrará a la siguiente factura global.',
+    'La mayor parte de esta venta se cobró con una forma de pago que todavía no tiene su clave del SAT: elígela en Configuración › Formas de pago y la venta entrará a la factura global de su periodo; si esa global ya se emitió, emite una global complementaria del periodo.',
   PRODUCTO_POR_REVISAR:
     'Tiene un producto con el IVA por revisar (objeto de impuesto 03 o 04); corrígelo en el catálogo y la venta entrará a la siguiente factura global.',
   DESCUENTO_SIN_REPARTO:

@@ -436,14 +436,19 @@
       "linea": 2232
     },
     {
+      "ruta": "Problema (D4): *Ir a Formas de pago* con permiso; sin él, «Pídele al dueño del negocio que lo revise.»",
+      "archivo": "src/pages/Cfdi/components/IssueCfdiDialog.tsx",
+      "linea": 43
+    },
+    {
       "ruta": "Problema (D4): Configuración › Formas de pago",
       "archivo": "src/pages/Settings/SettingsLayout.tsx",
-      "linea": 129
+      "linea": 132
     },
     {
       "ruta": "Problema (D4): el lápiz abre la forma",
       "archivo": "src/pages/Settings/TenderTypes.tsx",
-      "linea": 236
+      "linea": 261
     },
     {
       "ruta": "Problema (D4): Forma de pago SAT (facturación)",
@@ -453,12 +458,12 @@
     {
       "ruta": "Problema (D4): 31 — Intermediario de pagos",
       "archivo": "src/locales/es/tenderTypes.json",
-      "linea": 54
+      "linea": 56
     },
     {
       "ruta": "Problema (D4): una app conectada ya trae la 31",
       "archivo": "avoqado-server/src/services/delivery-channels/core/deliveryTenderProvisioning.service.ts",
-      "linea": 36
+      "linea": 37
     },
     {
       "ruta": "Problema (D4): la parte que paga Rappi no baja la venta",

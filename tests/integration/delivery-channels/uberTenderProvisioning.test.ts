@@ -75,6 +75,51 @@ describe('auto-provisión del tender de delivery (durable)', () => {
     expect(t.satFormaPago).toBe('03')
   })
 
+  // hz:e1c9f36f:D4 (Codex r1 #5): el negocio ya tenía «Uber Eats» hecha a mano cuando conecta la app, o el servidor anterior la creó vacía
+  // durante la publicación. El pedido de la app va con 31 sin tocar la forma del dueño (subir su revisión rechazaría el cobro de una caja abierta).
+  it('🔴 la que ya existía y NUNCA tuvo forma del SAT ⇒ el pedido de la app va con 31, sin cambiar la del dueño', async () => {
+    const v = await prisma.venue.create({ data: { organizationId: orgId, name: 'Venue a mano', slug: `vm-${Date.now()}` } })
+    const crear = (name: string, formas: (string | null)[]) =>
+      prisma.venueTenderType.create({
+        data: {
+          venueId: v.id,
+          name,
+          normalizedName: normalizeTenderName(name),
+          baseMethod: PaymentMethod.OTHER,
+          satFormaPago: formas[formas.length - 1],
+          revision: formas.length,
+          revisions: {
+            create: formas.map((satFormaPago, i) => ({
+              revision: i + 1,
+              name,
+              countsAsPhysicalCash: false,
+              captureTip: true,
+              satFormaPago,
+              createdBy: 'dueno',
+            })),
+          },
+        },
+      })
+    const aMano = await crear('Uber Eats', [null])
+    await crear('Rappi', ['31', null]) // el dueño la dejó «No facturable» a propósito
+    expect(await ensureDeliveryTenderType(v.id, DeliveryProvider.UBER_EATS)).toMatchObject({
+      id: aMano.id,
+      satFormaPago: '31',
+      revision: 1,
+    })
+    expect((await ensureDeliveryTenderType(v.id, DeliveryProvider.RAPPI)).satFormaPago).toBeNull()
+    expect((await prisma.venueTenderType.findUniqueOrThrow({ where: { id: aMano.id } })).satFormaPago).toBeNull()
+    await prisma.venueTenderTypeRevision.deleteMany({ where: { venueId: v.id } })
+    await prisma.venueTenderType.deleteMany({ where: { venueId: v.id } })
+    await prisma.venue.delete({ where: { id: v.id } })
+  })
+
+  // Codex r1 #3: Deliverect todavía no revierte la venta cuando el pedido se cancela afuera; con la 31 se facturaría un pedido cancelado.
+  it('Deliverect nace SIN forma del SAT', async () => {
+    expect((await ensureDeliveryTenderType(venueId, DeliveryProvider.DELIVERECT)).satFormaPago).toBeNull()
+    expect((await ensureDeliveryTenderType(venueId, DeliveryProvider.DELIVERECT)).satFormaPago).toBeNull()
+  })
+
   it('crea una revisión inicial (el snapshot que congela el cobro)', async () => {
     const t = await ensureDeliveryTenderType(venueId, DeliveryProvider.DIDI_FOOD)
     const rev = await prisma.venueTenderTypeRevision.findFirst({ where: { venueId, tenderTypeId: t.id, revision: t.revision } })

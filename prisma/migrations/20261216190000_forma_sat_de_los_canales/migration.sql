@@ -3,7 +3,8 @@
 -- (`ensureDeliveryTenderType`); esto se la pone a los que ya existían.
 --
 -- Sólo los que nadie decidió: los creó el canal (la revisión 1 no tiene autor; la de uno hecho a mano sí) y nunca tuvieron forma en
--- ninguna revisión. Si el dueño le puso otra, o se la quitó, no se toca. Medido en producción el 16-dic: 1 tipo así.
+-- ninguna revisión. Si el dueño le puso otra, o se la quitó, no se toca. Deliverect tampoco: todavía no revierte un pedido cancelado afuera.
+-- Medido en producción el 16-dic: 1 tipo así.
 --
 -- El historial no se reescribe: se agrega una revisión, como al editarla en el panel. Estos tipos no salen en el punto de venta
 -- (`showOnPos = false`), así que ninguna caja cobra con la revisión anterior. Los cobros ya hechos conservan su copia vacía y la factura
@@ -16,7 +17,7 @@ WITH del_canal AS (
   WHERE t."satFormaPago" IS NULL
     AND t."systemKind" IS NULL
     AND t."showOnPos" = false
-    AND t."normalizedName" IN ('rappi', 'uber eats', 'didi food', 'deliverect')
+    AND t."normalizedName" IN ('rappi', 'uber eats', 'didi food')
     AND EXISTS (
       SELECT 1 FROM "VenueTenderTypeRevision" r WHERE r."tenderTypeId" = t."id" AND r."revision" = 1 AND r."createdBy" IS NULL
     )

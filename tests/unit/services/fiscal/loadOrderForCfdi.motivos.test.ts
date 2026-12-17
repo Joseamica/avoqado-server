@@ -189,6 +189,7 @@ describe('loadOrderForCfdiFromDb · por qué no se factura (D11)', () => {
       ['Didi Food', true],
       ['Vale de despensa', false],
       ['Clip', false],
+      ['Rappi efectivo', false],
     ])('sin forma del SAT, a «%s» se le sugiere la 31: %s (sólo las apps de pedidos cobran por el negocio)', async (name, sugiere) => {
       const tenderType = { name, systemKind: null, satFormaPago: null }
       orderMock.mockResolvedValue(anOrder({ payments: [{ ...transferencia, method: 'OTHER', tenderSatFormaPago: null, tenderType }] }))
@@ -378,6 +379,37 @@ describe('loadOrderForCfdiFromDb · por qué no se factura (D11)', () => {
       const { bundle, motivo } = await cargar()
       expect(bundle).toBeNull()
       expect(motivo?.code).toBe('VARIOS_RFC')
+    })
+  })
+
+  // hz:e1c9f36f:D4 (Codex r1 #1): antes ganaba siempre el cobro con comercio, y la global elegía otra forma para la misma venta.
+  describe('un tipo de pago propio junto con la terminal ⇒ la forma de mayor importe, con el RFC del comercio', () => {
+    const uber = (monto: number, satFormaPago: string | null) => ({
+      ...transferencia,
+      method: 'OTHER',
+      amount: D(monto),
+      tenderSatFormaPago: satFormaPago,
+      tenderType: { name: 'Uber Eats', systemKind: null, satFormaPago },
+    })
+    beforeEach(() => cfgMock.mockResolvedValue({ facturacionEnabled: true, autofacturaEnabled: false, fiscalEmisor: EMISOR }))
+
+    it.each([
+      ['🔴 la app fue más', uber(90, '31'), 26, { paymentMethod: 'OTHER', tenderSatFormaPago: '31' }],
+      ['la tarjeta fue más', uber(26, '31'), 90, { paymentMethod: 'CREDIT_CARD', tenderSatFormaPago: null }],
+      ['la tarjeta fue más y al otro le falta su forma', uber(26, null), 90, { paymentMethod: 'CREDIT_CARD', tenderSatFormaPago: null }],
+    ])('%s', async (_n, app, terminal, esperado) => {
+      orderMock.mockResolvedValue(anOrder({ payments: [{ ...tarjeta, amount: D(terminal) }, app] }))
+      const { bundle, motivo } = await cargar()
+      expect(motivo).toBeUndefined()
+      expect(bundle).toMatchObject({ ...esperado, emisor: { id: 'e1' } })
+    })
+
+    it('🔴 la app fue más y le falta su forma ⇒ no se adivina con la tarjeta: dice cuál falta (igual que la global)', async () => {
+      orderMock.mockResolvedValue(anOrder({ payments: [{ ...tarjeta, amount: D(26) }, uber(90, null)] }))
+      const { bundle, motivo } = await cargar()
+      expect(bundle).toBeNull()
+      expect(motivo?.code).toBe('FORMA_DE_PAGO_SIN_SAT')
+      expect(motivo?.texto).toContain('«Uber Eats»')
     })
   })
 

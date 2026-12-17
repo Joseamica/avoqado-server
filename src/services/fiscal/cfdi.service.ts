@@ -2213,7 +2213,7 @@ function noFacturable(message: string, orderId: string, motivo: MotivoNoFacturab
 }
 const CONFIGURACION = 'Facturación › Configuración'
 /** Tipos de pago de una app que le cobra al cliente por el negocio, los cree el canal o el dueño a mano («Uber Eats», «Didi Food»). */
-const APP_DE_PEDIDOS = /^\s*(uber|rappi|didi)/i
+const APP_DE_PEDIDOS = /^\s*(uber|rappi|didi)(?!.*(efectivo|cash))/i
 const delComercio = (nombre: string | null) =>
   nombre ? `El comercio «${nombre}» con el que se cobró esta venta` : 'El comercio con el que se cobró esta venta'
 export const TEXTOS_NO_FACTURABLE = {
@@ -2670,16 +2670,18 @@ export async function loadOrderForCfdiFromDb(
 
   // r1 B-2 (Anexo 20, spec §7): en una cuenta con cobro con SALDO, la forma del CFDI es la de MAYOR importe, con la MISMA regla que la
   // global; `pay` sigue siendo sólo quien resuelve el emisor (el cobro con comercio, arriba): $500 de saldo + $100 con tarjeta ⇒ 01.
-  // Con saldo de regalo, crédito de cambio o un tipo de pago propio sin comercio (hz:e1c9f36f:D4: pedido pagado en parte en la app y en
-  // parte en efectivo) gana la mayor forma; sin ellos se conserva la forma de siempre.
-  const sinComercio = !pay.merchantAccountId && !pay.ecommerceMerchantId
+  // Con saldo de regalo, crédito de cambio o un tipo de pago propio (hz:e1c9f36f:D4: pedido pagado en parte en la app y en parte en efectivo
+  // o con la terminal) gana la mayor forma; sin ellos se conserva la forma de siempre.
   const ganaLaMayor = pays.some(
     pp =>
       isGiftCardTenderKind(pp.tenderType?.systemKind) ||
       isExchangeCreditTenderKind(pp.tenderType?.systemKind) ||
-      (sinComercio && pp.method === 'OTHER'),
+      (pp.method === 'OTHER' && !!pp.tenderType),
   )
   const porForma = ganaLaMayor ? (formaGanadoraDeCobros(pays).pagos[0] ?? pay) : pay
+  // La mayor parte se cobró con un tipo de pago al que le falta su forma: no se adivina con la de la terminal (la global tampoco lo hace).
+  if (porForma !== pay && porForma.tenderType && isFormaPagoAmbiguous(porForma.method, porForma.tenderSatFormaPago))
+    return sin('FORMA_DE_PAGO_SIN_SAT', porForma.tenderType.name)
   return {
     venueId: order.venueId,
     venueSlug: order.venue.slug,

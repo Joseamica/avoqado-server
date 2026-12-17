@@ -773,7 +773,7 @@ describe('C1 · ticketParaGlobal — entra con su foto o sale con su motivo', ()
     expect(t).toEqual({ ok: false, motivo: 'FORMA_DE_PAGO_SIN_DEFINIR', detalle: TEXTO_EXCLUSION_GLOBAL.FORMA_DE_PAGO_SIN_DEFINIR })
     // hz:e1c9f36f:D4: elegirla también arregla lo ya cobrado sin forma (prueba siguiente), así que ya no manda a soporte.
     expect(TEXTO_EXCLUSION_GLOBAL.FORMA_DE_PAGO_SIN_DEFINIR).toBe(
-      'La mayor parte de esta venta se cobró con una forma de pago que todavía no tiene su clave del SAT: elígela en Configuración › Formas de pago y la venta entrará a la siguiente factura global.',
+      'La mayor parte de esta venta se cobró con una forma de pago que todavía no tiene su clave del SAT: elígela en Configuración › Formas de pago y la venta entrará a la factura global de su periodo; si esa global ya se emitió, emite una global complementaria del periodo.',
     )
   })
   it('🔴 hz:e1c9f36f:D4: el cobro nació sin forma y el dueño ya la eligió en su tipo de pago ⇒ el ticket entra con ésa; la congelada manda', () => {
