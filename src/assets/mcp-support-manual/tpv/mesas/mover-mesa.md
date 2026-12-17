@@ -10,12 +10,15 @@ featureCode: TABLE_SERVICE
 gateKind: FEATURE
 versionMin: 2.9.1
 sourceRepo: avoqado-tpv
-sourceRef: 031f14db2969606125a4a04c9f8f30bdd402a660
+sourceRef: a75ec61f64b608a80bf40287fdb0732a8e1fd120
 keywords:
   - mover mesa
   - cambiar de mesa
   - pasar la cuenta a otra mesa
   - se cambiaron de mesa
+  - moviéndose a mesa
+  - la mesa sigue ocupada después de moverla
+  - actualizando mesas
 ---
 
 ## Antes de empezar
@@ -35,3 +38,9 @@ Se hace desde la cuenta de la mesa: en *Mesas*, toca la mesa y luego *Ver cuenta
 ## Sin internet
 
 Si la conexión se cae al mover, sale «Sin conexión — movimiento a Mesa … guardado; se sincronizará solo»: el cambio quedó guardado en la terminal.
+
+- En *Mesas*, la mesa nueva ya muestra la cuenta y la de antes sigue ocupada con «Moviéndose a Mesa …»: no la uses para otros clientes. Al tocarla sale «Se movió a Mesa … sin internet. Se confirma al volver la conexión.» y *Ver cuenta en Mesa …* abre la misma cuenta.
+- Al volver la conexión, la mesa de antes dice «Actualizando mesas…» unos segundos y después queda libre.
+- Si mientras tanto otra terminal ocupó la mesa nueva, el movimiento no se hace y la cuenta sigue en la mesa de antes.
+- *Mover mesa* no ofrece las mesas que esta terminal abrió sin internet.
+- En versiones anteriores a la 2.24.2, la mesa de antes aparece libre hasta que vuelve la conexión: no la uses para otros clientes.

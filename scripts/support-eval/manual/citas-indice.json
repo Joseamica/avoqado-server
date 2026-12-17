@@ -9028,7 +9028,7 @@
       },
       {
         "pagina": "tpv/mesas/mover-mesa",
-        "sourceRef": "031f14db2969606125a4a04c9f8f30bdd402a660"
+        "sourceRef": "a75ec61f64b608a80bf40287fdb0732a8e1fd120"
       },
       {
         "pagina": "tpv/mesas/reasignar-mesero",
@@ -9946,7 +9946,7 @@
       },
       {
         "pagina": "tpv/mesas/mover-mesa",
-        "sourceRef": "031f14db2969606125a4a04c9f8f30bdd402a660"
+        "sourceRef": "a75ec61f64b608a80bf40287fdb0732a8e1fd120"
       },
       {
         "pagina": "tpv/mesas/reasignar-mesero",
@@ -10026,7 +10026,7 @@
       },
       {
         "pagina": "tpv/mesas/mover-mesa",
-        "sourceRef": "031f14db2969606125a4a04c9f8f30bdd402a660"
+        "sourceRef": "a75ec61f64b608a80bf40287fdb0732a8e1fd120"
       },
       {
         "pagina": "tpv/mesas/reasignar-mesero",
@@ -10100,7 +10100,7 @@
       },
       {
         "pagina": "tpv/mesas/mover-mesa",
-        "sourceRef": "031f14db2969606125a4a04c9f8f30bdd402a660"
+        "sourceRef": "a75ec61f64b608a80bf40287fdb0732a8e1fd120"
       },
       {
         "pagina": "tpv/mesas/reasignar-mesero",
@@ -10122,7 +10122,7 @@
       },
       {
         "pagina": "tpv/mesas/mover-mesa",
-        "sourceRef": "031f14db2969606125a4a04c9f8f30bdd402a660"
+        "sourceRef": "a75ec61f64b608a80bf40287fdb0732a8e1fd120"
       },
       {
         "pagina": "tpv/mesas/reasignar-mesero",
@@ -10144,7 +10144,7 @@
       },
       {
         "pagina": "tpv/mesas/mover-mesa",
-        "sourceRef": "031f14db2969606125a4a04c9f8f30bdd402a660"
+        "sourceRef": "a75ec61f64b608a80bf40287fdb0732a8e1fd120"
       }
     ],
     "avoqado-tpv:app/src/main/java/com/jaac/avoqado_tpv/features/tables/presentation/TablesScreen.kt": [
@@ -10165,6 +10165,10 @@
       {
         "pagina": "tpv/mesas/cobrar-cuenta-de-mesa",
         "sourceRef": "8f90a3f8b0825265eaf0b51e6697a5d789a3ebb2"
+      },
+      {
+        "pagina": "tpv/mesas/mover-mesa",
+        "sourceRef": "a75ec61f64b608a80bf40287fdb0732a8e1fd120"
       }
     ],
     "avoqado-tpv:app/src/main/java/com/jaac/avoqado_tpv/features/timeclock/data/repository/TimeEntryRepositoryImpl.kt": [
@@ -10378,7 +10382,7 @@
       },
       {
         "pagina": "tpv/mesas/mover-mesa",
-        "sourceRef": "031f14db2969606125a4a04c9f8f30bdd402a660"
+        "sourceRef": "a75ec61f64b608a80bf40287fdb0732a8e1fd120"
       },
       {
         "pagina": "tpv/mesas/reasignar-mesero",
