@@ -329,6 +329,51 @@ describe('revisión C2: el rastro del registro y la deuda que baja', () => {
     expect(writeLegacyActivityAuditTx).toHaveBeenCalledTimes(1)
   })
 
+  it('(Codex C r1 #6) registrarAbono que liga un abono ya registrado a un aviso escribe DEPOSITO_SPEI_LIGADO en su transacción; si otro lo ligó antes, no', async () => {
+    const tx = txFalsa()
+    const d = normalizarDeposito(valido)
+    const suelto = {
+      id: 'dep_1',
+      ...d,
+      venueId: 'v',
+      destino: 'SIN_APLICAR',
+      revision: 3,
+      registradoEnIntentoId: null,
+      registradoEnPedidoId: null,
+    }
+    tx.depositoRecibido.createMany.mockResolvedValue({ count: 0 })
+    tx.depositoRecibido.findUniqueOrThrow
+      .mockResolvedValueOnce(suelto)
+      .mockResolvedValueOnce({ ...suelto, revision: 4, registradoEnIntentoId: 'int_1' })
+    tx.depositoRecibido.updateMany.mockResolvedValueOnce({ count: 1 })
+    const quien = { venueId: 'v', staffId: 's', registradoEnIntentoId: 'int_1' }
+
+    expect(await registrarAbono(tx as any, d, quien)).toMatchObject({ registradoEnIntentoId: 'int_1', revision: 4 })
+    expect(writeLegacyActivityAuditTx).toHaveBeenCalledTimes(1)
+    expect(writeLegacyActivityAuditTx).toHaveBeenCalledWith(tx, {
+      staffId: 's',
+      venueId: 'v',
+      action: 'DEPOSITO_SPEI_LIGADO',
+      entity: 'DepositoRecibido',
+      entityId: 'dep_1',
+      data: {
+        bancoEmisor: '40012',
+        fechaOperacion: '2026-12-14',
+        clave: 'ABC123',
+        montoCents: 54900,
+        registradoEnIntentoId: 'int_1',
+        registradoEnPedidoId: null,
+        revision: 4,
+      },
+    })
+
+    // Otra captura lo ligó entre la lectura y el cambio: no se liga ni se escribe nada.
+    tx.depositoRecibido.findUniqueOrThrow.mockResolvedValueOnce(suelto)
+    tx.depositoRecibido.updateMany.mockResolvedValueOnce({ count: 0 })
+    await registrarAbono(tx as any, d, quien)
+    expect(writeLegacyActivityAuditTx).toHaveBeenCalledTimes(1)
+  })
+
   it('darDestino a un pedido: DEPOSITO_SPEI_APLICADO lleva el terminalOrderId', async () => {
     const tx = txFalsa()
     const fila = {

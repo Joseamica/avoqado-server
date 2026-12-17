@@ -1171,13 +1171,23 @@ describe('confirmar: lo que Stripe todavía cobra (C1)', () => {
     const enB = await aviso({ venueId: f.venueB })
     mockInventario.mockReset().mockResolvedValue(conPlanQueStripeCobra())
     await expect(confirmar(enB, d)).rejects.toMatchObject(conTarjeta())
-    expect(await abonoDe(d)).toMatchObject({
+    const ligado = await abonoDe(d)
+    expect(ligado).toMatchObject({
       id: abono.id,
       venueId: f.venueB,
       destino: 'SIN_APLICAR',
       registradoEnIntentoId: enB.id,
       intentoId: null,
     })
+    // (Codex C r1 #6) Quién lo ligó queda en la bitácora, aunque «Confirmar» se haya frenado después.
+    expect(await logs('DEPOSITO_SPEI_LIGADO', f.venueB)).toEqual([
+      expect.objectContaining({
+        staffId: f.ana,
+        entity: 'DepositoRecibido',
+        entityId: abono.id,
+        data: expect.objectContaining({ registradoEnIntentoId: enB.id, registradoEnPedidoId: null, revision: ligado.revision }),
+      }),
+    ])
     await expect(noLlego(enB)).rejects.toMatchObject(conDeposito(d, abono.id))
     expect(await leerIntento(enB.id)).toMatchObject({ estado: 'AVISADO', revision: enB.revision })
     expect((await noLlego(enA)).intento.estado).toBe('NO_LLEGO')

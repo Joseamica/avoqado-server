@@ -309,7 +309,7 @@ async function candadoDeLaLlaveSpei(tx: Tx, llave: { bancoEmisor: string; fechaO
 /**
  * Crea el abono `SIN_APLICAR` o encuentra el de esa llave (dos capturas a la vez dejan uno). Con otro importe, 409 sin escribir; con
  * el mismo, lo devuelve tenga o no destino: quien llama decide. Si el que ya existe es de este negocio, sigue sin destino y no está
- * ligado a ningún aviso ni pedido, lo liga al de esta captura (r15 NB).
+ * ligado a ningún aviso ni pedido, lo liga al de esta captura (r15 NB) y lo deja en la bitácora (`DEPOSITO_SPEI_LIGADO`, Codex C r1 #6).
  */
 export async function registrarAbono(
   tx: Tx,
@@ -371,7 +371,27 @@ export async function registrarAbono(
         revision: { increment: 1 },
       },
     })
-    if (ligado.count === 1) return tx.depositoRecibido.findUniqueOrThrow({ where: { id: abono.id } })
+    if (ligado.count === 1) {
+      const fila = await tx.depositoRecibido.findUniqueOrThrow({ where: { id: abono.id } })
+      // Codex C r1 #6: quién lo ligó a este aviso o pedido, en la misma transacción.
+      await writeLegacyActivityAuditTx(tx, {
+        staffId: r.staffId,
+        venueId: r.venueId,
+        action: 'DEPOSITO_SPEI_LIGADO',
+        entity: 'DepositoRecibido',
+        entityId: fila.id,
+        data: {
+          bancoEmisor: fila.bancoEmisor,
+          fechaOperacion: fila.fechaOperacion.toISOString().slice(0, 10),
+          clave: fila.clave,
+          montoCents: fila.montoCents,
+          registradoEnIntentoId: fila.registradoEnIntentoId,
+          registradoEnPedidoId: fila.registradoEnPedidoId,
+          revision: fila.revision,
+        },
+      })
+      return fila
+    }
   }
   return abono
 }
