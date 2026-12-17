@@ -180,7 +180,11 @@ export async function generateAndStoreReceipt(
     payment.orderId,
     ticketTotals({
       payment: { amount: payment.amount, tipAmount: payment.tipAmount, type: payment.type, status: payment.status },
-      order: { ...order, cortesiaEnCero: copiaDelCobro ? null : cortesiaEnCeroDe(orderItems) },
+      order: {
+        ...order,
+        cortesiaEnCero: copiaDelCobro ? null : cortesiaEnCeroDe(orderItems),
+        renglonesRetirados: orderItems.filter(i => i.removedAt).length,
+      },
       cobrosDeVenta: await contarCobrosDeVenta(db, payment.orderId),
     }),
   )
@@ -358,6 +362,7 @@ export async function sendReceiptByEmail(receiptId: string): Promise<DigitalRece
       subtotal: totales.subtotal,
       discountAmount: totales.discount,
       discounts: totales.discounts,
+      deliveryFeeAmount: totales.deliveryFee,
       serviceChargeAmount: totales.serviceCharge,
       taxAmount: totales.addedTax,
       tipAmount: totales.tip,

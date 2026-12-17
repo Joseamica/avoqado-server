@@ -32,6 +32,18 @@ describe('correo del recibo · forma de pago (hz:86fd7984:D1)', () => {
 })
 
 describe('correo del recibo · IVA y cargo', () => {
+  it('🔴 hz:fe3173c2:D2: pedido de Uber, «Cargos del pedido a domicilio» entre el Subtotal y el Total (HTML y texto)', async () => {
+    const s = await enviar({ subtotal: 194, deliveryFeeAmount: 5, totalAmount: 199, leyendaIva: true })
+    for (const cuerpo of [s.html!, s.text!]) {
+      const orden = ['Subtotal', 'Cargos del pedido a domicilio', '$5.00', '$199.00'].map(r => cuerpo.indexOf(r))
+      expect(orden.every(i => i >= 0)).toBe(true)
+      expect([...orden].sort((a, b) => a - b)).toEqual(orden)
+    }
+  })
+  it('control — sin cargos de app no sale el renglón', async () => {
+    const s = await enviar({ subtotal: 100, totalAmount: 100, leyendaIva: true })
+    expect(s.html!).not.toContain('Cargos del pedido a domicilio')
+  })
   it('IVA agregado y cargo por servicio en su renglón; ya no dice «Impuestos»', async () => {
     const s = await enviar({ subtotal: 100, serviceChargeAmount: 15, taxAmount: 16, tipAmount: 10, totalAmount: 141, leyendaIva: false })
     for (const cuerpo of [s.html!, s.text!]) {

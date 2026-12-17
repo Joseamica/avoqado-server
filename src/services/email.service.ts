@@ -202,6 +202,8 @@ interface ReceiptEmailData {
   taxAmount?: number
   tipAmount?: number
   totalAmount?: number
+  /** hz:fe3173c2:D2: cargos de un pedido de app (bolsa, envío propio), con el nombre de la factura. Sólo se pinta si es > 0. */
+  deliveryFeeAmount?: number
   /** Cargo por servicio (IVA por producto, plan 7). Sólo se pinta si es > 0. */
   serviceChargeAmount?: number
   /** true ⇒ «IVA incluido cuando aplica» en lugar de un renglón de impuesto. Ausente ⇒ como antes (ligas de pago). */
@@ -941,6 +943,7 @@ class EmailService {
       <table cellpadding="0" cellspacing="0" style="width: 100%;">
         ${data.subtotal !== undefined ? `<tr><td style="padding: 8px 0; font-size: 15px; color: #000;">Subtotal</td><td style="padding: 8px 0; font-size: 15px; color: #000; text-align: right;">${formatCurrency(data.subtotal)}</td></tr>` : ''}
         ${descuentos.map(d => `<tr><td style="padding: 8px 0; font-size: 15px; color: #000;">${escapeHtml(d.name)}</td><td style="padding: 8px 0; font-size: 15px; color: #000; text-align: right;">${formatCurrency(-d.amount)}</td></tr>`).join('')}
+        ${data.deliveryFeeAmount !== undefined && data.deliveryFeeAmount > 0 ? `<tr><td style="padding: 8px 0; font-size: 15px; color: #000;">Cargos del pedido a domicilio</td><td style="padding: 8px 0; font-size: 15px; color: #000; text-align: right;">${formatCurrency(data.deliveryFeeAmount)}</td></tr>` : ''}
         ${data.serviceChargeAmount !== undefined && data.serviceChargeAmount > 0 ? `<tr><td style="padding: 8px 0; font-size: 15px; color: #000;">Cargo por servicio</td><td style="padding: 8px 0; font-size: 15px; color: #000; text-align: right;">${formatCurrency(data.serviceChargeAmount)}</td></tr>` : ''}
         ${data.taxAmount !== undefined && data.taxAmount > 0 ? `<tr><td style="padding: 8px 0; font-size: 15px; color: #000;">IVA agregado</td><td style="padding: 8px 0; font-size: 15px; color: #000; text-align: right;">${formatCurrency(data.taxAmount)}</td></tr>` : data.leyendaIva ? `<tr><td colspan="2" style="padding: 8px 0; font-size: 13px; color: #666;">IVA incluido cuando aplica</td></tr>` : ''}
         ${data.tipAmount !== undefined && data.tipAmount > 0 ? `<tr><td style="padding: 8px 0; font-size: 15px; color: #000;">Propina</td><td style="padding: 8px 0; font-size: 15px; color: #1a73e8; text-align: right;">${formatCurrency(data.tipAmount)}</td></tr>` : ''}
@@ -991,6 +994,7 @@ ${data.processedBy ? `Atendido por: ${data.processedBy}` : ''}
 ${itemsText ? `PRODUCTOS:\n${itemsText}\n` : ''}
 ${data.subtotal !== undefined ? `Subtotal: ${formatCurrency(data.subtotal)}` : ''}
 ${descuentos.map(d => `${d.name}: ${formatCurrency(-d.amount)}`).join('\n')}
+${data.deliveryFeeAmount !== undefined && data.deliveryFeeAmount > 0 ? `Cargos del pedido a domicilio: ${formatCurrency(data.deliveryFeeAmount)}` : ''}
 ${data.serviceChargeAmount !== undefined && data.serviceChargeAmount > 0 ? `Cargo por servicio: ${formatCurrency(data.serviceChargeAmount)}` : ''}
 ${data.taxAmount !== undefined && data.taxAmount > 0 ? `IVA agregado: ${formatCurrency(data.taxAmount)}` : data.leyendaIva ? 'IVA incluido cuando aplica' : ''}
 ${data.tipAmount !== undefined && data.tipAmount > 0 ? `Propina: ${formatCurrency(data.tipAmount)}` : ''}

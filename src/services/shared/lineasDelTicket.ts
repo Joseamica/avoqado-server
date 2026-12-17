@@ -125,11 +125,11 @@ export function productosDeLaCopia(copia: LineasDelTicket): ProductoDelRecibo[] 
  * Sin cargo ni IVA aparte: la copia ya cuadra con lo cobrado sin propina, así que subtotal − descuento + propina = total.
  */
 export function totalesConLaCopia<
-  T extends { subtotal: number; discount?: number; discounts?: unknown; serviceCharge: number; addedTax: number },
+  T extends { subtotal: number; discount?: number; discounts?: unknown; deliveryFee?: number; serviceCharge: number; addedTax: number },
 >(totales: T, snapshot: unknown): T {
   const copia = copiaGuardada(snapshot)
   if (!copia) return totales
-  const { discount: _sinDescuento, discounts: _sinNombres, ...resto } = totales
+  const { discount: _sinDescuento, discounts: _sinNombres, deliveryFee: _sinCargosDeApp, ...resto } = totales
   return {
     ...resto,
     subtotal: copia.subtotalCents / 100,

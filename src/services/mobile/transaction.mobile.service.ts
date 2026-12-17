@@ -16,7 +16,13 @@ import { isCustomerAssignableSale, type CustomerAttributionActor } from '../shar
 import { listRefundsForPayment } from '../dashboard/refund.dashboard.service'
 import { chargedTotalDe, leerCobradoDeLaOrden } from '../fiscal/cobradoDeLaOrden'
 import { centavosDevueltosPorComponente, centavosYaDevueltos } from '../shared/devueltoDeUnCobro'
-import { comprobanteDelPago, cortesiaEnCeroDe, totalDelRenglonEnElTicket, totalesSinLaCortesia } from '../shared/ticketTotals'
+import {
+  comprobanteDelPago,
+  cortesiaEnCeroDe,
+  sinCargosDeApp,
+  totalDelRenglonEnElTicket,
+  totalesSinLaCortesia,
+} from '../shared/ticketTotals'
 import { copiaGuardada } from '../shared/lineasDelTicket'
 import { fotocopiaDelRecibo } from '../shared/fotocopiaDelRecibo'
 import { nombresDeLosCombos } from '../shared/combosDelRecibo'
@@ -309,7 +315,9 @@ export async function getTransactionDetail(venueId: string, paymentId: string) {
   const { totales: totalesDelTicket, ordenDelRecibo, snapshotDelRecibo } = await comprobanteDelPago(prisma, paymentId)
   // D41 «C» (Codex r2 #1): `ticketTotals` sigue diciendo lo que entienden las apps publicadas (sin la cortesía en $0, que sus renglones
   // pintan en $0); la app nueva la suma con `cortesiaDelTicket` y pinta cada renglón con `totalEnElTicket`.
-  const { totales: totalesParaLasApps, cortesia: cortesiaDelComprobante } = totalesSinLaCortesia(totalesDelTicket)
+  // hz:fe3173c2:D2: y sin los cargos de un pedido de app, que su papel no pinta (`sinCargosDeApp`).
+  const { totales: totalesSinCortesia, cortesia: cortesiaDelComprobante } = totalesSinLaCortesia(totalesDelTicket)
+  const totalesParaLasApps = sinCargosDeApp(totalesSinCortesia)
   // Codex r5 #1 y r6 #1: la cortesía del comprobante sólo viaja si su recibo se emitió para la MISMA orden que tiene hoy el cobro (y,
   // además, si cuadra con sus renglones). Un cobro que Soporte movió a otra orden tras emitir su recibo trae la cortesía de la mesa
   // original: la app nueva pintaba un subtotal o unos renglones distintos del digital. Así, se reimprime como antes.
