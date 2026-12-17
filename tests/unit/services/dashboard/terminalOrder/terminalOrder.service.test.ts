@@ -599,6 +599,68 @@ describe('rejectSpei', () => {
       speiApprovalToken: 'T1',
     })
   })
+
+  // Codex C r6 #2 (NO-BLOQUEA): el rechazo de un comprobante CON_DEPOSITO deja su asiento; LIGA queda como en develop.
+  const porRevisar = (aprobacionSpei: 'LIGA' | 'CON_DEPOSITO') => ({
+    id: 'ord_1',
+    orderNumber: 'AVO-0001',
+    venueId: 'v',
+    paymentStatus: 'PROOF_UPLOADED',
+    speiApprovalToken: 'T1',
+    aprobacionSpei,
+  })
+  const rechazar = () => rejectSpei({ orderId: 'ord_1', reason: 'El monto no coincide', rejectedBy: 'magic-link', token: 'T1' })
+
+  it('(Codex C r6 #2) CON_DEPOSITO: después de escribir el rechazo, PEDIDO_TERMINAL_COMPROBANTE_RECHAZADO con el folio, el motivo y que llegó por la liga (sin persona: la liga no la identifica)', async () => {
+    ;(prisma.terminalOrder.findUnique as jest.Mock).mockResolvedValue(porRevisar('CON_DEPOSITO'))
+    ;(prisma.terminalOrder.update as jest.Mock).mockResolvedValue({ id: 'ord_1', venueId: 'v', paymentStatus: 'REJECTED', items: [] })
+
+    await rechazar()
+
+    expect(logActionMock).toHaveBeenCalledTimes(1)
+    expect(logActionMock).toHaveBeenCalledWith({
+      staffId: null,
+      venueId: 'v',
+      action: 'PEDIDO_TERMINAL_COMPROBANTE_RECHAZADO',
+      entity: 'TerminalOrder',
+      entityId: 'ord_1',
+      data: { orderNumber: 'AVO-0001', motivo: 'El monto no coincide', via: 'liga' },
+    })
+    expect((prisma.terminalOrder.update as jest.Mock).mock.invocationCallOrder[0]).toBeLessThan(logActionMock.mock.invocationCallOrder[0])
+  })
+
+  it('(Codex C r6 #2) LIGA: la misma consulta (más la forma), la misma escritura de develop y ningún asiento nuevo', async () => {
+    ;(prisma.terminalOrder.findUnique as jest.Mock).mockResolvedValue(porRevisar('LIGA'))
+    ;(prisma.terminalOrder.update as jest.Mock).mockResolvedValue({ id: 'ord_1', venueId: 'v', paymentStatus: 'REJECTED', items: [] })
+
+    await rechazar()
+
+    expect(prisma.terminalOrder.findUnique).toHaveBeenCalledTimes(1)
+    expect(prisma.terminalOrder.findUnique).toHaveBeenCalledWith({ where: { id: 'ord_1' }, omit: { aprobacionSpei: false } })
+    expect((prisma.terminalOrder.update as jest.Mock).mock.calls[0][0]).toEqual({
+      where: { id: 'ord_1', paymentStatus: 'PROOF_UPLOADED', speiApprovalToken: 'T1' },
+      data: {
+        paymentStatus: 'REJECTED',
+        speiRejectionReason: 'El monto no coincide',
+        speiApprovedBy: 'magic-link',
+        speiApprovalToken: null,
+        speiTokenExpiresAt: null,
+      },
+      include: { items: true },
+    })
+    expect(logActionMock).not.toHaveBeenCalled()
+  })
+
+  it('(Codex C r6 #2) CON_DEPOSITO: un rechazo que no casó (la liga ya no es la vigente, antes o al escribir) no deja asiento', async () => {
+    ;(prisma.terminalOrder.findUnique as jest.Mock).mockResolvedValue({ ...porRevisar('CON_DEPOSITO'), speiApprovalToken: 'T2' })
+    await expect(rechazar()).rejects.toThrow(/vigente/i)
+    ;(prisma.terminalOrder.findUnique as jest.Mock)
+      .mockResolvedValueOnce(porRevisar('CON_DEPOSITO'))
+      .mockResolvedValueOnce({ id: 'ord_1', paymentStatus: 'PROOF_UPLOADED' })
+    ;(prisma.terminalOrder.update as jest.Mock).mockRejectedValue(Object.assign(new Error('not found'), { code: 'P2025' }))
+    await expect(rechazar()).rejects.toThrow(/vigente/i)
+    expect(logActionMock).not.toHaveBeenCalled()
+  })
 })
 
 /**

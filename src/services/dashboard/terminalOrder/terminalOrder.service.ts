@@ -570,7 +570,8 @@ export async function aprobarSpeiConDeposito(
 }
 
 export async function rejectSpei(input: RejectSpeiInput) {
-  const order = await prisma.terminalOrder.findUnique({ where: { id: input.orderId } })
+  // La forma del pedido viaja en la misma consulta (Codex C r6 #2), como en la subida.
+  const order = await prisma.terminalOrder.findUnique({ where: { id: input.orderId }, omit: { aprobacionSpei: false } })
   if (!order) throw new Error('Pedido no encontrado')
   if (order.paymentStatus !== 'PROOF_UPLOADED') {
     throw new Error(`El pedido no tiene comprobante por revisar (estado actual: ${order.paymentStatus})`)
@@ -590,6 +591,17 @@ export async function rejectSpei(input: RejectSpeiInput) {
       include: { items: true },
     }),
   )
+  // Codex C r6 #2: el rechazo de un comprobante CON_DEPOSITO deja su asiento, como la subida (`logAction` sin esperar, nunca tumba el
+  // rechazo). Hoy sólo llega por la liga del correo, que no identifica a una persona. LIGA queda exactamente como en develop.
+  if (order.aprobacionSpei === 'CON_DEPOSITO')
+    void logAction({
+      staffId: null,
+      venueId: order.venueId,
+      action: 'PEDIDO_TERMINAL_COMPROBANTE_RECHAZADO',
+      entity: 'TerminalOrder',
+      entityId: order.id,
+      data: { orderNumber: order.orderNumber, motivo: input.reason, via: 'liga' },
+    })
 
   // Fire customer rejection email — don't fail the rejection if email fails
   try {
