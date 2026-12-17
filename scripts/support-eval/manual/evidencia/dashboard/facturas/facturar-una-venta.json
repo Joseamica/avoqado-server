@@ -469,6 +469,11 @@
       "ruta": "Problema (D4): la parte que paga Rappi no baja la venta",
       "archivo": "avoqado-server/src/services/delivery-channels/providers/rappi/rappi.mapper.ts",
       "linea": 359
+    },
+    {
+      "ruta": "Problema (D1): los cargos de Uber van en «Cargos del pedido a domicilio»",
+      "archivo": "avoqado-server/src/services/fiscal/cfdi.service.ts",
+      "linea": 2089
     }
   ],
   "aparato": {
