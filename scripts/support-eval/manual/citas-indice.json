@@ -9004,11 +9004,11 @@
       },
       {
         "pagina": "tpv/mesas/abrir-mesa-y-enviar-ronda",
-        "sourceRef": "031f14db2969606125a4a04c9f8f30bdd402a660"
+        "sourceRef": "0b8e548eecbe1dcae189596e173b218f18e4a045"
       },
       {
         "pagina": "tpv/mesas/cancelar-cuenta",
-        "sourceRef": "031f14db2969606125a4a04c9f8f30bdd402a660"
+        "sourceRef": "0b8e548eecbe1dcae189596e173b218f18e4a045"
       },
       {
         "pagina": "tpv/mesas/cobrar-cuenta-de-mesa",
@@ -9420,7 +9420,7 @@
       },
       {
         "pagina": "tpv/mesas/abrir-mesa-y-enviar-ronda",
-        "sourceRef": "031f14db2969606125a4a04c9f8f30bdd402a660"
+        "sourceRef": "0b8e548eecbe1dcae189596e173b218f18e4a045"
       }
     ],
     "avoqado-tpv:app/src/main/java/com/jaac/avoqado_tpv/features/payment/domain/processor/AngelPayCorte.kt": [
@@ -9818,7 +9818,7 @@
       },
       {
         "pagina": "tpv/mesas/abrir-mesa-y-enviar-ronda",
-        "sourceRef": "031f14db2969606125a4a04c9f8f30bdd402a660"
+        "sourceRef": "0b8e548eecbe1dcae189596e173b218f18e4a045"
       },
       {
         "pagina": "tpv/recibos/imprimir-y-reimprimir-recibo",
@@ -9907,6 +9907,12 @@
         "sourceRef": "031f14db2969606125a4a04c9f8f30bdd402a660"
       }
     ],
+    "avoqado-tpv:app/src/main/java/com/jaac/avoqado_tpv/features/tables/data/CuentasSinSubir.kt": [
+      {
+        "pagina": "tpv/mesas/abrir-mesa-y-enviar-ronda",
+        "sourceRef": "0b8e548eecbe1dcae189596e173b218f18e4a045"
+      }
+    ],
     "avoqado-tpv:app/src/main/java/com/jaac/avoqado_tpv/features/tables/data/SaldoDeMesaSinRed.kt": [
       {
         "pagina": "tpv/mesas/cobrar-cuenta-de-mesa",
@@ -9920,11 +9926,11 @@
     "avoqado-tpv:app/src/main/java/com/jaac/avoqado_tpv/features/tables/data/TablesRepository.kt": [
       {
         "pagina": "tpv/mesas/abrir-mesa-y-enviar-ronda",
-        "sourceRef": "031f14db2969606125a4a04c9f8f30bdd402a660"
+        "sourceRef": "0b8e548eecbe1dcae189596e173b218f18e4a045"
       },
       {
         "pagina": "tpv/mesas/cancelar-cuenta",
-        "sourceRef": "031f14db2969606125a4a04c9f8f30bdd402a660"
+        "sourceRef": "0b8e548eecbe1dcae189596e173b218f18e4a045"
       },
       {
         "pagina": "tpv/mesas/cobrar-cuenta-de-mesa",
@@ -9992,7 +9998,7 @@
     "avoqado-tpv:app/src/main/java/com/jaac/avoqado_tpv/features/tables/presentation/CancelOrderDialog.kt": [
       {
         "pagina": "tpv/mesas/cancelar-cuenta",
-        "sourceRef": "031f14db2969606125a4a04c9f8f30bdd402a660"
+        "sourceRef": "0b8e548eecbe1dcae189596e173b218f18e4a045"
       }
     ],
     "avoqado-tpv:app/src/main/java/com/jaac/avoqado_tpv/features/tables/presentation/ColoresDeMesa.kt": [
@@ -10066,23 +10072,23 @@
     "avoqado-tpv:app/src/main/java/com/jaac/avoqado_tpv/features/tables/presentation/TableMenuScreen.kt": [
       {
         "pagina": "tpv/mesas/abrir-mesa-y-enviar-ronda",
-        "sourceRef": "031f14db2969606125a4a04c9f8f30bdd402a660"
+        "sourceRef": "0b8e548eecbe1dcae189596e173b218f18e4a045"
       }
     ],
     "avoqado-tpv:app/src/main/java/com/jaac/avoqado_tpv/features/tables/presentation/TableMenuViewModel.kt": [
       {
         "pagina": "tpv/mesas/abrir-mesa-y-enviar-ronda",
-        "sourceRef": "031f14db2969606125a4a04c9f8f30bdd402a660"
+        "sourceRef": "0b8e548eecbe1dcae189596e173b218f18e4a045"
       }
     ],
     "avoqado-tpv:app/src/main/java/com/jaac/avoqado_tpv/features/tables/presentation/TableOrderScreen.kt": [
       {
         "pagina": "tpv/mesas/abrir-mesa-y-enviar-ronda",
-        "sourceRef": "031f14db2969606125a4a04c9f8f30bdd402a660"
+        "sourceRef": "0b8e548eecbe1dcae189596e173b218f18e4a045"
       },
       {
         "pagina": "tpv/mesas/cancelar-cuenta",
-        "sourceRef": "031f14db2969606125a4a04c9f8f30bdd402a660"
+        "sourceRef": "0b8e548eecbe1dcae189596e173b218f18e4a045"
       },
       {
         "pagina": "tpv/mesas/cobrar-cuenta-de-mesa",
@@ -10104,11 +10110,11 @@
     "avoqado-tpv:app/src/main/java/com/jaac/avoqado_tpv/features/tables/presentation/TableOrderViewModel.kt": [
       {
         "pagina": "tpv/mesas/abrir-mesa-y-enviar-ronda",
-        "sourceRef": "031f14db2969606125a4a04c9f8f30bdd402a660"
+        "sourceRef": "0b8e548eecbe1dcae189596e173b218f18e4a045"
       },
       {
         "pagina": "tpv/mesas/cancelar-cuenta",
-        "sourceRef": "031f14db2969606125a4a04c9f8f30bdd402a660"
+        "sourceRef": "0b8e548eecbe1dcae189596e173b218f18e4a045"
       },
       {
         "pagina": "tpv/mesas/fusionar-cuentas",
@@ -10126,7 +10132,7 @@
     "avoqado-tpv:app/src/main/java/com/jaac/avoqado_tpv/features/tables/presentation/TableSheet.kt": [
       {
         "pagina": "tpv/mesas/abrir-mesa-y-enviar-ronda",
-        "sourceRef": "031f14db2969606125a4a04c9f8f30bdd402a660"
+        "sourceRef": "0b8e548eecbe1dcae189596e173b218f18e4a045"
       },
       {
         "pagina": "tpv/mesas/cobrar-cuenta-de-mesa",
@@ -10144,7 +10150,7 @@
     "avoqado-tpv:app/src/main/java/com/jaac/avoqado_tpv/features/tables/presentation/TablesScreen.kt": [
       {
         "pagina": "tpv/mesas/abrir-mesa-y-enviar-ronda",
-        "sourceRef": "031f14db2969606125a4a04c9f8f30bdd402a660"
+        "sourceRef": "0b8e548eecbe1dcae189596e173b218f18e4a045"
       },
       {
         "pagina": "tpv/mesas/cobrar-cuenta-de-mesa",
@@ -10292,11 +10298,11 @@
       },
       {
         "pagina": "tpv/mesas/abrir-mesa-y-enviar-ronda",
-        "sourceRef": "031f14db2969606125a4a04c9f8f30bdd402a660"
+        "sourceRef": "0b8e548eecbe1dcae189596e173b218f18e4a045"
       },
       {
         "pagina": "tpv/mesas/cancelar-cuenta",
-        "sourceRef": "031f14db2969606125a4a04c9f8f30bdd402a660"
+        "sourceRef": "0b8e548eecbe1dcae189596e173b218f18e4a045"
       },
       {
         "pagina": "tpv/mesas/cobrar-cuenta-de-mesa",
@@ -10430,7 +10436,7 @@
     "avoqado-tpv:avoqado-server/src/services/tpv/table.tpv.service.ts": [
       {
         "pagina": "tpv/mesas/cancelar-cuenta",
-        "sourceRef": "031f14db2969606125a4a04c9f8f30bdd402a660"
+        "sourceRef": "0b8e548eecbe1dcae189596e173b218f18e4a045"
       },
       {
         "pagina": "tpv/mesas/fusionar-cuentas",
