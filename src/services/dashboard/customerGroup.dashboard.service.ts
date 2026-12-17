@@ -57,7 +57,7 @@ export async function getCustomerGroups(
       where: whereCondition,
       skip,
       take: pageSize,
-      orderBy: { createdAt: 'desc' },
+      orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
       select: {
         id: true,
         name: true,

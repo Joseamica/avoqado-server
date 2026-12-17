@@ -45,7 +45,7 @@ describe('getTransactions · cobros que no se cobraron (D1)', () => {
     expect(args.where.venueId).toBe('venue_1')
     expect(args.skip).toBe(20)
     expect(args.take).toBe(20)
-    expect(args.orderBy).toEqual({ createdAt: 'desc' })
+    expect(args.orderBy).toEqual([{ createdAt: 'desc' }, { id: 'desc' }])
   })
 
   it('un reembolso (REFUNDED) sigue saliendo en la lista: el filtro no lo excluye', async () => {

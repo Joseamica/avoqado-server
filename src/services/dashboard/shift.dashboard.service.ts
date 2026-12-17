@@ -133,9 +133,7 @@ export async function getShifts(
           },
         },
       },
-      orderBy: {
-        startTime: 'desc',
-      },
+      orderBy: [{ startTime: 'desc' }, { id: 'desc' }],
       skip,
       take: pageSize,
     }),
@@ -202,9 +200,7 @@ export async function getShifts(
 // ambigua: elegir la más nueva firmaría dinero contra un libro arbitrario.
 type ShiftCashDrawerWindowStage = 'ANCHOR' | 'OVERLAP'
 type ShiftCashDrawerLegacySelection =
-  | { kind: 'NONE' }
-  | { kind: 'ONE'; id: string }
-  | { kind: 'AMBIGUOUS'; stage: ShiftCashDrawerWindowStage }
+  { kind: 'NONE' } | { kind: 'ONE'; id: string } | { kind: 'AMBIGUOUS'; stage: ShiftCashDrawerWindowStage }
 
 class AmbiguousShiftCashDrawerError extends Error {
   readonly code = 'AMBIGUOUS_SHIFT_CASH_DRAWER'
@@ -1685,7 +1681,10 @@ export async function updateShift(
     })
 
     if (wonUpdate.count !== 1) {
-      throw new ConflictError('El corte de caja cambió mientras se estaba editando. Actualiza e intenta de nuevo.', 'SHIFT_CONCURRENT_UPDATE')
+      throw new ConflictError(
+        'El corte de caja cambió mientras se estaba editando. Actualiza e intenta de nuevo.',
+        'SHIFT_CONCURRENT_UPDATE',
+      )
     }
 
     // `updateMany` es necesario para el CAS y no hidrata relaciones. Se relee únicamente DESPUÉS
@@ -1714,7 +1713,10 @@ export async function updateShift(
     })
 
     if (!saved) {
-      throw new ConflictError('El corte de caja cambió mientras se estaba editando. Actualiza e intenta de nuevo.', 'SHIFT_CONCURRENT_UPDATE')
+      throw new ConflictError(
+        'El corte de caja cambió mientras se estaba editando. Actualiza e intenta de nuevo.',
+        'SHIFT_CONCURRENT_UPDATE',
+      )
     }
     return saved
   })
