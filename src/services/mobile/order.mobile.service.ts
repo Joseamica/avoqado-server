@@ -10397,14 +10397,20 @@ export async function cancelOrderInTransaction(
     throw error
   }
   await opcionesDeGuardia?.comprobarBajoElCandado?.(tx)
-  // Ola 4: bajo el candado de la anulación y antes de escribir, la cuenta sigue viva donde el POS la vio (409 ORDER_MOVED).
-  if (opcionesDeGuardia?.esperado) await exigirLugarEsperado(tx, venueId, [{ orderId, tableId: opcionesDeGuardia.esperado.tableId }])
   // hz:95925cb6:D1: la misma anulación otra vez (respuesta perdida; la app, la TPV o la cola la repiten). Corre todo lo que REPARA y es
   // idempotente (comandas que volvieron a cocina, la mesa que aún la señala, vales, canjes, sobres, Rappi y el cobro vivo siguen con
   // su guarda), pero no reescribe la cuenta (ni pisa su motivo) y `publishCancelledOrder` no repite su bitácora, sus referidos ni su
   // ORDER_UPDATED. Quien quiere el 409 lo pide con `rechazarYaCancelada` (el panel, la limpieza).
   const anterior = scope.orders.find(o => o.id === orderId)
   const yaEstabaCancelada = anterior?.status === 'CANCELLED' || anterior?.status === 'DELETED'
+  // Ola 4: bajo el candado de la anulación y antes de escribir, la cuenta sigue viva donde el POS la vio (409 ORDER_MOVED).
+  // hz:95925cb6:D16: la que ya está anulada no «cambió de lugar»: es la misma anulación repetida (D1), no una franja por revisar.
+  // La que se UNIÓ a otra también queda CANCELLED, pero nadie anuló sus productos: sigue siendo ORDER_MOVED (Codex r1 #2).
+  if (
+    opcionesDeGuardia?.esperado &&
+    (!yaEstabaCancelada || (await tx.order.count({ where: { id: orderId, venueId, mergedIntoOrderId: { not: null } } })) > 0)
+  )
+    await exigirLugarEsperado(tx, venueId, [{ orderId, tableId: opcionesDeGuardia.esperado.tableId }])
   const kds = await retirarComandasDeVentaAnulada(tx, venueId, orderId, { staffId: performedBy, reason })
   await assertOrderCancellableUnderLock(tx, { venueId, orderId }, opcionesDeGuardia)
   // 🔴 D2: una venta de vales queda como por la ruta de vales: sus vales vuelven a poder cobrarse (sin esperar por ellos).
