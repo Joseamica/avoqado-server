@@ -224,11 +224,6 @@ CREATE TRIGGER terminal_order_spei_con_deposito
 BEFORE UPDATE OF "paymentStatus", "aprobacionSpei" ON "TerminalOrder"
 FOR EACH ROW EXECUTE FUNCTION terminal_order_spei_con_deposito();
 
--- 6. Bases locales con una v2 ya vigente: ya estrenaron. Producción no tiene v2. Límite conocido (NO-BLOQUEA): ahí los pedidos de
---    antes quedan LIGA y se aprueban por la liga.
-INSERT INTO "EstrenoDelRegistroSpei" ("id", "estrenadoEn")
-SELECT 1, (now() AT TIME ZONE 'utc')
-FROM "PlanOfferPointer" p
-JOIN "PlanOfferVersion" v ON v.id = p."currentVersionId"
-WHERE v.definition->>'schemaVersion' = '2'
-ON CONFLICT ("id") DO NOTHING;
+-- 6. Esta migración NO estrena el registro (Codex C r4 #3): sólo lo estrena `estrenarRegistroDeDepositos`, que exige
+--    `CORREGIR_CAPTURAS_SPEI_LISTO`. Una base local con una v2 ya vigente queda sin estrenar y sus rutas de transferencia contestan
+--    `REGISTRO_SIN_ESTRENO` hasta B2.
