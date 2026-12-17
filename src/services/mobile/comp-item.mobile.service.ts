@@ -53,6 +53,9 @@ export const COMP_REASONS = [
   'Especial del administrador',
 ] as const
 
+/** «Cortesía en la cuenta» sobre una cuenta en la que todo ya es cortesía: la cola lo toma como hecho (hz:95925cb6:D15). */
+export const CUENTA_YA_DE_CORTESIA = 'CUENTA_YA_DE_CORTESIA'
+
 /**
  * Never mutate the money of an order that was already paid (or partially). «Ya pagada» queda para la venta cerrada (devolver no la
  * reabre, así que no se pide) y para el pago anotado sólo en el resumen; con un abono registrado decide `rechazarQuitarConAbonoEnTx`
@@ -206,7 +209,12 @@ export async function compWholeOrderInTransaction(
     where: { orderId, isCortesia: false, creditPackId: null },
     select: { id: true, total: true },
   })
-  if (items.length === 0) throw new BadRequestError('La cuenta no tiene productos por dar de cortesía')
+  if (items.length === 0) {
+    // hz:95925cb6:D15: ¿no quedaba nada porque TODO ya es cortesía, o porque la cuenta no tiene productos? El texto es el mismo; el
+    // código lo distingue para la cola.
+    const yaDada = (await tx.orderItem.count({ where: { orderId, isCortesia: true } })) > 0
+    throw new BadRequestError('La cuenta no tiene productos por dar de cortesía', yaDada ? CUENTA_YA_DE_CORTESIA : undefined)
+  }
 
   // R7-1 y P5, como en `compOrderItem`: conservar el resto de cabecera y retirar lo dirigido a los renglones ANTES de regalarlos.
   await conservarDescuentoHistorico(tx, orderId, order.discountAmount)

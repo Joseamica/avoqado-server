@@ -69,7 +69,7 @@ jest.mock('@/services/mobile/order.mobile.service', () => ({
   splitOrderBySeat: jest.fn(),
   mergeOrders: jest.fn(),
 }))
-jest.mock('@/services/mobile/comp-item.mobile.service', () => ({ compWholeOrder: jest.fn() }))
+jest.mock('@/services/mobile/comp-item.mobile.service', () => ({ compWholeOrder: jest.fn(), CUENTA_YA_DE_CORTESIA: 'CUENTA_YA_DE_CORTESIA' }))
 jest.mock('@/services/mobile/service-charge.mobile.service', () => ({ applyServiceCharge: jest.fn(), aplicarCargoConRecibo: jest.fn() }))
 jest.mock('@/services/promotions/promotion.service', () => ({ applyPromotionToOrder: jest.fn() }))
 jest.mock('@/middlewares/checkFeatureAccess.middleware', () => ({ hasFeatureAccess: jest.fn() }))
@@ -1582,6 +1582,28 @@ describe('sync.mobile.service processIntents', () => {
       baseParams([{ id: 'i-cancel-p2028', type: 'CANCEL_ORDER', payload: { orderId: 'order-12', reason: 'x' } }]),
     )
     expect(acks[0]).toMatchObject({ status: 'RETRY', errorCode: 'P2028' })
+  })
+
+  it('🔴 hz:95925cb6:D15: COMP_ORDER de una cuenta en la que todo YA es cortesía (el POST entró y se perdió la respuesta) → ACKED, sin franja', async () => {
+    ;(prisma.order.findFirst as jest.Mock).mockResolvedValue({ version: 2, tableId: 't1', servedById: STAFF })
+    ;(compItemService.compWholeOrder as jest.Mock).mockRejectedValueOnce(
+      new BadRequestError('La cuenta no tiene productos por dar de cortesía', 'CUENTA_YA_DE_CORTESIA'),
+    )
+    const acks = await processIntents(
+      baseParams([{ id: 'i-comp-d15', type: 'COMP_ORDER', payload: { orderId: 'order-12', reason: 'x' } }]),
+    )
+    expect(acks[0]).toEqual({ id: 'i-comp-d15', status: 'ACKED', result: { orderId: 'order-12', version: 2 } })
+  })
+
+  it('hz:95925cb6:D15 (control): COMP_ORDER de una cuenta sin productos, o ya pagada, sigue REJECTED', async () => {
+    ;(prisma.order.findFirst as jest.Mock).mockResolvedValue({ version: 2, tableId: 't1', servedById: STAFF })
+    for (const mensaje of ['La cuenta no tiene productos por dar de cortesía', 'No se puede dar cortesía en una orden ya pagada']) {
+      ;(compItemService.compWholeOrder as jest.Mock).mockRejectedValueOnce(new BadRequestError(mensaje))
+      const acks = await processIntents(
+        baseParams([{ id: `i-comp-${mensaje.length}`, type: 'COMP_ORDER', payload: { orderId: 'order-12', reason: 'x' } }]),
+      )
+      expect(acks[0]).toMatchObject({ status: 'REJECTED', message: mensaje })
+    }
   })
 
   // B2c (control de regresión): `compWholeOrder` ahora recorta descuentos de renglón y sincroniza repartos bajo el candado; un

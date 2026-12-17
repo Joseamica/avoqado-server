@@ -23,7 +23,7 @@ import {
 } from '@/services/mobile/order.mobile.service'
 import { applyPromotionToOrder, removePromotionFromOrder } from '@/services/promotions/promotion.service'
 import { redeemPointsToOrder } from '@/services/mobile/loyalty.mobile.service'
-import { recalculateOrderTotals } from '@/services/mobile/comp-item.mobile.service'
+import { compWholeOrder, recalculateOrderTotals } from '@/services/mobile/comp-item.mobile.service'
 import { redeemStampReward } from '@/services/wallet/redeemStampReward.service'
 import { processIntents, uuidDeLaTpv } from '@/services/mobile/sync.mobile.service'
 import { applyPredefinedDiscount } from '@/services/tpv/discount.tpv.service'
@@ -1498,6 +1498,34 @@ describe('the sync reducer classifies the locked writers as before', () => {
     })
     expect(await filas()).toBe(1)
     expect(await usos()).toBe(usosAntes + 1)
+  })
+
+  // hz:95925cb6:D15: la misma respuesta perdida con «Cortesía en la cuenta». Antes: REJECTED «La cuenta no tiene productos por dar de
+  // cortesía» y la franja «1 operación necesita revisión», aunque la cuenta ya estaba en $0.
+  it('🔴 el reenvío por la cola de una «Cortesía en la cuenta» que YA entró es ACKED, sin escribir nada; una cuenta sin productos sigue REJECTED', async () => {
+    const o = await newOrder()
+    await compWholeOrder({ venueId, orderId: o.id, reason: 'Amigos y familia', staffId }) // la respuesta "se pierde"
+    const despuesDelPost = await state(o)
+    const audit = jest.spyOn(activityLog, 'logAction')
+    const auditAntes = audit.mock.calls.length
+
+    const id = randomUUID()
+    const acks = await replay({ id, type: 'COMP_ORDER', payload: { orderId: o.id, reason: 'Amigos y familia' } })
+
+    expect(acks).toEqual([{ id, status: 'ACKED', result: { orderId: o.id, version: expect.any(Number) } }])
+    expect(await persisted(id)).toMatchObject({ status: 'ACKED' })
+    expect(await state(o)).toEqual(despuesDelPost)
+    expect(audit.mock.calls).toHaveLength(auditAntes)
+
+    // En línea, quien lo toca otra vez sigue viendo el 400 con su texto.
+    await expect(compWholeOrder({ venueId, orderId: o.id, reason: 'x', staffId })).rejects.toMatchObject({
+      statusCode: 400,
+      message: 'La cuenta no tiene productos por dar de cortesía',
+    })
+
+    const vacia = await prisma.order.create({ data: { venueId, orderNumber: randomUUID(), subtotal: 0, taxAmount: 0, total: 0 } })
+    const [rechazo] = await replay({ id: randomUUID(), type: 'COMP_ORDER', payload: { orderId: vacia.id, reason: 'x' } })
+    expect(rechazo).toMatchObject({ status: 'REJECTED', message: 'La cuenta no tiene productos por dar de cortesía' })
   })
 
   // hz:6d7988af:D3 (Codex r1 #1): la TPV aplica en línea, por su propia ruta, un descuento POR PRODUCTO; se pierde la respuesta y lo

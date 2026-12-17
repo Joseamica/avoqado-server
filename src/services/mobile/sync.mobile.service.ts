@@ -2399,8 +2399,15 @@ async function applyOrderMutation(
     case 'COMP_ORDER': {
       const reason = typeof p.reason === 'string' && p.reason.trim().length > 0 ? p.reason : null
       if (!reason) return invalid(intent, 'COMP_ORDER requiere reason')
-      const { compWholeOrder } = await import('./comp-item.mobile.service')
-      await compWholeOrder({ venueId, orderId, reason, staffId })
+      const { compWholeOrder, CUENTA_YA_DE_CORTESIA } = await import('./comp-item.mobile.service')
+      try {
+        await compWholeOrder({ venueId, orderId, reason, staffId })
+      } catch (error) {
+        // 🔴 hz:95925cb6:D15: todo en la cuenta ya es cortesía (casi siempre: el POST entró y se perdió la respuesta). Lo que pedía el
+        // intent ya es cierto y no se escribió nada: ACKED, sin la falsa «operación por revisar» (como el descuento, hz:6d7988af:D3).
+        // Una cuenta sin productos sigue REJECTED; en línea sigue el 400 con su texto.
+        if ((error as { code?: unknown })?.code !== CUENTA_YA_DE_CORTESIA) throw error
+      }
       break
     }
     case 'UPDATE_DETAILS': {
