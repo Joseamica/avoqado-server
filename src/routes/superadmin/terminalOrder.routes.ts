@@ -2,6 +2,7 @@ import { Router } from 'express'
 import * as terminalOrderSuperadminController from '../../controllers/superadmin/terminalOrder.superadmin.controller'
 import { assignSerialsSchema, markShippedSchema } from '../../schemas/superadmin/terminalOrder.superadmin.schema'
 import { validateRequest } from '../../middlewares/validation'
+import * as depositosController from '../../controllers/superadmin/depositos.controller'
 
 const router = Router()
 
@@ -48,5 +49,12 @@ router.post('/:id/mark-shipped', validateRequest(markShippedSchema), terminalOrd
  * @access  Superadmin only
  */
 router.post('/:id/mark-delivered', terminalOrderSuperadminController.markDeliveredHandler)
+
+/**
+ * @route   POST /api/v1/superadmin/tpv-orders/:id/aprobar-spei
+ * @desc    Planes libres C2: aprueba un pedido SPEI con los datos de su depósito (depositoSchema + comprobanteSubidoEn)
+ * @access  Superadmin only
+ */
+router.post('/:id/aprobar-spei', depositosController.aprobarSpei)
 
 export default router

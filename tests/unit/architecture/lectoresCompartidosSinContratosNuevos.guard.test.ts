@@ -11,14 +11,17 @@ import path from 'path'
 
 const RAIZ = path.resolve(__dirname, '../../../src')
 const LECTORES =
-  /\b(contratosNuevosQueMandan|hayObligacionLocal|exigirSinObligacionLocal|planQueManda|contratoLocal\.(?:findFirst|findMany|findUnique|count|groupBy))\(/g
+  /\b(contratosNuevosQueMandan|hayObligacionLocal|exigirSinObligacionLocal|planQueManda|exigirQueNingunPrepagoLaTraiga|seleccionPorAplicar|contratoLocal\.(?:findFirst|findMany|findUnique|count|groupBy))\(/g
 
 /** `marca`: sólo con `conContratosNuevos`. `soloPlanesLibres`: el camino entero es nuevo. */
 const REVISADOS: Record<string, { veces: number; porque: 'marca' | 'soloPlanesLibres' }> = {
   'services/access/basePlan.service.ts': { veces: 1, porque: 'marca' },
   'services/access/seatCap.service.ts': { veces: 2, porque: 'marca' },
   'services/access/autorizarObligacionNueva.ts': { veces: 1, porque: 'marca' },
-  'services/dashboard/seatReconciliation.service.ts': { veces: 1, porque: 'marca' },
+  // C1: la selección del contrato LOCAL que dio el tope (r9 #6), que sólo existe con la marca.
+  'services/dashboard/seatReconciliation.service.ts': { veces: 2, porque: 'marca' },
+  // C1 (r14 #1): cotizar y aceptar no venden una suelta que un prepago ya pagado trae (r19 #2).
+  'services/launchCampaigns/hybridPurchase.service.ts': { veces: 2, porque: 'marca' },
   // «Tu plan» (la segunda es el detalle del contrato que ya ganó) y el SUPERADMIN: si la consulta de más fallara, fallaría lo de hoy (r31 #1).
   'services/dashboard/planState.service.ts': { veces: 2, porque: 'marca' },
   'services/dashboard/superadmin.service.ts': { veces: 2, porque: 'marca' },

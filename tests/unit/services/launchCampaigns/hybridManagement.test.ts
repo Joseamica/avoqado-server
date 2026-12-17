@@ -119,6 +119,25 @@ it('reserves another contract’s already scheduled selection even when its rene
     scheduleHybridSelection('venue', 'contract', 'staff', { expectedRevision: 1, featureCodes: ['LOYALTY_PROGRAM'] }),
   ).rejects.toMatchObject({ code: 'HYBRID_OFFER_COMPOSITION' })
 })
+it('(Astra 4, «Programar selección» como B) prepago confirmado con Inventario desde el 8-abr; «Programar selección» con Inventario desde el 3-abr programa como B; cobrada la renovación, la conciliación abre PREPAGO_Y_STRIPE_COBRAN_LO_MISMO con la suscripción y «Quita este cobro en Stripe»', async () => {
+  // Lo de «Programar selección»: programa igual que B aunque un PREPAGO del negocio ya traiga Inventario (no mira los prepagos).
+  // Lo que se cobra al renovar lo revisa la conciliación (tests/unit/services/planesLibres/conciliarPrepagos.test.ts, mismo título).
+  const conInventario = {
+    ...contract,
+    publication: {
+      definition: { ...contract.publication.definition, eligibleFeatureCodes: ['CFDI', 'INVENTORY_TRACKING'] },
+    },
+  }
+  prismaMock.hybridContract.findUnique.mockResolvedValue(conInventario)
+  prismaMock.contratoLocal.findMany.mockResolvedValue([
+    { id: 'cp1', tipo: 'PREPAGO', featureCodes: ['INVENTORY_TRACKING'], startsAt: new Date(Date.now() - 86400000) },
+  ])
+  const result = await scheduleHybridSelection('venue', 'contract', 'staff', { expectedRevision: 1, featureCodes: ['INVENTORY_TRACKING'] })
+  expect(result).toMatchObject({ pendingFeatureCodes: ['INVENTORY_TRACKING'], effectiveAt: contract.paidThrough.toISOString() })
+  expect(prismaMock.contratoLocal.findMany).not.toHaveBeenCalled()
+  expect(prismaMock.contratoLocal.findFirst).not.toHaveBeenCalled()
+  expect(prismaMock.capabilityGrant.updateMany).not.toHaveBeenCalled()
+})
 it('schedules exactly N from the frozen offer for the next paid period without changing current grants', async () => {
   const result = await scheduleHybridSelection('venue', 'contract', 'staff', { expectedRevision: 1, featureCodes: ['LOYALTY_PROGRAM'] })
   expect(result).toMatchObject({ pendingFeatureCodes: ['LOYALTY_PROGRAM'], effectiveAt: contract.paidThrough.toISOString() })

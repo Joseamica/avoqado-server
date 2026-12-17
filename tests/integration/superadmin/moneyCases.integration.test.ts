@@ -91,7 +91,7 @@ beforeAll(async () => {
 
 afterAll(async () => {
   // Sólo lo que este archivo creó (categoría propia y ids propios); nada de `where` con valores vacíos.
-  await prisma.moneyAnomaly.deleteMany({ where: { category: CATEGORY } })
+  await prisma.moneyAnomaly.deleteMany({ where: { OR: [{ category: CATEGORY }, { stripeEventId: { startsWith: `${suffix}-` } }] } })
   if (creado.staff.length) {
     await prisma.activityLog.deleteMany({ where: { staffId: { in: creado.staff } } })
     await prisma.staffVenue.deleteMany({ where: { staffId: { in: creado.staff } } })
@@ -369,5 +369,30 @@ describe('SUPERADMIN · casos de dinero', () => {
 
   it('bad cursor → 400', async () => {
     expect((await get('?estado=abiertos&cursor=zzz')).status).toBe(400)
+  })
+  // Planes libres C2 (r8 #4): los casos de un abono SPEI se cierran en su flujo (aplicarlo, devolverlo, explicar el sobrante).
+  it.each([
+    ['SPEI_SIN_APLICAR', 'Este caso se cierra cuando el abono se aplica o se devuelve'],
+    ['SPEI_DEVOLUCION', 'Este caso se cierra al guardar la evidencia de la devolución'],
+    ['SPEI_SOBRANTE', 'Este caso se cierra al guardar la devolución del sobrante o su explicación'],
+    // Codex C r3 #2 (Astra): los de captura equivocada se cierran al corregir la captura (B2).
+    ['SPEI_IMPORTE_DISTINTO', 'Este caso se cierra al corregir la captura en el registro de depósitos'],
+    ['SPEI_SALIDA_EN_OTRA_DEVOLUCION', 'Este caso se cierra al corregir la captura en el registro de depósitos'],
+    ['SPEI_SENTIDO_EN_CONFLICTO', 'Este caso se cierra al corregir la captura en el registro de depósitos'],
+    // Codex C r4 #1: el mismo depósito usado para dos destinos.
+    ['SPEI_DESTINO_EN_CONFLICTO', 'Este caso se cierra al corregir la captura en el registro de depósitos'],
+  ])('(casos) el cierre genérico rechaza %s con CASO_SE_CIERRA_EN_SU_FLUJO y su texto; el caso sigue abierto', async (category, texto) => {
+    const c = await sembrar({ category })
+    const res = await cerrar(c.id, { tipo: 'EXPLICADO', texto: 'Lo cierro a mano', montoVisto: '100.00' })
+    expect(res.status).toBe(409)
+    expect(res.body).toMatchObject({ code: 'CASO_SE_CIERRA_EN_SU_FLUJO', message: texto })
+    expect((await prisma.moneyAnomaly.findUniqueOrThrow({ where: { id: c.id } })).resolvedAt).toBeNull()
+  })
+
+  it('(casos) una salida SPEI de más o sin revisar se cierra como hoy', async () => {
+    for (const category of ['SPEI_SALIDA_DE_MAS', 'SPEI_SALIDA_SIN_REVISAR']) {
+      const c = await sembrar({ category })
+      expect((await cerrar(c.id, { tipo: 'EXPLICADO', texto: 'Cotejada con el estado de cuenta', montoVisto: '100.00' })).status).toBe(200)
+    }
   })
 })

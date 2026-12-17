@@ -49,6 +49,8 @@ const serverOnlyOmit = {
     googleAccessToken: true,
     googleRefreshToken: true,
     posConfig: true,
+    // Planes libres C6b (r20 #4): los perfiles de Stripe retirados; sólo la conciliación de prepagos los pide con select.
+    stripeCustomerIdsAnteriores: true,
     ...SIN_DOCUMENTOS_KYC,
   },
   terminal: { deviceDiagnostics: true },
@@ -58,6 +60,9 @@ const serverOnlyOmit = {
   interVenueTransferAllocation: { valueDispatched: true },
   rawMaterialMovement: { cogsCredit: true, cogsCreditQuantity: true, cogsCreditAfterReversal: true },
   purchaseOrderItem: { valuedAtLineRate: true },
+  // Planes libres C2: la forma de aprobar un pedido SPEI no sale en ninguna respuesta de hoy; sólo la piden por nombre la subida y la
+  // aprobación con depósito (`omit: { aprobacionSpei: false }`).
+  terminalOrder: { aprobacionSpei: true },
 } as const
 
 // Prisma encodes global omit in the client's generic type, which otherwise

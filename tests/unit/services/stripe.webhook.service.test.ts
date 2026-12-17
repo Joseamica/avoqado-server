@@ -30,6 +30,8 @@ jest.mock('@/services/stripe.service', () => ({
   // V5-A paso 6: la fila de plan sigue su camino sólo si la suscripción vende ese plan (por defecto, sí).
   suscripcionVendeElPlan: jest.fn().mockResolvedValue(true),
   entregarSuscripcionDePlan: jest.fn().mockResolvedValue(null),
+  // Planes libres C6b: el escritor REAL que suelta el perfil borrado y lo guarda en los anteriores (sólo toca la base).
+  retirarPerfilDeStripe: (...a: unknown[]) => jest.requireActual('@/services/stripe.service').retirarPerfilDeStripe(...a),
   suscripcionVigente: jest.fn(async function (this: unknown, id: string) {
     const m = jest.requireMock('@/services/stripe.service') as { estadoDeLaSuscripcion: jest.Mock }
     return { status: await m.estadoDeLaSuscripcion(id), trialEnd: null }
@@ -322,7 +324,8 @@ describe('Stripe Webhook Service - Critical Tests', () => {
       // 🔴 Codex R14: el id se limpia CONDICIONADO a que siga siendo el borrado (si ya hay otro, no se pisa).
       expect(prisma.venue.updateMany).toHaveBeenCalledWith({
         where: { id: 'venue_1', stripeCustomerId: 'cus_test_123' },
-        data: { stripeCustomerId: null },
+        // Planes libres C6b: el perfil borrado queda en los anteriores, para que sus facturas se sigan conciliando.
+        data: { stripeCustomerId: null, stripeCustomerIdsAnteriores: { push: 'cus_test_123' } },
       })
 
       // 🔴 Codex R14: sólo se retira lo que ESE cliente respaldaba, nunca todas las funciones activas del negocio.
@@ -355,6 +358,36 @@ describe('Stripe Webhook Service - Critical Tests', () => {
       await handleCustomerDeleted({ id: 'cus_y', object: 'customer' } as Stripe.Customer)
 
       expect(prisma.venueFeature.updateMany).not.toHaveBeenCalled()
+    })
+
+    it('(Codex C r2 #4, r3 #1) si el aviso soltó el perfil, deja en la bitácora DE PLATAFORMA (venueId null, el negocio en data) la misma acción que el alta, sin persona y con origen webhook; si no lo soltó, nada', async () => {
+      // `logAction` va mockeado en el setup global de las pruebas.
+      const { logAction } = jest.requireMock('@/services/dashboard/activity-log.service') as { logAction: jest.Mock }
+      logAction.mockClear()
+      ;(prisma.venue.findFirst as jest.Mock).mockResolvedValueOnce({ id: 'venue_1', name: 'V', slug: 'v' })
+      ;(prisma.venue.updateMany as jest.Mock).mockResolvedValueOnce({ count: 1 })
+      listarSuscripciones.mockResolvedValueOnce({ data: [] })
+
+      await handleCustomerDeleted({ id: 'cus_z', object: 'customer' } as Stripe.Customer)
+
+      expect(logAction).toHaveBeenCalledTimes(1)
+      expect(logAction).toHaveBeenCalledWith({
+        staffId: null,
+        // r3 #1: a nivel de plataforma; con `venueId` saldría en la «Bitácora» del DUEÑO, que en develop no la tenía.
+        venueId: null,
+        action: 'STRIPE_CUSTOMER_RELEASED_DELETED',
+        entity: 'Venue',
+        entityId: 'venue_1',
+        data: { customerId: 'cus_z', origen: 'webhook', venueId: 'venue_1' },
+      })
+
+      // El negocio ya tiene otro perfil (el CAS no tocó nada): no hay nada que anotar.
+      logAction.mockClear()
+      ;(prisma.venue.findFirst as jest.Mock).mockResolvedValueOnce({ id: 'venue_1', name: 'V', slug: 'v' })
+      ;(prisma.venue.updateMany as jest.Mock).mockResolvedValueOnce({ count: 0 })
+      listarSuscripciones.mockResolvedValueOnce({ data: [] })
+      await handleCustomerDeleted({ id: 'cus_z', object: 'customer' } as Stripe.Customer)
+      expect(logAction).not.toHaveBeenCalled()
     })
 
     it('should handle missing venue gracefully', async () => {

@@ -35,7 +35,7 @@ const DIA_MS = 24 * 60 * 60 * 1000
  * la zona del PROCESO: en una Mac en Los Ángeles o CDMX la vigencia guardada se corría una hora o un día. Igual que
  * date-fns, el 29–31 se recorta al último día del mes destino (29-feb + 12 meses = 28-feb).
  */
-function sumarMesesUtc(fecha: Date, meses: number): Date {
+export function sumarMesesUtc(fecha: Date, meses: number): Date {
   const finDelMes = new Date(fecha)
   finDelMes.setUTCMonth(fecha.getUTCMonth() + meses + 1, 0)
   const r = new Date(finDelMes)

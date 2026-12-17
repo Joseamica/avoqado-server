@@ -616,7 +616,8 @@ describe('POST …/v2/activate-plan — la prueba sin tarjeta con la v2', () => 
       expect(res.status).toBe(200)
       expect(prismaMock.venue.updateMany).toHaveBeenCalledWith({
         where: { id: 'venue-1', stripeCustomerId: 'cus_1' },
-        data: { stripeCustomerId: null },
+        // Planes libres C6b: el perfil borrado queda en los anteriores, para que sus facturas se sigan conciliando.
+        data: { stripeCustomerId: null, stripeCustomerIdsAnteriores: { push: 'cus_1' } },
       })
       // Fix round 2 (C2): esa lectura (la puerta antes de cobrar) va con las opciones del cliente de siempre, no con el tope.
       // 🔴 Sin tercer argumento: stripe-node toma `{}` como un argumento de más y lanza «Unknown arguments» (Stripe de pruebas, 26-nov).

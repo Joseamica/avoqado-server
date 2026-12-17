@@ -1,4 +1,5 @@
 import hybridBillingRoutes from './dashboard/hybridBilling.routes'
+import planesLibresRoutes from './dashboard/planesLibres.routes'
 import serviceCourseRoutes from './dashboard/serviceCourse.routes'
 import express, { RequestHandler } from 'express'
 import { soloConAltaConCodigo } from '../config/altaLandingConCodigo'
@@ -2350,6 +2351,8 @@ router.get(
 )
 
 router.use('/venues/:venueId/hybrid-billing', authenticateTokenMiddleware, hybridBillingRoutes)
+// Planes libres C4: «Pagar por transferencia», «Ya te pagué» y sus intentos.
+router.use('/venues/:venueId/plan/transferencia', authenticateTokenMiddleware, planesLibresRoutes)
 
 // Minimal plan-tier gating signal ({ tier, grandfathered, exempt }) readable by EVERY venue role.
 // The dashboard FeatureGate (useVenueTier) runs this on EVERY page for EVERY role to decide whether

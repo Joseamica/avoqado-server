@@ -21,7 +21,8 @@ import { autorizarObligacionNueva } from '@/services/access/autorizarObligacionN
 import { fromStripeAmount } from '@/services/payments/providers/money'
 import { hybridOfferDefinition } from './hybridOffer.schema'
 import { assertCartDependencyTerms, projectionCodes, retainedCoverage } from './hybridCoverage'
-import { buildHybridQuote, loQueTraeLaLinea, sueltaYaIncluida, type QuoteLine } from './hybridQuote'
+import { buildHybridQuote, esLineaDePlan, loQueTraeLaLinea, sueltaYaIncluida, type QuoteLine } from './hybridQuote'
+import { exigirQueNingunPrepagoLaTraiga } from '@/services/planesLibres/contratoLocal.service'
 import { hybridHash } from './hybridProvider'
 import { readHybridCreditSource } from './hybridSources'
 import { assertHybridBalanceUsable } from './hybridFundingGraph'
@@ -75,6 +76,9 @@ export function assertHybridSalesOpen() {
   if (process.env.HYBRID_BILLING_ENABLED !== 'true')
     throw new ConflictError('Las nuevas ofertas aún no están disponibles para contratar.', 'HYBRID_SALES_CLOSED')
 }
+
+/** Las funciones de los renglones sueltos (no de plan) del carrito. */
+const codigosSueltos = (lines: readonly QuoteLine[]) => lines.filter(line => !esLineaDePlan(line)).flatMap(line => line.featureCodes)
 
 /**
  * The purchase as obligations. A plan line sells its frozen composition AND what the vigente of its plan brings (rule 6, Task 12):
@@ -423,6 +427,9 @@ export async function observeHybridQuote(venueId: string, body: z.output<typeof 
     dropFeatureCodes: body.dropFeatureCodes,
     repartos,
   })
+  // C1 (r14 #1, r19 #2): una suelta que un prepago ya pagado trae (aunque empiece después) no se vende. Sólo con la marca: sin ella
+  // no hay prepagos y la cotización no gana ni una consulta. Sus concesiones no entran a lo que se conserva (r15 #1).
+  if (venue.conContratosNuevos) await exigirQueNingunPrepagoLaTraiga(prisma, venueId, codigosSueltos(composition.lines), now)
   assertCartDependencyTerms(
     retainedCoverage({ inventory, replaceSubscriptionIds: body.replaceSubscriptionIds, ...retained, repartos }),
     composition.lines,
@@ -554,7 +561,7 @@ export async function acceptHybridQuote(venueId: string, staffId: string, quoteI
       proyecciones: hybridProjections(saved.lines, observed.repartos),
       reemplaza: saved.replaces,
     },
-    async (tx, inventory) => {
+    async (tx, inventory, conContratosNuevos) => {
       // 🔴 Task 12 (Codex r3 #8, r4 B): ANTES de leer nada, el candado con el que se publica la oferta (después, los de producto:
       // mismo orden que el publicador). Una publicación no se cuela entre estas lecturas y el ACCEPTED. Para TODO carrito: la vigente
       // es la cotizada (la v1 o el respaldo cuentan como 1), leída DESPUÉS del candado con esta conexión, en una sola sentencia: lo que
@@ -575,6 +582,9 @@ export async function acceptHybridQuote(venueId: string, staffId: string, quoteI
       const retained = await readRetained(tx, venueId, inventory, saved.replaces, now)
       const basico = observed.publications.length === 1 && isBasicPlanDefinition(observed.publications[0].definition)
       if (basico) await assertBasicPurchasable(tx, venueId, observed.venue.timezone, inventory, retained.legacy.filter(isPlanRow))
+      // C1 (r14 #1): lo mismo que al cotizar, bajo el candado de obligaciones (que también toma Confirmar un prepago); la marca es la
+      // que la regla común leyó bajo ese candado.
+      if (conContratosNuevos) await exigirQueNingunPrepagoLaTraiga(tx, venueId, codigosSueltos(saved.lines), now)
       // Ningún renglón suelto que el negocio ya tenga (leído bajo el candado, sin lo que se reemplaza) o que traiga el plan que entra.
       if (sueltaYaIncluida(saved.lines, loQueYaTiene(inventory, saved.replaces, retained, repartos), repartos))
         throw new ConflictError('Cambió tu acceso, saldo u oferta. Revisa una cotización nueva.', 'HYBRID_QUOTE_STALE')

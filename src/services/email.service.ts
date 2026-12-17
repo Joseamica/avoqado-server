@@ -4066,6 +4066,175 @@ Este correo sale una vez al día mientras haya algo por revisar.`
   }
 
   /**
+   * Planes libres C4: la dueña tocó «Ya te pagué». Aviso interno al equipo que recibe los avisos del alta, con la liga a «Avisos de
+   * pago» del SUPERADMIN. Plantilla canónica de `sendShopifyPorRevisarEmail`; html y text; la llave de idempotencia la arma quien
+   * llama (una por comprobante y destinatario).
+   */
+  async sendAvisoDePagoEmail(
+    email: string,
+    data: {
+      venueName: string
+      folio: string
+      /** Lo que la dueña dice que transfirió. */
+      montoCents: number
+      /** El importe de la cotización del intento; `null` si avisó sin instrucción. */
+      importeEsperadoCents: number | null
+      sinInstruccion: boolean
+      /** `MENSAJE_CONFIRMAR_CON_TARJETA` si Stripe le cobra un plan; `null` si no. */
+      avisoDeTarjeta: string | null
+      url: string
+      idempotencyKey: string
+    },
+  ): Promise<boolean> {
+    const esc = escapeHtmlForReferralEmail
+    const logoUrl = 'https://avoqado.io/isotipo.svg'
+    const pesos = (cents: number) => `$${(cents / 100).toLocaleString('es-MX', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`
+    const subject = `Aviso de pago por transferencia de ${data.venueName}`
+    const filas: [string, string][] = [
+      ['Negocio', data.venueName],
+      ['Folio', data.folio],
+      ['Dice que transfirió', pesos(data.montoCents)],
+      [
+        'Importe a recibir',
+        data.sinInstruccion || data.importeEsperadoCents === null
+          ? 'Pagó sin instrucción: elige qué aplicar'
+          : pesos(data.importeEsperadoCents),
+      ],
+      ...(data.avisoDeTarjeta ? [['Tarjeta', data.avisoDeTarjeta] as [string, string]] : []),
+    ]
+    const tabla = filas
+      .map(
+        ([k, v]) => `
+        <tr>
+          <td style="padding: 12px 16px; border-bottom: 1px solid #e5e7eb; width: 160px; font-size: 13px; color: #666;">${esc(k)}</td>
+          <td style="padding: 12px 16px; border-bottom: 1px solid #e5e7eb; font-size: 14px; color: #000;">${esc(v)}</td>
+        </tr>`,
+      )
+      .join('')
+    const html = `
+<!DOCTYPE html>
+<html>
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>${esc(subject)}</title>
+</head>
+<body style="font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif; line-height: 1.6; margin: 0; padding: 0; background-color: #ffffff; color: #000000;">
+  <div style="max-width: 600px; margin: 0 auto; padding: 32px 24px;">
+    <div style="padding-bottom: 32px;">
+      <img src="${logoUrl}" alt="Avoqado" width="32" height="32" style="display: inline-block; vertical-align: middle;">
+      <span style="font-size: 18px; font-weight: 700; color: #000; vertical-align: middle; margin-left: 8px;">Avoqado</span>
+    </div>
+    <h1 style="margin: 0 0 8px 0; font-size: 28px; font-weight: 400; color: #000; line-height: 1.2;">Aviso de pago de ${esc(data.venueName)}</h1>
+    <p style="margin: 0 0 24px 0; font-size: 14px; color: #000;">El negocio tocó &laquo;Ya te pag&eacute;&raquo; y subió su comprobante. Rev&iacute;salo contra el banco antes de confirmarlo.</p>
+    <h2 style="margin: 32px 0 12px; font-size: 13px; font-weight: 600; color: #666; text-transform: uppercase; letter-spacing: 0.5px;">El aviso</h2>
+    <table cellpadding="0" cellspacing="0" style="width: 100%; border-collapse: collapse; border: 1px solid #e5e7eb; border-radius: 8px; overflow: hidden;">${tabla}
+    </table>
+    <div style="margin: 32px 0; text-align: left;">
+      <a href="${esc(data.url)}" style="display: inline-block; background-color: #000000; color: #ffffff; padding: 12px 24px; border-radius: 6px; text-decoration: none; font-size: 14px; font-weight: 600;">
+        Abrir en Avisos de pago
+      </a>
+    </div>
+    <hr style="border: none; border-top: 1px solid #e5e7eb; margin: 32px 0;" />
+    <div style="padding-top: 8px;">
+      <div style="margin-bottom: 16px;">
+        <img src="${logoUrl}" alt="Avoqado" width="24" height="24" style="display: inline-block; vertical-align: middle;">
+        <span style="font-size: 14px; font-weight: 700; color: #000; vertical-align: middle; margin-left: 6px;">Avoqado</span>
+      </div>
+      <p style="margin: 0 0 8px 0; font-size: 12px; color: #999;">Servicios Tecnologicos Avo S.A. de C.V.</p>
+      <p style="margin: 0; font-size: 12px; color: #999;">Aviso interno para el equipo de Avoqado. <a href="https://avoqado.io/privacy" style="color: #999;">Aviso de privacidad</a></p>
+    </div>
+  </div>
+</body>
+</html>`
+    const text = `Aviso de pago de ${data.venueName}
+
+El negocio tocó «Ya te pagué» y subió su comprobante. Revísalo contra el banco antes de confirmarlo.
+
+${filas.map(([k, v]) => `${k}: ${v}`).join('\n')}
+
+Abrir en Avisos de pago: ${data.url}
+
+---
+Servicios Tecnologicos Avo S.A. de C.V.
+Aviso interno para el equipo de Avoqado. Aviso de privacidad: https://avoqado.io/privacy`
+    return this.sendEmail({ to: email, subject, html, text, idempotencyKey: data.idempotencyKey })
+  }
+
+  /** Planes libres C6: el SUPERADMIN confirmó la transferencia del plan. `pagadoHasta` ya viene en «4-ene» (Fallo #4: `finPagado`). */
+  async sendPagoConfirmadoEmail(
+    email: string,
+    data: { venueName: string; planName: string; pagadoHasta: string; billingUrl: string; idempotencyKey: string },
+  ): Promise<boolean> {
+    const subject = 'Confirmamos tu pago'
+    const linea = `Confirmamos tu pago. Tu plan ${data.planName} está pagado hasta el ${data.pagadoHasta}`
+    const html = this.buildPlanEmailHtml({
+      locale: 'es',
+      title: subject,
+      venueName: data.venueName,
+      bodyHtml: `<p style="font-size: 16px; margin: 0 0 16px 0; color: #000;">${escapeHtml(linea)}</p>`,
+      ctaLabel: 'Ver mi plan',
+      ctaUrl: data.billingUrl,
+    })
+    const text = `${linea}
+
+Ver mi plan: ${data.billingUrl}
+
+---
+Servicios Tecnologicos Avo S.A. de C.V.
+Aviso de privacidad: https://avoqado.io/privacy`
+    return this.sendEmail({ to: email, subject, html, text, idempotencyKey: data.idempotencyKey })
+  }
+
+  /** Planes libres C6-2: el SUPERADMIN marcó «No llegó» el aviso de transferencia de la dueña. */
+  async sendPagoNoLlegoEmail(email: string, data: { venueName: string; billingUrl: string; idempotencyKey: string }): Promise<boolean> {
+    return this.enviarAvisoDeTransferencia(
+      email,
+      data,
+      'No encontramos tu depósito',
+      'No encontramos tu depósito. Si ya transferiste, escríbenos',
+    )
+  }
+
+  /** Planes libres C6-2: las salidas del banco de Avoqado cubrieron toda la transferencia que se devolvía (sólo con evidencia). */
+  async sendTransferenciaDevueltaEmail(
+    email: string,
+    data: { venueName: string; billingUrl: string; idempotencyKey: string },
+  ): Promise<boolean> {
+    return this.enviarAvisoDeTransferencia(
+      email,
+      data,
+      'Te devolvimos tu transferencia',
+      'Te devolvimos tu transferencia. Si tienes dudas, escríbenos',
+    )
+  }
+
+  /** Una línea a la dueña sobre su transferencia, con «Ver mi plan» (la plantilla de `sendPagoConfirmadoEmail`). */
+  private async enviarAvisoDeTransferencia(
+    email: string,
+    data: { venueName: string; billingUrl: string; idempotencyKey: string },
+    subject: string,
+    linea: string,
+  ): Promise<boolean> {
+    const html = this.buildPlanEmailHtml({
+      locale: 'es',
+      title: subject,
+      venueName: data.venueName,
+      bodyHtml: `<p style="font-size: 16px; margin: 0 0 16px 0; color: #000;">${escapeHtml(linea)}</p>`,
+      ctaLabel: 'Ver mi plan',
+      ctaUrl: data.billingUrl,
+    })
+    const text = `${linea}
+
+Ver mi plan: ${data.billingUrl}
+
+---
+Servicios Tecnologicos Avo S.A. de C.V.
+Aviso de privacidad: https://avoqado.io/privacy`
+    return this.sendEmail({ to: email, subject, html, text, idempotencyKey: data.idempotencyKey })
+  }
+
+  /**
    * Exportes en segundo plano: aviso de que el archivo quedó listo o de que no se pudo armar.
    * Plantilla canónica de `sendShopifyPorRevisarEmail`. EXENTO de baja: es un recibo de algo que la persona pidió con
    * «Exportar» (regla del founder del 28-oct), así que no lleva `List-Unsubscribe` ni liga a preferencias; el pie dice

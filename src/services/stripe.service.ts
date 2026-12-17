@@ -167,6 +167,23 @@ export async function getOrCreateStripeCustomer(
 }
 
 /**
+ * Planes libres C6b (r19 #4, r20 #4): retira el perfil de Stripe de hoy si sigue siendo `customerId` (la misma escritura condicionada de
+ * siempre) y, en esa misma escritura, lo archiva en `stripeCustomerIdsAnteriores`: sólo quien logra retirarlo lo archiva, una vez. Lo
+ * usan el alta (`soltarClienteBorrado`) y el aviso (`handleCustomerDeleted`); la conciliación de prepagos sigue leyendo sus facturas.
+ */
+export async function retirarPerfilDeStripe(
+  db: Pick<Prisma.TransactionClient, 'venue'>,
+  venueId: string,
+  customerId: string,
+): Promise<boolean> {
+  const { count } = await db.venue.updateMany({
+    where: { id: venueId, stripeCustomerId: customerId },
+    data: { stripeCustomerId: null, stripeCustomerIdsAnteriores: { push: customerId } },
+  })
+  return count === 1
+}
+
+/**
  * Las funciones que viven en Stripe: las activas, menos los códigos de piloto (D5 · bloque P), que no se venden y nunca llevan
  * producto ni precio. El arranque (`stripe-sync.startup.ts`) cuenta con el mismo filtro.
  */
@@ -2245,6 +2262,10 @@ export async function getCustomerInvoices(
   options?: {
     limit?: number
     starting_after?: string
+    /** Planes libres C6b: sólo las de ese estado (la conciliación pide `paid`, como `historialDePago`). */
+    status?: Stripe.InvoiceListParams.Status
+    /** Planes libres C6b: sólo las creadas desde ese instante (segundos de Unix). */
+    createdGte?: number
   },
 ): Promise<{ invoices: Stripe.Invoice[]; hasMore: boolean; lastInvoiceId?: string }> {
   const limit = options?.limit || 10 // Default to 10 for better UX
@@ -2252,6 +2273,8 @@ export async function getCustomerInvoices(
     customer: customerId,
     limit: limit + 1, // Fetch one extra to check if there are more
     ...(options?.starting_after && { starting_after: options.starting_after }),
+    ...(options?.status && { status: options.status }),
+    ...(options?.createdGte !== undefined && { created: { gte: options.createdGte } }),
   })
 
   // Check if there are more invoices

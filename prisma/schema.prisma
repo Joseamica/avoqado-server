@@ -202,6 +202,7 @@ model Venue {
   documentRequestLinks   DocumentRequestVenueLink[]
   capabilityGrants       CapabilityGrant[]
   contratosLocales       ContratoLocal[]
+  intentosDePago         IntentoDePago[]
   hybridPurchases        HybridPurchase[]
   hybridContracts        HybridContract[]
   hybridPaymentPeriods   HybridPaymentPeriod[]
@@ -351,6 +352,8 @@ model Venue {
 
   // Stripe integration (for trial subscriptions)
   stripeCustomerId      String? @unique
+  /// Planes libres C6b (r19 #4): los perfiles de Stripe que se le retiraron (borrados). Sólo los lee la conciliación de prepagos, con select.
+  stripeCustomerIdsAnteriores String[] @default([])
   stripePaymentMethodId String?
 
   // Subscription plan tier. Null = legacy/untiered (existing venues, behaves as
@@ -6069,29 +6072,38 @@ model CapabilityGrant {
 /// Contrato de un plan que no pasa por Stripe: prueba, prepago, cortesía o prórroga. Sólo da acceso, nunca cobertura pagada.
 /// SQL: CHECK de `tipo`, PRORROGA ⇔ `prorrogaDe`, `endsAt > startsAt` y una sola PRUEBA por negocio (índice parcial).
 model ContratoLocal {
-  id           String            @id @default(cuid())
-  venueId      String
-  venue        Venue             @relation(fields: [venueId], references: [id], onDelete: Restrict)
-  tipo         String
+  id                String            @id @default(cuid())
+  venueId           String
+  venue             Venue             @relation(fields: [venueId], references: [id], onDelete: Restrict)
+  tipo              String
   /// PRORROGA: el contrato (local o híbrido) cuyo corte espera.
-  prorrogaDe   String?
-  planId       String
+  prorrogaDe        String?
+  planId            String
   /// Versión de la oferta cuyo plan congela.
-  ofertaNumero Int
-  featureCodes String[]
+  ofertaNumero      Int
+  featureCodes      String[]
   /// null = sin límite.
-  seatCap      Int?
-  startsAt     DateTime
+  seatCap           Int?
+  startsAt          DateTime
   /// Fin de la cobertura; las concesiones duran endsAt + GRACIA_DIAS.
-  endsAt       DateTime
-  endedAt      DateTime?
-  clientKey    String?
+  endsAt            DateTime
+  endedAt           DateTime?
+  clientKey         String?
   /// Staff, sin FK (como HybridPurchase.quotedById).
-  creadoPorId  String?
-  revision     Int               @default(1)
-  createdAt    DateTime          @default(now())
-  updatedAt    DateTime          @updatedAt
-  grants       CapabilityGrant[]
+  creadoPorId       String?
+  revision          Int               @default(1)
+  createdAt         DateTime          @default(now())
+  updatedAt         DateTime          @updatedAt
+  grants            CapabilityGrant[]
+  /// «Quién se queda» cuando el tope de ESTE contrato recorta (C1, r7 #10). Vacía = la regla de siempre.
+  keepStaffVenueIds String[]          @default([])
+  /// Cuándo se aplicó esa selección: se aplica una sola vez.
+  seleccionUsadaEn  DateTime?
+  /// C6b: la conciliación con lo que Stripe ya cobró: el turno (último intento), dónde se quedó (`<cliente>/<última factura>`)
+  /// y la última vez que la revisó completa.
+  conciliacionIntentadaEn DateTime?
+  conciliacionCursor      String?
+  conciliadoEn            DateTime?
 
   @@unique([venueId, clientKey])
   @@index([venueId, endedAt, endsAt])
@@ -7208,6 +7220,9 @@ model TerminalOrder {
   speiApprovedAt      DateTime?
   speiApprovedBy      String? // Email of staff who approved (or "system" for automated)
   speiRejectionReason String?
+  // Planes libres C2 (Astra 4): cómo se aprueba su SPEI. La pone la base al crearlo (LIGA antes del estreno, CON_DEPOSITO después) y no
+  // cambia; un CON_DEPOSITO sólo pasa a PAID con su DepositoRecibido. Nunca sale en una respuesta (serverOnlyOmit).
+  aprobacionSpei      String    @default("LIGA")
 
   // Fulfillment (separado de pago)
   fulfillmentStatus              TerminalOrderFulfillmentStatus @default(NEW)
@@ -7222,6 +7237,11 @@ model TerminalOrder {
 
   // Relaciones
   terminals Terminal[] @relation("TerminalToTerminalOrder")
+
+  // Planes libres C2: los abonos SPEI registrados desde este pedido, el que lo paga y los que se devuelven por él.
+  depositosRegistrados DepositoRecibido[] @relation("DepositoRegistradoEnPedido")
+  depositosQueLoPagan  DepositoRecibido[] @relation("DepositoPagaElPedido")
+  depositosDevueltos   DepositoRecibido[] @relation("DepositoDevueltoDelPedido")
 
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
@@ -7246,6 +7266,124 @@ model TerminalOrderItem {
   namePrefix     String // "Terminal" → terminales se generan como "Terminal 1, Terminal 2…"
 
   @@index([orderId])
+}
+
+/// Planes libres C2: un abono SPEI comprobado en el banco. Se registra SIN_APLICAR y recibe UN destino (PLAN, PEDIDO_TERMINAL o
+/// DEVOLUCION). Familia S: montoCents = aplicadoCents + pendiente + devueltoCents + explicadoCents. CHECK y triggers en la migración
+/// 20261216090000_depositos_recibidos (no se borra; con destino sólo se resuelve lo pendiente). Único escritor: depositos.service.ts.
+model DepositoRecibido {
+  id                     String         @id @default(cuid())
+  bancoEmisor            String // participante emisor del CEP de Banxico (^[0-9]{4,5}$)
+  fechaOperacion         DateTime       @db.Date
+  clave                  String // clave de rastreo normalizada (^[A-Z0-9]{1,30}$)
+  montoCents             Int
+  revision               Int            @default(1)
+  aplicadoCents          Int            @default(0)
+  devueltoCents          Int            @default(0) // la suma de sus SalidaBancaria
+  explicadoCents         Int            @default(0) // sobrante explicado por escrito; no cuenta como pagado
+  motivoDiferencia       String?
+  destino                String         @default("SIN_APLICAR") // SIN_APLICAR | PLAN | PEDIDO_TERMINAL | DEVOLUCION
+  venueId                String // donde se registró (o el que puso corregirAbono); darDestino exige el mismo
+  registradoEnIntentoId  String? // el aviso donde se capturó; no es única ni lleva FK (Fallo #1: una sola FK, la de intentoId)
+  registradoEnPedidoId   String?
+  registradoEnPedido     TerminalOrder? @relation("DepositoRegistradoEnPedido", fields: [registradoEnPedidoId], references: [id], onDelete: Restrict)
+  intentoId              String?        @unique // PLAN, o la DEVOLUCION de un aviso
+  intento                IntentoDePago? @relation(fields: [intentoId], references: [id], onDelete: Restrict)
+  terminalOrderId        String? // sólo PEDIDO_TERMINAL: el pedido que paga (único parcial en la migración)
+  terminalOrder          TerminalOrder? @relation("DepositoPagaElPedido", fields: [terminalOrderId], references: [id], onDelete: Restrict)
+  pedidoDeLaDevolucionId String? // sólo DEVOLUCION de un pedido
+  pedidoDeLaDevolucion   TerminalOrder? @relation("DepositoDevueltoDelPedido", fields: [pedidoDeLaDevolucionId], references: [id], onDelete: Restrict)
+  motivo                 String? // DEVOLUCION: por qué
+  aplicadoEn             DateTime?
+  aplicadoPorId          String?
+  devolucionTomadaPor    String? // quien tocó «Devolver» y va a transferir
+  devolucionTomadaEn     DateTime?
+  registradoPorId        String
+  createdAt              DateTime       @default(now())
+  updatedAt              DateTime       @updatedAt
+
+  salidas SalidaBancaria[]
+
+  @@unique([bancoEmisor, fechaOperacion, clave])
+  @@index([destino, createdAt])
+  @@index([registradoEnIntentoId])
+  @@index([venueId, createdAt])
+}
+
+/// Planes libres C2 (r12 #2): una transferencia que salió de la cuenta de Avoqado para devolver un abono. Su llave única es la de la
+/// transferencia: la misma salida no cierra dos deudas. No se cambia ni se borra (trigger salida_bancaria_inmutable).
+model SalidaBancaria {
+  id              String           @id @default(cuid())
+  bancoEmisor     String
+  fechaOperacion  DateTime         @db.Date
+  clave           String
+  montoCents      Int // lo que salió
+  devueltoCents   Int // lo que se le debía al abono; el resto, salida de más
+  depositoId      String
+  deposito        DepositoRecibido @relation(fields: [depositoId], references: [id], onDelete: Restrict)
+  archivoPath     String? // privateStorage, si viene
+  registradoPorId String
+  createdAt       DateTime         @default(now())
+
+  @@unique([bancoEmisor, fechaOperacion, clave])
+  @@index([depositoId])
+}
+
+/// Planes libres C3: un aviso de pago de un plan por SPEI. Lleva la cotización congelada que decide el importe (nadie lo recalcula al
+/// confirmar). La base exige la cotización salvo en SIN_INSTRUCCION y que LIGADO diga a qué intento (CHECK en la migración).
+model IntentoDePago {
+  id                String              @id @default(cuid())
+  venueId           String
+  venue             Venue               @relation(fields: [venueId], references: [id], onDelete: Restrict)
+  folio             String              @unique // «AVQ-» + 6 caracteres sin ambigüedad (sin 0/O/1/I), va en las instrucciones (R27)
+  motivo            String // NUEVO | RENOVAR | CAMBIO | SIN_INSTRUCCION
+  estado            String              @default("INSTRUIDO") // INSTRUIDO | AVISADO | CONFIRMADO | NO_LLEGO | EN_DEVOLUCION | DEVUELTO | LIGADO
+  cotizacion        Json? // la Cotizacion congelada; un SIN_INSTRUCCION la recibe con «Elegir qué aplicar» (C5)
+  importeCents      Int? // = cotizacion.importeCents
+  origenContratoId  String? // CAMBIO
+  keepStaffVenueIds String[]            @default([]) // «quién se queda», validado al instruir; pasa al PREPAGO al confirmar (C1)
+  ligadoAId         String? // LIGADO: a qué intento, nunca a uno LIGADO (R16, r13 #4); sus comprobantes no se mueven
+  revision          Int                 @default(1)
+  creadoPorId       String?
+  contratoId        String?             @unique // el PREPAGO que creó al confirmar
+  cerradoPorId      String? // quien confirmó, marcó «No llegó», devolvió o ligó
+  cerradoEn         DateTime?
+  createdAt         DateTime            @default(now())
+  updatedAt         DateTime            @updatedAt
+  comprobantes      ComprobanteDePago[]
+  deposito          DepositoRecibido?
+
+  @@index([venueId, estado, createdAt])
+  @@index([estado, updatedAt, id]) // «Avisos de pago»
+}
+
+/// Planes libres C3: el comprobante que sube la dueña con «Ya te pagué». Nunca se borra; sólo «Confirmar» o «Devolver» lo pasan a un
+/// aviso nuevo si es de otro abono (C6).
+model ComprobanteDePago {
+  id             String        @id @default(cuid())
+  venueId        String
+  intentoId      String
+  intento        IntentoDePago @relation(fields: [intentoId], references: [id], onDelete: Restrict)
+  clientKey      String // nace al abrir «Ya te pagué»; el reenvío del mismo aviso no crea otro (catálogo F1)
+  archivoPath    String // private/planes-libres/<venueId>/<clientKey>.<ext> (r12 #5)
+  mimeType       String
+  montoCents     Int
+  banco          String // como lo escribe la dueña; sólo se lee
+  cuentaOrigen   String // últimos 4 dígitos o CLABE tal como la escribe
+  fechaOperacion DateTime      @db.Date
+  creadoPorId    String?
+  createdAt      DateTime      @default(now())
+
+  @@unique([venueId, clientKey])
+  @@index([intentoId])
+}
+
+/// Planes libres C2: la marca del estreno del registro de depósitos (una sola fila, id = 1). Existe desde que se activa la primera
+/// oferta v2; desde ahí cada pedido SPEI nace CON_DEPOSITO. Nada la borra.
+model EstrenoDelRegistroSpei {
+  id             Int      @id @default(1)
+  estrenadoEn    DateTime @default(now())
+  estrenadoPorId String?
 }
 
 // ==========================================
