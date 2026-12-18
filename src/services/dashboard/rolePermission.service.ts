@@ -17,6 +17,7 @@ import { DEPENDENCIAS_DEL_EDITOR } from '../../lib/dependenciasDelEditor'
 import {
   esperarEscritoresDePuestos,
   PERMISOS_FUERA_DEL_CATALOGO,
+  SIN_CASILLA_HASTA_QUE_EXISTA_LA_FUNCION,
   SELECT_FILA_DE_ROL,
   SIN_PERMISOS,
   candadoDelPuesto,
@@ -310,7 +311,10 @@ export const versionDelPuesto = (fila: { updatedAt: Date } | null, role: StaffRo
   fila ? `${fila.updatedAt.toISOString()}|${catalogoCanonico()}` : versionDeFabrica(role)
 
 /** Lo que el puesto no puede GANAR si quien edita no lo tiene: «Todos los permisos», lo de sistema y lo de fuera del catálogo. */
-const SENSIBLES = ['*:*', ...PERMISOS_FUERA_DEL_CATALOGO]
+const SENSIBLES = [
+  '*:*',
+  ...PERMISOS_FUERA_DEL_CATALOGO.filter(p => !(SIN_CASILLA_HASTA_QUE_EXISTA_LA_FUNCION as readonly string[]).includes(p)),
+]
 const esComodinSensible = (p: string) => p === '*:*' || (esComodin(p) && p.startsWith('system:'))
 
 /** Un nombre que el editor puede mandar: un permiso conocido, o un comodín que cubre alguno. */

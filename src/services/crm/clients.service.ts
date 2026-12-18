@@ -303,7 +303,7 @@ async function liveOf(access: CrmAccess, organizationId: string, now: Date) {
   ])
   // C2 Tarea 5: «Usa» and «Estado» as the list paints them, the money of 30 days and the RFC — a fixed number of queries.
   const [plans, [hechos], visibles, aparatos, cobrado30, fiscal] = await Promise.all([
-    enParaleloAcotado(venues, PLANS_AT_ONCE, venue => getPlanState(venue.id)),
+    enParaleloAcotado(venues, PLANS_AT_ONCE, venue => getPlanState(venue.id, { degradar: true })),
     prisma.$queryRaw<Array<UsaDeLaFila & { estado: string; ultimoCobroAt: Date | null }>>(hechosDeUnaOrganizacion(organizationId, now)),
     // Who wrote the ✋ and why, only from an account in the caller's «Ver» (as the list).
     prisma.crmAccount.findMany({

@@ -1,3 +1,4 @@
+import { Prisma } from '@prisma/client'
 import { getAll, getById, create, update, remove, duplicate } from '../../../../src/services/dashboard/permissionSet.service'
 import { prismaMock } from '../../../__helpers__/setup'
 import * as rangoEnLaSucursal from '../../../../src/services/access/rangoEnLaSucursal'
@@ -337,12 +338,26 @@ describe('PermissionSet Service', () => {
       expect(prismaMock.permissionSet.create).not.toHaveBeenCalled()
     })
 
-    // Codex r1 #2: «Enviar en lote» necesita «tpv-commands:bulk», que un conjunto no puede guardar (no es casilla): no se exige.
-    it('una dependencia que un conjunto no puede guardar no se exige', async () => {
+    // hz:58b9ff48:D1: «Enviar comandos masivos» ya no necesita «tpv-commands:bulk» (sin casilla, no se podía guardar) sino «Enviar
+    // comandos remotos», que su ruta también pide: sin ella, «Recarga la página»; con ella, se guarda.
+    it('«Enviar comandos masivos» se guarda con «Enviar comandos remotos» y sin ella no', async () => {
       conRango()
       prismaMock.permissionSet.findFirst.mockResolvedValue(mockPermissionSet({ permissions: ['tpv:read'] }))
       prismaMock.permissionSet.update.mockResolvedValue(mockPermissionSet())
-      await update('venue-1', 'ps-1', { permissions: ['tpv:read', 'tpv:command:bulk'], basePermissions: ['tpv:read'] }, 'OWNER' as any)
+      const sinMando = update(
+        'venue-1',
+        'ps-1',
+        { permissions: ['tpv:read', 'tpv:command:bulk'], basePermissions: ['tpv:read'] },
+        'OWNER' as any,
+      )
+      await expect(sinMando).rejects.toMatchObject({ code: 'EDITOR_DESACTUALIZADO' })
+      expect(prismaMock.permissionSet.update).not.toHaveBeenCalled()
+      await update(
+        'venue-1',
+        'ps-1',
+        { permissions: ['tpv:read', 'tpv:command', 'tpv:command:bulk'], basePermissions: ['tpv:read'] },
+        'OWNER' as any,
+      )
       expect(prismaMock.permissionSet.update).toHaveBeenCalled()
     })
 
@@ -612,5 +627,54 @@ describe('rango de quien usa el conjunto', () => {
       { staff: { active: true, venues: { some: { role: 'SUPERADMIN', active: true } } } },
     ])
     expect(prismaMock.permissionSet.update).toHaveBeenCalled()
+  })
+})
+
+// hz:58b9ff48:D4: un nombre que ya usa otro conjunto de la sucursal (índice único venueId + name) sale como 409 con su motivo,
+// no como un 500 «inesperado».
+describe('nombre repetido de un conjunto', () => {
+  const choque = () => new Prisma.PrismaClientKnownRequestError('Unique constraint failed', { code: 'P2002', clientVersion: 'test' })
+  const otroError = () => new Prisma.PrismaClientKnownRequestError('Record not found', { code: 'P2025', clientVersion: 'test' })
+  const datos = { name: 'Bar Lead', permissions: ['products:read'] }
+
+  it('🔴 crear con un nombre que ya existe: 409 NOMBRE_REPETIDO con el motivo en llano', async () => {
+    prismaMock.permissionSet.count.mockResolvedValue(0)
+    prismaMock.permissionSet.create.mockRejectedValue(choque())
+
+    const falla = await create('venue-1', datos, 'staff-1').catch(e => e)
+
+    expect(falla).toBeInstanceOf(ConflictError)
+    expect(falla.statusCode).toBe(409)
+    expect(falla.code).toBe('NOMBRE_REPETIDO')
+    expect(falla.message).toBe('Ya existe un conjunto de permisos con ese nombre. Elige otro.')
+  })
+
+  it('🔴 renombrar a un nombre que ya existe: 409 NOMBRE_REPETIDO', async () => {
+    prismaMock.permissionSet.findFirst.mockResolvedValue(mockPermissionSet())
+    prismaMock.permissionSet.update.mockRejectedValue(choque())
+
+    const falla = await update('venue-1', 'ps-1', { name: 'Shift Manager' }).catch(e => e)
+
+    expect(falla).toBeInstanceOf(ConflictError)
+    expect(falla.code).toBe('NOMBRE_REPETIDO')
+  })
+
+  it('🔴 duplicar con un nombre que ya existe: 409 NOMBRE_REPETIDO', async () => {
+    prismaMock.permissionSet.findFirst.mockResolvedValue(mockPermissionSet())
+    prismaMock.permissionSet.count.mockResolvedValue(1)
+    prismaMock.permissionSet.create.mockRejectedValue(choque())
+
+    const falla = await duplicate('venue-1', 'ps-1', 'Bar Lead', 'staff-1').catch(e => e)
+
+    expect(falla).toBeInstanceOf(ConflictError)
+    expect(falla.code).toBe('NOMBRE_REPETIDO')
+  })
+
+  it('cualquier otro error de la base sigue saliendo tal cual (no se disfraza de nombre repetido)', async () => {
+    prismaMock.permissionSet.count.mockResolvedValue(0)
+    const raro = otroError()
+    prismaMock.permissionSet.create.mockRejectedValue(raro)
+
+    await expect(create('venue-1', datos, 'staff-1')).rejects.toBe(raro)
   })
 })

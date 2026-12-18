@@ -4190,6 +4190,35 @@ Aviso de privacidad: https://avoqado.io/privacy`
     return this.sendEmail({ to: email, subject, html, text, idempotencyKey: data.idempotencyKey })
   }
 
+  /**
+   * Planes libres D4: los avisos del plan («vence», «pasó a Gratis»). El texto y los botones los arma `avisosDelPlan.service.ts`; aquí
+   * sólo la plantilla: el primer botón es el principal, el segundo el de borde y los demás, ligas debajo de ellos, en orden.
+   */
+  async sendAvisoDelPlanEmail(
+    email: string,
+    data: { venueName: string; subject: string; lineas: string[]; botones: { label: string; url: string }[]; idempotencyKey: string },
+  ): Promise<boolean> {
+    const [principal, segundo, ...demas] = data.botones
+    const html = this.buildPlanEmailHtml({
+      locale: 'es',
+      title: data.subject,
+      venueName: data.venueName,
+      bodyHtml: data.lineas.map(l => `<p style="font-size: 16px; margin: 0 0 16px 0; color: #000;">${escapeHtml(l)}</p>`).join('\n'),
+      ctaLabel: escapeHtml(principal.label),
+      ctaUrl: escapeHtml(principal.url),
+      ...(segundo && { secondaryCta: { label: escapeHtml(segundo.label), url: escapeHtml(segundo.url) } }),
+      extraCtas: demas.map(b => ({ label: escapeHtml(b.label), url: escapeHtml(b.url) })),
+    })
+    const text = `${data.lineas.join('\n\n')}
+
+${data.botones.map(b => `${b.label}: ${b.url}`).join('\n')}
+
+---
+Servicios Tecnologicos Avo S.A. de C.V.
+Aviso de privacidad: https://avoqado.io/privacy`
+    return this.sendEmail({ to: email, subject: data.subject, html, text, idempotencyKey: data.idempotencyKey })
+  }
+
   /** Planes libres C6-2: el SUPERADMIN marcó «No llegó» el aviso de transferencia de la dueña. */
   async sendPagoNoLlegoEmail(email: string, data: { venueName: string; billingUrl: string; idempotencyKey: string }): Promise<boolean> {
     return this.enviarAvisoDeTransferencia(
@@ -5371,6 +5400,8 @@ Servicios Tecnologicos Avo S.A. de C.V.`
     ctaUrl: string
     /** Plan Básico (17-nov): segundo botón, con borde, debajo del principal. */
     secondaryCta?: { label: string; url: string }
+    /** Planes libres D4: más ligas debajo de los dos botones, en orden (ya escapadas). Sin ellas, el correo sale idéntico. */
+    extraCtas?: { label: string; url: string }[]
     /** Baja en un clic (avisos que se pueden apagar): pie con «Dejar de recibir estos avisos» y la liga a preferencias. */
     unsubscribe?: { url: string; preferencesUrl: string }
   }): string {
@@ -5427,7 +5458,14 @@ Servicios Tecnologicos Avo S.A. de C.V.`
         </a>
       </div>`
           : ''
-      }
+      }${(opts.extraCtas ?? [])
+        .map(
+          b => `
+      <div style="margin-top: 12px;">
+        <a href="${b.url}" style="color: #000; font-size: 14px; font-weight: 600; text-decoration: underline;">${b.label}</a>
+      </div>`,
+        )
+        .join('')}
     </div>
 
     <!-- Footer -->

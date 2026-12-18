@@ -65,8 +65,15 @@ import {
   type DepositoNormalizado,
 } from '@/services/depositos/depositos.service'
 import { abrirCasosDeAbonosSinAplicar } from '@/services/moneyCases/abonosSinAplicar'
-import { crearContratoLocal, terminarContratoLocal, type NuevoContratoLocal } from '@/services/planesLibres/contratoLocal.service'
+import {
+  crearContratoLocal,
+  moverFinDelContratoLocal,
+  terminarContratoLocal,
+  type NuevoContratoLocal,
+} from '@/services/planesLibres/contratoLocal.service'
 import { corregirFin, darCortesia } from '@/services/planesLibres/cortesia.service'
+import * as avisosDelPlanMod from '@/services/planesLibres/avisosDelPlan.service'
+import { diaLocal, mandarAviso, registrarAvisoDelDia } from '@/services/planesLibres/avisosDelPlan.service'
 import { elegirOferta, ligarAviso } from '@/services/planesLibres/pagoManual/avisosDePago.service'
 import {
   confirmarIntento,
@@ -99,6 +106,7 @@ jest.setTimeout(180_000)
 
 const MIN = 60_000
 const DIA = 86_400_000
+const ZONA = 'America/Mexico_City'
 const OFERTA = 700_000 + (Date.now() % 90_000)
 let f: FixtureDeDepositos
 let estrenoAntes = false
@@ -152,6 +160,7 @@ afterEach(async () => {
   await prisma.contratoLocal.deleteMany({ where: { venueId } })
   await prisma.venueFeature.deleteMany({ where: { venueId } })
   await prisma.activityLog.deleteMany({ where: { venueId } })
+  await prisma.avisoDelPlan.deleteMany({ where: { venueId } })
   await prisma.staffVenue.deleteMany({ where: { venueId, staffId: { notIn: [f.ana, f.beto, f.duena] } } })
 })
 afterAll(async () => {
@@ -1394,9 +1403,136 @@ describe('«No llegó» (C6-2, ruling C)', () => {
       expect(mockCorreo.sendPagoConfirmadoEmail).not.toHaveBeenCalled()
     }
   })
+
+  it('(Codex b1d r5 #2, r6 #3) con el plan que vence hoy: «No llegó» deja el VENCE_HOY PENDIENTE aunque sea fuera de la pasada (p. ej. a las 21:00); repetirlo no lo duplica', async () => {
+    const fin = new Date(Date.now() + 2 * MIN)
+    await contrato({ startsAt: new Date(Date.now() - 20 * DIA), endsAt: fin })
+    // A dos minutos de la medianoche de la zona, el fin cae mañana: entonces el que toca es el de 1 día.
+    const tipo = diaLocal(fin, ZONA).getTime() === diaLocal(new Date(), ZONA).getTime() ? 'VENCE_HOY' : 'VENCE_1D'
+    const pendiente = [expect.objectContaining({ tipo, paraFecha: diaLocal(fin, ZONA), estado: 'PENDIENTE' })]
+    const avisosDelPlan = () => prisma.avisoDelPlan.findMany({ where: { venueId: f.venueA }, take: 10 })
+    // Ola 6: el escritor del plan lo registró al crearlo, en su transacción.
+    expect(await avisosDelPlan()).toEqual(pendiente)
+    const a = await aviso()
+
+    // Mientras el aviso de pago está AVISADO no se le pide que pague: el reintento lo descarta sin mandar, y registrar no lo revive.
+    expect(await mandarAviso(f.venueA, tipo, diaLocal(fin, ZONA))).toBe(false)
+    await registrarAvisoDelDia(f.venueA, new Date())
+    expect(await avisosDelPlan()).toEqual([expect.objectContaining({ tipo, estado: 'DESCARTADO' })])
+
+    await noLlego(a)
+    expect(await avisosDelPlan()).toEqual(pendiente)
+
+    await registrarAvisoDelDia(f.venueA, new Date())
+    expect(await noLlego(a)).toMatchObject({ yaEstaba: true })
+    expect(await avisosDelPlan()).toEqual(pendiente)
+  })
+
+  it('(ola 6b) «No llegó» al mismo tiempo que un escritor del plan (aquí, el que mueve el fin a hoy): espera su commit y registra el aviso del día del fin nuevo', async () => {
+    const c = await contrato({ startsAt: new Date(Date.now() - 20 * DIA), endsAt: new Date(Date.now() + 30 * DIA) })
+    const a = await aviso()
+    const fin = new Date(Date.now() + 2 * MIN)
+    let movido!: () => void
+    const yaMovido = new Promise<void>(r => (movido = r))
+    // El otro escritor: con el candado de obligaciones (el de todo escritor del plan) mueve el fin a hoy y tarda en confirmar. Él no
+    // registra el aviso (el de pago sigue AVISADO para él); «No llegó» tiene que verlo ya confirmado.
+    const escritor = prisma.$transaction(
+      async tx => {
+        await tx.$queryRaw`SELECT pg_advisory_xact_lock(hashtext(${`stripe-obligaciones:${f.venueA}`}))::text`
+        await moverFinDelContratoLocal(tx, c.id, fin, c.revision, f.ana)
+        movido()
+        await new Promise(r => setTimeout(r, 1500))
+      },
+      { timeout: 30_000 },
+    )
+    await yaMovido
+    await Promise.all([noLlego(a), escritor])
+
+    const tipo = diaLocal(fin, ZONA).getTime() === diaLocal(new Date(), ZONA).getTime() ? 'VENCE_HOY' : 'VENCE_1D'
+    expect(await prisma.avisoDelPlan.findMany({ where: { venueId: f.venueA }, take: 10 })).toEqual([
+      expect.objectContaining({ tipo, paraFecha: diaLocal(fin, ZONA), estado: 'PENDIENTE' }),
+    ])
+    expect(await leerIntento(a.id)).toMatchObject({ estado: 'NO_LLEGO' })
+  })
+
+  it('(Codex b1d r6 #3) «No llegó» registra el aviso del día en SU transacción: si el registro falla, el aviso de pago sigue AVISADO y nada cambia', async () => {
+    await contrato({ startsAt: new Date(Date.now() - 20 * DIA), endsAt: new Date(Date.now() + 2 * MIN) })
+    const a = await aviso()
+    const falla = jest.spyOn(avisosDelPlanMod, 'registrarAvisoDelDia').mockRejectedValueOnce(new Error('se cayó la conexión'))
+    try {
+      await expect(noLlego(a)).rejects.toThrow('se cayó la conexión')
+
+      expect(falla).toHaveBeenCalledWith(f.venueA, expect.any(Date), expect.anything())
+      expect(await leerIntento(a.id)).toMatchObject({ estado: 'AVISADO', revision: a.revision, cerradoPorId: null })
+      expect(await logs('PLAN_AVISO_NO_LLEGO')).toHaveLength(0)
+      expect(mockCorreo.sendPagoNoLlegoEmail).not.toHaveBeenCalled()
+    } finally {
+      falla.mockRestore()
+    }
+  })
 })
 
 describe('«Devolver» (C6-2, r7 #7)', () => {
+  // Ola 6c: sin el aviso de pago AVISADO, el «tu plan vence» vuelve a aplicar, como con «No llegó».
+  it('(ola 6c) con el plan que vence hoy: «Devolver» deja el VENCE_HOY PENDIENTE en su misma transacción (el reintento lo había descartado mientras estaba AVISADO)', async () => {
+    const fin = new Date(Date.now() + 2 * MIN)
+    await contrato({ startsAt: new Date(Date.now() - 20 * DIA), endsAt: fin })
+    // A dos minutos de la medianoche de la zona, el fin cae mañana: entonces el que toca es el de 1 día.
+    const tipo = diaLocal(fin, ZONA).getTime() === diaLocal(new Date(), ZONA).getTime() ? 'VENCE_HOY' : 'VENCE_1D'
+    const avisosDelPlan = () => prisma.avisoDelPlan.findMany({ where: { venueId: f.venueA }, take: 10 })
+    const a = await aviso()
+    expect(await mandarAviso(f.venueA, tipo, diaLocal(fin, ZONA))).toBe(false)
+    expect(await avisosDelPlan()).toEqual([expect.objectContaining({ tipo, estado: 'DESCARTADO' })])
+
+    await devolver(a, f.spei(49900))
+
+    expect(await leerIntento(a.id)).toMatchObject({ estado: 'EN_DEVOLUCION' })
+    expect(await avisosDelPlan()).toEqual([expect.objectContaining({ tipo, paraFecha: diaLocal(fin, ZONA), estado: 'PENDIENTE' })])
+  })
+
+  it('(ola 6c) si registrar el aviso del día falla, «Devolver» no se confirma: el aviso de pago sigue AVISADO y el abono, registrado y SIN_APLICAR', async () => {
+    await contrato({ startsAt: new Date(Date.now() - 20 * DIA), endsAt: new Date(Date.now() + 2 * MIN) })
+    const a = await aviso()
+    const d = f.spei(49900)
+    const falla = jest.spyOn(avisosDelPlanMod, 'registrarAvisoDelDia').mockRejectedValueOnce(new Error('se cayó la conexión'))
+    try {
+      await expect(devolver(a, d)).rejects.toThrow('se cayó la conexión')
+      expect(falla).toHaveBeenCalledWith(f.venueA, expect.any(Date), expect.anything())
+    } finally {
+      falla.mockRestore() // sin esto, un rechazo sin usar le tocaría a la prueba siguiente
+    }
+
+    expect(await leerIntento(a.id)).toMatchObject({ estado: 'AVISADO', revision: a.revision, cerradoPorId: null })
+    expect(await abonoDe(d)).toMatchObject({ destino: 'SIN_APLICAR', intentoId: null, devolucionTomadaPor: null })
+    expect(await logs('PLAN_PAGO_MANUAL_EN_DEVOLUCION')).toHaveLength(0)
+    expect(await casosDe('SPEI_DEVOLUCION', f.venueA)).toHaveLength(0)
+  })
+
+  it('(ola 6c) «Devolver» al mismo tiempo que un escritor del plan (el que mueve el fin a hoy): espera su commit y registra el aviso del día del fin nuevo', async () => {
+    const c = await contrato({ startsAt: new Date(Date.now() - 20 * DIA), endsAt: new Date(Date.now() + 30 * DIA) })
+    const a = await aviso()
+    const fin = new Date(Date.now() + 2 * MIN)
+    let movido!: () => void
+    const yaMovido = new Promise<void>(r => (movido = r))
+    const escritor = prisma.$transaction(
+      async tx => {
+        await tx.$queryRaw`SELECT pg_advisory_xact_lock(hashtext(${`stripe-obligaciones:${f.venueA}`}))::text`
+        await moverFinDelContratoLocal(tx, c.id, fin, c.revision, f.ana)
+        movido()
+        await new Promise(r => setTimeout(r, 1500))
+      },
+      { timeout: 30_000 },
+    )
+    await yaMovido
+    await Promise.all([devolver(a, f.spei(49900)), escritor])
+
+    const tipo = diaLocal(fin, ZONA).getTime() === diaLocal(new Date(), ZONA).getTime() ? 'VENCE_HOY' : 'VENCE_1D'
+    expect(await prisma.avisoDelPlan.findMany({ where: { venueId: f.venueA }, take: 10 })).toEqual([
+      expect.objectContaining({ tipo, paraFecha: diaLocal(fin, ZONA), estado: 'PENDIENTE' }),
+    ])
+    expect(await leerIntento(a.id)).toMatchObject({ estado: 'EN_DEVOLUCION' })
+  })
+
   it('(r13 #3) sin la cuenta de Avoqado: el abono SÍ se registra (familia A) y da 503 FALTA_BANCO_DE_AVOQADO; nada más se escribe: el aviso sigue AVISADO, el abono SIN_APLICAR con su caso a las 24 h, y «No llegó» da AVISO_CON_DEPOSITO', async () => {
     bancoDeAvoqadoConfigurado(undefined)
     const a = await aviso({ comprobantes: [49900, 30000] })

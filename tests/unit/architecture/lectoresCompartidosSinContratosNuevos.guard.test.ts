@@ -25,9 +25,12 @@ const REVISADOS: Record<string, { veces: number; porque: 'marca' | 'soloPlanesLi
   // «Tu plan» (la segunda es el detalle del contrato que ya ganó) y el SUPERADMIN: si la consulta de más fallara, fallaría lo de hoy (r31 #1).
   'services/dashboard/planState.service.ts': { veces: 2, porque: 'marca' },
   'services/dashboard/superadmin.service.ts': { veces: 2, porque: 'marca' },
-  'services/superadmin/subscription.service.ts': { veces: 3, porque: 'marca' },
+  // Ola 7: `recalcularTrasElClasico` ya no pregunta por un contrato local vivo (con la marca recalcula siempre): una lectura menos.
+  'services/superadmin/subscription.service.ts': { veces: 2, porque: 'marca' },
   // El reintento de una conversión que ya terminó: sólo con `planId` y fuera del camino clásico.
   'services/dashboard/venue.dashboard.service.ts': { veces: 1, porque: 'soloPlanesLibres' },
+  // Ola 13 (r13 #2): el aviso de fin de la prueba regalada pregunta quién manda al terminar; la marca va en la consulta de las pruebas.
+  'jobs/plan-renewal-reminder.job.ts': { veces: 1, porque: 'marca' },
 }
 
 const archivos = (dir: string): string[] =>

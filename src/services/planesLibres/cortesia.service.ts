@@ -220,6 +220,7 @@ export async function corregirFin(
     // Alargar una PRUEBA o una CORTESIA da más cobertura local (revisión de Stripe); acortar (la «cortesía negativa») siempre se puede.
     return { daCobertura: i.hasta > antes.endsAt, antes }
   }
+  // Ola 6 (Codex b1d r6 #3): el aviso del día del fin nuevo lo registra el escritor (`moverFinDelContratoLocal`) en esta transacción.
   return cambiarElPlan(fuera.venueId, revisar, async (tx, _ahora, topeAntes, { antes }) => {
     const contrato = await moverFinDelContratoLocal(tx, contratoId, i.hasta, i.revision, staffId)
     // Codex C r7 #3: el mismo fin no cambió nada (misma revisión): sin bitácora de una corrección que no hubo.

@@ -463,16 +463,20 @@ export function nombresDeLosPlanesDeTuPlan(): Promise<NombresDeLosPlanes> {
  * - `skipPauseOffer`: pauseOfferEligible = false SIN llamar a getVenueBaseTier ni a pauseBlocker (no lee ActivityLog).
  * - `stripeTimeoutMs`: Stripe se consulta UNA vez, con ese tiempo máximo y sin reintentos. Si no contesta o falla, se degrada como
  *   siempre (sin las fechas de Stripe) y el aviso del registro lleva sólo el nombre del error, nunca su mensaje.
+ * - `degradar` (planes libres, ola 12): el contrato nuevo se lee con el lector del plan, que es ESTRICTO por omisión (con una lectura
+ *   incompleta lanza `LECTURA_INCOMPLETA`). Lo pide quien sólo MUESTRA el estado (el panel, el MCP, el CRM, el bot, la respuesta de una
+ *   acción ya hecha); quien decide con él (los correos del plan clásico, la aceptación de la demo) no lo pide.
  */
 export async function getPlanState(
   venueId: string,
-  options: { skipPauseOffer?: boolean; stripeTimeoutMs?: number; conVersionDelEditor?: boolean } = {},
+  options: { skipPauseOffer?: boolean; stripeTimeoutMs?: number; conVersionDelEditor?: boolean; degradar?: boolean } = {},
 ): Promise<PlanState> {
   return (
     await getPlanStateYSuscripcion(venueId, {
       skipPauseOffer: options.skipPauseOffer,
       stripeTimeoutMs: options.stripeTimeoutMs,
       conVersionDelEditor: options.conVersionDelEditor,
+      degradar: options.degradar,
     })
   ).planState
 }
@@ -484,13 +488,21 @@ export async function getPlanState(
  */
 export async function getPlanStateYSuscripcion(
   venueId: string,
-  options: { skipPauseOffer?: boolean; stripeTimeoutMs?: number; conTarjeta?: boolean; conVersionDelEditor?: boolean } = {},
+  options: {
+    skipPauseOffer?: boolean
+    stripeTimeoutMs?: number
+    conTarjeta?: boolean
+    conVersionDelEditor?: boolean
+    /** Ola 12: ver {@link getPlanState}. */
+    degradar?: boolean
+  } = {},
 ): Promise<{ planState: PlanState; suscripcion: ResumenDeLaSuscripcionDelPlan | null }> {
   const { conContratosNuevos, ...deHoy } = await estadoClasico(venueId, options)
   // B4: un negocio grandfathered se queda como hoy (la exención va antes de leer contratos nuevos). D8 parada 10 (a): sin la marca del
   // negocio, ni una consulta más: si fallara, «Tu plan» no cargaría con el plan clásico ya calculado (Codex b1b r31 #1).
   if (deHoy.planState.grandfathered || !conContratosNuevos) return deHoy
-  const nuevo = (await contratosNuevosQueMandan([venueId], new Date())).get(venueId)
+  // Planes libres, ola 12: estricto salvo que quien llama sólo lo muestre («Tu plan», el MCP, el CRM, el bot).
+  const nuevo = (await contratosNuevosQueMandan([venueId], new Date(), prisma, { degradar: options.degradar })).get(venueId)
   if (!nuevo) return deHoy
   return { ...deHoy, planState: { ...deHoy.planState, ...(await delContratoNuevo(nuevo)) } }
 }
@@ -758,7 +770,7 @@ async function setCancelIntent(venueId: string, cancel: boolean, input: CancelPl
   )
   if (!step.changed) {
     logger.info('setCancelIntent: plan already ends at period end; returning current state', { venueId, purpose: input.purpose ?? null })
-    return getPlanState(venueId)
+    return getPlanState(venueId, { degradar: true })
   }
   const { wasCanceling, currentPeriodEnd } = step
 
@@ -783,7 +795,8 @@ async function setCancelIntent(venueId: string, cancel: boolean, input: CancelPl
     await sendCancellationEmail(venueId, vf.stripeSubscriptionId, currentPeriodEnd)
   }
 
-  return getPlanState(venueId)
+  // La acción ya se hizo: el estado sólo se muestra (ola 12).
+  return getPlanState(venueId, { degradar: true })
 }
 
 /** Schedule cancellation at period end (venue stays entitled until currentPeriodEnd), with the owner's reason if given. */
@@ -941,7 +954,7 @@ export async function applyRetentionOffer(venueId: string, offer: RetentionOffer
     })
   }
 
-  return getPlanState(venueId)
+  return getPlanState(venueId, { degradar: true })
 }
 
 export default { getPlanState, cancelPlan, reactivatePlan, applyRetentionOffer }

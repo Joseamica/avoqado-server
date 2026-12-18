@@ -11,9 +11,10 @@
  * `tpv:command:*` que la auditoría del 22-may-2026 dejó anotada como TODO en `scripts/audit-permissions.ts`.
  *
  * Alcance deliberado: sólo se abre la LECTURA del registro de comandos de UN negocio (lista, historial y
- * estado de uno), que el controlador ya filtra por `venueId`. ENVIAR, cancelar, reintentar, masivos,
- * programados y geocercas siguen siendo de SUPERADMIN: ahí el permiso debe depender del tipo de comando
- * (`.claude/rules/permissions-policy.md`, «Endpoints with sub-actions») y eso es otro trabajo.
+ * estado de uno), que el controlador ya filtra por `venueId`. ENVIAR, cancelar y reintentar siguen siendo de
+ * SUPERADMIN: ahí el permiso debe depender del tipo de comando (`.claude/rules/permissions-policy.md`,
+ * «Endpoints with sub-actions») y eso es otro trabajo. Masivos, programados y geovallas piden desde
+ * hz:58b9ff48:D1 su casilla y «Enviar comandos remotos» (dashboard.comandosDeTerminal.routes.permissions.test.ts).
  *
  * Introspección estática del router REAL de Express: sin mocks y sin DB.
  */
@@ -77,11 +78,8 @@ describe('registro de comandos remotos de la TPV — lo que NO se abrió', () =>
   // 🔴 Enviar un comando (apagar, borrar de fábrica) no se afloja por arreglar una lectura.
   it.each([
     ['post', '/venues/:venueId/tpv-commands', 'tpv-commands:write'],
-    ['post', '/venues/:venueId/tpv-commands/bulk', 'tpv-commands:bulk'],
     ['post', '/venues/:venueId/tpv-commands/:commandId/cancel', 'tpv-commands:write'],
     ['post', '/venues/:venueId/tpv-commands/:commandId/retry', 'tpv-commands:write'],
-    ['post', '/venues/:venueId/tpv-commands/scheduled', 'tpv-commands:schedule'],
-    ['post', '/venues/:venueId/tpv-commands/geofence', 'tpv-commands:geofence'],
   ])('%s %s sigue exigiendo %s y ningún rol de un negocio lo cumple', (method, path, permission) => {
     expect(find(method, path)?.permission).toBe(permission)
     for (const role of [...VEN_EL_PANEL, ...NO_LO_VEN]) {

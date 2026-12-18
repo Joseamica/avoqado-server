@@ -424,7 +424,9 @@ describe('locked mobile writers', () => {
       // candado de la cuenta. Tampoco es un candado de la cuenta.
       const sqlDe = (call: any[]) => (Array.isArray(call[0]) ? call[0].join('?') : (call[0]?.sql ?? ''))
       const esDelContador = (call: any[]) => sqlDe(call).includes('pg_advisory_xact_lock') || sqlDe(call).includes('FROM "Discount"')
-      const deLaCuenta = raw.filter((call: any[]) => !esDelPremio(call) && !esDelContador(call))
+      // hz:575c6f3a:D1: canjear un premio revisa bajo candado que la clienta siga viva (su fila `Customer`). Tampoco es de la cuenta.
+      const esDeLaFicha = (call: any[]) => sqlDe(call).includes('FROM "Customer"')
+      const deLaCuenta = raw.filter((call: any[]) => !esDelPremio(call) && !esDelContador(call) && !esDeLaFicha(call))
       expect(
         deLaCuenta.map((call: any[]) => (Array.isArray(call[0]) ? Prisma.sql(call[0], ...call.slice(1)).values : call[0].values)),
       ).toEqual([['order', 'venue']])

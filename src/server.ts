@@ -641,7 +641,8 @@ const startApplication = async (retries = 3) => {
       supportNoticesJob.start()
       cashDrawerReconcilerJob.start()
       planAccessReconciliationJob.start()
-      // D8 (planes libres): recorta al equipo que no cabe en su tope (cada 5 min, 25 negocios por vuelta).
+      // Planes libres: cada 5 min barre los planes vencidos (D2), recorta al equipo que no cabe en su tope (D8, 25 negocios por vuelta) y
+      // reintenta los correos pendientes; cada hora de 9 a 20, los avisos del día (D4).
       planesLibresVigilanteJob.start()
       documentRequestsJob.start()
       altasAMedioPagoJob.start()
