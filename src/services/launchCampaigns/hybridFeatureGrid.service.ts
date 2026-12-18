@@ -4,6 +4,7 @@ import { FEATURE_CATALOG, RETIRADAS_DE_LA_VENTA, type FeatureCatalogEntry } from
 import { FREE_TIER_CODES, getVenueGrantedFeatureCodes, planDelNegocio } from '@/services/access/basePlan.service'
 import { elPlanIncluye, repartoVigente, type PlanDelNegocio, type Repartos } from '@/services/access/repartoDePlanes'
 import { resolveGrandfathered } from '@/services/access/grandfather'
+import { PLANES_LIBRES_LISTOS } from '@/services/billing/planesLibresListos'
 import { catalogVersion, conPlanMinimo } from './featureCatalog.service'
 import { bestOffersByProduct, type BestOffers } from './hybridBestOffer'
 
@@ -90,6 +91,8 @@ export function resolveFeatureAccess(
     repartos: Repartos
     contracts: Map<string, ContractRef>
     granted: ReadonlySet<string>
+    /** Ola r3 #7: lo que dan los contratos locales vivos (prueba, prepago, cortesía); sólo con el interruptor prendido. */
+    delPlanLocal?: ReadonlySet<string>
   },
 ): FeatureAccess {
   if (venue.grandfathered) return accessOf('GRANDFATHERED')
@@ -100,6 +103,7 @@ export function resolveFeatureAccess(
   if (!code) return accessOf('NONE')
   if (contract?.planTier) return accessOf('PLAN', contract)
   if (elPlanIncluye(venue.plan, code, venue.repartos)) return accessOf('PLAN')
+  if (venue.delPlanLocal?.has(code)) return accessOf('PLAN')
   if (contract) return accessOf('CONTRACT', contract)
   if (venue.granted.has(code)) return accessOf('STANDALONE')
   return accessOf('NONE')
@@ -117,20 +121,38 @@ export async function getHybridFeatureGrid(venueId: string): Promise<FeatureGrid
   if (!venue?.organization) throw new NotFoundError('Negocio no encontrado.')
   const organization = venue.organization
   const now = new Date()
-  const [{ plan, repartos }, granted, grants] = await Promise.all([
+  const vivas = { venueId, revokedAt: null, startsAt: { lte: now }, endsAt: { gt: now } }
+  const [{ plan, repartos }, granted, grants, locales] = await Promise.all([
     planDelNegocio(venueId),
     getVenueGrantedFeatureCodes(venueId),
     prisma.capabilityGrant.findMany({
-      where: { venueId, revokedAt: null, startsAt: { lte: now }, endsAt: { gt: now }, contractId: { not: null } },
+      where: { ...vivas, contractId: { not: null } },
       select: { featureCode: true, contract: { select: { id: true, planTier: true, paidThrough: true, cancelAt: true } } },
       orderBy: { id: 'asc' },
       take: 1001,
     }),
+    // Ola r3 #7: con el interruptor prendido, las funciones de un plan local vivo vienen del plan, no «compradas aparte».
+    PLANES_LIBRES_LISTOS
+      ? prisma.capabilityGrant.findMany({
+          where: { ...vivas, localContractId: { not: null } },
+          select: { featureCode: true },
+          orderBy: { id: 'asc' },
+          take: 1001,
+        })
+      : null,
   ])
-  if (grants.length > 1000) throw new ConflictError('No pudimos revisar todos los accesos del negocio.', 'HYBRID_ACCESS_UNVERIFIED')
+  if (grants.length > 1000 || (locales?.length ?? 0) > 1000)
+    throw new ConflictError('No pudimos revisar todos los accesos del negocio.', 'HYBRID_ACCESS_UNVERIFIED')
   const contracts = new Map<string, ContractRef>()
   for (const grant of grants) if (grant.contract && !contracts.has(grant.featureCode)) contracts.set(grant.featureCode, grant.contract)
-  const context = { grandfathered: resolveGrandfathered(venue), plan, repartos, contracts, granted: new Set(granted) }
+  const context = {
+    grandfathered: resolveGrandfathered(venue),
+    plan,
+    repartos,
+    contracts,
+    granted: new Set(granted),
+    ...(locales ? { delPlanLocal: new Set(locales.map(l => l.featureCode)) } : {}),
+  }
 
   const purchasesEnabled = process.env.HYBRID_BILLING_ENABLED === 'true'
   const { best, list, planes }: BestOffers = purchasesEnabled

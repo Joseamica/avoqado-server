@@ -206,6 +206,35 @@ describe('feature grid', () => {
   })
 })
 
+// Ola r3 #7 (coherencia r2 #8): una función que da un contrato local (prueba, prepago o cortesía) viene del plan, no «comprada aparte».
+describe('ola r3 #7: lo que da un plan local', () => {
+  const conLocal = () =>
+    prismaMock.capabilityGrant.findMany.mockImplementation((async (a: { where?: { localContractId?: unknown } }) =>
+      a.where?.localContractId ? [{ featureCode: 'INVENTORY_TRACKING' }] : []) as never)
+  afterEach(() => {
+    mockListos = false
+  })
+
+  it('con el interruptor prendido, la función de una prueba local sale del PLAN', async () => {
+    mockListos = true
+    granted.mockResolvedValue(['INVENTORY_TRACKING'])
+    conLocal()
+    const grid = await getHybridFeatureGrid('venue')
+    expect(entry(grid, 'INVENTORY_TRACKING').access).toEqual({ source: 'PLAN', contractId: null, paidThrough: null, cancelAt: null })
+    expect(prismaMock.capabilityGrant.findMany).toHaveBeenCalledWith(
+      expect.objectContaining({ where: expect.objectContaining({ venueId: 'venue', revokedAt: null, localContractId: { not: null } }) }),
+    )
+  })
+
+  it('REGRESIÓN: apagado, lo de hoy (STANDALONE) y sin leer las concesiones locales', async () => {
+    granted.mockResolvedValue(['INVENTORY_TRACKING'])
+    conLocal()
+    const grid = await getHybridFeatureGrid('venue')
+    expect(entry(grid, 'INVENTORY_TRACKING').access.source).toBe('STANDALONE')
+    expect(prismaMock.capabilityGrant.findMany).toHaveBeenCalledTimes(1)
+  })
+})
+
 describe('coherencia #7: la cuadrícula con los planes de la v2', () => {
   it('con `planes` (interruptor prendido y v2): planesDeLaOferta por id de plan; sin él, la llave no viene', async () => {
     const basico = view('pub_basico', 578.84, { kind: 'PLAN' })
