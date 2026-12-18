@@ -1,7 +1,7 @@
 {
   "pagina": "windows/personal/cambiar-de-usuario",
   "sourceRepo": "avoqado-android",
-  "sourceRef": "8a85b302f31f015596f1c4bd2c21a5a3aaa6a93b",
+  "sourceRef": "f967721ddf18e94f91da66aae8f75290dfc7d4d9",
   "version": "rama feat/huella-dactilar-windows en 8a85b302 (árbol 2.25.74, sin publicar; la huella sale en 2.25.75 o después)",
   "pasos": [
     {
@@ -13,13 +13,13 @@
     {
       "paso": 1,
       "archivo": "app/src/main/java/com/avoqado/pos/settings/MoreMenuScreen.kt",
-      "linea": 1531,
+      "linea": 1629,
       "cita": "text = \"Cambiar usuario\","
     },
     {
       "paso": 1,
       "archivo": "app/src/main/java/com/avoqado/pos/settings/MoreMenuScreen.kt",
-      "linea": 1523,
+      "linea": 1621,
       "cita": ".clickable(onClick = onSwitchUser)"
     },
     {
@@ -73,37 +73,37 @@
     {
       "paso": 3,
       "archivo": "app/src/main/java/com/avoqado/pos/dactilar/TecladoConHuella.kt",
-      "linea": 146,
+      "linea": 177,
       "cita": "is DelDedo.MandarPin -> enviarPin(pin, this)"
     },
     {
       "paso": 4,
       "archivo": "app/src/main/java/com/avoqado/pos/auth/data/AuthRepository.kt",
-      "linea": 306,
+      "linea": 330,
       "cita": "// Reemplaza la sesión ENTERA: rol y permisos incluidos. Es lo que hace que el menú, los"
     },
     {
       "paso": 4,
       "archivo": "app/src/main/java/com/avoqado/pos/auth/data/AuthRepository.kt",
-      "linea": 325,
+      "linea": 361,
       "cita": "venuePermissions = venue.permissions,"
     },
     {
       "paso": 4,
       "archivo": "app/src/main/java/com/avoqado/pos/settings/MoreMenuScreen.kt",
-      "linea": 1336,
+      "linea": 1433,
       "cita": "onTabsShouldRefresh()"
     },
     {
       "paso": 5,
       "archivo": "app/src/main/java/com/avoqado/pos/settings/MoreMenuScreen.kt",
-      "linea": 1551,
+      "linea": 1649,
       "cita": "text = \"Cerrar sesión\","
     },
     {
       "paso": 5,
       "archivo": "app/src/main/java/com/avoqado/pos/settings/MoreMenuScreen.kt",
-      "linea": 1543,
+      "linea": 1641,
       "cita": ".clickable(onClick = onLogout)"
     }
   ],
@@ -113,7 +113,7 @@
     {
       "afirmacion": "Si aparece «Sin conexión. Para cambiar de usuario necesitas internet.»: online-only, no se guarda PIN en el aparato",
       "archivo": "app/src/main/java/com/avoqado/pos/auth/data/AuthRepository.kt",
-      "linea": 267
+      "linea": 305
     },
     {
       "afirmacion": "Con el dedo, «Cambiar usuario» manda el PIN por el mismo camino: también necesita internet",
@@ -130,12 +130,12 @@
     {
       "ruta": "Antes: «Cambiar usuario» en Más para todos",
       "archivo": "app/src/main/java/com/avoqado/pos/settings/MoreMenuScreen.kt",
-      "linea": 1509
+      "linea": 1607
     },
     {
       "ruta": "Paso 3: la venta pasa a nombre de quien entra",
       "archivo": "app/src/main/java/com/avoqado/pos/auth/data/AuthRepository.kt",
-      "linea": 222
+      "linea": 248
     },
     {
       "ruta": "WINDOWS: la sesión vive en las preferencias seguras del equipo",
@@ -150,47 +150,47 @@
     {
       "ruta": "Si aparece: PIN incorrecto",
       "archivo": "app/src/main/java/com/avoqado/pos/auth/data/AuthRepository.kt",
-      "linea": 238
+      "linea": 286
     },
     {
       "ruta": "Si aparece: demasiados intentos",
       "archivo": "app/src/main/java/com/avoqado/pos/auth/data/AuthRepository.kt",
-      "linea": 239
+      "linea": 287
     },
     {
       "ruta": "Si aparece: operaciones sin enviar bloquean el cambio",
       "archivo": "app/src/main/java/com/avoqado/pos/settings/MoreMenuViewModel.kt",
-      "linea": 326
+      "linea": 413
     },
     {
       "ruta": "Si aparece: operaciones sin enviar bloquean el cambio (varias)",
       "archivo": "app/src/main/java/com/avoqado/pos/settings/MoreMenuViewModel.kt",
-      "linea": 328
+      "linea": 415
     },
     {
-      "ruta": "Si aparece: el bloqueo suma lo pendiente, lo retenido y lo RECHAZADO de la cola",
+      "ruta": "Si aparece: el bloqueo suma lo pendiente y lo retenido de la cola, no lo rechazado",
       "archivo": "app/src/main/java/com/avoqado/pos/core/data/sync/SyncOutbox.kt",
-      "linea": 744
+      "linea": 909
     },
     {
-      "ruta": "Si aparece: y los cobros fallidos",
+      "ruta": "Si aparece: y los cobros sin subir, no los fallidos",
       "archivo": "app/src/main/java/com/avoqado/pos/payment/data/PaymentSyncService.kt",
-      "linea": 1402
+      "linea": 1643
     },
     {
       "ruta": "Si aparece: lo rechazado sale en Operaciones por revisar",
       "archivo": "app/src/main/java/com/avoqado/pos/sync/presentation/QuarantineViewModel.kt",
-      "linea": 254
+      "linea": 258
     },
     {
       "ruta": "Si aparece: lo resuelve un gerente",
       "archivo": "app/src/main/java/com/avoqado/pos/sync/presentation/QuarantineSheet.kt",
-      "linea": 401
+      "linea": 180
     },
     {
       "ruta": "Si aparece: «Hola, {nombre}. Primera vez con tu huella en esta caja: escribe tu PIN»",
-      "archivo": "app/src/main/java/com/avoqado/pos/dactilar/TecladoConHuella.kt",
-      "linea": 153
+      "archivo": "app/src/main/java/com/avoqado/pos/dactilar/HuellaAnimada.kt",
+      "linea": 76
     },
     {
       "ruta": "Tras la «Primera vez», «Cambiar» manda lo tecleado con ese dedo",
@@ -205,7 +205,27 @@
     {
       "ruta": "La línea del dedo sale sólo con el lector listo, la caja activada y huellas en la sucursal",
       "archivo": "app/src/main/java/com/avoqado/pos/dactilar/EscuchaDelDedo.kt",
-      "linea": 108
+      "linea": 122
+    },
+    {
+      "ruta": "Problema: con tu propio PIN la venta a medias no se borra (la pantalla no se rehace)",
+      "archivo": "app/src/main/java/com/avoqado/pos/settings/MoreMenuScreen.kt",
+      "linea": 1431
+    },
+    {
+      "ruta": "Problema: la pantalla sólo se rehace si entró otra persona o cambió algo que ella no escucha",
+      "archivo": "app/src/main/java/com/avoqado/pos/auth/presentation/AppState.kt",
+      "linea": 703
+    },
+    {
+      "ruta": "Problema: la venta a medias conserva su vendedor y la siguiente sale a nombre de quien entró",
+      "archivo": "app/src/main/java/com/avoqado/pos/pos/presentation/cart/CartViewModel.kt",
+      "linea": 4375
+    },
+    {
+      "ruta": "Problema: sin venta a medias, «Vendiendo» vuelve a ser quien entró al abrir la venta",
+      "archivo": "app/src/main/java/com/avoqado/pos/pos/presentation/checkout/CheckoutScreen.kt",
+      "linea": 210
     }
   ],
   "aparato": {

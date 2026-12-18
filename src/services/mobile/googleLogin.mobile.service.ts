@@ -1,6 +1,6 @@
-import logger from '@/config/logger'
 import prisma from '../../utils/prismaClient'
-import { AuthenticationError, ConflictError, NotFoundError, UnauthorizedError } from '../../errors/AppError'
+import { ConflictError } from '../../errors/AppError'
+import { cuentaDeGoogle } from '../auth/google/cuentaDeGoogle'
 import { ligarCuentaConGoogle } from '../auth/google/ligarCuentaConGoogle'
 import { leerPaseDeAndroid, leerPaseDeEscritorio } from '../auth/google/paseDeGoogleDelPos'
 import { STAFF_DEL_LOGIN_POS, emitirSesionDelPos, pickOperationalVenueForLogin } from './auth.mobile.service'
@@ -12,37 +12,10 @@ export type PaseDelPos = { state: string; codeVerifier: string } | { code: strin
  * nada se escribe antes del paso 6 (ligar). No revisa `lockedUntil` ni contraseña: Google es otra prueba.
  */
 export async function entrarAlPosConGoogle(pase: PaseDelPos, rememberMe: boolean | undefined, deviceId: string | undefined) {
-  // 1-2. Leer el pase; el correo tiene que estar verificado en Google.
+  // 1-5. Leer el pase y saber qué cuenta puede abrir (regla compartida con el conector de IA).
   const google = 'state' in pase ? await leerPaseDeAndroid(pase) : await leerPaseDeEscritorio(pase)
-  if (!google.emailVerified) throw new UnauthorizedError('Tu correo no está verificado en Google.', 'GOOGLE_EMAIL_NOT_VERIFIED')
+  const staff = await cuentaDeGoogle(google, email => prisma.staff.findUnique({ where: { email }, select: STAFF_DEL_LOGIN_POS }))
 
-  // 3. La cuenta.
-  const email = google.email.toLowerCase()
-  const staff = await prisma.staff.findUnique({ where: { email }, select: STAFF_DEL_LOGIN_POS })
-  if (!staff) {
-    throw new NotFoundError(
-      'No encontramos una cuenta de Avoqado con ese correo. Si te invitaron, acepta la invitación desde tu correo; si eres el dueño, crea tu cuenta en dashboard.avoqado.io.',
-      'GOOGLE_ACCOUNT_NOT_FOUND',
-    )
-  }
-
-  // 4. Activa.
-  if (!staff.active) throw new AuthenticationError('Tu cuenta está desactivada')
-
-  // 5. ¿De quién es el correo? Ligada: tiene que ser la misma cuenta de Google. Sin ligar: sólo si Google
-  // es el dueño del buzón (gmail.com o Workspace); el resto prueba con contraseña.
-  if (staff.googleId) {
-    if (staff.googleId !== google.sub) {
-      // Sin correo, token ni sub en el registro: sólo quién y por qué.
-      logger.warn('Google POS: cuenta ligada a otra cuenta de Google', { staffId: staff.id, reason: 'sub-distinto' })
-      throw new UnauthorizedError('Esta cuenta está ligada a otra cuenta de Google.', 'GOOGLE_ACCOUNT_MISMATCH')
-    }
-  } else if (!email.endsWith('@gmail.com') && !google.hd) {
-    throw new UnauthorizedError(
-      'Esta cuenta todavía no está ligada a Google. Entra con tu correo y contraseña.',
-      'GOOGLE_ACCOUNT_NOT_LINKED',
-    )
-  }
   // Sólo revisa (lanza lo mismo que la contraseña): si no puede entrar, no se liga ni se anula nada.
   const sucursal = pickOperationalVenueForLogin(staff.venues, 'NO_VENUE_ACCESS')
 

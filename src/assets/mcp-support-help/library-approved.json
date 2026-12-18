@@ -415,7 +415,7 @@
       "requiredPermissions": []
     },
     "android/personal/cambiar-de-usuario": {
-      "sha256": "5e72871761232ecf9ccf7d3f565bc99858d83051c5edf21a45d2f06144411a81",
+      "sha256": "440c045086953f998e2e5a0b954e86f1a97f3b80627da71f626e514ed6825415",
       "requiredPermissions": []
     },
     "android/personal/checar-en-el-kiosco": {
@@ -461,7 +461,7 @@
       ]
     },
     "android/reservas/atender-una-cita": {
-      "sha256": "45a70f39c51685146b21fee4b3c48f0b8d9d29cc47e0572a95111c2d2542f3a6",
+      "sha256": "3443c86a1fe11441e4705028aa438b92108ed2b4487cf11dd3b331da72f8e31a",
       "requiredPermissions": [
         "reservations:read",
         "reservations:update"
@@ -752,7 +752,7 @@
       ]
     },
     "dashboard/configuracion/conectar-avoqado-con-claude-o-chatgpt": {
-      "sha256": "468f95ca86d2adb70b3a17dcbbc51cb81652e6d264c1b4f29f09d5823da83889",
+      "sha256": "54f921d13850fb71ec279271952b60cdb32a385b28ce0ca2de2b12964dfd7d5b",
       "requiredPermissions": []
     },
     "dashboard/configuracion/configurar-datos-local": {
@@ -2098,7 +2098,7 @@
       "requiredPermissions": []
     },
     "windows/personal/cambiar-de-usuario": {
-      "sha256": "d3709d7814c3ba3291d2d81ece961174a02ef5e25a5f9a6299d3cd4cb0c2941e",
+      "sha256": "d4d4adbadc6fe97ea0b321ae9e2abd01d05737291f6ae5bcde56d0ddb5d3a447",
       "requiredPermissions": []
     },
     "windows/personal/checar-en-el-kiosco": {
@@ -2154,7 +2154,7 @@
       ]
     },
     "windows/reservas/atender-una-cita": {
-      "sha256": "dd0a8cd6efb96a63d433d52fd78a50aa908d2c3f1511a76c09c50fea8626ad0c",
+      "sha256": "9fc9d359754499dfe52c7cc3ca694d580cd7ed0982c02b3b89f97724d4091e02",
       "requiredPermissions": [
         "reservations:update"
       ],
