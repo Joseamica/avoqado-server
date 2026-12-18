@@ -58,11 +58,15 @@ export async function buildAndSignPassForCustomer(venueId: string, customerId: s
   const customer = await prisma.customer.findFirst({ where: { id: customerId, venueId, active: true }, select: { id: true } })
   if (!customer) return null
 
-  const [pass, design, stamps] = await Promise.all([
-    pase ?? issueApplePass(venue.id, customer.id),
+  const emitido = pase ? null : await issueApplePass(venue.id, customer.id)
+  const pass = pase ?? emitido!
+  // hz:95925cb6:D13 (Codex r5 #5): si la junta terminó en este segundo, la base guardó el pase nuevo en la ficha que quedó; sus
+  // sellos se leen de la dueña del pase guardado, no de la vieja (que ya no tiene ninguno).
+  const duena = emitido?.customerId ?? customer.id
+  const [design, stamps] = await Promise.all([
     getCardDesign(venue.id),
     // 🔴 El avance REAL. Es lo único que cambia entre la descarga original y esta.
-    getStampCardStatusParaElPase(venue.id, customer.id),
+    getStampCardStatusParaElPase(venue.id, duena),
   ])
 
   const passJson = buildStoreCardPass({
