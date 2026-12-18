@@ -1,15 +1,22 @@
 /**
- * hz:95925cb6:D13, opción 1 del founder (18-dic-2026): un id de una ficha que se JUNTÓ con otra se vuelve, al entrar, el de la que quedó
- * (como la API de Square: el id viejo de un cliente fusionado devuelve el nuevo). Así ningún servicio decide con el id viejo: la tablet
- * con su lista vieja o su cola sin red, el panel abierto desde antes, una liga vieja.
+ * El id de una ficha que se JUNTÓ con otra, al entrar (hz:95925cb6:D13; dirección 1 del founder, 18-dic-2026, parada 2:
+ * docs/audit/2026-12-17-juntar-fichas-de-clientes/direccion.md). Tres usos del id, tres respuestas:
  *
- * - `router.param('customerId', fichaJuntadaEnRuta)` en cada router con `:customerId`.
- * - `fichaJuntadaEnCuerpo`, global tras leer el cuerpo: `customerId` del cuerpo y de la consulta.
- * Lo que no pasa por aquí (un id dentro de otra estructura, un job) lo guarda la base en la que quedó (`ficha_juntada_a_la_que_quedo`)
- * y lo resuelve `candadoDeFichaEnTx` en los puntos y sellos. Si la base falla, sigue sin cambiar nada: nunca tumba la petición.
+ * - Leer (GET) la ficha vieja lleva a la que quedó, como Square (su API devuelve el cliente nuevo; su panel abre el combinado).
+ * - Cambiar a mano la ficha vieja (editar, eliminar, ajustar, canjear desde el panel o el POS) responde 409 `CUSTOMER_MERGED`
+ *   «Ábrela de nuevo»: una página abierta desde antes nunca borra ni cambia la que quedó (`fichaJuntadaEnRuta`).
+ * - La cuenta de la TPV (quitar a la clienta de una cuenta) y el cuerpo o la consulta sin llave siguen a la que quedó
+ *   (`fichaJuntadaEnCuenta`, `fichaJuntadaEnCuerpo`).
+ *
+ * Un cuerpo con llave de operación (`httpOperation`) llega TAL CUAL: su recibo guarda la petición original y un reintento la
+ * reconoce; el servicio resuelve la ficha dentro de su transacción. Lo que no pasa por aquí (un id dentro de otra estructura, un
+ * job, el MCP) lo guarda la base en la que quedó (`ficha_juntada_a_la_que_quedo`) y lo resuelve el servicio que decide.
+ * Si la base falla, sigue sin cambiar nada: nunca tumba la petición.
  */
 import type { NextFunction, Request, Response } from 'express'
 import logger from '@/config/logger'
+import { ConflictError } from '@/errors/AppError'
+import { TEXTO_FICHA_JUNTADA } from '@/services/customer/fichaVigente'
 import prisma from '@/utils/prismaClient'
 
 async function laQueQuedo(id: unknown): Promise<string | null> {
@@ -18,20 +25,34 @@ async function laQueQuedo(id: unknown): Promise<string | null> {
   return c?.juntadaConId ?? null
 }
 
-export async function fichaJuntadaEnRuta(req: Request, _res: Response, next: NextFunction, customerId: string): Promise<void> {
+async function revisarRuta(req: Request, next: NextFunction, customerId: string, cambiarAMano: boolean): Promise<void> {
+  let queda: string | null = null
   try {
-    const queda = await laQueQuedo(customerId)
-    if (queda) req.params.customerId = queda
+    queda = await laQueQuedo(customerId)
   } catch (error) {
     logger.warn('[ficha juntada] no se pudo revisar el id de la ruta; sigue igual', { error: String(error) })
   }
+  if (queda && cambiarAMano) return next(new ConflictError(TEXTO_FICHA_JUNTADA, 'CUSTOMER_MERGED'))
+  if (queda) req.params.customerId = queda
   next()
+}
+
+const soloLee = (req: Request) => req.method === 'GET' || req.method === 'HEAD'
+
+/** Rutas de la ficha (panel, POS, pase): leer lleva a la que quedó; cambiarla a mano pide abrirla de nuevo. */
+export function fichaJuntadaEnRuta(req: Request, _res: Response, next: NextFunction, customerId: string): Promise<void> {
+  return revisarRuta(req, next, customerId, !soloLee(req))
+}
+
+/** Rutas de la TPV sobre una cuenta: la cuenta ya tiene a la que quedó, así que el id viejo se vuelve el suyo. */
+export function fichaJuntadaEnCuenta(req: Request, _res: Response, next: NextFunction, customerId: string): Promise<void> {
+  return revisarRuta(req, next, customerId, false)
 }
 
 export async function fichaJuntadaEnCuerpo(req: Request, _res: Response, next: NextFunction): Promise<void> {
   try {
-    const cuerpo = req.body as { customerId?: unknown } | undefined
-    if (cuerpo && typeof cuerpo === 'object' && !Array.isArray(cuerpo)) {
+    const cuerpo = req.body as { customerId?: unknown; httpOperation?: unknown } | undefined
+    if (cuerpo && typeof cuerpo === 'object' && !Array.isArray(cuerpo) && cuerpo.httpOperation === undefined) {
       const queda = await laQueQuedo(cuerpo.customerId)
       if (queda) cuerpo.customerId = queda
     }

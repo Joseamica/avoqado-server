@@ -21,7 +21,7 @@ import {
 import { fichaJuntadaEnRuta } from '../../middlewares/fichaJuntada.middleware'
 
 const router = Router({ mergeParams: true })
-// hz:95925cb6:D13: el id de una ficha que se juntó con otra se vuelve el de la que quedó.
+// hz:95925cb6:D13: leer una ficha juntada lleva a la que quedó; cambiarla a mano responde «Ábrela de nuevo» (409).
 router.param('customerId', fichaJuntadaEnRuta)
 
 // ===========================================

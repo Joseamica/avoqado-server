@@ -135,7 +135,7 @@ import { negocioPorLigaDePago, negocioPorReciboDigital, negocioPorSlug } from '.
 import { fichaJuntadaEnRuta } from '../middlewares/fichaJuntada.middleware'
 
 const router = Router()
-// hz:95925cb6:D13: el id de una ficha que se juntó con otra se vuelve el de la que quedó.
+// hz:95925cb6:D13: leer una ficha juntada lleva a la que quedó; cambiarla a mano responde «Ábrela de nuevo» (409).
 router.param('customerId', fichaJuntadaEnRuta)
 
 // El negocio de cada ruta pública entra al contexto en cuanto la URL lo identifica (logs y candado de negocios demo).
