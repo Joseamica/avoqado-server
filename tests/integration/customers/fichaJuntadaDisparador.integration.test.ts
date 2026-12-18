@@ -13,6 +13,7 @@ import { candadoDeFichaEnTx, fichaVigente } from '@/services/customer/fichaVigen
 import { grantStamp } from '@/services/wallet/stampLedger.service'
 import { updateCustomerMetrics } from '@/services/dashboard/customer.dashboard.service'
 import { updateOrderDetails } from '@/services/mobile/order.mobile.service'
+import { prepararSobreDeSaldoAFavorEnTx } from '@/services/giftCards/giftCardLedger'
 
 jest.mock('@/services/wallet/notifyPassUpdated.service', () => ({
   notifyCustomerPassUpdated: jest.fn().mockResolvedValue({ notified: 0 }),
@@ -227,6 +228,14 @@ describe('D13 · lo que llega con el id de una ficha juntada se guarda en la que
       customerId: queda,
       customerName: 'Queda',
     })
+  })
+
+  it('el saldo a favor de una devolución con el id viejo se prepara para la que quedó (su nombre, su teléfono y su sobre)', async () => {
+    const { queda, vieja } = await juntada()
+    const p = await withDeadlockRetry(tx => prepararSobreDeSaldoAFavorEnTx(tx, { venueId: venueId!, customerId: vieja }), {
+      etiqueta: 'prueba-saldo-a-favor',
+    })
+    expect(p).toMatchObject({ customerId: queda, nombreCliente: 'Queda', sobre: null })
   })
 
   describe('una venta que llega DESPUÉS con el id de la ficha que se fue (sin red, días después)', () => {
