@@ -18,6 +18,7 @@ import logger from '@/config/logger'
 import { resolvePlanNotificationTarget } from '@/services/access/planNotification.service'
 import { ofertaDeRespaldo, ofertaVigente } from '@/services/billing/planOffer'
 import { aV2, planDe, type PlanOfferDefinitionV2 } from '@/services/billing/planOfferV2'
+import { conNegocio } from '@/services/demo/candadoDemo'
 import { fechaCorta } from '@/services/depositos/depositos.service'
 import emailService from '@/services/email.service'
 import { billingPageUrl } from '@/utils/dashboardLinks'
@@ -228,13 +229,13 @@ export async function mandarAviso(
       return false
     }
     const destino = await resolvePlanNotificationTarget(venueId)
-    if (!destino.email) return await marcarFallido(fila.id, venueId, tipo, 'el negocio no tiene a quién escribirle', 'warn')
+    const para = destino.email
+    if (!para) return await marcarFallido(fila.id, venueId, tipo, 'el negocio no tiene a quién escribirle', 'warn')
 
-    const ok = await emailService.sendAvisoDelPlanEmail(destino.email, {
-      venueName: destino.venueName,
-      ...correo,
-      idempotencyKey: `aviso-${fila.id}`,
-    })
+    // Candado demo, capa 3: un job no trae negocio en el contexto; con el de este aviso, la capa 2 no manda nada si es un demo.
+    const ok = await conNegocio(venueId, () =>
+      emailService.sendAvisoDelPlanEmail(para, { venueName: destino.venueName, ...correo, idempotencyKey: `aviso-${fila.id}` }),
+    )
     if (ok) {
       await prisma.avisoDelPlan.update({ where: { id: fila.id }, data: { estado: 'ENVIADO', enviadoEn: new Date() } })
       return true

@@ -44,6 +44,11 @@ export const DATABASE_JOB_SCHEDULES = {
   // D8 (planes libres): el vigilante que recorta al equipo que no cabe en su tope. Cada 5 min en
   // los minutos 4, 9, 14… y el segundo :39, libre en esos minutos (sólo lo usa el job de */15, que cae en 0, 15, 30 y 45).
   planesLibresVigilante: '39 4-59/5 * * * *',
+  // Planes libres D3: los avisos del plan del día (correos de «tu plan vence», «pasaste a Gratis»…). Cada hora en el minuto 20, de las 9 a las
+  // 20 (CDMX); el servicio decide el día de cada negocio con su zona y repetir la pasada no manda nada de más. Los 60 segundos ya los usa
+  // algún horario de este archivo, así que se eligió el :34, que ninguno toca en el minuto 20 (altasAMedioPago lo usa en los minutos 3, 13,
+  // 23…); fuera de este archivo, los jobs que caen en ese minuto corren en :00, :07 y :20.
+  planesLibresAvisos: '34 20 9-20 * * *',
   // Fase 3 de la unificación de caja: repone ventas en efectivo sin evento en el cajón.
   // Segundo :02, cada 5 min — hueco libre antes del watchdog de pagos (:08).
   cashDrawerReconciler: '2 */5 * * * *',

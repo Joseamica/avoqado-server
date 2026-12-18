@@ -1,20 +1,30 @@
 import type { CronJob } from 'cron'
 import logger from '../config/logger'
 import { scheduleJob } from '../observability/jobContext'
+import { mandarAvisosDelDia, reintentarAvisosPendientes } from '../services/planesLibres/avisosDelPlan.service'
+import { barrerVencidos } from '../services/planesLibres/barrido.service'
 import { pasadaDelVigilante, type ResultadoDelVigilante } from '../services/planesLibres/vigilante.service'
 import { DATABASE_JOB_SCHEDULES } from './jobSchedules'
 
 type CronHandle = Pick<CronJob, 'start' | 'stop'>
 
 /**
- * D8 (rumbo A, 14-dic): el vigilante de planes libres, cada 5 min. Lo que hace y por qué está en `vigilante.service.ts`; aquí sólo
- * el horario y que dos pasadas no se encimen.
+ * Planes libres: el trabajo de cada 5 min y el de los avisos del día. Lo que hace cada pieza está en su servicio; aquí sólo los horarios,
+ * el orden y que dos vueltas del mismo horario no se encimen. Corre siempre, con el interruptor apagado también: sin contratos locales
+ * las lecturas salen vacías.
+ *
+ * - Cada 5 min (`runNow`): el barrido de los 3 días (D2) → el reintento de correos pendientes (D4) → el vigilante del equipo (D8).
+ *   Cada paso, en su propio try/catch, para que uno que falla no frene a los demás. El vigilante va al final y su error sigue
+ *   saliendo como antes (el horario lo registra), igual que su resultado.
+ * - Cada hora de 9 a 20 (`runAvisos`): los avisos del día (D4), con su propia guarda.
  */
 export class PlanesLibresVigilanteJob {
   private readonly cron: CronHandle
+  private readonly cronAvisos: CronHandle
   private corriendo = false
+  private corriendoAvisos = false
 
-  constructor(deps: { cron?: CronHandle } = {}) {
+  constructor(deps: { cron?: CronHandle; cronAvisos?: CronHandle } = {}) {
     this.cron =
       deps.cron ??
       scheduleJob(
@@ -27,24 +37,74 @@ export class PlanesLibresVigilanteJob {
         false,
         'America/Mexico_City',
       )
+    this.cronAvisos =
+      deps.cronAvisos ??
+      scheduleJob(
+        'planes-libres-avisos',
+        DATABASE_JOB_SCHEDULES.planesLibresAvisos,
+        () => {
+          void this.runAvisos().catch(error => logger.error('Avisos del plan libre fallaron', { error }))
+        },
+        null,
+        false,
+        'America/Mexico_City',
+      )
   }
 
   start(): void {
     this.cron.start()
+    this.cronAvisos.start()
     logger.info('Vigilante de planes libres iniciado')
   }
 
   stop(): void {
     this.cron.stop()
+    this.cronAvisos.stop()
   }
 
+  /** Devuelve lo del vigilante, o `null` si otra vuelta sigue corriendo (dos barridos a la vez no se encimen). */
   async runNow(): Promise<ResultadoDelVigilante | null> {
     if (this.corriendo) return null
     this.corriendo = true
     try {
+      await this.paso('el barrido de contratos vencidos', async () => {
+        const r = await barrerVencidos(new Date())
+        if (r.aGratis.length > 0 || r.pospuestos.length > 0) {
+          logger.info('Planes libres: el barrido cerró contratos vencidos', {
+            revisados: r.revisados,
+            aGratis: r.aGratis,
+            pospuestos: r.pospuestos,
+          })
+        }
+      })
+      await this.paso('el reintento de avisos pendientes', async () => {
+        const mandados = await reintentarAvisosPendientes(new Date())
+        if (mandados > 0) logger.info('Planes libres: avisos pendientes enviados', { mandados })
+      })
       return await pasadaDelVigilante()
     } finally {
       this.corriendo = false
+    }
+  }
+
+  /** Los avisos del día; `null` si la corrida anterior sigue en pie. Un error sale para que el horario lo registre. */
+  async runAvisos(): Promise<{ enviados: number } | null> {
+    if (this.corriendoAvisos) return null
+    this.corriendoAvisos = true
+    try {
+      const r = await mandarAvisosDelDia(new Date())
+      if (r.enviados > 0) logger.info('Planes libres: avisos del día enviados', { enviados: r.enviados })
+      return r
+    } finally {
+      this.corriendoAvisos = false
+    }
+  }
+
+  private async paso(nombre: string, hacer: () => Promise<void>): Promise<void> {
+    try {
+      await hacer()
+    } catch (error) {
+      logger.error(`Planes libres: falló ${nombre}`, { error })
     }
   }
 }

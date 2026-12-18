@@ -1,0 +1,203 @@
+/**
+ * Planes libres D3: el trabajo de cada 5 minutos barre los contratos vencidos (D2), reintenta los correos pendientes (D4) y luego corre
+ * el vigilante de siempre; y un segundo horario, cada hora de 9 a 20, manda los avisos del día (D4). Los tres servicios van mockeados
+ * (su lógica está en sus propias pruebas); aquí, el orden, el aislamiento de cada paso y que dos vueltas no se encimen.
+ */
+import { readFileSync } from 'node:fs'
+import { join } from 'node:path'
+import { CronTime } from 'cron'
+import logger from '@/config/logger'
+
+const mockBarrer = jest.fn()
+const mockReintentar = jest.fn()
+const mockAvisosDelDia = jest.fn()
+const mockVigilante = jest.fn()
+jest.mock('@/services/planesLibres/barrido.service', () => ({ barrerVencidos: (...a: unknown[]) => mockBarrer(...a) }))
+jest.mock('@/services/planesLibres/avisosDelPlan.service', () => ({
+  reintentarAvisosPendientes: (...a: unknown[]) => mockReintentar(...a),
+  mandarAvisosDelDia: (...a: unknown[]) => mockAvisosDelDia(...a),
+}))
+jest.mock('@/services/planesLibres/vigilante.service', () => ({ pasadaDelVigilante: (...a: unknown[]) => mockVigilante(...a) }))
+
+import { PlanesLibresVigilanteJob } from '@/jobs/planes-libres-vigilante.job'
+import { DATABASE_JOB_SCHEDULES } from '@/jobs/jobSchedules'
+
+const RESULTADO_VIGILANTE = { revisados: 3, recortados: 1, fallidos: 0 }
+const BARRIDO_VACIO = { revisados: 0, aGratis: [], pospuestos: [] }
+const cron = () => ({ start: jest.fn(), stop: jest.fn() })
+const nuevo = () => {
+  const principal = cron()
+  const avisos = cron()
+  return { job: new PlanesLibresVigilanteJob({ cron: principal, cronAvisos: avisos }), principal, avisos }
+}
+
+beforeEach(() => {
+  jest.clearAllMocks()
+  mockBarrer.mockReset().mockResolvedValue(BARRIDO_VACIO)
+  mockReintentar.mockReset().mockResolvedValue(0)
+  mockAvisosDelDia.mockReset().mockResolvedValue({ enviados: 0 })
+  mockVigilante.mockReset().mockResolvedValue(RESULTADO_VIGILANTE)
+})
+
+describe('PlanesLibresVigilanteJob · cada 5 minutos', () => {
+  it('barre, luego reintenta los correos pendientes y al final corre el vigilante, y devuelve lo del vigilante como siempre', async () => {
+    const orden: string[] = []
+    mockBarrer.mockImplementation(async () => (orden.push('barrido'), BARRIDO_VACIO))
+    mockReintentar.mockImplementation(async () => (orden.push('reintento'), 0))
+    mockVigilante.mockImplementation(async () => (orden.push('vigilante'), RESULTADO_VIGILANTE))
+    const { job } = nuevo()
+
+    expect(await job.runNow()).toEqual(RESULTADO_VIGILANTE)
+    expect(orden).toEqual(['barrido', 'reintento', 'vigilante'])
+    expect(mockBarrer).toHaveBeenCalledWith(expect.any(Date))
+    expect(mockReintentar).toHaveBeenCalledWith(expect.any(Date))
+  })
+
+  it('un paso que lanza se registra y no impide los demás', async () => {
+    const falla = new Error('Stripe y la base de datos de pronto, no')
+    mockBarrer.mockRejectedValue(falla)
+    mockReintentar.mockRejectedValue(new Error('correo caído'))
+    const { job } = nuevo()
+
+    expect(await job.runNow()).toEqual(RESULTADO_VIGILANTE)
+    expect(mockVigilante).toHaveBeenCalledTimes(1)
+    expect(logger.error).toHaveBeenCalledTimes(2)
+    expect(logger.error).toHaveBeenCalledWith(expect.stringContaining('barrido'), expect.objectContaining({ error: falla }))
+  })
+
+  it('el reintento corre aunque el barrido falle, y el vigilante aunque falle el reintento', async () => {
+    mockBarrer.mockRejectedValue(new Error('x'))
+    const { job } = nuevo()
+    await job.runNow()
+    expect(mockReintentar).toHaveBeenCalledTimes(1)
+
+    mockBarrer.mockResolvedValue(BARRIDO_VACIO)
+    mockReintentar.mockRejectedValue(new Error('y'))
+    await job.runNow()
+    expect(mockVigilante).toHaveBeenCalledTimes(2)
+  })
+
+  it('si el vigilante lanza, la vuelta lanza como hoy (el horario lo registra) y suelta la guarda', async () => {
+    mockVigilante.mockRejectedValueOnce(new Error('vigilante caído'))
+    const { job } = nuevo()
+
+    await expect(job.runNow()).rejects.toThrow('vigilante caído')
+    expect(await job.runNow()).toEqual(RESULTADO_VIGILANTE)
+  })
+
+  it('dos vueltas a la vez: la segunda devuelve null y no llama a nada', async () => {
+    let soltar!: () => void
+    mockBarrer.mockReturnValue(new Promise(r => (soltar = () => r(BARRIDO_VACIO))))
+    const { job } = nuevo()
+
+    const primera = job.runNow()
+    expect(await job.runNow()).toBeNull()
+    expect(mockBarrer).toHaveBeenCalledTimes(1)
+    expect(mockReintentar).not.toHaveBeenCalled()
+    expect(mockVigilante).not.toHaveBeenCalled()
+
+    soltar()
+    expect(await primera).toEqual(RESULTADO_VIGILANTE)
+    expect(mockBarrer).toHaveBeenCalledTimes(1)
+    expect(await job.runNow()).toEqual(RESULTADO_VIGILANTE)
+  })
+
+  it('el barrido y el reintento sólo dejan rastro en el log si hicieron algo', async () => {
+    const { job } = nuevo()
+    await job.runNow()
+    expect(logger.info).not.toHaveBeenCalled()
+
+    mockBarrer.mockResolvedValue({ revisados: 2, aGratis: ['v1'], pospuestos: [{ venueId: 'v2', motivo: 'CANDADO' }] })
+    mockReintentar.mockResolvedValue(3)
+    await job.runNow()
+    expect(logger.info).toHaveBeenCalledTimes(2)
+  })
+})
+
+describe('PlanesLibresVigilanteJob · avisos del día', () => {
+  it('corre mandarAvisosDelDia con la hora de ahora y devuelve lo que mandó', async () => {
+    mockAvisosDelDia.mockResolvedValue({ enviados: 4 })
+    const { job } = nuevo()
+
+    expect(await job.runAvisos()).toEqual({ enviados: 4 })
+    expect(mockAvisosDelDia).toHaveBeenCalledWith(expect.any(Date))
+    expect(mockBarrer).not.toHaveBeenCalled()
+    expect(mockVigilante).not.toHaveBeenCalled()
+  })
+
+  it('dos corridas a la vez: la segunda se salta; su guarda no es la de la vuelta de 5 minutos', async () => {
+    let soltar!: () => void
+    mockAvisosDelDia.mockReturnValue(new Promise(r => (soltar = () => r({ enviados: 1 }))))
+    const { job } = nuevo()
+
+    const primera = job.runAvisos()
+    expect(await job.runAvisos()).toBeNull()
+    expect(mockAvisosDelDia).toHaveBeenCalledTimes(1)
+    // la vuelta de 5 minutos sigue su camino mientras los avisos corren
+    expect(await job.runNow()).toEqual(RESULTADO_VIGILANTE)
+
+    soltar()
+    expect(await primera).toEqual({ enviados: 1 })
+    expect(await job.runAvisos()).toEqual({ enviados: 1 })
+  })
+
+  it('si lanza, la corrida lanza (el horario lo registra) y suelta la guarda', async () => {
+    mockAvisosDelDia.mockRejectedValueOnce(new Error('sin correo'))
+    const { job } = nuevo()
+
+    await expect(job.runAvisos()).rejects.toThrow('sin correo')
+    expect(await job.runAvisos()).toEqual({ enviados: 0 })
+  })
+
+  it('sólo deja rastro en el log si mandó algo', async () => {
+    const { job } = nuevo()
+    await job.runAvisos()
+    expect(logger.info).not.toHaveBeenCalled()
+
+    mockAvisosDelDia.mockResolvedValue({ enviados: 2 })
+    await job.runAvisos()
+    expect(logger.info).toHaveBeenCalledTimes(1)
+  })
+})
+
+describe('PlanesLibresVigilanteJob · horarios y arranque', () => {
+  it('start y stop prenden y apagan los dos horarios', () => {
+    const { job, principal, avisos } = nuevo()
+
+    job.start()
+    expect(principal.start).toHaveBeenCalledTimes(1)
+    expect(avisos.start).toHaveBeenCalledTimes(1)
+
+    job.stop()
+    expect(principal.stop).toHaveBeenCalledTimes(1)
+    expect(avisos.stop).toHaveBeenCalledTimes(1)
+  })
+
+  it('el horario de los avisos: cada hora en el minuto 20, de 9 a 20 (CDMX), y el de la vuelta no cambia', () => {
+    expect(DATABASE_JOB_SCHEDULES.planesLibresAvisos).toBe('34 20 9-20 * * *')
+    expect(DATABASE_JOB_SCHEDULES.planesLibresVigilante).toBe('39 4-59/5 * * * *')
+
+    const horas: string[] = []
+    const reloj = new CronTime(DATABASE_JOB_SCHEDULES.planesLibresAvisos, 'America/Mexico_City')
+    let desde = new Date('2027-05-20T00:00:00-06:00')
+    for (let i = 0; i < 13; i++) {
+      const siguiente = reloj.getNextDateFrom(desde, 'America/Mexico_City').toJSDate()
+      horas.push(siguiente.toLocaleTimeString('es-MX', { timeZone: 'America/Mexico_City', hour12: false }))
+      desde = siguiente
+    }
+    expect(horas.slice(0, 12)).toEqual(Array.from({ length: 12 }, (_, i) => `${String(9 + i).padStart(2, '0')}:20:34`))
+    expect(horas[12]).toBe('09:20:34') // al día siguiente vuelve a empezar a las 9
+  })
+
+  it('sin horarios inyectados registra los dos con scheduleJob (nunca el scheduler directo) y sigue arrancando desde server.ts', () => {
+    const fuente = readFileSync(join(__dirname, '../../../src/jobs/planes-libres-vigilante.job.ts'), 'utf8')
+    expect(fuente).toMatch(/scheduleJob\(\s*'planes-libres-vigilante'/)
+    expect(fuente).toMatch(/scheduleJob\(\s*'planes-libres-avisos'/)
+    expect(fuente).not.toMatch(/new CronJob\(|cron\.schedule\(/)
+
+    const server = readFileSync(join(__dirname, '../../../src/server.ts'), 'utf8')
+    expect(server).toMatch(/planesLibresVigilanteJob\.start\(\)/)
+    expect(server).toMatch(/planesLibresVigilanteJob\.stop\(\)/)
+    expect(server.match(/PlanesLibresVigilanteJob|planesLibresAvisos/g)).toBeNull()
+  })
+})

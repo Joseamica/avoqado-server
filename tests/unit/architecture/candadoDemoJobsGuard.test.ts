@@ -56,6 +56,8 @@ const NUNCA_TOCAN_UN_DEMO: Record<string, string> = {
     'no manda nada ni lee negocios: renombra los dos productos de Stripe de los planes de Avoqado (llega a stripe.service, que importa el correo)',
   'conciliar-prepagos.job.ts':
     'no manda nada: lee las facturas pagadas de Stripe y abre casos en la bandeja de casos de dinero de Avoqado (llega a stripe.service, que importa el correo)',
+  'planes-libres-vigilante.job.ts':
+    'sus avisos del plan salen con conNegocio(venueId) en planesLibres/avisosDelPlan.service (la prueba de abajo lo exige); el barrido y el vigilante no mandan nada',
   'plan-renewal-reminder.job.ts': 'planes de Stripe; el demo no puede contratar (capa 1)',
   'plan-winback.job.ts': 'planes de Stripe; el demo no puede contratar (capa 1)',
   'platform-charge-digest.job.ts':
@@ -145,6 +147,11 @@ it('los correos de anuncios se mandan con el negocio de cada fila en el contexto
 it('los avisos de soporte salen con el negocio de origen de cada aviso en el contexto', () => {
   const servicio = sinComentarios(fs.readFileSync(path.join(JOBS, '../services/support/notices.service.ts'), 'utf8'))
   expect(servicio).toMatch(/conNegocio\(row\.venueId \?\? null, \(\) => sendOne\(row,/)
+})
+
+it('los avisos del plan (planes libres) se mandan con el negocio de cada aviso en el contexto', () => {
+  const servicio = sinComentarios(fs.readFileSync(path.join(JOBS, '../services/planesLibres/avisosDelPlan.service.ts'), 'utf8'))
+  expect(servicio).toMatch(/conNegocio\(venueId, \(\) =>\s*emailService\.sendAvisoDelPlanEmail\(/)
 })
 
 it('los avisos de caja (conciliador de caja) se entregan con el negocio de cada aviso en el contexto', () => {
