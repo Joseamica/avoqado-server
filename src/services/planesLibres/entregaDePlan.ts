@@ -95,9 +95,10 @@ export async function entregarElCambioDePlan(tx: Prisma.TransactionClient, e: Ca
     where: { venueId, estado: { in: ['PENDIENTE', 'REVISAR'] }, ...(e.cobroAlVencerId ? { id: { not: e.cobroAlVencerId } } : {}) },
     data: { estado: 'REEMPLAZADO', revision: { increment: 1 } },
   })
+  // E6 ⚠️1 (R35): también FALLO: «Pagar ahora» paga la misma factura abierta que rechazó el banco.
   const hecho = e.cobroAlVencerId
     ? await tx.cobroAlVencer.updateMany({
-        where: { id: e.cobroAlVencerId, venueId, estado: { in: ['PENDIENTE', 'COBRANDO', 'REVISAR'] } },
+        where: { id: e.cobroAlVencerId, venueId, estado: { in: ['PENDIENTE', 'COBRANDO', 'REVISAR', 'FALLO'] } },
         data: { estado: 'HECHO', revision: { increment: 1 } },
       })
     : { count: 0 }

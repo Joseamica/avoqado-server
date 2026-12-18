@@ -59,6 +59,7 @@ jest.mock('@/services/launchCampaigns/hybridDelivery.service', () => ({
 jest.mock('@/services/launchCampaigns/hybridSources', () => ({ readHybridCreditSource: jest.fn() }))
 
 import { cerrarCompraDeApunte, cerrarFacturasSinPagar, provisionHybridPurchase } from '@/services/launchCampaigns/hybridProvision.service'
+import { reconcileHybridPurchase } from '@/services/launchCampaigns/hybridLifecycle.service'
 
 const CODES = ['ADVANCED_REPORTS', 'CFDI']
 const PUB = 'cm123456789012345678901234'
@@ -69,6 +70,9 @@ const EN_PLAZO = new Date(FIN.getTime() + 4 * 60_000)
 const ANTES_DEL_CORTE = new Date(CORTE - 60_000)
 const DESPUES_DEL_CORTE = new Date(CORTE + 60_000)
 const EL_4_ENE = new Date('2027-01-04T00:00:00.000Z')
+/** Un prepago confirmado alarga la cobertura un mes. */
+const NUEVO_FIN = new Date(FIN.getTime() + 30 * 86_400_000)
+const conCobertura = (fin: Date) => mockLoQueVence.mockResolvedValue({ fin, manda: null, alFin: null, quedaClasico: false })
 
 type Row = Record<string, any>
 let compra: Row
@@ -177,7 +181,7 @@ beforeEach(() => {
   prismaMock.cobroAlVencer.findFirst.mockImplementation(async () => ({ ...apunte }))
   prismaMock.cobroAlVencer.updateMany.mockImplementation(async ({ where, data }: any) => {
     if (!coincide(sin(where, 'venueId'), apunte)) return { count: 0 }
-    apunte.estado = data.estado
+    Object.assign(apunte, sin(data, 'revision'))
     apunte.revision += 1
     return { count: 1 }
   })
@@ -297,7 +301,7 @@ describe('E6 · el paso que cobra la compra de un apunte', () => {
     expect(apunte.estado).toBe('VENCIDO')
   })
 
-  it('certify truena después de que Stripe creó la suscripción: cerrarCompraDeApunte la encuentra y la cierra', async () => {
+  it('la base no puede anotar la suscripción que Stripe ya creó: cerrarCompraDeApunte la encuentra por el vínculo y la cierra', async () => {
     // Stripe creó la suscripción y la respuesta se pierde al anotarla: el diario queda sin su id, pero el vínculo ya se guardó.
     prismaMock.hybridBillingOperation.update.mockImplementationOnce(async () => {
       throw new Error('P1001')
@@ -316,6 +320,142 @@ describe('E6 · el paso que cobra la compra de un apunte', () => {
     s.subsCancel.mockClear()
     await expect(cerrarCompraDeApunte('venue', 'purchase', null)).resolves.toBe('CERRADA')
     expect(s.subsCancel).not.toHaveBeenCalled()
+  })
+
+  it('fuera del plazo, REVISAR es VENCIDO y no registra el correo del importe', async () => {
+    // La factura no cuadra y, mientras Stripe contestaba, pasó el corte.
+    inv.total = 60000
+    inv.amount_due = 60000
+    s.subsCreate.mockImplementationOnce(async () => {
+      jest.setSystemTime(DESPUES_DEL_CORTE)
+      return conFactura()
+    })
+    await expect(provisionHybridPurchase('venue', 'purchase')).resolves.toMatchObject({ status: 'CANCELLED' })
+    expect(pagosEnviados()).toBe(0)
+    expect(inv.status).toBe('void')
+    expect(compra.status).toBe('CANCELLED')
+    expect(apunte.estado).toBe('VENCIDO')
+    expect(mockRegistrar).not.toHaveBeenCalled()
+    expect(mockMandar).not.toHaveBeenCalled()
+  })
+
+  it('una compra nueva a la que se le pasa el corte esperando los candados: no crea la suscripción y el apunte queda VENCIDO', async () => {
+    mockCandados.mockImplementationOnce(async () => {
+      jest.setSystemTime(DESPUES_DEL_CORTE)
+      return true
+    })
+    await expect(provisionHybridPurchase('venue', 'purchase')).resolves.toMatchObject({ status: 'CANCELLED' })
+    expect(mockCandados).toHaveBeenCalledWith(prismaMock, 'venue', { esperar: true })
+    expect(s.subsCreate).not.toHaveBeenCalled()
+    expect(ops.SUBSCRIPTION).toBeUndefined()
+    expect(compra.status).toBe('CANCELLED')
+    expect(apunte.estado).toBe('VENCIDO')
+  })
+
+  describe('un prepago confirmado mientras la compra esperaba (⚠️3): no cobra y el apunte se cobra al nuevo fin', () => {
+    const vuelveAPendiente = () => {
+      expect(pagosEnviados()).toBe(0)
+      expect(compra.status).toBe('CANCELLED')
+      expect(apunte).toMatchObject({ estado: 'PENDIENTE', revision: 3, purchaseId: null })
+      expect(mockRegistrar).not.toHaveBeenCalled()
+      expect(mockMandar).not.toHaveBeenCalled()
+      expect(prismaMock.activityLog.create).toHaveBeenCalledWith({
+        data: expect.objectContaining({
+          action: 'COBRO_AL_VENCER_PENDIENTE',
+          entityId: 'apunte',
+          data: { motivo: 'COBERTURA_ALARGADA', purchaseId: 'purchase' },
+        }),
+      })
+    }
+
+    it('antes de crear la suscripción: nada en Stripe', async () => {
+      conCobertura(NUEVO_FIN)
+      await expect(provisionHybridPurchase('venue', 'purchase')).resolves.toMatchObject({ status: 'CANCELLED' })
+      expect(s.subsCreate).not.toHaveBeenCalled()
+      expect(ops.SUBSCRIPTION).toBeUndefined()
+      vuelveAPendiente()
+    })
+
+    it('entre la aceptación y PAY_INVOICE: no llama invoices.pay, anula la factura y cancela la suscripción', async () => {
+      s.subsCreate.mockImplementationOnce(async () => {
+        conCobertura(NUEVO_FIN) // el founder confirma el depósito mientras Stripe crea la suscripción
+        return conFactura()
+      })
+      await expect(provisionHybridPurchase('venue', 'purchase')).resolves.toMatchObject({ status: 'CANCELLED' })
+      expect(ops.PAY_INVOICE).toBeUndefined()
+      expect(inv.status).toBe('void')
+      expect(s.subsCancel).toHaveBeenCalledWith('sub_basic', { invoice_now: false, prorate: false }, expect.anything())
+      vuelveAPendiente()
+    })
+
+    it('la compra que no se cobró en sus 23 h cierra con la cobertura ya alargada: PENDIENTE, no FALLO ni su correo', async () => {
+      compra = nuevaCompra({ paymentExpiresAt: new Date(Date.now() - 60_000) })
+      conCobertura(NUEVO_FIN)
+      await expect(provisionHybridPurchase('venue', 'purchase')).resolves.toMatchObject({ status: 'CANCELLED' })
+      expect(s.subsCreate).not.toHaveBeenCalled()
+      vuelveAPendiente()
+    })
+
+    it('ya anotado PAY_INVOICE: perform vuelve a leer la cobertura justo antes de invoices.pay', async () => {
+      // El depósito se confirma mientras `recover` lee la factura (después de anotar el paso bajo los candados).
+      s.invoiceRetrieve.mockImplementationOnce(async () => {
+        conCobertura(NUEVO_FIN)
+        return { ...inv }
+      })
+      await expect(provisionHybridPurchase('venue', 'purchase')).resolves.toMatchObject({ status: 'CANCELLED' })
+      expect(ops.PAY_INVOICE).toBeDefined()
+      expect(inv.status).toBe('void')
+      vuelveAPendiente()
+    })
+  })
+
+  describe('las 23 h sin cobrarse', () => {
+    const vencidaHace = (ms: number) => new Date(Date.now() - ms)
+
+    it('sin suscripción (el bloque de arriba): se cierra sin tocar Stripe y, en el plazo, FALLO con su correo', async () => {
+      compra = nuevaCompra({ paymentExpiresAt: vencidaHace(60_000) })
+      await expect(provisionHybridPurchase('venue', 'purchase')).resolves.toMatchObject({ status: 'CANCELLED' })
+      expect(s.subsCreate).not.toHaveBeenCalled()
+      expect(compra.status).toBe('CANCELLED')
+      expect(apunte.estado).toBe('FALLO')
+      expect(mockRegistrar).toHaveBeenCalledWith('venue', 'COBRO_FALLIDO', EL_4_ENE, prismaMock, undefined)
+      expect(mockMandar).toHaveBeenCalledWith('venue', 'COBRO_FALLIDO', EL_4_ENE, { importeCents: undefined })
+    })
+
+    it('con su factura (el conciliador → cerrarCompraVencidaDeApunte): anula, cancela y, en el plazo, FALLO', async () => {
+      compra = nuevaCompra({
+        status: 'PAYMENT_PENDING',
+        stripeSubscriptionId: 'sub_basic',
+        initialInvoiceId: 'in_basic',
+        paymentExpiresAt: vencidaHace(60_000),
+      })
+      mockReconcile.mockResolvedValue({ status: 'PAYMENT_PENDING' })
+      await expect(reconcileHybridPurchase('venue', 'purchase')).resolves.toEqual({ status: 'CANCELLED' })
+      expect(pagosEnviados()).toBe(0)
+      expect(inv.status).toBe('void')
+      expect(compra.status).toBe('CANCELLED')
+      expect(apunte.estado).toBe('FALLO')
+      expect(mockMandar).toHaveBeenCalledWith('venue', 'COBRO_FALLIDO', EL_4_ENE, { importeCents: undefined })
+    })
+
+    it('⚠️2: la de un apunte en FALLO que cierra después del corte deja el apunte VENCIDO, sin correo', async () => {
+      jest.setSystemTime(DESPUES_DEL_CORTE)
+      apunte.estado = 'FALLO'
+      inv.attempted = true
+      compra = nuevaCompra({
+        status: 'PAYMENT_PENDING',
+        stripeSubscriptionId: 'sub_basic',
+        initialInvoiceId: 'in_basic',
+        paymentExpiresAt: vencidaHace(60_000),
+      })
+      mockReconcile.mockResolvedValue({ status: 'PAYMENT_PENDING' })
+      await expect(reconcileHybridPurchase('venue', 'purchase')).resolves.toEqual({ status: 'CANCELLED' })
+      expect(pagosEnviados()).toBe(0)
+      expect(inv.status).toBe('void')
+      expect(apunte).toMatchObject({ estado: 'VENCIDO', revision: 3 })
+      expect(mockRegistrar).not.toHaveBeenCalled()
+      expect(mockMandar).not.toHaveBeenCalled()
+    })
   })
 
   it('cerrarFacturasSinPagar: borrador (tres pasos), abierta e incobrable quedan anuladas; pagada devuelve su id', async () => {

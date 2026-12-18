@@ -209,7 +209,7 @@ it('prueba que terminó hace 4 min: COBRANDO y una compra con la publicación co
   expect(compra).toEqual(
     expect.objectContaining({
       status: 'ACCEPTED',
-      clientKey: `cobro-${apunteId}`,
+      clientKey: `cobro-${apunteId}-1`,
       cobroAlVencerId: apunteId,
       cobroSinLaDuena: true,
       importeMaximoCents: IMPORTE,
@@ -275,11 +275,11 @@ it('otra compra pendiente: se queda PENDIENTE', async () => {
   expect(await prisma.hybridPurchase.count({ where: { venueId, cobroAlVencerId: apunteId } })).toBe(0)
 })
 
-it('dos procesos a la vez: una sola compra (llave cobro-<id>) y un solo cargo', async () => {
+it('dos procesos a la vez: una sola compra (llave cobro-<id>-<revisión>) y un solo cargo', async () => {
   const { venueId, apunteId } = await negocio()
   await Promise.all([cobrarApuntesVencidos(new Date()), cobrarApuntesVencidos(new Date())])
   const compras = await comprasDe(venueId)
-  expect(compras).toEqual([expect.objectContaining({ status: 'ACCEPTED', clientKey: `cobro-${apunteId}`, cobroSinLaDuena: true })])
+  expect(compras).toEqual([expect.objectContaining({ status: 'ACCEPTED', clientKey: `cobro-${apunteId}-1`, cobroSinLaDuena: true })])
   expect(mockProvision.mock.calls.filter(([v]) => v === venueId)).toEqual([[venueId, compras[0].id]])
   expect(await prisma.cobroAlVencer.findUniqueOrThrow({ where: { id: apunteId } })).toEqual(
     expect.objectContaining({ estado: 'COBRANDO', purchaseId: compras[0].id, revision: 2 }),
@@ -308,7 +308,7 @@ it('el empleado que guardó la tarjeta ya no existe: cobra y el ActivityLog va c
   await cobrarApuntesVencidos(new Date())
   expect(pospuestoPor(venueId)).toEqual([])
   const [compra] = await comprasDe(venueId)
-  expect(compra).toEqual(expect.objectContaining({ status: 'ACCEPTED', quotedById: 'SYSTEM', clientKey: `cobro-${apunteId}` }))
+  expect(compra).toEqual(expect.objectContaining({ status: 'ACCEPTED', quotedById: 'SYSTEM', clientKey: `cobro-${apunteId}-1` }))
   expect(await prisma.activityLog.findFirst({ where: { venueId, action: 'COBRO_AL_VENCER_COBRANDO' } })).toEqual(
     expect.objectContaining({ staffId: null, entityId: apunteId }),
   )

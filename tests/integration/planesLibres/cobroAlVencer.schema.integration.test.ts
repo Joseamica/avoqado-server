@@ -236,6 +236,19 @@ describe('HybridPurchase: un solo cobro automático por apunte (E1)', () => {
     })
   })
 
+  it('E6 ⚠️3: cerrada (CANCELLED o EXPIRED) la compra automática, el mismo apunte puede tener otra; mientras vive, no', async () => {
+    const venueId = await negocio()
+    const apunte = await cobro(venueId)
+    const automatica = { cobroAlVencerId: apunte.id, cobroSinLaDuena: true, importeMaximoCents: 120_000 }
+    const primera = await compra(venueId, automatica)
+    await expect(compra(venueId, automatica)).rejects.toMatchObject({ code: 'P2002' })
+    await prisma.hybridPurchase.update({ where: { id: primera.id }, data: { status: 'CANCELLED' } })
+    const segunda = await compra(venueId, automatica)
+    await expect(compra(venueId, automatica)).rejects.toMatchObject({ code: 'P2002' })
+    await prisma.hybridPurchase.update({ where: { id: segunda.id }, data: { status: 'EXPIRED' } })
+    await expect(compra(venueId, automatica)).resolves.toMatchObject({ cobroAlVencerId: apunte.id, status: 'QUOTED' })
+  })
+
   it('E6: un cobro automático sin tope no entra; «Pagar ahora» sin tope sí', async () => {
     const venueId = await negocio()
     const apunte = await cobro(venueId)

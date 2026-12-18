@@ -30,6 +30,15 @@ const NO_CUADRA = 'HYBRID_INVOICE_MISMATCH'
 
 /** E6 (R41, R43, R45): el plazo de un apunte es el fin de su cobertura más los 3 días; sin cobertura ya pasó. */
 const dentroDelPlazo = (fin: Date | null, reloj = Date.now()) => !!fin && reloj < masGracia(fin).getTime()
+/**
+ * E6 (⚠️3): un paso que cobra sólo corre si la cobertura de verdad terminó. Si un prepago confirmado mientras la compra esperaba
+ * (reinicio, conciliador) la alargó, es `CUBIERTO`: no se cobra y el apunte vuelve a PENDIENTE para cobrarse al nuevo fin.
+ */
+type ComoVa = 'COBRA' | 'VENCIDO' | 'CUBIERTO'
+const comoVaElPlazo = (fin: Date | null, reloj: number): ComoVa =>
+  !dentroDelPlazo(fin, reloj) ? 'VENCIDO' : fin!.getTime() > reloj ? 'CUBIERTO' : 'COBRA'
+/** Lo que deja el apunte cuando un paso no corre: fuera del plazo, VENCIDO; con la cobertura alargada, PENDIENTE. */
+const apunteSinCobrar = (como: Exclude<ComoVa, 'COBRA'>) => (como === 'CUBIERTO' ? 'PENDIENTE' : 'VENCIDO')
 type Cierre = 'CERRADA' | 'ENTREGADA' | 'EN_PROCESO'
 const ESTADO_DEL_CIERRE = { CERRADA: 'CANCELLED', ENTREGADA: 'ACTIVATION_PENDING', EN_PROCESO: 'PAYMENT_PENDING' } as const
 
@@ -167,9 +176,12 @@ export async function provisionHybridPurchase(venueId: string, purchaseId: strin
   const read = async (id: string) =>
     observar(await stripe.subscriptions.retrieve(id, { expand: ['latest_invoice'] }, STRIPE_DENTRO_DEL_CANDADO))
   await prisma.hybridPurchase.updateMany({ where: { id: purchaseId, venueId, status: 'ACCEPTED' }, data: { status: 'PROVISIONING' } })
-  // R41: antes de crear la suscripción, bajo los candados del plan, el plazo otra vez; fuera de él no se toca Stripe.
-  if (deApunte && !(await anotarEnElPlazo(venueId, purchaseId, 'SUBSCRIPTION', params)))
-    return terminar(await cerrarYApuntar(purchase, 'VENCIDO'))
+  // R41: antes de crear la suscripción, bajo los candados del plan, el plazo otra vez; fuera de él (o con la cobertura alargada por un
+  // prepago) no se toca Stripe.
+  if (deApunte) {
+    const plazo = await anotarEnElPlazo(venueId, purchaseId, 'SUBSCRIPTION', params)
+    if (!(plazo instanceof Date)) return terminar(await cerrarYApuntar(purchase, apunteSinCobrar(plazo)))
+  }
   const subscription = await recordedStripeWrite(
     purchaseId,
     'SUBSCRIPTION',
@@ -215,9 +227,15 @@ export async function provisionHybridPurchase(venueId: string, purchaseId: strin
     }
   }
   if (deApunte && invoice.status === 'open') {
-    // R43: el paso que cobra se anota bajo los candados y dentro del plazo; `perform` vuelve a mirar el reloj, el tope y la factura.
-    const fin = await anotarEnElPlazo(venueId, purchaseId, 'PAY_INVOICE', pedidoDelCobro(invoice.id, card))
-    if (!fin) return terminar(await cerrarYApuntar(purchase, 'VENCIDO'))
+    // R43: el paso que cobra se anota bajo los candados y dentro del plazo; `perform` vuelve a mirar el reloj, la cobertura, el tope y
+    // la factura.
+    const plazo = await anotarEnElPlazo(venueId, purchaseId, 'PAY_INVOICE', pedidoDelCobro(invoice.id, card))
+    if (!(plazo instanceof Date)) return terminar(await cerrarYApuntar(purchase, apunteSinCobrar(plazo)))
+    const fin = plazo
+    const comoVaAhora = async () => {
+      const reloj = Date.now()
+      return comoVaElPlazo((await loQueVence(venueId, new Date(reloj))).fin, reloj)
+    }
     const cuadra = (current: Stripe.Invoice) =>
       idOf(current.customer) === purchase.stripeCustomerId &&
       current.currency === 'mxn' &&
@@ -225,9 +243,16 @@ export async function provisionHybridPurchase(venueId: string, purchaseId: strin
       current.amount_due === toStripeAmount(new Prisma.Decimal(quote.dueNow))
     const sobraElTope = (current: Stripe.Invoice) =>
       purchase.importeMaximoCents === null || current.amount_due > purchase.importeMaximoCents
-    invoice = await pagarElApunte(purchaseId, invoice.id, card, current => dentroDelPlazo(fin) && cuadra(current) && !sobraElTope(current))
+    invoice = await pagarElApunte(
+      purchaseId,
+      invoice.id,
+      card,
+      async current => (await comoVaAhora()) === 'COBRA' && dentroDelPlazo(fin) && cuadra(current) && !sobraElTope(current),
+    )
     if (invoice.status !== 'paid') {
-      if (!dentroDelPlazo(fin)) return terminar(await cerrarYApuntar(purchase, 'VENCIDO'))
+      const como = await comoVaAhora()
+      if (como === 'CUBIERTO') return terminar(await cerrarYApuntar(purchase, 'PENDIENTE'))
+      if (como === 'VENCIDO' || !dentroDelPlazo(fin)) return terminar(await cerrarYApuntar(purchase, 'VENCIDO'))
       if (invoice.status === 'open' && (!cuadra(invoice) || sobraElTope(invoice)))
         return terminar(await cerrarYApuntar(purchase, 'REVISAR', invoice.amount_due))
       // Un rechazo del banco deja la factura abierta, como hoy: el apunte queda en FALLO y la dueña recibe su correo.
@@ -372,8 +397,10 @@ function payWithFrozenCard(purchaseId: string, invoiceId: string, card: string):
 // ── Planes libres E6: la compra de un apunte (`cobroSinLaDuena`) ─────────────────────────────────────────────────────────────
 
 type CompraDeApunte = { id: string; venueId: string; stripeCustomerId: string | null; cobroAlVencerId: string | null }
-type EstadoDelApunte = 'VENCIDO' | 'REVISAR' | 'FALLO'
+type EstadoDelApunte = 'VENCIDO' | 'REVISAR' | 'FALLO' | 'PENDIENTE'
 const AVISO_DEL_ESTADO = { FALLO: 'COBRO_FALLIDO', REVISAR: 'IMPORTE_CAMBIO' } as const
+/** El correo del estado: sólo FALLO y REVISAR llevan uno. */
+const avisoDe = (estado: EstadoDelApunte) => (estado === 'FALLO' || estado === 'REVISAR' ? AVISO_DEL_ESTADO[estado] : null)
 
 /** El importe de una factura expandida (el del correo IMPORTE_CAMBIO). */
 const importeDe = (invoice: Stripe.Invoice | string | null) => (invoice && typeof invoice === 'object' ? invoice.amount_due : undefined)
@@ -385,17 +412,25 @@ const pedidoDelCobro = (invoiceId: string, card: string | undefined) => {
 }
 
 /**
- * R41, R43: anota el paso (`SUBSCRIPTION` o `PAY_INVOICE`) bajo los candados del plan y sólo dentro del plazo; fuera de él no anota
- * nada y devuelve null. El INSERT del paso toma la fila de la compra (disparador), el mismo candado que el cierre: un paso no se anota
- * después de cerrar. Ninguna llamada a Stripe ocurre dentro de esta transacción.
+ * R41, R43: anota el paso (`SUBSCRIPTION` o `PAY_INVOICE`) bajo los candados del plan, sólo dentro del plazo y con la cobertura de
+ * verdad terminada (⚠️3); si no, no anota nada y devuelve por qué (`VENCIDO` o `CUBIERTO`). El INSERT del paso toma la fila de la
+ * compra (disparador), el mismo candado que el cierre: un paso no se anota después de cerrar. Ninguna llamada a Stripe ocurre dentro
+ * de esta transacción.
  */
-async function anotarEnElPlazo(venueId: string, purchaseId: string, step: string, request: object): Promise<Date | null> {
+async function anotarEnElPlazo(
+  venueId: string,
+  purchaseId: string,
+  step: string,
+  request: object,
+): Promise<Date | Exclude<ComoVa, 'COBRA'>> {
   try {
     return await prisma.$transaction(
       async tx => {
         await tomarCandadosDelPlan(tx, venueId, { esperar: true })
-        const { fin } = await loQueVence(venueId, new Date(), tx)
-        if (!dentroDelPlazo(fin)) return null
+        const reloj = new Date()
+        const { fin } = await loQueVence(venueId, reloj, tx)
+        const como = comoVaElPlazo(fin, reloj.getTime())
+        if (como !== 'COBRA') return como
         await tx.hybridBillingOperation.upsert({
           where: { purchaseId_step: { purchaseId, step } },
           create: {
@@ -406,7 +441,7 @@ async function anotarEnElPlazo(venueId: string, purchaseId: string, step: string
           },
           update: {},
         })
-        return fin
+        return fin!
       },
       { timeout: TIMEOUT_CON_ESPERA_DEL_CANDADO_MS },
     )
@@ -417,10 +452,16 @@ async function anotarEnElPlazo(venueId: string, purchaseId: string, step: string
 
 /**
  * R43: el cobro de la factura de un apunte. `perform` relee la factura justo antes de `invoices.pay` y no paga si ya no está abierta,
- * si pasó el plazo o la ventana de la llave, o si `debePagar` la rechaza (tope, o ya no es la cotizada): la devuelve tal cual y quien
- * llama decide. Un rechazo del banco también devuelve la factura (abierta e intentada). Anotado el resultado, nunca se repite.
+ * si pasó la ventana de la llave, o si `debePagar` la rechaza (plazo, cobertura alargada, tope, o ya no es la cotizada): la devuelve
+ * tal cual y quien llama decide. Un rechazo del banco también devuelve la factura (abierta e intentada). Anotado el resultado, nunca se
+ * repite.
  */
-function pagarElApunte(purchaseId: string, invoiceId: string, card: string | undefined, debePagar: (invoice: Stripe.Invoice) => boolean) {
+function pagarElApunte(
+  purchaseId: string,
+  invoiceId: string,
+  card: string | undefined,
+  debePagar: (invoice: Stripe.Invoice) => Promise<boolean>,
+) {
   const retrieve = () => stripe.invoices.retrieve(invoiceId, {}, STRIPE_DENTRO_DEL_CANDADO)
   return recordedStripeWrite(
     purchaseId,
@@ -428,7 +469,7 @@ function pagarElApunte(purchaseId: string, invoiceId: string, card: string | und
     pedidoDelCobro(invoiceId, card),
     async (saved, idempotencyKey, limite) => {
       const current = await retrieve()
-      if (current.status !== 'open' || Date.now() >= limite || !debePagar(current)) return current
+      if (current.status !== 'open' || !(await debePagar(current)) || Date.now() >= limite) return current
       try {
         return await stripe.invoices.pay(
           saved.invoice,
@@ -448,23 +489,32 @@ function pagarElApunte(purchaseId: string, invoiceId: string, card: string | und
   )
 }
 
-/** La fecha del correo del apunte: el día local del fin de su cobertura, como E5. VENCIDO no lleva correo. */
+/** La fecha del correo del apunte: el día local del fin de su cobertura, como E5. VENCIDO y PENDIENTE no llevan correo. */
 async function paraFechaDelAviso(venueId: string, estado: EstadoDelApunte, fin: Date | null): Promise<Date | null> {
-  if (estado === 'VENCIDO' || !fin) return null
+  if (!avisoDe(estado) || !fin) return null
   const venue = await prisma.venue.findUnique({ where: { id: venueId }, select: { timezone: true } })
   return diaLocal(fin, zonaValida(venue?.timezone))
 }
 
-/** COBRANDO → estado con CAS; en la misma transacción, el correo registrado (FALLO, REVISAR) y la bitácora. */
+/**
+ * COBRANDO → estado con CAS; en la misma transacción, el correo registrado (FALLO, REVISAR) y la bitácora. VENCIDO también sale de
+ * FALLO (⚠️2: su compra cerró después del corte). PENDIENTE (⚠️3: la cobertura se alargó) suelta la compra: E5 cobra al nuevo fin
+ * con otra.
+ */
 const anotarElApunte =
   (compra: CompraDeApunte, estado: EstadoDelApunte, motivo: string, paraFecha: Date | null, importeCents?: number) =>
   async (tx: Prisma.TransactionClient): Promise<boolean> => {
     const cambio = await tx.cobroAlVencer.updateMany({
-      where: { venueId: compra.venueId, purchaseId: compra.id, estado: 'COBRANDO' },
-      data: { estado, revision: { increment: 1 } },
+      where: {
+        venueId: compra.venueId,
+        purchaseId: compra.id,
+        estado: estado === 'VENCIDO' ? { in: ['COBRANDO', 'FALLO'] } : 'COBRANDO',
+      },
+      data: { estado, revision: { increment: 1 }, ...(estado === 'PENDIENTE' ? { purchaseId: null } : {}) },
     })
     if (cambio.count !== 1) return false
-    if (paraFecha && estado !== 'VENCIDO') await registrarAviso(compra.venueId, AVISO_DEL_ESTADO[estado], paraFecha, tx, importeCents)
+    const aviso = avisoDe(estado)
+    if (paraFecha && aviso) await registrarAviso(compra.venueId, aviso, paraFecha, tx, importeCents)
     await writeLegacyActivityAuditTx(tx, {
       staffId: null,
       venueId: compra.venueId,
@@ -478,8 +528,9 @@ const anotarElApunte =
 
 /** Después del commit: el correo ya quedó registrado; si este envío falla, el reintento de avisos lo manda. */
 async function mandarElAviso(compra: CompraDeApunte, estado: EstadoDelApunte, paraFecha: Date | null, importeCents?: number) {
-  if (!paraFecha || estado === 'VENCIDO') return
-  await mandarAviso(compra.venueId, AVISO_DEL_ESTADO[estado], paraFecha, { importeCents }).catch(error =>
+  const aviso = avisoDe(estado)
+  if (!paraFecha || !aviso) return
+  await mandarAviso(compra.venueId, aviso, paraFecha, { importeCents }).catch(error =>
     logger.warn('Planes libres: el aviso del cobro no salió; lo reintenta el barrido', {
       venueId: compra.venueId,
       purchaseId: compra.id,
@@ -497,12 +548,21 @@ async function apuntarCobro(compra: CompraDeApunte, estado: EstadoDelApunte, mot
 
 /**
  * Cierra la compra del apunte y, si quedó cerrada, deja el apunte en `estado` en la MISMA transacción del cierre (o en una propia si
- * ya estaba cerrada). Un FALLO fuera del plazo es VENCIDO. Entregada o con el cobro en proceso, el apunte no cambia.
+ * ya estaba cerrada). Un FALLO o un REVISAR fuera del plazo es VENCIDO, sin correo; con la cobertura alargada (⚠️3), PENDIENTE.
+ * Entregada o con el cobro en proceso, el apunte no cambia.
  */
 async function cerrarYApuntar(compra: CompraDeApunte, estado: EstadoDelApunte, importeCents?: number): Promise<Cierre> {
-  const fin = estado === 'VENCIDO' ? null : (await loQueVence(compra.venueId, new Date())).fin
-  if (estado === 'FALLO' && !dentroDelPlazo(fin)) estado = 'VENCIDO'
-  const motivo = { VENCIDO: 'FUERA_DEL_PLAZO', REVISAR: 'IMPORTE_DISTINTO', FALLO: 'SIN_COBRAR_EN_SU_VENTANA' }[estado]
+  const fin = avisoDe(estado) ? (await loQueVence(compra.venueId, new Date())).fin : null
+  if (avisoDe(estado)) {
+    const como = comoVaElPlazo(fin, Date.now())
+    if (como !== 'COBRA') estado = apunteSinCobrar(como)
+  }
+  const motivo = {
+    VENCIDO: 'FUERA_DEL_PLAZO',
+    REVISAR: 'IMPORTE_DISTINTO',
+    FALLO: 'SIN_COBRAR_EN_SU_VENTANA',
+    PENDIENTE: 'COBERTURA_ALARGADA',
+  }[estado]
   const paraFecha = await paraFechaDelAviso(compra.venueId, estado, fin)
   const anotar = anotarElApunte(compra, estado, motivo, paraFecha, importeCents)
   let anotado = false

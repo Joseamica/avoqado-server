@@ -363,6 +363,17 @@ describe('E3 · la entrega de BASICO_2', () => {
     expect(await prisma.cobroAlVencer.findUniqueOrThrow({ where: { id: suyo.id } })).toMatchObject({ estado: 'HECHO', revision: 2 })
   })
 
+  it('E6 ⚠️1 (R35): «Pagar ahora» paga la factura abierta tras el rechazo del banco: el apunte en FALLO de esta compra queda HECHO', async () => {
+    const venueId = await negocio()
+    const suyo = await apunte(venueId, { estado: 'FALLO', planId: 'BASICO_2', publicationId: 'pub_que_vio' })
+    const precompra = await compraDeBasico(venueId, { cobroAlVencerId: suyo.id })
+    await aprovisionar(venueId, precompra.purchaseId)
+    await expect(reconcileHybridInvoice(venueId, precompra.purchaseId, precompra.invoiceId)).resolves.toMatchObject({
+      status: 'ACTIVE',
+    })
+    expect(await prisma.cobroAlVencer.findUniqueOrThrow({ where: { id: suyo.id } })).toMatchObject({ estado: 'HECHO', revision: 2 })
+  })
+
   it('Stripe cancela en el día 2 de los 3: el contrato no termina y el acceso sigue hasta el fin de la gracia', async () => {
     const venueId = await negocio()
     const ahora = Math.floor(Date.now() / 1000)

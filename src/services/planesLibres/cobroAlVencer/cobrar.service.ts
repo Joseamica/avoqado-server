@@ -5,7 +5,8 @@
  *  2. si el negocio ya no sigue en su plan (pasaron sus 3 días), el apunte queda VENCIDO sin cobrar (R36);
  *  3. con otra compra híbrida en curso, se queda PENDIENTE para la siguiente pasada (la guardia de compra pendiente de hoy);
  *  4. en Stripe, su tarjeta (o la ligada con la misma huella) debe seguir ligada al cliente; si no, FALLO y el correo COBRO_FALLIDO;
- *  5. cotiza la publicación EXACTA del apunte con esa tarjeta y acepta con la llave `cobro-<apunte>`; dentro de la transacción de la
+ *  5. cotiza la publicación EXACTA del apunte con esa tarjeta y acepta con la llave `cobro-<apunte>-<revisión>` (E6 ⚠️3: un apunte
+ *     que vuelve a PENDIENTE porque un prepago alargó la cobertura se cobra al nuevo fin con otra compra); dentro de la transacción de la
  *     aceptación (`alAceptar`, después del candado de obligaciones: R12) toma `lockSeatCap`, vuelve a leer el apunte, la cobertura y
  *     el plazo, y lo pasa a COBRANDO con la compra. Si algo cambió, nada queda aceptado y el apunte sigue PENDIENTE;
  *  6. después de confirmar, `provisionHybridPurchase` (el cobro sin la dueña es de E6). Si el proceso muere aquí, el conciliador de
@@ -129,7 +130,7 @@ async function cobrarUno(apunte: CobroAlVencer, ahora: Date): Promise<Desenlace>
     venueId,
     quien,
     cotizacion.id,
-    { quoteHash: cotizacion.quoteHash, clientKey: `cobro-${apunte.id}` },
+    { quoteHash: cotizacion.quoteHash, clientKey: `cobro-${apunte.id}-${apunte.revision}` },
     {
       cobroAlVencerId: apunte.id,
       cobroSinLaDuena: true,

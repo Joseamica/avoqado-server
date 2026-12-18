@@ -172,7 +172,7 @@ describe('cobrarApuntesVencidos', () => {
       VENUE,
       'staff_1',
       'hp_1',
-      { quoteHash: 'a'.repeat(64), clientKey: 'cobro-cav_1' },
+      { quoteHash: 'a'.repeat(64), clientKey: 'cobro-cav_1-1' },
       expect.objectContaining({ cobroAlVencerId: 'cav_1', cobroSinLaDuena: true, importeMaximoCents: 58000 }),
     )
     // Dentro de la transacción de la aceptación: el candado del equipo y la relectura del apunte, la cobertura y el plazo.
@@ -258,13 +258,26 @@ describe('cobrarApuntesVencidos', () => {
     expect(apuntes[0]).toEqual(expect.objectContaining({ estado: 'PENDIENTE', revision: 1 }))
   })
 
-  it('dos procesos a la vez: una sola compra (llave cobro-<id>) y un solo cargo', async () => {
+  it('dos procesos a la vez: una sola compra (llave cobro-<id>-<revisión>) y un solo cargo', async () => {
     const [a, b] = await Promise.all([cobrarApuntesVencidos(HACE_4_MIN), cobrarApuntesVencidos(HACE_4_MIN)])
     expect(a.cobrando + b.cobrando).toBe(1)
     expect(a.pospuestos + b.pospuestos).toBe(1)
-    expect([...compras.values()]).toEqual([expect.objectContaining({ clientKey: 'cobro-cav_1' })])
+    expect([...compras.values()]).toEqual([expect.objectContaining({ clientKey: 'cobro-cav_1-1' })])
     expect(mockProvision).toHaveBeenCalledTimes(1)
     expect(apuntes[0]).toEqual(expect.objectContaining({ estado: 'COBRANDO', revision: 2 }))
+  })
+
+  it('E6 ⚠️3: el apunte que volvió a PENDIENTE (un prepago cerró su compra) se cobra al nuevo fin con otra compra y otra llave', async () => {
+    expect((await cobrarApuntesVencidos(HACE_4_MIN)).cobrando).toBe(1)
+    // E6 cerró esa compra sin cobrar y devolvió el apunte (revision + 1, sin compra).
+    compras.get('cobro-cav_1-1')!.status = 'CANCELLED'
+    Object.assign(apuntes[0], { estado: 'PENDIENTE', purchaseId: null, revision: apuntes[0].revision + 1 })
+    // Termina la cobertura que alargó el prepago.
+    const despues = new Date(HACE_4_MIN.getTime() + 30 * DIA)
+    mockLoQueVence.mockResolvedValue({ manda: null, fin: new Date(FIN.getTime() + 30 * DIA), alFin: null, quedaClasico: false })
+    expect(await cobrarApuntesVencidos(despues)).toEqual({ cobrando: 1, vencidos: 0, pospuestos: 0, fallidos: 0 })
+    expect([...compras.keys()]).toEqual(['cobro-cav_1-1', 'cobro-cav_1-3'])
+    expect(apuntes[0]).toEqual(expect.objectContaining({ estado: 'COBRANDO', purchaseId: 'hp_2', revision: 4 }))
   })
 
   it('la tarjeta del apunte ya no está ligada y no hay otra con su huella: FALLO, correo y sin compra', async () => {
