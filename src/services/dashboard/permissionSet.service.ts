@@ -38,6 +38,22 @@ function exigirDependencias(partida: readonly string[], lista: readonly string[]
   }
 }
 
+const NIVELES_DE_PARTIDA = ['CASHIER', 'MANAGER', 'ADMIN'] as const
+
+/** Sin nivel (panel viejo): pasa si cuadra con alguno de los niveles de fábrica; si con ninguno, el error del primero. */
+function exigirContraAlgunNivel(lista: readonly string[]): void {
+  let primerError: unknown
+  for (const nivel of NIVELES_DE_PARTIDA) {
+    try {
+      exigirDependencias(DEFAULT_PERMISSIONS[nivel], lista)
+      return
+    } catch (e) {
+      primerError ??= e
+    }
+  }
+  throw primerError
+}
+
 /**
  * Privilege-escalation guard: a caller may only put permissions in a set that their own
  * role already grants. Without this, an ADMIN could fold `*:*` (or OWNER-only perms) into
@@ -100,8 +116,10 @@ export async function create(venueId: string, recibido: CreatePermissionSetInput
   // Privilege-escalation guard: can't grant permissions above the caller's own role.
   assertCanGrant(callerRole, data.permissions)
   // Contra el nivel de fábrica del que partió el editor, con la lista del SERVIDOR (quien llama no puede decir «ya venía así»; Codex
-  // r1 #1). Un panel que no lo dice (el de antes de este cambio) crea como antes (Codex r1 #3).
+  // r1 #1). Un panel que no lo dice (el de antes de este cambio) pasa sólo si cuadra con alguno de los niveles: lo único que se le
+  // perdona son los huecos que ya traen las listas de fábrica, y se acaba solo cuando esas listas los cierren (Codex r2 #1).
   if (data.nivel) exigirDependencias(DEFAULT_PERMISSIONS[data.nivel], data.permissions)
+  else exigirContraAlgunNivel(data.permissions)
   // Después del candado: lo que agrega el servidor no es algo que el llamador se esté otorgando, es lo que ya se veía.
   const permissions = conHistorialDelEquipo(data.permissions, data.withoutTeamSalesHistory === true)
 

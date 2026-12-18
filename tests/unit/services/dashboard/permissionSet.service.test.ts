@@ -318,12 +318,23 @@ describe('PermissionSet Service', () => {
       await expect(r).rejects.toMatchObject({ code: 'EDITOR_DESACTUALIZADO' })
     })
 
-    // Codex r1 #3: un panel viejo (sin `nivel`) crea como antes, sin esta revisión (al recargar ya trae la nueva).
-    it('crear desde un panel que no dice de qué nivel partió: se crea como antes', async () => {
+    // Codex r2 #1: un panel viejo (sin `nivel`) también se revisa. Sólo pasa lo que ya trae alguno de los niveles de fábrica del
+    // SERVIDOR (los huecos de fábrica), nunca algo que quien llama diga que «ya venía así».
+    it.each(['CASHIER', 'MANAGER', 'ADMIN'] as const)(
+      'un panel que no dice de qué nivel partió crea el nivel de fábrica %s tal cual',
+      async nivel => {
+        prismaMock.permissionSet.count.mockResolvedValue(0)
+        prismaMock.permissionSet.create.mockResolvedValue(mockPermissionSet())
+        await create('venue-1', { name: 'Caja', permissions: [...DEFAULT_PERMISSIONS[nivel]] }, 'staff-1')
+        expect(prismaMock.permissionSet.create).toHaveBeenCalled()
+      },
+    )
+
+    it('🔴 un panel que no dice de qué nivel partió, con una casilla sin lo que necesita: «Recarga la página» y no se crea', async () => {
       prismaMock.permissionSet.count.mockResolvedValue(0)
-      prismaMock.permissionSet.create.mockResolvedValue(mockPermissionSet())
-      await create('venue-1', { name: 'Caja', permissions: ['orders:read', 'cash-drawer:pos-section'] }, 'staff-1')
-      expect(prismaMock.permissionSet.create).toHaveBeenCalled()
+      const r = create('venue-1', { name: 'Caja', permissions: ['orders:read', 'cash-drawer:pos-section'] }, 'staff-1')
+      await expect(r).rejects.toMatchObject({ code: 'EDITOR_DESACTUALIZADO' })
+      expect(prismaMock.permissionSet.create).not.toHaveBeenCalled()
     })
 
     // Codex r1 #2: «Enviar en lote» necesita «tpv-commands:bulk», que un conjunto no puede guardar (no es casilla): no se exige.
