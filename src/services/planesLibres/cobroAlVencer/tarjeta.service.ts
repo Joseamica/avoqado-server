@@ -209,7 +209,9 @@ async function respuestaDe(apunte: CobroAlVencer): Promise<TarjetaAplicada> {
   // Un apunte que ya no está pendiente (reemplazado, quitado, cobrado) ya no es la tarjeta que se cobrará.
   if (apunte.estado !== 'PENDIENTE') return { aplicada: false, apunte }
   const venue = await prisma.venue.findUnique({ where: { id: apunte.venueId }, select: { timezone: true } })
-  return { aplicada: true, apunte, mensaje: mensajeDeCobro(await finDeCobertura(apunte.venueId, new Date()), venue?.timezone ?? null) }
+  // La tarjeta ya quedó guardada: la fecha sólo se muestra. Con una lectura incompleta la ruta y el webhook no fallan después de guardar.
+  const fin = await finDeCobertura(apunte.venueId, new Date(), prisma, { degradar: true })
+  return { aplicada: true, apunte, mensaje: mensajeDeCobro(fin, venue?.timezone ?? null) }
 }
 
 /**

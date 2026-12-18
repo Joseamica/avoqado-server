@@ -73,7 +73,7 @@ import {
   sincronizarTierDelNegocio,
   terminarContratoLocal,
 } from '@/services/planesLibres/contratoLocal.service'
-import { planQueManda, tomarCandadosDelPlan } from '@/services/planesLibres/planQueManda'
+import { LecturaIncompletaError, planQueManda, tomarCandadosDelPlan } from '@/services/planesLibres/planQueManda'
 
 const HORA = 3_600_000
 const DIA = 24 * HORA
@@ -210,7 +210,10 @@ describe('el corte de un contrato v2 vencido por su periodo', () => {
     expect(ajustarEquipoEn).not.toHaveBeenCalled()
     expect(writeLegacyActivityAuditTx).toHaveBeenCalledWith(
       prismaMock,
-      expect.objectContaining({ action: 'PLAN_PASO_A_GRATIS', data: { contratos: [], hibridos: [CONTRATO.id], fin: FIN.toISOString() } }),
+      expect.objectContaining({
+        action: 'PLAN_PASO_A_GRATIS',
+        data: { contratos: [], hibridos: [CONTRATO.id], fin: FIN.toISOString(), planId: 'PRO' },
+      }),
     )
     expect(prismaMock.avisoDelPlan.createMany).toHaveBeenCalledWith({
       data: [{ venueId: V, tipo: 'PASO_A_GRATIS', paraFecha: new Date('2026-12-16T00:00:00.000Z'), planId: 'PRO' }],
@@ -474,7 +477,7 @@ describe('la prórroga de la espera (decisión 6)', () => {
       prismaMock,
       expect.objectContaining({
         action: 'PLAN_PASO_A_GRATIS',
-        data: { contratos: [PRORROGA.id], hibridos: [CONTRATO.id], fin: AHORA.toISOString() },
+        data: { contratos: [PRORROGA.id], hibridos: [CONTRATO.id], fin: AHORA.toISOString(), planId: 'PRO' },
       }),
     )
   })
@@ -494,5 +497,50 @@ describe('barrerVencidos', () => {
       { venueId: b, motivo: 'COBRANDO' },
     ])
     expect(prismaMock.$queryRaw).toHaveBeenCalledTimes(1)
+  })
+})
+
+// Olas 11 a 13 de D sobre el corte con tarjeta: la lectura del plan es estricta; una incompleta pospone sin escribir nada y lo de Stripe
+// que ya se hizo no se repite (cada paso anotado). El nombre del plan que terminó sólo da el texto: genérico, y el corte sigue.
+describe('lectura incompleta del plan (olas 11-13 de D) en el corte con tarjeta', () => {
+  const ilegibleSi = (cuando: (t: Date) => boolean) =>
+    (planQueManda as jest.Mock).mockImplementation(async (_v: string, t: Date) => {
+      if (cuando(t)) throw new LecturaIncompletaError([V])
+      return t.getTime() < AHORA.getTime() ? plan('HIBRIDO', { contratoId: CONTRATO.id, planId: 'PRO' }) : plan('NINGUNO')
+    })
+
+  it('la cobertura de ahora no se lee → LECTURA_INCOMPLETA sin commit ni aviso; la siguiente pasada corta sin cancelar otra vez', async () => {
+    ilegibleSi(t => t.getTime() >= AHORA.getTime())
+    expect(await barrerNegocio(V, AHORA)).toBe('LECTURA_INCOMPLETA')
+    expect(s.subsCancel).toHaveBeenCalledTimes(1)
+    expect(orden).not.toContain('commit')
+    expect(prismaMock.avisoDelPlan.createMany).not.toHaveBeenCalled()
+    ;(planQueManda as jest.Mock).mockImplementation(async (_v: string, t: Date) =>
+      t.getTime() < AHORA.getTime() ? plan('HIBRIDO', { contratoId: CONTRATO.id, planId: 'PRO' }) : plan('NINGUNO'),
+    )
+    expect(await barrerNegocio(V, AHORA)).toBe('A_GRATIS')
+    expect(s.subsCancel).toHaveBeenCalledTimes(1)
+  })
+
+  it('el plan que terminó no se lee → corta igual, con el nombre genérico (planId null) en la auditoría y el aviso', async () => {
+    ilegibleSi(t => t.getTime() < AHORA.getTime())
+    expect(await barrerNegocio(V, AHORA)).toBe('A_GRATIS')
+    expect(writeLegacyActivityAuditTx).toHaveBeenCalledWith(
+      prismaMock,
+      expect.objectContaining({ action: 'PLAN_PASO_A_GRATIS', data: expect.objectContaining({ planId: null }) }),
+    )
+    expect(prismaMock.avisoDelPlan.createMany).toHaveBeenCalledWith({
+      data: [expect.objectContaining({ tipo: 'PASO_A_GRATIS', planId: null })],
+      skipDuplicates: true,
+    })
+  })
+
+  it('esperando un cobro, el plan que copiaría la prórroga no se lee → LECTURA_INCOMPLETA, sin prórroga ni corte', async () => {
+    ilegibleSi(t => t.getTime() < AHORA.getTime())
+    s.invoiceVoid.mockRejectedValue(Object.assign(new Error('procesando'), { type: 'StripeInvalidRequestError' }))
+    expect(await barrerNegocio(V, AHORA)).toBe('LECTURA_INCOMPLETA')
+    expect(crearContratoLocal).not.toHaveBeenCalled()
+    expect(s.subsCancel).not.toHaveBeenCalled()
+    expect(prismaMock.hybridContract.updateMany).not.toHaveBeenCalled()
   })
 })

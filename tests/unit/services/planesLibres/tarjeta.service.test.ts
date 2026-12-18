@@ -439,3 +439,23 @@ describe('E4 · ronda 1 de arreglos', () => {
     expect(s.detach).not.toHaveBeenCalled()
   })
 })
+
+// Olas 11 a 13 de D: el lector del plan es estricto. Al guardar la tarjeta, la cobertura que decide (dentro del candado) lo es; la
+// fecha del mensaje, ya guardada la tarjeta, sólo se muestra y degrada: la ruta y el webhook no fallan después de guardar.
+describe('lectura incompleta del plan (olas 11-13 de D)', () => {
+  it('la cobertura del candado no se lee → 503 sin apunte; ya guardada, el mensaje no la necesita', async () => {
+    const { LecturaIncompletaError } = jest.requireActual('@/services/planesLibres/planQueManda')
+    mockFin.mockRejectedValueOnce(new LecturaIncompletaError([VENUE]))
+    await expect(aplicarTarjeta('seti_1', VENUE)).rejects.toMatchObject({ code: 'LECTURA_INCOMPLETA', statusCode: 503 })
+    expect(apuntes).toHaveLength(0)
+
+    mockFin.mockImplementation(async (...a: unknown[]) => {
+      if ((a[3] as { degradar?: boolean } | undefined)?.degradar) return null
+      return FIN
+    })
+    const r = await aplicarTarjeta('seti_1', VENUE)
+    expect(r).toMatchObject({ aplicada: true, mensaje: 'Listo. Tu tarjeta quedó guardada' })
+    expect(apuntes).toHaveLength(1)
+    expect(mockFin).toHaveBeenLastCalledWith(VENUE, expect.any(Date), expect.anything(), { degradar: true })
+  })
+})

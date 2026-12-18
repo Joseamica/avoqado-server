@@ -30,6 +30,9 @@ const REVISADOS: Record<string, { veces: number; porque: string }> = {
   'services/dashboard/seatReconciliation.service.ts': { veces: 1, porque: 'estado del equipo (sólo se muestra)' },
   // El botón «Sube a…» de un correo: un extra que, si falla, el correo sale sin él.
   'services/planesLibres/toques.service.ts': { veces: 1, porque: 'sugerencia «Sube a…» de un correo' },
+  // La fecha del mensaje «tu tarjeta se cobrará el…» DESPUÉS de guardar la tarjeta (ruta y webhook `setup_intent.succeeded`): sólo se
+  // muestra. Lo que decide en E (prepararTarjeta, aplicar, quitar, cambiar intervalo, cobrar, pagar ahora, el barrido) es estricto.
+  'services/planesLibres/cobroAlVencer/tarjeta.service.ts': { veces: 1, porque: 'mensaje tras guardar la tarjeta (sólo se muestra)' },
 }
 
 const archivos = (dir: string): string[] =>
