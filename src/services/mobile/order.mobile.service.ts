@@ -2582,9 +2582,11 @@ async function revisarLasPersonasDeLaCita(
   if (lugares == null) return
   const rechazo = rechazoPorLasPersonas(reserva, input.personasDeLaCita, lugares)
   if (!rechazo) return
-  // Si la cita ya tiene su cuenta, manda el «cóbrala ahí» de siempre (en línea y en la cola lo dice el alta más abajo, con su caso):
-  // ajustar el carrito no serviría (Codex código r1 #2).
-  if (await rechazoPorLaCuentaDeLaCita(tx, { reservationId, venueId })) return
+  // Si la cita ya tiene su cuenta, manda el «cóbrala ahí» de siempre: ajustar el carrito no serviría (Codex código r1 #2). Se lanza
+  // aquí y no se deja al índice, que ya no protege si esa cuenta se cancela antes del alta (r2 #1); en la cola lo convierte en 400 y
+  // su caso `rechazoDeVentaDeCitaUnida`, como el de la cuenta unida.
+  const porSuCuenta = await rechazoPorLaCuentaDeLaCita(tx, { reservationId, venueId })
+  if (porSuCuenta) throw porSuCuenta
   if (input.isOfflineReplay !== true) throw rechazo
   // «Pagar después» de la cola: no se recibió dinero, sólo nacería una deuda corta. Va a «Operaciones por revisar» con el motivo (400,
   // como los rechazos de la cita de D2), sin caso de dinero (Codex plan r1 #2).
