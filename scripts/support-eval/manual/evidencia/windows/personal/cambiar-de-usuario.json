@@ -168,14 +168,14 @@
       "linea": 415
     },
     {
-      "ruta": "Si aparece: el bloqueo suma lo pendiente, lo retenido y lo RECHAZADO de la cola",
+      "ruta": "Si aparece: el bloqueo suma lo pendiente y lo retenido de la cola, no lo rechazado",
       "archivo": "app/src/main/java/com/avoqado/pos/core/data/sync/SyncOutbox.kt",
-      "linea": 899
+      "linea": 909
     },
     {
-      "ruta": "Si aparece: y los cobros fallidos",
+      "ruta": "Si aparece: y los cobros sin subir, no los fallidos",
       "archivo": "app/src/main/java/com/avoqado/pos/payment/data/PaymentSyncService.kt",
-      "linea": 1551
+      "linea": 1643
     },
     {
       "ruta": "Si aparece: lo rechazado sale en Operaciones por revisar",
