@@ -25,6 +25,7 @@ import { PRIVATE_PREFIX, signPrivateFileUrl } from '@/services/privateStorage.se
 import prisma from '@/utils/prismaClient'
 import { stripeCobraUnPlan } from '../sinPlanQueStripeCobre'
 import { loQueVence } from '../planQueManda'
+import { PLANES_LIBRES_LISTOS } from '@/services/billing/planesLibresListos'
 import { cotizar, finPagado, precio, type Cotizacion, type Opcion } from './cotizacion'
 import { MENSAJE_CONFIRMAR_CON_TARJETA } from './intentos.service'
 
@@ -435,7 +436,8 @@ export async function detalleDelAviso(intentoId: string) {
           prisma.intentoDePago.count({ where: paraLigarWhere }),
         ]).then(([items, total]) => ({ items: items.map(resumen), total }))
       : Promise.resolve(null),
-    tarjetaGuardada(venueId, ahora, tz),
+    // Codex b1e r1 #5: apagado, el detalle es el de antes (ni la línea ni su lectura).
+    PLANES_LIBRES_LISTOS ? tarjetaGuardada(venueId, ahora, tz) : Promise.resolve(null),
   ])
 
   // El caso de dinero de cada abono sin aplicar: su llave, o la que abrió `corregirAbono` (`<llave>:<instante>`); el abierto primero.
@@ -521,7 +523,7 @@ export async function detalleDelAviso(intentoId: string) {
     })),
     pagaConTarjeta,
     textoDeTarjeta: pagaConTarjeta === null ? TEXTO_DE_AVISOS.SIN_STRIPE : pagaConTarjeta ? MENSAJE_CONFIRMAR_CON_TARJETA : null,
-    tarjetaGuardada: tarjeta,
+    ...(PLANES_LIBRES_LISTOS ? { tarjetaGuardada: tarjeta } : {}),
     compraEnCurso: compra ? { purchaseId: compra.id, texto: TEXTO_DE_AVISOS.COMPRA_EN_CURSO } : null,
     pedidosDeTerminal: { items: await Promise.all(pedidos.map(pedidoParaElFounder)), total: totalDePedidos },
     paraLigar,

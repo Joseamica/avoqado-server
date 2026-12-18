@@ -17,6 +17,13 @@ jest.mock('@/services/planesLibres/pagoManual/cotizacion', () => ({
   finPagado: jest.fn(),
 }))
 jest.mock('@/services/planesLibres/sinPlanQueStripeCobre', () => ({ stripeCobraUnPlan: jest.fn() }))
+let mockListos = true
+jest.mock('@/services/billing/planesLibresListos', () => ({
+  ...jest.requireActual('@/services/billing/planesLibresListos'),
+  get PLANES_LIBRES_LISTOS() {
+    return mockListos
+  },
+}))
 const mockVence = jest.fn()
 jest.mock('@/services/planesLibres/planQueManda', () => ({
   ...jest.requireActual('@/services/planesLibres/planQueManda'),
@@ -527,6 +534,21 @@ describe('detalleDelAviso', () => {
     )
     prismaMock.cobroAlVencer.findFirst.mockReset()
     mockVence.mockReset()
+  })
+
+  it('(Codex b1e r1 #5) con el interruptor apagado el detalle no trae `tarjetaGuardada` ni lee la tarjeta, como develop', async () => {
+    mockListos = false
+    try {
+      const aviso = sembrar({ estado: 'AVISADO' })
+      prismaMock.cobroAlVencer.findFirst.mockResolvedValue({ id: 'capunte00000000000000001', estado: 'PENDIENTE' } as never)
+      const d = await detalleDelAviso(aviso.id)
+      expect(d).not.toHaveProperty('tarjetaGuardada')
+      expect(prismaMock.cobroAlVencer.findFirst).not.toHaveBeenCalled()
+      expect(mockVence).not.toHaveBeenCalled()
+    } finally {
+      mockListos = true
+      prismaMock.cobroAlVencer.findFirst.mockReset()
+    }
   })
 
   it('E9 (menor #9) · con la tarjeta cobrándose: «Tiene tarjeta guardada: se está cobrando»', async () => {

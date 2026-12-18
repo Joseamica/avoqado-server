@@ -2,6 +2,13 @@ import type { McpScope } from '@/mcp/scope'
 import { prismaMock } from '@tests/__helpers__/setup'
 import { definicionV2DePrueba, punteroA } from '@tests/__helpers__/planOfferFixtures'
 
+let mockListos = false
+jest.mock('@/services/billing/planesLibresListos', () => ({
+  ...jest.requireActual('@/services/billing/planesLibresListos'),
+  get PLANES_LIBRES_LISTOS() {
+    return mockListos
+  },
+}))
 const getPlanState = jest.fn()
 jest.mock('@/services/dashboard/planState.service', () => ({ getPlanState: (...a: unknown[]) => getPlanState(...a) }))
 jest.mock('@/mcp/guard', () => ({
@@ -222,8 +229,33 @@ describe('get_venue_plan_status · E9 (la tarjeta guardada y «pagado hasta»)',
     expect(r).not.toHaveProperty('cobroAlVencer')
     expect(r).not.toHaveProperty('pagadoHasta')
   })
+})
 
-  it('la descripción explica la tarjeta guardada', () => {
-    expect(tools.get('get_venue_plan_status')!.desc).toMatch(/cobroAlVencer[^.]*tarjeta/i)
+// Codex b1e r1 #5 (garantía 5): con el interruptor apagado, la descripción es la de develop byte por byte (el catálogo lo lee todo
+// cliente conectado). Las frases de planes libres sólo salen prendido.
+describe('get_venue_plan_status · la descripción con el interruptor', () => {
+  const DE_DEVELOP =
+    'Estado del plan de un negocio al que tienes acceso. El plan puede venir de una suscripción clásica, de un contrato de campaña o de una cortesía (prueba o plan regalado): origin dice cuál (kind CLASSIC, CONTRACT, COMP o NONE si no hay plan), con su nivel (tier PRO o PREMIUM), su precio mensual en pesos con IVA (gross) y sin IVA (base), su intervalo, hasta cuándo está pagado (currentPeriodEnd), cuándo deja de renovarse si ya se programó (cancelAt) y el contrato (contractId) cuando viene de uno. Si paga con un cupón, discount trae lo que de verdad paga en pesos con IVA (gross), el porcentaje (percentOff), si es de una vez, por meses o sin fin (duration) y hasta cuándo dura (endsAt); price sigue siendo el precio sin descuento. Lee origin primero: planTier y state no cuentan los contratos, así que un negocio que paga Premium por contrato trae planTier null y state none, pero origin CONTRACT con tier PREMIUM. También dice si el negocio es GRANDFATHERED (exento del tope de usuarios de Gratis y de todos los muros de pago), cuándo termina una prueba (trialEndsAt), con más planes que Gratis, Pro y Premium el plan por su id y su nombre (planId, planName), y si hoy se le puede ofrecer pausar el plan en vez de cancelarlo (pauseOfferEligible). Si un plan local manda (una prueba gratis sin tarjeta, un prepago, una cortesía o una prórroga), contratoLocal trae su tipo (PRUEBA, PREPAGO, CORTESIA o PRORROGA), el plan (planId, planName), hasta cuándo dura (hasta) y hasta cuándo sigue con acceso por la gracia de 3 días (finDeGracia); cuando viene, contratoLocal gana a origin y a planTier: ése es el plan que el negocio usa hoy. Responde «¿en qué plan está este negocio? ¿cuánto paga y hasta cuándo? ¿está grandfathered? ¿cuándo termina su prueba?». Pasa venueId. Sólo lectura: no cambia el plan, la exención ni la prueba.'
+  const registrar = () => {
+    const m = new Map<string, { desc: string }>()
+    registerPlanAdminTools({ tool: (...a: any[]) => m.set(a[0], { desc: a[1] }) } as never, scope)
+    return m.get('get_venue_plan_status')!.desc
+  }
+  afterEach(() => {
+    mockListos = false
+  })
+
+  it('apagado: idéntica a la de develop', () => {
+    mockListos = false
+    expect(registrar()).toBe(DE_DEVELOP)
+  })
+
+  it('prendido: agrega pagadoHasta y cobroAlVencer', () => {
+    mockListos = true
+    const desc = registrar()
+    expect(desc).toContain('Con planes libres, pagadoHasta dice hasta cuándo está cubierto')
+    // La descripción explica la tarjeta guardada (sólo prendido: apagado es la de develop).
+    expect(desc).toMatch(/cobroAlVencer[^.]*tarjeta/i)
+    expect(desc.endsWith('Sólo lectura: no cambia el plan, la exención ni la prueba.')).toBe(true)
   })
 })
