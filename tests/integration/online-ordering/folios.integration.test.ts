@@ -25,13 +25,16 @@ import { processIntents } from '@/services/mobile/sync.mobile.service'
 import { cerrarCanceladasReleyendo } from '@/services/online-ordering/cancelledOrderSync'
 import {
   cerrarFoliosDelDiaTerminado,
+  cuentaPagadaDelPedido,
   leerFoliosConAbonoDevuelto,
   leerPedidosVencidos,
   listFolios,
   prepararFolioPagado,
+  reclamarComanda,
   syncPaidFolios,
   type CursorDeVencer,
 } from '@/services/online-ordering/folios.service'
+import { confirmOnlineOrderPrinted } from '@/services/online-ordering/printClaim.service'
 import { createKdsOrder } from '@/services/mobile/kds.mobile.service'
 import { addItemsToOrder } from '@/services/tpv/order.tpv.service'
 import { processWebhook } from '@/services/b4bit/b4bit.service'
@@ -340,6 +343,28 @@ describe('T9 · por cada camino de dinero el folio queda «Por entregar» con UN
     await pasada()
 
     await porEntregar(onlineOrderId)
+  })
+})
+
+// hz:1c2e2347:D5: la caja cobra el folio y su «aceptar» no pasa (puesto sin orders:update); la comanda de apoyo sale igual.
+describe('hz:1c2e2347:D5 · la comanda del folio que la caja acaba de cobrar', () => {
+  it('folio pagado que sigue «por aceptar»: el reclamo lo pasa a «Por entregar», lo gana y la confirmación guarda el papel', async () => {
+    const { orderId, onlineOrderId } = await nuevoFolio()
+    await efectivoDelPos(orderId)
+    expect((await pedido(onlineOrderId)).status).toBe('PENDING_ACCEPTANCE') // nadie ha leído la bandeja ni corrió la pasada
+    expect(await cuentaPagadaDelPedido(f.venueId, orderId)).toBe(true)
+
+    expect(await reclamarComanda(f.venueId, orderId, 'caja-d5')).toEqual({ claimed: true })
+    await porEntregar(onlineOrderId)
+    expect(await confirmOnlineOrderPrinted(f.venueId, orderId, 'caja-d5')).toEqual({ ok: true })
+    expect((await pedido(onlineOrderId)).printedAt).not.toBeNull()
+  })
+
+  it('folio sin pagar: «cuenta pagada» es no y el reclamo no lo mueve ni lo gana', async () => {
+    const { orderId, onlineOrderId } = await nuevoFolio()
+    expect(await cuentaPagadaDelPedido(f.venueId, orderId)).toBe(false)
+    expect(await reclamarComanda(f.venueId, orderId, 'caja-d5')).toEqual({ claimed: false })
+    expect((await pedido(onlineOrderId)).status).toBe('PENDING_ACCEPTANCE')
   })
 })
 

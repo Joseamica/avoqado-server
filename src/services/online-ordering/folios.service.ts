@@ -36,7 +36,7 @@ import { GUARDADO_EN_LISTA_SELECT, buscarGuardadoWhere, guardadosEnListaWhere, g
 import { guardadoVivoWhere } from './alLlegar/vivo'
 import { getSettings } from './settings.service'
 import { notifyOrderEvent } from './notifications.service'
-import { comandasPorImprimirWhere } from './printClaim.service'
+import { claimOnlineOrderPrint, comandasPorImprimirWhere } from './printClaim.service'
 import { announceAccepted, casTransitionInTx, prepMinutes, settled, type CasResult, type TransitionResult } from './transitions.service'
 import { emitOnlineOrderUpdated } from './traySocket'
 import type { ReadCandidates, Reloj } from './types'
@@ -255,7 +255,7 @@ export async function prepararFolioPagado(i: {
  * R52: `acceptedAt` lee `reloj` bajo el candado de cada fila, nunca la hora con la que empezó la pasada.
  */
 export async function syncPaidFolios(
-  scope: { venueId?: string },
+  scope: { venueId?: string; orderId?: string },
   reloj: Reloj,
   readCandidates: ReadCandidates = read => read(),
 ): Promise<number> {
@@ -263,6 +263,7 @@ export async function syncPaidFolios(
     prisma.onlineOrder.findMany({
       where: {
         ...(scope.venueId !== undefined ? { venueId: scope.venueId } : {}),
+        ...(scope.orderId !== undefined ? { orderId: scope.orderId } : {}),
         requiresAcceptance: false,
         status: OnlineOrderStatus.PENDING_ACCEPTANCE,
         order: CUENTA_SALDADA,
@@ -287,6 +288,33 @@ export async function syncPaidFolios(
   }
   if (won > 0) logger.info('[OnlineOrdering] folios pagados pasados a «Por entregar»', { ...scope, count: won })
   return won
+}
+
+/** hz:1c2e2347:D5: ¿la cuenta de este pedido ya está pagada? Para imprimir su comanda basta entonces con poder cobrar. */
+export async function cuentaPagadaDelPedido(venueId: string, orderId: string): Promise<boolean> {
+  return (await prisma.onlineOrder.count({ where: { venueId, orderId, order: CUENTA_SALDADA } })) > 0
+}
+
+/**
+ * hz:1c2e2347:D5: «yo imprimo la comanda». Si la caja acaba de cobrar un folio y su «aceptar» no pasó (sin red, o un puesto sin
+ * «orders:update»), el folio pagado sigue «por aceptar» hasta la siguiente pasada y el reclamo lo negaría: no saldría el papel. Aquí
+ * corre esa misma pasada sólo para este pedido y luego reclama. Si la pasada falla, se reclama igual (contesta lo de siempre).
+ */
+export async function reclamarComanda(
+  venueId: string,
+  orderId: string,
+  deviceId: string,
+  now: Date = new Date(),
+  marcaRepetida = false,
+): Promise<{ claimed: boolean; posibleRepetida?: true }> {
+  await syncPaidFolios({ venueId, orderId }, () => new Date()).catch(error =>
+    logger.warn('[OnlineOrdering] no se pudo pasar a «Por entregar» el folio pagado antes de su comanda', {
+      venueId,
+      orderId,
+      error: error instanceof Error ? error.message : String(error),
+    }),
+  )
+  return claimOnlineOrderPrint(venueId, orderId, deviceId, now, marcaRepetida)
 }
 
 /**

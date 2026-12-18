@@ -22,28 +22,24 @@ jest.mock('@/middlewares/validation', () => ({
 }))
 jest.mock('@/middlewares/checkPermission.middleware', () => ({
   __esModule: true,
-  checkPermission: (perm: string) => (req: any, res: any, next: any) => {
-    req.perms = [...(req.perms ?? []), perm]
-    // Con `x-test-permisos` decide el `hasPermission` REAL para un rol a la medida (VIEWER + esa lista): 403 si no alcanza.
-    const lista = req.headers['x-test-permisos']
-    if (typeof lista === 'string') {
-      const { hasPermission } = jest.requireActual('@/lib/permissions')
-      if (!hasPermission('VIEWER', lista.split(',').filter(Boolean), perm))
-        return res.status(403).json({ error: 'Forbidden', required: perm })
-    }
-    next()
-  },
-  // hz:1c2e2347:D5: «cualquiera de» se registra como `a|b` y, con `x-test-permisos`, pasa si el rol a la medida tiene alguno.
-  checkAnyPermission: (perms: string[]) => (req: any, res: any, next: any) => {
-    req.perms = [...(req.perms ?? []), perms.join('|')]
-    const lista = req.headers['x-test-permisos']
-    if (typeof lista === 'string') {
-      const { hasPermission } = jest.requireActual('@/lib/permissions')
-      if (!perms.some(perm => hasPermission('VIEWER', lista.split(',').filter(Boolean), perm)))
-        return res.status(403).json({ error: 'Forbidden', required: perms })
-    }
-    next()
-  },
+  checkPermission:
+    (perm: string, opciones: any = {}) =>
+    async (req: any, res: any, next: any) => {
+      req.perms = [...(req.perms ?? []), perm]
+      // Con `x-test-permisos` decide el `hasPermission` REAL para un rol a la medida (VIEWER + esa lista): 403 si no alcanza.
+      const lista = req.headers['x-test-permisos']
+      if (typeof lista === 'string') {
+        const { hasPermission } = jest.requireActual('@/lib/permissions')
+        const permisos = lista.split(',').filter(Boolean)
+        // hz:1c2e2347:D5: el `otroPermiso` de la ruta, como el middleware real (su `basta` es el de la ruta, sin simular).
+        const otro = opciones.otroPermiso
+        const bastaOtro = async () =>
+          !!otro && hasPermission('VIEWER', permisos, otro.permiso) && (await otro.basta(req, req.params.venueId))
+        if (!hasPermission('VIEWER', permisos, perm) && !(await bastaOtro()))
+          return res.status(403).json({ error: 'Forbidden', required: perm })
+      }
+      next()
+    },
 }))
 jest.mock('@/middlewares/checkFeatureAccess.middleware', () => ({
   __esModule: true,
@@ -122,12 +118,14 @@ describe('API del restaurante: permiso, candado de plan y esquema por ruta', () 
     expect(r.body).toEqual({ perms: ['orders:cancel-unpaid'], plans: [], schemas: ['orderActionSchema'] })
   })
 
-  it('aceptar, rechazar, listo y entregado usan orders:update, sin candado de plan, cada una con su esquema', async () => {
+  it('aceptar, rechazar, listo, entregado e imprimir usan orders:update, sin candado de plan, cada una con su esquema', async () => {
     const casos: Array<[string, string]> = [
       ['ord1/accept', 'acceptSchema'],
       ['ord1/reject', 'rejectSchema'],
       ['ord1/ready', 'orderActionSchema'],
       ['ord1/delivered', 'orderActionSchema'],
+      ['ord1/print/claim', 'orderActionSchema'],
+      ['ord1/print/confirm', 'orderActionSchema'],
     ]
     for (const [path, schema] of casos) {
       const r = await request(app).post(`${M}/${path}`)
@@ -135,36 +133,34 @@ describe('API del restaurante: permiso, candado de plan y esquema por ruta', () 
     }
   })
 
-  it('hz:1c2e2347:D5: imprimir la comanda (reclamo y confirmación) pide orders:update O payments:create, en el POS y en la TPV', async () => {
+  it('hz:1c2e2347:D5: la cajera que cobra sin «orders:update» imprime la comanda de un pedido YA PAGADO, en el POS y en la TPV', async () => {
+    prismaMock.onlineOrder.count.mockResolvedValue(1)
     for (const base of [M, T]) {
-      for (const path of ['ord1/print/claim', 'ord1/print/confirm']) {
-        const r = await request(app).post(`${base}/${path}`)
-        expect({ base, path, ...r.body }).toEqual({
-          base,
-          path,
-          perms: ['orders:update|payments:create'],
-          plans: [],
-          schemas: ['orderActionSchema'],
-        })
-      }
-    }
-  })
-
-  it('hz:1c2e2347:D5: la cajera que cobra sin «orders:update» imprime la comanda; quien sólo ve los pedidos, no', async () => {
-    for (const base of [M, T]) {
-      // Sólo cobrar: el folio que cobró saca su comanda de apoyo (antes, 403 y la cocina no se enteraba).
       for (const path of ['ord1/print/claim', 'ord1/print/confirm']) {
         const r = await request(app).post(`${base}/${path}`).set('x-test-permisos', 'payments:create')
         expect({ base, path, status: r.status }).toEqual({ base, path, status: 200 })
       }
-      // Aceptar sigue pidiendo orders:update (lo cubre la sincronización del SERVIDOR al cobrar).
+    }
+    // La pregunta es por ESTE pedido de ESTA sucursal y por la cuenta saldada.
+    const { CUENTA_SALDADA } = jest.requireActual('@/services/shared/cuentaCancelada')
+    expect(prismaMock.onlineOrder.count).toHaveBeenCalledWith({ where: { venueId: 'v1', orderId: 'ord1', order: CUENTA_SALDADA } })
+  })
+
+  it('hz:1c2e2347:D5: si el pedido NO está pagado, poder cobrar no alcanza; ver los pedidos tampoco; aceptar sigue con orders:update', async () => {
+    prismaMock.onlineOrder.count.mockResolvedValue(0)
+    for (const base of [M, T]) {
+      for (const path of ['ord1/print/claim', 'ord1/print/confirm']) {
+        const cobrar = await request(app).post(`${base}/${path}`).set('x-test-permisos', 'payments:create')
+        expect({ base, path, status: cobrar.status }).toEqual({ base, path, status: 403 })
+      }
+      prismaMock.onlineOrder.count.mockResolvedValue(1)
+      for (const path of ['ord1/print/claim', 'ord1/print/confirm']) {
+        const ver = await request(app).post(`${base}/${path}`).set('x-test-permisos', 'orders:read')
+        expect({ base, path, status: ver.status }).toEqual({ base, path, status: 403 })
+      }
       const aceptar = await request(app).post(`${base}/ord1/accept`).set('x-test-permisos', 'payments:create')
       expect({ base, status: aceptar.status }).toEqual({ base, status: 403 })
-      // Sólo ver: no reclama ni confirma papel.
-      for (const path of ['ord1/print/claim', 'ord1/print/confirm']) {
-        const r = await request(app).post(`${base}/${path}`).set('x-test-permisos', 'orders:read')
-        expect({ base, path, status: r.status }).toEqual({ base, path, status: 403 })
-      }
+      prismaMock.onlineOrder.count.mockResolvedValue(0)
     }
   })
 
@@ -189,13 +185,15 @@ describe('API del restaurante: permiso, candado de plan y esquema por ruta', () 
     expect((await request(app).get(`${P}/orders/to-pay`)).body).toEqual(esperado)
   })
 
-  it('T12 (R21): la TPV alcanza to-pay, accept, cancel, ready y delivered con los permisos de /mobile (la comanda, arriba)', async () => {
+  it('T12 (R21): la TPV alcanza to-pay, accept, cancel, ready, delivered y print/claim|confirm con los permisos de /mobile', async () => {
     const casos: Array<['get' | 'post', string, string, string]> = [
       ['get', 'to-pay', 'orders:read', 'toPaySchema'],
       ['post', 'ord1/accept', 'orders:update', 'acceptSchema'],
       ['post', 'ord1/ready', 'orders:update', 'orderActionSchema'],
       ['post', 'ord1/delivered', 'orders:update', 'orderActionSchema'],
       ['post', 'ord1/cancel', 'orders:cancel-unpaid', 'orderActionSchema'],
+      ['post', 'ord1/print/claim', 'orders:update', 'orderActionSchema'],
+      ['post', 'ord1/print/confirm', 'orders:update', 'orderActionSchema'],
     ]
     for (const [metodo, path, perm, schema] of casos) {
       const r = await request(app)[metodo](`${T}/${path}`)

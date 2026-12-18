@@ -30,16 +30,6 @@ jest.mock('@/middlewares/checkPermission.middleware', () => ({
     if (!puede) return res.status(403).json({ error: 'Forbidden', required: perm })
     next()
   },
-  // hz:1c2e2347:D5: «cualquiera de», con la misma evaluación.
-  checkAnyPermission: (perms: string[]) => (req: any, res: any, next: any) => {
-    const { hasPermission, evaluatePermissionList } = jest.requireActual('@/lib/permissions')
-    const lista = req.headers['x-test-lista-propia']
-    const puede = perms.some(perm =>
-      typeof lista === 'string' ? evaluatePermissionList(lista.split(',').filter(Boolean), perm) : hasPermission('CASHIER', null, perm),
-    )
-    if (!puede) return res.status(403).json({ error: 'Forbidden', required: perms })
-    next()
-  },
   resolveUserRoleForVenue: jest.fn(),
   evaluateRolePermission: jest.fn(),
 }))
@@ -51,6 +41,9 @@ jest.mock('@/middlewares/checkFeatureAccess.middleware', () => ({
 jest.mock('@/services/online-ordering/folios.service', () => ({
   __esModule: true,
   listFolios: jest.fn(async () => ({ lista: 'por-pagar' })),
+  // hz:1c2e2347:D5: el reclamo (sin folio pendiente que pasar) es el de siempre; la comanda de lo pagado, aparte.
+  reclamarComanda: (...a: unknown[]) => jest.requireActual('@/services/online-ordering/printClaim.service').claimOnlineOrderPrint(...a),
+  cuentaPagadaDelPedido: async () => false,
 }))
 jest.mock('@/services/online-ordering/presence.service', () => ({
   __esModule: true,

@@ -50,10 +50,12 @@ import { releaseCharge } from '@/services/online-ordering/card/release.service'
 import {
   cerrarFolioEnCeroEnTx,
   cerrarFoliosDelDiaTerminado,
+  cuentaPagadaDelPedido,
   leerFoliosConAbonoDevuelto,
   leerPedidosVencidos,
   prepararFolioPagado,
   prepararFolioPagadoEnTx,
+  reclamarComanda,
   syncPaidClosedFolios,
   syncPaidFolios,
 } from '@/services/online-ordering/folios.service'
@@ -284,6 +286,47 @@ describe('syncPaidFolios', () => {
     prismaMock.onlineOrder.findMany.mockResolvedValue([{ orderId: 'ord1', venueId: 'v1' }] as any)
     prismaMock.onlineOrder.findFirst.mockResolvedValue(folio({ status: 'ACCEPTED' }) as any)
     await expect(syncPaidFolios({ venueId: 'v1' }, () => NOW)).resolves.toBe(0)
+  })
+})
+
+// hz:1c2e2347:D5: la comanda del folio que la caja acaba de cobrar sale aunque su «aceptar» no haya pasado (puesto sin orders:update).
+describe('la comanda de un folio recién cobrado (hz:1c2e2347:D5)', () => {
+  it('la pasada puede correr sólo para un pedido', async () => {
+    prismaMock.onlineOrder.findMany.mockResolvedValue([] as any)
+    await syncPaidFolios({ venueId: 'v1', orderId: 'ord1' }, () => NOW)
+    expect((prismaMock.onlineOrder.findMany.mock.calls[0][0] as any).where).toEqual({
+      venueId: 'v1',
+      orderId: 'ord1',
+      requiresAcceptance: false,
+      status: 'PENDING_ACCEPTANCE',
+      order: CUENTA_SALDADA,
+    })
+  })
+
+  it('🔴 reclamar la comanda pasa ANTES el folio pagado a «Por entregar» (la misma pasada, sólo para él) y luego reclama', async () => {
+    prismaMock.onlineOrder.findMany.mockResolvedValue([] as any)
+    prismaMock.onlineOrder.findFirst.mockResolvedValue({ printClaimedAt: null } as any)
+    prismaMock.onlineOrder.updateMany.mockResolvedValue({ count: 1 } as any)
+    await expect(reclamarComanda('v1', 'ord1', 'caja-1', NOW)).resolves.toEqual({ claimed: true })
+    expect((prismaMock.onlineOrder.findMany.mock.calls[0][0] as any).where).toMatchObject({ venueId: 'v1', orderId: 'ord1' })
+    expect(prismaMock.onlineOrder.findMany.mock.invocationCallOrder[0]).toBeLessThan(
+      prismaMock.onlineOrder.updateMany.mock.invocationCallOrder[0],
+    )
+  })
+
+  it('si la pasada falla, se reclama igual (contesta lo de siempre)', async () => {
+    prismaMock.onlineOrder.findMany.mockRejectedValue(new Error('se cayó la conexión'))
+    prismaMock.onlineOrder.findFirst.mockResolvedValue(null)
+    await expect(reclamarComanda('v1', 'ord1', 'caja-1', NOW)).resolves.toEqual({ claimed: false })
+    expect(logger.warn).toHaveBeenCalledWith(expect.stringContaining('comanda'), expect.objectContaining({ orderId: 'ord1' }))
+  })
+
+  it('«cuenta pagada» pregunta por ESE pedido de ESA sucursal con la cuenta saldada', async () => {
+    prismaMock.onlineOrder.count.mockResolvedValue(1)
+    await expect(cuentaPagadaDelPedido('v1', 'ord1')).resolves.toBe(true)
+    expect(prismaMock.onlineOrder.count).toHaveBeenCalledWith({ where: { venueId: 'v1', orderId: 'ord1', order: CUENTA_SALDADA } })
+    prismaMock.onlineOrder.count.mockResolvedValue(0)
+    await expect(cuentaPagadaDelPedido('v1', 'ord1')).resolves.toBe(false)
   })
 })
 

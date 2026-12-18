@@ -11,7 +11,14 @@ jest.mock('@/services/online-ordering/presence.service', () => ({
   // Ronda 1: el armado del estado es el REAL (uno solo para panel, bandeja y MCP).
   storeView: jest.requireActual('@/services/online-ordering/presence.service').storeView,
 }))
-jest.mock('@/services/online-ordering/folios.service', () => ({ __esModule: true, listFolios: jest.fn() }))
+jest.mock('@/services/online-ordering/folios.service', () => ({
+  __esModule: true,
+  listFolios: jest.fn(),
+  // hz:1c2e2347:D5: el reclamo pasa antes el folio pagado a «Por entregar» (su prueba, en folios.service.test.ts) y reclama como siempre.
+  reclamarComanda: jest.fn((...a: unknown[]) =>
+    jest.requireMock('@/services/online-ordering/printClaim.service').claimOnlineOrderPrint(...a),
+  ),
+}))
 jest.mock('@/services/online-ordering/cardAlertPresence', () => ({
   __esModule: true,
   CARD_ALERT_HEADER: 'x-online-orders-card-alert',
