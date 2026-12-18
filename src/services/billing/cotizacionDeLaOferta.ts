@@ -351,8 +351,11 @@ export async function cotizarTuPlan(
 /** Coherencia #6: el rechazo de la regla común (`rechazoPorPlanLocal`) para un plan clásico hoy, en la forma de «Tu plan»; o null. */
 async function rechazoDeLaCompraClasica(venueId: string, ahora: Date): Promise<{ code: string; mensaje: string } | null> {
   const venue = await prisma.venue.findUnique({ where: { id: venueId }, select: { conContratosNuevos: true } })
-  const { rechazoPorPlanLocal } = await import('../access/autorizarObligacionNueva')
-  const r = await rechazoPorPlanLocal(venueId, ahora, prisma, venue?.conContratosNuevos === true)
+  const { rechazoPorPlanLocal, rechazoPorUnPlanV2 } = await import('../access/autorizarObligacionNueva')
+  // Ola r3 #9: también un plan v2 con tarjeta vivo (la compra lo niega con PLAN_YA_CONTRATADO al leer Stripe).
+  const r =
+    (await rechazoPorPlanLocal(venueId, ahora, prisma, venue?.conContratosNuevos === true)) ??
+    (await rechazoPorUnPlanV2(venueId, 'PRO', prisma))
   return r ? { code: r.code ?? '', mensaje: r.message } : null
 }
 

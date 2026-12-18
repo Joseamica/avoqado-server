@@ -69,6 +69,29 @@ export async function rechazoPorPlanLocal(
     : null
 }
 
+/**
+ * Ola r3 #9 (coherencia r2 #4): el 409 de vender un plan clásico encima de un plan v2 con tarjeta vivo, o null. Sin leer Stripe (lo
+ * usa «Tu plan»): el contrato v2 sin terminar se proyecta como lo hace el inventario (un plan por su id) y decide la misma regla de la
+ * compra (`evaluarCompatibilidad`, PLAN_YA_CONTRATADO), con su texto.
+ */
+export async function rechazoPorUnPlanV2(
+  venueId: string,
+  tier: 'PRO' | 'PREMIUM',
+  db: Prisma.TransactionClient | typeof prisma,
+): Promise<AppError | null> {
+  const contrato = await db.hybridContract.findFirst({
+    where: { venueId, planId: { not: null }, endedAt: null },
+    select: { stripeSubscriptionId: true, planId: true, featureCodes: true },
+  })
+  if (!contrato?.planId) return null
+  const viva = {
+    subscriptionId: contrato.stripeSubscriptionId,
+    proyecciones: [{ tipo: 'PLAN' as const, tier: null, planId: contrato.planId, featureCodes: contrato.featureCodes }],
+  }
+  const compat = evaluarCompatibilidad([viva], { tipo: 'PLAN', tier }, () => false)
+  return compat.ok ? null : new AppError(MENSAJES[compat.codigo], 409, true, compat.codigo)
+}
+
 /** ¿Es una confirmación de pago NUESTRA? Las nuevas llevan `kind`; las de plan anteriores, `tierCode`. */
 const esNuestra = (metadata: Record<string, string> | null | undefined) =>
   Boolean(metadata && (metadata.kind === 'PLAN_CHECKOUT' || metadata.kind === 'FEATURE_PURCHASE' || metadata.tierCode))

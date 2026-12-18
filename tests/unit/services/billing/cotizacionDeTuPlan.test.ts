@@ -580,6 +580,40 @@ describe('coherencia #6: «Tu plan» no ofrece lo que la compra niega', () => {
     expect(apagado).not.toHaveProperty('noSeVende')
     expect(prismaMock.contratoLocal.findMany).not.toHaveBeenCalled()
   })
+
+  // Ola r3 #9 (coherencia r2 #4): un plan v2 con tarjeta vivo es un plan que Stripe cobra; la compra clásica lo niega con
+  // PLAN_YA_CONTRATADO (`evaluarCompatibilidad`) y «Tu plan» no lo ofrece, con el mismo código y el mismo texto.
+  const CONTRATO_V2 = { stripeSubscriptionId: 'sub_v2', planId: 'PLUS_2', featureCodes: ['CHATBOT'] }
+  it('(ola r3 #9) con un plan v2 con tarjeta vivo: nada vendible y noSeVende con PLAN_YA_CONTRATADO', async () => {
+    mockListos = true
+    prismaMock.contratoLocal.findMany.mockResolvedValue([] as never)
+    prismaMock.hybridContract.findFirst.mockResolvedValue(CONTRATO_V2 as never)
+    const c = await cotizacionDeTuPlan('v1', enGratis(), null, ahora)
+    expect(c!.planes.PRO).toEqual({ displayName: 'Pro', vendible: false, monthly: null, annual: null })
+    expect(c!.planes.PREMIUM).toMatchObject({ vendible: false, monthly: null, annual: null })
+    expect(c!.noSeVende).toEqual({
+      code: 'PLAN_YA_CONTRATADO',
+      mensaje: 'Este negocio ya tiene un plan que Stripe sigue cobrando (aunque esté suspendido). Para cambiarlo, usa el cambio de plan.',
+    })
+    expect(prismaMock.hybridContract.findFirst).toHaveBeenCalledWith(
+      expect.objectContaining({ where: { venueId: 'v1', planId: { not: null }, endedAt: null } }),
+    )
+  })
+
+  it('(ola r3 #9) sin plan v2 vivo, lo de hoy; con el interruptor apagado ni lo busca', async () => {
+    mockListos = true
+    prismaMock.contratoLocal.findMany.mockResolvedValue([] as never)
+    prismaMock.hybridContract.findFirst.mockResolvedValue(null)
+    const sin = await cotizacionDeTuPlan('v1', enGratis(), null, ahora)
+    expect(sin!.planes.PRO.vendible).toBe(true)
+    expect(sin).not.toHaveProperty('noSeVende')
+    mockListos = false
+    prismaMock.hybridContract.findFirst.mockClear().mockResolvedValue(CONTRATO_V2 as never)
+    const apagado = await cotizacionDeTuPlan('v1', enGratis(), null, ahora)
+    expect(apagado!.planes.PRO.vendible).toBe(true)
+    expect(apagado).not.toHaveProperty('noSeVende')
+    expect(prismaMock.hybridContract.findFirst).not.toHaveBeenCalled()
+  })
 })
 
 describe('retrievePlanSubscription — la tarjeta de la prueba sólo para «Tu plan» (fix round 1)', () => {
