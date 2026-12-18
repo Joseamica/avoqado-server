@@ -1,13 +1,16 @@
 /**
  * Planes libres D5: «Sube a <plan>» sale del uso. Cada vez que alguien toca una función que su plan no incluye se anota (aquí), y el
- * correo de fin de plan (D4) pregunta `sugerenciaDeSubida`. El plan que manda lo lee `planQueManda` (el único lector); aquí no se decide.
+ * correo de fin de plan (D4) pregunta `sugerenciaDeSubida`. El plan que manda lo lee `planQueManda` (el único lector); «¿ya la tiene?» lo
+ * contesta el lector de acceso de la plataforma, el mismo de `checkFeatureAccess` (`venueHasFeatureAccess`; Comisiones, que también se da
+ * por módulo, `venueHasCommissionsAccess`, como sus rutas); aquí no se decide.
  */
 import prisma from '@/utils/prismaClient'
 import { BadRequestError } from '@/errors/AppError'
+import { venueHasCommissionsAccess, venueHasFeatureAccess } from '@/services/access/basePlan.service'
 import { PLANES_LIBRES_LISTOS } from '@/services/billing/planesLibresListos'
 import { ofertaVigente } from '@/services/billing/planOffer'
-import { aV2, planDe, type PlanOfferDefinitionV2 } from '@/services/billing/planOfferV2'
-import { planQueManda, type PlanQueManda } from './planQueManda'
+import { aV2 } from '@/services/billing/planOfferV2'
+import { planQueManda } from './planQueManda'
 
 /** Doble clic o tres toques seguidos de la misma persona a la misma función cuentan UNO si caen dentro de este margen. */
 const MARGEN_DEL_DOBLE_TOQUE_MS = 60_000
@@ -15,14 +18,14 @@ const VENTANA_DE_TOQUES_MS = 30 * 86_400_000
 /** Toques en la ventana a partir de los cuales una función cerrada empuja a subir de plan. */
 const TOQUES_PARA_SUGERIR = 3
 
-/** Las funciones del plan que manda: las de su contrato; con Gratis o un clásico (`featureCodes` null), las de ese plan en la vigente. */
-const funcionesDelPlan = (actual: PlanQueManda, vigente: PlanOfferDefinitionV2) =>
-  new Set(actual.featureCodes ?? planDe(vigente, actual.planId)?.features ?? [])
+/** Si el negocio ya puede usar la función hoy, por cualquier camino. Comisiones es de doble concesión: módulo O plan (Codex b1d r3 #1). */
+const yaLaTiene = (venueId: string, code: string) =>
+  code === 'COMMISSIONS' ? venueHasCommissionsAccess(venueId) : venueHasFeatureAccess(venueId, code)
 
 /**
  * Anota que `staffId` tocó `featureCode`, una función que su plan no incluye. Una función que no existe es 400 `FUNCION_DESCONOCIDA`
- * (nadie ensucia la tabla con códigos inventados). Con planes libres apagado, o si el plan que manda ya trae esa función (las mismas
- * que cuenta `sugerenciaDeSubida`), no se anota nada (Codex b1d r1 #6). El candado por persona+función hace que tres clics en el mismo
+ * (nadie ensucia la tabla con códigos inventados). Con planes libres apagado, o si el negocio ya la tiene hoy por cualquier camino (su
+ * plan, una compra suelta, una concesión, cliente de antes), no se anota nada (Codex b1d r1 #6, r2 #3). El candado por persona+función hace que tres clics en el mismo
  * segundo, incluso concurrentes, cuenten uno. Sin ActivityLog: es un evento frecuente.
  *
  * ponytail: las filas se guardan para siempre, a lo más una por persona y función por minuto; si la tabla crece, agregar una purga
@@ -37,8 +40,7 @@ export async function registrarToqueCerrado(
   if (!PLANES_LIBRES_LISTOS) return
   const existe = await prisma.feature.findUnique({ where: { code: featureCode }, select: { id: true } })
   if (!existe) throw new BadRequestError('Esa función no existe.', 'FUNCION_DESCONOCIDA')
-  const [actual, oferta] = await Promise.all([planQueManda(venueId, ahora), ofertaVigente()])
-  if (funcionesDelPlan(actual, aV2(oferta.definition)).has(featureCode)) return
+  if (await yaLaTiene(venueId, featureCode)) return
 
   await prisma.$transaction(async tx => {
     const llave = `toque:${venueId}:${staffId}:${featureCode}`
@@ -53,8 +55,7 @@ export async function registrarToqueCerrado(
 
 /**
  * El plan EN_VENTA de menor rango por encima del suyo que trae una función cerrada con 3 toques o más en los últimos 30 días, o null.
- * «Su plan» es el que manda hoy; con Gratis o un clásico (`featureCodes` null en `planQueManda`) sus funciones son las de ese plan en
- * la oferta vigente.
+ * «Su plan» es el que manda hoy; una función que el negocio ya tiene hoy por cualquier camino no empuja (Codex b1d r2 #3).
  */
 export async function sugerenciaDeSubida(venueId: string, ahora: Date): Promise<{ planId: string; planName: string } | null> {
   const [actual, oferta, toques] = await Promise.all([
@@ -67,8 +68,8 @@ export async function sugerenciaDeSubida(venueId: string, ahora: Date): Promise<
     }),
   ])
   const vigente = aV2(oferta.definition)
-  const suyas = funcionesDelPlan(actual, vigente)
-  const tocadas = new Set(toques.filter(t => t._count._all >= TOQUES_PARA_SUGERIR && !suyas.has(t.featureCode)).map(t => t.featureCode))
+  const tocadas = new Set<string>()
+  for (const t of toques) if (t._count._all >= TOQUES_PARA_SUGERIR && !(await yaLaTiene(venueId, t.featureCode))) tocadas.add(t.featureCode)
   if (!tocadas.size) return null
 
   const arriba = vigente.planes

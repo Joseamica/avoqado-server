@@ -9,7 +9,8 @@ import { PAID_PLAN_TIER_CODES } from '@/services/access/basePlan.service'
 import { exigirQueSePuedaConceder } from '@/services/access/concederPlan'
 import { utcTs } from '@/utils/sqlDates'
 import { terminarAltaPorPlanRegalado } from '@/services/onboarding/terminarAltaCobrada'
-import { exigirSinObligacionLocal } from '@/services/planesLibres/planQueManda'
+import { exigirSinObligacionLocal, tomarCandadosDelPlan } from '@/services/planesLibres/planQueManda'
+import { recalcularTrasElClasico } from '@/services/superadmin/subscription.service'
 import { PLANES_LIBRES_LISTOS } from '@/services/billing/planesLibresListos'
 
 // ===== PRODUCTION VENUE FILTER =====
@@ -1066,6 +1067,11 @@ export async function assignCompPlan(venueId: string, tier: PlanAdminTier, actor
     // no serializa con ellas: una entrega podía crear el otro tier mientras la cortesía creaba el suyo).
     await tx.$executeRaw`SET LOCAL lock_timeout = '15s'`
     await tx.$queryRaw`SELECT pg_advisory_xact_lock(hashtext(${`stripe-obligaciones:${venueId}`}))::text`
+    // Ola 6b: con contratos nuevos, los candados del plan (invitaciones → tope) ANTES de la fila del negocio, el orden de todos sus
+    // escritores. La marca sólo la escriben ellos, bajo el candado de obligaciones: leída aquí ya no cambia hasta el commit.
+    const [marca] = await tx.$queryRaw<Array<{ conContratosNuevos: boolean }>>`
+      SELECT "conContratosNuevos" FROM "Venue" WHERE id = ${venueId}`
+    if (marca?.conContratosNuevos) await tomarCandadosDelPlan(tx, venueId, { esperar: true })
     const [negocio] = await tx.$queryRaw<Array<{ conContratosNuevos: boolean }>>`
       SELECT "conContratosNuevos" FROM "Venue" WHERE id = ${venueId} FOR UPDATE`
     // B4 (E10): una cortesía clásica (Pro o Premium) no se da encima de una obligación local; pasar a Gratis la quita y sí pasa.
@@ -1083,7 +1089,11 @@ export async function assignCompPlan(venueId: string, tier: PlanAdminTier, actor
       if (count === 0) throw cambio()
       apagadas.push(f)
     }
-    if (!destino) return
+    if (!destino) {
+      // Ola 6b: pasar a Gratis puede dejar mandando un plan local (y su «vence hoy»): tier y aviso del día en esta transacción.
+      if (marca?.conContratosNuevos) await recalcularTrasElClasico(tx, venueId)
+      return
+    }
     // El vínculo del destino ya se comprobó que no cobra: se limpia junto con la cobranza, o la fila
     // seguiría apuntando a una suscripción muerta (y un webhook tardío de ella la tocaría).
     const cortesia = {

@@ -6,8 +6,8 @@ import {
   contratosNuevosQueMandan,
   finDeCobertura,
   hayObligacionLocal,
+  loQueVence,
   planQueManda,
-  planQueTerminaLaCobertura,
   sigueEnSuPlan,
   tomarCandadoDeObligaciones,
   tomarCandadosDelPlan,
@@ -261,7 +261,7 @@ describe('planQueManda', () => {
   })
 })
 
-describe('planQueTerminaLaCobertura (Codex b1d r1 #3: el plan que nombran los VENCE_*)', () => {
+describe('loQueVence (Codex b1d r2 #1 y #5: lo que dice un VENCE_*, de UNA lectura)', () => {
   const ENE_13 = D('2027-01-13T15:20:00.000Z')
   const ENE_14 = D('2027-01-14T06:00:00.000Z')
   const ENE_20 = D('2027-01-20T06:00:00.000Z')
@@ -279,46 +279,142 @@ describe('planQueTerminaLaCobertura (Codex b1d r1 #3: el plan que nombran los VE
   const prepagoBasico = (o: Record<string, unknown> = {}) =>
     prueba({ id: 'clocal0000000000000prepago', tipo: 'PREPAGO', startsAt: ENE_14, endsAt: ENE_20, ...o })
 
-  it('prepago Básico hasta el 20-ene pegado a una cortesía Pro hasta el 14-ene: el 13-ene manda Pro, pero la cobertura la termina el Básico', async () => {
+  it('prepago Básico hasta el 20-ene pegado a una cortesía Pro hasta el 14-ene: hoy manda Pro, la cobertura la termina el Básico', async () => {
     prismaMock.contratoLocal.findMany.mockResolvedValue([cortesiaPro(), prepagoBasico()])
-    const hoy = await planQueManda(v, ENE_13)
-    expect([hoy.planId, hoy.finDeCobertura]).toEqual(['PRO', ENE_20])
-    const fin = await planQueTerminaLaCobertura(v, ENE_13)
-    expect([fin?.contratoId, fin?.tipo, fin?.planId, fin?.planName, fin?.finDeCobertura]).toEqual([
+    const lv = await loQueVence(v, ENE_13)
+    expect(lv.manda).toEqual(await planQueManda(v, ENE_13))
+    expect([lv.manda.planId, lv.fin, lv.quedaClasico]).toEqual(['PRO', ENE_20, false])
+    expect([lv.alFin?.contratoId, lv.alFin?.tipo, lv.alFin?.planId, lv.alFin?.planName]).toEqual([
       'clocal0000000000000prepago',
       'PREPAGO',
       'BASICO_2',
       'Básico',
-      ENE_20,
     ])
   })
 
-  it('un Pro en su gracia no le gana al último instante: nombra el que termina la cadena, aunque sea de rango menor', async () => {
-    // El Pro terminó el 14-ene (sigue en su gracia el 15) y el Básico sigue hasta el 20: la cadena la termina el Básico.
+  it('UNA lectura: cada tabla se consulta una vez, así nombre, fecha y «¿queda otro plan?» no pueden venir de momentos distintos', async () => {
+    prismaMock.contratoLocal.findMany.mockResolvedValue([cortesiaPro(), prepagoBasico()])
+    prismaMock.hybridContract.findMany.mockResolvedValue([hibrido()])
+    prismaMock.hybridPaymentPeriod.findMany.mockResolvedValue([periodo({ endsAt: ENE_14 })])
+    await loQueVence(v, ENE_13)
+    expect(prismaMock.contratoLocal.findMany).toHaveBeenCalledTimes(1)
+    expect(prismaMock.hybridContract.findMany).toHaveBeenCalledTimes(1)
+    expect(prismaMock.hybridPaymentPeriod.findMany).toHaveBeenCalledTimes(1)
+    // Con lo clásico: «¿queda otro plan después?» sale de la misma lectura.
+    expect(prismaMock.venueFeature.findMany).toHaveBeenCalledTimes(1)
+  })
+
+  it('un Pro en su gracia no le gana al último instante: alFin es el que termina la cadena, aunque sea de rango menor', async () => {
     prismaMock.contratoLocal.findMany.mockResolvedValue([cortesiaPro(), prepagoBasico()])
     const quince = D('2027-01-15T15:00:00.000Z')
-    expect((await planQueManda(v, quince)).planId).toBe('PRO')
-    expect((await planQueTerminaLaCobertura(v, quince))?.planId).toBe('BASICO_2')
+    const lv = await loQueVence(v, quince)
+    expect([lv.manda.planId, lv.alFin?.planId]).toEqual(['PRO', 'BASICO_2'])
   })
 
   it('dos que terminan juntos: el de rango más alto; y si sólo hay uno, ése', async () => {
     prismaMock.contratoLocal.findMany.mockResolvedValue([cortesiaPro({ endsAt: ENE_20 }), prepagoBasico({ startsAt: DIC_1 })])
-    expect((await planQueTerminaLaCobertura(v, ENE_13))?.planId).toBe('PRO')
+    expect((await loQueVence(v, ENE_13)).alFin?.planId).toBe('PRO')
     prismaMock.contratoLocal.findMany.mockResolvedValue([prepagoBasico({ startsAt: DIC_1 })])
-    expect((await planQueTerminaLaCobertura(v, ENE_13))?.planId).toBe('BASICO_2')
+    expect((await loQueVence(v, ENE_13)).alFin?.planId).toBe('BASICO_2')
   })
 
-  it('el periodo de un híbrido que termina la cadena también cuenta; sin cobertura, null', async () => {
+  it('el periodo de un híbrido que termina la cadena también cuenta; sin cobertura, fin y alFin null', async () => {
     prismaMock.hybridContract.findMany.mockResolvedValue([hibrido()])
     prismaMock.hybridPaymentPeriod.findMany.mockResolvedValue([periodo({ endsAt: ENE_20 })])
     prismaMock.contratoLocal.findMany.mockResolvedValue([cortesiaPro()])
-    const fin = await planQueTerminaLaCobertura(v, ENE_13)
-    expect([fin?.fuente, fin?.planId, fin?.finDeCobertura]).toEqual(['HIBRIDO', 'BASICO_2', ENE_20])
+    const lv = await loQueVence(v, ENE_13)
+    expect([lv.fin, lv.alFin?.fuente, lv.alFin?.planId]).toEqual([ENE_20, 'HIBRIDO', 'BASICO_2'])
 
     prismaMock.hybridContract.findMany.mockResolvedValue([])
     prismaMock.hybridPaymentPeriod.findMany.mockResolvedValue([])
     prismaMock.contratoLocal.findMany.mockResolvedValue([])
-    expect(await planQueTerminaLaCobertura(v, ENE_13)).toBeNull()
+    expect(await loQueVence(v, ENE_13)).toMatchObject({ manda: { fuente: 'NINGUNO' }, fin: null, alFin: null, quedaClasico: false })
+  })
+
+  it('una cortesía Premium local sobre un Pro clásico: hoy manda el Premium, pero después queda el Pro (quedaClasico) (Codex b1d r2 #5)', async () => {
+    prismaMock.contratoLocal.findMany.mockResolvedValue([
+      prueba({ id: 'clocal00000000000premium', tipo: 'CORTESIA', planId: 'PREMIUM', featureCodes: [], seatCap: null, endsAt: ENE_20 }),
+    ])
+    prismaMock.venueFeature.findMany.mockResolvedValue([{ venueId: v, feature: { code: 'PLAN_PRO' } }])
+    const lv = await loQueVence(v, ENE_13)
+    expect([lv.manda.fuente, lv.manda.planId, lv.fin, lv.quedaClasico]).toEqual(['LOCAL', 'PREMIUM', ENE_20, true])
+    // Sin la fila clásica, no queda nada después.
+    prismaMock.venueFeature.findMany.mockResolvedValue([])
+    expect((await loQueVence(v, ENE_13)).quedaClasico).toBe(false)
+  })
+  describe('la pérdida REAL: la cadena de periodos que empiezan dentro de la gracia del anterior (Codex b1d r4 #2)', () => {
+    const MIN = 60_000
+    const HORA = 60 * MIN
+    const DIA = 24 * HORA
+    // Una cortesía Pro hasta el 14-ene y un prepago Básico que empieza DESPUÉS: en el hueco la gracia (3 días) mantiene el acceso.
+    const despues = (ms: number, o: Record<string, unknown> = {}) =>
+      prepagoBasico({ startsAt: new Date(ENE_14.getTime() + ms), endsAt: new Date(ENE_14.getTime() + ms + 30 * DIA), ...o })
+
+    it.each([
+      ['2 días', 2 * DIA],
+      ['exactamente 72 h', 3 * DIA],
+    ])('un hueco de %s: el acceso no se corta; lo que vence es el fin contractual del prepago, sin sumarle la gracia', async (_, hueco) => {
+      prismaMock.contratoLocal.findMany.mockResolvedValue([cortesiaPro(), despues(hueco)])
+      const lv = await loQueVence(v, ENE_13)
+      expect(lv.manda.planId).toBe('PRO')
+      expect(lv.fin).toEqual(new Date(ENE_14.getTime() + hueco + 30 * DIA))
+      expect([lv.alFin?.contratoId, lv.alFin?.planId]).toEqual(['clocal0000000000000prepago', 'BASICO_2'])
+      // Lo que leen otras reglas no cambia: «pagado hasta» sigue siendo el de la cortesía.
+      expect((await planQueManda(v, ENE_13)).finDeCobertura).toEqual(ENE_14)
+    })
+
+    it('un hueco de 72 h y 1 min: sí se corta; lo que vence es el periodo de hoy', async () => {
+      prismaMock.contratoLocal.findMany.mockResolvedValue([cortesiaPro(), despues(3 * DIA + MIN)])
+      const lv = await loQueVence(v, ENE_13)
+      expect([lv.fin, lv.alFin?.planId]).toEqual([ENE_14, 'PRO'])
+    })
+
+    it('varias renovaciones encadenadas, cada una dentro de la gracia de la anterior: vence la última', async () => {
+      const segundo = despues(2 * DIA)
+      const tercero = prueba({
+        id: 'clocal000000000000prepago3',
+        tipo: 'PREPAGO',
+        planId: 'PRO',
+        featureCodes: [...REPARTO_V1.PRO],
+        startsAt: new Date(segundo.endsAt.getTime() + DIA),
+        endsAt: new Date(segundo.endsAt.getTime() + 31 * DIA),
+      })
+      prismaMock.contratoLocal.findMany.mockResolvedValue([cortesiaPro(), segundo, tercero])
+      const lv = await loQueVence(v, ENE_13)
+      expect([lv.fin, lv.alFin?.contratoId]).toEqual([tercero.endsAt, 'clocal000000000000prepago3'])
+    })
+
+    it('una PRÓRROGA puente sólo cuenta hasta su endsAt (sin gracia), y nunca es lo que vence', async () => {
+      const finDeGracia = new Date(ENE_14.getTime() + 3 * DIA)
+      const prorroga = prueba({
+        id: 'clocal000000000000prorroga',
+        tipo: 'PRORROGA',
+        prorrogaDe: 'clocal000000000000cortesia',
+        planId: 'PRO',
+        featureCodes: [...REPARTO_V1.PRO],
+        startsAt: finDeGracia,
+        endsAt: new Date(finDeGracia.getTime() + 2 * HORA),
+      })
+      // El prepago empieza dentro de la prórroga: el acceso sigue hasta su fin.
+      prismaMock.contratoLocal.findMany.mockResolvedValue([cortesiaPro(), prorroga, despues(3 * DIA + HORA)])
+      expect((await loQueVence(v, ENE_13)).fin).toEqual(new Date(ENE_14.getTime() + 3 * DIA + HORA + 30 * DIA))
+      // Empieza 1 min después de que termina la prórroga: la prórroga no tiene gracia, y lo que vence es la cortesía (no la prórroga).
+      prismaMock.contratoLocal.findMany.mockResolvedValue([cortesiaPro(), prorroga, despues(3 * DIA + 2 * HORA + MIN)])
+      expect((await loQueVence(v, ENE_13)).fin).toEqual(ENE_14)
+      // Sola, la prórroga tampoco mueve lo que vence.
+      prismaMock.contratoLocal.findMany.mockResolvedValue([cortesiaPro(), prorroga])
+      expect((await loQueVence(v, ENE_13)).fin).toEqual(ENE_14)
+    })
+
+    it('(M2 de la revisión de r4) si el último tramo de la cobertura es el periodo de una TARJETA, no hay cadena: vence el periodo de la tarjeta, como hoy', async () => {
+      // Un híbrido con tarjeta viva hasta el 14-ene y un prepago local que empieza 1 día después: el correo de la renovación con
+      // tarjeta (VENCE_7D) sigue saliendo; el prepago no lo mueve.
+      prismaMock.hybridContract.findMany.mockResolvedValue([hibrido()])
+      prismaMock.hybridPaymentPeriod.findMany.mockResolvedValue([periodo({ endsAt: ENE_14 })])
+      prismaMock.contratoLocal.findMany.mockResolvedValue([despues(DIA)])
+      const lv = await loQueVence(v, ENE_13)
+      expect([lv.manda.fuente, lv.fin, lv.alFin?.fuente]).toEqual(['HIBRIDO', ENE_14, 'HIBRIDO'])
+    })
   })
 })
 

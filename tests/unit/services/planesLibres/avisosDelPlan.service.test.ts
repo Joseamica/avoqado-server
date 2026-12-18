@@ -1,13 +1,13 @@
 // D4: los correos del plan — cuándo sale cada uno (en la zona del negocio), qué dice y que salga UNA vez aunque el proceso muera o se
-// pierda la respuesta de Resend. Qué plan manda lo decide `planQueManda` (su prueba); aquí se simula lo que contesta. El registro de
-// avisos es una base falsa en memoria que evalúa los `where` (el CAS del reclamo se prueba de verdad, no por la forma de la llamada).
+// pierda la respuesta de Resend. Qué plan manda lo deciden `planQueManda` y `loQueVence` (su prueba); aquí se simula lo que contestan.
+// El registro de avisos es una base falsa en memoria que evalúa los `where` (el CAS del reclamo se prueba de verdad, no por la forma).
 import { prismaMock } from '@tests/__helpers__/setup'
 import { definicionV2DePrueba, punteroA } from '@tests/__helpers__/planOfferFixtures'
 
 jest.mock('@/services/planesLibres/planQueManda', () => ({
   ...jest.requireActual('@/services/planesLibres/planQueManda'),
   planQueManda: jest.fn(),
-  planQueTerminaLaCobertura: jest.fn(),
+  loQueVence: jest.fn(),
 }))
 jest.mock('@/services/planesLibres/toques.service', () => ({ sugerenciaDeSubida: jest.fn() }))
 jest.mock('@/services/planesLibres/pagoManual/intentos.service', () => ({ cuentaParaTransferir: jest.fn() }))
@@ -18,7 +18,7 @@ import logger from '@/config/logger'
 import emailService from '@/services/email.service'
 import { resolvePlanNotificationTarget } from '@/services/access/planNotification.service'
 import { cuentaParaTransferir } from '@/services/planesLibres/pagoManual/intentos.service'
-import { planQueManda, planQueTerminaLaCobertura } from '@/services/planesLibres/planQueManda'
+import { loQueVence, planQueManda } from '@/services/planesLibres/planQueManda'
 import { sugerenciaDeSubida } from '@/services/planesLibres/toques.service'
 import {
   diasHastaElFin,
@@ -52,7 +52,7 @@ const enviado = (n = 0) =>
 const etiquetas = (n = 0) => enviado(n).botones.map(b => b.label)
 const erroresDeAvisos = () => (logger.error as jest.Mock).mock.calls.filter(c => String(c[0]).startsWith('Avisos del plan'))
 
-/** Lo que contesta `planQueManda`: un plan local (Básico) que termina en FIN, por default. */
+/** Lo que contesta `planQueManda` (y `manda` de `loQueVence`): un plan local (Básico) que termina en FIN, por default. */
 const respuesta = (o: Fila = {}) => ({
   fuente: 'LOCAL',
   tipo: 'PRUEBA',
@@ -67,7 +67,21 @@ const respuesta = (o: Fila = {}) => ({
   finDeGracia: new Date(FIN.getTime() + 3 * DIA),
   ...o,
 })
-const manda = (o: Fila = {}) => (planQueManda as jest.Mock).mockResolvedValue(respuesta(o))
+/** Lo que contesta `loQueVence` (UNA lectura): por default, el que manda es el que termina la cobertura y no queda nada después. */
+const vence = (o: Fila = {}, mas: Fila = {}) => {
+  const r = respuesta(o)
+  ;(loQueVence as jest.Mock).mockResolvedValue({
+    manda: r,
+    fin: r.finDeCobertura ?? null,
+    alFin: r.fuente === 'NINGUNO' ? null : r,
+    quedaClasico: false,
+    ...mas,
+  })
+}
+const manda = (o: Fila = {}) => {
+  ;(planQueManda as jest.Mock).mockResolvedValue(respuesta(o))
+  vence(o)
+}
 const NINGUNO = { fuente: 'NINGUNO', tipo: null, contratoId: null, planId: 'FREE', planName: 'Gratis', rango: 0, finDeCobertura: null }
 const sinPlan = () => manda(NINGUNO)
 
@@ -140,9 +154,7 @@ function instalarAvisos() {
     aplica(f, data)
     return { ...f }
   })
-  m.findFirst.mockImplementation(async ({ where }: Fila) => avisos.find(a => casa(a, where)) ?? null)
-  m.findMany.mockImplementation(async ({ where, orderBy, take }: Fila) => {
-    if (take === undefined) throw new Error('findMany sin tope')
+  const consultar = ({ where, orderBy }: Fila) => {
     const orden = (Array.isArray(orderBy) ? orderBy : [orderBy]).filter(Boolean)
     return avisos
       .filter(a => casa(a, where))
@@ -153,11 +165,15 @@ function instalarAvisos() {
         }
         return 0
       })
-      .slice(0, take)
       .map(a => ({ ...a }))
+  }
+  m.findFirst.mockImplementation(async (q: Fila) => consultar(q)[0] ?? null)
+  m.findMany.mockImplementation(async (q: Fila) => {
+    if (q.take === undefined) throw new Error('findMany sin tope')
+    return consultar(q).slice(0, q.take)
   })
 }
-/** Los contratos locales del negocio (los que lee el nombre del plan que terminó en un corte). */
+/** Contratos locales terminados: el correo ya NO los lee (lo hacía antes del r2 #2); están para probar que no los lee. */
 let contratos: Fila[] = []
 function instalarContratos() {
   contratos = []
@@ -247,7 +263,6 @@ beforeEach(() => {
   prismaMock.intentoDePago.findFirst.mockResolvedValue(null)
   prismaMock.hybridContract.findUnique.mockResolvedValue({ cancelAt: null })
   instalarContratos()
-  ;(planQueTerminaLaCobertura as jest.Mock).mockResolvedValue(null)
   prismaMock.planOfferPointer.findUnique.mockResolvedValue(punteroA('cv2', 2, definicionV2DePrueba()) as never)
 })
 
@@ -277,9 +292,9 @@ describe('mandarAvisosDelDia: cuándo sale cada VENCE', () => {
   it('plan que termina el 4-ene 23:59 en CDMX: VENCE_7D el 28-dic, para el 4-ene, con su asunto', async () => {
     expect(await pasada(alas920('2026-12-28'))).toEqual({ enviados: 1 })
     expect(avisos).toEqual([expect.objectContaining({ venueId: V, tipo: 'VENCE_7D', paraFecha: PARA_EL_4_ENE, estado: 'ENVIADO' })])
-    expect(enviado().subject).toBe('Tu plan Básico vence el 4-ene')
+    expect(enviado().subject).toBe('Tu plan vence el 4-ene')
     expect(enviado().lineas).toEqual([
-      'Tu plan Básico vence el 4-ene.',
+      'Tu plan vence el 4-ene.',
       'Para seguir con él, págalo antes de esa fecha. Si no, tendrás 3 días más y después tu negocio pasará a Gratis.',
     ])
     expect(envio.mock.calls[0][0]).toBe('duena@example.com')
@@ -292,12 +307,12 @@ describe('mandarAvisosDelDia: cuándo sale cada VENCE', () => {
 
     await pasada(alas920('2027-01-03'))
     expect(avisos.map(a => a.tipo)).toEqual(['VENCE_1D'])
-    expect(enviado().subject).toBe('Tu plan Básico vence el 4-ene')
+    expect(enviado().subject).toBe('Tu plan vence el 4-ene')
 
     await pasada(alas920('2027-01-04'))
     expect(avisos.map(a => a.tipo)).toEqual(['VENCE_1D', 'VENCE_HOY'])
-    expect(enviado(1).subject).toBe('Tu plan Básico vence hoy')
-    expect(enviado(1).lineas).toEqual(['Tu plan Básico vence hoy.', 'Tienes 3 días para pagarlo; después tu negocio pasa a Gratis.'])
+    expect(enviado(1).subject).toBe('Tu plan vence hoy')
+    expect(enviado(1).lineas).toEqual(['Tu plan vence hoy.', 'Tienes 3 días para pagarlo; después tu negocio pasa a Gratis.'])
   })
 
   it('Tijuana con el mismo instante cuenta los días en su zona', async () => {
@@ -310,17 +325,51 @@ describe('mandarAvisosDelDia: cuándo sale cada VENCE', () => {
     expect(avisos[1]).toEqual(expect.objectContaining({ venueId: V_TJ, tipo: 'VENCE_7D', paraFecha: PARA_EL_4_ENE }))
   })
 
-  it('una cortesía Pro hasta el 14-ene sobre un prepago Básico hasta el 20-ene: el VENCE_7D del 13-ene nombra el Básico (Codex b1d r1 #3)', async () => {
-    // Hoy manda el Pro (rango más alto), pero la cobertura la termina el Básico: el correo habla del plan que se acaba el 20-ene.
+  it('UNA lectura por correo: la pasada y el correo preguntan a `loQueVence` una vez cada uno, nunca a `planQueManda` (Codex b1d r2 #1)', async () => {
+    expect(await pasada(alas920('2026-12-28'))).toEqual({ enviados: 1 })
+    // Una en la pasada (¿le toca hoy?) y una al armar el correo (¿todavía aplica?, fecha y «Paga 12 meses»): la misma lectura cada vez.
+    expect(loQueVence).toHaveBeenCalledTimes(2)
+    expect(planQueManda).not.toHaveBeenCalled()
+    ;(loQueVence as jest.Mock).mockClear()
+    sembrarAviso({ paraFecha: new Date('2027-01-11T00:00:00.000Z'), createdAt: alas920('2027-01-04') })
+    vence({ finDeCobertura: new Date('2027-01-12T05:59:00.000Z') })
+    expect(await reintentar(alas920('2027-01-04'))).toBe(1)
+    expect(loQueVence).toHaveBeenCalledTimes(1)
+    expect(planQueManda).not.toHaveBeenCalled()
+  })
+
+  it('una cortesía Pro hasta el 14-ene sobre un prepago Básico hasta el 20-ene: la fecha es la del fin y «Paga 12 meses» el del plan que termina (Codex b1d r1 #3)', async () => {
     const FIN_20 = new Date('2027-01-21T05:59:00.000Z') // 20-ene 23:59 en CDMX
-    manda({ tipo: 'CORTESIA', planId: 'PRO', planName: 'Pro', rango: 2, finDeCobertura: FIN_20 })
-    ;(planQueTerminaLaCobertura as jest.Mock).mockResolvedValue(
-      respuesta({ tipo: 'PREPAGO', planId: 'BASICO_2', planName: 'Básico', finDeCobertura: FIN_20 }),
+    // Hoy manda el Pro (con anual); la cobertura la termina un plan que la oferta ya no trae (sin anual): no hay «Paga 12 meses».
+    vence(
+      { tipo: 'CORTESIA', planId: 'PRO', planName: 'Pro', rango: 2, finDeCobertura: FIN_20 },
+      { alFin: respuesta({ tipo: 'PREPAGO', planId: 'VIEJO_X', planName: 'Viejo', finDeCobertura: FIN_20 }) },
     )
     expect(await pasada(alas920('2027-01-13'))).toEqual({ enviados: 1 })
-    expect(enviado().subject).toBe('Tu plan Básico vence el 20-ene')
-    expect(enviado().lineas[0]).toBe('Tu plan Básico vence el 20-ene.')
-    expect(planQueTerminaLaCobertura).toHaveBeenCalledWith(V, alas920('2027-01-13'))
+    expect(enviado().subject).toBe('Tu plan vence el 20-ene')
+    expect(etiquetas()).not.toContain('Paga 12 meses')
+    // Ola 6: con el cliente de quien registra (aquí el global; dentro de un escritor, su transacción).
+    expect(loQueVence).toHaveBeenCalledWith(V, alas920('2027-01-13'), expect.anything())
+    // Y al revés: hoy manda uno sin anual y lo termina el Básico (con anual).
+    envio.mockClear()
+    vence(
+      { tipo: 'CORTESIA', planId: 'VIEJO_X', planName: 'Viejo', rango: 2, finDeCobertura: FIN_20 },
+      { alFin: respuesta({ tipo: 'PREPAGO', finDeCobertura: FIN_20 }) },
+    )
+    avisos.length = 0
+    await avisar('VENCE_7D', new Date('2027-01-20T00:00:00.000Z'), alas920('2027-01-13'))
+    expect(etiquetas()).toContain('Paga 12 meses')
+  })
+
+  it('una cortesía Premium local sobre un Pro clásico que sigue después: ningún VENCE, no pierde su plan (Codex b1d r2 #5)', async () => {
+    vence({ tipo: 'CORTESIA', planId: 'PREMIUM', planName: 'Premium', rango: 3 }, { quedaClasico: true })
+    for (const dia of ['2026-12-28', '2027-01-03', '2027-01-04']) await pasada(alas920(dia))
+    expect(avisos).toHaveLength(0)
+    expect(envio).not.toHaveBeenCalled()
+    // Un VENCE que ya estaba registrado (de antes de la cortesía clásica) queda DESCARTADO al ir a mandarlo.
+    sembrarAviso({ createdAt: alas920('2026-12-28') })
+    expect(await reintentar(alas920('2026-12-28'))).toBe(0)
+    expect(avisos[0].estado).toBe('DESCARTADO')
   })
 
   it('correr dos veces el mismo día manda uno', async () => {
@@ -335,6 +384,34 @@ describe('mandarAvisosDelDia: cuándo sale cada VENCE', () => {
     expect(await pasada(alas920('2026-12-28'))).toEqual({ enviados: 0 })
     expect(prismaMock.intentoDePago.findFirst).toHaveBeenCalledWith(expect.objectContaining({ where: { venueId: V, estado: 'AVISADO' } }))
     expect(avisos).toHaveLength(0)
+  })
+
+  it('un VENCE descartado («Ya te pagué») vuelve si ese mismo día vuelve a aplicar («No llegó»): sale UNA vez (Codex b1d r3 #3)', async () => {
+    // 4-ene 9:20: la pasada registra «Tu plan vence hoy» y Resend falla: queda PENDIENTE.
+    envio.mockRejectedValueOnce(new Error('Resend caído'))
+    expect(await pasada(alas920('2027-01-04'))).toEqual({ enviados: 0 })
+    expect(avisos).toEqual([expect.objectContaining({ tipo: 'VENCE_HOY', paraFecha: PARA_EL_4_ENE, estado: 'PENDIENTE', intentos: 1 })])
+    // 9:25: la dueña tocó «Ya te pagué»; el reintento ya no lo manda.
+    prismaMock.intentoDePago.findFirst.mockResolvedValue({ id: 'cintento' } as never)
+    expect(await reintentar(new Date(alas920('2027-01-04').getTime() + 5 * MIN))).toBe(0)
+    expect(avisos[0].estado).toBe('DESCARTADO')
+    // 10:20: el founder marcó «No llegó» (el intento ya no está AVISADO); la pasada lo vuelve a apartar y sale, con la misma fila.
+    prismaMock.intentoDePago.findFirst.mockResolvedValue(null)
+    expect(await pasada(new Date(alas920('2027-01-04').getTime() + HORA))).toEqual({ enviados: 1 })
+    expect(avisos).toEqual([expect.objectContaining({ tipo: 'VENCE_HOY', paraFecha: PARA_EL_4_ENE, estado: 'ENVIADO' })])
+    expect(enviado(1).subject).toBe('Tu plan vence hoy')
+    expect(enviado(1).idempotencyKey).toBe(`aviso-${avisos[0].id}`)
+    // 11:20: un ENVIADO no vuelve a PENDIENTE: no sale otra vez.
+    expect(await pasada(new Date(alas920('2027-01-04').getTime() + 2 * HORA))).toEqual({ enviados: 0 })
+    expect(envio).toHaveBeenCalledTimes(2)
+    expect(avisos[0].estado).toBe('ENVIADO')
+  })
+
+  it('un VENCE FALLIDO no vuelve a PENDIENTE aunque siga aplicando (Codex b1d r3 #3)', async () => {
+    sembrarAviso({ tipo: 'VENCE_HOY', paraFecha: PARA_EL_4_ENE, estado: 'FALLIDO', intentos: 5, createdAt: alas920('2027-01-04') })
+    expect(await pasada(new Date(alas920('2027-01-04').getTime() + HORA))).toEqual({ enviados: 0 })
+    expect(envio).not.toHaveBeenCalled()
+    expect(avisos).toEqual([expect.objectContaining({ tipo: 'VENCE_HOY', estado: 'FALLIDO', intentos: 5 })])
   })
 
   it('un Pro clásico o Gratis no recibe VENCE', async () => {
@@ -361,12 +438,12 @@ describe('mandarAvisosDelDia: cuándo sale cada VENCE', () => {
       { hybridContracts: { some: { planId: { not: null }, endedAt: null, cancelAt: null, paidThrough: ventana } } },
     ])
     expect(segunda.where.id).toEqual({ gt: cien[99].id })
-    expect(planQueManda).toHaveBeenCalledTimes(100)
+    expect(loQueVence).toHaveBeenCalledTimes(100)
   })
 
   it('un negocio que lanza no detiene a los demás', async () => {
     prismaMock.venue.findMany.mockResolvedValue([VENUES[V_TJ], VENUES[V]])
-    ;(planQueManda as jest.Mock).mockRejectedValueOnce(new Error('se cayó'))
+    ;(loQueVence as jest.Mock).mockRejectedValueOnce(new Error('se cayó'))
     expect(await pasada(new Date('2026-12-28T08:30:00.000Z'))).toEqual({ enviados: 1 })
     expect(avisos).toEqual([expect.objectContaining({ venueId: V })])
     expect(logger.error).toHaveBeenCalledWith(expect.stringContaining('Avisos del plan'), expect.objectContaining({ venueId: V_TJ }))
@@ -449,7 +526,7 @@ describe('con tarjeta viva (híbrido v2)', () => {
   it('sólo VENCE_7D: «Tu tarjeta se cobrará el 4-ene», con «Ver mi plan»', async () => {
     await pasada(alas920('2026-12-28'))
     expect(enviado().subject).toBe('Tu tarjeta se cobrará el 4-ene')
-    expect(enviado().lineas).toEqual(['Tu tarjeta se cobrará el 4-ene para renovar tu plan Pro.'])
+    expect(enviado().lineas).toEqual(['Tu tarjeta se cobrará el 4-ene para renovar tu plan.'])
     expect(etiquetas()).toEqual(['Ver mi plan'])
     expect(enviado().botones[0].url).toMatch(/\/venues\/negocio-cdmx\/settings\/billing\/subscriptions$/)
     expect(prismaMock.hybridContract.findUnique).toHaveBeenCalledWith(
@@ -574,13 +651,13 @@ describe('una vez, aunque se pierda una respuesta', () => {
 
 describe('pasó a Gratis y 7 días después', () => {
   const CORTE = new Date('2027-01-07T00:00:00.000Z')
-  beforeEach(() => {
-    sinPlan()
-    // El Básico que se cortó el 7-ene (su fin + 3 días, a las 14:00 de CDMX).
-    contratos.push({ id: 'cbasico00000000000000001', venueId: V, planId: 'BASICO_2', endedAt: new Date('2027-01-07T20:00:00.000Z') })
-  })
+  /** La fila que deja el barrido al cortar, con el plan que terminó en ESE corte (Codex b1d r2 #2). */
+  const corte = (o: Fila = {}) =>
+    sembrarAviso({ tipo: 'PASO_A_GRATIS', paraFecha: CORTE, planId: 'BASICO_2', createdAt: alas920('2027-01-07'), ...o })
+  beforeEach(() => sinPlan())
 
   it('PASO_A_GRATIS con su plan EN_VENTA: «Regresa a Básico» a pagar con tarjeta', async () => {
+    corte()
     expect(await avisar('PASO_A_GRATIS', CORTE, alas920('2027-01-07'))).toBe(true)
     expect(enviado().subject).toBe('Tu negocio pasó a Gratis')
     expect(enviado().lineas).toEqual(['Tu plan Básico terminó y tu negocio pasó a Gratis.', 'Puedes regresar cuando quieras.'])
@@ -588,12 +665,23 @@ describe('pasó a Gratis y 7 días después', () => {
     expect(enviado().botones[0].url).toMatch(/subscriptions\?accion=tarjeta$/)
   })
 
-  it('el plan del correo es el que terminó en ESE corte, no el último que se terminó (Codex b1d r1 #4)', async () => {
-    // Dos días después del corte se canceló un Premium futuro: es el último terminado, pero no es el que se cortó.
-    contratos.push({ id: 'cpremium0000000000000001', venueId: V, planId: 'PREMIUM', endedAt: new Date('2027-01-09T18:00:00.000Z') })
-    expect(await avisar('PASO_A_GRATIS', CORTE, alas920('2027-01-09'))).toBe(true)
+  it('el plan del correo es el que guardó el corte en su fila, no el último contrato terminado ese día: una corrección del SUPERADMIN ese mismo día no lo cambia (Codex b1d r2 #2)', async () => {
+    // Se cortó el Básico a las 14:00 de CDMX; a las 22:00 del mismo día el SUPERADMIN terminó un Premium que había dado por error.
+    contratos.push(
+      { id: 'cbasico00000000000000001', venueId: V, planId: 'BASICO_2', endedAt: new Date('2027-01-07T20:00:00.000Z') },
+      { id: 'cpremium0000000000000001', venueId: V, planId: 'PREMIUM', endedAt: new Date('2027-01-08T04:00:00.000Z') },
+    )
+    corte({ createdAt: alas920('2027-01-08') })
+    expect(await avisar('PASO_A_GRATIS', CORTE, alas920('2027-01-08'))).toBe(true)
     expect(enviado().lineas[0]).toBe('Tu plan Básico terminó y tu negocio pasó a Gratis.')
     expect(etiquetas()).toEqual(['Regresa a Básico'])
+    expect(prismaMock.contratoLocal.findMany).not.toHaveBeenCalled()
+  })
+
+  it('una fila sin plan (un aviso que no registró el barrido): «Elige tu plan», sin nombre', async () => {
+    expect(await avisar('PASO_A_GRATIS', CORTE, alas920('2027-01-07'))).toBe(true)
+    expect(enviado().lineas[0]).toBe('Tu plan terminó y tu negocio pasó a Gratis.')
+    expect(etiquetas()).toEqual(['Elige tu plan'])
   })
 
   it('decide si aplica con el reloj de este momento, no con el `ahora` de la pasada: un plan que empezó mientras tanto lo DESCARTA (Codex b1d r1 #1)', async () => {
@@ -613,6 +701,7 @@ describe('pasó a Gratis y 7 días después', () => {
     const def = definicionV2DePrueba()
     def.planes = def.planes.map(p => (p.id === 'BASICO_2' ? { ...p, estado: 'RETIRADO' as const } : p))
     prismaMock.planOfferPointer.findUnique.mockResolvedValue(punteroA('cv3', 3, def) as never)
+    corte()
     await avisar('PASO_A_GRATIS', CORTE, alas920('2027-01-07'))
     expect(enviado().lineas[0]).toBe('Tu plan Básico terminó y tu negocio pasó a Gratis.')
     expect(etiquetas()).toEqual(['Elige tu plan'])
@@ -621,13 +710,14 @@ describe('pasó a Gratis y 7 días después', () => {
 
   it('si el negocio ya tiene un plan otra vez, PASO_A_GRATIS queda DESCARTADO', async () => {
     manda()
+    corte()
     expect(await avisar('PASO_A_GRATIS', CORTE, alas920('2027-01-07'))).toBe(false)
     expect(envio).not.toHaveBeenCalled()
     expect(avisos[0].estado).toBe('DESCARTADO')
   })
 
-  it('GRATIS_7D sale 7 días después de un PASO_A_GRATIS enviado, con la misma paraFecha', async () => {
-    sembrarAviso({ tipo: 'PASO_A_GRATIS', paraFecha: CORTE, estado: 'ENVIADO' })
+  it('GRATIS_7D sale 7 días después de un PASO_A_GRATIS enviado, con la misma paraFecha y el plan de esa fila', async () => {
+    corte({ estado: 'ENVIADO' })
     prismaMock.venue.findMany.mockResolvedValue([])
     await pasada(alas920('2027-01-13')) // 6 días: todavía no
     expect(envio).not.toHaveBeenCalled()
@@ -642,17 +732,10 @@ describe('pasó a Gratis y 7 días después', () => {
   })
 
   it('dos cortes: el GRATIS_7D del primero ya no sale; el del segundo sí, con el plan de ESE corte (Codex b1d r1 #4)', async () => {
-    // Corte del 1-ene (un Pro), un Básico del 2 al 3-ene que se corta el 6-ene (+3 días) y un Premium futuro cancelado el 10-ene.
     const CORTE_1 = new Date('2027-01-01T00:00:00.000Z')
     const CORTE_2 = new Date('2027-01-06T00:00:00.000Z')
-    contratos.length = 0
-    contratos.push(
-      { id: 'cpro0000000000000000001', venueId: V, planId: 'PRO', endedAt: new Date('2027-01-01T18:00:00.000Z') },
-      { id: 'cbasico00000000000000002', venueId: V, planId: 'BASICO_2', endedAt: new Date('2027-01-06T18:00:00.000Z') },
-      { id: 'cpremium0000000000000002', venueId: V, planId: 'PREMIUM', endedAt: new Date('2027-01-10T18:00:00.000Z') },
-    )
-    sembrarAviso({ tipo: 'PASO_A_GRATIS', paraFecha: CORTE_1, estado: 'ENVIADO' })
-    sembrarAviso({ tipo: 'PASO_A_GRATIS', paraFecha: CORTE_2, estado: 'ENVIADO' })
+    corte({ paraFecha: CORTE_1, planId: 'PRO', estado: 'ENVIADO' })
+    corte({ paraFecha: CORTE_2, planId: 'BASICO_2', estado: 'ENVIADO' })
     prismaMock.venue.findMany.mockResolvedValue([])
 
     // 8-ene: 7 días del primer corte, pero hubo otro después: nada (ni fila).
@@ -665,21 +748,98 @@ describe('pasó a Gratis y 7 días después', () => {
     expect(enviado().subject).toBe('Regresa a Básico')
   })
 
+  it('un GRATIS_7D ya registrado cuyo corte dejó de ser el más reciente (otro corte después) queda DESCARTADO al mandarlo (Codex b1d r2 #2)', async () => {
+    const CORTE_2 = new Date('2027-01-10T00:00:00.000Z')
+    corte({ planId: 'PRO', estado: 'ENVIADO' })
+    sembrarAviso({ tipo: 'GRATIS_7D', paraFecha: CORTE, createdAt: alas920('2027-01-14') })
+    // Mientras esperaba su reintento, el negocio volvió a tener plan y se cortó otra vez el 10-ene.
+    corte({ paraFecha: CORTE_2, planId: 'BASICO_2', estado: 'ENVIADO' })
+    expect(await reintentar(alas920('2027-01-14'))).toBe(0)
+    expect(envio).not.toHaveBeenCalled()
+    expect(avisos.find(a => a.tipo === 'GRATIS_7D')).toMatchObject({ paraFecha: CORTE, estado: 'DESCARTADO' })
+  })
+
   it('GRATIS_7D con un plan que ya no está en venta: «Elige tu plan» en asunto y botón', async () => {
     const def = definicionV2DePrueba()
     def.planes = def.planes.map(p => (p.id === 'BASICO_2' ? { ...p, estado: 'OCULTO' as const, ligaToken: 't' } : p))
     prismaMock.planOfferPointer.findUnique.mockResolvedValue(punteroA('cv3', 3, def) as never)
+    corte({ estado: 'ENVIADO' })
     await avisar('GRATIS_7D', CORTE, alas920('2027-01-14'))
     expect(enviado().subject).toBe('Elige tu plan')
     expect(etiquetas()).toEqual(['Elige tu plan'])
   })
 
   it('GRATIS_7D de un negocio que ya volvió a tener plan queda DESCARTADO', async () => {
-    sembrarAviso({ tipo: 'PASO_A_GRATIS', paraFecha: CORTE, estado: 'ENVIADO' })
+    corte({ estado: 'ENVIADO' })
     prismaMock.venue.findMany.mockResolvedValue([])
     manda({ finDeCobertura: new Date('2027-03-01T00:00:00.000Z') })
     expect(await pasada(alas920('2027-01-14'))).toEqual({ enviados: 0 })
     expect(avisos[1]).toMatchObject({ tipo: 'GRATIS_7D', estado: 'DESCARTADO' })
+  })
+})
+
+describe('la pasada del día registra primero y manda después (Codex b1d r2 #6)', () => {
+  beforeEach(() => prismaMock.venue.findMany.mockResolvedValue([VENUES[V], VENUES[V_TJ]]))
+
+  it('registra los avisos de TODOS los negocios antes del primer envío, y los manda por el reintento', async () => {
+    expect(await pasada(alas920('2026-12-28'))).toEqual({ enviados: 2 })
+    // Los dos registros de la primera fase van antes del primer envío (antes, cada negocio se registraba y se mandaba en fila).
+    const primerEnvio = envio.mock.invocationCallOrder[0]
+    const antesDelPrimerEnvio = (prismaMock.avisoDelPlan.createMany.mock.invocationCallOrder as number[]).filter(o => o < primerEnvio)
+    expect(antesDelPrimerEnvio.length).toBeGreaterThanOrEqual(2)
+    expect(avisos.map(a => [a.venueId, a.tipo, a.estado])).toEqual([
+      [V, 'VENCE_7D', 'ENVIADO'],
+      [V_TJ, 'VENCE_7D', 'ENVIADO'],
+    ])
+  })
+
+  it('los que tocan hoy quedan registrados aunque el envío falle', async () => {
+    envio.mockRejectedValue(new Error('Resend caído'))
+    expect(await pasada(alas920('2026-12-28'))).toEqual({ enviados: 0 })
+    expect(avisos).toEqual([
+      expect.objectContaining({ venueId: V, tipo: 'VENCE_7D', estado: 'PENDIENTE', intentos: 1, reclamadoEn: null }),
+      expect.objectContaining({ venueId: V_TJ, tipo: 'VENCE_7D', estado: 'PENDIENTE', intentos: 1, reclamadoEn: null }),
+    ])
+  })
+
+  it('un envío que nunca contesta no frena el registro de los demás; a los 30 s cuenta como fallo y la pasada termina (la guarda se suelta)', async () => {
+    // Aquí sí se falsea el temporizador: el tope de 30 s es un setTimeout.
+    jest.useFakeTimers({ doNotFake: ['nextTick', 'queueMicrotask', 'setImmediate', 'clearImmediate'], now: alas920('2026-12-28') })
+    try {
+      envio.mockImplementationOnce(() => new Promise(() => {}))
+      let termino = false
+      const p = mandarAvisosDelDia(alas920('2026-12-28')).then(r => {
+        termino = true
+        return r
+      })
+      await jest.advanceTimersByTimeAsync(29_000)
+      // El primero sigue esperando a Resend, y el otro negocio ya quedó registrado.
+      expect(termino).toBe(false)
+      expect(avisos.map(a => [a.venueId, a.estado])).toEqual([
+        [V, 'PENDIENTE'],
+        [V_TJ, 'PENDIENTE'],
+      ])
+      await jest.advanceTimersByTimeAsync(1_000)
+      expect(await p).toEqual({ enviados: 1 })
+      expect(avisos[0]).toMatchObject({ venueId: V, estado: 'PENDIENTE', intentos: 1, reclamadoEn: null })
+      expect(avisos[1]).toMatchObject({ venueId: V_TJ, estado: 'ENVIADO' })
+      // El reintento usa la misma llave: si Resend sí lo mandó tarde, no sale dos veces.
+      expect(await reintentar(new Date(alas920('2026-12-28').getTime() + 5 * MIN))).toBe(1)
+      expect(enviado(2).idempotencyKey).toBe(enviado(0).idempotencyKey)
+    } finally {
+      jest.useFakeTimers({
+        doNotFake: [
+          'nextTick',
+          'queueMicrotask',
+          'setImmediate',
+          'clearImmediate',
+          'setTimeout',
+          'clearTimeout',
+          'setInterval',
+          'clearInterval',
+        ],
+      })
+    }
   })
 })
 

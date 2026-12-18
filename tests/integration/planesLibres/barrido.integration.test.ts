@@ -2,15 +2,31 @@
 // fin + 3 días, `Venue.planTier` en GRATIS para las apps viejas, UNA fila PLAN_PASO_A_GRATIS y el aviso PENDIENTE, que el barrido no manda:
 // sale por `mandarAviso`); a los 2 días y 23 h no cambia nada; con un prepago que sigue, sólo se cierra la prueba; con un plan que empezó
 // después de arrancar la pasada, tampoco pasa a Gratis; dos barridos a la vez cortan una sola vez; y una PRORROGA se cierra en su fin
-// exacto, sin los 3 días. Los contratos se siembran con el escritor real bajo los candados del plan. Sólo se simula el envío del correo.
+// exacto, sin los 3 días. Los contratos se siembran con el escritor real bajo los candados del plan. Sólo se simulan el envío del correo y
+// la oferta vigente (la de prueba, la misma de los contratos).
+// Codex b1d r2: el aviso guarda el plan que terminó en ESE corte (#2) y un solo reloj bajo el candado elige y decide (#4). Codex b1d r3 #2:
+// ese plan es el que MANDABA justo antes del corte (regla de rango), no el último contrato por id. Codex b1d r4 #3: un prepago futuro que
+// empieza tras un hueco de más de 3 días devuelve el tier en la primera pasada tras su inicio (un INICIO, nunca una baja); uno terminado
+// antes de empezar no revive. M3 (revisión de r4): uno acortado sin terminarse no da acceso antes de su inicio ni se procesa antes.
 import prisma from '@/utils/prismaClient'
+import { ofertaVigente } from '@/services/billing/planOffer'
 import emailService from '@/services/email.service'
 import { REPARTO_V1 } from '@/services/access/repartoDePlanes'
 import { diaLocal, mandarAviso } from '@/services/planesLibres/avisosDelPlan.service'
 import { barrerNegocio, barrerVencidos } from '@/services/planesLibres/barrido.service'
-import { crearContratoLocal, type NuevoContratoLocal } from '@/services/planesLibres/contratoLocal.service'
+import {
+  crearContratoLocal,
+  moverFinDelContratoLocal,
+  terminarContratoLocal,
+  type NuevoContratoLocal,
+} from '@/services/planesLibres/contratoLocal.service'
 import { tomarCandadosDelPlan } from '@/services/planesLibres/planQueManda'
 import { definicionV2DePrueba } from '../../__helpers__/planOfferFixtures'
+
+jest.mock('@/services/billing/planOffer', () => ({
+  ...jest.requireActual('@/services/billing/planOffer'),
+  ofertaVigente: jest.fn(),
+}))
 
 const stamp = `${Date.now()}${process.pid}`
 const MIN = 60_000
@@ -31,6 +47,12 @@ beforeAll(async () => {
 })
 
 beforeEach(() => {
+  ;(ofertaVigente as jest.Mock).mockResolvedValue({
+    number: OFERTA,
+    versionId: ids.oferta,
+    definition: definicionV2DePrueba(),
+    respaldo: false,
+  })
   envio = jest.spyOn(emailService, 'sendEmail').mockResolvedValue(true)
 })
 
@@ -84,6 +106,7 @@ const tier = async (venueId: string) => (await prisma.venue.findUniqueOrThrow({ 
 const fila = (id: string) => prisma.contratoLocal.findUniqueOrThrow({ where: { id } })
 const pasosAGratis = (venueId: string) => prisma.activityLog.findMany({ where: { venueId, action: 'PLAN_PASO_A_GRATIS' }, take: 10 })
 const avisos = (venueId: string) => prisma.avisoDelPlan.findMany({ where: { venueId }, take: 10 })
+const espera = (ms: number) => new Promise(r => setTimeout(r, ms))
 
 describe('D2 · el barrido de los 3 días (Postgres de verdad)', () => {
   it('una prueba terminada hace 3 días y 1 min → Gratis: cerrada en su fin + 3 días, tier GRATIS, una fila de auditoría y el aviso PENDIENTE', async () => {
@@ -103,7 +126,9 @@ describe('D2 · el barrido de los 3 días (Postgres de verdad)', () => {
     // El barrido no manda el correo (Codex b1d r1 #2): deja la fila PENDIENTE y la manda el reintento del trabajo.
     expect(envio).not.toHaveBeenCalled()
     const paraFecha = diaLocal(fin, ZONA)
-    expect(await avisos(venueId)).toEqual([expect.objectContaining({ tipo: 'PASO_A_GRATIS', paraFecha, estado: 'PENDIENTE', intentos: 0 })])
+    expect(await avisos(venueId)).toEqual([
+      expect.objectContaining({ tipo: 'PASO_A_GRATIS', paraFecha, planId: 'PRO', estado: 'PENDIENTE', intentos: 0 }),
+    ])
 
     // Repetirlo no hace nada: ya no queda nada vencido.
     expect(await barrerNegocio(venueId, new Date())).toBe('SIGUE')
@@ -206,5 +231,153 @@ describe('D2 · el barrido de los 3 días (Postgres de verdad)', () => {
     expect(await avisos(venueId)).toEqual([
       expect.objectContaining({ tipo: 'PASO_A_GRATIS', paraFecha: diaLocal(prorroga.endsAt, ZONA), estado: 'PENDIENTE', intentos: 0 }),
     ])
+  }, 30_000)
+
+  it('el corte guarda en su aviso el plan que terminó: si ese mismo día el SUPERADMIN termina otro plan, el correo nombra el del corte (Codex b1d r2 #2)', async () => {
+    const venueId = await negocio()
+    await sembrar(venueId, { endsAt: new Date(Date.now() - 3 * DIA - MIN) })
+    expect(await barrerNegocio(venueId, new Date())).toBe('A_GRATIS')
+    const [corte] = await avisos(venueId)
+    expect(corte).toMatchObject({ tipo: 'PASO_A_GRATIS', planId: 'PRO' })
+
+    // Minutos después, el SUPERADMIN da un Premium por error y lo termina: es el último contrato terminado ese día.
+    const premium = await sembrar(venueId, {
+      tipo: 'CORTESIA',
+      planId: 'PREMIUM',
+      featureCodes: [...REPARTO_V1.PREMIUM],
+      startsAt: new Date(Date.now() - MIN),
+      endsAt: new Date(Date.now() + 30 * DIA),
+    })
+    await prisma.$transaction(async tx => {
+      await tomarCandadosDelPlan(tx, venueId, { esperar: true })
+      await terminarContratoLocal(tx, premium.id, new Date())
+    })
+
+    expect(await mandarAviso(venueId, 'PASO_A_GRATIS', corte.paraFecha)).toBe(true)
+    const { text } = envio.mock.calls[0][0] as { text: string }
+    expect(text).toContain('Tu plan Pro terminó y tu negocio pasó a Gratis.')
+    expect(text).toContain('Regresa a Pro:')
+    expect(text).not.toContain('Premium')
+  }, 30_000)
+
+  it('Premium y Pro con el mismo fin: el aviso guarda Premium (el que mandaba), aunque el Pro vaya después por id, y el correo dice «Regresa a Premium» (Codex b1d r3 #2)', async () => {
+    const venueId = await negocio()
+    const endsAt = new Date(Date.now() - 3 * DIA - MIN)
+    const premium = await sembrar(venueId, { tipo: 'CORTESIA', planId: 'PREMIUM', featureCodes: [...REPARTO_V1.PREMIUM], endsAt })
+    const pro = await sembrar(venueId, { tipo: 'CORTESIA', planId: 'PRO', endsAt })
+    // El orden que antes decidía (endsAt, id): el Pro va después.
+    expect(pro.id > premium.id).toBe(true)
+
+    expect(await barrerNegocio(venueId, new Date())).toBe('A_GRATIS')
+    const [corte] = await avisos(venueId)
+    expect(corte).toMatchObject({ tipo: 'PASO_A_GRATIS', planId: 'PREMIUM' })
+
+    expect(await mandarAviso(venueId, 'PASO_A_GRATIS', corte.paraFecha)).toBe(true)
+    const { text } = envio.mock.calls[0][0] as { text: string }
+    expect(text).toContain('Tu plan Premium terminó y tu negocio pasó a Gratis.')
+    expect(text).toContain('Regresa a Premium:')
+  }, 30_000)
+
+  it('un hueco de 72 h y un poco entre una cortesía y un prepago (su gracia terminó hace 1 min y el prepago empieza en 1.5 s): Gratis en el hueco y el tier vuelve al plan pagado en la primera pasada tras su inicio, sin otra baja ni aviso (Codex b1d r4 #3)', async () => {
+    const venueId = await negocio()
+    // Una cortesía cuya gracia terminó hace 1 min y un prepago Pro ya confirmado que empieza dentro de 1.5 s.
+    const cortesia = await sembrar(venueId, { tipo: 'CORTESIA', endsAt: new Date(Date.now() - 3 * DIA - MIN) })
+    const inicio = new Date(Date.now() + 1500)
+    const prepago = await sembrar(venueId, { tipo: 'PREPAGO', startsAt: inicio, endsAt: new Date(inicio.getTime() + 30 * DIA) })
+    expect((await fila(prepago.id)).inicioProcesadoEn).toBeNull()
+    await conTierDeAntes(venueId)
+
+    // En el hueco: la baja de siempre; el inicio todavía no llega y no se marca.
+    expect(await barrerNegocio(venueId, new Date())).toBe('A_GRATIS')
+    expect(await tier(venueId)).toBe('GRATIS')
+    expect((await fila(cortesia.id)).endedAt).not.toBeNull()
+    expect((await fila(prepago.id)).inicioProcesadoEn).toBeNull()
+
+    // Llega el inicio: la siguiente pasada lo toma (aunque no haya nada vencido), lo marca y devuelve el tier.
+    await espera(Math.max(0, inicio.getTime() - Date.now()) + 200)
+    const r = await barrerVencidos(new Date())
+    expect(r.inicios).toContain(venueId)
+    expect(r.aGratis).not.toContain(venueId)
+    expect(await tier(venueId)).toBe('PRO')
+    expect((await fila(prepago.id)).inicioProcesadoEn).not.toBeNull()
+    expect((await fila(prepago.id)).endedAt).toBeNull()
+    expect(await pasosAGratis(venueId)).toHaveLength(1)
+    expect(await avisos(venueId)).toHaveLength(1)
+
+    // Ya procesado: la siguiente vuelta no vuelve a tomarlo.
+    expect(await barrerNegocio(venueId, new Date())).toBe('SIGUE')
+  }, 30_000)
+
+  it('un prepago futuro terminado antes de empezar nunca da acceso ni revive cuando llega su fecha (Codex b1d r4 #3)', async () => {
+    const venueId = await negocio()
+    const inicio = new Date(Date.now() + 1500)
+    const prepago = await sembrar(venueId, { tipo: 'PREPAGO', startsAt: inicio, endsAt: new Date(inicio.getTime() + 30 * DIA) })
+    await prisma.$transaction(async tx => {
+      await tomarCandadosDelPlan(tx, venueId, { esperar: true })
+      await terminarContratoLocal(tx, prepago.id, new Date())
+    })
+    expect(await tier(venueId)).toBe('GRATIS')
+
+    await espera(Math.max(0, inicio.getTime() - Date.now()) + 200)
+    const r = await barrerVencidos(new Date())
+    expect(r.inicios).not.toContain(venueId)
+    expect(await barrerNegocio(venueId, new Date())).toBe('SIGUE')
+    expect(await tier(venueId)).toBe('GRATIS')
+    expect((await fila(prepago.id)).inicioProcesadoEn).toBeNull()
+  }, 30_000)
+
+  it('un prepago futuro ACORTADO (no terminado): sin acceso antes de su inicio, y su inicio se procesa una sola vez y no antes de llegar (M3 de la revisión de r4)', async () => {
+    const venueId = await negocio()
+    const inicio = new Date(Date.now() + 2500)
+    const prepago = await sembrar(venueId, { tipo: 'PREPAGO', startsAt: inicio, endsAt: new Date(inicio.getTime() + 30 * DIA) })
+    await prisma.$transaction(async tx => {
+      await tomarCandadosDelPlan(tx, venueId, { esperar: true })
+      await moverFinDelContratoLocal(tx, prepago.id, new Date(inicio.getTime() + 10 * DIA), prepago.revision)
+    })
+    expect(await fila(prepago.id)).toMatchObject({ endsAt: new Date(inicio.getTime() + 10 * DIA), endedAt: null, inicioProcesadoEn: null })
+
+    // Antes de su inicio: sin acceso y el barrido no lo toma.
+    expect(await barrerNegocio(venueId, new Date())).toBe('SIGUE')
+    expect(await tier(venueId)).toBe('GRATIS')
+    expect((await fila(prepago.id)).inicioProcesadoEn).toBeNull()
+
+    await espera(Math.max(0, inicio.getTime() - Date.now()) + 200)
+    const r = await barrerVencidos(new Date())
+    expect(r.inicios).toContain(venueId)
+    expect(await tier(venueId)).toBe('PRO')
+    const procesado = (await fila(prepago.id)).inicioProcesadoEn
+    expect(procesado!.getTime()).toBeGreaterThanOrEqual(inicio.getTime())
+    expect(await barrerNegocio(venueId, new Date())).toBe('SIGUE')
+    expect((await fila(prepago.id)).inicioProcesadoEn).toEqual(procesado)
+  }, 30_000)
+
+  it('un solo reloj bajo el candado: un prepago pegado cuya gracia vence entre el `ahora` de la pasada y este momento se cierra en la MISMA vuelta, con UNA auditoría y su `fin` (Codex b1d r2 #4)', async () => {
+    const venueId = await negocio()
+    // La gracia de la prueba terminó hace 2 min y la del prepago pegado hace 30 s; la pasada arrancó hace 1 min.
+    const prueba = await sembrar(venueId, { endsAt: new Date(Date.now() - 3 * DIA - 2 * MIN) })
+    const prepago = await sembrar(venueId, {
+      tipo: 'PREPAGO',
+      planId: 'BASICO_2',
+      featureCodes: ['LOYALTY_PROGRAM', 'RESERVATIONS'],
+      seatCap: 3,
+      startsAt: prueba.endsAt,
+      endsAt: new Date(prueba.endsAt.getTime() + 90 * 1000),
+    })
+    await conTierDeAntes(venueId)
+    const fin = new Date(prepago.endsAt.getTime() + 3 * DIA)
+
+    expect(await barrerNegocio(venueId, new Date(Date.now() - MIN))).toBe('A_GRATIS')
+
+    expect((await fila(prueba.id)).endedAt).toEqual(new Date(prueba.endsAt.getTime() + 3 * DIA))
+    expect((await fila(prepago.id)).endedAt).toEqual(fin)
+    const auditoria = await pasosAGratis(venueId)
+    expect(auditoria).toHaveLength(1)
+    expect(auditoria[0].data).toMatchObject({ fin: fin.toISOString() })
+    expect(await avisos(venueId)).toEqual([
+      expect.objectContaining({ tipo: 'PASO_A_GRATIS', paraFecha: diaLocal(fin, ZONA), planId: 'BASICO_2', estado: 'PENDIENTE' }),
+    ])
+    // La siguiente vuelta ya no encuentra nada: no hay un segundo paso a Gratis.
+    expect(await barrerNegocio(venueId, new Date())).toBe('SIGUE')
+    expect(await pasosAGratis(venueId)).toHaveLength(1)
   }, 30_000)
 })

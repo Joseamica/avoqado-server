@@ -23,7 +23,10 @@ jest.mock('@/services/planesLibres/contratoLocal.service', () => ({
   ...jest.requireActual('@/services/planesLibres/contratoLocal.service'),
   sincronizarTierDelNegocio: jest.fn().mockResolvedValue(undefined),
 }))
+// Ola 6 (Codex b1d r6 #3): el aviso del día tiene sus propias pruebas; aquí sólo importa dónde y con qué se registra.
+jest.mock('@/services/planesLibres/avisosDelPlan.service', () => ({ registrarAvisoDelDia: jest.fn().mockResolvedValue(undefined) }))
 import { sincronizarTierDelNegocio } from '@/services/planesLibres/contratoLocal.service'
+import { registrarAvisoDelDia } from '@/services/planesLibres/avisosDelPlan.service'
 
 import {
   activateVenuePlan,
@@ -113,6 +116,22 @@ describe('lo que quita cobertura sigue pasando (r5 #6)', () => {
     )
   })
 
+  it('(Codex b1d r6 #3) apagar el Pro clásico de un negocio con contratos nuevos registra el aviso del día en la misma transacción, con el reloj del tier', async () => {
+    prismaMock.contratoLocal.findMany.mockResolvedValue([obligacion('CORTESIA')] as never)
+    prismaMock.contratoLocal.findFirst.mockResolvedValue({ id: 'cloc1' } as never)
+    await deactivateVenuePlan('cven1', 'sa-1')
+    const reloj = (sincronizarTierDelNegocio as jest.Mock).mock.calls.at(-1)[2]
+    expect(registrarAvisoDelDia).toHaveBeenCalledWith('cven1', reloj, prismaMock)
+    expect((registrarAvisoDelDia as jest.Mock).mock.invocationCallOrder.at(-1)).toBeGreaterThan(
+      (sincronizarTierDelNegocio as jest.Mock).mock.invocationCallOrder.at(-1) as number,
+    )
+    // Sin la marca de contratos nuevos, como antes: ni tier ni aviso.
+    ;(registrarAvisoDelDia as jest.Mock).mockClear()
+    marcado(false)
+    await deactivateVenuePlan('cven1', 'sa-1')
+    expect(registrarAvisoDelDia).not.toHaveBeenCalled()
+  })
+
   it('REGRESIÓN: deactivateVenuePlan sin contrato local vivo no toca el tier (como antes)', async () => {
     prismaMock.contratoLocal.findFirst.mockResolvedValue(null as never)
     ;(sincronizarTierDelNegocio as jest.Mock).mockClear()
@@ -144,6 +163,66 @@ describe('«Ajustar vigencia» del Pro clásico con una obligación local (M-1)'
       expect.objectContaining({ where: { id: 'vf-pro', stripeSubscriptionId: null } }),
     )
     expect(prismaMock.contratoLocal.findMany).not.toHaveBeenCalled()
+  })
+})
+
+// Ola 6b (misma familia que la ola 6): mover el fin hacia atrás y pasar a Gratis quitan cobertura clásica. En un negocio con contratos
+// nuevos, en su MISMA transacción: los candados del plan (obligaciones → invitaciones → tope) antes de las filas, un reloj leído después,
+// el tier que leen las apps viejas (si hay un plan local vivo) y el aviso del día. Un negocio sólo clásico queda como hoy.
+describe('ola 6b · los escritores clásicos del SUPERADMIN que quitan cobertura recalculan bajo los candados del plan', () => {
+  const orden = (s: RegExp) => {
+    const i = prismaMock.$queryRaw.mock.calls.findIndex(([sql]: unknown[]) => s.test((sql as string[]).join('?')))
+    return i < 0 ? -1 : prismaMock.$queryRaw.mock.invocationCallOrder[i]
+  }
+  const invitaciones = () => orden(/FROM "Invitation" WHERE "venueId" = \? AND "status" = 'PENDING' FOR UPDATE/)
+  const quitan: Array<[string, () => Promise<unknown>]> = [
+    ['mover el fin hacia atrás (adjustVenuePlanEndDate −5)', () => adjustVenuePlanEndDate('cven1', -5, 'sa-1')],
+    ['pasar a Gratis (assignCompPlan FREE)', () => assignCompPlan('cven1', 'FREE', 'sa-1')],
+  ]
+  beforeEach(() => {
+    prismaMock.venueFeature.findFirst.mockResolvedValue({
+      id: 'vf-pro',
+      endDate: new Date(Date.now() + 10 * DIA),
+      stripeSubscriptionId: null,
+    } as never)
+    prismaMock.venueFeature.findMany.mockResolvedValue([
+      { id: 'vf-pro', featureId: PRO.id, active: true, stripeSubscriptionId: null },
+    ] as never)
+    prismaMock.contratoLocal.findFirst.mockReset().mockResolvedValue({ id: 'cloc1' } as never)
+  })
+
+  it.each(quitan)(
+    '%s, con un plan local vivo: candados → fila → tier → aviso del día, con el mismo reloj y la misma transacción',
+    async (_q, quitar) => {
+      await quitar()
+      expect(prismaMock.venueFeature.updateMany).toHaveBeenCalled()
+      expect(sincronizarTierDelNegocio).toHaveBeenCalledWith(prismaMock, 'cven1', expect.any(Date))
+      const reloj = (sincronizarTierDelNegocio as jest.Mock).mock.calls.at(-1)[2]
+      expect(registrarAvisoDelDia).toHaveBeenCalledWith('cven1', reloj, prismaMock)
+      const enOrden = [
+        invitaciones(),
+        prismaMock.venueFeature.updateMany.mock.invocationCallOrder[0],
+        (sincronizarTierDelNegocio as jest.Mock).mock.invocationCallOrder.at(-1),
+        (registrarAvisoDelDia as jest.Mock).mock.invocationCallOrder.at(-1),
+      ]
+      expect(enOrden[0]).toBeGreaterThan(0)
+      expect([...enOrden].sort((a, b) => (a as number) - (b as number))).toEqual(enOrden)
+    },
+  )
+
+  it('pasar a Gratis toma los candados del plan antes de la fila del negocio (`FOR UPDATE`), el orden de los demás escritores', async () => {
+    await assignCompPlan('cven1', 'FREE', 'sa-1')
+    expect(invitaciones()).toBeGreaterThan(0)
+    expect(invitaciones()).toBeLessThan(orden(/FROM "Venue" WHERE id = \? FOR UPDATE/))
+  })
+
+  it.each(quitan)('%s en un negocio sólo clásico: como hoy (ni candados del plan, ni tier, ni aviso)', async (_q, quitar) => {
+    marcado(false)
+    await quitar()
+    expect(prismaMock.venueFeature.updateMany).toHaveBeenCalled()
+    expect(invitaciones()).toBe(-1)
+    expect(sincronizarTierDelNegocio).not.toHaveBeenCalled()
+    expect(registrarAvisoDelDia).not.toHaveBeenCalled()
   })
 })
 

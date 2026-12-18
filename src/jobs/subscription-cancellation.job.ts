@@ -29,6 +29,9 @@ import { scheduleJob } from '../observability/jobContext'
 import { retry, shouldRetryDbConnectionError } from '@/utils/retry'
 import { sweepLapsedBasicSeats } from '@/services/launchCampaigns/hybridSeats'
 import { nombreDeLaFeatureParaAvisos } from '@/services/billing/nombresDeLosPlanes'
+import { PAID_PLAN_TIER_CODES } from '@/services/access/repartoDePlanes'
+import { sincronizarTierDelNegocio } from '@/services/planesLibres/contratoLocal.service'
+import { TIMEOUT_CON_ESPERA_DEL_CANDADO_MS, tomarCandadosDelPlan } from '@/services/planesLibres/planQueManda'
 
 const stripe = new Stripe(process.env.STRIPE_SECRET_KEY || '')
 
@@ -159,15 +162,47 @@ export class SubscriptionCancellationJob {
           // 🔴 Se apaga SÓLO si sigue siendo el trial local vencido que se leyó (R0, Codex 21-sep): si entre
           // la lectura y aquí una compra lo convirtió en pagado, apagarlo por `id` le quitaba el acceso
           // recién comprado y le avisaba «tu prueba terminó».
-          const { count: apagadas } = await prisma.venueFeature.updateMany({
-            where: { id: venueFeature.id, stripeSubscriptionId: null, active: true, endDate: { lt: now } },
-            data: { active: false },
-          })
-          if (apagadas === 0) {
+          const vencida = (reloj: Date) => ({ id: venueFeature.id, stripeSubscriptionId: null, active: true, endDate: { lt: reloj } })
+          const cambio = () => {
             logger.warn('Trial local vencido que cambió desde la lectura (¿se compró?): no se toca', {
               venueFeatureId: venueFeature.id,
               venueId: venueFeature.venueId,
             })
+          }
+
+          // Codex b1d r5 #1 y r6 #1, #2: en un negocio con contratos nuevos, apagar la prueba clásica cambia el plan que manda. En UNA
+          // transacción: los candados del plan (mismo orden que el barrido), un reloj leído DESPUÉS de tomarlos (el job pudo empezar
+          // minutos antes y una cortesía empezar mientras tanto), el CAS que la apaga y `Venue.planTier` con ese reloj. Si falla, no se
+          // apaga nada y la siguiente pasada lo repite (y el correo sale entonces). Si era un PLAN y sigue mandando un plan local o
+          // híbrido, no sale «Tu prueba terminó»: el acceso sigue. Un negocio sólo clásico no cambia en nada.
+          if (venueFeature.venue.conContratosNuevos) {
+            const manda = await prisma.$transaction(
+              async tx => {
+                await tomarCandadosDelPlan(tx, venueFeature.venueId, { esperar: true })
+                const reloj = new Date()
+                if (!(await tx.venueFeature.updateMany({ where: vencida(reloj), data: { active: false } })).count) return null
+                return sincronizarTierDelNegocio(tx, venueFeature.venueId, reloj)
+              },
+              { timeout: TIMEOUT_CON_ESPERA_DEL_CANDADO_MS },
+            )
+            if (!manda) {
+              cambio()
+              continue
+            }
+            if (
+              (PAID_PLAN_TIER_CODES as readonly string[]).includes(venueFeature.feature.code) &&
+              (manda.fuente === 'LOCAL' || manda.fuente === 'HIBRIDO')
+            ) {
+              logger.info('Prueba clásica vencida con un plan local o híbrido vivo: sin «Tu prueba terminó»', {
+                venueFeatureId: venueFeature.id,
+                venueId: venueFeature.venueId,
+                manda: manda.fuente,
+              })
+              successCount++
+              continue
+            }
+          } else if (!(await prisma.venueFeature.updateMany({ where: vencida(now), data: { active: false } })).count) {
+            cambio()
             continue
           }
 

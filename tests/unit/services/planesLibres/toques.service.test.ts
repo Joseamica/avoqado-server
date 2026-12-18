@@ -1,9 +1,16 @@
 // D5: los toques a funciones cerradas (el doble clic cuenta uno) y «Sube a <plan>» que sale de ellos.
-// La regla de qué plan manda es de `planQueManda` (su prueba); aquí se simula lo que contesta.
+// La regla de qué plan manda es de `planQueManda`, y la de «¿ya la tiene?», del lector de acceso de la plataforma
+// (`venueHasFeatureAccess`, el de `checkFeatureAccess`; para Comisiones, que también se da por módulo, `venueHasCommissionsAccess`);
+// sus pruebas son suyas. Aquí se simula lo que contestan.
 import { prismaMock } from '@tests/__helpers__/setup'
 import { definicionV2DePrueba, punteroA } from '@tests/__helpers__/planOfferFixtures'
 
 jest.mock('@/services/planesLibres/planQueManda', () => ({ planQueManda: jest.fn() }))
+jest.mock('@/services/access/basePlan.service', () => ({
+  ...jest.requireActual('@/services/access/basePlan.service'),
+  venueHasFeatureAccess: jest.fn(),
+  venueHasCommissionsAccess: jest.fn(),
+}))
 let mockListos = true
 jest.mock('@/services/billing/planesLibresListos', () => ({
   ...jest.requireActual('@/services/billing/planesLibresListos'),
@@ -12,6 +19,7 @@ jest.mock('@/services/billing/planesLibresListos', () => ({
   },
 }))
 
+import { venueHasCommissionsAccess, venueHasFeatureAccess } from '@/services/access/basePlan.service'
 import { planQueManda } from '@/services/planesLibres/planQueManda'
 import { registrarToqueCerrado, sugerenciaDeSubida } from '@/services/planesLibres/toques.service'
 
@@ -30,6 +38,9 @@ const manda = (o: Record<string, unknown> = {}) =>
     featureCodes: null,
     ...o,
   })
+/** Las funciones que el negocio YA tiene hoy por cualquier camino (plan, compra suelta, concesión, cliente viejo): ninguna por default. */
+const yaTiene = (...codigos: string[]) =>
+  (venueHasFeatureAccess as jest.Mock).mockImplementation(async (_v: string, code: string) => codigos.includes(code))
 /** `groupBy` por función: `{ LOYALTY_PROGRAM: 3 }`. */
 const toques = (porFuncion: Record<string, number>) =>
   prismaMock.toqueDeFuncionCerrada.groupBy.mockResolvedValue(
@@ -47,6 +58,8 @@ beforeEach(() => {
   jest.clearAllMocks()
   mockListos = true
   manda()
+  yaTiene()
+  ;(venueHasCommissionsAccess as jest.Mock).mockResolvedValue(false)
   toques({})
   prismaMock.planOfferPointer.findUnique.mockReset().mockResolvedValue(
     punteroA('cv2', 2, {
@@ -118,23 +131,31 @@ describe('registrarToqueCerrado', () => {
     expect(prismaMock.toqueDeFuncionCerrada.create).not.toHaveBeenCalled()
   })
 
-  it('una función que el plan que manda ya trae no se anota: con contrato, la de su contrato (Codex b1d r1 #6)', async () => {
+  it('una función que el negocio ya tiene hoy no se anota: la pregunta es al lector de acceso de la plataforma (Codex b1d r1 #6)', async () => {
     manda({ fuente: 'LOCAL', planId: 'BASICO_2', planName: 'Básico', rango: 1, featureCodes: ['LOYALTY_PROGRAM', 'RESERVATIONS'] })
+    yaTiene('LOYALTY_PROGRAM', 'RESERVATIONS')
     await registrarToqueCerrado(V, 'cstaff', 'LOYALTY_PROGRAM', ahora)
     expect(prismaMock.$queryRaw).not.toHaveBeenCalled()
     expect(prismaMock.toqueDeFuncionCerrada.create).not.toHaveBeenCalled()
-    expect(planQueManda).toHaveBeenCalledWith(V, ahora)
-    // Una que su contrato no trae sí se anota.
+    expect(venueHasFeatureAccess).toHaveBeenCalledWith(V, 'LOYALTY_PROGRAM')
+    // Una que no tiene sí se anota.
     await registrarToqueCerrado(V, 'cstaff', 'INVENTORY_TRACKING', ahora)
     expect(prismaMock.toqueDeFuncionCerrada.create).toHaveBeenCalledTimes(1)
   })
 
-  it('con un clásico (featureCodes null) cuenta lo que trae ese plan en la vigente, igual que «Sube a…»', async () => {
-    manda({ fuente: 'CLASICO', planId: 'PRO', planName: 'Pro', rango: 2, featureCodes: null })
-    await registrarToqueCerrado(V, 'cstaff', SOLO_BASICO, ahora)
+  it('una función comprada aparte (su plan, Gratis, no la trae) tampoco se anota (Codex b1d r2 #3)', async () => {
+    yaTiene('INVENTORY_TRACKING')
+    await registrarToqueCerrado(V, 'cstaff', 'INVENTORY_TRACKING', ahora)
+    expect(prismaMock.$queryRaw).not.toHaveBeenCalled()
     expect(prismaMock.toqueDeFuncionCerrada.create).not.toHaveBeenCalled()
-    await registrarToqueCerrado(V, 'cstaff', SOLO_PREMIUM, ahora)
-    expect(prismaMock.toqueDeFuncionCerrada.create).toHaveBeenCalledTimes(1)
+  })
+
+  it('Comisiones con el módulo prendido (su plan no la trae): no se anota; la pregunta es la de Comisiones, módulo O plan (Codex b1d r3 #1)', async () => {
+    ;(venueHasCommissionsAccess as jest.Mock).mockResolvedValue(true)
+    await registrarToqueCerrado(V, 'cstaff', 'COMMISSIONS', ahora)
+    expect(prismaMock.$queryRaw).not.toHaveBeenCalled()
+    expect(prismaMock.toqueDeFuncionCerrada.create).not.toHaveBeenCalled()
+    expect(venueHasCommissionsAccess).toHaveBeenCalledWith(V)
   })
 
   it('una función que no existe: 400 FUNCION_DESCONOCIDA y no guarda nada', async () => {
@@ -180,21 +201,38 @@ describe('sugerenciaDeSubida', () => {
     )
   })
 
-  it('una función que ya trae su plan (con contrato local) no empuja a subir', async () => {
+  it('una función que ya tiene (la trae su plan) no empuja a subir', async () => {
     manda({ fuente: 'LOCAL', planId: 'BASICO_2', planName: 'Básico', rango: 1, featureCodes: ['LOYALTY_PROGRAM', 'RESERVATIONS'] })
+    yaTiene('LOYALTY_PROGRAM', 'RESERVATIONS')
     toques({ LOYALTY_PROGRAM: 5 })
     expect(await sugerenciaDeSubida(V, ahora)).toBeNull()
   })
 
-  it('sin contrato (Gratis, featureCodes null) sus funciones son las de Gratis en la oferta: una del Básico sí empuja al Básico', async () => {
-    toques({ [SOLO_BASICO]: 3 })
-    expect(await sugerenciaDeSubida(V, ahora)).toEqual({ planId: 'BASICO_2', planName: 'Básico' })
+  it('una función comprada aparte, o que conserva como cliente de antes, no empuja a subir (Codex b1d r2 #3)', async () => {
+    yaTiene(SOLO_PREMIUM)
+    toques({ [SOLO_PREMIUM]: 3 })
+    expect(await sugerenciaDeSubida(V, ahora)).toBeNull()
+    expect(venueHasFeatureAccess).toHaveBeenCalledWith(V, SOLO_PREMIUM)
   })
 
-  it('con un clásico (featureCodes null) sus funciones son las de ese plan en la oferta: lo que trae el Pro no se sugiere', async () => {
-    manda({ fuente: 'CLASICO', planId: 'PRO', planName: 'Pro', rango: 2, featureCodes: null })
-    toques({ [SOLO_BASICO]: 6 })
+  it('Comisiones con el módulo prendido (su plan no la trae): no empuja a «Sube a Premium» (Codex b1d r3 #1)', async () => {
+    ;(venueHasCommissionsAccess as jest.Mock).mockResolvedValue(true)
+    toques({ COMMISSIONS: 5 })
     expect(await sugerenciaDeSubida(V, ahora)).toBeNull()
+    // Sin el módulo, la misma función sí empuja al Premium (la trae su reparto).
+    ;(venueHasCommissionsAccess as jest.Mock).mockResolvedValue(false)
+    expect(await sugerenciaDeSubida(V, ahora)).toEqual({ planId: 'PREMIUM', planName: 'Premium' })
+  })
+
+  it('sólo pregunta por las funciones con 3 toques o más (una lectura por función candidata, no por toque)', async () => {
+    toques({ [SOLO_PREMIUM]: 3, [SOLO_BASICO]: 2, OTRA_X: 1 })
+    expect(await sugerenciaDeSubida(V, ahora)).toEqual({ planId: 'PREMIUM', planName: 'Premium' })
+    expect((venueHasFeatureAccess as jest.Mock).mock.calls).toEqual([[V, SOLO_PREMIUM]])
+  })
+
+  it('sin contrato (Gratis) y sin tenerla: una función del Básico sí empuja al Básico', async () => {
+    toques({ [SOLO_BASICO]: 3 })
+    expect(await sugerenciaDeSubida(V, ahora)).toEqual({ planId: 'BASICO_2', planName: 'Básico' })
   })
 
   it('de varios planes que la traen, el de menor rango por encima del suyo', async () => {

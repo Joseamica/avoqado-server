@@ -3,6 +3,9 @@
 //     sin contrato, como hoy.
 //  b) `getVenuePlanInfo` (lo que sirve `/plan-tier`) y «Tu plan» (`getPlanState`) con una PRUEBA real de un plan v2: un reparto que
 //     NO cubre el Pro clásico → tier FREE con su planId/nombre; uno que sí → PRO; al terminar el contrato → FREE.
+//  c) Ola 6b: lo que QUITA cobertura clásica («Ajustar vigencia» −días, «Asignar plan comp» Gratis) en un negocio con contratos nuevos
+//     recalcula en su misma transacción, bajo los candados del plan: el tier pasa a lo que proyecta el plan local que ahora manda y queda
+//     registrado su aviso del día. Un negocio sólo clásico queda como hoy.
 import prisma from '@/utils/prismaClient'
 import { getVenuePlanInfo } from '@/services/access/basePlan.service'
 import { REPARTO_V1 } from '@/services/access/repartoDePlanes'
@@ -10,6 +13,7 @@ import { getPlanState } from '@/services/dashboard/planState.service'
 import { assignCompPlan, grantTrialForVenue } from '@/services/dashboard/superadmin.service'
 import { activateVenuePlan, adjustVenuePlanEndDate, grantVenuePlanTrial } from '@/services/superadmin/subscription.service'
 import { crearContratoLocal, terminarContratoLocal, type NuevoContratoLocal } from '@/services/planesLibres/contratoLocal.service'
+import { diaLocal } from '@/services/planesLibres/avisosDelPlan.service'
 import { definicionV2DePrueba } from '../../__helpers__/planOfferFixtures'
 
 const stamp = `${Date.now()}${process.pid}`
@@ -124,5 +128,67 @@ describe('b) /plan-tier y «Tu plan» con una PRUEBA real de un plan v2', () => 
     const venueId = await negocio()
     await crear(prueba(venueId, { featureCodes: [...REPARTO_V1.PRO] }))
     expect(await getVenuePlanInfo(venueId)).toMatchObject({ tier: 'PRO', planId: 'BASICO_2' })
+  })
+})
+
+describe('c) ola 6b · el SUPERADMIN quita el clásico con un plan local vivo: tier y aviso del día en la misma transacción', () => {
+  /** Un Pro clásico sin Stripe (prueba con fin, o cortesía sin fin) y, si se pide, una cortesía local Básico que termina en 2 min. */
+  async function conClasicoYLocal(o: { finDelClasico: Date | null; conLocal: boolean }) {
+    const venueId = await negocio()
+    const pro = await prisma.feature.findUniqueOrThrow({ where: { code: 'PLAN_PRO' } })
+    await prisma.venueFeature.create({
+      data: {
+        venueId,
+        featureId: pro.id,
+        active: true,
+        monthlyPrice: 0,
+        startDate: new Date(Date.now() - 5 * DIA),
+        endDate: o.finDelClasico,
+      },
+    })
+    const fin = new Date(Date.now() + 2 * MIN)
+    if (o.conLocal) await crear(prueba(venueId, { tipo: 'CORTESIA', startsAt: new Date(Date.now() - DIA), endsAt: fin }))
+    else await prisma.venue.update({ where: { id: venueId }, data: { planTier: 'PRO' } })
+    return { venueId, fin }
+  }
+  const venue = (venueId: string) => prisma.venue.findUniqueOrThrow({ where: { id: venueId } })
+  const avisos = (venueId: string) => prisma.avisoDelPlan.findMany({ where: { venueId }, take: 10 })
+
+  it.each([
+    [
+      '«Ajustar vigencia» −30 días (adjustVenuePlanEndDate)',
+      new Date(Date.now() + 10 * DIA),
+      (v: string) => adjustVenuePlanEndDate(v, -30, ids.staff),
+    ],
+    ['«Asignar plan comp» Gratis (assignCompPlan)', null, (v: string) => assignCompPlan(v, 'FREE', ids.staff)],
+  ])(
+    '%s: el tier pasa a lo que proyecta la cortesía local (Gratis en las apps viejas) y queda su «vence hoy» PENDIENTE',
+    async (_q, finDelClasico, quitar) => {
+      const { venueId, fin } = await conClasicoYLocal({ finDelClasico, conLocal: true })
+      // Con el Pro clásico vivo manda el clásico: ni el tier de la cortesía ni su «vence».
+      expect((await venue(venueId)).planTier).toBe('PRO')
+      expect(await avisos(venueId)).toEqual([])
+
+      await quitar(venueId)
+
+      const { planTier, timezone } = await venue(venueId)
+      expect(planTier).toBe('GRATIS')
+      const tipo = diaLocal(fin, timezone).getTime() === diaLocal(new Date(), timezone).getTime() ? 'VENCE_HOY' : 'VENCE_1D'
+      expect(await avisos(venueId)).toEqual([expect.objectContaining({ tipo, paraFecha: diaLocal(fin, timezone), estado: 'PENDIENTE' })])
+    },
+  )
+
+  it.each([
+    [
+      '«Ajustar vigencia» −30 días (adjustVenuePlanEndDate)',
+      new Date(Date.now() + 10 * DIA),
+      (v: string) => adjustVenuePlanEndDate(v, -30, ids.staff),
+    ],
+    ['«Asignar plan comp» Gratis (assignCompPlan)', null, (v: string) => assignCompPlan(v, 'FREE', ids.staff)],
+  ])('%s en un negocio sólo clásico: como hoy (el tier no se toca, ningún aviso)', async (_q, finDelClasico, quitar) => {
+    const { venueId } = await conClasicoYLocal({ finDelClasico, conLocal: false })
+    await quitar(venueId)
+    expect(await venue(venueId)).toMatchObject({ planTier: 'PRO', conContratosNuevos: false })
+    expect(await avisos(venueId)).toEqual([])
   })
 })

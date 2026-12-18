@@ -11,8 +11,9 @@ import { exigirSinObligacionViva } from '@/services/stripe.service'
 import { PAID_PLAN_TIER_CODES, derivePlanState } from '@/services/access/basePlan.service'
 import { writeLegacyActivityAuditTx } from '@/services/activityAudit.service'
 import { terminarAltaPorPlanRegalado } from '@/services/onboarding/terminarAltaCobrada'
-import { exigirSinObligacionLocal, GRACIA_DIAS } from '@/services/planesLibres/planQueManda'
+import { exigirSinObligacionLocal, GRACIA_DIAS, tomarCandadosDelPlan } from '@/services/planesLibres/planQueManda'
 import { sincronizarTierDelNegocio } from '@/services/planesLibres/contratoLocal.service'
+import { registrarAvisoDelDia } from '@/services/planesLibres/avisosDelPlan.service'
 
 const stripe = new Stripe(process.env.STRIPE_SECRET_KEY || '')
 
@@ -254,6 +255,9 @@ async function runAuditedPlanMutation(
     await tx.$queryRaw`SELECT pg_advisory_xact_lock(hashtext(${`stripe-obligaciones:${venueId}`}))::text`
     const feature = await requirePlanFeatureTx(tx, venueId)
     if (feature.conContratosNuevos && DAN_COBERTURA.has(action)) await exigirSinObligacionLocal(tx, venueId)
+    // Ola 6b: con contratos nuevos, los candados del plan (obligaciones, ya tomado → invitaciones → tope) ANTES de las filas: el orden de
+    // todos sus escritores. Lo que quita o mueve cobertura recalcula al final ({@link recalcularTrasElClasico}).
+    if (feature.conContratosNuevos) await tomarCandadosDelPlan(tx, venueId, { esperar: true })
     const { auditData } = await mutate(tx, feature)
 
     await writeLegacyActivityAuditTx(tx, {
@@ -330,17 +334,26 @@ export async function deactivateVenuePlan(venueId: string, actorId: string): Pro
   await exigirSinObligacionViva(vinculo, 'desactivar el plan')
   return runAuditedPlanMutation(venueId, actorId, 'SUPERADMIN_PLAN_DEACTIVATED', async (tx, feature) => {
     await escribirPlanSiVinculoIgual(tx, venueId, feature.id, vinculo, { active: false, endDate: new Date() })
-    // C10 (Codex b1b r1 #10): con un plan local vivo, `Venue.planTier` (lo que leen las apps viejas) sale del plan que manda ahora.
-    // Antes de planes libres nada lo refrescaba en este camino (la lista del SUPERADMIN lo deriva de la fila); sin contrato local, igual.
-    if (!feature.conContratosNuevos) return { auditData: {} }
-    const ahora = new Date()
-    const local = await tx.contratoLocal.findFirst({
-      where: { venueId, endedAt: null, startsAt: { lte: ahora }, endsAt: { gt: new Date(ahora.getTime() - GRACIA_DIAS * 86_400_000) } },
-      select: { id: true },
-    })
-    if (local) await sincronizarTierDelNegocio(tx, venueId, ahora)
+    if (feature.conContratosNuevos) await recalcularTrasElClasico(tx, venueId)
     return { auditData: {} }
   })
+}
+
+/**
+ * Lo último de un escritor del SUPERADMIN que quita o mueve el plan CLÁSICO (apagarlo, mover su fin, pasar a Gratis) en un negocio con
+ * contratos nuevos, en SU transacción y bajo los candados del plan que ya tomó, con un reloj leído aquí:
+ *  - C10 (Codex b1b r1 #10): con un plan local vivo, `Venue.planTier` (lo que leen las apps viejas) sale del plan que manda ahora. Antes
+ *    de planes libres nada lo refrescaba en este camino (la lista del SUPERADMIN lo deriva de la fila); sin contrato local, igual.
+ *  - Ola 6 y 6b (Codex b1d r6 #3): sin el clásico puede mandar un plan que vence hoy: su aviso del día, registrado aquí mismo.
+ */
+export async function recalcularTrasElClasico(tx: Prisma.TransactionClient, venueId: string): Promise<void> {
+  const ahora = new Date()
+  const local = await tx.contratoLocal.findFirst({
+    where: { venueId, endedAt: null, startsAt: { lte: ahora }, endsAt: { gt: new Date(ahora.getTime() - GRACIA_DIAS * 86_400_000) } },
+    select: { id: true },
+  })
+  if (local) await sincronizarTierDelNegocio(tx, venueId, ahora)
+  await registrarAvisoDelDia(venueId, ahora, tx)
 }
 
 /**
@@ -463,6 +476,8 @@ export async function adjustVenuePlanEndDate(venueId: string, deltaDays: number,
         'SUBSCRIPTION_LINK_CHANGED',
       )
     }
+    // Ola 6b: acortarlo puede dejar mandando un plan local (y su «vence hoy»).
+    if (feature.conContratosNuevos) await recalcularTrasElClasico(tx, venueId)
     return { auditData: { deltaDays, endDate: newEnd.toISOString() } }
   })
 }

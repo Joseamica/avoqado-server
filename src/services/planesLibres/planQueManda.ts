@@ -422,15 +422,21 @@ async function resolverLote(venueIds: string[], ahora: Date, db: Db): Promise<Ma
   return decidirLote(await leerLote(venueIds, ahora, db, true), ahora, db)
 }
 
-/** Decide lo ya leído: la vigente y las versiones que nombran sus contratos (una lectura por número). */
-async function decidirLote(leidos: Map<string, Leido>, ahora: Date, db: Db): Promise<Map<string, PlanQueManda>> {
+/** La vigente y las versiones que nombran los contratos de lo ya leído (una lectura por número). */
+async function versionesDe(leidos: Iterable<Leido>, db: Db) {
   const cache = nuevasVersiones()
   const vigente = await vigenteV2(db, cache)
   const versiones = new Map<number, PlanOfferDefinitionV2 | null>()
-  for (const l of leidos.values())
+  for (const l of leidos)
     for (const c of [...l.locales, ...l.hibridos])
       if (c.ofertaNumero !== null && !versiones.has(c.ofertaNumero))
         versiones.set(c.ofertaNumero, await versionV2(c.ofertaNumero, db, cache))
+  return { vigente, versiones }
+}
+
+/** Decide lo ya leído con la vigente y las versiones de sus contratos. */
+async function decidirLote(leidos: Map<string, Leido>, ahora: Date, db: Db): Promise<Map<string, PlanQueManda>> {
+  const { vigente, versiones } = await versionesDe(leidos.values(), db)
   return new Map([...leidos].map(([id, l]) => [id, decidir(id, l, ahora, vigente, versiones)]))
 }
 
@@ -442,24 +448,60 @@ export async function finDeCobertura(venueId: string, ahora: Date, db: Db = pris
   return coberturaDe((await leerLote([venueId], ahora, db, false)).get(venueId) as Leido, ahora)
 }
 
+export interface LoQueVence {
+  /** El plan que manda hoy (lo de `planQueManda`). */
+  manda: PlanQueManda
+  /**
+   * Hasta dónde llega de verdad el acceso de hoy, sin la gracia: el fin contractual del ÚLTIMO periodo de la cadena (un periodo local
+   * que empieza dentro de la gracia del anterior la continúa; Codex b1d r4 #2); null sin cobertura. No es «pagado hasta»: ése sigue
+   * siendo `finDeCobertura`.
+   */
+  fin: Date | null
+  /** El plan que TERMINA esa cobertura: el que mandaría en su último instante (Codex b1d r1 #3); null sin cobertura. */
+  alFin: PlanQueManda | null
+  /** Después de la cobertura sigue mandando un plan clásico (Pro o Premium sin contrato nuevo, que no termina): no pierde su plan. */
+  quedaClasico: boolean
+}
+
 /**
- * El plan que TERMINA la cobertura de hoy (Codex b1d r1 #3): de lo que acaba justo en `finDeCobertura`, el que mandaría en su último
- * instante. Es el que nombran los avisos de vencimiento: con una cortesía Pro hasta el 14 sobre un prepago Básico hasta el 20, hoy manda
- * el Pro, pero lo que vence el 20 es el Básico. Misma lectura y misma regla que `planQueManda`; sin cobertura (o sin plan al final), null.
+ * Lo que necesita un aviso de vencimiento, de UNA lectura (Codex b1d r2 #1 y #5): el plan que manda hoy, el fin de la cobertura, el
+ * plan que la termina y si después queda un clásico. Dos lecturas podían mezclar el nombre de una cobertura con la fecha de otra si el
+ * negocio renovaba entre las dos. Con una cortesía Pro hasta el 14 sobre un prepago Básico hasta el 20, hoy manda el Pro, pero lo que
+ * vence el 20 es el Básico. Misma regla que `planQueManda` (`decidir` y `coberturaDe`).
+ *
+ * La pérdida REAL (Codex b1d r4 #2): un periodo local que empieza antes o justo cuando termina la gracia del anterior (`endsAt` + 3 d)
+ * no deja ningún hueco sin acceso, así que la cadena sigue hasta su fin, y se repite. Sin esto, una cortesía que termina el 14 con un
+ * prepago ya pagado desde el 16 recibía «tu plan vence» por una pérdida que no iba a pasar. Una PRÓRROGA puede tender el puente hasta su
+ * `endsAt` (sin gracia), pero nunca es lo que vence. Sólo alargan la cadena los periodos locales; lo híbrido y lo clásico, como antes.
  */
-export async function planQueTerminaLaCobertura(venueId: string, ahora: Date, db: Db = prisma): Promise<PlanQueManda | null> {
-  const l = (await leerLote([venueId], ahora, db, false)).get(venueId) as Leido
-  const fin = coberturaDe(l, ahora)?.getTime()
-  if (fin === undefined) return null
-  const alFin: Leido = {
-    locales: l.locales.filter(c => c.tipo !== 'PRORROGA' && c.endsAt.getTime() === fin),
+export async function loQueVence(venueId: string, ahora: Date, db: Db = prisma): Promise<LoQueVence> {
+  const l = (await leerLote([venueId], ahora, db, true)).get(venueId) as Leido
+  const { vigente, versiones } = await versionesDe([l], db)
+  const cobertura = coberturaDe(l, ahora)
+  const manda = decidir(venueId, l, ahora, vigente, versiones)
+  if (!cobertura) return { manda, fin: null, alFin: null, quedaClasico: l.clasico !== null }
+  let fin = cobertura
+  let accesoHasta = masGracia(cobertura)
+  // M2 (revisión de r4): la cadena sólo sigue si el último tramo de la cobertura es LOCAL; si es el periodo de una tarjeta, vence ese
+  // periodo, como antes (sus correos son de la tarjeta).
+  if (l.locales.some(c => c.tipo !== 'PRORROGA' && c.endsAt.getTime() === cobertura.getTime()))
+    for (const c of [...l.locales].sort((a, b) => a.startsAt.getTime() - b.startsAt.getTime())) {
+      if (c.startsAt > accesoHasta) break
+      if (c.endsAt <= fin) continue
+      const finDeSuAcceso = finDeGraciaDe(c.tipo, c.endsAt)
+      if (c.tipo !== 'PRORROGA') fin = c.endsAt
+      if (finDeSuAcceso > accesoHasta) accesoHasta = finDeSuAcceso
+    }
+  const t = fin.getTime()
+  const terminaAlFin: Leido = {
+    locales: l.locales.filter(c => c.tipo !== 'PRORROGA' && c.endsAt.getTime() === t),
     hibridos: l.hibridos
-      .map(c => ({ ...c, periodos: c.periodos.filter(p => p.endsAt.getTime() === fin) }))
+      .map(c => ({ ...c, periodos: c.periodos.filter(p => p.endsAt.getTime() === t) }))
       .filter(c => c.periodos.length > 0),
     clasico: null,
   }
-  const plan = (await decidirLote(new Map([[venueId, alFin]]), new Date(fin - 1), db)).get(venueId) as PlanQueManda
-  return plan.fuente === 'NINGUNO' ? null : plan
+  const alFin = decidir(venueId, terminaAlFin, new Date(t - 1), vigente, versiones)
+  return { manda, fin, alFin: alFin.fuente === 'NINGUNO' ? null : alFin, quedaClasico: l.clasico !== null }
 }
 
 export async function sigueEnSuPlan(venueId: string, ahora: Date, db: Db = prisma): Promise<boolean> {
