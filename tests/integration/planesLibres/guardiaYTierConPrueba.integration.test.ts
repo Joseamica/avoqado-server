@@ -8,6 +8,8 @@
 //     registrado su aviso del día. Un negocio sólo clásico queda como hoy.
 //  d) Ola 7 (Codex b1d r7 #1): «Desactivar función» con PLAN_PRO hace lo mismo que (c); y con la marca, aunque el contrato local ya
 //     terminó, los cuatro escritores que quitan el clásico recalculan el tier (sale del clásico, que `planQueManda` sabe leer).
+//  e) Ola 8 (Codex b1d r8 #1): con la marca y el contrato local ya terminado, los que DAN el clásico también recalculan (`planTier` = el
+//     tier del clásico); un negocio sólo clásico queda como hoy. La entrega de Stripe: `entregaClasicaConMarca.integration.test.ts`.
 import prisma from '@/utils/prismaClient'
 import { getVenuePlanInfo } from '@/services/access/basePlan.service'
 import { REPARTO_V1 } from '@/services/access/repartoDePlanes'
@@ -240,5 +242,39 @@ describe('d) ola 7 · con la marca y el contrato local ya terminado, quitar el c
 
     expect((await prisma.venue.findUniqueOrThrow({ where: { id: venueId } })).planTier).toBe('GRATIS')
     expect(await prisma.avisoDelPlan.findMany({ where: { venueId }, take: 10 })).toEqual([])
+  })
+})
+
+describe('e) ola 8 · con la marca y el contrato local ya terminado, dar el clásico deja su tier en las apps viejas', () => {
+  const dan: Array<[string, string, (v: string) => Promise<unknown>]> = [
+    ['«Activar» (activateVenuePlan)', 'PRO', v => activateVenuePlan(v, ids.staff)],
+    ['prueba desde Suscripciones (grantVenuePlanTrial)', 'PRO', v => grantVenuePlanTrial(v, 30, ids.staff)],
+    ['prueba genérica PLAN_PRO (grantTrialForVenue)', 'PRO', v => grantTrialForVenue(v, 'PLAN_PRO', 30, ids.staff)],
+    ['«Asignar plan comp» Pro (assignCompPlan)', 'PRO', v => assignCompPlan(v, 'PRO', ids.staff)],
+    ['«Asignar plan comp» Premium (assignCompPlan)', 'PREMIUM', v => assignCompPlan(v, 'PREMIUM', ids.staff)],
+  ]
+
+  it.each(dan)('%s: el tier pasa de GRATIS al del clásico (%s)', async (_q, esperado, dar) => {
+    const venueId = await negocio()
+    // Una cortesía local que ya terminó: el negocio queda en Gratis y con la marca.
+    const c = await crear(
+      prueba(venueId, { tipo: 'CORTESIA', startsAt: new Date(Date.now() - 2 * DIA), endsAt: new Date(Date.now() + DIA) }),
+    )
+    await prisma.$transaction(tx => terminarContratoLocal(tx, c.id, new Date()))
+    expect(await prisma.venue.findUniqueOrThrow({ where: { id: venueId } })).toMatchObject({ planTier: 'GRATIS', conContratosNuevos: true })
+
+    await dar(venueId)
+
+    expect((await prisma.venue.findUniqueOrThrow({ where: { id: venueId } })).planTier).toBe(esperado)
+  })
+
+  it.each(dan)('%s en un negocio sólo clásico: como hoy, el tier no se toca', async (_q, _esperado, dar) => {
+    const venueId = await negocio()
+    await prisma.venue.update({ where: { id: venueId }, data: { planTier: 'GRATIS' } })
+    await dar(venueId)
+    expect(await prisma.venue.findUniqueOrThrow({ where: { id: venueId } })).toMatchObject({
+      planTier: 'GRATIS',
+      conContratosNuevos: false,
+    })
   })
 })

@@ -11,7 +11,12 @@ import { exigirSinObligacionViva } from '@/services/stripe.service'
 import { PAID_PLAN_TIER_CODES, derivePlanState } from '@/services/access/basePlan.service'
 import { writeLegacyActivityAuditTx } from '@/services/activityAudit.service'
 import { terminarAltaPorPlanRegalado } from '@/services/onboarding/terminarAltaCobrada'
-import { exigirSinObligacionLocal, tomarCandadosDelPlan } from '@/services/planesLibres/planQueManda'
+import {
+  cobroEnCursoSiVencio,
+  exigirSinObligacionLocal,
+  TIMEOUT_CON_ESPERA_DEL_CANDADO_MS,
+  tomarCandadosDelPlan,
+} from '@/services/planesLibres/planQueManda'
 import { sincronizarTierDelNegocio } from '@/services/planesLibres/contratoLocal.service'
 import { registrarAvisoDelDia } from '@/services/planesLibres/avisosDelPlan.service'
 
@@ -247,35 +252,45 @@ async function runAuditedPlanMutation(
   action: string,
   mutate: (tx: Prisma.TransactionClient, feature: PlanFeatureRow) => Promise<PlanMutationResult>,
 ): Promise<SuperadminVenueSubscription> {
-  const venue = await prisma.$transaction(async tx => {
-    // 🔴 Codex C2: el MISMO candado del negocio que la entrega de Stripe (`entregarSuscripcionDePlan`) y la regla común.
-    // Sin él, una mutación de superadmin y una entrega leían «no hay fila» a la vez y dejaban dos planes, o reactivaban
-    // uno que la entrega acababa de retirar. El CAS no protege una fila AUSENTE.
-    await tx.$executeRaw`SET LOCAL lock_timeout = '15s'`
-    await tx.$queryRaw`SELECT pg_advisory_xact_lock(hashtext(${`stripe-obligaciones:${venueId}`}))::text`
-    const feature = await requirePlanFeatureTx(tx, venueId)
-    if (feature.conContratosNuevos && DAN_COBERTURA.has(action)) await exigirSinObligacionLocal(tx, venueId)
-    // Ola 6b: con contratos nuevos, los candados del plan (obligaciones, ya tomado → invitaciones → tope) ANTES de las filas: el orden de
-    // todos sus escritores. Lo que quita o mueve cobertura recalcula al final ({@link recalcularTrasElClasico}).
-    if (feature.conContratosNuevos) await tomarCandadosDelPlan(tx, venueId, { esperar: true })
-    const { auditData } = await mutate(tx, feature)
+  const venue = await prisma
+    .$transaction(
+      async tx => {
+        // 🔴 Codex C2: el MISMO candado del negocio que la entrega de Stripe (`entregarSuscripcionDePlan`) y la regla común.
+        // Sin él, una mutación de superadmin y una entrega leían «no hay fila» a la vez y dejaban dos planes, o reactivaban
+        // uno que la entrega acababa de retirar. El CAS no protege una fila AUSENTE.
+        await tx.$executeRaw`SET LOCAL lock_timeout = '15s'`
+        await tx.$queryRaw`SELECT pg_advisory_xact_lock(hashtext(${`stripe-obligaciones:${venueId}`}))::text`
+        const feature = await requirePlanFeatureTx(tx, venueId)
+        if (feature.conContratosNuevos && DAN_COBERTURA.has(action)) await exigirSinObligacionLocal(tx, venueId)
+        // Ola 6b: con contratos nuevos, los candados del plan (obligaciones, ya tomado → invitaciones → tope) ANTES de las filas: el orden de
+        // todos sus escritores. Después de escribir, el recálculo ({@link recalcularTrasElClasico}).
+        if (feature.conContratosNuevos) await tomarCandadosDelPlan(tx, venueId, { esperar: true })
+        const { auditData } = await mutate(tx, feature)
+        // Ola 6b, 7 y 8 (Codex b1d r8 #1): lo que da, quita o mueve el clásico cambia el plan que manda: tier y aviso del día, aquí.
+        if (feature.conContratosNuevos) await recalcularTrasElClasico(tx, venueId)
 
-    await writeLegacyActivityAuditTx(tx, {
-      staffId: actorId,
-      venueId,
-      action,
-      entity: 'VenueFeature',
-      entityId: venueId,
-      data: { featureCode: PLAN_PRO_FEATURE_CODE, ...auditData },
+        await writeLegacyActivityAuditTx(tx, {
+          staffId: actorId,
+          venueId,
+          action,
+          entity: 'VenueFeature',
+          entityId: venueId,
+          data: { featureCode: PLAN_PRO_FEATURE_CODE, ...auditData },
+        })
+
+        const updatedVenue = (await tx.venue.findFirst({
+          where: { id: venueId },
+          select: VENUE_SUBSCRIPTION_SELECT,
+        })) as unknown as VenueSubscriptionRow | null
+        if (!updatedVenue) throw new NotFoundError('Venue no encontrado')
+        return updatedVenue
+      },
+      // Ola 8: una espera de candado vencida es 409 `COBRO_EN_CURSO`, con el plazo de los demás escritores del plan.
+      { timeout: TIMEOUT_CON_ESPERA_DEL_CANDADO_MS },
+    )
+    .catch(e => {
+      throw cobroEnCursoSiVencio(e)
     })
-
-    const updatedVenue = (await tx.venue.findFirst({
-      where: { id: venueId },
-      select: VENUE_SUBSCRIPTION_SELECT,
-    })) as unknown as VenueSubscriptionRow | null
-    if (!updatedVenue) throw new NotFoundError('Venue no encontrado')
-    return updatedVenue
-  })
 
   return mapVenueSubscription(venue)
 }
@@ -334,18 +349,18 @@ export async function deactivateVenuePlan(venueId: string, actorId: string): Pro
   await exigirSinObligacionViva(vinculo, 'desactivar el plan')
   return runAuditedPlanMutation(venueId, actorId, 'SUPERADMIN_PLAN_DEACTIVATED', async (tx, feature) => {
     await escribirPlanSiVinculoIgual(tx, venueId, feature.id, vinculo, { active: false, endDate: new Date() })
-    if (feature.conContratosNuevos) await recalcularTrasElClasico(tx, venueId)
     return { auditData: {} }
   })
 }
 
 /**
- * Lo último de un escritor del SUPERADMIN que quita o mueve el plan CLÁSICO (apagarlo, mover su fin, pasar a Gratis, apagar la función
- * del plan) en un negocio con contratos nuevos, en SU transacción y bajo los candados del plan que ya tomó, con un reloj leído aquí:
+ * Lo último de un escritor que da, quita o mueve el plan CLÁSICO (activarlo, darle prueba o cortesía, apagarlo, mover su fin, pasar a
+ * Gratis, apagar la función del plan, la entrega de Stripe) en un negocio con contratos nuevos, en SU transacción y bajo los candados del plan que ya tomó, con un reloj leído aquí:
  *  - C10 (Codex b1b r1 #10): `Venue.planTier` (lo que leen las apps viejas) sale del plan que manda ahora. Ola 7 (Codex b1d r7 #1): con
  *    la marca, aunque ya no haya un contrato local vivo (`planQueManda` lee el clásico); antes sólo con uno vivo, y un negocio cuyo
  *    contrato local ya terminó se quedaba con el tier del clásico que se acababa de quitar.
  *  - Ola 6 y 6b (Codex b1d r6 #3): sin el clásico puede mandar un plan que vence hoy: su aviso del día, registrado aquí mismo.
+ *  - Ola 8 (Codex b1d r8 #1): también lo que lo DA; sin eso un Pro recién activado sobre un contrato local ya terminado dejaba Gratis.
  */
 export async function recalcularTrasElClasico(tx: Prisma.TransactionClient, venueId: string): Promise<void> {
   const ahora = new Date()
@@ -473,8 +488,6 @@ export async function adjustVenuePlanEndDate(venueId: string, deltaDays: number,
         'SUBSCRIPTION_LINK_CHANGED',
       )
     }
-    // Ola 6b: acortarlo puede dejar mandando un plan local (y su «vence hoy»).
-    if (feature.conContratosNuevos) await recalcularTrasElClasico(tx, venueId)
     return { auditData: { deltaDays, endDate: newEnd.toISOString() } }
   })
 }
