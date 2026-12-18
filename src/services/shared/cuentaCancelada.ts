@@ -234,6 +234,8 @@ const LO_QUE_LEE_LA_CONCILIACION = {
  * cuenta cancelada de la cita.
  */
 export const CATEGORIA_DINERO_DE_CITA_CON_CUENTA = 'MONEY_ON_APPOINTMENT_WITH_ANOTHER_ORDER'
+/** hz:539f3754:D1 · Venta de la cola sin red con un carrito armado para otras personas que las de la reserva de hoy. */
+export const CATEGORIA_DINERO_DE_CITA_CON_OTRAS_PERSONAS = 'MONEY_ON_APPOINTMENT_PARTY_SIZE_CHANGED'
 
 /**
  * hz:e1c9f36f:D3 · La base deja UNA cuenta por reserva, viva o unida a otra (`Order_reservationId_alive_or_merged_key`). Si la cita de

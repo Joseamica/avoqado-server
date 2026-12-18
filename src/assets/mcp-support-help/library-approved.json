@@ -461,7 +461,7 @@
       ]
     },
     "android/reservas/atender-una-cita": {
-      "sha256": "45a70f39c51685146b21fee4b3c48f0b8d9d29cc47e0572a95111c2d2542f3a6",
+      "sha256": "3443c86a1fe11441e4705028aa438b92108ed2b4487cf11dd3b331da72f8e31a",
       "requiredPermissions": [
         "reservations:read",
         "reservations:update"
@@ -2154,7 +2154,7 @@
       ]
     },
     "windows/reservas/atender-una-cita": {
-      "sha256": "dd0a8cd6efb96a63d433d52fd78a50aa908d2c3f1511a76c09c50fea8626ad0c",
+      "sha256": "9fc9d359754499dfe52c7cc3ca694d580cd7ed0982c02b3b89f97724d4091e02",
       "requiredPermissions": [
         "reservations:update"
       ],

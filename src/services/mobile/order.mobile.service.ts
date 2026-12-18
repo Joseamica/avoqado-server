@@ -285,6 +285,7 @@ import {
   rechazarCobroNuevoSobreCancelada,
   salirSiLaLlaveYaTienePago,
   CATEGORIA_DINERO_DE_CITA_CON_CUENTA,
+  CATEGORIA_DINERO_DE_CITA_CON_OTRAS_PERSONAS,
 } from '../shared/cuentaCancelada'
 import { consultarCocina, debeMarcarCocina, assertPreparationAuthoringAccess } from '../kds/kitchenDisplayStations'
 import { notasDeLasPartes } from '../kds/kdsModifierLabels'
@@ -504,6 +505,11 @@ export interface CreateOrderInput {
   /** Links the sale to a class/appointment reservation (walk-in flow).
    *  Validated against the venue before use; ignored if it doesn't belong. */
   reservationId?: string | null
+  /**
+   * hz:539f3754:D1 (aditivo): con cuántas personas se armó el carrito de esa reserva. Si la reserva ya dice otras y el carrito no se
+   * ajustó, la venta no nace (en la cola entra y abre un caso de dinero). Sin él (apps viejas) no se revisa.
+   */
+  personasDeLaCita?: number | null
   /** Client-generated idempotency key for offline retries. Mirrors the TPV
    *  pattern (order.tpv.service.ts createOrder): a repeated venueId+externalId
    *  returns the existing order instead of creating a duplicate. */
@@ -2396,6 +2402,37 @@ function errorDeCitaUnida(destino: Parameters<typeof textoDeCuentaUnida>[0]): Co
   )
 }
 
+/** hz:539f3754:D1 · El carrito de la cita se armó para otras personas que las que dice HOY su reserva. */
+export const RESERVATION_PARTY_SIZE_CHANGED = 'RESERVATION_PARTY_SIZE_CHANGED'
+
+/**
+ * hz:539f3754:D1 · ¿El carrito cobra otras personas que las de la reserva de hoy? Sólo si la reserva CAMBIÓ desde que se armó (si no,
+ * la cajera cambió la cantidad a propósito) y el carrito no se ajustó (si no, el aviso se repetiría después de ajustarlo). Null = se
+ * puede: sin el dato (app vieja) o sin el producto de la reserva no hay con qué comparar.
+ */
+function rechazoPorLasPersonas(
+  reserva: { partySize: number; guestName: string | null; productId: string | null },
+  personasAlArmar: number | null | undefined,
+  lugares: number,
+): ConflictError | null {
+  if (personasAlArmar == null || !reserva.productId) return null
+  if (reserva.partySize === personasAlArmar || lugares === reserva.partySize) return null
+  const de = reserva.guestName?.trim() ? `La reserva de ${reserva.guestName.trim()}` : 'Esta reserva'
+  const personas = `${reserva.partySize} ${reserva.partySize === 1 ? 'persona' : 'personas'}`
+  return new ConflictError(
+    `${de} ahora es de ${personas} y el carrito trae ${lugares}. Ajusta el carrito y vuelve a cobrar.`,
+    RESERVATION_PARTY_SIZE_CHANGED,
+  )
+}
+
+/**
+ * Los lugares del carrito: la suma de las cantidades de sus renglones sueltos con el producto de la reserva. Si la clase va dentro de
+ * un combo, ANDROID no manda las personas y aquí no se llega (Codex plan r1 #4); un combo de OTROS productos no cambia la cuenta
+ * (Codex código r1 #1).
+ */
+const lugaresDelCarrito = (items: CreateOrderItemInput[], productId: string | null): number | null =>
+  !productId ? null : items.reduce((n, i) => (!i.promotionRef && i.productId === productId ? n + (Number(i.quantity) || 0) : n), 0)
+
 /** hz:e1c9f36f:D3 · Los rechazos por los que la venta ligada a una cita no nace: su servicio se cobra en otra cuenta. */
 const RECHAZOS_DE_LA_CITA = [RESERVATION_ORDER_MERGED, RESERVATION_ORDER_EXISTS, RESERVATION_PREPAYMENT_NEEDS_CHECK_IN]
 const esRechazoDeLaCita = (error: unknown): error is ConflictError =>
@@ -2439,17 +2476,25 @@ async function rechazoPorElAnticipo(
  * reciba el dinero. Sólo lee, y contesta con las mismas reglas y textos que `crearVentaDeMostradorEnTx`, que es quien decide: entre esta
  * respuesta y la venta otra caja puede ganarle. Null = se puede (también un folio desconocido: la venta sólo le quita la liga).
  */
-export async function rechazoDeCobrarLaCita(venueId: string, folioDelCarrito: string): Promise<{ code: string; message: string } | null> {
+export async function rechazoDeCobrarLaCita(
+  venueId: string,
+  folioDelCarrito: string,
+  /** hz:539f3754:D1: con cuántas personas se armó el carrito y cuántos lugares trae hoy; sin él no se revisan las personas. */
+  carrito?: { personas: number; lugares: number },
+): Promise<{ code: string; message: string } | null> {
   const rechazo = await prisma.$transaction(
     async tx => {
       const reservationId = await leerReservaDeHoy(tx, { reservationId: folioDelCarrito, venueId })
       const reserva = await tx.reservation.findFirst({
         where: { id: reservationId, venueId },
-        select: { depositStatus: true, depositAmount: true, refundStatus: true },
+        select: { depositStatus: true, depositAmount: true, refundStatus: true, partySize: true, guestName: true, productId: true },
       })
       if (!reserva) return null
       const cita = { reservationId, venueId }
-      return reservaTraeAnticipoPorAplicar(reserva) ? rechazoPorElAnticipo(tx, cita) : rechazoPorLaCuentaDeLaCita(tx, cita)
+      if (reservaTraeAnticipoPorAplicar(reserva)) return rechazoPorElAnticipo(tx, cita)
+      return (
+        (await rechazoPorLaCuentaDeLaCita(tx, cita)) ?? (carrito ? rechazoPorLasPersonas(reserva, carrito.personas, carrito.lugares) : null)
+      )
     },
     { isolationLevel: Prisma.TransactionIsolationLevel.RepeatableRead },
   )
@@ -2516,6 +2561,57 @@ async function rechazoDeVentaDeCitaUnida(
 }
 
 /**
+ * hz:539f3754:D1 · Bajo el candado de la reserva: si el carrito se armó para otras personas que las de hoy, en línea la venta no nace
+ * (409, el mismo texto que la revisión). La de la cola ya recibió el dinero: entra, y en la misma transacción abre UN caso de dinero
+ * por venta con lo que falta (o sobra) cobrar. «Pagar después» en línea también se rechaza: la cuenta nacería corta.
+ */
+async function revisarLasPersonasDeLaCita(
+  tx: Prisma.TransactionClient,
+  venueId: string,
+  input: CreateOrderInput,
+  reservationId: string,
+  externalId: string | null,
+): Promise<void> {
+  if (input.personasDeLaCita == null) return
+  const reserva = await tx.reservation.findFirst({
+    where: { id: reservationId, venueId },
+    select: { partySize: true, guestName: true, productId: true },
+  })
+  if (!reserva) return
+  const lugares = lugaresDelCarrito(input.items, reserva.productId)
+  if (lugares == null) return
+  const rechazo = rechazoPorLasPersonas(reserva, input.personasDeLaCita, lugares)
+  if (!rechazo) return
+  // Si la cita ya tiene su cuenta, manda el «cóbrala ahí» de siempre: ajustar el carrito no serviría (Codex código r1 #2). Se lanza
+  // aquí y no se deja al índice, que ya no protege si esa cuenta se cancela antes del alta (r2 #1); en la cola lo convierte en 400 y
+  // su caso `rechazoDeVentaDeCitaUnida`, como el de la cuenta unida.
+  const porSuCuenta = await rechazoPorLaCuentaDeLaCita(tx, { reservationId, venueId })
+  if (porSuCuenta) throw porSuCuenta
+  if (input.isOfflineReplay !== true) throw rechazo
+  // «Pagar después» de la cola: no se recibió dinero, sólo nacería una deuda corta. Va a «Operaciones por revisar» con el motivo (400,
+  // como los rechazos de la cita de D2), sin caso de dinero (Codex plan r1 #2).
+  if (input.payLater === true) throw new BadRequestError(rechazo.message, rechazo.code)
+  await abrirCasos(tx, [
+    {
+      category: CATEGORIA_DINERO_DE_CITA_CON_OTRAS_PERSONAS,
+      key: `cita-personas:${venueId}:${externalId ?? reservationId}`,
+      venueId,
+      // Lo cobrado de menos no se sabe aquí (precio que vio el cliente, descuentos, cortesías; el cobro viaja aparte): «—», y la
+      // evidencia para conciliar (Codex plan r1 #5).
+      amount: null,
+      reservationId,
+      expectedState: { motivo: rechazo.message, personasDeLaReserva: reserva.partySize, lugaresCobrados: lugares },
+      observedState: {
+        externalId,
+        personasAlArmar: input.personasDeLaCita,
+        metodoDePago: input.metodoDePago ?? null,
+        payLater: input.payLater ?? null,
+      },
+    },
+  ])
+}
+
+/**
  * El cuerpo de la transacción de `createOrderWithItems` (extraído sin cambiarlo, S2b): con la transacción de quien llama, nunca
  * abre otra ni usa `prisma`. Lo llaman `createOrderWithItems` y `payGiftCardOnNewOrder` (crear y cobrar con saldo juntos, Q58).
  */
@@ -2576,6 +2672,7 @@ export async function crearVentaDeMostradorEnTx(
     // (el índice de «una cuenta viva por reserva» ya no la ve). Como el anticipo, también desde la cola: queda visible en cuarentena.
     const unida = await cuentaUnidaDeLaLlegada(tx, { reservationId: linkedReservationId, venueId })
     if (unida) throw errorDeCitaUnida(unida.destino)
+    await revisarLasPersonasDeLaCita(tx, venueId, input, linkedReservationId, externalId)
   }
   // 🔴 D6 · B v2 (Codex código r1 #1): el gerente del PIN de D4 aprueba sólo si sigue ACTIVO, y queda tomado hasta confirmar (como en
   // Mesas). En línea, 403; de la cola nunca se rechaza: entra como «sin aprobación» (D4 r5), sin su firma.
