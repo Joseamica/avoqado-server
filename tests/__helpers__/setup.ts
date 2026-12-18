@@ -241,6 +241,7 @@ const prismaMock: any = {
   venueFeature: Object.assign(createMockModel(), { fields: { endDate: { name: 'endDate' } } }),
   capabilityGrant: createMockModel(),
   contratoLocal: createMockModel(),
+  toqueDeFuncionCerrada: createMockModel(),
   hybridCampaign: createMockModel(),
   hybridPurchase: createMockModel(),
   hybridContract: createMockModel(),

@@ -8,6 +8,7 @@
 import { z } from 'zod'
 import { BadRequestError } from '@/errors/AppError'
 import { avisarPago, instruirTransferencia, misIntentos } from '@/services/planesLibres/pagoManual/intentos.service'
+import { registrarToqueCerrado } from '@/services/planesLibres/toques.service'
 import { asyncHandler } from '@/utils/asyncHandler'
 
 const errorMap: z.ZodErrorMap = () => ({ message: 'Falta este dato o no tiene el formato esperado.' })
@@ -103,4 +104,10 @@ export const avisar = asyncHandler(async (req, res) => {
     archivo: { buffer: req.file.buffer, mimeType: req.file.mimetype },
   })
   res.status(201).json({ success: true, data: r })
+})
+
+/** `POST /venues/:venueId/plan/toque-cerrado` — alguien tocó una función que su plan no incluye (D5). Sin cuerpo en la respuesta. */
+export const toqueCerrado = asyncHandler(async (req, res) => {
+  await registrarToqueCerrado(req.params.venueId, req.authContext!.userId, req.body.featureCode)
+  res.status(204).end()
 })

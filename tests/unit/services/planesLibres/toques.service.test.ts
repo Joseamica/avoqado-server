@@ -1,0 +1,211 @@
+// D5: los toques a funciones cerradas (el doble clic cuenta uno) y «Sube a <plan>» que sale de ellos.
+// La regla de qué plan manda es de `planQueManda` (su prueba); aquí se simula lo que contesta.
+import { prismaMock } from '@tests/__helpers__/setup'
+import { definicionV2DePrueba, punteroA } from '@tests/__helpers__/planOfferFixtures'
+
+jest.mock('@/services/planesLibres/planQueManda', () => ({ planQueManda: jest.fn() }))
+
+import { planQueManda } from '@/services/planesLibres/planQueManda'
+import { registrarToqueCerrado, sugerenciaDeSubida } from '@/services/planesLibres/toques.service'
+
+const V = 'cvenue0000000000000000001'
+const ahora = new Date('2026-12-15T12:00:00.000Z')
+const SEG = 1000
+const DIA = 86_400_000
+
+/** Lo que contesta `planQueManda`: Gratis por default (sin contrato, `featureCodes` null). */
+const manda = (o: Record<string, unknown> = {}) =>
+  (planQueManda as jest.Mock).mockResolvedValue({
+    fuente: 'NINGUNO',
+    planId: 'FREE',
+    planName: 'Gratis',
+    rango: 0,
+    featureCodes: null,
+    ...o,
+  })
+/** `groupBy` por función: `{ LOYALTY_PROGRAM: 3 }`. */
+const toques = (porFuncion: Record<string, number>) =>
+  prismaMock.toqueDeFuncionCerrada.groupBy.mockResolvedValue(
+    Object.entries(porFuncion).map(([featureCode, n]) => ({ featureCode, _count: { _all: n } })) as never,
+  )
+const ofertaConPlan = (cambio: (planes: any[]) => any[]) => {
+  const def = definicionV2DePrueba()
+  prismaMock.planOfferPointer.findUnique.mockResolvedValue(punteroA('cv2', 2, { ...def, planes: cambio(def.planes as any[]) }) as never)
+}
+// Una función de prueba sólo del Premium (el Pro de hoy no la trae) y una sólo del Básico.
+const SOLO_PREMIUM = 'SOLO_PREMIUM_X'
+const SOLO_BASICO = 'LOYALTY_PROGRAM'
+
+beforeEach(() => {
+  jest.clearAllMocks()
+  manda()
+  toques({})
+  prismaMock.planOfferPointer.findUnique.mockReset().mockResolvedValue(
+    punteroA('cv2', 2, {
+      ...definicionV2DePrueba(),
+      planes: definicionV2DePrueba().planes.map(p => (p.id === 'PREMIUM' ? { ...p, features: [...p.features, SOLO_PREMIUM] } : p)),
+    }) as never,
+  )
+})
+
+describe('registrarToqueCerrado', () => {
+  beforeEach(() => {
+    prismaMock.feature.findUnique.mockResolvedValue({ id: 'cfeature' } as never)
+    prismaMock.toqueDeFuncionCerrada.findFirst.mockResolvedValue(null as never)
+    prismaMock.toqueDeFuncionCerrada.create.mockResolvedValue({} as never)
+  })
+
+  it('un toque nuevo se guarda, con la persona y la función, bajo el candado de esa persona y función', async () => {
+    await registrarToqueCerrado(V, 'cstaff', 'INVENTORY_TRACKING', ahora)
+    expect(prismaMock.toqueDeFuncionCerrada.create).toHaveBeenCalledWith({
+      data: { venueId: V, staffId: 'cstaff', featureCode: 'INVENTORY_TRACKING', createdAt: ahora },
+    })
+    // El candado va ANTES de mirar si ya hay uno reciente: así dos toques a la vez no pasan los dos.
+    const sql = (prismaMock.$queryRaw.mock.calls[0][0] as string[]).join('?')
+    expect(sql).toContain('pg_advisory_xact_lock')
+    expect(prismaMock.$queryRaw.mock.calls[0][1]).toBe(`toque:${V}:cstaff:INVENTORY_TRACKING`)
+    expect(prismaMock.$queryRaw.mock.invocationCallOrder[0]).toBeLessThan(
+      prismaMock.toqueDeFuncionCerrada.findFirst.mock.invocationCallOrder[0],
+    )
+  })
+
+  it('un toque de la misma persona y función hace 30 s: no guarda otro (doble clic)', async () => {
+    prismaMock.toqueDeFuncionCerrada.findFirst.mockResolvedValue({ id: 'ctoque' } as never)
+    await registrarToqueCerrado(V, 'cstaff', 'INVENTORY_TRACKING', ahora)
+    expect(prismaMock.toqueDeFuncionCerrada.create).not.toHaveBeenCalled()
+    // La búsqueda cubre sólo los últimos 60 s, de ESA persona y función, en ESTE negocio.
+    const donde = (prismaMock.toqueDeFuncionCerrada.findFirst.mock.calls[0][0] as any).where
+    expect(donde).toMatchObject({ venueId: V, staffId: 'cstaff', featureCode: 'INVENTORY_TRACKING' })
+    expect(donde.createdAt.gt).toEqual(new Date(ahora.getTime() - 60 * SEG))
+  })
+
+  it('el último toque fue hace 61 s: ya no cuenta como doble clic, se guarda', async () => {
+    // La base (simulada) contesta según el filtro: sólo hay un toque, de hace 61 s.
+    const hace61 = new Date(ahora.getTime() - 61 * SEG)
+    prismaMock.toqueDeFuncionCerrada.findFirst.mockImplementation((({ where }: any) =>
+      Promise.resolve(hace61 > where.createdAt.gt ? { id: 'ctoque' } : null)) as never)
+    await registrarToqueCerrado(V, 'cstaff', 'INVENTORY_TRACKING', ahora)
+    expect(prismaMock.toqueDeFuncionCerrada.create).toHaveBeenCalledTimes(1)
+  })
+
+  it('el mismo toque a los 30 s sí lo encuentra el filtro (la prueba de arriba no es un espejo de la anterior)', async () => {
+    const hace30 = new Date(ahora.getTime() - 30 * SEG)
+    prismaMock.toqueDeFuncionCerrada.findFirst.mockImplementation((({ where }: any) =>
+      Promise.resolve(hace30 > where.createdAt.gt ? { id: 'ctoque' } : null)) as never)
+    await registrarToqueCerrado(V, 'cstaff', 'INVENTORY_TRACKING', ahora)
+    expect(prismaMock.toqueDeFuncionCerrada.create).not.toHaveBeenCalled()
+  })
+
+  it('sin persona (staffId null) también cuenta, y busca «sin persona»', async () => {
+    await registrarToqueCerrado(V, null, 'INVENTORY_TRACKING', ahora)
+    expect((prismaMock.toqueDeFuncionCerrada.findFirst.mock.calls[0][0] as any).where.staffId).toBeNull()
+    expect(prismaMock.toqueDeFuncionCerrada.create).toHaveBeenCalledTimes(1)
+  })
+
+  it('una función que no existe: 400 FUNCION_DESCONOCIDA y no guarda nada', async () => {
+    prismaMock.feature.findUnique.mockResolvedValue(null as never)
+    await expect(registrarToqueCerrado(V, 'cstaff', 'NO_EXISTE', ahora)).rejects.toMatchObject({
+      statusCode: 400,
+      code: 'FUNCION_DESCONOCIDA',
+      message: 'Esa función no existe.',
+    })
+    expect(prismaMock.toqueDeFuncionCerrada.create).not.toHaveBeenCalled()
+    expect(prismaMock.$queryRaw).not.toHaveBeenCalled()
+  })
+})
+
+describe('sugerenciaDeSubida', () => {
+  it('3 toques a una función del Premium: «Premium»', async () => {
+    toques({ [SOLO_PREMIUM]: 3 })
+    expect(await sugerenciaDeSubida(V, ahora)).toEqual({ planId: 'PREMIUM', planName: 'Premium' })
+  })
+
+  it('el nombre sale de la oferta vigente (si el plan se llama distinto, se dice con ese nombre)', async () => {
+    ofertaConPlan(planes =>
+      planes.map(p => (p.id === 'PREMIUM' ? { ...p, displayName: 'Premium Plus', features: [...p.features, SOLO_PREMIUM] } : p)),
+    )
+    toques({ [SOLO_PREMIUM]: 4 })
+    expect(await sugerenciaDeSubida(V, ahora)).toEqual({ planId: 'PREMIUM', planName: 'Premium Plus' })
+  })
+
+  it('2 toques no alcanzan', async () => {
+    toques({ [SOLO_PREMIUM]: 2 })
+    expect(await sugerenciaDeSubida(V, ahora)).toBeNull()
+  })
+
+  it('sin toques: null', async () => {
+    expect(await sugerenciaDeSubida(V, ahora)).toBeNull()
+  })
+
+  it('cuenta los últimos 30 días de ESTE negocio, agrupados por función', async () => {
+    toques({ [SOLO_PREMIUM]: 3 })
+    await sugerenciaDeSubida(V, ahora)
+    expect(prismaMock.toqueDeFuncionCerrada.groupBy).toHaveBeenCalledWith(
+      expect.objectContaining({ by: ['featureCode'], where: { venueId: V, createdAt: { gte: new Date(ahora.getTime() - 30 * DIA) } } }),
+    )
+  })
+
+  it('una función que ya trae su plan (con contrato local) no empuja a subir', async () => {
+    manda({ fuente: 'LOCAL', planId: 'BASICO_2', planName: 'Básico', rango: 1, featureCodes: ['LOYALTY_PROGRAM', 'RESERVATIONS'] })
+    toques({ LOYALTY_PROGRAM: 5 })
+    expect(await sugerenciaDeSubida(V, ahora)).toBeNull()
+  })
+
+  it('sin contrato (Gratis, featureCodes null) sus funciones son las de Gratis en la oferta: una del Básico sí empuja al Básico', async () => {
+    toques({ [SOLO_BASICO]: 3 })
+    expect(await sugerenciaDeSubida(V, ahora)).toEqual({ planId: 'BASICO_2', planName: 'Básico' })
+  })
+
+  it('con un clásico (featureCodes null) sus funciones son las de ese plan en la oferta: lo que trae el Pro no se sugiere', async () => {
+    manda({ fuente: 'CLASICO', planId: 'PRO', planName: 'Pro', rango: 2, featureCodes: null })
+    toques({ [SOLO_BASICO]: 6 })
+    expect(await sugerenciaDeSubida(V, ahora)).toBeNull()
+  })
+
+  it('de varios planes que la traen, el de menor rango por encima del suyo', async () => {
+    // La función la traen Pro y Premium: gana Pro, no Premium.
+    ofertaConPlan(planes =>
+      planes.map(p => (p.id === 'PRO' || p.id === 'PREMIUM' ? { ...p, features: [...p.features, 'FUNCION_NUEVA_Y'] } : p)),
+    )
+    toques({ FUNCION_NUEVA_Y: 3 })
+    expect(await sugerenciaDeSubida(V, ahora)).toEqual({ planId: 'PRO', planName: 'Pro' })
+  })
+
+  it('nunca sugiere un plan de rango igual o menor al suyo', async () => {
+    // Una función que sólo trae el Básico (rango 1): quien está en el Pro (rango 2) no baja al Básico.
+    ofertaConPlan(planes => planes.map(p => (p.id === 'BASICO_2' ? { ...p, features: [...p.features, 'SOLO_BASICO_Z'] } : p)))
+    manda({ fuente: 'LOCAL', planId: 'PRO', planName: 'Pro', rango: 2, featureCodes: ['OTRA_COSA'] })
+    toques({ SOLO_BASICO_Z: 3 })
+    expect(await sugerenciaDeSubida(V, ahora)).toBeNull()
+    // Una que sólo trae su propio plan (rango igual): tampoco.
+    ofertaConPlan(planes => planes.map(p => (p.id === 'PRO' ? { ...p, features: [...p.features, 'SOLO_PRO_Z'] } : p)))
+    toques({ SOLO_PRO_Z: 3 })
+    expect(await sugerenciaDeSubida(V, ahora)).toBeNull()
+    // Y con el Premium (el más alto) no hay a dónde subir.
+    manda({ fuente: 'LOCAL', planId: 'PREMIUM', planName: 'Premium', rango: 3, featureCodes: ['OTRA_COSA'] })
+    toques({ [SOLO_PREMIUM]: 3 })
+    expect(await sugerenciaDeSubida(V, ahora)).toBeNull()
+  })
+
+  it('los planes OCULTO y RETIRADO se saltan: se sugiere el siguiente en venta', async () => {
+    for (const estado of ['OCULTO', 'RETIRADO']) {
+      ofertaConPlan(planes =>
+        planes.map(p =>
+          p.id === 'PRO'
+            ? { ...p, estado, features: [...p.features, 'FUNCION_NUEVA_Y'] }
+            : p.id === 'PREMIUM'
+              ? { ...p, features: [...p.features, 'FUNCION_NUEVA_Y'] }
+              : p,
+        ),
+      )
+      toques({ FUNCION_NUEVA_Y: 3 })
+      expect(await sugerenciaDeSubida(V, ahora)).toEqual({ planId: 'PREMIUM', planName: 'Premium' })
+    }
+  })
+
+  it('si el único plan que la trae no está en venta: null', async () => {
+    ofertaConPlan(planes => planes.map(p => (p.id === 'PREMIUM' ? { ...p, estado: 'OCULTO', features: [...p.features, SOLO_PREMIUM] } : p)))
+    toques({ [SOLO_PREMIUM]: 3 })
+    expect(await sugerenciaDeSubida(V, ahora)).toBeNull()
+  })
+})

@@ -257,6 +257,18 @@ export const planParamsSchema = z.object({
 
 export type PlanParamsDto = z.infer<typeof planParamsSchema.shape.params>
 
+// Planes libres D5: POST /venues/:venueId/plan/toque-cerrado. Sólo la forma; que la función exista lo dice el servicio.
+export const toqueCerradoSchema = z.object({
+  params: planParamsSchema.shape.params,
+  body: z.object({
+    featureCode: z
+      .string({ required_error: 'Falta la función.', invalid_type_error: 'La función debe ser texto.' })
+      .trim()
+      .min(1, 'Falta la función.')
+      .max(64, 'El código de la función es demasiado largo.'),
+  }),
+})
+
 // Plan Básico (Task 9, R7): `BASIC_PLAN` marca «Terminar mi Pro al acabar el periodo»; el servidor sólo lo deja en el último
 // periodo con descuento. Ausente = «Cancelar plan» de siempre.
 const planEndPurpose = z.enum(['BASIC_PLAN'], { errorMap: () => ({ message: 'El motivo de terminar el plan no es válido.' }) }).optional()

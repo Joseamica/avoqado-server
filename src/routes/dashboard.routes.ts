@@ -121,6 +121,7 @@ import * as displayModeRequestController from '../controllers/dashboard/displayM
 import * as tpvCommandController from '../controllers/dashboard/tpv-command.dashboard.controller'
 import * as terminalOrderController from '../controllers/dashboard/terminalOrder.controller'
 import * as venueController from '../controllers/dashboard/venue.dashboard.controller'
+import * as planesLibresController from '../controllers/dashboard/planesLibres.controller'
 import * as venueChatDashController from '../controllers/dashboard/venueChat.dashboard.controller'
 import * as venueKycController from '../controllers/dashboard/venueKyc.controller'
 import * as paymentActivationController from '../controllers/dashboard/paymentActivation.controller'
@@ -354,6 +355,7 @@ import {
   updatePaymentMethodSchema,
   createBillingPortalSessionSchema,
   planParamsSchema,
+  toqueCerradoSchema,
   cancelPlanSchema,
   createPlanCheckoutSessionSchema,
   applyRetentionOfferSchema,
@@ -2353,6 +2355,14 @@ router.get(
 router.use('/venues/:venueId/hybrid-billing', authenticateTokenMiddleware, hybridBillingRoutes)
 // Planes libres C4: «Pagar por transferencia», «Ya te pagué» y sus intentos.
 router.use('/venues/:venueId/plan/transferencia', authenticateTokenMiddleware, planesLibresRoutes)
+// Planes libres D5: alguien tocó una función que su plan no incluye (de ahí sale el «Sube a <plan>» del correo de fin de plan).
+router.post(
+  '/venues/:venueId/plan/toque-cerrado',
+  authenticateTokenMiddleware,
+  checkPermission('billing:subscriptions:read'),
+  validateRequest(toqueCerradoSchema) as RequestHandler,
+  planesLibresController.toqueCerrado,
+)
 
 // Minimal plan-tier gating signal ({ tier, grandfathered, exempt }) readable by EVERY venue role.
 // The dashboard FeatureGate (useVenueTier) runs this on EVERY page for EVERY role to decide whether
