@@ -415,7 +415,7 @@
       "requiredPermissions": []
     },
     "android/personal/cambiar-de-usuario": {
-      "sha256": "1f37c4f59844442c975cc1bf482b0a9f737db8f068ae9539840b52c6c45f8fb5",
+      "sha256": "440c045086953f998e2e5a0b954e86f1a97f3b80627da71f626e514ed6825415",
       "requiredPermissions": []
     },
     "android/personal/checar-en-el-kiosco": {
@@ -2098,7 +2098,7 @@
       "requiredPermissions": []
     },
     "windows/personal/cambiar-de-usuario": {
-      "sha256": "aefb54d657298ce4024be543c42294e2c953fa51f2bd84aba081ad9c07846b46",
+      "sha256": "d4d4adbadc6fe97ea0b321ae9e2abd01d05737291f6ae5bcde56d0ddb5d3a447",
       "requiredPermissions": []
     },
     "windows/personal/checar-en-el-kiosco": {
