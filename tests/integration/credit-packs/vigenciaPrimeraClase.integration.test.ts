@@ -466,7 +466,7 @@ describe('hz:79185340:D6 · recalcularVigencia (base real)', () => {
       return sesion
     }
     /** Reservar una clase en la página, pagando con un saldo (el camino de la clienta). */
-    const reservarClase = async (body: { classSessionId: string; creditItemBalanceId: string }) =>
+    const reservarClase = async (body: { classSessionId: string; creditItemBalanceId: string; expectedStartsAt?: string }) =>
       request(app)
         .post(`${P}/venues/${slug}/reservations`)
         .set('cf-connecting-ip', visitante())
@@ -851,6 +851,54 @@ describe('hz:79185340:D6 · recalcularVigencia (base real)', () => {
             writeOrigin: 'PUBLIC',
           })
           expect(await expira(c)).toBe(vence(aLas(15)))
+        })
+      })
+
+      // Codex código r2 H3: la clienta tiene abierta «Confirma tu reserva» de mañana 10:00 y RECEPCIÓN mueve la clase a dentro de 90 min.
+      // La página manda la hora que enseñó (`expectedStartsAt`); si ya no es la de la clase, 409 y no se aparta ni se canjea nada.
+      describe('reservar con la hora que vio la clienta (expectedStartsAt)', () => {
+        const enNoventaMinutos = () => new Date(Date.now() + 90 * 60_000)
+        const reservasDe = (classSessionId: string) => prisma.reservation.count({ where: { venueId, classSessionId } })
+        const canjesDe = (purchaseId: string) => prisma.creditTransaction.count({ where: { creditPackPurchaseId: purchaseId } })
+
+        it.each([
+          ['en UTC', (d: Date) => d.toISOString()],
+          ['con la zona del negocio', (d: Date) => formatInTimeZone(d, TZ, "yyyy-MM-dd'T'HH:mm:ss.SSSXXX")],
+        ])('la misma hora que la clase (%s) → reserva y la fecha cuenta desde ella', async (_, texto) => {
+          const c = await compra()
+          const classSessionId = await clase(aLas(1))
+          const res = await reservarClase({ classSessionId, creditItemBalanceId: c.balanceId, expectedStartsAt: texto(aLas(1)) })
+          expect(res.status).toBe(201)
+          expect(await reservasDe(classSessionId)).toBe(1)
+          expect(await expira(c)).toBe(vence(aLas(1)))
+        })
+
+        it('🔴 la clase se movió → 409 CLASS_TIME_CHANGED, sin reserva, sin canje y sin tocar el vencimiento', async () => {
+          const c = await compra()
+          const classSessionId = await clase(aLas(1))
+          const vista = aLas(1).toISOString()
+          await moverClase(classSessionId, enNoventaMinutos())
+          const antes = await leer(c.id)
+
+          const res = await reservarClase({ classSessionId, creditItemBalanceId: c.balanceId, expectedStartsAt: vista })
+          expect(res.status).toBe(409)
+          expect(res.body.code).toBe('CLASS_TIME_CHANGED')
+          expect(await reservasDe(classSessionId)).toBe(0)
+          expect(await saldoDe(c.balanceId)).toBe(10)
+          expect(await canjesDe(c.id)).toBe(0)
+          expect(await leer(c.id)).toEqual(antes)
+          expect(antes.expiresAt).toBeNull()
+        })
+
+        it('sin expectedStartsAt (página ya publicada) → reserva como hoy, con la hora nueva', async () => {
+          const c = await compra()
+          const classSessionId = await clase(aLas(1))
+          const nueva = enNoventaMinutos()
+          await moverClase(classSessionId, nueva)
+          const res = await reservarClase({ classSessionId, creditItemBalanceId: c.balanceId })
+          expect(res.status).toBe(201)
+          expect(await reservasDe(classSessionId)).toBe(1)
+          expect(await expira(c)).toBe(vence(nueva))
         })
       })
 
