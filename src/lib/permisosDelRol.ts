@@ -64,6 +64,13 @@ export const SIN_PERMISOS = 'sin-permisos:ninguno'
 export const MARCA_DE_SALUD = { listasExactas: 1 } as const
 
 /**
+ * Sin casilla hasta que exista la función (hz:30cef9bc:D1, 18-dic-2026): nada ejecuta las reglas de comandos programados ni de
+ * geovallas y no hay pantalla. Sus rutas los siguen pidiendo; sólo llegan por comodín (`tpv:*` del ADMIN, `*:*`). No son
+ * «sensibles» al guardar o restablecer un puesto: como casillas nunca lo fueron, y lo que no se ve no puede frenar al dueño.
+ */
+export const SIN_CASILLA_HASTA_QUE_EXISTA_LA_FUNCION = ['tpv:command:schedule', 'tpv:command:geofence'] as const
+
+/**
  * Permisos que alguna ruta exige y que no están en el catálogo, la fábrica ni las dependencias: sólo llegan por un comodín
  * (`orders:*`, `*:*`). Al abrir un comodín para quitarle una pieza hay que conocerlos o se perderían con ella (A-2: el ADMIN
  * perdía `orders:delete`). `tests/unit/architecture/lectorUnicoDeRoles.test.ts` falla si una ruta exige uno que no se conozca.
@@ -85,10 +92,7 @@ export const PERMISOS_FUERA_DEL_CATALOGO = [
   'tpv-commands:read',
   'tpv-commands:schedule',
   'tpv-commands:geofence',
-  // Sin casilla hasta que exista la función (hz:30cef9bc:D1, 18-dic-2026): nada ejecuta sus reglas ni hay pantalla. Sus rutas
-  // los siguen pidiendo; sólo llegan por comodín (`tpv:*` del ADMIN, `*:*`).
-  'tpv:command:schedule',
-  'tpv:command:geofence',
+  ...SIN_CASILLA_HASTA_QUE_EXISTA_LA_FUNCION,
   'delivery-channels:connect',
   // Los pide una ruta y sólo llegan por fábrica, dependencia o comodín (Codex v6-r2 #12).
   'venues:manage',
