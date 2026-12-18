@@ -8,8 +8,10 @@ jest.mock('@/utils/prismaClient', () => ({
   default: {
     venue: { findFirst: jest.fn().mockResolvedValue({ id: 'v1', name: 'N', logo: null, primaryColor: null, secondaryColor: null }) },
     customer: { findFirst: jest.fn().mockResolvedValue({ id: 'vieja' }) },
+    walletPass: { findFirst: (...a: unknown[]) => mockPaseAhora(...a) },
   },
 }))
+const mockPaseAhora = jest.fn()
 jest.mock('@/services/demo/candadoDemo', () => ({ omitirPorDemo: jest.fn().mockResolvedValue(null) }))
 const mockIssue = jest.fn()
 jest.mock('@/services/wallet/walletPass.service', () => ({ issueApplePass: (...a: unknown[]) => mockIssue(...a) }))
@@ -25,6 +27,8 @@ beforeEach(() => {
   mockSellos.mockReset()
   mockSellos.mockImplementation(async (_v: string, id: string) => ({ stampsEarned: id === 'queda' ? 7 : 0, stampsRequired: 10 }))
   mockIssue.mockReset()
+  mockPaseAhora.mockReset()
+  mockPaseAhora.mockResolvedValue(null)
 })
 
 it('la descarga con la ficha vieja lleva los sellos de la ficha dueña del pase guardado', async () => {
@@ -38,4 +42,14 @@ it('la actualización que pide Apple (con su pase) sigue leyendo la ficha que le
   await buildAndSignPassForCustomer('v1', 'vieja', { serialNumber: 'S1', authToken: 'a', qrToken: 'q' })
   expect(mockIssue).not.toHaveBeenCalled()
   expect(mockSellos).toHaveBeenCalledWith('v1', 'vieja')
+})
+
+it('Codex r6 #3 · si la junta mueve el pase mientras se leen sus sellos, se vuelven a leer los de la dueña nueva', async () => {
+  // Apple pide la versión nueva del pase S1, que todavía era de la vieja; en ese instante la junta lo pasa a la que quedó.
+  mockPaseAhora.mockResolvedValue({ customerId: 'queda' })
+  const { signPass } = jest.requireMock('@/services/wallet/applePassSigner.service') as { signPass: jest.Mock }
+  signPass.mockClear()
+  await buildAndSignPassForCustomer('v1', 'vieja', { serialNumber: 'S1', authToken: 'a', qrToken: 'q' })
+  expect(mockSellos).toHaveBeenLastCalledWith('v1', 'queda')
+  expect(signPass.mock.calls[0][1].stamps).toEqual({ earned: 7, required: 10 })
 })

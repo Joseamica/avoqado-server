@@ -62,12 +62,20 @@ export async function buildAndSignPassForCustomer(venueId: string, customerId: s
   const pass = pase ?? emitido!
   // hz:95925cb6:D13 (Codex r5 #5): si la junta terminó en este segundo, la base guardó el pase nuevo en la ficha que quedó; sus
   // sellos se leen de la dueña del pase guardado, no de la vieja (que ya no tiene ninguno).
-  const duena = emitido?.customerId ?? customer.id
-  const [design, stamps] = await Promise.all([
+  let duena = emitido?.customerId ?? customer.id
+  const [design, primeraLectura] = await Promise.all([
     getCardDesign(venue.id),
     // 🔴 El avance REAL. Es lo único que cambia entre la descarga original y esta.
     getStampCardStatusParaElPase(venue.id, duena),
   ])
+  let stamps = primeraLectura
+  // hz:95925cb6:D13 (Codex r6 #3): la junta mueve el pase y los sellos en la misma transacción. Si al terminar de leer los sellos el
+  // pase ya es de otra ficha, la junta pasó en medio y se leyeron los de la vieja (0): se vuelven a leer los de su dueña nueva.
+  const ahora = await prisma.walletPass.findFirst({ where: { serialNumber: pass.serialNumber }, select: { customerId: true } })
+  if (ahora && ahora.customerId !== duena) {
+    duena = ahora.customerId
+    stamps = await getStampCardStatusParaElPase(venue.id, duena)
+  }
 
   const passJson = buildStoreCardPass({
     brand: { name: venue.name, logo: venue.logo, primaryColor: venue.primaryColor, secondaryColor: venue.secondaryColor },
