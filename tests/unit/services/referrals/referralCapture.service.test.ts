@@ -22,7 +22,15 @@ import prisma from '@/utils/prismaClient'
 import { WHERE_ORDEN_SIN_TARJETAS } from '@/services/giftCards/giftCardMarks'
 
 // hz:95925cb6:D13: la ficha que quedó se resuelve aparte (aquí ninguna ficha está juntada); no gasta las respuestas de findFirst.
-jest.mock('@/services/customer/fichaVigente', () => ({ idVigente: async (_venueId: string, id: string) => id }))
+jest.mock('@/services/customer/fichaVigente', () => ({
+  idVigente: async (_venueId: string, id: string) => id,
+  candadoDeFichaEnTx: async (_tx: unknown, _venueId: string, id: string) => ({ id, estado: 'VIGENTE' }),
+}))
+// La captura corre en una transacción con el candado de la clienta (Codex r7 #2): aquí la transacción es el mismo cliente simulado.
+jest.mock('@/utils/serializableRetry', () => ({
+  ...jest.requireActual('@/utils/serializableRetry'),
+  withDeadlockRetry: (fn: (tx: unknown) => unknown) => fn(jest.requireMock('@/utils/prismaClient').default),
+}))
 jest.mock('@/utils/prismaClient', () => ({
   __esModule: true,
   default: {

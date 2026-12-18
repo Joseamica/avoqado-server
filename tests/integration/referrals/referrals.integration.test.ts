@@ -520,6 +520,58 @@ describe('Referral Program — end-to-end integration', () => {
     expect(result.reason).toBe('SELF_REFERRAL')
   })
 
+  it('hz:95925cb6:D13 · Codex r7 #2: capturar con la ficha vieja MIENTRAS corre la junta espera a la junta y decide con la que quedó', async () => {
+    await activateReferralProgram({
+      venueId,
+      newCustomerDiscountPercent: 10,
+      tier1ReferralsRequired: 7,
+      tier2ReferralsRequired: 12,
+      tier3ReferralsRequired: 20,
+      tiers: [
+        { tierLevel: 1, rewardType: 'PERCENT_COUPON', rewardPercent: 15 },
+        { tierLevel: 2, rewardType: 'PERCENT_COUPON', rewardPercent: 20 },
+        { tierLevel: 3, rewardType: 'PERCENT_COUPON', rewardPercent: 25 },
+      ],
+      rewardCouponExpiryDays: 90,
+      codePrefix: 'TESTSMOKE',
+    })
+    const queda = await prisma.customer.create({
+      data: { venueId, firstName: 'Queda', lastName: 'Cruce', phone: '5599999014', referralCode: 'TESTSMOKE-JUNTA14' },
+    })
+    const vieja = await prisma.customer.create({ data: { venueId, firstName: 'Vieja', lastName: 'Cruce' } })
+    let tomada!: () => void
+    let soltar!: () => void
+    const candadoTomado = new Promise<void>(r => (tomada = r))
+    const puedeTerminar = new Promise<void>(r => (soltar = r))
+    // La junta: toma el candado de la vieja, la junta y todavía no confirma.
+    const junta = prisma.$transaction(
+      async tx => {
+        await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${venueId}), hashtext(${vieja.id}))`
+        await tx.$queryRaw`SELECT "id" FROM "Customer" WHERE "id" = ${vieja.id} FOR UPDATE`
+        await tx.customer.update({ where: { id: vieja.id }, data: { active: false, juntadaConId: queda.id } })
+        tomada()
+        await puedeTerminar
+      },
+      { timeout: 20000 },
+    )
+    await candadoTomado
+    // El POS captura el código de la propia clienta con la ficha vieja abierta.
+    const captura = captureReferral({
+      venueId,
+      referralCode: 'TESTSMOKE-JUNTA14',
+      newCustomerId: vieja.id,
+      capturedByStaffVenueId: '',
+    }).then(
+      r => ({ ok: true as const, referredCustomerId: r.referredCustomerId }),
+      (e: Error) => ({ ok: false as const, motivo: e.message }),
+    )
+    await new Promise(r => setTimeout(r, 400))
+    soltar()
+    await junta
+    expect(await captura).toEqual({ ok: false, motivo: 'SELF_REFERRAL' })
+    expect(await prisma.referral.count({ where: { venueId, referredCustomerId: { in: [vieja.id, queda.id] } } })).toBe(0)
+  })
+
   it('anti-fraud: rejects code from another venue / unknown code', async () => {
     await activateReferralProgram({
       venueId,

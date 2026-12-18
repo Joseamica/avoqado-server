@@ -1505,6 +1505,11 @@
       "etiqueta": "addAttendee",
       "cantidad": 1,
       "serializable": true
+    },
+    "src/services/referrals/referralCapture.service.ts#captureReferral": {
+      "etiqueta": "captureReferral",
+      "cantidad": 1,
+      "nota": "hz:95925cb6:D13 (Codex r7 #2): toma el candado de la clienta (candadoDeFichaEnTx, el mismo de la junta) y decide y guarda el referido en la misma transacción: una junta en curso termina antes. El cuerpo sólo lee y escribe la base (el programa, el código, el historial de la ficha que quedó y el referido); nada sale fuera."
     }
   },
   "efectosRevisados": {

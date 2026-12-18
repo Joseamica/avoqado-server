@@ -1,7 +1,8 @@
 import prisma from '@/utils/prismaClient'
-import { Referral } from '@prisma/client'
+import { Prisma, Referral } from '@prisma/client'
 import { leerSiEsCuentaDeTarjetas, WHERE_ORDEN_SIN_TARJETAS } from '@/services/giftCards/giftCardMarks'
-import { idVigente } from '@/services/customer/fichaVigente'
+import { candadoDeFichaEnTx, idVigente } from '@/services/customer/fichaVigente'
+import { withDeadlockRetry } from '@/utils/serializableRetry'
 
 /**
  * Why these six reasons and not Zod-style messages: callers (controllers
@@ -55,7 +56,7 @@ export interface ValidateInput {
   intendedOrderId?: string
 }
 
-function reject(reason: ValidationReason): ValidationResult {
+function rechazoDeValidacion(reason: ValidationReason): ValidationResult {
   return { valid: false, reason, message: VALIDATION_REASON_MESSAGE_ES[reason] }
 }
 
@@ -98,37 +99,38 @@ function reject(reason: ValidationReason): ValidationResult {
  * orders left PENDING with completed payments attached. `cancelOrder` in
  * `order.dashboard.service.ts` already guards with the same pair.
  */
-export async function validateReferralCode(input: ValidateInput): Promise<ValidationResult> {
-  // hz:95925cb6:D13 (Codex r6 #2): la ficha vieja de una clienta juntada decide como la que quedó (su historial y su código).
-  input = { ...input, newCustomerId: await idVigente(input.venueId, input.newCustomerId) }
-  const config = await prisma.referralProgramConfig.findUnique({
+export async function validateReferralCode(input: ValidateInput, db: Prisma.TransactionClient = prisma): Promise<ValidationResult> {
+  // hz:95925cb6:D13 (Codex r6 #2): la ficha vieja de una clienta juntada decide como la que quedó (su historial y su código). Dentro
+  // de la captura ya llega resuelta bajo el candado de la clienta (Codex r7 #2).
+  if (db === prisma) input = { ...input, newCustomerId: await idVigente(input.venueId, input.newCustomerId) }
+  const config = await db.referralProgramConfig.findUnique({
     where: { venueId: input.venueId },
     select: { active: true, newCustomerDiscountPercent: true },
   })
   if (!config || !config.active) {
-    return reject('PROGRAM_INACTIVE')
+    return rechazoDeValidacion('PROGRAM_INACTIVE')
   }
 
-  const referrer = await prisma.customer.findFirst({
+  const referrer = await db.customer.findFirst({
     where: { venueId: input.venueId, referralCode: input.referralCode },
     select: { id: true, firstName: true, lastName: true },
   })
   if (!referrer) {
-    return reject('CODE_NOT_FOUND')
+    return rechazoDeValidacion('CODE_NOT_FOUND')
   }
 
   if (referrer.id === input.newCustomerId) {
-    return reject('SELF_REFERRAL')
+    return rechazoDeValidacion('SELF_REFERRAL')
   }
 
   // ⭐ (B6 menor 1): la marca se lee sobre el id YA resuelto en este venue. Con el id crudo, un cuid de otro negocio respondía si
   // aquélla era una venta de tarjetas (oráculo de 1 bit) y /validate y /capture divergían. Otro negocio = como si no viniera.
   const intendedOrderId = await resolveIntendedOrderId(input.venueId, input.intendedOrderId)
-  if (intendedOrderId && (await leerSiEsCuentaDeTarjetas(prisma, intendedOrderId))) {
-    return reject('GIFT_CARD_SALE')
+  if (intendedOrderId && (await leerSiEsCuentaDeTarjetas(db, intendedOrderId))) {
+    return rechazoDeValidacion('GIFT_CARD_SALE')
   }
 
-  const priorPaidOrderCount = await prisma.order.count({
+  const priorPaidOrderCount = await db.order.count({
     where: {
       customerId: input.newCustomerId,
       venueId: input.venueId,
@@ -139,7 +141,7 @@ export async function validateReferralCode(input: ValidateInput): Promise<Valida
     },
   })
   if (priorPaidOrderCount > 0) {
-    return reject('EXISTING_CUSTOMER')
+    return rechazoDeValidacion('EXISTING_CUSTOMER')
   }
 
   return {
@@ -223,42 +225,53 @@ async function resolveIntendedOrderId(venueId: string, candidate: string | null 
  */
 export async function captureReferral(input: CaptureInput): Promise<Referral> {
   const qualifyingOrderId = await resolveIntendedOrderId(input.venueId, input.intendedOrderId)
-
-  const validation = await validateReferralCode({
-    venueId: input.venueId,
-    referralCode: input.referralCode,
-    newCustomerId: input.newCustomerId,
-    // Must travel: re-running validation without it counts the very sale we
-    // are about to attach the referral to as a "prior paid order", so every
-    // capture-on-payment-success would reject itself with EXISTING_CUSTOMER.
-    intendedOrderId: qualifyingOrderId ?? undefined,
-  })
-  if (!validation.valid) {
-    throw new Error(validation.reason)
-  }
-  // El referido tiene que EXISTIR y ser de ESTE venue antes de escribir la fila. Sin
-  // esto, un id inventado (o de otro negocio) llegaba al INSERT y reventaba con 500 +
-  // ruta interna del server por la FK `Referral_referredCustomerId_fkey` — y lo
-  // alcanzaba hasta un VIEWER (hallazgo de /full-testing 2026-08-18). Razón de
-  // negocio, misma familia que las demás: el controller la mapea a 4xx.
-  const referred = await prisma.customer.findFirst({
-    where: { id: input.newCustomerId, venueId: input.venueId },
-    select: { id: true },
-  })
-  if (!referred) {
-    throw new Error('CUSTOMER_NOT_FOUND')
-  }
   const capturedByStaffVenueId = await resolveStaffVenueId(input.venueId, input.capturedByStaffVenueId)
-  return prisma.referral.create({
-    data: {
-      venueId: input.venueId,
-      referrerCustomerId: validation.referrer!.id,
-      referredCustomerId: input.newCustomerId,
-      status: 'PENDING',
-      capturedByStaffVenueId,
-      qualifyingOrderId,
+
+  // hz:95925cb6:D13 (Codex r7 #2): la ficha, la decisión y el alta van en UNA transacción con el candado de la clienta (el mismo
+  // de la junta): una junta en curso termina antes y el referido se decide con la ficha que quedó (su historial y su código).
+  return withDeadlockRetry(
+    async tx => {
+      const ficha = await candadoDeFichaEnTx(tx, input.venueId, input.newCustomerId)
+      const validation = await validateReferralCode(
+        {
+          venueId: input.venueId,
+          referralCode: input.referralCode,
+          newCustomerId: ficha.id,
+          // Must travel: re-running validation without it counts the very sale we
+          // are about to attach the referral to as a "prior paid order", so every
+          // capture-on-payment-success would reject itself with EXISTING_CUSTOMER.
+          intendedOrderId: qualifyingOrderId ?? undefined,
+        },
+        tx,
+      )
+      if (!validation.valid) {
+        throw new Error(validation.reason)
+      }
+      // El referido tiene que EXISTIR y ser de ESTE venue antes de escribir la fila. Sin
+      // esto, un id inventado (o de otro negocio) llegaba al INSERT y reventaba con 500 +
+      // ruta interna del server por la FK `Referral_referredCustomerId_fkey` — y lo
+      // alcanzaba hasta un VIEWER (hallazgo de /full-testing 2026-08-18). Razón de
+      // negocio, misma familia que las demás: el controller la mapea a 4xx.
+      const referred = await tx.customer.findFirst({
+        where: { id: ficha.id, venueId: input.venueId },
+        select: { id: true },
+      })
+      if (!referred) {
+        throw new Error('CUSTOMER_NOT_FOUND')
+      }
+      return tx.referral.create({
+        data: {
+          venueId: input.venueId,
+          referrerCustomerId: validation.referrer!.id,
+          referredCustomerId: ficha.id,
+          status: 'PENDING',
+          capturedByStaffVenueId,
+          qualifyingOrderId,
+        },
+      })
     },
-  })
+    { etiqueta: 'captureReferral' },
+  )
 }
 
 export interface ForceOverrideInput {
