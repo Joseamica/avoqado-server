@@ -1644,9 +1644,10 @@
       "gateKind": "FEATURE"
     },
     "tpv/pedidos-en-linea/abrir-y-cobrar-pedidos-pagados-en-linea": {
-      "sha256": "c766049e25dbf831db8fbde2be1defe0fb3ec7d52b39547d3c5251bdb1bbee90",
+      "sha256": "7086a81020c6279bbd5495571f5770bb86e5b3188b8372a18372794981201880",
       "requiredPermissions": [
-        "orders:update"
+        "orders:update",
+        "payments:create"
       ]
     },
     "tpv/pedidos-en-linea/cobrar-pedidos-que-se-preparan-al-llegar": {

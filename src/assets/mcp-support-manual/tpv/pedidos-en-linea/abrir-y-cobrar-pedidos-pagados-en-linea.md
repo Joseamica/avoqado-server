@@ -6,10 +6,11 @@ category: pedidos-en-linea
 task: abrir-y-cobrar-pedidos-pagados-en-linea
 requiredPermissions:
   - orders:update
+  - payments:create
 money: true
 versionMin: 2.23.0
 sourceRepo: avoqado-tpv
-sourceRef: f659760ee224d71b54f4abf3d2ede18d73f7cc91
+sourceRef: 3e48da7d652ab2e98c306c0b9510b30ea7671ec5
 deviceTested: 2026-11-21
 keywords:
   - pedido pagado en línea
@@ -31,7 +32,7 @@ Esto pasa cuando en el panel el negocio eligió «No, entran solos» y prendió 
 
 Mientras haya uno por abrir, la terminal suena cada 4 segundos (con el volumen de notificaciones), arriba sale «Pedido pagado en línea · ábrelo para cobrar» con *Ver* (con varios, «… (2 por abrir)») y el recuadro *Pedidos por pagar* del inicio dice «1 pagado en línea». En medio de un cobro con tarjeta la banda no sale, pero sigue sonando.
 
-Abrirlo pide el permiso de actualizar pedidos; sin él, el pedido dice «Pide a quien pueda atender pedidos que lo abra.». Si el negocio pide registrar la entrada o abrir turno, la banda dice «Registra tu entrada para abrir el pedido pagado» o «Abre tu turno para abrir el pedido pagado» hasta que lo hagas.
+Abrirlo cobra la tarjeta: pide el permiso de actualizar pedidos y el de cobrar (de fábrica, cocina no lo tiene). Sin ellos, el pedido dice «Pide a quien pueda cobrar que lo abra.» (en versiones anteriores, «Pide a quien pueda atender pedidos que lo abra.»). Si el negocio pide registrar la entrada o abrir la caja, la banda dice «Registra tu entrada para abrir el pedido pagado» o «Abre la caja para abrir el pedido pagado» (en versiones anteriores, «Abre tu turno…») hasta que lo hagas.
 
 ## Pasos
 
@@ -51,15 +52,15 @@ Abrirlo pide el permiso de actualizar pedidos; sin él, el pedido dice «Pide a 
 - «No se abrió el pedido» con otro texto: ese texto dice por qué.
 - La comanda sale sola, una vez, en una terminal o POS con impresora. Si la de un pedido que abrió esta terminal no salió aquí (por ejemplo, una terminal sin impresora), arriba sale «La comanda del pedido … no salió en esta terminal: avísale a cocina» (con varias, «2 comandas no salieron en esta terminal: avísale a cocina»): avisa a cocina y toca *Entendido*.
 - Si una comanda trae arriba «*** POSIBLE REPETIDA *** revisa si ya salió», pregunta en cocina si ya la tenían antes de prepararla otra vez.
-- Si en «Por entregar» un pedido dice «Devolviendo…», ya no se entrega: no salen *Listo* ni *Entregado*. Un pedido devuelto, entregado o que nadie recogió al terminar el día sale de «Por entregar».
+- Si en «Por entregar» un pedido dice «Reembolsando…» (en versiones anteriores, «Devolviendo…»), ya no se entrega: no salen *Listo* ni *Entregado*. Un pedido devuelto, entregado o que nadie recogió al terminar el día sale de «Por entregar».
 - Si la clienta dice «me cobraron y no recogí» o cambió de opinión: no se le devuelve solo. Lo decide el negocio, y se devuelve desde el panel, a su tarjeta o como saldo a favor; la terminal no devuelve estos pedidos.
-- Si la clienta dice que no le deja pagar en línea: la tienda sólo ofrece «Pagar ahora con tarjeta» mientras una caja actualizada esté avisando los pedidos pagados (esta terminal con la app al frente, con sesión e internet, u otra caja actualizada) y la tienda esté abierta. Si no, sólo se ofrece pagar en caja. En el panel, *Configuración* de *Pedidos en línea* dice si hoy se ofrece.
+- Si la clienta dice que no le deja pagar en línea: la tienda sólo ofrece «Pagar ahora con tarjeta» mientras una caja actualizada esté avisando los pedidos pagados (esta terminal con la app al frente, internet y la sesión de alguien que pueda cobrar, u otra caja actualizada) y la tienda esté abierta. Si no, sólo se ofrece pagar en caja. En el panel, *Configuración* de *Pedidos en línea* dice si hoy se ofrece.
 - Si la clienta dice que le salió un cargo pendiente en su banco: si el pedido sigue en «Pagados en línea · ábrelo para cobrar», su dinero está apartado y se cobra al tocar *Abrir y cobrar*. Si nadie lo abrió a tiempo, se liberó y no se le cobró; quitar el pendiente depende de su banco.
 - Si no suena, revisa el volumen de notificaciones de la terminal.
 
 ## Sin internet
 
 - Si la lista ya estaba abierta cuando se fue la red, el botón dice «Abrir y cobrar necesita conexión»: no se abre, no se cobra y nada queda guardado para después. Con una lista vieja la terminal no suena.
-- Si abres *Pedidos por pagar* ya sin red, los pagados en línea no aparecen. Arriba sale «Pedidos por pagar · Sin conexión: los pedidos nuevos no se ven. Cobra en "Cobrar" como venta normal. Si ya pagó en línea, no lo cobres: ábrelo cuando vuelva la conexión.». Si la clienta dice que ya pagó en línea, no la cobres en caja.
+- Si abres *Pedidos por pagar* ya sin red, los pagados en línea no aparecen. Arriba sale «Pedidos por pagar · Sin conexión: los pedidos nuevos no se ven. Si ya pagó en línea, no lo cobres: ábrelo cuando vuelva la conexión.». Si la clienta dice que ya pagó en línea, no la cobres en caja.
 - Si la conexión se cae al tocarlo y sale «Sin conexión: no se pudo confirmar. Al volver la conexión la lista dice dónde quedó; nunca se cobra dos veces.», no hagas nada más: al volver la red, revisa si está en «Por entregar».
 - Si la red vuelve antes de los 10 minutos, el pedido vuelve a sonar y se abre normal; si no, se libera y no se cobra. Mientras ninguna caja tenga internet, la tienda deja de ofrecer «Pagar ahora con tarjeta» y sólo se puede pagar en caja.
