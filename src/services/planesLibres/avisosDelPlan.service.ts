@@ -39,7 +39,7 @@ import prisma from '@/utils/prismaClient'
 import { conPlazo } from '@/utils/conPlazo'
 import { retry, shouldRetryDbConnectionError } from '@/utils/retry'
 import { cuentaParaTransferir } from './pagoManual/intentos.service'
-import { GRACIA_DIAS, loQueVence, planQueManda, tarjetaAutomaticaViva, type PlanQueManda } from './planQueManda'
+import { estadoDelPlan, GRACIA_DIAS, loQueVence, planQueManda, type PlanQueManda } from './planQueManda'
 import { sugerenciaDeSubida } from './toques.service'
 
 /** «4-ene» en la zona del negocio (el mismo de los depósitos y la cotización). */
@@ -100,27 +100,29 @@ const contratoQueVence = ({ manda, alFin }: { manda: PlanQueManda; alFin: PlanQu
 async function vencimientoDeHoy(venueId: string, zona: string, ahora: Date, db: Db = prisma): Promise<Vencimiento | null> {
   // Olas 11 y 12: el lector es estricto. Con una lectura incompleta del plan no se registra ni sale ningún correo: registrar lanza (el
   // escritor que lo pide no escribe nada) y la revisión antes de mandar lanza dentro del intento (la fila sigue PENDIENTE para el reintento).
-  const { manda, fin, alFin, accesoHasta, quedaClasico } = await loQueVence(venueId, ahora, db)
+  const { manda, fin, alFin, accesoHasta, quedaClasico, obligacion } = await estadoDelPlan(venueId, ahora, db)
+  // Ola E r4 (b1e r2 #5): con una suscripción que cobra, sólo el aviso de 7 días de SU renovación, con la fecha de su periodo (la que
+  // cobra Stripe), aunque una cortesía siga dando acceso; nunca se ofrece pagar a mano lo que la tarjeta ya cobra.
+  if (obligacion?.tipo === 'SUSCRIPCION') {
+    const el = obligacion.estado === 'AL_DIA' ? obligacion.seCobraEl : null
+    if (!el || VENCE_A_LOS[diasHastaElFin(ahora, el, zona)] !== 'VENCE_7D') return null
+    if (await db.intentoDePago.findFirst({ where: { venueId, estado: 'AVISADO' }, select: { id: true } })) return null
+    return { tipo: 'VENCE_7D', paraFecha: diaLocal(el, zona), fin: el, alFin: alFin ?? manda, conTarjeta: true, conApunte: false }
+  }
   if (!fin || !accesoHasta) return null
   const vence = contratoQueVence({ manda, alFin })
   if (!vence || (vence.fuente !== 'LOCAL' && vence.fuente !== 'HIBRIDO')) return null
   const tipo = VENCE_A_LOS[diasHastaElFin(ahora, fin, zona)]
   if (!tipo) return null
-  // Con la renovación viva, sólo el de 7 días. Coherencia B1 r1 #9: la misma pregunta que «Tu plan» (`tarjetaAutomaticaViva`), también
-  // con una cortesía encima de un plan con tarjeta: nunca se ofrece pagar a mano lo que la tarjeta ya cobra.
-  const conTarjeta = !!(await tarjetaAutomaticaViva(venueId, db))
-  if (conTarjeta && tipo !== 'VENCE_7D') return null
   // E9: con tarjeta guardada para el fin (apunte), el 7 y el 1 sólo avisan la fecha del cobro; el día que vence no se le pide que pague
   // (la tarjeta se cobra sola, y si falla sale COBRO_FALLIDO). Un híbrido que ya se cancela y sin apunte no recibe ninguno.
-  const conApunte =
-    !conTarjeta &&
-    !!(await db.cobroAlVencer.findFirst({ where: { venueId, estado: { in: ['PENDIENTE', 'COBRANDO'] } }, select: { id: true } }))
+  const conApunte = obligacion?.tipo === 'APUNTE' && (obligacion.estado === 'AL_DIA' || obligacion.estado === 'COBRANDO')
   if (conApunte && tipo === 'VENCE_HOY') return null
-  if (vence.fuente === 'HIBRIDO' && !conTarjeta && !conApunte) return null
+  if (vence.fuente === 'HIBRIDO' && !conApunte) return null
   // Ya avisó que pagó por transferencia: no se le pide que pague (el aviso no alarga nada; sólo quita estos correos).
   if (await db.intentoDePago.findFirst({ where: { venueId, estado: 'AVISADO' }, select: { id: true } })) return null
   if (await sigueOtroPlan(venueId, accesoHasta, quedaClasico, db)) return null
-  return { tipo, paraFecha: diaLocal(fin, zona), fin, alFin: alFin ?? manda, conTarjeta, conApunte }
+  return { tipo, paraFecha: diaLocal(fin, zona), fin, alFin: alFin ?? manda, conTarjeta: false, conApunte }
 }
 
 /**
@@ -197,14 +199,15 @@ async function armarCorreo(
   }
 
   if (tipo === 'COBRO_FALLIDO') {
-    // Sigue aplicando mientras la cobertura termine ESE día (pagar la mueve), siga en sus 3 días y el apunte más reciente del negocio
-    // sea el que falló (otra tarjeta guardada lo reemplaza). E9: la renovación de un plan v2 no tiene apunte; vence su contrato.
-    const lectura = await loQueVence(venueId, ahora)
-    const { fin } = lectura
+    // Sigue aplicando mientras el cobro que falló sea de ESE día (pagar lo mueve) y siga en sus 3 días (ola E r4, de la obligación):
+    // la renovación de una suscripción, por SU periodo aunque una cortesía dé acceso; o el apunte más reciente del negocio, si es el que
+    // falló (otra tarjeta guardada lo reemplaza), por el fin de la cobertura.
+    const { fin: finDeLaCobertura, obligacion } = await estadoDelPlan(venueId, ahora)
+    const fin = obligacion?.tipo === 'SUSCRIPCION' ? (obligacion.estado === 'FALLO' ? obligacion.seCobraEl : null) : finDeLaCobertura
     if (!fin || diaLocal(fin, venue.zona).getTime() !== dia.getTime()) return null
     const hasta = new Date(fin.getTime() + GRACIA_DIAS * DIA_MS)
     if (ahora >= hasta) return null
-    if (contratoQueVence(lectura)?.fuente !== 'HIBRIDO') {
+    if (obligacion?.tipo !== 'SUSCRIPCION') {
       const ultimo = await prisma.cobroAlVencer.findFirst({
         where: { venueId },
         orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
@@ -378,8 +381,8 @@ export async function mandarAviso(
 
 /**
  * E9: la renovación de un plan v2 (`invoice.payment_failed` de su suscripción) no se pudo cobrar: COBRO_FALLIDO con «Pagar ahora», UNA
- * vez por renovación aunque Stripe mande el aviso dos veces (la fila única del día del fin). Sólo si el contrato de esa suscripción es
- * el que vence (`contratoQueVence`), su cobertura ya terminó y sigue en sus 3 días. 🔴 Estricto: con una lectura incompleta del plan
+ * vez por renovación aunque Stripe mande el aviso dos veces (la fila única del día del fin). Sólo si esa suscripción es la obligación
+ * del negocio y su periodo ya terminó y sigue en sus 3 días (ola E r4: aunque una cortesía dé acceso). 🔴 Estricto: con una lectura incompleta del plan
  * lanza y no registra nada (el aviso de Stripe se reintenta). `true` sólo si esta llamada lo mandó.
  */
 export async function avisarRenovacionFallida(subscriptionId: string, ahora: Date = new Date()): Promise<boolean> {
@@ -389,13 +392,11 @@ export async function avisarRenovacionFallida(subscriptionId: string, ahora: Dat
     orderBy: { id: 'asc' },
   })
   if (!contrato) return false
-  const lectura = await loQueVence(contrato.venueId, ahora)
-  const { fin } = lectura
-  // Ola 14: con un clásico que manda hoy (una prueba que termina en los 3 días), el que vence sigue siendo este contrato.
-  const vence = contratoQueVence(lectura)
-  if (vence?.fuente !== 'HIBRIDO' || vence.contratoId !== contrato.id || !fin) return false
-  if (ahora < fin || ahora.getTime() >= fin.getTime() + GRACIA_DIAS * DIA_MS) return false
-  return mandarAviso(contrato.venueId, 'COBRO_FALLIDO', diaLocal(fin, contrato.venue.timezone), undefined, ahora)
+  // Ola E r4: la obligación de esa suscripción, por SU periodo (aunque una cortesía siga dando acceso: Astra camino 2).
+  const { obligacion } = await estadoDelPlan(contrato.venueId, ahora)
+  if (obligacion?.tipo !== 'SUSCRIPCION' || obligacion.id !== contrato.id || obligacion.estado !== 'FALLO' || !obligacion.seCobraEl)
+    return false
+  return mandarAviso(contrato.venueId, 'COBRO_FALLIDO', diaLocal(obligacion.seCobraEl, contrato.venue.timezone), undefined, ahora)
 }
 
 /** Hasta 50 avisos PENDIENTES, los más viejos primero, cada uno por `mandarAviso` (con la llave de su fila). Devuelve cuántos salieron. */
