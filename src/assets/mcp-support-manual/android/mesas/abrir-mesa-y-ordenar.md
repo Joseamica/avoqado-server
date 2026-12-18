@@ -43,7 +43,7 @@ keywords:
 
 - *Pagar* no responde mientras haya productos sin enviar: toca primero *Enviar*.
 - Si al salir aparece «Productos sin enviar» (antes «Artículos sin enviar»), *Descartar y salir* borra lo que no enviaste; para conservarlo, cierra el aviso y toca *Enviar*.
-- La pistola de códigos no agrega a la mesa: toca *Acciones* › *Escanear* y vuelve a disparar. Si así sí entra, el POS es de una versión anterior: actualízalo. Tampoco agrega si el cobro, otra ventana o un aviso como «No salió la comanda» está encima: ciérralo y vuelve a disparar (con «marcaba 0» o «Ronda enviada» encima sí agrega). Con el cursor en *Buscar* sí agrega y lo escrito se queda (hasta la 2.25.80 lo escribía en la búsqueda: actualiza el POS).
+- La pistola de códigos no agrega a la mesa: toca *Acciones* › *Escanear* y vuelve a disparar. Si así sí entra, el POS es de una versión anterior: actualízalo. Tampoco agrega si el cobro, otra ventana o un aviso como «No salió la comanda» está encima: ciérralo y vuelve a disparar (con «marcaba 0» o «Ronda enviada» encima sí agrega). Con el cursor en *Buscar* sí agrega y lo escrito se queda (hasta la 2.25.81 lo escribía en la búsqueda: actualiza el POS).
 - Si al disparar aparece «Producto no encontrado», ese código no está guardado en ningún producto.
 - Una mesa reservada no se abre aquí: se abre desde el check-in de su reservación.
 - Si aparece «… está atendiendo esta mesa en otro dispositivo», otro aparato ya tiene esa mesa: aquí no se abre.
