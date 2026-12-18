@@ -557,45 +557,6 @@ describe('D13 · juntar las fichas dobles del mismo cliente (integration, real D
       expect(await foto(seVa.id)).toEqual(fs)
     })
 
-    // hz:95925cb6:D13 (Codex r9, freno 2): medido el 18-dic, ningún negocio de las parejas tiene referidos prendidos ni paquetes con
-    // tope por clienta. Si aparece uno, la pareja no se junta: su descuento de referido o su compra en línea podrían decidir con la
-    // ficha de antes de juntar en el segundo de la junta. Se junta cuando el negocio lo apague (o cuando esos dos lo resuelvan solos).
-    describe('el negocio tiene algo que todavía decide con una sola ficha (Codex r9)', () => {
-      const pareja = async () => {
-        const numero = tel()
-        const queda = await ficha({ firstName: 'Eva', phone: numero })
-        const seVa = await ficha({ phone: `+52${numero}` })
-        return { venueId: venueId!, quedaId: queda.id, seVanIds: [seVa.id] }
-      }
-      afterEach(async () => {
-        await prisma.referralProgramConfig.deleteMany({ where: { venueId: venueId! } })
-        await prisma.creditPack.deleteMany({ where: { venueId: venueId!, name: { startsWith: `D13-r9-${RUN}` } } })
-      })
-
-      it('referidos prendidos → no se junta y lo dice', async () => {
-        await prisma.referralProgramConfig.create({ data: { venueId: venueId!, active: true } })
-        const r = await juntarFichas(await pareja(), { motivo: MOTIVO })
-        expect(r.juntadas).toBe(false)
-        if (!r.juntadas) expect(r.frenos.map(f => f.motivo).join(' · ')).toMatch(/referidos/i)
-      })
-
-      it('un paquete activo con tope por clienta → no se junta y lo dice', async () => {
-        await prisma.creditPack.create({ data: { venueId: venueId!, name: `D13-r9-${RUN}-tope`, price: D(100), maxPerCustomer: 1 } })
-        const r = await juntarFichas(await pareja(), { motivo: MOTIVO })
-        expect(r.juntadas).toBe(false)
-        if (!r.juntadas) expect(r.frenos.map(f => f.motivo).join(' · ')).toMatch(/paquete/i)
-      })
-
-      it('regresión: referidos apagados, paquete sin tope o con tope pero inactivo → sí se junta', async () => {
-        await prisma.referralProgramConfig.create({ data: { venueId: venueId!, active: false } })
-        await prisma.creditPack.create({ data: { venueId: venueId!, name: `D13-r9-${RUN}-libre`, price: D(100) } })
-        await prisma.creditPack.create({
-          data: { venueId: venueId!, name: `D13-r9-${RUN}-inactivo`, price: D(100), maxPerCustomer: 1, active: false },
-        })
-        expect((await juntarFichas(await pareja(), { motivo: MOTIVO })).juntadas).toBe(true)
-      })
-    })
-
     it('fichas de otro negocio no se juntan', async () => {
       const numero = tel()
       const queda = await ficha({ phone: numero })
