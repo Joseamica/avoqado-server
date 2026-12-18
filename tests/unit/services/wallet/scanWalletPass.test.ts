@@ -147,7 +147,7 @@ describe('scanWalletPass', () => {
       prismaMock.customer.findFirst.mockResolvedValue(null)
 
       expect(await tarjetaParaLaCaja('v1', 'ajena', { aceptaCombos: true })).toEqual({ found: false })
-      expect((prismaMock.customer.findFirst.mock.calls[0][0] as any).where).toEqual({ id: 'ajena', venueId: 'v1' })
+      expect((prismaMock.customer.findFirst.mock.calls[0][0] as any).where).toEqual({ id: 'ajena', venueId: 'v1', active: true })
     })
   })
 

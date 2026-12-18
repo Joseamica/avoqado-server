@@ -204,7 +204,8 @@ export async function tarjetaParaLaCaja(
 ): Promise<ScanWalletPassResult> {
   const [customer, estado, { premios, total }, regla, stampThisSale, descuentos] = await Promise.all([
     prisma.customer.findFirst({
-      where: { id: customerId, venueId },
+      // hz:575c6f3a:D1: el pase de una ficha eliminada ya no identifica a nadie en la caja.
+      where: { id: customerId, venueId, active: true },
       // 🔴 Sólo el nombre. Ver la nota de privacidad arriba.
       select: { id: true, firstName: true, lastName: true },
     }),

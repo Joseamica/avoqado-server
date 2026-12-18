@@ -122,6 +122,8 @@ function baseEnMemoria() {
     }
     // D652: el candado de la llave de la venta (`candadoDeLaLlave`, un `Prisma.Sql`); en memoria no hay concurrencia que serializar.
     if (!Array.isArray(strings) && String((strings as any)?.sql).includes('pg_advisory_xact_lock')) return [{ pg_advisory_xact_lock: '' }]
+    // hz:575c6f3a:D1: canjear el premio revisa bajo candado que la clienta siga viva (`exigirClienteVivo`).
+    if (sqlD19.includes('FROM "Customer"') && sqlD19.includes('FOR SHARE')) return [{ active: true }]
     if (!strings.join('?').includes('FOR UPDATE')) throw new Error('doble en memoria: $queryRaw no soportado')
     const [orderId, venueId] = valores
     const o = ordenes.get(orderId)

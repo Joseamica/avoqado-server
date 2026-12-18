@@ -1534,6 +1534,7 @@ export function registerReservationTools(server: McpServer, scope: McpScope) {
       if (search) {
         const matches = await prisma.customer.findMany({
           where: {
+            active: true,
             ...base,
             ...personSearchWhere(search, { contact: true }),
           },

@@ -100,9 +100,11 @@ describe('reactivateReferralProgram', () => {
     await flush()
     await flush()
 
-    expect(p.customer.findMany).toHaveBeenCalledWith(expect.objectContaining({ where: { venueId: 'venue_1', referralCode: null } }))
+    expect(p.customer.findMany).toHaveBeenCalledWith(
+      expect.objectContaining({ where: { venueId: 'venue_1', referralCode: null, active: true } }),
+    )
     expect(p.customer.updateMany).toHaveBeenCalledWith({
-      where: { id: 'cust_1', referralCode: null },
+      where: { id: 'cust_1', referralCode: null, active: true },
       data: { referralCode: 'TESTMF-TEST123' },
     })
   })
@@ -145,7 +147,9 @@ describe('reactivateReferralProgram', () => {
     await flush()
     await flush()
 
-    expect(p.customer.findMany).toHaveBeenCalledWith(expect.objectContaining({ where: { venueId: 'venue_1', referralCode: null } }))
+    expect(p.customer.findMany).toHaveBeenCalledWith(
+      expect.objectContaining({ where: { venueId: 'venue_1', referralCode: null, active: true } }),
+    )
   })
 
   it('si ya estaba activo (otra pestaña ganó) no escribe ni deja rastro', async () => {

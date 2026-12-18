@@ -10983,6 +10983,27 @@ router.delete(
 
 /**
  * @openapi
+ * /api/v1/dashboard/venues/{venueId}/customers/{customerId}/deletion-preview:
+ *   get:
+ *     tags: [Customers]
+ *     summary: Lo que pierde un cliente al eliminarlo (puntos, sellos, premios) y lo que todavía frena la eliminación
+ *     parameters:
+ *       - { name: venueId, in: path, required: true, schema: { type: string } }
+ *       - { name: customerId, in: path, required: true, schema: { type: string } }
+ *     responses:
+ *       200: { description: '{ puntos, sellos, premios, frenos: [{ tipo, texto, monto? }] }' }
+ *       404: { $ref: '#/components/responses/NotFoundError' }
+ */
+router.get(
+  '/venues/:venueId/customers/:customerId/deletion-preview',
+  authenticateTokenMiddleware,
+  checkPermission('customers:delete'),
+  validateRequest(CustomerParamsSchema),
+  customerController.getCustomerDeletionPreview,
+)
+
+/**
+ * @openapi
  * /api/v1/dashboard/venues/{venueId}/customers/{customerId}/settle-balance:
  *   post:
  *     tags: [Customer Management]

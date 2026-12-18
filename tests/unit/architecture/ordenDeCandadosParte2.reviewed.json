@@ -160,10 +160,6 @@
       "clase": "SENTENCIA",
       "etiqueta": "createCustomer"
     },
-    "src/services/dashboard/customer.dashboard.service.ts#deleteCustomer": {
-      "clase": "SENTENCIA",
-      "etiqueta": "deleteCustomer"
-    },
     "src/services/dashboard/customer.dashboard.service.ts#updateCustomer": {
       "clase": "SENTENCIA",
       "etiqueta": "updateCustomer"
@@ -519,6 +515,22 @@
     "src/services/online-ordering/alLlegar/yaLlego.service.ts#fichaSirve": {
       "clase": "EN_TX",
       "etiqueta": "fichaSirve"
+    },
+    "src/services/customers/eliminarCliente.ts#soltarIdentidadDeFicha": {
+      "clase": "EN_TX",
+      "etiqueta": "eliminarCliente"
+    },
+    "src/services/customers/eliminarCliente.ts#eliminarClienteEnTx": {
+      "clase": "EN_TX",
+      "etiqueta": "eliminarCliente"
+    },
+    "src/services/customer/consent.service.ts#escribirConsentimientoEnTx": {
+      "clase": "EN_TX",
+      "etiqueta": "writeConsent"
+    },
+    "src/services/customers/clienteVivo.ts#exigirClienteVivo": {
+      "clase": "EN_TX",
+      "etiqueta": "exigirClienteVivo"
     }
   },
   "aperturas": {
@@ -762,11 +774,6 @@
     "src/services/dashboard/customer.dashboard.service.ts#decideCustomerApprovalFromDashboard": {
       "etiqueta": "decideCustomerApprovalFromDashboard",
       "cantidad": 1
-    },
-    "src/services/dashboard/customer.dashboard.service.ts#deleteCustomer": {
-      "etiqueta": "deleteCustomer",
-      "cantidad": 1,
-      "nota": "SENTENCIA: cada sentencia en su propio withDeadlockRetry, sin juntarlas."
     },
     "src/services/dashboard/customer.dashboard.service.ts#settleCustomerBalance": {
       "etiqueta": "settleCustomerBalance",
@@ -1458,6 +1465,20 @@
       "etiqueta": "attachCustomerToOrder",
       "cantidad": 1,
       "nota": "hz:1b1ff063:D1 (cambiar la clienta de una cuenta abierta): quitar lo que sólo era de la titular que sale devuelve usos de Discount, puntos (Customer, LoyaltyTransaction) y premios de sellos. La bitácora y el aviso a las cajas van después del commit, con lo que devuelve el intento ganador."
+    },
+    "src/services/customers/eliminarCliente.ts#eliminarCliente": {
+      "etiqueta": "eliminarCliente",
+      "cantidad": 1,
+      "nota": "hz:575c6f3a:D1: la baja, su freno y su bitácora en una sola transacción."
+    },
+    "src/services/dashboard/reservationWaitlist.service.ts#addToWaitlist": {
+      "etiqueta": "addToWaitlist",
+      "cantidad": 1
+    },
+    "src/services/dashboard/classSession.dashboard.service.ts#addAttendee": {
+      "etiqueta": "addAttendee",
+      "cantidad": 1,
+      "serializable": true
     }
   },
   "efectosRevisados": {

@@ -39,6 +39,7 @@ import {
   type PiezaDelPremio,
 } from './partesDelPremio'
 import { rechazarSiHayCobroEnLaTerminal, rechazarSiTieneAbonoEnTx } from '../shared/cuentaConAbono'
+import { exigirClienteVivo } from '@/services/customers/clienteVivo'
 
 const PREMIO_CON_ABONO =
   'Esta cuenta ya tiene un pago: el premio se canjea antes de cobrar. Para canjearlo ahora, primero devuelve el pago.'
@@ -444,6 +445,8 @@ async function leerElCanjeEnTx(tx: TxConReintento, venueId: string, orderId: str
   // otra. Un premio ajeno simplemente no existe para este negocio.
   const reward = await tx.stampReward.findFirst({ where: { id: rewardId, venueId, customerId } })
   revisarPremio(reward)
+  // hz:575c6f3a:D1 (Codex código r3 #4): los premios de una ficha eliminada se pierden con ella.
+  await exigirClienteVivo(tx, venueId, customerId)
   // Codex código r3 · R6b: el premio que se VIO, no otro con el mismo id (reactivado tras una devolución). `updatedAt` es la misma versión
   // que exige el quemado condicional de abajo; todo escritor del premio pasa por Prisma, que la mueve.
   if (opciones.versionEsperada !== undefined && reward.updatedAt.getTime() !== opciones.versionEsperada.getTime()) {
