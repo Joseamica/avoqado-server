@@ -203,6 +203,8 @@ model Venue {
   capabilityGrants       CapabilityGrant[]
   contratosLocales       ContratoLocal[]
   intentosDePago         IntentoDePago[]
+  avisosDelPlan          AvisoDelPlan[]
+  toquesDeFuncionCerrada ToqueDeFuncionCerrada[]
   hybridPurchases        HybridPurchase[]
   hybridContracts        HybridContract[]
   hybridPaymentPeriods   HybridPaymentPeriod[]
@@ -7377,6 +7379,37 @@ model ComprobanteDePago {
 
   @@unique([venueId, clientKey])
   @@index([intentoId])
+}
+
+/// Planes libres D1: un correo del plan que el negocio debe recibir (o ya recibió). La llave (negocio, tipo, fecha) es lo que impide
+/// mandar dos veces el mismo aviso aunque el job corra de nuevo; mover el fin unos minutos dentro del mismo día no cambia la fecha.
+model AvisoDelPlan {
+  id          String    @id @default(cuid())
+  venueId     String
+  venue       Venue     @relation(fields: [venueId], references: [id], onDelete: Cascade)
+  tipo        String // VENCE_7D | VENCE_1D | VENCE_HOY | PASO_A_GRATIS | GRATIS_7D | COBRO_FALLIDO | IMPORTE_CAMBIO
+  paraFecha   DateTime // la fecha local que anuncia (fin de cobertura o día del evento), medianoche UTC de esa fecha de calendario
+  estado      String    @default("PENDIENTE") // PENDIENTE | ENVIADO | FALLIDO | DESCARTADO (ya no aplicaba al mandarlo)
+  intentos    Int       @default(0)
+  reclamadoEn DateTime?
+  enviadoEn   DateTime?
+  createdAt   DateTime  @default(now())
+
+  @@unique([venueId, tipo, paraFecha])
+  @@index([estado, createdAt]) // el reintento de los pendientes
+  @@index([tipo, paraFecha]) // «7 días después de pasar a Gratis»
+}
+
+/// Planes libres D1: cada vez que alguien toca una función que su plan no incluye. Se cuenta, no se audita (es un evento frecuente).
+model ToqueDeFuncionCerrada {
+  id          String   @id @default(cuid())
+  venueId     String
+  venue       Venue    @relation(fields: [venueId], references: [id], onDelete: Cascade)
+  featureCode String
+  staffId     String? // sin FK, como creadoPorId de los contratos
+  createdAt   DateTime @default(now())
+
+  @@index([venueId, createdAt])
 }
 
 /// Planes libres C2: la marca del estreno del registro de depósitos (una sola fila, id = 1). Existe desde que se activa la primera
