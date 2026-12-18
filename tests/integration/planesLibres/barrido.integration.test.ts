@@ -278,7 +278,7 @@ describe('D2 · el barrido de los 3 días (Postgres de verdad)', () => {
     expect(text).toContain('Regresa a Premium:')
   }, 30_000)
 
-  it('hueco de 4 días: Gratis en el hueco y el tier vuelve al plan pagado en la primera pasada tras su inicio, sin otra baja ni aviso (Codex b1d r4 #3)', async () => {
+  it('un hueco de 72 h y un poco entre una cortesía y un prepago (su gracia terminó hace 1 min y el prepago empieza en 1.5 s): Gratis en el hueco y el tier vuelve al plan pagado en la primera pasada tras su inicio, sin otra baja ni aviso (Codex b1d r4 #3)', async () => {
     const venueId = await negocio()
     // Una cortesía cuya gracia terminó hace 1 min y un prepago Pro ya confirmado que empieza dentro de 1.5 s.
     const cortesia = await sembrar(venueId, { tipo: 'CORTESIA', endsAt: new Date(Date.now() - 3 * DIA - MIN) })

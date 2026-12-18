@@ -13,6 +13,7 @@ import { writeLegacyActivityAuditTx } from '@/services/activityAudit.service'
 import { terminarAltaPorPlanRegalado } from '@/services/onboarding/terminarAltaCobrada'
 import { exigirSinObligacionLocal, GRACIA_DIAS } from '@/services/planesLibres/planQueManda'
 import { sincronizarTierDelNegocio } from '@/services/planesLibres/contratoLocal.service'
+import { registrarAvisoDelDia } from '@/services/planesLibres/avisosDelPlan.service'
 
 const stripe = new Stripe(process.env.STRIPE_SECRET_KEY || '')
 
@@ -339,6 +340,9 @@ export async function deactivateVenuePlan(venueId: string, actorId: string): Pro
       select: { id: true },
     })
     if (local) await sincronizarTierDelNegocio(tx, venueId, ahora)
+    // Ola 6 (Codex b1d r6 #3): sin el clásico puede mandar un plan que vence hoy. Su aviso del día, en esta transacción y con este reloj
+    // (leído bajo el candado de obligaciones, el que toman todos los escritores del plan).
+    await registrarAvisoDelDia(venueId, ahora, tx)
     return { auditData: {} }
   })
 }

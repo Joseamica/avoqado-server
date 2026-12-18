@@ -18,6 +18,7 @@
  * no manda dos veces la misma llave en 24 h), con un tope de 30 s por envío. La fila nunca se borra. `paraFecha` = la fecha local que
  * anuncia, como medianoche UTC.
  */
+import type { Prisma, PrismaClient } from '@prisma/client'
 import { formatInTimeZone } from 'date-fns-tz'
 import logger from '@/config/logger'
 import { resolvePlanNotificationTarget } from '@/services/access/planNotification.service'
@@ -74,12 +75,15 @@ interface Vencimiento {
   conTarjeta: boolean
 }
 
+/** El cliente con que se lee y se registra: el global, o la transacción del escritor que cambió el plan (ola 6, Codex b1d r6 #3). */
+type Db = Prisma.TransactionClient | PrismaClient
+
 /**
  * El VENCE_* que le toca hoy al negocio, o null. La misma regla decide en la pasada del día y al volver a comprobar antes de mandar, y
- * todo sale de UNA lectura (`loQueVence`).
+ * todo sale de UNA lectura (`loQueVence`), con `db`: dentro de la transacción de un escritor, lo que ese escritor acaba de escribir.
  */
-async function vencimientoDeHoy(venueId: string, zona: string, ahora: Date): Promise<Vencimiento | null> {
-  const { manda, fin, alFin, quedaClasico } = await loQueVence(venueId, ahora)
+async function vencimientoDeHoy(venueId: string, zona: string, ahora: Date, db: Db = prisma): Promise<Vencimiento | null> {
+  const { manda, fin, alFin, quedaClasico } = await loQueVence(venueId, ahora, db)
   // Con un clásico que sigue después (p. ej. una cortesía Premium sobre un Pro sin Stripe) no pierde su plan: no hay «vence».
   if (!fin || quedaClasico || (manda.fuente !== 'LOCAL' && manda.fuente !== 'HIBRIDO')) return null
   const tipo = VENCE_A_LOS[diasHastaElFin(ahora, fin, zona)]
@@ -88,11 +92,11 @@ async function vencimientoDeHoy(venueId: string, zona: string, ahora: Date): Pro
   if (conTarjeta) {
     // Con tarjeta viva, sólo el de 7 días. Un híbrido que ya se cancela no recibe ninguno: los correos de la tarjeta son del bloque E.
     if (tipo !== 'VENCE_7D') return null
-    const contrato = await prisma.hybridContract.findUnique({ where: { id: manda.contratoId as string }, select: { cancelAt: true } })
+    const contrato = await db.hybridContract.findUnique({ where: { id: manda.contratoId as string }, select: { cancelAt: true } })
     if (!contrato || contrato.cancelAt) return null
   }
   // Ya avisó que pagó por transferencia: no se le pide que pague (el aviso no alarga nada; sólo quita estos correos).
-  if (await prisma.intentoDePago.findFirst({ where: { venueId, estado: 'AVISADO' }, select: { id: true } })) return null
+  if (await db.intentoDePago.findFirst({ where: { venueId, estado: 'AVISADO' }, select: { id: true } })) return null
   return { tipo, paraFecha: diaLocal(fin, zona), fin, alFin: alFin ?? manda, conTarjeta }
 }
 
@@ -201,9 +205,9 @@ async function marcarFallido(id: string, venueId: string, tipo: TipoDeAviso, mot
  * Registra PENDIENTE el aviso (si ya existe, no hace nada) y devuelve su llave. INSERT … ON CONFLICT DO NOTHING: dos llamadas a la vez
  * para el mismo aviso no chocan (un `upsert` de Prisma aquí no es atómico y la segunda truena con P2002; lo probó la integración).
  */
-async function registrar(venueId: string, tipo: TipoDeAviso, paraFecha: Date) {
+async function registrar(venueId: string, tipo: TipoDeAviso, paraFecha: Date, db: Db = prisma) {
   const llave = { venueId, tipo, paraFecha: diaLocal(paraFecha, 'UTC') }
-  await prisma.avisoDelPlan.createMany({ data: [llave], skipDuplicates: true })
+  await db.avisoDelPlan.createMany({ data: [llave], skipDuplicates: true })
   return llave
 }
 
@@ -333,18 +337,21 @@ async function porLotes<T extends { id: string }>(
 
 /**
  * Registra PENDIENTE, sin mandar, el VENCE_* que le toca hoy al negocio (si le toca); lo manda `reintentarAvisosPendientes`. Lo llama la
- * pasada del día y, fuera de ella (Codex b1d r5 #2), quien cambia lo que vence después de la pasada: corregir el fin de un plan y «No
- * llegó». Repetirlo no duplica (la fila es única por negocio, tipo y `paraFecha`). Si se había descartado porque ya no aplicaba (p. ej.
- * «Ya te pagué») y hoy vuelve a aplicar («No llegó»), vuelve a PENDIENTE con su misma fila y su llave (Codex b1d r3 #3). Un DESCARTADO
- * nunca llamó a Resend: se descarta antes de mandar. ENVIADO y FALLIDO no se tocan, y la vida máxima de la fila sigue contando desde su
- * `createdAt`. `zona` sin dar: se lee la del negocio.
+ * pasada del día y, fuera de ella, quien cambia lo que vence: desde la ola 6 (Codex b1d r6 #3) DENTRO de su transacción (`db`), con el
+ * reloj que leyó bajo sus candados, para que un reinicio entre el commit y el registro no lo pierda y una transacción que se deshace no
+ * deje un aviso de un cambio que no hubo. Los escritores: los tres del contrato local (`crearContratoLocal`, `terminarContratoLocal`,
+ * `moverFinDelContratoLocal`: dar cortesía, extender la prueba, corregir un fin, empezar una prueba, confirmar un pago), apagar el Pro
+ * clásico desde el SUPERADMIN y «No llegó». Repetirlo no duplica (la fila es única por negocio, tipo y `paraFecha`). Si se había
+ * descartado porque ya no aplicaba (p. ej. «Ya te pagué») y hoy vuelve a aplicar («No llegó»), vuelve a PENDIENTE con su misma fila y su
+ * llave (Codex b1d r3 #3). Un DESCARTADO nunca llamó a Resend: se descarta antes de mandar. ENVIADO y FALLIDO no se tocan, y la vida
+ * máxima de la fila sigue contando desde su `createdAt`. `zona` sin dar: se lee la del negocio.
  */
-export async function registrarAvisoDelDia(venueId: string, ahora: Date, zona?: string | null): Promise<void> {
-  if (zona === undefined) zona = (await prisma.venue.findUnique({ where: { id: venueId }, select: { timezone: true } }))?.timezone
-  const vence = await vencimientoDeHoy(venueId, zonaValida(zona), ahora)
+export async function registrarAvisoDelDia(venueId: string, ahora: Date, db: Db = prisma, zona?: string | null): Promise<void> {
+  if (zona === undefined) zona = (await db.venue.findUnique({ where: { id: venueId }, select: { timezone: true } }))?.timezone
+  const vence = await vencimientoDeHoy(venueId, zonaValida(zona), ahora, db)
   if (!vence) return
-  const llave = await registrar(venueId, vence.tipo, vence.paraFecha)
-  await prisma.avisoDelPlan.updateMany({ where: { ...llave, estado: 'DESCARTADO' }, data: { estado: 'PENDIENTE', reclamadoEn: null } })
+  const llave = await registrar(venueId, vence.tipo, vence.paraFecha, db)
+  await db.avisoDelPlan.updateMany({ where: { ...llave, estado: 'DESCARTADO' }, data: { estado: 'PENDIENTE', reclamadoEn: null } })
 }
 
 /**
@@ -372,7 +379,7 @@ export async function mandarAvisosDelDia(ahora: Date): Promise<{ enviados: numbe
         take: LOTE,
       }),
     v => v.id,
-    async v => registrarAvisoDelDia(v.id, ahora, v.timezone),
+    async v => registrarAvisoDelDia(v.id, ahora, prisma, v.timezone),
   )
 
   // GRATIS_7D: un PASO_A_GRATIS enviado hace 7 a 9 días (unas pasadas perdidas no lo dejan fuera; la fila única evita repetirlo), si es

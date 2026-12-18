@@ -40,7 +40,7 @@ jest.mock('@/services/planesLibres/sinPlanQueStripeCobre', () => ({
 }))
 jest.mock('@/services/access/seatCap.service', () => ({ topeDeUsuarios: jest.fn(), topeYContrato: jest.fn() }))
 jest.mock('@/services/activityAudit.service', () => ({ writeLegacyActivityAuditTx: jest.fn().mockResolvedValue(undefined) }))
-// Codex b1d r5 #2: el aviso del día que registra la corrección de un fin, después del commit.
+// Codex b1d r6 #3: el aviso del día ya no se registra aquí después del commit (lo registra el escritor, en la transacción).
 jest.mock('@/services/planesLibres/avisosDelPlan.service', () => ({ registrarAvisoDelDia: jest.fn().mockResolvedValue(undefined) }))
 
 import { topeDeUsuarios, topeYContrato } from '@/services/access/seatCap.service'
@@ -494,18 +494,9 @@ describe('corregirFin — PRUEBA, PREPAGO o CORTESIA; también hacia atrás', ()
     expect(writeLegacyActivityAuditTx).not.toHaveBeenCalled()
   })
 
-  it('(Codex b1d r5 #2) después del commit registra el aviso del día del negocio (fuera de la pasada); si eso falla, la corrección queda igual', async () => {
-    ;(registrarAvisoDelDia as jest.Mock).mockImplementationOnce(async () => {
-      orden.push('aviso del día')
-    })
+  it('(Codex b1d r6 #3) ya no registra el aviso del día después del commit: lo registra el escritor del fin dentro de la transacción', async () => {
     await corregirFin(CONTRATO, STAFF, { hasta, revision: 4, motivo: 'termina hoy' })
-    expect(registrarAvisoDelDia).toHaveBeenCalledWith(VENUE, expect.any(Date))
-    expect(orden.slice(-2)).toEqual(['auditoria', 'aviso del día'])
-    ;(registrarAvisoDelDia as jest.Mock).mockRejectedValueOnce(new Error('base caída'))
-    await expect(corregirFin(CONTRATO, STAFF, { hasta, revision: 4, motivo: 'termina hoy' })).resolves.toMatchObject({
-      id: CONTRATO,
-      endsAt: hasta,
-    })
+    expect(registrarAvisoDelDia).not.toHaveBeenCalled()
   })
 
   it('un contrato que no existe → 404; una PRORROGA → 400 (se corrige su contrato de origen)', async () => {

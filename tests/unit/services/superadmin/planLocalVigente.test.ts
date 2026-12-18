@@ -23,7 +23,10 @@ jest.mock('@/services/planesLibres/contratoLocal.service', () => ({
   ...jest.requireActual('@/services/planesLibres/contratoLocal.service'),
   sincronizarTierDelNegocio: jest.fn().mockResolvedValue(undefined),
 }))
+// Ola 6 (Codex b1d r6 #3): el aviso del día tiene sus propias pruebas; aquí sólo importa dónde y con qué se registra.
+jest.mock('@/services/planesLibres/avisosDelPlan.service', () => ({ registrarAvisoDelDia: jest.fn().mockResolvedValue(undefined) }))
 import { sincronizarTierDelNegocio } from '@/services/planesLibres/contratoLocal.service'
+import { registrarAvisoDelDia } from '@/services/planesLibres/avisosDelPlan.service'
 
 import {
   activateVenuePlan,
@@ -111,6 +114,22 @@ describe('lo que quita cobertura sigue pasando (r5 #6)', () => {
     expect(prismaMock.venueFeature.updateMany.mock.invocationCallOrder[0]).toBeLessThan(
       (sincronizarTierDelNegocio as jest.Mock).mock.invocationCallOrder[0],
     )
+  })
+
+  it('(Codex b1d r6 #3) apagar el Pro clásico de un negocio con contratos nuevos registra el aviso del día en la misma transacción, con el reloj del tier', async () => {
+    prismaMock.contratoLocal.findMany.mockResolvedValue([obligacion('CORTESIA')] as never)
+    prismaMock.contratoLocal.findFirst.mockResolvedValue({ id: 'cloc1' } as never)
+    await deactivateVenuePlan('cven1', 'sa-1')
+    const reloj = (sincronizarTierDelNegocio as jest.Mock).mock.calls.at(-1)[2]
+    expect(registrarAvisoDelDia).toHaveBeenCalledWith('cven1', reloj, prismaMock)
+    expect((registrarAvisoDelDia as jest.Mock).mock.invocationCallOrder.at(-1)).toBeGreaterThan(
+      (sincronizarTierDelNegocio as jest.Mock).mock.invocationCallOrder.at(-1) as number,
+    )
+    // Sin la marca de contratos nuevos, como antes: ni tier ni aviso.
+    ;(registrarAvisoDelDia as jest.Mock).mockClear()
+    marcado(false)
+    await deactivateVenuePlan('cven1', 'sa-1')
+    expect(registrarAvisoDelDia).not.toHaveBeenCalled()
   })
 
   it('REGRESIÓN: deactivateVenuePlan sin contrato local vivo no toca el tier (como antes)', async () => {

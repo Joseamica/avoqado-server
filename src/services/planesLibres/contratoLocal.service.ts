@@ -14,6 +14,7 @@ import { writeLegacyActivityAuditTx } from '@/services/activityAudit.service'
 import { aPlanTierDeVenue, tierParaAppsViejas } from '@/services/billing/planOfferV2'
 import { bajarLoAplicado } from '@/services/depositos/depositos.service'
 import { zonaValida } from '@/utils/datetime'
+import { registrarAvisoDelDia } from './avisosDelPlan.service'
 import { GRACIA_DIAS, planQueManda, type PlanQueManda } from './planQueManda'
 import type { Cotizacion } from './pagoManual/cotizacion'
 
@@ -104,8 +105,19 @@ export async function crearContratoLocal(tx: Prisma.TransactionClient, c: NuevoC
       ...(c.prorrogaDe ? { prorrogaDe: c.prorrogaDe } : {}),
     },
   })
-  await sincronizarTierDelNegocio(tx, c.venueId, ahora, { conContratoNuevo: true })
+  await recalcularElPlan(tx, c.venueId, ahora, { conContratoNuevo: true })
   return contrato
+}
+
+/**
+ * Ola 6 (Codex b1d r6): lo que hace cada escritor del contrato al final, en SU transacción (bajo los candados de quien lo llama) y con UN
+ * reloj leído después de tomarlos: el tier que leen las apps viejas y el aviso del día de lo que ahora vence (sólo lo registra; lo manda el
+ * reintento de 5 min). Si cualquiera de los dos falla, la transacción entera se deshace. El barrido no pasa por aquí: escribe el tier una
+ * vez por negocio y registra su PASO_A_GRATIS (`barrido.service`).
+ */
+async function recalcularElPlan(tx: Prisma.TransactionClient, venueId: string, ahora: Date, o: { conContratoNuevo?: boolean } = {}) {
+  await sincronizarTierDelNegocio(tx, venueId, ahora, o)
+  await registrarAvisoDelDia(venueId, ahora, tx)
 }
 
 /**
@@ -114,8 +126,9 @@ export async function crearContratoLocal(tx: Prisma.TransactionClient, c: NuevoC
  * `endsAt > startsAt` rechazaría el recorte y revertiría el cierre (r4 #11). Un contrato ya terminado no cambia.
  * `cuando` nunca es futuro: es el ahora de quien llama. Un `cuando` futuro bajaría el plan en el acto (`endedAt`) mientras sus
  * concesiones siguen abiertas hasta entonces; para terminar más adelante se mueve el fin ({@link moverFinDelContratoLocal}).
- * `porId`: quien lo termina (actor de la auditoría). `sinTier`: no vuelve a escribir `Venue.planTier`; sólo el barrido, que lo escribe
- * una vez por negocio después de terminar los suyos (Codex b1d r4 #3). Una corrección a mano lo sincroniza en el acto.
+ * `porId`: quien lo termina (actor de la auditoría). `sinTier`: no vuelve a escribir `Venue.planTier` ni registra el aviso del día; sólo
+ * el barrido, que escribe el tier una vez por negocio después de terminar los suyos (Codex b1d r4 #3). Una corrección a mano lo
+ * sincroniza en el acto ({@link recalcularElPlan}).
  */
 export async function terminarContratoLocal(
   tx: Prisma.TransactionClient,
@@ -143,7 +156,7 @@ export async function terminarContratoLocal(
     entityId: contratoId,
     data: { tipo: contrato.tipo, cuando: cuando.toISOString(), recortadas: recortadas.count, revocadas: revocadas.count },
   })
-  if (!o.sinTier) await sincronizarTierDelNegocio(tx, contrato.venueId, new Date())
+  if (!o.sinTier) await recalcularElPlan(tx, contrato.venueId, new Date())
 }
 
 /**
@@ -226,7 +239,7 @@ export async function moverFinDelContratoLocal(
       entityId: contratoId,
       data: { antes: antes.endsAt.toISOString(), despues: endsAt.toISOString(), revision: revisionEsperada + 1 },
     })
-    await sincronizarTierDelNegocio(tx, antes.venueId, new Date())
+    await recalcularElPlan(tx, antes.venueId, new Date())
   }
   const despues = await tx.contratoLocal.findUnique({ where: { id: contratoId } })
   return despues as ContratoLocal

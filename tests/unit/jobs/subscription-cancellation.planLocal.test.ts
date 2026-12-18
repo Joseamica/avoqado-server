@@ -1,9 +1,10 @@
 /**
- * Codex b1d r5 #1: la prueba CLÁSICA (sólo en la base, sin Stripe) que vence mientras un plan local o híbrido sigue vivo. El job la apaga
- * como siempre (CAS) y, sólo en un negocio con contratos nuevos (`Venue.conContratosNuevos`), recalcula `Venue.planTier` bajo los
- * candados del plan con el mismo `now`. Si lo que vence es un PLAN y después manda uno LOCAL o HIBRIDO, no manda «Tu prueba terminó»
- * (el acceso sigue); con NINGUNO o CLASICO, el correo de hoy. Un negocio sólo clásico queda igual que hoy. Contra Postgres:
- * `tests/integration/planesLibres/pruebaClasica.integration.test.ts`.
+ * Codex b1d r5 #1: la prueba CLÁSICA (sólo en la base, sin Stripe) que vence mientras un plan local o híbrido sigue vivo. Sólo en un
+ * negocio con contratos nuevos (`Venue.conContratosNuevos`), y desde la ola 6 (Codex b1d r6 #1, #2) en UNA transacción: los candados del
+ * plan, un reloj leído después de tomarlos, el CAS que la apaga con ese reloj y `Venue.planTier` con ese mismo reloj. Si la transacción
+ * falla no se apaga nada (la siguiente pasada lo repite). Si lo que vence es un PLAN y después manda uno LOCAL o HIBRIDO, no manda «Tu
+ * prueba terminó» (el acceso sigue); con NINGUNO o CLASICO, el correo de hoy, después del commit. Un negocio sólo clásico queda igual que
+ * hoy. Contra Postgres: `tests/integration/planesLibres/pruebaClasica.integration.test.ts`.
  */
 jest.mock('stripe', () => jest.fn().mockImplementation(() => ({ subscriptions: { retrieve: jest.fn(), cancel: jest.fn() } })))
 jest.mock('@/config/logger', () => ({ __esModule: true, default: { info: jest.fn(), warn: jest.fn(), error: jest.fn() } }))
@@ -25,7 +26,9 @@ const mockSincronizar = jest.fn()
 jest.mock('@/services/planesLibres/contratoLocal.service', () => ({
   sincronizarTierDelNegocio: (...a: unknown[]) => mockSincronizar(...a),
 }))
-const mockCandados = jest.fn().mockResolvedValue(true)
+/** Tomar los candados tarda (otro escritor los tenía): el reloj del negocio se lee DESPUÉS, nunca el del arranque del job. */
+let tomadosEn = 0
+const mockCandados = jest.fn()
 jest.mock('@/services/planesLibres/planQueManda', () => ({
   tomarCandadosDelPlan: (...a: unknown[]) => mockCandados(...a),
   TIMEOUT_CON_ESPERA_DEL_CANDADO_MS: 30_000,
@@ -54,26 +57,48 @@ beforeEach(() => {
   jest.clearAllMocks()
   updateMany().mockResolvedValue({ count: 1 })
   mockSincronizar.mockResolvedValue({ fuente: 'LOCAL' })
+  mockCandados.mockImplementation(async () => {
+    await new Promise(r => setTimeout(r, 5))
+    tomadosEn = Date.now()
+    return true
+  })
 })
 
 describe('Codex b1d r5 #1 · la prueba clásica que vence con un plan local vivo', () => {
   it.each(['LOCAL', 'HIBRIDO'])(
-    'un PLAN con contratos nuevos y después manda %s: apaga la fila, sincroniza el tier bajo los candados con el mismo `now` y NO manda «Tu prueba terminó»',
+    'un PLAN con contratos nuevos y después manda %s: en UNA transacción candados → reloj → CAS → tier con ese reloj, y NO manda «Tu prueba terminó» (Codex b1d r6 #1, #2)',
     async fuente => {
       conLaPrueba(pruebaVencida())
       mockSincronizar.mockResolvedValue({ fuente })
 
       await correr()
 
-      const now = updateMany().mock.calls[0][0].where.endDate.lt
+      expect(prisma.$transaction).toHaveBeenCalledTimes(1)
       expect(mockCandados).toHaveBeenCalledWith(prisma, 'v1', { esperar: true })
-      expect(mockSincronizar).toHaveBeenCalledWith(prisma, 'v1', now)
-      // Primero el CAS, luego los candados y luego el tier.
-      expect(updateMany().mock.invocationCallOrder[0]).toBeLessThan(mockCandados.mock.invocationCallOrder[0])
-      expect(mockCandados.mock.invocationCallOrder[0]).toBeLessThan(mockSincronizar.mock.invocationCallOrder[0])
+      // Primero los candados, luego el CAS y luego el tier, todo dentro de la transacción.
+      const enLaTx = (prisma.$transaction as jest.Mock).mock.invocationCallOrder[0]
+      expect(enLaTx).toBeLessThan(mockCandados.mock.invocationCallOrder[0])
+      expect(mockCandados.mock.invocationCallOrder[0]).toBeLessThan(updateMany().mock.invocationCallOrder[0])
+      expect(updateMany().mock.invocationCallOrder[0]).toBeLessThan(mockSincronizar.mock.invocationCallOrder[0])
+      // El reloj del CAS y del tier es UNO, leído después de tomar los candados (no el del arranque del job).
+      const reloj: Date = updateMany().mock.calls[0][0].where.endDate.lt
+      expect(reloj.getTime()).toBeGreaterThanOrEqual(tomadosEn)
+      expect(mockSincronizar).toHaveBeenCalledWith(prisma, 'v1', reloj)
       expect(mockTrialEmail).not.toHaveBeenCalled()
     },
   )
+
+  it('si la transacción del tier falla, ni correo ni nada fuera de ella: el CAS iba adentro (la siguiente pasada lo repite) (Codex b1d r6 #1)', async () => {
+    conLaPrueba(pruebaVencida())
+    mockSincronizar.mockRejectedValueOnce(new Error('se cayó la conexión'))
+
+    await correr()
+
+    const enLaTx = (prisma.$transaction as jest.Mock).mock.invocationCallOrder[0]
+    expect(updateMany()).toHaveBeenCalledTimes(1)
+    expect(updateMany().mock.invocationCallOrder[0]).toBeGreaterThan(enLaTx)
+    expect(mockTrialEmail).not.toHaveBeenCalled()
+  })
 
   it.each(['NINGUNO', 'CLASICO'])('un PLAN con contratos nuevos y después %s: sincroniza y manda el correo de hoy', async fuente => {
     conLaPrueba(pruebaVencida())
@@ -91,6 +116,7 @@ describe('Codex b1d r5 #1 · la prueba clásica que vence con un plan local vivo
     await correr()
 
     expect(prisma.$transaction).not.toHaveBeenCalled()
+    expect(updateMany()).toHaveBeenCalledTimes(1)
     expect(mockCandados).not.toHaveBeenCalled()
     expect(mockSincronizar).not.toHaveBeenCalled()
     expect(mockTrialEmail).toHaveBeenCalledTimes(1)

@@ -67,7 +67,8 @@ import {
 import { abrirCasosDeAbonosSinAplicar } from '@/services/moneyCases/abonosSinAplicar'
 import { crearContratoLocal, terminarContratoLocal, type NuevoContratoLocal } from '@/services/planesLibres/contratoLocal.service'
 import { corregirFin, darCortesia } from '@/services/planesLibres/cortesia.service'
-import { diaLocal, registrarAvisoDelDia } from '@/services/planesLibres/avisosDelPlan.service'
+import * as avisosDelPlanMod from '@/services/planesLibres/avisosDelPlan.service'
+import { diaLocal, mandarAviso, registrarAvisoDelDia } from '@/services/planesLibres/avisosDelPlan.service'
 import { elegirOferta, ligarAviso } from '@/services/planesLibres/pagoManual/avisosDePago.service'
 import {
   confirmarIntento,
@@ -1398,18 +1399,21 @@ describe('«No llegó» (C6-2, ruling C)', () => {
     }
   })
 
-  it('(Codex b1d r5 #2) con el plan que vence hoy: «No llegó» deja el VENCE_HOY PENDIENTE aunque sea fuera de la pasada (p. ej. a las 21:00); repetirlo no lo duplica', async () => {
+  it('(Codex b1d r5 #2, r6 #3) con el plan que vence hoy: «No llegó» deja el VENCE_HOY PENDIENTE aunque sea fuera de la pasada (p. ej. a las 21:00); repetirlo no lo duplica', async () => {
     const fin = new Date(Date.now() + 2 * MIN)
     await contrato({ startsAt: new Date(Date.now() - 20 * DIA), endsAt: fin })
-    const a = await aviso()
     // A dos minutos de la medianoche de la zona, el fin cae mañana: entonces el que toca es el de 1 día.
     const tipo = diaLocal(fin, ZONA).getTime() === diaLocal(new Date(), ZONA).getTime() ? 'VENCE_HOY' : 'VENCE_1D'
     const pendiente = [expect.objectContaining({ tipo, paraFecha: diaLocal(fin, ZONA), estado: 'PENDIENTE' })]
     const avisosDelPlan = () => prisma.avisoDelPlan.findMany({ where: { venueId: f.venueA }, take: 10 })
+    // Ola 6: el escritor del plan lo registró al crearlo, en su transacción.
+    expect(await avisosDelPlan()).toEqual(pendiente)
+    const a = await aviso()
 
-    // Mientras el aviso de pago está AVISADO, no se le pide que pague.
+    // Mientras el aviso de pago está AVISADO no se le pide que pague: el reintento lo descarta sin mandar, y registrar no lo revive.
+    expect(await mandarAviso(f.venueA, tipo, diaLocal(fin, ZONA))).toBe(false)
     await registrarAvisoDelDia(f.venueA, new Date())
-    expect(await avisosDelPlan()).toEqual([])
+    expect(await avisosDelPlan()).toEqual([expect.objectContaining({ tipo, estado: 'DESCARTADO' })])
 
     await noLlego(a)
     expect(await avisosDelPlan()).toEqual(pendiente)
@@ -1417,6 +1421,20 @@ describe('«No llegó» (C6-2, ruling C)', () => {
     await registrarAvisoDelDia(f.venueA, new Date())
     expect(await noLlego(a)).toMatchObject({ yaEstaba: true })
     expect(await avisosDelPlan()).toEqual(pendiente)
+  })
+
+  it('(Codex b1d r6 #3) «No llegó» registra el aviso del día en SU transacción: si el registro falla, el aviso de pago sigue AVISADO y nada cambia', async () => {
+    await contrato({ startsAt: new Date(Date.now() - 20 * DIA), endsAt: new Date(Date.now() + 2 * MIN) })
+    const a = await aviso()
+    const falla = jest.spyOn(avisosDelPlanMod, 'registrarAvisoDelDia').mockRejectedValueOnce(new Error('se cayó la conexión'))
+
+    await expect(noLlego(a)).rejects.toThrow('se cayó la conexión')
+
+    expect(falla).toHaveBeenCalledWith(f.venueA, expect.any(Date), expect.anything())
+    expect(await leerIntento(a.id)).toMatchObject({ estado: 'AVISADO', revision: a.revision, cerradoPorId: null })
+    expect(await logs('PLAN_AVISO_NO_LLEGO')).toHaveLength(0)
+    expect(mockCorreo.sendPagoNoLlegoEmail).not.toHaveBeenCalled()
+    falla.mockRestore()
   })
 })
 

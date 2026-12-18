@@ -126,8 +126,11 @@ describe('D4 · el correo del plan sale una vez (Postgres de verdad)', () => {
   it('(b) un apartado de hace 1 min no se retoma; uno de hace 6 min sí, y con la misma llave', async () => {
     const { venueId, endsAt } = await negocioConPlan(7)
     const paraFecha = diaLocal(endsAt, ZONA)
-    const fila = await prisma.avisoDelPlan.create({
-      data: { venueId, tipo: 'VENCE_7D', paraFecha, reclamadoEn: new Date(Date.now() - 1 * MIN) },
+    // Ola 6: el escritor del plan ya registró este aviso al crearlo (en su transacción); aquí sólo se aparta hace 1 min.
+    const fila = await prisma.avisoDelPlan.upsert({
+      where: { venueId_tipo_paraFecha: { venueId, tipo: 'VENCE_7D', paraFecha } },
+      create: { venueId, tipo: 'VENCE_7D', paraFecha, reclamadoEn: new Date(Date.now() - 1 * MIN) },
+      update: { reclamadoEn: new Date(Date.now() - 1 * MIN) },
     })
 
     expect(await mandarAviso(venueId, 'VENCE_7D', paraFecha)).toBe(false)

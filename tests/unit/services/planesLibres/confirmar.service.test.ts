@@ -37,7 +37,7 @@ jest.mock('@/services/planesLibres/pagoManual/avisosDePago.service', () => ({
   ...jest.requireActual('@/services/planesLibres/pagoManual/avisosDePago.service'),
   intentosDelAviso: jest.fn(),
 }))
-// Codex b1d r5 #2: el aviso del día que registra «No llegó» (fuera de la pasada).
+// Codex b1d r5 #2 y r6 #3: el aviso del día que registra «No llegó» dentro de su transacción.
 jest.mock('@/services/planesLibres/avisosDelPlan.service', () => ({ registrarAvisoDelDia: jest.fn().mockResolvedValue(undefined) }))
 
 import { ConflictError, ServiceUnavailableError } from '@/errors/AppError'
@@ -937,14 +937,15 @@ describe('marcarNoLlego', () => {
     await expect(marcarNoLlego(INTENTO, STAFF, { revision: 2 })).resolves.toMatchObject({ yaEstaba: false })
   })
 
-  it('(Codex b1d r5 #2) después del commit registra el aviso del día del negocio, aunque sea fuera de la pasada; si eso falla, responde igual', async () => {
+  it('(Codex b1d r6 #3) registra el aviso del día DENTRO de su transacción, con su reloj (el `cerradoEn` del CAS), antes del correo; si el registro falla, «No llegó» falla entero', async () => {
     await marcarNoLlego(INTENTO, STAFF, { revision: 2 })
-    expect(registrarAvisoDelDia).toHaveBeenCalledWith(VENUE, expect.any(Date))
-    expect((registrarAvisoDelDia as jest.Mock).mock.invocationCallOrder[0]).toBeGreaterThan(
-      prismaMock.$transaction.mock.invocationCallOrder[0],
+    const reloj = prismaMock.intentoDePago.updateMany.mock.calls[0][0].data.cerradoEn
+    expect(registrarAvisoDelDia).toHaveBeenCalledWith(VENUE, reloj, prismaMock)
+    expect((registrarAvisoDelDia as jest.Mock).mock.invocationCallOrder[0]).toBeLessThan(
+      (emailService.sendPagoNoLlegoEmail as jest.Mock).mock.invocationCallOrder[0],
     )
     ;(registrarAvisoDelDia as jest.Mock).mockRejectedValueOnce(new Error('base caída'))
-    await expect(marcarNoLlego(INTENTO, STAFF, { revision: 2 })).resolves.toMatchObject({ yaEstaba: false })
+    await expect(marcarNoLlego(INTENTO, STAFF, { revision: 2 })).rejects.toThrow('base caída')
   })
 })
 
