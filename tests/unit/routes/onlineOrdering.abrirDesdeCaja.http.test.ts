@@ -23,6 +23,10 @@ jest.mock('@/middlewares/checkPermission.middleware', () => ({
     req.perms = [...(req.perms ?? []), perm]
     next()
   },
+  checkAnyPermission: (perms: string[]) => (req: any, _res: any, next: any) => {
+    req.perms = [...(req.perms ?? []), perms.join('|')]
+    next()
+  },
   resolveUserRoleForVenue: jest.fn(),
   evaluateRolePermission: jest.fn(),
 }))

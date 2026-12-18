@@ -30,6 +30,16 @@ jest.mock('@/middlewares/checkPermission.middleware', () => ({
     if (!puede) return res.status(403).json({ error: 'Forbidden', required: perm })
     next()
   },
+  // hz:1c2e2347:D5: «cualquiera de», con la misma evaluación.
+  checkAnyPermission: (perms: string[]) => (req: any, res: any, next: any) => {
+    const { hasPermission, evaluatePermissionList } = jest.requireActual('@/lib/permissions')
+    const lista = req.headers['x-test-lista-propia']
+    const puede = perms.some(perm =>
+      typeof lista === 'string' ? evaluatePermissionList(lista.split(',').filter(Boolean), perm) : hasPermission('CASHIER', null, perm),
+    )
+    if (!puede) return res.status(403).json({ error: 'Forbidden', required: perms })
+    next()
+  },
   resolveUserRoleForVenue: jest.fn(),
   evaluateRolePermission: jest.fn(),
 }))

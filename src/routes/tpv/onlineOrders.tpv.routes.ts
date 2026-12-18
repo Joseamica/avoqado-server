@@ -7,7 +7,7 @@
 import { Router } from 'express'
 import { authenticateTokenMiddleware } from '@/middlewares/authenticateToken.middleware'
 import { validateVenueAccess } from '@/middlewares/validateVenueAccess.middleware'
-import { checkPermission } from '@/middlewares/checkPermission.middleware'
+import { checkAnyPermission, checkPermission } from '@/middlewares/checkPermission.middleware'
 import { validateRequest } from '@/middlewares/validation'
 import * as ctrl from '@/controllers/mobile/onlineOrders.mobile.controller'
 import { getOnlineOrderHandler } from '@/controllers/dashboard/onlineOrdering.dashboard.controller'
@@ -40,7 +40,9 @@ router.post('/:orderId/accept', validateRequest(acceptSchema), checkPermission('
 router.post('/:orderId/ready', validateRequest(orderActionSchema), checkPermission('orders:update'), ctrl.ready)
 router.post('/:orderId/delivered', validateRequest(orderActionSchema), checkPermission('orders:update'), ctrl.delivered)
 router.post('/:orderId/cancel', validateRequest(orderActionSchema), checkPermission('orders:cancel-unpaid'), ctrl.cancel)
-router.post('/:orderId/print/claim', validateRequest(orderActionSchema), checkPermission('orders:update'), ctrl.printClaim)
-router.post('/:orderId/print/confirm', validateRequest(orderActionSchema), checkPermission('orders:update'), ctrl.printConfirm)
+// hz:1c2e2347:D5: la comanda de apoyo sale al cobrar el folio: basta poder cobrarlo (la misma regla que en `/mobile`).
+const puedeImprimirComanda = checkAnyPermission(['orders:update', 'payments:create'])
+router.post('/:orderId/print/claim', validateRequest(orderActionSchema), puedeImprimirComanda, ctrl.printClaim)
+router.post('/:orderId/print/confirm', validateRequest(orderActionSchema), puedeImprimirComanda, ctrl.printConfirm)
 
 export default router
