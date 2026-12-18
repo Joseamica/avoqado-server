@@ -28,7 +28,8 @@ export function registerPlanAdminTools(server: McpServer, scope: McpScope) {
     async ({ venueId }) => {
       guard.venueFilter(venueId) // throws ScopeError if the venue is out of scope
       // A7: con una v2 vigente, el plan por su id y su nombre en la vigente (leerla nunca lanza: sin ella, la respuesta de hoy).
-      const state = conElPlanDeLaV2(await getPlanState(venueId), await vigenteV2ParaMostrar())
+      // Sólo se muestra: el contrato nuevo se lee degradando (planes libres, ola 12).
+      const state = conElPlanDeLaV2(await getPlanState(venueId, { degradar: true }), await vigenteV2ParaMostrar())
       return text({
         venueId,
         planTier: state.planTier, // 'GRATIS' | 'PRO' | 'PREMIUM' | 'ENTERPRISE' | null

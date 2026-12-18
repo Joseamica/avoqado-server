@@ -27,7 +27,7 @@ import { writeLegacyActivityAuditTx } from '@/services/activityAudit.service'
 import { mandarAviso, registrarAvisoDelDia } from '@/services/planesLibres/avisosDelPlan.service'
 import { barrerNegocio, barrerVencidos } from '@/services/planesLibres/barrido.service'
 import { sincronizarTierDelNegocio, terminarContratoLocal } from '@/services/planesLibres/contratoLocal.service'
-import { planQueManda, tomarCandadosDelPlan } from '@/services/planesLibres/planQueManda'
+import { LecturaIncompletaError, planQueManda, tomarCandadosDelPlan } from '@/services/planesLibres/planQueManda'
 
 const MIN = 60_000
 const HORA = 60 * MIN
@@ -155,7 +155,7 @@ describe('barrerNegocio', () => {
       entityId: V,
       venueId: V,
       staffId: null,
-      data: { contratos: [PRUEBA.id, PRORROGA.id], fin: FIN_DE_LA_PRUEBA.toISOString() },
+      data: { contratos: [PRUEBA.id, PRORROGA.id], fin: FIN_DE_LA_PRUEBA.toISOString(), planId: 'PRO' },
     })
     // El día del corte en la zona del negocio (17-dic en CDMX, aunque en UTC ya sea 18), como medianoche UTC: el aviso nace PENDIENTE
     // en la misma transacción y lo manda el reintento del trabajo (Codex b1d r1 #2: un Resend lento no frena el corte de los demás).
@@ -230,6 +230,7 @@ describe('barrerNegocio', () => {
     expect((writeLegacyActivityAuditTx as jest.Mock).mock.calls[0][1].data).toEqual({
       contratos: [PRUEBA.id, PREPAGO.id],
       fin: new Date(PREPAGO.endsAt.getTime() + 3 * DIA).toISOString(),
+      planId: 'BASICO_2',
     })
     expect((prismaMock.avisoDelPlan.createMany.mock.calls[0][0] as any).data[0].planId).toBe('BASICO_2')
   })
@@ -263,6 +264,40 @@ describe('barrerNegocio', () => {
     await barrerNegocio(V, AHORA)
     expect(planQueManda).toHaveBeenCalledWith(V, AHORA, prismaMock)
     expect(sincronizarTierDelNegocio).toHaveBeenCalledWith(prismaMock, V, AHORA)
+  })
+
+  // Ola 12 (Codex b1d r12 #2): el plan que TERMINÓ sólo da el nombre del aviso y de la auditoría. Si esa lectura (histórica) no sale
+  // completa, el corte sigue con el texto genérico (`planId` null: «Tu plan terminó»); la cobertura de AHORA sigue siendo estricta.
+  describe('ola 12 · el nombre del plan que terminó no frena el corte', () => {
+    const incompleta = () => new LecturaIncompletaError([V])
+
+    it('la lectura del plan que terminó no sale completa → corta igual, con `planId` null en la auditoría y en el aviso', async () => {
+      ;(planQueManda as jest.Mock).mockImplementation(async (_v: string, t: Date) => {
+        if (t.getTime() < AHORA.getTime()) throw incompleta()
+        return plan('NINGUNO')
+      })
+      expect(await barrerNegocio(V, AHORA)).toBe('A_GRATIS')
+      expect(terminarContratoLocal).toHaveBeenCalledTimes(2)
+      expect(sincronizarTierDelNegocio).toHaveBeenCalledWith(prismaMock, V, AHORA)
+      expect((writeLegacyActivityAuditTx as jest.Mock).mock.calls[0][1].data).toMatchObject({ planId: null })
+      expect((prismaMock.avisoDelPlan.createMany.mock.calls[0][0] as any).data[0]).toMatchObject({ tipo: 'PASO_A_GRATIS', planId: null })
+    })
+
+    it('la cobertura de AHORA no sale completa → LECTURA_INCOMPLETA, sin auditoría ni aviso', async () => {
+      ;(planQueManda as jest.Mock).mockImplementation(async (_v: string, t: Date) => {
+        if (t.getTime() >= AHORA.getTime()) throw incompleta()
+        return plan('NINGUNO')
+      })
+      expect(await barrerNegocio(V, AHORA)).toBe('LECTURA_INCOMPLETA')
+      expect(writeLegacyActivityAuditTx).not.toHaveBeenCalled()
+      expect(prismaMock.avisoDelPlan.createMany).not.toHaveBeenCalled()
+    })
+
+    it('otro error en la lectura del plan que terminó no se esconde: propaga', async () => {
+      ;(planQueManda as jest.Mock).mockRejectedValueOnce(new Error('se cayó la base'))
+      await expect(barrerNegocio(V, AHORA)).rejects.toThrow('se cayó la base')
+      expect(writeLegacyActivityAuditTx).not.toHaveBeenCalled()
+    })
   })
 
   describe('los INICIOS (Codex b1d r4 #3)', () => {

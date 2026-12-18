@@ -9,7 +9,7 @@ import prisma from '@/utils/prismaClient'
 import { ofertaVigente } from '@/services/billing/planOffer'
 import emailService from '@/services/email.service'
 import { crearContratoLocal } from '@/services/planesLibres/contratoLocal.service'
-import { diaLocal, mandarAviso, reintentarAvisosPendientes } from '@/services/planesLibres/avisosDelPlan.service'
+import { diaLocal, mandarAviso, registrarAvisoDelDia, reintentarAvisosPendientes } from '@/services/planesLibres/avisosDelPlan.service'
 import { corregirFin } from '@/services/planesLibres/cortesia.service'
 import { resolvePlanNotificationTarget } from '@/services/access/planNotification.service'
 import { REPARTO_V1 } from '@/services/access/repartoDePlanes'
@@ -233,5 +233,59 @@ describe('D4 · el correo del plan sale una vez (Postgres de verdad)', () => {
 
     expect(await filas(venueId)).toEqual([])
     expect(envio).not.toHaveBeenCalled()
+  }, 30_000)
+})
+
+// Ola 11 (Codex b1d r11 #2): con un contrato vivo cuya versión no se puede leer, ningún correo del plan se decide con esa lectura: no se
+// registra uno nuevo y uno PENDIENTE no sale (sigue PENDIENTE para el reintento de 5 min, sin quedar DESCARTADO).
+describe('ola 11 · ningún correo con una lectura incompleta', () => {
+  const SIN_VERSION = 2_000_000_000 - 3 - (Number(stamp.slice(-6)) % 1_000_000)
+  /** Un PREPAGO que sigue a la cobertura de hoy (la renovación) y nombra una versión que no existe. */
+  const renovacionIlegible = (venueId: string, desde: Date) =>
+    prisma.contratoLocal.create({
+      data: {
+        venueId,
+        tipo: 'PREPAGO',
+        planId: 'BASICO_2',
+        ofertaNumero: SIN_VERSION,
+        featureCodes: ['LOYALTY_PROGRAM'],
+        seatCap: 3,
+        startsAt: desde,
+        endsAt: new Date(desde.getTime() + 30 * DIA),
+      },
+    })
+
+  it('un VENCE_7D PENDIENTE cuya renovación no se puede leer no sale: sigue PENDIENTE con un intento más', async () => {
+    const { venueId, endsAt } = await negocioConPlan(7)
+    const [vence] = await filas(venueId)
+    expect(vence).toMatchObject({ tipo: 'VENCE_7D', estado: 'PENDIENTE' })
+    await renovacionIlegible(venueId, endsAt)
+
+    expect(await mandarAviso(venueId, 'VENCE_7D', vence.paraFecha)).toBe(false)
+
+    expect(envio).not.toHaveBeenCalled()
+    expect(await filas(venueId)).toEqual([expect.objectContaining({ id: vence.id, estado: 'PENDIENTE', intentos: 1, reclamadoEn: null })])
+  }, 30_000)
+
+  it('«pasó a Gratis» con un plan vivo que no se puede leer no sale: sigue PENDIENTE', async () => {
+    const { venueId } = await negocioConPlan(30)
+    await prisma.contratoLocal.updateMany({ where: { venueId }, data: { ofertaNumero: SIN_VERSION } })
+    const hoy = diaLocal(new Date(), ZONA)
+    await prisma.avisoDelPlan.create({ data: { venueId, tipo: 'PASO_A_GRATIS', paraFecha: hoy, planId: 'PRO' } })
+
+    expect(await mandarAviso(venueId, 'PASO_A_GRATIS', hoy)).toBe(false)
+
+    expect(envio).not.toHaveBeenCalled()
+    expect((await filas(venueId)).find(f => f.tipo === 'PASO_A_GRATIS')).toMatchObject({ estado: 'PENDIENTE', intentos: 1 })
+  }, 30_000)
+
+  it('registrar el «vence» del día lanza y no registra nada', async () => {
+    const { venueId } = await negocioConPlan(30)
+    await prisma.avisoDelPlan.deleteMany({ where: { venueId } })
+    await prisma.contratoLocal.updateMany({ where: { venueId }, data: { endsAt: new Date(Date.now() + 7 * DIA) } })
+    await renovacionIlegible(venueId, new Date(Date.now() + 7 * DIA))
+
+    await expect(registrarAvisoDelDia(venueId, new Date())).rejects.toMatchObject({ code: 'LECTURA_INCOMPLETA' })
+    expect(await filas(venueId)).toEqual([])
   }, 30_000)
 })

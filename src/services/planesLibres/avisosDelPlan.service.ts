@@ -87,6 +87,8 @@ type Db = Prisma.TransactionClient | PrismaClient
  * todo sale de UNA lectura (`loQueVence`), con `db`: dentro de la transacción de un escritor, lo que ese escritor acaba de escribir.
  */
 async function vencimientoDeHoy(venueId: string, zona: string, ahora: Date, db: Db = prisma): Promise<Vencimiento | null> {
+  // Olas 11 y 12: el lector es estricto. Con una lectura incompleta del plan no se registra ni sale ningún correo: registrar lanza (el
+  // escritor que lo pide no escribe nada) y la revisión antes de mandar lanza dentro del intento (la fila sigue PENDIENTE para el reintento).
   const { manda, fin, alFin, quedaClasico } = await loQueVence(venueId, ahora, db)
   // Con un clásico que sigue después (p. ej. una cortesía Premium sobre un Pro sin Stripe) no pierde su plan: no hay «vence».
   if (!fin || quedaClasico || (manda.fuente !== 'LOCAL' && manda.fuente !== 'HIBRIDO')) return null

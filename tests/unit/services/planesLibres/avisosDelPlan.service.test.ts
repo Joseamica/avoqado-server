@@ -350,6 +350,7 @@ describe('mandarAvisosDelDia: cuándo sale cada VENCE', () => {
     expect(enviado().subject).toBe('Tu plan vence el 20-ene')
     expect(etiquetas()).not.toContain('Paga 12 meses')
     // Ola 6: con el cliente de quien registra (aquí el global; dentro de un escritor, su transacción).
+    // Ola 12: estricto por omisión (sin opciones; nunca `degradar`).
     expect(loQueVence).toHaveBeenCalledWith(V, alas920('2027-01-13'), expect.anything())
     // Y al revés: hoy manda uno sin anual y lo termina el Básico (con anual).
     envio.mockClear()

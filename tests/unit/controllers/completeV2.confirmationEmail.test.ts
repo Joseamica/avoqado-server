@@ -93,7 +93,7 @@ jest.mock('../../../src/utils/prismaClient', () => ({
     $queryRaw: jest.fn(),
     hybridPurchase: { findFirst: jest.fn().mockResolvedValue(null) },
     onboardingProgress: { updateMany: jest.fn(), update: jest.fn() },
-    venue: { findFirst: jest.fn(), findUnique: jest.fn(), update: jest.fn() },
+    venue: { findFirst: jest.fn(), findUnique: jest.fn(), update: jest.fn(), updateMany: jest.fn() },
     organization: { update: jest.fn() },
     planOfferPointer: { findUnique: jest.fn().mockResolvedValue(null) },
   },
@@ -352,8 +352,11 @@ describe('completeV2Onboarding — plan confirmation email + venue.language', ()
     expect(data).toMatchObject({ planName: 'Premium', firstChargeAmountCents: 197084 })
     expect(data.introAmountCents).toBeUndefined() // $599×3 intro is PRO-monthly only
     // venue planTier persisted as PREMIUM
-    const planTierUpdate = (prisma.venue.update as jest.Mock).mock.calls.map(c => c[0]).find(u => u?.data?.planTier !== undefined)
+    const planTierUpdate = (prisma.venue.updateMany as jest.Mock).mock.calls.map(c => c[0]).find(u => u?.data?.planTier !== undefined)
     expect(planTierUpdate?.data.planTier).toBe('PREMIUM')
+    // Codex b1d r9 #1: sólo en un negocio sin contratos nuevos; la condición va en la escritura.
+    expect(planTierUpdate?.where).toEqual({ id: expect.any(String), conContratosNuevos: false })
+    expect((prisma.venue.update as jest.Mock).mock.calls.some(c => c[0]?.data?.planTier !== undefined)).toBe(false)
     expect(res.status).toHaveBeenCalledWith(201)
   })
 
@@ -368,7 +371,7 @@ describe('completeV2Onboarding — plan confirmation email + venue.language', ()
 
     expect(stripeService.createPlanSubscription).not.toHaveBeenCalled()
     expect(emailService.sendPlanConfirmationEmail).not.toHaveBeenCalled()
-    const planTierUpdate = (prisma.venue.update as jest.Mock).mock.calls.map(c => c[0]).find(u => u?.data?.planTier !== undefined)
+    const planTierUpdate = (prisma.venue.updateMany as jest.Mock).mock.calls.map(c => c[0]).find(u => u?.data?.planTier !== undefined)
     expect(planTierUpdate).toBeUndefined() // FREE never writes planTier
     expect(res.status).toHaveBeenCalledWith(201)
     expect(next).not.toHaveBeenCalled()

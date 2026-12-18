@@ -192,7 +192,8 @@ describe('/plan-tier (getVenuePlanInfo): el tier de las apps viejas sale del con
   it('con la marca pero sin contrato vigente: pregunta y contesta lo de hoy', async () => {
     prismaMock.venue.findUnique.mockResolvedValue({ ...noExento, conContratosNuevos: true } as never)
     const info = await getVenuePlanInfo(V)
-    expect(mockNuevos).toHaveBeenCalledWith([V], expect.any(Date))
+    // Ola 12: la puerta lee degradando (el lector es estricto por omisión).
+    expect(mockNuevos).toHaveBeenCalledWith([V], expect.any(Date), expect.anything(), { degradar: true })
     expect(info.tier).toBe('FREE')
     expect(info).not.toHaveProperty('planId')
   })

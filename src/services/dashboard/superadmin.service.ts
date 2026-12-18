@@ -998,7 +998,7 @@ export async function setVenueGrandfathered(venueId: string, value: boolean) {
   })
 
   logger.info(`Venue ${venueId} grandfathered set to ${value}`)
-  return getPlanState(venueId)
+  return getPlanState(venueId, { degradar: true })
 }
 
 /**
@@ -1189,7 +1189,7 @@ export async function assignCompPlan(venueId: string, tier: PlanAdminTier, actor
   logger.info(`Comp plan ${tier} assigned to venue ${venueId} (no Stripe, no expiry)`)
   // D1: con el plan ya regalado, quien se quedó en la pantalla de la tarjeta sale del alta (nunca deshace el regalo).
   if (destino) await terminarAltaPorPlanRegalado(venueId, actorId)
-  return getPlanState(venueId)
+  return getPlanState(venueId, { degradar: true })
 }
 
 /**
@@ -1221,7 +1221,7 @@ export async function extendPlanTrial(venueId: string, tier: PlanAdminTrialTier,
   })
 
   logger.info(`Plan trial extended for venue ${venueId}: ${tier} +${days}d`)
-  return getPlanState(venueId)
+  return getPlanState(venueId, { degradar: true })
 }
 
 /**

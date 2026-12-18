@@ -69,7 +69,7 @@ jest.mock('../../../src/utils/prismaClient', () => ({
     $queryRaw: jest.fn().mockResolvedValue([]),
     hybridPurchase: { findFirst: jest.fn().mockResolvedValue(null) },
     onboardingProgress: { updateMany: jest.fn(), update: jest.fn() },
-    venue: { findFirst: jest.fn(), findUnique: jest.fn(), update: jest.fn() },
+    venue: { findFirst: jest.fn(), findUnique: jest.fn(), update: jest.fn(), updateMany: jest.fn() },
     organization: { update: jest.fn() },
   },
 }))

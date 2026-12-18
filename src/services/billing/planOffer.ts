@@ -571,6 +571,31 @@ export async function ofertaPorNumero(number: number, db: Db = prisma): Promise<
   return { number, versionId: version.id, definition, respaldo: false }
 }
 
+/**
+ * Ola 9 (el lector del plan por lotes): varias versiones `PUBLISHED` o `SUPERSEDED` por número en UNA consulta, con tope en la lista
+ * que se pide (`number` es único). Una que no existe o está rota no sale en el mapa (la rota ya gritó en `leerDefinicion`); quien
+ * llama decide. Un error de la consulta sale tal cual.
+ */
+export async function ofertasPorNumeros(numeros: number[], db: Db = prisma): Promise<Map<number, CualquierDefinicion>> {
+  const unicos = [...new Set(numeros)]
+  const porNumero = new Map<number, CualquierDefinicion>()
+  if (!unicos.length) return porNumero
+  const versiones = await db.planOfferVersion.findMany({
+    where: { number: { in: unicos }, status: { in: ['PUBLISHED', 'SUPERSEDED'] } },
+    select: { id: true, number: true, definition: true },
+    take: unicos.length,
+  })
+  for (const v of versiones) {
+    if (v.number === null) continue
+    try {
+      porNumero.set(v.number, leerDefinicion(v.id, v.definition))
+    } catch {
+      // `leerDefinicion` ya registró el 🚨 de la versión rota: no cuenta.
+    }
+  }
+  return porNumero
+}
+
 /** La ranura de precio de un plan y una periodicidad (la v1, como siempre; la v2, por `planDe`). */
 export function precioDeLaOferta(definition: CualquierDefinicion, tier: PlanPagado, interval: Periodicidad): PrecioDeLaVersion {
   return definition.schemaVersion === 1 ? definition[tier][interval] : planDePagoDe(definition, tier)[interval]

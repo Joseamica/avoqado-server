@@ -668,3 +668,144 @@ describe('E7 · el corte de un plan v2 pagado con tarjeta (Postgres de verdad, S
     expect(await tier(e.venueId)).toBe('PRO')
   }, 60_000)
 })
+
+// Ola 11 (Codex b1d r11 #2): con un contrato vivo cuya versión no se puede leer, el barrido no corta ni escribe el tier ni el aviso: ese
+// negocio queda pospuesto para la siguiente pasada (se registra) y los demás de la pasada sí se atienden.
+describe('ola 11 · una lectura incompleta pospone al negocio', () => {
+  const SIN_VERSION = 2_000_000_000 - (Number(stamp.slice(-6)) % 1_000_000)
+  /** Una cortesía Pro viva que nombra una versión que no existe (directo en la tabla: el escritor ya no la deja nacer). */
+  const cortesiaIlegible = (venueId: string) =>
+    prisma.contratoLocal.create({
+      data: {
+        venueId,
+        tipo: 'CORTESIA',
+        planId: 'PRO',
+        ofertaNumero: SIN_VERSION,
+        featureCodes: [...REPARTO_V1.PRO],
+        seatCap: null,
+        startsAt: new Date(Date.now() - DIA),
+        endsAt: new Date(Date.now() + 5 * DIA),
+        inicioProcesadoEn: new Date(),
+      },
+    })
+
+  it('un vencimiento: no corta, ni tier, ni auditoría, ni aviso; queda pospuesto y el otro negocio sí pasa a Gratis', async () => {
+    const roto = await negocio()
+    const prueba = await sembrar(roto, { endsAt: new Date(Date.now() - 3 * DIA - MIN) })
+    await cortesiaIlegible(roto)
+    await conTierDeAntes(roto)
+    const sano = await negocio()
+    await sembrar(sano, { endsAt: new Date(Date.now() - 3 * DIA - MIN) })
+    await conTierDeAntes(sano)
+
+    const r = await barrerVencidos(new Date())
+
+    expect(r.pospuestos).toContainEqual({ venueId: roto, motivo: 'LECTURA_INCOMPLETA' })
+    expect(r.aGratis).not.toContain(roto)
+    expect((await fila(prueba.id)).endedAt).toBeNull()
+    expect(await tier(roto)).toBe('PRO')
+    expect(await pasosAGratis(roto)).toHaveLength(0)
+    expect(await avisos(roto)).toHaveLength(0)
+    expect(r.aGratis).toContain(sano)
+    expect(await tier(sano)).toBe('GRATIS')
+  })
+
+  it('un inicio: no lo marca ni escribe el tier; queda pospuesto', async () => {
+    const venueId = await negocio()
+    const inicio = new Date(Date.now() + 1500)
+    const prepago = await sembrar(venueId, { tipo: 'PREPAGO', startsAt: inicio, endsAt: new Date(inicio.getTime() + 30 * DIA) })
+    await cortesiaIlegible(venueId)
+    const antes = await tier(venueId)
+    await espera(Math.max(0, inicio.getTime() - Date.now()) + 200)
+
+    expect(await barrerNegocio(venueId, new Date())).toBe('LECTURA_INCOMPLETA')
+
+    expect((await fila(prepago.id)).inicioProcesadoEn).toBeNull()
+    expect(await tier(venueId)).toBe(antes)
+    expect(await avisos(venueId)).toHaveLength(0)
+  }, 30_000)
+})
+
+// Ola 12 (Codex b1d r12 #2, regresión de la ola 11): el plan que TERMINÓ sólo da el nombre del aviso y de la auditoría. Si su versión
+// (histórica) no se puede leer, el corte sigue con el texto genérico («Tu plan terminó…», `planId` null); la cobertura de AHORA sigue
+// siendo estricta (el describe de la ola 11, arriba).
+describe('ola 12 · una versión histórica ilegible no frena el corte', () => {
+  const SIN_VERSION = 2_000_000_000 - (Number(stamp.slice(-6)) % 1_000_000) - 7
+
+  it('una prueba vencida cuya versión no se lee: se corta, tier GRATIS, auditoría y aviso con el nombre genérico; el correo dice «Tu plan»', async () => {
+    const venueId = await negocio()
+    // Directo en la tabla (el escritor ya no la deja nacer con una versión que no existe), con la marca que pondría su escritor.
+    const endsAt = new Date(Date.now() - 3 * DIA - MIN)
+    const prueba = await prisma.contratoLocal.create({
+      data: {
+        venueId,
+        tipo: 'PRUEBA',
+        planId: 'PRO',
+        ofertaNumero: SIN_VERSION,
+        featureCodes: [...REPARTO_V1.PRO],
+        seatCap: null,
+        startsAt: new Date(endsAt.getTime() - 30 * DIA),
+        endsAt,
+        inicioProcesadoEn: new Date(endsAt.getTime() - 30 * DIA),
+      },
+    })
+    await prisma.venue.update({ where: { id: venueId }, data: { conContratosNuevos: true, planTier: 'PRO' } })
+    const fin = new Date(endsAt.getTime() + 3 * DIA)
+
+    expect(await barrerNegocio(venueId, new Date())).toBe('A_GRATIS')
+
+    expect((await fila(prueba.id)).endedAt).toEqual(fin)
+    expect(await tier(venueId)).toBe('GRATIS')
+    const auditoria = await pasosAGratis(venueId)
+    expect(auditoria).toHaveLength(1)
+    expect(auditoria[0].data).toMatchObject({ contratos: [prueba.id], fin: fin.toISOString(), planId: null })
+    const paraFecha = diaLocal(fin, ZONA)
+    expect(await avisos(venueId)).toEqual([
+      expect.objectContaining({ tipo: 'PASO_A_GRATIS', paraFecha, planId: null, estado: 'PENDIENTE' }),
+    ])
+
+    expect(await mandarAviso(venueId, 'PASO_A_GRATIS', paraFecha)).toBe(true)
+    expect(envio).toHaveBeenCalledTimes(1)
+    expect(JSON.stringify(envio.mock.calls[0][0])).toContain('Tu plan terminó y tu negocio pasó a Gratis.')
+
+    // Repetirlo no hace nada: ya no queda nada vencido.
+    expect(await barrerNegocio(venueId, new Date())).toBe('SIGUE')
+    expect(await pasosAGratis(venueId)).toHaveLength(1)
+  }, 30_000)
+})
+
+// Ola 13 (Codex b1d r13 #1): la vigente sólo hace falta para ordenar y nombrar a los candidatos. Un negocio al que ya no lo cubre nada
+// (lo dicen las consultas) se corta aunque el catálogo vigente no se pueda leer; uno con algo que todavía lo cubre sigue esperando.
+describe('ola 13 · el catálogo vigente roto no frena un corte sin cobertura', () => {
+  const vigenteRota = () => (ofertaVigente as jest.Mock).mockRejectedValue(new Error('vigente rota'))
+
+  it('nada vivo y la vigente rota: se corta, tier GRATIS, auditoría y aviso con el texto genérico', async () => {
+    const venueId = await negocio()
+    const prueba = await sembrar(venueId, { endsAt: new Date(Date.now() - 3 * DIA - MIN) })
+    await conTierDeAntes(venueId)
+    const fin = new Date(prueba.endsAt.getTime() + 3 * DIA)
+    vigenteRota()
+
+    expect(await barrerNegocio(venueId, new Date())).toBe('A_GRATIS')
+
+    expect((await fila(prueba.id)).endedAt).toEqual(fin)
+    expect(await tier(venueId)).toBe('GRATIS')
+    const auditoria = await pasosAGratis(venueId)
+    expect(auditoria).toHaveLength(1)
+    // El nombre del plan que terminó se ordena con la vigente: sin ella, el genérico (ola 12).
+    expect(auditoria[0].data).toMatchObject({ contratos: [prueba.id], fin: fin.toISOString(), planId: null })
+    expect(await avisos(venueId)).toEqual([expect.objectContaining({ tipo: 'PASO_A_GRATIS', planId: null, estado: 'PENDIENTE' })])
+  }, 30_000)
+
+  it('algo que todavía lo cubre y la vigente rota: no se decide nada (LECTURA_INCOMPLETA) y la siguiente pasada lo repite', async () => {
+    const venueId = await negocio()
+    const prueba = await sembrar(venueId, { endsAt: new Date(Date.now() - 3 * DIA - MIN) })
+    await sembrar(venueId, { tipo: 'CORTESIA', startsAt: new Date(Date.now() - DIA), endsAt: new Date(Date.now() + 20 * DIA) })
+    vigenteRota()
+
+    expect(await barrerNegocio(venueId, new Date())).toBe('LECTURA_INCOMPLETA')
+    expect((await fila(prueba.id)).endedAt).toBeNull()
+    expect(await pasosAGratis(venueId)).toHaveLength(0)
+    expect(await avisos(venueId)).toHaveLength(0)
+  }, 30_000)
+})

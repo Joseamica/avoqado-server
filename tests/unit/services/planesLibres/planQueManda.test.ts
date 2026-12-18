@@ -8,12 +8,14 @@ import {
   hayObligacionLocal,
   loQueVence,
   planQueManda,
+  resolverLoteCompleto,
   sigueEnSuPlan,
+  tierDeLasAppsViejas,
   tomarCandadoDeObligaciones,
   tomarCandadosDelPlan,
 } from '@/services/planesLibres/planQueManda'
 import { definicionV2DePrueba, punteroA, versionUno } from '@tests/__helpers__/planOfferFixtures'
-import { REPARTO_V1 } from '@/services/access/repartoDePlanes'
+import { PAID_PLAN_TIER_CODES, REPARTO_V1 } from '@/services/access/repartoDePlanes'
 
 // Medianoche de la Ciudad de México (America/Mexico_City, sin horario de verano) = 06:00 UTC.
 const D = (iso: string) => new Date(iso)
@@ -78,7 +80,19 @@ beforeEach(() => {
   prismaMock.planOfferVersion.findFirst
     .mockReset()
     .mockResolvedValue({ id: 'cv2', number: 2, status: 'PUBLISHED', definition: definicionV2DePrueba() } as never)
+  // Ola 9: las versiones de los contratos se leen en UNA consulta (`ofertasPorNumeros`).
+  conVersionesPorNumero({ 2: definicionV2DePrueba() })
 })
+
+/** Las versiones por número que leen los contratos (una consulta con `number in`). */
+function conVersionesPorNumero(porNumero: Record<number, unknown>) {
+  prismaMock.planOfferVersion.findMany
+    .mockReset()
+    .mockImplementation((async (args: { where: { number: { in: number[] } } }) =>
+      args.where.number.in
+        .filter(n => porNumero[n])
+        .map(n => ({ id: `cv${n}`, number: n, status: 'SUPERSEDED', definition: porNumero[n] }))) as never)
+}
 
 describe('planQueManda', () => {
   it('sin nada, manda Gratis', async () => {
@@ -243,9 +257,10 @@ describe('planQueManda', () => {
     expect((await planQueManda(v, D('2027-01-15T06:00:00.000Z'))).fuente).toBe('NINGUNO')
   })
 
-  it('un planId que no existe en su versión: registra el error y manda Gratis', async () => {
+  it('un planId que no existe en su versión: registra el error; sin `degradar` lanza (ola 12), con él manda Gratis', async () => {
     prismaMock.contratoLocal.findMany.mockResolvedValue([prueba({ planId: 'NO_EXISTE' })])
-    const p = await planQueManda(v, ahora)
+    await expect(planQueManda(v, ahora)).rejects.toMatchObject({ code: 'LECTURA_INCOMPLETA' })
+    const p = await planQueManda(v, ahora, undefined, { degradar: true })
     expect([p.fuente, p.planId]).toEqual(['NINGUNO', 'FREE'])
     expect(logger.error).toHaveBeenCalledWith(expect.stringContaining('planQueManda'), expect.objectContaining({ planId: 'NO_EXISTE' }))
   })
@@ -466,10 +481,7 @@ const conVersiones = (vigente: { numero: number; def: unknown } | null, porNumer
   prismaMock.planOfferPointer.findUnique.mockResolvedValue(
     (vigente ? punteroA(`cv${vigente.numero}`, vigente.numero, vigente.def) : null) as never,
   )
-  prismaMock.planOfferVersion.findFirst.mockImplementation((async (args: { where: { number: number } }) => {
-    const def = porNumero[args.where.number]
-    return def ? { id: `cv${args.where.number}`, number: args.where.number, status: 'SUPERSEDED', definition: def } : null
-  }) as never)
+  conVersionesPorNumero(porNumero)
 }
 const ESPARCIDA = { FREE: 0, BASICO_2: 10, PRO: 20, PREMIUM: 30 }
 
@@ -592,7 +604,8 @@ describe('contratosNuevosQueMandan · por lote (I-2)', () => {
     const uno = new Map<string, Awaited<ReturnType<typeof planQueManda>>>()
     for (const [i, filas] of Object.values(casos).entries()) {
       montar(filas(negocios[i]))
-      uno.set(negocios[i], await planQueManda(negocios[i], ahora))
+      // Con `degradar` en los dos caminos (ola 12): la tabla trae un caso ilegible, que sin él lanza (lo prueba el describe de la ola 12).
+      uno.set(negocios[i], await planQueManda(negocios[i], ahora, undefined, { degradar: true }))
     }
     const todas = Object.values(casos).map((filas, i) => filas(negocios[i]))
     montar({
@@ -602,7 +615,7 @@ describe('contratosNuevosQueMandan · por lote (I-2)', () => {
       filas: todas.flatMap(f => f.filas ?? []),
     })
     prismaMock.venue.findMany.mockResolvedValue(negocios.map(id => ({ id })) as never)
-    const lote = await contratosNuevosQueMandan(negocios, ahora)
+    const lote = await contratosNuevosQueMandan(negocios, ahora, undefined, { degradar: true })
     for (const [i, nombre] of Object.keys(casos).entries()) {
       const solo = uno.get(negocios[i])!
       const esperado = solo.fuente === 'LOCAL' || solo.fuente === 'HIBRIDO' ? solo : undefined
@@ -616,21 +629,148 @@ describe('contratosNuevosQueMandan · por lote (I-2)', () => {
 
 // F2 + C11 (Codex b1b r1 #11): los topes son del lote; si una lectura llena el suyo, se grita, nunca se corta en silencio.
 describe('leerLote · tope lleno', () => {
-  it('50 locales para 1 negocio (llena 50 × 1) → 🚨 con la tabla y el tamaño del lote', async () => {
-    prismaMock.contratoLocal.findMany.mockResolvedValue(
-      Array.from({ length: 50 }, (_, i) => prueba({ id: `clocal${i}`, startsAt: DIC_1, endsAt: DIC_31 })) as never,
-    )
-    await planQueManda(v, ahora)
+  const locales = (n: number) => Array.from({ length: n }, (_, i) => prueba({ id: `clocal${i}`, startsAt: DIC_1, endsAt: DIC_31 }))
+
+  // Ola 11: 50 × n, con un piso de 500 (una cadena larga de prepagos de UN negocio no llena el tope y se puede seguir renovando).
+  it('501 locales para 1 negocio (se pasa del piso de 500) → 🚨 con la tabla y el tamaño del lote; se queda en el tope; lee UNA fila de más', async () => {
+    prismaMock.contratoLocal.findMany.mockResolvedValue(locales(501) as never)
+    await planQueManda(v, ahora, undefined, { degradar: true })
     expect(logger.error).toHaveBeenCalledWith(
       expect.stringContaining('🚨'),
-      expect.objectContaining({ tabla: 'ContratoLocal', take: 50, negociosEnElLote: 1 }),
+      expect.objectContaining({ tabla: 'ContratoLocal', take: 500, negociosEnElLote: 1 }),
     )
+    expect(prismaMock.contratoLocal.findMany.mock.calls[0][0]).toMatchObject({ take: 501 })
+  })
+
+  it('con 20 negocios el tope es 50 × 20 = 1000', async () => {
+    prismaMock.venue.findMany.mockResolvedValue(Array.from({ length: 20 }, (_, i) => ({ id: `cv${i}` })) as never)
+    await contratosNuevosQueMandan(
+      Array.from({ length: 20 }, (_, i) => `cv${i}`),
+      ahora,
+    )
+    expect(prismaMock.contratoLocal.findMany.mock.calls.at(-1)![0]).toMatchObject({ take: 1001 })
+  })
+
+  it('justo en el tope (500 de 500) ya no es «lleno»: no grita (ola 9)', async () => {
+    prismaMock.contratoLocal.findMany.mockResolvedValue(locales(500) as never)
+    await planQueManda(v, ahora)
+    expect(logger.error).not.toHaveBeenCalledWith(expect.stringContaining('llenó su tope'), expect.anything())
   })
 
   it('debajo del tope no grita', async () => {
     prismaMock.contratoLocal.findMany.mockResolvedValue([prueba()] as never)
     await planQueManda(v, ahora)
     expect(logger.error).not.toHaveBeenCalledWith(expect.stringContaining('llenó su tope'), expect.anything())
+  })
+})
+
+// Ola 9: el conciliador del tier lee por lotes y sólo repara con una lectura completa.
+describe('resolverLoteCompleto', () => {
+  const w = 'cvenue000000000000000000b'
+
+  it('los cuatro resultados en un lote y completa; las versiones en UNA consulta', async () => {
+    const x = 'cvenue000000000000000000c'
+    prismaMock.contratoLocal.findMany.mockResolvedValue([prueba()] as never)
+    prismaMock.venueFeature.findMany.mockResolvedValue([{ venueId: w, feature: { code: 'PLAN_PRO' } }] as never)
+    const { planes, completa } = await resolverLoteCompleto([v, w, x], ahora)
+    expect(completa).toBe(true)
+    expect([planes.get(v)?.fuente, planes.get(w)?.fuente, planes.get(x)?.fuente]).toEqual(['LOCAL', 'CLASICO', 'NINGUNO'])
+    expect(prismaMock.planOfferVersion.findMany).toHaveBeenCalledTimes(1)
+  })
+
+  it('un tope que se pasa (locales, híbridos, periodos o filas clásicas) → incompleta', async () => {
+    prismaMock.venueFeature.findMany.mockResolvedValue(
+      Array.from({ length: 3 }, () => ({ venueId: v, feature: { code: 'PLAN_PRO' } })) as never,
+    )
+    expect((await resolverLoteCompleto([v], ahora)).completa).toBe(false)
+
+    prismaMock.venueFeature.findMany.mockResolvedValue([
+      { venueId: v, feature: { code: 'PLAN_PRO' } },
+      { venueId: v, feature: { code: 'PLAN_PREMIUM' } },
+    ] as never)
+    expect((await resolverLoteCompleto([v], ahora)).completa).toBe(true) // 2 de 2 no es «lleno»
+
+    prismaMock.venueFeature.findMany.mockResolvedValue([])
+    // Ola 12 (M3): el de híbridos tiene piso de 200; 21 ya no lo llena.
+    prismaMock.hybridContract.findMany.mockResolvedValue(Array.from({ length: 21 }, (_, i) => hibrido({ id: `chybrid${i}` })) as never)
+    expect((await resolverLoteCompleto([v], ahora)).completa).toBe(true)
+    prismaMock.hybridContract.findMany.mockResolvedValue(Array.from({ length: 201 }, (_, i) => hibrido({ id: `chybrid${i}` })) as never)
+    expect((await resolverLoteCompleto([v], ahora)).completa).toBe(false)
+  })
+
+  it('si la consulta de versiones falla → incompleta (y el contrato no cuenta, como antes)', async () => {
+    prismaMock.contratoLocal.findMany.mockResolvedValue([prueba()] as never)
+    prismaMock.planOfferVersion.findMany.mockRejectedValue(new Error('sin base'))
+    const { planes, completa } = await resolverLoteCompleto([v], ahora)
+    expect(completa).toBe(false)
+    expect(planes.get(v)?.fuente).toBe('NINGUNO')
+  })
+
+  // Ola 13 (Codex b1d r13 #1): la vigente rota ya no deja incompleto el lote: sólo es ilegible el negocio que tiene candidatos (la vigente
+  // los ordena); el que no tiene ninguno sale NINGUNO, legible, y el conciliador lo puede reparar.
+  it('si la vigente no se puede leer → sólo el negocio con candidatos sale ilegible', async () => {
+    prismaMock.planOfferPointer.findUnique.mockRejectedValue(new Error('sin base'))
+    prismaMock.contratoLocal.findMany.mockResolvedValue([prueba()] as never)
+    const { planes, completa, ilegibles } = await resolverLoteCompleto([v, w], ahora)
+    expect(completa).toBe(true)
+    expect([...ilegibles]).toEqual([v])
+    expect(planes.get(w)?.fuente).toBe('NINGUNO')
+  })
+
+  // Ola 10 (Codex b1d r10 #2): un contrato VIVO que no se puede interpretar deja a SU negocio ilegible (el conciliador no repara con
+  // él); el plan que contesta (lo que lee el acceso) no cambia, y los demás negocios del lote siguen legibles.
+  it('una versión que no existe: el negocio sale ilegible; su plan, igual que en planQueManda', async () => {
+    prismaMock.contratoLocal.findMany.mockResolvedValue([prueba({ ofertaNumero: 7 })] as never)
+    const { planes, completa, ilegibles } = await resolverLoteCompleto([v, w], ahora)
+    expect(completa).toBe(true)
+    expect([...ilegibles]).toEqual([v])
+    expect(planes.get(v)?.fuente).toBe('NINGUNO')
+    expect((await planQueManda(v, ahora, undefined, { degradar: true })).fuente).toBe('NINGUNO')
+    expect(logger.error).toHaveBeenCalledWith(expect.stringContaining('versión de un contrato'), { ofertaNumero: 7 })
+  })
+
+  it('una versión que no se puede leer (definición rota) o que no trae el plan del contrato: ilegible', async () => {
+    prismaMock.contratoLocal.findMany.mockResolvedValue([prueba({ ofertaNumero: 7 })] as never)
+    conVersionesPorNumero({ 2: definicionV2DePrueba(), 7: { schemaVersion: 2, basura: true } })
+    expect([...(await resolverLoteCompleto([v], ahora)).ilegibles]).toEqual([v])
+
+    prismaMock.contratoLocal.findMany.mockResolvedValue([prueba({ planId: 'NO_EXISTE' })] as never)
+    conVersionesPorNumero({ 2: definicionV2DePrueba() })
+    expect([...(await resolverLoteCompleto([v], ahora)).ilegibles]).toEqual([v])
+  })
+
+  it('un contrato que ya no está vivo (terminado y fuera de su gracia) no hace ilegible al negocio', async () => {
+    prismaMock.contratoLocal.findMany.mockResolvedValue([
+      prueba({ ofertaNumero: 7, startsAt: D('2026-10-01T06:00:00.000Z'), endsAt: D('2026-11-01T06:00:00.000Z') }),
+    ] as never)
+    expect((await resolverLoteCompleto([v], ahora)).ilegibles.size).toBe(0)
+  })
+
+  it('un contrato legible: nadie ilegible', async () => {
+    prismaMock.contratoLocal.findMany.mockResolvedValue([prueba()] as never)
+    expect((await resolverLoteCompleto([v], ahora)).ilegibles.size).toBe(0)
+  })
+})
+
+describe('tierDeLasAppsViejas (ola 9: una sola función para el alta del contrato y el conciliador)', () => {
+  it('LOCAL o HIBRIDO: por SUS funciones; CLASICO o NINGUNO: su tier clásico', async () => {
+    prismaMock.contratoLocal.findMany.mockResolvedValue([prueba()] as never)
+    const local = await planQueManda(v, ahora)
+    expect(local.fuente).toBe('LOCAL')
+    expect(tierDeLasAppsViejas(local)).toBe('GRATIS') // un Básico que no cubre el Pro viejo
+
+    prismaMock.contratoLocal.findMany.mockResolvedValue([
+      prueba({ tipo: 'CORTESIA', planId: 'PRO', ofertaNumero: 1, featureCodes: [...REPARTO_V1.PRO] }),
+    ] as never)
+    conVersionesPorNumero({ 1: versionUno(), 2: definicionV2DePrueba() })
+    expect(tierDeLasAppsViejas(await planQueManda(v, ahora))).toBe('PRO')
+
+    prismaMock.contratoLocal.findMany.mockResolvedValue([])
+    prismaMock.venueFeature.findMany.mockResolvedValue([{ venueId: v, feature: { code: 'PLAN_PREMIUM' } }] as never)
+    expect(tierDeLasAppsViejas(await planQueManda(v, ahora))).toBe('PREMIUM')
+
+    prismaMock.venueFeature.findMany.mockResolvedValue([])
+    expect(tierDeLasAppsViejas(await planQueManda(v, ahora))).toBe('GRATIS')
   })
 })
 
@@ -764,5 +904,165 @@ describe('candados del plan', () => {
     await tomarCandadoDeObligaciones(t as never, v, { esperar: false })
     expect(t.$executeRaw).not.toHaveBeenCalled()
     expect(orden).toHaveLength(1)
+  })
+})
+
+// Ola 12 (parada tras Codex b1d r12): el lector es ESTRICTO por omisión. Si la lectura no es completa (falló la consulta de versiones o
+// la vigente, una versión falta o está rota, un tope se llenó), lanza en vez de degradar. Sólo degrada quien lo pide con `degradar: true`
+// (la puerta, las apps, «Tu plan»: el acceso no se cae por una lectura). En la ola 11 cada consumidor tenía que pedir la completa.
+describe('ola 12 · el lector es estricto salvo que se pida degradar', () => {
+  const DEGRADAR = { degradar: true }
+  const incompleta = { code: 'LECTURA_INCOMPLETA', statusCode: 503 }
+  const ENE_14 = D('2027-01-14T06:00:00.000Z')
+
+  it('falla la consulta de versiones: los lectores lanzan sin pedir nada; con `degradar`, contestan como antes', async () => {
+    prismaMock.contratoLocal.findMany.mockResolvedValue([prueba()] as never)
+    prismaMock.venue.findMany.mockResolvedValue([{ id: v }] as never)
+    prismaMock.planOfferVersion.findMany.mockRejectedValue(new Error('sin base'))
+
+    await expect(planQueManda(v, ahora)).rejects.toMatchObject(incompleta)
+    await expect(loQueVence(v, ahora)).rejects.toMatchObject(incompleta)
+    await expect(contratosNuevosQueMandan([v], ahora)).rejects.toMatchObject(incompleta)
+
+    expect((await planQueManda(v, ahora, undefined, DEGRADAR)).fuente).toBe('NINGUNO')
+    expect((await loQueVence(v, ahora, undefined, DEGRADAR)).manda.fuente).toBe('NINGUNO')
+    expect((await contratosNuevosQueMandan([v], ahora, undefined, DEGRADAR)).size).toBe(0)
+  })
+
+  it('la versión de un contrato vivo no existe o está rota: lanza (y `sigueEnSuPlan`, que lee la cobertura, también es estricto)', async () => {
+    prismaMock.contratoLocal.findMany.mockResolvedValue([prueba({ ofertaNumero: 7 })] as never)
+    await expect(planQueManda(v, ahora)).rejects.toMatchObject(incompleta)
+    await expect(loQueVence(v, ahora)).rejects.toMatchObject(incompleta)
+
+    conVersionesPorNumero({ 2: definicionV2DePrueba(), 7: { schemaVersion: 2, basura: true } })
+    await expect(planQueManda(v, ahora)).rejects.toMatchObject(incompleta)
+    expect((await planQueManda(v, ahora, undefined, DEGRADAR)).fuente).toBe('NINGUNO')
+  })
+
+  it('la versión rota es la del periodo que TERMINA la cobertura (empieza después): loQueVence lanza', async () => {
+    prismaMock.contratoLocal.findMany.mockResolvedValue([
+      prueba({ tipo: 'CORTESIA', endsAt: ENE_14 }),
+      prueba({ id: 'clocal0000000000000prepago', tipo: 'PREPAGO', ofertaNumero: 7, startsAt: ENE_14, endsAt: MAR_31 }),
+    ] as never)
+    await expect(loQueVence(v, ahora)).rejects.toMatchObject(incompleta)
+    expect((await loQueVence(v, ahora, undefined, DEGRADAR)).alFin).toBeNull()
+  })
+
+  it('la vigente no se puede leer y hay un candidato: lanza', async () => {
+    prismaMock.planOfferPointer.findUnique.mockRejectedValue(new Error('sin base'))
+    prismaMock.contratoLocal.findMany.mockResolvedValue([prueba()] as never)
+    await expect(planQueManda(v, ahora)).rejects.toMatchObject(incompleta)
+    await expect(loQueVence(v, ahora)).rejects.toMatchObject(incompleta)
+    expect((await planQueManda(v, ahora, undefined, DEGRADAR)).fuente).toBe('LOCAL')
+  })
+
+  it('un tope lleno: planQueManda, finDeCobertura y sigueEnSuPlan lanzan; con `degradar`, como antes', async () => {
+    prismaMock.contratoLocal.findMany.mockResolvedValue(Array.from({ length: 501 }, (_, i) => prueba({ id: `clocal${i}` })) as never)
+    await expect(planQueManda(v, ahora)).rejects.toMatchObject(incompleta)
+    await expect(finDeCobertura(v, ahora)).rejects.toMatchObject(incompleta)
+    await expect(sigueEnSuPlan(v, ahora)).rejects.toMatchObject(incompleta)
+    expect(await finDeCobertura(v, ahora, undefined, DEGRADAR)).toEqual(DIC_31)
+  })
+
+  it('completa: contesta lo mismo que con `degradar`; un contrato que ya no cuenta no la vuelve incompleta', async () => {
+    prismaMock.contratoLocal.findMany.mockResolvedValue([
+      prueba(),
+      prueba({
+        id: 'clocal00000000000000vieja',
+        ofertaNumero: 7,
+        startsAt: D('2026-10-01T06:00:00.000Z'),
+        endsAt: D('2026-11-01T06:00:00.000Z'),
+      }),
+    ] as never)
+    expect(await planQueManda(v, ahora)).toEqual(await planQueManda(v, ahora, undefined, DEGRADAR))
+    expect(await loQueVence(v, ahora)).toEqual(await loQueVence(v, ahora, undefined, DEGRADAR))
+    expect(await finDeCobertura(v, ahora)).toEqual(DIC_31)
+  })
+})
+
+// Ola 12 (M3 de la revisión de r11): cada tope del lote tiene un piso que un negocio real no alcanza; con el lector estricto, llenarlo
+// frena a quien decide (no sólo al conciliador). Siguen acotados, y lleno sigue gritando con 🚨 y lanzando.
+describe('ola 12 · los topes del lote tienen piso', () => {
+  const contratoV2 = (i: number) => hibrido({ id: `chybrid${String(i).padStart(19, '0')}` })
+
+  it('híbridos: 20 × n, al menos 200 (lee UNA de más); 200 de UN negocio no es «lleno», 201 sí', async () => {
+    prismaMock.hybridContract.findMany.mockResolvedValue(Array.from({ length: 200 }, (_, i) => contratoV2(i)) as never)
+    await planQueManda(v, ahora)
+    expect(prismaMock.hybridContract.findMany.mock.calls[0][0]).toMatchObject({ take: 201 })
+
+    prismaMock.hybridContract.findMany.mockResolvedValue(Array.from({ length: 201 }, (_, i) => contratoV2(i)) as never)
+    await expect(planQueManda(v, ahora)).rejects.toMatchObject({ code: 'LECTURA_INCOMPLETA' })
+    expect(logger.error).toHaveBeenCalledWith(
+      expect.stringContaining('🚨'),
+      expect.objectContaining({ tabla: 'HybridContract', take: 200, negociosEnElLote: 1 }),
+    )
+  })
+
+  it('periodos pagados: 100 × n, al menos 1000; 1000 no es «lleno», 1001 sí', async () => {
+    prismaMock.hybridContract.findMany.mockResolvedValue([hibrido()] as never)
+    prismaMock.hybridPaymentPeriod.findMany.mockResolvedValue(
+      Array.from({ length: 1000 }, (_, i) => periodo({ id: `cperiod${i}` })) as never,
+    )
+    await planQueManda(v, ahora)
+    expect(prismaMock.hybridPaymentPeriod.findMany.mock.calls[0][0]).toMatchObject({ take: 1001 })
+
+    prismaMock.hybridPaymentPeriod.findMany.mockResolvedValue(
+      Array.from({ length: 1001 }, (_, i) => periodo({ id: `cperiod${i}` })) as never,
+    )
+    await expect(planQueManda(v, ahora)).rejects.toMatchObject({ code: 'LECTURA_INCOMPLETA' })
+  })
+
+  it('con 20 negocios el múltiplo ya pasa del piso: 400 híbridos y 2000 periodos', async () => {
+    const lote = Array.from({ length: 20 }, (_, i) => `cv${i}`)
+    prismaMock.venue.findMany.mockResolvedValue(lote.map(id => ({ id })) as never)
+    prismaMock.hybridContract.findMany.mockResolvedValue([hibrido({ venueId: 'cv0' })] as never)
+    await contratosNuevosQueMandan(lote, ahora)
+    expect(prismaMock.hybridContract.findMany.mock.calls.at(-1)![0]).toMatchObject({ take: 401 })
+    expect(prismaMock.hybridPaymentPeriod.findMany.mock.calls.at(-1)![0]).toMatchObject({ take: 2001 })
+  })
+
+  it('filas clásicas: 2 × n es exacto (una por negocio y código, sólo PLAN_PRO y PLAN_PREMIUM)', async () => {
+    await planQueManda(v, ahora)
+    expect(prismaMock.venueFeature.findMany.mock.calls[0][0]).toMatchObject({ take: 3 })
+  })
+})
+
+// Ola 13 (Codex b1d r13 #1): la vigente sólo hace falta para ordenar y nombrar a los candidatos. Sin ninguno, «no lo cubre nada» ya lo
+// dicen las consultas: el corte de un negocio sin cobertura no espera a que se arregle el catálogo. Con candidatos, sigue estricto.
+describe('ola 13 · la vigente sólo se exige cuando hay candidatos', () => {
+  const incompleta = { code: 'LECTURA_INCOMPLETA', statusCode: 503 }
+  beforeEach(() => prismaMock.planOfferPointer.findUnique.mockRejectedValue(new Error('vigente rota')))
+
+  it('sin nada vivo ni clásico: NINGUNO, sin lanzar (también loQueVence y el lote)', async () => {
+    expect(await planQueManda(v, ahora)).toMatchObject({ fuente: 'NINGUNO', planId: 'FREE', baseTier: 'FREE' })
+    expect((await loQueVence(v, ahora)).manda.fuente).toBe('NINGUNO')
+    prismaMock.venue.findMany.mockResolvedValue([{ id: v }] as never)
+    expect((await contratosNuevosQueMandan([v], ahora)).size).toBe(0)
+  })
+
+  it('un contrato que ya no cuenta ahora (terminó con su gracia o empieza después) tampoco la necesita', async () => {
+    const ENE_10 = D('2027-01-10T06:00:00.000Z')
+    prismaMock.contratoLocal.findMany.mockResolvedValue([prueba({ startsAt: ENE_10, endsAt: MAR_31 })] as never)
+    expect((await planQueManda(v, ahora)).fuente).toBe('NINGUNO')
+  })
+
+  it('con candidatos sigue estricta: un contrato vivo, un híbrido pagado o una fila clásica', async () => {
+    prismaMock.contratoLocal.findMany.mockResolvedValue([prueba()] as never)
+    await expect(planQueManda(v, ahora)).rejects.toMatchObject(incompleta)
+
+    prismaMock.contratoLocal.findMany.mockResolvedValue([])
+    prismaMock.hybridContract.findMany.mockResolvedValue([hibrido()] as never)
+    prismaMock.hybridPaymentPeriod.findMany.mockResolvedValue([periodo()] as never)
+    await expect(planQueManda(v, ahora)).rejects.toMatchObject(incompleta)
+
+    prismaMock.hybridContract.findMany.mockResolvedValue([])
+    prismaMock.venueFeature.findMany.mockResolvedValue([{ venueId: v, feature: { code: 'PLAN_PRO' } }] as never)
+    await expect(planQueManda(v, ahora)).rejects.toMatchObject(incompleta)
+  })
+
+  it('las filas clásicas se leen con un tope de (códigos de plan pagado) × n', async () => {
+    prismaMock.planOfferPointer.findUnique.mockReset().mockResolvedValue(punteroA('cv2', 2, definicionV2DePrueba()) as never)
+    await resolverLoteCompleto([v, 'cvenue000000000000000000b'], ahora)
+    expect(prismaMock.venueFeature.findMany.mock.calls[0][0]).toMatchObject({ take: PAID_PLAN_TIER_CODES.length * 2 + 1 })
   })
 })

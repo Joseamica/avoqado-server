@@ -415,7 +415,10 @@ export async function getVenuePlanInfo(venueId: string, o: { esperarTodasLasRama
   const grandfathered = resolveGrandfathered(venue)
   const exempt = exentoDelPlan(venue)
   const conContratosNuevos = !exempt && venue?.conContratosNuevos === true
-  const contratosNuevos = conContratosNuevos ? await contratosNuevosQueMandan([venueId], ahora) : new Map<string, PlanQueManda>()
+  // Planes libres, ola 12: la puerta, las apps y el MCP leen degradando (un contrato cuya versión no se lee no cuenta; el acceso no se cae).
+  const contratosNuevos = conContratosNuevos
+    ? await contratosNuevosQueMandan([venueId], ahora, prisma, { degradar: true })
+    : new Map<string, PlanQueManda>()
   const grantedFeatureCodes = [
     ...new Set([
       ...individualCodes,
