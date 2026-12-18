@@ -446,6 +446,48 @@ describe('POST /venues/:venueId/tpv-commands/bulk (comandos masivos)', () => {
   })
 })
 
+describe('🔴 una sola foto del puesto: el dueño cambia el puesto a media petición (Codex r4)', () => {
+  // La ruta revisa su permiso con una lectura y el candado del tipo con otra. Si el dueño cambia el puesto entre las dos, la
+  // petición no puede pasar con el permiso de la ruta del puesto VIEJO y la casilla del NUEVO: ninguno de los dos lo permitía.
+  function puestoQueCambia(antes: string[], despues: string[]) {
+    let lecturas = 0
+    prismaMock.venueRolePermission.findUnique.mockImplementation((() => {
+      lecturas += 1
+      const lista = lecturas === 1 ? antes : despues
+      return Promise.resolve({ ...listaExacta('ADMIN' as any, []), exactPermissions: lista })
+    }) as any)
+  }
+
+  it('lote: masivos del puesto viejo + «Bloquear» del nuevo no bloquean', async () => {
+    puestoQueCambia(['tpv:read', 'tpv:command', 'tpv:command:bulk'], ['tpv:read', 'tpv:command:lock'])
+
+    const res = await post(`/venues/${VENUE}/tpv-commands/bulk`, como('admin-a', 'ADMIN'), {
+      terminalIds: [TERMINAL.id],
+      commandType: 'LOCK',
+    })
+
+    expect(res.status).toBe(403)
+    expect(executeBulkCommandMock).not.toHaveBeenCalled()
+  })
+
+  it('registro de comandos: el permiso de la ruta del puesto viejo + «Bloquear» del nuevo no bloquean', async () => {
+    puestoQueCambia(['tpv:read', 'tpv-commands:write'], ['tpv:read', 'tpv:command:lock'])
+
+    const res = await post(`/venues/${VENUE}/tpv-commands`, como('admin-a', 'ADMIN'), { terminalId: TERMINAL.id, commandType: 'LOCK' })
+
+    expect(res.status).toBe(403)
+    expect(executeCommandMock).not.toHaveBeenCalled()
+  })
+
+  it('…y si el puesto no cambia, la misma petición pasa', async () => {
+    puestoQueCambia(['tpv:read', 'tpv-commands:write', 'tpv:command:lock'], ['tpv:read', 'tpv-commands:write', 'tpv:command:lock'])
+
+    const res = await post(`/venues/${VENUE}/tpv-commands`, como('admin-a', 'ADMIN'), { terminalId: TERMINAL.id, commandType: 'LOCK' })
+
+    expect(res.status).toBe(201)
+  })
+})
+
 describe('exigirPermisoDelTipoDeComando: impersonación', () => {
   it('🔴 un superadmin que impersona a un gerente NO pasa como superadmin', async () => {
     const req = {

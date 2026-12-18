@@ -6044,7 +6044,7 @@ router.post(
   validateRequest(sendCommandSchema),
   // El `confirmationPin` que exige el esquema para FACTORY_RESET no se valida contra nada: el candado es este permiso.
   soloElDuenoBorraDeFabrica(req => req.body?.commandType),
-  exigirPermisoDelTipoDeComandoMw(req => [req.body?.commandType]),
+  exigirPermisoDelTipoDeComandoMw(req => [req.body?.commandType], ['tpv-commands:write']),
   tpvCommandController.sendCommand,
 )
 
@@ -6156,7 +6156,7 @@ router.post(
   checkTodosLosPermisos(['tpv:command:bulk', 'tpv:command'], SIN_PERMISO_COMANDOS_MASIVOS),
   validateRequest(bulkCommandSchema),
   // En lote, cada tipo pide además su casilla («Bloquear», «Reiniciar»…) y lo de Avoqado sigue siendo de Avoqado (hz:30cef9bc:D2).
-  exigirPermisoDelTipoDeComandoMw(req => [req.body?.commandType]),
+  exigirPermisoDelTipoDeComandoMw(req => [req.body?.commandType], ['tpv:command:bulk', 'tpv:command']),
   tpvCommandController.sendBulkCommand,
 )
 

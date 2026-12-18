@@ -100,13 +100,34 @@ export const checkPermisoDelComando =
 /**
  * Para las rutas que ya tienen su propio permiso (`/tpv-commands`, reintentar, lote): exige ADEMÁS la casilla del tipo (o
  * superadmin si el tipo no tiene). Lanza 403 en español y deja la denegación en la bitácora.
+ *
+ * `laRutaPide`: los permisos que la ruta ya revisó. Se vuelven a pedir JUNTO con la casilla, en una sola lectura del puesto
+ * (Codex r4): si el dueño cambia el puesto entre la lectura de la ruta y ésta, no se pasa con el permiso del puesto viejo y la
+ * casilla del nuevo. Sin casilla (`null`) no hay segunda lectura: decide la de la ruta.
  */
-export async function exigirPermisoDelTipoDeComando(req: Request, venueId: string, tipoCrudo: unknown): Promise<void> {
+export async function exigirPermisoDelTipoDeComando(
+  req: Request,
+  venueId: string,
+  tipoCrudo: unknown,
+  laRutaPide: readonly string[] = [],
+): Promise<void> {
   const tipo = normalizar(tipoCrudo)
   const regla = REGLA_POR_TIPO[tipo]
   if (regla === null) return
   if (regla === undefined) return exigirSuperadmin(req, venueId, tipo)
-  if ((await permisosEnElVenue(req, venueId, [regla.casilla]))[regla.casilla]) return
+  const tiene = await permisosEnElVenue(req, venueId, [regla.casilla, ...laRutaPide])
+  const faltaDeLaRuta = laRutaPide.find(p => !tiene[p])
+  if (tiene[regla.casilla] && !faltaDeLaRuta) return
+  if (faltaDeLaRuta && tiene[regla.casilla]) {
+    denegar(
+      req,
+      venueId,
+      tipo,
+      faltaDeLaRuta,
+      'No tienes permiso para enviar comandos a las terminales. Pídeselo al dueño o administrador del negocio (Ajustes › Roles y permisos).',
+      CODIGO_FALTA_LA_CASILLA,
+    )
+  }
   denegar(
     req,
     venueId,
@@ -119,13 +140,13 @@ export async function exigirPermisoDelTipoDeComando(req: Request, venueId: strin
 
 /** El mismo candado como middleware. `leerTipos` devuelve el o los tipos del cuerpo; los vacíos se saltan. */
 export const exigirPermisoDelTipoDeComandoMw =
-  (leerTipos: (req: Request) => unknown[]) =>
+  (leerTipos: (req: Request) => unknown[], laRutaPide: readonly string[] = []) =>
   async (req: Request, _res: Response, next: NextFunction): Promise<void> => {
     try {
       const venueId = req.tpvCommandTarget?.venueId ?? req.params?.venueId ?? ''
       for (const tipo of leerTipos(req)) {
         if (tipo === undefined || tipo === null || tipo === '') continue
-        await exigirPermisoDelTipoDeComando(req, venueId, tipo)
+        await exigirPermisoDelTipoDeComando(req, venueId, tipo, laRutaPide)
       }
       next()
     } catch (error) {
