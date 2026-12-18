@@ -151,6 +151,8 @@ it('guardar, confirmar y webhook a la vez, cambiar a anual, reemplazar, una vent
   const nueva = await ventana(venueId, 'MONTHLY', unico('seti'), 'pm_3')
   mockSetupIntent.mockResolvedValue(nueva)
   expect((await aplicarTarjeta(nueva.id, venueId)).aplicada).toBe(true)
+  // La reemplazada (pm_1) ya no la usa nadie: se desliga y no se queda en «Métodos de pago».
+  expect(mockDetach).toHaveBeenCalledWith('pm_1', {}, expect.anything())
   // La ventana anterior (revisión vieja) confirmada después no crea nada y desliga su tarjeta.
   mockSetupIntent.mockResolvedValue(vieja)
   expect((await aplicarTarjeta(vieja.id, venueId)).aplicada).toBe(false)

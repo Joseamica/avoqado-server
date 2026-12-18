@@ -103,7 +103,7 @@ const POR_QUE_NO_LO_ALCANZA: Array<[prefijo: string, razon: string]> = [
     'services/access/inventarioDeObligaciones.ts',
     'services/planesLibres/conciliarPrepagos.service.ts',
     // Planes libres E4: la tarjeta para el día que vence el plan (sus rutas viven bajo /plan, cerradas en un demo).
-    'services/planesLibres/cobroAlVencer/',
+    'services/planesLibres/cobroAlVencer/tarjeta.service.ts',
     'services/shared/cancellationReason.ts',
     'services/dashboard/venueFeature.dashboard.service.ts',
     'services/dashboard/token-budget.service.ts',

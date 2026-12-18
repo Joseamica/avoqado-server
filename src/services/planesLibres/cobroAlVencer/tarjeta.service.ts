@@ -19,6 +19,7 @@ import prisma from '@/utils/prismaClient'
 import logger from '@/config/logger'
 import { ConflictError, NotFoundError } from '@/errors/AppError'
 import { writeLegacyActivityAuditTx } from '@/services/activityAudit.service'
+import { logAction } from '@/services/dashboard/activity-log.service'
 import { clasificarEstado } from '@/services/access/obligacionesDeCobro'
 import { PLANES_LIBRES_LISTOS } from '@/services/billing/planesLibresListos'
 import { ofertaPorNumero, ofertaVigente } from '@/services/billing/planOffer'
@@ -54,9 +55,9 @@ const DIA_MS = 86_400_000
 const idOf = (v: string | { id: string } | null | undefined) => (typeof v === 'string' ? v : (v?.id ?? null))
 const claveDeLaLista = (planId: string, intervalo: Intervalo) => (intervalo === 'YEARLY' ? `${planId}:YEARLY` : planId)
 const apagado = () => new ConflictError(MENSAJE_COMPRA_DE_PLAN_APAGADA, 'PLANES_LIBRES_APAGADO')
-const sinCobertura = () => new ConflictError('Tu plan ya no está cubierto. Págalo hoy con «Pagar con tarjeta».', 'SIN_COBERTURA')
+const sinCobertura = () => new ConflictError('Tu plan ya no está cubierto. Págalo desde Tu plan: se cobra hoy.', 'SIN_COBERTURA')
 const cambioSeCobraHoy = (planId: string) =>
-  new ConflictError('Cambiar a otro plan se cobra hoy. Págalo con «Pagar con tarjeta».', 'CAMBIO_SE_COBRA_HOY', { planId })
+  new ConflictError('Cambiar a otro plan se cobra hoy. Cámbialo desde Tu plan: se cobra hoy.', 'CAMBIO_SE_COBRA_HOY', { planId })
 const mensajeDeCobro = (fin: Date | null, zona: string | null) =>
   fin ? `Listo. Tu tarjeta se cobrará al terminar tu plan, el ${fechaCorta(fin, zona)}` : 'Listo. Tu tarjeta quedó guardada'
 
@@ -205,7 +206,8 @@ export interface TarjetaAplicada {
 }
 
 async function respuestaDe(apunte: CobroAlVencer): Promise<TarjetaAplicada> {
-  if (apunte.estado !== 'PENDIENTE') return { aplicada: true, apunte }
+  // Un apunte que ya no está pendiente (reemplazado, quitado, cobrado) ya no es la tarjeta que se cobrará.
+  if (apunte.estado !== 'PENDIENTE') return { aplicada: false, apunte }
   const venue = await prisma.venue.findUnique({ where: { id: apunte.venueId }, select: { timezone: true } })
   return { aplicada: true, apunte, mensaje: mensajeDeCobro(await finDeCobertura(apunte.venueId, new Date()), venue?.timezone ?? null) }
 }
@@ -232,7 +234,7 @@ export async function aplicarTarjeta(setupIntentId: string, venueId?: string): P
 
   const r = await conLosCandados(negocio, async tx => {
     const repetida = await tx.cobroAlVencer.findUnique({ where: { setupIntentId } })
-    if (repetida) return { apunte: repetida, rechazo: null }
+    if (repetida) return { apunte: repetida, rechazo: null, reemplazada: null }
     const venue = await tx.venue.findUnique({ where: { id: negocio }, select: { revisionDeTarjeta: true } })
     if (!venue || venue.revisionDeTarjeta !== Number(m.revisionDeTarjeta)) return { rechazo: 'VIEJA' as const }
     const ahora = new Date()
@@ -240,7 +242,7 @@ export async function aplicarTarjeta(setupIntentId: string, venueId?: string): P
     if (!fin || fin <= ahora) return { rechazo: 'SIN_COBERTURA' as const }
     const vivo = await tx.cobroAlVencer.findFirst({
       where: { venueId: negocio, estado: { in: VIVOS } },
-      select: { id: true, estado: true },
+      select: { id: true, estado: true, stripePaymentMethodId: true },
     })
     // Cobrando no se reemplaza: esa compra ya está en curso (con cobertura vigente, extremadamente raro).
     if (vivo?.estado === 'COBRANDO') return { rechazo: 'COBRANDO' as const }
@@ -276,19 +278,23 @@ export async function aplicarTarjeta(setupIntentId: string, venueId?: string): P
         reemplazaA: vivo?.id ?? null,
       },
     })
-    return { apunte, rechazo: null }
+    return { apunte, rechazo: null, reemplazada: vivo?.stripePaymentMethodId ?? null }
   })
-  if (r.rechazo === null) return respuestaDe(r.apunte)
+  if (r.rechazo === null) {
+    // La tarjeta reemplazada no se queda en «Métodos de pago» si nadie más la usa.
+    if (r.reemplazada && r.reemplazada !== r.apunte.stripePaymentMethodId) await desligarSiNadieLaUsa(negocio, r.reemplazada)
+    return respuestaDe(r.apunte)
+  }
   // R37: una confirmación que ya no cuenta no deja su tarjeta ligada.
   await desligarSiNadieLaUsa(negocio, pmId)
   return {
     aplicada: false,
     mensaje:
       r.rechazo === 'VIEJA'
-        ? 'Esta tarjeta no se guardó: hiciste otro cambio después. Revisa tu plan.'
+        ? 'Esta tarjeta no se guardó: hubo otro cambio después. Revisa tu plan.'
         : r.rechazo === 'COBRANDO'
           ? 'Esta tarjeta no se guardó: estamos cobrando tu plan.'
-          : 'Esta tarjeta no se guardó: tu plan ya no está cubierto. Págalo con «Pagar con tarjeta».',
+          : 'Esta tarjeta no se guardó: tu plan ya no está cubierto. Págalo desde Tu plan: se cobra hoy.',
   }
 }
 
@@ -315,10 +321,18 @@ export async function quitarTarjeta(venueId: string, staffId: string): Promise<{
       select: { id: true, cobroAlVencerId: true },
       orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
     })
-    const purchaseId = abierta?.id ?? (vivo?.estado === 'COBRANDO' ? vivo.purchaseId : null)
+    // En sus 3 días, un FALLO cuya factura ya venció (su compra cerró a las 23 h) también se cierra por su compra.
+    const fallo =
+      !abierta && !vivo && fin && fin <= ahora
+        ? await tx.cobroAlVencer.findFirst({
+            where: { venueId, estado: 'FALLO', purchaseId: { not: null } },
+            orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
+          })
+        : null
+    const purchaseId = abierta?.id ?? (vivo?.estado === 'COBRANDO' ? vivo.purchaseId : null) ?? fallo?.purchaseId ?? null
     let camino: Camino
     if (purchaseId) {
-      const apunteId = abierta?.cobroAlVencerId ?? vivo?.id ?? null
+      const apunteId = abierta?.cobroAlVencerId ?? vivo?.id ?? fallo?.id ?? null
       const apunte = apunteId ? await tx.cobroAlVencer.findFirst({ where: { id: apunteId, venueId } }) : null
       camino = { tipo: 'COMPRA', purchaseId, apunteId, tarjeta: apunte?.stripePaymentMethodId ?? null }
     } else if (vivo) {
@@ -336,16 +350,23 @@ export async function quitarTarjeta(venueId: string, staffId: string): Promise<{
       staffId,
       venueId,
       action: 'TARJETA_DEL_PLAN_QUITADA',
-      entity: vivo ? 'CobroAlVencer' : 'Venue',
-      entityId: vivo?.id ?? venueId,
+      entity: vivo || fallo ? 'CobroAlVencer' : 'Venue',
+      entityId: vivo?.id ?? fallo?.id ?? venueId,
       data: { camino: camino.tipo, revisionDeTarjeta: venue.revisionDeTarjeta, ...(purchaseId ? { purchaseId } : {}) },
     })
     return { camino, fin, zona: venue.timezone }
   })
   const f = (d: Date) => fechaCorta(d, zona)
+  const finDeGracia = fin && new Date(fin.getTime() + GRACIA_DIAS * DIA_MS)
+  const noVolveremos = finDeGracia
+    ? `Listo. No volveremos a intentar el cobro. Tu plan sigue hasta el ${f(finDeGracia)}`
+    : 'Listo. No volveremos a intentar el cobro'
+  // Con el fin ya pasado está en sus 3 días: la fecha que se enseña es la del fin de la gracia, nunca una que ya pasó.
+  const enLaGracia = !!fin && fin <= ahora
 
   if (camino.tipo === 'APUNTE') {
     await desligarSiNadieLaUsa(venueId, camino.tarjeta)
+    if (enLaGracia) return { mensaje: noVolveremos }
     return { mensaje: fin ? `Listo. Ya no se cobrará el ${f(fin)}. Tu plan sigue hasta el ${f(fin)}` : 'Listo. Ya no se cobrará tu plan' }
   }
   if (camino.tipo === 'COMPRA') {
@@ -354,23 +375,29 @@ export async function quitarTarjeta(venueId: string, staffId: string): Promise<{
       throw new ConflictError('Estamos cobrando tu plan: espera un momento y vuelve a intentarlo.', 'COBRO_EN_CURSO')
     if (resultado === 'ENTREGADA')
       return { mensaje: 'Tu tarjeta ya se había cobrado y tu plan sigue. Si no quieres que se renueve, toca «Quitar tarjeta» otra vez' }
-    if (camino.apunteId)
-      await prisma.cobroAlVencer.updateMany({
+    if (camino.apunteId) {
+      const { count } = await prisma.cobroAlVencer.updateMany({
         where: { id: camino.apunteId, venueId, estado: { in: [...VIVOS, 'FALLO'] } },
         data: { estado: 'QUITADO', revision: { increment: 1 } },
       })
-    if (camino.tarjeta) await desligarSiNadieLaUsa(venueId, camino.tarjeta)
-    const gracia = fin && new Date(fin.getTime() + GRACIA_DIAS * DIA_MS)
-    return {
-      mensaje: gracia
-        ? `Listo. No volveremos a intentar el cobro. Tu plan sigue hasta el ${f(gracia)}`
-        : 'Listo. No volveremos a intentar el cobro',
+      if (count)
+        void logAction({
+          staffId,
+          venueId,
+          action: 'TARJETA_DEL_PLAN_COMPRA_CERRADA',
+          entity: 'CobroAlVencer',
+          entityId: camino.apunteId,
+          data: { purchaseId: camino.purchaseId, estado: 'QUITADO' },
+        })
     }
+    if (camino.tarjeta) await desligarSiNadieLaUsa(venueId, camino.tarjeta)
+    return { mensaje: noVolveremos }
   }
   if (camino.tipo === 'CONTRATO') {
     const { cancelAt } = await cancelHybridContract(venueId, camino.contractId, staffId, { expectedRevision: camino.revision })
     return { mensaje: `Listo. Tu tarjeta ya no se cobrará. Tu plan sigue hasta el ${f(new Date(cancelAt))}` }
   }
+  if (enLaGracia) return { mensaje: noVolveremos }
   return {
     mensaje: fin ? `Listo. No tienes una tarjeta guardada. Tu plan sigue hasta el ${f(fin)}` : 'Listo. No tienes una tarjeta guardada',
   }
