@@ -76,8 +76,6 @@ const sinPlan = () =>
 
 let avisos: Fila[] = []
 let secuencia = 0
-/** La hora de la base (el `createdAt` de las filas nuevas). */
-let relojDeLaBase = new Date()
 const valor = (x: unknown): any => (x instanceof Date ? x.getTime() : x)
 function casa(f: Fila, where: Fila): boolean {
   return Object.entries(where).every(([k, v]) => {
@@ -102,22 +100,31 @@ const aplica = (f: Fila, data: Fila) => {
 function instalarAvisos() {
   avisos = []
   const m = prismaMock.avisoDelPlan
-  m.upsert.mockImplementation(async ({ where, create }: Fila) => {
-    const k = where.venueId_tipo_paraFecha
-    let f = avisos.find(a => a.venueId === k.venueId && a.tipo === k.tipo && valor(a.paraFecha) === valor(k.paraFecha))
-    if (!f) {
-      const nueva: Fila = {
+  const buscar = (k: Fila) => avisos.find(a => a.venueId === k.venueId && a.tipo === k.tipo && valor(a.paraFecha) === valor(k.paraFecha))
+  // `createMany` con `skipDuplicates` = INSERT … ON CONFLICT DO NOTHING.
+  m.createMany.mockImplementation(async ({ data, skipDuplicates }: Fila) => {
+    let count = 0
+    for (const d of data as Fila[]) {
+      if (buscar(d)) {
+        if (!skipDuplicates) throw new Error('P2002')
+        continue
+      }
+      avisos.push({
         id: `caviso${String(++secuencia).padStart(19, '0')}`,
-        ...create,
+        ...d,
         estado: 'PENDIENTE',
         intentos: 0,
         reclamadoEn: null,
         enviadoEn: null,
-        createdAt: relojDeLaBase,
-      }
-      avisos.push(nueva)
-      f = nueva
+        createdAt: new Date(), // `now()` de la base
+      })
+      count += 1
     }
+    return { count }
+  })
+  m.findUniqueOrThrow.mockImplementation(async ({ where }: Fila) => {
+    const f = buscar(where.venueId_tipo_paraFecha)
+    if (!f) throw new Error('no existe')
     return { ...f }
   })
   m.updateMany.mockImplementation(async ({ where, data }: Fila) => {
@@ -157,28 +164,49 @@ const sembrarAviso = (o: Fila) => {
     intentos: 0,
     reclamadoEn: null,
     enviadoEn: null,
-    createdAt: relojDeLaBase,
+    createdAt: new Date(),
     ...o,
   }
   avisos.push(f)
   return f
 }
 
-/** La base fecha las filas nuevas con `now()`: en la prueba, con la hora de cada pasada. */
+// El reloj real (apartado de 5 min, plazo de 20 h, `now()` de la base) es falso: cada pasada lo pone a su `ahora`. Sólo se falsea
+// `Date`; las promesas y los temporizadores siguen siendo los de verdad.
+beforeAll(() =>
+  jest.useFakeTimers({
+    doNotFake: [
+      'nextTick',
+      'queueMicrotask',
+      'setImmediate',
+      'clearImmediate',
+      'setTimeout',
+      'clearTimeout',
+      'setInterval',
+      'clearInterval',
+    ],
+  }),
+)
+afterAll(() => jest.useRealTimers())
+
 const pasada = (ahora: Date) => {
-  relojDeLaBase = ahora
+  jest.setSystemTime(ahora)
   return mandarAvisosDelDia(ahora)
 }
 const avisar = (tipo: Parameters<typeof mandarAviso>[1], paraFecha: Date, ahora: Date) => {
-  relojDeLaBase = ahora
+  jest.setSystemTime(ahora)
   return mandarAviso(V, tipo, paraFecha, undefined, ahora)
+}
+const reintentar = (ahora: Date) => {
+  jest.setSystemTime(ahora)
+  return reintentarAvisosPendientes(ahora)
 }
 
 beforeEach(() => {
   jest.clearAllMocks()
   instalarAvisos()
   manda()
-  relojDeLaBase = alas920('2026-12-28')
+  jest.setSystemTime(alas920('2026-12-28'))
   envio.mockResolvedValue(true)
   ;(cuentaParaTransferir as jest.Mock).mockReturnValue({ beneficiario: 'b', clabe: 'c', rfc: 'r', banco: 'x' })
   ;(sugerenciaDeSubida as jest.Mock).mockResolvedValue(null)
@@ -383,23 +411,39 @@ describe('una vez, aunque se pierda una respuesta', () => {
   it('el proceso muere entre el registro y el envío: la siguiente pasada lo manda con la llave de esa fila', async () => {
     // El registro quedó PENDIENTE y reclamado hace 10 min, sin intento contado: el proceso murió antes de llamar a Resend.
     const f = sembrarAviso({ reclamadoEn: new Date(alas920('2026-12-28').getTime() - 10 * MIN) })
-    expect(await reintentarAvisosPendientes(alas920('2026-12-28'))).toBe(1)
+    expect(await reintentar(alas920('2026-12-28'))).toBe(1)
     expect(enviado().idempotencyKey).toBe(`aviso-${f.id}`)
     expect(avisos[0]).toMatchObject({ estado: 'ENVIADO', enviadoEn: alas920('2026-12-28') })
   })
 
   it('reclamado hace 2 min (otro lo está mandando): no lo toca', async () => {
     sembrarAviso({ reclamadoEn: new Date(alas920('2026-12-28').getTime() - 2 * MIN) })
-    expect(await reintentarAvisosPendientes(alas920('2026-12-28'))).toBe(0)
+    expect(await reintentar(alas920('2026-12-28'))).toBe(0)
     expect(envio).not.toHaveBeenCalled()
     expect(avisos[0].estado).toBe('PENDIENTE')
+  })
+
+  it('una pasada que empezó hace 10 min aparta con el reloj de este momento, no con su `ahora` (revisión D4)', async () => {
+    // La pasada arrancó a las 9:20 y llega a este negocio a las 9:30. Si apartara con su `ahora` (9:20), a las 9:31 otra pasada vería
+    // el apartado «de hace 11 min», lo tomaría también y Resend recibiría el correo dos veces.
+    const inicio = alas920('2026-12-28')
+    jest.setSystemTime(inicio.getTime() + 10 * MIN)
+    envio.mockImplementationOnce(async () => {
+      jest.setSystemTime(inicio.getTime() + 11 * MIN)
+      // Otra pasada a las 9:31 encuentra la fila apartada hace 1 min: no la toca.
+      expect(await mandarAviso(V, 'VENCE_7D', PARA_EL_4_ENE, undefined, new Date(inicio.getTime() + 11 * MIN))).toBe(false)
+      return true
+    })
+    expect(await mandarAviso(V, 'VENCE_7D', PARA_EL_4_ENE, undefined, inicio)).toBe(true)
+    expect(envio).toHaveBeenCalledTimes(1)
+    expect(avisos[0]).toMatchObject({ estado: 'ENVIADO', reclamadoEn: new Date(inicio.getTime() + 10 * MIN) })
   })
 
   it('Resend lo aceptó y la respuesta se perdió: PENDIENTE con un intento, y el reintento usa la MISMA llave', async () => {
     envio.mockResolvedValueOnce(false)
     expect(await pasada(alas920('2026-12-28'))).toEqual({ enviados: 0 })
     expect(avisos[0]).toMatchObject({ estado: 'PENDIENTE', intentos: 1, reclamadoEn: null })
-    expect(await reintentarAvisosPendientes(new Date(alas920('2026-12-28').getTime() + 5 * MIN))).toBe(1)
+    expect(await reintentar(new Date(alas920('2026-12-28').getTime() + 5 * MIN))).toBe(1)
     expect(envio).toHaveBeenCalledTimes(2)
     expect(enviado(1).idempotencyKey).toBe(enviado(0).idempotencyKey)
     expect(enviado(0).idempotencyKey).toBe(`aviso-${avisos[0].id}`)
@@ -415,17 +459,17 @@ describe('una vez, aunque se pierda una respuesta', () => {
   it('al quinto intento fallido queda FALLIDO con logger.error, y ya no se reintenta', async () => {
     sembrarAviso({ intentos: 4 })
     envio.mockResolvedValue(false)
-    expect(await reintentarAvisosPendientes(alas920('2026-12-28'))).toBe(0)
+    expect(await reintentar(alas920('2026-12-28'))).toBe(0)
     expect(avisos[0]).toMatchObject({ estado: 'FALLIDO', intentos: 5 })
     expect(erroresDeAvisos()).toEqual([[expect.any(String), expect.objectContaining({ venueId: V, tipo: 'VENCE_7D' })]])
     envio.mockClear()
-    await reintentarAvisosPendientes(alas920('2026-12-28'))
+    await reintentar(alas920('2026-12-28'))
     expect(envio).not.toHaveBeenCalled()
   })
 
   it('con más de 20 h desde que se registró: FALLIDO sin mandar (Resend sólo recuerda la llave 24 h)', async () => {
     sembrarAviso({ createdAt: new Date(alas920('2026-12-28').getTime() - 21 * HORA), intentos: 1 })
-    expect(await reintentarAvisosPendientes(alas920('2026-12-28'))).toBe(0)
+    expect(await reintentar(alas920('2026-12-28'))).toBe(0)
     expect(envio).not.toHaveBeenCalled()
     expect(avisos[0].estado).toBe('FALLIDO')
     expect(erroresDeAvisos()).toHaveLength(1)
@@ -434,7 +478,7 @@ describe('una vez, aunque se pierda una respuesta', () => {
   it('un aviso que ya no aplica al reintentarse (pagó entre medio) queda DESCARTADO, sin mandar ni logger.error', async () => {
     sembrarAviso({ intentos: 1 })
     manda({ finDeCobertura: new Date(FIN.getTime() + 30 * DIA) })
-    expect(await reintentarAvisosPendientes(alas920('2026-12-28'))).toBe(0)
+    expect(await reintentar(alas920('2026-12-28'))).toBe(0)
     expect(envio).not.toHaveBeenCalled()
     expect(avisos[0].estado).toBe('DESCARTADO')
     expect(erroresDeAvisos()).toHaveLength(0)
@@ -446,12 +490,12 @@ describe('una vez, aunque se pierda una respuesta', () => {
     expect(avisos[0].estado).toBe('FALLIDO')
     expect(envio).not.toHaveBeenCalled()
     expect(logger.warn).toHaveBeenCalledWith(expect.stringContaining('Avisos del plan'), expect.objectContaining({ venueId: V }))
-    expect(await reintentarAvisosPendientes(alas920('2026-12-28'))).toBe(0)
+    expect(await reintentar(alas920('2026-12-28'))).toBe(0)
     expect(resolvePlanNotificationTarget).toHaveBeenCalledTimes(1)
   })
 
   it('el reintento lee hasta 50 pendientes, los más viejos primero', async () => {
-    await reintentarAvisosPendientes(alas920('2026-12-28'))
+    await reintentar(alas920('2026-12-28'))
     expect(prismaMock.avisoDelPlan.findMany).toHaveBeenCalledWith(
       expect.objectContaining({ where: { estado: 'PENDIENTE' }, orderBy: [{ createdAt: 'asc' }, { id: 'asc' }], take: 50 }),
     )
@@ -533,6 +577,6 @@ describe('los tipos del bloque E', () => {
   it('COBRO_FALLIDO e IMPORTE_CAMBIO lanzan y no registran nada', async () => {
     await expect(mandarAviso(V, 'COBRO_FALLIDO', PARA_EL_4_ENE)).rejects.toThrow('Aviso del bloque E')
     await expect(mandarAviso(V, 'IMPORTE_CAMBIO', PARA_EL_4_ENE, { importeCents: 100 })).rejects.toThrow('Aviso del bloque E')
-    expect(prismaMock.avisoDelPlan.upsert).not.toHaveBeenCalled()
+    expect(prismaMock.avisoDelPlan.createMany).not.toHaveBeenCalled()
   })
 })

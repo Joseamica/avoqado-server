@@ -181,7 +181,8 @@ async function marcarFallido(id: string, venueId: string, tipo: TipoDeAviso, mot
 
 /**
  * Manda UNA vez el aviso `tipo` del negocio para `paraFecha` (se guarda como medianoche UTC de su fecha UTC). `true` sólo si esta llamada
- * lo mandó. Registra → reclama (CAS) → vuelve a comprobar que aplica (con `ahora`) → manda con `aviso-<id>`. Un fallo o una respuesta
+ * lo mandó. Registra → reclama (CAS) → vuelve a comprobar que aplica (con `ahora`) → manda con `aviso-<id>`. `ahora` sólo decide el
+ * negocio (qué día es, si el aviso aplica); el apartado de 5 min y el plazo de 20 h usan el reloj real. Un fallo o una respuesta
  * perdida lo deja PENDIENTE con un intento más, para `reintentarAvisosPendientes`; con 5 intentos o más de 20 h, FALLIDO.
  */
 export async function mandarAviso(
@@ -194,25 +195,30 @@ export async function mandarAviso(
   if (DEL_BLOQUE_E.includes(tipo)) throw new Error('Aviso del bloque E')
   const dia = diaLocal(paraFecha, 'UTC')
 
-  const fila = await prisma.avisoDelPlan.upsert({
-    where: { venueId_tipo_paraFecha: { venueId, tipo, paraFecha: dia } },
-    create: { venueId, tipo, paraFecha: dia },
-    update: {},
+  // INSERT … ON CONFLICT DO NOTHING y después la fila: dos llamadas a la vez para el mismo aviso no chocan (un `upsert` de Prisma
+  // aquí no es atómico y la segunda truena con P2002; lo probó la integración).
+  const llave = { venueId, tipo, paraFecha: dia }
+  await prisma.avisoDelPlan.createMany({ data: [llave], skipDuplicates: true })
+  const fila = await prisma.avisoDelPlan.findUniqueOrThrow({
+    where: { venueId_tipo_paraFecha: llave },
     select: { id: true, estado: true, intentos: true, createdAt: true },
   })
   if (fila.estado !== 'PENDIENTE') return false
+  // El apartado y los plazos miden tiempo real: con el reloj de ESTE momento, nunca con `ahora` (la hora en que empezó la pasada). Una
+  // pasada de más de 5 min que apartara con su `ahora` dejaría la fila con cara de abandonada, y otra pasada la mandaría también.
+  const reloj = new Date()
   const reclamo = await prisma.avisoDelPlan.updateMany({
     where: {
       id: fila.id,
       estado: 'PENDIENTE',
-      OR: [{ reclamadoEn: null }, { reclamadoEn: { lt: new Date(ahora.getTime() - RECLAMO_VENCIDO_MS) } }],
+      OR: [{ reclamadoEn: null }, { reclamadoEn: { lt: new Date(reloj.getTime() - RECLAMO_VENCIDO_MS) } }],
     },
-    data: { reclamadoEn: ahora },
+    data: { reclamadoEn: reloj },
   })
   if (reclamo.count === 0) return false // otro proceso lo está mandando
 
   try {
-    if (fila.intentos >= MAX_INTENTOS || ahora.getTime() - fila.createdAt.getTime() > VIDA_MAXIMA_MS)
+    if (fila.intentos >= MAX_INTENTOS || reloj.getTime() - fila.createdAt.getTime() > VIDA_MAXIMA_MS)
       return await marcarFallido(fila.id, venueId, tipo, 'se acabaron los intentos o el plazo de la llave', 'error')
 
     const venue = await prisma.venue.findUnique({ where: { id: venueId }, select: { slug: true, timezone: true } })
@@ -230,7 +236,7 @@ export async function mandarAviso(
       idempotencyKey: `aviso-${fila.id}`,
     })
     if (ok) {
-      await prisma.avisoDelPlan.update({ where: { id: fila.id }, data: { estado: 'ENVIADO', enviadoEn: ahora } })
+      await prisma.avisoDelPlan.update({ where: { id: fila.id }, data: { estado: 'ENVIADO', enviadoEn: new Date() } })
       return true
     }
   } catch (error) {

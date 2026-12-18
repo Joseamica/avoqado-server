@@ -1,0 +1,149 @@
+// Planes libres D4 (revisión): un correo del plan sale UNA vez contra Postgres de verdad. Dos llamadas a la vez para el mismo aviso
+// mandan uno; un apartado de hace 1 min se respeta y uno de hace 6 min se retoma (el apartado mide el reloj real, no el `ahora` de la
+// pasada); y un aviso que ya no aplica queda DESCARTADO sin mandar. Sólo se simulan el envío a Resend, la destinataria y la oferta vigente.
+import prisma from '@/utils/prismaClient'
+import { ofertaVigente } from '@/services/billing/planOffer'
+import emailService from '@/services/email.service'
+import { crearContratoLocal } from '@/services/planesLibres/contratoLocal.service'
+import { diaLocal, mandarAviso } from '@/services/planesLibres/avisosDelPlan.service'
+import { resolvePlanNotificationTarget } from '@/services/access/planNotification.service'
+import { definicionV2DePrueba } from '../../__helpers__/planOfferFixtures'
+
+jest.mock('@/services/billing/planOffer', () => ({
+  ...jest.requireActual('@/services/billing/planOffer'),
+  ofertaVigente: jest.fn(),
+}))
+jest.mock('@/services/access/planNotification.service', () => ({
+  ...jest.requireActual('@/services/access/planNotification.service'),
+  resolvePlanNotificationTarget: jest.fn(),
+}))
+
+const stamp = `${Date.now()}${process.pid}`
+const MIN = 60_000
+const DIA = 86_400_000
+const ZONA = 'America/Mexico_City'
+const OFERTA = 900_000 + (Date.now() % 90_000)
+let n = 0
+const ids = { orgs: [] as string[], venues: [] as string[], oferta: '' }
+let envio: jest.SpyInstance
+
+beforeAll(async () => {
+  const v = await prisma.planOfferVersion.create({
+    data: { status: 'SUPERSEDED', number: OFERTA, definition: definicionV2DePrueba() as object, createdById: 'd4-test' },
+  })
+  ids.oferta = v.id
+})
+
+beforeEach(() => {
+  ;(ofertaVigente as jest.Mock).mockResolvedValue({
+    number: OFERTA,
+    versionId: ids.oferta,
+    definition: definicionV2DePrueba(),
+    respaldo: false,
+  })
+  ;(resolvePlanNotificationTarget as jest.Mock).mockResolvedValue({
+    email: 'duena@example.test',
+    locale: 'es',
+    venueName: 'Negocio de prueba',
+    ownerName: null,
+  })
+  // Resend tarda un poco: así las dos llamadas de (a) están en vuelo a la vez.
+  envio = jest
+    .spyOn(emailService, 'sendEmail')
+    .mockImplementation(() => new Promise(resolve => setTimeout(() => resolve(true), 300)) as Promise<boolean>)
+})
+
+afterEach(() => jest.restoreAllMocks())
+
+afterAll(async () => {
+  if (ids.venues.length) {
+    const deEstos = { venueId: { in: ids.venues } }
+    await prisma.avisoDelPlan.deleteMany({ where: deEstos })
+    await prisma.toqueDeFuncionCerrada.deleteMany({ where: deEstos })
+    await prisma.activityLog.deleteMany({ where: deEstos })
+    await prisma.capabilityGrant.deleteMany({ where: deEstos })
+    await prisma.contratoLocal.deleteMany({ where: deEstos })
+    await prisma.venueFeature.deleteMany({ where: deEstos })
+    await prisma.venue.deleteMany({ where: { id: { in: ids.venues } } })
+  }
+  if (ids.orgs.length) await prisma.organization.deleteMany({ where: { id: { in: ids.orgs } } })
+  if (ids.oferta) await prisma.planOfferVersion.delete({ where: { id: ids.oferta } })
+  await prisma.$disconnect()
+})
+
+/** Un negocio con un plan Básico local que termina dentro de `diasParaElFin` días (a esta misma hora). */
+async function negocioConPlan(diasParaElFin: number) {
+  const id = `neg-d4${stamp}-${++n}`
+  const org = await prisma.organization.create({ data: { name: `Org ${id}`, email: `${id}@example.test`, phone: '5550000000' } })
+  const venue = await prisma.venue.create({ data: { organizationId: org.id, name: `Negocio ${id}`, slug: id, timezone: ZONA } })
+  ids.orgs.push(org.id)
+  ids.venues.push(venue.id)
+  const endsAt = new Date(Date.now() + diasParaElFin * DIA)
+  await prisma.$transaction(tx =>
+    crearContratoLocal(tx, {
+      venueId: venue.id,
+      tipo: 'CORTESIA',
+      planId: 'BASICO_2',
+      ofertaNumero: OFERTA,
+      featureCodes: ['LOYALTY_PROGRAM'],
+      seatCap: 3,
+      startsAt: new Date(Date.now() - DIA),
+      endsAt,
+    }),
+  )
+  return { venueId: venue.id, endsAt }
+}
+
+const filas = (venueId: string) => prisma.avisoDelPlan.findMany({ where: { venueId }, take: 10 })
+
+describe('D4 · el correo del plan sale una vez (Postgres de verdad)', () => {
+  it('(a) dos llamadas a la vez para el mismo aviso: un solo envío y una fila ENVIADO', async () => {
+    const { venueId, endsAt } = await negocioConPlan(7)
+    const paraFecha = diaLocal(endsAt, ZONA)
+
+    const resultados = await Promise.all([mandarAviso(venueId, 'VENCE_7D', paraFecha), mandarAviso(venueId, 'VENCE_7D', paraFecha)])
+
+    expect(resultados.sort()).toEqual([false, true])
+    expect(envio).toHaveBeenCalledTimes(1)
+    const todas = await filas(venueId)
+    expect(todas).toHaveLength(1)
+    const [fila] = todas
+    expect(fila).toMatchObject({ tipo: 'VENCE_7D', paraFecha, estado: 'ENVIADO', intentos: 0 })
+    expect(envio.mock.calls[0][0]).toMatchObject({ idempotencyKey: `aviso-${fila.id}` })
+  }, 30_000)
+
+  it('(b) un apartado de hace 1 min no se retoma; uno de hace 6 min sí, y con la misma llave', async () => {
+    const { venueId, endsAt } = await negocioConPlan(7)
+    const paraFecha = diaLocal(endsAt, ZONA)
+    const fila = await prisma.avisoDelPlan.create({
+      data: { venueId, tipo: 'VENCE_7D', paraFecha, reclamadoEn: new Date(Date.now() - 1 * MIN) },
+    })
+
+    expect(await mandarAviso(venueId, 'VENCE_7D', paraFecha)).toBe(false)
+    expect(envio).not.toHaveBeenCalled()
+    expect(await prisma.avisoDelPlan.findUniqueOrThrow({ where: { id: fila.id } })).toMatchObject({
+      estado: 'PENDIENTE',
+      reclamadoEn: fila.reclamadoEn,
+    })
+
+    await prisma.avisoDelPlan.update({ where: { id: fila.id }, data: { reclamadoEn: new Date(Date.now() - 6 * MIN) } })
+    const antes = Date.now()
+    expect(await mandarAviso(venueId, 'VENCE_7D', paraFecha)).toBe(true)
+    expect(envio).toHaveBeenCalledTimes(1)
+    expect(envio.mock.calls[0][0]).toMatchObject({ idempotencyKey: `aviso-${fila.id}` })
+    const despues = await prisma.avisoDelPlan.findUniqueOrThrow({ where: { id: fila.id } })
+    expect(despues.estado).toBe('ENVIADO')
+    // Lo apartó con el reloj de ese momento.
+    expect(despues.reclamadoEn!.getTime()).toBeGreaterThanOrEqual(antes - 1000)
+  }, 30_000)
+
+  it('(c) un aviso que ya no aplica (el plan ya se pagó y termina en 37 días) queda DESCARTADO sin mandar', async () => {
+    const { venueId, endsAt } = await negocioConPlan(37)
+    // El aviso de «vence en 7 días» que se registró cuando el plan terminaba 30 días antes.
+    const paraFecha = diaLocal(new Date(endsAt.getTime() - 30 * DIA), ZONA)
+
+    expect(await mandarAviso(venueId, 'VENCE_7D', paraFecha)).toBe(false)
+    expect(envio).not.toHaveBeenCalled()
+    expect(await filas(venueId)).toEqual([expect.objectContaining({ tipo: 'VENCE_7D', paraFecha, estado: 'DESCARTADO', intentos: 0 })])
+  }, 30_000)
+})
