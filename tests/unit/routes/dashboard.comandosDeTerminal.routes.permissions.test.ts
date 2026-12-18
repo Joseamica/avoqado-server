@@ -9,7 +9,7 @@ import { StaffRole } from '@prisma/client'
 import dashboardRouter from '@/routes/dashboard.routes'
 import { getAllIndividualPermissions, hasPermission } from '@/lib/permissions'
 import { DEPENDENCIAS_DEL_EDITOR, loQueNecesita } from '@/lib/dependenciasDelEditor'
-import { filaConcede, type FilaDeRol } from '@/lib/permisosDelRol'
+import { filaConcede, PERMISOS_FUERA_DEL_CATALOGO, type FilaDeRol } from '@/lib/permisosDelRol'
 
 function permisosDeLaRuta(method: string, routePath: string): string[] {
   for (const layer of (dashboardRouter as any).stack ?? []) {
@@ -53,20 +53,24 @@ describe('Comandos masivos, programados y geovallas piden el nombre de su casill
     expect(permisosDeLaRuta(method, ruta)).toEqual([casilla, 'tpv:command'])
   })
 
-  it('cada nombre que piden es una casilla del editor (la puede guardar un puesto y un conjunto)', () => {
-    const casillas = new Set(getAllIndividualPermissions())
-    expect(RUTAS.map(([, , p]) => p).filter(p => !casillas.has(p))).toEqual([])
+  it('«Enviar comandos masivos» es casilla del editor (la puede guardar un puesto y un conjunto)', () => {
+    expect(getAllIndividualPermissions()).toContain('tpv:command:bulk')
   })
 
-  it.each(['tpv:command:bulk', 'tpv:command:schedule', 'tpv:command:geofence'])(
-    'marcar «%s» arrastra en el editor lo que su ruta pide; con eso pasa, sin la casilla no',
-    casilla => {
-      expect(loQueNecesita(casilla).sort()).toEqual(['tpv:command', 'tpv:read'])
-      const lista = [casilla, ...loQueNecesita(casilla)]
-      expect([casilla, 'tpv:command'].every(p => filaConcede(StaffRole.MANAGER, exacta(lista), p))).toBe(true)
-      expect(filaConcede(StaffRole.ADMIN, exacta(['tpv:read', 'tpv:command']), casilla)).toBe(false)
-    },
-  )
+  // hz:30cef9bc:D1 (18-dic-2026): programar y geovallas no tienen pantalla ni nada que ejecute sus reglas. Sin casilla hasta que
+  // existan: el dueño no ve una opción que no hace nada. Sus nombres siguen conocidos (regla 5) y sólo llegan por comodín.
+  it.each(['tpv:command:schedule', 'tpv:command:geofence'])('«%s» ya no es casilla, sigue conocido y sin dependencias del editor', p => {
+    expect(getAllIndividualPermissions()).not.toContain(p)
+    expect(PERMISOS_FUERA_DEL_CATALOGO).toContain(p)
+    expect(DEPENDENCIAS_DEL_EDITOR[p]).toBeUndefined()
+  })
+
+  it.each(['tpv:command:bulk'])('marcar «%s» arrastra en el editor lo que su ruta pide; con eso pasa, sin la casilla no', casilla => {
+    expect(loQueNecesita(casilla).sort()).toEqual(['tpv:command', 'tpv:read'])
+    const lista = [casilla, ...loQueNecesita(casilla)]
+    expect([casilla, 'tpv:command'].every(p => filaConcede(StaffRole.MANAGER, exacta(lista), p))).toBe(true)
+    expect(filaConcede(StaffRole.ADMIN, exacta(['tpv:read', 'tpv:command']), casilla)).toBe(false)
+  })
 
   it('de fábrica: el ADMIN (tpv:*) las tiene y el GERENTE no, como dice el catálogo («ADMIN+»)', () => {
     for (const p of ['tpv:command:bulk', 'tpv:command:schedule', 'tpv:command:geofence']) {

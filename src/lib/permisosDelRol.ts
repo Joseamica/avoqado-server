@@ -85,6 +85,10 @@ export const PERMISOS_FUERA_DEL_CATALOGO = [
   'tpv-commands:read',
   'tpv-commands:schedule',
   'tpv-commands:geofence',
+  // Sin casilla hasta que exista la función (hz:30cef9bc:D1, 18-dic-2026): nada ejecuta sus reglas ni hay pantalla. Sus rutas
+  // los siguen pidiendo; sólo llegan por comodín (`tpv:*` del ADMIN, `*:*`).
+  'tpv:command:schedule',
+  'tpv:command:geofence',
   'delivery-channels:connect',
   // Los pide una ruta y sólo llegan por fábrica, dependencia o comodín (Codex v6-r2 #12).
   'venues:manage',

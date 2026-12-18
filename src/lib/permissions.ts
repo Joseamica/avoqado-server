@@ -2121,8 +2121,8 @@ export const INDIVIDUAL_PERMISSIONS_BY_RESOURCE: Record<string, string[]> = {
     'tpv:command:config',
     'tpv:command:wipe',
     'tpv:command:bulk',
-    'tpv:command:schedule',
-    'tpv:command:geofence',
+    // «Programar comandos» y «Gestionar geovallas» sin casilla hasta que exista la función (hz:30cef9bc:D1, 18-dic-2026):
+    // nada ejecuta sus reglas. Sus nombres siguen en `PERMISOS_FUERA_DEL_CATALOGO` (regla 5: un nombre conocido no se quita).
   ],
   inventory: [
     'inventory:read',
