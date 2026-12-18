@@ -280,6 +280,16 @@ describe('GET /mcp-oauth/google/vuelta', () => {
     expect(ligar).not.toHaveBeenCalled()
   })
 
+  it('si falla la base al buscar sus organizaciones, no le dice que no tiene (Codex r1 #2)', async () => {
+    db.staffOrganization.findFirst.mockRejectedValue(new Error('connect ECONNREFUSED 10.0.0.1'))
+    db.staffVenue.findFirst.mockRejectedValue(new Error('connect ECONNREFUSED 10.0.0.1'))
+    const r = await irYVolver()
+    expect(r.status).toBe(500)
+    expect(r.text).toContain('No se pudo conectar. Intenta de nuevo.')
+    expect(r.text).not.toContain('no tiene una organización')
+    expect(ligar).not.toHaveBeenCalled()
+  })
+
   it('una falla de la base no se disfraza de «cuenta incorrecta» ni enseña su texto', async () => {
     db.staff.findUnique.mockRejectedValue(new Error('connect ECONNREFUSED 10.0.0.1'))
     const r = await irYVolver()

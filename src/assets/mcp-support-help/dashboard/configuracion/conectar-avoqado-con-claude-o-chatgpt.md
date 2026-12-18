@@ -38,9 +38,9 @@ El conector cubre la operación diaria: ventas y reportes, órdenes, pagos y ree
 
 1. En Claude, abre **Customize > Connectors** y busca **Avoqado**. Si lo agregas manualmente, usa la dirección `https://api.avoqado.io/mcp/directory`.
 2. Pulsa **Conectar**. Se abre la página de Avoqado. Entra igual que en tu panel:
-   - **Con Google:** toca **Continuar con Google**, elige tu cuenta y luego toca **Conectar como** (sale tu correo).
+   - **Con Google:** toca **Continuar con Google** y elige tu cuenta.
    - **Con contraseña:** escribe tu correo y contraseña de Avoqado y toca **Autorizar acceso**.
-3. Si perteneces a varias organizaciones, elige con cuál quieres conectar y toca **Conectar**.
+3. Confirma la conexión. Con Google, toca **Conectar como** (sale tu correo). Si perteneces a varias organizaciones, sale la lista en su lugar: elige con cuál quieres conectar y toca **Conectar**.
 4. Al volver a Claude, la conexión aparece activa.
 5. Haz una pregunta, por ejemplo:
    - «¿Cómo van las ventas de hoy en todas mis sucursales?»
@@ -56,7 +56,7 @@ En ChatGPT los pasos son equivalentes desde su sección de aplicaciones o conect
 
 ## Problemas frecuentes
 
-- **«Correo o contraseña incorrectos»:** si abriste tu cuenta con Google, no tienes contraseña de Avoqado. Toca **Continuar con Google** y elige esa misma cuenta.
+- **«Correo o contraseña incorrectos»:** si abriste tu cuenta con Google, no tienes contraseña de Avoqado. Toca **Continuar con Google** y elige esa misma cuenta. Si no ves ese botón, entra a dashboard.avoqado.io con Google en ese mismo navegador y vuelve a pulsar **Conectar** en tu asistente.
 - **«Esta cuenta todavía no está ligada a Google»:** entra con tu correo y contraseña.
 - **«No encontramos una cuenta de Avoqado con ese correo»:** elegiste otra cuenta de Google. Toca **Continuar con Google** otra vez y elige el correo con el que entras a Avoqado.
 - **«Este intento ya no sirve»:** regresa a Claude o ChatGPT y vuelve a pulsar **Conectar**.

@@ -145,7 +145,8 @@ export function googleParaElConector() {
         )
         const staff = await cuentaDeGoogle(google, email => prisma.staff.findUnique({ where: { email }, select: CUENTA }))
         // Antes de ligar, como el POS: quien no puede entrar no cambia nada de su cuenta.
-        const organizationId = await resolveActiveOrganizationId(staff.id).catch(() => {
+        const organizationId = await resolveActiveOrganizationId(staff.id).catch((e: Error) => {
+          if (!e.message.startsWith('Staff has no organization')) throw e // la base falló: no es que no tenga
           throw new UnauthorizedError('Tu cuenta no tiene una organización ni local activo.', 'NO_VENUE_ACCESS')
         })
         const { aplicada } = await ligarCuentaConGoogle(staff, google, organizationId, { siempreEscribir: true })
