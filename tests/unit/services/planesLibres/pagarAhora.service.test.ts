@@ -8,9 +8,11 @@ import { ConflictError } from '@/errors/AppError'
 import logger from '@/config/logger'
 
 const mockFin = jest.fn()
+const mockObligacion = jest.fn()
 jest.mock('@/services/planesLibres/planQueManda', () => ({
   ...jest.requireActual('@/services/planesLibres/planQueManda'),
-  finDeCobertura: (...a: unknown[]) => mockFin(...a),
+  // Ola E r4: el plazo sale del estado común (la cobertura y la obligación).
+  estadoDelPlan: async (...a: unknown[]) => ({ manda: { finDeCobertura: await mockFin(...a) }, obligacion: mockObligacion() ?? null }),
 }))
 const mockQuote = jest.fn()
 const mockAccept = jest.fn()
@@ -49,7 +51,8 @@ jest.mock('@/services/stripe.service', () => ({
 }))
 jest.mock('stripe')
 
-import { esDeEsteCiclo, pagarAhora } from '@/services/planesLibres/cobroAlVencer/pagarAhora.service'
+import { pagarAhora } from '@/services/planesLibres/cobroAlVencer/pagarAhora.service'
+import { esDeEsteCiclo } from '@/services/planesLibres/planQueManda'
 
 const VENUE = 'cven1'
 const STAFF = 'staff_1'

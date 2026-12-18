@@ -15,10 +15,18 @@ const mockFin = jest.fn()
 const mockCubre = jest.fn()
 /** `loQueVence(...).fin`, el día en que el cobro al vencer cobra; sin otro valor, el mismo que `finDeCobertura`. */
 const mockVence = jest.fn()
+/** Ola E r4: lo que ella autorizó pagar en el estado común (null = nada; su cálculo se prueba en `planQueManda`). */
+const mockObligacion = jest.fn()
 jest.mock('@/services/planesLibres/planQueManda', () => ({
   ...jest.requireActual('@/services/planesLibres/planQueManda'),
   finDeCobertura: (...a: unknown[]) => mockFin(...a),
   loQueVence: async (...a: unknown[]) => ({ alFin: await mockCubre(...a), fin: await mockVence(...a) }),
+  estadoDelPlan: async (...a: unknown[]) => ({
+    manda: { finDeCobertura: await mockFin(...a) },
+    alFin: await mockCubre(...a),
+    fin: await mockVence(...a),
+    obligacion: (await mockObligacion(...a)) ?? null,
+  }),
   tomarCandadosDelPlan: jest.fn().mockResolvedValue(true),
 }))
 const s = {
@@ -185,6 +193,7 @@ beforeEach(() => {
   mockFin.mockResolvedValue(FIN)
   mockVence.mockImplementation((...a: unknown[]) => mockFin(...a))
   mockCubre.mockResolvedValue({ fuente: 'LOCAL', tipo: 'PRUEBA', contratoId: 'cl_1', planId: 'PRO' })
+  mockObligacion.mockReset()
   s.crearSetupIntent.mockResolvedValue('seti_1_secret')
   s.setupIntent.mockResolvedValue(siDe(meta()))
   s.pmRetrieve.mockImplementation(async (id: string) => tarjeta(id, `fp_${id}`))
@@ -640,5 +649,101 @@ describe('lectura incompleta del plan (olas 11-13 de D)', () => {
     expect(r).toMatchObject({ aplicada: true, mensaje: 'Listo. Tu tarjeta quedó guardada' })
     expect(apuntes).toHaveLength(1)
     expect(mockFin).toHaveBeenLastCalledWith(VENUE, expect.any(Date), expect.anything(), { degradar: true })
+  })
+})
+
+// Ola E r4 (b1e r2 #4, Astra camino 1): «Cambiar tarjeta» cambia SÓLO la tarjeta. El plan, la publicación, la versión, el intervalo y el
+// importe son los del apunte (lo que ella autorizó pagar), aunque una cortesía de otro plan termine la cobertura; y se confirma sólo
+// si el apunte sigue igual que cuando abrió la ventana.
+describe('ola E r4 · «Cambiar tarjeta» conserva lo que autorizó', () => {
+  const BASICO = apunte({
+    planId: 'BASICO_2',
+    publicationId: 'pub_basico',
+    importeCents: 49900,
+    ofertaNumero: 5,
+    revision: 3,
+  })
+  const obligacionDe = (a: any) => ({
+    tipo: 'APUNTE',
+    id: a.id,
+    planId: a.planId,
+    ofertaNumero: a.ofertaNumero,
+    intervalo: a.intervalo,
+    importeCents: a.importeCents,
+    seCobraEl: FIN,
+    hasta: null,
+    estado: 'AL_DIA',
+    apunte: { ...a },
+  })
+  beforeEach(() => {
+    apuntes.push({ ...BASICO })
+    // Encima, una cortesía Premium más larga: es la que termina la cobertura.
+    mockCubre.mockResolvedValue({ fuente: 'LOCAL', tipo: 'CORTESIA', contratoId: 'cl_cortesia', planId: 'PREMIUM' })
+    mockObligacion.mockImplementation(async () => obligacionDe(apuntes[0]))
+  })
+
+  it('Básico con su tarjeta y una cortesía Premium encima: cambiar la tarjeta guarda el MISMO Básico (no «se cobra hoy»)', async () => {
+    const r = await prepararTarjeta(VENUE, 'staff_1', { planId: 'BASICO_2', intervalo: 'MONTHLY' })
+    expect(r.importeCents).toBe(49900)
+    // Sin leer la publicación de la versión vigente: la del apunte.
+    expect(prismaMock.planOfferVersion.findFirst).not.toHaveBeenCalled()
+    const metadatos = s.crearSetupIntent.mock.calls[0][1]
+    expect(metadatos).toEqual(
+      expect.objectContaining({
+        planId: 'BASICO_2',
+        publicationId: 'pub_basico',
+        importeCents: '49900',
+        ofertaNumero: '5',
+        apunteId: 'cav_1',
+        apunteRevision: '3',
+      }),
+    )
+    s.setupIntent.mockResolvedValue(siDe(metadatos))
+    const aplicada = await aplicarTarjeta('seti_1', VENUE)
+    expect(aplicada.aplicada).toBe(true)
+    expect(apuntes.map(a => a.estado)).toEqual(['REEMPLAZADO', 'PENDIENTE'])
+    expect(apuntes[1]).toEqual(
+      expect.objectContaining({
+        planId: 'BASICO_2',
+        publicationId: 'pub_basico',
+        intervalo: 'MONTHLY',
+        importeCents: 49900,
+        ofertaNumero: 5,
+        stripePaymentMethodId: 'pm_nueva',
+      }),
+    )
+  })
+
+  it('pedir otro plan sigue siendo «se cobra hoy»; pedir otro intervalo, «cámbialo en Tu plan»', async () => {
+    await expect(prepararTarjeta(VENUE, 'staff_1', { planId: 'PREMIUM', intervalo: 'MONTHLY' })).rejects.toMatchObject({
+      code: 'CAMBIO_SE_COBRA_HOY',
+    })
+    await expect(prepararTarjeta(VENUE, 'staff_1', { planId: 'BASICO_2', intervalo: 'YEARLY' })).rejects.toMatchObject({
+      statusCode: 409,
+      code: 'CAMBIAR_TARJETA_CONSERVA_EL_PLAN',
+    })
+    expect(venue.revisionDeTarjeta).toBe(4)
+    expect(s.crearSetupIntent).not.toHaveBeenCalled()
+  })
+
+  it('la confirmación vieja (el apunte cambió después de abrir la ventana) se rechaza y desliga la tarjeta nueva', async () => {
+    await prepararTarjeta(VENUE, 'staff_1', { planId: 'BASICO_2', intervalo: 'MONTHLY' })
+    const metadatos = s.crearSetupIntent.mock.calls[0][1]
+    // Mientras la ventana sigue abierta, el apunte cambió (otra revisión) sin tocar la del negocio.
+    apuntes[0].revision = 4
+    s.setupIntent.mockResolvedValue(siDe(metadatos))
+    const r = await aplicarTarjeta('seti_1', VENUE)
+    expect(r).toMatchObject({ aplicada: false, mensaje: 'Esta tarjeta no se guardó: hubo otro cambio después. Revisa tu plan.' })
+    expect(apuntes).toHaveLength(1)
+    expect(apuntes[0].estado).toBe('PENDIENTE')
+    expect(s.detach).toHaveBeenCalledWith('pm_nueva', {}, expect.anything())
+  })
+
+  it('los metadatos no mandan: aunque digan otro plan o importe, se copia lo del apunte', async () => {
+    await prepararTarjeta(VENUE, 'staff_1', { planId: 'BASICO_2', intervalo: 'MONTHLY' })
+    const metadatos = { ...s.crearSetupIntent.mock.calls[0][1], planId: 'PREMIUM', importeCents: '1' }
+    s.setupIntent.mockResolvedValue(siDe(metadatos))
+    await aplicarTarjeta('seti_1', VENUE)
+    expect(apuntes[1]).toEqual(expect.objectContaining({ planId: 'BASICO_2', importeCents: 49900 }))
   })
 })

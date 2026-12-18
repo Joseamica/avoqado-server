@@ -1,7 +1,8 @@
 /**
  * Planes libres E4 (R34, R37, E7): la tarjeta que la dueña deja para el día que termina su plan (el apunte `CobroAlVencer`).
  *
- * - `prepararTarjeta`: con cobertura vigente y sin tarjeta viva, sólo para el plan que la cubre (otro plan se cobra hoy, R31). Sube
+ * - `prepararTarjeta`: con cobertura vigente y sin tarjeta viva, sólo para el plan que la cubre (otro plan se cobra hoy, R31); con un
+ *   apunte pendiente («Cambiar tarjeta», ola E r4), el plan, la publicación, la versión, el intervalo y el importe del apunte. Sube
  *   `Venue.revisionDeTarjeta` bajo los candados del plan y DESPUÉS abre el SetupIntent con esa revisión en sus metadatos (R37).
  * - `aplicarTarjeta`: la ruta de confirmar y el webhook `setup_intent.succeeded`; repetida, devuelve lo mismo (el `setupIntentId` es
  *   único). Sólo la revisión vigente crea (o reemplaza) el apunte; una ventana vieja desliga su tarjeta. Guarda la tarjeta que sigue
@@ -34,6 +35,8 @@ import { cerrarCompraDeApunte } from '@/services/launchCampaigns/hybridProvision
 import { listasDeLaVersion, MENSAJE_COMPRA_DE_PLAN_APAGADA, sigueViva } from '../compraDePlan.service'
 import {
   cobroEnCursoSiVencio,
+  esDeEsteCiclo,
+  estadoDelPlan,
   finDeCobertura,
   GRACIA_DIAS,
   loQueVence,
@@ -63,6 +66,11 @@ const YA_SE_HABIA_COBRADO = 'Tu tarjeta ya se había cobrado y tu plan sigue. Si
 const sinCobertura = () => new ConflictError('Tu plan ya no está cubierto. Págalo desde Tu plan: se cobra hoy.', 'SIN_COBERTURA')
 const cambioSeCobraHoy = (planId: string) =>
   new ConflictError('Cambiar a otro plan se cobra hoy. Cámbialo desde Tu plan: se cobra hoy.', 'CAMBIO_SE_COBRA_HOY', { planId })
+const otroIntervalo = () =>
+  new ConflictError(
+    'Cambiar tarjeta conserva tu plan y cada cuándo se cobra. Para pagar cada mes o 12 meses, cámbialo en Tu plan.',
+    'CAMBIAR_TARJETA_CONSERVA_EL_PLAN',
+  )
 const mensajeDeCobro = (fin: Date | null, zona: string | null) =>
   fin ? `Listo. Tu tarjeta se cobrará al terminar tu plan, el ${fechaCorta(fin, zona)}` : 'Listo. Tu tarjeta quedó guardada'
 
@@ -131,13 +139,20 @@ export async function prepararTarjeta(
 ): Promise<{ clientSecret: string; importeCents: number; revisionDeTarjeta: number }> {
   if (!PLANES_LIBRES_LISTOS) throw apagado()
   const ahora = new Date()
-  const fin = await finDeCobertura(venueId, ahora)
-  const cubre = fin && fin > ahora ? (await loQueVence(venueId, ahora)).alFin : null
+  const { manda, alFin, obligacion } = await estadoDelPlan(venueId, ahora)
+  const fin = manda.finDeCobertura
+  const cubre = fin && fin > ahora ? alFin : null
   if (!cubre) throw sinCobertura()
+  // Ola E r4 (b1e r2 #4): «Cambiar tarjeta» conserva lo que ella autorizó en su apunte (plan, publicación, versión, intervalo e
+  // importe), aunque una cortesía de otro plan termine la cobertura; el SetupIntent lleva el apunte y su revisión para confirmarlo.
+  const apunte = obligacion?.tipo === 'APUNTE' && obligacion.estado === 'AL_DIA' ? obligacion.apunte : undefined
   // Otro plan no espera al vencimiento: se compra hoy (R31, E2).
-  if (cubre.planId !== i.planId) throw cambioSeCobraHoy(i.planId)
+  if ((apunte?.planId ?? cubre.planId) !== i.planId) throw cambioSeCobraHoy(i.planId)
+  if (apunte && apunte.intervalo !== i.intervalo) throw otroIntervalo()
   await exigirSinTarjetaViva(venueId)
-  const { publicationId, importeCents, numero } = await publicacionDe(prisma, venueId, cubre, i.intervalo)
+  const { publicationId, importeCents, numero } = apunte
+    ? { publicationId: apunte.publicationId, importeCents: apunte.importeCents, numero: apunte.ofertaNumero }
+    : await publicacionDe(prisma, venueId, cubre, i.intervalo)
   const revisionDeTarjeta = await conLosCandados(venueId, async tx => {
     const { revisionDeTarjeta } = await tx.venue.update({
       where: { id: venueId },
@@ -163,6 +178,7 @@ export async function prepararTarjeta(
     importeCents: String(importeCents),
     staffId,
     ofertaNumero: String(numero),
+    ...(apunte ? { apunteId: apunte.id, apunteRevision: String(apunte.revision) } : {}),
   })
   return { clientSecret, importeCents, revisionDeTarjeta }
 }
@@ -259,19 +275,34 @@ export async function aplicarTarjeta(setupIntentId: string, venueId?: string): P
     if (!fin || fin <= ahora) return { rechazo: 'SIN_COBERTURA' as const }
     const vivo = await tx.cobroAlVencer.findFirst({
       where: { venueId: negocio, estado: { in: VIVOS } },
-      select: { id: true, estado: true, stripePaymentMethodId: true },
+      select: {
+        id: true,
+        estado: true,
+        revision: true,
+        stripePaymentMethodId: true,
+        planId: true,
+        publicationId: true,
+        intervalo: true,
+        importeCents: true,
+        ofertaNumero: true,
+      },
     })
     // Cobrando no se reemplaza: esa compra ya está en curso (con cobertura vigente, extremadamente raro).
     if (vivo?.estado === 'COBRANDO') return { rechazo: 'COBRANDO' as const }
+    // Ola E r4: «Cambiar tarjeta» sólo cambia la tarjeta del MISMO apunte (id y revisión de cuando se abrió la ventana); lo que ella
+    // autorizó se copia de esa fila, nunca de los metadatos.
+    const mismo = m.apunteId ? vivo : null
+    if (m.apunteId && (vivo?.id !== m.apunteId || vivo.estado !== 'PENDIENTE' || vivo.revision !== Number(m.apunteRevision)))
+      return { rechazo: 'VIEJA' as const }
     if (vivo) await tx.cobroAlVencer.update({ where: { id: vivo.id }, data: { estado: 'REEMPLAZADO', revision: { increment: 1 } } })
     const apunte = await tx.cobroAlVencer.create({
       data: {
         venueId: negocio,
-        planId: m.planId,
-        publicationId: m.publicationId,
-        intervalo,
-        importeCents: Number(m.importeCents),
-        ofertaNumero: Number(m.ofertaNumero) || null,
+        planId: mismo?.planId ?? m.planId,
+        publicationId: mismo?.publicationId ?? m.publicationId,
+        intervalo: (mismo?.intervalo as Intervalo | undefined) ?? intervalo,
+        importeCents: mismo?.importeCents ?? Number(m.importeCents),
+        ofertaNumero: mismo ? mismo.ofertaNumero : Number(m.ofertaNumero) || null,
         stripePaymentMethodId: tarjeta.id,
         tarjetaMarca: tarjeta.card?.brand ?? 'card',
         tarjetaUltimos4: tarjeta.card?.last4 ?? '',
@@ -289,7 +320,7 @@ export async function aplicarTarjeta(setupIntentId: string, venueId?: string): P
       data: {
         planId: apunte.planId,
         publicationId: apunte.publicationId,
-        intervalo,
+        intervalo: apunte.intervalo,
         importeCents: apunte.importeCents,
         tarjeta: `${apunte.tarjetaMarca} ••${apunte.tarjetaUltimos4}`,
         revisionDeTarjeta: apunte.revisionDeTarjeta,
@@ -348,8 +379,6 @@ export async function quitarTarjeta(venueId: string, staffId: string): Promise<{
       !abierta && !vivo && fin && fin <= ahora
         ? await tx.cobroAlVencer.findFirst({ where: { venueId, estado: 'FALLO' }, orderBy: [{ updatedAt: 'desc' }, { id: 'desc' }] })
         : null
-    // Import diferido, como «Tu plan»: «Pagar ahora» trae la compra híbrida entera.
-    const { esDeEsteCiclo } = await import('./pagarAhora.service')
     const fallo = ultimoFallo && fin && (await esDeEsteCiclo(venueId, ultimoFallo, fin, tx)) ? ultimoFallo : null
     const purchaseId = abierta?.id ?? (vivo?.estado === 'COBRANDO' ? vivo.purchaseId : null) ?? fallo?.purchaseId ?? null
     let camino: Camino

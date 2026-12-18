@@ -28,7 +28,7 @@ import { zonaValida } from '@/utils/datetime'
 import prisma from '@/utils/prismaClient'
 import { retry, shouldRetryDbConnectionError } from '@/utils/retry'
 import { diaLocal, mandarAviso, registrarAviso } from '../avisosDelPlan.service'
-import { loQueVence, sigueEnSuPlan, type PlanQueManda } from '../planQueManda'
+import { loQueVence, loReemplazaOtroPlan, sigueEnSuPlan } from '../planQueManda'
 import { COMPRA_TERMINADA, tarjetaQueSigueLigada } from './tarjeta.service'
 
 const PAGINA = 50
@@ -244,15 +244,6 @@ async function cotizarYAceptar(
     logger.warn('Cobro al vencer: la compra quedó aceptada; el conciliador la retoma', { venueId, purchaseId: aceptada.id, error })
   }
   return 'cobrando'
-}
-
-/**
- * M1 (revisión de r1): el apunte se cierra REEMPLAZADO sólo si la cobertura la termina otro plan que ella pagó o contrató (un prepago
- * confirmado por transferencia, una compra). Una cortesía (o una prueba) de otro plan no: «Tu plan» y los correos prometieron cobrar su
- * tarjeta al fin de la cobertura (`loQueVence.fin`), y ese día se cobra el plan que ella eligió.
- */
-function loReemplazaOtroPlan(alFin: PlanQueManda | null, apunte: Pick<CobroAlVencer, 'planId'>): alFin is PlanQueManda {
-  return !!alFin && alFin.planId !== apunte.planId && (alFin.fuente === 'HIBRIDO' || alFin.tipo === 'PREPAGO')
 }
 
 /** La bitácora va a nombre de quien guardó la tarjeta, si todavía existe (`guardadaPorId` no tiene llave foránea). */

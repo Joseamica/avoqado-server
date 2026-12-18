@@ -31,7 +31,9 @@ import { acceptHybridQuote, createHybridQuote } from '@/services/launchCampaigns
 import { cerrarCompraDeApunte } from '@/services/launchCampaigns/hybridProvision.service'
 import { reconcileHybridPurchase } from '@/services/launchCampaigns/hybridLifecycle.service'
 import { apunteCambio } from '../compraDePlan.service'
-import { COBRO_EN_CURSO, finDeCobertura, masGracia, MENSAJE_COBRO_EN_CURSO } from '../planQueManda'
+import { COBRO_EN_CURSO, esDeEsteCiclo, estadoDelPlan, masGracia, MENSAJE_COBRO_EN_CURSO } from '../planQueManda'
+// Puente mientras «Tu plan» lo importa de aquí; se quita en el paso de borrados.
+export { esDeEsteCiclo }
 
 export type PagoAhora = { tipo: 'FACTURA'; url: string } | { tipo: 'COMPRA'; quoteId: string; quoteHash: string }
 
@@ -41,9 +43,14 @@ const fueraDePlazo = () => new ConflictError(`Ya pasaron los 3 días para pagar 
 const sinCobro = () => new ConflictError(`No hay un cobro pendiente de tu plan. ${PAGAR_CON_TARJETA}`, 'SIN_COBRO_PENDIENTE')
 const cubierto = () => new ConflictError('Tu plan sigue cubierto: no hay nada que pagar ahora.', 'SIN_COBRO_PENDIENTE')
 
-/** El plazo de «Pagar ahora»: la cobertura terminó y no han pasado sus 3 días. Devuelve ese fin. */
-async function plazo(venueId: string, reloj: Date, db?: Parameters<typeof finDeCobertura>[2]): Promise<Date> {
-  const fin = await finDeCobertura(venueId, reloj, db)
+/**
+ * El plazo de «Pagar ahora», el de la OBLIGACIÓN (ola E r4): con una suscripción v2, su periodo ya terminó y no han pasado sus 3 días,
+ * aunque una cortesía siga dando acceso (Astra camino 2); si no, la cobertura terminó y no han pasado sus 3 días. Devuelve ese fin.
+ */
+async function plazo(venueId: string, reloj: Date, db?: Parameters<typeof estadoDelPlan>[2]): Promise<Date> {
+  const { manda, obligacion } = await estadoDelPlan(venueId, reloj, db)
+  const sub = obligacion?.tipo === 'SUSCRIPCION' && obligacion.seCobraEl ? obligacion.seCobraEl : null
+  const fin = sub ?? manda.finDeCobertura
   if (!fin || reloj >= masGracia(fin)) throw fueraDePlazo()
   if (fin > reloj) throw cubierto()
   return fin
@@ -100,28 +107,6 @@ async function facturaDeLaRenovacion(venueId: string) {
     }
   }
   return null
-}
-
-/**
- * El FALLO o REVISAR es de ESTE ciclo si falló después del fin de la cobertura de hoy: uno de un ciclo anterior (la dueña pagó después
- * por transferencia y ese periodo también terminó) no se cobra aquí. El momento del fallo:
- * - con compra automática (E5), su `acceptedAt`: se escribe una sola vez y E5 sólo acepta con la cobertura ya terminada, así que es
- *   ≥ el fin de su ciclo;
- * - sin compra (la tarjeta ya no estaba ligada), `updatedAt`: E5 lo pasa a FALLO con la cobertura terminada, y ningún escritor deja
- *   un FALLO en FALLO (todos lo sacan a HECHO, VENCIDO, QUITADO o REEMPLAZADO).
- */
-export async function esDeEsteCiclo(
-  venueId: string,
-  apunte: { purchaseId: string | null; updatedAt: Date },
-  fin: Date,
-  db: Pick<typeof prisma, 'hybridPurchase'> = prisma,
-): Promise<boolean> {
-  // Codex b1e r2: la compra se lee con su negocio.
-  const compra = apunte.purchaseId
-    ? await db.hybridPurchase.findFirst({ where: { id: apunte.purchaseId, venueId }, select: { acceptedAt: true } })
-    : null
-  const fallo = compra?.acceptedAt ?? apunte.updatedAt
-  return fallo >= fin
 }
 
 export async function pagarAhora(venueId: string, staffId: string, clientKey: string): Promise<PagoAhora> {

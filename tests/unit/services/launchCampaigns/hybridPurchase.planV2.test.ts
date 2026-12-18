@@ -22,9 +22,12 @@ jest.mock('@/services/billing/planesLibresListos', () => ({
   },
 }))
 const mockManda = jest.fn()
+/** Ola E r4: lo que ella autorizó pagar en el estado común (null = nada); su cálculo se prueba en `planQueManda`. */
+const mockObligacion = jest.fn()
 jest.mock('@/services/planesLibres/planQueManda', () => ({
   ...jest.requireActual('@/services/planesLibres/planQueManda'),
   planQueManda: (...a: unknown[]) => mockManda(...a),
+  estadoDelPlan: async (...a: unknown[]) => ({ manda: await mockManda(...a), obligacion: (await mockObligacion(...a)) ?? null }),
 }))
 const inventory = jest.fn()
 const customers = jest.fn()
@@ -177,6 +180,7 @@ beforeEach(() => {
   process.env.HYBRID_BILLING_ENABLED = 'true'
   pointer.mockReset().mockResolvedValue(conPlan(PRO, 'EN_VENTA'))
   mockManda.mockReset().mockResolvedValue(NINGUNO)
+  mockObligacion.mockReset()
   customers.mockReset().mockResolvedValue({ id: 'cus_test', balance: 0, invoice_settings: { default_payment_method: null } })
   subsList.mockReset().mockResolvedValue({ data: [], has_more: false })
   subsRetrieve.mockReset().mockResolvedValue({ id: 'sub_h', status: 'active' })
@@ -366,6 +370,61 @@ describe('E2 · cotizar un plan v2 con tarjeta', () => {
     const quote = await cotizarPlan('venue', 'staff', { planId: 'PRO', intervalo: 'MONTHLY' })
     expect(quote.quote).toMatchObject({ replaces: ['sub_h'], credit: '200.00', dueNow: '958.84' })
     expect(quote).not.toHaveProperty('aviso')
+  })
+
+  it('ola E r4 (coherencia r2 #9): con una cortesía Premium ENCIMA, cambiar el plan que de verdad cobra reemplaza SU suscripción', async () => {
+    mandaLocal('CORTESIA', 'PREMIUM', 'Premium', 3)
+    vivos([{ tipo: 'CORTESIA', planId: 'PREMIUM' }])
+    // Lo que cobra: la suscripción Básico (la del estado común), aunque la cortesía mande hoy.
+    mockObligacion.mockResolvedValue({ tipo: 'SUSCRIPCION', id: 'hc_1', planId: 'BASICO_2', stripeSubscriptionId: 'sub_h' })
+    inventory.mockResolvedValue({
+      vivas: [
+        { subscriptionId: 'sub_h', proyecciones: [{ tipo: 'PLAN', tier: null, planId: 'BASICO_2', featureCodes: PORPLAN.BASICO_2 }] },
+      ],
+      detalle: {
+        sub_h: {
+          status: 'active',
+          customerId: 'cus_test',
+          variosItems: false,
+          pausaDeCobranza: false,
+          metodoDeCobro: 'charge_automatically',
+          terminaEn: null,
+        },
+      },
+      conCambiosProgramados: [],
+    })
+    creditSource.mockResolvedValue({ sourceSubscriptionId: 'sub_h', sourceInvoiceId: 'in_1', amount: new Prisma.Decimal('200') })
+    const quote = await cotizarPlan('venue', 'staff', { planId: 'PRO', intervalo: 'MONTHLY' })
+    expect(quote.quote).toMatchObject({ replaces: ['sub_h'], credit: '200.00', dueNow: '958.84' })
+  })
+
+  it('ola E r4: sin reemplazarla, la compra dejaría DOS planes cobrando y se rechaza antes de cobrar (como hoy)', async () => {
+    mandaLocal('CORTESIA', 'PREMIUM', 'Premium', 3)
+    vivos([{ tipo: 'CORTESIA', planId: 'PREMIUM' }])
+    // Stripe ya no la tiene viva (la cobranza la canceló): no hay qué reemplazar, y el inventario sigue viendo un plan que cobra.
+    mockObligacion.mockResolvedValue({ tipo: 'SUSCRIPCION', id: 'hc_1', planId: 'BASICO_2', stripeSubscriptionId: 'sub_h' })
+    subsRetrieve.mockResolvedValue({ id: 'sub_h', status: 'canceled' })
+    inventory.mockResolvedValue({
+      vivas: [
+        { subscriptionId: 'sub_otro', proyecciones: [{ tipo: 'PLAN', tier: null, planId: 'BASICO_2', featureCodes: PORPLAN.BASICO_2 }] },
+      ],
+      detalle: {
+        sub_otro: {
+          status: 'active',
+          customerId: 'cus_test',
+          variosItems: false,
+          pausaDeCobranza: false,
+          metodoDeCobro: 'charge_automatically',
+          terminaEn: null,
+        },
+      },
+      conCambiosProgramados: [],
+    })
+    await expect(cotizarPlan('venue', 'staff', { planId: 'PRO', intervalo: 'MONTHLY' })).rejects.toMatchObject({
+      statusCode: 409,
+      code: 'OBLIGACIONES_INCOMPATIBLES',
+    })
+    expect(prismaMock.hybridPurchase.create).not.toHaveBeenCalled()
   })
 
   // Coherencia B1 r1 #5: bajar a un plan menor por la compra de plan (B2 dibuja la pantalla). Sin la confirmación de lo que deja, el

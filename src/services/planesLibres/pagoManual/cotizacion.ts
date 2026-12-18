@@ -15,7 +15,13 @@ import { planDePagoDe, planDisponibleParaVender, type PlanDePagoDeLaVersion } fr
 import { unusedPaidCredit } from '@/services/launchCampaigns/hybridQuote'
 import { sumarMesesUtc } from '@/services/giftCards/giftCardLedger'
 import { fechaCorta } from '@/services/depositos/depositos.service'
-import { GRACIA_DIAS, MENSAJE_PLAN_LOCAL_PARA_EL_DUENO, planQueManda } from '@/services/planesLibres/planQueManda'
+import {
+  estadoDelPlan,
+  GRACIA_DIAS,
+  MENSAJE_PLAN_LOCAL_PARA_EL_DUENO,
+  planQueManda,
+  type EstadoDelPlan,
+} from '@/services/planesLibres/planQueManda'
 
 type Db = Prisma.TransactionClient | PrismaClient
 
@@ -179,17 +185,30 @@ export async function cotizar(
   }
 }
 
-/** RENOVAR (y la compra con tarjeta de E2): la versión de su contrato si es la titular de `planId` (mandando, en su gracia o híbrida recién cerrada); si no, null. */
-export async function ofertaDeLaTitular(db: Db, venueId: string, planId: string, ahora: Date): Promise<number | null> {
-  const manda = await planQueManda(venueId, ahora, db)
-  if ((manda.fuente === 'LOCAL' || manda.fuente === 'HIBRIDO') && manda.contratoId) {
-    if (manda.planId !== planId) return null
+/**
+ * RENOVAR (y la compra con tarjeta de E2): la versión que la compra le vende de `planId` si es la titular: la de su contrato si ese plan
+ * manda (también en su gracia); si no, la de lo que autorizó pagar de ese plan (su suscripción o su tarjeta guardada, ola E r4: una
+ * cortesía de otro plan encima no se la quita); si no manda ningún contrato, la de una híbrida recién cerrada. Si no, null. Con `estado`,
+ * sin leer otra vez (el tope de usuarios lo lee una vez para todos los planes).
+ */
+export async function ofertaDeLaTitular(
+  db: Db,
+  venueId: string,
+  planId: string,
+  ahora: Date,
+  estado?: Pick<EstadoDelPlan, 'manda' | 'obligacion'>,
+): Promise<number | null> {
+  const { manda, obligacion } = estado ?? (await estadoDelPlan(venueId, ahora, db))
+  const conContrato = (manda.fuente === 'LOCAL' || manda.fuente === 'HIBRIDO') && !!manda.contratoId
+  if (conContrato && manda.planId === planId) {
     const c =
       manda.fuente === 'LOCAL'
-        ? await db.contratoLocal.findUnique({ where: { id: manda.contratoId }, select: { ofertaNumero: true } })
-        : await db.hybridContract.findUnique({ where: { id: manda.contratoId }, select: { ofertaNumero: true } })
+        ? await db.contratoLocal.findUnique({ where: { id: manda.contratoId as string }, select: { ofertaNumero: true } })
+        : await db.hybridContract.findUnique({ where: { id: manda.contratoId as string }, select: { ofertaNumero: true } })
     return c?.ofertaNumero ?? null
   }
+  if (obligacion?.planId === planId && obligacion.ofertaNumero !== null) return obligacion.ofertaNumero
+  if (conContrato) return null
   return (await titularHibridaEnGracia(db, venueId, planId, ahora))?.ofertaNumero ?? null
 }
 
@@ -243,8 +262,8 @@ export async function otroPrepagoVivo(
 }
 
 /**
- * RENOVAR (r9 #7): la titular híbrida que `planQueManda` ya no ve porque `endLapsedHybridContracts` cerró su contrato al llegar
- * `cancelAt`. Lo es mientras el último periodo que pagó ESE contrato terminó hace menos de `GRACIA_DIAS`; los periodos se filtran
+ * RENOVAR (r9 #7): la titular híbrida que `planQueManda` ya no ve porque su contrato v2 ya se cerró (desde la ola r3 #5 lo cierra sólo
+ * el barrido, al cortar). Lo es mientras el último periodo que pagó ESE contrato terminó hace menos de `GRACIA_DIAS`; los periodos se filtran
  * antes de tomar el último, como B (r10 #5): una función suelta que se sigue renovando no alarga la gracia del plan.
  */
 export async function titularHibridaEnGracia(

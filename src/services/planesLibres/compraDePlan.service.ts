@@ -21,7 +21,7 @@ import { planNoDisponible } from '@/services/billing/opcionesDeCompra'
 import { formatoPesos } from '@/services/giftCards/giftCardLimits'
 import { clasificarEstado } from '@/services/access/obligacionesDeCobro'
 import { stripe, STRIPE_DENTRO_DEL_CANDADO, stripeAfirmaQueNoExiste } from '@/services/stripe.service'
-import { planQueManda } from './planQueManda'
+import { estadoDelPlan } from './planQueManda'
 import { ofertaDeLaTitular } from './pagoManual/cotizacion'
 import type { hybridPurchaseView } from '@/services/launchCampaigns/hybridPurchase.service'
 
@@ -150,18 +150,23 @@ export async function cotizarPlan(
     throw new ConflictError(MENSAJE_COMPRA_DE_PLAN_APAGADA, 'PLANES_LIBRES_APAGADO')
   if (i.planId === 'FREE') throw new BadRequestError('El plan Gratis no se paga. Elige otro plan.', 'PLAN_GRATIS')
   const ahora = new Date()
+  // Ola E r4: UNA lectura del estado común (lo que usa y lo que paga).
+  const estado = await estadoDelPlan(venueId, ahora)
   // La titular renueva lo suyo (también retirado, §3.9); los demás compran la vigente, si se vende (A7, con la liga de un oculto).
-  const numero = await ofertaDeLaTitular(prisma, venueId, i.planId, ahora)
+  const numero = await ofertaDeLaTitular(prisma, venueId, i.planId, ahora, estado)
   if (numero === null && !planDisponibleParaVender(vigente, i.planId, i.ligaToken).ok) throw planNoDisponible(i.planId)
   const ids = await listasDeLaVersion(prisma, numero ?? vigente.number)
   const publicationId = ids?.[i.intervalo === 'YEARLY' ? `${i.planId}:YEARLY` : i.planId]
   if (typeof publicationId !== 'string') throw planNoDisponible(i.planId)
-  // Desde una suscripción con su periodo pagado: se reemplaza, con crédito por lo no usado (R31). Desde la prueba, sin crédito.
-  const manda = await planQueManda(venueId, ahora)
+  // Desde una suscripción con su periodo pagado: se reemplaza, con crédito por lo no usado (R31). Desde la prueba, sin crédito. Ola E r4
+  // (coherencia r2 #9): también la que COBRA con una cortesía mayor encima; si dejara dos planes cobrando, la compra la rechaza antes.
+  const { manda, obligacion } = estado
   const contrato =
     manda.fuente === 'HIBRIDO' && manda.contratoId
       ? await prisma.hybridContract.findFirst({ where: { id: manda.contratoId, venueId }, select: { stripeSubscriptionId: true } })
-      : null
+      : obligacion?.tipo === 'SUSCRIPCION' && obligacion.stripeSubscriptionId
+        ? { stripeSubscriptionId: obligacion.stripeSubscriptionId }
+        : null
   // Si la cobranza de Stripe ya la canceló (en sus 3 días el contrato sigue mandando), no hay qué reemplazar ni qué acreditar: la
   // dueña paga sin ella (E2 menor #1; sin esto, 400 «No encontramos una suscripción de origen»).
   const origen = contrato && (await sigueViva(contrato.stripeSubscriptionId)) ? contrato : null
