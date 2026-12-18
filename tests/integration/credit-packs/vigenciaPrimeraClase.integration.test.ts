@@ -7,6 +7,7 @@
  * Tarea 3: los cambios de horario (el estudio mueve la clase, la cita cambia de hora, cambiar de clase) y el Ilimitado que no se reserva
  * al revés (`exigirPeriodo`, `noAntesDe`), también dos a la vez.
  * Tarea 4: la venta en el POS (con y sin foto) nace sin estrenar, y editar el paquete después de vender no toca lo vendido.
+ * Tarea 5: lo que se lee. Cada respuesta que sirve un paquete o una compra trae `validityStartsOnFirstClass` y `daysFromFirstClass`.
  */
 process.env.NODE_ENV = process.env.NODE_ENV || 'test'
 process.env.ACCESS_TOKEN_SECRET = process.env.ACCESS_TOKEN_SECRET || 'test-access-secret'
@@ -46,11 +47,18 @@ import {
   updateReservation,
 } from '@/services/dashboard/reservation.dashboard.service'
 import { updateClassSession } from '@/services/dashboard/classSession.dashboard.service'
-import { lookupCustomerCredits } from '@/services/dashboard/creditPack.public.service'
+import { getAvailablePacks, lookupCustomerCredits } from '@/services/dashboard/creditPack.public.service'
 import { mintRescheduleAppointmentHold } from '@/services/reservation/appointmentSlotHold.service'
 import { undoNoShow } from '@/services/reservation/undoNoShow.service'
-import { redeemItemManually, updateCreditPack } from '@/services/dashboard/creditPack.dashboard.service'
-import { sellPackInPerson } from '@/services/mobile/creditPack.mobile.service'
+import {
+  getCreditPackById,
+  getCreditPacks,
+  getCustomerPurchases,
+  redeemItemManually,
+  updateCreditPack,
+} from '@/services/dashboard/creditPack.dashboard.service'
+import { getCustomerCreditsById, sellPackInPerson } from '@/services/mobile/creditPack.mobile.service'
+import { getCustomerPortal } from '@/services/public/customerPortal.public.service'
 import { firmarFotoDelPaquete, leerFotoDelPaquete } from '@/services/shared/creditPacksOnPaidOrder'
 import { addCivilDays, venueDayKey } from '@/utils/venueDateKeys'
 import { isDeadlockError } from '@/utils/serializableRetry'
@@ -1143,6 +1151,79 @@ describe('hz:79185340:D6 · recalcularVigencia (base real)', () => {
           select: { validityDays: true, validityStartsOnFirstClass: true },
         }),
       ).toEqual({ validityDays: null, validityStartsOnFirstClass: false })
+    })
+  })
+
+  // Tarea 5: ninguna respuesta que sirve un paquete o una compra deja caer los campos nuevos (un `select` explícito los esconde).
+  describe('tarea 5: lo que se lee trae el interruptor y los días', () => {
+    let paqueteDesde: string
+    let paqueteNormal: string
+    let sinEstrenar: { id: string }
+    let normal: { id: string }
+    beforeAll(async () => {
+      const crear = async (name: string, desdeLaPrimera: boolean) =>
+        (
+          await prisma.creditPack.create({
+            data: {
+              venueId: venueId!,
+              name,
+              price: new Prisma.Decimal(1000),
+              validityDays: 30,
+              validityStartsOnFirstClass: desdeLaPrimera,
+              items: { create: [{ productId: yoga, quantity: 10 }] },
+            },
+            select: { id: true },
+          })
+        ).id
+      paqueteDesde = await crear('T5 desde la primera', true)
+      paqueteNormal = await crear('T5 normal', false)
+      const comprar = (creditPackId: string, expiresAt: Date | null, daysFromFirstClass: number | null) =>
+        prisma.creditPackPurchase.create({
+          data: {
+            venueId: venueId!,
+            customerId: ana,
+            creditPackId,
+            amountPaid: new Prisma.Decimal(1000),
+            expiresAt,
+            daysFromFirstClass,
+            itemBalances: { create: [{ productId: yoga, originalQuantity: 10, remainingQuantity: 10 }] },
+          },
+          select: { id: true },
+        })
+      sinEstrenar = await comprar(paqueteDesde, null, 30)
+      normal = await comprar(paqueteNormal, new Date(Date.now() + 30 * DIA_T5), null)
+    })
+    const DIA_T5 = 24 * H
+    const de = <T extends { id: string }>(filas: T[], id: string) => filas.find(f => f.id === id)!
+
+    it('la lista de paquetes (página de reservas, kiosco, tienda): el interruptor sólo en el paquete que lo tiene', async () => {
+      const packs = await getAvailablePacks(venueId!)
+      expect(de(packs, paqueteDesde)).toMatchObject({ validityDays: 30, validityStartsOnFirstClass: true })
+      expect(de(packs, paqueteNormal)).toMatchObject({ validityDays: 30, validityStartsOnFirstClass: false })
+    })
+
+    it('«Mis créditos» de la página de reservas (lookupCustomerCredits): días sin fecha para la compra sin estrenar', async () => {
+      const { purchases } = await lookupCustomerCredits(venueId!, ana)
+      expect(de(purchases, sinEstrenar.id)).toMatchObject({ expiresAt: null, daysFromFirstClass: 30 })
+      expect(de(purchases, normal.id).daysFromFirstClass).toBeNull()
+    })
+
+    it('el panel: lista de paquetes, un paquete y las compras de la clienta (ficha y lista de compras)', async () => {
+      expect(de(await getCreditPacks(venueId!), paqueteDesde)).toMatchObject({ validityStartsOnFirstClass: true })
+      expect(await getCreditPackById(venueId!, paqueteDesde)).toMatchObject({ validityStartsOnFirstClass: true })
+      const { purchases } = await getCustomerPurchases(venueId!, { customerId: ana, limit: 100 })
+      expect(de(purchases, sinEstrenar.id)).toMatchObject({ expiresAt: null, daysFromFirstClass: 30 })
+      expect(de(purchases, normal.id).daysFromFirstClass).toBeNull()
+    })
+
+    it('el POS (ANDROID, ficha de la clienta): sus compras traen los días', async () => {
+      const { purchases } = await getCustomerCreditsById(venueId!, ana)
+      expect(de(purchases, sinEstrenar.id)).toMatchObject({ expiresAt: null, daysFromFirstClass: 30 })
+    })
+
+    it('el portal de la clienta: sus compras traen los días', async () => {
+      const portal = await getCustomerPortal(venueId!, ana)
+      expect(de(portal.credits.purchases, sinEstrenar.id)).toMatchObject({ expiresAt: null, daysFromFirstClass: 30 })
     })
   })
 })

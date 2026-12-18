@@ -164,6 +164,22 @@ describe('list_credit_packs (read, creditPacks:read)', () => {
     expect(out.creditPacks[2].badge).toBeNull()
   })
 
+  // hz:79185340:D6: la dueña (o su asistente) tiene que poder leer cuándo empieza a correr la vigencia de cada paquete.
+  it('D6: trae validityDays y validityStartsOnFirstClass (falso en un paquete normal, null sin días)', async () => {
+    const base = { currency: 'MXN', active: true, _count: { purchases: 0 }, items: [] }
+    mockGetPacks.mockResolvedValueOnce([
+      { id: 'a', name: 'Desde la primera', price: 1, validityDays: 30, validityStartsOnFirstClass: true, ...base },
+      { id: 'b', name: 'Normal', price: 1, validityDays: 15, validityStartsOnFirstClass: false, ...base },
+      { id: 'c', name: 'Sin vigencia', price: 1, validityDays: null, ...base },
+    ])
+    const out = parse(await call('list_credit_packs', { venueId: 'v1' }))
+    expect(out.creditPacks.map((p: any) => [p.validityDays, p.validityStartsOnFirstClass])).toEqual([
+      [30, true],
+      [15, false],
+      [null, false],
+    ])
+  })
+
   it('includeInactive keeps inactive packs', async () => {
     mockGetPacks.mockResolvedValueOnce([
       { id: 'cp2', name: 'Viejo', price: 100, currency: 'MXN', active: false, _count: { purchases: 0 }, items: [] },
@@ -196,6 +212,80 @@ describe('customer_credit_balance (read, creditPacks:read)', () => {
     expect(mockGetPurchases).toHaveBeenCalledWith('v1', { customerId: 'cust1', status: 'ACTIVE', limit: 50 })
     expect(out.purchases[0]).toMatchObject({ pack: 'Paquete 10 clases', status: 'ACTIVE', amountPaid: 1500 })
     expect(out.purchases[0].items[0]).toEqual({ product: 'Clase Yoga', remaining: 6, original: 10 })
+  })
+
+  // hz:79185340:D6: una compra sin estrenar no tiene fecha; sus días corren desde su primera clase.
+  it('D6: una compra sin estrenar trae daysFromFirstClass y expiresAt null; la normal no trae el campo', async () => {
+    mockCustomerFindMany.mockResolvedValueOnce([{ id: 'cust1', firstName: 'Juan', lastName: 'Pérez' }])
+    mockGetPurchases.mockResolvedValueOnce({
+      purchases: [
+        {
+          creditPack: { name: 'Paquete 10 clases' },
+          status: 'ACTIVE',
+          purchasedAt: new Date('2027-01-01T10:00:00Z'),
+          expiresAt: null,
+          daysFromFirstClass: 30,
+          amountPaid: 1500,
+          itemBalances: [{ product: { name: 'Clase Yoga' }, remainingQuantity: 10, originalQuantity: 10 }],
+        },
+        {
+          creditPack: { name: 'Paquete 5 clases' },
+          status: 'ACTIVE',
+          purchasedAt: new Date('2027-01-01T10:00:00Z'),
+          expiresAt: new Date('2027-03-01T10:00:00Z'),
+          daysFromFirstClass: null,
+          amountPaid: 800,
+          itemBalances: [{ product: { name: 'Clase Yoga' }, remainingQuantity: 5, originalQuantity: 5 }],
+        },
+      ],
+      total: 2,
+    })
+    const out = parse(await call('customer_credit_balance', { venueId: 'v1', search: 'juan' }))
+    expect(out.purchases[0]).toMatchObject({ expiresAt: null, daysFromFirstClass: 30 })
+    expect(out.purchases[1].expiresAt).toBe('2027-03-01T10:00:00.000Z')
+    expect(out.purchases[1]).not.toHaveProperty('daysFromFirstClass')
+  })
+
+  it('D6: un Ilimitado sin estrenar dice «empieza en su primera clase · 30 días», no «Ilimitado» a secas', async () => {
+    mockCustomerFindMany.mockResolvedValueOnce([{ id: 'cust1', firstName: 'Juan', lastName: 'Pérez' }])
+    mockVenueFindUnique.mockResolvedValue({ timezone: 'America/Mexico_City' })
+    const ilimitado = { product: { name: 'Lagree' }, remainingQuantity: 99999, originalQuantity: 99999, unlimited: true }
+    mockGetPurchases.mockResolvedValueOnce({
+      purchases: [
+        {
+          creditPack: { name: 'Mensual' },
+          status: 'ACTIVE',
+          purchasedAt: new Date('2027-01-01T10:00:00Z'),
+          expiresAt: null,
+          daysFromFirstClass: 30,
+          amountPaid: 2500,
+          itemBalances: [ilimitado],
+        },
+        {
+          creditPack: { name: 'Mensual' },
+          status: 'ACTIVE',
+          purchasedAt: new Date('2027-01-01T10:00:00Z'),
+          expiresAt: new Date('2027-02-15T05:59:59.999Z'),
+          daysFromFirstClass: 30,
+          amountPaid: 2500,
+          itemBalances: [ilimitado],
+        },
+        {
+          creditPack: { name: 'Mensual' },
+          status: 'ACTIVE',
+          purchasedAt: new Date('2027-01-01T10:00:00Z'),
+          expiresAt: null,
+          daysFromFirstClass: 1,
+          amountPaid: 2500,
+          itemBalances: [ilimitado],
+        },
+      ],
+      total: 3,
+    })
+    const out = parse(await call('customer_credit_balance', { venueId: 'v1', search: 'juan' }))
+    expect(out.purchases[0].items[0].display).toBe('Ilimitado · empieza en su primera clase · 30 días')
+    expect(out.purchases[1].items[0].display).toBe('Ilimitado · vence el 14 de febrero de 2027')
+    expect(out.purchases[2].items[0].display).toBe('Ilimitado · empieza en su primera clase · 1 día')
   })
 
   it('includeInactive asks for all statuses', async () => {

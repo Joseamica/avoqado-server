@@ -566,6 +566,7 @@ const RECIBO_SELECT = {
   amountPaid: true,
   currency: true,
   expiresAt: true,
+  daysFromFirstClass: true,
   purchasedAt: true,
   receiptSnapshot: true,
   creditPack: { select: { name: true, currency: true } },
@@ -599,6 +600,8 @@ export interface ReciboDeCompra {
   amountPaidCents: number
   currency: string
   expiresAt: string | null
+  /** hz:79185340:D6: sin estrenar (expiresAt null) sus días corren desde su primera clase. Sólo viene en esa compra. */
+  daysFromFirstClass?: number
   purchasedAt: string
   venueName: string
   /** La zona de la sucursal: las fechas se formatean como en la D3 (r1 #14). */
@@ -641,6 +644,7 @@ function reciboDeCompra(c: CompraParaRecibo): ReciboDeCompra {
     amountPaidCents: new Prisma.Decimal(c.amountPaid).mul(100).toDecimalPlaces(0, Prisma.Decimal.ROUND_HALF_UP).toNumber(),
     currency: monedaDeLaCompra(c),
     expiresAt: c.expiresAt ? c.expiresAt.toISOString() : null,
+    ...(c.daysFromFirstClass != null ? { daysFromFirstClass: c.daysFromFirstClass } : {}),
     purchasedAt: c.purchasedAt.toISOString(),
     venueName: c.venue.name,
     timeZone: c.venue.timezone || DEFAULT_TIMEZONE,
@@ -1088,6 +1092,7 @@ export async function fulfillPurchase(checkoutSessionId: string, connectAccountI
           amountPaid: Number(amountPaid),
           currency: moneda,
           validUntilIso: purchase.expiresAt ? purchase.expiresAt.toISOString() : null,
+          daysFromFirstClass: purchase.daysFromFirstClass,
           purchaseRef: refDeCompra(purchase.id),
           // La vigencia en la zona de la sucursal, como la D3 y el celular (r2 #23).
           timeZone: venue?.timezone || DEFAULT_TIMEZONE,

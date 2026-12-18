@@ -52,6 +52,9 @@ export function registerCreditPackTools(server: McpServer, scope: McpScope) {
           description: p.description,
           price: num(p.price), // pesos
           currency: p.currency,
+          validityDays: p.validityDays ?? null,
+          // hz:79185340:D6: con el interruptor, los días corren desde su primera clase reservada, no desde la compra.
+          validityStartsOnFirstClass: p.validityStartsOnFirstClass === true,
           active: p.active,
           // hz:3a184f5b:D5: «a la venta» pero sin venderse porque una de sus clases no acepta paquetes.
           notSellableBecause: clasesQueNoAceptanPaquetes(p.items),
@@ -118,6 +121,8 @@ export function registerCreditPackTools(server: McpServer, scope: McpScope) {
             status: p.status, // ACTIVE | EXHAUSTED | EXPIRED | REFUNDED
             purchasedAt: p.purchasedAt.toISOString(),
             expiresAt: p.expiresAt?.toISOString() ?? null,
+            // hz:79185340:D6: sin estrenar (expiresAt null) sus días corren desde su primera clase; sólo viene en esa compra.
+            ...(p.daysFromFirstClass != null ? { daysFromFirstClass: p.daysFromFirstClass } : {}),
             amountPaid: num(p.amountPaid), // pesos
             items: saldos(p).map(b => {
               if (!b.unlimited) return { product: b.product?.name ?? null, remaining: b.remainingQuantity, original: b.originalQuantity }
@@ -137,7 +142,11 @@ export function registerCreditPackTools(server: McpServer, scope: McpScope) {
                 original: b.originalQuantity,
                 unlimited: true,
                 used: b.originalQuantity - b.remainingQuantity,
-                display: p.expiresAt ? `Ilimitado · vence el ${fechaDelNegocio(p.expiresAt, tz!)}` : 'Ilimitado',
+                display: p.expiresAt
+                  ? `Ilimitado · vence el ${fechaDelNegocio(p.expiresAt, tz!)}`
+                  : p.daysFromFirstClass
+                    ? `Ilimitado · empieza en su primera clase · ${p.daysFromFirstClass} ${p.daysFromFirstClass === 1 ? 'día' : 'días'}`
+                    : 'Ilimitado',
               }
             }),
             // D679: las faltas de un Ilimitado (no llegó / canceló tarde), por reserva. Sólo se cuentan.

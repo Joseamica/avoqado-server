@@ -275,6 +275,20 @@ describe('getKioskPackCheckoutStatus', () => {
     expect(JSON.stringify(out)).not.toMatch(/firstName|email|Ana/)
   })
 
+  // hz:79185340:D6: una compra sin estrenar no tiene fecha; el recibo lleva sus días para decir «Empieza en tu primera clase».
+  it('🔴 D6: una compra sin estrenar lleva daysFromFirstClass y su expiresAt null; la normal no trae el campo', async () => {
+    prismaMock.creditPackPurchase.findFirst.mockResolvedValue(compraGuardada({ expiresAt: null, daysFromFirstClass: 30 }) as any)
+    const sinEstrenar = await getKioskPackCheckoutStatus({ venueId: VENUE_ID, sessionId: 'cs_test_1' })
+    expect(sinEstrenar.purchase).toMatchObject({ expiresAt: null, daysFromFirstClass: 30 })
+    expect(prismaMock.creditPackPurchase.findFirst).toHaveBeenCalledWith(
+      expect.objectContaining({ select: expect.objectContaining({ daysFromFirstClass: true }) }),
+    )
+
+    prismaMock.creditPackPurchase.findFirst.mockResolvedValue(compraGuardada({ daysFromFirstClass: null }) as any)
+    const normal = await getKioskPackCheckoutStatus({ venueId: VENUE_ID, sessionId: 'cs_test_1' })
+    expect(normal.purchase).not.toHaveProperty('daysFromFirstClass')
+  })
+
   it('compra de antes del 30-nov (sin moneda guardada) → la del paquete', async () => {
     prismaMock.creditPackPurchase.findFirst.mockResolvedValue(compraGuardada({ currency: null }) as any)
 
