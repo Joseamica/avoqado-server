@@ -148,6 +148,18 @@ async function revisarEnTx(tx: Prisma.TransactionClient, g: GrupoAJuntar): Promi
       freno(s.id, 'su cuenta entra con un correo que no pasa a la que queda')
   }
 
+  // hz:95925cb6:D13 (Codex r9, freno 2: medido el 18-dic, ningún negocio de las parejas los tiene): el descuento de referido y el tope
+  // de paquetes por clienta en línea todavía deciden con una sola ficha leída fuera del candado. Si el negocio los tiene, no se junta.
+  if (seVan.some(x => !x.barrido)) {
+    const referidos = await tx.referralProgramConfig.findFirst({ where: { venueId: g.venueId, active: true }, select: { id: true } })
+    if (referidos) freno(queda.id, 'el negocio tiene los referidos prendidos')
+    const conTope = await tx.creditPack.findFirst({
+      where: { venueId: g.venueId, active: true, maxPerCustomer: { not: null } },
+      select: { id: true },
+    })
+    if (conTope) freno(queda.id, 'el negocio vende un paquete con tope por clienta')
+  }
+
   // Puntos: el saldo debe ser su libro. En un barrido se cuadran JUNTAS la que queda y las ya juntadas: lo tardío llega al libro de
   // la que quedó (lo cambia la base al guardar) y, si un escritor viejo sumó el contador en la que se fue, aquí se pasa.
   const barridas = seVan.filter(x => x.barrido).map(x => x.ficha)
