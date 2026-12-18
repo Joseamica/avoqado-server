@@ -2,7 +2,8 @@
  * Ola r3 #10 (coherencia r2 #6): la ÚNICA regla de «a qué plan le conviene subir» del tope de usuarios y de los candados del MCP.
  *
  * Es el primer plan, por rango y nunca el gratis, que cumple `sirve` tal como la compra se lo vendería a ESTE negocio (`cotizarPlan`):
- * - del plan del que es titular, la versión de su contrato (`ofertaDeLaTitular`), aunque la vigente lo haya cambiado o retirado.
+ * - del plan del que es titular, la versión de su contrato o de lo que autorizó pagar (`ofertaDeLaTitular` sobre el estado común,
+ *   leído una vez), aunque la vigente lo haya cambiado o retirado.
  *   Así nunca se le recomienda su mismo plan si comprarlo no le cambia nada;
  * - de cualquier otro, la vigente y sólo si está EN_VENTA.
  * Nunca lanza: si no se puede leer lo suyo, decide la vigente, como antes de esta regla (con un aviso).
@@ -11,6 +12,7 @@ import logger from '@/config/logger'
 import prisma from '@/utils/prismaClient'
 import { ofertaPorNumero, type OfertaVigente } from '@/services/billing/planOffer'
 import { aV2, planDe, type PlanDeLaVersion } from '@/services/billing/planOfferV2'
+import { estadoDelPlan } from './planQueManda'
 
 export async function primerPlanQueLeSirve(
   vigente: OfertaVigente,
@@ -23,10 +25,17 @@ export async function primerPlanQueLeSirve(
   const ahora = new Date()
   // Import diferido: la cotización trae la compra híbrida, y el tope de usuarios no debe cargarla al arrancar.
   const { ofertaDeLaTitular } = await import('./pagoManual/cotizacion')
-  // ponytail: una lectura de la titular por plan (sólo al negar, y son pocos planes); si pesa, leer una vez qué plan es el suyo.
+  // Ola E r4: el estado común se lee UNA vez (lo que usa y lo que paga); cada plan se resuelve sobre él. Si no se puede leer, la vigente.
+  const estado = await estadoDelPlan(venueId, ahora).catch(error => {
+    logger.warn('primerPlanQueLeSirve: no se pudo leer el plan del negocio; decide la vigente', {
+      venueId,
+      error: error instanceof Error ? error.message : String(error),
+    })
+    return null
+  })
   const comoSeLoVende = async (p: PlanDeLaVersion): Promise<PlanDeLaVersion | undefined> => {
     try {
-      const numero = await ofertaDeLaTitular(prisma, venueId, p.id, ahora)
+      const numero = estado ? await ofertaDeLaTitular(prisma, venueId, p.id, ahora, estado) : null
       if (numero === null) return p.estado === 'EN_VENTA' ? p : undefined
       return numero === vigente.number ? p : planDe(aV2((await ofertaPorNumero(numero)).definition), p.id)
     } catch (error) {

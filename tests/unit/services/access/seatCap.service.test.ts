@@ -9,9 +9,12 @@
  *     wiring up venueFeature rows.
  */
 // Planes libres (B4): sin contratos nuevos, el lector de hoy (el mock de prisma de este archivo no trae sus tablas).
+const mockEstado = jest.fn(async (..._a: unknown[]) => ({ manda: { fuente: 'NINGUNO' }, obligacion: null }))
 jest.mock('@/services/planesLibres/planQueManda', () => ({
   ...jest.requireActual('@/services/planesLibres/planQueManda'),
   contratosNuevosQueMandan: jest.fn(async () => new Map()),
+  // Ola E r4: el estado común se lee UNA vez para todos los planes (la versión de cada uno sale de `ofertaDeLaTitular`, simulada).
+  estadoDelPlan: (...a: unknown[]) => mockEstado(...a),
 }))
 // Coherencia #10: el interruptor de planes libres y la oferta vigente que lee el texto del tope (apagado y sin v2, como en develop).
 let mockListos = false
@@ -362,6 +365,7 @@ describe('coherencia #10: el plan que sube el tope', () => {
         'Llegaste al límite de 3 usuarios de tu plan Básico (incluye invitaciones pendientes). Mejora a Pro para agregar usuarios ilimitados.',
       )
       expect(mockPorNumero).toHaveBeenCalledWith(3)
+      expect(mockEstado).toHaveBeenCalledTimes(1)
     })
 
     it('sin otro plan a la venta que le suba: «Escríbenos», nunca Gratis ni su mismo plan', async () => {
