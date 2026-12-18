@@ -36,6 +36,7 @@ import { crearCitaPagada, MOTIVO_PAGO_SIN_HORARIO, type LecturaDelPago } from '@
 import { processStripeConnectWebhookEvent } from '@/services/payments/reservation-deposit-webhook.service'
 import { ReservationCheckoutSweepJob } from '@/jobs/reservation-checkout-sweep.job'
 import { solicitudAJson } from '@/services/reservation/citaPorPagar.tipos'
+import * as fichaVigente from '@/services/customer/fichaVigente'
 import { CATEGORIA_COBRO_EN_CANCELADA } from '@/services/payments/cobroDelDeposito'
 import { logAction } from '@/services/dashboard/activity-log.service'
 import { deleteEcommerceMerchant, updateEcommerceMerchant } from '@/services/dashboard/ecommerceMerchant.service'
@@ -392,6 +393,32 @@ describe('D7 · crearCitaPagada con Postgres real', () => {
       }
     },
   )
+
+  it('hz:95925cb6:D13 · Codex r8 #1: la junta termina justo mientras el SERVIDOR revisa la cuenta de la clienta → la cita nace viva', async () => {
+    const queda = await prisma.customer.create({ data: { venueId, firstName: 'Queda' }, select: { id: true } })
+    const vieja = await prisma.customer.create({ data: { venueId, firstName: 'Vieja' }, select: { id: true } })
+    const real = jest.requireActual<typeof fichaVigente>('@/services/customer/fichaVigente').idVigente
+    let juntada = false
+    // La junta se confirma justo después de que el SERVIDOR leyó a dónde apunta la ficha (y antes de lo que lea después).
+    const espia = jest.spyOn(fichaVigente, 'idVigente').mockImplementation((async (v: string, id: string) => {
+      const r = await real(v, id)
+      if (!juntada && id === vieja.id) {
+        juntada = true
+        await prisma.customer.update({ where: { id: vieja.id }, data: { active: false, juntadaConId: queda.id } })
+      }
+      return r
+    }) as typeof fichaVigente.idVigente)
+    try {
+      const fila = await citaPorPagar({ startsAt: a(4, 15), customerId: vieja.id })
+      await expect(crearCitaPagada(fila.id, lecturaDe(fila))).resolves.toEqual({ desenlace: 'CREADA', reservationId: fila.reservationId })
+      expect(await prisma.reservation.findUniqueOrThrow({ where: { id: fila.reservationId } })).toMatchObject({ status: 'CONFIRMED' })
+    } finally {
+      espia.mockRestore()
+      await prisma.reservation.deleteMany({ where: { venueId, customerId: { in: [queda.id, vieja.id] } } })
+      await prisma.customer.update({ where: { id: vieja.id }, data: { juntadaConId: null } })
+      await prisma.customer.deleteMany({ where: { id: { in: [vieja.id, queda.id] } } })
+    }
+  })
 
   it('cancelada con su pago → devolverDepositoPedido la toma (refundStatus PENDING → SUCCEEDED con el proveedor simulado) y la alerta se resuelve', async () => {
     const fila = await citaPorPagar({ startsAt: a(5, 11) })

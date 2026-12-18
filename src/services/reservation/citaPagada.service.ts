@@ -28,7 +28,6 @@ import { esApartadoInvalido } from '@/services/reservation/appointmentSlotHold.s
 import { avisarCitaConfirmada } from '@/services/reservation/avisoDeCitaConfirmada'
 import { bloqueDeJson, solicitudDeJson, type SolicitudDeCita } from '@/services/reservation/citaPorPagar.tipos'
 import { normalizeBookedProductIds } from '@/services/reservation/resolveAppointmentWindow'
-import { idVigente } from '@/services/customer/fichaVigente'
 
 /** UNA lectura de la sesión en Stripe (con la cuenta conectada), la misma para el aviso, el GET y el barrido (A3). */
 export interface LecturaDelPago {
@@ -184,9 +183,13 @@ export async function crearCitaPagada(
 /** ¿La cuenta de la clienta está desactivada en este negocio? Una invitada (sin cuenta) o una ficha borrada no cuentan. */
 async function cuentaDesactivada(venueId: string, customerId: string | null | undefined): Promise<boolean> {
   if (!customerId) return false
-  // hz:95925cb6:D13 (Codex r6 #1): si su ficha se juntó con otra mientras pagaba, decide la que quedó (la cita nace en ella).
-  const cuenta = await prisma.customer.findFirst({ where: { id: await idVigente(venueId, customerId), venueId }, select: { active: true } })
-  return cuenta?.active === false
+  // hz:95925cb6:D13: si su ficha se juntó con otra mientras pagaba, decide la que quedó (la cita nace en ella; Codex r6 #1). En UNA
+  // lectura: la ficha y la que quedó salen de la misma foto de la base, así una junta que termina en medio no la cancela (r8 #1).
+  const [cuenta] = await prisma.$queryRaw<Array<{ activa: boolean }>>`
+    SELECT COALESCE(q."active", c."active") AS "activa"
+    FROM "Customer" c LEFT JOIN "Customer" q ON q."id" = c."juntadaConId" AND q."venueId" = c."venueId"
+    WHERE c."id" = ${customerId} AND c."venueId" = ${venueId}`
+  return cuenta?.activa === false
 }
 
 /** Un error del alta que es regla de negocio (horario tomado, profesionista ocupada, servicio borrado, cliente bloqueado…). */
