@@ -288,7 +288,14 @@ async function runExchangePostCommit(outcome: ExchangeTxOutcome, input: { venueI
     if (p.returnPostingId) await applyCustomerReturnPosting(p.returnPostingId, actorStaffId)
   })
   await bestEffort(exchangeId, 'returnRecipes', async () => {
-    if (p.returnRecipes) await restockOrderItems({ venueId, orderId: p.originalOrderId, staffId: actorStaffId, ...p.returnRecipes })
+    if (p.returnRecipes)
+      await restockOrderItems({
+        venueId,
+        orderId: p.originalOrderId,
+        staffId: actorStaffId,
+        ...p.returnRecipes,
+        origen: 'Cambio de producto',
+      })
   })
   // hz:de3ca3e4:D1 (plan v12 §3): la respuesta del Cambio no espera a la caja. El abono va a la gaveta que eligió el Cambio (normal, o
   // «llegó después» si ya la firmaron); si esto falla o el proceso muere, el conciliador lo repone con la misma regla.

@@ -1,7 +1,7 @@
 {
   "pagina": "android/reservas/atender-una-cita",
   "sourceRepo": "avoqado-android",
-  "sourceRef": "bfda4502c81fd08cbe1faa0076df61159a2791cf",
+  "sourceRef": "edf052234ad9d61f7b01d48ae172d8c4014aab3c",
   "version": "sin publicar; sale en 2.25.81 o después",
   "pasos": [
     {
@@ -230,7 +230,7 @@
     {
       "ruta": "Problema (D14): el POS lo recibe como 409 al crear la venta ligada a la reserva",
       "archivo": "avoqado-server/src/services/mobile/order.mobile.service.ts",
-      "linea": 2191
+      "linea": 2197
     },
     {
       "ruta": "Problema (D14): en Ventas el método OTHER se pinta «Otro»",
@@ -255,12 +255,12 @@
     {
       "ruta": "Problema (hz:bdaccc8f:D2): lo que Cuentas pinta como «Pagado en línea»; lo que falta lo dice el botón «Cobrar»",
       "archivo": "avoqado-server/src/services/mobile/order.mobile.service.ts",
-      "linea": 3676
+      "linea": 3773
     },
     {
       "ruta": "Problema (hz:62375354:D2): al tocar «Cobrar», la caja pregunta si la cita todavía se puede cobrar y, si no, sale «No se cobró» antes de elegir cómo pagar",
       "archivo": "app/src/main/java/com/avoqado/pos/payment/presentation/PaymentFlowViewModel.kt",
-      "linea": 5387
+      "linea": 5388
     },
     {
       "ruta": "Problema (hz:62375354:D2): su único botón es «Volver al carrito»",
@@ -275,12 +275,32 @@
     {
       "ruta": "Problema (hz:62375354:D2): si el «no» llega al crear la venta, agrega «Si ya recibiste el dinero, no quedó registrado.»",
       "archivo": "app/src/main/java/com/avoqado/pos/payment/presentation/PaymentFlowViewModel.kt",
-      "linea": 11087
+      "linea": 11094
     },
     {
       "ruta": "Problema (hz:62375354:D2): la revisión usa las mismas reglas y textos que el alta de la venta",
       "archivo": "avoqado-server/src/services/mobile/order.mobile.service.ts",
-      "linea": 2442
+      "linea": 2479
+    },
+    {
+      "ruta": "Problema (hz:539f3754:D1): la caja manda con cuántas personas se armó el carrito de la clase",
+      "archivo": "app/src/main/java/com/avoqado/pos/pos/presentation/cart/CartViewModel.kt",
+      "linea": 342
+    },
+    {
+      "ruta": "Problema (hz:539f3754:D1): al tocar «Cobrar» la revisión lleva las personas y los lugares del carrito",
+      "archivo": "app/src/main/java/com/avoqado/pos/payment/presentation/PaymentFlowViewModel.kt",
+      "linea": 5380
+    },
+    {
+      "ruta": "Problema (hz:539f3754:D1): texto exacto «… ahora es de N personas y el carrito trae M…»",
+      "archivo": "avoqado-server/src/services/mobile/order.mobile.service.ts",
+      "linea": 2423
+    },
+    {
+      "ruta": "Problema (hz:539f3754:D1): sin internet la venta entra y abre un caso para que lo revise Avoqado",
+      "archivo": "avoqado-server/src/services/mobile/order.mobile.service.ts",
+      "linea": 2594
     }
   ],
   "aparato": {
