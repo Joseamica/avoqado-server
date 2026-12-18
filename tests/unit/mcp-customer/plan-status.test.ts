@@ -245,6 +245,47 @@ describe('get_venue_plan_status · E9 (la tarjeta guardada y «pagado hasta»)',
     const r = parse(await call('v1'))
     expect(r).not.toHaveProperty('cobroAlVencer')
     expect(r).not.toHaveProperty('pagadoHasta')
+    expect(r).not.toHaveProperty('obligacion')
+  })
+
+  it('ola E r4: obligacion dice lo que autorizó pagar aparte del plan que usa hoy, con fechas en la hora del negocio', async () => {
+    const HASTA = '2027-01-08T05:59:00.000Z'
+    getPlanState.mockResolvedValue({
+      ...base,
+      pagadoHasta: FIN,
+      cobroAlVencer: null,
+      obligacion: {
+        tipo: 'SUSCRIPCION',
+        planId: 'BASICO_2',
+        planName: 'Básico',
+        intervalo: 'MONTHLY',
+        estado: 'FALLO',
+        seCobraEl: FIN,
+        hasta: HASTA,
+      },
+    })
+    expect(parse(await call('v1')).obligacion).toEqual({
+      tipo: 'SUSCRIPCION',
+      planId: 'BASICO_2',
+      planName: 'Básico',
+      intervalo: 'MONTHLY',
+      estado: 'FALLO',
+      seCobraEl: '2027-01-04 23:59',
+      hasta: '2027-01-07 23:59',
+    })
+    getPlanState.mockResolvedValue({ ...base, pagadoHasta: FIN, obligacion: null })
+    expect(parse(await call('v1'))).toMatchObject({ obligacion: null })
+  })
+
+  it('ola E r4: con el interruptor apagado, ni la llave obligacion (como develop)', async () => {
+    mockListos = false
+    getPlanState.mockResolvedValue({
+      ...base,
+      obligacion: { tipo: 'APUNTE', planId: 'PRO', estado: 'AL_DIA', seCobraEl: FIN, hasta: null },
+    })
+    const r = parse(await call('v1'))
+    expect(r).not.toHaveProperty('obligacion')
+    expect(prismaMock.venue.findUnique).not.toHaveBeenCalled()
   })
 })
 
@@ -342,6 +383,7 @@ describe('get_venue_plan_status · la descripción con el interruptor', () => {
     expect(desc).toContain('Con planes libres, pagadoHasta dice hasta cuándo está cubierto')
     // La descripción explica la tarjeta guardada (sólo prendido: apagado es la de develop).
     expect(desc).toMatch(/cobroAlVencer[^.]*tarjeta/i)
+    expect(desc).toMatch(/obligacion dice lo que el negocio autorizó pagar/)
     expect(desc.endsWith('Sólo lectura: no cambia el plan, la exención ni la prueba.')).toBe(true)
   })
 })
