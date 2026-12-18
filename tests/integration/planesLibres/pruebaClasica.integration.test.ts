@@ -187,13 +187,16 @@ describe('Codex b1d r5 #1 · la prueba clásica que vence con un plan local vivo
       return real(tx, venueId, ahora, o)
     })
 
-    await vencerPruebas()
+    // En un `finally`: si una aserción falla antes, el espía no se cuela a la siguiente prueba (re-revisión de la ola 6).
+    try {
+      await vencerPruebas()
 
-    expect(await activa(prueba.id)).toBe(true)
-    expect(await tier(venue.id)).toBe('PRO')
-    expect(correosA(venue.name)).toHaveLength(0)
-
-    falla.mockRestore()
+      expect(await activa(prueba.id)).toBe(true)
+      expect(await tier(venue.id)).toBe('PRO')
+      expect(correosA(venue.name)).toHaveLength(0)
+    } finally {
+      falla.mockRestore()
+    }
     await vencerPruebas()
 
     expect(await activa(prueba.id)).toBe(false)

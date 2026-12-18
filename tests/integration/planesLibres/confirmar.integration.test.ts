@@ -1459,14 +1459,16 @@ describe('«No llegó» (C6-2, ruling C)', () => {
     await contrato({ startsAt: new Date(Date.now() - 20 * DIA), endsAt: new Date(Date.now() + 2 * MIN) })
     const a = await aviso()
     const falla = jest.spyOn(avisosDelPlanMod, 'registrarAvisoDelDia').mockRejectedValueOnce(new Error('se cayó la conexión'))
+    try {
+      await expect(noLlego(a)).rejects.toThrow('se cayó la conexión')
 
-    await expect(noLlego(a)).rejects.toThrow('se cayó la conexión')
-
-    expect(falla).toHaveBeenCalledWith(f.venueA, expect.any(Date), expect.anything())
-    expect(await leerIntento(a.id)).toMatchObject({ estado: 'AVISADO', revision: a.revision, cerradoPorId: null })
-    expect(await logs('PLAN_AVISO_NO_LLEGO')).toHaveLength(0)
-    expect(mockCorreo.sendPagoNoLlegoEmail).not.toHaveBeenCalled()
-    falla.mockRestore()
+      expect(falla).toHaveBeenCalledWith(f.venueA, expect.any(Date), expect.anything())
+      expect(await leerIntento(a.id)).toMatchObject({ estado: 'AVISADO', revision: a.revision, cerradoPorId: null })
+      expect(await logs('PLAN_AVISO_NO_LLEGO')).toHaveLength(0)
+      expect(mockCorreo.sendPagoNoLlegoEmail).not.toHaveBeenCalled()
+    } finally {
+      falla.mockRestore()
+    }
   })
 })
 

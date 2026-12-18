@@ -351,6 +351,22 @@ describe('D2 · el barrido de los 3 días (Postgres de verdad)', () => {
     expect((await fila(prepago.id)).inicioProcesadoEn).toEqual(procesado)
   }, 30_000)
 
+  it('(ola 7, Codex b1d r7 #2) un prepago futuro que empieza y termina el mismo día: al procesar su inicio, el barrido deja su «vence» del día PENDIENTE en la misma vuelta', async () => {
+    const venueId = await negocio()
+    const inicio = new Date(Date.now() + 2500)
+    const fin = new Date(inicio.getTime() + 2 * MIN)
+    await sembrar(venueId, { tipo: 'PREPAGO', startsAt: inicio, endsAt: fin })
+    // Al crearlo todavía no manda (empieza después): ni tier ni aviso; la pasada del día de hoy ya pudo haber corrido.
+    expect(await avisos(venueId)).toEqual([])
+
+    await espera(Math.max(0, inicio.getTime() - Date.now()) + 200)
+    expect(await barrerNegocio(venueId, new Date())).toBe('INICIO')
+
+    expect(await tier(venueId)).toBe('PRO')
+    const tipo = diaLocal(fin, ZONA).getTime() === diaLocal(new Date(), ZONA).getTime() ? 'VENCE_HOY' : 'VENCE_1D'
+    expect(await avisos(venueId)).toEqual([expect.objectContaining({ tipo, paraFecha: diaLocal(fin, ZONA), estado: 'PENDIENTE' })])
+  }, 30_000)
+
   it('un solo reloj bajo el candado: un prepago pegado cuya gracia vence entre el `ahora` de la pasada y este momento se cierra en la MISMA vuelta, con UNA auditoría y su `fin` (Codex b1d r2 #4)', async () => {
     const venueId = await negocio()
     // La gracia de la prueba terminó hace 2 min y la del prepago pegado hace 30 s; la pasada arrancó hace 1 min.

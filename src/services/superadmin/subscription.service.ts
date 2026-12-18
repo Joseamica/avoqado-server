@@ -11,7 +11,7 @@ import { exigirSinObligacionViva } from '@/services/stripe.service'
 import { PAID_PLAN_TIER_CODES, derivePlanState } from '@/services/access/basePlan.service'
 import { writeLegacyActivityAuditTx } from '@/services/activityAudit.service'
 import { terminarAltaPorPlanRegalado } from '@/services/onboarding/terminarAltaCobrada'
-import { exigirSinObligacionLocal, GRACIA_DIAS, tomarCandadosDelPlan } from '@/services/planesLibres/planQueManda'
+import { exigirSinObligacionLocal, tomarCandadosDelPlan } from '@/services/planesLibres/planQueManda'
 import { sincronizarTierDelNegocio } from '@/services/planesLibres/contratoLocal.service'
 import { registrarAvisoDelDia } from '@/services/planesLibres/avisosDelPlan.service'
 
@@ -340,19 +340,16 @@ export async function deactivateVenuePlan(venueId: string, actorId: string): Pro
 }
 
 /**
- * Lo último de un escritor del SUPERADMIN que quita o mueve el plan CLÁSICO (apagarlo, mover su fin, pasar a Gratis) en un negocio con
- * contratos nuevos, en SU transacción y bajo los candados del plan que ya tomó, con un reloj leído aquí:
- *  - C10 (Codex b1b r1 #10): con un plan local vivo, `Venue.planTier` (lo que leen las apps viejas) sale del plan que manda ahora. Antes
- *    de planes libres nada lo refrescaba en este camino (la lista del SUPERADMIN lo deriva de la fila); sin contrato local, igual.
+ * Lo último de un escritor del SUPERADMIN que quita o mueve el plan CLÁSICO (apagarlo, mover su fin, pasar a Gratis, apagar la función
+ * del plan) en un negocio con contratos nuevos, en SU transacción y bajo los candados del plan que ya tomó, con un reloj leído aquí:
+ *  - C10 (Codex b1b r1 #10): `Venue.planTier` (lo que leen las apps viejas) sale del plan que manda ahora. Ola 7 (Codex b1d r7 #1): con
+ *    la marca, aunque ya no haya un contrato local vivo (`planQueManda` lee el clásico); antes sólo con uno vivo, y un negocio cuyo
+ *    contrato local ya terminó se quedaba con el tier del clásico que se acababa de quitar.
  *  - Ola 6 y 6b (Codex b1d r6 #3): sin el clásico puede mandar un plan que vence hoy: su aviso del día, registrado aquí mismo.
  */
 export async function recalcularTrasElClasico(tx: Prisma.TransactionClient, venueId: string): Promise<void> {
   const ahora = new Date()
-  const local = await tx.contratoLocal.findFirst({
-    where: { venueId, endedAt: null, startsAt: { lte: ahora }, endsAt: { gt: new Date(ahora.getTime() - GRACIA_DIAS * 86_400_000) } },
-    select: { id: true },
-  })
-  if (local) await sincronizarTierDelNegocio(tx, venueId, ahora)
+  await sincronizarTierDelNegocio(tx, venueId, ahora)
   await registrarAvisoDelDia(venueId, ahora, tx)
 }
 

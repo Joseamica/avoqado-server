@@ -6,12 +6,19 @@
 //  c) Ola 6b: lo que QUITA cobertura clásica («Ajustar vigencia» −días, «Asignar plan comp» Gratis) en un negocio con contratos nuevos
 //     recalcula en su misma transacción, bajo los candados del plan: el tier pasa a lo que proyecta el plan local que ahora manda y queda
 //     registrado su aviso del día. Un negocio sólo clásico queda como hoy.
+//  d) Ola 7 (Codex b1d r7 #1): «Desactivar función» con PLAN_PRO hace lo mismo que (c); y con la marca, aunque el contrato local ya
+//     terminó, los cuatro escritores que quitan el clásico recalculan el tier (sale del clásico, que `planQueManda` sabe leer).
 import prisma from '@/utils/prismaClient'
 import { getVenuePlanInfo } from '@/services/access/basePlan.service'
 import { REPARTO_V1 } from '@/services/access/repartoDePlanes'
 import { getPlanState } from '@/services/dashboard/planState.service'
-import { assignCompPlan, grantTrialForVenue } from '@/services/dashboard/superadmin.service'
-import { activateVenuePlan, adjustVenuePlanEndDate, grantVenuePlanTrial } from '@/services/superadmin/subscription.service'
+import { assignCompPlan, disableFeatureForVenue, grantTrialForVenue } from '@/services/dashboard/superadmin.service'
+import {
+  activateVenuePlan,
+  adjustVenuePlanEndDate,
+  deactivateVenuePlan,
+  grantVenuePlanTrial,
+} from '@/services/superadmin/subscription.service'
 import { crearContratoLocal, terminarContratoLocal, type NuevoContratoLocal } from '@/services/planesLibres/contratoLocal.service'
 import { diaLocal } from '@/services/planesLibres/avisosDelPlan.service'
 import { definicionV2DePrueba } from '../../__helpers__/planOfferFixtures'
@@ -161,6 +168,11 @@ describe('c) ola 6b · el SUPERADMIN quita el clásico con un plan local vivo: t
       (v: string) => adjustVenuePlanEndDate(v, -30, ids.staff),
     ],
     ['«Asignar plan comp» Gratis (assignCompPlan)', null, (v: string) => assignCompPlan(v, 'FREE', ids.staff)],
+    [
+      '(ola 7) «Desactivar función» PLAN_PRO (disableFeatureForVenue)',
+      null,
+      (v: string) => disableFeatureForVenue(v, 'PLAN_PRO', ids.staff),
+    ],
   ])(
     '%s: el tier pasa a lo que proyecta la cortesía local (Gratis en las apps viejas) y queda su «vence hoy» PENDIENTE',
     async (_q, finDelClasico, quitar) => {
@@ -185,10 +197,48 @@ describe('c) ola 6b · el SUPERADMIN quita el clásico con un plan local vivo: t
       (v: string) => adjustVenuePlanEndDate(v, -30, ids.staff),
     ],
     ['«Asignar plan comp» Gratis (assignCompPlan)', null, (v: string) => assignCompPlan(v, 'FREE', ids.staff)],
+    [
+      '(ola 7) «Desactivar función» PLAN_PRO (disableFeatureForVenue)',
+      null,
+      (v: string) => disableFeatureForVenue(v, 'PLAN_PRO', ids.staff),
+    ],
   ])('%s en un negocio sólo clásico: como hoy (el tier no se toca, ningún aviso)', async (_q, finDelClasico, quitar) => {
     const { venueId } = await conClasicoYLocal({ finDelClasico, conLocal: false })
     await quitar(venueId)
     expect(await venue(venueId)).toMatchObject({ planTier: 'PRO', conContratosNuevos: false })
     expect(await avisos(venueId)).toEqual([])
+  })
+})
+
+describe('d) ola 7 · con la marca y el contrato local ya terminado, quitar el clásico recalcula el tier', () => {
+  it.each([
+    ['«Desactivar plan» (deactivateVenuePlan)', (v: string) => deactivateVenuePlan(v, ids.staff)],
+    ['«Ajustar vigencia» −30 días (adjustVenuePlanEndDate)', (v: string) => adjustVenuePlanEndDate(v, -30, ids.staff)],
+    ['«Asignar plan comp» Gratis (assignCompPlan)', (v: string) => assignCompPlan(v, 'FREE', ids.staff)],
+    ['«Desactivar función» PLAN_PRO (disableFeatureForVenue)', (v: string) => disableFeatureForVenue(v, 'PLAN_PRO', ids.staff)],
+  ])('%s: el tier pasa de PRO a GRATIS (ya no manda ningún plan) y no hay aviso', async (_q, quitar) => {
+    const venueId = await negocio()
+    const pro = await prisma.feature.findUniqueOrThrow({ where: { code: 'PLAN_PRO' } })
+    await prisma.venueFeature.create({
+      data: {
+        venueId,
+        featureId: pro.id,
+        active: true,
+        monthlyPrice: 0,
+        startDate: new Date(Date.now() - 5 * DIA),
+        endDate: new Date(Date.now() + 10 * DIA),
+      },
+    })
+    // Una cortesía local que ya terminó: la marca se queda; el Pro clásico vuelve a mandar (tier PRO).
+    const c = await crear(
+      prueba(venueId, { tipo: 'CORTESIA', startsAt: new Date(Date.now() - 2 * DIA), endsAt: new Date(Date.now() + DIA) }),
+    )
+    await prisma.$transaction(tx => terminarContratoLocal(tx, c.id, new Date()))
+    expect(await prisma.venue.findUniqueOrThrow({ where: { id: venueId } })).toMatchObject({ planTier: 'PRO', conContratosNuevos: true })
+
+    await quitar(venueId)
+
+    expect((await prisma.venue.findUniqueOrThrow({ where: { id: venueId } })).planTier).toBe('GRATIS')
+    expect(await prisma.avisoDelPlan.findMany({ where: { venueId }, take: 10 })).toEqual([])
   })
 })

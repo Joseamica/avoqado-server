@@ -34,7 +34,13 @@ import {
   deactivateVenuePlan,
   grantVenuePlanTrial,
 } from '@/services/superadmin/subscription.service'
-import { assignCompPlan, enableFeatureForVenue, extendPlanTrial, grantTrialForVenue } from '@/services/dashboard/superadmin.service'
+import {
+  assignCompPlan,
+  disableFeatureForVenue,
+  enableFeatureForVenue,
+  extendPlanTrial,
+  grantTrialForVenue,
+} from '@/services/dashboard/superadmin.service'
 
 const PRO = { id: 'feature-pro', code: 'PLAN_PRO', monthlyPrice: 1158.84 }
 const PREMIUM = { id: 'feature-premium', code: 'PLAN_PREMIUM', monthlyPrice: 2318.84 }
@@ -109,8 +115,7 @@ describe('lo que quita cobertura sigue pasando (r5 #6)', () => {
     prismaMock.contratoLocal.findFirst.mockResolvedValue({ id: 'cloc1' } as never)
     await deactivateVenuePlan('cven1', 'sa-1')
     expect(sincronizarTierDelNegocio).toHaveBeenCalledWith(prismaMock, 'cven1', expect.any(Date))
-    const filtro = prismaMock.contratoLocal.findFirst.mock.calls.at(-1)![0] as any
-    expect(filtro.where).toMatchObject({ venueId: 'cven1', endedAt: null })
+    // Ola 7: ya no se pregunta si hay un contrato local vivo antes de recalcular (con la marca, siempre).
     expect(prismaMock.venueFeature.updateMany.mock.invocationCallOrder[0]).toBeLessThan(
       (sincronizarTierDelNegocio as jest.Mock).mock.invocationCallOrder[0],
     )
@@ -132,8 +137,17 @@ describe('lo que quita cobertura sigue pasando (r5 #6)', () => {
     expect(registrarAvisoDelDia).not.toHaveBeenCalled()
   })
 
-  it('REGRESIÓN: deactivateVenuePlan sin contrato local vivo no toca el tier (como antes)', async () => {
+  // Ola 7 (Codex b1d r7 #1, ruling): con la marca, el tier se recalcula aunque ya no haya contrato local vivo (`planQueManda` lee el
+  // clásico). Antes esta prueba pedía lo contrario («sin contrato local vivo no toca el tier»).
+  it('(ola 7) deactivateVenuePlan con la marca y sin contrato local vivo (ya terminó) también recalcula el tier', async () => {
     prismaMock.contratoLocal.findFirst.mockResolvedValue(null as never)
+    ;(sincronizarTierDelNegocio as jest.Mock).mockClear()
+    await deactivateVenuePlan('cven1', 'sa-1')
+    expect(sincronizarTierDelNegocio).toHaveBeenCalledWith(prismaMock, 'cven1', expect.any(Date))
+  })
+
+  it('REGRESIÓN: deactivateVenuePlan en un negocio sólo clásico no toca el tier (como antes)', async () => {
+    marcado(false)
     ;(sincronizarTierDelNegocio as jest.Mock).mockClear()
     await deactivateVenuePlan('cven1', 'sa-1')
     expect(sincronizarTierDelNegocio).not.toHaveBeenCalled()
@@ -178,8 +192,11 @@ describe('ola 6b · los escritores clásicos del SUPERADMIN que quitan cobertura
   const quitan: Array<[string, () => Promise<unknown>]> = [
     ['mover el fin hacia atrás (adjustVenuePlanEndDate −5)', () => adjustVenuePlanEndDate('cven1', -5, 'sa-1')],
     ['pasar a Gratis (assignCompPlan FREE)', () => assignCompPlan('cven1', 'FREE', 'sa-1')],
+    // Ola 7 (Codex b1d r7 #1): «Desactivar función» con un código de plan pasa por los mismos candados, recálculo y aviso.
+    ['apagar la función PLAN_PRO (disableFeatureForVenue)', () => disableFeatureForVenue('cven1', 'PLAN_PRO', 'sa-1')],
   ]
   beforeEach(() => {
+    prismaMock.venueFeature.findUnique.mockResolvedValue({ id: 'vf-pro', stripeSubscriptionId: null } as never)
     prismaMock.venueFeature.findFirst.mockResolvedValue({
       id: 'vf-pro',
       endDate: new Date(Date.now() + 10 * DIA),
@@ -214,6 +231,27 @@ describe('ola 6b · los escritores clásicos del SUPERADMIN que quitan cobertura
     await assignCompPlan('cven1', 'FREE', 'sa-1')
     expect(invitaciones()).toBeGreaterThan(0)
     expect(invitaciones()).toBeLessThan(orden(/FROM "Venue" WHERE id = \? FOR UPDATE/))
+  })
+
+  it.each(quitan)(
+    '(ola 7) %s con la marca y sin contrato local vivo (ya terminó): también recalcula el tier y registra el aviso',
+    async (_q, quitar) => {
+      prismaMock.contratoLocal.findFirst.mockResolvedValue(null as never)
+      await quitar()
+      expect(invitaciones()).toBeGreaterThan(0)
+      expect(sincronizarTierDelNegocio).toHaveBeenCalledWith(prismaMock, 'cven1', expect.any(Date))
+      const reloj = (sincronizarTierDelNegocio as jest.Mock).mock.calls.at(-1)[2]
+      expect(registrarAvisoDelDia).toHaveBeenCalledWith('cven1', reloj, prismaMock)
+    },
+  )
+
+  it('(ola 7) apagar una función que no es plan sigue como hoy: sin transacción, candados del plan, tier ni aviso', async () => {
+    prismaMock.feature.findUnique.mockResolvedValue({ id: 'feature-loyalty', code: 'LOYALTY_PROGRAM' } as never)
+    await disableFeatureForVenue('cven1', 'LOYALTY_PROGRAM', 'sa-1')
+    expect(prismaMock.venueFeature.updateMany).toHaveBeenCalled()
+    expect(prismaMock.$transaction).not.toHaveBeenCalled()
+    expect(sincronizarTierDelNegocio).not.toHaveBeenCalled()
+    expect(registrarAvisoDelDia).not.toHaveBeenCalled()
   })
 
   it.each(quitan)('%s en un negocio sólo clásico: como hoy (ni candados del plan, ni tier, ni aviso)', async (_q, quitar) => {

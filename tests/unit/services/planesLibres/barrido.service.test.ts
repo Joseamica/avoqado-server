@@ -18,12 +18,13 @@ jest.mock('@/services/planesLibres/contratoLocal.service', () => ({
 jest.mock('@/services/planesLibres/avisosDelPlan.service', () => ({
   diaLocal: jest.requireActual('@/services/planesLibres/avisosDelPlan.service').diaLocal,
   mandarAviso: jest.fn(),
+  registrarAvisoDelDia: jest.fn(),
 }))
 jest.mock('@/services/activityAudit.service', () => ({ writeLegacyActivityAuditTx: jest.fn() }))
 
 import logger from '@/config/logger'
 import { writeLegacyActivityAuditTx } from '@/services/activityAudit.service'
-import { mandarAviso } from '@/services/planesLibres/avisosDelPlan.service'
+import { mandarAviso, registrarAvisoDelDia } from '@/services/planesLibres/avisosDelPlan.service'
 import { barrerNegocio, barrerVencidos } from '@/services/planesLibres/barrido.service'
 import { sincronizarTierDelNegocio, terminarContratoLocal } from '@/services/planesLibres/contratoLocal.service'
 import { planQueManda, tomarCandadosDelPlan } from '@/services/planesLibres/planQueManda'
@@ -299,6 +300,25 @@ describe('barrerNegocio', () => {
       expect(tier).toHaveLength(1)
       expect(tier[0]).toBeGreaterThan(Math.max(marca, ...(terminarContratoLocal as jest.Mock).mock.invocationCallOrder))
       expect(writeLegacyActivityAuditTx).not.toHaveBeenCalled()
+    })
+
+    // Ola 7 (Codex b1d r7 #2): un periodo que empieza a las 21:00 y termina ese mismo día no tendría su «vence hoy»: la pasada del día
+    // ya corrió y el que lo creó (futuro) no registró nada. Al marcar el inicio, el aviso del día, en la misma transacción y con su reloj.
+    it('(ola 7) al marcar un inicio registra el aviso del día en la misma transacción, con el reloj bajo el candado, después del tier', async () => {
+      prismaMock.contratoLocal.findMany.mockResolvedValue([INICIO] as never)
+      ;(planQueManda as jest.Mock).mockResolvedValue(plan('LOCAL'))
+      expect(await barrerNegocio(V, AHORA)).toBe('INICIO')
+      expect(registrarAvisoDelDia).toHaveBeenCalledWith(V, AHORA, prismaMock)
+      expect((registrarAvisoDelDia as jest.Mock).mock.invocationCallOrder[0]).toBeGreaterThan(
+        (sincronizarTierDelNegocio as jest.Mock).mock.invocationCallOrder[0],
+      )
+    })
+
+    it('(ola 7) sin inicio (sólo un vencido) no registra el aviso del día: lo registra la pasada del día', async () => {
+      prismaMock.contratoLocal.findMany.mockResolvedValue([PRUEBA] as never)
+      ;(planQueManda as jest.Mock).mockResolvedValue(plan('LOCAL'))
+      await barrerNegocio(V, AHORA)
+      expect(registrarAvisoDelDia).not.toHaveBeenCalled()
     })
 
     it('candado ocupado: el inicio queda pendiente para la siguiente pasada (no lo marca)', async () => {

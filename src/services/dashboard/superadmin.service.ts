@@ -744,6 +744,20 @@ export async function enableFeatureForVenue(venueId: string, featureCode: string
 }
 
 /**
+ * 🔴 Codex C2: el MISMO candado del negocio que la entrega de Stripe y la regla común. Ola 6b: con contratos nuevos, después los candados
+ * del plan (invitaciones → tope), antes de cualquier fila: el orden de todos sus escritores. La marca sólo la escriben ellos, bajo el
+ * candado de obligaciones: leída aquí ya no cambia hasta el commit. Devuelve la marca (quien quita el clásico recalcula con ella).
+ */
+async function candadosDelPlanClasico(tx: Prisma.TransactionClient, venueId: string): Promise<boolean> {
+  await tx.$executeRaw`SET LOCAL lock_timeout = '15s'`
+  await tx.$queryRaw`SELECT pg_advisory_xact_lock(hashtext(${`stripe-obligaciones:${venueId}`}))::text`
+  const [marca] = await tx.$queryRaw<Array<{ conContratosNuevos: boolean }>>`
+    SELECT "conContratosNuevos" FROM "Venue" WHERE id = ${venueId}`
+  if (marca?.conContratosNuevos) await tomarCandadosDelPlan(tx, venueId, { esperar: true })
+  return marca?.conContratosNuevos === true
+}
+
+/**
  * Disable a feature for a venue
  */
 export async function disableFeatureForVenue(venueId: string, featureCode: string, actorId?: string): Promise<void> {
@@ -768,16 +782,27 @@ export async function disableFeatureForVenue(venueId: string, featureCode: strin
     })
     if (!fila) throw new NotFoundError('La función no está activa en este negocio')
     await exigirSinObligacionViva(fila.stripeSubscriptionId, 'desactivar esta función')
-    const { count } = await prisma.venueFeature.updateMany({
-      where: { id: fila.id, stripeSubscriptionId: fila.stripeSubscriptionId },
-      data: {
-        active: false,
-        endDate: new Date(),
-      },
-    })
-    if (count === 0) {
-      throw new ConflictError('La función cambió mientras se desactivaba. Vuelve a intentarlo.', 'SUBSCRIPTION_LINK_CHANGED')
+    const apagar = async (db: Pick<typeof prisma, 'venueFeature'>) => {
+      const { count } = await db.venueFeature.updateMany({
+        where: { id: fila.id, stripeSubscriptionId: fila.stripeSubscriptionId },
+        data: {
+          active: false,
+          endDate: new Date(),
+        },
+      })
+      if (count === 0) {
+        throw new ConflictError('La función cambió mientras se desactivaba. Vuelve a intentarlo.', 'SUBSCRIPTION_LINK_CHANGED')
+      }
     }
+    if (!(PAID_PLAN_TIER_CODES as readonly string[]).includes(feature.code)) await apagar(prisma)
+    else
+      // Ola 7 (Codex b1d r7 #1): apagar PLAN_PRO o PLAN_PREMIUM aquí es «Desactivar plan»: los mismos candados y, con contratos nuevos,
+      // el tier y el aviso del día en la misma transacción. Un negocio sólo clásico termina igual que antes.
+      await prisma.$transaction(async tx => {
+        const conContratosNuevos = await candadosDelPlanClasico(tx, venueId)
+        await apagar(tx)
+        if (conContratosNuevos) await recalcularTrasElClasico(tx, venueId)
+      })
 
     logAction({
       staffId: actorId ?? null,
@@ -1065,13 +1090,7 @@ export async function assignCompPlan(venueId: string, tier: PlanAdminTier, actor
     // se relee: si el plan ya no es el que se validó (una fila nueva, otro vínculo, otro `active`), 409.
     // 🔴 Codex C2: primero el MISMO candado del negocio que la entrega de Stripe y la regla común (la fila del Venue sola
     // no serializa con ellas: una entrega podía crear el otro tier mientras la cortesía creaba el suyo).
-    await tx.$executeRaw`SET LOCAL lock_timeout = '15s'`
-    await tx.$queryRaw`SELECT pg_advisory_xact_lock(hashtext(${`stripe-obligaciones:${venueId}`}))::text`
-    // Ola 6b: con contratos nuevos, los candados del plan (invitaciones → tope) ANTES de la fila del negocio, el orden de todos sus
-    // escritores. La marca sólo la escriben ellos, bajo el candado de obligaciones: leída aquí ya no cambia hasta el commit.
-    const [marca] = await tx.$queryRaw<Array<{ conContratosNuevos: boolean }>>`
-      SELECT "conContratosNuevos" FROM "Venue" WHERE id = ${venueId}`
-    if (marca?.conContratosNuevos) await tomarCandadosDelPlan(tx, venueId, { esperar: true })
+    const conContratosNuevos = await candadosDelPlanClasico(tx, venueId)
     const [negocio] = await tx.$queryRaw<Array<{ conContratosNuevos: boolean }>>`
       SELECT "conContratosNuevos" FROM "Venue" WHERE id = ${venueId} FOR UPDATE`
     // B4 (E10): una cortesía clásica (Pro o Premium) no se da encima de una obligación local; pasar a Gratis la quita y sí pasa.
@@ -1091,7 +1110,7 @@ export async function assignCompPlan(venueId: string, tier: PlanAdminTier, actor
     }
     if (!destino) {
       // Ola 6b: pasar a Gratis puede dejar mandando un plan local (y su «vence hoy»): tier y aviso del día en esta transacción.
-      if (marca?.conContratosNuevos) await recalcularTrasElClasico(tx, venueId)
+      if (conContratosNuevos) await recalcularTrasElClasico(tx, venueId)
       return
     }
     // El vínculo del destino ya se comprobó que no cobra: se limpia junto con la cobranza, o la fila
