@@ -9,10 +9,14 @@
  *
  * Juntar frena las cadenas (una ficha con juntadas apuntándole no se puede juntar con otra), así que basta un salto.
  */
+import logger from '@/config/logger'
 import prisma from '@/utils/prismaClient'
 import type { TxConReintento } from '@/utils/serializableRetry'
 
 export type EstadoDeFicha = 'VIGENTE' | 'JUNTADA' | 'ELIMINADA'
+
+/** Lo que ve quien tenía abierta una ficha que se juntó con otra y quiere cambiarla a mano (409 `CUSTOMER_MERGED`). */
+export const TEXTO_FICHA_JUNTADA = 'Esta ficha se juntó con otra. Ábrela de nuevo.'
 
 /**
  * Toma el candado (negocio, cliente) —el mismo de `grantStamp`, la devolución y la junta— y devuelve la ficha donde se escribe.
@@ -25,11 +29,37 @@ export async function candadoDeFichaEnTx(
   customerId: string,
 ): Promise<{ id: string; estado: EstadoDeFicha }> {
   await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${venueId}), hashtext(${customerId}))`
-  const [f] = await tx.$queryRaw<Array<{ active: boolean; juntadaConId: string | null }>>`
+  const f = (
+    await tx.$queryRaw<Array<{ active: boolean; juntadaConId: string | null }>>`
     SELECT "active", "juntadaConId" FROM "Customer" WHERE "id" = ${customerId} AND "venueId" = ${venueId}`
+  )?.[0]
   if (!f?.juntadaConId) return { id: customerId, estado: f && !f.active ? 'ELIMINADA' : 'VIGENTE' }
   await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${venueId}), hashtext(${f.juntadaConId}))`
-  return { id: f.juntadaConId, estado: 'JUNTADA' }
+  // La que quedó pudo eliminarse después: entonces cuenta como eliminada (su dinero se guarda, sin beneficios nuevos; D1).
+  const queda = (
+    await tx.$queryRaw<Array<{ active: boolean }>>`
+    SELECT "active" FROM "Customer" WHERE "id" = ${f.juntadaConId} AND "venueId" = ${venueId}`
+  )?.[0]
+  return { id: f.juntadaConId, estado: queda?.active ? 'JUNTADA' : 'ELIMINADA' }
+}
+
+/**
+ * El id con el que se DECIDE, para quien recibe un id de afuera (la tablet, su cola sin red, el panel) antes de abrir su transacción:
+ * el de la ficha que quedó si se juntó; si no, el mismo. No toma candado: quien escribe puntos o sellos vuelve a resolver con
+ * `candadoDeFichaEnTx`, y las filas las cambia la base.
+ */
+export async function idVigente(venueId: string, customerId: string): Promise<string>
+export async function idVigente(venueId: string, customerId: string | null | undefined): Promise<string | null | undefined>
+export async function idVigente(venueId: string, customerId: string | null | undefined) {
+  if (!customerId) return customerId
+  try {
+    const c = await prisma.customer.findFirst({ where: { id: customerId, venueId }, select: { juntadaConId: true } })
+    return c?.juntadaConId ?? customerId
+  } catch (error) {
+    // Como el filtro de la entrada: si no se puede revisar, sigue con el mismo id (la base y el candado todavía lo resuelven al guardar).
+    logger.warn('[ficha juntada] no se pudo revisar el id; sigue igual', { venueId, error: String(error) })
+    return customerId
+  }
 }
 
 /** Para lo que llega con un id viejo sin transacción (la liga del pase): la que quedó; null si no existe o está eliminada. */

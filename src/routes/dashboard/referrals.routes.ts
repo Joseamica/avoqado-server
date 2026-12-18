@@ -18,8 +18,11 @@ import {
   ListReferralsQuerySchema,
   FulfillGrantSchema,
 } from '../../schemas/dashboard/referrals.schemas'
+import { fichaJuntadaEnRuta } from '../../middlewares/fichaJuntada.middleware'
 
 const router = Router({ mergeParams: true })
+// hz:95925cb6:D13: el id de una ficha que se juntó con otra se vuelve el de la que quedó.
+router.param('customerId', fichaJuntadaEnRuta)
 
 // ===========================================
 // CONFIG ROUTES

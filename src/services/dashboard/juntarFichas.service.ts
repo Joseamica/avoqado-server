@@ -163,11 +163,28 @@ async function revisarEnTx(tx: Prisma.TransactionClient, g: GrupoAJuntar): Promi
 
   for (const f of [queda, ...seVan.map(x => x.ficha)]) {
     const esLaQueQueda = f.id === queda.id
-    // Sólo movimientos de ganar (el vencimiento por inactividad lee las fechas).
-    const otros = await tx.loyaltyTransaction.count({
-      where: { customerId: f.id, type: esLaQueQueda ? 'EXPIRE' : { not: 'EARN' } },
-    })
-    if (otros > 0) freno(f.id, esLaQueQueda ? 'tiene puntos vencidos' : 'tiene movimientos de puntos que no son de ganar')
+    // Sólo movimientos de ganar (el vencimiento por inactividad lee las fechas). En un barrido no se pasa ningún movimiento viejo (lo
+    // tardío ya lo guardó la base en la que queda), así que un vencimiento de la que queda no frena.
+    const soloBarrido = seVan.every(x => x.barrido)
+    if (!(esLaQueQueda && soloBarrido)) {
+      const otros = await tx.loyaltyTransaction.count({
+        where: { customerId: f.id, type: esLaQueQueda ? 'EXPIRE' : { not: 'EARN' } },
+      })
+      if (otros > 0) freno(f.id, esLaQueQueda ? 'tiene puntos vencidos' : 'tiene movimientos de puntos que no son de ganar')
+    }
+    // Codex r3 #3: una venta suya con la lealtad pendiente la terminaría el reconciliador con el id que leyó antes de juntar. Se junta
+    // cuando ya no hay ninguna (el reconciliador las cierra en minutos).
+    if (!esLaQueQueda && !seVan.find(x => x.ficha.id === f.id)?.barrido) {
+      const pendientes = await tx.order.count({
+        where: {
+          venueId: g.venueId,
+          loyaltyEligibleAt: { not: null },
+          loyaltyProcessedAt: null,
+          OR: [{ customerId: f.id }, { orderCustomers: { some: { customerId: f.id } } }],
+        },
+      })
+      if (pendientes > 0) freno(f.id, 'tiene ventas con sus puntos o sellos todavía por dar')
+    }
     // Sellos: cada tarjeta igual a su libro.
     const tarjetas = await tx.stampCard.findMany({
       where: { venueId: g.venueId, customerId: f.id },

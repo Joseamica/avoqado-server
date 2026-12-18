@@ -126,8 +126,9 @@ export async function grantPackInTx(
   }
 
   if (countSpend) {
+    // En la ficha donde quedó el paquete: si se juntó con otra, la base lo guardó en la que quedó (hz:95925cb6:D13).
     await tx.customer.update({
-      where: { id: customerId },
+      where: { id: newPurchase.customerId },
       data: { totalSpent: { increment: amountPaid } },
     })
   }

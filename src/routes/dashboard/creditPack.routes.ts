@@ -13,12 +13,15 @@ import {
   purchasesQuerySchema,
   transactionsQuerySchema,
 } from '../../schemas/dashboard/creditPack.schema'
+import { fichaJuntadaEnRuta } from '../../middlewares/fichaJuntada.middleware'
 
 // ==========================================
 // CREDIT PACK ROUTES (Permission-gated)
 // ==========================================
 
 const router = Router({ mergeParams: true })
+// hz:95925cb6:D13: el id de una ficha que se juntó con otra se vuelve el de la que quedó.
+router.param('customerId', fichaJuntadaEnRuta)
 
 // ---- Purchases (MUST be before /:packId to avoid shadowing) ----
 

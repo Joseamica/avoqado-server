@@ -467,8 +467,11 @@ import exportsRoutes from './dashboard/exports.routes'
 import impersonationRoutes from './dashboard/impersonation.routes'
 // Referral Program routes (Phase C)
 import referralsRoutes from './dashboard/referrals.routes'
+import { fichaJuntadaEnRuta } from '../middlewares/fichaJuntada.middleware'
 
 const router = express.Router({ mergeParams: true })
+// hz:95925cb6:D13: el id de una ficha que se juntó con otra se vuelve el de la que quedó.
+router.param('customerId', fichaJuntadaEnRuta)
 
 // Rate limiters for security (FAANG best practices)
 // More permissive rate limits in development for easier testing

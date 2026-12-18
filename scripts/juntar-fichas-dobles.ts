@@ -107,7 +107,10 @@ async function main() {
       console.log(
         nada ? '   ✓ ya estaba juntada; nada nuevo' : `   ✓ juntada · quedan ${puntosQueQuedan} pts · movidos ${JSON.stringify(movidos)}`,
       )
-    } else console.log(`   ✓ se puede juntar${'resumen' in r && r.resumen?.barrido ? ' (ya juntada: sólo pasaría lo nuevo)' : ''}`)
+    } else
+      console.log(
+        `   ✓ se puede juntar${'resumen' in r && r.resumen && 'barrido' in r.resumen && r.resumen.barrido ? ' (ya juntada: sólo pasaría lo nuevo)' : ''}`,
+      )
   }
   console.log(`\n${bien} de ${pares.length} grupo(s) ${modo === 'ver' ? 'se pueden juntar' : 'quedaron juntados'}.`)
   await prisma.$disconnect()

@@ -1330,14 +1330,27 @@ export async function updateCustomerMetrics(
         // Metrics for different orders of the same customer must serialize. Without
         // the row lock, two payments can read the same counters and the later
         // absolute update silently overwrites the earlier one.
-        const [customer] = await tx.$queryRaw<
-          Array<{ id: string; venueId: string; totalVisits: number; totalSpent: Prisma.Decimal; firstVisitAt: Date | null }>
-        >`
-        SELECT "id", "venueId", "totalVisits", "totalSpent", "firstVisitAt"
-        FROM "Customer"
-        WHERE "id" = ${customerId}
-        FOR UPDATE
-      `
+        type Fila = {
+          id: string
+          venueId: string
+          totalVisits: number
+          totalSpent: Prisma.Decimal
+          firstVisitAt: Date | null
+          juntadaConId: string | null
+        }
+        const leer = async (id: string) =>
+          (
+            await tx.$queryRaw<Fila[]>`
+            SELECT "id", "venueId", "totalVisits", "totalSpent", "firstVisitAt", "juntadaConId"
+            FROM "Customer"
+            WHERE "id" = ${id}
+            FOR UPDATE
+          `
+          )[0]
+        let customer = await leer(customerId)
+        // hz:95925cb6:D13: una venta que llega con el id de una ficha que se juntó con otra suma en la que quedó (la base ya guardó ahí
+        // la venta y su métrica). Un salto basta: juntar frena las cadenas.
+        if (customer?.juntadaConId) customer = await leer(customer.juntadaConId)
 
         if (!customer) {
           logger.warn(`Customer ${customerId} not found for metrics update`)
@@ -1349,7 +1362,7 @@ export async function updateCustomerMetrics(
         }
 
         const existing = await tx.customerOrderMetric.findUnique({
-          where: { customerId_orderId: { customerId, orderId } },
+          where: { customerId_orderId: { customerId: customer.id, orderId } },
           select: { id: true },
         })
         if (existing) return false
@@ -1359,12 +1372,12 @@ export async function updateCustomerMetrics(
         const now = new Date()
 
         await tx.customerOrderMetric.create({
-          data: { customerId, orderId, venueId: customer.venueId, amount: orderTotal },
+          data: { customerId: customer.id, orderId, venueId: customer.venueId, amount: orderTotal },
         })
         if (options?.skipVisit) {
           // No es una visita nueva: el gasto sí sube; el promedio se reparte entre las visitas que ya había (sin visitas, no se toca).
           await tx.customer.update({
-            where: { id: customerId },
+            where: { id: customer.id },
             data: {
               totalSpent: newTotalSpent,
               ...(customer.totalVisits > 0 ? { averageOrderValue: newTotalSpent / customer.totalVisits } : {}),
@@ -1373,7 +1386,7 @@ export async function updateCustomerMetrics(
           return true
         }
         await tx.customer.update({
-          where: { id: customerId },
+          where: { id: customer.id },
           data: {
             totalVisits: newTotalVisits,
             totalSpent: newTotalSpent,

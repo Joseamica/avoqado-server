@@ -93,3 +93,6 @@ CREATE TRIGGER "ficha_juntada_WalletPass" BEFORE INSERT OR UPDATE OF "customerId
   FOR EACH ROW EXECUTE FUNCTION ficha_juntada_a_la_que_quedo('customerId');
 CREATE TRIGGER "ficha_juntada_WalletPassOutbox" BEFORE INSERT OR UPDATE OF "customerId" ON "WalletPassOutbox"
   FOR EACH ROW EXECUTE FUNCTION ficha_juntada_a_la_que_quedo('customerId');
+-- En la propia ficha, sólo quién la refirió (`juntadaConId` es el apuntador de la junta y no se redirige).
+CREATE TRIGGER "ficha_juntada_Customer" BEFORE INSERT OR UPDATE OF "referredByCustomerId" ON "Customer"
+  FOR EACH ROW EXECUTE FUNCTION ficha_juntada_a_la_que_quedo('referredByCustomerId');

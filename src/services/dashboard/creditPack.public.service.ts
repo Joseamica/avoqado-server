@@ -1018,9 +1018,9 @@ export async function fulfillPurchase(checkoutSessionId: string, connectAccountI
         })
       }
 
-      // Update customer totalSpent
+      // Update customer totalSpent. En la ficha donde quedó el paquete: si se juntó con otra, la base lo guardó en la que quedó (D13).
       await tx.customer.update({
-        where: { id: customer.id },
+        where: { id: newPurchase.customerId },
         data: {
           totalSpent: { increment: amountPaid },
         },

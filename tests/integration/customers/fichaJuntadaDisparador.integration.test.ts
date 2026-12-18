@@ -10,6 +10,13 @@ import { Prisma } from '@prisma/client'
 import prisma from '@/utils/prismaClient'
 import { withDeadlockRetry } from '@/utils/serializableRetry'
 import { candadoDeFichaEnTx, fichaVigente } from '@/services/customer/fichaVigente'
+import { grantStamp } from '@/services/wallet/stampLedger.service'
+import { updateCustomerMetrics } from '@/services/dashboard/customer.dashboard.service'
+
+jest.mock('@/services/wallet/notifyPassUpdated.service', () => ({
+  notifyCustomerPassUpdated: jest.fn().mockResolvedValue({ notified: 0 }),
+}))
+jest.mock('@/services/wallet/firstStampEmail.service', () => ({ sendFirstStampEmailIfDue: jest.fn() }))
 
 const RUN = `${Date.now()}${Math.random().toString(36).slice(2, 6)}`
 let orgId: string | undefined
@@ -23,7 +30,11 @@ const NO_SON_FICHAS = new Set(['Venue.stripeCustomerId', 'HybridPurchase.stripeC
 function columnasConFicha(): Array<{ tabla: string; columna: string }> {
   const out = new Map<string, { tabla: string; columna: string }>()
   for (const m of Prisma.dmmf.datamodel.models) {
-    if (m.name === 'Customer') continue
+    // En la propia ficha sólo cuenta quién la refirió: `juntadaConId` es el apuntador de la junta.
+    if (m.name === 'Customer') {
+      out.set('Customer.referredByCustomerId', { tabla: 'Customer', columna: 'referredByCustomerId' })
+      continue
+    }
     const tabla = m.dbName ?? m.name
     const columnaDe = (campo: string) => m.fields.find(f => f.name === campo)?.dbName ?? campo
     for (const f of m.fields) {
@@ -52,6 +63,8 @@ const orden = (customerId: string | null) =>
     data: {
       venueId: venueId!,
       orderNumber: `ITEST-JFD-${RUN}-${++k}`,
+      status: 'COMPLETED',
+      paymentStatus: 'PAID',
       subtotal: new Prisma.Decimal(100),
       taxAmount: new Prisma.Decimal(0),
       total: new Prisma.Decimal(100),
@@ -74,6 +87,10 @@ afterAll(async () => {
   // 🔴 Sin fixture no se limpia NADA: un filtro con venueId undefined borraría tablas enteras.
   if (!venueId || !orgId) return
   await prisma.walletPassOutbox.deleteMany({ where: { venueId } })
+  await prisma.stampEvent.deleteMany({ where: { venueId } })
+  await prisma.stampCard.deleteMany({ where: { venueId } })
+  await prisma.customerOrderMetric.deleteMany({ where: { venueId } })
+  await prisma.loyaltyConfig.deleteMany({ where: { venueId } })
   await prisma.loyaltyTransaction.deleteMany({ where: { customer: { venueId } } })
   await prisma.order.deleteMany({ where: { venueId } })
   await prisma.customer.updateMany({ where: { venueId }, data: { juntadaConId: null } })
@@ -101,7 +118,7 @@ describe('D13 · lo que llega con el id de una ficha juntada se guarda en la que
       .map(x => `${x.tabla}.${x.columna}`)
       .filter(x => !cubiertas.has(x))
     expect(faltan).toEqual([])
-    expect(columnasConFicha().length).toBeGreaterThanOrEqual(34)
+    expect(columnasConFicha().length).toBeGreaterThanOrEqual(36)
   })
 
   it('una venta nueva con el id de la ficha que se fue queda en la que quedó', async () => {
@@ -115,6 +132,11 @@ describe('D13 · lo que llega con el id de una ficha juntada se guarda en la que
     expect((await prisma.order.update({ where: { id: o.id }, data: { customerId: vieja } })).customerId).toBe(queda)
     const aviso = await prisma.walletPassOutbox.create({ data: { venueId: venueId!, customerId: vieja, motivo: 'PRUEBA' } })
     expect(aviso.customerId).toBe(queda)
+  })
+
+  it('una ficha nueva referida por la que se fue queda referida por la que quedó', async () => {
+    const { queda, vieja } = await juntada()
+    expect((await ficha({ referredByCustomerId: vieja })).referredByCustomerId).toBe(queda)
   })
 
   it('los puntos que llegan con el id viejo caen en el libro de la que quedó', async () => {
@@ -183,6 +205,41 @@ describe('D13 · lo que llega con el id de una ficha juntada se guarda en la que
       await yaTomada
       const [, r] = await Promise.all([junta, candado(vieja.id)])
       expect(r).toEqual({ id: queda.id, estado: 'JUNTADA' })
+    })
+  })
+
+  describe('una venta que llega DESPUÉS con el id de la ficha que se fue (sin red, días después)', () => {
+    it('su sello cae en la tarjeta de la que quedó', async () => {
+      await prisma.loyaltyConfig.upsert({
+        where: { venueId: venueId! },
+        create: { venueId: venueId!, active: true, pointsPerDollar: 1, stampsEnabled: true, stampsRequired: 7, maxStampsPerDay: 0 },
+        update: {},
+      })
+      const { queda, vieja } = await juntada()
+      // La que quedó ya tiene su tarjeta abierta: el sello tardío va a ESA, no a una tarjeta nueva (que chocaría con su ciclo).
+      await prisma.stampCard.create({ data: { venueId: venueId!, customerId: queda, cycle: 1, stampsRequired: 7, stampsEarned: 0 } })
+      const venta = await orden(vieja)
+      const r = await grantStamp(venueId!, vieja, venta.id)
+      expect(r.granted).toBe(true)
+      const tarjetas = await prisma.stampCard.findMany({
+        where: { venueId: venueId!, customerId: { in: [queda, vieja] } },
+        select: { customerId: true, stampsEarned: true },
+      })
+      expect(tarjetas).toEqual([{ customerId: queda, stampsEarned: 1 }])
+    })
+
+    it('su visita y su gasto suman en la que quedó, una sola vez aunque se repita', async () => {
+      const { queda, vieja } = await juntada()
+      const venta = await orden(vieja)
+      await updateCustomerMetrics(vieja, 100, venta.id, venueId!)
+      await updateCustomerMetrics(vieja, 100, venta.id, venueId!)
+      const [q, v] = await Promise.all([
+        prisma.customer.findUniqueOrThrow({ where: { id: queda } }),
+        prisma.customer.findUniqueOrThrow({ where: { id: vieja } }),
+      ])
+      expect([q.totalVisits, q.totalSpent.toNumber()]).toEqual([1, 100])
+      expect([v.totalVisits, v.totalSpent.toNumber()]).toEqual([0, 0])
+      expect(await prisma.customerOrderMetric.count({ where: { orderId: venta.id, customerId: queda } })).toBe(1)
     })
   })
 })

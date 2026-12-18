@@ -41,6 +41,7 @@ import {
 } from '@/services/reservation/reservationPrepaymentPredicates'
 import { centavosYaDevueltos } from '@/services/shared/devueltoDeUnCobro'
 import { aCentavos } from '@/services/shared/repartoDescuento'
+import { candadoDeFichaEnTx } from '@/services/customer/fichaVigente'
 
 /**
  * Quién hace el check-in. NO lleva organizationId: el ActivityLog se estampa con la
@@ -823,12 +824,13 @@ async function anularAnticipoDeLaLlegadaEnTx(tx: TxConReintento, cmd: UndoCheckI
  */
 export async function undoCheckInConSello(tx: TxConReintento, cmd: UndoCheckInCommand): Promise<UndoCheckInResult> {
   const antes = await tx.reservation.findFirst({ where: { id: cmd.reservationId, venueId: cmd.venueId }, select: { customerId: true } })
-  if (antes?.customerId) await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${cmd.venueId}), hashtext(${antes.customerId}))`
+  // hz:95925cb6:D13: si la ficha se juntó con otra mientras se esperaba, la reserva ya es de la que quedó: ése es el candado.
+  const cliente = antes?.customerId ? (await candadoDeFichaEnTx(tx, cmd.venueId, antes.customerId)).id : null
 
   const result = await undoCheckIn(tx, cmd, tx)
   if (result.outcome !== 'UNDONE') return result
   // Tras el CAS la fila es nuestra: si el cliente cambió antes de él, el candado que se tomó no era el suyo.
-  if ((result.reservation.customerId ?? null) !== (antes?.customerId ?? null))
+  if ((result.reservation.customerId ?? null) !== cliente)
     throw new ConflictError('La reserva cambió de cliente; vuelve a intentar.', CHECK_IN_UNDO_NOT_APPLICABLE)
 
   const revertido = await revertirSelloDeLlegadaEnTx(tx, { venueId: cmd.venueId, reservationId: cmd.reservationId, actor: cmd.actor })

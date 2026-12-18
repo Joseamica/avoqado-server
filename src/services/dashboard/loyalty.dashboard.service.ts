@@ -17,7 +17,8 @@
  * CRITICAL: All loyalty operations are scoped to venueId for multi-tenant isolation.
  */
 
-import { BadRequestError, NotFoundError } from '@/errors/AppError'
+import { BadRequestError, ConflictError, NotFoundError } from '@/errors/AppError'
+import { candadoDeFichaEnTx, TEXTO_FICHA_JUNTADA } from '@/services/customer/fichaVigente'
 import prisma from '@/utils/prismaClient'
 import { withDeadlockRetry, type TxConReintento } from '@/utils/serializableRetry'
 import { StampRewardType, LoyaltyTransactionType, Prisma, StampEventType } from '@prisma/client'
@@ -931,20 +932,20 @@ async function acreditarPuntosTrasElSello(ctx: {
     // global que `grantStamp`: candado de la clienta → candado de la venta; nadie toma el inverso (la reversa de sellos y la de
     // puntos toman el de la venta SOLO, en su propia transacción).
     const escribirPuntos = async (tx: TxConReintento) => {
-      await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${venueId}), hashtext(${customerId}))`
+      const { id: cliente } = await candadoDeFichaEnTx(tx, venueId, customerId)
       await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${venueId}), hashtext(${orderId}))`
       const puntosDeOtro = await tx.loyaltyTransaction.findFirst({
-        where: { orderId, type: LoyaltyTransactionType.EARN, customerId: { not: customerId }, customer: { venueId } },
+        where: { orderId, type: LoyaltyTransactionType.EARN, customerId: { not: cliente }, customer: { venueId } },
         select: { customerId: true },
       })
       if (puntosDeOtro) return { tipo: 'OTRO_CLIENTE' as const }
       const selloDeOtro = await tx.stampEvent.findFirst({
-        where: { venueId, orderId, type: StampEventType.EARN, stampCard: { customerId: { not: customerId } } },
+        where: { venueId, orderId, type: StampEventType.EARN, stampCard: { customerId: { not: cliente } } },
         select: { id: true },
       })
       if (selloDeOtro) return { tipo: 'OTRO_CLIENTE' as const }
       // La otra llamada del MISMO cliente pudo escribir mientras ésta esperaba el candado: idempotente.
-      const propio = await tx.loyaltyTransaction.findFirst({ where: { customerId, orderId, type: LoyaltyTransactionType.EARN } })
+      const propio = await tx.loyaltyTransaction.findFirst({ where: { customerId: cliente, orderId, type: LoyaltyTransactionType.EARN } })
       if (propio) return { tipo: 'YA_ESTABA' as const, puntos: propio.points }
       // 🔴 D6 (5-nov): una venta ya devuelta no da puntos, la misma regla que el sello (`grantStamp`) y la lealtad tardía. Bajo este
       // candado, y la reversa de puntos (`puntosAlReembolsar`) toma el mismo: o esto ve el reembolso y no otorga, o la reversa ve estos
@@ -959,7 +960,7 @@ async function acreditarPuntosTrasElSello(ctx: {
         select: { loyaltySaleAt: true, loyaltyEligibleAt: true },
       })
       const soldAt = venta?.loyaltySaleAt ?? venta?.loyaltyEligibleAt ?? new Date()
-      const decision = sinPromo ? null : await decidirPromoDeLaVentaEnTx(tx, { venueId, customerId, orderId, soldAt, amount })
+      const decision = sinPromo ? null : await decidirPromoDeLaVentaEnTx(tx, { venueId, customerId: cliente, orderId, soldAt, amount })
       const conPromo = puntosConPromo({ total: pointsEarned, bono, pointsPerDollar }, decision)
       // Sin bono no hay promo que anotar ni límite que gastar (r2 #3): los puntos de siempre.
       const promo = decision && conPromo.bonusPoints > 0 ? { decision, ...conPromo } : null
@@ -970,7 +971,7 @@ async function acreditarPuntosTrasElSello(ctx: {
 
       await tx.loyaltyTransaction.create({
         data: {
-          customerId,
+          customerId: cliente,
           type: LoyaltyTransactionType.EARN,
           points: puntos,
           orderId,
@@ -992,10 +993,17 @@ async function acreditarPuntosTrasElSello(ctx: {
       })
       // Regla 14: el límite de la clienta se gasta si CUALQUIER mitad dio bono; se suma a la fila del sello si ya existe.
       if (promo) {
-        await registrarUsoEnTx(tx, { venueId, customerId, orderId, soldAt, decision: promo.decision, pointsBonus: promo.bonusPoints })
+        await registrarUsoEnTx(tx, {
+          venueId,
+          customerId: cliente,
+          orderId,
+          soldAt,
+          decision: promo.decision,
+          pointsBonus: promo.bonusPoints,
+        })
       }
       const customer = await tx.customer.update({
-        where: { id: customerId },
+        where: { id: cliente },
         data: {
           loyaltyPoints: { increment: puntos },
         },
@@ -1008,7 +1016,7 @@ async function acreditarPuntosTrasElSello(ctx: {
       if (await tx.exchange.count({ where: { venueId, originalOrderId: orderId } })) {
         const { quitarDevolucionesDelCambioEnTx } = await import('../shared/puntosAlReembolsar')
         await quitarDevolucionesDelCambioEnTx(tx, venueId, orderId)
-        const alCorriente = await tx.customer.findUniqueOrThrow({ where: { id: customerId }, select: { loyaltyPoints: true } })
+        const alCorriente = await tx.customer.findUniqueOrThrow({ where: { id: cliente }, select: { loyaltyPoints: true } })
         return { tipo: 'ACREDITADO' as const, saldo: alCorriente.loyaltyPoints, puntos }
       }
       return { tipo: 'ACREDITADO' as const, saldo: customer.loyaltyPoints, puntos }
@@ -1175,6 +1183,9 @@ export async function adjustPoints(
   // El tiempo es explícito (Codex r1): con los 5 s por defecto de Prisma, un ajuste que espera la fila tomada por otro vencía.
   const updatedCustomer = await withDeadlockRetry(
     async tx => {
+      // hz:95925cb6:D13: el mismo candado que la venta y la devolución; un ajuste a una ficha que se juntó con otra no se aplica.
+      if ((await candadoDeFichaEnTx(tx, venueId, customerId)).estado === 'JUNTADA')
+        throw new ConflictError(TEXTO_FICHA_JUNTADA, 'CUSTOMER_MERGED')
       const moved = await tx.customer.updateMany({
         where: { id: customerId, venueId, loyaltyPoints: { gte: -points } },
         data: { loyaltyPoints: { increment: points } },

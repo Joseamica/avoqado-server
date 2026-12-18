@@ -33,6 +33,7 @@ export const PRESUPUESTO_DEL_SELLO = { maxWait: 10_000, timeout: 15_000 } as con
 import { notifyCustomerPassUpdated } from './notifyPassUpdated.service'
 import { encolarAvisoDeTarjetaEnTx } from './walletPassOutbox.service'
 import { sendFirstStampEmailIfDue } from './firstStampEmail.service'
+import { candadoDeFichaEnTx, TEXTO_FICHA_JUNTADA } from '@/services/customer/fichaVigente'
 
 /**
  * El libro de sellos: otorgar, contar y auditar.
@@ -244,6 +245,8 @@ type DentroDelCandado =
   | { otorgado: false; reason: 'NOT_QUALIFYING' }
   | {
       otorgado: true
+      /** La ficha donde quedó el sello: la de la venta o, si se juntó con otra, la que quedó (hz:95925cb6:D13). */
+      customerId: string
       /** La cartilla de la parte 0, con su avance y meta tras el sello. */
       cardId: string
       ganados: number
@@ -754,6 +757,15 @@ export async function quitarSellosEnTx(
  * misma meta y la suma no debe llegarle a la meta (llenarla daría un premio que nadie decidió); entonces los asientos pasan a ella,
  * su contador se vuelve a sacar del libro y la tarjeta vacía se borra.
  */
+/** La cartilla donde está hoy el sello (parte 0) de una venta, con su dueño. */
+async function cartillaDelSelloDeLaVenta(db: Prisma.TransactionClient, venueId: string, orderId: string) {
+  const sello = await db.stampEvent.findFirst({
+    where: { venueId, orderId, type: StampEventType.EARN, part: 0 },
+    select: { stampCard: { select: { id: true, customerId: true } } },
+  })
+  return sello?.stampCard ?? null
+}
+
 export async function pasarSellosAOtraFichaEnTx(
   tx: TxConReintento,
   a: { venueId: string; deId: string; aId: string },
@@ -837,7 +849,7 @@ export async function grantStamp(
         // 🔴 PRIMERA sentencia (auditoría A #3): un candado por (negocio, cliente). Dos ventas DISTINTAS del mismo cliente se
         // forman aquí; la segunda lee el tope y la cartilla DESPUÉS de que la primera hizo commit. Sin él, las dos pasaban el
         // tope de 1 al día, o las dos llenaban la misma cartilla y el sello de la segunda se perdía al chocar con el premio.
-        await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${venueId}), hashtext(${customerId}))`
+        const { id: cliente } = await candadoDeFichaEnTx(tx, venueId, customerId)
 
         // 🔴 H4, tercera ola (recheck 2 de Codex, 15-oct-2026): y en seguida el candado de la VENTA —el mismo que toma la escritura
         // de los puntos en `earnPoints`—. Los puntos y el sello de una venta son de UN cliente: dos intentos pueden validar a
@@ -877,7 +889,7 @@ export async function grantStamp(
 
         // H4, tercera ola: si OTRO cliente ya recibió los PUNTOS de esta venta, este sello tampoco se da.
         const puntosDeOtro = await tx.loyaltyTransaction.findFirst({
-          where: { orderId, type: LoyaltyTransactionType.EARN, customerId: { not: customerId }, customer: { venueId } },
+          where: { orderId, type: LoyaltyTransactionType.EARN, customerId: { not: cliente }, customer: { venueId } },
           select: { customerId: true },
         })
         if (puntosDeOtro) return { otorgado: false, reason: 'OTHER_CUSTOMER' }
@@ -893,7 +905,7 @@ export async function grantStamp(
         // con sello, una vez), no sellos: una venta ×2 que cruzó de cartilla es una visita (spec §4.3 regla 9, ruling 8).
         // `topeDelDiaAlcanzado` cuenta con la MISMA función.
         if (tz) {
-          const hoy = await visitasDelDia(tx, { venueId, customerId, tz, ref: soldAt, hasta: config.maxStampsPerDay })
+          const hoy = await visitasDelDia(tx, { venueId, customerId: cliente, tz, ref: soldAt, hasta: config.maxStampsPerDay })
           if (hoy >= config.maxStampsPerDay) return { otorgado: false, reason: 'DAILY_LIMIT_REACHED' }
         }
 
@@ -905,7 +917,7 @@ export async function grantStamp(
           Prisma.Decimal.max(0, new Prisma.Decimal(venta?.total ?? 0).minus(venta?.tipAmount ?? 0))
             .toDecimalPlaces(2)
             .toNumber()
-        const decision = await decidirPromoDeLaVentaEnTx(tx, { venueId, customerId, orderId, soldAt, amount })
+        const decision = await decidirPromoDeLaVentaEnTx(tx, { venueId, customerId: cliente, orderId, soldAt, amount })
         // Nunca menos que el sello de siempre, aunque una promo inválida dijera 0.
         const sellos = Math.max(1, sellosConPromo(decision))
         // La promo se anota en el sello sólo si dio sellos de más (un «+N puntos» no toca los sellos).
@@ -914,7 +926,7 @@ export async function grantStamp(
         // Los sellos se reparten en PARTES, una por cartilla que tocan (regla 10), desde la parte 0: `asentarSellosEnTx`.
         const { primera, ultimaCardId, rewardIds } = await asentarSellosEnTx(tx, {
           venueId,
-          customerId,
+          customerId: cliente,
           sellos,
           asiento: { orderId },
           parteInicial: 0,
@@ -925,11 +937,12 @@ export async function grantStamp(
           terminalId: options.terminalId,
         })
 
-        await encolarAvisoDeTarjetaEnTx(tx, { venueId, customerId, motivo: 'SELLO' })
+        await encolarAvisoDeTarjetaEnTx(tx, { venueId, customerId: cliente, motivo: 'SELLO' })
         // El bono gasta el límite de la clienta en la MISMA transacción que sus sellos (regla 14). Sin bono no hay fila.
-        if (decision && sellos > 1) await registrarUsoEnTx(tx, { venueId, customerId, orderId, soldAt, decision, stampsBonus: sellos - 1 })
+        if (decision && sellos > 1)
+          await registrarUsoEnTx(tx, { venueId, customerId: cliente, orderId, soldAt, decision, stampsBonus: sellos - 1 })
 
-        return { otorgado: true, ...primera, ultimaCardId, stampsAdded: sellos, rewardIds, promotionId }
+        return { otorgado: true, customerId: cliente, ...primera, ultimaCardId, stampsAdded: sellos, rewardIds, promotionId }
       },
       { etiqueta: 'grantStamp', ...PRESUPUESTO_DEL_SELLO },
     )
@@ -941,7 +954,7 @@ export async function grantStamp(
     }
 
     // La liga del correo muestra el avance de la ÚLTIMA cartilla que tocó la venta (con una sola parte, la de siempre).
-    void efectosTrasSellar(venueId, customerId, resultado.ultimaCardId, { correo: true })
+    void efectosTrasSellar(venueId, resultado.customerId, resultado.ultimaCardId, { correo: true })
 
     return {
       granted: true,
@@ -1225,7 +1238,10 @@ export async function reverseStampForOrder(
 
   const cantidad = otorgado.cantidad
   // El dueño de la cartilla del sello original: con él se forma el candado, igual que en `grantStamp`.
-  const original = await prisma.stampCard.findUnique({ where: { id: otorgado.stampCardId }, select: { customerId: true } })
+  // Si la ficha se juntó con otra en ese instante, la cartilla pudo pasar a la que quedó: se vuelve a buscar por el sello de la venta.
+  const original =
+    (await prisma.stampCard.findUnique({ where: { id: otorgado.stampCardId }, select: { customerId: true } })) ??
+    (await cartillaDelSelloDeLaVenta(prisma, venueId, orderId))
   if (!original) return { reversed: false }
   const customerId = original.customerId
 
@@ -1240,20 +1256,25 @@ export async function reverseStampForOrder(
     )
   // R65 b: «revertida» sale en el RETORNO del cuerpo (los sellos que de verdad quitó; null = no revirtió); un intento abortado
   // (40P01 o P2028) no deja nada a medias.
-  const revertirDentroDelCandado = async (tx: TxConReintento): Promise<number | null> => {
+  const revertirDentroDelCandado = async (tx: TxConReintento): Promise<{ quitados: number; cliente: string } | null> => {
     // 🔴 PRIMERA sentencia: el candado (negocio, cliente). Un otorgamiento del mismo cliente que esté completando la cartilla
     // termina antes de que aquí se lea nada.
-    await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${venueId}), hashtext(${customerId}))`
+    // hz:95925cb6:D13: si la ficha se juntó con otra mientras se esperaba, el candado y los sellos son los de la que quedó.
+    const cliente = (await candadoDeFichaEnTx(tx, venueId, customerId)).id
 
     // Otra reversión de esta venta pudo hacer commit mientras ésta esperaba el candado.
     const reversasDentro = await tx.stampEvent.count({ where: { venueId, orderId, type: StampEventType.REVERSAL } })
     if (reversasDentro > 0) return null
 
+    // La cartilla del sello, releída bajo el candado: una junta pudo pasar sus asientos a la cartilla de la que quedó.
+    const cartilla = await cartillaDelSelloDeLaVenta(tx, venueId, orderId)
+    if (!cartilla) return null
+
     // La regla de niveles (de qué cartilla salen los sellos) vive en `quitarSellosEnTx`, la misma que deshace una llegada.
     const quitados = await quitarSellosEnTx(tx, {
       venueId,
-      customerId,
-      cartillaOriginalId: otorgado.stampCardId,
+      customerId: cliente,
+      cartillaOriginalId: cartilla.id,
       cantidad,
       asiento: { orderId },
       parteInicial: 0,
@@ -1261,12 +1282,12 @@ export async function reverseStampForOrder(
     })
     if (quitados === null) return null
     // Con 0 (ninguna cartilla tenía sellos) la tarjeta no cambió: no hay aviso, como siempre.
-    if (quitados > 0) await encolarAvisoDeTarjetaEnTx(tx, { venueId, customerId, motivo: 'SELLO_REVERTIDO' })
-    return quitados
+    if (quitados > 0) await encolarAvisoDeTarjetaEnTx(tx, { venueId, customerId: cliente, motivo: 'SELLO_REVERTIDO' })
+    return { quitados, cliente }
   }
-  let quitados: number | null
+  let revertida: { quitados: number; cliente: string } | null
   try {
-    quitados = await revertirConReintento()
+    revertida = await revertirConReintento()
   } catch (error: unknown) {
     // SÓLO el índice de la reversa de esta venta es «otra reversa ganó»; cualquier otro P2002 sube (como en `grantStamp`).
     if (esChoqueDelUnico(error, UNICA_REVERSA_DE_LA_ORDEN, COLUMNAS_DEL_UNICO_DE_LA_ORDEN)) {
@@ -1275,7 +1296,8 @@ export async function reverseStampForOrder(
     }
     throw error
   }
-  if (quitados === null) return { reversed: false, stampCardId: otorgado.stampCardId }
+  if (revertida === null) return { reversed: false, stampCardId: otorgado.stampCardId }
+  const { quitados, cliente } = revertida
 
   // 🔴 Quitar un sello SÍ se registra; otorgarlo NO.
   //
@@ -1296,7 +1318,7 @@ export async function reverseStampForOrder(
   })
 
   // El sello se fue: la tarjeta tiene que reflejarlo igual que cuando sube.
-  void enSegundoPlano('aviso', notifyCustomerPassUpdated(venueId, customerId))
+  void enSegundoPlano('aviso', notifyCustomerPassUpdated(venueId, cliente))
 
   logger.info('Sello revertido por reembolso', { venueId, orderId, stampCardId: otorgado.stampCardId })
 
@@ -1364,7 +1386,9 @@ export async function adjustStamps(venueId: string, customerId: string, input: A
     async (tx): Promise<AdjustStampsResult> => {
       // 🔴 PRIMERA sentencia: el MISMO candado (negocio, cliente) que `grantStamp` y la reversa. Una venta o una devolución del
       // cliente termina antes de que aquí se lea la cartilla. No hay venta, así que no hay segundo candado.
-      await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${venueId}), hashtext(${customerId}))`
+      // hz:95925cb6:D13: un ajuste a mano sobre una ficha que se juntó con otra no se aplica en silencio a la otra: se vuelve a abrir.
+      if ((await candadoDeFichaEnTx(tx, venueId, customerId)).estado === 'JUNTADA')
+        throw new ConflictError(TEXTO_FICHA_JUNTADA, 'CUSTOMER_MERGED')
 
       // F3: la config se lee DESPUÉS del candado, y esa UNA lectura compara y abre la cartilla. Sin `FOR SHARE` a propósito: con
       // una sola lectura, cualquier orden contra un cambio de config de otro admin es válido (el ajuste fue antes, con lo que vio
