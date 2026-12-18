@@ -11,7 +11,12 @@ jest.mock('@/utils/prismaClient', () => ({
   default: { customer: { findFirst: (...a: unknown[]) => findFirst(...a) } },
 }))
 
-import { fichaJuntadaEnCuenta, fichaJuntadaEnCuerpo, fichaJuntadaEnRuta } from '@/middlewares/fichaJuntada.middleware'
+import {
+  fichaJuntadaEnCuenta,
+  fichaJuntadaEnCuerpo,
+  fichaJuntadaEnRuta,
+  fichaJuntadaTrasPermiso,
+} from '@/middlewares/fichaJuntada.middleware'
 
 function app() {
   const a = express()
@@ -21,9 +26,12 @@ function app() {
   panel.param('customerId', fichaJuntadaEnRuta)
   const eco = (req: express.Request, res: express.Response) => res.json({ ruta: req.params.customerId, cuerpo: req.body?.customerId })
   panel.get('/venues/:venueId/customers/:customerId', eco)
-  panel.put('/venues/:venueId/customers/:customerId', eco)
-  panel.delete('/venues/:venueId/customers/:customerId', eco)
-  panel.post('/venues/:venueId/customers/:customerId/loyalty/adjust', eco)
+  // Como en las rutas reales: el 409 va después de la entrada y del permiso (Codex r6 #4).
+  panel.put('/venues/:venueId/customers/:customerId', fichaJuntadaTrasPermiso, eco)
+  panel.delete('/venues/:venueId/customers/:customerId', fichaJuntadaTrasPermiso, eco)
+  panel.post('/venues/:venueId/customers/:customerId/loyalty/adjust', fichaJuntadaTrasPermiso, eco)
+  // Una ruta de cambio sin el filtro: el param solo no dice nada.
+  panel.patch('/venues/:venueId/customers/:customerId/sin-filtro', eco)
   const tpv = express.Router({ mergeParams: true })
   tpv.param('customerId', fichaJuntadaEnCuenta)
   tpv.delete('/tpv/orders/:orderId/customers/:customerId', eco)
@@ -120,4 +128,11 @@ describe('ficha juntada al entrar', () => {
       cuerpo: 'vieja',
     })
   })
+})
+
+it('Codex r6 #4 · el param solo no contesta a un cambio: «se juntó» lo dice el filtro que va tras el permiso', async () => {
+  const r = await request(app()).patch('/venues/v1/customers/vieja/sin-filtro').send({})
+  expect(r.status).toBe(200)
+  expect(r.body.ruta).toBe('vieja')
+  expect(findFirst).not.toHaveBeenCalled()
 })

@@ -18,7 +18,7 @@ import {
   ListReferralsQuerySchema,
   FulfillGrantSchema,
 } from '../../schemas/dashboard/referrals.schemas'
-import { fichaJuntadaEnRuta } from '../../middlewares/fichaJuntada.middleware'
+import { fichaJuntadaEnRuta, fichaJuntadaTrasPermiso } from '../../middlewares/fichaJuntada.middleware'
 
 const router = Router({ mergeParams: true })
 // hz:95925cb6:D13: leer una ficha juntada lleva a la que quedó; cambiarla a mano responde «Ábrela de nuevo» (409).
@@ -243,6 +243,11 @@ router.get('/customers/:customerId/referrals', checkPermission('referral:read'),
  */
 // `referral:read` on a POST mirrors the existing /capture and /validate
 // operational endpoints — staff-facing actions, not program configuration.
-router.post('/customers/:customerId/generate-code', checkPermission('referral:read'), referralsController.generateCustomerCodeHandler)
+router.post(
+  '/customers/:customerId/generate-code',
+  checkPermission('referral:read'),
+  fichaJuntadaTrasPermiso,
+  referralsController.generateCustomerCodeHandler,
+)
 
 export default router

@@ -172,7 +172,7 @@ import {
   traeDescuentoDelCliente,
 } from '../middlewares/cortesiaPidePermiso.middleware'
 import { parseCourtesyReviewPublicInput } from '../services/mobile/cortesia-pendiente.public'
-import { fichaJuntadaEnRuta } from '../middlewares/fichaJuntada.middleware'
+import { fichaJuntadaEnRuta, fichaJuntadaTrasPermiso } from '../middlewares/fichaJuntada.middleware'
 
 const router = Router()
 // hz:95925cb6:D13: leer una ficha juntada lleva a la que quedó; cambiarla a mano responde «Ábrela de nuevo» (409).
@@ -2088,6 +2088,7 @@ router.put(
   '/venues/:venueId/customers/:customerId',
   authenticateTokenMiddleware,
   checkPermission('customers:update'),
+  fichaJuntadaTrasPermiso, // hz:95925cb6:D13: después del permiso (Codex r6 #4)
   validateRequest(MobileUpdateCustomerSchema),
   updateCustomerContact,
 )
@@ -4065,6 +4066,7 @@ router.post(
   conClave, // hz:95925cb6:D3: antes del permiso, para que repetir no pida otro PIN de gerente
   checkFeatureAccess('LOYALTY_PROGRAM'),
   checkPermission('loyalty:adjust'),
+  fichaJuntadaTrasPermiso, // hz:95925cb6:D13: después del permiso (Codex r6 #4)
   validateRequest(AdjustStampsSchema),
   loyaltyDashboardController.adjustStampsHandler,
 )

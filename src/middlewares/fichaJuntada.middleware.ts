@@ -33,8 +33,6 @@ const conLlave = (req: Request) =>
   (typeof req.body === 'object' && req.body !== null && !Array.isArray(req.body) && 'httpOperation' in req.body)
 
 async function revisarRuta(req: Request, next: NextFunction, customerId: string, cambiarAMano: boolean): Promise<void> {
-  // Un cambio con llave no se toca: si es nuevo, el servicio dice «Ábrela de nuevo» dentro de su transacción.
-  if (cambiarAMano && conLlave(req)) return next()
   let queda: string | null = null
   try {
     queda = await laQueQuedo(customerId, req.params.venueId)
@@ -48,9 +46,24 @@ async function revisarRuta(req: Request, next: NextFunction, customerId: string,
 
 const soloLee = (req: Request) => req.method === 'GET' || req.method === 'HEAD'
 
-/** Rutas de la ficha (panel, POS, pase): leer lleva a la que quedó; cambiarla a mano pide abrirla de nuevo. */
-export function fichaJuntadaEnRuta(req: Request, _res: Response, next: NextFunction, customerId: string): Promise<void> {
-  return revisarRuta(req, next, customerId, !soloLee(req))
+/**
+ * Rutas de la ficha (panel, POS, pase), como `router.param`: leer lleva a la que quedó. Corre ANTES de la entrada y del permiso,
+ * así que sólo cambia el id que se lee (la respuesta es la misma: 401/403 o la ficha que quedó). Un cambio pasa tal cual: lo
+ * decide `fichaJuntadaTrasPermiso`.
+ */
+export async function fichaJuntadaEnRuta(req: Request, _res: Response, next: NextFunction, customerId: string): Promise<void> {
+  if (!soloLee(req)) return next()
+  return revisarRuta(req, next, customerId, false)
+}
+
+/**
+ * Cambiar a mano una ficha juntada (editar, eliminar, ajustar, canjear) responde 409 «Ábrela de nuevo». Va en la ruta DESPUÉS de
+ * la entrada y del permiso (Codex r6 #4): «esta ficha se juntó» es un dato del negocio y sólo lo oye quien ya pudo cambiarla.
+ * Un cambio con llave no se toca: si es nuevo, el servicio dice «Ábrela de nuevo» dentro de su transacción.
+ */
+export async function fichaJuntadaTrasPermiso(req: Request, _res: Response, next: NextFunction): Promise<void> {
+  if (conLlave(req)) return next()
+  return revisarRuta(req, next, req.params.customerId, true)
 }
 
 /** Rutas de la TPV sobre una cuenta: la cuenta ya tiene a la que quedó, así que el id viejo se vuelve el suyo. */
