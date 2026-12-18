@@ -5,6 +5,7 @@
  */
 import { prismaMock } from '@tests/__helpers__/setup'
 import { ConflictError } from '@/errors/AppError'
+import logger from '@/config/logger'
 
 const mockFin = jest.fn()
 jest.mock('@/services/planesLibres/planQueManda', () => ({
@@ -76,10 +77,11 @@ const apunte = (over: Record<string, unknown> = {}) => ({
   publicationId: 'pub_m',
   importeCents: 58000,
   revision: 4,
+  purchaseId: 'hp_auto',
   updatedAt: new Date(),
   ...over,
 })
-/** La compra automática del apunte, con su factura abierta (el banco la rechazó). */
+/** La compra automática del apunte (E5 la acepta ya terminada la cobertura), con su factura abierta (el banco la rechazó). */
 const automatica = (over: Record<string, unknown> = {}) => ({
   id: 'hp_auto',
   venueId: VENUE,
@@ -89,7 +91,8 @@ const automatica = (over: Record<string, unknown> = {}) => ({
   clientKey: 'cobro-al-vencer-cav_1',
   initialInvoiceId: 'in_auto',
   quoteHash: HASH,
-  createdAt: new Date(Date.now() - 2 * DIA),
+  createdAt: new Date(FIN.getTime() + 60_000),
+  acceptedAt: new Date(FIN.getTime() + 60_000),
   ...over,
 })
 const factura = (id: string, over: Record<string, unknown> = {}) => ({
@@ -113,6 +116,7 @@ beforeEach(() => {
     return hit[0] ? { ...hit[0] } : null
   })
   prismaMock.hybridPurchase.findUnique.mockImplementation(async ({ where }: any) => {
+    if (where.id) return compras.find(c => c.id === where.id) ?? null
     const k = where.venueId_clientKey
     return compras.find(c => c.venueId === k.venueId && c.clientKey === k.clientKey) ?? null
   })
@@ -247,10 +251,72 @@ describe('«Pagar ahora» en los 3 días (E8)', () => {
     expect(prismaMock.cobroAlVencer.updateMany).not.toHaveBeenCalled()
   })
 
-  it('el importe cambió (la factura abierta cobra otra cosa que lo que la dueña vio) → no la manda ahí: compra nueva', async () => {
-    s.invRetrieve.mockImplementation(async (id: string) => factura(id, { amount_due: 61000 }))
+  it('el importe subió: E6 cerró la compra automática y dejó el apunte en REVISAR → compra nueva al precio del apunte, sin la factura vieja', async () => {
+    apuntes = [apunte({ estado: 'REVISAR' })]
+    compras = [automatica({ status: 'CANCELLED' })]
     await expect(pagarAhora(VENUE, STAFF, 'llave-importe-1')).resolves.toEqual({ tipo: 'COMPRA', quoteId: 'hp_1', quoteHash: HASH })
+    expect(s.invRetrieve).not.toHaveBeenCalled()
+    expect(mockCerrar).not.toHaveBeenCalled()
+    expect(mockQuote).toHaveBeenCalledWith(VENUE, STAFF, { lines: [{ publicationId: 'pub_m' }] }, { cobroAlVencerId: 'cav_1' })
+  })
+
+  it('factura automática abierta que cobra MÁS que lo guardado (E6 no la deja así; por si acaso) → no la manda ahí: cierra y compra nueva', async () => {
+    s.invRetrieve.mockImplementation(async (id: string) => factura(id, { amount_due: 61000 }))
+    await expect(pagarAhora(VENUE, STAFF, 'llave-importe-2')).resolves.toEqual({ tipo: 'COMPRA', quoteId: 'hp_1', quoteHash: HASH })
     expect(mockCerrar).toHaveBeenCalledWith(VENUE, 'hp_auto', STAFF)
+  })
+
+  it('factura automática abierta que cobra MENOS (saldo a favor en Stripe, R38/R40) → la misma factura, sin cerrar ni cotizar', async () => {
+    s.invRetrieve.mockImplementation(async (id: string) => factura(id, { amount_due: 52000 }))
+    await expect(pagarAhora(VENUE, STAFF, 'llave-importe-3')).resolves.toEqual({ tipo: 'FACTURA', url: 'https://pay.stripe/in_auto' })
+    expect(mockCerrar).not.toHaveBeenCalled()
+    expect(mockQuote).not.toHaveBeenCalled()
+  })
+
+  it('FALLO de un ciclo anterior: rechazo en el ciclo 1 → pagó por transferencia → ese periodo también terminó → 409 SIN_COBRO_PENDIENTE, sin vender el plan del apunte viejo', async () => {
+    // Ciclo 1: su cobertura terminó hace 35 días y el banco rechazó la tarjeta; la compra automática quedó cerrada.
+    const FIN_1 = new Date(FIN.getTime() - 34 * DIA)
+    apuntes = [apunte({ updatedAt: new Date(FIN_1.getTime() + 120_000) })]
+    compras = [
+      automatica({ status: 'CANCELLED', createdAt: new Date(FIN_1.getTime() + 60_000), acceptedAt: new Date(FIN_1.getTime() + 60_000) }),
+    ]
+    // Hoy: terminó el periodo que pagó por transferencia (FIN, ayer) y no tiene tarjeta guardada.
+    const e = await pagarAhora(VENUE, STAFF, 'llave-ciclo-viejo').catch(x => x)
+    expect(e).toMatchObject({ statusCode: 409, code: 'SIN_COBRO_PENDIENTE' })
+    expect(e.message).toMatch(/Pagar con tarjeta/)
+    expect(mockQuote).not.toHaveBeenCalled()
+    expect(mockAccept).not.toHaveBeenCalled()
+    expect(mockCerrar).not.toHaveBeenCalled()
+    expect(s.invRetrieve).not.toHaveBeenCalled()
+  })
+
+  it('FALLO sin compra (la tarjeta ya no estaba ligada): de este ciclo → compra nueva; de un ciclo anterior → 409 SIN_COBRO_PENDIENTE', async () => {
+    compras = []
+    apuntes = [apunte({ purchaseId: null, updatedAt: new Date(FIN.getTime() + 60_000) })]
+    await expect(pagarAhora(VENUE, STAFF, 'llave-sin-compra-1')).resolves.toEqual({ tipo: 'COMPRA', quoteId: 'hp_1', quoteHash: HASH })
+
+    compras = []
+    apuntes = [apunte({ purchaseId: null, updatedAt: new Date(FIN.getTime() - 33 * DIA) })]
+    await expect(pagarAhora(VENUE, STAFF, 'llave-sin-compra-2')).rejects.toMatchObject({ statusCode: 409, code: 'SIN_COBRO_PENDIENTE' })
+    expect(mockQuote).toHaveBeenCalledTimes(1)
+  })
+
+  it('el conciliador de un contrato falla (HYBRID_DELIVERY_UNVERIFIED) → se registra y sigue con el siguiente contrato y con el apunte', async () => {
+    contratos = [
+      { purchaseId: 'hp_malo', stripeSubscriptionId: 'sub_malo' },
+      { purchaseId: 'hp_ok', stripeSubscriptionId: 'sub_ok' },
+    ]
+    mockReconcile.mockImplementation(async (_v: string, id: string) => {
+      if (id === 'hp_malo') throw new ConflictError('No se pudo verificar la entrega.', 'HYBRID_DELIVERY_UNVERIFIED')
+      return { status: 'ACTIVE' }
+    })
+    await expect(pagarAhora(VENUE, STAFF, 'llave-conciliador')).resolves.toEqual({ tipo: 'FACTURA', url: 'https://pay.stripe/in_auto' })
+    expect(mockReconcile).toHaveBeenCalledWith(VENUE, 'hp_malo')
+    expect(mockReconcile).toHaveBeenCalledWith(VENUE, 'hp_ok')
+    expect(logger.warn).toHaveBeenCalledWith(
+      expect.stringContaining('Pagar ahora'),
+      expect.objectContaining({ venueId: VENUE, purchaseId: 'hp_malo' }),
+    )
   })
 
   it('la compra automática ya se cerró (sus 23 h pasaron) → compra nueva sin cerrar nada', async () => {

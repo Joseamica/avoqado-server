@@ -4,8 +4,9 @@
  *
  * - Renovación de una tarjeta viva que falló (un contrato v2 cuya compra el conciliador deja en `RENEWAL_PENDING`): la liga de esa
  *   factura. Gana sobre un apunte en FALLO.
- * - Apunte en FALLO o REVISAR con la factura de su compra todavía abierta: su liga. La del cobro automático, sólo si cobra lo que la
- *   dueña vio al guardar la tarjeta (`importeCents`); la de un «Pagar ahora» anterior ya la vio ella.
+ * - Apunte en FALLO o REVISAR **de este ciclo** con la factura de su compra todavía abierta: su liga. La del cobro automático, sólo si
+ *   cobra lo mismo o menos que lo que la dueña vio al guardar la tarjeta (`importeCents`, R38/R40); la de un «Pagar ahora» anterior ya
+ *   la vio ella. Un FALLO o REVISAR de un ciclo anterior no se cobra aquí (409 `SIN_COBRO_PENDIENTE`).
  * - Si no: se cierra la compra anterior del apunte (`cerrarCompraDeApunte`; si Stripe dice pagada, se entrega y no se cobra otra) y se
  *   cotiza y acepta una nueva con la publicación del apunte (R19, R26), su `cobroAlVencerId` y la llave de la pantalla. La pantalla la
  *   paga como E2 (`POST /plan/compra/:id/aceptar`, que ya aceptada la aprovisiona y da la liga); el periodo lo pone Stripe al abrir el
@@ -20,6 +21,7 @@
 import type { HybridPurchase } from '@prisma/client'
 import type Stripe from 'stripe'
 import prisma from '@/utils/prismaClient'
+import logger from '@/config/logger'
 import { ConflictError } from '@/errors/AppError'
 import { writeLegacyActivityAuditTx } from '@/services/activityAudit.service'
 import { logAction } from '@/services/dashboard/activity-log.service'
@@ -36,13 +38,15 @@ export type PagoAhora = { tipo: 'FACTURA'; url: string } | { tipo: 'COMPRA'; quo
 const ACCION = 'PLAN_PAGAR_AHORA'
 const PAGAR_CON_TARJETA = 'Para pagarlo, usa «Pagar con tarjeta» en Tu plan.'
 const fueraDePlazo = () => new ConflictError(`Ya pasaron los 3 días para pagar tu plan. ${PAGAR_CON_TARJETA}`, 'FUERA_DE_PLAZO')
+const sinCobro = () => new ConflictError(`No hay un cobro pendiente de tu plan. ${PAGAR_CON_TARJETA}`, 'SIN_COBRO_PENDIENTE')
 const cubierto = () => new ConflictError('Tu plan sigue cubierto: no hay nada que pagar ahora.', 'SIN_COBRO_PENDIENTE')
 
-/** El plazo de «Pagar ahora»: la cobertura terminó y no han pasado sus 3 días. */
-async function plazo(venueId: string, reloj: Date, db?: Parameters<typeof finDeCobertura>[2]) {
+/** El plazo de «Pagar ahora»: la cobertura terminó y no han pasado sus 3 días. Devuelve ese fin. */
+async function plazo(venueId: string, reloj: Date, db?: Parameters<typeof finDeCobertura>[2]): Promise<Date> {
   const fin = await finDeCobertura(venueId, reloj, db)
   if (!fin || reloj >= masGracia(fin)) throw fueraDePlazo()
   if (fin > reloj) throw cubierto()
+  return fin
 }
 
 /** La misma llave de la pantalla: la misma compra (sólo una de «Pagar ahora»: de un apunte y con la dueña presente). */
@@ -81,16 +85,42 @@ async function facturaDeLaRenovacion(venueId: string) {
   for (const c of contratos) {
     if (vistas.has(c.purchaseId)) continue
     vistas.add(c.purchaseId)
-    if ((await reconcileHybridPurchase(venueId, c.purchaseId)).status !== 'RENEWAL_PENDING') continue
-    const sub = await stripe.subscriptions.retrieve(c.stripeSubscriptionId, { expand: ['latest_invoice'] })
-    if (abierta(sub.latest_invoice)) return { purchaseId: c.purchaseId, factura: sub.latest_invoice }
+    // El error del conciliador de un contrato no deja a la dueña sin pagar: sigue con el siguiente y con su apunte (el conciliador de
+    // cada 5 min lo reintenta).
+    try {
+      if ((await reconcileHybridPurchase(venueId, c.purchaseId)).status !== 'RENEWAL_PENDING') continue
+      const sub = await stripe.subscriptions.retrieve(c.stripeSubscriptionId, { expand: ['latest_invoice'] })
+      if (abierta(sub.latest_invoice)) return { purchaseId: c.purchaseId, factura: sub.latest_invoice }
+    } catch (error) {
+      logger.warn('Pagar ahora: no se pudo revisar la renovación de un contrato; sigo con lo demás', {
+        venueId,
+        purchaseId: c.purchaseId,
+        error: error instanceof Error ? error.message : String(error),
+      })
+    }
   }
   return null
 }
 
+/**
+ * El FALLO o REVISAR es de ESTE ciclo si falló después del fin de la cobertura de hoy: uno de un ciclo anterior (la dueña pagó después
+ * por transferencia y ese periodo también terminó) no se cobra aquí. El momento del fallo:
+ * - con compra automática (E5), su `acceptedAt`: se escribe una sola vez y E5 sólo acepta con la cobertura ya terminada, así que es
+ *   ≥ el fin de su ciclo;
+ * - sin compra (la tarjeta ya no estaba ligada), `updatedAt`: E5 lo pasa a FALLO con la cobertura terminada, y ningún escritor deja
+ *   un FALLO en FALLO (todos lo sacan a HECHO, VENCIDO, QUITADO o REEMPLAZADO).
+ */
+async function esDeEsteCiclo(apunte: { purchaseId: string | null; updatedAt: Date }, fin: Date): Promise<boolean> {
+  const compra = apunte.purchaseId
+    ? await prisma.hybridPurchase.findUnique({ where: { id: apunte.purchaseId }, select: { acceptedAt: true } })
+    : null
+  const fallo = compra?.acceptedAt ?? apunte.updatedAt
+  return fallo >= fin
+}
+
 export async function pagarAhora(venueId: string, staffId: string, clientKey: string): Promise<PagoAhora> {
   const ahora = new Date()
-  await plazo(venueId, ahora)
+  const fin = await plazo(venueId, ahora)
   const porLlave = await prisma.hybridPurchase.findUnique({ where: { venueId_clientKey: { venueId, clientKey } } })
   if (porLlave) return mismaCompra(porLlave)
 
@@ -99,12 +129,13 @@ export async function pagarAhora(venueId: string, staffId: string, clientKey: st
 
   const apunte = await prisma.cobroAlVencer.findFirst({
     where: { venueId, estado: { in: ['PENDIENTE', 'COBRANDO', 'FALLO', 'REVISAR'] } },
-    select: { id: true, estado: true, revision: true, publicationId: true, importeCents: true },
+    select: { id: true, estado: true, revision: true, publicationId: true, importeCents: true, purchaseId: true, updatedAt: true },
     orderBy: [{ updatedAt: 'desc' }, { id: 'desc' }],
   })
-  if (!apunte) throw new ConflictError(`No hay un cobro pendiente de tu plan. ${PAGAR_CON_TARJETA}`, 'SIN_COBRO_PENDIENTE')
+  if (!apunte) throw sinCobro()
   if (apunte.estado === 'PENDIENTE' || apunte.estado === 'COBRANDO')
     throw new ConflictError('Tu tarjeta guardada se está cobrando. Revisa el resultado en Tu plan en unos minutos.', COBRO_EN_CURSO)
+  if (!(await esDeEsteCiclo(apunte, fin))) throw sinCobro()
 
   const previa = await prisma.hybridPurchase.findFirst({
     where: { venueId, cobroAlVencerId: apunte.id, status: { notIn: ['QUOTED', 'CANCELLED', 'EXPIRED'] } },
@@ -115,7 +146,7 @@ export async function pagarAhora(venueId: string, staffId: string, clientKey: st
     if (previa.clientKey === clientKey) return mismaCompra(previa)
     if (previa.status === 'PAYMENT_PENDING' && previa.initialInvoiceId) {
       const factura = await stripe.invoices.retrieve(previa.initialInvoiceId)
-      if (abierta(factura) && (!previa.cobroSinLaDuena || factura.amount_due === apunte.importeCents))
+      if (abierta(factura) && (!previa.cobroSinLaDuena || factura.amount_due <= apunte.importeCents))
         return aLaFactura(venueId, staffId, previa.id, factura, 'APUNTE')
     }
     const cierre = await cerrarCompraDeApunte(venueId, previa.id, staffId)
