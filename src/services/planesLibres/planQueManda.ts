@@ -565,15 +565,20 @@ export interface LoQueVence {
   fin: Date | null
   /** El plan que TERMINA esa cobertura: el que mandaría en su último instante (Codex b1d r1 #3); null sin cobertura. */
   alFin: PlanQueManda | null
-  /** Después de la cobertura sigue mandando un plan clásico (Pro o Premium sin contrato nuevo, que no termina): no pierde su plan. */
+  /**
+   * El primer instante SIN el acceso de esa cobertura: el fin de la cadena más su gracia, o el fin de la prórroga que la alarga. Ahí se
+   * le pregunta al lector si manda otro plan (ola 14, Codex b1d r14 #1); null sin cobertura.
+   */
+  accesoHasta: Date | null
+  /** Hay un plan clásico (Pro o Premium sin contrato nuevo) con acceso en `ahora`. Puede terminar antes que la cobertura (una prueba). */
   quedaClasico: boolean
 }
 
 /**
  * Lo que necesita un aviso de vencimiento, de UNA lectura (Codex b1d r2 #1 y #5): el plan que manda hoy, el fin de la cobertura, el
- * plan que la termina y si después queda un clásico. Dos lecturas podían mezclar el nombre de una cobertura con la fecha de otra si el
- * negocio renovaba entre las dos. Con una cortesía Pro hasta el 14 sobre un prepago Básico hasta el 20, hoy manda el Pro, pero lo que
- * vence el 20 es el Básico. Misma regla que `planQueManda` (`decidir` y `coberturaDe`).
+ * plan que la termina, hasta cuándo da acceso y si hoy hay un clásico. Dos lecturas podían mezclar el nombre de una cobertura con la
+ * fecha de otra si el negocio renovaba entre las dos. Con una cortesía Pro hasta el 14 sobre un prepago Básico hasta el 20, hoy manda
+ * el Pro, pero lo que vence el 20 es el Básico. Misma regla que `planQueManda` (`decidir` y `coberturaDe`).
  *
  * La pérdida REAL (Codex b1d r4 #2): un periodo local que empieza antes o justo cuando termina la gracia del anterior (`endsAt` + 3 d)
  * no deja ningún hueco sin acceso, así que la cadena sigue hasta su fin, y se repite. Sin esto, una cortesía que termina el 14 con un
@@ -587,7 +592,7 @@ export async function loQueVence(venueId: string, ahora: Date, db: Db = prisma, 
   const cobertura = coberturaDe(l, ahora)
   const manda = decidir(venueId, l, ahora, vigente, versiones, lectura.ilegibles)
   exigir(lectura, [venueId], o)
-  if (!cobertura) return { manda, fin: null, alFin: null, quedaClasico: l.clasico !== null }
+  if (!cobertura) return { manda, fin: null, alFin: null, accesoHasta: null, quedaClasico: l.clasico !== null }
   let fin = cobertura
   let accesoHasta = masGracia(cobertura)
   // M2 (revisión de r4): la cadena sólo sigue si el último tramo de la cobertura es LOCAL; si es el periodo de una tarjeta, vence ese
@@ -611,7 +616,7 @@ export async function loQueVence(venueId: string, ahora: Date, db: Db = prisma, 
   // El periodo que termina la cobertura puede empezar después de hoy: su versión se revisa aquí.
   const alFin = decidir(venueId, terminaAlFin, new Date(t - 1), vigente, versiones, lectura.ilegibles)
   exigir(lectura, [venueId], o)
-  return { manda, fin, alFin: alFin.fuente === 'NINGUNO' ? null : alFin, quedaClasico: l.clasico !== null }
+  return { manda, fin, alFin: alFin.fuente === 'NINGUNO' ? null : alFin, accesoHasta, quedaClasico: l.clasico !== null }
 }
 
 export async function sigueEnSuPlan(venueId: string, ahora: Date, db: Db = prisma): Promise<boolean> {
