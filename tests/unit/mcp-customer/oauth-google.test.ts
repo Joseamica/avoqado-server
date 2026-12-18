@@ -366,7 +366,8 @@ describe('la confirmación y el final', () => {
   it('🔴 el pase de una petición no sirve para otra (otra app, otro regreso u otro catálogo)', async () => {
     const { text } = await abrirConfirmacion()
     getClient.mockImplementation(async (id: string) => ({ client_id: id, redirect_uris: [PETICION.redirect_uri] }))
-    for (const cambio of [{ client_id: 'atacante' }, { code_challenge: 'b'.repeat(43) }, { resource: '' }]) {
+    const cambios: Record<string, string>[] = [{ client_id: 'atacante' }, { code_challenge: 'b'.repeat(43) }, { resource: '' }]
+    for (const cambio of cambios) {
       const cuerpo: Record<string, string> = { ...campos(text), ...cambio }
       if (!cuerpo.resource) delete cuerpo.resource
       const r = await request(app).post('/mcp-oauth/approve').set('Origin', MCP_ISSUER_URL.origin).type('form').send(cuerpo)
