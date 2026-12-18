@@ -48,7 +48,7 @@ jest.mock('@/services/online-ordering/alLlegar/cajaSignal.service', () => ({
 }))
 
 import { listInbox } from '@/services/online-ordering/inbox.service'
-import { listFolios } from '@/services/online-ordering/folios.service'
+import { listFolios, reclamarComanda } from '@/services/online-ordering/folios.service'
 import { getAcceptingStatus, touchInboxPoll, touchToPayPoll } from '@/services/online-ordering/presence.service'
 import { pauseOnlineOrdering } from '@/services/online-ordering/settings.service'
 import {
@@ -434,6 +434,8 @@ describe('onlineOrders.mobile.controller', () => {
     ;(claimOnlineOrderPrint as jest.Mock).mockResolvedValue({ claimed: true })
     const ok = mock()
     await ctrl.printClaim(ok.req, ok.res, ok.next)
+    // hz:1c2e2347:D5 (Codex r2 P2): el reclamo pasa por `reclamarComanda`, que pone al día el folio pagado antes de reclamar.
+    expect(reclamarComanda).toHaveBeenCalledWith('v1', 'ord1', 'dev1', expect.any(Date), false)
     expect(claimOnlineOrderPrint).toHaveBeenCalledWith('v1', 'ord1', 'dev1', expect.any(Date), false)
     expect(ok.res.json).toHaveBeenCalledWith({ success: true, data: { claimed: true } })
   })

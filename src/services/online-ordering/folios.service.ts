@@ -298,7 +298,8 @@ export async function cuentaPagadaDelPedido(venueId: string, orderId: string): P
 /**
  * hz:1c2e2347:D5: «yo imprimo la comanda». Si la caja acaba de cobrar un folio y su «aceptar» no pasó (sin red, o un puesto sin
  * «orders:update»), el folio pagado sigue «por aceptar» hasta la siguiente pasada y el reclamo lo negaría: no saldría el papel. Aquí
- * corre esa misma pasada sólo para este pedido y luego reclama. Si la pasada falla, se reclama igual (contesta lo de siempre).
+ * corren las dos pasadas de la bandeja sólo para este pedido (la de folios por aceptar y la de folios cerrados que el cobro saldó tarde,
+ * p. ej. el que venció mientras la tarjeta cobraba; Codex r2 P1) y luego reclama. Si una pasada falla, se reclama igual.
  */
 export async function reclamarComanda(
   venueId: string,
@@ -307,13 +308,14 @@ export async function reclamarComanda(
   now: Date = new Date(),
   marcaRepetida = false,
 ): Promise<{ claimed: boolean; posibleRepetida?: true }> {
-  await syncPaidFolios({ venueId, orderId }, () => new Date()).catch(error =>
+  const aviso = (error: unknown) =>
     logger.warn('[OnlineOrdering] no se pudo pasar a «Por entregar» el folio pagado antes de su comanda', {
       venueId,
       orderId,
       error: error instanceof Error ? error.message : String(error),
-    }),
-  )
+    })
+  await syncPaidFolios({ venueId, orderId }, () => new Date()).catch(aviso)
+  await syncPaidClosedFolios({ venueId, orderId }, () => new Date()).catch(aviso)
   return claimOnlineOrderPrint(venueId, orderId, deviceId, now, marcaRepetida)
 }
 
@@ -328,7 +330,7 @@ export async function reclamarComanda(
  * las 04:00:10 un folio saldado a las 04:00:05 lo fechaba «ayer», y el fin del día lo sacaba de «Por entregar» en la siguiente.
  */
 export async function syncPaidClosedFolios(
-  scope: { venueId?: string },
+  scope: { venueId?: string; orderId?: string },
   reloj: Reloj,
   readCandidates: ReadCandidates = read => read(),
 ): Promise<number> {
@@ -345,6 +347,7 @@ export async function syncPaidClosedFolios(
         prisma.onlineOrder.findMany({
           where: {
             ...(scope.venueId !== undefined ? { venueId: scope.venueId } : {}),
+            ...(scope.orderId !== undefined ? { orderId: scope.orderId } : {}),
             requiresAcceptance: false,
             status: { in: FOLIO_CERRADO },
             updatedAt: { gte: desde },

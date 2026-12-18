@@ -308,8 +308,14 @@ describe('la comanda de un folio recién cobrado (hz:1c2e2347:D5)', () => {
     prismaMock.onlineOrder.findFirst.mockResolvedValue({ printClaimedAt: null } as any)
     prismaMock.onlineOrder.updateMany.mockResolvedValue({ count: 1 } as any)
     await expect(reclamarComanda('v1', 'ord1', 'caja-1', NOW)).resolves.toEqual({ claimed: true })
-    expect((prismaMock.onlineOrder.findMany.mock.calls[0][0] as any).where).toMatchObject({ venueId: 'v1', orderId: 'ord1' })
-    expect(prismaMock.onlineOrder.findMany.mock.invocationCallOrder[0]).toBeLessThan(
+    // Las dos pasadas de la bandeja, sólo para este pedido: la de folios por aceptar y la de folios cerrados que el cobro saldó tarde
+    // (Codex r2 P1: un folio que vence mientras la tarjeta cobra).
+    expect(prismaMock.onlineOrder.findMany).toHaveBeenCalledTimes(2)
+    for (const [args] of prismaMock.onlineOrder.findMany.mock.calls) {
+      expect((args as any).where).toMatchObject({ venueId: 'v1', orderId: 'ord1' })
+    }
+    expect((prismaMock.onlineOrder.findMany.mock.calls[1][0] as any).where.status).toEqual({ in: expect.arrayContaining(['EXPIRED']) })
+    expect(prismaMock.onlineOrder.findMany.mock.invocationCallOrder[1]).toBeLessThan(
       prismaMock.onlineOrder.updateMany.mock.invocationCallOrder[0],
     )
   })
@@ -319,6 +325,12 @@ describe('la comanda de un folio recién cobrado (hz:1c2e2347:D5)', () => {
     prismaMock.onlineOrder.findFirst.mockResolvedValue(null)
     await expect(reclamarComanda('v1', 'ord1', 'caja-1', NOW)).resolves.toEqual({ claimed: false })
     expect(logger.warn).toHaveBeenCalledWith(expect.stringContaining('comanda'), expect.objectContaining({ orderId: 'ord1' }))
+  })
+
+  it('la pasada de folios cerrados también puede correr sólo para un pedido', async () => {
+    prismaMock.onlineOrder.findMany.mockResolvedValue([] as any)
+    await syncPaidClosedFolios({ venueId: 'v1', orderId: 'ord1' }, () => NOW)
+    expect((prismaMock.onlineOrder.findMany.mock.calls[0][0] as any).where).toMatchObject({ venueId: 'v1', orderId: 'ord1' })
   })
 
   it('«cuenta pagada» pregunta por ESE pedido de ESA sucursal con la cuenta saldada', async () => {

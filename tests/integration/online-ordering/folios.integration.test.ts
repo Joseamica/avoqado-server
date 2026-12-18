@@ -360,6 +360,16 @@ describe('hz:1c2e2347:D5 · la comanda del folio que la caja acaba de cobrar', (
     expect((await pedido(onlineOrderId)).printedAt).not.toBeNull()
   })
 
+  it('Codex r2 P1: el folio vence mientras la tarjeta cobra; el reclamo lo revive a «Por entregar» (como la bandeja) y lo gana', async () => {
+    const { orderId, onlineOrderId } = await nuevoFolio({ vencido: true })
+    await vencer(orderId)
+    await tarjetaDeLaTpv(orderId)
+    expect((await pedido(onlineOrderId)).status).toBe('EXPIRED') // nadie ha leído la bandeja
+
+    expect(await reclamarComanda(f.venueId, orderId, 'caja-d5')).toEqual({ claimed: true })
+    await porEntregar(onlineOrderId)
+  })
+
   it('folio sin pagar: «cuenta pagada» es no y el reclamo no lo mueve ni lo gana', async () => {
     const { orderId, onlineOrderId } = await nuevoFolio()
     expect(await cuentaPagadaDelPedido(f.venueId, orderId)).toBe(false)
