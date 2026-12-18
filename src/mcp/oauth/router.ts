@@ -222,7 +222,7 @@ function approveHandler() {
       const sesion = await sesionDelDashboard(req)
       if (!sesion) {
         logger.warn('[MCP OAuth] SSO approve without a valid session cookie', { mcpOAuth: true, clientId: String(client_id) })
-        return reRender('Tu sesión expiró. Inicia sesión con tu correo y contraseña.')
+        return reRender('Tu sesión expiró. Vuelve a entrar con tu cuenta.')
       }
       staffId = sesion.staffId
       verificadoEn = sesion.verificadoEn
