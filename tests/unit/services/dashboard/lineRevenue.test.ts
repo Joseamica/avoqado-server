@@ -5,6 +5,7 @@ import {
   lineBase,
   lineGross,
   lineGrossSql,
+  lineModifiersSql,
   lineRevenue,
   lineOrderDiscountSql,
   lineRevenueSql,
@@ -189,6 +190,55 @@ describe('isItemLevelDiscount — only count a giveaway once', () => {
   })
 })
 
+describe('extras de un renglón con 2 o más piezas (hz:e1c9f36f:D2)', () => {
+  // POS, TPV, kiosco, ligas y tienda en línea guardan el extra UNA vez con el precio de UNA pieza:
+  // 2 hamburguesas de $50 con queso de $20 = $140 cobrados. Reservas y delivery lo guardan ya por todo el renglón.
+  const pos = { quantity: 2, unitPrice: 50, total: 140, modifiers: [{ price: 20, quantity: 1 }] }
+
+  it('POS: el extra se cobra por pieza — 2 × ($50 + $20) = $140, no $120', () => {
+    expect(lineGross(pos)).toBe(140)
+    expect(lineRevenue(pos)).toBe(140)
+  })
+
+  it('reserva (desde hz:e0a0a18d:D2): el extra ya viene por los 3 lugares — $300 + $30 = $330', () => {
+    expect(lineGross({ quantity: 3, unitPrice: 100, total: 330, modifiers: [{ price: 30, quantity: 1 }] })).toBe(330)
+  })
+
+  it('reserva vieja (total sin el extra): también una sola vez — $330', () => {
+    expect(lineGross({ quantity: 3, unitPrice: 100, total: 300, modifiers: [{ price: 30, quantity: 1 }] })).toBe(330)
+  })
+
+  it('el renglón de una reserva que la cajera juntó o separó a otra cuenta sigue en $330 (Codex r1)', () => {
+    // Al juntar o separar, el renglón cambia de orden y la nueva no trae reserva: lo que decide es su propio total.
+    expect(lineGross({ quantity: 3, unitPrice: 100, total: 330, modifiers: [{ price: 30, quantity: 1 }] })).toBe(330)
+  })
+
+  it('cortesía (total en 0): el extra se cuenta una vez, como antes del arreglo', () => {
+    expect(lineGross({ quantity: 2, unitPrice: 50, total: 0, modifiers: [{ price: 20, quantity: 1 }] })).toBe(120)
+  })
+
+  it('delivery: el extra ya viene por el renglón — $100 + $40 = $140', () => {
+    const rappi = { quantity: 2, unitPrice: 50, total: 140, originSystem: 'DELIVERY_PLATFORM', modifiers: [{ price: 40, quantity: 1 }] }
+    expect(lineGross(rappi)).toBe(140)
+  })
+
+  it('un renglón que el POS agregó a la cuenta de una reserva sigue siendo por pieza — $140', () => {
+    expect(lineGross(pos)).toBe(140)
+  })
+
+  it('una pieza: nada cambia ($50 + $20 = $70)', () => {
+    expect(lineGross({ quantity: 1, unitPrice: 50, total: 70, modifiers: [{ price: 20, quantity: 1 }] })).toBe(70)
+  })
+
+  it('gemelo SQL: multiplica por la cantidad sólo si el total del renglón es por pieza, y nunca en delivery', () => {
+    const sql = lineModifiersSql()
+    expect(sql).toContain(`oi."originSystem" <> 'DELIVERY_PLATFORM'`)
+    expect(sql).toContain(`THEN oi."quantity" ELSE 1 END`)
+    expect(sql).not.toContain('reservationId')
+    expect(lineGrossSql()).toContain(sql)
+  })
+})
+
 describe('shift top products — revenue is net of the line discount', () => {
   // La orden del único cobro del turno, como la regresa la base (el detalle la pide por id).
   const orderRow = (items: any[]) => ({
@@ -290,6 +340,47 @@ describe('shift top products — revenue is net of the line discount', () => {
 
     const shift = await getShiftById('venue-1', 'shift-1')
     expect(shift.topProducts.find((p: any) => p.name === 'Hamburguesa Doble').revenue).toBe(449)
+  })
+
+  it('cobra el extra por pieza en el turno: 2 × ($50 + $20) = $140 (hz:e1c9f36f:D2)', async () => {
+    prismaMock.shift.findFirst.mockResolvedValue(
+      shiftRow([
+        {
+          id: 'item-x2',
+          productName: 'Hamburguesa',
+          quantity: 2,
+          unitPrice: 50,
+          discountAmount: 0,
+          total: 140,
+          originSystem: 'AVOQADO',
+          modifiers: [{ price: 20, quantity: 1 }],
+          product: { id: 'p-x2', name: 'Hamburguesa' },
+        },
+      ]) as any,
+    )
+
+    const shift = await getShiftById('venue-1', 'shift-1')
+
+    expect(shift.topProducts.find((p: any) => p.name === 'Hamburguesa').revenue).toBe(140)
+  })
+
+  it('el renglón de una reserva cuenta el extra una vez: $300 + $30 = $330 (hz:e1c9f36f:D2)', async () => {
+    const clase = {
+      id: 'item-res',
+      productName: 'Manicure',
+      quantity: 3,
+      unitPrice: 100,
+      discountAmount: 0,
+      total: 330,
+      originSystem: 'AVOQADO',
+      modifiers: [{ price: 30, quantity: 1 }],
+      product: { id: 'p-res', name: 'Manicure' },
+    }
+    prismaMock.shift.findFirst.mockResolvedValue(shiftRow([clase]) as any)
+
+    const shift = await getShiftById('venue-1', 'shift-1')
+
+    expect(shift.topProducts.find((p: any) => p.name === 'Manicure').revenue).toBe(330)
   })
 
   it('charges a weighed item by the kilo (240/kg × 0.435 = 104.40, not 240)', async () => {
