@@ -17,6 +17,9 @@ import { paraElAlmacen, porPorcion } from './recipe-cost-calculator'
 import { areUnitsCompatible, convertUnit } from '../../utils/unitConversion'
 import { renglonesQueSeReponen } from '../inventory/reponerLoQueFalta'
 
+/** El motivo que lee el DUEÑO en el Historial, igual que el de las piezas («Devolución: regresa al inventario»), sin ids. */
+export type OrigenDelRegreso = 'Devolución' | 'Cambio de producto'
+
 /**
  * Add stock back for a single refunded item.
  *
@@ -42,6 +45,8 @@ export async function restockItem(args: {
   staffId?: string
   /** Override del motivo del movimiento (p.ej. reversa por rollback de pago). */
   reason?: string
+  /** De dónde viene el regreso, para el Historial del panel: «Devolución» (default) o «Cambio de producto» (hz:79185340:D4). */
+  origen?: OrigenDelRegreso
   /** El renglón devuelto: liga el regreso de los insumos a su línea del vale CUSTOMER_RETURN de este reembolso (D33). */
   orderItemId?: string
 }) {
@@ -77,7 +82,7 @@ export async function restockItem(args: {
             quantity: new Prisma.Decimal(quantity),
             previousStock,
             newStock,
-            reason: args.reason ?? `Refund restock (paymentId=${refundPaymentId})`,
+            reason: args.reason ?? `${args.origen ?? 'Devolución'}: regresa al inventario`,
             reference: refundPaymentId,
             createdBy: staffId,
           },
@@ -128,7 +133,7 @@ export async function restockItem(args: {
         const ajuste = {
           quantity: addQty,
           type: RawMaterialMovementType.ADJUSTMENT,
-          reason: args.reason ?? `Refund restock for ${product.name} (paymentId=${refundPaymentId})`,
+          reason: args.reason ?? `${args.origen ?? 'Devolución'}: ${product.name} regresa al inventario`,
           reference: refundPaymentId,
         }
         if (regreso) await adjustStock(venueId, line.rawMaterialId, ajuste, staffId, regreso)
@@ -170,6 +175,7 @@ export async function restockOrderItems(args: {
   refundPaymentId: string
   staffId?: string
   items?: Array<{ orderItemId: string; quantity: number }>
+  origen?: OrigenDelRegreso
 }) {
   const { venueId, orderId, refundPaymentId, staffId } = args
   const renglones = await renglonesQueSeReponen(prisma, venueId, orderId, args.items)
@@ -183,6 +189,7 @@ export async function restockOrderItems(args: {
         refundPaymentId,
         staffId,
         orderItemId: item.orderItemId,
+        origen: args.origen,
       })
       restocked++
     } catch (err: any) {
