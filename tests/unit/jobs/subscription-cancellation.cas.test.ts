@@ -34,7 +34,7 @@ jest.mock('@/services/billing/planOffer', () => ({
 }))
 
 import prisma from '@/utils/prismaClient'
-import { SubscriptionCancellationJob } from '@/jobs/subscription-cancellation.job'
+import { CATEGORIA_CANCELADA_CON_PAGO_RECUPERADO, SubscriptionCancellationJob } from '@/jobs/subscription-cancellation.job'
 
 const venue = { id: 'v1', name: 'Cafe', organization: { id: 'o1', email: 'o@b.c' } }
 const suspendida = {
@@ -58,14 +58,17 @@ const trialVencido = {
 }
 
 const updateMany = () => prisma.venueFeature.updateMany as jest.Mock
+const casos = () => prisma.moneyAnomaly.createMany as jest.Mock
 
 beforeEach(() => {
   jest.clearAllMocks()
+  mockSubCancel.mockReset()
   ;(prisma.venueFeature.findMany as jest.Mock).mockImplementation(async (args: any) =>
     args?.where?.suspendedAt ? [suspendida] : args?.where?.stripeSubscriptionId === null ? [trialVencido] : [],
   )
   ;(prisma.venueFeature.update as jest.Mock).mockResolvedValue({})
   updateMany().mockResolvedValue({ count: 1 })
+  casos().mockResolvedValue({ count: 1 })
 })
 
 describe('R0 · el job de cancelación escribe sólo si la fila sigue siendo la que procesó', () => {
@@ -111,6 +114,8 @@ describe('R0 · el job de cancelación escribe sólo si la fila sigue siendo la 
 
     expect(mockSubCancel).toHaveBeenCalledWith('sub_vieja', expect.anything())
     expect(mockCanceledEmail).not.toHaveBeenCalled()
+    // Una recompra no es un cobro recuperado: no abre caso de dinero.
+    expect(casos()).not.toHaveBeenCalled()
   })
 })
 
@@ -129,6 +134,51 @@ describe('Codex b1d r9 #2 · el pago se recuperó entre la lectura y la limpieza
       expect.stringContaining('pago se recuperó'),
       expect.objectContaining({ venueFeatureId: 'vf1', subscriptionId: 'sub_vieja', estadoEnStripe: 'canceled' }),
     )
+    // Ola 9b: además del log, un caso en la bandeja de casos de dinero, con la suscripción como llave (otra pasada no lo duplica).
+    expect(casos()).toHaveBeenCalledTimes(1)
+    expect(casos()).toHaveBeenCalledWith({
+      data: [
+        {
+          category: CATEGORIA_CANCELADA_CON_PAGO_RECUPERADO,
+          stripeEventId: 'sub_vieja',
+          venueId: 'v1',
+          amount: null,
+          expectedState: {
+            subscriptionId: 'sub_vieja',
+            venueFeatureId: 'vf1',
+            featureCode: 'INVENTORY_TRACKING',
+            esperado: 'suscripción activa tras pagar',
+          },
+          observedState: { estadoEnStripe: 'canceled', filaActiva: true },
+          reservationId: null,
+        },
+      ],
+      skipDuplicates: true,
+    })
+    expect(CATEGORIA_CANCELADA_CON_PAGO_RECUPERADO).toBe('SUBSCRIPTION_CANCELED_AFTER_PAYMENT_RECOVERED')
+  })
+
+  it('🔴 si la base no deja abrir el caso, se grita y el job sigue con las demás filas', async () => {
+    const otra = { ...suspendida, id: 'vf9', stripeSubscriptionId: 'sub_otra' }
+    ;(prisma.venueFeature.findMany as jest.Mock).mockImplementation(async (args: any) =>
+      args?.where?.suspendedAt ? [suspendida, otra] : [],
+    )
+    updateMany().mockImplementation(async (args: any) => ({ count: args.where.id === 'vf1' ? 0 : 1 }))
+    mockSubCancel.mockImplementation(async (sub: string) => ({ id: sub, status: 'canceled' }))
+    ;(prisma.venueFeature.findUnique as jest.Mock).mockResolvedValueOnce({ stripeSubscriptionId: 'sub_vieja', active: true })
+    casos().mockRejectedValueOnce(new Error('la base no contesta'))
+    const logger = (await import('@/config/logger')).default
+
+    await new SubscriptionCancellationJob().runNow()
+
+    expect(logger.error).toHaveBeenCalledWith(
+      expect.stringContaining('No se pudo abrir el caso de dinero'),
+      expect.objectContaining({ venueFeatureId: 'vf1', subscriptionId: 'sub_vieja', error: 'la base no contesta' }),
+    )
+    // La otra fila sí se limpia y su negocio recibe el correo.
+    expect(mockSubCancel).toHaveBeenCalledWith('sub_otra', expect.anything())
+    expect(updateMany()).toHaveBeenCalledWith(expect.objectContaining({ where: expect.objectContaining({ id: 'vf9' }) }))
+    expect(mockCanceledEmail).toHaveBeenCalledTimes(1)
   })
 })
 

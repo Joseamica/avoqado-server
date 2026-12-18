@@ -33,8 +33,12 @@ import { nombreDeLaFeatureParaAvisos } from '@/services/billing/nombresDeLosPlan
 import { PAID_PLAN_TIER_CODES } from '@/services/access/repartoDePlanes'
 import { sincronizarTierDelNegocio } from '@/services/planesLibres/contratoLocal.service'
 import { TIMEOUT_CON_ESPERA_DEL_CANDADO_MS, tomarCandadosDelPlan } from '@/services/planesLibres/planQueManda'
+import { abrirCasos } from '@/services/moneyCases/abrirCasos'
 
 const stripe = new Stripe(process.env.STRIPE_SECRET_KEY || '')
+
+/** Caso de dinero: la cancelación automática canceló en Stripe una suscripción cuyo pago se recuperó mientras tanto. Llave: la suscripción. */
+export const CATEGORIA_CANCELADA_CON_PAGO_RECUPERADO = 'SUBSCRIPTION_CANCELED_AFTER_PAYMENT_RECOVERED'
 
 export class SubscriptionCancellationJob {
   private job: CronJob | null = null
@@ -400,6 +404,32 @@ export class SubscriptionCancellationJob {
                 subscriptionId: venueFeature.stripeSubscriptionId,
                 estadoEnStripe,
               })
+              // Un log no basta (regla de dinero): queda un caso en la bandeja, con responsable y plazo. La llave es la suscripción
+              // cancelada, así que otra pasada no lo duplica. Si la base falla, se grita y el job sigue con las demás filas.
+              try {
+                await abrirCasos(prisma, [
+                  {
+                    category: CATEGORIA_CANCELADA_CON_PAGO_RECUPERADO,
+                    key: venueFeature.stripeSubscriptionId!,
+                    venueId: venueFeature.venueId,
+                    amount: null,
+                    expectedState: {
+                      subscriptionId: venueFeature.stripeSubscriptionId,
+                      venueFeatureId: venueFeature.id,
+                      featureCode: venueFeature.feature.code,
+                      esperado: 'suscripción activa tras pagar',
+                    },
+                    observedState: { estadoEnStripe, filaActiva: true },
+                  },
+                ])
+              } catch (error) {
+                logger.error('🚨 No se pudo abrir el caso de dinero de la suscripción cancelada con el pago recuperado', {
+                  venueFeatureId: venueFeature.id,
+                  venueId: venueFeature.venueId,
+                  subscriptionId: venueFeature.stripeSubscriptionId,
+                  error: error instanceof Error ? error.message : 'Unknown error',
+                })
+              }
             } else {
               logger.warn('🚨 La fila cambió desde la lectura (¿recompra o pago recuperado?): NO se toca la fila', {
                 venueFeatureId: venueFeature.id,

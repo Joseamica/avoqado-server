@@ -6,7 +6,7 @@
 // 🔴 `cancelExpiredStripeSubscriptions` recorre TODA la base: a las suscripciones que no son de este archivo la consulta fresca les dice
 // «active» y el job las salta sin tocarlas. Sólo corre en la base desechable de la nube (avq-verify / el CI).
 import prisma from '@/utils/prismaClient'
-import { SubscriptionCancellationJob } from '@/jobs/subscription-cancellation.job'
+import { CATEGORIA_CANCELADA_CON_PAGO_RECUPERADO, SubscriptionCancellationJob } from '@/jobs/subscription-cancellation.job'
 import emailService from '@/services/email.service'
 import { crearContratoLocal, terminarContratoLocal } from '@/services/planesLibres/contratoLocal.service'
 import { definicionV2DePrueba } from '../../__helpers__/planOfferFixtures'
@@ -60,6 +60,7 @@ afterEach(() => {
 
 afterAll(async () => {
   const deEstos = { venueId: { in: ids.venues } }
+  await prisma.moneyAnomaly.deleteMany({ where: deEstos })
   await prisma.avisoDelPlan.deleteMany({ where: deEstos })
   await prisma.activityLog.deleteMany({ where: deEstos })
   await prisma.venueFeature.deleteMany({ where: deEstos })
@@ -120,6 +121,15 @@ const cancelarVencidas = () =>
   (new SubscriptionCancellationJob() as unknown as { cancelExpiredStripeSubscriptions(): Promise<void> }).cancelExpiredStripeSubscriptions()
 const fila = (id: string) => prisma.venueFeature.findUniqueOrThrow({ where: { id } })
 const tier = async (venueId: string) => (await prisma.venue.findUniqueOrThrow({ where: { id: venueId } })).planTier
+/** Los casos de dinero de este negocio con la categoría de la ola 9b. */
+const casosDe = (venueId: string) =>
+  prisma.moneyAnomaly.findMany({ where: { venueId, category: CATEGORIA_CANCELADA_CON_PAGO_RECUPERADO }, take: 5 })
+/** Vuelve a dejarla como la leyó el job (suspendida hace 20 días, con la misma suscripción): otra pasada la vuelve a tomar. */
+const resuspender = (filaId: string) =>
+  prisma.venueFeature.update({
+    where: { id: filaId },
+    data: { active: false, suspendedAt: new Date(Date.now() - 20 * DIA), gracePeriodEndsAt: new Date(Date.now() - 10 * DIA) },
+  })
 
 describe('Codex b1d r9 #2 · el pago se recupera entre la lectura y la limpieza', () => {
   it('sólo clásico: la fila sigue activa con su suscripción y no sale el correo', async () => {
@@ -131,6 +141,25 @@ describe('Codex b1d r9 #2 · el pago se recupera entre la lectura y la limpieza'
     expect(mockCancel).toHaveBeenCalledWith(s.sub, expect.anything())
     expect(await fila(s.filaId)).toMatchObject({ active: true, stripeSubscriptionId: s.sub, suspendedAt: null })
     expect(correo).not.toHaveBeenCalled()
+    // Ola 9b: el cobro recuperado que se canceló abre UN caso de dinero, con la suscripción como llave, Avoqado y plazo.
+    const [caso, ...otros] = await casosDe(s.venueId)
+    expect(otros).toHaveLength(0)
+    expect(caso).toMatchObject({ stripeEventId: s.sub, amount: null, owner: 'Avoqado', resolvedAt: null })
+    expect(caso.dueAt).not.toBeNull()
+    expect(caso.expectedState).toMatchObject({ subscriptionId: s.sub, venueFeatureId: s.filaId, featureCode: 'PLAN_PRO' })
+    expect(caso.observedState).toEqual({ estadoEnStripe: 'canceled', filaActiva: true })
+  })
+
+  it('otra pasada sobre la misma suscripción no duplica el caso', async () => {
+    const s = await negocioSuspendido({ conMarca: false })
+    mockAlCancelar.set(s.sub, recuperar(s.filaId, s.venueId, false))
+    await cancelarVencidas()
+    await resuspender(s.filaId)
+
+    await cancelarVencidas()
+
+    expect(mockCancel.mock.calls.filter(([sub]) => sub === s.sub)).toHaveLength(2)
+    expect(await casosDe(s.venueId)).toHaveLength(1)
   })
 
   it('con la marca: la fila sigue activa, el tier queda PRO y no sale el correo', async () => {
@@ -142,6 +171,8 @@ describe('Codex b1d r9 #2 · el pago se recupera entre la lectura y la limpieza'
     expect(await fila(s.filaId)).toMatchObject({ active: true, stripeSubscriptionId: s.sub })
     expect(await tier(s.venueId)).toBe('PRO')
     expect(correo).not.toHaveBeenCalled()
+    // La rama del caso no depende de la marca.
+    expect(await casosDe(s.venueId)).toEqual([expect.objectContaining({ stripeEventId: s.sub })])
   })
 })
 
@@ -167,5 +198,6 @@ describe('sin recuperación, como hoy', () => {
     expect(await fila(s.filaId)).toMatchObject({ active: false, stripeSubscriptionId: null })
     expect(await tier(s.venueId)).toBe('PRO')
     expect(correo).toHaveBeenCalledTimes(1)
+    expect(await casosDe(s.venueId)).toHaveLength(0)
   })
 })
