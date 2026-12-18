@@ -2,8 +2,10 @@
  * Planes libres E7 (R13, R23, R30, R36, R41, R43, R45 y la decisión 6): el barrido cierra lo de la tarjeta. Un contrato v2 vencido por
  * su periodo (aunque Stripe ya haya cancelado y no le quede ninguna concesión) se corta después de cerrar sus facturas sin pagar y
  * cancelar su suscripción, fuera de toda transacción; una factura pagada se entrega y no se corta; un cobro en proceso o una compra de
- * un apunte con `PAY_INVOICE` anotado hacen esperar con una prórroga de 2 h; en el corte, el apunte vivo pasa a VENCIDO y el equipo se
- * ajusta al tope de Gratis. Stripe es una falsa en memoria y el diario de pasos (`HybridBillingOperation`) sobrevive entre pasadas.
+ * un apunte con `PAY_INVOICE` anotado hacen esperar con una prórroga de 2 h (hasta el plazo de esa compra + 1 h: después, caso de dinero y
+ * el corte normal); en el corte, el apunte vivo pasa a VENCIDO y el equipo NO se recorta (lo hace el vigilante 24 h después, decisión 3
+ * de D). Una factura pagada que no se puede entregar abre su caso de dinero. Stripe es una falsa en memoria y el diario de pasos
+ * (`HybridBillingOperation`) sobrevive entre pasadas.
  * Lo que escriben los contratos, qué plan manda y la entrega se simulan (sus propias pruebas).
  */
 import { prismaMock } from '@tests/__helpers__/setup'
@@ -53,10 +55,6 @@ jest.mock('@/services/planesLibres/avisosDelPlan.service', () => ({
   registrarAvisoDelDia: jest.fn(),
 }))
 jest.mock('@/services/activityAudit.service', () => ({ writeLegacyActivityAuditTx: jest.fn() }))
-jest.mock('@/services/access/seatCap.service', () => ({
-  ...jest.requireActual('@/services/access/seatCap.service'),
-  topeDeUsuarios: jest.fn(),
-}))
 jest.mock('@/services/launchCampaigns/hybridProvision.service', () => ({
   ...jest.requireActual('@/services/launchCampaigns/hybridProvision.service'),
   cerrarCompraDeApunte: jest.fn(),
@@ -65,7 +63,6 @@ jest.mock('@/services/launchCampaigns/hybridDelivery.service', () => ({ reconcil
 jest.mock('@/services/launchCampaigns/hybridSources', () => ({ readHybridCreditSource: jest.fn() }))
 
 import { writeLegacyActivityAuditTx } from '@/services/activityAudit.service'
-import { topeDeUsuarios } from '@/services/access/seatCap.service'
 import { reconcileHybridInvoice } from '@/services/launchCampaigns/hybridDelivery.service'
 import { cerrarCompraDeApunte } from '@/services/launchCampaigns/hybridProvision.service'
 import { barrerNegocio, barrerVencidos } from '@/services/planesLibres/barrido.service'
@@ -155,7 +152,6 @@ beforeEach(() => {
   ;(crearContratoLocal as jest.Mock).mockResolvedValue({})
   ;(moverFinDelContratoLocal as jest.Mock).mockResolvedValue({})
   ;(ajustarEquipoEn as jest.Mock).mockResolvedValue(0)
-  ;(topeDeUsuarios as jest.Mock).mockResolvedValue(2)
   ;(cerrarCompraDeApunte as jest.Mock).mockResolvedValue('CERRADA')
   ;(reconcileHybridInvoice as jest.Mock).mockResolvedValue({ status: 'ACTIVE' })
   ;(writeLegacyActivityAuditTx as jest.Mock).mockImplementation(async (_tx: unknown, a: Row) => void orden.push(`auditoria:${a.action}`))
@@ -192,7 +188,7 @@ const conPagoAnotado = () => {
 }
 
 describe('el corte de un contrato v2 vencido por su periodo', () => {
-  it('factura abierta al corte → anulada, suscripción cancelada (sin cobrar nada más) y el negocio en Gratis, con el equipo ajustado al tope de Gratis', async () => {
+  it('factura abierta al corte → anulada, suscripción cancelada (sin cobrar nada más) y el negocio en Gratis; el equipo no se recorta aquí (lo hace el vigilante)', async () => {
     expect(await barrerNegocio(V, AHORA)).toBe('A_GRATIS')
     // La renovación vieja ya entregada no cuenta como «pagada»: sólo la abierta se anula.
     expect(s.invoiceVoid).toHaveBeenCalledTimes(1)
@@ -210,8 +206,8 @@ describe('el corte de un contrato v2 vencido por su periodo', () => {
       data: { endedAt: FIN },
     })
     expect(sincronizarTierDelNegocio).toHaveBeenCalledWith(prismaMock, V, AHORA)
-    expect(topeDeUsuarios).toHaveBeenCalledWith(V, AHORA, prismaMock)
-    expect(ajustarEquipoEn).toHaveBeenCalledWith(prismaMock, V, { cap: 2 })
+    // Decisión 3 de D (rumbo A del founder, 14-dic): un solo escritor del recorte, el vigilante, 24 h después.
+    expect(ajustarEquipoEn).not.toHaveBeenCalled()
     expect(writeLegacyActivityAuditTx).toHaveBeenCalledWith(
       prismaMock,
       expect.objectContaining({ action: 'PLAN_PASO_A_GRATIS', data: { contratos: [], hibridos: [CONTRATO.id], fin: FIN.toISOString() } }),
@@ -239,6 +235,36 @@ describe('el corte de un contrato v2 vencido por su periodo', () => {
     expect(s.invoiceVoid).not.toHaveBeenCalled()
     expect(s.subsCancel).not.toHaveBeenCalled()
     expect(prismaMock.$transaction).not.toHaveBeenCalled()
+  })
+
+  it('🔴 una factura pagada que no se puede entregar → caso de dinero por lo pagado (llave por factura), sin cortar ni cancelar', async () => {
+    facturas = [sinPagar('in_vieja', 'paid'), sinPagar('in_nueva', 'paid', { amount_paid: 57884 })]
+    const noCuadra = Object.assign(new Error('no cuadra'), { code: 'HYBRID_DELIVERY_UNVERIFIED' })
+    ;(reconcileHybridInvoice as jest.Mock).mockRejectedValue(noCuadra)
+    prismaMock.moneyAnomaly.createMany.mockResolvedValue({ count: 1 })
+    await expect(barrerNegocio(V, AHORA)).rejects.toBe(noCuadra)
+    expect(prismaMock.moneyAnomaly.createMany).toHaveBeenCalledTimes(1)
+    expect(prismaMock.moneyAnomaly.createMany).toHaveBeenCalledWith({
+      data: [
+        expect.objectContaining({
+          category: 'PLAN_FACTURA_PAGADA_SIN_ENTREGAR',
+          stripeEventId: 'factura-pagada-sin-entregar:in_nueva',
+          venueId: V,
+          amount: '578.84',
+        }),
+      ],
+      skipDuplicates: true,
+    })
+    expect(s.invoiceVoid).not.toHaveBeenCalled()
+    expect(s.subsCancel).not.toHaveBeenCalled()
+    expect(prismaMock.$transaction).not.toHaveBeenCalled()
+  })
+
+  it('una falla pasajera al entregar la factura pagada no abre caso (la siguiente pasada lo repite)', async () => {
+    facturas = [sinPagar('in_vieja', 'paid'), sinPagar('in_nueva', 'paid', { amount_paid: 57884 })]
+    ;(reconcileHybridInvoice as jest.Mock).mockRejectedValue(Object.assign(new Error('timeout'), { type: 'StripeConnectionError' }))
+    await expect(barrerNegocio(V, AHORA)).rejects.toBeDefined()
+    expect(prismaMock.moneyAnomaly.createMany).not.toHaveBeenCalled()
   })
 
   it('un borrador → se apaga, se finaliza sin avanzar y se anula, en ese orden; después se cancela', async () => {
@@ -350,6 +376,65 @@ describe('las compras de un apunte (R36, R43, R45)', () => {
     expect(await barrerNegocio(V, AHORA)).toBe('SIGUE')
     expect(prismaMock.cobroAlVencer.updateMany).not.toHaveBeenCalled()
     expect(ajustarEquipoEn).not.toHaveBeenCalled()
+  })
+})
+
+describe('el plazo de la compra del apunte (la prórroga no se renueva para siempre)', () => {
+  const APUNTE = 'capunte000000000000000001'
+  const compraConPlazo = (plazo: Date) =>
+    prismaMock.hybridPurchase.findMany.mockResolvedValue([{ id: APUNTE_COMPRA, cobroAlVencerId: APUNTE, paymentExpiresAt: plazo }] as never)
+  beforeEach(() => {
+    prismaMock.cobroAlVencer.findUnique.mockReset().mockResolvedValue({ importeCents: 57884 } as never)
+    prismaMock.moneyAnomaly.createMany.mockReset().mockResolvedValue({ count: 1 })
+  })
+
+  it.each([
+    ['COBRANDO (con su PAY_INVOICE anotado)', () => conPagoAnotado()],
+    ['COBRO_EN_PROCESO (cerrarla no puede)', () => (cerrarCompraDeApunte as jest.Mock).mockResolvedValue('EN_PROCESO')],
+  ])(
+    '🔴 %s pasado su plazo + 1 h → 🚨, caso de dinero por el importe del apunte y el corte normal, sin prórroga',
+    async (_caso, preparar) => {
+      compraConPlazo(new Date(AHORA.getTime() - HORA - 1))
+      preparar()
+      expect(await barrerNegocio(V, AHORA)).toBe('A_GRATIS')
+      expect(prismaMock.moneyAnomaly.createMany).toHaveBeenCalledWith({
+        data: [
+          expect.objectContaining({
+            category: 'PLAN_COBRO_SIN_DESENLACE',
+            stripeEventId: `prorroga-sin-fin:${APUNTE_COMPRA}`,
+            venueId: V,
+            amount: '578.84',
+          }),
+        ],
+        skipDuplicates: true,
+      })
+      expect(prismaMock.cobroAlVencer.findUnique).toHaveBeenCalledWith({ where: { id: APUNTE }, select: { importeCents: true } })
+      expect(crearContratoLocal).not.toHaveBeenCalled()
+      expect(moverFinDelContratoLocal).not.toHaveBeenCalled()
+      expect(s.subsCancel).toHaveBeenCalled()
+      expect(prismaMock.hybridContract.updateMany).toHaveBeenCalledWith(expect.objectContaining({ data: { endedAt: FIN } }))
+      // Bajo el candado, la compra pasada de su plazo ya no detiene el corte.
+      expect(prismaMock.hybridPurchase.findFirst).toHaveBeenCalledWith(
+        expect.objectContaining({
+          where: expect.objectContaining({
+            OR: [{ paymentExpiresAt: null }, { paymentExpiresAt: { gt: new Date(AHORA.getTime() - HORA) } }],
+          }),
+        }),
+      )
+    },
+  )
+
+  it('dentro de su plazo + 1 h sigue esperando con la prórroga renovada, sin caso', async () => {
+    compraConPlazo(new Date(AHORA.getTime() - HORA + 60_000))
+    conPagoAnotado()
+    prismaMock.contratoLocal.findFirst.mockImplementation((async ({ where }: any) =>
+      where.tipo === 'PRORROGA'
+        ? { id: 'cprorroga0000000000000001', revision: 2, endsAt: new Date(AHORA.getTime() + 30 * 60_000) }
+        : null) as never)
+    expect(await barrerNegocio(V, AHORA)).toBe('COBRANDO')
+    expect(moverFinDelContratoLocal).toHaveBeenCalledWith(prismaMock, 'cprorroga0000000000000001', new Date(AHORA.getTime() + 2 * HORA), 2)
+    expect(prismaMock.moneyAnomaly.createMany).not.toHaveBeenCalled()
+    expect(s.subsCancel).not.toHaveBeenCalled()
   })
 })
 
