@@ -60,7 +60,8 @@ describe('dos gerentes quitan puntos al mismo cliente a la vez (Postgres real)',
       primero = adjustPoints(venueId!, c, -6, 'Corrección de saldo', SIN_EMPLEADO)
       const pid = await aTiempo(aparcada.pid, 8_000, 'el primer ajuste no llegó al commit')
       segundo = adjustPoints(venueId!, c, -6, 'Corrección de saldo', SIN_EMPLEADO)
-      expect(await esperarBloqueado(prisma, { bloqueadoPor: [pid], consulta: /UPDATE.*"Customer"/ })).not.toBeNull()
+      // hz:95925cb6:D13: el segundo espera desde el candado (negocio, cliente), el mismo de la venta y la devolución, antes de la fila.
+      expect(await esperarBloqueado(prisma, { bloqueadoPor: [pid], consulta: /pg_advisory_xact_lock|UPDATE.*"Customer"/ })).not.toBeNull()
     } finally {
       aparcada.soltar()
       aparcada.restaurar()
