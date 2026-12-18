@@ -13,6 +13,8 @@ const mockStripeInstance = {
 jest.mock('stripe', () => {
   return jest.fn().mockImplementation(() => mockStripeInstance)
 })
+// hz:79185340:D6: la regla de la vigencia vive en su módulo (probada contra la base real); aquí sólo se ve que el canje a mano la llama.
+jest.mock('../../../../src/services/credits/vigenciaDesdePrimeraClase', () => ({ recalcularVigencia: jest.fn(async () => new Map()) }))
 
 import {
   getCreditPacks,
@@ -30,6 +32,7 @@ import { prismaMock } from '../../../__helpers__/setup'
 // Mocked globally in setup.ts — asserting on it verifies the audit dual-write.
 import { logAction } from '../../../../src/services/dashboard/activity-log.service'
 import { BadRequestError, NotFoundError } from '../../../../src/errors/AppError'
+import { recalcularVigencia } from '../../../../src/services/credits/vigenciaDesdePrimeraClase'
 import { CreditPurchaseStatus, CreditTransactionType, Prisma } from '@prisma/client'
 import { Decimal } from '@prisma/client/runtime/library'
 
@@ -977,6 +980,7 @@ describe('Credit Pack Dashboard Service', () => {
           createdById: 'staff-123',
         },
       })
+      expect(recalcularVigencia).toHaveBeenCalledWith(prismaMock, ['purchase-123'])
     })
 
     it('should throw NotFoundError for invalid balance ID', async () => {

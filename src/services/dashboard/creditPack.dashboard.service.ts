@@ -19,6 +19,7 @@ import { devueltoPorRenglon } from '@/services/creditPacks/paqueteEnElFolio'
 import type { DecisionDelPaquete } from '@/services/creditPacks/puertaDelPaquete'
 import { omitirPorDemo } from '@/services/demo/candadoDemo'
 import { bloquearSaldosYComprasPorId } from '@/services/reservation/creditRedemption.service'
+import { recalcularVigencia } from '@/services/credits/vigenciaDesdePrimeraClase'
 import { UNLIMITED_LATE_CANCEL_MARK, UNLIMITED_QUANTITY, errorIlimitado, marcaDelRenglon } from '@/services/credits/ilimitado'
 
 /** Lo que pide el panel por renglón (D679): un Ilimitado no trae cantidad; el editor viejo no trae `unlimited`. */
@@ -657,6 +658,8 @@ export async function redeemItemManually(venueId: string, balanceId: string, sta
         createdById: staffId,
       },
     })
+    // hz:79185340:D6: un canje a mano también estrena el paquete (cuenta desde ahora).
+    await recalcularVigencia(tx, [balance.creditPackPurchase.id])
 
     // Check if purchase is now exhausted
     const remaining = await tx.creditItemBalance.findMany({

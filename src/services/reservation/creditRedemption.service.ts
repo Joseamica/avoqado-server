@@ -11,6 +11,7 @@ import { CreditPurchaseStatus, Prisma } from '@prisma/client'
 import logger from '@/config/logger'
 import { BadRequestError, UnauthorizedError } from '@/errors/AppError'
 import { type Audiencia, LUGAR_DEL_PASE, errorIlimitado, errorPaqueteVenceAntes, errorVenceAntes } from '@/services/credits/ilimitado'
+import { recalcularVigencia } from '@/services/credits/vigenciaDesdePrimeraClase'
 
 type Lector = Pick<Prisma.TransactionClient, 'creditItemBalance' | 'customer'>
 
@@ -298,6 +299,7 @@ export async function redeemCreditsForReservation(
 
   let totalCreditsUsed = 0
   const saldos: SaldoDespuesDelCanje[] = []
+  const compraDelSaldo = new Map<string, string>()
   for (const balanceId of args.balanceIds) {
     const balances = await tx.$queryRaw<
       { id: string; remainingQuantity: number; creditPackPurchaseId: string; productId: string; unlimited: boolean }[]
@@ -387,6 +389,7 @@ export async function redeemCreditsForReservation(
     })
 
     totalCreditsUsed += args.creditsPerBalance
+    compraDelSaldo.set(balanceId, balance.creditPackPurchaseId)
 
     const remaining = await tx.creditItemBalance.findFirst({
       where: { creditPackPurchaseId: balance.creditPackPurchaseId, remainingQuantity: { gt: 0 } },
@@ -419,6 +422,14 @@ export async function redeemCreditsForReservation(
         expiresAt: despues.creditPackPurchase.expiresAt ? despues.creditPackPurchase.expiresAt.toISOString() : null,
       })
     }
+  }
+
+  // hz:79185340:D6: la vigencia desde la primera clase sigue a sus usos. Con los canjes ya escritos, una sola vez por compra, y la
+  // respuesta lleva la fecha que quedó (una compra normal no sale en el mapa y conserva la que se leyó).
+  const vigencias = await recalcularVigencia(tx, [...new Set(compraDelSaldo.values())])
+  for (const saldo of saldos) {
+    const compra = compraDelSaldo.get(saldo.balanceId)!
+    if (vigencias.has(compra)) saldo.expiresAt = vigencias.get(compra)?.toISOString() ?? null
   }
 
   if (pagoConIlimitado) {

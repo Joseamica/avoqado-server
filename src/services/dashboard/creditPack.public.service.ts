@@ -30,6 +30,7 @@ import { LUGAR_DEL_PASE } from '@/services/credits/ilimitado'
 import { llegaAlHorario, veredictoDelSaldo } from '@/services/credits/veredictoDelSaldo'
 import { PAQUETE_VENDIBLE_EN_LINEA } from '@/services/credits/paqueteVendible'
 import { bloquearSaldosYComprasPorId } from '@/services/reservation/creditRedemption.service'
+import { recalcularVigencia } from '@/services/credits/vigenciaDesdePrimeraClase'
 import { assertVenueSalesEnabled } from '@/services/venueSalesGuard'
 import {
   buildCreditPackSnapshot,
@@ -1254,6 +1255,8 @@ export async function refundCreditsForReservation(
       })
       totalRefunded += refundQty
     }
+    // hz:79185340:D6: con la clase ya regresada, la vigencia desde la primera clase vuelve a contar sus usos (las devueltas se saltan).
+    await recalcularVigencia(conexion, [...new Set(redeems.map(t => t.creditPackPurchaseId))])
     return false
   }
   const statusChanged = db ? await aplicar(db) : await prisma.$transaction(aplicar)

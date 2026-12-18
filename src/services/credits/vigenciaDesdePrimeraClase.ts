@@ -26,6 +26,8 @@ export function noAntesDe(usos: UsoVivo[], vence: Date | null, dias: number, tim
  * Los usos vivos de cada compra, del más temprano al último. Vivo = la suma de `REDEEM` y `REFUND` de esa reserva en esa compra es
  * menor que 0, o un cambio de clase hecho cuando la clase ya había empezado (la liga real, no el motivo escrito). Hora: la de la clase;
  * en una cita, la de la reserva; un canje a mano, su `createdAt`. `ADJUST` y `PURCHASE` no cuentan.
+ * Es para compras NO devueltas: la devolución de la compra entera escribe un `REFUND` negativo sin reserva, que aquí se leería como un
+ * canje a mano (`recalcularVigencia` salta las `REFUNDED`).
  */
 export async function usosVivos(db: Prisma.TransactionClient, purchaseIds: string[]): Promise<Map<string, UsoVivo[]>> {
   const usos = new Map<string, UsoVivo[]>()
@@ -39,7 +41,7 @@ export async function usosVivos(db: Prisma.TransactionClient, purchaseIds: strin
     GROUP BY t."creditPackPurchaseId", COALESCE(r.id, t.id), r.id, cs.id
     HAVING SUM(t.quantity) < 0
         OR (r."changedToReservationId" IS NOT NULL AND r."cancelledAt" >= COALESCE(cs."startsAt", r."startsAt"))
-    ORDER BY hora`
+    ORDER BY hora, compra, "reservationId"`
   for (const { compra, reservationId, hora } of filas) {
     const lista = usos.get(compra) ?? []
     lista.push({ reservationId, hora })
@@ -80,6 +82,8 @@ export async function recalcularVigencia(tx: Prisma.TransactionClient, purchaseI
 
 /** Recalcula las compras con el interruptor que pagaron esas reservas (una, o todas las de una clase que cambió de hora). */
 export async function recalcularVigenciaDeReservas(tx: Prisma.TransactionClient, reservas: Prisma.ReservationWhereInput): Promise<void> {
+  // Un filtro vacío (o con todo `undefined`) casaría TODAS las reservas: no se recorre la base entera por un id que faltó.
+  if (!Object.values(reservas).some(v => v !== undefined)) return
   // groupBy = una fila por compra, en la base (el `distinct` de findMany deduplica en memoria).
   const compras = await tx.creditTransaction.groupBy({
     by: ['creditPackPurchaseId'],
