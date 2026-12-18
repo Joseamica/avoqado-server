@@ -385,6 +385,34 @@ describe('mandarAvisosDelDia: cuándo sale cada VENCE', () => {
     expect(avisos).toHaveLength(0)
   })
 
+  it('un VENCE descartado («Ya te pagué») vuelve si ese mismo día vuelve a aplicar («No llegó»): sale UNA vez (Codex b1d r3 #3)', async () => {
+    // 4-ene 9:20: la pasada registra «Tu plan vence hoy» y Resend falla: queda PENDIENTE.
+    envio.mockRejectedValueOnce(new Error('Resend caído'))
+    expect(await pasada(alas920('2027-01-04'))).toEqual({ enviados: 0 })
+    expect(avisos).toEqual([expect.objectContaining({ tipo: 'VENCE_HOY', paraFecha: PARA_EL_4_ENE, estado: 'PENDIENTE', intentos: 1 })])
+    // 9:25: la dueña tocó «Ya te pagué»; el reintento ya no lo manda.
+    prismaMock.intentoDePago.findFirst.mockResolvedValue({ id: 'cintento' } as never)
+    expect(await reintentar(new Date(alas920('2027-01-04').getTime() + 5 * MIN))).toBe(0)
+    expect(avisos[0].estado).toBe('DESCARTADO')
+    // 10:20: el founder marcó «No llegó» (el intento ya no está AVISADO); la pasada lo vuelve a apartar y sale, con la misma fila.
+    prismaMock.intentoDePago.findFirst.mockResolvedValue(null)
+    expect(await pasada(new Date(alas920('2027-01-04').getTime() + HORA))).toEqual({ enviados: 1 })
+    expect(avisos).toEqual([expect.objectContaining({ tipo: 'VENCE_HOY', paraFecha: PARA_EL_4_ENE, estado: 'ENVIADO' })])
+    expect(enviado(1).subject).toBe('Tu plan vence hoy')
+    expect(enviado(1).idempotencyKey).toBe(`aviso-${avisos[0].id}`)
+    // 11:20: un ENVIADO no vuelve a PENDIENTE: no sale otra vez.
+    expect(await pasada(new Date(alas920('2027-01-04').getTime() + 2 * HORA))).toEqual({ enviados: 0 })
+    expect(envio).toHaveBeenCalledTimes(2)
+    expect(avisos[0].estado).toBe('ENVIADO')
+  })
+
+  it('un VENCE FALLIDO no vuelve a PENDIENTE aunque siga aplicando (Codex b1d r3 #3)', async () => {
+    sembrarAviso({ tipo: 'VENCE_HOY', paraFecha: PARA_EL_4_ENE, estado: 'FALLIDO', intentos: 5, createdAt: alas920('2027-01-04') })
+    expect(await pasada(new Date(alas920('2027-01-04').getTime() + HORA))).toEqual({ enviados: 0 })
+    expect(envio).not.toHaveBeenCalled()
+    expect(avisos).toEqual([expect.objectContaining({ tipo: 'VENCE_HOY', estado: 'FALLIDO', intentos: 5 })])
+  })
+
   it('un Pro clásico o Gratis no recibe VENCE', async () => {
     manda({ fuente: 'CLASICO', tipo: null, planId: 'PRO', planName: 'Pro', finDeCobertura: FIN })
     await pasada(alas920('2026-12-28'))

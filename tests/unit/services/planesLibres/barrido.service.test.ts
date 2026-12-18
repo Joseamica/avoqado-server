@@ -126,10 +126,16 @@ describe('barrerNegocio', () => {
     // La prueba en su fin + 3 días; la prórroga en su `endsAt` exacto (sin gracia).
     expect(terminarContratoLocal).toHaveBeenCalledWith(prismaMock, PRUEBA.id, FIN_DE_LA_PRUEBA)
     expect(terminarContratoLocal).toHaveBeenCalledWith(prismaMock, PRORROGA.id, PRORROGA.endsAt)
-    // Lo que se pregunta después de terminarlos, con el reloj de la pasada y en la transacción.
-    expect((planQueManda as jest.Mock).mock.invocationCallOrder[0]).toBeGreaterThan(
-      Math.max(...(terminarContratoLocal as jest.Mock).mock.invocationCallOrder),
-    )
+    // Dos preguntas, en la transacción: ANTES de terminarlos, qué plan mandaba justo antes del corte (el del aviso; Codex b1d r3 #2), y
+    // DESPUÉS, qué manda ahora, con el reloj de la pasada.
+    const [antes, despues] = (planQueManda as jest.Mock).mock.invocationCallOrder
+    const terminados = (terminarContratoLocal as jest.Mock).mock.invocationCallOrder
+    expect(antes).toBeLessThan(Math.min(...terminados))
+    expect(despues).toBeGreaterThan(Math.max(...terminados))
+    expect((planQueManda as jest.Mock).mock.calls).toEqual([
+      [V, new Date(FIN_DE_LA_PRUEBA.getTime() - 1), prismaMock],
+      [V, AHORA, prismaMock],
+    ])
     expect(sincronizarTierDelNegocio).toHaveBeenCalledWith(prismaMock, V, AHORA)
     expect(writeLegacyActivityAuditTx).toHaveBeenCalledWith(prismaMock, {
       action: 'PLAN_PASO_A_GRATIS',
@@ -141,7 +147,8 @@ describe('barrerNegocio', () => {
     })
     // El día del corte en la zona del negocio (17-dic en CDMX, aunque en UTC ya sea 18), como medianoche UTC: el aviso nace PENDIENTE
     // en la misma transacción y lo manda el reintento del trabajo (Codex b1d r1 #2: un Resend lento no frena el corte de los demás).
-    // Lleva el plan que terminó en ESE corte: el del contrato que termina en `fin` (la prueba Pro, no la prórroga) (Codex b1d r2 #2).
+    // Lleva el plan que terminó en ESE corte (Codex b1d r2 #2). Aquí la simulación dice que justo antes nadie mandaba (no debería pasar):
+    // entonces, el del contrato que termina en `fin` (la prueba Pro, no la prórroga).
     const paraFecha = new Date('2026-12-17T00:00:00.000Z')
     expect(prismaMock.avisoDelPlan.createMany).toHaveBeenCalledWith({
       data: [{ venueId: V, tipo: 'PASO_A_GRATIS', paraFecha, planId: 'PRO' }],
@@ -160,13 +167,26 @@ describe('barrerNegocio', () => {
     })
   })
 
-  it('con varios que terminan en el mismo `fin`, el aviso guarda el plan del último (Codex b1d r2 #2)', async () => {
+  it('si justo antes del corte no mandaba un plan local (no debería), el aviso guarda el del contrato que termina en `fin`; con varios, el último (Codex b1d r2 #2)', async () => {
     // Una prórroga que termina justo donde termina la gracia de la prueba: empatan en el fin; va después en el orden (endsAt, id).
     const PRORROGA_AL_FIN = { ...PRORROGA, endsAt: FIN_DE_LA_PRUEBA }
     prismaMock.contratoLocal.findMany.mockResolvedValue([PRUEBA, PRORROGA_AL_FIN] as never)
     jest.spyOn(Date, 'now').mockReturnValue(FIN_DE_LA_PRUEBA.getTime() + HORA)
     expect(await barrerNegocio(V, new Date(FIN_DE_LA_PRUEBA.getTime() + HORA))).toBe('A_GRATIS')
     expect((prismaMock.avisoDelPlan.createMany.mock.calls[0][0] as any).data[0].planId).toBe('BASICO_2')
+  })
+
+  it('el aviso guarda el plan que MANDABA justo antes del corte, con la regla de rango: Premium y Pro con el mismo fin → Premium, aunque el Pro vaya después en el orden (Codex b1d r3 #2)', async () => {
+    const FIN = new Date('2026-12-18T03:00:00.000Z')
+    const PREMIUM = { id: 'ccortesia0000000000000001', tipo: 'CORTESIA', planId: 'PREMIUM', endsAt: new Date(FIN.getTime() - 3 * DIA) }
+    const PRO = { id: 'ccortesia0000000000000002', tipo: 'CORTESIA', planId: 'PRO', endsAt: PREMIUM.endsAt }
+    prismaMock.contratoLocal.findMany.mockResolvedValue([PREMIUM, PRO] as never)
+    ;(planQueManda as jest.Mock).mockImplementation(async (_v: string, t: Date) =>
+      t.getTime() < FIN.getTime() ? { fuente: 'LOCAL', planId: 'PREMIUM' } : plan('NINGUNO'),
+    )
+    expect(await barrerNegocio(V, AHORA)).toBe('A_GRATIS')
+    expect(planQueManda).toHaveBeenCalledWith(V, new Date(FIN.getTime() - 1), prismaMock)
+    expect((prismaMock.avisoDelPlan.createMany.mock.calls[0][0] as any).data[0].planId).toBe('PREMIUM')
   })
 
   it('un solo reloj bajo el candado: un segundo contrato que vence entre el `ahora` de la pasada y este momento se cierra en la misma vuelta (Codex b1d r2 #4)', async () => {
@@ -270,8 +290,11 @@ describe('barrerVencidos', () => {
   it('cuenta los que pasan a Gratis y pospone los del candado ocupado', async () => {
     prismaMock.contratoLocal.groupBy.mockResolvedValueOnce(negocios(3) as never)
     ;(tomarCandadosDelPlan as jest.Mock).mockResolvedValueOnce(true).mockResolvedValueOnce(false).mockResolvedValueOnce(true)
-    ;(planQueManda as jest.Mock).mockResolvedValueOnce(plan('NINGUNO')).mockResolvedValueOnce(plan('CLASICO'))
     const [a, b] = (negocios(3) as { venueId: string }[]).map(g => g.venueId)
+    // Antes del corte mandaba su plan local (el del aviso, r3 #2); ahora, el primero queda sin plan y el tercero tiene un clásico.
+    ;(planQueManda as jest.Mock).mockImplementation(async (v: string, t: Date) =>
+      plan(t.getTime() < AHORA.getTime() ? 'LOCAL' : v === a ? 'NINGUNO' : 'CLASICO'),
+    )
     expect(await barrerVencidos(AHORA)).toEqual({ revisados: 3, aGratis: [a], pospuestos: [{ venueId: b, motivo: 'CANDADO' }] })
   })
 

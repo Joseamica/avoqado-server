@@ -1,9 +1,9 @@
 /**
  * Planes libres D2 (E11): el barrido de los 3 días. Cuando la gracia de un plan local ya pasó (nunca antes), termina sus contratos
  * vencidos y, si ningún otro plan cubre al negocio, lo deja en Gratis (también `Venue.planTier`, para las apps viejas) con su auditoría
- * y el aviso «Tu negocio pasó a Gratis» PENDIENTE, que guarda el plan que terminó en ese corte (Codex b1d r2 #2). El correo no lo
- * manda el barrido: sale por el reintento del trabajo (Codex b1d r1 #2, un Resend lento no frena el corte de los demás). Lo corre la
- * pasada de 5 min del vigilante (D3).
+ * y el aviso «Tu negocio pasó a Gratis» PENDIENTE, que guarda el plan que mandaba justo antes del corte (Codex b1d r2 #2, r3 #2). El
+ * correo no lo manda el barrido: sale por el reintento del trabajo (Codex b1d r1 #2, un Resend lento no frena el corte de los demás). Lo
+ * corre la pasada de 5 min del vigilante (D3).
  *
  * Decisiones (contexto del bloque D, 1, 3, 4 y 5): no busca CONFIRMANDO ni crea PRÓRROGAS (una confirmación en curso tiene los candados:
  * el barrido sale con CANDADO y vuelve en la siguiente pasada); no recorta el equipo (lo hace el vigilante 24 h después); «pasó a Gratis»
@@ -100,17 +100,21 @@ export async function barrerNegocio(venueId: string, ahora: Date): Promise<'A_GR
         take: VENCIDOS_POR_NEGOCIO,
       })
       if (!contratos.length) return 'SIGUE' as const
-      // `planId`: el plan del contrato que termina en `fin`; con varios en el mismo `fin`, el último en este orden.
       let fin = new Date(0)
-      let planId: string | null = null
+      let delUltimo: string | null = null
       for (const c of contratos) {
         const cuando = finDeLasConcesiones(c)
-        await terminarContratoLocal(tx, c.id, cuando)
         if (cuando >= fin) {
           fin = cuando
-          planId = c.planId
+          delUltimo = c.planId
         }
       }
+      // El plan del aviso: el que MANDABA justo antes del corte, con la regla de rango de `planQueManda` (con dos que terminan juntos,
+      // el de rango más alto; Codex b1d r3 #2). Se pregunta ANTES de terminarlos. Si no mandaba uno de estos contratos (no debería), el
+      // del contrato que termina en `fin`; con varios, el último en este orden.
+      const mandaba = await planQueManda(venueId, new Date(fin.getTime() - 1), tx)
+      const planId = mandaba.fuente === 'LOCAL' || mandaba.fuente === 'HIBRIDO' ? mandaba.planId : delUltimo
+      for (const c of contratos) await terminarContratoLocal(tx, c.id, finDeLasConcesiones(c))
       if ((await planQueManda(venueId, reloj, tx)).fuente !== 'NINGUNO') return 'SIGUE' as const
       await sincronizarTierDelNegocio(tx, venueId, reloj)
       await writeLegacyActivityAuditTx(tx, {

@@ -1,11 +1,12 @@
 /**
  * Planes libres D5: «Sube a <plan>» sale del uso. Cada vez que alguien toca una función que su plan no incluye se anota (aquí), y el
  * correo de fin de plan (D4) pregunta `sugerenciaDeSubida`. El plan que manda lo lee `planQueManda` (el único lector); «¿ya la tiene?» lo
- * contesta el lector de acceso de la plataforma, el mismo de `checkFeatureAccess` (`venueHasFeatureAccess`); aquí no se decide.
+ * contesta el lector de acceso de la plataforma, el mismo de `checkFeatureAccess` (`venueHasFeatureAccess`; Comisiones, que también se da
+ * por módulo, `venueHasCommissionsAccess`, como sus rutas); aquí no se decide.
  */
 import prisma from '@/utils/prismaClient'
 import { BadRequestError } from '@/errors/AppError'
-import { venueHasFeatureAccess } from '@/services/access/basePlan.service'
+import { venueHasCommissionsAccess, venueHasFeatureAccess } from '@/services/access/basePlan.service'
 import { PLANES_LIBRES_LISTOS } from '@/services/billing/planesLibresListos'
 import { ofertaVigente } from '@/services/billing/planOffer'
 import { aV2 } from '@/services/billing/planOfferV2'
@@ -16,6 +17,10 @@ const MARGEN_DEL_DOBLE_TOQUE_MS = 60_000
 const VENTANA_DE_TOQUES_MS = 30 * 86_400_000
 /** Toques en la ventana a partir de los cuales una función cerrada empuja a subir de plan. */
 const TOQUES_PARA_SUGERIR = 3
+
+/** Si el negocio ya puede usar la función hoy, por cualquier camino. Comisiones es de doble concesión: módulo O plan (Codex b1d r3 #1). */
+const yaLaTiene = (venueId: string, code: string) =>
+  code === 'COMMISSIONS' ? venueHasCommissionsAccess(venueId) : venueHasFeatureAccess(venueId, code)
 
 /**
  * Anota que `staffId` tocó `featureCode`, una función que su plan no incluye. Una función que no existe es 400 `FUNCION_DESCONOCIDA`
@@ -35,7 +40,7 @@ export async function registrarToqueCerrado(
   if (!PLANES_LIBRES_LISTOS) return
   const existe = await prisma.feature.findUnique({ where: { code: featureCode }, select: { id: true } })
   if (!existe) throw new BadRequestError('Esa función no existe.', 'FUNCION_DESCONOCIDA')
-  if (await venueHasFeatureAccess(venueId, featureCode)) return
+  if (await yaLaTiene(venueId, featureCode)) return
 
   await prisma.$transaction(async tx => {
     const llave = `toque:${venueId}:${staffId}:${featureCode}`
@@ -64,8 +69,7 @@ export async function sugerenciaDeSubida(venueId: string, ahora: Date): Promise<
   ])
   const vigente = aV2(oferta.definition)
   const tocadas = new Set<string>()
-  for (const t of toques)
-    if (t._count._all >= TOQUES_PARA_SUGERIR && !(await venueHasFeatureAccess(venueId, t.featureCode))) tocadas.add(t.featureCode)
+  for (const t of toques) if (t._count._all >= TOQUES_PARA_SUGERIR && !(await yaLaTiene(venueId, t.featureCode))) tocadas.add(t.featureCode)
   if (!tocadas.size) return null
 
   const arriba = vigente.planes

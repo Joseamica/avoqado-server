@@ -4,7 +4,8 @@
 // después de arrancar la pasada, tampoco pasa a Gratis; dos barridos a la vez cortan una sola vez; y una PRORROGA se cierra en su fin
 // exacto, sin los 3 días. Los contratos se siembran con el escritor real bajo los candados del plan. Sólo se simulan el envío del correo y
 // la oferta vigente (la de prueba, la misma de los contratos).
-// Codex b1d r2: el aviso guarda el plan que terminó en ESE corte (#2) y un solo reloj bajo el candado elige y decide (#4).
+// Codex b1d r2: el aviso guarda el plan que terminó en ESE corte (#2) y un solo reloj bajo el candado elige y decide (#4). Codex b1d r3 #2:
+// ese plan es el que MANDABA justo antes del corte (regla de rango), no el último contrato por id.
 import prisma from '@/utils/prismaClient'
 import { ofertaVigente } from '@/services/billing/planOffer'
 import emailService from '@/services/email.service'
@@ -249,6 +250,24 @@ describe('D2 · el barrido de los 3 días (Postgres de verdad)', () => {
     expect(text).toContain('Tu plan Pro terminó y tu negocio pasó a Gratis.')
     expect(text).toContain('Regresa a Pro:')
     expect(text).not.toContain('Premium')
+  }, 30_000)
+
+  it('Premium y Pro con el mismo fin: el aviso guarda Premium (el que mandaba), aunque el Pro vaya después por id, y el correo dice «Regresa a Premium» (Codex b1d r3 #2)', async () => {
+    const venueId = await negocio()
+    const endsAt = new Date(Date.now() - 3 * DIA - MIN)
+    const premium = await sembrar(venueId, { tipo: 'CORTESIA', planId: 'PREMIUM', featureCodes: [...REPARTO_V1.PREMIUM], endsAt })
+    const pro = await sembrar(venueId, { tipo: 'CORTESIA', planId: 'PRO', endsAt })
+    // El orden que antes decidía (endsAt, id): el Pro va después.
+    expect(pro.id > premium.id).toBe(true)
+
+    expect(await barrerNegocio(venueId, new Date())).toBe('A_GRATIS')
+    const [corte] = await avisos(venueId)
+    expect(corte).toMatchObject({ tipo: 'PASO_A_GRATIS', planId: 'PREMIUM' })
+
+    expect(await mandarAviso(venueId, 'PASO_A_GRATIS', corte.paraFecha)).toBe(true)
+    const { text } = envio.mock.calls[0][0] as { text: string }
+    expect(text).toContain('Tu plan Premium terminó y tu negocio pasó a Gratis.')
+    expect(text).toContain('Regresa a Premium:')
   }, 30_000)
 
   it('un solo reloj bajo el candado: un prepago pegado cuya gracia vence entre el `ahora` de la pasada y este momento se cierra en la MISMA vuelta, con UNA auditoría y su `fin` (Codex b1d r2 #4)', async () => {

@@ -358,7 +358,12 @@ export async function mandarAvisosDelDia(ahora: Date): Promise<{ enviados: numbe
     v => v.id,
     async v => {
       const vence = await vencimientoDeHoy(v.id, zonaValida(v.timezone), ahora)
-      if (vence) await registrar(v.id, vence.tipo, vence.paraFecha)
+      if (!vence) return
+      const llave = await registrar(v.id, vence.tipo, vence.paraFecha)
+      // Si se había descartado porque ya no aplicaba (p. ej. «Ya te pagué») y hoy vuelve a aplicar («No llegó»), vuelve a PENDIENTE con
+      // su misma fila y su llave (Codex b1d r3 #3). Un DESCARTADO nunca llamó a Resend: se descarta antes de mandar. ENVIADO y FALLIDO
+      // no se tocan, y la vida máxima de la fila sigue contando desde su `createdAt`.
+      await prisma.avisoDelPlan.updateMany({ where: { ...llave, estado: 'DESCARTADO' }, data: { estado: 'PENDIENTE', reclamadoEn: null } })
     },
   )
 
