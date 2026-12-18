@@ -75,10 +75,8 @@ export const lineBaseSql = (alias = 'oi'): string => `(${alias}."unitPrice" * ${
 
 /** How many pieces each stored extra was charged for — see `lineModifiersSql`. `porPieza` = Σ(price × quantity) of the line. */
 const piezasDelExtraSql = (alias: string, porPieza: string): string =>
-  `(CASE WHEN ${alias}."originSystem" = 'DELIVERY_PLATFORM' OR ${alias}."quantity" = 1 THEN 1 ` +
-  `WHEN ABS(${alias}."total" - (${alias}."unitPrice" + ${porPieza}) * ${alias}."quantity") >= 0.005 ` +
-  `AND EXISTS (SELECT 1 FROM "Order" pz_o WHERE pz_o."id" = ${alias}."orderId" AND pz_o."reservationId" IS NOT NULL) THEN 1 ` +
-  `ELSE ${alias}."quantity" END)`
+  `(CASE WHEN ${alias}."originSystem" <> 'DELIVERY_PLATFORM' ` +
+  `AND ABS(${alias}."total" - (${alias}."unitPrice" + ${porPieza}) * ${alias}."quantity") < 0.005 THEN ${alias}."quantity" ELSE 1 END)`
 
 /**
  * Σ of the line's modifiers. They live in their own table, so this is a
@@ -90,8 +88,10 @@ const piezasDelExtraSql = (alias: string, porPieza: string): string =>
  *    (17-dic-2026): every real line with 2+ pieces and a paid extra was charged this way (415 POS sales).
  *  - PER LINE: a reservation (`createOrderFromReservation`, the extra already × the places) and a delivery line
  *    (`originSystem = DELIVERY_PLATFORM`, the provider sends the line's extras). Those count ONCE.
- * Inside a reservation's order only the reservation's own line is per line; a line the POS added to that order is per piece
- * (its `total` is `(unitPrice + Σ) × quantity`), same rule as the invoice (`examinarRenglon`, hz:e1c9f36f:D1).
+ * The line's OWN `total` decides, never its order: every per-piece writer stores `total = (unitPrice + Σ) × quantity`, and a
+ * reservation line keeps its per-line `total` (`unitPrice × quantity [+ Σ]`) even after the cashier merges or splits it into an
+ * order without a reservation (Codex r1). A line whose `total` was rewritten (a courtesy leaves 0) counts its extras once, as
+ * before this fix. Old demo TPV/QR lines (2025) store `total` without the extras: once, unchanged.
  */
 export const lineModifiersSql = (alias = 'oi'): string =>
   `COALESCE((SELECT SUM(m."price" * m."quantity") * ${piezasDelExtraSql(alias, 'SUM(m."price" * m."quantity")')} FROM "OrderItemModifier" m WHERE m."orderItemId" = ${alias}."id"), 0)`
@@ -158,10 +158,9 @@ interface LineLike {
   orderPromotionId?: string | null
   weightQuantity?: unknown
   modifiers?: Array<{ price: unknown; quantity?: number }> | null
-  /** `OrderItem.total`, `OrderItem.originSystem` and the ORDER's `reservationId`: they say how the extras were stored. */
+  /** `OrderItem.total` and `OrderItem.originSystem`: they say how the extras were stored (see `lineModifiersSql`). */
   total?: unknown
   originSystem?: string | null
-  reservationId?: string | null
 }
 
 /** Units actually sold: kilos when sold by weight, else quantity. */
@@ -182,10 +181,9 @@ export function lineModifiers(item: Omit<LineLike, 'id'>): number {
 
 /** Twin of `piezasDelExtraSql`. */
 function piezasDelExtra(item: Omit<LineLike, 'id'>, porPieza: number): number {
-  if (item.originSystem === 'DELIVERY_PLATFORM' || item.quantity === 1) return 1
-  const total = (Number(item.unitPrice ?? 0) + porPieza) * item.quantity
-  if (item.reservationId && Math.abs(Number(item.total ?? 0) - total) >= 0.005) return 1
-  return item.quantity
+  if (item.originSystem === 'DELIVERY_PLATFORM') return 1
+  const porPiezaDelRenglon = (Number(item.unitPrice ?? 0) + porPieza) * item.quantity
+  return Math.abs(Number(item.total ?? 0) - porPiezaDelRenglon) < 0.005 ? item.quantity : 1
 }
 
 /** LIST value before the discount, modifiers included — see `lineGrossSql`. */

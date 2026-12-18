@@ -305,6 +305,7 @@ beforeAll(async () => {
   const hamburguesa = await producto('HamburguesaPOS', 50)
   const manicure = await producto('ManicureRES', 100)
   const pizza = await producto('PizzaDEL', 50)
+  const pedicure = await producto('PedicureJUNTADA', 100)
   const base = { createdAt: DAY, discountAmount: 0, taxAmount: 0, status: 'COMPLETED' as const, paymentStatus: 'PAID' as const }
 
   // POS: 2 × ($50 + queso $20) = $140; el extra se guarda una vez con el precio de una pieza.
@@ -357,6 +358,31 @@ beforeAll(async () => {
           {
             productId: manicure.id,
             productName: 'ManicureRES',
+            quantity: 3,
+            unitPrice: 100,
+            discountAmount: 0,
+            taxAmount: 0,
+            total: 330,
+            modifiers: { create: [{ name: 'Esmalte', quantity: 1, price: 30 }] },
+          },
+        ],
+      },
+    },
+  })
+
+  // Codex r1: el renglón de una reserva que la cajera juntó (o separó) a otra cuenta, que no trae reserva: $300 + $30 = $330.
+  await prisma.order.create({
+    data: {
+      ...base,
+      venueId: piezasVenueId,
+      orderNumber: `JUNTX3-${suffix}`,
+      subtotal: 330,
+      total: 330,
+      items: {
+        create: [
+          {
+            productId: pedicure.id,
+            productName: 'PedicureJUNTADA',
             quantity: 3,
             unitPrice: 100,
             discountAmount: 0,
@@ -618,8 +644,8 @@ describe('item revenue subtracts the line discount', () => {
 })
 
 describe('extras de un renglón con 2 o más piezas (hz:e1c9f36f:D2)', () => {
-  // POS $140 + reserva $330 + delivery $140. Antes: $120 + $330 + $140 = $590.
-  const COBRADO = 610
+  // POS $140 + reserva $330 + reserva juntada $330 + delivery $140. Antes: $120 + $330 + $330 + $140 = $920.
+  const COBRADO = 940
 
   it('top products: cada renglón vale lo cobrado', async () => {
     const top = await SharedQueryService.getTopProducts(piezasVenueId, RANGE, 10)
@@ -627,10 +653,11 @@ describe('extras de un renglón con 2 o más piezas (hz:e1c9f36f:D2)', () => {
 
     expect(de('HamburguesaPOS')).toBe(140)
     expect(de('ManicureRES')).toBe(330)
+    expect(de('PedicureJUNTADA')).toBe(330)
     expect(de('PizzaDEL')).toBe(140)
   })
 
-  it('«Ventas por producto»: venta bruta y neta = lo cobrado ($610, no $590)', async () => {
+  it('«Ventas por producto»: venta bruta y neta = lo cobrado ($940, no $920)', async () => {
     const result = await getSalesByItem(piezasVenueId, {
       startDate: FROM_ISO,
       endDate: TO_ISO,
