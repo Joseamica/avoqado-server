@@ -2,7 +2,8 @@
  * Planes libres E5 (E12, R36, R44): cobrar la tarjeta guardada cuando termina la cobertura. Corre con el conciliador de Stripe (cada 5
  * min). Por cada apunte PENDIENTE, en páginas de 50:
  *  1. si la cobertura continua sigue (`loQueVence(...).fin > ahora`: prueba, prepagos ya confirmados, cortesías), no hace nada (R39);
- *  2. si el negocio ya no sigue en su plan (pasaron sus 3 días), el apunte queda VENCIDO sin cobrar (R36);
+ *  2. si el negocio ya no sigue en su plan (pasaron sus 3 días), el apunte queda VENCIDO sin cobrar (R36); si la cobertura la termina
+ *     otro plan (Codex b1e r1 #1: un cambio por transferencia), REEMPLAZADO sin cobrar (cuenta en `vencidos`);
  *  3. con otra compra híbrida en curso, se queda PENDIENTE para la siguiente pasada (la guardia de compra pendiente de hoy);
  *  4. en Stripe, su tarjeta (o la ligada con la misma huella) debe seguir ligada al cliente; si no, FALLO y el correo COBRO_FALLIDO;
  *  5. cotiza la publicación EXACTA del apunte con esa tarjeta y acepta con la llave `cobro-<apunte>-<revisión>` (E6 ⚠️3: un apunte
@@ -89,9 +90,12 @@ export async function cobrarApuntesVencidos(ahora: Date): Promise<ResultadoDeLaP
 
 async function cobrarUno(apunte: CobroAlVencer, ahora: Date): Promise<Desenlace> {
   const { venueId } = apunte
-  const { fin } = await loQueVence(venueId, ahora)
+  const { fin, alFin } = await loQueVence(venueId, ahora)
   if (fin && fin > ahora) return null
   const actor = await quienGuardo(apunte)
+  // Codex b1e r1 #1: la cobertura la termina OTRO plan (un cambio por transferencia): la tarjeta era para renovar el anterior.
+  if (alFin && alFin.planId !== apunte.planId)
+    return (await cerrar(apunte, 'REEMPLAZADO', actor, { motivo: 'OTRO_PLAN', planQueTermina: alFin.planId })) ? 'vencidos' : null
   if (!fin || !(await sigueEnSuPlan(venueId, ahora))) return (await cerrar(apunte, 'VENCIDO', actor, {})) ? 'vencidos' : null
 
   const otra = await prisma.hybridPurchase.findFirst({
@@ -144,8 +148,9 @@ async function cobrarUno(apunte: CobroAlVencer, ahora: Date): Promise<Desenlace>
         })
         if (!vigente) throw new ApunteCambio('cambió el apunte')
         if (!(await sigueEnSuPlan(venueId, reloj, tx))) throw new ApunteCambio('pasó el plazo')
-        const ahoraFin = (await loQueVence(venueId, reloj, tx)).fin
-        if (ahoraFin && ahoraFin > reloj) throw new ApunteCambio('volvió a tener cobertura')
+        const otraVez = await loQueVence(venueId, reloj, tx)
+        if (otraVez.fin && otraVez.fin > reloj) throw new ApunteCambio('volvió a tener cobertura')
+        if (otraVez.alFin && otraVez.alFin.planId !== apunte.planId) throw new ApunteCambio('cambió el plan')
         const otraTarjeta = tarjeta.id !== apunte.stripePaymentMethodId
         await tx.cobroAlVencer.update({
           where: { id: apunte.id },
@@ -198,10 +203,10 @@ async function laTarjeta(customer: string, pmId: string) {
   }
 }
 
-/** PENDIENTE → VENCIDO o FALLO con CAS por `revision`; FALLO registra su correo en la misma transacción. */
+/** PENDIENTE → VENCIDO, FALLO o REEMPLAZADO con CAS por `revision`; FALLO registra su correo en la misma transacción. */
 async function cerrar(
   apunte: CobroAlVencer,
-  estado: 'VENCIDO' | 'FALLO',
+  estado: 'VENCIDO' | 'FALLO' | 'REEMPLAZADO',
   actor: string | null,
   datos: Record<string, string>,
   avisoPara?: Date,

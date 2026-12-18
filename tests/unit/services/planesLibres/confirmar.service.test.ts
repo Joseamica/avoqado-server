@@ -195,6 +195,7 @@ beforeEach(() => {
   ;(emailService.sendPagoNoLlegoEmail as jest.Mock).mockResolvedValue(true)
   ;(bancoDeAvoqado as jest.Mock).mockReturnValue('40012')
   prismaMock.depositoRecibido.findFirst.mockResolvedValue(null)
+  prismaMock.cobroAlVencer.updateMany.mockResolvedValue({ count: 0 })
 })
 
 describe('confirmarIntento · antes de escribir', () => {
@@ -697,6 +698,32 @@ describe('confirmarIntento · escribir', () => {
     )
     // Sólo la lectura del correo, después del commit: el inicio de un CAMBIO no lee finPagado.
     expect(finPagado).toHaveBeenCalledTimes(1)
+  })
+
+  it('(Codex b1e r1 #1) el plan confirmado reemplaza la tarjeta guardada de OTRO plan (y sube la revisión); la del mismo plan se queda', async () => {
+    prismaMock.cobroAlVencer.updateMany.mockResolvedValue({ count: 1 })
+    prismaMock.venue.update.mockResolvedValue({ revisionDeTarjeta: 4 })
+    await confirmarIntento(INTENTO, STAFF, confirmacion())
+    expect(prismaMock.cobroAlVencer.updateMany).toHaveBeenCalledWith({
+      where: { venueId: VENUE, estado: { in: ['PENDIENTE', 'REVISAR'] }, planId: { not: 'BASICO_2' } },
+      data: { estado: 'REEMPLAZADO', revision: { increment: 1 } },
+    })
+    expect(prismaMock.venue.update).toHaveBeenCalledWith({
+      where: { id: VENUE },
+      data: { revisionDeTarjeta: { increment: 1 } },
+      select: { revisionDeTarjeta: true },
+    })
+    expect(writeLegacyActivityAuditTx).toHaveBeenCalledWith(
+      prismaMock,
+      expect.objectContaining({ action: 'PLAN_PAGO_MANUAL_CONFIRMADO', data: expect.objectContaining({ apuntesReemplazados: 1 }) }),
+    )
+
+    // Sin apunte de otro plan (una renovación del mismo): la tarjeta guardada se recorre sola y la revisión no se toca.
+    prismaMock.cobroAlVencer.updateMany.mockClear().mockResolvedValue({ count: 0 })
+    prismaMock.venue.update.mockClear()
+    await confirmarIntento(INTENTO, STAFF, confirmacion())
+    expect(prismaMock.cobroAlVencer.updateMany).toHaveBeenCalledTimes(1)
+    expect(prismaMock.venue.update).not.toHaveBeenCalled()
   })
 
   it('CAMBIO con la revisión del origen movida: 409 CAMBIO_FECHAS_CAMBIARON (r12 #3)', async () => {

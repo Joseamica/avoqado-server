@@ -332,6 +332,33 @@ describe('cobrarApuntesVencidos', () => {
     expect(mockAccept).toHaveBeenCalledTimes(1)
   })
 
+  it('(Codex b1e r1 #1) el plan que termina la cobertura ya es otro (cambio por transferencia): no cobra y el apunte queda REEMPLAZADO', async () => {
+    // La dueña guardó la tarjeta para renovar Pro y después cambió a Básico por transferencia: lo que vence es el Básico.
+    mockLoQueVence.mockResolvedValue({ manda: null, fin: FIN, alFin: { planId: 'BASICO' }, quedaClasico: false })
+    expect(await cobrarApuntesVencidos(HACE_4_MIN)).toEqual({ cobrando: 0, vencidos: 1, pospuestos: 0, fallidos: 0 })
+    expect(mockQuote).not.toHaveBeenCalled()
+    expect(s.pmList).not.toHaveBeenCalled()
+    expect(apuntes[0]).toEqual(expect.objectContaining({ estado: 'REEMPLAZADO', revision: 2, purchaseId: null }))
+    expect(bitacora('COBRO_AL_VENCER_REEMPLAZADO')).toEqual(
+      expect.objectContaining({ entityId: 'cav_1', data: expect.objectContaining({ motivo: 'OTRO_PLAN', planQueTermina: 'BASICO' }) }),
+    )
+    expect(mockMandar).not.toHaveBeenCalled()
+  })
+
+  it('(Codex b1e r1 #1) el mismo plan termina la cobertura: cobra; si cambia entre la lectura y la aceptación, nada queda aceptado', async () => {
+    mockLoQueVence.mockResolvedValue({ manda: null, fin: FIN, alFin: { planId: 'PRO' }, quedaClasico: false })
+    expect((await cobrarApuntesVencidos(HACE_4_MIN)).cobrando).toBe(1)
+
+    apuntes = [apunte()]
+    compras = new Map()
+    mockLoQueVence
+      .mockResolvedValueOnce({ manda: null, fin: FIN, alFin: { planId: 'PRO' }, quedaClasico: false })
+      .mockResolvedValue({ manda: null, fin: FIN, alFin: { planId: 'BASICO' }, quedaClasico: false })
+    expect(await cobrarApuntesVencidos(HACE_4_MIN)).toEqual({ cobrando: 0, vencidos: 0, pospuestos: 1, fallidos: 0 })
+    expect(compras.size).toBe(0)
+    expect(apuntes[0]).toEqual(expect.objectContaining({ estado: 'PENDIENTE', purchaseId: null, revision: 1 }))
+  })
+
   it('recorre los PENDIENTES en páginas de 50, sin repetir ninguno', async () => {
     mockLoQueVence.mockResolvedValue({ manda: null, fin: new Date(FIN.getTime() + DIA), alFin: null, quedaClasico: false })
     apuntes = Array.from({ length: 120 }, (_, i) => apunte({ id: `cav_${String(i).padStart(3, '0')}` }))

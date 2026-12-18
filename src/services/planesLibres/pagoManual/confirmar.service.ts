@@ -286,6 +286,15 @@ export async function confirmarIntento(
       keepStaffVenueIds: intento.keepStaffVenueIds,
     })
     const confirmado = await tx.intentoDePago.update({ where: { id: intentoId }, data: { contratoId: contrato.id } })
+    // Codex b1e r1 #1: la tarjeta guardada para renovar OTRO plan ya no es lo que vence (como la entrega de un plan con tarjeta,
+    // `entregarElCambioDePlan`); la de este mismo plan se recorre sola (R3, R21). Con un cambio, una ventana del banco que siga abierta
+    // para el plan anterior tampoco guarda nada (R37).
+    const reemplazados = await tx.cobroAlVencer.updateMany({
+      where: { venueId, estado: { in: ['PENDIENTE', 'REVISAR'] }, planId: { not: cot.planId } },
+      data: { estado: 'REEMPLAZADO', revision: { increment: 1 } },
+    })
+    if (reemplazados.count || cot.cambio)
+      await tx.venue.update({ where: { id: venueId }, data: { revisionDeTarjeta: { increment: 1 } }, select: { revisionDeTarjeta: true } })
 
     const auditar = async (topeDespues: Tope) =>
       writeLegacyActivityAuditTx(tx, {
@@ -316,6 +325,7 @@ export async function confirmarIntento(
           },
           contrato: { id: contrato.id, startsAt: periodo.startsAt.toISOString(), endsAt: periodo.endsAt.toISOString() },
           tope: { antes: topeAntes, despues: topeDespues },
+          ...(reemplazados.count ? { apuntesReemplazados: reemplazados.count } : {}),
           ...(c.importeDelBanco ? { importeDelBanco: c.importeDelBanco } : {}),
           ...(separado ? { avisoNuevo: separado } : {}),
         },
