@@ -1,8 +1,8 @@
 {
   "pagina": "tpv/mesas/mover-mesa",
   "sourceRepo": "avoqado-tpv",
-  "sourceRef": "a75ec61f64b608a80bf40287fdb0732a8e1fd120",
-  "version": "2.24.1 en la rama fix/hzad478f92-d3-mover-cuenta-sin-red a75ec61f (PR #240 a main; sale en 2.24.2)",
+  "sourceRef": "60f3e38ed9146329deaf0a2d901454050c8ccaa0",
+  "version": "main (sin publicar): «Mover mesa» no ofrece lugares de barra (hz:cf2c4372:D5, PR #243)",
   "pasos": [
     {
       "paso": 1,
@@ -25,13 +25,13 @@
     {
       "paso": 2,
       "archivo": "app/src/main/java/com/jaac/avoqado_tpv/features/tables/presentation/MoveTableSheet.kt",
-      "linea": 112,
+      "linea": 117,
       "cita": "MoveTargetRow(table = table, enabled = !isMoving, onClick = { onSelect(table) })"
     },
     {
       "paso": 2,
       "archivo": "app/src/main/java/com/jaac/avoqado_tpv/features/tables/presentation/TableOrderViewModel.kt",
-      "linea": 1131,
+      "linea": 1132,
       "cita": "\"Cuenta movida a ${etiquetaDeMesa(target.number)}\""
     }
   ],
@@ -53,17 +53,17 @@
     {
       "afirmacion": "Mover siempre viaja por la cola (MOVE_ORDER) y se intenta enviar de inmediato",
       "archivo": "app/src/main/java/com/jaac/avoqado_tpv/features/tables/data/TablesRepository.kt",
-      "linea": 1156
+      "linea": 1157
     },
     {
       "afirmacion": "Sin respuesta queda en la cola",
       "archivo": "app/src/main/java/com/jaac/avoqado_tpv/features/tables/data/TablesRepository.kt",
-      "linea": 1166
+      "linea": 1161
     },
     {
       "afirmacion": "Mensaje del movimiento guardado",
       "archivo": "app/src/main/java/com/jaac/avoqado_tpv/features/tables/presentation/TableOrderViewModel.kt",
-      "linea": 1129
+      "linea": 1130
     },
     {
       "afirmacion": "La mesa de antes dice «Moviéndose a Mesa …» o «Actualizando mesas…»",
@@ -88,24 +88,29 @@
       "linea": 330
     },
     {
-      "ruta": "Sólo mesas libres en la lista",
+      "ruta": "Sólo mesas libres en la lista, sin lugares de barra",
       "archivo": "app/src/main/java/com/jaac/avoqado_tpv/features/tables/presentation/TableOrderViewModel.kt",
       "linea": 1087
     },
     {
       "ruta": "Problema: sin mesas libres",
       "archivo": "app/src/main/java/com/jaac/avoqado_tpv/features/tables/presentation/MoveTableSheet.kt",
-      "linea": 99
+      "linea": 104
     },
     {
       "ruta": "Problema: la lista no cargó",
       "archivo": "app/src/main/java/com/jaac/avoqado_tpv/features/tables/presentation/MoveTableSheet.kt",
-      "linea": 92
+      "linea": 97
     },
     {
       "ruta": "Problema: Reintentar del selector",
       "archivo": "app/src/main/java/com/jaac/avoqado_tpv/features/tables/presentation/MoveTableSheet.kt",
-      "linea": 194
+      "linea": 199
+    },
+    {
+      "ruta": "Los lugares de barra los marca el plano del SERVIDOR (isTabSlot)",
+      "archivo": "app/src/main/java/com/jaac/avoqado_tpv/features/tables/domain/model/DiningTable.kt",
+      "linea": 44
     }
   ],
   "aparato": {

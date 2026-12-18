@@ -60,7 +60,7 @@ import {
   receiveInterVenueTransfer,
   resolveInterVenueTransferVariance,
 } from '@/services/dashboard/interVenueTransfer.service'
-import { cargarSiYaEsHora, INTERRUPTORES_DEL_BINARIO } from '@/services/inventory/cargaDelEncendido'
+import { INTERRUPTORES_DEL_BINARIO } from '@/services/inventory/cargaDelEncendido'
 import { applyCustomerReturnPosting, applySalePosting, createSalePostingInTx } from '@/services/inventory/inventoryPosting.service'
 import { deshacerProduccion, registrarProduccion } from '@/services/inventory/produccion.service'
 import { anotarRegresoEnTx } from '@/services/inventory/reponerLoQueFalta'
@@ -75,7 +75,15 @@ import {
 import { recordOrderPayment } from '@/services/tpv/payment.tpv.service'
 import { aTiempo, enEspera, esperarBloqueado } from '@tests/__helpers__/candadosDePostgres'
 import { modoDeLotesEnTx } from '@/services/inventory/modoDeLotes'
-import { baseQueCuenta, compuerta, detenerSinTope, hasta, ponerBoletoDeLotes, ponerModoDeLotes } from '@tests/__helpers__/modoDeLotes'
+import {
+  baseQueCuenta,
+  cargarComoLaTarea,
+  compuerta,
+  detenerSinTope,
+  hasta,
+  ponerBoletoDeLotes,
+  ponerModoDeLotes,
+} from '@tests/__helpers__/modoDeLotes'
 
 /** Para parar una operación justo donde importa: el momento en que SU transacción lee el modo. */
 type Pausa = ((tx: unknown) => Promise<void>) | null
@@ -754,20 +762,11 @@ describe('la carga del encendido cruzada con cada operación de lotes', () => {
   }
 
   const cargar = async (
-    base: Parameters<typeof cargarSiYaEsHora>[0] = prisma,
+    base: Parameters<typeof cargarComoLaTarea>[0] = prisma,
     antesDeConfirmar?: (tx: Prisma.TransactionClient) => Promise<void>,
   ) => {
     await ponerBoletoDeLotes('5 minutes')
-    // Si el proceso se congela más de 300 ms a media carga (un CI con la CPU llena), Postgres corta la sesión (P1017) y la deshace
-    // entera; en producción la repite el minuto siguiente, y aquí también.
-    for (let intento = 1; ; intento++) {
-      try {
-        expect(await cargarSiYaEsHora(base, { interruptores: DE_OTRO_PROCESO, antesDeConfirmar })).toBe(true)
-        return
-      } catch (error) {
-        if (intento >= 3 || (error as { code?: unknown }).code !== 'P1017') throw error
-      }
-    }
+    expect(await cargarComoLaTarea(base, { interruptores: DE_OTRO_PROCESO, antesDeConfirmar })).toBe(true)
   }
 
   const idsDe = async (insumos: string[]) =>

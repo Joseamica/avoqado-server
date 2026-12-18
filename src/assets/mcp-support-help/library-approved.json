@@ -32,7 +32,7 @@
       ]
     },
     "android/caja/faltante-o-sobrante-del-corte": {
-      "sha256": "ddc0e2704619f306c61892c8c0703955277ce4af4f24fb87d813e0f107316895",
+      "sha256": "f054e30857dbb1cc36c56ea7c6996abe1d1a5e397366cafd771ae462f34584fa",
       "requiredPermissions": [
         "payments:read",
         "cash-drawer:pos-section",
@@ -48,7 +48,7 @@
       ]
     },
     "android/caja/registrar-ingreso-de-efectivo": {
-      "sha256": "4c9c313d7ef8e9ab28376ad6e525d5aaba4c9a210527b3c741dc8e6593bc85cf",
+      "sha256": "ac7a5cb8e9af97881747a20368941ca47b345b84272048de900814270eb37bee",
       "requiredPermissions": [
         "payments:create",
         "cash-drawer:pos-section",
@@ -325,7 +325,7 @@
       "gateKind": "FEATURE"
     },
     "android/mesas/abrir-mesa-y-ordenar": {
-      "sha256": "e85d422b1649b1e425f8838f6e9c5f2d2acd280bd8b088f6d6df42717afda587",
+      "sha256": "a2b6188e8529e0bdfe6578a2b126f2882947adb21544f3d5594a585e441811ab",
       "requiredPermissions": [
         "tables:read",
         "menu:read",
@@ -415,7 +415,7 @@
       "requiredPermissions": []
     },
     "android/personal/cambiar-de-usuario": {
-      "sha256": "5e72871761232ecf9ccf7d3f565bc99858d83051c5edf21a45d2f06144411a81",
+      "sha256": "1f37c4f59844442c975cc1bf482b0a9f737db8f068ae9539840b52c6c45f8fb5",
       "requiredPermissions": []
     },
     "android/personal/checar-en-el-kiosco": {
@@ -461,7 +461,7 @@
       ]
     },
     "android/reservas/atender-una-cita": {
-      "sha256": "3c1281a24cf84e06c03cf0e07e8892a0f3a17f4404a8370f77c5a30403979721",
+      "sha256": "3443c86a1fe11441e4705028aa438b92108ed2b4487cf11dd3b331da72f8e31a",
       "requiredPermissions": [
         "reservations:read",
         "reservations:update"
@@ -752,7 +752,7 @@
       ]
     },
     "dashboard/configuracion/conectar-avoqado-con-claude-o-chatgpt": {
-      "sha256": "468f95ca86d2adb70b3a17dcbbc51cb81652e6d264c1b4f29f09d5823da83889",
+      "sha256": "54f921d13850fb71ec279271952b60cdb32a385b28ce0ca2de2b12964dfd7d5b",
       "requiredPermissions": []
     },
     "dashboard/configuracion/configurar-datos-local": {
@@ -1581,7 +1581,7 @@
       "requiredPermissions": []
     },
     "tpv/mesas/abrir-mesa-y-enviar-ronda": {
-      "sha256": "0c4f49bebc64f6bbcc27becaaea3e436acddc9dcfb8c80ccfc4ca78a82f04a42",
+      "sha256": "8b2192829dc2029600adb7411869e21e5eb0807043fe60abd2753341b41ae15e",
       "requiredPermissions": [
         "tables:update",
         "orders:create"
@@ -1628,7 +1628,7 @@
       "gateKind": "FEATURE"
     },
     "tpv/mesas/mover-mesa": {
-      "sha256": "31008beadc267fda5ae035a859790542d044040027d1cfe6dcac0514db8ce31e",
+      "sha256": "1241475d6f1f37c6f837191cb2feedfc6f8378fd3e63f2ea6dfec9ecc17e8790",
       "requiredPermissions": [
         "tables:update"
       ],
@@ -1733,7 +1733,7 @@
       ]
     },
     "windows/caja/faltante-o-sobrante-del-corte": {
-      "sha256": "471fca3d56302a4522f61bd3cfbde4d2a6b2f57b0679cbc53eb88f18fd3fa854",
+      "sha256": "eee99289bdf55ac8003a48aa1172183848239eb2abb1abee9773abc1c788198e",
       "requiredPermissions": [
         "payments:read",
         "cash-drawer:pos-section",
@@ -1749,7 +1749,7 @@
       ]
     },
     "windows/caja/registrar-ingreso-de-efectivo": {
-      "sha256": "9f91ad9b76d5b1136ad0541d3c04e40e22e28307277e681e85f895d358b98cea",
+      "sha256": "c44ab357fe9434481ccf56fea56e3b4d97d23b7f366016053716912fdc1a50c7",
       "requiredPermissions": [
         "payments:create",
         "cash-drawer:pos-section",
@@ -2034,7 +2034,7 @@
       "gateKind": "FEATURE"
     },
     "windows/mesas/abrir-mesa-y-ordenar": {
-      "sha256": "3186adcff5eb932728897e5edcca9c1c10011594bb67d62348f45bf69e6acb93",
+      "sha256": "448cd38188cdde387b9c38b6fd98e6e4b69e45ae92e39faa07abd931b8211d27",
       "requiredPermissions": [
         "orders:create"
       ],
@@ -2098,7 +2098,7 @@
       "requiredPermissions": []
     },
     "windows/personal/cambiar-de-usuario": {
-      "sha256": "d3709d7814c3ba3291d2d81ece961174a02ef5e25a5f9a6299d3cd4cb0c2941e",
+      "sha256": "aefb54d657298ce4024be543c42294e2c953fa51f2bd84aba081ad9c07846b46",
       "requiredPermissions": []
     },
     "windows/personal/checar-en-el-kiosco": {
@@ -2154,7 +2154,7 @@
       ]
     },
     "windows/reservas/atender-una-cita": {
-      "sha256": "18156c098624924cb7dd07f19b9ee42550460b7f4a924615a5550fb0458c9758",
+      "sha256": "9fc9d359754499dfe52c7cc3ca694d580cd7ed0982c02b3b89f97724d4091e02",
       "requiredPermissions": [
         "reservations:update"
       ],

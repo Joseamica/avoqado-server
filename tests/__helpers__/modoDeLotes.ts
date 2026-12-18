@@ -7,6 +7,7 @@
 import type { Prisma, PrismaClient } from '@prisma/client'
 
 import prisma from '@/utils/prismaClient'
+import { cargarSiYaEsHora } from '@/services/inventory/cargaDelEncendido'
 import { fijarInterruptorDeLotes } from '@/services/inventory/importeDelLote'
 
 export async function ponerModoDeLotes(loadedAt: Date | null): Promise<void> {
@@ -101,3 +102,18 @@ export const detenerSinTope = (tx: Pick<Prisma.TransactionClient, '$executeRaw'>
 /** Cierra las dos tablas como la carga. */
 export const cerrarComoLaCarga = (tx: Prisma.TransactionClient) =>
   tx.$executeRaw`LOCK TABLE "ValuationSwitch", "StockBatch" IN EXCLUSIVE MODE`
+
+/**
+ * `cargarSiYaEsHora` como la tarea de cada minuto. Si el proceso se congela más de 300 ms a media carga (un CI con la CPU llena),
+ * Postgres corta la sesión por inactiva (`idle_in_transaction_session_timeout`; Prisma: P1017) y deshace la carga entera; en producción
+ * la repite el minuto siguiente, y aquí también, hasta 3 veces. Cualquier otro error, y lo que devuelve, pasan tal cual.
+ */
+export async function cargarComoLaTarea(...a: Parameters<typeof cargarSiYaEsHora>): Promise<boolean> {
+  for (let intento = 1; ; intento++) {
+    try {
+      return await cargarSiYaEsHora(...a)
+    } catch (error) {
+      if (intento >= 3 || (error as { code?: unknown }).code !== 'P1017') throw error
+    }
+  }
+}

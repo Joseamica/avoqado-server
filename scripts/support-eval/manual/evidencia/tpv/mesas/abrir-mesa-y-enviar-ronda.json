@@ -1,8 +1,8 @@
 {
   "pagina": "tpv/mesas/abrir-mesa-y-enviar-ronda",
   "sourceRepo": "avoqado-tpv",
-  "sourceRef": "0b8e548eecbe1dcae189596e173b218f18e4a045",
-  "version": "2.24.1 (main, con el aviso «Productos sin enviar», sin publicar; hz:403fe421:D6)",
+  "sourceRef": "60f3e38ed9146329deaf0a2d901454050c8ccaa0",
+  "version": "main (sin publicar): aviso de la ronda que quedó en otra cuenta (hz:cf2c4372:D3, PR #243)",
   "pasos": [
     {
       "paso": 1,
@@ -13,19 +13,19 @@
     {
       "paso": 2,
       "archivo": "app/src/main/java/com/jaac/avoqado_tpv/features/tables/presentation/TableSheet.kt",
-      "linea": 176,
+      "linea": 183,
       "cita": "text = \"Comensales\","
     },
     {
       "paso": 2,
       "archivo": "app/src/main/java/com/jaac/avoqado_tpv/features/tables/presentation/TableSheet.kt",
-      "linea": 234,
+      "linea": 241,
       "cita": "Text(\"Abrir mesa y ordenar\")"
     },
     {
       "paso": 2,
       "archivo": "app/src/main/java/com/jaac/avoqado_tpv/features/tables/presentation/TableSheet.kt",
-      "linea": 331,
+      "linea": 330,
       "cita": "Text(\"Ver cuenta\")"
     },
     {
@@ -122,17 +122,17 @@
     {
       "afirmacion": "El catálogo de la mesa sólo se pide al servidor (sin copia guardada)",
       "archivo": "app/src/main/java/com/jaac/avoqado_tpv/features/tables/data/TablesRepository.kt",
-      "linea": 364
+      "linea": 365
     },
     {
       "afirmacion": "La ronda se escribe en la cola antes de intentar enviarla (ADD_ITEMS)",
       "archivo": "app/src/main/java/com/jaac/avoqado_tpv/features/tables/data/TablesRepository.kt",
-      "linea": 466
+      "linea": 467
     },
     {
       "afirmacion": "Sin red, la ronda sigue en la cola",
       "archivo": "app/src/main/java/com/jaac/avoqado_tpv/features/tables/data/TablesRepository.kt",
-      "linea": 506
+      "linea": 507
     },
     {
       "afirmacion": "Mensaje de ronda guardada",
@@ -152,12 +152,27 @@
     {
       "afirmacion": "La mesa abierta sin conexión sale en el plano con «Abierta sin internet»",
       "archivo": "app/src/main/java/com/jaac/avoqado_tpv/features/tables/data/CuentasSinSubir.kt",
-      "linea": 42
+      "linea": 43
     },
     {
       "afirmacion": "Sin conexión se usa el menú guardado en la terminal",
       "archivo": "app/src/main/java/com/jaac/avoqado_tpv/features/tables/presentation/TableMenuViewModel.kt",
       "linea": 207
+    },
+    {
+      "afirmacion": "«Tu ronda no se perdió: quedó en otra cuenta por $….»: su texto",
+      "archivo": "app/src/main/java/com/jaac/avoqado_tpv/features/tables/presentation/TableOrderViewModel.kt",
+      "linea": 1535
+    },
+    {
+      "afirmacion": "Con el botón «Abrir cuenta aparte»",
+      "archivo": "app/src/main/java/com/jaac/avoqado_tpv/features/tables/presentation/TableOrderScreen.kt",
+      "linea": 949
+    },
+    {
+      "afirmacion": "«Abrir cuenta aparte» lee esa cuenta del SERVIDOR y la abre",
+      "archivo": "app/src/main/java/com/jaac/avoqado_tpv/features/tables/presentation/TableOrderViewModel.kt",
+      "linea": 290
     }
   ],
   "rutas": [
@@ -184,7 +199,7 @@
     {
       "ruta": "Problema: el candado es del negocio (enforced) y de otro dueño",
       "archivo": "app/src/main/java/com/jaac/avoqado_tpv/features/tables/data/TablesRepository.kt",
-      "linea": 137
+      "linea": 138
     },
     {
       "ruta": "Problema: 409, la cuenta cambió en otro dispositivo",
