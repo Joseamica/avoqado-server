@@ -151,6 +151,11 @@ export interface CotizacionDeTuPlan {
   planes: Record<PlanPagado, PlanDeTuPlan>
   estadoDeLaPrueba?: EstadoDeLaPrueba
   aceptacionPendiente?: AceptacionPendiente
+  /**
+   * Planes libres (coherencia B1 r1 #6), sólo con el interruptor prendido y una v2: la compra clásica se niega hoy (una prueba local, un
+   * prepago o una cortesía vigente o futura) y ningún plan sale vendible. El mismo código y el mismo texto del 409 de la compra.
+   */
+  noSeVende?: { code: string; mensaje: string }
 }
 
 const periodicidadDe = (interval: 'month' | 'year' | null): Periodicidad | null =>
@@ -302,7 +307,10 @@ export async function cotizarTuPlan(
   ahora: Date = new Date(),
 ): Promise<CotizacionDeTuPlan> {
   const estadoDeLaPrueba = await estadoDeLaPruebaSinTarjeta(planState, sub)
-  const sinOpciones = estadoDeLaPrueba?.estado === 'SIN_TARJETA'
+  // Coherencia B1 r1 #6: lo que la regla común de compra niega (un plan clásico encima de una obligación local) no se ofrece. Con el
+  // interruptor apagado o la v1, lo de hoy. Import diferido: la regla común trae Stripe y el inventario.
+  const noSeVende = PLANES_LIBRES_LISTOS && vigente.definition.schemaVersion === 2 ? await rechazoDeLaCompraClasica(venueId, ahora) : null
+  const sinOpciones = estadoDeLaPrueba?.estado === 'SIN_TARJETA' || noSeVende !== null
   const fila = sinOpciones ? null : await leerFilaDelPlan(venueId)
   const alcance = `venue:${venueId}`
   const planes = {} as Record<PlanPagado, PlanDeTuPlan>
@@ -336,7 +344,16 @@ export async function cotizarTuPlan(
     planes,
     ...(estadoDeLaPrueba ? { estadoDeLaPrueba } : {}),
     ...(aceptacionPendiente ? { aceptacionPendiente } : {}),
+    ...(noSeVende ? { noSeVende } : {}),
   }
+}
+
+/** Coherencia #6: el rechazo de la regla común (`rechazoPorPlanLocal`) para un plan clásico hoy, en la forma de «Tu plan»; o null. */
+async function rechazoDeLaCompraClasica(venueId: string, ahora: Date): Promise<{ code: string; mensaje: string } | null> {
+  const venue = await prisma.venue.findUnique({ where: { id: venueId }, select: { conContratosNuevos: true } })
+  const { rechazoPorPlanLocal } = await import('../access/autorizarObligacionNueva')
+  const r = await rechazoPorPlanLocal(venueId, ahora, prisma, venue?.conContratosNuevos === true)
+  return r ? { code: r.code ?? '', mensaje: r.message } : null
 }
 
 /**

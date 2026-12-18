@@ -25,6 +25,15 @@ jest.mock('stripe', () =>
   })),
 )
 
+// Coherencia #6: el interruptor de planes libres (apagado como en develop, salvo donde la prueba lo prende).
+let mockListos = false
+jest.mock('@/services/billing/planesLibresListos', () => ({
+  ...jest.requireActual('@/services/billing/planesLibresListos'),
+  get PLANES_LIBRES_LISTOS() {
+    return mockListos
+  },
+}))
+
 import { prismaMock } from '@tests/__helpers__/setup'
 import { aceptacionSinUsar, cotizacionDeTuPlan } from '@/services/billing/cotizacionDeLaOferta'
 import { verificarCotizacion } from '@/services/billing/comprobanteDeCotizacion'
@@ -527,6 +536,49 @@ describe('cotizacionDeTuPlan', () => {
     expect(gratis!.planes.PRO.annual).toMatchObject({ precioCents: 1158840, firstChargeCents: 1158840, trialEndsAt: null })
     expect(verificarCotizacion(gratis!.planes.PRO.annual!.quoteToken, 'venue:v1', ahora)).toMatchObject({ versionNumber: 4 })
     expect(gratis!.planes.PREMIUM).toEqual({ displayName: 'Premium', vendible: false, monthly: null, annual: null })
+  })
+})
+
+// Coherencia B1 r1 #6: con una prueba local, un prepago o una cortesía vigente (o futura), la compra clásica se niega con
+// PLAN_LOCAL_VIGENTE (`autorizarObligacionNueva`); «Tu plan» no la ofrece y dice por qué, con el mismo código y el mismo texto.
+describe('coherencia #6: «Tu plan» no ofrece lo que la compra niega', () => {
+  const PRUEBA_LOCAL = { tipo: 'PRUEBA', endsAt: new Date(ahora.getTime() + 10 * DIA), endedAt: null }
+  beforeEach(() => {
+    conVigente(4, definicionV2DePrueba())
+    prismaMock.venue.findUnique.mockResolvedValue({ stripeCustomerId: 'cus_1', conContratosNuevos: true } as never)
+    prismaMock.contratoLocal.findMany.mockResolvedValue([PRUEBA_LOCAL] as never)
+  })
+  afterEach(() => {
+    mockListos = false
+  })
+
+  it('con el interruptor prendido y una prueba local: nada vendible y noSeVende con PLAN_LOCAL_VIGENTE', async () => {
+    mockListos = true
+    const c = await cotizacionDeTuPlan('v1', enGratis(), null, ahora)
+    expect(c!.planes.PRO).toEqual({ displayName: 'Pro', vendible: false, monthly: null, annual: null })
+    expect(c!.planes.PREMIUM).toMatchObject({ vendible: false, monthly: null, annual: null })
+    expect(c!.noSeVende).toEqual({
+      code: 'PLAN_LOCAL_VIGENTE',
+      mensaje: 'Este negocio ya tiene un plan vigente. Para cambiarlo, espera a que termine o escríbenos.',
+    })
+  })
+
+  it('sin obligación local (o sin contratos nuevos): lo de hoy', async () => {
+    mockListos = true
+    prismaMock.contratoLocal.findMany.mockResolvedValue([] as never)
+    const sinLocal = await cotizacionDeTuPlan('v1', enGratis(), null, ahora)
+    expect(sinLocal!.planes.PRO.vendible).toBe(true)
+    expect(sinLocal).not.toHaveProperty('noSeVende')
+    prismaMock.contratoLocal.findMany.mockResolvedValue([PRUEBA_LOCAL] as never)
+    prismaMock.venue.findUnique.mockResolvedValue({ stripeCustomerId: 'cus_1', conContratosNuevos: false } as never)
+    expect(await cotizacionDeTuPlan('v1', enGratis(), null, ahora)).not.toHaveProperty('noSeVende')
+  })
+
+  it('con el interruptor apagado: la cotización de hoy, byte por byte', async () => {
+    const apagado = await cotizacionDeTuPlan('v1', enGratis(), null, ahora)
+    expect(apagado!.planes.PRO.vendible).toBe(true)
+    expect(apagado).not.toHaveProperty('noSeVende')
+    expect(prismaMock.contratoLocal.findMany).not.toHaveBeenCalled()
   })
 })
 

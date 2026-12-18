@@ -53,6 +53,22 @@ const MENSAJES: Record<CodigoDeIncompatibilidad, string> = {
   OBLIGACIONES_INCOMPATIBLES: 'Este negocio tiene cobros que se enciman. Lo revisamos antes de abrir otro.',
 }
 
+/**
+ * El 409 de vender un plan clásico encima de una obligación local (prueba, prepago o cortesía, vigente o futura; B4, E10 · r4 #6), o
+ * null. Lo usan la regla común (bajo su candado) y «Tu plan» (coherencia B1 r1 #6: no ofrece lo que aquí se niega, con el mismo código
+ * y el mismo texto). `conContratosNuevos` es la marca del negocio; sin ella, las consultas de develop.
+ */
+export async function rechazoPorPlanLocal(
+  venueId: string,
+  ahora: Date,
+  db: Prisma.TransactionClient | typeof prisma,
+  conContratosNuevos: boolean,
+): Promise<AppError | null> {
+  return conContratosNuevos && (await hayObligacionLocal(venueId, ahora, db))
+    ? new AppError(MENSAJE_PLAN_LOCAL_PARA_EL_DUENO, 409, true, PLAN_LOCAL_VIGENTE)
+    : null
+}
+
 /** ¿Es una confirmación de pago NUESTRA? Las nuevas llevan `kind`; las de plan anteriores, `tierCode`. */
 const esNuestra = (metadata: Record<string, string> | null | undefined) =>
   Boolean(metadata && (metadata.kind === 'PLAN_CHECKOUT' || metadata.kind === 'FEATURE_PURCHASE' || metadata.tierCode))
@@ -263,8 +279,8 @@ export async function autorizarObligacionNueva<T>(
       // D8 parada 10 (a): se pregunta con la marca que la barrera ya leyó (bajo este mismo candado, que toma quien crea una), después
       // de comprobar el alta en curso y antes de tocar Stripe. Con «no», las consultas de develop.
       const chocaConUnPlanLocal = intencion.tipo !== 'HYBRID' || intencion.proyecciones.some(p => p.tipo === 'PLAN' && p.tier !== null)
-      if (enCurso.conContratosNuevos && chocaConUnPlanLocal && (await hayObligacionLocal(venueId, new Date(), tx)))
-        return { rechazo: new AppError(MENSAJE_PLAN_LOCAL_PARA_EL_DUENO, 409, true, PLAN_LOCAL_VIGENTE), auditar: [] }
+      const porPlanLocal = chocaConUnPlanLocal ? await rechazoPorPlanLocal(venueId, new Date(), tx, enCurso.conContratosNuevos) : null
+      if (porPlanLocal) return { rechazo: porPlanLocal, auditar: [] }
 
       // 1. A lo sumo una confirmación nuestra abierta: se expiran las que hay (completar y expirar son excluyentes).
       const yaPagada = await expirarConfirmacionesAbiertas(customerId, aTiempo, esNuestra)
