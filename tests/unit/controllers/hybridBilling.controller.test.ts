@@ -68,6 +68,19 @@ describe('hybrid billing HTTP contract', () => {
     expect(quote).toHaveBeenCalledWith('actual-venue', 'staff', body)
     expect(result.body.data.quote.total).toBe('379.50')
   })
+  it('E3: a v2 plan with another line answers the service 400 «se compra solo» in Spanish', async () => {
+    const { planSeCompraSolo } = jest.requireActual('@/services/launchCampaigns/hybridPurchase.service')
+    quote.mockRejectedValue(planSeCompraSolo())
+    const result = await request(app)
+      .post(base + '/quotes')
+      .set('x-test-permission', manage)
+      .send({ lines: [{ publicationId: 'plan_v2' }, { publicationId: 'cfdi' }] })
+      .expect(400)
+    expect(result.body).toEqual({
+      code: 'PLAN_SE_COMPRA_SOLO',
+      message: 'Un plan ya trae sus funciones y se compra solo. Las funciones sueltas se compran aparte.',
+    })
+  })
   it('persists acceptance before creating the same recoverable payment', async () => {
     await request(app)
       .post(base + '/purchases/purchase/accept')

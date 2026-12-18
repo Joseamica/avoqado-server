@@ -88,7 +88,15 @@ async function reconcileInvoice(venueId: string, purchaseId: string, invoiceId: 
   // haya cancelado (R21). Una compra v2 que nunca se pagó, `incomplete_expired` y todo lo clásico terminan como hoy.
   const esV2 = purchase.contracts.every(contract => contract.planId)
   const sigueEnSuGracia = sub.status === 'canceled' && esV2 && (purchase.status === 'COMPLETED' || invoice.status === 'paid')
-  if (sigueEnSuGracia && invoice.status !== 'paid') return { status: 'ENDED' }
+  if (sigueEnSuGracia && invoice.status !== 'paid') {
+    // Lo que de verdad pasa (menor 1 de la revisión): sus concesiones dan acceso hasta el fin de la gracia; ENDED sólo cuando ya pasó.
+    const ultima = await prisma.capabilityGrant.findFirst({
+      where: { venueId, contractId: { in: purchase.contracts.map(contract => contract.id) }, revokedAt: null },
+      orderBy: { endsAt: 'desc' },
+      select: { endsAt: true },
+    })
+    return ultima && ultima.endsAt > new Date() ? { status: 'GRACE_PERIOD', accessUntil: ultima.endsAt.toISOString() } : { status: 'ENDED' }
+  }
   if (!sigueEnSuGracia && ['canceled', 'incomplete_expired'].includes(sub.status)) {
     await assertLive()
     await prisma.$transaction(async tx => {

@@ -567,6 +567,67 @@ describe('E2 · aceptar: el apunte de cobro, alAceptar y la publicación histór
   })
 })
 
+describe('E3 · un plan v2 va solo en su compra (como el Básico)', () => {
+  /** Una función suelta de la lista de hoy (CFDI). */
+  const suelta = compileHybridPublication({ schemaVersion: 1, kind: 'FEATURES', featureCodes: ['CFDI'], terms: terms(199) })
+  const SUELTA = 'cm740000000000000000000001'
+  const cfdi = {
+    ...proM,
+    id: SUELTA,
+    campaignId: 'cm740000000000000000000002',
+    name: 'CFDI suelto',
+    definitionHash: suelta.definitionHash,
+    includedFeatureCodes: suelta.includedFeatureCodes,
+    definition: suelta.definition,
+    campaign: lista(SUELTA, 'cm740000000000000000000002', 'FEATURE:CFDI'),
+  }
+  const clasico = compileHybridPublication({ schemaVersion: 1, kind: 'PLAN', planTier: 'PRO', terms: terms(1158.84) })
+  const CLASICO = 'cm750000000000000000000001'
+  const proClasico = {
+    ...proM,
+    id: CLASICO,
+    campaignId: 'cm750000000000000000000002',
+    definitionHash: clasico.definitionHash,
+    includedFeatureCodes: clasico.includedFeatureCodes,
+    definition: clasico.definition,
+    campaign: lista(CLASICO, 'cm750000000000000000000002', 'PLAN:PRO'),
+  }
+  const solo = { statusCode: 400, code: 'PLAN_SE_COMPRA_SOLO', message: expect.stringContaining('se compra solo') }
+  beforeEach(() => {
+    prismaMock.hybridOfferPublication.findMany.mockImplementation(async ({ where }: any) =>
+      [...PUBLICACIONES, cfdi, proClasico].filter(p => where.id.in.includes(p.id)),
+    )
+    for (const p of [cfdi, proClasico]) campanas[p.campaignId] = { ...p.campaign }
+  })
+
+  it('plan v2 + una función suelta: 400 PLAN_SE_COMPRA_SOLO (la misma función que usan la ruta del panel y el MCP), sin cotizar', async () => {
+    for (const lines of [
+      [{ publicationId: PRO_M }, { publicationId: SUELTA }],
+      [{ publicationId: SUELTA }, { publicationId: B2_V5 }],
+    ])
+      await expect(createHybridQuote('venue', 'staff', { lines })).rejects.toMatchObject(solo)
+    expect(prismaMock.hybridPurchase.create).not.toHaveBeenCalled()
+    expect(mockManda).not.toHaveBeenCalled()
+  })
+
+  it('dos planes v2 en la misma compra: el mismo 400', async () => {
+    await expect(
+      createHybridQuote('venue', 'staff', { lines: [{ publicationId: PRO_M }, { publicationId: B2_V5 }] }),
+    ).rejects.toMatchObject(solo)
+    expect(prismaMock.hybridPurchase.create).not.toHaveBeenCalled()
+  })
+
+  it('el plan v2 solo se sigue cotizando', async () => {
+    await expect(createHybridQuote('venue', 'staff', { lines: [{ publicationId: PRO_M }] })).resolves.toMatchObject({ status: 'QUOTED' })
+  })
+
+  it('REGRESIÓN: un carrito clásico (Pro por su tier + una función suelta) no lo frena esta regla', async () => {
+    await expect(
+      createHybridQuote('venue', 'staff', { lines: [{ publicationId: CLASICO }, { publicationId: SUELTA }] }),
+    ).resolves.toMatchObject({ status: 'QUOTED' })
+  })
+})
+
 describe('E2 · REGRESIÓN: la compra clásica, igual que antes', () => {
   /** La lista de Pro por su tier (la de hoy). */
   const clasico = compileHybridPublication({ schemaVersion: 1, kind: 'PLAN', planTier: 'PRO', terms: terms(1158.84) })

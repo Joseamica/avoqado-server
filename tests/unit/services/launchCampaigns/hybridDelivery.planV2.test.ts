@@ -185,13 +185,33 @@ describe('E3 · las concesiones de un plan v2 duran el periodo + la gracia', () 
 })
 
 describe('E3 · suscripción cancelada por Stripe (decisión 5, R21)', () => {
-  it('plan v2 ya entregado y la renovación sin pagar: no termina el contrato ni revoca; el corte es del barrido', async () => {
+  it('plan v2 ya entregado y la renovación sin pagar: no termina el contrato ni revoca; el corte es del barrido; dice hasta cuándo sigue', async () => {
     arrange(compra(), 'in_renewal', 'open')
     retrieveSub.mockResolvedValue(sub('canceled'))
-    await expect(reconcileHybridInvoice('venue', 'purchase', 'in_renewal')).resolves.toEqual({ status: 'ENDED' })
+    const hasta = new Date(Date.now() + 2 * 86_400_000)
+    prismaMock.capabilityGrant.findFirst.mockResolvedValue({ endsAt: hasta })
+    // Menor 1 de la revisión: sus concesiones siguen hasta el fin de la gracia, así que no es ENDED.
+    await expect(reconcileHybridInvoice('venue', 'purchase', 'in_renewal')).resolves.toEqual({
+      status: 'GRACE_PERIOD',
+      accessUntil: hasta.toISOString(),
+    })
+    expect(prismaMock.capabilityGrant.findFirst).toHaveBeenCalledWith({
+      where: { venueId: 'venue', contractId: { in: ['c1'] }, revokedAt: null },
+      orderBy: { endsAt: 'desc' },
+      select: { endsAt: true },
+    })
     expect(terminoContratos()).toBe(false)
     expect(prismaMock.capabilityGrant.updateMany).not.toHaveBeenCalled()
     expect(execute).not.toHaveBeenCalled()
+  })
+
+  it('la misma renovación sin pagar cuando la gracia ya pasó: ENDED (ya no da acceso), sin tocar nada', async () => {
+    arrange(compra(), 'in_renewal', 'open')
+    retrieveSub.mockResolvedValue(sub('canceled'))
+    prismaMock.capabilityGrant.findFirst.mockResolvedValue({ endsAt: new Date(Date.now() - 1000) })
+    await expect(reconcileHybridInvoice('venue', 'purchase', 'in_renewal')).resolves.toEqual({ status: 'ENDED' })
+    expect(terminoContratos()).toBe(false)
+    expect(prismaMock.capabilityGrant.updateMany).not.toHaveBeenCalled()
   })
 
   it('la factura está pagada aunque Stripe ya canceló: se entrega su periodo', async () => {

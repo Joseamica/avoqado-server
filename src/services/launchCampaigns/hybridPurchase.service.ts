@@ -376,6 +376,17 @@ async function derechosDelCarrito(
   return derechos
 }
 
+/**
+ * Planes libres E3: un plan por su id va solo en su compra, como el Básico. Ya trae sus funciones, y con otra línea una cancelación de
+ * Stripe terminaría el plan sin su gracia (la regla de la entrega exige que TODOS los contratos de la compra sean del plan).
+ */
+export const planSeCompraSolo = () =>
+  new BadRequestError('Un plan ya trae sus funciones y se compra solo. Las funciones sueltas se compran aparte.', 'PLAN_SE_COMPRA_SOLO')
+const esPlanPorSuId = (definition: unknown) => {
+  const d = definition as { kind?: unknown; planId?: unknown } | null
+  return d?.kind === 'PLAN' && typeof d.planId === 'string'
+}
+
 /** Re-read at acceptance with the same effective timestamp; changes require a new human-reviewed quote. */
 export async function observeHybridQuote(
   venueId: string,
@@ -400,6 +411,7 @@ export async function observeHybridQuote(
   // Final review #2: combined with any other line, the Básico would skip its own rules (and cancel a live Pro).
   if (publications.length > 1 && publications.some(p => isBasicPlanDefinition(p.definition)))
     throw new BadRequestError('El Básico se contrata solo')
+  if (publications.length > 1 && publications.some(p => esPlanPorSuId(p.definition))) throw planSeCompraSolo()
   const derechos = await derechosDelCarrito(prisma, venueId, publications, contexto.cobroAlVencerId ?? null, now)
   const parentListKeys: string[] = []
   for (const publication of publications) {

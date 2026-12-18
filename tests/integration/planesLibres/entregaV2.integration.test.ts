@@ -374,7 +374,11 @@ describe('E3 · la entrega de BASICO_2', () => {
     const renovacion = { ...invoices.get(c.invoiceId), id: `${c.invoiceId}_r`, status: 'open', amount_remaining: 57884 }
     invoices.set(renovacion.id, renovacion)
     Object.assign(c.sub, { status: 'canceled', latest_invoice: renovacion })
-    await expect(reconcileHybridInvoice(venueId, c.purchaseId, renovacion.id)).resolves.toEqual({ status: 'ENDED' })
+    // Sus concesiones siguen hasta el fin de la gracia: la respuesta lo dice (no ENDED).
+    await expect(reconcileHybridInvoice(venueId, c.purchaseId, renovacion.id)).resolves.toEqual({
+      status: 'GRACE_PERIOD',
+      accessUntil: new Date(c.fin * 1000 + 3 * DIA).toISOString(),
+    })
 
     expect((await prisma.hybridContract.findUniqueOrThrow({ where: { id: contrato.id } })).endedAt).toBeNull()
     const vivas = await prisma.capabilityGrant.count({
