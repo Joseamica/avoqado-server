@@ -116,6 +116,7 @@ import * as tpvController from '../controllers/dashboard/tpv.dashboard.controlle
 import * as deviceMenusController from '../controllers/dashboard/deviceMenus.dashboard.controller'
 import { bindTpvCommandTarget } from '../middlewares/bindTpvCommandTarget.middleware'
 import { soloElDuenoBorraDeFabrica } from '../middlewares/soloElDuenoBorraDeFabrica.middleware'
+import { checkPermisoDelComando, exigirPermisoDelTipoDeComandoMw } from '../middlewares/permisoDelTipoDeComando.middleware'
 import { bindTpvSettingsTarget } from '../middlewares/bindTpvSettingsTarget.middleware'
 import * as displayModeRequestController from '../controllers/dashboard/displayModeRequest.dashboard.controller'
 import * as tpvCommandController from '../controllers/dashboard/tpv-command.dashboard.controller'
@@ -5863,7 +5864,8 @@ router.post(
   '/tpv/:terminalId/command',
   authenticateTokenMiddleware,
   bindTpvCommandTarget,
-  checkPermission('tpv:command'),
+  // Cada tipo pide su casilla («Bloquear», «Reiniciar»…) o, si no tiene, «Enviar comandos remotos» (hz:30cef9bc:D2).
+  checkPermisoDelComando(req => req.body?.command),
   soloElDuenoBorraDeFabrica(req => req.body?.command),
   tpvController.sendTpvCommand,
 )
@@ -5966,7 +5968,8 @@ router.post(
   '/venues/:venueId/tpv/:terminalId/command',
   authenticateTokenMiddleware,
   bindTpvCommandTarget,
-  checkPermission('tpv:command'),
+  // Cada tipo pide su casilla («Bloquear», «Reiniciar»…) o, si no tiene, «Enviar comandos remotos» (hz:30cef9bc:D2).
+  checkPermisoDelComando(req => req.body?.command),
   soloElDuenoBorraDeFabrica(req => req.body?.command),
   tpvController.sendTpvCommand,
 )
@@ -6041,6 +6044,7 @@ router.post(
   validateRequest(sendCommandSchema),
   // El `confirmationPin` que exige el esquema para FACTORY_RESET no se valida contra nada: el candado es este permiso.
   soloElDuenoBorraDeFabrica(req => req.body?.commandType),
+  exigirPermisoDelTipoDeComandoMw(req => [req.body?.commandType]),
   tpvCommandController.sendCommand,
 )
 
