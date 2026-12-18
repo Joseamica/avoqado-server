@@ -5,10 +5,10 @@
 import express from 'express'
 import request from 'supertest'
 
-const findUnique = jest.fn()
+const findFirst = jest.fn()
 jest.mock('@/utils/prismaClient', () => ({
   __esModule: true,
-  default: { customer: { findUnique: (...a: unknown[]) => findUnique(...a) } },
+  default: { customer: { findFirst: (...a: unknown[]) => findFirst(...a) } },
 }))
 
 import { fichaJuntadaEnCuenta, fichaJuntadaEnCuerpo, fichaJuntadaEnRuta } from '@/middlewares/fichaJuntada.middleware'
@@ -43,9 +43,16 @@ function app() {
 }
 
 beforeEach(() => {
-  findUnique.mockReset()
-  findUnique.mockImplementation(async ({ where: { id } }: { where: { id: string } }) =>
-    id === 'vieja' ? { juntadaConId: 'queda' } : id === 'viva' ? { juntadaConId: null } : null,
+  findFirst.mockReset()
+  // Las fichas son del negocio v1: con otro negocio en la ruta no se encuentran.
+  findFirst.mockImplementation(async ({ where: { id, venueId } }: { where: { id: string; venueId?: string } }) =>
+    venueId !== undefined && venueId !== 'v1'
+      ? null
+      : id === 'vieja'
+        ? { juntadaConId: 'queda' }
+        : id === 'viva'
+          ? { juntadaConId: null }
+          : null,
   )
 })
 
@@ -62,6 +69,22 @@ describe('ficha juntada al entrar', () => {
     const r = await request(app())[metodo](ruta).send({ name: 'x' })
     expect(r.status).toBe(409)
     expect(r.body).toEqual({ code: 'CUSTOMER_MERGED', message: 'Esta ficha se juntó con otra. Ábrela de nuevo.' })
+  })
+
+  it('r5 #1 · un reintento con llave (Idempotency-Key o recibo HTTP) llega TAL CUAL, para que su recibo conteste lo ya hecho', async () => {
+    const conHeader = await request(app()).post('/venues/v1/customers/vieja/loyalty/adjust').set('Idempotency-Key', 'k1').send({})
+    expect(conHeader.status).toBe(200)
+    expect(conHeader.body).toEqual({ ruta: 'vieja' })
+    const conRecibo = await request(app())
+      .post('/venues/v1/customers/vieja/loyalty/adjust')
+      .send({ httpOperation: { key: 'k2' }, customerId: 'vieja' })
+    expect(conRecibo.body).toEqual({ ruta: 'vieja', cuerpo: 'vieja' })
+  })
+
+  it('r5 #4 · la ficha se busca en el negocio de la ruta: una de otro negocio no dice nada (ni 409 ni cambio)', async () => {
+    expect((await request(app()).put('/venues/v2/customers/vieja').send({})).body).toEqual({ ruta: 'vieja' })
+    expect((await request(app()).get('/venues/v2/customers/vieja')).body).toEqual({ ruta: 'vieja' })
+    expect(findFirst).toHaveBeenCalledWith(expect.objectContaining({ where: { id: 'vieja', venueId: 'v2' } }))
   })
 
   it('cambiar una ficha vigente o una que no existe pasa sin cambios', async () => {
@@ -91,7 +114,7 @@ describe('ficha juntada al entrar', () => {
   })
 
   it('si la base falla, la petición sigue igual (nunca la tumba)', async () => {
-    findUnique.mockRejectedValue(new Error('caída'))
+    findFirst.mockRejectedValue(new Error('caída'))
     expect((await request(app()).put('/venues/v1/customers/vieja').send({ customerId: 'vieja' })).body).toEqual({
       ruta: 'vieja',
       cuerpo: 'vieja',

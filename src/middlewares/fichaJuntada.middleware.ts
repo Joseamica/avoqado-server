@@ -19,16 +19,25 @@ import { ConflictError } from '@/errors/AppError'
 import { TEXTO_FICHA_JUNTADA } from '@/services/customer/fichaVigente'
 import prisma from '@/utils/prismaClient'
 
-async function laQueQuedo(id: unknown): Promise<string | null> {
+/** La que quedó, buscada en el negocio de la ruta cuando lo trae (Codex r5 #4: una ficha de otro negocio no dice nada). */
+async function laQueQuedo(id: unknown, venueId?: unknown): Promise<string | null> {
   if (typeof id !== 'string' || id.length === 0 || id.length > 64) return null
-  const c = await prisma.customer.findUnique({ where: { id }, select: { juntadaConId: true } })
+  const enNegocio = typeof venueId === 'string' ? { venueId } : {}
+  const c = await prisma.customer.findFirst({ where: { id, ...enNegocio }, select: { juntadaConId: true } })
   return c?.juntadaConId ?? null
 }
 
+/** Un reintento con llave (`Idempotency-Key` o recibo HTTP) llega TAL CUAL: su recibo contesta lo ya hecho (Codex r5 #1). */
+const conLlave = (req: Request) =>
+  Boolean(req.headers['idempotency-key']) ||
+  (typeof req.body === 'object' && req.body !== null && !Array.isArray(req.body) && 'httpOperation' in req.body)
+
 async function revisarRuta(req: Request, next: NextFunction, customerId: string, cambiarAMano: boolean): Promise<void> {
+  // Un cambio con llave no se toca: si es nuevo, el servicio dice «Ábrela de nuevo» dentro de su transacción.
+  if (cambiarAMano && conLlave(req)) return next()
   let queda: string | null = null
   try {
-    queda = await laQueQuedo(customerId)
+    queda = await laQueQuedo(customerId, req.params.venueId)
   } catch (error) {
     logger.warn('[ficha juntada] no se pudo revisar el id de la ruta; sigue igual', { error: String(error) })
   }
