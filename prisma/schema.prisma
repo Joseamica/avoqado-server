@@ -6293,7 +6293,7 @@ model HybridPurchase {
   cobroAlVencerId      String?
   /// Planes libres E1: true sólo en la compra que lanza el cobro automático (E12); «Pagar ahora» nunca la marca.
   cobroSinLaDuena      Boolean                  @default(false)
-  /// Planes libres E1: tope en centavos que ese cobro automático puede cobrar; sólo con `cobroSinLaDuena`.
+  /// Planes libres E1: tope en centavos que ese cobro automático puede cobrar; sólo con `cobroSinLaDuena`. E6: un CHECK lo exige con él.
   importeMaximoCents   Int?
   // SQL partial UNIQUE (venueId) permits only one nonterminal accepted intent.
   // SQL partial UNIQUE (cobroAlVencerId) WHERE cobroSinLaDuena: un apunte lanza a lo más un cobro automático.
@@ -7399,18 +7399,20 @@ model ComprobanteDePago {
 /// Planes libres D1: un correo del plan que el negocio debe recibir (o ya recibió). La llave (negocio, tipo, fecha) es lo que impide
 /// mandar dos veces el mismo aviso aunque el job corra de nuevo; mover el fin unos minutos dentro del mismo día no cambia la fecha.
 model AvisoDelPlan {
-  id          String    @id @default(cuid())
-  venueId     String
-  venue       Venue     @relation(fields: [venueId], references: [id], onDelete: Cascade)
-  tipo        String // VENCE_7D | VENCE_1D | VENCE_HOY | PASO_A_GRATIS | GRATIS_7D | COBRO_FALLIDO | IMPORTE_CAMBIO
-  paraFecha   DateTime // la fecha local que anuncia (fin de cobertura o día del evento), medianoche UTC de esa fecha de calendario
-  estado      String    @default("PENDIENTE") // PENDIENTE | ENVIADO | FALLIDO | DESCARTADO (ya no aplicaba al mandarlo)
-  intentos    Int       @default(0)
-  reclamadoEn DateTime?
-  enviadoEn   DateTime?
-  createdAt   DateTime  @default(now())
+  id           String    @id @default(cuid())
+  venueId      String
+  venue        Venue     @relation(fields: [venueId], references: [id], onDelete: Cascade)
+  tipo         String // VENCE_7D | VENCE_1D | VENCE_HOY | PASO_A_GRATIS | GRATIS_7D | COBRO_FALLIDO | IMPORTE_CAMBIO
+  paraFecha    DateTime // la fecha local que anuncia (fin de cobertura o día del evento), medianoche UTC de esa fecha de calendario
+  estado       String    @default("PENDIENTE") // PENDIENTE | ENVIADO | FALLIDO | DESCARTADO (ya no aplicaba al mandarlo)
+  intentos     Int       @default(0)
+  reclamadoEn  DateTime?
+  enviadoEn    DateTime?
+  createdAt    DateTime  @default(now())
   /// Sólo PASO_A_GRATIS: el plan que terminó en ESE corte (lo escribe el barrido); el correo y el GRATIS_7D lo leen de aquí. Null en los demás.
-  planId      String?
+  planId       String?
+  /// Sólo IMPORTE_CAMBIO (E6): el importe nuevo de la factura, en centavos, para el correo y su reintento. Null en los demás.
+  importeCents Int?
 
   @@unique([venueId, tipo, paraFecha])
   @@index([estado, createdAt]) // el reintento de los pendientes

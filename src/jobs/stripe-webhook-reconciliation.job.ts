@@ -117,7 +117,7 @@ export class StripeWebhookReconciliationJob {
     if (!PLANES_LIBRES_LISTOS) return
     try {
       const r = await cobrarApuntesVencidos(new Date())
-      if (r.cobrando || r.vencidos || r.pospuestos) logger.info('🪝 [Stripe recon] Cobros al vencer', r)
+      if (r.cobrando || r.vencidos || r.pospuestos || r.fallidos) logger.info('🪝 [Stripe recon] Cobros al vencer', r)
     } catch (err) {
       logger.error('❌ [Stripe recon] Cobros al vencer failed', { error: err instanceof Error ? err.message : err })
     }

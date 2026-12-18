@@ -844,10 +844,42 @@ describe('la pasada del día registra primero y manda después (Codex b1d r2 #6)
   })
 })
 
-describe('los tipos del bloque E', () => {
-  it('IMPORTE_CAMBIO lanza y no registra nada', async () => {
-    await expect(mandarAviso(V, 'IMPORTE_CAMBIO', PARA_EL_4_ENE, { importeCents: 100 })).rejects.toThrow('Aviso del bloque E')
-    expect(prismaMock.avisoDelPlan.createMany).not.toHaveBeenCalled()
+describe('IMPORTE_CAMBIO (E6: el cobro sin la dueña no se hizo porque el importe ya no era el que vio)', () => {
+  const TRAS_EL_FIN = new Date(FIN.getTime() + 4 * MIN)
+  const ultimoApunte = (estado: string | null) =>
+    prismaMock.cobroAlVencer.findFirst.mockResolvedValue((estado ? { estado } : null) as never)
+
+  it('dice el día del cobro y el importe nuevo, con un botón a «Tu plan»; el importe queda en la fila', async () => {
+    ultimoApunte('REVISAR')
+    jest.setSystemTime(TRAS_EL_FIN)
+    expect(await mandarAviso(V, 'IMPORTE_CAMBIO', PARA_EL_4_ENE, { importeCents: 129_900 }, TRAS_EL_FIN)).toBe(true)
+    expect(enviado().subject).toBe('Tu cobro cambió')
+    expect(enviado().lineas).toEqual(['Tu cobro del 4-ene cambió a $1,299.00. Revísalo en Tu plan'])
+    expect(enviado().botones).toEqual([{ label: 'Ver mi plan', url: expect.stringMatching(/negocio-cdmx/) }])
+    expect(enviado().botones[0].url).not.toContain('accion=')
+    expect(avisos).toEqual([
+      expect.objectContaining({ tipo: 'IMPORTE_CAMBIO', paraFecha: PARA_EL_4_ENE, importeCents: 129_900, estado: 'ENVIADO' }),
+    ])
+  })
+
+  it('el reintento lo manda con el importe guardado en la fila (registrado en la transacción del cobro)', async () => {
+    ultimoApunte('REVISAR')
+    jest.setSystemTime(TRAS_EL_FIN)
+    await registrarAviso(V, 'IMPORTE_CAMBIO', PARA_EL_4_ENE, prismaMock, 61_000)
+    expect(await reintentar(TRAS_EL_FIN)).toBe(1)
+    expect(enviado().lineas).toEqual(['Tu cobro del 4-ene cambió a $610.00. Revísalo en Tu plan'])
+  })
+
+  it('si el último apunte ya no está en REVISAR (guardó otra tarjeta, pagó), o no trae importe: DESCARTADO', async () => {
+    ultimoApunte('PENDIENTE')
+    expect(await avisar('IMPORTE_CAMBIO', PARA_EL_4_ENE, TRAS_EL_FIN)).toBe(false)
+    expect(avisos[0].estado).toBe('DESCARTADO')
+
+    instalarAvisos()
+    ultimoApunte('REVISAR')
+    expect(await avisar('IMPORTE_CAMBIO', PARA_EL_4_ENE, TRAS_EL_FIN)).toBe(false)
+    expect(avisos[0].estado).toBe('DESCARTADO')
+    expect(envio).not.toHaveBeenCalled()
   })
 })
 

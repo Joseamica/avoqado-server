@@ -24,7 +24,7 @@ import { esEsperaVencida } from '@/utils/esperaDeCandados'
 
 export const GRACIA_DIAS = 3
 const GRACIA_MS = GRACIA_DIAS * 86_400_000
-const masGracia = (d: Date) => new Date(d.getTime() + GRACIA_MS)
+export const masGracia = (d: Date) => new Date(d.getTime() + GRACIA_MS)
 /** R7: hasta cuándo da acceso UN contrato local por sí solo: su fin + la gracia (una PRORROGA no tiene gracia). */
 export const finDeGraciaDe = (tipo: string, endsAt: Date): Date => (tipo === 'PRORROGA' ? endsAt : masGracia(endsAt))
 

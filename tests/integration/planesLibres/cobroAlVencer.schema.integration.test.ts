@@ -222,12 +222,30 @@ describe('HybridPurchase: un solo cobro automático por apunte (E1)', () => {
       cobroSinLaDuena: true,
       importeMaximoCents: 120_000,
     })
-    await expect(compra(venueId, { cobroAlVencerId: apunte.id, cobroSinLaDuena: true })).rejects.toMatchObject({ code: 'P2002' })
+    await expect(compra(venueId, { cobroAlVencerId: apunte.id, cobroSinLaDuena: true, importeMaximoCents: 120_000 })).rejects.toMatchObject(
+      {
+        code: 'P2002',
+      },
+    )
     // «Pagar ahora» del mismo apunte, las veces que haga falta: no es el cobro automático.
     await expect(compra(venueId, { cobroAlVencerId: apunte.id })).resolves.toMatchObject({ cobroSinLaDuena: false })
     await expect(compra(venueId, { cobroAlVencerId: apunte.id })).resolves.toMatchObject({ cobroSinLaDuena: false })
     // Otro apunte tiene su propio cobro automático.
-    await expect(compra(venueId, { cobroAlVencerId: otro.id, cobroSinLaDuena: true })).resolves.toMatchObject({ cobroAlVencerId: otro.id })
+    await expect(compra(venueId, { cobroAlVencerId: otro.id, cobroSinLaDuena: true, importeMaximoCents: 120_000 })).resolves.toMatchObject({
+      cobroAlVencerId: otro.id,
+    })
+  })
+
+  it('E6: un cobro automático sin tope no entra; «Pagar ahora» sin tope sí', async () => {
+    const venueId = await negocio()
+    const apunte = await cobro(venueId)
+    await expect(compra(venueId, { cobroAlVencerId: apunte.id, cobroSinLaDuena: true })).rejects.toThrow(
+      /HybridPurchase_tope_del_cobro_sin_la_duena/,
+    )
+    await expect(compra(venueId, { cobroAlVencerId: apunte.id })).resolves.toMatchObject({
+      cobroSinLaDuena: false,
+      importeMaximoCents: null,
+    })
   })
 })
 

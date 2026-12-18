@@ -490,15 +490,20 @@ export async function cancelHybridContract(venueId: string, contractId: string, 
         where: { purchaseId_step: { purchaseId: contract.purchaseId, step: createStep } },
         data: { resultHash: hybridScheduleReceipt(configured) },
       })
+      // E5: el conciliador retoma con `quotedById`, que en el cobro al vencer puede ser 'SYSTEM' (sin persona). E6: un MASTER_ADMIN
+      // queda en `data.unknownStaffId`.
+      const actor = normalizeLegacyActivityActor(staffId, {
+        cancelAt: new Date(request.effectiveAt * 1000).toISOString(),
+        ...(request.cancellation ?? {}),
+      })
       await tx.activityLog.create({
         data: {
           venueId,
-          // E5: el conciliador retoma con `quotedById`, que en el cobro al vencer puede ser 'SYSTEM' (sin persona).
-          staffId: normalizeLegacyActivityActor(staffId, undefined).staffId,
+          staffId: actor.staffId,
           entity: 'HybridContract',
           entityId: contractId,
           action: 'HYBRID_RENEWAL_CANCELLED',
-          data: { cancelAt: new Date(request.effectiveAt * 1000).toISOString(), ...(request.cancellation ?? {}) },
+          data: actor.data,
         },
       })
       return {

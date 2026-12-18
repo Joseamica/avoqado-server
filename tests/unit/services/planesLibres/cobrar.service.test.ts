@@ -160,7 +160,7 @@ beforeEach(() => {
 
 describe('cobrarApuntesVencidos', () => {
   it('prueba que terminó hace 4 min: COBRANDO y una compra con la publicación congelada aunque el plan esté retirado', async () => {
-    expect(await cobrarApuntesVencidos(HACE_4_MIN)).toEqual({ cobrando: 1, vencidos: 0, pospuestos: 0 })
+    expect(await cobrarApuntesVencidos(HACE_4_MIN)).toEqual({ cobrando: 1, vencidos: 0, pospuestos: 0, fallidos: 0 })
     // La publicación EXACTA del apunte (la que vio la dueña), con su tarjeta y su apunte: no la vigente ni la lista de hoy.
     expect(mockQuote).toHaveBeenCalledWith(
       VENUE,
@@ -192,7 +192,7 @@ describe('cobrarApuntesVencidos', () => {
   it('con un prepago confirmado después del apunte: no cobra', async () => {
     // El prepago alarga la cobertura continua: la fecha se recorre sola (R39) y nada se lee en Stripe.
     mockLoQueVence.mockResolvedValue({ manda: null, fin: new Date(FIN.getTime() + 30 * DIA), alFin: null, quedaClasico: false })
-    expect(await cobrarApuntesVencidos(HACE_4_MIN)).toEqual({ cobrando: 0, vencidos: 0, pospuestos: 0 })
+    expect(await cobrarApuntesVencidos(HACE_4_MIN)).toEqual({ cobrando: 0, vencidos: 0, pospuestos: 0, fallidos: 0 })
     expect(mockQuote).not.toHaveBeenCalled()
     expect(s.pmList).not.toHaveBeenCalled()
     expect(apuntes[0]).toEqual(expect.objectContaining({ estado: 'PENDIENTE', revision: 1 }))
@@ -202,7 +202,7 @@ describe('cobrarApuntesVencidos', () => {
     mockLoQueVence
       .mockResolvedValueOnce({ manda: null, fin: FIN, alFin: null, quedaClasico: false })
       .mockResolvedValue({ manda: null, fin: new Date(FIN.getTime() + 30 * DIA), alFin: null, quedaClasico: false })
-    expect(await cobrarApuntesVencidos(HACE_4_MIN)).toEqual({ cobrando: 0, vencidos: 0, pospuestos: 1 })
+    expect(await cobrarApuntesVencidos(HACE_4_MIN)).toEqual({ cobrando: 0, vencidos: 0, pospuestos: 1, fallidos: 0 })
     expect(compras.size).toBe(0)
     expect(mockProvision).not.toHaveBeenCalled()
     expect(apuntes[0]).toEqual(expect.objectContaining({ estado: 'PENDIENTE', purchaseId: null, revision: 1 }))
@@ -210,7 +210,12 @@ describe('cobrarApuntesVencidos', () => {
 
   it('pasado el corte: VENCIDO sin compra', async () => {
     mockSigue.mockResolvedValue(false)
-    expect(await cobrarApuntesVencidos(new Date(FIN.getTime() + 3 * DIA + 60_000))).toEqual({ cobrando: 0, vencidos: 1, pospuestos: 0 })
+    expect(await cobrarApuntesVencidos(new Date(FIN.getTime() + 3 * DIA + 60_000))).toEqual({
+      cobrando: 0,
+      vencidos: 1,
+      pospuestos: 0,
+      fallidos: 0,
+    })
     expect(apuntes[0]).toEqual(expect.objectContaining({ estado: 'VENCIDO', revision: 2, purchaseId: null }))
     expect(mockQuote).not.toHaveBeenCalled()
     expect(s.pmList).not.toHaveBeenCalled()
@@ -219,7 +224,7 @@ describe('cobrarApuntesVencidos', () => {
 
   it('otra compra pendiente: se queda PENDIENTE', async () => {
     prismaMock.hybridPurchase.findFirst.mockResolvedValue({ id: 'hp_otra' })
-    expect(await cobrarApuntesVencidos(HACE_4_MIN)).toEqual({ cobrando: 0, vencidos: 0, pospuestos: 1 })
+    expect(await cobrarApuntesVencidos(HACE_4_MIN)).toEqual({ cobrando: 0, vencidos: 0, pospuestos: 1, fallidos: 0 })
     expect(prismaMock.hybridPurchase.findFirst).toHaveBeenCalledWith(
       expect.objectContaining({ where: { venueId: VENUE, status: { notIn: ['QUOTED', 'COMPLETED', 'CANCELLED', 'EXPIRED'] } } }),
     )
@@ -229,9 +234,28 @@ describe('cobrarApuntesVencidos', () => {
     // La otra aparece entre la lectura y la aceptación: la guardia de hoy la rechaza y el apunte sigue igual.
     prismaMock.hybridPurchase.findFirst.mockResolvedValue(null)
     mockAccept.mockRejectedValueOnce(Object.assign(new Error('Hay otra compra en curso'), { code: 'HYBRID_PURCHASE_IN_PROGRESS' }))
-    expect(await cobrarApuntesVencidos(HACE_4_MIN)).toEqual({ cobrando: 0, vencidos: 0, pospuestos: 1 })
+    expect(await cobrarApuntesVencidos(HACE_4_MIN)).toEqual({ cobrando: 0, vencidos: 0, pospuestos: 1, fallidos: 0 })
     expect(apuntes[0]).toEqual(expect.objectContaining({ estado: 'PENDIENTE', purchaseId: null, revision: 1 }))
     expect(mockProvision).not.toHaveBeenCalled()
+  })
+
+  it('E6: una cotización del apunte que no se pudo aceptar en la última hora: no cotiza otra en cada pasada', async () => {
+    prismaMock.hybridPurchase.findFirst.mockImplementation(async ({ where }: any) =>
+      where.status === 'QUOTED' && where.cobroAlVencerId === 'cav_1' ? { id: 'hp_quoted' } : null,
+    )
+    expect(await cobrarApuntesVencidos(HACE_4_MIN)).toEqual({ cobrando: 0, vencidos: 0, pospuestos: 1, fallidos: 0 })
+    expect(mockQuote).not.toHaveBeenCalled()
+    expect(prismaMock.hybridPurchase.findFirst).toHaveBeenCalledWith(
+      expect.objectContaining({
+        where: {
+          venueId: VENUE,
+          cobroAlVencerId: 'cav_1',
+          status: 'QUOTED',
+          createdAt: { gt: new Date(HACE_4_MIN.getTime() - 3_600_000) },
+        },
+      }),
+    )
+    expect(apuntes[0]).toEqual(expect.objectContaining({ estado: 'PENDIENTE', revision: 1 }))
   })
 
   it('dos procesos a la vez: una sola compra (llave cobro-<id>) y un solo cargo', async () => {
@@ -246,7 +270,7 @@ describe('cobrarApuntesVencidos', () => {
   it('la tarjeta del apunte ya no está ligada y no hay otra con su huella: FALLO, correo y sin compra', async () => {
     s.pmRetrieve.mockImplementation(async (id: string) => ({ ...tarjeta(id, `fp_${id}`), customer: null }))
     s.pmList.mockResolvedValue({ data: [tarjeta('pm_otra', 'fp_otra')] })
-    expect(await cobrarApuntesVencidos(HACE_4_MIN)).toEqual({ cobrando: 0, vencidos: 0, pospuestos: 0 })
+    expect(await cobrarApuntesVencidos(HACE_4_MIN)).toEqual({ cobrando: 0, vencidos: 0, pospuestos: 0, fallidos: 1 })
     expect(apuntes[0]).toEqual(expect.objectContaining({ estado: 'FALLO', revision: 2, purchaseId: null }))
     expect(mockQuote).not.toHaveBeenCalled()
     // El aviso se registra en la misma transacción (para el día que terminó, en la zona del negocio) y sale después de confirmar.
@@ -260,25 +284,25 @@ describe('cobrarApuntesVencidos', () => {
 
   it('la tarjeta ya no existe en Stripe: también FALLO; un error de Stripe que no la niega lo deja para la siguiente pasada', async () => {
     s.pmRetrieve.mockRejectedValueOnce(Object.assign(new Error('timeout'), { type: 'StripeConnectionError' }))
-    expect(await cobrarApuntesVencidos(HACE_4_MIN)).toEqual({ cobrando: 0, vencidos: 0, pospuestos: 1 })
+    expect(await cobrarApuntesVencidos(HACE_4_MIN)).toEqual({ cobrando: 0, vencidos: 0, pospuestos: 1, fallidos: 0 })
     expect(apuntes[0].estado).toBe('PENDIENTE')
 
     s.pmRetrieve.mockRejectedValueOnce(Object.assign(new Error('No such PaymentMethod'), { code: 'resource_missing' }))
-    expect(await cobrarApuntesVencidos(HACE_4_MIN)).toEqual({ cobrando: 0, vencidos: 0, pospuestos: 0 })
+    expect(await cobrarApuntesVencidos(HACE_4_MIN)).toEqual({ cobrando: 0, vencidos: 0, pospuestos: 0, fallidos: 1 })
     expect(apuntes[0].estado).toBe('FALLO')
     expect(mockMandar).toHaveBeenCalledTimes(1)
   })
 
   it('la tarjeta quedó con otra de su misma huella: cobra con ésa y el apunte la guarda', async () => {
     s.pmList.mockResolvedValue({ data: [tarjeta('pm_misma', 'fp_pm_1', '1111')] })
-    expect(await cobrarApuntesVencidos(HACE_4_MIN)).toEqual({ cobrando: 1, vencidos: 0, pospuestos: 0 })
+    expect(await cobrarApuntesVencidos(HACE_4_MIN)).toEqual({ cobrando: 1, vencidos: 0, pospuestos: 0, fallidos: 0 })
     expect(mockQuote).toHaveBeenCalledWith(VENUE, 'staff_1', expect.anything(), { paymentMethodId: 'pm_misma', cobroAlVencerId: 'cav_1' })
     expect(apuntes[0]).toEqual(expect.objectContaining({ estado: 'COBRANDO', stripePaymentMethodId: 'pm_misma', tarjetaUltimos4: '1111' }))
   })
 
   it('el empleado que guardó la tarjeta ya no existe: cobra y el ActivityLog va con staffId null', async () => {
     staff.clear()
-    expect(await cobrarApuntesVencidos(HACE_4_MIN)).toEqual({ cobrando: 1, vencidos: 0, pospuestos: 0 })
+    expect(await cobrarApuntesVencidos(HACE_4_MIN)).toEqual({ cobrando: 1, vencidos: 0, pospuestos: 0, fallidos: 0 })
     // La compra necesita quién la cotizó: el actor de sistema, que la bitácora guarda sin persona.
     expect(mockQuote).toHaveBeenCalledWith(VENUE, 'SYSTEM', expect.anything(), expect.anything())
     expect(bitacora('COBRO_AL_VENCER_COBRANDO')).toEqual(expect.objectContaining({ staffId: null, entityId: 'cav_1' }))
@@ -287,10 +311,10 @@ describe('cobrarApuntesVencidos', () => {
   it('reinicio entre aceptar y aprovisionar: el conciliador termina la compra', async () => {
     // El proceso muere al aprovisionar: la compra ya quedó aceptada y el apunte en COBRANDO con ella, en la misma transacción.
     mockProvision.mockRejectedValueOnce(new Error('se cayó el proceso'))
-    expect(await cobrarApuntesVencidos(HACE_4_MIN)).toEqual({ cobrando: 1, vencidos: 0, pospuestos: 0 })
+    expect(await cobrarApuntesVencidos(HACE_4_MIN)).toEqual({ cobrando: 1, vencidos: 0, pospuestos: 0, fallidos: 0 })
     expect(apuntes[0]).toEqual(expect.objectContaining({ estado: 'COBRANDO', purchaseId: 'hp_1' }))
     // La siguiente pasada no cotiza ni acepta otra vez: esa compra la termina el conciliador de hoy (la integración lo prueba).
-    expect(await cobrarApuntesVencidos(HACE_4_MIN)).toEqual({ cobrando: 0, vencidos: 0, pospuestos: 0 })
+    expect(await cobrarApuntesVencidos(HACE_4_MIN)).toEqual({ cobrando: 0, vencidos: 0, pospuestos: 0, fallidos: 0 })
     expect(mockQuote).toHaveBeenCalledTimes(1)
     expect(mockAccept).toHaveBeenCalledTimes(1)
   })

@@ -829,15 +829,22 @@ export async function acceptHybridQuote(
             amount: new Prisma.Decimal(source.amount),
           })),
         })
+      // E5: el cobro al vencer acepta como 'SYSTEM' si quien guardó la tarjeta ya no existe; la bitácora va sin persona. E6: un
+      // MASTER_ADMIN queda en `data.unknownStaffId`.
+      const actor = normalizeLegacyActivityActor(staffId, {
+        quoteHash,
+        dueNow: saved.dueNow,
+        credit: saved.credit,
+        publicationIds: saved.lines.map(line => line.publicationId),
+      })
       await tx.activityLog.create({
         data: {
-          // E5: el cobro al vencer acepta como 'SYSTEM' si quien guardó la tarjeta ya no existe; la bitácora va sin persona.
-          staffId: normalizeLegacyActivityActor(staffId, undefined).staffId,
+          staffId: actor.staffId,
           venueId,
           action: 'HYBRID_PURCHASE_ACCEPTED',
           entity: 'HybridPurchase',
           entityId: quoteId,
-          data: { quoteHash, dueNow: saved.dueNow, credit: saved.credit, publicationIds: saved.lines.map(line => line.publicationId) },
+          data: actor.data,
         },
       })
       const aceptada = await tx.hybridPurchase.findUniqueOrThrow({ where: { id: quoteId, venueId } })

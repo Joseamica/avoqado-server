@@ -393,18 +393,24 @@ async function reconcileInvoice(venueId: string, purchaseId: string, invoiceId: 
         })
       await tx.hybridPurchase.update({ where: { id: purchaseId }, data: { status: 'COMPLETED', lastIssue: null } })
     }
-    if (inserted.count || restored.count)
+    if (inserted.count || restored.count) {
+      // E5: la compra del cobro al vencer puede venir de 'SYSTEM' (sin persona). E6: un MASTER_ADMIN queda en `data.unknownStaffId`.
+      const actor = normalizeLegacyActivityActor(purchase.quotedById, {
+        invoiceId,
+        featureCodes: [...new Set(composition.flatMap(line => line.featureCodes))],
+        fundedAmount: funding.funded,
+      })
       await tx.activityLog.create({
         data: {
           venueId,
-          // E5: la compra del cobro al vencer puede venir de 'SYSTEM' (sin persona).
-          staffId: normalizeLegacyActivityActor(purchase.quotedById, undefined).staffId,
+          staffId: actor.staffId,
           action: 'HYBRID_ACCESS_DELIVERED',
           entity: 'HybridPurchase',
           entityId: purchaseId,
-          data: { invoiceId, featureCodes: [...new Set(composition.flatMap(line => line.featureCodes))], fundedAmount: funding.funded },
+          data: actor.data,
         },
       })
+    }
     if (current.lastIssue === 'HYBRID_TRANSFER_REVERSED' || current.lastIssue === 'HYBRID_PAYMENT_REVERSED')
       await tx.hybridPurchase.update({ where: { id: purchaseId }, data: { lastIssue: null } })
     return { status: 'ACTIVE', paidThrough: period.endsAt.toISOString() }

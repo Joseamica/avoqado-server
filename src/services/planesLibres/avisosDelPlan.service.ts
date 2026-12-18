@@ -13,7 +13,10 @@
  *     plan de la fila del corte, nunca el de los contratos.
  *   - COBRO_FALLIDO (E5): la tarjeta guardada no se pudo cobrar al terminar el plan. Lo registra el cobro al vencer en su
  *     transacción, para el día en que terminó la cobertura, y sale mientras ese apunte sea el último del negocio, el fin no se haya
- *     movido y siga en sus 3 días. IMPORTE_CAMBIO es del bloque E.
+ *     movido y siga en sus 3 días.
+ *   - IMPORTE_CAMBIO (E6): el cobro sin la dueña no se hizo porque la factura pasaba del tope o ya no era la cotizada. Lo registra el
+ *     cobro en la transacción que deja el apunte en REVISAR, con su importe en la fila (`importeCents`), para el día en que terminó la
+ *     cobertura, y sale mientras el último apunte del negocio siga en REVISAR.
  *
  * Una vez, aunque el proceso muera o se pierda la respuesta: la fila `AvisoDelPlan` (única por negocio, tipo y `paraFecha`) se registra,
  * se reclama con un CAS, se vuelve a comprobar que aplica y se manda con la llave `aviso-<id>`, siempre la misma para esa fila (Resend
@@ -55,7 +58,6 @@ const RECLAMO_VENCIDO_MS = 5 * MIN_MS
 /** Un envío a Resend que no contesta en esto cuenta como fallo (la llave evita el doble si sí salió): nadie se queda esperándolo. */
 const ENVIO_TOPE_MS = 30_000
 const VENCE_A_LOS: Record<number, TipoDeAviso> = { 7: 'VENCE_7D', 1: 'VENCE_1D', 0: 'VENCE_HOY' }
-const DEL_BLOQUE_E: TipoDeAviso[] = ['IMPORTE_CAMBIO']
 const REINTENTO_DE_LECTURA = { retries: 2, initialDelay: 1500, shouldRetry: shouldRetryDbConnectionError, context: 'avisos-del-plan' }
 
 /** La fecha de calendario de `instante` en `zona`, como medianoche UTC (la forma de `paraFecha`). D2 la usa para el día del corte. */
@@ -133,6 +135,7 @@ async function armarCorreo(
   dia: Date,
   venue: { slug: string | null; zona: string },
   ahora: Date,
+  importeCents: number | null = null,
 ): Promise<Correo | null> {
   const liga = (accion?: string) => billingPageUrl(venue.slug, accion ? `?accion=${accion}` : '')
 
@@ -178,6 +181,24 @@ async function armarCorreo(
       subject: 'No pudimos cobrar tu tarjeta',
       lineas: [`No pudimos cobrar tu tarjeta el ${fechaCorta(fin, venue.zona)}. Tienes hasta el ${fechaCorta(hasta, venue.zona)}`],
       botones: [{ label: 'Pagar ahora', url: liga('pagar-ahora') }],
+    }
+  }
+
+  if (tipo === 'IMPORTE_CAMBIO') {
+    // E6 (R38): el cobro sin la dueña no se hizo porque el importe ya no era el que vio. Aplica mientras su apunte siga en REVISAR
+    // (guardar otra tarjeta, pagar o quitarla lo cambian). `dia` es el día del cobro (el fin de la cobertura), ya en fecha local.
+    if (importeCents === null) return null
+    const ultimo = await prisma.cobroAlVencer.findFirst({
+      where: { venueId },
+      orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
+      select: { estado: true },
+    })
+    if (ultimo?.estado !== 'REVISAR') return null
+    const pesos = new Intl.NumberFormat('es-MX', { style: 'currency', currency: 'MXN' }).format(importeCents / 100)
+    return {
+      subject: 'Tu cobro cambió',
+      lineas: [`Tu cobro del ${fechaCorta(dia, 'UTC')} cambió a ${pesos}. Revísalo en Tu plan`],
+      botones: [{ label: 'Ver mi plan', url: liga() }],
     }
   }
 
@@ -227,9 +248,10 @@ async function marcarFallido(id: string, venueId: string, tipo: TipoDeAviso, mot
  * Registra PENDIENTE el aviso (si ya existe, no hace nada) y devuelve su llave. INSERT … ON CONFLICT DO NOTHING: dos llamadas a la vez
  * para el mismo aviso no chocan (un `upsert` de Prisma aquí no es atómico y la segunda truena con P2002; lo probó la integración).
  */
-export async function registrarAviso(venueId: string, tipo: TipoDeAviso, paraFecha: Date, db: Db = prisma) {
+export async function registrarAviso(venueId: string, tipo: TipoDeAviso, paraFecha: Date, db: Db = prisma, importeCents?: number) {
   const llave = { venueId, tipo, paraFecha: diaLocal(paraFecha, 'UTC') }
-  await db.avisoDelPlan.createMany({ data: [llave], skipDuplicates: true })
+  // E6: IMPORTE_CAMBIO guarda su importe en la fila: el reintento de pendientes lo manda sin volver a calcularlo.
+  await db.avisoDelPlan.createMany({ data: [{ ...llave, ...(importeCents === undefined ? {} : { importeCents }) }], skipDuplicates: true })
   return llave
 }
 
@@ -244,14 +266,13 @@ export async function mandarAviso(
   venueId: string,
   tipo: TipoDeAviso,
   paraFecha: Date,
-  _datos?: { importeCents?: number },
+  datos?: { importeCents?: number },
   ahora: Date = new Date(),
 ): Promise<boolean> {
-  if (DEL_BLOQUE_E.includes(tipo)) throw new Error('Aviso del bloque E')
-  const llave = await registrarAviso(venueId, tipo, paraFecha)
+  const llave = await registrarAviso(venueId, tipo, paraFecha, prisma, datos?.importeCents)
   const fila = await prisma.avisoDelPlan.findUniqueOrThrow({
     where: { venueId_tipo_paraFecha: llave },
-    select: { id: true, estado: true, intentos: true, createdAt: true },
+    select: { id: true, estado: true, intentos: true, createdAt: true, importeCents: true },
   })
   if (fila.estado !== 'PENDIENTE') return false
   // El apartado y los plazos miden tiempo real: con el reloj de ESTE momento, nunca con `ahora` (la hora en que empezó la pasada). Una
@@ -278,6 +299,7 @@ export async function mandarAviso(
       llave.paraFecha,
       { slug: venue?.slug ?? null, zona: zonaValida(venue?.timezone) },
       new Date(Math.max(ahora.getTime(), reloj.getTime())),
+      fila.importeCents,
     )
     if (!correo) {
       await prisma.avisoDelPlan.updateMany({ where: { id: fila.id, estado: 'PENDIENTE' }, data: { estado: 'DESCARTADO' } })

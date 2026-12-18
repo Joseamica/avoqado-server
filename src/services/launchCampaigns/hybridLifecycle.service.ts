@@ -1,10 +1,11 @@
 import type Stripe from 'stripe'
+import type { Prisma } from '@prisma/client'
 import { normalizeLegacyActivityActor } from '@/lib/activityAuditActor'
 import prisma from '@/utils/prismaClient'
 import { ConflictError, NotFoundError } from '@/errors/AppError'
 import { stripe, STRIPE_DENTRO_DEL_CANDADO as options } from '@/services/stripe.service'
 import { operacionSinNadaEnStripe, recordedStripeWrite } from './hybridProvider'
-import { provisionHybridPurchase } from './hybridProvision.service'
+import { cerrarCompraVencidaDeApunte, provisionHybridPurchase } from './hybridProvision.service'
 import { reconcileHybridInvoice } from './hybridDelivery.service'
 import { endLapsedHybridContracts } from './hybridSeats'
 
@@ -84,6 +85,21 @@ export async function cancelHybridPurchase(venueId: string, purchaseId: string, 
     if (!(await operacionSinNadaEnStripe(purchase.stripeCustomerId, purchaseId, operation))) throw unknown()
     sinNadaEnStripe = true
   }
+  return cerrarIntentoEnLaBase(venueId, purchaseId, staffId, expired, { providerClosed, sinNadaEnStripe })
+}
+
+/**
+ * El cierre en la base de un intento ya cerrado en Stripe (o que nunca dejó nada ahí): libera lugares de campaña y créditos, termina
+ * sus contratos y lo deja EXPIRED o CANCELLED. E6: `alCerrar` corre en la MISMA transacción (el apunte de la compra de un apunte).
+ */
+export async function cerrarIntentoEnLaBase(
+  venueId: string,
+  purchaseId: string,
+  staffId: string | null,
+  expired: boolean,
+  { providerClosed, sinNadaEnStripe }: { providerClosed: boolean; sinNadaEnStripe: boolean },
+  alCerrar?: (tx: Prisma.TransactionClient) => Promise<void>,
+): Promise<{ status: string }> {
   return prisma.$transaction(async tx => {
     // Same row lock taken by the operation INSERT trigger: no create may start after this releases the place.
     await tx.$queryRaw`SELECT id FROM "HybridPurchase" WHERE id = ${purchaseId} FOR UPDATE`
@@ -113,17 +129,20 @@ export async function cancelHybridPurchase(venueId: string, purchaseId: string, 
     await tx.hybridContract.updateMany({ where: { purchaseId, venueId, endedAt: null }, data: { endedAt: new Date() } })
     const status = expired ? 'EXPIRED' : 'CANCELLED'
     await tx.hybridPurchase.update({ where: { id: purchaseId }, data: { status, lastIssue: null } })
+    // E5: el conciliador cierra con `quotedById`, que en el cobro al vencer puede ser 'SYSTEM' (sin persona); E6: un MASTER_ADMIN
+    // queda en `data.unknownStaffId`, no se pierde.
+    const actor = normalizeLegacyActivityActor(staffId, { providerClosed, ...(sinNadaEnStripe ? { sinNadaEnStripe } : {}) })
     await tx.activityLog.create({
       data: {
         venueId,
-        // E5: el conciliador cierra con `quotedById`, que en el cobro al vencer puede ser 'SYSTEM' (sin persona).
-        staffId: normalizeLegacyActivityActor(staffId, undefined).staffId,
+        staffId: actor.staffId,
         entity: 'HybridPurchase',
         entityId: purchaseId,
         action: `HYBRID_PURCHASE_${status}`,
-        data: { providerClosed, ...(sinNadaEnStripe ? { sinNadaEnStripe } : {}) },
+        data: actor.data,
       },
     })
+    if (alCerrar) await alCerrar(tx)
     return { status }
   })
 }
@@ -134,8 +153,10 @@ export async function reconcileHybridPurchase(venueId: string, purchaseId: strin
   if (['QUOTED', 'EXPIRED', 'CANCELLED'].includes(purchase.status)) return { status: purchase.status }
   if (!purchase.initialInvoiceId) {
     const provisioned = await provisionHybridPurchase(venueId, purchaseId)
-    if (provisioned.status === 'EXPIRED') return { status: 'EXPIRED' }
+    if (provisioned.status === 'EXPIRED' || provisioned.status === 'CANCELLED') return { status: provisioned.status }
     purchase = await prisma.hybridPurchase.findUniqueOrThrow({ where: { id: purchaseId, venueId } })
+    // E6: la compra de un apunte con su cobro en proceso todavía no tiene factura anotada: se espera.
+    if (!purchase.initialInvoiceId) return { status: provisioned.status }
   }
   let invoiceId = purchase.initialInvoiceId!
   if (purchase.status === 'COMPLETED' && purchase.stripeSubscriptionId) {
@@ -167,7 +188,10 @@ export async function reconcileHybridPurchase(venueId: string, purchaseId: strin
     purchase.paymentExpiresAt &&
     purchase.paymentExpiresAt <= new Date()
   )
-    return cancelHybridPurchase(venueId, purchaseId, purchase.quotedById, true)
+    // E6: la de un apunte se cierra con sus facturas y deja el apunte en FALLO (en el plazo) o VENCIDO; las demás, como antes.
+    return purchase.cobroSinLaDuena
+      ? cerrarCompraVencidaDeApunte(venueId, purchaseId)
+      : cancelHybridPurchase(venueId, purchaseId, purchase.quotedById, true)
   return result
 }
 

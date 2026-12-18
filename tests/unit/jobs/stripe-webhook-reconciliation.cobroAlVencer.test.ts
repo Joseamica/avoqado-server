@@ -19,6 +19,7 @@ jest.mock('@/services/planesLibres/cobroAlVencer/cobrar.service', () => ({ cobra
 jest.mock('@/services/stripe.webhook.service', () => ({ STRIPE_WEBHOOK_MAX_RETRIES: 5, replayStripeWebhookEvent: jest.fn() }))
 jest.mock('@/observability/jobContext', () => ({ scheduleJob: () => ({ start: jest.fn(), stop: jest.fn() }) }))
 
+import logger from '@/config/logger'
 import { StripeWebhookReconciliationJob } from '@/jobs/stripe-webhook-reconciliation.job'
 
 const pasada = () => (new StripeWebhookReconciliationJob() as unknown as { run(): Promise<void> }).run()
@@ -27,7 +28,7 @@ beforeEach(() => {
   mockListos = false
   prismaMock.webhookEvent.findMany.mockResolvedValue([])
   mockBatch.mockReset().mockResolvedValue(undefined)
-  mockCobrar.mockReset().mockResolvedValue({ cobrando: 0, vencidos: 0, pospuestos: 0 })
+  mockCobrar.mockReset().mockResolvedValue({ cobrando: 0, vencidos: 0, pospuestos: 0, fallidos: 0 })
 })
 
 it('con el interruptor apagado no cobra ni lee apuntes; las compras híbridas siguen como hoy', async () => {
@@ -50,4 +51,11 @@ it('un fallo de las compras híbridas no salta el cobro, ni un fallo del cobro t
   mockCobrar.mockRejectedValue(new Error('base caída'))
   await expect(pasada()).resolves.toBeUndefined()
   expect(mockCobrar).toHaveBeenCalledTimes(1)
+})
+
+it('E6: una pasada que sólo dejó apuntes en FALLO también queda en el log', async () => {
+  mockListos = true
+  mockCobrar.mockResolvedValue({ cobrando: 0, vencidos: 0, pospuestos: 0, fallidos: 1 })
+  await pasada()
+  expect(logger.info).toHaveBeenCalledWith('🪝 [Stripe recon] Cobros al vencer', expect.objectContaining({ fallidos: 1 }))
 })

@@ -31,12 +31,16 @@ const PAGINA = 50
 /** Una pasada no se come la siguiente (el conciliador corre cada 5 min). */
 const PLAZO_DE_LA_PASADA_MS = 4 * 60_000
 const REINTENTO_DE_LECTURA = { retries: 2, initialDelay: 1500, shouldRetry: shouldRetryDbConnectionError, context: 'cobro-al-vencer' }
+/** E6: tras una cotización que no se pudo aceptar, el apunte espera esto antes de cotizar otra (no una por pasada). */
+const ESPERA_TRAS_COTIZAR_MS = 60 * 60_000
 
-type Desenlace = 'cobrando' | 'vencidos' | 'pospuestos' | null
+type Desenlace = 'cobrando' | 'vencidos' | 'pospuestos' | 'fallidos' | null
 export interface ResultadoDeLaPasada {
   cobrando: number
   vencidos: number
   pospuestos: number
+  /** E6: los que quedaron en FALLO en la pasada (sin tarjeta ligada). El rechazo del banco ocurre al cobrar y cuenta en `cobrando`. */
+  fallidos: number
 }
 
 /** Lo que cambió entre la lectura de la pasada y la transacción: nada queda aceptado y el apunte se vuelve a ver en la siguiente. */
@@ -47,7 +51,7 @@ class ApunteCambio extends Error {
 }
 
 export async function cobrarApuntesVencidos(ahora: Date): Promise<ResultadoDeLaPasada> {
-  const r: ResultadoDeLaPasada = { cobrando: 0, vencidos: 0, pospuestos: 0 }
+  const r: ResultadoDeLaPasada = { cobrando: 0, vencidos: 0, pospuestos: 0, fallidos: 0 }
   const hasta = Date.now() + PLAZO_DE_LA_PASADA_MS
   let despuesDe: string | undefined
   // ponytail: cada pasada recorre los PENDIENTES por id; con miles de apuntes, filtrar por fecha en la base (hoy la fecha no se guarda, R39).
@@ -87,25 +91,31 @@ async function cobrarUno(apunte: CobroAlVencer, ahora: Date): Promise<Desenlace>
   const { fin } = await loQueVence(venueId, ahora)
   if (fin && fin > ahora) return null
   const actor = await quienGuardo(apunte)
-  if (!(await sigueEnSuPlan(venueId, ahora))) return (await cerrar(apunte, 'VENCIDO', actor, {})) ? 'vencidos' : null
+  if (!fin || !(await sigueEnSuPlan(venueId, ahora))) return (await cerrar(apunte, 'VENCIDO', actor, {})) ? 'vencidos' : null
 
   const otra = await prisma.hybridPurchase.findFirst({
     where: { venueId, status: { notIn: COMPRA_TERMINADA } },
     select: { id: true },
   })
   if (otra) return 'pospuestos'
+  // E6: una cotización de este apunte que no se pudo aceptar se queda QUOTED (vence sola en 5 min); no se cotiza otra en cada pasada.
+  const reciente = await prisma.hybridPurchase.findFirst({
+    where: { venueId, cobroAlVencerId: apunte.id, status: 'QUOTED', createdAt: { gt: new Date(ahora.getTime() - ESPERA_TRAS_COTIZAR_MS) } },
+    select: { id: true },
+  })
+  if (reciente) return 'pospuestos'
 
   const venue = await prisma.venue.findUnique({ where: { id: venueId }, select: { stripeCustomerId: true, timezone: true } })
   const tarjeta = venue?.stripeCustomerId ? await laTarjeta(venue.stripeCustomerId, apunte.stripePaymentMethodId) : null
   if (!tarjeta) {
-    // El día en que terminó la cobertura (sin ella, `sigueEnSuPlan` ya lo habría vencido; `ahora` sólo cubre esa carrera).
-    const paraFecha = diaLocal(fin ?? ahora, zonaValida(venue?.timezone))
+    // El día en que terminó la cobertura.
+    const paraFecha = diaLocal(fin, zonaValida(venue?.timezone))
     const fallo = await cerrar(apunte, 'FALLO', actor, { motivo: 'TARJETA_NO_LIGADA' }, paraFecha)
     if (fallo)
       await mandarAviso(venueId, 'COBRO_FALLIDO', paraFecha).catch(error =>
         logger.warn('Cobro al vencer: el correo de cobro fallido sale en el reintento', { venueId, error }),
       )
-    return null
+    return fallo ? 'fallidos' : null
   }
 
   const quien = actor ?? 'SYSTEM'
