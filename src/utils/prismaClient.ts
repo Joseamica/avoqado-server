@@ -51,6 +51,8 @@ const serverOnlyOmit = {
     posConfig: true,
     // Planes libres C6b (r20 #4): los perfiles de Stripe retirados; sólo la conciliación de prepagos los pide con select.
     stripeCustomerIdsAnteriores: true,
+    // Planes libres E (Codex b1e r2 #6): la revisión de la tarjeta guardada; sólo la tarjeta guardada la pide con select.
+    revisionDeTarjeta: true,
     ...SIN_DOCUMENTOS_KYC,
   },
   terminal: { deviceDiagnostics: true },
