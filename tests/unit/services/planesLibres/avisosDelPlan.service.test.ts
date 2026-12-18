@@ -1100,6 +1100,22 @@ describe('COBRO_FALLIDO de la renovación de un plan v2 (E9: invoice.payment_fai
     expect(envio).not.toHaveBeenCalled()
   })
 
+  it('ola 14: hoy manda una prueba Pro clásica (empata el rango y gana); avisa la renovación del contrato que termina la cobertura', async () => {
+    // Con D, «si hoy manda un clásico, lo que vence es el contrato que termina la cobertura» (`alFin`). Sin esto, la prueba que termina
+    // dentro de los 3 días callaba el «No pudimos cobrar tu tarjeta» y el negocio llegaba directo a «pasó a Gratis».
+    const contratoV2 = respuesta({ fuente: 'HIBRIDO', tipo: 'SUSCRIPCION', contratoId: CONTRATO, planName: 'Pro', planId: 'PRO' })
+    vence(PRO_CLASICO, { fin: FIN, alFin: contratoV2, accesoHasta: new Date(FIN.getTime() + 3 * DIA), quedaClasico: true })
+    expect(await renovacion(TRAS_EL_FIN)).toBe(true)
+    expect(enviado().subject).toBe('No pudimos cobrar tu tarjeta')
+    expect(avisos).toEqual([expect.objectContaining({ tipo: 'COBRO_FALLIDO', paraFecha: PARA_EL_4_ENE, estado: 'ENVIADO' })])
+
+    // Si el contrato que termina la cobertura es otro, no es esta renovación.
+    instalarAvisos()
+    vence(PRO_CLASICO, { fin: FIN, alFin: { ...contratoV2, contratoId: 'cotrocontrato00000000001' }, quedaClasico: true })
+    expect(await renovacion(TRAS_EL_FIN)).toBe(false)
+    expect(avisos).toHaveLength(0)
+  })
+
   it('🔴 con una lectura incompleta del plan no registra nada y lanza (el aviso de Stripe se reintenta)', async () => {
     ;(loQueVence as jest.Mock).mockRejectedValue(
       Object.assign(new Error('No pudimos leer completo el plan'), { code: 'LECTURA_INCOMPLETA' }),

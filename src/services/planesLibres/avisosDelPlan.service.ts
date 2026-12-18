@@ -86,6 +86,13 @@ interface Vencimiento {
 type Db = Prisma.TransactionClient | PrismaClient
 
 /**
+ * Ola 14: el contrato que vence. Si hoy manda un clásico (de rango mayor, o igual: en el empate gana el clásico), el que termina la
+ * cobertura (`alFin`); si manda un contrato nuevo, ése. La misma regla para los VENCE y para el COBRO_FALLIDO de una renovación (E9).
+ */
+const contratoQueVence = ({ manda, alFin }: { manda: PlanQueManda; alFin: PlanQueManda | null }) =>
+  manda.fuente === 'LOCAL' || manda.fuente === 'HIBRIDO' ? manda : alFin
+
+/**
  * El VENCE_* que le toca hoy al negocio, o null. La misma regla decide en la pasada del día y al volver a comprobar antes de mandar.
  * Fecha y plan salen de UNA lectura (`loQueVence`) y «¿sigue otro plan?», del lector en el fin del acceso, los dos con `db`: dentro de
  * la transacción de un escritor, lo que ese escritor acaba de escribir.
@@ -95,9 +102,7 @@ async function vencimientoDeHoy(venueId: string, zona: string, ahora: Date, db: 
   // escritor que lo pide no escribe nada) y la revisión antes de mandar lanza dentro del intento (la fila sigue PENDIENTE para el reintento).
   const { manda, fin, alFin, accesoHasta, quedaClasico } = await loQueVence(venueId, ahora, db)
   if (!fin || !accesoHasta) return null
-  // Ola 14: si hoy manda un clásico (de rango mayor, o igual: en el empate gana el clásico), lo que vence es el contrato que termina la
-  // cobertura. Si manda un contrato nuevo, ése, como siempre.
-  const vence = manda.fuente === 'LOCAL' || manda.fuente === 'HIBRIDO' ? manda : alFin
+  const vence = contratoQueVence({ manda, alFin })
   if (!vence || (vence.fuente !== 'LOCAL' && vence.fuente !== 'HIBRIDO')) return null
   const tipo = VENCE_A_LOS[diasHastaElFin(ahora, fin, zona)]
   if (!tipo) return null
@@ -197,12 +202,13 @@ async function armarCorreo(
 
   if (tipo === 'COBRO_FALLIDO') {
     // Sigue aplicando mientras la cobertura termine ESE día (pagar la mueve), siga en sus 3 días y el apunte más reciente del negocio
-    // sea el que falló (otra tarjeta guardada lo reemplaza). E9: la renovación de un plan v2 no tiene apunte; manda su contrato.
-    const { manda, fin } = await loQueVence(venueId, ahora)
+    // sea el que falló (otra tarjeta guardada lo reemplaza). E9: la renovación de un plan v2 no tiene apunte; vence su contrato.
+    const lectura = await loQueVence(venueId, ahora)
+    const { fin } = lectura
     if (!fin || diaLocal(fin, venue.zona).getTime() !== dia.getTime()) return null
     const hasta = new Date(fin.getTime() + GRACIA_DIAS * DIA_MS)
     if (ahora >= hasta) return null
-    if (manda.fuente !== 'HIBRIDO') {
+    if (contratoQueVence(lectura)?.fuente !== 'HIBRIDO') {
       const ultimo = await prisma.cobroAlVencer.findFirst({
         where: { venueId },
         orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
@@ -377,8 +383,8 @@ export async function mandarAviso(
 /**
  * E9: la renovación de un plan v2 (`invoice.payment_failed` de su suscripción) no se pudo cobrar: COBRO_FALLIDO con «Pagar ahora», UNA
  * vez por renovación aunque Stripe mande el aviso dos veces (la fila única del día del fin). Sólo si el contrato de esa suscripción es
- * el que manda, su cobertura ya terminó y sigue en sus 3 días. 🔴 Estricto: con una lectura incompleta del plan lanza y no registra nada
- * (el aviso de Stripe se reintenta). `true` sólo si esta llamada lo mandó.
+ * el que vence (`contratoQueVence`), su cobertura ya terminó y sigue en sus 3 días. 🔴 Estricto: con una lectura incompleta del plan
+ * lanza y no registra nada (el aviso de Stripe se reintenta). `true` sólo si esta llamada lo mandó.
  */
 export async function avisarRenovacionFallida(subscriptionId: string, ahora: Date = new Date()): Promise<boolean> {
   const contrato = await prisma.hybridContract.findFirst({
@@ -387,8 +393,11 @@ export async function avisarRenovacionFallida(subscriptionId: string, ahora: Dat
     orderBy: { id: 'asc' },
   })
   if (!contrato) return false
-  const { manda, fin } = await loQueVence(contrato.venueId, ahora)
-  if (manda.fuente !== 'HIBRIDO' || manda.contratoId !== contrato.id || !fin) return false
+  const lectura = await loQueVence(contrato.venueId, ahora)
+  const { fin } = lectura
+  // Ola 14: con un clásico que manda hoy (una prueba que termina en los 3 días), el que vence sigue siendo este contrato.
+  const vence = contratoQueVence(lectura)
+  if (vence?.fuente !== 'HIBRIDO' || vence.contratoId !== contrato.id || !fin) return false
   if (ahora < fin || ahora.getTime() >= fin.getTime() + GRACIA_DIAS * DIA_MS) return false
   return mandarAviso(contrato.venueId, 'COBRO_FALLIDO', diaLocal(fin, contrato.venue.timezone), undefined, ahora)
 }
