@@ -199,6 +199,22 @@ describe('GET /mcp-oauth/google/vuelta', () => {
     expect(String(r.headers['set-cookie'])).toMatch(/avq_mcp_google=;.*Expires=Thu, 01 Jan 1970/)
   })
 
+  it('si falla la base al volver, el intento se conserva y recargar la página termina (Codex r2 #2)', async () => {
+    const { galleta, google } = await irAGoogle()
+    const query = { code: 'de-google', state: google!.searchParams.get('state')! }
+    getClient.mockRejectedValueOnce(new Error('connect ECONNREFUSED 10.0.0.1'))
+    const falla = await volver(galleta, query)
+    expect(falla.status).toBe(500)
+    expect(falla.text).toContain('Recarga esta página')
+    expect(falla.text).not.toContain('ECONNREFUSED')
+    expect(falla.headers['set-cookie']).toBeUndefined()
+    expect(getToken).not.toHaveBeenCalled() // el código de Google sigue sin usarse
+
+    const bien = await volver(galleta, query)
+    expect(bien.status).toBe(302)
+    expect(bien.headers.location).toContain('/mcp-oauth/pick-org?')
+  })
+
   it('cancelar en Google regresa a la página con la petición intacta', async () => {
     const { galleta, google } = await irAGoogle()
     const r = await volver(galleta, { error: 'access_denied', state: google!.searchParams.get('state')! })
@@ -282,7 +298,7 @@ describe('GET /mcp-oauth/google/vuelta', () => {
 
   it('si falla la base al buscar sus organizaciones, no le dice que no tiene (Codex r1 #2)', async () => {
     db.staffOrganization.findFirst.mockRejectedValue(new Error('connect ECONNREFUSED 10.0.0.1'))
-    db.staffVenue.findFirst.mockRejectedValue(new Error('connect ECONNREFUSED 10.0.0.1'))
+    db.staffVenue.findFirst.mockResolvedValue(null) // sólo falla la primera (Codex r2 #1)
     const r = await irYVolver()
     expect(r.status).toBe(500)
     expect(r.text).toContain('No se pudo conectar. Intenta de nuevo.')

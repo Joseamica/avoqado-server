@@ -3,7 +3,7 @@ import cookieParser from 'cookie-parser'
 import { createHash } from 'crypto'
 import { mcpAuthRouter, mcpAuthMetadataRouter, createOAuthMetadata } from '@modelcontextprotocol/sdk/server/auth/router.js'
 import { authenticateForMcp, McpLoginError } from './credentials'
-import { resolveActiveOrganizationId } from '@/services/staffOrganization.service'
+import { esSinOrganizacion, resolveActiveOrganizationId } from '@/services/staffOrganization.service'
 import { createAuthCode } from './tokenStore'
 import { renderLoginPage } from './loginPage'
 import { mountMcpSecurity } from '../security'
@@ -276,7 +276,9 @@ function approveHandler() {
           activeOrg = await resolveActiveOrganizationId(staffId) // venue-level fallback (e.g. Mindform owner)
         } catch (e) {
           logger.warn(`[MCP OAuth] no active organization for staff ${staffId}`, { mcpOAuth: true, staffId, error: (e as Error).message })
-          return reRender('Tu cuenta no tiene una organización ni local activo.')
+          return reRender(
+            esSinOrganizacion(e) ? 'Tu cuenta no tiene una organización ni local activo.' : 'No se pudo conectar. Intenta de nuevo.',
+          )
         }
       }
     }

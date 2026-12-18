@@ -17,7 +17,7 @@ import AppError, { ConflictError, UnauthorizedError } from '@/errors/AppError'
 import { canjear } from '@/services/auth/google/paseDeGoogleDelPos'
 import { cuentaDeGoogle } from '@/services/auth/google/cuentaDeGoogle'
 import { ligarCuentaConGoogle } from '@/services/auth/google/ligarCuentaConGoogle'
-import { resolveActiveOrganizationId } from '@/services/staffOrganization.service'
+import { esSinOrganizacion, resolveActiveOrganizationId } from '@/services/staffOrganization.service'
 import { validateAuthorizationRequest } from './authorizationRequest'
 import { MCP_ISSUER_URL } from './config'
 import { ligaDeGoogle, peticionOAuth, renderLoginPage, type LoginPageParams } from './loginPage'
@@ -126,8 +126,16 @@ export function googleParaElConector() {
         const aviso = 'Este intento ya no sirve. Regresa a tu asistente (Claude, ChatGPT…) y vuelve a conectar Avoqado.'
         return res.status(403).send(renderLoginPage({ clientId: '', redirectUri: '', codeChallenge: '' }, { aviso }))
       }
+      let peticion: Awaited<ReturnType<typeof leerPeticion>>
+      try {
+        peticion = await leerPeticion(Object.fromEntries(new URLSearchParams(intento.q)))
+      } catch (e) {
+        // Aquí el código de Google sigue sin usarse y la cookie sigue puesta: recargar repite el mismo intento.
+        logger.error('[MCP OAuth] Google: error inesperado', { mcpOAuth: true, error: (e as Error).message })
+        const aviso = 'No se pudo conectar. Recarga esta página para intentarlo de nuevo.'
+        return res.status(500).send(renderLoginPage({ clientId: '', redirectUri: '', codeChallenge: '' }, { aviso }))
+      }
       res.clearCookie(COOKIE, OPCIONES)
-      const peticion = await leerPeticion(Object.fromEntries(new URLSearchParams(intento.q)))
       if (!peticion) return res.status(400).send('Invalid OAuth parameters')
       const { pagina, requestHash } = peticion
       const { code } = req.query
@@ -145,8 +153,8 @@ export function googleParaElConector() {
         )
         const staff = await cuentaDeGoogle(google, email => prisma.staff.findUnique({ where: { email }, select: CUENTA }))
         // Antes de ligar, como el POS: quien no puede entrar no cambia nada de su cuenta.
-        const organizationId = await resolveActiveOrganizationId(staff.id).catch((e: Error) => {
-          if (!e.message.startsWith('Staff has no organization')) throw e // la base falló: no es que no tenga
+        const organizationId = await resolveActiveOrganizationId(staff.id).catch(e => {
+          if (!esSinOrganizacion(e)) throw e
           throw new UnauthorizedError('Tu cuenta no tiene una organización ni local activo.', 'NO_VENUE_ACCESS')
         })
         const { aplicada } = await ligarCuentaConGoogle(staff, google, organizationId, { siempreEscribir: true })
