@@ -39,6 +39,7 @@ import {
   loQueVence,
   TIMEOUT_CON_ESPERA_DEL_CANDADO_MS,
   tomarCandadosDelPlan,
+  type ComoLeer,
   type PlanQueManda,
 } from '../planQueManda'
 
@@ -64,6 +65,15 @@ const cambioSeCobraHoy = (planId: string) =>
   new ConflictError('Cambiar a otro plan se cobra hoy. Cámbialo desde Tu plan: se cobra hoy.', 'CAMBIO_SE_COBRA_HOY', { planId })
 const mensajeDeCobro = (fin: Date | null, zona: string | null) =>
   fin ? `Listo. Tu tarjeta se cobrará al terminar tu plan, el ${fechaCorta(fin, zona)}` : 'Listo. Tu tarjeta quedó guardada'
+
+/**
+ * El día en que se cobra la tarjeta guardada: el fin de la cadena (`loQueVence(...).fin`), el mismo que espera el cobro al vencer
+ * (`cobrar.service.ts`). Lo que se le dice a la dueña sale de aquí (Codex b1e r1 #8), nunca de `finDeCobertura`, que en una cadena
+ * (un periodo que empieza dentro de la gracia del anterior) es el fin del primer tramo.
+ */
+export async function fechaDelCobro(venueId: string, ahora: Date, db: Db = prisma, o: ComoLeer = {}): Promise<Date | null> {
+  return (await loQueVence(venueId, ahora, db, o)).fin
+}
 
 /** Una transacción con los candados del plan (obligaciones → invitaciones → tope), esperando; vencer es 409 `COBRO_EN_CURSO`. */
 function conLosCandados<T>(venueId: string, fn: (tx: Prisma.TransactionClient) => Promise<T>): Promise<T> {
@@ -214,7 +224,7 @@ async function respuestaDe(apunte: CobroAlVencer): Promise<TarjetaAplicada> {
   if (apunte.estado !== 'PENDIENTE') return { aplicada: false, apunte }
   const venue = await prisma.venue.findUnique({ where: { id: apunte.venueId }, select: { timezone: true } })
   // La tarjeta ya quedó guardada: la fecha sólo se muestra. Con una lectura incompleta la ruta y el webhook no fallan después de guardar.
-  const fin = await finDeCobertura(apunte.venueId, new Date(), prisma, { degradar: true })
+  const fin = await fechaDelCobro(apunte.venueId, new Date(), prisma, { degradar: true })
   return { aplicada: true, apunte, mensaje: mensajeDeCobro(fin, venue?.timezone ?? null) }
 }
 
@@ -458,7 +468,7 @@ export async function cambiarIntervalo(
     if (!apunte) throw new ConflictError('No tienes una tarjeta guardada para tu plan. Guárdala primero.', 'SIN_TARJETA_GUARDADA')
     const ahora = new Date()
     const venue = await tx.venue.findUnique({ where: { id: venueId }, select: { timezone: true } })
-    const fin = await finDeCobertura(venueId, ahora, tx)
+    const fin = await fechaDelCobro(venueId, ahora, tx)
     if (apunte.intervalo === intervalo) return { apunte, mensaje: mensajeDeCobro(fin, venue?.timezone ?? null) }
     // La otra lista de la MISMA versión que la del apunte (la que se le respetó al guardarla).
     const version = await tx.planOfferVersion.findFirst({

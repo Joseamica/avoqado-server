@@ -13,10 +13,12 @@ jest.mock('@/services/billing/planesLibresListos', () => ({
 }))
 const mockFin = jest.fn()
 const mockCubre = jest.fn()
+/** `loQueVence(...).fin`, el día en que el cobro al vencer cobra; sin otro valor, el mismo que `finDeCobertura`. */
+const mockVence = jest.fn()
 jest.mock('@/services/planesLibres/planQueManda', () => ({
   ...jest.requireActual('@/services/planesLibres/planQueManda'),
   finDeCobertura: (...a: unknown[]) => mockFin(...a),
-  loQueVence: async (...a: unknown[]) => ({ alFin: await mockCubre(...a) }),
+  loQueVence: async (...a: unknown[]) => ({ alFin: await mockCubre(...a), fin: await mockVence(...a) }),
   tomarCandadosDelPlan: jest.fn().mockResolvedValue(true),
 }))
 const s = {
@@ -180,6 +182,7 @@ beforeEach(() => {
   prismaMock.planOfferVersion.findFirst.mockResolvedValue({ number: 7, hybridPublicationIds: { PRO: 'pub_m', 'PRO:YEARLY': 'pub_y' } })
 
   mockFin.mockResolvedValue(FIN)
+  mockVence.mockImplementation((...a: unknown[]) => mockFin(...a))
   mockCubre.mockResolvedValue({ fuente: 'LOCAL', tipo: 'PRUEBA', contratoId: 'cl_1', planId: 'PRO' })
   s.crearSetupIntent.mockResolvedValue('seti_1_secret')
   s.setupIntent.mockResolvedValue(siDe(meta()))
@@ -506,6 +509,24 @@ describe('E4 · ronda 1 de arreglos', () => {
     expect(r.mensaje).toBe('Listo. Ya no se cobrará el 4-ene. Tu plan sigue hasta el 4-ene')
     expect(apuntes[0].estado).toBe('QUITADO')
     expect(s.detach).not.toHaveBeenCalled()
+  })
+})
+
+// Codex b1e r1 #8: una cortesía hasta el 4-ene y un prepago ya pagado desde el 6-ene (en su gracia) hasta el 6-feb: el cobro espera al
+// fin de la cadena (`loQueVence(...).fin`) y lo que se le dice a la dueña es esa misma fecha.
+describe('Codex b1e r1 #8 · la fecha del mensaje es la del cobro', () => {
+  const FIN_DE_LA_CADENA = new Date('2027-02-06T18:00:00.000Z')
+  beforeEach(() => mockVence.mockResolvedValue(FIN_DE_LA_CADENA))
+
+  it('guardar la tarjeta: «se cobrará … el 6-feb», no el 4-ene', async () => {
+    const aplicada = await aplicarTarjeta('seti_1', VENUE)
+    expect(aplicada.mensaje).toBe('Listo. Tu tarjeta se cobrará al terminar tu plan, el 6-feb')
+  })
+
+  it('«Paga 12 meses» (y el mismo intervalo): la misma fecha', async () => {
+    apuntes.push(apunte())
+    expect((await cambiarIntervalo(VENUE, 'staff_1', 'YEARLY')).mensaje).toBe('Listo. Tu tarjeta se cobrará al terminar tu plan, el 6-feb')
+    expect((await cambiarIntervalo(VENUE, 'staff_1', 'YEARLY')).mensaje).toBe('Listo. Tu tarjeta se cobrará al terminar tu plan, el 6-feb')
   })
 })
 
