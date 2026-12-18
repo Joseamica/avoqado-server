@@ -51,6 +51,7 @@ import {
 } from '../../schemas/dashboard/tpv-command.schema'
 import { TpvCommandType } from '@prisma/client'
 import { esBorradoDeFabrica, exigirPermisoDeBorradoDeFabrica } from '../../middlewares/soloElDuenoBorraDeFabrica.middleware'
+import { exigirPermisoDelTipoDeComando } from '../../middlewares/permisoDelTipoDeComando.middleware'
 
 // ==========================================
 // COMMAND OPERATIONS
@@ -336,6 +337,8 @@ export async function retryCommand(
 
     // 🔴 Re-armar un borrado de fábrica es VOLVER a mandarlo: exige el mismo permiso del dueño que mandarlo.
     if (esBorradoDeFabrica(command.commandType)) await exigirPermisoDeBorradoDeFabrica(req, venueId)
+    // …y cualquier otro tipo, la casilla que pide al mandarlo (hz:30cef9bc:D2).
+    await exigirPermisoDelTipoDeComando(req, venueId, command.commandType, ['tpv-commands:write'])
 
     // 🔴 La autorización de arriba es contra el venue DEL COMANDO; la entrega va a la terminal donde esté HOY. Si la
     // terminal se trasladó a otro negocio, reintentar mandaría el comando (un borrado de fábrica incluido) a una
