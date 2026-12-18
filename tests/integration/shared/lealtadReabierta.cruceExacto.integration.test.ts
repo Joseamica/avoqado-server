@@ -31,6 +31,7 @@ jest.mock('@/communication/sockets', () => ({ __esModule: true, default: { getBr
 import * as tardia from '@/services/shared/loyaltyOnLateCustomer'
 import { awardLoyaltyForPaidOrder } from '@/services/shared/loyaltyOnPaidOrder'
 import { attachCustomerToOrder } from '@/services/mobile/order.mobile.service'
+import { addCustomerToOrder } from '@/services/tpv/order.tpv.service'
 import { LoyaltyReconciliationJob } from '@/jobs/loyalty-reconciliation.job'
 import { esperarBloqueado } from '@tests/__helpers__/candadosDePostgres'
 
@@ -407,6 +408,26 @@ describe('hz:95925cb6:D13 · ligar con el id de una ficha que se juntó con otra
       expect(espiaIntento).toHaveBeenCalledWith(expect.objectContaining({ customerId: queda }))
       const orden = await prisma.order.findUniqueOrThrow({ where: { id: orderId }, select: { customerId: true } })
       expect(orden.customerId).toBe(queda)
+    } finally {
+      espiaReabrir.mockRestore()
+      espiaIntento.mockRestore()
+    }
+  })
+
+  it('Codex r5 #2 · lo mismo desde la TPV: la liga, la reapertura y el sello tardío son de la que quedó', async () => {
+    const queda = await cliente()
+    const vieja = await cliente()
+    await prisma.customer.update({ where: { id: vieja }, data: { active: false, juntadaConId: queda } })
+    const orderId = await ventaCobradaSinCliente()
+    const espiaReabrir = jest.spyOn(tardia, 'reabrirLealtadSiAplica')
+    const espiaIntento = jest.spyOn(tardia, 'awardLoyaltyForLateCustomer').mockResolvedValue(null)
+    try {
+      await addCustomerToOrder(venueId!, orderId, vieja, staffId, { otorgarLealtad: true, customerAttribution: actor })
+      expect(espiaReabrir.mock.calls.map(c => (c[1] as { customerId: string }).customerId)).toEqual([queda])
+      expect(espiaIntento).toHaveBeenCalledWith(expect.objectContaining({ customerId: queda }))
+      expect(await prisma.orderCustomer.findMany({ where: { orderId }, select: { customerId: true, isPrimary: true } })).toEqual([
+        { customerId: queda, isPrimary: true },
+      ])
     } finally {
       espiaReabrir.mockRestore()
       espiaIntento.mockRestore()
