@@ -1,6 +1,12 @@
 import prisma from '../../utils/prismaClient'
 import { BadRequestError, ConflictError, ForbiddenError, NotFoundError } from '../../errors/AppError'
-import { validatePermissionFormat, ungrantablePermissions, conHistorialDelEquipo, permissionListGrants } from '../../lib/permissions'
+import {
+  DEFAULT_PERMISSIONS,
+  validatePermissionFormat,
+  ungrantablePermissions,
+  conHistorialDelEquipo,
+  permissionListGrants,
+} from '../../lib/permissions'
 import { permisosConocidos, sinNombresQueNoSeGuardan } from '../../lib/permisosDelRol'
 import { loQueNecesita } from '../../lib/dependenciasDelEditor'
 import type { Prisma, StaffRole } from '@prisma/client'
@@ -21,7 +27,11 @@ function exigirDependencias(partida: readonly string[], lista: readonly string[]
   for (const p of permisosConocidos()) {
     if (!permissionListGrants(lista, p)) continue
     const yaVenia = permissionListGrants(partida, p)
-    const falta = loQueNecesita(p).find(d => !permissionListGrants(lista, d) && !(yaVenia && !permissionListGrants(partida, d)))
+    // Una dependencia que un conjunto no puede guardar (no es casilla, p. ej. «tpv-commands:bulk») no se exige: el editor tampoco la
+    // ofrece (Codex r1 #2).
+    const falta = loQueNecesita(p).find(
+      d => validatePermissionFormat(d) === null && !permissionListGrants(lista, d) && !(yaVenia && !permissionListGrants(partida, d)),
+    )
     if (falta) {
       throw new ConflictError(`Recarga la página: «${p}» necesita «${falta}» y no venía marcado.`, 'EDITOR_DESACTUALIZADO')
     }
@@ -89,8 +99,9 @@ export async function create(venueId: string, recibido: CreatePermissionSetInput
   validatePermissions(data.permissions)
   // Privilege-escalation guard: can't grant permissions above the caller's own role.
   assertCanGrant(callerRole, data.permissions)
-  // Contra el nivel del que partió el editor (un panel sin él, contra nada).
-  exigirDependencias(data.basePermissions ?? [], data.permissions)
+  // Contra el nivel de fábrica del que partió el editor, con la lista del SERVIDOR (quien llama no puede decir «ya venía así»; Codex
+  // r1 #1). Un panel que no lo dice (el de antes de este cambio) crea como antes (Codex r1 #3).
+  if (data.nivel) exigirDependencias(DEFAULT_PERMISSIONS[data.nivel], data.permissions)
   // Después del candado: lo que agrega el servidor no es algo que el llamador se esté otorgando, es lo que ya se veía.
   const permissions = conHistorialDelEquipo(data.permissions, data.withoutTeamSalesHistory === true)
 
