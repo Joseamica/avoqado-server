@@ -1115,7 +1115,7 @@
       ]
     },
     "dashboard/pedidos-en-linea/pagar-en-linea-pedidos-que-entran-solos": {
-      "sha256": "72a7bb7811eaa5f57f9165a1b0e4885bb0df2ad4885dd0667e4ae51e772b35b6",
+      "sha256": "c7a109525cdb436cc984f767ebb67e8fb88b3f5d145878c1ecf943a24ce77132",
       "requiredPermissions": [
         "online-orders:manage"
       ],
@@ -1644,7 +1644,7 @@
       "gateKind": "FEATURE"
     },
     "tpv/pedidos-en-linea/abrir-y-cobrar-pedidos-pagados-en-linea": {
-      "sha256": "7086a81020c6279bbd5495571f5770bb86e5b3188b8372a18372794981201880",
+      "sha256": "50f4e30d3b53e032789401c0bf06cd27cfb667826a81ceb540a85a9b26aa60df",
       "requiredPermissions": [
         "orders:update",
         "payments:create"

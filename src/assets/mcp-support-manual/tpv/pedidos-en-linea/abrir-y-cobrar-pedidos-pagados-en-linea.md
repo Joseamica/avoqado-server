@@ -10,7 +10,7 @@ requiredPermissions:
 money: true
 versionMin: 2.23.0
 sourceRepo: avoqado-tpv
-sourceRef: 3e48da7d652ab2e98c306c0b9510b30ea7671ec5
+sourceRef: 1b94d8bb04a59ec84665cb9bf55251dccf51e557
 deviceTested: 2026-11-21
 keywords:
   - pedido pagado en línea
@@ -32,7 +32,7 @@ Esto pasa cuando en el panel el negocio eligió «No, entran solos» y prendió 
 
 Mientras haya uno por abrir, la terminal suena cada 4 segundos (con el volumen de notificaciones), arriba sale «Pedido pagado en línea · ábrelo para cobrar» con *Ver* (con varios, «… (2 por abrir)») y el recuadro *Pedidos por pagar* del inicio dice «1 pagado en línea». En medio de un cobro con tarjeta la banda no sale, pero sigue sonando.
 
-Abrirlo cobra la tarjeta: pide el permiso de actualizar pedidos y el de cobrar (de fábrica, cocina no lo tiene). Sin ellos, el pedido dice «Pide a quien pueda cobrar que lo abra.» (en versiones anteriores, «Pide a quien pueda atender pedidos que lo abra.»). Si el negocio pide registrar la entrada o abrir la caja, la banda dice «Registra tu entrada para abrir el pedido pagado» o «Abre la caja para abrir el pedido pagado» (en versiones anteriores, «Abre tu turno…») hasta que lo hagas.
+Abrirlo cobra la tarjeta: los pagados en línea sólo le salen (y le suenan) a quien puede actualizar pedidos y cobrar; de fábrica, cocina no los ve. Si un pagado en línea dice «Pide a quien pueda atender pedidos que lo abra.», a tu usuario le falta el permiso de actualizar pedidos. Si el negocio pide registrar la entrada o abrir la caja, la banda dice «Registra tu entrada para abrir el pedido pagado» o «Abre la caja para abrir el pedido pagado» (en versiones anteriores, «Abre tu turno…») hasta que lo hagas.
 
 ## Pasos
 

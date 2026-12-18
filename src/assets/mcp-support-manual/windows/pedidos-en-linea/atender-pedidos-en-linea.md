@@ -9,7 +9,7 @@ requiredPermissions:
 money: true
 versionMin: 2.25.32
 sourceRepo: avoqado-android
-sourceRef: 4646d622b69bd457895ba2b0ba9ab703dd6b748b
+sourceRef: f7f5fb051f69a3f635a1416b1306a9072d974a27
 keywords:
   - pedidos en línea
   - tienda en línea
@@ -42,7 +42,7 @@ En *Más*, toca *Pedidos en línea*. Aceptar, rechazar, *Listo*, *Entregado* y *
 
 Si en el panel el negocio eligió «Sí, alguien del personal lo acepta», la tienda recibe pedidos mientras el POS Windows esté abierto y sin minimizar en cualquier pantalla, con la sesión de alguien con el permiso de actualizar pedidos: no hace falta dejar abierta la bandeja (desde la versión 2.25.52; en versiones anteriores, sólo con la bandeja abierta). Minimizado, cerrado o sin internet, a los 2 min la tienda queda fuera de línea (la clienta ve «El negocio no está conectado. Intenta en unos minutos.»); al volver a abrir o mostrar la ventana se abre sola.
 
-Si el negocio eligió «No, entran solos» y prendió «Pagar en línea», la clienta puede pagar con tarjeta al pedir: su dinero queda apartado y se cobra cuando una caja abre su pedido con *Abrir y cobrar*. No se pasa tarjeta: se cobra la tarjeta con la que pagó. Si nadie lo abre en 10 minutos (o antes, si cierra la tienda), se libera y no se le cobra. *Abrir y cobrar* cobra la tarjeta: pide el permiso de actualizar pedidos y el de cobrar (de fábrica, cocina no lo tiene). Sólo un POS actualizado muestra la sección «Pagados en línea · ábrelo para cobrar»: si no la ves, actualiza el POS.
+Si el negocio eligió «No, entran solos» y prendió «Pagar en línea», la clienta puede pagar con tarjeta al pedir: su dinero queda apartado y se cobra cuando una caja abre su pedido con *Abrir y cobrar*. No se pasa tarjeta: se cobra la tarjeta con la que pagó. Si nadie lo abre en 10 minutos (o antes, si cierra la tienda), se libera y no se le cobra. *Abrir y cobrar* cobra la tarjeta: los pagados en línea sólo le salen (y le suenan) a quien puede actualizar pedidos y cobrar; de fábrica, cocina no los ve. Sólo un POS actualizado muestra la sección «Pagados en línea · ábrelo para cobrar»: si no la ves, actualiza el POS.
 
 ## Pasos
 
@@ -68,7 +68,7 @@ Si el negocio eligió «No, entran solos» y prendió «Pagar en línea», la cl
 - Si aparece en *Más*, junto a *Pedidos en línea*, «Incluido en el Plan …», el plan del negocio no incluye los pedidos en línea.
 - Si la clienta ve «Este negocio no recibe pedidos en línea por el momento.» al pedir, la tienda está apagada en el panel o el plan del negocio no incluye los pedidos en línea.
 - Al abrir un pagado en línea, su comanda sale sola en un aparato con impresora. Si este POS no tiene impresora no avisa si salió en otra caja: confirma con cocina.
-- Si un pagado en línea dice «Pide a quien pueda cobrar que lo abra.» (en versiones anteriores, «Pide a quien pueda atender pedidos que lo abra.»), a tu usuario le falta el permiso de actualizar pedidos o el de cobrar.
+- Si en este POS no salen ni suenan los pagados en línea pero en otra caja sí: a tu usuario le falta el permiso de actualizar pedidos o el de cobrar (de fábrica, cocina no los ve). Si un pagado en línea dice «Pide a quien pueda atender pedidos que lo abra.», a tu usuario le falta el de actualizar pedidos.
 - Si su botón dice «Cobrándose en otra caja…», otra caja lo está abriendo: espera. Si al tocarlo sale «El pedido … ya está cerrado: no hay nada que abrir.», ya se entregó, se cerró o se devolvió.
 - El aviso de un pagado en línea suena con el sonido de notificaciones de Windows y no se silencia: suena hasta que una caja lo abre o hasta que se libera.
 - Si al tocar *Aceptar* en un pedido con tarjeta sale «Este pedido es con tarjeta en línea: se abre desde la caja (TPV o POS actualizados). No se aplicó nada.», tu POS no está actualizado: actualízalo o ábrelo desde otra caja actualizada.

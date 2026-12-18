@@ -1,7 +1,7 @@
 {
   "pagina": "tpv/pedidos-en-linea/abrir-y-cobrar-pedidos-pagados-en-linea",
   "sourceRepo": "avoqado-tpv",
-  "sourceRef": "3e48da7d652ab2e98c306c0b9510b30ea7671ec5",
+  "sourceRef": "1b94d8bb04a59ec84665cb9bf55251dccf51e557",
   "version": "2.22.2",
   "pasos": [
     {
@@ -49,7 +49,7 @@
     {
       "paso": 2,
       "archivo": "app/src/main/java/com/jaac/avoqado_tpv/features/onlineorders/presentation/PorPagarViewModel.kt",
-      "linea": 1353,
+      "linea": 1347,
       "cita": "else -> BotonDeAbrir(true, TextosPorPagar.ABRIR_Y_COBRAR)"
     },
     {
@@ -79,19 +79,19 @@
     {
       "paso": 3,
       "archivo": "app/src/main/java/com/jaac/avoqado_tpv/features/onlineorders/presentation/PorPagarViewModel.kt",
-      "linea": 1004,
+      "linea": 1002,
       "cita": "base.copy(abiertosAqui = l.abiertosAqui + vigente.orderId, toast = TextosPorPagar.abiertoEnPorEntregar(vigente.folio))"
     },
     {
       "paso": 3,
       "archivo": "app/src/main/java/com/jaac/avoqado_tpv/features/onlineorders/data/VigiaDeFolios.kt",
-      "linea": 163,
+      "linea": 153,
       "cita": "if (tarjetasQueAvisan(_estado.value, reloj()).isNotEmpty()) sonar()"
     },
     {
       "paso": 3,
       "archivo": "app/src/main/java/com/jaac/avoqado_tpv/features/onlineorders/data/VigiaDeFolios.kt",
-      "linea": 60,
+      "linea": 59,
       "cita": "* Ruling 68): así la tienda sólo ofrece la tarjeta mientras una caja pueda sonar y enseñarla. La comanda de lo ya cobrado sale de aquí"
     },
     {
@@ -167,27 +167,17 @@
     {
       "permiso": "payments:create",
       "archivo": "avoqado-server/src/controllers/mobile/onlineOrders.mobile.controller.ts",
-      "linea": 314
+      "linea": 323
     },
     {
       "permiso": "orders:update",
       "archivo": "app/src/main/java/com/jaac/avoqado_tpv/features/onlineorders/presentation/PorPagarViewModel.kt",
-      "linea": 538
-    },
-    {
-      "permiso": "payments:create",
-      "archivo": "app/src/main/java/com/jaac/avoqado_tpv/features/onlineorders/presentation/PorPagarViewModel.kt",
-      "linea": 542
+      "linea": 536
     },
     {
       "permiso": "orders:update",
       "archivo": "app/src/main/java/com/jaac/avoqado_tpv/features/onlineorders/presentation/PorPagarViewModel.kt",
-      "linea": 1348
-    },
-    {
-      "permiso": "payments:create",
-      "archivo": "app/src/main/java/com/jaac/avoqado_tpv/features/onlineorders/presentation/PorPagarViewModel.kt",
-      "linea": 1348
+      "linea": 1342
     }
   ],
   "plan": [],
@@ -200,12 +190,12 @@
     {
       "afirmacion": "Sin red el botón se apaga y nunca se encola",
       "archivo": "app/src/main/java/com/jaac/avoqado_tpv/features/onlineorders/presentation/PorPagarViewModel.kt",
-      "linea": 1352
+      "linea": 1346
     },
     {
       "afirmacion": "Con una lista vieja la terminal no suena",
       "archivo": "app/src/main/java/com/jaac/avoqado_tpv/features/onlineorders/data/VigiaDeFolios.kt",
-      "linea": 157
+      "linea": 147
     },
     {
       "afirmacion": "Abierta ya sin red: el aviso de «Pedidos por pagar · Sin conexión: …» (W1)",
@@ -262,7 +252,7 @@
     {
       "ruta": "Antes: suena cada 4 s",
       "archivo": "app/src/main/java/com/jaac/avoqado_tpv/features/onlineorders/data/VigiaDeFolios.kt",
-      "linea": 641
+      "linea": 631
     },
     {
       "ruta": "Antes: con el volumen de notificaciones",
@@ -297,7 +287,7 @@
     {
       "ruta": "Antes: …pero sigue sonando (el timbre no mira la pantalla)",
       "archivo": "app/src/main/java/com/jaac/avoqado_tpv/features/onlineorders/data/VigiaDeFolios.kt",
-      "linea": 157
+      "linea": 147
     },
     {
       "ruta": "Antes: sin orders:update o payments:create, «Pide a quien pueda cobrar que lo abra.»",
@@ -322,7 +312,7 @@
     {
       "ruta": "Problema: «Cobrándose en otra caja…»",
       "archivo": "app/src/main/java/com/jaac/avoqado_tpv/features/onlineorders/presentation/PorPagarViewModel.kt",
-      "linea": 1351
+      "linea": 1345
     },
     {
       "ruta": "Problema: «Este pedido ya se abrió» con *Ver en «Por entregar»*",
@@ -332,7 +322,7 @@
     {
       "ruta": "Problema: elige el aviso según dónde quedó",
       "archivo": "app/src/main/java/com/jaac/avoqado_tpv/features/onlineorders/presentation/PorPagarViewModel.kt",
-      "linea": 1022
+      "linea": 1020
     },
     {
       "ruta": "Problema: «Este pedido ya se cerró»",
@@ -347,7 +337,7 @@
     {
       "ruta": "Problema: «Confirmando el pago con el banco. Espera unos segundos.»",
       "archivo": "app/src/main/java/com/jaac/avoqado_tpv/features/onlineorders/presentation/PorPagarViewModel.kt",
-      "linea": 1007
+      "linea": 1005
     },
     {
       "ruta": "Problema: «No se pudo confirmar»",
@@ -392,12 +382,12 @@
     {
       "ruta": "Problema: con marca no salen Listo ni Entregado",
       "archivo": "app/src/main/java/com/jaac/avoqado_tpv/features/onlineorders/presentation/PorPagarViewModel.kt",
-      "linea": 1338
+      "linea": 1335
     },
     {
       "ruta": "Problema: «Por entregar» = ACCEPTED + READY (lo cerrado sale de la lista)",
       "archivo": "app/src/main/java/com/jaac/avoqado_tpv/features/onlineorders/presentation/PorPagarViewModel.kt",
-      "linea": 1356
+      "linea": 1350
     },
     {
       "ruta": "Problema: devolver es del panel, la terminal no devuelve estos pedidos",
@@ -412,7 +402,7 @@
     {
       "ruta": "Problema: la caja sólo avisa con la app al frente y el aviso a la vista",
       "archivo": "app/src/main/java/com/jaac/avoqado_tpv/features/onlineorders/data/VigiaDeFolios.kt",
-      "linea": 424
+      "linea": 414
     },
     {
       "ruta": "Problema: el panel dice si hoy se ofrece",
@@ -430,9 +420,9 @@
       "linea": 19
     },
     {
-      "ruta": "Problema: la caja sólo se anuncia como la que avisa si quien la usa puede abrir y cobrar",
-      "archivo": "app/src/main/java/com/jaac/avoqado_tpv/features/onlineorders/data/VigiaDeFolios.kt",
-      "linea": 431
+      "ruta": "Problema (D4): cocina no ve ni le suenan los pagados en línea (le falta orders:update o payments:create)",
+      "archivo": "avoqado-server/src/controllers/mobile/onlineOrders.mobile.controller.ts",
+      "linea": 260
     }
   ],
   "aparato": {
