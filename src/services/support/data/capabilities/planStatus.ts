@@ -1,7 +1,6 @@
-import { getPlanState, nombresDeLosPlanesDeTuPlan } from '@/services/dashboard/planState.service'
+import { getPlanState, nombresDeLosPlanesDeTuPlan, planesLibresPrendidos } from '@/services/dashboard/planState.service'
 import type { DataCapability } from '../catalog'
 import { renderPlan, type PlanData } from '../planText'
-import { PLANES_LIBRES_LISTOS } from '@/services/billing/planesLibresListos'
 
 /**
  * C5 · «Estado del plan»: lo que dice «Tu plan» en Facturación › Suscripciones del panel, leído con el mismo servicio que su ruta
@@ -38,7 +37,7 @@ export const planStatus: DataCapability<Record<string, never>, PlanData> = {
       nombresDeLosPlanesDeTuPlan(),
     ])
     // Coherencia B1 r1 #4: con planes libres, el plan local que manda se dice por su nombre; apagado, el texto de hoy.
-    return { ...state, nombres, ...(PLANES_LIBRES_LISTOS ? { planesLibres: true as const } : {}) }
+    return { ...state, nombres, ...(planesLibresPrendidos() ? { planesLibres: true as const } : {}) }
   },
   render: (scope, _params, state) => renderPlan(scope, state),
 }

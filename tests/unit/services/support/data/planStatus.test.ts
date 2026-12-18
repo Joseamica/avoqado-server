@@ -7,6 +7,7 @@
 jest.mock('@/services/dashboard/planState.service', () => ({
   getPlanState: jest.fn(),
   nombresDeLosPlanesDeTuPlan: () => jest.requireMock('@/services/billing/nombresDeLosPlanes').nombresDeLosPlanes(),
+  planesLibresPrendidos: () => jest.requireMock('@/services/billing/planesLibresListos').PLANES_LIBRES_LISTOS,
 }))
 jest.mock('@/services/billing/nombresDeLosPlanes', () => ({
   nombresDeLosPlanes: jest.fn().mockResolvedValue({ FREE: 'Gratis', PRO: 'Pro', PREMIUM: 'Premium' }),

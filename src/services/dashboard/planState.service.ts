@@ -492,6 +492,11 @@ export function nombresDeLosPlanesDeTuPlan(): Promise<NombresDeLosPlanes> {
   return nombresDeLosPlanes()
 }
 
+/** Coherencia B1 r1 #4: si planes libres está prendido, para el bot (`plan_status`), que sólo lee por los servicios del panel. */
+export function planesLibresPrendidos(): boolean {
+  return PLANES_LIBRES_LISTOS
+}
+
 /**
  * Assemble the full PlanState for a venue. Tolerant: a Stripe outage degrades to
  * nulls for the Stripe-derived fields but never throws (the card still renders).
