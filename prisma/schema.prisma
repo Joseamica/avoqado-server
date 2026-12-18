@@ -6301,7 +6301,7 @@ model HybridPurchase {
   importeMaximoCents   Int?
   // SQL partial UNIQUE (venueId) permits only one nonterminal accepted intent.
   // SQL partial UNIQUE (cobroAlVencerId) WHERE cobroSinLaDuena AND status NOT IN ('CANCELLED','EXPIRED'): un apunte tiene a lo más
-  // un cobro automático VIVO (migración 20261218020000); uno cerrado no impide el siguiente.
+  // un cobro automático VIVO (migración 20261219010000); uno cerrado no impide el siguiente.
 
   @@unique([venueId, clientKey])
   @@index([venueId, createdAt, id])
