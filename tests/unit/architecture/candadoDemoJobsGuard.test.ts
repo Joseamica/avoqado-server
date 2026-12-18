@@ -57,7 +57,7 @@ const NUNCA_TOCAN_UN_DEMO: Record<string, string> = {
   'conciliar-prepagos.job.ts':
     'no manda nada: lee las facturas pagadas de Stripe y abre casos en la bandeja de casos de dinero de Avoqado (llega a stripe.service, que importa el correo)',
   'planes-libres-vigilante.job.ts':
-    'sus avisos del plan salen con conNegocio(venueId) en planesLibres/avisosDelPlan.service (la prueba de abajo lo exige); el barrido y el vigilante no mandan nada',
+    'el barrido sólo deja su PASO_A_GRATIS PENDIENTE; los avisos salen por mandarAviso con conNegocio(venueId) (la prueba de abajo lo exige); el vigilante no manda nada',
   'plan-renewal-reminder.job.ts': 'planes de Stripe; el demo no puede contratar (capa 1)',
   'plan-winback.job.ts': 'planes de Stripe; el demo no puede contratar (capa 1)',
   'platform-charge-digest.job.ts':

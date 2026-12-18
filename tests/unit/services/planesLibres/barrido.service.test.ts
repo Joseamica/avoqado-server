@@ -1,5 +1,6 @@
-// D2: el barrido de los 3 días — candado ocupado, otro plan que sigue y el paso a Gratis (auditoría dentro de la transacción y el
-// correo DESPUÉS del commit), que un correo o un negocio que fallan no tumban la pasada, y la paginación. Lo que escriben los contratos y
+// D2: el barrido de los 3 días — candado ocupado, otro plan que sigue y el paso a Gratis (auditoría y aviso PENDIENTE dentro de la
+// transacción; el correo NO lo manda el barrido: sale por el reintento del trabajo), que «qué manda ahora» se decide con el reloj de este
+// momento (no con el `ahora` de la pasada), que un negocio que falla no tumba la pasada, y la paginación. Lo que escriben los contratos y
 // qué plan manda se simulan (sus propias pruebas); contra Postgres: `tests/integration/planesLibres/barrido.integration.test.ts`.
 import { prismaMock } from '@tests/__helpers__/setup'
 
@@ -45,6 +46,8 @@ let orden: string[]
 
 beforeEach(() => {
   orden = []
+  // El reloj de este momento = el de la pasada, salvo en las pruebas que lo adelantan.
+  jest.spyOn(Date, 'now').mockReturnValue(AHORA.getTime())
   ;(tomarCandadosDelPlan as jest.Mock).mockResolvedValue(true)
   ;(planQueManda as jest.Mock).mockResolvedValue(plan('NINGUNO'))
   ;(terminarContratoLocal as jest.Mock).mockResolvedValue(undefined)
@@ -118,7 +121,7 @@ describe('barrerNegocio', () => {
     },
   )
 
-  it('NINGUNO → A_GRATIS: termina cada uno en el fin de sus concesiones, deja el tier, audita y manda el correo DESPUÉS del commit', async () => {
+  it('NINGUNO → A_GRATIS: termina cada uno en el fin de sus concesiones, deja el tier, audita y deja el aviso PENDIENTE, sin mandar el correo', async () => {
     expect(await barrerNegocio(V, AHORA)).toBe('A_GRATIS')
     // La prueba en su fin + 3 días; la prórroga en su `endsAt` exacto (sin gracia).
     expect(terminarContratoLocal).toHaveBeenCalledWith(prismaMock, PRUEBA.id, FIN_DE_LA_PRUEBA)
@@ -137,26 +140,52 @@ describe('barrerNegocio', () => {
       data: { contratos: [PRUEBA.id, PRORROGA.id], fin: FIN_DE_LA_PRUEBA.toISOString() },
     })
     // El día del corte en la zona del negocio (17-dic en CDMX, aunque en UTC ya sea 18), como medianoche UTC: el aviso nace PENDIENTE
-    // en la misma transacción y se manda después del commit.
+    // en la misma transacción y lo manda el reintento del trabajo (Codex b1d r1 #2: un Resend lento no frena el corte de los demás).
     const paraFecha = new Date('2026-12-17T00:00:00.000Z')
     expect(prismaMock.avisoDelPlan.createMany).toHaveBeenCalledWith({
       data: [{ venueId: V, tipo: 'PASO_A_GRATIS', paraFecha }],
       skipDuplicates: true,
     })
-    expect(mandarAviso).toHaveBeenCalledWith(V, 'PASO_A_GRATIS', paraFecha, undefined, AHORA)
-    expect(orden).toEqual(['auditoria', 'aviso', 'commit', 'correo'])
+    expect(mandarAviso).not.toHaveBeenCalled()
+    expect(orden).toEqual(['auditoria', 'aviso', 'commit'])
   })
 
   it('una zona rota en el negocio → el día del corte se cuenta en la zona por defecto (CDMX)', async () => {
     prismaMock.venue.findUnique.mockResolvedValue({ timezone: 'No/Existe' } as never)
     await barrerNegocio(V, AHORA)
-    expect(mandarAviso).toHaveBeenCalledWith(V, 'PASO_A_GRATIS', new Date('2026-12-17T00:00:00.000Z'), undefined, AHORA)
+    expect(prismaMock.avisoDelPlan.createMany).toHaveBeenCalledWith({
+      data: [{ venueId: V, tipo: 'PASO_A_GRATIS', paraFecha: new Date('2026-12-17T00:00:00.000Z') }],
+      skipDuplicates: true,
+    })
   })
 
-  it('el correo que lanza no tumba el barrido: A_GRATIS y un aviso en el log (el aviso queda PENDIENTE para el reintento)', async () => {
-    ;(mandarAviso as jest.Mock).mockRejectedValue(new Error('Resend caído'))
+  it('decide «qué manda ahora» con el reloj de este momento: un plan que empezó después de arrancar la pasada lo cubre (Codex b1d r1 #1)', async () => {
+    // La pasada arrancó a las 22:00 y llega a este negocio a las 22:02; un plan nuevo empezó a las 22:01.
+    const reloj = new Date(AHORA.getTime() + 2 * MIN)
+    jest.spyOn(Date, 'now').mockReturnValue(reloj.getTime())
+    ;(planQueManda as jest.Mock).mockImplementation(async (_v: string, t: Date) =>
+      plan(t.getTime() >= AHORA.getTime() + MIN ? 'LOCAL' : 'NINGUNO'),
+    )
+    expect(await barrerNegocio(V, AHORA)).toBe('SIGUE')
+    expect(planQueManda).toHaveBeenCalledWith(V, reloj, prismaMock)
+    // Lo vencido se sigue eligiendo con el `ahora` de la pasada.
+    expect((prismaMock.contratoLocal.findMany.mock.calls[0][0] as any).where.OR[0]).toEqual({ tipo: 'PRORROGA', endsAt: { lte: AHORA } })
+    expect(sincronizarTierDelNegocio).not.toHaveBeenCalled()
+    expect(writeLegacyActivityAuditTx).not.toHaveBeenCalled()
+    expect(prismaMock.avisoDelPlan.createMany).not.toHaveBeenCalled()
+  })
+
+  it('el tier del paso a Gratis también se escribe con el reloj de este momento; un `ahora` adelantado al reloj se respeta', async () => {
+    const reloj = new Date(AHORA.getTime() + 2 * MIN)
+    jest.spyOn(Date, 'now').mockReturnValue(reloj.getTime())
     expect(await barrerNegocio(V, AHORA)).toBe('A_GRATIS')
-    expect(logger.warn).toHaveBeenCalledWith(expect.any(String), expect.objectContaining({ venueId: V }))
+    expect(sincronizarTierDelNegocio).toHaveBeenCalledWith(prismaMock, V, reloj)
+
+    jest.clearAllMocks()
+    jest.spyOn(Date, 'now').mockReturnValue(AHORA.getTime() - HORA)
+    await barrerNegocio(V, AHORA)
+    expect(planQueManda).toHaveBeenCalledWith(V, AHORA, prismaMock)
+    expect(sincronizarTierDelNegocio).toHaveBeenCalledWith(prismaMock, V, AHORA)
   })
 
   it('la transacción falla → lanza y no manda correo', async () => {

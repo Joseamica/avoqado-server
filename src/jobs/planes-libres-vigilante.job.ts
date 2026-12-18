@@ -13,9 +13,11 @@ type CronHandle = Pick<CronJob, 'start' | 'stop'>
  * el orden y que dos vueltas del mismo horario no se encimen. Corre siempre, con el interruptor apagado también: sin contratos locales
  * las lecturas salen vacías.
  *
- * - Cada 5 min (`runNow`): el barrido de los 3 días (D2) → el reintento de correos pendientes (D4) → el vigilante del equipo (D8).
- *   Cada paso, en su propio try/catch, para que uno que falla no frene a los demás. El vigilante va al final y su error sigue
- *   saliendo como antes (el horario lo registra), igual que su resultado.
+ * - Cada 5 min (`runNow`): el barrido de los 3 días (D2) → el vigilante del equipo (D8), y al final se lanza, SIN esperarlo, el
+ *   reintento de correos pendientes (D4; ahí sale también «pasó a Gratis», que el barrido sólo deja PENDIENTE). Así un Resend lento no
+ *   frena el corte ni el vigilante de la siguiente vuelta (Codex b1d r1 #2). El reintento tiene su propia guarda: dos no se enciman. El
+ *   barrido y el reintento, cada uno en su try/catch; el vigilante, como antes: su error sale (el horario lo registra), igual que su
+ *   resultado.
  * - Cada hora de 9 a 20 (`runAvisos`): los avisos del día (D4), con su propia guarda.
  */
 export class PlanesLibresVigilanteJob {
@@ -23,6 +25,7 @@ export class PlanesLibresVigilanteJob {
   private readonly cronAvisos: CronHandle
   private corriendo = false
   private corriendoAvisos = false
+  private reintentando = false
 
   constructor(deps: { cron?: CronHandle; cronAvisos?: CronHandle } = {}) {
     this.cron =
@@ -77,13 +80,24 @@ export class PlanesLibresVigilanteJob {
           })
         }
       })
+      return await pasadaDelVigilante()
+    } finally {
+      this.corriendo = false
+      void this.reintentar()
+    }
+  }
+
+  /** Los correos pendientes, fuera de la vuelta: nadie lo espera y, si el anterior sigue en pie, no lanza otro. */
+  private async reintentar(): Promise<void> {
+    if (this.reintentando) return
+    this.reintentando = true
+    try {
       await this.paso('el reintento de avisos pendientes', async () => {
         const mandados = await reintentarAvisosPendientes(new Date())
         if (mandados > 0) logger.info('Planes libres: avisos pendientes enviados', { mandados })
       })
-      return await pasadaDelVigilante()
     } finally {
-      this.corriendo = false
+      this.reintentando = false
     }
   }
 

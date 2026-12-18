@@ -419,8 +419,12 @@ function decidir(
 
 /** Lee el lote (consultas fijas), la vigente y las versiones que nombran sus contratos (una por número), y decide en memoria. */
 async function resolverLote(venueIds: string[], ahora: Date, db: Db): Promise<Map<string, PlanQueManda>> {
+  return decidirLote(await leerLote(venueIds, ahora, db, true), ahora, db)
+}
+
+/** Decide lo ya leído: la vigente y las versiones que nombran sus contratos (una lectura por número). */
+async function decidirLote(leidos: Map<string, Leido>, ahora: Date, db: Db): Promise<Map<string, PlanQueManda>> {
   const cache = nuevasVersiones()
-  const leidos = await leerLote(venueIds, ahora, db, true)
   const vigente = await vigenteV2(db, cache)
   const versiones = new Map<number, PlanOfferDefinitionV2 | null>()
   for (const l of leidos.values())
@@ -436,6 +440,26 @@ export async function planQueManda(venueId: string, ahora: Date, db: Db = prisma
 
 export async function finDeCobertura(venueId: string, ahora: Date, db: Db = prisma): Promise<Date | null> {
   return coberturaDe((await leerLote([venueId], ahora, db, false)).get(venueId) as Leido, ahora)
+}
+
+/**
+ * El plan que TERMINA la cobertura de hoy (Codex b1d r1 #3): de lo que acaba justo en `finDeCobertura`, el que mandaría en su último
+ * instante. Es el que nombran los avisos de vencimiento: con una cortesía Pro hasta el 14 sobre un prepago Básico hasta el 20, hoy manda
+ * el Pro, pero lo que vence el 20 es el Básico. Misma lectura y misma regla que `planQueManda`; sin cobertura (o sin plan al final), null.
+ */
+export async function planQueTerminaLaCobertura(venueId: string, ahora: Date, db: Db = prisma): Promise<PlanQueManda | null> {
+  const l = (await leerLote([venueId], ahora, db, false)).get(venueId) as Leido
+  const fin = coberturaDe(l, ahora)?.getTime()
+  if (fin === undefined) return null
+  const alFin: Leido = {
+    locales: l.locales.filter(c => c.tipo !== 'PRORROGA' && c.endsAt.getTime() === fin),
+    hibridos: l.hibridos
+      .map(c => ({ ...c, periodos: c.periodos.filter(p => p.endsAt.getTime() === fin) }))
+      .filter(c => c.periodos.length > 0),
+    clasico: null,
+  }
+  const plan = (await decidirLote(new Map([[venueId, alFin]]), new Date(fin - 1), db)).get(venueId) as PlanQueManda
+  return plan.fuente === 'NINGUNO' ? null : plan
 }
 
 export async function sigueEnSuPlan(venueId: string, ahora: Date, db: Db = prisma): Promise<boolean> {

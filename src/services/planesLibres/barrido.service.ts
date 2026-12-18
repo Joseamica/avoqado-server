@@ -1,7 +1,8 @@
 /**
  * Planes libres D2 (E11): el barrido de los 3 días. Cuando la gracia de un plan local ya pasó (nunca antes), termina sus contratos
- * vencidos y, si ningún otro plan cubre al negocio, lo deja en Gratis (también `Venue.planTier`, para las apps viejas) con su auditoría;
- * después del commit pide el correo «Tu negocio pasó a Gratis». Lo corre la pasada de 5 min del vigilante (D3).
+ * vencidos y, si ningún otro plan cubre al negocio, lo deja en Gratis (también `Venue.planTier`, para las apps viejas) con su auditoría
+ * y el aviso «Tu negocio pasó a Gratis» PENDIENTE. El correo no lo manda el barrido: sale por el reintento del trabajo (Codex b1d r1 #2,
+ * un Resend lento no frena el corte de los demás). Lo corre la pasada de 5 min del vigilante (D3).
  *
  * Decisiones (contexto del bloque D, 1, 3, 4 y 5): no busca CONFIRMANDO ni crea PRÓRROGAS (una confirmación en curso tiene los candados:
  * el barrido sale con CANDADO y vuelve en la siguiente pasada); no recorta el equipo (lo hace el vigilante 24 h después); «pasó a Gratis»
@@ -14,7 +15,7 @@ import { writeLegacyActivityAuditTx } from '@/services/activityAudit.service'
 import { zonaValida } from '@/utils/datetime'
 import prisma from '@/utils/prismaClient'
 import { retry, shouldRetryDbConnectionError } from '@/utils/retry'
-import { diaLocal, mandarAviso } from './avisosDelPlan.service'
+import { diaLocal } from './avisosDelPlan.service'
 import { finDeLasConcesiones, sincronizarTierDelNegocio, terminarContratoLocal } from './contratoLocal.service'
 import { GRACIA_DIAS, planQueManda, TIMEOUT_CON_ESPERA_DEL_CANDADO_MS, tomarCandadosDelPlan } from './planQueManda'
 
@@ -80,11 +81,12 @@ export async function barrerVencidos(ahora: Date): Promise<ResultadoDelBarrido> 
 
 /**
  * UN negocio, en una transacción con los candados del plan sin esperar: termina sus contratos vencidos en el fin de sus concesiones y,
- * si después no manda ningún plan, lo deja en Gratis con su auditoría y registra el aviso PENDIENTE. El correo sale después del commit y
- * nunca tumba el barrido.
+ * si después no manda ningún plan, lo deja en Gratis con su auditoría y registra el aviso PENDIENTE (el correo lo manda el reintento).
+ * Lo vencido se elige con el `ahora` de la pasada; «qué manda ahora» se decide con el reloj de este momento (Codex b1d r1 #1): la pasada
+ * pudo empezar minutos antes y un plan que empezó mientras tanto ya cubre al negocio.
  */
 export async function barrerNegocio(venueId: string, ahora: Date): Promise<'A_GRATIS' | 'SIGUE' | 'CANDADO'> {
-  const corte = await prisma.$transaction(
+  return prisma.$transaction(
     async tx => {
       if (!(await tomarCandadosDelPlan(tx, venueId, { esperar: false }))) return 'CANDADO' as const
       // Otra vez bajo el candado: otro barrido o una confirmación pudo cambiarlos desde la lectura de la pasada.
@@ -95,15 +97,15 @@ export async function barrerNegocio(venueId: string, ahora: Date): Promise<'A_GR
         take: VENCIDOS_POR_NEGOCIO,
       })
       if (!contratos.length) return 'SIGUE' as const
+      const reloj = new Date(Math.max(ahora.getTime(), Date.now()))
       let fin = new Date(0)
       for (const c of contratos) {
         const cuando = finDeLasConcesiones(c)
         await terminarContratoLocal(tx, c.id, cuando)
         if (cuando > fin) fin = cuando
       }
-      if ((await planQueManda(venueId, ahora, tx)).fuente !== 'NINGUNO') return 'SIGUE' as const
-      // `terminarContratoLocal` ya lo escribió con su propio reloj; con el de la pasada queda en Gratis para las apps viejas.
-      await sincronizarTierDelNegocio(tx, venueId, ahora)
+      if ((await planQueManda(venueId, reloj, tx)).fuente !== 'NINGUNO') return 'SIGUE' as const
+      await sincronizarTierDelNegocio(tx, venueId, reloj)
       await writeLegacyActivityAuditTx(tx, {
         action: 'PLAN_PASO_A_GRATIS',
         entity: 'Venue',
@@ -112,21 +114,12 @@ export async function barrerNegocio(venueId: string, ahora: Date): Promise<'A_GR
         staffId: null,
         data: { contratos: contratos.map(c => c.id), fin: fin.toISOString() },
       })
-      // El aviso se registra PENDIENTE con el corte: si el envío de después truena antes de registrarlo, el reintento lo encuentra.
+      // El aviso se registra PENDIENTE con el corte; lo manda el reintento del trabajo.
       const negocio = await tx.venue.findUnique({ where: { id: venueId }, select: { timezone: true } })
       const paraFecha = diaLocal(fin, zonaValida(negocio?.timezone))
       await tx.avisoDelPlan.createMany({ data: [{ venueId, tipo: 'PASO_A_GRATIS', paraFecha }], skipDuplicates: true })
-      return paraFecha
+      return 'A_GRATIS' as const
     },
     { timeout: TIMEOUT_CON_ESPERA_DEL_CANDADO_MS },
   )
-  if (!(corte instanceof Date)) return corte
-
-  try {
-    await mandarAviso(venueId, 'PASO_A_GRATIS', corte, undefined, ahora)
-  } catch (error) {
-    // El corte ya quedó: el aviso sigue PENDIENTE y lo retoma `reintentarAvisosPendientes`.
-    logger.warn('Barrido de planes libres: el correo «pasó a Gratis» no salió; se reintenta después', { venueId, error })
-  }
-  return 'A_GRATIS'
 }

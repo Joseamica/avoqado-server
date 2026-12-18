@@ -1,7 +1,8 @@
 /**
- * Planes libres D3: el trabajo de cada 5 minutos barre los contratos vencidos (D2), reintenta los correos pendientes (D4) y luego corre
- * el vigilante de siempre; y un segundo horario, cada hora de 9 a 20, manda los avisos del día (D4). Los tres servicios van mockeados
- * (su lógica está en sus propias pruebas); aquí, el orden, el aislamiento de cada paso y que dos vueltas no se encimen.
+ * Planes libres D3: el trabajo de cada 5 minutos barre los contratos vencidos (D2) y corre el vigilante de siempre, y al final lanza el
+ * reintento de correos pendientes (D4) SIN esperarlo (Codex b1d r1 #2: un Resend lento no frena el corte ni el vigilante); un segundo
+ * horario, cada hora de 9 a 20, manda los avisos del día (D4). Los tres servicios van mockeados (su lógica está en sus propias pruebas);
+ * aquí, el orden, el aislamiento de cada paso y que dos vueltas (o dos reintentos) no se encimen.
  */
 import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
@@ -25,6 +26,8 @@ import { DATABASE_JOB_SCHEDULES } from '@/jobs/jobSchedules'
 const RESULTADO_VIGILANTE = { revisados: 3, recortados: 1, fallidos: 0 }
 const BARRIDO_VACIO = { revisados: 0, aGratis: [], pospuestos: [] }
 const cron = () => ({ start: jest.fn(), stop: jest.fn() })
+/** Deja correr lo que la vuelta lanzó sin esperar (el reintento). */
+const despues = () => new Promise(r => setImmediate(r))
 const nuevo = () => {
   const principal = cron()
   const avisos = cron()
@@ -40,7 +43,7 @@ beforeEach(() => {
 })
 
 describe('PlanesLibresVigilanteJob · cada 5 minutos', () => {
-  it('barre, luego reintenta los correos pendientes y al final corre el vigilante, y devuelve lo del vigilante como siempre', async () => {
+  it('barre, corre el vigilante y al final lanza el reintento de correos; devuelve lo del vigilante como siempre', async () => {
     const orden: string[] = []
     mockBarrer.mockImplementation(async () => (orden.push('barrido'), BARRIDO_VACIO))
     mockReintentar.mockImplementation(async () => (orden.push('reintento'), 0))
@@ -48,9 +51,32 @@ describe('PlanesLibresVigilanteJob · cada 5 minutos', () => {
     const { job } = nuevo()
 
     expect(await job.runNow()).toEqual(RESULTADO_VIGILANTE)
-    expect(orden).toEqual(['barrido', 'reintento', 'vigilante'])
+    await despues()
+    expect(orden).toEqual(['barrido', 'vigilante', 'reintento'])
     expect(mockBarrer).toHaveBeenCalledWith(expect.any(Date))
     expect(mockReintentar).toHaveBeenCalledWith(expect.any(Date))
+  })
+
+  it('el reintento no se espera: con Resend colgado la vuelta termina, la siguiente corre y no lanza otro reintento encima (Codex b1d r1 #2)', async () => {
+    let soltar!: (n: number) => void
+    mockReintentar.mockReturnValue(new Promise<number>(r => (soltar = r)))
+    const { job } = nuevo()
+
+    const colgada = new Promise(r => setTimeout(() => r('colgada'), 200))
+    expect(await Promise.race([job.runNow(), colgada])).toEqual(RESULTADO_VIGILANTE)
+    expect(mockReintentar).toHaveBeenCalledTimes(1)
+
+    // La siguiente vuelta barre y corre el vigilante; el reintento anterior sigue en pie, así que no lanza otro.
+    expect(await job.runNow()).toEqual(RESULTADO_VIGILANTE)
+    expect(mockBarrer).toHaveBeenCalledTimes(2)
+    expect(mockVigilante).toHaveBeenCalledTimes(2)
+    expect(mockReintentar).toHaveBeenCalledTimes(1)
+
+    // Cuando termina, la siguiente vuelta lo vuelve a lanzar.
+    soltar(0)
+    await despues()
+    await job.runNow()
+    expect(mockReintentar).toHaveBeenCalledTimes(2)
   })
 
   it('un paso que lanza se registra y no impide los demás', async () => {
@@ -60,28 +86,36 @@ describe('PlanesLibresVigilanteJob · cada 5 minutos', () => {
     const { job } = nuevo()
 
     expect(await job.runNow()).toEqual(RESULTADO_VIGILANTE)
+    await despues()
     expect(mockVigilante).toHaveBeenCalledTimes(1)
     expect(logger.error).toHaveBeenCalledTimes(2)
     expect(logger.error).toHaveBeenCalledWith(expect.stringContaining('barrido'), expect.objectContaining({ error: falla }))
+    expect(logger.error).toHaveBeenCalledWith(expect.stringContaining('reintento'), expect.objectContaining({ error: expect.any(Error) }))
   })
 
-  it('el reintento corre aunque el barrido falle, y el vigilante aunque falle el reintento', async () => {
+  it('el vigilante y el reintento corren aunque el barrido falle; un reintento que lanza no toca la siguiente vuelta', async () => {
     mockBarrer.mockRejectedValue(new Error('x'))
     const { job } = nuevo()
     await job.runNow()
+    await despues()
+    expect(mockVigilante).toHaveBeenCalledTimes(1)
     expect(mockReintentar).toHaveBeenCalledTimes(1)
 
     mockBarrer.mockResolvedValue(BARRIDO_VACIO)
     mockReintentar.mockRejectedValue(new Error('y'))
     await job.runNow()
-    expect(mockVigilante).toHaveBeenCalledTimes(2)
+    await despues()
+    expect(await job.runNow()).toEqual(RESULTADO_VIGILANTE)
+    expect(mockVigilante).toHaveBeenCalledTimes(3)
   })
 
-  it('si el vigilante lanza, la vuelta lanza como hoy (el horario lo registra) y suelta la guarda', async () => {
+  it('si el vigilante lanza, la vuelta lanza como hoy (el horario lo registra), suelta la guarda y el reintento sale igual', async () => {
     mockVigilante.mockRejectedValueOnce(new Error('vigilante caído'))
     const { job } = nuevo()
 
     await expect(job.runNow()).rejects.toThrow('vigilante caído')
+    await despues()
+    expect(mockReintentar).toHaveBeenCalledTimes(1)
     expect(await job.runNow()).toEqual(RESULTADO_VIGILANTE)
   })
 
@@ -105,11 +139,13 @@ describe('PlanesLibresVigilanteJob · cada 5 minutos', () => {
   it('el barrido y el reintento sólo dejan rastro en el log si hicieron algo', async () => {
     const { job } = nuevo()
     await job.runNow()
+    await despues()
     expect(logger.info).not.toHaveBeenCalled()
 
     mockBarrer.mockResolvedValue({ revisados: 2, aGratis: ['v1'], pospuestos: [{ venueId: 'v2', motivo: 'CANDADO' }] })
     mockReintentar.mockResolvedValue(3)
     await job.runNow()
+    await despues()
     expect(logger.info).toHaveBeenCalledTimes(2)
   })
 })

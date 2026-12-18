@@ -4,6 +4,13 @@ import { prismaMock } from '@tests/__helpers__/setup'
 import { definicionV2DePrueba, punteroA } from '@tests/__helpers__/planOfferFixtures'
 
 jest.mock('@/services/planesLibres/planQueManda', () => ({ planQueManda: jest.fn() }))
+let mockListos = true
+jest.mock('@/services/billing/planesLibresListos', () => ({
+  ...jest.requireActual('@/services/billing/planesLibresListos'),
+  get PLANES_LIBRES_LISTOS() {
+    return mockListos
+  },
+}))
 
 import { planQueManda } from '@/services/planesLibres/planQueManda'
 import { registrarToqueCerrado, sugerenciaDeSubida } from '@/services/planesLibres/toques.service'
@@ -38,6 +45,7 @@ const SOLO_BASICO = 'LOYALTY_PROGRAM'
 
 beforeEach(() => {
   jest.clearAllMocks()
+  mockListos = true
   manda()
   toques({})
   prismaMock.planOfferPointer.findUnique.mockReset().mockResolvedValue(
@@ -99,6 +107,33 @@ describe('registrarToqueCerrado', () => {
   it('sin persona (staffId null) también cuenta, y busca «sin persona»', async () => {
     await registrarToqueCerrado(V, null, 'INVENTORY_TRACKING', ahora)
     expect((prismaMock.toqueDeFuncionCerrada.findFirst.mock.calls[0][0] as any).where.staffId).toBeNull()
+    expect(prismaMock.toqueDeFuncionCerrada.create).toHaveBeenCalledTimes(1)
+  })
+
+  it('con planes libres apagado no guarda nada ni lee nada (el 204 de la ruta, sin escribir; Codex b1d r1 #6)', async () => {
+    mockListos = false
+    await expect(registrarToqueCerrado(V, 'cstaff', 'INVENTORY_TRACKING', ahora)).resolves.toBeUndefined()
+    expect(prismaMock.feature.findUnique).not.toHaveBeenCalled()
+    expect(prismaMock.$queryRaw).not.toHaveBeenCalled()
+    expect(prismaMock.toqueDeFuncionCerrada.create).not.toHaveBeenCalled()
+  })
+
+  it('una función que el plan que manda ya trae no se anota: con contrato, la de su contrato (Codex b1d r1 #6)', async () => {
+    manda({ fuente: 'LOCAL', planId: 'BASICO_2', planName: 'Básico', rango: 1, featureCodes: ['LOYALTY_PROGRAM', 'RESERVATIONS'] })
+    await registrarToqueCerrado(V, 'cstaff', 'LOYALTY_PROGRAM', ahora)
+    expect(prismaMock.$queryRaw).not.toHaveBeenCalled()
+    expect(prismaMock.toqueDeFuncionCerrada.create).not.toHaveBeenCalled()
+    expect(planQueManda).toHaveBeenCalledWith(V, ahora)
+    // Una que su contrato no trae sí se anota.
+    await registrarToqueCerrado(V, 'cstaff', 'INVENTORY_TRACKING', ahora)
+    expect(prismaMock.toqueDeFuncionCerrada.create).toHaveBeenCalledTimes(1)
+  })
+
+  it('con un clásico (featureCodes null) cuenta lo que trae ese plan en la vigente, igual que «Sube a…»', async () => {
+    manda({ fuente: 'CLASICO', planId: 'PRO', planName: 'Pro', rango: 2, featureCodes: null })
+    await registrarToqueCerrado(V, 'cstaff', SOLO_BASICO, ahora)
+    expect(prismaMock.toqueDeFuncionCerrada.create).not.toHaveBeenCalled()
+    await registrarToqueCerrado(V, 'cstaff', SOLO_PREMIUM, ahora)
     expect(prismaMock.toqueDeFuncionCerrada.create).toHaveBeenCalledTimes(1)
   })
 

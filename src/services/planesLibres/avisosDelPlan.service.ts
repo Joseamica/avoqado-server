@@ -5,8 +5,10 @@
  *   - VENCE_7D / VENCE_1D / VENCE_HOY: manda un plan LOCAL y su fin de cobertura (sin la gracia) cae a 7, 1 o 0 días de calendario
  *     en la zona del negocio. Con tarjeta viva (HIBRIDO sin `cancelAt`) sólo VENCE_7D, «Tu tarjeta se cobrará el <fecha>». Un
  *     negocio con un intento AVISADO (ya avisó que pagó) no recibe ninguno.
- *   - PASO_A_GRATIS lo pide el barrido (D2) tras su commit; GRATIS_7D sale 7 días después de un PASO_A_GRATIS enviado. Los dos sólo si
- *     el negocio sigue sin plan (fuente NINGUNO).
+ *     El correo nombra el plan que TERMINA la cobertura (`planQueTerminaLaCobertura`), no el que manda hoy (Codex b1d r1 #3).
+ *   - PASO_A_GRATIS lo registra PENDIENTE el barrido (D2) y lo manda el reintento del trabajo; GRATIS_7D sale 7 días después del
+ *     PASO_A_GRATIS enviado MÁS RECIENTE del negocio (Codex b1d r1 #4). Los dos sólo si el negocio sigue sin plan (fuente NINGUNO), y
+ *     nombran el plan que terminó en ESE corte.
  *   - COBRO_FALLIDO e IMPORTE_CAMBIO son del bloque E.
  *
  * Una vez, aunque el proceso muera o se pierda la respuesta: la fila `AvisoDelPlan` (única por negocio, tipo y `paraFecha`) se registra,
@@ -26,7 +28,7 @@ import { DEFAULT_TIMEZONE, zonaValida } from '@/utils/datetime'
 import prisma from '@/utils/prismaClient'
 import { retry, shouldRetryDbConnectionError } from '@/utils/retry'
 import { cuentaParaTransferir } from './pagoManual/intentos.service'
-import { GRACIA_DIAS, planQueManda, type PlanQueManda } from './planQueManda'
+import { GRACIA_DIAS, planQueManda, planQueTerminaLaCobertura, type PlanQueManda } from './planQueManda'
 import { sugerenciaDeSubida } from './toques.service'
 
 /** «4-ene» en la zona del negocio (el mismo de los depósitos y la cotización). */
@@ -119,12 +121,16 @@ async function armarCorreo(
 
   if (tipo === 'PASO_A_GRATIS' || tipo === 'GRATIS_7D') {
     if ((await planQueManda(venueId, ahora)).fuente !== 'NINGUNO') return null
-    const ultimo = await prisma.contratoLocal.findFirst({
-      where: { venueId, endedAt: { not: null } },
-      orderBy: { endedAt: 'desc' },
-      select: { planId: true },
+    // El plan que terminó en ESE corte (su fin de concesiones cae en el día `dia` del negocio), no el último que se terminó: después
+    // del corte pudo terminarse otro (Codex b1d r1 #4). Con varios ese día, el último en terminar (el `fin` del corte).
+    const delDia = await prisma.contratoLocal.findMany({
+      where: { venueId, endedAt: { gte: new Date(dia.getTime() - DIA_MS), lt: new Date(dia.getTime() + 2 * DIA_MS) } },
+      select: { planId: true, endedAt: true },
+      orderBy: [{ endedAt: 'desc' }, { id: 'desc' }],
+      take: 10,
     })
-    const plan = ultimo ? planDe(await vigente(), ultimo.planId) : undefined
+    const cortado = delDia.find(c => c.endedAt && diaLocal(c.endedAt, venue.zona).getTime() === dia.getTime())
+    const plan = cortado ? planDe(await vigente(), cortado.planId) : undefined
     const boton =
       plan?.estado === 'EN_VENTA'
         ? { label: `Regresa a ${plan.displayName}`, url: liga('tarjeta') }
@@ -140,7 +146,9 @@ async function armarCorreo(
 
   const v = await vencimientoDeHoy(venueId, venue.zona, ahora)
   if (!v || v.tipo !== tipo || v.paraFecha.getTime() !== dia.getTime()) return null
-  const nombre = v.plan.planName
+  // Lo que vence ese día: el plan que termina la cobertura, no el que manda hoy (Codex b1d r1 #3).
+  const alFin = (await planQueTerminaLaCobertura(venueId, ahora)) ?? v.plan
+  const nombre = alFin.planName
   const fecha = fechaCorta(v.plan.finDeCobertura, venue.zona)
   if (v.conTarjeta)
     return {
@@ -168,7 +176,7 @@ async function armarCorreo(
       ...(cuentaParaTransferir() ? [{ label: 'Pagar por transferencia', url: liga('transferencia') }] : []),
       { label: 'Ya te pagué', url: liga('ya-pague') },
       { label: 'Hablar con alguien', url: liga('ayuda') },
-      ...(planDe(oferta, v.plan.planId)?.annual ? [{ label: 'Paga 12 meses', url: liga('anual') }] : []),
+      ...(planDe(oferta, alFin.planId)?.annual ? [{ label: 'Paga 12 meses', url: liga('anual') }] : []),
       ...(sube ? [{ label: `Sube a ${sube.planName}`, url: liga('subir') }] : []),
     ],
   }
@@ -182,8 +190,9 @@ async function marcarFallido(id: string, venueId: string, tipo: TipoDeAviso, mot
 
 /**
  * Manda UNA vez el aviso `tipo` del negocio para `paraFecha` (se guarda como medianoche UTC de su fecha UTC). `true` sólo si esta llamada
- * lo mandó. Registra → reclama (CAS) → vuelve a comprobar que aplica (con `ahora`) → manda con `aviso-<id>`. `ahora` sólo decide el
- * negocio (qué día es, si el aviso aplica); el apartado de 5 min y el plazo de 20 h usan el reloj real. Un fallo o una respuesta
+ * lo mandó. Registra → reclama (CAS) → vuelve a comprobar que aplica → manda con `aviso-<id>`. «¿Todavía aplica?» se decide con el
+ * reloj de este momento (o `ahora`, si va adelante): la pasada pudo empezar minutos antes y un plan nuevo ya cubrir al negocio (Codex
+ * b1d r1 #1); el día que anuncia es `paraFecha`. El apartado de 5 min y el plazo de 20 h usan el reloj real. Un fallo o una respuesta
  * perdida lo deja PENDIENTE con un intento más, para `reintentarAvisosPendientes`; con 5 intentos o más de 20 h, FALLIDO.
  */
 export async function mandarAviso(
@@ -223,7 +232,13 @@ export async function mandarAviso(
       return await marcarFallido(fila.id, venueId, tipo, 'se acabaron los intentos o el plazo de la llave', 'error')
 
     const venue = await prisma.venue.findUnique({ where: { id: venueId }, select: { slug: true, timezone: true } })
-    const correo = await armarCorreo(venueId, tipo, dia, { slug: venue?.slug ?? null, zona: zonaValida(venue?.timezone) }, ahora)
+    const correo = await armarCorreo(
+      venueId,
+      tipo,
+      dia,
+      { slug: venue?.slug ?? null, zona: zonaValida(venue?.timezone) },
+      new Date(Math.max(ahora.getTime(), reloj.getTime())),
+    )
     if (!correo) {
       await prisma.avisoDelPlan.updateMany({ where: { id: fila.id, estado: 'PENDIENTE' }, data: { estado: 'DESCARTADO' } })
       return false
@@ -332,7 +347,8 @@ export async function mandarAvisosDelDia(ahora: Date): Promise<{ enviados: numbe
     },
   )
 
-  // GRATIS_7D: un PASO_A_GRATIS enviado hace 7 a 9 días (unas pasadas perdidas no lo dejan fuera; la fila única evita repetirlo).
+  // GRATIS_7D: un PASO_A_GRATIS enviado hace 7 a 9 días (unas pasadas perdidas no lo dejan fuera; la fila única evita repetirlo), si es
+  // el más reciente del negocio: tras otro corte, el de ese otro lo da (Codex b1d r1 #4).
   // «Hoy» es la fecha de Ciudad de México: a la hora del job (9:20–20:20) es la misma en todas las zonas de México.
   const hoy = diaLocal(ahora, DEFAULT_TIMEZONE).getTime()
   await porLotes(
@@ -349,7 +365,13 @@ export async function mandarAvisosDelDia(ahora: Date): Promise<{ enviados: numbe
         take: LOTE,
       }),
     f => f.venueId,
-    f => manda(f.venueId, 'GRATIS_7D', f.paraFecha),
+    async f => {
+      const otroCorte = await prisma.avisoDelPlan.findFirst({
+        where: { venueId: f.venueId, tipo: 'PASO_A_GRATIS', paraFecha: { gt: f.paraFecha } },
+        select: { id: true },
+      })
+      if (!otroCorte) await manda(f.venueId, 'GRATIS_7D', f.paraFecha)
+    },
   )
   return { enviados }
 }
