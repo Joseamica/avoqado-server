@@ -395,6 +395,9 @@ export const checkPermission = (
     /** Gastar el `X-Permission-Override` también cuando la sesión YA tiene el permiso (ver «Permission granted» abajo): devuelve el
      *  StaffVenue de la sesión, y sólo se gasta un token que pidió esa persona (`requestedById`); null = no gastar nada. */
     gastarAutorizacionAunqueTenga?: (req: Request, res: Response) => string | null
+    /** hz:1c2e2347:D5: si falta el permiso, `permiso` basta cuando `basta` lo confirma para ESTA petición (p. ej. la comanda de un
+     *  pedido ya pagado: basta poder cobrarlo). El permiso pedido sigue siendo el de la ruta: superadmin, PIN y bitácora, igual. */
+    otroPermiso?: { permiso: string; basta: (req: Request, venueId: string) => Promise<boolean> }
   } = {},
 ) => {
   const middleware = async (req: Request, res: Response, next: NextFunction) => {
@@ -620,6 +623,19 @@ export const checkPermission = (
           }
         }
 
+        if (
+          opciones.otroPermiso &&
+          (await evaluateRolePermission({ venueId, role: userRole, permissionSet, permission: opciones.otroPermiso.permiso })) &&
+          (await opciones.otroPermiso.basta(req, venueId))
+        ) {
+          logger.info(`checkPermission: '${requiredPermission}' faltaba; basta '${opciones.otroPermiso.permiso}' en esta petición`, {
+            venueId,
+            staffId: authContext.userId,
+            userRole,
+          })
+          return next()
+        }
+
         logger.warn(
           `checkPermission: User ${authContext.userId} (${userRole}) denied access to '${requiredPermission}' in venue ${venueId}`,
         )
@@ -695,6 +711,7 @@ export const checkPermission = (
   ;(middleware as any).requiredPermission = requiredPermission
   if (opciones.tarjetaYaCobrada) (middleware as any).tarjetaYaCobrada = true
   if (opciones.reintentoYaAplicado) (middleware as any).reintentoYaAplicado = opciones.reintentoYaAplicado
+  if (opciones.otroPermiso) (middleware as any).otroPermiso = opciones.otroPermiso
   return middleware
 }
 

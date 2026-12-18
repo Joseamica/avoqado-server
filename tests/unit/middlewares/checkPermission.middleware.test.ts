@@ -236,6 +236,74 @@ describe('checkPermission Middleware', () => {
     })
   })
 
+  // hz:1c2e2347:D5: la comanda de un pedido ya pagado: si falta «orders:update», basta «payments:create» cuando la ruta lo confirma.
+  describe('otroPermiso (hz:1c2e2347:D5)', () => {
+    const tiene = (...perms: string[]) =>
+      (permissionsLib.hasPermission as jest.Mock).mockImplementation((_rol: string, _c: unknown, p: string) => perms.includes(p))
+
+    it('con el permiso de la ruta pasa sin preguntar el caso', async () => {
+      tiene('orders:update')
+      const basta = jest.fn()
+      await checkPermission('orders:update', { otroPermiso: { permiso: 'payments:create', basta } })(
+        mockReq as Request,
+        mockRes as Response,
+        mockNext,
+      )
+      expect(mockNext).toHaveBeenCalledWith()
+      expect(basta).not.toHaveBeenCalled()
+    })
+
+    it('🔴 sin él, con el otro permiso y el caso confirmado: pasa (y la ruta recibe la petición y su sucursal)', async () => {
+      tiene('payments:create')
+      const basta = jest.fn().mockResolvedValue(true)
+      await checkPermission('orders:update', { otroPermiso: { permiso: 'payments:create', basta } })(
+        mockReq as Request,
+        mockRes as Response,
+        mockNext,
+      )
+      expect(basta).toHaveBeenCalledWith(mockReq, 'venue_123')
+      expect(mockNext).toHaveBeenCalledWith()
+      expect(statusMock).not.toHaveBeenCalled()
+    })
+
+    it('🔴 con el otro permiso pero el caso no se cumple (pedido sin pagar): el 403 de siempre, con el permiso de la ruta', async () => {
+      tiene('payments:create')
+      const basta = jest.fn().mockResolvedValue(false)
+      await checkPermission('orders:update', { otroPermiso: { permiso: 'payments:create', basta } })(
+        mockReq as Request,
+        mockRes as Response,
+        mockNext,
+      )
+      expect(statusMock).toHaveBeenCalledWith(403)
+      expect(jsonMock).toHaveBeenCalledWith(expect.objectContaining({ error: 'Forbidden', required: 'orders:update' }))
+      expect(mockNext).not.toHaveBeenCalled()
+    })
+
+    it('🔴 sin ninguno de los dos: 403 y no se pregunta el caso', async () => {
+      tiene('orders:read')
+      const basta = jest.fn().mockResolvedValue(true)
+      await checkPermission('orders:update', { otroPermiso: { permiso: 'payments:create', basta } })(
+        mockReq as Request,
+        mockRes as Response,
+        mockNext,
+      )
+      expect(statusMock).toHaveBeenCalledWith(403)
+      expect(basta).not.toHaveBeenCalled()
+    })
+
+    it('un superadmin pasa como siempre, sin preguntar el caso', async () => {
+      ;(prisma.staffVenue.findFirst as jest.Mock).mockResolvedValue({ id: 'sv-super' })
+      const basta = jest.fn()
+      await checkPermission('orders:update', { otroPermiso: { permiso: 'payments:create', basta } })(
+        mockReq as Request,
+        mockRes as Response,
+        mockNext,
+      )
+      expect(mockNext).toHaveBeenCalledWith()
+      expect(basta).not.toHaveBeenCalled()
+    })
+  })
+
   describe('Multi-Venue Support', () => {
     it('should use venueId from URL params when different from token', async () => {
       mockReq.params = { venueId: 'different_venue_456' }
