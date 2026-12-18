@@ -490,7 +490,8 @@ export async function observeHybridQuote(
     const trae = new Set(publications[0].includedFeatureCodes)
     const absorbidas = sueltasQueElPlanAbsorbe(inventory.vivas, code => trae.has(code)).map(x => x.sub)
     const ids = [...new Set([...body.replaceSubscriptionIds, ...absorbidas])]
-    if (ids.length > 8) throw new BadRequestError('Tienes demasiadas funciones sueltas que este plan ya trae. Escríbenos.')
+    if (ids.length > 8)
+      throw new BadRequestError('Tienes demasiadas funciones sueltas que este plan ya trae. Escríbenos.', 'DEMASIADAS_SUELTAS')
     body = { ...body, replaceSubscriptionIds: ids }
   }
   const replaced = inventory.vivas.filter(source => body.replaceSubscriptionIds.includes(source.subscriptionId))

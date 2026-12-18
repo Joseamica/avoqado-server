@@ -24,7 +24,7 @@ import { CASO, fechaCorta, llaveDeAbonoSinAplicar, pesos, registroEstrenado, TEX
 import { PRIVATE_PREFIX, signPrivateFileUrl } from '@/services/privateStorage.service'
 import prisma from '@/utils/prismaClient'
 import { stripeCobraUnPlan } from '../sinPlanQueStripeCobre'
-import { finDeCobertura } from '../planQueManda'
+import { loQueVence } from '../planQueManda'
 import { cotizar, finPagado, precio, type Cotizacion, type Opcion } from './cotizacion'
 import { MENSAJE_CONFIRMAR_CON_TARJETA } from './intentos.service'
 
@@ -300,12 +300,19 @@ async function comparacionConHoy(venueId: string, c: Cotizacion, ahora: Date) {
   }
 }
 
-/** E9: con tarjeta guardada para cuando termine el plan (un apunte pendiente), la línea con su fecha, calculada al mostrarla. */
+/**
+ * E9: con tarjeta guardada para cuando termine el plan (un apunte pendiente o cobrándose, menor #9), la línea con su fecha, calculada al
+ * mostrarla: el día en que E12 la cobra (`loQueVence(...).fin`, el lector de `cobrar.service.ts`; menor #4).
+ */
 async function tarjetaGuardada(venueId: string, ahora: Date, tz: string | null): Promise<string | null> {
-  const apunte = await prisma.cobroAlVencer.findFirst({ where: { venueId, estado: 'PENDIENTE' }, select: { id: true } })
+  const apunte = await prisma.cobroAlVencer.findFirst({
+    where: { venueId, estado: { in: ['PENDIENTE', 'COBRANDO'] } },
+    select: { id: true, estado: true },
+  })
   if (!apunte) return null
-  // Sólo se muestra: la cobertura de hoy se lee degradando (un prepago confirmado después mueve la fecha sin tocar el apunte).
-  const fin = await finDeCobertura(venueId, ahora, prisma, { degradar: true })
+  if (apunte.estado === 'COBRANDO') return 'Tiene tarjeta guardada: se está cobrando'
+  // Sólo se muestra: se lee degradando (un prepago confirmado después mueve la fecha sin tocar el apunte).
+  const { fin } = await loQueVence(venueId, ahora, prisma, { degradar: true })
   return fin ? `Tiene tarjeta guardada: se cobrará el ${fechaCorta(fin, tz)}` : 'Tiene tarjeta guardada'
 }
 

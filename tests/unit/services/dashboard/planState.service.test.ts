@@ -30,6 +30,14 @@ jest.mock('@/services/planesLibres/toques.service', () => ({
   ...jest.requireActual('@/services/planesLibres/toques.service'),
   sugerenciaDeSubida: (...a: unknown[]) => mockSube(...a),
 }))
+// E9 fix round 1 (Important #3): los botones de «Tu plan» sólo con el interruptor prendido; apagado, «Tu plan» es el de hoy.
+let mockListos = true
+jest.mock('@/services/billing/planesLibresListos', () => ({
+  ...jest.requireActual('@/services/billing/planesLibresListos'),
+  get PLANES_LIBRES_LISTOS() {
+    return mockListos
+  },
+}))
 const mockViva = jest.fn()
 jest.mock('@/services/planesLibres/compraDePlan.service', () => ({
   ...jest.requireActual('@/services/planesLibres/compraDePlan.service'),
@@ -621,6 +629,7 @@ describe('E9 · Tu plan con la tarjeta guardada', () => {
     tarjetaMarca: 'visa',
     tarjetaUltimos4: '2761',
     purchaseId: null,
+    publicationId: 'cpub00000000000000000pro1',
     updatedAt: new Date('2026-12-20T18:00:00.000Z'),
     ...o,
   })
@@ -656,7 +665,9 @@ describe('E9 · Tu plan con la tarjeta guardada', () => {
     mockIntentos.mockResolvedValue({ intentos: [], total: 0 })
     mockSube.mockResolvedValue(null)
     mockViva.mockReset()
-    mockVence.mockReset().mockResolvedValue({ alFin: null })
+    // La fecha en que E12 cobra (`loQueVence(...).fin`): sin cadena, el mismo fin de la cobertura.
+    mockVence.mockReset().mockResolvedValue({ fin: FIN, alFin: null })
+    mockListos = true
   })
   afterEach(() => {
     jest.useRealTimers()
@@ -680,6 +691,8 @@ describe('E9 · Tu plan con la tarjeta guardada', () => {
     })
     expect(e.mensajeDelCobro).toBe('Tu tarjeta ••2761 se cobrará al terminar tu plan, el 4-ene')
     expect(e.botones).toEqual(['TRANSFERENCIA', 'YA_TE_PAGUE', 'HABLAR', 'PAGA_12_MESES', 'QUITAR_TARJETA', 'CAMBIAR_TARJETA'])
+    // «Cambiar tarjeta» va por `/preparar`, que sólo acepta el plan que TERMINA la cobertura (Important #2).
+    expect(e.planDeLaTarjeta).toEqual({ planId: 'PRO', planName: 'Pro' })
     expect(e.botones).not.toContain('GUARDAR_TARJETA')
     expect(e.botones).not.toContain('PAGAR_CON_TARJETA')
     // La tarjeta viva del negocio: la del cobro al vencer y la que falló en este ciclo.
@@ -694,11 +707,59 @@ describe('E9 · Tu plan con la tarjeta guardada', () => {
 
     const FIN_DEL_PREPAGO = new Date('2027-02-04T05:59:00.000Z')
     manda(ganador({ tipo: 'PREPAGO', finDeCobertura: FIN_DEL_PREPAGO }))
+    mockVence.mockResolvedValue({ fin: FIN_DEL_PREPAGO, alFin: null })
     const e = await estado()
     expect(e.cobroAlVencer?.seCobraEl).toBe(FIN_DEL_PREPAGO.toISOString())
     expect(e.mensajeDelCobro).toBe('Tu tarjeta ••2761 se cobrará al terminar tu plan, el 3-feb')
     expect(prismaMock.cobroAlVencer.update).not.toHaveBeenCalled()
     expect(prismaMock.cobroAlVencer.updateMany).not.toHaveBeenCalled()
+  })
+
+  it('menor #4: «se cobra el» es la fecha en que E12 cobra (`loQueVence(...).fin`), también con un prepago que empieza en la gracia', async () => {
+    prismaMock.cobroAlVencer.findFirst.mockResolvedValue(apunte())
+    // La cobertura de hoy termina el 4-ene; un prepago ya pagado empieza el 6-ene (dentro de la gracia) y termina el 3-feb: la tarjeta
+    // se cobra al terminar la cadena, como `cobrar.service.ts`.
+    const FIN_DE_LA_CADENA = new Date('2027-02-04T05:59:00.000Z')
+    mockVence.mockResolvedValue({ fin: FIN_DE_LA_CADENA, alFin: ganador({ tipo: 'PREPAGO' }) })
+    const e = await estado()
+    expect(e.cobroAlVencer?.seCobraEl).toBe(FIN_DE_LA_CADENA.toISOString())
+    expect(e.mensajeDelCobro).toBe('Tu tarjeta ••2761 se cobrará al terminar tu plan, el 3-feb')
+    // UNA lectura del plan para los botones y la fecha, y degradando (sólo se muestra).
+    expect(mockVence).toHaveBeenCalledTimes(1)
+    expect(mockVence).toHaveBeenCalledWith(V, expect.any(Date), expect.anything(), { degradar: true })
+  })
+
+  it('Important #2: una cortesía sobre un prepago con tarjeta guardada: «Cambiar tarjeta» lleva el plan que acepta `/preparar`', async () => {
+    manda(ganador({ tipo: 'CORTESIA', contratoId: 'clocal00000000000cortesia', planId: 'PREMIUM', planName: 'Premium', rango: 3 }))
+    mockVence.mockResolvedValue({ fin: FIN, alFin: ganador({ tipo: 'PREPAGO', planId: 'PRO', planName: 'Pro' }) })
+    prismaMock.cobroAlVencer.findFirst.mockResolvedValue(apunte())
+    const e = await estado()
+    expect(e.botones).toContain('CAMBIAR_TARJETA')
+    // El que TERMINA la cobertura (`loQueVence(...).alFin`), no el que manda hoy (Premium): si no, 409 CAMBIO_SE_COBRA_HOY.
+    expect(e.planDeLaTarjeta).toEqual({ planId: 'PRO', planName: 'Pro' })
+    expect(e.planId).not.toBe('PRO')
+  })
+
+  it('menor #10: el nombre del plan del apunte sale de SU versión (la lista que vio la dueña), nunca el id crudo', async () => {
+    prismaMock.cobroAlVencer.findFirst.mockResolvedValue(apunte({ planId: 'BASICO_2', publicationId: 'cpub0000000000000basico02' }))
+    // Su versión lo llamaba «Básico de antes»; la de hoy, «Básico».
+    const def = definicionV2DePrueba()
+    const suya = { ...def, planes: def.planes.map(p => (p.id === 'BASICO_2' ? { ...p, displayName: 'Básico de antes' } : p)) }
+    ;(prismaMock.planOfferVersion.findFirst as jest.Mock).mockResolvedValue({ definition: suya })
+    expect((await estado()).cobroAlVencer?.planName).toBe('Básico de antes')
+    expect(prismaMock.planOfferVersion.findFirst).toHaveBeenCalledWith(
+      expect.objectContaining({
+        where: {
+          status: { in: ['PUBLISHED', 'SUPERSEDED'] },
+          hybridPublicationIds: { path: ['BASICO_2'], equals: 'cpub0000000000000basico02' },
+        },
+      }),
+    )
+    // Sin su versión (o ilegible) y sin ese plan en la de hoy: nunca el id crudo.
+    prismaMock.cobroAlVencer.findFirst.mockResolvedValue(apunte({ planId: 'PLAN_VIEJO_9', publicationId: 'cpub000000000000planviejo' }))
+    ;(prismaMock.planOfferVersion.findFirst as jest.Mock).mockResolvedValue(null)
+    expect((await estado()).cobroAlVencer?.planName).toBe('Tu plan')
+    ;(prismaMock.planOfferVersion.findFirst as jest.Mock).mockReset()
   })
 
   it('con cobertura y sin tarjeta: GUARDAR_TARJETA (se cobra al terminar), nunca Quitar ni Pagar ahora', async () => {
@@ -724,10 +785,10 @@ describe('E9 · Tu plan con la tarjeta guardada', () => {
     expect((await estado()).botones).not.toContain('PAGA_12_MESES')
   })
 
-  it('cobrándose: sólo Quitar (la ruta decide si llega a tiempo), sin el texto de «se cobrará»', async () => {
+  it('cobrándose: sólo Hablar y Quitar (la ruta decide si llega a tiempo); ni transferencia ni «Ya te pagué» (menor #9)', async () => {
     prismaMock.cobroAlVencer.findFirst.mockResolvedValue(apunte({ estado: 'COBRANDO' }))
     const e = await estado()
-    expect(e.botones).toEqual(['TRANSFERENCIA', 'YA_TE_PAGUE', 'HABLAR', 'QUITAR_TARJETA'])
+    expect(e.botones).toEqual(['HABLAR', 'QUITAR_TARJETA'])
     expect(e.mensajeDelCobro).toBeNull()
   })
 
@@ -788,7 +849,7 @@ describe('E9 · Tu plan con la tarjeta guardada', () => {
       expect(e.pagoManual?.conTarjetaAutomatica).toBeNull()
     })
 
-    it('renovación fallida con la suscripción viva: «No pudimos cobrar…» y Pagar ahora', async () => {
+    it('Important #1 (spec ~322): renovación fallida con la suscripción viva: Pagar ahora, transferencia y «Ya te pagué» como acciones, sin «quítala»', async () => {
       jest.setSystemTime(TRAS_EL_FIN)
       conContrato(CONTRATO)
       mockViva.mockResolvedValue(true)
@@ -797,7 +858,10 @@ describe('E9 · Tu plan con la tarjeta guardada', () => {
       expect(mockViva).toHaveBeenCalledWith('sub_v2', { timeout: 5_000, maxNetworkRetries: 0 })
       expect(e.mensajeDelCobro).toBe('No pudimos cobrar tu tarjeta el 4-ene. Tienes hasta el 7-ene')
       expect(e.botones).toEqual(['PAGAR_AHORA', 'TRANSFERENCIA', 'YA_TE_PAGUE', 'HABLAR'])
-      expect(e.pagoManual?.conTarjetaAutomatica).toBe(CON_TARJETA)
+      // El «quítala» es de ANTES del fin (lo que cobraría al terminar); en la gracia nunca apunta a un botón que no hay. «Quitar» no se
+      // ofrece: su ruta (`cancelHybridContract`) no cubre la gracia (paidThrough ya pasó → HYBRID_RENEWAL_PENDING).
+      expect(e.pagoManual?.conTarjetaAutomatica).toBeNull()
+      expect(e.botones).not.toContain('QUITAR_TARJETA')
     })
 
     it('🔴 E8: la cobranza de Stripe ya la canceló (GRACE_PERIOD): nunca Pagar ahora; Pagar con tarjeta', async () => {
@@ -812,13 +876,14 @@ describe('E9 · Tu plan con la tarjeta guardada', () => {
       expect(e.pagoManual?.conTarjetaAutomatica).toBeNull()
     })
 
-    it('si Stripe no contesta a tiempo, lo guardado: ni Pagar ahora ni Pagar con tarjeta, y la tarjeta sigue contando como viva', async () => {
+    it('si Stripe no contesta a tiempo: ni Pagar ahora ni Pagar con tarjeta (no se sabe si sigue viva)', async () => {
       jest.setSystemTime(TRAS_EL_FIN)
       conContrato(CONTRATO)
       mockViva.mockRejectedValue(new Error('Stripe tardó más de 5 s'))
       const e = await estado()
       expect(e.botones).toEqual(['TRANSFERENCIA', 'YA_TE_PAGUE', 'HABLAR'])
-      expect(e.pagoManual?.conTarjetaAutomatica).toBe(CON_TARJETA)
+      // En la gracia, sin «quítala» (Important #1).
+      expect(e.pagoManual?.conTarjetaAutomatica).toBeNull()
     })
   })
 
@@ -853,6 +918,79 @@ describe('E9 · Tu plan con la tarjeta guardada', () => {
     for (const k of ['cobroAlVencer', 'pagoManual', 'botones', 'subeA', 'mensajeDelCobro']) expect(e).not.toHaveProperty(k)
     expect(prismaMock.cobroAlVencer.findFirst).not.toHaveBeenCalled()
     expect(mockIntentos).not.toHaveBeenCalled()
+  })
+
+  it('menor #11: un contrato de campaña v1 (CONTRACT) bajo un plan local: sólo Hablar, como el clásico (su compra chocaría con él)', async () => {
+    prismaMock.hybridContract.findFirst.mockImplementation((async (a: { include?: unknown }) =>
+      a.include
+        ? {
+            id: 'chibridov1000000000000001',
+            planTier: 'PRO',
+            stripeSubscriptionId: 'sub_v1',
+            paidThrough: new Date(FIN.getTime() + 30 * DAY_MS),
+            cancelAt: null,
+            revision: 1,
+            publication: { definition: {} },
+            purchase: { lastIssue: null },
+          }
+        : null) as never)
+    const e = await estado()
+    expect(e.origin?.kind).toBe('CONTRACT')
+    expect(e.botones).toEqual(['HABLAR'])
+    expect(e.planDeLaTarjeta).toBeNull()
+  })
+
+  describe('Important #3: un negocio sin la marca de contratos nuevos', () => {
+    beforeEach(() => {
+      prismaMock.venue.findUnique.mockResolvedValue({
+        id: V,
+        stripeCustomerId: null,
+        stripePaymentMethodId: null,
+        conContratosNuevos: false,
+        seatCapExempt: false,
+        organization: { seatCapExempt: false },
+        timezone: 'America/Mexico_City',
+      })
+    })
+
+    it('con el interruptor prendido, Gratis compra su primer plan v2: Pagar con tarjeta (sin leer el plan nuevo)', async () => {
+      const e = await estado()
+      expect(e.botones).toEqual(['PAGAR_CON_TARJETA', 'TRANSFERENCIA', 'YA_TE_PAGUE', 'HABLAR'])
+      expect(e.cobroAlVencer).toBeNull()
+      expect(e.pagoManual).toEqual({ transferenciaDisponible: true, intentos: [], conTarjetaAutomatica: null })
+      expect(e.planDeLaTarjeta).toBeNull()
+      // D8: sin la marca, ni contratos nuevos ni el lector del plan.
+      expect(mockNuevos).not.toHaveBeenCalled()
+      expect(mockVence).not.toHaveBeenCalled()
+    })
+
+    it('con el interruptor prendido, un negocio con suscripción clásica: sólo Hablar', async () => {
+      prismaMock.venueFeature.findMany.mockResolvedValue([planProFeature()])
+      mockStripe.retrievePlanSubscription.mockResolvedValue(subSummary())
+      const e = await estado()
+      expect(e.origin?.kind).toBe('CLASSIC')
+      expect(e.botones).toEqual(['HABLAR'])
+    })
+
+    it('con el interruptor apagado, «Tu plan» es el de hoy: ningún campo nuevo ni lectura', async () => {
+      mockListos = false
+      const e = await estado()
+      for (const k of ['cobroAlVencer', 'pagoManual', 'botones', 'planDeLaTarjeta', 'subeA', 'mensajeDelCobro'])
+        expect(e).not.toHaveProperty(k)
+      expect(e).toEqual(await getPlanState(V, { skipPauseOffer: true, degradar: true }))
+      expect(mockIntentos).not.toHaveBeenCalled()
+      expect(prismaMock.cobroAlVencer.findFirst).not.toHaveBeenCalled()
+    })
+  })
+
+  it('con el interruptor apagado, tampoco un negocio con la marca recibe los campos nuevos (idéntico a hoy)', async () => {
+    mockListos = false
+    prismaMock.cobroAlVencer.findFirst.mockResolvedValue(apunte())
+    const e = await estado()
+    for (const k of ['cobroAlVencer', 'pagoManual', 'botones', 'planDeLaTarjeta', 'subeA', 'mensajeDelCobro'])
+      expect(e).not.toHaveProperty(k)
+    expect(e).toEqual(await getPlanState(V, { skipPauseOffer: true, degradar: true }))
+    expect(prismaMock.cobroAlVencer.findFirst).not.toHaveBeenCalled()
   })
 
   it('🔴 una suscripción clásica no pasa por aquí (§3.3): nunca «Pagar con tarjeta», sólo Hablar', async () => {

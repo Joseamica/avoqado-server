@@ -1962,7 +1962,8 @@ export async function handleStripeWebhookEvent(event: Stripe.Event, opts?: { cla
       }
 
     // Planes libres E9: la renovación de un plan v2 no se pudo cobrar → COBRO_FALLIDO con «Pagar ahora», una vez por renovación. Va
-    // después de que la compra híbrida procesó la factura. Estricto: si no se puede decidir, el evento falla y Stripe lo reintenta.
+    // después de que la compra híbrida procesó la factura. Estricto: si no se puede decidir, el evento queda FAILED y lo vuelve a correr
+    // `stripe-webhook-reconciliation` (Stripe no reintenta: el controlador le contesta 200), a lo más STRIPE_WEBHOOK_MAX_RETRIES (5) veces.
     if (event.type === 'invoice.payment_failed') {
       const factura = event.data.object as Stripe.Invoice
       const suscripcion = invoiceSubscriptionId(factura)

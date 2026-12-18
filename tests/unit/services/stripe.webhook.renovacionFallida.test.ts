@@ -60,7 +60,7 @@ it('una factura que no es de renovación (el primer cobro, un cambio de plan) no
   expect(mockAvisar).not.toHaveBeenCalled()
 })
 
-it('si el aviso no se puede decidir (lectura incompleta del plan), el evento falla y Stripe lo reintenta', async () => {
+it('si el aviso no se puede decidir (lectura incompleta del plan), el evento falla (queda FAILED para el job de conciliación)', async () => {
   mockAvisar.mockRejectedValue(new Error('No pudimos leer completo el plan'))
   await expect(handleStripeWebhookEvent(fallida('subscription_cycle'))).rejects.toThrow('No pudimos leer completo el plan')
 })

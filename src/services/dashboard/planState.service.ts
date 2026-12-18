@@ -39,6 +39,7 @@ import { numeroDeLaVigente } from '../billing/planOffer'
 import { nombresDeLosPlanes, type NombresDeLosPlanes } from '../billing/nombresDeLosPlanes'
 import { exigirCompraNuevaPermitida } from '../billing/cotizacionDeLaOferta'
 import { contratosNuevosQueMandan, finDeGraciaDe, type PlanQueManda } from '@/services/planesLibres/planQueManda'
+import { PLANES_LIBRES_LISTOS } from '@/services/billing/planesLibresListos'
 import type { LoDeLaTarjeta } from '@/services/planesLibres/tuPlan.service'
 
 /** Win-back coupon offered in the cancellation confirmation email (see scripts/seed-retention-coupon.ts). */
@@ -519,15 +520,22 @@ export async function getPlanStateYSuscripcion(
   } = {},
 ): Promise<{ planState: PlanState; suscripcion: ResumenDeLaSuscripcionDelPlan | null }> {
   const { conContratosNuevos, ...deHoy } = await estadoClasico(venueId, options)
-  // B4: un negocio grandfathered se queda como hoy (la exención va antes de leer contratos nuevos). D8 parada 10 (a): sin la marca del
-  // negocio, ni una consulta más: si fallara, «Tu plan» no cargaría con el plan clásico ya calculado (Codex b1b r31 #1).
-  if (deHoy.planState.grandfathered || !conContratosNuevos) return deHoy
-  // Planes libres, ola 12: estricto salvo que quien llama sólo lo muestre («Tu plan», el MCP, el CRM, el bot).
+  // B4: un negocio grandfathered se queda como hoy (la exención va antes de leer contratos nuevos).
+  if (deHoy.planState.grandfathered) return deHoy
+  // E9 (Important #3): los botones de «Tu plan» sólo con el interruptor prendido; apagado, «Tu plan» y el MCP quedan como hoy.
+  const conBotones = options.conBotones === true && PLANES_LIBRES_LISTOS
   const ahora = new Date()
-  const nuevo = (await contratosNuevosQueMandan([venueId], ahora, prisma, { degradar: options.degradar })).get(venueId)
-  const planState = nuevo ? { ...deHoy.planState, ...(await delContratoNuevo(nuevo)) } : deHoy.planState
-  if (!options.conBotones) return { ...deHoy, planState }
-  // E9: con el MISMO ganador (sin otra lectura del plan). Import diferido: sólo «Tu plan» y el MCP lo cargan.
+  // D8 parada 10 (a): sin la marca del negocio, ni una consulta del plan nuevo: si fallara, «Tu plan» no cargaría con el plan clásico ya
+  // calculado (Codex b1b r31 #1). Con botones, Gratis (que compra su primer plan v2) y el clásico también los reciben.
+  let nuevo: PlanQueManda | undefined
+  let planState = deHoy.planState
+  if (conContratosNuevos) {
+    // Planes libres, ola 12: estricto salvo que quien llama sólo lo muestre («Tu plan», el MCP, el CRM, el bot).
+    nuevo = (await contratosNuevosQueMandan([venueId], ahora, prisma, { degradar: options.degradar })).get(venueId)
+    if (nuevo) planState = { ...planState, ...(await delContratoNuevo(nuevo)) }
+  }
+  if (!conBotones) return conContratosNuevos ? { ...deHoy, planState } : deHoy
+  // E9: con el MISMO ganador. Import diferido: sólo «Tu plan» y el MCP lo cargan.
   const { loDeLaTarjeta } = await import('@/services/planesLibres/tuPlan.service')
   return { ...deHoy, planState: { ...planState, ...(await loDeLaTarjeta(venueId, nuevo, deHoy.planState.origin ?? null, ahora)) } }
 }

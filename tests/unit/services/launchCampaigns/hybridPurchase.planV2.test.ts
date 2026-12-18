@@ -424,6 +424,30 @@ describe('E2 · cotizar un plan v2 con tarjeta', () => {
     await expect(aceptar(purchase)).resolves.toMatchObject({ id: 'quote', status: 'ACCEPTED' })
   })
 
+  it('E9 (menor #8): más de 8 sueltas vivas que el plan ya trae: 400 con su código, sin cotizar', async () => {
+    const detalle = {
+      status: 'active',
+      customerId: 'cus_test',
+      variosItems: false,
+      pausaDeCobranza: false,
+      metodoDeCobro: 'charge_automatically',
+      terminaEn: null,
+    }
+    const vivas = Array.from({ length: 9 }, (_, i) => ({
+      subscriptionId: `sub_suelta_${i}`,
+      proyecciones: [{ tipo: 'FUNCION', featureCode: 'LOYALTY_PROGRAM' }],
+    }))
+    inventory.mockResolvedValue({
+      vivas,
+      detalle: Object.fromEntries(vivas.map(v => [v.subscriptionId, detalle])),
+      conCambiosProgramados: [],
+    })
+    await expect(cotizarPlan('venue', 'staff', { planId: 'PRO', intervalo: 'MONTHLY' })).rejects.toMatchObject({
+      statusCode: 400,
+      code: 'DEMASIADAS_SUELTAS',
+    })
+  })
+
   it('su suscripción ya la canceló Stripe (la cobranza, en sus 3 días): se cotiza sin reemplazo y la dueña puede pagar', async () => {
     mockManda.mockResolvedValue({ ...NINGUNO, fuente: 'HIBRIDO', tipo: 'SUSCRIPCION', contratoId: 'hc_1', planId: 'BASICO_2' })
     prismaMock.hybridContract.findFirst.mockImplementation(async ({ where }: any) =>
