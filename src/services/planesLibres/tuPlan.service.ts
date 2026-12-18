@@ -7,12 +7,13 @@
 import logger from '@/config/logger'
 import prisma from '@/utils/prismaClient'
 import { vigenteV2ParaMostrar } from '@/services/billing/nombresDeLosPlanes'
+import { LECTURA_ACOTADA } from '@/services/billing/tarjetaQueCobraria'
 import { aV2, planDe } from '@/services/billing/planOfferV2'
 import { fechaCorta } from '@/services/depositos/depositos.service'
 import type { PlanOrigin } from '@/services/dashboard/planState.service'
 import { cuentaParaTransferir, misIntentos, type IntentoParaLaDuena } from './pagoManual/intentos.service'
 import { sugerenciaDeSubida } from './toques.service'
-import { GRACIA_DIAS, type PlanQueManda } from './planQueManda'
+import { GRACIA_DIAS, loQueVence, type PlanQueManda } from './planQueManda'
 
 export type BotonDeTuPlan =
   | 'PAGAR_CON_TARJETA'
@@ -39,21 +40,36 @@ export interface LoDeLaTarjeta {
     seCobraEl: string | null
     importeCents: number
   } | null
-  pagoManual: { transferenciaDisponible: boolean; intentos: IntentoParaLaDuena[] }
+  pagoManual: {
+    transferenciaDisponible: boolean
+    intentos: IntentoParaLaDuena[]
+    /**
+     * Con una suscripción de tarjeta viva (spec §3.4, «No se mezclan»): lo que dicen «Pagar por transferencia» y «Ya te pagué» en vez
+     * de abrir su flujo; su acción es «Quitar tarjeta» (la baja al fin del periodo). Null sin ella (un apunte no cuenta, R3, R21).
+     */
+    conTarjetaAutomatica: string | null
+  }
   botones: BotonDeTuPlan[]
+  /**
+   * El plan de «Guardar tarjeta», «Pagar con tarjeta» (con un plan que vence) y «Paga 12 meses» sin apunte: el que TERMINA la cobertura
+   * (ruling #9), o el de la mensual viva. Null desde Gratis y con apunte (el apunte trae el suyo).
+   */
+  planDeLaTarjeta: { planId: string; planName: string } | null
   subeA: { planId: string; planName: string } | null
   mensajeDelCobro: string | null
 }
 
 const DIA_MS = 86_400_000
+export const MENSAJE_CON_TARJETA_AUTOMATICA =
+  'Tienes tarjeta automática. Para pagar por transferencia, quítala: se deja de cobrar al terminar tu mes pagado'
 
 /**
- * ¿La suscripción de la renovación sigue viva en Stripe? Sólo para decidir qué botón MOSTRAR en la gracia de un plan v2: `null` si
- * Stripe no contesta (no se ofrece ni «Pagar ahora» ni «Pagar con tarjeta»).
+ * ¿La suscripción de la renovación sigue viva en Stripe? Sólo para decidir qué botón MOSTRAR en la gracia de un plan v2, con la espera
+ * corta de «Tu plan» (ruling #6): `null` si Stripe no contesta a tiempo (no se ofrece ni «Pagar ahora» ni «Pagar con tarjeta»).
  */
 async function renovacionViva(venueId: string, subscriptionId: string): Promise<boolean | null> {
   const { sigueViva } = await import('./compraDePlan.service')
-  return sigueViva(subscriptionId).catch(error => {
+  return sigueViva(subscriptionId, LECTURA_ACOTADA).catch(error => {
     logger.warn('Tu plan: no pudimos revisar en Stripe la renovación; sin «Pagar ahora» ni «Pagar con tarjeta»', { venueId, error })
     return null
   })
@@ -66,10 +82,18 @@ export async function loDeLaTarjeta(
   ahora: Date,
 ): Promise<LoDeLaTarjeta> {
   const clabe = cuentaParaTransferir()
-  const pagoManual = { transferenciaDisponible: !!clabe, intentos: (await misIntentos(venueId)).intentos }
+  const intentos = (await misIntentos(venueId)).intentos
   // §3.3 (E2 menor #8): con una suscripción clásica (sola, o bajo un plan local que termina antes que ella) no se paga con tarjeta aquí.
   const clasico = nuevo ? nuevo.fuente === 'LOCAL' && origin?.kind === 'CLASSIC' : origin?.kind === 'CLASSIC' || origin?.kind === 'CONTRACT'
-  if (clasico) return { cobroAlVencer: null, pagoManual, botones: ['HABLAR'], subeA: null, mensajeDelCobro: null }
+  if (clasico)
+    return {
+      cobroAlVencer: null,
+      pagoManual: { transferenciaDisponible: !!clabe, intentos, conTarjetaAutomatica: null },
+      botones: ['HABLAR'],
+      planDeLaTarjeta: null,
+      subeA: null,
+      mensajeDelCobro: null,
+    }
 
   const fin = nuevo?.finDeCobertura ?? null
   const enGracia = !!fin && fin <= ahora
@@ -105,6 +129,8 @@ export async function loDeLaTarjeta(
   const despues: BotonDeTuPlan[] = []
   let doce = false
   let noPudimosCobrar = false
+  let tarjetaAutomatica = false
+  let planDeLaTarjeta: { planId: string; planName: string } | null = null
 
   if (conApunte) {
     if (conApunte.estado === 'PENDIENTE') {
@@ -120,40 +146,42 @@ export async function loDeLaTarjeta(
     }
   } else if (!nuevo) {
     primero = 'PAGAR_CON_TARJETA' // Gratis: un plan con tarjeta, hoy
-  } else if (nuevo.fuente === 'HIBRIDO') {
-    const contrato = await prisma.hybridContract.findFirst({
-      where: { venueId, planId: { not: null }, endedAt: null, id: nuevo.contratoId as string },
-      select: { cancelAt: true, stripeSubscriptionId: true },
-    })
-    const renovacion = contrato && !contrato.cancelAt ? contrato.stripeSubscriptionId : null
-    if (!enGracia) {
-      // Con su renovación viva, la tarjeta es la de la renovación: quitarla la detiene (E4). Sin renovación, se guarda para el fin.
-      if (renovacion) despues.push('QUITAR_TARJETA')
-      else {
-        primero = 'GUARDAR_TARJETA'
-        doce = anual(nuevo.planId)
-      }
-    } else if (renovacion) {
-      // E8: «Pagar ahora» sólo con la renovación pendiente (la suscripción sigue viva); si la cobranza de Stripe ya la canceló, se paga
-      // otra vez con tarjeta.
-      const viva = await renovacionViva(venueId, renovacion)
-      if (viva === true) {
-        primero = 'PAGAR_AHORA'
-        noPudimosCobrar = true
-      } else if (viva === false) {
-        primero = 'PAGAR_CON_TARJETA'
-        doce = anual(nuevo.planId)
-      }
-    } else {
-      primero = 'PAGAR_CON_TARJETA'
-      doce = anual(nuevo.planId)
-    }
-  } else if (!enGracia) {
-    primero = 'GUARDAR_TARJETA' // cubierto: se cobra al terminar (R34)
-    doce = anual(nuevo.planId)
   } else {
-    primero = 'PAGAR_CON_TARJETA'
-    doce = anual(nuevo.planId)
+    // La tarjeta automática viva: un contrato v2 sin terminar ni baja programada (lo que E4 revisa antes de guardar una tarjeta).
+    const contrato = await prisma.hybridContract.findFirst({
+      where: { venueId, planId: { not: null }, endedAt: null, cancelAt: null },
+      orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
+      select: { id: true, stripeSubscriptionId: true, planId: true, publication: { select: { definition: true } } },
+    })
+    if (contrato) {
+      tarjetaAutomatica = true
+      if (!enGracia) {
+        // Quitarla la detiene al fin del periodo (E4). Con la MENSUAL del plan que manda, «Paga 12 meses» es cotizar ese plan anual:
+        // reemplaza la suscripción con crédito por lo no usado (spec r10 #3; ruling #3).
+        despues.push('QUITAR_TARJETA')
+        const intervalo = (contrato.publication.definition as { terms?: { interval?: unknown } } | null)?.terms?.interval
+        if (nuevo.fuente === 'HIBRIDO' && nuevo.contratoId === contrato.id && intervalo === 'MONTHLY' && anual(contrato.planId)) {
+          doce = true
+          planDeLaTarjeta = { planId: nuevo.planId as string, planName: nuevo.planName }
+        }
+      } else {
+        // E8: «Pagar ahora» sólo con la renovación pendiente (la suscripción sigue viva); si la cobranza de Stripe ya la canceló, se
+        // paga otra vez con tarjeta. Si Stripe no contesta a tiempo, lo guardado (sigue viva) y ningún botón que dependa de ella.
+        const viva = await renovacionViva(venueId, contrato.stripeSubscriptionId)
+        if (viva === true) {
+          primero = 'PAGAR_AHORA'
+          noPudimosCobrar = true
+        } else if (viva === false) tarjetaAutomatica = false
+      }
+    }
+    if (!tarjetaAutomatica) {
+      // Sin tarjeta viva: se guarda para el fin (R34) o, vencido, se paga hoy. Del plan que TERMINA la cobertura (ruling #9, como los
+      // correos de D): con una cortesía sobre un prepago, el del prepago. Sólo se muestra: el lector degrada.
+      const alFin = (await loQueVence(venueId, ahora, prisma, { degradar: true })).alFin ?? nuevo
+      primero = enGracia ? 'PAGAR_CON_TARJETA' : 'GUARDAR_TARJETA'
+      doce = anual(alFin.planId)
+      if (alFin.planId) planDeLaTarjeta = { planId: alFin.planId, planName: alFin.planName }
+    }
   }
 
   const subeA = await sugerenciaDeSubida(venueId, ahora).catch(error => {
@@ -194,8 +222,13 @@ export async function loDeLaTarjeta(
           importeCents: conApunte.importeCents,
         }
       : null,
-    pagoManual,
+    pagoManual: {
+      transferenciaDisponible: !!clabe,
+      intentos,
+      conTarjetaAutomatica: tarjetaAutomatica ? MENSAJE_CON_TARJETA_AUTOMATICA : null,
+    },
     botones,
+    planDeLaTarjeta,
     subeA,
     mensajeDelCobro,
   }

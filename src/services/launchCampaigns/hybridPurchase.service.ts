@@ -16,7 +16,7 @@ import {
 } from '@/services/access/repartoDePlanes'
 import { repartosPublicados } from '@/services/access/repartosDeLaOferta'
 import { inventarioDeObligaciones, type InventarioDeObligaciones } from '@/services/access/inventarioDeObligaciones'
-import { evaluarCompatibilidad, type ProyeccionDeCompra } from '@/services/access/obligacionesDeCobro'
+import { evaluarCompatibilidad, sueltasQueElPlanAbsorbe, type ProyeccionDeCompra } from '@/services/access/obligacionesDeCobro'
 import { getOrCreateStripeCustomer, stripe, STRIPE_DENTRO_DEL_CANDADO } from '@/services/stripe.service'
 import { autorizarObligacionNueva } from '@/services/access/autorizarObligacionNueva'
 import { fromStripeAmount } from '@/services/payments/providers/money'
@@ -346,6 +346,11 @@ export interface ContextoDeLaCompra {
   paymentMethodId?: string | null
   /** La liga de un plan OCULTO (§3.6): entra a la cotización y se vuelve a revisar al aceptar. */
   ligaToken?: string | null
+  /**
+   * E9 (E2 menor #2): al cotizar un plan por su id, las sueltas vivas que ese plan trae se suman a `replaceSubscriptionIds`, como si la
+   * dueña las eligiera en «Qué reemplazas». Sólo cotizando: entran al `input`, así que la aceptación las re-observa sin la opción.
+   */
+  reemplazarSueltasQueTrae?: boolean
 }
 
 /**
@@ -391,10 +396,11 @@ const esPlanPorSuId = (definition: unknown) => {
 /** Re-read at acceptance with the same effective timestamp; changes require a new human-reviewed quote. */
 export async function observeHybridQuote(
   venueId: string,
-  body: z.output<typeof hybridQuoteBody>,
+  pedido: z.output<typeof hybridQuoteBody>,
   effectiveAt: number,
   contexto: ContextoDeLaCompra = {},
 ) {
+  let body = pedido
   const now = new Date()
   // Task 12: lo que se vende es la vigente, leída estricta y sin caché ANTES de leer Stripe (dañada → 503 `PLAN_NOT_CONFIGURED`,
   // también para un carrito de una sola función suelta).
@@ -480,6 +486,13 @@ export async function observeHybridQuote(
   const inventory = await inventarioDeObligaciones(venueId, { limite: Date.now() + 45000, repartos })
   if (inventory.conCambiosProgramados.length)
     throw new ConflictError('Resuelve los cambios de suscripción pendientes antes de continuar.', 'CAMBIOS_PROGRAMADOS')
+  if (contexto.reemplazarSueltasQueTrae && publications.length === 1 && esPlanPorSuId(publications[0].definition)) {
+    const trae = new Set(publications[0].includedFeatureCodes)
+    const absorbidas = sueltasQueElPlanAbsorbe(inventory.vivas, code => trae.has(code)).map(x => x.sub)
+    const ids = [...new Set([...body.replaceSubscriptionIds, ...absorbidas])]
+    if (ids.length > 8) throw new BadRequestError('Tienes demasiadas funciones sueltas que este plan ya trae. Escríbenos.')
+    body = { ...body, replaceSubscriptionIds: ids }
+  }
   const replaced = inventory.vivas.filter(source => body.replaceSubscriptionIds.includes(source.subscriptionId))
   if (replaced.length !== new Set(body.replaceSubscriptionIds).size)
     throw new BadRequestError('No encontramos una suscripción de origen en este negocio.')
@@ -577,7 +590,7 @@ export async function createHybridQuote(
   venueId: string,
   staffId: string,
   input: unknown,
-  opciones: { paymentMethodId?: string; cobroAlVencerId?: string; ligaToken?: string } = {},
+  opciones: { paymentMethodId?: string; cobroAlVencerId?: string; ligaToken?: string; reemplazarSueltasQueTrae?: boolean } = {},
 ) {
   if (opciones.paymentMethodId && !opciones.cobroAlVencerId)
     throw new Error('createHybridQuote: una tarjeta guardada sólo viaja con el apunte de cobro')

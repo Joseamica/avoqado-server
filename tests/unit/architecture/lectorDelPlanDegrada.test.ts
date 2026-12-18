@@ -35,6 +35,9 @@ const REVISADOS: Record<string, { veces: number; porque: string }> = {
   'services/planesLibres/cobroAlVencer/tarjeta.service.ts': { veces: 1, porque: 'mensaje tras guardar la tarjeta (sólo se muestra)' },
   // E9: «Tiene tarjeta guardada: se cobrará el…» en el detalle de un aviso de pago del SUPERADMIN: sólo se muestra.
   'services/planesLibres/pagoManual/avisosDePago.service.ts': { veces: 1, porque: 'fecha de la tarjeta guardada en Avisos de pago' },
+  // E9 (ruling #9): el plan que TERMINA la cobertura, para los botones de «Tu plan» (Guardar tarjeta, Paga 12 meses): sólo se muestra;
+  // cada botón lo vuelve a decidir su ruta, estricta (prepararTarjeta, cotizar).
+  'services/planesLibres/tuPlan.service.ts': { veces: 1, porque: 'plan de los botones de «Tu plan» (sólo se muestra)' },
 }
 
 const archivos = (dir: string): string[] =>

@@ -368,6 +368,62 @@ describe('E2 · cotizar un plan v2 con tarjeta', () => {
     expect(quote).not.toHaveProperty('aviso')
   })
 
+  it('E9 «Paga 12 meses» con la mensual viva: el mismo plan en anual reemplaza su suscripción, con crédito (spec r10 #3)', async () => {
+    mockManda.mockResolvedValue({ ...NINGUNO, fuente: 'HIBRIDO', tipo: 'SUSCRIPCION', contratoId: 'hc_1', planId: 'PRO' })
+    prismaMock.hybridContract.findFirst.mockImplementation(async ({ where }: any) =>
+      where.id === 'hc_1' && where.venueId === 'venue' ? { stripeSubscriptionId: 'sub_h' } : null,
+    )
+    inventory.mockResolvedValue({
+      vivas: [
+        {
+          subscriptionId: 'sub_h',
+          proyecciones: [{ tipo: 'PLAN', tier: null, planId: 'PRO', featureCodes: [...proM.includedFeatureCodes] }],
+        },
+      ],
+      detalle: {
+        sub_h: {
+          status: 'active',
+          customerId: 'cus_test',
+          variosItems: false,
+          pausaDeCobranza: false,
+          metodoDeCobro: 'charge_automatically',
+          terminaEn: null,
+        },
+      },
+      conCambiosProgramados: [],
+    })
+    creditSource.mockResolvedValue({ sourceSubscriptionId: 'sub_h', sourceInvoiceId: 'in_1', amount: new Prisma.Decimal('500') })
+    const quote = await cotizarPlan('venue', 'staff', { planId: 'PRO', intervalo: 'YEARLY' })
+    expect(lineaCotizada(quote)).toBe(PRO_Y)
+    expect(quote.quote).toMatchObject({ replaces: ['sub_h'], credit: '500.00', dueNow: '11088.40' })
+  })
+
+  it('E9 (E2 menor #2): con una suelta viva que el plan ya trae, la reemplaza con crédito en vez de rechazar; las demás se quedan', async () => {
+    const detalle = {
+      status: 'active',
+      customerId: 'cus_test',
+      variosItems: false,
+      pausaDeCobranza: false,
+      metodoDeCobro: 'charge_automatically',
+      terminaEn: null,
+    }
+    inventory.mockResolvedValue({
+      vivas: [
+        { subscriptionId: 'sub_suelta', proyecciones: [{ tipo: 'FUNCION', featureCode: 'LOYALTY_PROGRAM' }] },
+        { subscriptionId: 'sub_otra', proyecciones: [{ tipo: 'FUNCION', featureCode: 'CFDI' }] },
+      ],
+      detalle: { sub_suelta: detalle, sub_otra: detalle },
+      conCambiosProgramados: [],
+    })
+    creditSource.mockResolvedValue({ sourceSubscriptionId: 'sub_suelta', amount: new Prisma.Decimal('100') })
+    const quote = await cotizarPlan('venue', 'staff', { planId: 'PRO', intervalo: 'MONTHLY' })
+    expect(quote.quote).toMatchObject({ replaces: ['sub_suelta'], credit: '100.00', dueNow: '1058.84' })
+    // La aceptación re-observa con lo cotizado (las suscripciones van en el `input`): el mismo hash.
+    const purchase = await laCotizada()
+    bajoLaRegla()
+    await expect(aceptar(purchase)).resolves.toMatchObject({ id: 'quote', status: 'ACCEPTED' })
+  })
+
   it('su suscripción ya la canceló Stripe (la cobranza, en sus 3 días): se cotiza sin reemplazo y la dueña puede pagar', async () => {
     mockManda.mockResolvedValue({ ...NINGUNO, fuente: 'HIBRIDO', tipo: 'SUSCRIPCION', contratoId: 'hc_1', planId: 'BASICO_2' })
     prismaMock.hybridContract.findFirst.mockImplementation(async ({ where }: any) =>

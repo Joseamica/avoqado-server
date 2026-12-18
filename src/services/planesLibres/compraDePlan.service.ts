@@ -107,11 +107,15 @@ export interface CotizarPlan {
 
 /**
  * ¿La suscripción sigue viva en Stripe? Terminal o borrada, no (lo mismo que el inventario deja fuera de las vivas). Con la misma
- * lectura acotada que el inventario (15 s, sin reintentos del SDK) y su mismo 503 si Stripe no contesta.
+ * lectura acotada que el inventario (15 s, sin reintentos del SDK) y su mismo 503 si Stripe no contesta. «Tu plan», que sólo muestra,
+ * pasa su espera corta (E9, ruling #6).
  */
-export async function sigueViva(subscriptionId: string) {
+export async function sigueViva(
+  subscriptionId: string,
+  lectura: { timeout: number; maxNetworkRetries: number } = STRIPE_DENTRO_DEL_CANDADO,
+) {
   try {
-    return clasificarEstado((await stripe.subscriptions.retrieve(subscriptionId, {}, STRIPE_DENTRO_DEL_CANDADO)).status) !== 'TERMINAL'
+    return clasificarEstado((await stripe.subscriptions.retrieve(subscriptionId, {}, lectura)).status) !== 'TERMINAL'
   } catch (error) {
     if (stripeAfirmaQueNoExiste(error)) return false
     throw Object.assign(
@@ -162,7 +166,8 @@ export async function cotizarPlan(
       ...(origen ? { replaceSubscriptionIds: [origen.stripeSubscriptionId] } : {}),
       ...(i.keepStaffVenueIds ? { keepStaffVenueIds: i.keepStaffVenueIds } : {}),
     },
-    i.ligaToken ? { ligaToken: i.ligaToken } : {},
+    // E9 (E2 menor #2): una suelta viva que el plan ya trae se reemplaza con él, con crédito, en vez de rechazar la compra.
+    { reemplazarSueltasQueTrae: true, ...(i.ligaToken ? { ligaToken: i.ligaToken } : {}) },
   )
   const vista = compra.hybridPurchaseView(quote)
   if (manda.fuente !== 'LOCAL' || manda.planId === i.planId) return vista

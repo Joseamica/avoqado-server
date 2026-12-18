@@ -181,6 +181,7 @@ export interface PlanState {
   cobroAlVencer?: LoDeLaTarjeta['cobroAlVencer']
   pagoManual?: LoDeLaTarjeta['pagoManual']
   botones?: LoDeLaTarjeta['botones']
+  planDeLaTarjeta?: LoDeLaTarjeta['planDeLaTarjeta']
   subeA?: LoDeLaTarjeta['subeA']
   mensajeDelCobro?: LoDeLaTarjeta['mensajeDelCobro']
 }
