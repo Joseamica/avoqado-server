@@ -595,3 +595,82 @@ describe('D679 · Ilimitado en las herramientas de créditos', () => {
     expect(mockVenueFindUnique).not.toHaveBeenCalled()
   })
 })
+
+// hz:79185340:D6 (Codex código r1 H8 + revisión final M2): las vistas previas de vender y canjear dicen que los días del paquete
+// cuentan desde la primera clase. Sin el interruptor, o con la compra ya estrenada, el texto queda igual que hoy.
+describe('hz:79185340:D6 · vigencia desde la primera clase en las vistas previas', () => {
+  const ana = () => mockCustomerFindMany.mockResolvedValueOnce([{ id: 'c1', firstName: 'Ana', lastName: 'T' }])
+  const paquete = (over: Record<string, unknown> = {}) => ({
+    id: 'cp1',
+    name: 'Pack 10',
+    price: 1000,
+    maxPerCustomer: null,
+    validityDays: 30,
+    validityStartsOnFirstClass: false,
+    items: [{ quantity: 10, product: { name: 'Yoga', allowCreditRedemption: true, deletedAt: null } }],
+    ...over,
+  })
+  const vender = async (over: Record<string, unknown>) => {
+    ana()
+    mockPackFindMany.mockResolvedValueOnce([paquete(over)])
+    return parse(await call('sell_credit_pack', { venueId: 'v1', customerSearch: 'ana', packSearch: 'pack' }))
+  }
+  const saldo = (compra: Record<string, unknown>, over: Record<string, unknown> = {}) => ({
+    id: 'bal1',
+    remainingQuantity: 10,
+    product: { name: 'Yoga' },
+    creditPackPurchase: { expiresAt: null, daysFromFirstClass: 30, creditPack: { name: 'Pack 10' }, ...compra },
+    ...over,
+  })
+  const canjear = async (b: ReturnType<typeof saldo>) => {
+    ana()
+    mockBalanceFindMany.mockResolvedValueOnce([b])
+    return parse(await call('redeem_credit', { venueId: 'v1', search: 'ana' }))
+  }
+
+  it('sell_credit_pack con el interruptor: el texto dice «30 días desde su primera clase» (y lee los dos campos del paquete)', async () => {
+    const out = await vender({ validityStartsOnFirstClass: true })
+    expect(out.requiresConfirmation).toBe(true)
+    expect(out.message).toBe(
+      'Esto VENDERÁ el paquete "Pack 10" a Ana T por $1000 y le otorgará los créditos (vigencia: 30 días desde su primera clase). Vuelve a llamar con confirm:true para aplicar.',
+    )
+    expect(mockPackFindMany.mock.calls[0][0].select).toMatchObject({ validityDays: true, validityStartsOnFirstClass: true })
+    expect(mockSell).not.toHaveBeenCalled()
+  })
+
+  it('sell_credit_pack con el interruptor y 1 día → «1 día desde su primera clase»', async () => {
+    expect((await vender({ validityStartsOnFirstClass: true, validityDays: 1 })).message).toContain(
+      '(vigencia: 1 día desde su primera clase)',
+    )
+  })
+
+  it('sell_credit_pack sin el interruptor → el texto de siempre', async () => {
+    expect((await vender({})).message).toBe(
+      'Esto VENDERÁ el paquete "Pack 10" a Ana T por $1000 y le otorgará los créditos. Vuelve a llamar con confirm:true para aplicar.',
+    )
+  })
+
+  it('redeem_credit de una compra sin estrenar → «Este uso empieza a contar sus 30 días.» (y lee los días de la compra)', async () => {
+    const out = await canjear(saldo({}))
+    expect(out.requiresConfirmation).toBe(true)
+    expect(out.message).toBe(
+      'Esto CANJEARÁ 1 crédito de "Yoga" (paquete "Pack 10") de Ana T: 10 → 9. Este uso empieza a contar sus 30 días. Vuelve a llamar con confirm:true para aplicar.',
+    )
+    expect(mockBalanceFindMany.mock.calls[0][0].select.creditPackPurchase.select).toMatchObject({ daysFromFirstClass: true })
+    expect(mockRedeem).not.toHaveBeenCalled()
+  })
+
+  it('redeem_credit de un Ilimitado sin estrenar → también lo dice', async () => {
+    const out = await canjear(saldo({}, { unlimited: true, remainingQuantity: 99999, product: { name: 'Lagree' } }))
+    expect(out.message).toBe(
+      'Esto REGISTRARÁ 1 uso de "Lagree" (Ilimitado) de Ana T. Este uso empieza a contar sus 30 días. Vuelve a llamar con confirm:true para aplicar.',
+    )
+  })
+
+  it('redeem_credit de una compra ya estrenada (con fecha) → el texto de siempre', async () => {
+    const out = await canjear(saldo({ expiresAt: new Date('2027-02-15T05:59:59.999Z') }))
+    expect(out.message).toBe(
+      'Esto CANJEARÁ 1 crédito de "Yoga" (paquete "Pack 10") de Ana T: 10 → 9. Vuelve a llamar con confirm:true para aplicar.',
+    )
+  })
+})

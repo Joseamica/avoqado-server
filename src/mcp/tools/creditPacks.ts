@@ -25,6 +25,7 @@ const renglonDelPaquete = (it: { product?: { name?: string } | null; quantity: n
     ? { product: it.product?.name ?? null, credits: it.quantity, unlimited: true, display: 'Ilimitado' }
     : { product: it.product?.name ?? null, credits: it.quantity }
 const fechaDelNegocio = (d: Date, tz: string) => formatInTimeZone(d, tz, "d 'de' MMMM 'de' yyyy", { locale: es })
+const dias = (n: number) => `${n} ${n === 1 ? 'día' : 'días'}`
 const zonaDe = async (venueId: string) =>
   (await prisma.venue.findUnique({ where: { id: venueId }, select: { timezone: true } }))?.timezone || 'America/Mexico_City'
 
@@ -145,7 +146,7 @@ export function registerCreditPackTools(server: McpServer, scope: McpScope) {
                 display: p.expiresAt
                   ? `Ilimitado · vence el ${fechaDelNegocio(p.expiresAt, tz!)}`
                   : p.daysFromFirstClass
-                    ? `Ilimitado · empieza en su primera clase · ${p.daysFromFirstClass} ${p.daysFromFirstClass === 1 ? 'día' : 'días'}`
+                    ? `Ilimitado · empieza en su primera clase · ${dias(p.daysFromFirstClass)}`
                     : 'Ilimitado',
               }
             }),
@@ -207,7 +208,7 @@ export function registerCreditPackTools(server: McpServer, scope: McpScope) {
           remainingQuantity: true,
           unlimited: true,
           product: { select: { name: true } },
-          creditPackPurchase: { select: { expiresAt: true, creditPack: { select: { name: true } } } },
+          creditPackPurchase: { select: { expiresAt: true, daysFromFirstClass: true, creditPack: { select: { name: true } } } },
         },
       })
       if (balances.length === 0) {
@@ -240,6 +241,9 @@ export function registerCreditPackTools(server: McpServer, scope: McpScope) {
 
       // D679: un Ilimitado no tiene «restante»: se registra un uso.
       const ilimitado = target.unlimited === true
+      // hz:79185340:D6 (Codex código r1 H8, revisión final M2): sin estrenar, este canje es el que pone la fecha.
+      const { expiresAt, daysFromFirstClass } = target.creditPackPurchase
+      const estrena = daysFromFirstClass != null && !expiresAt ? ` Este uso empieza a contar sus ${dias(daysFromFirstClass)}.` : ''
       const vence =
         ilimitado && target.creditPackPurchase.expiresAt
           ? fechaDelNegocio(target.creditPackPurchase.expiresAt, await zonaDe(venueId))
@@ -258,7 +262,7 @@ export function registerCreditPackTools(server: McpServer, scope: McpScope) {
             after: target.remainingQuantity - 1,
             unlimited: true,
           },
-          message: `Esto REGISTRARÁ 1 uso de "${productName}" (Ilimitado${vence ? `, vence el ${vence}` : ''}) de ${name}. Vuelve a llamar con confirm:true para aplicar.`,
+          message: `Esto REGISTRARÁ 1 uso de "${productName}" (Ilimitado${vence ? `, vence el ${vence}` : ''}) de ${name}.${estrena} Vuelve a llamar con confirm:true para aplicar.`,
         })
       }
 
@@ -274,7 +278,7 @@ export function registerCreditPackTools(server: McpServer, scope: McpScope) {
             remaining: target.remainingQuantity,
             after: target.remainingQuantity - 1,
           },
-          message: `Esto CANJEARÁ 1 crédito de "${productName}" (paquete "${packName}") de ${name}: ${target.remainingQuantity} → ${target.remainingQuantity - 1}. Vuelve a llamar con confirm:true para aplicar.`,
+          message: `Esto CANJEARÁ 1 crédito de "${productName}" (paquete "${packName}") de ${name}: ${target.remainingQuantity} → ${target.remainingQuantity - 1}.${estrena} Vuelve a llamar con confirm:true para aplicar.`,
         })
       }
 
@@ -358,6 +362,8 @@ export function registerCreditPackTools(server: McpServer, scope: McpScope) {
           name: true,
           price: true,
           maxPerCustomer: true,
+          validityDays: true,
+          validityStartsOnFirstClass: true,
           items: {
             select: { quantity: true, unlimited: true, product: { select: { name: true, allowCreditRedemption: true, deletedAt: true } } },
           },
@@ -403,6 +409,9 @@ export function registerCreditPackTools(server: McpServer, scope: McpScope) {
             })
           }
         }
+        // hz:79185340:D6 (Codex código r1 H8): con el interruptor la compra nace sin estrenar; sus días corren desde su primera clase.
+        const vigencia =
+          pack.validityStartsOnFirstClass && pack.validityDays ? ` (vigencia: ${dias(pack.validityDays)} desde su primera clase)` : ''
         return text({
           ok: false,
           requiresConfirmation: true,
@@ -412,7 +421,7 @@ export function registerCreditPackTools(server: McpServer, scope: McpScope) {
             amountPaid: price,
             includes: pack.items.map(renglonDelPaquete),
           },
-          message: `Esto VENDERÁ el paquete "${pack.name}" a ${customerName} por $${price} y le otorgará los créditos. Vuelve a llamar con confirm:true para aplicar.`,
+          message: `Esto VENDERÁ el paquete "${pack.name}" a ${customerName} por $${price} y le otorgará los créditos${vigencia}. Vuelve a llamar con confirm:true para aplicar.`,
         })
       }
 
