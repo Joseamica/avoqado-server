@@ -325,7 +325,7 @@
       "gateKind": "FEATURE"
     },
     "android/mesas/abrir-mesa-y-ordenar": {
-      "sha256": "a2b6188e8529e0bdfe6578a2b126f2882947adb21544f3d5594a585e441811ab",
+      "sha256": "197811f086547fd49f5689ec982bbc587bdfa8f08ee9e2f7565120944730e67b",
       "requiredPermissions": [
         "tables:read",
         "menu:read",
@@ -376,7 +376,7 @@
       "gateKind": "FEATURE"
     },
     "android/mesas/pagar-mesa-con-varias-formas": {
-      "sha256": "b4696b04ea90377a579ef3a80e2a05393de9c185361b4aae6fdaf30d754b7e59",
+      "sha256": "db84aaf826c39ea7c4881096653c390b04baf25e34c280d9ce8c2b3a4671888a",
       "requiredPermissions": [
         "tables:read",
         "payments:create"
@@ -394,7 +394,7 @@
       "gateKind": "FEATURE"
     },
     "android/ordenes/agregar-productos-a-la-venta": {
-      "sha256": "b99d7b6fa123a156b71f22a1968223335d494da03c180c98939097823ed85d17",
+      "sha256": "6d489f47f68c2cad5df8533bbfb29cc827dfa351909402239bdc75908b316be5",
       "requiredPermissions": [
         "menu:read"
       ]
@@ -461,7 +461,7 @@
       ]
     },
     "android/reservas/atender-una-cita": {
-      "sha256": "3443c86a1fe11441e4705028aa438b92108ed2b4487cf11dd3b331da72f8e31a",
+      "sha256": "5a59d5f3adedc86a56b74525bd5b7368d4c90e6878b2b2d4349c3d12e86071f0",
       "requiredPermissions": [
         "reservations:read",
         "reservations:update"
@@ -2035,7 +2035,7 @@
       "gateKind": "FEATURE"
     },
     "windows/mesas/abrir-mesa-y-ordenar": {
-      "sha256": "448cd38188cdde387b9c38b6fd98e6e4b69e45ae92e39faa07abd931b8211d27",
+      "sha256": "2847f31496cf0d3c0297ae32889b14007b6c4606c88dc56193a0042de1752092",
       "requiredPermissions": [
         "orders:create"
       ],
@@ -2067,7 +2067,7 @@
       "gateKind": "FEATURE"
     },
     "windows/mesas/pagar-mesa-con-varias-formas": {
-      "sha256": "a71940de69f8cd360f0a3f84b0f4be5196502bb5253bed97d6effc78097087d9",
+      "sha256": "4d9060ea6f72515ea1a7ca23f3aa0520866f2db1dc0561a57f5b1da2165961c0",
       "requiredPermissions": [
         "tables:read",
         "payments:create"
@@ -2085,7 +2085,7 @@
       "gateKind": "FEATURE"
     },
     "windows/ordenes/agregar-productos-a-la-venta": {
-      "sha256": "de5c4ca29562a52c016b11fede740ec21bec9d73a6db9d6088dc72cbfcf87f45",
+      "sha256": "426ef75d63cb1dadf9c59387964d819cbc4b9056d8279990baa02ba6795e37f6",
       "requiredPermissions": [
         "menu:read"
       ]
@@ -2155,7 +2155,7 @@
       ]
     },
     "windows/reservas/atender-una-cita": {
-      "sha256": "9fc9d359754499dfe52c7cc3ca694d580cd7ed0982c02b3b89f97724d4091e02",
+      "sha256": "722408be88a76bdb80e7cdfe47396bdcb6c4078ba312d20c934f888460dc90cd",
       "requiredPermissions": [
         "reservations:update"
       ],

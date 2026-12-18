@@ -18,7 +18,7 @@ import {
 import { CARD_ALERT_HEADER, apagarMarcaRapida, touchCardAlertPoll } from '@/services/online-ordering/cardAlertPresence'
 import { MENSAJE_ABRIR_DESDE_LA_CAJA, mensajeNoSeEntrega } from '@/services/online-ordering/card/guards'
 import { listInbox, type InboxFilter } from '@/services/online-ordering/inbox.service'
-import { listFolios, type FolioSection } from '@/services/online-ordering/folios.service'
+import { listFolios, reclamarComanda, type FolioSection } from '@/services/online-ordering/folios.service'
 import { listDeliveryCashPending } from '@/services/delivery-channels/core/deliveryCashPending.service'
 import {
   getAcceptingStatus,
@@ -36,7 +36,7 @@ import {
   rejectOnlineOrder,
   type TransitionResult,
 } from '@/services/online-ordering/transitions.service'
-import { claimOnlineOrderPrint, confirmOnlineOrderPrinted } from '@/services/online-ordering/printClaim.service'
+import { confirmOnlineOrderPrinted } from '@/services/online-ordering/printClaim.service'
 import { yaLlego as convertirGuardado } from '@/services/online-ordering/alLlegar/yaLlego.service'
 import { cancelarGuardado as cancelarElGuardado, type PuertaDeCancelar } from '@/services/online-ordering/alLlegar/cancelar.service'
 import { anotarSenalDeCaja, terminalDeLaCaja, type TipoDeSenal } from '@/services/online-ordering/alLlegar/cajaSignal.service'
@@ -430,7 +430,7 @@ export const printClaim = async (req: Request, res: Response, next: NextFunction
     const { venueId, orderId } = req.params
     // D661 (F1, Ruling 37): la caja que marca «POSIBLE REPETIDA» lo dice con la cabecera de los avisos de tarjeta.
     const marcaRepetida = req.header(CARD_ALERT_HEADER) === '1'
-    return res.json({ success: true, data: await claimOnlineOrderPrint(venueId, orderId, deviceId, new Date(), marcaRepetida) })
+    return res.json({ success: true, data: await reclamarComanda(venueId, orderId, deviceId, new Date(), marcaRepetida) })
   } catch (e) {
     return next(e)
   }

@@ -1,6 +1,7 @@
 import { Router } from 'express'
 import { authenticateTokenMiddleware } from '@/middlewares/authenticateToken.middleware'
 import { checkPermission } from '@/middlewares/checkPermission.middleware'
+import { cuentaPagadaDelPedido } from '@/services/online-ordering/folios.service'
 import { validateRequest } from '@/middlewares/validation'
 import * as ctrl from '@/controllers/mobile/onlineOrders.mobile.controller'
 import { getOnlineOrderHandler } from '@/controllers/dashboard/onlineOrdering.dashboard.controller'
@@ -92,18 +93,17 @@ router.post(
 // Impresión de la comanda (cabecera `x-device-id`). El aparato lo dice el cliente, así que el permiso va atado al `:venueId`
 // de la ruta. La llave es `Order.id`: con el `onlineOrderId` el reclamo daría `claimed: false` siempre y nadie imprimiría.
 // `confirm` con `ok: false` = ya estaba sellada o este aparato perdió el reclamo; NO significa «reimprime».
-router.post(
-  '/:orderId/print/claim',
-  authenticateTokenMiddleware,
-  validateRequest(orderActionSchema),
-  checkPermission('orders:update'),
-  ctrl.printClaim,
-)
+// hz:1c2e2347:D5: la comanda sale sola al cobrar el folio (la caja). Si el pedido ya está pagado, basta poder cobrar: la cajera con un
+// puesto sin «orders:update» recibía 403 y la cocina no se enteraba. Lo que no está pagado sigue pidiendo «orders:update».
+const puedeImprimirComanda = checkPermission('orders:update', {
+  otroPermiso: { permiso: 'payments:create', basta: (req, venueId) => cuentaPagadaDelPedido(venueId, req.params.orderId) },
+})
+router.post('/:orderId/print/claim', authenticateTokenMiddleware, validateRequest(orderActionSchema), puedeImprimirComanda, ctrl.printClaim)
 router.post(
   '/:orderId/print/confirm',
   authenticateTokenMiddleware,
   validateRequest(orderActionSchema),
-  checkPermission('orders:update'),
+  puedeImprimirComanda,
   ctrl.printConfirm,
 )
 

@@ -12,7 +12,14 @@ jest.mock('@/services/online-ordering/presence.service', () => ({
   // Ronda 1: el armado del estado es el REAL (uno solo para panel, bandeja y MCP).
   storeView: jest.requireActual('@/services/online-ordering/presence.service').storeView,
 }))
-jest.mock('@/services/online-ordering/folios.service', () => ({ __esModule: true, listFolios: jest.fn() }))
+jest.mock('@/services/online-ordering/folios.service', () => ({
+  __esModule: true,
+  listFolios: jest.fn(),
+  // hz:1c2e2347:D5: el reclamo pasa antes el folio pagado a «Por entregar» (su prueba, en folios.service.test.ts) y reclama como siempre.
+  reclamarComanda: jest.fn((...a: unknown[]) =>
+    jest.requireMock('@/services/online-ordering/printClaim.service').claimOnlineOrderPrint(...a),
+  ),
+}))
 jest.mock('@/services/online-ordering/cardAlertPresence', () => ({
   __esModule: true,
   CARD_ALERT_HEADER: 'x-online-orders-card-alert',
@@ -42,7 +49,7 @@ jest.mock('@/services/online-ordering/alLlegar/cajaSignal.service', () => ({
 }))
 
 import { listInbox } from '@/services/online-ordering/inbox.service'
-import { listFolios } from '@/services/online-ordering/folios.service'
+import { listFolios, reclamarComanda } from '@/services/online-ordering/folios.service'
 import { getAcceptingStatus, touchInboxPoll, touchToPayPoll } from '@/services/online-ordering/presence.service'
 import { pauseOnlineOrdering } from '@/services/online-ordering/settings.service'
 import {
@@ -428,6 +435,8 @@ describe('onlineOrders.mobile.controller', () => {
     ;(claimOnlineOrderPrint as jest.Mock).mockResolvedValue({ claimed: true })
     const ok = mock()
     await ctrl.printClaim(ok.req, ok.res, ok.next)
+    // hz:1c2e2347:D5 (Codex r2 P2): el reclamo pasa por `reclamarComanda`, que pone al día el folio pagado antes de reclamar.
+    expect(reclamarComanda).toHaveBeenCalledWith('v1', 'ord1', 'dev1', expect.any(Date), false)
     expect(claimOnlineOrderPrint).toHaveBeenCalledWith('v1', 'ord1', 'dev1', expect.any(Date), false)
     expect(ok.res.json).toHaveBeenCalledWith({ success: true, data: { claimed: true } })
   })
