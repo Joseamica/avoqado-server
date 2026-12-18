@@ -7452,6 +7452,9 @@ model CobroAlVencer {
   intervalo             String // MONTHLY | YEARLY
   /// Lo que vio, con IVA, en centavos (R38).
   importeCents          Int
+  /// La versión exacta de la oferta al guardar la tarjeta (R19, R26): «Paga 12 meses» y la primera entrega la usan, nunca «la más
+  /// nueva que lista esta publicación» (una versión nueva reusa la publicación que no cambió). Null sólo en filas anteriores.
+  ofertaNumero          Int?
   stripePaymentMethodId String
   tarjetaMarca          String
   tarjetaUltimos4       String

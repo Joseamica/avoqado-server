@@ -105,7 +105,7 @@ async function publicacionDe(db: Db, venueId: string, cubre: PlanQueManda, inter
   const publicationId = (await listasDeLaVersion(db, numero))?.[claveDeLaLista(cubre.planId, intervalo)]
   if (typeof publicationId !== 'string') throw planNoDisponible(cubre.planId)
   const plan = planDePagoDe((await ofertaPorNumero(numero, db)).definition, cubre.planId)
-  return { publicationId, importeCents: plan[intervalo === 'YEARLY' ? 'annual' : 'monthly'].grossCents }
+  return { publicationId, importeCents: plan[intervalo === 'YEARLY' ? 'annual' : 'monthly'].grossCents, numero }
 }
 
 /** Tarjeta viva: un contrato v2 abierto, sin cancelar, cuya suscripción sigue viva en Stripe (no poder leerla es 503). */
@@ -137,7 +137,7 @@ export async function prepararTarjeta(
   // Otro plan no espera al vencimiento: se compra hoy (R31, E2).
   if (cubre.planId !== i.planId) throw cambioSeCobraHoy(i.planId)
   await exigirSinTarjetaViva(venueId)
-  const { publicationId, importeCents } = await publicacionDe(prisma, venueId, cubre, i.intervalo)
+  const { publicationId, importeCents, numero } = await publicacionDe(prisma, venueId, cubre, i.intervalo)
   const revisionDeTarjeta = await conLosCandados(venueId, async tx => {
     const { revisionDeTarjeta } = await tx.venue.update({
       where: { id: venueId },
@@ -162,6 +162,7 @@ export async function prepararTarjeta(
     intervalo: i.intervalo,
     importeCents: String(importeCents),
     staffId,
+    ofertaNumero: String(numero),
   })
   return { clientSecret, importeCents, revisionDeTarjeta }
 }
@@ -270,6 +271,7 @@ export async function aplicarTarjeta(setupIntentId: string, venueId?: string): P
         publicationId: m.publicationId,
         intervalo,
         importeCents: Number(m.importeCents),
+        ofertaNumero: Number(m.ofertaNumero) || null,
         stripePaymentMethodId: tarjeta.id,
         tarjetaMarca: tarjeta.card?.brand ?? 'card',
         tarjetaUltimos4: tarjeta.card?.last4 ?? '',
@@ -470,18 +472,15 @@ export async function cambiarIntervalo(
     const venue = await tx.venue.findUnique({ where: { id: venueId }, select: { timezone: true } })
     const fin = await fechaDelCobro(venueId, ahora, tx)
     if (apunte.intervalo === intervalo) return { apunte, mensaje: mensajeDeCobro(fin, venue?.timezone ?? null) }
-    // La otra lista de la MISMA versión que la del apunte (la que se le respetó al guardarla).
-    const version = await tx.planOfferVersion.findFirst({
-      where: {
-        status: { in: ['PUBLISHED', 'SUPERSEDED'] },
-        hybridPublicationIds: { path: [claveDeLaLista(apunte.planId, apunte.intervalo as Intervalo)], equals: apunte.publicationId },
-      },
-      select: { number: true, hybridPublicationIds: true },
-    })
-    const ids = version?.hybridPublicationIds as Record<string, unknown> | null | undefined
+    // La otra lista de la MISMA versión que guardó el apunte (Codex b1e r1 #3): nunca «una que liste su publicación», que puede ser una
+    // más nueva que reusó la mensual y cambió el anual.
+    const numero = apunte.ofertaNumero
+    const ids = numero ? await listasDeLaVersion(tx, numero) : null
     const publicationId = ids?.[claveDeLaLista(apunte.planId, intervalo)]
-    if (!version?.number || typeof publicationId !== 'string') throw planNoDisponible(apunte.planId)
-    const plan = planDePagoDe((await ofertaPorNumero(version.number, tx)).definition, apunte.planId)
+    if (!numero || ids?.[claveDeLaLista(apunte.planId, apunte.intervalo as Intervalo)] !== apunte.publicationId)
+      throw planNoDisponible(apunte.planId)
+    if (typeof publicationId !== 'string') throw planNoDisponible(apunte.planId)
+    const plan = planDePagoDe((await ofertaPorNumero(numero, tx)).definition, apunte.planId)
     const importeCents = plan[intervalo === 'YEARLY' ? 'annual' : 'monthly'].grossCents
     const nuevo = await tx.cobroAlVencer.update({
       where: { id: apunte.id },

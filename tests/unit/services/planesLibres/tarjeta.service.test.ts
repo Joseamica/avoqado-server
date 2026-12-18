@@ -129,6 +129,7 @@ const apunte = (over: Record<string, unknown> = {}) => ({
   revisionDeTarjeta: 3,
   guardadaPorId: 'staff_1',
   purchaseId: null,
+  ofertaNumero: 7,
   revision: 1,
   ...over,
 })
@@ -212,6 +213,7 @@ it('con prueba vigente guarda la tarjeta y crea el apunte con el importe de la p
     intervalo: 'MONTHLY',
     importeCents: '58000',
     staffId: 'staff_1',
+    ofertaNumero: '7',
   })
   // La revisión subió (y quedó en la bitácora) ANTES de abrir la ventana del banco.
   expect(prismaMock.activityLog.create.mock.invocationCallOrder[0]).toBeLessThan(s.crearSetupIntent.mock.invocationCallOrder[0])
@@ -233,6 +235,8 @@ it('con prueba vigente guarda la tarjeta y crea el apunte con el importe de la p
       setupIntentId: 'seti_1',
       revisionDeTarjeta: 5,
       guardadaPorId: 'staff_1',
+      // Codex b1e r1 #3: la versión exacta de la oferta, desde que se guarda la tarjeta.
+      ofertaNumero: 7,
     }),
   ])
   expect(s.detach).not.toHaveBeenCalled()
@@ -308,9 +312,9 @@ it('Paga 12 meses con apunte mensual lo cambia a anual en la misma fila', async 
     }),
   )
   expect(r.apunte.id).toBe('cav_1')
-  // La lista anual sale de la MISMA versión que la publicación mensual del apunte.
+  // La lista anual sale de la MISMA versión que guardó el apunte (Codex b1e r1 #3).
   expect(prismaMock.planOfferVersion.findFirst).toHaveBeenCalledWith(
-    expect.objectContaining({ where: expect.objectContaining({ hybridPublicationIds: { path: ['PRO'], equals: 'pub_m' } }) }),
+    expect.objectContaining({ where: expect.objectContaining({ number: 7 }) }),
   )
   expect(venue.revisionDeTarjeta).toBe(5)
   expect(prismaMock.cobroAlVencer.create).not.toHaveBeenCalled()
@@ -509,6 +513,34 @@ describe('E4 · ronda 1 de arreglos', () => {
     expect(r.mensaje).toBe('Listo. Ya no se cobrará el 4-ene. Tu plan sigue hasta el 4-ene')
     expect(apuntes[0].estado).toBe('QUITADO')
     expect(s.detach).not.toHaveBeenCalled()
+  })
+})
+
+// Codex b1e r1 #3: la versión 9 sólo cambió el precio anual y reusó la publicación mensual. Quien guardó su tarjeta con la 7 paga el
+// anual de la 7, nunca el de «cualquier versión que liste su mensual».
+describe('Codex b1e r1 #3 · «Paga 12 meses» con la versión exacta del apunte', () => {
+  afterEach(() =>
+    jest
+      .requireMock('@/services/billing/planOffer')
+      .ofertaPorNumero.mockImplementation(async (number: number) => ({ id: `v${number}`, number, status: 'PUBLISHED', definition: DEF })),
+  )
+  it('la 9 reusa la mensual con otro anual: el apunte de la 7 queda con el anual de la 7', async () => {
+    const { ofertaPorNumero } = jest.requireMock('@/services/billing/planOffer')
+    const DEF9 = { ...DEF, planes: [{ ...DEF.planes[0], annual: { grossCents: 600000 } }] }
+    ofertaPorNumero.mockImplementation(async (number: number) => ({
+      id: `v${number}`,
+      number,
+      status: 'PUBLISHED',
+      definition: number === 9 ? DEF9 : DEF,
+    }))
+    prismaMock.planOfferVersion.findFirst.mockImplementation(async ({ where }: any) =>
+      where.number === 7
+        ? { number: 7, hybridPublicationIds: { PRO: 'pub_m', 'PRO:YEARLY': 'pub_y' } }
+        : { number: 9, hybridPublicationIds: { PRO: 'pub_m', 'PRO:YEARLY': 'pub_y9' } },
+    )
+    apuntes.push(apunte())
+    await cambiarIntervalo(VENUE, 'staff_1', 'YEARLY')
+    expect(apuntes[0]).toEqual(expect.objectContaining({ publicationId: 'pub_y', importeCents: 580000, ofertaNumero: 7 }))
   })
 })
 

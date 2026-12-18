@@ -365,6 +365,14 @@ describe('Planes libres E3: los contratos de un plan v2 (línea PLAN:<id>)', () 
     expect(filas()[0]).toMatchObject({ ofertaNumero: 3 })
   })
 
+  it('(Codex b1e r1 #3) la compra de un apunte: la versión que guardó el apunte, aunque una más nueva liste la misma publicación', async () => {
+    prismaMock.hybridPurchase.findUnique.mockResolvedValue({ ...conPlan(), cobroAlVencerId: 'cav_1' })
+    prismaMock.cobroAlVencer.findUnique.mockResolvedValue({ ofertaNumero: 3 } as any)
+    prismaMock.hybridContract.findMany.mockResolvedValue([{ ...guardado, planId: 'BASICO_2', ofertaNumero: 3, seatCap: 3 }])
+    await provisionHybridPurchase('venue', 'purchase')
+    expect(filas()[0]).toMatchObject({ ofertaNumero: 3 })
+  })
+
   it('por año busca la lista anual; sin tope de usuarios, seatCap null', async () => {
     prismaMock.hybridOfferPublication.findMany.mockResolvedValue([
       { ...pub, definition: definicion({ usuarios: null, terms: { ...definicion().terms, interval: 'YEARLY' } }) },

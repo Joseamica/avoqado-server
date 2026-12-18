@@ -108,7 +108,11 @@ export async function provisionHybridPurchase(venueId: string, purchaseId: strin
     )
   )
     throw new ConflictError('No pudimos verificar los precios aceptados.', 'HYBRID_PRICE_MISMATCH')
-  const v2 = await identidadesV2(quote, publications)
+  // Codex b1e r1 #3: la compra de un apunte (sin `offerVersion` en su cotización) usa la versión que guardó el apunte.
+  const delApunte = purchase.cobroAlVencerId
+    ? await prisma.cobroAlVencer.findUnique({ where: { id: purchase.cobroAlVencerId }, select: { ofertaNumero: true } })
+    : null
+  const v2 = await identidadesV2(quote, publications, quote.offerVersion ?? delApunte?.ofertaNumero ?? undefined)
   const metadata = { kind: 'HYBRID_PURCHASE', hybridPurchaseId: purchaseId, venueId, quoteHash: purchase.quoteHash }
   const credit = toStripeAmount(new Prisma.Decimal(quote.credit))
   // The one-click Básico (Codex r4 #2): the card frozen in the stored snapshot, never re-read from the customer, so a
@@ -334,12 +338,14 @@ export async function provisionHybridPurchase(venueId: string, purchaseId: strin
 /**
  * Planes libres E3: lo que cada contrato de un plan v2 (línea `PLAN:<id>`) copia de su publicación: el plan, la versión de la oferta
  * que la lista y el tope de usuarios. Una cotización de titular no trae `offerVersion`: se toma la versión que lista la publicación
- * (la aceptada si la lista; si no, la más nueva: una publicación que no cambió se reusa de una versión a otra). Sin versión que la
+ * (la `preferida` si la lista —la aceptada, o la que guardó el apunte—; si no, la más nueva: una publicación que no cambió se reusa de
+ * una versión a otra). Sin versión que la
  * liste, o de otro plan, no se abre ningún cobro.
  */
 async function identidadesV2(
   quote: HybridQuoteSnapshot,
   publications: Array<{ id: string; definition: Prisma.JsonValue }>,
+  preferida: number | undefined,
 ): Promise<Map<string, { planId: string; ofertaNumero: number; seatCap: number | null }>> {
   const result = new Map<string, { planId: string; ofertaNumero: number; seatCap: number | null }>()
   for (const line of quote.lines) {
@@ -360,7 +366,7 @@ async function identidadesV2(
     })
     const numeros = versiones.flatMap(v => (v.number === null ? [] : [v.number]))
     if (!numeros.length) throw new ConflictError('No pudimos verificar los precios aceptados.', 'HYBRID_PRICE_MISMATCH')
-    const ofertaNumero = numeros.find(numero => numero === quote.offerVersion) ?? numeros[0]
+    const ofertaNumero = numeros.find(numero => numero === preferida) ?? numeros[0]
     result.set(line.publicationId, { planId: line.planId, ofertaNumero, seatCap: definition.usuarios ?? null })
   }
   return result
