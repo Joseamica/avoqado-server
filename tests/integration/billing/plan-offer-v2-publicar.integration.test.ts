@@ -311,9 +311,10 @@ describe('Planes libres A6: publicar una v2 contra Postgres real', () => {
     expect(anualDePro.definition).toMatchObject({ kind: 'PLAN', planId: 'PRO', terms: { interval: 'YEARLY' } })
   })
 
-  // Codex código r2 #1 y #2: la compra híbrida no vende planes por su id en el bloque A, así que la lista de Pro que la v2 republica por
-  // su id nunca sale en el catálogo (antes, A6, salía como Pro). Una promoción clásica de Pro sí sale mientras Pro esté EN_VENTA, con el
-  // precio de esa lista como precio de lista; con Pro oculto se va del catálogo, de «Ver ofertas» (el total lo dice) y de su ficha.
+  // Codex código r2 #1 y #2, con coherencia B1 r1 #7: con el interruptor prendido, la compra de plan vende los planes de la v2 por su
+  // id, así que el catálogo ofrece la lista que la v2 republica por su id mientras el plan esté EN_VENTA (antes no salía). La promoción
+  // clásica de Pro, más barata, sigue siendo la mejor, con el precio de esa lista como precio de lista; con Pro oculto se va del catálogo,
+  // de «Ver ofertas» (el total lo dice) y de su ficha.
   it('ocultar Pro lo saca del catálogo y de «Ver ofertas» en el mismo movimiento; volverlo a la venta lo regresa', async () => {
     const promo = await promocionClasicaDePro()
     const ventaHibridaAntes = process.env.HYBRID_BILLING_ENABLED
@@ -321,7 +322,7 @@ describe('Planes libres A6: publicar una v2 contra Postgres real', () => {
     try {
       const verOfertas = () => listPublicHybridOffers({ q: promo.name })
       const antes = await elCatalogo()
-      expect(antes.list.has('PLAN:PRO')).toBe(false)
+      expect(antes.list.has('PLAN:PRO')).toBe(true)
       expect(antes.best.get('PLAN:PRO')).toMatchObject({ publicationId: promo.publicationId, planTier: 'PRO', listPrice: promo.listPrice })
       expect(await verOfertas()).toMatchObject({ total: 1, items: [{ id: promo.publicationId, purchaseAvailable: true }] })
       expect((await getPublicHybridOffer(promo.slug)).purchaseAvailable).toBe(true)
@@ -333,7 +334,7 @@ describe('Planes libres A6: publicar una v2 contra Postgres real', () => {
       const oculto = await elCatalogo()
       expect(oculto.list.has('PLAN:PRO')).toBe(false)
       expect(oculto.best.has('PLAN:PRO')).toBe(false)
-      expect(oculto.list.has('PLAN:PREMIUM')).toBe(false)
+      expect(oculto.list.has('PLAN:PREMIUM')).toBe(true)
       expect(await verOfertas()).toMatchObject({ total: 0, items: [] })
       expect((await getPublicHybridOffer(promo.slug)).purchaseAvailable).toBe(false)
       // La liga del plan oculto la genera el servidor.
@@ -343,7 +344,7 @@ describe('Planes libres A6: publicar una v2 contra Postgres real', () => {
       await publicar(entradaV2Valida())
       expect((await listaDe('PLAN:PRO')).listed).toBe(true)
       const deVuelta = await elCatalogo()
-      expect(deVuelta.list.has('PLAN:PRO')).toBe(false)
+      expect(deVuelta.list.has('PLAN:PRO')).toBe(true)
       expect(deVuelta.best.get('PLAN:PRO')).toMatchObject({ publicationId: promo.publicationId })
       expect(await verOfertas()).toMatchObject({ total: 1 })
     } finally {
