@@ -51,6 +51,7 @@ import {
 } from '../../schemas/dashboard/tpv-command.schema'
 import { TpvCommandType } from '@prisma/client'
 import { esBorradoDeFabrica, exigirPermisoDeBorradoDeFabrica } from '../../middlewares/soloElDuenoBorraDeFabrica.middleware'
+import { exigirPermisoDelTipoDeComando } from '../../middlewares/permisoDelTipoDeComando.middleware'
 
 // ==========================================
 // COMMAND OPERATIONS
@@ -336,6 +337,8 @@ export async function retryCommand(
 
     // 🔴 Re-armar un borrado de fábrica es VOLVER a mandarlo: exige el mismo permiso del dueño que mandarlo.
     if (esBorradoDeFabrica(command.commandType)) await exigirPermisoDeBorradoDeFabrica(req, venueId)
+    // …y cualquier otro tipo, la casilla que pide al mandarlo (hz:30cef9bc:D2).
+    await exigirPermisoDelTipoDeComando(req, venueId, command.commandType, ['tpv-commands:write'])
 
     // 🔴 La autorización de arriba es contra el venue DEL COMANDO; la entrega va a la terminal donde esté HOY. Si la
     // terminal se trasladó a otro negocio, reintentar mandaría el comando (un borrado de fábrica incluido) a una
@@ -624,6 +627,17 @@ export async function getScheduledCommands(
 }
 
 /**
+ * hz:58b9ff48:D1 (Codex r1 #2): una regla (programado, geovalla) sólo apunta a terminales de SU sucursal, como el envío en lote
+ * (`executeBulkCommand`). Sin terminales, la regla es para todas las de la sucursal.
+ */
+async function exigirTerminalesDeLaSucursal(venueId: string, terminalIds: string[] | undefined): Promise<void> {
+  const ids = [...new Set(terminalIds ?? [])]
+  if (ids.length === 0) return
+  const propias = await prisma.terminal.count({ where: { id: { in: ids }, venueId } })
+  if (propias !== ids.length) throw new BadRequestError('Alguna terminal no existe o no es de esta sucursal')
+}
+
+/**
  * Create a scheduled command
  * @permission tpv-command:schedule:create
  */
@@ -640,6 +654,8 @@ export async function createScheduledCommand(
     if (!userId) {
       throw new BadRequestError('User authentication required')
     }
+
+    await exigirTerminalesDeLaSucursal(venueId, req.body.terminalIds)
 
     const schedule = await prisma.scheduledCommand.create({
       data: {
@@ -832,6 +848,8 @@ export async function createGeofenceRule(
     if (!userId) {
       throw new BadRequestError('User authentication required')
     }
+
+    await exigirTerminalesDeLaSucursal(venueId, req.body.terminalIds)
 
     const rule = await prisma.geofenceRule.create({
       data: {

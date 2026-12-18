@@ -39,7 +39,13 @@ import { Prisma } from '@prisma/client'
 import logger from '@/config/logger'
 import * as devolucionDelDeposito from '@/services/payments/devolucionDelDeposito'
 import { avisarClaseCancelada } from '@/services/reservation/avisosDeClase'
+import { recalcularVigenciaDeReservas } from '@/services/credits/vigenciaDesdePrimeraClase'
 
+// hz:79185340:D6: la vigencia desde la primera clase se prueba contra la base real; aquí sólo importa quién la recalcula.
+jest.mock('@/services/credits/vigenciaDesdePrimeraClase', () => ({
+  ...jest.requireActual('@/services/credits/vigenciaDesdePrimeraClase'),
+  recalcularVigenciaDeReservas: jest.fn(async () => undefined),
+}))
 jest.mock('@/services/reservation/avisosDeClase', () => ({ avisarClaseCancelada: jest.fn().mockResolvedValue(undefined) }))
 
 // Valores de prueba armados por una función, para que ningún escáner los tome por secretos.
@@ -3498,6 +3504,8 @@ describe('Reservation Dashboard Service', () => {
       )
 
       expect(result).toBeDefined()
+      // hz:79185340:D6: la cita cambió de hora → la vigencia desde la primera clase la sigue.
+      expect(recalcularVigenciaDeReservas).toHaveBeenCalledWith(prismaMock, { id: 'res-1', venueId: VENUE_ID })
     })
   })
 
@@ -4153,6 +4161,10 @@ describe('Reservation Dashboard Service', () => {
         }),
       )
       expect(refund.mock.invocationCallOrder[0]).toBeLessThan(redeem.mock.invocationCallOrder[0])
+      // hz:79185340:D6: la nueva y la liga de la vieja van ANTES de devolver, para que la devolución sepa si la vieja ya había empezado.
+      const liga = prismaMock.reservation.update.mock.calls.findIndex(([a]: any) => a.data?.changedToReservationId === 'res-nueva')
+      expect(prismaMock.reservation.create.mock.invocationCallOrder[0]).toBeLessThan(refund.mock.invocationCallOrder[0])
+      expect(prismaMock.reservation.update.mock.invocationCallOrder[liga]).toBeLessThan(refund.mock.invocationCallOrder[0])
     })
 
     it('🔴 si la nueva no se puede pagar (canje rechazado), el error sale y no se avisa nada (la transacción no se guarda)', async () => {
@@ -4163,7 +4175,12 @@ describe('Reservation Dashboard Service', () => {
 
       expect(err).toBeInstanceOf(BadRequestError)
       expect(err.message).toBe('Los creditos han expirado')
-      expect(prismaMock.reservation.update).not.toHaveBeenCalled()
+      // Sólo la liga (va antes de devolver, hz:79185340:D6), dentro de la transacción que no se guarda; nada después del canje.
+      expect(prismaMock.reservation.update).toHaveBeenCalledTimes(1)
+      expect(prismaMock.reservation.update).toHaveBeenCalledWith({
+        where: { id: 'res-class-1' },
+        data: { changedToReservationId: 'res-nueva' },
+      })
       expect(emailService.sendReservationRescheduledEmail).not.toHaveBeenCalled()
     })
 
@@ -5218,6 +5235,7 @@ describe('rescheduleAppointmentReservation', () => {
       },
     })
     expect(result.confirmationCode).toBe('RES-APPT1')
+    expect(recalcularVigenciaDeReservas).toHaveBeenCalledWith(prismaMock, { id: 'res-appt-1', venueId: VENUE })
   })
 
   it.each([

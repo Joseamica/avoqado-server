@@ -40,6 +40,9 @@ export type CreditPackSnapshot = {
     satUnitKey?: string | null
     ivaTratamiento?: IvaTratamiento
   }[]
+  /** hz:79185340:D6: «Contar los días desde la primera clase reservada», sólo si estaba prendido (y con días). Sin la llave, normal:
+   *  así la foto, su firma y la versión de la tienda de un paquete normal salen byte por byte como antes. */
+  validityStartsOnFirstClass?: true
 }
 
 export const CreditPackSnapshotSchema: z.ZodType<CreditPackSnapshot> = z
@@ -63,7 +66,9 @@ export const CreditPackSnapshotSchema: z.ZodType<CreditPackSnapshot> = z
       )
       .min(1, 'La foto del paquete no trae productos')
       .refine(items => new Set(items.map(i => i.productId)).size === items.length, 'Producto repetido en la foto del paquete'),
+    validityStartsOnFirstClass: z.literal(true).optional(),
   })
+  .refine(foto => !foto.validityStartsOnFirstClass || foto.validityDays != null, 'Desde la primera clase necesita días de vigencia.')
   .refine(
     // D679 (Codex código r2 #3): un Ilimitado siempre vence. Una foto así no se firma (el POS no ofrece ese paquete) ni se acepta.
     foto => foto.validityDays != null || !foto.items.some(i => i.unlimited),
@@ -77,6 +82,7 @@ export function buildCreditPackSnapshot(pack: {
   price: Prisma.Decimal
   currency: string
   validityDays: number | null
+  validityStartsOnFirstClass?: boolean
   items: CreditPackSnapshot['items']
 }): CreditPackSnapshot {
   const foto: CreditPackSnapshot = {
@@ -96,6 +102,8 @@ export function buildCreditPackSnapshot(pack: {
       ...(i.satUnitKey !== undefined ? { satUnitKey: i.satUnitKey } : {}),
       ...(i.ivaTratamiento !== undefined ? { ivaTratamiento: i.ivaTratamiento } : {}),
     })),
+    // hz:79185340:D6: al final y sólo prendido (con días): un paquete normal sale idéntico a antes.
+    ...(pack.validityStartsOnFirstClass && pack.validityDays ? { validityStartsOnFirstClass: true as const } : {}),
   }
   // Antes de cobrar, no después: una foto que no se podría entregar no se vende (igual que `sellPackInPerson` con un
   // paquete sin artículos).
@@ -319,6 +327,7 @@ export async function fulfillCreditPacksForOrder(
         price: new Prisma.Decimal(f.price),
         active: true,
         validityDays: f.validityDays,
+        validityStartsOnFirstClass: f.validityStartsOnFirstClass === true,
         maxPerCustomer: null,
         items: f.items.map(i => ({ id: null, productId: i.productId, quantity: i.quantity, unlimited: i.unlimited === true })),
       },

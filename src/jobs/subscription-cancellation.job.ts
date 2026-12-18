@@ -194,27 +194,50 @@ export class SubscriptionCancellationJob {
           // apaga nada y la siguiente pasada lo repite (y el correo sale entonces). Si era un PLAN y sigue mandando un plan local o
           // híbrido, no sale «Tu prueba terminó»: el acceso sigue. Un negocio sólo clásico no cambia en nada.
           if (venueFeature.venue.conContratosNuevos) {
-            const manda = await prisma.$transaction(
+            const esPlan = (PAID_PLAN_TIER_CODES as readonly string[]).includes(venueFeature.feature.code)
+            const apagada = await prisma.$transaction(
               async tx => {
                 await tomarCandadosDelPlan(tx, venueFeature.venueId, { esperar: true })
                 const reloj = new Date()
                 if (!(await tx.venueFeature.updateMany({ where: vencida(reloj), data: { active: false } })).count) return null
-                return sincronizarTierDelNegocio(tx, venueFeature.venueId, reloj)
+                const manda = await sincronizarTierDelNegocio(tx, venueFeature.venueId, reloj)
+                // Ola 15 (Codex b1d r15 #1): si el barrido ya cortó un plan local después del fin de esta prueba, su «Tu negocio pasó a
+                // Gratis» ya anunció la misma pérdida (la prueba terminó dentro de la gracia del plan local). Se lee aquí, bajo los mismos
+                // candados que el barrido: tras el corte el contrato tiene `endedAt` y el lector ya no lo ve.
+                const yaPasoAGratis =
+                  esPlan &&
+                  !!(await tx.avisoDelPlan.findFirst({
+                    // Sólo uno que salió o va a salir (r16 #2): uno FALLIDO o DESCARTADO no anunció nada.
+                    where: {
+                      venueId: venueFeature.venueId,
+                      tipo: 'PASO_A_GRATIS',
+                      estado: { in: ['PENDIENTE', 'ENVIADO'] },
+                      createdAt: { gte: venueFeature.endDate ?? reloj },
+                    },
+                    select: { id: true },
+                  }))
+                return { manda, yaPasoAGratis }
               },
               { timeout: TIMEOUT_CON_ESPERA_DEL_CANDADO_MS },
             )
-            if (!manda) {
+            if (!apagada) {
               cambio()
               continue
             }
-            if (
-              (PAID_PLAN_TIER_CODES as readonly string[]).includes(venueFeature.feature.code) &&
-              (manda.fuente === 'LOCAL' || manda.fuente === 'HIBRIDO')
-            ) {
+            const { manda, yaPasoAGratis } = apagada
+            if (esPlan && (manda.fuente === 'LOCAL' || manda.fuente === 'HIBRIDO')) {
               logger.info('Prueba clásica vencida con un plan local o híbrido vivo: sin «Tu prueba terminó»', {
                 venueFeatureId: venueFeature.id,
                 venueId: venueFeature.venueId,
                 manda: manda.fuente,
+              })
+              successCount++
+              continue
+            }
+            if (yaPasoAGratis) {
+              logger.info('Prueba clásica vencida tras un «Tu negocio pasó a Gratis» que ya anunció la pérdida: sin «Tu prueba terminó»', {
+                venueFeatureId: venueFeature.id,
+                venueId: venueFeature.venueId,
               })
               successCount++
               continue

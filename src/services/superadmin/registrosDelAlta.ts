@@ -35,15 +35,18 @@ const algunaSucursalReal = Prisma.sql`EXISTS (SELECT 1 FROM "Venue" v WHERE v."o
  * (la condición de `crm/clientsSql.ts`, r3 #8), ni es una prueba interna (el correo de la organización o el de algún dueño
  * activo con un dominio de `DOMINIOS_DE_PRUEBA`), ni una demo (eligió DEMO o sólo tiene sucursales demo, sin ninguna real).
  * Lee la organización del equipo una vez.
+ *
+ * `incluirDemos`: también quien eligió la demo (el aviso a Meta de «cuenta creada», hz:456f47b2:D2: crear la cuenta ya es el hito,
+ * aunque después pruebe con datos de mentira). Lo demás, igual.
  */
-export async function registroContableSql(): Promise<Prisma.Sql> {
+export async function registroContableSql(opts: { incluirDemos?: boolean } = {}): Promise<Prisma.Sql> {
   const teamOrgId = await teamOrganizationId()
   return Prisma.sql`(
     EXISTS (
       SELECT 1 FROM "OnboardingProgress" op
       WHERE op."organizationId" = o."id" AND op."acquisitionSource" IS NOT NULL
         AND op."startedAt" <= o."createdAt" + interval '10 seconds'
-        AND NOT (COALESCE(op."step2_onboardingType"::text, '') = 'DEMO' AND NOT ${algunaSucursalReal})
+        ${opts.incluirDemos ? Prisma.empty : Prisma.sql`AND NOT (COALESCE(op."step2_onboardingType"::text, '') = 'DEMO' AND NOT ${algunaSucursalReal})`}
     )
     ${teamOrgId ? Prisma.sql`AND o."id" <> ${teamOrgId}` : Prisma.empty}
     AND NOT EXISTS (SELECT 1 FROM "CrmHiddenClient" h WHERE h."organizationId" = o."id")
@@ -52,13 +55,17 @@ export async function registroContableSql(): Promise<Prisma.Sql> {
       SELECT 1 FROM "StaffOrganization" so JOIN "Staff" s ON s."id" = so."staffId"
       WHERE ${DUENO_ACTIVO} AND ${esDePrueba(Prisma.sql`s."email"`)}
     )
-    AND NOT (
+    ${
+      opts.incluirDemos
+        ? Prisma.empty
+        : Prisma.sql`AND NOT (
       EXISTS (
         SELECT 1 FROM "Venue" v
         WHERE v."organizationId" = o."id" AND (v."status"::text IN ('LIVE_DEMO', 'TRIAL') OR v."demoExpiresAt" IS NOT NULL)
       )
       AND NOT ${algunaSucursalReal}
-    )
+    )`
+    }
   )`
 }
 

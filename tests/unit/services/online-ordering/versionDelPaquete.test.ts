@@ -89,3 +89,17 @@ describe('la huella de idempotencia con paquete', () => {
     expect(huella('v1')).not.toBe(huella())
   })
 })
+
+/** hz:79185340:D6: la versión de un paquete normal no cambia; «desde la primera clase» es otra cosa que se compra. */
+describe('vigencia desde la primera clase (hz:79185340:D6)', () => {
+  it('paquete normal → la versión de hoy, byte por byte', () => {
+    expect(versionDelPaquete(foto)).toBe('6f72ae448a36eb36')
+  })
+
+  it('con el interruptor → otra versión, y packContents lo dice', () => {
+    const desdeLaPrimera: CreditPackSnapshot = { ...foto, validityStartsOnFirstClass: true }
+    expect(versionDelPaquete(desdeLaPrimera)).not.toBe(versionDelPaquete(foto))
+    expect(contenidoDelPaquete(desdeLaPrimera)).toEqual({ sessions: 10, unlimited: false, validityDays: 30, startsOnFirstClass: true })
+    expect(contenidoDelPaquete(foto)).not.toHaveProperty('startsOnFirstClass')
+  })
+})

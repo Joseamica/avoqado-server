@@ -423,6 +423,22 @@ describe('Paquete en el folio: qué paquete se vende en la tienda y cómo se cot
     ])
   })
 
+  // hz:79185340:D6: «Contar los días desde la primera clase reservada» viaja en la foto, cambia la versión y la tienda lo enseña.
+  it('D6: con el interruptor → la foto lo lleva, packContents dice startsOnFirstClass y la versión cambia', async () => {
+    const normal = (await cotizarPorLaRuta([{ creditPackId: packId, quantity: 1 }])).body.data.packs[0]
+    await prisma.creditPack.update({ where: { id: packId }, data: { validityStartsOnFirstClass: true } })
+    try {
+      const r = await cotizarPorLaRuta([{ creditPackId: packId, quantity: 1 }])
+      expect(r.body.data.packs[0].packContents).toEqual({ sessions: 20, unlimited: false, validityDays: 30, startsOnFirstClass: true })
+      expect(r.body.data.packs[0].packVersion).not.toBe(normal.packVersion)
+      const q = await quoteCart(venueId!, [{ creditPackId: packId, quantity: 1 }], { customerId })
+      expect(q.packs[0].snapshot).toMatchObject({ validityDays: 30, validityStartsOnFirstClass: true })
+    } finally {
+      await prisma.creditPack.update({ where: { id: packId }, data: { validityStartsOnFirstClass: false } })
+    }
+    expect(normal.packContents).toEqual({ sessions: 20, unlimited: false, validityDays: 30 })
+  })
+
   it('POST /quote sin sesión → el aviso PACK_NEEDS_SESSION en el renglón del paquete', async () => {
     const r = await cotizarPorLaRuta([{ creditPackId: packId, quantity: 1 }], false)
     expect(r.status).toBe(200)

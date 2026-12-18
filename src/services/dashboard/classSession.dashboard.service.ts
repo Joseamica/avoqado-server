@@ -26,6 +26,7 @@ import { assertOrganizationStaffAvailability } from './appointmentStaffAssignmen
 import { enqueuePassSessionSync } from '@/services/aggregators/core/sessionSync.service'
 import { passesForSessions } from '@/services/aggregators/passCapacity.service'
 import { bloquearSaldosYComprasPorId } from '@/services/reservation/creditRedemption.service'
+import { recalcularVigenciaDeReservas } from '@/services/credits/vigenciaDesdePrimeraClase'
 import { cancelReservation } from './reservation.dashboard.service'
 import { devolucionPedida, devolverDepositoPedido } from '@/services/payments/devolucionDelDeposito'
 import { PROVIDER_LABEL, type Provider } from '@/services/aggregators/core/types'
@@ -653,6 +654,11 @@ export async function updateClassSession(venueId: string, sessionId: string, dat
           )
         throw e
       }
+    }
+    // hz:79185340:D6: la vigencia desde la primera clase cuenta la hora de la CLASE, con todas sus reservas (también «No llegó», que no
+    // se mueve arriba). Mover la clase es del estudio: no se frena aunque deje fuera otra reserva del periodo.
+    if (updated.startsAt.getTime() !== session.startsAt.getTime()) {
+      await recalcularVigenciaDeReservas(tx, { venueId, classSessionId: sessionId })
     }
 
     await writeLegacyActivityAuditTx(tx, {

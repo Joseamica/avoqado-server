@@ -30,6 +30,48 @@ const oauthHidden = (p: LoginPageParams) =>
   hidden('scope', p.scope) +
   hidden('resource', p.resource)
 
+// Lo que cabe en la cookie con que la petición va a Google y regresa (4 KB en el navegador, ya en base64).
+const TOPE_PETICION_GOOGLE = 2700
+
+// Adónde regresa la conexión: el nombre de la app lo escribe quien la registra, este destino no se puede fingir.
+function destino(redirectUri: string): string {
+  if (!URL.canParse(redirectUri)) return ''
+  const { hostname, host, protocol } = new URL(redirectUri)
+  const local = ['localhost', '127.0.0.1', '[::1]'].includes(hostname)
+  const nombre = local ? 'una app en esta computadora' : protocol.startsWith('http') ? host : `${protocol}//${host}`
+  return ` Al terminar regresas a <strong>${escapeHtml(nombre)}</strong>.`
+}
+
+/** La petición del asistente como query, para regresar a ella tal cual. */
+export const peticionOAuth = (p: LoginPageParams): string =>
+  new URLSearchParams({
+    client_id: p.clientId,
+    redirect_uri: p.redirectUri,
+    code_challenge: p.codeChallenge,
+    ...(p.state ? { state: p.state } : {}),
+    ...(p.scope ? { scope: p.scope } : {}),
+    ...(p.resource ? { resource: p.resource } : {}),
+  }).toString()
+
+/** Adónde lleva «Continuar con Google»; null si Google no está configurado o la petición no cabría en la cookie. */
+export function ligaDeGoogle(p: LoginPageParams): string | null {
+  const peticion = peticionOAuth(p)
+  const listo = process.env.GOOGLE_CLIENT_ID && process.env.GOOGLE_CLIENT_SECRET && peticion.length <= TOPE_PETICION_GOOGLE
+  return listo ? `/mcp-oauth/google?${peticion}` : null
+}
+
+const LOGO_GOOGLE =
+  '<svg viewBox="0 0 48 48" width="18" height="18" aria-hidden="true"><path fill="#EA4335" d="M24 9.5c3.54 0 6.71 1.22 9.21 3.6l6.85-6.85C35.9 2.38 30.47 0 24 0 14.62 0 6.51 5.38 2.56 13.22l7.98 6.19C12.43 13.72 17.74 9.5 24 9.5z"/><path fill="#4285F4" d="M46.98 24.55c0-1.57-.15-3.09-.38-4.55H24v9.02h12.94c-.58 2.96-2.26 5.48-4.78 7.18l7.73 6c4.51-4.18 7.09-10.36 7.09-17.65z"/><path fill="#FBBC05" d="M10.53 28.59c-.48-1.45-.76-2.99-.76-4.59s.27-3.14.76-4.59l-7.98-6.19C.92 16.46 0 20.12 0 24c0 3.88.92 7.54 2.56 10.78l7.97-6.19z"/><path fill="#34A853" d="M24 48c6.48 0 11.93-2.13 15.89-5.81l-7.73-6c-2.15 1.45-4.92 2.3-8.16 2.3-6.26 0-11.57-4.22-13.47-9.91l-7.98 6.19C6.51 42.62 14.62 48 24 48z"/></svg>'
+
+// `_top`: dentro de un marco (claude.ai, chatgpt.com) Google se niega a abrir.
+const botonDeGoogle = (p: LoginPageParams) => {
+  const liga = ligaDeGoogle(p)
+  return liga
+    ? `<a class="google" href="${escapeHtml(liga)}" target="_top">${LOGO_GOOGLE}Continuar con Google</a>
+  <div class="o">o</div>`
+    : ''
+}
+
 // Avoqado-dashboard look: light card, blue primary, rounded. Self-contained (no external assets).
 const STYLE = `
   *{box-sizing:border-box}
@@ -47,6 +89,12 @@ const STYLE = `
   input:focus{border-color:#2563eb;box-shadow:0 0 0 3px rgba(37,99,235,.15)}
   button{margin-top:1.4rem;width:100%;padding:.75rem;border:0;border-radius:10px;background:#0f172a;color:#fff;font-weight:600;font-size:.95rem;cursor:pointer;transition:background .15s}
   button:hover{background:#1e293b}
+  button:disabled{opacity:.55;cursor:progress}
+  .google{display:flex;align-items:center;justify-content:center;gap:.6rem;width:100%;padding:.7rem;border:1px solid #cbd5e1;border-radius:10px;background:#fff;color:#1f1f1f;font-weight:500;font-size:.95rem;text-decoration:none;margin-top:.75rem;transition:background .15s}
+  .google:hover{background:#f8fafc}
+  .google:focus-visible{outline:none;border-color:#2563eb;box-shadow:0 0 0 3px rgba(37,99,235,.15)}
+  .o{display:flex;align-items:center;gap:.75rem;color:#64748b;font-size:.8rem;margin:1rem 0 0}
+  .o::before,.o::after{content:"";flex:1;border-top:1px solid #e2e8f0}
   .err{background:#fef2f2;color:#b91c1c;border:1px solid #fecaca;padding:.6rem .75rem;border-radius:10px;font-size:.85rem;margin-bottom:.25rem}
   .who{display:flex;align-items:center;gap:.65rem;background:#f8fafc;border:1px solid #e2e8f0;border-radius:12px;padding:.7rem .85rem;margin:.25rem 0}
   .who .av{width:2.1rem;height:2.1rem;border-radius:999px;background:#dbeafe;color:#1d4ed8;display:grid;place-items:center;font-weight:700;flex:0 0 auto}
@@ -94,15 +142,18 @@ const SPARKLES = `<div class="sparkles" aria-hidden="true">${SPARKLE_SPECS.map(
  *  - session (SSO): "Conectar como <email>" with a single button (no password), shown when the
  *    visitor already has an active dashboard session in this browser. `switchAccountUrl` links
  *    back to the password form.
+ * With `session.token` (entró con Google, hz:456f47b2:D1) the identity travels in that signed token, not in the cookie.
  */
 export function renderLoginPage(
   p: LoginPageParams,
   opts: {
     error?: string
-    session?: { email: string }
+    session?: { email: string; token?: string }
     switchAccountUrl?: string
     /** Step-2 consent: the staff belongs to several orgs — pick which ONE this connection binds to. */
     orgPick?: { orgs: Array<{ id: string; name: string; role: string }>; token: string }
+    /** Sólo un texto, sin nada que enviar (un intento que ya no sirve). */
+    aviso?: string
   } = {},
 ): string {
   const app = p.clientName ? escapeHtml(p.clientName) : 'Una aplicación'
@@ -120,12 +171,18 @@ export function renderLoginPage(
         ? 'Catálogo de publicación: ventas, productos e inventario. No incluye cobros, reembolsos ni nómina.'
         : 'Catálogo de publicación: la operación diaria de tus locales (ventas, órdenes, menú, inventario, reservaciones, clientes, caja, personal y más). No incluye cobros, reembolsos, facturación ni nómina.'
       : 'MCP manual: operaciones disponibles según tus permisos.'
-  const intro = `<p class="sub"><strong>${app}</strong> quiere acceder a los datos de tus locales en tu nombre. ${catalog}</p>`
+  const intro = `<p class="sub"><strong>${app}</strong> quiere acceder a los datos de tus locales en tu nombre. ${catalog}${destino(p.redirectUri)}</p>`
 
-  const body = opts.orgPick
+  const otraCuenta = opts.switchAccountUrl ? `<a class="alt" href="${escapeHtml(opts.switchAccountUrl)}">Usar otra cuenta</a>` : ''
+
+  const body = opts.aviso
     ? `
+  <h1>Conecta tu IA a Avoqado</h1>
+  <p class="sub">${escapeHtml(opts.aviso)}</p>`
+    : opts.orgPick
+      ? `
   <h1>Elige la organización</h1>
-  <p class="sub">Tu cuenta pertenece a varias organizaciones. <strong>${app}</strong> quedará conectado a <strong>una</strong> — elige cuál:</p>
+  <p class="sub">Tu cuenta pertenece a varias organizaciones. <strong>${app}</strong> quedará conectado a <strong>una</strong> — elige cuál.${destino(p.redirectUri)}</p>
   ${banner}
   ${opts.orgPick.orgs
     .map(
@@ -136,23 +193,25 @@ export function renderLoginPage(
   ${hidden('orgPickToken', opts.orgPick.token)}
   ${oauthHidden(p)}
   <button type="submit">Conectar</button>
+  ${otraCuenta}
   ${note}
   <p class="note">Para usar otra organización después, desconecta el conector y vuelve a conectarlo.</p>`
-    : opts.session
-      ? `
+      : opts.session
+        ? `
   <h1>Conectar a Avoqado</h1>
   ${intro}
   ${banner}
   <div class="who"><span class="av">${escapeHtml((opts.session.email[0] || 'A').toUpperCase())}</span><span class="em">${escapeHtml(opts.session.email)}</span></div>
-  <input type="hidden" name="sso" value="1">
+  ${opts.session.token ? hidden('orgPickToken', opts.session.token) : hidden('sso', '1')}
   ${oauthHidden(p)}
   <button type="submit">Conectar como ${escapeHtml(opts.session.email)}</button>
-  ${opts.switchAccountUrl ? `<a class="alt" href="${escapeHtml(opts.switchAccountUrl)}">Usar otra cuenta</a>` : ''}
+  ${otraCuenta}
   ${note}`
-      : `
+        : `
   <h1>Conecta tu IA a Avoqado</h1>
   ${intro}
   ${banner}
+  ${botonDeGoogle(p)}
   <label>Correo</label><input type="email" name="email" autocomplete="username" required autofocus>
   <label>Contraseña</label><input type="password" name="password" autocomplete="current-password" required>
   ${oauthHidden(p)}

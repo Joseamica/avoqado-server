@@ -2623,6 +2623,8 @@ export async function createClassReservation(
   venueId: string,
   body: {
     classSessionId: string
+    /** La hora de la clase que enseñó la página (ISO); si ya no es la de la clase, 409 CLASS_TIME_CHANGED. */
+    expectedStartsAt?: string
     guestName: string
     guestPhone: string
     guestEmail?: string
@@ -2655,6 +2657,12 @@ export async function createClassReservation(
 
       if (session.status !== 'SCHEDULED') {
         throw new BadRequestError('Esta sesion de clase ya no acepta reservaciones')
+      }
+
+      // hz:79185340:D6 (Codex código r2 H3): la hora que vio la clienta, bajo el candado de la clase y antes de apartar o canjear, como
+      // al cambiar de clase. Este camino no reconoce envíos repetidos (no hay llave), así que no hay nada que reconocer antes.
+      if (body.expectedStartsAt && session.startsAt.getTime() !== new Date(body.expectedStartsAt).getTime()) {
+        throw new ConflictError('La clase cambió de hora: revisa el horario y vuelve a intentarlo.', 'CLASS_TIME_CHANGED')
       }
 
       // External calendar busy-block check (Google Calendar et al.).

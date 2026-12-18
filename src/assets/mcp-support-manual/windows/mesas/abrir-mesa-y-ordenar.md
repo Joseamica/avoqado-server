@@ -9,8 +9,10 @@ requiredPermissions:
 featureCode: TABLE_SERVICE
 gateKind: FEATURE
 sourceRepo: avoqado-android
-sourceRef: 9681b04e03f19f7430f7343cbaee2e21458e9d4b
+sourceRef: 681013d98ffb699e53cb476ff384fbdfad8114b6
 keywords:
+  - la ronda se quedó por sincronizar
+  - la ronda quedó en otra cuenta
   - abrir mesa
   - tomar la orden
   - mandar a cocina
@@ -39,7 +41,7 @@ keywords:
 
 - *Pagar* no responde mientras haya productos sin enviar: toca primero *Enviar*.
 - Si al salir aparece «Productos sin enviar» (antes «Artículos sin enviar»), *Descartar y salir* borra lo que no enviaste; para conservarlo, cierra el aviso y toca *Enviar*.
-- La pistola de códigos no agrega a la mesa: toca *Acciones* › *Escanear* y vuelve a disparar. Si así sí entra, el POS es de una versión anterior: actualízalo. Tampoco agrega si el cobro u otra ventana está encima, o si el cursor está en *Buscar*.
+- La pistola de códigos no agrega a la mesa: toca *Acciones* › *Escanear* y vuelve a disparar. Si así sí entra, el POS es de una versión anterior: actualízalo. Tampoco agrega si el cobro u otra ventana está encima: ciérrala y vuelve a disparar (con un aviso encima, como «marcaba 0», sí agrega). Con el cursor en *Buscar* sí agrega y lo escrito se queda (hasta la 2.25.81 lo escribía en la búsqueda: actualiza el POS). Un código de 4 o 5 letras sí se queda escrito en *Buscar*: toca el producto en los resultados.
 - Si al disparar aparece «Producto no encontrado», ese código no está guardado en ningún producto.
 - Una mesa reservada no se abre aquí: se abre desde el check-in de su reservación.
 - Si aparece «… está atendiendo esta mesa en otro dispositivo», otro aparato ya tiene esa mesa: aquí no se abre.
@@ -49,3 +51,6 @@ keywords:
 
 - Sin conexión la mesa se abre igual en la computadora, salvo que otro aparato ya la tenga (el aviso de «otro dispositivo» de arriba).
 - Si aparece «Sin conexión — ronda guardada; se sincronizará sola» o «No se pudo confirmar la ronda — se guardó; se reintentará sola», la ronda quedó guardada en la computadora y se manda sola: no la vuelvas a capturar.
+- «La ronda quedó en la cuenta #…. Ábrela desde el plano.»: mientras no había conexión, otra caja juntó, separó o cobró la cuenta, y la ronda quedó entera en esa otra cuenta. Ábrela desde *Mesas*; no la vuelvas a capturar.
+- «La ronda ya está guardada, pero ya no está en esta cuenta: otra caja la movió o la anuló.»: la ronda sí subió, pero otra caja la pasó a otra cuenta o la anuló. Ya no dice *Por sincronizar* ni se cobra en esta cuenta; búscala en las otras cuentas de la mesa.
+- En versiones anteriores, esa ronda puede quedarse *Por sincronizar* aunque ya subió: no la vuelvas a capturar; revisa las otras cuentas de la mesa.

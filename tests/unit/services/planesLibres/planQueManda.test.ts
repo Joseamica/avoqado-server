@@ -343,7 +343,13 @@ describe('loQueVence (Codex b1d r2 #1 y #5: lo que dice un VENCE_*, de UNA lectu
     prismaMock.hybridContract.findMany.mockResolvedValue([])
     prismaMock.hybridPaymentPeriod.findMany.mockResolvedValue([])
     prismaMock.contratoLocal.findMany.mockResolvedValue([])
-    expect(await loQueVence(v, ENE_13)).toMatchObject({ manda: { fuente: 'NINGUNO' }, fin: null, alFin: null, quedaClasico: false })
+    expect(await loQueVence(v, ENE_13)).toMatchObject({
+      manda: { fuente: 'NINGUNO' },
+      fin: null,
+      alFin: null,
+      accesoHasta: null,
+      quedaClasico: false,
+    })
   })
 
   it('una cortesía Premium local sobre un Pro clásico: hoy manda el Premium, pero después queda el Pro (quedaClasico) (Codex b1d r2 #5)', async () => {
@@ -382,6 +388,11 @@ describe('loQueVence (Codex b1d r2 #1 y #5: lo que dice un VENCE_*, de UNA lectu
       prismaMock.contratoLocal.findMany.mockResolvedValue([cortesiaPro(), despues(3 * DIA + MIN)])
       const lv = await loQueVence(v, ENE_13)
       expect([lv.fin, lv.alFin?.planId]).toEqual([ENE_14, 'PRO'])
+      // Ola 14: el primer instante sin acceso es el fin de la gracia; ahí el lector no ve nada, y un milisegundo antes, la cortesía.
+      const finDeGracia = new Date(ENE_14.getTime() + 3 * DIA)
+      expect(lv.accesoHasta).toEqual(finDeGracia)
+      expect((await planQueManda(v, finDeGracia)).fuente).toBe('NINGUNO')
+      expect((await planQueManda(v, new Date(finDeGracia.getTime() - 1))).contratoId).toBe('clocal000000000000cortesia')
     })
 
     it('varias renovaciones encadenadas, cada una dentro de la gracia de la anterior: vence la última', async () => {
@@ -410,15 +421,20 @@ describe('loQueVence (Codex b1d r2 #1 y #5: lo que dice un VENCE_*, de UNA lectu
         startsAt: finDeGracia,
         endsAt: new Date(finDeGracia.getTime() + 2 * HORA),
       })
-      // El prepago empieza dentro de la prórroga: el acceso sigue hasta su fin.
+      // El prepago empieza dentro de la prórroga: el acceso sigue hasta su fin (y su gracia).
       prismaMock.contratoLocal.findMany.mockResolvedValue([cortesiaPro(), prorroga, despues(3 * DIA + HORA)])
-      expect((await loQueVence(v, ENE_13)).fin).toEqual(new Date(ENE_14.getTime() + 3 * DIA + HORA + 30 * DIA))
+      const finDelPrepago = new Date(ENE_14.getTime() + 3 * DIA + HORA + 30 * DIA)
+      expect(await loQueVence(v, ENE_13)).toMatchObject({ fin: finDelPrepago, accesoHasta: new Date(finDelPrepago.getTime() + 3 * DIA) })
       // Empieza 1 min después de que termina la prórroga: la prórroga no tiene gracia, y lo que vence es la cortesía (no la prórroga).
+      // El acceso, en cambio, sí llega hasta el fin de la prórroga (ola 14: ahí se pregunta si sigue otro plan).
       prismaMock.contratoLocal.findMany.mockResolvedValue([cortesiaPro(), prorroga, despues(3 * DIA + 2 * HORA + MIN)])
-      expect((await loQueVence(v, ENE_13)).fin).toEqual(ENE_14)
+      expect(await loQueVence(v, ENE_13)).toMatchObject({ fin: ENE_14, accesoHasta: prorroga.endsAt })
       // Sola, la prórroga tampoco mueve lo que vence.
       prismaMock.contratoLocal.findMany.mockResolvedValue([cortesiaPro(), prorroga])
-      expect((await loQueVence(v, ENE_13)).fin).toEqual(ENE_14)
+      expect(await loQueVence(v, ENE_13)).toMatchObject({ fin: ENE_14, accesoHasta: prorroga.endsAt })
+      // Y el lector, en ese instante, ya no ve nada; un milisegundo antes, la prórroga.
+      expect((await planQueManda(v, prorroga.endsAt)).fuente).toBe('NINGUNO')
+      expect((await planQueManda(v, new Date(prorroga.endsAt.getTime() - 1))).tipo).toBe('PRORROGA')
     })
 
     it('(M2 de la revisión de r4) si el último tramo de la cobertura es el periodo de una TARJETA, no hay cadena: vence el periodo de la tarjeta, como hoy', async () => {
@@ -429,6 +445,8 @@ describe('loQueVence (Codex b1d r2 #1 y #5: lo que dice un VENCE_*, de UNA lectu
       prismaMock.contratoLocal.findMany.mockResolvedValue([despues(DIA)])
       const lv = await loQueVence(v, ENE_13)
       expect([lv.manda.fuente, lv.fin, lv.alFin?.fuente]).toEqual(['HIBRIDO', ENE_14, 'HIBRIDO'])
+      // Ola 14: el periodo de la tarjeta da acceso hasta su fin + 3 días.
+      expect(lv.accesoHasta).toEqual(new Date(ENE_14.getTime() + 3 * DIA))
     })
   })
 })

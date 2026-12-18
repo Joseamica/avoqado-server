@@ -23,6 +23,7 @@ import { ExchangeReleaseNotDue, releaseExchangeInTx } from './exchangeCharge'
 import { OrderTableTopologyChanged } from '../shared/tableOrderLock'
 import { generateAndStoreReceipt } from '../dashboard/receipt.dashboard.service'
 import { applySalePosting, applyCustomerReturnPosting } from '../inventory/inventoryPosting.service'
+import { restockOrderItems } from '../dashboard/inventoryRestock.service'
 import { buildInventoryWarning, mapDigitalReceiptResponse } from '../tpv/payment.tpv.service'
 import { awardLoyaltyForPaidOrder } from '../shared/loyaltyOnPaidOrder'
 import { postCashSaleToDrawer } from '../shared/cashDrawerPosting'
@@ -285,6 +286,16 @@ async function runExchangePostCommit(outcome: ExchangeTxOutcome, input: { venueI
   })
   await bestEffort(exchangeId, 'returnInventory', async () => {
     if (p.returnPostingId) await applyCustomerReturnPosting(p.returnPostingId, actorStaffId)
+  })
+  await bestEffort(exchangeId, 'returnRecipes', async () => {
+    if (p.returnRecipes)
+      await restockOrderItems({
+        venueId,
+        orderId: p.originalOrderId,
+        staffId: actorStaffId,
+        ...p.returnRecipes,
+        origen: 'Cambio de producto',
+      })
   })
   // hz:de3ca3e4:D1 (plan v12 §3): la respuesta del Cambio no espera a la caja. El abono va a la gaveta que eligió el Cambio (normal, o
   // «llegó después» si ya la firmaron); si esto falla o el proceso muere, el conciliador lo repone con la misma regla.

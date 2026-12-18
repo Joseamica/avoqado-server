@@ -164,6 +164,22 @@ describe('list_credit_packs (read, creditPacks:read)', () => {
     expect(out.creditPacks[2].badge).toBeNull()
   })
 
+  // hz:79185340:D6: la dueña (o su asistente) tiene que poder leer cuándo empieza a correr la vigencia de cada paquete.
+  it('D6: trae validityDays y validityStartsOnFirstClass (falso en un paquete normal, null sin días)', async () => {
+    const base = { currency: 'MXN', active: true, _count: { purchases: 0 }, items: [] }
+    mockGetPacks.mockResolvedValueOnce([
+      { id: 'a', name: 'Desde la primera', price: 1, validityDays: 30, validityStartsOnFirstClass: true, ...base },
+      { id: 'b', name: 'Normal', price: 1, validityDays: 15, validityStartsOnFirstClass: false, ...base },
+      { id: 'c', name: 'Sin vigencia', price: 1, validityDays: null, ...base },
+    ])
+    const out = parse(await call('list_credit_packs', { venueId: 'v1' }))
+    expect(out.creditPacks.map((p: any) => [p.validityDays, p.validityStartsOnFirstClass])).toEqual([
+      [30, true],
+      [15, false],
+      [null, false],
+    ])
+  })
+
   it('includeInactive keeps inactive packs', async () => {
     mockGetPacks.mockResolvedValueOnce([
       { id: 'cp2', name: 'Viejo', price: 100, currency: 'MXN', active: false, _count: { purchases: 0 }, items: [] },
@@ -196,6 +212,80 @@ describe('customer_credit_balance (read, creditPacks:read)', () => {
     expect(mockGetPurchases).toHaveBeenCalledWith('v1', { customerId: 'cust1', status: 'ACTIVE', limit: 50 })
     expect(out.purchases[0]).toMatchObject({ pack: 'Paquete 10 clases', status: 'ACTIVE', amountPaid: 1500 })
     expect(out.purchases[0].items[0]).toEqual({ product: 'Clase Yoga', remaining: 6, original: 10 })
+  })
+
+  // hz:79185340:D6: una compra sin estrenar no tiene fecha; sus días corren desde su primera clase.
+  it('D6: una compra sin estrenar trae daysFromFirstClass y expiresAt null; la normal no trae el campo', async () => {
+    mockCustomerFindMany.mockResolvedValueOnce([{ id: 'cust1', firstName: 'Juan', lastName: 'Pérez' }])
+    mockGetPurchases.mockResolvedValueOnce({
+      purchases: [
+        {
+          creditPack: { name: 'Paquete 10 clases' },
+          status: 'ACTIVE',
+          purchasedAt: new Date('2027-01-01T10:00:00Z'),
+          expiresAt: null,
+          daysFromFirstClass: 30,
+          amountPaid: 1500,
+          itemBalances: [{ product: { name: 'Clase Yoga' }, remainingQuantity: 10, originalQuantity: 10 }],
+        },
+        {
+          creditPack: { name: 'Paquete 5 clases' },
+          status: 'ACTIVE',
+          purchasedAt: new Date('2027-01-01T10:00:00Z'),
+          expiresAt: new Date('2027-03-01T10:00:00Z'),
+          daysFromFirstClass: null,
+          amountPaid: 800,
+          itemBalances: [{ product: { name: 'Clase Yoga' }, remainingQuantity: 5, originalQuantity: 5 }],
+        },
+      ],
+      total: 2,
+    })
+    const out = parse(await call('customer_credit_balance', { venueId: 'v1', search: 'juan' }))
+    expect(out.purchases[0]).toMatchObject({ expiresAt: null, daysFromFirstClass: 30 })
+    expect(out.purchases[1].expiresAt).toBe('2027-03-01T10:00:00.000Z')
+    expect(out.purchases[1]).not.toHaveProperty('daysFromFirstClass')
+  })
+
+  it('D6: un Ilimitado sin estrenar dice «empieza en su primera clase · 30 días», no «Ilimitado» a secas', async () => {
+    mockCustomerFindMany.mockResolvedValueOnce([{ id: 'cust1', firstName: 'Juan', lastName: 'Pérez' }])
+    mockVenueFindUnique.mockResolvedValue({ timezone: 'America/Mexico_City' })
+    const ilimitado = { product: { name: 'Lagree' }, remainingQuantity: 99999, originalQuantity: 99999, unlimited: true }
+    mockGetPurchases.mockResolvedValueOnce({
+      purchases: [
+        {
+          creditPack: { name: 'Mensual' },
+          status: 'ACTIVE',
+          purchasedAt: new Date('2027-01-01T10:00:00Z'),
+          expiresAt: null,
+          daysFromFirstClass: 30,
+          amountPaid: 2500,
+          itemBalances: [ilimitado],
+        },
+        {
+          creditPack: { name: 'Mensual' },
+          status: 'ACTIVE',
+          purchasedAt: new Date('2027-01-01T10:00:00Z'),
+          expiresAt: new Date('2027-02-15T05:59:59.999Z'),
+          daysFromFirstClass: 30,
+          amountPaid: 2500,
+          itemBalances: [ilimitado],
+        },
+        {
+          creditPack: { name: 'Mensual' },
+          status: 'ACTIVE',
+          purchasedAt: new Date('2027-01-01T10:00:00Z'),
+          expiresAt: null,
+          daysFromFirstClass: 1,
+          amountPaid: 2500,
+          itemBalances: [ilimitado],
+        },
+      ],
+      total: 3,
+    })
+    const out = parse(await call('customer_credit_balance', { venueId: 'v1', search: 'juan' }))
+    expect(out.purchases[0].items[0].display).toBe('Ilimitado · empieza en su primera clase · 30 días')
+    expect(out.purchases[1].items[0].display).toBe('Ilimitado · vence el 14 de febrero de 2027')
+    expect(out.purchases[2].items[0].display).toBe('Ilimitado · empieza en su primera clase · 1 día')
   })
 
   it('includeInactive asks for all statuses', async () => {
@@ -503,5 +593,84 @@ describe('D679 · Ilimitado en las herramientas de créditos', () => {
     })
     expect(out.message).toContain('CANJEARÁ 1 crédito')
     expect(mockVenueFindUnique).not.toHaveBeenCalled()
+  })
+})
+
+// hz:79185340:D6 (Codex código r1 H8 + revisión final M2): las vistas previas de vender y canjear dicen que los días del paquete
+// cuentan desde la primera clase. Sin el interruptor, o con la compra ya estrenada, el texto queda igual que hoy.
+describe('hz:79185340:D6 · vigencia desde la primera clase en las vistas previas', () => {
+  const ana = () => mockCustomerFindMany.mockResolvedValueOnce([{ id: 'c1', firstName: 'Ana', lastName: 'T' }])
+  const paquete = (over: Record<string, unknown> = {}) => ({
+    id: 'cp1',
+    name: 'Pack 10',
+    price: 1000,
+    maxPerCustomer: null,
+    validityDays: 30,
+    validityStartsOnFirstClass: false,
+    items: [{ quantity: 10, product: { name: 'Yoga', allowCreditRedemption: true, deletedAt: null } }],
+    ...over,
+  })
+  const vender = async (over: Record<string, unknown>) => {
+    ana()
+    mockPackFindMany.mockResolvedValueOnce([paquete(over)])
+    return parse(await call('sell_credit_pack', { venueId: 'v1', customerSearch: 'ana', packSearch: 'pack' }))
+  }
+  const saldo = (compra: Record<string, unknown>, over: Record<string, unknown> = {}) => ({
+    id: 'bal1',
+    remainingQuantity: 10,
+    product: { name: 'Yoga' },
+    creditPackPurchase: { expiresAt: null, daysFromFirstClass: 30, creditPack: { name: 'Pack 10' }, ...compra },
+    ...over,
+  })
+  const canjear = async (b: ReturnType<typeof saldo>) => {
+    ana()
+    mockBalanceFindMany.mockResolvedValueOnce([b])
+    return parse(await call('redeem_credit', { venueId: 'v1', search: 'ana' }))
+  }
+
+  it('sell_credit_pack con el interruptor: el texto dice «30 días desde su primera clase» (y lee los dos campos del paquete)', async () => {
+    const out = await vender({ validityStartsOnFirstClass: true })
+    expect(out.requiresConfirmation).toBe(true)
+    expect(out.message).toBe(
+      'Esto VENDERÁ el paquete "Pack 10" a Ana T por $1000 y le otorgará los créditos (vigencia: 30 días desde su primera clase). Vuelve a llamar con confirm:true para aplicar.',
+    )
+    expect(mockPackFindMany.mock.calls[0][0].select).toMatchObject({ validityDays: true, validityStartsOnFirstClass: true })
+    expect(mockSell).not.toHaveBeenCalled()
+  })
+
+  it('sell_credit_pack con el interruptor y 1 día → «1 día desde su primera clase»', async () => {
+    expect((await vender({ validityStartsOnFirstClass: true, validityDays: 1 })).message).toContain(
+      '(vigencia: 1 día desde su primera clase)',
+    )
+  })
+
+  it('sell_credit_pack sin el interruptor → el texto de siempre', async () => {
+    expect((await vender({})).message).toBe(
+      'Esto VENDERÁ el paquete "Pack 10" a Ana T por $1000 y le otorgará los créditos. Vuelve a llamar con confirm:true para aplicar.',
+    )
+  })
+
+  it('redeem_credit de una compra sin estrenar → «Este uso empieza a contar sus 30 días.» (y lee los días de la compra)', async () => {
+    const out = await canjear(saldo({}))
+    expect(out.requiresConfirmation).toBe(true)
+    expect(out.message).toBe(
+      'Esto CANJEARÁ 1 crédito de "Yoga" (paquete "Pack 10") de Ana T: 10 → 9. Este uso empieza a contar sus 30 días. Vuelve a llamar con confirm:true para aplicar.',
+    )
+    expect(mockBalanceFindMany.mock.calls[0][0].select.creditPackPurchase.select).toMatchObject({ daysFromFirstClass: true })
+    expect(mockRedeem).not.toHaveBeenCalled()
+  })
+
+  it('redeem_credit de un Ilimitado sin estrenar → también lo dice', async () => {
+    const out = await canjear(saldo({}, { unlimited: true, remainingQuantity: 99999, product: { name: 'Lagree' } }))
+    expect(out.message).toBe(
+      'Esto REGISTRARÁ 1 uso de "Lagree" (Ilimitado) de Ana T. Este uso empieza a contar sus 30 días. Vuelve a llamar con confirm:true para aplicar.',
+    )
+  })
+
+  it('redeem_credit de una compra ya estrenada (con fecha) → el texto de siempre', async () => {
+    const out = await canjear(saldo({ expiresAt: new Date('2027-02-15T05:59:59.999Z') }))
+    expect(out.message).toBe(
+      'Esto CANJEARÁ 1 crédito de "Yoga" (paquete "Pack 10") de Ana T: 10 → 9. Vuelve a llamar con confirm:true para aplicar.',
+    )
   })
 })

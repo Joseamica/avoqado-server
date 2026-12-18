@@ -28,6 +28,7 @@ import {
   type CheckInActor,
   type CheckInSource,
 } from './checkIn.service'
+import { recalcularVigencia } from '@/services/credits/vigenciaDesdePrimeraClase'
 import { bloquearSaldosYComprasPorId } from './creditRedemption.service'
 import { ALIVE_ORDER_EXCLUDED_STATUSES, cuentaUnidaDeLaLlegada } from './createOrderFromReservation'
 
@@ -389,6 +390,8 @@ export async function undoNoShow(tx: Prisma.TransactionClient, cmd: UndoNoShowCo
         await tx.creditPackPurchase.updateMany({ where: { id: row.creditPackPurchaseId, status: 'ACTIVE' }, data: { status: 'EXHAUSTED' } })
       }
     }
+    // hz:79185340:D6: la clase vuelve a contar como uso, y con ella la fecha de una vigencia desde la primera clase.
+    await recalcularVigencia(tx, [...new Set(takes.map(t => rows.find(r => r.id === t.id)!.creditPackPurchaseId))])
   }
 
   const correction = await tx.reservationNoShowCorrection.create({

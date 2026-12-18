@@ -119,6 +119,7 @@ import * as tpvController from '../controllers/dashboard/tpv.dashboard.controlle
 import * as deviceMenusController from '../controllers/dashboard/deviceMenus.dashboard.controller'
 import { bindTpvCommandTarget } from '../middlewares/bindTpvCommandTarget.middleware'
 import { soloElDuenoBorraDeFabrica } from '../middlewares/soloElDuenoBorraDeFabrica.middleware'
+import { checkPermisoDelComando, exigirPermisoDelTipoDeComandoMw } from '../middlewares/permisoDelTipoDeComando.middleware'
 import { bindTpvSettingsTarget } from '../middlewares/bindTpvSettingsTarget.middleware'
 import * as displayModeRequestController from '../controllers/dashboard/displayModeRequest.dashboard.controller'
 import * as tpvCommandController from '../controllers/dashboard/tpv-command.dashboard.controller'
@@ -5882,7 +5883,8 @@ router.post(
   '/tpv/:terminalId/command',
   authenticateTokenMiddleware,
   bindTpvCommandTarget,
-  checkPermission('tpv:command'),
+  // Cada tipo pide su casilla («Bloquear», «Reiniciar»…) o, si no tiene, «Enviar comandos remotos» (hz:30cef9bc:D2).
+  checkPermisoDelComando(req => req.body?.command),
   soloElDuenoBorraDeFabrica(req => req.body?.command),
   tpvController.sendTpvCommand,
 )
@@ -5985,7 +5987,8 @@ router.post(
   '/venues/:venueId/tpv/:terminalId/command',
   authenticateTokenMiddleware,
   bindTpvCommandTarget,
-  checkPermission('tpv:command'),
+  // Cada tipo pide su casilla («Bloquear», «Reiniciar»…) o, si no tiene, «Enviar comandos remotos» (hz:30cef9bc:D2).
+  checkPermisoDelComando(req => req.body?.command),
   soloElDuenoBorraDeFabrica(req => req.body?.command),
   tpvController.sendTpvCommand,
 )
@@ -6060,6 +6063,7 @@ router.post(
   validateRequest(sendCommandSchema),
   // El `confirmationPin` que exige el esquema para FACTORY_RESET no se valida contra nada: el candado es este permiso.
   soloElDuenoBorraDeFabrica(req => req.body?.commandType),
+  exigirPermisoDelTipoDeComandoMw(req => [req.body?.commandType], ['tpv-commands:write']),
   tpvCommandController.sendCommand,
 )
 
@@ -6158,11 +6162,20 @@ router.get(
  *       400:
  *         description: Invalid request (FACTORY_RESET not allowed in bulk)
  */
+// Comandos masivos, programados y geovallas (estas rutas, las de /scheduled y las de /geofence) piden el nombre de su casilla
+// (`tpv:command:bulk|schedule|geofence`), no `tpv-commands:*`, que ningún conjunto puede guardar (hz:58b9ff48:D1). Y también
+// `tpv:command` («Enviar comandos remotos»): en lote, programado o por geovalla nunca se manda más que con un comando suelto.
+const sinPermisoDe = (casilla: string) => `Para esto necesitas «${casilla}» y «Enviar comandos remotos». Pídeselo a tu administrador.`
+const SIN_PERMISO_COMANDOS_MASIVOS = sinPermisoDe('Enviar comandos masivos')
+const SIN_PERMISO_COMANDOS_PROGRAMADOS = sinPermisoDe('Programar comandos')
+const SIN_PERMISO_GEOVALLAS = sinPermisoDe('Gestionar geovallas')
 router.post(
   '/venues/:venueId/tpv-commands/bulk',
   authenticateTokenMiddleware,
-  checkPermission('tpv-commands:bulk'),
+  checkTodosLosPermisos(['tpv:command:bulk', 'tpv:command'], SIN_PERMISO_COMANDOS_MASIVOS),
   validateRequest(bulkCommandSchema),
+  // En lote, cada tipo pide además su casilla («Bloquear», «Reiniciar»…) y lo de Avoqado sigue siendo de Avoqado (hz:30cef9bc:D2).
+  exigirPermisoDelTipoDeComandoMw(req => [req.body?.commandType], ['tpv:command:bulk', 'tpv:command']),
   tpvCommandController.sendBulkCommand,
 )
 
@@ -6200,7 +6213,7 @@ router.post(
 router.get(
   '/venues/:venueId/tpv-commands/bulk-operations',
   authenticateTokenMiddleware,
-  checkPermission('tpv-commands:read'),
+  checkTodosLosPermisos(['tpv:command:bulk', 'tpv:command'], SIN_PERMISO_COMANDOS_MASIVOS),
   validateRequest(bulkOperationsQuerySchema),
   tpvCommandController.getBulkOperations as any,
 )
@@ -6233,7 +6246,7 @@ router.get(
 router.get(
   '/venues/:venueId/tpv-commands/bulk-operations/:operationId',
   authenticateTokenMiddleware,
-  checkPermission('tpv-commands:read'),
+  checkTodosLosPermisos(['tpv:command:bulk', 'tpv:command'], SIN_PERMISO_COMANDOS_MASIVOS),
   tpvCommandController.getBulkOperationStatus,
 )
 
@@ -6283,38 +6296,6 @@ router.get(
   checkPermission('tpv:command'), // ídem la lectura de la lista: mismo permiso que el panel
   validateRequest(commandHistoryQuerySchema),
   tpvCommandController.getCommandHistory as any,
-)
-
-/**
- * @openapi
- * /api/v1/dashboard/venues/{venueId}/tpv-commands/{commandId}:
- *   get:
- *     tags: [TPV Remote Commands]
- *     summary: Get command status and details
- *     security:
- *       - bearerAuth: []
- *     parameters:
- *       - name: venueId
- *         in: path
- *         required: true
- *         schema:
- *           type: string
- *       - name: commandId
- *         in: path
- *         required: true
- *         schema:
- *           type: string
- *     responses:
- *       200:
- *         description: Command details retrieved
- *       404:
- *         description: Command not found
- */
-router.get(
-  '/venues/:venueId/tpv-commands/:commandId',
-  authenticateTokenMiddleware,
-  checkPermission('tpv:command'), // ídem la lectura de la lista: mismo permiso que el panel
-  tpvCommandController.getCommandStatus,
 )
 
 /**
@@ -6447,7 +6428,7 @@ router.post(
 router.post(
   '/venues/:venueId/tpv-commands/scheduled',
   authenticateTokenMiddleware,
-  checkPermission('tpv-commands:schedule'),
+  checkTodosLosPermisos(['tpv:command:schedule', 'tpv:command'], SIN_PERMISO_COMANDOS_PROGRAMADOS),
   validateRequest(createScheduledCommandSchema),
   tpvCommandController.createScheduledCommand,
 )
@@ -6489,7 +6470,7 @@ router.post(
 router.get(
   '/venues/:venueId/tpv-commands/scheduled',
   authenticateTokenMiddleware,
-  checkPermission('tpv-commands:read'),
+  checkTodosLosPermisos(['tpv:command:schedule', 'tpv:command'], SIN_PERMISO_COMANDOS_PROGRAMADOS),
   validateRequest(scheduledCommandsQuerySchema),
   tpvCommandController.getScheduledCommands as any,
 )
@@ -6522,7 +6503,7 @@ router.get(
 router.get(
   '/venues/:venueId/tpv-commands/scheduled/:scheduleId',
   authenticateTokenMiddleware,
-  checkPermission('tpv-commands:read'),
+  checkTodosLosPermisos(['tpv:command:schedule', 'tpv:command'], SIN_PERMISO_COMANDOS_PROGRAMADOS),
   tpvCommandController.getScheduledCommand,
 )
 
@@ -6569,7 +6550,7 @@ router.get(
 router.put(
   '/venues/:venueId/tpv-commands/scheduled/:scheduleId',
   authenticateTokenMiddleware,
-  checkPermission('tpv-commands:schedule'),
+  checkTodosLosPermisos(['tpv:command:schedule', 'tpv:command'], SIN_PERMISO_COMANDOS_PROGRAMADOS),
   validateRequest(updateScheduledCommandSchema),
   tpvCommandController.updateScheduledCommand,
 )
@@ -6602,7 +6583,7 @@ router.put(
 router.delete(
   '/venues/:venueId/tpv-commands/scheduled/:scheduleId',
   authenticateTokenMiddleware,
-  checkPermission('tpv-commands:schedule'),
+  checkTodosLosPermisos(['tpv:command:schedule', 'tpv:command'], SIN_PERMISO_COMANDOS_PROGRAMADOS),
   tpvCommandController.deleteScheduledCommand,
 )
 
@@ -6670,7 +6651,7 @@ router.delete(
 router.post(
   '/venues/:venueId/tpv-commands/geofence',
   authenticateTokenMiddleware,
-  checkPermission('tpv-commands:geofence'),
+  checkTodosLosPermisos(['tpv:command:geofence', 'tpv:command'], SIN_PERMISO_GEOVALLAS),
   validateRequest(createGeofenceRuleSchema),
   tpvCommandController.createGeofenceRule,
 )
@@ -6712,7 +6693,7 @@ router.post(
 router.get(
   '/venues/:venueId/tpv-commands/geofence',
   authenticateTokenMiddleware,
-  checkPermission('tpv-commands:read'),
+  checkTodosLosPermisos(['tpv:command:geofence', 'tpv:command'], SIN_PERMISO_GEOVALLAS),
   validateRequest(geofenceRulesQuerySchema),
   tpvCommandController.getGeofenceRules as any,
 )
@@ -6745,7 +6726,7 @@ router.get(
 router.get(
   '/venues/:venueId/tpv-commands/geofence/:ruleId',
   authenticateTokenMiddleware,
-  checkPermission('tpv-commands:read'),
+  checkTodosLosPermisos(['tpv:command:geofence', 'tpv:command'], SIN_PERMISO_GEOVALLAS),
   tpvCommandController.getGeofenceRule,
 )
 
@@ -6790,7 +6771,7 @@ router.get(
 router.put(
   '/venues/:venueId/tpv-commands/geofence/:ruleId',
   authenticateTokenMiddleware,
-  checkPermission('tpv-commands:geofence'),
+  checkTodosLosPermisos(['tpv:command:geofence', 'tpv:command'], SIN_PERMISO_GEOVALLAS),
   validateRequest(updateGeofenceRuleSchema),
   tpvCommandController.updateGeofenceRule,
 )
@@ -6823,8 +6804,42 @@ router.put(
 router.delete(
   '/venues/:venueId/tpv-commands/geofence/:ruleId',
   authenticateTokenMiddleware,
-  checkPermission('tpv-commands:geofence'),
+  checkTodosLosPermisos(['tpv:command:geofence', 'tpv:command'], SIN_PERMISO_GEOVALLAS),
   tpvCommandController.deleteGeofenceRule,
+)
+
+// Va DESPUÉS de /scheduled y /geofence (hz:58b9ff48:D1): antes, «:commandId» se tragaba `scheduled` y `geofence` y sus listas
+// contestaban «Command scheduled not found».
+/**
+ * @openapi
+ * /api/v1/dashboard/venues/{venueId}/tpv-commands/{commandId}:
+ *   get:
+ *     tags: [TPV Remote Commands]
+ *     summary: Get command status and details
+ *     security:
+ *       - bearerAuth: []
+ *     parameters:
+ *       - name: venueId
+ *         in: path
+ *         required: true
+ *         schema:
+ *           type: string
+ *       - name: commandId
+ *         in: path
+ *         required: true
+ *         schema:
+ *           type: string
+ *     responses:
+ *       200:
+ *         description: Command details retrieved
+ *       404:
+ *         description: Command not found
+ */
+router.get(
+  '/venues/:venueId/tpv-commands/:commandId',
+  authenticateTokenMiddleware,
+  checkPermission('tpv:command'), // ídem la lectura de la lista: mismo permiso que el panel
+  tpvCommandController.getCommandStatus,
 )
 
 // =====================================================

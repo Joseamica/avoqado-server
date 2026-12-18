@@ -54,3 +54,24 @@ it('con la tanda de lecturas prendida, el consentimiento describe la operación 
     else process.env.MCP_DIRECTORY_TIER = previous
   }
 })
+
+// Norma del MCP para un servidor que identifica con un tercero: la página de permiso muestra adónde regresa la conexión.
+// El nombre de la app lo escribe quien la registra; el destino no se puede fingir (hz:456f47b2:D1).
+describe('dice adónde regresa la conexión, en las tres formas de la página', () => {
+  const base = { clientId: 'c', codeChallenge: 'cc', clientName: 'Claude' }
+  it.each([
+    ['https://claude.ai/api/mcp/auth_callback', 'claude.ai'],
+    ['https://claude.ai.malo.example/cb', 'claude.ai.malo.example'],
+    ['http://localhost:51234/callback', 'una app en esta computadora'],
+    ['http://127.0.0.1:51234/callback', 'una app en esta computadora'],
+    ['cursor://anysphere.cursor-mcp/oauth/callback', 'cursor://anysphere.cursor-mcp'],
+  ])('%s ⇒ %s', (redirectUri, destino) => {
+    const p = { ...base, redirectUri }
+    const formas = [
+      renderLoginPage(p),
+      renderLoginPage(p, { session: { email: 'a@b.mx' } }),
+      renderLoginPage(p, { orgPick: { orgs: [{ id: 'o1', name: 'Uno', role: 'OWNER' }], token: 't' } }),
+    ]
+    for (const html of formas) expect(html).toContain(`Al terminar regresas a <strong>${destino}</strong>.`)
+  })
+})

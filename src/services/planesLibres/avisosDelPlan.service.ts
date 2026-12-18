@@ -2,11 +2,12 @@
  * Planes libres D4: los correos del plan — «vence en 7 días / mañana / hoy», «pasaste a Gratis» y «7 días después».
  *
  * Quién recibe qué (decisiones de D4 y contexto del bloque D, 6–9):
- *   - VENCE_7D / VENCE_1D / VENCE_HOY: manda un plan LOCAL y su fin de cobertura (sin la gracia) cae a 7, 1 o 0 días de calendario
- *     en la zona del negocio. Con tarjeta viva (HIBRIDO sin `cancelAt`) sólo VENCE_7D, «Tu tarjeta se cobrará el <fecha>». Un
- *     negocio con un intento AVISADO (ya avisó que pagó) no recibe ninguno, y uno al que después le sigue un plan clásico (una cortesía
- *     Pro sin Stripe) tampoco: no pierde su plan (Codex b1d r2 #5). Dicen lo del diseño (§3.2), «Tu plan vence el 4-ene», sin el
- *     nombre del plan, y todo sale de UNA lectura (`loQueVence`): fecha, «Paga 12 meses» y «¿queda otro plan?» (Codex b1d r2 #1).
+ *   - VENCE_7D / VENCE_1D / VENCE_HOY: un plan LOCAL termina su cobertura (sin la gracia) a 7, 1 o 0 días de calendario en la zona del
+ *     negocio. Con tarjeta viva (HIBRIDO sin `cancelAt`) sólo VENCE_7D, «Tu tarjeta se cobrará el <fecha>». Un negocio con un intento
+ *     AVISADO (ya avisó que pagó) no recibe ninguno, y uno al que al perder la cobertura le sigue otro plan (un Pro clásico, una prueba
+ *     que dura más) tampoco: no pierde su plan (Codex b1d r2 #5). Avisa sólo el plan que termina al último: si la prueba clásica termina
+ *     después, avisa ella (ola 14, Codex b1d r14 #1). Dicen lo del diseño (§3.2), «Tu plan vence el 4-ene», sin el nombre del plan.
+ *     Fecha y «Paga 12 meses» salen de UNA lectura (`loQueVence`, Codex b1d r2 #1); «¿queda otro plan?», del lector en el fin del acceso.
  *   - PASO_A_GRATIS lo registra PENDIENTE el barrido (D2), con el plan que terminó en ESE corte en la fila (`planId`), y lo manda el
  *     reintento del trabajo; GRATIS_7D sale 7 días después del PASO_A_GRATIS enviado MÁS RECIENTE del negocio, y al mandarlo se vuelve a
  *     comprobar que lo sigue siendo (Codex b1d r1 #4, r2 #2). Los dos sólo si el negocio sigue sin plan (fuente NINGUNO), y nombran el
@@ -85,20 +86,24 @@ interface Vencimiento {
 type Db = Prisma.TransactionClient | PrismaClient
 
 /**
- * El VENCE_* que le toca hoy al negocio, o null. La misma regla decide en la pasada del día y al volver a comprobar antes de mandar, y
- * todo sale de UNA lectura (`loQueVence`), con `db`: dentro de la transacción de un escritor, lo que ese escritor acaba de escribir.
+ * El VENCE_* que le toca hoy al negocio, o null. La misma regla decide en la pasada del día y al volver a comprobar antes de mandar.
+ * Fecha y plan salen de UNA lectura (`loQueVence`) y «¿sigue otro plan?», del lector en el fin del acceso, los dos con `db`: dentro de
+ * la transacción de un escritor, lo que ese escritor acaba de escribir.
  */
 async function vencimientoDeHoy(venueId: string, zona: string, ahora: Date, db: Db = prisma): Promise<Vencimiento | null> {
   // Olas 11 y 12: el lector es estricto. Con una lectura incompleta del plan no se registra ni sale ningún correo: registrar lanza (el
   // escritor que lo pide no escribe nada) y la revisión antes de mandar lanza dentro del intento (la fila sigue PENDIENTE para el reintento).
-  const { manda, fin, alFin, quedaClasico } = await loQueVence(venueId, ahora, db)
-  // Con un clásico que sigue después (p. ej. una cortesía Premium sobre un Pro sin Stripe) no pierde su plan: no hay «vence».
-  if (!fin || quedaClasico || (manda.fuente !== 'LOCAL' && manda.fuente !== 'HIBRIDO')) return null
+  const { manda, fin, alFin, accesoHasta, quedaClasico } = await loQueVence(venueId, ahora, db)
+  if (!fin || !accesoHasta) return null
+  // Ola 14: si hoy manda un clásico (de rango mayor, o igual: en el empate gana el clásico), lo que vence es el contrato que termina la
+  // cobertura. Si manda un contrato nuevo, ése, como siempre.
+  const vence = manda.fuente === 'LOCAL' || manda.fuente === 'HIBRIDO' ? manda : alFin
+  if (!vence || (vence.fuente !== 'LOCAL' && vence.fuente !== 'HIBRIDO')) return null
   const tipo = VENCE_A_LOS[diasHastaElFin(ahora, fin, zona)]
   if (!tipo) return null
   let conTarjeta = false
-  if (manda.fuente === 'HIBRIDO') {
-    const contrato = await db.hybridContract.findUnique({ where: { id: manda.contratoId as string }, select: { cancelAt: true } })
+  if (vence.fuente === 'HIBRIDO') {
+    const contrato = await db.hybridContract.findUnique({ where: { id: vence.contratoId as string }, select: { cancelAt: true } })
     if (!contrato) return null
     // Con la renovación viva, sólo el de 7 días.
     conTarjeta = !contrato.cancelAt
@@ -110,10 +115,24 @@ async function vencimientoDeHoy(venueId: string, zona: string, ahora: Date, db: 
     !conTarjeta &&
     !!(await db.cobroAlVencer.findFirst({ where: { venueId, estado: { in: ['PENDIENTE', 'COBRANDO'] } }, select: { id: true } }))
   if (conApunte && tipo === 'VENCE_HOY') return null
-  if (manda.fuente === 'HIBRIDO' && !conTarjeta && !conApunte) return null
+  if (vence.fuente === 'HIBRIDO' && !conTarjeta && !conApunte) return null
   // Ya avisó que pagó por transferencia: no se le pide que pague (el aviso no alarga nada; sólo quita estos correos).
   if (await db.intentoDePago.findFirst({ where: { venueId, estado: 'AVISADO' }, select: { id: true } })) return null
+  if (await sigueOtroPlan(venueId, accesoHasta, quedaClasico, db)) return null
   return { tipo, paraFecha: diaLocal(fin, zona), fin, alFin: alFin ?? manda, conTarjeta, conApunte }
+}
+
+/**
+ * Ola 14 (Codex b1d r14 #1): avisa sólo el plan que termina al último. Cuando esta cobertura deja de dar acceso (`accesoHasta`), ¿manda
+ * otro plan? Lo contesta el lector (estricto, mismo `db`), con la misma pregunta que hace el aviso de la prueba clásica al terminar la
+ * suya (`plan-renewal-reminder.job.ts`): si sí, no pierde su plan y aquí no se avisa; si no, aquí se avisa y la prueba se calla.
+ * Empate: si la prueba pierde el acceso en el mismo instante (su último es `accesoHasta` − 1 ms), avisa ella y aquí no.
+ * ponytail: un clásico con acceso en `accesoHasta` − 1 ms ya lo tiene hoy (la ventana clásica no mira el inicio), salvo una concesión
+ * de un híbrido v1 que empiece después de hoy; por eso la segunda lectura sólo si hoy hay clásico.
+ */
+async function sigueOtroPlan(venueId: string, accesoHasta: Date, hayClasicoHoy: boolean, db: Db): Promise<boolean> {
+  if ((await planQueManda(venueId, accesoHasta, db)).fuente !== 'NINGUNO') return true
+  return hayClasicoHoy && (await loQueVence(venueId, new Date(accesoHasta.getTime() - 1), db)).quedaClasico
 }
 
 /** La vigente como v2; rota, el respaldo (`ofertaVigente` ya gritó el 🚨): un correo no se detiene por la oferta. */

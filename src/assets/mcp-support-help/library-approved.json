@@ -325,7 +325,7 @@
       "gateKind": "FEATURE"
     },
     "android/mesas/abrir-mesa-y-ordenar": {
-      "sha256": "e85d422b1649b1e425f8838f6e9c5f2d2acd280bd8b088f6d6df42717afda587",
+      "sha256": "197811f086547fd49f5689ec982bbc587bdfa8f08ee9e2f7565120944730e67b",
       "requiredPermissions": [
         "tables:read",
         "menu:read",
@@ -376,7 +376,7 @@
       "gateKind": "FEATURE"
     },
     "android/mesas/pagar-mesa-con-varias-formas": {
-      "sha256": "b4696b04ea90377a579ef3a80e2a05393de9c185361b4aae6fdaf30d754b7e59",
+      "sha256": "db84aaf826c39ea7c4881096653c390b04baf25e34c280d9ce8c2b3a4671888a",
       "requiredPermissions": [
         "tables:read",
         "payments:create"
@@ -394,7 +394,7 @@
       "gateKind": "FEATURE"
     },
     "android/ordenes/agregar-productos-a-la-venta": {
-      "sha256": "b99d7b6fa123a156b71f22a1968223335d494da03c180c98939097823ed85d17",
+      "sha256": "6d489f47f68c2cad5df8533bbfb29cc827dfa351909402239bdc75908b316be5",
       "requiredPermissions": [
         "menu:read"
       ]
@@ -415,7 +415,7 @@
       "requiredPermissions": []
     },
     "android/personal/cambiar-de-usuario": {
-      "sha256": "5e72871761232ecf9ccf7d3f565bc99858d83051c5edf21a45d2f06144411a81",
+      "sha256": "0f31609bd226a2939ab0c92c2032ba8a0380adb47a825bbae2dfff3fd11804cb",
       "requiredPermissions": []
     },
     "android/personal/checar-en-el-kiosco": {
@@ -461,7 +461,7 @@
       ]
     },
     "android/reservas/atender-una-cita": {
-      "sha256": "3c1281a24cf84e06c03cf0e07e8892a0f3a17f4404a8370f77c5a30403979721",
+      "sha256": "5a59d5f3adedc86a56b74525bd5b7368d4c90e6878b2b2d4349c3d12e86071f0",
       "requiredPermissions": [
         "reservations:read",
         "reservations:update"
@@ -752,7 +752,7 @@
       ]
     },
     "dashboard/configuracion/conectar-avoqado-con-claude-o-chatgpt": {
-      "sha256": "468f95ca86d2adb70b3a17dcbbc51cb81652e6d264c1b4f29f09d5823da83889",
+      "sha256": "54f921d13850fb71ec279271952b60cdb32a385b28ce0ca2de2b12964dfd7d5b",
       "requiredPermissions": []
     },
     "dashboard/configuracion/configurar-datos-local": {
@@ -1070,7 +1070,7 @@
       ]
     },
     "dashboard/menu/crear-o-editar-paquete-de-creditos": {
-      "sha256": "c0f698099da1f96ff3f9cc9948b0b593ef93d659d93d19a58eaa9e41ed99a2a4",
+      "sha256": "6177ff819ca16e9bf15c159cdee39edb98aae4372ba3b8279554640f23a65993",
       "requiredPermissions": [
         "menu:read",
         "creditPacks:read"
@@ -1115,7 +1115,7 @@
       ]
     },
     "dashboard/pedidos-en-linea/pagar-en-linea-pedidos-que-entran-solos": {
-      "sha256": "806d0ba0b76cccd8943cfa778e40516726eabc8c62e780d5a861a089768144a2",
+      "sha256": "c7a109525cdb436cc984f767ebb67e8fb88b3f5d145878c1ecf943a24ce77132",
       "requiredPermissions": [
         "online-orders:manage"
       ],
@@ -1581,7 +1581,7 @@
       "requiredPermissions": []
     },
     "tpv/mesas/abrir-mesa-y-enviar-ronda": {
-      "sha256": "0c4f49bebc64f6bbcc27becaaea3e436acddc9dcfb8c80ccfc4ca78a82f04a42",
+      "sha256": "8b2192829dc2029600adb7411869e21e5eb0807043fe60abd2753341b41ae15e",
       "requiredPermissions": [
         "tables:update",
         "orders:create"
@@ -1598,7 +1598,7 @@
       "gateKind": "FEATURE"
     },
     "tpv/mesas/cobrar-cuenta-de-mesa": {
-      "sha256": "2f91ce012b80556e4ac12787a7388d164fa23d9cca00b50c07347ed26ebf9f3a",
+      "sha256": "ad44e294037c277f197ffec01565c681f81503b1eea364a3bebf9e319e24be6e",
       "requiredPermissions": [
         "payments:create"
       ],
@@ -1628,7 +1628,7 @@
       "gateKind": "FEATURE"
     },
     "tpv/mesas/mover-mesa": {
-      "sha256": "31008beadc267fda5ae035a859790542d044040027d1cfe6dcac0514db8ce31e",
+      "sha256": "1241475d6f1f37c6f837191cb2feedfc6f8378fd3e63f2ea6dfec9ecc17e8790",
       "requiredPermissions": [
         "tables:update"
       ],
@@ -1644,9 +1644,10 @@
       "gateKind": "FEATURE"
     },
     "tpv/pedidos-en-linea/abrir-y-cobrar-pedidos-pagados-en-linea": {
-      "sha256": "c766049e25dbf831db8fbde2be1defe0fb3ec7d52b39547d3c5251bdb1bbee90",
+      "sha256": "50f4e30d3b53e032789401c0bf06cd27cfb667826a81ceb540a85a9b26aa60df",
       "requiredPermissions": [
-        "orders:update"
+        "orders:update",
+        "payments:create"
       ]
     },
     "tpv/pedidos-en-linea/cobrar-pedidos-que-se-preparan-al-llegar": {
@@ -2034,7 +2035,7 @@
       "gateKind": "FEATURE"
     },
     "windows/mesas/abrir-mesa-y-ordenar": {
-      "sha256": "3186adcff5eb932728897e5edcca9c1c10011594bb67d62348f45bf69e6acb93",
+      "sha256": "2847f31496cf0d3c0297ae32889b14007b6c4606c88dc56193a0042de1752092",
       "requiredPermissions": [
         "orders:create"
       ],
@@ -2066,7 +2067,7 @@
       "gateKind": "FEATURE"
     },
     "windows/mesas/pagar-mesa-con-varias-formas": {
-      "sha256": "a71940de69f8cd360f0a3f84b0f4be5196502bb5253bed97d6effc78097087d9",
+      "sha256": "4d9060ea6f72515ea1a7ca23f3aa0520866f2db1dc0561a57f5b1da2165961c0",
       "requiredPermissions": [
         "tables:read",
         "payments:create"
@@ -2084,7 +2085,7 @@
       "gateKind": "FEATURE"
     },
     "windows/ordenes/agregar-productos-a-la-venta": {
-      "sha256": "de5c4ca29562a52c016b11fede740ec21bec9d73a6db9d6088dc72cbfcf87f45",
+      "sha256": "426ef75d63cb1dadf9c59387964d819cbc4b9056d8279990baa02ba6795e37f6",
       "requiredPermissions": [
         "menu:read"
       ]
@@ -2098,7 +2099,7 @@
       "requiredPermissions": []
     },
     "windows/personal/cambiar-de-usuario": {
-      "sha256": "d3709d7814c3ba3291d2d81ece961174a02ef5e25a5f9a6299d3cd4cb0c2941e",
+      "sha256": "e1a9ecad2b4f625631dc8162dd69a29f313ba017fe58f9b44fa324530781b2a0",
       "requiredPermissions": []
     },
     "windows/personal/checar-en-el-kiosco": {
@@ -2154,7 +2155,7 @@
       ]
     },
     "windows/reservas/atender-una-cita": {
-      "sha256": "18156c098624924cb7dd07f19b9ee42550460b7f4a924615a5550fb0458c9758",
+      "sha256": "722408be88a76bdb80e7cdfe47396bdcb6c4078ba312d20c934f888460dc90cd",
       "requiredPermissions": [
         "reservations:update"
       ],

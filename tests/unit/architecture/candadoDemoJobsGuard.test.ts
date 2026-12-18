@@ -42,6 +42,8 @@ const NUNCA_TOCAN_UN_DEMO: Record<string, string> = {
     'campañas de plataforma de Avoqado: CLIENTES y USUARIOS sólo leen negocios reales (REAL_VENUE_SQL deja fuera LIVE_DEMO y demoExpiresAt); PROSPECTOS sólo a quien marcó la casilla de la landing',
   'crm-gmail-replies.job.ts':
     'no manda nada: busca en «Enviados» y lee respuestas del Gmail de cada vendedor de Avoqado; el uno a uno sólo lo manda un vendedor desde la ficha',
+  'meta-conversiones.job.ts':
+    'no le escribe a personas: avisa a Meta (Conversions API) los hitos de altas propias, y su consulta deja fuera toda organización con un negocio LIVE_DEMO',
   'crm-sweep.job.ts':
     'sólo avisa al equipo de ventas de Avoqado (quien tiene crm:editar) de un prospecto de la landing; nunca escribe a personas de un negocio',
   'customer-approval-outbox.job.ts': 'cada fila corre con conNegocio en customerApprovalOutbox.service',

@@ -18,7 +18,7 @@ import logger from '@/config/logger'
 import emailService from '@/services/email.service'
 import { resolvePlanNotificationTarget } from '@/services/access/planNotification.service'
 import { cuentaParaTransferir } from '@/services/planesLibres/pagoManual/intentos.service'
-import { loQueVence, planQueManda } from '@/services/planesLibres/planQueManda'
+import { LecturaIncompletaError, loQueVence, planQueManda } from '@/services/planesLibres/planQueManda'
 import { sugerenciaDeSubida } from '@/services/planesLibres/toques.service'
 import {
   avisarRenovacionFallida,
@@ -27,6 +27,7 @@ import {
   mandarAviso,
   mandarAvisosDelDia,
   registrarAviso,
+  registrarAvisoDelDia,
   reintentarAvisosPendientes,
 } from '@/services/planesLibres/avisosDelPlan.service'
 
@@ -69,22 +70,29 @@ const respuesta = (o: Fila = {}) => ({
   finDeGracia: new Date(FIN.getTime() + 3 * DIA),
   ...o,
 })
-/** Lo que contesta `loQueVence` (UNA lectura): por default, el que manda es el que termina la cobertura y no queda nada después. */
+/**
+ * Lo que contesta `loQueVence` (UNA lectura): por default, el que manda es el que termina la cobertura, su acceso dura 3 días más y no
+ * queda nada después. El lector (`planQueManda`) contesta lo mismo hasta el fin del acceso y, desde ahí, que no manda nada (ola 14).
+ */
 const vence = (o: Fila = {}, mas: Fila = {}) => {
   const r = respuesta(o)
-  ;(loQueVence as jest.Mock).mockResolvedValue({
+  const lv = {
     manda: r,
     fin: r.finDeCobertura ?? null,
     alFin: r.fuente === 'NINGUNO' ? null : r,
+    accesoHasta: r.finDeCobertura ? new Date(r.finDeCobertura.getTime() + 3 * DIA) : null,
     quedaClasico: false,
     ...mas,
-  })
+  }
+  ;(loQueVence as jest.Mock).mockResolvedValue(lv)
+  ;(planQueManda as jest.Mock).mockImplementation(async (_v: string, t: Date) =>
+    lv.accesoHasta && t.getTime() >= lv.accesoHasta.getTime() ? NINGUNO : r,
+  )
+  return lv
 }
-const manda = (o: Fila = {}) => {
-  ;(planQueManda as jest.Mock).mockResolvedValue(respuesta(o))
-  vence(o)
-}
+const manda = (o: Fila = {}) => vence(o)
 const NINGUNO = { fuente: 'NINGUNO', tipo: null, contratoId: null, planId: 'FREE', planName: 'Gratis', rango: 0, finDeCobertura: null }
+const PRO_CLASICO = { ...NINGUNO, fuente: 'CLASICO', planId: 'PRO', planName: 'Pro', rango: 2 }
 const sinPlan = () => manda(NINGUNO)
 
 // ---------------------------------------------------------------------------------------------------------------------
@@ -327,17 +335,20 @@ describe('mandarAvisosDelDia: cuándo sale cada VENCE', () => {
     expect(avisos[1]).toEqual(expect.objectContaining({ venueId: V_TJ, tipo: 'VENCE_7D', paraFecha: PARA_EL_4_ENE }))
   })
 
-  it('UNA lectura por correo: la pasada y el correo preguntan a `loQueVence` una vez cada uno, nunca a `planQueManda` (Codex b1d r2 #1)', async () => {
+  it('UNA lectura por correo: fecha y plan, de `loQueVence` una vez en la pasada y una en el correo; el lector, sólo en el fin del acceso (Codex b1d r2 #1, ola 14)', async () => {
     expect(await pasada(alas920('2026-12-28'))).toEqual({ enviados: 1 })
     // Una en la pasada (¿le toca hoy?) y una al armar el correo (¿todavía aplica?, fecha y «Paga 12 meses»): la misma lectura cada vez.
     expect(loQueVence).toHaveBeenCalledTimes(2)
-    expect(planQueManda).not.toHaveBeenCalled()
+    // «¿Sigue otro plan?» se pregunta en el primer instante sin el acceso (fin + 3 días de gracia), nunca hoy.
+    const finDelAcceso = new Date(FIN.getTime() + 3 * DIA)
+    expect((planQueManda as jest.Mock).mock.calls.map(c => c[1])).toEqual([finDelAcceso, finDelAcceso])
     ;(loQueVence as jest.Mock).mockClear()
+    ;(planQueManda as jest.Mock).mockClear()
     sembrarAviso({ paraFecha: new Date('2027-01-11T00:00:00.000Z'), createdAt: alas920('2027-01-04') })
     vence({ finDeCobertura: new Date('2027-01-12T05:59:00.000Z') })
     expect(await reintentar(alas920('2027-01-04'))).toBe(1)
     expect(loQueVence).toHaveBeenCalledTimes(1)
-    expect(planQueManda).not.toHaveBeenCalled()
+    expect((planQueManda as jest.Mock).mock.calls.map(c => c[1])).toEqual([new Date('2027-01-15T05:59:00.000Z')])
   })
 
   it('una cortesía Pro hasta el 14-ene sobre un prepago Básico hasta el 20-ene: la fecha es la del fin y «Paga 12 meses» el del plan que termina (Codex b1d r1 #3)', async () => {
@@ -366,6 +377,8 @@ describe('mandarAvisosDelDia: cuándo sale cada VENCE', () => {
 
   it('una cortesía Premium local sobre un Pro clásico que sigue después: ningún VENCE, no pierde su plan (Codex b1d r2 #5)', async () => {
     vence({ tipo: 'CORTESIA', planId: 'PREMIUM', planName: 'Premium', rango: 3 }, { quedaClasico: true })
+    // Al perder la cortesía su acceso, el lector ve el Pro clásico.
+    ;(planQueManda as jest.Mock).mockResolvedValue(PRO_CLASICO)
     for (const dia of ['2026-12-28', '2027-01-03', '2027-01-04']) await pasada(alas920(dia))
     expect(avisos).toHaveLength(0)
     expect(envio).not.toHaveBeenCalled()
@@ -584,6 +597,68 @@ describe('con tarjeta guardada para el día que vence (apunte)', () => {
     await pasada(alas920('2026-12-28'))
     expect(enviado().subject).toBe('Tu plan vence el 4-ene')
     expect(etiquetas()[0]).toBe('Pagar con tarjeta')
+  })
+})
+
+// Ola 14 (Codex b1d r14 #1): una prueba Pro clásica y una cortesía Premium local. Los avisos de aquí preguntan al lector en el primer instante
+// sin el acceso de la cortesía (su fin + 3 días); el de la prueba, al terminar ella. Avisa sólo el que termina al último. La tabla con los
+// dos trabajos de verdad está en la integración (`aviso-prueba-regalada`); aquí, qué hace esta mitad con cada respuesta del lector.
+describe('ola 14 · avisa sólo el plan que termina al último', () => {
+  const PREMIUM = { tipo: 'CORTESIA', planId: 'PREMIUM', planName: 'Premium', rango: 3 }
+  const FIN_DEL_ACCESO = new Date(FIN.getTime() + 3 * DIA)
+  /** La prueba clásica tiene acceso hoy; en `FIN_DEL_ACCESO` − 1 ms sólo si `alUltimoMs`. */
+  const conPruebaHoy = (alUltimoMs: boolean, o: Fila = PREMIUM, mas: Fila = {}) => {
+    const lv = vence(o, { quedaClasico: true, ...mas })
+    ;(loQueVence as jest.Mock).mockImplementation(async (_v: string, t: Date) =>
+      t.getTime() === FIN_DEL_ACCESO.getTime() - 1 ? { ...lv, quedaClasico: alUltimoMs } : lv,
+    )
+  }
+
+  it('la prueba termina dentro de la gracia de la cortesía (el caso de r14): al perder la cortesía no manda nada → VENCE_7D', async () => {
+    conPruebaHoy(false)
+    expect(await pasada(alas920('2026-12-28'))).toEqual({ enviados: 1 })
+    expect(avisos).toEqual([expect.objectContaining({ tipo: 'VENCE_7D', paraFecha: PARA_EL_4_ENE, estado: 'ENVIADO' })])
+    // Al registrar y al volver a comprobar: el lector en el fin del acceso y la prueba en su último milisegundo.
+    expect((planQueManda as jest.Mock).mock.calls.map(c => c[1])).toEqual([FIN_DEL_ACCESO, FIN_DEL_ACCESO])
+    expect((loQueVence as jest.Mock).mock.calls.map(c => c[1].getTime())).toEqual([
+      alas920('2026-12-28').getTime(),
+      FIN_DEL_ACCESO.getTime() - 1,
+      alas920('2026-12-28').getTime(),
+      FIN_DEL_ACCESO.getTime() - 1,
+    ])
+  })
+
+  it('empate: la prueba pierde el acceso en el mismo instante que la cortesía → aquí no se avisa (avisa la prueba)', async () => {
+    conPruebaHoy(true)
+    for (const dia of ['2026-12-28', '2027-01-03', '2027-01-04']) await pasada(alas920(dia))
+    expect(avisos).toHaveLength(0)
+    expect(envio).not.toHaveBeenCalled()
+  })
+
+  it('sin clásico hoy no hay segunda lectura: el lector en el fin del acceso basta', async () => {
+    expect(await pasada(alas920('2026-12-28'))).toEqual({ enviados: 1 })
+    expect((loQueVence as jest.Mock).mock.calls.map(c => c[1])).toEqual([alas920('2026-12-28'), alas920('2026-12-28')])
+  })
+
+  it('hoy manda la prueba Pro (empata el rango con una cortesía Pro, que dura más): avisa el contrato que termina la cobertura', async () => {
+    const cortesiaPro = respuesta({ tipo: 'CORTESIA', planId: 'PRO', planName: 'Pro', rango: 2, contratoId: 'ccortesiapro00000000000001' })
+    conPruebaHoy(false, PRO_CLASICO, { fin: FIN, alFin: cortesiaPro, accesoHasta: FIN_DEL_ACCESO })
+    expect(await pasada(alas920('2026-12-28'))).toEqual({ enviados: 1 })
+    expect(enviado().subject).toBe('Tu plan vence el 4-ene')
+    // «Paga 12 meses» es el del Pro que termina (la oferta de prueba lo trae anual).
+    expect(etiquetas()).toContain('Paga 12 meses')
+  })
+
+  it('lectura incompleta en el fin del acceso: no se registra nada (lanza) y un PENDIENTE no sale; el siguiente intento lo repite', async () => {
+    vence(PREMIUM)
+    ;(planQueManda as jest.Mock).mockRejectedValue(new LecturaIncompletaError([V]))
+    await expect(registrarAvisoDelDia(V, alas920('2026-12-28'))).rejects.toMatchObject({ code: 'LECTURA_INCOMPLETA' })
+    expect(avisos).toHaveLength(0)
+
+    sembrarAviso({ createdAt: alas920('2026-12-28') })
+    expect(await reintentar(alas920('2026-12-28'))).toBe(0)
+    expect(envio).not.toHaveBeenCalled()
+    expect(avisos[0]).toMatchObject({ estado: 'PENDIENTE', intentos: 1, reclamadoEn: null })
   })
 })
 
