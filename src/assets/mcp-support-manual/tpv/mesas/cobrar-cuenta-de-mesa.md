@@ -52,6 +52,9 @@ keywords:
   - cada persona paga menos
   - faltan por pagar
   - no me deja marcar un producto
+  - por producto sale otro precio
+  - el último paga menos por producto
+  - el descuento no se reparte
 ---
 
 ## Antes de empezar
@@ -82,7 +85,8 @@ Abajo de las rondas, la cuenta enseña *Subtotal*, cada descuento con lo que de 
 - Si toda la cuenta quedó regalada (por ejemplo, con *Cortesía* de toda la cuenta), *Pagar* dice *Pagar · $0.00*: tócalo, revisa los productos y toca *Cerrar cuenta ($0.00)*. Sale *Cuenta cerrada* y la mesa queda libre.
 - En versiones anteriores a la 2.21, con *Tarjeta* no se cobra lo escrito en *Propina (opcional)*: esa casilla es para el efectivo.
 - En versiones anteriores a la 2.21, al cobrar la cuenta en partes, lo escrito en *Propina (opcional)* se queda después de un cobro en efectivo y el siguiente cobro en efectivo lo vuelve a sumar: antes de cobrar la siguiente parte, revisa que la propina esté como debe.
-- Al cobrar con tarjeta regresa a *Cobrar* con «La cuenta cambió: ahora falta $…. Revisa antes de cobrar.»: otra caja cobró o cambió la cuenta mientras el cliente calificaba o elegía la propina. La tarjeta no se cobró. Toca *Entendido*, revisa *Restante* y cobra otra vez.
+- Al cobrar con tarjeta, o con *Efectivo* en *Forma de pago*, regresa a *Cobrar* con «La cuenta cambió: ahora falta $…. Revisa antes de cobrar.»: otra caja cobró o cambió la cuenta mientras el cliente calificaba o elegía la propina. No se cobró nada. Toca *Entendido*, revisa *Restante* y cobra otra vez. En versiones anteriores, el *Efectivo* de *Forma de pago* no lo revisa: antes de tocarlo, confirma que nadie más esté cobrando esa mesa.
+- Al tocar *Efectivo* en *Forma de pago* sale «Revisando la cuenta…» y después la pregunta *Confirmar pago en efectivo* con lo que se debe. Si la pregunta se quita sola y vuelve a salir «Revisando la cuenta…», otra caja cambió la cuenta: espera a que termine y lee otra vez el importe. Mientras no toques *Confirmar*, no se cobra nada; si la pantalla se apagó antes, toca *Efectivo* otra vez.
 - Sale «Esta cuenta ya se cobró en otro aparato: no se cobró otra vez.»: la cuenta ya está pagada. Toca *Entendido*; no hay nada más que cobrar.
 - Sale «No se pudo confirmar la cuenta con el servidor: no se cobró con tarjeta. Revisa la conexión e intenta de nuevo»: la terminal no alcanzó a revisar la cuenta y no pidió la tarjeta. Toca *Tarjeta* otra vez o cobra en *Efectivo*.
 - Si te regresas sin cobrar, lo escrito en *Propina (opcional)* sigue ahí. Si ya se intentó cobrar la tarjeta, escríbelo otra vez. En versiones anteriores se borra al regresar.
@@ -93,9 +97,11 @@ Abajo de las rondas, la cuenta enseña *Subtotal*, cada descuento con lo que de 
 - Cada persona paga menos que la anterior en *Partes iguales*: la terminal tiene una versión anterior, que en cada cobro vuelve a dividir lo que falta entre todas. Después de cobrar una parte, baja *Dividir entre* a las personas que faltan, y a la última cóbrale con *Cuenta completa*.
 - La terminal aprobó una tarjeta y la cuenta sigue debiendo lo mismo: no vuelvas a cobrar la tarjeta y avisa a soporte.
 - En *Por producto*, un producto dice *Cortesía* y $0.00 y no se puede marcar: está regalado y nadie lo paga. En versiones anteriores sale a su precio: no lo marques, o se lo cobras al cliente.
+- En *Por producto*, un producto sale a otro precio que el del menú, con «Cada precio ya trae su parte de los descuentos y cargos de la cuenta.»: es correcto. Cada quien paga lo suyo ya con su parte, y entre todos suman lo que se debe. En versiones anteriores sale a su precio completo: si la cuenta tiene un descuento, el primero paga de más y el último de menos. Ahí divide con *Monto personalizado* o *Partes iguales*, o actualiza la terminal.
+- En *Por producto* sale «Se cobra sólo lo que falta de la cuenta.»: alguien ya pagó una parte sin marcar productos, o hay otro cobro de esa cuenta en proceso. El botón cobra menos que la suma de lo marcado, y es correcto: es todo lo que falta.
 - *Por producto* sólo se cobra con tarjeta: el botón de efectivo dice *Efectivo no disponible*.
 - Si la mesa la atiende otro mesero y el negocio sólo deja cambiar su cuenta a quien la atiende, *Pagar* sólo sale a quien tiene permiso para cobrar cualquier mesa.
-- En la Nexgo, si la división no es *Cuenta completa*, sale «División no disponible en este equipo — cobra el total o usa efectivo».
+- En la Nexgo, si la división no es *Cuenta completa*, sale «División no disponible en este equipo — cobra el total o usa efectivo». Con *Por producto* ahí tampoco se puede cobrar en efectivo: elige *Monto personalizado* o *Partes iguales* y cobra en *Efectivo*.
 - Si un descuento dice «Fija: viene del cobro de vales» y su *Quitar* sale en gris (en versiones anteriores, un botón − en gris), al tocar el renglón aparece «Rebaja fija»: «Esta rebaja quedó fija al cobrar los vales y no se quita desde la caja. Si hay que cambiarla, avisa a un encargado.». Toca *Entendido*: esa rebaja no se quita desde la terminal. En versiones anteriores a la 2.22.1, el botón se ve activo y al tocarlo sale «Este descuento quedó fijo al cobrar los vales y no se quita desde la caja…».
 - Si en *Cobrar* no aparece *Cerrar cuenta ($0.00)* (la terminal tiene una versión anterior), una cuenta que quedó en $0.00 por una cortesía de toda la cuenta no se puede cerrar desde la terminal: *Efectivo $0.00* no responde y sale *Tarjeta no disponible*. Ciérrala desde el POS (tablet), si el negocio lo tiene, o actualiza la terminal.
 - Al tocar *Cerrar cuenta ($0.00)* sale «La cuenta cambió: revísala antes de cerrarla. No se cerró.»: alguien agregó algo a la cuenta. Revisa la lista; si todo sigue en $0.00, toca *Cerrar cuenta ($0.00)* otra vez.
