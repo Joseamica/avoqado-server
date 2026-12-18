@@ -121,9 +121,11 @@ describe('Cambio que deja la venta toda devuelta con un platillo de receta (hz:7
     expect(await cafeMolido()).toBe('10.2')
     const movimientos = await prisma.rawMaterialMovement.findMany({
       where: { rawMaterialId: raw.id },
-      select: { quantity: true, reference: true, postingLine: { select: { orderItemId: true, posting: true } } },
+      select: { quantity: true, reference: true, reason: true, postingLine: { select: { orderItemId: true, posting: true } } },
     })
     expect(movimientos).toHaveLength(1)
+    // hz:79185340:D4: el Historial del panel lo enseña tal cual, en español y sin ids.
+    expect(movimientos[0].reason).toBe('Cambio de producto: Café regresa al inventario')
     // Ligado a la devolución que hizo ESTE Cambio (no a la de $50 de antes) y a la línea de regreso del renglón del café.
     expect(movimientos[0].reference).toBe(exchange.refundPaymentIds[0])
     expect(movimientos[0].postingLine).toMatchObject({
@@ -144,5 +146,14 @@ describe('Cambio que deja la venta toda devuelta con un platillo de receta (hz:7
     expect(exchange.status).toBe('COMPLETED')
     expect(await faldas()).toBe(antes + 1)
     expect(await cafeMolido()).toBe('10')
+  })
+
+  it('la terminal que deja la venta toda devuelta regresa el café con su motivo en español (hz:79185340:D4)', async () => {
+    const { s, raw, cafeMolido } = await ventaConCafe()
+    await devolucionDeLaTerminal(s, 5000)
+    await devolucionDeLaTerminal(s, 50000) // con esta, la venta de $550 queda toda devuelta
+    expect(await cafeMolido()).toBe('10.2')
+    const regreso = await prisma.rawMaterialMovement.findFirstOrThrow({ where: { rawMaterialId: raw.id }, select: { reason: true } })
+    expect(regreso.reason).toBe('Devolución: Café regresa al inventario')
   })
 })
