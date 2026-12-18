@@ -115,6 +115,19 @@ describe('Venta en persona con llave de entrega (integración, base real)', () =
     expect(Number(await gastado()) - Number(antes)).toBe(1500)
   })
 
+  it('hz:95925cb6:D13 · se perdió la respuesta y la clienta se juntó con otra: el reintento con el id viejo contesta la misma compra', async () => {
+    const vieja = await prisma.customer.create({ data: { venueId, firstName: 'Vieja' }, select: { id: true } })
+    const primera = await sellPackInPerson(venueId, pack.id, vieja.id, staffVenueId, { deliveryKey: `junta-${n}` })
+    // La junta de madrugada: la compra pasa a la que quedó y la vieja apunta a ella.
+    const queda = await prisma.customer.create({ data: { venueId, firstName: 'Queda' }, select: { id: true } })
+    await prisma.creditPackPurchase.update({ where: { id: primera.id }, data: { customerId: queda.id } })
+    await prisma.customer.update({ where: { id: vieja.id }, data: { active: false, juntadaConId: queda.id } })
+    // La tablet reintenta con lo que tenía (el id viejo y la misma llave).
+    const segunda = await sellPackInPerson(venueId, pack.id, vieja.id, staffVenueId, { deliveryKey: `junta-${n}` })
+    expect(segunda.id).toBe(primera.id)
+    expect(await compras(`junta-${n}`)).toHaveLength(1)
+  })
+
   it('🔴 dos a la vez con la misma llave: una sola compra, y las dos contestan esa', async () => {
     const antes = await gastado()
     const r = await Promise.all(Array.from({ length: 5 }, () => vender(`dos-${n}`)))

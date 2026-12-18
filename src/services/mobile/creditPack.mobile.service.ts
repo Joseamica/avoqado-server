@@ -17,6 +17,7 @@ import type { CreditPackSnapshot } from '@/services/shared/creditPacksOnPaidOrde
 import { renglonesVivos, vigenciaAlEntregar } from '@/services/credits/ilimitado'
 import { assertVenueSalesEnabled } from '@/services/venueSalesGuard'
 import { writeLegacyActivityAuditTx } from '@/services/activityAudit.service'
+import { idVigente } from '@/services/customer/fichaVigente'
 
 type PackWithItems = {
   id: string
@@ -179,7 +180,10 @@ async function compraDeLaLlave(venueId: string, deliveryKey: string, packId: str
     where: { venueId_deliveryKey: { venueId, deliveryKey } },
     include: PURCHASE_INCLUDE,
   })
-  if (compra && (compra.creditPackId !== packId || compra.customerId !== customerId)) {
+  // hz:95925cb6:D13 (dirección 1): si la clienta se juntó con otra, la compra ya es de la que quedó; el reintento con el id viejo
+  // es la MISMA entrega. Se resuelve después de leer la compra: si la compra ya ve la junta, esta lectura también (Codex r4 #5).
+  const deOtraClienta = compra && compra.customerId !== customerId && compra.customerId !== (await idVigente(venueId, customerId))
+  if (compra && (compra.creditPackId !== packId || deOtraClienta)) {
     throw new ConflictError('Esa llave de entrega ya se usó en otra venta')
   }
   return compra
