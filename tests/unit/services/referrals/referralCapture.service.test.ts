@@ -188,6 +188,23 @@ describe('referralCapture.service', () => {
     })
   })
 
+  it('hz:95925cb6:D13 · Codex r8 #2: dentro de la captura todas sus lecturas van por la misma transacción (ninguna pide otra conexión)', async () => {
+    const tx = {
+      referralProgramConfig: { findUnique: jest.fn().mockResolvedValue({ active: true, newCustomerDiscountPercent: 10 }) },
+      customer: { findFirst: jest.fn().mockResolvedValue({ id: 'cust_ref', firstName: 'Jose', lastName: 'P' }) },
+      order: { findFirst: jest.fn().mockResolvedValue({ id: 'order_1' }), count: jest.fn().mockResolvedValue(0) },
+      orderItem: { findFirst: jest.fn().mockResolvedValue(null) },
+    }
+    const r = await validateReferralCode(
+      { venueId: 'venue_1', referralCode: 'TESTMF-JOSE2K7', newCustomerId: 'cust_new', intendedOrderId: 'order_1' },
+      tx as never,
+    )
+    expect(r.valid).toBe(true)
+    expect(tx.order.findFirst).toHaveBeenCalled()
+    for (const m of [mockedPrisma.referralProgramConfig.findUnique, mockedPrisma.customer.findFirst, mockedPrisma.order.findFirst])
+      expect(m).not.toHaveBeenCalled()
+  })
+
   describe('captureReferral', () => {
     it('rechaza con CUSTOMER_NOT_FOUND (no revienta por FK) si el cliente referido no existe en el venue', async () => {
       // /full-testing 2026-08-18: un newCustomerId inventado llegaba a `referral.create` y

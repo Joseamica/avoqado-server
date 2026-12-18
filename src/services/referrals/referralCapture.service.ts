@@ -125,7 +125,7 @@ export async function validateReferralCode(input: ValidateInput, db: Prisma.Tran
 
   // ⭐ (B6 menor 1): la marca se lee sobre el id YA resuelto en este venue. Con el id crudo, un cuid de otro negocio respondía si
   // aquélla era una venta de tarjetas (oráculo de 1 bit) y /validate y /capture divergían. Otro negocio = como si no viniera.
-  const intendedOrderId = await resolveIntendedOrderId(input.venueId, input.intendedOrderId)
+  const intendedOrderId = await resolveIntendedOrderId(input.venueId, input.intendedOrderId, db)
   if (intendedOrderId && (await leerSiEsCuentaDeTarjetas(db, intendedOrderId))) {
     return rechazoDeValidacion('GIFT_CARD_SALE')
   }
@@ -209,9 +209,14 @@ export async function resolveStaffVenueId(venueId: string, candidate: string | n
  * keep the row. Tenant-scoped on purpose: another venue's order is as
  * unusable here as a made-up one.
  */
-async function resolveIntendedOrderId(venueId: string, candidate: string | null | undefined): Promise<string | null> {
+async function resolveIntendedOrderId(
+  venueId: string,
+  candidate: string | null | undefined,
+  // hz:95925cb6:D13 (Codex r8 #2): dentro de la captura va por su transacción; con el cliente global pediría otra conexión.
+  db: Prisma.TransactionClient = prisma,
+): Promise<string | null> {
   if (!candidate) return null
-  const order = await prisma.order.findFirst({ where: { id: candidate, venueId }, select: { id: true } })
+  const order = await db.order.findFirst({ where: { id: candidate, venueId }, select: { id: true } })
   return order?.id ?? null
 }
 
