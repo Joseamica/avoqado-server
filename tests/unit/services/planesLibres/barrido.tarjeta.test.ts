@@ -263,11 +263,33 @@ describe('el corte de un contrato v2 vencido por su periodo', () => {
     expect(prismaMock.$transaction).not.toHaveBeenCalled()
   })
 
-  it('una falla pasajera al entregar la factura pagada no abre caso (la siguiente pasada lo repite)', async () => {
-    facturas = [sinPagar('in_vieja', 'paid'), sinPagar('in_nueva', 'paid', { amount_paid: 57884 })]
-    ;(reconcileHybridInvoice as jest.Mock).mockRejectedValue(Object.assign(new Error('timeout'), { type: 'StripeConnectionError' }))
-    await expect(barrerNegocio(V, AHORA)).rejects.toBeDefined()
+  // Ola r3 #2b (Codex b1e r2): una renovación pagada cuya entrega falla con CUALQUIER error abre el mismo caso pasada la misma espera
+  // (1 h desde que Stripe la cobró): antes sólo la que «no cuadra»; las demás se reintentaban sin control para siempre.
+  it('(ola r3 #2b) otra falla al entregar una renovación pagada hace más de 1 h → el mismo caso (llave por factura); pagada hace menos, no', async () => {
+    const pagada = (haceMs: number) =>
+      sinPagar('in_nueva', 'paid', { amount_paid: 57884, status_transitions: { paid_at: Math.floor((AHORA.getTime() - haceMs) / 1000) } })
+    const falla = Object.assign(new Error('timeout'), { type: 'StripeConnectionError' })
+    ;(reconcileHybridInvoice as jest.Mock).mockRejectedValue(falla)
+    facturas = [sinPagar('in_vieja', 'paid'), pagada(30 * 60_000)]
+    await expect(barrerNegocio(V, AHORA)).rejects.toBe(falla)
     expect(prismaMock.moneyAnomaly.createMany).not.toHaveBeenCalled()
+
+    prismaMock.moneyAnomaly.createMany.mockResolvedValue({ count: 1 })
+    facturas = [sinPagar('in_vieja', 'paid'), pagada(2 * 3_600_000)]
+    await expect(barrerNegocio(V, AHORA)).rejects.toBe(falla)
+    expect(prismaMock.moneyAnomaly.createMany).toHaveBeenCalledWith({
+      data: [
+        expect.objectContaining({
+          category: 'PLAN_FACTURA_PAGADA_SIN_ENTREGAR',
+          stripeEventId: 'factura-pagada-sin-entregar:in_nueva',
+          venueId: V,
+          amount: '578.84',
+        }),
+      ],
+      skipDuplicates: true,
+    })
+    expect(s.invoiceVoid).not.toHaveBeenCalled()
+    expect(s.subsCancel).not.toHaveBeenCalled()
   })
 
   it('un borrador → se apaga, se finaliza sin avanzar y se anula, en ese orden; después se cancela', async () => {
