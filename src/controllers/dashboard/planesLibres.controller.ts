@@ -1,7 +1,8 @@
 /**
  * Planes libres C4: la dueña paga su plan por transferencia (/api/v1/dashboard/venues/:venueId/plan/transferencia). El token va en el
  * montaje y el permiso en cada ruta (`planesLibres.routes.ts`). E2: la cotización de «Pagar con tarjeta» (`compraDePlan.routes.ts`).
- * E4: la tarjeta que se guarda para el día que vence el plan (`tarjetaDelPlan.routes.ts`).
+ * E4: la tarjeta que se guarda para el día que vence el plan (`tarjetaDelPlan.routes.ts`). E8: «Pagar ahora» en los 3 días
+ * (`pagarAhora.routes.ts`).
  *
  * Delgado: `zod` revisa la forma (en español) y las reglas son de `intentos.service.ts`, cuyos errores pasan tal cual. En el aviso
  * (multipart) los números llegan como texto.
@@ -12,6 +13,7 @@ import { avisarPago, instruirTransferencia, misIntentos } from '@/services/plane
 import { registrarToqueCerrado } from '@/services/planesLibres/toques.service'
 import { cotizarPlan } from '@/services/planesLibres/compraDePlan.service'
 import { aplicarTarjeta, cambiarIntervalo, prepararTarjeta, quitarTarjeta } from '@/services/planesLibres/cobroAlVencer/tarjeta.service'
+import { pagarAhora } from '@/services/planesLibres/cobroAlVencer/pagarAhora.service'
 import { asyncHandler } from '@/utils/asyncHandler'
 
 const errorMap: z.ZodErrorMap = () => ({ message: 'Falta este dato o no tiene el formato esperado.' })
@@ -177,6 +179,29 @@ export const quitarTarjetaDelPlan = asyncHandler(async (req, res) => {
 export const cambiarIntervaloDelPlan = asyncHandler(async (req, res) => {
   const cuerpo = parse(cuerpoDeIntervalo, req.body, 'TARJETA_INVALIDA')
   res.status(200).json({ success: true, data: await cambiarIntervalo(req.params.venueId, req.authContext!.userId, cuerpo.intervalo) })
+})
+
+const cuerpoDePagarAhora = z
+  .object(
+    {
+      clientKey: z
+        .string({ errorMap })
+        .min(8, 'La llave de intento está incompleta.')
+        .max(120, 'La llave de intento es demasiado larga.')
+        .regex(/^[A-Za-z0-9_-]+$/, 'La llave de intento sólo lleva letras, números, «-» y «_».'),
+    },
+    { errorMap },
+  )
+  .strict(NO_ADMITIDO)
+
+/**
+ * `POST /venues/:venueId/plan/pagar-ahora` — E8, «Pagar ahora» en los 3 días después de que el cobro con tarjeta no pasó. Responde
+ * `{ tipo: 'FACTURA', url }` (la liga de la factura abierta) o `{ tipo: 'COMPRA', quoteId, quoteHash }`: una compra ya aceptada con
+ * esta llave, que la pantalla paga como «Pagar con tarjeta» (`POST /plan/compra/:quoteId/aceptar` con `quoteHash` y la misma llave).
+ */
+export const pagarAhoraDelPlan = asyncHandler(async (req, res) => {
+  const { clientKey } = parse(cuerpoDePagarAhora, req.body, 'PAGAR_AHORA_INVALIDO')
+  res.status(200).json({ success: true, data: await pagarAhora(req.params.venueId, req.authContext!.userId, clientKey) })
 })
 
 /** `POST /venues/:venueId/plan/toque-cerrado` — alguien tocó una función que su plan no incluye (D5). Sin cuerpo en la respuesta. */

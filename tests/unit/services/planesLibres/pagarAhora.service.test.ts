@@ -1,0 +1,376 @@
+/**
+ * Planes libres E8 (R35, R42): «Pagar ahora» en los 3 días después de que el cobro con tarjeta no pasó. La cobertura se simula
+ * (`finDeCobertura`), Stripe y el conciliador son falsos, y la compra híbrida es una falsa con lo esencial de la real: la llave única
+ * por negocio y `alAceptar` dentro de «la transacción» (si lanza, nada queda aceptado).
+ */
+import { prismaMock } from '@tests/__helpers__/setup'
+import { ConflictError } from '@/errors/AppError'
+
+const mockFin = jest.fn()
+jest.mock('@/services/planesLibres/planQueManda', () => ({
+  ...jest.requireActual('@/services/planesLibres/planQueManda'),
+  finDeCobertura: (...a: unknown[]) => mockFin(...a),
+}))
+const mockQuote = jest.fn()
+const mockAccept = jest.fn()
+jest.mock('@/services/launchCampaigns/hybridPurchase.service', () => ({
+  ...jest.requireActual('@/services/launchCampaigns/hybridPurchase.service'),
+  createHybridQuote: (...a: unknown[]) => mockQuote(...a),
+  acceptHybridQuote: (...a: unknown[]) => mockAccept(...a),
+}))
+const mockCerrar = jest.fn()
+jest.mock('@/services/launchCampaigns/hybridProvision.service', () => ({
+  ...jest.requireActual('@/services/launchCampaigns/hybridProvision.service'),
+  cerrarCompraDeApunte: (...a: unknown[]) => mockCerrar(...a),
+}))
+const mockReconcile = jest.fn()
+jest.mock('@/services/launchCampaigns/hybridLifecycle.service', () => ({
+  ...jest.requireActual('@/services/launchCampaigns/hybridLifecycle.service'),
+  reconcileHybridPurchase: (...a: unknown[]) => mockReconcile(...a),
+}))
+const mockLockSeatCap = jest.fn()
+jest.mock('@/services/access/seatCap.service', () => ({
+  ...jest.requireActual('@/services/access/seatCap.service'),
+  lockSeatCap: (...a: unknown[]) => mockLockSeatCap(...a),
+}))
+const mockLog = jest.fn()
+jest.mock('@/services/dashboard/activity-log.service', () => ({
+  ...jest.requireActual('@/services/dashboard/activity-log.service'),
+  logAction: (...a: unknown[]) => mockLog(...a),
+}))
+const s = { subRetrieve: jest.fn(), invRetrieve: jest.fn() }
+jest.mock('@/services/stripe.service', () => ({
+  ...jest.requireActual('@/services/stripe.service'),
+  stripe: {
+    subscriptions: { retrieve: (...a: unknown[]) => s.subRetrieve(...a) },
+    invoices: { retrieve: (...a: unknown[]) => s.invRetrieve(...a) },
+  },
+}))
+jest.mock('stripe')
+
+import { pagarAhora } from '@/services/planesLibres/cobroAlVencer/pagarAhora.service'
+
+const VENUE = 'cven1'
+const STAFF = 'staff_1'
+const DIA = 86_400_000
+/** El plan terminó ayer: hoy es el día 2 de sus 3. */
+const FIN = new Date(Date.now() - DIA)
+const HASH = 'a'.repeat(64)
+
+let apuntes: any[]
+let compras: any[]
+let contratos: any[]
+
+const cumple = (x: any, where: any) =>
+  Object.entries(where ?? {}).every(([k, v]: [string, any]) =>
+    v && typeof v === 'object' && Array.isArray(v.in)
+      ? v.in.includes(x[k])
+      : v && typeof v === 'object' && Array.isArray(v.notIn)
+        ? !v.notIn.includes(x[k])
+        : x[k] === v,
+  )
+const apunte = (over: Record<string, unknown> = {}) => ({
+  id: 'cav_1',
+  venueId: VENUE,
+  estado: 'FALLO',
+  publicationId: 'pub_m',
+  importeCents: 58000,
+  revision: 4,
+  updatedAt: new Date(),
+  ...over,
+})
+/** La compra automática del apunte, con su factura abierta (el banco la rechazó). */
+const automatica = (over: Record<string, unknown> = {}) => ({
+  id: 'hp_auto',
+  venueId: VENUE,
+  status: 'PAYMENT_PENDING',
+  cobroAlVencerId: 'cav_1',
+  cobroSinLaDuena: true,
+  clientKey: 'cobro-al-vencer-cav_1',
+  initialInvoiceId: 'in_auto',
+  quoteHash: HASH,
+  createdAt: new Date(Date.now() - 2 * DIA),
+  ...over,
+})
+const factura = (id: string, over: Record<string, unknown> = {}) => ({
+  id,
+  status: 'open',
+  amount_due: 58000,
+  hosted_invoice_url: `https://pay.stripe/${id}`,
+  ...over,
+})
+const auditoria = () =>
+  prismaMock.activityLog.create.mock.calls.map((c: any) => c[0].data).filter((d: any) => d.action === 'PLAN_PAGAR_AHORA')
+
+beforeEach(() => {
+  apuntes = [apunte()]
+  compras = [automatica()]
+  contratos = []
+  mockFin.mockResolvedValue(FIN)
+  prismaMock.$transaction.mockImplementation((cb: (tx: unknown) => Promise<unknown>) => cb(prismaMock))
+  prismaMock.cobroAlVencer.findFirst.mockImplementation(async ({ where }: any) => {
+    const hit = apuntes.filter(a => cumple(a, where)).sort((a, b) => b.updatedAt - a.updatedAt)
+    return hit[0] ? { ...hit[0] } : null
+  })
+  prismaMock.hybridPurchase.findUnique.mockImplementation(async ({ where }: any) => {
+    const k = where.venueId_clientKey
+    return compras.find(c => c.venueId === k.venueId && c.clientKey === k.clientKey) ?? null
+  })
+  prismaMock.hybridPurchase.findFirst.mockImplementation(async ({ where }: any) => {
+    const hit = compras.filter(c => cumple(c, where)).sort((a, b) => b.createdAt - a.createdAt)
+    return hit[0] ?? null
+  })
+  prismaMock.hybridContract.findMany.mockImplementation(async ({ take }: any) => {
+    if (take === undefined) throw new Error('findMany sin tope')
+    return contratos
+  })
+  prismaMock.activityLog.create.mockResolvedValue({})
+  mockReconcile.mockResolvedValue({ status: 'ACTIVE' })
+  mockCerrar.mockImplementation(async (_v: string, id: string) => {
+    const c = compras.find(x => x.id === id)
+    if (c) c.status = 'CANCELLED'
+    return 'CERRADA'
+  })
+  s.invRetrieve.mockImplementation(async (id: string) => factura(id))
+  let n = 0
+  mockQuote.mockImplementation(async () => ({ id: `hp_${++n}`, quoteHash: HASH }))
+  // La llave es única por negocio; `alAceptar` lanza → nada queda aceptado.
+  mockAccept.mockImplementation(async (venueId: string, _staff: string, quoteId: string, input: any, opciones: any) => {
+    if (compras.some(c => c.clientKey === input.clientKey && c.id !== quoteId))
+      throw new ConflictError('Esta llave ya corresponde a otro intento.', 'HYBRID_KEY_REUSED')
+    const compra = {
+      id: quoteId,
+      venueId,
+      status: 'ACCEPTED',
+      cobroAlVencerId: opciones.cobroAlVencerId ?? null,
+      cobroSinLaDuena: !!opciones.cobroSinLaDuena,
+      clientKey: input.clientKey,
+      initialInvoiceId: null,
+      quoteHash: input.quoteHash,
+      createdAt: new Date(),
+    }
+    await opciones.alAceptar?.(prismaMock, compra)
+    compras.push(compra)
+    return compra
+  })
+})
+
+describe('«Pagar ahora» en los 3 días (E8)', () => {
+  it('renovación fallida de una tarjeta viva, sin apunte → la liga de SU factura', async () => {
+    apuntes = []
+    compras = []
+    contratos = [{ purchaseId: 'hp_ren', stripeSubscriptionId: 'sub_ren' }]
+    mockReconcile.mockResolvedValue({ status: 'RENEWAL_PENDING' })
+    s.subRetrieve.mockResolvedValue({ id: 'sub_ren', latest_invoice: factura('in_ren') })
+
+    await expect(pagarAhora(VENUE, STAFF, 'llave-ren-1')).resolves.toEqual({ tipo: 'FACTURA', url: 'https://pay.stripe/in_ren' })
+    expect(mockReconcile).toHaveBeenCalledWith(VENUE, 'hp_ren')
+    expect(s.subRetrieve).toHaveBeenCalledWith('sub_ren', { expand: ['latest_invoice'] })
+    expect(mockQuote).not.toHaveBeenCalled()
+    expect(mockLog).toHaveBeenCalledWith(
+      expect.objectContaining({
+        action: 'PLAN_PAGAR_AHORA',
+        staffId: STAFF,
+        venueId: VENUE,
+        entityId: 'hp_ren',
+        data: expect.objectContaining({ camino: 'FACTURA', origen: 'RENOVACION', invoiceId: 'in_ren' }),
+      }),
+    )
+    // Sólo los contratos v2 vivos cuya compra ya se entregó.
+    expect(prismaMock.hybridContract.findMany).toHaveBeenCalledWith(
+      expect.objectContaining({ where: { venueId: VENUE, endedAt: null, planId: { not: null }, purchase: { status: 'COMPLETED' } } }),
+    )
+  })
+
+  it('una renovación fallida y un apunte en FALLO a la vez → gana la factura de la renovación', async () => {
+    contratos = [{ purchaseId: 'hp_ren', stripeSubscriptionId: 'sub_ren' }]
+    mockReconcile.mockResolvedValue({ status: 'RENEWAL_PENDING' })
+    s.subRetrieve.mockResolvedValue({ id: 'sub_ren', latest_invoice: factura('in_ren') })
+
+    await expect(pagarAhora(VENUE, STAFF, 'llave-ren-2')).resolves.toEqual({ tipo: 'FACTURA', url: 'https://pay.stripe/in_ren' })
+    expect(s.invRetrieve).not.toHaveBeenCalled()
+    expect(mockCerrar).not.toHaveBeenCalled()
+  })
+
+  it('un contrato v2 al corriente no manda a ninguna factura: sigue con el apunte', async () => {
+    contratos = [{ purchaseId: 'hp_ok', stripeSubscriptionId: 'sub_ok' }]
+    await expect(pagarAhora(VENUE, STAFF, 'llave-ok-1')).resolves.toEqual({ tipo: 'FACTURA', url: 'https://pay.stripe/in_auto' })
+    expect(s.subRetrieve).not.toHaveBeenCalled()
+  })
+
+  it('apunte en FALLO con la factura de su compra todavía abierta y el mismo importe → la liga de esa factura', async () => {
+    await expect(pagarAhora(VENUE, STAFF, 'llave-fallo-1')).resolves.toEqual({ tipo: 'FACTURA', url: 'https://pay.stripe/in_auto' })
+    expect(s.invRetrieve).toHaveBeenCalledWith('in_auto')
+    expect(mockCerrar).not.toHaveBeenCalled()
+    expect(mockQuote).not.toHaveBeenCalled()
+    expect(mockLog).toHaveBeenCalledWith(
+      expect.objectContaining({ entityId: 'hp_auto', data: expect.objectContaining({ camino: 'FACTURA', origen: 'APUNTE' }) }),
+    )
+  })
+
+  it('apunte en REVISAR con una compra suya («Pagar ahora» anterior) y su factura abierta → esa liga, aunque el importe no sea el guardado', async () => {
+    apuntes = [apunte({ estado: 'REVISAR' })]
+    compras = [
+      automatica({ status: 'CANCELLED' }),
+      automatica({ id: 'hp_suya', cobroSinLaDuena: false, clientKey: 'llave-vieja', initialInvoiceId: 'in_suya', createdAt: new Date() }),
+    ]
+    s.invRetrieve.mockImplementation(async (id: string) => factura(id, { amount_due: 55000 }))
+    await expect(pagarAhora(VENUE, STAFF, 'llave-revisar-1')).resolves.toEqual({ tipo: 'FACTURA', url: 'https://pay.stripe/in_suya' })
+    expect(mockCerrar).not.toHaveBeenCalled()
+  })
+
+  it('factura vencida → cierra la compra anterior y cotiza una nueva con la dueña presente: su llave, el apunte, sin tarjeta ni tope', async () => {
+    s.invRetrieve.mockImplementation(async (id: string) => factura(id, { status: 'void' }))
+
+    const r = await pagarAhora(VENUE, STAFF, 'llave-nueva-1')
+    expect(r).toEqual({ tipo: 'COMPRA', quoteId: 'hp_1', quoteHash: HASH })
+    expect(mockCerrar).toHaveBeenCalledWith(VENUE, 'hp_auto', STAFF)
+    // La publicación del apunte (R19, R26) y su `cobroAlVencerId`; sin `paymentMethodId`: paga en la página de Stripe (sin off_session).
+    expect(mockQuote).toHaveBeenCalledWith(VENUE, STAFF, { lines: [{ publicationId: 'pub_m' }] }, { cobroAlVencerId: 'cav_1' })
+    const [, , quoteId, input, opciones] = mockAccept.mock.calls[0]
+    expect(quoteId).toBe('hp_1')
+    expect(input).toEqual({ quoteHash: HASH, clientKey: 'llave-nueva-1' })
+    expect(opciones.cobroAlVencerId).toBe('cav_1')
+    expect(opciones.cobroSinLaDuena).toBeUndefined()
+    expect(opciones.importeMaximoCents).toBeUndefined()
+    expect(mockLockSeatCap).toHaveBeenCalledWith(prismaMock, [VENUE])
+    expect(auditoria()).toEqual([
+      expect.objectContaining({
+        staffId: STAFF,
+        venueId: VENUE,
+        entityId: 'hp_1',
+        data: expect.objectContaining({ camino: 'COMPRA', apunteId: 'cav_1' }),
+      }),
+    ])
+    // El apunte no se toca: queda HECHO al entregarse la compra (entregaDePlan).
+    expect(prismaMock.cobroAlVencer.update).not.toHaveBeenCalled()
+    expect(prismaMock.cobroAlVencer.updateMany).not.toHaveBeenCalled()
+  })
+
+  it('el importe cambió (la factura abierta cobra otra cosa que lo que la dueña vio) → no la manda ahí: compra nueva', async () => {
+    s.invRetrieve.mockImplementation(async (id: string) => factura(id, { amount_due: 61000 }))
+    await expect(pagarAhora(VENUE, STAFF, 'llave-importe-1')).resolves.toEqual({ tipo: 'COMPRA', quoteId: 'hp_1', quoteHash: HASH })
+    expect(mockCerrar).toHaveBeenCalledWith(VENUE, 'hp_auto', STAFF)
+  })
+
+  it('la compra automática ya se cerró (sus 23 h pasaron) → compra nueva sin cerrar nada', async () => {
+    compras = [automatica({ status: 'EXPIRED' })]
+    await expect(pagarAhora(VENUE, STAFF, 'llave-exp-1')).resolves.toEqual({ tipo: 'COMPRA', quoteId: 'hp_1', quoteHash: HASH })
+    expect(mockCerrar).not.toHaveBeenCalled()
+  })
+
+  it('doble toque con la misma llave → la misma compra, sin cotizar otra', async () => {
+    s.invRetrieve.mockImplementation(async (id: string) => factura(id, { status: 'void' }))
+    const primero = await pagarAhora(VENUE, STAFF, 'llave-doble-1')
+    const segundo = await pagarAhora(VENUE, STAFF, 'llave-doble-1')
+    expect(segundo).toEqual(primero)
+    expect(mockQuote).toHaveBeenCalledTimes(1)
+    expect(auditoria()).toHaveLength(1)
+  })
+
+  it('doble toque A LA VEZ: el otro aceptó con la misma llave mientras éste cotizaba → la compra del otro', async () => {
+    compras = [automatica({ status: 'EXPIRED' })]
+    mockAccept.mockImplementationOnce(async () => {
+      compras.push({
+        ...automatica(),
+        id: 'hp_otro',
+        status: 'ACCEPTED',
+        cobroSinLaDuena: false,
+        clientKey: 'llave-carrera',
+        createdAt: new Date(),
+      })
+      throw new ConflictError('Esta llave ya corresponde a otro intento.', 'HYBRID_KEY_REUSED')
+    })
+    await expect(pagarAhora(VENUE, STAFF, 'llave-carrera')).resolves.toEqual({ tipo: 'COMPRA', quoteId: 'hp_otro', quoteHash: HASH })
+  })
+
+  it('una llave de otro intento (el cobro automático o una compra que no es de un apunte) → 409 HYBRID_KEY_REUSED', async () => {
+    await expect(pagarAhora(VENUE, STAFF, 'cobro-al-vencer-cav_1')).rejects.toMatchObject({ statusCode: 409, code: 'HYBRID_KEY_REUSED' })
+    compras.push({ ...automatica(), id: 'hp_e2', cobroAlVencerId: null, cobroSinLaDuena: false, clientKey: 'llave-e2' })
+    await expect(pagarAhora(VENUE, STAFF, 'llave-e2')).rejects.toMatchObject({ statusCode: 409, code: 'HYBRID_KEY_REUSED' })
+    expect(mockQuote).not.toHaveBeenCalled()
+  })
+
+  it('día 4 (pasaron sus 3 días) → 409 FUERA_DE_PLAZO, sin leer Stripe ni cotizar; sin cobertura también', async () => {
+    mockFin.mockResolvedValue(new Date(Date.now() - 3 * DIA - 60_000))
+    await expect(pagarAhora(VENUE, STAFF, 'llave-dia4')).rejects.toMatchObject({ statusCode: 409, code: 'FUERA_DE_PLAZO' })
+    mockFin.mockResolvedValue(null)
+    const e = await pagarAhora(VENUE, STAFF, 'llave-dia4').catch(x => x)
+    expect(e).toMatchObject({ statusCode: 409, code: 'FUERA_DE_PLAZO' })
+    expect(e.message).toMatch(/Pagar con tarjeta/)
+    expect(mockReconcile).not.toHaveBeenCalled()
+    expect(s.invRetrieve).not.toHaveBeenCalled()
+    expect(mockQuote).not.toHaveBeenCalled()
+  })
+
+  it('con el plan todavía cubierto no hay nada que pagar → 409 SIN_COBRO_PENDIENTE', async () => {
+    mockFin.mockResolvedValue(new Date(Date.now() + 5 * DIA))
+    await expect(pagarAhora(VENUE, STAFF, 'llave-cubierto')).rejects.toMatchObject({ statusCode: 409, code: 'SIN_COBRO_PENDIENTE' })
+    expect(mockQuote).not.toHaveBeenCalled()
+  })
+
+  it('sin apunte en FALLO ni renovación pendiente → 409 SIN_COBRO_PENDIENTE que manda a «Pagar con tarjeta»', async () => {
+    apuntes = []
+    const e = await pagarAhora(VENUE, STAFF, 'llave-nada').catch(x => x)
+    expect(e).toMatchObject({ statusCode: 409, code: 'SIN_COBRO_PENDIENTE' })
+    expect(e.message).toMatch(/Pagar con tarjeta/)
+  })
+
+  it('el cobro automático está por correr o corriendo (PENDIENTE, COBRANDO) → 409 COBRO_EN_CURSO, sin tocar su compra', async () => {
+    for (const estado of ['PENDIENTE', 'COBRANDO']) {
+      apuntes = [apunte({ estado })]
+      await expect(pagarAhora(VENUE, STAFF, `llave-${estado}`)).rejects.toMatchObject({ statusCode: 409, code: 'COBRO_EN_CURSO' })
+    }
+    expect(mockCerrar).not.toHaveBeenCalled()
+    expect(mockQuote).not.toHaveBeenCalled()
+  })
+
+  it('al cerrar la compra anterior Stripe dice que ya se pagó → 409 PURCHASE_ALREADY_COMPLETED (se entrega, no se cobra otra)', async () => {
+    s.invRetrieve.mockImplementation(async (id: string) => factura(id, { status: 'paid' }))
+    mockCerrar.mockResolvedValue('ENTREGADA')
+    await expect(pagarAhora(VENUE, STAFF, 'llave-pagada')).rejects.toMatchObject({ statusCode: 409, code: 'PURCHASE_ALREADY_COMPLETED' })
+    expect(mockQuote).not.toHaveBeenCalled()
+  })
+
+  it('la compra anterior sigue en proceso en Stripe → 409 COBRO_EN_CURSO, sin cotizar', async () => {
+    s.invRetrieve.mockImplementation(async (id: string) => factura(id, { status: 'void' }))
+    mockCerrar.mockResolvedValue('EN_PROCESO')
+    await expect(pagarAhora(VENUE, STAFF, 'llave-proceso')).rejects.toMatchObject({ statusCode: 409, code: 'COBRO_EN_CURSO' })
+    expect(mockQuote).not.toHaveBeenCalled()
+  })
+
+  it('otra compra viva del negocio: la barrera de compras en curso niega la aceptación → 409 HYBRID_PURCHASE_IN_PROGRESS', async () => {
+    compras = [automatica({ status: 'EXPIRED' })]
+    mockAccept.mockRejectedValueOnce(
+      new ConflictError('Ya hay una compra pendiente. Retoma ese intento para confirmar su resultado.', 'HYBRID_PURCHASE_IN_PROGRESS', {
+        purchaseId: 'hp_e2',
+      }),
+    )
+    await expect(pagarAhora(VENUE, STAFF, 'llave-barrera')).rejects.toMatchObject({
+      statusCode: 409,
+      code: 'HYBRID_PURCHASE_IN_PROGRESS',
+    })
+  })
+
+  it('día 3 contra el corte: el plazo vence entre la lectura y el candado → FUERA_DE_PLAZO y nada queda aceptado', async () => {
+    compras = [automatica({ status: 'EXPIRED' })]
+    mockFin.mockResolvedValueOnce(FIN).mockResolvedValue(new Date(Date.now() - 3 * DIA - 1))
+    await expect(pagarAhora(VENUE, STAFF, 'llave-corte-1')).rejects.toMatchObject({ statusCode: 409, code: 'FUERA_DE_PLAZO' })
+    expect(compras.some(c => c.clientKey === 'llave-corte-1')).toBe(false)
+    expect(auditoria()).toHaveLength(0)
+    // Lo leído dentro de la aceptación, con su transacción.
+    expect(mockFin).toHaveBeenLastCalledWith(VENUE, expect.any(Date), prismaMock)
+  })
+
+  it('día 3 contra el corte: el barrido ya pasó el apunte a VENCIDO → 409 y nada queda aceptado', async () => {
+    compras = [automatica({ status: 'EXPIRED' })]
+    mockQuote.mockImplementationOnce(async () => {
+      apuntes[0].estado = 'VENCIDO'
+      apuntes[0].revision++
+      return { id: 'hp_1', quoteHash: HASH }
+    })
+    await expect(pagarAhora(VENUE, STAFF, 'llave-corte-2')).rejects.toMatchObject({ statusCode: 409, code: 'HYBRID_QUOTE_STALE' })
+    expect(compras.some(c => c.clientKey === 'llave-corte-2')).toBe(false)
+    expect(auditoria()).toHaveLength(0)
+  })
+})

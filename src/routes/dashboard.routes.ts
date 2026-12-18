@@ -2,6 +2,7 @@ import hybridBillingRoutes from './dashboard/hybridBilling.routes'
 import planesLibresRoutes from './dashboard/planesLibres.routes'
 import compraDePlanRoutes from './dashboard/compraDePlan.routes'
 import tarjetaDelPlanRoutes from './dashboard/tarjetaDelPlan.routes'
+import pagarAhoraRoutes from './dashboard/pagarAhora.routes'
 import serviceCourseRoutes from './dashboard/serviceCourse.routes'
 import express, { RequestHandler } from 'express'
 import { soloConAltaConCodigo } from '../config/altaLandingConCodigo'
@@ -2361,6 +2362,8 @@ router.use('/venues/:venueId/plan/transferencia', authenticateTokenMiddleware, p
 router.use('/venues/:venueId/plan/compra', authenticateTokenMiddleware, compraDePlanRoutes)
 // Planes libres E4: la tarjeta que se guarda para el día que vence el plan (guardar, confirmar, cambiar el intervalo y quitarla).
 router.use('/venues/:venueId/plan/tarjeta', authenticateTokenMiddleware, tarjetaDelPlanRoutes)
+// Planes libres E8: «Pagar ahora» en los 3 días después de que el cobro con tarjeta no pasó.
+router.use('/venues/:venueId/plan/pagar-ahora', authenticateTokenMiddleware, pagarAhoraRoutes)
 // Planes libres D5: alguien tocó una función que su plan no incluye (de ahí sale el «Sube a <plan>» del correo de fin de plan).
 router.post(
   '/venues/:venueId/plan/toque-cerrado',
