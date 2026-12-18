@@ -1,6 +1,7 @@
 // H3: la resolución de permisos es la REAL de `checkPermission` (`resolveUserRoleForVenue` + `evaluateRolePermission`) sobre el
 // Prisma mockeado global: rol en `staffVenue`, permisos personalizados en `venueRolePermission`.
 import { prismaMock } from '@tests/__helpers__/setup'
+import { listaExacta } from '@tests/__helpers__/listaExacta'
 
 jest.mock('@/services/online-ordering/inbox.service', () => ({ __esModule: true, listInbox: jest.fn() }))
 jest.mock('@/services/online-ordering/presence.service', () => ({
@@ -11,7 +12,14 @@ jest.mock('@/services/online-ordering/presence.service', () => ({
   // Ronda 1: el armado del estado es el REAL (uno solo para panel, bandeja y MCP).
   storeView: jest.requireActual('@/services/online-ordering/presence.service').storeView,
 }))
-jest.mock('@/services/online-ordering/folios.service', () => ({ __esModule: true, listFolios: jest.fn() }))
+jest.mock('@/services/online-ordering/folios.service', () => ({
+  __esModule: true,
+  listFolios: jest.fn(),
+  // hz:1c2e2347:D5: el reclamo pasa antes el folio pagado a «Por entregar» (su prueba, en folios.service.test.ts) y reclama como siempre.
+  reclamarComanda: jest.fn((...a: unknown[]) =>
+    jest.requireMock('@/services/online-ordering/printClaim.service').claimOnlineOrderPrint(...a),
+  ),
+}))
 jest.mock('@/services/online-ordering/cardAlertPresence', () => ({
   __esModule: true,
   CARD_ALERT_HEADER: 'x-online-orders-card-alert',
@@ -41,7 +49,7 @@ jest.mock('@/services/online-ordering/alLlegar/cajaSignal.service', () => ({
 }))
 
 import { listInbox } from '@/services/online-ordering/inbox.service'
-import { listFolios } from '@/services/online-ordering/folios.service'
+import { listFolios, reclamarComanda } from '@/services/online-ordering/folios.service'
 import { getAcceptingStatus, touchInboxPoll, touchToPayPoll } from '@/services/online-ordering/presence.service'
 import { pauseOnlineOrdering } from '@/services/online-ordering/settings.service'
 import {
@@ -427,6 +435,8 @@ describe('onlineOrders.mobile.controller', () => {
     ;(claimOnlineOrderPrint as jest.Mock).mockResolvedValue({ claimed: true })
     const ok = mock()
     await ctrl.printClaim(ok.req, ok.res, ok.next)
+    // hz:1c2e2347:D5 (Codex r2 P2): el reclamo pasa por `reclamarComanda`, que pone al día el folio pagado antes de reclamar.
+    expect(reclamarComanda).toHaveBeenCalledWith('v1', 'ord1', 'dev1', expect.any(Date), false)
     expect(claimOnlineOrderPrint).toHaveBeenCalledWith('v1', 'ord1', 'dev1', expect.any(Date), false)
     expect(ok.res.json).toHaveBeenCalledWith({ success: true, data: { claimed: true } })
   })
@@ -1070,5 +1080,149 @@ describe('toPay · la sección al llegar (6b)', () => {
     await ctrl.toPayPanel(req, res, next)
     expect(listFolios).toHaveBeenCalledWith({ venueId: 'v1', alLlegar: { q: 'F-12' } })
     expect(anotarSenalDeCaja).not.toHaveBeenCalled()
+  })
+})
+
+/**
+ * hz:1c2e2347:D4: abrir un pedido pagado con tarjeta en «Nadie» COBRA la tarjeta apartada, así que pide lo mismo que cobrar:
+ * `payments:create` además del `orders:update` de la ruta (como «Ya llegó»). Cocina de fábrica (orders:update sin payments:create)
+ * no abre ni cuenta como caja que avisa. Aceptar sin el campo (la aceptación de «Mi equipo») no cambia.
+ */
+describe('hz:1c2e2347:D4 · abrir y cobrar pide payments:create', () => {
+  beforeEach(() => {
+    prismaMock.venueSettings.findUnique.mockResolvedValue(null)
+    ;(acceptOnlineOrder as jest.Mock).mockResolvedValue({ outcome: 'OK', status: 'ACCEPTED', estimatedReadyAt: 'x' })
+  })
+  const abrir = () => {
+    const m = mock({ body: { abrirPagadoEnLinea: true } })
+    Object.assign(m.req, {
+      headers: {} as Record<string, string>,
+      method: 'POST',
+      originalUrl: '/api/v1/mobile/venues/v1/online-orders/ord1/accept',
+      get: () => undefined,
+    })
+    return m
+  }
+
+  it('una cajera (payments:create) abre: se cobra como siempre', async () => {
+    const a = abrir()
+    await ctrl.accept(a.req, a.res, a.next)
+    expect(acceptOnlineOrder).toHaveBeenCalledWith(expect.objectContaining({ orderId: 'ord1', abrirPagadoEnLinea: true }))
+    expect(a.res.json).toHaveBeenCalledWith({ success: true, data: { status: 'ACCEPTED', estimatedReadyAt: 'x' } })
+  })
+
+  it('cocina (orders:update sin payments:create) ⇒ 403 pidiendo payments:create y no se cobra nada', async () => {
+    prismaMock.staffVenue.findUnique.mockResolvedValue(enElNegocio('KITCHEN') as any)
+    const a = abrir()
+    await ctrl.accept(a.req, a.res, a.next)
+    expect(acceptOnlineOrder).not.toHaveBeenCalled()
+    expect(a.res.status).toHaveBeenCalledWith(403)
+    expect(a.res.json).toHaveBeenCalledWith(expect.objectContaining({ required: 'payments:create' }))
+    expect(a.next).not.toHaveBeenCalled()
+  })
+
+  it('cocina con el PIN del gerente para payments:create abre (el mismo PIN de siempre)', async () => {
+    prismaMock.staffVenue.findUnique.mockResolvedValue(enElNegocio('KITCHEN') as any)
+    prismaMock.venueSettings.findUnique.mockResolvedValue({ managerPinOverrideEnabled: true } as any)
+    prismaMock.permissionOverride.updateMany.mockResolvedValue({ count: 1 } as any)
+    prismaMock.permissionOverride.findUnique.mockResolvedValue({ authorizedById: 'sv_gerente' } as any)
+    const a = abrir()
+    a.req.headers['x-permission-override'] = 'tok_gerente'
+    await ctrl.accept(a.req, a.res, a.next)
+    expect((prismaMock.permissionOverride.updateMany.mock.calls[0][0] as any).where).toMatchObject({ permission: 'payments:create' })
+    expect(acceptOnlineOrder).toHaveBeenCalledWith(expect.objectContaining({ abrirPagadoEnLinea: true }))
+  })
+
+  it('regresión: cocina acepta sin el campo (aceptar de «Mi equipo» sigue pidiendo sólo orders:update)', async () => {
+    prismaMock.staffVenue.findUnique.mockResolvedValue(enElNegocio('KITCHEN') as any)
+    const a = mock({ body: {} })
+    await ctrl.accept(a.req, a.res, a.next)
+    expect(acceptOnlineOrder).toHaveBeenCalledWith(expect.not.objectContaining({ abrirPagadoEnLinea: true }))
+    expect(a.res.json).toHaveBeenCalledWith({ success: true, data: { status: 'ACCEPTED', estimatedReadyAt: 'x' } })
+  })
+
+  it('regresión: el panel nunca abre, aunque mande el campo (acceptPanel no pide payments:create ni cobra)', async () => {
+    prismaMock.staffVenue.findUnique.mockResolvedValue(enElNegocio('KITCHEN') as any)
+    const a = abrir()
+    await ctrl.acceptPanel(a.req, a.res, a.next)
+    expect(acceptOnlineOrder).toHaveBeenCalledWith(expect.not.objectContaining({ abrirPagadoEnLinea: true }))
+  })
+
+  /** Codex D4 r1 #4: la ruta REAL (`orders:update`) y luego el controlador (`payments:create`), en orden, como Express. */
+  const porLaRuta = async () => {
+    const capa = (mobileRouter as any).stack.find((l: any) => l.route?.path === '/:orderId/accept' && l.route.methods.post)
+    const deLaRuta = capa.route.stack.map((s: any) => s.handle).filter((h: any) => h.requiredPermission)
+    expect(deLaRuta.map((h: any) => h.requiredPermission)).toEqual(['orders:update'])
+    const a = abrir()
+    const next = jest.fn()
+    await deLaRuta[0](a.req, a.res, next)
+    if (next.mock.calls.length === 0) return a
+    await ctrl.accept(a.req, a.res, a.next)
+    return a
+  }
+
+  it('ruta real: anfitrión (ni orders:update ni payments:create) ⇒ 403 en la ruta y no se cobra', async () => {
+    prismaMock.staffVenue.findUnique.mockResolvedValue(enElNegocio('HOST') as any)
+    const a = await porLaRuta()
+    expect(a.res.status).toHaveBeenCalledWith(403)
+    expect(a.res.json).toHaveBeenCalledWith(expect.objectContaining({ required: 'orders:update' }))
+    expect(acceptOnlineOrder).not.toHaveBeenCalled()
+  })
+
+  it('ruta real: cajera a la que el dueño le quitó payments:create (lista exacta) ⇒ 403 y no se cobra', async () => {
+    prismaMock.staffVenue.findUnique.mockResolvedValue(enElNegocio('CASHIER') as any)
+    // La lista exacta de fábrica de la cajera SIN `payments:create` (lo que guarda el editor nuevo al desmarcarlo).
+    const fabrica = listaExacta('CASHIER', [])
+    const sinCobrar = { ...fabrica, exactPermissions: fabrica.exactPermissions.filter(p => p !== 'payments:create') }
+    expect(sinCobrar.exactPermissions).toContain('orders:update')
+    prismaMock.venueRolePermission.findUnique.mockResolvedValue(sinCobrar as any)
+    const a = await porLaRuta()
+    expect(a.res.status).toHaveBeenCalledWith(403)
+    expect(a.res.json).toHaveBeenCalledWith(expect.objectContaining({ required: 'payments:create' }))
+    expect(acceptOnlineOrder).not.toHaveBeenCalled()
+  })
+
+  it('ruta real: cocina a la que el dueño le dio payments:create (lista exacta) abre y cobra', async () => {
+    prismaMock.staffVenue.findUnique.mockResolvedValue(enElNegocio('KITCHEN') as any)
+    prismaMock.venueRolePermission.findUnique.mockResolvedValue(listaExacta('KITCHEN', ['payments:create']) as any)
+    const a = await porLaRuta()
+    expect(acceptOnlineOrder).toHaveBeenCalledWith(expect.objectContaining({ abrirPagadoEnLinea: true }))
+    expect(a.res.json).toHaveBeenCalledWith({ success: true, data: { status: 'ACCEPTED', estimatedReadyAt: 'x' } })
+  })
+
+  it('cocina con la cabecera de la caja que avisa NO late la marca de tarjeta (no puede abrirlas)', async () => {
+    ;(listFolios as jest.Mock).mockResolvedValue({ ...FOLIOS, pollSeconds: 30 })
+    prismaMock.staffVenue.findUnique.mockResolvedValue(enElNegocio('KITCHEN') as any)
+    const k = mock({ headers: { 'x-online-orders-to-pay': '1', 'x-online-orders-card-alert': '1' } })
+    await ctrl.toPay(k.req, k.res, k.next)
+    expect(touchCardAlertPoll).not.toHaveBeenCalled()
+    // Una cajera sí.
+    prismaMock.staffVenue.findUnique.mockResolvedValue(enElNegocio('CASHIER') as any)
+    const c = mock({ headers: { 'x-online-orders-to-pay': '1', 'x-online-orders-card-alert': '1' } })
+    await ctrl.toPay(c.req, c.res, c.next)
+    expect(touchCardAlertPoll).toHaveBeenCalledWith('v1', true)
+  })
+
+  /** Codex D4 r2 #2: de esta lista salen el timbre, el aviso y el contador de las tres apps (también de las viejas). */
+  it('cocina no recibe los pagados en línea (no le suenan ni los cuenta); la cajera sí; un tropiezo al leer el permiso los deja', async () => {
+    const tarjetas = [{ orderId: 'ord1', orderNumber: 'W1', customerName: 'Ana', total: '25.00', createdAt: 'x', cobrando: false }]
+    ;(listFolios as jest.Mock).mockResolvedValue({ ...FOLIOS, pollSeconds: 30, tarjetasPorAbrir: tarjetas })
+    const lista = async (role: string) => {
+      prismaMock.staffVenue.findUnique.mockResolvedValue(enElNegocio(role) as any)
+      const m = mock({ headers: { 'x-online-orders-to-pay': '1' } })
+      await ctrl.toPay(m.req, m.res, m.next)
+      return m.res.json.mock.calls[0][0].data.tarjetasPorAbrir
+    }
+    expect(await lista('KITCHEN')).toEqual([])
+    expect(await lista('CASHIER')).toEqual(tarjetas)
+    // Cocina a la que el dueño le dio cobrar (lista exacta): sí los ve.
+    prismaMock.venueRolePermission.findUnique.mockResolvedValue(listaExacta('KITCHEN', ['payments:create']) as any)
+    expect(await lista('KITCHEN')).toEqual(tarjetas)
+    prismaMock.venueRolePermission.findUnique.mockReset()
+    // La base no deja leer el puesto: la lista se queda (abrir lo vuelve a frenar el servidor).
+    prismaMock.staffVenue.findUnique.mockRejectedValue(new Error('db'))
+    const m = mock({ headers: { 'x-online-orders-to-pay': '1' } })
+    await ctrl.toPay(m.req, m.res, m.next)
+    expect(m.res.json.mock.calls[0][0].data.tarjetasPorAbrir).toEqual(tarjetas)
   })
 })

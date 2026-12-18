@@ -27,6 +27,8 @@ jest.mock('@/utils/prismaClient', () => ({
       findUnique: jest.fn(),
       findFirst: jest.fn(),
     },
+    // hz:2c97a6ba:D1: lo que cobra cada renglón ya con su descuento.
+    orderItem: { findMany: jest.fn() },
     // hz:80ad6cb1:D2 (Codex c-r5 #7): los orígenes de una cuenta aparte salen de UNA consulta recursiva.
     $queryRaw: jest.fn(),
     // Pedidos en línea fase 2: la lectura de la TPV pregunta si la cuenta es un pedido con tarjeta; aquí no lo es.
@@ -177,6 +179,79 @@ describe('order.tpv.service.getOrder — itemized check breakdown', () => {
 
     expect(result.orderDiscounts).toEqual([])
     expect(result.serviceCharges).toEqual([])
+  })
+
+  // hz:2c97a6ba:D1: «Por producto» de Mesas de la TPV cobra cada renglón ya con su descuento (el mismo número que las devoluciones).
+  describe('chargedTotal: lo que cobra cada renglón', () => {
+    const queryRaw = (prisma as any).$queryRaw as jest.Mock
+    const findMany = (prisma as any).orderItem.findMany as jest.Mock
+    const renglon = (id: string, total: string, descuento = '0.00') => ({
+      id,
+      orderId: ORDER_ID,
+      quantity: 1,
+      unitPrice: new Decimal(total),
+      total: new Decimal(total),
+      discountAmount: new Decimal(descuento),
+      orderPromotionId: null,
+      isCortesia: false,
+      ivaTratamiento: 'IVA_16',
+      product: null,
+      modifiers: [],
+      paymentAllocations: [],
+    })
+
+    const leer = async (items: ReturnType<typeof renglon>[], descuento: string, filas: unknown[]) => {
+      findUniqueMock.mockResolvedValue(
+        buildOrderFixture({
+          items,
+          discountAmount: new Decimal(descuento),
+          contratoDePrecio: 'IVA_INCLUIDO',
+          originSystem: 'AVOQADO',
+          orderDiscounts: [],
+          serviceCharges: [],
+        }),
+      )
+      findMany.mockResolvedValue(items)
+      queryRaw.mockReset()
+      queryRaw.mockResolvedValue(filas)
+      const result: any = await orderTpvService.getOrder(VENUE_ID, ORDER_ID)
+      return result.items.map((i: any) => [i.id, Number(i.total), i.chargedTotal])
+    }
+
+    it('10 % de toda la cuenta: cada producto trae su parte y `total` no cambia', async () => {
+      const items = [renglon('cafe', '30.00'), renglon('postre', '20.00'), renglon('pan', '10.00')]
+      const reparto = { v: 1, espejo: false, alcance: 'CUENTA', conPromociones: false, renglones: { cafe: 300, postre: 200, pan: 100 } }
+      expect(await leer(items, '6.00', [{ amount: new Decimal('6.00'), reparto }])).toEqual([
+        ['cafe', 30, 27],
+        ['postre', 20, 18],
+        ['pan', 10, 9],
+      ])
+    })
+
+    it('la rebaja de UN producto la lleva sólo ese producto', async () => {
+      const items = [renglon('cafe', '30.00'), renglon('postre', '20.00', '10.00'), renglon('pan', '10.00')]
+      const reparto = { v: 1, espejo: true, alcance: 'DIRIGIDO', conPromociones: null, renglones: { postre: 1000 } }
+      expect(await leer(items, '10.00', [{ amount: new Decimal('10.00'), reparto }])).toEqual([
+        ['cafe', 30, 30],
+        ['postre', 20, 10],
+        ['pan', 10, 10],
+      ])
+    })
+
+    it('sin descuentos no viaja ni cuesta lecturas de más', async () => {
+      expect(await leer([renglon('cafe', '30.00')], '0.00', [])).toEqual([['cafe', 30, undefined]])
+      expect(findMany).not.toHaveBeenCalled()
+    })
+
+    it('si leerlo falla, la cuenta se lee igual y va sin el campo', async () => {
+      const items = [renglon('cafe', '30.00')]
+      await leer(items, '3.00', [])
+      findMany.mockRejectedValue(new Error('se cayó la base'))
+      const result: any = await orderTpvService.getOrder(VENUE_ID, ORDER_ID)
+      expect(result.items).toHaveLength(1)
+      expect(result.items[0]).not.toHaveProperty('chargedTotal')
+      expect(result.amount_left).toBeDefined()
+    })
   })
 
   // REGRESSION TESTS — existing shape must survive untouched ────────────────

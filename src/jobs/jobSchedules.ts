@@ -157,4 +157,8 @@ export const DATABASE_JOB_SCHEDULES = {
   // Lotes con importe, F1b: cada minuto mira si ya es hora de cargar el importe de los lotes (una lectura por llave) y se detiene sola
   // en cuanto está prendido. Segundo :33: sólo lo usa crmDailyDigest (cada 15 min, de 8 a 11, entre semana).
   encendidoDeLotes: '33 * * * * *',
+  // Meta Conversions API (hz:456f47b2:D2): los hitos de las altas que llegaron por Meta. Cada 15 min en los minutos 13, 28, 43 y 58,
+  // segundo :09 (lo usan altasAMedias en 4, 19, 34, 49, kdsArchiveClosedDay en 7, 22, 37, 52 y pagadaAparte a las 05:41; ninguno
+  // en estos minutos). Sin token no lee nada.
+  metaConversiones: '9 13,28,43,58 * * * *',
 } as const
