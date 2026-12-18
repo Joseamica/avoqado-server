@@ -328,23 +328,26 @@ export async function quitarTarjeta(venueId: string, staffId: string): Promise<{
       select: { id: true, cobroAlVencerId: true },
       orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
     })
-    // En sus 3 días, un FALLO cuya factura ya venció (su compra cerró a las 23 h) también se cierra por su compra.
-    const fallo =
+    // En sus 3 días, el FALLO de ESTE ciclo (el criterio de «Pagar ahora» y «Tu plan»; Codex b1e r1 #2: uno de un ciclo anterior no
+    // gana a la suscripción de hoy): con su factura ya vencida (su compra cerró a las 23 h) se cierra por su compra; sin compra (la
+    // tarjeta ya no estaba ligada), queda QUITADO.
+    const ultimoFallo =
       !abierta && !vivo && fin && fin <= ahora
-        ? await tx.cobroAlVencer.findFirst({
-            where: { venueId, estado: 'FALLO', purchaseId: { not: null } },
-            orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
-          })
+        ? await tx.cobroAlVencer.findFirst({ where: { venueId, estado: 'FALLO' }, orderBy: [{ updatedAt: 'desc' }, { id: 'desc' }] })
         : null
+    // Import diferido, como «Tu plan»: «Pagar ahora» trae la compra híbrida entera.
+    const { esDeEsteCiclo } = await import('./pagarAhora.service')
+    const fallo = ultimoFallo && fin && (await esDeEsteCiclo(ultimoFallo, fin, tx)) ? ultimoFallo : null
     const purchaseId = abierta?.id ?? (vivo?.estado === 'COBRANDO' ? vivo.purchaseId : null) ?? fallo?.purchaseId ?? null
     let camino: Camino
     if (purchaseId) {
       const apunteId = abierta?.cobroAlVencerId ?? vivo?.id ?? fallo?.id ?? null
       const apunte = apunteId ? await tx.cobroAlVencer.findFirst({ where: { id: apunteId, venueId } }) : null
       camino = { tipo: 'COMPRA', purchaseId, apunteId, tarjeta: apunte?.stripePaymentMethodId ?? null }
-    } else if (vivo) {
-      await tx.cobroAlVencer.update({ where: { id: vivo.id }, data: { estado: 'QUITADO', revision: { increment: 1 } } })
-      camino = { tipo: 'APUNTE', tarjeta: vivo.stripePaymentMethodId }
+    } else if (vivo ?? fallo) {
+      const apunte = (vivo ?? fallo)!
+      await tx.cobroAlVencer.update({ where: { id: apunte.id }, data: { estado: 'QUITADO', revision: { increment: 1 } } })
+      camino = { tipo: 'APUNTE', tarjeta: apunte.stripePaymentMethodId }
     } else {
       const contrato = await tx.hybridContract.findFirst({
         where: { venueId, planId: { not: null }, endedAt: null, cancelAt: null },

@@ -461,8 +461,9 @@ describe('E4 · ronda 1 de arreglos', () => {
   it('quitar en los 3 días con un FALLO cuya compra ya venció: la cierra, «sigue hasta el 7-ene», QUITADO y desliga', async () => {
     enLaGracia()
     apuntes.push(apunte({ estado: 'FALLO', purchaseId: 'hp_9' }))
-    // La factura de 23 h venció: su compra está EXPIRED (no sale en las compras abiertas).
+    // La factura de 23 h venció: su compra está EXPIRED (no sale en las compras abiertas). Se aceptó al terminar ESTE ciclo.
     prismaMock.hybridPurchase.findFirst.mockResolvedValue(null)
+    prismaMock.hybridPurchase.findUnique.mockResolvedValue({ acceptedAt: new Date(FIN.getTime() + 5 * 60_000) } as any)
     mockCerrar.mockResolvedValue('CERRADA')
     const r = await quitarTarjeta(VENUE, 'staff_1')
     expect(mockCerrar).toHaveBeenCalledWith(VENUE, 'hp_9', 'staff_1')
@@ -505,6 +506,36 @@ describe('E4 · ronda 1 de arreglos', () => {
     expect(r.mensaje).toBe('Listo. Ya no se cobrará el 4-ene. Tu plan sigue hasta el 4-ene')
     expect(apuntes[0].estado).toBe('QUITADO')
     expect(s.detach).not.toHaveBeenCalled()
+  })
+})
+
+// Codex b1e r1 #2: «Quitar tarjeta» sólo cierra el FALLO de ESTE ciclo (el mismo criterio que «Pagar ahora» y «Tu plan»).
+describe('Codex b1e r1 #2 · quitar con un FALLO de otro ciclo o sin compra', () => {
+  const CONTRATO = { id: 'hc_1', revision: 3, purchaseId: 'hp_1', stripeSubscriptionId: 'sub_1', paidThrough: FIN }
+  beforeEach(() => {
+    jest.setSystemTime(new Date('2027-01-05T18:00:00.000Z'))
+    mockCerrarSuscripcion.mockReset()
+  })
+
+  it('un FALLO de hace meses (su compra se aceptó antes de este fin) no gana: se cierra la suscripción viva del plan de hoy', async () => {
+    // Rechazado en octubre; después contrató otro plan con tarjeta y su renovación del 4-ene no se cobró.
+    apuntes.push(apunte({ estado: 'FALLO', purchaseId: 'hp_viejo' }))
+    prismaMock.hybridPurchase.findUnique.mockResolvedValue({ acceptedAt: new Date('2026-10-04T18:05:00.000Z') } as any)
+    prismaMock.hybridContract.findFirst.mockResolvedValue(CONTRATO as any)
+    mockCerrarSuscripcion.mockResolvedValue('CANCELADA')
+    const r = await quitarTarjeta(VENUE, 'staff_1')
+    expect(mockCerrar).not.toHaveBeenCalled()
+    expect(mockCerrarSuscripcion).toHaveBeenCalledWith(VENUE, expect.objectContaining({ id: 'hc_1', stripeSubscriptionId: 'sub_1' }))
+    expect(r.mensaje).toBe('Listo. No volveremos a intentar el cobro. Tu plan sigue hasta el 7-ene')
+  })
+
+  it('un FALLO de este ciclo sin compra (la tarjeta ya no estaba ligada): queda QUITADO y el botón no vuelve', async () => {
+    apuntes.push(apunte({ estado: 'FALLO', purchaseId: null, updatedAt: new Date(FIN.getTime() + 5 * 60_000) }))
+    const r = await quitarTarjeta(VENUE, 'staff_1')
+    expect(mockCerrar).not.toHaveBeenCalled()
+    expect(apuntes[0].estado).toBe('QUITADO')
+    expect(r.mensaje).toBe('Listo. No volveremos a intentar el cobro. Tu plan sigue hasta el 7-ene')
+    expect(s.detach).toHaveBeenCalledWith('pm_1', {}, expect.anything())
   })
 })
 
