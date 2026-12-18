@@ -8,7 +8,7 @@
  * - La cuenta de la TPV (quitar a la clienta de una cuenta) y el cuerpo o la consulta sin llave siguen a la que quedó
  *   (`fichaJuntadaEnCuenta`, `fichaJuntadaEnCuerpo`).
  *
- * Un cuerpo con llave de operación (`httpOperation`) llega TAL CUAL: su recibo guarda la petición original y un reintento la
+ * Un cuerpo con llave (`httpOperation` o la cabecera `Idempotency-Key`) llega TAL CUAL: su recibo guarda la petición original y un reintento la
  * reconoce; el servicio resuelve la ficha dentro de su transacción. Lo que no pasa por aquí (un id dentro de otra estructura, un
  * job, el MCP) lo guarda la base en la que quedó (`ficha_juntada_a_la_que_quedo`) y lo resuelve el servicio que decide.
  * Si la base falla, sigue sin cambiar nada: nunca tumba la petición.
@@ -73,8 +73,9 @@ export function fichaJuntadaEnCuenta(req: Request, _res: Response, next: NextFun
 
 export async function fichaJuntadaEnCuerpo(req: Request, _res: Response, next: NextFunction): Promise<void> {
   try {
-    const cuerpo = req.body as { customerId?: unknown; httpOperation?: unknown } | undefined
-    if (cuerpo && typeof cuerpo === 'object' && !Array.isArray(cuerpo) && cuerpo.httpOperation === undefined) {
+    const cuerpo = req.body as { customerId?: unknown } | undefined
+    // Con llave (cabecera o recibo HTTP) llega tal cual: la huella del reintento es la de la petición original (Codex r7).
+    if (cuerpo && typeof cuerpo === 'object' && !Array.isArray(cuerpo) && !conLlave(req)) {
       const queda = await laQueQuedo(cuerpo.customerId)
       if (queda) cuerpo.customerId = queda
     }

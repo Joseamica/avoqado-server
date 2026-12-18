@@ -116,6 +116,11 @@ describe('ficha juntada al entrar', () => {
     expect(r.body).toEqual({ cuerpo: 'vieja' })
   })
 
+  it('Codex r7 · con la cabecera Idempotency-Key el cuerpo también llega tal cual: su huella es la de la petición original', async () => {
+    const r = await request(app()).post('/con-llave').set('Idempotency-Key', 'k-1').send({ customerId: 'vieja' })
+    expect(r.body).toEqual({ cuerpo: 'vieja' })
+  })
+
   it('un cuerpo que no es objeto o sin cliente no cambia', async () => {
     expect((await request(app()).post('/con-llave').send([1, 2])).status).toBe(200)
     expect((await request(app()).post('/con-llave').send({ customerId: 'nada' })).body).toEqual({ cuerpo: 'nada' })
