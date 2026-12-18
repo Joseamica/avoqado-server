@@ -17,7 +17,7 @@ import type { CreditPackSnapshot } from '@/services/shared/creditPacksOnPaidOrde
 import { renglonesVivos, vigenciaAlEntregar } from '@/services/credits/ilimitado'
 import { assertVenueSalesEnabled } from '@/services/venueSalesGuard'
 import { writeLegacyActivityAuditTx } from '@/services/activityAudit.service'
-import { idVigente } from '@/services/customer/fichaVigente'
+import { fichaVigenteEnTx, idVigente } from '@/services/customer/fichaVigente'
 
 type PackWithItems = {
   id: string
@@ -60,8 +60,10 @@ export async function grantPackInTx(
     topeSoloAviso?: boolean
   },
 ) {
-  const { pack, venueId, customerId, staffId, amountPaid, orderItemId, deliveryKey, countSpend = true, topeSoloAviso } = args
+  const { pack, venueId, staffId, amountPaid, orderItemId, deliveryKey, countSpend = true, topeSoloAviso } = args
   let { note } = args
+  // hz:95925cb6:D13 (dirección 1; Codex r5 #3): el máximo por clienta se cuenta con las compras de la ficha que quedó.
+  const customerId = (await fichaVigenteEnTx(tx, venueId, args.customerId)).id
   let sobreElTope: number | undefined
 
   if (pack.maxPerCustomer != null) {

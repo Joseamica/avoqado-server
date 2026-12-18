@@ -128,6 +128,23 @@ describe('Venta en persona con llave de entrega (integración, base real)', () =
     expect(await compras(`junta-${n}`)).toHaveLength(1)
   })
 
+  it('Codex r5 #3 · una venta NUEVA con el id de una ficha juntada cuenta el máximo con las compras de la que quedó', async () => {
+    const vieja = await prisma.customer.create({ data: { venueId, firstName: 'Vieja' }, select: { id: true } })
+    const queda = await prisma.customer.create({ data: { venueId, firstName: 'Queda' }, select: { id: true } })
+    await sellPackInPerson(venueId, pack.id, queda.id, staffVenueId, { deliveryKey: `tope-junta-a-${n}` })
+    await prisma.customer.update({ where: { id: vieja.id }, data: { active: false, juntadaConId: queda.id } })
+    await prisma.creditPack.update({ where: { id: pack.id }, data: { maxPerCustomer: 1 } })
+    try {
+      // La tablet tenía abierta la ficha vieja y vende otro paquete: la que quedó ya tiene uno de uno.
+      await expect(sellPackInPerson(venueId, pack.id, vieja.id, staffVenueId, { deliveryKey: `tope-junta-b-${n}` })).rejects.toThrow(
+        'alcanzó el máximo',
+      )
+      expect(await prisma.creditPackPurchase.count({ where: { venueId, creditPackId: pack.id, customerId: queda.id } })).toBe(1)
+    } finally {
+      await prisma.creditPack.update({ where: { id: pack.id }, data: { maxPerCustomer: null } })
+    }
+  })
+
   it('🔴 dos a la vez con la misma llave: una sola compra, y las dos contestan esa', async () => {
     const antes = await gastado()
     const r = await Promise.all(Array.from({ length: 5 }, () => vender(`dos-${n}`)))
