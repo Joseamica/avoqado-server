@@ -254,9 +254,18 @@ const makeToPay = (puedeLatir: boolean) => async (req: Request, res: Response, n
         () => false,
       ))
     const state = await getAcceptingStatus(venueId).catch(() => null)
+    // hz:1c2e2347:D4 (Codex r2 #2): los pagados en línea sólo los ve (y les suena, y los cuenta) quien puede abrirlos; de ahí salen el
+    // timbre, el aviso y el contador de la TPV, del POS de ANDROID y de WINDOWS, también de las versiones viejas. Si la base no deja
+    // leer el permiso, la lista se queda: abrir igual lo frena `pideCobrar`, y esconderle a la cajera un pagado lo dejaría vencer.
+    const ocultarPagados = (await canOpenPaidOnline(req, venueId).catch(() => null)) === false
     return res.json({
       success: true,
-      data: { ...data, ...(anotada ? {} : { pollSeconds: TO_PAY_FAST_POLL_SECONDS }), store: state ? storeView(state) : null },
+      data: {
+        ...data,
+        ...(ocultarPagados && data.tarjetasPorAbrir?.length ? { tarjetasPorAbrir: [] } : {}),
+        ...(anotada ? {} : { pollSeconds: TO_PAY_FAST_POLL_SECONDS }),
+        store: state ? storeView(state) : null,
+      },
     })
   } catch (e) {
     return next(e)

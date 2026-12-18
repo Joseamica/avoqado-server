@@ -1193,4 +1193,27 @@ describe('hz:1c2e2347:D4 · abrir y cobrar pide payments:create', () => {
     await ctrl.toPay(c.req, c.res, c.next)
     expect(touchCardAlertPoll).toHaveBeenCalledWith('v1', true)
   })
+
+  /** Codex D4 r2 #2: de esta lista salen el timbre, el aviso y el contador de las tres apps (también de las viejas). */
+  it('cocina no recibe los pagados en línea (no le suenan ni los cuenta); la cajera sí; un tropiezo al leer el permiso los deja', async () => {
+    const tarjetas = [{ orderId: 'ord1', orderNumber: 'W1', customerName: 'Ana', total: '25.00', createdAt: 'x', cobrando: false }]
+    ;(listFolios as jest.Mock).mockResolvedValue({ ...FOLIOS, pollSeconds: 30, tarjetasPorAbrir: tarjetas })
+    const lista = async (role: string) => {
+      prismaMock.staffVenue.findUnique.mockResolvedValue(enElNegocio(role) as any)
+      const m = mock({ headers: { 'x-online-orders-to-pay': '1' } })
+      await ctrl.toPay(m.req, m.res, m.next)
+      return m.res.json.mock.calls[0][0].data.tarjetasPorAbrir
+    }
+    expect(await lista('KITCHEN')).toEqual([])
+    expect(await lista('CASHIER')).toEqual(tarjetas)
+    // Cocina a la que el dueño le dio cobrar (lista exacta): sí los ve.
+    prismaMock.venueRolePermission.findUnique.mockResolvedValue(listaExacta('KITCHEN', ['payments:create']) as any)
+    expect(await lista('KITCHEN')).toEqual(tarjetas)
+    prismaMock.venueRolePermission.findUnique.mockReset()
+    // La base no deja leer el puesto: la lista se queda (abrir lo vuelve a frenar el servidor).
+    prismaMock.staffVenue.findUnique.mockRejectedValue(new Error('db'))
+    const m = mock({ headers: { 'x-online-orders-to-pay': '1' } })
+    await ctrl.toPay(m.req, m.res, m.next)
+    expect(m.res.json.mock.calls[0][0].data.tarjetasPorAbrir).toEqual(tarjetas)
+  })
 })
