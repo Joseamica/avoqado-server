@@ -19,6 +19,7 @@ import emailService from '@/services/email.service'
 import { REPARTO_V1 } from '@/services/access/repartoDePlanes'
 import { diaLocal, mandarAviso } from '@/services/planesLibres/avisosDelPlan.service'
 import { barrerNegocio, barrerVencidos } from '@/services/planesLibres/barrido.service'
+import { endLapsedHybridContracts } from '@/services/launchCampaigns/hybridSeats'
 import { quitarTarjeta } from '@/services/planesLibres/cobroAlVencer/tarjeta.service'
 import { instruirTransferencia } from '@/services/planesLibres/pagoManual/intentos.service'
 import { fechaCorta } from '@/services/depositos/depositos.service'
@@ -657,6 +658,23 @@ describe('E7 · el corte de un plan v2 pagado con tarjeta (Postgres de verdad, S
     // Otra pasada no vuelve a cortar ni a cancelar.
     await barrerVencidos(new Date())
     expect(await pasosAGratis(a.venueId)).toHaveLength(1)
+  }, 60_000)
+
+  // Ola r3 #5 (Codex b1e r2 #7): un solo escritor cierra un plan v2 al terminar su gracia. Antes, el conciliador de la compra lo cerraba
+  // en su cancelAt + 3 días y el barrido ya no lo veía: sin «pasó a Gratis», sin VENCIDO del apunte y sin el tier.
+  it('(ola r3 #5) con su cancelación ya en el contrato y la gracia vencida, el conciliador no lo cierra: lo corta el barrido, con su aviso', async () => {
+    const t0 = Date.now()
+    const a = await negocioV2(new Date(t0 - 4 * DIA))
+    await prisma.hybridContract.update({ where: { id: a.contratoId }, data: { cancelAt: new Date(t0 - 4 * DIA) } })
+
+    expect(await endLapsedHybridContracts(a.venueId, a.compraId)).toBe(0)
+    expect((await contratoV2(a.contratoId)).endedAt).toBeNull()
+
+    expect(await barrerNegocio(a.venueId, new Date())).toBe('A_GRATIS')
+    expect((await contratoV2(a.contratoId)).endedAt).toEqual(new Date(t0 - DIA))
+    expect(await tier(a.venueId)).toBe('GRATIS')
+    expect(await acciones(a.venueId)).toEqual(expect.arrayContaining(['HYBRID_ACCESS_ENDED', 'PLAN_PASO_A_GRATIS']))
+    expect(await avisos(a.venueId)).toEqual([expect.objectContaining({ tipo: 'PASO_A_GRATIS', planId: 'PRO', estado: 'PENDIENTE' })])
   }, 60_000)
 
   describe('E9 · «Quitar tarjeta» en sus 3 días (spec ~328)', () => {

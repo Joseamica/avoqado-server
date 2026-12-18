@@ -4,7 +4,6 @@ import { getVenueSeatCap } from '@/services/access/seatCap.service'
 import { PAID_PLAN_TIER_CODES } from '@/services/access/basePlan.service'
 import { clearPendingReconciliation, executeSeatReconciliation } from '@/services/dashboard/seatReconciliation.service'
 import { retry, shouldRetryDbConnectionError } from '@/utils/retry'
-import { masGracia } from '@/services/planesLibres/planQueManda'
 import { hybridHash } from './hybridProvider'
 import { activeBasicSeatCaps, BASIC_PLAN_DEFINITION_WHERE, isBasicPlanDefinition } from './basicPlanAccess'
 import type { HybridQuoteSnapshot } from './hybridPurchase.service'
@@ -84,13 +83,13 @@ export async function endLapsedHybridContracts(venueId: string, purchaseId: stri
   const now = new Date()
   const vencidos = await prisma.hybridContract.findMany({
     where: { purchaseId, venueId, endedAt: null, cancelAt: { lte: now } },
-    select: { id: true, planId: true, cancelAt: true, planTier: true, publication: { select: { definition: true } } },
+    select: { id: true, planId: true, planTier: true, publication: { select: { definition: true } } },
     orderBy: { id: 'asc' },
     take: 9,
   })
-  // Planes libres, coherencia B1 r1 #3: un plan v2 da su plan hasta su fin + 3 días, como sus concesiones (`hybridDelivery`) y el lector
-  // (`planQueManda`): cerrarlo antes dejaba «Tu plan», el tope y `Venue.planTier` en Gratis con las funciones todavía vivas.
-  const lapsed = vencidos.filter(contract => !contract.planId || masGracia(contract.cancelAt as Date) <= now)
+  // Planes libres, coherencia B1 r1 #3 y ola r3 #5: un plan v2 da su plan hasta su fin + 3 días y entonces lo cierra SÓLO el barrido
+  // (`barrido.service`), que registra el corte, el «pasó a Gratis», el apunte VENCIDO y el tier. Cerrarlo aquí se saltaba todo eso.
+  const lapsed = vencidos.filter(contract => !contract.planId)
   if (!lapsed.length) return 0
   if (lapsed.some(contract => contract.planTier || isBasicPlanDefinition(contract.publication.definition)))
     await executeSeatReconciliation(venueId)

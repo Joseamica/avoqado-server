@@ -139,8 +139,9 @@ describe('endLapsedHybridContracts', () => {
     expect(prismaMock.hybridContract.updateMany).toHaveBeenCalled()
   })
 
-  // Coherencia B1 r1 #3: un plan v2 (`planId`) da su plan hasta su fin + 3 días, como sus concesiones: hasta entonces no se cierra.
-  it('a v2 plan contract within its 3 grace days stays open; past them it ends (classic contracts keep ending at cancelAt)', async () => {
+  // Coherencia B1 r1 #3: un plan v2 (`planId`) da su plan hasta su fin + 3 días. Ola r3 #5: y entonces lo cierra SÓLO el barrido (con su
+  // «pasó a Gratis»); aquí ni en su gracia ni después. Un contrato clásico sigue cerrándose en su cancelAt, como hoy.
+  it('(ola r3 #5) v2 plan contracts are never ended here, within or past their grace; classic contracts keep ending at cancelAt', async () => {
     const DIA = 86_400_000
     prismaMock.hybridContract.findMany.mockResolvedValue([
       {
@@ -165,9 +166,9 @@ describe('endLapsedHybridContracts', () => {
         publication: { definition: { kind: 'FEATURES' } },
       },
     ])
-    await expect(endLapsedHybridContracts('venue', 'purchase')).resolves.toBe(2)
+    await expect(endLapsedHybridContracts('venue', 'purchase')).resolves.toBe(1)
     expect(prismaMock.hybridContract.updateMany).toHaveBeenCalledWith(
-      expect.objectContaining({ where: expect.objectContaining({ id: { in: ['hc_v2_vencido', 'hc_clasico'] } }) }),
+      expect.objectContaining({ where: expect.objectContaining({ id: { in: ['hc_clasico'] } }) }),
     )
   })
 

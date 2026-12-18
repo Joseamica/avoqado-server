@@ -283,7 +283,9 @@ describe('coherencia #3: quitar la tarjeta de un plan v2', () => {
     expect(await tope.usuarios(v, ahora)).toBe(await tope.usuarios(v, pagado))
   })
 
-  it('(integración) al fin + 3 días + 1 minuto: el conciliador lo cierra y todo dice Gratis', async () => {
+  // Ola r3 #5: pasada la gracia, el conciliador ya no lo cierra (lo cierra el barrido, con su aviso: barrido.integration, «ola r3 #5»);
+  // todo dice Gratis igual, porque el lector ya no lo ve.
+  it('(integración) al fin + 3 días + 1 minuto: todo dice Gratis aunque el conciliador no lo cierre', async () => {
     const v = await negocio({ conContratosNuevos: true })
     const fin = new Date(Date.now() - 3 * DIA - 60_000)
     const { compraId, planId } = await suscripcion(v, { finDelPlan: fin })
@@ -293,8 +295,8 @@ describe('coherencia #3: quitar la tarjeta de un plan v2', () => {
     const antes = await planQueManda(v, ahora)
     expect(antes.fuente).toBe('NINGUNO')
     expect(tierDeLasAppsViejas(antes)).toBe('GRATIS')
-    expect(await endLapsedHybridContracts(v, compraId)).toBe(1)
-    expect((await prisma.hybridContract.findUniqueOrThrow({ where: { id: planId } })).endedAt).not.toBeNull()
+    expect(await endLapsedHybridContracts(v, compraId)).toBe(0)
+    expect((await prisma.hybridContract.findUniqueOrThrow({ where: { id: planId } })).endedAt).toBeNull()
     expect((await planQueManda(v, ahora)).fuente).toBe('NINGUNO')
     expect(await tope.usuarios(v, ahora)).not.toBeNull()
   })
