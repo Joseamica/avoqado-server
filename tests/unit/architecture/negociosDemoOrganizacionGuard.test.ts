@@ -63,6 +63,8 @@ const POR_QUE_NO_LA_HEREDA: Record<string, string> = {
   CashOutScheduleDay: 'Cash Out de promotores (PlayTelecom): ' + CERRADO,
   PromoterBankAccount: 'Cash Out de promotores (PlayTelecom): ' + CERRADO,
   CrmAccount: 'CRM del equipo de ventas de Avoqado: lo escriben las rutas /crm con llaves de plataforma; el usuario demo no tiene llaves',
+  MetaConversion:
+    'lo escribe sólo el job meta-conversiones, que deja fuera toda organización con un negocio LIVE_DEMO; se borra con su organización',
   CrmHiddenClient:
     'CRM: «ocultar de Clientes» lo escribe sólo la llave crm:admin (ruling 39); el usuario demo no tiene llaves, y se borra con su organización',
 }
