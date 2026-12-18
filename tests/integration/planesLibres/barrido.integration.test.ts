@@ -397,3 +397,60 @@ describe('D2 · el barrido de los 3 días (Postgres de verdad)', () => {
     expect(await pasosAGratis(venueId)).toHaveLength(1)
   }, 30_000)
 })
+
+// Ola 11 (Codex b1d r11 #2): con un contrato vivo cuya versión no se puede leer, el barrido no corta ni escribe el tier ni el aviso: ese
+// negocio queda pospuesto para la siguiente pasada (se registra) y los demás de la pasada sí se atienden.
+describe('ola 11 · una lectura incompleta pospone al negocio', () => {
+  const SIN_VERSION = 2_000_000_000 - (Number(stamp.slice(-6)) % 1_000_000)
+  /** Una cortesía Pro viva que nombra una versión que no existe (directo en la tabla: el escritor ya no la deja nacer). */
+  const cortesiaIlegible = (venueId: string) =>
+    prisma.contratoLocal.create({
+      data: {
+        venueId,
+        tipo: 'CORTESIA',
+        planId: 'PRO',
+        ofertaNumero: SIN_VERSION,
+        featureCodes: [...REPARTO_V1.PRO],
+        seatCap: null,
+        startsAt: new Date(Date.now() - DIA),
+        endsAt: new Date(Date.now() + 5 * DIA),
+        inicioProcesadoEn: new Date(),
+      },
+    })
+
+  it('un vencimiento: no corta, ni tier, ni auditoría, ni aviso; queda pospuesto y el otro negocio sí pasa a Gratis', async () => {
+    const roto = await negocio()
+    const prueba = await sembrar(roto, { endsAt: new Date(Date.now() - 3 * DIA - MIN) })
+    await cortesiaIlegible(roto)
+    await conTierDeAntes(roto)
+    const sano = await negocio()
+    await sembrar(sano, { endsAt: new Date(Date.now() - 3 * DIA - MIN) })
+    await conTierDeAntes(sano)
+
+    const r = await barrerVencidos(new Date())
+
+    expect(r.pospuestos).toContainEqual({ venueId: roto, motivo: 'LECTURA_INCOMPLETA' })
+    expect(r.aGratis).not.toContain(roto)
+    expect((await fila(prueba.id)).endedAt).toBeNull()
+    expect(await tier(roto)).toBe('PRO')
+    expect(await pasosAGratis(roto)).toHaveLength(0)
+    expect(await avisos(roto)).toHaveLength(0)
+    expect(r.aGratis).toContain(sano)
+    expect(await tier(sano)).toBe('GRATIS')
+  })
+
+  it('un inicio: no lo marca ni escribe el tier; queda pospuesto', async () => {
+    const venueId = await negocio()
+    const inicio = new Date(Date.now() + 1500)
+    const prepago = await sembrar(venueId, { tipo: 'PREPAGO', startsAt: inicio, endsAt: new Date(inicio.getTime() + 30 * DIA) })
+    await cortesiaIlegible(venueId)
+    const antes = await tier(venueId)
+    await espera(Math.max(0, inicio.getTime() - Date.now()) + 200)
+
+    expect(await barrerNegocio(venueId, new Date())).toBe('LECTURA_INCOMPLETA')
+
+    expect((await fila(prepago.id)).inicioProcesadoEn).toBeNull()
+    expect(await tier(venueId)).toBe(antes)
+    expect(await avisos(venueId)).toHaveLength(0)
+  }, 30_000)
+})

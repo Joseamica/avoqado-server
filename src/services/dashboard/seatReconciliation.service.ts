@@ -302,7 +302,9 @@ export async function executeSeatReconciliation(
     // Still unlimited (another paid plan covers it, or grandfathered): nothing to enforce. The pending selection is left
     // alone: a late webhook of an OLDER subscription must not wipe the owner's choice for a later downgrade.
     // Codex b1b r25 #1: sin hora fijada, cada lectura del tope toma la suya al hacerse (como develop).
-    const cap = await getVenueSeatCap(venueId, tx)
+    // Planes libres, ola 11 (Codex b1d r11 #2): el tope que recorta sale de una lectura completa del plan; si no lo es, lanza y no se apaga a
+    // nadie (quien llama lo repite: el vigilante, el reintento del webhook).
+    const cap = await getVenueSeatCap(venueId, tx, undefined, { exigirCompleta: true })
     if (cap === null) return { deactivated: 0, revokedInvitations: 0, explicitSelection: false, cap }
 
     // The pending choice belongs to the Pro→Free downgrade: with a paid Plan Básico (final review #4) or a new contract
@@ -315,7 +317,9 @@ export async function executeSeatReconciliation(
       where: { id: venueId },
       select: { pendingSeatReconciliation: true, conContratosNuevos: true },
     })
-    const elDeAhora = venue?.conContratosNuevos ? (await contratosNuevosQueMandan([venueId], new Date(), tx)).get(venueId) : undefined
+    const elDeAhora = venue?.conContratosNuevos
+      ? (await contratosNuevosQueMandan([venueId], new Date(), tx, { exigirCompleta: true })).get(venueId)
+      : undefined
     // Codex b1b r32: manda sólo si el tope que se aplica (leído arriba) es el SUYO. Un contrato que confirmó entre las dos lecturas no cuenta
     // todavía: mezclar el tope de Gratis con su «la elección ya no aplica» apagaba justo a quien la dueña eligió conservar.
     // C1 (r26 #1): si el cotejo falla (una publicación o una conversión entró entre las dos lecturas), esta pasada no suspende a nadie

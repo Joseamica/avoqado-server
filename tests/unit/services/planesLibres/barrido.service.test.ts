@@ -117,7 +117,7 @@ describe('barrerNegocio', () => {
       // Cada uno sin escribir el tier: lo escribe el barrido una sola vez, después de terminarlos (Codex b1d r4 #3).
       expect(terminarContratoLocal).toHaveBeenCalledWith(prismaMock, PRUEBA.id, FIN_DE_LA_PRUEBA, null, { sinTier: true })
       expect(terminarContratoLocal).toHaveBeenCalledWith(prismaMock, PRORROGA.id, PRORROGA.endsAt, null, { sinTier: true })
-      expect(planQueManda).toHaveBeenCalledWith(V, AHORA, prismaMock)
+      expect(planQueManda).toHaveBeenCalledWith(V, AHORA, prismaMock, { exigirCompleta: true })
       expect(sincronizarTierDelNegocio).toHaveBeenCalledTimes(1)
       expect(sincronizarTierDelNegocio).toHaveBeenCalledWith(prismaMock, V, AHORA)
       expect(writeLegacyActivityAuditTx).not.toHaveBeenCalled()
@@ -138,8 +138,8 @@ describe('barrerNegocio', () => {
     expect(antes).toBeLessThan(Math.min(...terminados))
     expect(despues).toBeGreaterThan(Math.max(...terminados))
     expect((planQueManda as jest.Mock).mock.calls).toEqual([
-      [V, new Date(FIN_DE_LA_PRUEBA.getTime() - 1), prismaMock],
-      [V, AHORA, prismaMock],
+      [V, new Date(FIN_DE_LA_PRUEBA.getTime() - 1), prismaMock, { exigirCompleta: true }],
+      [V, AHORA, prismaMock, { exigirCompleta: true }],
     ])
     expect(sincronizarTierDelNegocio).toHaveBeenCalledTimes(1)
     expect(sincronizarTierDelNegocio).toHaveBeenCalledWith(prismaMock, V, AHORA)
@@ -191,7 +191,7 @@ describe('barrerNegocio', () => {
       t.getTime() < FIN.getTime() ? { fuente: 'LOCAL', planId: 'PREMIUM' } : plan('NINGUNO'),
     )
     expect(await barrerNegocio(V, AHORA)).toBe('A_GRATIS')
-    expect(planQueManda).toHaveBeenCalledWith(V, new Date(FIN.getTime() - 1), prismaMock)
+    expect(planQueManda).toHaveBeenCalledWith(V, new Date(FIN.getTime() - 1), prismaMock, { exigirCompleta: true })
     expect((prismaMock.avisoDelPlan.createMany.mock.calls[0][0] as any).data[0].planId).toBe('PREMIUM')
   })
 
@@ -236,7 +236,7 @@ describe('barrerNegocio', () => {
       plan(t.getTime() >= AHORA.getTime() + MIN ? 'LOCAL' : 'NINGUNO'),
     )
     expect(await barrerNegocio(V, AHORA)).toBe('SIGUE')
-    expect(planQueManda).toHaveBeenCalledWith(V, reloj, prismaMock)
+    expect(planQueManda).toHaveBeenCalledWith(V, reloj, prismaMock, { exigirCompleta: true })
     // Lo vencido también se elige con el reloj de este momento: un solo reloj (Codex b1d r2 #4).
     expect((prismaMock.contratoLocal.findMany.mock.calls[0][0] as any).where.OR[0]).toEqual({ tipo: 'PRORROGA', endsAt: { lte: reloj } })
     // El tier, con ese mismo reloj y una sola vez (Codex b1d r4 #3: antes lo escribía cada contrato terminado, con su propio reloj).
@@ -255,7 +255,7 @@ describe('barrerNegocio', () => {
     jest.clearAllMocks()
     jest.spyOn(Date, 'now').mockReturnValue(AHORA.getTime() - HORA)
     await barrerNegocio(V, AHORA)
-    expect(planQueManda).toHaveBeenCalledWith(V, AHORA, prismaMock)
+    expect(planQueManda).toHaveBeenCalledWith(V, AHORA, prismaMock, { exigirCompleta: true })
     expect(sincronizarTierDelNegocio).toHaveBeenCalledWith(prismaMock, V, AHORA)
   })
 

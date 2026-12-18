@@ -216,3 +216,32 @@ describe('Codex b1d r5 #1 · la prueba clásica que vence con un plan local vivo
     expect(correosA(venue.name)).toEqual([['duena@example.test', expect.objectContaining({ venueName: venue.name })]])
   }, 30_000)
 })
+
+// Ola 11 (Codex b1d r11 #2): con un plan local vivo cuya versión no se puede leer, la sincronización del tier lanza: no se apaga la prueba,
+// no se escribe el tier y no sale «Tu prueba terminó» (la siguiente pasada lo repite).
+describe('ola 11 · la prueba clásica que vence con un plan local que no se puede leer', () => {
+  it('la prueba sigue ACTIVA, el tier no cambia y no sale el correo', async () => {
+    const venue = await negocio()
+    await prisma.contratoLocal.create({
+      data: {
+        venueId: venue.id,
+        tipo: 'CORTESIA',
+        planId: 'PREMIUM',
+        ofertaNumero: 2_000_000_000 - 4 - (Number(stamp.slice(-6)) % 1_000_000),
+        featureCodes: [...REPARTO_V1.PREMIUM],
+        seatCap: null,
+        startsAt: new Date(Date.now() - DIA),
+        endsAt: new Date(Date.now() + 30 * DIA),
+        inicioProcesadoEn: new Date(),
+      },
+    })
+    await prisma.venue.update({ where: { id: venue.id }, data: { conContratosNuevos: true, planTier: 'PRO' } })
+    const prueba = await pruebaProVencida(venue.id)
+
+    await vencerPruebas()
+
+    expect(await activa(prueba.id)).toBe(true)
+    expect(await tier(venue.id)).toBe('PRO')
+    expect(correosA(venue.name)).toHaveLength(0)
+  }, 30_000)
+})

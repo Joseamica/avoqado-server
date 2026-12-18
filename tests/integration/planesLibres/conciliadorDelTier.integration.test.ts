@@ -269,7 +269,7 @@ describe('ola 9 · el conciliador del tier (tabla de Astra §5③)', () => {
   it('una lectura que se pasa de su tope no repara con datos incompletos: queda pendiente y se registra', async () => {
     const venueId = await negocio()
     await prisma.contratoLocal.createMany({
-      data: Array.from({ length: 51 }, () => ({
+      data: Array.from({ length: 501 }, () => ({
         venueId,
         tipo: 'CORTESIA',
         ofertaNumero: OFERTA,
@@ -281,7 +281,7 @@ describe('ola 9 · el conciliador del tier (tabla de Astra §5③)', () => {
     })
     await prisma.venue.update({ where: { id: venueId }, data: { conContratosNuevos: true, planTier: 'PRO' } })
 
-    // Con páginas de 1, el tope del lote es 50 locales: 51 lo pasan, también leyéndolo solo.
+    // Con páginas de 1, el tope del lote es el piso de 500 locales (ola 11): 501 lo pasan, también leyéndolo solo.
     const r = await conciliarTiers(new Date(), { lote: 1 })
     expect(r.pendientes).toContainEqual({ venueId, motivo: 'LECTURA_INCOMPLETA' })
     expect(await tier(venueId)).toBe('PRO')

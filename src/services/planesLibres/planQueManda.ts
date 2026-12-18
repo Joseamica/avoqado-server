@@ -109,6 +109,30 @@ interface Lectura {
 }
 
 /**
+ * Ola 11 (Codex b1d r11 #2): el lector degrada a propósito (una versión que no se leyó no cuenta: el acceso no se cae por ella), y eso
+ * está bien para la puerta de las funciones, «Tu plan», las apps y el MCP. Lo que decide algo DEFINITIVO (un corte, el tier, un correo,
+ * el recorte del equipo) pide `exigirCompleta`: si la lectura no es completa (falló la consulta de versiones o la vigente, la versión de
+ * un contrato vivo falta o está rota, un tope se llenó), el lector lanza {@link LecturaIncompletaError} en vez de contestar de menos, y
+ * quien lo pidió no escribe nada y lo repite después.
+ */
+export interface Exigencia {
+  exigirCompleta?: boolean
+}
+export const LECTURA_INCOMPLETA = 'LECTURA_INCOMPLETA'
+export class LecturaIncompletaError extends AppError {
+  constructor(venueIds: string[]) {
+    super('No pudimos leer completo el plan del negocio. Intenta de nuevo en un minuto.', 503, true, LECTURA_INCOMPLETA, { venueIds })
+  }
+}
+const lecturaPara = (o: Exigencia): Lectura => (o.exigirCompleta ? { incompleta: false, ilegibles: new Set() } : { incompleta: false })
+/** Con `exigirCompleta`, lanza si la lectura de alguno de `venueIds` no quedó completa. */
+function exigir(lectura: Lectura, venueIds: string[], o: Exigencia): void {
+  if (!o.exigirCompleta) return
+  const incompletos = lectura.incompleta ? venueIds : venueIds.filter(id => lectura.ilegibles?.has(id))
+  if (incompletos.length) throw new LecturaIncompletaError(incompletos)
+}
+
+/**
  * Los contratos que pueden contar ahora o alargar la cobertura (su fin + gracia es posterior a `ahora`), de un lote de negocios:
  * UNA consulta por tabla con `venueId IN (...)`, sin importar cuántos (I-2). Un negocio sin nada sale con listas vacías.
  */
@@ -124,11 +148,13 @@ async function leerLote(
   if (!ids.length) return porNegocio
   const desde = new Date(ahora.getTime() - GRACIA_MS)
   const n = ids.length
-  // ponytail (C11): los `take` son del LOTE entero, no por negocio: 50 × n locales, 20 × n híbridos, 100 × n periodos y 2 × n filas
-  // clásicas en total. Un negocio con muchos puede comerse el cupo de otro del mismo lote; hoy cada uno trae a lo más 2-3. Si una
-  // lectura se pasa de su tope (F2: se grita con 🚨, nunca en silencio), paginar por negocio. Ola 9: se lee UNA fila de más para saber
+  // ponytail (C11): los `take` son del LOTE entero, no por negocio: 50 × n locales (al menos 500), 20 × n híbridos, 100 × n periodos y
+  // 2 × n filas clásicas en total. Un negocio con muchos puede comerse el cupo de otro del mismo lote; hoy cada uno trae a lo más 2-3. Si
+  // una lectura se pasa de su tope (F2: se grita con 🚨, nunca en silencio), paginar por negocio. Ola 9: se lee UNA fila de más para saber
   // si de verdad faltó algo (justo el tope no es «lleno»: un negocio con su Pro y su Premium trae 2 de 2); se queda en el tope, como
-  // antes, y la lectura queda marcada incompleta (el conciliador no repara con ella).
+  // antes, y la lectura queda marcada incompleta (el conciliador no repara con ella). Ola 11: con ella tampoco escribe quien exige la
+  // lectura completa, así que el piso de 500 locales deja renovar una cadena larga de prepagos futuros (52 semanas seguidas son 52 filas).
+  const topeLocales = Math.max(50 * n, 500)
   const tope = <T>(tabla: string, filas: T[], take: number): T[] => {
     if (filas.length <= take) return filas
     lectura.incompleta = true
@@ -157,9 +183,9 @@ async function leerLote(
         endedAt: true,
       },
       orderBy: [{ startsAt: 'asc' }, { id: 'asc' }],
-      take: 50 * n + 1,
+      take: topeLocales + 1,
     }),
-    50 * n,
+    topeLocales,
   ).filter(c => !c.endedAt)
 
   const concesionViva = { revokedAt: null, startsAt: { lte: ahora }, endsAt: { gt: ahora } }
@@ -498,12 +524,18 @@ export function tierDeLasAppsViejas(ganador: PlanQueManda): PlanTier {
   return aPlanTierDeVenue(nuevo ? tierParaAppsViejas(ganador.featureCodes as string[]) : ganador.baseTier)
 }
 
-export async function planQueManda(venueId: string, ahora: Date, db: Db = prisma): Promise<PlanQueManda> {
-  return (await resolverLote([venueId], ahora, db)).get(venueId) as PlanQueManda
+export async function planQueManda(venueId: string, ahora: Date, db: Db = prisma, o: Exigencia = {}): Promise<PlanQueManda> {
+  const lectura = lecturaPara(o)
+  const plan = (await resolverLote([venueId], ahora, db, lectura)).get(venueId) as PlanQueManda
+  exigir(lectura, [venueId], o)
+  return plan
 }
 
-export async function finDeCobertura(venueId: string, ahora: Date, db: Db = prisma): Promise<Date | null> {
-  return coberturaDe((await leerLote([venueId], ahora, db, false)).get(venueId) as Leido, ahora)
+export async function finDeCobertura(venueId: string, ahora: Date, db: Db = prisma, o: Exigencia = {}): Promise<Date | null> {
+  const lectura = lecturaPara(o)
+  const l = (await leerLote([venueId], ahora, db, false, lectura)).get(venueId) as Leido
+  exigir(lectura, [venueId], o)
+  return coberturaDe(l, ahora)
 }
 
 export interface LoQueVence {
@@ -532,11 +564,13 @@ export interface LoQueVence {
  * prepago ya pagado desde el 16 recibía «tu plan vence» por una pérdida que no iba a pasar. Una PRÓRROGA puede tender el puente hasta su
  * `endsAt` (sin gracia), pero nunca es lo que vence. Sólo alargan la cadena los periodos locales; lo híbrido y lo clásico, como antes.
  */
-export async function loQueVence(venueId: string, ahora: Date, db: Db = prisma): Promise<LoQueVence> {
-  const l = (await leerLote([venueId], ahora, db, true)).get(venueId) as Leido
-  const { vigente, versiones } = await versionesDe([l], db)
+export async function loQueVence(venueId: string, ahora: Date, db: Db = prisma, o: Exigencia = {}): Promise<LoQueVence> {
+  const lectura = lecturaPara(o)
+  const l = (await leerLote([venueId], ahora, db, true, lectura)).get(venueId) as Leido
+  const { vigente, versiones } = await versionesDe([l], db, lectura)
   const cobertura = coberturaDe(l, ahora)
-  const manda = decidir(venueId, l, ahora, vigente, versiones)
+  const manda = decidir(venueId, l, ahora, vigente, versiones, lectura.ilegibles)
+  exigir(lectura, [venueId], o)
   if (!cobertura) return { manda, fin: null, alFin: null, quedaClasico: l.clasico !== null }
   let fin = cobertura
   let accesoHasta = masGracia(cobertura)
@@ -558,7 +592,9 @@ export async function loQueVence(venueId: string, ahora: Date, db: Db = prisma):
       .filter(c => c.periodos.length > 0),
     clasico: null,
   }
-  const alFin = decidir(venueId, terminaAlFin, new Date(t - 1), vigente, versiones)
+  // El periodo que termina la cobertura puede empezar después de hoy: su versión se revisa aquí.
+  const alFin = decidir(venueId, terminaAlFin, new Date(t - 1), vigente, versiones, lectura.ilegibles)
+  exigir(lectura, [venueId], o)
   return { manda, fin, alFin: alFin.fuente === 'NINGUNO' ? null : alFin, quedaClasico: l.clasico !== null }
 }
 
@@ -578,7 +614,12 @@ const dondeHayContratosNuevos = (ahora: Date) => ({
  * Con ninguno, UNA consulta y el mapa vacío (el lector de hoy decide igual que antes). Con alguno, un número fijo de consultas sin
  * importar cuántos negocios traiga el lote: una por tabla (`leerLote`), la vigente y una por cada versión distinta que se nombre.
  */
-export async function contratosNuevosQueMandan(venueIds: string[], ahora: Date, db: Db = prisma): Promise<Map<string, PlanQueManda>> {
+export async function contratosNuevosQueMandan(
+  venueIds: string[],
+  ahora: Date,
+  db: Db = prisma,
+  o: Exigencia = {},
+): Promise<Map<string, PlanQueManda>> {
   const mapa = new Map<string, PlanQueManda>()
   const ids = [...new Set(venueIds)]
   if (!ids.length) return mapa
@@ -590,12 +631,11 @@ export async function contratosNuevosQueMandan(venueIds: string[], ahora: Date, 
     take: ids.length,
   })
   if (!conContratos.length) return mapa
-  for (const [id, plan] of await resolverLote(
-    conContratos.map(v => v.id),
-    ahora,
-    db,
-  ))
-    if (plan.fuente === 'LOCAL' || plan.fuente === 'HIBRIDO') mapa.set(id, plan)
+  const lectura = lecturaPara(o)
+  const leidos = conContratos.map(v => v.id)
+  const planes = await resolverLote(leidos, ahora, db, lectura)
+  exigir(lectura, leidos, o)
+  for (const [id, plan] of planes) if (plan.fuente === 'LOCAL' || plan.fuente === 'HIBRIDO') mapa.set(id, plan)
   return mapa
 }
 

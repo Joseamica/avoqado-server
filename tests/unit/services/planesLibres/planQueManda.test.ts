@@ -629,18 +629,28 @@ describe('contratosNuevosQueMandan · por lote (I-2)', () => {
 describe('leerLote · tope lleno', () => {
   const locales = (n: number) => Array.from({ length: n }, (_, i) => prueba({ id: `clocal${i}`, startsAt: DIC_1, endsAt: DIC_31 }))
 
-  it('51 locales para 1 negocio (se pasa de 50 × 1) → 🚨 con la tabla y el tamaño del lote; se queda en el tope; lee UNA fila de más', async () => {
-    prismaMock.contratoLocal.findMany.mockResolvedValue(locales(51) as never)
+  // Ola 11: 50 × n, con un piso de 500 (una cadena larga de prepagos de UN negocio no llena el tope y se puede seguir renovando).
+  it('501 locales para 1 negocio (se pasa del piso de 500) → 🚨 con la tabla y el tamaño del lote; se queda en el tope; lee UNA fila de más', async () => {
+    prismaMock.contratoLocal.findMany.mockResolvedValue(locales(501) as never)
     await planQueManda(v, ahora)
     expect(logger.error).toHaveBeenCalledWith(
       expect.stringContaining('🚨'),
-      expect.objectContaining({ tabla: 'ContratoLocal', take: 50, negociosEnElLote: 1 }),
+      expect.objectContaining({ tabla: 'ContratoLocal', take: 500, negociosEnElLote: 1 }),
     )
-    expect(prismaMock.contratoLocal.findMany.mock.calls[0][0]).toMatchObject({ take: 51 })
+    expect(prismaMock.contratoLocal.findMany.mock.calls[0][0]).toMatchObject({ take: 501 })
   })
 
-  it('justo en el tope (50 de 50) ya no es «lleno»: no grita (ola 9)', async () => {
-    prismaMock.contratoLocal.findMany.mockResolvedValue(locales(50) as never)
+  it('con 20 negocios el tope es 50 × 20 = 1000', async () => {
+    prismaMock.venue.findMany.mockResolvedValue(Array.from({ length: 20 }, (_, i) => ({ id: `cv${i}` })) as never)
+    await contratosNuevosQueMandan(
+      Array.from({ length: 20 }, (_, i) => `cv${i}`),
+      ahora,
+    )
+    expect(prismaMock.contratoLocal.findMany.mock.calls.at(-1)![0]).toMatchObject({ take: 1001 })
+  })
+
+  it('justo en el tope (500 de 500) ya no es «lleno»: no grita (ola 9)', async () => {
+    prismaMock.contratoLocal.findMany.mockResolvedValue(locales(500) as never)
     await planQueManda(v, ahora)
     expect(logger.error).not.toHaveBeenCalledWith(expect.stringContaining('llenó su tope'), expect.anything())
   })
@@ -883,5 +893,73 @@ describe('candados del plan', () => {
     await tomarCandadoDeObligaciones(t as never, v, { esperar: false })
     expect(t.$executeRaw).not.toHaveBeenCalled()
     expect(orden).toHaveLength(1)
+  })
+})
+
+// Ola 11 (Codex b1d r11 #2): lo que decide algo definitivo (un corte, el tier, un correo) pide la lectura completa. Si no lo es (falló la
+// consulta de versiones o la vigente, una versión falta o está rota, un tope se llenó), el lector lanza en vez de degradar. Sin pedirlo,
+// la puerta de las funciones y «Tu plan» degradan como siempre (el acceso no se cae por una lectura).
+describe('ola 11 · exigir la lectura completa', () => {
+  const EXIGIR = { exigirCompleta: true }
+  const incompleta = { code: 'LECTURA_INCOMPLETA', statusCode: 503 }
+  const ENE_14 = D('2027-01-14T06:00:00.000Z')
+
+  it('falla la consulta de versiones: los cuatro lectores lanzan; sin pedirlo, degradan como antes', async () => {
+    prismaMock.contratoLocal.findMany.mockResolvedValue([prueba()] as never)
+    prismaMock.venue.findMany.mockResolvedValue([{ id: v }] as never)
+    prismaMock.planOfferVersion.findMany.mockRejectedValue(new Error('sin base'))
+
+    await expect(planQueManda(v, ahora, undefined, EXIGIR)).rejects.toMatchObject(incompleta)
+    await expect(loQueVence(v, ahora, undefined, EXIGIR)).rejects.toMatchObject(incompleta)
+    await expect(contratosNuevosQueMandan([v], ahora, undefined, EXIGIR)).rejects.toMatchObject(incompleta)
+
+    expect((await planQueManda(v, ahora)).fuente).toBe('NINGUNO')
+    expect((await loQueVence(v, ahora)).manda.fuente).toBe('NINGUNO')
+    expect((await contratosNuevosQueMandan([v], ahora)).size).toBe(0)
+  })
+
+  it('la versión de un contrato vivo no existe o está rota: lanza', async () => {
+    prismaMock.contratoLocal.findMany.mockResolvedValue([prueba({ ofertaNumero: 7 })] as never)
+    await expect(planQueManda(v, ahora, undefined, EXIGIR)).rejects.toMatchObject(incompleta)
+    await expect(loQueVence(v, ahora, undefined, EXIGIR)).rejects.toMatchObject(incompleta)
+
+    conVersionesPorNumero({ 2: definicionV2DePrueba(), 7: { schemaVersion: 2, basura: true } })
+    await expect(planQueManda(v, ahora, undefined, EXIGIR)).rejects.toMatchObject(incompleta)
+  })
+
+  it('la versión rota es la del periodo que TERMINA la cobertura (empieza después): loQueVence lanza', async () => {
+    prismaMock.contratoLocal.findMany.mockResolvedValue([
+      prueba({ tipo: 'CORTESIA', endsAt: ENE_14 }),
+      prueba({ id: 'clocal0000000000000prepago', tipo: 'PREPAGO', ofertaNumero: 7, startsAt: ENE_14, endsAt: MAR_31 }),
+    ] as never)
+    await expect(loQueVence(v, ahora, undefined, EXIGIR)).rejects.toMatchObject(incompleta)
+    expect((await loQueVence(v, ahora)).alFin).toBeNull() // sin pedirlo, como antes
+  })
+
+  it('la vigente no se puede leer: lanza', async () => {
+    prismaMock.planOfferPointer.findUnique.mockRejectedValue(new Error('sin base'))
+    await expect(planQueManda(v, ahora, undefined, EXIGIR)).rejects.toMatchObject(incompleta)
+  })
+
+  it('un tope lleno: planQueManda y finDeCobertura lanzan', async () => {
+    prismaMock.contratoLocal.findMany.mockResolvedValue(Array.from({ length: 501 }, (_, i) => prueba({ id: `clocal${i}` })) as never)
+    await expect(planQueManda(v, ahora, undefined, EXIGIR)).rejects.toMatchObject(incompleta)
+    await expect(finDeCobertura(v, ahora, undefined, EXIGIR)).rejects.toMatchObject(incompleta)
+    expect(await finDeCobertura(v, ahora)).toEqual(DIC_31) // sin pedirlo, como antes
+  })
+
+  it('completa: contesta lo mismo que sin pedirlo; un contrato que ya no cuenta no la vuelve incompleta', async () => {
+    prismaMock.contratoLocal.findMany.mockResolvedValue([
+      prueba(),
+      prueba({
+        id: 'clocal00000000000000vieja',
+        ofertaNumero: 7,
+        startsAt: D('2026-10-01T06:00:00.000Z'),
+        endsAt: D('2026-11-01T06:00:00.000Z'),
+      }),
+    ] as never)
+    expect(await planQueManda(v, ahora, undefined, EXIGIR)).toEqual(await planQueManda(v, ahora))
+    expect(await loQueVence(v, ahora, undefined, EXIGIR)).toEqual(await loQueVence(v, ahora))
+    expect(await finDeCobertura(v, ahora, undefined, EXIGIR)).toEqual(DIC_31)
   })
 })
