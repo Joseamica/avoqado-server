@@ -103,6 +103,11 @@ export interface CotizarPlan {
   intervalo: 'MONTHLY' | 'YEARLY'
   ligaToken?: string
   keepStaffVenueIds?: string[]
+  /**
+   * Coherencia B1 r1 #5: las funciones que la dueña confirma que deja al bajar a un plan menor (el mismo campo y la misma validación de
+   * la compra híbrida: sin él, el 400 `HYBRID_PARTIAL_ABSORPTION` con la lista).
+   */
+  dropFeatureCodes?: string[]
 }
 
 /**
@@ -165,6 +170,7 @@ export async function cotizarPlan(
       lines: [{ publicationId }],
       ...(origen ? { replaceSubscriptionIds: [origen.stripeSubscriptionId] } : {}),
       ...(i.keepStaffVenueIds ? { keepStaffVenueIds: i.keepStaffVenueIds } : {}),
+      ...(i.dropFeatureCodes?.length ? { dropFeatureCodes: i.dropFeatureCodes } : {}),
     },
     // E9 (E2 menor #2): una suelta viva que el plan ya trae se reemplaza con él, con crédito, en vez de rechazar la compra.
     { reemplazarSueltasQueTrae: true, ...(i.ligaToken ? { ligaToken: i.ligaToken } : {}) },

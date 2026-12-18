@@ -368,6 +368,54 @@ describe('E2 · cotizar un plan v2 con tarjeta', () => {
     expect(quote).not.toHaveProperty('aviso')
   })
 
+  // Coherencia B1 r1 #5: bajar a un plan menor por la compra de plan (B2 dibuja la pantalla). Sin la confirmación de lo que deja, el
+  // 400 HYBRID_PARTIAL_ABSORPTION de siempre (con la lista); con ella, la misma validación de la compra híbrida la acepta.
+  describe('coherencia #5: bajar de plan confirmando lo que deja', () => {
+    const desdePro = () => {
+      mockManda.mockResolvedValue({ ...NINGUNO, fuente: 'HIBRIDO', tipo: 'SUSCRIPCION', contratoId: 'hc_1', planId: 'PRO' })
+      prismaMock.hybridContract.findFirst.mockImplementation(async ({ where }: any) =>
+        where.id === 'hc_1' && where.venueId === 'venue' ? { stripeSubscriptionId: 'sub_h' } : null,
+      )
+      inventory.mockResolvedValue({
+        vivas: [{ subscriptionId: 'sub_h', proyecciones: [{ tipo: 'PLAN', tier: null, planId: 'PRO', featureCodes: REPARTO_V1.PRO }] }],
+        detalle: {
+          sub_h: {
+            status: 'active',
+            customerId: 'cus_test',
+            variosItems: false,
+            pausaDeCobranza: false,
+            metodoDeCobro: 'charge_automatically',
+            terminaEn: null,
+          },
+        },
+        conCambiosProgramados: [],
+      })
+      pointer.mockResolvedValue(conPlan(BASICO_2, 'EN_VENTA'))
+    }
+    const deja = () => REPARTO_V1.PRO.filter(c => !PORPLAN.BASICO_2.includes(c))
+
+    it('sin confirmar: 400 HYBRID_PARTIAL_ABSORPTION, como hoy', async () => {
+      desdePro()
+      await expect(cotizarPlan('venue', 'staff', { planId: 'BASICO_2', intervalo: 'MONTHLY' })).rejects.toMatchObject({
+        statusCode: 400,
+        code: 'HYBRID_PARTIAL_ABSORPTION',
+      })
+    })
+
+    it('confirmando lo que deja: se cotiza, reemplaza su suscripción y guarda lo que deja', async () => {
+      desdePro()
+      const quote = await cotizarPlan('venue', 'staff', { planId: 'BASICO_2', intervalo: 'MONTHLY', dropFeatureCodes: deja() })
+      expect(quote.quote).toMatchObject({ replaces: ['sub_h'], droppedFeatureCodes: [...deja()].sort() })
+    })
+
+    it('una lista que no coincide con el cambio: el 400 de la compra híbrida', async () => {
+      desdePro()
+      await expect(
+        cotizarPlan('venue', 'staff', { planId: 'BASICO_2', intervalo: 'MONTHLY', dropFeatureCodes: ['LOYALTY_PROGRAM'] }),
+      ).rejects.toMatchObject({ statusCode: 400, message: 'La lista de funciones que dejarás no coincide con el cambio.' })
+    })
+  })
+
   it('E9 «Paga 12 meses» con la mensual viva: el mismo plan en anual reemplaza su suscripción, con crédito (spec r10 #3)', async () => {
     mockManda.mockResolvedValue({ ...NINGUNO, fuente: 'HIBRIDO', tipo: 'SUSCRIPCION', contratoId: 'hc_1', planId: 'PRO' })
     prismaMock.hybridContract.findFirst.mockImplementation(async ({ where }: any) =>

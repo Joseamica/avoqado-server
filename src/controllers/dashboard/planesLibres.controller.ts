@@ -124,6 +124,11 @@ const cuerpoDeCompra = z
         .array(z.string({ errorMap }).min(1, 'Falta el identificador de una persona.'), { errorMap })
         .max(50, 'Elige a lo más 50 personas.')
         .optional(),
+      // Coherencia B1 r1 #5: al bajar a un plan menor, las funciones que la dueña confirma que deja (la compra las coteja con el cambio).
+      dropFeatureCodes: z
+        .array(z.string({ errorMap }).regex(/^[A-Z][A-Z0-9_]{0,63}$/, 'Esa función no existe.'), { errorMap })
+        .max(100, 'Confirma a lo más 100 funciones.')
+        .optional(),
     },
     { errorMap },
   )
