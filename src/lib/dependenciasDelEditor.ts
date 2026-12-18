@@ -106,9 +106,10 @@ export const DEPENDENCIAS_DEL_EDITOR: Readonly<Record<string, readonly string[]>
   'tpv:command:shutdown': ['tpv:read'],
   'tpv:command:config': ['tpv:read'],
   'tpv:command:wipe': ['tpv-factory-reset:execute'],
-  'tpv:command:bulk': ['tpv:read', 'tpv-commands:bulk'],
-  'tpv:command:schedule': ['tpv:read', 'tpv-commands:schedule'],
-  'tpv:command:geofence': ['tpv:read', 'tpv-commands:geofence'],
+  // En lote, programado o por geovalla: sus rutas piden también «Enviar comandos remotos» (hz:58b9ff48:D1).
+  'tpv:command:bulk': ['tpv:command'],
+  'tpv:command:schedule': ['tpv:command'],
+  'tpv:command:geofence': ['tpv:command'],
   'tpv-factory-reset:execute': ['tpv:read'],
   'tpv-settings:read': ['tpv:read'],
   'tpv-settings:update': ['tpv-settings:read'],

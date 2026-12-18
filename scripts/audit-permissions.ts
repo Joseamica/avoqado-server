@@ -93,14 +93,11 @@ const SUPERADMIN_ONLY_ALLOWLIST = new Set<string>([
   // doesn't block CI while that work is scoped. Remove from allowlist when the
   // granular middleware lands.
   // (7-oct-2026) The three command-LOG reads — GET /tpv-commands, /history and /:commandId — moved to
-  // `tpv:command` (what opens the dashboard's «Comandos remotos» panel); they 403'd the OWNER. `:read` below
-  // still guards the bulk/scheduled/geofence reads, which have no UI. Pinned in
+  // `tpv:command` (what opens the dashboard's «Comandos remotos» panel); they 403'd the OWNER. Pinned in
   // tests/unit/routes/tpvCommands.routes.permissions.test.ts.
-  'tpv-commands:read',
+  // (hz:58b9ff48:D1) bulk/scheduled/geofence moved to their checkbox (`tpv:command:bulk|schedule|geofence`)
+  // plus `tpv:command`; no route asks for `tpv-commands:read|bulk|schedule|geofence` anymore.
   'tpv-commands:write',
-  'tpv-commands:bulk',
-  'tpv-commands:schedule',
-  'tpv-commands:geofence',
   // Fix A1 (audit, spec §10.4 — confused-deputy): creating/linking a delivery channel binds an
   // EXTERNAL Deliverect resource to this venue; the local venueId scoping doesn't prove ownership
   // of that resource. Gated in delivery-channels.routes.ts (POST create + PATCH update when the
