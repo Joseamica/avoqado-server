@@ -230,7 +230,12 @@ describe('«Pagar ahora» en los 3 días (E8)', () => {
     expect(r).toEqual({ tipo: 'COMPRA', quoteId: 'hp_1', quoteHash: HASH })
     expect(mockCerrar).toHaveBeenCalledWith(VENUE, 'hp_auto', STAFF)
     // La publicación del apunte (R19, R26) y su `cobroAlVencerId`; sin `paymentMethodId`: paga en la página de Stripe (sin off_session).
-    expect(mockQuote).toHaveBeenCalledWith(VENUE, STAFF, { lines: [{ publicationId: 'pub_m' }] }, { cobroAlVencerId: 'cav_1' })
+    expect(mockQuote).toHaveBeenCalledWith(
+      VENUE,
+      STAFF,
+      { lines: [{ publicationId: 'pub_m' }] },
+      { cobroAlVencerId: 'cav_1', reemplazarSueltasQueTrae: true },
+    )
     const [, , quoteId, input, opciones] = mockAccept.mock.calls[0]
     expect(quoteId).toBe('hp_1')
     expect(input).toEqual({ quoteHash: HASH, clientKey: 'llave-nueva-1' })
@@ -257,7 +262,12 @@ describe('«Pagar ahora» en los 3 días (E8)', () => {
     await expect(pagarAhora(VENUE, STAFF, 'llave-importe-1')).resolves.toEqual({ tipo: 'COMPRA', quoteId: 'hp_1', quoteHash: HASH })
     expect(s.invRetrieve).not.toHaveBeenCalled()
     expect(mockCerrar).not.toHaveBeenCalled()
-    expect(mockQuote).toHaveBeenCalledWith(VENUE, STAFF, { lines: [{ publicationId: 'pub_m' }] }, { cobroAlVencerId: 'cav_1' })
+    expect(mockQuote).toHaveBeenCalledWith(
+      VENUE,
+      STAFF,
+      { lines: [{ publicationId: 'pub_m' }] },
+      { cobroAlVencerId: 'cav_1', reemplazarSueltasQueTrae: true },
+    )
   })
 
   it('factura automática abierta que cobra MÁS que lo guardado (E6 no la deja así; por si acaso) → no la manda ahí: cierra y compra nueva', async () => {

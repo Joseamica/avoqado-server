@@ -163,7 +163,8 @@ export async function pagarAhora(venueId: string, staffId: string, clientKey: st
     venueId,
     staffId,
     { lines: [{ publicationId: apunte.publicationId }] },
-    { cobroAlVencerId: apunte.id },
+    // Codex b1e r1 #6: como el cobro al vencer, una suelta viva que el plan ya trae se reemplaza con él, con crédito.
+    { cobroAlVencerId: apunte.id, reemplazarSueltasQueTrae: true },
   )
   try {
     const aceptada = await acceptHybridQuote(

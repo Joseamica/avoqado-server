@@ -166,7 +166,8 @@ describe('cobrarApuntesVencidos', () => {
       VENUE,
       'staff_1',
       { lines: [{ publicationId: 'pub_m' }] },
-      { paymentMethodId: 'pm_1', cobroAlVencerId: 'cav_1' },
+      // Codex b1e r1 #6: una suelta viva que el plan ya trae se reemplaza con él (con crédito), como en la compra de hoy.
+      { paymentMethodId: 'pm_1', cobroAlVencerId: 'cav_1', reemplazarSueltasQueTrae: true },
     )
     expect(mockAccept).toHaveBeenCalledWith(
       VENUE,
@@ -309,7 +310,11 @@ describe('cobrarApuntesVencidos', () => {
   it('la tarjeta quedó con otra de su misma huella: cobra con ésa y el apunte la guarda', async () => {
     s.pmList.mockResolvedValue({ data: [tarjeta('pm_misma', 'fp_pm_1', '1111')] })
     expect(await cobrarApuntesVencidos(HACE_4_MIN)).toEqual({ cobrando: 1, vencidos: 0, pospuestos: 0, fallidos: 0 })
-    expect(mockQuote).toHaveBeenCalledWith(VENUE, 'staff_1', expect.anything(), { paymentMethodId: 'pm_misma', cobroAlVencerId: 'cav_1' })
+    expect(mockQuote).toHaveBeenCalledWith(VENUE, 'staff_1', expect.anything(), {
+      paymentMethodId: 'pm_misma',
+      cobroAlVencerId: 'cav_1',
+      reemplazarSueltasQueTrae: true,
+    })
     expect(apuntes[0]).toEqual(expect.objectContaining({ estado: 'COBRANDO', stripePaymentMethodId: 'pm_misma', tarjetaUltimos4: '1111' }))
   })
 

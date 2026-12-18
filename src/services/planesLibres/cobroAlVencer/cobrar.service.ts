@@ -128,7 +128,9 @@ async function cobrarUno(apunte: CobroAlVencer, ahora: Date): Promise<Desenlace>
     venueId,
     quien,
     { lines: [{ publicationId: apunte.publicationId }] },
-    { paymentMethodId: tarjeta.id, cobroAlVencerId: apunte.id },
+    // Codex b1e r1 #6: una suelta viva que el plan ya trae se reemplaza con él, con crédito (el mecanismo de la compra de hoy,
+    // `cotizarPlan`); sin esto la cotización choca con ella en cada pasada y el apunte nunca cobra. El crédito sólo baja el importe.
+    { paymentMethodId: tarjeta.id, cobroAlVencerId: apunte.id, reemplazarSueltasQueTrae: true },
   )
   const aceptada = await acceptHybridQuote(
     venueId,

@@ -529,6 +529,39 @@ describe('E2 · cotizar un plan v2 con tarjeta', () => {
 })
 
 describe('E2 · aceptar: el apunte de cobro, alAceptar y la publicación histórica', () => {
+  it('(Codex b1e r1 #6) la cotización del apunte con una suelta que su plan trae: sin la opción choca; con ella la reemplaza', async () => {
+    delete process.env.HYBRID_BILLING_ENABLED
+    pointer.mockResolvedValue(conPlan(BASICO_2, 'RETIRADO'))
+    prismaMock.cobroAlVencer.findFirst.mockImplementation(async ({ where }: any) =>
+      where.id === 'cav_1' && where.venueId === 'venue' ? { publicationId: B2_V3 } : null,
+    )
+    // Paga suelta una función que BASICO_2 trae (una cortesía que la incluía la dejó convivir con el plan).
+    inventory.mockResolvedValue({
+      vivas: [{ subscriptionId: 'sub_suelta', proyecciones: [{ tipo: 'FUNCION', featureCode: 'LOYALTY_PROGRAM' }] }],
+      detalle: {
+        sub_suelta: {
+          status: 'active',
+          customerId: 'cus_test',
+          variosItems: false,
+          pausaDeCobranza: false,
+          metodoDeCobro: 'charge_automatically',
+          terminaEn: null,
+        },
+      },
+      conCambiosProgramados: [],
+    })
+    const cotizar = (reemplazarSueltasQueTrae?: boolean) =>
+      createHybridQuote(
+        'venue',
+        'staff',
+        { lines: [{ publicationId: B2_V3 }] },
+        { cobroAlVencerId: 'cav_1', paymentMethodId: 'pm_guardada', ...(reemplazarSueltasQueTrae ? { reemplazarSueltasQueTrae } : {}) },
+      )
+    await expect(cotizar()).rejects.toMatchObject({ statusCode: 409 })
+    const row = await cotizar(true)
+    expect(row.quote).toMatchObject({ replaces: ['sub_suelta'], input: { replaceSubscriptionIds: ['sub_suelta'] } })
+  })
+
   it('con cobroAlVencerId no exige HYBRID_BILLING_ENABLED y guarda importeMaximoCents', async () => {
     delete process.env.HYBRID_BILLING_ENABLED
     // El apunte guardó la publicación de la v3 (la de su contrato) y el plan ya se retiró: se cobra lo que vio la dueña.
