@@ -374,6 +374,52 @@ describe('hz:539f3754:D1 — el carrito de una cita cobra las personas de hoy (i
     expect(await prisma.order.count({ where: { venueId, reservationId: r.id } })).toBe(1)
   })
 
+  // Codex código r2 #1 y r3: otra caja cancela esa cuenta justo después de leerla. El «no» ya se decidió: no se deja al índice, que ya no protege.
+  it.each([
+    { camino: 'en línea', cola: false, status: 409, casosDeCuenta: 0 },
+    { camino: 'desde la cola', cola: true, status: 400, casosDeCuenta: 1 },
+  ])('la cuenta de la cita se cancela en ese instante ($camino): ninguna venta nueva', async ({ cola, status, casosDeCuenta }) => {
+    const r = await reserva(1)
+    await vender(r.id, { personas: 1 })
+    await cambiarPersonas(r.id, 2)
+    const cuenta = await prisma.order.findFirstOrThrow({ where: { venueId, reservationId: r.id } })
+
+    let cancelada = false
+    const conCancelacion = (tx: any) =>
+      new Proxy(tx, {
+        get: (t, p) =>
+          p !== 'order'
+            ? t[p]
+            : new Proxy(t.order, {
+                get: (o, q) =>
+                  q !== 'findFirst'
+                    ? o[q]
+                    : async (args: any) => {
+                        const leida = await o.findFirst(args)
+                        if (leida && !cancelada && args?.where?.reservationId === r.id) {
+                          cancelada = true
+                          await prisma.order.update({ where: { id: cuenta.id }, data: { status: 'CANCELLED' } })
+                        }
+                        return leida
+                      },
+              }),
+      })
+    const real = prisma.$transaction.bind(prisma) as any
+    const espia = jest
+      .spyOn(prisma as any, '$transaction')
+      .mockImplementation((fn: any, o: any) => real(typeof fn === 'function' ? (tx: any) => fn(conCancelacion(tx)) : fn, o))
+    const rechazo: any = await vender(r.id, { personas: 1, cola }).catch(e => e)
+    espia.mockRestore()
+
+    expect(cancelada).toBe(true)
+    expect({ status: rechazo.statusCode, code: rechazo.code }).toEqual({ status, code: 'RESERVATION_ORDER_EXISTS' })
+    expect(await prisma.order.count({ where: { venueId, reservationId: r.id, id: { not: cuenta.id } } })).toBe(0)
+    expect(await casos(r.id)).toHaveLength(0)
+    expect(
+      await prisma.moneyAnomaly.count({ where: { venueId, reservationId: r.id, category: 'MONEY_ON_APPOINTMENT_WITH_ANOTHER_ORDER' } }),
+    ).toBe(casosDeCuenta)
+  })
+
   it('un dato que no es número en la revisión se ignora (no se inventa un «no»)', async () => {
     const r = await reserva(1)
     await cambiarPersonas(r.id, 2)
