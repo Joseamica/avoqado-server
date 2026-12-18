@@ -49,6 +49,7 @@ jest.mock('@/services/stripe.service', () => ({
 }))
 jest.mock('stripe')
 
+import AppError from '@/errors/AppError'
 import { cobrarApuntesVencidos } from '@/services/planesLibres/cobroAlVencer/cobrar.service'
 
 const VENUE = 'cven1'
@@ -309,6 +310,43 @@ describe('cobrarApuntesVencidos', () => {
     expect(await cobrarApuntesVencidos(HACE_4_MIN)).toEqual({ cobrando: 0, vencidos: 0, pospuestos: 0, fallidos: 1 })
     expect(apuntes[0].estado).toBe('FALLO')
     expect(mockMandar).toHaveBeenCalledTimes(1)
+  })
+
+  // I1 (revisión de r1): un error de la cotización o de la aceptación que daría lo mismo en la siguiente pasada (el plan ya no se vende,
+  // otra obligación lo impide, un cambio programado en Stripe) pasa el apunte a FALLO la primera vez, con el mismo COBRO_FALLIDO que una
+  // tarjeta que ya no está; uno transitorio (la base, la red, Stripe que no contesta, un cobro en curso) lo deja para la siguiente.
+  it('I1: un error permanente al cotizar o al aceptar: FALLO la primera vez, con COBRO_FALLIDO y su código en la bitácora', async () => {
+    mockQuote.mockRejectedValueOnce(new AppError('Otro plan lo impide.', 409, true, 'OBLIGACIONES_INCOMPATIBLES'))
+    expect(await cobrarApuntesVencidos(HACE_4_MIN)).toEqual({ cobrando: 0, vencidos: 0, pospuestos: 0, fallidos: 1 })
+    expect(apuntes[0]).toEqual(expect.objectContaining({ estado: 'FALLO', revision: 2, purchaseId: null }))
+    expect(mockAccept).not.toHaveBeenCalled()
+    expect(mockRegistrar).toHaveBeenCalledWith(VENUE, 'COBRO_FALLIDO', EL_4_ENE, prismaMock)
+    expect(mockMandar).toHaveBeenCalledWith(VENUE, 'COBRO_FALLIDO', EL_4_ENE)
+    expect(bitacora('COBRO_AL_VENCER_FALLO')).toEqual(
+      expect.objectContaining({ data: expect.objectContaining({ motivo: 'COTIZACION', code: 'OBLIGACIONES_INCOMPATIBLES' }) }),
+    )
+
+    apuntes = [apunte()]
+    mockMandar.mockClear()
+    mockAccept.mockRejectedValueOnce(new AppError('Ya tiene un plan vigente.', 409, true, 'PLAN_LOCAL_VIGENTE'))
+    expect(await cobrarApuntesVencidos(HACE_4_MIN)).toEqual({ cobrando: 0, vencidos: 0, pospuestos: 0, fallidos: 1 })
+    expect(apuntes[0].estado).toBe('FALLO')
+    expect(mockMandar).toHaveBeenCalledTimes(1)
+  })
+
+  it.each([
+    ['la base o la red', new Error('Connection terminated unexpectedly')],
+    ['Stripe que no contesta', Object.assign(new Error('timeout'), { type: 'StripeConnectionError', statusCode: 400 })],
+    ['un 503 «inténtalo en unos minutos»', new AppError('No pudimos revisar.', 503, true, 'OBLIGATIONS_UNVERIFIED')],
+    ['un cobro en curso (candado)', new AppError('Hay un cobro en curso.', 409, true, 'COBRO_EN_CURSO')],
+    ['la cotización cambió entre medio', new AppError('Revisa la cotización.', 409, true, 'HYBRID_QUOTE_STALE')],
+    ['Stripe no dejó verificar el saldo', new AppError('No pudimos verificar.', 409, true, 'HYBRID_FUNDING_UNVERIFIED')],
+  ])('I1: un error transitorio (%s) lo deja PENDIENTE para la siguiente pasada, sin correo', async (_caso, error) => {
+    mockQuote.mockRejectedValueOnce(error)
+    expect(await cobrarApuntesVencidos(HACE_4_MIN)).toEqual({ cobrando: 0, vencidos: 0, pospuestos: 1, fallidos: 0 })
+    expect(apuntes[0]).toEqual(expect.objectContaining({ estado: 'PENDIENTE', revision: 1 }))
+    expect(mockRegistrar).not.toHaveBeenCalled()
+    expect(mockMandar).not.toHaveBeenCalled()
   })
 
   it('la tarjeta quedó con otra de su misma huella: cobra con ésa y el apunte la guarda', async () => {

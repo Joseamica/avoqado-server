@@ -18,6 +18,7 @@
  */
 import type { CobroAlVencer } from '@prisma/client'
 import logger from '@/config/logger'
+import AppError from '@/errors/AppError'
 import { writeLegacyActivityAuditTx } from '@/services/activityAudit.service'
 import { lockSeatCap } from '@/services/access/seatCap.service'
 import { acceptHybridQuote, createHybridQuote } from '@/services/launchCampaigns/hybridPurchase.service'
@@ -27,7 +28,7 @@ import { zonaValida } from '@/utils/datetime'
 import prisma from '@/utils/prismaClient'
 import { retry, shouldRetryDbConnectionError } from '@/utils/retry'
 import { diaLocal, mandarAviso, registrarAviso } from '../avisosDelPlan.service'
-import { loQueVence, sigueEnSuPlan, type PlanQueManda } from '../planQueManda'
+import { COBRO_EN_CURSO, loQueVence, sigueEnSuPlan, type PlanQueManda } from '../planQueManda'
 import { COMPRA_TERMINADA, tarjetaQueSigueLigada } from './tarjeta.service'
 
 const PAGINA = 50
@@ -112,19 +113,59 @@ async function cobrarUno(apunte: CobroAlVencer, ahora: Date): Promise<Desenlace>
   if (reciente) return 'pospuestos'
 
   const venue = await prisma.venue.findUnique({ where: { id: venueId }, select: { stripeCustomerId: true, timezone: true } })
-  const tarjeta = venue?.stripeCustomerId ? await laTarjeta(venue.stripeCustomerId, apunte.stripePaymentMethodId) : null
-  if (!tarjeta) {
-    // El día en que terminó la cobertura.
+  /** FALLO con el correo COBRO_FALLIDO del día en que terminó la cobertura («Tu plan» ofrece «Pagar ahora»). */
+  const fallar = async (datos: Record<string, string>): Promise<Desenlace> => {
     const paraFecha = diaLocal(fin, zonaValida(venue?.timezone))
-    const fallo = await cerrar(apunte, 'FALLO', actor, { motivo: 'TARJETA_NO_LIGADA' }, paraFecha)
+    const fallo = await cerrar(apunte, 'FALLO', actor, datos, paraFecha)
     if (fallo)
       await mandarAviso(venueId, 'COBRO_FALLIDO', paraFecha).catch(error =>
         logger.warn('Cobro al vencer: el correo de cobro fallido sale en el reintento', { venueId, error }),
       )
     return fallo ? 'fallidos' : null
   }
+  const tarjeta = venue?.stripeCustomerId ? await laTarjeta(venue.stripeCustomerId, apunte.stripePaymentMethodId) : null
+  if (!tarjeta) return fallar({ motivo: 'TARJETA_NO_LIGADA' })
 
   const quien = actor ?? 'SYSTEM'
+  try {
+    return await cotizarYAceptar(apunte, ahora, tarjeta, actor, quien)
+  } catch (error) {
+    // I1 (revisión de r1): lo que daría lo mismo en la siguiente pasada falla ya, con su aviso; lo transitorio sigue pospuesto.
+    if (esPermanente(error))
+      return fallar({ motivo: 'COTIZACION', code: (error as AppError).code ?? String((error as AppError).statusCode) })
+    throw error
+  }
+}
+
+/**
+ * I1: los códigos 4xx de la cotización o la aceptación que NO son permanentes: un candado o una carrera (otro cobro, otra cotización, la
+ * llave del otro proceso) o una lectura de Stripe que no se pudo hacer ahora. Todo otro 4xx (el plan ya no se vende, otra obligación
+ * lo impide, un cambio programado…) daría lo mismo en la siguiente pasada. Lo que no es un `AppError` (la base, la red, Stripe) y los
+ * 5xx y 429 son transitorios.
+ */
+const TRANSITORIOS = new Set([
+  COBRO_EN_CURSO,
+  'HYBRID_QUOTE_STALE',
+  'HYBRID_QUOTE_EXPIRED',
+  'HYBRID_KEY_REUSED',
+  'HYBRID_ACTIVATION_PENDING',
+  'HYBRID_FUNDING_UNVERIFIED',
+])
+const esPermanente = (error: unknown): boolean =>
+  error instanceof AppError &&
+  error.statusCode >= 400 &&
+  error.statusCode < 500 &&
+  error.statusCode !== 429 &&
+  !TRANSITORIOS.has(error.code ?? '')
+
+async function cotizarYAceptar(
+  apunte: CobroAlVencer,
+  ahora: Date,
+  tarjeta: NonNullable<Awaited<ReturnType<typeof laTarjeta>>>,
+  actor: string | null,
+  quien: string,
+): Promise<Desenlace> {
+  const { venueId } = apunte
   const cotizacion = await createHybridQuote(
     venueId,
     quien,
