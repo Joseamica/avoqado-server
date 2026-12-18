@@ -59,7 +59,8 @@ export async function registrarToqueCerrado(
  */
 export async function sugerenciaDeSubida(venueId: string, ahora: Date): Promise<{ planId: string; planName: string } | null> {
   const [actual, oferta, toques] = await Promise.all([
-    planQueManda(venueId, ahora),
+    // Sólo el botón «Sube a…» de un correo: lee degradando (ola 12).
+    planQueManda(venueId, ahora, prisma, { degradar: true }),
     ofertaVigente(),
     prisma.toqueDeFuncionCerrada.groupBy({
       by: ['featureCode'],

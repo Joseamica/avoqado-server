@@ -454,3 +454,51 @@ describe('ola 11 · una lectura incompleta pospone al negocio', () => {
     expect(await avisos(venueId)).toHaveLength(0)
   }, 30_000)
 })
+
+// Ola 12 (Codex b1d r12 #2, regresión de la ola 11): el plan que TERMINÓ sólo da el nombre del aviso y de la auditoría. Si su versión
+// (histórica) no se puede leer, el corte sigue con el texto genérico («Tu plan terminó…», `planId` null); la cobertura de AHORA sigue
+// siendo estricta (el describe de la ola 11, arriba).
+describe('ola 12 · una versión histórica ilegible no frena el corte', () => {
+  const SIN_VERSION = 2_000_000_000 - (Number(stamp.slice(-6)) % 1_000_000) - 7
+
+  it('una prueba vencida cuya versión no se lee: se corta, tier GRATIS, auditoría y aviso con el nombre genérico; el correo dice «Tu plan»', async () => {
+    const venueId = await negocio()
+    // Directo en la tabla (el escritor ya no la deja nacer con una versión que no existe), con la marca que pondría su escritor.
+    const endsAt = new Date(Date.now() - 3 * DIA - MIN)
+    const prueba = await prisma.contratoLocal.create({
+      data: {
+        venueId,
+        tipo: 'PRUEBA',
+        planId: 'PRO',
+        ofertaNumero: SIN_VERSION,
+        featureCodes: [...REPARTO_V1.PRO],
+        seatCap: null,
+        startsAt: new Date(endsAt.getTime() - 30 * DIA),
+        endsAt,
+        inicioProcesadoEn: new Date(endsAt.getTime() - 30 * DIA),
+      },
+    })
+    await prisma.venue.update({ where: { id: venueId }, data: { conContratosNuevos: true, planTier: 'PRO' } })
+    const fin = new Date(endsAt.getTime() + 3 * DIA)
+
+    expect(await barrerNegocio(venueId, new Date())).toBe('A_GRATIS')
+
+    expect((await fila(prueba.id)).endedAt).toEqual(fin)
+    expect(await tier(venueId)).toBe('GRATIS')
+    const auditoria = await pasosAGratis(venueId)
+    expect(auditoria).toHaveLength(1)
+    expect(auditoria[0].data).toMatchObject({ contratos: [prueba.id], fin: fin.toISOString(), planId: null })
+    const paraFecha = diaLocal(fin, ZONA)
+    expect(await avisos(venueId)).toEqual([
+      expect.objectContaining({ tipo: 'PASO_A_GRATIS', paraFecha, planId: null, estado: 'PENDIENTE' }),
+    ])
+
+    expect(await mandarAviso(venueId, 'PASO_A_GRATIS', paraFecha)).toBe(true)
+    expect(envio).toHaveBeenCalledTimes(1)
+    expect(JSON.stringify(envio.mock.calls[0][0])).toContain('Tu plan terminó y tu negocio pasó a Gratis.')
+
+    // Repetirlo no hace nada: ya no queda nada vencido.
+    expect(await barrerNegocio(venueId, new Date())).toBe('SIGUE')
+    expect(await pasosAGratis(venueId)).toHaveLength(1)
+  }, 30_000)
+})

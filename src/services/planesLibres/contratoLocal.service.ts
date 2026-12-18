@@ -352,8 +352,8 @@ export async function sincronizarTierDelNegocio(
   ahora: Date,
   o: { conContratoNuevo?: boolean } = {},
 ): Promise<PlanQueManda> {
-  // Ola 11 (Codex b1d r11 #2): con una lectura incompleta lanza y la transacción del escritor no escribe nada a medias.
-  const ganador = await planQueManda(venueId, ahora, tx, { exigirCompleta: true })
+  // Olas 11 y 12: el lector es estricto; con una lectura incompleta lanza y la transacción del escritor no escribe nada a medias.
+  const ganador = await planQueManda(venueId, ahora, tx)
   await tx.venue.update({
     where: { id: venueId },
     data: { planTier: tierDeLasAppsViejas(ganador), ...(o.conContratoNuevo ? { conContratosNuevos: true } : {}) },

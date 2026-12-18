@@ -7,7 +7,7 @@ import { getVenueBaseTier, PAID_PLAN_TIER_CODES } from './basePlan.service'
 // basePlan wholesale, and going through it would leave the resolver undefined inside the gate.
 import { GRANDFATHER_SELECT, resolveGrandfathered } from './grandfather'
 import { activeBasicSeatCaps } from '@/services/launchCampaigns/basicPlanAccess'
-import { contratosNuevosQueMandan, type Exigencia, type PlanQueManda } from '@/services/planesLibres/planQueManda'
+import { contratosNuevosQueMandan, type ComoLeer, type PlanQueManda } from '@/services/planesLibres/planQueManda'
 
 /**
  * Free-plan seat cap.
@@ -51,14 +51,14 @@ export const SEAT_CAP_REACHED_CODE = 'SEAT_CAP_REACHED'
  * `db`: whoever asks while holding {@link lockSeatCap} passes its own `tx`. On the global client every waiter of the lock
  * would need a SECOND connection to let go of the first, and enough of them drain the pool (hz:fcd47470:D2).
  *
- * `o.exigirCompleta` (planes libres, ola 11): para quien RECORTA el equipo; con una lectura incompleta del contrato nuevo, lanza
- * `LecturaIncompletaError` en vez de caer al tope de Gratis.
+ * Planes libres, ola 12: con una lectura incompleta del contrato nuevo lanza `LecturaIncompletaError` en vez de caer al tope de Gratis
+ * (recortar, invitar, reactivar, dar sucursales deciden con él). Sólo lo que muestra el tope pasa `o.degradar` (`getVenueSeatStatus`).
  */
 export async function getVenueSeatCap(
   venueId: string,
   db: Prisma.TransactionClient = prisma,
   ahora?: Date,
-  o: Exigencia = {},
+  o: ComoLeer = {},
 ): Promise<number | null> {
   return (await topeYContrato(venueId, db, ahora, o)).cap
 }
@@ -71,7 +71,7 @@ export async function topeYContrato(
   venueId: string,
   db: Prisma.TransactionClient,
   ahora?: Date,
-  o: Exigencia = {},
+  o: ComoLeer = {},
 ): Promise<{ cap: number | null; nuevo?: PlanQueManda }> {
   const { cap, nuevo } = await leerTope(venueId, db, ahora, o)
   return nuevo ? { cap, nuevo } : { cap }
@@ -85,7 +85,7 @@ async function leerTope(
   venueId: string,
   db: Prisma.TransactionClient,
   ahora?: Date,
-  o: Exigencia = {},
+  o: ComoLeer = {},
 ): Promise<{ cap: number | null; plan?: string; nuevo?: PlanQueManda }> {
   const venue = await db.venue.findUnique({
     where: { id: venueId },

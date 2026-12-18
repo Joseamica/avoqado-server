@@ -10,7 +10,8 @@
  * prepago que empieza tras un hueco de más de 3 días dejaba `Venue.planTier` en Gratis todo su periodo. Un inicio nunca es una baja: la
  * baja (Gratis + auditoría + aviso) sólo sigue a un vencimiento terminado. Ola 7 (Codex b1d r7 #2): al procesar un inicio también se
  * registra el «vence» del día que le toque (un periodo que empieza y termina hoy no lo tendría de nadie más). Lo que falla o encuentra el candado ocupado queda pendiente.
- * Ola 11 (Codex b1d r11 #2): lo mismo con una lectura incompleta del plan (una versión que no se leyó): no corta ni escribe el tier.
+ * Ola 11 (Codex b1d r11 #2): lo mismo con una lectura incompleta del plan de AHORA (una versión que no se leyó): no corta ni escribe el
+ * tier. Ola 12 (r12 #2): la del plan que terminó sólo da el nombre del aviso; si no sale completa, el texto genérico y el corte sigue.
  *
  * Decisiones (contexto del bloque D, 1, 3, 4 y 5): no busca CONFIRMANDO ni crea PRÓRROGAS (una confirmación en curso tiene los candados:
  * el barrido sale con CANDADO y vuelve en la siguiente pasada); no recorta el equipo (lo hace el vigilante 24 h después); «pasó a Gratis»
@@ -35,8 +36,6 @@ const PAGINAS_POR_PASADA = 20
  * ponytail: con más de 50 a la vez, la siguiente pasada atiende el resto y repite la auditoría y el aviso; hoy un negocio trae 1-3.
  */
 const VENCIDOS_POR_NEGOCIO = 50
-/** Ola 11 (Codex b1d r11 #2): el corte, el tier y el inicio se deciden sólo con una lectura completa del plan. */
-const EXIGIR = { exigirCompleta: true }
 
 export interface ResultadoDelBarrido {
   revisados: number
@@ -136,14 +135,20 @@ export async function barrerNegocio(
           }
           // El plan del aviso: el que MANDABA justo antes del corte, con la regla de rango de `planQueManda` (con dos que terminan juntos,
           // el de rango más alto; Codex b1d r3 #2). Se pregunta ANTES de terminarlos. Si no mandaba uno de estos contratos (no debería), el
-          // del contrato que termina en `fin`; con varios, el último en este orden.
-          const mandaba = await planQueManda(venueId, new Date(fin.getTime() - 1), tx, EXIGIR)
-          planId = mandaba.fuente === 'LOCAL' || mandaba.fuente === 'HIBRIDO' ? mandaba.planId : delUltimo
+          // del contrato que termina en `fin`; con varios, el último en este orden. Ola 12 (Codex b1d r12 #2): es sólo el NOMBRE del correo
+          // y de la auditoría; si esa lectura (histórica) no sale completa, el texto genérico («Tu plan terminó», `planId` null) y el corte
+          // sigue. Lo que decide, la cobertura de ahora (`cubierto` y el tier), sigue estricto.
+          const mandaba = await planQueManda(venueId, new Date(fin.getTime() - 1), tx).catch(error => {
+            if (!(error instanceof LecturaIncompletaError)) throw error
+            logger.warn('Barrido de planes libres: no se pudo leer el plan que terminó; el aviso sale con el texto genérico', { venueId })
+            return null
+          })
+          planId = !mandaba ? null : mandaba.fuente === 'LOCAL' || mandaba.fuente === 'HIBRIDO' ? mandaba.planId : delUltimo
           for (const c of contratos) await terminarContratoLocal(tx, c.id, finDeLasConcesiones(c), null, { sinTier: true })
         }
         if (inicios.length)
           await tx.contratoLocal.updateMany({ where: { id: { in: inicios }, inicioProcesadoEn: null }, data: { inicioProcesadoEn: reloj } })
-        const cubierto = (await planQueManda(venueId, reloj, tx, EXIGIR)).fuente !== 'NINGUNO'
+        const cubierto = (await planQueManda(venueId, reloj, tx)).fuente !== 'NINGUNO'
         await sincronizarTierDelNegocio(tx, venueId, reloj)
         // Ola 7 (Codex b1d r7 #2): un periodo que empieza hoy pudo terminar hoy o mañana (un prepago de 21:00 a 23:00) y nadie registró su
         // «vence»: quien lo creó lo vio futuro y la pasada del día ya corrió. Se registra aquí, en esta transacción y con este reloj.
@@ -156,7 +161,8 @@ export async function barrerNegocio(
           entityId: venueId,
           venueId,
           staffId: null,
-          data: { contratos: contratos.map(c => c.id), fin: fin.toISOString() },
+          // `planId` null: no se pudo leer el plan que terminó (ola 12), el aviso dice «Tu plan».
+          data: { contratos: contratos.map(c => c.id), fin: fin.toISOString(), planId },
         })
         // El aviso se registra PENDIENTE con el corte y el plan que terminó en él; lo manda el reintento del trabajo.
         const negocio = await tx.venue.findUnique({ where: { id: venueId }, select: { timezone: true } })

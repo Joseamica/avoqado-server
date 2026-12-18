@@ -27,7 +27,7 @@ import { writeLegacyActivityAuditTx } from '@/services/activityAudit.service'
 import { mandarAviso, registrarAvisoDelDia } from '@/services/planesLibres/avisosDelPlan.service'
 import { barrerNegocio, barrerVencidos } from '@/services/planesLibres/barrido.service'
 import { sincronizarTierDelNegocio, terminarContratoLocal } from '@/services/planesLibres/contratoLocal.service'
-import { planQueManda, tomarCandadosDelPlan } from '@/services/planesLibres/planQueManda'
+import { LecturaIncompletaError, planQueManda, tomarCandadosDelPlan } from '@/services/planesLibres/planQueManda'
 
 const MIN = 60_000
 const HORA = 60 * MIN
@@ -117,7 +117,7 @@ describe('barrerNegocio', () => {
       // Cada uno sin escribir el tier: lo escribe el barrido una sola vez, después de terminarlos (Codex b1d r4 #3).
       expect(terminarContratoLocal).toHaveBeenCalledWith(prismaMock, PRUEBA.id, FIN_DE_LA_PRUEBA, null, { sinTier: true })
       expect(terminarContratoLocal).toHaveBeenCalledWith(prismaMock, PRORROGA.id, PRORROGA.endsAt, null, { sinTier: true })
-      expect(planQueManda).toHaveBeenCalledWith(V, AHORA, prismaMock, { exigirCompleta: true })
+      expect(planQueManda).toHaveBeenCalledWith(V, AHORA, prismaMock)
       expect(sincronizarTierDelNegocio).toHaveBeenCalledTimes(1)
       expect(sincronizarTierDelNegocio).toHaveBeenCalledWith(prismaMock, V, AHORA)
       expect(writeLegacyActivityAuditTx).not.toHaveBeenCalled()
@@ -138,8 +138,8 @@ describe('barrerNegocio', () => {
     expect(antes).toBeLessThan(Math.min(...terminados))
     expect(despues).toBeGreaterThan(Math.max(...terminados))
     expect((planQueManda as jest.Mock).mock.calls).toEqual([
-      [V, new Date(FIN_DE_LA_PRUEBA.getTime() - 1), prismaMock, { exigirCompleta: true }],
-      [V, AHORA, prismaMock, { exigirCompleta: true }],
+      [V, new Date(FIN_DE_LA_PRUEBA.getTime() - 1), prismaMock],
+      [V, AHORA, prismaMock],
     ])
     expect(sincronizarTierDelNegocio).toHaveBeenCalledTimes(1)
     expect(sincronizarTierDelNegocio).toHaveBeenCalledWith(prismaMock, V, AHORA)
@@ -149,7 +149,7 @@ describe('barrerNegocio', () => {
       entityId: V,
       venueId: V,
       staffId: null,
-      data: { contratos: [PRUEBA.id, PRORROGA.id], fin: FIN_DE_LA_PRUEBA.toISOString() },
+      data: { contratos: [PRUEBA.id, PRORROGA.id], fin: FIN_DE_LA_PRUEBA.toISOString(), planId: 'PRO' },
     })
     // El día del corte en la zona del negocio (17-dic en CDMX, aunque en UTC ya sea 18), como medianoche UTC: el aviso nace PENDIENTE
     // en la misma transacción y lo manda el reintento del trabajo (Codex b1d r1 #2: un Resend lento no frena el corte de los demás).
@@ -191,7 +191,7 @@ describe('barrerNegocio', () => {
       t.getTime() < FIN.getTime() ? { fuente: 'LOCAL', planId: 'PREMIUM' } : plan('NINGUNO'),
     )
     expect(await barrerNegocio(V, AHORA)).toBe('A_GRATIS')
-    expect(planQueManda).toHaveBeenCalledWith(V, new Date(FIN.getTime() - 1), prismaMock, { exigirCompleta: true })
+    expect(planQueManda).toHaveBeenCalledWith(V, new Date(FIN.getTime() - 1), prismaMock)
     expect((prismaMock.avisoDelPlan.createMany.mock.calls[0][0] as any).data[0].planId).toBe('PREMIUM')
   })
 
@@ -224,6 +224,7 @@ describe('barrerNegocio', () => {
     expect((writeLegacyActivityAuditTx as jest.Mock).mock.calls[0][1].data).toEqual({
       contratos: [PRUEBA.id, PREPAGO.id],
       fin: new Date(PREPAGO.endsAt.getTime() + 3 * DIA).toISOString(),
+      planId: 'BASICO_2',
     })
     expect((prismaMock.avisoDelPlan.createMany.mock.calls[0][0] as any).data[0].planId).toBe('BASICO_2')
   })
@@ -236,7 +237,7 @@ describe('barrerNegocio', () => {
       plan(t.getTime() >= AHORA.getTime() + MIN ? 'LOCAL' : 'NINGUNO'),
     )
     expect(await barrerNegocio(V, AHORA)).toBe('SIGUE')
-    expect(planQueManda).toHaveBeenCalledWith(V, reloj, prismaMock, { exigirCompleta: true })
+    expect(planQueManda).toHaveBeenCalledWith(V, reloj, prismaMock)
     // Lo vencido también se elige con el reloj de este momento: un solo reloj (Codex b1d r2 #4).
     expect((prismaMock.contratoLocal.findMany.mock.calls[0][0] as any).where.OR[0]).toEqual({ tipo: 'PRORROGA', endsAt: { lte: reloj } })
     // El tier, con ese mismo reloj y una sola vez (Codex b1d r4 #3: antes lo escribía cada contrato terminado, con su propio reloj).
@@ -255,8 +256,42 @@ describe('barrerNegocio', () => {
     jest.clearAllMocks()
     jest.spyOn(Date, 'now').mockReturnValue(AHORA.getTime() - HORA)
     await barrerNegocio(V, AHORA)
-    expect(planQueManda).toHaveBeenCalledWith(V, AHORA, prismaMock, { exigirCompleta: true })
+    expect(planQueManda).toHaveBeenCalledWith(V, AHORA, prismaMock)
     expect(sincronizarTierDelNegocio).toHaveBeenCalledWith(prismaMock, V, AHORA)
+  })
+
+  // Ola 12 (Codex b1d r12 #2): el plan que TERMINÓ sólo da el nombre del aviso y de la auditoría. Si esa lectura (histórica) no sale
+  // completa, el corte sigue con el texto genérico (`planId` null: «Tu plan terminó»); la cobertura de AHORA sigue siendo estricta.
+  describe('ola 12 · el nombre del plan que terminó no frena el corte', () => {
+    const incompleta = () => new LecturaIncompletaError([V])
+
+    it('la lectura del plan que terminó no sale completa → corta igual, con `planId` null en la auditoría y en el aviso', async () => {
+      ;(planQueManda as jest.Mock).mockImplementation(async (_v: string, t: Date) => {
+        if (t.getTime() < AHORA.getTime()) throw incompleta()
+        return plan('NINGUNO')
+      })
+      expect(await barrerNegocio(V, AHORA)).toBe('A_GRATIS')
+      expect(terminarContratoLocal).toHaveBeenCalledTimes(2)
+      expect(sincronizarTierDelNegocio).toHaveBeenCalledWith(prismaMock, V, AHORA)
+      expect((writeLegacyActivityAuditTx as jest.Mock).mock.calls[0][1].data).toMatchObject({ planId: null })
+      expect((prismaMock.avisoDelPlan.createMany.mock.calls[0][0] as any).data[0]).toMatchObject({ tipo: 'PASO_A_GRATIS', planId: null })
+    })
+
+    it('la cobertura de AHORA no sale completa → LECTURA_INCOMPLETA, sin auditoría ni aviso', async () => {
+      ;(planQueManda as jest.Mock).mockImplementation(async (_v: string, t: Date) => {
+        if (t.getTime() >= AHORA.getTime()) throw incompleta()
+        return plan('NINGUNO')
+      })
+      expect(await barrerNegocio(V, AHORA)).toBe('LECTURA_INCOMPLETA')
+      expect(writeLegacyActivityAuditTx).not.toHaveBeenCalled()
+      expect(prismaMock.avisoDelPlan.createMany).not.toHaveBeenCalled()
+    })
+
+    it('otro error en la lectura del plan que terminó no se esconde: propaga', async () => {
+      ;(planQueManda as jest.Mock).mockRejectedValueOnce(new Error('se cayó la base'))
+      await expect(barrerNegocio(V, AHORA)).rejects.toThrow('se cayó la base')
+      expect(writeLegacyActivityAuditTx).not.toHaveBeenCalled()
+    })
   })
 
   describe('los INICIOS (Codex b1d r4 #3)', () => {

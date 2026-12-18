@@ -552,7 +552,8 @@ describe('sincronizarTierDelNegocio: el tier del ganador, nunca el máximo', () 
     ganador({ fuente: 'LOCAL', baseTier: 'PRO', featureCodes: sinUna, seatCap: null })
     await sincronizarTierDelNegocio(tx, V, DIC_15)
     expect(planTier).toBe('GRATIS')
-    expect(planQueManda).toHaveBeenCalledWith(V, DIC_15, prismaMock, { exigirCompleta: true })
+    // Ola 12: estricto por omisión (sin opciones; nunca `degradar`).
+    expect(planQueManda).toHaveBeenCalledWith(V, DIC_15, prismaMock)
   })
 
   // El caso real (revisión de B3): con una fila clásica PLAN_PRO vigente gana el clásico (planQueManda, B2), así que la

@@ -33,7 +33,7 @@ export const planStatus: DataCapability<Record<string, never>, PlanData> = {
   read: async scope => {
     // B4 (final, S3): el estado y los nombres se leen en paralelo (el nombre nunca falla: sin versión, el de hoy).
     const [state, nombres] = await Promise.all([
-      getPlanState(scope.venueId, { skipPauseOffer: true, stripeTimeoutMs: STRIPE_TIMEOUT_MS }),
+      getPlanState(scope.venueId, { skipPauseOffer: true, stripeTimeoutMs: STRIPE_TIMEOUT_MS, degradar: true }),
       nombresDeLosPlanesDeTuPlan(),
     ])
     return { ...state, nombres }

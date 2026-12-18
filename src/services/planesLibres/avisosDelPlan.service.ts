@@ -54,11 +54,6 @@ const RECLAMO_VENCIDO_MS = 5 * MIN_MS
 const ENVIO_TOPE_MS = 30_000
 const VENCE_A_LOS: Record<number, TipoDeAviso> = { 7: 'VENCE_7D', 1: 'VENCE_1D', 0: 'VENCE_HOY' }
 const DEL_BLOQUE_E: TipoDeAviso[] = ['COBRO_FALLIDO', 'IMPORTE_CAMBIO']
-/**
- * Ola 11 (Codex b1d r11 #2): ningún correo se registra ni sale con una lectura incompleta del plan. Registrar lanza (el escritor que lo
- * pide no escribe nada); la revisión antes de mandar lanza dentro del intento y la fila sigue PENDIENTE para el reintento de 5 min.
- */
-const EXIGIR = { exigirCompleta: true }
 const REINTENTO_DE_LECTURA = { retries: 2, initialDelay: 1500, shouldRetry: shouldRetryDbConnectionError, context: 'avisos-del-plan' }
 
 /** La fecha de calendario de `instante` en `zona`, como medianoche UTC (la forma de `paraFecha`). D2 la usa para el día del corte. */
@@ -88,7 +83,9 @@ type Db = Prisma.TransactionClient | PrismaClient
  * todo sale de UNA lectura (`loQueVence`), con `db`: dentro de la transacción de un escritor, lo que ese escritor acaba de escribir.
  */
 async function vencimientoDeHoy(venueId: string, zona: string, ahora: Date, db: Db = prisma): Promise<Vencimiento | null> {
-  const { manda, fin, alFin, quedaClasico } = await loQueVence(venueId, ahora, db, EXIGIR)
+  // Olas 11 y 12: el lector es estricto. Con una lectura incompleta del plan no se registra ni sale ningún correo: registrar lanza (el
+  // escritor que lo pide no escribe nada) y la revisión antes de mandar lanza dentro del intento (la fila sigue PENDIENTE para el reintento).
+  const { manda, fin, alFin, quedaClasico } = await loQueVence(venueId, ahora, db)
   // Con un clásico que sigue después (p. ej. una cortesía Premium sobre un Pro sin Stripe) no pierde su plan: no hay «vence».
   if (!fin || quedaClasico || (manda.fuente !== 'LOCAL' && manda.fuente !== 'HIBRIDO')) return null
   const tipo = VENCE_A_LOS[diasHastaElFin(ahora, fin, zona)]
@@ -140,7 +137,7 @@ async function armarCorreo(
   const liga = (accion?: string) => billingPageUrl(venue.slug, accion ? `?accion=${accion}` : '')
 
   if (tipo === 'PASO_A_GRATIS' || tipo === 'GRATIS_7D') {
-    if ((await planQueManda(venueId, ahora, prisma, EXIGIR)).fuente !== 'NINGUNO') return null
+    if ((await planQueManda(venueId, ahora)).fuente !== 'NINGUNO') return null
     // El plan que terminó en ESE corte lo guardó el barrido en la fila PASO_A_GRATIS del día `dia` (Codex b1d r2 #2), nunca los
     // contratos: después del corte, ese mismo día, pudo terminarse otro. Un GRATIS_7D, además, sólo si ese corte sigue siendo el más
     // reciente del negocio (después de otro corte, el GRATIS_7D es del otro).

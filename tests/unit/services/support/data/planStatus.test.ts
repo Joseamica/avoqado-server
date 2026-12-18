@@ -390,7 +390,7 @@ it('read asks the panel for the plan of the venue of the scope, without the paus
   ;(getPlanState as jest.Mock).mockResolvedValueOnce(state)
   // B4: el estado, más el nombre de cada plan de la versión vigente
   expect(await planStatus.read(scope, {})).toEqual({ ...state, nombres: { FREE: 'Gratis', PRO: 'Pro', PREMIUM: 'Premium' } })
-  expect(getPlanState).toHaveBeenCalledWith(scope.venueId, { skipPauseOffer: true, stripeTimeoutMs: 3000 })
+  expect(getPlanState).toHaveBeenCalledWith(scope.venueId, { skipPauseOffer: true, stripeTimeoutMs: 3000, degradar: true })
 })
 
 it('render is renderPlan', () => {

@@ -109,14 +109,17 @@ interface Lectura {
 }
 
 /**
- * Ola 11 (Codex b1d r11 #2): el lector degrada a propósito (una versión que no se leyó no cuenta: el acceso no se cae por ella), y eso
- * está bien para la puerta de las funciones, «Tu plan», las apps y el MCP. Lo que decide algo DEFINITIVO (un corte, el tier, un correo,
- * el recorte del equipo) pide `exigirCompleta`: si la lectura no es completa (falló la consulta de versiones o la vigente, la versión de
- * un contrato vivo falta o está rota, un tope se llenó), el lector lanza {@link LecturaIncompletaError} en vez de contestar de menos, y
- * quien lo pidió no escribe nada y lo repite después.
+ * Ola 12 (parada tras Codex b1d r12): el lector es ESTRICTO por omisión. Si la lectura no es completa (falló la consulta de versiones
+ * o la vigente, la versión de un contrato vivo falta o está rota, un tope se llenó), lanza {@link LecturaIncompletaError} en vez de
+ * contestar de menos: quien decide algo (un corte, el tier, un correo, el recorte del equipo, una cotización, un alta) no escribe nada
+ * y lo repite después. En la ola 11 cada consumidor tenía que PEDIR la lectura completa y cada ronda encontraba uno que no la pedía.
+ *
+ * Sólo degrada quien MUESTRA algo o abre una puerta y lo pide con `degradar: true` (una versión que no se leyó no cuenta, como antes:
+ * el acceso no se cae por ella): la puerta de las funciones y las apps (`getVenuePlanInfo`, también el MCP), «Tu plan», el estado del
+ * equipo y la sugerencia de los toques. La lista es fija: `tests/unit/architecture/lectorDelPlanDegrada.test.ts`.
  */
-export interface Exigencia {
-  exigirCompleta?: boolean
+export interface ComoLeer {
+  degradar?: boolean
 }
 export const LECTURA_INCOMPLETA = 'LECTURA_INCOMPLETA'
 export class LecturaIncompletaError extends AppError {
@@ -124,10 +127,10 @@ export class LecturaIncompletaError extends AppError {
     super('No pudimos leer completo el plan del negocio. Intenta de nuevo en un minuto.', 503, true, LECTURA_INCOMPLETA, { venueIds })
   }
 }
-const lecturaPara = (o: Exigencia): Lectura => (o.exigirCompleta ? { incompleta: false, ilegibles: new Set() } : { incompleta: false })
-/** Con `exigirCompleta`, lanza si la lectura de alguno de `venueIds` no quedó completa. */
-function exigir(lectura: Lectura, venueIds: string[], o: Exigencia): void {
-  if (!o.exigirCompleta) return
+const lecturaPara = (o: ComoLeer): Lectura => (o.degradar ? { incompleta: false } : { incompleta: false, ilegibles: new Set() })
+/** Salvo con `degradar`, lanza si la lectura de alguno de `venueIds` no quedó completa. */
+function exigir(lectura: Lectura, venueIds: string[], o: ComoLeer): void {
+  if (o.degradar) return
   const incompletos = lectura.incompleta ? venueIds : venueIds.filter(id => lectura.ilegibles?.has(id))
   if (incompletos.length) throw new LecturaIncompletaError(incompletos)
 }
@@ -148,13 +151,18 @@ async function leerLote(
   if (!ids.length) return porNegocio
   const desde = new Date(ahora.getTime() - GRACIA_MS)
   const n = ids.length
-  // ponytail (C11): los `take` son del LOTE entero, no por negocio: 50 × n locales (al menos 500), 20 × n híbridos, 100 × n periodos y
-  // 2 × n filas clásicas en total. Un negocio con muchos puede comerse el cupo de otro del mismo lote; hoy cada uno trae a lo más 2-3. Si
-  // una lectura se pasa de su tope (F2: se grita con 🚨, nunca en silencio), paginar por negocio. Ola 9: se lee UNA fila de más para saber
-  // si de verdad faltó algo (justo el tope no es «lleno»: un negocio con su Pro y su Premium trae 2 de 2); se queda en el tope, como
-  // antes, y la lectura queda marcada incompleta (el conciliador no repara con ella). Ola 11: con ella tampoco escribe quien exige la
-  // lectura completa, así que el piso de 500 locales deja renovar una cadena larga de prepagos futuros (52 semanas seguidas son 52 filas).
+  // ponytail (C11): los `take` son del LOTE entero, no por negocio. Un negocio con muchos puede comerse el cupo de otro del mismo lote;
+  // hoy cada uno trae a lo más 2-3. Si una lectura se pasa de su tope (F2: se grita con 🚨, nunca en silencio), paginar por negocio.
+  // Ola 9: se lee UNA fila de más para saber si de verdad faltó algo (justo el tope no es «lleno»: un negocio con su Pro y su Premium
+  // trae 2 de 2); se queda en el tope y la lectura queda incompleta, y con ella no decide nadie (ola 12: el lector estricto lanza). Por
+  // eso cada tope tiene un piso que un negocio real no alcanza (olas 11 y 12), y queda acotado:
+  // - locales vivos o futuros: 50 × n, al menos 500 (52 prepagos semanales seguidos son 52 filas);
+  // - contratos híbridos de plan sin terminar: 20 × n, al menos 200 (uno por suscripción de plan; una recompra al mes por 15 años, 180);
+  // - periodos pagados vivos o futuros: 100 × n, al menos 1000 (uno por mes pagado; más de 80 años de mensualidades por adelantado);
+  // - filas clásicas: 2 × n es exacto (una por (negocio, función), y sólo se leen PLAN_PRO y PLAN_PREMIUM): no se llena nunca.
   const topeLocales = Math.max(50 * n, 500)
+  const topeHibridos = Math.max(20 * n, 200)
+  const topePeriodos = Math.max(100 * n, 1000)
   const tope = <T>(tabla: string, filas: T[], take: number): T[] => {
     if (filas.length <= take) return filas
     lectura.incompleta = true
@@ -211,9 +219,9 @@ async function leerLote(
       },
       // Los más nuevos sobreviven al tope.
       orderBy: { id: 'desc' },
-      take: 20 * n + 1,
+      take: topeHibridos + 1,
     }),
-    20 * n,
+    topeHibridos,
   ).filter(c => !c.endedAt) as Array<{
     id: string
     venueId: string
@@ -239,9 +247,9 @@ async function leerLote(
           },
           select: { venueId: true, stripeSubscriptionId: true, startsAt: true, endsAt: true, composition: true, revertidoAt: true },
           orderBy: [{ startsAt: 'asc' }, { id: 'asc' }],
-          take: 100 * n + 1,
+          take: topePeriodos + 1,
         }),
-        100 * n,
+        topePeriodos,
       ).filter(p => !p.revertidoAt)
     : []
   const nombra = (composition: unknown, contractId: string) =>
@@ -524,14 +532,14 @@ export function tierDeLasAppsViejas(ganador: PlanQueManda): PlanTier {
   return aPlanTierDeVenue(nuevo ? tierParaAppsViejas(ganador.featureCodes as string[]) : ganador.baseTier)
 }
 
-export async function planQueManda(venueId: string, ahora: Date, db: Db = prisma, o: Exigencia = {}): Promise<PlanQueManda> {
+export async function planQueManda(venueId: string, ahora: Date, db: Db = prisma, o: ComoLeer = {}): Promise<PlanQueManda> {
   const lectura = lecturaPara(o)
   const plan = (await resolverLote([venueId], ahora, db, lectura)).get(venueId) as PlanQueManda
   exigir(lectura, [venueId], o)
   return plan
 }
 
-export async function finDeCobertura(venueId: string, ahora: Date, db: Db = prisma, o: Exigencia = {}): Promise<Date | null> {
+export async function finDeCobertura(venueId: string, ahora: Date, db: Db = prisma, o: ComoLeer = {}): Promise<Date | null> {
   const lectura = lecturaPara(o)
   const l = (await leerLote([venueId], ahora, db, false, lectura)).get(venueId) as Leido
   exigir(lectura, [venueId], o)
@@ -564,7 +572,7 @@ export interface LoQueVence {
  * prepago ya pagado desde el 16 recibía «tu plan vence» por una pérdida que no iba a pasar. Una PRÓRROGA puede tender el puente hasta su
  * `endsAt` (sin gracia), pero nunca es lo que vence. Sólo alargan la cadena los periodos locales; lo híbrido y lo clásico, como antes.
  */
-export async function loQueVence(venueId: string, ahora: Date, db: Db = prisma, o: Exigencia = {}): Promise<LoQueVence> {
+export async function loQueVence(venueId: string, ahora: Date, db: Db = prisma, o: ComoLeer = {}): Promise<LoQueVence> {
   const lectura = lecturaPara(o)
   const l = (await leerLote([venueId], ahora, db, true, lectura)).get(venueId) as Leido
   const { vigente, versiones } = await versionesDe([l], db, lectura)
@@ -618,7 +626,7 @@ export async function contratosNuevosQueMandan(
   venueIds: string[],
   ahora: Date,
   db: Db = prisma,
-  o: Exigencia = {},
+  o: ComoLeer = {},
 ): Promise<Map<string, PlanQueManda>> {
   const mapa = new Map<string, PlanQueManda>()
   const ids = [...new Set(venueIds)]

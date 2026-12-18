@@ -276,8 +276,8 @@ describe('seatReconciliation.service', () => {
           (async (_v: string, _db: unknown, ahora?: Date) => (horas.push((ahora ?? new Date()).getTime()), 2)) as never,
         )
         await executeSeatReconciliation('venue_1')
-        // (venueId, tx, sin `ahora`, y la lectura completa que exige quien recorta: planes libres, ola 11)
-        expect(capMock.mock.calls.at(-1)).toEqual(['venue_1', expect.anything(), undefined, { exigirCompleta: true }])
+        // (venueId, tx, sin `ahora`; el lector ya es estricto por omisión: planes libres, ola 12)
+        expect(capMock.mock.calls.at(-1)).toEqual(['venue_1', expect.anything()])
         expect(horas.at(-1)).toBe(despues.getTime())
       } finally {
         jest.useRealTimers()
