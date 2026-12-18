@@ -1,5 +1,6 @@
 import hybridBillingRoutes from './dashboard/hybridBilling.routes'
 import planesLibresRoutes from './dashboard/planesLibres.routes'
+import compraDePlanRoutes from './dashboard/compraDePlan.routes'
 import serviceCourseRoutes from './dashboard/serviceCourse.routes'
 import express, { RequestHandler } from 'express'
 import { soloConAltaConCodigo } from '../config/altaLandingConCodigo'
@@ -2355,6 +2356,8 @@ router.get(
 router.use('/venues/:venueId/hybrid-billing', authenticateTokenMiddleware, hybridBillingRoutes)
 // Planes libres C4: «Pagar por transferencia», «Ya te pagué» y sus intentos.
 router.use('/venues/:venueId/plan/transferencia', authenticateTokenMiddleware, planesLibresRoutes)
+// Planes libres E2: «Pagar con tarjeta» un plan v2 (la compra híbrida de hoy con la lista del plan).
+router.use('/venues/:venueId/plan/compra', authenticateTokenMiddleware, compraDePlanRoutes)
 // Planes libres D5: alguien tocó una función que su plan no incluye (de ahí sale el «Sube a <plan>» del correo de fin de plan).
 router.post(
   '/venues/:venueId/plan/toque-cerrado',

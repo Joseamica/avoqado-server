@@ -179,8 +179,8 @@ export async function cotizar(
   }
 }
 
-/** RENOVAR: la versión de su contrato si es la titular de `planId` (mandando, en su gracia o híbrida recién cerrada); si no, null. */
-async function ofertaDeLaTitular(db: Db, venueId: string, planId: string, ahora: Date): Promise<number | null> {
+/** RENOVAR (y la compra con tarjeta de E2): la versión de su contrato si es la titular de `planId` (mandando, en su gracia o híbrida recién cerrada); si no, null. */
+export async function ofertaDeLaTitular(db: Db, venueId: string, planId: string, ahora: Date): Promise<number | null> {
   const manda = await planQueManda(venueId, ahora, db)
   if ((manda.fuente === 'LOCAL' || manda.fuente === 'HIBRIDO') && manda.contratoId) {
     if (manda.planId !== planId) return null

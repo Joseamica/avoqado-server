@@ -1,6 +1,6 @@
 /**
  * Planes libres C4: la dueña paga su plan por transferencia (/api/v1/dashboard/venues/:venueId/plan/transferencia). El token va en el
- * montaje y el permiso en cada ruta (`planesLibres.routes.ts`).
+ * montaje y el permiso en cada ruta (`planesLibres.routes.ts`). E2: la cotización de «Pagar con tarjeta» (`compraDePlan.routes.ts`).
  *
  * Delgado: `zod` revisa la forma (en español) y las reglas son de `intentos.service.ts`, cuyos errores pasan tal cual. En el aviso
  * (multipart) los números llegan como texto.
@@ -9,20 +9,19 @@ import { z } from 'zod'
 import { BadRequestError } from '@/errors/AppError'
 import { avisarPago, instruirTransferencia, misIntentos } from '@/services/planesLibres/pagoManual/intentos.service'
 import { registrarToqueCerrado } from '@/services/planesLibres/toques.service'
+import { cotizarPlan } from '@/services/planesLibres/compraDePlan.service'
 import { asyncHandler } from '@/utils/asyncHandler'
 
 const errorMap: z.ZodErrorMap = () => ({ message: 'Falta este dato o no tiene el formato esperado.' })
 const NO_ADMITIDO = 'Trae un campo que no se conoce.'
 
-function parse<T extends z.ZodTypeAny>(schema: T, input: unknown): z.output<T> {
+function parse<T extends z.ZodTypeAny>(schema: T, input: unknown, codigo = 'TRANSFERENCIA_INVALIDA'): z.output<T> {
   const result = schema.safeParse(input)
   if (!result.success) {
     const issues = result.error.issues.map(issue => ({ path: issue.path.join('.'), message: issue.message }))
-    throw new BadRequestError(
-      `Revisa lo que mandaste: ${issues.map(i => (i.path ? `${i.path}: ` : '') + i.message).join(' ')}`,
-      'TRANSFERENCIA_INVALIDA',
-      { issues },
-    )
+    throw new BadRequestError(`Revisa lo que mandaste: ${issues.map(i => (i.path ? `${i.path}: ` : '') + i.message).join(' ')}`, codigo, {
+      issues,
+    })
   }
   return result.data
 }
@@ -104,6 +103,35 @@ export const avisar = asyncHandler(async (req, res) => {
     archivo: { buffer: req.file.buffer, mimeType: req.file.mimetype },
   })
   res.status(201).json({ success: true, data: r })
+})
+
+const cuerpoDeCompra = z
+  .object(
+    {
+      planId: z.string({ errorMap }).trim().min(1, 'Elige un plan.').max(24, 'Ese plan no existe.'),
+      intervalo: z.enum(['MONTHLY', 'YEARLY'], { errorMap: () => ({ message: 'Elige si pagas cada mes o cada año.' }) }),
+      ligaToken: z
+        .string({ errorMap })
+        .trim()
+        .min(1, 'La liga del plan viene vacía.')
+        .max(200, 'La liga del plan es demasiado larga.')
+        .optional(),
+      keepStaffVenueIds: z
+        .array(z.string({ errorMap }).min(1, 'Falta el identificador de una persona.'), { errorMap })
+        .max(50, 'Elige a lo más 50 personas.')
+        .optional(),
+    },
+    { errorMap },
+  )
+  .strict(NO_ADMITIDO)
+
+/**
+ * `POST /venues/:venueId/plan/compra/cotizar` — E2, «Pagar con tarjeta»: la cotización de la compra híbrida con la lista del plan (la
+ * de su contrato si es la titular). Se acepta con `POST /venues/:venueId/plan/compra/:id/aceptar`.
+ */
+export const cotizarCompra = asyncHandler(async (req, res) => {
+  const cuerpo = parse(cuerpoDeCompra, req.body, 'COMPRA_INVALIDA')
+  res.status(201).json({ success: true, data: await cotizarPlan(req.params.venueId, req.authContext!.userId, cuerpo) })
 })
 
 /** `POST /venues/:venueId/plan/toque-cerrado` — alguien tocó una función que su plan no incluye (D5). Sin cuerpo en la respuesta. */

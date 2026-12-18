@@ -163,6 +163,9 @@ describe('revisarCandadoDemo: reglas por negocio', () => {
     // demos cuenta con que un demo no llega aquí (INALCANZABLES_EN_UN_DEMO de liveDemoCleanup.service.test.ts).
     ['POST', `/api/v1/dashboard/venues/${DEMO}/plan/transferencia`],
     ['POST', `/api/v1/dashboard/venues/${DEMO}/plan/transferencia/aviso`],
+    // Planes libres E2: «Pagar con tarjeta» un plan (la compra híbrida, cobra en Stripe).
+    ['POST', `/api/v1/dashboard/venues/${DEMO}/plan/compra/cotizar`],
+    ['POST', `/api/v1/dashboard/venues/${DEMO}/plan/compra/q1/aceptar`],
     ['PUT', `/api/v1/dashboard/venues/${DEMO}/payment-method`],
     ['POST', `/api/v1/dashboard/venues/${DEMO}/setup-intent`],
     ['POST', `/api/v1/dashboard/venues/${DEMO}/features`],

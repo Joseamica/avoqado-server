@@ -32,6 +32,12 @@ import { assertKeepSelection } from '@/services/dashboard/seatReconciliation.ser
 import { BASIC_PLAN_DEFINITION_WHERE, isBasicPlanDefinition } from './basicPlanAccess'
 import { exigirCompraNuevaPermitida } from '@/services/billing/cotizacionDeLaOferta'
 import { tomarCandadoDeLaOferta } from '@/services/billing/planOffer'
+import {
+  apunteCambio,
+  derechoALaPublicacion,
+  exigirQueSeCobreHoy,
+  type DerechoALaPublicacion,
+} from '@/services/planesLibres/compraDePlan.service'
 
 const errorMap: z.ZodErrorMap = () => ({ message: 'Valor requerido o formato no válido' })
 const codes = z
@@ -328,8 +334,55 @@ async function assertBasicPurchasable(
   if (live) throw new ConflictError('Ya tienes el Básico', 'HYBRID_BASIC_ALREADY')
 }
 
+/**
+ * Planes libres E2: lo que la compra de un plan v2 trae además del carrito; nunca entra al `input` (la aceptación lo vuelve a leer con
+ * el esquema estricto de hoy). Sin nada, la compra de hoy.
+ */
+export interface ContextoDeLaCompra {
+  /** El apunte de cobro al vencer (E5, E8): la compra ya la aceptó la dueña; no exige el interruptor ni la vigente (R8, R36). */
+  cobroAlVencerId?: string | null
+  /** La tarjeta guardada del apunte, que la entrega cobra sin la dueña. */
+  paymentMethodId?: string | null
+  /** La liga de un plan OCULTO (§3.6): entra a la cotización y se vuelve a revisar al aceptar. */
+  ligaToken?: string | null
+}
+
+/**
+ * Planes libres E2 (R19, R26, R34): con qué derecho se compra cada línea de un plan por su id (la titular de su contrato o el apunte de
+ * cobro: la publicación EXACTA, aunque su lista ya apunte a otra). Una línea clásica no lee nada. Con `db` = la tx del candado.
+ */
+async function derechosDelCarrito(
+  db: Prisma.TransactionClient | typeof prisma,
+  venueId: string,
+  publications: { id: string; definition: Prisma.JsonValue }[],
+  cobroAlVencerId: string | null,
+  ahora: Date,
+): Promise<Map<string, Exclude<DerechoALaPublicacion, null>>> {
+  const derechos = new Map<string, Exclude<DerechoALaPublicacion, null>>()
+  for (const publication of publications) {
+    const definition = hybridOfferDefinition.parse(publication.definition)
+    if (definition.kind !== 'PLAN' || !definition.planId) continue
+    const derecho = await derechoALaPublicacion(db, {
+      venueId,
+      publicationId: publication.id,
+      planId: definition.planId,
+      cobroAlVencerId,
+      ahora,
+    })
+    if (derecho) derechos.set(publication.id, derecho)
+  }
+  // El apunte compra UNA línea: la suya.
+  if (cobroAlVencerId && (publications.length !== 1 || derechos.get(publications[0].id) !== 'APUNTE')) throw apunteCambio()
+  return derechos
+}
+
 /** Re-read at acceptance with the same effective timestamp; changes require a new human-reviewed quote. */
-export async function observeHybridQuote(venueId: string, body: z.output<typeof hybridQuoteBody>, effectiveAt: number) {
+export async function observeHybridQuote(
+  venueId: string,
+  body: z.output<typeof hybridQuoteBody>,
+  effectiveAt: number,
+  contexto: ContextoDeLaCompra = {},
+) {
   const now = new Date()
   // Task 12: lo que se vende es la vigente, leída estricta y sin caché ANTES de leer Stripe (dañada → 503 `PLAN_NOT_CONFIGURED`,
   // también para un carrito de una sola función suelta).
@@ -347,11 +400,16 @@ export async function observeHybridQuote(venueId: string, body: z.output<typeof 
   // Final review #2: combined with any other line, the Básico would skip its own rules (and cancel a live Pro).
   if (publications.length > 1 && publications.some(p => isBasicPlanDefinition(p.definition)))
     throw new BadRequestError('El Básico se contrata solo')
+  const derechos = await derechosDelCarrito(prisma, venueId, publications, contexto.cobroAlVencerId ?? null, now)
   const parentListKeys: string[] = []
   for (const publication of publications) {
     const definition = hybridOfferDefinition.parse(publication.definition)
     const blocker = hybridOfferBlocker(
-      { ...publication.campaign, latestPublicationId: publication.campaign.currentPublicationId ?? undefined },
+      {
+        ...publication.campaign,
+        // Con derecho, su publicación aunque la lista ya apunte a otra (lo demás de la lista se revisa igual).
+        latestPublicationId: derechos.has(publication.id) ? publication.id : (publication.campaign.currentPublicationId ?? undefined),
+      },
       { ...publication, renewalKind: definition.terms.renewal.kind },
       venue.organization,
       now,
@@ -392,12 +450,20 @@ export async function observeHybridQuote(venueId: string, body: z.output<typeof 
       tier: definition.kind === 'PLAN' ? (definition.planTier ?? null) : null,
       planId: definition.kind === 'PLAN' ? (definition.planId ?? null) : null,
       basico: isBasicPlanDefinition(publication.definition),
+      derecho: derechos.get(publication.id) ?? null,
+      ligaToken: contexto.ligaToken ?? null,
     })
+    // E2 (R31, R34): con tarjeta, un plan v2 se cobra hoy, salvo que ese plan ya esté cubierto o un prepago lo cubra. El apunte ya
+    // lo decidió (se cobra al vencer). Antes de leer Stripe.
+    if (definition.kind === 'PLAN' && definition.planId && derechos.get(publication.id) !== 'APUNTE')
+      await exigirQueSeCobreHoy(prisma, venueId, definition.planId, now)
   }
   // La versión con la que se cotizó, para TODO carrito (Task 12, Codex r5-1; antes sólo con una línea de plan, b2-r1 #11): entra al
   // hash, y la aceptación la compara con la vigente bajo el candado de la oferta. Sólo con una versión del editor (2 o más); sin ella
-  // el quote conserva la forma de hoy y su hash.
-  const offerVersion = repartos.vigente >= 2 ? repartos.vigente : null
+  // el quote conserva la forma de hoy y su hash. E2: la compra con derecho (la titular o el apunte) cobra la publicación de SU
+  // contrato, no la vigente: no la cita, y la aceptación vuelve a leer su derecho bajo el candado en lugar de compararla.
+  const soloConDerecho = publications.length === 1 && derechos.has(publications[0].id)
+  const offerVersion = repartos.vigente >= 2 && !soloConDerecho ? repartos.vigente : null
   const inventory = await inventarioDeObligaciones(venueId, { limite: Date.now() + 45000, repartos })
   if (inventory.conCambiosProgramados.length)
     throw new ConflictError('Resuelve los cambios de suscripción pendientes antes de continuar.', 'CAMBIOS_PROGRAMADOS')
@@ -454,6 +520,7 @@ export async function observeHybridQuote(venueId: string, body: z.output<typeof 
   const balance = customer && !customer.deleted ? customer.balance : 0
   if (customer && !customer.deleted) await assertHybridBalanceUsable(venueId, customer.id, balance)
   const card = basic && customer ? await resolveBasicCard(customer.id, customer) : null
+  const paymentMethodId = contexto.paymentMethodId || card?.id
   const credit = sources.reduce((sum, source) => sum.add(source.amount), new Prisma.Decimal(0))
   const net = new Prisma.Decimal(composition.total).sub(credit).add(new Prisma.Decimal(balance).div(100))
   const repriced = await repricedFunctions(
@@ -469,8 +536,11 @@ export async function observeHybridQuote(venueId: string, body: z.output<typeof 
     ...(offerVersion !== null ? { offerVersion } : {}),
     input: body,
     // Codex r5 #2 / r6 #1: frozen here, hashed with the rest, read back by provisioning. Snapshot field, never `input`
-    // (acceptance re-parses `input` with the strict public schema). Absent = today's hosted «Pagar».
-    ...(card ? { paymentMethodId: card.id } : {}),
+    // (acceptance re-parses `input` with the strict public schema). Absent = today's hosted «Pagar». E2: the saved card of an
+    // apunte (charged without the owner) goes the same way.
+    ...(paymentMethodId ? { paymentMethodId } : {}),
+    // E2 (§3.6): the link of a hidden plan, re-checked under the lock at acceptance. Snapshot field, absent without it.
+    ...(contexto.ligaToken ? { ligaToken: contexto.ligaToken } : {}),
     effectiveAt,
     credit: credit.toFixed(2),
     dueNow: Prisma.Decimal.max(0, net).toFixed(2),
@@ -483,15 +553,26 @@ export async function observeHybridQuote(venueId: string, body: z.output<typeof 
       detalle: inventory.detalle,
     }),
   }
-  return { quote, venue, publications, card, repartos }
+  return { quote, venue, publications, card, repartos, derechos, soloConDerecho }
 }
 
-export async function createHybridQuote(venueId: string, staffId: string, input: unknown) {
-  assertHybridSalesOpen()
+/**
+ * E2: `cobroAlVencerId` = la cotización del apunte de cobro (E5, E8), con su tarjeta guardada (`paymentMethodId`): no exige el
+ * interruptor de ventas (R8, R36). `ligaToken`: la liga de un plan OCULTO (§3.6). Sin opciones, la de hoy.
+ */
+export async function createHybridQuote(
+  venueId: string,
+  staffId: string,
+  input: unknown,
+  opciones: { paymentMethodId?: string; cobroAlVencerId?: string; ligaToken?: string } = {},
+) {
+  if (opciones.paymentMethodId && !opciones.cobroAlVencerId)
+    throw new Error('createHybridQuote: una tarjeta guardada sólo viaja con el apunte de cobro')
+  if (!opciones.cobroAlVencerId) assertHybridSalesOpen()
   const parsed = hybridQuoteBody.safeParse(input)
   if (!parsed.success) throw new BadRequestError(parsed.error.issues.map(issue => issue.message).join('. '))
   if (parsed.data.keepStaffVenueIds?.length) await assertKeepSelection(venueId, parsed.data.keepStaffVenueIds)
-  const observed = await observeHybridQuote(venueId, parsed.data, Math.floor(Date.now() / 1000))
+  const observed = await observeHybridQuote(venueId, parsed.data, Math.floor(Date.now() / 1000), opciones)
   // A LIST never ends: only promotion lines can cap the review window below five minutes.
   const quoteExpiresAt = new Date(
     Math.min(Date.now() + 5 * 60000, ...observed.publications.flatMap(p => promotionWindow(p.campaign)?.endsAt.getTime() ?? [])),
@@ -504,6 +585,8 @@ export async function createHybridQuote(venueId: string, staffId: string, input:
       quoteHash: hybridHash(observed.quote),
       quoteExpiresAt,
       status: 'QUOTED',
+      // E2: el apunte que compra; `cobroSinLaDuena` se marca al aceptar (su índice único sólo cuenta compras aceptadas).
+      ...(opciones.cobroAlVencerId ? { cobroAlVencerId: opciones.cobroAlVencerId } : {}),
     },
   })
   // The owner sees which card is charged before accepting; its ending is read now and never stored.
@@ -525,8 +608,25 @@ const acceptanceBody = z
   .strict('Campo no admitido')
 export type HybridQuoteSnapshot = Awaited<ReturnType<typeof observeHybridQuote>>['quote']
 
-/** Commits the reservation and accepted terms BEFORE any subscription can be created. */
-export async function acceptHybridQuote(venueId: string, staffId: string, quoteId: string, input: unknown) {
+/**
+ * Commits the reservation and accepted terms BEFORE any subscription can be created.
+ *
+ * E2 (E5, E8): with the apunte of the quote (`cobroAlVencerId`, which must match it), no sales switch; `cobroSinLaDuena` marks the
+ * charge made without the owner (with `importeMaximoCents`, the most it may charge). `alAceptar` runs inside the acceptance
+ * transaction, after its locks, its claim and its audit row: if it throws, nothing is accepted.
+ */
+export async function acceptHybridQuote(
+  venueId: string,
+  staffId: string,
+  quoteId: string,
+  input: unknown,
+  opciones: {
+    cobroAlVencerId?: string
+    cobroSinLaDuena?: boolean
+    importeMaximoCents?: number
+    alAceptar?: (tx: Prisma.TransactionClient, purchase: Prisma.HybridPurchaseGetPayload<Record<string, never>>) => Promise<void>
+  } = {},
+) {
   const parsed = acceptanceBody.safeParse(input)
   if (!parsed.success) throw new BadRequestError(parsed.error.issues.map(issue => issue.message).join('. '))
   const { quoteHash, clientKey } = parsed.data
@@ -538,14 +638,21 @@ export async function acceptHybridQuote(venueId: string, staffId: string, quoteI
       throw new ConflictError('Este intento terminó. Solicita una cotización nueva.')
     return purchase
   }
-  assertHybridSalesOpen()
+  const apunte = purchase.cobroAlVencerId ?? null
+  if ((opciones.cobroAlVencerId ?? null) !== apunte) throw apunteCambio()
+  if (opciones.cobroSinLaDuena && !apunte) throw new Error('acceptHybridQuote: el cobro sin la dueña sólo es de un apunte')
+  if (!apunte) assertHybridSalesOpen()
   if (purchase.quoteExpiresAt <= new Date())
     throw new ConflictError('La cotización venció. Revisa una nueva antes de aceptar.', 'HYBRID_QUOTE_EXPIRED')
   const existingKey = await prisma.hybridPurchase.findUnique({ where: { venueId_clientKey: { venueId, clientKey } } })
   if (existingKey && existingKey.id !== quoteId) throw new ConflictError('Esta llave ya corresponde a otro intento.', 'HYBRID_KEY_REUSED')
   const saved = purchase.quote as unknown as HybridQuoteSnapshot
   if (saved.schemaVersion !== 1) throw new ConflictError('La cotización requiere una versión compatible.')
-  const observed = await observeHybridQuote(venueId, hybridQuoteBody.parse(saved.input), saved.effectiveAt)
+  const observed = await observeHybridQuote(venueId, hybridQuoteBody.parse(saved.input), saved.effectiveAt, {
+    cobroAlVencerId: apunte,
+    paymentMethodId: apunte ? saved.paymentMethodId : undefined,
+    ligaToken: saved.ligaToken,
+  })
   if (observed.quote.paymentMethodId !== saved.paymentMethodId)
     throw new ConflictError('Cambió tu tarjeta; revisa de nuevo', 'HYBRID_QUOTE_STALE')
   if (hybridHash(observed.quote) !== quoteHash)
@@ -606,15 +713,24 @@ export async function acceptHybridQuote(venueId: string, staffId: string, quoteI
       // comparó arriba, bajo el candado de la oferta (Task 12), para todo carrito: una cotización tomada con la v1 se niega desde la
       // primera publicación del editor aunque la v2 haya reusado la misma publicación híbrida (b2-r2 #9). Lo ya aceptado no pasa por aquí.
       // A7: una línea de plan por su id (v2) también: con una v2 vigente la decide `planDisponibleParaVender`.
+      // E2: el derecho a la publicación exacta (la titular o el apunte) se vuelve a leer aquí, con la tx: si cambió, la oferta cambió.
+      const derechos = await derechosDelCarrito(tx, venueId, observed.publications, apunte, now)
+      if (observed.publications.some(p => derechos.get(p.id) !== observed.derechos.get(p.id))) throw offerChanged()
       const lineaDePlan = saved.lines.find(line => line.planTier !== null || line.planId)
+      const publicacionDelPlan = lineaDePlan && observed.publications.find(p => p.id === lineaDePlan.publicationId)
       await exigirCompraNuevaPermitida(tx, {
         venueId,
         tier: lineaDePlan?.planTier ?? null,
         planId: lineaDePlan?.planId ?? null,
         basico,
+        derecho: publicacionDelPlan ? (derechos.get(publicacionDelPlan.id) ?? null) : null,
+        ligaToken: saved.ligaToken ?? null,
       })
+      if (lineaDePlan?.planId && publicacionDelPlan && derechos.get(publicacionDelPlan.id) !== 'APUNTE')
+        await exigirQueSeCobreHoy(tx, venueId, lineaDePlan.planId, now)
       // Task 12: TODO carrito, con la vigente leída bajo el candado de la oferta (arriba); un plan que salió de venta ya lo dijo arriba.
-      if ((saved.offerVersion ?? 1) !== repartos.vigente) throw offerChanged()
+      // E2: la compra con derecho no citó la vigente (cobra la publicación de su contrato); su derecho ya se volvió a leer arriba.
+      if (!observed.soloConDerecho && (saved.offerVersion ?? 1) !== repartos.vigente) throw offerChanged()
       const claimed = await tx.hybridPurchase.updateMany({
         where: { id: quoteId, venueId, status: 'QUOTED', quoteExpiresAt: { gt: now } },
         data: {
@@ -623,6 +739,7 @@ export async function acceptHybridQuote(venueId: string, staffId: string, quoteI
           paymentExpiresAt: new Date(now.getTime() + 23 * 3600000),
           stripeCustomerId: customerId,
           clientKey,
+          ...(opciones.cobroSinLaDuena ? { cobroSinLaDuena: true, importeMaximoCents: opciones.importeMaximoCents ?? null } : {}),
         },
       })
       if (claimed.count !== 1)
@@ -630,11 +747,13 @@ export async function acceptHybridQuote(venueId: string, staffId: string, quoteI
       for (const offer of [...observed.publications].sort((a, b) => a.campaignId.localeCompare(b.campaignId))) {
         const campaign = await tx.hybridCampaign.findUniqueOrThrow({ where: { id: offer.campaignId } })
         const window = promotionWindow(campaign)
+        // E2: con derecho, la publicación de su contrato aunque la lista ya apunte a otra.
+        const conDerecho = derechos.has(offer.id)
         if (
           campaign.status !== 'ACTIVE' ||
           campaign.startsAt > now ||
           (campaign.purpose !== 'LIST' && (!window || window.endsAt <= now)) ||
-          campaign.currentPublicationId !== offer.id
+          (!conDerecho && campaign.currentPublicationId !== offer.id)
         )
           throw offerChanged()
         if (window && campaign.reservedCount + campaign.redeemedCount >= window.capacity)
@@ -655,7 +774,12 @@ export async function acceptHybridQuote(venueId: string, staffId: string, quoteI
           // A LIST: no redemption and no capacity. Same revision, still ACTIVE and still pointing at the quoted price is
           // what serializes this acceptance against a pause or a new price committed after the read above.
           const touched = await tx.hybridCampaign.updateMany({
-            where: { id: campaign.id, revision: campaign.revision, status: 'ACTIVE', currentPublicationId: offer.id },
+            where: {
+              id: campaign.id,
+              revision: campaign.revision,
+              status: 'ACTIVE',
+              ...(conDerecho ? {} : { currentPublicationId: offer.id }),
+            },
             data: { updatedAt: now },
           })
           if (touched.count !== 1) throw offerChanged()
@@ -702,7 +826,9 @@ export async function acceptHybridQuote(venueId: string, staffId: string, quoteI
           data: { quoteHash, dueNow: saved.dueNow, credit: saved.credit, publicationIds: saved.lines.map(line => line.publicationId) },
         },
       })
-      return tx.hybridPurchase.findUniqueOrThrow({ where: { id: quoteId, venueId } })
+      const aceptada = await tx.hybridPurchase.findUniqueOrThrow({ where: { id: quoteId, venueId } })
+      if (opciones.alAceptar) await opciones.alAceptar(tx, aceptada)
+      return aceptada
     },
   )
 }

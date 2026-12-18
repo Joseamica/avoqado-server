@@ -11,9 +11,9 @@
  * (`funcionesDeLaVistaPrevia`) y la reserva de identidades de lista (`L_PLAN_`, `LA_PLAN_`, `lista-plan-`, `lista-anual-plan-`)
  * contra campañas hechas a mano. Además (Codex código r1):
  *  - B5, E2 y E9 venden los planes nuevos en el alta, la compra híbrida y «Tu plan», y la compra híbrida recibe y comprueba la liga
- *    de un plan OCULTO (#2 y #3; hoy no la recibe y el plan OCULTO no se vende por ahí);
- *  - E2 abre también la venta híbrida de Pro y Premium de la v2: hoy, con una v2, toda línea de plan por su id se rechaza a propósito
- *    con `PLAN_FUERA_DE_VENTA` (`exigirCompraNuevaPermitida`) y el catálogo y «Ver ofertas» no la ofrecen (Codex código r2 #1);
+ *    de un plan OCULTO (#2 y #3; E2 la recibe por `cotizarPlan` y la revisa al aceptar; las rutas de `hybrid-billing`, no);
+ *  - E2 abre la venta híbrida de los planes de la v2 (`compraDePlan.service.ts`; con esto apagado, toda línea de plan por su id sigue
+ *    en `PLAN_FUERA_DE_VENTA`, `exigirCompraNuevaPermitida`); falta que el catálogo y «Ver ofertas» la ofrezcan (Codex código r2 #1);
  *  - en esa reserva de identidades de lista (E2), que una promoción ya existente no choque con el `code`/`slug` de un plan nuevo, y
  *    que los ids con `_` al final o doble den un slug aceptable (#5 y #11; `ID_DE_PLAN` los acepta a propósito);
  *  - B4 hace que el tope de Gratis (`getVenueSeatCap` y `assertCanAddSeatsBulk` en `seatCap.service.ts`) lea su plan, y sólo

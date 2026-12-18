@@ -540,6 +540,21 @@ describe('Planes libres B4 (E10): nada clásico se vende encima de una obligaci�
     expect(crear).not.toHaveBeenCalled()
   })
 
+  // E2 (R31): la línea de un plan v2 (por su id, sin tier) es justo cómo se sale de la prueba con tarjeta. Qué se cobra hoy encima de
+  // un contrato local lo decide `exigirQueSeCobreHoy` de la compra (con la tx, bajo el candado), no este 409 de los caminos clásicos.
+  it('una compra HÍBRIDA con la línea de un plan v2 (planId, sin tier) y una PRUEBA local pasa a crear', async () => {
+    prismaMock.contratoLocal.findMany.mockResolvedValue([prueba] as never)
+    await expect(
+      correr({
+        tipo: 'HYBRID',
+        proyecciones: [{ tipo: 'PLAN', tier: null, planId: 'PRO', featureCodes: [] }],
+        reemplaza: [],
+      }),
+    ).resolves.toBe('https://checkout.stripe.com/c/pay/cs_nueva')
+    expect(crear).toHaveBeenCalledTimes(1)
+    expect(prismaMock.contratoLocal.findMany).not.toHaveBeenCalled()
+  })
+
   it('REGRESIÓN: la misma compra HÍBRIDA con plan, sin contratos locales (hoy), crea igual que antes', async () => {
     await expect(correr({ tipo: 'HYBRID', proyecciones: [{ tipo: 'PLAN', tier: 'PRO', featureCodes: [] }], reemplaza: [] })).resolves.toBe(
       'https://checkout.stripe.com/c/pay/cs_nueva',

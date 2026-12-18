@@ -257,11 +257,12 @@ export async function autorizarObligacionNueva<T>(
       // Planes libres (B4, E10 · r4 #6): un Checkout o un cambio clásico no vende encima de una obligación local (prueba, prepago o
       // cortesía, vigente o futura), aunque una fila clásica de mayor rango gane hoy. Todo lo que no es HYBRID se niega (por defecto):
       // hoy las funciones sueltas se compran como HYBRID, así que esto no las frena; una intención nueva tiene que decidirlo aquí.
-      // D8 (Astra #9, el sentido inverso): en la compra híbrida, sólo una línea de PLAN (las de la v2 por `planId` siguen cerradas
-      // hasta E2); lo demás pasa y decide el camino nuevo.
+      // D8 (Astra #9, el sentido inverso): en la compra híbrida, sólo una línea de PLAN por tier (la clásica); lo demás pasa y decide
+      // el camino nuevo. Planes libres E2 (R31): la línea de un plan v2 (por `planId`, sin tier) es como se sale de la prueba con
+      // tarjeta; qué se cobra hoy encima de un contrato local lo decide `exigirQueSeCobreHoy` de la compra, bajo este candado.
       // D8 parada 10 (a): se pregunta con la marca que la barrera ya leyó (bajo este mismo candado, que toma quien crea una), después
       // de comprobar el alta en curso y antes de tocar Stripe. Con «no», las consultas de develop.
-      const chocaConUnPlanLocal = intencion.tipo !== 'HYBRID' || intencion.proyecciones.some(p => p.tipo === 'PLAN')
+      const chocaConUnPlanLocal = intencion.tipo !== 'HYBRID' || intencion.proyecciones.some(p => p.tipo === 'PLAN' && p.tier !== null)
       if (enCurso.conContratosNuevos && chocaConUnPlanLocal && (await hayObligacionLocal(venueId, new Date(), tx)))
         return { rechazo: new AppError(MENSAJE_PLAN_LOCAL_PARA_EL_DUENO, 409, true, PLAN_LOCAL_VIGENTE), auditar: [] }
 

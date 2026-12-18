@@ -187,7 +187,7 @@ async function accesoEnLaFecha(db: Prisma.TransactionClient, venueId: string, co
 async function perdidasAlTerminar(
   db: Prisma.TransactionClient,
   venueId: string,
-  contract: { id: string; planTier: string | null; featureCodes: string[]; createdAt: Date; paidThrough: Date },
+  contract: { id: string; planTier: string | null; planId: string | null; featureCodes: string[]; createdAt: Date; paidThrough: Date },
   r: Repartos,
 ) {
   const sigue = new Set([...(await accesoEnLaFecha(db, venueId, contract.id, contract.paidThrough, r)), ...FREE_TIER_CODES])
