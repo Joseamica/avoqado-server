@@ -369,6 +369,32 @@ export async function recalcularTrasElClasico(tx: Prisma.TransactionClient, venu
 }
 
 /**
+ * Ola 8b (Codex b1d r8): los avisos de Stripe y la cobranza escriben la fila del plan clásico fuera de transacción. `venueConMarca`
+ * es el negocio si tiene contratos nuevos y la fila es de un plan (si no, `null`: la misma escritura de hoy, sin candados). Con él,
+ * la escritura va bajo los candados del plan, en una transacción que termina en `recalcularTrasElClasico`. Nunca se llama a Stripe
+ * adentro. La marca se lee antes de la transacción: sólo se prende y nunca se apaga, así que un «sí» leído antes sigue siendo «sí».
+ */
+export async function escribirElClasico<T>(
+  venueConMarca: string | null,
+  escribir: (db: Pick<Prisma.TransactionClient, 'venueFeature'>) => Promise<T>,
+): Promise<T> {
+  if (!venueConMarca) return escribir(prisma)
+  return prisma
+    .$transaction(
+      async tx => {
+        await tomarCandadosDelPlan(tx, venueConMarca, { esperar: true })
+        const resultado = await escribir(tx)
+        await recalcularTrasElClasico(tx, venueConMarca)
+        return resultado
+      },
+      { timeout: TIMEOUT_CON_ESPERA_DEL_CANDADO_MS },
+    )
+    .catch(e => {
+      throw cobroEnCursoSiVencio(e)
+    })
+}
+
+/**
  * 🔴 R0 (Codex, 21-sep): el vínculo del plan a Stripe, leído ANTES de la transacción para poder consultar a
  * Stripe fuera de ella. Dentro, `escribirPlanSiVinculoIgual` escribe SÓLO si sigue igual.
  */
