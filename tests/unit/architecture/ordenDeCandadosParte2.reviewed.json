@@ -540,6 +540,10 @@
       "clase": "EN_TX",
       "etiqueta": "writeConsent"
     },
+    "src/services/customer/fichaVigente.ts#fichaVigenteEnTx": {
+      "clase": "EN_TX",
+      "etiqueta": "fichaVigenteEnTx"
+    },
     "src/services/customers/clienteVivo.ts#exigirClienteVivo": {
       "clase": "EN_TX",
       "etiqueta": "exigirClienteVivo"
