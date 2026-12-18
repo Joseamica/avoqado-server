@@ -314,3 +314,81 @@ describe('bounded intent recovery', () => {
     expect(prismaMock.hybridRedemption.updateMany).not.toHaveBeenCalled()
   })
 })
+
+// Codex b1e r1 #4: la primera factura de un plan v2 que Stripe cobró y que la entrega no puede verificar abre su caso de dinero (la
+// misma categoría y llave por factura que la renovación pagada sin entregar), pasado su plazo de pago + 1 h. Antes, sólo reintentaba.
+describe('(Codex b1e r1 #4) la primera factura pagada de un plan v2 que no se entrega', () => {
+  const HORA = 3_600_000
+  const noCuadra = () => Object.assign(new Error('no cuadra'), { code: 'HYBRID_DELIVERY_UNVERIFIED' })
+  const compraV2 = (o: Record<string, unknown> = {}) => ({
+    ...purchase,
+    status: 'PAID',
+    stripeSubscriptionId: 'sub',
+    initialInvoiceId: 'in_primera',
+    paymentExpiresAt: new Date(Date.now() - 2 * HORA),
+    contracts: [{ id: 'contrato', planId: 'PRO' }],
+    ...o,
+  })
+  beforeEach(() => {
+    prismaMock.hybridPurchase.findMany.mockResolvedValue([
+      { id: 'purchase', venueId: 'venue', status: 'PAID', nextAttemptAt: new Date(0), attemptCount: 3 },
+    ])
+    prismaMock.hybridPurchase.updateMany.mockResolvedValue({ count: 1 })
+    prismaMock.hybridPurchase.findUnique.mockResolvedValue(compraV2())
+    prismaMock.moneyAnomaly.findFirst.mockReset().mockResolvedValue(null)
+    prismaMock.moneyAnomaly.createMany.mockReset().mockResolvedValue({ count: 1 })
+    retrieveInvoice.mockResolvedValue({ id: 'in_primera', status: 'paid', amount_paid: 57884 })
+    deliver.mockRejectedValue(noCuadra())
+  })
+
+  it('pasado su plazo + 1 h, con la factura pagada → caso de dinero por lo pagado, con la llave de la factura', async () => {
+    await reconcileHybridBatch()
+    expect(prismaMock.moneyAnomaly.createMany).toHaveBeenCalledWith({
+      data: [
+        expect.objectContaining({
+          category: 'PLAN_FACTURA_PAGADA_SIN_ENTREGAR',
+          stripeEventId: 'factura-pagada-sin-entregar:in_primera',
+          venueId: 'venue',
+          amount: '578.84',
+        }),
+      ],
+      skipDuplicates: true,
+    })
+    // El reintento sigue igual: el caso no cierra la compra.
+    expect(prismaMock.hybridPurchase.update).toHaveBeenCalledWith(
+      expect.objectContaining({ data: expect.objectContaining({ lastIssue: 'HYBRID_DELIVERY_UNVERIFIED' }) }),
+    )
+  })
+
+  it('REGRESIÓN: antes de su plazo + 1 h, con la factura sin pagar, en una campaña v1 o con el caso ya abierto → no abre otro', async () => {
+    prismaMock.hybridPurchase.findUnique.mockResolvedValue(compraV2({ paymentExpiresAt: new Date(Date.now() - HORA / 2) }))
+    await reconcileHybridBatch()
+    prismaMock.hybridPurchase.findUnique.mockResolvedValue(compraV2({ contracts: [{ id: 'contrato', planId: null }] }))
+    await reconcileHybridBatch()
+    prismaMock.hybridPurchase.findUnique.mockResolvedValue(compraV2())
+    retrieveInvoice.mockResolvedValue({ id: 'in_primera', status: 'open', amount_paid: 0 })
+    await reconcileHybridBatch()
+    expect(prismaMock.moneyAnomaly.createMany).not.toHaveBeenCalled()
+    retrieveInvoice.mockClear()
+    prismaMock.moneyAnomaly.findFirst.mockResolvedValue({ id: 'caso' })
+    await reconcileHybridBatch()
+    expect(retrieveInvoice).not.toHaveBeenCalled()
+    expect(prismaMock.moneyAnomaly.createMany).not.toHaveBeenCalled()
+  })
+
+  it('REGRESIÓN: una compra ya entregada (COMPLETED) no abre caso por su primera factura; si el detector falla, el lote sigue', async () => {
+    prismaMock.hybridPurchase.findUnique.mockResolvedValue(compraV2({ status: 'COMPLETED' }))
+    retrieveSub.mockResolvedValue({ id: 'sub', latest_invoice: 'in_renovacion' })
+    await reconcileHybridBatch()
+    expect(prismaMock.moneyAnomaly.createMany).not.toHaveBeenCalled()
+
+    prismaMock.hybridPurchase.findMany.mockResolvedValue([
+      { id: 'purchase', venueId: 'venue', status: 'PAID', nextAttemptAt: new Date(0), attemptCount: 3 },
+      { id: 'otra', venueId: 'venue', status: 'PAID', nextAttemptAt: new Date(0), attemptCount: 3 },
+    ])
+    prismaMock.hybridPurchase.findUnique.mockResolvedValue(compraV2())
+    retrieveInvoice.mockRejectedValue(new Error('Stripe caído'))
+    await expect(reconcileHybridBatch()).resolves.toBeUndefined()
+    expect(deliver).toHaveBeenCalledWith('venue', 'otra', 'in_primera')
+  })
+})

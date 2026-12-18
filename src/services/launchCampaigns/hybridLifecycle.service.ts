@@ -317,6 +317,11 @@ export async function reconcileHybridBatch() {
         code,
         attempt: row.attemptCount + 1,
       })
+      // Codex b1e r1 #4: la primera factura de un plan v2 pagada y sin entregar pasado su plazo abre su caso de dinero. Su falla no frena
+      // el lote: la siguiente vuelta lo repite.
+      await import('@/services/planesLibres/barrido.service')
+        .then(m => m.abrirCasoDeCompraPagadaSinEntregar(row.venueId, row.id, code))
+        .catch(detectorError => logger.warn('Hybrid purchase money-case check failed', { purchaseId: row.id, error: detectorError }))
     }
   }
 }

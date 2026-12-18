@@ -357,6 +357,59 @@ async function abrirCasoDeFacturaSinEntregar(venueId: string, h: SuscripcionDelC
 }
 
 /**
+ * Codex b1e r1 #4: la PRIMERA factura de una compra de un plan v2 (todavía sin entregar: no COMPLETED) que Stripe cobró y que, pasado su
+ * plazo de pago + 1 h, sigue sin entregarse abre el mismo caso de dinero que una renovación pagada sin entregar (misma categoría y llave
+ * por factura: uno solo por factura). Lo llama el conciliador de compras cuando su reintento falla; antes del plazo, sin la factura
+ * pagada, con el caso ya abierto o en una compra de campaña v1 (contratos sin `planId`) no abre nada. Las renovaciones las cubre el corte.
+ */
+export async function abrirCasoDeCompraPagadaSinEntregar(venueId: string, purchaseId: string, problema: string): Promise<void> {
+  const compra = await prisma.hybridPurchase.findUnique({
+    where: { id: purchaseId, venueId },
+    select: {
+      status: true,
+      initialInvoiceId: true,
+      stripeSubscriptionId: true,
+      paymentExpiresAt: true,
+      contracts: { select: { id: true, planId: true }, orderBy: { id: 'asc' }, take: 9 },
+    },
+  })
+  if (!compra?.initialInvoiceId || !compra.paymentExpiresAt || compra.status === 'COMPLETED') return
+  if (compra.paymentExpiresAt.getTime() + MARGEN_DEL_PLAZO_MS > Date.now()) return
+  if (!compra.contracts.length || compra.contracts.some(c => !c.planId)) return
+  const key = `factura-pagada-sin-entregar:${compra.initialInvoiceId}`
+  if (
+    await prisma.moneyAnomaly.findFirst({ where: { stripeEventId: key, category: CATEGORIA_FACTURA_SIN_ENTREGAR }, select: { id: true } })
+  )
+    return
+  const factura = await stripe.invoices.retrieve(compra.initialInvoiceId, {}, STRIPE_DENTRO_DEL_CANDADO)
+  if (factura.status !== 'paid') return
+  logger.error('🚨 La primera factura pagada de un plan no se pudo entregar pasado su plazo; queda un caso de dinero', {
+    venueId,
+    purchaseId,
+    problema,
+  })
+  await abrirCasos(prisma, [
+    {
+      category: CATEGORIA_FACTURA_SIN_ENTREGAR,
+      key,
+      venueId,
+      amount: new Prisma.Decimal(factura.amount_paid).div(100).toFixed(2),
+      expectedState: {
+        texto: 'La compra pagada de un plan se entrega como su primer periodo',
+        compra: purchaseId,
+        suscripcion: compra.stripeSubscriptionId,
+      },
+      observedState: {
+        texto:
+          'Stripe cobró la compra del plan y, pasado su plazo, no se pudo entregar. Revisa la factura en Stripe: entrégale el plan o devuélvela',
+        factura: compra.initialInvoiceId,
+        problema,
+      },
+    },
+  ])
+}
+
+/**
  * Cancela la suscripción sin facturar ni prorratear, una sola vez: anotada en el diario de pasos, con la llave del paso. Ya cancelada
  * (el «Quitar tarjeta» de los 3 días, o la cobranza de Stripe), el corte la lee y no vuelve a llamar a Stripe.
  */
