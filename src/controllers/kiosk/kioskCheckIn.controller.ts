@@ -24,6 +24,7 @@ import {
   kioskCheckInReservation,
 } from '@/services/reservation/kioskCheckIn.service'
 import { BadRequestError, NotFoundError, UnauthorizedError } from '@/errors/AppError'
+import { paqueteMostradoSchema } from '@/schemas/dashboard/creditPack.schema'
 import { kioscoConCodigo } from '@/services/reservation/kioskCapacidad'
 import { consumeKioskQr, issueKioskQrKey } from '@/services/reservation/kioskQr.service'
 import { codigoRequerido, confirmKioskCode, estadoDelCodigo, requestKioskCode } from '@/services/reservation/kioskCheckInCode.service'
@@ -376,7 +377,8 @@ const packCheckoutBody = z.object({
   // en la ficha de «+52 4920123456» (Codex r2, D3). El kiosco ya no deja mandar uno así.
   phone: z.string().regex(/^\+\d{11,15}$/, 'Escribe tu teléfono completo'),
   // Lo que el kiosco enseñó; opcional (apps viejas). Si cambió en el catálogo, el servicio contesta «El paquete cambió».
-  shown: z.object({ priceCents: z.number().int().min(0), validityDays: z.number().int().nullable() }).optional(),
+  // hz:79185340:D6: el mismo esquema que la página de reservas, con `startsOnFirstClass` opcional.
+  shown: paqueteMostradoSchema.optional(),
 })
 
 /**

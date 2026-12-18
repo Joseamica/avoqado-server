@@ -29,7 +29,15 @@ export function veredictoDelSaldo(
   return venceAntes ? { sirve: false, motivo: 'VENCE_ANTES' } : dejaFuera
 }
 
-/** Un paquete EN VENTA, comprado ahora, ¿sigue vigente al empezar el horario? Entrega + `validityDays` × 24 h, como `fulfillPurchase`. */
-export function llegaAlHorario(pack: { validityDays: number | null }, startsAt: Date, ahora = Date.now()): boolean {
+/**
+ * Un paquete EN VENTA, comprado ahora, ¿sigue vigente al empezar el horario? Entrega + `validityDays` × 24 h, como `fulfillPurchase`.
+ * hz:79185340:D6: «desde la primera clase» siempre llega: la clase para la que se compra es la que lo estrena.
+ */
+export function llegaAlHorario(
+  pack: { validityDays: number | null; validityStartsOnFirstClass?: boolean },
+  startsAt: Date,
+  ahora = Date.now(),
+): boolean {
+  if (pack.validityStartsOnFirstClass) return true
   return !pack.validityDays || ahora + pack.validityDays * 24 * 60 * 60 * 1000 > startsAt.getTime()
 }

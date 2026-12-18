@@ -306,6 +306,9 @@ export async function lookupCustomerCredits(
   }
 }
 
+/** Lo que la lista enseñó antes de cobrar (kiosco y página de reservas); `startsOnFirstClass` desde hz:79185340:D6. */
+export type PaqueteMostrado = { priceCents: number; validityDays: number | null; startsOnFirstClass?: boolean }
+
 /**
  * Create a Stripe Checkout Session for purchasing a credit pack
  */
@@ -323,7 +326,7 @@ export async function createCheckoutSession(
    */
   identity?: {
     customerId?: string | null
-    shown?: { priceCents: number; validityDays: number | null }
+    shown?: PaqueteMostrado
     /** `'kiosk'` = el QR de la D3: la página `/compra` y el WhatsApp sólo existen para esas sesiones. */
     source?: 'kiosk'
     /** hz:cc60a312:D1: la clase para la que se compra, desde su confirmación. Se coteja con su hora ACTUAL. */
@@ -361,8 +364,15 @@ export async function createCheckoutSession(
 
   // Kiosco: lo que la alumna vio en pantalla debe ser lo que se cobra. El cotejo va con ESTA fila, la
   // misma que arma el precio de Stripe: una lectura aparte dejaría colar una edición entre las dos.
+  // hz:79185340:D6: también «desde la primera clase», si quien enseñó la lista lo manda (un cliente anterior no lo manda).
   const shown = identity?.shown
-  if (shown && (new Prisma.Decimal(pack.price).mul(100).toNumber() !== shown.priceCents || pack.validityDays !== shown.validityDays)) {
+  const desdeLaPrimera = pack.validityStartsOnFirstClass === true && !!pack.validityDays
+  if (
+    shown &&
+    (new Prisma.Decimal(pack.price).mul(100).toNumber() !== shown.priceCents ||
+      pack.validityDays !== shown.validityDays ||
+      (shown.startsOnFirstClass !== undefined && shown.startsOnFirstClass !== desdeLaPrimera))
+  ) {
     throw new ConflictError('El paquete cambió. Revísalo antes de pagar.', 'KIOSK_PACK_CHANGED')
   }
 
@@ -438,6 +448,8 @@ export async function createCheckoutSession(
     ...(identity?.source ? { source: identity.source } : {}),
     ...(phone ? { customerPhone: phone } : {}),
     ...(email ? { customerEmail: email } : {}),
+    // hz:79185340:D6: si la foto no cabe, esta llave dice lo que se vendió (modo y días); sin ella se entrega normal.
+    ...(desdeLaPrimera ? { firstClass: String(pack.validityDays) } : {}),
   }
   const trozos = fotoDelPaquete ? fotoEnMetadata(fotoDelPaquete) : {}
   const cabe = !!fotoDelPaquete && Object.keys(datos).length + Object.keys(trozos).length <= LLAVES_DE_STRIPE
@@ -508,7 +520,7 @@ export async function createKioskPackCheckout(args: {
   packId: string
   phone: string
   /** Lo que el kiosco le enseñó a la alumna; ausente en apps viejas. */
-  shown?: { priceCents: number; validityDays: number | null }
+  shown?: PaqueteMostrado
 }): Promise<{ url: string; sessionId: string; expiresAt: string | null }> {
   const { venueId, packId, phone, shown } = args
   const venue = await prisma.venue.findUnique({ where: { id: venueId }, select: { slug: true } })
@@ -876,12 +888,16 @@ export async function fulfillPurchase(checkoutSessionId: string, connectAccountI
   // hz:e681e423:D1: se entrega lo que había al abrir el pago (la foto de la metadata), aunque la dueña lo haya editado
   // mientras tanto. Cada renglón se liga al renglón de HOY del mismo producto si sigue en el paquete. Sin foto (sesión
   // de antes de esto), el paquete vigente, como siempre.
+  // hz:79185340:D6: «desde la primera clase» también es lo que se cobró. Con foto, lo dice la foto; sin foto (no cupo), la llave
+  // `firstClass` con los días vendidos; sin las dos, normal, aunque el paquete hoy lo tenga prendido.
   const fotoCobrada = fotoDeMetadata(metadata, pack.id)
+  const diasDesdeLaPrimera = /^\d+$/.test(metadata.firstClass ?? '') ? Number(metadata.firstClass) : 0
   const entregar = fotoCobrada
     ? {
         id: pack.id,
         name: fotoCobrada.name,
         validityDays: fotoCobrada.validityDays,
+        validityStartsOnFirstClass: fotoCobrada.validityStartsOnFirstClass === true,
         items: fotoCobrada.items.map(i => ({
           id: pack.items.find(it => it.productId === i.productId)?.id ?? null,
           productId: i.productId,
@@ -889,14 +905,15 @@ export async function fulfillPurchase(checkoutSessionId: string, connectAccountI
           unlimited: !!i.unlimited,
         })),
       }
-    : pack
+    : diasDesdeLaPrimera > 0
+      ? { ...pack, validityDays: diasDesdeLaPrimera, validityStartsOnFirstClass: true }
+      : { ...pack, validityStartsOnFirstClass: false }
 
   // Create everything in a transaction
   const { purchase, receiptSnapshot } = await withDeadlockRetry(
     async tx => {
       // Calculate expiration. D679 (Codex código r1 #3): un renglón Ilimitado sin vigencia es una lectura partida; se relee aquí.
-      const validityDays = await vigenciaAlEntregar(tx, entregar)
-      const expiresAt = validityDays ? new Date(Date.now() + validityDays * 24 * 60 * 60 * 1000) : null
+      const { expiresAt, daysFromFirstClass } = await vigenciaAlEntregar(tx, entregar)
 
       // La foto del recibo (código r1 y r2 #16), con los MISMOS renglones del paquete con que se entregan las clases y en la
       // misma transacción: un folio nunca cambia de paquete si la dueña renombra algo después. Si los nombres no se pueden
@@ -949,6 +966,7 @@ export async function fulfillPurchase(checkoutSessionId: string, connectAccountI
           ...(currency ? { currency } : {}),
           receiptSnapshot: foto as unknown as Prisma.InputJsonValue,
           expiresAt,
+          ...(daysFromFirstClass ? { daysFromFirstClass } : {}),
           status: CreditPurchaseStatus.ACTIVE,
         },
       })

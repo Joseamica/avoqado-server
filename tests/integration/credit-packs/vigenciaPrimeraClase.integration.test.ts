@@ -6,6 +6,7 @@
  * dos a la vez. Zona del negocio: Ciudad de México; 30 días.
  * Tarea 3: los cambios de horario (el estudio mueve la clase, la cita cambia de hora, cambiar de clase) y el Ilimitado que no se reserva
  * al revés (`exigirPeriodo`, `noAntesDe`), también dos a la vez.
+ * Tarea 4: la venta en el POS (con y sin foto) nace sin estrenar, y editar el paquete después de vender no toca lo vendido.
  */
 process.env.NODE_ENV = process.env.NODE_ENV || 'test'
 process.env.ACCESS_TOKEN_SECRET = process.env.ACCESS_TOKEN_SECRET || 'test-access-secret'
@@ -48,7 +49,9 @@ import { updateClassSession } from '@/services/dashboard/classSession.dashboard.
 import { lookupCustomerCredits } from '@/services/dashboard/creditPack.public.service'
 import { mintRescheduleAppointmentHold } from '@/services/reservation/appointmentSlotHold.service'
 import { undoNoShow } from '@/services/reservation/undoNoShow.service'
-import { redeemItemManually } from '@/services/dashboard/creditPack.dashboard.service'
+import { redeemItemManually, updateCreditPack } from '@/services/dashboard/creditPack.dashboard.service'
+import { sellPackInPerson } from '@/services/mobile/creditPack.mobile.service'
+import { firmarFotoDelPaquete, leerFotoDelPaquete } from '@/services/shared/creditPacksOnPaidOrder'
 import { addCivilDays, venueDayKey } from '@/utils/venueDateKeys'
 import { isDeadlockError } from '@/utils/serializableRetry'
 import { elSaldo, enFila, sinReintentoPorInterbloqueo } from './enFila'
@@ -1063,6 +1066,83 @@ describe('hz:79185340:D6 · recalcularVigencia (base real)', () => {
           },
         )
       })
+    })
+  })
+
+  describe('tarea 4: vender en el POS y editar después de vender', () => {
+    const DIA = 24 * H
+    let paquete: string
+    beforeEach(async () => {
+      paquete = (
+        await prisma.creditPack.create({
+          data: {
+            venueId: venueId!,
+            name: 'Desde la primera',
+            price: new Prisma.Decimal(1000),
+            validityDays: 30,
+            validityStartsOnFirstClass: true,
+            items: { create: [{ productId: yoga, quantity: 10 }] },
+          },
+          select: { id: true },
+        })
+      ).id
+    })
+    const elPaquete = () => prisma.creditPack.findUniqueOrThrow({ where: { id: paquete }, include: { items: true } })
+    const laCompra = (id: string) =>
+      prisma.creditPackPurchase.findUniqueOrThrow({ where: { id }, select: { expiresAt: true, daysFromFirstClass: true, updatedAt: true } })
+    const vender = (foto?: ReturnType<typeof leerFotoDelPaquete>) => sellPackInPerson(venueId!, paquete, ana, staffVenueId, { foto })
+
+    it('POS sin foto, con el interruptor → sin estrenar: expiresAt null y daysFromFirstClass 30', async () => {
+      const c = await vender()
+      expect(await laCompra(c.id)).toMatchObject({ expiresAt: null, daysFromFirstClass: 30 })
+    })
+
+    it('POS sin foto, apagado → como hoy: vence en 30 días', async () => {
+      await updateCreditPack(venueId!, paquete, { validityStartsOnFirstClass: false })
+      const antes = Date.now()
+      const c = await vender()
+      const compra = await laCompra(c.id)
+      expect(compra.daysFromFirstClass).toBeNull()
+      expect(compra.expiresAt!.getTime()).toBeGreaterThanOrEqual(antes + 30 * DIA - 1000)
+    })
+
+    it('🔴 POS con foto: la dueña lo apaga y lo baja a 15 días antes de entregar → se entrega lo de la foto', async () => {
+      const foto = leerFotoDelPaquete(firmarFotoDelPaquete(await elPaquete()))
+      expect(foto).toMatchObject({ validityDays: 30, validityStartsOnFirstClass: true })
+      await updateCreditPack(venueId!, paquete, { validityDays: 15, validityStartsOnFirstClass: false })
+      const c = await vender(foto)
+      expect(await laCompra(c.id)).toMatchObject({ expiresAt: null, daysFromFirstClass: 30 })
+    })
+
+    it('🔴 editar el paquete después de vender (apagarlo, cambiar los días, quitarlos) → lo vendido no cambia', async () => {
+      const sinEstrenar = await vender()
+      const estrenada = await vender()
+      // Ya canjeó su primera clase: su fecha la puso la regla (aquí, a mano).
+      await prisma.creditPackPurchase.update({ where: { id: estrenada.id }, data: { expiresAt: new Date(FIN_14_FEB) } })
+      const antes = [await laCompra(sinEstrenar.id), await laCompra(estrenada.id)]
+
+      await updateCreditPack(venueId!, paquete, { validityDays: 15 })
+      await updateCreditPack(venueId!, paquete, { validityStartsOnFirstClass: false })
+      await updateCreditPack(venueId!, paquete, { validityDays: null })
+
+      expect(
+        await prisma.creditPack.findUniqueOrThrow({
+          where: { id: paquete },
+          select: { validityDays: true, validityStartsOnFirstClass: true },
+        }),
+      ).toEqual({ validityDays: null, validityStartsOnFirstClass: false })
+      expect([await laCompra(sinEstrenar.id), await laCompra(estrenada.id)]).toEqual(antes)
+      expect(antes.map(c => c.daysFromFirstClass)).toEqual([30, 30])
+    })
+
+    it('un POS viejo manda validityDays: null sin el interruptor → queda apagado, sin error', async () => {
+      await updateCreditPack(venueId!, paquete, { validityDays: null })
+      expect(
+        await prisma.creditPack.findUniqueOrThrow({
+          where: { id: paquete },
+          select: { validityDays: true, validityStartsOnFirstClass: true },
+        }),
+      ).toEqual({ validityDays: null, validityStartsOnFirstClass: false })
     })
   })
 })

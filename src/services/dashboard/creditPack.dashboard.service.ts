@@ -124,6 +124,7 @@ export async function createCreditPack(
     price: number
     currency?: string
     validityDays?: number
+    validityStartsOnFirstClass?: boolean
     maxPerCustomer?: number
     displayOrder?: number
     badgeText?: string | null
@@ -195,6 +196,8 @@ export async function createCreditPack(
       price: new Prisma.Decimal(data.price),
       currency: data.currency || 'MXN',
       validityDays: data.validityDays,
+      // hz:79185340:D6: sin días no hay qué contar desde la primera clase; se guarda apagado, sin error.
+      validityStartsOnFirstClass: data.validityStartsOnFirstClass === true && !!data.validityDays,
       maxPerCustomer: data.maxPerCustomer,
       displayOrder: data.displayOrder || 0,
       badgeText: data.badgeText || null,
@@ -235,6 +238,7 @@ export async function updateCreditPack(
     price?: number
     currency?: string
     validityDays?: number | null
+    validityStartsOnFirstClass?: boolean
     maxPerCustomer?: number | null
     displayOrder?: number
     active?: boolean
@@ -283,10 +287,18 @@ export async function updateCreditPack(
     await tx.$queryRaw`SELECT id FROM "CreditPack" WHERE id = ${id} AND "venueId" = ${venueId} FOR UPDATE`
     const vigente = await tx.creditPack.findUnique({
       where: { id },
-      select: { validityDays: true, items: { select: { id: true, productId: true, quantity: true, unlimited: true } } },
+      select: {
+        validityDays: true,
+        validityStartsOnFirstClass: true,
+        items: { select: { id: true, productId: true, quantity: true, unlimited: true } },
+      },
     })
     const actuales = vigente?.items ?? []
     const vigencia = data.validityDays !== undefined ? data.validityDays : vigente?.validityDays
+    // hz:79185340:D6: el interruptor sólo vale con días. Sin el campo se conserva; un POS viejo que manda `validityDays: null` lo
+    // apaga sin error. Lo ya vendido no se toca: cada compra guardó sus días al venderse.
+    const desdeLaPrimera = !!vigencia && (data.validityStartsOnFirstClass ?? vigente?.validityStartsOnFirstClass ?? false)
+    const tocaElInterruptor = data.validityStartsOnFirstClass !== undefined || data.validityDays !== undefined
     let quedaIlimitado = actuales.some(item => item.unlimited)
 
     // Update items if provided
@@ -352,6 +364,7 @@ export async function updateCreditPack(
         ...(data.price !== undefined && { price: new Prisma.Decimal(data.price) }),
         ...(data.currency !== undefined && { currency: data.currency }),
         ...(data.validityDays !== undefined && { validityDays: data.validityDays }),
+        ...(tocaElInterruptor && { validityStartsOnFirstClass: desdeLaPrimera }),
         ...(data.maxPerCustomer !== undefined && { maxPerCustomer: data.maxPerCustomer }),
         ...(data.displayOrder !== undefined && { displayOrder: data.displayOrder }),
         ...(data.active !== undefined && { active: data.active }),

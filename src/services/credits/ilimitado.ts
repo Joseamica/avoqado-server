@@ -130,19 +130,36 @@ export function marcaDelRenglon(pedido: { unlimited?: boolean }, actual: { unlim
  * dos consultas: puede ver la vigencia vieja (vacía) y los renglones ya Ilimitados. La edición escribe las dos cosas juntas, así
  * que ante un renglón Ilimitado sin vigencia se relee la vigente DENTRO de la transacción de la entrega. Si aun así no tiene, no se
  * entrega un Ilimitado eterno. Un paquete normal no se toca.
+ *
+ * hz:79185340:D6: devuelve la fecha y no el número. Con «desde la primera clase» la compra nace sin estrenar: sin fecha y con sus
+ * días (`daysFromFirstClass`); la fecha la pone su primera clase. La relectura trae los dos campos juntos.
  */
 export async function vigenciaAlEntregar(
   tx: {
     creditPack: {
-      findUnique: (a: { where: { id: string }; select: { validityDays: true } }) => Promise<{ validityDays: number | null } | null>
+      findUnique: (a: {
+        where: { id: string }
+        select: { validityDays: true; validityStartsOnFirstClass: true }
+      }) => Promise<{ validityDays: number | null; validityStartsOnFirstClass: boolean } | null>
     }
   },
-  pack: { id: string; validityDays: number | null; items: { unlimited?: boolean }[] },
-): Promise<number | null> {
-  if (pack.validityDays || !pack.items.some(item => item.unlimited)) return pack.validityDays
-  const vigente = (await tx.creditPack.findUnique({ where: { id: pack.id }, select: { validityDays: true } }))?.validityDays ?? null
-  if (!vigente) throw errorIlimitado('CREDIT_UNLIMITED_NEEDS_VALIDITY')
-  return vigente
+  pack: { id: string; validityDays: number | null; validityStartsOnFirstClass?: boolean; items: { unlimited?: boolean }[] },
+  ahora: Date = new Date(),
+): Promise<{ expiresAt: Date | null; daysFromFirstClass: number | null }> {
+  let dias = pack.validityDays
+  let desdeLaPrimera = pack.validityStartsOnFirstClass === true
+  if (!dias && pack.items.some(item => item.unlimited)) {
+    const vigente = await tx.creditPack.findUnique({
+      where: { id: pack.id },
+      select: { validityDays: true, validityStartsOnFirstClass: true },
+    })
+    if (!vigente?.validityDays) throw errorIlimitado('CREDIT_UNLIMITED_NEEDS_VALIDITY')
+    dias = vigente.validityDays
+    desdeLaPrimera = vigente.validityStartsOnFirstClass
+  }
+  if (!dias) return { expiresAt: null, daysFromFirstClass: null }
+  if (desdeLaPrimera) return { expiresAt: null, daysFromFirstClass: dias }
+  return { expiresAt: new Date(ahora.getTime() + dias * 24 * 60 * 60 * 1000), daysFromFirstClass: null }
 }
 
 /**

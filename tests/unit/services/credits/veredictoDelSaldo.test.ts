@@ -85,4 +85,10 @@ describe('llegaAlHorario (paquete en venta)', () => {
   it('sin vigencia siempre llega', () => {
     expect(llegaAlHorario({ validityDays: null }, new Date('2030-01-01T00:00:00Z'), ahora)).toBe(true)
   })
+
+  it('hz:79185340:D6: desde la primera clase → siempre llega (la clase para la que compra la estrena)', () => {
+    const en40Dias = new Date(ahora + 40 * 24 * 60 * 60 * 1000)
+    expect(llegaAlHorario({ validityDays: 3, validityStartsOnFirstClass: true }, en40Dias, ahora)).toBe(true)
+    expect(llegaAlHorario({ validityDays: 3, validityStartsOnFirstClass: false }, en40Dias, ahora)).toBe(false)
+  })
 })

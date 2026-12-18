@@ -661,6 +661,83 @@ describe('Credit Pack Dashboard Service', () => {
   })
 
   // ==========================================
+  // hz:79185340:D6 · «Contar los días desde la primera clase reservada»
+  // ==========================================
+
+  describe('vigencia desde la primera clase (hz:79185340:D6)', () => {
+    const alta = (extra: Record<string, unknown>) =>
+      createCreditPack('venue-123', { name: '10 clases', price: 1000, items: [{ productId: 'product-123', quantity: 10 }], ...extra })
+    const guardado = (fn: jest.Mock) => (fn.mock.calls[0][0] as any).data
+
+    beforeEach(() => {
+      prismaMock.product.findMany.mockResolvedValue([{ id: 'product-123' }])
+      prismaMock.creditPack.create.mockResolvedValue(createMockPack())
+      prismaMock.creditPack.findFirst.mockResolvedValue(createMockPack({ price: new Decimal(1000) }))
+      prismaMock.creditPack.update.mockResolvedValue(createMockPack())
+    })
+    /** Lo que había guardado antes del cambio (lo lee bajo el candado). */
+    const antes = (validityDays: number | null, validityStartsOnFirstClass: boolean) =>
+      prismaMock.creditPack.findUnique.mockResolvedValue({ validityDays, validityStartsOnFirstClass, items: [] } as any)
+
+    it('alta con el interruptor y 30 días → se guarda prendido', async () => {
+      await alta({ validityDays: 30, validityStartsOnFirstClass: true })
+      expect(guardado(prismaMock.creditPack.create)).toMatchObject({ validityDays: 30, validityStartsOnFirstClass: true })
+    })
+
+    it('alta con el interruptor y sin días → se guarda apagado, sin error', async () => {
+      await alta({ validityStartsOnFirstClass: true })
+      expect(guardado(prismaMock.creditPack.create)).toMatchObject({ validityStartsOnFirstClass: false })
+    })
+
+    it('alta sin el campo → apagado, como hoy', async () => {
+      await alta({ validityDays: 30 })
+      expect(guardado(prismaMock.creditPack.create)).toMatchObject({ validityDays: 30, validityStartsOnFirstClass: false })
+    })
+
+    it('edición sin el campo → no lo cambia', async () => {
+      antes(30, true)
+      await updateCreditPack('venue-123', 'pack-123', { name: 'Otro nombre' })
+      expect(guardado(prismaMock.creditPack.update)).not.toHaveProperty('validityStartsOnFirstClass')
+    })
+
+    it('edición que sólo cambia los días (30 → 15) → sigue prendido', async () => {
+      antes(30, true)
+      await updateCreditPack('venue-123', 'pack-123', { validityDays: 15 })
+      expect(guardado(prismaMock.creditPack.update)).toMatchObject({ validityDays: 15, validityStartsOnFirstClass: true })
+    })
+
+    it('🔴 un POS viejo manda validityDays: null sin el interruptor → queda apagado, sin error', async () => {
+      antes(30, true)
+      await updateCreditPack('venue-123', 'pack-123', { validityDays: null })
+      expect(guardado(prismaMock.creditPack.update)).toMatchObject({ validityDays: null, validityStartsOnFirstClass: false })
+    })
+
+    it('prenderlo en un paquete que ya tiene 30 días → prendido; con validityDays: null en la misma edición → apagado', async () => {
+      antes(30, false)
+      await updateCreditPack('venue-123', 'pack-123', { validityStartsOnFirstClass: true })
+      expect(guardado(prismaMock.creditPack.update)).toMatchObject({ validityStartsOnFirstClass: true })
+
+      prismaMock.creditPack.update.mockClear()
+      await updateCreditPack('venue-123', 'pack-123', { validityStartsOnFirstClass: true, validityDays: null })
+      expect(guardado(prismaMock.creditPack.update)).toMatchObject({ validityStartsOnFirstClass: false })
+    })
+
+    it('prenderlo en un paquete sin días → apagado', async () => {
+      antes(null, false)
+      await updateCreditPack('venue-123', 'pack-123', { validityStartsOnFirstClass: true })
+      expect(guardado(prismaMock.creditPack.update)).toMatchObject({ validityStartsOnFirstClass: false })
+    })
+
+    it('apagarlo → apagado; editar el paquete no toca las compras ya vendidas', async () => {
+      antes(30, true)
+      await updateCreditPack('venue-123', 'pack-123', { validityStartsOnFirstClass: false })
+      expect(guardado(prismaMock.creditPack.update)).toMatchObject({ validityStartsOnFirstClass: false })
+      expect(prismaMock.creditPackPurchase.update).not.toHaveBeenCalled()
+      expect(prismaMock.creditPackPurchase.updateMany).not.toHaveBeenCalled()
+    })
+  })
+
+  // ==========================================
   // deactivateCreditPack
   // ==========================================
 
