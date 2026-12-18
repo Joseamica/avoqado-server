@@ -167,10 +167,12 @@ it('guardar, confirmar y webhook a la vez, cambiar a anual, reemplazar, una vent
   ])
 
   // 4. Quitar: el apunte queda QUITADO, la revisión sube y su tarjeta se desliga.
-  const antes = (await prisma.venue.findUniqueOrThrow({ where: { id: venueId } })).revisionDeTarjeta
+  const antes = (await prisma.venue.findUniqueOrThrow({ where: { id: venueId }, select: { revisionDeTarjeta: true } })).revisionDeTarjeta
   const { mensaje } = await quitarTarjeta(venueId, ids.staff)
   expect(mensaje).toMatch(/^Listo\. Ya no se cobrará el \d{1,2}-[a-z]{3}\. Tu plan sigue hasta el \d{1,2}-[a-z]{3}$/)
-  expect((await prisma.venue.findUniqueOrThrow({ where: { id: venueId } })).revisionDeTarjeta).toBe(antes + 1)
+  expect((await prisma.venue.findUniqueOrThrow({ where: { id: venueId }, select: { revisionDeTarjeta: true } })).revisionDeTarjeta).toBe(
+    antes + 1,
+  )
   expect(await prisma.cobroAlVencer.count({ where: { venueId, estado: { in: ['PENDIENTE', 'COBRANDO', 'REVISAR'] } } })).toBe(0)
   expect(mockDetach).toHaveBeenCalledWith('pm_3', {}, expect.anything())
 
