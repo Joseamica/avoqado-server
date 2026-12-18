@@ -337,12 +337,26 @@ describe('PermissionSet Service', () => {
       expect(prismaMock.permissionSet.create).not.toHaveBeenCalled()
     })
 
-    // Codex r1 #2: «Enviar en lote» necesita «tpv-commands:bulk», que un conjunto no puede guardar (no es casilla): no se exige.
-    it('una dependencia que un conjunto no puede guardar no se exige', async () => {
+    // hz:58b9ff48:D1: «Enviar comandos masivos» ya no necesita «tpv-commands:bulk» (sin casilla, no se podía guardar) sino «Enviar
+    // comandos remotos», que su ruta también pide: sin ella, «Recarga la página»; con ella, se guarda.
+    it('«Enviar comandos masivos» se guarda con «Enviar comandos remotos» y sin ella no', async () => {
       conRango()
       prismaMock.permissionSet.findFirst.mockResolvedValue(mockPermissionSet({ permissions: ['tpv:read'] }))
       prismaMock.permissionSet.update.mockResolvedValue(mockPermissionSet())
-      await update('venue-1', 'ps-1', { permissions: ['tpv:read', 'tpv:command:bulk'], basePermissions: ['tpv:read'] }, 'OWNER' as any)
+      const sinMando = update(
+        'venue-1',
+        'ps-1',
+        { permissions: ['tpv:read', 'tpv:command:bulk'], basePermissions: ['tpv:read'] },
+        'OWNER' as any,
+      )
+      await expect(sinMando).rejects.toMatchObject({ code: 'EDITOR_DESACTUALIZADO' })
+      expect(prismaMock.permissionSet.update).not.toHaveBeenCalled()
+      await update(
+        'venue-1',
+        'ps-1',
+        { permissions: ['tpv:read', 'tpv:command', 'tpv:command:bulk'], basePermissions: ['tpv:read'] },
+        'OWNER' as any,
+      )
       expect(prismaMock.permissionSet.update).toHaveBeenCalled()
     })
 

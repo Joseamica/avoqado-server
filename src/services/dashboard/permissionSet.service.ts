@@ -27,8 +27,8 @@ function exigirDependencias(partida: readonly string[], lista: readonly string[]
   for (const p of permisosConocidos()) {
     if (!permissionListGrants(lista, p)) continue
     const yaVenia = permissionListGrants(partida, p)
-    // Una dependencia que un conjunto no puede guardar (no es casilla, p. ej. «tpv-commands:bulk») no se exige: el editor tampoco la
-    // ofrece (Codex r1 #2).
+    // Una dependencia que un conjunto no puede guardar (no es casilla) no se exige: el editor tampoco la ofrece (Codex r1 #2). Desde
+    // hz:58b9ff48:D1 no queda ninguna en el mapa, y una prueba lo vigila (dashboard.comandosDeTerminal.routes.permissions.test.ts).
     const falta = loQueNecesita(p).find(
       d => validatePermissionFormat(d) === null && !permissionListGrants(lista, d) && !(yaVenia && !permissionListGrants(partida, d)),
     )
