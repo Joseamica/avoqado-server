@@ -193,7 +193,9 @@ async function negocio(o: { guardadaPorId?: string; ligada?: boolean } = {}) {
     data: {
       venueId: venue.id,
       estado: 'PENDIENTE',
-      planId: PLAN,
+      // El plan que termina la cobertura (la prueba de Pro), como exige `prepararTarjeta`; si no, el cobro lo cierra REEMPLAZADO
+      // (Codex b1e r1 #1). La publicación es la de la lista de esta prueba, congelada.
+      planId: 'PRO',
       publicationId: congelada,
       intervalo: 'MONTHLY',
       importeCents: IMPORTE,
