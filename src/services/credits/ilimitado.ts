@@ -5,8 +5,9 @@
  */
 import { formatInTimeZone } from 'date-fns-tz'
 import { es } from 'date-fns/locale'
-import type { ReservationStatus } from '@prisma/client'
+import type { Prisma, ReservationStatus } from '@prisma/client'
 import { BadRequestError } from '@/errors/AppError'
+import { noAntesDe, usosVivos } from '@/services/credits/vigenciaDesdePrimeraClase'
 
 export const UNLIMITED_QUANTITY = 99_999
 /** Final del `reason` del REFUND cuando una clase pagada con Ilimitado se cancela dentro de la ventana tardía. */
@@ -26,6 +27,7 @@ export const CREDIT_UNLIMITED_NO_ADJUST = 'CREDIT_UNLIMITED_NO_ADJUST'
 export const CREDIT_UNLIMITED_NEEDS_VALIDITY = 'CREDIT_UNLIMITED_NEEDS_VALIDITY'
 export const CREDIT_UNLIMITED_EDIT_IN_PANEL = 'CREDIT_UNLIMITED_EDIT_IN_PANEL'
 export const CREDIT_RESERVATION_NOT_ALIVE = 'CREDIT_RESERVATION_NOT_ALIVE'
+export const CREDIT_UNLIMITED_LEAVES_OUT = 'CREDIT_UNLIMITED_LEAVES_OUT'
 
 const TEXTOS = {
   [CREDIT_UNLIMITED_ONE_SEAT]: 'Tu Ilimitado es personal: cubre 1 lugar por clase a tu nombre. Los demás lugares se pagan aparte.',
@@ -67,6 +69,40 @@ export function mensajeVenceAntes(expiresAt: Date, timezone: string, audiencia: 
 
 export function errorVenceAntes(expiresAt: Date, timezone: string, audiencia: Audiencia = 'CLIENTA'): BadRequestError {
   return new BadRequestError(mensajeVenceAntes(expiresAt, timezone, audiencia), CREDIT_UNLIMITED_AFTER_EXPIRY)
+}
+
+/**
+ * hz:79185340:D6 · «Con lo que ya reservaste, tu Ilimitado cubre clases desde el 13 de enero…» (al personal: «Con lo ya reservado, este
+ * Ilimitado…»), con la fecha en la zona del negocio.
+ */
+export function errorDejaFuera(desde: Date, timezone: string, audiencia: Audiencia = 'CLIENTA'): BadRequestError {
+  const fecha = formatInTimeZone(desde, timezone, "d 'de' MMMM", { locale: es })
+  return new BadRequestError(
+    audiencia === 'PERSONAL'
+      ? `Con lo ya reservado, este Ilimitado cubre clases desde el ${fecha}. Elige otra fecha o cancela la última reserva.`
+      : `Con lo que ya reservaste, tu Ilimitado cubre clases desde el ${fecha}. Elige otra fecha o cancela tu última reserva.`,
+    CREDIT_UNLIMITED_LEAVES_OUT,
+  )
+}
+
+/**
+ * hz:79185340:D6 (founder, «A», 17-dic) · un Ilimitado que cuenta desde la primera clase no se reserva al revés: una clase más temprana que
+ * dejaría fuera del periodo otra que HOY cabe se rechaza (si no, 30 días darían más de 30). Es de la compra, no del renglón: frena también
+ * el otro producto de un paquete con Ilimitado. `sinReserva` = la que se canjea o se mueve (no se cuenta a sí misma). Sin candado propio:
+ * quien llama ya corre en SERIALIZABLE, y tomar la compra aquí invertiría el orden saldo → compra del cambio de clase.
+ */
+export async function exigirPeriodo(
+  tx: Prisma.TransactionClient,
+  args: { purchaseId: string; startsAt: Date; sinReserva: string; timezone: string; audiencia?: Audiencia },
+): Promise<void> {
+  const compra = await tx.creditPackPurchase.findFirst({
+    where: { id: args.purchaseId, daysFromFirstClass: { not: null }, itemBalances: { some: { unlimited: true } } },
+    select: { daysFromFirstClass: true, expiresAt: true },
+  })
+  if (!compra?.daysFromFirstClass || !compra.expiresAt) return
+  const usos = ((await usosVivos(tx, [args.purchaseId])).get(args.purchaseId) ?? []).filter(u => u.reservationId !== args.sinReserva)
+  const desde = noAntesDe(usos, compra.expiresAt, compra.daysFromFirstClass, args.timezone)
+  if (desde && args.startsAt < desde) throw errorDejaFuera(desde, args.timezone, args.audiencia)
 }
 
 /** hz:cc60a312:D1: un paquete NORMAL tampoco paga una clase o cita que empieza cuando ya venció. */

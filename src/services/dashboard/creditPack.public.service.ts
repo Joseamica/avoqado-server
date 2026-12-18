@@ -30,7 +30,7 @@ import { LUGAR_DEL_PASE } from '@/services/credits/ilimitado'
 import { llegaAlHorario, veredictoDelSaldo } from '@/services/credits/veredictoDelSaldo'
 import { PAQUETE_VENDIBLE_EN_LINEA } from '@/services/credits/paqueteVendible'
 import { bloquearSaldosYComprasPorId } from '@/services/reservation/creditRedemption.service'
-import { recalcularVigencia } from '@/services/credits/vigenciaDesdePrimeraClase'
+import { noAntesDe, recalcularVigencia, usosVivos } from '@/services/credits/vigenciaDesdePrimeraClase'
 import { assertVenueSalesEnabled } from '@/services/venueSalesGuard'
 import {
   buildCreditPackSnapshot,
@@ -221,6 +221,8 @@ export async function lookupCustomerCredits(
     },
     include: {
       creditPack: { select: { name: true } },
+      // hz:79185340:D6: ¿la compra trae un Ilimitado? Aunque el filtro de abajo esconda su renglón (la regla es de la compra).
+      _count: { select: { itemBalances: { where: { unlimited: true } } } },
       itemBalances: {
         where: {
           remainingQuantity: { gt: 0 },
@@ -259,16 +261,32 @@ export async function lookupCustomerCredits(
         }))
       : false
 
+  // hz:79185340:D6: lo más temprano que se puede reservar sin dejar fuera otra clase del periodo (`exigirPeriodo`), en cada saldo de una
+  // compra con Ilimitado que cuenta desde la primera clase, con o sin horario: el horario de la semana lee el saldo una vez y sin horario.
+  const conPeriodo = purchases.filter(p => p.daysFromFirstClass != null && p._count.itemBalances > 0)
+  const desdeDe = new Map<string, Date | null>()
+  if (conPeriodo.length > 0) {
+    const usos = await usosVivos(
+      prisma,
+      conPeriodo.map(p => p.id),
+    )
+    const timezone = (await prisma.venue.findUnique({ where: { id: venueId }, select: { timezone: true } }))?.timezone ?? DEFAULT_TIMEZONE
+    for (const p of conPeriodo) desdeDe.set(p.id, noAntesDe(usos.get(p.id) ?? [], p.expiresAt, p.daysFromFirstClass!, timezone))
+  }
+
   // Annotate each balance with `sufficient` flag when seats was requested.
   // Drop empty purchases (no matching balances) when productId filter was applied.
   const annotated = purchases
-    .map(p => ({
+    .map(({ _count, ...p }) => ({
       ...p,
       itemBalances: p.itemBalances.map(b => ({
         ...b,
         // D679 (N2): un Ilimitado es personal, cubre 1 lugar; su 99,999 no cuenta como «alcanza para 2».
         sufficient: seats == null ? true : b.unlimited ? seats <= 1 : b.remainingQuantity >= seats,
-        ...(startsAt ? veredictoDelSaldo({ ...b, expiresAt: p.expiresAt }, seats ?? 1, startsAt, paseYaEnLaClase) : {}),
+        ...(desdeDe.has(p.id) ? { noAntesDe: desdeDe.get(p.id)?.toISOString() ?? null } : {}),
+        ...(startsAt
+          ? veredictoDelSaldo({ ...b, expiresAt: p.expiresAt, noAntesDe: desdeDe.get(p.id) ?? null }, seats ?? 1, startsAt, paseYaEnLaClase)
+          : {}),
       })),
     }))
     .filter(p => (productId || productIds ? p.itemBalances.length > 0 : true))

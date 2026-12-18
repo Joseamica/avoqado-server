@@ -4,6 +4,8 @@
  * Tarea 1: los movimientos se siembran a mano y se llama directo a `recalcularVigencia` (la REGLA: qué uso cuenta y desde qué hora).
  * Tarea 2: los caminos reales que canjean y devuelven (reservar por la página, cancelar, «No llegó», «Sí llegó», canje a mano), también
  * dos a la vez. Zona del negocio: Ciudad de México; 30 días.
+ * Tarea 3: los cambios de horario (el estudio mueve la clase, la cita cambia de hora, cambiar de clase) y el Ilimitado que no se reserva
+ * al revés (`exigirPeriodo`, `noAntesDe`), también dos a la vez.
  */
 process.env.NODE_ENV = process.env.NODE_ENV || 'test'
 process.env.ACCESS_TOKEN_SECRET = process.env.ACCESS_TOKEN_SECRET || 'test-access-secret'
@@ -27,13 +29,24 @@ jest.mock('@/communication/rabbitmq/gcal-push-consumer', () => ({
 
 import request from 'supertest'
 import bcrypt from 'bcryptjs'
-import { fromZonedTime } from 'date-fns-tz'
+import { formatInTimeZone, fromZonedTime } from 'date-fns-tz'
+import { es } from 'date-fns/locale'
 import { Prisma, CreditPurchaseStatus, CreditTransactionType, ReservationStatus } from '@prisma/client'
 import app from '@/app'
 import prisma from '@/utils/prismaClient'
 import { recalcularVigencia, recalcularVigenciaDeReservas, vencimientoDesde } from '@/services/credits/vigenciaDesdePrimeraClase'
 import { redeemCreditsForReservation } from '@/services/reservation/creditRedemption.service'
-import { cancelReservation, completeReservation, markNoShow } from '@/services/dashboard/reservation.dashboard.service'
+import {
+  cancelReservation,
+  completeReservation,
+  markNoShow,
+  rescheduleAppointmentReservation,
+  rescheduleClassReservation,
+  updateReservation,
+} from '@/services/dashboard/reservation.dashboard.service'
+import { updateClassSession } from '@/services/dashboard/classSession.dashboard.service'
+import { lookupCustomerCredits } from '@/services/dashboard/creditPack.public.service'
+import { mintRescheduleAppointmentHold } from '@/services/reservation/appointmentSlotHold.service'
 import { undoNoShow } from '@/services/reservation/undoNoShow.service'
 import { redeemItemManually } from '@/services/dashboard/creditPack.dashboard.service'
 import { addCivilDays, venueDayKey } from '@/utils/venueDateKeys'
@@ -131,6 +144,7 @@ describe('hz:79185340:D6 · recalcularVigencia (base real)', () => {
       await step(() => prisma.creditItemBalance.deleteMany({ where: { creditPackPurchase: where } }))
       await step(() => prisma.creditPackPurchase.deleteMany({ where }))
       await step(() => prisma.creditPack.deleteMany({ where }))
+      await step(() => prisma.slotHold.deleteMany({ where }))
       await step(() => prisma.calendarSyncOutbox.deleteMany({ where }))
       await step(() => prisma.reservation.deleteMany({ where }))
       await step(() => prisma.classSession.deleteMany({ where }))
@@ -147,9 +161,15 @@ describe('hz:79185340:D6 · recalcularVigencia (base real)', () => {
     if (orgId) await step(() => prisma.organization.deleteMany({ where: { id: orgId } }))
   })
 
-  /** Una compra de Ana, con un saldo de 10 por producto (Yoga, si no se dice). `dias` null = compra normal. */
+  /** Una compra de Ana, con un saldo de 10 por producto (Yoga, si no se dice); los de `ilimitados`, Ilimitado. `dias` null = compra normal. */
   const compra = async (
-    opts: { dias?: number | null; expiresAt?: Date | null; status?: CreditPurchaseStatus; productos?: string[] } = {},
+    opts: {
+      dias?: number | null
+      expiresAt?: Date | null
+      status?: CreditPurchaseStatus
+      productos?: string[]
+      ilimitados?: string[]
+    } = {},
   ) => {
     const c = await prisma.creditPackPurchase.create({
       data: {
@@ -161,7 +181,11 @@ describe('hz:79185340:D6 · recalcularVigencia (base real)', () => {
         expiresAt: opts.expiresAt ?? null,
         status: opts.status ?? CreditPurchaseStatus.ACTIVE,
         itemBalances: {
-          create: (opts.productos ?? [yoga]).map(productId => ({ productId, originalQuantity: 10, remainingQuantity: 10 })),
+          create: (opts.productos ?? [yoga]).map(productId =>
+            opts.ilimitados?.includes(productId)
+              ? { productId, originalQuantity: 99_999, remainingQuantity: 99_999, unlimited: true }
+              : { productId, originalQuantity: 10, remainingQuantity: 10 },
+          ),
         },
       },
       select: { id: true, itemBalances: { select: { id: true, productId: true } } },
@@ -405,10 +429,12 @@ describe('hz:79185340:D6 · recalcularVigencia (base real)', () => {
   // Tarea 2 · los caminos reales que canjean y devuelven. Las clases van en fechas relativas a hoy (la página no deja reservar en el
   // pasado), a las 10:00 del negocio salvo que se diga otra hora.
   // ---------------------------------------------------------------------------------------------------------------------------------
-  describe('los caminos que canjean y devuelven (tarea 2)', () => {
+  describe('los caminos reales: canjear y devolver (tarea 2), mover y el Ilimitado (tarea 3)', () => {
     const TZ = 'America/Mexico_City'
+    // «Hoy» se fija una vez: si la suite cruza la medianoche del negocio, todas las fechas siguen contando desde el mismo día.
+    const HOY = venueDayKey(new Date(), TZ)
     /** La hora `hhmm` del negocio, `k` días después de hoy. */
-    const aLas = (k: number, hhmm = '10:00') => fromZonedTime(`${addCivilDays(venueDayKey(new Date(), TZ), k)}T${hhmm}:00.000`, TZ)
+    const aLas = (k: number, hhmm = '10:00') => fromZonedTime(`${addCivilDays(HOY, k)}T${hhmm}:00.000`, TZ)
     /** El vencimiento de 30 días si la primera clase es `primera`. */
     const vence = (primera: Date) => vencimientoDesde(primera, 30, TZ).toISOString()
     const LEJOS = aLas(200, '23:59')
@@ -583,9 +609,12 @@ describe('hz:79185340:D6 · recalcularVigencia (base real)', () => {
       })
     })
 
-    describe('dos a la vez (traslape forzado, sin reintento por interbloqueo)', () => {
+    /**
+     * Dos a la vez sin reintento por interbloqueo: el alta de la clase y mover una clase repiten solos un 40P01 (`withSerializableRetry`
+     * con `reintentarInterbloqueo`); aquí se anota cada uno para verlo. Los reintentos por serialización (40001) corren como en producción.
+     */
+    const sinTrabas = () => {
       sinReintentoPorInterbloqueo()
-      // El alta de la clase repite sola un 40P01 (`withSerializableRetry` con `reintentarInterbloqueo`): aquí se anota cada uno para verlo.
       const trabas: unknown[] = []
       let espia: jest.SpyInstance
       beforeAll(() => {
@@ -598,9 +627,12 @@ describe('hz:79185340:D6 · recalcularVigencia (base real)', () => {
       })
       afterAll(() => espia.mockRestore())
       afterEach(() => expect(trabas).toEqual([]))
+    }
+    const laCompra = (id: string) => (tx: Prisma.TransactionClient) =>
+      tx.$queryRaw`SELECT id FROM "CreditPackPurchase" WHERE id = ${id} FOR UPDATE`
 
-      const laCompra = (id: string) => (tx: Prisma.TransactionClient) =>
-        tx.$queryRaw`SELECT id FROM "CreditPackPurchase" WHERE id = ${id} FOR UPDATE`
+    describe('dos a la vez (traslape forzado, sin reintento por interbloqueo)', () => {
+      sinTrabas()
 
       it.each<[string, number | null]>([
         ['desde la primera clase', 30],
@@ -639,6 +671,398 @@ describe('hz:79185340:D6 · recalcularVigencia (base real)', () => {
           expect(await expira(c)).toBe(dias === null ? LEJOS.toISOString() : vence(aLas(10)))
         },
       )
+    })
+
+    describe('cambios de horario y el Ilimitado que no se reserva al revés (tarea 3)', () => {
+      let masaje: string
+      beforeAll(async () => {
+        // Citas: cualquier hora, sin aviso mínimo y con cambio de horario de la clienta (como el negocio de `ilimitadoReglas`).
+        const todoElDia = Object.fromEntries(
+          ['monday', 'tuesday', 'wednesday', 'thursday', 'friday', 'saturday', 'sunday'].map(dia => [
+            dia,
+            { enabled: true, ranges: [{ open: '00:00', close: '23:59' }] },
+          ]),
+        )
+        await prisma.reservationSettings.update({
+          where: { venueId },
+          data: {
+            allowCustomerReschedule: true,
+            minNoticeMin: 0,
+            capacityMode: 'pacing',
+            pacingMaxPerSlot: 10,
+            minHoursBeforeCancel: null,
+            operatingHours: todoElDia as Prisma.InputJsonValue,
+          },
+        })
+        const { categoryId } = await prisma.product.findUniqueOrThrow({ where: { id: yoga }, select: { categoryId: true } })
+        masaje = (
+          await prisma.product.create({
+            data: {
+              venueId: venueId!,
+              sku: `VIG-Masaje-${RUN}`,
+              name: 'Masaje',
+              type: 'APPOINTMENTS_SERVICE',
+              duration: 60,
+              categoryId,
+              price: new Prisma.Decimal(500),
+            },
+            select: { id: true },
+          })
+        ).id
+      })
+
+      const ilimitado = () => compra({ ilimitados: [yoga] })
+      const claseDe = async (reservationId: string) =>
+        (await prisma.reservation.findUniqueOrThrow({ where: { id: reservationId }, select: { classSessionId: true } })).classSessionId!
+      const estado = async (reservationId: string) =>
+        (await prisma.reservation.findUniqueOrThrow({ where: { id: reservationId }, select: { status: true } })).status
+      /** El estudio mueve la clase (DASHBOARD). */
+      const moverClase = async (classSessionId: string, a: Date) =>
+        updateClassSession(
+          venueId!,
+          classSessionId,
+          { startsAt: a.toISOString(), endsAt: new Date(a.getTime() + H).toISOString() } as any,
+          staffId,
+        )
+      /** Recepción cambia la reserva a una clase nueva de Yoga a la hora `a`. */
+      const cambiarDeClase = async (reservationId: string, a: Date) =>
+        rescheduleClassReservation({
+          venueId: venueId!,
+          reservationId,
+          newClassSessionId: await clase(a),
+          rescheduledBy: staffId!,
+          audiencia: 'PERSONAL',
+        })
+      /** Una clase de Yoga que empezó `hace` ms, reservada y pagada con el canje de siempre (no se puede reservar en la página). */
+      const claseQueYaEmpezo = async (balanceId: string, hace = H) => {
+        const startsAt = new Date(Date.now() - hace)
+        const reservationId = await reserva(startsAt, { classSessionId: await clase(startsAt) })
+        await prisma.$transaction(tx =>
+          redeemCreditsForReservation(tx, {
+            venueId: venueId!,
+            reservationId,
+            confirmationCode: reservationId,
+            balanceIds: [balanceId],
+            creditsPerBalance: 1,
+            customerId: ana,
+          }),
+        )
+        return { reservationId, startsAt }
+      }
+      /** Una cita de masaje a la hora `a`, pagada con 1 crédito. */
+      const cita = async (balanceId: string, a: Date) => {
+        n += 1
+        const { id } = await prisma.reservation.create({
+          data: {
+            venueId: venueId!,
+            confirmationCode: `VIG3-${RUN}-${n}`,
+            startsAt: a,
+            endsAt: new Date(a.getTime() + H),
+            blockedEndsAt: new Date(a.getTime() + H),
+            duration: 60,
+            status: 'CONFIRMED',
+            customerId: ana,
+            productId: masaje,
+            guestName: 'Ana',
+            guestPhone: '+525511112222',
+            guestEmail: email,
+            statusLog: [{ status: 'CONFIRMED', at: new Date().toISOString(), by: null }],
+          },
+          select: { id: true },
+        })
+        await prisma.$transaction(tx =>
+          redeemCreditsForReservation(tx, {
+            venueId: venueId!,
+            reservationId: id,
+            confirmationCode: id,
+            balanceIds: [balanceId],
+            creditsPerBalance: 1,
+            customerId: ana,
+          }),
+        )
+        return id
+      }
+      const elDia = (k: number) => formatInTimeZone(aLas(k), TZ, "d 'de' MMMM", { locale: es })
+      const inicioDelDia = (k: number) => fromZonedTime(`${addCivilDays(HOY, k)}T00:00:00.000`, TZ).toISOString()
+      const saldoDe = async (balanceId: string) =>
+        (await prisma.creditItemBalance.findUniqueOrThrow({ where: { id: balanceId }, select: { remainingQuantity: true } }))
+          .remainingQuantity
+      const losSaldosDe = async (purchaseId: string, startsAt?: Date) =>
+        (await lookupCustomerCredits(venueId!, ana, startsAt ? { startsAt } : undefined)).purchases.find((p: any) => p.id === purchaseId)!
+          .itemBalances as any[]
+
+      describe('el estudio mueve la clase o la cita cambia de hora: la fecha sigue', () => {
+        it('mover la clase de la primera reserva → la fecha sigue a la clase, a más temprano y a más tarde', async () => {
+          const c = await compra()
+          const { reservationId } = await reservar(c.balanceId, aLas(10))
+          await moverClase(await claseDe(reservationId), aLas(5))
+          expect(await expira(c)).toBe(vence(aLas(5)))
+          await moverClase(await claseDe(reservationId), aLas(15))
+          expect(await expira(c)).toBe(vence(aLas(15)))
+        })
+
+        it('también con la reserva en «No llegó» sin devolución', async () => {
+          const c = await compra()
+          const empezo = new Date(Date.now() - H)
+          const classSessionId = await clase(empezo)
+          const reservationId = await reserva(empezo, { classSessionId, status: 'NO_SHOW' })
+          await mov(c, 'REDEEM', -1, { reservationId })
+          await recalcular([c.id])
+          expect(await expira(c)).toBe(vence(empezo))
+          await moverClase(classSessionId, aLas(-3))
+          expect(await expira(c)).toBe(vence(aLas(-3)))
+        })
+
+        it('la cita que cambia de hora en el panel → la fecha la sigue', async () => {
+          const c = await compra({ productos: [masaje] })
+          const id = await cita(c.balanceId, aLas(10))
+          expect(await expira(c)).toBe(vence(aLas(10)))
+          await updateReservation(
+            venueId!,
+            id,
+            { startsAt: aLas(5), endsAt: new Date(aLas(5).getTime() + H), duration: 60 },
+            { writeOrigin: 'DASHBOARD' },
+            staffId!,
+          )
+          expect(await expira(c)).toBe(vence(aLas(5)))
+        })
+
+        it('la cita que la clienta cambia con su apartado → la fecha la sigue', async () => {
+          const c = await compra({ productos: [masaje] })
+          const id = await cita(c.balanceId, aLas(10))
+          const hold = await mintRescheduleAppointmentHold({ venueId: venueId!, reservationId: id, requestedStartsAt: aLas(15) })
+          await rescheduleAppointmentReservation({
+            venueId: venueId!,
+            reservationId: id,
+            newStartsAt: aLas(15),
+            holdId: hold.id,
+            rescheduledBy: 'CUSTOMER',
+            writeOrigin: 'PUBLIC',
+          })
+          expect(await expira(c)).toBe(vence(aLas(15)))
+        })
+      })
+
+      describe('cambiar de clase', () => {
+        it.each<[string, () => Promise<{ id: string; balanceId: string }>]>([
+          ['normal', () => compra()],
+          ['Ilimitado', () => ilimitado()],
+        ])('una que ya empezó, con el paquete vigente (%s) → la fecha no se mueve', async (_t, comprar) => {
+          const c = await comprar()
+          const { reservationId, startsAt } = await claseQueYaEmpezo(c.balanceId)
+          expect(await expira(c)).toBe(vence(startsAt))
+          await cambiarDeClase(reservationId, aLas(5))
+          expect(await expira(c)).toBe(vence(startsAt))
+        })
+
+        it.each<[string, () => Promise<{ id: string; balanceId: string }>, string]>([
+          ['normal', () => compra({ dias: 1 }), 'Los creditos han expirado'],
+          ['Ilimitado', () => compra({ dias: 1, ilimitados: [yoga] }), 'CREDIT_UNLIMITED_AFTER_EXPIRY'],
+        ])(
+          'una que ya empezó, con el paquete vencido (%s) → se rechaza y no se cancela ni se devuelve nada',
+          async (_t, comprar, error) => {
+            const c = await comprar()
+            const { reservationId, startsAt } = await claseQueYaEmpezo(c.balanceId, 3 * 24 * H)
+            const antes = await expira(c)
+            expect(antes).toBe(vencimientoDesde(startsAt, 1, TZ).toISOString())
+            const fallo = await cambiarDeClase(reservationId, aLas(5)).catch(e => e)
+            expect([fallo.code, fallo.message]).toContain(error)
+            expect(await estado(reservationId)).toBe('CONFIRMED')
+            expect(await prisma.creditTransaction.count({ where: { reservationId, type: 'REFUND' } })).toBe(0)
+            expect(await expira(c)).toBe(antes)
+          },
+        )
+
+        it('la única, sin empezar → la fecha sigue a la clase nueva', async () => {
+          const c = await compra()
+          const { reservationId } = await reservar(c.balanceId, aLas(10))
+          await cambiarDeClase(reservationId, aLas(5))
+          expect(await expira(c)).toBe(vence(aLas(5)))
+        })
+
+        it('Ilimitado con su única clase el día 10, movida al día 46 → entra y vence el día 76', async () => {
+          const c = await ilimitado()
+          const { reservationId } = await reservar(c.balanceId, aLas(10))
+          await cambiarDeClase(reservationId, aLas(46))
+          expect(await expira(c)).toBe(vence(aLas(46)))
+        })
+
+        it('Ilimitado con su única clase ya empezada, movida al día 46 → CREDIT_UNLIMITED_AFTER_EXPIRY (regresión)', async () => {
+          const c = await ilimitado()
+          const { reservationId } = await claseQueYaEmpezo(c.balanceId)
+          await expect(cambiarDeClase(reservationId, aLas(46))).rejects.toMatchObject({ code: 'CREDIT_UNLIMITED_AFTER_EXPIRY' })
+        })
+      })
+
+      describe('Ilimitado con clases los días 10 y 38: no se reserva al revés', () => {
+        const conDosClases = async (comprar: () => Promise<{ id: string; balanceId: string; saldoDe: (p: string) => string }>) => {
+          const c = await comprar()
+          const primera = await reservar(c.balanceId, aLas(10))
+          const segunda = await reservar(c.balanceId, aLas(38))
+          expect(await expira(c)).toBe(vence(aLas(10)))
+          return { c, primera: primera.reservationId, segunda: segunda.reservationId }
+        }
+
+        it('el día 7 se rechaza con el texto de la clienta y no cambia nada; el día 8 entra', async () => {
+          const { c, segunda } = await conDosClases(ilimitado)
+          const saldo = await saldoDe(c.balanceId)
+          const classSessionId = await clase(aLas(7))
+          const res = await reservarClase({ classSessionId, creditItemBalanceId: c.balanceId })
+          expect(res.status).toBe(400)
+          expect(res.body.code).toBe('CREDIT_UNLIMITED_LEAVES_OUT')
+          expect(res.body.message).toBe(
+            `Con lo que ya reservaste, tu Ilimitado cubre clases desde el ${elDia(8)}. Elige otra fecha o cancela tu última reserva.`,
+          )
+          expect(await prisma.reservation.count({ where: { classSessionId } })).toBe(0)
+          expect(await saldoDe(c.balanceId)).toBe(saldo)
+          expect(await expira(c)).toBe(vence(aLas(10)))
+
+          await reservar(c.balanceId, aLas(8))
+          expect(await expira(c)).toBe(vence(aLas(8)))
+          expect(await estado(segunda)).toBe('CONFIRMED')
+        })
+
+        it('recepción cambia la del día 10 al día 7 → el texto del personal, y nada se mueve', async () => {
+          const { c, primera } = await conDosClases(ilimitado)
+          await expect(cambiarDeClase(primera, aLas(7))).rejects.toMatchObject({
+            code: 'CREDIT_UNLIMITED_LEAVES_OUT',
+            message: `Con lo ya reservado, este Ilimitado cubre clases desde el ${elDia(8)}. Elige otra fecha o cancela la última reserva.`,
+          })
+          expect(await estado(primera)).toBe('CONFIRMED')
+          expect(await expira(c)).toBe(vence(aLas(10)))
+        })
+
+        it('lo que ve la página: noAntesDe el día 8 sin horario; con el horario del día 7, DEJA_FUERA', async () => {
+          const { c } = await conDosClases(ilimitado)
+          const [sinHorario] = await losSaldosDe(c.id)
+          expect(sinHorario.noAntesDe).toBe(inicioDelDia(8))
+          const [alSiete] = await losSaldosDe(c.id, aLas(7))
+          expect(alSiete).toMatchObject({ sirve: false, motivo: 'DEJA_FUERA', noAntesDe: inicioDelDia(8) })
+          const [alOcho] = await losSaldosDe(c.id, aLas(8))
+          expect(alOcho).toMatchObject({ sirve: true })
+        })
+
+        it('una compra con Ilimitado y otro producto: el otro producto el día 7 también se rechaza, y también lo ve la página', async () => {
+          const { c } = await conDosClases(() => compra({ productos: [yoga, pilates], ilimitados: [yoga] }))
+          const res = await reservarClase({ classSessionId: await clase(aLas(7), pilates), creditItemBalanceId: c.saldoDe(pilates) })
+          expect(res.status).toBe(400)
+          expect(res.body.code).toBe('CREDIT_UNLIMITED_LEAVES_OUT')
+          const saldos = await losSaldosDe(c.id)
+          expect(saldos.map(s => s.noAntesDe)).toEqual([inicioDelDia(8), inicioDelDia(8)])
+        })
+
+        it('el mismo orden con un paquete normal → entra, la fecha se adelanta y la del día 38 sigue reservada', async () => {
+          const c = await compra()
+          await reservar(c.balanceId, aLas(10))
+          const { reservationId: segunda } = await reservar(c.balanceId, aLas(38))
+          await reservar(c.balanceId, aLas(7))
+          expect(await expira(c)).toBe(vence(aLas(7)))
+          expect(await estado(segunda)).toBe('CONFIRMED')
+          expect((await losSaldosDe(c.id))[0]).not.toHaveProperty('noAntesDe')
+        })
+
+        it('el estudio movió la del día 38 al día 51 → reservar el día 15 entra (canje y página)', async () => {
+          const { c, segunda } = await conDosClases(ilimitado)
+          await moverClase(await claseDe(segunda), aLas(51))
+          expect(await expira(c)).toBe(vence(aLas(10)))
+          expect((await losSaldosDe(c.id, aLas(15)))[0]).toMatchObject({ sirve: true })
+          await reservar(c.balanceId, aLas(15))
+          expect(await expira(c)).toBe(vence(aLas(10)))
+        })
+
+        it('el estudio movió la del día 38 al día 51 → cambiar la del día 10 al día 15 entra: vence el día 45 y la del 51 sigue', async () => {
+          const { c, primera, segunda } = await conDosClases(ilimitado)
+          await moverClase(await claseDe(segunda), aLas(51))
+          await cambiarDeClase(primera, aLas(15))
+          expect(await expira(c)).toBe(vence(aLas(15)))
+          expect(await estado(segunda)).toBe('CONFIRMED')
+        })
+
+        describe('lo que hace el estudio no se frena', () => {
+          it('canje a mano hoy → entra y la fecha se adelanta; la del día 38 sigue reservada', async () => {
+            const { c, segunda } = await conDosClases(ilimitado)
+            const canje = await redeemItemManually(venueId!, c.balanceId, staffVenueId)
+            expect(await expira(c)).toBe(vence(canje.createdAt))
+            expect(await estado(segunda)).toBe('CONFIRMED')
+          })
+
+          it('«Sí llegó» de una de hoy → entra y la fecha se adelanta; la del día 38 sigue reservada', async () => {
+            const c = await ilimitado()
+            const { reservationId, startsAt } = await reservaQueYaEmpezo(c.balanceId)
+            await markNoShow(venueId!, reservationId, staffId!)
+            expect(await expira(c)).toBeNull()
+            await reservar(c.balanceId, aLas(10))
+            const { reservationId: segunda } = await reservar(c.balanceId, aLas(38))
+            expect((await siLlego(reservationId)).outcome).toBe('UNDONE')
+            expect(await expira(c)).toBe(vence(startsAt))
+            expect(await estado(segunda)).toBe('CONFIRMED')
+          })
+
+          it('mover la clase del día 10 al día 5 → entra y la fecha se adelanta; la del día 38 sigue reservada', async () => {
+            const { c, primera, segunda } = await conDosClases(ilimitado)
+            await moverClase(await claseDe(primera), aLas(5))
+            expect(await expira(c)).toBe(vence(aLas(5)))
+            expect(await estado(segunda)).toBe('CONFIRMED')
+          })
+        })
+      })
+
+      describe('dos a la vez (traslape forzado, sin reintento por interbloqueo)', () => {
+        sinTrabas()
+        type Llamada = () => Promise<any>
+        const orden = (primero: string, estudio: Llamada, clienta: Llamada) =>
+          primero === 'el estudio' ? [estudio, clienta] : [clienta, estudio]
+
+        it.each(['el estudio', 'la clienta'])(
+          'el estudio mueve la primera clase al día 15 mientras la clienta cancela la del día 10 (primero %s) → vence el día 15',
+          async primero => {
+            const c = await compra()
+            const { reservationId: a } = await reservar(c.balanceId, aLas(5))
+            const { reservationId: b } = await reservar(c.balanceId, aLas(10))
+            const claseA = await claseDe(a)
+            await enFila(
+              laCompra(c.id),
+              orden(
+                primero,
+                () => moverClase(claseA, aLas(15)),
+                () => cancelar(b),
+              ),
+            )
+            expect(await expira(c)).toBe(vence(aLas(15)))
+          },
+        )
+
+        it.each(['el estudio', 'la clienta'])(
+          'el estudio mueve la primera clase al día 15 mientras la clienta reserva el día 10 (primero %s) → vence el día 10',
+          async primero => {
+            const c = await compra()
+            const { reservationId: a } = await reservar(c.balanceId, aLas(5))
+            const [claseA, otra] = [await claseDe(a), await clase(aLas(10))]
+            const reservarOtra = () => reservarClase({ classSessionId: otra, creditItemBalanceId: c.balanceId })
+            const resultados = await enFila(
+              laCompra(c.id),
+              orden(primero, () => moverClase(claseA, aLas(15)), reservarOtra),
+            )
+            expect(resultados[primero === 'el estudio' ? 1 : 0].status).toBe(201)
+            expect(await expira(c)).toBe(vence(aLas(10)))
+          },
+        )
+
+        it.each(['el canje', 'la devolución'])(
+          'canjear Yoga mientras se devuelve la de Pilates de la misma compra (primero %s) → la fecha es la de Yoga',
+          async primero => {
+            const c = await compra({ productos: [yoga, pilates] })
+            const { reservationId: dePilates } = await reservar(c.saldoDe(pilates), aLas(5), pilates)
+            const deYoga = await clase(aLas(10))
+            const canjear = () => reservarClase({ classSessionId: deYoga, creditItemBalanceId: c.saldoDe(yoga) })
+            const devolver = () => cancelar(dePilates)
+            const fila = primero === 'el canje' ? [canjear, devolver] : [devolver, canjear]
+            const resultados = await enFila(laCompra(c.id), fila)
+            expect(resultados[fila.indexOf(canjear)].status).toBe(201)
+            expect(await expira(c)).toBe(vence(aLas(10)))
+          },
+        )
+      })
     })
   })
 })

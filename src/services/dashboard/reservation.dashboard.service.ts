@@ -66,6 +66,7 @@ import { writeLegacyActivityAuditTx } from '@/services/activityAudit.service'
 import { formatInTimeZone } from 'date-fns-tz'
 import { es as esLocale } from 'date-fns/locale'
 import { type Audiencia, errorIlimitado } from '@/services/credits/ilimitado'
+import { recalcularVigenciaDeReservas } from '@/services/credits/vigenciaDesdePrimeraClase'
 import { phonesMatch } from '@/utils/phone'
 
 export { enforceBookingWindow } from '@/services/reservation/bookingWindow.service'
@@ -1882,6 +1883,7 @@ export async function updateReservation(
             personas: newPartySize,
             excludeReservationId: reservationId,
             audiencia,
+            purchaseId: pase.purchaseId,
           })
         }
       }
@@ -2195,6 +2197,10 @@ export async function updateReservation(
       },
       include: RESERVATION_INCLUDE,
     })
+    // hz:79185340:D6: la cita que cambia de hora mueve la vigencia de los paquetes que cuentan desde la primera clase.
+    if (newStartsAt.getTime() !== reservation.startsAt.getTime()) {
+      await recalcularVigenciaDeReservas(tx, { id: reservationId, venueId })
+    }
 
     // ---- Google Calendar push outbox (Phase 2) ----
     // Re-resolve targets against the NEW state. If `assignedStaffId` changed,
@@ -2600,6 +2606,7 @@ async function rescheduleAppointmentWithHold(args: {
           personas: reservation.partySize,
           excludeReservationId: reservation.id,
           audiencia: audienciaDelIlimitado(writeOrigin),
+          purchaseId: pase.purchaseId,
         })
       }
     }
@@ -2614,6 +2621,8 @@ async function rescheduleAppointmentWithHold(args: {
       },
       include: RESERVATION_INCLUDE,
     })
+    // hz:79185340:D6: como en `updateReservation`, la vigencia desde la primera clase sigue a la cita.
+    await recalcularVigenciaDeReservas(tx, { id: reservation.id, venueId })
 
     let pushRowIds: string[] = []
     const targets = await resolveReservationPushTargets(tx, {
@@ -3009,6 +3018,7 @@ export async function rescheduleClassReservation(args: {
             personas: reservation.partySize,
             excludeReservationId: reservationId,
             audiencia,
+            purchaseId: pase.purchaseId,
           })
         }
       }
@@ -3056,24 +3066,7 @@ export async function rescheduleClassReservation(args: {
         throw new BadRequestError('La reservacion ya fue modificada por otro proceso. Recarga e intenta de nuevo.')
       }
 
-      // 2) Su clase del paquete regresa completa, como cuando el negocio cancela la clase: cambiar no es cancelar tarde.
-      const canjes = await tx.creditTransaction.findMany({
-        where: { venueId, reservationId, type: 'REDEEM' },
-        select: { creditItemBalanceId: true, customerId: true, quantity: true },
-        take: 50, // una reserva tiene pocos canjes; el tope sólo cuida la consulta
-      })
-      await creditPackService.refundCreditsForReservation(
-        {
-          venueId,
-          reservationId,
-          startsAt: reservation.startsAt,
-          policy: { creditRefundMode: 'ALWAYS', creditFreeRefundHoursBefore: 0, creditLateRefundPercent: 100 },
-          reasonPrefix: 'Class change',
-        },
-        tx,
-      )
-
-      // 3) La nueva: misma clienta, mismas personas, la clase elegida y el depósito de la vieja.
+      // 2) La nueva: misma clienta, mismas personas, la clase elegida y el depósito de la vieja.
       // La llave es de UN cambio: si ya la trae otra reserva (pantalla con un error), no es este cambio; se dice en vez de un 500.
       if (
         args.llaveDelCambio &&
@@ -3122,6 +3115,26 @@ export async function rescheduleClassReservation(args: {
           statusLog: appendStatusLog(null, reservation.status, rescheduledBy, `Cambio desde ${reservation.confirmationCode}`) as any,
         },
       })
+      // hz:79185340:D6: la nueva y la liga de la vieja van ANTES de devolver: así la devolución y el canje de abajo ya saben si la clase
+      // vieja había empezado (entonces sigue contando como uso y la vigencia no se mueve; un paquete vencido se rechaza, no se estrena).
+      await tx.reservation.update({ where: { id: reservationId }, data: { changedToReservationId: creada.id } })
+
+      // 3) Su clase del paquete regresa completa, como cuando el negocio cancela la clase: cambiar no es cancelar tarde.
+      const canjes = await tx.creditTransaction.findMany({
+        where: { venueId, reservationId, type: 'REDEEM' },
+        select: { creditItemBalanceId: true, customerId: true, quantity: true },
+        take: 50, // una reserva tiene pocos canjes; el tope sólo cuida la consulta
+      })
+      await creditPackService.refundCreditsForReservation(
+        {
+          venueId,
+          reservationId,
+          startsAt: reservation.startsAt,
+          policy: { creditRefundMode: 'ALWAYS', creditFreeRefundHoursBefore: 0, creditLateRefundPercent: 100 },
+          reasonPrefix: 'Class change',
+        },
+        tx,
+      )
 
       // 4) Lo que regresó se vuelve a canjear en la nueva, saldo por saldo (Ilimitado incluido, con sus reglas). Un paquete normal
       // vencido después de reservar sí pasa: la clase ya estaba pagada (hz:ea4f509b:D11). Si ya no se puede (reembolsado, Ilimitado
@@ -3155,8 +3168,7 @@ export async function rescheduleClassReservation(args: {
         })
       }
 
-      // 5) La marca del cambio: la vieja apunta a la nueva. Los extras que pidió al reservar van con ella, como el depósito.
-      await tx.reservation.update({ where: { id: reservationId }, data: { changedToReservationId: creada.id } })
+      // 5) Los extras que pidió al reservar van con la nueva, como el depósito (la vieja ya apunta a ella, paso 2).
       await tx.reservationModifier.updateMany({ where: { reservationId }, data: { reservationId: creada.id } })
       // Su cuenta también (Codex r3 #1): si recepción marcó la llegada y la deshizo, la cuenta que abrió sigue siendo de esta reserva;
       // al llegar a la nueva clase se usa ésa y no se abre otra.

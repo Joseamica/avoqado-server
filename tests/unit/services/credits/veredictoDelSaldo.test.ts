@@ -47,6 +47,33 @@ describe('veredictoDelSaldo', () => {
   it('sin vencimiento no hay VENCE_ANTES', () => {
     expect(veredictoDelSaldo({ ...normal, expiresAt: null }, 1, DESPUES)).toEqual({ sirve: true })
   })
+
+  // hz:79185340:D6: la compra es un Ilimitado que cuenta desde la primera clase; antes de `noAntesDe` dejaría fuera otra clase.
+  describe('DEJA_FUERA', () => {
+    const NO_ANTES = new Date('2027-01-02T06:00:00Z') // 2 de enero, 00:00 en la Ciudad de México
+    const TEMPRANO = new Date('2027-01-01T15:00:00Z')
+    it('un horario antes de noAntesDe no sirve, en el Ilimitado y en el otro producto de la misma compra', () => {
+      expect(veredictoDelSaldo({ ...ilimitado, noAntesDe: NO_ANTES }, 1, TEMPRANO)).toEqual({ sirve: false, motivo: 'DEJA_FUERA' })
+      expect(veredictoDelSaldo({ ...normal, noAntesDe: NO_ANTES }, 1, TEMPRANO)).toEqual({ sirve: false, motivo: 'DEJA_FUERA' })
+    })
+    it('justo en noAntesDe o después sirve; sin noAntesDe (null o ausente), como siempre', () => {
+      expect(veredictoDelSaldo({ ...ilimitado, noAntesDe: NO_ANTES }, 1, NO_ANTES)).toEqual({ sirve: true })
+      expect(veredictoDelSaldo({ ...ilimitado, noAntesDe: NO_ANTES }, 1, ANTES)).toEqual({ sirve: true })
+      expect(veredictoDelSaldo({ ...ilimitado, noAntesDe: null }, 1, TEMPRANO)).toEqual({ sirve: true })
+    })
+    it('se revisa después de los motivos de hoy', () => {
+      expect(veredictoDelSaldo({ ...ilimitado, noAntesDe: NO_ANTES }, 2, TEMPRANO)).toEqual({ sirve: false, motivo: 'PERSONAL' })
+      expect(veredictoDelSaldo({ ...ilimitado, noAntesDe: NO_ANTES }, 1, TEMPRANO, true)).toEqual({
+        sirve: false,
+        motivo: 'YA_EN_LA_CLASE',
+      })
+      expect(veredictoDelSaldo({ ...normal, remainingQuantity: 1, noAntesDe: NO_ANTES }, 2, TEMPRANO)).toEqual({
+        sirve: false,
+        motivo: 'FALTAN',
+        faltan: 1,
+      })
+    })
+  })
 })
 
 describe('llegaAlHorario (paquete en venta)', () => {
