@@ -1,0 +1,148 @@
+import prisma from '@/utils/prismaClient'
+import { createExchange } from '@/services/exchanges/exchange.service'
+import { recordRefund } from '@/services/tpv/refund.tpv.service'
+import { Prisma } from '@prisma/client'
+import { seedClothingSale } from './seedExchange'
+
+jest.mock('@/communication/sockets', () => ({
+  __esModule: true,
+  default: { broadcastToUser: jest.fn(), getBroadcastingService: jest.fn(() => null) },
+}))
+jest.mock('@/services/dashboard/activity-log.service', () => ({ logAction: jest.fn(async () => undefined) }))
+
+// hz:79185340:D2: si el Cambio deja la venta original toda devuelta, regresa también lo que faltaba de los demás renglones (28-oct).
+// Las piezas regresaban, pero los ingredientes de un platillo con RECETA se quedaban descontados: el Cambio tiraba `regreso.recetas`,
+// que el reembolso del panel y el de la terminal sí reponen (`restockOrderItems`).
+jest.setTimeout(60000)
+type Seed = Awaited<ReturnType<typeof seedClothingSale>>
+const fixtures: Seed[] = []
+const D = (n: number | string) => new Prisma.Decimal(n)
+beforeAll(() => {
+  expect(new URL(process.env.TEST_DATABASE_URL!).pathname).toMatch(/^\/avoqado_(?:cambio_(?:fix_|r5_)?test_\d{8}|h1a_test_\d{8}(?:_\d+)?)$/)
+})
+afterAll(async () => {
+  for (const s of fixtures) {
+    await prisma.rawMaterialMovement.deleteMany({ where: { venueId: s.venueId } })
+    await prisma.recipe.deleteMany({ where: { product: { venueId: s.venueId } } })
+    await s.cleanup()
+    await prisma.rawMaterial.deleteMany({ where: { venueId: s.venueId } })
+  }
+  await prisma.$disconnect()
+})
+
+/** Una falda de $500 (por pieza) y un café de $50 con receta (0.2 kg de café molido), pagados con tarjeta. */
+async function ventaConCafe() {
+  const s = await seedClothingSale({ card: true })
+  fixtures.push(s)
+  const raw = await prisma.rawMaterial.create({
+    data: {
+      venueId: s.venueId,
+      sku: `${s.venueId}-cafe`,
+      name: 'Café molido',
+      currentStock: D(10),
+      unit: 'KILOGRAM',
+      unitType: 'WEIGHT',
+      minimumStock: D(0),
+      reorderPoint: D(0),
+      costPerUnit: D(1),
+      avgCostPerUnit: D(1),
+    },
+  })
+  const cafe = await prisma.product.create({
+    data: {
+      venueId: s.venueId,
+      categoryId: s.products[0].categoryId,
+      sku: `${s.venueId}-cafe`,
+      name: 'Café',
+      price: D(50),
+      trackInventory: true,
+      inventoryMethod: 'RECIPE',
+    },
+  })
+  await prisma.recipe.create({
+    data: {
+      productId: cafe.id,
+      portionYield: 1,
+      totalCost: D(1),
+      lines: { create: [{ rawMaterialId: raw.id, quantity: D('0.2'), unit: 'KILOGRAM' }] },
+    },
+  })
+  const renglonCafe = await prisma.orderItem.create({
+    data: {
+      orderId: s.order.id,
+      productId: cafe.id,
+      productName: 'Café',
+      quantity: 1,
+      unitPrice: 50,
+      discountAmount: 0,
+      taxAmount: 0,
+      total: 50,
+    },
+  })
+  await prisma.order.update({ where: { id: s.order.id }, data: { subtotal: 550, total: 550, paidAmount: 550 } })
+  await prisma.payment.update({ where: { id: s.payments[0].id }, data: { amount: 550, netAmount: 550 } })
+  const cafeMolido = async () => (await prisma.rawMaterial.findUniqueOrThrow({ where: { id: raw.id } })).currentStock.toString()
+  const faldas = async () => Number((await prisma.inventory.findUniqueOrThrow({ where: { productId: s.products[0].id } })).currentStock)
+  return { s, raw, renglonCafe, cafeMolido, faldas }
+}
+
+let ref = 0
+const devolucionDeLaTerminal = (s: Seed, cents: number) =>
+  recordRefund(
+    s.venueId,
+    {
+      venueId: s.venueId,
+      originalPaymentId: s.payments[0].id,
+      originalOrderId: s.order.id,
+      amount: cents,
+      reason: 'CUSTOMER_REQUEST',
+      merchantAccountId: s.payments[0].merchantAccountId,
+      authorizationNumber: `AUTR${++ref}`,
+      referenceNumber: `REFR${ref}`,
+      isPartialRefund: true,
+      currency: 'MXN',
+      processor: 'angelpay',
+      idempotencyKey: `${s.venueId}-devolucion-receta-${ref}`,
+    } as Parameters<typeof recordRefund>[1],
+    s.staffId,
+  )
+
+describe('Cambio que deja la venta toda devuelta con un platillo de receta (hz:79185340:D2)', () => {
+  it('regresa los ingredientes del platillo una sola vez, ligados a la devolución del Cambio', async () => {
+    const { s, raw, renglonCafe, cafeMolido, faldas } = await ventaConCafe()
+    const antes = await faldas()
+    await devolucionDeLaTerminal(s, 5000) // $50 por importe: la venta todavía no queda toda devuelta
+    expect(await cafeMolido()).toBe('10')
+
+    const cuerpo = s.body()
+    const { exchange } = await createExchange(s.input(cuerpo))
+    expect(exchange.status).toBe('COMPLETED')
+    expect(await faldas()).toBe(antes + 1)
+    expect(await cafeMolido()).toBe('10.2')
+    const movimientos = await prisma.rawMaterialMovement.findMany({
+      where: { rawMaterialId: raw.id },
+      select: { quantity: true, reference: true, postingLine: { select: { orderItemId: true, posting: true } } },
+    })
+    expect(movimientos).toHaveLength(1)
+    // Ligado a la devolución que hizo ESTE Cambio (no a la de $50 de antes) y a la línea de regreso del renglón del café.
+    expect(movimientos[0].reference).toBe(exchange.refundPaymentIds[0])
+    expect(movimientos[0].postingLine).toMatchObject({
+      orderItemId: renglonCafe.id,
+      posting: { venueId: s.venueId, effectKind: 'CUSTOMER_RETURN', sourceId: exchange.refundPaymentIds[0] },
+    })
+
+    // La repetición por llave responde lo mismo y no vuelve a regresar nada.
+    expect((await createExchange(s.input(cuerpo))).replay).toBe(true)
+    expect(await cafeMolido()).toBe('10.2')
+    expect(await prisma.rawMaterialMovement.count({ where: { rawMaterialId: raw.id } })).toBe(1)
+  })
+
+  it('sin devolución previa, el Cambio de la falda no toca los ingredientes del café (la venta no queda toda devuelta)', async () => {
+    const { s, cafeMolido, faldas } = await ventaConCafe()
+    const antes = await faldas()
+    const { exchange } = await createExchange(s.input())
+    expect(exchange.status).toBe('COMPLETED')
+    expect(await faldas()).toBe(antes + 1)
+    expect(await cafeMolido()).toBe('10')
+  })
+})
