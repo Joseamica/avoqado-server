@@ -89,7 +89,7 @@ describe('downloadApplePass', () => {
       .mockResolvedValueOnce({ id: 'vieja', active: false, juntadaConId: 'queda' } as any)
       .mockResolvedValueOnce({ id: 'queda' } as any)
 
-    await downloadApplePass(req('testarudo', 'vieja'), fakeRes(), jest.fn())
+    await downloadApplePass(req('un-negocio', 'vieja'), fakeRes(), jest.fn())
 
     expect(prismaMock.customer.findFirst).toHaveBeenNthCalledWith(
       2,
@@ -105,7 +105,7 @@ describe('downloadApplePass', () => {
     prismaMock.customer.findFirst.mockResolvedValue({ id: 'c1', active: false, juntadaConId: null } as any)
     const next = jest.fn()
 
-    await downloadApplePass(req('testarudo', 'c1'), fakeRes(), next)
+    await downloadApplePass(req('un-negocio', 'c1'), fakeRes(), next)
 
     expect(next).toHaveBeenCalledWith(expect.objectContaining({ message: 'Cliente no encontrado' }))
   })
