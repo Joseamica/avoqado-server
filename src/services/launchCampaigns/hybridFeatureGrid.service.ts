@@ -56,6 +56,11 @@ export interface FeatureGrid {
   plans: { PRO: FeatureGridOffer | null; PREMIUM: FeatureGridOffer | null }
   /** Each tier's LIST offer, to rebuild a plan line at its list price (spec §5). */
   planListOffers: { PRO: FeatureGridOffer | null; PREMIUM: FeatureGridOffer | null }
+  /**
+   * Planes libres (coherencia B1 r1 #7), sólo con el interruptor prendido y una v2: la mejor oferta de cada plan que se vende por su id
+   * (`BASICO_2`, `PRO:YEARLY`…), lo mismo que vende la compra de plan. Apagado o con la v1, no viene.
+   */
+  planesDeLaOferta?: Record<string, FeatureGridOffer>
   entries: FeatureGridEntry[]
 }
 
@@ -128,7 +133,9 @@ export async function getHybridFeatureGrid(venueId: string): Promise<FeatureGrid
   const context = { grandfathered: resolveGrandfathered(venue), plan, repartos, contracts, granted: new Set(granted) }
 
   const purchasesEnabled = process.env.HYBRID_BILLING_ENABLED === 'true'
-  const { best, list }: BestOffers = purchasesEnabled ? await bestOffersByProduct(organization, now) : { best: new Map(), list: new Map() }
+  const { best, list, planes }: BestOffers = purchasesEnabled
+    ? await bestOffersByProduct(organization, now)
+    : { best: new Map(), list: new Map() }
 
   const vigenteReparto = repartoVigente(repartos)
   return {
@@ -136,6 +143,7 @@ export async function getHybridFeatureGrid(venueId: string): Promise<FeatureGrid
     purchasesEnabled,
     plans: { PRO: best.get('PLAN:PRO') ?? null, PREMIUM: best.get('PLAN:PREMIUM') ?? null },
     planListOffers: { PRO: list.get('PLAN:PRO') ?? null, PREMIUM: list.get('PLAN:PREMIUM') ?? null },
+    ...(planes ? { planesDeLaOferta: Object.fromEntries([...planes].map(([key, offer]) => [key.slice('PLAN:'.length), offer])) } : {}),
     entries: FEATURE_CATALOG.filter(entry => !RETIRADAS_DE_LA_VENTA.includes(entry.id)).map(entry => {
       const offer = (entry.featureCode && best.get(`FEATURE:${entry.featureCode}`)) || null
       const listOffer = (entry.featureCode && list.get(`FEATURE:${entry.featureCode}`)) || null

@@ -1,4 +1,12 @@
 import { prismaMock } from '../../../__helpers__/setup'
+// Coherencia #7: el interruptor de planes libres (apagado como en develop, salvo donde la prueba lo prende).
+let mockListos = false
+jest.mock('@/services/billing/planesLibresListos', () => ({
+  ...jest.requireActual('@/services/billing/planesLibresListos'),
+  get PLANES_LIBRES_LISTOS() {
+    return mockListos
+  },
+}))
 import { FEATURE_CATALOG } from '@/config/featureCatalog'
 import type { BestOffers } from '@/services/launchCampaigns/hybridBestOffer'
 import type { FeatureGridOffer } from '@/services/launchCampaigns/hybridFeatureGrid.service'
@@ -198,6 +206,24 @@ describe('feature grid', () => {
   })
 })
 
+describe('coherencia #7: la cuadrícula con los planes de la v2', () => {
+  it('con `planes` (interruptor prendido y v2): planesDeLaOferta por id de plan; sin él, la llave no viene', async () => {
+    const basico = view('pub_basico', 578.84, { kind: 'PLAN' })
+    const anual = view('pub_pro_anual', 11588.4, { kind: 'PLAN', planTier: 'PRO' })
+    bestOffers.mockResolvedValue({
+      ...offers([['PLAN:BASICO_2', basico]]),
+      planes: new Map([
+        ['PLAN:BASICO_2', basico],
+        ['PLAN:PRO:YEARLY', anual],
+      ]),
+    })
+    const grid = await getHybridFeatureGrid('venue')
+    expect(grid.planesDeLaOferta).toEqual({ BASICO_2: basico, 'PRO:YEARLY': anual })
+    bestOffers.mockResolvedValue(offers([]))
+    expect(await getHybridFeatureGrid('venue')).not.toHaveProperty('planesDeLaOferta')
+  })
+})
+
 describe('bestOffersByProduct', () => {
   const { bestOffersByProduct } = jest.requireActual<typeof import('@/services/launchCampaigns/hybridBestOffer')>(
     '@/services/launchCampaigns/hybridBestOffer',
@@ -268,6 +294,63 @@ describe('bestOffersByProduct', () => {
     expect(textoDeLaConsulta(0)).toContain("p.definition->>'planId' IS NULL")
     expect(textoDeLaConsulta(1)).not.toContain("'planId' IS NULL")
     prismaMock.planOfferPointer.findUnique.mockReset()
+  })
+
+  // Coherencia B1 r1 #7: con el interruptor prendido y una v2, la compra de plan (E2) vende los planes de la v2 por su id; el catálogo
+  // ofrece exactamente lo que `planDisponibleParaVender` deja pasar (sin liga: lo EN_VENTA), también los planes nuevos y los anuales.
+  describe('coherencia #7: con el interruptor prendido, los planes de la v2 por su id', () => {
+    const { definicionV2DePrueba, punteroA } = jest.requireActual<typeof import('@tests/__helpers__/planOfferFixtures')>(
+      '@tests/__helpers__/planOfferFixtures',
+    )
+    const porId = (publicationId: string, planId: string, price: number, interval = 'MONTHLY') =>
+      row(publicationId, `PLAN:${planId}${interval === 'YEARLY' ? ':YEARLY' : ''}`, {
+        kind: 'PLAN',
+        planId,
+        usuarios: null,
+        terms: { ...terms(price), interval },
+      })
+    /** Los valores que la consulta `n` manda a la base, con los de sus fragmentos anidados. */
+    const valoresDeLaConsulta = (n: number) => {
+      const [, ...valores] = (prismaMock.$queryRaw as jest.Mock).mock.calls[n] as [string[], ...unknown[]]
+      return valores.flatMap(v => ((v as { values?: unknown[] } | null)?.values ?? [v]) as unknown[])
+    }
+    beforeEach(() => {
+      const d = definicionV2DePrueba()
+      d.planes[3].estado = 'RETIRADO' // Premium
+      prismaMock.planOfferPointer.findUnique.mockResolvedValue(punteroA('ver_v4', 4, d) as never)
+      const filasDePlan = [
+        porId('pub_pro_v2', 'PRO', 1158.84),
+        porId('pub_pro_anual', 'PRO', 11588.4, 'YEARLY'),
+        porId('pub_basico', 'BASICO_2', 578.84),
+        porId('pub_premium_v2', 'PREMIUM', 1970.84),
+      ]
+      prismaMock.$queryRaw.mockReset().mockResolvedValueOnce(filasDePlan).mockResolvedValueOnce(filasDePlan)
+    })
+    afterEach(() => {
+      mockListos = false
+      prismaMock.planOfferPointer.findUnique.mockReset()
+    })
+
+    it('prendido: Pro por su id, su anual y un plan nuevo salen; el retirado no; la consulta pide sus productos', async () => {
+      mockListos = true
+      const r = await bestOffersByProduct({ id: 'org', createdAt: orgCreatedAt }, new Date(now))
+      expect(r.best.get('PLAN:PRO')).toMatchObject({ publicationId: 'pub_pro_v2', planTier: 'PRO', price: 1158.84, listPrice: 1158.84 })
+      expect(r.list.get('PLAN:PRO')).toMatchObject({ publicationId: 'pub_pro_v2' })
+      expect(r.best.has('PLAN:PREMIUM')).toBe(false)
+      expect([...r.planes!.keys()].sort()).toEqual(['PLAN:BASICO_2', 'PLAN:PRO', 'PLAN:PRO:YEARLY'])
+      expect(textoDeLaConsulta(0)).not.toContain("'planId' IS NULL")
+      const productos = valoresDeLaConsulta(0).find(v => Array.isArray(v)) as string[]
+      expect(productos).toEqual(expect.arrayContaining(['PLAN:BASICO_2', 'PLAN:BASICO_2:YEARLY', 'PLAN:PRO:YEARLY']))
+      expect(productos).not.toContain('PLAN:PREMIUM:YEARLY')
+      expect(productos).not.toContain('PLAN:FREE')
+    })
+
+    it('apagado: lo de hoy (sin los planes por su id, sin `planes`, los productos de siempre)', async () => {
+      const r = await bestOffersByProduct({ id: 'org', createdAt: orgCreatedAt }, new Date(now))
+      expect(r).not.toHaveProperty('planes')
+      expect(textoDeLaConsulta(0)).toContain("p.definition->>'planId' IS NULL")
+      expect(valoresDeLaConsulta(0).find(v => Array.isArray(v))).not.toContain('PLAN:BASICO_2')
+    })
   })
 
   describe('A7: con una v2 vigente, el catálogo lee el mismo estado de venta que la compra', () => {
