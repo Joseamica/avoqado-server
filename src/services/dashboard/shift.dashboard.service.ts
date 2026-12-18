@@ -354,6 +354,7 @@ const ORDEN_DEL_DETALLE = {
   table: { select: { id: true, number: true } },
   createdAt: true,
   servedById: true,
+  reservationId: true,
   servedBy: { select: { id: true, firstName: true, lastName: true } },
   items: {
     select: {
@@ -371,6 +372,8 @@ const ORDEN_DEL_DETALLE = {
       // is charged as a whole kilo.
       weightQuantity: true,
       modifiers: { select: { price: true, quantity: true } },
+      // Con `total` y la reserva de la orden, lineRevenue sabe si el extra se guardó por pieza o por renglón (hz:e1c9f36f:D2).
+      originSystem: true,
       // Cierre r1 (R3): la marca de cuenta de tarjetas; no es una orden de venta del turno.
       giftCardId: true,
       product: { select: { id: true, name: true } },
@@ -643,7 +646,7 @@ export async function getShiftById(
       const quantity = item.quantity || 1
       // Revenue is net of the line's own discount — charging it at list price
       // overstated every shift that sold a combo or a discounted item.
-      const revenue = lineRevenue(item, order.orderDiscounts)
+      const revenue = lineRevenue({ ...item, reservationId: order.reservationId }, order.orderDiscounts)
 
       if (productMap.has(productName)) {
         const existing = productMap.get(productName)!

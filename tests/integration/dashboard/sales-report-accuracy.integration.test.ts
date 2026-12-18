@@ -41,6 +41,7 @@ let orgId: string
 let fanoutVenueId: string
 let itemVenueId: string
 let extrasVenueId: string
+let piezasVenueId: string
 let tacosProductId: string
 
 const num = (v: unknown): number => Number(v)
@@ -69,6 +70,7 @@ beforeAll(async () => {
   fanoutVenueId = await makeVenue(`fanout-${suffix}`)
   itemVenueId = await makeVenue(`items-${suffix}`)
   extrasVenueId = await makeVenue(`extras-${suffix}`)
+  piezasVenueId = await makeVenue(`piezas-${suffix}`)
 
   // ── Venue A — bug 1: one order worth $30 spread over THREE lines ──────────
   // Previous day: a single one-line order also worth $30, so a correct
@@ -288,12 +290,119 @@ beforeAll(async () => {
   })
 })
 
+// ── Venue D — extras de un renglón con 2 o más piezas (hz:e1c9f36f:D2) ────
+// El POS guarda el extra UNA vez con el precio de UNA pieza; reserva y delivery ya lo guardan por todo el renglón.
+beforeAll(async () => {
+  const cat = await prisma.menuCategory.create({
+    data: { venueId: piezasVenueId, name: `Piezas ${suffix}`, slug: `piezas-cat-${suffix}` },
+    select: { id: true },
+  })
+  const producto = (nombre: string, price: number) =>
+    prisma.product.create({
+      data: { venueId: piezasVenueId, sku: `${nombre}-${suffix}`, name: `${nombre} ${suffix}`, categoryId: cat.id, price },
+      select: { id: true },
+    })
+  const hamburguesa = await producto('HamburguesaPOS', 50)
+  const manicure = await producto('ManicureRES', 100)
+  const pizza = await producto('PizzaDEL', 50)
+  const base = { createdAt: DAY, discountAmount: 0, taxAmount: 0, status: 'COMPLETED' as const, paymentStatus: 'PAID' as const }
+
+  // POS: 2 × ($50 + queso $20) = $140; el extra se guarda una vez con el precio de una pieza.
+  await prisma.order.create({
+    data: {
+      ...base,
+      venueId: piezasVenueId,
+      orderNumber: `POSX2-${suffix}`,
+      subtotal: 140,
+      total: 140,
+      items: {
+        create: [
+          {
+            productId: hamburguesa.id,
+            productName: 'HamburguesaPOS',
+            quantity: 2,
+            unitPrice: 50,
+            discountAmount: 0,
+            taxAmount: 0,
+            total: 140,
+            modifiers: { create: [{ name: 'Queso', quantity: 1, price: 20 }] },
+          },
+        ],
+      },
+    },
+  })
+
+  // Reserva de 3 lugares: $300 + esmalte $30 (ya por los 3) = $330.
+  const reserva = await prisma.reservation.create({
+    data: {
+      venueId: piezasVenueId,
+      confirmationCode: `RES-${suffix}`,
+      startsAt: DAY,
+      endsAt: DAY,
+      blockedEndsAt: DAY,
+      duration: 60,
+    },
+    select: { id: true },
+  })
+  await prisma.order.create({
+    data: {
+      ...base,
+      venueId: piezasVenueId,
+      orderNumber: `RESX3-${suffix}`,
+      reservationId: reserva.id,
+      subtotal: 330,
+      total: 330,
+      items: {
+        create: [
+          {
+            productId: manicure.id,
+            productName: 'ManicureRES',
+            quantity: 3,
+            unitPrice: 100,
+            discountAmount: 0,
+            taxAmount: 0,
+            total: 330,
+            modifiers: { create: [{ name: 'Esmalte', quantity: 1, price: 30 }] },
+          },
+        ],
+      },
+    },
+  })
+
+  // Delivery: 2 × $50 + extra $40 (ya por el renglón) = $140.
+  await prisma.order.create({
+    data: {
+      ...base,
+      venueId: piezasVenueId,
+      orderNumber: `DELX2-${suffix}`,
+      subtotal: 140,
+      total: 140,
+      items: {
+        create: [
+          {
+            productId: pizza.id,
+            productName: 'PizzaDEL',
+            quantity: 2,
+            unitPrice: 50,
+            discountAmount: 0,
+            taxAmount: 0,
+            total: 140,
+            originSystem: 'DELIVERY_PLATFORM',
+            modifiers: { create: [{ name: 'Orilla', quantity: 1, price: 40 }] },
+          },
+        ],
+      },
+    },
+  })
+})
+
 afterAll(async () => {
-  const venueIds = [fanoutVenueId, itemVenueId, extrasVenueId].filter(Boolean)
+  const venueIds = [fanoutVenueId, itemVenueId, extrasVenueId, piezasVenueId].filter(Boolean)
   if (venueIds.length) {
     await prisma.orderItemModifier.deleteMany({ where: { orderItem: { order: { venueId: { in: venueIds } } } } })
     await prisma.orderItem.deleteMany({ where: { order: { venueId: { in: venueIds } } } })
     await prisma.order.deleteMany({ where: { venueId: { in: venueIds } } })
+    await prisma.reservation.deleteMany({ where: { venueId: { in: venueIds } } })
     await prisma.product.deleteMany({ where: { venueId: { in: venueIds } } })
     await prisma.menuCategory.deleteMany({ where: { venueId: { in: venueIds } } })
     await prisma.venue.deleteMany({ where: { id: { in: venueIds } } })
@@ -506,4 +615,30 @@ describe('item revenue subtracts the line discount', () => {
   // Those two go through a Prisma `include`, which selects every column of the
   // model — including ones the test DB lacks while it sits behind av-db-25 on
   // migrations (e.g. OrderItem.orderPromotionId).
+})
+
+describe('extras de un renglón con 2 o más piezas (hz:e1c9f36f:D2)', () => {
+  // POS $140 + reserva $330 + delivery $140. Antes: $120 + $330 + $140 = $590.
+  const COBRADO = 610
+
+  it('top products: cada renglón vale lo cobrado', async () => {
+    const top = await SharedQueryService.getTopProducts(piezasVenueId, RANGE, 10)
+    const de = (nombre: string) => round2(top.find(p => p.productName.startsWith(nombre))!.revenue)
+
+    expect(de('HamburguesaPOS')).toBe(140)
+    expect(de('ManicureRES')).toBe(330)
+    expect(de('PizzaDEL')).toBe(140)
+  })
+
+  it('«Ventas por producto»: venta bruta y neta = lo cobrado ($610, no $590)', async () => {
+    const result = await getSalesByItem(piezasVenueId, {
+      startDate: FROM_ISO,
+      endDate: TO_ISO,
+      reportType: 'days',
+      timezone: 'America/Mexico_City',
+    })
+
+    expect(round2(result.totals.grossSales)).toBe(COBRADO)
+    expect(round2(result.totals.netSales)).toBe(COBRADO)
+  })
 })
