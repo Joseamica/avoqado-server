@@ -26,6 +26,16 @@ jest.mock('@/services/billing/nombresDeLosPlanes', () => ({
   ...jest.requireActual('@/services/billing/nombresDeLosPlanes'),
   vigenteV2ParaMostrar: () => mockVigenteV2(),
 }))
+// Ola r3 #10: la versión con que la compra le vende a la titular su plan (`ofertaDeLaTitular`) y esa versión (`ofertaPorNumero`).
+const mockTitular = jest.fn(async (_planId: string): Promise<number | null> => null)
+jest.mock('@/services/planesLibres/pagoManual/cotizacion', () => ({
+  ofertaDeLaTitular: (_db: unknown, _venueId: string, planId: string) => mockTitular(planId),
+}))
+const mockPorNumero = jest.fn()
+jest.mock('@/services/billing/planOffer', () => ({
+  ...jest.requireActual('@/services/billing/planOffer'),
+  ofertaPorNumero: (n: number) => mockPorNumero(n),
+}))
 jest.mock('../../../../src/utils/prismaClient', () => ({
   __esModule: true,
   default: {
@@ -325,5 +335,51 @@ describe('coherencia #10: el plan que sube el tope', () => {
     mockListos = true
     mockVigenteV2.mockResolvedValue(null)
     expect(await mensaje()).toBe(DE_HOY)
+    expect(mockTitular).not.toHaveBeenCalled()
+  })
+
+  // Ola r3 #10 (coherencia r2 #6): la titular de un Básico de 3 usuarios (su versión 3) cuando la vigente lo amplió a 5. La compra le
+  // vende SU versión (3), así que «Mejora a Básico para tener hasta 5» no le sube nada: se le recomienda el siguiente que sí.
+  describe('(ola r3 #10) como la compra se lo vendería a ELLA', () => {
+    const SU_BASICO = { fuente: 'HIBRIDO', contratoId: 'cc', seatCap: 3, planName: 'Básico' }
+    const mandan = contratosNuevosQueMandan as jest.Mock
+    const suMensaje = async () => {
+      setup({ exempt: false, tier: null, seats: 3, pending: 0 })
+      findUnique.mockResolvedValue({ seatCapExempt: false, conContratosNuevos: true })
+      mandan.mockResolvedValue(new Map([['v', SU_BASICO]]))
+      return (await assertCanAddSeat('v', { db: prisma }).catch((e: Error) => e))!.message
+    }
+    beforeEach(() => {
+      mockListos = true
+      conV2(d => (d.planes[1].usuarios = 5))
+      mockTitular.mockReset().mockImplementation(async planId => (planId === 'BASICO_2' ? 3 : null))
+      mockPorNumero.mockReset().mockImplementation(async (n: number) => ({ number: n, definition: definicionV2DePrueba() }))
+    })
+    afterEach(() => mandan.mockReset().mockResolvedValue(new Map()))
+
+    it('nunca su mismo plan si su versión no le sube el tope: el siguiente (Pro, sin límite)', async () => {
+      expect(await suMensaje()).toBe(
+        'Llegaste al límite de 3 usuarios de tu plan Básico (incluye invitaciones pendientes). Mejora a Pro para agregar usuarios ilimitados.',
+      )
+      expect(mockPorNumero).toHaveBeenCalledWith(3)
+    })
+
+    it('sin otro plan a la venta que le suba: «Escríbenos», nunca Gratis ni su mismo plan', async () => {
+      conV2(d => {
+        d.planes[0].usuarios = 10
+        d.planes[1].usuarios = 5
+        d.planes.slice(2).forEach(p => (p.estado = 'RETIRADO'))
+      })
+      expect(await suMensaje()).toBe(
+        'Llegaste al límite de 3 usuarios de tu plan Básico (incluye invitaciones pendientes). Escríbenos para agregar más usuarios.',
+      )
+    })
+
+    it('si no es titular de ese plan, la vigente como hasta hoy (Básico, hasta 5)', async () => {
+      mockTitular.mockResolvedValue(null)
+      expect(await suMensaje()).toBe(
+        'Llegaste al límite de 3 usuarios de tu plan Básico (incluye invitaciones pendientes). Mejora a Básico para tener hasta 5 usuarios.',
+      )
+    })
   })
 })

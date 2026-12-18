@@ -1,0 +1,46 @@
+/**
+ * Ola r3 #10 (coherencia r2 #6): la ÚNICA regla de «a qué plan le conviene subir» del tope de usuarios y de los candados del MCP.
+ *
+ * Es el primer plan, por rango y nunca el gratis, que cumple `sirve` tal como la compra se lo vendería a ESTE negocio (`cotizarPlan`):
+ * - del plan del que es titular, la versión de su contrato (`ofertaDeLaTitular`), aunque la vigente lo haya cambiado o retirado.
+ *   Así nunca se le recomienda su mismo plan si comprarlo no le cambia nada;
+ * - de cualquier otro, la vigente y sólo si está EN_VENTA.
+ * Nunca lanza: si no se puede leer lo suyo, decide la vigente, como antes de esta regla (con un aviso).
+ */
+import logger from '@/config/logger'
+import prisma from '@/utils/prismaClient'
+import { ofertaPorNumero, type OfertaVigente } from '@/services/billing/planOffer'
+import { aV2, planDe, type PlanDeLaVersion } from '@/services/billing/planOfferV2'
+
+export async function primerPlanQueLeSirve(
+  vigente: OfertaVigente,
+  venueId: string,
+  sirve: (plan: PlanDeLaVersion) => boolean,
+): Promise<PlanDeLaVersion | null> {
+  const planes = aV2(vigente.definition)
+    .planes.filter(p => p.rango > 0)
+    .sort((a, b) => a.rango - b.rango)
+  const ahora = new Date()
+  // Import diferido: la cotización trae la compra híbrida, y el tope de usuarios no debe cargarla al arrancar.
+  const { ofertaDeLaTitular } = await import('./pagoManual/cotizacion')
+  // ponytail: una lectura de la titular por plan (sólo al negar, y son pocos planes); si pesa, leer una vez qué plan es el suyo.
+  const comoSeLoVende = async (p: PlanDeLaVersion): Promise<PlanDeLaVersion | undefined> => {
+    try {
+      const numero = await ofertaDeLaTitular(prisma, venueId, p.id, ahora)
+      if (numero === null) return p.estado === 'EN_VENTA' ? p : undefined
+      return numero === vigente.number ? p : planDe(aV2((await ofertaPorNumero(numero)).definition), p.id)
+    } catch (error) {
+      logger.warn('primerPlanQueLeSirve: no se pudo leer la versión de la titular; decide la vigente', {
+        venueId,
+        planId: p.id,
+        error: error instanceof Error ? error.message : String(error),
+      })
+      return p.estado === 'EN_VENTA' ? p : undefined
+    }
+  }
+  for (const p of planes) {
+    const plan = await comoSeLoVende(p)
+    if (plan && sirve(plan)) return plan
+  }
+  return null
+}

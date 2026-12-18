@@ -50,7 +50,7 @@ async function respetarElTope(tx: Prisma.TransactionClient, venueId: string, gra
   if (current + nuevos <= cap) return
   const libres = Math.max(cap - current, 0)
   // Coherencia B1 r1 #10: el mismo «cómo subir el tope» que al invitar; sin él (apagado o con la v1), el texto de hoy.
-  const subir = await comoSubirElTope(cap)
+  const subir = await comoSubirElTope(cap, venueId)
   throw new ForbiddenError(
     libres === 0
       ? `Llegaste al límite de ${cap} usuarios de tu plan en esta sucursal (incluye invitaciones pendientes). ${subir ?? 'Mejora a Pro para agregar usuarios ilimitados.'}`
