@@ -484,6 +484,40 @@ describe('coherencia #4: el plan nuevo que manda', () => {
     }
   })
 
+  // Ola r3 #8 (coherencia r2 #3): con la renovación fallida, el bot dice lo de «Tu plan» (sus mismas dos fechas), nunca «Se renueva».
+  it('(ola r3 #8) una renovación que falló: «No pudimos cobrar tu tarjeta…», con un plan v2 o con un plan local', () => {
+    const cobroFallido = { el: D('2026-12-03'), hasta: D('2026-12-06') }
+    const fallo = 'No pudimos cobrar tu tarjeta el 3-dic-2026. Tienes hasta el 6-dic-2026.'
+    expect(text({ ...v2({ currentPeriodEnd: D('2026-12-03') }), planesLibres: true as const, cobroFallido })).toBe(
+      `Plan de Flautas Coyoacán (corte 14:32): Plus. ${fallo}`,
+    )
+    const local = { tipo: 'PRUEBA', planId: 'PLUS_2', planName: 'Plus', hasta: D('2026-12-03') }
+    const estado = base({ state: 'none', planId: 'PLUS_2', planName: 'Plus', planLocal: local }, { kind: 'NONE', tier: null })
+    expect(text({ ...estado, planesLibres: true as const, cobroFallido })).toBe(`Plan de Flautas Coyoacán (corte 14:32): Plus. ${fallo}`)
+    // Sin la marca del interruptor, lo de hoy.
+    expect(text({ ...v2({ currentPeriodEnd: D('2026-12-03') }), cobroFallido })).toBe(
+      'Plan de Flautas Coyoacán (corte 14:32): Plus. Se renueva el 3-dic-2026.',
+    )
+  })
+
+  it('(ola r3 #8) read pide a «Tu plan» lo de la tarjeta sólo con el interruptor prendido (apagado, la llamada de hoy)', async () => {
+    ;(getPlanState as jest.Mock).mockResolvedValue(base())
+    await planStatus.read(scope, {})
+    expect(getPlanState).toHaveBeenLastCalledWith(scope.venueId, { skipPauseOffer: true, stripeTimeoutMs: 3000, degradar: true })
+    mockListos = true
+    try {
+      await planStatus.read(scope, {})
+      expect(getPlanState).toHaveBeenLastCalledWith(scope.venueId, {
+        skipPauseOffer: true,
+        stripeTimeoutMs: 3000,
+        degradar: true,
+        conBotones: true,
+      })
+    } finally {
+      mockListos = false
+    }
+  })
+
   it('el fundador va primero, también con un plan nuevo', () => {
     expect(text({ ...v2(), grandfathered: true })).toBe(
       'Flautas Coyoacán (corte 14:32): Tu negocio es fundador: tienes todas las funciones sin costo.',

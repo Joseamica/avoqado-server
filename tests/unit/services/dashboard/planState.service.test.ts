@@ -790,6 +790,7 @@ describe('E9 · Tu plan con la tarjeta guardada', () => {
     const e = await estado()
     expect(e.botones).toEqual(['HABLAR', 'QUITAR_TARJETA'])
     expect(e.mensajeDelCobro).toBeNull()
+    expect(e.cobroFallido).toBeNull()
   })
 
   it('la tarjeta no se pudo cobrar en este ciclo (sus 3 días): «No pudimos cobrar…» con Pagar ahora y Quitar', async () => {
@@ -797,6 +798,8 @@ describe('E9 · Tu plan con la tarjeta guardada', () => {
     prismaMock.cobroAlVencer.findFirst.mockResolvedValue(apunte({ estado: 'FALLO', updatedAt: new Date(FIN.getTime() + 2 * MIN) }))
     const e = await estado()
     expect(e.mensajeDelCobro).toBe('No pudimos cobrar tu tarjeta el 4-ene. Tienes hasta el 7-ene')
+    // Ola r3 #8: las mismas dos fechas, para el bot (sin otro cálculo).
+    expect(e.cobroFallido).toEqual({ el: FIN.toISOString(), hasta: new Date(FIN.getTime() + 3 * DAY_MS).toISOString() })
     expect(e.botones).toEqual(['PAGAR_AHORA', 'TRANSFERENCIA', 'YA_TE_PAGUE', 'HABLAR', 'QUITAR_TARJETA'])
     expect(e.cobroAlVencer).toMatchObject({ estado: 'FALLO', seCobraEl: FIN.toISOString() })
   })
@@ -857,6 +860,7 @@ describe('E9 · Tu plan con la tarjeta guardada', () => {
       // ruling #6: con la espera corta de «Tu plan» (5 s, sin reintentos), no la de 15 s de la compra.
       expect(mockViva).toHaveBeenCalledWith('sub_v2', { timeout: 5_000, maxNetworkRetries: 0 })
       expect(e.mensajeDelCobro).toBe('No pudimos cobrar tu tarjeta el 4-ene. Tienes hasta el 7-ene')
+      expect(e.cobroFallido).toEqual({ el: FIN.toISOString(), hasta: new Date(FIN.getTime() + 3 * DAY_MS).toISOString() })
       expect(e.botones).toEqual(['PAGAR_AHORA', 'TRANSFERENCIA', 'YA_TE_PAGUE', 'HABLAR', 'QUITAR_TARJETA'])
       // Quitarla anula la factura y cancela la suscripción (como el corte); hasta entonces la transferencia no se mezcla con la tarjeta.
       expect(e.pagoManual?.conTarjetaAutomatica).toBe(
@@ -1045,7 +1049,7 @@ describe('E9 · Tu plan con la tarjeta guardada', () => {
     it('con el interruptor apagado, «Tu plan» es el de hoy: ningún campo nuevo ni lectura', async () => {
       mockListos = false
       const e = await estado()
-      for (const k of ['cobroAlVencer', 'pagoManual', 'botones', 'planDeLaTarjeta', 'subeA', 'mensajeDelCobro'])
+      for (const k of ['cobroAlVencer', 'pagoManual', 'botones', 'planDeLaTarjeta', 'subeA', 'mensajeDelCobro', 'cobroFallido'])
         expect(e).not.toHaveProperty(k)
       expect(e).toEqual(await getPlanState(V, { skipPauseOffer: true, degradar: true }))
       expect(mockIntentos).not.toHaveBeenCalled()
@@ -1057,7 +1061,7 @@ describe('E9 · Tu plan con la tarjeta guardada', () => {
     mockListos = false
     prismaMock.cobroAlVencer.findFirst.mockResolvedValue(apunte())
     const e = await estado()
-    for (const k of ['cobroAlVencer', 'pagoManual', 'botones', 'planDeLaTarjeta', 'subeA', 'mensajeDelCobro'])
+    for (const k of ['cobroAlVencer', 'pagoManual', 'botones', 'planDeLaTarjeta', 'subeA', 'mensajeDelCobro', 'cobroFallido'])
       expect(e).not.toHaveProperty(k)
     expect(e).toEqual(await getPlanState(V, { skipPauseOffer: true, degradar: true }))
     expect(prismaMock.cobroAlVencer.findFirst).not.toHaveBeenCalled()
@@ -1072,7 +1076,7 @@ describe('E9 · Tu plan con la tarjeta guardada', () => {
     ;(prismaMock.planOfferPointer.findUnique as jest.Mock).mockResolvedValue(puntero())
     prismaMock.cobroAlVencer.findFirst.mockResolvedValue(apunte())
     const e = await estado()
-    for (const k of ['cobroAlVencer', 'pagoManual', 'botones', 'planDeLaTarjeta', 'subeA', 'mensajeDelCobro'])
+    for (const k of ['cobroAlVencer', 'pagoManual', 'botones', 'planDeLaTarjeta', 'subeA', 'mensajeDelCobro', 'cobroFallido'])
       expect(e).not.toHaveProperty(k)
     expect(e).toEqual(await getPlanState(V, { skipPauseOffer: true, degradar: true }))
     expect(prismaMock.cobroAlVencer.findFirst).not.toHaveBeenCalled()

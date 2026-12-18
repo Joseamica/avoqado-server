@@ -61,6 +61,11 @@ export interface LoDeLaTarjeta {
   planDeLaTarjeta: { planId: string; planName: string } | null
   subeA: { planId: string; planName: string } | null
   mensajeDelCobro: string | null
+  /**
+   * Ola r3 #8: la renovación con tarjeta que no se pudo cobrar (las dos fechas de «No pudimos cobrar tu tarjeta el … Tienes hasta el
+   * …», ISO), o null. El bot la lee de aquí, sin calcularla otra vez.
+   */
+  cobroFallido: { el: string; hasta: string } | null
 }
 
 const DIA_MS = 86_400_000
@@ -111,6 +116,7 @@ export async function loDeLaTarjeta(
       planDeLaTarjeta: null,
       subeA: null,
       mensajeDelCobro: null,
+      cobroFallido: null,
     }
 
   const fin = nuevo?.finDeCobertura ?? null
@@ -231,11 +237,14 @@ export async function loDeLaTarjeta(
   ]
 
   let mensajeDelCobro: string | null = null
+  let cobroFallido: LoDeLaTarjeta['cobroFallido'] = null
   if (fin && seCobraEl && (noPudimosCobrar || conApunte?.estado === 'PENDIENTE')) {
     const venue = await prisma.venue.findUnique({ where: { id: venueId }, select: { timezone: true } })
     const tz = venue?.timezone
+    const hasta = new Date(fin.getTime() + GRACIA_DIAS * DIA_MS)
+    if (noPudimosCobrar) cobroFallido = { el: fin.toISOString(), hasta: hasta.toISOString() }
     mensajeDelCobro = noPudimosCobrar
-      ? `No pudimos cobrar tu tarjeta el ${fechaCorta(fin, tz)}. Tienes hasta el ${fechaCorta(new Date(fin.getTime() + GRACIA_DIAS * DIA_MS), tz)}`
+      ? `No pudimos cobrar tu tarjeta el ${fechaCorta(fin, tz)}. Tienes hasta el ${fechaCorta(hasta, tz)}`
       : `Tu tarjeta${conApunte?.tarjetaUltimos4 ? ` ••${conApunte.tarjetaUltimos4}` : ''} se cobrará al terminar tu plan, el ${fechaCorta(seCobraEl, tz)}`
   }
 
@@ -260,5 +269,6 @@ export async function loDeLaTarjeta(
     planDeLaTarjeta,
     subeA,
     mensajeDelCobro,
+    cobroFallido,
   }
 }

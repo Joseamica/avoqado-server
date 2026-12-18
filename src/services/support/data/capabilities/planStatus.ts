@@ -32,8 +32,15 @@ export const planStatus: DataCapability<Record<string, never>, PlanData> = {
   params: () => ({ ok: true, value: {} }),
   read: async scope => {
     // B4 (final, S3): el estado y los nombres se leen en paralelo (el nombre nunca falla: sin versión, el de hoy).
+    // Ola r3 #8: con planes libres, también lo de la tarjeta de «Tu plan» (una renovación que no se pudo cobrar), del mismo lector.
     const [state, nombres] = await Promise.all([
-      getPlanState(scope.venueId, { skipPauseOffer: true, stripeTimeoutMs: STRIPE_TIMEOUT_MS, degradar: true }),
+      getPlanState(scope.venueId, {
+        skipPauseOffer: true,
+        stripeTimeoutMs: STRIPE_TIMEOUT_MS,
+        degradar: true,
+        // Apagado, `undefined`: la lectura de hoy.
+        conBotones: planesLibresPrendidos() || undefined,
+      }),
       nombresDeLosPlanesDeTuPlan(),
     ])
     // Coherencia B1 r1 #4: con planes libres, el plan local que manda se dice por su nombre; apagado, el texto de hoy.

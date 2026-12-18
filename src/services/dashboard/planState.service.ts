@@ -186,6 +186,7 @@ export interface PlanState {
   planDeLaTarjeta?: LoDeLaTarjeta['planDeLaTarjeta']
   subeA?: LoDeLaTarjeta['subeA']
   mensajeDelCobro?: LoDeLaTarjeta['mensajeDelCobro']
+  cobroFallido?: LoDeLaTarjeta['cobroFallido']
 }
 
 /** Where "Tu plan" comes from: ONE obligation, with its own tier, price and dates (spec §4.2). */

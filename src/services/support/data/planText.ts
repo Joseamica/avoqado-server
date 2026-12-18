@@ -86,10 +86,14 @@ function planText(scope: DataScope, state: PlanData): Rendered {
   // Coherencia #4: un plan local de planes libres que manda (el fundador va antes): su nombre y hasta cuándo, como «Tu plan» y el MCP.
   const local = state.planesLibres && !state.grandfathered ? state.planLocal : null
   const hasta = local ? HASTA_DEL_LOCAL[local.tipo] : undefined
+  // Ola r3 #8: una renovación con tarjeta que no se pudo cobrar se dice como «Tu plan» (sus mismas fechas), antes que sus fechas de fin.
+  const fallo = state.planesLibres && !state.grandfathered ? state.cobroFallido : null
+  const noPudimos = (f: { el: string; hasta: string }) =>
+    `No pudimos cobrar tu tarjeta el ${t.date(f.el)}. Tienes hasta el ${t.date(f.hasta)}.`
   if (local && hasta) {
     const plan = () => t.text(local.planName)
     const line = `Plan de ${t.text(scope.venueName)} (corte ${t.time(scope.now)}): ${plan()}.`
-    return t.done(`${line} ${hasta(plan, () => t.date(local.hasta))}`)
+    return t.done(`${line} ${fallo ? noPudimos(fallo) : hasta(plan, () => t.date(local.hasta))}`)
   }
   // Un plan v2 pagado con tarjeta (CONTRACT con su `planId`, sólo con el interruptor prendido): su nombre, aunque no tenga tier clásico.
   const v2 = origin?.kind === 'CONTRACT' && origin.planId ? origin.planId : null
@@ -113,7 +117,7 @@ function planText(scope: DataScope, state: PlanData): Rendered {
   const tier: Nombre = () => t.text(v2 ? (state.planName ?? v2) : nombres[origin.tier as 'PRO' | 'PREMIUM'])
   const free: Nombre = () => t.text(nombres.FREE)
   const line = `Plan de ${t.text(scope.venueName)} (corte ${t.time(scope.now)}): ${tier()}.`
-  const sentence = planSentence(t, state, origin, tier, free)
+  const sentence = fallo ? noPudimos(fallo) : planSentence(t, state, origin, tier, free)
   return t.done(sentence ? `${line} ${sentence}` : line)
 }
 
