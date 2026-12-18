@@ -39,7 +39,7 @@ import prisma from '@/utils/prismaClient'
 import { conPlazo } from '@/utils/conPlazo'
 import { retry, shouldRetryDbConnectionError } from '@/utils/retry'
 import { cuentaParaTransferir } from './pagoManual/intentos.service'
-import { GRACIA_DIAS, loQueVence, planQueManda, type PlanQueManda } from './planQueManda'
+import { GRACIA_DIAS, loQueVence, planQueManda, tarjetaAutomaticaViva, type PlanQueManda } from './planQueManda'
 import { sugerenciaDeSubida } from './toques.service'
 
 /** «4-ene» en la zona del negocio (el mismo de los depósitos y la cotización). */
@@ -106,14 +106,10 @@ async function vencimientoDeHoy(venueId: string, zona: string, ahora: Date, db: 
   if (!vence || (vence.fuente !== 'LOCAL' && vence.fuente !== 'HIBRIDO')) return null
   const tipo = VENCE_A_LOS[diasHastaElFin(ahora, fin, zona)]
   if (!tipo) return null
-  let conTarjeta = false
-  if (vence.fuente === 'HIBRIDO') {
-    const contrato = await db.hybridContract.findUnique({ where: { id: vence.contratoId as string }, select: { cancelAt: true } })
-    if (!contrato) return null
-    // Con la renovación viva, sólo el de 7 días.
-    conTarjeta = !contrato.cancelAt
-    if (conTarjeta && tipo !== 'VENCE_7D') return null
-  }
+  // Con la renovación viva, sólo el de 7 días. Coherencia B1 r1 #9: la misma pregunta que «Tu plan» (`tarjetaAutomaticaViva`), también
+  // con una cortesía encima de un plan con tarjeta: nunca se ofrece pagar a mano lo que la tarjeta ya cobra.
+  const conTarjeta = !!(await tarjetaAutomaticaViva(venueId, db))
+  if (conTarjeta && tipo !== 'VENCE_7D') return null
   // E9: con tarjeta guardada para el fin (apunte), el 7 y el 1 sólo avisan la fecha del cobro; el día que vence no se le pide que pague
   // (la tarjeta se cobra sola, y si falla sale COBRO_FALLIDO). Un híbrido que ya se cancela y sin apunte no recibe ninguno.
   const conApunte =

@@ -535,9 +535,12 @@ describe('los botones de VENCE sin tarjeta', () => {
 })
 
 describe('con tarjeta viva (híbrido v2)', () => {
-  beforeEach(() =>
-    manda({ fuente: 'HIBRIDO', tipo: 'SUSCRIPCION', contratoId: 'chibrido0000000000000001', planName: 'Pro', planId: 'PRO' }),
-  )
+  beforeEach(() => {
+    manda({ fuente: 'HIBRIDO', tipo: 'SUSCRIPCION', contratoId: 'chibrido0000000000000001', planName: 'Pro', planId: 'PRO' })
+    // La tarjeta automática viva (`tarjetaAutomaticaViva`, la pregunta de «Tu plan»): su contrato v2 sin baja programada.
+    prismaMock.hybridContract.findFirst.mockResolvedValue({ id: 'chibrido0000000000000001' } as never)
+  })
+  afterEach(() => prismaMock.hybridContract.findFirst.mockReset())
 
   it('sólo VENCE_7D: «Tu tarjeta se cobrará el 4-ene», con «Ver mi plan»', async () => {
     await pasada(alas920('2026-12-28'))
@@ -545,8 +548,8 @@ describe('con tarjeta viva (híbrido v2)', () => {
     expect(enviado().lineas).toEqual(['Tu tarjeta se cobrará el 4-ene para renovar tu plan.'])
     expect(etiquetas()).toEqual(['Ver mi plan'])
     expect(enviado().botones[0].url).toMatch(/\/venues\/negocio-cdmx\/settings\/billing\/subscriptions$/)
-    expect(prismaMock.hybridContract.findUnique).toHaveBeenCalledWith(
-      expect.objectContaining({ where: { id: 'chibrido0000000000000001' } }),
+    expect(prismaMock.hybridContract.findFirst).toHaveBeenCalledWith(
+      expect.objectContaining({ where: { venueId: V, planId: { not: null }, endedAt: null, cancelAt: null } }),
     )
   })
 
@@ -558,9 +561,45 @@ describe('con tarjeta viva (híbrido v2)', () => {
   })
 
   it('un híbrido que ya se cancela (cancelAt) no recibe VENCE_7D', async () => {
-    prismaMock.hybridContract.findUnique.mockResolvedValue({ cancelAt: FIN })
+    // Con `cancelAt`, la pregunta de la tarjeta viva no lo encuentra.
+    prismaMock.hybridContract.findFirst.mockResolvedValue(null as never)
     await pasada(alas920('2026-12-28'))
     expect(envio).not.toHaveBeenCalled()
+  })
+})
+
+// Coherencia B1 r1 #9: una cortesía (local) manda hoy y debajo hay un plan v2 con su tarjeta automática viva (E2 lo deja comprar). Los
+// correos usan la misma pregunta que «Tu plan» (`tarjetaAutomaticaViva`): sólo «Tu tarjeta se cobrará», nunca un pago a mano.
+describe('coherencia #9: una cortesía sobre un plan con tarjeta automática', () => {
+  const HIBRIDO = respuesta({ fuente: 'HIBRIDO', tipo: 'SUSCRIPCION', contratoId: 'chibrido0000000000000001', planId: 'BASICO_2' })
+  beforeEach(() => {
+    vence({ tipo: 'CORTESIA', planId: 'PREMIUM', planName: 'Premium', rango: 3 }, { alFin: HIBRIDO })
+    prismaMock.hybridContract.findFirst.mockResolvedValue({ id: 'chibrido0000000000000001' } as never)
+  })
+  afterEach(() => prismaMock.hybridContract.findFirst.mockReset())
+
+  it('sólo VENCE_7D: «Tu tarjeta se cobrará el 4-ene», sin pagar con tarjeta, transferencia ni «Ya te pagué»', async () => {
+    await pasada(alas920('2026-12-28'))
+    expect(enviado().subject).toBe('Tu tarjeta se cobrará el 4-ene')
+    expect(enviado().lineas).toEqual(['Tu tarjeta se cobrará el 4-ene para renovar tu plan.'])
+    expect(etiquetas()).toEqual(['Ver mi plan'])
+    expect(prismaMock.hybridContract.findFirst).toHaveBeenCalledWith(
+      expect.objectContaining({ where: { venueId: V, planId: { not: null }, endedAt: null, cancelAt: null } }),
+    )
+    await pasada(alas920('2027-01-03'))
+    await pasada(alas920('2027-01-04'))
+    expect(envio).toHaveBeenCalledTimes(1)
+  })
+
+  it('sin tarjeta automática viva (la quitó, o no hay plan v2): el VENCE de siempre, byte por byte', async () => {
+    prismaMock.hybridContract.findFirst.mockResolvedValue(null as never)
+    await pasada(alas920('2026-12-28'))
+    expect(enviado().subject).toBe('Tu plan vence el 4-ene')
+    expect(enviado().lineas).toEqual([
+      'Tu plan vence el 4-ene.',
+      'Para seguir con él, págalo antes de esa fecha. Si no, tendrás 3 días más y después tu negocio pasará a Gratis.',
+    ])
+    expect(etiquetas()[0]).toBe('Pagar con tarjeta')
   })
 })
 

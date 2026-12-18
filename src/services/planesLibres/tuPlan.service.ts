@@ -15,7 +15,7 @@ import { fechaCorta } from '@/services/depositos/depositos.service'
 import type { PlanOrigin } from '@/services/dashboard/planState.service'
 import { cuentaParaTransferir, misIntentos, type IntentoParaLaDuena } from './pagoManual/intentos.service'
 import { sugerenciaDeSubida } from './toques.service'
-import { GRACIA_DIAS, loQueVence, type PlanQueManda } from './planQueManda'
+import { GRACIA_DIAS, loQueVence, tarjetaAutomaticaViva, type PlanQueManda } from './planQueManda'
 
 export type BotonDeTuPlan =
   | 'PAGAR_CON_TARJETA'
@@ -178,11 +178,7 @@ export async function loDeLaTarjeta(
     primero = 'PAGAR_CON_TARJETA' // Gratis: un plan con tarjeta, hoy
   } else {
     // La tarjeta automática viva: un contrato v2 sin terminar ni baja programada (lo que E4 revisa antes de guardar una tarjeta).
-    const contrato = await prisma.hybridContract.findFirst({
-      where: { venueId, planId: { not: null }, endedAt: null, cancelAt: null },
-      orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
-      select: { id: true, stripeSubscriptionId: true, planId: true, publication: { select: { definition: true } } },
-    })
+    const contrato = await tarjetaAutomaticaViva(venueId)
     if (contrato) {
       tarjetaAutomatica = true
       if (!enGracia) {

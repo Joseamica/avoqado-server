@@ -3,7 +3,8 @@
  * min). Por cada apunte PENDIENTE, en páginas de 50:
  *  1. si la cobertura continua sigue (`loQueVence(...).fin > ahora`: prueba, prepagos ya confirmados, cortesías), no hace nada (R39);
  *  2. si el negocio ya no sigue en su plan (pasaron sus 3 días), el apunte queda VENCIDO sin cobrar (R36); si la cobertura la termina
- *     otro plan (Codex b1e r1 #1: un cambio por transferencia), REEMPLAZADO sin cobrar (cuenta en `vencidos`);
+ *     otro plan que ella pagó o contrató (Codex b1e r1 #1: un cambio por transferencia; M1: una cortesía no), REEMPLAZADO sin cobrar
+ *     (cuenta en `vencidos`);
  *  3. con otra compra híbrida en curso, se queda PENDIENTE para la siguiente pasada (la guardia de compra pendiente de hoy);
  *  4. en Stripe, su tarjeta (o la ligada con la misma huella) debe seguir ligada al cliente; si no, FALLO y el correo COBRO_FALLIDO;
  *  5. cotiza la publicación EXACTA del apunte con esa tarjeta y acepta con la llave `cobro-<apunte>-<revisión>` (E6 ⚠️3: un apunte
@@ -26,7 +27,7 @@ import { zonaValida } from '@/utils/datetime'
 import prisma from '@/utils/prismaClient'
 import { retry, shouldRetryDbConnectionError } from '@/utils/retry'
 import { diaLocal, mandarAviso, registrarAviso } from '../avisosDelPlan.service'
-import { loQueVence, sigueEnSuPlan } from '../planQueManda'
+import { loQueVence, sigueEnSuPlan, type PlanQueManda } from '../planQueManda'
 import { COMPRA_TERMINADA, tarjetaQueSigueLigada } from './tarjeta.service'
 
 const PAGINA = 50
@@ -94,7 +95,7 @@ async function cobrarUno(apunte: CobroAlVencer, ahora: Date): Promise<Desenlace>
   if (fin && fin > ahora) return null
   const actor = await quienGuardo(apunte)
   // Codex b1e r1 #1: la cobertura la termina OTRO plan (un cambio por transferencia): la tarjeta era para renovar el anterior.
-  if (alFin && alFin.planId !== apunte.planId)
+  if (loReemplazaOtroPlan(alFin, apunte))
     return (await cerrar(apunte, 'REEMPLAZADO', actor, { motivo: 'OTRO_PLAN', planQueTermina: alFin.planId })) ? 'vencidos' : null
   if (!fin || !(await sigueEnSuPlan(venueId, ahora))) return (await cerrar(apunte, 'VENCIDO', actor, {})) ? 'vencidos' : null
 
@@ -152,7 +153,7 @@ async function cobrarUno(apunte: CobroAlVencer, ahora: Date): Promise<Desenlace>
         if (!(await sigueEnSuPlan(venueId, reloj, tx))) throw new ApunteCambio('pasó el plazo')
         const otraVez = await loQueVence(venueId, reloj, tx)
         if (otraVez.fin && otraVez.fin > reloj) throw new ApunteCambio('volvió a tener cobertura')
-        if (otraVez.alFin && otraVez.alFin.planId !== apunte.planId) throw new ApunteCambio('cambió el plan')
+        if (loReemplazaOtroPlan(otraVez.alFin, apunte)) throw new ApunteCambio('cambió el plan')
         const otraTarjeta = tarjeta.id !== apunte.stripePaymentMethodId
         await tx.cobroAlVencer.update({
           where: { id: apunte.id },
@@ -186,6 +187,15 @@ async function cobrarUno(apunte: CobroAlVencer, ahora: Date): Promise<Desenlace>
     logger.warn('Cobro al vencer: la compra quedó aceptada; el conciliador la retoma', { venueId, purchaseId: aceptada.id, error })
   }
   return 'cobrando'
+}
+
+/**
+ * M1 (revisión de r1): el apunte se cierra REEMPLAZADO sólo si la cobertura la termina otro plan que ella pagó o contrató (un prepago
+ * confirmado por transferencia, una compra). Una cortesía (o una prueba) de otro plan no: «Tu plan» y los correos prometieron cobrar su
+ * tarjeta al fin de la cobertura (`loQueVence.fin`), y ese día se cobra el plan que ella eligió.
+ */
+function loReemplazaOtroPlan(alFin: PlanQueManda | null, apunte: Pick<CobroAlVencer, 'planId'>): boolean {
+  return !!alFin && alFin.planId !== apunte.planId && (alFin.fuente === 'HIBRIDO' || alFin.tipo === 'PREPAGO')
 }
 
 /** La bitácora va a nombre de quien guardó la tarjeta, si todavía existe (`guardadaPorId` no tiene llave foránea). */

@@ -98,6 +98,10 @@ const apunte = (over: Record<string, unknown> = {}) => ({
   revision: 1,
   ...over,
 })
+/** Lo que termina la cobertura (`loQueVence.alFin`), según de dónde viene. */
+const PREPAGO_BASICO = { planId: 'BASICO', fuente: 'LOCAL', tipo: 'PREPAGO' }
+const HIBRIDO_BASICO = { planId: 'BASICO', fuente: 'HIBRIDO', tipo: 'SUSCRIPCION' }
+const CORTESIA_PREMIUM = { planId: 'PREMIUM', fuente: 'LOCAL', tipo: 'CORTESIA' }
 const bitacora = (action: string) =>
   prismaMock.activityLog.create.mock.calls.map((c: any) => c[0].data).find((d: any) => d.action === action)
 
@@ -339,7 +343,7 @@ describe('cobrarApuntesVencidos', () => {
 
   it('(Codex b1e r1 #1) el plan que termina la cobertura ya es otro (cambio por transferencia): no cobra y el apunte queda REEMPLAZADO', async () => {
     // La dueña guardó la tarjeta para renovar Pro y después cambió a Básico por transferencia: lo que vence es el Básico.
-    mockLoQueVence.mockResolvedValue({ manda: null, fin: FIN, alFin: { planId: 'BASICO' }, quedaClasico: false })
+    mockLoQueVence.mockResolvedValue({ manda: null, fin: FIN, alFin: PREPAGO_BASICO, quedaClasico: false })
     expect(await cobrarApuntesVencidos(HACE_4_MIN)).toEqual({ cobrando: 0, vencidos: 1, pospuestos: 0, fallidos: 0 })
     expect(mockQuote).not.toHaveBeenCalled()
     expect(s.pmList).not.toHaveBeenCalled()
@@ -358,10 +362,28 @@ describe('cobrarApuntesVencidos', () => {
     compras = new Map()
     mockLoQueVence
       .mockResolvedValueOnce({ manda: null, fin: FIN, alFin: { planId: 'PRO' }, quedaClasico: false })
-      .mockResolvedValue({ manda: null, fin: FIN, alFin: { planId: 'BASICO' }, quedaClasico: false })
+      .mockResolvedValue({ manda: null, fin: FIN, alFin: PREPAGO_BASICO, quedaClasico: false })
     expect(await cobrarApuntesVencidos(HACE_4_MIN)).toEqual({ cobrando: 0, vencidos: 0, pospuestos: 1, fallidos: 0 })
     expect(compras.size).toBe(0)
     expect(apuntes[0]).toEqual(expect.objectContaining({ estado: 'PENDIENTE', purchaseId: null, revision: 1 }))
+  })
+
+  // M1 (revisión de r1): sólo otro plan que ella pagó o contrató (un prepago confirmado, una compra) reemplaza su tarjeta. Una cortesía
+  // del FOUNDER que dura más que su plan no la cierra: «Tu plan» y los correos prometieron cobrarla al fin de la cortesía
+  // (`loQueVence.fin`), y ese día se cobra el plan que ella eligió.
+  it('M1: una cortesía de otro plan termina la cobertura: cobra su plan al fin de la cortesía, sin cerrar el apunte', async () => {
+    mockLoQueVence.mockResolvedValue({ manda: null, fin: FIN, alFin: CORTESIA_PREMIUM, quedaClasico: false })
+    expect(await cobrarApuntesVencidos(HACE_4_MIN)).toEqual({ cobrando: 1, vencidos: 0, pospuestos: 0, fallidos: 0 })
+    expect(mockQuote).toHaveBeenCalledWith(VENUE, 'staff_1', { lines: [{ publicationId: 'pub_m' }] }, expect.anything())
+    expect(apuntes[0]).toEqual(expect.objectContaining({ estado: 'COBRANDO', purchaseId: 'hp_1' }))
+    expect(bitacora('COBRO_AL_VENCER_REEMPLAZADO')).toBeUndefined()
+  })
+
+  it('M1: una compra de otro plan (híbrido) sí lo reemplaza: REEMPLAZADO sin cobrar', async () => {
+    mockLoQueVence.mockResolvedValue({ manda: null, fin: FIN, alFin: HIBRIDO_BASICO, quedaClasico: false })
+    expect(await cobrarApuntesVencidos(HACE_4_MIN)).toEqual({ cobrando: 0, vencidos: 1, pospuestos: 0, fallidos: 0 })
+    expect(mockQuote).not.toHaveBeenCalled()
+    expect(apuntes[0]).toEqual(expect.objectContaining({ estado: 'REEMPLAZADO' }))
   })
 
   it('recorre los PENDIENTES en páginas de 50, sin repetir ninguno', async () => {
