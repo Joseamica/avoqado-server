@@ -493,6 +493,33 @@ describe('Referral Program — end-to-end integration', () => {
     expect(result.reason).toBe('SELF_REFERRAL')
   })
 
+  it('hz:95925cb6:D13 · Codex r6 #2: la ficha vieja de una clienta juntada decide como la que quedó (su propio código es autorreferido)', async () => {
+    await activateReferralProgram({
+      venueId,
+      newCustomerDiscountPercent: 10,
+      tier1ReferralsRequired: 7,
+      tier2ReferralsRequired: 12,
+      tier3ReferralsRequired: 20,
+      tiers: [
+        { tierLevel: 1, rewardType: 'PERCENT_COUPON', rewardPercent: 15 },
+        { tierLevel: 2, rewardType: 'PERCENT_COUPON', rewardPercent: 20 },
+        { tierLevel: 3, rewardType: 'PERCENT_COUPON', rewardPercent: 25 },
+      ],
+      rewardCouponExpiryDays: 90,
+      codePrefix: 'TESTSMOKE',
+    })
+    const queda = await prisma.customer.create({
+      data: { venueId, firstName: 'Queda', lastName: 'Junta', phone: '5599999013', referralCode: 'TESTSMOKE-JUNTA13' },
+    })
+    const vieja = await prisma.customer.create({ data: { venueId, firstName: 'Vieja', lastName: 'Junta', active: false } })
+    await prisma.customer.update({ where: { id: vieja.id }, data: { juntadaConId: queda.id } })
+
+    // El POS tenía abierta la ficha vieja y captura el código de la propia clienta.
+    const result = await validateReferralCode({ venueId, referralCode: 'TESTSMOKE-JUNTA13', newCustomerId: vieja.id })
+    expect(result.valid).toBe(false)
+    expect(result.reason).toBe('SELF_REFERRAL')
+  })
+
   it('anti-fraud: rejects code from another venue / unknown code', async () => {
     await activateReferralProgram({
       venueId,

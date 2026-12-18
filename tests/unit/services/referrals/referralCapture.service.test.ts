@@ -21,6 +21,8 @@ import {
 import prisma from '@/utils/prismaClient'
 import { WHERE_ORDEN_SIN_TARJETAS } from '@/services/giftCards/giftCardMarks'
 
+// hz:95925cb6:D13: la ficha que quedó se resuelve aparte (aquí ninguna ficha está juntada); no gasta las respuestas de findFirst.
+jest.mock('@/services/customer/fichaVigente', () => ({ idVigente: async (_venueId: string, id: string) => id }))
 jest.mock('@/utils/prismaClient', () => ({
   __esModule: true,
   default: {

@@ -1,6 +1,7 @@
 import prisma from '@/utils/prismaClient'
 import { Referral } from '@prisma/client'
 import { leerSiEsCuentaDeTarjetas, WHERE_ORDEN_SIN_TARJETAS } from '@/services/giftCards/giftCardMarks'
+import { idVigente } from '@/services/customer/fichaVigente'
 
 /**
  * Why these six reasons and not Zod-style messages: callers (controllers
@@ -98,6 +99,8 @@ function reject(reason: ValidationReason): ValidationResult {
  * `order.dashboard.service.ts` already guards with the same pair.
  */
 export async function validateReferralCode(input: ValidateInput): Promise<ValidationResult> {
+  // hz:95925cb6:D13 (Codex r6 #2): la ficha vieja de una clienta juntada decide como la que quedó (su historial y su código).
+  input = { ...input, newCustomerId: await idVigente(input.venueId, input.newCustomerId) }
   const config = await prisma.referralProgramConfig.findUnique({
     where: { venueId: input.venueId },
     select: { active: true, newCustomerDiscountPercent: true },
@@ -284,7 +287,7 @@ export async function forceOverrideReferral(input: ForceOverrideInput): Promise<
     select: { id: true },
   })
   if (!referrer) throw new Error('CODE_NOT_FOUND')
-  if (referrer.id === input.existingCustomerId) throw new Error('SELF_REFERRAL')
+  if (referrer.id === (await idVigente(input.venueId, input.existingCustomerId))) throw new Error('SELF_REFERRAL')
 
   const capturedByStaffVenueId = await resolveStaffVenueId(input.venueId, input.capturedByStaffVenueId)
   const referral = await prisma.referral.create({
