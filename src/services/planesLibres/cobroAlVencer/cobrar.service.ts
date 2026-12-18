@@ -28,7 +28,7 @@ import { zonaValida } from '@/utils/datetime'
 import prisma from '@/utils/prismaClient'
 import { retry, shouldRetryDbConnectionError } from '@/utils/retry'
 import { diaLocal, mandarAviso, registrarAviso } from '../avisosDelPlan.service'
-import { loQueVence, PLAN_CLASICO_CON_TARJETA, sigueEnSuPlan, type PlanQueManda } from '../planQueManda'
+import { loQueVence, sigueEnSuPlan, type PlanQueManda } from '../planQueManda'
 import { COMPRA_TERMINADA, tarjetaQueSigueLigada } from './tarjeta.service'
 
 const PAGINA = 50
@@ -43,7 +43,8 @@ export interface ResultadoDeLaPasada {
   cobrando: number
   vencidos: number
   pospuestos: number
-  /** E6: los que quedaron en FALLO en la pasada (sin tarjeta ligada). El rechazo del banco ocurre al cobrar y cuenta en `cobrando`. */
+  /** E6: los que quedaron en FALLO en la pasada (sin tarjeta ligada, o un error de la misma revisión por una hora: ola r3 #3). El
+   * rechazo del banco ocurre al cobrar y cuenta en `cobrando`. */
   fallidos: number
 }
 
@@ -123,38 +124,55 @@ async function cobrarUno(apunte: CobroAlVencer, ahora: Date): Promise<Desenlace>
       )
     return fallo ? 'fallidos' : null
   }
-  const tarjeta = venue?.stripeCustomerId ? await laTarjeta(venue.stripeCustomerId, apunte.stripePaymentMethodId) : null
-  if (!tarjeta) return fallar({ motivo: 'TARJETA_NO_LIGADA' })
-
   const quien = actor ?? 'SYSTEM'
   try {
+    const tarjeta = venue?.stripeCustomerId ? await laTarjeta(venue.stripeCustomerId, apunte.stripePaymentMethodId) : null
+    if (!tarjeta) return await fallar({ motivo: 'TARJETA_NO_LIGADA' })
     return await cotizarYAceptar(apunte, ahora, tarjeta, actor, quien)
   } catch (error) {
-    // I1 (revisión de r1): lo que daría lo mismo en la siguiente pasada falla ya, con su aviso; lo transitorio sigue pospuesto.
-    if (esPermanente(error))
-      return fallar({ motivo: 'COTIZACION', code: (error as AppError).code ?? String((error as AppError).statusCode) })
+    // I1, ola r3 #3: una carrera sigue para la siguiente pasada sin echar a andar el reloj; lo que nunca se aclara falla ya; cualquier
+    // otro error falla cuando la misma revisión lleva una hora fallando (antes se quedaba callado hasta VENCIDO).
+    if (esCarrera(error)) throw error
+    const code = error instanceof AppError ? (error.code ?? String(error.statusCode)) : 'ERROR'
+    if (error instanceof AppError && SIN_REMEDIO.has(error.code ?? '')) return fallar({ motivo: 'COTIZACION', code })
+    if (await relojVencido(apunte, ahora)) return fallar({ motivo: 'ERROR_PERSISTENTE', code })
     throw error
   }
 }
 
 /**
- * I1: los errores que darían lo mismo en la siguiente pasada. Un 400 (lo pedido no es válido, p. ej. demasiadas sueltas) y los 409 de
- * esta lista: otra obligación lo impide o pide revisión, un cambio programado en Stripe, Stripe le cobra otro plan, la oferta no es
- * para este negocio, el Básico. Todo lo demás es transitorio y sigue para la siguiente pasada: la base, la red, Stripe, un 5xx, y los
- * 409 de una carrera (otro cobro o compra en curso —la otra pasada del mismo apunte—, una cotización que cambió, una oferta que se
- * está preparando) o de un estado que la siguiente pasada vuelve a leer (una cortesía recién dada).
+ * I1, ola r3 #3: los 409 de una carrera (otro cobro o compra en curso —la otra pasada del mismo apunte—, una cotización que cambió,
+ * una oferta que se está preparando, una cortesía recién dada) y el apunte que cambió a media aceptación. La siguiente pasada vuelve a
+ * leer; nunca echan a andar el reloj.
  */
-const PERMANENTES = new Set([
-  'OBLIGACIONES_INCOMPATIBLES',
-  'OBLIGACION_DESCONOCIDA',
-  'CAMBIOS_PROGRAMADOS',
-  PLAN_CLASICO_CON_TARJETA,
-  'HYBRID_OFFER_INELIGIBLE',
-  'HYBRID_BASIC_PLAN_ALIVE',
-  'HYBRID_BASIC_ALREADY',
+const CARRERAS = new Set([
+  'COBRO_EN_CURSO',
+  'PURCHASE_IN_PROGRESS',
+  'HYBRID_PURCHASE_IN_PROGRESS',
+  'HYBRID_OFFER_UNAVAILABLE',
+  'PLAN_LOCAL_VIGENTE',
+  'HYBRID_QUOTE_STALE',
 ])
-const esPermanente = (error: unknown): boolean =>
-  error instanceof AppError && (error.statusCode === 400 || (error.statusCode === 409 && PERMANENTES.has(error.code ?? '')))
+const esCarrera = (error: unknown): boolean =>
+  error instanceof ApunteCambio || (error instanceof AppError && CARRERAS.has(error.code ?? ''))
+/** Lo único que nunca se aclara con otra pasada para este apunte: la oferta no es para este negocio. Falla la primera vez. */
+const SIN_REMEDIO = new Set(['HYBRID_OFFER_INELIGIBLE'])
+/** Ola r3 #3: lo que la misma revisión del apunte puede seguir fallando antes de pasar a FALLO. */
+const RELOJ_DEL_ERROR_MS = 60 * 60_000
+
+/**
+ * Ola r3 #3: el reloj es de la revisión del apunte (otra tarjeta, otro intervalo o la vuelta de COBRANDO empiezan otro). El primer
+ * error lo echa a andar sin tocar la revisión (no le gana a otro escritor); a la hora de la primera, vencido.
+ */
+async function relojVencido(apunte: CobroAlVencer, ahora: Date): Promise<boolean> {
+  if (apunte.primerErrorEn && apunte.primerErrorRevision === apunte.revision)
+    return ahora.getTime() - apunte.primerErrorEn.getTime() >= RELOJ_DEL_ERROR_MS
+  await prisma.cobroAlVencer.updateMany({
+    where: { id: apunte.id, venueId: apunte.venueId, estado: 'PENDIENTE', revision: apunte.revision },
+    data: { primerErrorEn: ahora, primerErrorRevision: apunte.revision },
+  })
+  return false
+}
 
 async function cotizarYAceptar(
   apunte: CobroAlVencer,

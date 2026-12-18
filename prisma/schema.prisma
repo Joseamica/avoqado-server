@@ -7465,6 +7465,9 @@ model CobroAlVencer {
   guardadaPorId         String?
   purchaseId            String?  @unique
   revision              Int      @default(1)
+  /// Ola r3 #3: el primer error (no una carrera) de la revisión `primerErrorRevision`; a la hora de seguir fallando, FALLO.
+  primerErrorEn         DateTime?
+  primerErrorRevision   Int?
   createdAt             DateTime @default(now())
   updatedAt             DateTime @updatedAt
 
