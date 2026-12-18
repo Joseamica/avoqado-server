@@ -1185,6 +1185,44 @@ describe('devolverAviso', () => {
     expect(darDestino).not.toHaveBeenCalled()
   })
 
+  // Ola 6c: sin el aviso de pago AVISADO, el «tu plan vence» vuelve a aplicar (como con «No llegó»).
+  it('(ola 6c) toma el candado de obligaciones antes de escribir y registra el aviso del día en SU transacción, con el reloj del CAS; tx de hasta 30 s', async () => {
+    await devolverAviso(INTENTO, STAFF, devolucion())
+    const candado = prismaMock.$queryRaw.mock.calls.findIndex(
+      ([sql, llave]: unknown[]) => /pg_advisory_xact_lock/.test((sql as string[]).join('?')) && llave === `stripe-obligaciones:${VENUE}`,
+    )
+    expect(candado).toBeGreaterThanOrEqual(0)
+    const enCandado = prismaMock.$queryRaw.mock.invocationCallOrder[candado]
+    expect(enCandado).toBeLessThan(prismaMock.intentoDePago.updateMany.mock.invocationCallOrder[0])
+    expect(enCandado).toBeLessThan((darDestino as jest.Mock).mock.invocationCallOrder[0])
+    // La relectura de la transacción principal (después de registrar el abono) ya va bajo el candado.
+    expect(enCandado).toBeLessThan(prismaMock.intentoDePago.findUniqueOrThrow.mock.invocationCallOrder[0])
+    expect(prismaMock.$transaction).toHaveBeenLastCalledWith(expect.any(Function), expect.objectContaining({ timeout: 30_000 }))
+
+    const reloj = prismaMock.intentoDePago.updateMany.mock.calls[0][0].data.cerradoEn
+    expect(registrarAvisoDelDia).toHaveBeenCalledWith(VENUE, reloj, prismaMock)
+    expect((registrarAvisoDelDia as jest.Mock).mock.invocationCallOrder[0]).toBeGreaterThan(
+      prismaMock.intentoDePago.updateMany.mock.invocationCallOrder[0],
+    )
+
+    // Si registrar falla, la devolución no se confirma.
+    ;(registrarAvisoDelDia as jest.Mock).mockRejectedValueOnce(new Error('base caída'))
+    await expect(devolverAviso(INTENTO, STAFF, devolucion())).rejects.toThrow('base caída')
+  })
+
+  it('(ola 6c) una espera vencida del candado es 409 COBRO_EN_CURSO, sin CAS ni darDestino; el abono ya quedó registrado (familia A)', async () => {
+    prismaMock.$queryRaw.mockImplementation((async (sql: string[], llave?: unknown) => {
+      if (/pg_advisory_xact_lock/.test(sql.join('?')) && llave === `stripe-obligaciones:${VENUE}`)
+        throw Object.assign(new Error('canceling statement due to lock timeout'), { code: '55P03' })
+      return [{ id: INTENTO }]
+    }) as never)
+    await expect(devolverAviso(INTENTO, STAFF, devolucion())).rejects.toMatchObject({ statusCode: 409, code: 'COBRO_EN_CURSO' })
+    expect(registrarAbono).toHaveBeenCalled()
+    expect(prismaMock.intentoDePago.updateMany).not.toHaveBeenCalled()
+    expect(darDestino).not.toHaveBeenCalled()
+    expect(registrarAvisoDelDia).not.toHaveBeenCalled()
+  })
+
   it('los comprobantes que no se marcan pasan a un aviso SIN_INSTRUCCION nuevo, con su bitácora', async () => {
     prismaMock.comprobanteDePago.count.mockResolvedValue(1)
     prismaMock.comprobanteDePago.updateMany.mockResolvedValue({ count: 1 })

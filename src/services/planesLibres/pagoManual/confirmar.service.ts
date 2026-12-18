@@ -501,6 +501,9 @@ export async function marcarNoLlego(
  * quien devuelve). Sin la cuenta de Avoqado, el abono queda registrado (el dinero llegó: familia A) y `darDestino` da 503 dentro de la
  * transacción, que no escribe nada más: el aviso sigue AVISADO y el abono SIN_APLICAR, con su caso a las 24 h (r13 #3). La dueña ve
  * «Importe en revisión» (C4) y el correo sale hasta que `registrarSalida` lo cierra con la evidencia (DEVUELTO).
+ * Ola 6c: sin el aviso AVISADO el «tu plan vence» vuelve a aplicar (como con «No llegó»). La transacción toma primero el candado de
+ * obligaciones del negocio (antes de cualquier fila; hasta 30 s, vencer es 409 `COBRO_EN_CURSO`) y registra el aviso del día con
+ * el reloj del CAS. El 409 con caso pasa intacto: `conCasoSiElImporteNoCuadra` lo abre después del rollback, como antes.
  */
 export async function devolverAviso(
   intentoId: string,
@@ -520,59 +523,71 @@ export async function devolverAviso(
 
   // Codex C r4 #1: si el depósito ya tiene otro destino, su caso se abre después del rollback.
   return conCasoSiElImporteNoCuadra(() =>
-    prisma.$transaction(async tx => {
-      const intento = await tx.intentoDePago.findUniqueOrThrow({ where: { id: intentoId } })
-      const abono = await tx.depositoRecibido.findUniqueOrThrow({ where: { id: registrado.abono.id } })
-      if (devueltoCon(intento, abono)) return { intento, deposito: abono, yaEstaba: true }
-      // Codex C r7 #2: primero el destino, después el estado del aviso y el motivo (como «Confirmar» y `darDestino`). Ya ligado a
-      // ESTE aviso (p. ej. confirmado), lo dice el estado del aviso, como antes: AVISO_RESUELTO, sin caso (ajuste de r7).
-      const porQue =
-        abono.intentoId === intentoId ? null : await porQueNoSePuede(tx, abono.id, venueId, { tipo: 'DEVOLUCION', id: intentoId, venueId })
-      if (porQue) throw porQue
-      if (intento.estado !== 'AVISADO') throw avisoResuelto()
-      if (intento.revision !== c.revision) throw avisoCambio()
-      if (!motivo) throw new BadRequestError(TEXTOS.FALTA_MOTIVO_DEVOLUCION, 'MOTIVO_REQUERIDO')
-      const conjunto = await intentosDelAviso(tx, intentoId)
-      const avisados = await exigirMarcados(tx, mismoAbono, conjunto)
-      if (abono.revision !== registrado.abono.revision) throw new ConflictError(TEXTO.ABONO_CAMBIO, 'ABONO_CAMBIO')
-      exigirImporteDelAviso(avisados, abono.montoCents, c.importeDelBanco)
+    prisma
+      .$transaction(
+        async tx => {
+          await tomarCandadoDeObligaciones(tx, venueId, { esperar: true })
+          const intento = await tx.intentoDePago.findUniqueOrThrow({ where: { id: intentoId } })
+          const abono = await tx.depositoRecibido.findUniqueOrThrow({ where: { id: registrado.abono.id } })
+          if (devueltoCon(intento, abono)) return { intento, deposito: abono, yaEstaba: true }
+          // Codex C r7 #2: primero el destino, después el estado del aviso y el motivo (como «Confirmar» y `darDestino`). Ya ligado a
+          // ESTE aviso (p. ej. confirmado), lo dice el estado del aviso, como antes: AVISO_RESUELTO, sin caso (ajuste de r7).
+          const porQue =
+            abono.intentoId === intentoId
+              ? null
+              : await porQueNoSePuede(tx, abono.id, venueId, { tipo: 'DEVOLUCION', id: intentoId, venueId })
+          if (porQue) throw porQue
+          if (intento.estado !== 'AVISADO') throw avisoResuelto()
+          if (intento.revision !== c.revision) throw avisoCambio()
+          if (!motivo) throw new BadRequestError(TEXTOS.FALTA_MOTIVO_DEVOLUCION, 'MOTIVO_REQUERIDO')
+          const conjunto = await intentosDelAviso(tx, intentoId)
+          const avisados = await exigirMarcados(tx, mismoAbono, conjunto)
+          if (abono.revision !== registrado.abono.revision) throw new ConflictError(TEXTO.ABONO_CAMBIO, 'ABONO_CAMBIO')
+          exigirImporteDelAviso(avisados, abono.montoCents, c.importeDelBanco)
 
-      const cerrado = await tx.intentoDePago.updateMany({
-        where: { id: intentoId, revision: c.revision, estado: 'AVISADO' },
-        data: { estado: 'EN_DEVOLUCION', revision: { increment: 1 }, cerradoPorId: staffId, cerradoEn: new Date() },
-      })
-      if (!cerrado.count) throw avisoCambio()
-      const reservado = await darDestino(
-        tx,
-        abono.id,
-        registrado.abono.revision,
-        { venueId, staffId },
-        { destino: 'DEVOLUCION', motivo, intentoId },
-      )
-      const separado = await separarLosOtrosComprobantes(tx, intento, conjunto, mismoAbono, staffId)
-      await writeLegacyActivityAuditTx(tx, {
-        staffId,
-        venueId,
-        action: 'PLAN_PAGO_MANUAL_EN_DEVOLUCION',
-        entity: 'IntentoDePago',
-        entityId: intentoId,
-        data: {
-          folio: intento.folio,
-          motivo: intento.motivo,
-          motivoDeLaDevolucion: motivo,
-          deposito: {
-            id: reservado.id,
-            bancoEmisor: reservado.bancoEmisor,
-            fechaOperacion: reservado.fechaOperacion.toISOString().slice(0, 10),
-            clave: reservado.clave,
-            montoCents: reservado.montoCents,
-          },
-          ...(c.importeDelBanco ? { importeDelBanco: c.importeDelBanco } : {}),
-          ...(separado ? { avisoNuevo: separado } : {}),
+          const ahora = new Date()
+          const cerrado = await tx.intentoDePago.updateMany({
+            where: { id: intentoId, revision: c.revision, estado: 'AVISADO' },
+            data: { estado: 'EN_DEVOLUCION', revision: { increment: 1 }, cerradoPorId: staffId, cerradoEn: ahora },
+          })
+          if (!cerrado.count) throw avisoCambio()
+          const reservado = await darDestino(
+            tx,
+            abono.id,
+            registrado.abono.revision,
+            { venueId, staffId },
+            { destino: 'DEVOLUCION', motivo, intentoId },
+          )
+          const separado = await separarLosOtrosComprobantes(tx, intento, conjunto, mismoAbono, staffId)
+          await writeLegacyActivityAuditTx(tx, {
+            staffId,
+            venueId,
+            action: 'PLAN_PAGO_MANUAL_EN_DEVOLUCION',
+            entity: 'IntentoDePago',
+            entityId: intentoId,
+            data: {
+              folio: intento.folio,
+              motivo: intento.motivo,
+              motivoDeLaDevolucion: motivo,
+              deposito: {
+                id: reservado.id,
+                bancoEmisor: reservado.bancoEmisor,
+                fechaOperacion: reservado.fechaOperacion.toISOString().slice(0, 10),
+                clave: reservado.clave,
+                montoCents: reservado.montoCents,
+              },
+              ...(c.importeDelBanco ? { importeDelBanco: c.importeDelBanco } : {}),
+              ...(separado ? { avisoNuevo: separado } : {}),
+            },
+          })
+          await registrarAvisoDelDia(venueId, ahora, tx)
+          return { intento: await tx.intentoDePago.findUniqueOrThrow({ where: { id: intentoId } }), deposito: reservado, yaEstaba: false }
         },
-      })
-      return { intento: await tx.intentoDePago.findUniqueOrThrow({ where: { id: intentoId } }), deposito: reservado, yaEstaba: false }
-    }),
+        { timeout: TIMEOUT_CON_ESPERA_DEL_CANDADO_MS },
+      )
+      .catch(e => {
+        throw cobroEnCursoSiVencio(e)
+      }),
   )
 }
 

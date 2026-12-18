@@ -1471,6 +1471,66 @@ describe('«No llegó» (C6-2, ruling C)', () => {
 })
 
 describe('«Devolver» (C6-2, r7 #7)', () => {
+  // Ola 6c: sin el aviso de pago AVISADO, el «tu plan vence» vuelve a aplicar, como con «No llegó».
+  it('(ola 6c) con el plan que vence hoy: «Devolver» deja el VENCE_HOY PENDIENTE en su misma transacción (el reintento lo había descartado mientras estaba AVISADO)', async () => {
+    const fin = new Date(Date.now() + 2 * MIN)
+    await contrato({ startsAt: new Date(Date.now() - 20 * DIA), endsAt: fin })
+    // A dos minutos de la medianoche de la zona, el fin cae mañana: entonces el que toca es el de 1 día.
+    const tipo = diaLocal(fin, ZONA).getTime() === diaLocal(new Date(), ZONA).getTime() ? 'VENCE_HOY' : 'VENCE_1D'
+    const avisosDelPlan = () => prisma.avisoDelPlan.findMany({ where: { venueId: f.venueA }, take: 10 })
+    const a = await aviso()
+    expect(await mandarAviso(f.venueA, tipo, diaLocal(fin, ZONA))).toBe(false)
+    expect(await avisosDelPlan()).toEqual([expect.objectContaining({ tipo, estado: 'DESCARTADO' })])
+
+    await devolver(a, f.spei(49900))
+
+    expect(await leerIntento(a.id)).toMatchObject({ estado: 'EN_DEVOLUCION' })
+    expect(await avisosDelPlan()).toEqual([expect.objectContaining({ tipo, paraFecha: diaLocal(fin, ZONA), estado: 'PENDIENTE' })])
+  })
+
+  it('(ola 6c) si registrar el aviso del día falla, «Devolver» no se confirma: el aviso de pago sigue AVISADO y el abono, registrado y SIN_APLICAR', async () => {
+    await contrato({ startsAt: new Date(Date.now() - 20 * DIA), endsAt: new Date(Date.now() + 2 * MIN) })
+    const a = await aviso()
+    const d = f.spei(49900)
+    const falla = jest.spyOn(avisosDelPlanMod, 'registrarAvisoDelDia').mockRejectedValueOnce(new Error('se cayó la conexión'))
+    try {
+      await expect(devolver(a, d)).rejects.toThrow('se cayó la conexión')
+      expect(falla).toHaveBeenCalledWith(f.venueA, expect.any(Date), expect.anything())
+    } finally {
+      falla.mockRestore() // sin esto, un rechazo sin usar le tocaría a la prueba siguiente
+    }
+
+    expect(await leerIntento(a.id)).toMatchObject({ estado: 'AVISADO', revision: a.revision, cerradoPorId: null })
+    expect(await abonoDe(d)).toMatchObject({ destino: 'SIN_APLICAR', intentoId: null, devolucionTomadaPor: null })
+    expect(await logs('PLAN_PAGO_MANUAL_EN_DEVOLUCION')).toHaveLength(0)
+    expect(await casosDe('SPEI_DEVOLUCION', f.venueA)).toHaveLength(0)
+  })
+
+  it('(ola 6c) «Devolver» al mismo tiempo que un escritor del plan (el que mueve el fin a hoy): espera su commit y registra el aviso del día del fin nuevo', async () => {
+    const c = await contrato({ startsAt: new Date(Date.now() - 20 * DIA), endsAt: new Date(Date.now() + 30 * DIA) })
+    const a = await aviso()
+    const fin = new Date(Date.now() + 2 * MIN)
+    let movido!: () => void
+    const yaMovido = new Promise<void>(r => (movido = r))
+    const escritor = prisma.$transaction(
+      async tx => {
+        await tx.$queryRaw`SELECT pg_advisory_xact_lock(hashtext(${`stripe-obligaciones:${f.venueA}`}))::text`
+        await moverFinDelContratoLocal(tx, c.id, fin, c.revision, f.ana)
+        movido()
+        await new Promise(r => setTimeout(r, 1500))
+      },
+      { timeout: 30_000 },
+    )
+    await yaMovido
+    await Promise.all([devolver(a, f.spei(49900)), escritor])
+
+    const tipo = diaLocal(fin, ZONA).getTime() === diaLocal(new Date(), ZONA).getTime() ? 'VENCE_HOY' : 'VENCE_1D'
+    expect(await prisma.avisoDelPlan.findMany({ where: { venueId: f.venueA }, take: 10 })).toEqual([
+      expect.objectContaining({ tipo, paraFecha: diaLocal(fin, ZONA), estado: 'PENDIENTE' }),
+    ])
+    expect(await leerIntento(a.id)).toMatchObject({ estado: 'EN_DEVOLUCION' })
+  })
+
   it('(r13 #3) sin la cuenta de Avoqado: el abono SÍ se registra (familia A) y da 503 FALTA_BANCO_DE_AVOQADO; nada más se escribe: el aviso sigue AVISADO, el abono SIN_APLICAR con su caso a las 24 h, y «No llegó» da AVISO_CON_DEPOSITO', async () => {
     bancoDeAvoqadoConfigurado(undefined)
     const a = await aviso({ comprobantes: [49900, 30000] })
