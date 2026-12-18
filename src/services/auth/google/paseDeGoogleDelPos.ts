@@ -18,7 +18,7 @@ export interface UsuarioDeGoogle {
   picture: string | null
 }
 
-type Via = 'android' | 'escritorio'
+type Via = 'android' | 'escritorio' | 'conector'
 
 const VIDA_VUELTA_MS = 5 * 60_000
 const TOPE_VUELTAS = 10_000
@@ -61,7 +61,7 @@ export function gastarVuelta(state: string, code: string): void {
 // La librería de Google a veces pega el token o el payload decodificado tras el primer ':': sólo va lo anterior.
 const resumen = (m: string) => String(m).split(':')[0].trim().slice(0, 80)
 const rechazo = (via: Via, motivo: string, e?: unknown) => {
-  logger.warn('Pase de Google del POS rechazado', { via, motivo, error: e instanceof Error ? resumen(e.message) : undefined })
+  logger.warn('Pase de Google rechazado', { via, motivo, error: e instanceof Error ? resumen(e.message) : undefined })
   return invalido()
 }
 const invalido = () => new UnauthorizedError('No pudimos confirmar tu cuenta de Google. Vuelve a intentarlo.', 'GOOGLE_TOKEN_INVALID')
@@ -106,8 +106,8 @@ function aUsuario(payload: any, via: Via): UsuarioDeGoogle {
   }
 }
 
-/** Canje con PKCE y revisión del id_token con la audiencia del mismo cliente. */
-async function canjear(
+/** Canje con PKCE y revisión del id_token con la audiencia del mismo cliente (también lo usa el conector de IA, `mcp/oauth/google.ts`). */
+export async function canjear(
   id: string,
   secreto: string,
   p: { code: string; codeVerifier: string; redirectUri: string },

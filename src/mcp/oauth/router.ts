@@ -1,15 +1,16 @@
-import express, { type Request, type Response, type Express, type NextFunction } from 'express'
+import express, { type Request, type Response, type Express, type ErrorRequestHandler, type NextFunction } from 'express'
 import cookieParser from 'cookie-parser'
 import { createHash } from 'crypto'
 import { mcpAuthRouter, mcpAuthMetadataRouter, createOAuthMetadata } from '@modelcontextprotocol/sdk/server/auth/router.js'
 import { authenticateForMcp, McpLoginError } from './credentials'
-import { resolveActiveOrganizationId } from '@/services/staffOrganization.service'
+import { esSinOrganizacion, resolveActiveOrganizationId } from '@/services/staffOrganization.service'
 import { createAuthCode } from './tokenStore'
 import { renderLoginPage } from './loginPage'
 import { mountMcpSecurity } from '../security'
 import { validateAuthorizationRequest } from './authorizationRequest'
 import { OAuthError } from '@modelcontextprotocol/sdk/server/auth/errors.js'
 import { provider } from './provider'
+import { googleParaElConector } from './google'
 import { MCP_DIRECTORY_RESOURCE_URL, MCP_ISSUER_URL, MCP_RESOURCE_URL, MCP_SCOPES_SUPPORTED } from './config'
 import { staffIdFromDashboardSession, sesionDelDashboard } from './session'
 import { verifyOrgPickToken, verificarTokenDelSelector, listActiveOrganizations, tokenParaElSelector } from './orgPick'
@@ -114,34 +115,35 @@ function approveHandler() {
     const token = q('token')
     const clientId = q('client_id') ?? ''
     const redirectUri = q('redirect_uri') ?? ''
-    const backToLogin = () =>
-      res.redirect(
-        302,
-        '/authorize?' +
-          new URLSearchParams({
-            response_type: 'code',
-            client_id: clientId,
-            redirect_uri: redirectUri,
-            code_challenge: q('code_challenge') ?? '',
-            code_challenge_method: 'S256',
-            ...(q('scope') ? { scope: q('scope')! } : {}),
-            ...(q('state') ? { state: q('state')! } : {}),
-            ...(q('resource') ? { resource: q('resource')! } : {}),
-            prompt: 'login',
-          }).toString(),
-      )
+    const loginUrl =
+      '/authorize?' +
+      new URLSearchParams({
+        response_type: 'code',
+        client_id: clientId,
+        redirect_uri: redirectUri,
+        code_challenge: q('code_challenge') ?? '',
+        code_challenge_method: 'S256',
+        ...(q('scope') ? { scope: q('scope')! } : {}),
+        ...(q('state') ? { state: q('state')! } : {}),
+        ...(q('resource') ? { resource: q('resource')! } : {}),
+        prompt: 'login',
+      }).toString()
 
     let consent
     try {
       consent = await validateAuthorizationRequest(req.query)
-    } catch {
+    } catch (error) {
+      if (!(error instanceof OAuthError)) throw error
       return res.status(400).send('Invalid OAuth parameters')
     }
     const staffId = token ? await verifyOrgPickToken(token, consent.requestHash) : null
-    if (!staffId) return backToLogin() // expired/tampered → re-authenticate
+    if (!staffId) return res.redirect(302, loginUrl) // expired/tampered → re-authenticate
     const client = consent.client
     const orgs = await listActiveOrganizations(staffId)
-    if (orgs.length < 2) return backToLogin() // nothing to pick — normal flow handles it
+    // Nada que elegir: quien llega de Google confirma aquí con qué cuenta se conecta. 🔴 Nunca se emite el código sin ese
+    // toque: cualquiera puede registrar un cliente y mandar la liga de Google (hz:456f47b2:D1).
+    const staff = orgs.length < 2 ? await prisma.staff.findUnique({ where: { id: staffId }, select: { email: true } }) : null
+    if (orgs.length < 2 && !staff) return res.redirect(302, loginUrl)
 
     res.setHeader('Cache-Control', 'no-store')
     return res.status(200).send(
@@ -155,7 +157,10 @@ function approveHandler() {
           scope: consent.scopes.join(' '),
           resource: q('resource'),
         },
-        { orgPick: { orgs, token: token! } },
+        {
+          ...(staff ? { session: { email: staff.email, token: token! } } : { orgPick: { orgs, token: token! } }),
+          switchAccountUrl: loginUrl,
+        },
       ),
     )
   })
@@ -209,7 +214,7 @@ function approveHandler() {
       const selector = await verificarTokenDelSelector(orgPickToken, consent.requestHash)
       if (!selector) {
         logger.warn('[MCP OAuth] org-pick token invalid/expired', { mcpOAuth: true, clientId: String(client_id) })
-        return reRender('La selección de organización expiró. Vuelve a iniciar sesión.')
+        return reRender('Pasó mucho tiempo y esta página venció. Vuelve a entrar con tu cuenta.')
       }
       staffId = selector.staffId
       verificadoEn = selector.verificadoEn
@@ -218,7 +223,7 @@ function approveHandler() {
       const sesion = await sesionDelDashboard(req)
       if (!sesion) {
         logger.warn('[MCP OAuth] SSO approve without a valid session cookie', { mcpOAuth: true, clientId: String(client_id) })
-        return reRender('Tu sesión expiró. Inicia sesión con tu correo y contraseña.')
+        return reRender('Tu sesión expiró. Vuelve a entrar con tu cuenta.')
       }
       staffId = sesion.staffId
       verificadoEn = sesion.verificadoEn
@@ -227,7 +232,7 @@ function approveHandler() {
       try {
         staffId = await authenticateForMcp(String(email ?? ''), String(password ?? ''))
       } catch (e) {
-        const reason = e instanceof McpLoginError ? e.message : 'Login failed'
+        const reason = e instanceof McpLoginError ? e.message : 'No se pudo conectar. Intenta de nuevo.'
         logger.warn(`[MCP OAuth] login failed for "${email}": ${reason}`, { mcpOAuth: true, email: String(email ?? ''), reason })
         if (!(e instanceof McpLoginError)) logger.error('[MCP OAuth] unexpected login error', { error: (e as Error).message })
         return reRender(reason)
@@ -271,6 +276,7 @@ function approveHandler() {
         try {
           activeOrg = await resolveActiveOrganizationId(staffId) // venue-level fallback (e.g. Mindform owner)
         } catch (e) {
+          if (!esSinOrganizacion(e)) throw e
           logger.warn(`[MCP OAuth] no active organization for staff ${staffId}`, { mcpOAuth: true, staffId, error: (e as Error).message })
           return reRender('Tu cuenta no tiene una organización ni local activo.')
         }
@@ -364,6 +370,18 @@ function confidentialClientAuthGuard() {
   return router
 }
 
+/**
+ * Una falla NUESTRA (la base) en las páginas del conector se dice en español y se puede repetir, en vez del JSON del manejador
+ * global. Llega aquí por `express-async-errors` (app.ts). Lo demás (`/token`, un cuerpo mal formado) sigue en el global.
+ */
+const fallaDelConector: ErrorRequestHandler = (e, req, res, next) => {
+  if (res.headersSent || (e?.status ?? 500) < 500) return next(e)
+  logger.error('[MCP OAuth] error inesperado', { mcpOAuth: true, ruta: req.baseUrl + req.path, error: e?.message })
+  if (req.get('X-Mcp-Submit') === 'fetch') return res.status(500).json({ error: 'No se pudo conectar. Intenta de nuevo.' })
+  const aviso = 'No se pudo conectar. Recarga esta página para intentarlo de nuevo.'
+  return res.status(500).send(renderLoginPage({ clientId: '', redirectUri: '', codeChallenge: '' }, { aviso }))
+}
+
 /** Mount the full customer-MCP OAuth surface at the app root. Call ONCE in app.ts. */
 export function mountCustomerMcpAuth(app: Express): void {
   mountMcpSecurity(app)
@@ -381,8 +399,11 @@ export function mountCustomerMcpAuth(app: Express): void {
       resourceServerUrl: MCP_RESOURCE_URL,
     }),
   )
+  // «Continuar con Google»: identifica a la persona y la regresa a confirmar; nunca emite el código.
+  app.use(googleParaElConector())
   // Our consent-form target.
   app.use(approveHandler())
+  app.use(['/authorize', '/mcp-oauth'], fallaDelConector)
   // Same authorization server; separate protected-resource discovery for the directory catalog.
   app.use(
     mcpAuthMetadataRouter({
