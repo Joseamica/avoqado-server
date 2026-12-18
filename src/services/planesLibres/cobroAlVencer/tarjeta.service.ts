@@ -34,7 +34,7 @@ import {
   cobroEnCursoSiVencio,
   finDeCobertura,
   GRACIA_DIAS,
-  planQueTerminaLaCobertura,
+  loQueVence,
   TIMEOUT_CON_ESPERA_DEL_CANDADO_MS,
   tomarCandadosDelPlan,
   type PlanQueManda,
@@ -118,7 +118,7 @@ export async function prepararTarjeta(
   if (!PLANES_LIBRES_LISTOS) throw apagado()
   const ahora = new Date()
   const fin = await finDeCobertura(venueId, ahora)
-  const cubre = fin && fin > ahora ? await planQueTerminaLaCobertura(venueId, ahora) : null
+  const cubre = fin && fin > ahora ? (await loQueVence(venueId, ahora)).alFin : null
   if (!cubre) throw sinCobertura()
   // Otro plan no espera al vencimiento: se compra hoy (R31, E2).
   if (cubre.planId !== i.planId) throw cambioSeCobraHoy(i.planId)

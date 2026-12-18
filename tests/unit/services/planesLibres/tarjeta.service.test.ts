@@ -16,7 +16,7 @@ const mockCubre = jest.fn()
 jest.mock('@/services/planesLibres/planQueManda', () => ({
   ...jest.requireActual('@/services/planesLibres/planQueManda'),
   finDeCobertura: (...a: unknown[]) => mockFin(...a),
-  planQueTerminaLaCobertura: (...a: unknown[]) => mockCubre(...a),
+  loQueVence: async (...a: unknown[]) => ({ alFin: await mockCubre(...a) }),
   tomarCandadosDelPlan: jest.fn().mockResolvedValue(true),
 }))
 const s = {
