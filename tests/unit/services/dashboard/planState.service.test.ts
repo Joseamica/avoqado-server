@@ -849,7 +849,7 @@ describe('E9 · Tu plan con la tarjeta guardada', () => {
       expect(e.pagoManual?.conTarjetaAutomatica).toBeNull()
     })
 
-    it('Important #1 (spec ~322): renovación fallida con la suscripción viva: Pagar ahora, transferencia y «Ya te pagué» como acciones, sin «quítala»', async () => {
+    it('E9 ronda 2 (spec ~328): renovación fallida con la suscripción viva: Pagar ahora, Hablar y Quitar tarjeta; transferencia y «Ya te pagué» dicen «primero quita tu tarjeta»', async () => {
       jest.setSystemTime(TRAS_EL_FIN)
       conContrato(CONTRATO)
       mockViva.mockResolvedValue(true)
@@ -857,11 +857,11 @@ describe('E9 · Tu plan con la tarjeta guardada', () => {
       // ruling #6: con la espera corta de «Tu plan» (5 s, sin reintentos), no la de 15 s de la compra.
       expect(mockViva).toHaveBeenCalledWith('sub_v2', { timeout: 5_000, maxNetworkRetries: 0 })
       expect(e.mensajeDelCobro).toBe('No pudimos cobrar tu tarjeta el 4-ene. Tienes hasta el 7-ene')
-      expect(e.botones).toEqual(['PAGAR_AHORA', 'TRANSFERENCIA', 'YA_TE_PAGUE', 'HABLAR'])
-      // El «quítala» es de ANTES del fin (lo que cobraría al terminar); en la gracia nunca apunta a un botón que no hay. «Quitar» no se
-      // ofrece: su ruta (`cancelHybridContract`) no cubre la gracia (paidThrough ya pasó → HYBRID_RENEWAL_PENDING).
-      expect(e.pagoManual?.conTarjetaAutomatica).toBeNull()
-      expect(e.botones).not.toContain('QUITAR_TARJETA')
+      expect(e.botones).toEqual(['PAGAR_AHORA', 'TRANSFERENCIA', 'YA_TE_PAGUE', 'HABLAR', 'QUITAR_TARJETA'])
+      // Quitarla anula la factura y cancela la suscripción (como el corte); hasta entonces la transferencia no se mezcla con la tarjeta.
+      expect(e.pagoManual?.conTarjetaAutomatica).toBe(
+        'Para pagar por transferencia, primero quita tu tarjeta: no volveremos a intentar el cobro',
+      )
     })
 
     it('🔴 E8: la cobranza de Stripe ya la canceló (GRACE_PERIOD): nunca Pagar ahora; Pagar con tarjeta', async () => {
@@ -882,7 +882,7 @@ describe('E9 · Tu plan con la tarjeta guardada', () => {
       mockViva.mockRejectedValue(new Error('Stripe tardó más de 5 s'))
       const e = await estado()
       expect(e.botones).toEqual(['TRANSFERENCIA', 'YA_TE_PAGUE', 'HABLAR'])
-      // En la gracia, sin «quítala» (Important #1).
+      // Sin saber si sigue viva, ningún texto que dependa de ella (la ruta de la transferencia decide).
       expect(e.pagoManual?.conTarjetaAutomatica).toBeNull()
     })
   })

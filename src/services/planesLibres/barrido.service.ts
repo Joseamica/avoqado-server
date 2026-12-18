@@ -258,30 +258,44 @@ async function cerrarLoDeLaTarjeta(venueId: string, reloj: Date): Promise<LoDeLa
   for (const h of hibridos) {
     if (!hechas.has(h.stripeSubscriptionId)) {
       hechas.add(h.stripeSubscriptionId)
-      const periodos = await prisma.hybridPaymentPeriod.findMany({
-        where: { venueId, stripeSubscriptionId: h.stripeSubscriptionId },
-        select: { stripeInvoiceId: true },
-        take: 100,
-      })
-      const facturas = await cerrarFacturasSinPagar(h.stripeSubscriptionId, new Set(periodos.map(p => p.stripeInvoiceId)))
-      if (facturas === 'EN_PROCESO') return { espera: 'COBRO_EN_PROCESO' }
-      if (typeof facturas === 'object') {
-        // Una renovación cobrada a tiempo y sin entregar: se entrega (antes de `endedAt`, que la dejaría sin concesiones) y no se corta.
-        // Si no se puede entregar (no cuadra), tampoco se corta, y se abre su caso de dinero: el log solo no es un control.
-        try {
-          await reconcileHybridInvoice(venueId, h.purchaseId, facturas.pagada)
-        } catch (error) {
-          if ((error as { code?: string } | null)?.code === 'HYBRID_DELIVERY_UNVERIFIED')
-            await abrirCasoDeFacturaSinEntregar(venueId, h, facturas.pagada)
-          throw error
-        }
-        return { entregado: true }
-      }
-      await cancelarAlCorte(h.purchaseId, h.stripeSubscriptionId)
+      const cierre = await cerrarLaSuscripcion(venueId, h)
+      if (cierre === 'EN_PROCESO') return { espera: 'COBRO_EN_PROCESO' }
+      if (cierre === 'ENTREGADA') return { entregado: true }
     }
     cerrados.push(h.id)
   }
   return { cerrados }
+}
+
+/** La suscripción de un contrato v2 (lo que necesitan el cierre y el caso de dinero). */
+export type SuscripcionDelContrato = Pick<HibridoVencido, 'id' | 'purchaseId' | 'stripeSubscriptionId'>
+
+/**
+ * R13, R30 (y E9: «Quitar tarjeta» en los 3 días lo reusa tal cual): las facturas sin pagar de la suscripción se anulan y la suscripción se
+ * cancela sin cobrar nada más (`CANCELADA`). Una renovación cobrada a tiempo y sin entregar se entrega (antes de `endedAt`, que la dejaría
+ * sin concesiones) y no se cancela (`ENTREGADA`); si no se puede entregar (no cuadra), se abre su caso de dinero y el error sigue: el log
+ * solo no es un control. Con el cobro en proceso en Stripe, `EN_PROCESO`. Fuera de toda transacción; repetirlo no cancela dos veces.
+ */
+export async function cerrarLaSuscripcion(venueId: string, h: SuscripcionDelContrato): Promise<'CANCELADA' | 'ENTREGADA' | 'EN_PROCESO'> {
+  const periodos = await prisma.hybridPaymentPeriod.findMany({
+    where: { venueId, stripeSubscriptionId: h.stripeSubscriptionId },
+    select: { stripeInvoiceId: true },
+    take: 100,
+  })
+  const facturas = await cerrarFacturasSinPagar(h.stripeSubscriptionId, new Set(periodos.map(p => p.stripeInvoiceId)))
+  if (facturas === 'EN_PROCESO') return 'EN_PROCESO'
+  if (typeof facturas === 'object') {
+    try {
+      await reconcileHybridInvoice(venueId, h.purchaseId, facturas.pagada)
+    } catch (error) {
+      if ((error as { code?: string } | null)?.code === 'HYBRID_DELIVERY_UNVERIFIED')
+        await abrirCasoDeFacturaSinEntregar(venueId, h, facturas.pagada)
+      throw error
+    }
+    return 'ENTREGADA'
+  }
+  await cancelarAlCorte(h.purchaseId, h.stripeSubscriptionId)
+  return 'CANCELADA'
 }
 
 /** 🚨 La compra de un apunte sigue sin desenlace pasado su plazo + 1 h: caso de dinero por el importe del apunte (una vez por compra). */
@@ -320,7 +334,7 @@ async function abrirCasoDelCobroSinDesenlace(
 }
 
 /** Una factura pagada que no se puede entregar: caso de dinero por lo pagado (una vez por factura). */
-async function abrirCasoDeFacturaSinEntregar(venueId: string, h: HibridoVencido, invoiceId: string): Promise<void> {
+async function abrirCasoDeFacturaSinEntregar(venueId: string, h: SuscripcionDelContrato, invoiceId: string): Promise<void> {
   const factura = await stripe.invoices.retrieve(invoiceId, {}, STRIPE_DENTRO_DEL_CANDADO).catch(() => null)
   await abrirCasos(prisma, [
     {
@@ -342,7 +356,10 @@ async function abrirCasoDeFacturaSinEntregar(venueId: string, h: HibridoVencido,
   ])
 }
 
-/** Cancela la suscripción sin facturar ni prorratear, una sola vez: anotada en el diario de pasos, con la llave del paso. */
+/**
+ * Cancela la suscripción sin facturar ni prorratear, una sola vez: anotada en el diario de pasos, con la llave del paso. Ya cancelada
+ * (el «Quitar tarjeta» de los 3 días, o la cobranza de Stripe), el corte la lee y no vuelve a llamar a Stripe.
+ */
 async function cancelarAlCorte(purchaseId: string, subscriptionId: string): Promise<void> {
   await recordedStripeWrite(
     purchaseId,

@@ -40,6 +40,9 @@ export const MENSAJE_TRANSFERENCIA_APAGADA = 'El pago por transferencia todavía
 const MENSAJE_SIN_CUENTA = 'Por ahora no podemos recibir transferencias. Escríbenos.'
 const MENSAJE_CON_TARJETA =
   'Pagas tu plan con tarjeta. Para pagar por transferencia, quita la tarjeta en «Tu plan»: cuando termine el mes que ya pagaste, podrás pagar por transferencia'
+/** E9: en los 3 días tras un rechazo ya no hay mes pagado que esperar: quitarla anula el cobro y la transferencia funciona al momento. */
+const MENSAJE_CON_TARJETA_EN_LA_GRACIA =
+  'Pagas tu plan con tarjeta. Para pagar por transferencia, quita la tarjeta en «Tu plan»: no volveremos a intentar el cobro'
 
 const MENSAJE_POR_ESTADO: Record<string, string> = {
   NO_LLEGO: 'No encontramos tu depósito. Si ya transferiste, escríbenos',
@@ -100,8 +103,11 @@ export async function instruirTransferencia(
     new Date(),
   )
   // Fuera de toda transacción y sin candados. `PLAN_ABSORBE_SUELTA` y el 503 salen tal cual (fallo #2).
-  if (await stripeCobraUnPlan(venueId, prisma, cotizacion.featureCodes))
-    throw new ConflictError(MENSAJE_CON_TARJETA, 'PLAN_CLASICO_CON_TARJETA')
+  if (await stripeCobraUnPlan(venueId, prisma, cotizacion.featureCodes)) {
+    // En la gracia (lo pagado ya terminó) el texto no promete un mes que ya pasó.
+    const fin = await finPagado(prisma, venueId)
+    throw new ConflictError(fin && fin <= new Date() ? MENSAJE_CON_TARJETA_EN_LA_GRACIA : MENSAJE_CON_TARJETA, 'PLAN_CLASICO_CON_TARJETA')
+  }
 
   const keep = [...new Set(i.keepStaffVenueIds ?? [])]
   if (keep.length) {

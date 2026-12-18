@@ -10,6 +10,8 @@
 // antes de empezar no revive. M3 (revisión de r4): uno acortado sin terminarse no da acceso antes de su inicio ni se procesa antes.
 // E7: el corte de un plan v2 pagado con tarjeta, con Stripe simulado (la consulta de candidatos, el diario de pasos, la auditoría, el
 // apunte VENCIDO, el tier, el aviso y la PRÓRROGA de la espera, todo contra Postgres); el equipo lo recorta el vigilante 24 h después.
+// E9 (spec ~328): «Quitar tarjeta» en sus 3 días cierra la suscripción como el corte (una sola cancelación en Stripe), el plan sigue hasta
+// el fin de la gracia, la transferencia ya se puede pagar y el corte después no cancela otra vez.
 import { StaffRole } from '@prisma/client'
 import prisma from '@/utils/prismaClient'
 import { ofertaVigente } from '@/services/billing/planOffer'
@@ -17,13 +19,16 @@ import emailService from '@/services/email.service'
 import { REPARTO_V1 } from '@/services/access/repartoDePlanes'
 import { diaLocal, mandarAviso } from '@/services/planesLibres/avisosDelPlan.service'
 import { barrerNegocio, barrerVencidos } from '@/services/planesLibres/barrido.service'
+import { quitarTarjeta } from '@/services/planesLibres/cobroAlVencer/tarjeta.service'
+import { instruirTransferencia } from '@/services/planesLibres/pagoManual/intentos.service'
+import { fechaCorta } from '@/services/depositos/depositos.service'
 import {
   crearContratoLocal,
   moverFinDelContratoLocal,
   terminarContratoLocal,
   type NuevoContratoLocal,
 } from '@/services/planesLibres/contratoLocal.service'
-import { tomarCandadosDelPlan } from '@/services/planesLibres/planQueManda'
+import { planQueManda, tomarCandadosDelPlan } from '@/services/planesLibres/planQueManda'
 import { vigilarNegocio } from '@/services/planesLibres/vigilante.service'
 import { definicionV2DePrueba } from '../../__helpers__/planOfferFixtures'
 
@@ -33,7 +38,20 @@ const mockStripe = {
   facturas: new Map<string, { id: string; status: string; amount_paid: number }[]>(),
   /** Facturas que Stripe no deja anular (su cobro está en proceso). */
   noSeAnulan: new Set<string>(),
+  /** E9: cada `subscriptions.cancel` que llegó a Stripe (la llave del paso no deja cancelar dos veces). */
+  cancelaciones: [] as string[],
 }
+/** E9: el interruptor de planes libres, prendido sólo donde una prueba lo pide (la transferencia lo exige). */
+let mockListos: boolean | undefined
+jest.mock('@/services/billing/planesLibresListos', () => {
+  const real = jest.requireActual('@/services/billing/planesLibresListos')
+  return {
+    ...real,
+    get PLANES_LIBRES_LISTOS() {
+      return mockListos ?? real.PLANES_LIBRES_LISTOS
+    },
+  }
+})
 jest.mock('@/services/stripe.service', () => {
   const factura = (id: string) => [...mockStripe.facturas.values()].flat().find(f => f.id === id)
   const suscripcion = (id: string) => {
@@ -45,7 +63,10 @@ jest.mock('@/services/stripe.service', () => {
     stripe: {
       subscriptions: {
         retrieve: async (id: string) => ({ ...suscripcion(id) }),
-        cancel: async (id: string) => Object.assign(suscripcion(id), { status: 'canceled' }),
+        cancel: async (id: string) => {
+          mockStripe.cancelaciones.push(id)
+          return Object.assign(suscripcion(id), { status: 'canceled' })
+        },
       },
       invoices: {
         list: async ({ subscription }: { subscription: string }) => ({
@@ -122,6 +143,7 @@ afterAll(async () => {
   if (ids.venues.length) {
     const deEstos = { venueId: { in: ids.venues } }
     await prisma.moneyAnomaly.deleteMany({ where: deEstos })
+    await prisma.intentoDePago.deleteMany({ where: deEstos })
     await prisma.cobroAlVencer.deleteMany({ where: deEstos })
     await prisma.staffVenue.deleteMany({ where: deEstos })
     await prisma.avisoDelPlan.deleteMany({ where: deEstos })
@@ -636,6 +658,87 @@ describe('E7 · el corte de un plan v2 pagado con tarjeta (Postgres de verdad, S
     await barrerVencidos(new Date())
     expect(await pasosAGratis(a.venueId)).toHaveLength(1)
   }, 60_000)
+
+  describe('E9 · «Quitar tarjeta» en sus 3 días (spec ~328)', () => {
+    const SPEI = ['SPEI_RECIPIENT_BENEFICIARY', 'SPEI_RECIPIENT_CLABE', 'SPEI_RECIPIENT_RFC', 'SPEI_RECIPIENT_BANK'] as const
+    const antes: Partial<Record<(typeof SPEI)[number], string | undefined>> = {}
+    beforeEach(() => {
+      mockStripe.cancelaciones.length = 0
+      for (const k of SPEI) antes[k] = process.env[k]
+    })
+    afterEach(() => {
+      mockListos = undefined
+      for (const k of SPEI)
+        if (antes[k] === undefined) delete process.env[k]
+        else process.env[k] = antes[k]
+    })
+
+    it('anula la renovación y cancela UNA vez; el plan sigue hasta el fin de la gracia; el corte después no cancela otra vez', async () => {
+      const finDelPeriodo = new Date(Date.now() - 2 * DIA)
+      const finDeLaGracia = new Date(finDelPeriodo.getTime() + 3 * DIA)
+      const a = await negocioV2(finDelPeriodo)
+
+      const r = await quitarTarjeta(a.venueId, quien)
+
+      expect(r.mensaje).toBe(`Listo. No volveremos a intentar el cobro. Tu plan sigue hasta el ${fechaCorta(finDeLaGracia, ZONA)}`)
+      expect(mockStripe.facturas.get(a.sub)!.find(f => f.id === a.abierta)!.status).toBe('void')
+      expect(mockStripe.subs.get(a.sub)!.status).toBe('canceled')
+      expect(mockStripe.cancelaciones).toEqual([a.sub])
+      // Con la llave del corte: el barrido la va a encontrar ya hecha.
+      expect(await paso(a.compraId, 'CANCEL_AT_CUT')).toMatchObject({ status: 'OBSERVED', providerId: a.sub })
+      expect(await acciones(a.venueId)).toContain('TARJETA_DEL_PLAN_QUITADA')
+      // El plan sigue: el contrato abierto, el tier y lo que manda, hasta el último minuto de la gracia.
+      expect((await contratoV2(a.contratoId)).endedAt).toBeNull()
+      expect(await tier(a.venueId)).toBe('PRO')
+      for (const cuando of [new Date(), new Date(finDeLaGracia.getTime() - MIN)])
+        expect(await planQueManda(a.venueId, cuando)).toMatchObject({ fuente: 'HIBRIDO', planId: 'PRO', contratoId: a.contratoId })
+      // Una pasada antes del fin de la gracia no corta nada.
+      expect(await barrerNegocio(a.venueId, new Date())).toBe('SIGUE')
+      expect((await contratoV2(a.contratoId)).endedAt).toBeNull()
+
+      // En el fin de la gracia, el corte: sin otra cancelación en Stripe.
+      expect(await barrerNegocio(a.venueId, new Date(finDeLaGracia.getTime() + MIN))).toBe('A_GRATIS')
+      expect(mockStripe.cancelaciones).toEqual([a.sub])
+      expect((await contratoV2(a.contratoId)).endedAt).toEqual(finDeLaGracia)
+      expect(await tier(a.venueId)).toBe('GRATIS')
+      expect(await acciones(a.venueId)).toEqual(expect.arrayContaining(['HYBRID_ACCESS_ENDED', 'PLAN_PASO_A_GRATIS']))
+    }, 60_000)
+
+    it('después de quitarla, la transferencia ya se puede pagar (Stripe ya no cobra el plan)', async () => {
+      const a = await negocioV2(new Date(Date.now() - 2 * DIA))
+      await quitarTarjeta(a.venueId, quien)
+      mockListos = true
+      Object.assign(process.env, {
+        SPEI_RECIPIENT_BENEFICIARY: 'Beneficiario de prueba',
+        SPEI_RECIPIENT_CLABE: '000000000000000000',
+        SPEI_RECIPIENT_RFC: 'XAXX010101000',
+        SPEI_RECIPIENT_BANK: 'Banco de prueba',
+      })
+
+      const r = await instruirTransferencia(a.venueId, quien, { motivo: 'RENOVAR', planId: 'PRO', opcion: 'MES' })
+
+      expect(r.intento).toMatchObject({ venueId: a.venueId, motivo: 'RENOVAR', estado: 'INSTRUIDO' })
+      expect(await acciones(a.venueId)).toContain('PLAN_TRANSFERENCIA_INSTRUIDA')
+    }, 60_000)
+
+    it('con el cobro de la renovación en proceso: 409 COBRO_EN_CURSO y no se cancela nada', async () => {
+      const a = await negocioV2(new Date(Date.now() - 2 * DIA))
+      mockStripe.noSeAnulan.add(a.abierta)
+      try {
+        await expect(quitarTarjeta(a.venueId, quien)).rejects.toMatchObject({
+          statusCode: 409,
+          code: 'COBRO_EN_CURSO',
+          message: 'Estamos cobrando tu plan: espera un momento y vuelve a intentarlo.',
+        })
+      } finally {
+        mockStripe.noSeAnulan.delete(a.abierta)
+      }
+      expect(mockStripe.subs.get(a.sub)!.status).toBe('past_due')
+      expect(mockStripe.cancelaciones).toEqual([])
+      expect(await paso(a.compraId, 'CANCEL_AT_CUT')).toBeNull()
+      expect((await contratoV2(a.contratoId)).endedAt).toBeNull()
+    }, 60_000)
+  })
 
   it('🔴 la dueña paga dentro de las 24 h del corte → el vigilante nunca recorta', async () => {
     const t0 = Date.now()

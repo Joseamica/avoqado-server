@@ -46,9 +46,10 @@ export interface LoDeLaTarjeta {
     transferenciaDisponible: boolean
     intentos: IntentoParaLaDuena[]
     /**
-     * Con una suscripción de tarjeta viva ANTES del fin del periodo (spec §3.4, «No se mezclan»): lo que dicen «Pagar por transferencia»
-     * y «Ya te pagué» en vez de abrir su flujo; su acción es «Quitar tarjeta» (la baja al fin del periodo). Null sin ella (un apunte no
-     * cuenta, R3, R21) y en los 3 días tras un rechazo (spec ~322: ahí son acciones, y «Quitar» no tiene ruta que cubra la gracia).
+     * Con una suscripción de tarjeta viva (spec §3.4, «No se mezclan»): lo que dicen «Pagar por transferencia» y «Ya te pagué» en vez de
+     * abrir su flujo; su acción es «Quitar tarjeta». Antes del fin del periodo, la baja al fin; en los 3 días tras un rechazo, con la
+     * renovación pendiente, «no volveremos a intentar el cobro» (E9, spec ~328). Null sin ella (un apunte no cuenta, R3, R21) y si Stripe
+     * no contesta a tiempo en la gracia (no se sabe si sigue viva: la ruta decide).
      */
     conTarjetaAutomatica: string | null
   }
@@ -65,11 +66,8 @@ export interface LoDeLaTarjeta {
 const DIA_MS = 86_400_000
 export const MENSAJE_CON_TARJETA_AUTOMATICA =
   'Tienes tarjeta automática. Para pagar por transferencia, quítala: se deja de cobrar al terminar tu mes pagado'
+export const MENSAJE_CON_TARJETA_EN_LA_GRACIA = 'Para pagar por transferencia, primero quita tu tarjeta: no volveremos a intentar el cobro'
 
-/**
- * ¿La suscripción de la renovación sigue viva en Stripe? Sólo para decidir qué botón MOSTRAR en la gracia de un plan v2, con la espera
- * corta de «Tu plan» (ruling #6): `null` si Stripe no contesta a tiempo (no se ofrece ni «Pagar ahora» ni «Pagar con tarjeta»).
- */
 /** Menor #10: el nombre del plan del apunte en SU versión (la lista que vio la dueña), o null si no se puede leer. */
 async function nombreEnSuVersion(a: { planId: string; intervalo: string; publicationId: string }): Promise<string | null> {
   // La llave de `hybridPublicationIds` (la de `claveDeLaLista`, `cobroAlVencer/tarjeta.service.ts`).
@@ -82,6 +80,10 @@ async function nombreEnSuVersion(a: { planId: string; intervalo: string; publica
   return leida?.ok ? (planDe(aV2(leida.definicion), a.planId)?.displayName ?? null) : null
 }
 
+/**
+ * ¿La suscripción de la renovación sigue viva en Stripe? Sólo para decidir qué botón MOSTRAR en la gracia de un plan v2, con la espera
+ * corta de «Tu plan» (ruling #6): `null` si Stripe no contesta a tiempo (no se ofrece ni «Pagar ahora» ni «Pagar con tarjeta»).
+ */
 async function renovacionViva(venueId: string, subscriptionId: string): Promise<boolean | null> {
   const { sigueViva } = await import('./compraDePlan.service')
   return sigueViva(subscriptionId, LECTURA_ACOTADA).catch(error => {
@@ -152,6 +154,7 @@ export async function loDeLaTarjeta(
   let doce = false
   let noPudimosCobrar = false
   let tarjetaAutomatica = false
+  let conTarjetaAutomatica: string | null = null
   let planDeLaTarjeta: { planId: string; planName: string } | null = null
 
   if (conApunte) {
@@ -186,6 +189,7 @@ export async function loDeLaTarjeta(
         // Quitarla la detiene al fin del periodo (E4). Con la MENSUAL del plan que manda, «Paga 12 meses» es cotizar ese plan anual:
         // reemplaza la suscripción con crédito por lo no usado (spec r10 #3; ruling #3).
         despues.push('QUITAR_TARJETA')
+        conTarjetaAutomatica = MENSAJE_CON_TARJETA_AUTOMATICA
         const intervalo = (contrato.publication.definition as { terms?: { interval?: unknown } } | null)?.terms?.interval
         if (nuevo.fuente === 'HIBRIDO' && nuevo.contratoId === contrato.id && intervalo === 'MONTHLY' && anual(contrato.planId)) {
           doce = true
@@ -194,12 +198,14 @@ export async function loDeLaTarjeta(
       } else {
         // E8: «Pagar ahora» sólo con la renovación pendiente (la suscripción sigue viva); si la cobranza de Stripe ya la canceló, se
         // paga otra vez con tarjeta. Si Stripe no contesta a tiempo, lo guardado (sigue viva) y ningún botón que dependa de ella.
-        // Spec ~322: transferencia y «Ya te pagué» son acciones aquí (sin el «quítala»), y no hay «Quitar»: su ruta
-        // (`cancelHybridContract`) no cubre la gracia (paidThrough ya pasó → HYBRID_RENEWAL_PENDING).
+        // E9 (spec ~328): con la renovación pendiente, «Quitar tarjeta» anula la factura y cancela la suscripción (como el corte); hasta
+        // entonces la transferencia no se mezcla con la tarjeta (C la rechaza), y después de quitarla ya funciona.
         const viva = await renovacionViva(venueId, contrato.stripeSubscriptionId)
         if (viva === true) {
           primero = 'PAGAR_AHORA'
           noPudimosCobrar = true
+          despues.push('QUITAR_TARJETA')
+          conTarjetaAutomatica = MENSAJE_CON_TARJETA_EN_LA_GRACIA
         } else if (viva === false) tarjetaAutomatica = false
       }
     }
@@ -252,8 +258,7 @@ export async function loDeLaTarjeta(
     pagoManual: {
       transferenciaDisponible: !!clabe,
       intentos,
-      // Sólo ANTES del fin, cuando la suscripción cobraría al terminar (Important #1).
-      conTarjetaAutomatica: tarjetaAutomatica && !enGracia ? MENSAJE_CON_TARJETA_AUTOMATICA : null,
+      conTarjetaAutomatica,
     },
     botones,
     planDeLaTarjeta,

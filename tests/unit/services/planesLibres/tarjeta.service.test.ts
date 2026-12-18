@@ -63,6 +63,10 @@ const mockCancelar = jest.fn()
 jest.mock('@/services/launchCampaigns/hybridManagement.service', () => ({
   cancelHybridContract: (...a: unknown[]) => mockCancelar(...a),
 }))
+const mockCerrarSuscripcion = jest.fn()
+jest.mock('@/services/planesLibres/barrido.service', () => ({
+  cerrarLaSuscripcion: (...a: unknown[]) => mockCerrarSuscripcion(...a),
+}))
 
 import { aplicarTarjeta, cambiarIntervalo, prepararTarjeta, quitarTarjeta } from '@/services/planesLibres/cobroAlVencer/tarjeta.service'
 import { logAction } from '@/services/dashboard/activity-log.service'
@@ -376,13 +380,77 @@ describe('E4 · lo que se niega antes de abrir la ventana', () => {
     expect(apuntes).toEqual([])
   })
 
-  it('quitar con un periodo pagado y sin apunte cancela al fin, como hoy', async () => {
-    prismaMock.hybridContract.findFirst.mockResolvedValue({ id: 'hc_1', revision: 3 })
+  it('quitar con un periodo pagado y sin apunte cancela al fin, como hoy (E9: ANTES del fin sigue por `cancelHybridContract`)', async () => {
+    prismaMock.hybridContract.findFirst.mockResolvedValue({
+      id: 'hc_1',
+      revision: 3,
+      purchaseId: 'hp_1',
+      stripeSubscriptionId: 'sub_1',
+      paidThrough: FIN,
+    } as any)
     mockCancelar.mockResolvedValue({ contractId: 'hc_1', revision: 4, cancelAt: FIN.toISOString() })
     const r = await quitarTarjeta(VENUE, 'staff_1')
     expect(mockCancelar).toHaveBeenCalledWith(VENUE, 'hc_1', 'staff_1', { expectedRevision: 3 })
     expect(r.mensaje).toBe('Listo. Tu tarjeta ya no se cobrará. Tu plan sigue hasta el 4-ene')
     expect(venue.revisionDeTarjeta).toBe(5)
+    expect(mockCerrarSuscripcion).not.toHaveBeenCalled()
+  })
+})
+
+// E9 ronda 2 (spec ~328): «Quitar tarjeta» en los 3 días tras el rechazo de la renovación de un plan v2. `cancelHybridContract` no la
+// cubre (HYBRID_RENEWAL_PENDING): se cierra como en el corte del barrido, y el plan sigue hasta el fin de la gracia.
+describe('E9 · quitar la tarjeta en los 3 días de una suscripción v2', () => {
+  const CONTRATO = { id: 'hc_1', revision: 3, purchaseId: 'hp_1', stripeSubscriptionId: 'sub_1', paidThrough: FIN }
+  beforeEach(() => {
+    // El periodo terminó el 4-ene y hoy es 5-ene: sus 3 días.
+    jest.setSystemTime(new Date('2027-01-05T18:00:00.000Z'))
+    prismaMock.hybridContract.findFirst.mockResolvedValue(CONTRATO as any)
+    mockCerrarSuscripcion.mockReset()
+  })
+  const suscripcion = { id: 'hc_1', purchaseId: 'hp_1', stripeSubscriptionId: 'sub_1' }
+
+  it('sin pagar: anula la factura y cancela la suscripción como el corte; «sigue hasta el 7-ene»; nunca `cancelHybridContract`', async () => {
+    mockCerrarSuscripcion.mockResolvedValue('CANCELADA')
+    const r = await quitarTarjeta(VENUE, 'staff_1')
+    expect(mockCerrarSuscripcion).toHaveBeenCalledWith(VENUE, expect.objectContaining(suscripcion))
+    expect(mockCancelar).not.toHaveBeenCalled()
+    expect(r.mensaje).toBe('Listo. No volveremos a intentar el cobro. Tu plan sigue hasta el 7-ene')
+    expect(venue.revisionDeTarjeta).toBe(5)
+    // El camino se eligió y quedó en la bitácora DENTRO del candado; Stripe, después.
+    expect(prismaMock.activityLog.create).toHaveBeenCalledWith(
+      expect.objectContaining({
+        data: expect.objectContaining({
+          action: 'TARJETA_DEL_PLAN_QUITADA',
+          data: expect.objectContaining({ camino: 'CONTRATO_EN_GRACIA', contratoId: 'hc_1', purchaseId: 'hp_1' }),
+        }),
+      }),
+    )
+    expect(mockCerrarSuscripcion.mock.invocationCallOrder[0]).toBeGreaterThan(prismaMock.activityLog.create.mock.invocationCallOrder[0])
+    expect(logAction).toHaveBeenCalledWith(
+      expect.objectContaining({ action: 'TARJETA_DEL_PLAN_SUSCRIPCION_CANCELADA', entity: 'HybridContract', entityId: 'hc_1' }),
+    )
+  })
+
+  it('la renovación ya estaba pagada: se entrega como en el barrido y el plan sigue (texto de E4)', async () => {
+    mockCerrarSuscripcion.mockResolvedValue('ENTREGADA')
+    const r = await quitarTarjeta(VENUE, 'staff_1')
+    expect(r.mensaje).toBe('Tu tarjeta ya se había cobrado y tu plan sigue. Si no quieres que se renueve, toca «Quitar tarjeta» otra vez')
+    expect(logAction).not.toHaveBeenCalledWith(expect.objectContaining({ action: 'TARJETA_DEL_PLAN_SUSCRIPCION_CANCELADA' }))
+  })
+
+  it('el cobro está en proceso en Stripe: 409 COBRO_EN_CURSO «Estamos cobrando tu plan…», sin cancelar nada', async () => {
+    mockCerrarSuscripcion.mockResolvedValue('EN_PROCESO')
+    await expect(quitarTarjeta(VENUE, 'staff_1')).rejects.toMatchObject({
+      statusCode: 409,
+      code: 'COBRO_EN_CURSO',
+      message: 'Estamos cobrando tu plan: espera un momento y vuelve a intentarlo.',
+    })
+    expect(mockCancelar).not.toHaveBeenCalled()
+  })
+
+  it('una renovación pagada que no se puede entregar: el error sigue (el caso de dinero lo abre el cierre del barrido)', async () => {
+    mockCerrarSuscripcion.mockRejectedValue(Object.assign(new Error('no cuadra'), { code: 'HYBRID_DELIVERY_UNVERIFIED' }))
+    await expect(quitarTarjeta(VENUE, 'staff_1')).rejects.toMatchObject({ code: 'HYBRID_DELIVERY_UNVERIFIED' })
   })
 })
 

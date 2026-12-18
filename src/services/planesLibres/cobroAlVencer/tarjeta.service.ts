@@ -8,7 +8,9 @@
  *   ligada al cliente: `payment_method.attached` desliga la NUEVA si repite la huella de otra.
  * - `quitarTarjeta`: siempre sube la revisión, y se elige dentro del candado (R12): el apunte PENDIENTE se quita; la compra de un
  *   apunte (cobrando, o con su factura abierta en sus 3 días) se cierra con `cerrarCompraDeApunte` (R36); un periodo pagado con la
- *   tarjeta viva se cancela al fin, como hoy (`cancelHybridContract`).
+ *   tarjeta viva se cancela al fin, como hoy (`cancelHybridContract`). E9 (spec ~328): si ese periodo ya terminó (la renovación no se
+ *   cobró: sus 3 días), se cierra como en el corte del barrido (`cerrarLaSuscripcion`: anula la factura y cancela con la misma llave
+ *   `CANCEL_AT_CUT`, así que el corte después no cancela otra vez) y el plan sigue hasta el fin de la gracia (lo corta el barrido).
  * - `cambiarIntervalo`: «Paga 12 meses» (o cada mes) con un apunte PENDIENTE: la misma fila, la misma tarjeta.
  *
  * Stripe nunca dentro de una transacción ni con un candado tomado; cada cambio deja su ActivityLog.
@@ -55,6 +57,8 @@ const DIA_MS = 86_400_000
 const idOf = (v: string | { id: string } | null | undefined) => (typeof v === 'string' ? v : (v?.id ?? null))
 const claveDeLaLista = (planId: string, intervalo: Intervalo) => (intervalo === 'YEARLY' ? `${planId}:YEARLY` : planId)
 const apagado = () => new ConflictError(MENSAJE_COMPRA_DE_PLAN_APAGADA, 'PLANES_LIBRES_APAGADO')
+const cobrandoTuPlan = () => new ConflictError('Estamos cobrando tu plan: espera un momento y vuelve a intentarlo.', 'COBRO_EN_CURSO')
+const YA_SE_HABIA_COBRADO = 'Tu tarjeta ya se había cobrado y tu plan sigue. Si no quieres que se renueve, toca «Quitar tarjeta» otra vez'
 const sinCobertura = () => new ConflictError('Tu plan ya no está cubierto. Págalo desde Tu plan: se cobra hoy.', 'SIN_COBERTURA')
 const cambioSeCobraHoy = (planId: string) =>
   new ConflictError('Cambiar a otro plan se cobra hoy. Cámbialo desde Tu plan: se cobra hoy.', 'CAMBIO_SE_COBRA_HOY', { planId })
@@ -304,6 +308,7 @@ type Camino =
   | { tipo: 'APUNTE'; tarjeta: string }
   | { tipo: 'COMPRA'; purchaseId: string; apunteId: string | null; tarjeta: string | null }
   | { tipo: 'CONTRATO'; contractId: string; revision: number }
+  | { tipo: 'CONTRATO_EN_GRACIA'; id: string; purchaseId: string; stripeSubscriptionId: string }
   | { tipo: 'NADA' }
 
 /** «Quitar tarjeta» (E7): siempre sube la revisión, aunque no haya apunte (R37); el camino se elige dentro del candado (R12). */
@@ -343,10 +348,21 @@ export async function quitarTarjeta(venueId: string, staffId: string): Promise<{
     } else {
       const contrato = await tx.hybridContract.findFirst({
         where: { venueId, planId: { not: null }, endedAt: null, cancelAt: null },
-        select: { id: true, revision: true },
+        select: { id: true, revision: true, purchaseId: true, stripeSubscriptionId: true, paidThrough: true },
         orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
       })
-      camino = contrato ? { tipo: 'CONTRATO', contractId: contrato.id, revision: contrato.revision } : { tipo: 'NADA' }
+      // Su periodo ya terminó (la renovación no se cobró): `cancelHybridContract` no la cubre (HYBRID_RENEWAL_PENDING); se cierra como
+      // en el corte (E9, spec ~328).
+      camino = !contrato
+        ? { tipo: 'NADA' }
+        : contrato.paidThrough && contrato.paidThrough <= ahora
+          ? {
+              tipo: 'CONTRATO_EN_GRACIA',
+              id: contrato.id,
+              purchaseId: contrato.purchaseId,
+              stripeSubscriptionId: contrato.stripeSubscriptionId,
+            }
+          : { tipo: 'CONTRATO', contractId: contrato.id, revision: contrato.revision }
     }
     await writeLegacyActivityAuditTx(tx, {
       staffId,
@@ -354,7 +370,12 @@ export async function quitarTarjeta(venueId: string, staffId: string): Promise<{
       action: 'TARJETA_DEL_PLAN_QUITADA',
       entity: vivo || fallo ? 'CobroAlVencer' : 'Venue',
       entityId: vivo?.id ?? fallo?.id ?? venueId,
-      data: { camino: camino.tipo, revisionDeTarjeta: venue.revisionDeTarjeta, ...(purchaseId ? { purchaseId } : {}) },
+      data: {
+        camino: camino.tipo,
+        revisionDeTarjeta: venue.revisionDeTarjeta,
+        ...(purchaseId ? { purchaseId } : {}),
+        ...(camino.tipo === 'CONTRATO_EN_GRACIA' ? { contratoId: camino.id, purchaseId: camino.purchaseId } : {}),
+      },
     })
     return { camino, fin, zona: venue.timezone }
   })
@@ -373,10 +394,8 @@ export async function quitarTarjeta(venueId: string, staffId: string): Promise<{
   }
   if (camino.tipo === 'COMPRA') {
     const resultado = await cerrarCompraDeApunte(venueId, camino.purchaseId, staffId)
-    if (resultado === 'EN_PROCESO')
-      throw new ConflictError('Estamos cobrando tu plan: espera un momento y vuelve a intentarlo.', 'COBRO_EN_CURSO')
-    if (resultado === 'ENTREGADA')
-      return { mensaje: 'Tu tarjeta ya se había cobrado y tu plan sigue. Si no quieres que se renueve, toca «Quitar tarjeta» otra vez' }
+    if (resultado === 'EN_PROCESO') throw cobrandoTuPlan()
+    if (resultado === 'ENTREGADA') return { mensaje: YA_SE_HABIA_COBRADO }
     if (camino.apunteId) {
       const { count } = await prisma.cobroAlVencer.updateMany({
         where: { id: camino.apunteId, venueId, estado: { in: [...VIVOS, 'FALLO'] } },
@@ -393,6 +412,22 @@ export async function quitarTarjeta(venueId: string, staffId: string): Promise<{
         })
     }
     if (camino.tarjeta) await desligarSiNadieLaUsa(venueId, camino.tarjeta)
+    return { mensaje: noVolveremos }
+  }
+  if (camino.tipo === 'CONTRATO_EN_GRACIA') {
+    // Lazy: el barrido importa de aquí (`COMPRA_TERMINADA`).
+    const { cerrarLaSuscripcion } = await import('../barrido.service')
+    const resultado = await cerrarLaSuscripcion(venueId, camino)
+    if (resultado === 'EN_PROCESO') throw cobrandoTuPlan()
+    if (resultado === 'ENTREGADA') return { mensaje: YA_SE_HABIA_COBRADO }
+    void logAction({
+      staffId,
+      venueId,
+      action: 'TARJETA_DEL_PLAN_SUSCRIPCION_CANCELADA',
+      entity: 'HybridContract',
+      entityId: camino.id,
+      data: { purchaseId: camino.purchaseId, subscriptionId: camino.stripeSubscriptionId },
+    })
     return { mensaje: noVolveremos }
   }
   if (camino.tipo === 'CONTRATO') {

@@ -86,6 +86,8 @@ const CONFIRMAR_CON_TARJETA =
   'Este negocio paga su plan con tarjeta. Espera a que termine su plan para confirmar esta transferencia, o devuélvela.'
 const TEXTO_CON_TARJETA =
   'Pagas tu plan con tarjeta. Para pagar por transferencia, quita la tarjeta en «Tu plan»: cuando termine el mes que ya pagaste, podrás pagar por transferencia'
+const TEXTO_CON_TARJETA_EN_LA_GRACIA =
+  'Pagas tu plan con tarjeta. Para pagar por transferencia, quita la tarjeta en «Tu plan»: no volveremos a intentar el cobro'
 
 // ── Lo vivo en Stripe (el inventario de C1) ────────────────────────────────────────────────────────────────────────────────
 const sinNada = { vivas: [], detalle: {}, conCambiosProgramados: [], clientes: ['cus_1'] }
@@ -371,6 +373,19 @@ describe('instruirTransferencia', () => {
   ])('Stripe cobra un plan %s: 409 PLAN_CLASICO_CON_TARJETA con su texto y no instruye', async (_n, inventario) => {
     mockInventario.mockResolvedValue(inventario)
     await expect(instruir()).rejects.toMatchObject({ statusCode: 409, code: 'PLAN_CLASICO_CON_TARJETA', message: TEXTO_CON_TARJETA })
+    expect(intentos).toHaveLength(0)
+  })
+
+  it('E9: en los 3 días tras un rechazo (lo pagado ya terminó) el texto no promete un mes pagado; con lo pagado vigente, el de siempre', async () => {
+    mockInventario.mockResolvedValue(V2)
+    jest.mocked(finPagado).mockResolvedValue(new Date(Date.now() - 86_400_000))
+    await expect(instruir()).rejects.toMatchObject({
+      statusCode: 409,
+      code: 'PLAN_CLASICO_CON_TARJETA',
+      message: TEXTO_CON_TARJETA_EN_LA_GRACIA,
+    })
+    jest.mocked(finPagado).mockResolvedValue(new Date(Date.now() + 86_400_000))
+    await expect(instruir()).rejects.toMatchObject({ code: 'PLAN_CLASICO_CON_TARJETA', message: TEXTO_CON_TARJETA })
     expect(intentos).toHaveLength(0)
   })
 

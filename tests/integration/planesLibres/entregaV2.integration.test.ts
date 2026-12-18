@@ -7,6 +7,8 @@
  * - La primera entrega termina la PRUEBA (no una CORTESIA), termina el contrato v2 cuya suscripción Stripe ya canceló, reemplaza el
  *   apunte de otro plan o deja HECHO el suyo, sube `revisionDeTarjeta`, escribe `Venue.planTier` y recorta con «quién se queda».
  * - Stripe cancela en sus 3 días: el acceso sigue hasta el fin de la gracia. Factura pagada de una suscripción ya cancelada: se entrega.
+ * - E9: tras «Quitar tarjeta» en los 3 días (renovación anulada, suscripción cancelada), el aviso `customer.subscription.deleted` no
+ *   termina el plan: sigue hasta el fin de la gracia (lo corta el barrido).
  * - El webhook repetido no entrega dos veces.
  */
 import prisma from '@/utils/prismaClient'
@@ -36,6 +38,7 @@ jest.mock('@/services/stripe.service', () => ({
   stripeAfirmaQueNoExiste: (e: { code?: string } | null) => e?.code === 'resource_missing',
 }))
 import { reconcileHybridInvoice } from '@/services/launchCampaigns/hybridDelivery.service'
+import { handleHybridStripeEvent } from '@/services/launchCampaigns/hybridLifecycle.service'
 import { provisionHybridPurchase } from '@/services/launchCampaigns/hybridProvision.service'
 import { REPARTO_V1 } from '@/services/access/repartoDePlanes'
 import { crearContratoLocal, sincronizarTierDelNegocio, type NuevoContratoLocal } from '@/services/planesLibres/contratoLocal.service'
@@ -396,6 +399,34 @@ describe('E3 · la entrega de BASICO_2', () => {
       where: { contractId: contrato.id, revokedAt: null, startsAt: { lte: new Date() }, endsAt: { gt: new Date() } },
     })
     expect(vivas).toBe(2)
+  })
+
+  it('E9: tras «Quitar tarjeta» en los 3 días, el aviso de la suscripción borrada no termina el plan: sigue hasta el fin de la gracia', async () => {
+    const venueId = await negocio()
+    const ahora = Math.floor(Date.now() / 1000)
+    const c = await compraDeBasico(venueId, { inicio: ahora - 32 * 86400, fin: ahora - 2 * 86400 })
+    const contrato = await aprovisionar(venueId, c.purchaseId)
+    await reconcileHybridInvoice(venueId, c.purchaseId, c.invoiceId)
+
+    // Lo que deja «Quitar tarjeta» en la gracia: la renovación anulada y la suscripción cancelada (`cerrarLaSuscripcion`).
+    const renovacion = { ...invoices.get(c.invoiceId), id: `${c.invoiceId}_r`, status: 'void', amount_remaining: 0 }
+    invoices.set(renovacion.id, renovacion)
+    Object.assign(c.sub, { status: 'canceled', latest_invoice: renovacion })
+    const evento = { id: unico('evt'), type: 'customer.subscription.deleted', data: { object: c.sub } }
+    await expect(handleHybridStripeEvent(evento as never)).resolves.toBe(true)
+    // Repetido (Stripe reintenta) tampoco.
+    await expect(handleHybridStripeEvent(evento as never)).resolves.toBe(true)
+
+    expect((await prisma.hybridContract.findUniqueOrThrow({ where: { id: contrato.id } })).endedAt).toBeNull()
+    const finDeLaGracia = new Date(c.fin * 1000 + 3 * DIA)
+    const vivas = await prisma.capabilityGrant.findMany({
+      where: { contractId: contrato.id, revokedAt: null, startsAt: { lte: new Date() }, endsAt: { gt: new Date() } },
+      select: { endsAt: true },
+      take: 10,
+    })
+    expect(vivas).toHaveLength(2)
+    expect(vivas.every(g => g.endsAt.getTime() === finDeLaGracia.getTime())).toBe(true)
+    expect(await prisma.activityLog.count({ where: { venueId, action: 'HYBRID_ACCESS_ENDED' } })).toBe(0)
   })
 
   it('R21: factura pagada de una suscripción que Stripe ya canceló: se entrega', async () => {
