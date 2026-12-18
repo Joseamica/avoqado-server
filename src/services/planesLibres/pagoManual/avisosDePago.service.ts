@@ -24,6 +24,7 @@ import { CASO, fechaCorta, llaveDeAbonoSinAplicar, pesos, registroEstrenado, TEX
 import { PRIVATE_PREFIX, signPrivateFileUrl } from '@/services/privateStorage.service'
 import prisma from '@/utils/prismaClient'
 import { stripeCobraUnPlan } from '../sinPlanQueStripeCobre'
+import { finDeCobertura } from '../planQueManda'
 import { cotizar, finPagado, precio, type Cotizacion, type Opcion } from './cotizacion'
 import { MENSAJE_CONFIRMAR_CON_TARJETA } from './intentos.service'
 
@@ -299,6 +300,15 @@ async function comparacionConHoy(venueId: string, c: Cotizacion, ahora: Date) {
   }
 }
 
+/** E9: con tarjeta guardada para cuando termine el plan (un apunte pendiente), la línea con su fecha, calculada al mostrarla. */
+async function tarjetaGuardada(venueId: string, ahora: Date, tz: string | null): Promise<string | null> {
+  const apunte = await prisma.cobroAlVencer.findFirst({ where: { venueId, estado: 'PENDIENTE' }, select: { id: true } })
+  if (!apunte) return null
+  // Sólo se muestra: la cobertura de hoy se lee degradando (un prepago confirmado después mueve la fecha sin tocar el apunte).
+  const fin = await finDeCobertura(venueId, ahora, prisma, { degradar: true })
+  return fin ? `Tiene tarjeta guardada: se cobrará el ${fechaCorta(fin, tz)}` : 'Tiene tarjeta guardada'
+}
+
 export type DetalleDelAviso = Awaited<ReturnType<typeof detalleDelAviso>>
 
 export async function detalleDelAviso(intentoId: string) {
@@ -344,6 +354,7 @@ export async function detalleDelAviso(intentoId: string) {
     pagaConTarjeta,
     comparacion,
     paraLigar,
+    tarjeta,
   ] = await Promise.all([
     prisma.comprobanteDePago.findMany({
       where: deLosComprobantes,
@@ -417,6 +428,7 @@ export async function detalleDelAviso(intentoId: string) {
           prisma.intentoDePago.count({ where: paraLigarWhere }),
         ]).then(([items, total]) => ({ items: items.map(resumen), total }))
       : Promise.resolve(null),
+    tarjetaGuardada(venueId, ahora, tz),
   ])
 
   // El caso de dinero de cada abono sin aplicar: su llave, o la que abrió `corregirAbono` (`<llave>:<instante>`); el abierto primero.
@@ -502,6 +514,7 @@ export async function detalleDelAviso(intentoId: string) {
     })),
     pagaConTarjeta,
     textoDeTarjeta: pagaConTarjeta === null ? TEXTO_DE_AVISOS.SIN_STRIPE : pagaConTarjeta ? MENSAJE_CONFIRMAR_CON_TARJETA : null,
+    tarjetaGuardada: tarjeta,
     compraEnCurso: compra ? { purchaseId: compra.id, texto: TEXTO_DE_AVISOS.COMPRA_EN_CURSO } : null,
     pedidosDeTerminal: { items: await Promise.all(pedidos.map(pedidoParaElFounder)), total: totalDePedidos },
     paraLigar,

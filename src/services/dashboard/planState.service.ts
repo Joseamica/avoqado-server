@@ -39,6 +39,7 @@ import { numeroDeLaVigente } from '../billing/planOffer'
 import { nombresDeLosPlanes, type NombresDeLosPlanes } from '../billing/nombresDeLosPlanes'
 import { exigirCompraNuevaPermitida } from '../billing/cotizacionDeLaOferta'
 import { contratosNuevosQueMandan, finDeGraciaDe, type PlanQueManda } from '@/services/planesLibres/planQueManda'
+import type { LoDeLaTarjeta } from '@/services/planesLibres/tuPlan.service'
 
 /** Win-back coupon offered in the cancellation confirmation email (see scripts/seed-retention-coupon.ts). */
 const CANCELLATION_WINBACK_COUPON = 'WINBACK_30_1M'
@@ -172,6 +173,16 @@ export interface PlanState {
   finDeGracia?: string | null
   /** B4, sólo con un contrato nuevo que manda: el contrato LOCAL que gana (prueba, prepago, cortesía o prórroga); `null` con uno híbrido. */
   planLocal?: { tipo: string; planId: string; planName: string; hasta: string; finDeGracia?: string } | null
+  /**
+   * Planes libres E9, sólo si quien llama lo pide (`conBotones`: «Tu plan» y el MCP) y el negocio tiene contratos nuevos: la tarjeta
+   * guardada para cobrarse al terminar (`seCobraEl` = el fin de la cobertura de hoy, ISO), los avisos de pago, los botones que se
+   * ofrecen, «Sube a…» y el mensaje del cobro. Sólo se muestra: cada botón lo vuelve a decidir su ruta.
+   */
+  cobroAlVencer?: LoDeLaTarjeta['cobroAlVencer']
+  pagoManual?: LoDeLaTarjeta['pagoManual']
+  botones?: LoDeLaTarjeta['botones']
+  subeA?: LoDeLaTarjeta['subeA']
+  mensajeDelCobro?: LoDeLaTarjeta['mensajeDelCobro']
 }
 
 /** Where "Tu plan" comes from: ONE obligation, with its own tier, price and dates (spec §4.2). */
@@ -469,7 +480,13 @@ export function nombresDeLosPlanesDeTuPlan(): Promise<NombresDeLosPlanes> {
  */
 export async function getPlanState(
   venueId: string,
-  options: { skipPauseOffer?: boolean; stripeTimeoutMs?: number; conVersionDelEditor?: boolean; degradar?: boolean } = {},
+  options: {
+    skipPauseOffer?: boolean
+    stripeTimeoutMs?: number
+    conVersionDelEditor?: boolean
+    degradar?: boolean
+    conBotones?: boolean
+  } = {},
 ): Promise<PlanState> {
   return (
     await getPlanStateYSuscripcion(venueId, {
@@ -477,6 +494,7 @@ export async function getPlanState(
       stripeTimeoutMs: options.stripeTimeoutMs,
       conVersionDelEditor: options.conVersionDelEditor,
       degradar: options.degradar,
+      conBotones: options.conBotones,
     })
   ).planState
 }
@@ -495,6 +513,8 @@ export async function getPlanStateYSuscripcion(
     conVersionDelEditor?: boolean
     /** Ola 12: ver {@link getPlanState}. */
     degradar?: boolean
+    /** E9: la tarjeta guardada, los avisos de pago y los botones de «Tu plan» (sólo GET /plan y el MCP). */
+    conBotones?: boolean
   } = {},
 ): Promise<{ planState: PlanState; suscripcion: ResumenDeLaSuscripcionDelPlan | null }> {
   const { conContratosNuevos, ...deHoy } = await estadoClasico(venueId, options)
@@ -502,9 +522,13 @@ export async function getPlanStateYSuscripcion(
   // negocio, ni una consulta más: si fallara, «Tu plan» no cargaría con el plan clásico ya calculado (Codex b1b r31 #1).
   if (deHoy.planState.grandfathered || !conContratosNuevos) return deHoy
   // Planes libres, ola 12: estricto salvo que quien llama sólo lo muestre («Tu plan», el MCP, el CRM, el bot).
-  const nuevo = (await contratosNuevosQueMandan([venueId], new Date(), prisma, { degradar: options.degradar })).get(venueId)
-  if (!nuevo) return deHoy
-  return { ...deHoy, planState: { ...deHoy.planState, ...(await delContratoNuevo(nuevo)) } }
+  const ahora = new Date()
+  const nuevo = (await contratosNuevosQueMandan([venueId], ahora, prisma, { degradar: options.degradar })).get(venueId)
+  const planState = nuevo ? { ...deHoy.planState, ...(await delContratoNuevo(nuevo)) } : deHoy.planState
+  if (!options.conBotones) return { ...deHoy, planState }
+  // E9: con el MISMO ganador (sin otra lectura del plan). Import diferido: sólo «Tu plan» y el MCP lo cargan.
+  const { loDeLaTarjeta } = await import('@/services/planesLibres/tuPlan.service')
+  return { ...deHoy, planState: { ...planState, ...(await loDeLaTarjeta(venueId, nuevo, deHoy.planState.origin ?? null, ahora)) } }
 }
 
 /** B4: lo que «Tu plan» dice de un contrato nuevo que manda: su plan (el nombre de SU versión si se retiró) y hasta cuándo. */

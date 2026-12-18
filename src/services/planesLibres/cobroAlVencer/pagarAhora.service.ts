@@ -110,7 +110,7 @@ async function facturaDeLaRenovacion(venueId: string) {
  * - sin compra (la tarjeta ya no estaba ligada), `updatedAt`: E5 lo pasa a FALLO con la cobertura terminada, y ningún escritor deja
  *   un FALLO en FALLO (todos lo sacan a HECHO, VENCIDO, QUITADO o REEMPLAZADO).
  */
-async function esDeEsteCiclo(apunte: { purchaseId: string | null; updatedAt: Date }, fin: Date): Promise<boolean> {
+export async function esDeEsteCiclo(apunte: { purchaseId: string | null; updatedAt: Date }, fin: Date): Promise<boolean> {
   const compra = apunte.purchaseId
     ? await prisma.hybridPurchase.findUnique({ where: { id: apunte.purchaseId }, select: { acceptedAt: true } })
     : null

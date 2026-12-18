@@ -165,8 +165,25 @@ export async function cotizarPlan(
     i.ligaToken ? { ligaToken: i.ligaToken } : {},
   )
   const vista = compra.hybridPurchaseView(quote)
-  if (manda.fuente !== 'LOCAL' || manda.tipo !== 'PRUEBA' || manda.planId === i.planId) return vista
-  const nombre = planDe(aV2(vigente.definition), i.planId)?.displayName ?? i.planId
+  if (manda.fuente !== 'LOCAL' || manda.planId === i.planId) return vista
+  const plan = planDe(aV2(vigente.definition), i.planId)
+  const nombre = plan?.displayName ?? i.planId
+  // E2 (fallo del revisor): una cortesía de un plan mayor sigue mandando; el plan nuevo se cobra hoy y se usa cuando ella termine. La
+  // fecha es la de la cortesía, no la de la cobertura (que puede seguir con un prepago después).
+  if (manda.tipo === 'CORTESIA' && manda.contratoId && plan && manda.rango > plan.rango) {
+    const [cortesia, venue] = await Promise.all([
+      prisma.contratoLocal.findUnique({ where: { id: manda.contratoId }, select: { endsAt: true } }),
+      prisma.venue.findUnique({ where: { id: venueId }, select: { timezone: true } }),
+    ])
+    // Import diferido: la fecha corta vive con los depósitos (correo, almacenamiento), que esta cotización no necesita cargar.
+    const { fechaCorta } = await import('@/services/depositos/depositos.service')
+    if (cortesia)
+      return {
+        ...vista,
+        aviso: `Tu cortesía de ${manda.planName} sigue hasta el ${fechaCorta(cortesia.endsAt, venue?.timezone)}; ${nombre} se cobra hoy`,
+      }
+  }
+  if (manda.tipo !== 'PRUEBA') return vista
   const dueNow = (quote.quote as { dueNow?: string } | null)?.dueNow ?? '0'
   return {
     ...vista,

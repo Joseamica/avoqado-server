@@ -283,6 +283,42 @@ describe('E2 · cotizar un plan v2 con tarjeta', () => {
     expect(quote.aviso).toBe('Pro empieza hoy y se cobra hoy: $1,158.84. Tu prueba de Básico termina')
   })
 
+  // E2 (fallo del revisor, nota para E9): con una cortesía de un plan mayor, la dueña paga hoy el menor y la cortesía sigue mandando.
+  it('desde una cortesía de un plan mayor: «Tu cortesía de Premium sigue hasta el 4-ene; Pro se cobra hoy»', async () => {
+    mockManda.mockResolvedValue({
+      ...NINGUNO,
+      fuente: 'LOCAL',
+      tipo: 'CORTESIA',
+      contratoId: 'cl_contrato',
+      planId: 'PREMIUM',
+      planName: 'Premium',
+      rango: 3,
+      // La cobertura sigue después con un prepago: la fecha del aviso es la de la cortesía.
+      finDeCobertura: new Date('2027-01-21T05:59:00.000Z'),
+    })
+    prismaMock.contratoLocal.findUnique.mockImplementation((async ({ where }: any) =>
+      where.id === 'cl_contrato' ? { endsAt: new Date('2027-01-05T05:59:00.000Z') } : null) as never)
+    vivos([{ tipo: 'CORTESIA', planId: 'PREMIUM' }])
+    const quote = await cotizarPlan('venue', 'staff', { planId: 'PRO', intervalo: 'MONTHLY' })
+    expect(quote.quote).toMatchObject({ replaces: [], dueNow: '1158.84' })
+    expect(quote.aviso).toBe('Tu cortesía de Premium sigue hasta el 4-ene; Pro se cobra hoy')
+  })
+
+  it('una cortesía de un plan menor no lleva ese aviso: el plan nuevo manda desde hoy', async () => {
+    mockManda.mockResolvedValue({
+      ...NINGUNO,
+      fuente: 'LOCAL',
+      tipo: 'CORTESIA',
+      contratoId: 'cl_contrato',
+      planId: 'BASICO_2',
+      planName: 'Básico',
+      rango: 1,
+      finDeCobertura: new Date('2027-01-05T05:59:00.000Z'),
+    })
+    vivos([{ tipo: 'CORTESIA', planId: 'BASICO_2' }])
+    expect(await cotizarPlan('venue', 'staff', { planId: 'PRO', intervalo: 'MONTHLY' })).not.toHaveProperty('aviso')
+  })
+
   it('con prueba vigente del mismo plan: 409 GUARDA_LA_TARJETA', async () => {
     mandaLocal('PRUEBA', 'PRO', 'Pro', 5)
     vivos([{ tipo: 'PRUEBA', planId: 'PRO' }])

@@ -33,6 +33,8 @@ const REVISADOS: Record<string, { veces: number; porque: string }> = {
   // La fecha del mensaje «tu tarjeta se cobrará el…» DESPUÉS de guardar la tarjeta (ruta y webhook `setup_intent.succeeded`): sólo se
   // muestra. Lo que decide en E (prepararTarjeta, aplicar, quitar, cambiar intervalo, cobrar, pagar ahora, el barrido) es estricto.
   'services/planesLibres/cobroAlVencer/tarjeta.service.ts': { veces: 1, porque: 'mensaje tras guardar la tarjeta (sólo se muestra)' },
+  // E9: «Tiene tarjeta guardada: se cobrará el…» en el detalle de un aviso de pago del SUPERADMIN: sólo se muestra.
+  'services/planesLibres/pagoManual/avisosDePago.service.ts': { veces: 1, porque: 'fecha de la tarjeta guardada en Avisos de pago' },
 }
 
 const archivos = (dir: string): string[] =>

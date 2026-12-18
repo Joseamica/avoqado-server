@@ -17,6 +17,11 @@ jest.mock('@/services/planesLibres/pagoManual/cotizacion', () => ({
   finPagado: jest.fn(),
 }))
 jest.mock('@/services/planesLibres/sinPlanQueStripeCobre', () => ({ stripeCobraUnPlan: jest.fn() }))
+const mockFin = jest.fn()
+jest.mock('@/services/planesLibres/planQueManda', () => ({
+  ...jest.requireActual('@/services/planesLibres/planQueManda'),
+  finDeCobertura: (...a: unknown[]) => mockFin(...a),
+}))
 jest.mock('@/services/stripe.service', () => ({ ...jest.requireActual('@/services/stripe.service'), stripe: {} }))
 jest.mock('stripe')
 jest.mock('@/services/depositos/depositos.service', () => ({
@@ -504,6 +509,22 @@ describe('detalleDelAviso', () => {
     expect(cotizar).not.toHaveBeenCalled()
     expect(d.paraLigar).toEqual({ total: 1, items: [expect.objectContaining({ id: reciente.id, folio: reciente.folio })] })
     expect((await detalleDelAviso(reciente.id)).paraLigar).toBeNull()
+  })
+
+  it('E9 · con tarjeta guardada para cuando termine el plan: «Tiene tarjeta guardada: se cobrará el 4-ene» (la fecha, al mostrarla)', async () => {
+    const aviso = sembrar({ estado: 'AVISADO' })
+    expect((await detalleDelAviso(aviso.id)).tarjetaGuardada).toBeNull()
+    expect(mockFin).not.toHaveBeenCalled()
+
+    prismaMock.cobroAlVencer.findFirst.mockResolvedValue({ id: 'capunte00000000000000001' } as never)
+    mockFin.mockResolvedValue(new Date('2027-01-05T05:59:00.000Z'))
+    expect((await detalleDelAviso(aviso.id)).tarjetaGuardada).toBe('Tiene tarjeta guardada: se cobrará el 4-ene')
+    // Sólo se muestra: la cobertura de hoy se lee degradando (un prepago confirmado después mueve la fecha sin tocar el apunte).
+    expect(mockFin).toHaveBeenCalledWith(VENUE, AHORA, expect.anything(), { degradar: true })
+    expect(prismaMock.cobroAlVencer.findFirst).toHaveBeenCalledWith(
+      expect.objectContaining({ where: { venueId: VENUE, estado: 'PENDIENTE' } }),
+    )
+    prismaMock.cobroAlVencer.findFirst.mockReset()
   })
 
   it('pagaConTarjeta: con tarjeta viva el texto de confirmar; sin tarjeta, nada; si Stripe no responde, null con «No pudimos revisar Stripe»', async () => {

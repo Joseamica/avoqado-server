@@ -1,11 +1,14 @@
 import type { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js'
 import { z } from 'zod'
+import { formatInTimeZone } from 'date-fns-tz'
 import type { McpScope } from '../scope'
 import { createGuard } from '../guard'
 import { text } from '../respond'
 import { getPlanState } from '@/services/dashboard/planState.service'
 import { vigenteV2ParaMostrar } from '@/services/billing/nombresDeLosPlanes'
 import { conElPlanDeLaV2 } from '@/services/billing/planOfferV2'
+import prisma from '@/utils/prismaClient'
+import { zonaValida } from '@/utils/datetime'
 
 /**
  * MCP tools for the venue base-plan (tier) lifecycle — READ-ONLY for now.
@@ -21,7 +24,7 @@ export function registerPlanAdminTools(server: McpServer, scope: McpScope) {
 
   server.tool(
     'get_venue_plan_status',
-    'Estado del plan de un negocio al que tienes acceso. El plan puede venir de una suscripción clásica, de un contrato de campaña o de una cortesía (prueba o plan regalado): origin dice cuál (kind CLASSIC, CONTRACT, COMP o NONE si no hay plan), con su nivel (tier PRO o PREMIUM), su precio mensual en pesos con IVA (gross) y sin IVA (base), su intervalo, hasta cuándo está pagado (currentPeriodEnd), cuándo deja de renovarse si ya se programó (cancelAt) y el contrato (contractId) cuando viene de uno. Si paga con un cupón, discount trae lo que de verdad paga en pesos con IVA (gross), el porcentaje (percentOff), si es de una vez, por meses o sin fin (duration) y hasta cuándo dura (endsAt); price sigue siendo el precio sin descuento. Lee origin primero: planTier y state no cuentan los contratos, así que un negocio que paga Premium por contrato trae planTier null y state none, pero origin CONTRACT con tier PREMIUM. También dice si el negocio es GRANDFATHERED (exento del tope de usuarios de Gratis y de todos los muros de pago), cuándo termina una prueba (trialEndsAt), con más planes que Gratis, Pro y Premium el plan por su id y su nombre (planId, planName), y si hoy se le puede ofrecer pausar el plan en vez de cancelarlo (pauseOfferEligible). Si un plan local manda (una prueba gratis sin tarjeta, un prepago, una cortesía o una prórroga), contratoLocal trae su tipo (PRUEBA, PREPAGO, CORTESIA o PRORROGA), el plan (planId, planName), hasta cuándo dura (hasta) y hasta cuándo sigue con acceso por la gracia de 3 días (finDeGracia); cuando viene, contratoLocal gana a origin y a planTier: ése es el plan que el negocio usa hoy. Responde «¿en qué plan está este negocio? ¿cuánto paga y hasta cuándo? ¿está grandfathered? ¿cuándo termina su prueba?». Pasa venueId. Sólo lectura: no cambia el plan, la exención ni la prueba.',
+    'Estado del plan de un negocio al que tienes acceso. El plan puede venir de una suscripción clásica, de un contrato de campaña o de una cortesía (prueba o plan regalado): origin dice cuál (kind CLASSIC, CONTRACT, COMP o NONE si no hay plan), con su nivel (tier PRO o PREMIUM), su precio mensual en pesos con IVA (gross) y sin IVA (base), su intervalo, hasta cuándo está pagado (currentPeriodEnd), cuándo deja de renovarse si ya se programó (cancelAt) y el contrato (contractId) cuando viene de uno. Si paga con un cupón, discount trae lo que de verdad paga en pesos con IVA (gross), el porcentaje (percentOff), si es de una vez, por meses o sin fin (duration) y hasta cuándo dura (endsAt); price sigue siendo el precio sin descuento. Lee origin primero: planTier y state no cuentan los contratos, así que un negocio que paga Premium por contrato trae planTier null y state none, pero origin CONTRACT con tier PREMIUM. También dice si el negocio es GRANDFATHERED (exento del tope de usuarios de Gratis y de todos los muros de pago), cuándo termina una prueba (trialEndsAt), con más planes que Gratis, Pro y Premium el plan por su id y su nombre (planId, planName), y si hoy se le puede ofrecer pausar el plan en vez de cancelarlo (pauseOfferEligible). Si un plan local manda (una prueba gratis sin tarjeta, un prepago, una cortesía o una prórroga), contratoLocal trae su tipo (PRUEBA, PREPAGO, CORTESIA o PRORROGA), el plan (planId, planName), hasta cuándo dura (hasta) y hasta cuándo sigue con acceso por la gracia de 3 días (finDeGracia); cuando viene, contratoLocal gana a origin y a planTier: ése es el plan que el negocio usa hoy. Con planes libres, pagadoHasta dice hasta cuándo está cubierto (fecha y hora del negocio) y cobroAlVencer la tarjeta guardada para cobrarse al terminar el plan: su estado (PENDIENTE, COBRANDO, FALLO o REVISAR), el plan, el intervalo (MONTHLY o YEARLY), la marca y los últimos 4 dígitos de la tarjeta, cuándo se cobra (seCobraEl, fecha y hora del negocio) y el importe en pesos con IVA; null si no tiene tarjeta guardada. Responde «¿en qué plan está este negocio? ¿cuánto paga y hasta cuándo? ¿está grandfathered? ¿cuándo termina su prueba?». Pasa venueId. Sólo lectura: no cambia el plan, la exención ni la prueba.',
     {
       venueId: z.string().describe('Venue whose plan status to read (must be in your scope)'),
     },
@@ -29,7 +32,14 @@ export function registerPlanAdminTools(server: McpServer, scope: McpScope) {
       guard.venueFilter(venueId) // throws ScopeError if the venue is out of scope
       // A7: con una v2 vigente, el plan por su id y su nombre en la vigente (leerla nunca lanza: sin ella, la respuesta de hoy).
       // Sólo se muestra: el contrato nuevo se lee degradando (planes libres, ola 12).
-      const state = conElPlanDeLaV2(await getPlanState(venueId, { degradar: true }), await vigenteV2ParaMostrar())
+      const state = conElPlanDeLaV2(await getPlanState(venueId, { degradar: true, conBotones: true }), await vigenteV2ParaMostrar())
+      // E9: las fechas de la tarjeta guardada y de «pagado hasta», en la hora del negocio; el importe, en pesos.
+      const conTarjeta = state.cobroAlVencer !== undefined || state.pagadoHasta !== undefined
+      const zona = conTarjeta
+        ? zonaValida((await prisma.venue.findUnique({ where: { id: venueId }, select: { timezone: true } }))?.timezone)
+        : ''
+      const local = (iso: string | null | undefined) => (iso ? formatInTimeZone(new Date(iso), zona, 'yyyy-MM-dd HH:mm') : null)
+      const cobro = state.cobroAlVencer
       return text({
         venueId,
         planTier: state.planTier, // 'GRATIS' | 'PRO' | 'PREMIUM' | 'ENTERPRISE' | null
@@ -64,6 +74,20 @@ export function registerPlanAdminTools(server: McpServer, scope: McpScope) {
                 hasta: state.planLocal.hasta,
                 // R7: la gracia de ESTE contrato, no la de toda la cadena.
                 finDeGracia: state.planLocal.finDeGracia ?? null,
+              },
+            }
+          : {}),
+        ...(state.pagadoHasta !== undefined ? { pagadoHasta: local(state.pagadoHasta) } : {}),
+        ...(cobro !== undefined
+          ? {
+              cobroAlVencer: cobro && {
+                estado: cobro.estado,
+                planName: cobro.planName,
+                intervalo: cobro.intervalo,
+                marca: cobro.marca,
+                ultimos4: cobro.ultimos4,
+                seCobraEl: local(cobro.seCobraEl),
+                importe: cobro.importeCents / 100,
               },
             }
           : {}),

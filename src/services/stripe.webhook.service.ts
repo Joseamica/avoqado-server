@@ -1961,6 +1961,17 @@ export async function handleStripeWebhookEvent(event: Stripe.Event, opts?: { cla
           logger.info('ℹ️ Webhook: Unhandled event type', { type: event.type })
       }
 
+    // Planes libres E9: la renovación de un plan v2 no se pudo cobrar → COBRO_FALLIDO con «Pagar ahora», una vez por renovación. Va
+    // después de que la compra híbrida procesó la factura. Estricto: si no se puede decidir, el evento falla y Stripe lo reintenta.
+    if (event.type === 'invoice.payment_failed') {
+      const factura = event.data.object as Stripe.Invoice
+      const suscripcion = invoiceSubscriptionId(factura)
+      if (factura.billing_reason === 'subscription_cycle' && suscripcion) {
+        const { avisarRenovacionFallida } = await import('./planesLibres/avisosDelPlan.service')
+        await avisarRenovacionFallida(suscripcion)
+      }
+    }
+
     // 📊 UPDATE MONITORING LOG: Mark as success with processing time
     const processingTime = Date.now() - startTime
     if (webhookEventId) {

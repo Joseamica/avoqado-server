@@ -53,7 +53,7 @@ describe('get_venue_plan_status', () => {
 
     const result = parse(await call('v1'))
 
-    expect(getPlanState).toHaveBeenCalledWith('v1', { degradar: true })
+    expect(getPlanState).toHaveBeenCalledWith('v1', { degradar: true, conBotones: true })
     // Exactly these origin fields, money in pesos; the internal ones (revision, subscription, payment issue) stay out.
     expect(result.origin).toEqual({
       kind: 'CONTRACT',
@@ -177,5 +177,53 @@ describe('get_venue_plan_status · A7 (planes libres)', () => {
     const r = parse(await call('v1'))
     expect(r).not.toHaveProperty('planId')
     expect(r).not.toHaveProperty('planName')
+  })
+})
+
+describe('get_venue_plan_status · E9 (la tarjeta guardada y «pagado hasta»)', () => {
+  const FIN = '2027-01-05T05:59:00.000Z' // 4-ene a las 23:59 de Ciudad de México
+  const base = { hasPlan: false, state: 'none', planTier: null, trialEndsAt: null, grandfathered: false, origin: null }
+  beforeEach(() => prismaMock.venue.findUnique.mockResolvedValue({ timezone: 'America/Mexico_City' }))
+
+  it('la tool registrada responde cobroAlVencer, con el importe en pesos y las fechas en la hora del negocio', async () => {
+    getPlanState.mockResolvedValue({
+      ...base,
+      pagadoHasta: FIN,
+      cobroAlVencer: {
+        estado: 'PENDIENTE',
+        planName: 'Pro',
+        intervalo: 'MONTHLY',
+        marca: 'visa',
+        ultimos4: '2761',
+        seCobraEl: FIN,
+        importeCents: 115884,
+      },
+    })
+    const r = parse(await call('v1'))
+    expect(r.cobroAlVencer).toEqual({
+      estado: 'PENDIENTE',
+      planName: 'Pro',
+      intervalo: 'MONTHLY',
+      marca: 'visa',
+      ultimos4: '2761',
+      seCobraEl: '2027-01-04 23:59',
+      importe: 1158.84,
+    })
+    expect(r.pagadoHasta).toBe('2027-01-04 23:59')
+    expect(prismaMock.venue.findUnique).toHaveBeenCalledWith(expect.objectContaining({ where: { id: 'v1' } }))
+  })
+
+  it('sin tarjeta guardada viene null; sin contrato nuevo, ni la llave', async () => {
+    getPlanState.mockResolvedValue({ ...base, pagadoHasta: FIN, cobroAlVencer: null })
+    expect(parse(await call('v1'))).toMatchObject({ cobroAlVencer: null, pagadoHasta: '2027-01-04 23:59' })
+
+    getPlanState.mockResolvedValue(base)
+    const r = parse(await call('v1'))
+    expect(r).not.toHaveProperty('cobroAlVencer')
+    expect(r).not.toHaveProperty('pagadoHasta')
+  })
+
+  it('la descripción explica la tarjeta guardada', () => {
+    expect(tools.get('get_venue_plan_status')!.desc).toMatch(/cobroAlVencer[^.]*tarjeta/i)
   })
 })
