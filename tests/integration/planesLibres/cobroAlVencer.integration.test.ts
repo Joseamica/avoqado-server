@@ -11,6 +11,22 @@ jest.mock('@/services/billing/planesLibresListos', () => ({
     return true
   },
 }))
+/**
+ * En producción la versión 1 es una fila sembrada (`sembrarVersionUno`), la v1 de código. Aquí no hay ninguna (una sin puntero dejaría
+ * la venta estricta en PLAN_NOT_CONFIGURED): la versión 1 que nombran los contratos se lee como la v1 de código. Sin esto, la lectura
+ * estricta del plan (ola 12 de D) no reconoce el contrato y cada escritura del plan respondería 503.
+ */
+jest.mock('@/services/billing/planOffer', () => {
+  const real = jest.requireActual('@/services/billing/planOffer')
+  return {
+    ...real,
+    ofertasPorNumeros: async (numeros: number[], db?: unknown) => {
+      const leidas = await real.ofertasPorNumeros(numeros, db)
+      if (numeros.includes(1) && !leidas.has(1)) leidas.set(1, real.ofertaDeRespaldo())
+      return leidas
+    },
+  }
+})
 jest.mock('@/services/access/inventarioDeObligaciones', () => ({
   inventarioDeObligaciones: jest.fn(async () => ({ vivas: [], detalle: {}, conCambiosProgramados: [] })),
 }))
@@ -55,7 +71,8 @@ const DIA = 86_400_000
 const MIN = 60_000
 /**
  * Sin versión de la oferta en la base: la venta lee la v1 de código (una versión sin puntero dejaría la lectura estricta en
- * PLAN_NOT_CONFIGURED). El cobro del apunte no depende de ella: compra SU publicación.
+ * PLAN_NOT_CONFIGURED) y los contratos, la v1 de código como su versión 1 (arriba). El cobro del apunte no depende de ella: compra SU
+ * publicación.
  */
 const OFERTA = 1
 /** Un plan por su id que sólo existe en esta prueba: su lista no choca con la de otro producto. */
