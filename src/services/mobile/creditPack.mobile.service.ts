@@ -24,6 +24,8 @@ type PackWithItems = {
   price: Prisma.Decimal | number
   active: boolean
   validityDays: number | null
+  /** hz:79185340:D6: «Contar los días desde la primera clase reservada» (del catálogo o de la foto). */
+  validityStartsOnFirstClass?: boolean
   maxPerCustomer: number | null
   /** `id` = el `CreditPackItem` del catálogo (POS y kiosco lo mandan). `null` = renglón nacido de la FOTO (0.d). */
   items: { id: string | null; productId: string; quantity: number; unlimited?: boolean }[]
@@ -78,8 +80,8 @@ export async function grantPackInTx(
   }
 
   // D679 (Codex código r1 #3): un renglón Ilimitado sin vigencia es una lectura partida del paquete; se relee en esta transacción.
-  const validityDays = await vigenciaAlEntregar(tx, pack)
-  const expiresAt = validityDays ? new Date(Date.now() + validityDays * 24 * 60 * 60 * 1000) : null
+  // hz:79185340:D6: con «desde la primera clase» la compra nace sin estrenar (sin fecha, con sus días).
+  const { expiresAt, daysFromFirstClass } = await vigenciaAlEntregar(tx, pack)
 
   const newPurchase = await tx.creditPackPurchase.create({
     data: {
@@ -88,6 +90,7 @@ export async function grantPackInTx(
       creditPackId: pack.id,
       amountPaid,
       expiresAt,
+      ...(daysFromFirstClass ? { daysFromFirstClass } : {}),
       status: CreditPurchaseStatus.ACTIVE,
       ...(orderItemId ? { orderItemId } : {}),
       ...(deliveryKey ? { deliveryKey } : {}),
@@ -273,6 +276,7 @@ export async function sellPackInPerson(
         price: amountPaid,
         active: true,
         validityDays: foto.validityDays,
+        validityStartsOnFirstClass: foto.validityStartsOnFirstClass === true,
         maxPerCustomer: pack.maxPerCustomer,
         items: foto.items.map(i => ({ id: null, productId: i.productId, quantity: i.quantity, unlimited: i.unlimited === true })),
       }

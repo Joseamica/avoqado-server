@@ -110,6 +110,9 @@ export interface ExchangeTxOutcome {
   postCommit: {
     salePostingId: string | null
     returnPostingId: string | null
+    /** Los platillos de receta que regresan porque el Cambio dejó la venta toda devuelta: sus insumos se reponen después del commit
+     *  con la devolución del Cambio, igual que en el reembolso del panel y el de la terminal (hz:79185340:D2). */
+    returnRecipes: { refundPaymentId: string; items: Array<{ orderItemId: string; quantity: number }> } | null
     cashSale: { paymentId: string; sessionId: string | null; amountPesos: number; money: DineroConCaja } | null
     receiptPaymentId: string
     newOrderId: string
@@ -1143,6 +1146,7 @@ export async function finishExchangeInTx(tx: TxConReintento, prepared: PreparedE
     postCommit: {
       salePostingId: salePosting?.id ?? settled.at(-1)?.postingId ?? null,
       returnPostingId: returnPosting?.id ?? null,
+      returnRecipes: regreso.recetas.length ? { refundPaymentId: p.refundRows[0].id, items: regreso.recetas } : null,
       cashSale: cashSale
         ? {
             paymentId: settled.at(-1)!.newPayment.id,

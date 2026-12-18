@@ -624,6 +624,17 @@ export async function getScheduledCommands(
 }
 
 /**
+ * hz:58b9ff48:D1 (Codex r1 #2): una regla (programado, geovalla) sólo apunta a terminales de SU sucursal, como el envío en lote
+ * (`executeBulkCommand`). Sin terminales, la regla es para todas las de la sucursal.
+ */
+async function exigirTerminalesDeLaSucursal(venueId: string, terminalIds: string[] | undefined): Promise<void> {
+  const ids = [...new Set(terminalIds ?? [])]
+  if (ids.length === 0) return
+  const propias = await prisma.terminal.count({ where: { id: { in: ids }, venueId } })
+  if (propias !== ids.length) throw new BadRequestError('Alguna terminal no existe o no es de esta sucursal')
+}
+
+/**
  * Create a scheduled command
  * @permission tpv-command:schedule:create
  */
@@ -640,6 +651,8 @@ export async function createScheduledCommand(
     if (!userId) {
       throw new BadRequestError('User authentication required')
     }
+
+    await exigirTerminalesDeLaSucursal(venueId, req.body.terminalIds)
 
     const schedule = await prisma.scheduledCommand.create({
       data: {
@@ -832,6 +845,8 @@ export async function createGeofenceRule(
     if (!userId) {
       throw new BadRequestError('User authentication required')
     }
+
+    await exigirTerminalesDeLaSucursal(venueId, req.body.terminalIds)
 
     const rule = await prisma.geofenceRule.create({
       data: {

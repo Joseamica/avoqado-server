@@ -3,6 +3,11 @@
  * de la cita pagada: `identidad`, `nacePagada`, `bloqueAceptado` y `apartadoDePago`, y el choque final de profesionista (alta y
  * edición) cuenta los apartados de pago vivos. Lo de hoy (sin las opciones) no cambia.
  */
+// hz:79185340:D6: la vigencia desde la primera clase se prueba contra la base real; aquí sólo importa quién la recalcula.
+jest.mock('@/services/credits/vigenciaDesdePrimeraClase', () => ({
+  ...jest.requireActual('@/services/credits/vigenciaDesdePrimeraClase'),
+  recalcularVigenciaDeReservas: jest.fn(async () => undefined),
+}))
 import {
   createReservation,
   updateReservation,

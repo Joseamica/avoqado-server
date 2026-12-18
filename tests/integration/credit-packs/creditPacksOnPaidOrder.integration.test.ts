@@ -66,6 +66,7 @@ describe('Paquete vendido en un renglón de orden: entrega desde la foto (integr
         price: true,
         currency: true,
         validityDays: true,
+        validityStartsOnFirstClass: true,
         items: { select: { productId: true, quantity: true } },
       },
     })
@@ -182,6 +183,7 @@ describe('Paquete vendido en un renglón de orden: entrega desde la foto (integr
     expect(compra).toMatchObject({ customerId: clienta.id, creditPackId: pack.id, status: 'ACTIVE' })
     expect(compra.amountPaid.toFixed(2)).toBe('1500.00')
     expect(compra.expiresAt!.getTime()).toBeGreaterThan(Date.now() + 29 * 86_400_000)
+    expect(compra.daysFromFirstClass).toBeNull()
     expect(compra.itemBalances).toHaveLength(1) // Yoga, no Pilates
     expect(compra.itemBalances[0]).toMatchObject({
       productId: yoga.id,
@@ -198,6 +200,23 @@ describe('Paquete vendido en un renglón de orden: entrega desde la foto (integr
     ])
     expect(await prisma.moneyAnomaly.count({ where: { stripeEventId: `order-item:${linea.id}` } })).toBe(0)
     expect(await prisma.activityLog.count({ where: { venueId, action: 'CREDIT_PACK_DELIVERED_FROM_ORDER', entityId: compra.id } })).toBe(1)
+  })
+
+  // hz:79185340:D6: la foto dice «desde la primera clase»; la dueña lo apaga y baja a 7 días antes de que se pague.
+  it('D6: foto «desde la primera clase» → la compra nace sin estrenar (sin fecha, 30 días), aunque la dueña lo apague antes de pagar', async () => {
+    await prisma.creditPack.update({ where: { id: pack.id }, data: { validityStartsOnFirstClass: true } })
+    const foto = buildCreditPackSnapshot(await paqueteConItems(pack.id))
+    expect(foto.validityStartsOnFirstClass).toBe(true)
+    await prisma.orderItem.update({ where: { id: linea.id }, data: { creditPackSnapshot: foto as unknown as Prisma.InputJsonValue } })
+    await updateCreditPack(venueId!, pack.id, { validityDays: 7, validityStartsOnFirstClass: false })
+
+    expect(await entregar()).toEqual({ delivered: 1, skipped: 0, held: 0 })
+    expect(
+      await prisma.creditPackPurchase.findUniqueOrThrow({
+        where: { orderItemId: linea.id },
+        select: { expiresAt: true, daysFromFirstClass: true },
+      }),
+    ).toEqual({ expiresAt: null, daysFromFirstClass: 30 })
   })
 
   it('la segunda llamada no entrega otra vez', async () => {

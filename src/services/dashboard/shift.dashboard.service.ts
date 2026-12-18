@@ -371,6 +371,8 @@ const ORDEN_DEL_DETALLE = {
       // is charged as a whole kilo.
       weightQuantity: true,
       modifiers: { select: { price: true, quantity: true } },
+      // Con `total`, lineRevenue sabe si el extra se guardó por pieza o por renglón (hz:e1c9f36f:D2).
+      originSystem: true,
       // Cierre r1 (R3): la marca de cuenta de tarjetas; no es una orden de venta del turno.
       giftCardId: true,
       product: { select: { id: true, name: true } },

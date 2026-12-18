@@ -102,7 +102,7 @@
       },
       {
         "pagina": "android/personal/cambiar-de-usuario",
-        "sourceRef": "e6e784f02cb513a3863df00231eebefc214471c0"
+        "sourceRef": "81dcf3b7ffb7d8dc98210be534cca3a1d95f4346"
       },
       {
         "pagina": "android/personal/iniciar-sesion",
@@ -122,7 +122,7 @@
       },
       {
         "pagina": "windows/personal/cambiar-de-usuario",
-        "sourceRef": "8a85b302f31f015596f1c4bd2c21a5a3aaa6a93b"
+        "sourceRef": "81dcf3b7ffb7d8dc98210be534cca3a1d95f4346"
       },
       {
         "pagina": "windows/personal/entrar-con-la-huella",
@@ -153,6 +153,10 @@
         "sourceRef": "6e37a5418eda101109e73fd319bdb3eb5932cbe6"
       },
       {
+        "pagina": "android/personal/cambiar-de-usuario",
+        "sourceRef": "81dcf3b7ffb7d8dc98210be534cca3a1d95f4346"
+      },
+      {
         "pagina": "windows/impresoras/la-comanda-no-sale",
         "sourceRef": "530c362e3e056981aa0a64763a942583f2d5aa95"
       },
@@ -162,11 +166,15 @@
       },
       {
         "pagina": "windows/mesas/abrir-mesa-y-ordenar",
-        "sourceRef": "9681b04e03f19f7430f7343cbaee2e21458e9d4b"
+        "sourceRef": "681013d98ffb699e53cb476ff384fbdfad8114b6"
       },
       {
         "pagina": "windows/mesas/mover-o-unir-cuentas",
         "sourceRef": "c07a2bbebf453598963bf96f3208f66193dd5efb"
+      },
+      {
+        "pagina": "windows/personal/cambiar-de-usuario",
+        "sourceRef": "81dcf3b7ffb7d8dc98210be534cca3a1d95f4346"
       }
     ],
     "avoqado-android:app/src/main/java/com/avoqado/pos/auth/presentation/SignInFlowScreen.kt": [
@@ -596,7 +604,7 @@
     "avoqado-android:app/src/main/java/com/avoqado/pos/core/data/local/PayloadCache.kt": [
       {
         "pagina": "windows/ordenes/agregar-productos-a-la-venta",
-        "sourceRef": "276b0b523210fe37c2e6826390cc6693dc5b0cb4"
+        "sourceRef": "681013d98ffb699e53cb476ff384fbdfad8114b6"
       }
     ],
     "avoqado-android:app/src/main/java/com/avoqado/pos/core/data/local/SecureStorage.kt": [
@@ -618,11 +626,11 @@
       },
       {
         "pagina": "windows/personal/cambiar-de-usuario",
-        "sourceRef": "8a85b302f31f015596f1c4bd2c21a5a3aaa6a93b"
+        "sourceRef": "81dcf3b7ffb7d8dc98210be534cca3a1d95f4346"
       },
       {
         "pagina": "windows/reservas/atender-una-cita",
-        "sourceRef": "da84a4f7d7a857ce4390d8402c2c1f62ce92a147"
+        "sourceRef": "a379006e1dd50fd8e92ae281d9ae91c7bb887dcf"
       },
       {
         "pagina": "windows/reservas/cancelar-o-reagendar-cita",
@@ -676,7 +684,7 @@
       },
       {
         "pagina": "android/mesas/abrir-mesa-y-ordenar",
-        "sourceRef": "9681b04e03f19f7430f7343cbaee2e21458e9d4b"
+        "sourceRef": "681013d98ffb699e53cb476ff384fbdfad8114b6"
       },
       {
         "pagina": "android/mesas/mover-o-unir-cuentas",
@@ -696,7 +704,7 @@
       },
       {
         "pagina": "windows/mesas/abrir-mesa-y-ordenar",
-        "sourceRef": "9681b04e03f19f7430f7343cbaee2e21458e9d4b"
+        "sourceRef": "681013d98ffb699e53cb476ff384fbdfad8114b6"
       },
       {
         "pagina": "windows/mesas/mover-o-unir-cuentas",
@@ -816,7 +824,7 @@
       },
       {
         "pagina": "android/personal/cambiar-de-usuario",
-        "sourceRef": "e6e784f02cb513a3863df00231eebefc214471c0"
+        "sourceRef": "81dcf3b7ffb7d8dc98210be534cca3a1d95f4346"
       },
       {
         "pagina": "windows/cobro/redondeo-de-efectivo",
@@ -828,7 +836,7 @@
       },
       {
         "pagina": "windows/mesas/abrir-mesa-y-ordenar",
-        "sourceRef": "9681b04e03f19f7430f7343cbaee2e21458e9d4b"
+        "sourceRef": "681013d98ffb699e53cb476ff384fbdfad8114b6"
       },
       {
         "pagina": "windows/mesas/mover-o-unir-cuentas",
@@ -836,7 +844,7 @@
       },
       {
         "pagina": "windows/personal/cambiar-de-usuario",
-        "sourceRef": "8a85b302f31f015596f1c4bd2c21a5a3aaa6a93b"
+        "sourceRef": "81dcf3b7ffb7d8dc98210be534cca3a1d95f4346"
       }
     ],
     "avoqado-android:app/src/main/java/com/avoqado/pos/core/domain/PermissionLabels.kt": [
@@ -974,7 +982,7 @@
       },
       {
         "pagina": "android/pedidos-en-linea/atender-pedidos-en-linea",
-        "sourceRef": "a4e7d854341cdef73bf94ff109a9b54e0f029bf9"
+        "sourceRef": "f7f5fb051f69a3f635a1416b1306a9072d974a27"
       },
       {
         "pagina": "android/personal/bloqueo-de-pantalla",
@@ -1102,7 +1110,7 @@
       },
       {
         "pagina": "windows/pedidos-en-linea/atender-pedidos-en-linea",
-        "sourceRef": "a4e7d854341cdef73bf94ff109a9b54e0f029bf9"
+        "sourceRef": "f7f5fb051f69a3f635a1416b1306a9072d974a27"
       },
       {
         "pagina": "windows/personal/bloqueo-de-pantalla",
@@ -1472,7 +1480,7 @@
       },
       {
         "pagina": "windows/personal/cambiar-de-usuario",
-        "sourceRef": "8a85b302f31f015596f1c4bd2c21a5a3aaa6a93b"
+        "sourceRef": "81dcf3b7ffb7d8dc98210be534cca3a1d95f4346"
       },
       {
         "pagina": "windows/personal/checar-entrada-y-salida",
@@ -1487,6 +1495,10 @@
       {
         "pagina": "windows/personal/bloqueo-de-pantalla",
         "sourceRef": "7606ebf9a17f1083348e296f5a7103f8f4588dfa"
+      },
+      {
+        "pagina": "windows/personal/cambiar-de-usuario",
+        "sourceRef": "81dcf3b7ffb7d8dc98210be534cca3a1d95f4346"
       },
       {
         "pagina": "windows/personal/entrar-con-la-huella",
@@ -1520,7 +1532,7 @@
       },
       {
         "pagina": "windows/personal/cambiar-de-usuario",
-        "sourceRef": "8a85b302f31f015596f1c4bd2c21a5a3aaa6a93b"
+        "sourceRef": "81dcf3b7ffb7d8dc98210be534cca3a1d95f4346"
       },
       {
         "pagina": "windows/personal/checar-entrada-y-salida",
@@ -1624,7 +1636,7 @@
       },
       {
         "pagina": "android/mesas/abrir-mesa-y-ordenar",
-        "sourceRef": "9681b04e03f19f7430f7343cbaee2e21458e9d4b"
+        "sourceRef": "681013d98ffb699e53cb476ff384fbdfad8114b6"
       },
       {
         "pagina": "android/mesas/mover-o-unir-cuentas",
@@ -1636,7 +1648,7 @@
       },
       {
         "pagina": "windows/mesas/abrir-mesa-y-ordenar",
-        "sourceRef": "9681b04e03f19f7430f7343cbaee2e21458e9d4b"
+        "sourceRef": "681013d98ffb699e53cb476ff384fbdfad8114b6"
       },
       {
         "pagina": "windows/mesas/mover-o-unir-cuentas",
@@ -1646,11 +1658,11 @@
     "avoqado-android:app/src/main/java/com/avoqado/pos/designsystem/components/SwitchUserSheet.kt": [
       {
         "pagina": "android/personal/cambiar-de-usuario",
-        "sourceRef": "e6e784f02cb513a3863df00231eebefc214471c0"
+        "sourceRef": "81dcf3b7ffb7d8dc98210be534cca3a1d95f4346"
       },
       {
         "pagina": "windows/personal/cambiar-de-usuario",
-        "sourceRef": "8a85b302f31f015596f1c4bd2c21a5a3aaa6a93b"
+        "sourceRef": "81dcf3b7ffb7d8dc98210be534cca3a1d95f4346"
       },
       {
         "pagina": "windows/personal/entrar-con-la-huella",
@@ -1716,7 +1728,7 @@
     "avoqado-android:app/src/main/java/com/avoqado/pos/giftcards/domain/TextosDeTarjetas.kt": [
       {
         "pagina": "android/cobro/cobro-sin-confirmar-en-la-terminal",
-        "sourceRef": "843c15ae06bf68dd0d9c755525a9971e701052b7"
+        "sourceRef": "f967721ddf18e94f91da66aae8f75290dfc7d4d9"
       },
       {
         "pagina": "android/lealtad/premio-dice-agrega-producto",
@@ -1748,7 +1760,7 @@
       },
       {
         "pagina": "windows/cobro/cobro-sin-confirmar-en-la-terminal",
-        "sourceRef": "c07a2bbebf453598963bf96f3208f66193dd5efb"
+        "sourceRef": "f967721ddf18e94f91da66aae8f75290dfc7d4d9"
       },
       {
         "pagina": "windows/lealtad/premio-dice-agrega-producto",
@@ -2910,7 +2922,7 @@
       },
       {
         "pagina": "windows/mesas/abrir-mesa-y-ordenar",
-        "sourceRef": "9681b04e03f19f7430f7343cbaee2e21458e9d4b"
+        "sourceRef": "681013d98ffb699e53cb476ff384fbdfad8114b6"
       },
       {
         "pagina": "windows/ordenes/cambiar-o-quitar-articulos-del-carrito",
@@ -3000,7 +3012,7 @@
       },
       {
         "pagina": "android/mesas/abrir-mesa-y-ordenar",
-        "sourceRef": "9681b04e03f19f7430f7343cbaee2e21458e9d4b"
+        "sourceRef": "681013d98ffb699e53cb476ff384fbdfad8114b6"
       },
       {
         "pagina": "android/mesas/mover-o-unir-cuentas",
@@ -3008,7 +3020,7 @@
       },
       {
         "pagina": "android/ordenes/agregar-productos-a-la-venta",
-        "sourceRef": "276b0b523210fe37c2e6826390cc6693dc5b0cb4"
+        "sourceRef": "681013d98ffb699e53cb476ff384fbdfad8114b6"
       },
       {
         "pagina": "android/personal/bloqueo-de-pantalla",
@@ -3016,7 +3028,7 @@
       },
       {
         "pagina": "android/personal/cambiar-de-usuario",
-        "sourceRef": "e6e784f02cb513a3863df00231eebefc214471c0"
+        "sourceRef": "81dcf3b7ffb7d8dc98210be534cca3a1d95f4346"
       },
       {
         "pagina": "android/personal/checar-entrada-y-salida",
@@ -3040,7 +3052,7 @@
       },
       {
         "pagina": "android/reservas/atender-una-cita",
-        "sourceRef": "da84a4f7d7a857ce4390d8402c2c1f62ce92a147"
+        "sourceRef": "a379006e1dd50fd8e92ae281d9ae91c7bb887dcf"
       },
       {
         "pagina": "android/reservas/cancelar-o-reagendar-cita",
@@ -3136,7 +3148,7 @@
       },
       {
         "pagina": "windows/mesas/abrir-mesa-y-ordenar",
-        "sourceRef": "9681b04e03f19f7430f7343cbaee2e21458e9d4b"
+        "sourceRef": "681013d98ffb699e53cb476ff384fbdfad8114b6"
       },
       {
         "pagina": "windows/mesas/mover-o-unir-cuentas",
@@ -3144,7 +3156,7 @@
       },
       {
         "pagina": "windows/ordenes/agregar-productos-a-la-venta",
-        "sourceRef": "276b0b523210fe37c2e6826390cc6693dc5b0cb4"
+        "sourceRef": "681013d98ffb699e53cb476ff384fbdfad8114b6"
       },
       {
         "pagina": "windows/personal/bloqueo-de-pantalla",
@@ -3152,7 +3164,7 @@
       },
       {
         "pagina": "windows/personal/cambiar-de-usuario",
-        "sourceRef": "8a85b302f31f015596f1c4bd2c21a5a3aaa6a93b"
+        "sourceRef": "81dcf3b7ffb7d8dc98210be534cca3a1d95f4346"
       },
       {
         "pagina": "windows/personal/checar-entrada-y-salida",
@@ -3180,7 +3192,7 @@
       },
       {
         "pagina": "windows/reservas/atender-una-cita",
-        "sourceRef": "da84a4f7d7a857ce4390d8402c2c1f62ce92a147"
+        "sourceRef": "a379006e1dd50fd8e92ae281d9ae91c7bb887dcf"
       },
       {
         "pagina": "windows/reservas/cancelar-o-reagendar-cita",
@@ -3198,7 +3210,7 @@
     "avoqado-android:app/src/main/java/com/avoqado/pos/navigation/MainTabHostViewModel.kt": [
       {
         "pagina": "android/reservas/atender-una-cita",
-        "sourceRef": "da84a4f7d7a857ce4390d8402c2c1f62ce92a147"
+        "sourceRef": "a379006e1dd50fd8e92ae281d9ae91c7bb887dcf"
       },
       {
         "pagina": "android/reservas/cancelar-o-reagendar-cita",
@@ -3210,7 +3222,7 @@
       },
       {
         "pagina": "windows/reservas/atender-una-cita",
-        "sourceRef": "da84a4f7d7a857ce4390d8402c2c1f62ce92a147"
+        "sourceRef": "a379006e1dd50fd8e92ae281d9ae91c7bb887dcf"
       },
       {
         "pagina": "windows/reservas/cancelar-o-reagendar-cita",
@@ -3240,7 +3252,7 @@
       },
       {
         "pagina": "android/mesas/abrir-mesa-y-ordenar",
-        "sourceRef": "9681b04e03f19f7430f7343cbaee2e21458e9d4b"
+        "sourceRef": "681013d98ffb699e53cb476ff384fbdfad8114b6"
       },
       {
         "pagina": "android/mesas/mover-o-unir-cuentas",
@@ -3252,7 +3264,7 @@
       },
       {
         "pagina": "android/reservas/atender-una-cita",
-        "sourceRef": "da84a4f7d7a857ce4390d8402c2c1f62ce92a147"
+        "sourceRef": "a379006e1dd50fd8e92ae281d9ae91c7bb887dcf"
       },
       {
         "pagina": "android/reservas/cancelar-o-reagendar-cita",
@@ -3280,7 +3292,7 @@
       },
       {
         "pagina": "windows/mesas/abrir-mesa-y-ordenar",
-        "sourceRef": "9681b04e03f19f7430f7343cbaee2e21458e9d4b"
+        "sourceRef": "681013d98ffb699e53cb476ff384fbdfad8114b6"
       },
       {
         "pagina": "windows/mesas/mover-o-unir-cuentas",
@@ -3292,7 +3304,7 @@
       },
       {
         "pagina": "windows/reservas/atender-una-cita",
-        "sourceRef": "da84a4f7d7a857ce4390d8402c2c1f62ce92a147"
+        "sourceRef": "a379006e1dd50fd8e92ae281d9ae91c7bb887dcf"
       },
       {
         "pagina": "windows/reservas/cancelar-o-reagendar-cita",
@@ -3310,7 +3322,7 @@
       },
       {
         "pagina": "android/pedidos-en-linea/atender-pedidos-en-linea",
-        "sourceRef": "a4e7d854341cdef73bf94ff109a9b54e0f029bf9"
+        "sourceRef": "f7f5fb051f69a3f635a1416b1306a9072d974a27"
       },
       {
         "pagina": "windows/impresoras/agregar-y-probar-impresora",
@@ -3318,13 +3330,13 @@
       },
       {
         "pagina": "windows/pedidos-en-linea/atender-pedidos-en-linea",
-        "sourceRef": "a4e7d854341cdef73bf94ff109a9b54e0f029bf9"
+        "sourceRef": "f7f5fb051f69a3f635a1416b1306a9072d974a27"
       }
     ],
     "avoqado-android:app/src/main/java/com/avoqado/pos/onlineorders/data/OnlineOrdersRepository.kt": [
       {
         "pagina": "android/pedidos-en-linea/atender-pedidos-en-linea",
-        "sourceRef": "a4e7d854341cdef73bf94ff109a9b54e0f029bf9"
+        "sourceRef": "f7f5fb051f69a3f635a1416b1306a9072d974a27"
       },
       {
         "pagina": "android/pedidos-en-linea/cobrar-pedidos-que-se-preparan-al-llegar",
@@ -3332,7 +3344,7 @@
       },
       {
         "pagina": "windows/pedidos-en-linea/atender-pedidos-en-linea",
-        "sourceRef": "a4e7d854341cdef73bf94ff109a9b54e0f029bf9"
+        "sourceRef": "f7f5fb051f69a3f635a1416b1306a9072d974a27"
       },
       {
         "pagina": "windows/pedidos-en-linea/cobrar-pedidos-que-se-preparan-al-llegar",
@@ -3342,17 +3354,17 @@
     "avoqado-android:app/src/main/java/com/avoqado/pos/onlineorders/data/VentanaALaVista.kt": [
       {
         "pagina": "android/pedidos-en-linea/atender-pedidos-en-linea",
-        "sourceRef": "a4e7d854341cdef73bf94ff109a9b54e0f029bf9"
+        "sourceRef": "f7f5fb051f69a3f635a1416b1306a9072d974a27"
       }
     ],
     "avoqado-android:app/src/main/java/com/avoqado/pos/onlineorders/data/VigilanteDePedidosEnLinea.kt": [
       {
         "pagina": "android/pedidos-en-linea/atender-pedidos-en-linea",
-        "sourceRef": "a4e7d854341cdef73bf94ff109a9b54e0f029bf9"
+        "sourceRef": "f7f5fb051f69a3f635a1416b1306a9072d974a27"
       },
       {
         "pagina": "windows/pedidos-en-linea/atender-pedidos-en-linea",
-        "sourceRef": "a4e7d854341cdef73bf94ff109a9b54e0f029bf9"
+        "sourceRef": "f7f5fb051f69a3f635a1416b1306a9072d974a27"
       }
     ],
     "avoqado-android:app/src/main/java/com/avoqado/pos/onlineorders/presentation/AlLlegar.kt": [
@@ -3368,27 +3380,27 @@
     "avoqado-android:app/src/main/java/com/avoqado/pos/onlineorders/presentation/BannerDePagadosEnLinea.kt": [
       {
         "pagina": "android/pedidos-en-linea/atender-pedidos-en-linea",
-        "sourceRef": "a4e7d854341cdef73bf94ff109a9b54e0f029bf9"
+        "sourceRef": "f7f5fb051f69a3f635a1416b1306a9072d974a27"
       },
       {
         "pagina": "windows/pedidos-en-linea/atender-pedidos-en-linea",
-        "sourceRef": "a4e7d854341cdef73bf94ff109a9b54e0f029bf9"
+        "sourceRef": "f7f5fb051f69a3f635a1416b1306a9072d974a27"
       }
     ],
     "avoqado-android:app/src/main/java/com/avoqado/pos/onlineorders/presentation/BannerDePedidoEnLinea.kt": [
       {
         "pagina": "android/pedidos-en-linea/atender-pedidos-en-linea",
-        "sourceRef": "a4e7d854341cdef73bf94ff109a9b54e0f029bf9"
+        "sourceRef": "f7f5fb051f69a3f635a1416b1306a9072d974a27"
       },
       {
         "pagina": "windows/pedidos-en-linea/atender-pedidos-en-linea",
-        "sourceRef": "a4e7d854341cdef73bf94ff109a9b54e0f029bf9"
+        "sourceRef": "f7f5fb051f69a3f635a1416b1306a9072d974a27"
       }
     ],
     "avoqado-android:app/src/main/java/com/avoqado/pos/onlineorders/presentation/FolioPorPagarCard.kt": [
       {
         "pagina": "android/pedidos-en-linea/atender-pedidos-en-linea",
-        "sourceRef": "a4e7d854341cdef73bf94ff109a9b54e0f029bf9"
+        "sourceRef": "f7f5fb051f69a3f635a1416b1306a9072d974a27"
       },
       {
         "pagina": "android/pedidos-en-linea/cobrar-pedidos-que-se-preparan-al-llegar",
@@ -3396,7 +3408,7 @@
       },
       {
         "pagina": "windows/pedidos-en-linea/atender-pedidos-en-linea",
-        "sourceRef": "a4e7d854341cdef73bf94ff109a9b54e0f029bf9"
+        "sourceRef": "f7f5fb051f69a3f635a1416b1306a9072d974a27"
       },
       {
         "pagina": "windows/pedidos-en-linea/cobrar-pedidos-que-se-preparan-al-llegar",
@@ -3406,11 +3418,11 @@
     "avoqado-android:app/src/main/java/com/avoqado/pos/onlineorders/presentation/FoliosPorPagar.kt": [
       {
         "pagina": "android/pedidos-en-linea/atender-pedidos-en-linea",
-        "sourceRef": "a4e7d854341cdef73bf94ff109a9b54e0f029bf9"
+        "sourceRef": "f7f5fb051f69a3f635a1416b1306a9072d974a27"
       },
       {
         "pagina": "windows/pedidos-en-linea/atender-pedidos-en-linea",
-        "sourceRef": "a4e7d854341cdef73bf94ff109a9b54e0f029bf9"
+        "sourceRef": "f7f5fb051f69a3f635a1416b1306a9072d974a27"
       }
     ],
     "avoqado-android:app/src/main/java/com/avoqado/pos/onlineorders/presentation/GuardadoCard.kt": [
@@ -3426,27 +3438,27 @@
     "avoqado-android:app/src/main/java/com/avoqado/pos/onlineorders/presentation/OnlineOrderCard.kt": [
       {
         "pagina": "android/pedidos-en-linea/atender-pedidos-en-linea",
-        "sourceRef": "a4e7d854341cdef73bf94ff109a9b54e0f029bf9"
+        "sourceRef": "f7f5fb051f69a3f635a1416b1306a9072d974a27"
       },
       {
         "pagina": "windows/pedidos-en-linea/atender-pedidos-en-linea",
-        "sourceRef": "a4e7d854341cdef73bf94ff109a9b54e0f029bf9"
+        "sourceRef": "f7f5fb051f69a3f635a1416b1306a9072d974a27"
       }
     ],
     "avoqado-android:app/src/main/java/com/avoqado/pos/onlineorders/presentation/OnlineOrdersScreen.kt": [
       {
         "pagina": "android/pedidos-en-linea/atender-pedidos-en-linea",
-        "sourceRef": "a4e7d854341cdef73bf94ff109a9b54e0f029bf9"
+        "sourceRef": "f7f5fb051f69a3f635a1416b1306a9072d974a27"
       },
       {
         "pagina": "windows/pedidos-en-linea/atender-pedidos-en-linea",
-        "sourceRef": "a4e7d854341cdef73bf94ff109a9b54e0f029bf9"
+        "sourceRef": "f7f5fb051f69a3f635a1416b1306a9072d974a27"
       }
     ],
     "avoqado-android:app/src/main/java/com/avoqado/pos/onlineorders/presentation/OnlineOrdersViewModel.kt": [
       {
         "pagina": "android/pedidos-en-linea/atender-pedidos-en-linea",
-        "sourceRef": "a4e7d854341cdef73bf94ff109a9b54e0f029bf9"
+        "sourceRef": "f7f5fb051f69a3f635a1416b1306a9072d974a27"
       },
       {
         "pagina": "android/pedidos-en-linea/cobrar-pedidos-que-se-preparan-al-llegar",
@@ -3454,7 +3466,7 @@
       },
       {
         "pagina": "windows/pedidos-en-linea/atender-pedidos-en-linea",
-        "sourceRef": "a4e7d854341cdef73bf94ff109a9b54e0f029bf9"
+        "sourceRef": "f7f5fb051f69a3f635a1416b1306a9072d974a27"
       },
       {
         "pagina": "windows/pedidos-en-linea/cobrar-pedidos-que-se-preparan-al-llegar",
@@ -3468,7 +3480,7 @@
       },
       {
         "pagina": "android/pedidos-en-linea/atender-pedidos-en-linea",
-        "sourceRef": "a4e7d854341cdef73bf94ff109a9b54e0f029bf9"
+        "sourceRef": "f7f5fb051f69a3f635a1416b1306a9072d974a27"
       },
       {
         "pagina": "android/pedidos-en-linea/cobrar-pedidos-que-se-preparan-al-llegar",
@@ -3480,7 +3492,7 @@
       },
       {
         "pagina": "windows/pedidos-en-linea/atender-pedidos-en-linea",
-        "sourceRef": "a4e7d854341cdef73bf94ff109a9b54e0f029bf9"
+        "sourceRef": "f7f5fb051f69a3f635a1416b1306a9072d974a27"
       },
       {
         "pagina": "windows/pedidos-en-linea/cobrar-pedidos-que-se-preparan-al-llegar",
@@ -3554,7 +3566,7 @@
       },
       {
         "pagina": "android/cobro/cobro-sin-confirmar-en-la-terminal",
-        "sourceRef": "843c15ae06bf68dd0d9c755525a9971e701052b7"
+        "sourceRef": "f967721ddf18e94f91da66aae8f75290dfc7d4d9"
       },
       {
         "pagina": "windows/cobro/cancelar-cobro-en-la-terminal",
@@ -3562,7 +3574,7 @@
       },
       {
         "pagina": "windows/cobro/cobro-sin-confirmar-en-la-terminal",
-        "sourceRef": "c07a2bbebf453598963bf96f3208f66193dd5efb"
+        "sourceRef": "f967721ddf18e94f91da66aae8f75290dfc7d4d9"
       }
     ],
     "avoqado-android:app/src/main/java/com/avoqado/pos/payment/data/CancelacionesDeCobroStore.kt": [
@@ -3619,6 +3631,16 @@
         "sourceRef": "098f8f3b5994f9bad53d3880db9b78e0006336a5"
       }
     ],
+    "avoqado-android:app/src/main/java/com/avoqado/pos/payment/data/PayLaterQueue.kt": [
+      {
+        "pagina": "android/cobro/cobro-sin-confirmar-en-la-terminal",
+        "sourceRef": "f967721ddf18e94f91da66aae8f75290dfc7d4d9"
+      },
+      {
+        "pagina": "windows/cobro/cobro-sin-confirmar-en-la-terminal",
+        "sourceRef": "f967721ddf18e94f91da66aae8f75290dfc7d4d9"
+      }
+    ],
     "avoqado-android:app/src/main/java/com/avoqado/pos/payment/data/PaymentSyncService.kt": [
       {
         "pagina": "android/caja/abrir-y-cerrar-caja",
@@ -3638,7 +3660,7 @@
       },
       {
         "pagina": "android/personal/cambiar-de-usuario",
-        "sourceRef": "e6e784f02cb513a3863df00231eebefc214471c0"
+        "sourceRef": "81dcf3b7ffb7d8dc98210be534cca3a1d95f4346"
       },
       {
         "pagina": "windows/caja/abrir-y-cerrar-caja",
@@ -3658,7 +3680,7 @@
       },
       {
         "pagina": "windows/personal/cambiar-de-usuario",
-        "sourceRef": "8a85b302f31f015596f1c4bd2c21a5a3aaa6a93b"
+        "sourceRef": "81dcf3b7ffb7d8dc98210be534cca3a1d95f4346"
       }
     ],
     "avoqado-android:app/src/main/java/com/avoqado/pos/payment/data/TerminalPaymentService.kt": [
@@ -3744,7 +3766,7 @@
       },
       {
         "pagina": "android/cobro/cobro-sin-confirmar-en-la-terminal",
-        "sourceRef": "843c15ae06bf68dd0d9c755525a9971e701052b7"
+        "sourceRef": "f967721ddf18e94f91da66aae8f75290dfc7d4d9"
       },
       {
         "pagina": "android/lealtad/premio-dice-agrega-producto",
@@ -3760,7 +3782,7 @@
       },
       {
         "pagina": "windows/cobro/cobro-sin-confirmar-en-la-terminal",
-        "sourceRef": "c07a2bbebf453598963bf96f3208f66193dd5efb"
+        "sourceRef": "f967721ddf18e94f91da66aae8f75290dfc7d4d9"
       },
       {
         "pagina": "windows/lealtad/premio-dice-agrega-producto",
@@ -3774,11 +3796,11 @@
     "avoqado-android:app/src/main/java/com/avoqado/pos/payment/domain/CardChargeOutcome.kt": [
       {
         "pagina": "android/cobro/cobro-sin-confirmar-en-la-terminal",
-        "sourceRef": "843c15ae06bf68dd0d9c755525a9971e701052b7"
+        "sourceRef": "f967721ddf18e94f91da66aae8f75290dfc7d4d9"
       },
       {
         "pagina": "windows/cobro/cobro-sin-confirmar-en-la-terminal",
-        "sourceRef": "c07a2bbebf453598963bf96f3208f66193dd5efb"
+        "sourceRef": "f967721ddf18e94f91da66aae8f75290dfc7d4d9"
       },
       {
         "pagina": "windows/lealtad/sello-que-no-se-sumo",
@@ -3830,7 +3852,7 @@
       },
       {
         "pagina": "windows/cobro/cobro-sin-confirmar-en-la-terminal",
-        "sourceRef": "c07a2bbebf453598963bf96f3208f66193dd5efb"
+        "sourceRef": "f967721ddf18e94f91da66aae8f75290dfc7d4d9"
       },
       {
         "pagina": "windows/lealtad/canjear-puntos",
@@ -3870,7 +3892,7 @@
       },
       {
         "pagina": "android/cobro/cobro-sin-confirmar-en-la-terminal",
-        "sourceRef": "843c15ae06bf68dd0d9c755525a9971e701052b7"
+        "sourceRef": "f967721ddf18e94f91da66aae8f75290dfc7d4d9"
       },
       {
         "pagina": "android/cobro/redondeo-de-efectivo",
@@ -3895,6 +3917,10 @@
       {
         "pagina": "android/mesas/pagar-mesa-con-varias-formas",
         "sourceRef": "b0243e9a0b15204991e59d5b6e55528a9628e128"
+      },
+      {
+        "pagina": "android/reservas/atender-una-cita",
+        "sourceRef": "a379006e1dd50fd8e92ae281d9ae91c7bb887dcf"
       },
       {
         "pagina": "android/tarjetas-de-regalo/vender-y-cobrar-tarjeta-de-regalo",
@@ -3922,7 +3948,7 @@
       },
       {
         "pagina": "windows/cobro/cobro-sin-confirmar-en-la-terminal",
-        "sourceRef": "c07a2bbebf453598963bf96f3208f66193dd5efb"
+        "sourceRef": "f967721ddf18e94f91da66aae8f75290dfc7d4d9"
       },
       {
         "pagina": "windows/cobro/redondeo-de-efectivo",
@@ -3947,6 +3973,10 @@
       {
         "pagina": "windows/mesas/pagar-mesa-con-varias-formas",
         "sourceRef": "b0243e9a0b15204991e59d5b6e55528a9628e128"
+      },
+      {
+        "pagina": "windows/reservas/atender-una-cita",
+        "sourceRef": "a379006e1dd50fd8e92ae281d9ae91c7bb887dcf"
       },
       {
         "pagina": "windows/tarjetas-de-regalo/vender-y-cobrar-tarjeta-de-regalo",
@@ -3980,7 +4010,7 @@
       },
       {
         "pagina": "android/cobro/cobro-sin-confirmar-en-la-terminal",
-        "sourceRef": "843c15ae06bf68dd0d9c755525a9971e701052b7"
+        "sourceRef": "f967721ddf18e94f91da66aae8f75290dfc7d4d9"
       },
       {
         "pagina": "android/cobro/dar-descuento-o-cortesia",
@@ -4023,6 +4053,10 @@
         "sourceRef": "276b0b523210fe37c2e6826390cc6693dc5b0cb4"
       },
       {
+        "pagina": "android/reservas/atender-una-cita",
+        "sourceRef": "a379006e1dd50fd8e92ae281d9ae91c7bb887dcf"
+      },
+      {
         "pagina": "android/tarjetas-de-regalo/vender-y-cobrar-tarjeta-de-regalo",
         "sourceRef": "248d4bbe5df1a8dd23741e29f92993460f671250"
       },
@@ -4052,7 +4086,7 @@
       },
       {
         "pagina": "windows/cobro/cobro-sin-confirmar-en-la-terminal",
-        "sourceRef": "c07a2bbebf453598963bf96f3208f66193dd5efb"
+        "sourceRef": "f967721ddf18e94f91da66aae8f75290dfc7d4d9"
       },
       {
         "pagina": "windows/cobro/dar-descuento-o-cortesia",
@@ -4101,6 +4135,10 @@
       {
         "pagina": "windows/ordenes/cambiar-o-quitar-articulos-del-carrito",
         "sourceRef": "276b0b523210fe37c2e6826390cc6693dc5b0cb4"
+      },
+      {
+        "pagina": "windows/reservas/atender-una-cita",
+        "sourceRef": "a379006e1dd50fd8e92ae281d9ae91c7bb887dcf"
       },
       {
         "pagina": "windows/tarjetas-de-regalo/vender-y-cobrar-tarjeta-de-regalo",
@@ -4200,7 +4238,7 @@
       },
       {
         "pagina": "android/cobro/cobro-sin-confirmar-en-la-terminal",
-        "sourceRef": "843c15ae06bf68dd0d9c755525a9971e701052b7"
+        "sourceRef": "f967721ddf18e94f91da66aae8f75290dfc7d4d9"
       },
       {
         "pagina": "android/cobro/dividir-la-cuenta",
@@ -4244,7 +4282,7 @@
       },
       {
         "pagina": "windows/cobro/cobro-sin-confirmar-en-la-terminal",
-        "sourceRef": "c07a2bbebf453598963bf96f3208f66193dd5efb"
+        "sourceRef": "f967721ddf18e94f91da66aae8f75290dfc7d4d9"
       },
       {
         "pagina": "windows/cobro/redondeo-de-efectivo",
@@ -4422,11 +4460,11 @@
     "avoqado-android:app/src/main/java/com/avoqado/pos/pos/data/ProductsRepository.kt": [
       {
         "pagina": "android/mesas/abrir-mesa-y-ordenar",
-        "sourceRef": "9681b04e03f19f7430f7343cbaee2e21458e9d4b"
+        "sourceRef": "681013d98ffb699e53cb476ff384fbdfad8114b6"
       },
       {
         "pagina": "android/ordenes/agregar-productos-a-la-venta",
-        "sourceRef": "276b0b523210fe37c2e6826390cc6693dc5b0cb4"
+        "sourceRef": "681013d98ffb699e53cb476ff384fbdfad8114b6"
       },
       {
         "pagina": "android/reservas/crear-cita",
@@ -4434,7 +4472,7 @@
       },
       {
         "pagina": "windows/ordenes/agregar-productos-a-la-venta",
-        "sourceRef": "276b0b523210fe37c2e6826390cc6693dc5b0cb4"
+        "sourceRef": "681013d98ffb699e53cb476ff384fbdfad8114b6"
       },
       {
         "pagina": "windows/reservas/crear-cita",
@@ -4627,6 +4665,10 @@
     ],
     "avoqado-android:app/src/main/java/com/avoqado/pos/pos/presentation/cart/CartViewModel.kt": [
       {
+        "pagina": "android/cobro/cobro-sin-confirmar-en-la-terminal",
+        "sourceRef": "f967721ddf18e94f91da66aae8f75290dfc7d4d9"
+      },
+      {
         "pagina": "android/cobro/dar-descuento-o-cortesia",
         "sourceRef": "276b0b523210fe37c2e6826390cc6693dc5b0cb4"
       },
@@ -4648,7 +4690,7 @@
       },
       {
         "pagina": "android/ordenes/agregar-productos-a-la-venta",
-        "sourceRef": "276b0b523210fe37c2e6826390cc6693dc5b0cb4"
+        "sourceRef": "681013d98ffb699e53cb476ff384fbdfad8114b6"
       },
       {
         "pagina": "android/ordenes/cambiar-o-quitar-articulos-del-carrito",
@@ -4657,6 +4699,18 @@
       {
         "pagina": "android/personal/bloqueo-de-pantalla",
         "sourceRef": "1b72812d8a290749a4ec75542fac480e9ef09c50"
+      },
+      {
+        "pagina": "android/personal/cambiar-de-usuario",
+        "sourceRef": "81dcf3b7ffb7d8dc98210be534cca3a1d95f4346"
+      },
+      {
+        "pagina": "android/reservas/atender-una-cita",
+        "sourceRef": "a379006e1dd50fd8e92ae281d9ae91c7bb887dcf"
+      },
+      {
+        "pagina": "windows/cobro/cobro-sin-confirmar-en-la-terminal",
+        "sourceRef": "f967721ddf18e94f91da66aae8f75290dfc7d4d9"
       },
       {
         "pagina": "windows/cobro/dar-descuento-o-cortesia",
@@ -4680,7 +4734,7 @@
       },
       {
         "pagina": "windows/ordenes/agregar-productos-a-la-venta",
-        "sourceRef": "276b0b523210fe37c2e6826390cc6693dc5b0cb4"
+        "sourceRef": "681013d98ffb699e53cb476ff384fbdfad8114b6"
       },
       {
         "pagina": "windows/ordenes/cambiar-o-quitar-articulos-del-carrito",
@@ -4689,6 +4743,14 @@
       {
         "pagina": "windows/personal/bloqueo-de-pantalla",
         "sourceRef": "7606ebf9a17f1083348e296f5a7103f8f4588dfa"
+      },
+      {
+        "pagina": "windows/personal/cambiar-de-usuario",
+        "sourceRef": "81dcf3b7ffb7d8dc98210be534cca3a1d95f4346"
+      },
+      {
+        "pagina": "windows/reservas/atender-una-cita",
+        "sourceRef": "a379006e1dd50fd8e92ae281d9ae91c7bb887dcf"
       }
     ],
     "avoqado-android:app/src/main/java/com/avoqado/pos/pos/presentation/cart/OrderDiscountSheet.kt": [
@@ -4727,6 +4789,10 @@
         "sourceRef": "843c15ae06bf68dd0d9c755525a9971e701052b7"
       },
       {
+        "pagina": "android/cobro/cobro-sin-confirmar-en-la-terminal",
+        "sourceRef": "f967721ddf18e94f91da66aae8f75290dfc7d4d9"
+      },
+      {
         "pagina": "android/cobro/dar-descuento-o-cortesia",
         "sourceRef": "276b0b523210fe37c2e6826390cc6693dc5b0cb4"
       },
@@ -4752,11 +4818,19 @@
       },
       {
         "pagina": "android/ordenes/agregar-productos-a-la-venta",
-        "sourceRef": "276b0b523210fe37c2e6826390cc6693dc5b0cb4"
+        "sourceRef": "681013d98ffb699e53cb476ff384fbdfad8114b6"
       },
       {
         "pagina": "android/ordenes/cambiar-o-quitar-articulos-del-carrito",
         "sourceRef": "276b0b523210fe37c2e6826390cc6693dc5b0cb4"
+      },
+      {
+        "pagina": "android/personal/cambiar-de-usuario",
+        "sourceRef": "81dcf3b7ffb7d8dc98210be534cca3a1d95f4346"
+      },
+      {
+        "pagina": "android/reservas/atender-una-cita",
+        "sourceRef": "a379006e1dd50fd8e92ae281d9ae91c7bb887dcf"
       },
       {
         "pagina": "android/tarjetas-de-regalo/prender-tarjetas-de-regalo",
@@ -4795,6 +4869,10 @@
         "sourceRef": "c07a2bbebf453598963bf96f3208f66193dd5efb"
       },
       {
+        "pagina": "windows/cobro/cobro-sin-confirmar-en-la-terminal",
+        "sourceRef": "f967721ddf18e94f91da66aae8f75290dfc7d4d9"
+      },
+      {
         "pagina": "windows/cobro/dar-descuento-o-cortesia",
         "sourceRef": "276b0b523210fe37c2e6826390cc6693dc5b0cb4"
       },
@@ -4820,11 +4898,19 @@
       },
       {
         "pagina": "windows/ordenes/agregar-productos-a-la-venta",
-        "sourceRef": "276b0b523210fe37c2e6826390cc6693dc5b0cb4"
+        "sourceRef": "681013d98ffb699e53cb476ff384fbdfad8114b6"
       },
       {
         "pagina": "windows/ordenes/cambiar-o-quitar-articulos-del-carrito",
         "sourceRef": "276b0b523210fe37c2e6826390cc6693dc5b0cb4"
+      },
+      {
+        "pagina": "windows/personal/cambiar-de-usuario",
+        "sourceRef": "81dcf3b7ffb7d8dc98210be534cca3a1d95f4346"
+      },
+      {
+        "pagina": "windows/reservas/atender-una-cita",
+        "sourceRef": "a379006e1dd50fd8e92ae281d9ae91c7bb887dcf"
       },
       {
         "pagina": "windows/tarjetas-de-regalo/prender-tarjetas-de-regalo",
@@ -4851,6 +4937,10 @@
         "sourceRef": "276b0b523210fe37c2e6826390cc6693dc5b0cb4"
       },
       {
+        "pagina": "android/cobro/cobro-sin-confirmar-en-la-terminal",
+        "sourceRef": "f967721ddf18e94f91da66aae8f75290dfc7d4d9"
+      },
+      {
         "pagina": "android/cobro/dar-descuento-o-cortesia",
         "sourceRef": "276b0b523210fe37c2e6826390cc6693dc5b0cb4"
       },
@@ -4861,6 +4951,10 @@
       {
         "pagina": "android/ordenes/cambiar-o-quitar-articulos-del-carrito",
         "sourceRef": "276b0b523210fe37c2e6826390cc6693dc5b0cb4"
+      },
+      {
+        "pagina": "android/reservas/atender-una-cita",
+        "sourceRef": "a379006e1dd50fd8e92ae281d9ae91c7bb887dcf"
       },
       {
         "pagina": "android/tarjetas-de-regalo/prender-tarjetas-de-regalo",
@@ -4875,6 +4969,10 @@
         "sourceRef": "276b0b523210fe37c2e6826390cc6693dc5b0cb4"
       },
       {
+        "pagina": "windows/cobro/cobro-sin-confirmar-en-la-terminal",
+        "sourceRef": "f967721ddf18e94f91da66aae8f75290dfc7d4d9"
+      },
+      {
         "pagina": "windows/cobro/dar-descuento-o-cortesia",
         "sourceRef": "276b0b523210fe37c2e6826390cc6693dc5b0cb4"
       },
@@ -4885,6 +4983,10 @@
       {
         "pagina": "windows/ordenes/cambiar-o-quitar-articulos-del-carrito",
         "sourceRef": "276b0b523210fe37c2e6826390cc6693dc5b0cb4"
+      },
+      {
+        "pagina": "windows/reservas/atender-una-cita",
+        "sourceRef": "a379006e1dd50fd8e92ae281d9ae91c7bb887dcf"
       },
       {
         "pagina": "windows/tarjetas-de-regalo/prender-tarjetas-de-regalo",
@@ -4916,21 +5018,21 @@
     "avoqado-android:app/src/main/java/com/avoqado/pos/pos/presentation/product/MenuDelAparato.kt": [
       {
         "pagina": "android/ordenes/agregar-productos-a-la-venta",
-        "sourceRef": "276b0b523210fe37c2e6826390cc6693dc5b0cb4"
+        "sourceRef": "681013d98ffb699e53cb476ff384fbdfad8114b6"
       },
       {
         "pagina": "windows/ordenes/agregar-productos-a-la-venta",
-        "sourceRef": "276b0b523210fe37c2e6826390cc6693dc5b0cb4"
+        "sourceRef": "681013d98ffb699e53cb476ff384fbdfad8114b6"
       }
     ],
     "avoqado-android:app/src/main/java/com/avoqado/pos/pos/presentation/product/ModifierGroupSection.kt": [
       {
         "pagina": "android/ordenes/agregar-productos-a-la-venta",
-        "sourceRef": "276b0b523210fe37c2e6826390cc6693dc5b0cb4"
+        "sourceRef": "681013d98ffb699e53cb476ff384fbdfad8114b6"
       },
       {
         "pagina": "windows/ordenes/agregar-productos-a-la-venta",
-        "sourceRef": "276b0b523210fe37c2e6826390cc6693dc5b0cb4"
+        "sourceRef": "681013d98ffb699e53cb476ff384fbdfad8114b6"
       }
     ],
     "avoqado-android:app/src/main/java/com/avoqado/pos/pos/presentation/product/ProductDetailPanel.kt": [
@@ -4940,11 +5042,11 @@
       },
       {
         "pagina": "android/mesas/abrir-mesa-y-ordenar",
-        "sourceRef": "9681b04e03f19f7430f7343cbaee2e21458e9d4b"
+        "sourceRef": "681013d98ffb699e53cb476ff384fbdfad8114b6"
       },
       {
         "pagina": "android/ordenes/agregar-productos-a-la-venta",
-        "sourceRef": "276b0b523210fe37c2e6826390cc6693dc5b0cb4"
+        "sourceRef": "681013d98ffb699e53cb476ff384fbdfad8114b6"
       },
       {
         "pagina": "android/ordenes/cambiar-o-quitar-articulos-del-carrito",
@@ -4956,11 +5058,11 @@
       },
       {
         "pagina": "windows/mesas/abrir-mesa-y-ordenar",
-        "sourceRef": "9681b04e03f19f7430f7343cbaee2e21458e9d4b"
+        "sourceRef": "681013d98ffb699e53cb476ff384fbdfad8114b6"
       },
       {
         "pagina": "windows/ordenes/agregar-productos-a-la-venta",
-        "sourceRef": "276b0b523210fe37c2e6826390cc6693dc5b0cb4"
+        "sourceRef": "681013d98ffb699e53cb476ff384fbdfad8114b6"
       },
       {
         "pagina": "windows/ordenes/cambiar-o-quitar-articulos-del-carrito",
@@ -4970,51 +5072,51 @@
     "avoqado-android:app/src/main/java/com/avoqado/pos/pos/presentation/product/TextosMenuDelAparato.kt": [
       {
         "pagina": "android/ordenes/agregar-productos-a-la-venta",
-        "sourceRef": "276b0b523210fe37c2e6826390cc6693dc5b0cb4"
+        "sourceRef": "681013d98ffb699e53cb476ff384fbdfad8114b6"
       },
       {
         "pagina": "windows/ordenes/agregar-productos-a-la-venta",
-        "sourceRef": "276b0b523210fe37c2e6826390cc6693dc5b0cb4"
+        "sourceRef": "681013d98ffb699e53cb476ff384fbdfad8114b6"
       }
     ],
     "avoqado-android:app/src/main/java/com/avoqado/pos/pos/presentation/product/WeightCapturePanel.kt": [
       {
         "pagina": "android/ordenes/agregar-productos-a-la-venta",
-        "sourceRef": "276b0b523210fe37c2e6826390cc6693dc5b0cb4"
+        "sourceRef": "681013d98ffb699e53cb476ff384fbdfad8114b6"
       },
       {
         "pagina": "windows/ordenes/agregar-productos-a-la-venta",
-        "sourceRef": "276b0b523210fe37c2e6826390cc6693dc5b0cb4"
+        "sourceRef": "681013d98ffb699e53cb476ff384fbdfad8114b6"
       }
     ],
     "avoqado-android:app/src/main/java/com/avoqado/pos/pos/presentation/product/variantes/HojaDeVariantes.kt": [
       {
         "pagina": "android/ordenes/agregar-productos-a-la-venta",
-        "sourceRef": "276b0b523210fe37c2e6826390cc6693dc5b0cb4"
+        "sourceRef": "681013d98ffb699e53cb476ff384fbdfad8114b6"
       },
       {
         "pagina": "windows/ordenes/agregar-productos-a-la-venta",
-        "sourceRef": "276b0b523210fe37c2e6826390cc6693dc5b0cb4"
+        "sourceRef": "681013d98ffb699e53cb476ff384fbdfad8114b6"
       }
     ],
     "avoqado-android:app/src/main/java/com/avoqado/pos/pos/presentation/product/variantes/TextosVariantes.kt": [
       {
         "pagina": "android/ordenes/agregar-productos-a-la-venta",
-        "sourceRef": "276b0b523210fe37c2e6826390cc6693dc5b0cb4"
+        "sourceRef": "681013d98ffb699e53cb476ff384fbdfad8114b6"
       },
       {
         "pagina": "windows/ordenes/agregar-productos-a-la-venta",
-        "sourceRef": "276b0b523210fe37c2e6826390cc6693dc5b0cb4"
+        "sourceRef": "681013d98ffb699e53cb476ff384fbdfad8114b6"
       }
     ],
     "avoqado-android:app/src/main/java/com/avoqado/pos/pos/presentation/product/variantes/TileDeFamilia.kt": [
       {
         "pagina": "android/ordenes/agregar-productos-a-la-venta",
-        "sourceRef": "276b0b523210fe37c2e6826390cc6693dc5b0cb4"
+        "sourceRef": "681013d98ffb699e53cb476ff384fbdfad8114b6"
       },
       {
         "pagina": "windows/ordenes/agregar-productos-a-la-venta",
-        "sourceRef": "276b0b523210fe37c2e6826390cc6693dc5b0cb4"
+        "sourceRef": "681013d98ffb699e53cb476ff384fbdfad8114b6"
       }
     ],
     "avoqado-android:app/src/main/java/com/avoqado/pos/pos/presentation/promotions/PromotionSheet.kt": [
@@ -5046,11 +5148,11 @@
     "avoqado-android:app/src/main/java/com/avoqado/pos/pos/presentation/search/SearchOverlayView.kt": [
       {
         "pagina": "android/ordenes/agregar-productos-a-la-venta",
-        "sourceRef": "276b0b523210fe37c2e6826390cc6693dc5b0cb4"
+        "sourceRef": "681013d98ffb699e53cb476ff384fbdfad8114b6"
       },
       {
         "pagina": "windows/ordenes/agregar-productos-a-la-venta",
-        "sourceRef": "276b0b523210fe37c2e6826390cc6693dc5b0cb4"
+        "sourceRef": "681013d98ffb699e53cb476ff384fbdfad8114b6"
       }
     ],
     "avoqado-android:app/src/main/java/com/avoqado/pos/pos/presentation/upsell/UpsellCashierStrip.kt": [
@@ -5378,7 +5480,7 @@
     "avoqado-android:app/src/main/java/com/avoqado/pos/reservations/data/ReservationApi.kt": [
       {
         "pagina": "android/reservas/atender-una-cita",
-        "sourceRef": "da84a4f7d7a857ce4390d8402c2c1f62ce92a147"
+        "sourceRef": "a379006e1dd50fd8e92ae281d9ae91c7bb887dcf"
       },
       {
         "pagina": "android/reservas/cancelar-o-reagendar-cita",
@@ -5396,7 +5498,7 @@
     "avoqado-android:app/src/main/java/com/avoqado/pos/reservations/data/ReservationRepository.kt": [
       {
         "pagina": "android/reservas/atender-una-cita",
-        "sourceRef": "da84a4f7d7a857ce4390d8402c2c1f62ce92a147"
+        "sourceRef": "a379006e1dd50fd8e92ae281d9ae91c7bb887dcf"
       },
       {
         "pagina": "android/reservas/cancelar-o-reagendar-cita",
@@ -5408,7 +5510,7 @@
       },
       {
         "pagina": "windows/reservas/atender-una-cita",
-        "sourceRef": "da84a4f7d7a857ce4390d8402c2c1f62ce92a147"
+        "sourceRef": "a379006e1dd50fd8e92ae281d9ae91c7bb887dcf"
       },
       {
         "pagina": "windows/reservas/cancelar-o-reagendar-cita",
@@ -5460,7 +5562,7 @@
     "avoqado-android:app/src/main/java/com/avoqado/pos/reservations/domain/ReservationStateMachine.kt": [
       {
         "pagina": "android/reservas/atender-una-cita",
-        "sourceRef": "da84a4f7d7a857ce4390d8402c2c1f62ce92a147"
+        "sourceRef": "a379006e1dd50fd8e92ae281d9ae91c7bb887dcf"
       },
       {
         "pagina": "android/reservas/cancelar-o-reagendar-cita",
@@ -5468,7 +5570,7 @@
       },
       {
         "pagina": "windows/reservas/atender-una-cita",
-        "sourceRef": "da84a4f7d7a857ce4390d8402c2c1f62ce92a147"
+        "sourceRef": "a379006e1dd50fd8e92ae281d9ae91c7bb887dcf"
       },
       {
         "pagina": "windows/reservas/cancelar-o-reagendar-cita",
@@ -5478,7 +5580,7 @@
     "avoqado-android:app/src/main/java/com/avoqado/pos/reservations/presentation/calendar/CalendarTabHost.kt": [
       {
         "pagina": "android/reservas/atender-una-cita",
-        "sourceRef": "da84a4f7d7a857ce4390d8402c2c1f62ce92a147"
+        "sourceRef": "a379006e1dd50fd8e92ae281d9ae91c7bb887dcf"
       },
       {
         "pagina": "android/reservas/cancelar-o-reagendar-cita",
@@ -5490,7 +5592,7 @@
       },
       {
         "pagina": "windows/reservas/atender-una-cita",
-        "sourceRef": "da84a4f7d7a857ce4390d8402c2c1f62ce92a147"
+        "sourceRef": "a379006e1dd50fd8e92ae281d9ae91c7bb887dcf"
       },
       {
         "pagina": "windows/reservas/cancelar-o-reagendar-cita",
@@ -5616,7 +5718,7 @@
     "avoqado-android:app/src/main/java/com/avoqado/pos/reservations/presentation/detail/ReservationDetailScreen.kt": [
       {
         "pagina": "android/reservas/atender-una-cita",
-        "sourceRef": "da84a4f7d7a857ce4390d8402c2c1f62ce92a147"
+        "sourceRef": "a379006e1dd50fd8e92ae281d9ae91c7bb887dcf"
       },
       {
         "pagina": "android/reservas/cancelar-o-reagendar-cita",
@@ -5624,7 +5726,7 @@
       },
       {
         "pagina": "windows/reservas/atender-una-cita",
-        "sourceRef": "da84a4f7d7a857ce4390d8402c2c1f62ce92a147"
+        "sourceRef": "a379006e1dd50fd8e92ae281d9ae91c7bb887dcf"
       },
       {
         "pagina": "windows/reservas/cancelar-o-reagendar-cita",
@@ -5634,7 +5736,7 @@
     "avoqado-android:app/src/main/java/com/avoqado/pos/reservations/presentation/detail/ReservationDetailUiState.kt": [
       {
         "pagina": "android/reservas/atender-una-cita",
-        "sourceRef": "da84a4f7d7a857ce4390d8402c2c1f62ce92a147"
+        "sourceRef": "a379006e1dd50fd8e92ae281d9ae91c7bb887dcf"
       },
       {
         "pagina": "android/reservas/cancelar-o-reagendar-cita",
@@ -5642,7 +5744,7 @@
       },
       {
         "pagina": "windows/reservas/atender-una-cita",
-        "sourceRef": "da84a4f7d7a857ce4390d8402c2c1f62ce92a147"
+        "sourceRef": "a379006e1dd50fd8e92ae281d9ae91c7bb887dcf"
       },
       {
         "pagina": "windows/reservas/cancelar-o-reagendar-cita",
@@ -5652,17 +5754,17 @@
     "avoqado-android:app/src/main/java/com/avoqado/pos/reservations/presentation/detail/ReservationDetailViewModel.kt": [
       {
         "pagina": "android/reservas/atender-una-cita",
-        "sourceRef": "da84a4f7d7a857ce4390d8402c2c1f62ce92a147"
+        "sourceRef": "a379006e1dd50fd8e92ae281d9ae91c7bb887dcf"
       },
       {
         "pagina": "windows/reservas/atender-una-cita",
-        "sourceRef": "da84a4f7d7a857ce4390d8402c2c1f62ce92a147"
+        "sourceRef": "a379006e1dd50fd8e92ae281d9ae91c7bb887dcf"
       }
     ],
     "avoqado-android:app/src/main/java/com/avoqado/pos/reservations/presentation/onboarding/ActivateReservationsScreen.kt": [
       {
         "pagina": "android/reservas/atender-una-cita",
-        "sourceRef": "da84a4f7d7a857ce4390d8402c2c1f62ce92a147"
+        "sourceRef": "a379006e1dd50fd8e92ae281d9ae91c7bb887dcf"
       },
       {
         "pagina": "android/reservas/cancelar-o-reagendar-cita",
@@ -5674,7 +5776,7 @@
       },
       {
         "pagina": "windows/reservas/atender-una-cita",
-        "sourceRef": "da84a4f7d7a857ce4390d8402c2c1f62ce92a147"
+        "sourceRef": "a379006e1dd50fd8e92ae281d9ae91c7bb887dcf"
       },
       {
         "pagina": "windows/reservas/cancelar-o-reagendar-cita",
@@ -5688,7 +5790,7 @@
     "avoqado-android:app/src/main/java/com/avoqado/pos/reservations/presentation/onboarding/ActivateReservationsViewModel.kt": [
       {
         "pagina": "android/reservas/atender-una-cita",
-        "sourceRef": "da84a4f7d7a857ce4390d8402c2c1f62ce92a147"
+        "sourceRef": "a379006e1dd50fd8e92ae281d9ae91c7bb887dcf"
       },
       {
         "pagina": "android/reservas/cancelar-o-reagendar-cita",
@@ -5704,7 +5806,7 @@
       },
       {
         "pagina": "windows/reservas/atender-una-cita",
-        "sourceRef": "da84a4f7d7a857ce4390d8402c2c1f62ce92a147"
+        "sourceRef": "a379006e1dd50fd8e92ae281d9ae91c7bb887dcf"
       },
       {
         "pagina": "windows/reservas/cancelar-o-reagendar-cita",
@@ -5836,7 +5938,7 @@
       },
       {
         "pagina": "android/pedidos-en-linea/atender-pedidos-en-linea",
-        "sourceRef": "a4e7d854341cdef73bf94ff109a9b54e0f029bf9"
+        "sourceRef": "f7f5fb051f69a3f635a1416b1306a9072d974a27"
       },
       {
         "pagina": "android/personal/bloqueo-de-pantalla",
@@ -5844,7 +5946,7 @@
       },
       {
         "pagina": "android/personal/cambiar-de-usuario",
-        "sourceRef": "e6e784f02cb513a3863df00231eebefc214471c0"
+        "sourceRef": "81dcf3b7ffb7d8dc98210be534cca3a1d95f4346"
       },
       {
         "pagina": "android/personal/checar-entrada-y-salida",
@@ -5864,7 +5966,7 @@
       },
       {
         "pagina": "android/reservas/atender-una-cita",
-        "sourceRef": "da84a4f7d7a857ce4390d8402c2c1f62ce92a147"
+        "sourceRef": "a379006e1dd50fd8e92ae281d9ae91c7bb887dcf"
       },
       {
         "pagina": "android/reservas/cancelar-o-reagendar-cita",
@@ -5968,7 +6070,7 @@
       },
       {
         "pagina": "windows/pedidos-en-linea/atender-pedidos-en-linea",
-        "sourceRef": "a4e7d854341cdef73bf94ff109a9b54e0f029bf9"
+        "sourceRef": "f7f5fb051f69a3f635a1416b1306a9072d974a27"
       },
       {
         "pagina": "windows/personal/bloqueo-de-pantalla",
@@ -5976,7 +6078,7 @@
       },
       {
         "pagina": "windows/personal/cambiar-de-usuario",
-        "sourceRef": "8a85b302f31f015596f1c4bd2c21a5a3aaa6a93b"
+        "sourceRef": "81dcf3b7ffb7d8dc98210be534cca3a1d95f4346"
       },
       {
         "pagina": "windows/personal/checar-entrada-y-salida",
@@ -6000,7 +6102,7 @@
       },
       {
         "pagina": "windows/reservas/atender-una-cita",
-        "sourceRef": "da84a4f7d7a857ce4390d8402c2c1f62ce92a147"
+        "sourceRef": "a379006e1dd50fd8e92ae281d9ae91c7bb887dcf"
       },
       {
         "pagina": "windows/reservas/cancelar-o-reagendar-cita",
@@ -6026,7 +6128,7 @@
       },
       {
         "pagina": "android/personal/cambiar-de-usuario",
-        "sourceRef": "e6e784f02cb513a3863df00231eebefc214471c0"
+        "sourceRef": "81dcf3b7ffb7d8dc98210be534cca3a1d95f4346"
       },
       {
         "pagina": "android/reservas/lista-de-espera",
@@ -6038,7 +6140,7 @@
       },
       {
         "pagina": "windows/personal/cambiar-de-usuario",
-        "sourceRef": "8a85b302f31f015596f1c4bd2c21a5a3aaa6a93b"
+        "sourceRef": "81dcf3b7ffb7d8dc98210be534cca3a1d95f4346"
       },
       {
         "pagina": "windows/reservas/lista-de-espera",
@@ -6220,7 +6322,7 @@
       },
       {
         "pagina": "android/mesas/abrir-mesa-y-ordenar",
-        "sourceRef": "9681b04e03f19f7430f7343cbaee2e21458e9d4b"
+        "sourceRef": "681013d98ffb699e53cb476ff384fbdfad8114b6"
       },
       {
         "pagina": "android/mesas/mover-o-unir-cuentas",
@@ -6236,7 +6338,7 @@
       },
       {
         "pagina": "windows/mesas/abrir-mesa-y-ordenar",
-        "sourceRef": "9681b04e03f19f7430f7343cbaee2e21458e9d4b"
+        "sourceRef": "681013d98ffb699e53cb476ff384fbdfad8114b6"
       },
       {
         "pagina": "windows/mesas/mover-o-unir-cuentas",
@@ -6254,7 +6356,7 @@
       },
       {
         "pagina": "windows/mesas/abrir-mesa-y-ordenar",
-        "sourceRef": "9681b04e03f19f7430f7343cbaee2e21458e9d4b"
+        "sourceRef": "681013d98ffb699e53cb476ff384fbdfad8114b6"
       },
       {
         "pagina": "windows/mesas/mover-o-unir-cuentas",
@@ -6354,7 +6456,7 @@
       },
       {
         "pagina": "android/personal/cambiar-de-usuario",
-        "sourceRef": "e6e784f02cb513a3863df00231eebefc214471c0"
+        "sourceRef": "81dcf3b7ffb7d8dc98210be534cca3a1d95f4346"
       },
       {
         "pagina": "windows/cobro/cancelar-cobro-en-la-terminal",
@@ -6362,7 +6464,7 @@
       },
       {
         "pagina": "windows/personal/cambiar-de-usuario",
-        "sourceRef": "8a85b302f31f015596f1c4bd2c21a5a3aaa6a93b"
+        "sourceRef": "81dcf3b7ffb7d8dc98210be534cca3a1d95f4346"
       }
     ],
     "avoqado-android:app/src/main/java/com/avoqado/pos/sync/presentation/QuarantineViewModel.kt": [
@@ -6372,11 +6474,11 @@
       },
       {
         "pagina": "android/personal/cambiar-de-usuario",
-        "sourceRef": "e6e784f02cb513a3863df00231eebefc214471c0"
+        "sourceRef": "81dcf3b7ffb7d8dc98210be534cca3a1d95f4346"
       },
       {
         "pagina": "android/reservas/atender-una-cita",
-        "sourceRef": "da84a4f7d7a857ce4390d8402c2c1f62ce92a147"
+        "sourceRef": "a379006e1dd50fd8e92ae281d9ae91c7bb887dcf"
       },
       {
         "pagina": "android/reservas/cancelar-o-reagendar-cita",
@@ -6392,11 +6494,11 @@
       },
       {
         "pagina": "windows/personal/cambiar-de-usuario",
-        "sourceRef": "8a85b302f31f015596f1c4bd2c21a5a3aaa6a93b"
+        "sourceRef": "81dcf3b7ffb7d8dc98210be534cca3a1d95f4346"
       },
       {
         "pagina": "windows/reservas/atender-una-cita",
-        "sourceRef": "da84a4f7d7a857ce4390d8402c2c1f62ce92a147"
+        "sourceRef": "a379006e1dd50fd8e92ae281d9ae91c7bb887dcf"
       },
       {
         "pagina": "windows/reservas/cancelar-o-reagendar-cita",
@@ -6560,7 +6662,7 @@
       },
       {
         "pagina": "android/mesas/abrir-mesa-y-ordenar",
-        "sourceRef": "9681b04e03f19f7430f7343cbaee2e21458e9d4b"
+        "sourceRef": "681013d98ffb699e53cb476ff384fbdfad8114b6"
       },
       {
         "pagina": "android/mesas/anular-producto-enviado",
@@ -6600,7 +6702,7 @@
       },
       {
         "pagina": "windows/mesas/abrir-mesa-y-ordenar",
-        "sourceRef": "9681b04e03f19f7430f7343cbaee2e21458e9d4b"
+        "sourceRef": "681013d98ffb699e53cb476ff384fbdfad8114b6"
       },
       {
         "pagina": "windows/mesas/anular-producto-enviado",
@@ -6638,7 +6740,7 @@
       },
       {
         "pagina": "android/mesas/abrir-mesa-y-ordenar",
-        "sourceRef": "9681b04e03f19f7430f7343cbaee2e21458e9d4b"
+        "sourceRef": "681013d98ffb699e53cb476ff384fbdfad8114b6"
       },
       {
         "pagina": "android/mesas/anular-producto-enviado",
@@ -6670,7 +6772,7 @@
       },
       {
         "pagina": "windows/mesas/abrir-mesa-y-ordenar",
-        "sourceRef": "9681b04e03f19f7430f7343cbaee2e21458e9d4b"
+        "sourceRef": "681013d98ffb699e53cb476ff384fbdfad8114b6"
       },
       {
         "pagina": "windows/mesas/anular-producto-enviado",
@@ -6692,7 +6794,7 @@
       },
       {
         "pagina": "android/mesas/abrir-mesa-y-ordenar",
-        "sourceRef": "9681b04e03f19f7430f7343cbaee2e21458e9d4b"
+        "sourceRef": "681013d98ffb699e53cb476ff384fbdfad8114b6"
       },
       {
         "pagina": "android/mesas/anular-producto-enviado",
@@ -6724,7 +6826,7 @@
       },
       {
         "pagina": "windows/mesas/abrir-mesa-y-ordenar",
-        "sourceRef": "9681b04e03f19f7430f7343cbaee2e21458e9d4b"
+        "sourceRef": "681013d98ffb699e53cb476ff384fbdfad8114b6"
       },
       {
         "pagina": "windows/mesas/anular-producto-enviado",
@@ -6750,7 +6852,7 @@
       },
       {
         "pagina": "android/mesas/abrir-mesa-y-ordenar",
-        "sourceRef": "9681b04e03f19f7430f7343cbaee2e21458e9d4b"
+        "sourceRef": "681013d98ffb699e53cb476ff384fbdfad8114b6"
       },
       {
         "pagina": "android/mesas/mover-o-unir-cuentas",
@@ -6762,7 +6864,7 @@
       },
       {
         "pagina": "windows/mesas/abrir-mesa-y-ordenar",
-        "sourceRef": "9681b04e03f19f7430f7343cbaee2e21458e9d4b"
+        "sourceRef": "681013d98ffb699e53cb476ff384fbdfad8114b6"
       },
       {
         "pagina": "windows/mesas/mover-o-unir-cuentas",
@@ -6824,11 +6926,11 @@
     "avoqado-android:app/src/main/java/com/avoqado/pos/transactions/data/RefundPendingStore.kt": [
       {
         "pagina": "android/reservas/atender-una-cita",
-        "sourceRef": "da84a4f7d7a857ce4390d8402c2c1f62ce92a147"
+        "sourceRef": "a379006e1dd50fd8e92ae281d9ae91c7bb887dcf"
       },
       {
         "pagina": "windows/reservas/atender-una-cita",
-        "sourceRef": "da84a4f7d7a857ce4390d8402c2c1f62ce92a147"
+        "sourceRef": "a379006e1dd50fd8e92ae281d9ae91c7bb887dcf"
       }
     ],
     "avoqado-android:app/src/main/java/com/avoqado/pos/transactions/data/model/RefundSubmitRules.kt": [
@@ -6844,11 +6946,11 @@
     "avoqado-android:app/src/main/java/com/avoqado/pos/transactions/data/model/TransactionModels.kt": [
       {
         "pagina": "android/reservas/atender-una-cita",
-        "sourceRef": "da84a4f7d7a857ce4390d8402c2c1f62ce92a147"
+        "sourceRef": "a379006e1dd50fd8e92ae281d9ae91c7bb887dcf"
       },
       {
         "pagina": "windows/reservas/atender-una-cita",
-        "sourceRef": "da84a4f7d7a857ce4390d8402c2c1f62ce92a147"
+        "sourceRef": "a379006e1dd50fd8e92ae281d9ae91c7bb887dcf"
       }
     ],
     "avoqado-android:app/src/main/java/com/avoqado/pos/transactions/presentation/ImprimirTicketDelCobro.kt": [
@@ -7108,11 +7210,11 @@
     "avoqado-android:avoqado-booking-widget/src/order/i18n/es.json": [
       {
         "pagina": "android/pedidos-en-linea/atender-pedidos-en-linea",
-        "sourceRef": "a4e7d854341cdef73bf94ff109a9b54e0f029bf9"
+        "sourceRef": "f7f5fb051f69a3f635a1416b1306a9072d974a27"
       },
       {
         "pagina": "windows/pedidos-en-linea/atender-pedidos-en-linea",
-        "sourceRef": "a4e7d854341cdef73bf94ff109a9b54e0f029bf9"
+        "sourceRef": "f7f5fb051f69a3f635a1416b1306a9072d974a27"
       }
     ],
     "avoqado-android:avoqado-server/src/controllers/mobile/cash-drawer.mobile.controller.ts": [
@@ -7138,11 +7240,11 @@
     "avoqado-android:avoqado-server/src/controllers/mobile/onlineOrders.mobile.controller.ts": [
       {
         "pagina": "android/pedidos-en-linea/atender-pedidos-en-linea",
-        "sourceRef": "a4e7d854341cdef73bf94ff109a9b54e0f029bf9"
+        "sourceRef": "f7f5fb051f69a3f635a1416b1306a9072d974a27"
       },
       {
         "pagina": "windows/pedidos-en-linea/atender-pedidos-en-linea",
-        "sourceRef": "a4e7d854341cdef73bf94ff109a9b54e0f029bf9"
+        "sourceRef": "f7f5fb051f69a3f635a1416b1306a9072d974a27"
       }
     ],
     "avoqado-android:avoqado-server/src/errors/AppError.ts": [
@@ -7212,11 +7314,11 @@
     "avoqado-android:avoqado-server/src/middlewares/requirePublicVenueFeatureStrict.middleware.ts": [
       {
         "pagina": "android/pedidos-en-linea/atender-pedidos-en-linea",
-        "sourceRef": "a4e7d854341cdef73bf94ff109a9b54e0f029bf9"
+        "sourceRef": "f7f5fb051f69a3f635a1416b1306a9072d974a27"
       },
       {
         "pagina": "windows/pedidos-en-linea/atender-pedidos-en-linea",
-        "sourceRef": "a4e7d854341cdef73bf94ff109a9b54e0f029bf9"
+        "sourceRef": "f7f5fb051f69a3f635a1416b1306a9072d974a27"
       }
     ],
     "avoqado-android:avoqado-server/src/routes/dashboard.routes.ts": [
@@ -7226,7 +7328,7 @@
       },
       {
         "pagina": "android/reservas/atender-una-cita",
-        "sourceRef": "da84a4f7d7a857ce4390d8402c2c1f62ce92a147"
+        "sourceRef": "a379006e1dd50fd8e92ae281d9ae91c7bb887dcf"
       },
       {
         "pagina": "android/reservas/cancelar-o-reagendar-cita",
@@ -7254,7 +7356,7 @@
       },
       {
         "pagina": "windows/reservas/atender-una-cita",
-        "sourceRef": "da84a4f7d7a857ce4390d8402c2c1f62ce92a147"
+        "sourceRef": "a379006e1dd50fd8e92ae281d9ae91c7bb887dcf"
       },
       {
         "pagina": "windows/reservas/cancelar-o-reagendar-cita",
@@ -7298,11 +7400,11 @@
     "avoqado-android:avoqado-server/src/routes/dashboard/onlineOrdering.dashboard.routes.ts": [
       {
         "pagina": "android/pedidos-en-linea/atender-pedidos-en-linea",
-        "sourceRef": "a4e7d854341cdef73bf94ff109a9b54e0f029bf9"
+        "sourceRef": "f7f5fb051f69a3f635a1416b1306a9072d974a27"
       },
       {
         "pagina": "windows/pedidos-en-linea/atender-pedidos-en-linea",
-        "sourceRef": "a4e7d854341cdef73bf94ff109a9b54e0f029bf9"
+        "sourceRef": "f7f5fb051f69a3f635a1416b1306a9072d974a27"
       }
     ],
     "avoqado-android:avoqado-server/src/routes/dashboard/referrals.routes.ts": [
@@ -7318,7 +7420,7 @@
     "avoqado-android:avoqado-server/src/routes/dashboard/reservation.routes.ts": [
       {
         "pagina": "android/reservas/atender-una-cita",
-        "sourceRef": "da84a4f7d7a857ce4390d8402c2c1f62ce92a147"
+        "sourceRef": "a379006e1dd50fd8e92ae281d9ae91c7bb887dcf"
       },
       {
         "pagina": "android/reservas/cancelar-o-reagendar-cita",
@@ -7334,7 +7436,7 @@
       },
       {
         "pagina": "windows/reservas/atender-una-cita",
-        "sourceRef": "da84a4f7d7a857ce4390d8402c2c1f62ce92a147"
+        "sourceRef": "a379006e1dd50fd8e92ae281d9ae91c7bb887dcf"
       },
       {
         "pagina": "windows/reservas/cancelar-o-reagendar-cita",
@@ -7418,7 +7520,7 @@
       },
       {
         "pagina": "android/cobro/cobro-sin-confirmar-en-la-terminal",
-        "sourceRef": "843c15ae06bf68dd0d9c755525a9971e701052b7"
+        "sourceRef": "f967721ddf18e94f91da66aae8f75290dfc7d4d9"
       },
       {
         "pagina": "android/cobro/dar-descuento-o-cortesia",
@@ -7478,7 +7580,7 @@
       },
       {
         "pagina": "android/mesas/abrir-mesa-y-ordenar",
-        "sourceRef": "9681b04e03f19f7430f7343cbaee2e21458e9d4b"
+        "sourceRef": "681013d98ffb699e53cb476ff384fbdfad8114b6"
       },
       {
         "pagina": "android/mesas/anular-producto-enviado",
@@ -7502,7 +7604,7 @@
       },
       {
         "pagina": "android/ordenes/agregar-productos-a-la-venta",
-        "sourceRef": "276b0b523210fe37c2e6826390cc6693dc5b0cb4"
+        "sourceRef": "681013d98ffb699e53cb476ff384fbdfad8114b6"
       },
       {
         "pagina": "android/personal/bloqueo-de-pantalla",
@@ -7510,7 +7612,7 @@
       },
       {
         "pagina": "android/personal/cambiar-de-usuario",
-        "sourceRef": "e6e784f02cb513a3863df00231eebefc214471c0"
+        "sourceRef": "81dcf3b7ffb7d8dc98210be534cca3a1d95f4346"
       },
       {
         "pagina": "android/personal/checar-en-el-kiosco",
@@ -7610,7 +7712,7 @@
       },
       {
         "pagina": "windows/cobro/cobro-sin-confirmar-en-la-terminal",
-        "sourceRef": "c07a2bbebf453598963bf96f3208f66193dd5efb"
+        "sourceRef": "f967721ddf18e94f91da66aae8f75290dfc7d4d9"
       },
       {
         "pagina": "windows/cobro/dar-descuento-o-cortesia",
@@ -7686,7 +7788,7 @@
       },
       {
         "pagina": "windows/mesas/abrir-mesa-y-ordenar",
-        "sourceRef": "9681b04e03f19f7430f7343cbaee2e21458e9d4b"
+        "sourceRef": "681013d98ffb699e53cb476ff384fbdfad8114b6"
       },
       {
         "pagina": "windows/mesas/anular-producto-enviado",
@@ -7706,7 +7808,7 @@
       },
       {
         "pagina": "windows/ordenes/agregar-productos-a-la-venta",
-        "sourceRef": "276b0b523210fe37c2e6826390cc6693dc5b0cb4"
+        "sourceRef": "681013d98ffb699e53cb476ff384fbdfad8114b6"
       },
       {
         "pagina": "windows/personal/bloqueo-de-pantalla",
@@ -7714,7 +7816,7 @@
       },
       {
         "pagina": "windows/personal/cambiar-de-usuario",
-        "sourceRef": "8a85b302f31f015596f1c4bd2c21a5a3aaa6a93b"
+        "sourceRef": "81dcf3b7ffb7d8dc98210be534cca3a1d95f4346"
       },
       {
         "pagina": "windows/personal/checar-en-el-kiosco",
@@ -7764,7 +7866,7 @@
     "avoqado-android:avoqado-server/src/routes/mobile/onlineOrders.mobile.routes.ts": [
       {
         "pagina": "android/pedidos-en-linea/atender-pedidos-en-linea",
-        "sourceRef": "a4e7d854341cdef73bf94ff109a9b54e0f029bf9"
+        "sourceRef": "f7f5fb051f69a3f635a1416b1306a9072d974a27"
       },
       {
         "pagina": "android/pedidos-en-linea/cobrar-pedidos-que-se-preparan-al-llegar",
@@ -7772,7 +7874,7 @@
       },
       {
         "pagina": "windows/pedidos-en-linea/atender-pedidos-en-linea",
-        "sourceRef": "a4e7d854341cdef73bf94ff109a9b54e0f029bf9"
+        "sourceRef": "f7f5fb051f69a3f635a1416b1306a9072d974a27"
       },
       {
         "pagina": "windows/pedidos-en-linea/cobrar-pedidos-que-se-preparan-al-llegar",
@@ -7944,7 +8046,7 @@
       },
       {
         "pagina": "windows/personal/cambiar-de-usuario",
-        "sourceRef": "8a85b302f31f015596f1c4bd2c21a5a3aaa6a93b"
+        "sourceRef": "81dcf3b7ffb7d8dc98210be534cca3a1d95f4346"
       },
       {
         "pagina": "windows/personal/checar-entrada-y-salida",
@@ -8022,7 +8124,7 @@
       },
       {
         "pagina": "android/reservas/atender-una-cita",
-        "sourceRef": "da84a4f7d7a857ce4390d8402c2c1f62ce92a147"
+        "sourceRef": "a379006e1dd50fd8e92ae281d9ae91c7bb887dcf"
       },
       {
         "pagina": "windows/cobro/dar-descuento-o-cortesia",
@@ -8038,7 +8140,7 @@
       },
       {
         "pagina": "windows/reservas/atender-una-cita",
-        "sourceRef": "da84a4f7d7a857ce4390d8402c2c1f62ce92a147"
+        "sourceRef": "a379006e1dd50fd8e92ae281d9ae91c7bb887dcf"
       }
     ],
     "avoqado-android:avoqado-server/src/services/mobile/purchase-order.mobile.service.ts": [
@@ -8062,71 +8164,71 @@
     "avoqado-android:avoqado-server/src/services/mobile/transaction.mobile.service.ts": [
       {
         "pagina": "android/reservas/atender-una-cita",
-        "sourceRef": "da84a4f7d7a857ce4390d8402c2c1f62ce92a147"
+        "sourceRef": "a379006e1dd50fd8e92ae281d9ae91c7bb887dcf"
       },
       {
         "pagina": "windows/reservas/atender-una-cita",
-        "sourceRef": "da84a4f7d7a857ce4390d8402c2c1f62ce92a147"
+        "sourceRef": "a379006e1dd50fd8e92ae281d9ae91c7bb887dcf"
       }
     ],
     "avoqado-android:avoqado-server/src/services/online-ordering/card/confirm.service.ts": [
       {
         "pagina": "android/pedidos-en-linea/atender-pedidos-en-linea",
-        "sourceRef": "a4e7d854341cdef73bf94ff109a9b54e0f029bf9"
+        "sourceRef": "f7f5fb051f69a3f635a1416b1306a9072d974a27"
       },
       {
         "pagina": "windows/pedidos-en-linea/atender-pedidos-en-linea",
-        "sourceRef": "a4e7d854341cdef73bf94ff109a9b54e0f029bf9"
+        "sourceRef": "f7f5fb051f69a3f635a1416b1306a9072d974a27"
       }
     ],
     "avoqado-android:avoqado-server/src/services/online-ordering/card/guards.ts": [
       {
         "pagina": "android/pedidos-en-linea/atender-pedidos-en-linea",
-        "sourceRef": "a4e7d854341cdef73bf94ff109a9b54e0f029bf9"
+        "sourceRef": "f7f5fb051f69a3f635a1416b1306a9072d974a27"
       },
       {
         "pagina": "windows/pedidos-en-linea/atender-pedidos-en-linea",
-        "sourceRef": "a4e7d854341cdef73bf94ff109a9b54e0f029bf9"
+        "sourceRef": "f7f5fb051f69a3f635a1416b1306a9072d974a27"
       }
     ],
     "avoqado-android:avoqado-server/src/services/online-ordering/card/merchant.ts": [
       {
         "pagina": "android/pedidos-en-linea/atender-pedidos-en-linea",
-        "sourceRef": "a4e7d854341cdef73bf94ff109a9b54e0f029bf9"
+        "sourceRef": "f7f5fb051f69a3f635a1416b1306a9072d974a27"
       },
       {
         "pagina": "windows/pedidos-en-linea/atender-pedidos-en-linea",
-        "sourceRef": "a4e7d854341cdef73bf94ff109a9b54e0f029bf9"
+        "sourceRef": "f7f5fb051f69a3f635a1416b1306a9072d974a27"
       }
     ],
     "avoqado-android:avoqado-server/src/services/online-ordering/constants.ts": [
       {
         "pagina": "android/pedidos-en-linea/atender-pedidos-en-linea",
-        "sourceRef": "a4e7d854341cdef73bf94ff109a9b54e0f029bf9"
+        "sourceRef": "f7f5fb051f69a3f635a1416b1306a9072d974a27"
       },
       {
         "pagina": "windows/pedidos-en-linea/atender-pedidos-en-linea",
-        "sourceRef": "a4e7d854341cdef73bf94ff109a9b54e0f029bf9"
+        "sourceRef": "f7f5fb051f69a3f635a1416b1306a9072d974a27"
       }
     ],
     "avoqado-android:avoqado-server/src/services/online-ordering/folios.service.ts": [
       {
         "pagina": "android/pedidos-en-linea/atender-pedidos-en-linea",
-        "sourceRef": "a4e7d854341cdef73bf94ff109a9b54e0f029bf9"
+        "sourceRef": "f7f5fb051f69a3f635a1416b1306a9072d974a27"
       },
       {
         "pagina": "windows/pedidos-en-linea/atender-pedidos-en-linea",
-        "sourceRef": "a4e7d854341cdef73bf94ff109a9b54e0f029bf9"
+        "sourceRef": "f7f5fb051f69a3f635a1416b1306a9072d974a27"
       }
     ],
     "avoqado-android:avoqado-server/src/services/reservation/checkIn.service.ts": [
       {
         "pagina": "android/reservas/atender-una-cita",
-        "sourceRef": "da84a4f7d7a857ce4390d8402c2c1f62ce92a147"
+        "sourceRef": "a379006e1dd50fd8e92ae281d9ae91c7bb887dcf"
       },
       {
         "pagina": "windows/reservas/atender-una-cita",
-        "sourceRef": "da84a4f7d7a857ce4390d8402c2c1f62ce92a147"
+        "sourceRef": "a379006e1dd50fd8e92ae281d9ae91c7bb887dcf"
       }
     ],
     "avoqado-android:avoqado-server/src/services/reservation/citaIgual.ts": [
@@ -8142,31 +8244,31 @@
     "avoqado-android:avoqado-server/src/services/reservation/createOrderFromReservation.ts": [
       {
         "pagina": "android/reservas/atender-una-cita",
-        "sourceRef": "da84a4f7d7a857ce4390d8402c2c1f62ce92a147"
+        "sourceRef": "a379006e1dd50fd8e92ae281d9ae91c7bb887dcf"
       },
       {
         "pagina": "windows/reservas/atender-una-cita",
-        "sourceRef": "da84a4f7d7a857ce4390d8402c2c1f62ce92a147"
+        "sourceRef": "a379006e1dd50fd8e92ae281d9ae91c7bb887dcf"
       }
     ],
     "avoqado-android:avoqado-server/src/services/reservation/reservationPrepaymentPredicates.ts": [
       {
         "pagina": "android/reservas/atender-una-cita",
-        "sourceRef": "da84a4f7d7a857ce4390d8402c2c1f62ce92a147"
+        "sourceRef": "a379006e1dd50fd8e92ae281d9ae91c7bb887dcf"
       },
       {
         "pagina": "windows/reservas/atender-una-cita",
-        "sourceRef": "da84a4f7d7a857ce4390d8402c2c1f62ce92a147"
+        "sourceRef": "a379006e1dd50fd8e92ae281d9ae91c7bb887dcf"
       }
     ],
     "avoqado-android:avoqado-server/src/services/reservation/reservationPrepaymentTender.ts": [
       {
         "pagina": "android/reservas/atender-una-cita",
-        "sourceRef": "da84a4f7d7a857ce4390d8402c2c1f62ce92a147"
+        "sourceRef": "a379006e1dd50fd8e92ae281d9ae91c7bb887dcf"
       },
       {
         "pagina": "windows/reservas/atender-una-cita",
-        "sourceRef": "da84a4f7d7a857ce4390d8402c2c1f62ce92a147"
+        "sourceRef": "a379006e1dd50fd8e92ae281d9ae91c7bb887dcf"
       }
     ],
     "avoqado-android:avoqado-server/src/services/shared/cuentaConVales.ts": [
@@ -8210,11 +8312,11 @@
     "avoqado-android:avoqado-server/src/services/shared/destinoDelReembolso.ts": [
       {
         "pagina": "android/reservas/atender-una-cita",
-        "sourceRef": "da84a4f7d7a857ce4390d8402c2c1f62ce92a147"
+        "sourceRef": "a379006e1dd50fd8e92ae281d9ae91c7bb887dcf"
       },
       {
         "pagina": "windows/reservas/atender-una-cita",
-        "sourceRef": "da84a4f7d7a857ce4390d8402c2c1f62ce92a147"
+        "sourceRef": "a379006e1dd50fd8e92ae281d9ae91c7bb887dcf"
       }
     ],
     "avoqado-android:avoqado-server/src/services/shared/discount.service.ts": [
@@ -8298,7 +8400,7 @@
     "avoqado-android:avoqado-web-dashboard/src/locales/es/onlineOrdering.json": [
       {
         "pagina": "android/pedidos-en-linea/atender-pedidos-en-linea",
-        "sourceRef": "a4e7d854341cdef73bf94ff109a9b54e0f029bf9"
+        "sourceRef": "f7f5fb051f69a3f635a1416b1306a9072d974a27"
       },
       {
         "pagina": "android/pedidos-en-linea/cobrar-pedidos-que-se-preparan-al-llegar",
@@ -8306,7 +8408,7 @@
       },
       {
         "pagina": "windows/pedidos-en-linea/atender-pedidos-en-linea",
-        "sourceRef": "a4e7d854341cdef73bf94ff109a9b54e0f029bf9"
+        "sourceRef": "f7f5fb051f69a3f635a1416b1306a9072d974a27"
       },
       {
         "pagina": "windows/pedidos-en-linea/cobrar-pedidos-que-se-preparan-al-llegar",
@@ -8378,11 +8480,11 @@
     "avoqado-android:desktop/plataforma/src/main/java/androidx/security/crypto/EncryptedSharedPreferences.java": [
       {
         "pagina": "windows/personal/cambiar-de-usuario",
-        "sourceRef": "8a85b302f31f015596f1c4bd2c21a5a3aaa6a93b"
+        "sourceRef": "81dcf3b7ffb7d8dc98210be534cca3a1d95f4346"
       },
       {
         "pagina": "windows/reservas/atender-una-cita",
-        "sourceRef": "da84a4f7d7a857ce4390d8402c2c1f62ce92a147"
+        "sourceRef": "a379006e1dd50fd8e92ae281d9ae91c7bb887dcf"
       },
       {
         "pagina": "windows/reservas/cancelar-o-reagendar-cita",
@@ -8430,7 +8532,7 @@
       },
       {
         "pagina": "windows/mesas/abrir-mesa-y-ordenar",
-        "sourceRef": "9681b04e03f19f7430f7343cbaee2e21458e9d4b"
+        "sourceRef": "681013d98ffb699e53cb476ff384fbdfad8114b6"
       },
       {
         "pagina": "windows/mesas/mover-o-unir-cuentas",
@@ -8442,7 +8544,7 @@
       },
       {
         "pagina": "windows/reservas/atender-una-cita",
-        "sourceRef": "da84a4f7d7a857ce4390d8402c2c1f62ce92a147"
+        "sourceRef": "a379006e1dd50fd8e92ae281d9ae91c7bb887dcf"
       },
       {
         "pagina": "windows/reservas/cancelar-o-reagendar-cita",
@@ -8512,7 +8614,7 @@
       },
       {
         "pagina": "windows/mesas/abrir-mesa-y-ordenar",
-        "sourceRef": "9681b04e03f19f7430f7343cbaee2e21458e9d4b"
+        "sourceRef": "681013d98ffb699e53cb476ff384fbdfad8114b6"
       },
       {
         "pagina": "windows/mesas/mover-o-unir-cuentas",
@@ -8520,7 +8622,7 @@
       },
       {
         "pagina": "windows/ordenes/agregar-productos-a-la-venta",
-        "sourceRef": "276b0b523210fe37c2e6826390cc6693dc5b0cb4"
+        "sourceRef": "681013d98ffb699e53cb476ff384fbdfad8114b6"
       }
     ],
     "avoqado-android:desktop/pos/src/main/kotlin/com/avoqado/pos/customerdisplay/CustomerDisplayManager.kt": [
@@ -8576,7 +8678,7 @@
       },
       {
         "pagina": "windows/mesas/abrir-mesa-y-ordenar",
-        "sourceRef": "9681b04e03f19f7430f7343cbaee2e21458e9d4b"
+        "sourceRef": "681013d98ffb699e53cb476ff384fbdfad8114b6"
       },
       {
         "pagina": "windows/ordenes/cambiar-o-quitar-articulos-del-carrito",
@@ -8590,7 +8692,7 @@
     "avoqado-android:desktop/pos/src/main/kotlin/com/avoqado/pos/escritorio/Arranque.kt": [
       {
         "pagina": "windows/pedidos-en-linea/atender-pedidos-en-linea",
-        "sourceRef": "a4e7d854341cdef73bf94ff109a9b54e0f029bf9"
+        "sourceRef": "f7f5fb051f69a3f635a1416b1306a9072d974a27"
       },
       {
         "pagina": "windows/personal/checar-en-el-kiosco",
@@ -8638,7 +8740,7 @@
       },
       {
         "pagina": "windows/mesas/abrir-mesa-y-ordenar",
-        "sourceRef": "9681b04e03f19f7430f7343cbaee2e21458e9d4b"
+        "sourceRef": "681013d98ffb699e53cb476ff384fbdfad8114b6"
       },
       {
         "pagina": "windows/ordenes/cambiar-o-quitar-articulos-del-carrito",
@@ -8646,7 +8748,7 @@
       },
       {
         "pagina": "windows/pedidos-en-linea/atender-pedidos-en-linea",
-        "sourceRef": "a4e7d854341cdef73bf94ff109a9b54e0f029bf9"
+        "sourceRef": "f7f5fb051f69a3f635a1416b1306a9072d974a27"
       },
       {
         "pagina": "windows/reembolsos/hacer-cambio",
@@ -8722,7 +8824,7 @@
     "avoqado-android:desktop/pos/src/main/kotlin/com/avoqado/pos/pos/presentation/scanner/BarcodeScannerView.kt": [
       {
         "pagina": "windows/ordenes/agregar-productos-a-la-venta",
-        "sourceRef": "276b0b523210fe37c2e6826390cc6693dc5b0cb4"
+        "sourceRef": "681013d98ffb699e53cb476ff384fbdfad8114b6"
       },
       {
         "pagina": "windows/tarjetas-de-regalo/vender-y-cobrar-tarjeta-de-regalo",
@@ -8748,7 +8850,7 @@
     "avoqado-android:desktop/pos/src/main/kotlin/com/avoqado/pos/scale/UsbSerialScaleManager.kt": [
       {
         "pagina": "windows/ordenes/agregar-productos-a-la-venta",
-        "sourceRef": "276b0b523210fe37c2e6826390cc6693dc5b0cb4"
+        "sourceRef": "681013d98ffb699e53cb476ff384fbdfad8114b6"
       }
     ],
     "avoqado-android:desktop/pos/windows/LEEME-RED-LOCAL.txt": [
@@ -8916,11 +9018,11 @@
       },
       {
         "pagina": "tpv/mesas/cobrar-cuenta-de-mesa",
-        "sourceRef": "8f90a3f8b0825265eaf0b51e6697a5d789a3ebb2"
+        "sourceRef": "a34a2409ddd726a37ba1433782b5e0908ac2f4c2"
       },
       {
         "pagina": "tpv/pedidos-en-linea/abrir-y-cobrar-pedidos-pagados-en-linea",
-        "sourceRef": "f659760ee224d71b54f4abf3d2ede18d73f7cc91"
+        "sourceRef": "1b94d8bb04a59ec84665cb9bf55251dccf51e557"
       },
       {
         "pagina": "tpv/reembolsos/reembolsar-cobro-nexgo",
@@ -8948,7 +9050,7 @@
     "avoqado-tpv:app/src/main/java/com/jaac/avoqado_tpv/core/presentation/screens/RecuadroPorPagar.kt": [
       {
         "pagina": "tpv/pedidos-en-linea/abrir-y-cobrar-pedidos-pagados-en-linea",
-        "sourceRef": "f659760ee224d71b54f4abf3d2ede18d73f7cc91"
+        "sourceRef": "1b94d8bb04a59ec84665cb9bf55251dccf51e557"
       },
       {
         "pagina": "tpv/pedidos-en-linea/cobrar-pedidos-que-se-preparan-al-llegar",
@@ -9014,7 +9116,7 @@
       },
       {
         "pagina": "tpv/mesas/abrir-mesa-y-enviar-ronda",
-        "sourceRef": "0b8e548eecbe1dcae189596e173b218f18e4a045"
+        "sourceRef": "60f3e38ed9146329deaf0a2d901454050c8ccaa0"
       },
       {
         "pagina": "tpv/mesas/cancelar-cuenta",
@@ -9022,7 +9124,7 @@
       },
       {
         "pagina": "tpv/mesas/cobrar-cuenta-de-mesa",
-        "sourceRef": "8f90a3f8b0825265eaf0b51e6697a5d789a3ebb2"
+        "sourceRef": "a34a2409ddd726a37ba1433782b5e0908ac2f4c2"
       },
       {
         "pagina": "tpv/mesas/colores-de-mesa-por-tiempo",
@@ -9038,7 +9140,7 @@
       },
       {
         "pagina": "tpv/mesas/mover-mesa",
-        "sourceRef": "a75ec61f64b608a80bf40287fdb0732a8e1fd120"
+        "sourceRef": "60f3e38ed9146329deaf0a2d901454050c8ccaa0"
       },
       {
         "pagina": "tpv/mesas/reasignar-mesero",
@@ -9046,7 +9148,7 @@
       },
       {
         "pagina": "tpv/pedidos-en-linea/abrir-y-cobrar-pedidos-pagados-en-linea",
-        "sourceRef": "f659760ee224d71b54f4abf3d2ede18d73f7cc91"
+        "sourceRef": "1b94d8bb04a59ec84665cb9bf55251dccf51e557"
       },
       {
         "pagina": "tpv/recibos/imprimir-y-reimprimir-recibo",
@@ -9098,7 +9200,7 @@
     "avoqado-tpv:app/src/main/java/com/jaac/avoqado_tpv/core/printer/PrinterManager.kt": [
       {
         "pagina": "tpv/pedidos-en-linea/abrir-y-cobrar-pedidos-pagados-en-linea",
-        "sourceRef": "f659760ee224d71b54f4abf3d2ede18d73f7cc91"
+        "sourceRef": "1b94d8bb04a59ec84665cb9bf55251dccf51e557"
       },
       {
         "pagina": "tpv/recibos/no-imprime-pax",
@@ -9298,25 +9400,25 @@
     "avoqado-tpv:app/src/main/java/com/jaac/avoqado_tpv/features/onlineorders/data/Timbre.kt": [
       {
         "pagina": "tpv/pedidos-en-linea/abrir-y-cobrar-pedidos-pagados-en-linea",
-        "sourceRef": "f659760ee224d71b54f4abf3d2ede18d73f7cc91"
+        "sourceRef": "1b94d8bb04a59ec84665cb9bf55251dccf51e557"
       }
     ],
     "avoqado-tpv:app/src/main/java/com/jaac/avoqado_tpv/features/onlineorders/data/VigiaDeFolios.kt": [
       {
         "pagina": "tpv/pedidos-en-linea/abrir-y-cobrar-pedidos-pagados-en-linea",
-        "sourceRef": "f659760ee224d71b54f4abf3d2ede18d73f7cc91"
+        "sourceRef": "1b94d8bb04a59ec84665cb9bf55251dccf51e557"
       }
     ],
     "avoqado-tpv:app/src/main/java/com/jaac/avoqado_tpv/features/onlineorders/domain/Folio.kt": [
       {
         "pagina": "tpv/pedidos-en-linea/abrir-y-cobrar-pedidos-pagados-en-linea",
-        "sourceRef": "f659760ee224d71b54f4abf3d2ede18d73f7cc91"
+        "sourceRef": "1b94d8bb04a59ec84665cb9bf55251dccf51e557"
       }
     ],
     "avoqado-tpv:app/src/main/java/com/jaac/avoqado_tpv/features/onlineorders/presentation/PorPagarScreen.kt": [
       {
         "pagina": "tpv/pedidos-en-linea/abrir-y-cobrar-pedidos-pagados-en-linea",
-        "sourceRef": "f659760ee224d71b54f4abf3d2ede18d73f7cc91"
+        "sourceRef": "1b94d8bb04a59ec84665cb9bf55251dccf51e557"
       },
       {
         "pagina": "tpv/pedidos-en-linea/cobrar-pedidos-que-se-preparan-al-llegar",
@@ -9326,7 +9428,7 @@
     "avoqado-tpv:app/src/main/java/com/jaac/avoqado_tpv/features/onlineorders/presentation/PorPagarViewModel.kt": [
       {
         "pagina": "tpv/pedidos-en-linea/abrir-y-cobrar-pedidos-pagados-en-linea",
-        "sourceRef": "f659760ee224d71b54f4abf3d2ede18d73f7cc91"
+        "sourceRef": "1b94d8bb04a59ec84665cb9bf55251dccf51e557"
       },
       {
         "pagina": "tpv/pedidos-en-linea/cobrar-pedidos-que-se-preparan-al-llegar",
@@ -9336,7 +9438,7 @@
     "avoqado-tpv:app/src/main/java/com/jaac/avoqado_tpv/features/ordering/domain/OrderSyncCoordinator.kt": [
       {
         "pagina": "tpv/mesas/cobrar-cuenta-de-mesa",
-        "sourceRef": "8f90a3f8b0825265eaf0b51e6697a5d789a3ebb2"
+        "sourceRef": "a34a2409ddd726a37ba1433782b5e0908ac2f4c2"
       }
     ],
     "avoqado-tpv:app/src/main/java/com/jaac/avoqado_tpv/features/payment/data/api/PaymentApiService.kt": [
@@ -9430,7 +9532,7 @@
       },
       {
         "pagina": "tpv/mesas/abrir-mesa-y-enviar-ronda",
-        "sourceRef": "0b8e548eecbe1dcae189596e173b218f18e4a045"
+        "sourceRef": "60f3e38ed9146329deaf0a2d901454050c8ccaa0"
       }
     ],
     "avoqado-tpv:app/src/main/java/com/jaac/avoqado_tpv/features/payment/domain/processor/AngelPayCorte.kt": [
@@ -9544,7 +9646,7 @@
       },
       {
         "pagina": "tpv/mesas/cobrar-cuenta-de-mesa",
-        "sourceRef": "8f90a3f8b0825265eaf0b51e6697a5d789a3ebb2"
+        "sourceRef": "a34a2409ddd726a37ba1433782b5e0908ac2f4c2"
       },
       {
         "pagina": "tpv/recibos/imprimir-y-reimprimir-recibo",
@@ -9566,7 +9668,7 @@
     "avoqado-tpv:app/src/main/java/com/jaac/avoqado_tpv/features/payment/presentation/PuertaDelLector.kt": [
       {
         "pagina": "tpv/mesas/cobrar-cuenta-de-mesa",
-        "sourceRef": "8f90a3f8b0825265eaf0b51e6697a5d789a3ebb2"
+        "sourceRef": "a34a2409ddd726a37ba1433782b5e0908ac2f4c2"
       }
     ],
     "avoqado-tpv:app/src/main/java/com/jaac/avoqado_tpv/features/payment/presentation/ReviewScreen.kt": [
@@ -9828,7 +9930,7 @@
       },
       {
         "pagina": "tpv/mesas/abrir-mesa-y-enviar-ronda",
-        "sourceRef": "0b8e548eecbe1dcae189596e173b218f18e4a045"
+        "sourceRef": "60f3e38ed9146329deaf0a2d901454050c8ccaa0"
       },
       {
         "pagina": "tpv/recibos/imprimir-y-reimprimir-recibo",
@@ -9920,13 +10022,13 @@
     "avoqado-tpv:app/src/main/java/com/jaac/avoqado_tpv/features/tables/data/CuentasSinSubir.kt": [
       {
         "pagina": "tpv/mesas/abrir-mesa-y-enviar-ronda",
-        "sourceRef": "0b8e548eecbe1dcae189596e173b218f18e4a045"
+        "sourceRef": "60f3e38ed9146329deaf0a2d901454050c8ccaa0"
       }
     ],
     "avoqado-tpv:app/src/main/java/com/jaac/avoqado_tpv/features/tables/data/SaldoDeMesaSinRed.kt": [
       {
         "pagina": "tpv/mesas/cobrar-cuenta-de-mesa",
-        "sourceRef": "8f90a3f8b0825265eaf0b51e6697a5d789a3ebb2"
+        "sourceRef": "a34a2409ddd726a37ba1433782b5e0908ac2f4c2"
       },
       {
         "pagina": "tpv/mesas/descuento-en-la-cuenta-de-la-mesa",
@@ -9936,7 +10038,7 @@
     "avoqado-tpv:app/src/main/java/com/jaac/avoqado_tpv/features/tables/data/TablesRepository.kt": [
       {
         "pagina": "tpv/mesas/abrir-mesa-y-enviar-ronda",
-        "sourceRef": "0b8e548eecbe1dcae189596e173b218f18e4a045"
+        "sourceRef": "60f3e38ed9146329deaf0a2d901454050c8ccaa0"
       },
       {
         "pagina": "tpv/mesas/cancelar-cuenta",
@@ -9944,7 +10046,7 @@
       },
       {
         "pagina": "tpv/mesas/cobrar-cuenta-de-mesa",
-        "sourceRef": "8f90a3f8b0825265eaf0b51e6697a5d789a3ebb2"
+        "sourceRef": "a34a2409ddd726a37ba1433782b5e0908ac2f4c2"
       },
       {
         "pagina": "tpv/mesas/colores-de-mesa-por-tiempo",
@@ -9956,7 +10058,7 @@
       },
       {
         "pagina": "tpv/mesas/mover-mesa",
-        "sourceRef": "a75ec61f64b608a80bf40287fdb0732a8e1fd120"
+        "sourceRef": "60f3e38ed9146329deaf0a2d901454050c8ccaa0"
       },
       {
         "pagina": "tpv/mesas/reasignar-mesero",
@@ -9984,7 +10086,11 @@
     "avoqado-tpv:app/src/main/java/com/jaac/avoqado_tpv/features/tables/domain/model/DiningTable.kt": [
       {
         "pagina": "tpv/mesas/cobrar-cuenta-de-mesa",
-        "sourceRef": "8f90a3f8b0825265eaf0b51e6697a5d789a3ebb2"
+        "sourceRef": "a34a2409ddd726a37ba1433782b5e0908ac2f4c2"
+      },
+      {
+        "pagina": "tpv/mesas/mover-mesa",
+        "sourceRef": "60f3e38ed9146329deaf0a2d901454050c8ccaa0"
       }
     ],
     "avoqado-tpv:app/src/main/java/com/jaac/avoqado_tpv/features/tables/domain/model/TableTimeColors.kt": [
@@ -10002,7 +10108,7 @@
     "avoqado-tpv:app/src/main/java/com/jaac/avoqado_tpv/features/tables/presentation/CalcularElCambio.kt": [
       {
         "pagina": "tpv/mesas/cobrar-cuenta-de-mesa",
-        "sourceRef": "8f90a3f8b0825265eaf0b51e6697a5d789a3ebb2"
+        "sourceRef": "a34a2409ddd726a37ba1433782b5e0908ac2f4c2"
       }
     ],
     "avoqado-tpv:app/src/main/java/com/jaac/avoqado_tpv/features/tables/presentation/CancelOrderDialog.kt": [
@@ -10036,11 +10142,17 @@
       },
       {
         "pagina": "tpv/mesas/mover-mesa",
-        "sourceRef": "a75ec61f64b608a80bf40287fdb0732a8e1fd120"
+        "sourceRef": "60f3e38ed9146329deaf0a2d901454050c8ccaa0"
       },
       {
         "pagina": "tpv/mesas/reasignar-mesero",
         "sourceRef": "031f14db2969606125a4a04c9f8f30bdd402a660"
+      }
+    ],
+    "avoqado-tpv:app/src/main/java/com/jaac/avoqado_tpv/features/tables/presentation/PorProducto.kt": [
+      {
+        "pagina": "tpv/mesas/cobrar-cuenta-de-mesa",
+        "sourceRef": "a34a2409ddd726a37ba1433782b5e0908ac2f4c2"
       }
     ],
     "avoqado-tpv:app/src/main/java/com/jaac/avoqado_tpv/features/tables/presentation/QuarantineSheet.kt": [
@@ -10058,7 +10170,7 @@
     "avoqado-tpv:app/src/main/java/com/jaac/avoqado_tpv/features/tables/presentation/TableCheckoutScreen.kt": [
       {
         "pagina": "tpv/mesas/cobrar-cuenta-de-mesa",
-        "sourceRef": "8f90a3f8b0825265eaf0b51e6697a5d789a3ebb2"
+        "sourceRef": "a34a2409ddd726a37ba1433782b5e0908ac2f4c2"
       },
       {
         "pagina": "tpv/mesas/descuento-en-la-cuenta-de-la-mesa",
@@ -10072,7 +10184,7 @@
       },
       {
         "pagina": "tpv/mesas/cobrar-cuenta-de-mesa",
-        "sourceRef": "8f90a3f8b0825265eaf0b51e6697a5d789a3ebb2"
+        "sourceRef": "a34a2409ddd726a37ba1433782b5e0908ac2f4c2"
       },
       {
         "pagina": "tpv/mesas/descuento-en-la-cuenta-de-la-mesa",
@@ -10082,19 +10194,19 @@
     "avoqado-tpv:app/src/main/java/com/jaac/avoqado_tpv/features/tables/presentation/TableMenuScreen.kt": [
       {
         "pagina": "tpv/mesas/abrir-mesa-y-enviar-ronda",
-        "sourceRef": "0b8e548eecbe1dcae189596e173b218f18e4a045"
+        "sourceRef": "60f3e38ed9146329deaf0a2d901454050c8ccaa0"
       }
     ],
     "avoqado-tpv:app/src/main/java/com/jaac/avoqado_tpv/features/tables/presentation/TableMenuViewModel.kt": [
       {
         "pagina": "tpv/mesas/abrir-mesa-y-enviar-ronda",
-        "sourceRef": "0b8e548eecbe1dcae189596e173b218f18e4a045"
+        "sourceRef": "60f3e38ed9146329deaf0a2d901454050c8ccaa0"
       }
     ],
     "avoqado-tpv:app/src/main/java/com/jaac/avoqado_tpv/features/tables/presentation/TableOrderScreen.kt": [
       {
         "pagina": "tpv/mesas/abrir-mesa-y-enviar-ronda",
-        "sourceRef": "0b8e548eecbe1dcae189596e173b218f18e4a045"
+        "sourceRef": "60f3e38ed9146329deaf0a2d901454050c8ccaa0"
       },
       {
         "pagina": "tpv/mesas/cancelar-cuenta",
@@ -10102,7 +10214,7 @@
       },
       {
         "pagina": "tpv/mesas/cobrar-cuenta-de-mesa",
-        "sourceRef": "8f90a3f8b0825265eaf0b51e6697a5d789a3ebb2"
+        "sourceRef": "a34a2409ddd726a37ba1433782b5e0908ac2f4c2"
       },
       {
         "pagina": "tpv/mesas/fusionar-cuentas",
@@ -10110,7 +10222,7 @@
       },
       {
         "pagina": "tpv/mesas/mover-mesa",
-        "sourceRef": "a75ec61f64b608a80bf40287fdb0732a8e1fd120"
+        "sourceRef": "60f3e38ed9146329deaf0a2d901454050c8ccaa0"
       },
       {
         "pagina": "tpv/mesas/reasignar-mesero",
@@ -10120,7 +10232,7 @@
     "avoqado-tpv:app/src/main/java/com/jaac/avoqado_tpv/features/tables/presentation/TableOrderViewModel.kt": [
       {
         "pagina": "tpv/mesas/abrir-mesa-y-enviar-ronda",
-        "sourceRef": "0b8e548eecbe1dcae189596e173b218f18e4a045"
+        "sourceRef": "60f3e38ed9146329deaf0a2d901454050c8ccaa0"
       },
       {
         "pagina": "tpv/mesas/cancelar-cuenta",
@@ -10132,7 +10244,7 @@
       },
       {
         "pagina": "tpv/mesas/mover-mesa",
-        "sourceRef": "a75ec61f64b608a80bf40287fdb0732a8e1fd120"
+        "sourceRef": "60f3e38ed9146329deaf0a2d901454050c8ccaa0"
       },
       {
         "pagina": "tpv/mesas/reasignar-mesero",
@@ -10142,11 +10254,11 @@
     "avoqado-tpv:app/src/main/java/com/jaac/avoqado_tpv/features/tables/presentation/TableSheet.kt": [
       {
         "pagina": "tpv/mesas/abrir-mesa-y-enviar-ronda",
-        "sourceRef": "0b8e548eecbe1dcae189596e173b218f18e4a045"
+        "sourceRef": "60f3e38ed9146329deaf0a2d901454050c8ccaa0"
       },
       {
         "pagina": "tpv/mesas/cobrar-cuenta-de-mesa",
-        "sourceRef": "8f90a3f8b0825265eaf0b51e6697a5d789a3ebb2"
+        "sourceRef": "a34a2409ddd726a37ba1433782b5e0908ac2f4c2"
       },
       {
         "pagina": "tpv/mesas/fusionar-cuentas",
@@ -10154,17 +10266,17 @@
       },
       {
         "pagina": "tpv/mesas/mover-mesa",
-        "sourceRef": "a75ec61f64b608a80bf40287fdb0732a8e1fd120"
+        "sourceRef": "60f3e38ed9146329deaf0a2d901454050c8ccaa0"
       }
     ],
     "avoqado-tpv:app/src/main/java/com/jaac/avoqado_tpv/features/tables/presentation/TablesScreen.kt": [
       {
         "pagina": "tpv/mesas/abrir-mesa-y-enviar-ronda",
-        "sourceRef": "0b8e548eecbe1dcae189596e173b218f18e4a045"
+        "sourceRef": "60f3e38ed9146329deaf0a2d901454050c8ccaa0"
       },
       {
         "pagina": "tpv/mesas/cobrar-cuenta-de-mesa",
-        "sourceRef": "8f90a3f8b0825265eaf0b51e6697a5d789a3ebb2"
+        "sourceRef": "a34a2409ddd726a37ba1433782b5e0908ac2f4c2"
       },
       {
         "pagina": "tpv/mesas/colores-de-mesa-por-tiempo",
@@ -10174,11 +10286,11 @@
     "avoqado-tpv:app/src/main/java/com/jaac/avoqado_tpv/features/tables/presentation/TablesViewModel.kt": [
       {
         "pagina": "tpv/mesas/cobrar-cuenta-de-mesa",
-        "sourceRef": "8f90a3f8b0825265eaf0b51e6697a5d789a3ebb2"
+        "sourceRef": "a34a2409ddd726a37ba1433782b5e0908ac2f4c2"
       },
       {
         "pagina": "tpv/mesas/mover-mesa",
-        "sourceRef": "a75ec61f64b608a80bf40287fdb0732a8e1fd120"
+        "sourceRef": "60f3e38ed9146329deaf0a2d901454050c8ccaa0"
       }
     ],
     "avoqado-tpv:app/src/main/java/com/jaac/avoqado_tpv/features/timeclock/data/repository/TimeEntryRepositoryImpl.kt": [
@@ -10245,6 +10357,12 @@
         "sourceRef": "c293c69c9979a3965b2c62d650a8cd28e9ef8936"
       }
     ],
+    "avoqado-tpv:avoqado-server/src/controllers/mobile/onlineOrders.mobile.controller.ts": [
+      {
+        "pagina": "tpv/pedidos-en-linea/abrir-y-cobrar-pedidos-pagados-en-linea",
+        "sourceRef": "1b94d8bb04a59ec84665cb9bf55251dccf51e557"
+      }
+    ],
     "avoqado-tpv:avoqado-server/src/controllers/tpv/discount.tpv.controller.ts": [
       {
         "pagina": "tpv/mesas/descuento-en-la-cuenta-de-la-mesa",
@@ -10260,7 +10378,7 @@
     "avoqado-tpv:avoqado-server/src/routes/dashboard/onlineOrdering.dashboard.routes.ts": [
       {
         "pagina": "tpv/pedidos-en-linea/abrir-y-cobrar-pedidos-pagados-en-linea",
-        "sourceRef": "f659760ee224d71b54f4abf3d2ede18d73f7cc91"
+        "sourceRef": "1b94d8bb04a59ec84665cb9bf55251dccf51e557"
       }
     ],
     "avoqado-tpv:avoqado-server/src/routes/dashboard/organizationConfig.routes.ts": [
@@ -10312,7 +10430,7 @@
       },
       {
         "pagina": "tpv/mesas/abrir-mesa-y-enviar-ronda",
-        "sourceRef": "0b8e548eecbe1dcae189596e173b218f18e4a045"
+        "sourceRef": "60f3e38ed9146329deaf0a2d901454050c8ccaa0"
       },
       {
         "pagina": "tpv/mesas/cancelar-cuenta",
@@ -10320,7 +10438,7 @@
       },
       {
         "pagina": "tpv/mesas/cobrar-cuenta-de-mesa",
-        "sourceRef": "8f90a3f8b0825265eaf0b51e6697a5d789a3ebb2"
+        "sourceRef": "a34a2409ddd726a37ba1433782b5e0908ac2f4c2"
       },
       {
         "pagina": "tpv/mesas/descuento-en-la-cuenta-de-la-mesa",
@@ -10354,7 +10472,7 @@
     "avoqado-tpv:avoqado-server/src/routes/tpv/onlineOrders.tpv.routes.ts": [
       {
         "pagina": "tpv/pedidos-en-linea/abrir-y-cobrar-pedidos-pagados-en-linea",
-        "sourceRef": "f659760ee224d71b54f4abf3d2ede18d73f7cc91"
+        "sourceRef": "1b94d8bb04a59ec84665cb9bf55251dccf51e557"
       },
       {
         "pagina": "tpv/pedidos-en-linea/cobrar-pedidos-que-se-preparan-al-llegar",
@@ -10388,11 +10506,11 @@
     "avoqado-tpv:avoqado-server/src/services/mobile/sync.mobile.service.ts": [
       {
         "pagina": "tpv/mesas/cobrar-cuenta-de-mesa",
-        "sourceRef": "8f90a3f8b0825265eaf0b51e6697a5d789a3ebb2"
+        "sourceRef": "a34a2409ddd726a37ba1433782b5e0908ac2f4c2"
       },
       {
         "pagina": "tpv/mesas/mover-mesa",
-        "sourceRef": "a75ec61f64b608a80bf40287fdb0732a8e1fd120"
+        "sourceRef": "60f3e38ed9146329deaf0a2d901454050c8ccaa0"
       },
       {
         "pagina": "tpv/mesas/reasignar-mesero",
@@ -10402,25 +10520,25 @@
     "avoqado-tpv:avoqado-server/src/services/online-ordering/card/confirm.service.ts": [
       {
         "pagina": "tpv/pedidos-en-linea/abrir-y-cobrar-pedidos-pagados-en-linea",
-        "sourceRef": "f659760ee224d71b54f4abf3d2ede18d73f7cc91"
+        "sourceRef": "1b94d8bb04a59ec84665cb9bf55251dccf51e557"
       }
     ],
     "avoqado-tpv:avoqado-server/src/services/online-ordering/card/merchant.ts": [
       {
         "pagina": "tpv/pedidos-en-linea/abrir-y-cobrar-pedidos-pagados-en-linea",
-        "sourceRef": "f659760ee224d71b54f4abf3d2ede18d73f7cc91"
+        "sourceRef": "1b94d8bb04a59ec84665cb9bf55251dccf51e557"
       }
     ],
     "avoqado-tpv:avoqado-server/src/services/online-ordering/constants.ts": [
       {
         "pagina": "tpv/pedidos-en-linea/abrir-y-cobrar-pedidos-pagados-en-linea",
-        "sourceRef": "f659760ee224d71b54f4abf3d2ede18d73f7cc91"
+        "sourceRef": "1b94d8bb04a59ec84665cb9bf55251dccf51e557"
       }
     ],
     "avoqado-tpv:avoqado-server/src/services/shared/cuentaConVales.ts": [
       {
         "pagina": "tpv/mesas/cobrar-cuenta-de-mesa",
-        "sourceRef": "8f90a3f8b0825265eaf0b51e6697a5d789a3ebb2"
+        "sourceRef": "a34a2409ddd726a37ba1433782b5e0908ac2f4c2"
       }
     ],
     "avoqado-tpv:avoqado-server/src/services/terminal-payment.service.ts": [
@@ -10464,7 +10582,7 @@
     "avoqado-tpv:avoqado-web-dashboard/src/locales/es/onlineOrdering.json": [
       {
         "pagina": "tpv/pedidos-en-linea/abrir-y-cobrar-pedidos-pagados-en-linea",
-        "sourceRef": "f659760ee224d71b54f4abf3d2ede18d73f7cc91"
+        "sourceRef": "1b94d8bb04a59ec84665cb9bf55251dccf51e557"
       },
       {
         "pagina": "tpv/pedidos-en-linea/cobrar-pedidos-que-se-preparan-al-llegar",
@@ -10486,7 +10604,7 @@
     "avoqado-web-dashboard:avoqado-android/app/src/main/java/com/avoqado/pos/customers/presentation/CustomerCreditsViewModel.kt": [
       {
         "pagina": "dashboard/menu/crear-o-editar-paquete-de-creditos",
-        "sourceRef": "60803518a3a0d48109f2ad624bd000a47541a185"
+        "sourceRef": "6c11df8439b867b8a60e8c66b7e226ef4b4217b6"
       }
     ],
     "avoqado-web-dashboard:avoqado-android/app/src/main/java/com/avoqado/pos/onlineorders/data/VigilanteDePedidosEnLinea.kt": [
@@ -10528,7 +10646,7 @@
     "avoqado-web-dashboard:avoqado-booking-widget/src/components/ui/PaqueteExtras.tsx": [
       {
         "pagina": "dashboard/menu/crear-o-editar-paquete-de-creditos",
-        "sourceRef": "60803518a3a0d48109f2ad624bd000a47541a185"
+        "sourceRef": "6c11df8439b867b8a60e8c66b7e226ef4b4217b6"
       }
     ],
     "avoqado-web-dashboard:avoqado-booking-widget/src/order/components/TrackingScreen.tsx": [
@@ -10566,7 +10684,7 @@
     "avoqado-web-dashboard:avoqado-server/src/controllers/dashboard/creditPack.dashboard.controller.ts": [
       {
         "pagina": "dashboard/menu/crear-o-editar-paquete-de-creditos",
-        "sourceRef": "60803518a3a0d48109f2ad624bd000a47541a185"
+        "sourceRef": "6c11df8439b867b8a60e8c66b7e226ef4b4217b6"
       }
     ],
     "avoqado-web-dashboard:avoqado-server/src/controllers/dashboard/financialConnection.controller.ts": [
@@ -10924,7 +11042,7 @@
     "avoqado-web-dashboard:avoqado-server/src/routes/dashboard/creditPack.routes.ts": [
       {
         "pagina": "dashboard/menu/crear-o-editar-paquete-de-creditos",
-        "sourceRef": "60803518a3a0d48109f2ad624bd000a47541a185"
+        "sourceRef": "6c11df8439b867b8a60e8c66b7e226ef4b4217b6"
       }
     ],
     "avoqado-web-dashboard:avoqado-server/src/routes/dashboard/financialConnection.routes.ts": [
@@ -11061,6 +11179,12 @@
         "sourceRef": "65187d1d02098b6bc38f5fb397e85573d91df5d7"
       }
     ],
+    "avoqado-web-dashboard:avoqado-server/src/schemas/dashboard/creditPack.schema.ts": [
+      {
+        "pagina": "dashboard/menu/crear-o-editar-paquete-de-creditos",
+        "sourceRef": "6c11df8439b867b8a60e8c66b7e226ef4b4217b6"
+      }
+    ],
     "avoqado-web-dashboard:avoqado-server/src/schemas/dashboard/inventory.schema.ts": [
       {
         "pagina": "dashboard/menu/crear-producto",
@@ -11106,17 +11230,23 @@
     "avoqado-web-dashboard:avoqado-server/src/services/credits/ilimitado.ts": [
       {
         "pagina": "dashboard/menu/crear-o-editar-paquete-de-creditos",
-        "sourceRef": "60803518a3a0d48109f2ad624bd000a47541a185"
+        "sourceRef": "6c11df8439b867b8a60e8c66b7e226ef4b4217b6"
       }
     ],
     "avoqado-web-dashboard:avoqado-server/src/services/credits/paqueteVendible.ts": [
       {
         "pagina": "dashboard/menu/crear-o-editar-paquete-de-creditos",
-        "sourceRef": "60803518a3a0d48109f2ad624bd000a47541a185"
+        "sourceRef": "6c11df8439b867b8a60e8c66b7e226ef4b4217b6"
       },
       {
         "pagina": "dashboard/menu/crear-o-editar-servicio",
         "sourceRef": "60803518a3a0d48109f2ad624bd000a47541a185"
+      }
+    ],
+    "avoqado-web-dashboard:avoqado-server/src/services/credits/vigenciaDesdePrimeraClase.ts": [
+      {
+        "pagina": "dashboard/menu/crear-o-editar-paquete-de-creditos",
+        "sourceRef": "6c11df8439b867b8a60e8c66b7e226ef4b4217b6"
       }
     ],
     "avoqado-web-dashboard:avoqado-server/src/services/dashboard/availableBalance.dashboard.service.ts": [
@@ -11134,13 +11264,13 @@
     "avoqado-web-dashboard:avoqado-server/src/services/dashboard/creditPack.dashboard.service.ts": [
       {
         "pagina": "dashboard/menu/crear-o-editar-paquete-de-creditos",
-        "sourceRef": "60803518a3a0d48109f2ad624bd000a47541a185"
+        "sourceRef": "6c11df8439b867b8a60e8c66b7e226ef4b4217b6"
       }
     ],
     "avoqado-web-dashboard:avoqado-server/src/services/dashboard/creditPack.public.service.ts": [
       {
         "pagina": "dashboard/menu/crear-o-editar-paquete-de-creditos",
-        "sourceRef": "60803518a3a0d48109f2ad624bd000a47541a185"
+        "sourceRef": "6c11df8439b867b8a60e8c66b7e226ef4b4217b6"
       },
       {
         "pagina": "dashboard/menu/crear-o-editar-servicio",
@@ -11363,6 +11493,10 @@
       {
         "pagina": "dashboard/equipo/invitar-persona",
         "sourceRef": "fc7ad7c84b91b22b4549d21a4786d3f3be045c83"
+      },
+      {
+        "pagina": "dashboard/menu/crear-o-editar-paquete-de-creditos",
+        "sourceRef": "6c11df8439b867b8a60e8c66b7e226ef4b4217b6"
       }
     ],
     "avoqado-web-dashboard:avoqado-server/src/services/financial-connections/financialConnection.service.ts": [
@@ -11738,7 +11872,7 @@
       },
       {
         "pagina": "dashboard/menu/crear-o-editar-paquete-de-creditos",
-        "sourceRef": "60803518a3a0d48109f2ad624bd000a47541a185"
+        "sourceRef": "6c11df8439b867b8a60e8c66b7e226ef4b4217b6"
       },
       {
         "pagina": "dashboard/menu/crear-o-editar-servicio",
@@ -11944,7 +12078,7 @@
       },
       {
         "pagina": "dashboard/menu/crear-o-editar-paquete-de-creditos",
-        "sourceRef": "60803518a3a0d48109f2ad624bd000a47541a185"
+        "sourceRef": "6c11df8439b867b8a60e8c66b7e226ef4b4217b6"
       },
       {
         "pagina": "dashboard/menu/crear-o-editar-servicio",
@@ -12118,7 +12252,7 @@
       },
       {
         "pagina": "dashboard/menu/crear-o-editar-paquete-de-creditos",
-        "sourceRef": "60803518a3a0d48109f2ad624bd000a47541a185"
+        "sourceRef": "6c11df8439b867b8a60e8c66b7e226ef4b4217b6"
       },
       {
         "pagina": "dashboard/menu/crear-o-editar-servicio",
@@ -12314,7 +12448,7 @@
       },
       {
         "pagina": "dashboard/menu/crear-o-editar-paquete-de-creditos",
-        "sourceRef": "60803518a3a0d48109f2ad624bd000a47541a185"
+        "sourceRef": "6c11df8439b867b8a60e8c66b7e226ef4b4217b6"
       },
       {
         "pagina": "dashboard/menu/crear-o-editar-servicio",
@@ -12352,7 +12486,7 @@
     "avoqado-web-dashboard:src/locales/es/creditPacks.json": [
       {
         "pagina": "dashboard/menu/crear-o-editar-paquete-de-creditos",
-        "sourceRef": "60803518a3a0d48109f2ad624bd000a47541a185"
+        "sourceRef": "6c11df8439b867b8a60e8c66b7e226ef4b4217b6"
       },
       {
         "pagina": "dashboard/menu/crear-o-editar-servicio",
@@ -12492,7 +12626,7 @@
       },
       {
         "pagina": "dashboard/menu/crear-o-editar-paquete-de-creditos",
-        "sourceRef": "60803518a3a0d48109f2ad624bd000a47541a185"
+        "sourceRef": "6c11df8439b867b8a60e8c66b7e226ef4b4217b6"
       },
       {
         "pagina": "dashboard/menu/crear-o-editar-servicio",
@@ -12832,7 +12966,7 @@
       },
       {
         "pagina": "dashboard/menu/crear-o-editar-paquete-de-creditos",
-        "sourceRef": "60803518a3a0d48109f2ad624bd000a47541a185"
+        "sourceRef": "6c11df8439b867b8a60e8c66b7e226ef4b4217b6"
       },
       {
         "pagina": "dashboard/pagos/enviar-recibo-por-correo",
@@ -13120,13 +13254,13 @@
     "avoqado-web-dashboard:src/pages/CreditPacks/CreditPackForm.tsx": [
       {
         "pagina": "dashboard/menu/crear-o-editar-paquete-de-creditos",
-        "sourceRef": "60803518a3a0d48109f2ad624bd000a47541a185"
+        "sourceRef": "6c11df8439b867b8a60e8c66b7e226ef4b4217b6"
       }
     ],
     "avoqado-web-dashboard:src/pages/CreditPacks/CreditPackPurchases.tsx": [
       {
         "pagina": "dashboard/menu/crear-o-editar-paquete-de-creditos",
-        "sourceRef": "60803518a3a0d48109f2ad624bd000a47541a185"
+        "sourceRef": "6c11df8439b867b8a60e8c66b7e226ef4b4217b6"
       },
       {
         "pagina": "dashboard/reembolsos/devolver-paquete-comprado-en-la-tienda",
@@ -13136,7 +13270,7 @@
     "avoqado-web-dashboard:src/pages/CreditPacks/CreditPacks.tsx": [
       {
         "pagina": "dashboard/menu/crear-o-editar-paquete-de-creditos",
-        "sourceRef": "60803518a3a0d48109f2ad624bd000a47541a185"
+        "sourceRef": "6c11df8439b867b8a60e8c66b7e226ef4b4217b6"
       },
       {
         "pagina": "dashboard/pedidos-en-linea/vender-paquetes-en-la-tienda-en-linea",
@@ -13166,7 +13300,7 @@
       },
       {
         "pagina": "dashboard/menu/crear-o-editar-paquete-de-creditos",
-        "sourceRef": "60803518a3a0d48109f2ad624bd000a47541a185"
+        "sourceRef": "6c11df8439b867b8a60e8c66b7e226ef4b4217b6"
       }
     ],
     "avoqado-web-dashboard:src/pages/Customers/CustomerGroups.tsx": [
@@ -14372,7 +14506,7 @@
       },
       {
         "pagina": "dashboard/menu/crear-o-editar-paquete-de-creditos",
-        "sourceRef": "60803518a3a0d48109f2ad624bd000a47541a185"
+        "sourceRef": "6c11df8439b867b8a60e8c66b7e226ef4b4217b6"
       },
       {
         "pagina": "dashboard/menu/crear-o-editar-servicio",
@@ -14536,7 +14670,7 @@
     "avoqado-web-dashboard:src/types/creditPack.ts": [
       {
         "pagina": "dashboard/menu/crear-o-editar-paquete-de-creditos",
-        "sourceRef": "60803518a3a0d48109f2ad624bd000a47541a185"
+        "sourceRef": "6c11df8439b867b8a60e8c66b7e226ef4b4217b6"
       }
     ],
     "avoqado-web-dashboard:src/utils/dashboard-comparison.ts": [

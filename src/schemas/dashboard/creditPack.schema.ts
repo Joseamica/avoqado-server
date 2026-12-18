@@ -28,6 +28,8 @@ const iconoSinTexto = (body: { badgeText?: string | null; badgeIcon?: string | n
   }
 }
 
+const interruptorDesdeLaPrimera = z.boolean({ invalid_type_error: 'La vigencia desde la primera clase debe ser sí o no' }).optional()
+
 export const createCreditPackSchema = z.object({
   body: z
     .object({
@@ -36,6 +38,8 @@ export const createCreditPackSchema = z.object({
       price: z.number({ required_error: 'Escribe el precio' }).positive('El precio debe ser mayor a 0'),
       currency: z.string().default('MXN'),
       validityDays: z.number().int().positive('Los días de vigencia deben ser mayores a 0').optional(),
+      // hz:79185340:D6: «Contar los días desde la primera clase reservada». Sin días se guarda apagado (lo decide el servicio).
+      validityStartsOnFirstClass: interruptorDesdeLaPrimera,
       maxPerCustomer: z.number().int().positive('El límite por cliente debe ser mayor a 0').optional(),
       displayOrder: z.number().int().min(0).optional(),
       badgeText: badgeTextSchema,
@@ -137,6 +141,8 @@ export const updateCreditPackSchema = z.object({
       price: z.number().positive('El precio debe ser mayor a 0').optional(),
       currency: z.string().optional(),
       validityDays: z.number().int().positive().nullable().optional(),
+      // hz:79185340:D6: «Contar los días desde la primera clase reservada». Sin días se guarda apagado (lo decide el servicio).
+      validityStartsOnFirstClass: interruptorDesdeLaPrimera,
       maxPerCustomer: z.number().int().positive().nullable().optional(),
       // Interruptor «A la venta» del DASHBOARD (mismo efecto que DELETE al apagar).
       active: z.boolean().optional(),
@@ -232,6 +238,25 @@ export const transactionsQuerySchema = z.object({
 // PUBLIC SCHEMAS
 // ==========================================
 
+/**
+ * Lo que la lista enseñó antes de cobrar (kiosco y página de reservas). Si el paquete ya no es eso, 409 `KIOSK_PACK_CHANGED`.
+ * `startsOnFirstClass` es opcional: un cliente anterior no lo manda y compra como antes (hz:79185340:D6).
+ */
+export const paqueteMostradoSchema = z.object(
+  {
+    priceCents: z
+      .number({ required_error: 'Falta el precio mostrado', invalid_type_error: 'Precio mostrado inválido' })
+      .int('Precio mostrado inválido')
+      .min(0, 'Precio mostrado inválido'),
+    validityDays: z
+      .number({ required_error: 'Falta la vigencia mostrada', invalid_type_error: 'Vigencia mostrada inválida' })
+      .int('Vigencia mostrada inválida')
+      .nullable(),
+    startsOnFirstClass: z.boolean({ invalid_type_error: 'La vigencia desde la primera clase debe ser sí o no' }).optional(),
+  },
+  { invalid_type_error: 'Paquete mostrado inválido' },
+)
+
 export const publicCheckoutSchema = z.object({
   params: z.object({
     venueSlug: z.string().min(1),
@@ -248,6 +273,8 @@ export const publicCheckoutSchema = z.object({
       cancelUrl: z.string().url('URL de cancelación inválida'),
       // hz:cc60a312:D1: opcional; la clase para la que se compra, para cotejar su hora actual.
       paraLaClase: z.string().min(1, 'Clase inválida').max(64, 'Clase inválida').optional(),
+      // hz:79185340:D6: lo que la página enseñó; el servidor lo coteja como el kiosco.
+      shown: paqueteMostradoSchema.optional(),
     }),
   ),
 })

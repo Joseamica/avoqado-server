@@ -1,3 +1,9 @@
+// hz:79185340:D6: la vigencia desde la primera clase se prueba contra la base real; aquí sólo se ve que el canje la recalcula.
+jest.mock('@/services/credits/vigenciaDesdePrimeraClase', () => ({
+  ...jest.requireActual('@/services/credits/vigenciaDesdePrimeraClase'),
+  recalcularVigencia: jest.fn(async () => new Map()),
+}))
+import { recalcularVigencia } from '@/services/credits/vigenciaDesdePrimeraClase'
 import { redeemCreditsForReservation } from '@/services/reservation/creditRedemption.service'
 
 /**
@@ -79,9 +85,10 @@ describe('redeemCreditsForReservation — paquete normal que vence antes de la c
   })
 
   // Regresión: lo que ya funcionaba sigue igual.
-  it('una clase un instante antes del vencimiento se canjea como siempre', async () => {
+  it('una clase un instante antes del vencimiento se canjea como siempre (y recalcula la vigencia de su compra)', async () => {
     const tx = txFalsa({ claseEmpieza: new Date(VENCE.getTime() - 1), expiresAt: VENCE })
     await expect(canjear(tx)).resolves.toMatchObject({ redeemed: true, creditsUsed: 1 })
+    expect(recalcularVigencia).toHaveBeenLastCalledWith(tx, ['pur-1'])
   })
 
   it('un paquete sin vencimiento se canjea como siempre', async () => {

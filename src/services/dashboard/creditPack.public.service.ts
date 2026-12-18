@@ -30,6 +30,7 @@ import { LUGAR_DEL_PASE } from '@/services/credits/ilimitado'
 import { llegaAlHorario, veredictoDelSaldo } from '@/services/credits/veredictoDelSaldo'
 import { PAQUETE_VENDIBLE_EN_LINEA } from '@/services/credits/paqueteVendible'
 import { bloquearSaldosYComprasPorId } from '@/services/reservation/creditRedemption.service'
+import { noAntesDe, recalcularVigencia, usosVivos } from '@/services/credits/vigenciaDesdePrimeraClase'
 import { assertVenueSalesEnabled } from '@/services/venueSalesGuard'
 import {
   buildCreditPackSnapshot,
@@ -220,6 +221,8 @@ export async function lookupCustomerCredits(
     },
     include: {
       creditPack: { select: { name: true } },
+      // hz:79185340:D6: ¿la compra trae un Ilimitado? Aunque el filtro de abajo esconda su renglón (la regla es de la compra).
+      _count: { select: { itemBalances: { where: { unlimited: true } } } },
       itemBalances: {
         where: {
           remainingQuantity: { gt: 0 },
@@ -258,16 +261,32 @@ export async function lookupCustomerCredits(
         }))
       : false
 
+  // hz:79185340:D6: lo más temprano que se puede reservar sin dejar fuera otra clase del periodo (`exigirPeriodo`), en cada saldo de una
+  // compra con Ilimitado que cuenta desde la primera clase, con o sin horario: el horario de la semana lee el saldo una vez y sin horario.
+  const conPeriodo = purchases.filter(p => p.daysFromFirstClass != null && p._count.itemBalances > 0)
+  const desdeDe = new Map<string, Date | null>()
+  if (conPeriodo.length > 0) {
+    const usos = await usosVivos(
+      prisma,
+      conPeriodo.map(p => p.id),
+    )
+    const timezone = (await prisma.venue.findUnique({ where: { id: venueId }, select: { timezone: true } }))?.timezone ?? DEFAULT_TIMEZONE
+    for (const p of conPeriodo) desdeDe.set(p.id, noAntesDe(usos.get(p.id) ?? [], p.expiresAt, p.daysFromFirstClass!, timezone))
+  }
+
   // Annotate each balance with `sufficient` flag when seats was requested.
   // Drop empty purchases (no matching balances) when productId filter was applied.
   const annotated = purchases
-    .map(p => ({
+    .map(({ _count, ...p }) => ({
       ...p,
       itemBalances: p.itemBalances.map(b => ({
         ...b,
         // D679 (N2): un Ilimitado es personal, cubre 1 lugar; su 99,999 no cuenta como «alcanza para 2».
         sufficient: seats == null ? true : b.unlimited ? seats <= 1 : b.remainingQuantity >= seats,
-        ...(startsAt ? veredictoDelSaldo({ ...b, expiresAt: p.expiresAt }, seats ?? 1, startsAt, paseYaEnLaClase) : {}),
+        ...(desdeDe.has(p.id) ? { noAntesDe: desdeDe.get(p.id)?.toISOString() ?? null } : {}),
+        ...(startsAt
+          ? veredictoDelSaldo({ ...b, expiresAt: p.expiresAt, noAntesDe: desdeDe.get(p.id) ?? null }, seats ?? 1, startsAt, paseYaEnLaClase)
+          : {}),
       })),
     }))
     .filter(p => (productId || productIds ? p.itemBalances.length > 0 : true))
@@ -287,6 +306,9 @@ export async function lookupCustomerCredits(
   }
 }
 
+/** Lo que la lista enseñó antes de cobrar (kiosco y página de reservas); `startsOnFirstClass` desde hz:79185340:D6. */
+export type PaqueteMostrado = { priceCents: number; validityDays: number | null; startsOnFirstClass?: boolean }
+
 /**
  * Create a Stripe Checkout Session for purchasing a credit pack
  */
@@ -304,7 +326,7 @@ export async function createCheckoutSession(
    */
   identity?: {
     customerId?: string | null
-    shown?: { priceCents: number; validityDays: number | null }
+    shown?: PaqueteMostrado
     /** `'kiosk'` = el QR de la D3: la página `/compra` y el WhatsApp sólo existen para esas sesiones. */
     source?: 'kiosk'
     /** hz:cc60a312:D1: la clase para la que se compra, desde su confirmación. Se coteja con su hora ACTUAL. */
@@ -342,8 +364,15 @@ export async function createCheckoutSession(
 
   // Kiosco: lo que la alumna vio en pantalla debe ser lo que se cobra. El cotejo va con ESTA fila, la
   // misma que arma el precio de Stripe: una lectura aparte dejaría colar una edición entre las dos.
+  // hz:79185340:D6: también «desde la primera clase», si quien enseñó la lista lo manda (un cliente anterior no lo manda).
   const shown = identity?.shown
-  if (shown && (new Prisma.Decimal(pack.price).mul(100).toNumber() !== shown.priceCents || pack.validityDays !== shown.validityDays)) {
+  const desdeLaPrimera = pack.validityStartsOnFirstClass === true && !!pack.validityDays
+  if (
+    shown &&
+    (new Prisma.Decimal(pack.price).mul(100).toNumber() !== shown.priceCents ||
+      pack.validityDays !== shown.validityDays ||
+      (shown.startsOnFirstClass !== undefined && shown.startsOnFirstClass !== desdeLaPrimera))
+  ) {
     throw new ConflictError('El paquete cambió. Revísalo antes de pagar.', 'KIOSK_PACK_CHANGED')
   }
 
@@ -419,6 +448,8 @@ export async function createCheckoutSession(
     ...(identity?.source ? { source: identity.source } : {}),
     ...(phone ? { customerPhone: phone } : {}),
     ...(email ? { customerEmail: email } : {}),
+    // hz:79185340:D6: si la foto no cabe, esta llave dice lo que se vendió (modo y días); sin ella se entrega normal.
+    ...(desdeLaPrimera ? { firstClass: String(pack.validityDays) } : {}),
   }
   const trozos = fotoDelPaquete ? fotoEnMetadata(fotoDelPaquete) : {}
   const cabe = !!fotoDelPaquete && Object.keys(datos).length + Object.keys(trozos).length <= LLAVES_DE_STRIPE
@@ -489,7 +520,7 @@ export async function createKioskPackCheckout(args: {
   packId: string
   phone: string
   /** Lo que el kiosco le enseñó a la alumna; ausente en apps viejas. */
-  shown?: { priceCents: number; validityDays: number | null }
+  shown?: PaqueteMostrado
 }): Promise<{ url: string; sessionId: string; expiresAt: string | null }> {
   const { venueId, packId, phone, shown } = args
   const venue = await prisma.venue.findUnique({ where: { id: venueId }, select: { slug: true } })
@@ -535,6 +566,7 @@ const RECIBO_SELECT = {
   amountPaid: true,
   currency: true,
   expiresAt: true,
+  daysFromFirstClass: true,
   purchasedAt: true,
   receiptSnapshot: true,
   creditPack: { select: { name: true, currency: true } },
@@ -568,6 +600,8 @@ export interface ReciboDeCompra {
   amountPaidCents: number
   currency: string
   expiresAt: string | null
+  /** hz:79185340:D6: sin estrenar (expiresAt null) sus días corren desde su primera clase. Sólo viene en esa compra. */
+  daysFromFirstClass?: number
   purchasedAt: string
   venueName: string
   /** La zona de la sucursal: las fechas se formatean como en la D3 (r1 #14). */
@@ -610,6 +644,7 @@ function reciboDeCompra(c: CompraParaRecibo): ReciboDeCompra {
     amountPaidCents: new Prisma.Decimal(c.amountPaid).mul(100).toDecimalPlaces(0, Prisma.Decimal.ROUND_HALF_UP).toNumber(),
     currency: monedaDeLaCompra(c),
     expiresAt: c.expiresAt ? c.expiresAt.toISOString() : null,
+    ...(c.daysFromFirstClass != null ? { daysFromFirstClass: c.daysFromFirstClass } : {}),
     purchasedAt: c.purchasedAt.toISOString(),
     venueName: c.venue.name,
     timeZone: c.venue.timezone || DEFAULT_TIMEZONE,
@@ -857,12 +892,16 @@ export async function fulfillPurchase(checkoutSessionId: string, connectAccountI
   // hz:e681e423:D1: se entrega lo que había al abrir el pago (la foto de la metadata), aunque la dueña lo haya editado
   // mientras tanto. Cada renglón se liga al renglón de HOY del mismo producto si sigue en el paquete. Sin foto (sesión
   // de antes de esto), el paquete vigente, como siempre.
+  // hz:79185340:D6: «desde la primera clase» también es lo que se cobró. Con foto, lo dice la foto; sin foto (no cupo), la llave
+  // `firstClass` con los días vendidos; sin las dos, normal, aunque el paquete hoy lo tenga prendido.
   const fotoCobrada = fotoDeMetadata(metadata, pack.id)
+  const diasDesdeLaPrimera = /^\d+$/.test(metadata.firstClass ?? '') ? Number(metadata.firstClass) : 0
   const entregar = fotoCobrada
     ? {
         id: pack.id,
         name: fotoCobrada.name,
         validityDays: fotoCobrada.validityDays,
+        validityStartsOnFirstClass: fotoCobrada.validityStartsOnFirstClass === true,
         items: fotoCobrada.items.map(i => ({
           id: pack.items.find(it => it.productId === i.productId)?.id ?? null,
           productId: i.productId,
@@ -870,14 +909,15 @@ export async function fulfillPurchase(checkoutSessionId: string, connectAccountI
           unlimited: !!i.unlimited,
         })),
       }
-    : pack
+    : diasDesdeLaPrimera > 0
+      ? { ...pack, validityDays: diasDesdeLaPrimera, validityStartsOnFirstClass: true }
+      : { ...pack, validityStartsOnFirstClass: false }
 
   // Create everything in a transaction
   const { purchase, receiptSnapshot } = await withDeadlockRetry(
     async tx => {
       // Calculate expiration. D679 (Codex código r1 #3): un renglón Ilimitado sin vigencia es una lectura partida; se relee aquí.
-      const validityDays = await vigenciaAlEntregar(tx, entregar)
-      const expiresAt = validityDays ? new Date(Date.now() + validityDays * 24 * 60 * 60 * 1000) : null
+      const { expiresAt, daysFromFirstClass } = await vigenciaAlEntregar(tx, entregar)
 
       // La foto del recibo (código r1 y r2 #16), con los MISMOS renglones del paquete con que se entregan las clases y en la
       // misma transacción: un folio nunca cambia de paquete si la dueña renombra algo después. Si los nombres no se pueden
@@ -930,6 +970,7 @@ export async function fulfillPurchase(checkoutSessionId: string, connectAccountI
           ...(currency ? { currency } : {}),
           receiptSnapshot: foto as unknown as Prisma.InputJsonValue,
           expiresAt,
+          ...(daysFromFirstClass ? { daysFromFirstClass } : {}),
           status: CreditPurchaseStatus.ACTIVE,
         },
       })
@@ -1051,6 +1092,7 @@ export async function fulfillPurchase(checkoutSessionId: string, connectAccountI
           amountPaid: Number(amountPaid),
           currency: moneda,
           validUntilIso: purchase.expiresAt ? purchase.expiresAt.toISOString() : null,
+          daysFromFirstClass: purchase.daysFromFirstClass,
           purchaseRef: refDeCompra(purchase.id),
           // La vigencia en la zona de la sucursal, como la D3 y el celular (r2 #23).
           timeZone: venue?.timezone || DEFAULT_TIMEZONE,
@@ -1254,6 +1296,8 @@ export async function refundCreditsForReservation(
       })
       totalRefunded += refundQty
     }
+    // hz:79185340:D6: con la clase ya regresada, la vigencia desde la primera clase vuelve a contar sus usos (las devueltas se saltan).
+    await recalcularVigencia(conexion, [...new Set(redeems.map(t => t.creditPackPurchaseId))])
     return false
   }
   const statusChanged = db ? await aplicar(db) : await prisma.$transaction(aplicar)

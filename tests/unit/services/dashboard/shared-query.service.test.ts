@@ -655,6 +655,68 @@ describe('SharedQueryService', () => {
     })
   })
 
+  // hz:79185340:D6: el asistente lee lo mismo que el panel: «desde la primera clase» y «sin estrenar».
+  describe('vigencia desde la primera clase (hz:79185340:D6)', () => {
+    it('getCreditPacks: el paquete con el interruptor lo dice; uno normal no trae el campo', async () => {
+      ;(creditPackDashboardService.getCreditPacks as jest.Mock).mockResolvedValue([
+        {
+          name: 'Desde la primera',
+          active: true,
+          price: 900,
+          validityDays: 30,
+          validityStartsOnFirstClass: true,
+          _count: { purchases: 1 },
+          items: [],
+        },
+        {
+          name: 'Normal',
+          active: true,
+          price: 900,
+          validityDays: 30,
+          validityStartsOnFirstClass: false,
+          _count: { purchases: 1 },
+          items: [],
+        },
+        { name: 'Viejo', active: true, price: 900, validityDays: 30, _count: { purchases: 1 }, items: [] },
+      ])
+
+      const { packs } = await SharedQueryService.getCreditPacks('venue-test')
+
+      expect(packs[0]).toMatchObject({ validityDays: 30, validityStartsOnFirstClass: true })
+      expect(packs[1]).not.toHaveProperty('validityStartsOnFirstClass')
+      expect(packs[2]).not.toHaveProperty('validityStartsOnFirstClass')
+    })
+
+    it('getCreditPackBalance: una compra sin estrenar trae daysFromFirstClass; la normal no', async () => {
+      ;(creditPackDashboardService.getCustomerPurchases as jest.Mock).mockResolvedValue({
+        purchases: [
+          {
+            status: 'ACTIVE',
+            expiresAt: null,
+            daysFromFirstClass: 30,
+            customer: { id: 'cust-1', firstName: 'Ana', lastName: 'Perez' },
+            creditPack: { name: 'Clases 10' },
+            itemBalances: [{ unlimited: false, originalQuantity: 10, remainingQuantity: 10, product: { name: 'Yoga', type: 'CLASS' } }],
+          },
+          {
+            status: 'ACTIVE',
+            expiresAt: new Date('2027-03-01T00:00:00.000Z'),
+            daysFromFirstClass: null,
+            customer: { id: 'cust-1', firstName: 'Ana', lastName: 'Perez' },
+            creditPack: { name: 'Clases 5' },
+            itemBalances: [{ unlimited: false, originalQuantity: 5, remainingQuantity: 5, product: { name: 'Yoga', type: 'CLASS' } }],
+          },
+        ],
+        total: 2,
+      })
+
+      const { balances } = await SharedQueryService.getCreditPackBalance('venue-test', 'cust-1')
+
+      expect(balances[0]).toMatchObject({ expiresAt: null, daysFromFirstClass: 30 })
+      expect(balances[1]).not.toHaveProperty('daysFromFirstClass')
+    })
+  })
+
   describe('getCreditPacksSummary', () => {
     it('summarizes credit packs without Stripe/product IDs', async () => {
       ;(creditPackDashboardService.getCreditPacks as jest.Mock).mockResolvedValue([

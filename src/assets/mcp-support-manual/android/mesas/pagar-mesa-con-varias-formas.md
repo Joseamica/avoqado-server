@@ -37,6 +37,10 @@ keywords:
   - no se pudo confirmar el saldo
   - otro método
   - otra forma de pago
+  - mientras tanto se cobraron
+  - son otros pagos
+  - otro mesero ya cobró la mesa
+  - no me deja cobrar abono
 ---
 
 ## Antes de empezar
@@ -63,7 +67,7 @@ Desde *Mesas*, abre la cuenta y toca *Pagar*. Si aún hay productos sin enviar, 
 - *No aparece Dividir cuenta*. Si en la pantalla dice *Entrega el cambio*, entrega ese cambio y toca *Listo*: mientras hay un cambio por entregar, *Dividir cuenta* no se ofrece.
 - *La terminal no cobró la tarjeta y no sé por qué*. Debajo del monto queda en rojo lo que contestó la terminal, por ejemplo *En la terminal: Abre la caja antes de iniciar otra venta.*, hasta que toques *Entendido*. Los pagos que preparaste siguen en *Pagos*: resuelve lo que dice y vuelve a tocar *Finalizar cobro*.
 - *La terminal rechazó la tarjeta después de cobrar el efectivo*. Revisa los pagos y *Por pagar*. El efectivo que ya dice *Pagado* cuenta como abono. Elige cómo cubrir lo que todavía debe la mesa.
-- *Otra caja ya recibió dinero de esta mesa*. Revisa los pagos y el saldo que trae el POS antes de cobrar lo que preparaste.
+- *Otra caja ya recibió dinero de esta mesa*, o debajo de *Por pagar* sale *Mientras tanto se cobraron $20.00 de esta cuenta. Revisa que no sea uno de estos pagos.* Desde que preparaste tus pagos, otra persona u otra caja cobró de esta mesa, y *Cobrar abono* y *Finalizar cobro* se ven apagados para que no se cobre dos veces. Revisa en *Pagos* lo que ya dice *Pagado*: si alguno es el que tú preparaste, quita tu pago con el lápiz. Si son pagos distintos, toca *Son otros pagos* y cobra lo tuyo.
 - Si tu negocio tiene redondeo, los abonos parciales en efectivo van exactos. Al liquidar en efectivo, revisa la línea de *Redondeo* y el importe que debes recibir; la casilla *Recibí* calcula el cambio contra ese importe.
 - Si la mesa ya tiene abonos, usa una de las formas habilitadas para el saldo restante. Una tarjeta de regalo se canjea desde *Otra forma de pago* cuando esté disponible.
 - Para una tarjeta aprobada, *Imprimir comprobante de la tarjeta* imprime su comprobante individual. El ticket final impreso desglosa los pagos de la cuenta. El recibo digital se comparte por pago.

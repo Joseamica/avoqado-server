@@ -495,6 +495,8 @@ export interface CreditPackListSummary {
     price: number
     currency: string
     validityDays: number | null
+    /** hz:79185340:D6: los días corren desde la primera clase reservada. Sólo viene cuando es cierto. */
+    validityStartsOnFirstClass?: true
     maxPerCustomer: number | null
     purchaseCount: number
     items: Array<{
@@ -530,6 +532,8 @@ export interface CreditPackBalanceSummary {
     /** D679: un Ilimitado; el total de créditos no lo suma y el texto dice «Ilimitado», nunca su 99,999. */
     unlimited?: boolean
     expiresAt: Date | null
+    /** hz:79185340:D6: sin estrenar (expiresAt null) sus días corren desde su primera clase. Sólo viene en esa compra. */
+    daysFromFirstClass?: number
     status: string
   }>
 }
@@ -2250,6 +2254,7 @@ export class SharedQueryService {
         price: this.numberValue(pack.price),
         currency: pack.currency || 'MXN',
         validityDays: pack.validityDays ?? null,
+        ...(pack.validityStartsOnFirstClass === true ? { validityStartsOnFirstClass: true as const } : {}),
         maxPerCustomer: pack.maxPerCustomer ?? null,
         purchaseCount: Number(pack._count?.purchases || 0),
         items: (pack.items || []).map(item => ({
@@ -2280,6 +2285,7 @@ export class SharedQueryService {
         remainingQuantity: Number(balance.remainingQuantity || 0),
         unlimited: balance.unlimited === true,
         expiresAt: purchase.expiresAt || null,
+        ...(purchase.daysFromFirstClass != null ? { daysFromFirstClass: purchase.daysFromFirstClass } : {}),
         status: purchase.status,
       })),
     )

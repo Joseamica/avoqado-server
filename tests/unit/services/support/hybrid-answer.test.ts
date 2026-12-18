@@ -2292,7 +2292,9 @@ describe('T-F10: the judge reads ONE copy of each guide: as it is, with the numb
     // measured on 17-nov: with T-F8's copy 34 of the 46 quotes were whole; now 38 (the 8 that are not cross a sentence: j05, j06,
     // j15, j16, j19 and j20). T-F13 adds 8 pairs (49 quotes, 41 whole: the 8 others cross a sentence of their step). Encargo 553f45
     // (24-nov): j26 also quotes the new step 4 of crear-producto (the pieces), one more whole quote.
-    expect([whole, total]).toEqual([82, 96]) // B4 (27-nov): j15 and j16 now quote a sentence of the referral, whole (80 before)
+    // B4 (27-nov): j15 and j16 now quote a sentence of the referral, whole (80 before). hz:456f47b2:D1 (17-dic): the connector's
+    // guide offers Google or password, so j19 and j20 have one step more each and all their quotes are whole (82 of 96 before).
+    expect([whole, total]).toEqual([86, 98])
   })
 
   // T-F13 (ruling T-F13.3): the mini-exam measured only `supported`. These pairs measure `missing`: every claim is true, every step

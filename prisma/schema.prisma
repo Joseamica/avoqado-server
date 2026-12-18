@@ -168,6 +168,8 @@ model Organization {
   crmTeam         CrmTeam?
   /// CRM propio (ruling 39): marcada como interna o de pruebas, nunca sale en «Clientes».
   crmHiddenClient CrmHiddenClient?
+  /// Lo que ya se le avisó a Meta de esta organización (Conversions API, hz:456f47b2:D2).
+  metaConversions MetaConversion[]
 
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
@@ -17405,6 +17407,9 @@ model CreditPack {
   active         Boolean @default(true)
   displayOrder   Int     @default(0)
 
+  /// hz:79185340:D6: los días de validez cuentan desde la primera clase reservada, no desde la compra (sólo compras nuevas).
+  validityStartsOnFirstClass Boolean @default(false)
+
   // Destacado del paquete («Más popular»): etiqueta corta e ícono de una lista fija (validada en Zod, no en la base).
   badgeText String? @db.VarChar(40)
   badgeIcon String? @db.VarChar(20)
@@ -17528,6 +17533,9 @@ model CreditPackPurchase {
   purchasedAt DateTime             @default(now())
   expiresAt   DateTime?
   status      CreditPurchaseStatus @default(ACTIVE)
+
+  /// hz:79185340:D6: null = compra normal; con días, `expiresAt` lo escribe `recalcularVigencia` (null = sin estrenar).
+  daysFromFirstClass Int?
 
   // Stripe
   stripeCheckoutSessionId String? @unique
@@ -23306,6 +23314,24 @@ model CrmHiddenClient {
   organizationId String       @unique
   organization   Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
   createdAt      DateTime     @default(now())
+}
+
+/// Lo que ya se le avisó a Meta (Conversions API, hz:456f47b2:D2): UNA fila por organización y evento
+/// (`CompleteRegistration`, `PrimeraVenta`, `Subscribe`). Se aparta antes de mandar; `sentAt` dice que Meta lo recibió y
+/// `attempts` cuenta los intentos (a los 20 se deja). La escribe sólo el job `meta-conversiones`.
+model MetaConversion {
+  id             String       @id @default(cuid())
+  organizationId String
+  organization   Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  event          String
+  eventTime      DateTime
+  attempts       Int          @default(0)
+  sentAt         DateTime?
+  lastError      String?
+  createdAt      DateTime     @default(now())
+  updatedAt      DateTime     @updatedAt
+
+  @@unique([organizationId, event])
 }
 
 /// Un negocio del CRM: va de prospecto a cliente en UN solo registro y se liga a su Organization.
