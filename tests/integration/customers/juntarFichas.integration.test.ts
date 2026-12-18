@@ -17,7 +17,8 @@ jest.mock('@/services/wallet/notifyPassUpdated.service', () => ({
 }))
 jest.mock('@/services/wallet/firstStampEmail.service', () => ({ sendFirstStampEmailIfDue: jest.fn() }))
 
-import { juntarFichas, planearJunta, fichaVigente } from '@/services/dashboard/juntarFichas.service'
+import { juntarFichas, planearJunta } from '@/services/dashboard/juntarFichas.service'
+import { fichaVigente } from '@/services/customer/fichaVigente'
 import { notifyCustomerPassUpdated } from '@/services/wallet/notifyPassUpdated.service'
 import { findCustomerIdByPhone } from '@/services/public/customerPhoneLookup'
 import { fichaConContacto } from '@/services/public/sesionDeCliente.service'
@@ -365,7 +366,7 @@ describe('D13 · juntar las fichas dobles del mismo cliente (integration, real D
     expect((await prisma.creditItemBalance.findUniqueOrThrow({ where: { id: compra.itemBalances[0].id } })).remainingQuantity).toBe(4)
   })
 
-  it('repetirlo no junta dos veces; y lo que llegó TARDE a la que se fue (venta sin red) se pasa al correrlo otra vez', async () => {
+  it('repetirlo no junta dos veces; lo que llega TARDE con el id de la que se fue cae en la que quedó, y la revisión pasa lo que un escritor viejo dejó', async () => {
     const numero = tel()
     const queda = await ficha({ firstName: 'Dani', phone: numero })
     const seVa = await ficha({ phone: `+52${numero}` })
@@ -381,13 +382,20 @@ describe('D13 · juntar las fichas dobles del mismo cliente (integration, real D
     expect(await foto(queda.id)).toEqual(despues)
     expect(await prisma.activityLog.count({ where: { venueId, entityId: queda.id, action: 'CUSTOMERS_MERGED' } })).toBe(1)
 
-    // Una venta sin red con el id de la que se fue llega al día siguiente (la caja la reproduce tal cual).
+    // Una venta sin red con el id de la que se fue llega al día siguiente (la caja la reproduce tal cual): la base la guarda en la
+    // que quedó. El helper además suma el contador de la que se fue, como lo haría un escritor que no pasa por el candado.
     await venta(seVa.id, 60, { puntos: 60 })
-    expect((await planearJunta(grupo)).resumen?.barrido).toBe(true)
+    expect(await prisma.order.count({ where: { customerId: seVa.id } })).toBe(0)
+    expect(await prisma.loyaltyTransaction.count({ where: { customerId: seVa.id } })).toBe(0)
+    expect((await prisma.customer.findUniqueOrThrow({ where: { id: seVa.id } })).loyaltyPoints).toBe(60)
+
+    // La revisión lo encuentra y lo pasa: las dos cuadran con su libro.
+    const plan = await planearJunta(grupo)
+    expect(plan.frenos).toEqual([])
+    expect(plan.resumen?.barrido).toBe(true)
     expect((await juntarFichas(grupo, { motivo: MOTIVO })).juntadas).toBe(true)
     expect(await puntosCuadran(queda.id)).toBe(200)
     expect(await puntosCuadran(seVa.id)).toBe(0)
-    expect(await prisma.order.count({ where: { customerId: seVa.id } })).toBe(0)
     expect(await prisma.activityLog.count({ where: { venueId, entityId: queda.id, action: 'CUSTOMERS_MERGE_SWEPT' } })).toBe(1)
   })
 

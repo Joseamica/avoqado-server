@@ -1,7 +1,7 @@
 import { Request, Response, NextFunction } from 'express'
 import prisma from '../../utils/prismaClient'
 import { NotFoundError } from '../../errors/AppError'
-import { fichaVigente } from '../../services/dashboard/juntarFichas.service'
+import { fichaVigente } from '../../services/customer/fichaVigente'
 import { issueApplePass } from '../../services/wallet/walletPass.service'
 import { buildAndSignPassForCustomer } from '../../services/wallet/issuePass.service'
 import { getPublicCardInfo } from '../../services/wallet/publicCardInfo.service'

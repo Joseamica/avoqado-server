@@ -10,7 +10,6 @@
  * Lo corre `scripts/juntar-fichas-dobles.ts` (B, una sola vez). El botón del panel (A), si algún día se pide, llama a lo mismo.
  */
 import { Prisma, type Customer } from '@prisma/client'
-import prisma from '@/utils/prismaClient'
 import logger from '@/config/logger'
 import { withDeadlockRetry, type TxConReintento } from '@/utils/serializableRetry'
 import { phonesMatch } from '@/utils/phone'
@@ -149,11 +148,22 @@ async function revisarEnTx(tx: Prisma.TransactionClient, g: GrupoAJuntar): Promi
       freno(s.id, 'su cuenta entra con un correo que no pasa a la que queda')
   }
 
+  // Puntos: el saldo debe ser su libro. En un barrido se cuadran JUNTAS la que queda y las ya juntadas: lo tardío llega al libro de
+  // la que quedó (lo cambia la base al guardar) y, si un escritor viejo sumó el contador en la que se fue, aquí se pasa.
+  const barridas = seVan.filter(x => x.barrido).map(x => x.ficha)
+  const sumaDeLibros = async (ids: string[]) =>
+    (await tx.loyaltyTransaction.aggregate({ where: { customerId: { in: ids } }, _sum: { points: true } }))._sum.points ?? 0
+  for (const f of [...(barridas.length ? [] : [queda]), ...seVan.filter(x => !x.barrido).map(x => x.ficha)])
+    if ((await sumaDeLibros([f.id])) !== f.loyaltyPoints) freno(f.id, 'sus puntos no cuadran con su libro de puntos')
+  if (barridas.length) {
+    const fichasDelBarrido = [queda, ...barridas]
+    const saldos = fichasDelBarrido.reduce((n, f) => n + f.loyaltyPoints, 0)
+    if ((await sumaDeLibros(fichasDelBarrido.map(f => f.id))) !== saldos) freno(queda.id, 'sus puntos no cuadran con su libro de puntos')
+  }
+
   for (const f of [queda, ...seVan.map(x => x.ficha)]) {
     const esLaQueQueda = f.id === queda.id
-    // Puntos: el saldo debe ser su libro, y sólo movimientos de ganar (el vencimiento por inactividad lee las fechas).
-    const libro = await tx.loyaltyTransaction.aggregate({ where: { customerId: f.id }, _sum: { points: true } })
-    if ((libro._sum.points ?? 0) !== f.loyaltyPoints) freno(f.id, 'sus puntos no cuadran con su libro de puntos')
+    // Sólo movimientos de ganar (el vencimiento por inactividad lee las fechas).
     const otros = await tx.loyaltyTransaction.count({
       where: { customerId: f.id, type: esLaQueQueda ? 'EXPIRE' : { not: 'EARN' } },
     })
@@ -423,16 +433,4 @@ export async function juntarFichas(g: GrupoAJuntar, o: { motivo: string; actorSt
     )
   }
   return r
-}
-
-/**
- * La ficha vigente de un id, para lo que llega con un id viejo (la liga del pase): si se juntó con otra, la que quedó; null si no
- * existe en ese negocio o está dada de baja sin apuntador (eliminada en el panel). Juntar frena las cadenas, así que es un salto.
- */
-export async function fichaVigente(venueId: string, customerId: string): Promise<string | null> {
-  const c = await prisma.customer.findFirst({ where: { id: customerId, venueId }, select: { active: true, juntadaConId: true } })
-  if (!c) return null
-  if (!c.juntadaConId) return c.active ? customerId : null
-  const queda = await prisma.customer.findFirst({ where: { id: c.juntadaConId, venueId, active: true }, select: { id: true } })
-  return queda?.id ?? null
 }
