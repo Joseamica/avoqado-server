@@ -369,6 +369,30 @@ describe('los botones de VENCE sin tarjeta', () => {
     expect(sugerenciaDeSubida).toHaveBeenCalledWith(V, alas920('2026-12-28'))
   })
 
+  it('VENCE_7D con transferencia, anual y sugerencia: el correo real pinta los botones en orden, debajo de las líneas', async () => {
+    ;(sugerenciaDeSubida as jest.Mock).mockResolvedValue({ planId: 'PREMIUM', planName: 'Premium' })
+    await pasada(alas920('2026-12-28'))
+    const orden = ['Pagar con tarjeta', 'Pagar por transferencia', 'Ya te pagué', 'Hablar con alguien', 'Paga 12 meses', 'Sube a Premium']
+    expect(etiquetas()).toEqual(orden)
+    // La plantilla de verdad, con lo que armó el servicio.
+    const real = jest.requireActual('@/services/email.service').default
+    const salida = jest.spyOn(real, 'sendEmail').mockResolvedValue(true)
+    try {
+      await real.sendAvisoDelPlanEmail('duena@example.com', enviado())
+      const { html, text } = salida.mock.calls[0][0] as { html: string; text: string }
+      const ligas = [...html.matchAll(/<a\b[^>]*>\s*([^<]*?)\s*<\/a>/g)].map(m => m[1]).filter(t => orden.includes(t))
+      expect(ligas).toEqual(orden)
+      const ultimaLinea = html.indexOf(enviado().lineas.slice(-1)[0])
+      expect(ultimaLinea).toBeGreaterThan(0)
+      expect(html.indexOf('Pagar con tarjeta')).toBeGreaterThan(ultimaLinea)
+      const enTexto = orden.map(l => text.indexOf(`${l}: `))
+      expect(enTexto.every(i => i >= 0)).toBe(true)
+      expect([...enTexto].sort((a, b) => a - b)).toEqual(enTexto)
+    } finally {
+      salida.mockRestore()
+    }
+  })
+
   it('si la sugerencia lanza (oferta rota), el correo sale igual sin «Sube a…»', async () => {
     ;(sugerenciaDeSubida as jest.Mock).mockRejectedValue(new Error('503'))
     expect(await pasada(alas920('2026-12-28'))).toEqual({ enviados: 1 })

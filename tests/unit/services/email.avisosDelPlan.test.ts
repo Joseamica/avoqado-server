@@ -33,15 +33,15 @@ describe('sendAvisoDelPlanEmail', () => {
     expect(o.idempotencyKey).toBe(datos.idempotencyKey)
   })
 
-  it('el primer botón es el principal, el segundo el de borde y los demás ligas en el cuerpo, en orden', async () => {
+  it('el primer botón es el principal, el segundo el de borde y los demás debajo de ellos, todos tras las líneas y en orden', async () => {
     await emailService.sendAvisoDelPlanEmail('duena@example.com', datos)
     const { html } = enviado()
     const pos = (t: string) => html.indexOf(t)
-    // Las ligas del cuerpo van debajo de las líneas; los dos botones, en el bloque del botón.
-    expect(pos('Ya te pagué')).toBeGreaterThan(pos('Para seguir con él'))
-    expect(pos('Sube a &lt;Premium&gt;')).toBeGreaterThan(pos('Ya te pagué'))
-    expect(pos('Pagar con tarjeta')).toBeGreaterThan(pos('Sube a &lt;Premium&gt;'))
+    // Las líneas primero; luego el botón grande, el de borde y las demás ligas, en el orden en que llegan.
+    expect(pos('Pagar con tarjeta')).toBeGreaterThan(pos('Para seguir con él'))
     expect(pos('Pagar por transferencia')).toBeGreaterThan(pos('Pagar con tarjeta'))
+    expect(pos('Ya te pagué')).toBeGreaterThan(pos('Pagar por transferencia'))
+    expect(pos('Sube a &lt;Premium&gt;')).toBeGreaterThan(pos('Ya te pagué'))
     expect(html).toContain(`href="${base}?accion=tarjeta"`)
     expect(html).toContain('border: 1px solid #000') // el segundo botón, con borde
   })
