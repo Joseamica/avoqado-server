@@ -551,7 +551,9 @@ describe('CreditPack Public Service', () => {
       ).rejects.toThrow(/limite/i)
 
       expect(prismaMock.creditPackPurchase.count).toHaveBeenCalledWith(
-        expect.objectContaining({ where: expect.objectContaining({ customerId: 'c_sesion' }) }),
+        expect.objectContaining({
+          where: expect.objectContaining({ OR: [{ customerId: 'c_sesion' }, { customer: { juntadas: { some: { id: 'c_sesion' } } } }] }),
+        }),
       )
       expect(prismaMock.customer.findFirst).not.toHaveBeenCalled()
     })
@@ -579,7 +581,9 @@ describe('CreditPack Public Service', () => {
       )
 
       expect(prismaMock.creditPackPurchase.count).toHaveBeenCalledWith(
-        expect.objectContaining({ where: expect.objectContaining({ customerId: 'c-correo' }) }),
+        expect.objectContaining({
+          where: expect.objectContaining({ OR: [{ customerId: 'c-correo' }, { customer: { juntadas: { some: { id: 'c-correo' } } } }] }),
+        }),
       )
     })
 
@@ -595,7 +599,9 @@ describe('CreditPack Public Service', () => {
       await expect(createCheckoutSession(VENUE_ID, PACK_ID, 'otro@x.com', '55 5123 4567', successUrl, cancelUrl)).rejects.toThrow(/limite/i)
 
       expect(prismaMock.creditPackPurchase.count).toHaveBeenCalledWith(
-        expect.objectContaining({ where: expect.objectContaining({ customerId: 'c-viejo' }) }),
+        expect.objectContaining({
+          where: expect.objectContaining({ OR: [{ customerId: 'c-viejo' }, { customer: { juntadas: { some: { id: 'c-viejo' } } } }] }),
+        }),
       )
     })
   })
