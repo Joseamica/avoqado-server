@@ -28,6 +28,7 @@ import { esApartadoInvalido } from '@/services/reservation/appointmentSlotHold.s
 import { avisarCitaConfirmada } from '@/services/reservation/avisoDeCitaConfirmada'
 import { bloqueDeJson, solicitudDeJson, type SolicitudDeCita } from '@/services/reservation/citaPorPagar.tipos'
 import { normalizeBookedProductIds } from '@/services/reservation/resolveAppointmentWindow'
+import { idVigente } from '@/services/customer/fichaVigente'
 
 /** UNA lectura de la sesión en Stripe (con la cuenta conectada), la misma para el aviso, el GET y el barrido (A3). */
 export interface LecturaDelPago {
@@ -183,7 +184,8 @@ export async function crearCitaPagada(
 /** ¿La cuenta de la clienta está desactivada en este negocio? Una invitada (sin cuenta) o una ficha borrada no cuentan. */
 async function cuentaDesactivada(venueId: string, customerId: string | null | undefined): Promise<boolean> {
   if (!customerId) return false
-  const cuenta = await prisma.customer.findFirst({ where: { id: customerId, venueId }, select: { active: true } })
+  // hz:95925cb6:D13 (Codex r6 #1): si su ficha se juntó con otra mientras pagaba, decide la que quedó (la cita nace en ella).
+  const cuenta = await prisma.customer.findFirst({ where: { id: await idVigente(venueId, customerId), venueId }, select: { active: true } })
   return cuenta?.active === false
 }
 
