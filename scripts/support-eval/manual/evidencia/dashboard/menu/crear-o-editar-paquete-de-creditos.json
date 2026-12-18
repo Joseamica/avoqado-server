@@ -1,8 +1,8 @@
 {
   "pagina": "dashboard/menu/crear-o-editar-paquete-de-creditos",
   "sourceRepo": "avoqado-web-dashboard",
-  "sourceRef": "5f0f3e935a0930271840ac1d0f4627fdcf6f5df7",
-  "version": "main",
+  "sourceRef": "6c11df8439b867b8a60e8c66b7e226ef4b4217b6",
+  "version": "develop (PR #672, sin publicar; hz:79185340:D6)",
   "pasos": [
     {
       "paso": 1,
@@ -37,19 +37,19 @@
     {
       "paso": 1,
       "archivo": "src/pages/CreditPacks/CreditPacks.tsx",
-      "linea": 346,
+      "linea": 348,
       "cita": "{t('actions.create')}"
     },
     {
       "paso": 1,
       "archivo": "src/locales/es/creditPacks.json",
-      "linea": 106,
+      "linea": 110,
       "cita": "\"create\": \"Crear Paquete\","
     },
     {
       "paso": 2,
       "archivo": "src/pages/CreditPacks/CreditPackForm.tsx",
-      "linea": 359,
+      "linea": 392,
       "cita": "<FormLabel>{t('form.fields.name')}</FormLabel>"
     },
     {
@@ -61,7 +61,7 @@
     {
       "paso": 2,
       "archivo": "src/pages/CreditPacks/CreditPackForm.tsx",
-      "linea": 392,
+      "linea": 425,
       "cita": "<FormLabel>{t('form.fields.price')}</FormLabel>"
     },
     {
@@ -79,55 +79,55 @@
     {
       "paso": 2,
       "archivo": "src/locales/es/creditPacks.json",
-      "linea": 36,
+      "linea": 37,
       "cita": "\"maxPerCustomer\": \"Máximo por Cliente\","
     },
     {
       "paso": 3,
       "archivo": "src/pages/CreditPacks/CreditPackForm.tsx",
-      "linea": 496,
+      "linea": 562,
       "cita": "<h3 className=\"font-medium text-sm\">{t('form.badgeTitle')}</h3>"
     },
     {
       "paso": 3,
       "archivo": "src/locales/es/creditPacks.json",
-      "linea": 66,
+      "linea": 70,
       "cita": "\"badgeTitle\": \"Destacar este paquete (opcional)\","
     },
     {
       "paso": 3,
       "archivo": "src/pages/CreditPacks/CreditPackForm.tsx",
-      "linea": 500,
+      "linea": 566,
       "cita": "<Label htmlFor=\"credit-pack-badge-text\">{t('form.fields.badgeText')}</Label>"
     },
     {
       "paso": 3,
       "archivo": "src/locales/es/creditPacks.json",
-      "linea": 43,
+      "linea": 44,
       "cita": "\"badgeText\": \"Etiqueta (opcional)\""
     },
     {
       "paso": 3,
       "archivo": "src/pages/CreditPacks/CreditPackForm.tsx",
-      "linea": 115,
+      "linea": 116,
       "cita": "const BADGE_TEXT_MAX = 40"
     },
     {
       "paso": 3,
       "archivo": "src/pages/CreditPacks/CreditPackForm.tsx",
-      "linea": 504,
+      "linea": 570,
       "cita": "maxLength={BADGE_TEXT_MAX}"
     },
     {
       "paso": 3,
       "archivo": "src/locales/es/creditPacks.json",
-      "linea": 52,
+      "linea": 53,
       "cita": "\"badgeText\": \"Más popular\""
     },
     {
       "paso": 3,
       "archivo": "src/pages/CreditPacks/CreditPackForm.tsx",
-      "linea": 513,
+      "linea": 579,
       "cita": "{CREDIT_PACK_BADGE_ICONS.map(name => {"
     },
     {
@@ -139,139 +139,139 @@
     {
       "paso": 3,
       "archivo": "src/pages/CreditPacks/CreditPackForm.tsx",
-      "linea": 543,
+      "linea": 609,
       "cita": "<span>{t('form.badgePreview')}</span>"
     },
     {
       "paso": 3,
       "archivo": "src/locales/es/creditPacks.json",
-      "linea": 69,
+      "linea": 73,
       "cita": "\"badgePreview\": \"Vista previa\","
     },
     {
       "paso": 4,
       "archivo": "src/pages/CreditPacks/CreditPackForm.tsx",
-      "linea": 564,
+      "linea": 630,
       "cita": "<h3 className=\"font-medium text-sm\">{t('form.fields.items')}</h3>"
     },
     {
       "paso": 4,
       "archivo": "src/locales/es/creditPacks.json",
-      "linea": 38,
+      "linea": 39,
       "cita": "\"items\": \"Productos del paquete\","
     },
     {
       "paso": 4,
       "archivo": "src/pages/CreditPacks/CreditPackForm.tsx",
-      "linea": 596,
+      "linea": 662,
       "cita": "<FormLabel>{t('form.fields.product')}</FormLabel>"
     },
     {
       "paso": 4,
       "archivo": "src/locales/es/creditPacks.json",
-      "linea": 40,
+      "linea": 41,
       "cita": "\"product\": \"Producto\","
     },
     {
       "paso": 4,
       "archivo": "src/pages/CreditPacks/CreditPackForm.tsx",
-      "linea": 624,
+      "linea": 690,
       "cita": "<FormLabel>{t('form.fields.quantity')}</FormLabel>"
     },
     {
       "paso": 4,
       "archivo": "src/locales/es/creditPacks.json",
-      "linea": 41,
+      "linea": 42,
       "cita": "\"quantity\": \"Cantidad\""
     },
     {
       "paso": 4,
       "archivo": "src/pages/CreditPacks/CreditPackForm.tsx",
-      "linea": 570,
+      "linea": 636,
       "cita": "onClick={() => append({ productId: '', quantity: 1, unlimited: false })}"
     },
     {
       "paso": 4,
       "archivo": "src/locales/es/creditPacks.json",
-      "linea": 39,
+      "linea": 40,
       "cita": "\"addItem\": \"Agregar producto\","
     },
     {
       "paso": 4,
       "archivo": "src/pages/CreditPacks/CreditPackForm.tsx",
-      "linea": 657,
+      "linea": 723,
       "cita": "<FormLabel>{t('form.fields.unlimited')}</FormLabel>"
     },
     {
       "paso": 4,
       "archivo": "src/locales/es/creditPacks.json",
-      "linea": 42,
+      "linea": 43,
       "cita": "\"unlimited\": \"Ilimitado\""
     },
     {
       "paso": 4,
       "archivo": "src/pages/CreditPacks/CreditPackForm.tsx",
-      "linea": 658,
+      "linea": 724,
       "cita": "<FormDescription>{t('form.unlimitedHelp')}</FormDescription>"
     },
     {
       "paso": 4,
       "archivo": "src/locales/es/creditPacks.json",
-      "linea": 65,
+      "linea": 66,
       "cita": "\"unlimitedHelp\": \"Personal: sólo a nombre de quien lo compra, un lugar por clase\""
     },
     {
       "paso": 4,
       "archivo": "src/pages/CreditPacks/CreditPackForm.tsx",
-      "linea": 610,
+      "linea": 676,
       "cita": "{!ilimitado && ("
     },
     {
       "paso": 4,
       "archivo": "src/pages/CreditPacks/CreditPackForm.tsx",
-      "linea": 132,
+      "linea": 136,
       "cita": "? { productId: item.productId, unlimited: true }"
     },
     {
       "paso": 5,
       "archivo": "src/pages/CreditPacks/CreditPackForm.tsx",
-      "linea": 326,
+      "linea": 359,
       "cita": "{mutation.isPending ? tCommon('saving') : t('actions.save')}"
     },
     {
       "paso": 5,
       "archivo": "src/locales/es/creditPacks.json",
-      "linea": 109,
+      "linea": 113,
       "cita": "\"save\": \"Guardar Cambios\","
     },
     {
       "paso": 5,
       "archivo": "src/pages/CreditPacks/CreditPackForm.tsx",
-      "linea": 299,
+      "linea": 332,
       "cita": "title: isEditing ? t('toasts.updateSuccess') : t('toasts.createSuccess'),"
     },
     {
       "paso": 5,
       "archivo": "src/locales/es/creditPacks.json",
-      "linea": 146,
+      "linea": 150,
       "cita": "\"createSuccess\": \"Paquete de créditos creado exitosamente\","
     },
     {
       "paso": 6,
       "archivo": "src/pages/CreditPacks/CreditPacks.tsx",
-      "linea": 303,
+      "linea": 305,
       "cita": "<MoreHorizontal className=\"h-4 w-4\" />"
     },
     {
       "paso": 6,
       "archivo": "src/pages/CreditPacks/CreditPacks.tsx",
-      "linea": 308,
+      "linea": 310,
       "cita": "<DropdownMenuItem onClick={() => openEdit(row.original.id)} className=\"cursor-pointer\">"
     },
     {
       "paso": 6,
       "archivo": "src/locales/es/creditPacks.json",
-      "linea": 107,
+      "linea": 111,
       "cita": "\"edit\": \"Editar\","
     }
   ],
@@ -289,7 +289,7 @@
     {
       "permiso": "creditPacks:create",
       "archivo": "src/pages/CreditPacks/CreditPacks.tsx",
-      "linea": 343
+      "linea": 345
     },
     {
       "permiso": "creditPacks:create",
@@ -299,7 +299,7 @@
     {
       "permiso": "creditPacks:update",
       "archivo": "src/pages/CreditPacks/CreditPacks.tsx",
-      "linea": 307
+      "linea": 309
     },
     {
       "permiso": "creditPacks:update",
@@ -318,42 +318,42 @@
     {
       "ruta": "Problema: regla del nombre",
       "archivo": "src/pages/CreditPacks/CreditPackForm.tsx",
-      "linea": 356
+      "linea": 389
     },
     {
       "ruta": "Problema: texto del nombre",
       "archivo": "src/locales/es/creditPacks.json",
-      "linea": 55
+      "linea": 56
     },
     {
       "ruta": "Problema: regla del precio",
       "archivo": "src/pages/CreditPacks/CreditPackForm.tsx",
-      "linea": 387
+      "linea": 420
     },
     {
       "ruta": "Problema: texto del precio",
       "archivo": "src/locales/es/creditPacks.json",
-      "linea": 56
+      "linea": 57
     },
     {
       "ruta": "Problema: regla del producto",
       "archivo": "src/pages/CreditPacks/CreditPackForm.tsx",
-      "linea": 593
+      "linea": 659
     },
     {
       "ruta": "Problema: texto del producto",
       "archivo": "src/locales/es/creditPacks.json",
-      "linea": 59
+      "linea": 60
     },
     {
       "ruta": "Problema: el error trae la razón del SERVIDOR",
       "archivo": "src/pages/CreditPacks/CreditPackForm.tsx",
-      "linea": 307
+      "linea": 340
     },
     {
       "ruta": "Problema: texto por omisión",
       "archivo": "src/locales/es/creditPacks.json",
-      "linea": 152
+      "linea": 156
     },
     {
       "ruta": "Problema: título del error",
@@ -368,12 +368,12 @@
     {
       "ruta": "Ilimitado: con un renglón Ilimitado, Días de Validez es obligatorio (regla)",
       "archivo": "src/pages/CreditPacks/CreditPackForm.tsx",
-      "linea": 444
+      "linea": 477
     },
     {
       "ruta": "Ilimitado: texto debajo de Días de Validez",
       "archivo": "src/locales/es/creditPacks.json",
-      "linea": 63
+      "linea": 64
     },
     {
       "ruta": "Ilimitado: el SERVIDOR exige la vigencia al crear",
@@ -388,47 +388,47 @@
     {
       "ruta": "Ilimitado: compras dicen «Ilimitado · vence el … · usó N»",
       "archivo": "src/pages/CreditPacks/CreditPackPurchases.tsx",
-      "linea": 216
+      "linea": 219
     },
     {
       "ruta": "Ilimitado: compra reembolsada dice «Ilimitado · reembolsado»",
       "archivo": "src/pages/CreditPacks/CreditPackPurchases.tsx",
-      "linea": 215
+      "linea": 216
     },
     {
       "ruta": "Ilimitado: texto de compras",
       "archivo": "src/locales/es/creditPacks.json",
-      "linea": 184
+      "linea": 192
     },
     {
       "ruta": "Ilimitado: texto reembolsado",
       "archivo": "src/locales/es/creditPacks.json",
-      "linea": 185
+      "linea": 193
     },
     {
       "ruta": "Ilimitado: ficha de la clienta con el mismo texto",
       "archivo": "src/pages/Customers/CustomerDetail.tsx",
-      "linea": 679
+      "linea": 685
     },
     {
       "ruta": "Ilimitado: faltas en la compra",
       "archivo": "src/pages/CreditPacks/CreditPackPurchases.tsx",
-      "linea": 248
+      "linea": 251
     },
     {
       "ruta": "Ilimitado: texto de faltas",
       "archivo": "src/locales/es/creditPacks.json",
-      "linea": 187
+      "linea": 197
     },
     {
       "ruta": "Ilimitado: sin Ajustar Balance en un Ilimitado",
       "archivo": "src/pages/CreditPacks/CreditPackPurchases.tsx",
-      "linea": 233
+      "linea": 236
     },
     {
       "ruta": "Ilimitado: texto de Ajustar Balance",
       "archivo": "src/locales/es/creditPacks.json",
-      "linea": 113
+      "linea": 117
     },
     {
       "ruta": "Ilimitado: textos del SERVIDOR que ve la clienta o el panel (personal, misma clase, nombre ligado, titular, ajuste, vigencia, panel actualizado)",
@@ -443,7 +443,7 @@
     {
       "ruta": "Destacado: la etiqueta sale arriba del paquete en la página de reservas (texto de ayuda)",
       "archivo": "src/locales/es/creditPacks.json",
-      "linea": 67
+      "linea": 71
     },
     {
       "ruta": "Destacado: la página de reservas pinta la etiqueta con su ícono arriba del paquete; sin etiqueta no hay destacado",
@@ -453,32 +453,32 @@
     {
       "ruta": "Destacado: los nombres de los seis íconos",
       "archivo": "src/locales/es/creditPacks.json",
-      "linea": 70
+      "linea": 74
     },
     {
       "ruta": "Destacado: sin etiqueta el ícono no se guarda",
       "archivo": "src/pages/CreditPacks/CreditPackForm.tsx",
-      "linea": 274
+      "linea": 301
     },
     {
       "ruta": "Destacado: tocar el ícono elegido lo quita; tocar otro lo cambia",
       "archivo": "src/pages/CreditPacks/CreditPackForm.tsx",
-      "linea": 527
+      "linea": 593
     },
     {
       "ruta": "Destacado: borrar la etiqueta y guardar quita el destacado (texto e ícono)",
       "archivo": "src/pages/CreditPacks/CreditPackForm.tsx",
-      "linea": 288
+      "linea": 318
     },
     {
       "ruta": "Problema: los íconos se apagan mientras no hay etiqueta",
       "archivo": "src/pages/CreditPacks/CreditPackForm.tsx",
-      "linea": 524
+      "linea": 590
     },
     {
       "ruta": "Problema: texto «Escribe primero la etiqueta»",
       "archivo": "src/locales/es/creditPacks.json",
-      "linea": 68
+      "linea": 72
     },
     {
       "ruta": "D5: cada producto del paquete debe aceptar paquetes y no estar borrado (caja)",
@@ -513,22 +513,22 @@
     {
       "ruta": "Problema: «No se vende» en la lista, sólo si está a la venta",
       "archivo": "src/pages/CreditPacks/CreditPacks.tsx",
-      "linea": 270
+      "linea": 272
     },
     {
       "ruta": "Problema: texto «No se vende»",
       "archivo": "src/locales/es/creditPacks.json",
-      "linea": 217
+      "linea": 227
     },
     {
       "ruta": "Problema: debajo de «No se vende» dice qué la frena",
       "archivo": "src/pages/CreditPacks/CreditPacks.tsx",
-      "linea": 277
+      "linea": 279
     },
     {
       "ruta": "Problema: texto del detalle (incluye la clase borrada)",
       "archivo": "src/locales/es/creditPacks.json",
-      "linea": 218
+      "linea": 228
     },
     {
       "ruta": "Problema: quien ya lo compró no puede usar ese saldo en esa clase (reservas filtra los saldos)",
@@ -548,27 +548,27 @@
     {
       "ruta": "Problema: «Sólo en caja» si una clase no está disponible",
       "archivo": "src/pages/CreditPacks/CreditPacks.tsx",
-      "linea": 281
+      "linea": 283
     },
     {
       "ruta": "Problema: texto «Sólo en caja»",
       "archivo": "src/locales/es/creditPacks.json",
-      "linea": 221
+      "linea": 231
     },
     {
       "ruta": "Problema: texto del detalle de «Sólo en caja»",
       "archivo": "src/locales/es/creditPacks.json",
-      "linea": 222
+      "linea": 232
     },
     {
       "ruta": "Máximo por Cliente: vacío al editar se guarda como sin tope (null)",
       "archivo": "src/pages/CreditPacks/CreditPackForm.tsx",
-      "linea": 286
+      "linea": 316
     },
     {
       "ruta": "Máximo por Cliente: texto «déjalo vacío para no poner límite»",
       "archivo": "src/locales/es/creditPacks.json",
-      "linea": 62
+      "linea": 63
     },
     {
       "ruta": "Máximo por Cliente: el SERVIDOR acepta null al editar (quita el tope)",
@@ -614,6 +614,41 @@
       "ruta": "Desde la primera clase: el correo de compra dice «Empieza en tu primera clase · N días»",
       "archivo": "avoqado-server/src/services/email.service.ts",
       "linea": 5024
+    },
+    {
+      "ruta": "Desde la primera clase: el interruptor «Contar los días desde la primera clase reservada», debajo de Días de Validez",
+      "archivo": "src/pages/CreditPacks/CreditPackForm.tsx",
+      "linea": 533
+    },
+    {
+      "ruta": "Desde la primera clase: el texto del interruptor",
+      "archivo": "src/locales/es/creditPacks.json",
+      "linea": 36
+    },
+    {
+      "ruta": "Desde la primera clase: sin días de validez el interruptor sale apagado",
+      "archivo": "src/pages/CreditPacks/CreditPackForm.tsx",
+      "linea": 547
+    },
+    {
+      "ruta": "Desde la primera clase: «Pon primero los días de validez»",
+      "archivo": "src/locales/es/creditPacks.json",
+      "linea": 69
+    },
+    {
+      "ruta": "Desde la primera clase: «Usar otro crédito del paquete también los empieza»",
+      "archivo": "src/locales/es/creditPacks.json",
+      "linea": 68
+    },
+    {
+      "ruta": "Desde la primera clase: en Compras, una compra sin estrenar dice «Empieza en su primera clase · N días»",
+      "archivo": "src/pages/CreditPacks/CreditPackPurchases.tsx",
+      "linea": 319
+    },
+    {
+      "ruta": "Desde la primera clase: el texto de la compra sin estrenar",
+      "archivo": "src/locales/es/creditPacks.json",
+      "linea": 183
     }
   ],
   "aparato": {
