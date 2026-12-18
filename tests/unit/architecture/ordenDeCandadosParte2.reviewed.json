@@ -1510,6 +1510,11 @@
       "etiqueta": "captureReferral",
       "cantidad": 1,
       "nota": "hz:95925cb6:D13 (Codex r7 #2): toma el candado de la clienta (candadoDeFichaEnTx, el mismo de la junta) y decide y guarda el referido en la misma transacción: una junta en curso termina antes. El cuerpo sólo lee y escribe la base (el programa, el código, el historial de la ficha que quedó y el referido); nada sale fuera."
+    },
+    "src/services/referrals/referralCapture.service.ts#validateReferralCode": {
+      "etiqueta": "validateReferralCode",
+      "cantidad": 1,
+      "nota": "hz:95925cb6:D13 (Codex r9 #1, r10 #1): la validación del código (el descuento del POS) toma el candado de la clienta (candadoDeFichaEnTx, el mismo de la junta) y lee con el tx: si la junta está a medias, la espera. Sólo lee la base; nada sale fuera."
     }
   },
   "efectosRevisados": {

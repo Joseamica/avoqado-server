@@ -14,6 +14,7 @@
 
 import {
   validateReferralCode,
+  validarCodigoEnTx,
   captureReferral,
   forceOverrideReferral,
   manualVoidReferral,
@@ -195,7 +196,7 @@ describe('referralCapture.service', () => {
       order: { findFirst: jest.fn().mockResolvedValue({ id: 'order_1' }), count: jest.fn().mockResolvedValue(0) },
       orderItem: { findFirst: jest.fn().mockResolvedValue(null) },
     }
-    const r = await validateReferralCode(
+    const r = await validarCodigoEnTx(
       { venueId: 'venue_1', referralCode: 'TESTMF-JOSE2K7', newCustomerId: 'cust_new', intendedOrderId: 'order_1' },
       tx as never,
     )

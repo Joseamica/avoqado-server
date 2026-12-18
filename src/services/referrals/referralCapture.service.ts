@@ -99,10 +99,20 @@ function rechazoDeValidacion(reason: ValidationReason): ValidationResult {
  * orders left PENDING with completed payments attached. `cancelOrder` in
  * `order.dashboard.service.ts` already guards with the same pair.
  */
-export async function validateReferralCode(input: ValidateInput, db: Prisma.TransactionClient = prisma): Promise<ValidationResult> {
-  // hz:95925cb6:D13 (Codex r6 #2): la ficha vieja de una clienta juntada decide como la que quedó (su historial y su código). Dentro
-  // de la captura ya llega resuelta bajo el candado de la clienta (Codex r7 #2).
-  if (db === prisma) input = { ...input, newCustomerId: await idVigente(input.venueId, input.newCustomerId) }
+export async function validateReferralCode(input: ValidateInput): Promise<ValidationResult> {
+  // hz:95925cb6:D13: la ficha vieja de una clienta juntada decide como la que quedó (su historial y su código; Codex r6 #2), con el
+  // candado de la clienta, el mismo de la junta: si la junta está a medias, la espera (r9 #1, r10 #1).
+  return withDeadlockRetry(
+    async tx => {
+      const ficha = await candadoDeFichaEnTx(tx, input.venueId, input.newCustomerId)
+      return validarCodigoEnTx({ ...input, newCustomerId: ficha.id }, tx)
+    },
+    { etiqueta: 'validateReferralCode' },
+  )
+}
+
+/** La validación, dentro de una transacción que ya tomó el candado de la clienta y resolvió su ficha (la captura, Codex r7 #2). */
+export async function validarCodigoEnTx(input: ValidateInput, db: Prisma.TransactionClient): Promise<ValidationResult> {
   const config = await db.referralProgramConfig.findUnique({
     where: { venueId: input.venueId },
     select: { active: true, newCustomerDiscountPercent: true },
@@ -237,7 +247,7 @@ export async function captureReferral(input: CaptureInput): Promise<Referral> {
   return withDeadlockRetry(
     async tx => {
       const ficha = await candadoDeFichaEnTx(tx, input.venueId, input.newCustomerId)
-      const validation = await validateReferralCode(
+      const validation = await validarCodigoEnTx(
         {
           venueId: input.venueId,
           referralCode: input.referralCode,

@@ -572,6 +572,49 @@ describe('Referral Program — end-to-end integration', () => {
     expect(await prisma.referral.count({ where: { venueId, referredCustomerId: { in: [vieja.id, queda.id] } } })).toBe(0)
   })
 
+  it('hz:95925cb6:D13 · Codex r9 #1 y r10 #1: validar el código (el descuento del POS) con la ficha vieja MIENTRAS corre la junta espera a la junta y decide con la que quedó', async () => {
+    await activateReferralProgram({
+      venueId,
+      newCustomerDiscountPercent: 10,
+      tier1ReferralsRequired: 7,
+      tier2ReferralsRequired: 12,
+      tier3ReferralsRequired: 20,
+      tiers: [
+        { tierLevel: 1, rewardType: 'PERCENT_COUPON', rewardPercent: 15 },
+        { tierLevel: 2, rewardType: 'PERCENT_COUPON', rewardPercent: 20 },
+        { tierLevel: 3, rewardType: 'PERCENT_COUPON', rewardPercent: 25 },
+      ],
+      rewardCouponExpiryDays: 90,
+      codePrefix: 'TESTSMOKE',
+    })
+    // La que quedó es la que tiene el código: con su propio código, la persona no es «clienta nueva» de nadie.
+    const queda = await prisma.customer.create({
+      data: { venueId, firstName: 'Queda', lastName: 'Valida', phone: '5599999015', referralCode: 'TESTSMOKE-JUNTA15' },
+    })
+    const vieja = await prisma.customer.create({ data: { venueId, firstName: 'Vieja', lastName: 'Valida' } })
+    let tomada!: () => void
+    let soltar!: () => void
+    const candadoTomado = new Promise<void>(r => (tomada = r))
+    const puedeTerminar = new Promise<void>(r => (soltar = r))
+    const junta = prisma.$transaction(
+      async tx => {
+        await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${venueId}), hashtext(${vieja.id}))`
+        await tx.$queryRaw`SELECT "id" FROM "Customer" WHERE "id" = ${vieja.id} FOR UPDATE`
+        await tx.customer.update({ where: { id: vieja.id }, data: { active: false, juntadaConId: queda.id } })
+        tomada()
+        await puedeTerminar
+      },
+      { timeout: 20000 },
+    )
+    await candadoTomado
+    // La CAJERA valida el código con la ficha vieja abierta: sin esperar a la junta, la vieja sale «clienta nueva».
+    const validacion = validateReferralCode({ venueId, referralCode: 'TESTSMOKE-JUNTA15', newCustomerId: vieja.id })
+    await new Promise(r => setTimeout(r, 400))
+    soltar()
+    await junta
+    expect(await validacion).toMatchObject({ valid: false, reason: 'SELF_REFERRAL' })
+  })
+
   it('anti-fraud: rejects code from another venue / unknown code', async () => {
     await activateReferralProgram({
       venueId,
