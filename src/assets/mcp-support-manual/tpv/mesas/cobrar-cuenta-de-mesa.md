@@ -11,8 +11,8 @@ gateKind: FEATURE
 money: true
 versionMin: 2.13.2
 sourceRepo: avoqado-tpv
-sourceRef: 8f90a3f8b0825265eaf0b51e6697a5d789a3ebb2
-deviceTested: 2026-12-16
+sourceRef: a34a2409ddd726a37ba1433782b5e0908ac2f4c2
+deviceTested: 2026-12-18
 keywords:
   - cobrar mesa
   - pagar la cuenta
