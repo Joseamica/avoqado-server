@@ -207,7 +207,13 @@ export class SubscriptionCancellationJob {
                 const yaPasoAGratis =
                   esPlan &&
                   !!(await tx.avisoDelPlan.findFirst({
-                    where: { venueId: venueFeature.venueId, tipo: 'PASO_A_GRATIS', createdAt: { gte: venueFeature.endDate ?? reloj } },
+                    // Sólo uno que salió o va a salir (r16 #2): uno FALLIDO o DESCARTADO no anunció nada.
+                    where: {
+                      venueId: venueFeature.venueId,
+                      tipo: 'PASO_A_GRATIS',
+                      estado: { in: ['PENDIENTE', 'ENVIADO'] },
+                      createdAt: { gte: venueFeature.endDate ?? reloj },
+                    },
                     select: { id: true },
                   }))
                 return { manda, yaPasoAGratis }

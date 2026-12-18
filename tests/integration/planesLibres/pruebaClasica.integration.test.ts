@@ -335,4 +335,22 @@ describe('ola 15 · el correo de prueba terminada no repite el «pasó a Gratis�
 
     expect(correosA(venue.name)).toHaveLength(1)
   }, 30_000)
+
+  it('(e) (r16 #2) un «pasó a Gratis» de después del fin que FALLÓ (nunca llegó) no la calla: «Tu prueba terminó» sale', async () => {
+    const { venue, finDeLaPrueba } = await conPruebaYCortesia()
+    await prisma.avisoDelPlan.create({
+      data: {
+        venueId: venue.id,
+        tipo: 'PASO_A_GRATIS',
+        paraFecha: new Date('2026-01-02T00:00:00.000Z'),
+        estado: 'FALLIDO',
+        intentos: 5,
+        createdAt: new Date(finDeLaPrueba + 1),
+      },
+    })
+
+    await vencerPruebas()
+
+    expect(correosA(venue.name)).toHaveLength(1)
+  }, 30_000)
 })

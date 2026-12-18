@@ -158,8 +158,14 @@ describe('ola 15 · el correo de prueba terminada no repite el «pasó a Gratis�
     expect(mockSincronizar).toHaveBeenCalledTimes(1)
     // Dentro de la transacción, bajo los candados y después del CAS y del tier.
     expect(avisoDelCorte().mock.invocationCallOrder[0]).toBeGreaterThan(mockSincronizar.mock.invocationCallOrder[0])
+    // Sólo un aviso que salió o va a salir (r16 #2): uno FALLIDO o DESCARTADO no anunció nada.
     expect(avisoDelCorte()).toHaveBeenCalledWith({
-      where: { venueId: 'v1', tipo: 'PASO_A_GRATIS', createdAt: { gte: new Date('2026-12-10T00:00:00Z') } },
+      where: {
+        venueId: 'v1',
+        tipo: 'PASO_A_GRATIS',
+        estado: { in: ['PENDIENTE', 'ENVIADO'] },
+        createdAt: { gte: new Date('2026-12-10T00:00:00Z') },
+      },
       select: { id: true },
     })
     expect(mockTrialEmail).not.toHaveBeenCalled()
