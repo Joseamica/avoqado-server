@@ -55,7 +55,7 @@ export async function buildAndSignPassForCustomer(venueId: string, customerId: s
   })
   if (!venue) return null
 
-  const customer = await prisma.customer.findFirst({ where: { id: customerId, venueId }, select: { id: true } })
+  const customer = await prisma.customer.findFirst({ where: { id: customerId, venueId, active: true }, select: { id: true } })
   if (!customer) return null
 
   const [pass, design, stamps] = await Promise.all([

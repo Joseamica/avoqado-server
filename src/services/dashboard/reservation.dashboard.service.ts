@@ -7,6 +7,7 @@ import { ALIVE_ORDER_EXCLUDED_STATUSES, cuentaUnidaDeLaLlegada } from '@/service
 import { CHOQUE_DE_ESPECIALISTA, MENSAJE_CHOQUE_DE_ESPECIALISTA } from '@/services/reservation/choqueDeEspecialista'
 import { Prisma, ReservationStatus, ReservationChannel, type Reservation } from '@prisma/client'
 import { BadRequestError, ConflictError, ForbiddenError, NotFoundError } from '../../errors/AppError'
+import { exigirClienteVivo } from '@/services/customers/clienteVivo'
 import prisma from '../../utils/prismaClient'
 import logger from '../../config/logger'
 import { logAction } from './activity-log.service'
@@ -418,6 +419,7 @@ export async function createReservation(
       if ((context.writeOrigin === 'PUBLIC' || context.writeOrigin === 'CONSUMER') && !context.skipCustomerApprovalGate) {
         await assertCustomerCanCreateReservation(tx, { customerId: data.customerId, venueId })
       }
+      if (data.customerId) await exigirClienteVivo(tx, venueId, data.customerId)
 
       const persistedSettings = await getReservationSettings(venueId, tx)
       const settings: ReservationConfig =
@@ -2887,6 +2889,8 @@ export async function rescheduleClassReservation(args: {
       await tx.$queryRaw`SELECT id FROM "Reservation" WHERE id = ${reservationId} AND "venueId" = ${venueId} FOR UPDATE`
       const reservation = await tx.reservation.findFirst({ where: { id: reservationId, venueId } })
       if (!reservation) throw new NotFoundError('Reservacion no encontrada')
+      // hz:575c6f3a:D1 (Codex código r3 #2): mover una reserva vieja de una ficha eliminada no le crea una reserva nueva.
+      if (reservation.customerId) await exigirClienteVivo(tx, venueId, reservation.customerId)
       if (!reservation.classSessionId) {
         throw new BadRequestError('Solo puedes cambiar de clase una reserva de clase')
       }

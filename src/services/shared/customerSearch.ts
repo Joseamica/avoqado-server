@@ -141,14 +141,14 @@ export function sqlDeIdsDeClientes(
 ): Prisma.Sql {
   const tope = opciones.tope ?? SEARCH_PREFILTER_CAP
   return Prisma.sql`SELECT "id" FROM "Customer"
-    WHERE "venueId" = ${venueId} AND ${condicionSqlDeBusqueda(busqueda)}${sqlDeFiltrosDeClientes(opciones.filtros ?? {})}
+    WHERE "venueId" = ${venueId} AND "active" AND ${condicionSqlDeBusqueda(busqueda)}${sqlDeFiltrosDeClientes(opciones.filtros ?? {})}
     ORDER BY "createdAt" DESC, "id" DESC LIMIT ${tope + 1}`
 }
 
 /** El total EXACTO de la MISMA búsqueda con los MISMOS filtros (sólo se corre cuando el prefiltro se pasó del tope). */
 export function sqlDeConteoDeClientes(venueId: string, busqueda: CustomerSearch, filtros: FiltrosDeClientes = {}): Prisma.Sql {
   return Prisma.sql`SELECT COUNT(*)::int AS "total" FROM "Customer"
-    WHERE "venueId" = ${venueId} AND ${condicionSqlDeBusqueda(busqueda)}${sqlDeFiltrosDeClientes(filtros)}`
+    WHERE "venueId" = ${venueId} AND "active" AND ${condicionSqlDeBusqueda(busqueda)}${sqlDeFiltrosDeClientes(filtros)}`
 }
 
 /**

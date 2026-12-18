@@ -85,7 +85,7 @@ export function registerStoreCreditTools(server: McpServer, scope: McpScope): vo
     async ({ venueId, customerId }) => {
       const base = guard.venueFilter(venueId)
       guard.requirePermission('customers:read', venueId)
-      const customer = await prisma.customer.findFirst({ where: { ...base, id: customerId }, select: { id: true } })
+      const customer = await prisma.customer.findFirst({ where: { ...base, id: customerId, active: true }, select: { id: true } })
       if (!customer) return text({ ok: false, code: 'CUSTOMER_NOT_FOUND', error: 'No se encontró el cliente de esta sucursal.' })
       const storeCredit = (await storeCreditDeClientes(prisma, venueId, [customerId])).get(customerId) ?? null
       return text({ venueId, customerId, storeCredit, saldo: (storeCredit?.balanceCents ?? 0) / 100 })

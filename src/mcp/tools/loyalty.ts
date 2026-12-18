@@ -75,7 +75,7 @@ export function registerLoyaltyTools(server: McpServer, scope: McpScope) {
       const gate = await planGateMessage(venueId, 'LOYALTY_PROGRAM', 'El programa de lealtad') // PRO tier
       if (gate) return text({ ok: false, planRequired: true, error: gate })
       const matches = await prisma.customer.findMany({
-        where: { ...base, ...personSearchWhere(search, { contact: true }) },
+        where: { ...base, active: true, ...personSearchWhere(search, { contact: true }) },
         select: { id: true, firstName: true, lastName: true },
         orderBy: { totalSpent: 'desc' },
         take: 5,
@@ -208,6 +208,7 @@ export function registerLoyaltyTools(server: McpServer, scope: McpScope) {
 
       const matches = await prisma.customer.findMany({
         where: {
+          active: true,
           ...base,
           ...personSearchWhere(search, { contact: true }),
         },
@@ -306,7 +307,7 @@ export function registerLoyaltyTools(server: McpServer, scope: McpScope) {
       if (motivo.length < 5 || motivo.length > 500) return text({ ok: false, error: 'El motivo debe tener de 5 a 500 caracteres.' })
 
       const matches = await prisma.customer.findMany({
-        where: { ...base, ...personSearchWhere(search, { contact: true }) },
+        where: { ...base, active: true, ...personSearchWhere(search, { contact: true }) },
         select: { id: true, firstName: true, lastName: true },
         orderBy: { totalSpent: 'desc' },
         take: 5,
@@ -450,6 +451,7 @@ export function registerLoyaltyTools(server: McpServer, scope: McpScope) {
 
       const matches = await prisma.customer.findMany({
         where: {
+          active: true,
           ...base,
           ...personSearchWhere(search, { contact: true }),
         },

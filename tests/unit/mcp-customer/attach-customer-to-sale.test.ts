@@ -154,7 +154,7 @@ describe('attach_customer_to_sale', () => {
   it('busca la venta y el cliente SÓLO en el venue pedido', async () => {
     await call({ venueId: 'v1', orderNumber: VENTA.orderNumber, customerId: 'cust-1' })
     expect(mockOrderFindMany.mock.calls[0][0].where).toMatchObject({ venueId: 'v1' })
-    expect(mockCustomerFindFirst.mock.calls[0][0].where).toEqual({ id: 'cust-1', venueId: 'v1' })
+    expect(mockCustomerFindFirst.mock.calls[0][0].where).toEqual({ id: 'cust-1', venueId: 'v1', active: true })
   })
 
   it('por paymentId también resuelve la venta del venue', async () => {

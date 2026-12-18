@@ -159,7 +159,7 @@ export function registerLateStampTools(server: McpServer, scope: McpScope) {
         if (!venta) return text({ ok: false, error: NO_ENCONTRE_LA_VENTA })
 
         const cliente = await prisma.customer.findFirst({
-          where: { id: customerId, venueId },
+          where: { id: customerId, venueId, active: true },
           select: { id: true, firstName: true, lastName: true, phone: true },
         })
         if (!cliente) return text({ ok: false, error: NO_EXISTE_EL_CLIENTE })

@@ -11,6 +11,7 @@
 
 import { NextFunction, Request, Response } from 'express'
 import * as customerService from '@/services/dashboard/customer.dashboard.service'
+import { previewEliminacion } from '@/services/customers/eliminarCliente'
 
 /**
  * GET /api/dashboard/:venueId/customers
@@ -122,10 +123,21 @@ export async function updateCustomer(req: Request, res: Response, next: NextFunc
 export async function deleteCustomer(req: Request, res: Response, next: NextFunction): Promise<void> {
   try {
     const { venueId, customerId } = req.params
+    const { userId } = (req as any).authContext
 
-    const result = await customerService.deleteCustomer(venueId, customerId)
+    const result = await customerService.deleteCustomer(venueId, customerId, userId)
 
     res.status(200).json(result)
+  } catch (error) {
+    next(error)
+  }
+}
+
+/** GET …/customers/:customerId/deletion-preview — lo que ve el diálogo de «Eliminar cliente» (hz:575c6f3a:D1). */
+export async function getCustomerDeletionPreview(req: Request, res: Response, next: NextFunction): Promise<void> {
+  try {
+    const { venueId, customerId } = req.params
+    res.status(200).json(await previewEliminacion(venueId, customerId))
   } catch (error) {
     next(error)
   }

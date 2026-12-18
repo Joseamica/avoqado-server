@@ -676,7 +676,7 @@
       "gateKind": "FEATURE"
     },
     "dashboard/clientes/eliminar-cliente-o-grupo": {
-      "sha256": "caa664f3e07cf67e60924cad4e85c2c5674377f4991e6ca8b53dc7c3f8cbf120",
+      "sha256": "63b26eba334e3ed3196c2ece0ab8988fb01344f2a6670f82f89e1575c1d9b72d",
       "requiredPermissions": [
         "customers:read"
       ]

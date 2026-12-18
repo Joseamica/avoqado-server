@@ -42,6 +42,7 @@ import { avisarClaseCancelada } from '@/services/reservation/avisosDeClase'
 import { recalcularVigenciaDeReservas } from '@/services/credits/vigenciaDesdePrimeraClase'
 
 // hz:79185340:D6: la vigencia desde la primera clase se prueba contra la base real; aquí sólo importa quién la recalcula.
+jest.mock('@/services/customers/clienteVivo', () => ({ exigirClienteVivo: jest.fn().mockResolvedValue(undefined) }))
 jest.mock('@/services/credits/vigenciaDesdePrimeraClase', () => ({
   ...jest.requireActual('@/services/credits/vigenciaDesdePrimeraClase'),
   recalcularVigenciaDeReservas: jest.fn(async () => undefined),

@@ -276,7 +276,7 @@ export async function previaDelCanjeEnCuenta(
  */
 export async function getCustomerLoyalty(venueId: string, customerId: string, orderId?: string) {
   const customer = await prisma.customer.findFirst({
-    where: { id: customerId, venueId },
+    where: { id: customerId, venueId, active: true },
     select: { id: true, firstName: true, lastName: true, loyaltyPoints: true },
   })
   if (!customer) throw new NotFoundError('Cliente no encontrado')
@@ -431,7 +431,7 @@ export async function redeemPointsToOrderInTransaction(
   }
 
   const customer = await tx.customer.findFirst({
-    where: { id: customerId, venueId },
+    where: { id: customerId, venueId, active: true }, // hz:575c6f3a:D1: una ficha eliminada no canjea
     select: { id: true, loyaltyPoints: true },
   })
   if (!customer) throw new NotFoundError('Cliente no encontrado')

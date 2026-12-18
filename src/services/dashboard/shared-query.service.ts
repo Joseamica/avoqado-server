@@ -2857,6 +2857,7 @@ export class SharedQueryService {
     const customers = await prisma.customer.findMany({
       where: {
         venueId,
+        active: true,
         createdAt: { gte: from, lte: to },
       },
       select: {
@@ -2874,6 +2875,7 @@ export class SharedQueryService {
     const count = await prisma.customer.count({
       where: {
         venueId,
+        active: true,
         createdAt: { gte: from, lte: to },
       },
     })
