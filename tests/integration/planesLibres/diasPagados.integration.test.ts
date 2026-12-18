@@ -9,6 +9,8 @@
 import prisma from '@/utils/prismaClient'
 import { endLapsedHybridContracts } from '@/services/launchCampaigns/hybridSeats'
 import { cotizar, finPagado, titularHibridaEnGracia } from '@/services/planesLibres/pagoManual/cotizacion'
+import { planQueManda, tierDeLasAppsViejas } from '@/services/planesLibres/planQueManda'
+import { getVenueSeatCap } from '@/services/access/seatCap.service'
 import { definicionV2DePrueba } from '../../__helpers__/planOfferFixtures'
 
 const stamp = `${Date.now()}${process.pid}`
@@ -53,10 +55,12 @@ afterAll(async () => {
   await prisma.$disconnect()
 })
 
-async function negocio() {
+async function negocio(o: { conContratosNuevos?: boolean } = {}) {
   const id = unico('neg')
   const org = await prisma.organization.create({ data: { name: `Org ${id}`, email: `${id}@example.test`, phone: '5550000000' } })
-  const venue = await prisma.venue.create({ data: { organizationId: org.id, name: `Negocio ${id}`, slug: id } })
+  const venue = await prisma.venue.create({
+    data: { organizationId: org.id, name: `Negocio ${id}`, slug: id, ...(o.conContratosNuevos ? { conContratosNuevos: true } : {}) },
+  })
   ids.orgs.push(org.id)
   ids.venues.push(venue.id)
   return venue.id
@@ -204,7 +208,7 @@ describe('finPagado', () => {
 })
 
 describe('titular híbrida', () => {
-  it('(integración) titular híbrida que quitó su cobro automático: con su último periodo ya entregado (sembrado, sin correr reconcileHybridInvoice), vence y endLapsedHybridContracts cierra su contrato; en sus 3 días RENOVAR cotiza con su ofertaNumero; al cuarto día, SIN_DERECHO_DE_TITULAR', async () => {
+  it('(integración) titular híbrida que quitó su cobro automático: con su último periodo ya entregado (sembrado, sin correr reconcileHybridInvoice), vence y en sus 3 días su contrato sigue abierto (coherencia #3); RENOVAR cotiza con su ofertaNumero; con el contrato ya cerrado (otro escritor), titularHibridaEnGracia la reconoce; al cuarto día, SIN_DERECHO_DE_TITULAR', async () => {
     const v = await negocio()
     const fin = new Date(Date.now() - DIA) // su último periodo terminó ayer
     const { compraId, planId } = await suscripcion(v, { finDelPlan: fin })
@@ -214,9 +218,12 @@ describe('titular híbrida', () => {
     expect(await finPagado(prisma, v)).toEqual(fin)
     expect(await renovar(v, ahora)).toMatchObject({ ofertaNumero: OFERTA, fuente: 'DERECHO_DE_TITULAR', importeCents: PRO_MES })
 
-    // El conciliador cierra el contrato (cancelAt ya pasó): B ya no lo ve, y finPagado tampoco.
-    expect(await endLapsedHybridContracts(v, compraId)).toBe(1)
-    expect((await prisma.hybridContract.findUniqueOrThrow({ where: { id: planId } })).endedAt).not.toBeNull()
+    // Coherencia B1 r1 #3: el conciliador NO lo cierra en sus 3 días (sus funciones siguen; el plan también).
+    expect(await endLapsedHybridContracts(v, compraId)).toBe(0)
+    expect((await prisma.hybridContract.findUniqueOrThrow({ where: { id: planId } })).endedAt).toBeNull()
+    expect(await finPagado(prisma, v)).toEqual(fin)
+    // Un contrato v2 que otro escritor cerró en su gracia (p. ej. lo reemplazó otra compra): B ya no lo ve, y finPagado tampoco.
+    await prisma.hybridContract.update({ where: { id: planId }, data: { endedAt: new Date() } })
     expect(await finPagado(prisma, v)).toBeNull()
 
     // En sus 3 días sigue siendo la titular: cotiza con SU versión.
@@ -238,14 +245,57 @@ describe('titular híbrida', () => {
     // El periodo de la función (hasta dentro de 29 días) no es «pagado hasta» del plan.
     expect(await finPagado(prisma, v)).toEqual(fin)
 
-    // El conciliador cierra sólo el plan; la función sigue.
-    expect(await endLapsedHybridContracts(v, compraId)).toBe(1)
+    // Coherencia #3: en sus 3 días el conciliador no cierra el plan; la función sigue.
+    expect(await endLapsedHybridContracts(v, compraId)).toBe(0)
     expect((await prisma.hybridContract.findUniqueOrThrow({ where: { id: funcionId! } })).endedAt).toBeNull()
+    // Cerrado por otro escritor en su gracia: finPagado ya no lo cuenta.
+    await prisma.hybridContract.update({ where: { id: planId }, data: { endedAt: new Date() } })
     expect(await finPagado(prisma, v)).toBeNull()
 
     // La gracia del plan es la de SU último periodo, no la del periodo de la función de la misma suscripción.
     expect(await titularHibridaEnGracia(prisma, v, 'PRO', ahora)).toEqual({ contratoId: planId, ofertaNumero: OFERTA })
     expect(await titularHibridaEnGracia(prisma, v, 'PRO', new Date(fin.getTime() + 3 * DIA + 60_000))).toBeNull()
     await expect(renovar(v, new Date(fin.getTime() + 3 * DIA + 60_000))).rejects.toMatchObject(sinDerecho)
+  })
+})
+
+/**
+ * Coherencia B1 r1 #3: una sola fecha para todo. Quien quitó la tarjeta de su plan v2 conserva el plan (sus funciones, «Tu plan», el
+ * tope de usuarios y `Venue.planTier`, que el conciliador del tier escribe con `tierDeLasAppsViejas` de este mismo lector) hasta el fin de
+ * su periodo + 3 días, como sus concesiones; después, Gratis.
+ */
+describe('coherencia #3: quitar la tarjeta de un plan v2', () => {
+  const tope = { usuarios: (v: string, ahora: Date) => getVenueSeatCap(v, prisma, ahora) }
+
+  it('(integración) al día siguiente del fin: el contrato sigue abierto y el plan manda en todo', async () => {
+    const v = await negocio({ conContratosNuevos: true })
+    const fin = new Date(Date.now() - DIA)
+    const { compraId, planId } = await suscripcion(v, { finDelPlan: fin })
+    const ahora = new Date()
+
+    expect(await endLapsedHybridContracts(v, compraId)).toBe(0)
+    expect((await prisma.hybridContract.findUniqueOrThrow({ where: { id: planId } })).endedAt).toBeNull()
+    const manda = await planQueManda(v, ahora)
+    expect(manda).toMatchObject({ fuente: 'HIBRIDO', planId: 'PRO', contratoId: planId })
+    // `Venue.planTier` (el conciliador escribe `tierDeLasAppsViejas` de este lector) y el tope: los mismos que en su periodo pagado.
+    const pagado = new Date(fin.getTime() - DIA)
+    expect(tierDeLasAppsViejas(manda)).toBe(tierDeLasAppsViejas(await planQueManda(v, pagado)))
+    expect(await tope.usuarios(v, ahora)).toBe(await tope.usuarios(v, pagado))
+  })
+
+  it('(integración) al fin + 3 días + 1 minuto: el conciliador lo cierra y todo dice Gratis', async () => {
+    const v = await negocio({ conContratosNuevos: true })
+    const fin = new Date(Date.now() - 3 * DIA - 60_000)
+    const { compraId, planId } = await suscripcion(v, { finDelPlan: fin })
+    const ahora = new Date()
+
+    // El lector ya no lo ve, aunque nadie lo haya cerrado todavía.
+    const antes = await planQueManda(v, ahora)
+    expect(antes.fuente).toBe('NINGUNO')
+    expect(tierDeLasAppsViejas(antes)).toBe('GRATIS')
+    expect(await endLapsedHybridContracts(v, compraId)).toBe(1)
+    expect((await prisma.hybridContract.findUniqueOrThrow({ where: { id: planId } })).endedAt).not.toBeNull()
+    expect((await planQueManda(v, ahora)).fuente).toBe('NINGUNO')
+    expect(await tope.usuarios(v, ahora)).not.toBeNull()
   })
 })
