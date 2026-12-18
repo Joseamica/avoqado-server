@@ -1,7 +1,7 @@
 {
   "pagina": "android/reservas/atender-una-cita",
   "sourceRepo": "avoqado-android",
-  "sourceRef": "635edfbab2376780c613c5afe7a982e26e6292b3",
+  "sourceRef": "a379006e1dd50fd8e92ae281d9ae91c7bb887dcf",
   "version": "sin publicar; sale en 2.25.81 o después",
   "pasos": [
     {
@@ -275,7 +275,7 @@
     {
       "ruta": "Problema (hz:62375354:D2): si el «no» llega al crear la venta, agrega «Si ya recibiste el dinero, no quedó registrado.»",
       "archivo": "app/src/main/java/com/avoqado/pos/payment/presentation/PaymentFlowViewModel.kt",
-      "linea": 11158
+      "linea": 11161
     },
     {
       "ruta": "Problema (hz:62375354:D2): la revisión usa las mismas reglas y textos que el alta de la venta",
