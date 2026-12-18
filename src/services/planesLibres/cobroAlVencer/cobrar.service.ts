@@ -235,7 +235,7 @@ async function cotizarYAceptar(
  * confirmado por transferencia, una compra). Una cortesía (o una prueba) de otro plan no: «Tu plan» y los correos prometieron cobrar su
  * tarjeta al fin de la cobertura (`loQueVence.fin`), y ese día se cobra el plan que ella eligió.
  */
-function loReemplazaOtroPlan(alFin: PlanQueManda | null, apunte: Pick<CobroAlVencer, 'planId'>): boolean {
+function loReemplazaOtroPlan(alFin: PlanQueManda | null, apunte: Pick<CobroAlVencer, 'planId'>): alFin is PlanQueManda {
   return !!alFin && alFin.planId !== apunte.planId && (alFin.fuente === 'HIBRIDO' || alFin.tipo === 'PREPAGO')
 }
 
