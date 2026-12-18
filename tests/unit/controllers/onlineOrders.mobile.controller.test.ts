@@ -1072,3 +1072,82 @@ describe('toPay · la sección al llegar (6b)', () => {
     expect(anotarSenalDeCaja).not.toHaveBeenCalled()
   })
 })
+
+/**
+ * hz:1c2e2347:D4: abrir un pedido pagado con tarjeta en «Nadie» COBRA la tarjeta apartada, así que pide lo mismo que cobrar:
+ * `payments:create` además del `orders:update` de la ruta (como «Ya llegó»). Cocina de fábrica (orders:update sin payments:create)
+ * no abre ni cuenta como caja que avisa. Aceptar sin el campo (la aceptación de «Mi equipo») no cambia.
+ */
+describe('hz:1c2e2347:D4 · abrir y cobrar pide payments:create', () => {
+  beforeEach(() => {
+    prismaMock.venueSettings.findUnique.mockResolvedValue(null)
+    ;(acceptOnlineOrder as jest.Mock).mockResolvedValue({ outcome: 'OK', status: 'ACCEPTED', estimatedReadyAt: 'x' })
+  })
+  const abrir = () => {
+    const m = mock({ body: { abrirPagadoEnLinea: true } })
+    Object.assign(m.req, {
+      headers: {} as Record<string, string>,
+      method: 'POST',
+      originalUrl: '/api/v1/mobile/venues/v1/online-orders/ord1/accept',
+      get: () => undefined,
+    })
+    return m
+  }
+
+  it('una cajera (payments:create) abre: se cobra como siempre', async () => {
+    const a = abrir()
+    await ctrl.accept(a.req, a.res, a.next)
+    expect(acceptOnlineOrder).toHaveBeenCalledWith(expect.objectContaining({ orderId: 'ord1', abrirPagadoEnLinea: true }))
+    expect(a.res.json).toHaveBeenCalledWith({ success: true, data: { status: 'ACCEPTED', estimatedReadyAt: 'x' } })
+  })
+
+  it('cocina (orders:update sin payments:create) ⇒ 403 pidiendo payments:create y no se cobra nada', async () => {
+    prismaMock.staffVenue.findUnique.mockResolvedValue(enElNegocio('KITCHEN') as any)
+    const a = abrir()
+    await ctrl.accept(a.req, a.res, a.next)
+    expect(acceptOnlineOrder).not.toHaveBeenCalled()
+    expect(a.res.status).toHaveBeenCalledWith(403)
+    expect(a.res.json).toHaveBeenCalledWith(expect.objectContaining({ required: 'payments:create' }))
+    expect(a.next).not.toHaveBeenCalled()
+  })
+
+  it('cocina con el PIN del gerente para payments:create abre (el mismo PIN de siempre)', async () => {
+    prismaMock.staffVenue.findUnique.mockResolvedValue(enElNegocio('KITCHEN') as any)
+    prismaMock.venueSettings.findUnique.mockResolvedValue({ managerPinOverrideEnabled: true } as any)
+    prismaMock.permissionOverride.updateMany.mockResolvedValue({ count: 1 } as any)
+    prismaMock.permissionOverride.findUnique.mockResolvedValue({ authorizedById: 'sv_gerente' } as any)
+    const a = abrir()
+    a.req.headers['x-permission-override'] = 'tok_gerente'
+    await ctrl.accept(a.req, a.res, a.next)
+    expect((prismaMock.permissionOverride.updateMany.mock.calls[0][0] as any).where).toMatchObject({ permission: 'payments:create' })
+    expect(acceptOnlineOrder).toHaveBeenCalledWith(expect.objectContaining({ abrirPagadoEnLinea: true }))
+  })
+
+  it('regresión: cocina acepta sin el campo (aceptar de «Mi equipo» sigue pidiendo sólo orders:update)', async () => {
+    prismaMock.staffVenue.findUnique.mockResolvedValue(enElNegocio('KITCHEN') as any)
+    const a = mock({ body: {} })
+    await ctrl.accept(a.req, a.res, a.next)
+    expect(acceptOnlineOrder).toHaveBeenCalledWith(expect.not.objectContaining({ abrirPagadoEnLinea: true }))
+    expect(a.res.json).toHaveBeenCalledWith({ success: true, data: { status: 'ACCEPTED', estimatedReadyAt: 'x' } })
+  })
+
+  it('regresión: el panel nunca abre, aunque mande el campo (acceptPanel no pide payments:create ni cobra)', async () => {
+    prismaMock.staffVenue.findUnique.mockResolvedValue(enElNegocio('KITCHEN') as any)
+    const a = abrir()
+    await ctrl.acceptPanel(a.req, a.res, a.next)
+    expect(acceptOnlineOrder).toHaveBeenCalledWith(expect.not.objectContaining({ abrirPagadoEnLinea: true }))
+  })
+
+  it('cocina con la cabecera de la caja que avisa NO late la marca de tarjeta (no puede abrirlas)', async () => {
+    ;(listFolios as jest.Mock).mockResolvedValue({ ...FOLIOS, pollSeconds: 30 })
+    prismaMock.staffVenue.findUnique.mockResolvedValue(enElNegocio('KITCHEN') as any)
+    const k = mock({ headers: { 'x-online-orders-to-pay': '1', 'x-online-orders-card-alert': '1' } })
+    await ctrl.toPay(k.req, k.res, k.next)
+    expect(touchCardAlertPoll).not.toHaveBeenCalled()
+    // Una cajera sí.
+    prismaMock.staffVenue.findUnique.mockResolvedValue(enElNegocio('CASHIER') as any)
+    const c = mock({ headers: { 'x-online-orders-to-pay': '1', 'x-online-orders-card-alert': '1' } })
+    await ctrl.toPay(c.req, c.res, c.next)
+    expect(touchCardAlertPoll).toHaveBeenCalledWith('v1', true)
+  })
+})
