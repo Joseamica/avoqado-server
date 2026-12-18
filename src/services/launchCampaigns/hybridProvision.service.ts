@@ -113,7 +113,12 @@ export async function provisionHybridPurchase(venueId: string, purchaseId: strin
   const delApunte = purchase.cobroAlVencerId
     ? await prisma.cobroAlVencer.findFirst({ where: { id: purchase.cobroAlVencerId, venueId }, select: { ofertaNumero: true } })
     : null
-  const v2 = await identidadesV2(quote, publications, quote.offerVersion ?? delApunte?.ofertaNumero ?? undefined)
+  // Ola r3 #1: la de la titular que recompra sin apunte, la de su contrato (viaja en la cotización).
+  const v2 = await identidadesV2(
+    quote,
+    publications,
+    quote.offerVersion ?? quote.versionDeLaTitular ?? delApunte?.ofertaNumero ?? undefined,
+  )
   const metadata = { kind: 'HYBRID_PURCHASE', hybridPurchaseId: purchaseId, venueId, quoteHash: purchase.quoteHash }
   const credit = toStripeAmount(new Prisma.Decimal(quote.credit))
   // The one-click Básico (Codex r4 #2): the card frozen in the stored snapshot, never re-read from the customer, so a
@@ -338,10 +343,9 @@ export async function provisionHybridPurchase(venueId: string, purchaseId: strin
 
 /**
  * Planes libres E3: lo que cada contrato de un plan v2 (línea `PLAN:<id>`) copia de su publicación: el plan, la versión de la oferta
- * que la lista y el tope de usuarios. Una cotización de titular no trae `offerVersion`: se toma la versión que lista la publicación
- * (la `preferida` si la lista —la aceptada, o la que guardó el apunte—; si no, la más nueva: una publicación que no cambió se reusa de
- * una versión a otra). Sin versión que la
- * liste, o de otro plan, no se abre ningún cobro.
+ * que la lista y el tope de usuarios. Con la `preferida` (la aceptada, la de la titular —ola r3 #1— o la que guardó el apunte), ésa, si
+ * lista la publicación; sin ella, la más nueva que la lista (una publicación que no cambió se reusa de una versión a otra). Sin versión
+ * que la liste, o de otro plan, no se abre ningún cobro.
  */
 async function identidadesV2(
   quote: HybridQuoteSnapshot,
@@ -355,10 +359,11 @@ async function identidadesV2(
     if (definition.kind !== 'PLAN' || definition.planId !== line.planId)
       throw new ConflictError('No pudimos verificar los precios aceptados.', 'HYBRID_PRICE_MISMATCH')
     const clave = definition.terms.interval === 'YEARLY' ? `${line.planId}:YEARLY` : line.planId
+    // Ola r3 #1: con la versión conocida (la aceptada, la de la titular o la del apunte), sólo ésa; nunca «la más nueva que la lista».
     const versiones = await prisma.planOfferVersion.findMany({
       where: {
         status: { in: ['PUBLISHED', 'SUPERSEDED'] },
-        number: { not: null },
+        number: preferida ?? { not: null },
         hybridPublicationIds: { path: [clave], equals: line.publicationId },
       },
       select: { number: true },
@@ -366,8 +371,8 @@ async function identidadesV2(
       take: 50,
     })
     const numeros = versiones.flatMap(v => (v.number === null ? [] : [v.number]))
-    if (!numeros.length) throw new ConflictError('No pudimos verificar los precios aceptados.', 'HYBRID_PRICE_MISMATCH')
-    const ofertaNumero = numeros.find(numero => numero === preferida) ?? numeros[0]
+    const ofertaNumero = preferida === undefined ? numeros[0] : numeros.find(numero => numero === preferida)
+    if (ofertaNumero === undefined) throw new ConflictError('No pudimos verificar los precios aceptados.', 'HYBRID_PRICE_MISMATCH')
     result.set(line.publicationId, { planId: line.planId, ofertaNumero, seatCap: definition.usuarios ?? null })
   }
   return result

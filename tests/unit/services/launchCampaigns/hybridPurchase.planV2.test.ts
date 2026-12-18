@@ -752,6 +752,32 @@ describe('E2 · aceptar: el apunte de cobro, alAceptar y la publicación histór
     expect(prismaMock.hybridPurchase.create).not.toHaveBeenCalled()
   })
 
+  // Ola r3 #1 (Codex b1e r2): el founder sólo cambió el anual; la v4 reusa la publicación mensual de la v3. La titular de la v3 que
+  // vuelve a comprar el mensual conserva SU versión: la cotización la lleva hasta su contrato nuevo (no «la más nueva que la lista»).
+  it('(ola r3 #1) la titular de la v3 recompra el mensual que la v4 reusó: la cotización lleva SU versión, y si cambia bajo el candado, la oferta cambió', async () => {
+    LISTAS[4] = { BASICO_2: B2_V3, 'BASICO_2:YEARLY': 'cm799999999999999999999993' }
+    try {
+      pointer.mockResolvedValue(conPlan(BASICO_2, 'EN_VENTA', 5))
+      mandaLocal('PREPAGO', 'BASICO_2', 'Básico', 3)
+      const quote = await cotizarPlan('venue', 'staff', { planId: 'BASICO_2', intervalo: 'MONTHLY' })
+      expect(lineaCotizada(quote)).toBe(B2_V3)
+      expect(quote.quote).toMatchObject({ versionDeLaTitular: 3 })
+      expect(quote.quote).not.toHaveProperty('offerVersion')
+      // Bajo el candado su contrato ya es de la v4 (que también lista B2_V3): la versión que viajaría ya no es la cotizada.
+      const purchase = await laCotizada()
+      bajoLaRegla(() => mandaLocal('PREPAGO', 'BASICO_2', 'Básico', 4))
+      await expect(aceptar(purchase)).rejects.toMatchObject({ code: 'HYBRID_OFFER_UNAVAILABLE' })
+      expect(prismaMock.hybridPurchase.updateMany).not.toHaveBeenCalled()
+
+      // Otro negocio (sin contrato): la vigente, sin versión de titular (la forma de hoy).
+      mockManda.mockResolvedValue(NINGUNO)
+      const otro = await cotizarPlan('venue', 'staff', { planId: 'BASICO_2', intervalo: 'MONTHLY' })
+      expect(otro.quote).not.toHaveProperty('versionDeLaTitular')
+    } finally {
+      delete LISTAS[4]
+    }
+  })
+
   it('la titular deja de serlo entre cotizar y aceptar: la oferta cambió, sin claim', async () => {
     pointer.mockResolvedValue(conPlan(BASICO_2, 'EN_VENTA', 5))
     mandaLocal('PREPAGO', 'BASICO_2', 'Básico', 3)

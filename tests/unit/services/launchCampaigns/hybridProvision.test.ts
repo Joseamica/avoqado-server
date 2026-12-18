@@ -375,6 +375,28 @@ describe('Planes libres E3: los contratos de un plan v2 (línea PLAN:<id>)', () 
     expect(filas()[0]).toMatchObject({ ofertaNumero: 3 })
   })
 
+  // Ola r3 #1 (Codex b1e r2): la titular que recompra sin apunte lleva SU versión en la cotización; su contrato nuevo la conserva aunque
+  // una versión más nueva liste la misma publicación («Paga 12 meses» cotiza después con la versión del contrato).
+  it('(ola r3 #1) la compra de la titular: la versión de su contrato, aunque una más nueva liste la misma publicación', async () => {
+    const titular = conPlan()
+    prismaMock.hybridPurchase.findUnique.mockResolvedValue({ ...titular, quote: { ...titular.quote, versionDeLaTitular: 3 } })
+    prismaMock.hybridContract.findMany.mockResolvedValue([{ ...guardado, planId: 'BASICO_2', ofertaNumero: 3, seatCap: 3 }])
+    await provisionHybridPurchase('venue', 'purchase')
+    expect(filas()[0]).toMatchObject({ ofertaNumero: 3 })
+    expect(prismaMock.planOfferVersion.findMany).toHaveBeenCalledWith(
+      expect.objectContaining({
+        where: expect.objectContaining({ number: 3, hybridPublicationIds: { path: ['BASICO_2'], equals: 'pub' } }),
+      }),
+    )
+  })
+
+  it('(ola r3 #1) la compra conoce su versión y ésa no lista la publicación: no se abre ningún cobro (nunca «la más nueva»)', async () => {
+    prismaMock.hybridPurchase.findUnique.mockResolvedValue(conPlan(2))
+    prismaMock.planOfferVersion.findMany.mockResolvedValue([{ number: 4 }, { number: 3 }])
+    await expect(provisionHybridPurchase('venue', 'purchase')).rejects.toMatchObject({ code: 'HYBRID_PRICE_MISMATCH' })
+    expect(create).not.toHaveBeenCalled()
+  })
+
   it('por año busca la lista anual; sin tope de usuarios, seatCap null', async () => {
     prismaMock.hybridOfferPublication.findMany.mockResolvedValue([
       { ...pub, definition: definicion({ usuarios: null, terms: { ...definicion().terms, interval: 'YEARLY' } }) },

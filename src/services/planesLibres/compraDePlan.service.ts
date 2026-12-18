@@ -53,20 +53,24 @@ export async function listasDeLaVersion(db: Db, numero: number): Promise<Record<
 export async function derechoALaPublicacion(
   db: Db,
   a: { venueId: string; publicationId: string; planId: string; cobroAlVencerId: string | null; ahora: Date },
-): Promise<DerechoALaPublicacion> {
+): Promise<{ derecho: DerechoALaPublicacion; version: number | null }> {
+  const sin = { derecho: null, version: null }
   if (a.cobroAlVencerId) {
     const apunte = await db.cobroAlVencer.findFirst({
       where: { id: a.cobroAlVencerId, venueId: a.venueId },
       select: { publicationId: true },
     })
     if (apunte?.publicationId !== a.publicationId) throw apunteCambio()
-    return 'APUNTE'
+    return { derecho: 'APUNTE', version: null }
   }
-  if (!PLANES_LIBRES_LISTOS) return null
+  if (!PLANES_LIBRES_LISTOS) return sin
   const numero = await ofertaDeLaTitular(db, a.venueId, a.planId, a.ahora)
-  if (numero === null) return null
+  if (numero === null) return sin
   const ids = await listasDeLaVersion(db, numero)
-  return ids && (ids[a.planId] === a.publicationId || ids[`${a.planId}:YEARLY`] === a.publicationId) ? 'TITULAR' : null
+  // Ola r3 #1: la titular lleva la versión de su contrato hasta el contrato nuevo (una versión más nueva puede reusar su publicación).
+  return ids && (ids[a.planId] === a.publicationId || ids[`${a.planId}:YEARLY`] === a.publicationId)
+    ? { derecho: 'TITULAR', version: numero }
+    : sin
 }
 
 /**

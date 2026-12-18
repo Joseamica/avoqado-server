@@ -363,12 +363,14 @@ async function derechosDelCarrito(
   publications: { id: string; definition: Prisma.JsonValue }[],
   cobroAlVencerId: string | null,
   ahora: Date,
-): Promise<Map<string, Exclude<DerechoALaPublicacion, null>>> {
+): Promise<{ derechos: Map<string, Exclude<DerechoALaPublicacion, null>>; versiones: Map<string, number> }> {
   const derechos = new Map<string, Exclude<DerechoALaPublicacion, null>>()
+  /** Ola r3 #1: la versión del contrato de la titular, por publicación. */
+  const versiones = new Map<string, number>()
   for (const publication of publications) {
     const definition = hybridOfferDefinition.parse(publication.definition)
     if (definition.kind !== 'PLAN' || !definition.planId) continue
-    const derecho = await derechoALaPublicacion(db, {
+    const { derecho, version } = await derechoALaPublicacion(db, {
       venueId,
       publicationId: publication.id,
       planId: definition.planId,
@@ -376,10 +378,11 @@ async function derechosDelCarrito(
       ahora,
     })
     if (derecho) derechos.set(publication.id, derecho)
+    if (version !== null) versiones.set(publication.id, version)
   }
   // El apunte compra UNA línea: la suya.
   if (cobroAlVencerId && (publications.length !== 1 || derechos.get(publications[0].id) !== 'APUNTE')) throw apunteCambio()
-  return derechos
+  return { derechos, versiones }
 }
 
 /**
@@ -419,7 +422,7 @@ export async function observeHybridQuote(
   if (publications.length > 1 && publications.some(p => isBasicPlanDefinition(p.definition)))
     throw new BadRequestError('El Básico se contrata solo')
   if (publications.length > 1 && publications.some(p => esPlanPorSuId(p.definition))) throw planSeCompraSolo()
-  const derechos = await derechosDelCarrito(prisma, venueId, publications, contexto.cobroAlVencerId ?? null, now)
+  const { derechos, versiones } = await derechosDelCarrito(prisma, venueId, publications, contexto.cobroAlVencerId ?? null, now)
   const parentListKeys: string[] = []
   for (const publication of publications) {
     const definition = hybridOfferDefinition.parse(publication.definition)
@@ -483,6 +486,9 @@ export async function observeHybridQuote(
   // contrato, no la vigente: no la cita, y la aceptación vuelve a leer su derecho bajo el candado en lugar de compararla.
   const soloConDerecho = publications.length === 1 && derechos.has(publications[0].id)
   const offerVersion = repartos.vigente >= 2 && !soloConDerecho ? repartos.vigente : null
+  // Ola r3 #1 (Codex b1e r2): la titular que recompra sin apunte lleva la versión de SU contrato hasta su contrato nuevo, como el apunte
+  // lleva la suya. Entra al hash (la aceptación la vuelve a leer bajo el candado); sin titular, el quote conserva su forma de hoy.
+  const versionDeLaTitular = soloConDerecho ? versiones.get(publications[0].id) : undefined
   const inventory = await inventarioDeObligaciones(venueId, { limite: Date.now() + 45000, repartos })
   if (inventory.conCambiosProgramados.length)
     throw new ConflictError('Resuelve los cambios de suscripción pendientes antes de continuar.', 'CAMBIOS_PROGRAMADOS')
@@ -561,6 +567,7 @@ export async function observeHybridQuote(
     // repricing keeps the hash shape it had before this field existed.
     ...(repriced.length ? { repriced } : {}),
     ...(offerVersion !== null ? { offerVersion } : {}),
+    ...(versionDeLaTitular !== undefined ? { versionDeLaTitular } : {}),
     input: body,
     // Codex r5 #2 / r6 #1: frozen here, hashed with the rest, read back by provisioning. Snapshot field, never `input`
     // (acceptance re-parses `input` with the strict public schema). Absent = today's hosted «Pagar». E2: the saved card of an
@@ -580,7 +587,7 @@ export async function observeHybridQuote(
       detalle: inventory.detalle,
     }),
   }
-  return { quote, venue, publications, card, repartos, derechos, soloConDerecho }
+  return { quote, venue, publications, card, repartos, derechos, versiones, soloConDerecho }
 }
 
 /**
@@ -741,8 +748,14 @@ export async function acceptHybridQuote(
       // primera publicación del editor aunque la v2 haya reusado la misma publicación híbrida (b2-r2 #9). Lo ya aceptado no pasa por aquí.
       // A7: una línea de plan por su id (v2) también: con una v2 vigente la decide `planDisponibleParaVender`.
       // E2: el derecho a la publicación exacta (la titular o el apunte) se vuelve a leer aquí, con la tx: si cambió, la oferta cambió.
-      const derechos = await derechosDelCarrito(tx, venueId, observed.publications, apunte, now)
-      if (observed.publications.some(p => derechos.get(p.id) !== observed.derechos.get(p.id))) throw offerChanged()
+      const { derechos, versiones } = await derechosDelCarrito(tx, venueId, observed.publications, apunte, now)
+      // Ola r3 #1: también la versión de la titular (la que viaja hasta su contrato nuevo).
+      if (
+        observed.publications.some(
+          p => derechos.get(p.id) !== observed.derechos.get(p.id) || versiones.get(p.id) !== observed.versiones.get(p.id),
+        )
+      )
+        throw offerChanged()
       const lineaDePlan = saved.lines.find(line => line.planTier !== null || line.planId)
       const publicacionDelPlan = lineaDePlan && observed.publications.find(p => p.id === lineaDePlan.publicationId)
       await exigirCompraNuevaPermitida(tx, {
