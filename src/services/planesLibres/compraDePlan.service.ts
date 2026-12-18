@@ -13,14 +13,14 @@
  */
 import type { Prisma, PrismaClient } from '@prisma/client'
 import prisma from '@/utils/prismaClient'
-import { BadRequestError, ConflictError } from '@/errors/AppError'
+import AppError, { BadRequestError, ConflictError } from '@/errors/AppError'
 import { PLANES_LIBRES_LISTOS } from '@/services/billing/planesLibresListos'
 import { ofertaVigente } from '@/services/billing/planOffer'
 import { aV2, planDe, planDisponibleParaVender } from '@/services/billing/planOfferV2'
 import { planNoDisponible } from '@/services/billing/opcionesDeCompra'
 import { formatoPesos } from '@/services/giftCards/giftCardLimits'
 import { clasificarEstado } from '@/services/access/obligacionesDeCobro'
-import { stripe, stripeAfirmaQueNoExiste } from '@/services/stripe.service'
+import { stripe, STRIPE_DENTRO_DEL_CANDADO, stripeAfirmaQueNoExiste } from '@/services/stripe.service'
 import { planQueManda } from './planQueManda'
 import { ofertaDeLaTitular } from './pagoManual/cotizacion'
 import type { hybridPurchaseView } from '@/services/launchCampaigns/hybridPurchase.service'
@@ -105,13 +105,24 @@ export interface CotizarPlan {
   keepStaffVenueIds?: string[]
 }
 
-/** ¿La suscripción sigue viva en Stripe? Terminal o borrada, no (lo mismo que el inventario deja fuera de las vivas). */
+/**
+ * ¿La suscripción sigue viva en Stripe? Terminal o borrada, no (lo mismo que el inventario deja fuera de las vivas). Con la misma
+ * lectura acotada que el inventario (15 s, sin reintentos del SDK) y su mismo 503 si Stripe no contesta.
+ */
 async function sigueViva(subscriptionId: string) {
   try {
-    return clasificarEstado((await stripe.subscriptions.retrieve(subscriptionId)).status) !== 'TERMINAL'
+    return clasificarEstado((await stripe.subscriptions.retrieve(subscriptionId, {}, STRIPE_DENTRO_DEL_CANDADO)).status) !== 'TERMINAL'
   } catch (error) {
     if (stripeAfirmaQueNoExiste(error)) return false
-    throw error
+    throw Object.assign(
+      new AppError(
+        'No pudimos revisar todos los cobros de este negocio en Stripe (su plan actual). Inténtalo de nuevo en unos minutos.',
+        503,
+        true,
+        'OBLIGATIONS_UNVERIFIED',
+      ),
+      { cause: error },
+    )
   }
 }
 

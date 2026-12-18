@@ -42,6 +42,7 @@ jest.mock('@/services/stripe.service', () => ({
   },
   getOrCreateStripeCustomer: jest.fn(),
   STRIPE_DENTRO_DEL_CANDADO: { timeout: 15000, maxNetworkRetries: 0 },
+  stripeAfirmaQueNoExiste: (e: { code?: string } | null) => e?.code === 'resource_missing',
 }))
 const autorizar = jest.fn()
 jest.mock('@/services/access/autorizarObligacionNueva', () => ({ autorizarObligacionNueva: (...a: unknown[]) => autorizar(...a) }))
@@ -339,12 +340,36 @@ describe('E2 · cotizar un plan v2 con tarjeta', () => {
     // Terminal en Stripe: el inventario ya no la trae entre las vivas.
     subsRetrieve.mockResolvedValue({ id: 'sub_h', status: 'canceled' })
     const quote = await cotizarPlan('venue', 'staff', { planId: 'PRO', intervalo: 'MONTHLY' })
-    expect(subsRetrieve).toHaveBeenCalledWith('sub_h')
+    // E3 (re-revisión de E2): con la misma lectura acotada que el inventario.
+    expect(subsRetrieve).toHaveBeenCalledWith('sub_h', {}, { timeout: 15000, maxNetworkRetries: 0 })
     expect(quote.quote).toMatchObject({ replaces: [], credit: '0.00' })
     // Y la aceptación también pasa (no busca una suscripción de origen que ya no está).
     const purchase = await laCotizada()
     bajoLaRegla()
     await expect(aceptar(purchase)).resolves.toMatchObject({ id: 'quote', status: 'ACCEPTED' })
+  })
+
+  it('E3: Stripe dice que su suscripción ya no existe: se cotiza sin reemplazo', async () => {
+    mockManda.mockResolvedValue({ ...NINGUNO, fuente: 'HIBRIDO', tipo: 'SUSCRIPCION', contratoId: 'hc_1', planId: 'BASICO_2' })
+    prismaMock.hybridContract.findFirst.mockImplementation(async ({ where }: any) =>
+      where.id === 'hc_1' && where.venueId === 'venue' ? { stripeSubscriptionId: 'sub_h' } : null,
+    )
+    subsRetrieve.mockRejectedValue(Object.assign(new Error('No such subscription'), { code: 'resource_missing' }))
+    const quote = await cotizarPlan('venue', 'staff', { planId: 'PRO', intervalo: 'MONTHLY' })
+    expect(quote.quote).toMatchObject({ replaces: [], credit: '0.00' })
+  })
+
+  it('E3: otro error de Stripe al revisar el origen: 503 OBLIGATIONS_UNVERIFIED, como el inventario, sin cotizar', async () => {
+    mockManda.mockResolvedValue({ ...NINGUNO, fuente: 'HIBRIDO', tipo: 'SUSCRIPCION', contratoId: 'hc_1', planId: 'BASICO_2' })
+    prismaMock.hybridContract.findFirst.mockImplementation(async ({ where }: any) =>
+      where.id === 'hc_1' && where.venueId === 'venue' ? { stripeSubscriptionId: 'sub_h' } : null,
+    )
+    subsRetrieve.mockRejectedValue(Object.assign(new Error('timeout'), { type: 'StripeConnectionError' }))
+    await expect(cotizarPlan('venue', 'staff', { planId: 'PRO', intervalo: 'MONTHLY' })).rejects.toMatchObject({
+      statusCode: 503,
+      code: 'OBLIGATIONS_UNVERIFIED',
+    })
+    expect(prismaMock.hybridPurchase.create).not.toHaveBeenCalled()
   })
 
   it('un plan OCULTO se cotiza sólo con su liga, que viaja en la cotización y se revisa al aceptar', async () => {

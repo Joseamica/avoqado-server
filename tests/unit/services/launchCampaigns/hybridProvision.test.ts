@@ -307,3 +307,108 @@ describe('provisioning the accepted intent', () => {
     expect(prismaMock.activityLog.create).not.toHaveBeenCalled()
   })
 })
+
+describe('Planes libres E3: los contratos de un plan v2 (línea PLAN:<id>)', () => {
+  const planTerms = { ...purchase.quote.lines[0], planTier: null }
+  const definicion = (o: Record<string, unknown> = {}) => ({
+    schemaVersion: 1,
+    kind: 'PLAN',
+    planId: 'BASICO_2',
+    usuarios: 3,
+    terms: {
+      currency: 'MXN',
+      interval: 'MONTHLY',
+      price: 578.84,
+      taxIncluded: true,
+      promotionCycles: null,
+      renewal: { kind: 'SAME_PRICE' },
+    },
+    ...o,
+  })
+  const conPlan = (offerVersion?: number) => ({
+    ...purchase,
+    quotedById: 'staff',
+    quote: {
+      ...purchase.quote,
+      ...(offerVersion ? { offerVersion } : {}),
+      lines: [{ ...planTerms, planId: 'BASICO_2', featureCodes: ['LOYALTY_PROGRAM', 'RESERVATIONS'] }],
+    },
+  })
+  const guardado = { publicationId: 'pub', stripeItemId: 'si_test', featureCodes: ['LOYALTY_PROGRAM', 'RESERVATIONS'], planTier: null }
+  beforeEach(() => {
+    prismaMock.hybridPurchase.findUnique.mockResolvedValue(conPlan())
+    prismaMock.hybridOfferPublication.findMany.mockResolvedValue([{ ...pub, definition: definicion() }])
+    prismaMock.planOfferVersion.findMany.mockResolvedValue([{ number: 4 }, { number: 3 }])
+    prismaMock.hybridContract.findMany.mockResolvedValue([{ ...guardado, planId: 'BASICO_2', ofertaNumero: 4, seatCap: 3 }])
+    prismaMock.venue.updateMany.mockResolvedValue({ count: 1 })
+  })
+  const filas = () => (prismaMock.hybridContract.createMany.mock.calls[0][0] as { data: Array<Record<string, unknown>> }).data
+
+  it('cada contrato copia planId, ofertaNumero (la versión más nueva que lista la publicación) y seatCap; planTier null', async () => {
+    await expect(provisionHybridPurchase('venue', 'purchase')).resolves.toMatchObject({ status: 'PAYMENT_PENDING' })
+    expect(filas()[0]).toMatchObject({ planId: 'BASICO_2', ofertaNumero: 4, seatCap: 3, planTier: null })
+    expect(prismaMock.planOfferVersion.findMany).toHaveBeenCalledWith(
+      expect.objectContaining({
+        where: {
+          status: { in: ['PUBLISHED', 'SUPERSEDED'] },
+          number: { not: null },
+          hybridPublicationIds: { path: ['BASICO_2'], equals: 'pub' },
+        },
+      }),
+    )
+  })
+
+  it('con la versión aceptada en la cotización (y que la lista), ésa', async () => {
+    prismaMock.hybridPurchase.findUnique.mockResolvedValue(conPlan(3))
+    prismaMock.hybridContract.findMany.mockResolvedValue([{ ...guardado, planId: 'BASICO_2', ofertaNumero: 3, seatCap: 3 }])
+    await provisionHybridPurchase('venue', 'purchase')
+    expect(filas()[0]).toMatchObject({ ofertaNumero: 3 })
+  })
+
+  it('por año busca la lista anual; sin tope de usuarios, seatCap null', async () => {
+    prismaMock.hybridOfferPublication.findMany.mockResolvedValue([
+      { ...pub, definition: definicion({ usuarios: null, terms: { ...definicion().terms, interval: 'YEARLY' } }) },
+    ])
+    prismaMock.hybridContract.findMany.mockResolvedValue([{ ...guardado, planId: 'BASICO_2', ofertaNumero: 4, seatCap: null }])
+    await provisionHybridPurchase('venue', 'purchase')
+    expect(filas()[0]).toMatchObject({ seatCap: null })
+    expect(prismaMock.planOfferVersion.findMany).toHaveBeenCalledWith(
+      expect.objectContaining({ where: expect.objectContaining({ hybridPublicationIds: { path: ['BASICO_2:YEARLY'], equals: 'pub' } }) }),
+    )
+  })
+
+  it('marca el negocio con contratos nuevos en la misma transacción (D8)', async () => {
+    await provisionHybridPurchase('venue', 'purchase')
+    expect(prismaMock.venue.updateMany).toHaveBeenCalledWith({
+      where: { id: 'venue', conContratosNuevos: false },
+      data: { conContratosNuevos: true },
+    })
+  })
+
+  it('ninguna versión lista la publicación: no se abre ningún cobro', async () => {
+    prismaMock.planOfferVersion.findMany.mockResolvedValue([])
+    await expect(provisionHybridPurchase('venue', 'purchase')).rejects.toMatchObject({ code: 'HYBRID_PRICE_MISMATCH' })
+    expect(create).not.toHaveBeenCalled()
+  })
+
+  it('la publicación no es de ese plan: no se abre ningún cobro', async () => {
+    prismaMock.hybridOfferPublication.findMany.mockResolvedValue([{ ...pub, definition: definicion({ planId: 'PRO' }) }])
+    await expect(provisionHybridPurchase('venue', 'purchase')).rejects.toMatchObject({ code: 'HYBRID_PRICE_MISMATCH' })
+    expect(create).not.toHaveBeenCalled()
+  })
+
+  it('un contrato guardado con otro tope no pasa la verificación', async () => {
+    prismaMock.hybridContract.findMany.mockResolvedValue([{ ...guardado, planId: 'BASICO_2', ofertaNumero: 4, seatCap: 5 }])
+    await expect(provisionHybridPurchase('venue', 'purchase')).rejects.toMatchObject({ code: 'HYBRID_CONTRACT_MISMATCH' })
+  })
+
+  it('regresión: un carrito sin plan v2 no lee versiones ni marca el negocio', async () => {
+    prismaMock.hybridPurchase.findUnique.mockResolvedValue(purchase)
+    prismaMock.hybridOfferPublication.findMany.mockResolvedValue([pub])
+    prismaMock.hybridContract.findMany.mockResolvedValue([{ ...guardado, featureCodes: ['CFDI', 'LOYALTY_PROGRAM'] }])
+    await provisionHybridPurchase('venue', 'purchase')
+    expect(prismaMock.planOfferVersion.findMany).not.toHaveBeenCalled()
+    expect(prismaMock.venue.updateMany).not.toHaveBeenCalled()
+    expect(filas()[0]).not.toHaveProperty('planId')
+  })
+})

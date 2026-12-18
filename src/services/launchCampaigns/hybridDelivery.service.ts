@@ -15,6 +15,8 @@ import { isBasicPlanDefinition } from './basicPlanAccess'
 import { finDelSegundoDeLaFrontera } from './hybridPlanCatchUp'
 import { detectarPagadaAparteDespues } from '@/services/billing/pagadaAparteQueElPlanDa'
 import { PLANES_LIBRES_LISTOS } from '@/services/billing/planesLibresListos'
+import { cobroEnCursoSiVencio, GRACIA_DIAS, TIMEOUT_CON_ESPERA_DEL_CANDADO_MS } from '@/services/planesLibres/planQueManda'
+import { antesDeEntregarUnPlan, contratosV2DeOrigenTerminados, entregarElCambioDePlan } from '@/services/planesLibres/entregaDePlan'
 
 const idOf = (value: string | { id: string } | null | undefined) => (typeof value === 'string' ? value : value?.id)
 const mismatch = () =>
@@ -81,7 +83,13 @@ async function reconcileInvoice(venueId: string, purchaseId: string, invoiceId: 
     invoice.currency !== 'mxn'
   )
     throw mismatch()
-  if (['canceled', 'incomplete_expired'].includes(sub.status)) {
+  // Planes libres E3 (decisión 5): un plan v2 ya pagado no termina porque Stripe canceló la suscripción (la cobranza, en sus 3 días):
+  // sus concesiones duran su periodo + la gracia y el corte lo hace el barrido. Con la factura pagada se entrega aunque Stripe ya la
+  // haya cancelado (R21). Una compra v2 que nunca se pagó, `incomplete_expired` y todo lo clásico terminan como hoy.
+  const esV2 = purchase.contracts.every(contract => contract.planId)
+  const sigueEnSuGracia = sub.status === 'canceled' && esV2 && (purchase.status === 'COMPLETED' || invoice.status === 'paid')
+  if (sigueEnSuGracia && invoice.status !== 'paid') return { status: 'ENDED' }
+  if (!sigueEnSuGracia && ['canceled', 'incomplete_expired'].includes(sub.status)) {
     await assertLive()
     await prisma.$transaction(async tx => {
       await tx.$queryRaw`SELECT id FROM "HybridPurchase" WHERE id = ${purchaseId} FOR UPDATE`
@@ -229,8 +237,16 @@ async function reconcileInvoice(venueId: string, purchaseId: string, invoiceId: 
       )
     }
   }
+  // Planes libres E3: la PRIMERA entrega de un plan v2 cambia el plan del negocio (entregaDePlan.ts). Lo que pregunta a Stripe va antes
+  // de la transacción; los candados del plan, antes de la fila de la compra (el orden de todos).
+  const lineaV2 = quote.lines.find(line => line.planId)
+  const cambioDePlan = !invalid && !!lineaV2 && invoiceId === purchase.initialInvoiceId && purchase.status !== 'COMPLETED'
+  const origenes = cambioDePlan ? await contratosV2DeOrigenTerminados(venueId, purchaseId, [...quote.replaces, sub.id]) : []
   await assertLive()
-  const delivered = await prisma.$transaction(async tx => {
+  // Con un cambio de plan la transacción espera los candados del plan (hasta su tope): vencer es 409 COBRO_EN_CURSO y se reintenta.
+  const opciones = cambioDePlan ? { timeout: TIMEOUT_CON_ESPERA_DEL_CANDADO_MS } : undefined
+  const entrega = prisma.$transaction(async tx => {
+    const antes = cambioDePlan ? await antesDeEntregarUnPlan(tx, venueId) : null
     await tx.$queryRaw`SELECT id FROM "HybridPurchase" WHERE id = ${purchaseId} FOR UPDATE`
     const current = await tx.hybridPurchase.findUniqueOrThrow({ where: { id: purchaseId, venueId } })
     if (['CANCELLED', 'EXPIRED'].includes(current.status)) throw mismatch()
@@ -280,6 +296,8 @@ async function reconcileInvoice(venueId: string, purchaseId: string, invoiceId: 
     if (composition.some(line => !contracts.some(c => c.id === line.contractId && !c.endedAt))) return { status: 'ENDED' }
     if (!previous && contracts.some(c => c.revision !== purchase.contracts.find(original => original.id === c.id)?.revision))
       throw mismatch()
+    // Planes libres E3: las de un plan v2 duran su periodo + la gracia (el trigger lo acepta sólo con `planId`); las de hoy, igual.
+    const conGracia = new Date(period.endsAt.getTime() + GRACIA_DIAS * 86_400_000)
     const inserted = await tx.capabilityGrant.createMany({
       data: composition.flatMap(line =>
         line.featureCodes.map(featureCode => ({
@@ -289,7 +307,7 @@ async function reconcileInvoice(venueId: string, purchaseId: string, invoiceId: 
           contractId: line.contractId,
           paymentPeriodId: period.id,
           startsAt: period.startsAt,
-          endsAt: period.endsAt,
+          endsAt: contracts.find(c => c.id === line.contractId)?.planId ? conGracia : period.endsAt,
         })),
       ),
       skipDuplicates: true,
@@ -353,6 +371,17 @@ async function reconcileInvoice(venueId: string, purchaseId: string, invoiceId: 
         if (!campaign.count) throw mismatch()
         await tx.hybridRedemption.update({ where: { id: redemption.id }, data: { status: 'REDEEMED' } })
       }
+      if (antes && lineaV2?.planId)
+        await entregarElCambioDePlan(tx, {
+          venueId,
+          purchaseId,
+          planId: lineaV2.planId,
+          staffId: purchase.quotedById,
+          cobroAlVencerId: purchase.cobroAlVencerId,
+          keepStaffVenueIds: quote.input?.keepStaffVenueIds,
+          origenes,
+          topeAntes: antes.topeAntes,
+        })
       await tx.hybridPurchase.update({ where: { id: purchaseId }, data: { status: 'COMPLETED', lastIssue: null } })
     }
     if (inserted.count || restored.count)
@@ -369,12 +398,18 @@ async function reconcileInvoice(venueId: string, purchaseId: string, invoiceId: 
     if (current.lastIssue === 'HYBRID_TRANSFER_REVERSED' || current.lastIssue === 'HYBRID_PAYMENT_REVERSED')
       await tx.hybridPurchase.update({ where: { id: purchaseId }, data: { lastIssue: null } })
     return { status: 'ACTIVE', paidThrough: period.endsAt.toISOString() }
+  }, opciones)
+  const delivered = await entrega.catch(e => {
+    throw cambioDePlan ? cobroEnCursoSiVencio(e) : e
   })
   // The team follows the FIRST paid invoice, after the commit: the new grants must be visible to the cap (spec §4.3).
   if (delivered.status === 'ACTIVE' && invoiceId === purchase.initialInvoiceId) {
     // Task 23b, la red al final: nació una obligación; ¿el negocio paga aparte algo que su plan ya da? En segundo plano.
     detectarPagadaAparteDespues(venueId, 'reconcileHybridInvoice')
-    await settleSeatsAfterHybridDelivery(venueId, purchaseId, quote)
+    // Un plan v2 ya ajustó su equipo dentro de la entrega, con su tope y «quién se queda» (entregaDePlan.ts): aquí sólo se cierra lo de
+    // un plan clásico reemplazado, sin volver a aplicar la elección.
+    const sinEleccion = { ...quote, input: { ...quote.input, keepStaffVenueIds: undefined } }
+    await settleSeatsAfterHybridDelivery(venueId, purchaseId, lineaV2 ? sinEleccion : quote)
   }
   // A Básico follows every paid period, after the commit so the cap sees its grants: a delivered one trims the team to its
   // cap (settleBasicSeats checks a grant covers now; nobody comes back by itself, hz:4f44541a:D13); a reversed one (refund

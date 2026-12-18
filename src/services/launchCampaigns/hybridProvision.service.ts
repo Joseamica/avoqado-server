@@ -9,6 +9,7 @@ import { readHybridCreditSource } from './hybridSources'
 import { repartosPublicados } from '@/services/access/repartosDeLaOferta'
 import { FUNCIONES_EDITABLES_LISTAS } from '@/services/billing/funcionesListas'
 import type { HybridQuoteSnapshot } from './hybridPurchase.service'
+import { hybridOfferDefinition } from './hybridOffer.schema'
 
 const idOf = (value: string | { id: string } | null) => (typeof value === 'string' ? value : value?.id)
 
@@ -64,6 +65,7 @@ export async function provisionHybridPurchase(venueId: string, purchaseId: strin
     )
   )
     throw new ConflictError('No pudimos verificar los precios aceptados.', 'HYBRID_PRICE_MISMATCH')
+  const v2 = await identidadesV2(quote, publications)
   const metadata = { kind: 'HYBRID_PURCHASE', hybridPurchaseId: purchaseId, venueId, quoteHash: purchase.quoteHash }
   const credit = toStripeAmount(new Prisma.Decimal(quote.credit))
   // The one-click Básico (Codex r4 #2): the card frozen in the stored snapshot, never re-read from the customer, so a
@@ -165,6 +167,7 @@ export async function provisionHybridPurchase(venueId: string, purchaseId: strin
           stripeItemId: item.id,
           featureCodes: line.featureCodes,
           planTier: line.planTier,
+          ...v2.get(line.publicationId),
           startsAt: new Date(item.current_period_start * 1000),
           // Codex b23 #4: la regla 6 (`versionEn(createdAt)`) toma la versión que se revisó al ACEPTAR bajo el candado de la oferta, no
           // la de este insert (una publicación entre aceptar y pagar no cambia lo que el contrato da). Sin fecha, la del insert.
@@ -173,6 +176,8 @@ export async function provisionHybridPurchase(venueId: string, purchaseId: strin
       }),
       skipDuplicates: true,
     })
+    // Planes libres E3: el negocio ya tiene contratos v2; quien lo marca lo hace en la misma transacción y nunca vuelve a false.
+    if (v2.size) await tx.venue.updateMany({ where: { id: venueId, conContratosNuevos: false }, data: { conContratosNuevos: true } })
     const contracts = await tx.hybridContract.findMany({ where: { purchaseId, venueId }, orderBy: { id: 'asc' }, take: 9 })
     if (
       contracts.length !== quote.lines.length ||
@@ -180,10 +185,14 @@ export async function provisionHybridPurchase(venueId: string, purchaseId: strin
         const publication = publications.find(pub => pub.id === line.publicationId)!
         const item = subscription.items.data.find(item => item.price.id === publication.stripePriceId)!
         const contract = contracts.find(contract => contract.publicationId === line.publicationId)
+        const ident = v2.get(line.publicationId)
         return (
           !contract ||
           contract.stripeItemId !== item.id ||
           contract.planTier !== line.planTier ||
+          (contract.planId ?? null) !== (ident?.planId ?? null) ||
+          (contract.ofertaNumero ?? null) !== (ident?.ofertaNumero ?? null) ||
+          (contract.seatCap ?? null) !== (ident?.seatCap ?? null) ||
           hybridHash(contract.featureCodes) !== hybridHash(line.featureCodes)
         )
       })
@@ -214,6 +223,41 @@ export async function provisionHybridPurchase(venueId: string, purchaseId: strin
     // Codex r2 #1: un intento que se cerró mientras tanto (vencido o cancelado) no enseña una liga que cobraría sin dar acceso.
     paymentUrl: abierta && invoice.status === 'open' ? invoice.hosted_invoice_url : null,
   }
+}
+
+/**
+ * Planes libres E3: lo que cada contrato de un plan v2 (línea `PLAN:<id>`) copia de su publicación: el plan, la versión de la oferta
+ * que la lista y el tope de usuarios. Una cotización de titular no trae `offerVersion`: se toma la versión que lista la publicación
+ * (la aceptada si la lista; si no, la más nueva: una publicación que no cambió se reusa de una versión a otra). Sin versión que la
+ * liste, o de otro plan, no se abre ningún cobro.
+ */
+async function identidadesV2(
+  quote: HybridQuoteSnapshot,
+  publications: Array<{ id: string; definition: Prisma.JsonValue }>,
+): Promise<Map<string, { planId: string; ofertaNumero: number; seatCap: number | null }>> {
+  const result = new Map<string, { planId: string; ofertaNumero: number; seatCap: number | null }>()
+  for (const line of quote.lines) {
+    if (!line.planId) continue
+    const definition = hybridOfferDefinition.parse(publications.find(pub => pub.id === line.publicationId)!.definition)
+    if (definition.kind !== 'PLAN' || definition.planId !== line.planId)
+      throw new ConflictError('No pudimos verificar los precios aceptados.', 'HYBRID_PRICE_MISMATCH')
+    const clave = definition.terms.interval === 'YEARLY' ? `${line.planId}:YEARLY` : line.planId
+    const versiones = await prisma.planOfferVersion.findMany({
+      where: {
+        status: { in: ['PUBLISHED', 'SUPERSEDED'] },
+        number: { not: null },
+        hybridPublicationIds: { path: [clave], equals: line.publicationId },
+      },
+      select: { number: true },
+      orderBy: { number: 'desc' },
+      take: 50,
+    })
+    const numeros = versiones.flatMap(v => (v.number === null ? [] : [v.number]))
+    if (!numeros.length) throw new ConflictError('No pudimos verificar los precios aceptados.', 'HYBRID_PRICE_MISMATCH')
+    const ofertaNumero = numeros.find(numero => numero === quote.offerVersion) ?? numeros[0]
+    result.set(line.publicationId, { planId: line.planId, ofertaNumero, seatCap: definition.usuarios ?? null })
+  }
+  return result
 }
 
 /** One charge attempt with the frozen card, after the invoice was certified. A decline or 3DS leaves the invoice open:
