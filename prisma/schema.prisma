@@ -6296,7 +6296,8 @@ model HybridPurchase {
   /// Planes libres E1: tope en centavos que ese cobro automático puede cobrar; sólo con `cobroSinLaDuena`. E6: un CHECK lo exige con él.
   importeMaximoCents   Int?
   // SQL partial UNIQUE (venueId) permits only one nonterminal accepted intent.
-  // SQL partial UNIQUE (cobroAlVencerId) WHERE cobroSinLaDuena: un apunte lanza a lo más un cobro automático.
+  // SQL partial UNIQUE (cobroAlVencerId) WHERE cobroSinLaDuena AND status NOT IN ('CANCELLED','EXPIRED'): un apunte tiene a lo más
+  // un cobro automático VIVO (migración 20261218020000); uno cerrado no impide el siguiente.
 
   @@unique([venueId, clientKey])
   @@index([venueId, createdAt, id])

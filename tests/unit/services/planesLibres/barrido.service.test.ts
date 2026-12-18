@@ -66,6 +66,12 @@ beforeEach(() => {
   })
   prismaMock.contratoLocal.findMany.mockReset().mockResolvedValue([PRUEBA, PRORROGA] as never)
   prismaMock.contratoLocal.groupBy.mockReset().mockResolvedValue([] as never)
+  // E7: sin contratos v2 vencidos ni apuntes ni prórroga viva (sus casos: `barrido.tarjeta.test.ts`).
+  prismaMock.contratoLocal.findFirst.mockReset().mockResolvedValue(null)
+  prismaMock.hybridContract.findMany.mockReset().mockResolvedValue([] as never)
+  prismaMock.hybridPurchase.findFirst.mockReset().mockResolvedValue(null)
+  prismaMock.cobroAlVencer.findMany.mockReset().mockResolvedValue([])
+  prismaMock.$queryRaw.mockReset().mockResolvedValue([] as never)
   prismaMock.venue.findUnique.mockReset().mockResolvedValue({ timezone: 'America/Mexico_City' } as never)
   prismaMock.avisoDelPlan.createMany.mockReset().mockImplementation((async () => {
     orden.push('aviso')

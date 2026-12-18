@@ -584,13 +584,18 @@ export async function cerrarCompraVencidaDeApunte(venueId: string, purchaseId: s
  * R13, R30: deja sin cobro posible todas las facturas de la suscripción. Una pagada gana: se devuelve su id y no se anula nada. Un
  * borrador se apaga (`auto_advance=false`), se finaliza sin avanzar y se anula; una abierta o incobrable se anula. Cada paso se salta
  * si ya está hecho; sin llave de idempotencia (cada paso se decide releyendo el estado). Si Stripe no deja anular porque el cobro está
- * en proceso, `EN_PROCESO`: se espera.
+ * en proceso, `EN_PROCESO`: se espera. E7: `entregadas` son las facturas pagadas que ya tienen su periodo (las renovaciones de un contrato
+ * que el barrido corta): ésas no cuentan como «pagada»; las demás se tratan igual.
  */
-export async function cerrarFacturasSinPagar(subscriptionId: string): Promise<'CERRADAS' | { pagada: string } | 'EN_PROCESO'> {
-  // ponytail: una página de 100; una suscripción de un apunte trae una o dos facturas. Más de 100 se para, nunca se salta ninguna.
+export async function cerrarFacturasSinPagar(
+  subscriptionId: string,
+  entregadas: ReadonlySet<string> = new Set(),
+): Promise<'CERRADAS' | { pagada: string } | 'EN_PROCESO'> {
+  // ponytail: una página de 100; un apunte trae una o dos facturas y un contrato del barrido, una por renovación (más de 8 años de
+  // meses). Más de 100 se para (el negocio no se corta y la siguiente pasada lo repite), nunca se salta ninguna.
   const page = await stripe.invoices.list({ subscription: subscriptionId, limit: 100 }, STRIPE_DENTRO_DEL_CANDADO)
   if (page.has_more) throw desconocido()
-  const pagada = page.data.find(invoice => invoice.status === 'paid')
+  const pagada = page.data.find(invoice => invoice.status === 'paid' && !entregadas.has(invoice.id))
   if (pagada) return { pagada: pagada.id }
   for (const invoice of page.data) {
     if (invoice.status === 'void' || invoice.status === 'paid') continue

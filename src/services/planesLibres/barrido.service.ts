@@ -11,20 +11,43 @@
  * baja (Gratis + auditoría + aviso) sólo sigue a un vencimiento terminado. Ola 7 (Codex b1d r7 #2): al procesar un inicio también se
  * registra el «vence» del día que le toque (un periodo que empieza y termina hoy no lo tendría de nadie más). Lo que falla o encuentra el candado ocupado queda pendiente.
  *
- * Decisiones (contexto del bloque D, 1, 3, 4 y 5): no busca CONFIRMANDO ni crea PRÓRROGAS (una confirmación en curso tiene los candados:
- * el barrido sale con CANDADO y vuelve en la siguiente pasada); no recorta el equipo (lo hace el vigilante 24 h después); «pasó a Gratis»
- * = tras terminar lo vencido, `planQueManda` dice NINGUNO (un Pro clásico o un híbrido vivo no pasan a Gratis).
- * Con el interruptor apagado no hay contratos locales: la pasada es una lectura vacía.
+ * Decisiones (contexto del bloque D, 1, 3, 4 y 5): una confirmación en curso tiene los candados (el barrido sale con CANDADO y vuelve en
+ * la siguiente pasada); no recorta el equipo de un plan local (lo hace el vigilante 24 h después); «pasó a Gratis» = tras terminar lo
+ * vencido, `planQueManda` dice NINGUNO (un Pro clásico o un híbrido vivo no pasan a Gratis).
+ *
+ * E7 (R13, R30, R36, R41, R43, R45, decisión 6): también cierra lo de la tarjeta. Un contrato v2 (`planId`, sin `endedAt`) cuyo último
+ * periodo entregado terminó hace 3 días o más se corta, elegido por su periodo (aunque Stripe ya lo haya cancelado o no le quede ninguna
+ * concesión). Antes del corte, FUERA de toda transacción y repitiendo igual tras una respuesta perdida: la compra de un apunte sin desenlace
+ * espera si tiene su `PAY_INVOICE` anotado (COBRANDO) y si no se cierra (`cerrarCompraDeApunte`); las facturas sin pagar de la suscripción
+ * se anulan (`cerrarFacturasSinPagar`: una pagada se entrega y no se corta; un cobro en proceso espera, COBRO_EN_PROCESO) y la suscripción
+ * se cancela sin cobrar nada más. Mientras se espera, una PRÓRROGA de 2 h con las funciones y el tope del plan que mandaba, que se renueva
+ * en cada pasada y termina en el corte. En el corte: el contrato v2 queda con su `endedAt`, el apunte vivo (o FALLO de un ciclo anterior)
+ * pasa a VENCIDO y, si se cortó un v2 y el negocio pasa a Gratis, el equipo se ajusta al tope de Gratis (`ajustarEquipoEn`).
+ * Con el interruptor apagado no hay contratos locales ni v2: la pasada es una lectura vacía.
  */
-import type { Prisma } from '@prisma/client'
+import { Prisma } from '@prisma/client'
 import logger from '@/config/logger'
+import { topeDeUsuarios } from '@/services/access/seatCap.service'
 import { writeLegacyActivityAuditTx } from '@/services/activityAudit.service'
+import { reconcileHybridInvoice } from '@/services/launchCampaigns/hybridDelivery.service'
+import { recordedStripeWrite } from '@/services/launchCampaigns/hybridProvider'
+import { cerrarCompraDeApunte, cerrarFacturasSinPagar } from '@/services/launchCampaigns/hybridProvision.service'
+import { stripe, STRIPE_DENTRO_DEL_CANDADO } from '@/services/stripe.service'
 import { zonaValida } from '@/utils/datetime'
 import prisma from '@/utils/prismaClient'
 import { retry, shouldRetryDbConnectionError } from '@/utils/retry'
+import { utcTs } from '@/utils/sqlDates'
 import { diaLocal, registrarAvisoDelDia } from './avisosDelPlan.service'
-import { finDeLasConcesiones, sincronizarTierDelNegocio, terminarContratoLocal } from './contratoLocal.service'
-import { GRACIA_DIAS, planQueManda, TIMEOUT_CON_ESPERA_DEL_CANDADO_MS, tomarCandadosDelPlan } from './planQueManda'
+import { COMPRA_TERMINADA } from './cobroAlVencer/tarjeta.service'
+import {
+  ajustarEquipoEn,
+  crearContratoLocal,
+  finDeLasConcesiones,
+  moverFinDelContratoLocal,
+  sincronizarTierDelNegocio,
+  terminarContratoLocal,
+} from './contratoLocal.service'
+import { GRACIA_DIAS, masGracia, planQueManda, TIMEOUT_CON_ESPERA_DEL_CANDADO_MS, tomarCandadosDelPlan } from './planQueManda'
 
 const DIA_MS = 86_400_000
 const LOTE = 100
@@ -34,48 +57,94 @@ const PAGINAS_POR_PASADA = 20
  * ponytail: con más de 50 a la vez, la siguiente pasada atiende el resto y repite la auditoría y el aviso; hoy un negocio trae 1-3.
  */
 const VENCIDOS_POR_NEGOCIO = 50
+/** Decisión 6: la prórroga de la espera dura 2 h y se renueva cuando le queda menos de 1 h (la pasada corre cada 5 min). */
+const PRORROGA_MS = 2 * 3_600_000
+const RENOVAR_MS = 3_600_000
+/** Apuntes del negocio que el corte deja VENCIDO; un negocio trae uno vivo y, a lo más, un FALLO de un ciclo anterior. */
+const APUNTES_POR_NEGOCIO = 20
+
+/** E7: por qué se espera en vez de cortar (sale en `pospuestos`, como CANDADO). */
+type Espera = 'COBRANDO' | 'COBRO_EN_PROCESO'
 
 export interface ResultadoDelBarrido {
   revisados: number
   aGratis: string[]
   /** Negocios en los que se procesó un inicio y no hubo baja (sólo se corrigió el tier). */
   inicios: string[]
-  pospuestos: { venueId: string; motivo: 'CANDADO' }[]
+  pospuestos: { venueId: string; motivo: 'CANDADO' | Espera }[]
 }
 
+/** El fin de sus concesiones ya pasó: una PRORROGA en su `endsAt`; los demás, `endsAt` + GRACIA_DIAS. */
+const vencidos = (ahora: Date): Prisma.ContratoLocalWhereInput[] => [
+  { tipo: 'PRORROGA', endsAt: { lte: ahora } },
+  { tipo: { not: 'PRORROGA' }, endsAt: { lte: new Date(ahora.getTime() - GRACIA_DIAS * DIA_MS) } },
+]
+
 /**
- * Sin `endedAt` y: el fin de sus concesiones ya pasó (una PRORROGA en su `endsAt`; los demás, `endsAt` + GRACIA_DIAS) o su inicio ya
- * llegó y nadie lo ha procesado (índice parcial `ContratoLocal_inicioPendiente_idx`).
+ * Sin `endedAt` y: el fin de sus concesiones ya pasó o su inicio ya llegó y nadie lo ha procesado (índice parcial
+ * `ContratoLocal_inicioPendiente_idx`).
  */
 const pendientes = (ahora: Date): Prisma.ContratoLocalWhereInput => ({
   endedAt: null,
-  OR: [
-    { tipo: 'PRORROGA', endsAt: { lte: ahora } },
-    { tipo: { not: 'PRORROGA' }, endsAt: { lte: new Date(ahora.getTime() - GRACIA_DIAS * DIA_MS) } },
-    { inicioProcesadoEn: null, startsAt: { lte: ahora } },
-  ],
+  OR: [...vencidos(ahora), { inicioProcesadoEn: null, startsAt: { lte: ahora } }],
 })
 
-/** Todas las páginas de negocios con algo pendiente (hasta 20 por pasada). Un negocio que falla no detiene a los demás. */
+type LeerPagina = (despuesDe: string | null) => Promise<{ venueId: string }[]>
+
+/**
+ * Todas las páginas de negocios con algo pendiente (hasta 20 por pasada): primero los de contratos locales y después (E7) los de un
+ * contrato v2 vencido por su periodo, sin repetir uno ya visto. Un negocio que falla no detiene a los demás.
+ */
 export async function barrerVencidos(ahora: Date): Promise<ResultadoDelBarrido> {
   const r: ResultadoDelBarrido = { revisados: 0, aGratis: [], inicios: [], pospuestos: [] }
+  const vistos = new Set<string>()
+  await recorrer(r, ahora, vistos, 'barrido-planes-libres.groupBy', async despuesDe => {
+    const where: Prisma.ContratoLocalWhereInput = { ...pendientes(ahora), ...(despuesDe ? { venueId: { gt: despuesDe } } : {}) }
+    // Sin tipo esperado: con él, TypeScript no infiere los genéricos de `groupBy`.
+    const grupos = await prisma.contratoLocal.groupBy({ by: ['venueId'], where, orderBy: { venueId: 'asc' }, take: LOTE })
+    return grupos
+  })
+  // E7: elegidos por su periodo (el mismo vínculo del disparador `hybrid_grant_origin_guard`), no por sus concesiones ni por Stripe.
+  // ponytail: recorre los contratos v2 sin `endedAt` de toda la plataforma (cada uno, un MAX por índice); un índice parcial si crecen.
+  const corte = utcTs(new Date(ahora.getTime() - GRACIA_DIAS * DIA_MS))
+  await recorrer(
+    r,
+    ahora,
+    vistos,
+    'barrido-planes-libres.hibridos',
+    despuesDe => prisma.$queryRaw<{ venueId: string }[]>`
+      SELECT DISTINCT c."venueId" FROM "HybridContract" c
+      WHERE c."planId" IS NOT NULL AND c."endedAt" IS NULL
+        ${despuesDe ? Prisma.sql`AND c."venueId" > ${despuesDe}` : Prisma.empty}
+        AND (SELECT MAX(p."endsAt") FROM "HybridPaymentPeriod" p
+             WHERE p."venueId" = c."venueId" AND p."stripeSubscriptionId" = c."stripeSubscriptionId") <= ${corte}
+      ORDER BY c."venueId"
+      LIMIT ${LOTE}`,
+  )
+  if (r.aGratis.length || r.inicios.length || r.pospuestos.length) logger.info('Barrido de planes libres', r)
+  return r
+}
+
+async function recorrer(r: ResultadoDelBarrido, ahora: Date, vistos: Set<string>, context: string, leer: LeerPagina): Promise<void> {
   let despuesDe: string | null = null
   for (let pagina = 1; ; pagina++) {
-    const where: Prisma.ContratoLocalWhereInput = { ...pendientes(ahora), ...(despuesDe ? { venueId: { gt: despuesDe } } : {}) }
+    const desde: string | null = despuesDe
     // Lectura de entrada con reintento (`.claude/rules/cron-jobs.md`): pura, segura de repetir.
-    const grupos = await retry(() => prisma.contratoLocal.groupBy({ by: ['venueId'], where, orderBy: { venueId: 'asc' }, take: LOTE }), {
+    const grupos: { venueId: string }[] = await retry(() => leer(desde), {
       retries: 2,
       initialDelay: 1500,
       shouldRetry: shouldRetryDbConnectionError,
-      context: 'barrido-planes-libres.groupBy',
+      context,
     })
     for (const { venueId } of grupos) {
+      if (vistos.has(venueId)) continue
+      vistos.add(venueId)
       r.revisados += 1
       try {
         const resultado = await barrerNegocio(venueId, ahora)
         if (resultado === 'A_GRATIS') r.aGratis.push(venueId)
         else if (resultado === 'INICIO') r.inicios.push(venueId)
-        else if (resultado === 'CANDADO') r.pospuestos.push({ venueId, motivo: 'CANDADO' })
+        else if (resultado !== 'SIGUE') r.pospuestos.push({ venueId, motivo: resultado })
       } catch (error) {
         logger.error('Barrido de planes libres: negocio fallido (la siguiente pasada lo repite)', { venueId, error })
       }
@@ -84,24 +153,195 @@ export async function barrerVencidos(ahora: Date): Promise<ResultadoDelBarrido> 
     if (pagina === PAGINAS_POR_PASADA) {
       logger.warn(`Barrido de planes libres: llegó al tope de ${PAGINAS_POR_PASADA} páginas; lo demás lo toma la siguiente pasada`, {
         revisados: r.revisados,
+        context,
       })
       break
     }
     despuesDe = grupos[grupos.length - 1].venueId
   }
-  if (r.aGratis.length || r.inicios.length || r.pospuestos.length) logger.info('Barrido de planes libres', r)
-  return r
+}
+
+interface HibridoVencido {
+  id: string
+  purchaseId: string
+  stripeSubscriptionId: string
+  planId: string
+  /** El fin de su último periodo entregado + GRACIA_DIAS: cuando termina lo que dan sus concesiones. */
+  fin: Date
 }
 
 /**
- * UN negocio, en una transacción con los candados del plan sin esperar: termina sus contratos vencidos en el fin de sus concesiones,
- * marca sus inicios pendientes y escribe el tier UNA vez; si hubo un vencimiento y después no manda ningún plan, lo deja en Gratis con
- * su auditoría y registra el aviso PENDIENTE (el correo lo manda el reintento). Un solo reloj bajo el candado, el de este momento (o
- * `ahora`, si va adelante), elige lo pendiente y decide «qué manda ahora»: la pasada pudo empezar minutos antes, un plan que empezó
- * mientras tanto ya cubre al negocio (Codex b1d r1 #1), y otro contrato pegado que venció mientras tanto se cierra en esta misma vuelta,
- * con una sola auditoría y su `fin` (r2 #4).
+ * E7: los contratos v2 sin `endedAt` del negocio cuyo último periodo (todos, también uno revertido: una disputa nunca adelanta el corte)
+ * terminó hace GRACIA_DIAS o más. Uno sin ningún periodo no se elige (nunca se pagó: lo cierra su compra).
  */
-export async function barrerNegocio(venueId: string, ahora: Date): Promise<'A_GRATIS' | 'INICIO' | 'SIGUE' | 'CANDADO'> {
+async function hibridosVencidos(db: Prisma.TransactionClient, venueId: string, reloj: Date): Promise<HibridoVencido[]> {
+  const contratos = await db.hybridContract.findMany({
+    where: { venueId, planId: { not: null }, endedAt: null },
+    select: { id: true, purchaseId: true, stripeSubscriptionId: true, planId: true },
+    orderBy: { id: 'asc' },
+    take: VENCIDOS_POR_NEGOCIO,
+  })
+  if (!contratos.length) return []
+  const ultimos = await db.hybridPaymentPeriod.groupBy({
+    by: ['stripeSubscriptionId'],
+    where: { venueId, stripeSubscriptionId: { in: [...new Set(contratos.map(c => c.stripeSubscriptionId))] } },
+    _max: { endsAt: true },
+  })
+  const ultimo = new Map(ultimos.map(u => [u.stripeSubscriptionId, u._max.endsAt]))
+  return contratos.flatMap(c => {
+    const termino = ultimo.get(c.stripeSubscriptionId)
+    const fin = termino ? masGracia(termino) : null
+    return fin && fin <= reloj ? [{ ...c, planId: c.planId as string, fin }] : []
+  })
+}
+
+type LoDeLaTarjeta = { espera: Espera } | { entregado: true } | { cerrados: string[] }
+
+/**
+ * E7, antes del corte y FUERA de toda transacción (Stripe nunca bajo un candado de la base). Cada paso se salta si ya está hecho, así
+ * que una respuesta perdida se repite igual en la siguiente pasada. Sólo en un negocio con algo vencido: uno que sólo trae un inicio no
+ * toca Stripe. Devuelve los contratos v2 que ya se pueden cortar.
+ */
+async function cerrarLoDeLaTarjeta(venueId: string, reloj: Date): Promise<LoDeLaTarjeta> {
+  const hibridos = await hibridosVencidos(prisma, venueId, reloj)
+  if (!hibridos.length) {
+    const local = await prisma.contratoLocal.findFirst({ where: { venueId, endedAt: null, OR: vencidos(reloj) }, select: { id: true } })
+    if (!local) return { cerrados: [] }
+  }
+  // R43, R45: la compra de un apunte sin desenlace. Con su cobro anotado (`PAY_INVOICE`) sólo se lee su resultado: se espera. Cualquier
+  // otra se cierra en el corte (pagada → se entrega y esta pasada no corta; con su cobro en proceso en Stripe → se espera).
+  const compras = await prisma.hybridPurchase.findMany({
+    where: { venueId, cobroAlVencerId: { not: null }, status: { notIn: COMPRA_TERMINADA } },
+    select: { id: true },
+    orderBy: { id: 'asc' },
+    take: 10,
+  })
+  for (const { id } of compras) {
+    const cobro = await prisma.hybridBillingOperation.findUnique({
+      where: { purchaseId_step: { purchaseId: id, step: 'PAY_INVOICE' } },
+      select: { id: true },
+    })
+    if (cobro) return { espera: 'COBRANDO' }
+    const cierre = await cerrarCompraDeApunte(venueId, id, null)
+    if (cierre === 'EN_PROCESO') return { espera: 'COBRO_EN_PROCESO' }
+    if (cierre === 'ENTREGADA') return { entregado: true }
+  }
+  // R13, R30: las facturas sin pagar de cada suscripción se anulan y la suscripción se cancela sin cobrar nada más.
+  const cerrados: string[] = []
+  const hechas = new Set<string>()
+  for (const h of hibridos) {
+    if (!hechas.has(h.stripeSubscriptionId)) {
+      hechas.add(h.stripeSubscriptionId)
+      const periodos = await prisma.hybridPaymentPeriod.findMany({
+        where: { venueId, stripeSubscriptionId: h.stripeSubscriptionId },
+        select: { stripeInvoiceId: true },
+        take: 100,
+      })
+      const facturas = await cerrarFacturasSinPagar(h.stripeSubscriptionId, new Set(periodos.map(p => p.stripeInvoiceId)))
+      if (facturas === 'EN_PROCESO') return { espera: 'COBRO_EN_PROCESO' }
+      if (typeof facturas === 'object') {
+        // Una renovación cobrada a tiempo y sin entregar: se entrega (antes de `endedAt`, que la dejaría sin concesiones) y no se corta.
+        await reconcileHybridInvoice(venueId, h.purchaseId, facturas.pagada)
+        return { entregado: true }
+      }
+      await cancelarAlCorte(h.purchaseId, h.stripeSubscriptionId)
+    }
+    cerrados.push(h.id)
+  }
+  return { cerrados }
+}
+
+/** Cancela la suscripción sin facturar ni prorratear, una sola vez: anotada en el diario de pasos, con la llave del paso. */
+async function cancelarAlCorte(purchaseId: string, subscriptionId: string): Promise<void> {
+  await recordedStripeWrite(
+    purchaseId,
+    'CANCEL_AT_CUT',
+    { subscriptionId },
+    async (saved, idempotencyKey) => {
+      const cancelada = await stripe.subscriptions.cancel(
+        saved.subscriptionId,
+        { invoice_now: false, prorate: false },
+        { ...STRIPE_DENTRO_DEL_CANDADO, idempotencyKey },
+      )
+      if (cancelada.status !== 'canceled') throw new Error('Stripe no confirmó la cancelación de la suscripción')
+      return cancelada
+    },
+    async () => {
+      const actual = await stripe.subscriptions.retrieve(subscriptionId, {}, STRIPE_DENTRO_DEL_CANDADO)
+      return ['canceled', 'incomplete_expired'].includes(actual.status) ? actual : null
+    },
+  )
+}
+
+/**
+ * Decisión 6: mientras se espera, una PRÓRROGA de 2 h que copia las funciones y el tope del plan que mandaba antes del corte, bajo los
+ * candados del plan. Una viva se renueva cuando le queda menos de 1 h; no se crea si otro plan cubre al negocio. No es cobertura
+ * (`finDeCobertura` la ignora): el cobro al vencer no cobra por ella. La termina el corte.
+ */
+async function esperarConProrroga(venueId: string, ahora: Date, motivo: Espera): Promise<Espera | 'CANDADO'> {
+  return prisma.$transaction(
+    async tx => {
+      if (!(await tomarCandadosDelPlan(tx, venueId, { esperar: false }))) return 'CANDADO' as const
+      const reloj = new Date(Math.max(ahora.getTime(), Date.now()))
+      const hasta = new Date(reloj.getTime() + PRORROGA_MS)
+      const viva = await tx.contratoLocal.findFirst({
+        where: { venueId, tipo: 'PRORROGA', endedAt: null },
+        orderBy: { endsAt: 'desc' },
+        select: { id: true, endsAt: true, revision: true },
+      })
+      if (viva) {
+        if (viva.endsAt.getTime() - reloj.getTime() < RENOVAR_MS) await moverFinDelContratoLocal(tx, viva.id, hasta, viva.revision)
+        return motivo
+      }
+      if ((await planQueManda(venueId, reloj, tx)).fuente !== 'NINGUNO') return motivo
+      const locales = await tx.contratoLocal.findMany({
+        where: { venueId, endedAt: null, OR: vencidos(reloj) },
+        select: { tipo: true, endsAt: true },
+        take: VENCIDOS_POR_NEGOCIO,
+      })
+      const fines = [...locales.map(finDeLasConcesiones), ...(await hibridosVencidos(tx, venueId, reloj)).map(h => h.fin)]
+      if (!fines.length) return motivo
+      const fin = Math.max(...fines.map(f => f.getTime()))
+      const origen = await planQueManda(venueId, new Date(fin - 1), tx)
+      if ((origen.fuente !== 'LOCAL' && origen.fuente !== 'HIBRIDO') || !origen.contratoId) return motivo
+      const contrato =
+        origen.fuente === 'LOCAL'
+          ? await tx.contratoLocal.findUnique({ where: { id: origen.contratoId }, select: { ofertaNumero: true } })
+          : await tx.hybridContract.findUnique({ where: { id: origen.contratoId }, select: { ofertaNumero: true } })
+      // Un v2 siempre nace con su número de oferta; sin él no hay qué copiar y el negocio espera sin prórroga.
+      if (contrato?.ofertaNumero == null) return motivo
+      await crearContratoLocal(tx, {
+        venueId,
+        tipo: 'PRORROGA',
+        prorrogaDe: origen.contratoId,
+        planId: origen.planId,
+        ofertaNumero: contrato.ofertaNumero,
+        featureCodes: origen.featureCodes ?? [],
+        seatCap: origen.seatCap,
+        startsAt: reloj,
+        endsAt: hasta,
+      })
+      return motivo
+    },
+    { timeout: TIMEOUT_CON_ESPERA_DEL_CANDADO_MS },
+  )
+}
+
+/**
+ * UN negocio. Primero (E7) lo de la tarjeta, fuera de toda transacción ({@link cerrarLoDeLaTarjeta}); si hay que esperar, la prórroga
+ * ({@link esperarConProrroga}). Después, en una transacción con los candados del plan sin esperar: termina sus contratos vencidos en el
+ * fin de sus concesiones, corta los v2 ya cerrados en Stripe en el fin de su gracia, termina la prórroga viva en este momento, marca sus
+ * inicios pendientes y escribe el tier UNA vez; si hubo un corte y después no manda ningún plan, lo deja en Gratis con su auditoría, deja
+ * VENCIDO el apunte vivo, ajusta el equipo al tope de Gratis si se cortó un v2 y registra el aviso PENDIENTE (el correo lo manda el
+ * reintento). Un solo reloj bajo el candado, el de este momento (o `ahora`, si va adelante), elige lo pendiente y decide «qué manda
+ * ahora»: la pasada pudo empezar minutos antes, un plan que empezó mientras tanto ya cubre al negocio (Codex b1d r1 #1), y otro contrato
+ * pegado que venció mientras tanto se cierra en esta misma vuelta, con una sola auditoría y su `fin` (r2 #4).
+ */
+export async function barrerNegocio(venueId: string, ahora: Date): Promise<'A_GRATIS' | 'INICIO' | 'SIGUE' | 'CANDADO' | Espera> {
+  const tarjeta = await cerrarLoDeLaTarjeta(venueId, new Date(Math.max(ahora.getTime(), Date.now())))
+  if ('espera' in tarjeta) return esperarConProrroga(venueId, ahora, tarjeta.espera)
+  if ('entregado' in tarjeta) return 'SIGUE'
+  const { cerrados } = tarjeta
   return prisma.$transaction(
     async tx => {
       if (!(await tomarCandadosDelPlan(tx, venueId, { esperar: false }))) return 'CANDADO' as const
@@ -113,17 +353,40 @@ export async function barrerNegocio(venueId: string, ahora: Date): Promise<'A_GR
         orderBy: [{ endsAt: 'asc' }, { id: 'asc' }],
         take: VENCIDOS_POR_NEGOCIO,
       })
-      if (!filas.length) return 'SIGUE' as const
+      // Sólo los v2 que esta pasada ya cerró en Stripe y siguen vencidos (una renovación entregada mientras tanto los saca).
+      const hibridos = cerrados.length ? (await hibridosVencidos(tx, venueId, reloj)).filter(h => cerrados.includes(h.id)) : []
+      if (!filas.length && !hibridos.length) return 'SIGUE' as const
       const contratos = filas.filter(c => finDeLasConcesiones(c) <= reloj)
       const inicios = filas.filter(c => c.inicioProcesadoEn === null && c.startsAt <= reloj).map(c => c.id)
+      const corta = contratos.length > 0 || hibridos.length > 0
+      // R43: una compra de un apunte aceptada entre la pasada y el candado no se corta: la siguiente pasada la atiende.
+      if (
+        corta &&
+        (await tx.hybridPurchase.findFirst({
+          where: { venueId, cobroAlVencerId: { not: null }, status: { notIn: COMPRA_TERMINADA } },
+          select: { id: true },
+        }))
+      )
+        return 'COBRANDO' as const
+      // Decisión 6: la prórroga de una espera ya resuelta termina en el corte, en este momento.
+      const prorroga = corta
+        ? await tx.contratoLocal.findFirst({
+            where: { venueId, tipo: 'PRORROGA', endedAt: null, endsAt: { gt: reloj } },
+            select: { id: true, planId: true },
+          })
+        : null
+      const cortes = [
+        ...contratos.map(c => ({ cuando: finDeLasConcesiones(c), planId: c.planId })),
+        ...(prorroga ? [{ cuando: reloj, planId: prorroga.planId }] : []),
+        ...hibridos.map(h => ({ cuando: h.fin, planId: h.planId })),
+      ]
       let fin = new Date(0)
       let planId: string | null = null
-      if (contratos.length) {
+      if (cortes.length) {
         let delUltimo: string | null = null
-        for (const c of contratos) {
-          const cuando = finDeLasConcesiones(c)
-          if (cuando >= fin) {
-            fin = cuando
+        for (const c of cortes) {
+          if (c.cuando >= fin) {
+            fin = c.cuando
             delUltimo = c.planId
           }
         }
@@ -133,6 +396,19 @@ export async function barrerNegocio(venueId: string, ahora: Date): Promise<'A_GR
         const mandaba = await planQueManda(venueId, new Date(fin.getTime() - 1), tx)
         planId = mandaba.fuente === 'LOCAL' || mandaba.fuente === 'HIBRIDO' ? mandaba.planId : delUltimo
         for (const c of contratos) await terminarContratoLocal(tx, c.id, finDeLasConcesiones(c), null, { sinTier: true })
+        if (prorroga) await terminarContratoLocal(tx, prorroga.id, reloj, null, { sinTier: true })
+        for (const h of hibridos) {
+          const cortado = await tx.hybridContract.updateMany({ where: { id: h.id, venueId, endedAt: null }, data: { endedAt: h.fin } })
+          if (cortado.count)
+            await writeLegacyActivityAuditTx(tx, {
+              action: 'HYBRID_ACCESS_ENDED',
+              entity: 'HybridPurchase',
+              entityId: h.purchaseId,
+              venueId,
+              staffId: null,
+              data: { contratoId: h.id, subscriptionId: h.stripeSubscriptionId, fin: h.fin.toISOString() },
+            })
+        }
       }
       if (inicios.length)
         await tx.contratoLocal.updateMany({ where: { id: { in: inicios }, inicioProcesadoEn: null }, data: { inicioProcesadoEn: reloj } })
@@ -141,16 +417,43 @@ export async function barrerNegocio(venueId: string, ahora: Date): Promise<'A_GR
       // Ola 7 (Codex b1d r7 #2): un periodo que empieza hoy pudo terminar hoy o mañana (un prepago de 21:00 a 23:00) y nadie registró su
       // «vence»: quien lo creó lo vio futuro y la pasada del día ya corrió. Se registra aquí, en esta transacción y con este reloj.
       if (inicios.length) await registrarAvisoDelDia(venueId, reloj, tx)
-      // Una corrección del tier por un inicio nunca es una baja: sin vencimiento terminado no hay auditoría ni aviso.
-      if (!contratos.length || cubierto) return inicios.length ? ('INICIO' as const) : ('SIGUE' as const)
+      // Una corrección del tier por un inicio nunca es una baja: sin un corte no hay auditoría ni aviso.
+      if (!cortes.length || cubierto) return inicios.length ? ('INICIO' as const) : ('SIGUE' as const)
       await writeLegacyActivityAuditTx(tx, {
         action: 'PLAN_PASO_A_GRATIS',
         entity: 'Venue',
         entityId: venueId,
         venueId,
         staffId: null,
-        data: { contratos: contratos.map(c => c.id), fin: fin.toISOString() },
+        data: {
+          contratos: [...contratos.map(c => c.id), ...(prorroga ? [prorroga.id] : [])],
+          ...(hibridos.length ? { hibridos: hibridos.map(h => h.id) } : {}),
+          fin: fin.toISOString(),
+        },
       })
+      // R36, R45: el apunte vivo (y un FALLO de un ciclo anterior) ya no tiene qué cobrar.
+      const apuntes = await tx.cobroAlVencer.findMany({
+        where: { venueId, estado: { in: ['PENDIENTE', 'COBRANDO', 'REVISAR', 'FALLO'] } },
+        select: { id: true, estado: true, revision: true },
+        take: APUNTES_POR_NEGOCIO,
+      })
+      for (const a of apuntes) {
+        const vencido = await tx.cobroAlVencer.updateMany({
+          where: { id: a.id, venueId, revision: a.revision },
+          data: { estado: 'VENCIDO', revision: { increment: 1 } },
+        })
+        if (vencido.count)
+          await writeLegacyActivityAuditTx(tx, {
+            action: 'COBRO_AL_VENCER_VENCIDO',
+            entity: 'CobroAlVencer',
+            entityId: a.id,
+            venueId,
+            staffId: null,
+            data: { motivo: 'CORTE', antes: a.estado },
+          })
+      }
+      // El equipo de un v2 cortado se ajusta aquí al tope de Gratis (el vigilante sólo recorta a quien tuvo un contrato local).
+      if (hibridos.length) await ajustarEquipoEn(tx, venueId, { cap: await topeDeUsuarios(venueId, reloj, tx) })
       // El aviso se registra PENDIENTE con el corte y el plan que terminó en él; lo manda el reintento del trabajo.
       const negocio = await tx.venue.findUnique({ where: { id: venueId }, select: { timezone: true } })
       const paraFecha = diaLocal(fin, zonaValida(negocio?.timezone))
