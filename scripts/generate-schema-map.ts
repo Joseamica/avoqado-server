@@ -725,6 +725,7 @@ const MODEL_TO_DOMAIN: Record<string, string> = {
   PlatformAccess: 'CRM (equipo de ventas de Avoqado)',
   CrmTeam: 'CRM (equipo de ventas de Avoqado)',
   CrmHiddenClient: 'CRM (equipo de ventas de Avoqado)',
+  MetaConversion: 'CRM (equipo de ventas de Avoqado)',
   CrmAccount: 'CRM (equipo de ventas de Avoqado)',
   CrmContact: 'CRM (equipo de ventas de Avoqado)',
   CrmStage: 'CRM (equipo de ventas de Avoqado)',

@@ -14,6 +14,8 @@ const SALIDA =
 const NUNCA_TOCAN_UN_DEMO: Record<string, string> = {
   'services/superadmin/platform-billing/platformCfdi.service.ts':
     'facturas de Avoqado a sus clientes, sólo superadmin; un negocio demo no tiene suscripción que facturar',
+  'services/marketing/metaConversions.service.ts':
+    'aviso a Meta (Conversions API), no un mensaje a una persona; su consulta deja fuera toda organización con un negocio LIVE_DEMO',
   'services/wallet/applePassSigner.service.ts':
     'define la firma del pase; su única llamada (issuePass.service) pasa por el candado con el negocio del cliente',
 }
