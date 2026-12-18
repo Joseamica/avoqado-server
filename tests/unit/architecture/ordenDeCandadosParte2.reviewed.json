@@ -1515,6 +1515,11 @@
       "etiqueta": "validateReferralCode",
       "cantidad": 1,
       "nota": "hz:95925cb6:D13 (Codex r9 #1, r10 #1): la validación del código (el descuento del POS) toma el candado de la clienta (candadoDeFichaEnTx, el mismo de la junta) y lee con el tx: si la junta está a medias, la espera. Sólo lee la base; nada sale fuera."
+    },
+    "src/services/referrals/referralCapture.service.ts#forceOverrideReferral": {
+      "etiqueta": "forceOverrideReferral",
+      "cantidad": 1,
+      "nota": "hz:95925cb6:D13 (Codex r11): el referido que fuerza el gerente toma el candado de la clienta (candadoDeFichaEnTx, el mismo de la junta), decide «es ella misma» con la ficha que quedó y guarda el referido y su bitácora con el tx. Sólo toca la base."
     }
   },
   "efectosRevisados": {

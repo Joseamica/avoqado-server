@@ -1,7 +1,7 @@
 import prisma from '@/utils/prismaClient'
 import { Prisma, Referral } from '@prisma/client'
 import { leerSiEsCuentaDeTarjetas, WHERE_ORDEN_SIN_TARJETAS } from '@/services/giftCards/giftCardMarks'
-import { candadoDeFichaEnTx, idVigente } from '@/services/customer/fichaVigente'
+import { candadoDeFichaEnTx } from '@/services/customer/fichaVigente'
 import { withDeadlockRetry } from '@/utils/serializableRetry'
 
 /**
@@ -310,43 +310,51 @@ export interface ForceOverrideInput {
  *     the manager and waiter ids in the JSON `data` column for audit.
  */
 export async function forceOverrideReferral(input: ForceOverrideInput): Promise<Referral> {
-  const referrer = await prisma.customer.findFirst({
-    where: { venueId: input.venueId, referralCode: input.referralCode },
-    select: { id: true },
-  })
-  if (!referrer) throw new Error('CODE_NOT_FOUND')
-  if (referrer.id === (await idVigente(input.venueId, input.existingCustomerId))) throw new Error('SELF_REFERRAL')
-
   const capturedByStaffVenueId = await resolveStaffVenueId(input.venueId, input.capturedByStaffVenueId)
-  const referral = await prisma.referral.create({
-    data: {
-      venueId: input.venueId,
-      referrerCustomerId: referrer.id,
-      referredCustomerId: input.existingCustomerId,
-      status: 'PENDING',
-      capturedByStaffVenueId,
-      forcedOverride: true,
-      overrideReason: input.reason,
-    },
-  })
+  // hz:95925cb6:D13 (Codex r11): como la captura (r7 #2), con el candado de la clienta (el mismo de la junta): una junta a medias
+  // termina antes, y el «es ella misma» se decide con la ficha que quedó.
+  return withDeadlockRetry(
+    async tx => {
+      const referrer = await tx.customer.findFirst({
+        where: { venueId: input.venueId, referralCode: input.referralCode },
+        select: { id: true },
+      })
+      if (!referrer) throw new Error('CODE_NOT_FOUND')
+      const ficha = await candadoDeFichaEnTx(tx, input.venueId, input.existingCustomerId)
+      if (referrer.id === ficha.id) throw new Error('SELF_REFERRAL')
 
-  await prisma.activityLog.create({
-    data: {
-      venueId: input.venueId,
-      action: 'REFERRAL_FORCE_OVERRIDE',
-      entity: 'Referral',
-      entityId: referral.id,
-      data: {
-        reason: input.reason,
-        managerStaffVenueId: input.managerStaffVenueId,
-        capturedByStaffVenueId: input.capturedByStaffVenueId,
-        referrerCustomerId: referrer.id,
-        existingCustomerId: input.existingCustomerId,
-      },
-    },
-  })
+      const referral = await tx.referral.create({
+        data: {
+          venueId: input.venueId,
+          referrerCustomerId: referrer.id,
+          referredCustomerId: ficha.id,
+          status: 'PENDING',
+          capturedByStaffVenueId,
+          forcedOverride: true,
+          overrideReason: input.reason,
+        },
+      })
 
-  return referral
+      await tx.activityLog.create({
+        data: {
+          venueId: input.venueId,
+          action: 'REFERRAL_FORCE_OVERRIDE',
+          entity: 'Referral',
+          entityId: referral.id,
+          data: {
+            reason: input.reason,
+            managerStaffVenueId: input.managerStaffVenueId,
+            capturedByStaffVenueId: input.capturedByStaffVenueId,
+            referrerCustomerId: referrer.id,
+            existingCustomerId: input.existingCustomerId,
+          },
+        },
+      })
+
+      return referral
+    },
+    { etiqueta: 'forceOverrideReferral' },
+  )
 }
 
 export interface ManualVoidInput {
