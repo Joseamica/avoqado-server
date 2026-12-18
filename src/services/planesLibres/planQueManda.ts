@@ -11,12 +11,21 @@
  *   - CLASICO: filas PLAN_PRO/PLAN_PREMIUM en ventana de acceso y contratos híbridos sin `planId` de Pro/Premium con concesión viva.
  * Todo con el `db` y el `ahora` de quien llama (una transacción ve lo suyo). Lo leen el tope de usuarios, /plan-tier y «Tu plan» (B4).
  */
-import { Prisma, type PrismaClient } from '@prisma/client'
+import { Prisma, type PlanTier, type PrismaClient } from '@prisma/client'
 import prisma from '@/utils/prismaClient'
 import logger from '@/config/logger'
 import AppError from '@/errors/AppError'
-import { ofertaDeRespaldo, ofertaPorNumero, ofertaVigente } from '@/services/billing/planOffer'
-import { aV2, baseTierDelPlan, planDe, planDeLaOferta, type PlanOfferDefinitionV2 } from '@/services/billing/planOfferV2'
+import { ofertaDeRespaldo, ofertasPorNumeros, ofertaVigente } from '@/services/billing/planOffer'
+import {
+  aPlanTierDeVenue,
+  aV2,
+  baseTierDelPlan,
+  planDe,
+  planDeLaOferta,
+  tierParaAppsViejas,
+  type CualquierDefinicion,
+  type PlanOfferDefinitionV2,
+} from '@/services/billing/planOfferV2'
 import { PAID_PLAN_TIER_CODES } from '@/services/access/repartoDePlanes'
 import { ventanaDeAccesoWhere } from '@/services/access/ventanaDeAcceso'
 import { lockSeatCap } from '@/services/access/seatCap.service'
@@ -88,12 +97,25 @@ interface Leido {
   hibridos: ContratoV2[]
   clasico: 'PRO' | 'PREMIUM' | null
 }
+/**
+ * Ola 9 (el conciliador): `incompleta` si una lectura del lote se pasó de su tope o no se pudo leer la vigente o la versión de un
+ * contrato. Con una lectura así el plan puede salir de menos (un contrato que no se vio): quien repara no repara con ella.
+ */
+interface Lectura {
+  incompleta: boolean
+}
 
 /**
  * Los contratos que pueden contar ahora o alargar la cobertura (su fin + gracia es posterior a `ahora`), de un lote de negocios:
  * UNA consulta por tabla con `venueId IN (...)`, sin importar cuántos (I-2). Un negocio sin nada sale con listas vacías.
  */
-async function leerLote(venueIds: string[], ahora: Date, db: Db, conClasico: boolean): Promise<Map<string, Leido>> {
+async function leerLote(
+  venueIds: string[],
+  ahora: Date,
+  db: Db,
+  conClasico: boolean,
+  lectura: Lectura = { incompleta: false },
+): Promise<Map<string, Leido>> {
   const ids = [...new Set(venueIds)]
   const porNegocio = new Map<string, Leido>(ids.map(id => [id, { locales: [], hibridos: [], clasico: null }]))
   if (!ids.length) return porNegocio
@@ -101,16 +123,19 @@ async function leerLote(venueIds: string[], ahora: Date, db: Db, conClasico: boo
   const n = ids.length
   // ponytail (C11): los `take` son del LOTE entero, no por negocio: 50 × n locales, 20 × n híbridos, 100 × n periodos y 2 × n filas
   // clásicas en total. Un negocio con muchos puede comerse el cupo de otro del mismo lote; hoy cada uno trae a lo más 2-3. Si una
-  // lectura llena su tope (F2: se grita con 🚨, nunca en silencio), paginar por negocio.
+  // lectura se pasa de su tope (F2: se grita con 🚨, nunca en silencio), paginar por negocio. Ola 9: se lee UNA fila de más para saber
+  // si de verdad faltó algo (justo el tope no es «lleno»: un negocio con su Pro y su Premium trae 2 de 2); se queda en el tope, como
+  // antes, y la lectura queda marcada incompleta (el conciliador no repara con ella).
   const tope = <T>(tabla: string, filas: T[], take: number): T[] => {
-    if (filas.length >= take)
-      logger.error('🚨 planQueManda: una lectura del lote llenó su tope; puede faltar algún contrato (paginar)', {
-        tabla,
-        filas: filas.length,
-        take,
-        negociosEnElLote: n,
-      })
-    return filas
+    if (filas.length <= take) return filas
+    lectura.incompleta = true
+    logger.error('🚨 planQueManda: una lectura del lote llenó su tope; puede faltar algún contrato (paginar)', {
+      tabla,
+      filas: take,
+      take,
+      negociosEnElLote: n,
+    })
+    return filas.slice(0, take)
   }
   const locales = tope(
     'ContratoLocal',
@@ -129,7 +154,7 @@ async function leerLote(venueIds: string[], ahora: Date, db: Db, conClasico: boo
         endedAt: true,
       },
       orderBy: [{ startsAt: 'asc' }, { id: 'asc' }],
-      take: 50 * n,
+      take: 50 * n + 1,
     }),
     50 * n,
   ).filter(c => !c.endedAt)
@@ -157,7 +182,7 @@ async function leerLote(venueIds: string[], ahora: Date, db: Db, conClasico: boo
       },
       // Los más nuevos sobreviven al tope.
       orderBy: { id: 'desc' },
-      take: 20 * n,
+      take: 20 * n + 1,
     }),
     20 * n,
   ).filter(c => !c.endedAt) as Array<{
@@ -185,7 +210,7 @@ async function leerLote(venueIds: string[], ahora: Date, db: Db, conClasico: boo
           },
           select: { venueId: true, stripeSubscriptionId: true, startsAt: true, endsAt: true, composition: true, revertidoAt: true },
           orderBy: [{ startsAt: 'asc' }, { id: 'asc' }],
-          take: 100 * n,
+          take: 100 * n + 1,
         }),
         100 * n,
       ).filter(p => !p.revertidoAt)
@@ -215,7 +240,7 @@ async function leerLote(venueIds: string[], ahora: Date, db: Db, conClasico: boo
       await db.venueFeature.findMany({
         where: { venueId: { in: ids }, ...ventanaDeAccesoWhere(ahora), feature: { code: { in: [...PAID_PLAN_TIER_CODES] } } },
         select: { venueId: true, feature: { select: { code: true } } },
-        take: 2 * n,
+        take: 2 * n + 1,
       }),
       2 * n,
     )
@@ -246,40 +271,41 @@ function coberturaDe(l: Leido, ahora: Date): Date | null {
 }
 
 // ---------------------------------------------------------------------------------------------------------------------
-// Versiones (cache por llamada: un lote no relee la misma versión)
+// Versiones
 // ---------------------------------------------------------------------------------------------------------------------
 
-interface Versiones {
-  vigente?: Promise<PlanOfferDefinitionV2>
-  porNumero: Map<number, Promise<PlanOfferDefinitionV2 | null>>
-}
-const nuevasVersiones = (): Versiones => ({ porNumero: new Map() })
-
 /** La vigente como v2 (sin v2 publicada, la v1: FREE 0 < PRO 1 < PREMIUM 2). Rota: el respaldo; el acceso no se cae por ella. */
-function vigenteV2(db: Db, cache: Versiones): Promise<PlanOfferDefinitionV2> {
-  cache.vigente ??= ofertaVigente(db).then(
+function vigenteV2(db: Db, lectura: Lectura): Promise<PlanOfferDefinitionV2> {
+  return ofertaVigente(db).then(
     o => aV2(o.definition),
-    () => aV2(ofertaDeRespaldo()), // `ofertaVigente` ya registró el 🚨
+    () => {
+      lectura.incompleta = true
+      return aV2(ofertaDeRespaldo()) // `ofertaVigente` ya registró el 🚨
+    },
   )
-  return cache.vigente
 }
 
-function versionV2(numero: number, db: Db, cache: Versiones): Promise<PlanOfferDefinitionV2 | null> {
-  let p = cache.porNumero.get(numero)
-  if (!p) {
-    p = ofertaPorNumero(numero, db).then(
-      o => aV2(o.definition),
-      error => {
-        logger.error('🚨 planQueManda: no se pudo leer la versión de un contrato; no cuenta', {
-          ofertaNumero: numero,
-          error: String(error),
-        })
-        return null
-      },
-    )
-    cache.porNumero.set(numero, p)
+/**
+ * Las versiones que nombran los contratos, en UNA consulta (ola 9; antes, una por número). Una que no existe (o rota) no cuenta y se
+ * grita; si la consulta falla, ninguna cuenta y la lectura queda incompleta.
+ */
+async function versionesV2(numeros: number[], db: Db, lectura: Lectura): Promise<Map<number, PlanOfferDefinitionV2 | null>> {
+  const versiones = new Map<number, PlanOfferDefinitionV2 | null>()
+  if (!numeros.length) return versiones
+  let leidas = new Map<number, CualquierDefinicion>()
+  try {
+    leidas = await ofertasPorNumeros(numeros, db)
+  } catch (error) {
+    lectura.incompleta = true
+    logger.error('🚨 planQueManda: no se pudieron leer las versiones de los contratos; no cuentan', { numeros, error: String(error) })
   }
-  return p
+  for (const numero of numeros) {
+    const definicion = leidas.get(numero)
+    if (!definicion && !lectura.incompleta)
+      logger.error('🚨 planQueManda: no se pudo leer la versión de un contrato; no cuenta', { ofertaNumero: numero })
+    versiones.set(numero, definicion ? aV2(definicion) : null)
+  }
+  return versiones
 }
 
 // ---------------------------------------------------------------------------------------------------------------------
@@ -417,27 +443,53 @@ function decidir(
   }
 }
 
-/** Lee el lote (consultas fijas), la vigente y las versiones que nombran sus contratos (una por número), y decide en memoria. */
-async function resolverLote(venueIds: string[], ahora: Date, db: Db): Promise<Map<string, PlanQueManda>> {
-  return decidirLote(await leerLote(venueIds, ahora, db, true), ahora, db)
+/** Lee el lote (consultas fijas), la vigente y las versiones que nombran sus contratos (una consulta), y decide en memoria. */
+async function resolverLote(
+  venueIds: string[],
+  ahora: Date,
+  db: Db,
+  lectura: Lectura = { incompleta: false },
+): Promise<Map<string, PlanQueManda>> {
+  return decidirLote(await leerLote(venueIds, ahora, db, true, lectura), ahora, db, lectura)
 }
 
-/** La vigente y las versiones que nombran los contratos de lo ya leído (una lectura por número). */
-async function versionesDe(leidos: Iterable<Leido>, db: Db) {
-  const cache = nuevasVersiones()
-  const vigente = await vigenteV2(db, cache)
-  const versiones = new Map<number, PlanOfferDefinitionV2 | null>()
-  for (const l of leidos)
-    for (const c of [...l.locales, ...l.hibridos])
-      if (c.ofertaNumero !== null && !versiones.has(c.ofertaNumero))
-        versiones.set(c.ofertaNumero, await versionV2(c.ofertaNumero, db, cache))
-  return { vigente, versiones }
+/**
+ * Ola 9 (el conciliador del tier): los cuatro resultados de `planQueManda` (LOCAL, HIBRIDO, CLASICO y NINGUNO) de un lote, y si la
+ * lectura quedó completa. Incompleta = se pasó un tope o falló la vigente o una versión: con eso nunca se repara (un resultado
+ * incompleto jamás baja a Gratis).
+ */
+export async function resolverLoteCompleto(
+  venueIds: string[],
+  ahora: Date,
+  db: Db = prisma,
+): Promise<{ planes: Map<string, PlanQueManda>; completa: boolean }> {
+  const lectura: Lectura = { incompleta: false }
+  const planes = await resolverLote(venueIds, ahora, db, lectura)
+  return { planes, completa: !lectura.incompleta }
+}
+
+/** La vigente y las versiones que nombran los contratos de lo ya leído. */
+async function versionesDe(leidos: Iterable<Leido>, db: Db, lectura: Lectura = { incompleta: false }) {
+  const numeros = new Set<number>()
+  for (const l of leidos) for (const c of [...l.locales, ...l.hibridos]) if (c.ofertaNumero !== null) numeros.add(c.ofertaNumero)
+  const vigente = await vigenteV2(db, lectura)
+  return { vigente, versiones: await versionesV2([...numeros], db, lectura) }
 }
 
 /** Decide lo ya leído con la vigente y las versiones de sus contratos. */
-async function decidirLote(leidos: Map<string, Leido>, ahora: Date, db: Db): Promise<Map<string, PlanQueManda>> {
-  const { vigente, versiones } = await versionesDe(leidos.values(), db)
+async function decidirLote(leidos: Map<string, Leido>, ahora: Date, db: Db, lectura?: Lectura): Promise<Map<string, PlanQueManda>> {
+  const { vigente, versiones } = await versionesDe(leidos.values(), db, lectura)
   return new Map([...leidos].map(([id, l]) => [id, decidir(id, l, ahora, vigente, versiones)]))
+}
+
+/**
+ * `Venue.planTier` (lo que leen las apps viejas) que corresponde a un ganador, en UN solo lugar (ola 9): lo escriben
+ * `sincronizarTierDelNegocio` y el conciliador. Con LOCAL o HIBRIDO, `tierParaAppsViejas` de SUS funciones; con CLASICO o NINGUNO,
+ * su tier clásico. Nunca el máximo de los dos (r4 #1).
+ */
+export function tierDeLasAppsViejas(ganador: PlanQueManda): PlanTier {
+  const nuevo = (ganador.fuente === 'LOCAL' || ganador.fuente === 'HIBRIDO') && ganador.featureCodes
+  return aPlanTierDeVenue(nuevo ? tierParaAppsViejas(ganador.featureCodes as string[]) : ganador.baseTier)
 }
 
 export async function planQueManda(venueId: string, ahora: Date, db: Db = prisma): Promise<PlanQueManda> {

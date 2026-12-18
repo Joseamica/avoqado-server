@@ -75,7 +75,8 @@ describe('R0 · el job de cancelación escribe sólo si la fila sigue siendo la 
     expect(mockSubCancel).toHaveBeenCalledWith('sub_vieja', expect.anything())
     expect(updateMany()).toHaveBeenCalledWith(
       expect.objectContaining({
-        where: expect.objectContaining({ id: 'vf1', stripeSubscriptionId: 'sub_vieja' }),
+        // Codex b1d r9 #2: también la misma suspensión que se leyó (si el pago se recuperó, la fila ya no está suspendida).
+        where: { id: 'vf1', stripeSubscriptionId: 'sub_vieja', active: false, suspendedAt: suspendida.suspendedAt },
         data: expect.objectContaining({ stripeSubscriptionId: null }),
       }),
     )
@@ -110,6 +111,24 @@ describe('R0 · el job de cancelación escribe sólo si la fila sigue siendo la 
 
     expect(mockSubCancel).toHaveBeenCalledWith('sub_vieja', expect.anything())
     expect(mockCanceledEmail).not.toHaveBeenCalled()
+  })
+})
+
+describe('Codex b1d r9 #2 · el pago se recuperó entre la lectura y la limpieza', () => {
+  it('🔴 la fila volvió a activa con la misma suscripción y Stripe dice «canceled»: no se toca, no hay correo y se grita', async () => {
+    ;(prisma.venueFeature.findMany as jest.Mock).mockImplementation(async (args: any) => (args?.where?.suspendedAt ? [suspendida] : []))
+    updateMany().mockResolvedValue({ count: 0 })
+    mockSubCancel.mockResolvedValueOnce({ id: 'sub_vieja', status: 'canceled' })
+    ;(prisma.venueFeature.findUnique as jest.Mock).mockResolvedValueOnce({ stripeSubscriptionId: 'sub_vieja', active: true })
+    const logger = (await import('@/config/logger')).default
+
+    await new SubscriptionCancellationJob().runNow()
+
+    expect(mockCanceledEmail).not.toHaveBeenCalled()
+    expect(logger.error).toHaveBeenCalledWith(
+      expect.stringContaining('pago se recuperó'),
+      expect.objectContaining({ venueFeatureId: 'vf1', subscriptionId: 'sub_vieja', estadoEnStripe: 'canceled' }),
+    )
   })
 })
 

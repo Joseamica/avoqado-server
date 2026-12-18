@@ -19,12 +19,15 @@ jest.mock('@/services/planesLibres/avisosDelPlan.service', () => ({
   mandarAvisosDelDia: (...a: unknown[]) => mockAvisosDelDia(...a),
 }))
 jest.mock('@/services/planesLibres/vigilante.service', () => ({ pasadaDelVigilante: (...a: unknown[]) => mockVigilante(...a) }))
+const mockConciliar = jest.fn()
+jest.mock('@/services/planesLibres/conciliadorDelTier.service', () => ({ conciliarTiers: (...a: unknown[]) => mockConciliar(...a) }))
 
 import { PlanesLibresVigilanteJob } from '@/jobs/planes-libres-vigilante.job'
 import { DATABASE_JOB_SCHEDULES } from '@/jobs/jobSchedules'
 
 const RESULTADO_VIGILANTE = { revisados: 3, recortados: 1, fallidos: 0 }
 const BARRIDO_VACIO = { revisados: 0, aGratis: [], pospuestos: [] }
+const CONCILIADO = { revisados: 0, reparados: [], pendientes: [] }
 const cron = () => ({ start: jest.fn(), stop: jest.fn() })
 /** Deja correr lo que la vuelta lanzó sin esperar (el reintento). */
 const despues = () => new Promise(r => setImmediate(r))
@@ -40,6 +43,7 @@ beforeEach(() => {
   mockReintentar.mockReset().mockResolvedValue(0)
   mockAvisosDelDia.mockReset().mockResolvedValue({ enviados: 0 })
   mockVigilante.mockReset().mockResolvedValue(RESULTADO_VIGILANTE)
+  mockConciliar.mockReset().mockResolvedValue(CONCILIADO)
 })
 
 describe('PlanesLibresVigilanteJob · cada 5 minutos', () => {
@@ -147,6 +151,63 @@ describe('PlanesLibresVigilanteJob · cada 5 minutos', () => {
     await job.runNow()
     await despues()
     expect(logger.info).toHaveBeenCalledTimes(2)
+  })
+})
+
+describe('PlanesLibresVigilanteJob · conciliador del tier (ola 9)', () => {
+  it('va después del barrido y del vigilante, aparte de los dos; lo lanza cada vuelta con la hora de ahora', async () => {
+    const orden: string[] = []
+    mockBarrer.mockImplementation(async () => (orden.push('barrido'), BARRIDO_VACIO))
+    mockVigilante.mockImplementation(async () => (orden.push('vigilante'), RESULTADO_VIGILANTE))
+    mockConciliar.mockImplementation(async () => (orden.push('conciliador'), CONCILIADO))
+    const { job } = nuevo()
+
+    expect(await job.runNow()).toEqual(RESULTADO_VIGILANTE)
+    await despues()
+    expect(orden).toEqual(['barrido', 'vigilante', 'conciliador'])
+    expect(mockConciliar).toHaveBeenCalledWith(expect.any(Date))
+  })
+
+  it('no se espera y tiene su propia guarda: colgado, la vuelta termina, el reintento sale y no se lanza otro conciliador encima', async () => {
+    let soltar!: (r: typeof CONCILIADO) => void
+    mockConciliar.mockReturnValue(new Promise(r => (soltar = r)))
+    const { job } = nuevo()
+
+    const colgada = new Promise(r => setTimeout(() => r('colgada'), 200))
+    expect(await Promise.race([job.runNow(), colgada])).toEqual(RESULTADO_VIGILANTE)
+    await despues()
+    expect(await job.runNow()).toEqual(RESULTADO_VIGILANTE)
+    await despues()
+    expect(mockConciliar).toHaveBeenCalledTimes(1)
+    expect(mockReintentar).toHaveBeenCalledTimes(2) // su guarda no es la del reintento
+    expect(await job.conciliar()).toBeNull()
+
+    soltar(CONCILIADO)
+    await despues()
+    await job.runNow()
+    await despues()
+    expect(mockConciliar).toHaveBeenCalledTimes(2)
+  })
+
+  it('si lanza, se registra, no toca la vuelta y la siguiente lo vuelve a lanzar', async () => {
+    const falla = new Error('base lenta')
+    mockConciliar.mockRejectedValueOnce(falla)
+    const { job } = nuevo()
+
+    expect(await job.runNow()).toEqual(RESULTADO_VIGILANTE)
+    await despues()
+    expect(logger.error).toHaveBeenCalledWith(expect.stringContaining('conciliador'), expect.objectContaining({ error: falla }))
+
+    await job.runNow()
+    await despues()
+    expect(mockConciliar).toHaveBeenCalledTimes(2)
+  })
+
+  it('conciliar() devuelve lo que reparó', async () => {
+    const r = { revisados: 3, reparados: ['v1'], pendientes: [{ venueId: 'v2', motivo: 'CANDADO' }] }
+    mockConciliar.mockResolvedValue(r)
+    const { job } = nuevo()
+    expect(await job.conciliar()).toEqual(r)
   })
 })
 

@@ -1,0 +1,319 @@
+// Ola 9 (dirección de Astra tras la Codex b1d r9), contra Postgres de verdad: el conciliador del tier deja `Venue.planTier` (lo que
+// leen las apps viejas) igual al plan que manda en TODOS los negocios con contratos nuevos, sin importar quién lo escribió mal ni
+// cuándo terminó su último contrato local. Sólo repara la copia: nunca termina contratos, audita, registra avisos ni manda correos.
+// No se simula nada: el conciliador no habla con Stripe ni con el correo.
+import prisma from '@/utils/prismaClient'
+import { conciliarTiers } from '@/services/planesLibres/conciliadorDelTier.service'
+import { crearContratoLocal, terminarContratoLocal } from '@/services/planesLibres/contratoLocal.service'
+import { definicionV2DePrueba } from '../../__helpers__/planOfferFixtures'
+
+const stamp = `${Date.now()}${process.pid}`
+const DIA = 86_400_000
+const OFERTA = 800_000 + ((Date.now() + 37_000) % 90_000)
+let n = 0
+const unico = (p: string) => `${p}-o9${stamp}-${++n}`
+const ids = { orgs: [] as string[], venues: [] as string[], oferta: '', features: [] as string[], pro: '', premium: '' }
+const BASICO = { planId: 'BASICO_2', featureCodes: ['LOYALTY_PROGRAM', 'RESERVATIONS'], seatCap: 3 }
+
+beforeAll(async () => {
+  const v = await prisma.planOfferVersion.create({
+    data: { status: 'SUPERSEDED', number: OFERTA, definition: definicionV2DePrueba() as object, createdById: 'o9-test' },
+  })
+  ids.oferta = v.id
+  for (const code of ['PLAN_PRO', 'PLAN_PREMIUM']) {
+    if (await prisma.feature.findUnique({ where: { code } })) continue
+    const f = await prisma.feature.create({ data: { code, name: code, category: 'OPERATIONS', monthlyPrice: 999 } })
+    ids.features.push(f.id)
+  }
+  ids.pro = (await prisma.feature.findUniqueOrThrow({ where: { code: 'PLAN_PRO' } })).id
+  ids.premium = (await prisma.feature.findUniqueOrThrow({ where: { code: 'PLAN_PREMIUM' } })).id
+})
+
+afterAll(async () => {
+  const deEstos = { venueId: { in: ids.venues } }
+  await prisma.avisoDelPlan.deleteMany({ where: deEstos })
+  await prisma.activityLog.deleteMany({ where: deEstos })
+  await prisma.venueFeature.deleteMany({ where: deEstos })
+  await prisma.capabilityGrant.deleteMany({ where: deEstos })
+  await prisma.contratoLocal.deleteMany({ where: deEstos })
+  await prisma.venue.deleteMany({ where: { id: { in: ids.venues } } })
+  await prisma.organization.deleteMany({ where: { id: { in: ids.orgs } } })
+  await prisma.feature.deleteMany({ where: { id: { in: ids.features } } })
+  await prisma.planOfferVersion.delete({ where: { id: ids.oferta } })
+  await prisma.$disconnect()
+})
+
+/**
+ * Un negocio. `local`: «vivo» = una cortesía Básico vigente; «terminado» = la misma, terminada hoy; «hace-meses» = una que venció hace
+ * meses (fila escrita directo, sin escritor: así queda un negocio que ningún escritor vuelve a tocar). Sin `local`, sin la marca.
+ */
+async function negocio(local?: 'vivo' | 'terminado' | 'hace-meses') {
+  const id = unico('neg')
+  const org = await prisma.organization.create({ data: { name: `Org ${id}`, email: `${id}@example.test`, phone: '5550000000' } })
+  const venue = await prisma.venue.create({ data: { organizationId: org.id, name: `Negocio ${id}`, slug: id } })
+  ids.orgs.push(org.id)
+  ids.venues.push(venue.id)
+  if (local === 'hace-meses') {
+    await prisma.contratoLocal.create({
+      data: {
+        venueId: venue.id,
+        tipo: 'CORTESIA',
+        ofertaNumero: OFERTA,
+        ...BASICO,
+        startsAt: new Date(Date.now() - 200 * DIA),
+        endsAt: new Date(Date.now() - 150 * DIA),
+        inicioProcesadoEn: new Date(Date.now() - 200 * DIA),
+      },
+    })
+    await prisma.venue.update({ where: { id: venue.id }, data: { conContratosNuevos: true, planTier: 'GRATIS' } })
+  } else if (local) {
+    const c = await prisma.$transaction(tx =>
+      crearContratoLocal(tx, {
+        venueId: venue.id,
+        tipo: 'CORTESIA',
+        ofertaNumero: OFERTA,
+        ...BASICO,
+        startsAt: new Date(Date.now() - 2 * DIA),
+        endsAt: new Date(Date.now() + 5 * DIA),
+      }),
+    )
+    if (local === 'terminado') await prisma.$transaction(tx => terminarContratoLocal(tx, c.id, new Date()))
+  }
+  return venue.id
+}
+
+/** Una fila clásica vigente (o que termina en `endDate`), escrita directo: el conciliador no depende de quién la escribió. */
+const filaClasica = (venueId: string, plan: 'PRO' | 'PREMIUM', endDate: Date | null = null) =>
+  prisma.venueFeature.create({
+    data: {
+      venueId,
+      featureId: plan === 'PRO' ? ids.pro : ids.premium,
+      active: true,
+      monthlyPrice: 999,
+      startDate: new Date(Date.now() - 40 * DIA),
+      endDate,
+    },
+  })
+/** La copia mal escrita (por quien sea: el alta de antes, un aviso viejo…). */
+const copia = (venueId: string, planTier: 'GRATIS' | 'PRO' | 'PREMIUM') =>
+  prisma.venue.update({ where: { id: venueId }, data: { planTier } })
+const tier = async (venueId: string) => (await prisma.venue.findUniqueOrThrow({ where: { id: venueId } })).planTier
+const foto = async (venueIds: string[]) => ({
+  venues: await prisma.venue.findMany({
+    where: { id: { in: venueIds } },
+    select: { id: true, planTier: true, updatedAt: true },
+    orderBy: { id: 'asc' },
+  }),
+  contratos: await prisma.contratoLocal.findMany({
+    where: { venueId: { in: venueIds } },
+    select: { id: true, endedAt: true, updatedAt: true },
+    orderBy: { id: 'asc' },
+  }),
+  filas: await prisma.venueFeature.findMany({ where: { venueId: { in: venueIds } }, select: { id: true, active: true, updatedAt: true } }),
+  auditorias: await prisma.activityLog.count({ where: { venueId: { in: venueIds } } }),
+  avisos: await prisma.avisoDelPlan.count({ where: { venueId: { in: venueIds } } }),
+  grants: await prisma.capabilityGrant.count({ where: { venueId: { in: venueIds } } }),
+})
+
+describe('ola 9 · el conciliador del tier (tabla de Astra §5③)', () => {
+  it('con la marca, copia PRO equivocada y sin cobertura → GRATIS; sólo la copia cambia', async () => {
+    const venueId = await negocio('terminado')
+    await copia(venueId, 'PRO')
+    const antes = await foto([venueId])
+
+    const r = await conciliarTiers()
+
+    expect(await tier(venueId)).toBe('GRATIS')
+    expect(r.reparados).toContain(venueId)
+    const despues = await foto([venueId])
+    expect([despues.contratos, despues.filas, despues.auditorias, despues.avisos]).toEqual([
+      antes.contratos,
+      antes.filas,
+      antes.auditorias,
+      antes.avisos,
+    ])
+  })
+
+  it('copia GRATIS equivocada con un Pro clásico vigente → PRO', async () => {
+    const venueId = await negocio('terminado')
+    await filaClasica(venueId, 'PRO')
+    await copia(venueId, 'GRATIS')
+
+    await conciliarTiers()
+    expect(await tier(venueId)).toBe('PRO')
+  })
+
+  it('el contrato local terminó hace meses y hay un Premium clásico vigente → PREMIUM (ningún escritor lo vuelve a tocar)', async () => {
+    const venueId = await negocio('hace-meses')
+    await filaClasica(venueId, 'PREMIUM')
+
+    await conciliarTiers()
+    expect(await tier(venueId)).toBe('PREMIUM')
+  })
+
+  it('un Básico vivo que no cubre el Pro viejo → GRATIS, y el Básico sigue con sus funciones', async () => {
+    const venueId = await negocio('vivo')
+    await copia(venueId, 'PRO')
+    const antes = await foto([venueId])
+
+    await conciliarTiers()
+
+    expect(await tier(venueId)).toBe('GRATIS')
+    const despues = await foto([venueId])
+    expect(despues.contratos).toEqual(antes.contratos)
+    expect(despues.contratos[0].endedAt).toBeNull()
+    expect(despues.grants).toBe(antes.grants)
+    expect(antes.grants).toBe(2)
+  })
+
+  it('la cobertura cambia a media página: manda el ganador de AHORA (releído bajo los candados), nunca el de la lectura', async () => {
+    const venueId = await negocio('terminado')
+    // A la hora de la lectura (hace 1 h) el Pro cubre; a la hora de reparar ya terminó (hace 30 min).
+    await filaClasica(venueId, 'PRO', new Date(Date.now() - 30 * 60_000))
+    await copia(venueId, 'PREMIUM')
+
+    await conciliarTiers(new Date(Date.now() - 60 * 60_000))
+    expect(await tier(venueId)).toBe('GRATIS')
+
+    // Y si al reparar la copia ya quedó bien, no escribe.
+    const otro = await negocio('terminado')
+    await filaClasica(otro, 'PRO', new Date(Date.now() - 30 * 60_000))
+    const antes = (await foto([otro])).venues
+    const r = await conciliarTiers(new Date(Date.now() - 60 * 60_000))
+    expect(r.reparados).not.toContain(otro)
+    expect((await foto([otro])).venues).toEqual(antes)
+  })
+
+  it('un negocio sin la marca no se toca, aunque su copia no cuadre con su clásico', async () => {
+    const venueId = await negocio()
+    await filaClasica(venueId, 'PRO')
+    await copia(venueId, 'GRATIS')
+    const antes = (await foto([venueId])).venues
+
+    const r = await conciliarTiers()
+    expect((await foto([venueId])).venues).toEqual(antes)
+    expect(r.reparados).not.toContain(venueId)
+    expect(r.pendientes.map(p => p.venueId)).not.toContain(venueId)
+  })
+
+  it('la segunda pasada sin cambios: cero escrituras, cero auditorías, cero avisos, cero cortes', async () => {
+    const a = await negocio('terminado')
+    const b = await negocio('vivo')
+    const c = await negocio('hace-meses')
+    await filaClasica(c, 'PRO')
+    await copia(a, 'PREMIUM')
+    await conciliarTiers()
+    const antes = await foto([a, b, c])
+    expect(antes.venues.map(v => v.planTier).sort()).toEqual(['GRATIS', 'GRATIS', 'PRO'])
+
+    const r = await conciliarTiers()
+    expect(await foto([a, b, c])).toEqual(antes)
+    for (const id of [a, b, c]) {
+      expect(r.reparados).not.toContain(id)
+      expect(r.pendientes.map(p => p.venueId)).not.toContain(id)
+    }
+  })
+
+  it('varias páginas: con lote de 2 recorre a todos los marcados (en orden de id) y repara los de cada página', async () => {
+    const negocios = [await negocio('terminado'), await negocio('terminado'), await negocio('terminado'), await negocio('vivo')]
+    for (const id of negocios) await copia(id, 'PREMIUM')
+
+    const r = await conciliarTiers(new Date(), { lote: 2 })
+
+    for (const id of negocios) expect(await tier(id)).toBe('GRATIS')
+    expect(r.revisados).toBeGreaterThanOrEqual(negocios.length)
+    expect(r.reparados).toEqual(expect.arrayContaining(negocios))
+  })
+
+  it('candado del plan ocupado: se salta (pendiente), no frena a los demás y la siguiente pasada lo repara', async () => {
+    const ocupado = await negocio('terminado')
+    const libre = await negocio('terminado')
+    await copia(ocupado, 'PRO')
+    await copia(libre, 'PRO')
+
+    let soltar!: () => void
+    let tomado!: () => void
+    const yaLoTiene = new Promise<void>(r => (tomado = r))
+    const retenido = prisma.$transaction(
+      async tx => {
+        await tx.$queryRaw`SELECT pg_advisory_xact_lock(hashtext(${`stripe-obligaciones:${ocupado}`}))::text`
+        tomado()
+        await new Promise<void>(r => (soltar = r))
+      },
+      { timeout: 60_000 },
+    )
+    await yaLoTiene
+    try {
+      const r = await conciliarTiers()
+      expect(r.pendientes).toContainEqual({ venueId: ocupado, motivo: 'CANDADO' })
+      expect(await tier(ocupado)).toBe('PRO')
+      expect(await tier(libre)).toBe('GRATIS')
+    } finally {
+      soltar()
+      await retenido
+    }
+
+    await conciliarTiers()
+    expect(await tier(ocupado)).toBe('GRATIS')
+  })
+
+  it('una lectura que se pasa de su tope no repara con datos incompletos: queda pendiente y se registra', async () => {
+    const venueId = await negocio()
+    await prisma.contratoLocal.createMany({
+      data: Array.from({ length: 51 }, () => ({
+        venueId,
+        tipo: 'CORTESIA',
+        ofertaNumero: OFERTA,
+        ...BASICO,
+        startsAt: new Date(Date.now() - DIA),
+        endsAt: new Date(Date.now() + 5 * DIA),
+        inicioProcesadoEn: new Date(),
+      })),
+    })
+    await prisma.venue.update({ where: { id: venueId }, data: { conContratosNuevos: true, planTier: 'PRO' } })
+
+    // Con páginas de 1, el tope del lote es 50 locales: 51 lo pasan, también leyéndolo solo.
+    const r = await conciliarTiers(new Date(), { lote: 1 })
+    expect(r.pendientes).toContainEqual({ venueId, motivo: 'LECTURA_INCOMPLETA' })
+    expect(await tier(venueId)).toBe('PRO')
+  })
+
+  it('se recupera de una falla: la reparación que truena queda pendiente, las demás siguen y la siguiente pasada la repara', async () => {
+    const a = await negocio('terminado')
+    const b = await negocio('terminado')
+    await copia(a, 'PREMIUM')
+    await copia(b, 'PREMIUM')
+
+    const espia = jest.spyOn(prisma, '$transaction').mockImplementationOnce((() => Promise.reject(new Error('base caída'))) as never)
+    const r = await conciliarTiers().finally(() => espia.mockRestore())
+    expect(r.pendientes.filter(p => p.motivo === 'ERROR')).toHaveLength(1)
+
+    await conciliarTiers()
+    expect([await tier(a), await tier(b)]).toEqual(['GRATIS', 'GRATIS'])
+  })
+})
+
+describe('ola 9 · regresiones de la Codex b1d r9', () => {
+  it('r9 #1: el alta ya no pisa el tier de un negocio con la marca; y si algo lo pisa, el conciliador lo corrige', async () => {
+    const venueId = await negocio('terminado')
+    // La escritura del alta de hoy (condicionada): con la marca no escribe.
+    const { count } = await prisma.venue.updateMany({ where: { id: venueId, conContratosNuevos: false }, data: { planTier: 'PRO' } })
+    expect(count).toBe(0)
+    expect(await tier(venueId)).toBe('GRATIS')
+
+    // La de antes (sin condición): la copia queda mal hasta la siguiente pasada.
+    await copia(venueId, 'PRO')
+    await conciliarTiers()
+    expect(await tier(venueId)).toBe('GRATIS')
+  })
+
+  it('r9 #2: un Pro clásico que se recuperó tras la limpieza de la cancelación deja PRO en la siguiente pasada', async () => {
+    const venueId = await negocio('terminado')
+    // La limpieza pasó con la fila suspendida (GRATIS) y luego el pago se recuperó sin que nadie recalculara la copia.
+    await filaClasica(venueId, 'PRO')
+    await copia(venueId, 'GRATIS')
+
+    await conciliarTiers()
+    expect(await tier(venueId)).toBe('PRO')
+  })
+})

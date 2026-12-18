@@ -18,6 +18,7 @@
  */
 
 import { CronJob } from 'cron'
+import type { Prisma } from '@prisma/client'
 import prisma from '@/utils/prismaClient'
 import logger from '@/config/logger'
 import Stripe from 'stripe'
@@ -336,6 +337,7 @@ export class SubscriptionCancellationJob {
           // reintentos, el registro se queda `active:false` aunque el cliente esté al corriente, y
           // cae en esta consulta. Preguntar una vez más cuesta una llamada y evita un daño que no
           // se deshace solo. (6ª auditoría de Codex, 19-sep.)
+          let estadoEnStripe: string | null = null
           if (venueFeature.stripeSubscriptionId) {
             const estadoVigente = await estadoDeLaSuscripcion(venueFeature.stripeSubscriptionId)
             if (estadoVigente === 'active' || estadoVigente === 'trialing') {
@@ -348,32 +350,65 @@ export class SubscriptionCancellationJob {
               continue
             }
 
-            await stripe.subscriptions.cancel(venueFeature.stripeSubscriptionId, {
+            const cancelada = await stripe.subscriptions.cancel(venueFeature.stripeSubscriptionId, {
               prorate: false, // Don't charge for partial period
             })
+            estadoEnStripe = cancelada?.status ?? null
 
             logger.info(`✅ Stripe subscription canceled: ${venueFeature.stripeSubscriptionId}`)
           }
 
-          // 🔴 El vínculo se limpia SÓLO si sigue apuntando a la suscripción que se canceló (R0, Codex 21-sep).
-          // Por `id` a secas borraba el de una recompra ligada entre la cancelación y esta escritura: la
-          // suscripción nueva quedaba cobrando sin que nada local la apuntara.
-          const { count: limpiadas } = await prisma.venueFeature.updateMany({
-            where: { id: venueFeature.id, stripeSubscriptionId: venueFeature.stripeSubscriptionId },
-            data: {
-              active: false, // Keep inactive
-              stripeSubscriptionId: null, // Clear subscription
-              stripeSubscriptionItemId: null, // Clear subscription item
-              // Keep suspendedAt and gracePeriodEndsAt for historical tracking
-            },
-          })
-          if (limpiadas === 0) {
-            logger.warn('🚨 El vínculo cambió desde la lectura (¿recompra?): se canceló la suscripción vieja y NO se toca la fila', {
-              venueFeatureId: venueFeature.id,
-              venueId: venueFeature.venueId,
-              canceledSubscriptionId: venueFeature.stripeSubscriptionId,
+          // 🔴 El vínculo se limpia SÓLO si la fila sigue en la suspensión que se leyó: misma suscripción (R0, Codex 21-sep: por `id` a
+          // secas borraba el de una recompra ligada entre la cancelación y esta escritura) y misma marca de suspensión (Codex b1d r9 #2:
+          // si el pago se recuperó mientras tanto, la fila ya está activa y apagarla le quitaba el acceso a quien pagó). En un negocio con
+          // contratos nuevos, la fila de su plan se limpia con los candados del plan y recalcula su tier (`escribirElClasico`).
+          const sigueSuspendida = {
+            id: venueFeature.id,
+            stripeSubscriptionId: venueFeature.stripeSubscriptionId,
+            active: false,
+            suspendedAt: venueFeature.suspendedAt,
+          }
+          const conMarca =
+            venueFeature.venue.conContratosNuevos && (PAID_PLAN_TIER_CODES as readonly string[]).includes(venueFeature.feature.code)
+              ? venueFeature.venueId
+              : null
+          const limpiar = (db: Pick<Prisma.TransactionClient, 'venueFeature'>) =>
+            db.venueFeature.updateMany({
+              where: sigueSuspendida,
+              data: {
+                active: false, // Keep inactive
+                stripeSubscriptionId: null, // Clear subscription
+                stripeSubscriptionItemId: null, // Clear subscription item
+                // Keep suspendedAt and gracePeriodEndsAt for historical tracking
+              },
             })
-            // Ni el correo de «tu suscripción se canceló»: el negocio acaba de recomprar (Codex, ronda 3).
+          const { count: limpiadas } = conMarca
+            ? await (await import('@/services/superadmin/subscription.service')).escribirElClasico(conMarca, limpiar)
+            : await limpiar(prisma)
+          if (limpiadas === 0) {
+            // Stripe ya recibió la cancelación: lo que cuenta es su resultado, no sólo lo que dice la fila ahora. Una fila que se
+            // recuperó (misma suscripción, activa otra vez) con la suscripción ya cancelada en Stripe es un cobro recuperado que se
+            // canceló: no se limpia ni se avisa aquí (el aviso de borrado de Stripe la apaga), y se grita para revisarlo.
+            const fila = await prisma.venueFeature.findUnique({
+              where: { id: venueFeature.id },
+              select: { stripeSubscriptionId: true, active: true },
+            })
+            if (fila?.stripeSubscriptionId === venueFeature.stripeSubscriptionId && fila.active && estadoEnStripe === 'canceled') {
+              logger.error('🚨 Se canceló en Stripe una suscripción cuyo pago se recuperó mientras tanto: revisar el cobro', {
+                venueFeatureId: venueFeature.id,
+                venueId: venueFeature.venueId,
+                subscriptionId: venueFeature.stripeSubscriptionId,
+                estadoEnStripe,
+              })
+            } else {
+              logger.warn('🚨 La fila cambió desde la lectura (¿recompra o pago recuperado?): NO se toca la fila', {
+                venueFeatureId: venueFeature.id,
+                venueId: venueFeature.venueId,
+                canceledSubscriptionId: venueFeature.stripeSubscriptionId,
+                estadoEnStripe,
+              })
+            }
+            // Ni el correo de «tu suscripción se canceló»: el negocio acaba de recomprar o de pagar (Codex, ronda 3; b1d r9 #2).
             continue
           }
 

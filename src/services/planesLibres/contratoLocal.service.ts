@@ -11,11 +11,10 @@ import type { ContratoLocal, Prisma } from '@prisma/client'
 import { formatInTimeZone } from 'date-fns-tz'
 import { BadRequestError, ConflictError, NotFoundError } from '@/errors/AppError'
 import { writeLegacyActivityAuditTx } from '@/services/activityAudit.service'
-import { aPlanTierDeVenue, tierParaAppsViejas } from '@/services/billing/planOfferV2'
 import { bajarLoAplicado } from '@/services/depositos/depositos.service'
 import { zonaValida } from '@/utils/datetime'
 import { registrarAvisoDelDia } from './avisosDelPlan.service'
-import { GRACIA_DIAS, planQueManda, type PlanQueManda } from './planQueManda'
+import { GRACIA_DIAS, planQueManda, tierDeLasAppsViejas, type PlanQueManda } from './planQueManda'
 import type { Cotizacion } from './pagoManual/cotizacion'
 
 export { ajustarEquipoEn, errorDeSeleccion } from '@/services/dashboard/seatReconciliation.service'
@@ -340,9 +339,10 @@ export async function marcarSeleccionUsada(tx: Prisma.TransactionClient, contrat
 }
 
 /**
- * `Venue.planTier` (lo que leen las apps viejas): con un ganador LOCAL o HIBRIDO, `tierParaAppsViejas` de SUS funciones; con
- * CLASICO o NINGUNO, el tier clásico de hoy (el `baseTier` de B2). Nunca el máximo de los dos (r4 #1): con el reparto editado,
- * el tier de una fila clásica abriría en una app vieja una función que el contrato ganador no trae.
+ * `Venue.planTier` (lo que leen las apps viejas), con {@link tierDeLasAppsViejas} (el mismo cálculo que el conciliador del tier, ola 9):
+ * con un ganador LOCAL o HIBRIDO, `tierParaAppsViejas` de SUS funciones; con CLASICO o NINGUNO, el tier clásico de hoy. Nunca el máximo
+ * de los dos (r4 #1): con el reparto editado, el tier de una fila clásica abriría en una app vieja una función que el contrato ganador no
+ * trae.
  * `conContratoNuevo` (sólo al crear uno): pone `Venue.conContratosNuevos` en la MISMA escritura (D8, parada 6 «A»): desde ahí el plan
  * del negocio lee sus contratos nuevos. Devuelve el ganador que leyó (el job de las pruebas clásicas decide con él si avisa).
  */
@@ -353,11 +353,9 @@ export async function sincronizarTierDelNegocio(
   o: { conContratoNuevo?: boolean } = {},
 ): Promise<PlanQueManda> {
   const ganador = await planQueManda(venueId, ahora, tx)
-  const nuevo = (ganador.fuente === 'LOCAL' || ganador.fuente === 'HIBRIDO') && ganador.featureCodes
-  const tier = nuevo ? tierParaAppsViejas(ganador.featureCodes as string[]) : ganador.baseTier
   await tx.venue.update({
     where: { id: venueId },
-    data: { planTier: aPlanTierDeVenue(tier), ...(o.conContratoNuevo ? { conContratosNuevos: true } : {}) },
+    data: { planTier: tierDeLasAppsViejas(ganador), ...(o.conContratoNuevo ? { conContratosNuevos: true } : {}) },
   })
   return ganador
 }
