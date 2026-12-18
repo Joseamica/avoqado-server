@@ -696,12 +696,38 @@ describe('resolverLoteCompleto', () => {
     expect((await resolverLoteCompleto([v], ahora)).completa).toBe(false)
   })
 
-  it('una versión que no existe NO deja la lectura incompleta: es igual en cada pasada y planQueManda contesta lo mismo', async () => {
+  // Ola 10 (Codex b1d r10 #2): un contrato VIVO que no se puede interpretar deja a SU negocio ilegible (el conciliador no repara con
+  // él); el plan que contesta (lo que lee el acceso) no cambia, y los demás negocios del lote siguen legibles.
+  it('una versión que no existe: el negocio sale ilegible; su plan, igual que en planQueManda', async () => {
     prismaMock.contratoLocal.findMany.mockResolvedValue([prueba({ ofertaNumero: 7 })] as never)
-    const { planes, completa } = await resolverLoteCompleto([v], ahora)
+    const { planes, completa, ilegibles } = await resolverLoteCompleto([v, w], ahora)
     expect(completa).toBe(true)
+    expect([...ilegibles]).toEqual([v])
     expect(planes.get(v)?.fuente).toBe('NINGUNO')
+    expect((await planQueManda(v, ahora)).fuente).toBe('NINGUNO')
     expect(logger.error).toHaveBeenCalledWith(expect.stringContaining('versión de un contrato'), { ofertaNumero: 7 })
+  })
+
+  it('una versión que no se puede leer (definición rota) o que no trae el plan del contrato: ilegible', async () => {
+    prismaMock.contratoLocal.findMany.mockResolvedValue([prueba({ ofertaNumero: 7 })] as never)
+    conVersionesPorNumero({ 2: definicionV2DePrueba(), 7: { schemaVersion: 2, basura: true } })
+    expect([...(await resolverLoteCompleto([v], ahora)).ilegibles]).toEqual([v])
+
+    prismaMock.contratoLocal.findMany.mockResolvedValue([prueba({ planId: 'NO_EXISTE' })] as never)
+    conVersionesPorNumero({ 2: definicionV2DePrueba() })
+    expect([...(await resolverLoteCompleto([v], ahora)).ilegibles]).toEqual([v])
+  })
+
+  it('un contrato que ya no está vivo (terminado y fuera de su gracia) no hace ilegible al negocio', async () => {
+    prismaMock.contratoLocal.findMany.mockResolvedValue([
+      prueba({ ofertaNumero: 7, startsAt: D('2026-10-01T06:00:00.000Z'), endsAt: D('2026-11-01T06:00:00.000Z') }),
+    ] as never)
+    expect((await resolverLoteCompleto([v], ahora)).ilegibles.size).toBe(0)
+  })
+
+  it('un contrato legible: nadie ilegible', async () => {
+    prismaMock.contratoLocal.findMany.mockResolvedValue([prueba()] as never)
+    expect((await resolverLoteCompleto([v], ahora)).ilegibles.size).toBe(0)
   })
 })
 

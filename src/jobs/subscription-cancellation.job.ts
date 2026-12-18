@@ -18,7 +18,7 @@
  */
 
 import { CronJob } from 'cron'
-import type { Prisma } from '@prisma/client'
+import { Prisma } from '@prisma/client'
 import prisma from '@/utils/prismaClient'
 import logger from '@/config/logger'
 import Stripe from 'stripe'
@@ -39,6 +39,19 @@ const stripe = new Stripe(process.env.STRIPE_SECRET_KEY || '')
 
 /** Caso de dinero: la cancelación automática canceló en Stripe una suscripción cuyo pago se recuperó mientras tanto. Llave: la suscripción. */
 export const CATEGORIA_CANCELADA_CON_PAGO_RECUPERADO = 'SUBSCRIPTION_CANCELED_AFTER_PAYMENT_RECOVERED'
+
+/**
+ * Ola 10 (Codex b1d r10 #1): la última factura de la suscripción que Stripe acaba de cancelar, si está PAGADA después de la suspensión
+ * que el job leyó. La consulta fresca (que tuvo que contestar «no al corriente» para llegar a cancelar) descarta un pago anterior a ella:
+ * es un pago que llegó entre la consulta y la cancelación. Se mide contra la suspensión y no contra la hora de la selección para no
+ * depender de que el reloj de Stripe y el nuestro coincidan. Es evidencia de Stripe: no depende de la fila local ni del orden de sus avisos.
+ */
+function facturaPagadaTrasLaSuspension(cancelada: Stripe.Subscription | undefined, suspendidaDesde: Date | null): Stripe.Invoice | null {
+  const factura = cancelada?.latest_invoice
+  if (!factura || typeof factura === 'string' || factura.status !== 'paid') return null
+  const pagadaEn = factura.status_transitions?.paid_at
+  return !pagadaEn || !suspendidaDesde || pagadaEn * 1000 > suspendidaDesde.getTime() ? factura : null
+}
 
 export class SubscriptionCancellationJob {
   private job: CronJob | null = null
@@ -341,7 +354,6 @@ export class SubscriptionCancellationJob {
           // reintentos, el registro se queda `active:false` aunque el cliente esté al corriente, y
           // cae en esta consulta. Preguntar una vez más cuesta una llamada y evita un daño que no
           // se deshace solo. (6ª auditoría de Codex, 19-sep.)
-          let estadoEnStripe: string | null = null
           if (venueFeature.stripeSubscriptionId) {
             const estadoVigente = await estadoDeLaSuscripcion(venueFeature.stripeSubscriptionId)
             if (estadoVigente === 'active' || estadoVigente === 'trialing') {
@@ -356,10 +368,51 @@ export class SubscriptionCancellationJob {
 
             const cancelada = await stripe.subscriptions.cancel(venueFeature.stripeSubscriptionId, {
               prorate: false, // Don't charge for partial period
+              expand: ['latest_invoice'], // ola 10: la evidencia de un pago recuperado
             })
-            estadoEnStripe = cancelada?.status ?? null
 
             logger.info(`✅ Stripe subscription canceled: ${venueFeature.stripeSubscriptionId}`)
+
+            // 🔴 El caso de dinero lo decide Stripe (Codex b1d r10 #1), no la fila: su aviso de borrado puede apagarla antes de que la
+            // leamos. La fila sólo decide la limpieza (abajo). Un log no basta (regla de dinero): queda un caso en la bandeja, con
+            // responsable y plazo, con la suscripción de llave (otra pasada no lo duplica). Si la base falla, se grita y el job sigue.
+            const pagada = facturaPagadaTrasLaSuspension(cancelada, venueFeature.suspendedAt)
+            if (pagada) {
+              const estadoEnStripe = cancelada?.status ?? null
+              const pagadaEn = pagada.status_transitions?.paid_at ? new Date(pagada.status_transitions.paid_at * 1000).toISOString() : null
+              logger.error('🚨 Se canceló en Stripe una suscripción cuyo pago se recuperó mientras tanto: revisar el cobro', {
+                venueFeatureId: venueFeature.id,
+                venueId: venueFeature.venueId,
+                subscriptionId: venueFeature.stripeSubscriptionId,
+                estadoEnStripe,
+                facturaId: pagada.id,
+                pagadaEn,
+              })
+              try {
+                await abrirCasos(prisma, [
+                  {
+                    category: CATEGORIA_CANCELADA_CON_PAGO_RECUPERADO,
+                    key: venueFeature.stripeSubscriptionId,
+                    venueId: venueFeature.venueId,
+                    amount: new Prisma.Decimal(pagada.amount_paid).div(100), // centavos de Stripe → pesos
+                    expectedState: {
+                      subscriptionId: venueFeature.stripeSubscriptionId,
+                      venueFeatureId: venueFeature.id,
+                      featureCode: venueFeature.feature.code,
+                      esperado: 'suscripción activa tras pagar',
+                    },
+                    observedState: { estadoEnStripe, facturaId: pagada.id, facturaPagadaEn: pagadaEn, moneda: pagada.currency },
+                  },
+                ])
+              } catch (error) {
+                logger.error('🚨 No se pudo abrir el caso de dinero de la suscripción cancelada con el pago recuperado', {
+                  venueFeatureId: venueFeature.id,
+                  venueId: venueFeature.venueId,
+                  subscriptionId: venueFeature.stripeSubscriptionId,
+                  error: error instanceof Error ? error.message : 'Unknown error',
+                })
+              }
+            }
           }
 
           // 🔴 El vínculo se limpia SÓLO si la fila sigue en la suspensión que se leyó: misma suscripción (R0, Codex 21-sep: por `id` a
@@ -390,54 +443,13 @@ export class SubscriptionCancellationJob {
             ? await (await import('@/services/superadmin/subscription.service')).escribirElClasico(conMarca, limpiar)
             : await limpiar(prisma)
           if (limpiadas === 0) {
-            // Stripe ya recibió la cancelación: lo que cuenta es su resultado, no sólo lo que dice la fila ahora. Una fila que se
-            // recuperó (misma suscripción, activa otra vez) con la suscripción ya cancelada en Stripe es un cobro recuperado que se
-            // canceló: no se limpia ni se avisa aquí (el aviso de borrado de Stripe la apaga), y se grita para revisarlo.
-            const fila = await prisma.venueFeature.findUnique({
-              where: { id: venueFeature.id },
-              select: { stripeSubscriptionId: true, active: true },
+            // La fila ya no es la suspensión que se leyó (una recompra, un pago recuperado o el aviso de borrado de Stripe): no se toca.
+            // Si fue un pago recuperado, su caso ya lo abrió la evidencia de Stripe (arriba).
+            logger.warn('🚨 La fila cambió desde la lectura (¿recompra o pago recuperado?): NO se toca la fila', {
+              venueFeatureId: venueFeature.id,
+              venueId: venueFeature.venueId,
+              canceledSubscriptionId: venueFeature.stripeSubscriptionId,
             })
-            if (fila?.stripeSubscriptionId === venueFeature.stripeSubscriptionId && fila.active && estadoEnStripe === 'canceled') {
-              logger.error('🚨 Se canceló en Stripe una suscripción cuyo pago se recuperó mientras tanto: revisar el cobro', {
-                venueFeatureId: venueFeature.id,
-                venueId: venueFeature.venueId,
-                subscriptionId: venueFeature.stripeSubscriptionId,
-                estadoEnStripe,
-              })
-              // Un log no basta (regla de dinero): queda un caso en la bandeja, con responsable y plazo. La llave es la suscripción
-              // cancelada, así que otra pasada no lo duplica. Si la base falla, se grita y el job sigue con las demás filas.
-              try {
-                await abrirCasos(prisma, [
-                  {
-                    category: CATEGORIA_CANCELADA_CON_PAGO_RECUPERADO,
-                    key: venueFeature.stripeSubscriptionId!,
-                    venueId: venueFeature.venueId,
-                    amount: null,
-                    expectedState: {
-                      subscriptionId: venueFeature.stripeSubscriptionId,
-                      venueFeatureId: venueFeature.id,
-                      featureCode: venueFeature.feature.code,
-                      esperado: 'suscripción activa tras pagar',
-                    },
-                    observedState: { estadoEnStripe, filaActiva: true },
-                  },
-                ])
-              } catch (error) {
-                logger.error('🚨 No se pudo abrir el caso de dinero de la suscripción cancelada con el pago recuperado', {
-                  venueFeatureId: venueFeature.id,
-                  venueId: venueFeature.venueId,
-                  subscriptionId: venueFeature.stripeSubscriptionId,
-                  error: error instanceof Error ? error.message : 'Unknown error',
-                })
-              }
-            } else {
-              logger.warn('🚨 La fila cambió desde la lectura (¿recompra o pago recuperado?): NO se toca la fila', {
-                venueFeatureId: venueFeature.id,
-                venueId: venueFeature.venueId,
-                canceledSubscriptionId: venueFeature.stripeSubscriptionId,
-                estadoEnStripe,
-              })
-            }
             // Ni el correo de «tu suscripción se canceló»: el negocio acaba de recomprar o de pagar (Codex, ronda 3; b1d r9 #2).
             continue
           }

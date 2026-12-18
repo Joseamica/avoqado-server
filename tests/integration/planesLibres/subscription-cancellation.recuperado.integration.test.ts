@@ -13,15 +13,28 @@ import { definicionV2DePrueba } from '../../__helpers__/planOfferFixtures'
 
 /** Por suscripción: lo que pasa en el mundo mientras Stripe la cancela (el pago se recupera), o nada. */
 const mockAlCancelar = new Map<string, () => Promise<void>>()
-const mockCancel = jest.fn(async (sub: string) => {
+/** Ola 10: las suscripciones cuya última factura Stripe da por PAGADA al cancelarlas (la evidencia de un pago recuperado). */
+const mockPagadas = new Set<string>()
+const mockCancel = jest.fn(async (sub: string, _params?: unknown) => {
   const hook = mockAlCancelar.get(sub)
   if (!hook) throw new Error(`suscripción ajena a la prueba: ${sub}`)
   await hook()
-  return { id: sub, status: 'canceled' }
+  const pagada = mockPagadas.has(sub)
+  return {
+    id: sub,
+    status: 'canceled',
+    latest_invoice: {
+      id: `in_${sub}`,
+      status: pagada ? 'paid' : 'open',
+      amount_paid: pagada ? 99_900 : 0,
+      currency: 'mxn',
+      status_transitions: { paid_at: pagada ? Math.floor(Date.now() / 1000) : null },
+    },
+  }
 })
 // Perezoso: varios módulos crean su cliente de Stripe al importarse.
 jest.mock('stripe', () =>
-  jest.fn().mockImplementation(() => ({ subscriptions: { retrieve: jest.fn(), cancel: (...a: [string]) => mockCancel(...a) } })),
+  jest.fn().mockImplementation(() => ({ subscriptions: { retrieve: jest.fn(), cancel: (...a: [string, unknown]) => mockCancel(...a) } })),
 )
 jest.mock('@/services/stripe.service', () => ({
   ...jest.requireActual('@/services/stripe.service'),
@@ -56,6 +69,7 @@ beforeEach(() => {
 afterEach(() => {
   correo.mockRestore()
   mockAlCancelar.clear()
+  mockPagadas.clear()
 })
 
 afterAll(async () => {
@@ -111,11 +125,22 @@ async function negocioSuspendido(o: { conMarca: boolean }) {
   return { venueId: venue.id, sub, filaId: fila.id }
 }
 
-/** Lo que haría el aviso de Stripe de un pago recuperado: la fila activa otra vez (y, con la marca, el tier recalculado). */
-const recuperar = (filaId: string, venueId: string, conMarca: boolean) => async () => {
-  await prisma.venueFeature.update({ where: { id: filaId }, data: { active: true, suspendedAt: null, gracePeriodEndsAt: null } })
-  if (conMarca) await prisma.venue.update({ where: { id: venueId }, data: { planTier: 'PRO' } })
-}
+/**
+ * Lo que haría el aviso de Stripe de un pago recuperado: la fila activa otra vez (y, con la marca, el tier recalculado). Y Stripe da su
+ * última factura por pagada. Con `yBorrada`, además llega el aviso de borrado que manda nuestra propia cancelación y la apaga
+ * (`handleSubscriptionDeleted` sólo escribe `active: false`).
+ */
+const recuperar =
+  (filaId: string, venueId: string, conMarca: boolean, o: { yBorrada?: boolean } = {}) =>
+  async () => {
+    const fila = await prisma.venueFeature.update({
+      where: { id: filaId },
+      data: { active: true, suspendedAt: null, gracePeriodEndsAt: null },
+    })
+    mockPagadas.add(fila.stripeSubscriptionId as string)
+    if (conMarca) await prisma.venue.update({ where: { id: venueId }, data: { planTier: 'PRO' } })
+    if (o.yBorrada) await prisma.venueFeature.update({ where: { id: filaId }, data: { active: false } })
+  }
 
 const cancelarVencidas = () =>
   (new SubscriptionCancellationJob() as unknown as { cancelExpiredStripeSubscriptions(): Promise<void> }).cancelExpiredStripeSubscriptions()
@@ -138,16 +163,29 @@ describe('Codex b1d r9 #2 · el pago se recupera entre la lectura y la limpieza'
 
     await cancelarVencidas()
 
-    expect(mockCancel).toHaveBeenCalledWith(s.sub, expect.anything())
+    expect(mockCancel).toHaveBeenCalledWith(s.sub, { prorate: false, expand: ['latest_invoice'] })
     expect(await fila(s.filaId)).toMatchObject({ active: true, stripeSubscriptionId: s.sub, suspendedAt: null })
     expect(correo).not.toHaveBeenCalled()
-    // Ola 9b: el cobro recuperado que se canceló abre UN caso de dinero, con la suscripción como llave, Avoqado y plazo.
+    // Ola 9b/10: el cobro recuperado que se canceló abre UN caso de dinero (lo decide la factura pagada que devuelve Stripe), con la
+    // suscripción como llave, el importe pagado en pesos, Avoqado y plazo.
     const [caso, ...otros] = await casosDe(s.venueId)
     expect(otros).toHaveLength(0)
-    expect(caso).toMatchObject({ stripeEventId: s.sub, amount: null, owner: 'Avoqado', resolvedAt: null })
+    expect(caso).toMatchObject({ stripeEventId: s.sub, owner: 'Avoqado', resolvedAt: null })
+    expect(caso.amount?.toString()).toBe('999')
     expect(caso.dueAt).not.toBeNull()
     expect(caso.expectedState).toMatchObject({ subscriptionId: s.sub, venueFeatureId: s.filaId, featureCode: 'PLAN_PRO' })
-    expect(caso.observedState).toEqual({ estadoEnStripe: 'canceled', filaActiva: true })
+    expect(caso.observedState).toMatchObject({ estadoEnStripe: 'canceled', facturaId: `in_${s.sub}`, moneda: 'mxn' })
+  })
+
+  it('r10 #1: pagada y el aviso de borrado ya apagó la fila: igual UN caso, sin limpieza ni correo', async () => {
+    const s = await negocioSuspendido({ conMarca: false })
+    mockAlCancelar.set(s.sub, recuperar(s.filaId, s.venueId, false, { yBorrada: true }))
+
+    await cancelarVencidas()
+
+    expect(await fila(s.filaId)).toMatchObject({ active: false, stripeSubscriptionId: s.sub, suspendedAt: null })
+    expect(correo).not.toHaveBeenCalled()
+    expect(await casosDe(s.venueId)).toEqual([expect.objectContaining({ stripeEventId: s.sub })])
   })
 
   it('otra pasada sobre la misma suscripción no duplica el caso', async () => {
@@ -174,6 +212,16 @@ describe('Codex b1d r9 #2 · el pago se recupera entre la lectura y la limpieza'
     // La rama del caso no depende de la marca.
     expect(await casosDe(s.venueId)).toEqual([expect.objectContaining({ stripeEventId: s.sub })])
   })
+
+  it('con la marca y el aviso de borrado ya llegó: también UN caso', async () => {
+    const s = await negocioSuspendido({ conMarca: true })
+    mockAlCancelar.set(s.sub, recuperar(s.filaId, s.venueId, true, { yBorrada: true }))
+
+    await cancelarVencidas()
+
+    expect(correo).not.toHaveBeenCalled()
+    expect(await casosDe(s.venueId)).toHaveLength(1)
+  })
 })
 
 describe('sin recuperación, como hoy', () => {
@@ -187,6 +235,7 @@ describe('sin recuperación, como hoy', () => {
     expect(await fila(s.filaId)).toMatchObject({ active: false, stripeSubscriptionId: null })
     expect(await tier(s.venueId)).toBe('GRATIS')
     expect(correo).toHaveBeenCalledTimes(1)
+    expect(await casosDe(s.venueId)).toHaveLength(0) // su última factura sigue sin pagar: no hay caso
   })
 
   it('sólo clásico: limpia el vínculo, manda el correo y no toca el tier', async () => {

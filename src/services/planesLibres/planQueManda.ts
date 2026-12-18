@@ -100,9 +100,12 @@ interface Leido {
 /**
  * Ola 9 (el conciliador): `incompleta` si una lectura del lote se pasó de su tope o no se pudo leer la vigente o la versión de un
  * contrato. Con una lectura así el plan puede salir de menos (un contrato que no se vio): quien repara no repara con ella.
+ * Ola 10 (Codex b1d r10 #2): `ilegibles`, los negocios con un contrato VIVO cuya versión falta o no se puede interpretar. Para el acceso
+ * ese contrato no cuenta (igual que siempre); para el conciliador, ese negocio no se repara.
  */
 interface Lectura {
   incompleta: boolean
+  ilegibles?: Set<string>
 }
 
 /**
@@ -339,6 +342,7 @@ function decidir(
   ahora: Date,
   vigente: PlanOfferDefinitionV2,
   versiones: Map<number, PlanOfferDefinitionV2 | null>,
+  ilegibles?: Set<string>,
 ): PlanQueManda {
   const finDeCobertura = coberturaDe(l, ahora)
 
@@ -387,6 +391,7 @@ function decidir(
         planId: c.planId,
         ofertaNumero: c.ofertaNumero,
       })
+      ilegibles?.add(venueId)
       continue
     }
     const baseTier = baseTierDelPlan(plan, version.planes)
@@ -456,16 +461,17 @@ async function resolverLote(
 /**
  * Ola 9 (el conciliador del tier): los cuatro resultados de `planQueManda` (LOCAL, HIBRIDO, CLASICO y NINGUNO) de un lote, y si la
  * lectura quedó completa. Incompleta = se pasó un tope o falló la vigente o una versión: con eso nunca se repara (un resultado
- * incompleto jamás baja a Gratis).
+ * incompleto jamás baja a Gratis). Ola 10: `ilegibles`, los negocios con un contrato vivo cuya versión falta o no se puede interpretar
+ * (su plan sale igual que en `planQueManda`, pero tampoco se repara con él).
  */
 export async function resolverLoteCompleto(
   venueIds: string[],
   ahora: Date,
   db: Db = prisma,
-): Promise<{ planes: Map<string, PlanQueManda>; completa: boolean }> {
-  const lectura: Lectura = { incompleta: false }
+): Promise<{ planes: Map<string, PlanQueManda>; completa: boolean; ilegibles: Set<string> }> {
+  const lectura: Required<Lectura> = { incompleta: false, ilegibles: new Set() }
   const planes = await resolverLote(venueIds, ahora, db, lectura)
-  return { planes, completa: !lectura.incompleta }
+  return { planes, completa: !lectura.incompleta, ilegibles: lectura.ilegibles }
 }
 
 /** La vigente y las versiones que nombran los contratos de lo ya leído. */
@@ -479,7 +485,7 @@ async function versionesDe(leidos: Iterable<Leido>, db: Db, lectura: Lectura = {
 /** Decide lo ya leído con la vigente y las versiones de sus contratos. */
 async function decidirLote(leidos: Map<string, Leido>, ahora: Date, db: Db, lectura?: Lectura): Promise<Map<string, PlanQueManda>> {
   const { vigente, versiones } = await versionesDe(leidos.values(), db, lectura)
-  return new Map([...leidos].map(([id, l]) => [id, decidir(id, l, ahora, vigente, versiones)]))
+  return new Map([...leidos].map(([id, l]) => [id, decidir(id, l, ahora, vigente, versiones, lectura?.ilegibles)]))
 }
 
 /**

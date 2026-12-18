@@ -3,6 +3,7 @@
 // cuándo terminó su último contrato local. Sólo repara la copia: nunca termina contratos, audita, registra avisos ni manda correos.
 // No se simula nada: el conciliador no habla con Stripe ni con el correo.
 import prisma from '@/utils/prismaClient'
+import logger from '@/config/logger'
 import { conciliarTiers } from '@/services/planesLibres/conciliadorDelTier.service'
 import { crearContratoLocal, terminarContratoLocal } from '@/services/planesLibres/contratoLocal.service'
 import { definicionV2DePrueba } from '../../__helpers__/planOfferFixtures'
@@ -12,7 +13,15 @@ const DIA = 86_400_000
 const OFERTA = 800_000 + ((Date.now() + 37_000) % 90_000)
 let n = 0
 const unico = (p: string) => `${p}-o9${stamp}-${++n}`
-const ids = { orgs: [] as string[], venues: [] as string[], oferta: '', features: [] as string[], pro: '', premium: '' }
+const ids = {
+  orgs: [] as string[],
+  venues: [] as string[],
+  oferta: '',
+  features: [] as string[],
+  pro: '',
+  premium: '',
+  rotas: [] as string[],
+}
 const BASICO = { planId: 'BASICO_2', featureCodes: ['LOYALTY_PROGRAM', 'RESERVATIONS'], seatCap: 3 }
 
 beforeAll(async () => {
@@ -39,7 +48,7 @@ afterAll(async () => {
   await prisma.venue.deleteMany({ where: { id: { in: ids.venues } } })
   await prisma.organization.deleteMany({ where: { id: { in: ids.orgs } } })
   await prisma.feature.deleteMany({ where: { id: { in: ids.features } } })
-  await prisma.planOfferVersion.delete({ where: { id: ids.oferta } })
+  await prisma.planOfferVersion.deleteMany({ where: { id: { in: [ids.oferta, ...ids.rotas] } } })
   await prisma.$disconnect()
 })
 
@@ -290,6 +299,73 @@ describe('ola 9 · el conciliador del tier (tabla de Astra §5③)', () => {
 
     await conciliarTiers()
     expect([await tier(a), await tier(b)]).toEqual(['GRATIS', 'GRATIS'])
+  })
+})
+
+// Ola 10 (Codex b1d r10 #2): un contrato vivo cuya versión falta o no se puede interpretar no cuenta para el acceso (como siempre), pero
+// el conciliador no repara con eso: la copia no baja a Gratis por un dato que no pudo leer.
+describe('ola 10 · el conciliador no repara con un contrato vivo que no puede leer', () => {
+  /** Un negocio marcado con la copia en PRO y una cortesía viva que nombra `ofertaNumero`. */
+  async function conContratoVivo(ofertaNumero: number) {
+    const venueId = await negocio()
+    await prisma.contratoLocal.create({
+      data: {
+        venueId,
+        tipo: 'CORTESIA',
+        ofertaNumero,
+        ...BASICO,
+        startsAt: new Date(Date.now() - DIA),
+        endsAt: new Date(Date.now() + 5 * DIA),
+        inicioProcesadoEn: new Date(),
+      },
+    })
+    await prisma.venue.update({ where: { id: venueId }, data: { conContratosNuevos: true, planTier: 'PRO' } })
+    return venueId
+  }
+  const gritoDe = (venueId: string) =>
+    expect(logger.error).toHaveBeenCalledWith(
+      expect.stringContaining('el contrato nombra un plan que su versión no trae'),
+      expect.objectContaining({ venueId }),
+    )
+
+  it('la versión del contrato no existe: no escribe, queda pendiente y se grita', async () => {
+    const venueId = await conContratoVivo(2_000_000_000 - (Number(stamp.slice(-6)) % 1_000_000))
+    const antes = await foto([venueId])
+
+    const r = await conciliarTiers()
+
+    expect(r.pendientes).toContainEqual({ venueId, motivo: 'LECTURA_INCOMPLETA' })
+    expect(r.reparados).not.toContain(venueId)
+    expect(await foto([venueId])).toEqual(antes)
+    gritoDe(venueId)
+  })
+
+  it('la versión existe pero su definición no se puede leer: no escribe, queda pendiente y se grita', async () => {
+    const numero = OFERTA + 95_000
+    const rota = await prisma.planOfferVersion.create({
+      data: { status: 'SUPERSEDED', number: numero, definition: { schemaVersion: 2, basura: true }, createdById: 'o10-test' },
+    })
+    ids.rotas.push(rota.id)
+    const venueId = await conContratoVivo(numero)
+    const antes = await foto([venueId])
+
+    const r = await conciliarTiers()
+
+    expect(r.pendientes).toContainEqual({ venueId, motivo: 'LECTURA_INCOMPLETA' })
+    expect(await foto([venueId])).toEqual(antes)
+    gritoDe(venueId)
+  })
+
+  it('los demás negocios de la misma página sí se reparan', async () => {
+    const roto = await conContratoVivo(2_000_000_000 - 1 - (Number(stamp.slice(-6)) % 1_000_000))
+    const sano = await negocio('terminado')
+    await copia(sano, 'PREMIUM')
+
+    const r = await conciliarTiers()
+
+    expect(r.reparados).toContain(sano)
+    expect(await tier(sano)).toBe('GRATIS')
+    expect(await tier(roto)).toBe('PRO')
   })
 })
 

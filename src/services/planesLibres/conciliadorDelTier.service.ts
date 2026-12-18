@@ -9,7 +9,8 @@
  * - Lee cada página por lotes con los cuatro resultados (LOCAL, HIBRIDO, CLASICO, NINGUNO): nunca con `contratosNuevosQueMandan`, que
  *   deja fuera a quien manda el clásico (se leería como Gratis).
  * - Si la lectura del lote se pasó de un tope o no pudo leer una versión, la página se relee negocio por negocio; si un negocio sigue
- *   incompleto, no se repara (un resultado incompleto jamás baja a Gratis): se registra y lo intenta la siguiente pasada.
+ *   incompleto, no se repara (un resultado incompleto jamás baja a Gratis): se registra y lo intenta la siguiente pasada. Lo mismo un
+ *   negocio con un contrato vivo cuya versión falta o no se puede interpretar (Codex b1d r10 #2): sin releer, porque saldría igual.
  * - Repara en una transacción corta con los candados del plan SIN esperar, el reloj leído después de tomarlos y el ganador leído otra
  *   vez: si el plan cambió mientras tanto, se escribe lo de ahora (o nada, si la copia ya quedó bien). Candado ocupado: se registra y lo
  *   intenta la siguiente pasada, sin frenar a los demás.
@@ -87,10 +88,10 @@ async function diferenciasDe(
   )
   const diferencias: { venueId: string; debe: PlanTier }[] = []
   for (const v of pagina) {
-    let plan = lote.completa ? lote.planes.get(v.id) : undefined
+    let plan = legible(lote, v.id) ? lote.planes.get(v.id) : undefined
     if (!plan) {
-      const solo = await resolverLoteCompleto([v.id], ahora)
-      if (!solo.completa) {
+      const solo = lote.completa ? lote : await resolverLoteCompleto([v.id], ahora)
+      if (!legible(solo, v.id)) {
         r.pendientes.push({ venueId: v.id, motivo: 'LECTURA_INCOMPLETA' })
         continue
       }
@@ -102,15 +103,18 @@ async function diferenciasDe(
   return diferencias
 }
 
+/** El plan de ese negocio se puede usar para reparar: la lectura quedó completa y ninguno de sus contratos vivos es ilegible. */
+const legible = (r: { completa: boolean; ilegibles: Set<string> }, venueId: string) => r.completa && !r.ilegibles.has(venueId)
+
 /** UNA reparación: candados sin esperar, reloj después, el ganador otra vez y sólo la copia (si sigue distinta y el negocio marcado). */
 async function repararTier(venueId: string): Promise<'REPARADO' | 'IGUAL' | 'CANDADO' | 'LECTURA_INCOMPLETA'> {
   return prisma.$transaction(
     async tx => {
       if (!(await tomarCandadosDelPlan(tx, venueId, { esperar: false }))) return 'CANDADO' as const
       const reloj = new Date()
-      const { planes, completa } = await resolverLoteCompleto([venueId], reloj, tx)
-      const plan = planes.get(venueId)
-      if (!completa || !plan) return 'LECTURA_INCOMPLETA' as const
+      const leido = await resolverLoteCompleto([venueId], reloj, tx)
+      const plan = leido.planes.get(venueId)
+      if (!legible(leido, venueId) || !plan) return 'LECTURA_INCOMPLETA' as const
       const debe = tierDeLasAppsViejas(plan)
       const { count } = await tx.venue.updateMany({
         where: { id: venueId, conContratosNuevos: true, OR: [{ planTier: null }, { planTier: { not: debe } }] },

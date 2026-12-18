@@ -33,6 +33,7 @@ jest.mock('@/services/billing/planOffer', () => ({
   versionQueCobra: (...a: unknown[]) => mockVersionQueCobra(...a),
 }))
 
+import { Prisma } from '@prisma/client'
 import prisma from '@/utils/prismaClient'
 import { CATEGORIA_CANCELADA_CON_PAGO_RECUPERADO, SubscriptionCancellationJob } from '@/jobs/subscription-cancellation.job'
 
@@ -119,22 +120,47 @@ describe('R0 · el job de cancelación escribe sólo si la fila sigue siendo la 
   })
 })
 
-describe('Codex b1d r9 #2 · el pago se recuperó entre la lectura y la limpieza', () => {
-  it('🔴 la fila volvió a activa con la misma suscripción y Stripe dice «canceled»: no se toca, no hay correo y se grita', async () => {
-    ;(prisma.venueFeature.findMany as jest.Mock).mockImplementation(async (args: any) => (args?.where?.suspendedAt ? [suspendida] : []))
-    updateMany().mockResolvedValue({ count: 0 })
-    mockSubCancel.mockResolvedValueOnce({ id: 'sub_vieja', status: 'canceled' })
-    ;(prisma.venueFeature.findUnique as jest.Mock).mockResolvedValueOnce({ stripeSubscriptionId: 'sub_vieja', active: true })
+/** Lo que contesta Stripe al cancelar, con su última factura expandida (ola 10). */
+const segundos = (iso: string) => Math.floor(new Date(iso).getTime() / 1000)
+const canceladaCon = (sub: string, factura: { status: string; paidAt?: string }) => ({
+  id: sub,
+  status: 'canceled',
+  latest_invoice: {
+    id: `in_${sub}`,
+    status: factura.status,
+    amount_paid: factura.status === 'paid' ? 99_950 : 0,
+    currency: 'mxn',
+    status_transitions: { paid_at: factura.paidAt ? segundos(factura.paidAt) : null },
+  },
+})
+const soloSuspendida = () =>
+  (prisma.venueFeature.findMany as jest.Mock).mockImplementation(async (args: any) => (args?.where?.suspendedAt ? [suspendida] : []))
+
+describe('Codex b1d r10 #1 · el caso de dinero lo decide la evidencia de Stripe, no la fila', () => {
+  it('🔴 la cancelación pide la última factura expandida', async () => {
+    await new SubscriptionCancellationJob().runNow()
+    expect(mockSubCancel).toHaveBeenCalledWith('sub_vieja', { prorate: false, expand: ['latest_invoice'] })
+  })
+
+  it('🔴 última factura PAGADA después de la suspensión leída: un caso con su importe, aunque la fila ya esté apagada', async () => {
+    soloSuspendida()
+    updateMany().mockResolvedValue({ count: 0 }) // el aviso de borrado de Stripe ya la apagó: la limpieza no la encuentra
+    mockSubCancel.mockResolvedValueOnce(canceladaCon('sub_vieja', { status: 'paid', paidAt: '2026-12-18T08:00:00Z' }))
     const logger = (await import('@/config/logger')).default
 
     await new SubscriptionCancellationJob().runNow()
 
     expect(mockCanceledEmail).not.toHaveBeenCalled()
+    expect(prisma.venueFeature.findUnique).not.toHaveBeenCalled() // la fila ya no decide el caso
     expect(logger.error).toHaveBeenCalledWith(
       expect.stringContaining('pago se recuperó'),
-      expect.objectContaining({ venueFeatureId: 'vf1', subscriptionId: 'sub_vieja', estadoEnStripe: 'canceled' }),
+      expect.objectContaining({
+        venueFeatureId: 'vf1',
+        subscriptionId: 'sub_vieja',
+        estadoEnStripe: 'canceled',
+        facturaId: 'in_sub_vieja',
+      }),
     )
-    // Ola 9b: además del log, un caso en la bandeja de casos de dinero, con la suscripción como llave (otra pasada no lo duplica).
     expect(casos()).toHaveBeenCalledTimes(1)
     expect(casos()).toHaveBeenCalledWith({
       data: [
@@ -142,14 +168,19 @@ describe('Codex b1d r9 #2 · el pago se recuperó entre la lectura y la limpieza
           category: CATEGORIA_CANCELADA_CON_PAGO_RECUPERADO,
           stripeEventId: 'sub_vieja',
           venueId: 'v1',
-          amount: null,
+          amount: new Prisma.Decimal('999.5'),
           expectedState: {
             subscriptionId: 'sub_vieja',
             venueFeatureId: 'vf1',
             featureCode: 'INVENTORY_TRACKING',
             esperado: 'suscripción activa tras pagar',
           },
-          observedState: { estadoEnStripe: 'canceled', filaActiva: true },
+          observedState: {
+            estadoEnStripe: 'canceled',
+            facturaId: 'in_sub_vieja',
+            facturaPagadaEn: '2026-12-18T08:00:00.000Z',
+            moneda: 'mxn',
+          },
           reservationId: null,
         },
       ],
@@ -158,14 +189,37 @@ describe('Codex b1d r9 #2 · el pago se recuperó entre la lectura y la limpieza
     expect(CATEGORIA_CANCELADA_CON_PAGO_RECUPERADO).toBe('SUBSCRIPTION_CANCELED_AFTER_PAYMENT_RECOVERED')
   })
 
+  it('🔴 pagada y la fila sigue suspendida (el aviso aún no llega): el caso se abre igual y la fila se limpia como hoy', async () => {
+    soloSuspendida()
+    mockSubCancel.mockResolvedValueOnce(canceladaCon('sub_vieja', { status: 'paid', paidAt: '2026-12-18T08:00:00Z' }))
+
+    await new SubscriptionCancellationJob().runNow()
+
+    expect(casos()).toHaveBeenCalledTimes(1)
+    expect(updateMany()).toHaveBeenCalledWith(expect.objectContaining({ where: expect.objectContaining({ id: 'vf1' }) }))
+  })
+
+  it('última factura sin pagar, o pagada antes de la suspensión: ningún caso', async () => {
+    soloSuspendida()
+    updateMany().mockResolvedValue({ count: 0 })
+    mockSubCancel.mockResolvedValueOnce(canceladaCon('sub_vieja', { status: 'open' }))
+    await new SubscriptionCancellationJob().runNow()
+
+    mockSubCancel.mockResolvedValueOnce(canceladaCon('sub_vieja', { status: 'paid', paidAt: '2026-08-20T08:00:00Z' }))
+    await new SubscriptionCancellationJob().runNow()
+
+    expect(casos()).not.toHaveBeenCalled()
+  })
+
   it('🔴 si la base no deja abrir el caso, se grita y el job sigue con las demás filas', async () => {
     const otra = { ...suspendida, id: 'vf9', stripeSubscriptionId: 'sub_otra' }
     ;(prisma.venueFeature.findMany as jest.Mock).mockImplementation(async (args: any) =>
       args?.where?.suspendedAt ? [suspendida, otra] : [],
     )
     updateMany().mockImplementation(async (args: any) => ({ count: args.where.id === 'vf1' ? 0 : 1 }))
-    mockSubCancel.mockImplementation(async (sub: string) => ({ id: sub, status: 'canceled' }))
-    ;(prisma.venueFeature.findUnique as jest.Mock).mockResolvedValueOnce({ stripeSubscriptionId: 'sub_vieja', active: true })
+    mockSubCancel.mockImplementation(async (sub: string) =>
+      canceladaCon(sub, sub === 'sub_vieja' ? { status: 'paid', paidAt: '2026-12-18T08:00:00Z' } : { status: 'open' }),
+    )
     casos().mockRejectedValueOnce(new Error('la base no contesta'))
     const logger = (await import('@/config/logger')).default
 
