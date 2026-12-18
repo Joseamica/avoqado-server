@@ -6,7 +6,7 @@ category: personal
 task: cambiar-de-usuario
 requiredPermissions: []
 sourceRepo: avoqado-android
-sourceRef: f967721ddf18e94f91da66aae8f75290dfc7d4d9
+sourceRef: 81dcf3b7ffb7d8dc98210be534cca3a1d95f4346
 keywords:
   - cambiar usuario
   - cambiar de cajero
@@ -20,6 +20,8 @@ keywords:
   - mi propio PIN
   - se borró mi venta al cambiar usuario
   - venta a medias al cambiar de usuario
+  - carrito guardado que nadie guardó
+  - venta a medias
 ---
 
 ## Antes de empezar
@@ -38,6 +40,8 @@ Lo que se ve y se puede hacer en la computadora depende de quién entró. Cambia
 
 - Si aparece «PIN incorrecto», vuelve a teclearlo.
 - Desde la versión 2.25.81, si tecleas tu propio PIN (eres la misma persona que ya estaba) con una venta a medias en pantalla, la venta no se borra: se queda con el vendedor que ya tenía. La siguiente venta ya sale a nombre de quien entró. En una versión anterior la venta sí se borra: cóbrala o toca *Guardar carrito* antes de cambiar de usuario, y actualiza la app.
+- Desde la versión 2.25.82, si entra OTRA persona con su PIN y había una venta a medias en *Cobrar*, la venta no se pierde: queda en *Carritos guardados* y sale «La venta de $X que estaba en «Cobrar» quedó en «Carritos guardados».». Para seguirla, en *Cobrar* abre *Atajos* › *Carritos guardados* y toca *Restaurar*.
+- Si al tocar *Cambiar usuario* sale «Venta a medias · Esta venta ya tiene un cobro parcial: cobra primero su saldo pendiente…», la venta ya tiene una parte cobrada: cobra el saldo pendiente en *Cobrar* y luego cambia de usuario.
 - Si aparece «Demasiados intentos. Espera unos minutos o inicia sesión con tu contraseña.», espera o entra con correo y contraseña.
 - Si aparece «Esta sesión ya se cerró (por ejemplo, desde el panel). Vuelve a iniciar sesión.», el aparato se cerró desde el panel o en otro lado: entra con tu correo y tu contraseña.
 - Si con el dedo sale «Hola, {nombre}. Primera vez con tu huella en esta caja: escribe tu PIN», teclea tu PIN una vez y toca *Cambiar*: desde ahí tu dedo entra solo en esta computadora.
