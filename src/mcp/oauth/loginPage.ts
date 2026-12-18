@@ -89,6 +89,7 @@ const STYLE = `
   input:focus{border-color:#2563eb;box-shadow:0 0 0 3px rgba(37,99,235,.15)}
   button{margin-top:1.4rem;width:100%;padding:.75rem;border:0;border-radius:10px;background:#0f172a;color:#fff;font-weight:600;font-size:.95rem;cursor:pointer;transition:background .15s}
   button:hover{background:#1e293b}
+  button:disabled{opacity:.55;cursor:progress}
   .google{display:flex;align-items:center;justify-content:center;gap:.6rem;width:100%;padding:.7rem;border:1px solid #cbd5e1;border-radius:10px;background:#fff;color:#1f1f1f;font-weight:500;font-size:.95rem;text-decoration:none;margin-top:.75rem;transition:background .15s}
   .google:hover{background:#f8fafc}
   .google:focus-visible{outline:none;border-color:#2563eb;box-shadow:0 0 0 3px rgba(37,99,235,.15)}

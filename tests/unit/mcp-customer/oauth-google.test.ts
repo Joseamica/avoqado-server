@@ -357,8 +357,8 @@ describe('la confirmación y el final', () => {
     const { text } = await abrirConfirmacion()
     getClient.mockImplementation(async (id: string) => ({ client_id: id, redirect_uris: [PETICION.redirect_uri] }))
     for (const cambio of [{ client_id: 'atacante' }, { code_challenge: 'b'.repeat(43) }, { resource: '' }]) {
-      const cuerpo = { ...campos(text), ...cambio }
-      if (!cuerpo.resource) delete (cuerpo as Record<string, string>).resource
+      const cuerpo: Record<string, string> = { ...campos(text), ...cambio }
+      if (!cuerpo.resource) delete cuerpo.resource
       const r = await request(app).post('/mcp-oauth/approve').set('Origin', MCP_ISSUER_URL.origin).type('form').send(cuerpo)
       expect(r.status).toBe(401)
     }
