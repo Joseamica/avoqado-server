@@ -332,7 +332,8 @@ export async function quitarTarjeta(venueId: string, staffId: string): Promise<{
       data: { revisionDeTarjeta: { increment: 1 } },
       select: { revisionDeTarjeta: true, timezone: true },
     })
-    const fin = await finDeCobertura(venueId, ahora, tx)
+    // Revisión de la ola r1, M4: la fecha del mensaje y «en sus 3 días» son las del cobro (el fin de la cadena), como al guardarla.
+    const fin = await fechaDelCobro(venueId, ahora, tx)
     const vivo = await tx.cobroAlVencer.findFirst({ where: { venueId, estado: { in: VIVOS } } })
     // La compra de un apunte sin terminar: la de E12 (cobrando, o con su factura abierta en sus 3 días) o un «Pagar ahora» (R35).
     const abierta = await tx.hybridPurchase.findFirst({

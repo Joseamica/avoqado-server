@@ -562,6 +562,33 @@ describe('Codex b1e r1 #8 · la fecha del mensaje es la del cobro', () => {
   })
 })
 
+// Revisión de la ola r1, M4: «Quitar tarjeta» dice y decide con la fecha del cobro (el fin de la cadena), no con el del primer tramo.
+describe('M4 · «Quitar tarjeta» con una cadena: la fecha del cobro', () => {
+  const FIN_DE_LA_CADENA = new Date('2027-02-06T18:00:00.000Z')
+  beforeEach(() => mockVence.mockResolvedValue(FIN_DE_LA_CADENA))
+
+  it('antes del fin: «Ya no se cobrará el 6-feb. Tu plan sigue hasta el 6-feb»', async () => {
+    apuntes.push(apunte())
+    const r = await quitarTarjeta(VENUE, 'staff_1')
+    expect(r.mensaje).toBe('Listo. Ya no se cobrará el 6-feb. Tu plan sigue hasta el 6-feb')
+    expect(apuntes[0].estado).toBe('QUITADO')
+  })
+
+  it('en el hueco entre tramos (pasó el primero, sigue el prepago): no está en la gracia; la misma fecha', async () => {
+    jest.setSystemTime(new Date('2027-01-05T18:00:00.000Z'))
+    apuntes.push(apunte())
+    const r = await quitarTarjeta(VENUE, 'staff_1')
+    expect(r.mensaje).toBe('Listo. Ya no se cobrará el 6-feb. Tu plan sigue hasta el 6-feb')
+  })
+
+  it('REGRESIÓN: pasado el fin de la cadena, en sus 3 días: «No volveremos… sigue hasta el 9-feb»', async () => {
+    jest.setSystemTime(new Date('2027-02-07T18:00:00.000Z'))
+    apuntes.push(apunte())
+    const r = await quitarTarjeta(VENUE, 'staff_1')
+    expect(r.mensaje).toBe('Listo. No volveremos a intentar el cobro. Tu plan sigue hasta el 9-feb')
+  })
+})
+
 // Codex b1e r1 #2: «Quitar tarjeta» sólo cierra el FALLO de ESTE ciclo (el mismo criterio que «Pagar ahora» y «Tu plan»).
 describe('Codex b1e r1 #2 · quitar con un FALLO de otro ciclo o sin compra', () => {
   const CONTRATO = { id: 'hc_1', revision: 3, purchaseId: 'hp_1', stripeSubscriptionId: 'sub_1', paidThrough: FIN }
