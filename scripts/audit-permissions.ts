@@ -129,6 +129,10 @@ const CATALOG_GAP_ALLOWLIST = new Set<string>([
   'payments:update', // Same reasoning.
   'orders:delete',
   'reviews:delete',
+  // Sin casilla hasta que exista la función (hz:30cef9bc:D1, 18-dic-2026): nada ejecuta las reglas de programar ni de geovallas.
+  // ADMIN+ via `tpv:*`. Vuelven al editor cuando haya ejecutor y pantalla.
+  'tpv:command:schedule',
+  'tpv:command:geofence',
   'settlements:write', // Confirms settlement incidents (financial reconciliation).
   // ADMIN+ via `settlements:*` is the deliberate floor. If a
   // venue needs more granular control later, split into

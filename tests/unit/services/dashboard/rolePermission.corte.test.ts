@@ -231,6 +231,18 @@ describe('«Restablecer» (DELETE)', () => {
     expect(escrituras()).toBe(0)
   })
 
+  // hz:30cef9bc:D1 (Codex r1): «Programar comandos» y «Gestionar geovallas» dejaron de ser casilla (nada ejecuta sus reglas). Antes,
+  // como casillas, «Restablecer» las devolvía sin pedirlas a quien edita; fuera del editor no se ven, así que tampoco pueden frenarlo.
+  it('🔴 Restablecer que devuelve programar comandos y geovallas (por tpv:*) no pide que quien edita los tenga', async () => {
+    const sinLasDos = permisosConocidos().filter(
+      p => filaConcede(StaffRole.ADMIN, null, p) && !['tpv:command:schedule', 'tpv:command:geofence'].includes(p),
+    )
+    filas.ADMIN = exacta(sinLasDos)
+    persona(sinLasDos)
+    await expect(restablecer(StaffRole.ADMIN, version(StaffRole.ADMIN))).resolves.toMatchObject({ listaExacta: true })
+    expect(filaConcede(StaffRole.ADMIN, filas.ADMIN, 'tpv:command:schedule')).toBe(true)
+  })
+
   it('Restablecer de GERENTE concede lo mismo que la fábrica de hoy: regla general, cortesía del POS (orders:comp), PIN y catálogo', async () => {
     filas.MANAGER = heredada([], ['orders:comp', 'catalog-venue:read'])
     await restablecer(StaffRole.MANAGER, version(StaffRole.MANAGER))
