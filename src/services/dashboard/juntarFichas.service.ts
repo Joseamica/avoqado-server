@@ -184,6 +184,17 @@ async function revisarEnTx(tx: Prisma.TransactionClient, g: GrupoAJuntar): Promi
         },
       })
       if (pendientes > 0) freno(f.id, 'tiene ventas con sus puntos o sellos todavía por dar')
+      // hz:95925cb6:D13 (dirección 1, parada 2): una cuenta abierta se cobraría con la lectura de antes de juntar, y la reversa de una
+      // devolución en curso decide con la ficha que leyó. Se junta cuando se cobre, se cancele o la reversa termine.
+      const deLaFicha = { OR: [{ customerId: f.id }, { orderCustomers: { some: { customerId: f.id } } }] }
+      const abiertas = await tx.order.count({
+        where: { venueId: g.venueId, status: { notIn: ['COMPLETED', 'CANCELLED', 'DELETED'] }, ...deLaFicha },
+      })
+      const devoluciones = await tx.paymentEffect.count({
+        where: { venueId: g.venueId, kind: 'LOYALTY_POINTS_REVERSAL', status: { not: 'DONE' }, order: deLaFicha },
+      })
+      if (abiertas > 0) freno(f.id, 'tiene una cuenta abierta')
+      if (devoluciones > 0) freno(f.id, 'tiene una devolución con sus puntos todavía por quitar')
     }
     // Sellos: cada tarjeta igual a su libro.
     const tarjetas = await tx.stampCard.findMany({

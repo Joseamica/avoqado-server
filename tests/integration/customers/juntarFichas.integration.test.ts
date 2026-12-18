@@ -493,6 +493,44 @@ describe('D13 · juntar las fichas dobles del mismo cliente (integration, real D
           }),
       },
       {
+        nombre: 'una cuenta abierta de la que se va (se junta cuando se cobre o se cancele)',
+        motivo: /cuenta abierta/i,
+        armar: async (_q, s) => {
+          const o = await venta(s, 15)
+          await prisma.order.update({ where: { id: o }, data: { status: 'PENDING', paymentStatus: 'PENDING' } })
+        },
+      },
+      {
+        nombre: 'una devolución con sus puntos todavía por quitar',
+        motivo: /devoluci/i,
+        armar: async (_q, s) => {
+          const o = await venta(s, 15)
+          const p = await prisma.payment.create({
+            data: {
+              venueId: venueId!,
+              orderId: o,
+              amount: D(-15),
+              feePercentage: 0,
+              feeAmount: 0,
+              netAmount: D(-15),
+              method: 'CASH',
+              status: 'COMPLETED',
+              type: 'REFUND',
+            },
+          })
+          await prisma.paymentEffect.create({
+            data: {
+              venueId: venueId!,
+              paymentId: p.id,
+              orderId: o,
+              kind: 'LOYALTY_POINTS_REVERSAL',
+              dedupeKey: `rev-${RUN}-${++k}`,
+              payload: {},
+            },
+          })
+        },
+      },
+      {
         nombre: 'algo que el programa no sabe mover (datos fiscales)',
         motivo: /fiscal|CustomerTaxProfile/i,
         armar: (_q, s) =>
