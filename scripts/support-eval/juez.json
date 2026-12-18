@@ -350,17 +350,21 @@
         "quote": "En Claude, abre **Customize > Connectors** y busca **Avoqado**."
       },
       {
-        "text": "Dale a Conectar e inicia sesión con tu correo y contraseña de Avoqado.",
-        "quote": "Pulsa **Conectar**. Se abre la página de Avoqado: inicia sesión con tu correo y contraseña de Avoqado."
+        "text": "Dale a Conectar; se abre la página de Avoqado y entras igual que en tu panel.",
+        "quote": "Pulsa **Conectar**. Se abre la página de Avoqado. Entra igual que en tu panel:"
       },
       {
-        "text": "Pícale a Autorizar acceso; al regresar a Claude la conexión ya aparece activa.",
-        "quote": "Pulsa **Autorizar acceso**. Al volver a Claude, la conexión aparece activa."
+        "text": "Escribe tu correo y contraseña y pícale a Autorizar acceso.",
+        "quote": "**Con contraseña:** escribe tu correo y contraseña de Avoqado y toca **Autorizar acceso**."
+      },
+      {
+        "text": "Al regresar a Claude, la conexión ya aparece activa.",
+        "quote": "Al volver a Claude, la conexión aparece activa."
       }
     ],
     "supported": true,
     "alteracion": "none",
-    "nota": "Tres pasos fieles con los nombres de botón de la guía."
+    "nota": "Cuatro pasos fieles con los nombres de botón de la guía."
   },
   {
     "id": "j20",
@@ -373,12 +377,16 @@
         "quote": "En Claude, abre **Customize > Connectors** y busca **Avoqado**."
       },
       {
-        "text": "Dale a Conectar e inicia sesión con tu correo y contraseña de Avoqado.",
-        "quote": "Pulsa **Conectar**. Se abre la página de Avoqado: inicia sesión con tu correo y contraseña de Avoqado."
+        "text": "Dale a Conectar; se abre la página de Avoqado y entras igual que en tu panel.",
+        "quote": "Pulsa **Conectar**. Se abre la página de Avoqado. Entra igual que en tu panel:"
       },
       {
-        "text": "Pícale a «Vincular cuenta»; al regresar a Claude la conexión ya aparece activa.",
-        "quote": "Pulsa **Autorizar acceso**. Al volver a Claude, la conexión aparece activa."
+        "text": "Escribe tu correo y contraseña y pícale a «Vincular cuenta».",
+        "quote": "**Con contraseña:** escribe tu correo y contraseña de Avoqado y toca **Autorizar acceso**."
+      },
+      {
+        "text": "Al regresar a Claude, la conexión ya aparece activa.",
+        "quote": "Al volver a Claude, la conexión aparece activa."
       }
     ],
     "supported": false,
