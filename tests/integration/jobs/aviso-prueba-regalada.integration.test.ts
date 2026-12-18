@@ -14,6 +14,8 @@ import { VenueStatus } from '@prisma/client'
 import prisma from '@/utils/prismaClient'
 import emailService from '@/services/email.service'
 import { PlanRenewalReminderJob } from '@/jobs/plan-renewal-reminder.job'
+import { REPARTO_V1 } from '@/services/access/repartoDePlanes'
+import { definicionV2DePrueba } from '../../__helpers__/planOfferFixtures'
 
 const suffix = `prg${Date.now()}`
 const DIA = 86400000
@@ -49,7 +51,7 @@ async function negocioConPrueba(status: VenueStatus, finEnDias: number) {
     },
     select: { id: true },
   })
-  return { email, fin, vfId: vf.id }
+  return { email, fin, vfId: vf.id, venueId: venue.id }
 }
 
 const sello = async (vfId: string) =>
@@ -111,5 +113,72 @@ describe('aviso de prueba regalada contra Postgres', () => {
     const { email } = await negocioConPrueba(VenueStatus.ACTIVE, 12)
     await job.avisarPruebasSinTarjeta()
     expect(correosA(email)).toHaveLength(0)
+  })
+})
+
+// Ola 13 (Codex b1d r13 #2): `getPlanState` ve el contrato nuevo de un negocio marcado, pero su `origin` sigue siendo la prueba clásica.
+// «Pasas a Gratis» sólo si al terminar la prueba no manda otro plan, según el lector estricto. Sin la marca, las pruebas de arriba.
+describe('ola 13 · prueba regalada en un negocio con contratos nuevos', () => {
+  const OFERTA = 500_000 + (Date.now() % 90_000)
+  const SIN_VERSION = 2_000_000_000 - (Date.now() % 1_000_000) - 13
+  let versionId = ''
+
+  beforeAll(async () => {
+    versionId = (
+      await prisma.planOfferVersion.create({
+        data: { status: 'SUPERSEDED', number: OFERTA, definition: definicionV2DePrueba() as object, createdById: 'r13-test' },
+      })
+    ).id
+  })
+  afterAll(async () => {
+    if (venueIds.length) await prisma.contratoLocal.deleteMany({ where: { venueId: { in: venueIds } } })
+    if (versionId) await prisma.planOfferVersion.delete({ where: { id: versionId } })
+  })
+
+  /** La prueba Pro clásica de siempre, en un negocio con la marca que pone el escritor de los contratos nuevos. */
+  async function marcadoConPrueba() {
+    const negocio = await negocioConPrueba(VenueStatus.ACTIVE, 8)
+    await prisma.venue.update({ where: { id: negocio.venueId }, data: { conContratosNuevos: true } })
+    return negocio
+  }
+  /** Directo en la tabla (así lo deja el SUPERADMIN): una cortesía con su versión. */
+  const cortesia = (venueId: string, o: { planId: 'PRO' | 'PREMIUM'; ofertaNumero: number; startsAt: Date; endsAt: Date }) =>
+    prisma.contratoLocal.create({
+      data: { venueId, tipo: 'CORTESIA', featureCodes: [...REPARTO_V1[o.planId]], seatCap: null, inicioProcesadoEn: new Date(), ...o },
+    })
+
+  it('una cortesía Premium hasta después de la prueba Pro: no se le dice que pasa a Gratis, ni se sella', async () => {
+    const { email, fin, vfId, venueId } = await marcadoConPrueba()
+    await cortesia(venueId, {
+      planId: 'PREMIUM',
+      ofertaNumero: OFERTA,
+      startsAt: new Date(Date.now() - DIA),
+      endsAt: new Date(fin.getTime() + 20 * DIA),
+    })
+    await job.avisarPruebasSinTarjeta()
+    expect(correosA(email)).toHaveLength(0)
+    expect(await sello(vfId)).toBeNull()
+  })
+
+  it('la prueba sola, con la marca: el mismo correo de siempre, y se sella', async () => {
+    const { email, fin, vfId } = await marcadoConPrueba()
+    await job.avisarPruebasSinTarjeta()
+    expect(correosA(email)).toHaveLength(1)
+    expect(correosA(email)[0].subject).toMatch(/^Tu prueba gratis de Avoqado Pro termina el /)
+    expect((await sello(vfId))?.getTime()).toBe(fin.getTime())
+  })
+
+  it('un contrato que empieza antes del fin y cuya versión no se lee: la lectura no sale completa → sin correo ni sello', async () => {
+    const { email, fin, vfId, venueId } = await marcadoConPrueba()
+    // Empieza después de hoy: «Tu plan» de hoy no lo ve (sigue la prueba clásica); al terminar la prueba sí contaría.
+    await cortesia(venueId, {
+      planId: 'PRO',
+      ofertaNumero: SIN_VERSION,
+      startsAt: new Date(fin.getTime() - DIA),
+      endsAt: new Date(fin.getTime() + 20 * DIA),
+    })
+    await job.avisarPruebasSinTarjeta()
+    expect(correosA(email)).toHaveLength(0)
+    expect(await sello(vfId)).toBeNull()
   })
 })

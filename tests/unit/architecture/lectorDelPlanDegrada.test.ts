@@ -49,6 +49,27 @@ describe('🔴 el lector del plan sólo degrada donde se revisó', () => {
     expect(encontrados).toEqual(Object.fromEntries(Object.entries(REVISADOS).map(([p, r]) => [p, r.veces])))
   })
 
+  // Ola 13 (re-revisión r12, m1): la cuenta de arriba es literal. Las formas que no cuenta quedan prohibidas: la abreviada
+  // (`{ degradar }`), la calculada (`['degradar']`) y la entre comillas (`'degradar':`). Se escribe `degradar: <valor>`, donde la lista la ve.
+  it('nadie pide degradar con una forma que la lista no cuenta', () => {
+    const evasiva = /[{,]\s*degradar\s*[,}]|\[\s*['"`]degradar['"`]\s*\]|['"`]degradar['"`]\s*:/
+    const conEvasiva = archivos(RAIZ)
+      .filter(p => evasiva.test(sinComentarios(fs.readFileSync(p, 'utf8'))))
+      .map(p => path.relative(RAIZ, p))
+    expect(conEvasiva).toEqual([])
+    // Que el patrón de verdad las atrapa (y no a las formas permitidas).
+    for (const mala of [
+      'f({ degradar })',
+      'f({ a, degradar, b })',
+      "f({ ['degradar']: true })",
+      "f({ 'degradar': true })",
+      'f({\n  degradar,\n})',
+    ])
+      expect(evasiva.test(mala)).toBe(true)
+    for (const buena of ['f({ degradar: true })', 'type O = { degradar?: boolean }', 'if (o.degradar) return'])
+      expect(evasiva.test(buena)).toBe(false)
+  })
+
   it('el lector no tiene otra forma de pedir la lectura a medias (la opción de la ola 11 ya no existe)', () => {
     const lector = sinComentarios(fs.readFileSync(path.join(RAIZ, 'services/planesLibres/planQueManda.ts'), 'utf8'))
     expect(lector).not.toMatch(/exigirCompleta/)

@@ -15,7 +15,7 @@ import {
   tomarCandadosDelPlan,
 } from '@/services/planesLibres/planQueManda'
 import { definicionV2DePrueba, punteroA, versionUno } from '@tests/__helpers__/planOfferFixtures'
-import { REPARTO_V1 } from '@/services/access/repartoDePlanes'
+import { PAID_PLAN_TIER_CODES, REPARTO_V1 } from '@/services/access/repartoDePlanes'
 
 // Medianoche de la Ciudad de México (America/Mexico_City, sin horario de verano) = 06:00 UTC.
 const D = (iso: string) => new Date(iso)
@@ -706,9 +706,15 @@ describe('resolverLoteCompleto', () => {
     expect(planes.get(v)?.fuente).toBe('NINGUNO')
   })
 
-  it('si la vigente no se puede leer → incompleta', async () => {
+  // Ola 13 (Codex b1d r13 #1): la vigente rota ya no deja incompleto el lote: sólo es ilegible el negocio que tiene candidatos (la vigente
+  // los ordena); el que no tiene ninguno sale NINGUNO, legible, y el conciliador lo puede reparar.
+  it('si la vigente no se puede leer → sólo el negocio con candidatos sale ilegible', async () => {
     prismaMock.planOfferPointer.findUnique.mockRejectedValue(new Error('sin base'))
-    expect((await resolverLoteCompleto([v], ahora)).completa).toBe(false)
+    prismaMock.contratoLocal.findMany.mockResolvedValue([prueba()] as never)
+    const { planes, completa, ilegibles } = await resolverLoteCompleto([v, w], ahora)
+    expect(completa).toBe(true)
+    expect([...ilegibles]).toEqual([v])
+    expect(planes.get(w)?.fuente).toBe('NINGUNO')
   })
 
   // Ola 10 (Codex b1d r10 #2): un contrato VIVO que no se puede interpretar deja a SU negocio ilegible (el conciliador no repara con
@@ -942,9 +948,12 @@ describe('ola 12 · el lector es estricto salvo que se pida degradar', () => {
     expect((await loQueVence(v, ahora, undefined, DEGRADAR)).alFin).toBeNull()
   })
 
-  it('la vigente no se puede leer: lanza', async () => {
+  it('la vigente no se puede leer y hay un candidato: lanza', async () => {
     prismaMock.planOfferPointer.findUnique.mockRejectedValue(new Error('sin base'))
+    prismaMock.contratoLocal.findMany.mockResolvedValue([prueba()] as never)
     await expect(planQueManda(v, ahora)).rejects.toMatchObject(incompleta)
+    await expect(loQueVence(v, ahora)).rejects.toMatchObject(incompleta)
+    expect((await planQueManda(v, ahora, undefined, DEGRADAR)).fuente).toBe('LOCAL')
   })
 
   it('un tope lleno: planQueManda, finDeCobertura y sigueEnSuPlan lanzan; con `degradar`, como antes', async () => {
@@ -1015,5 +1024,45 @@ describe('ola 12 · los topes del lote tienen piso', () => {
   it('filas clásicas: 2 × n es exacto (una por negocio y código, sólo PLAN_PRO y PLAN_PREMIUM)', async () => {
     await planQueManda(v, ahora)
     expect(prismaMock.venueFeature.findMany.mock.calls[0][0]).toMatchObject({ take: 3 })
+  })
+})
+
+// Ola 13 (Codex b1d r13 #1): la vigente sólo hace falta para ordenar y nombrar a los candidatos. Sin ninguno, «no lo cubre nada» ya lo
+// dicen las consultas: el corte de un negocio sin cobertura no espera a que se arregle el catálogo. Con candidatos, sigue estricto.
+describe('ola 13 · la vigente sólo se exige cuando hay candidatos', () => {
+  const incompleta = { code: 'LECTURA_INCOMPLETA', statusCode: 503 }
+  beforeEach(() => prismaMock.planOfferPointer.findUnique.mockRejectedValue(new Error('vigente rota')))
+
+  it('sin nada vivo ni clásico: NINGUNO, sin lanzar (también loQueVence y el lote)', async () => {
+    expect(await planQueManda(v, ahora)).toMatchObject({ fuente: 'NINGUNO', planId: 'FREE', baseTier: 'FREE' })
+    expect((await loQueVence(v, ahora)).manda.fuente).toBe('NINGUNO')
+    prismaMock.venue.findMany.mockResolvedValue([{ id: v }] as never)
+    expect((await contratosNuevosQueMandan([v], ahora)).size).toBe(0)
+  })
+
+  it('un contrato que ya no cuenta ahora (terminó con su gracia o empieza después) tampoco la necesita', async () => {
+    const ENE_10 = D('2027-01-10T06:00:00.000Z')
+    prismaMock.contratoLocal.findMany.mockResolvedValue([prueba({ startsAt: ENE_10, endsAt: MAR_31 })] as never)
+    expect((await planQueManda(v, ahora)).fuente).toBe('NINGUNO')
+  })
+
+  it('con candidatos sigue estricta: un contrato vivo, un híbrido pagado o una fila clásica', async () => {
+    prismaMock.contratoLocal.findMany.mockResolvedValue([prueba()] as never)
+    await expect(planQueManda(v, ahora)).rejects.toMatchObject(incompleta)
+
+    prismaMock.contratoLocal.findMany.mockResolvedValue([])
+    prismaMock.hybridContract.findMany.mockResolvedValue([hibrido()] as never)
+    prismaMock.hybridPaymentPeriod.findMany.mockResolvedValue([periodo()] as never)
+    await expect(planQueManda(v, ahora)).rejects.toMatchObject(incompleta)
+
+    prismaMock.hybridContract.findMany.mockResolvedValue([])
+    prismaMock.venueFeature.findMany.mockResolvedValue([{ venueId: v, feature: { code: 'PLAN_PRO' } }] as never)
+    await expect(planQueManda(v, ahora)).rejects.toMatchObject(incompleta)
+  })
+
+  it('las filas clásicas se leen con un tope de (códigos de plan pagado) × n', async () => {
+    prismaMock.planOfferPointer.findUnique.mockReset().mockResolvedValue(punteroA('cv2', 2, definicionV2DePrueba()) as never)
+    await resolverLoteCompleto([v, 'cvenue000000000000000000b'], ahora)
+    expect(prismaMock.venueFeature.findMany.mock.calls[0][0]).toMatchObject({ take: PAID_PLAN_TIER_CODES.length * 2 + 1 })
   })
 })

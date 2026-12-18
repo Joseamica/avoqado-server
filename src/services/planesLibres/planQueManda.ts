@@ -102,6 +102,8 @@ interface Leido {
  * contrato. Con una lectura así el plan puede salir de menos (un contrato que no se vio): quien repara no repara con ella.
  * Ola 10 (Codex b1d r10 #2): `ilegibles`, los negocios con un contrato VIVO cuya versión falta o no se puede interpretar. Para el acceso
  * ese contrato no cuenta (igual que siempre); para el conciliador, ese negocio no se repara.
+ * Ola 13 (Codex b1d r13 #1): la vigente rota ya no deja incompleto el lote entero: sólo salen ilegibles los negocios con algún
+ * candidato (la vigente los ordena y los nombra). Uno sin nada vivo ni clásico no la necesita: «no lo cubre nada» lo dicen las consultas.
  */
 interface Lectura {
   incompleta: boolean
@@ -159,7 +161,7 @@ async function leerLote(
   // - locales vivos o futuros: 50 × n, al menos 500 (52 prepagos semanales seguidos son 52 filas);
   // - contratos híbridos de plan sin terminar: 20 × n, al menos 200 (uno por suscripción de plan; una recompra al mes por 15 años, 180);
   // - periodos pagados vivos o futuros: 100 × n, al menos 1000 (uno por mes pagado; más de 80 años de mensualidades por adelantado);
-  // - filas clásicas: 2 × n es exacto (una por (negocio, función), y sólo se leen PLAN_PRO y PLAN_PREMIUM): no se llena nunca.
+  // - filas clásicas: (códigos de plan pagado) × n es exacto (una por (negocio, función), y sólo se leen esos códigos): no se llena nunca.
   const topeLocales = Math.max(50 * n, 500)
   const topeHibridos = Math.max(20 * n, 200)
   const topePeriodos = Math.max(100 * n, 1000)
@@ -277,9 +279,9 @@ async function leerLote(
       await db.venueFeature.findMany({
         where: { venueId: { in: ids }, ...ventanaDeAccesoWhere(ahora), feature: { code: { in: [...PAID_PLAN_TIER_CODES] } } },
         select: { venueId: true, feature: { select: { code: true } } },
-        take: 2 * n + 1,
+        take: PAID_PLAN_TIER_CODES.length * n + 1,
       }),
-      2 * n,
+      PAID_PLAN_TIER_CODES.length * n,
     )
     for (const f of filas) agrega(f.venueId, f.feature.code === 'PLAN_PREMIUM' ? 'PREMIUM' : 'PRO')
     for (const [venueId, t] of tiers) {
@@ -311,14 +313,14 @@ function coberturaDe(l: Leido, ahora: Date): Date | null {
 // Versiones
 // ---------------------------------------------------------------------------------------------------------------------
 
-/** La vigente como v2 (sin v2 publicada, la v1: FREE 0 < PRO 1 < PREMIUM 2). Rota: el respaldo; el acceso no se cae por ella. */
-function vigenteV2(db: Db, lectura: Lectura): Promise<PlanOfferDefinitionV2> {
+/**
+ * La vigente como v2 (sin v2 publicada, la v1: FREE 0 < PRO 1 < PREMIUM 2). Rota: null (`ofertaVigente` ya registró el 🚨); `decidir`
+ * usa el respaldo y sólo la exige a un negocio con candidatos (ola 13).
+ */
+function vigenteV2(db: Db): Promise<PlanOfferDefinitionV2 | null> {
   return ofertaVigente(db).then(
     o => aV2(o.definition),
-    () => {
-      lectura.incompleta = true
-      return aV2(ofertaDeRespaldo()) // `ofertaVigente` ya registró el 🚨
-    },
+    () => null,
   )
 }
 
@@ -374,7 +376,7 @@ function decidir(
   venueId: string,
   l: Leido,
   ahora: Date,
-  vigente: PlanOfferDefinitionV2,
+  vigenteLeida: PlanOfferDefinitionV2 | null,
   versiones: Map<number, PlanOfferDefinitionV2 | null>,
   ilegibles?: Set<string>,
 ): PlanQueManda {
@@ -412,6 +414,11 @@ function decidir(
         : []
     }),
   ]
+  // Ola 13 (Codex b1d r13 #1): la vigente sólo ordena y nombra a los candidatos. Sin ninguno (nada vivo ni clásico), «no lo cubre nada»
+  // ya lo probaron las consultas y se decide con el respaldo, completo. Con candidatos y la vigente rota, este negocio no se decide
+  // (estricto) o se decide con el respaldo (quien degrada, como antes).
+  const vigente = vigenteLeida ?? aV2(ofertaDeRespaldo())
+  if (!vigenteLeida && (nuevos.length || l.clasico)) ilegibles?.add(venueId)
 
   const candidatos: Candidato[] = []
   for (const c of nuevos) {
@@ -494,9 +501,10 @@ async function resolverLote(
 
 /**
  * Ola 9 (el conciliador del tier): los cuatro resultados de `planQueManda` (LOCAL, HIBRIDO, CLASICO y NINGUNO) de un lote, y si la
- * lectura quedó completa. Incompleta = se pasó un tope o falló la vigente o una versión: con eso nunca se repara (un resultado
+ * lectura quedó completa. Incompleta = se pasó un tope o falló la consulta de versiones: con eso nunca se repara (un resultado
  * incompleto jamás baja a Gratis). Ola 10: `ilegibles`, los negocios con un contrato vivo cuya versión falta o no se puede interpretar
- * (su plan sale igual que en `planQueManda`, pero tampoco se repara con él).
+ * (su plan sale igual que en `planQueManda`, pero tampoco se repara con él); ola 13: también los que tienen candidatos con la vigente
+ * rota (los que no tienen ninguno se reparan: no los cubre nada).
  */
 export async function resolverLoteCompleto(
   venueIds: string[],
@@ -512,7 +520,7 @@ export async function resolverLoteCompleto(
 async function versionesDe(leidos: Iterable<Leido>, db: Db, lectura: Lectura = { incompleta: false }) {
   const numeros = new Set<number>()
   for (const l of leidos) for (const c of [...l.locales, ...l.hibridos]) if (c.ofertaNumero !== null) numeros.add(c.ofertaNumero)
-  const vigente = await vigenteV2(db, lectura)
+  const vigente = await vigenteV2(db)
   return { vigente, versiones: await versionesV2([...numeros], db, lectura) }
 }
 

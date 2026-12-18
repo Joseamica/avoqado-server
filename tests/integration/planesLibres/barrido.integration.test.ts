@@ -502,3 +502,39 @@ describe('ola 12 · una versión histórica ilegible no frena el corte', () => {
     expect(await pasosAGratis(venueId)).toHaveLength(1)
   }, 30_000)
 })
+
+// Ola 13 (Codex b1d r13 #1): la vigente sólo hace falta para ordenar y nombrar a los candidatos. Un negocio al que ya no lo cubre nada
+// (lo dicen las consultas) se corta aunque el catálogo vigente no se pueda leer; uno con algo que todavía lo cubre sigue esperando.
+describe('ola 13 · el catálogo vigente roto no frena un corte sin cobertura', () => {
+  const vigenteRota = () => (ofertaVigente as jest.Mock).mockRejectedValue(new Error('vigente rota'))
+
+  it('nada vivo y la vigente rota: se corta, tier GRATIS, auditoría y aviso con el texto genérico', async () => {
+    const venueId = await negocio()
+    const prueba = await sembrar(venueId, { endsAt: new Date(Date.now() - 3 * DIA - MIN) })
+    await conTierDeAntes(venueId)
+    const fin = new Date(prueba.endsAt.getTime() + 3 * DIA)
+    vigenteRota()
+
+    expect(await barrerNegocio(venueId, new Date())).toBe('A_GRATIS')
+
+    expect((await fila(prueba.id)).endedAt).toEqual(fin)
+    expect(await tier(venueId)).toBe('GRATIS')
+    const auditoria = await pasosAGratis(venueId)
+    expect(auditoria).toHaveLength(1)
+    // El nombre del plan que terminó se ordena con la vigente: sin ella, el genérico (ola 12).
+    expect(auditoria[0].data).toMatchObject({ contratos: [prueba.id], fin: fin.toISOString(), planId: null })
+    expect(await avisos(venueId)).toEqual([expect.objectContaining({ tipo: 'PASO_A_GRATIS', planId: null, estado: 'PENDIENTE' })])
+  }, 30_000)
+
+  it('algo que todavía lo cubre y la vigente rota: no se decide nada (LECTURA_INCOMPLETA) y la siguiente pasada lo repite', async () => {
+    const venueId = await negocio()
+    const prueba = await sembrar(venueId, { endsAt: new Date(Date.now() - 3 * DIA - MIN) })
+    await sembrar(venueId, { tipo: 'CORTESIA', startsAt: new Date(Date.now() - DIA), endsAt: new Date(Date.now() + 20 * DIA) })
+    vigenteRota()
+
+    expect(await barrerNegocio(venueId, new Date())).toBe('LECTURA_INCOMPLETA')
+    expect((await fila(prueba.id)).endedAt).toBeNull()
+    expect(await pasosAGratis(venueId)).toHaveLength(0)
+    expect(await avisos(venueId)).toHaveLength(0)
+  }, 30_000)
+})
