@@ -833,6 +833,13 @@ export async function acceptHybridQuote(
   )
 }
 
+/** La liga de un plan oculto no viaja a quien sólo lee la compra (E2 menor #3): la aceptación la lee de la fila. */
+function sinLiga(quote: Prisma.JsonValue): Prisma.JsonValue {
+  if (!quote || typeof quote !== 'object' || Array.isArray(quote) || !('ligaToken' in quote)) return quote
+  const { ligaToken: _liga, ...resto } = quote
+  return resto
+}
+
 export function hybridPurchaseView(
   purchase: Prisma.HybridPurchaseGetPayload<Record<string, never>> & {
     paymentCard?: { last4: string | null; brand: string | null } | null
@@ -843,7 +850,7 @@ export function hybridPurchaseView(
     ...(purchase.paymentCard ? { paymentCard: purchase.paymentCard } : {}),
     id: purchase.id,
     status: purchase.status,
-    quote: purchase.quote,
+    quote: sinLiga(purchase.quote),
     quoteHash: purchase.quoteHash,
     quoteExpiresAt: purchase.quoteExpiresAt,
     acceptedAt: purchase.acceptedAt,

@@ -29,6 +29,7 @@ jest.mock('@/services/planesLibres/planQueManda', () => ({
 const inventory = jest.fn()
 const customers = jest.fn()
 const subsList = jest.fn()
+const subsRetrieve = jest.fn()
 jest.mock('@/services/access/inventarioDeObligaciones', () => ({ inventarioDeObligaciones: (...a: unknown[]) => inventory(...a) }))
 jest.mock('@/services/stripe.service', () => ({
   stripe: {
@@ -36,7 +37,7 @@ jest.mock('@/services/stripe.service', () => ({
       retrieve: (...a: unknown[]) => customers(...a),
       listBalanceTransactions: jest.fn().mockResolvedValue({ data: [], has_more: true }),
     },
-    subscriptions: { list: (...a: unknown[]) => subsList(...a) },
+    subscriptions: { list: (...a: unknown[]) => subsList(...a), retrieve: (...a: unknown[]) => subsRetrieve(...a) },
     paymentMethods: { retrieve: jest.fn() },
   },
   getOrCreateStripeCustomer: jest.fn(),
@@ -177,6 +178,7 @@ beforeEach(() => {
   mockManda.mockReset().mockResolvedValue(NINGUNO)
   customers.mockReset().mockResolvedValue({ id: 'cus_test', balance: 0, invoice_settings: { default_payment_method: null } })
   subsList.mockReset().mockResolvedValue({ data: [], has_more: false })
+  subsRetrieve.mockReset().mockResolvedValue({ id: 'sub_h', status: 'active' })
   creditSource.mockReset().mockResolvedValue({ sourceSubscriptionId: 'sub_h', amount: new Prisma.Decimal('0') })
   inventory.mockReset().mockResolvedValue(sinObligaciones)
   autorizar.mockReset()
@@ -329,6 +331,22 @@ describe('E2 · cotizar un plan v2 con tarjeta', () => {
     expect(quote).not.toHaveProperty('aviso')
   })
 
+  it('su suscripción ya la canceló Stripe (la cobranza, en sus 3 días): se cotiza sin reemplazo y la dueña puede pagar', async () => {
+    mockManda.mockResolvedValue({ ...NINGUNO, fuente: 'HIBRIDO', tipo: 'SUSCRIPCION', contratoId: 'hc_1', planId: 'BASICO_2' })
+    prismaMock.hybridContract.findFirst.mockImplementation(async ({ where }: any) =>
+      where.id === 'hc_1' && where.venueId === 'venue' ? { stripeSubscriptionId: 'sub_h' } : null,
+    )
+    // Terminal en Stripe: el inventario ya no la trae entre las vivas.
+    subsRetrieve.mockResolvedValue({ id: 'sub_h', status: 'canceled' })
+    const quote = await cotizarPlan('venue', 'staff', { planId: 'PRO', intervalo: 'MONTHLY' })
+    expect(subsRetrieve).toHaveBeenCalledWith('sub_h')
+    expect(quote.quote).toMatchObject({ replaces: [], credit: '0.00' })
+    // Y la aceptación también pasa (no busca una suscripción de origen que ya no está).
+    const purchase = await laCotizada()
+    bajoLaRegla()
+    await expect(aceptar(purchase)).resolves.toMatchObject({ id: 'quote', status: 'ACCEPTED' })
+  })
+
   it('un plan OCULTO se cotiza sólo con su liga, que viaja en la cotización y se revisa al aceptar', async () => {
     pointer.mockResolvedValue(conPlan(PRO, 'OCULTO'))
     await expect(cotizarPlan('venue', 'staff', { planId: 'PRO', intervalo: 'MONTHLY' })).rejects.toMatchObject(noDisponible)
@@ -336,7 +354,9 @@ describe('E2 · cotizar un plan v2 con tarjeta', () => {
       cotizarPlan('venue', 'staff', { planId: 'PRO', intervalo: 'MONTHLY', ligaToken: 'otra_liga_000000000' }),
     ).rejects.toMatchObject(noDisponible)
     const quote = await cotizarPlan('venue', 'staff', { planId: 'PRO', intervalo: 'MONTHLY', ligaToken: 'liga_de_prueba_123456' })
-    expect(quote.quote).toMatchObject({ ligaToken: 'liga_de_prueba_123456' })
+    // La liga viaja en la fila (la aceptación la lee de ahí), nunca en lo que devuelve la compra a quien la lee.
+    expect(quote.quote).not.toHaveProperty('ligaToken')
+    expect((await laCotizada()).quote).toMatchObject({ ligaToken: 'liga_de_prueba_123456' })
     // La aceptación revisa la liga con la tx: el founder la rotó (otra liga) → A7, sin claim.
     const purchase = await laCotizada()
     bajoLaRegla(() => {

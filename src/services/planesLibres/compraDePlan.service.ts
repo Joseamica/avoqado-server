@@ -19,6 +19,8 @@ import { ofertaVigente } from '@/services/billing/planOffer'
 import { aV2, planDe, planDisponibleParaVender } from '@/services/billing/planOfferV2'
 import { planNoDisponible } from '@/services/billing/opcionesDeCompra'
 import { formatoPesos } from '@/services/giftCards/giftCardLimits'
+import { clasificarEstado } from '@/services/access/obligacionesDeCobro'
+import { stripe, stripeAfirmaQueNoExiste } from '@/services/stripe.service'
 import { planQueManda } from './planQueManda'
 import { ofertaDeLaTitular } from './pagoManual/cotizacion'
 import type { hybridPurchaseView } from '@/services/launchCampaigns/hybridPurchase.service'
@@ -103,6 +105,16 @@ export interface CotizarPlan {
   keepStaffVenueIds?: string[]
 }
 
+/** ¿La suscripción sigue viva en Stripe? Terminal o borrada, no (lo mismo que el inventario deja fuera de las vivas). */
+async function sigueViva(subscriptionId: string) {
+  try {
+    return clasificarEstado((await stripe.subscriptions.retrieve(subscriptionId)).status) !== 'TERMINAL'
+  } catch (error) {
+    if (stripeAfirmaQueNoExiste(error)) return false
+    throw error
+  }
+}
+
 /** La cotización de un plan v2 con tarjeta (R31): la compra híbrida de hoy con UNA línea, la lista del plan en su intervalo. */
 export async function cotizarPlan(
   venueId: string,
@@ -122,10 +134,13 @@ export async function cotizarPlan(
   if (typeof publicationId !== 'string') throw planNoDisponible(i.planId)
   // Desde una suscripción con su periodo pagado: se reemplaza, con crédito por lo no usado (R31). Desde la prueba, sin crédito.
   const manda = await planQueManda(venueId, ahora)
-  const origen =
+  const contrato =
     manda.fuente === 'HIBRIDO' && manda.contratoId
       ? await prisma.hybridContract.findFirst({ where: { id: manda.contratoId, venueId }, select: { stripeSubscriptionId: true } })
       : null
+  // Si la cobranza de Stripe ya la canceló (en sus 3 días el contrato sigue mandando), no hay qué reemplazar ni qué acreditar: la
+  // dueña paga sin ella (E2 menor #1; sin esto, 400 «No encontramos una suscripción de origen»).
+  const origen = contrato && (await sigueViva(contrato.stripeSubscriptionId)) ? contrato : null
   // Import diferido: la compra híbrida importa este archivo (sus reglas de arriba).
   const compra = await import('@/services/launchCampaigns/hybridPurchase.service')
   const quote = await compra.createHybridQuote(
