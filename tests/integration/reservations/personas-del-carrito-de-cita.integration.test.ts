@@ -297,6 +297,50 @@ describe('hz:539f3754:D1 — el carrito de una cita cobra las personas de hoy (i
     expect(rechazo.code).toBe('RESERVATION_PARTY_SIZE_CHANGED')
   })
 
+  // Visto en la SAMSUNG (recorrido temprano): el controlador armaba la venta campo por campo y NO pasaba `personasDeLaCita`; las
+  // pruebas de arriba llaman al servicio directo y no lo vieron. Éstas van por la ruta real.
+  const venderPorLaRuta = (reservationId: string, extra: Record<string, unknown> = {}) =>
+    request(app)
+      .post(`/api/v1/mobile/venues/${venueId}/orders`)
+      .set('x-test-actor', cajeraId)
+      .send({
+        source: 'AVOQADO_ANDROID',
+        orderType: 'TAKEOUT',
+        items: [{ productId: yogaId, quantity: 1 }],
+        externalId: randomUUID(),
+        reservationId,
+        personasDeLaCita: 1,
+        ...extra,
+      })
+
+  it('por la ruta: el alta recibe las personas y rechaza el carrito corto (409)', async () => {
+    const r = await reserva(1)
+    await cambiarPersonas(r.id, 2)
+    const res = await venderPorLaRuta(r.id)
+    expect({ status: res.status, code: res.body.code, message: res.body.message }).toEqual({
+      status: 409,
+      code: 'RESERVATION_PARTY_SIZE_CHANGED',
+      message: TEXTO,
+    })
+    expect(await prisma.order.count({ where: { venueId, reservationId: r.id } })).toBe(0)
+  })
+
+  it('por la ruta, de la cola sin red: entra y abre su caso', async () => {
+    const r = await reserva(1)
+    await cambiarPersonas(r.id, 2)
+    const res = await venderPorLaRuta(r.id, { isOfflineReplay: true, paymentMethod: 'CASH' })
+    expect(res.status).toBeLessThan(300)
+    expect(await prisma.order.count({ where: { venueId, reservationId: r.id } })).toBe(1)
+    expect(await casos(r.id)).toHaveLength(1)
+  })
+
+  it('por la ruta: un dato inválido de personas se ignora y cobra como una app vieja', async () => {
+    const r = await reserva(1)
+    await cambiarPersonas(r.id, 2)
+    const res = await venderPorLaRuta(r.id, { personasDeLaCita: '1' })
+    expect(res.status).toBeLessThan(300)
+  })
+
   it('un dato que no es número en la revisión se ignora (no se inventa un «no»)', async () => {
     const r = await reserva(1)
     await cambiarPersonas(r.id, 2)

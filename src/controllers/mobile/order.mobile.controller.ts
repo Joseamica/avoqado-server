@@ -234,6 +234,7 @@ export function leerVentaDeMostrador(
     note,
     splitType,
     reservationId,
+    personasDeLaCita,
     externalId,
     stampRewardId,
     stampRewardAware,
@@ -436,6 +437,11 @@ export function leerVentaDeMostrador(
       note,
       splitType,
       reservationId: typeof reservationId === 'string' ? reservationId : null,
+      // hz:539f3754:D1: con cuántas personas se armó el carrito de la cita. Sólo un entero válido; si no, no se revisa (como una app vieja).
+      personasDeLaCita:
+        Number.isInteger(personasDeLaCita) && (personasDeLaCita as number) > 0 && (personasDeLaCita as number) < 10000
+          ? (personasDeLaCita as number)
+          : null,
       externalId: typeof externalId === 'string' ? externalId : null,
       // «Pagar después» (fiado) como Toast: el POS manda `PAY_LATER` sólo desde su botón «Pagar después»; un cobro normal
       // manda su método (CARD, CASH…) y, si falla, la cuenta NO es deuda del cliente. Sin método: null, la regla de antes.
