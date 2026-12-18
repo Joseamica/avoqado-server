@@ -642,6 +642,21 @@ export const quoteStampReward = async (req: Request, res: Response, next: NextFu
 }
 
 /**
+ * hz:62375354:D2: antes de recibir el dinero, ¿la cita del carrito todavía se puede cobrar? 200 siempre que se pudo revisar:
+ * `{ chargeable: true }` o `{ chargeable: false, code, message }`, con el código y el texto con que la venta se rechazaría.
+ *
+ * @route GET /api/v1/mobile/venues/:venueId/orders/reservation-check/:reservationId
+ */
+export const revisarCitaAntesDeCobrar = async (req: Request, res: Response, next: NextFunction) => {
+  try {
+    const rechazo = await orderMobileService.rechazoDeCobrarLaCita(req.params.venueId, req.params.reservationId)
+    res.status(200).json({ success: true, chargeable: !rechazo, ...rechazo })
+  } catch (error) {
+    next(error)
+  }
+}
+
+/**
  * D9: «cerrar la llave» de una «Pagar después» que el SERVIDOR rechazó al reenviarse. 200 `{ released: true }` si la cuenta no
  * existe (y ya no podrá crearse), o `{ released: false, order }` si existe. Ver `services/mobile/pagarDespuesLlave.ts`.
  *

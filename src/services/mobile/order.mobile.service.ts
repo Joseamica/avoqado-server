@@ -2287,7 +2287,7 @@ export async function prepararVentaDeMostrador(
     // «Llegó» la devolvería con el total completo. La de la cola se rechaza bajo el candado (`crearVentaDeMostradorEnTx`): ahí, si su
     // dinero ya se recibió, abre su caso (hz:e1c9f36f:D3, Codex r4 #7).
     if (reservation && !enLaCola && reservaTraeAnticipoPorAplicar(reservation))
-      throw new ConflictError(MENSAJE_LA_RESERVA_TRAE_ANTICIPO, RESERVATION_PREPAYMENT_NEEDS_CHECK_IN)
+      throw await rechazoPorElAnticipo(prisma, { reservationId: reservation.id, venueId })
     if (reservation) {
       linkedReservationId = reservation.id
     } else {
@@ -2402,10 +2402,64 @@ const esRechazoDeLaCita = (error: unknown): error is ConflictError =>
   error instanceof ConflictError && RECHAZOS_DE_LA_CITA.includes(error.code ?? '')
 
 /**
+ * El rechazo por la otra cuenta de la cita: la propia, abierta o pagada, o la que la recibió; null si no hay. `reservationId` es la de
+ * hoy. Se lee PRIMERO la propia: una cuenta viva puede unirse entre las dos lecturas, una unida nunca vuelve a estar sola (hz:e1c9f36f:D3).
+ */
+async function rechazoPorLaCuentaDeLaCita(
+  tx: Prisma.TransactionClient,
+  { reservationId, venueId }: { reservationId: string; venueId: string },
+): Promise<ConflictError | null> {
+  const propia = await tx.order.findFirst({
+    where: { reservationId, venueId, mergedIntoOrderId: null, status: { notIn: ALIVE_ORDER_EXCLUDED_STATUSES } },
+    select: { orderNumber: true, status: true, paymentStatus: true },
+  })
+  if (propia) return new ConflictError(textoDeCitaConCuenta(propia), RESERVATION_ORDER_EXISTS)
+  const unida = await cuentaUnidaDeLaLlegada(tx, { reservationId, venueId })
+  return unida && errorDeCitaUnida(unida.destino)
+}
+
+/**
+ * El rechazo de una cita con anticipo pagado en línea. Si su llegada ya abrió la cuenta, el anticipo está aplicado ahí y `depositStatus`
+ * sigue en PAID: se dice cuál es esa cuenta, no «marca su llegada» (hz:62375354:D2, Codex r3 #4).
+ */
+async function rechazoPorElAnticipo(
+  tx: Prisma.TransactionClient,
+  cita: { reservationId: string; venueId: string },
+): Promise<ConflictError> {
+  // Si releer la cuenta falla, el «no» del anticipo vale igual: un 500 la caja lo toma por falta de red y da por cobrado el efectivo (Codex r4 #4).
+  const porSuCuenta = await rechazoPorLaCuentaDeLaCita(tx, cita).catch(error => {
+    logger.warn('[citas] no se pudo leer la cuenta de una cita con anticipo; se rechaza por el anticipo', { ...cita, error })
+    return null
+  })
+  return porSuCuenta ?? new ConflictError(MENSAJE_LA_RESERVA_TRAE_ANTICIPO, RESERVATION_PREPAYMENT_NEEDS_CHECK_IN)
+}
+
+/**
+ * hz:62375354:D2 · ¿La venta de este carrito se rechazaría HOY por su cita? El POS lo pregunta al abrir el cobro, antes de que la cajera
+ * reciba el dinero. Sólo lee, y contesta con las mismas reglas y textos que `crearVentaDeMostradorEnTx`, que es quien decide: entre esta
+ * respuesta y la venta otra caja puede ganarle. Null = se puede (también un folio desconocido: la venta sólo le quita la liga).
+ */
+export async function rechazoDeCobrarLaCita(venueId: string, folioDelCarrito: string): Promise<{ code: string; message: string } | null> {
+  const rechazo = await prisma.$transaction(
+    async tx => {
+      const reservationId = await leerReservaDeHoy(tx, { reservationId: folioDelCarrito, venueId })
+      const reserva = await tx.reservation.findFirst({
+        where: { id: reservationId, venueId },
+        select: { depositStatus: true, depositAmount: true, refundStatus: true },
+      })
+      if (!reserva) return null
+      const cita = { reservationId, venueId }
+      return reservaTraeAnticipoPorAplicar(reserva) ? rechazoPorElAnticipo(tx, cita) : rechazoPorLaCuentaDeLaCita(tx, cita)
+    },
+    { isolationLevel: Prisma.TransactionIsolationLevel.RepeatableRead },
+  )
+  return rechazo && { code: rechazo.code!, message: rechazo.message }
+}
+
+/**
  * hz:e1c9f36f:D3 · Lo que sale de `createOrderWithItems` cuando su venta ligada a una cita falló:
  * - el choque del índice de «una cuenta por reserva» sale como un 409 que dice cuál es esa cuenta, no como un 500 (ANDROID guarda un
- *   500 como «sin conexión» y le dice a la cajera que sí se cobró): la propia, abierta o pagada, o la que la recibió. Se lee PRIMERO
- *   la propia: una cuenta viva puede unirse entre las dos lecturas, una unida nunca vuelve a estar sola (Codex r2 #1 y r4 #1);
+ *   500 como «sin conexión» y le dice a la cajera que sí se cobró): `rechazoPorLaCuentaDeLaCita` (Codex r2 #1 y r4 #1);
  * - si es una venta de la cola sin red y no es «Pagar después», el dinero ya se recibió y la venta no nace: se abre su caso en la
  *   bandeja de casos de dinero (regla «Dinero: siempre hay un control»; Codex r2 #3), una sola vez por venta (llave por su
  *   `externalId`). También si la cita trae un anticipo en línea sin aplicar (Codex r4 #7). El importe no se sabe (el cobro viaja en
@@ -2428,22 +2482,15 @@ async function rechazoDeVentaDeCitaUnida(
   if (!choco && input.isOfflineReplay !== true) return error
   // hz:ca62cbc2:D1: la cuenta y el caso son de la reserva de hoy, no del folio de antes de un cambio de clase. Todo se lee en la misma
   // foto: otro cambio a media lectura se llevaría la cuenta y saldría el 500 (Codex r1 #2).
-  const { reservationId, propia, unida } = await prisma.$transaction(
+  const { reservationId, porSuCuenta } = await prisma.$transaction(
     async tx => {
       const reservationId = await leerReservaDeHoy(tx, { reservationId: folioDelCarrito, venueId })
-      if (!choco) return { reservationId, propia: null, unida: null }
-      const propia = await tx.order.findFirst({
-        where: { reservationId, venueId, mergedIntoOrderId: null, status: { notIn: ALIVE_ORDER_EXCLUDED_STATUSES } },
-        select: { orderNumber: true, status: true, paymentStatus: true },
-      })
-      return { reservationId, propia, unida: propia ? null : await cuentaUnidaDeLaLlegada(tx, { reservationId, venueId }) }
+      return { reservationId, porSuCuenta: choco ? await rechazoPorLaCuentaDeLaCita(tx, { reservationId, venueId }) : null }
     },
     // Espera por conexión como una consulta suelta (10 s), no los 2 s de una transacción.
     { isolationLevel: Prisma.TransactionIsolationLevel.RepeatableRead, maxWait: 10_000 },
   )
-  let rechazo = error
-  if (propia) rechazo = new ConflictError(textoDeCitaConCuenta(propia), RESERVATION_ORDER_EXISTS)
-  else if (unida) rechazo = errorDeCitaUnida(unida.destino)
+  const rechazo = porSuCuenta ?? error
   if (!esRechazoDeLaCita(rechazo)) return rechazo
   if (input.isOfflineReplay !== true) return rechazo
   const paraLaCola = new BadRequestError(rechazo.message, rechazo.code)
@@ -2524,7 +2571,7 @@ export async function crearVentaDeMostradorEnTx(
       select: { depositStatus: true, depositAmount: true, refundStatus: true },
     })
     if (reserva && reservaTraeAnticipoPorAplicar(reserva))
-      throw new ConflictError(MENSAJE_LA_RESERVA_TRAE_ANTICIPO, RESERVATION_PREPAYMENT_NEEDS_CHECK_IN)
+      throw await rechazoPorElAnticipo(tx, { reservationId: linkedReservationId, venueId })
     // hz:e1c9f36f:D3: la cuenta de su llegada ya se juntó con otra y su servicio va allá; ligarle otra venta lo cobraría dos veces
     // (el índice de «una cuenta viva por reserva» ya no la ve). Como el anticipo, también desde la cola: queda visible en cuarentena.
     const unida = await cuentaUnidaDeLaLlegada(tx, { reservationId: linkedReservationId, venueId })
