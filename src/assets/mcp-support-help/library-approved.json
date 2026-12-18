@@ -325,7 +325,7 @@
       "gateKind": "FEATURE"
     },
     "android/mesas/abrir-mesa-y-ordenar": {
-      "sha256": "e85d422b1649b1e425f8838f6e9c5f2d2acd280bd8b088f6d6df42717afda587",
+      "sha256": "a2b6188e8529e0bdfe6578a2b126f2882947adb21544f3d5594a585e441811ab",
       "requiredPermissions": [
         "tables:read",
         "menu:read",
@@ -1581,7 +1581,7 @@
       "requiredPermissions": []
     },
     "tpv/mesas/abrir-mesa-y-enviar-ronda": {
-      "sha256": "0c4f49bebc64f6bbcc27becaaea3e436acddc9dcfb8c80ccfc4ca78a82f04a42",
+      "sha256": "8b2192829dc2029600adb7411869e21e5eb0807043fe60abd2753341b41ae15e",
       "requiredPermissions": [
         "tables:update",
         "orders:create"
@@ -1628,7 +1628,7 @@
       "gateKind": "FEATURE"
     },
     "tpv/mesas/mover-mesa": {
-      "sha256": "31008beadc267fda5ae035a859790542d044040027d1cfe6dcac0514db8ce31e",
+      "sha256": "1241475d6f1f37c6f837191cb2feedfc6f8378fd3e63f2ea6dfec9ecc17e8790",
       "requiredPermissions": [
         "tables:update"
       ],
@@ -2034,7 +2034,7 @@
       "gateKind": "FEATURE"
     },
     "windows/mesas/abrir-mesa-y-ordenar": {
-      "sha256": "3186adcff5eb932728897e5edcca9c1c10011594bb67d62348f45bf69e6acb93",
+      "sha256": "448cd38188cdde387b9c38b6fd98e6e4b69e45ae92e39faa07abd931b8211d27",
       "requiredPermissions": [
         "orders:create"
       ],
