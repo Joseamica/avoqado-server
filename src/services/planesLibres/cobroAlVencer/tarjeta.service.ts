@@ -1,0 +1,432 @@
+/**
+ * Planes libres E4 (R34, R37, E7): la tarjeta que la dueña deja para el día que termina su plan (el apunte `CobroAlVencer`).
+ *
+ * - `prepararTarjeta`: con cobertura vigente y sin tarjeta viva, sólo para el plan que la cubre (otro plan se cobra hoy, R31). Sube
+ *   `Venue.revisionDeTarjeta` bajo los candados del plan y DESPUÉS abre el SetupIntent con esa revisión en sus metadatos (R37).
+ * - `aplicarTarjeta`: la ruta de confirmar y el webhook `setup_intent.succeeded`; repetida, devuelve lo mismo (el `setupIntentId` es
+ *   único). Sólo la revisión vigente crea (o reemplaza) el apunte; una ventana vieja desliga su tarjeta. Guarda la tarjeta que sigue
+ *   ligada al cliente: `payment_method.attached` desliga la NUEVA si repite la huella de otra.
+ * - `quitarTarjeta`: siempre sube la revisión, y se elige dentro del candado (R12): el apunte PENDIENTE se quita; la compra de un
+ *   apunte (cobrando, o con su factura abierta en sus 3 días) se cierra con `cerrarCompraDeApunte` (R36); un periodo pagado con la
+ *   tarjeta viva se cancela al fin, como hoy (`cancelHybridContract`).
+ * - `cambiarIntervalo`: «Paga 12 meses» (o cada mes) con un apunte PENDIENTE: la misma fila, la misma tarjeta.
+ *
+ * Stripe nunca dentro de una transacción ni con un candado tomado; cada cambio deja su ActivityLog.
+ */
+import type { CobroAlVencer, Prisma, PrismaClient } from '@prisma/client'
+import type Stripe from 'stripe'
+import prisma from '@/utils/prismaClient'
+import logger from '@/config/logger'
+import { ConflictError, NotFoundError } from '@/errors/AppError'
+import { writeLegacyActivityAuditTx } from '@/services/activityAudit.service'
+import { clasificarEstado } from '@/services/access/obligacionesDeCobro'
+import { PLANES_LIBRES_LISTOS } from '@/services/billing/planesLibresListos'
+import { ofertaPorNumero, ofertaVigente } from '@/services/billing/planOffer'
+import { planDePagoDe } from '@/services/billing/planOfferV2'
+import { planNoDisponible } from '@/services/billing/opcionesDeCompra'
+import { fechaCorta } from '@/services/depositos/depositos.service'
+import { createPlanSetupIntent, stripe, STRIPE_DENTRO_DEL_CANDADO } from '@/services/stripe.service'
+import { cancelHybridContract } from '@/services/launchCampaigns/hybridManagement.service'
+import { cerrarCompraDeApunte } from '@/services/launchCampaigns/hybridProvision.service'
+import { listasDeLaVersion, MENSAJE_COMPRA_DE_PLAN_APAGADA, sigueViva } from '../compraDePlan.service'
+import {
+  cobroEnCursoSiVencio,
+  finDeCobertura,
+  GRACIA_DIAS,
+  planQueTerminaLaCobertura,
+  TIMEOUT_CON_ESPERA_DEL_CANDADO_MS,
+  tomarCandadosDelPlan,
+  type PlanQueManda,
+} from '../planQueManda'
+
+type Db = Prisma.TransactionClient | PrismaClient
+export type Intervalo = 'MONTHLY' | 'YEARLY'
+
+/** Los metadatos del SetupIntent que nace aquí (`kind`). */
+export const KIND_COBRO_AL_VENCER = 'COBRO_AL_VENCER'
+export const MENSAJE_TARJETA_NO_GUARDADA = 'Tu tarjeta no quedó guardada. Inténtalo otra vez'
+/** Los estados de un apunte vivo (el índice `CobroAlVencer_uno_vivo` deja uno por negocio). */
+const VIVOS = ['PENDIENTE', 'COBRANDO', 'REVISAR']
+/** Una compra híbrida sin terminar (la misma lista que la guardia de compra pendiente de `cancelHybridContract`). */
+const COMPRA_TERMINADA = ['QUOTED', 'COMPLETED', 'CANCELLED', 'EXPIRED']
+const DIA_MS = 86_400_000
+
+const idOf = (v: string | { id: string } | null | undefined) => (typeof v === 'string' ? v : (v?.id ?? null))
+const claveDeLaLista = (planId: string, intervalo: Intervalo) => (intervalo === 'YEARLY' ? `${planId}:YEARLY` : planId)
+const apagado = () => new ConflictError(MENSAJE_COMPRA_DE_PLAN_APAGADA, 'PLANES_LIBRES_APAGADO')
+const sinCobertura = () => new ConflictError('Tu plan ya no está cubierto. Págalo hoy con «Pagar con tarjeta».', 'SIN_COBERTURA')
+const cambioSeCobraHoy = (planId: string) =>
+  new ConflictError('Cambiar a otro plan se cobra hoy. Págalo con «Pagar con tarjeta».', 'CAMBIO_SE_COBRA_HOY', { planId })
+const mensajeDeCobro = (fin: Date | null, zona: string | null) =>
+  fin ? `Listo. Tu tarjeta se cobrará al terminar tu plan, el ${fechaCorta(fin, zona)}` : 'Listo. Tu tarjeta quedó guardada'
+
+/** Una transacción con los candados del plan (obligaciones → invitaciones → tope), esperando; vencer es 409 `COBRO_EN_CURSO`. */
+function conLosCandados<T>(venueId: string, fn: (tx: Prisma.TransactionClient) => Promise<T>): Promise<T> {
+  return prisma
+    .$transaction(
+      async tx => {
+        await tomarCandadosDelPlan(tx, venueId, { esperar: true })
+        return fn(tx)
+      },
+      { timeout: TIMEOUT_CON_ESPERA_DEL_CANDADO_MS },
+    )
+    .catch(e => {
+      throw cobroEnCursoSiVencio(e)
+    })
+}
+
+/**
+ * La publicación y el importe con IVA del plan que cubre al negocio, en un intervalo: la de la versión de SU contrato (R19, R26); sin
+ * versión en el contrato, la vigente.
+ */
+async function publicacionDe(db: Db, venueId: string, cubre: PlanQueManda, intervalo: Intervalo) {
+  const contrato =
+    cubre.contratoId && cubre.fuente === 'LOCAL'
+      ? await db.contratoLocal.findFirst({ where: { id: cubre.contratoId, venueId }, select: { ofertaNumero: true } })
+      : cubre.contratoId && cubre.fuente === 'HIBRIDO'
+        ? await db.hybridContract.findFirst({ where: { id: cubre.contratoId, venueId }, select: { ofertaNumero: true } })
+        : null
+  const numero = contrato?.ofertaNumero ?? (await ofertaVigente(db)).number
+  const publicationId = (await listasDeLaVersion(db, numero))?.[claveDeLaLista(cubre.planId, intervalo)]
+  if (typeof publicationId !== 'string') throw planNoDisponible(cubre.planId)
+  const plan = planDePagoDe((await ofertaPorNumero(numero, db)).definition, cubre.planId)
+  return { publicationId, importeCents: plan[intervalo === 'YEARLY' ? 'annual' : 'monthly'].grossCents }
+}
+
+/** Tarjeta viva: un contrato v2 abierto, sin cancelar, cuya suscripción sigue viva en Stripe (no poder leerla es 503). */
+async function exigirSinTarjetaViva(venueId: string): Promise<void> {
+  const contratos = await prisma.hybridContract.findMany({
+    where: { venueId, planId: { not: null }, endedAt: null, cancelAt: null },
+    select: { stripeSubscriptionId: true },
+    orderBy: { id: 'asc' },
+    take: 10,
+  })
+  for (const sub of new Set(contratos.map(c => c.stripeSubscriptionId)))
+    if (await sigueViva(sub)) throw new ConflictError('Tu plan ya se paga con tu tarjeta y se renueva solo.', 'TARJETA_VIVA')
+}
+
+/**
+ * «Pagar con tarjeta» con cobertura: el SetupIntent de la tarjeta que se cobrará el día que termina el plan. La revisión se sube y se
+ * guarda ANTES de abrir la ventana del banco (R37): una ventana anterior que siga abierta ya no crea nada.
+ */
+export async function prepararTarjeta(
+  venueId: string,
+  staffId: string,
+  i: { planId: string; intervalo: Intervalo },
+): Promise<{ clientSecret: string; importeCents: number; revisionDeTarjeta: number }> {
+  if (!PLANES_LIBRES_LISTOS) throw apagado()
+  const ahora = new Date()
+  const fin = await finDeCobertura(venueId, ahora)
+  const cubre = fin && fin > ahora ? await planQueTerminaLaCobertura(venueId, ahora) : null
+  if (!cubre) throw sinCobertura()
+  // Otro plan no espera al vencimiento: se compra hoy (R31, E2).
+  if (cubre.planId !== i.planId) throw cambioSeCobraHoy(i.planId)
+  await exigirSinTarjetaViva(venueId)
+  const { publicationId, importeCents } = await publicacionDe(prisma, venueId, cubre, i.intervalo)
+  const revisionDeTarjeta = await conLosCandados(venueId, async tx => {
+    const { revisionDeTarjeta } = await tx.venue.update({
+      where: { id: venueId },
+      data: { revisionDeTarjeta: { increment: 1 } },
+      select: { revisionDeTarjeta: true },
+    })
+    await writeLegacyActivityAuditTx(tx, {
+      staffId,
+      venueId,
+      action: 'TARJETA_DEL_PLAN_ABIERTA',
+      entity: 'Venue',
+      entityId: venueId,
+      data: { planId: i.planId, publicationId, intervalo: i.intervalo, importeCents, revisionDeTarjeta },
+    })
+    return revisionDeTarjeta
+  })
+  const clientSecret = await createPlanSetupIntent(venueId, {
+    kind: KIND_COBRO_AL_VENCER,
+    revisionDeTarjeta: String(revisionDeTarjeta),
+    planId: i.planId,
+    publicationId,
+    intervalo: i.intervalo,
+    importeCents: String(importeCents),
+    staffId,
+  })
+  return { clientSecret, importeCents, revisionDeTarjeta }
+}
+
+/**
+ * La tarjeta de un SetupIntent que sigue ligada al cliente. `payment_method.attached` desliga la NUEVA si el cliente ya tiene otra con
+ * la misma huella: entonces la que queda es esa otra (la primera de la lista, como el webhook), haya corrido el webhook o no.
+ */
+async function tarjetaQueSigueLigada(customer: string, pmId: string): Promise<Stripe.PaymentMethod | null> {
+  const pm = await stripe.paymentMethods.retrieve(pmId, {}, STRIPE_DENTRO_DEL_CANDADO)
+  const huella = pm.card?.fingerprint
+  const ligadas = (await stripe.paymentMethods.list({ customer, type: 'card', limit: 100 }, STRIPE_DENTRO_DEL_CANDADO)).data
+  return (
+    (huella ? ligadas.find(p => p.id !== pmId && p.card?.fingerprint === huella) : undefined) ?? ligadas.find(p => p.id === pmId) ?? null
+  )
+}
+
+/** ¿Una suscripción viva cobra con esta tarjeta (la suya, o la del cliente si no trae una)? Sin poder verlas todas, sí. */
+async function laUsaUnaSuscripcion(customer: string, pmId: string): Promise<boolean> {
+  const [subs, cliente] = await Promise.all([
+    stripe.subscriptions.list({ customer, limit: 100 }, STRIPE_DENTRO_DEL_CANDADO),
+    stripe.customers.retrieve(customer, {}, STRIPE_DENTRO_DEL_CANDADO),
+  ])
+  if (subs.has_more) return true
+  const delCliente = cliente.deleted ? null : idOf((cliente as Stripe.Customer).invoice_settings?.default_payment_method)
+  return subs.data.some(s => clasificarEstado(s.status) !== 'TERMINAL' && (idOf(s.default_payment_method) ?? delCliente) === pmId)
+}
+
+/**
+ * Desliga una tarjeta del cliente en Stripe si ningún apunte vivo del negocio ni una suscripción viva la usa. Es limpieza después de
+ * guardar en la base: un error se registra y no deshace lo que la dueña hizo.
+ */
+async function desligarSiNadieLaUsa(venueId: string, pmId: string): Promise<void> {
+  try {
+    const enUso = await prisma.cobroAlVencer.findFirst({
+      where: { venueId, stripePaymentMethodId: pmId, estado: { in: VIVOS } },
+      select: { id: true },
+    })
+    if (enUso) return
+    const customer = idOf((await stripe.paymentMethods.retrieve(pmId, {}, STRIPE_DENTRO_DEL_CANDADO)).customer)
+    if (!customer || (await laUsaUnaSuscripcion(customer, pmId))) return
+    await stripe.paymentMethods.detach(pmId, {}, STRIPE_DENTRO_DEL_CANDADO)
+  } catch (error) {
+    logger.warn('Planes libres E4: no se pudo desligar la tarjeta en Stripe (queda ligada, sin apunte)', {
+      venueId,
+      paymentMethodId: pmId,
+      error: error instanceof Error ? error.message : 'Unknown error',
+    })
+  }
+}
+
+export interface TarjetaAplicada {
+  aplicada: boolean
+  apunte?: CobroAlVencer
+  mensaje?: string
+}
+
+async function respuestaDe(apunte: CobroAlVencer): Promise<TarjetaAplicada> {
+  if (apunte.estado !== 'PENDIENTE') return { aplicada: true, apunte }
+  const venue = await prisma.venue.findUnique({ where: { id: apunte.venueId }, select: { timezone: true } })
+  return { aplicada: true, apunte, mensaje: mensajeDeCobro(await finDeCobertura(apunte.venueId, new Date()), venue?.timezone ?? null) }
+}
+
+/**
+ * Confirmar la tarjeta (la ruta, con la dueña presente, y el webhook `setup_intent.succeeded`, si cerró la pestaña). Con `venueId`, el
+ * SetupIntent tiene que ser de ese negocio (la ruta lo pasa). Las dos a la vez dejan un solo apunte: el candado las forma y la segunda
+ * encuentra el de la primera por su `setupIntentId`.
+ */
+export async function aplicarTarjeta(setupIntentId: string, venueId?: string): Promise<TarjetaAplicada> {
+  const si = await stripe.setupIntents.retrieve(setupIntentId, {}, STRIPE_DENTRO_DEL_CANDADO)
+  const m = si.metadata ?? {}
+  if (m.kind !== KIND_COBRO_AL_VENCER || !m.venueId || (venueId && m.venueId !== venueId))
+    throw new NotFoundError('No encontramos esa tarjeta.', 'TARJETA_NO_ENCONTRADA')
+  const negocio = m.venueId
+  const ya = await prisma.cobroAlVencer.findUnique({ where: { setupIntentId } })
+  if (ya) return respuestaDe(ya)
+  const pmId = idOf(si.payment_method)
+  const customer = idOf(si.customer)
+  if (si.status !== 'succeeded' || !pmId || !customer) return { aplicada: false, mensaje: MENSAJE_TARJETA_NO_GUARDADA }
+  const tarjeta = await tarjetaQueSigueLigada(customer, pmId)
+  if (!tarjeta) return { aplicada: false, mensaje: MENSAJE_TARJETA_NO_GUARDADA }
+  const intervalo: Intervalo = m.intervalo === 'YEARLY' ? 'YEARLY' : 'MONTHLY'
+
+  const r = await conLosCandados(negocio, async tx => {
+    const repetida = await tx.cobroAlVencer.findUnique({ where: { setupIntentId } })
+    if (repetida) return { apunte: repetida, rechazo: null }
+    const venue = await tx.venue.findUnique({ where: { id: negocio }, select: { revisionDeTarjeta: true } })
+    if (!venue || venue.revisionDeTarjeta !== Number(m.revisionDeTarjeta)) return { rechazo: 'VIEJA' as const }
+    const ahora = new Date()
+    const fin = await finDeCobertura(negocio, ahora, tx)
+    if (!fin || fin <= ahora) return { rechazo: 'SIN_COBERTURA' as const }
+    const vivo = await tx.cobroAlVencer.findFirst({
+      where: { venueId: negocio, estado: { in: VIVOS } },
+      select: { id: true, estado: true },
+    })
+    // Cobrando no se reemplaza: esa compra ya está en curso (con cobertura vigente, extremadamente raro).
+    if (vivo?.estado === 'COBRANDO') return { rechazo: 'COBRANDO' as const }
+    if (vivo) await tx.cobroAlVencer.update({ where: { id: vivo.id }, data: { estado: 'REEMPLAZADO', revision: { increment: 1 } } })
+    const apunte = await tx.cobroAlVencer.create({
+      data: {
+        venueId: negocio,
+        planId: m.planId,
+        publicationId: m.publicationId,
+        intervalo,
+        importeCents: Number(m.importeCents),
+        stripePaymentMethodId: tarjeta.id,
+        tarjetaMarca: tarjeta.card?.brand ?? 'card',
+        tarjetaUltimos4: tarjeta.card?.last4 ?? '',
+        setupIntentId,
+        revisionDeTarjeta: venue.revisionDeTarjeta,
+        guardadaPorId: m.staffId || null,
+      },
+    })
+    await writeLegacyActivityAuditTx(tx, {
+      staffId: m.staffId || null,
+      venueId: negocio,
+      action: 'TARJETA_DEL_PLAN_GUARDADA',
+      entity: 'CobroAlVencer',
+      entityId: apunte.id,
+      data: {
+        planId: apunte.planId,
+        publicationId: apunte.publicationId,
+        intervalo,
+        importeCents: apunte.importeCents,
+        tarjeta: `${apunte.tarjetaMarca} ••${apunte.tarjetaUltimos4}`,
+        revisionDeTarjeta: apunte.revisionDeTarjeta,
+        reemplazaA: vivo?.id ?? null,
+      },
+    })
+    return { apunte, rechazo: null }
+  })
+  if (r.rechazo === null) return respuestaDe(r.apunte)
+  // R37: una confirmación que ya no cuenta no deja su tarjeta ligada.
+  await desligarSiNadieLaUsa(negocio, pmId)
+  return {
+    aplicada: false,
+    mensaje:
+      r.rechazo === 'VIEJA'
+        ? 'Esta tarjeta no se guardó: hiciste otro cambio después. Revisa tu plan.'
+        : r.rechazo === 'COBRANDO'
+          ? 'Esta tarjeta no se guardó: estamos cobrando tu plan.'
+          : 'Esta tarjeta no se guardó: tu plan ya no está cubierto. Págalo con «Pagar con tarjeta».',
+  }
+}
+
+type Camino =
+  | { tipo: 'APUNTE'; tarjeta: string }
+  | { tipo: 'COMPRA'; purchaseId: string; apunteId: string | null; tarjeta: string | null }
+  | { tipo: 'CONTRATO'; contractId: string; revision: number }
+  | { tipo: 'NADA' }
+
+/** «Quitar tarjeta» (E7): siempre sube la revisión, aunque no haya apunte (R37); el camino se elige dentro del candado (R12). */
+export async function quitarTarjeta(venueId: string, staffId: string): Promise<{ mensaje: string }> {
+  const ahora = new Date()
+  const { camino, fin, zona } = await conLosCandados(venueId, async tx => {
+    const venue = await tx.venue.update({
+      where: { id: venueId },
+      data: { revisionDeTarjeta: { increment: 1 } },
+      select: { revisionDeTarjeta: true, timezone: true },
+    })
+    const fin = await finDeCobertura(venueId, ahora, tx)
+    const vivo = await tx.cobroAlVencer.findFirst({ where: { venueId, estado: { in: VIVOS } } })
+    // La compra de un apunte sin terminar: la de E12 (cobrando, o con su factura abierta en sus 3 días) o un «Pagar ahora» (R35).
+    const abierta = await tx.hybridPurchase.findFirst({
+      where: { venueId, cobroAlVencerId: { not: null }, status: { notIn: COMPRA_TERMINADA } },
+      select: { id: true, cobroAlVencerId: true },
+      orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
+    })
+    const purchaseId = abierta?.id ?? (vivo?.estado === 'COBRANDO' ? vivo.purchaseId : null)
+    let camino: Camino
+    if (purchaseId) {
+      const apunteId = abierta?.cobroAlVencerId ?? vivo?.id ?? null
+      const apunte = apunteId ? await tx.cobroAlVencer.findFirst({ where: { id: apunteId, venueId } }) : null
+      camino = { tipo: 'COMPRA', purchaseId, apunteId, tarjeta: apunte?.stripePaymentMethodId ?? null }
+    } else if (vivo) {
+      await tx.cobroAlVencer.update({ where: { id: vivo.id }, data: { estado: 'QUITADO', revision: { increment: 1 } } })
+      camino = { tipo: 'APUNTE', tarjeta: vivo.stripePaymentMethodId }
+    } else {
+      const contrato = await tx.hybridContract.findFirst({
+        where: { venueId, planId: { not: null }, endedAt: null, cancelAt: null },
+        select: { id: true, revision: true },
+        orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
+      })
+      camino = contrato ? { tipo: 'CONTRATO', contractId: contrato.id, revision: contrato.revision } : { tipo: 'NADA' }
+    }
+    await writeLegacyActivityAuditTx(tx, {
+      staffId,
+      venueId,
+      action: 'TARJETA_DEL_PLAN_QUITADA',
+      entity: vivo ? 'CobroAlVencer' : 'Venue',
+      entityId: vivo?.id ?? venueId,
+      data: { camino: camino.tipo, revisionDeTarjeta: venue.revisionDeTarjeta, ...(purchaseId ? { purchaseId } : {}) },
+    })
+    return { camino, fin, zona: venue.timezone }
+  })
+  const f = (d: Date) => fechaCorta(d, zona)
+
+  if (camino.tipo === 'APUNTE') {
+    await desligarSiNadieLaUsa(venueId, camino.tarjeta)
+    return { mensaje: fin ? `Listo. Ya no se cobrará el ${f(fin)}. Tu plan sigue hasta el ${f(fin)}` : 'Listo. Ya no se cobrará tu plan' }
+  }
+  if (camino.tipo === 'COMPRA') {
+    const resultado = await cerrarCompraDeApunte(venueId, camino.purchaseId, staffId)
+    if (resultado === 'EN_PROCESO')
+      throw new ConflictError('Estamos cobrando tu plan: espera un momento y vuelve a intentarlo.', 'COBRO_EN_CURSO')
+    if (resultado === 'ENTREGADA')
+      return { mensaje: 'Tu tarjeta ya se había cobrado y tu plan sigue. Si no quieres que se renueve, toca «Quitar tarjeta» otra vez' }
+    if (camino.apunteId)
+      await prisma.cobroAlVencer.updateMany({
+        where: { id: camino.apunteId, venueId, estado: { in: [...VIVOS, 'FALLO'] } },
+        data: { estado: 'QUITADO', revision: { increment: 1 } },
+      })
+    if (camino.tarjeta) await desligarSiNadieLaUsa(venueId, camino.tarjeta)
+    const gracia = fin && new Date(fin.getTime() + GRACIA_DIAS * DIA_MS)
+    return {
+      mensaje: gracia
+        ? `Listo. No volveremos a intentar el cobro. Tu plan sigue hasta el ${f(gracia)}`
+        : 'Listo. No volveremos a intentar el cobro',
+    }
+  }
+  if (camino.tipo === 'CONTRATO') {
+    const { cancelAt } = await cancelHybridContract(venueId, camino.contractId, staffId, { expectedRevision: camino.revision })
+    return { mensaje: `Listo. Tu tarjeta ya no se cobrará. Tu plan sigue hasta el ${f(new Date(cancelAt))}` }
+  }
+  return {
+    mensaje: fin ? `Listo. No tienes una tarjeta guardada. Tu plan sigue hasta el ${f(fin)}` : 'Listo. No tienes una tarjeta guardada',
+  }
+}
+
+/**
+ * «Paga 12 meses» (o cada mes) con prueba o prepago (R34): el apunte PENDIENTE pasa al otro intervalo en su misma fila (la publicación
+ * de ese intervalo, su importe y `revision + 1`), con la misma tarjeta y el mismo SetupIntent. Sube la revisión del negocio.
+ */
+export async function cambiarIntervalo(
+  venueId: string,
+  staffId: string,
+  intervalo: Intervalo,
+): Promise<{ apunte: CobroAlVencer; mensaje: string }> {
+  if (!PLANES_LIBRES_LISTOS) throw apagado()
+  return conLosCandados(venueId, async tx => {
+    const apunte = await tx.cobroAlVencer.findFirst({ where: { venueId, estado: 'PENDIENTE' } })
+    if (!apunte) throw new ConflictError('No tienes una tarjeta guardada para tu plan. Guárdala primero.', 'SIN_TARJETA_GUARDADA')
+    const ahora = new Date()
+    const venue = await tx.venue.findUnique({ where: { id: venueId }, select: { timezone: true } })
+    const fin = await finDeCobertura(venueId, ahora, tx)
+    if (apunte.intervalo === intervalo) return { apunte, mensaje: mensajeDeCobro(fin, venue?.timezone ?? null) }
+    // La otra lista de la MISMA versión que la del apunte (la que se le respetó al guardarla).
+    const version = await tx.planOfferVersion.findFirst({
+      where: {
+        status: { in: ['PUBLISHED', 'SUPERSEDED'] },
+        hybridPublicationIds: { path: [claveDeLaLista(apunte.planId, apunte.intervalo as Intervalo)], equals: apunte.publicationId },
+      },
+      select: { number: true, hybridPublicationIds: true },
+    })
+    const ids = version?.hybridPublicationIds as Record<string, unknown> | null | undefined
+    const publicationId = ids?.[claveDeLaLista(apunte.planId, intervalo)]
+    if (!version?.number || typeof publicationId !== 'string') throw planNoDisponible(apunte.planId)
+    const plan = planDePagoDe((await ofertaPorNumero(version.number, tx)).definition, apunte.planId)
+    const importeCents = plan[intervalo === 'YEARLY' ? 'annual' : 'monthly'].grossCents
+    const nuevo = await tx.cobroAlVencer.update({
+      where: { id: apunte.id },
+      data: { intervalo, publicationId, importeCents, revision: { increment: 1 } },
+    })
+    const { revisionDeTarjeta } = await tx.venue.update({
+      where: { id: venueId },
+      data: { revisionDeTarjeta: { increment: 1 } },
+      select: { revisionDeTarjeta: true },
+    })
+    await writeLegacyActivityAuditTx(tx, {
+      staffId,
+      venueId,
+      action: 'TARJETA_DEL_PLAN_INTERVALO_CAMBIADO',
+      entity: 'CobroAlVencer',
+      entityId: apunte.id,
+      data: {
+        de: { intervalo: apunte.intervalo, publicationId: apunte.publicationId, importeCents: apunte.importeCents },
+        a: { intervalo, publicationId, importeCents },
+        revisionDeTarjeta,
+      },
+    })
+    return { apunte: nuevo, mensaje: mensajeDeCobro(fin, venue?.timezone ?? null) }
+  })
+}

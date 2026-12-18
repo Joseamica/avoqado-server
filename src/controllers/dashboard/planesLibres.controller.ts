@@ -1,6 +1,7 @@
 /**
  * Planes libres C4: la dueña paga su plan por transferencia (/api/v1/dashboard/venues/:venueId/plan/transferencia). El token va en el
  * montaje y el permiso en cada ruta (`planesLibres.routes.ts`). E2: la cotización de «Pagar con tarjeta» (`compraDePlan.routes.ts`).
+ * E4: la tarjeta que se guarda para el día que vence el plan (`tarjetaDelPlan.routes.ts`).
  *
  * Delgado: `zod` revisa la forma (en español) y las reglas son de `intentos.service.ts`, cuyos errores pasan tal cual. En el aviso
  * (multipart) los números llegan como texto.
@@ -10,6 +11,7 @@ import { BadRequestError } from '@/errors/AppError'
 import { avisarPago, instruirTransferencia, misIntentos } from '@/services/planesLibres/pagoManual/intentos.service'
 import { registrarToqueCerrado } from '@/services/planesLibres/toques.service'
 import { cotizarPlan } from '@/services/planesLibres/compraDePlan.service'
+import { aplicarTarjeta, cambiarIntervalo, prepararTarjeta, quitarTarjeta } from '@/services/planesLibres/cobroAlVencer/tarjeta.service'
 import { asyncHandler } from '@/utils/asyncHandler'
 
 const errorMap: z.ZodErrorMap = () => ({ message: 'Falta este dato o no tiene el formato esperado.' })
@@ -132,6 +134,49 @@ const cuerpoDeCompra = z
 export const cotizarCompra = asyncHandler(async (req, res) => {
   const cuerpo = parse(cuerpoDeCompra, req.body, 'COMPRA_INVALIDA')
   res.status(201).json({ success: true, data: await cotizarPlan(req.params.venueId, req.authContext!.userId, cuerpo) })
+})
+
+const intervalo = z.enum(['MONTHLY', 'YEARLY'], { errorMap: () => ({ message: 'Elige si pagas cada mes o cada año.' }) })
+const cuerpoDePreparar = z
+  .object({ planId: z.string({ errorMap }).trim().min(1, 'Elige un plan.').max(24, 'Ese plan no existe.'), intervalo }, { errorMap })
+  .strict(NO_ADMITIDO)
+const cuerpoDeConfirmar = z
+  .object(
+    {
+      setupIntentId: z
+        .string({ errorMap })
+        .trim()
+        .regex(/^seti_[A-Za-z0-9]{1,100}$/, 'La tarjeta que mandaste no es válida. Ponla otra vez.'),
+    },
+    { errorMap },
+  )
+  .strict(NO_ADMITIDO)
+const cuerpoDeIntervalo = z.object({ intervalo }, { errorMap }).strict(NO_ADMITIDO)
+
+/**
+ * `POST /venues/:venueId/plan/tarjeta/preparar` — E4, «Pagar con tarjeta» con el plan todavía cubierto: abre la ventana del banco para
+ * guardar la tarjeta (no cobra nada hoy). Responde el `clientSecret`, el importe con IVA y la revisión de la tarjeta.
+ */
+export const prepararTarjetaDelPlan = asyncHandler(async (req, res) => {
+  const cuerpo = parse(cuerpoDePreparar, req.body, 'TARJETA_INVALIDA')
+  res.status(201).json({ success: true, data: await prepararTarjeta(req.params.venueId, req.authContext!.userId, cuerpo) })
+})
+
+/** `POST /venues/:venueId/plan/tarjeta/confirmar` — E4: después de la ventana del banco, guarda la tarjeta si sigue siendo la última. */
+export const confirmarTarjetaDelPlan = asyncHandler(async (req, res) => {
+  const { setupIntentId } = parse(cuerpoDeConfirmar, req.body, 'TARJETA_INVALIDA')
+  res.status(200).json({ success: true, data: await aplicarTarjeta(setupIntentId, req.params.venueId) })
+})
+
+/** `DELETE /venues/:venueId/plan/tarjeta` — E4, «Quitar tarjeta». Sin cuerpo. */
+export const quitarTarjetaDelPlan = asyncHandler(async (req, res) => {
+  res.status(200).json({ success: true, data: await quitarTarjeta(req.params.venueId, req.authContext!.userId) })
+})
+
+/** `POST /venues/:venueId/plan/tarjeta/intervalo` — E4, «Paga 12 meses» (o cada mes) con la tarjeta ya guardada. */
+export const cambiarIntervaloDelPlan = asyncHandler(async (req, res) => {
+  const cuerpo = parse(cuerpoDeIntervalo, req.body, 'TARJETA_INVALIDA')
+  res.status(200).json({ success: true, data: await cambiarIntervalo(req.params.venueId, req.authContext!.userId, cuerpo.intervalo) })
 })
 
 /** `POST /venues/:venueId/plan/toque-cerrado` — alguien tocó una función que su plan no incluye (D5). Sin cuerpo en la respuesta. */

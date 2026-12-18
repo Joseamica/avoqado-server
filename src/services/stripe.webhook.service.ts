@@ -1856,6 +1856,17 @@ export async function handleStripeWebhookEvent(event: Stripe.Event, opts?: { cla
           await handlePaymentMethodAttached(event.data.object as Stripe.PaymentMethod)
           break
 
+        case 'setup_intent.succeeded': {
+          // Planes libres E4 (R34): la tarjeta que la dueña guardó para el día que vence su plan, si cerró la pestaña antes de que la
+          // ruta de confirmar corriera. Repetida con la ruta, deja un solo apunte. Los demás SetupIntents (el alta) no se tocan.
+          const setupIntent = event.data.object as Stripe.SetupIntent
+          if (setupIntent.metadata?.kind === 'COBRO_AL_VENCER') {
+            const { aplicarTarjeta } = await import('./planesLibres/cobroAlVencer/tarjeta.service')
+            await aplicarTarjeta(setupIntent.id)
+          }
+          break
+        }
+
         case 'payment_intent.succeeded':
           await handlePaymentIntentSucceeded(event.data.object as Stripe.PaymentIntent)
           break

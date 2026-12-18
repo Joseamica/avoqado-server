@@ -287,3 +287,16 @@ function payWithFrozenCard(purchaseId: string, invoiceId: string, card: string):
     },
   )
 }
+
+/**
+ * Planes libres E6 (R36): cierra la compra de un apunte de cobro (`CobroAlVencer`): encuentra su suscripción, cierra sus facturas sin
+ * pagar y, con una pagada, termina por el camino normal (`ENTREGADA`); si no, cancela la suscripción y la compra queda CANCELLED
+ * (`CERRADA`). Con el cobro en proceso en Stripe, `EN_PROCESO`. E4 la llama al quitar la tarjeta; el cuerpo lo escribe E6.
+ */
+export async function cerrarCompraDeApunte(
+  _venueId: string,
+  _purchaseId: string,
+  _staffId: string | null,
+): Promise<'CERRADA' | 'ENTREGADA' | 'EN_PROCESO'> {
+  throw new Error('cerrarCompraDeApunte: la escribe E6')
+}

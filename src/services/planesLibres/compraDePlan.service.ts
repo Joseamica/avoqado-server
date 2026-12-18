@@ -36,7 +36,7 @@ export const MENSAJE_COMPRA_DE_PLAN_APAGADA = 'Comprar un plan con tarjeta todav
 export const apunteCambio = () => new ConflictError('El cobro guardado cambió. Revisa tu plan antes de pagar.', 'HYBRID_QUOTE_STALE')
 
 /** Las listas de una versión publicada (`{ PRO: <id>, 'PRO:YEARLY': <id> }`), o null si no existe. */
-async function listasDeLaVersion(db: Db, numero: number): Promise<Record<string, unknown> | null> {
+export async function listasDeLaVersion(db: Db, numero: number): Promise<Record<string, unknown> | null> {
   const fila = await db.planOfferVersion.findFirst({
     where: { number: numero, status: { in: ['PUBLISHED', 'SUPERSEDED'] } },
     select: { hybridPublicationIds: true },
@@ -109,7 +109,7 @@ export interface CotizarPlan {
  * ¿La suscripción sigue viva en Stripe? Terminal o borrada, no (lo mismo que el inventario deja fuera de las vivas). Con la misma
  * lectura acotada que el inventario (15 s, sin reintentos del SDK) y su mismo 503 si Stripe no contesta.
  */
-async function sigueViva(subscriptionId: string) {
+export async function sigueViva(subscriptionId: string) {
   try {
     return clasificarEstado((await stripe.subscriptions.retrieve(subscriptionId, {}, STRIPE_DENTRO_DEL_CANDADO)).status) !== 'TERMINAL'
   } catch (error) {
