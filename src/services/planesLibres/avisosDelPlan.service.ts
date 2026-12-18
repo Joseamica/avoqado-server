@@ -384,8 +384,8 @@ async function porLotes<T extends { id: string }>(
  * pasada del día y, fuera de ella, quien cambia lo que vence: desde la ola 6 (Codex b1d r6 #3) DENTRO de su transacción (`db`), con el
  * reloj que leyó bajo sus candados, para que un reinicio entre el commit y el registro no lo pierda y una transacción que se deshace no
  * deje un aviso de un cambio que no hubo. Los escritores: los tres del contrato local (`crearContratoLocal`, `terminarContratoLocal`,
- * `moverFinDelContratoLocal`: dar cortesía, extender la prueba, corregir un fin, empezar una prueba, confirmar un pago), apagar el Pro
- * clásico desde el SUPERADMIN y «No llegó». Repetirlo no duplica (la fila es única por negocio, tipo y `paraFecha`). Si se había
+ * `moverFinDelContratoLocal`: dar cortesía, extender la prueba, corregir un fin, empezar una prueba, confirmar un pago), quitar el
+ * clásico desde el SUPERADMIN (`recalcularTrasElClasico`), «No llegó», «Devolver» y el inicio de un periodo que procesa el barrido. Repetirlo no duplica (la fila es única por negocio, tipo y `paraFecha`). Si se había
  * descartado porque ya no aplicaba (p. ej. «Ya te pagué») y hoy vuelve a aplicar («No llegó»), vuelve a PENDIENTE con su misma fila y su
  * llave (Codex b1d r3 #3). Un DESCARTADO nunca llamó a Resend: se descarta antes de mandar. ENVIADO y FALLIDO no se tocan, y la vida
  * máxima de la fila sigue contando desde su `createdAt`. `zona` sin dar: se lee la del negocio.

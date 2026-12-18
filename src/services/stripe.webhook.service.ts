@@ -35,6 +35,7 @@ import { modalidadDePrueba } from './billing/modalidadDePrueba'
 import { nombreDeLaFeatureParaAvisos, nombresDeLosPlanes } from './billing/nombresDeLosPlanes'
 import { avisarPlanTerminado, ofertaDelBasico } from './billing/avisosDelBasico'
 import { PAID_PLAN_TIER_CODES } from './access/basePlan.service'
+import { cobroEnCursoSiVencio, TIMEOUT_CON_ESPERA_DEL_CANDADO_MS, tomarCandadosDelPlan } from './planesLibres/planQueManda'
 import { cambioDeEntradaSinTraslado } from './access/versionDeEntrada'
 import socketManager from '../communication/sockets'
 import { tokenBudgetService } from './dashboard/token-budget.service'
@@ -171,22 +172,44 @@ function necesitaReactivacion(venueFeature: FilaConVentana): boolean {
  * `stripe-webhook-reconciliation` lo reprocesa leyendo el estado fresco.
  */
 async function escribirPlanConCas(
-  venueFeature: { id: string; updatedAt: Date },
+  venueFeature: FilaDelClasico & { id: string; updatedAt: Date },
   data: Record<string, unknown>,
   contexto: { subscriptionId: string; venueId: string },
 ): Promise<void> {
-  const { count } = await prisma.venueFeature.updateMany({
-    where: { id: venueFeature.id, updatedAt: venueFeature.updatedAt },
-    data,
+  await escribirElClasico(venueConMarca(venueFeature), async db => {
+    const { count } = await db.venueFeature.updateMany({
+      where: { id: venueFeature.id, updatedAt: venueFeature.updatedAt },
+      data,
+    })
+    if (count === 0) {
+      logger.warn('🚨 Webhook: el registro del plan cambió mientras consultábamos Stripe — se reintentará', contexto)
+      throw new Error(`subscription.updated: el registro del plan de ${contexto.venueId} cambió bajo nosotros; se reintentará`)
+    }
   })
-  if (count === 0) {
-    logger.warn('🚨 Webhook: el registro del plan cambió mientras consultábamos Stripe — se reintentará', contexto)
-    throw new Error(`subscription.updated: el registro del plan de ${contexto.venueId} cambió bajo nosotros; se reintentará`)
-  }
 }
 
 const esFilaDePlan = (venueFeature: { feature: { code: string } }) =>
   (PAID_PLAN_TIER_CODES as readonly string[]).includes(venueFeature.feature.code)
+
+/** La fila de un plan clásico, con lo que hace falta para saber si su negocio tiene contratos nuevos. */
+type FilaDelClasico = { venueId: string; feature: { code: string }; venue?: { conContratosNuevos?: boolean } | null }
+
+/** Ola 8b: el negocio si tiene contratos nuevos y la fila es de un plan (su escritura mueve `planTier`); si no, `null`. */
+const venueConMarca = (fila: FilaDelClasico): string | null =>
+  fila.venue?.conContratosNuevos === true && esFilaDePlan(fila) ? fila.venueId : null
+
+/**
+ * Ola 8b: escribe la fila del plan clásico; con la marca, bajo los candados del plan y con el tier recalculado (`escribirElClasico`).
+ * Sin la marca, la misma escritura de hoy, sin cargar nada más.
+ */
+async function escribirElClasico<T>(
+  venueId: string | null,
+  escribir: (db: Pick<Prisma.TransactionClient, 'venueFeature'>) => Promise<T>,
+): Promise<T> {
+  if (!venueId) return escribir(prisma)
+  // Import perezoso: sólo el camino con la marca carga la transacción de los candados.
+  return (await import('./superadmin/subscription.service')).escribirElClasico(venueId, escribir)
+}
 
 /**
  * Un plan que se acaba de conceder avisa a la pantalla. 🔴 SÓLO con un plan concedido de verdad (11ª auditoría). Ya no prende
@@ -492,14 +515,18 @@ export async function handleSubscriptionDeleted(subscription: Stripe.Subscriptio
   // whether it was a base-plan tier (so we only run seat reconciliation for the base plan).
   const affected = await prisma.venueFeature.findMany({
     where: { stripeSubscriptionId: subscriptionId },
-    select: { venueId: true, feature: { select: { code: true } } },
+    select: { venueId: true, feature: { select: { code: true } }, venue: { select: { conContratosNuevos: true } } },
   })
 
-  // Deactivate VenueFeature
-  const result = await prisma.venueFeature.updateMany({
-    where: { stripeSubscriptionId: subscriptionId },
-    data: { active: false },
-  })
+  // Deactivate VenueFeature. Ola 8b: el vínculo es único (a lo sumo una fila); si es el plan de un negocio con contratos nuevos, bajo
+  // los candados y con su tier recalculado.
+  const conMarca = affected.map(venueConMarca).find(v => v !== null) ?? null
+  const result = await escribirElClasico(conMarca, db =>
+    db.venueFeature.updateMany({
+      where: { stripeSubscriptionId: subscriptionId },
+      data: { active: false },
+    }),
+  )
 
   logger.info('❌ Webhook: Feature deactivated (subscription deleted)', {
     subscriptionId,
@@ -622,7 +649,7 @@ export async function handleInvoicePaymentSucceeded(invoice: Stripe.Invoice, fec
   // Race condition: Webhook can fire before sync code creates VenueFeature
   let venueFeature = await prisma.venueFeature.findFirst({
     where: { stripeSubscriptionId: subscriptionIdStr },
-    include: { feature: true, venue: { select: { status: true } } },
+    include: { feature: true, venue: { select: { status: true, conContratosNuevos: true } } },
   })
 
   if (!venueFeature) {
@@ -632,7 +659,7 @@ export async function handleInvoicePaymentSucceeded(invoice: Stripe.Invoice, fec
 
     venueFeature = await prisma.venueFeature.findFirst({
       where: { stripeSubscriptionId: subscriptionIdStr },
-      include: { feature: true, venue: { select: { status: true } } },
+      include: { feature: true, venue: { select: { status: true, conContratosNuevos: true } } },
     })
 
     if (!venueFeature) {
@@ -1390,6 +1417,7 @@ export async function handleCustomerDeleted(customer: Stripe.Customer) {
       id: true,
       name: true,
       slug: true,
+      conContratosNuevos: true,
     },
   })
 
@@ -1424,27 +1452,40 @@ export async function handleCustomerDeleted(customer: Stripe.Customer) {
     }
   })()
 
-  const { soltado, ...deactivatedCount } = await prisma.$transaction(async tx => {
-    await tx.$executeRaw`SET LOCAL lock_timeout = '15s'`
-    await tx.$queryRaw`SELECT pg_advisory_xact_lock(hashtext(${`stripe-obligaciones:${venue.id}`}))::text`
+  // Ola 8b: con contratos nuevos, apagar su plan clásico mueve `planTier`; los candados del plan (antes de tocar el negocio, en su
+  // orden) y el tier recalculado van en esta misma transacción. Sin la marca, como hoy.
+  const conMarca = venue.conContratosNuevos
+  const candados = conMarca ? await import('./superadmin/subscription.service') : null
+  const { soltado, ...deactivatedCount } = await prisma
+    .$transaction(
+      async tx => {
+        await tx.$executeRaw`SET LOCAL lock_timeout = '15s'`
+        await tx.$queryRaw`SELECT pg_advisory_xact_lock(hashtext(${`stripe-obligaciones:${venue.id}`}))::text`
+        if (conMarca) await tomarCandadosDelPlan(tx, venue.id, { esperar: true })
 
-    // El id del cliente se limpia CONDICIONADO a que siga siendo el borrado: si el negocio ya tiene otro, no se pisa. C6b (r19 #4):
-    // en la misma escritura queda archivado, para que la conciliación de prepagos siga leyendo sus facturas.
-    const soltado = await retirarPerfilDeStripe(tx, venue.id, customerId)
+        // El id del cliente se limpia CONDICIONADO a que siga siendo el borrado: si el negocio ya tiene otro, no se pisa. C6b (r19 #4):
+        // en la misma escritura queda archivado, para que la conciliación de prepagos siga leyendo sus facturas.
+        const soltado = await retirarPerfilDeStripe(tx, venue.id, customerId)
 
-    if (!suyas || suyas.length === 0) return { soltado, count: 0 }
-    const { count } = await tx.venueFeature.updateMany({
-      where: {
-        venueId: venue.id,
-        active: true,
-        stripeSubscriptionId: { in: suyas },
+        if (!suyas || suyas.length === 0) return { soltado, count: 0 }
+        const { count } = await tx.venueFeature.updateMany({
+          where: {
+            venueId: venue.id,
+            active: true,
+            stripeSubscriptionId: { in: suyas },
+          },
+          data: {
+            active: false,
+          },
+        })
+        if (candados && count > 0) await candados.recalcularTrasElClasico(tx, venue.id)
+        return { soltado, count }
       },
-      data: {
-        active: false,
-      },
+      conMarca ? { timeout: TIMEOUT_CON_ESPERA_DEL_CANDADO_MS } : undefined,
+    )
+    .catch(e => {
+      throw conMarca ? cobroEnCursoSiVencio(e) : e
     })
-    return { soltado, count }
-  })
 
   // Codex C r2 #4: la misma acción que el alta cuando suelta un perfil borrado (sin persona: lo hizo el aviso de Stripe).
   // r3 #1: a nivel de plataforma (sin venueId), como MONEY_CASE_CLOSED: la «Bitácora» del DUEÑO lista por venueId y en develop

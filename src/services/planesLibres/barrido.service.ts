@@ -8,7 +8,8 @@
  * También atiende los INICIOS (Codex b1d r4 #3): un contrato futuro cuyo `startsAt` ya llegó y nadie ha procesado
  * (`inicioProcesadoEn` nulo) se marca y el tier se vuelve a escribir, en la misma transacción y bajo los mismos candados. Sin eso, un
  * prepago que empieza tras un hueco de más de 3 días dejaba `Venue.planTier` en Gratis todo su periodo. Un inicio nunca es una baja: la
- * baja (Gratis + auditoría + aviso) sólo sigue a un vencimiento terminado. Lo que falla o encuentra el candado ocupado queda pendiente.
+ * baja (Gratis + auditoría + aviso) sólo sigue a un vencimiento terminado. Ola 7 (Codex b1d r7 #2): al procesar un inicio también se
+ * registra el «vence» del día que le toque (un periodo que empieza y termina hoy no lo tendría de nadie más). Lo que falla o encuentra el candado ocupado queda pendiente.
  *
  * Decisiones (contexto del bloque D, 1, 3, 4 y 5): no busca CONFIRMANDO ni crea PRÓRROGAS (una confirmación en curso tiene los candados:
  * el barrido sale con CANDADO y vuelve en la siguiente pasada); no recorta el equipo (lo hace el vigilante 24 h después); «pasó a Gratis»
@@ -21,7 +22,7 @@ import { writeLegacyActivityAuditTx } from '@/services/activityAudit.service'
 import { zonaValida } from '@/utils/datetime'
 import prisma from '@/utils/prismaClient'
 import { retry, shouldRetryDbConnectionError } from '@/utils/retry'
-import { diaLocal } from './avisosDelPlan.service'
+import { diaLocal, registrarAvisoDelDia } from './avisosDelPlan.service'
 import { finDeLasConcesiones, sincronizarTierDelNegocio, terminarContratoLocal } from './contratoLocal.service'
 import { GRACIA_DIAS, planQueManda, TIMEOUT_CON_ESPERA_DEL_CANDADO_MS, tomarCandadosDelPlan } from './planQueManda'
 
@@ -137,6 +138,9 @@ export async function barrerNegocio(venueId: string, ahora: Date): Promise<'A_GR
         await tx.contratoLocal.updateMany({ where: { id: { in: inicios }, inicioProcesadoEn: null }, data: { inicioProcesadoEn: reloj } })
       const cubierto = (await planQueManda(venueId, reloj, tx)).fuente !== 'NINGUNO'
       await sincronizarTierDelNegocio(tx, venueId, reloj)
+      // Ola 7 (Codex b1d r7 #2): un periodo que empieza hoy pudo terminar hoy o mañana (un prepago de 21:00 a 23:00) y nadie registró su
+      // «vence»: quien lo creó lo vio futuro y la pasada del día ya corrió. Se registra aquí, en esta transacción y con este reloj.
+      if (inicios.length) await registrarAvisoDelDia(venueId, reloj, tx)
       // Una corrección del tier por un inicio nunca es una baja: sin vencimiento terminado no hay auditoría ni aviso.
       if (!contratos.length || cubierto) return inicios.length ? ('INICIO' as const) : ('SIGUE' as const)
       await writeLegacyActivityAuditTx(tx, {
