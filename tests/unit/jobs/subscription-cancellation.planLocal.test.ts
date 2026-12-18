@@ -141,3 +141,59 @@ describe('Codex b1d r5 #1 · la prueba clásica que vence con un plan local vivo
     expect(mockTrialEmail).not.toHaveBeenCalled()
   })
 })
+
+// Ola 15 (Codex b1d r15 #1): la prueba terminó dentro de la gracia de un plan local y el barrido ya lo cortó (su «Tu negocio pasó a
+// Gratis» ya anunció la pérdida). Tras el corte el contrato tiene `endedAt` y el lector ya no lo ve: se mira el aviso del corte.
+describe('ola 15 · el correo de prueba terminada no repite el «pasó a Gratis»', () => {
+  const avisoDelCorte = () => prisma.avisoDelPlan.findFirst as jest.Mock
+
+  it('un PASO_A_GRATIS registrado desde el fin de la prueba: se apaga y se sincroniza, pero sin «Tu prueba terminó»', async () => {
+    conLaPrueba(pruebaVencida())
+    mockSincronizar.mockResolvedValue({ fuente: 'NINGUNO' })
+    avisoDelCorte().mockResolvedValue({ id: 'caviso' })
+
+    await correr()
+
+    expect(updateMany()).toHaveBeenCalledTimes(1)
+    expect(mockSincronizar).toHaveBeenCalledTimes(1)
+    // Dentro de la transacción, bajo los candados y después del CAS y del tier.
+    expect(avisoDelCorte().mock.invocationCallOrder[0]).toBeGreaterThan(mockSincronizar.mock.invocationCallOrder[0])
+    expect(avisoDelCorte()).toHaveBeenCalledWith({
+      where: { venueId: 'v1', tipo: 'PASO_A_GRATIS', createdAt: { gte: new Date('2026-12-10T00:00:00Z') } },
+      select: { id: true },
+    })
+    expect(mockTrialEmail).not.toHaveBeenCalled()
+  })
+
+  it('sin ese aviso (una prueba sola, o un corte anterior a su fin): el correo de hoy', async () => {
+    conLaPrueba(pruebaVencida())
+    mockSincronizar.mockResolvedValue({ fuente: 'NINGUNO' })
+    avisoDelCorte().mockResolvedValue(null)
+
+    await correr()
+
+    expect(avisoDelCorte()).toHaveBeenCalledTimes(1)
+    expect(mockTrialEmail).toHaveBeenCalledTimes(1)
+  })
+
+  it('la prueba de una función que NO es plan no lo mira: el correo sale como hoy', async () => {
+    conLaPrueba(pruebaVencida({ code: 'LOYALTY_PROGRAM' }))
+    mockSincronizar.mockResolvedValue({ fuente: 'NINGUNO' })
+    avisoDelCorte().mockResolvedValue({ id: 'caviso' })
+
+    await correr()
+
+    expect(avisoDelCorte()).not.toHaveBeenCalled()
+    expect(mockTrialEmail).toHaveBeenCalledTimes(1)
+  })
+
+  it('un negocio sólo clásico no lo mira: igual que hoy', async () => {
+    conLaPrueba(pruebaVencida({ conContratosNuevos: false }))
+    avisoDelCorte().mockResolvedValue({ id: 'caviso' })
+
+    await correr()
+
+    expect(avisoDelCorte()).not.toHaveBeenCalled()
+    expect(mockTrialEmail).toHaveBeenCalledTimes(1)
+  })
+})

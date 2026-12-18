@@ -16,6 +16,7 @@ import * as contratoLocal from '@/services/planesLibres/contratoLocal.service'
 import { crearContratoLocal } from '@/services/planesLibres/contratoLocal.service'
 import { REPARTO_V1 } from '@/services/access/repartoDePlanes'
 import { tomarCandadosDelPlan } from '@/services/planesLibres/planQueManda'
+import { barrerNegocio } from '@/services/planesLibres/barrido.service'
 import { definicionV2DePrueba } from '../../__helpers__/planOfferFixtures'
 
 jest.mock('@/services/billing/planOffer', () => ({
@@ -243,5 +244,95 @@ describe('ola 11 · la prueba clásica que vence con un plan local que no se pue
     expect(await activa(prueba.id)).toBe(true)
     expect(await tier(venue.id)).toBe('PRO')
     expect(correosA(venue.name)).toHaveLength(0)
+  }, 30_000)
+})
+
+// Ola 15 (Codex b1d r15 #1): la prueba de Pro terminó mientras una cortesía local seguía en su gracia. Los dos avisos de pérdida («Tu negocio
+// pasó a Gratis» del barrido y «Tu prueba terminó» de este job) anuncian lo mismo: en cualquier orden sale uno solo. Fechas reales: la prueba
+// venció hace 1 min y el barrido corre con su propio reloj.
+describe('ola 15 · el correo de prueba terminada no repite el «pasó a Gratis»', () => {
+  const avisosDePasoAGratis = (venueId: string) => prisma.avisoDelPlan.count({ where: { venueId, tipo: 'PASO_A_GRATIS' } })
+  /** Negocio marcado con la prueba de Pro vencida y, si `graciaHasta`, una cortesía Premium cuya gracia termina ahí. */
+  async function conPruebaYCortesia(graciaHasta?: (finDeLaPrueba: number) => number) {
+    const venue = await negocio()
+    await prisma.venue.update({ where: { id: venue.id }, data: { conContratosNuevos: true, planTier: 'PRO' } })
+    const prueba = await pruebaProVencida(venue.id)
+    const finDeLaPrueba = (prueba.endDate as Date).getTime()
+    const finDeGracia = graciaHasta ? graciaHasta(finDeLaPrueba) : null
+    if (finDeGracia !== null)
+      await prisma.contratoLocal.create({
+        data: {
+          venueId: venue.id,
+          tipo: 'CORTESIA',
+          planId: 'PREMIUM',
+          ofertaNumero: OFERTA,
+          featureCodes: [...REPARTO_V1.PREMIUM],
+          seatCap: null,
+          startsAt: new Date(finDeGracia - 33 * DIA),
+          endsAt: new Date(finDeGracia - 3 * DIA),
+          inicioProcesadoEn: new Date(),
+        },
+      })
+    return { venue, prueba, finDeLaPrueba, finDeGracia }
+  }
+
+  it('(a) primero el corte y luego este job: sólo «Tu negocio pasó a Gratis»; la prueba se apaga igual', async () => {
+    // La gracia de la cortesía terminó 30 s después que la prueba (hace ~30 s).
+    const { venue, prueba } = await conPruebaYCortesia(f => f + 30_000)
+
+    expect(await barrerNegocio(venue.id, new Date())).toBe('A_GRATIS')
+    await vencerPruebas()
+
+    expect(await activa(prueba.id)).toBe(false)
+    expect(await tier(venue.id)).toBe('GRATIS')
+    expect({ pasoAGratis: await avisosDePasoAGratis(venue.id), pruebaTermino: correosA(venue.name).length }).toEqual({
+      pasoAGratis: 1,
+      pruebaTermino: 0,
+    })
+  }, 30_000)
+
+  it('(b) primero este job con la cortesía en su gracia: sin «Tu prueba terminó»; el corte de después manda el «pasó a Gratis»', async () => {
+    // La gracia de la cortesía termina dentro de ~1 min.
+    const { venue, prueba, finDeGracia } = await conPruebaYCortesia(f => f + 2 * MIN)
+
+    await vencerPruebas()
+    expect(await activa(prueba.id)).toBe(false)
+    expect(correosA(venue.name)).toHaveLength(0)
+
+    expect(await barrerNegocio(venue.id, new Date((finDeGracia as number) + 1000))).toBe('A_GRATIS')
+    await vencerPruebas()
+
+    expect({ pasoAGratis: await avisosDePasoAGratis(venue.id), pruebaTermino: correosA(venue.name).length }).toEqual({
+      pasoAGratis: 1,
+      pruebaTermino: 0,
+    })
+  }, 30_000)
+
+  it('(c) la prueba sola, en un negocio marcado y sin contrato local: «Tu prueba terminó», como hoy', async () => {
+    const { venue } = await conPruebaYCortesia()
+
+    await vencerPruebas()
+
+    expect({ pasoAGratis: await avisosDePasoAGratis(venue.id), pruebaTermino: correosA(venue.name).length }).toEqual({
+      pasoAGratis: 0,
+      pruebaTermino: 1,
+    })
+  }, 30_000)
+
+  it('(d) un «pasó a Gratis» de un corte ANTERIOR al fin de la prueba no la calla: «Tu prueba terminó» sale', async () => {
+    const { venue, finDeLaPrueba } = await conPruebaYCortesia()
+    await prisma.avisoDelPlan.create({
+      data: {
+        venueId: venue.id,
+        tipo: 'PASO_A_GRATIS',
+        paraFecha: new Date('2026-01-01T00:00:00.000Z'),
+        estado: 'ENVIADO',
+        createdAt: new Date(finDeLaPrueba - 1),
+      },
+    })
+
+    await vencerPruebas()
+
+    expect(correosA(venue.name)).toHaveLength(1)
   }, 30_000)
 })
