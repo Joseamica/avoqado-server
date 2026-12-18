@@ -891,6 +891,27 @@ describe('hz:79185340:D6 · recalcularVigencia (base real)', () => {
           expect(await expira(c)).toBe(vence(aLas(5)))
         })
 
+        // Codex código r1 H1: la reserva cambiada guarda la hora que tenía al cambiarse; el estudio ya no la mueve con la clase.
+        it('cambio a tiempo y después el estudio corre la clase original a antes del cambio → la fecha sigue a la clase nueva', async () => {
+          const c = await compra()
+          const { reservationId } = await reservar(c.balanceId, aLas(10))
+          const original = await claseDe(reservationId)
+          await cambiarDeClase(reservationId, aLas(5))
+          expect(await expira(c)).toBe(vence(aLas(5)))
+          await moverClase(original, aLas(-3))
+          expect(await expira(c)).toBe(vence(aLas(5)))
+        })
+
+        it('control: cambio tardío (la clase ya empezó) sigue contando, con su hora, aunque el estudio corra después la clase original', async () => {
+          const c = await compra()
+          const { reservationId, startsAt } = await claseQueYaEmpezo(c.balanceId)
+          const original = await claseDe(reservationId)
+          await cambiarDeClase(reservationId, aLas(5))
+          expect(await expira(c)).toBe(vence(startsAt))
+          await moverClase(original, aLas(-3))
+          expect(await expira(c)).toBe(vence(startsAt))
+        })
+
         it('Ilimitado con su única clase el día 10, movida al día 46 → entra y vence el día 76', async () => {
           const c = await ilimitado()
           const { reservationId } = await reservar(c.balanceId, aLas(10))

@@ -26,6 +26,8 @@ export function noAntesDe(usos: UsoVivo[], vence: Date | null, dias: number, tim
  * Los usos vivos de cada compra, del más temprano al último. Vivo = la suma de `REDEEM` y `REFUND` de esa reserva en esa compra es
  * menor que 0, o un cambio de clase hecho cuando la clase ya había empezado (la liga real, no el motivo escrito). Hora: la de la clase;
  * en una cita, la de la reserva; un canje a mano, su `createdAt`. `ADJUST` y `PURCHASE` no cuentan.
+ * Una reserva cambiada de clase usa SU hora (la de la clase al cambiarse), para «tardío» y como hora del uso: mover la clase sólo mueve
+ * las reservas vivas, así que el estudio que corre después la clase vieja no vuelve uso un cambio hecho a tiempo (Codex código r1 H1).
  * Es para compras NO devueltas: la devolución de la compra entera escribe un `REFUND` negativo sin reserva, que aquí se leería como un
  * canje a mano (`recalcularVigencia` salta las `REFUNDED`).
  */
@@ -33,14 +35,16 @@ export async function usosVivos(db: Prisma.TransactionClient, purchaseIds: strin
   const usos = new Map<string, UsoVivo[]>()
   if (purchaseIds.length === 0) return usos
   const filas = await db.$queryRaw<{ compra: string; reservationId: string | null; hora: Date }[]>`
-    SELECT t."creditPackPurchaseId" AS compra, r.id AS "reservationId", COALESCE(cs."startsAt", r."startsAt", MIN(t."createdAt")) AS hora
+    SELECT t."creditPackPurchaseId" AS compra, r.id AS "reservationId",
+      CASE WHEN r."changedToReservationId" IS NOT NULL THEN r."startsAt"
+           ELSE COALESCE(cs."startsAt", r."startsAt", MIN(t."createdAt")) END AS hora
     FROM "CreditTransaction" t
     LEFT JOIN "Reservation" r ON r.id = t."reservationId"
     LEFT JOIN "ClassSession" cs ON cs.id = r."classSessionId"
     WHERE t."creditPackPurchaseId" IN (${Prisma.join(purchaseIds)}) AND t.type IN ('REDEEM','REFUND')
     GROUP BY t."creditPackPurchaseId", COALESCE(r.id, t.id), r.id, cs.id
     HAVING SUM(t.quantity) < 0
-        OR (r."changedToReservationId" IS NOT NULL AND r."cancelledAt" >= COALESCE(cs."startsAt", r."startsAt"))
+        OR (r."changedToReservationId" IS NOT NULL AND r."cancelledAt" >= r."startsAt")
     ORDER BY hora, compra, "reservationId"`
   for (const { compra, reservationId, hora } of filas) {
     const lista = usos.get(compra) ?? []
