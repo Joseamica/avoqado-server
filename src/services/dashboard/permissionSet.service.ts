@@ -1,7 +1,14 @@
 import prisma from '../../utils/prismaClient'
 import { BadRequestError, ConflictError, ForbiddenError, NotFoundError } from '../../errors/AppError'
-import { validatePermissionFormat, ungrantablePermissions, conHistorialDelEquipo } from '../../lib/permissions'
-import { sinNombresQueNoSeGuardan } from '../../lib/permisosDelRol'
+import {
+  DEFAULT_PERMISSIONS,
+  validatePermissionFormat,
+  ungrantablePermissions,
+  conHistorialDelEquipo,
+  permissionListGrants,
+} from '../../lib/permissions'
+import { permisosConocidos, sinNombresQueNoSeGuardan } from '../../lib/permisosDelRol'
+import { loQueNecesita } from '../../lib/dependenciasDelEditor'
 import type { Prisma, StaffRole } from '@prisma/client'
 import logger from '@/config/logger'
 import { exigirRangoSobreConjunto } from '@/services/access/rangoEnLaSucursal'
@@ -9,6 +16,43 @@ import type { CreatePermissionSetInput, UpdatePermissionSetInput } from '../../s
 import { logAction } from './activity-log.service'
 
 const MAX_PERMISSION_SETS_PER_VENUE = 20
+
+/**
+ * hz:1c2e2347:D3: el editor prende y apaga juntas las casillas que se necesitan (`DEPENDENCIAS_DEL_EDITOR`, como el de puestos).
+ * Si el guardado DEJA una casilla sin lo que necesita y la lista de partida no estaba así, el editor que lo mandó tiene un mapa
+ * viejo (o no lo tiene): «Recarga la página» y no se escribe. Lo que ya venía así no bloquea: los niveles de fábrica de los que
+ * parte un conjunto traen, p. ej., «Inicio» sin «Analítica».
+ */
+function exigirDependencias(partida: readonly string[], lista: readonly string[]): void {
+  for (const p of permisosConocidos()) {
+    if (!permissionListGrants(lista, p)) continue
+    const yaVenia = permissionListGrants(partida, p)
+    // Una dependencia que un conjunto no puede guardar (no es casilla, p. ej. «tpv-commands:bulk») no se exige: el editor tampoco la
+    // ofrece (Codex r1 #2).
+    const falta = loQueNecesita(p).find(
+      d => validatePermissionFormat(d) === null && !permissionListGrants(lista, d) && !(yaVenia && !permissionListGrants(partida, d)),
+    )
+    if (falta) {
+      throw new ConflictError(`Recarga la página: «${p}» necesita «${falta}» y no venía marcado.`, 'EDITOR_DESACTUALIZADO')
+    }
+  }
+}
+
+const NIVELES_DE_PARTIDA = ['CASHIER', 'MANAGER', 'ADMIN'] as const
+
+/** Sin nivel (panel viejo): pasa si cuadra con alguno de los niveles de fábrica; si con ninguno, el error del primero. */
+function exigirContraAlgunNivel(lista: readonly string[]): void {
+  let primerError: unknown
+  for (const nivel of NIVELES_DE_PARTIDA) {
+    try {
+      exigirDependencias(DEFAULT_PERMISSIONS[nivel], lista)
+      return
+    } catch (e) {
+      primerError ??= e
+    }
+  }
+  throw primerError
+}
 
 /**
  * Privilege-escalation guard: a caller may only put permissions in a set that their own
@@ -71,6 +115,11 @@ export async function create(venueId: string, recibido: CreatePermissionSetInput
   validatePermissions(data.permissions)
   // Privilege-escalation guard: can't grant permissions above the caller's own role.
   assertCanGrant(callerRole, data.permissions)
+  // Contra el nivel de fábrica del que partió el editor, con la lista del SERVIDOR (quien llama no puede decir «ya venía así»; Codex
+  // r1 #1). Un panel que no lo dice (el de antes de este cambio) pasa sólo si cuadra con alguno de los niveles: lo único que se le
+  // perdona son los huecos que ya traen las listas de fábrica, y se acaba solo cuando esas listas los cierren (Codex r2 #1).
+  if (data.nivel) exigirDependencias(DEFAULT_PERMISSIONS[data.nivel], data.permissions)
+  else exigirContraAlgunNivel(data.permissions)
   // Después del candado: lo que agrega el servidor no es algo que el llamador se esté otorgando, es lo que ya se veía.
   const permissions = conHistorialDelEquipo(data.permissions, data.withoutTeamSalesHistory === true)
 
@@ -186,6 +235,7 @@ async function actualizar(
     validatePermissions(data.permissions)
     // Privilege-escalation guard: can't grant permissions above the caller's own role.
     assertCanGrant(callerRole, data.permissions)
+    exigirDependencias(existing.permissions, permissions)
     // Ni cambiarle los permisos a alguien de rango mayor que lo usa (hz:4f44541a:D3).
     // Con la MISMA transacción: pedir otra conexión mientras ésta retiene la fila puede agotar el grupo (Codex 4d código r4 #5).
     await exigirRangoSobreConjunto(venueId, id, callerRole, tx)
