@@ -5,7 +5,9 @@
 // exacto, sin los 3 días. Los contratos se siembran con el escritor real bajo los candados del plan. Sólo se simulan el envío del correo y
 // la oferta vigente (la de prueba, la misma de los contratos).
 // Codex b1d r2: el aviso guarda el plan que terminó en ESE corte (#2) y un solo reloj bajo el candado elige y decide (#4). Codex b1d r3 #2:
-// ese plan es el que MANDABA justo antes del corte (regla de rango), no el último contrato por id.
+// ese plan es el que MANDABA justo antes del corte (regla de rango), no el último contrato por id. Codex b1d r4 #3: un prepago futuro que
+// empieza tras un hueco de más de 3 días devuelve el tier en la primera pasada tras su inicio (un INICIO, nunca una baja); uno terminado
+// antes de empezar no revive.
 import prisma from '@/utils/prismaClient'
 import { ofertaVigente } from '@/services/billing/planOffer'
 import emailService from '@/services/email.service'
@@ -99,6 +101,7 @@ const tier = async (venueId: string) => (await prisma.venue.findUniqueOrThrow({ 
 const fila = (id: string) => prisma.contratoLocal.findUniqueOrThrow({ where: { id } })
 const pasosAGratis = (venueId: string) => prisma.activityLog.findMany({ where: { venueId, action: 'PLAN_PASO_A_GRATIS' }, take: 10 })
 const avisos = (venueId: string) => prisma.avisoDelPlan.findMany({ where: { venueId }, take: 10 })
+const espera = (ms: number) => new Promise(r => setTimeout(r, ms))
 
 describe('D2 · el barrido de los 3 días (Postgres de verdad)', () => {
   it('una prueba terminada hace 3 días y 1 min → Gratis: cerrada en su fin + 3 días, tier GRATIS, una fila de auditoría y el aviso PENDIENTE', async () => {
@@ -268,6 +271,54 @@ describe('D2 · el barrido de los 3 días (Postgres de verdad)', () => {
     const { text } = envio.mock.calls[0][0] as { text: string }
     expect(text).toContain('Tu plan Premium terminó y tu negocio pasó a Gratis.')
     expect(text).toContain('Regresa a Premium:')
+  }, 30_000)
+
+  it('hueco de 4 días: Gratis en el hueco y el tier vuelve al plan pagado en la primera pasada tras su inicio, sin otra baja ni aviso (Codex b1d r4 #3)', async () => {
+    const venueId = await negocio()
+    // Una cortesía cuya gracia terminó hace 1 min y un prepago Pro ya confirmado que empieza dentro de 1.5 s.
+    const cortesia = await sembrar(venueId, { tipo: 'CORTESIA', endsAt: new Date(Date.now() - 3 * DIA - MIN) })
+    const inicio = new Date(Date.now() + 1500)
+    const prepago = await sembrar(venueId, { tipo: 'PREPAGO', startsAt: inicio, endsAt: new Date(inicio.getTime() + 30 * DIA) })
+    expect((await fila(prepago.id)).inicioProcesadoEn).toBeNull()
+    await conTierDeAntes(venueId)
+
+    // En el hueco: la baja de siempre; el inicio todavía no llega y no se marca.
+    expect(await barrerNegocio(venueId, new Date())).toBe('A_GRATIS')
+    expect(await tier(venueId)).toBe('GRATIS')
+    expect((await fila(cortesia.id)).endedAt).not.toBeNull()
+    expect((await fila(prepago.id)).inicioProcesadoEn).toBeNull()
+
+    // Llega el inicio: la siguiente pasada lo toma (aunque no haya nada vencido), lo marca y devuelve el tier.
+    await espera(Math.max(0, inicio.getTime() - Date.now()) + 200)
+    const r = await barrerVencidos(new Date())
+    expect(r.inicios).toContain(venueId)
+    expect(r.aGratis).not.toContain(venueId)
+    expect(await tier(venueId)).toBe('PRO')
+    expect((await fila(prepago.id)).inicioProcesadoEn).not.toBeNull()
+    expect((await fila(prepago.id)).endedAt).toBeNull()
+    expect(await pasosAGratis(venueId)).toHaveLength(1)
+    expect(await avisos(venueId)).toHaveLength(1)
+
+    // Ya procesado: la siguiente vuelta no vuelve a tomarlo.
+    expect(await barrerNegocio(venueId, new Date())).toBe('SIGUE')
+  }, 30_000)
+
+  it('un prepago futuro terminado antes de empezar nunca da acceso ni revive cuando llega su fecha (Codex b1d r4 #3)', async () => {
+    const venueId = await negocio()
+    const inicio = new Date(Date.now() + 1500)
+    const prepago = await sembrar(venueId, { tipo: 'PREPAGO', startsAt: inicio, endsAt: new Date(inicio.getTime() + 30 * DIA) })
+    await prisma.$transaction(async tx => {
+      await tomarCandadosDelPlan(tx, venueId, { esperar: true })
+      await terminarContratoLocal(tx, prepago.id, new Date())
+    })
+    expect(await tier(venueId)).toBe('GRATIS')
+
+    await espera(Math.max(0, inicio.getTime() - Date.now()) + 200)
+    const r = await barrerVencidos(new Date())
+    expect(r.inicios).not.toContain(venueId)
+    expect(await barrerNegocio(venueId, new Date())).toBe('SIGUE')
+    expect(await tier(venueId)).toBe('GRATIS')
+    expect((await fila(prepago.id)).inicioProcesadoEn).toBeNull()
   }, 30_000)
 
   it('un solo reloj bajo el candado: un prepago pegado cuya gracia vence entre el `ahora` de la pasada y este momento se cierra en la MISMA vuelta, con UNA auditoría y su `fin` (Codex b1d r2 #4)', async () => {

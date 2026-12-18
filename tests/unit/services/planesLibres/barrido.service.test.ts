@@ -1,6 +1,7 @@
 // D2: el barrido de los 3 días — candado ocupado, otro plan que sigue y el paso a Gratis (auditoría y aviso PENDIENTE dentro de la
 // transacción; el correo NO lo manda el barrido: sale por el reintento del trabajo), que «qué manda ahora» se decide con el reloj de este
-// momento (no con el `ahora` de la pasada), que un negocio que falla no tumba la pasada, y la paginación. Lo que escriben los contratos y
+// momento (no con el `ahora` de la pasada), que un negocio que falla no tumba la pasada, y la paginación. Codex b1d r4 #3: el barrido
+// también atiende los INICIOS que ya llegaron (los marca y sincroniza el tier una vez por negocio); un inicio nunca es una baja. Lo que escriben los contratos y
 // qué plan manda se simulan (sus propias pruebas); contra Postgres: `tests/integration/planesLibres/barrido.integration.test.ts`.
 import { prismaMock } from '@tests/__helpers__/setup'
 
@@ -83,7 +84,7 @@ describe('barrerNegocio', () => {
     expect(mandarAviso).not.toHaveBeenCalled()
   })
 
-  it('bajo el candado vuelve a leer los vencidos de ESE negocio con el criterio de los candidatos', async () => {
+  it('bajo el candado vuelve a leer los vencidos y los inicios pendientes de ESE negocio con el criterio de los candidatos', async () => {
     await barrerNegocio(V, AHORA)
     const where = (prismaMock.contratoLocal.findMany.mock.calls[0][0] as any).where
     expect(where).toEqual({
@@ -92,6 +93,7 @@ describe('barrerNegocio', () => {
       OR: [
         { tipo: 'PRORROGA', endsAt: { lte: AHORA } },
         { tipo: { not: 'PRORROGA' }, endsAt: { lte: new Date(AHORA.getTime() - 3 * DIA) } },
+        { inicioProcesadoEn: null, startsAt: { lte: AHORA } },
       ],
     })
     expect((prismaMock.contratoLocal.findMany.mock.calls[0][0] as any).take).toBeGreaterThan(0)
@@ -107,14 +109,16 @@ describe('barrerNegocio', () => {
   })
 
   it.each(['CLASICO', 'LOCAL', 'HIBRIDO'])(
-    'otro plan lo cubre (fuente %s) → termina lo vencido y SIGUE, sin auditoría de Gratis ni correo',
+    'otro plan lo cubre (fuente %s) → termina lo vencido, sincroniza el tier UNA vez y SIGUE, sin auditoría de Gratis ni correo',
     async fuente => {
       ;(planQueManda as jest.Mock).mockResolvedValue(plan(fuente))
       expect(await barrerNegocio(V, AHORA)).toBe('SIGUE')
-      expect(terminarContratoLocal).toHaveBeenCalledWith(prismaMock, PRUEBA.id, FIN_DE_LA_PRUEBA)
-      expect(terminarContratoLocal).toHaveBeenCalledWith(prismaMock, PRORROGA.id, PRORROGA.endsAt)
+      // Cada uno sin escribir el tier: lo escribe el barrido una sola vez, después de terminarlos (Codex b1d r4 #3).
+      expect(terminarContratoLocal).toHaveBeenCalledWith(prismaMock, PRUEBA.id, FIN_DE_LA_PRUEBA, null, { sinTier: true })
+      expect(terminarContratoLocal).toHaveBeenCalledWith(prismaMock, PRORROGA.id, PRORROGA.endsAt, null, { sinTier: true })
       expect(planQueManda).toHaveBeenCalledWith(V, AHORA, prismaMock)
-      expect(sincronizarTierDelNegocio).not.toHaveBeenCalled()
+      expect(sincronizarTierDelNegocio).toHaveBeenCalledTimes(1)
+      expect(sincronizarTierDelNegocio).toHaveBeenCalledWith(prismaMock, V, AHORA)
       expect(writeLegacyActivityAuditTx).not.toHaveBeenCalled()
       expect(prismaMock.avisoDelPlan.createMany).not.toHaveBeenCalled()
       expect(mandarAviso).not.toHaveBeenCalled()
@@ -123,9 +127,9 @@ describe('barrerNegocio', () => {
 
   it('NINGUNO → A_GRATIS: termina cada uno en el fin de sus concesiones, deja el tier, audita y deja el aviso PENDIENTE, sin mandar el correo', async () => {
     expect(await barrerNegocio(V, AHORA)).toBe('A_GRATIS')
-    // La prueba en su fin + 3 días; la prórroga en su `endsAt` exacto (sin gracia).
-    expect(terminarContratoLocal).toHaveBeenCalledWith(prismaMock, PRUEBA.id, FIN_DE_LA_PRUEBA)
-    expect(terminarContratoLocal).toHaveBeenCalledWith(prismaMock, PRORROGA.id, PRORROGA.endsAt)
+    // La prueba en su fin + 3 días; la prórroga en su `endsAt` exacto (sin gracia); el tier, una sola vez, abajo.
+    expect(terminarContratoLocal).toHaveBeenCalledWith(prismaMock, PRUEBA.id, FIN_DE_LA_PRUEBA, null, { sinTier: true })
+    expect(terminarContratoLocal).toHaveBeenCalledWith(prismaMock, PRORROGA.id, PRORROGA.endsAt, null, { sinTier: true })
     // Dos preguntas, en la transacción: ANTES de terminarlos, qué plan mandaba justo antes del corte (el del aviso; Codex b1d r3 #2), y
     // DESPUÉS, qué manda ahora, con el reloj de la pasada.
     const [antes, despues] = (planQueManda as jest.Mock).mock.invocationCallOrder
@@ -136,6 +140,7 @@ describe('barrerNegocio', () => {
       [V, new Date(FIN_DE_LA_PRUEBA.getTime() - 1), prismaMock],
       [V, AHORA, prismaMock],
     ])
+    expect(sincronizarTierDelNegocio).toHaveBeenCalledTimes(1)
     expect(sincronizarTierDelNegocio).toHaveBeenCalledWith(prismaMock, V, AHORA)
     expect(writeLegacyActivityAuditTx).toHaveBeenCalledWith(prismaMock, {
       action: 'PLAN_PASO_A_GRATIS',
@@ -209,8 +214,11 @@ describe('barrerNegocio', () => {
     expect((prismaMock.contratoLocal.findMany.mock.calls[0][0] as any).where.OR).toEqual([
       { tipo: 'PRORROGA', endsAt: { lte: reloj } },
       { tipo: { not: 'PRORROGA' }, endsAt: { lte: new Date(reloj.getTime() - 3 * DIA) } },
+      { inicioProcesadoEn: null, startsAt: { lte: reloj } },
     ])
-    expect(terminarContratoLocal).toHaveBeenCalledWith(prismaMock, PREPAGO.id, new Date(PREPAGO.endsAt.getTime() + 3 * DIA))
+    expect(terminarContratoLocal).toHaveBeenCalledWith(prismaMock, PREPAGO.id, new Date(PREPAGO.endsAt.getTime() + 3 * DIA), null, {
+      sinTier: true,
+    })
     expect(writeLegacyActivityAuditTx).toHaveBeenCalledTimes(1)
     expect((writeLegacyActivityAuditTx as jest.Mock).mock.calls[0][1].data).toEqual({
       contratos: [PRUEBA.id, PREPAGO.id],
@@ -230,7 +238,9 @@ describe('barrerNegocio', () => {
     expect(planQueManda).toHaveBeenCalledWith(V, reloj, prismaMock)
     // Lo vencido también se elige con el reloj de este momento: un solo reloj (Codex b1d r2 #4).
     expect((prismaMock.contratoLocal.findMany.mock.calls[0][0] as any).where.OR[0]).toEqual({ tipo: 'PRORROGA', endsAt: { lte: reloj } })
-    expect(sincronizarTierDelNegocio).not.toHaveBeenCalled()
+    // El tier, con ese mismo reloj y una sola vez (Codex b1d r4 #3: antes lo escribía cada contrato terminado, con su propio reloj).
+    expect(sincronizarTierDelNegocio).toHaveBeenCalledTimes(1)
+    expect(sincronizarTierDelNegocio).toHaveBeenCalledWith(prismaMock, V, reloj)
     expect(writeLegacyActivityAuditTx).not.toHaveBeenCalled()
     expect(prismaMock.avisoDelPlan.createMany).not.toHaveBeenCalled()
   })
@@ -248,6 +258,58 @@ describe('barrerNegocio', () => {
     expect(sincronizarTierDelNegocio).toHaveBeenCalledWith(prismaMock, V, AHORA)
   })
 
+  describe('los INICIOS (Codex b1d r4 #3)', () => {
+    // Un prepago Pro que empezó hace 1 min y nadie ha procesado: con un hueco de más de 3 días antes, el negocio pasó a Gratis y su
+    // `planTier` se quedó ahí. El barrido lo marca y vuelve a escribir el tier; nunca es una baja.
+    const INICIO = {
+      id: 'cinicio000000000000000000',
+      tipo: 'PREPAGO',
+      planId: 'PRO',
+      startsAt: new Date(AHORA.getTime() - MIN),
+      endsAt: new Date(AHORA.getTime() + 30 * DIA),
+      inicioProcesadoEn: null,
+    }
+
+    it.each(['LOCAL', 'NINGUNO'])(
+      'un inicio sin vencimientos (manda %s): lo marca con el reloj (CAS sobre nulo), sincroniza el tier UNA vez e INICIO; sin auditoría de baja ni aviso',
+      async fuente => {
+        prismaMock.contratoLocal.findMany.mockResolvedValue([INICIO] as never)
+        ;(planQueManda as jest.Mock).mockResolvedValue(plan(fuente))
+        expect(await barrerNegocio(V, AHORA)).toBe('INICIO')
+        expect(prismaMock.contratoLocal.updateMany).toHaveBeenCalledWith({
+          where: { id: { in: [INICIO.id] }, inicioProcesadoEn: null },
+          data: { inicioProcesadoEn: AHORA },
+        })
+        expect(sincronizarTierDelNegocio).toHaveBeenCalledTimes(1)
+        expect(sincronizarTierDelNegocio).toHaveBeenCalledWith(prismaMock, V, AHORA)
+        expect(terminarContratoLocal).not.toHaveBeenCalled()
+        expect(writeLegacyActivityAuditTx).not.toHaveBeenCalled()
+        expect(prismaMock.avisoDelPlan.createMany).not.toHaveBeenCalled()
+      },
+    )
+
+    it('un vencido y un inicio en la misma vuelta: termina el vencido, marca el inicio y sincroniza el tier una sola vez, después de los dos', async () => {
+      prismaMock.contratoLocal.findMany.mockResolvedValue([PRUEBA, INICIO] as never)
+      ;(planQueManda as jest.Mock).mockResolvedValue(plan('LOCAL'))
+      expect(await barrerNegocio(V, AHORA)).toBe('INICIO')
+      expect(terminarContratoLocal).toHaveBeenCalledTimes(1)
+      expect(terminarContratoLocal).toHaveBeenCalledWith(prismaMock, PRUEBA.id, FIN_DE_LA_PRUEBA, null, { sinTier: true })
+      const marca = prismaMock.contratoLocal.updateMany.mock.invocationCallOrder[0]
+      const tier = (sincronizarTierDelNegocio as jest.Mock).mock.invocationCallOrder
+      expect(tier).toHaveLength(1)
+      expect(tier[0]).toBeGreaterThan(Math.max(marca, ...(terminarContratoLocal as jest.Mock).mock.invocationCallOrder))
+      expect(writeLegacyActivityAuditTx).not.toHaveBeenCalled()
+    })
+
+    it('candado ocupado: el inicio queda pendiente para la siguiente pasada (no lo marca)', async () => {
+      ;(tomarCandadosDelPlan as jest.Mock).mockResolvedValue(false)
+      prismaMock.contratoLocal.findMany.mockResolvedValue([INICIO] as never)
+      expect(await barrerNegocio(V, AHORA)).toBe('CANDADO')
+      expect(prismaMock.contratoLocal.updateMany).not.toHaveBeenCalled()
+      expect(sincronizarTierDelNegocio).not.toHaveBeenCalled()
+    })
+  })
+
   it('la transacción falla → lanza y no manda correo', async () => {
     ;(terminarContratoLocal as jest.Mock).mockRejectedValue(new Error('choque'))
     await expect(barrerNegocio(V, AHORA)).rejects.toThrow('choque')
@@ -257,12 +319,12 @@ describe('barrerNegocio', () => {
 
 describe('barrerVencidos', () => {
   it('sin contratos locales (el interruptor apagado): una lectura vacía y no abre ninguna transacción', async () => {
-    expect(await barrerVencidos(AHORA)).toEqual({ revisados: 0, aGratis: [], pospuestos: [] })
+    expect(await barrerVencidos(AHORA)).toEqual({ revisados: 0, aGratis: [], inicios: [], pospuestos: [] })
     expect(prismaMock.contratoLocal.groupBy).toHaveBeenCalledTimes(1)
     expect(prismaMock.$transaction).not.toHaveBeenCalled()
   })
 
-  it('los candidatos: sin endedAt y con el fin de sus concesiones ya pasado, agrupados por negocio, de 100 en 100', async () => {
+  it('los candidatos: sin endedAt y con el fin de sus concesiones ya pasado o un inicio que ya llegó sin procesar (Codex b1d r4 #3), agrupados por negocio, de 100 en 100', async () => {
     await barrerVencidos(AHORA)
     expect(prismaMock.contratoLocal.groupBy).toHaveBeenCalledWith({
       by: ['venueId'],
@@ -271,6 +333,7 @@ describe('barrerVencidos', () => {
         OR: [
           { tipo: 'PRORROGA', endsAt: { lte: AHORA } },
           { tipo: { not: 'PRORROGA' }, endsAt: { lte: new Date(AHORA.getTime() - 3 * DIA) } },
+          { inicioProcesadoEn: null, startsAt: { lte: AHORA } },
         ],
       },
       orderBy: { venueId: 'asc' },
@@ -295,7 +358,25 @@ describe('barrerVencidos', () => {
     ;(planQueManda as jest.Mock).mockImplementation(async (v: string, t: Date) =>
       plan(t.getTime() < AHORA.getTime() ? 'LOCAL' : v === a ? 'NINGUNO' : 'CLASICO'),
     )
-    expect(await barrerVencidos(AHORA)).toEqual({ revisados: 3, aGratis: [a], pospuestos: [{ venueId: b, motivo: 'CANDADO' }] })
+    expect(await barrerVencidos(AHORA)).toEqual({
+      revisados: 3,
+      aGratis: [a],
+      inicios: [],
+      pospuestos: [{ venueId: b, motivo: 'CANDADO' }],
+    })
+  })
+
+  it('cuenta aparte los negocios con un inicio procesado: no son bajas (Codex b1d r4 #3)', async () => {
+    prismaMock.contratoLocal.groupBy.mockResolvedValueOnce(negocios(2) as never)
+    const [a, b] = (negocios(2) as { venueId: string }[]).map(g => g.venueId)
+    prismaMock.contratoLocal.findMany.mockImplementation((async ({ where }: any) =>
+      where.venueId === a
+        ? [{ id: 'cinicio000000000000000000', tipo: 'PREPAGO', planId: 'PRO', startsAt: AHORA, endsAt: AHORA, inicioProcesadoEn: null }]
+        : [PRUEBA]) as never)
+    ;(planQueManda as jest.Mock).mockImplementation(async (_v: string, t: Date) =>
+      plan(t.getTime() < AHORA.getTime() ? 'LOCAL' : 'NINGUNO'),
+    )
+    expect(await barrerVencidos(AHORA)).toEqual({ revisados: 2, aGratis: [b], inicios: [a], pospuestos: [] })
   })
 
   it('un negocio que lanza no detiene a los demás (se registra con su venueId)', async () => {
@@ -303,7 +384,7 @@ describe('barrerVencidos', () => {
     ;(terminarContratoLocal as jest.Mock).mockRejectedValueOnce(new Error('choque'))
     const [a, b, c] = (negocios(3) as { venueId: string }[]).map(g => g.venueId)
     const r = await barrerVencidos(AHORA)
-    expect(r).toEqual({ revisados: 3, aGratis: [b, c], pospuestos: [] })
+    expect(r).toEqual({ revisados: 3, aGratis: [b, c], inicios: [], pospuestos: [] })
     expect(logger.error).toHaveBeenCalledWith(expect.any(String), expect.objectContaining({ venueId: a }))
   })
 

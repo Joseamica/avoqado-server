@@ -285,6 +285,16 @@ describe('crearContratoLocal', () => {
     expect(finDeLasConcesiones(c).getTime()).toBe(fin.getTime())
   })
 
+  it('el inicio: uno que ya empezó nace procesado (se sincroniza al crearlo); uno futuro queda pendiente para el barrido (Codex b1d r4 #3)', async () => {
+    const antes = Date.now()
+    await crearContratoLocal(tx, nuevo())
+    expect(contratos[0].inicioProcesadoEn.getTime()).toBeGreaterThanOrEqual(antes)
+    expect(contratos[0].inicioProcesadoEn.getTime()).toBeLessThanOrEqual(Date.now())
+    const manana = new Date(Date.now() + DIA)
+    await crearContratoLocal(tx, nuevo({ tipo: 'PREPAGO', startsAt: manana, endsAt: new Date(manana.getTime() + 30 * DIA) }))
+    expect(contratos[1].inicioProcesadoEn).toBeNull()
+  })
+
   it('PRORROGA sin prorrogaDe → error; otro tipo con prorrogaDe → error; nada se escribe', async () => {
     await expect(crearContratoLocal(tx, nuevo({ tipo: 'PRORROGA' }))).rejects.toMatchObject({ statusCode: 400 })
     await expect(crearContratoLocal(tx, nuevo({ tipo: 'PREPAGO', prorrogaDe: 'x' }))).rejects.toMatchObject({ statusCode: 400 })
@@ -307,6 +317,21 @@ describe('terminarContratoLocal', () => {
     expect(prismaMock.activityLog.create).toHaveBeenLastCalledWith({
       data: expect.objectContaining({ action: 'PLAN_LOCAL_TERMINADO', entityId: c.id, staffId: 'staff_admin' }),
     })
+  })
+
+  it('con `sinTier` (el barrido, que sincroniza una vez por negocio) no escribe el tier; sin él, sí', async () => {
+    const ahora = new Date()
+    const a = await crearContratoLocal(tx, nuevo({ startsAt: new Date(ahora.getTime() - DIA), endsAt: new Date(ahora.getTime() + DIA) }))
+    const b = await crearContratoLocal(
+      tx,
+      nuevo({ startsAt: new Date(ahora.getTime() + 2 * DIA), endsAt: new Date(ahora.getTime() + 9 * DIA) }),
+    )
+    prismaMock.venue.update.mockClear()
+    await terminarContratoLocal(tx, a.id, ahora, null, { sinTier: true })
+    expect(contratos[0].endedAt).toEqual(ahora)
+    expect(prismaMock.venue.update).not.toHaveBeenCalled()
+    await terminarContratoLocal(tx, b.id, ahora)
+    expect(prismaMock.venue.update).toHaveBeenCalledTimes(1)
   })
 
   it('sin `porId`, la auditoría queda sin actor', async () => {

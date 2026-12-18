@@ -451,7 +451,11 @@ export async function finDeCobertura(venueId: string, ahora: Date, db: Db = pris
 export interface LoQueVence {
   /** El plan que manda hoy (lo de `planQueManda`). */
   manda: PlanQueManda
-  /** «Pagado hasta» de la cobertura continua de hoy, sin la gracia; null sin cobertura. */
+  /**
+   * Hasta dónde llega de verdad el acceso de hoy, sin la gracia: el fin contractual del ÚLTIMO periodo de la cadena (un periodo local
+   * que empieza dentro de la gracia del anterior la continúa; Codex b1d r4 #2); null sin cobertura. No es «pagado hasta»: ése sigue
+   * siendo `finDeCobertura`.
+   */
   fin: Date | null
   /** El plan que TERMINA esa cobertura: el que mandaría en su último instante (Codex b1d r1 #3); null sin cobertura. */
   alFin: PlanQueManda | null
@@ -464,13 +468,27 @@ export interface LoQueVence {
  * plan que la termina y si después queda un clásico. Dos lecturas podían mezclar el nombre de una cobertura con la fecha de otra si el
  * negocio renovaba entre las dos. Con una cortesía Pro hasta el 14 sobre un prepago Básico hasta el 20, hoy manda el Pro, pero lo que
  * vence el 20 es el Básico. Misma regla que `planQueManda` (`decidir` y `coberturaDe`).
+ *
+ * La pérdida REAL (Codex b1d r4 #2): un periodo local que empieza antes o justo cuando termina la gracia del anterior (`endsAt` + 3 d)
+ * no deja ningún hueco sin acceso, así que la cadena sigue hasta su fin, y se repite. Sin esto, una cortesía que termina el 14 con un
+ * prepago ya pagado desde el 16 recibía «tu plan vence» por una pérdida que no iba a pasar. Una PRÓRROGA puede tender el puente hasta su
+ * `endsAt` (sin gracia), pero nunca es lo que vence. Sólo alargan la cadena los periodos locales; lo híbrido y lo clásico, como antes.
  */
 export async function loQueVence(venueId: string, ahora: Date, db: Db = prisma): Promise<LoQueVence> {
   const l = (await leerLote([venueId], ahora, db, true)).get(venueId) as Leido
   const { vigente, versiones } = await versionesDe([l], db)
-  const fin = coberturaDe(l, ahora)
+  const cobertura = coberturaDe(l, ahora)
   const manda = decidir(venueId, l, ahora, vigente, versiones)
-  if (!fin) return { manda, fin: null, alFin: null, quedaClasico: l.clasico !== null }
+  if (!cobertura) return { manda, fin: null, alFin: null, quedaClasico: l.clasico !== null }
+  let fin = cobertura
+  let accesoHasta = masGracia(cobertura)
+  for (const c of [...l.locales].sort((a, b) => a.startsAt.getTime() - b.startsAt.getTime())) {
+    if (c.startsAt > accesoHasta) break
+    if (c.endsAt <= fin) continue
+    const finDeSuAcceso = finDeGraciaDe(c.tipo, c.endsAt)
+    if (c.tipo !== 'PRORROGA') fin = c.endsAt
+    if (finDeSuAcceso > accesoHasta) accesoHasta = finDeSuAcceso
+  }
   const t = fin.getTime()
   const terminaAlFin: Leido = {
     locales: l.locales.filter(c => c.tipo !== 'PRORROGA' && c.endsAt.getTime() === t),

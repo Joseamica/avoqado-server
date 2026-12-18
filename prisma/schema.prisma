@@ -6107,6 +6107,9 @@ model ContratoLocal {
   conciliacionIntentadaEn DateTime?
   conciliacionCursor      String?
   conciliadoEn            DateTime?
+  /// Cuándo se sincronizó el tier por su inicio (null = inicio pendiente: lo toma el barrido en cuanto llega su `startsAt`). Índice
+  /// parcial de los pendientes `ContratoLocal_inicioPendiente_idx` (migración 20261218000000; Prisma no lo expresa).
+  inicioProcesadoEn       DateTime?
 
   @@unique([venueId, clientKey])
   @@index([venueId, endedAt, endsAt])

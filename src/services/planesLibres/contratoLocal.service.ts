@@ -56,6 +56,7 @@ export async function crearContratoLocal(tx: Prisma.TransactionClient, c: NuevoC
     throw new BadRequestError('El tope de usuarios debe ser al menos 1.', 'CONTRATO_TOPE_INVALIDO')
   await exigirDiasLibres(tx, c.venueId, c.tipo, c.startsAt, c.endsAt)
 
+  const ahora = new Date()
   const contrato = await tx.contratoLocal.create({
     data: {
       venueId: c.venueId,
@@ -70,6 +71,8 @@ export async function crearContratoLocal(tx: Prisma.TransactionClient, c: NuevoC
       clientKey: c.clientKey ?? null,
       creadoPorId: c.creadoPorId ?? null,
       ...(c.keepStaffVenueIds?.length ? { keepStaffVenueIds: c.keepStaffVenueIds } : {}),
+      // Uno que ya empezó se sincroniza aquí mismo (abajo); uno futuro queda pendiente para el barrido (Codex b1d r4 #3).
+      inicioProcesadoEn: c.startsAt <= ahora ? ahora : null,
     },
   })
   const codigos = [...new Set(c.featureCodes)]
@@ -101,7 +104,7 @@ export async function crearContratoLocal(tx: Prisma.TransactionClient, c: NuevoC
       ...(c.prorrogaDe ? { prorrogaDe: c.prorrogaDe } : {}),
     },
   })
-  await sincronizarTierDelNegocio(tx, c.venueId, new Date(), { conContratoNuevo: true })
+  await sincronizarTierDelNegocio(tx, c.venueId, ahora, { conContratoNuevo: true })
   return contrato
 }
 
@@ -111,13 +114,15 @@ export async function crearContratoLocal(tx: Prisma.TransactionClient, c: NuevoC
  * `endsAt > startsAt` rechazaría el recorte y revertiría el cierre (r4 #11). Un contrato ya terminado no cambia.
  * `cuando` nunca es futuro: es el ahora de quien llama. Un `cuando` futuro bajaría el plan en el acto (`endedAt`) mientras sus
  * concesiones siguen abiertas hasta entonces; para terminar más adelante se mueve el fin ({@link moverFinDelContratoLocal}).
- * `porId`: quien lo termina (actor de la auditoría).
+ * `porId`: quien lo termina (actor de la auditoría). `sinTier`: no vuelve a escribir `Venue.planTier`; sólo el barrido, que lo escribe
+ * una vez por negocio después de terminar los suyos (Codex b1d r4 #3). Una corrección a mano lo sincroniza en el acto.
  */
 export async function terminarContratoLocal(
   tx: Prisma.TransactionClient,
   contratoId: string,
   cuando: Date,
   porId?: string | null,
+  o: { sinTier?: boolean } = {},
 ): Promise<void> {
   const contrato = await tx.contratoLocal.findUnique({ where: { id: contratoId } })
   if (!contrato) throw new NotFoundError('No encontramos ese plan.', 'CONTRATO_NO_ENCONTRADO')
@@ -138,7 +143,7 @@ export async function terminarContratoLocal(
     entityId: contratoId,
     data: { tipo: contrato.tipo, cuando: cuando.toISOString(), recortadas: recortadas.count, revocadas: revocadas.count },
   })
-  await sincronizarTierDelNegocio(tx, contrato.venueId, new Date())
+  if (!o.sinTier) await sincronizarTierDelNegocio(tx, contrato.venueId, new Date())
 }
 
 /**

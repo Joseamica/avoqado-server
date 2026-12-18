@@ -1,7 +1,8 @@
 // Planes libres D4 (revisión): un correo del plan sale UNA vez contra Postgres de verdad. Dos llamadas a la vez para el mismo aviso
 // mandan uno; un apartado de hace 1 min se respeta y uno de hace 6 min se retoma (el apartado mide el reloj real, no el `ahora` de la
 // pasada); un aviso que ya no aplica queda DESCARTADO sin mandar; y con un Pro clásico que sigue después de una cortesía Premium local
-// no hay «vence» (Codex b1d r2 #5). Sólo se simulan el envío a Resend, la destinataria y la oferta vigente.
+// no hay «vence» (Codex b1d r2 #5). Codex b1d r4 #2: un prepago que empieza dentro de la gracia de la cortesía (hueco de 2 días) no recibe
+// «vence»; con un hueco de 4 días, sí. Sólo se simulan el envío a Resend, la destinataria y la oferta vigente.
 import prisma from '@/utils/prismaClient'
 import { ofertaVigente } from '@/services/billing/planOffer'
 import emailService from '@/services/email.service'
@@ -168,4 +169,35 @@ describe('D4 · el correo del plan sale una vez (Postgres de verdad)', () => {
     expect(envio).not.toHaveBeenCalled()
     expect(await filas(venueId)).toEqual([expect.objectContaining({ tipo: 'VENCE_7D', paraFecha, estado: 'DESCARTADO' })])
   }, 30_000)
+
+  it.each([
+    [2, false],
+    [4, true],
+  ])(
+    '(e) la cortesía termina en 7 días y un prepago ya pagado empieza %i días después: VENCE_7D sale = %s (Codex b1d r4 #2)',
+    async (hueco, sale) => {
+      const { venueId, endsAt } = await negocioConPlan(7)
+      const inicio = new Date(endsAt.getTime() + hueco * DIA)
+      await prisma.$transaction(tx =>
+        crearContratoLocal(tx, {
+          venueId,
+          tipo: 'PREPAGO',
+          planId: 'BASICO_2',
+          ofertaNumero: OFERTA,
+          featureCodes: ['LOYALTY_PROGRAM'],
+          seatCap: 3,
+          startsAt: inicio,
+          endsAt: new Date(inicio.getTime() + 30 * DIA),
+        }),
+      )
+      const paraFecha = diaLocal(endsAt, ZONA)
+
+      expect(await mandarAviso(venueId, 'VENCE_7D', paraFecha)).toBe(sale)
+      expect(envio).toHaveBeenCalledTimes(sale ? 1 : 0)
+      expect(await filas(venueId)).toEqual([
+        expect.objectContaining({ tipo: 'VENCE_7D', paraFecha, estado: sale ? 'ENVIADO' : 'DESCARTADO' }),
+      ])
+    },
+    30_000,
+  )
 })
