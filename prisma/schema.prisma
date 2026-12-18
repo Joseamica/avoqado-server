@@ -17365,6 +17365,9 @@ model CreditPack {
   active         Boolean @default(true)
   displayOrder   Int     @default(0)
 
+  /// hz:79185340:D6: los días de validez cuentan desde la primera clase reservada, no desde la compra (sólo compras nuevas).
+  validityStartsOnFirstClass Boolean @default(false)
+
   // Destacado del paquete («Más popular»): etiqueta corta e ícono de una lista fija (validada en Zod, no en la base).
   badgeText String? @db.VarChar(40)
   badgeIcon String? @db.VarChar(20)
@@ -17488,6 +17491,9 @@ model CreditPackPurchase {
   purchasedAt DateTime             @default(now())
   expiresAt   DateTime?
   status      CreditPurchaseStatus @default(ACTIVE)
+
+  /// hz:79185340:D6: null = compra normal; con días, `expiresAt` lo escribe `recalcularVigencia` (null = sin estrenar).
+  daysFromFirstClass Int?
 
   // Stripe
   stripeCheckoutSessionId String? @unique
