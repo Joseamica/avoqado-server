@@ -325,7 +325,7 @@
       "gateKind": "FEATURE"
     },
     "android/mesas/abrir-mesa-y-ordenar": {
-      "sha256": "a2b6188e8529e0bdfe6578a2b126f2882947adb21544f3d5594a585e441811ab",
+      "sha256": "5841246bb46d0d48d6b99dd595538897aa118959bd140964ca6221435e3657a6",
       "requiredPermissions": [
         "tables:read",
         "menu:read",
@@ -394,7 +394,7 @@
       "gateKind": "FEATURE"
     },
     "android/ordenes/agregar-productos-a-la-venta": {
-      "sha256": "b99d7b6fa123a156b71f22a1968223335d494da03c180c98939097823ed85d17",
+      "sha256": "77ca544d73ab587a4bd5a315108099dd5d6e98d84c7da835ce5886f6ecc394f7",
       "requiredPermissions": [
         "menu:read"
       ]
@@ -2034,7 +2034,7 @@
       "gateKind": "FEATURE"
     },
     "windows/mesas/abrir-mesa-y-ordenar": {
-      "sha256": "448cd38188cdde387b9c38b6fd98e6e4b69e45ae92e39faa07abd931b8211d27",
+      "sha256": "2d5ad9a71648688effcd58d680cf0ec694e76da4d58d2c84ec951a1db0a7ea31",
       "requiredPermissions": [
         "orders:create"
       ],
@@ -2084,7 +2084,7 @@
       "gateKind": "FEATURE"
     },
     "windows/ordenes/agregar-productos-a-la-venta": {
-      "sha256": "de5c4ca29562a52c016b11fede740ec21bec9d73a6db9d6088dc72cbfcf87f45",
+      "sha256": "73d02f46bd137aeb8577fa1291418d300a2e248161bf4956ad2da22be315cbe2",
       "requiredPermissions": [
         "menu:read"
       ]

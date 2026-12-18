@@ -166,7 +166,7 @@
       },
       {
         "pagina": "windows/mesas/abrir-mesa-y-ordenar",
-        "sourceRef": "ca7a880077cc4c39c01738cf989592e5e9343bec"
+        "sourceRef": "681013d98ffb699e53cb476ff384fbdfad8114b6"
       },
       {
         "pagina": "windows/mesas/mover-o-unir-cuentas",
@@ -604,7 +604,7 @@
     "avoqado-android:app/src/main/java/com/avoqado/pos/core/data/local/PayloadCache.kt": [
       {
         "pagina": "windows/ordenes/agregar-productos-a-la-venta",
-        "sourceRef": "276b0b523210fe37c2e6826390cc6693dc5b0cb4"
+        "sourceRef": "681013d98ffb699e53cb476ff384fbdfad8114b6"
       }
     ],
     "avoqado-android:app/src/main/java/com/avoqado/pos/core/data/local/SecureStorage.kt": [
@@ -684,7 +684,7 @@
       },
       {
         "pagina": "android/mesas/abrir-mesa-y-ordenar",
-        "sourceRef": "ca7a880077cc4c39c01738cf989592e5e9343bec"
+        "sourceRef": "681013d98ffb699e53cb476ff384fbdfad8114b6"
       },
       {
         "pagina": "android/mesas/mover-o-unir-cuentas",
@@ -704,7 +704,7 @@
       },
       {
         "pagina": "windows/mesas/abrir-mesa-y-ordenar",
-        "sourceRef": "ca7a880077cc4c39c01738cf989592e5e9343bec"
+        "sourceRef": "681013d98ffb699e53cb476ff384fbdfad8114b6"
       },
       {
         "pagina": "windows/mesas/mover-o-unir-cuentas",
@@ -836,7 +836,7 @@
       },
       {
         "pagina": "windows/mesas/abrir-mesa-y-ordenar",
-        "sourceRef": "ca7a880077cc4c39c01738cf989592e5e9343bec"
+        "sourceRef": "681013d98ffb699e53cb476ff384fbdfad8114b6"
       },
       {
         "pagina": "windows/mesas/mover-o-unir-cuentas",
@@ -1636,7 +1636,7 @@
       },
       {
         "pagina": "android/mesas/abrir-mesa-y-ordenar",
-        "sourceRef": "ca7a880077cc4c39c01738cf989592e5e9343bec"
+        "sourceRef": "681013d98ffb699e53cb476ff384fbdfad8114b6"
       },
       {
         "pagina": "android/mesas/mover-o-unir-cuentas",
@@ -1648,7 +1648,7 @@
       },
       {
         "pagina": "windows/mesas/abrir-mesa-y-ordenar",
-        "sourceRef": "ca7a880077cc4c39c01738cf989592e5e9343bec"
+        "sourceRef": "681013d98ffb699e53cb476ff384fbdfad8114b6"
       },
       {
         "pagina": "windows/mesas/mover-o-unir-cuentas",
@@ -2922,7 +2922,7 @@
       },
       {
         "pagina": "windows/mesas/abrir-mesa-y-ordenar",
-        "sourceRef": "ca7a880077cc4c39c01738cf989592e5e9343bec"
+        "sourceRef": "681013d98ffb699e53cb476ff384fbdfad8114b6"
       },
       {
         "pagina": "windows/ordenes/cambiar-o-quitar-articulos-del-carrito",
@@ -3012,7 +3012,7 @@
       },
       {
         "pagina": "android/mesas/abrir-mesa-y-ordenar",
-        "sourceRef": "ca7a880077cc4c39c01738cf989592e5e9343bec"
+        "sourceRef": "681013d98ffb699e53cb476ff384fbdfad8114b6"
       },
       {
         "pagina": "android/mesas/mover-o-unir-cuentas",
@@ -3020,7 +3020,7 @@
       },
       {
         "pagina": "android/ordenes/agregar-productos-a-la-venta",
-        "sourceRef": "276b0b523210fe37c2e6826390cc6693dc5b0cb4"
+        "sourceRef": "681013d98ffb699e53cb476ff384fbdfad8114b6"
       },
       {
         "pagina": "android/personal/bloqueo-de-pantalla",
@@ -3148,7 +3148,7 @@
       },
       {
         "pagina": "windows/mesas/abrir-mesa-y-ordenar",
-        "sourceRef": "ca7a880077cc4c39c01738cf989592e5e9343bec"
+        "sourceRef": "681013d98ffb699e53cb476ff384fbdfad8114b6"
       },
       {
         "pagina": "windows/mesas/mover-o-unir-cuentas",
@@ -3156,7 +3156,7 @@
       },
       {
         "pagina": "windows/ordenes/agregar-productos-a-la-venta",
-        "sourceRef": "276b0b523210fe37c2e6826390cc6693dc5b0cb4"
+        "sourceRef": "681013d98ffb699e53cb476ff384fbdfad8114b6"
       },
       {
         "pagina": "windows/personal/bloqueo-de-pantalla",
@@ -3252,7 +3252,7 @@
       },
       {
         "pagina": "android/mesas/abrir-mesa-y-ordenar",
-        "sourceRef": "ca7a880077cc4c39c01738cf989592e5e9343bec"
+        "sourceRef": "681013d98ffb699e53cb476ff384fbdfad8114b6"
       },
       {
         "pagina": "android/mesas/mover-o-unir-cuentas",
@@ -3292,7 +3292,7 @@
       },
       {
         "pagina": "windows/mesas/abrir-mesa-y-ordenar",
-        "sourceRef": "ca7a880077cc4c39c01738cf989592e5e9343bec"
+        "sourceRef": "681013d98ffb699e53cb476ff384fbdfad8114b6"
       },
       {
         "pagina": "windows/mesas/mover-o-unir-cuentas",
@@ -4460,11 +4460,11 @@
     "avoqado-android:app/src/main/java/com/avoqado/pos/pos/data/ProductsRepository.kt": [
       {
         "pagina": "android/mesas/abrir-mesa-y-ordenar",
-        "sourceRef": "ca7a880077cc4c39c01738cf989592e5e9343bec"
+        "sourceRef": "681013d98ffb699e53cb476ff384fbdfad8114b6"
       },
       {
         "pagina": "android/ordenes/agregar-productos-a-la-venta",
-        "sourceRef": "276b0b523210fe37c2e6826390cc6693dc5b0cb4"
+        "sourceRef": "681013d98ffb699e53cb476ff384fbdfad8114b6"
       },
       {
         "pagina": "android/reservas/crear-cita",
@@ -4472,7 +4472,7 @@
       },
       {
         "pagina": "windows/ordenes/agregar-productos-a-la-venta",
-        "sourceRef": "276b0b523210fe37c2e6826390cc6693dc5b0cb4"
+        "sourceRef": "681013d98ffb699e53cb476ff384fbdfad8114b6"
       },
       {
         "pagina": "windows/reservas/crear-cita",
@@ -4690,7 +4690,7 @@
       },
       {
         "pagina": "android/ordenes/agregar-productos-a-la-venta",
-        "sourceRef": "276b0b523210fe37c2e6826390cc6693dc5b0cb4"
+        "sourceRef": "681013d98ffb699e53cb476ff384fbdfad8114b6"
       },
       {
         "pagina": "android/ordenes/cambiar-o-quitar-articulos-del-carrito",
@@ -4734,7 +4734,7 @@
       },
       {
         "pagina": "windows/ordenes/agregar-productos-a-la-venta",
-        "sourceRef": "276b0b523210fe37c2e6826390cc6693dc5b0cb4"
+        "sourceRef": "681013d98ffb699e53cb476ff384fbdfad8114b6"
       },
       {
         "pagina": "windows/ordenes/cambiar-o-quitar-articulos-del-carrito",
@@ -4818,7 +4818,7 @@
       },
       {
         "pagina": "android/ordenes/agregar-productos-a-la-venta",
-        "sourceRef": "276b0b523210fe37c2e6826390cc6693dc5b0cb4"
+        "sourceRef": "681013d98ffb699e53cb476ff384fbdfad8114b6"
       },
       {
         "pagina": "android/ordenes/cambiar-o-quitar-articulos-del-carrito",
@@ -4894,7 +4894,7 @@
       },
       {
         "pagina": "windows/ordenes/agregar-productos-a-la-venta",
-        "sourceRef": "276b0b523210fe37c2e6826390cc6693dc5b0cb4"
+        "sourceRef": "681013d98ffb699e53cb476ff384fbdfad8114b6"
       },
       {
         "pagina": "windows/ordenes/cambiar-o-quitar-articulos-del-carrito",
@@ -5002,21 +5002,21 @@
     "avoqado-android:app/src/main/java/com/avoqado/pos/pos/presentation/product/MenuDelAparato.kt": [
       {
         "pagina": "android/ordenes/agregar-productos-a-la-venta",
-        "sourceRef": "276b0b523210fe37c2e6826390cc6693dc5b0cb4"
+        "sourceRef": "681013d98ffb699e53cb476ff384fbdfad8114b6"
       },
       {
         "pagina": "windows/ordenes/agregar-productos-a-la-venta",
-        "sourceRef": "276b0b523210fe37c2e6826390cc6693dc5b0cb4"
+        "sourceRef": "681013d98ffb699e53cb476ff384fbdfad8114b6"
       }
     ],
     "avoqado-android:app/src/main/java/com/avoqado/pos/pos/presentation/product/ModifierGroupSection.kt": [
       {
         "pagina": "android/ordenes/agregar-productos-a-la-venta",
-        "sourceRef": "276b0b523210fe37c2e6826390cc6693dc5b0cb4"
+        "sourceRef": "681013d98ffb699e53cb476ff384fbdfad8114b6"
       },
       {
         "pagina": "windows/ordenes/agregar-productos-a-la-venta",
-        "sourceRef": "276b0b523210fe37c2e6826390cc6693dc5b0cb4"
+        "sourceRef": "681013d98ffb699e53cb476ff384fbdfad8114b6"
       }
     ],
     "avoqado-android:app/src/main/java/com/avoqado/pos/pos/presentation/product/ProductDetailPanel.kt": [
@@ -5026,11 +5026,11 @@
       },
       {
         "pagina": "android/mesas/abrir-mesa-y-ordenar",
-        "sourceRef": "ca7a880077cc4c39c01738cf989592e5e9343bec"
+        "sourceRef": "681013d98ffb699e53cb476ff384fbdfad8114b6"
       },
       {
         "pagina": "android/ordenes/agregar-productos-a-la-venta",
-        "sourceRef": "276b0b523210fe37c2e6826390cc6693dc5b0cb4"
+        "sourceRef": "681013d98ffb699e53cb476ff384fbdfad8114b6"
       },
       {
         "pagina": "android/ordenes/cambiar-o-quitar-articulos-del-carrito",
@@ -5042,11 +5042,11 @@
       },
       {
         "pagina": "windows/mesas/abrir-mesa-y-ordenar",
-        "sourceRef": "ca7a880077cc4c39c01738cf989592e5e9343bec"
+        "sourceRef": "681013d98ffb699e53cb476ff384fbdfad8114b6"
       },
       {
         "pagina": "windows/ordenes/agregar-productos-a-la-venta",
-        "sourceRef": "276b0b523210fe37c2e6826390cc6693dc5b0cb4"
+        "sourceRef": "681013d98ffb699e53cb476ff384fbdfad8114b6"
       },
       {
         "pagina": "windows/ordenes/cambiar-o-quitar-articulos-del-carrito",
@@ -5056,51 +5056,51 @@
     "avoqado-android:app/src/main/java/com/avoqado/pos/pos/presentation/product/TextosMenuDelAparato.kt": [
       {
         "pagina": "android/ordenes/agregar-productos-a-la-venta",
-        "sourceRef": "276b0b523210fe37c2e6826390cc6693dc5b0cb4"
+        "sourceRef": "681013d98ffb699e53cb476ff384fbdfad8114b6"
       },
       {
         "pagina": "windows/ordenes/agregar-productos-a-la-venta",
-        "sourceRef": "276b0b523210fe37c2e6826390cc6693dc5b0cb4"
+        "sourceRef": "681013d98ffb699e53cb476ff384fbdfad8114b6"
       }
     ],
     "avoqado-android:app/src/main/java/com/avoqado/pos/pos/presentation/product/WeightCapturePanel.kt": [
       {
         "pagina": "android/ordenes/agregar-productos-a-la-venta",
-        "sourceRef": "276b0b523210fe37c2e6826390cc6693dc5b0cb4"
+        "sourceRef": "681013d98ffb699e53cb476ff384fbdfad8114b6"
       },
       {
         "pagina": "windows/ordenes/agregar-productos-a-la-venta",
-        "sourceRef": "276b0b523210fe37c2e6826390cc6693dc5b0cb4"
+        "sourceRef": "681013d98ffb699e53cb476ff384fbdfad8114b6"
       }
     ],
     "avoqado-android:app/src/main/java/com/avoqado/pos/pos/presentation/product/variantes/HojaDeVariantes.kt": [
       {
         "pagina": "android/ordenes/agregar-productos-a-la-venta",
-        "sourceRef": "276b0b523210fe37c2e6826390cc6693dc5b0cb4"
+        "sourceRef": "681013d98ffb699e53cb476ff384fbdfad8114b6"
       },
       {
         "pagina": "windows/ordenes/agregar-productos-a-la-venta",
-        "sourceRef": "276b0b523210fe37c2e6826390cc6693dc5b0cb4"
+        "sourceRef": "681013d98ffb699e53cb476ff384fbdfad8114b6"
       }
     ],
     "avoqado-android:app/src/main/java/com/avoqado/pos/pos/presentation/product/variantes/TextosVariantes.kt": [
       {
         "pagina": "android/ordenes/agregar-productos-a-la-venta",
-        "sourceRef": "276b0b523210fe37c2e6826390cc6693dc5b0cb4"
+        "sourceRef": "681013d98ffb699e53cb476ff384fbdfad8114b6"
       },
       {
         "pagina": "windows/ordenes/agregar-productos-a-la-venta",
-        "sourceRef": "276b0b523210fe37c2e6826390cc6693dc5b0cb4"
+        "sourceRef": "681013d98ffb699e53cb476ff384fbdfad8114b6"
       }
     ],
     "avoqado-android:app/src/main/java/com/avoqado/pos/pos/presentation/product/variantes/TileDeFamilia.kt": [
       {
         "pagina": "android/ordenes/agregar-productos-a-la-venta",
-        "sourceRef": "276b0b523210fe37c2e6826390cc6693dc5b0cb4"
+        "sourceRef": "681013d98ffb699e53cb476ff384fbdfad8114b6"
       },
       {
         "pagina": "windows/ordenes/agregar-productos-a-la-venta",
-        "sourceRef": "276b0b523210fe37c2e6826390cc6693dc5b0cb4"
+        "sourceRef": "681013d98ffb699e53cb476ff384fbdfad8114b6"
       }
     ],
     "avoqado-android:app/src/main/java/com/avoqado/pos/pos/presentation/promotions/PromotionSheet.kt": [
@@ -5132,11 +5132,11 @@
     "avoqado-android:app/src/main/java/com/avoqado/pos/pos/presentation/search/SearchOverlayView.kt": [
       {
         "pagina": "android/ordenes/agregar-productos-a-la-venta",
-        "sourceRef": "276b0b523210fe37c2e6826390cc6693dc5b0cb4"
+        "sourceRef": "681013d98ffb699e53cb476ff384fbdfad8114b6"
       },
       {
         "pagina": "windows/ordenes/agregar-productos-a-la-venta",
-        "sourceRef": "276b0b523210fe37c2e6826390cc6693dc5b0cb4"
+        "sourceRef": "681013d98ffb699e53cb476ff384fbdfad8114b6"
       }
     ],
     "avoqado-android:app/src/main/java/com/avoqado/pos/pos/presentation/upsell/UpsellCashierStrip.kt": [
@@ -6306,7 +6306,7 @@
       },
       {
         "pagina": "android/mesas/abrir-mesa-y-ordenar",
-        "sourceRef": "ca7a880077cc4c39c01738cf989592e5e9343bec"
+        "sourceRef": "681013d98ffb699e53cb476ff384fbdfad8114b6"
       },
       {
         "pagina": "android/mesas/mover-o-unir-cuentas",
@@ -6322,7 +6322,7 @@
       },
       {
         "pagina": "windows/mesas/abrir-mesa-y-ordenar",
-        "sourceRef": "ca7a880077cc4c39c01738cf989592e5e9343bec"
+        "sourceRef": "681013d98ffb699e53cb476ff384fbdfad8114b6"
       },
       {
         "pagina": "windows/mesas/mover-o-unir-cuentas",
@@ -6340,7 +6340,7 @@
       },
       {
         "pagina": "windows/mesas/abrir-mesa-y-ordenar",
-        "sourceRef": "ca7a880077cc4c39c01738cf989592e5e9343bec"
+        "sourceRef": "681013d98ffb699e53cb476ff384fbdfad8114b6"
       },
       {
         "pagina": "windows/mesas/mover-o-unir-cuentas",
@@ -6646,7 +6646,7 @@
       },
       {
         "pagina": "android/mesas/abrir-mesa-y-ordenar",
-        "sourceRef": "ca7a880077cc4c39c01738cf989592e5e9343bec"
+        "sourceRef": "681013d98ffb699e53cb476ff384fbdfad8114b6"
       },
       {
         "pagina": "android/mesas/anular-producto-enviado",
@@ -6686,7 +6686,7 @@
       },
       {
         "pagina": "windows/mesas/abrir-mesa-y-ordenar",
-        "sourceRef": "ca7a880077cc4c39c01738cf989592e5e9343bec"
+        "sourceRef": "681013d98ffb699e53cb476ff384fbdfad8114b6"
       },
       {
         "pagina": "windows/mesas/anular-producto-enviado",
@@ -6724,7 +6724,7 @@
       },
       {
         "pagina": "android/mesas/abrir-mesa-y-ordenar",
-        "sourceRef": "ca7a880077cc4c39c01738cf989592e5e9343bec"
+        "sourceRef": "681013d98ffb699e53cb476ff384fbdfad8114b6"
       },
       {
         "pagina": "android/mesas/anular-producto-enviado",
@@ -6756,7 +6756,7 @@
       },
       {
         "pagina": "windows/mesas/abrir-mesa-y-ordenar",
-        "sourceRef": "ca7a880077cc4c39c01738cf989592e5e9343bec"
+        "sourceRef": "681013d98ffb699e53cb476ff384fbdfad8114b6"
       },
       {
         "pagina": "windows/mesas/anular-producto-enviado",
@@ -6778,7 +6778,7 @@
       },
       {
         "pagina": "android/mesas/abrir-mesa-y-ordenar",
-        "sourceRef": "ca7a880077cc4c39c01738cf989592e5e9343bec"
+        "sourceRef": "681013d98ffb699e53cb476ff384fbdfad8114b6"
       },
       {
         "pagina": "android/mesas/anular-producto-enviado",
@@ -6810,7 +6810,7 @@
       },
       {
         "pagina": "windows/mesas/abrir-mesa-y-ordenar",
-        "sourceRef": "ca7a880077cc4c39c01738cf989592e5e9343bec"
+        "sourceRef": "681013d98ffb699e53cb476ff384fbdfad8114b6"
       },
       {
         "pagina": "windows/mesas/anular-producto-enviado",
@@ -6836,7 +6836,7 @@
       },
       {
         "pagina": "android/mesas/abrir-mesa-y-ordenar",
-        "sourceRef": "ca7a880077cc4c39c01738cf989592e5e9343bec"
+        "sourceRef": "681013d98ffb699e53cb476ff384fbdfad8114b6"
       },
       {
         "pagina": "android/mesas/mover-o-unir-cuentas",
@@ -6848,7 +6848,7 @@
       },
       {
         "pagina": "windows/mesas/abrir-mesa-y-ordenar",
-        "sourceRef": "ca7a880077cc4c39c01738cf989592e5e9343bec"
+        "sourceRef": "681013d98ffb699e53cb476ff384fbdfad8114b6"
       },
       {
         "pagina": "windows/mesas/mover-o-unir-cuentas",
@@ -7564,7 +7564,7 @@
       },
       {
         "pagina": "android/mesas/abrir-mesa-y-ordenar",
-        "sourceRef": "ca7a880077cc4c39c01738cf989592e5e9343bec"
+        "sourceRef": "681013d98ffb699e53cb476ff384fbdfad8114b6"
       },
       {
         "pagina": "android/mesas/anular-producto-enviado",
@@ -7588,7 +7588,7 @@
       },
       {
         "pagina": "android/ordenes/agregar-productos-a-la-venta",
-        "sourceRef": "276b0b523210fe37c2e6826390cc6693dc5b0cb4"
+        "sourceRef": "681013d98ffb699e53cb476ff384fbdfad8114b6"
       },
       {
         "pagina": "android/personal/bloqueo-de-pantalla",
@@ -7772,7 +7772,7 @@
       },
       {
         "pagina": "windows/mesas/abrir-mesa-y-ordenar",
-        "sourceRef": "ca7a880077cc4c39c01738cf989592e5e9343bec"
+        "sourceRef": "681013d98ffb699e53cb476ff384fbdfad8114b6"
       },
       {
         "pagina": "windows/mesas/anular-producto-enviado",
@@ -7792,7 +7792,7 @@
       },
       {
         "pagina": "windows/ordenes/agregar-productos-a-la-venta",
-        "sourceRef": "276b0b523210fe37c2e6826390cc6693dc5b0cb4"
+        "sourceRef": "681013d98ffb699e53cb476ff384fbdfad8114b6"
       },
       {
         "pagina": "windows/personal/bloqueo-de-pantalla",
@@ -8516,7 +8516,7 @@
       },
       {
         "pagina": "windows/mesas/abrir-mesa-y-ordenar",
-        "sourceRef": "ca7a880077cc4c39c01738cf989592e5e9343bec"
+        "sourceRef": "681013d98ffb699e53cb476ff384fbdfad8114b6"
       },
       {
         "pagina": "windows/mesas/mover-o-unir-cuentas",
@@ -8598,7 +8598,7 @@
       },
       {
         "pagina": "windows/mesas/abrir-mesa-y-ordenar",
-        "sourceRef": "ca7a880077cc4c39c01738cf989592e5e9343bec"
+        "sourceRef": "681013d98ffb699e53cb476ff384fbdfad8114b6"
       },
       {
         "pagina": "windows/mesas/mover-o-unir-cuentas",
@@ -8606,7 +8606,7 @@
       },
       {
         "pagina": "windows/ordenes/agregar-productos-a-la-venta",
-        "sourceRef": "276b0b523210fe37c2e6826390cc6693dc5b0cb4"
+        "sourceRef": "681013d98ffb699e53cb476ff384fbdfad8114b6"
       }
     ],
     "avoqado-android:desktop/pos/src/main/kotlin/com/avoqado/pos/customerdisplay/CustomerDisplayManager.kt": [
@@ -8662,7 +8662,7 @@
       },
       {
         "pagina": "windows/mesas/abrir-mesa-y-ordenar",
-        "sourceRef": "ca7a880077cc4c39c01738cf989592e5e9343bec"
+        "sourceRef": "681013d98ffb699e53cb476ff384fbdfad8114b6"
       },
       {
         "pagina": "windows/ordenes/cambiar-o-quitar-articulos-del-carrito",
@@ -8724,7 +8724,7 @@
       },
       {
         "pagina": "windows/mesas/abrir-mesa-y-ordenar",
-        "sourceRef": "ca7a880077cc4c39c01738cf989592e5e9343bec"
+        "sourceRef": "681013d98ffb699e53cb476ff384fbdfad8114b6"
       },
       {
         "pagina": "windows/ordenes/cambiar-o-quitar-articulos-del-carrito",
@@ -8808,7 +8808,7 @@
     "avoqado-android:desktop/pos/src/main/kotlin/com/avoqado/pos/pos/presentation/scanner/BarcodeScannerView.kt": [
       {
         "pagina": "windows/ordenes/agregar-productos-a-la-venta",
-        "sourceRef": "276b0b523210fe37c2e6826390cc6693dc5b0cb4"
+        "sourceRef": "681013d98ffb699e53cb476ff384fbdfad8114b6"
       },
       {
         "pagina": "windows/tarjetas-de-regalo/vender-y-cobrar-tarjeta-de-regalo",
@@ -8834,7 +8834,7 @@
     "avoqado-android:desktop/pos/src/main/kotlin/com/avoqado/pos/scale/UsbSerialScaleManager.kt": [
       {
         "pagina": "windows/ordenes/agregar-productos-a-la-venta",
-        "sourceRef": "276b0b523210fe37c2e6826390cc6693dc5b0cb4"
+        "sourceRef": "681013d98ffb699e53cb476ff384fbdfad8114b6"
       }
     ],
     "avoqado-android:desktop/pos/windows/LEEME-RED-LOCAL.txt": [

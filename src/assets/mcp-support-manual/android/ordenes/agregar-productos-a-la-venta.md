@@ -8,7 +8,7 @@ requiredPermissions:
   - menu:read
 versionMin: 2.25.4
 sourceRepo: avoqado-android
-sourceRef: 276b0b523210fe37c2e6826390cc6693dc5b0cb4
+sourceRef: 681013d98ffb699e53cb476ff384fbdfad8114b6
 keywords:
   - agregar producto
   - tomar la orden
