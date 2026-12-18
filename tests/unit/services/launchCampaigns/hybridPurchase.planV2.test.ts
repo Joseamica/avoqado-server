@@ -159,7 +159,7 @@ const NINGUNO = {
   finDeGracia: null,
 }
 /** Lo que manda: un contrato local de `planId` (con su versión `ofertaNumero`). */
-function mandaLocal(tipo: 'PRUEBA' | 'PREPAGO', planId: string, planName: string, ofertaNumero: number) {
+function mandaLocal(tipo: 'PRUEBA' | 'PREPAGO' | 'CORTESIA', planId: string, planName: string, ofertaNumero: number) {
   mockManda.mockResolvedValue({ ...NINGUNO, fuente: 'LOCAL', tipo, contratoId: 'cl_contrato', planId, planName, rango: 1 })
   prismaMock.contratoLocal.findUnique.mockImplementation(async ({ where }: any) => (where.id === 'cl_contrato' ? { ofertaNumero } : null))
 }
