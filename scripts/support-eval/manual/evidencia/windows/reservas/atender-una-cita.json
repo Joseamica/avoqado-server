@@ -260,7 +260,7 @@
     {
       "ruta": "Problema (hz:bdaccc8f:D2): lo que Cuentas pinta como «Pagado en línea»; lo que falta lo dice el botón «Cobrar»",
       "archivo": "avoqado-server/src/services/mobile/order.mobile.service.ts",
-      "linea": 3769
+      "linea": 3771
     },
     {
       "ruta": "Problema (hz:62375354:D2): al tocar «Cobrar», la caja pregunta si la cita todavía se puede cobrar y, si no, sale «No se cobró» antes de elegir cómo pagar",
@@ -285,7 +285,7 @@
     {
       "ruta": "Problema (hz:62375354:D2): la revisión usa las mismas reglas y textos que el alta de la venta",
       "archivo": "avoqado-server/src/services/mobile/order.mobile.service.ts",
-      "linea": 2480
+      "linea": 2479
     },
     {
       "ruta": "Problema (hz:539f3754:D1): la caja manda con cuántas personas se armó el carrito de la clase",
@@ -305,7 +305,7 @@
     {
       "ruta": "Problema (hz:539f3754:D1): sin internet la venta entra y abre un caso para que lo revise Avoqado",
       "archivo": "avoqado-server/src/services/mobile/order.mobile.service.ts",
-      "linea": 2590
+      "linea": 2592
     }
   ],
   "aparato": {

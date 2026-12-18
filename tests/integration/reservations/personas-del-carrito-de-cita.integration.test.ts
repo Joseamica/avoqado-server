@@ -341,6 +341,39 @@ describe('hz:539f3754:D1 — el carrito de una cita cobra las personas de hoy (i
     expect(res.status).toBeLessThan(300)
   })
 
+  // Codex código r1 #1: la clase suelta junto a un combo de OTROS productos sí se cuenta (ANDROID sólo calla si la clase va en el combo).
+  it('la clase suelta con un combo de otros productos en el carrito: también se revisa', async () => {
+    const r = await reserva(1)
+    await cambiarPersonas(r.id, 2)
+    // Directo al servicio: la ruta pide antes el permiso de los combos. La revisión de las personas va antes que el combo.
+    const rechazo: any = await createOrderWithItems(venueId!, {
+      staffId: cajeraId,
+      source: 'AVOQADO_ANDROID',
+      orderType: 'TAKEOUT',
+      items: [
+        { productId: yogaId, quantity: 1 },
+        { quantity: 1, promotionRef: { promotionId: 'cxxxxxxxxxxxxxxxxxxxxxxxx', promotionInstanceId: randomUUID(), selections: [] } },
+      ],
+      externalId: randomUUID(),
+      reservationId: r.id,
+      personasDeLaCita: 1,
+    } as any).catch(e => e)
+    expect(rechazo.code).toBe('RESERVATION_PARTY_SIZE_CHANGED')
+  })
+
+  // Codex código r1 #2: si la cita ya tiene su cuenta, el aviso es el de esa cuenta (como antes), no el de las personas.
+  it('con la cita ya cobrada en su cuenta, el «no» dice cuál es esa cuenta, en línea y desde la cola', async () => {
+    const r = await reserva(1)
+    await vender(r.id, { personas: 1 })
+    await cambiarPersonas(r.id, 2)
+    const enLinea: any = await vender(r.id, { personas: 1 }).catch(e => e)
+    expect(enLinea.code).toBe('RESERVATION_ORDER_EXISTS')
+    const deLaCola: any = await vender(r.id, { personas: 1, cola: true }).catch(e => e)
+    expect(deLaCola.code).toBe('RESERVATION_ORDER_EXISTS')
+    expect(await casos(r.id)).toHaveLength(0)
+    expect(await prisma.order.count({ where: { venueId, reservationId: r.id } })).toBe(1)
+  })
+
   it('un dato que no es número en la revisión se ignora (no se inventa un «no»)', async () => {
     const r = await reserva(1)
     await cambiarPersonas(r.id, 2)

@@ -2426,13 +2426,12 @@ function rechazoPorLasPersonas(
 }
 
 /**
- * Los lugares del carrito: la suma de las cantidades de sus renglones con el producto de la reserva. Null si trae un combo: viaja como
- * UNA promoción sin decir qué lleva y no se puede contar como el carrito (Codex plan r1 #4); ahí no se revisa, como antes.
+ * Los lugares del carrito: la suma de las cantidades de sus renglones sueltos con el producto de la reserva. Si la clase va dentro de
+ * un combo, ANDROID no manda las personas y aquí no se llega (Codex plan r1 #4); un combo de OTROS productos no cambia la cuenta
+ * (Codex código r1 #1).
  */
 const lugaresDelCarrito = (items: CreateOrderItemInput[], productId: string | null): number | null =>
-  !productId || items.some(i => i.promotionRef)
-    ? null
-    : items.reduce((n, i) => (i.productId === productId ? n + (Number(i.quantity) || 0) : n), 0)
+  !productId ? null : items.reduce((n, i) => (!i.promotionRef && i.productId === productId ? n + (Number(i.quantity) || 0) : n), 0)
 
 /** hz:e1c9f36f:D3 · Los rechazos por los que la venta ligada a una cita no nace: su servicio se cobra en otra cuenta. */
 const RECHAZOS_DE_LA_CITA = [RESERVATION_ORDER_MERGED, RESERVATION_ORDER_EXISTS, RESERVATION_PREPAYMENT_NEEDS_CHECK_IN]
@@ -2583,6 +2582,9 @@ async function revisarLasPersonasDeLaCita(
   if (lugares == null) return
   const rechazo = rechazoPorLasPersonas(reserva, input.personasDeLaCita, lugares)
   if (!rechazo) return
+  // Si la cita ya tiene su cuenta, manda el «cóbrala ahí» de siempre (en línea y en la cola lo dice el alta más abajo, con su caso):
+  // ajustar el carrito no serviría (Codex código r1 #2).
+  if (await rechazoPorLaCuentaDeLaCita(tx, { reservationId, venueId })) return
   if (input.isOfflineReplay !== true) throw rechazo
   // «Pagar después» de la cola: no se recibió dinero, sólo nacería una deuda corta. Va a «Operaciones por revisar» con el motivo (400,
   // como los rechazos de la cita de D2), sin caso de dinero (Codex plan r1 #2).
@@ -9091,10 +9093,8 @@ export async function terminarCobroConSaldo(ctx: ContextoDeCobroConSaldo, hecho:
 }
 
 /** S2b (Q58): `POST …/gift-cards/pay-new-order` — la venta de mostrador (como `createOrderWithItems`) y su cobro con saldo. */
-export interface PayGiftCardOnNewOrderInput extends Omit<
-  CreateOrderInput,
-  'externalId' | 'isOfflineReplay' | 'tableId' | 'tip' | 'splitType'
-> {
+export interface PayGiftCardOnNewOrderInput
+  extends Omit<CreateOrderInput, 'externalId' | 'isOfflineReplay' | 'tableId' | 'tip' | 'splitType'> {
   /** 8–64 [A-Za-z0-9_-]: la del `Payment` y, con `giftpay:`, la de la cuenta. */
   idempotencyKey: string
   proof: PruebaDePosesion
