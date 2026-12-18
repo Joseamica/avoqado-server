@@ -19,6 +19,7 @@ import { logAction } from '@/services/dashboard/activity-log.service'
 const sendCommandMock = jest.fn()
 const getTerminalHealthMock = jest.fn()
 const executeCommandMock = jest.fn()
+const executeBulkCommandMock = jest.fn()
 const sendCommandToTerminalMock = jest.fn()
 
 jest.mock('@/services/tpv/tpv-health.service', () => ({
@@ -32,6 +33,7 @@ jest.mock('@/services/tpv/command-execution.service', () => ({
   ...jest.requireActual('@/services/tpv/command-execution.service'),
   tpvCommandExecutionService: {
     executeCommand: (...args: unknown[]) => executeCommandMock(...args),
+    executeBulkCommand: (...args: unknown[]) => executeBulkCommandMock(...args),
     sendCommandToTerminal: (...args: unknown[]) => sendCommandToTerminalMock(...args),
   },
 }))
@@ -115,6 +117,7 @@ beforeEach(() => {
   sendCommandMock.mockResolvedValue({ commandId: 'cmd-new' })
   getTerminalHealthMock.mockResolvedValue({ status: 'ACTIVE' })
   executeCommandMock.mockResolvedValue({ commandId: 'cmd-new', queued: true })
+  executeBulkCommandMock.mockResolvedValue({ operationId: 'op-1', successCount: 1, failedCount: 0 })
   sendCommandToTerminalMock.mockResolvedValue(undefined)
 
   prismaMock.terminal.findFirst.mockResolvedValue(TERMINAL as any)
@@ -382,6 +385,64 @@ describe('POST /venues/:venueId/tpv-commands/:commandId/retry (re-armar es volve
 
     expect(res.status).toBe(200)
     expect(sendCommandToTerminalMock).toHaveBeenCalledWith('cmd-1')
+  })
+})
+
+describe('POST /venues/:venueId/tpv-commands/bulk (comandos masivos)', () => {
+  const ruta = `/venues/${VENUE}/tpv-commands/bulk`
+  // «Enviar comandos masivos» + «Enviar comandos remotos» (lo pide la ruta desde hz:58b9ff48:D1), sin ninguna casilla por tipo.
+  const conMasivosSinCasillas = () => ({
+    ...listaExacta('ADMIN' as any, []),
+    exactPermissions: ['tpv:read', 'tpv:command', 'tpv:command:bulk'],
+  })
+
+  it('🔴 en lote, «Bloquear» también pide su casilla', async () => {
+    puestos.ADMIN = conMasivosSinCasillas()
+
+    const res = await post(ruta, como('admin-a', 'ADMIN'), { terminalIds: [TERMINAL.id], commandType: 'LOCK' })
+
+    expect(res.status).toBe(403)
+    expect(res.body.code).toBe('TPV_COMMAND_PERMISSION_REQUIRED')
+    expect(executeBulkCommandMock).not.toHaveBeenCalled()
+  })
+
+  it('🔴 en lote, instalar versión sólo lo manda Avoqado (ni el dueño)', async () => {
+    const res = await post(ruta, como('owner-a', 'OWNER'), {
+      terminalIds: [TERMINAL.id],
+      commandType: 'INSTALL_VERSION',
+      payload: { versionCode: 99 },
+    })
+
+    expect(res.status).toBe(403)
+    expect(res.body.code).toBe('TPV_COMMAND_SUPERADMIN_ONLY')
+    expect(executeBulkCommandMock).not.toHaveBeenCalled()
+  })
+
+  it('en lote, los comandos sin casilla propia siguen pasando con masivos + «Enviar comandos remotos»', async () => {
+    puestos.ADMIN = conMasivosSinCasillas()
+
+    const res = await post(ruta, como('admin-a', 'ADMIN'), { terminalIds: [TERMINAL.id], commandType: 'SYNC_DATA' })
+
+    expect(res.status).toBe(201)
+    expect(executeBulkCommandMock).toHaveBeenCalledWith(expect.objectContaining({ commandType: 'SYNC_DATA' }))
+  })
+
+  it('el ADMIN de fábrica sigue bloqueando en lote', async () => {
+    const res = await post(ruta, como('admin-a', 'ADMIN'), { terminalIds: [TERMINAL.id], commandType: 'LOCK' })
+
+    expect(res.status).toBe(201)
+    expect(executeBulkCommandMock).toHaveBeenCalledWith(expect.objectContaining({ commandType: 'LOCK' }))
+  })
+
+  it('el superadmin de verdad sí instala versión en lote', async () => {
+    const res = await post(ruta, como('super-1', 'SUPERADMIN'), {
+      terminalIds: [TERMINAL.id],
+      commandType: 'INSTALL_VERSION',
+      payload: { versionCode: 99 },
+    })
+
+    expect(res.status).toBe(201)
+    expect(executeBulkCommandMock).toHaveBeenCalledWith(expect.objectContaining({ commandType: 'INSTALL_VERSION' }))
   })
 })
 

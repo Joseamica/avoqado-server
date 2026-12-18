@@ -6155,6 +6155,8 @@ router.post(
   authenticateTokenMiddleware,
   checkTodosLosPermisos(['tpv:command:bulk', 'tpv:command'], SIN_PERMISO_COMANDOS_MASIVOS),
   validateRequest(bulkCommandSchema),
+  // En lote, cada tipo pide además su casilla («Bloquear», «Reiniciar»…) y lo de Avoqado sigue siendo de Avoqado (hz:30cef9bc:D2).
+  exigirPermisoDelTipoDeComandoMw(req => [req.body?.commandType]),
   tpvCommandController.sendBulkCommand,
 )
 
