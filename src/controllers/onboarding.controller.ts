@@ -1706,7 +1706,11 @@ export async function completeV2Onboarding(req: Request, res: Response, next: Ne
         })
         if (!concedido) throw new Error(`la suscripción cobrada ${cobro.subscriptionId} no se pudo conceder (conflicto)`)
         await marcarPlanCobrado(organizationId, cobro.subscriptionId)
-        await prisma.venue.update({ where: { id: result.venue.id }, data: { planTier: tierDe(concedido.featureCode, paidTier) } })
+        // Planes libres (Codex b1d r9 #1): sólo sin contratos nuevos; con la marca, su tier ya lo dejó la entrega (condición en la escritura).
+        await prisma.venue.updateMany({
+          where: { id: result.venue.id, conContratosNuevos: false },
+          data: { planTier: tierDe(concedido.featureCode, paidTier) },
+        })
 
         // Send the plan confirmation email (non-blocking). The venue's `language`
         // was persisted above, so the resolver returns the right locale. A null
@@ -1809,7 +1813,11 @@ export async function completeV2Onboarding(req: Request, res: Response, next: Ne
           }
           if (!recuperado) await dejarCobroEnCurso(organizationId)
           await marcarPlanCobrado(organizationId, vivas[0])
-          await prisma.venue.update({ where: { id: result.venue.id }, data: { planTier: tierDe(recuperado!.featureCode, paidTier) } })
+          // Planes libres (Codex b1d r9 #1): sólo sin contratos nuevos (condición en la escritura), como arriba.
+          await prisma.venue.updateMany({
+            where: { id: result.venue.id, conContratosNuevos: false },
+            data: { planTier: tierDe(recuperado!.featureCode, paidTier) },
+          })
           logger.warn(`⚠️ V2 completion: el negocio ya tenía un plan cobrando (${vivas[0]}); se entregó sin cobrar otra vez`)
         } else if (!intentoCobrar && !cobroSinEntregar) {
           // La regla no dejó cobrar por otra razón (otra compra en curso, algo que no reconoce): no hubo cargo.

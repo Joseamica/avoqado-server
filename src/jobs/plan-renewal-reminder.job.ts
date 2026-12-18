@@ -15,7 +15,8 @@
  * charge to announce; it says the business goes to Gratis and to write to us, because Facturación shows the trial as
  * «de cortesía» and does not let them subscribe until it ends. Only when Facturación shows exactly that courtesy
  * (`getPlanState`), and only to an ACTIVE venue, so a paid plan, a contract, a grandfathered, closed or demo venue never
- * reads «pasas a Gratis». Dedup: `freeTrialNoticeFor` keeps the announced end DATE, so extending or shortening the trial
+ * reads «pasas a Gratis». In a venue with new contracts (planes libres), also only when no other plan governs once the trial
+ * ends (`planQueManda`, strict). Dedup: `freeTrialNoticeFor` keeps the announced end DATE, so extending or shortening the trial
  * warns again with the new one; it never touches `renewalReminderSentAt`, the Stripe reminder's stamp.
  *
  * Dedup: `VenueFeature.renewalReminderSentAt` is stamped once per billing period.
@@ -43,6 +44,7 @@ import { billingPageUrl } from '@/utils/dashboardLinks'
 import { zonaValida } from '@/utils/datetime'
 import { scheduleJob } from '../observability/jobContext'
 import { getPlanState } from '@/services/dashboard/planState.service'
+import { planQueManda } from '@/services/planesLibres/planQueManda'
 import { MARGEN_OFERTA_MS } from '@/services/billing/cobroDiferido'
 import { modalidadDePrueba } from '@/services/billing/modalidadDePrueba'
 import { avisoDeLaPruebaSinTarjeta, LECTURA_ACOTADA } from '@/services/billing/tarjetaQueCobraria'
@@ -331,7 +333,7 @@ export class PlanRenewalReminderJob {
               endDate: true,
               freeTrialNoticeFor: true,
               feature: { select: { code: true } },
-              venue: { select: { slug: true, timezone: true, status: true } },
+              venue: { select: { slug: true, timezone: true, status: true, conContratosNuevos: true } },
             },
           }),
         {
@@ -358,6 +360,10 @@ export class PlanRenewalReminderJob {
           // Say «pasas a Gratis» only when Facturación shows THIS trial as the venue's plan (courtesy, same end date).
           const plan = await getPlanState(vf.venueId)
           if (plan.grandfathered || plan.origin?.kind !== 'COMP' || plan.origin.currentPeriodEnd !== fin.toISOString()) continue
+          // Planes libres (Codex b1d r13 #2): `origin` es el clásico aunque mande un contrato nuevo (una cortesía Premium hasta después).
+          // Sólo un negocio marcado puede tenerlo: se le pregunta al lector (estricto) quién manda al terminar la prueba; si manda otro
+          // plan, no pasa a Gratis y no se avisa. Si la lectura no sale completa lanza: sin correo ni sello, la siguiente corrida lo repite.
+          if (vf.venue.conContratosNuevos && (await planQueManda(vf.venueId, new Date(fin.getTime() + 1))).fuente !== 'NINGUNO') continue
 
           const target = await resolvePlanNotificationTarget(vf.venueId)
           if (!target.email) {

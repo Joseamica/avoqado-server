@@ -356,3 +356,40 @@ describe('Task 9: la fecha del aviso viaja hasta la entrega', () => {
       })
   })
 })
+
+/**
+ * Ola 8b (Planes libres D): la entrega clásica de un negocio con contratos nuevos espera los candados del plan, y si vencen lanza 409
+ * `COBRO_EN_CURSO`. Ese aviso NO puede quedar como procesado: queda FAILED (con su intento contado) y el reproceso lo repite. El
+ * controlador contesta 200 a Stripe a propósito; quien lo reintenta es `stripe-webhook-reconciliation`.
+ */
+describe('ola 8b · COBRO_EN_CURSO en la entrega clásica no se traga el aviso', () => {
+  const compraDelPro = {
+    id: 'evt_compra_pro',
+    type: 'checkout.session.completed',
+    data: { object: { id: 'cs_pro', metadata: { tierCode: 'PLAN_PRO', venueId: 'v1', interval: 'month' } } },
+  }
+  const cobroEnCurso = () => Object.assign(new Error('Hay un cobro en curso'), { statusCode: 409, code: 'COBRO_EN_CURSO' })
+  const fulfill = () => (jest.requireMock('@/services/stripe.service') as { fulfillPlanCheckout: jest.Mock }).fulfillPlanCheckout
+  const estados = () => mockPrisma.webhookEvent.update.mock.calls.map(([arg]) => arg?.data?.status).filter(Boolean)
+
+  it('queda FAILED con su intento contado, nunca SUCCESS, y el error sube', async () => {
+    fulfill().mockRejectedValueOnce(cobroEnCurso())
+
+    await expect(handleStripeWebhookEvent(compraDelPro as any)).rejects.toMatchObject({ code: 'COBRO_EN_CURSO' })
+
+    expect(estados()).toEqual(['FAILED'])
+    const failed = mockPrisma.webhookEvent.update.mock.calls.find(([arg]) => arg?.data?.status === 'FAILED')
+    expect(failed![0].data.retryCount).toEqual({ increment: 1 })
+  })
+
+  it('el reproceso lo vuelve a intentar y, con los candados libres, lo entrega', async () => {
+    mockPrisma.webhookEvent.findUnique.mockResolvedValue(
+      row({ eventType: 'checkout.session.completed', stripeEventId: compraDelPro.id, retryCount: 1, payload: compraDelPro }),
+    )
+    fulfill().mockResolvedValueOnce(null)
+
+    expect(await replayStripeWebhookEvent('whe_1')).toEqual({ replayed: true })
+    expect(fulfill()).toHaveBeenCalledWith(expect.objectContaining({ id: 'cs_pro' }), undefined)
+    expect(estados()).toEqual(['RETRYING', 'SUCCESS'])
+  })
+})

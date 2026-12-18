@@ -1056,7 +1056,7 @@ describe('getLive', () => {
     )
 
     const live = await getLive(access(), ACCOUNT, NOW)
-    expect(getPlanState).toHaveBeenCalledWith(VENUE)
+    expect(getPlanState).toHaveBeenCalledWith(VENUE, { degradar: true })
     expect(live.ligada && live.venues[0].plan).toEqual({ tier: 'PREMIUM', origen: 'CONTRACT', estado: 'none' })
   })
 

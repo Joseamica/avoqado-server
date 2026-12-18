@@ -53,7 +53,7 @@ describe('get_venue_plan_status', () => {
 
     const result = parse(await call('v1'))
 
-    expect(getPlanState).toHaveBeenCalledWith('v1')
+    expect(getPlanState).toHaveBeenCalledWith('v1', { degradar: true })
     // Exactly these origin fields, money in pesos; the internal ones (revision, subscription, payment issue) stay out.
     expect(result.origin).toEqual({
       kind: 'CONTRACT',

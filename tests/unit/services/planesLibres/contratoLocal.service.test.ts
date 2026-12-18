@@ -18,12 +18,15 @@ jest.mock('@/services/depositos/depositos.service', () => ({
   ...jest.requireActual('@/services/depositos/depositos.service'),
   bajarLoAplicado: jest.fn(),
 }))
+// Ola 6 (Codex b1d r6 #3): el aviso del día tiene sus propias pruebas; aquí sólo importa que cada escritor lo registre en SU transacción.
+jest.mock('@/services/planesLibres/avisosDelPlan.service', () => ({ registrarAvisoDelDia: jest.fn() }))
 
 import { planQueManda } from '@/services/planesLibres/planQueManda'
 import { FREE_TIER_SEAT_CAP, topeDeUsuarios } from '@/services/access/seatCap.service'
 import { REPARTO_V1 } from '@/services/access/repartoDePlanes'
 import { ConflictError } from '@/errors/AppError'
 import { bajarLoAplicado } from '@/services/depositos/depositos.service'
+import { registrarAvisoDelDia } from '@/services/planesLibres/avisosDelPlan.service'
 import {
   ajustarEquipoEn,
   crearContratoLocal,
@@ -285,6 +288,16 @@ describe('crearContratoLocal', () => {
     expect(finDeLasConcesiones(c).getTime()).toBe(fin.getTime())
   })
 
+  it('el inicio: uno que ya empezó nace procesado (se sincroniza al crearlo); uno futuro queda pendiente para el barrido (Codex b1d r4 #3)', async () => {
+    const antes = Date.now()
+    await crearContratoLocal(tx, nuevo())
+    expect(contratos[0].inicioProcesadoEn.getTime()).toBeGreaterThanOrEqual(antes)
+    expect(contratos[0].inicioProcesadoEn.getTime()).toBeLessThanOrEqual(Date.now())
+    const manana = new Date(Date.now() + DIA)
+    await crearContratoLocal(tx, nuevo({ tipo: 'PREPAGO', startsAt: manana, endsAt: new Date(manana.getTime() + 30 * DIA) }))
+    expect(contratos[1].inicioProcesadoEn).toBeNull()
+  })
+
   it('PRORROGA sin prorrogaDe → error; otro tipo con prorrogaDe → error; nada se escribe', async () => {
     await expect(crearContratoLocal(tx, nuevo({ tipo: 'PRORROGA' }))).rejects.toMatchObject({ statusCode: 400 })
     await expect(crearContratoLocal(tx, nuevo({ tipo: 'PREPAGO', prorrogaDe: 'x' }))).rejects.toMatchObject({ statusCode: 400 })
@@ -307,6 +320,21 @@ describe('terminarContratoLocal', () => {
     expect(prismaMock.activityLog.create).toHaveBeenLastCalledWith({
       data: expect.objectContaining({ action: 'PLAN_LOCAL_TERMINADO', entityId: c.id, staffId: 'staff_admin' }),
     })
+  })
+
+  it('con `sinTier` (el barrido, que sincroniza una vez por negocio) no escribe el tier; sin él, sí', async () => {
+    const ahora = new Date()
+    const a = await crearContratoLocal(tx, nuevo({ startsAt: new Date(ahora.getTime() - DIA), endsAt: new Date(ahora.getTime() + DIA) }))
+    const b = await crearContratoLocal(
+      tx,
+      nuevo({ startsAt: new Date(ahora.getTime() + 2 * DIA), endsAt: new Date(ahora.getTime() + 9 * DIA) }),
+    )
+    prismaMock.venue.update.mockClear()
+    await terminarContratoLocal(tx, a.id, ahora, null, { sinTier: true })
+    expect(contratos[0].endedAt).toEqual(ahora)
+    expect(prismaMock.venue.update).not.toHaveBeenCalled()
+    await terminarContratoLocal(tx, b.id, ahora)
+    expect(prismaMock.venue.update).toHaveBeenCalledTimes(1)
   })
 
   it('sin `porId`, la auditoría queda sin actor', async () => {
@@ -464,12 +492,67 @@ describe('moverFinDelContratoLocal', () => {
   })
 })
 
+describe('ola 6 (Codex b1d r6 #3): cada escritor del contrato registra el aviso del día en SU transacción, con el reloj de su tier', () => {
+  const aviso = registrarAvisoDelDia as jest.Mock
+  /** El reloj con que el escritor recalculó el plan (el `ahora` que le pasó a `planQueManda`). */
+  const relojDelTier = () => (planQueManda as jest.Mock).mock.calls.at(-1)[1]
+  const despuesDelTier = () =>
+    expect(aviso.mock.invocationCallOrder.at(-1)).toBeGreaterThan(prismaMock.venue.update.mock.invocationCallOrder.at(-1) as number)
+
+  it('crear: después de escribir el tier, con el mismo reloj y la misma transacción', async () => {
+    await crearContratoLocal(tx, nuevo())
+    expect(aviso).toHaveBeenCalledTimes(1)
+    expect(aviso).toHaveBeenCalledWith(V, relojDelTier(), tx)
+    despuesDelTier()
+  })
+
+  it('terminar: igual; con `sinTier` (el barrido, que registra lo suyo) no', async () => {
+    const ahora = new Date()
+    const a = await crearContratoLocal(tx, nuevo({ startsAt: new Date(ahora.getTime() - DIA), endsAt: new Date(ahora.getTime() + DIA) }))
+    const b = await crearContratoLocal(
+      tx,
+      nuevo({ tipo: 'CORTESIA', startsAt: new Date(ahora.getTime() - DIA), endsAt: new Date(ahora.getTime() + DIA) }),
+    )
+    aviso.mockClear()
+    await terminarContratoLocal(tx, a.id, ahora, null, { sinTier: true })
+    expect(aviso).not.toHaveBeenCalled()
+    await terminarContratoLocal(tx, b.id, ahora)
+    expect(aviso).toHaveBeenCalledTimes(1)
+    expect(aviso).toHaveBeenCalledWith(V, relojDelTier(), tx)
+    despuesDelTier()
+  })
+
+  it('mover el fin: igual; el mismo fin no escribe ni registra; en o antes del inicio, una vez (al terminarlo)', async () => {
+    const c = await crearContratoLocal(tx, nuevo())
+    aviso.mockClear()
+    await moverFinDelContratoLocal(tx, c.id, new Date(DIC_31.getTime() + DIA), 1)
+    expect(aviso).toHaveBeenCalledTimes(1)
+    expect(aviso).toHaveBeenCalledWith(V, relojDelTier(), tx)
+    despuesDelTier()
+
+    aviso.mockClear()
+    await moverFinDelContratoLocal(tx, c.id, new Date(DIC_31.getTime() + DIA), 2)
+    expect(aviso).not.toHaveBeenCalled()
+
+    await moverFinDelContratoLocal(tx, c.id, DIC_1, 2)
+    expect(contratos[0].endedAt).toBeInstanceOf(Date)
+    expect(aviso).toHaveBeenCalledTimes(1)
+    expect(aviso).toHaveBeenCalledWith(V, relojDelTier(), tx)
+  })
+
+  it('si el registro falla, el escritor falla (la transacción de quien llama no se confirma)', async () => {
+    aviso.mockRejectedValueOnce(new Error('sin aviso'))
+    await expect(crearContratoLocal(tx, nuevo())).rejects.toThrow('sin aviso')
+  })
+})
+
 describe('sincronizarTierDelNegocio: el tier del ganador, nunca el máximo', () => {
   it('cuando el ganador es LOCAL y su reparto no trae una función de REPARTO_V1.PRO → GRATIS', async () => {
     const sinUna = REPARTO_V1.PRO.slice(1)
     ganador({ fuente: 'LOCAL', baseTier: 'PRO', featureCodes: sinUna, seatCap: null })
     await sincronizarTierDelNegocio(tx, V, DIC_15)
     expect(planTier).toBe('GRATIS')
+    // Ola 12: estricto por omisión (sin opciones; nunca `degradar`).
     expect(planQueManda).toHaveBeenCalledWith(V, DIC_15, prismaMock)
   })
 

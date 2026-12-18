@@ -2197,7 +2197,9 @@ export async function activatePlan(
 
     // 🔴 El local queda con su tier, NUNCA en TRIAL: TRIAL se escapa de todo candado de plan y
     // de KYC (`basePlan.service.ts`, `kyc-utils.ts`).
-    await tx.venue.update({ where: { id: venue.id }, data: { planTier: tierConcedido } })
+    // Planes libres (Codex b1d r9 #1): sólo en un negocio SIN contratos nuevos; con la marca, su tier ya lo dejó la entrega con el plan
+    // que manda (una recuperada `past_due` puede no dar acceso). La condición va en la escritura: cubre una marca puesta mientras tanto.
+    await tx.venue.updateMany({ where: { id: venue.id, conContratosNuevos: false }, data: { planTier: tierConcedido } })
   })
 
   const firstChargeCents = primerCobroDe(sub, expected)

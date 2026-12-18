@@ -40,6 +40,8 @@ jest.mock('@/services/planesLibres/sinPlanQueStripeCobre', () => ({
 }))
 jest.mock('@/services/access/seatCap.service', () => ({ topeDeUsuarios: jest.fn(), topeYContrato: jest.fn() }))
 jest.mock('@/services/activityAudit.service', () => ({ writeLegacyActivityAuditTx: jest.fn().mockResolvedValue(undefined) }))
+// Codex b1d r6 #3: el aviso del día ya no se registra aquí después del commit (lo registra el escritor, en la transacción).
+jest.mock('@/services/planesLibres/avisosDelPlan.service', () => ({ registrarAvisoDelDia: jest.fn().mockResolvedValue(undefined) }))
 
 import { topeDeUsuarios, topeYContrato } from '@/services/access/seatCap.service'
 import { writeLegacyActivityAuditTx } from '@/services/activityAudit.service'
@@ -60,6 +62,7 @@ import {
   tomarCandadosDelPlan,
 } from '@/services/planesLibres/planQueManda'
 import { exigirQueStripeNoCobreUnPlan } from '@/services/planesLibres/sinPlanQueStripeCobre'
+import { registrarAvisoDelDia } from '@/services/planesLibres/avisosDelPlan.service'
 import { ConflictError } from '@/errors/AppError'
 import { definicionDePrueba, definicionV2DePrueba } from '@tests/__helpers__/planOfferFixtures'
 
@@ -489,6 +492,11 @@ describe('corregirFin — PRUEBA, PREPAGO o CORTESIA; también hacia atrás', ()
       code: 'CONTRATO_CAMBIO',
     })
     expect(writeLegacyActivityAuditTx).not.toHaveBeenCalled()
+  })
+
+  it('(Codex b1d r6 #3) ya no registra el aviso del día después del commit: lo registra el escritor del fin dentro de la transacción', async () => {
+    await corregirFin(CONTRATO, STAFF, { hasta, revision: 4, motivo: 'termina hoy' })
+    expect(registrarAvisoDelDia).not.toHaveBeenCalled()
   })
 
   it('un contrato que no existe → 404; una PRORROGA → 400 (se corrige su contrato de origen)', async () => {

@@ -302,6 +302,8 @@ export async function executeSeatReconciliation(
     // Still unlimited (another paid plan covers it, or grandfathered): nothing to enforce. The pending selection is left
     // alone: a late webhook of an OLDER subscription must not wipe the owner's choice for a later downgrade.
     // Codex b1b r25 #1: sin hora fijada, cada lectura del tope toma la suya al hacerse (como develop).
+    // Planes libres (olas 11 y 12): el tope que recorta sale de una lectura completa del plan (el lector es estricto); si no lo es, lanza
+    // y no se apaga a nadie (quien llama lo repite: el vigilante, el reintento del webhook).
     const cap = await getVenueSeatCap(venueId, tx)
     if (cap === null) return { deactivated: 0, revokedInvitations: 0, explicitSelection: false, cap }
 
@@ -801,8 +803,9 @@ export async function getVenueSeatStatus(venueId: string): Promise<{
   // Exempt by the venue's own flag OR its organization's — same resolver the cap itself uses,
   // so this status can never disagree with the gate it is reporting on.
   const exempt = resolveGrandfathered(venue)
+  // Sólo se MUESTRA (panel, MCP): con una lectura incompleta del plan, el tope que se ve degrada como antes (planes libres, ola 12).
   const [cap, active, pending, suspendedTotal, suspended] = await Promise.all([
-    getVenueSeatCap(venueId),
+    getVenueSeatCap(venueId, prisma, undefined, { degradar: true }),
     getActiveSeatCount(venueId),
     getPendingInvitationCount(venueId),
     prisma.staffVenue.count({ where: APAGADOS_POR_EL_TOPE(venueId) }),
