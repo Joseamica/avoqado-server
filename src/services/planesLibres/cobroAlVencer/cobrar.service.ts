@@ -28,7 +28,7 @@ import { zonaValida } from '@/utils/datetime'
 import prisma from '@/utils/prismaClient'
 import { retry, shouldRetryDbConnectionError } from '@/utils/retry'
 import { diaLocal, mandarAviso, registrarAviso } from '../avisosDelPlan.service'
-import { COBRO_EN_CURSO, loQueVence, sigueEnSuPlan, type PlanQueManda } from '../planQueManda'
+import { loQueVence, PLAN_CLASICO_CON_TARJETA, sigueEnSuPlan, type PlanQueManda } from '../planQueManda'
 import { COMPRA_TERMINADA, tarjetaQueSigueLigada } from './tarjeta.service'
 
 const PAGINA = 50
@@ -138,25 +138,23 @@ async function cobrarUno(apunte: CobroAlVencer, ahora: Date): Promise<Desenlace>
 }
 
 /**
- * I1: los códigos 4xx de la cotización o la aceptación que NO son permanentes: un candado o una carrera (otro cobro, otra cotización, la
- * llave del otro proceso) o una lectura de Stripe que no se pudo hacer ahora. Todo otro 4xx (el plan ya no se vende, otra obligación
- * lo impide, un cambio programado…) daría lo mismo en la siguiente pasada. Lo que no es un `AppError` (la base, la red, Stripe) y los
- * 5xx y 429 son transitorios.
+ * I1: los errores que darían lo mismo en la siguiente pasada. Un 400 (lo pedido no es válido, p. ej. demasiadas sueltas) y los 409 de
+ * esta lista: otra obligación lo impide o pide revisión, un cambio programado en Stripe, Stripe le cobra otro plan, la oferta no es
+ * para este negocio, el Básico. Todo lo demás es transitorio y sigue para la siguiente pasada: la base, la red, Stripe, un 5xx, y los
+ * 409 de una carrera (otro cobro o compra en curso —la otra pasada del mismo apunte—, una cotización que cambió, una oferta que se
+ * está preparando) o de un estado que la siguiente pasada vuelve a leer (una cortesía recién dada).
  */
-const TRANSITORIOS = new Set([
-  COBRO_EN_CURSO,
-  'HYBRID_QUOTE_STALE',
-  'HYBRID_QUOTE_EXPIRED',
-  'HYBRID_KEY_REUSED',
-  'HYBRID_ACTIVATION_PENDING',
-  'HYBRID_FUNDING_UNVERIFIED',
+const PERMANENTES = new Set([
+  'OBLIGACIONES_INCOMPATIBLES',
+  'OBLIGACION_DESCONOCIDA',
+  'CAMBIOS_PROGRAMADOS',
+  PLAN_CLASICO_CON_TARJETA,
+  'HYBRID_OFFER_INELIGIBLE',
+  'HYBRID_BASIC_PLAN_ALIVE',
+  'HYBRID_BASIC_ALREADY',
 ])
 const esPermanente = (error: unknown): boolean =>
-  error instanceof AppError &&
-  error.statusCode >= 400 &&
-  error.statusCode < 500 &&
-  error.statusCode !== 429 &&
-  !TRANSITORIOS.has(error.code ?? '')
+  error instanceof AppError && (error.statusCode === 400 || (error.statusCode === 409 && PERMANENTES.has(error.code ?? '')))
 
 async function cotizarYAceptar(
   apunte: CobroAlVencer,

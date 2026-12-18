@@ -312,9 +312,10 @@ describe('cobrarApuntesVencidos', () => {
     expect(mockMandar).toHaveBeenCalledTimes(1)
   })
 
-  // I1 (revisión de r1): un error de la cotización o de la aceptación que daría lo mismo en la siguiente pasada (el plan ya no se vende,
-  // otra obligación lo impide, un cambio programado en Stripe) pasa el apunte a FALLO la primera vez, con el mismo COBRO_FALLIDO que una
-  // tarjeta que ya no está; uno transitorio (la base, la red, Stripe que no contesta, un cobro en curso) lo deja para la siguiente.
+  // I1 (revisión de r1): un error de la cotización o de la aceptación que daría lo mismo en la siguiente pasada (otra obligación lo
+  // impide, Stripe le cobra otro plan, lo pedido no es válido) pasa el apunte a FALLO la primera vez, con el mismo COBRO_FALLIDO que una
+  // tarjeta que ya no está; uno transitorio (la base, la red, Stripe que no contesta, una carrera con la otra pasada) lo deja para la
+  // siguiente.
   it('I1: un error permanente al cotizar o al aceptar: FALLO la primera vez, con COBRO_FALLIDO y su código en la bitácora', async () => {
     mockQuote.mockRejectedValueOnce(new AppError('Otro plan lo impide.', 409, true, 'OBLIGACIONES_INCOMPATIBLES'))
     expect(await cobrarApuntesVencidos(HACE_4_MIN)).toEqual({ cobrando: 0, vencidos: 0, pospuestos: 0, fallidos: 1 })
@@ -328,10 +329,15 @@ describe('cobrarApuntesVencidos', () => {
 
     apuntes = [apunte()]
     mockMandar.mockClear()
-    mockAccept.mockRejectedValueOnce(new AppError('Ya tiene un plan vigente.', 409, true, 'PLAN_LOCAL_VIGENTE'))
+    mockAccept.mockRejectedValueOnce(new AppError('Este negocio paga su plan con tarjeta.', 409, true, 'PLAN_CLASICO_CON_TARJETA'))
     expect(await cobrarApuntesVencidos(HACE_4_MIN)).toEqual({ cobrando: 0, vencidos: 0, pospuestos: 0, fallidos: 1 })
     expect(apuntes[0].estado).toBe('FALLO')
     expect(mockMandar).toHaveBeenCalledTimes(1)
+
+    apuntes = [apunte()]
+    mockQuote.mockRejectedValueOnce(new AppError('Demasiadas sueltas.', 400, true, 'DEMASIADAS_SUELTAS'))
+    expect(await cobrarApuntesVencidos(HACE_4_MIN)).toEqual({ cobrando: 0, vencidos: 0, pospuestos: 0, fallidos: 1 })
+    expect(apuntes[0].estado).toBe('FALLO')
   })
 
   it.each([
@@ -339,6 +345,11 @@ describe('cobrarApuntesVencidos', () => {
     ['Stripe que no contesta', Object.assign(new Error('timeout'), { type: 'StripeConnectionError', statusCode: 400 })],
     ['un 503 «inténtalo en unos minutos»', new AppError('No pudimos revisar.', 503, true, 'OBLIGATIONS_UNVERIFIED')],
     ['un cobro en curso (candado)', new AppError('Hay un cobro en curso.', 409, true, 'COBRO_EN_CURSO')],
+    ['la otra pasada del mismo apunte (candado)', new AppError('Ya hay una compra en curso.', 409, true, 'PURCHASE_IN_PROGRESS')],
+    ['una compra pendiente', new AppError('Ya hay una compra pendiente.', 409, true, 'HYBRID_PURCHASE_IN_PROGRESS')],
+    ['una oferta que se está preparando', new AppError('La oferta cambió.', 409, true, 'HYBRID_OFFER_UNAVAILABLE')],
+    ['una cortesía recién dada', new AppError('Ya tiene un plan vigente.', 409, true, 'PLAN_LOCAL_VIGENTE')],
+    ['un 409 sin código', new AppError('Este intento terminó.', 409, true)],
     ['la cotización cambió entre medio', new AppError('Revisa la cotización.', 409, true, 'HYBRID_QUOTE_STALE')],
     ['Stripe no dejó verificar el saldo', new AppError('No pudimos verificar.', 409, true, 'HYBRID_FUNDING_UNVERIFIED')],
   ])('I1: un error transitorio (%s) lo deja PENDIENTE para la siguiente pasada, sin correo', async (_caso, error) => {
