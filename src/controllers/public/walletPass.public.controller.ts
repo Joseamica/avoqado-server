@@ -1,6 +1,7 @@
 import { Request, Response, NextFunction } from 'express'
 import prisma from '../../utils/prismaClient'
 import { NotFoundError } from '../../errors/AppError'
+import { fichaVigente } from '../../services/dashboard/juntarFichas.service'
 import { issueApplePass } from '../../services/wallet/walletPass.service'
 import { buildAndSignPassForCustomer } from '../../services/wallet/issuePass.service'
 import { getPublicCardInfo } from '../../services/wallet/publicCardInfo.service'
@@ -33,11 +34,10 @@ export async function downloadApplePass(req: Request, res: Response, next: NextF
     // 🔴 Filtrado por venueId, no sólo por id. El slug es público: sin esto, el
     // slug de un negocio más un customerId ajeno emitiría una tarjeta con la marca
     // equivocada y filtraría que ese cliente existe.
-    const customer = await prisma.customer.findFirst({
-      where: { id: customerId, venueId: venue.id },
-      select: { id: true },
-    })
-    if (!customer) throw new NotFoundError('Cliente no encontrado')
+    // D13 (hz:95925cb6:D13): una liga vieja de una ficha que se juntó da el pase de la que quedó; una ficha eliminada no da pase.
+    const vigente = await fichaVigente(venue.id, customerId)
+    if (!vigente) throw new NotFoundError('Cliente no encontrado')
+    const customer = { id: vigente }
 
     // 🔴 UN solo lugar arma y firma el pase: `issuePass.service`. Lo usan esta
     // descarga y la actualización que pide Apple cuando el saldo cambia. Si cada
@@ -92,11 +92,10 @@ export async function downloadGooglePass(req: Request, res: Response, next: Next
 
     // 🔴 Filtrado por venueId, no sólo por id — misma razón que en Apple: el slug es
     // público y sin esto se filtraría la existencia de un cliente ajeno.
-    const customer = await prisma.customer.findFirst({
-      where: { id: customerId, venueId: venue.id },
-      select: { id: true },
-    })
-    if (!customer) throw new NotFoundError('Cliente no encontrado')
+    // D13 (hz:95925cb6:D13): una liga vieja de una ficha que se juntó da el pase de la que quedó; una ficha eliminada no da pase.
+    const vigente = await fichaVigente(venue.id, customerId)
+    if (!vigente) throw new NotFoundError('Cliente no encontrado')
+    const customer = { id: vigente }
 
     const emitido = await buildSaveJwt(venue.id, customer.id)
     if (!emitido) throw new NotFoundError('No se pudo generar la credencial')

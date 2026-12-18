@@ -53,7 +53,7 @@ describe('downloadApplePass', () => {
 
   it('responde con el MIME que hace que el iPhone abra Wallet', async () => {
     prismaMock.venue.findFirst.mockResolvedValue(VENUE as any)
-    prismaMock.customer.findFirst.mockResolvedValue({ id: 'c1' } as any)
+    prismaMock.customer.findFirst.mockResolvedValue({ id: 'c1', active: true, juntadaConId: null } as any)
     const res = fakeRes()
 
     await downloadApplePass(req('testarudo', 'c1'), res, jest.fn())
@@ -74,13 +74,40 @@ describe('downloadApplePass', () => {
 
   it('busca al cliente FILTRANDO por el venue, no sólo por id', async () => {
     prismaMock.venue.findFirst.mockResolvedValue(VENUE as any)
-    prismaMock.customer.findFirst.mockResolvedValue({ id: 'c1' } as any)
+    prismaMock.customer.findFirst.mockResolvedValue({ id: 'c1', active: true, juntadaConId: null } as any)
 
     await downloadApplePass(req('testarudo', 'c1'), fakeRes(), jest.fn())
 
     // Aislamiento de inquilinos: la regla dura del repo es que TODA query filtre
     // por venueId. Aquí además evita emitir con la marca de otro negocio.
     expect(prismaMock.customer.findFirst).toHaveBeenCalledWith(expect.objectContaining({ where: { id: 'c1', venueId: 'v1' } }))
+  })
+
+  it('D13: la liga vieja de una ficha que se juntó da el pase de la ficha que quedó', async () => {
+    prismaMock.venue.findFirst.mockResolvedValue(VENUE as any)
+    prismaMock.customer.findFirst
+      .mockResolvedValueOnce({ id: 'vieja', active: false, juntadaConId: 'queda' } as any)
+      .mockResolvedValueOnce({ id: 'queda' } as any)
+
+    await downloadApplePass(req('testarudo', 'vieja'), fakeRes(), jest.fn())
+
+    expect(prismaMock.customer.findFirst).toHaveBeenNthCalledWith(
+      2,
+      expect.objectContaining({ where: { id: 'queda', venueId: 'v1', active: true } }),
+    )
+    expect(prismaMock.walletPass.findFirst).toHaveBeenCalledWith(
+      expect.objectContaining({ where: expect.objectContaining({ customerId: 'queda' }) }),
+    )
+  })
+
+  it('D13: una ficha eliminada en el panel (dada de baja sin apuntador) no da pase', async () => {
+    prismaMock.venue.findFirst.mockResolvedValue(VENUE as any)
+    prismaMock.customer.findFirst.mockResolvedValue({ id: 'c1', active: false, juntadaConId: null } as any)
+    const next = jest.fn()
+
+    await downloadApplePass(req('testarudo', 'c1'), fakeRes(), next)
+
+    expect(next).toHaveBeenCalledWith(expect.objectContaining({ message: 'Cliente no encontrado' }))
   })
 
   it('un slug que no existe da 404, no una tarjeta en blanco', async () => {

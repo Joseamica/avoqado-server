@@ -224,6 +224,8 @@ async function revisarEnTx(tx: Prisma.TransactionClient, g: GrupoAJuntar): Promi
       )
       SELECT count(*)::int AS n FROM a JOIN b USING (o)`
     if (compartidas > 0) freno(s.id, 'la misma venta está en las dos fichas')
+    // Otra ficha ya apunta a ésta: juntarla haría una cadena y lo tardío de aquélla quedaría fuera del barrido.
+    if (await tx.customer.count({ where: { juntadaConId: s.id } })) freno(s.id, 'otra ficha ya está juntada con ésta')
   }
   return { frenos, queda, seVan }
 }
@@ -423,15 +425,14 @@ export async function juntarFichas(g: GrupoAJuntar, o: { motivo: string; actorSt
   return r
 }
 
-/** La ficha vigente de un id: si se juntó con otra, la que quedó. null si no existe en ese negocio. */
+/**
+ * La ficha vigente de un id, para lo que llega con un id viejo (la liga del pase): si se juntó con otra, la que quedó; null si no
+ * existe en ese negocio o está dada de baja sin apuntador (eliminada en el panel). Juntar frena las cadenas, así que es un salto.
+ */
 export async function fichaVigente(venueId: string, customerId: string): Promise<string | null> {
-  let id = customerId
-  // Las cadenas frenan al juntar (`otra ficha ya está juntada con ésta`), así que basta un salto; tres por si acaso.
-  for (let saltos = 0; saltos < 3; saltos++) {
-    const c = await prisma.customer.findFirst({ where: { id, venueId }, select: { id: true, juntadaConId: true } })
-    if (!c) return null
-    if (!c.juntadaConId) return c.id
-    id = c.juntadaConId
-  }
-  return id
+  const c = await prisma.customer.findFirst({ where: { id: customerId, venueId }, select: { active: true, juntadaConId: true } })
+  if (!c) return null
+  if (!c.juntadaConId) return c.active ? customerId : null
+  const queda = await prisma.customer.findFirst({ where: { id: c.juntadaConId, venueId, active: true }, select: { id: true } })
+  return queda?.id ?? null
 }
