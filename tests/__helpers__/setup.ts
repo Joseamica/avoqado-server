@@ -242,6 +242,8 @@ const prismaMock: any = {
   capabilityGrant: createMockModel(),
   contratoLocal: createMockModel(),
   toqueDeFuncionCerrada: createMockModel(),
+  avisoDelPlan: createMockModel(),
+  intentoDePago: createMockModel(),
   hybridCampaign: createMockModel(),
   hybridPurchase: createMockModel(),
   hybridContract: createMockModel(),
