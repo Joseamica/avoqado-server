@@ -1,6 +1,6 @@
 import { exigirClienteVivo } from '@/services/customers/clienteVivo'
 
-const db = (ficha: { active: boolean } | null) => ({ $queryRaw: jest.fn().mockResolvedValue(ficha ? [ficha] : []) })
+const db = (ficha: { active: boolean } | null) => ({ $queryRaw: jest.fn().mockResolvedValue(ficha ? [ficha] : []) }) as any
 
 describe('exigirClienteVivo (hz:575c6f3a:D1)', () => {
   it('deja pasar a una ficha viva de este negocio, leída con candado compartido y por negocio', async () => {
