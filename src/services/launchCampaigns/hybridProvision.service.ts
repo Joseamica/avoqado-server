@@ -108,9 +108,10 @@ export async function provisionHybridPurchase(venueId: string, purchaseId: strin
     )
   )
     throw new ConflictError('No pudimos verificar los precios aceptados.', 'HYBRID_PRICE_MISMATCH')
-  // Codex b1e r1 #3: la compra de un apunte (sin `offerVersion` en su cotización) usa la versión que guardó el apunte.
+  // Codex b1e r1 #3: la compra de un apunte (sin `offerVersion` en su cotización) usa la versión que guardó el apunte (del MISMO
+  // negocio: revisión de la ola r1, M5).
   const delApunte = purchase.cobroAlVencerId
-    ? await prisma.cobroAlVencer.findUnique({ where: { id: purchase.cobroAlVencerId }, select: { ofertaNumero: true } })
+    ? await prisma.cobroAlVencer.findFirst({ where: { id: purchase.cobroAlVencerId, venueId }, select: { ofertaNumero: true } })
     : null
   const v2 = await identidadesV2(quote, publications, quote.offerVersion ?? delApunte?.ofertaNumero ?? undefined)
   const metadata = { kind: 'HYBRID_PURCHASE', hybridPurchaseId: purchaseId, venueId, quoteHash: purchase.quoteHash }

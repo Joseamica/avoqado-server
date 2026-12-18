@@ -288,6 +288,17 @@ describe('E6 · el paso que cobra la compra de un apunte', () => {
     expect(mockMandar).toHaveBeenCalledWith('venue', 'COBRO_FALLIDO', EL_4_ENE, { importeCents: undefined })
   })
 
+  // Revisión de la ola r1, M5: la versión de la oferta se lee del apunte DEL NEGOCIO de la compra (filtro de tenant); el de otro
+  // negocio con el mismo id no aporta su versión.
+  it('M5: la versión guardada del apunte se lee con el negocio de la compra', async () => {
+    await expect(provisionHybridPurchase('venue', 'purchase')).resolves.toMatchObject({ status: 'ACTIVATION_PENDING' })
+    const deLaVersion = [
+      ...(prismaMock.cobroAlVencer.findUnique as jest.Mock).mock.calls,
+      ...(prismaMock.cobroAlVencer.findFirst as jest.Mock).mock.calls,
+    ].filter(([a]: any) => a?.select?.ofertaNumero)
+    expect(deLaVersion).toEqual([[{ where: { id: 'apunte', venueId: 'venue' }, select: { ofertaNumero: true } }]])
+  })
+
   it('el plazo pasa DENTRO de la llamada, mientras recover espera: perform no llama invoices.pay', async () => {
     jest.setSystemTime(ANTES_DEL_CORTE)
     // `recover` lee la factura (lento): cuando contesta ya pasó el corte. `perform` vuelve a mirar el reloj.

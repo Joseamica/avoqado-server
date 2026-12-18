@@ -367,7 +367,9 @@ describe('Planes libres E3: los contratos de un plan v2 (línea PLAN:<id>)', () 
 
   it('(Codex b1e r1 #3) la compra de un apunte: la versión que guardó el apunte, aunque una más nueva liste la misma publicación', async () => {
     prismaMock.hybridPurchase.findUnique.mockResolvedValue({ ...conPlan(), cobroAlVencerId: 'cav_1' })
-    prismaMock.cobroAlVencer.findUnique.mockResolvedValue({ ofertaNumero: 3 } as any)
+    // M5: el apunte se lee con el negocio de la compra (el de otro negocio con el mismo id no cuenta).
+    prismaMock.cobroAlVencer.findFirst.mockImplementation((async ({ where }: any) =>
+      where.id === 'cav_1' && where.venueId === 'venue' ? { ofertaNumero: 3 } : null) as never)
     prismaMock.hybridContract.findMany.mockResolvedValue([{ ...guardado, planId: 'BASICO_2', ofertaNumero: 3, seatCap: 3 }])
     await provisionHybridPurchase('venue', 'purchase')
     expect(filas()[0]).toMatchObject({ ofertaNumero: 3 })
