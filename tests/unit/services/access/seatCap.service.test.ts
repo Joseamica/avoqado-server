@@ -13,6 +13,19 @@ jest.mock('@/services/planesLibres/planQueManda', () => ({
   ...jest.requireActual('@/services/planesLibres/planQueManda'),
   contratosNuevosQueMandan: jest.fn(async () => new Map()),
 }))
+// Coherencia #10: el interruptor de planes libres y la oferta vigente que lee el texto del tope (apagado y sin v2, como en develop).
+let mockListos = false
+jest.mock('@/services/billing/planesLibresListos', () => ({
+  ...jest.requireActual('@/services/billing/planesLibresListos'),
+  get PLANES_LIBRES_LISTOS() {
+    return mockListos
+  },
+}))
+const mockVigenteV2 = jest.fn(async (): Promise<unknown> => null)
+jest.mock('@/services/billing/nombresDeLosPlanes', () => ({
+  ...jest.requireActual('@/services/billing/nombresDeLosPlanes'),
+  vigenteV2ParaMostrar: () => mockVigenteV2(),
+}))
 jest.mock('../../../../src/utils/prismaClient', () => ({
   __esModule: true,
   default: {
@@ -253,5 +266,64 @@ describe('topeYContrato (C1, r9 #6): el tope y el contrato nuevo que lo dio, sin
     setup({ exempt: false, tier: null, seats: 0 })
     expect(await topeYContrato('v', prisma as never)).toEqual({ cap: FREE_TIER_SEAT_CAP })
     expect(mandan).not.toHaveBeenCalled()
+  })
+})
+
+// Coherencia B1 r1 #10: con una v2 y el interruptor prendido, el texto del tope nombra el primer plan a la venta (por rango) que da
+// más usuarios, con la oferta que ya lee `src/mcp/planGate.ts`; apagado o con la v1, el texto de hoy.
+describe('coherencia #10: el plan que sube el tope', () => {
+  const { definicionV2DePrueba } = jest.requireActual<typeof import('@tests/__helpers__/planOfferFixtures')>(
+    '@tests/__helpers__/planOfferFixtures',
+  )
+  const DE_HOY =
+    'Llegaste al límite de 2 usuarios del plan Gratis (incluye invitaciones pendientes). Mejora a Pro para agregar usuarios ilimitados.'
+  const conV2 = (cambiar: (d: ReturnType<typeof definicionV2DePrueba>) => void = () => undefined) => {
+    const d = definicionV2DePrueba()
+    cambiar(d)
+    mockVigenteV2.mockResolvedValue({ number: 4, definition: d })
+  }
+  const mensaje = async () => {
+    setup({ exempt: false, tier: null, seats: 2, pending: 0 })
+    return (await assertCanAddSeat('v', { db: prisma }).catch((e: Error) => e))!.message
+  }
+  afterEach(() => {
+    mockListos = false
+    mockVigenteV2.mockReset().mockResolvedValue(null)
+  })
+
+  it('prendido: el primer plan a la venta con más usuarios (Básico, hasta 3)', async () => {
+    mockListos = true
+    conV2()
+    expect(await mensaje()).toBe(
+      'Llegaste al límite de 2 usuarios del plan Gratis (incluye invitaciones pendientes). Mejora a Básico para tener hasta 3 usuarios.',
+    )
+  })
+
+  it('prendido con Básico retirado y Pro renombrado: el nombre de la vigente, sin tope', async () => {
+    mockListos = true
+    conV2(d => {
+      d.planes[1].estado = 'RETIRADO'
+      d.planes[2].displayName = 'Pro Max'
+    })
+    expect(await mensaje()).toBe(
+      'Llegaste al límite de 2 usuarios del plan Gratis (incluye invitaciones pendientes). Mejora a Pro Max para agregar usuarios ilimitados.',
+    )
+  })
+
+  it('prendido sin ningún plan a la venta que suba el tope: «Escríbenos»', async () => {
+    mockListos = true
+    conV2(d => d.planes.slice(1).forEach(p => (p.estado = 'RETIRADO')))
+    expect(await mensaje()).toBe(
+      'Llegaste al límite de 2 usuarios del plan Gratis (incluye invitaciones pendientes). Escríbenos para agregar más usuarios.',
+    )
+  })
+
+  it('apagado (aunque haya una v2) o con la v1: el texto de hoy, byte por byte', async () => {
+    conV2(d => (d.planes[2].estado = 'RETIRADO'))
+    expect(await mensaje()).toBe(DE_HOY)
+    expect(mockVigenteV2).not.toHaveBeenCalled()
+    mockListos = true
+    mockVigenteV2.mockResolvedValue(null)
+    expect(await mensaje()).toBe(DE_HOY)
   })
 })

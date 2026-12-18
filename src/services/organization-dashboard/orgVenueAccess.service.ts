@@ -10,7 +10,7 @@ import {
 import { pinQueConserva } from '@/services/organization-dashboard/pinQueConserva'
 import type { TerminalActor } from '@/services/dashboard/terminals.superadmin.service'
 import { BadRequestError, ConflictError, ForbiddenError } from '@/errors/AppError'
-import { canAddSeat, lockSeatCap, SEAT_CAP_REACHED_CODE } from '@/services/access/seatCap.service'
+import { canAddSeat, comoSubirElTope, lockSeatCap, SEAT_CAP_REACHED_CODE } from '@/services/access/seatCap.service'
 
 /**
  * Org-scoped wrappers around the venue-access service. Every venue touched by an
@@ -49,10 +49,12 @@ async function respetarElTope(tx: Prisma.TransactionClient, venueId: string, gra
   const nuevos = grants.filter(g => g.role !== StaffRole.SUPERADMIN && !yaEstan.some(f => f.staffId === g.staffId)).length
   if (current + nuevos <= cap) return
   const libres = Math.max(cap - current, 0)
+  // Coherencia B1 r1 #10: el mismo «cómo subir el tope» que al invitar; sin él (apagado o con la v1), el texto de hoy.
+  const subir = await comoSubirElTope(cap)
   throw new ForbiddenError(
     libres === 0
-      ? `Llegaste al límite de ${cap} usuarios de tu plan en esta sucursal (incluye invitaciones pendientes). Mejora a Pro para agregar usuarios ilimitados.`
-      : `En esta sucursal ${libres === 1 ? 'sólo cabe 1 persona más' : `sólo caben ${libres} personas más`}: tu plan permite ${cap} usuarios (incluye invitaciones pendientes). Quita a alguien de la lista o mejora a Pro.`,
+      ? `Llegaste al límite de ${cap} usuarios de tu plan en esta sucursal (incluye invitaciones pendientes). ${subir ?? 'Mejora a Pro para agregar usuarios ilimitados.'}`
+      : `En esta sucursal ${libres === 1 ? 'sólo cabe 1 persona más' : `sólo caben ${libres} personas más`}: tu plan permite ${cap} usuarios (incluye invitaciones pendientes). ${subir ? `Quita a alguien de la lista. ${subir}` : 'Quita a alguien de la lista o mejora a Pro.'}`,
     SEAT_CAP_REACHED_CODE,
   )
 }
