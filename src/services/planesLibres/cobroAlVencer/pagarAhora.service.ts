@@ -32,8 +32,6 @@ import { cerrarCompraDeApunte } from '@/services/launchCampaigns/hybridProvision
 import { reconcileHybridPurchase } from '@/services/launchCampaigns/hybridLifecycle.service'
 import { apunteCambio } from '../compraDePlan.service'
 import { COBRO_EN_CURSO, esDeEsteCiclo, estadoDelPlan, masGracia, MENSAJE_COBRO_EN_CURSO } from '../planQueManda'
-// Puente mientras «Tu plan» lo importa de aquí; se quita en el paso de borrados.
-export { esDeEsteCiclo }
 
 export type PagoAhora = { tipo: 'FACTURA'; url: string } | { tipo: 'COMPRA'; quoteId: string; quoteHash: string }
 

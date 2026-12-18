@@ -800,19 +800,6 @@ export async function estadoDelPlan(venueId: string, ahora: Date, db: Db = prism
   return { ...vence, obligacion: await obligacionDe(venueId, l, vence, ahora, db) }
 }
 
-/**
- * Coherencia B1 r1 #9: «¿se renueva sola?», la ÚNICA pregunta de «Tu plan» y de los correos del plan. La tarjeta automática viva es un
- * contrato v2 sin terminar ni baja programada (lo que E4 revisa antes de guardar una tarjeta). Con una cortesía encima, el correo no
- * ofrece pagar a mano lo que la tarjeta ya cobra.
- */
-export function tarjetaAutomaticaViva(venueId: string, db: Db = prisma) {
-  return db.hybridContract.findFirst({
-    where: { venueId, planId: { not: null }, endedAt: null, cancelAt: null },
-    orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
-    select: { id: true, stripeSubscriptionId: true, planId: true, publication: { select: { definition: true } } },
-  })
-}
-
 export async function sigueEnSuPlan(venueId: string, ahora: Date, db: Db = prisma): Promise<boolean> {
   const fin = await finDeCobertura(venueId, ahora, db)
   return fin !== null && ahora < masGracia(fin)
