@@ -58,7 +58,8 @@ En ChatGPT los pasos son equivalentes desde su sección de aplicaciones o conect
 
 - **«Correo o contraseña incorrectos»:** si abriste tu cuenta con Google, no tienes contraseña de Avoqado. Toca **Continuar con Google** y elige esa misma cuenta. Si no ves ese botón, entra a dashboard.avoqado.io con Google en ese mismo navegador y vuelve a pulsar **Conectar** en tu asistente.
 - **«Esta cuenta todavía no está ligada a Google»:** entra con tu correo y contraseña.
-- **«No encontramos una cuenta de Avoqado con ese correo»:** elegiste otra cuenta de Google. Toca **Continuar con Google** otra vez y elige el correo con el que entras a Avoqado.
+- **«No encontramos una cuenta de Avoqado con ese correo»:** si ya entras a Avoqado, elegiste otra cuenta de Google: toca **Continuar con Google** otra vez y elige el correo con el que entras. Si te invitaron, primero acepta la invitación desde tu correo. Si eres el dueño y todavía no tienes cuenta, créala en dashboard.avoqado.io.
+- **«No se pudo conectar»:** si la página dice «Recarga esta página», recárgala. Si dice «Intenta de nuevo», no la recargues: toca otra vez **Continuar con Google** o el botón que ibas a usar.
 - **«Este intento ya no sirve»:** regresa a Claude o ChatGPT y vuelve a pulsar **Conectar**.
 - **«No encuentro una sucursal»:** la conexión sólo ve la organización que elegiste y las sucursales donde tu usuario tiene acceso. Revisa tus permisos en **Configuración > Roles y permisos** o desconecta y vuelve a conectar eligiendo la otra organización.
 - **«Me dice que necesito otro plan»:** la función depende del plan del negocio o de un módulo apagado. El mensaje indica cuál.

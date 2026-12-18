@@ -1,4 +1,4 @@
-import express, { type Request, type Response, type Express, type NextFunction } from 'express'
+import express, { type Request, type Response, type Express, type ErrorRequestHandler, type NextFunction } from 'express'
 import cookieParser from 'cookie-parser'
 import { createHash } from 'crypto'
 import { mcpAuthRouter, mcpAuthMetadataRouter, createOAuthMetadata } from '@modelcontextprotocol/sdk/server/auth/router.js'
@@ -132,7 +132,8 @@ function approveHandler() {
     let consent
     try {
       consent = await validateAuthorizationRequest(req.query)
-    } catch {
+    } catch (error) {
+      if (!(error instanceof OAuthError)) throw error
       return res.status(400).send('Invalid OAuth parameters')
     }
     const staffId = token ? await verifyOrgPickToken(token, consent.requestHash) : null
@@ -275,10 +276,9 @@ function approveHandler() {
         try {
           activeOrg = await resolveActiveOrganizationId(staffId) // venue-level fallback (e.g. Mindform owner)
         } catch (e) {
+          if (!esSinOrganizacion(e)) throw e
           logger.warn(`[MCP OAuth] no active organization for staff ${staffId}`, { mcpOAuth: true, staffId, error: (e as Error).message })
-          return reRender(
-            esSinOrganizacion(e) ? 'Tu cuenta no tiene una organización ni local activo.' : 'No se pudo conectar. Intenta de nuevo.',
-          )
+          return reRender('Tu cuenta no tiene una organización ni local activo.')
         }
       }
     }
@@ -370,6 +370,18 @@ function confidentialClientAuthGuard() {
   return router
 }
 
+/**
+ * Una falla NUESTRA (la base) en las páginas del conector se dice en español y se puede repetir, en vez del JSON del manejador
+ * global. Llega aquí por `express-async-errors` (app.ts). Lo demás (`/token`, un cuerpo mal formado) sigue en el global.
+ */
+const fallaDelConector: ErrorRequestHandler = (e, req, res, next) => {
+  if (res.headersSent || (e?.status ?? 500) < 500) return next(e)
+  logger.error('[MCP OAuth] error inesperado', { mcpOAuth: true, ruta: req.baseUrl + req.path, error: e?.message })
+  if (req.get('X-Mcp-Submit') === 'fetch') return res.status(500).json({ error: 'No se pudo conectar. Intenta de nuevo.' })
+  const aviso = 'No se pudo conectar. Recarga esta página para intentarlo de nuevo.'
+  return res.status(500).send(renderLoginPage({ clientId: '', redirectUri: '', codeChallenge: '' }, { aviso }))
+}
+
 /** Mount the full customer-MCP OAuth surface at the app root. Call ONCE in app.ts. */
 export function mountCustomerMcpAuth(app: Express): void {
   mountMcpSecurity(app)
@@ -391,6 +403,7 @@ export function mountCustomerMcpAuth(app: Express): void {
   app.use(googleParaElConector())
   // Our consent-form target.
   app.use(approveHandler())
+  app.use(['/authorize', '/mcp-oauth'], fallaDelConector)
   // Same authorization server; separate protected-resource discovery for the directory catalog.
   app.use(
     mcpAuthMetadataRouter({

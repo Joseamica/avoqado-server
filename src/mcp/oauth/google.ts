@@ -126,16 +126,8 @@ export function googleParaElConector() {
         const aviso = 'Este intento ya no sirve. Regresa a tu asistente (Claude, ChatGPT…) y vuelve a conectar Avoqado.'
         return res.status(403).send(renderLoginPage({ clientId: '', redirectUri: '', codeChallenge: '' }, { aviso }))
       }
-      let peticion: Awaited<ReturnType<typeof leerPeticion>>
-      try {
-        peticion = await leerPeticion(Object.fromEntries(new URLSearchParams(intento.q)))
-      } catch (e) {
-        // Aquí el código de Google sigue sin usarse y la cookie sigue puesta: recargar repite el mismo intento.
-        logger.error('[MCP OAuth] Google: error inesperado', { mcpOAuth: true, error: (e as Error).message })
-        const aviso = 'No se pudo conectar. Recarga esta página para intentarlo de nuevo.'
-        return res.status(500).send(renderLoginPage({ clientId: '', redirectUri: '', codeChallenge: '' }, { aviso }))
-      }
-      res.clearCookie(COOKIE, OPCIONES)
+      const peticion = await leerPeticion(Object.fromEntries(new URLSearchParams(intento.q)))
+      res.clearCookie(COOKIE, OPCIONES) // después de leer la petición: si eso falla, recargar repite el mismo intento
       if (!peticion) return res.status(400).send('Invalid OAuth parameters')
       const { pagina, requestHash } = peticion
       const { code } = req.query

@@ -752,7 +752,7 @@
       ]
     },
     "dashboard/configuracion/conectar-avoqado-con-claude-o-chatgpt": {
-      "sha256": "e8e1646a95fe7e6002d78287ab2a27fd64b0d96e01e9fa2c2834636751930833",
+      "sha256": "54f921d13850fb71ec279271952b60cdb32a385b28ce0ca2de2b12964dfd7d5b",
       "requiredPermissions": []
     },
     "dashboard/configuracion/configurar-datos-local": {

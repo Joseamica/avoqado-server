@@ -33,6 +33,7 @@ jest.mock('../../../src/utils/passwordChangeGuard', () => ({
 
 import { createHash } from 'crypto'
 import express from 'express'
+import 'express-async-errors' // como app.ts
 import request from 'supertest'
 import { MCP_DIRECTORY_RESOURCE_URL, MCP_ISSUER_URL } from '../../../src/mcp/oauth/config'
 import { mountCustomerMcpAuth } from '../../../src/mcp/oauth/router'
@@ -377,6 +378,46 @@ describe('la confirmación y el final', () => {
       }),
     )
     expect(createAuthCode.mock.calls[0][0].grantedAt.getTime()).toBeLessThanOrEqual(canjeadoEn)
+  })
+
+  describe('la base falla un segundo: la página lo dice, no culpa a la petición y se puede repetir (Codex r3 #1)', () => {
+    const CAIDA = new Error('connect ECONNREFUSED 10.0.0.1')
+    const aprobar = (cuerpo: object) =>
+      request(app)
+        .post('/mcp-oauth/approve')
+        .set('Origin', MCP_ISSUER_URL.origin)
+        .set('X-Mcp-Submit', 'fetch')
+        .type('form')
+        .send(cuerpo)
+        .timeout(2000)
+
+    it.each([
+      ['el asistente', () => getClient.mockRejectedValueOnce(CAIDA)],
+      ['sus organizaciones', () => db.staffOrganization.findMany.mockRejectedValueOnce(CAIDA)],
+      ['su cuenta', () => db.staff.findUnique.mockRejectedValueOnce(CAIDA)],
+    ])('al abrir la confirmación, buscando %s: pide recargar y al recargar sale', async (_que, caer) => {
+      const { headers } = await irYVolver()
+      caer()
+      const falla = await request(app).get(headers.location).timeout(2000)
+      expect(falla.status).toBe(500)
+      expect(falla.text).toContain('Recarga esta página')
+      expect(falla.text).not.toMatch(/ECONNREFUSED|Invalid OAuth/)
+
+      const bien = await request(app).get(headers.location)
+      expect(bien.text).toContain('Conectar como')
+    })
+
+    it.each([
+      ['sus organizaciones', () => db.staffOrganization.findMany.mockRejectedValueOnce(CAIDA)],
+      ['dónde guardar el permiso', () => createAuthCode.mockRejectedValueOnce(CAIDA)],
+    ])('al tocar «Conectar como», buscando %s: lo dice ahí mismo y el siguiente toque conecta', async (_que, caer) => {
+      const cuerpo = campos((await abrirConfirmacion()).text)
+      caer()
+      const falla = await aprobar(cuerpo)
+      expect(falla.status).toBe(500)
+      expect(falla.body).toEqual({ error: 'No se pudo conectar. Intenta de nuevo.' })
+      expect((await aprobar(cuerpo)).body.redirect).toContain('code=codigo')
+    })
   })
 
   it('🔴 el pase de una petición no sirve para otra (otra app, otro regreso u otro catálogo)', async () => {
