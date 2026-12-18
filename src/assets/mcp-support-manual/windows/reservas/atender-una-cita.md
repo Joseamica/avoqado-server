@@ -9,8 +9,10 @@ requiredPermissions:
 featureCode: RESERVATIONS
 gateKind: FEATURE
 sourceRepo: avoqado-android
-sourceRef: da84a4f7d7a857ce4390d8402c2c1f62ce92a147
+sourceRef: bfda4502c81fd08cbe1faa0076df61159a2791cf
 keywords:
+  - no se cobró la cita
+  - ya se pagó en la cuenta
   - confirmar cita
   - check-in
   - registrar llegada
@@ -55,6 +57,8 @@ keywords:
 - Ese pago no se devuelve desde la caja: en *Ventas*, *Emitir reembolso* y *Cambio*, si te salen, están apagados (en una versión anterior, el aviso sale al intentarlo) y dice «Este pago se hizo en línea al reservar: se devuelve desde la reservación (deshaz la llegada y cancélala), no desde la caja.». Al cancelar, se regresa o no según la política de cancelación del negocio: no le prometas el dinero antes. Deshacer la llegada todavía no tiene botón en el POS ni en el panel: pide que lo haga una persona del equipo de Avoqado. Si la cuenta ya tiene otro cobro, primero reembolsa ese cobro.
 - Si al cobrar sale «Esta reservación ya trae un anticipo pagado en línea. Marca su llegada («Llegó») y cobra su cuenta: ahí ya viene descontado.», no la cobres como venta nueva: toca *Check-in* en la cita y cobra la cuenta que se abre.
 - Si al cobrar una cita sale «Esta cita ya tiene su cuenta …: cóbrala ahí.» o «La cuenta de esta cita ya se juntó con la cuenta …, donde va su servicio: cóbrala ahí.», no la cobres como venta nueva: en *Más*, *Cuentas*, abre la cuenta con ese número y cóbrala ahí, que ya trae el servicio. Si el aviso dice que ya se pagó, no se cobra otra vez: lo que vendas de más va en una venta nueva.
+- Ese aviso sale como «No se cobró» en cuanto tocas *Cobrar*, antes de elegir cómo pagar, y su único botón es *Volver al carrito*: no recibas el dinero ahí. Sin internet no sale y se cobra como siempre. En una versión anterior sale hasta después de elegir cómo pagar, como «Error en el pago».
+- Si además dice «Si ya recibiste el dinero, no quedó registrado.», ese dinero no entró a ninguna venta: si la cuenta del aviso todavía debe, cóbrala con él; si ya estaba pagada, regrésaselo.
 
 ## Sin internet
 
