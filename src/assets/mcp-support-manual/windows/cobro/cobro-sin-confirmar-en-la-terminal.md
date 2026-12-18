@@ -9,7 +9,7 @@ requiredPermissions:
 money: true
 versionMin: 2.25.32
 sourceRepo: avoqado-android
-sourceRef: c07a2bbebf453598963bf96f3208f66193dd5efb
+sourceRef: f967721ddf18e94f91da66aae8f75290dfc7d4d9
 keywords:
   - cobro sin confirmar
   - terminal ocupada
@@ -19,6 +19,12 @@ keywords:
   - cobro pendiente
   - reintentar el cobro
   - la terminal no contesta
+  - no me deja cobrar
+  - ya se cobró con tarjeta
+  - esta venta ya se cobró
+  - revisando el cobro anterior
+  - carrito guardado ya cobrado
+  - no me deja restaurar el carrito
 ---
 
 ## Antes de empezar
@@ -42,6 +48,9 @@ Si la terminal no contesta, espera sin cobrar de otra forma: el POS deja de espe
 - Si aparece «Esta venta tiene un cobro pendiente de confirmar.», otra terminal tampoco sirve: toca *Revisar ese cobro* si aparece.
 - Si aparece «La terminal reporta este cobro sin terminar…» al confirmar, no lo cobres otra vez: espera a que la terminal termine y vuelve a intentarlo; si no termina, una persona tiene que revisarlo.
 - Si aparece «Tu sesión se renovó. Vuelve a confirmar que no se cobró.», toca otra vez *No se cobró*.
+- Si al tocar *Cobrar* sale «Revisando el cobro anterior…» («Esta venta ya se mandó a la terminal. Vemos si la tarjeta la pagó.»), espera hasta 5 segundos: el POS le pregunta a Avoqado si la tarjeta de esa venta sí cobró. Si cierras esa ventana, no se cobra y el carrito se queda como estaba. Con *Pagar después* también pregunta primero, hasta 5 segundos.
+- Si sale la ventana «Esta venta ya se cobró» con «Esta venta ya se cobró con tarjeta el … Búscala en Ventas y, si falta una parte, cóbrala desde Pedidos. Si agregaste productos después, vacía el carrito y vuelve a ponerlos.», la tarjeta sí pagó esa venta (el banco la aprobó tarde): no la cobres otra vez ni la dejes para después. Búscala en *Ventas* (si tu puesto tiene «Ventas»); si falta una parte, cóbrala desde *Pedidos*; si agregaste productos después, vacía el carrito y vuelve a ponerlos. En la pantalla de cobro sale sin *Reintentar*: toca *Volver al carrito*. Con *Pagar después* sale como «No se pudo diferir el pago» con ese mismo texto.
+- Si en *Carritos guardados* un carrito dice «Ya se cobró con tarjeta el …: búscalo en Ventas.», la tarjeta sí pagó esa venta: *Restaurar* no la restaura y sale «No se puede restaurar» con «Este carrito ya se cobró con tarjeta el … Búscalo en Ventas. Si falta cobrar una parte, cóbrala desde Pedidos.». No la cobres otra vez. Una venta de *Pagar después* que esperaba su turno puede volver ahí con ese mismo aviso.
 
 ## Sin internet
 
