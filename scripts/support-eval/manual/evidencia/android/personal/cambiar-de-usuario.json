@@ -1,7 +1,7 @@
 {
   "pagina": "android/personal/cambiar-de-usuario",
   "sourceRepo": "avoqado-android",
-  "sourceRef": "f967721ddf18e94f91da66aae8f75290dfc7d4d9",
+  "sourceRef": "81dcf3b7ffb7d8dc98210be534cca3a1d95f4346",
   "version": "2.25.42",
   "pasos": [
     {
@@ -13,13 +13,13 @@
     {
       "paso": 1,
       "archivo": "app/src/main/java/com/avoqado/pos/settings/MoreMenuScreen.kt",
-      "linea": 1629,
+      "linea": 1648,
       "cita": "text = \"Cambiar usuario\","
     },
     {
       "paso": 1,
       "archivo": "app/src/main/java/com/avoqado/pos/settings/MoreMenuScreen.kt",
-      "linea": 1621,
+      "linea": 1640,
       "cita": ".clickable(onClick = onSwitchUser)"
     },
     {
@@ -73,19 +73,19 @@
     {
       "paso": 3,
       "archivo": "app/src/main/java/com/avoqado/pos/settings/MoreMenuScreen.kt",
-      "linea": 1433,
+      "linea": 1452,
       "cita": "onTabsShouldRefresh()"
     },
     {
       "paso": 4,
       "archivo": "app/src/main/java/com/avoqado/pos/settings/MoreMenuScreen.kt",
-      "linea": 1649,
+      "linea": 1668,
       "cita": "text = \"Cerrar sesión\","
     },
     {
       "paso": 4,
       "archivo": "app/src/main/java/com/avoqado/pos/settings/MoreMenuScreen.kt",
-      "linea": 1641,
+      "linea": 1660,
       "cita": ".clickable(onClick = onLogout)"
     }
   ],
@@ -107,7 +107,7 @@
     {
       "ruta": "Antes: «Cambiar usuario» en Más para todos",
       "archivo": "app/src/main/java/com/avoqado/pos/settings/MoreMenuScreen.kt",
-      "linea": 1607
+      "linea": 1626
     },
     {
       "ruta": "Paso 3: la venta pasa a nombre de quien entra",
@@ -157,22 +157,32 @@
     {
       "ruta": "Problema: con tu propio PIN la venta a medias no se borra (la pantalla no se rehace)",
       "archivo": "app/src/main/java/com/avoqado/pos/settings/MoreMenuScreen.kt",
-      "linea": 1431
+      "linea": 1450
     },
     {
       "ruta": "Problema: la pantalla sólo se rehace si entró otra persona o cambió algo que ella no escucha",
       "archivo": "app/src/main/java/com/avoqado/pos/auth/presentation/AppState.kt",
-      "linea": 703
+      "linea": 738
     },
     {
       "ruta": "Problema: la venta a medias conserva su vendedor y la siguiente sale a nombre de quien entró",
       "archivo": "app/src/main/java/com/avoqado/pos/pos/presentation/cart/CartViewModel.kt",
-      "linea": 4375
+      "linea": 4458
     },
     {
       "ruta": "Problema: sin venta a medias, «Vendiendo» vuelve a ser quien entró al abrir la venta",
       "archivo": "app/src/main/java/com/avoqado/pos/pos/presentation/checkout/CheckoutScreen.kt",
       "linea": 210
+    },
+    {
+      "ruta": "Problema: entra otra persona con su PIN y la venta a medias de «Cobrar» queda en «Carritos guardados» con su aviso",
+      "archivo": "app/src/main/java/com/avoqado/pos/pos/presentation/cart/CartViewModel.kt",
+      "linea": 781
+    },
+    {
+      "ruta": "Problema: con un cobro parcial, «Cambiar usuario» dice «Venta a medias» antes del PIN",
+      "archivo": "app/src/main/java/com/avoqado/pos/settings/MoreMenuScreen.kt",
+      "linea": 1429
     }
   ],
   "aparato": {
