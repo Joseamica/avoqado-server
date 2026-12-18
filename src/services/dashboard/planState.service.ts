@@ -36,7 +36,7 @@ import { isLastDiscountedPeriod } from '../billing/ultimoPeriodoConDescuento'
 import { BASIC_PLAN_DEFINITION_WHERE, isBasicPlanDefinition } from '@/services/launchCampaigns/basicPlanAccess'
 import { activeGrantWhere } from '@/services/access/capabilityGrants.service'
 import { numeroDeLaVigente } from '../billing/planOffer'
-import { nombresDeLosPlanes, type NombresDeLosPlanes } from '../billing/nombresDeLosPlanes'
+import { nombresDeLosPlanes, vigenteV2ParaMostrar, type NombresDeLosPlanes } from '../billing/nombresDeLosPlanes'
 import { exigirCompraNuevaPermitida } from '../billing/cotizacionDeLaOferta'
 import { contratosNuevosQueMandan, finDeGraciaDe, type PlanQueManda } from '@/services/planesLibres/planQueManda'
 import { PLANES_LIBRES_LISTOS } from '@/services/billing/planesLibresListos'
@@ -551,8 +551,9 @@ export async function getPlanStateYSuscripcion(
   const { conContratosNuevos, ...deHoy } = await estadoClasico(venueId, options)
   // B4: un negocio grandfathered se queda como hoy (la exención va antes de leer contratos nuevos).
   if (deHoy.planState.grandfathered) return deHoy
-  // E9 (Important #3): los botones de «Tu plan» sólo con el interruptor prendido; apagado, «Tu plan» y el MCP quedan como hoy.
-  const conBotones = options.conBotones === true && PLANES_LIBRES_LISTOS
+  // E9 (Important #3): los botones de «Tu plan» sólo con el interruptor prendido; apagado, «Tu plan» y el MCP quedan como hoy. Ola r3 #6:
+  // y con una v2 vigente (lo mismo que pide la compra, `planesLibresAbiertos`): con la v1 o el respaldo, también como hoy.
+  const conBotones = options.conBotones === true && PLANES_LIBRES_LISTOS && (await vigenteV2ParaMostrar()) !== null
   const ahora = new Date()
   // D8 parada 10 (a): sin la marca del negocio, ni una consulta del plan nuevo: si fallara, «Tu plan» no cargaría con el plan clásico ya
   // calculado (Codex b1b r31 #1). Con botones, Gratis (que compra su primer plan v2) y el clásico también los reciben.

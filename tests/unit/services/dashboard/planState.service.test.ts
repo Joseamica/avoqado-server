@@ -1063,6 +1063,22 @@ describe('E9 · Tu plan con la tarjeta guardada', () => {
     expect(prismaMock.cobroAlVencer.findFirst).not.toHaveBeenCalled()
   })
 
+  // Ola r3 #6 (coherencia r2 #7): los botones nuevos piden lo mismo que la compra: el interruptor Y una v2 vigente. Con el interruptor
+  // prendido y la v1 (o sin versión del editor, el respaldo), «Tu plan» es el de develop: ningún campo nuevo ni lectura.
+  it.each([
+    ['la v1 vigente', () => punteroA('cver3', 3, definicionDePrueba())],
+    ['sin versión del editor (el respaldo)', () => null],
+  ])('(ola r3 #6) con el interruptor prendido y %s, «Tu plan» es el de hoy', async (_caso, puntero) => {
+    ;(prismaMock.planOfferPointer.findUnique as jest.Mock).mockResolvedValue(puntero())
+    prismaMock.cobroAlVencer.findFirst.mockResolvedValue(apunte())
+    const e = await estado()
+    for (const k of ['cobroAlVencer', 'pagoManual', 'botones', 'planDeLaTarjeta', 'subeA', 'mensajeDelCobro'])
+      expect(e).not.toHaveProperty(k)
+    expect(e).toEqual(await getPlanState(V, { skipPauseOffer: true, degradar: true }))
+    expect(prismaMock.cobroAlVencer.findFirst).not.toHaveBeenCalled()
+    expect(mockIntentos).not.toHaveBeenCalled()
+  })
+
   it('🔴 una suscripción clásica no pasa por aquí (§3.3): nunca «Pagar con tarjeta», sólo Hablar', async () => {
     manda(null)
     prismaMock.venueFeature.findMany.mockResolvedValue([planProFeature()])
