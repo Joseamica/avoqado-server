@@ -1,12 +1,14 @@
 // Planes libres D4 (revisión): un correo del plan sale UNA vez contra Postgres de verdad. Dos llamadas a la vez para el mismo aviso
 // mandan uno; un apartado de hace 1 min se respeta y uno de hace 6 min se retoma (el apartado mide el reloj real, no el `ahora` de la
-// pasada); y un aviso que ya no aplica queda DESCARTADO sin mandar. Sólo se simulan el envío a Resend, la destinataria y la oferta vigente.
+// pasada); un aviso que ya no aplica queda DESCARTADO sin mandar; y con un Pro clásico que sigue después de una cortesía Premium local
+// no hay «vence» (Codex b1d r2 #5). Sólo se simulan el envío a Resend, la destinataria y la oferta vigente.
 import prisma from '@/utils/prismaClient'
 import { ofertaVigente } from '@/services/billing/planOffer'
 import emailService from '@/services/email.service'
 import { crearContratoLocal } from '@/services/planesLibres/contratoLocal.service'
 import { diaLocal, mandarAviso } from '@/services/planesLibres/avisosDelPlan.service'
 import { resolvePlanNotificationTarget } from '@/services/access/planNotification.service'
+import { REPARTO_V1 } from '@/services/access/repartoDePlanes'
 import { definicionV2DePrueba } from '../../__helpers__/planOfferFixtures'
 
 jest.mock('@/services/billing/planOffer', () => ({
@@ -24,7 +26,7 @@ const DIA = 86_400_000
 const ZONA = 'America/Mexico_City'
 const OFERTA = 900_000 + (Date.now() % 90_000)
 let n = 0
-const ids = { orgs: [] as string[], venues: [] as string[], oferta: '' }
+const ids = { orgs: [] as string[], venues: [] as string[], oferta: '', features: [] as string[] }
 let envio: jest.SpyInstance
 
 beforeAll(async () => {
@@ -67,12 +69,16 @@ afterAll(async () => {
     await prisma.venue.deleteMany({ where: { id: { in: ids.venues } } })
   }
   if (ids.orgs.length) await prisma.organization.deleteMany({ where: { id: { in: ids.orgs } } })
+  if (ids.features.length) await prisma.feature.deleteMany({ where: { id: { in: ids.features } } })
   if (ids.oferta) await prisma.planOfferVersion.delete({ where: { id: ids.oferta } })
   await prisma.$disconnect()
 })
 
-/** Un negocio con un plan Básico local que termina dentro de `diasParaElFin` días (a esta misma hora). */
-async function negocioConPlan(diasParaElFin: number) {
+/** Un negocio con un plan local (Básico, si no se dice otro) que termina dentro de `diasParaElFin` días (a esta misma hora). */
+async function negocioConPlan(
+  diasParaElFin: number,
+  plan: { planId: string; featureCodes: string[] } = { planId: 'BASICO_2', featureCodes: ['LOYALTY_PROGRAM'] },
+) {
   const id = `neg-d4${stamp}-${++n}`
   const org = await prisma.organization.create({ data: { name: `Org ${id}`, email: `${id}@example.test`, phone: '5550000000' } })
   const venue = await prisma.venue.create({ data: { organizationId: org.id, name: `Negocio ${id}`, slug: id, timezone: ZONA } })
@@ -83,9 +89,8 @@ async function negocioConPlan(diasParaElFin: number) {
     crearContratoLocal(tx, {
       venueId: venue.id,
       tipo: 'CORTESIA',
-      planId: 'BASICO_2',
       ofertaNumero: OFERTA,
-      featureCodes: ['LOYALTY_PROGRAM'],
+      ...plan,
       seatCap: 3,
       startsAt: new Date(Date.now() - DIA),
       endsAt,
@@ -145,5 +150,22 @@ describe('D4 · el correo del plan sale una vez (Postgres de verdad)', () => {
     expect(await mandarAviso(venueId, 'VENCE_7D', paraFecha)).toBe(false)
     expect(envio).not.toHaveBeenCalled()
     expect(await filas(venueId)).toEqual([expect.objectContaining({ tipo: 'VENCE_7D', paraFecha, estado: 'DESCARTADO', intentos: 0 })])
+  }, 30_000)
+
+  it('(d) una cortesía Premium local que termina en 7 días sobre un Pro clásico (fila PLAN_PRO): no hay «vence», queda DESCARTADO (Codex b1d r2 #5)', async () => {
+    const { venueId, endsAt } = await negocioConPlan(7, { planId: 'PREMIUM', featureCodes: [...REPARTO_V1.PREMIUM] })
+    let pro = await prisma.feature.findUnique({ where: { code: 'PLAN_PRO' } })
+    if (!pro) {
+      pro = await prisma.feature.create({ data: { code: 'PLAN_PRO', name: 'PLAN_PRO', category: 'OPERATIONS', monthlyPrice: 999 } })
+      ids.features.push(pro.id)
+    }
+    await prisma.venueFeature.create({
+      data: { venueId, featureId: pro.id, active: true, monthlyPrice: 0, startDate: new Date(Date.now() - DIA) },
+    })
+    const paraFecha = diaLocal(endsAt, ZONA)
+
+    expect(await mandarAviso(venueId, 'VENCE_7D', paraFecha)).toBe(false)
+    expect(envio).not.toHaveBeenCalled()
+    expect(await filas(venueId)).toEqual([expect.objectContaining({ tipo: 'VENCE_7D', paraFecha, estado: 'DESCARTADO' })])
   }, 30_000)
 })

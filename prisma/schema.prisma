@@ -7394,6 +7394,8 @@ model AvisoDelPlan {
   reclamadoEn DateTime?
   enviadoEn   DateTime?
   createdAt   DateTime  @default(now())
+  /// Sólo PASO_A_GRATIS: el plan que terminó en ESE corte (lo escribe el barrido); el correo y el GRATIS_7D lo leen de aquí. Null en los demás.
+  planId      String?
 
   @@unique([venueId, tipo, paraFecha])
   @@index([estado, createdAt]) // el reintento de los pendientes

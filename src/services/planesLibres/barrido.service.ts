@@ -1,8 +1,9 @@
 /**
  * Planes libres D2 (E11): el barrido de los 3 días. Cuando la gracia de un plan local ya pasó (nunca antes), termina sus contratos
  * vencidos y, si ningún otro plan cubre al negocio, lo deja en Gratis (también `Venue.planTier`, para las apps viejas) con su auditoría
- * y el aviso «Tu negocio pasó a Gratis» PENDIENTE. El correo no lo manda el barrido: sale por el reintento del trabajo (Codex b1d r1 #2,
- * un Resend lento no frena el corte de los demás). Lo corre la pasada de 5 min del vigilante (D3).
+ * y el aviso «Tu negocio pasó a Gratis» PENDIENTE, que guarda el plan que terminó en ese corte (Codex b1d r2 #2). El correo no lo
+ * manda el barrido: sale por el reintento del trabajo (Codex b1d r1 #2, un Resend lento no frena el corte de los demás). Lo corre la
+ * pasada de 5 min del vigilante (D3).
  *
  * Decisiones (contexto del bloque D, 1, 3, 4 y 5): no busca CONFIRMANDO ni crea PRÓRROGAS (una confirmación en curso tiene los candados:
  * el barrido sale con CANDADO y vuelve en la siguiente pasada); no recorta el equipo (lo hace el vigilante 24 h después); «pasó a Gratis»
@@ -82,27 +83,33 @@ export async function barrerVencidos(ahora: Date): Promise<ResultadoDelBarrido> 
 /**
  * UN negocio, en una transacción con los candados del plan sin esperar: termina sus contratos vencidos en el fin de sus concesiones y,
  * si después no manda ningún plan, lo deja en Gratis con su auditoría y registra el aviso PENDIENTE (el correo lo manda el reintento).
- * Lo vencido se elige con el `ahora` de la pasada; «qué manda ahora» se decide con el reloj de este momento (Codex b1d r1 #1): la pasada
- * pudo empezar minutos antes y un plan que empezó mientras tanto ya cubre al negocio.
+ * Un solo reloj bajo el candado, el de este momento (o `ahora`, si va adelante), elige lo vencido y decide «qué manda ahora»: la pasada
+ * pudo empezar minutos antes, un plan que empezó mientras tanto ya cubre al negocio (Codex b1d r1 #1), y otro contrato pegado que venció
+ * mientras tanto se cierra en esta misma vuelta, con una sola auditoría y su `fin` (r2 #4).
  */
 export async function barrerNegocio(venueId: string, ahora: Date): Promise<'A_GRATIS' | 'SIGUE' | 'CANDADO'> {
   return prisma.$transaction(
     async tx => {
       if (!(await tomarCandadosDelPlan(tx, venueId, { esperar: false }))) return 'CANDADO' as const
+      const reloj = new Date(Math.max(ahora.getTime(), Date.now()))
       // Otra vez bajo el candado: otro barrido o una confirmación pudo cambiarlos desde la lectura de la pasada.
       const contratos = await tx.contratoLocal.findMany({
-        where: { venueId, ...vencidos(ahora) },
-        select: { id: true, tipo: true, endsAt: true },
+        where: { venueId, ...vencidos(reloj) },
+        select: { id: true, tipo: true, planId: true, endsAt: true },
         orderBy: [{ endsAt: 'asc' }, { id: 'asc' }],
         take: VENCIDOS_POR_NEGOCIO,
       })
       if (!contratos.length) return 'SIGUE' as const
-      const reloj = new Date(Math.max(ahora.getTime(), Date.now()))
+      // `planId`: el plan del contrato que termina en `fin`; con varios en el mismo `fin`, el último en este orden.
       let fin = new Date(0)
+      let planId: string | null = null
       for (const c of contratos) {
         const cuando = finDeLasConcesiones(c)
         await terminarContratoLocal(tx, c.id, cuando)
-        if (cuando > fin) fin = cuando
+        if (cuando >= fin) {
+          fin = cuando
+          planId = c.planId
+        }
       }
       if ((await planQueManda(venueId, reloj, tx)).fuente !== 'NINGUNO') return 'SIGUE' as const
       await sincronizarTierDelNegocio(tx, venueId, reloj)
@@ -114,10 +121,10 @@ export async function barrerNegocio(venueId: string, ahora: Date): Promise<'A_GR
         staffId: null,
         data: { contratos: contratos.map(c => c.id), fin: fin.toISOString() },
       })
-      // El aviso se registra PENDIENTE con el corte; lo manda el reintento del trabajo.
+      // El aviso se registra PENDIENTE con el corte y el plan que terminó en él; lo manda el reintento del trabajo.
       const negocio = await tx.venue.findUnique({ where: { id: venueId }, select: { timezone: true } })
       const paraFecha = diaLocal(fin, zonaValida(negocio?.timezone))
-      await tx.avisoDelPlan.createMany({ data: [{ venueId, tipo: 'PASO_A_GRATIS', paraFecha }], skipDuplicates: true })
+      await tx.avisoDelPlan.createMany({ data: [{ venueId, tipo: 'PASO_A_GRATIS', paraFecha, planId }], skipDuplicates: true })
       return 'A_GRATIS' as const
     },
     { timeout: TIMEOUT_CON_ESPERA_DEL_CANDADO_MS },
