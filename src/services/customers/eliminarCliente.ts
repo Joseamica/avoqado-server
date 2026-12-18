@@ -19,7 +19,7 @@ import { withDeadlockRetry, type TxConReintento } from '@/utils/serializableRetr
 import { utcTs } from '@/utils/sqlDates'
 import prisma from '@/utils/prismaClient'
 
-type Db = Prisma.TransactionClient | TxConReintento
+type Db = Prisma.TransactionClient
 
 export type FrenoDeEliminacion = { tipo: 'SALDO' | 'PAQUETE' | 'CUENTA' | 'RESERVA' | 'LISTA_DE_ESPERA'; texto: string; monto?: number }
 export type RevisionDeEliminacion = { puntos: number; sellos: number; premios: number; frenos: FrenoDeEliminacion[] }
