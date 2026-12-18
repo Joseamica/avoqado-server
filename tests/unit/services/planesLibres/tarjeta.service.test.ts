@@ -469,8 +469,10 @@ describe('E4 · ronda 1 de arreglos', () => {
     enLaGracia()
     apuntes.push(apunte({ estado: 'FALLO', purchaseId: 'hp_9' }))
     // La factura de 23 h venció: su compra está EXPIRED (no sale en las compras abiertas). Se aceptó al terminar ESTE ciclo.
-    prismaMock.hybridPurchase.findFirst.mockResolvedValue(null)
-    prismaMock.hybridPurchase.findUnique.mockResolvedValue({ acceptedAt: new Date(FIN.getTime() + 5 * 60_000) } as any)
+    // La compra abierta (ninguna) y, en esDeEsteCiclo, la compra del FALLO (con su negocio).
+    prismaMock.hybridPurchase.findFirst
+      .mockResolvedValueOnce(null)
+      .mockResolvedValue({ acceptedAt: new Date(FIN.getTime() + 5 * 60_000) } as any)
     mockCerrar.mockResolvedValue('CERRADA')
     const r = await quitarTarjeta(VENUE, 'staff_1')
     expect(mockCerrar).toHaveBeenCalledWith(VENUE, 'hp_9', 'staff_1')
@@ -600,7 +602,9 @@ describe('Codex b1e r1 #2 · quitar con un FALLO de otro ciclo o sin compra', ()
   it('un FALLO de hace meses (su compra se aceptó antes de este fin) no gana: se cierra la suscripción viva del plan de hoy', async () => {
     // Rechazado en octubre; después contrató otro plan con tarjeta y su renovación del 4-ene no se cobró.
     apuntes.push(apunte({ estado: 'FALLO', purchaseId: 'hp_viejo' }))
-    prismaMock.hybridPurchase.findUnique.mockResolvedValue({ acceptedAt: new Date('2026-10-04T18:05:00.000Z') } as any)
+    prismaMock.hybridPurchase.findFirst
+      .mockResolvedValueOnce(null)
+      .mockResolvedValue({ acceptedAt: new Date('2026-10-04T18:05:00.000Z') } as any)
     prismaMock.hybridContract.findFirst.mockResolvedValue(CONTRATO as any)
     mockCerrarSuscripcion.mockResolvedValue('CANCELADA')
     const r = await quitarTarjeta(VENUE, 'staff_1')

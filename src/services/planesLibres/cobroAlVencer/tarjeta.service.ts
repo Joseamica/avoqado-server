@@ -350,7 +350,7 @@ export async function quitarTarjeta(venueId: string, staffId: string): Promise<{
         : null
     // Import diferido, como «Tu plan»: «Pagar ahora» trae la compra híbrida entera.
     const { esDeEsteCiclo } = await import('./pagarAhora.service')
-    const fallo = ultimoFallo && fin && (await esDeEsteCiclo(ultimoFallo, fin, tx)) ? ultimoFallo : null
+    const fallo = ultimoFallo && fin && (await esDeEsteCiclo(venueId, ultimoFallo, fin, tx)) ? ultimoFallo : null
     const purchaseId = abierta?.id ?? (vivo?.estado === 'COBRANDO' ? vivo.purchaseId : null) ?? fallo?.purchaseId ?? null
     let camino: Camino
     if (purchaseId) {

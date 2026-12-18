@@ -140,7 +140,7 @@ export async function loDeLaTarjeta(
   let falloDeEsteCiclo = false
   if (apunte && enGracia && (apunte.estado === 'FALLO' || apunte.estado === 'REVISAR')) {
     const { esDeEsteCiclo } = await import('./cobroAlVencer/pagarAhora.service')
-    falloDeEsteCiclo = await esDeEsteCiclo(apunte, fin as Date)
+    falloDeEsteCiclo = await esDeEsteCiclo(venueId, apunte, fin as Date)
   }
   const pendiente = apunte?.estado === 'PENDIENTE' || apunte?.estado === 'COBRANDO'
   const conApunte = apunte && (pendiente || falloDeEsteCiclo) ? apunte : null

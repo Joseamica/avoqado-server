@@ -111,12 +111,14 @@ async function facturaDeLaRenovacion(venueId: string) {
  *   un FALLO en FALLO (todos lo sacan a HECHO, VENCIDO, QUITADO o REEMPLAZADO).
  */
 export async function esDeEsteCiclo(
+  venueId: string,
   apunte: { purchaseId: string | null; updatedAt: Date },
   fin: Date,
   db: Pick<typeof prisma, 'hybridPurchase'> = prisma,
 ): Promise<boolean> {
+  // Codex b1e r2: la compra se lee con su negocio.
   const compra = apunte.purchaseId
-    ? await db.hybridPurchase.findUnique({ where: { id: apunte.purchaseId }, select: { acceptedAt: true } })
+    ? await db.hybridPurchase.findFirst({ where: { id: apunte.purchaseId, venueId }, select: { acceptedAt: true } })
     : null
   const fallo = compra?.acceptedAt ?? apunte.updatedAt
   return fallo >= fin
@@ -139,7 +141,7 @@ export async function pagarAhora(venueId: string, staffId: string, clientKey: st
   if (!apunte) throw sinCobro()
   if (apunte.estado === 'PENDIENTE' || apunte.estado === 'COBRANDO')
     throw new ConflictError('Tu tarjeta guardada se está cobrando. Revisa el resultado en Tu plan en unos minutos.', COBRO_EN_CURSO)
-  if (!(await esDeEsteCiclo(apunte, fin))) throw sinCobro()
+  if (!(await esDeEsteCiclo(venueId, apunte, fin))) throw sinCobro()
 
   const previa = await prisma.hybridPurchase.findFirst({
     where: { venueId, cobroAlVencerId: apunte.id, status: { notIn: ['QUOTED', 'CANCELLED', 'EXPIRED'] } },

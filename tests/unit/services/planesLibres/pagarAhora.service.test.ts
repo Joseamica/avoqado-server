@@ -49,7 +49,7 @@ jest.mock('@/services/stripe.service', () => ({
 }))
 jest.mock('stripe')
 
-import { pagarAhora } from '@/services/planesLibres/cobroAlVencer/pagarAhora.service'
+import { esDeEsteCiclo, pagarAhora } from '@/services/planesLibres/cobroAlVencer/pagarAhora.service'
 
 const VENUE = 'cven1'
 const STAFF = 'staff_1'
@@ -448,5 +448,18 @@ describe('«Pagar ahora» en los 3 días (E8)', () => {
     await expect(pagarAhora(VENUE, STAFF, 'llave-corte-2')).rejects.toMatchObject({ statusCode: 409, code: 'HYBRID_QUOTE_STALE' })
     expect(compras.some(c => c.clientKey === 'llave-corte-2')).toBe(false)
     expect(auditoria()).toHaveLength(0)
+  })
+
+  // Codex b1e r2 (pendiente): la compra del apunte se lee con el negocio, como toda lectura de la compra.
+  it('esDeEsteCiclo lee la compra del apunte sólo en su negocio: la de otro negocio no cuenta', async () => {
+    compras = [automatica({ venueId: 'cotro' })]
+    const viejo = { purchaseId: 'hp_auto', updatedAt: new Date(FIN.getTime() - 60_000) }
+    expect(await esDeEsteCiclo(VENUE, viejo, FIN)).toBe(false)
+    compras = [automatica()]
+    expect(await esDeEsteCiclo(VENUE, viejo, FIN)).toBe(true)
+    expect(prismaMock.hybridPurchase.findFirst).toHaveBeenLastCalledWith({
+      where: { id: 'hp_auto', venueId: VENUE },
+      select: { acceptedAt: true },
+    })
   })
 })
