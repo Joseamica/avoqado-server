@@ -18,7 +18,11 @@ jest.mock('@/services/email.service', () => ({
 jest.mock('@/services/activityAudit.service', () => ({ writeLegacyActivityAuditTx: jest.fn().mockResolvedValue(undefined) }))
 jest.mock('@/services/access/planNotification.service', () => ({ resolvePlanNotificationTarget: jest.fn() }))
 jest.mock('@/services/planesLibres/cortesia.service', () => ({ cambiarElPlan: jest.fn() }))
-jest.mock('@/services/planesLibres/planQueManda', () => ({ planQueManda: jest.fn() }))
+// Ola 6b: «No llegó» toma el candado de obligaciones con la función real (sus esperas y su 409); sólo se simula `planQueManda`.
+jest.mock('@/services/planesLibres/planQueManda', () => ({
+  ...jest.requireActual('@/services/planesLibres/planQueManda'),
+  planQueManda: jest.fn(),
+}))
 jest.mock('@/services/planesLibres/contratoLocal.service', () => ({ crearContratoLocal: jest.fn(), terminarContratoLocal: jest.fn() }))
 jest.mock('@/services/depositos/depositos.service', () => ({
   ...jest.requireActual('@/services/depositos/depositos.service'),
@@ -857,6 +861,12 @@ describe('confirmarIntento · el correo de la dueña, después del commit', () =
 // ─── C6-2 · «No llegó» ────────────────────────────────────────────────────────────────────────────────────────────────────
 
 describe('marcarNoLlego', () => {
+  /** El orden (`invocationCallOrder`) del primer `$queryRaw` cuyo SQL coincide, o -1. */
+  const sqlDe = (re: RegExp) => {
+    const i = prismaMock.$queryRaw.mock.calls.findIndex(([sql]: unknown[]) => re.test((sql as string[]).join('?')))
+    return i < 0 ? -1 : prismaMock.$queryRaw.mock.invocationCallOrder[i]
+  }
+
   it('sin estreno: 409 REGISTRO_SIN_ESTRENO (fallo #7), sin transacción', async () => {
     ;(registroEstrenado as jest.Mock).mockResolvedValue(null)
     await expect(marcarNoLlego(INTENTO, STAFF, { revision: 2 })).rejects.toMatchObject({ statusCode: 409, code: 'REGISTRO_SIN_ESTRENO' })
@@ -866,8 +876,7 @@ describe('marcarNoLlego', () => {
   it('AVISADO sin abonos por aplicar: toma la fila, CAS a NO_LLEGO con quién y cuándo, la bitácora y, después del commit, el correo', async () => {
     const r = await marcarNoLlego(INTENTO, STAFF, { revision: 2 })
     expect(r).toMatchObject({ yaEstaba: false, intento: { id: INTENTO } })
-    const [sql] = prismaMock.$queryRaw.mock.calls[0]
-    expect(sql.join('?')).toMatch(/FROM "IntentoDePago" WHERE "id" = \? FOR UPDATE/)
+    expect(sqlDe(/FROM "IntentoDePago" WHERE "id" = \? FOR UPDATE/)).toBeGreaterThan(0)
     expect(prismaMock.depositoRecibido.findFirst).toHaveBeenCalledWith(
       expect.objectContaining({ where: { venueId: VENUE, destino: 'SIN_APLICAR' } }),
     )
@@ -935,6 +944,27 @@ describe('marcarNoLlego', () => {
     await expect(marcarNoLlego(INTENTO, STAFF, { revision: 2 })).resolves.toMatchObject({ yaEstaba: false })
     ;(emailService.sendPagoNoLlegoEmail as jest.Mock).mockRejectedValueOnce(new Error('resend caído'))
     await expect(marcarNoLlego(INTENTO, STAFF, { revision: 2 })).resolves.toMatchObject({ yaEstaba: false })
+  })
+
+  it('(ola 6b) toma el candado de obligaciones del negocio ANTES de la fila del aviso (el orden de «Confirmar»), en una transacción de hasta 30 s; una espera vencida es 409 COBRO_EN_CURSO, sin CAS ni correo', async () => {
+    await marcarNoLlego(INTENTO, STAFF, { revision: 2 })
+    const candado = prismaMock.$queryRaw.mock.calls.findIndex(
+      ([sql, llave]: unknown[]) => /pg_advisory_xact_lock/.test((sql as string[]).join('?')) && llave === `stripe-obligaciones:${VENUE}`,
+    )
+    expect(candado).toBeGreaterThanOrEqual(0)
+    expect(prismaMock.$queryRaw.mock.invocationCallOrder[candado]).toBeLessThan(sqlDe(/FROM "IntentoDePago" WHERE "id" = \? FOR UPDATE/))
+    expect(prismaMock.$transaction).toHaveBeenCalledWith(expect.any(Function), expect.objectContaining({ timeout: 30_000 }))
+
+    prismaMock.intentoDePago.updateMany.mockClear()
+    ;(emailService.sendPagoNoLlegoEmail as jest.Mock).mockClear()
+    prismaMock.$queryRaw.mockImplementation((async (sql: string[]) => {
+      if (/pg_advisory_xact_lock/.test(sql.join('?')))
+        throw Object.assign(new Error('canceling statement due to lock timeout'), { code: '55P03' })
+      return [{ id: INTENTO }]
+    }) as never)
+    await expect(marcarNoLlego(INTENTO, STAFF, { revision: 2 })).rejects.toMatchObject({ statusCode: 409, code: 'COBRO_EN_CURSO' })
+    expect(prismaMock.intentoDePago.updateMany).not.toHaveBeenCalled()
+    expect(emailService.sendPagoNoLlegoEmail).not.toHaveBeenCalled()
   })
 
   it('(Codex b1d r6 #3) registra el aviso del día DENTRO de su transacción, con su reloj (el `cerradoEn` del CAS), antes del correo; si el registro falla, «No llegó» falla entero', async () => {

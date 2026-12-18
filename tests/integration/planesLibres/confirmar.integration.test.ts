@@ -65,7 +65,12 @@ import {
   type DepositoNormalizado,
 } from '@/services/depositos/depositos.service'
 import { abrirCasosDeAbonosSinAplicar } from '@/services/moneyCases/abonosSinAplicar'
-import { crearContratoLocal, terminarContratoLocal, type NuevoContratoLocal } from '@/services/planesLibres/contratoLocal.service'
+import {
+  crearContratoLocal,
+  moverFinDelContratoLocal,
+  terminarContratoLocal,
+  type NuevoContratoLocal,
+} from '@/services/planesLibres/contratoLocal.service'
 import { corregirFin, darCortesia } from '@/services/planesLibres/cortesia.service'
 import * as avisosDelPlanMod from '@/services/planesLibres/avisosDelPlan.service'
 import { diaLocal, mandarAviso, registrarAvisoDelDia } from '@/services/planesLibres/avisosDelPlan.service'
@@ -1421,6 +1426,33 @@ describe('«No llegó» (C6-2, ruling C)', () => {
     await registrarAvisoDelDia(f.venueA, new Date())
     expect(await noLlego(a)).toMatchObject({ yaEstaba: true })
     expect(await avisosDelPlan()).toEqual(pendiente)
+  })
+
+  it('(ola 6b) «No llegó» al mismo tiempo que un escritor del plan (aquí, el que mueve el fin a hoy): espera su commit y registra el aviso del día del fin nuevo', async () => {
+    const c = await contrato({ startsAt: new Date(Date.now() - 20 * DIA), endsAt: new Date(Date.now() + 30 * DIA) })
+    const a = await aviso()
+    const fin = new Date(Date.now() + 2 * MIN)
+    let movido!: () => void
+    const yaMovido = new Promise<void>(r => (movido = r))
+    // El otro escritor: con el candado de obligaciones (el de todo escritor del plan) mueve el fin a hoy y tarda en confirmar. Él no
+    // registra el aviso (el de pago sigue AVISADO para él); «No llegó» tiene que verlo ya confirmado.
+    const escritor = prisma.$transaction(
+      async tx => {
+        await tx.$queryRaw`SELECT pg_advisory_xact_lock(hashtext(${`stripe-obligaciones:${f.venueA}`}))::text`
+        await moverFinDelContratoLocal(tx, c.id, fin, c.revision, f.ana)
+        movido()
+        await new Promise(r => setTimeout(r, 1500))
+      },
+      { timeout: 30_000 },
+    )
+    await yaMovido
+    await Promise.all([noLlego(a), escritor])
+
+    const tipo = diaLocal(fin, ZONA).getTime() === diaLocal(new Date(), ZONA).getTime() ? 'VENCE_HOY' : 'VENCE_1D'
+    expect(await prisma.avisoDelPlan.findMany({ where: { venueId: f.venueA }, take: 10 })).toEqual([
+      expect.objectContaining({ tipo, paraFecha: diaLocal(fin, ZONA), estado: 'PENDIENTE' }),
+    ])
+    expect(await leerIntento(a.id)).toMatchObject({ estado: 'NO_LLEGO' })
   })
 
   it('(Codex b1d r6 #3) «No llegó» registra el aviso del día en SU transacción: si el registro falla, el aviso de pago sigue AVISADO y nada cambia', async () => {
