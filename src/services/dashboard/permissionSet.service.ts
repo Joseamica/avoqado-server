@@ -9,7 +9,8 @@ import {
 } from '../../lib/permissions'
 import { permisosConocidos, sinNombresQueNoSeGuardan } from '../../lib/permisosDelRol'
 import { loQueNecesita } from '../../lib/dependenciasDelEditor'
-import type { Prisma, StaffRole } from '@prisma/client'
+import { Prisma } from '@prisma/client'
+import type { StaffRole } from '@prisma/client'
 import logger from '@/config/logger'
 import { exigirRangoSobreConjunto } from '@/services/access/rangoEnLaSucursal'
 import type { CreatePermissionSetInput, UpdatePermissionSetInput } from '../../schemas/dashboard/permissionSet.schema'
@@ -103,6 +104,15 @@ const sinNombresViejos = <T extends { permissions?: string[]; basePermissions?: 
   ...(data.basePermissions && { basePermissions: sinNombresQueNoSeGuardan(data.basePermissions) }),
 })
 
+// hz:58b9ff48:D4: la base tiene un nombre único por sucursal (venueId + name). Si alguien repite uno, el choque (P2002) sale como un 409
+// con su motivo y no como un 500 «inesperado»; el panel muestra ese texto.
+const nombreRepetido = (err: unknown): never => {
+  if (err instanceof Prisma.PrismaClientKnownRequestError && err.code === 'P2002') {
+    throw new ConflictError('Ya existe un conjunto de permisos con ese nombre. Elige otro.', 'NOMBRE_REPETIDO')
+  }
+  throw err
+}
+
 export async function create(venueId: string, recibido: CreatePermissionSetInput, createdBy: string, callerRole?: StaffRole) {
   const data = sinNombresViejos(recibido)
   // Check venue limit
@@ -123,19 +133,21 @@ export async function create(venueId: string, recibido: CreatePermissionSetInput
   // Después del candado: lo que agrega el servidor no es algo que el llamador se esté otorgando, es lo que ya se veía.
   const permissions = conHistorialDelEquipo(data.permissions, data.withoutTeamSalesHistory === true)
 
-  const permissionSet = await prisma.permissionSet.create({
-    data: {
-      venueId,
-      name: data.name,
-      description: data.description,
-      permissions,
-      color: data.color,
-      createdBy,
-    },
-    include: {
-      _count: { select: { staffVenues: true } },
-    },
-  })
+  const permissionSet = await prisma.permissionSet
+    .create({
+      data: {
+        venueId,
+        name: data.name,
+        description: data.description,
+        permissions,
+        color: data.color,
+        createdBy,
+      },
+      include: {
+        _count: { select: { staffVenues: true } },
+      },
+    })
+    .catch(nombreRepetido)
 
   logger.info('Permission set created', {
     venueId,
@@ -169,7 +181,7 @@ const mismaLista = (a: readonly string[], b: readonly string[]) => {
 }
 
 export async function update(venueId: string, id: string, data: UpdatePermissionSetInput, callerRole?: StaffRole) {
-  const { existing, permissionSet } = await prisma.$transaction(tx => actualizar(tx, venueId, id, data, callerRole))
+  const { existing, permissionSet } = await prisma.$transaction(tx => actualizar(tx, venueId, id, data, callerRole)).catch(nombreRepetido)
 
   logger.info('Permission set updated', {
     venueId,
@@ -312,19 +324,21 @@ export async function duplicate(venueId: string, id: string, newName: string, cr
     throw new BadRequestError(`No se pueden crear más de ${MAX_PERMISSION_SETS_PER_VENUE} conjuntos de permisos por sucursal`)
   }
 
-  const permissionSet = await prisma.permissionSet.create({
-    data: {
-      venueId,
-      name: newName,
-      description: existing.description,
-      permissions,
-      color: existing.color,
-      createdBy,
-    },
-    include: {
-      _count: { select: { staffVenues: true } },
-    },
-  })
+  const permissionSet = await prisma.permissionSet
+    .create({
+      data: {
+        venueId,
+        name: newName,
+        description: existing.description,
+        permissions,
+        color: existing.color,
+        createdBy,
+      },
+      include: {
+        _count: { select: { staffVenues: true } },
+      },
+    })
+    .catch(nombreRepetido)
 
   logger.info('Permission set duplicated', {
     venueId,
