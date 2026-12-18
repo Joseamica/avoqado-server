@@ -4,8 +4,9 @@
 
 ALTER TABLE "ContratoLocal" ADD COLUMN "inicioProcesadoEn" TIMESTAMP(3);
 
--- Los que ya empezaron se sincronizaron al crearse (el escritor escribe el tier en ese momento).
-UPDATE "ContratoLocal" SET "inicioProcesadoEn" = "startsAt" WHERE "startsAt" <= (NOW() AT TIME ZONE 'UTC');
+-- Sólo los que ya habían empezado AL CREARSE quedan procesados: el escritor sincronizó el tier en ese momento. Los demás (futuros al
+-- crearse, hayan empezado o no) quedan en null y el barrido les hace UNA resincronización de INICIO, que no daña (revisión de r4, M1).
+UPDATE "ContratoLocal" SET "inicioProcesadoEn" = "createdAt" WHERE "startsAt" <= "createdAt";
 
 -- Tabla chica (contratos locales nuevos): sin CONCURRENTLY.
 CREATE INDEX "ContratoLocal_inicioPendiente_idx" ON "ContratoLocal" ("startsAt")

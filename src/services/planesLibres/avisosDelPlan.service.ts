@@ -332,6 +332,22 @@ async function porLotes<T extends { id: string }>(
 }
 
 /**
+ * Registra PENDIENTE, sin mandar, el VENCE_* que le toca hoy al negocio (si le toca); lo manda `reintentarAvisosPendientes`. Lo llama la
+ * pasada del día y, fuera de ella (Codex b1d r5 #2), quien cambia lo que vence después de la pasada: corregir el fin de un plan y «No
+ * llegó». Repetirlo no duplica (la fila es única por negocio, tipo y `paraFecha`). Si se había descartado porque ya no aplicaba (p. ej.
+ * «Ya te pagué») y hoy vuelve a aplicar («No llegó»), vuelve a PENDIENTE con su misma fila y su llave (Codex b1d r3 #3). Un DESCARTADO
+ * nunca llamó a Resend: se descarta antes de mandar. ENVIADO y FALLIDO no se tocan, y la vida máxima de la fila sigue contando desde su
+ * `createdAt`. `zona` sin dar: se lee la del negocio.
+ */
+export async function registrarAvisoDelDia(venueId: string, ahora: Date, zona?: string | null): Promise<void> {
+  if (zona === undefined) zona = (await prisma.venue.findUnique({ where: { id: venueId }, select: { timezone: true } }))?.timezone
+  const vence = await vencimientoDeHoy(venueId, zonaValida(zona), ahora)
+  if (!vence) return
+  const llave = await registrar(venueId, vence.tipo, vence.paraFecha)
+  await prisma.avisoDelPlan.updateMany({ where: { ...llave, estado: 'DESCARTADO' }, data: { estado: 'PENDIENTE', reclamadoEn: null } })
+}
+
+/**
  * La pasada del día, en dos fases (Codex b1d r2 #6): primero REGISTRA PENDIENTES, sin mandar, los VENCE_* de los negocios con un contrato
  * que termina cerca y los GRATIS_7D de quien pasó a Gratis hace 7 días; después los manda `reintentarAvisosPendientes` (con su tope por
  * pasada; lo que no alcance sale en el reintento de cada 5 min). Así un Resend lento no deja sin registrar a los que siguen. Repetirla el
@@ -356,15 +372,7 @@ export async function mandarAvisosDelDia(ahora: Date): Promise<{ enviados: numbe
         take: LOTE,
       }),
     v => v.id,
-    async v => {
-      const vence = await vencimientoDeHoy(v.id, zonaValida(v.timezone), ahora)
-      if (!vence) return
-      const llave = await registrar(v.id, vence.tipo, vence.paraFecha)
-      // Si se había descartado porque ya no aplicaba (p. ej. «Ya te pagué») y hoy vuelve a aplicar («No llegó»), vuelve a PENDIENTE con
-      // su misma fila y su llave (Codex b1d r3 #3). Un DESCARTADO nunca llamó a Resend: se descarta antes de mandar. ENVIADO y FALLIDO
-      // no se tocan, y la vida máxima de la fila sigue contando desde su `createdAt`.
-      await prisma.avisoDelPlan.updateMany({ where: { ...llave, estado: 'DESCARTADO' }, data: { estado: 'PENDIENTE', reclamadoEn: null } })
-    },
+    async v => registrarAvisoDelDia(v.id, ahora, v.timezone),
   )
 
   // GRATIS_7D: un PASO_A_GRATIS enviado hace 7 a 9 días (unas pasadas perdidas no lo dejan fuera; la fila única evita repetirlo), si es

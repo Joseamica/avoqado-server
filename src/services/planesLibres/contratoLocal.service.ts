@@ -331,14 +331,14 @@ export async function marcarSeleccionUsada(tx: Prisma.TransactionClient, contrat
  * CLASICO o NINGUNO, el tier clásico de hoy (el `baseTier` de B2). Nunca el máximo de los dos (r4 #1): con el reparto editado,
  * el tier de una fila clásica abriría en una app vieja una función que el contrato ganador no trae.
  * `conContratoNuevo` (sólo al crear uno): pone `Venue.conContratosNuevos` en la MISMA escritura (D8, parada 6 «A»): desde ahí el plan
- * del negocio lee sus contratos nuevos.
+ * del negocio lee sus contratos nuevos. Devuelve el ganador que leyó (el job de las pruebas clásicas decide con él si avisa).
  */
 export async function sincronizarTierDelNegocio(
   tx: Prisma.TransactionClient,
   venueId: string,
   ahora: Date,
   o: { conContratoNuevo?: boolean } = {},
-): Promise<void> {
+): Promise<PlanQueManda> {
   const ganador = await planQueManda(venueId, ahora, tx)
   const nuevo = (ganador.fuente === 'LOCAL' || ganador.fuente === 'HIBRIDO') && ganador.featureCodes
   const tier = nuevo ? tierParaAppsViejas(ganador.featureCodes as string[]) : ganador.baseTier
@@ -346,6 +346,7 @@ export async function sincronizarTierDelNegocio(
     where: { id: venueId },
     data: { planTier: aPlanTierDeVenue(tier), ...(o.conContratoNuevo ? { conContratosNuevos: true } : {}) },
   })
+  return ganador
 }
 
 /**

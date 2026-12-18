@@ -40,6 +40,8 @@ jest.mock('@/services/planesLibres/sinPlanQueStripeCobre', () => ({
 }))
 jest.mock('@/services/access/seatCap.service', () => ({ topeDeUsuarios: jest.fn(), topeYContrato: jest.fn() }))
 jest.mock('@/services/activityAudit.service', () => ({ writeLegacyActivityAuditTx: jest.fn().mockResolvedValue(undefined) }))
+// Codex b1d r5 #2: el aviso del día que registra la corrección de un fin, después del commit.
+jest.mock('@/services/planesLibres/avisosDelPlan.service', () => ({ registrarAvisoDelDia: jest.fn().mockResolvedValue(undefined) }))
 
 import { topeDeUsuarios, topeYContrato } from '@/services/access/seatCap.service'
 import { writeLegacyActivityAuditTx } from '@/services/activityAudit.service'
@@ -60,6 +62,7 @@ import {
   tomarCandadosDelPlan,
 } from '@/services/planesLibres/planQueManda'
 import { exigirQueStripeNoCobreUnPlan } from '@/services/planesLibres/sinPlanQueStripeCobre'
+import { registrarAvisoDelDia } from '@/services/planesLibres/avisosDelPlan.service'
 import { ConflictError } from '@/errors/AppError'
 import { definicionDePrueba, definicionV2DePrueba } from '@tests/__helpers__/planOfferFixtures'
 
@@ -489,6 +492,20 @@ describe('corregirFin — PRUEBA, PREPAGO o CORTESIA; también hacia atrás', ()
       code: 'CONTRATO_CAMBIO',
     })
     expect(writeLegacyActivityAuditTx).not.toHaveBeenCalled()
+  })
+
+  it('(Codex b1d r5 #2) después del commit registra el aviso del día del negocio (fuera de la pasada); si eso falla, la corrección queda igual', async () => {
+    ;(registrarAvisoDelDia as jest.Mock).mockImplementationOnce(async () => {
+      orden.push('aviso del día')
+    })
+    await corregirFin(CONTRATO, STAFF, { hasta, revision: 4, motivo: 'termina hoy' })
+    expect(registrarAvisoDelDia).toHaveBeenCalledWith(VENUE, expect.any(Date))
+    expect(orden.slice(-2)).toEqual(['auditoria', 'aviso del día'])
+    ;(registrarAvisoDelDia as jest.Mock).mockRejectedValueOnce(new Error('base caída'))
+    await expect(corregirFin(CONTRATO, STAFF, { hasta, revision: 4, motivo: 'termina hoy' })).resolves.toMatchObject({
+      id: CONTRATO,
+      endsAt: hasta,
+    })
   })
 
   it('un contrato que no existe → 404; una PRORROGA → 400 (se corrige su contrato de origen)', async () => {

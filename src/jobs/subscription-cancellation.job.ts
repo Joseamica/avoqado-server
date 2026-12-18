@@ -29,6 +29,9 @@ import { scheduleJob } from '../observability/jobContext'
 import { retry, shouldRetryDbConnectionError } from '@/utils/retry'
 import { sweepLapsedBasicSeats } from '@/services/launchCampaigns/hybridSeats'
 import { nombreDeLaFeatureParaAvisos } from '@/services/billing/nombresDeLosPlanes'
+import { PAID_PLAN_TIER_CODES } from '@/services/access/repartoDePlanes'
+import { sincronizarTierDelNegocio } from '@/services/planesLibres/contratoLocal.service'
+import { TIMEOUT_CON_ESPERA_DEL_CANDADO_MS, tomarCandadosDelPlan } from '@/services/planesLibres/planQueManda'
 
 const stripe = new Stripe(process.env.STRIPE_SECRET_KEY || '')
 
@@ -169,6 +172,31 @@ export class SubscriptionCancellationJob {
               venueId: venueFeature.venueId,
             })
             continue
+          }
+
+          // Codex b1d r5 #1: en un negocio con contratos nuevos, apagar la prueba clásica cambia el plan que manda. Se recalcula
+          // `Venue.planTier` bajo los candados del plan (mismo orden que el barrido, mismo `now`) y, si era un PLAN y sigue mandando un
+          // plan local o híbrido, no sale «Tu prueba terminó»: el acceso sigue. Un negocio sólo clásico no cambia en nada.
+          if (venueFeature.venue.conContratosNuevos) {
+            const manda = await prisma.$transaction(
+              async tx => {
+                await tomarCandadosDelPlan(tx, venueFeature.venueId, { esperar: true })
+                return sincronizarTierDelNegocio(tx, venueFeature.venueId, now)
+              },
+              { timeout: TIMEOUT_CON_ESPERA_DEL_CANDADO_MS },
+            )
+            if (
+              (PAID_PLAN_TIER_CODES as readonly string[]).includes(venueFeature.feature.code) &&
+              (manda.fuente === 'LOCAL' || manda.fuente === 'HIBRIDO')
+            ) {
+              logger.info('Prueba clásica vencida con un plan local o híbrido vivo: sin «Tu prueba terminó»', {
+                venueFeatureId: venueFeature.id,
+                venueId: venueFeature.venueId,
+                manda: manda.fuente,
+              })
+              successCount++
+              continue
+            }
           }
 
           // Send trial expired email

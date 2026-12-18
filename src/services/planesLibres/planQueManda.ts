@@ -482,13 +482,16 @@ export async function loQueVence(venueId: string, ahora: Date, db: Db = prisma):
   if (!cobertura) return { manda, fin: null, alFin: null, quedaClasico: l.clasico !== null }
   let fin = cobertura
   let accesoHasta = masGracia(cobertura)
-  for (const c of [...l.locales].sort((a, b) => a.startsAt.getTime() - b.startsAt.getTime())) {
-    if (c.startsAt > accesoHasta) break
-    if (c.endsAt <= fin) continue
-    const finDeSuAcceso = finDeGraciaDe(c.tipo, c.endsAt)
-    if (c.tipo !== 'PRORROGA') fin = c.endsAt
-    if (finDeSuAcceso > accesoHasta) accesoHasta = finDeSuAcceso
-  }
+  // M2 (revisión de r4): la cadena sólo sigue si el último tramo de la cobertura es LOCAL; si es el periodo de una tarjeta, vence ese
+  // periodo, como antes (sus correos son de la tarjeta).
+  if (l.locales.some(c => c.tipo !== 'PRORROGA' && c.endsAt.getTime() === cobertura.getTime()))
+    for (const c of [...l.locales].sort((a, b) => a.startsAt.getTime() - b.startsAt.getTime())) {
+      if (c.startsAt > accesoHasta) break
+      if (c.endsAt <= fin) continue
+      const finDeSuAcceso = finDeGraciaDe(c.tipo, c.endsAt)
+      if (c.tipo !== 'PRORROGA') fin = c.endsAt
+      if (finDeSuAcceso > accesoHasta) accesoHasta = finDeSuAcceso
+    }
   const t = fin.getTime()
   const terminaAlFin: Leido = {
     locales: l.locales.filter(c => c.tipo !== 'PRORROGA' && c.endsAt.getTime() === t),

@@ -38,6 +38,7 @@ import {
 import emailService from '@/services/email.service'
 import { billingPageUrl } from '@/utils/dashboardLinks'
 import prisma from '@/utils/prismaClient'
+import { registrarAvisoDelDia } from '../avisosDelPlan.service'
 import { crearContratoLocal, terminarContratoLocal } from '../contratoLocal.service'
 import { cambiarElPlan, type Tope } from '../cortesia.service'
 import { planQueManda, type PlanQueManda } from '../planQueManda'
@@ -466,7 +467,14 @@ export async function marcarNoLlego(
     })
     return { intento: await tx.intentoDePago.findUniqueOrThrow({ where: { id: intentoId } }), yaEstaba: false }
   })
-  if (!r.yaEstaba) await avisarNoLlego(r.intento)
+  if (!r.yaEstaba) {
+    await avisarNoLlego(r.intento)
+    // Codex b1d r5 #2: sin el aviso de pago, el «tu plan vence» vuelve a aplicar aunque la pasada del día ya corrió. Mejor esfuerzo:
+    // sólo registra PENDIENTE (lo manda el reintento de 5 min) y un fallo no cambia la respuesta.
+    await registrarAvisoDelDia(r.intento.venueId, new Date()).catch(error =>
+      logger.error('Avisos del plan: no se registró el aviso del día tras «No llegó»', { venueId: r.intento.venueId, intentoId, error }),
+    )
+  }
   return r
 }
 

@@ -7,14 +7,19 @@
 // Codex b1d r2: el aviso guarda el plan que terminó en ESE corte (#2) y un solo reloj bajo el candado elige y decide (#4). Codex b1d r3 #2:
 // ese plan es el que MANDABA justo antes del corte (regla de rango), no el último contrato por id. Codex b1d r4 #3: un prepago futuro que
 // empieza tras un hueco de más de 3 días devuelve el tier en la primera pasada tras su inicio (un INICIO, nunca una baja); uno terminado
-// antes de empezar no revive.
+// antes de empezar no revive. M3 (revisión de r4): uno acortado sin terminarse no da acceso antes de su inicio ni se procesa antes.
 import prisma from '@/utils/prismaClient'
 import { ofertaVigente } from '@/services/billing/planOffer'
 import emailService from '@/services/email.service'
 import { REPARTO_V1 } from '@/services/access/repartoDePlanes'
 import { diaLocal, mandarAviso } from '@/services/planesLibres/avisosDelPlan.service'
 import { barrerNegocio, barrerVencidos } from '@/services/planesLibres/barrido.service'
-import { crearContratoLocal, terminarContratoLocal, type NuevoContratoLocal } from '@/services/planesLibres/contratoLocal.service'
+import {
+  crearContratoLocal,
+  moverFinDelContratoLocal,
+  terminarContratoLocal,
+  type NuevoContratoLocal,
+} from '@/services/planesLibres/contratoLocal.service'
 import { tomarCandadosDelPlan } from '@/services/planesLibres/planQueManda'
 import { definicionV2DePrueba } from '../../__helpers__/planOfferFixtures'
 
@@ -319,6 +324,31 @@ describe('D2 · el barrido de los 3 días (Postgres de verdad)', () => {
     expect(await barrerNegocio(venueId, new Date())).toBe('SIGUE')
     expect(await tier(venueId)).toBe('GRATIS')
     expect((await fila(prepago.id)).inicioProcesadoEn).toBeNull()
+  }, 30_000)
+
+  it('un prepago futuro ACORTADO (no terminado): sin acceso antes de su inicio, y su inicio se procesa una sola vez y no antes de llegar (M3 de la revisión de r4)', async () => {
+    const venueId = await negocio()
+    const inicio = new Date(Date.now() + 2500)
+    const prepago = await sembrar(venueId, { tipo: 'PREPAGO', startsAt: inicio, endsAt: new Date(inicio.getTime() + 30 * DIA) })
+    await prisma.$transaction(async tx => {
+      await tomarCandadosDelPlan(tx, venueId, { esperar: true })
+      await moverFinDelContratoLocal(tx, prepago.id, new Date(inicio.getTime() + 10 * DIA), prepago.revision)
+    })
+    expect(await fila(prepago.id)).toMatchObject({ endsAt: new Date(inicio.getTime() + 10 * DIA), endedAt: null, inicioProcesadoEn: null })
+
+    // Antes de su inicio: sin acceso y el barrido no lo toma.
+    expect(await barrerNegocio(venueId, new Date())).toBe('SIGUE')
+    expect(await tier(venueId)).toBe('GRATIS')
+    expect((await fila(prepago.id)).inicioProcesadoEn).toBeNull()
+
+    await espera(Math.max(0, inicio.getTime() - Date.now()) + 200)
+    const r = await barrerVencidos(new Date())
+    expect(r.inicios).toContain(venueId)
+    expect(await tier(venueId)).toBe('PRO')
+    const procesado = (await fila(prepago.id)).inicioProcesadoEn
+    expect(procesado!.getTime()).toBeGreaterThanOrEqual(inicio.getTime())
+    expect(await barrerNegocio(venueId, new Date())).toBe('SIGUE')
+    expect((await fila(prepago.id)).inicioProcesadoEn).toEqual(procesado)
   }, 30_000)
 
   it('un solo reloj bajo el candado: un prepago pegado cuya gracia vence entre el `ahora` de la pasada y este momento se cierra en la MISMA vuelta, con UNA auditoría y su `fin` (Codex b1d r2 #4)', async () => {

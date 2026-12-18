@@ -67,6 +67,7 @@ import {
 import { abrirCasosDeAbonosSinAplicar } from '@/services/moneyCases/abonosSinAplicar'
 import { crearContratoLocal, terminarContratoLocal, type NuevoContratoLocal } from '@/services/planesLibres/contratoLocal.service'
 import { corregirFin, darCortesia } from '@/services/planesLibres/cortesia.service'
+import { diaLocal, registrarAvisoDelDia } from '@/services/planesLibres/avisosDelPlan.service'
 import { elegirOferta, ligarAviso } from '@/services/planesLibres/pagoManual/avisosDePago.service'
 import {
   confirmarIntento,
@@ -99,6 +100,7 @@ jest.setTimeout(180_000)
 
 const MIN = 60_000
 const DIA = 86_400_000
+const ZONA = 'America/Mexico_City'
 const OFERTA = 700_000 + (Date.now() % 90_000)
 let f: FixtureDeDepositos
 let estrenoAntes = false
@@ -152,6 +154,7 @@ afterEach(async () => {
   await prisma.contratoLocal.deleteMany({ where: { venueId } })
   await prisma.venueFeature.deleteMany({ where: { venueId } })
   await prisma.activityLog.deleteMany({ where: { venueId } })
+  await prisma.avisoDelPlan.deleteMany({ where: { venueId } })
   await prisma.staffVenue.deleteMany({ where: { venueId, staffId: { notIn: [f.ana, f.beto, f.duena] } } })
 })
 afterAll(async () => {
@@ -1393,6 +1396,27 @@ describe('«No llegó» (C6-2, ruling C)', () => {
       expect(await prepagos()).toHaveLength(0)
       expect(mockCorreo.sendPagoConfirmadoEmail).not.toHaveBeenCalled()
     }
+  })
+
+  it('(Codex b1d r5 #2) con el plan que vence hoy: «No llegó» deja el VENCE_HOY PENDIENTE aunque sea fuera de la pasada (p. ej. a las 21:00); repetirlo no lo duplica', async () => {
+    const fin = new Date(Date.now() + 2 * MIN)
+    await contrato({ startsAt: new Date(Date.now() - 20 * DIA), endsAt: fin })
+    const a = await aviso()
+    // A dos minutos de la medianoche de la zona, el fin cae mañana: entonces el que toca es el de 1 día.
+    const tipo = diaLocal(fin, ZONA).getTime() === diaLocal(new Date(), ZONA).getTime() ? 'VENCE_HOY' : 'VENCE_1D'
+    const pendiente = [expect.objectContaining({ tipo, paraFecha: diaLocal(fin, ZONA), estado: 'PENDIENTE' })]
+    const avisosDelPlan = () => prisma.avisoDelPlan.findMany({ where: { venueId: f.venueA }, take: 10 })
+
+    // Mientras el aviso de pago está AVISADO, no se le pide que pague.
+    await registrarAvisoDelDia(f.venueA, new Date())
+    expect(await avisosDelPlan()).toEqual([])
+
+    await noLlego(a)
+    expect(await avisosDelPlan()).toEqual(pendiente)
+
+    await registrarAvisoDelDia(f.venueA, new Date())
+    expect(await noLlego(a)).toMatchObject({ yaEstaba: true })
+    expect(await avisosDelPlan()).toEqual(pendiente)
   })
 })
 

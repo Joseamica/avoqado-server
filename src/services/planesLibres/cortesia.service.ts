@@ -19,6 +19,8 @@ import { writeLegacyActivityAuditTx } from '@/services/activityAudit.service'
 import { ofertaVigente, tomarCandadoDeLaOferta } from '@/services/billing/planOffer'
 import { aV2, planDe } from '@/services/billing/planOfferV2'
 import prisma from '@/utils/prismaClient'
+import logger from '@/config/logger'
+import { registrarAvisoDelDia } from './avisosDelPlan.service'
 import { DEMO_VENUE_STATUSES } from '@/lib/venueStatus.constants'
 import {
   ajustarEquipoEn,
@@ -220,7 +222,7 @@ export async function corregirFin(
     // Alargar una PRUEBA o una CORTESIA da más cobertura local (revisión de Stripe); acortar (la «cortesía negativa») siempre se puede.
     return { daCobertura: i.hasta > antes.endsAt, antes }
   }
-  return cambiarElPlan(fuera.venueId, revisar, async (tx, _ahora, topeAntes, { antes }) => {
+  const corregido = await cambiarElPlan(fuera.venueId, revisar, async (tx, _ahora, topeAntes, { antes }) => {
     const contrato = await moverFinDelContratoLocal(tx, contratoId, i.hasta, i.revision, staffId)
     // Codex C r7 #3: el mismo fin no cambió nada (misma revisión): sin bitácora de una corrección que no hubo.
     const auditar = async (topeDespues: Tope) => {
@@ -248,4 +250,10 @@ export async function corregirFin(
     }
     return { resultado: contrato, auditar }
   })
+  // Codex b1d r5 #2: después del commit, el aviso del día con el fin nuevo (la pasada de la mañana ya corrió). Mejor esfuerzo: sólo
+  // registra PENDIENTE (lo manda el reintento de 5 min) y un fallo no deshace la corrección.
+  await registrarAvisoDelDia(fuera.venueId, new Date()).catch(error =>
+    logger.error('Avisos del plan: no se registró el aviso del día tras corregir el fin', { venueId: fuera.venueId, contratoId, error }),
+  )
+  return corregido
 }

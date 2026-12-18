@@ -405,6 +405,16 @@ describe('loQueVence (Codex b1d r2 #1 y #5: lo que dice un VENCE_*, de UNA lectu
       prismaMock.contratoLocal.findMany.mockResolvedValue([cortesiaPro(), prorroga])
       expect((await loQueVence(v, ENE_13)).fin).toEqual(ENE_14)
     })
+
+    it('(M2 de la revisión de r4) si el último tramo de la cobertura es el periodo de una TARJETA, no hay cadena: vence el periodo de la tarjeta, como hoy', async () => {
+      // Un híbrido con tarjeta viva hasta el 14-ene y un prepago local que empieza 1 día después: el correo de la renovación con
+      // tarjeta (VENCE_7D) sigue saliendo; el prepago no lo mueve.
+      prismaMock.hybridContract.findMany.mockResolvedValue([hibrido()])
+      prismaMock.hybridPaymentPeriod.findMany.mockResolvedValue([periodo({ endsAt: ENE_14 })])
+      prismaMock.contratoLocal.findMany.mockResolvedValue([despues(DIA)])
+      const lv = await loQueVence(v, ENE_13)
+      expect([lv.manda.fuente, lv.fin, lv.alFin?.fuente]).toEqual(['HIBRIDO', ENE_14, 'HIBRIDO'])
+    })
   })
 })
 

@@ -37,6 +37,8 @@ jest.mock('@/services/planesLibres/pagoManual/avisosDePago.service', () => ({
   ...jest.requireActual('@/services/planesLibres/pagoManual/avisosDePago.service'),
   intentosDelAviso: jest.fn(),
 }))
+// Codex b1d r5 #2: el aviso del día que registra «No llegó» (fuera de la pasada).
+jest.mock('@/services/planesLibres/avisosDelPlan.service', () => ({ registrarAvisoDelDia: jest.fn().mockResolvedValue(undefined) }))
 
 import { ConflictError, ServiceUnavailableError } from '@/errors/AppError'
 import { resolvePlanNotificationTarget } from '@/services/access/planNotification.service'
@@ -53,6 +55,7 @@ import emailService from '@/services/email.service'
 import * as abrirCasosMod from '@/services/moneyCases/abrirCasos'
 import { crearContratoLocal, terminarContratoLocal } from '@/services/planesLibres/contratoLocal.service'
 import { cambiarElPlan } from '@/services/planesLibres/cortesia.service'
+import { registrarAvisoDelDia } from '@/services/planesLibres/avisosDelPlan.service'
 import { intentosDelAviso } from '@/services/planesLibres/pagoManual/avisosDePago.service'
 import {
   confirmarIntento,
@@ -931,6 +934,16 @@ describe('marcarNoLlego', () => {
     ;(emailService.sendPagoNoLlegoEmail as jest.Mock).mockResolvedValueOnce(false)
     await expect(marcarNoLlego(INTENTO, STAFF, { revision: 2 })).resolves.toMatchObject({ yaEstaba: false })
     ;(emailService.sendPagoNoLlegoEmail as jest.Mock).mockRejectedValueOnce(new Error('resend caído'))
+    await expect(marcarNoLlego(INTENTO, STAFF, { revision: 2 })).resolves.toMatchObject({ yaEstaba: false })
+  })
+
+  it('(Codex b1d r5 #2) después del commit registra el aviso del día del negocio, aunque sea fuera de la pasada; si eso falla, responde igual', async () => {
+    await marcarNoLlego(INTENTO, STAFF, { revision: 2 })
+    expect(registrarAvisoDelDia).toHaveBeenCalledWith(VENUE, expect.any(Date))
+    expect((registrarAvisoDelDia as jest.Mock).mock.invocationCallOrder[0]).toBeGreaterThan(
+      prismaMock.$transaction.mock.invocationCallOrder[0],
+    )
+    ;(registrarAvisoDelDia as jest.Mock).mockRejectedValueOnce(new Error('base caída'))
     await expect(marcarNoLlego(INTENTO, STAFF, { revision: 2 })).resolves.toMatchObject({ yaEstaba: false })
   })
 })
