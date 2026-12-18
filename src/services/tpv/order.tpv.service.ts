@@ -44,6 +44,7 @@ import { descuentosDeLosClientes } from '../shared/descuentoDelCliente.service'
 import { autorizadorDelDescuentoDelCliente, cubreElImporte, reclamarPinDeCuentaEnTx } from '../mobile/permission-override.mobile.service'
 import { CUPON_CAMBIO_DE_VALOR, apartarCupon, canjearCuponEnTx, cuponDeLaVenta, ligarCupon, montoDelCupon } from '../shared/cuponDeLaVenta'
 import { computeStoredOrderTotal, impuestoQueSeCobraAparte } from '../shared/orderBalance'
+import { chargedTotalDe, leerCobradoDeLaOrden, type CobradoDeLaOrden } from '../fiscal/cobradoDeLaOrden'
 import { restanteDeLaMesa } from './restanteDeLaMesa'
 import { esRenglonDeVale } from '../shared/renglonDeVale'
 import { assertNoLiveTerminalCharge, devolverCanjesDeVentaAnuladaEnTx, rechazarCancelacionLocalDeRappi } from '../shared/orderCancelGuard'
@@ -440,15 +441,21 @@ export async function getOrder(
 
   logger.info(`🔍 [GET ORDER] paidItemIds: ${paidItemIds.length > 0 ? paidItemIds.join(', ') : 'none'}`)
 
+  const [tarjeta, cobrado] = await Promise.all([conOrigenes(tarjetaParaLaTerminal(order), venueId, order), cobradoParaLaTerminal(order)])
+
   return {
     ...flattenedOrder,
+    items: flattenedOrder.items.map((item: { id: string }) => {
+      const chargedTotal = chargedTotalDe(cobrado, item.id)
+      return chargedTotal === undefined ? item : { ...item, chargedTotal }
+    }),
     // D15: cada descuento dice si quedó fijo al cobrar vales (Mesas pinta su «Quitar» en gris); el reparto no viaja.
     orderDiscounts: (order.orderDiscounts ?? []).map(conMarcaDeVales),
     amount_left,
     tableName, // 🆕 Add computed tableName for Android MenuScreen title
     lastSplitType, // 🆕 For split type restriction in Android UI
     paidItemIds, // 🆕 For SplitByProduct screen to show paid items as disabled
-    tarjeta: await conOrigenes(tarjetaParaLaTerminal(order), venueId, order),
+    tarjeta,
   }
 }
 
@@ -489,6 +496,22 @@ function tarjetaParaLaTerminal(
     return tarjetaDeLaCuenta(order, order.orderDiscounts, order.serviceCharges, order.payments)
   } catch (error) {
     logger.error('[GET ORDER] No se pudo armar la tarjeta de la cuenta', { orderId: order.id, error })
+    return null
+  }
+}
+
+/**
+ * hz:2c97a6ba:D1 (founder, 27-oct: cada producto lleva su parte del descuento): lo que cobra cada renglón ya con su descuento, para
+ * «Por producto» de Mesas. Es el mismo número que usan las devoluciones y viaja como `items[].chargedTotal` (nuevo y opcional: las versiones
+ * viejas lo ignoran). Sin descuentos, si no se puede repartir o si falla, no viaja y la terminal reparte en proporción al precio; nunca
+ * tumba la lectura con la que se cobra.
+ */
+async function cobradoParaLaTerminal(order: Pick<Order, 'id' | 'discountAmount'>): Promise<CobradoDeLaOrden | null> {
+  if (Number(order.discountAmount ?? 0) <= 0) return null
+  try {
+    return await leerCobradoDeLaOrden(prisma, order.id)
+  } catch (error) {
+    logger.warn(`⚠️ [GET ORDER] No se pudo leer lo que cobra cada renglón de ${order.id}; va sin chargedTotal`, { error })
     return null
   }
 }
