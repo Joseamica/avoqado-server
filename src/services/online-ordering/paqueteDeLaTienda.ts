@@ -31,6 +31,7 @@ const PAQUETE_DE_LA_TIENDA_SELECT = {
   price: true,
   currency: true,
   validityDays: true,
+  validityStartsOnFirstClass: true,
   items: {
     select: {
       productId: true,
@@ -114,6 +115,7 @@ export async function paquetesVendiblesEnTienda(
         price: pack.price,
         currency: pack.currency,
         validityDays: pack.validityDays,
+        validityStartsOnFirstClass: pack.validityStartsOnFirstClass,
         items: pack.items.map((i, n) => ({ productId: i.productId, quantity: i.quantity, unlimited: i.unlimited, ...facturas[n] })),
       })
     } catch {
@@ -131,8 +133,8 @@ export async function paquetesVendiblesEnTienda(
 }
 
 /**
- * `packVersion`: la huella corta de lo que la clienta compra (precio, moneda, vigencia y renglones: producto, cantidad e Ilimitado). El
- * nombre y los datos fiscales no entran. Sale de la foto, así que la que se compara al pedir es la de la foto que guarda el folio.
+ * `packVersion`: la huella corta de lo que la clienta compra (precio, moneda, vigencia, renglones: producto, cantidad e Ilimitado, y
+ * «desde la primera clase» si lo trae). El nombre y los datos fiscales no entran. Sale de la foto, así que la que se compara al pedir es la de la foto que guarda el folio.
  */
 export const versionDelPaquete = (foto: CreditPackSnapshot): string =>
   createHash('sha256')
@@ -143,6 +145,8 @@ export const versionDelPaquete = (foto: CreditPackSnapshot): string =>
         foto.validityDays,
         // Un producto va una sola vez por foto: con él basta para ordenar.
         foto.items.map(i => [i.productId, i.quantity, i.unlimited === true] as const).sort(([a], [b]) => (a < b ? -1 : 1)),
+        // hz:79185340:D6: «desde la primera clase» es otra cosa que se compra; sin él, la versión de siempre.
+        ...(foto.validityStartsOnFirstClass ? [true] : []),
       ]),
     )
     .digest('hex')
@@ -153,12 +157,15 @@ export function contenidoDelPaquete(foto: CreditPackSnapshot): {
   sessions: number | null
   unlimited: boolean
   validityDays: number | null
+  startsOnFirstClass?: true
 } {
   const contadas = foto.items.filter(i => !i.unlimited)
   return {
     sessions: contadas.length > 0 ? contadas.reduce((s, i) => s + i.quantity, 0) : null,
     unlimited: contadas.length < foto.items.length,
     validityDays: foto.validityDays,
+    // hz:79185340:D6: campo nuevo y opcional; sólo si la foto lo trae.
+    ...(foto.validityStartsOnFirstClass ? { startsOnFirstClass: true as const } : {}),
   }
 }
 

@@ -106,6 +106,7 @@ export async function finalizeCreditCheckout(consumerId: string, sessionId: stri
   }
 }
 
+// hz:79185340:D6: `daysFromFirstClass`: sin estrenar (expiresAt null) sus días corren desde su primera clase.
 export async function getConsumerCredits(consumerId: string) {
   const now = new Date()
   const purchases = await prisma.creditPackPurchase.findMany({
@@ -119,6 +120,7 @@ export async function getConsumerCredits(consumerId: string) {
       id: true,
       purchasedAt: true,
       expiresAt: true,
+      daysFromFirstClass: true,
       status: true,
       amountPaid: true,
       venue: {

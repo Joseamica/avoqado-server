@@ -46,3 +46,43 @@ describe('Foto del paquete: campos fiscales opcionales', () => {
     ).toBe(false)
   })
 })
+
+/**
+ * hz:79185340:D6: la foto lleva «desde la primera clase» SÓLO si el paquete lo tiene prendido (y con días). La de un paquete normal sale
+ * byte por byte igual que antes: su firma, la versión de la tienda y la metadata de Stripe no cambian.
+ */
+describe('Foto del paquete: vigencia desde la primera clase (hz:79185340:D6)', () => {
+  const pack = {
+    id: 'pack-1',
+    name: '10 clases',
+    price: new Prisma.Decimal(1500),
+    currency: 'MXN',
+    validityDays: 30,
+    items: [{ productId: 'p', quantity: 10 }],
+  }
+  const HOY =
+    '{"v":1,"creditPackId":"pack-1","name":"10 clases","price":"1500.00","currency":"MXN","validityDays":30,"items":[{"productId":"p","quantity":10}]}'
+
+  it('paquete normal (apagado o sin el campo) → byte por byte lo de hoy', () => {
+    expect(JSON.stringify(buildCreditPackSnapshot(pack))).toBe(HOY)
+    expect(JSON.stringify(buildCreditPackSnapshot({ ...pack, validityStartsOnFirstClass: false }))).toBe(HOY)
+  })
+
+  it('con el interruptor → lleva el campo, y la foto se lee de vuelta', () => {
+    const foto = buildCreditPackSnapshot({ ...pack, validityStartsOnFirstClass: true })
+    expect(foto.validityStartsOnFirstClass).toBe(true)
+    expect(CreditPackSnapshotSchema.parse(JSON.parse(JSON.stringify(foto)))).toEqual(foto)
+  })
+
+  it('con el interruptor pero sin días → no lo lleva (se vende normal)', () => {
+    expect(buildCreditPackSnapshot({ ...pack, validityDays: null, validityStartsOnFirstClass: true })).not.toHaveProperty(
+      'validityStartsOnFirstClass',
+    )
+  })
+
+  it('una foto que dice «desde la primera clase» sin días no vale', () => {
+    expect(CreditPackSnapshotSchema.safeParse({ ...JSON.parse(HOY), validityDays: null, validityStartsOnFirstClass: true }).success).toBe(
+      false,
+    )
+  })
+})

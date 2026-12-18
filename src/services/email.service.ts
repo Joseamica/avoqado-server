@@ -4992,6 +4992,8 @@ Servicios Tecnologicos Avo S.A. de C.V.`
       currency?: string
       /** ISO date string for "Válido hasta DD/MM/YYYY". Null = no expiry. */
       validUntilIso: string | null
+      /** hz:79185340:D6: sin fecha pero con días, la compra no ha empezado: sus días corren desde su primera clase. */
+      daysFromFirstClass?: number | null
       /** Confirmation code for the purchase (CreditPackPurchase.id or similar). */
       purchaseRef: string
       /** Clave de Resend (`creditpack-receipt:<purchaseId>`): un solo recibo por compra aunque se intente dos veces. */
@@ -5018,7 +5020,9 @@ Servicios Tecnologicos Avo S.A. de C.V.`
             timeZone: data.timeZone || 'America/Mexico_City',
           })}`
         })()
-      : 'Sin fecha de vencimiento'
+      : data.daysFromFirstClass
+        ? `Empieza en tu primera clase · ${data.daysFromFirstClass} ${data.daysFromFirstClass === 1 ? 'día' : 'días'}`
+        : 'Sin fecha de vencimiento'
 
     const itemsHtml = h.itemLines.map(line => `<li style="font-size: 15px; color: #000; margin: 0 0 6px 0;">${line}</li>`).join('')
 

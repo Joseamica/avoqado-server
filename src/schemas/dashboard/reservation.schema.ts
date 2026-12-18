@@ -655,6 +655,9 @@ export const publicCreateReservationBodySchema = rejectBodyCustomerId(
       staffId: z.string({ invalid_type_error: 'staffId debe ser texto' }).min(1, 'staffId es requerido').optional(),
       windowSemantics: z.literal('base', { invalid_type_error: 'windowSemantics debe ser base' }).optional(),
       classSessionId: z.string().optional(),
+      // hz:79185340:D6 (Codex código r2 H3): la hora de la clase que enseñó «Confirma tu reserva»; si la movieron, 409 CLASS_TIME_CHANGED.
+      // Opcional: las páginas ya publicadas no la mandan.
+      expectedStartsAt: horaDeLaClaseVista,
       spotIds: z.array(z.string().min(1)).max(100).optional(),
       specialRequests: z.string().max(2000).optional(),
       creditItemBalanceId: z.string().optional(), // Credit pack: redeems N credits on booking (N = partySize / spotIds.length)
