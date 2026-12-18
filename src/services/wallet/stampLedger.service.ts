@@ -742,6 +742,57 @@ export async function quitarSellosEnTx(
 }
 
 /**
+ * D13 (hz:95925cb6:D13): pasa los sellos de la ficha `deId` a la ficha `aId` del MISMO cliente (dos fichas que se juntan), DENTRO
+ * del candado (negocio, cliente) de las dos, que ya tiene quien llama. No encola el aviso de la tarjeta: lo hace quien llama.
+ *
+ * 🔴 Se MUEVEN los asientos originales (venta o llegada, parte, fecha, autor), nunca un ajuste ±N: la reversa de una devolución busca
+ * el sello por su venta y resta de la tarjeta de ESE asiento y de su cliente (`reverseStampForOrder`); con un ajuste lo buscaría en
+ * la ficha que se fue, que ya no tiene (Codex r1 #2). Los índices únicos del libro son por (venta o llegada, parte), no por tarjeta.
+ *
+ * Lo que acepta, y si no, lanza (quien llama lo revisa antes y lo dice como freno): la ficha que se va tiene a lo más UNA tarjeta,
+ * abierta y sin premio. Si la que queda no tiene tarjetas, la tarjeta cambia de dueña tal cual. Si tiene, debe ser UNA abierta con la
+ * misma meta y la suma no debe llegarle a la meta (llenarla daría un premio que nadie decidió); entonces los asientos pasan a ella,
+ * su contador se vuelve a sacar del libro y la tarjeta vacía se borra.
+ */
+export async function pasarSellosAOtraFichaEnTx(
+  tx: TxConReintento,
+  a: { venueId: string; deId: string; aId: string },
+): Promise<{ movidos: number }> {
+  const { venueId, deId, aId } = a
+  const deLaQueSeVa = await tx.stampCard.findMany({
+    where: { venueId, customerId: deId },
+    select: { id: true, stampsEarned: true, stampsRequired: true, completedAt: true, _count: { select: { rewards: true } } },
+    take: 2,
+  })
+  if (deLaQueSeVa.length === 0) return { movidos: 0 }
+  const [vieja] = deLaQueSeVa
+  if (deLaQueSeVa.length > 1 || vieja.completedAt || vieja._count.rewards > 0)
+    throw new Error('Juntar fichas: la que se va tiene más de una tarjeta de sellos, una llena o un premio')
+
+  const deLaQueQueda = await tx.stampCard.findMany({
+    where: { venueId, customerId: aId },
+    select: { id: true, stampsEarned: true, stampsRequired: true, completedAt: true },
+    take: 2,
+  })
+  if (deLaQueQueda.length === 0) {
+    await tx.stampCard.update({ where: { id: vieja.id }, data: { customerId: aId } })
+    return { movidos: vieja.stampsEarned }
+  }
+  const [destino] = deLaQueQueda
+  if (deLaQueQueda.length > 1 || destino.completedAt || destino.stampsRequired !== vieja.stampsRequired)
+    throw new Error('Juntar fichas: la que queda tiene más de una tarjeta, una llena o con otra meta')
+  if (destino.stampsEarned + vieja.stampsEarned >= destino.stampsRequired)
+    throw new Error('Juntar fichas: la suma de sellos llega a la meta')
+
+  await tx.stampEvent.updateMany({ where: { stampCardId: vieja.id }, data: { stampCardId: destino.id } })
+  // El contador vive en la MISMA transacción que sus asientos, y se saca del libro (no se suma a ciegas).
+  const suma = await tx.stampEvent.aggregate({ where: { stampCardId: destino.id }, _sum: { quantity: true } })
+  await tx.stampCard.update({ where: { id: destino.id }, data: { stampsEarned: suma._sum.quantity ?? 0 } })
+  await tx.stampCard.delete({ where: { id: vieja.id } })
+  return { movidos: vieja.stampsEarned }
+}
+
+/**
  * Lo que sale después de que un sello sube, ya fuera de la transacción: el aviso al teléfono del cliente y, si es su PRIMER sello,
  * la liga para que guarde la tarjeta (`sendFirstStampEmailIfDue` decide). Ninguno lanza. Lo comparten la venta (`grantStamp`), que
  * no los espera, y la llegada con paquete (fase 3, hz:ca384958:D4), que pide el correo sólo la primera vez que se marca y SÍ los
