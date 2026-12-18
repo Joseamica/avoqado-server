@@ -187,6 +187,8 @@ export interface PlanState {
   subeA?: LoDeLaTarjeta['subeA']
   mensajeDelCobro?: LoDeLaTarjeta['mensajeDelCobro']
   cobroFallido?: LoDeLaTarjeta['cobroFallido']
+  /** Ola E r4: lo que autorizó pagar (su suscripción o su tarjeta guardada), del estado común; con los botones. */
+  obligacion?: LoDeLaTarjeta['obligacion']
 }
 
 /** Where "Tu plan" comes from: ONE obligation, with its own tier, price and dates (spec §4.2). */
@@ -549,6 +551,8 @@ export async function getPlanStateYSuscripcion(
     conBotones?: boolean
   } = {},
 ): Promise<{ planState: PlanState; suscripcion: ResumenDeLaSuscripcionDelPlan | null }> {
+  // Ola r3 (revisión, #3): con `stripeTimeoutMs` (el bot), TODO Stripe de esta lectura cabe en ese tiempo, contado desde aquí.
+  const stripeHasta = options.stripeTimeoutMs ? Date.now() + options.stripeTimeoutMs : undefined
   const { conContratosNuevos, ...deHoy } = await estadoClasico(venueId, options)
   // B4: un negocio grandfathered se queda como hoy (la exención va antes de leer contratos nuevos).
   if (deHoy.planState.grandfathered) return deHoy
@@ -572,7 +576,8 @@ export async function getPlanStateYSuscripcion(
   if (!conBotones) return conContratosNuevos ? { ...deHoy, planState } : deHoy
   // E9: con el MISMO ganador. Import diferido: sólo «Tu plan» y el MCP lo cargan.
   const { loDeLaTarjeta } = await import('@/services/planesLibres/tuPlan.service')
-  return { ...deHoy, planState: { ...planState, ...(await loDeLaTarjeta(venueId, nuevo, deHoy.planState.origin ?? null, ahora)) } }
+  const tarjeta = await loDeLaTarjeta(venueId, nuevo, deHoy.planState.origin ?? null, ahora, stripeHasta ? { stripeHasta } : {})
+  return { ...deHoy, planState: { ...planState, ...tarjeta } }
 }
 
 /** Coherencia #4: el origen de un contrato híbrido v2 que manda (su `planId`), o null si el ganador es otro o el contrato ya no está. */

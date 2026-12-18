@@ -32,7 +32,7 @@ import { SUPPORT_DATA_OMITTED } from '@/services/support/data/texts'
 const scope: DataScope = {
   venueId: 'ckq7z1x2y0000abcd1234efgh',
   organizationId: 'org',
-  venueName: 'Flautas Coyoacán',
+  venueName: 'Café de Prueba',
   timezone: 'America/Mexico_City',
   day: '2026-11-12',
   kycVerified: true,
@@ -81,7 +81,7 @@ const text = (state: PlanState, at: DataScope = scope) => {
   expect(checkRendered(out, at.timezone)).toBe(true)
   return out.text
 }
-const PLAN_LINE = 'Plan de Flautas Coyoacán (corte 14:32): Pro.'
+const PLAN_LINE = 'Plan de Café de Prueba (corte 14:32): Pro.'
 
 it.each([
   ['founder', base({ grandfathered: true }), 'Tu negocio es fundador: tienes todas las funciones sin costo.'],
@@ -129,20 +129,20 @@ it.each([
 
 it('rows 3 to 8 start with the plan line; Premium says Premium; founder and Gratis start with the venue', () => {
   expect(renderPlan(scope, base({}, { currentPeriodEnd: D('2026-12-03') })).text).toBe(
-    'Plan de Flautas Coyoacán (corte 14:32): Pro. Se renueva el 3-dic-2026.',
+    'Plan de Café de Prueba (corte 14:32): Pro. Se renueva el 3-dic-2026.',
   )
-  expect(renderPlan(scope, base({}, { tier: 'PREMIUM' })).text).toBe('Plan de Flautas Coyoacán (corte 14:32): Premium.') // Stripe no contestó: sin fecha (caso 21)
+  expect(renderPlan(scope, base({}, { tier: 'PREMIUM' })).text).toBe('Plan de Café de Prueba (corte 14:32): Premium.') // Stripe no contestó: sin fecha (caso 21)
   expect(renderPlan(scope, base({ state: 'none' }, { kind: 'NONE', tier: null })).text).toBe(
-    'Flautas Coyoacán (corte 14:32): Tu negocio está en el plan Gratis.',
+    'Café de Prueba (corte 14:32): Tu negocio está en el plan Gratis.',
   )
   expect(text(base({ grandfathered: true }))).toBe(
-    'Flautas Coyoacán (corte 14:32): Tu negocio es fundador: tienes todas las funciones sin costo.',
+    'Café de Prueba (corte 14:32): Tu negocio es fundador: tienes todas las funciones sin costo.',
   )
   expect(text(base({}, { kind: 'COMP', tier: 'PREMIUM', currentPeriodEnd: D('2026-11-30') }))).toBe(
-    'Plan de Flautas Coyoacán (corte 14:32): Premium. Tu plan Premium es de cortesía hasta el 30-nov-2026.',
+    'Plan de Café de Prueba (corte 14:32): Premium. Tu plan Premium es de cortesía hasta el 30-nov-2026.',
   )
   expect(text(base({}, { tier: 'PREMIUM', cancelAt: D('2026-12-03'), currentPeriodEnd: D('2026-12-03') }))).toBe(
-    'Plan de Flautas Coyoacán (corte 14:32): Premium. Tu plan Premium sigue activo hasta el 3-dic-2026; después pasas a Gratis.',
+    'Plan de Café de Prueba (corte 14:32): Premium. Tu plan Premium sigue activo hasta el 3-dic-2026; después pasas a Gratis.',
   )
 })
 
@@ -262,13 +262,13 @@ describe('T-F16: the Plan Básico, as the panel says it', () => {
 
   it('a Básico that gives access today: the plan line says its name, without its price', () => {
     const shown = text(base({ state: 'none', ...basic(true) }, NONE))
-    expect(shown).toBe('Plan de Flautas Coyoacán (corte 14:32): Básico.')
+    expect(shown).toBe('Plan de Café de Prueba (corte 14:32): Básico.')
     noPrice(shown)
   })
 
   it('a Básico that gives no access today says so (the panel: «Tu Básico no da acceso hoy»)', () => {
     const shown = text(base({ state: 'none', ...basic(false) }, NONE))
-    expect(shown).toBe('Plan de Flautas Coyoacán (corte 14:32): Básico. Tu Básico no da acceso hoy: revisa tus contrataciones en el panel.')
+    expect(shown).toBe('Plan de Café de Prueba (corte 14:32): Básico. Tu Básico no da acceso hoy: revisa tus contrataciones en el panel.')
     noPrice(shown)
   })
 
@@ -276,10 +276,10 @@ describe('T-F16: the Plan Básico, as the panel says it', () => {
   it('the B says the fixed label «Básico», never the name of its publication, which can carry its price', () => {
     for (const name of ['Básico $499 + IVA', 'Básico Estética', 'Básico 5512345678']) {
       const on = text(base({ state: 'none', ...basic(true, name) }, NONE))
-      expect(on).toBe('Plan de Flautas Coyoacán (corte 14:32): Básico.')
+      expect(on).toBe('Plan de Café de Prueba (corte 14:32): Básico.')
       noPrice(on)
       const off = text(base({ state: 'none', ...basic(false, name) }, NONE))
-      expect(off).toBe('Plan de Flautas Coyoacán (corte 14:32): Básico. Tu Básico no da acceso hoy: revisa tus contrataciones en el panel.')
+      expect(off).toBe('Plan de Café de Prueba (corte 14:32): Básico. Tu Básico no da acceso hoy: revisa tus contrataciones en el panel.')
       noPrice(off)
     }
   })
@@ -302,7 +302,7 @@ describe('T-F16: the Plan Básico, as the panel says it', () => {
       return t.done(`Plan de ${t.text(venue)} (corte ${t.time(scope.now)}): ${plan}.`)
     }
     for (const plan of ['Básico $499', 'Básico ＄499', 'Básico 499 MXN', 'Básico + IVA', 'Básico de 499 pesos', 'Básico M\u200bXN'])
-      expect(() => withoutPrice(rendered('Flautas Coyoacán', plan), 'Flautas Coyoacán')).toThrow()
+      expect(() => withoutPrice(rendered('Café de Prueba', plan), 'Café de Prueba')).toThrow()
     expect(withoutPrice(rendered('Tacos $10 pesos', 'Básico'), 'Tacos $10 pesos').text).toBe(
       'Plan de Tacos $10 pesos (corte 14:32): Básico.',
     )
@@ -310,7 +310,7 @@ describe('T-F16: the Plan Básico, as the panel says it', () => {
   })
 
   it('without a Básico (none, or one that already ended): Gratis as today, even with the Básico offered', () => {
-    const today = 'Flautas Coyoacán (corte 14:32): Tu negocio está en el plan Gratis.'
+    const today = 'Café de Prueba (corte 14:32): Tu negocio está en el plan Gratis.'
     expect(text(base({ state: 'none' }, NONE))).toBe(today)
     expect(text(base({ state: 'none', basicPlan: null, basicOffer: OFFER }, NONE))).toBe(today)
     // una prueba que termina sin cobrar sin plan vivo: el panel no enseña su renglón
@@ -319,7 +319,7 @@ describe('T-F16: the Plan Básico, as the panel says it', () => {
 
   it('the founder comes first, also with a Básico', () => {
     expect(text(base({ grandfathered: true, ...basic(true) }, NONE))).toBe(
-      'Flautas Coyoacán (corte 14:32): Tu negocio es fundador: tienes todas las funciones sin costo.',
+      'Café de Prueba (corte 14:32): Tu negocio es fundador: tienes todas las funciones sin costo.',
     )
   })
 
@@ -445,9 +445,9 @@ describe('coherencia #4: el plan nuevo que manda', () => {
     base({ state: 'none', planId: 'PLUS_2', planName: 'Plus' }, { kind: 'CONTRACT', tier: null, planId: 'PLUS_2', ...o })
 
   it('un plan v2 pagado con tarjeta (CONTRACT con su planId): su nombre y cuándo se renueva o deja de renovarse', () => {
-    expect(text(v2({ currentPeriodEnd: D('2026-12-03') }))).toBe('Plan de Flautas Coyoacán (corte 14:32): Plus. Se renueva el 3-dic-2026.')
+    expect(text(v2({ currentPeriodEnd: D('2026-12-03') }))).toBe('Plan de Café de Prueba (corte 14:32): Plus. Se renueva el 3-dic-2026.')
     expect(text(v2({ currentPeriodEnd: D('2026-12-03'), cancelAt: D('2026-12-03') }))).toBe(
-      'Plan de Flautas Coyoacán (corte 14:32): Plus. Tu plan Plus deja de renovarse el 3-dic-2026.',
+      'Plan de Café de Prueba (corte 14:32): Plus. Tu plan Plus deja de renovarse el 3-dic-2026.',
     )
   })
 
@@ -462,13 +462,13 @@ describe('coherencia #4: el plan nuevo que manda', () => {
       ...base({ state: 'none', planId: 'PLUS_2', planName: 'Plus', planLocal: local }, { kind: 'NONE', tier: null }),
       planesLibres: true as const,
     }
-    expect(text(estado)).toBe(`Plan de Flautas Coyoacán (corte 14:32): Plus. ${frase}`)
+    expect(text(estado)).toBe(`Plan de Café de Prueba (corte 14:32): Plus. ${frase}`)
   })
 
   it('con el interruptor apagado (sin la marca de planStatus) un plan local sigue como hoy, byte por byte', () => {
     const local = { tipo: 'PREPAGO', planId: 'PLUS_2', planName: 'Plus', hasta: D('2026-12-03') }
     expect(text(base({ state: 'none', planLocal: local }, { kind: 'NONE', tier: null }))).toBe(
-      'Flautas Coyoacán (corte 14:32): Tu negocio está en el plan Gratis.',
+      'Café de Prueba (corte 14:32): Tu negocio está en el plan Gratis.',
     )
   })
 
@@ -489,14 +489,14 @@ describe('coherencia #4: el plan nuevo que manda', () => {
     const cobroFallido = { el: D('2026-12-03'), hasta: D('2026-12-06') }
     const fallo = 'No pudimos cobrar tu tarjeta el 3-dic-2026. Tienes hasta el 6-dic-2026.'
     const conV2 = { ...v2({ currentPeriodEnd: D('2026-12-03') }), planesLibres: true as const, cobroFallido }
-    expect(text(conV2)).toBe(`Plan de Flautas Coyoacán (corte 14:32): Plus. ${fallo}`)
+    expect(text(conV2)).toBe(`Plan de Café de Prueba (corte 14:32): Plus. ${fallo}`)
     const local = { tipo: 'PRUEBA', planId: 'PLUS_2', planName: 'Plus', hasta: D('2026-12-03') }
     const estado = base({ state: 'none', planId: 'PLUS_2', planName: 'Plus', planLocal: local }, { kind: 'NONE', tier: null })
     const conLocal = { ...estado, planesLibres: true as const, cobroFallido }
-    expect(text(conLocal)).toBe(`Plan de Flautas Coyoacán (corte 14:32): Plus. ${fallo}`)
+    expect(text(conLocal)).toBe(`Plan de Café de Prueba (corte 14:32): Plus. ${fallo}`)
     // Sin la marca del interruptor, lo de hoy.
     expect(text({ ...v2({ currentPeriodEnd: D('2026-12-03') }), cobroFallido })).toBe(
-      'Plan de Flautas Coyoacán (corte 14:32): Plus. Se renueva el 3-dic-2026.',
+      'Plan de Café de Prueba (corte 14:32): Plus. Se renueva el 3-dic-2026.',
     )
   })
 
@@ -520,7 +520,7 @@ describe('coherencia #4: el plan nuevo que manda', () => {
 
   it('el fundador va primero, también con un plan nuevo', () => {
     expect(text({ ...v2(), grandfathered: true })).toBe(
-      'Flautas Coyoacán (corte 14:32): Tu negocio es fundador: tienes todas las funciones sin costo.',
+      'Café de Prueba (corte 14:32): Tu negocio es fundador: tienes todas las funciones sin costo.',
     )
   })
 })

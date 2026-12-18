@@ -1,9 +1,10 @@
 /**
  * Planes libres E9 (§3.2): lo que «Tu plan» (y el MCP) dice de la tarjeta guardada y qué botones ofrece. Sólo se MUESTRA: cada botón
  * lo vuelve a decidir su ruta (guardar, quitar o cambiar la tarjeta, pagar ahora, cotizar). Con el ganador que `getPlanState` ya leyó
- * (`nuevo`) decide la gracia; con UNA lectura más, degradando (`loQueVence`), saca el plan que TERMINA la cobertura (el que aceptan
- * `/preparar` y cotizar) y la fecha en que E12 cobra la tarjeta guardada (`loQueVence(...).fin`, la de `cobrar.service.ts`). Las dos
- * se calculan al mostrarlas (R39: un prepago confirmado después del apunte mueve la fecha sin tocar el apunte).
+ * (`nuevo`) decide la gracia; con UNA lectura más, degradando (`estadoDelPlan`, ola E r4), saca el plan que TERMINA la cobertura (el
+ * que aceptan `/preparar` y cotizar) y lo que ella autorizó pagar (la obligación: su suscripción, por su periodo, o su tarjeta guardada,
+ * que E12 cobra al fin de la cobertura). Todo se calcula al mostrarlo (R39: un prepago confirmado después del apunte mueve la fecha sin
+ * tocar el apunte).
  */
 import logger from '@/config/logger'
 import prisma from '@/utils/prismaClient'
@@ -15,7 +16,7 @@ import { fechaCorta } from '@/services/depositos/depositos.service'
 import type { PlanOrigin } from '@/services/dashboard/planState.service'
 import { cuentaParaTransferir, misIntentos, type IntentoParaLaDuena } from './pagoManual/intentos.service'
 import { sugerenciaDeSubida } from './toques.service'
-import { GRACIA_DIAS, loQueVence, tarjetaAutomaticaViva, type PlanQueManda } from './planQueManda'
+import { estadoDelPlan, type ObligacionDeCobro, type PlanQueManda } from './planQueManda'
 
 export type BotonDeTuPlan =
   | 'PAGAR_CON_TARJETA'
@@ -66,9 +67,21 @@ export interface LoDeLaTarjeta {
    * …», ISO), o null. El bot la lee de aquí, sin calcularla otra vez.
    */
   cobroFallido: { el: string; hasta: string } | null
+  /**
+   * Ola E r4: lo que ella autorizó pagar (su suscripción o su tarjeta guardada), del estado común; null sin ninguna (una cortesía nunca lo
+   * es). Fechas ISO. Para que el panel diga «Tu suscripción» aparte de lo que usa hoy (B2).
+   */
+  obligacion: {
+    tipo: ObligacionDeCobro['tipo']
+    planId: string
+    planName: string
+    intervalo: ObligacionDeCobro['intervalo']
+    estado: ObligacionDeCobro['estado']
+    seCobraEl: string | null
+    hasta: string | null
+  } | null
 }
 
-const DIA_MS = 86_400_000
 export const MENSAJE_CON_TARJETA_AUTOMATICA =
   'Tienes tarjeta automática. Para pagar por transferencia, quítala: se deja de cobrar al terminar tu mes pagado'
 export const MENSAJE_CON_TARJETA_EN_LA_GRACIA = 'Para pagar por transferencia, primero quita tu tarjeta: no volveremos a intentar el cobro'
@@ -85,16 +98,31 @@ async function nombreEnSuVersion(a: { planId: string; intervalo: string; publica
   return leida?.ok ? (planDe(aV2(leida.definicion), a.planId)?.displayName ?? null) : null
 }
 
+const zonaDe = async (venueId: string) =>
+  (await prisma.venue.findUnique({ where: { id: venueId }, select: { timezone: true } }))?.timezone ?? undefined
+
 /**
  * ¿La suscripción de la renovación sigue viva en Stripe? Sólo para decidir qué botón MOSTRAR en la gracia de un plan v2, con la espera
  * corta de «Tu plan» (ruling #6): `null` si Stripe no contesta a tiempo (no se ofrece ni «Pagar ahora» ni «Pagar con tarjeta»).
+ * Ola r3 (revisión, #3): con `stripeHasta` (el bot), la espera es lo que le queda de su presupuesto de Stripe, y se corta aquí aunque el
+ * cliente de Stripe no lo haga: el bot contesta dentro de su tope.
  */
-async function renovacionViva(venueId: string, subscriptionId: string): Promise<boolean | null> {
+async function renovacionViva(venueId: string, subscriptionId: string, stripeHasta?: number): Promise<boolean | null> {
+  const espera = stripeHasta === undefined ? LECTURA_ACOTADA.timeout : Math.min(LECTURA_ACOTADA.timeout, stripeHasta - Date.now())
+  if (espera <= 0) return null
   const { sigueViva } = await import('./compraDePlan.service')
-  return sigueViva(subscriptionId, LECTURA_ACOTADA).catch(error => {
+  let reloj: NodeJS.Timeout | undefined
+  const tarde = new Promise<null>(resolve => {
+    reloj = setTimeout(() => resolve(null), espera)
+  })
+  try {
+    return await Promise.race([sigueViva(subscriptionId, { ...LECTURA_ACOTADA, timeout: espera }), tarde])
+  } catch (error) {
     logger.warn('Tu plan: no pudimos revisar en Stripe la renovación; sin «Pagar ahora» ni «Pagar con tarjeta»', { venueId, error })
     return null
-  })
+  } finally {
+    clearTimeout(reloj)
+  }
 }
 
 export async function loDeLaTarjeta(
@@ -102,6 +130,7 @@ export async function loDeLaTarjeta(
   nuevo: PlanQueManda | undefined,
   origin: PlanOrigin | null,
   ahora: Date,
+  o: { stripeHasta?: number } = {},
 ): Promise<LoDeLaTarjeta> {
   const clabe = cuentaParaTransferir()
   const intentos = (await misIntentos(venueId)).intentos
@@ -117,43 +146,24 @@ export async function loDeLaTarjeta(
       subeA: null,
       mensajeDelCobro: null,
       cobroFallido: null,
+      obligacion: null,
     }
 
   const fin = nuevo?.finDeCobertura ?? null
   const enGracia = !!fin && fin <= ahora
-  // UNA lectura, degradando (sólo se muestra): el plan que TERMINA la cobertura y el día en que E12 cobra la tarjeta guardada. Sólo
-  // difiere de `fin` con una cadena (un periodo local que empieza en la gracia del anterior): la fecha del cobro es la del fin de la cadena.
-  const vence = nuevo ? await loQueVence(venueId, ahora, prisma, { degradar: true }) : null
-  const alFin = vence?.alFin ?? nuevo ?? null
-  const seCobraEl = vence?.fin ?? fin
-  // La tarjeta guardada: la misma consulta que «Pagar ahora».
-  const apunte = await prisma.cobroAlVencer.findFirst({
-    where: { venueId, estado: { in: ['PENDIENTE', 'COBRANDO', 'FALLO', 'REVISAR'] } },
-    orderBy: [{ updatedAt: 'desc' }, { id: 'desc' }],
-    select: {
-      estado: true,
-      planId: true,
-      intervalo: true,
-      importeCents: true,
-      tarjetaMarca: true,
-      tarjetaUltimos4: true,
-      purchaseId: true,
-      publicationId: true,
-      updatedAt: true,
-    },
-  })
-  // Un FALLO o REVISAR sólo cuenta en la gracia y si es de ESTE ciclo (lo que acepta «Pagar ahora»).
-  let falloDeEsteCiclo = false
-  if (apunte && enGracia && (apunte.estado === 'FALLO' || apunte.estado === 'REVISAR')) {
-    const { esDeEsteCiclo } = await import('./cobroAlVencer/pagarAhora.service')
-    falloDeEsteCiclo = await esDeEsteCiclo(venueId, apunte, fin as Date)
-  }
-  const pendiente = apunte?.estado === 'PENDIENTE' || apunte?.estado === 'COBRANDO'
-  const conApunte = apunte && (pendiente || falloDeEsteCiclo) ? apunte : null
+  // Ola E r4: UNA lectura del estado común, degradando (sólo se muestra): el plan que TERMINA la cobertura (`alFin`) y lo que ella
+  // autorizó pagar (`obligacion`: su suscripción o su tarjeta guardada, con la fecha y el estado de su cobro). Una cortesía nunca es
+  // obligación: sólo mueve la fecha del apunte. Sin plan nuevo (Gratis o sin la marca), nada que leer (D8).
+  const estado = nuevo ? await estadoDelPlan(venueId, ahora, prisma, { degradar: true }) : null
+  const ob = estado?.obligacion ?? null
+  const alFin = estado?.alFin ?? nuevo ?? null
+  const conApunte = ob?.tipo === 'APUNTE' ? (ob.apunte ?? null) : null
 
   const vigente = await vigenteV2ParaMostrar()
   const definicion = vigente ? aV2(vigente.definition) : null
   const anual = (planId: string | null | undefined) => !!(planId && definicion && planDe(definicion, planId)?.annual)
+  const nombreDe = (planId: string) => (definicion && planDe(definicion, planId)?.displayName) ?? 'Tu plan'
+  const nombreDelApunte = conApunte ? ((await nombreEnSuVersion(conApunte)) ?? nombreDe(conApunte.planId)) : null
 
   let primero: BotonDeTuPlan | null = null
   const despues: BotonDeTuPlan[] = []
@@ -163,46 +173,44 @@ export async function loDeLaTarjeta(
   let conTarjetaAutomatica: string | null = null
   let planDeLaTarjeta: { planId: string; planName: string } | null = null
 
-  if (conApunte) {
-    if (conApunte.estado === 'PENDIENTE') {
-      doce = conApunte.intervalo === 'MONTHLY' && anual(conApunte.planId)
+  if (ob?.tipo === 'APUNTE') {
+    if (ob.estado === 'AL_DIA') {
+      doce = ob.intervalo === 'MONTHLY' && anual(ob.planId)
       despues.push('QUITAR_TARJETA')
-      // «Cambiar tarjeta» vuelve a `/preparar`, que sólo acepta el plan que TERMINA la cobertura y sólo antes del fin (Important #2).
-      if (!enGracia && alFin?.planId) {
+      // «Cambiar tarjeta» conserva el plan del apunte (b1e r2 #4), aunque una cortesía de otro plan termine la cobertura; sólo antes del
+      // fin (Important #2): `/preparar` lo vuelve a decidir.
+      if (!enGracia) {
         despues.push('CAMBIAR_TARJETA')
-        planDeLaTarjeta = { planId: alFin.planId, planName: alFin.planName }
+        planDeLaTarjeta = { planId: ob.planId, planName: nombreDelApunte as string }
       }
-    } else if (conApunte.estado === 'COBRANDO') {
+    } else if (ob.estado === 'COBRANDO') {
       despues.push('QUITAR_TARJETA')
     } else {
       // FALLO o REVISAR de este ciclo: «Pagar ahora» (con la dueña presente) y quitarla.
       primero = 'PAGAR_AHORA'
-      noPudimosCobrar = conApunte.estado === 'FALLO'
+      noPudimosCobrar = ob.estado === 'FALLO'
       despues.push('QUITAR_TARJETA')
     }
   } else if (!nuevo) {
     primero = 'PAGAR_CON_TARJETA' // Gratis: un plan con tarjeta, hoy
   } else {
-    // La tarjeta automática viva: un contrato v2 sin terminar ni baja programada (lo que E4 revisa antes de guardar una tarjeta).
-    const contrato = await tarjetaAutomaticaViva(venueId)
-    if (contrato) {
+    if (ob?.tipo === 'SUSCRIPCION') {
       tarjetaAutomatica = true
-      if (!enGracia) {
-        // Quitarla la detiene al fin del periodo (E4). Con la MENSUAL del plan que manda, «Paga 12 meses» es cotizar ese plan anual:
-        // reemplaza la suscripción con crédito por lo no usado (spec r10 #3; ruling #3).
+      if (ob.estado === 'AL_DIA') {
+        // Quitarla la detiene al fin del periodo (E4). Con su MENSUAL, «Paga 12 meses» es cotizar ese plan anual: reemplaza la
+        // suscripción que cobra con crédito por lo no usado (spec r10 #3; ruling #3), también con una cortesía encima (coherencia r2 #9).
         despues.push('QUITAR_TARJETA')
         conTarjetaAutomatica = MENSAJE_CON_TARJETA_AUTOMATICA
-        const intervalo = (contrato.publication.definition as { terms?: { interval?: unknown } } | null)?.terms?.interval
-        if (nuevo.fuente === 'HIBRIDO' && nuevo.contratoId === contrato.id && intervalo === 'MONTHLY' && anual(contrato.planId)) {
+        if (ob.intervalo === 'MONTHLY' && anual(ob.planId)) {
           doce = true
-          planDeLaTarjeta = { planId: nuevo.planId as string, planName: nuevo.planName }
+          planDeLaTarjeta = { planId: ob.planId, planName: nuevo.contratoId === ob.id ? nuevo.planName : nombreDe(ob.planId) }
         }
       } else {
-        // E8: «Pagar ahora» sólo con la renovación pendiente (la suscripción sigue viva); si la cobranza de Stripe ya la canceló, se
-        // paga otra vez con tarjeta. Si Stripe no contesta a tiempo, lo guardado (sigue viva) y ningún botón que dependa de ella.
-        // E9 (spec ~328): con la renovación pendiente, «Quitar tarjeta» anula la factura y cancela la suscripción (como el corte); hasta
-        // entonces la transferencia no se mezcla con la tarjeta (C la rechaza), y después de quitarla ya funciona.
-        const viva = await renovacionViva(venueId, contrato.stripeSubscriptionId)
+        // E8: su periodo terminó y la renovación no se cobró (también con una cortesía encima: Astra camino 2). «Pagar ahora» sólo con la
+        // renovación pendiente (la suscripción sigue viva); si la cobranza de Stripe ya la canceló, se paga otra vez con tarjeta. Si
+        // Stripe no contesta a tiempo, ningún botón que dependa de ella. E9 (spec ~328): con la renovación pendiente, «Quitar tarjeta»
+        // anula la factura y cancela la suscripción (como el corte); hasta entonces la transferencia no se mezcla con la tarjeta.
+        const viva = await renovacionViva(venueId, ob.stripeSubscriptionId as string, o.stripeHasta)
         if (viva === true) {
           primero = 'PAGAR_AHORA'
           noPudimosCobrar = true
@@ -238,25 +246,24 @@ export async function loDeLaTarjeta(
 
   let mensajeDelCobro: string | null = null
   let cobroFallido: LoDeLaTarjeta['cobroFallido'] = null
-  if (fin && seCobraEl && (noPudimosCobrar || conApunte?.estado === 'PENDIENTE')) {
-    const venue = await prisma.venue.findUnique({ where: { id: venueId }, select: { timezone: true } })
-    const tz = venue?.timezone
-    const hasta = new Date(fin.getTime() + GRACIA_DIAS * DIA_MS)
-    if (noPudimosCobrar) cobroFallido = { el: fin.toISOString(), hasta: hasta.toISOString() }
-    mensajeDelCobro = noPudimosCobrar
-      ? `No pudimos cobrar tu tarjeta el ${fechaCorta(fin, tz)}. Tienes hasta el ${fechaCorta(hasta, tz)}`
-      : `Tu tarjeta${conApunte?.tarjetaUltimos4 ? ` ••${conApunte.tarjetaUltimos4}` : ''} se cobrará al terminar tu plan, el ${fechaCorta(seCobraEl, tz)}`
-  }
+  const el = ob?.seCobraEl ?? null
+  const tz = el && (noPudimosCobrar || (conApunte && ob?.estado === 'AL_DIA')) ? await zonaDe(venueId) : undefined
+  if (el && ob?.hasta && noPudimosCobrar) {
+    // Las fechas del cobro que no pasó: las de la obligación (su periodo, aunque una cortesía dé acceso).
+    cobroFallido = { el: el.toISOString(), hasta: ob.hasta.toISOString() }
+    mensajeDelCobro = `No pudimos cobrar tu tarjeta el ${fechaCorta(el, tz)}. Tienes hasta el ${fechaCorta(ob.hasta, tz)}`
+  } else if (el && conApunte && ob?.estado === 'AL_DIA')
+    mensajeDelCobro = `Tu tarjeta${conApunte.tarjetaUltimos4 ? ` ••${conApunte.tarjetaUltimos4}` : ''} se cobrará al terminar tu plan, el ${fechaCorta(el, tz)}`
 
   return {
     cobroAlVencer: conApunte
       ? {
           estado: conApunte.estado,
-          planName: (await nombreEnSuVersion(conApunte)) ?? (definicion && planDe(definicion, conApunte.planId)?.displayName) ?? 'Tu plan',
+          planName: nombreDelApunte as string,
           intervalo: conApunte.intervalo,
           marca: conApunte.tarjetaMarca,
           ultimos4: conApunte.tarjetaUltimos4,
-          seCobraEl: seCobraEl?.toISOString() ?? null,
+          seCobraEl: el?.toISOString() ?? null,
           importeCents: conApunte.importeCents,
         }
       : null,
@@ -270,5 +277,14 @@ export async function loDeLaTarjeta(
     subeA,
     mensajeDelCobro,
     cobroFallido,
+    obligacion: ob && {
+      tipo: ob.tipo,
+      planId: ob.planId,
+      planName: conApunte ? (nombreDelApunte as string) : nuevo?.contratoId === ob.id ? nuevo.planName : nombreDe(ob.planId),
+      intervalo: ob.intervalo,
+      estado: ob.estado,
+      seCobraEl: ob.seCobraEl?.toISOString() ?? null,
+      hasta: ob.hasta?.toISOString() ?? null,
+    },
   }
 }
