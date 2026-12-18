@@ -649,7 +649,12 @@ export const quoteStampReward = async (req: Request, res: Response, next: NextFu
  */
 export const revisarCitaAntesDeCobrar = async (req: Request, res: Response, next: NextFunction) => {
   try {
-    const rechazo = await orderMobileService.rechazoDeCobrarLaCita(req.params.venueId, req.params.reservationId)
+    // hz:539f3754:D1: las apps nuevas mandan con cuántas personas armaron el carrito y cuántos lugares trae; un dato raro se ignora.
+    const entero = (v: unknown) => (typeof v === 'string' && /^\d{1,4}$/.test(v) ? Number(v) : null)
+    const personas = entero(req.query.personas)
+    const lugares = entero(req.query.lugares)
+    const carrito = personas != null && lugares != null ? { personas, lugares } : undefined
+    const rechazo = await orderMobileService.rechazoDeCobrarLaCita(req.params.venueId, req.params.reservationId, carrito)
     res.status(200).json({ success: true, chargeable: !rechazo, ...rechazo })
   } catch (error) {
     next(error)
