@@ -231,6 +231,75 @@ describe('get_venue_plan_status · E9 (la tarjeta guardada y «pagado hasta»)',
   })
 })
 
+// Coherencia B1 r1 #4: un plan v2 pagado con tarjeta llega como origin CONTRACT con su planId, su precio y su intervalo (lo pone
+// getPlanState sólo con el interruptor prendido); la tool lo pasa tal cual y la descripción lo explica sólo prendido.
+describe('get_venue_plan_status · coherencia #4 (plan v2 con tarjeta)', () => {
+  it('trae origin CONTRACT con su planId, el precio en pesos y el intervalo anual', async () => {
+    getPlanState.mockResolvedValue({
+      hasPlan: false,
+      state: 'none',
+      planTier: null,
+      trialEndsAt: null,
+      grandfathered: false,
+      planId: 'PLUS_2',
+      planName: 'Plus',
+      origin: {
+        kind: 'CONTRACT',
+        tier: null,
+        price: { base: 9990, gross: 11588.4, currency: 'MXN' },
+        interval: 'year',
+        currentPeriodEnd: '2027-01-05T05:59:00.000Z',
+        cancelAt: null,
+        contractId: 'chibrido0000000000000044',
+        contractRevision: 2,
+        subscriptionId: 'sub_v2',
+        paymentIssue: null,
+        planId: 'PLUS_2',
+      },
+    })
+    const r = parse(await call('v1'))
+    expect(r.origin).toEqual({
+      kind: 'CONTRACT',
+      tier: null,
+      price: { base: 9990, gross: 11588.4, currency: 'MXN' },
+      interval: 'year',
+      currentPeriodEnd: '2027-01-05T05:59:00.000Z',
+      cancelAt: null,
+      contractId: 'chibrido0000000000000044',
+      discount: null,
+      planId: 'PLUS_2',
+    })
+    expect(r).toMatchObject({ planId: 'PLUS_2', planName: 'Plus' })
+  })
+
+  it('un origen sin planId (todo lo de hoy) no trae la llave', async () => {
+    getPlanState.mockResolvedValue({
+      hasPlan: false,
+      state: 'none',
+      planTier: null,
+      trialEndsAt: null,
+      grandfathered: false,
+      origin: { kind: 'NONE', tier: null },
+    })
+    expect(parse(await call('v1')).origin).not.toHaveProperty('planId')
+  })
+
+  it('la descripción lo explica sólo prendido', () => {
+    const desc = () => {
+      const m = new Map<string, { desc: string }>()
+      registerPlanAdminTools({ tool: (...a: any[]) => m.set(a[0], { desc: a[1] }) } as never, scope)
+      return m.get('get_venue_plan_status')!.desc
+    }
+    mockListos = true
+    try {
+      expect(desc()).toContain('Un plan pagado con tarjeta trae origin CONTRACT con su planId')
+    } finally {
+      mockListos = false
+    }
+    expect(desc()).not.toContain('Un plan pagado con tarjeta')
+  })
+})
+
 // Codex b1e r1 #5 (garantía 5): con el interruptor apagado, la descripción es la de develop byte por byte (el catálogo lo lee todo
 // cliente conectado). Las frases de planes libres sólo salen prendido.
 describe('get_venue_plan_status · la descripción con el interruptor', () => {

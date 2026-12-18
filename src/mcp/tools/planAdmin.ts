@@ -25,6 +25,7 @@ import { PLANES_LIBRES_LISTOS } from '@/services/billing/planesLibresListos'
  * catálogo lo lee todo cliente conectado).
  */
 const FRASES_DE_PLANES_LIBRES =
+  'Un plan pagado con tarjeta trae origin CONTRACT con su planId, su precio con IVA (gross) y sin IVA (base) del último periodo y su intervalo (month o year); su tier es el nivel para las apps viejas y puede ser null. ' +
   'Con planes libres, pagadoHasta dice hasta cuándo está cubierto (fecha y hora del negocio) y cobroAlVencer la tarjeta guardada para cobrarse al terminar el plan: su estado (PENDIENTE, COBRANDO, FALLO o REVISAR), el plan, el intervalo (MONTHLY o YEARLY), la marca y los últimos 4 dígitos de la tarjeta, cuándo se cobra (seCobraEl, fecha y hora del negocio) y el importe en pesos con IVA; null si no tiene tarjeta guardada. '
 
 export function registerPlanAdminTools(server: McpServer, scope: McpScope) {
@@ -69,6 +70,8 @@ export function registerPlanAdminTools(server: McpServer, scope: McpScope) {
               contractId: state.origin.contractId,
               // D5: con un cupón vigente, lo que de verdad paga (pesos con IVA) y hasta cuándo; null = paga el precio.
               discount: state.origin.discount ?? null,
+              // Coherencia B1 r1 #4: el plan v2 pagado con tarjeta (sólo con el interruptor prendido; sin él, la llave no viene).
+              ...(state.origin.planId ? { planId: state.origin.planId } : {}),
             }
           : null,
         pauseOfferEligible: state.pauseOfferEligible ?? false,

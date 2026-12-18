@@ -40,6 +40,7 @@ import { nombresDeLosPlanes, type NombresDeLosPlanes } from '../billing/nombresD
 import { exigirCompraNuevaPermitida } from '../billing/cotizacionDeLaOferta'
 import { contratosNuevosQueMandan, finDeGraciaDe, type PlanQueManda } from '@/services/planesLibres/planQueManda'
 import { PLANES_LIBRES_LISTOS } from '@/services/billing/planesLibresListos'
+import { tierParaAppsViejas } from '@/services/billing/planOfferV2'
 import type { LoDeLaTarjeta } from '@/services/planesLibres/tuPlan.service'
 
 /** Win-back coupon offered in the cancellation confirmation email (see scripts/seed-retention-coupon.ts). */
@@ -225,6 +226,11 @@ export interface PlanOrigin {
    * terminar). Sólo viaja entonces: «Tu plan» dice «pon tu tarjeta para seguir» en vez de «se renueva».
    */
   faltaTarjeta?: true
+  /**
+   * Planes libres (coherencia B1 r1 #4): un `CONTRACT` que es un plan v2 pagado con tarjeta (`planTier` null): el id de su plan. Sólo
+   * con el interruptor prendido; `tier` es entonces su nivel para las apps viejas (null si sus funciones no llegan a Pro).
+   */
+  planId?: string
 }
 
 const NO_ORIGIN: PlanOrigin = {
@@ -285,6 +291,24 @@ async function planContractOrigin(venueId: string): Promise<PlanOrigin> {
     orderBy: [{ planTier: 'asc' }, { createdAt: 'desc' }, { id: 'desc' }],
   })
   if (!contract) return NO_ORIGIN
+  return origenDelContrato(venueId, contract, contract.planTier === 'PREMIUM' ? 'PREMIUM' : 'PRO', 'month')
+}
+
+/** El contrato que manda: su tier, su precio (lo que cobró su último periodo; si no, el de su oferta) y sus fechas. */
+async function origenDelContrato(
+  venueId: string,
+  contract: {
+    id: string
+    stripeSubscriptionId: string
+    revision: number
+    paidThrough: Date | null
+    cancelAt: Date | null
+    publication: { definition: unknown }
+    purchase: { lastIssue: string | null } | null
+  },
+  tier: 'PRO' | 'PREMIUM' | null,
+  interval: 'month' | 'year',
+): Promise<PlanOrigin> {
   const lastPeriod = await prisma.hybridPaymentPeriod.findFirst({
     where: { venueId, stripeSubscriptionId: contract.stripeSubscriptionId },
     orderBy: [{ endsAt: 'desc' }, { id: 'desc' }],
@@ -301,9 +325,9 @@ async function planContractOrigin(venueId: string): Promise<PlanOrigin> {
   }
   return {
     kind: 'CONTRACT',
-    tier: contract.planTier === 'PREMIUM' ? 'PREMIUM' : 'PRO',
+    tier,
     price: gross === null ? null : { base: round2(gross / (1 + IVA_RATE)), gross, currency: 'MXN' },
-    interval: 'month',
+    interval,
     currentPeriodEnd: contract.paidThrough?.toISOString() ?? null,
     cancelAt: contract.cancelAt?.toISOString() ?? null,
     contractId: contract.id,
@@ -533,11 +557,29 @@ export async function getPlanStateYSuscripcion(
     // Planes libres, ola 12: estricto salvo que quien llama sólo lo muestre («Tu plan», el MCP, el CRM, el bot).
     nuevo = (await contratosNuevosQueMandan([venueId], ahora, prisma, { degradar: options.degradar })).get(venueId)
     if (nuevo) planState = { ...planState, ...(await delContratoNuevo(nuevo)) }
+    // Coherencia B1 r1 #4: un plan v2 pagado con tarjeta es el origen de «Tu plan» (antes NONE, sin precio ni intervalo). Del MISMO
+    // ganador; con el interruptor apagado, el origen de hoy. Los botones de E9 siguen leyendo el origen clásico (`deHoy`).
+    const v2 = nuevo && PLANES_LIBRES_LISTOS ? await origenDelPlanV2ConTarjeta(venueId, nuevo) : null
+    if (v2) planState = { ...planState, origin: v2 }
   }
   if (!conBotones) return conContratosNuevos ? { ...deHoy, planState } : deHoy
   // E9: con el MISMO ganador. Import diferido: sólo «Tu plan» y el MCP lo cargan.
   const { loDeLaTarjeta } = await import('@/services/planesLibres/tuPlan.service')
   return { ...deHoy, planState: { ...planState, ...(await loDeLaTarjeta(venueId, nuevo, deHoy.planState.origin ?? null, ahora)) } }
+}
+
+/** Coherencia #4: el origen de un contrato híbrido v2 que manda (su `planId`), o null si el ganador es otro o el contrato ya no está. */
+async function origenDelPlanV2ConTarjeta(venueId: string, p: PlanQueManda): Promise<PlanOrigin | null> {
+  if (p.fuente !== 'HIBRIDO' || !p.contratoId) return null
+  const contract = await prisma.hybridContract.findFirst({
+    where: { id: p.contratoId, venueId },
+    include: { publication: { select: { definition: true } }, purchase: { select: { lastIssue: true } } },
+  })
+  if (!contract) return null
+  const terms = (contract.publication.definition as { terms?: { interval?: unknown } } | null)?.terms
+  const tier = tierParaAppsViejas(p.featureCodes ?? [])
+  const origen = await origenDelContrato(venueId, contract, tier === 'FREE' ? null : tier, terms?.interval === 'YEARLY' ? 'year' : 'month')
+  return { ...origen, planId: p.planId }
 }
 
 /** B4: lo que «Tu plan» dice de un contrato nuevo que manda: su plan (el nombre de SU versión si se retiró) y hasta cuándo. */

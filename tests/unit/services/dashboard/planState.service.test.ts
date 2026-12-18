@@ -887,6 +887,76 @@ describe('E9 · Tu plan con la tarjeta guardada', () => {
     })
   })
 
+  // Coherencia B1 r1 #4: un plan v2 pagado con tarjeta (contrato híbrido con `planId`, `planTier` null) decía `origin: NONE`, sin precio
+  // ni intervalo. Su origen sale del MISMO ganador que pone `planId`/`planName`: el contrato, su precio del último periodo y su intervalo.
+  describe('coherencia #4: el origen de un plan v2 pagado con tarjeta', () => {
+    const HC = 'chibrido0000000000000044'
+    const v2Anual = {
+      id: HC,
+      venueId: V,
+      planId: 'PRO',
+      planTier: null,
+      stripeSubscriptionId: 'sub_v2',
+      revision: 2,
+      paidThrough: FIN,
+      cancelAt: null,
+      endedAt: null,
+      publication: { definition: { kind: 'PLAN', planId: 'PRO', terms: { currency: 'MXN', interval: 'YEARLY', price: 11588.4 } } },
+      purchase: { lastIssue: null },
+    }
+    const PRO = ['LOYALTY_PROGRAM']
+    beforeEach(() => {
+      manda(ganador({ fuente: 'HIBRIDO', tipo: 'SUSCRIPCION', contratoId: HC, featureCodes: PRO }))
+      // El contrato del ganador, por su id (el de E9 se lee con `select` y no se usa aquí).
+      prismaMock.hybridContract.findFirst.mockImplementation((async (a: { where?: { id?: string } }) =>
+        a.where?.id === HC ? v2Anual : null) as never)
+      prismaMock.hybridPaymentPeriod.findFirst.mockResolvedValue({ composition: [{ contractId: HC, amount: '11588.40' }] } as never)
+    })
+    afterEach(() => prismaMock.hybridPaymentPeriod.findFirst.mockReset())
+
+    it('con el interruptor prendido: CONTRACT con su contrato, su precio del último periodo, anual y su plan', async () => {
+      const e = await getPlanState(V, { skipPauseOffer: true, degradar: true })
+      expect(e.origin).toEqual({
+        kind: 'CONTRACT',
+        tier: null,
+        price: { base: 9990, gross: 11588.4, currency: 'MXN' },
+        interval: 'year',
+        currentPeriodEnd: FIN.toISOString(),
+        cancelAt: null,
+        contractId: HC,
+        contractRevision: 2,
+        subscriptionId: 'sub_v2',
+        paymentIssue: null,
+        planId: 'PRO',
+      })
+      expect(e).toMatchObject({ planId: 'PRO', planName: 'Pro', pagadoHasta: FIN.toISOString() })
+    })
+
+    it('con el interruptor apagado: el origen de hoy (NONE), byte por byte', async () => {
+      mockListos = false
+      const e = await getPlanState(V, { skipPauseOffer: true, degradar: true })
+      expect(e.origin).toEqual({
+        kind: 'NONE',
+        tier: null,
+        price: null,
+        interval: null,
+        currentPeriodEnd: null,
+        cancelAt: null,
+        contractId: null,
+        contractRevision: null,
+        subscriptionId: null,
+        paymentIssue: null,
+      })
+    })
+
+    it('un plan LOCAL que manda no cambia su origen (contratoLocal/planLocal lo dicen)', async () => {
+      manda(ganador())
+      const e = await getPlanState(V, { skipPauseOffer: true, degradar: true })
+      expect(e.origin?.kind).toBe('NONE')
+      expect(e.planLocal?.tipo).toBe('PRUEBA')
+    })
+  })
+
   it('ruling #9: una cortesía sobre un prepago: Guardar y «Paga 12 meses» son del plan que TERMINA la cobertura (el prepago)', async () => {
     manda(ganador({ tipo: 'CORTESIA', contratoId: 'clocal00000000000cortesia', planId: 'PREMIUM', planName: 'Premium', rango: 3 }))
     mockVence.mockResolvedValue({ alFin: ganador({ tipo: 'PREPAGO', planId: 'PRO', planName: 'Pro' }) })

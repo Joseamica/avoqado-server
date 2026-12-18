@@ -8,8 +8,19 @@ import { checkRendered, template, type Rendered } from './check'
  * la oferta (`problemasDeLaOferta`), que así rechaza lo mismo que el bot no podría decir (B4, Task 4).
  */
 
-/** El estado del plan más el nombre de cada plan (el de la versión vigente del editor). */
-export type PlanData = PlanState & { nombres?: NombresDeLosPlanes }
+/**
+ * El estado del plan más el nombre de cada plan (el de la versión vigente del editor). `planesLibres` lo pone `plan_status` sólo con el
+ * interruptor prendido: entonces un plan local que manda (`planLocal`) se dice por su nombre (coherencia B1 r1 #4).
+ */
+export type PlanData = PlanState & { nombres?: NombresDeLosPlanes; planesLibres?: true }
+
+/** Coherencia #4: hasta cuándo, según el tipo del plan local que manda (las mismas palabras que el panel: prueba, cortesía, pagado). */
+const HASTA_DEL_LOCAL: Record<string, (plan: Nombre, dia: Nombre) => string> = {
+  PRUEBA: (_, dia) => `Tu prueba termina el ${dia()}.`,
+  CORTESIA: (plan, dia) => `Tu plan ${plan()} es de cortesía hasta el ${dia()}.`,
+  PREPAGO: (plan, dia) => `Tu plan ${plan()} está pagado hasta el ${dia()}.`,
+  PRORROGA: (plan, dia) => `Tu plan ${plan()} sigue hasta el ${dia()}.`,
+}
 
 /** Lo de hoy, byte por byte, cuando no hay una versión del editor (sin base: este módulo es puro). */
 const NOMBRES_DE_HOY: NombresDeLosPlanes = { FREE: 'Gratis', PRO: 'Pro', PREMIUM: 'Premium' }
@@ -72,8 +83,18 @@ function planText(scope: DataScope, state: PlanData): Rendered {
   const t = template(scope.timezone)
   const nombres = state.nombres ?? NOMBRES_DE_HOY
   const origin = state.origin
+  // Coherencia #4: un plan local de planes libres que manda (el fundador va antes): su nombre y hasta cuándo, como «Tu plan» y el MCP.
+  const local = state.planesLibres && !state.grandfathered ? state.planLocal : null
+  const hasta = local ? HASTA_DEL_LOCAL[local.tipo] : undefined
+  if (local && hasta) {
+    const plan = () => t.text(local.planName)
+    const line = `Plan de ${t.text(scope.venueName)} (corte ${t.time(scope.now)}): ${plan()}.`
+    return t.done(`${line} ${hasta(plan, () => t.date(local.hasta))}`)
+  }
+  // Un plan v2 pagado con tarjeta (CONTRACT con su `planId`, sólo con el interruptor prendido): su nombre, aunque no tenga tier clásico.
+  const v2 = origin?.kind === 'CONTRACT' && origin.planId ? origin.planId : null
   // Fundador y Gratis empiezan con la sucursal. Sin nivel no hay plan que nombrar: el panel marca «Gratis» como el actual.
-  if (state.grandfathered || !origin || origin.kind === 'NONE' || !origin.tier) {
+  if (state.grandfathered || !origin || origin.kind === 'NONE' || (!origin.tier && !v2)) {
     // T-F16: con un contrato del Básico, la píldora de «Tu plan actual» es el Básico (el fundador va antes). T-F19: con la etiqueta
     // fija, nunca `basic.name`, que puede traer el precio
     const basic = state.grandfathered ? null : state.basicPlan
@@ -89,7 +110,7 @@ function planText(scope: DataScope, state: PlanData): Rendered {
         : `${where} Tu negocio está en el plan ${t.text(nombres.FREE)}.`,
     )
   }
-  const tier: Nombre = () => t.text(nombres[origin.tier as 'PRO' | 'PREMIUM'])
+  const tier: Nombre = () => t.text(v2 ? (state.planName ?? v2) : nombres[origin.tier as 'PRO' | 'PREMIUM'])
   const free: Nombre = () => t.text(nombres.FREE)
   const line = `Plan de ${t.text(scope.venueName)} (corte ${t.time(scope.now)}): ${tier()}.`
   const sentence = planSentence(t, state, origin, tier, free)

@@ -12,6 +12,15 @@ jest.mock('@/services/billing/nombresDeLosPlanes', () => ({
   nombresDeLosPlanes: jest.fn().mockResolvedValue({ FREE: 'Gratis', PRO: 'Pro', PREMIUM: 'Premium' }),
 }))
 
+// Coherencia #4: el interruptor de planes libres (apagado como en develop, salvo donde la prueba lo prende).
+let mockListos = false
+jest.mock('@/services/billing/planesLibresListos', () => ({
+  ...jest.requireActual('@/services/billing/planesLibresListos'),
+  get PLANES_LIBRES_LISTOS() {
+    return mockListos
+  },
+}))
+
 import { getPlanState, type PlanOrigin, type PlanState } from '@/services/dashboard/planState.service'
 import { planStatus } from '@/services/support/data/capabilities/planStatus'
 import { renderPlan, withoutPrice } from '@/services/support/data/planText'
@@ -427,4 +436,56 @@ it('read starts the plan state and the names at the same time', async () => {
   expect(orden).toEqual(['estado', 'nombres'])
   soltarEstado(base())
   await lectura
+})
+
+// Coherencia B1 r1 #4: con planes libres, el bot dice el plan nuevo que manda (el mismo de «Tu plan» y del MCP), nunca «Gratis».
+describe('coherencia #4: el plan nuevo que manda', () => {
+  const v2 = (o: Partial<PlanOrigin> = {}) =>
+    base({ state: 'none', planId: 'PLUS_2', planName: 'Plus' }, { kind: 'CONTRACT', tier: null, planId: 'PLUS_2', ...o })
+
+  it('un plan v2 pagado con tarjeta (CONTRACT con su planId): su nombre y cuándo se renueva o deja de renovarse', () => {
+    expect(text(v2({ currentPeriodEnd: D('2026-12-03') }))).toBe('Plan de Flautas Coyoacán (corte 14:32): Plus. Se renueva el 3-dic-2026.')
+    expect(text(v2({ currentPeriodEnd: D('2026-12-03'), cancelAt: D('2026-12-03') }))).toBe(
+      'Plan de Flautas Coyoacán (corte 14:32): Plus. Tu plan Plus deja de renovarse el 3-dic-2026.',
+    )
+  })
+
+  it.each([
+    ['PRUEBA', 'Tu prueba termina el 3-dic-2026.'],
+    ['CORTESIA', 'Tu plan Plus es de cortesía hasta el 3-dic-2026.'],
+    ['PREPAGO', 'Tu plan Plus está pagado hasta el 3-dic-2026.'],
+    ['PRORROGA', 'Tu plan Plus sigue hasta el 3-dic-2026.'],
+  ])('un plan local %s: su nombre y hasta cuándo', (tipo, frase) => {
+    const local = { tipo, planId: 'PLUS_2', planName: 'Plus', hasta: D('2026-12-03') }
+    const estado = {
+      ...base({ state: 'none', planId: 'PLUS_2', planName: 'Plus', planLocal: local }, { kind: 'NONE', tier: null }),
+      planesLibres: true as const,
+    }
+    expect(text(estado)).toBe(`Plan de Flautas Coyoacán (corte 14:32): Plus. ${frase}`)
+  })
+
+  it('con el interruptor apagado (sin la marca de planStatus) un plan local sigue como hoy, byte por byte', () => {
+    const local = { tipo: 'PREPAGO', planId: 'PLUS_2', planName: 'Plus', hasta: D('2026-12-03') }
+    expect(text(base({ state: 'none', planLocal: local }, { kind: 'NONE', tier: null }))).toBe(
+      'Flautas Coyoacán (corte 14:32): Tu negocio está en el plan Gratis.',
+    )
+  })
+
+  it('read marca planesLibres sólo con el interruptor prendido (apagado, la lectura de hoy)', async () => {
+    const state = base()
+    ;(getPlanState as jest.Mock).mockResolvedValue(state)
+    expect(await planStatus.read(scope, {})).not.toHaveProperty('planesLibres')
+    mockListos = true
+    try {
+      expect(await planStatus.read(scope, {})).toMatchObject({ planesLibres: true })
+    } finally {
+      mockListos = false
+    }
+  })
+
+  it('el fundador va primero, también con un plan nuevo', () => {
+    expect(text({ ...v2(), grandfathered: true })).toBe(
+      'Flautas Coyoacán (corte 14:32): Tu negocio es fundador: tienes todas las funciones sin costo.',
+    )
+  })
 })
