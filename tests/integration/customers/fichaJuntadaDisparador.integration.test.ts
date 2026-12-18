@@ -12,6 +12,7 @@ import { withDeadlockRetry } from '@/utils/serializableRetry'
 import { candadoDeFichaEnTx, fichaVigente } from '@/services/customer/fichaVigente'
 import { grantStamp } from '@/services/wallet/stampLedger.service'
 import { updateCustomerMetrics } from '@/services/dashboard/customer.dashboard.service'
+import { updateOrderDetails } from '@/services/mobile/order.mobile.service'
 
 jest.mock('@/services/wallet/notifyPassUpdated.service', () => ({
   notifyCustomerPassUpdated: jest.fn().mockResolvedValue({ notified: 0 }),
@@ -205,6 +206,26 @@ describe('D13 · lo que llega con el id de una ficha juntada se guarda en la que
       await yaTomada
       const [, r] = await Promise.all([junta, candado(vieja.id)])
       expect(r).toEqual({ id: queda.id, estado: 'JUNTADA' })
+    })
+  })
+
+  it('«Cambiar cliente» de una cuenta abierta con el id viejo (la cola o el reintento con llave) pone a la que quedó y su nombre', async () => {
+    const { queda, vieja } = await juntada()
+    const abierta = await prisma.order.create({
+      data: {
+        venueId: venueId!,
+        orderNumber: `ITEST-JFD-${RUN}-${++k}`,
+        status: 'PENDING',
+        paymentStatus: 'PENDING',
+        subtotal: new Prisma.Decimal(100),
+        taxAmount: new Prisma.Decimal(0),
+        total: new Prisma.Decimal(100),
+      },
+    })
+    await updateOrderDetails(venueId!, abierta.id, { customerId: vieja })
+    expect(await prisma.order.findUniqueOrThrow({ where: { id: abierta.id }, select: { customerId: true, customerName: true } })).toEqual({
+      customerId: queda,
+      customerName: 'Queda',
     })
   })
 

@@ -44,6 +44,29 @@ export async function candadoDeFichaEnTx(
 }
 
 /**
+ * La ficha donde se decide, para quien ya tomó el candado de la CUENTA (el orden es cliente → venta: tomar aquí el candado
+ * consultivo de la clienta lo invertiría). Lee el apuntador con `FOR KEY SHARE`, como el disparador: espera a una junta en curso
+ * (que toma la ficha `FOR UPDATE`) y ve su resultado. Dirección 1 del founder (parada 2): se resuelve antes de decidir, dentro de
+ * la transacción que guarda. Una ficha que no existe en ese negocio se devuelve tal cual.
+ */
+export async function fichaVigenteEnTx(
+  tx: TxConReintento,
+  venueId: string,
+  customerId: string,
+): Promise<{ id: string; estado: EstadoDeFicha }> {
+  const f = (
+    await tx.$queryRaw<Array<{ active: boolean; juntadaConId: string | null }>>`
+    SELECT "active", "juntadaConId" FROM "Customer" WHERE "id" = ${customerId} AND "venueId" = ${venueId} FOR KEY SHARE`
+  )?.[0]
+  if (!f?.juntadaConId) return { id: customerId, estado: f && !f.active ? 'ELIMINADA' : 'VIGENTE' }
+  const queda = (
+    await tx.$queryRaw<Array<{ active: boolean }>>`
+    SELECT "active" FROM "Customer" WHERE "id" = ${f.juntadaConId} AND "venueId" = ${venueId} FOR KEY SHARE`
+  )?.[0]
+  return { id: f.juntadaConId, estado: queda?.active ? 'JUNTADA' : 'ELIMINADA' }
+}
+
+/**
  * El id con el que se DECIDE, para quien recibe un id de afuera (la tablet, su cola sin red, el panel) antes de abrir su transacción:
  * el de la ficha que quedó si se juntó; si no, el mismo. No toma candado: quien escribe puntos o sellos vuelve a resolver con
  * `candadoDeFichaEnTx`, y las filas las cambia la base.

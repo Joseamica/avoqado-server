@@ -392,3 +392,24 @@ describe('🔴 H2: la escritura de fallo conserva la marca de la reapertura (Pos
     await elReconciliadorLaTermina(orderId)
   })
 })
+
+describe('hz:95925cb6:D13 · ligar con el id de una ficha que se juntó con otra (Postgres real)', () => {
+  it('la venta, la reapertura de la lealtad y el sello tardío son de la que quedó', async () => {
+    const queda = await cliente()
+    const vieja = await cliente()
+    await prisma.customer.update({ where: { id: vieja }, data: { active: false, juntadaConId: queda } })
+    const orderId = await ventaCobradaSinCliente()
+    const espiaReabrir = jest.spyOn(tardia, 'reabrirLealtadSiAplica')
+    const espiaIntento = jest.spyOn(tardia, 'awardLoyaltyForLateCustomer').mockResolvedValue(null)
+    try {
+      await attachCustomerToOrder(venueId!, orderId, vieja, staffId, { actor })
+      expect(espiaReabrir).toHaveBeenCalledWith(expect.anything(), expect.objectContaining({ customerId: queda }))
+      expect(espiaIntento).toHaveBeenCalledWith(expect.objectContaining({ customerId: queda }))
+      const orden = await prisma.order.findUniqueOrThrow({ where: { id: orderId }, select: { customerId: true } })
+      expect(orden.customerId).toBe(queda)
+    } finally {
+      espiaReabrir.mockRestore()
+      espiaIntento.mockRestore()
+    }
+  })
+})
