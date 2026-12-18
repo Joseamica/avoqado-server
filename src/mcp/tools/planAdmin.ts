@@ -43,7 +43,9 @@ export function registerPlanAdminTools(server: McpServer, scope: McpScope) {
       // Sólo se muestra: el contrato nuevo se lee degradando (planes libres, ola 12).
       const state = conElPlanDeLaV2(await getPlanState(venueId, { degradar: true, conBotones: true }), await vigenteV2ParaMostrar())
       // E9: las fechas de la tarjeta guardada y de «pagado hasta», en la hora del negocio; el importe, en pesos.
-      const conTarjeta = state.cobroAlVencer !== undefined || state.pagadoHasta !== undefined
+      // Revisión de la ola r1, M3: «pagado hasta» es de planes libres: con el interruptor apagado, la respuesta de develop (sin la llave).
+      const pagadoHasta = PLANES_LIBRES_LISTOS ? state.pagadoHasta : undefined
+      const conTarjeta = state.cobroAlVencer !== undefined || pagadoHasta !== undefined
       const zona = conTarjeta
         ? zonaValida((await prisma.venue.findUnique({ where: { id: venueId }, select: { timezone: true } }))?.timezone)
         : ''
@@ -88,7 +90,7 @@ export function registerPlanAdminTools(server: McpServer, scope: McpScope) {
               },
             }
           : {}),
-        ...(state.pagadoHasta !== undefined ? { pagadoHasta: local(state.pagadoHasta) } : {}),
+        ...(pagadoHasta !== undefined ? { pagadoHasta: local(pagadoHasta) } : {}),
         ...(cobro !== undefined
           ? {
               cobroAlVencer: cobro && {

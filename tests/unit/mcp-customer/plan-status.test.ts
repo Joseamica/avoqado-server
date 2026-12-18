@@ -190,7 +190,24 @@ describe('get_venue_plan_status · A7 (planes libres)', () => {
 describe('get_venue_plan_status · E9 (la tarjeta guardada y «pagado hasta»)', () => {
   const FIN = '2027-01-05T05:59:00.000Z' // 4-ene a las 23:59 de Ciudad de México
   const base = { hasPlan: false, state: 'none', planTier: null, trialEndsAt: null, grandfathered: false, origin: null }
-  beforeEach(() => prismaMock.venue.findUnique.mockResolvedValue({ timezone: 'America/Mexico_City' }))
+  beforeEach(() => {
+    prismaMock.venue.findUnique.mockResolvedValue({ timezone: 'America/Mexico_City' })
+    mockListos = true
+  })
+  afterEach(() => {
+    mockListos = false
+  })
+
+  // Revisión de la ola r1, M3: con el interruptor apagado, la respuesta es la de develop (sin «pagado hasta»), aunque el negocio
+  // tenga un contrato nuevo (uno que quedó de cuando estuvo prendido).
+  it('M3: con el interruptor apagado no trae pagadoHasta, como develop', async () => {
+    mockListos = false
+    getPlanState.mockResolvedValue({ ...base, pagadoHasta: FIN })
+    const r = parse(await call('v1'))
+    expect(r).not.toHaveProperty('pagadoHasta')
+    expect(r).not.toHaveProperty('cobroAlVencer')
+    expect(prismaMock.venue.findUnique).not.toHaveBeenCalled()
+  })
 
   it('la tool registrada responde cobroAlVencer, con el importe en pesos y las fechas en la hora del negocio', async () => {
     getPlanState.mockResolvedValue({
