@@ -1,0 +1,215 @@
+/**
+ * Planes libres E5 (E12, R36, R44): cobrar la tarjeta guardada cuando termina la cobertura. Corre con el conciliador de Stripe (cada 5
+ * min). Por cada apunte PENDIENTE, en páginas de 50:
+ *  1. si la cobertura continua sigue (`loQueVence(...).fin > ahora`: prueba, prepagos ya confirmados, cortesías), no hace nada (R39);
+ *  2. si el negocio ya no sigue en su plan (pasaron sus 3 días), el apunte queda VENCIDO sin cobrar (R36);
+ *  3. con otra compra híbrida en curso, se queda PENDIENTE para la siguiente pasada (la guardia de compra pendiente de hoy);
+ *  4. en Stripe, su tarjeta (o la ligada con la misma huella) debe seguir ligada al cliente; si no, FALLO y el correo COBRO_FALLIDO;
+ *  5. cotiza la publicación EXACTA del apunte con esa tarjeta y acepta con la llave `cobro-<apunte>`; dentro de la transacción de la
+ *     aceptación (`alAceptar`, después del candado de obligaciones: R12) toma `lockSeatCap`, vuelve a leer el apunte, la cobertura y
+ *     el plazo, y lo pasa a COBRANDO con la compra. Si algo cambió, nada queda aceptado y el apunte sigue PENDIENTE;
+ *  6. después de confirmar, `provisionHybridPurchase` (el cobro sin la dueña es de E6). Si el proceso muere aquí, el conciliador de
+ *     hoy retoma la compra aceptada.
+ * Stripe nunca dentro de una transacción; el correo, después de confirmar. La bitácora va a nombre de quien guardó la tarjeta si
+ * todavía existe, si no, sin persona.
+ */
+import type { CobroAlVencer } from '@prisma/client'
+import logger from '@/config/logger'
+import { writeLegacyActivityAuditTx } from '@/services/activityAudit.service'
+import { lockSeatCap } from '@/services/access/seatCap.service'
+import { acceptHybridQuote, createHybridQuote } from '@/services/launchCampaigns/hybridPurchase.service'
+import { provisionHybridPurchase } from '@/services/launchCampaigns/hybridProvision.service'
+import { stripeAfirmaQueNoExiste } from '@/services/stripe.service'
+import { zonaValida } from '@/utils/datetime'
+import prisma from '@/utils/prismaClient'
+import { retry, shouldRetryDbConnectionError } from '@/utils/retry'
+import { diaLocal, mandarAviso, registrarAviso } from '../avisosDelPlan.service'
+import { loQueVence, sigueEnSuPlan } from '../planQueManda'
+import { COMPRA_TERMINADA, tarjetaQueSigueLigada } from './tarjeta.service'
+
+const PAGINA = 50
+/** Una pasada no se come la siguiente (el conciliador corre cada 5 min). */
+const PLAZO_DE_LA_PASADA_MS = 4 * 60_000
+const REINTENTO_DE_LECTURA = { retries: 2, initialDelay: 1500, shouldRetry: shouldRetryDbConnectionError, context: 'cobro-al-vencer' }
+
+type Desenlace = 'cobrando' | 'vencidos' | 'pospuestos' | null
+export interface ResultadoDeLaPasada {
+  cobrando: number
+  vencidos: number
+  pospuestos: number
+}
+
+/** Lo que cambió entre la lectura de la pasada y la transacción: nada queda aceptado y el apunte se vuelve a ver en la siguiente. */
+class ApunteCambio extends Error {
+  constructor(motivo: string) {
+    super(`El apunte ya no se cobra: ${motivo}`)
+  }
+}
+
+export async function cobrarApuntesVencidos(ahora: Date): Promise<ResultadoDeLaPasada> {
+  const r: ResultadoDeLaPasada = { cobrando: 0, vencidos: 0, pospuestos: 0 }
+  const hasta = Date.now() + PLAZO_DE_LA_PASADA_MS
+  let despuesDe: string | undefined
+  // ponytail: cada pasada recorre los PENDIENTES por id; con miles de apuntes, filtrar por fecha en la base (hoy la fecha no se guarda, R39).
+  while (Date.now() < hasta) {
+    const pagina = await retry(
+      () =>
+        prisma.cobroAlVencer.findMany({
+          where: { estado: 'PENDIENTE', ...(despuesDe ? { id: { gt: despuesDe } } : {}) },
+          orderBy: { id: 'asc' },
+          take: PAGINA,
+        }),
+      REINTENTO_DE_LECTURA,
+    )
+    for (const apunte of pagina) {
+      if (Date.now() >= hasta) break
+      try {
+        const d = await cobrarUno(apunte, ahora)
+        if (d) r[d] += 1
+      } catch (error) {
+        r.pospuestos += 1
+        logger.warn('Cobro al vencer: el apunte se queda para la siguiente pasada', {
+          venueId: apunte.venueId,
+          apunteId: apunte.id,
+          code: (error as { code?: string })?.code,
+          error: error instanceof Error ? error.message : String(error),
+        })
+      }
+    }
+    if (pagina.length < PAGINA) break
+    despuesDe = pagina[pagina.length - 1].id
+  }
+  return r
+}
+
+async function cobrarUno(apunte: CobroAlVencer, ahora: Date): Promise<Desenlace> {
+  const { venueId } = apunte
+  const { fin } = await loQueVence(venueId, ahora)
+  if (fin && fin > ahora) return null
+  const actor = await quienGuardo(apunte)
+  if (!(await sigueEnSuPlan(venueId, ahora))) return (await cerrar(apunte, 'VENCIDO', actor, {})) ? 'vencidos' : null
+
+  const otra = await prisma.hybridPurchase.findFirst({
+    where: { venueId, status: { notIn: COMPRA_TERMINADA } },
+    select: { id: true },
+  })
+  if (otra) return 'pospuestos'
+
+  const venue = await prisma.venue.findUnique({ where: { id: venueId }, select: { stripeCustomerId: true, timezone: true } })
+  const tarjeta = venue?.stripeCustomerId ? await laTarjeta(venue.stripeCustomerId, apunte.stripePaymentMethodId) : null
+  if (!tarjeta) {
+    // El día en que terminó la cobertura (sin ella, `sigueEnSuPlan` ya lo habría vencido; `ahora` sólo cubre esa carrera).
+    const paraFecha = diaLocal(fin ?? ahora, zonaValida(venue?.timezone))
+    const fallo = await cerrar(apunte, 'FALLO', actor, { motivo: 'TARJETA_NO_LIGADA' }, paraFecha)
+    if (fallo)
+      await mandarAviso(venueId, 'COBRO_FALLIDO', paraFecha).catch(error =>
+        logger.warn('Cobro al vencer: el correo de cobro fallido sale en el reintento', { venueId, error }),
+      )
+    return null
+  }
+
+  const quien = actor ?? 'SYSTEM'
+  const cotizacion = await createHybridQuote(
+    venueId,
+    quien,
+    { lines: [{ publicationId: apunte.publicationId }] },
+    { paymentMethodId: tarjeta.id, cobroAlVencerId: apunte.id },
+  )
+  const aceptada = await acceptHybridQuote(
+    venueId,
+    quien,
+    cotizacion.id,
+    { quoteHash: cotizacion.quoteHash, clientKey: `cobro-${apunte.id}` },
+    {
+      cobroAlVencerId: apunte.id,
+      cobroSinLaDuena: true,
+      importeMaximoCents: apunte.importeCents,
+      alAceptar: async (tx, compra) => {
+        await lockSeatCap(tx, [venueId])
+        const reloj = new Date(Math.max(ahora.getTime(), Date.now()))
+        const vigente = await tx.cobroAlVencer.findFirst({
+          where: { id: apunte.id, venueId, estado: 'PENDIENTE', revision: apunte.revision },
+          select: { id: true },
+        })
+        if (!vigente) throw new ApunteCambio('cambió el apunte')
+        if (!(await sigueEnSuPlan(venueId, reloj, tx))) throw new ApunteCambio('pasó el plazo')
+        const ahoraFin = (await loQueVence(venueId, reloj, tx)).fin
+        if (ahoraFin && ahoraFin > reloj) throw new ApunteCambio('volvió a tener cobertura')
+        const otraTarjeta = tarjeta.id !== apunte.stripePaymentMethodId
+        await tx.cobroAlVencer.update({
+          where: { id: apunte.id },
+          data: {
+            estado: 'COBRANDO',
+            purchaseId: compra.id,
+            revision: { increment: 1 },
+            ...(otraTarjeta
+              ? {
+                  stripePaymentMethodId: tarjeta.id,
+                  tarjetaMarca: tarjeta.card?.brand ?? apunte.tarjetaMarca,
+                  tarjetaUltimos4: tarjeta.card?.last4 ?? apunte.tarjetaUltimos4,
+                }
+              : {}),
+          },
+        })
+        await writeLegacyActivityAuditTx(tx, {
+          staffId: actor,
+          venueId,
+          action: 'COBRO_AL_VENCER_COBRANDO',
+          entity: 'CobroAlVencer',
+          entityId: apunte.id,
+          data: { purchaseId: compra.id, importeCents: apunte.importeCents, stripePaymentMethodId: tarjeta.id },
+        })
+      },
+    },
+  )
+  try {
+    await provisionHybridPurchase(venueId, aceptada.id)
+  } catch (error) {
+    logger.warn('Cobro al vencer: la compra quedó aceptada; el conciliador la retoma', { venueId, purchaseId: aceptada.id, error })
+  }
+  return 'cobrando'
+}
+
+/** La bitácora va a nombre de quien guardó la tarjeta, si todavía existe (`guardadaPorId` no tiene llave foránea). */
+async function quienGuardo(apunte: CobroAlVencer): Promise<string | null> {
+  if (!apunte.guardadaPorId) return null
+  const staff = await prisma.staff.findUnique({ where: { id: apunte.guardadaPorId }, select: { id: true } })
+  return staff?.id ?? null
+}
+
+/** La tarjeta que sigue ligada al cliente (la del apunte o la de su misma huella); una tarjeta borrada en Stripe tampoco cobra. */
+async function laTarjeta(customer: string, pmId: string) {
+  try {
+    return await tarjetaQueSigueLigada(customer, pmId)
+  } catch (error) {
+    if (stripeAfirmaQueNoExiste(error)) return null
+    throw error
+  }
+}
+
+/** PENDIENTE → VENCIDO o FALLO con CAS por `revision`; FALLO registra su correo en la misma transacción. */
+async function cerrar(
+  apunte: CobroAlVencer,
+  estado: 'VENCIDO' | 'FALLO',
+  actor: string | null,
+  datos: Record<string, string>,
+  avisoPara?: Date,
+): Promise<boolean> {
+  return prisma.$transaction(async tx => {
+    const cambio = await tx.cobroAlVencer.updateMany({
+      where: { id: apunte.id, venueId: apunte.venueId, estado: 'PENDIENTE', revision: apunte.revision },
+      data: { estado, revision: { increment: 1 } },
+    })
+    if (cambio.count !== 1) return false
+    if (avisoPara) await registrarAviso(apunte.venueId, 'COBRO_FALLIDO', avisoPara, tx)
+    await writeLegacyActivityAuditTx(tx, {
+      staffId: actor,
+      venueId: apunte.venueId,
+      action: `COBRO_AL_VENCER_${estado}`,
+      entity: 'CobroAlVencer',
+      entityId: apunte.id,
+      data: { ...datos, importeCents: apunte.importeCents, stripePaymentMethodId: apunte.stripePaymentMethodId },
+    })
+    return true
+  })
+}

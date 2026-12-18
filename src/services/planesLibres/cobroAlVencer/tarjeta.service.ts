@@ -49,7 +49,7 @@ export const MENSAJE_TARJETA_NO_GUARDADA = 'Tu tarjeta no quedó guardada. Inté
 /** Los estados de un apunte vivo (el índice `CobroAlVencer_uno_vivo` deja uno por negocio). */
 const VIVOS = ['PENDIENTE', 'COBRANDO', 'REVISAR']
 /** Una compra híbrida sin terminar (la misma lista que la guardia de compra pendiente de `cancelHybridContract`). */
-const COMPRA_TERMINADA = ['QUOTED', 'COMPLETED', 'CANCELLED', 'EXPIRED']
+export const COMPRA_TERMINADA = ['QUOTED', 'COMPLETED', 'CANCELLED', 'EXPIRED']
 const DIA_MS = 86_400_000
 
 const idOf = (v: string | { id: string } | null | undefined) => (typeof v === 'string' ? v : (v?.id ?? null))
@@ -156,7 +156,7 @@ export async function prepararTarjeta(
  * La tarjeta de un SetupIntent que sigue ligada al cliente. `payment_method.attached` desliga la NUEVA si el cliente ya tiene otra con
  * la misma huella: entonces la que queda es esa otra (la primera de la lista, como el webhook), haya corrido el webhook o no.
  */
-async function tarjetaQueSigueLigada(customer: string, pmId: string): Promise<Stripe.PaymentMethod | null> {
+export async function tarjetaQueSigueLigada(customer: string, pmId: string): Promise<Stripe.PaymentMethod | null> {
   const pm = await stripe.paymentMethods.retrieve(pmId, {}, STRIPE_DENTRO_DEL_CANDADO)
   const huella = pm.card?.fingerprint
   const ligadas = (await stripe.paymentMethods.list({ customer, type: 'card', limit: 100 }, STRIPE_DENTRO_DEL_CANDADO)).data

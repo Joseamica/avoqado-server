@@ -1,4 +1,5 @@
 import { Prisma } from '@prisma/client'
+import { normalizeLegacyActivityActor } from '@/lib/activityAuditActor'
 import { z } from 'zod'
 import prisma from '@/utils/prismaClient'
 import { BadRequestError, ConflictError, NotFoundError } from '@/errors/AppError'
@@ -492,7 +493,8 @@ export async function cancelHybridContract(venueId: string, contractId: string, 
       await tx.activityLog.create({
         data: {
           venueId,
-          staffId,
+          // E5: el conciliador retoma con `quotedById`, que en el cobro al vencer puede ser 'SYSTEM' (sin persona).
+          staffId: normalizeLegacyActivityActor(staffId, undefined).staffId,
           entity: 'HybridContract',
           entityId: contractId,
           action: 'HYBRID_RENEWAL_CANCELLED',

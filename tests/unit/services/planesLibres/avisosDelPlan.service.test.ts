@@ -25,6 +25,7 @@ import {
   fechaCorta,
   mandarAviso,
   mandarAvisosDelDia,
+  registrarAviso,
   reintentarAvisosPendientes,
 } from '@/services/planesLibres/avisosDelPlan.service'
 
@@ -844,9 +845,59 @@ describe('la pasada del día registra primero y manda después (Codex b1d r2 #6)
 })
 
 describe('los tipos del bloque E', () => {
-  it('COBRO_FALLIDO e IMPORTE_CAMBIO lanzan y no registran nada', async () => {
-    await expect(mandarAviso(V, 'COBRO_FALLIDO', PARA_EL_4_ENE)).rejects.toThrow('Aviso del bloque E')
+  it('IMPORTE_CAMBIO lanza y no registra nada', async () => {
     await expect(mandarAviso(V, 'IMPORTE_CAMBIO', PARA_EL_4_ENE, { importeCents: 100 })).rejects.toThrow('Aviso del bloque E')
     expect(prismaMock.avisoDelPlan.createMany).not.toHaveBeenCalled()
+  })
+})
+
+describe('COBRO_FALLIDO (E5: la tarjeta guardada no se pudo cobrar al terminar el plan)', () => {
+  /** 23:03 de CDMX del 4-ene: la tarjeta no se pudo cobrar y el negocio está en sus 3 días. */
+  const TRAS_EL_FIN = new Date(FIN.getTime() + 4 * MIN)
+  const ultimoApunte = (estado: string | null) =>
+    prismaMock.cobroAlVencer.findFirst.mockResolvedValue((estado ? { estado } : null) as never)
+
+  it('dice el día que no se pudo y hasta cuándo tiene, con «Pagar ahora» a «Tu plan»', async () => {
+    ultimoApunte('FALLO')
+    expect(await avisar('COBRO_FALLIDO', PARA_EL_4_ENE, TRAS_EL_FIN)).toBe(true)
+    expect(enviado().subject).toBe('No pudimos cobrar tu tarjeta')
+    expect(enviado().lineas).toEqual(['No pudimos cobrar tu tarjeta el 4-ene. Tienes hasta el 7-ene'])
+    expect(enviado().botones).toEqual([{ label: 'Pagar ahora', url: expect.stringMatching(/negocio-cdmx.*\?accion=pagar-ahora$/) }])
+    expect(avisos).toEqual([expect.objectContaining({ tipo: 'COBRO_FALLIDO', paraFecha: PARA_EL_4_ENE, estado: 'ENVIADO' })])
+    // El más reciente del negocio decide: el apunte que falló.
+    expect(prismaMock.cobroAlVencer.findFirst).toHaveBeenCalledWith(
+      expect.objectContaining({ where: { venueId: V }, orderBy: [{ createdAt: 'desc' }, { id: 'desc' }] }),
+    )
+  })
+
+  it('el reintento de 5 min lo manda con la misma llave si el registro se hizo en otra transacción', async () => {
+    ultimoApunte('FALLO')
+    jest.setSystemTime(TRAS_EL_FIN)
+    await registrarAviso(V, 'COBRO_FALLIDO', PARA_EL_4_ENE)
+    expect(await reintentar(TRAS_EL_FIN)).toBe(1)
+    expect(enviado().idempotencyKey).toBe(`aviso-${avisos[0].id}`)
+    expect(await reintentar(new Date(TRAS_EL_FIN.getTime() + 5 * MIN))).toBe(0)
+  })
+
+  it('ya no aplica si pagó (otra cobertura), guardó otra tarjeta o ya pasaron sus 3 días: DESCARTADO', async () => {
+    // Pagó entre medio: la cobertura ahora termina otro día.
+    ultimoApunte('FALLO')
+    vence({ finDeCobertura: new Date(FIN.getTime() + 30 * DIA) })
+    expect(await avisar('COBRO_FALLIDO', PARA_EL_4_ENE, TRAS_EL_FIN)).toBe(false)
+    expect(avisos[0].estado).toBe('DESCARTADO')
+
+    // Guardó otra tarjeta: el apunte más reciente ya no es el que falló.
+    instalarAvisos()
+    vence()
+    ultimoApunte('PENDIENTE')
+    expect(await avisar('COBRO_FALLIDO', PARA_EL_4_ENE, TRAS_EL_FIN)).toBe(false)
+    expect(avisos[0].estado).toBe('DESCARTADO')
+
+    // Ya pasó a Gratis.
+    instalarAvisos()
+    ultimoApunte('FALLO')
+    expect(await avisar('COBRO_FALLIDO', PARA_EL_4_ENE, new Date(FIN.getTime() + 3 * DIA + MIN))).toBe(false)
+    expect(avisos[0].estado).toBe('DESCARTADO')
+    expect(envio).not.toHaveBeenCalled()
   })
 })

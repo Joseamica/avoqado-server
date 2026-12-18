@@ -1,4 +1,5 @@
 import type Stripe from 'stripe'
+import { normalizeLegacyActivityActor } from '@/lib/activityAuditActor'
 import prisma from '@/utils/prismaClient'
 import { ConflictError, NotFoundError } from '@/errors/AppError'
 import { stripe, STRIPE_DENTRO_DEL_CANDADO as options } from '@/services/stripe.service'
@@ -115,7 +116,8 @@ export async function cancelHybridPurchase(venueId: string, purchaseId: string, 
     await tx.activityLog.create({
       data: {
         venueId,
-        staffId,
+        // E5: el conciliador cierra con `quotedById`, que en el cobro al vencer puede ser 'SYSTEM' (sin persona).
+        staffId: normalizeLegacyActivityActor(staffId, undefined).staffId,
         entity: 'HybridPurchase',
         entityId: purchaseId,
         action: `HYBRID_PURCHASE_${status}`,

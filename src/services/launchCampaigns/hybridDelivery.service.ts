@@ -1,4 +1,5 @@
 import { Prisma } from '@prisma/client'
+import { normalizeLegacyActivityActor } from '@/lib/activityAuditActor'
 import prisma from '@/utils/prismaClient'
 import { ConflictError, NotFoundError } from '@/errors/AppError'
 import { stripe, STRIPE_DENTRO_DEL_CANDADO } from '@/services/stripe.service'
@@ -396,7 +397,8 @@ async function reconcileInvoice(venueId: string, purchaseId: string, invoiceId: 
       await tx.activityLog.create({
         data: {
           venueId,
-          staffId: purchase.quotedById,
+          // E5: la compra del cobro al vencer puede venir de 'SYSTEM' (sin persona).
+          staffId: normalizeLegacyActivityActor(purchase.quotedById, undefined).staffId,
           action: 'HYBRID_ACCESS_DELIVERED',
           entity: 'HybridPurchase',
           entityId: purchaseId,

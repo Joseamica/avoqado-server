@@ -11,7 +11,9 @@
  *     reintento del trabajo; GRATIS_7D sale 7 días después del PASO_A_GRATIS enviado MÁS RECIENTE del negocio, y al mandarlo se vuelve a
  *     comprobar que lo sigue siendo (Codex b1d r1 #4, r2 #2). Los dos sólo si el negocio sigue sin plan (fuente NINGUNO), y nombran el
  *     plan de la fila del corte, nunca el de los contratos.
- *   - COBRO_FALLIDO e IMPORTE_CAMBIO son del bloque E.
+ *   - COBRO_FALLIDO (E5): la tarjeta guardada no se pudo cobrar al terminar el plan. Lo registra el cobro al vencer en su
+ *     transacción, para el día en que terminó la cobertura, y sale mientras ese apunte sea el último del negocio, el fin no se haya
+ *     movido y siga en sus 3 días. IMPORTE_CAMBIO es del bloque E.
  *
  * Una vez, aunque el proceso muera o se pierda la respuesta: la fila `AvisoDelPlan` (única por negocio, tipo y `paraFecha`) se registra,
  * se reclama con un CAS, se vuelve a comprobar que aplica y se manda con la llave `aviso-<id>`, siempre la misma para esa fila (Resend
@@ -53,7 +55,7 @@ const RECLAMO_VENCIDO_MS = 5 * MIN_MS
 /** Un envío a Resend que no contesta en esto cuenta como fallo (la llave evita el doble si sí salió): nadie se queda esperándolo. */
 const ENVIO_TOPE_MS = 30_000
 const VENCE_A_LOS: Record<number, TipoDeAviso> = { 7: 'VENCE_7D', 1: 'VENCE_1D', 0: 'VENCE_HOY' }
-const DEL_BLOQUE_E: TipoDeAviso[] = ['COBRO_FALLIDO', 'IMPORTE_CAMBIO']
+const DEL_BLOQUE_E: TipoDeAviso[] = ['IMPORTE_CAMBIO']
 const REINTENTO_DE_LECTURA = { retries: 2, initialDelay: 1500, shouldRetry: shouldRetryDbConnectionError, context: 'avisos-del-plan' }
 
 /** La fecha de calendario de `instante` en `zona`, como medianoche UTC (la forma de `paraFecha`). D2 la usa para el día del corte. */
@@ -159,6 +161,26 @@ async function armarCorreo(
     }
   }
 
+  if (tipo === 'COBRO_FALLIDO') {
+    // Sigue aplicando mientras la cobertura termine ESE día (pagar la mueve), siga en sus 3 días y el apunte más reciente del negocio
+    // sea el que falló (otra tarjeta guardada lo reemplaza).
+    const { fin } = await loQueVence(venueId, ahora)
+    if (!fin || diaLocal(fin, venue.zona).getTime() !== dia.getTime()) return null
+    const hasta = new Date(fin.getTime() + GRACIA_DIAS * DIA_MS)
+    if (ahora >= hasta) return null
+    const ultimo = await prisma.cobroAlVencer.findFirst({
+      where: { venueId },
+      orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
+      select: { estado: true },
+    })
+    if (ultimo?.estado !== 'FALLO') return null
+    return {
+      subject: 'No pudimos cobrar tu tarjeta',
+      lineas: [`No pudimos cobrar tu tarjeta el ${fechaCorta(fin, venue.zona)}. Tienes hasta el ${fechaCorta(hasta, venue.zona)}`],
+      botones: [{ label: 'Pagar ahora', url: liga('pagar-ahora') }],
+    }
+  }
+
   // Todo de UNA lectura: fecha y «Paga 12 meses» (el plan que termina la cobertura, no el que manda hoy; Codex b1d r1 #3, r2 #1).
   const v = await vencimientoDeHoy(venueId, venue.zona, ahora)
   if (!v || v.tipo !== tipo || v.paraFecha.getTime() !== dia.getTime()) return null
@@ -205,7 +227,7 @@ async function marcarFallido(id: string, venueId: string, tipo: TipoDeAviso, mot
  * Registra PENDIENTE el aviso (si ya existe, no hace nada) y devuelve su llave. INSERT … ON CONFLICT DO NOTHING: dos llamadas a la vez
  * para el mismo aviso no chocan (un `upsert` de Prisma aquí no es atómico y la segunda truena con P2002; lo probó la integración).
  */
-async function registrar(venueId: string, tipo: TipoDeAviso, paraFecha: Date, db: Db = prisma) {
+export async function registrarAviso(venueId: string, tipo: TipoDeAviso, paraFecha: Date, db: Db = prisma) {
   const llave = { venueId, tipo, paraFecha: diaLocal(paraFecha, 'UTC') }
   await db.avisoDelPlan.createMany({ data: [llave], skipDuplicates: true })
   return llave
@@ -226,7 +248,7 @@ export async function mandarAviso(
   ahora: Date = new Date(),
 ): Promise<boolean> {
   if (DEL_BLOQUE_E.includes(tipo)) throw new Error('Aviso del bloque E')
-  const llave = await registrar(venueId, tipo, paraFecha)
+  const llave = await registrarAviso(venueId, tipo, paraFecha)
   const fila = await prisma.avisoDelPlan.findUniqueOrThrow({
     where: { venueId_tipo_paraFecha: llave },
     select: { id: true, estado: true, intentos: true, createdAt: true },
@@ -350,7 +372,7 @@ export async function registrarAvisoDelDia(venueId: string, ahora: Date, db: Db 
   if (zona === undefined) zona = (await db.venue.findUnique({ where: { id: venueId }, select: { timezone: true } }))?.timezone
   const vence = await vencimientoDeHoy(venueId, zonaValida(zona), ahora, db)
   if (!vence) return
-  const llave = await registrar(venueId, vence.tipo, vence.paraFecha, db)
+  const llave = await registrarAviso(venueId, vence.tipo, vence.paraFecha, db)
   await db.avisoDelPlan.updateMany({ where: { ...llave, estado: 'DESCARTADO' }, data: { estado: 'PENDIENTE', reclamadoEn: null } })
 }
 
@@ -405,7 +427,7 @@ export async function mandarAvisosDelDia(ahora: Date): Promise<{ enviados: numbe
         where: { venueId: f.venueId, tipo: 'PASO_A_GRATIS', paraFecha: { gt: f.paraFecha } },
         select: { id: true },
       })
-      if (!otroCorte) await registrar(f.venueId, 'GRATIS_7D', f.paraFecha)
+      if (!otroCorte) await registrarAviso(f.venueId, 'GRATIS_7D', f.paraFecha)
     },
   )
   return { enviados: await reintentarAvisosPendientes(ahora) }

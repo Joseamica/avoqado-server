@@ -1,4 +1,5 @@
 import { z } from 'zod'
+import { normalizeLegacyActivityActor } from '@/lib/activityAuditActor'
 import type Stripe from 'stripe'
 import { Prisma } from '@prisma/client'
 import prisma from '@/utils/prismaClient'
@@ -830,7 +831,8 @@ export async function acceptHybridQuote(
         })
       await tx.activityLog.create({
         data: {
-          staffId,
+          // E5: el cobro al vencer acepta como 'SYSTEM' si quien guardó la tarjeta ya no existe; la bitácora va sin persona.
+          staffId: normalizeLegacyActivityActor(staffId, undefined).staffId,
           venueId,
           action: 'HYBRID_PURCHASE_ACCEPTED',
           entity: 'HybridPurchase',
