@@ -155,6 +155,14 @@ export function problemasDeLaOfertaV2(
       if (p.requiresCard !== undefined && p.trialDays !== undefined) {
         const prueba = problemaDeLaPrueba(p.requiresCard, p.trialDays)
         if (prueba) anota(p.id, 'trialDays', prueba)
+        // Coherencia B1 r1 #1 (spec: «En 3a ningún plan nuevo pide tarjeta para la prueba»): ni el alta ni «Tu plan» la entregan; sólo
+        // Pro y Premium conservan su alta clásica con tarjeta. Lo que no se puede entregar, no se publica.
+        else if (!esClasico(p.id) && p.requiresCard && p.trialDays > 0)
+          anota(
+            p.id,
+            'trialDays',
+            'Por ahora un plan nuevo no pide tarjeta para su prueba: quita la tarjeta (prueba de 1 a 90 días) o deja 0 días (se paga desde el primer día).',
+          )
       }
       for (const campo of ['monthlyNetCents', 'annualNetCents'] as const) {
         const precio = p[campo] === undefined ? null : problemaDelPrecio(p[campo])
