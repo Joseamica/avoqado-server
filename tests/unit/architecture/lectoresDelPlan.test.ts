@@ -66,7 +66,7 @@ const LECTORES_VIEJOS: Record<string, { usa: string[]; porque: string }> = {
 }
 
 /** Piden el plan que trae una función sin el negocio: no es el que la compra le vendería a ELLA. */
-const RECOMENDACION = ['textoDePlanRequerido', 'nombreDelPlanParaTexto', 'planQueLaTrae'] as const
+const RECOMENDACION = ['textoDePlanRequerido', 'nombreDelPlanParaTexto', 'planQueLaTrae', 'fraseDelCandado'] as const
 
 const SIN_NEGOCIO: Record<string, { veces: number; porque: string }> = {
   'routes/delivery-channels.routes.ts': { veces: 1, porque: 'la ruta no trae el negocio: el texto público de la vigente' },
@@ -74,8 +74,6 @@ const SIN_NEGOCIO: Record<string, { veces: number; porque: string }> = {
 
 /** Un nombre de plan escrito a mano en un texto (`plan Pro`, `'Gratis'`…). */
 const NOMBRE_A_MANO = /\bplan (Gratis|Pro|Premium|Básico)\b|['"`](Gratis|Básico)['"`]/g
-
-const CANDADO_PRO = 'candado de función con «Pro» de hoy (A8 no lo movió); pendiente de decisión, ver el inventario §4'
 
 const NOMBRES_A_MANO: Record<string, { veces: number; porque: string }> = {
   'mcp/instructions.ts': { veces: 1, porque: 'guía general para el modelo' },
@@ -92,14 +90,6 @@ const NOMBRES_A_MANO: Record<string, { veces: number; porque: string }> = {
   'services/planesLibres/pagoManual/cotizacion.ts': { veces: 1, porque: 'rechazo de una petición mal formada (planId FREE)' },
   'services/support/data/planText.ts': { veces: 1, porque: 'respaldo del bot sin versión del editor' },
   'services/support/data/texts.ts': { veces: 3, porque: 'respaldo del bot si la vigente no se lee' },
-  'middlewares/giftCardsPlan.middleware.ts': { veces: 1, porque: CANDADO_PRO },
-  'routes/dashboard/passIntegrations.routes.ts': { veces: 1, porque: CANDADO_PRO },
-  'services/dashboard/paymentLink.service.ts': { veces: 1, porque: CANDADO_PRO },
-  'services/dashboard/printStation.dashboard.service.ts': { veces: 1, porque: CANDADO_PRO },
-  'services/dashboard/salesSummaryComparar.ts': { veces: 1, porque: CANDADO_PRO },
-  'services/dashboard/salesSummaryPlanRange.ts': { veces: 2, porque: CANDADO_PRO },
-  'services/dashboard/staffPay/textos.ts': { veces: 1, porque: CANDADO_PRO },
-  'services/giftCards/giftCardSettings.service.ts': { veces: 1, porque: CANDADO_PRO },
 }
 
 const archivos = (dir: string): string[] =>

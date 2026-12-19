@@ -77,6 +77,32 @@ export async function nombreDelPlanParaTexto(code: string, deHoy: string, venueI
   }
 }
 
+/** Las frases de un candado de función: con el plan que nombrar, la que lo ofrece; si no, la que toca. */
+export interface FrasesDelCandado {
+  conPlan: (plan: string) => string
+  /** Con planes libres, ningún plan en venta la trae. */
+  retirada: string
+  /** Con planes libres, ninguno que ESE negocio pueda contratar se la da. */
+  escribenos: string
+  /** Con planes libres y sin un negocio (una organización): no se nombra un plan (ola r6, H). */
+  sinNombre?: string
+}
+
+/**
+ * Ola r6 (seguimiento): los candados que decían «plan Pro» escrito a mano (tarjetas de regalo, pases, ligas por prenda, pantalla de
+ * cocina, reportes avanzados, pago al personal). Con planes libres (el interruptor y una v2 vigente), el plan que la compra le
+ * vendería a ESE negocio (`nombreDelPlanParaTexto`); sin negocio, sin nombre. Apagado o con la v1, «Pro»: develop byte por byte.
+ */
+export async function fraseDelCandado(code: string, venueId: string | undefined, f: FrasesDelCandado): Promise<string> {
+  if (!PLANES_LIBRES_LISTOS) return f.conPlan('Pro')
+  if (!venueId) {
+    const conV2 = await vigenteV2ParaMostrar().catch(() => null)
+    return conV2 && f.sinNombre ? f.sinNombre : f.conPlan('Pro')
+  }
+  const plan = await nombreDelPlanParaTexto(code, 'Pro', venueId)
+  return plan === null ? f.retirada : plan === 'ESCRIBENOS' ? f.escribenos : f.conPlan(plan)
+}
+
 /**
  * El texto de «esto no está en tu plan», con el plan que dice la vigente y nunca uno escrito a mano. `capability` va seguido de dos
  * puntos y la frase habla de «esta función», para que concuerde con cualquier sujeto («Las promociones», «La DIOT», «Registrar merma»).

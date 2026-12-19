@@ -10,12 +10,23 @@
  * siguen resolviéndose donde siempre.
  */
 import type { NextFunction, Request, Response } from 'express'
+import { fraseDelCandado } from '@/mcp/planGate'
 import { checkFeatureAccess } from './checkFeatureAccess.middleware'
 
 export const GIFT_CARDS_FEATURE = 'GIFT_CARDS'
 const PEDIRLO = 'Pídele al dueño del negocio que las active desde el dashboard (Configuración → Plan).'
 // Sin precio fijo (C2 r1): el de lista lo cambia superadmin y este texto no se enteraría.
-export const MENSAJE_PLAN_DE_TARJETAS = `Las tarjetas de regalo vienen en el plan Pro, o se pueden contratar como función suelta. ${PEDIRLO}`
+const conPlan = (plan: string) => `Las tarjetas de regalo vienen en el plan ${plan}, o se pueden contratar como función suelta. ${PEDIRLO}`
+export const MENSAJE_PLAN_DE_TARJETAS = conPlan('Pro')
+
+/** Ola r6 (seguimiento): con planes libres, el plan que la compra le vendería a ese negocio; apagado o con la v1, el de develop. */
+export function mensajePlanDeTarjetas(venueId: string | undefined): Promise<string> {
+  return fraseDelCandado(GIFT_CARDS_FEATURE, venueId, {
+    conPlan,
+    retirada: `Las tarjetas de regalo ya no se incluyen en los planes; se pueden contratar como función suelta. ${PEDIRLO}`,
+    escribenos: 'Las tarjetas de regalo no vienen en tu plan. Escríbenos para agregarlas.',
+  })
+}
 
 interface NegativaDelPortero {
   featureCode?: string
@@ -23,28 +34,33 @@ interface NegativaDelPortero {
   suspended?: boolean
 }
 
-function mensajeDe(b: NegativaDelPortero): string {
+async function mensajeDe(b: NegativaDelPortero, venueId: string | undefined): Promise<string> {
   if (b.trialExpired) return `La prueba de las tarjetas de regalo ya terminó. ${PEDIRLO}`
   if (b.suspended)
     return 'Las tarjetas de regalo están suspendidas por un pago fallido del plan. Pídele al dueño del negocio que actualice el método de pago desde el dashboard (Configuración → Plan).'
-  return MENSAJE_PLAN_DE_TARJETAS
+  return mensajePlanDeTarjetas(venueId)
 }
 
-function reescribirNegativa(res: Response): void {
+function reescribirNegativa(req: Request, res: Response): void {
   const json = res.json.bind(res)
+  const venueId = typeof req.params.venueId === 'string' ? req.params.venueId : undefined
   res.json = (body: unknown) => {
     const b = body as NegativaDelPortero | null
     if (res.statusCode === 403 && b?.featureCode === GIFT_CARDS_FEATURE) {
-      return json({
-        error: 'GIFT_CARDS_NOT_IN_PLAN',
-        code: 'GIFT_CARDS_NOT_IN_PLAN',
-        message: mensajeDe(b),
-        howToEnable: 'PLAN',
-        featureCode: GIFT_CARDS_FEATURE,
-        requiredPlan: 'PRO',
-        ...(b.trialExpired ? { trialExpired: true } : {}),
-        ...(b.suspended ? { suspended: true } : {}),
-      })
+      // Ola r6 (seguimiento): el texto puede leer la oferta (nunca lanza); el cuerpo sale igual, un momento después.
+      void mensajeDe(b, venueId).then(message =>
+        json({
+          error: 'GIFT_CARDS_NOT_IN_PLAN',
+          code: 'GIFT_CARDS_NOT_IN_PLAN',
+          message,
+          howToEnable: 'PLAN',
+          featureCode: GIFT_CARDS_FEATURE,
+          requiredPlan: 'PRO',
+          ...(b.trialExpired ? { trialExpired: true } : {}),
+          ...(b.suspended ? { suspended: true } : {}),
+        }),
+      )
+      return res
     }
     return json(body)
   }
@@ -54,7 +70,7 @@ const portero = checkFeatureAccess(GIFT_CARDS_FEATURE)
 
 /** Vender una tarjeta (`POST /mobile/venues/:venueId/gift-cards/orders`). */
 export function exigirPlanDeTarjetas(req: Request, res: Response, next: NextFunction) {
-  reescribirNegativa(res)
+  reescribirNegativa(req, res)
   return portero(req, res, next)
 }
 

@@ -3,7 +3,7 @@ import { BadRequestError, ForbiddenError } from '../../../errors/AppError'
 import { getUserAccess, hasPermission } from '../../access/access.service'
 import { venueHasFeatureAccess, venuesWithFeatureAccess } from '../../access/basePlan.service'
 import { auditarAccesoNegado } from '../accesoNegado'
-import { COMO_SE_CONSIGUE_EL_PLAN } from './textos'
+import { comoSeConsigueElPlan } from './textos'
 
 /**
  * El PLAN: la función SERVICE_PAY (plan Pro, suelta por sucursal, sede exenta o demo), con el resolver de funciones del
@@ -127,7 +127,7 @@ export async function negativaDeOrganizacion(
     throw e
   }
   if (sedes.length === 0) {
-    const sinPlan = `Pago por servicio no está activo en ninguna sede de este negocio: ${COMO_SE_CONSIGUE_EL_PLAN}.`
+    const sinPlan = `Pago por servicio no está activo en ninguna sede de este negocio: ${await comoSeConsigueElPlan()}.`
     return { error: new ForbiddenError(sinPlan), faltanEn: [] }
   }
   const faltan: Array<{ venueId: string; entra: boolean }> = []
