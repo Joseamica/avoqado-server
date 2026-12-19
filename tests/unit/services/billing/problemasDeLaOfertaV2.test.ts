@@ -151,6 +151,19 @@ describe('problemasDeLaOfertaV2', () => {
     expect(planOfferDefinitionV2.safeParse(guardada).success).toBe(true)
   })
 
+  // Ola r7 (F, coherencia r5 #9): `SUELTO` es la opción «funciones sueltas» de la lista de precios y de su correo.
+  it('ola r7 (F): el id SUELTO está reservado, en el editor y en el esquema guardado; SUELTO_2 sí se acepta', () => {
+    const desdeV1 = (entrada: PlanOfferInputV2) => problemas(entrada, new Set(['FREE', 'PRO', 'PREMIUM']), definicionDePrueba())
+    expect(desdeV1(conId('BASICO_2', 'SUELTO'))).toContainEqual({
+      path: 'planes.SUELTO.id',
+      message: 'El id SUELTO está reservado (quiere decir «funciones sueltas»): elige otro.',
+    })
+    expect(desdeV1(conId('BASICO_2', 'SUELTO_2'))).toEqual([])
+    const guardada = definicionV2DePrueba()
+    guardada.planes[1].id = 'SUELTO'
+    expect(planOfferDefinitionV2.safeParse(guardada).success).toBe(false)
+  })
+
   it('lo que sí se puede: usuarios que suben a sin límite, Pro oculto y un precio nuevo', () => {
     const e = conCampo('BASICO_2', 'usuarios', null)
     e.planes.find(p => p.id === 'PRO')!.estado = 'OCULTO'

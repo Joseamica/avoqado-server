@@ -131,6 +131,8 @@ export function problemasDeLaOfertaV2(
     else if (p.id === 'BASICO') anota(p.id, 'id', 'El id BASICO está reservado para el Plan Básico de antes: elige otro.')
     // Codex código r2 #5: `NONE` es el valor «ningún plan» de `planFeaturePlans`; como id de un plan lo volvería ambiguo.
     else if (p.id === 'NONE') anota(p.id, 'id', 'El id NONE está reservado (quiere decir «ningún plan»): elige otro.')
+    // Ola r7 (F, coherencia r5 #9): `SUELTO` es la opción «funciones sueltas» de la lista de precios y de su correo.
+    else if (p.id === 'SUELTO') anota(p.id, 'id', 'El id SUELTO está reservado (quiere decir «funciones sueltas»): elige otro.')
     if (ids.indexOf(p.id) !== i) anota(p.id, 'id', `El plan ${p.id} está dos veces.`)
     if (!antes && idsQueYaExistieron.has(p.id)) anota(p.id, 'id', `El id ${p.id} ya lo usó un plan de otra versión: elige otro.`)
 
