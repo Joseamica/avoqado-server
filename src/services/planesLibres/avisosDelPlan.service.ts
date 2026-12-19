@@ -162,6 +162,24 @@ interface Correo {
   botones: [Boton, ...Boton[]]
 }
 
+/**
+ * Ola r6 (G): el botón del correo de un cobro fallido es el que «Tu plan» le ofrece hoy (los botones del estado común): «Pagar ahora»
+ * (la renovación sigue viva, o su tarjeta guardada), «Pagar con tarjeta» (la cobranza de Stripe ya canceló la suscripción) o, si no
+ * hay uno que el servidor acepte (el interruptor apagado, Stripe que no contesta), sólo «Ver mi plan».
+ */
+async function loQuePuedeHacer(venueId: string, liga: (accion?: string) => string): Promise<Boton> {
+  const { getPlanState } = await import('@/services/dashboard/planState.service')
+  const botones = await getPlanState(venueId, { skipPauseOffer: true, degradar: true, conBotones: true })
+    .then(e => e.botones ?? [])
+    .catch(error => {
+      logger.warn('Avisos del plan: el cobro fallido sale con «Ver mi plan» (no se pudo leer «Tu plan»)', { venueId, error })
+      return []
+    })
+  if (botones.includes('PAGAR_AHORA')) return { label: 'Pagar ahora', url: liga('pagar-ahora') }
+  if (botones.includes('PAGAR_CON_TARJETA')) return { label: 'Pagar con tarjeta', url: liga('tarjeta') }
+  return { label: 'Ver mi plan', url: liga() }
+}
+
 /** El correo de ese aviso, o null si ya no aplica (pagó entre medio, el fin se movió, volvió a tener plan). */
 async function armarCorreo(
   venueId: string,
@@ -218,7 +236,7 @@ async function armarCorreo(
     return {
       subject: 'No pudimos cobrar tu tarjeta',
       lineas: [`No pudimos cobrar tu tarjeta el ${fechaCorta(fin, venue.zona)}. Tienes hasta el ${fechaCorta(hasta, venue.zona)}`],
-      botones: [{ label: 'Pagar ahora', url: liga('pagar-ahora') }],
+      botones: [await loQuePuedeHacer(venueId, liga)],
     }
   }
 

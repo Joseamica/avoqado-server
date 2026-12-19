@@ -958,6 +958,34 @@ describe('ola r6 · A: la renovación rechazada cuyo aviso de Stripe nunca lleg�
   }, 60_000)
 })
 
+describe('ola r6 · G: el correo del cobro fallido ofrece lo que «Tu plan» acepta', () => {
+  /** El texto plano del último correo que salió (cada botón va como «etiqueta: liga»). */
+  const ultimoCorreo = () => {
+    const llamadas = (emailService.sendEmail as jest.Mock).mock.calls
+    return String(llamadas[llamadas.length - 1]?.[0]?.text ?? '')
+  }
+
+  it('G-r6 · la renovación sigue viva: «Pagar ahora»; la cobranza de Stripe ya la canceló: «Pagar con tarjeta», nunca «Pagar ahora»', async () => {
+    const viva = await negocio()
+    const subViva = await suscripcionDelBasico(viva, enDias(-1))
+    ;(emailService.sendEmail as jest.Mock).mockClear()
+    expect(await avisarRenovacionFallida(subViva)).toBe(true)
+    expect((await ver(viva)).botones).toContain('PAGAR_AHORA')
+    expect(ultimoCorreo()).toMatch(/^Pagar ahora: .*\?accion=pagar-ahora$/m)
+
+    const cancelada = await negocio()
+    const subCancelada = await suscripcionDelBasico(cancelada, enDias(-1))
+    mockCanceladas.add(subCancelada)
+    ;(emailService.sendEmail as jest.Mock).mockClear()
+    expect(await avisarRenovacionFallida(subCancelada)).toBe(true)
+    const v = await ver(cancelada)
+    expect(v.botones).toContain('PAGAR_CON_TARJETA')
+    expect(v.botones).not.toContain('PAGAR_AHORA')
+    expect(ultimoCorreo()).toMatch(/^Pagar con tarjeta: .*\?accion=tarjeta$/m)
+    expect(ultimoCorreo()).not.toContain('Pagar ahora')
+  }, 60_000)
+})
+
 /** Lo que deja la entrega de una factura pagada de una suscripción que Stripe ya canceló (R21): su cancelación, ya observada. */
 async function stripeLaCancelo(sub: string) {
   mockCanceladas.add(sub)

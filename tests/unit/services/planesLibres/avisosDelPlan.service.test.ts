@@ -20,6 +20,9 @@ jest.mock('@/services/planesLibres/toques.service', () => ({ sugerenciaDeSubida:
 jest.mock('@/services/planesLibres/pagoManual/intentos.service', () => ({ cuentaParaTransferir: jest.fn() }))
 jest.mock('@/services/access/planNotification.service', () => ({ resolvePlanNotificationTarget: jest.fn() }))
 jest.mock('@/services/email.service', () => ({ __esModule: true, default: { sendAvisoDelPlanEmail: jest.fn() } }))
+// Ola r6 (G): el botón del cobro fallido sale de los botones de «Tu plan» (por omisión, «Pagar ahora»).
+const mockTuPlan = jest.fn()
+jest.mock('@/services/dashboard/planState.service', () => ({ getPlanState: (...a: unknown[]) => mockTuPlan(...a) }))
 
 import logger from '@/config/logger'
 import emailService from '@/services/email.service'
@@ -295,6 +298,7 @@ beforeEach(() => {
   manda()
   jest.setSystemTime(alas920('2026-12-28'))
   envio.mockResolvedValue(true)
+  mockTuPlan.mockResolvedValue({ botones: ['PAGAR_AHORA', 'HABLAR', 'QUITAR_TARJETA'] })
   ;(cuentaParaTransferir as jest.Mock).mockReturnValue({ beneficiario: 'b', clabe: 'c', rfc: 'r', banco: 'x' })
   ;(sugerenciaDeSubida as jest.Mock).mockResolvedValue(null)
   ;(resolvePlanNotificationTarget as jest.Mock).mockResolvedValue({
@@ -1124,6 +1128,29 @@ describe('COBRO_FALLIDO (E5: la tarjeta guardada no se pudo cobrar al terminar e
     expect(await avisar('COBRO_FALLIDO', PARA_EL_4_ENE, new Date(FIN.getTime() + 3 * DIA + MIN))).toBe(false)
     expect(avisos[0].estado).toBe('DESCARTADO')
     expect(envio).not.toHaveBeenCalled()
+  })
+})
+
+describe('(ola r6, G) el botón del cobro fallido es el que «Tu plan» acepta hoy', () => {
+  const TRAS_EL_FIN = new Date(FIN.getTime() + 4 * MIN)
+  beforeEach(() => prismaMock.cobroAlVencer.findFirst.mockResolvedValue({ estado: 'FALLO' } as never))
+
+  it.each([
+    [['PAGAR_AHORA', 'HABLAR', 'QUITAR_TARJETA'], 'Pagar ahora', /\?accion=pagar-ahora$/],
+    [['PAGAR_CON_TARJETA', 'YA_TE_PAGUE', 'HABLAR'], 'Pagar con tarjeta', /\?accion=tarjeta$/],
+    [['HABLAR'], 'Ver mi plan', /negocio-cdmx[^?]*$/],
+    [undefined, 'Ver mi plan', /negocio-cdmx[^?]*$/],
+  ])('con los botones %j: «%s»', async (botones, label, url) => {
+    mockTuPlan.mockResolvedValue({ botones })
+    expect(await avisar('COBRO_FALLIDO', PARA_EL_4_ENE, TRAS_EL_FIN)).toBe(true)
+    expect(enviado().botones).toEqual([{ label, url: expect.stringMatching(url) }])
+    expect(mockTuPlan).toHaveBeenCalledWith(V, { skipPauseOffer: true, degradar: true, conBotones: true })
+  })
+
+  it('si «Tu plan» no se puede leer, el correo sale igual, con «Ver mi plan»', async () => {
+    mockTuPlan.mockRejectedValue(new Error('base caída'))
+    expect(await avisar('COBRO_FALLIDO', PARA_EL_4_ENE, TRAS_EL_FIN)).toBe(true)
+    expect(enviado().botones).toEqual([{ label: 'Ver mi plan', url: expect.stringMatching(/negocio-cdmx[^?]*$/) }])
   })
 })
 
