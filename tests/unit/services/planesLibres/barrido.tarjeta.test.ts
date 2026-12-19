@@ -179,6 +179,8 @@ beforeEach(() => {
   prismaMock.venue.findUnique.mockReset().mockResolvedValue({ timezone: 'America/Mexico_City' } as never)
   prismaMock.avisoDelPlan.createMany.mockReset().mockResolvedValue({ count: 1 })
   prismaMock.$queryRaw.mockReset().mockResolvedValue([] as never)
+  // Ola r12 (C): algún negocio con la marca (sin ella, el barrido no lee contratos v2).
+  prismaMock.venue.findFirst.mockReset().mockResolvedValue({ id: 'cmarca' } as never)
 })
 
 /** La compra de un apunte sin desenlace (aceptada, todavía sin entregar ni cerrar). */
@@ -529,6 +531,13 @@ describe('barrerVencidos', () => {
       { venueId: b, motivo: 'COBRANDO' },
     ])
     expect(prismaMock.$queryRaw).toHaveBeenCalledTimes(1)
+  })
+
+  it('🔴 ola r12 (C, Codex r10 #3): sin ningún negocio con la marca (apagado, como hoy), no lee los contratos v2', async () => {
+    prismaMock.venue.findFirst.mockResolvedValue(null)
+    expect(await barrerVencidos(AHORA)).toEqual({ revisados: 0, aGratis: [], inicios: [], pospuestos: [] })
+    expect(prismaMock.venue.findFirst).toHaveBeenCalledWith({ where: { conContratosNuevos: true }, select: { id: true } })
+    expect(prismaMock.$queryRaw).not.toHaveBeenCalled()
   })
 })
 

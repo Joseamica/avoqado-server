@@ -76,16 +76,23 @@ export async function pasadaDelVigilante(ahora: Date = new Date()): Promise<Resu
       }),
     reintento('vigilante-planes-libres.groupBy'),
   )
-  const v2 = await retry(
-    () =>
-      prisma.hybridContract.groupBy({
-        by: ['venueId'],
-        where: { ...v2TerminadosDesde(ahora), ...despues },
-        orderBy: { venueId: 'asc' },
-        take: LOTE_DEL_VIGILANTE,
-      }),
-    reintento('vigilante-planes-libres.groupBy-v2'),
+  // Ola r12 (C, Codex r10 #3): un contrato v2 sólo existe en un negocio con la marca (la pone su escritor); sin ninguno, ni se buscan.
+  const conMarca = await retry(
+    () => prisma.venue.findFirst({ where: { conContratosNuevos: true }, select: { id: true } }),
+    reintento('vigilante-planes-libres.marca'),
   )
+  const v2 = !conMarca
+    ? []
+    : await retry(
+        () =>
+          prisma.hybridContract.groupBy({
+            by: ['venueId'],
+            where: { ...v2TerminadosDesde(ahora), ...despues },
+            orderBy: { venueId: 'asc' },
+            take: LOTE_DEL_VIGILANTE,
+          }),
+        reintento('vigilante-planes-libres.groupBy-v2'),
+      )
   // Las dos listas juntas, en orden y sin repetir: los primeros LOTE de la unión están entre los primeros LOTE de cada una.
   const grupos = [...new Set([...locales, ...v2].map(g => g.venueId))].sort().slice(0, LOTE_DEL_VIGILANTE)
   // Fin de la lista: la siguiente pasada vuelve a empezar.

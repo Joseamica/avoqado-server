@@ -27,6 +27,8 @@ beforeEach(() => {
   reiniciarCursorDelVigilante()
   prismaMock.contratoLocal.findMany.mockResolvedValue([])
   prismaMock.hybridContract.groupBy.mockResolvedValue([] as never)
+  // Ola r12 (C): algún negocio con la marca (sin ella, la pasada no lee contratos v2).
+  prismaMock.venue.findFirst.mockResolvedValue({ id: 'cmarca' } as never)
   prismaMock.hybridContract.findMany.mockResolvedValue([] as never)
   prismaMock.venue.findUnique.mockResolvedValue({ status: 'ACTIVE', pendingSeatReconciliation: null } as never)
 })
@@ -37,6 +39,14 @@ describe('pasadaDelVigilante', () => {
     expect(await pasadaDelVigilante()).toEqual({ revisados: 0, recortados: 0, fallidos: 0 })
     expect(prismaMock.contratoLocal.findMany).not.toHaveBeenCalled()
     expect(executeSeatReconciliation).not.toHaveBeenCalled()
+  })
+
+  it('🔴 ola r12 (C, Codex r10 #3): sin ningún negocio con la marca (apagado, como hoy), no lee los contratos v2', async () => {
+    prismaMock.contratoLocal.groupBy.mockResolvedValue([] as never)
+    prismaMock.venue.findFirst.mockResolvedValue(null)
+    expect(await pasadaDelVigilante()).toEqual({ revisados: 0, recortados: 0, fallidos: 0 })
+    expect(prismaMock.venue.findFirst).toHaveBeenCalledWith({ where: { conContratosNuevos: true }, select: { id: true } })
+    expect(prismaMock.hybridContract.groupBy).not.toHaveBeenCalled()
   })
 
   it('un lote lleno deja el cursor en el último; la siguiente pasada sigue desde ahí y, al acabarse, vuelve a empezar', async () => {

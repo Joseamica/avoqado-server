@@ -130,13 +130,21 @@ export async function barrerVencidos(ahora: Date): Promise<ResultadoDelBarrido> 
   })
   // E7: elegidos por su periodo (el mismo vínculo del disparador `hybrid_grant_origin_guard`), no por sus concesiones ni por Stripe.
   // ponytail: recorre los contratos v2 sin `endedAt` de toda la plataforma (cada uno, un MAX por índice); un índice parcial si crecen.
+  // Ola r12 (C, Codex r10 #3): un contrato v2 sólo existe en un negocio con la marca (la pone su escritor); sin ninguno, ni se buscan.
+  const conMarca = await retry(() => prisma.venue.findFirst({ where: { conContratosNuevos: true }, select: { id: true } }), {
+    retries: 2,
+    initialDelay: 1500,
+    shouldRetry: shouldRetryDbConnectionError,
+    context: 'barrido-planes-libres.marca',
+  })
   const corte = utcTs(new Date(ahora.getTime() - GRACIA_DIAS * DIA_MS))
-  await recorrer(
-    r,
-    ahora,
-    vistos,
-    'barrido-planes-libres.hibridos',
-    despuesDe => prisma.$queryRaw<{ venueId: string }[]>`
+  if (conMarca)
+    await recorrer(
+      r,
+      ahora,
+      vistos,
+      'barrido-planes-libres.hibridos',
+      despuesDe => prisma.$queryRaw<{ venueId: string }[]>`
       SELECT DISTINCT c."venueId" FROM "HybridContract" c
       WHERE c."planId" IS NOT NULL AND c."endedAt" IS NULL
         ${despuesDe ? Prisma.sql`AND c."venueId" > ${despuesDe}` : Prisma.empty}
@@ -144,7 +152,7 @@ export async function barrerVencidos(ahora: Date): Promise<ResultadoDelBarrido> 
              WHERE p."venueId" = c."venueId" AND p."stripeSubscriptionId" = c."stripeSubscriptionId") <= ${corte}
       ORDER BY c."venueId"
       LIMIT ${LOTE}`,
-  )
+    )
   if (r.aGratis.length || r.inicios.length || r.pospuestos.length) logger.info('Barrido de planes libres', r)
   return r
 }
