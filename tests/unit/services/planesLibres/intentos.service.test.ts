@@ -428,6 +428,12 @@ describe('instruirTransferencia', () => {
       statusCode: 400,
       message: 'Solo puedes conservar 3 usuarios en tu nuevo plan.',
     })
+    // Ola r7 (ronda 1, M2): un plan de pago con tope de 2 no es «el plan Gratis».
+    jest.mocked(cotizar).mockResolvedValue({ ...COTIZACION, seatCap: 2 })
+    await expect(instruir({ keepStaffVenueIds: [DUENA_SV, MESERO_SV, 'csv000000000000000000otro'] })).rejects.toMatchObject({
+      statusCode: 400,
+      message: 'Solo puedes conservar 2 usuarios en tu nuevo plan.',
+    })
     jest.mocked(cotizar).mockResolvedValue({ ...COTIZACION, seatCap: 5 })
     await expect(instruir({ keepStaffVenueIds: [DUENA_SV, 'csv000000000000000000otro'] })).rejects.toMatchObject({
       statusCode: 400,

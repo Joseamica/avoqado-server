@@ -253,6 +253,11 @@ describe('seatReconciliation.service', () => {
       await expect(assertKeepSelection('venue_1', ['o', 'a', 'b', 'c'], Infinity)).resolves.toBeUndefined()
     })
 
+    it('(ola r7 ronda 1, M2) a paid v2 plan whose cap is 2 is «tu nuevo plan», never «el plan Gratis»; without a v2 cap, today', async () => {
+      await expect(assertKeepSelection('venue_1', ['o', 'a', 'b'], 2)).rejects.toThrow('Solo puedes conservar 2 usuarios en tu nuevo plan.')
+      await expect(assertKeepSelection('venue_1', ['o', 'a', 'b'])).rejects.toThrow('Solo puedes conservar 2 usuarios en el plan Gratis.')
+    })
+
     it("(ola r6, K) names Free as the current version publishes it with the switch on and a v2; off or v1, today's text", async () => {
       const { definicionV2DePrueba } = jest.requireActual<typeof import('@tests/__helpers__/planOfferFixtures')>(
         '@tests/__helpers__/planOfferFixtures',

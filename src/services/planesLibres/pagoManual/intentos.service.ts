@@ -123,7 +123,8 @@ export async function instruirTransferencia(
         orderBy: { startDate: 'asc' },
       }),
     ])
-    const error = await errorDeSeleccion(keep, cotizacion.seatCap ?? Infinity, new Set(validos.map(v => v.id)), duena?.id ?? null)
+    // Ola r7 (ronda 1, M2): el destino es un plan de pago; con su tope en 2, «tu nuevo plan», nunca «Gratis».
+    const error = await errorDeSeleccion(keep, cotizacion.seatCap ?? Infinity, new Set(validos.map(v => v.id)), duena?.id ?? null, false)
     if (error) throw new BadRequestError(error, 'SELECCION_INVALIDA')
   }
 
