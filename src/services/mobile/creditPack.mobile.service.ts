@@ -17,6 +17,7 @@ import type { CreditPackSnapshot } from '@/services/shared/creditPacksOnPaidOrde
 import { renglonesVivos, vigenciaAlEntregar } from '@/services/credits/ilimitado'
 import { assertVenueSalesEnabled } from '@/services/venueSalesGuard'
 import { writeLegacyActivityAuditTx } from '@/services/activityAudit.service'
+import { fichaVigenteEnTx, idVigente } from '@/services/customer/fichaVigente'
 
 type PackWithItems = {
   id: string
@@ -59,8 +60,10 @@ export async function grantPackInTx(
     topeSoloAviso?: boolean
   },
 ) {
-  const { pack, venueId, customerId, staffId, amountPaid, orderItemId, deliveryKey, countSpend = true, topeSoloAviso } = args
+  const { pack, venueId, staffId, amountPaid, orderItemId, deliveryKey, countSpend = true, topeSoloAviso } = args
   let { note } = args
+  // hz:95925cb6:D13 (dirección 1; Codex r5 #3): el máximo por clienta se cuenta con las compras de la ficha que quedó.
+  const customerId = (await fichaVigenteEnTx(tx, venueId, args.customerId)).id
   let sobreElTope: number | undefined
 
   if (pack.maxPerCustomer != null) {
@@ -126,8 +129,9 @@ export async function grantPackInTx(
   }
 
   if (countSpend) {
+    // En la ficha donde quedó el paquete: si se juntó con otra, la base lo guardó en la que quedó (hz:95925cb6:D13).
     await tx.customer.update({
-      where: { id: customerId },
+      where: { id: newPurchase.customerId },
       data: { totalSpent: { increment: amountPaid } },
     })
   }
@@ -178,7 +182,10 @@ async function compraDeLaLlave(venueId: string, deliveryKey: string, packId: str
     where: { venueId_deliveryKey: { venueId, deliveryKey } },
     include: PURCHASE_INCLUDE,
   })
-  if (compra && (compra.creditPackId !== packId || compra.customerId !== customerId)) {
+  // hz:95925cb6:D13 (dirección 1): si la clienta se juntó con otra, la compra ya es de la que quedó; el reintento con el id viejo
+  // es la MISMA entrega. Se resuelve después de leer la compra: si la compra ya ve la junta, esta lectura también (Codex r4 #5).
+  const deOtraClienta = compra && compra.customerId !== customerId && compra.customerId !== (await idVigente(venueId, customerId))
+  if (compra && (compra.creditPackId !== packId || deOtraClienta)) {
     throw new ConflictError('Esa llave de entrega ya se usó en otra venta')
   }
   return compra

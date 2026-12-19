@@ -971,13 +971,15 @@ describe('otorgarLealtadRespetandoReembolsos (B2: UN envoltorio para la liga tar
   it('H4: la comprobación es UNA sentencia sobre esta venta de este negocio (primario, clientes, actor y dueños de EARN juntos)', async () => {
     await otorgarLealtadRespetandoReembolsos(ARGS)
     const q = prismaMock.$queryRaw.mock.calls[0][0] as unknown as Prisma.Sql
-    expect(q.text).toMatch(/FROM "Order" o WHERE o\."id" = \$1 AND o\."venueId" = \$2/)
+    // hz:95925cb6:D13: el heredado entra como $1 para resolverlo a la ficha que quedó en la misma foto.
+    expect(q.text).toMatch(/FROM "Order" o WHERE o\."id" = \$2 AND o\."venueId" = \$3/)
+    expect(q.text).toMatch(/COALESCE\(c\."juntadaConId", c\."id"\) FROM "Customer" c WHERE c\."id" = \$1\) AS "heredado"/)
     expect(q.text).toMatch(/"isPrimary" = true ORDER BY oc\."addedAt" ASC LIMIT 1\) AS "primario"/)
     expect(q.text).toMatch(/AS "clientes"/)
     expect(q.text).toMatch(/o\."loyaltyStaffId" AS "staffId"/)
     expect(q.text).toMatch(/AS "sellos"/)
     expect(q.text).toMatch(/AS "puntos"/)
-    expect(q.values).toEqual([ORDER, VENUE])
+    expect(q.values).toEqual([null, ORDER, VENUE])
   })
 
   it('🔴 H4 (segunda ola): sin OrderCustomer el beneficiario validado es el heredado que pasa quien llama', async () => {

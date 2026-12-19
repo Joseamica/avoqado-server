@@ -76,6 +76,7 @@ import {
   CUENTA_CON_ABONO_REPETIDO,
 } from '../shared/cuentaConAbono'
 import { CAMBIO_DE_CLIENTA_CON_ABONO, TEXTO_CAMBIO_DE_CLIENTA_CON_ABONO } from '../shared/descuentoDelCliente.service'
+import { idVigente } from '@/services/customer/fichaVigente'
 
 // ─── Contrato (espejo EXACTO por nombre en iOS/Android) ─────────────────────
 
@@ -2628,7 +2629,8 @@ async function applyOrderMutation(
       break
     }
     case 'UPDATE_DETAILS': {
-      const customerId = typeof p.customerId === 'string' ? p.customerId : undefined
+      // hz:95925cb6:D13: una venta encolada con el id de una ficha que después se juntó con otra va a la que quedó.
+      const customerId = typeof p.customerId === 'string' ? await idVigente(venueId, p.customerId) : undefined
       // 🔴 R4-2 (ronda 4 post-QA de sellos tardíos; decisión «A»): el MISMO servicio que la ruta online decide, bajo el candado de
       // la venta, si se puede cambiar el cliente de una venta COBRADA; aquí sólo se le dice si quien encoló tiene
       // `payments:create` (sin `authorizeIntent`, falla cerrado). Sin red no es puerta trasera.

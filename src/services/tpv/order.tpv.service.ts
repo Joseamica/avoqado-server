@@ -4683,9 +4683,14 @@ async function ligarClienteBajoCandado(
     customerAttribution?: CustomerAttributionActor
   },
   reabrirLealtad: ReabrirLealtad,
-): Promise<{ ligaNueva: boolean; esPrimario: boolean }> {
-  const { venueId, orderId, customerId, otorgarLealtad } = args
+): Promise<{ ligaNueva: boolean; esPrimario: boolean; customerId: string }> {
+  const { venueId, orderId, otorgarLealtad } = args
   await rechazarSiCuentaAnuladaEnTx(tx, { venueId, orderId })
+  // hz:95925cb6:D13 (dirección 1; Codex r5 #2): la ficha que quedó, leída bajo el candado de la venta que tomó quien llama. Si una
+  // junta termina mientras tanto, la base guarda la liga en la que quedó y abajo se toma el id que guardó. La liga, la atribución y
+  // la lealtad de después deciden con ella.
+  const leida = await tx.customer.findFirst({ where: { id: args.customerId, venueId }, select: { juntadaConId: true } })
+  let customerId = leida?.juntadaConId ?? args.customerId
   const puedeSerPrimario = !venta.cobrada || otorgarLealtad
   const existente = await tx.orderCustomer.findUnique({ where: { orderId_customerId: { orderId, customerId } } })
   const primario = await tx.orderCustomer.findFirst({ where: { orderId, isPrimary: true }, select: { id: true, customerId: true } })
@@ -4698,7 +4703,8 @@ async function ligarClienteBajoCandado(
   let esPrimario: boolean
   if (!existente) {
     esPrimario = !primario && puedeSerPrimario
-    await tx.orderCustomer.create({ data: { orderId, customerId, isPrimary: esPrimario } })
+    const creada = await tx.orderCustomer.create({ data: { orderId, customerId, isPrimary: esPrimario } })
+    customerId = creada?.customerId ?? customerId
     ligaNueva = true
   } else if (!existente.isPrimary && !primario && puedeSerPrimario) {
     const promovida = await tx.orderCustomer.updateMany({ where: { id: existente.id, isPrimary: false }, data: { isPrimary: true } })
@@ -4714,7 +4720,7 @@ async function ligarClienteBajoCandado(
   if (esPrimario && venta.paymentStatus === PaymentStatus.PAID && otorgarLealtad) {
     await reabrirLealtad(tx, { venueId, orderId, customerId, staffId: args.staffId })
   }
-  return { ligaNueva, esPrimario }
+  return { ligaNueva, esPrimario, customerId }
 }
 
 /** `reabrirLealtadSiAplica`; se importa ANTES de abrir la transacción (para no cargar módulos dentro de ella) y se pasa. */
@@ -4831,7 +4837,7 @@ export async function addCustomerToOrder(
   // clasifica `motivoDeReintentoDeLiga`: serialización (P2034, P2010/40001), interbloqueo (40P01) y P2002 (choque de únicos): el
   // reintento relee todo bajo el candado.
   const MAX_RETRIES = 5
-  let liga: { ligaNueva: boolean; esPrimario: boolean; cobrada: boolean } | undefined
+  let liga: { ligaNueva: boolean; esPrimario: boolean; cobrada: boolean; customerId: string } | undefined
 
   for (let attempt = 1; attempt <= MAX_RETRIES; attempt++) {
     try {
@@ -4877,7 +4883,10 @@ export async function addCustomerToOrder(
     }
   }
 
-  const loyalty = await lealtadTrasLigar({ venueId, orderId, orderNumber: order.orderNumber, customerId, staffId, otorgarLealtad }, liga!)
+  const loyalty = await lealtadTrasLigar(
+    { venueId, orderId, orderNumber: order.orderNumber, customerId: liga!.customerId, staffId, otorgarLealtad },
+    liga!,
+  )
   return { orderCustomers: await getOrderCustomers(venueId, orderId), loyalty }
 }
 

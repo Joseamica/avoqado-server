@@ -11,6 +11,7 @@ import { auditMcpWrite } from '../audit'
 import { attachCustomerToOrder } from '@/services/mobile/order.mobile.service'
 import { requireHistoricalCustomerAuthority } from '@/services/shared/customerAttributionPolicy'
 import { previewSaleStamp, type SaleStampPreview } from '@/services/shared/loyaltyOnLateCustomer'
+import { fichaVigente } from '@/services/customer/fichaVigente'
 
 /** Cuántas ventas candidatas se le muestran al operador cuando el número de orden se repite (se pide una más para saber si hay más). */
 const CANDIDATAS_A_MOSTRAR = 5
@@ -158,10 +159,15 @@ export function registerLateStampTools(server: McpServer, scope: McpScope) {
         }
         if (!venta) return text({ ok: false, error: NO_ENCONTRE_LA_VENTA })
 
-        const cliente = await prisma.customer.findFirst({
-          where: { id: customerId, venueId, active: true },
-          select: { id: true, firstName: true, lastName: true, phone: true },
-        })
+        // hz:95925cb6:D13: el id de una ficha que se juntó con otra lleva a la que quedó, en la vista previa y al confirmar
+        // (ligar la vuelve a resolver bajo el candado de la venta).
+        const vigente = await fichaVigente(venueId, customerId)
+        const cliente = vigente
+          ? await prisma.customer.findFirst({
+              where: { id: vigente, venueId, active: true },
+              select: { id: true, firstName: true, lastName: true, phone: true },
+            })
+          : null
         if (!cliente) return text({ ok: false, error: NO_EXISTE_EL_CLIENTE })
         const nombre = `${cliente.firstName ?? ''} ${cliente.lastName ?? ''}`.trim() || cliente.phone || '(sin nombre)'
 

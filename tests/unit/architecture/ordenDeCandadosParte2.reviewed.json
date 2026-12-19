@@ -516,6 +516,18 @@
       "clase": "EN_TX",
       "etiqueta": "fichaSirve"
     },
+    "src/services/dashboard/juntarFichas.service.ts#aplicarEnTx": {
+      "clase": "EN_TX",
+      "etiqueta": "juntarFichas"
+    },
+    "src/services/dashboard/juntarFichas.service.ts#tomarCandadosEnTx": {
+      "clase": "EN_TX",
+      "etiqueta": "juntarFichas"
+    },
+    "src/services/wallet/stampLedger.service.ts#pasarSellosAOtraFichaEnTx": {
+      "clase": "EN_TX",
+      "etiqueta": "juntarFichas"
+    },
     "src/services/customers/eliminarCliente.ts#soltarIdentidadDeFicha": {
       "clase": "EN_TX",
       "etiqueta": "eliminarCliente"
@@ -527,6 +539,10 @@
     "src/services/customer/consent.service.ts#escribirConsentimientoEnTx": {
       "clase": "EN_TX",
       "etiqueta": "writeConsent"
+    },
+    "src/services/customer/fichaVigente.ts#fichaVigenteEnTx": {
+      "clase": "EN_TX",
+      "etiqueta": "fichaVigenteEnTx"
     },
     "src/services/customers/clienteVivo.ts#exigirClienteVivo": {
       "clase": "EN_TX",
@@ -1466,6 +1482,16 @@
       "cantidad": 1,
       "nota": "hz:1b1ff063:D1 (cambiar la clienta de una cuenta abierta): quitar lo que sólo era de la titular que sale devuelve usos de Discount, puntos (Customer, LoyaltyTransaction) y premios de sellos. La bitácora y el aviso a las cajas van después del commit, con lo que devuelve el intento ganador."
     },
+    "src/services/dashboard/juntarFichas.service.ts#planearJunta": {
+      "etiqueta": "planearJunta",
+      "cantidad": 1,
+      "nota": "hz:95925cb6:D13: «sólo ver» de juntar fichas: transacción de sólo lectura, sin candados ni escrituras."
+    },
+    "src/services/dashboard/juntarFichas.service.ts#juntarFichas": {
+      "etiqueta": "juntarFichas",
+      "cantidad": 1,
+      "nota": "hz:95925cb6:D13: candado (negocio, cliente) de todas las fichas del grupo en orden de id y su fila FOR UPDATE, luego revisa y aplica. El cuerpo sólo toca la base; el aviso inmediato al pase va después del commit (el durable se encola dentro)."
+    },
     "src/services/customers/eliminarCliente.ts#eliminarCliente": {
       "etiqueta": "eliminarCliente",
       "cantidad": 1,
@@ -1479,6 +1505,21 @@
       "etiqueta": "addAttendee",
       "cantidad": 1,
       "serializable": true
+    },
+    "src/services/referrals/referralCapture.service.ts#captureReferral": {
+      "etiqueta": "captureReferral",
+      "cantidad": 1,
+      "nota": "hz:95925cb6:D13 (Codex r7 #2): toma el candado de la clienta (candadoDeFichaEnTx, el mismo de la junta) y decide y guarda el referido en la misma transacción: una junta en curso termina antes. El cuerpo sólo lee y escribe la base (el programa, el código, el historial de la ficha que quedó y el referido); nada sale fuera."
+    },
+    "src/services/referrals/referralCapture.service.ts#validateReferralCode": {
+      "etiqueta": "validateReferralCode",
+      "cantidad": 1,
+      "nota": "hz:95925cb6:D13 (Codex r9 #1, r10 #1): la validación del código (el descuento del POS) toma el candado de la clienta (candadoDeFichaEnTx, el mismo de la junta) y lee con el tx: si la junta está a medias, la espera. Sólo lee la base; nada sale fuera."
+    },
+    "src/services/referrals/referralCapture.service.ts#forceOverrideReferral": {
+      "etiqueta": "forceOverrideReferral",
+      "cantidad": 1,
+      "nota": "hz:95925cb6:D13 (Codex r11): el referido que fuerza el gerente toma el candado de la clienta (candadoDeFichaEnTx, el mismo de la junta), decide «es ella misma» con la ficha que quedó y guarda el referido y su bitácora con el tx. Sólo toca la base."
     }
   },
   "efectosRevisados": {

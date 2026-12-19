@@ -101,8 +101,17 @@ async function reversaEnTx(tx: TxConReintento, venueId: string, orderId: string,
   // si se pidiera con el cliente ya tomado, un reembolso que tiene la venta y le abre su primer saldo a favor (llave foránea al cliente)
   // se cruzaría con esto, y Postgres podría abortar el reembolso.
   await tx.$queryRaw`SELECT id FROM "Order" WHERE id = ${orderId} AND "venueId" = ${venueId} FOR KEY SHARE`
-  const [cliente] = await tx.$queryRaw<Array<{ loyaltyPoints: number }>>`
-    SELECT "loyaltyPoints" FROM "Customer" WHERE id = ${earn.customerId} AND "venueId" = ${venueId} FOR UPDATE`
+  // hz:95925cb6:D13 (dirección 1): con la fila de la clienta tomada se vuelve a leer quién es. Si una junta entró después de leer el
+  // EARN, sus puntos ya están en la que quedó: se toma ESA fila (venta → clienta → la que quedó, el mismo sentido que la junta) y se
+  // quita de ahí. Sin esto se registraba una reversa de 0 puntos que cuadraba y nadie corregía (Codex r4 #3).
+  let beneficiario = earn.customerId
+  let [cliente] = await tx.$queryRaw<Array<{ loyaltyPoints: number; juntadaConId: string | null }>>`
+    SELECT "loyaltyPoints", "juntadaConId" FROM "Customer" WHERE id = ${beneficiario} AND "venueId" = ${venueId} FOR UPDATE`
+  if (cliente?.juntadaConId) {
+    beneficiario = cliente.juntadaConId
+    ;[cliente] = await tx.$queryRaw<Array<{ loyaltyPoints: number; juntadaConId: string | null }>>`
+      SELECT "loyaltyPoints", "juntadaConId" FROM "Customer" WHERE id = ${beneficiario} AND "venueId" = ${venueId} FOR UPDATE`
+  }
   const saldo = Math.max(0, cliente?.loyaltyPoints ?? 0)
   // 🔴 D27 (25-nov): un vencimiento se lleva TODO el saldo (es por inactividad), así que los puntos de una venta anterior a él ya no
   // están: quitarlos otra vez se llevaría los de compras nuevas (Codex r1 #1). Se pregunta con la fila del cliente ya tomada, que es la
@@ -115,7 +124,7 @@ async function reversaEnTx(tx: TxConReintento, venueId: string, orderId: string,
       // sólo vence si no tuvo actividad desde el límite, así que todo EARN que se llevó es anterior al límite y el EXPIRE (escrito después
       // del límite) es estrictamente posterior. Un EARN que llega después del vencimiento tiene fecha igual o mayor y conserva sus puntos
       // para la reversa: un empate de milisegundo nunca perdona una compra nueva (Codex r3 #2, r5 #4).
-      where: { customerId: earn.customerId, type: LoyaltyTransactionType.EXPIRE, wholeBalance: true, createdAt: { gt: earn.createdAt } },
+      where: { customerId: beneficiario, type: LoyaltyTransactionType.EXPIRE, wholeBalance: true, createdAt: { gt: earn.createdAt } },
       select: { id: true },
     }))
   const quitados = yaVencieron ? 0 : Math.min(tocaba, saldo)
@@ -138,7 +147,7 @@ async function reversaEnTx(tx: TxConReintento, venueId: string, orderId: string,
     : null
   await tx.loyaltyTransaction.create({
     data: {
-      customerId: earn.customerId,
+      customerId: beneficiario,
       type: LoyaltyTransactionType.ADJUST,
       points: -quitados,
       orderId,
@@ -147,8 +156,8 @@ async function reversaEnTx(tx: TxConReintento, venueId: string, orderId: string,
       createdById: staffVenue?.id,
     },
   })
-  if (quitados > 0) await tx.customer.update({ where: { id: earn.customerId }, data: { loyaltyPoints: { decrement: quitados } } })
-  return { customerId: earn.customerId, tocaba, quitados, saldoFinal: saldo - quitados }
+  if (quitados > 0) await tx.customer.update({ where: { id: beneficiario }, data: { loyaltyPoints: { decrement: quitados } } })
+  return { customerId: beneficiario, tocaba, quitados, saldoFinal: saldo - quitados }
 }
 
 /**

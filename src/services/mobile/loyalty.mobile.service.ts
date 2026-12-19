@@ -27,6 +27,7 @@ import { rechazarSiEsCuentaDeTarjetas } from '../giftCards/cuentaDeTarjetas'
 import { comoJson, nuevoRepartoDeCuenta } from '../shared/repartoDescuento'
 import { conservarDescuentoHistorico } from '../shared/repartoDescuentoTx'
 import { CON_PAQUETE, baseDelCanjeDePuntos } from '../shared/baseSinPaqueteTx'
+import { fichaVigenteEnTx } from '../customer/fichaVigente'
 import {
   CUENTA_CON_ABONO,
   CUENTA_CON_ABONO_SIN_PUNTOS,
@@ -374,6 +375,9 @@ export async function redeemPointsToOrderInTransaction(
     throw error
   }
   if (!existe) throw new NotFoundError('Orden no encontrada')
+  // hz:95925cb6:D13 (dirección 1, parada 2): una cuenta abierta con una ficha que después se juntó canjea los puntos de la que
+  // quedó (la cuenta y su clienta ya la apuntan). Se resuelve bajo el candado de la cuenta, antes de decidir.
+  customerId = (await fichaVigenteEnTx(tx, venueId, customerId)).id
   // Pedidos en línea fase 2: un pedido de tarjeta sin cobrar tiene un total fijo (el de la tarjeta apartada).
   await assertCardOrderMoneyFrozenInTx(tx, { venueId, orderId })
   const order = await tx.order.findFirst({

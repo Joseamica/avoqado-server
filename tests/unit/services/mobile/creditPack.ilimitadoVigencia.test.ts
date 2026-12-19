@@ -21,6 +21,8 @@ function makeTx(vigenciaVigente: number | null, desdeLaPrimeraVigente = false) {
     creditPack: {
       findUnique: jest.fn().mockResolvedValue({ validityDays: vigenciaVigente, validityStartsOnFirstClass: desdeLaPrimeraVigente }),
     },
+    // hz:95925cb6:D13: la entrega lee la ficha que quedó (aquí la clienta no está juntada con nadie).
+    $queryRaw: jest.fn().mockResolvedValue([{ active: true, juntadaConId: null }]),
     creditPackPurchase: { count: jest.fn().mockResolvedValue(0), create: jest.fn().mockResolvedValue({ id: 'purchase-1' }) },
     creditItemBalance: { create: jest.fn().mockResolvedValue({ id: 'bal-1' }) },
     // `renglonesVivos`: qué renglones del paquete siguen existiendo al entregar (aquí no importa el enlace).

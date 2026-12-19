@@ -516,7 +516,13 @@ describe('[repetirNoDuplica:reverseStampForOrder] reverseStampForOrder: la red p
 
   beforeEach(() => {
     jest.clearAllMocks()
-    prismaMock.stampEvent.findFirst.mockResolvedValue({ id: 'se1', stampCardId: 'sc1', quantity: 1 } as any)
+    // `stampCard`: la cartilla del sello releída bajo el candado (hz:95925cb6:D13: una junta pudo pasarla a otra ficha).
+    prismaMock.stampEvent.findFirst.mockResolvedValue({
+      id: 'se1',
+      stampCardId: 'sc1',
+      quantity: 1,
+      stampCard: { id: 'sc1', customerId: 'c1' },
+    } as any)
     prismaMock.stampCard.findUnique.mockImplementation((async (a: any) =>
       a?.select?.rewards
         ? { completedAt: null, rewards: [] }

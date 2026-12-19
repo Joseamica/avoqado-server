@@ -19,6 +19,8 @@ const mockActor = jest.fn()
 
 jest.mock('@/services/mobile/order.mobile.service', () => ({ attachCustomerToOrder: (...a: unknown[]) => mockAttach(...a) }))
 jest.mock('@/services/shared/loyaltyOnLateCustomer', () => ({ previewSaleStamp: (...a: unknown[]) => mockPreview(...a) }))
+// hz:95925cb6:D13: la ficha que quedó se resuelve aparte (integración); aquí, una ficha que no se juntó.
+jest.mock('@/services/customer/fichaVigente', () => ({ fichaVigente: async (_venueId: string, id: string) => id }))
 jest.mock('@/mcp/audit', () => ({ auditMcpWrite: (...a: unknown[]) => mockAudit(...a) }))
 jest.mock('@/mcp/guard', () => ({
   createGuard: () => ({

@@ -320,6 +320,8 @@ interface FotoDelBeneficiario {
   otroDueno: string | null
   /** `Order.loyaltyStaffId` vigente (H5). */
   staffId: string | null
+  /** El cliente heredado ya resuelto a la ficha que quedó (hz:95925cb6:D13), o null. */
+  heredado: string | null
 }
 
 /**
@@ -337,21 +339,34 @@ interface FotoDelBeneficiario {
 async function fotoDelBeneficiario(args: AwardLoyaltyForPaidOrderArgs): Promise<FotoDelBeneficiario | null> {
   const filas =
     (await prisma.$queryRaw<
-      Array<{ staffId: string | null; primario: string | null; clientes: number; sellos: string[] | null; puntos: string[] | null }>
+      Array<{
+        staffId: string | null
+        primario: string | null
+        heredado: string | null
+        clientes: number
+        sellos: string[] | null
+        puntos: string[] | null
+      }>
     >(Prisma.sql`SELECT o."loyaltyStaffId" AS "staffId",
-      (SELECT oc."customerId" FROM "OrderCustomer" oc WHERE oc."orderId" = o."id" AND oc."isPrimary" = true ORDER BY oc."addedAt" ASC LIMIT 1) AS "primario",
+      (SELECT COALESCE(c."juntadaConId", c."id") FROM "OrderCustomer" oc JOIN "Customer" c ON c."id" = oc."customerId"
+        WHERE oc."orderId" = o."id" AND oc."isPrimary" = true ORDER BY oc."addedAt" ASC LIMIT 1) AS "primario",
+      (SELECT COALESCE(c."juntadaConId", c."id") FROM "Customer" c WHERE c."id" = ${args.legacyCustomer?.id ?? null}) AS "heredado",
       (SELECT COUNT(*)::int FROM "OrderCustomer" oc WHERE oc."orderId" = o."id") AS "clientes",
-      ARRAY(SELECT DISTINCT sc."customerId" FROM "StampEvent" se JOIN "StampCard" sc ON sc."id" = se."stampCardId"
+      ARRAY(SELECT DISTINCT COALESCE(c."juntadaConId", c."id") FROM "StampEvent" se JOIN "StampCard" sc ON sc."id" = se."stampCardId"
+            JOIN "Customer" c ON c."id" = sc."customerId"
             WHERE se."orderId" = o."id" AND se."venueId" = o."venueId" AND se."type" = 'EARN') AS "sellos",
-      ARRAY(SELECT DISTINCT lt."customerId" FROM "LoyaltyTransaction" lt WHERE lt."orderId" = o."id" AND lt."type" = 'EARN') AS "puntos"
+      ARRAY(SELECT DISTINCT COALESCE(c."juntadaConId", c."id") FROM "LoyaltyTransaction" lt JOIN "Customer" c ON c."id" = lt."customerId"
+            WHERE lt."orderId" = o."id" AND lt."type" = 'EARN') AS "puntos"
       FROM "Order" o WHERE o."id" = ${args.orderId} AND o."venueId" = ${args.venueId}`)) ?? []
   const foto = filas[0]
   if (!foto) return null
   // 🔴 F1 (ronda 1 post-QA): la MISMA regla que `awardLoyaltyForPaidOrder`: ligas sin primario (acompañantes de una liga sin
   // `payments:create` a una venta cobrada) no cuentan; el beneficiario es el de la venta sin ellas (el heredado, o nadie).
-  const beneficiario = beneficiarioDeLaVenta(foto.primario, args.legacyCustomer?.id)
+  // hz:95925cb6:D13 (dirección 1): cada id se compara ya resuelto a la ficha que quedó (las juntas son de un nivel): una junta
+  // entre la lectura del reconciliador y esta foto no vuelve «otra clienta» a la misma persona (Codex r4 #7).
+  const beneficiario = beneficiarioDeLaVenta(foto.primario, foto.heredado ?? args.legacyCustomer?.id)
   const duenos = [...(foto.sellos ?? []), ...(foto.puntos ?? [])]
-  return { beneficiario, otroDueno: duenos.find(d => d !== beneficiario) ?? null, staffId: foto.staffId ?? null }
+  return { beneficiario, heredado: foto.heredado, otroDueno: duenos.find(d => d !== beneficiario) ?? null, staffId: foto.staffId ?? null }
 }
 
 /**
@@ -444,7 +459,12 @@ export async function otorgarLealtadRespetandoReembolsos(
   // del sello es el `loyaltyStaffId` de la MISMA foto, nunca el que quien llama leyó antes (una liga pudo cambiar los dos).
   const resultado: AwardLoyaltyForPaidOrderResult = foto
     ? await awardLoyaltyForPaidOrder(
-        { ...args, staffId: args.actorDeLaVenta ? foto.staffId : args.staffId },
+        {
+          ...args,
+          staffId: args.actorDeLaVenta ? foto.staffId : args.staffId,
+          // hz:95925cb6:D13: el heredado que leyó quien llama, ya resuelto a la ficha que quedó (el mismo que validó la foto).
+          ...(args.legacyCustomer && foto.heredado ? { legacyCustomer: { ...args.legacyCustomer, id: foto.heredado } } : {}),
+        },
         { cerrar: false, beneficiario: foto.beneficiario },
       )
     : await awardLoyaltyForPaidOrder(args, { cerrar: false })

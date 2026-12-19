@@ -39,6 +39,7 @@ describe('issueApplePass', () => {
     // o revive uno desactivado a propósito.
     expect(prismaMock.walletPass.findFirst).toHaveBeenCalledWith({
       where: { venueId: 'venue-1', customerId: 'cust-1', platform: 'APPLE', active: true },
+      orderBy: [{ createdAt: 'asc' }, { id: 'asc' }],
     })
   })
 

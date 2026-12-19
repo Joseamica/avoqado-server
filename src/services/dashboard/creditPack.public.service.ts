@@ -407,9 +407,11 @@ export async function createCheckoutSession(
     const limitCustomerId = sessionCustomerId ? sessionCustomerId : ((await findGuestCustomer(venueId, email, phone))?.id ?? null)
 
     if (limitCustomerId) {
+      // hz:95925cb6:D13 (Codex r9 #2, r10 #2): si esa ficha se juntó con otra, cuentan las compras de la persona (la que quedó),
+      // en UNA lectura: una junta que confirma en medio no deja contar sólo las de una ficha.
       const purchaseCount = await prisma.creditPackPurchase.count({
         where: {
-          customerId: limitCustomerId,
+          OR: [{ customerId: limitCustomerId }, { customer: { juntadas: { some: { id: limitCustomerId } } } }],
           creditPackId: packId,
           status: { notIn: [CreditPurchaseStatus.REFUNDED] },
         },
@@ -1018,9 +1020,9 @@ export async function fulfillPurchase(checkoutSessionId: string, connectAccountI
         })
       }
 
-      // Update customer totalSpent
+      // Update customer totalSpent. En la ficha donde quedó el paquete: si se juntó con otra, la base lo guardó en la que quedó (D13).
       await tx.customer.update({
-        where: { id: customer.id },
+        where: { id: newPurchase.customerId },
         data: {
           totalSpent: { increment: amountPaid },
         },

@@ -151,8 +151,11 @@ import {
 } from '../middlewares/cortesiaPidePermiso.middleware'
 import { esSuperadminDeLaSesion, esSuperadminReal } from '../services/access/rolVigente'
 import { leerCorte } from '../services/shared/salidaOlvidada'
+import { fichaJuntadaEnCuenta } from '../middlewares/fichaJuntada.middleware'
 
 const router = express.Router()
+// hz:95925cb6:D13: el id de una ficha que se juntó con otra se vuelve el de la que quedó.
+router.param('customerId', fichaJuntadaEnCuenta)
 
 // Touch terminal.lastHeartbeat as a side-effect of any authenticated TPV request.
 // Hooks into res.on('finish') so it runs after the route handler (when authContext
