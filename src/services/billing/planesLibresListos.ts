@@ -28,8 +28,23 @@
  *
  * 🔴 Sólo se prende (decisión 8): con una v2 ya vigente, la vigente manda en cada venta aunque esto vuelva a `false` por un
  * despliegue. Entregar, renovar, confirmar avisos, el barrido, los correos y los cobros al vencer corren siempre.
+ * 🔴 Y no se prende con `PENDIENTES_PARA_PRENDER` no vacío (Astra 19-dic, `direccion-astra-coherencia-b1.md` del workspace).
  */
 export const PLANES_LIBRES_LISTOS: boolean = false
+
+/**
+ * Lo que falta antes de prender {@link PLANES_LIBRES_LISTOS} (Astra 19-dic). Una prueba de arquitectura (`interruptorConPendientes`)
+ * falla si el interruptor se prende con esta lista no vacía, y si la lista trae una clave fuera de estas siete: sólo puede encoger.
+ */
+export const PENDIENTES_PARA_PRENDER: readonly string[] = [
+  'P1', // cuadrícula con la versión histórica de la titular, aunque el plan se retire.
+  'P2', // `subscription_status` del MCP y la suscripción del SUPERADMIN reconocen el contrato v2.
+  'P3', // el informe de impacto distingue un plan de una función suelta.
+  'P4', // el historial de versiones muestra los planes v2.
+  'P5', // guardia por fuente de datos, en vez de por nombre de función.
+  'P6', // prueba conjunta de escenarios.
+  'P7', // coherencia y tarjeta con 0 bloqueantes, y recorrido completo.
+]
 
 /**
  * Planes libres C (Codex C r3 #2 y #3; Astra, `direccion-astra-codigo-c.md` §3): el registro de depósitos SPEI no se estrena
