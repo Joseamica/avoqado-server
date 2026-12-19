@@ -150,6 +150,8 @@ beforeEach(() => {
   mockReconcile.mockReset().mockResolvedValue({ status: 'ACTIVE' })
 
   prismaMock.$transaction.mockImplementation(async (fn: any) => fn(prismaMock))
+  // Ola r5 (C): la compra sigue abierta bajo su candado de fila.
+  prismaMock.$queryRaw.mockResolvedValue([{ status: 'ACCEPTED' }] as never)
   prismaMock.hybridPurchase.findUnique.mockImplementation(async () => ({ ...compra }))
   prismaMock.hybridPurchase.findUniqueOrThrow.mockImplementation(async () => ({ ...compra }))
   prismaMock.hybridPurchase.updateMany.mockImplementation(async ({ where, data }: any) => {

@@ -271,6 +271,12 @@ export async function provisionHybridPurchase(venueId: string, purchaseId: strin
   } else if (!purchase.cobroSinLaDuena && card && invoice.status === 'open') invoice = await payWithFrozenCard(purchaseId, invoice.id, card)
   const status = invoice.status === 'paid' ? 'PAID' : 'PAYMENT_PENDING'
   const abierta = await prisma.$transaction(async tx => {
+    // Ola r5 (C, Codex b1e r3 #4): los contratos se escriben sólo si la compra sigue abierta. El mismo candado de fila que toma
+    // `cerrarIntentoEnLaBase` (y el disparador de las operaciones), primero: una compra que ya se canceló o venció no recibe contratos.
+    const [fila] = await tx.$queryRaw<
+      Array<{ status: string }>
+    >`SELECT "status" FROM "HybridPurchase" WHERE "id" = ${purchaseId} AND "venueId" = ${venueId} FOR UPDATE`
+    if (!fila || ['QUOTED', 'CANCELLED', 'EXPIRED'].includes(fila.status)) return false
     await tx.hybridContract.createMany({
       data: quote.lines.map(line => {
         const publication = publications.find(pub => pub.id === line.publicationId)!

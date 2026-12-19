@@ -89,6 +89,20 @@ describe('safe purchase recovery and abandonment', () => {
     expect(order).toEqual(['deliver', 'lapsed'])
   })
 
+  it('🔴 (ola r5, C) una compra cancelada o vencida con contratos vivos (el cruce con aprovisionar): los termina, sin tocar la compra', async () => {
+    for (const status of ['CANCELLED', 'EXPIRED']) {
+      prismaMock.hybridPurchase.findUnique.mockResolvedValue({ ...purchase, status })
+      prismaMock.hybridContract.updateMany.mockReset().mockResolvedValue({ count: 1 })
+      await expect(reconcileHybridPurchase('venue', 'purchase')).resolves.toEqual({ status })
+      expect(prismaMock.hybridContract.updateMany).toHaveBeenCalledWith({
+        where: { purchaseId: 'purchase', venueId: 'venue', endedAt: null },
+        data: { endedAt: expect.any(Date) },
+      })
+      expect(provision).not.toHaveBeenCalled()
+      expect(prismaMock.hybridPurchase.update).not.toHaveBeenCalled()
+    }
+  })
+
   it('a purchase still being paid never ends contracts', async () => {
     prismaMock.hybridPurchase.findUnique.mockResolvedValue({ ...purchase, status: 'PAYMENT_PENDING', initialInvoiceId: 'in_first' })
     deliver.mockResolvedValue({ status: 'PAYMENT_PENDING' })

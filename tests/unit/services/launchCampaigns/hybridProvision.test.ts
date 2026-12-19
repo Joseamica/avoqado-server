@@ -72,6 +72,8 @@ beforeEach(() => {
   prismaMock.hybridBillingOperation.update.mockResolvedValue({})
   prismaMock.$transaction.mockImplementation(async (fn: any) => fn(prismaMock))
   prismaMock.hybridContract.createMany.mockResolvedValue({ count: 1 })
+  // Ola r5 (C): la compra sigue abierta bajo su candado de fila.
+  prismaMock.$queryRaw.mockResolvedValue([{ status: 'ACCEPTED' }] as never)
   prismaMock.hybridContract.findMany.mockResolvedValue([
     { publicationId: 'pub', stripeItemId: 'si_test', featureCodes: ['CFDI', 'LOYALTY_PROGRAM'], planTier: null },
   ])
@@ -223,6 +225,16 @@ describe('provisioning the accepted intent', () => {
   it('Codex r2 #1: si el intento se cerró mientras tanto, no se enseña la liga de pago', async () => {
     prismaMock.hybridPurchase.updateMany.mockResolvedValue({ count: 0 })
     await expect(provisionHybridPurchase('venue', 'purchase')).resolves.toMatchObject({ paymentUrl: null })
+  })
+  it('🔴 (ola r5, C) una compra que se canceló o venció mientras tanto no recibe contratos (candado de fila primero), ni enseña la liga', async () => {
+    for (const status of ['CANCELLED', 'EXPIRED']) {
+      prismaMock.hybridContract.createMany.mockClear()
+      prismaMock.$queryRaw.mockResolvedValue([{ status }] as never)
+      await expect(provisionHybridPurchase('venue', 'purchase')).resolves.toMatchObject({ paymentUrl: null })
+      expect(prismaMock.hybridContract.createMany).not.toHaveBeenCalled()
+    }
+    const sql = (prismaMock.$queryRaw.mock.calls[0][0] as string[]).join('?')
+    expect(sql).toContain('FOR UPDATE')
   })
   it('opens one human-confirmed invoice for N grants without enabling them before payment', async () => {
     const result = await provisionHybridPurchase('venue', 'purchase')
