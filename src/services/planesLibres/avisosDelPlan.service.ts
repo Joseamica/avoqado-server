@@ -28,8 +28,10 @@ import type { Prisma, PrismaClient } from '@prisma/client'
 import { formatInTimeZone } from 'date-fns-tz'
 import logger from '@/config/logger'
 import { resolvePlanNotificationTarget } from '@/services/access/planNotification.service'
+import { nombreDeGratis, vigenteV2ParaMostrar } from '@/services/billing/nombresDeLosPlanes'
 import { ofertaDeRespaldo, ofertaVigente } from '@/services/billing/planOffer'
 import { aV2, planDe, type PlanOfferDefinitionV2 } from '@/services/billing/planOfferV2'
+import { PLANES_LIBRES_LISTOS } from '@/services/billing/planesLibresListos'
 import { conNegocio } from '@/services/demo/candadoDemo'
 import { fechaCorta } from '@/services/depositos/depositos.service'
 import emailService from '@/services/email.service'
@@ -145,6 +147,12 @@ const vigente = (): Promise<PlanOfferDefinitionV2> =>
     () => aV2(ofertaDeRespaldo()),
   )
 
+/**
+ * Ola r7 (E, coherencia r5 #8): Gratis con el nombre que publicó la vigente, por el mismo camino que «Tu plan» y el tope de usuarios
+ * (interruptor y v2); apagado o con la v1, «Gratis» sin leer la oferta. Nunca lanza (`vigenteV2ParaMostrar` degrada a null).
+ */
+const nombreDeGratisHoy = async () => nombreDeGratis(PLANES_LIBRES_LISTOS ? await vigenteV2ParaMostrar() : null)
+
 /** «Sube a <plan>» es un extra: si la sugerencia falla (p. ej. la oferta rota), el correo sale sin ese botón. */
 const sugerencia = (venueId: string, ahora: Date) =>
   sugerenciaDeSubida(venueId, ahora).catch(error => {
@@ -210,11 +218,12 @@ async function armarCorreo(
       plan?.estado === 'EN_VENTA'
         ? { label: `Regresa a ${plan.displayName}`, url: liga('tarjeta') }
         : { label: 'Elige tu plan', url: liga() }
+    const gratis = await nombreDeGratisHoy()
     if (tipo === 'GRATIS_7D')
-      return { subject: boton.label, lineas: ['Hace una semana tu negocio pasó a Gratis. Tus datos siguen aquí.'], botones: [boton] }
+      return { subject: boton.label, lineas: [`Hace una semana tu negocio pasó a ${gratis}. Tus datos siguen aquí.`], botones: [boton] }
     return {
-      subject: 'Tu negocio pasó a Gratis',
-      lineas: [`Tu plan${plan ? ` ${plan.displayName}` : ''} terminó y tu negocio pasó a Gratis.`, 'Puedes regresar cuando quieras.'],
+      subject: `Tu negocio pasó a ${gratis}`,
+      lineas: [`Tu plan${plan ? ` ${plan.displayName}` : ''} terminó y tu negocio pasó a ${gratis}.`, 'Puedes regresar cuando quieras.'],
       botones: [boton],
     }
   }
@@ -278,18 +287,18 @@ async function armarCorreo(
       botones: [{ label: 'Ver mi plan', url: liga() }],
     }
 
-  const [oferta, sube] = await Promise.all([vigente(), sugerencia(venueId, ahora)])
+  const [oferta, sube, gratis] = await Promise.all([vigente(), sugerencia(venueId, ahora), nombreDeGratisHoy()])
   return {
     ...(tipo === 'VENCE_HOY'
       ? {
           subject: 'Tu plan vence hoy',
-          lineas: ['Tu plan vence hoy.', `Tienes ${GRACIA_DIAS} días para pagarlo; después tu negocio pasa a Gratis.`],
+          lineas: ['Tu plan vence hoy.', `Tienes ${GRACIA_DIAS} días para pagarlo; después tu negocio pasa a ${gratis}.`],
         }
       : {
           subject: `Tu plan vence el ${fecha}`,
           lineas: [
             `Tu plan vence el ${fecha}.`,
-            `Para seguir con él, págalo antes de esa fecha. Si no, tendrás ${GRACIA_DIAS} días más y después tu negocio pasará a Gratis.`,
+            `Para seguir con él, págalo antes de esa fecha. Si no, tendrás ${GRACIA_DIAS} días más y después tu negocio pasará a ${gratis}.`,
           ],
         }),
     botones: [

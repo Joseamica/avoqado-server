@@ -20,6 +20,14 @@ jest.mock('@/services/planesLibres/toques.service', () => ({ sugerenciaDeSubida:
 jest.mock('@/services/planesLibres/pagoManual/intentos.service', () => ({ cuentaParaTransferir: jest.fn() }))
 jest.mock('@/services/access/planNotification.service', () => ({ resolvePlanNotificationTarget: jest.fn() }))
 jest.mock('@/services/email.service', () => ({ __esModule: true, default: { sendAvisoDelPlanEmail: jest.fn() } }))
+// Ola r7 (E): el interruptor, apagado por omisión (el texto de develop); prendido, Gratis con el nombre que publicó la vigente.
+let mockListos = false
+jest.mock('@/services/billing/planesLibresListos', () => ({
+  ...jest.requireActual('@/services/billing/planesLibresListos'),
+  get PLANES_LIBRES_LISTOS() {
+    return mockListos
+  },
+}))
 // Ola r6 (G): el botón del cobro fallido sale de los botones de «Tu plan» (por omisión, «Pagar ahora»).
 const mockTuPlan = jest.fn()
 let mockPrendidos = true
@@ -351,6 +359,23 @@ describe('mandarAvisosDelDia: cuándo sale cada VENCE', () => {
       'Para seguir con él, págalo antes de esa fecha. Si no, tendrás 3 días más y después tu negocio pasará a Gratis.',
     ])
     expect(envio.mock.calls[0][0]).toBe('duena@example.com')
+  })
+
+  it('ola r7 (E): los recordatorios de vencimiento dicen el nombre publicado de Gratis con el interruptor y una v2', async () => {
+    const def = definicionV2DePrueba()
+    def.planes.find(p => p.id === 'FREE')!.displayName = 'Inicial'
+    prismaMock.planOfferPointer.findUnique.mockResolvedValue(punteroA('cv3', 3, def) as never)
+    mockListos = true
+    try {
+      await pasada(alas920('2026-12-28'))
+      expect(enviado().lineas[1]).toBe(
+        'Para seguir con él, págalo antes de esa fecha. Si no, tendrás 3 días más y después tu negocio pasará a Inicial.',
+      )
+      await pasada(alas920('2027-01-04'))
+      expect(enviado(1).lineas).toEqual(['Tu plan vence hoy.', 'Tienes 3 días para pagarlo; después tu negocio pasa a Inicial.'])
+    } finally {
+      mockListos = false
+    }
   })
 
   it('VENCE_1D el 3-ene, VENCE_HOY el 4-ene y nada los demás días', async () => {
@@ -908,6 +933,30 @@ describe('pasó a Gratis y 7 días después', () => {
     expect(enviado().lineas[0]).toBe('Tu plan Básico terminó y tu negocio pasó a Gratis.')
     expect(etiquetas()).toEqual(['Elige tu plan'])
     expect(enviado().botones[0].url).toMatch(/subscriptions$/)
+  })
+
+  it('ola r7 (E, coherencia r5 #8): Gratis renombrado en la vigente v2: con el interruptor, su nombre; apagado, «Gratis» (develop)', async () => {
+    const def = definicionV2DePrueba()
+    def.planes.find(p => p.id === 'FREE')!.displayName = 'Inicial'
+    prismaMock.planOfferPointer.findUnique.mockResolvedValue(punteroA('cv3', 3, def) as never)
+    corte()
+    expect(await avisar('PASO_A_GRATIS', CORTE, alas920('2027-01-07'))).toBe(true)
+    expect(enviado().subject).toBe('Tu negocio pasó a Gratis')
+
+    instalarAvisos()
+    corte({ estado: 'ENVIADO' })
+    mockListos = true
+    try {
+      expect(await avisar('GRATIS_7D', CORTE, alas920('2027-01-14'))).toBe(true)
+      expect(enviado(1).lineas).toEqual(['Hace una semana tu negocio pasó a Inicial. Tus datos siguen aquí.'])
+      instalarAvisos()
+      corte()
+      expect(await avisar('PASO_A_GRATIS', CORTE, alas920('2027-01-07'))).toBe(true)
+      expect(enviado(2).subject).toBe('Tu negocio pasó a Inicial')
+      expect(enviado(2).lineas[0]).toBe('Tu plan Básico terminó y tu negocio pasó a Inicial.')
+    } finally {
+      mockListos = false
+    }
   })
 
   it('si el negocio ya tiene un plan otra vez, PASO_A_GRATIS queda DESCARTADO', async () => {
