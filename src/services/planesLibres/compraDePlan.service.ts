@@ -78,6 +78,7 @@ export async function derechoALaPublicacion(
  * después):
  * - el MISMO plan ya está cubierto (prueba, prepago o cortesía): 409 `GUARDA_LA_TARJETA`; se guarda la tarjeta y se cobra al vencer
  *   (R34, E4);
+ * - un periodo pagado de otro plan cuya suscripción Stripe ya canceló: 409 `PLAN_PAGADO_VIGENTE`, con la fecha en que termina;
  * - un prepago de otro plan: 409 `PREPAGO_VIGENTE`; ya pagó por adelantado, el cambio va por transferencia (§3.3).
  * La prueba o la cortesía de otro plan no frenan: el plan nuevo empieza y se cobra hoy. Con el interruptor apagado no lee nada.
  */
@@ -89,25 +90,36 @@ export async function exigirQueSeCobreHoy(db: Db, venueId: string, planId: strin
     orderBy: [{ endsAt: 'asc' }, { id: 'asc' }],
     take: 20,
   })
-  // Ola r6 (B, b1e r4 #1): un periodo de ese plan ya pagado con tarjeta cuya suscripción Stripe ya no renueva (su `CANCEL_AT_CUT`
-  // observado, R21) también lo cubre: comprarlo hoy cobraría otra vez esos días y la entrega se los quitaría. Se guarda la tarjeta y el
+  // Ola r6 (B, b1e r4 #1): un periodo ya pagado con tarjeta cuya suscripción Stripe ya canceló (su `CANCEL_AT_CUT` observado, R21)
+  // también lo cubre: comprarlo hoy cobraría otra vez esos días y la entrega se los quitaría. Ese mismo plan: se guarda la tarjeta y el
   // periodo nuevo empieza cuando termina lo pagado (R34, como un prepago).
   const pagadoSinRenovar = await db.hybridContract.findFirst({
     where: {
       venueId,
-      planId,
       endedAt: null,
       paidThrough: { gt: ahora },
       purchase: { operations: { some: { step: 'CANCEL_AT_CUT', status: 'OBSERVED' } } },
     },
-    select: { id: true },
+    select: { planId: true, paidThrough: true },
+    orderBy: [{ paidThrough: 'desc' }, { id: 'asc' }],
   })
-  if (pagadoSinRenovar || vivos.some(c => c.planId === planId))
+  if (pagadoSinRenovar?.planId === planId || vivos.some(c => c.planId === planId))
     throw new ConflictError(
       'Tu plan sigue cubierto. Guarda tu tarjeta y se cobrará cuando termine; hoy no se te cobra nada.',
       'GUARDA_LA_TARJETA',
       { planId },
     )
+  // Seguimiento r6 (punto 2): OTRO plan. Con la suscripción ya cancelada no hay qué reemplazar ni crédito por lo no usado (la cotización
+  // sólo acredita una suscripción viva), así que se rechaza antes de cobrar; desde esa fecha se cobra hoy.
+  if (pagadoSinRenovar?.paidThrough) {
+    const venue = await db.venue.findUnique({ where: { id: venueId }, select: { timezone: true } })
+    const { fechaCorta } = await import('@/services/depositos/depositos.service')
+    throw new ConflictError(
+      `Tu plan pagado sigue hasta el ${fechaCorta(pagadoSinRenovar.paidThrough, venue?.timezone)}; podrás cambiarlo desde esa fecha`,
+      'PLAN_PAGADO_VIGENTE',
+      { planId: pagadoSinRenovar.planId, paidThrough: pagadoSinRenovar.paidThrough.toISOString() },
+    )
+  }
   if (vivos.some(c => c.tipo === 'PREPAGO'))
     throw new ConflictError(
       'Ya tienes un plan pagado por adelantado. Para cambiar de plan, págalo por transferencia con «Ya te pagué».',

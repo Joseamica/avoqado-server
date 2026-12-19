@@ -144,10 +144,51 @@ describe('E2 · exigirQueSeCobreHoy (R31, R34): ¿esta compra con tarjeta se cob
     await expect(exigirQueSeCobreHoy(prismaMock, 'venue', 'PRO', ahora)).resolves.toBeUndefined()
   })
 
+  // Ola r6, seguimiento (punto 2): un periodo pagado con tarjeta cuya suscripción Stripe ya canceló (`CANCEL_AT_CUT` observado, R21).
+  describe('periodo pagado de una suscripción que Stripe ya canceló', () => {
+    const pagado = (planId: string) =>
+      prismaMock.hybridContract.findFirst.mockResolvedValue({ planId, paidThrough: new Date('2027-01-30T18:00:00.000Z') } as never)
+    beforeEach(() => {
+      prismaMock.hybridContract.findFirst.mockReset()
+      prismaMock.venue.findUnique.mockResolvedValue({ timezone: 'America/Mexico_City' } as never)
+    })
+
+    it('OTRO plan → 409 PLAN_PAGADO_VIGENTE antes de cobrar: no se cobran dos veces los días pagados', async () => {
+      pagado('BASICO_2')
+      await expect(exigirQueSeCobreHoy(prismaMock, 'venue', 'PRO', ahora)).rejects.toMatchObject({
+        statusCode: 409,
+        code: 'PLAN_PAGADO_VIGENTE',
+        message: 'Tu plan pagado sigue hasta el 30-ene; podrás cambiarlo desde esa fecha',
+      })
+      // Busca el periodo pagado de CUALQUIER plan, sólo con su cancelación ya observada y por delante de hoy.
+      expect(prismaMock.hybridContract.findFirst).toHaveBeenLastCalledWith(
+        expect.objectContaining({
+          where: {
+            venueId: 'venue',
+            endedAt: null,
+            paidThrough: { gt: ahora },
+            purchase: { operations: { some: { step: 'CANCEL_AT_CUT', status: 'OBSERVED' } } },
+          },
+        }),
+      )
+    })
+
+    it('el MISMO plan → 409 GUARDA_LA_TARJETA, como en la r6 (el periodo nuevo empieza cuando termina lo pagado)', async () => {
+      pagado('PRO')
+      await expect(exigirQueSeCobreHoy(prismaMock, 'venue', 'PRO', ahora)).rejects.toMatchObject({ code: 'GUARDA_LA_TARJETA' })
+    })
+
+    it('sin ese periodo, otro plan se cobra hoy (R31)', async () => {
+      prismaMock.hybridContract.findFirst.mockResolvedValue(null as never)
+      await expect(exigirQueSeCobreHoy(prismaMock, 'venue', 'PRO', ahora)).resolves.toBeUndefined()
+    })
+  })
+
   it('con el interruptor apagado no lee nada (la compra de un plan v2 ya la niega la venta)', async () => {
     mockListos = false
     locales([{ tipo: 'PREPAGO', planId: 'PRO' }])
     await expect(exigirQueSeCobreHoy(prismaMock, 'venue', 'PRO', ahora)).resolves.toBeUndefined()
     expect(prismaMock.contratoLocal.findMany).not.toHaveBeenCalled()
+    expect(prismaMock.hybridContract.findFirst).not.toHaveBeenCalled()
   })
 })

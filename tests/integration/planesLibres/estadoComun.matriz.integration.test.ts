@@ -1018,8 +1018,7 @@ describe('ola r6 · B: una suscripción que Stripe canceló con su periodo pagad
 
     // Comprar el mismo plan HOY cobraría otra vez los días pagados: se guarda la tarjeta y se cobra al terminar (R34).
     await expect(exigirQueSeCobreHoy(prisma, venueId, 'BASICO_2', new Date())).rejects.toMatchObject({ code: 'GUARDA_LA_TARJETA' })
-    // Otro plan se sigue cobrando hoy (R31).
-    await expect(exigirQueSeCobreHoy(prisma, venueId, 'PREMIUM', new Date())).resolves.toBeUndefined()
+    // Otro plan tampoco se cobra encima de lo pagado: B-r6c.
     // «Paga 12 meses»: la tarjeta queda para el día que termina lo pagado, con el anual del Básico.
     await cambiarTarjeta(venueId, 'BASICO_2', 'YEARLY')
     const conTarjeta = await ver(venueId)
@@ -1045,6 +1044,27 @@ describe('ola r6 · B: una suscripción que Stripe canceló con su periodo pagad
     expect(v.botones).toContain('QUITAR_TARJETA')
     expect(v.botones).not.toContain('PAGAR_AHORA')
     expect(v.bot).not.toContain('No pudimos cobrar')
+  }, 60_000)
+
+  it('B-r6c · OTRO plan sobre el periodo pagado: 409 antes de cobrar con la fecha en que termina; desde esa fecha se cobra hoy', async () => {
+    const venueId = await negocio()
+    const finDelPeriodo = enDias(20)
+    const sub = await suscripcionDelBasico(venueId, finDelPeriodo)
+    // Con la renovación viva, la cotización acredita lo no usado al reemplazarla (R31): no frena.
+    await expect(exigirQueSeCobreHoy(prisma, venueId, 'PREMIUM', new Date())).resolves.toBeUndefined()
+    await stripeLaCancelo(sub)
+
+    // Cancelada en Stripe ya no hay suscripción que reemplazar ni crédito: cobrar hoy el otro plan pagaría dos veces esos días y la
+    // entrega se los quitaría. Se rechaza antes de cobrar (la cotización y la aceptación pasan por aquí).
+    await expect(exigirQueSeCobreHoy(prisma, venueId, 'PREMIUM', new Date())).rejects.toMatchObject({
+      statusCode: 409,
+      code: 'PLAN_PAGADO_VIGENTE',
+      message: `Tu plan pagado sigue hasta el ${fechaCorta(finDelPeriodo, ZONA)}; podrás cambiarlo desde esa fecha`,
+    })
+    // El contrato pagado sigue vivo hasta su fin.
+    expect((await ver(venueId)).acceso).toBe('BASICO_2')
+    // Terminado lo pagado, el otro plan se cobra hoy (R31).
+    await expect(exigirQueSeCobreHoy(prisma, venueId, 'PREMIUM', new Date(finDelPeriodo.getTime() + 1000))).resolves.toBeUndefined()
   }, 60_000)
 
   it('REGRESIÓN · con su renovación viva, «Paga 12 meses» sigue siendo el cambio de intervalo de hoy (con crédito), no una tarjeta guardada', async () => {
