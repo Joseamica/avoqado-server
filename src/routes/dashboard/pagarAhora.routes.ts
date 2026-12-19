@@ -20,6 +20,6 @@ router.use(
     message: { success: false, message: 'Hay varias solicitudes en curso. Espera un minuto y retoma el mismo intento.' },
   }),
 )
-router.post('/', checkPermission('billing:subscriptions:manage'), controller.pagarAhoraDelPlan)
+router.post('/', checkPermission('billing:subscriptions:manage'), controller.soloConPlanesLibres, controller.pagarAhoraDelPlan)
 
 export default router

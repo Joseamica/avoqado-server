@@ -21,7 +21,7 @@ router.use(
     message: { success: false, message: 'Hay varias solicitudes en curso. Espera un minuto y retoma el mismo intento.' },
   }),
 )
-router.post('/cotizar', checkPermission('billing:subscriptions:manage'), controller.cotizarCompra)
-router.post('/:id/aceptar', checkPermission('billing:subscriptions:manage'), hybridBilling.accept)
+router.post('/cotizar', checkPermission('billing:subscriptions:manage'), controller.soloConPlanesLibres, controller.cotizarCompra)
+router.post('/:id/aceptar', checkPermission('billing:subscriptions:manage'), controller.soloConPlanesLibres, hybridBilling.accept)
 
 export default router

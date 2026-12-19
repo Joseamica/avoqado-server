@@ -13,6 +13,8 @@ jest.mock('@/middlewares/checkPermission.middleware', () => ({
   },
 }))
 const mockCotizar = jest.fn()
+// Ola r12 (B): el freno «apagado y sin contrato v2» lo prueba `rutasNuevasApagadas.http.integration.test.ts`; aquí deja pasar.
+jest.mock('@/services/planesLibres/cobroAlVencer/tarjeta.service', () => ({ soloConAlgoV2SiEstaApagado: async () => undefined }))
 jest.mock('@/services/planesLibres/compraDePlan.service', () => ({ cotizarPlan: (...a: unknown[]) => mockCotizar(...a) }))
 jest.mock('@/controllers/hybridBilling.controller', () => ({
   accept: (req: Request, res: Response) => res.status(202).json({ aceptada: req.params.id, venueId: req.params.venueId }),

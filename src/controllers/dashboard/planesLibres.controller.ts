@@ -12,7 +12,13 @@ import { BadRequestError } from '@/errors/AppError'
 import { avisarPago, instruirTransferencia, misIntentos } from '@/services/planesLibres/pagoManual/intentos.service'
 import { registrarToqueCerrado } from '@/services/planesLibres/toques.service'
 import { cotizarPlan } from '@/services/planesLibres/compraDePlan.service'
-import { aplicarTarjeta, cambiarIntervalo, prepararTarjeta, quitarTarjeta } from '@/services/planesLibres/cobroAlVencer/tarjeta.service'
+import {
+  aplicarTarjeta,
+  cambiarIntervalo,
+  prepararTarjeta,
+  quitarTarjeta,
+  soloConAlgoV2SiEstaApagado,
+} from '@/services/planesLibres/cobroAlVencer/tarjeta.service'
 import { pagarAhora } from '@/services/planesLibres/cobroAlVencer/pagarAhora.service'
 import { asyncHandler } from '@/utils/asyncHandler'
 
@@ -217,6 +223,12 @@ const cuerpoDePagarAhora = z
 export const pagarAhoraDelPlan = asyncHandler(async (req, res) => {
   const { clientKey } = parse(cuerpoDePagarAhora, req.body, 'PAGAR_AHORA_INVALIDO')
   res.status(200).json({ success: true, data: await pagarAhora(req.params.venueId, req.authContext!.userId, clientKey) })
+})
+
+/** Ola r12 (B): va en cada ruta nueva del plan, después del permiso (`soloConAlgoV2SiEstaApagado`). */
+export const soloConPlanesLibres = asyncHandler(async (req, _res, next) => {
+  await soloConAlgoV2SiEstaApagado(req.params.venueId)
+  next()
 })
 
 /** `POST /venues/:venueId/plan/toque-cerrado` — alguien tocó una función que su plan no incluye (D5). Sin cuerpo en la respuesta. */

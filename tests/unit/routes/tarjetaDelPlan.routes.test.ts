@@ -18,6 +18,8 @@ jest.mock('@/services/planesLibres/cobroAlVencer/tarjeta.service', () => ({
   aplicarTarjeta: (...a: unknown[]) => m.aplicar(...a),
   quitarTarjeta: (...a: unknown[]) => m.quitar(...a),
   cambiarIntervalo: (...a: unknown[]) => m.intervalo(...a),
+  // Ola r12 (B): el freno «apagado y sin contrato v2» lo prueba `rutasNuevasApagadas.http.integration.test.ts`; aquí deja pasar.
+  soloConAlgoV2SiEstaApagado: async () => undefined,
 }))
 
 import router from '@/routes/dashboard/tarjetaDelPlan.routes'

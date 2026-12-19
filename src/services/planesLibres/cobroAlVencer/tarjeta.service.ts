@@ -62,6 +62,17 @@ const DIA_MS = 86_400_000
 const idOf = (v: string | { id: string } | null | undefined) => (typeof v === 'string' ? v : (v?.id ?? null))
 const claveDeLaLista = (planId: string, intervalo: Intervalo) => (intervalo === 'YEARLY' ? `${planId}:YEARLY` : planId)
 const apagado = () => new ConflictError(MENSAJE_COMPRA_DE_PLAN_APAGADA, 'PLANES_LIBRES_APAGADO')
+
+/**
+ * Ola r12 (B, Codex r10 #2): las rutas nuevas del plan (comprar un plan con tarjeta, la tarjeta para el vencimiento y «Pagar ahora») con el
+ * interruptor apagado sólo atienden a un negocio que ya tiene un contrato v2 (la marca; decisión 8: lo que ya existe se sigue atendiendo).
+ * A un negocio clásico le contestan lo mismo que «Pagar con tarjeta» apagado y no escriben nada.
+ */
+export async function soloConAlgoV2SiEstaApagado(venueId: string): Promise<void> {
+  if (PLANES_LIBRES_LISTOS) return
+  const venue = await prisma.venue.findUnique({ where: { id: venueId }, select: { conContratosNuevos: true } })
+  if (!venue?.conContratosNuevos) throw apagado()
+}
 const cobrandoTuPlan = () => new ConflictError('Estamos cobrando tu plan: espera un momento y vuelve a intentarlo.', 'COBRO_EN_CURSO')
 const YA_SE_HABIA_COBRADO = 'Tu tarjeta ya se había cobrado y tu plan sigue. Si no quieres que se renueve, toca «Quitar tarjeta» otra vez'
 const sinCobertura = () => new ConflictError('Tu plan ya no está cubierto. Págalo desde Tu plan: se cobra hoy.', 'SIN_COBERTURA')

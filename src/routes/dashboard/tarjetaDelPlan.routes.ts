@@ -19,9 +19,19 @@ router.use(
     message: { success: false, message: 'Hay varias solicitudes en curso. Espera un minuto y retoma el mismo intento.' },
   }),
 )
-router.post('/preparar', checkPermission('billing:subscriptions:manage'), controller.prepararTarjetaDelPlan)
-router.post('/confirmar', checkPermission('billing:subscriptions:manage'), controller.confirmarTarjetaDelPlan)
-router.post('/intervalo', checkPermission('billing:subscriptions:manage'), controller.cambiarIntervaloDelPlan)
-router.delete('/', checkPermission('billing:subscriptions:manage'), controller.quitarTarjetaDelPlan)
+router.post('/preparar', checkPermission('billing:subscriptions:manage'), controller.soloConPlanesLibres, controller.prepararTarjetaDelPlan)
+router.post(
+  '/confirmar',
+  checkPermission('billing:subscriptions:manage'),
+  controller.soloConPlanesLibres,
+  controller.confirmarTarjetaDelPlan,
+)
+router.post(
+  '/intervalo',
+  checkPermission('billing:subscriptions:manage'),
+  controller.soloConPlanesLibres,
+  controller.cambiarIntervaloDelPlan,
+)
+router.delete('/', checkPermission('billing:subscriptions:manage'), controller.soloConPlanesLibres, controller.quitarTarjetaDelPlan)
 
 export default router
