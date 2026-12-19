@@ -996,6 +996,9 @@ describe('ola r6 · G: el correo del cobro fallido ofrece lo que «Tu plan» ace
     const cancelada = await negocio()
     const subCancelada = await suscripcionDelBasico(cancelada, enDias(-1))
     mockCanceladas.add(subCancelada)
+    // Ola r10 (B): el conciliador de verdad dice GRACE_PERIOD de una suscripción que Stripe canceló (`entregaV2`), y `pagarAhora` no la
+    // acepta: el correo pregunta lo mismo que `pagarAhora`.
+    mockConciliar.mockResolvedValue({ status: 'GRACE_PERIOD' })
     ;(emailService.sendEmail as jest.Mock).mockClear()
     expect(await renovacionRechazada(subCancelada)).toBe(true)
     const v = await ver(cancelada)

@@ -174,22 +174,26 @@ interface Correo {
 }
 
 /**
- * Ola r6 (G): el botón del correo de un cobro fallido es el que «Tu plan» le ofrece hoy (los botones del estado común): «Pagar ahora»
- * (la renovación sigue viva, o su tarjeta guardada), «Pagar con tarjeta» (la cobranza de Stripe ya canceló la suscripción) o, si no
- * hay uno que el servidor acepte (Stripe que no contesta, «Tu plan» que no se pudo leer), sólo «Ver mi plan». Con el interruptor
- * apagado o la v1 vigente, el de develop («Pagar ahora»): «Tu plan» no trae botones.
+ * Ola r6 (G): el botón del correo de un cobro fallido es el que la dueña puede usar hoy. Ola r10 (B, Codex b1e r8 #2): «Pagar ahora» sólo
+ * si `pagarAhora` lo aceptaría (`pagarAhoraLoAceptaria`, la MISMA condición), con el interruptor prendido o apagado. Si no, con el
+ * interruptor prendido, «Pagar con tarjeta» si «Tu plan» lo ofrece (la cobranza de Stripe ya canceló la suscripción); si no, «Ver mi plan».
  */
-async function loQuePuedeHacer(venueId: string, liga: (accion?: string) => string): Promise<Boton> {
-  const pagarAhora = { label: 'Pagar ahora', url: liga('pagar-ahora') }
+async function loQuePuedeHacer(venueId: string, liga: (accion?: string) => string, ahora: Date): Promise<Boton> {
+  const { pagarAhoraLoAceptaria } = await import('./cobroAlVencer/pagarAhora.service')
+  const acepta = await pagarAhoraLoAceptaria(venueId, ahora).catch(error => {
+    logger.warn('Avisos del plan: no se pudo revisar si «Pagar ahora» acepta el cobro; el correo no lo ofrece', { venueId, error })
+    return false
+  })
+  if (acepta) return { label: 'Pagar ahora', url: liga('pagar-ahora') }
   const { getPlanState, planesLibresPrendidos } = await import('@/services/dashboard/planState.service')
-  if (!(await planesLibresPrendidos())) return pagarAhora
-  const botones: readonly string[] = await getPlanState(venueId, { skipPauseOffer: true, degradar: true, conBotones: true })
-    .then(e => e.botones ?? [])
-    .catch(error => {
-      logger.warn('Avisos del plan: el cobro fallido sale con «Ver mi plan» (no se pudo leer «Tu plan»)', { venueId, error })
-      return []
-    })
-  if (botones.includes('PAGAR_AHORA')) return pagarAhora
+  const botones: readonly string[] = !(await planesLibresPrendidos())
+    ? []
+    : await getPlanState(venueId, { skipPauseOffer: true, degradar: true, conBotones: true })
+        .then(e => e.botones ?? [])
+        .catch(error => {
+          logger.warn('Avisos del plan: el cobro fallido sale con «Ver mi plan» (no se pudo leer «Tu plan»)', { venueId, error })
+          return []
+        })
   if (botones.includes('PAGAR_CON_TARJETA')) return { label: 'Pagar con tarjeta', url: liga('tarjeta') }
   return { label: 'Ver mi plan', url: liga() }
 }
@@ -251,7 +255,7 @@ async function armarCorreo(
     return {
       subject: 'No pudimos cobrar tu tarjeta',
       lineas: [`No pudimos cobrar tu tarjeta el ${fechaCorta(fin, venue.zona)}. Tienes hasta el ${fechaCorta(hasta, venue.zona)}`],
-      botones: [await loQuePuedeHacer(venueId, liga)],
+      botones: [await loQuePuedeHacer(venueId, liga, ahora)],
     }
   }
 

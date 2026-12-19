@@ -46,7 +46,19 @@ jest.mock('@/services/billing/planesLibresListos', () => ({
     return mockListos
   },
 }))
+// Ola r10 (B): con el interruptor prendido, la v2 vigente (la de la compra); si no, la oferta de verdad (el resto del archivo).
+let mockVigente: unknown = null
+jest.mock('@/services/billing/planOffer', () => {
+  const actual = jest.requireActual('@/services/billing/planOffer')
+  return {
+    ...actual,
+    ofertaVigente: (...a: unknown[]) => (mockVigente ? Promise.resolve(mockVigente) : actual.ofertaVigente(...a)),
+    versionQueCobra: (...a: unknown[]) => (mockVigente ? Promise.resolve(mockVigente) : actual.versionQueCobra(...a)),
+  }
+})
 import { reconcileHybridInvoice } from '@/services/launchCampaigns/hybridDelivery.service'
+import emailService from '@/services/email.service'
+import { pagarAhora } from '@/services/planesLibres/cobroAlVencer/pagarAhora.service'
 import * as fundingGraph from '@/services/launchCampaigns/hybridFundingGraph'
 import { handleHybridStripeEvent, reconcileHybridBatch } from '@/services/launchCampaigns/hybridLifecycle.service'
 import * as avisosDelPlan from '@/services/planesLibres/avisosDelPlan.service'
@@ -912,4 +924,59 @@ describe('E3 · la entrega de BASICO_2', () => {
     expect((await prisma.contratoLocal.findUniqueOrThrow({ where: { id: cortesia.id } })).endedAt).toBeNull()
     expect((await venue(venueId)).planTier).toBe('PREMIUM')
   })
+
+  // Ola r10 (B, Codex b1e r8 #2): el correo «No pudimos cobrar tu tarjeta» ofrece «Pagar ahora» sólo si `pagarAhora` lo acepta, con el
+  // interruptor apagado o prendido; si no, el camino que sí funciona. La renovación abierta (la suscripción sigue viva, su factura abierta)
+  // o cerrada (la cobranza de Stripe la canceló). Se comprueba el botón del correo y lo que pasa al tocarlo.
+  it.each([
+    [false, 'abierta', 'Pagar ahora', /\?accion=pagar-ahora$/],
+    [false, 'cerrada', 'Ver mi plan', /\/subscriptions$/],
+    [true, 'abierta', 'Pagar ahora', /\?accion=pagar-ahora$/],
+    [true, 'cerrada', 'Pagar con tarjeta', /\?accion=tarjeta$/],
+  ])(
+    '(ola r10, B) interruptor %s, renovación %s: el correo ofrece «%s»',
+    async (prendido, renovacion, label, url) => {
+      const venueId = await negocio()
+      const ahora = Math.floor(Date.now() / 1000)
+      const c = await compraDeBasico(venueId, { inicio: ahora - 32 * 86400, fin: ahora - 2 * 86400 })
+      const versionId = ids.versiones[ids.versiones.length - 1]
+      await aprovisionar(venueId, c.purchaseId)
+      await reconcileHybridInvoice(venueId, c.purchaseId, c.invoiceId)
+      const abierta = renovacion === 'abierta'
+      const base = invoices.get(c.invoiceId)
+      const factura = {
+        ...base,
+        id: `${c.invoiceId}_r`,
+        status: abierta ? 'open' : 'uncollectible',
+        amount_remaining: 57884,
+        billing_reason: 'subscription_cycle',
+        attempted: true,
+        attempt_count: abierta ? 1 : 4,
+        hosted_invoice_url: 'https://invoice.stripe.com/i/renovacion',
+        lines: { has_more: false, data: [{ ...base.lines.data[0], period: { start: c.fin, end: c.fin + 30 * 86400 } }] },
+      }
+      invoices.set(factura.id, factura)
+      payments.set(factura.id, [])
+      Object.assign(c.sub, { status: abierta ? 'past_due' : 'canceled', latest_invoice: factura })
+      await reconcileHybridInvoice(venueId, c.purchaseId, factura.id)
+
+      mockListos = prendido
+      mockVigente = prendido ? { number: c.numero, versionId, definition: definicionV2DePrueba(), respaldo: false } : null
+      const correo = jest.spyOn(emailService, 'sendAvisoDelPlanEmail').mockResolvedValue(true)
+      try {
+        expect(await avisosDelPlan.avisarRenovacionFallida(c.sub.id, new Date(), new Date(c.fin * 1000))).toBe(true)
+        expect(correo).toHaveBeenCalledTimes(1)
+        expect((correo.mock.calls[0][1] as { botones: unknown[] }).botones).toEqual([{ label, url: expect.stringMatching(url) }])
+        // Lo que pasa al tocar «Pagar ahora»: la factura de la renovación, o el 409 que el correo ya no ofrece.
+        const tocar = pagarAhora(venueId, quien, unico('llave'))
+        if (label === 'Pagar ahora') await expect(tocar).resolves.toEqual({ tipo: 'FACTURA', url: factura.hosted_invoice_url })
+        else await expect(tocar).rejects.toMatchObject({ code: 'SIN_COBRO_PENDIENTE' })
+      } finally {
+        correo.mockRestore()
+        mockListos = false
+        mockVigente = null
+      }
+    },
+    60_000,
+  )
 })

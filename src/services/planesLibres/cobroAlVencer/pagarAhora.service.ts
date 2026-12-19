@@ -110,15 +110,14 @@ async function facturaDeLaRenovacion(venueId: string, contratoId: string) {
   return null
 }
 
-export async function pagarAhora(venueId: string, staffId: string, clientKey: string): Promise<PagoAhora> {
-  const ahora = new Date()
-  const { fin, renovacion: contratoQueRenueva } = await plazo(venueId, ahora)
-  const porLlave = await prisma.hybridPurchase.findUnique({ where: { venueId_clientKey: { venueId, clientKey } } })
-  if (porLlave) return mismaCompra(porLlave)
-
+/**
+ * Ola r10 (B, Codex b1e r8 #2): lo que «Pagar ahora» cobraría, dentro de su plazo: la factura abierta de la renovación que es la
+ * obligación o, si no, el apunte de este ciclo en FALLO o REVISAR. Si no hay qué cobrar, el mismo 409 que da el botón. La comparten
+ * `pagarAhora` y {@link pagarAhoraLoAceptaria} (el correo del cobro fallido): el correo ofrece el botón sólo si el botón lo acepta.
+ */
+async function loQueCobraria(venueId: string, { fin, renovacion: contratoQueRenueva }: Awaited<ReturnType<typeof plazo>>) {
   const renovacion = contratoQueRenueva && (await facturaDeLaRenovacion(venueId, contratoQueRenueva))
-  if (renovacion) return aLaFactura(venueId, staffId, renovacion.purchaseId, renovacion.factura, 'RENOVACION')
-
+  if (renovacion) return { tipo: 'RENOVACION' as const, ...renovacion }
   const apunte = await prisma.cobroAlVencer.findFirst({
     where: { venueId, estado: { in: ['PENDIENTE', 'COBRANDO', 'FALLO', 'REVISAR'] } },
     select: { id: true, estado: true, revision: true, publicationId: true, importeCents: true, purchaseId: true, updatedAt: true },
@@ -128,6 +127,29 @@ export async function pagarAhora(venueId: string, staffId: string, clientKey: st
   if (apunte.estado === 'PENDIENTE' || apunte.estado === 'COBRANDO')
     throw new ConflictError('Tu tarjeta guardada se está cobrando. Revisa el resultado en Tu plan en unos minutos.', COBRO_EN_CURSO)
   if (!(await esDeEsteCiclo(venueId, apunte, fin))) throw sinCobro()
+  return { tipo: 'APUNTE' as const, apunte }
+}
+
+/** ¿«Pagar ahora» lo aceptaría hoy? Su plazo y {@link loQueCobraria}, sin cobrar: `false` con cualquiera de sus 409. */
+export async function pagarAhoraLoAceptaria(venueId: string, ahora: Date): Promise<boolean> {
+  try {
+    await loQueCobraria(venueId, await plazo(venueId, ahora))
+    return true
+  } catch (error) {
+    if (error instanceof ConflictError) return false
+    throw error
+  }
+}
+
+export async function pagarAhora(venueId: string, staffId: string, clientKey: string): Promise<PagoAhora> {
+  const ahora = new Date()
+  const elPlazo = await plazo(venueId, ahora)
+  const porLlave = await prisma.hybridPurchase.findUnique({ where: { venueId_clientKey: { venueId, clientKey } } })
+  if (porLlave) return mismaCompra(porLlave)
+
+  const cobro = await loQueCobraria(venueId, elPlazo)
+  if (cobro.tipo === 'RENOVACION') return aLaFactura(venueId, staffId, cobro.purchaseId, cobro.factura, 'RENOVACION')
+  const { apunte } = cobro
 
   const previa = await prisma.hybridPurchase.findFirst({
     where: { venueId, cobroAlVencerId: apunte.id, status: { notIn: ['QUOTED', 'CANCELLED', 'EXPIRED'] } },
