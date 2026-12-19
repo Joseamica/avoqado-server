@@ -69,6 +69,7 @@ import { REPARTO_V1 } from '@/services/access/repartoDePlanes'
 import { crearContratoLocal, sincronizarTierDelNegocio, type NuevoContratoLocal } from '@/services/planesLibres/contratoLocal.service'
 import { definicionV2DePrueba } from '../../__helpers__/planOfferFixtures'
 import { abrirCasoDeCompraPagadaSinEntregar } from '@/services/planesLibres/barrido.service'
+import { handleStripeWebhookEvent, replayStripeWebhookEvent } from '@/services/stripe.webhook.service'
 
 const stamp = `${Date.now()}${process.pid}`
 const DIA = 86_400_000
@@ -84,6 +85,7 @@ const ids = {
   campaigns: [] as string[],
   publications: [] as string[],
   purchases: [] as string[],
+  eventos: [] as string[],
 }
 let quien: string
 
@@ -107,6 +109,9 @@ afterAll(async () => {
     await tx.hybridCampaign.deleteMany({ where: { id: { in: ids.campaigns } } })
   })
   await prisma.activityLog.deleteMany({ where: { venueId: { in: ids.venues } } })
+  await prisma.webhookEvent.deleteMany({ where: { stripeEventId: { in: ids.eventos } } })
+  await prisma.avisoDelPlan.deleteMany({ where: { venueId: { in: ids.venues } } })
+  await prisma.notification.deleteMany({ where: { venueId: { in: ids.venues } } })
   await prisma.moneyAnomaly.deleteMany({ where: { venueId: { in: ids.venues } } })
   await prisma.cobroAlVencer.deleteMany({ where: { venueId: { in: ids.venues } } })
   await prisma.contratoLocal.deleteMany({ where: { venueId: { in: ids.venues } } })
@@ -196,6 +201,8 @@ async function compraDeBasico(
     /** Ola r10 (C): el tope de usuarios del plan (3 por omisión) y las suscripciones que la compra reemplaza. */
     usuarios?: number
     replaces?: string[]
+    /** Ola r13 (A): una compra híbrida CLÁSICA (funciones sueltas, sin plan): su contrato no trae `planId`. */
+    clasica?: boolean
   } = {},
 ) {
   const funciones = o.funciones ?? BASICO
@@ -212,7 +219,9 @@ async function compraDeBasico(
     promotionCycles: null,
     renewal: { kind: 'SAME_PRICE' },
   }
-  const definition = { schemaVersion: 1, kind: 'PLAN', planId: 'BASICO_2', usuarios: o.usuarios ?? 3, terms }
+  const definition = o.clasica
+    ? { schemaVersion: 1, kind: 'FEATURES', featureCodes: funciones, terms }
+    : { schemaVersion: 1, kind: 'PLAN', planId: 'BASICO_2', usuarios: o.usuarios ?? 3, terms }
   const campaign = await prisma.hybridCampaign.create({
     data: {
       code: key,
@@ -256,9 +265,8 @@ async function compraDeBasico(
     publicationId: publication.id,
     name: key,
     definitionHash: 'e'.repeat(64),
-    kind: 'PLAN',
     planTier: null,
-    planId: 'BASICO_2',
+    ...(o.clasica ? { kind: 'FEATURES' } : { kind: 'PLAN', planId: 'BASICO_2' }),
     interval: terms.interval,
     featureCodes: funciones,
     terms,
@@ -1124,4 +1132,142 @@ describe('(ola r10, A2) la factura pagada sin cubrir: una sola regla', () => {
     await abrirCasoDeCompraPagadaSinEntregar(venueId, c.purchaseId, 'PRUEBA')
     expect(await casos(venueId)).toEqual([])
   }, 60_000)
+})
+
+// Ola r13 (A, Paso 1 de `direccion.md` «Tras la r11»): el webhook del endpoint de planes llega en 2020-03-02 (sin `parent`) y la
+// compra híbrida sólo lee `parent`. El aviso v2 se decide por el `hybridPurchaseId` de la metadata de la factura, sin consultar la base.
+// Si la consulta v2 cae, el evento queda FAILED y lo vuelve a correr `stripe-webhook-reconciliation`: nada se duplica.
+describe('ola r13 (A) · el aviso v2 del webhook en las dos formas de Stripe y el reintento de un evento FAILED', () => {
+  /** La renovación rechazada (factura abierta, primer intento) de una compra de hace un mes, en el Stripe simulado. */
+  async function renovacionRechazada(venueId: string, clasica: boolean) {
+    const ahora = Math.floor(Date.now() / 1000)
+    const c = await compraDeBasico(venueId, { inicio: ahora - 32 * 86400, fin: ahora - 2 * 86400, clasica })
+    expect((await aprovisionar(venueId, c.purchaseId)).planId).toBe(clasica ? null : 'BASICO_2')
+    await reconcileHybridInvoice(venueId, c.purchaseId, c.invoiceId)
+    const base = invoices.get(c.invoiceId)
+    const factura = {
+      ...base,
+      id: `${c.invoiceId}_r`,
+      status: 'open',
+      amount_remaining: 57884,
+      billing_reason: 'subscription_cycle',
+      attempted: true,
+      attempt_count: 1,
+      hosted_invoice_url: 'https://invoice.stripe.com/i/renovacion',
+      lines: { has_more: false, data: [{ ...base.lines.data[0], period: { start: c.fin, end: c.fin + 30 * 86400 } }] },
+    }
+    invoices.set(factura.id, factura)
+    payments.set(factura.id, [])
+    Object.assign(c.sub, { status: 'past_due', latest_invoice: factura })
+    return { c, factura }
+  }
+  /** La misma factura como la manda el endpoint de planes (2020-03-02): sin `parent`, con `subscription` y la foto de su metadata. */
+  const enFormaVieja = (factura: any, sub: { id: string; metadata: Record<string, string> }) => {
+    const { lines, ...resto } = factura
+    delete resto.parent
+    return {
+      ...resto,
+      subscription: sub.id,
+      subscription_details: { metadata: { ...sub.metadata } },
+      lines: {
+        has_more: false,
+        data: lines.data.map((l: any) => ({
+          subscription_item: l.parent.subscription_item_details.subscription_item,
+          proration: false,
+          period: l.period,
+          quantity: l.quantity,
+          amount: l.amount,
+        })),
+      },
+    }
+  }
+  const evento = (object: unknown) => {
+    const id = unico('evt').replace(/-/g, '')
+    ids.eventos.push(id)
+    return { id, type: 'invoice.payment_failed', data: { object } } as never
+  }
+  const estado = (stripeEventId: string) => prisma.webhookEvent.findUniqueOrThrow({ where: { stripeEventId } })
+  /** Lo que el negocio recibe: la campana (Notification) y el correo (cualquier envío del servicio de correo). */
+  const avisos = async (venueId: string, correos: jest.SpyInstance[]) => ({
+    campana: await prisma.notification.count({ where: { venueId } }),
+    correo: correos.reduce((suma, espia) => suma + espia.mock.calls.length, 0),
+    filas: await prisma.avisoDelPlan.count({ where: { venueId } }),
+  })
+
+  let caida = false
+  let consultasV2 = 0
+  let espias: jest.SpyInstance[] = []
+  beforeEach(() => {
+    caida = false
+    consultasV2 = 0
+    const leer = prisma.hybridContract.findFirst.bind(prisma.hybridContract)
+    // La consulta v2 del aviso: el contrato v2 vivo de la suscripción (`avisarRenovacionFallida`).
+    const esLaV2 = (a: any) => a?.where?.stripeSubscriptionId && a?.where?.planId?.not === null
+    espias = [
+      jest.spyOn(prisma.hybridContract, 'findFirst').mockImplementation((async (a: any) => {
+        if (esLaV2(a)) {
+          consultasV2 += 1
+          if (caida) throw new Error('la consulta v2 cayó')
+        }
+        return leer(a)
+      }) as never),
+      jest.spyOn(emailService, 'sendAvisoDelPlanEmail').mockResolvedValue(true),
+    ]
+  })
+  afterEach(() => espias.forEach(e => e.mockRestore()))
+  const correos = () => espias.slice(1)
+
+  it.each(['vieja (2020-03-02)', 'nueva (basil)'])(
+    'compra híbrida CLÁSICA, forma %s: la consulta v2 cae → FAILED; el reintento sale SUCCESS y no hay ningún aviso de más (como develop)',
+    async forma => {
+      const venueId = await negocio()
+      await equipo(venueId)
+      const { c, factura } = await renovacionRechazada(venueId, true)
+      const objeto = forma.startsWith('vieja') ? enFormaVieja(factura, c.sub) : factura
+      const antes = await avisos(venueId, correos())
+
+      caida = true
+      const ev = evento(objeto) as unknown as { id: string }
+      await expect(handleStripeWebhookEvent(ev as never)).rejects.toThrow('la consulta v2 cayó')
+      expect(await estado(ev.id)).toMatchObject({ status: 'FAILED', retryCount: 1 })
+
+      caida = false
+      await expect(replayStripeWebhookEvent((await estado(ev.id)).id)).resolves.toEqual({ replayed: true })
+      expect(await estado(ev.id)).toMatchObject({ status: 'SUCCESS' })
+      expect(consultasV2).toBe(2)
+      // Develop no manda ningún aviso por el rechazo de una compra híbrida clásica (la compra híbrida maneja el evento sin avisar, y en la
+      // forma vieja el manejador clásico sale en «Subscription not found»): después de correr dos veces, tampoco aquí.
+      expect(await avisos(venueId, correos())).toEqual(antes)
+      expect(antes).toEqual({ campana: 0, correo: 0, filas: 0 })
+    },
+    60_000,
+  )
+
+  it.each(['vieja (2020-03-02)', 'nueva (basil)'])(
+    'contrato v2 (interruptor apagado), forma %s: la consulta v2 cae → FAILED; el reintento manda UN correo «No pudimos cobrar», y Stripe repitiéndolo no manda otro',
+    async forma => {
+      const venueId = await negocio()
+      await equipo(venueId)
+      const { c, factura } = await renovacionRechazada(venueId, false)
+      const objeto = forma.startsWith('vieja') ? enFormaVieja(factura, c.sub) : factura
+
+      caida = true
+      const ev = evento(objeto) as unknown as { id: string }
+      await expect(handleStripeWebhookEvent(ev as never)).rejects.toThrow('la consulta v2 cayó')
+      expect(await estado(ev.id)).toMatchObject({ status: 'FAILED' })
+      expect(await avisos(venueId, correos())).toEqual({ campana: 0, correo: 0, filas: 0 })
+
+      caida = false
+      await replayStripeWebhookEvent((await estado(ev.id)).id)
+      expect(await estado(ev.id)).toMatchObject({ status: 'SUCCESS' })
+      // El aviso v2 es sólo correo (no lleva campana): uno, con su fila ENVIADO.
+      expect(await avisos(venueId, correos())).toEqual({ campana: 0, correo: 1, filas: 1 })
+      expect(await prisma.avisoDelPlan.findFirstOrThrow({ where: { venueId } })).toMatchObject({ tipo: 'COBRO_FALLIDO', estado: 'ENVIADO' })
+
+      // Stripe entrega «al menos una vez»: el mismo rechazo con otro id de evento no manda otro correo (la llave del aviso).
+      await handleStripeWebhookEvent(evento(objeto))
+      expect(await avisos(venueId, correos())).toEqual({ campana: 0, correo: 1, filas: 1 })
+    },
+    60_000,
+  )
 })

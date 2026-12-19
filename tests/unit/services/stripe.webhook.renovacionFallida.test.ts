@@ -109,3 +109,47 @@ it('🔴 ola r12 (A, Codex r10 #1): la renovación fallida de una suscripción C
   expect(mockAvisar).not.toHaveBeenCalled()
   expect(prisma.webhookEvent.update).toHaveBeenCalledWith(expect.objectContaining({ data: expect.objectContaining({ status: 'SUCCESS' }) }))
 })
+
+/** Ola r13 (A): la forma del endpoint de planes (2020-03-02): sin `parent`, con `subscription` y la foto de su metadata. */
+const fallidaVieja = (metadata: Record<string, string> | null) =>
+  ({
+    id: 'evt_fallo_viejo',
+    type: 'invoice.payment_failed',
+    data: {
+      object: {
+        id: 'in_2',
+        billing_reason: 'subscription_cycle',
+        subscription: 'sub_v2',
+        subscription_details: { metadata },
+        lines: {
+          data: [
+            {
+              subscription_item: 'si_1',
+              proration: false,
+              period: { start: CICLO, end: CICLO + 30 * 86_400 },
+              quantity: 1,
+              amount: 58_000,
+            },
+          ],
+          has_more: false,
+        },
+      },
+    },
+  }) as never
+
+it('🔴 ola r13 (A, revisión r12 Important 1): la renovación v2 rechazada SIN `parent` (forma 2020-03-02) sí manda el aviso', async () => {
+  mockHibrido.mockResolvedValue(false) // la compra híbrida sólo lee `parent`: en esta forma no la reconoce
+  await handleStripeWebhookEvent(fallidaVieja({ kind: 'HYBRID_PURCHASE', hybridPurchaseId: 'hp_1', venueId: 'v_1', quoteHash: 'q' }))
+  expect(mockAvisar).toHaveBeenCalledWith('sub_v2', expect.any(Date), new Date(CICLO * 1000))
+})
+
+it('🔴 ola r13 (A): una suscripción clásica de VenueFeature (sin `hybridPurchaseId`) no consulta lo v2, en las dos formas', async () => {
+  mockHibrido.mockResolvedValue(false)
+  ;(prisma.venueFeature.findFirst as jest.Mock).mockResolvedValue(null)
+  await handleStripeWebhookEvent(fallidaVieja({ venueId: 'v_1', featureCode: 'CHATBOT' }))
+  await handleStripeWebhookEvent(fallidaVieja(null))
+  const moderna = fallida('subscription_cycle') as unknown as { data: { object: { parent: Record<string, unknown> } } }
+  moderna.data.object.parent = { subscription_details: { subscription: 'sub_v2', metadata: { venueId: 'v_1' } } }
+  await handleStripeWebhookEvent(moderna as never)
+  expect(mockAvisar).not.toHaveBeenCalled()
+})
