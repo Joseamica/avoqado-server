@@ -524,10 +524,25 @@ describe('(ola r6, A) la renovación rechazada con el aviso de Stripe perdido', 
     })
     deliver.mockResolvedValue({ status: 'PAYMENT_PENDING' })
   }
+  /** El inicio del ciclo que no se pudo cobrar (su renglón de la suscripción). */
+  const CICLO = 1_798_000_000
+  const renglon = (o: Record<string, unknown> = {}) => ({
+    parent: { subscription_item_details: { subscription_item: 'si_1', proration: false } },
+    period: { start: CICLO, end: CICLO + 30 * 86_400 },
+    ...o,
+  })
   const factura = (extra: Record<string, unknown> = {}) =>
     retrieveSub.mockResolvedValue({
       id: 'sub',
-      latest_invoice: { id: 'in_ren', status: 'open', billing_reason: 'subscription_cycle', attempted: true, attempt_count: 1, ...extra },
+      latest_invoice: {
+        id: 'in_ren',
+        status: 'open',
+        billing_reason: 'subscription_cycle',
+        attempted: true,
+        attempt_count: 1,
+        lines: { data: [renglon()] },
+        ...extra,
+      },
     })
 
   it('🔴 factura de ciclo abierta con un intento rechazado + contrato v2: manda el aviso del rechazo de esa suscripción', async () => {
@@ -538,14 +553,48 @@ describe('(ola r6, A) la renovación rechazada con el aviso de Stripe perdido', 
     expect(prismaMock.hybridContract.findFirst).toHaveBeenCalledWith(
       expect.objectContaining({ where: { purchaseId: 'purchase', venueId: 'venue', endedAt: null, planId: { not: null } } }),
     )
-    expect(mockAvisar).toHaveBeenCalledWith('sub')
+    // Ola r7 (B, Astra): con el ciclo de ESA factura, para que el aviso sólo salga por la renovación que la obligación espera.
+    expect(mockAvisar).toHaveBeenCalledWith('sub', expect.any(Date), new Date(CICLO * 1000))
   })
 
-  it('sin intento todavía (Stripe no ha cobrado), con otro motivo de factura o ya pagada: no avisa', async () => {
+  it('🔴 ola r7 (B): Stripe ya canceló la suscripción en sus 3 días (GRACE_PERIOD) y la factura quedó incobrable: también avisa', async () => {
+    lote()
+    deliver.mockResolvedValue({ status: 'GRACE_PERIOD', accessUntil: new Date(Date.now() + 86_400_000).toISOString() })
+    factura({ status: 'uncollectible' })
     prismaMock.hybridContract.findFirst.mockResolvedValue({ stripeSubscriptionId: 'sub' })
-    for (const extra of [{ attempt_count: 0 }, { attempted: false }, { billing_reason: 'subscription_create' }, { status: 'paid' }]) {
+    await reconcileHybridBatch()
+    expect(mockAvisar).toHaveBeenCalledWith('sub', expect.any(Date), new Date(CICLO * 1000))
+  })
+
+  it('sin intento todavía (Stripe no ha cobrado), con otro motivo de factura, ya pagada o anulada: no avisa', async () => {
+    prismaMock.hybridContract.findFirst.mockResolvedValue({ stripeSubscriptionId: 'sub' })
+    for (const extra of [
+      { attempt_count: 0 },
+      { attempted: false },
+      { billing_reason: 'subscription_create' },
+      { status: 'paid' },
+      { status: 'void' },
+    ]) {
       lote()
       factura(extra)
+      await reconcileHybridBatch()
+    }
+    expect(mockAvisar).not.toHaveBeenCalled()
+  })
+
+  it('ola r7 (B, Astra): sin el ciclo como lo lee la entrega (prorrateo, dos periodos, renglones de más o ninguno) no avisa', async () => {
+    prismaMock.hybridContract.findFirst.mockResolvedValue({ stripeSubscriptionId: 'sub' })
+    const prorrateo = renglon({ parent: { subscription_item_details: { subscription_item: 'si_1', proration: true } } })
+    const otroPeriodo = renglon({ period: { start: CICLO - 86_400, end: CICLO + 29 * 86_400 } })
+    for (const lines of [
+      { data: [renglon(), prorrateo] },
+      { data: [renglon(), otroPeriodo] },
+      { data: [renglon()], has_more: true },
+      { data: [] },
+      undefined,
+    ]) {
+      lote()
+      factura({ lines })
       await reconcileHybridBatch()
     }
     expect(mockAvisar).not.toHaveBeenCalled()

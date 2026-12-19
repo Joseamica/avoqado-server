@@ -924,6 +924,22 @@ describe('ola r5 · E: «Tu plan» no ofrece un botón de tarjeta que el servido
   }, 60_000)
 })
 
+/** Ola r6 (A), r7 (B): la factura de la renovación que empezaba en `inicio` y que Stripe intentó cobrar y rechazó. */
+const rechazada = (inicio: Date, extra: Record<string, unknown> = {}) => ({
+  billing_reason: 'subscription_cycle',
+  attempted: true,
+  attempt_count: 1,
+  lines: {
+    data: [
+      {
+        parent: { subscription_item_details: { subscription_item: 'si_renovacion', proration: false } },
+        period: { start: inicio.getTime() / 1000, end: inicio.getTime() / 1000 + 30 * 86_400 },
+      },
+    ],
+  },
+  ...extra,
+})
+
 describe('ola r6 · A: la renovación rechazada cuyo aviso de Stripe nunca llegó', () => {
   it('A-r6 · el conciliador ve el intento rechazado en la factura: deja el MISMO aviso, «No pudimos cobrar» y «Pagar ahora»; repetirlo no manda otro', async () => {
     const venueId = await negocio()
@@ -938,7 +954,7 @@ describe('ola r6 · A: la renovación rechazada cuyo aviso de Stripe nunca lleg�
     expect(await avisarSiStripeLaRechazo(venueId, purchaseId)).toBe(false)
     expect((await ver(venueId)).cobro).toMatchObject({ estado: 'COBRANDO' })
 
-    mockFactura = { billing_reason: 'subscription_cycle', attempted: true, attempt_count: 1 }
+    mockFactura = rechazada(finDelPeriodo)
     expect(await avisarSiStripeLaRechazo(venueId, purchaseId)).toBe(true)
     expect(await avisos(venueId)).toEqual([{ tipo: 'COBRO_FALLIDO', paraFecha: diaLocal(finDelPeriodo, ZONA) }])
     const v = await ver(venueId)
@@ -1075,6 +1091,35 @@ describe('ola r6 · B: una suscripción que Stripe canceló con su periodo pagad
     expect(v.botones).toEqual(expect.arrayContaining(['PAGA_12_MESES', 'QUITAR_TARJETA']))
     // La cotización de «Paga 12 meses» reemplaza la renovación viva (R31).
     await expect(exigirQueSeCobreHoy(prisma, venueId, 'BASICO_2', new Date(), [sub])).resolves.toBeUndefined()
+  }, 60_000)
+})
+
+describe('ola r7 · B: la renovación rechazada, el aviso de Stripe perdido y la cobranza que ya canceló la suscripción', () => {
+  it('B-r7 · factura incobrable de una suscripción ya cancelada: el conciliador deja el aviso, «No pudimos cobrar» y «Pagar con tarjeta»', async () => {
+    const venueId = await negocio()
+    const finDelPeriodo = enDias(-1)
+    const sub = await suscripcionDelBasico(venueId, finDelPeriodo)
+    const { purchaseId } = await prisma.hybridContract.findFirstOrThrow({
+      where: { stripeSubscriptionId: sub },
+      select: { purchaseId: true },
+    })
+    // La cobranza de Stripe la canceló en sus 3 días y dejó la factura incobrable; el aviso `invoice.payment_failed` no llegó.
+    mockCanceladas.add(sub)
+    expect((await ver(venueId)).cobro).toMatchObject({ estado: 'COBRANDO' })
+    // La factura de OTRO ciclo no es evidencia de esta renovación: nada.
+    mockFactura = rechazada(enDias(29), { status: 'uncollectible' })
+    expect(await avisarSiStripeLaRechazo(venueId, purchaseId)).toBe(false)
+    mockFactura = rechazada(finDelPeriodo, { status: 'uncollectible' })
+    expect(await avisarSiStripeLaRechazo(venueId, purchaseId)).toBe(true)
+    expect(await avisos(venueId)).toEqual([{ tipo: 'COBRO_FALLIDO', paraFecha: diaLocal(finDelPeriodo, ZONA) }])
+    const v = await ver(venueId)
+    expect(v.cobro).toMatchObject({ tipo: 'SUSCRIPCION', planId: 'BASICO_2', estado: 'FALLO' })
+    expect(v.botones).toContain('PAGAR_CON_TARJETA')
+    expect(v.botones).not.toContain('PAGAR_AHORA')
+    expect(v.bot).toContain('No pudimos cobrar tu tarjeta')
+    // La misma fila del día: el webhook tardío no manda otro.
+    expect(await avisarRenovacionFallida(sub)).toBe(false)
+    expect(await avisos(venueId)).toHaveLength(1)
   }, 60_000)
 })
 

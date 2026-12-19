@@ -1228,6 +1228,16 @@ describe('COBRO_FALLIDO de la renovación de un plan v2 (E9: invoice.payment_fai
     expect(envio).not.toHaveBeenCalled()
   })
 
+  it('ola r7 (B, Astra): con la factura en la mano (el conciliador), sólo la renovación del ciclo que la obligación espera', async () => {
+    jest.setSystemTime(TRAS_EL_FIN)
+    // Otro ciclo (una factura de un mes después): no es esta renovación.
+    expect(await avisarRenovacionFallida('sub_v2', TRAS_EL_FIN, new Date(FIN.getTime() + 31 * DIA))).toBe(false)
+    expect(avisos).toHaveLength(0)
+    // El ciclo que empieza donde terminó su periodo: el mismo aviso del día que el de Stripe.
+    expect(await avisarRenovacionFallida('sub_v2', TRAS_EL_FIN, FIN)).toBe(true)
+    expect(avisos).toEqual([expect.objectContaining({ tipo: 'COBRO_FALLIDO', paraFecha: PARA_EL_4_ENE, estado: 'ENVIADO' })])
+  })
+
   it('ola 14: hoy manda una prueba Pro clásica (empata el rango y gana); avisa la renovación de la suscripción que cobra', async () => {
     // Sin esto, la prueba que termina dentro de los 3 días callaba el «No pudimos cobrar tu tarjeta» y el negocio llegaba directo a
     // «pasó a Gratis».

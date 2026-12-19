@@ -330,7 +330,8 @@ export async function reconcileHybridBatch() {
     try {
       const result = await reconcileHybridPurchase(row.venueId, row.id)
       // Ola r6 (A): si el aviso de Stripe del rechazo se perdió, el conciliador deja la misma evidencia (nunca tumba la conciliación).
-      if (result.status === 'RENEWAL_PENDING')
+      // Ola r7 (B, Codex b1e r5 #2): también si la cobranza de Stripe ya canceló la suscripción en sus 3 días (GRACE_PERIOD).
+      if (result.status === 'RENEWAL_PENDING' || result.status === 'GRACE_PERIOD')
         await avisarSiStripeLaRechazo(row.venueId, row.id).catch(error =>
           logger.warn('Conciliador híbrido: no se pudo revisar si la renovación se rechazó', {
             venueId: row.venueId,
@@ -381,8 +382,24 @@ export async function avisarSiStripeLaRechazo(venueId: string, purchaseId: strin
   if (!v2) return false
   const sub = await stripe.subscriptions.retrieve(v2.stripeSubscriptionId, { expand: ['latest_invoice'] }, options)
   const factura = typeof sub.latest_invoice === 'object' ? sub.latest_invoice : null
-  if (!factura || factura.billing_reason !== 'subscription_cycle' || factura.status !== 'open' || !factura.attempted) return false
+  // Ola r7 (B): abierta, o incobrable si la cobranza de Stripe ya canceló la suscripción en sus 3 días.
+  const sigueSinPagar = factura?.status === 'open' || factura?.status === 'uncollectible'
+  if (!factura || factura.billing_reason !== 'subscription_cycle' || !sigueSinPagar || !factura.attempted) return false
   if (!(factura.attempt_count > 0)) return false
+  // Ola r7 (B, Astra): el ciclo de ESA factura, leído como lo lee la entrega (`reconcileInvoice`: renglones de la suscripción, sin
+  // prorrateos, todos con el mismo periodo). El aviso sólo sale si es la renovación que la obligación espera; sin esa evidencia, nada
+  // (la falta de evidencia nunca ofrece otro cargo).
+  const renglones = factura.lines?.data?.filter(l => l.parent?.subscription_item_details?.subscription_item) ?? []
+  const inicio = renglones[0]?.period?.start
+  const fin = renglones[0]?.period?.end
+  if (
+    factura.lines?.has_more ||
+    !inicio ||
+    !fin ||
+    fin <= inicio ||
+    renglones.some(l => l.parent?.subscription_item_details?.proration || l.period?.start !== inicio || l.period?.end !== fin)
+  )
+    return false
   const { avisarRenovacionFallida } = await import('@/services/planesLibres/avisosDelPlan.service')
-  return avisarRenovacionFallida(sub.id)
+  return avisarRenovacionFallida(sub.id, new Date(), new Date(inicio * 1000))
 }

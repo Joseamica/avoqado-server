@@ -404,9 +404,10 @@ export async function mandarAviso(
  * E9: la renovación de un plan v2 (`invoice.payment_failed` de su suscripción) no se pudo cobrar: COBRO_FALLIDO con «Pagar ahora», UNA
  * vez por renovación aunque Stripe mande el aviso dos veces (la fila única del día del fin). Sólo si esa suscripción es la obligación
  * del negocio y su periodo ya terminó y sigue en sus 3 días (ola E r4: aunque una cortesía dé acceso). 🔴 Estricto: con una lectura incompleta del plan
- * lanza y no registra nada (el aviso de Stripe se reintenta). `true` sólo si esta llamada lo mandó.
+ * lanza y no registra nada (el aviso de Stripe se reintenta). `true` sólo si esta llamada lo mandó. `ciclo` (ola r7, B): el inicio del
+ * periodo de la factura rechazada, cuando quien llama la leyó.
  */
-export async function avisarRenovacionFallida(subscriptionId: string, ahora: Date = new Date()): Promise<boolean> {
+export async function avisarRenovacionFallida(subscriptionId: string, ahora: Date = new Date(), ciclo?: Date): Promise<boolean> {
   const contrato = await prisma.hybridContract.findFirst({
     where: { stripeSubscriptionId: subscriptionId, endedAt: null, planId: { not: null } },
     select: { id: true, venueId: true, venue: { select: { timezone: true } } },
@@ -418,6 +419,8 @@ export async function avisarRenovacionFallida(subscriptionId: string, ahora: Dat
   const { obligacion } = await estadoDelPlan(contrato.venueId, ahora)
   if (obligacion?.tipo !== 'SUSCRIPCION' || obligacion.id !== contrato.id || obligacion.estado === 'AL_DIA' || !obligacion.seCobraEl)
     return false
+  // Ola r7 (B, Astra): con la factura en la mano (el conciliador), sólo la renovación que esta obligación espera: el mismo ciclo.
+  if (ciclo && ciclo.getTime() !== obligacion.seCobraEl.getTime()) return false
   return mandarAviso(contrato.venueId, 'COBRO_FALLIDO', diaLocal(obligacion.seCobraEl, contrato.venue.timezone), undefined, ahora)
 }
 
