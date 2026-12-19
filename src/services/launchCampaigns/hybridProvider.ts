@@ -68,6 +68,43 @@ export async function recordedStripeWrite<P extends object, T extends { id: stri
 }
 
 /**
+ * Ola r7 (A, Codex b1e r5 #1): una operación cuyo resultado ya se observó en Stripe y que no llama a nada (el `CANCEL_AT_CUT` de una
+ * suscripción que Stripe ya canceló), escrita con la tx de quien la observa: nace junto con lo que protege. Si ya estaba (otro paso la
+ * anotó, o quedó en UNKNOWN), pasa a OBSERVED; con otra solicitud guardada no la toca.
+ */
+export async function anotarObservada(
+  tx: Prisma.TransactionClient,
+  purchaseId: string,
+  step: string,
+  request: object,
+  providerId: string,
+): Promise<void> {
+  const requestHash = hybridHash(request)
+  await tx.hybridBillingOperation.createMany({
+    data: [
+      {
+        purchaseId,
+        step,
+        request: JSON.parse(JSON.stringify(request)) as Prisma.InputJsonValue,
+        requestHash,
+        status: 'OBSERVED',
+        providerId,
+      },
+    ],
+    skipDuplicates: true,
+  })
+  await tx.hybridBillingOperation.updateMany({
+    where: {
+      purchaseId,
+      step,
+      requestHash,
+      OR: [{ status: { not: 'OBSERVED' } }, { providerId: { not: providerId } }, { providerId: null }],
+    },
+    data: { status: 'OBSERVED', providerId, lastIssue: null },
+  })
+}
+
+/**
  * Stripe guarda una llave de idempotencia al menos 24 h. `recordedStripeWrite` sólo escribe con ella las primeras 23 h, y quien
  * llama vuelve a mirar `limite` justo antes del POST (Codex r1 #1: la revisión previa puede tardar). La hora de más cubre la
  * llamada en vuelo (15 s, sin reintentos): pasadas 24 h, una operación anotada que no dejó nada en Stripe ya no puede crear nada.

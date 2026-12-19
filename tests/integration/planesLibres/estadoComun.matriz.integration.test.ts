@@ -1050,8 +1050,8 @@ describe('ola r6 · B: una suscripción que Stripe canceló con su periodo pagad
     const venueId = await negocio()
     const finDelPeriodo = enDias(20)
     const sub = await suscripcionDelBasico(venueId, finDelPeriodo)
-    // Con la renovación viva, la cotización acredita lo no usado al reemplazarla (R31): no frena.
-    await expect(exigirQueSeCobreHoy(prisma, venueId, 'PREMIUM', new Date())).resolves.toBeUndefined()
+    // Con la renovación viva, la cotización la reemplaza y acredita lo no usado (R31): no frena.
+    await expect(exigirQueSeCobreHoy(prisma, venueId, 'PREMIUM', new Date(), [sub])).resolves.toBeUndefined()
     await stripeLaCancelo(sub)
 
     // Cancelada en Stripe ya no hay suscripción que reemplazar ni crédito: cobrar hoy el otro plan pagaría dos veces esos días y la
@@ -1069,10 +1069,38 @@ describe('ola r6 · B: una suscripción que Stripe canceló con su periodo pagad
 
   it('REGRESIÓN · con su renovación viva, «Paga 12 meses» sigue siendo el cambio de intervalo de hoy (con crédito), no una tarjeta guardada', async () => {
     const venueId = await negocio()
-    await suscripcionDelBasico(venueId, enDias(20))
+    const sub = await suscripcionDelBasico(venueId, enDias(20))
     const v = await ver(venueId)
     expect(v.cobro).toMatchObject({ tipo: 'SUSCRIPCION', estado: 'AL_DIA' })
     expect(v.botones).toEqual(expect.arrayContaining(['PAGA_12_MESES', 'QUITAR_TARJETA']))
+    // La cotización de «Paga 12 meses» reemplaza la renovación viva (R31).
+    await expect(exigirQueSeCobreHoy(prisma, venueId, 'BASICO_2', new Date(), [sub])).resolves.toBeUndefined()
+  }, 60_000)
+})
+
+describe('ola r7 · A y C: los días pagados se protegen desde la entrega, con los periodos válidos del estado común', () => {
+  it('A-r7 · Stripe ya la canceló y la entrega guardó su periodo, pero falta su CANCEL_AT_CUT: igual protege los días pagados', async () => {
+    const venueId = await negocio()
+    const finDelPeriodo = enDias(20)
+    const sub = await suscripcionDelBasico(venueId, finDelPeriodo)
+    // Cancelada en Stripe (la cotización nunca la reemplaza: no está viva), sin la marca R21 todavía.
+    mockCanceladas.add(sub)
+    await expect(exigirQueSeCobreHoy(prisma, venueId, 'PREMIUM', new Date())).rejects.toMatchObject({
+      statusCode: 409,
+      code: 'PLAN_PAGADO_VIGENTE',
+      message: `Tu plan pagado sigue hasta el ${fechaCorta(finDelPeriodo, ZONA)}; podrás cambiarlo desde esa fecha`,
+    })
+    await expect(exigirQueSeCobreHoy(prisma, venueId, 'BASICO_2', new Date())).rejects.toMatchObject({ code: 'GUARDA_LA_TARJETA' })
+  }, 60_000)
+
+  it('C-r7 · REGRESIÓN de la r6: un periodo reembolsado (revertido) ya no frena otro plan aunque `paidThrough` siga adelante', async () => {
+    const venueId = await negocio()
+    const sub = await suscripcionDelBasico(venueId, enDias(20))
+    await stripeLaCancelo(sub)
+    await expect(exigirQueSeCobreHoy(prisma, venueId, 'PREMIUM', new Date())).rejects.toMatchObject({ code: 'PLAN_PAGADO_VIGENTE' })
+    // Se revierte por completo su pago: la entrega sella el periodo y retira sus accesos (`paidThrough` no se mueve).
+    await prisma.hybridPaymentPeriod.updateMany({ where: { stripeSubscriptionId: sub }, data: { revertidoAt: new Date() } })
+    await expect(exigirQueSeCobreHoy(prisma, venueId, 'PREMIUM', new Date())).resolves.toBeUndefined()
     await expect(exigirQueSeCobreHoy(prisma, venueId, 'BASICO_2', new Date())).resolves.toBeUndefined()
   }, 60_000)
 })

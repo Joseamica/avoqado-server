@@ -478,7 +478,7 @@ export async function observeHybridQuote(
     // E2 (R31, R34): con tarjeta, un plan v2 se cobra hoy, salvo que ese plan ya esté cubierto o un prepago lo cubra. El apunte ya
     // lo decidió (se cobra al vencer). Antes de leer Stripe.
     if (definition.kind === 'PLAN' && definition.planId && derechos.get(publication.id) !== 'APUNTE')
-      await exigirQueSeCobreHoy(prisma, venueId, definition.planId, now)
+      await exigirQueSeCobreHoy(prisma, venueId, definition.planId, now, body.replaceSubscriptionIds)
   }
   // La versión con la que se cotizó, para TODO carrito (Task 12, Codex r5-1; antes sólo con una línea de plan, b2-r1 #11): entra al
   // hash, y la aceptación la compara con la vigente bajo el candado de la oferta. Sólo con una versión del editor (2 o más); sin ella
@@ -767,7 +767,7 @@ export async function acceptHybridQuote(
         ligaToken: saved.ligaToken ?? null,
       })
       if (lineaDePlan?.planId && publicacionDelPlan && derechos.get(publicacionDelPlan.id) !== 'APUNTE')
-        await exigirQueSeCobreHoy(tx, venueId, lineaDePlan.planId, now)
+        await exigirQueSeCobreHoy(tx, venueId, lineaDePlan.planId, now, saved.replaces)
       // Task 12: TODO carrito, con la vigente leída bajo el candado de la oferta (arriba); un plan que salió de venta ya lo dijo arriba.
       // E2: la compra con derecho no citó la vigente (cobra la publicación de su contrato); su derecho ya se volvió a leer arriba.
       if (!observed.soloConDerecho && (saved.offerVersion ?? 1) !== repartos.vigente) throw offerChanged()

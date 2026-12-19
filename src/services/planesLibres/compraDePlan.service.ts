@@ -21,7 +21,7 @@ import { planNoDisponible } from '@/services/billing/opcionesDeCompra'
 import { formatoPesos } from '@/services/giftCards/giftCardLimits'
 import { clasificarEstado } from '@/services/access/obligacionesDeCobro'
 import { stripe, STRIPE_DENTRO_DEL_CANDADO, stripeAfirmaQueNoExiste } from '@/services/stripe.service'
-import { estadoDelPlan } from './planQueManda'
+import { estadoDelPlan, pagadoPorAdelantado } from './planQueManda'
 import { ofertaDeLaTitular } from './pagoManual/cotizacion'
 import type { hybridPurchaseView } from '@/services/launchCampaigns/hybridPurchase.service'
 
@@ -74,50 +74,52 @@ export async function derechoALaPublicacion(
 }
 
 /**
- * Con tarjeta un plan se cobra hoy (R31), salvo dos casos que se leen de los contratos locales vivos (también los que empiezan
- * después):
- * - el MISMO plan ya está cubierto (prueba, prepago o cortesía): 409 `GUARDA_LA_TARJETA`; se guarda la tarjeta y se cobra al vencer
- *   (R34, E4);
- * - un periodo pagado de otro plan cuya suscripción Stripe ya canceló: 409 `PLAN_PAGADO_VIGENTE`, con la fecha en que termina;
+ * Con tarjeta un plan se cobra hoy (R31), salvo tres casos que se leen de los contratos locales vivos (también los que empiezan
+ * después) y de los periodos ya pagados:
+ * - el MISMO plan ya está cubierto (prueba, prepago, cortesía o un periodo pagado que no se reemplaza): 409 `GUARDA_LA_TARJETA`; se
+ *   guarda la tarjeta y se cobra al vencer (R34, E4);
+ * - un periodo pagado de otro plan que esta compra no reemplaza: 409 `PLAN_PAGADO_VIGENTE`, con la fecha en que termina;
  * - un prepago de otro plan: 409 `PREPAGO_VIGENTE`; ya pagó por adelantado, el cambio va por transferencia (§3.3).
  * La prueba o la cortesía de otro plan no frenan: el plan nuevo empieza y se cobra hoy. Con el interruptor apagado no lee nada.
+ *
+ * `reemplaza`: las suscripciones que esta compra reemplaza (la cotización y la aceptación pasan las suyas). Una viva que se reemplaza
+ * no protege nada: se cambia con crédito por lo no usado (R31).
  */
-export async function exigirQueSeCobreHoy(db: Db, venueId: string, planId: string, ahora: Date): Promise<void> {
+export async function exigirQueSeCobreHoy(
+  db: Db,
+  venueId: string,
+  planId: string,
+  ahora: Date,
+  reemplaza: readonly string[] = [],
+): Promise<void> {
   if (!PLANES_LIBRES_LISTOS) return
+  // Ola r7 (A y C, Codex b1e r5 #1 y #3): un periodo ya pagado con tarjeta que esta compra no reemplaza (la suscripción que Stripe ya
+  // canceló nunca se reemplaza: no está viva) lo cubre, desde que se entrega y aunque todavía falte su `CANCEL_AT_CUT`. Se lee del
+  // estado común: un periodo revertido (reembolso o disputa) ya no cubre nada. Comprarlo hoy cobraría otra vez esos días.
+  const pagados = (await pagadoPorAdelantado(venueId, ahora, db)).filter(p => !reemplaza.includes(p.stripeSubscriptionId))
   const vivos = await db.contratoLocal.findMany({
     where: { venueId, endedAt: null, endsAt: { gt: ahora }, tipo: { in: ['PRUEBA', 'PREPAGO', 'CORTESIA'] } },
     select: { tipo: true, planId: true },
     orderBy: [{ endsAt: 'asc' }, { id: 'asc' }],
     take: 20,
   })
-  // Ola r6 (B, b1e r4 #1): un periodo ya pagado con tarjeta cuya suscripción Stripe ya canceló (su `CANCEL_AT_CUT` observado, R21)
-  // también lo cubre: comprarlo hoy cobraría otra vez esos días y la entrega se los quitaría. Ese mismo plan: se guarda la tarjeta y el
-  // periodo nuevo empieza cuando termina lo pagado (R34, como un prepago).
-  const pagadoSinRenovar = await db.hybridContract.findFirst({
-    where: {
-      venueId,
-      endedAt: null,
-      paidThrough: { gt: ahora },
-      purchase: { operations: { some: { step: 'CANCEL_AT_CUT', status: 'OBSERVED' } } },
-    },
-    select: { planId: true, paidThrough: true },
-    orderBy: [{ paidThrough: 'desc' }, { id: 'asc' }],
-  })
-  if (pagadoSinRenovar?.planId === planId || vivos.some(c => c.planId === planId))
+  // Ese mismo plan: se guarda la tarjeta y el periodo nuevo empieza cuando termina lo pagado (R34, como un prepago).
+  if (pagados.some(p => p.planId === planId) || vivos.some(c => c.planId === planId))
     throw new ConflictError(
       'Tu plan sigue cubierto. Guarda tu tarjeta y se cobrará cuando termine; hoy no se te cobra nada.',
       'GUARDA_LA_TARJETA',
       { planId },
     )
-  // Seguimiento r6 (punto 2): OTRO plan. Con la suscripción ya cancelada no hay qué reemplazar ni crédito por lo no usado (la cotización
-  // sólo acredita una suscripción viva), así que se rechaza antes de cobrar; desde esa fecha se cobra hoy.
-  if (pagadoSinRenovar?.paidThrough) {
+  // Seguimiento r6 (punto 2): OTRO plan. Sin reemplazar esa suscripción no hay crédito por lo no usado, así que se rechaza antes de
+  // cobrar; desde esa fecha se cobra hoy.
+  const pagado = pagados.reduce<(typeof pagados)[number] | null>((m, p) => (!m || p.hasta > m.hasta ? p : m), null)
+  if (pagado) {
     const venue = await db.venue.findUnique({ where: { id: venueId }, select: { timezone: true } })
     const { fechaCorta } = await import('@/services/depositos/depositos.service')
     throw new ConflictError(
-      `Tu plan pagado sigue hasta el ${fechaCorta(pagadoSinRenovar.paidThrough, venue?.timezone)}; podrás cambiarlo desde esa fecha`,
+      `Tu plan pagado sigue hasta el ${fechaCorta(pagado.hasta, venue?.timezone)}; podrás cambiarlo desde esa fecha`,
       'PLAN_PAGADO_VIGENTE',
-      { planId: pagadoSinRenovar.planId, paidThrough: pagadoSinRenovar.paidThrough.toISOString() },
+      { planId: pagado.planId, paidThrough: pagado.hasta.toISOString() },
     )
   }
   if (vivos.some(c => c.tipo === 'PREPAGO'))

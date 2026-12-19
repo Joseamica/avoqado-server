@@ -8,6 +8,7 @@ import {
   finDeCobertura,
   hayObligacionLocal,
   loQueVence,
+  pagadoPorAdelantado,
   planQueManda,
   resolverLoteCompleto,
   sigueEnSuPlan,
@@ -274,6 +275,18 @@ describe('planQueManda', () => {
     expect(prismaMock.hybridPaymentPeriod.findMany).toHaveBeenCalledWith(
       expect.objectContaining({ where: expect.objectContaining({ venueId: { in: [v] }, revertidoAt: null }) }),
     )
+  })
+
+  it('ola r7 (A y C) · pagadoPorAdelantado: el fin del último periodo VÁLIDO por delante, nunca `paidThrough` ni uno revertido', async () => {
+    prismaMock.hybridContract.findMany.mockResolvedValue([hibrido()])
+    prismaMock.hybridPaymentPeriod.findMany.mockResolvedValue([periodo()])
+    expect(await pagadoPorAdelantado(v, ahora)).toEqual([{ planId: 'BASICO_2', stripeSubscriptionId: 'sub_1', hasta: ENE_1 }])
+    // Revertido (reembolso o disputa): ya no cubre nada, aunque `paidThrough` siga hasta junio (Codex b1e r5 #3).
+    prismaMock.hybridPaymentPeriod.findMany.mockResolvedValue([periodo({ revertidoAt: D('2026-12-05T06:00:00.000Z') })])
+    expect(await pagadoPorAdelantado(v, ahora)).toEqual([])
+    // Ya terminado (en su gracia): nada por delante.
+    prismaMock.hybridPaymentPeriod.findMany.mockResolvedValue([periodo({ endsAt: D('2026-12-14T06:00:00.000Z') })])
+    expect(await pagadoPorAdelantado(v, ahora)).toEqual([])
   })
 })
 

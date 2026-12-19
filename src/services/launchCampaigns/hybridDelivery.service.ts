@@ -4,7 +4,7 @@ import prisma from '@/utils/prismaClient'
 import { ConflictError, NotFoundError } from '@/errors/AppError'
 import { stripe, STRIPE_DENTRO_DEL_CANDADO } from '@/services/stripe.service'
 import { fromStripeAmount } from '@/services/payments/providers/money'
-import { hybridHash, recordedStripeWrite } from './hybridProvider'
+import { anotarObservada, hybridHash, recordedStripeWrite } from './hybridProvider'
 import { hybridFundingReader } from './hybridFundingGraph'
 import { readHybridCreditSource } from './hybridSources'
 import type { HybridQuoteSnapshot } from './hybridPurchase.service'
@@ -413,22 +413,16 @@ async function reconcileInvoice(venueId: string, purchaseId: string, invoiceId: 
     }
     if (current.lastIssue === 'HYBRID_TRANSFER_REVERSED' || current.lastIssue === 'HYBRID_PAYMENT_REVERSED')
       await tx.hybridPurchase.update({ where: { id: purchaseId }, data: { lastIssue: null } })
+    // Ola r6 (B, Codex b1e r4 #1, R21): la factura pagada de una suscripción v2 que Stripe ya canceló no se renueva. Queda anotada como su
+    // cancelación ya observada (el paso `CANCEL_AT_CUT` del corte, sin llamar a Stripe): el estado común la pinta «Pagado hasta … · sin
+    // cobro automático» y no como tarjeta automática, y el corte ya no vuelve a cancelarla. Ola r7 (A, Codex b1e r5 #1): en esta misma
+    // transacción, junto con el periodo que protege. Apagado, como develop.
+    if (sigueEnSuGracia && PLANES_LIBRES_LISTOS) await anotarObservada(tx, purchaseId, 'CANCEL_AT_CUT', { subscriptionId: sub.id }, sub.id)
     return { status: 'ACTIVE', paidThrough: period.endsAt.toISOString() }
   }, opciones)
   const delivered = await entrega.catch(e => {
     throw cambioDePlan ? cobroEnCursoSiVencio(e) : e
   })
-  // Ola r6 (B, Codex b1e r4 #1, R21): la factura pagada de una suscripción v2 que Stripe ya canceló no se renueva. Queda anotada como su
-  // cancelación ya observada (el paso `CANCEL_AT_CUT` del corte, sin llamar a Stripe): el estado común la pinta «Pagado hasta … · sin
-  // cobro automático» y no como tarjeta automática, y el corte ya no vuelve a cancelarla. Apagado, como develop.
-  if (sigueEnSuGracia && PLANES_LIBRES_LISTOS && delivered.status === 'ACTIVE')
-    await recordedStripeWrite(
-      purchaseId,
-      'CANCEL_AT_CUT',
-      { subscriptionId: sub.id },
-      async () => sub,
-      async () => sub,
-    )
   // The team follows the FIRST paid invoice, after the commit: the new grants must be visible to the cap (spec §4.3).
   if (delivered.status === 'ACTIVE' && invoiceId === purchase.initialInvoiceId) {
     // Task 23b, la red al final: nació una obligación; ¿el negocio paga aparte algo que su plan ya da? En segundo plano.

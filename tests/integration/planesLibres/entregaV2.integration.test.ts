@@ -476,6 +476,34 @@ describe('E3 · la entrega de BASICO_2', () => {
     }
   })
 
+  it('(ola r7, A) R21: la marca nace en la transacción de la entrega; si lo que sigue falla, el periodo no queda sin ella', async () => {
+    mockListos = true
+    // Lo que se escribía DESPUÉS de guardar la entrega (fuera de su transacción) se cae justo ahí.
+    const real = prisma.hybridBillingOperation.upsert.bind(prisma.hybridBillingOperation)
+    const caida = jest
+      .spyOn(prisma.hybridBillingOperation, 'upsert')
+      .mockImplementation(((args: any) =>
+        args?.where?.purchaseId_step?.step === 'CANCEL_AT_CUT' ? Promise.reject(new Error('caída')) : real(args)) as any)
+    try {
+      const venueId = await negocio()
+      const c = await compraDeBasico(venueId)
+      await aprovisionar(venueId, c.purchaseId)
+      c.sub.status = 'canceled'
+      await expect(reconcileHybridInvoice(venueId, c.purchaseId, c.invoiceId)).resolves.toMatchObject({ status: 'ACTIVE' })
+      expect(await prisma.hybridPaymentPeriod.count({ where: { stripeInvoiceId: c.invoiceId } })).toBe(1)
+      expect(
+        await prisma.hybridBillingOperation.findMany({
+          where: { purchaseId: c.purchaseId, step: 'CANCEL_AT_CUT' },
+          select: { status: true, providerId: true },
+          take: 2,
+        }),
+      ).toEqual([{ status: 'OBSERVED', providerId: c.sub.id }])
+    } finally {
+      caida.mockRestore()
+      mockListos = false
+    }
+  })
+
   it('(ola r6, B) REGRESIÓN: una suscripción viva no se anota como cancelada', async () => {
     mockListos = true
     try {

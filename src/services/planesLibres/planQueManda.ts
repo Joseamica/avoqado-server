@@ -564,6 +564,24 @@ export async function finDeCobertura(venueId: string, ahora: Date, db: Db = pris
   return coberturaDe(l, ahora)
 }
 
+/**
+ * Ola r7 (A y C, Codex b1e r5 #1 y #3): los contratos de plan v2 pagados por delante de `ahora`, con el fin de su último periodo VÁLIDO:
+ * los mismos que cuenta el estado común (sin revertir —reembolso o disputa— y que nombran al contrato), nunca `paidThrough`. Estricto.
+ */
+export async function pagadoPorAdelantado(
+  venueId: string,
+  ahora: Date,
+  db: Db = prisma,
+): Promise<Array<{ planId: string; stripeSubscriptionId: string; hasta: Date }>> {
+  const lectura = lecturaPara({})
+  const l = (await leerLote([venueId], ahora, db, false, lectura)).get(venueId) as Leido
+  exigir(lectura, [venueId], {})
+  return l.hibridos.flatMap(c => {
+    const hasta = c.periodos.reduce<Date | null>((m, p) => (!m || p.endsAt > m ? p.endsAt : m), null)
+    return hasta && hasta > ahora ? [{ planId: c.planId, stripeSubscriptionId: c.stripeSubscriptionId, hasta }] : []
+  })
+}
+
 export interface LoQueVence {
   /** El plan que manda hoy (lo de `planQueManda`). */
   manda: PlanQueManda
