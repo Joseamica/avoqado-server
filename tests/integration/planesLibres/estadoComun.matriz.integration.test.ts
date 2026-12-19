@@ -17,7 +17,8 @@ import { provisionHybridPurchase } from '@/services/launchCampaigns/hybridProvis
 import { avisarSiStripeLaRechazo, cerrarIntentoEnLaBase } from '@/services/launchCampaigns/hybridLifecycle.service'
 import { aplicarTarjeta, cambiarIntervalo, prepararTarjeta, quitarTarjeta } from '@/services/planesLibres/cobroAlVencer/tarjeta.service'
 import { pagarAhora } from '@/services/planesLibres/cobroAlVencer/pagarAhora.service'
-import { exigirQueSeCobreHoy } from '@/services/planesLibres/compraDePlan.service'
+import { cotizarPlan, exigirQueSeCobreHoy } from '@/services/planesLibres/compraDePlan.service'
+import * as compraHibrida from '@/services/launchCampaigns/hybridPurchase.service'
 import { planQueManda } from '@/services/planesLibres/planQueManda'
 import { planStatus } from '@/services/support/data/capabilities/planStatus'
 import { renderPlan } from '@/services/support/data/planText'
@@ -1099,8 +1100,21 @@ describe('ola r6 · B: una suscripción que Stripe canceló con su periodo pagad
     const v = await ver(venueId)
     expect(v.cobro).toMatchObject({ tipo: 'SUSCRIPCION', estado: 'AL_DIA' })
     expect(v.botones).toEqual(expect.arrayContaining(['PAGA_12_MESES', 'QUITAR_TARJETA']))
-    // La cotización de «Paga 12 meses» reemplaza la renovación viva (R31).
-    await expect(exigirQueSeCobreHoy(prisma, venueId, 'BASICO_2', new Date(), [sub])).resolves.toBeUndefined()
+    // Ola r7 (ronda 1, M6): la cotización de «Paga 12 meses» por `cotizarPlan`, de punta a punta: lee el estado común y Stripe (viva) y
+    // manda la renovación viva como origen, que se reemplaza con crédito (R31). La compra híbrida se detiene ahí (su inventario de Stripe
+    // es otra prueba).
+    const compra = jest.spyOn(compraHibrida, 'createHybridQuote').mockRejectedValueOnce(new Error('alto: sólo la cotización'))
+    await expect(cotizarPlan(venueId, ids.staff, { planId: 'BASICO_2', intervalo: 'YEARLY' })).rejects.toThrow('alto: sólo la cotización')
+    expect(compra).toHaveBeenCalledWith(
+      venueId,
+      ids.staff,
+      { lines: [{ publicationId: expect.any(String) }], replaceSubscriptionIds: [sub] },
+      { reemplazarSueltasQueTrae: true },
+    )
+    // Y con ese origen, su guarda no la frena: no hay periodo pagado que esta compra no reemplace.
+    const [, , { replaceSubscriptionIds }] = compra.mock.calls[0]
+    await expect(exigirQueSeCobreHoy(prisma, venueId, 'BASICO_2', new Date(), replaceSubscriptionIds)).resolves.toBeUndefined()
+    compra.mockRestore()
   }, 60_000)
 })
 
