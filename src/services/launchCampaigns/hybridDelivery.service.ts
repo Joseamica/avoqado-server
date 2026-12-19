@@ -17,6 +17,8 @@ import { finDelSegundoDeLaFrontera } from './hybridPlanCatchUp'
 import { cicloDeLaFactura } from './cicloDeLaFactura'
 import { detectarPagadaAparteDespues } from '@/services/billing/pagadaAparteQueElPlanDa'
 import { PLANES_LIBRES_LISTOS } from '@/services/billing/planesLibresListos'
+import { abrirCasos } from '@/services/moneyCases/abrirCasos'
+import { casoDeRenovacionSinEntregar } from '@/services/moneyCases/facturaPagadaSinEntregar'
 import {
   cobroEnCursoSiVencio,
   finDeLaGraciaPagada,
@@ -308,7 +310,15 @@ async function reconcileInvoice(venueId: string, purchaseId: string, invoiceId: 
       return { status: 'PAYMENT_REVERSED', issue: funding.impaired ? 'HYBRID_TRANSFER_REVERSED' : 'HYBRID_PAYMENT_REVERSED' }
     }
     const contracts = await tx.hybridContract.findMany({ where: { purchaseId, venueId }, orderBy: { id: 'asc' }, take: 9 })
-    if (composition.some(line => !contracts.some(c => c.id === line.contractId && !c.endedAt))) return { status: 'ENDED' }
+    if (composition.some(line => !contracts.some(c => c.id === line.contractId && !c.endedAt))) {
+      // Ola r9 (A, Codex b1e r7 #1): el periodo de un contrato v2 queda guardado sin cubrirlo (su `paidThrough` no lo alcanza: el
+      // contrato terminó entre la lectura y esta transacción). Su caso de dinero nace aquí, con la llave del detector: uno por factura.
+      const sinCubrir = contracts.find(
+        c => c.planId && composition.some(line => line.contractId === c.id) && !(c.paidThrough && c.paidThrough >= period.endsAt),
+      )
+      if (sinCubrir) await abrirCasos(tx, [casoDeRenovacionSinEntregar(venueId, sinCubrir, invoiceId, invoice.amount_paid)])
+      return { status: 'ENDED' }
+    }
     if (!previous && contracts.some(c => c.revision !== purchase.contracts.find(original => original.id === c.id)?.revision))
       throw mismatch()
     // Planes libres E3: las de un plan v2 duran su periodo + la gracia (el trigger lo acepta sólo con `planId`); las de hoy, igual.

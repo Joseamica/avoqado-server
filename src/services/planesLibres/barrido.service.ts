@@ -36,6 +36,7 @@ import { reconcileHybridInvoice } from '@/services/launchCampaigns/hybridDeliver
 import { recordedStripeWrite } from '@/services/launchCampaigns/hybridProvider'
 import { cerrarCompraDeApunte, cerrarFacturasSinPagar } from '@/services/launchCampaigns/hybridProvision.service'
 import { abrirCasos } from '@/services/moneyCases/abrirCasos'
+import { casoDeRenovacionSinEntregar, CATEGORIA_FACTURA_SIN_ENTREGAR } from '@/services/moneyCases/facturaPagadaSinEntregar'
 import { PLANES_LIBRES_LISTOS } from '@/services/billing/planesLibresListos'
 import { stripe, STRIPE_DENTRO_DEL_CANDADO } from '@/services/stripe.service'
 import { zonaValida } from '@/utils/datetime'
@@ -81,8 +82,6 @@ const APUNTES_POR_NEGOCIO = 20
 const MARGEN_DEL_PLAZO_MS = 3_600_000
 /** Caso de dinero: el cobro de la compra de un apunte sigue sin desenlace pasado su plazo, y el negocio se cortó. */
 export const CATEGORIA_COBRO_SIN_DESENLACE = 'PLAN_COBRO_SIN_DESENLACE'
-/** Caso de dinero: Stripe cobró una renovación de un plan v2 que no se puede entregar; el negocio no se corta. */
-export const CATEGORIA_FACTURA_SIN_ENTREGAR = 'PLAN_FACTURA_PAGADA_SIN_ENTREGAR'
 
 /** E7: por qué se espera en vez de cortar (sale en `pospuestos`, como CANDADO). */
 type Espera = 'COBRANDO' | 'COBRO_EN_PROCESO'
@@ -352,24 +351,7 @@ async function abrirCasoDeFacturaSinEntregar(venueId: string, h: SuscripcionDelC
   const factura = await stripe.invoices.retrieve(invoiceId, {}, STRIPE_DENTRO_DEL_CANDADO).catch(() => null)
   const pagadaEn = factura?.status_transitions?.paid_at
   if (espera && (factura?.status !== 'paid' || !pagadaEn || pagadaEn * 1000 + espera > Date.now())) return
-  await abrirCasos(prisma, [
-    {
-      category: CATEGORIA_FACTURA_SIN_ENTREGAR,
-      key: `factura-pagada-sin-entregar:${invoiceId}`,
-      venueId,
-      amount: factura ? new Prisma.Decimal(factura.amount_paid).div(100).toFixed(2) : null,
-      expectedState: {
-        texto: 'Una renovación pagada se entrega como un periodo nuevo',
-        contrato: h.id,
-        suscripcion: h.stripeSubscriptionId,
-      },
-      observedState: {
-        texto:
-          'Stripe cobró esta renovación y no se pudo entregar: el negocio no se corta mientras siga abierta. Revisa la factura en Stripe y devuélvela o corrígela',
-        factura: invoiceId,
-      },
-    },
-  ])
+  await abrirCasos(prisma, [casoDeRenovacionSinEntregar(venueId, h, invoiceId, factura ? factura.amount_paid : null)])
 }
 
 /**

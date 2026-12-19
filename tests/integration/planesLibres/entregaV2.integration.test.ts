@@ -47,6 +47,7 @@ jest.mock('@/services/billing/planesLibresListos', () => ({
   },
 }))
 import { reconcileHybridInvoice } from '@/services/launchCampaigns/hybridDelivery.service'
+import * as fundingGraph from '@/services/launchCampaigns/hybridFundingGraph'
 import { handleHybridStripeEvent, reconcileHybridBatch } from '@/services/launchCampaigns/hybridLifecycle.service'
 import * as avisosDelPlan from '@/services/planesLibres/avisosDelPlan.service'
 import { vigilarNegocio } from '@/services/planesLibres/vigilante.service'
@@ -701,6 +702,61 @@ describe('E3 · la entrega de BASICO_2', () => {
     } finally {
       mockListos = false
     }
+  })
+
+  // Ola r9 (A, Codex b1e r7 #1): Stripe cobra la renovación del Básico y su entrega coincide con otra compra que termina el contrato
+  // (entre la lectura de la entrega y su transacción). La entrega guarda el periodo pagado y sale ENDED sin dar cobertura: en esa misma
+  // transacción abre el caso de dinero de la factura (la llave y la categoría del detector), y uno solo aunque se repita.
+  it('(ola r9, A) la renovación cobrada que la entrega guarda sin cobertura (su contrato terminó en medio) abre su caso de dinero', async () => {
+    const venueId = await negocio()
+    const ahora = Math.floor(Date.now() / 1000)
+    const c = await compraDeBasico(venueId, { inicio: ahora - 30 * 86400, fin: ahora - 3600 })
+    const contrato = await aprovisionar(venueId, c.purchaseId)
+    await reconcileHybridInvoice(venueId, c.purchaseId, c.invoiceId)
+    const base = invoices.get(c.invoiceId)
+    const renovacion = {
+      ...base,
+      id: `${c.invoiceId}_r`,
+      amount_paid: 57884,
+      lines: { has_more: false, data: [{ ...base.lines.data[0], period: { start: c.fin, end: c.fin + 30 * 86400 } }] },
+    }
+    invoices.set(renovacion.id, renovacion)
+    const cobro = payments.get(c.invoiceId)![0]
+    payments.set(renovacion.id, [
+      { ...cobro, payment: { ...cobro.payment, charge: { ...cobro.payment.charge, id: `${cobro.payment.charge.id}_r` } } },
+    ])
+    c.sub.latest_invoice = renovacion
+    // Entre la lectura de la entrega y su transacción, otra compra termina el contrato.
+    const real = fundingGraph.hybridFundingReader
+    const lector = jest.spyOn(fundingGraph, 'hybridFundingReader').mockImplementation(v => {
+      const r = real(v)
+      return {
+        ...r,
+        invoice: async (i: any) => {
+          if (i.id === renovacion.id) await prisma.hybridContract.update({ where: { id: contrato.id }, data: { endedAt: new Date() } })
+          return r.invoice(i)
+        },
+      }
+    })
+    try {
+      await expect(reconcileHybridInvoice(venueId, c.purchaseId, renovacion.id)).resolves.toEqual({ status: 'ENDED' })
+    } finally {
+      lector.mockRestore()
+    }
+    expect(await prisma.hybridPaymentPeriod.count({ where: { stripeInvoiceId: renovacion.id } })).toBe(1)
+    const casos = () =>
+      prisma.moneyAnomaly.findMany({ where: { venueId }, select: { category: true, stripeEventId: true, amount: true }, take: 5 })
+    expect(await casos()).toEqual([
+      {
+        category: 'PLAN_FACTURA_PAGADA_SIN_ENTREGAR',
+        stripeEventId: `factura-pagada-sin-entregar:${renovacion.id}`,
+        amount: new Prisma.Decimal('578.84'),
+      },
+    ])
+    // Repetida (el periodo ya existe), el mismo caso; la factura inicial, entregada de verdad, no abre ninguno.
+    await expect(reconcileHybridInvoice(venueId, c.purchaseId, renovacion.id)).resolves.toEqual({ status: 'ENDED' })
+    await expect(reconcileHybridInvoice(venueId, c.purchaseId, c.invoiceId)).resolves.toEqual({ status: 'ENDED' })
+    expect(await casos()).toHaveLength(1)
   })
 
   // Ola r8 (C, Codex coherencia r6 #1): el FOUNDER regala Premium (sin límite de usuarios) y la DUEÑA compra un Básico de 3 eligiendo
