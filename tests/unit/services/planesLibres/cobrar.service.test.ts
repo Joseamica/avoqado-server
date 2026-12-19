@@ -478,6 +478,17 @@ describe('cobrarApuntesVencidos', () => {
     expect(apuntes[0]).toEqual(expect.objectContaining({ estado: 'REEMPLAZADO' }))
   })
 
+  it('(ola r6, D) sin apuntes: una sola lectura acotada (50, por estado) y nada más; ni cotiza, ni escribe, ni manda correos', async () => {
+    apuntes = []
+    expect(await cobrarApuntesVencidos(HACE_4_MIN)).toEqual({ cobrando: 0, vencidos: 0, pospuestos: 0, fallidos: 0 })
+    expect(prismaMock.cobroAlVencer.findMany).toHaveBeenCalledTimes(1)
+    expect(prismaMock.cobroAlVencer.findMany).toHaveBeenCalledWith(expect.objectContaining({ where: { estado: 'PENDIENTE' }, take: 50 }))
+    expect(mockLoQueVence).not.toHaveBeenCalled()
+    expect(mockQuote).not.toHaveBeenCalled()
+    expect(prismaMock.cobroAlVencer.update).not.toHaveBeenCalled()
+    expect(prismaMock.cobroAlVencer.updateMany).not.toHaveBeenCalled()
+  })
+
   it('recorre los PENDIENTES en páginas de 50, sin repetir ninguno', async () => {
     mockLoQueVence.mockResolvedValue({ manda: null, fin: new Date(FIN.getTime() + DIA), alFin: null, quedaClasico: false })
     apuntes = Array.from({ length: 120 }, (_, i) => apunte({ id: `cav_${String(i).padStart(3, '0')}` }))

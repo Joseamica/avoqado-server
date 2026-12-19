@@ -8,7 +8,6 @@ import { retry, shouldRetryDbConnectionError } from '../utils/retry'
 import { STRIPE_WEBHOOK_MAX_RETRIES, replayStripeWebhookEvent } from '../services/stripe.webhook.service'
 import { scheduleJob } from '../observability/jobContext'
 import { reconcileHybridBatch } from '../services/launchCampaigns/hybridLifecycle.service'
-import { PLANES_LIBRES_LISTOS } from '../services/billing/planesLibresListos'
 import { cobrarApuntesVencidos } from '../services/planesLibres/cobroAlVencer/cobrar.service'
 
 /**
@@ -112,9 +111,9 @@ export class StripeWebhookReconciliationJob {
         stack: err instanceof Error ? err.stack : undefined,
       })
     }
-    // Planes libres E5 (E12, R44): cobrar la tarjeta guardada en cuanto termina la cobertura, con este mismo reloj. Apagado, no lee
-    // nada (con el interruptor apagado no nace ningún apunte). Aparte del bloque de arriba: un fallo allá no lo salta, ni al revés.
-    if (!PLANES_LIBRES_LISTOS) return
+    // Planes libres E5 (E12, R44): cobrar la tarjeta guardada en cuanto termina la cobertura, con este mismo reloj. Ola r6 (D, R36):
+    // también con el interruptor apagado, porque apagarlo no retira una tarjeta que la dueña ya autorizó; sin apuntes es una lectura
+    // acotada y sin log. Aparte del bloque de arriba: un fallo allá no lo salta, ni al revés.
     try {
       const r = await cobrarApuntesVencidos(new Date())
       if (r.cobrando || r.vencidos || r.pospuestos || r.fallidos) logger.info('🪝 [Stripe recon] Cobros al vencer', r)

@@ -1,6 +1,6 @@
 /**
- * Planes libres E5: el conciliador de Stripe (cada 5 min) cobra los apuntes vencidos después de las compras híbridas. Con el
- * interruptor apagado no lee nada; un fallo de una parte no salta la otra. La lógica del cobro está en
+ * Planes libres E5: el conciliador de Stripe (cada 5 min) cobra los apuntes vencidos después de las compras híbridas, con el
+ * interruptor prendido o apagado (ola r6, D); un fallo de una parte no salta la otra. La lógica del cobro está en
  * `tests/unit/services/planesLibres/cobrar.service.test.ts`.
  */
 import { prismaMock } from '@tests/__helpers__/setup'
@@ -31,11 +31,19 @@ beforeEach(() => {
   mockCobrar.mockReset().mockResolvedValue({ cobrando: 0, vencidos: 0, pospuestos: 0, fallidos: 0 })
 })
 
-it('con el interruptor apagado no cobra ni lee apuntes; las compras híbridas siguen como hoy', async () => {
+// Ola r6 (D, coherencia b1 r4 #9, R36): apagar el interruptor no detiene una tarjeta que la dueña ya autorizó. Sin apuntes, la pasada
+// es una lectura acotada (`cobrar.service.test.ts`) y sin log: lo demás, como develop.
+it('(ola r6, D) con el interruptor apagado también cobra los apuntes vencidos, después de las compras híbridas', async () => {
   await pasada()
   expect(mockBatch).toHaveBeenCalledTimes(1)
-  expect(mockCobrar).not.toHaveBeenCalled()
-  expect(prismaMock.cobroAlVencer.findMany).not.toHaveBeenCalled()
+  expect(mockCobrar).toHaveBeenCalledWith(expect.any(Date))
+  expect(mockCobrar.mock.invocationCallOrder[0]).toBeGreaterThan(mockBatch.mock.invocationCallOrder[0])
+})
+
+it('(ola r6, D) apagado y sin apuntes: la pasada no deja log nuevo', async () => {
+  await pasada()
+  expect(logger.info).not.toHaveBeenCalledWith('🪝 [Stripe recon] Cobros al vencer', expect.anything())
+  expect(logger.error).not.toHaveBeenCalled()
 })
 
 it('prendido, cobra después de conciliar las compras híbridas', async () => {

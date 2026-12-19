@@ -6,9 +6,10 @@
  */
 import prisma from '@/utils/prismaClient'
 
+let mockListos = true
 jest.mock('@/services/billing/planesLibresListos', () => ({
   get PLANES_LIBRES_LISTOS() {
-    return true
+    return mockListos
   },
 }))
 /**
@@ -246,6 +247,24 @@ it('prueba que terminó hace 4 min: COBRANDO y una compra con la publicación co
     expect.objectContaining({ staffId: quien, entityId: apunteId }),
   )
   expect(mockProvision).toHaveBeenCalledWith(venueId, compra.id)
+})
+
+// Ola r6 (D, coherencia b1 r4 #9, R36): apagar el interruptor no detiene una tarjeta que la dueña ya autorizó.
+it('(ola r6, D) con el interruptor apagado: el apunte vencido hoy se cobra igual (COBRANDO y su compra)', async () => {
+  mockListos = false
+  try {
+    const { venueId, apunteId } = await negocio()
+    await cobrarApuntesVencidos(new Date())
+    expect(pospuestoPor(venueId)).toEqual([])
+    const [compra] = await comprasDe(venueId)
+    expect(compra).toEqual(expect.objectContaining({ status: 'ACCEPTED', cobroAlVencerId: apunteId, cobroSinLaDuena: true }))
+    expect(await prisma.cobroAlVencer.findUniqueOrThrow({ where: { id: apunteId } })).toEqual(
+      expect.objectContaining({ estado: 'COBRANDO', purchaseId: compra.id }),
+    )
+    expect(mockProvision).toHaveBeenCalledWith(venueId, compra.id)
+  } finally {
+    mockListos = true
+  }
 })
 
 it('con un prepago confirmado después del apunte: no cobra', async () => {
