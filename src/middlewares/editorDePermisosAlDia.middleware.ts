@@ -8,8 +8,10 @@ import { ConflictError } from '../errors/AppError'
  * 🔴 Sube SÓLO cuando una casilla CAMBIA DE SIGNIFICADO (como en 4d: «Cortesía» ahora vale también en la terminal, y la casilla
  * vieja de la terminal desapareció). Agregar una casilla nueva NO lo sube: una pestaña vieja simplemente no la enseña.
  * Al subirlo, sube también `EDITOR_DE_PERMISOS` del DASHBOARD (`src/lib/permissions/editorDePermisos.ts`) en el mismo cambio.
+ * 3 (hz:58b9ff48:D2): en un Conjunto de Permisos cada casilla concede sólo lo suyo (lista exacta), ya no lo que el mapa viejo le
+ * sumaba sin verse; una pestaña de antes abría los niveles sin sus dependencias marcadas.
  */
-export const EDITOR_DE_PERMISOS = 2
+export const EDITOR_DE_PERMISOS = 3
 
 /**
  * Código propio y no `EDITOR_DESACTUALIZADO`: aquí no basta con volver a leer el puesto (el «Recargar» del editor sólo relee), hay

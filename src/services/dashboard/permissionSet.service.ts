@@ -6,6 +6,7 @@ import {
   ungrantablePermissions,
   conHistorialDelEquipo,
   permissionListGrants,
+  resolvePermissions,
 } from '../../lib/permissions'
 import { permisosConocidos, sinNombresQueNoSeGuardan } from '../../lib/permisosDelRol'
 import { loQueNecesita } from '../../lib/dependenciasDelEditor'
@@ -21,8 +22,8 @@ const MAX_PERMISSION_SETS_PER_VENUE = 20
 /**
  * hz:1c2e2347:D3: el editor prende y apaga juntas las casillas que se necesitan (`DEPENDENCIAS_DEL_EDITOR`, como el de puestos).
  * Si el guardado DEJA una casilla sin lo que necesita y la lista de partida no estaba así, el editor que lo mandó tiene un mapa
- * viejo (o no lo tiene): «Recarga la página» y no se escribe. Lo que ya venía así no bloquea: los niveles de fábrica de los que
- * parte un conjunto traen, p. ej., «Inicio» sin «Analítica».
+ * viejo (o no lo tiene): «Recarga la página» y no se escribe. Lo que ya venía así no bloquea (un conjunto guardado antes con un
+ * hueco no se revisa por cambiarle otra casilla). Las plantillas de nivel ya vienen cerradas (`plantillaDelNivel`).
  */
 function exigirDependencias(partida: readonly string[], lista: readonly string[]): void {
   for (const p of permisosConocidos()) {
@@ -41,12 +42,19 @@ function exigirDependencias(partida: readonly string[], lista: readonly string[]
 
 const NIVELES_DE_PARTIDA = ['CASHIER', 'MANAGER', 'ADMIN'] as const
 
+/**
+ * La lista con la que el editor abre un nivel: su fábrica con las dependencias YA marcadas (hz:58b9ff48:D2). Un conjunto es lista
+ * exacta, así que lo que el nivel necesita para funcionar tiene que venir marcado y verse; la fábrica cruda («Inicio» sin
+ * «Analítica») sólo la manda un panel de antes de este cambio, y recibe «Recarga la página».
+ */
+const plantillaDelNivel = (nivel: (typeof NIVELES_DE_PARTIDA)[number]): string[] => [...resolvePermissions(DEFAULT_PERMISSIONS[nivel])]
+
 /** Sin nivel (panel viejo): pasa si cuadra con alguno de los niveles de fábrica; si con ninguno, el error del primero. */
 function exigirContraAlgunNivel(lista: readonly string[]): void {
   let primerError: unknown
   for (const nivel of NIVELES_DE_PARTIDA) {
     try {
-      exigirDependencias(DEFAULT_PERMISSIONS[nivel], lista)
+      exigirDependencias(plantillaDelNivel(nivel), lista)
       return
     } catch (e) {
       primerError ??= e
@@ -126,9 +134,9 @@ export async function create(venueId: string, recibido: CreatePermissionSetInput
   // Privilege-escalation guard: can't grant permissions above the caller's own role.
   assertCanGrant(callerRole, data.permissions)
   // Contra el nivel de fábrica del que partió el editor, con la lista del SERVIDOR (quien llama no puede decir «ya venía así»; Codex
-  // r1 #1). Un panel que no lo dice (el de antes de este cambio) pasa sólo si cuadra con alguno de los niveles: lo único que se le
-  // perdona son los huecos que ya traen las listas de fábrica, y se acaba solo cuando esas listas los cierren (Codex r2 #1).
-  if (data.nivel) exigirDependencias(DEFAULT_PERMISSIONS[data.nivel], data.permissions)
+  // r1 #1). Un panel que no lo dice (el de antes de este cambio) pasa sólo si cuadra con alguno de los niveles (Codex r2 #1). Desde
+  // hz:58b9ff48:D2 los niveles son la plantilla cerrada: la fábrica cruda de un panel viejo recibe «Recarga la página».
+  if (data.nivel) exigirDependencias(plantillaDelNivel(data.nivel), data.permissions)
   else exigirContraAlgunNivel(data.permissions)
   // Después del candado: lo que agrega el servidor no es algo que el llamador se esté otorgando, es lo que ya se veía.
   const permissions = conHistorialDelEquipo(data.permissions, data.withoutTeamSalesHistory === true)

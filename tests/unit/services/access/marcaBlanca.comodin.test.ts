@@ -15,7 +15,7 @@ import {
   operaConTodosLosPermisos,
   type MarcaBlancaDelPuesto,
 } from '@/services/access/marcaBlanca'
-import { evaluatePermissionList, getEffectiveRolePermissions, permissionListGrants } from '@/lib/permissions'
+import { concedeConDependencias, getEffectiveRolePermissions, permissionListGrants } from '@/lib/permissions'
 import { permisosConocidos } from '@/lib/permisosDelRol'
 import { diferenciasPorLector } from '@/lib/migracionListaExacta'
 import { FORBIDDEN_LLM_PARAMS } from '@/services/dashboard/chatbot-actions/types'
@@ -200,8 +200,9 @@ describe('el asistente no se salta lo que la sucursal le apaga al puesto', () =>
   ])('ADMIN con *:* (%s): el asistente niega ventas y cobros, igual que el panel y el MCP', async (_n, origen) => {
     negocio({ role: StaffRole.ADMIN, config: VENTAS_SOLO_DUENO, ...origen })
     const access = await getUserAccess('staff1', 'v1')
-    // Antes de D5 contestaba todo; con el filtro solo, `orders:attach-customer` (sin mapa) le devolvía `orders:read` y `payments:read`.
-    expect(evaluatePermissionList(access.corePermissions, 'orders:read')).toBe(true)
+    // Antes de D5 contestaba todo; con el filtro solo, `orders:attach-customer` (sin mapa) le devolvía `orders:read` y `payments:read`
+    // por el cálculo viejo con dependencias (el de una fila heredada).
+    expect(concedeConDependencias(access.corePermissions, 'orders:read')).toBe(true)
     expect(asistente(access, 'orders:read')).toBe(false)
     expect(asistente(access, 'payments:read')).toBe(false)
     // «Contesta igual que el panel»: para todo permiso conocido, el asistente concede lo mismo que `hasPermission`.
@@ -213,7 +214,7 @@ describe('el asistente no se salta lo que la sucursal le apaga al puesto', () =>
     negocio({ role: StaffRole.MANAGER, config: VENTAS_SOLO_DUENO, fila: { permissions: sueltas } })
     const access = await getUserAccess('staff1', 'v1')
     expect(access.apagadosPorMarcaBlanca).toBeUndefined()
-    for (const p of permisosConocidos()) expect(asistente(access, p)).toBe(evaluatePermissionList(access.corePermissions, p))
+    for (const p of permisosConocidos()) expect(asistente(access, p)).toBe(concedeConDependencias(access.corePermissions, p))
   })
 
   it('sin marca blanca, SUPERADMIN, OWNER al que no le apagan nada: sin `apagadosPorMarcaBlanca`, como hoy', async () => {
@@ -224,7 +225,7 @@ describe('el asistente no se salta lo que la sucursal le apaga al puesto', () =>
     expect(apagadosAlPuesto(StaffRole.SUPERADMIN, marcaDeVentas(StaffRole.SUPERADMIN))).toEqual([])
     for (const role of [StaffRole.OWNER, StaffRole.MANAGER, StaffRole.CASHIER, StaffRole.WAITER]) {
       const lista = getEffectiveRolePermissions(role, null)
-      for (const p of permisosConocidos()) expect(concedeElAsistente(lista, false, [], p)).toBe(evaluatePermissionList(lista, p))
+      for (const p of permisosConocidos()) expect(concedeElAsistente(lista, false, [], p)).toBe(concedeConDependencias(lista, p))
     }
   })
 

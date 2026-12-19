@@ -7,7 +7,7 @@
 import { readFileSync } from 'fs'
 import { join } from 'path'
 import { StaffRole } from '@prisma/client'
-import { evaluatePermissionList } from '@/lib/permissions'
+import { concedeConDependencias, evaluatePermissionList } from '@/lib/permissions'
 import { filaConcede, permisosConocidos } from '@/lib/permisosDelRol'
 
 const SQL = readFileSync(
@@ -31,7 +31,8 @@ describe('migración «Editar datos de la sucursal»: a quién se lo da', () => 
   it.each([
     ['heredada', 0, (p: string) => filaConcede(StaffRole.MANAGER, heredada([p]) as any, 'venues:manage')],
     ['exacta', 1, (p: string) => filaConcede(StaffRole.MANAGER, exacta([p]) as any, 'venues:manage')],
-    ['conjunto', 2, (p: string) => evaluatePermissionList([p], 'venues:manage')],
+    // El conjunto se mide con el cálculo con que se escribió la migración (ya aplicada); desde hz:58b9ff48:D2 un conjunto es lista exacta.
+    ['conjunto', 2, (p: string) => concedeConDependencias([p], 'venues:manage')],
   ])('%s: el disparo es exactamente lo que concede venues:manage sin cubrir ya el permiso nuevo', (_tipo, i, concede) => {
     const esperado = candidatos.filter(p => concede(p) && !cubre(p)).sort()
     expect([...disparos[i as number]].sort()).toEqual(esperado)

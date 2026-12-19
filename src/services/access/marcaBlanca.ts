@@ -5,7 +5,7 @@
  */
 import { StaffRole, type Prisma } from '@prisma/client'
 import { quitarDeLista } from '../../lib/permisosDelRol'
-import { evaluatePermissionList, permissionListGrants } from '../../lib/permissions'
+import { concedeConDependencias, permissionListGrants } from '../../lib/permissions'
 
 /**
  * Feature access configuration from white-label module config
@@ -273,14 +273,14 @@ export function operaConTodosLosPermisos(access: { apagadosPorMarcaBlanca?: stri
 
 /**
  * Cómo autoriza el asistente sobre la lista de `getUserAccess`: lista exacta, tal cual; si no, vuelve a sumar dependencias
- * (`evaluatePermissionList`), como siempre, salvo lo que la sucursal le apaga al puesto (`apagados`, que `getUserAccess` sólo
+ * (`concedeConDependencias`), como siempre, salvo lo que la sucursal le apaga al puesto (`apagados`, que `getUserAccess` sólo
  * llena con «Todos los permisos»): ahí el asistente contesta como el panel y el MCP (hz:1d10e3f9:D5). Con piezas sueltas `apagados`
  * llega vacío y nada cambia.
  */
 export function concedeElAsistente(lista: string[], exacta: boolean, apagados: readonly string[], permiso: string): boolean {
   if (exacta) return permissionListGrants(lista, permiso)
-  // Mismo orden que antes de D5: sin nada apagado, sólo `evaluatePermissionList` (y lo que concede directo siempre lo concede también).
-  return evaluatePermissionList(lista, permiso) && (!apagados.includes(permiso) || permissionListGrants(lista, permiso))
+  // Mismo orden que antes de D5: sin nada apagado, sólo el cálculo viejo (y lo que concede directo siempre lo concede también).
+  return concedeConDependencias(lista, permiso) && (!apagados.includes(permiso) || permissionListGrants(lista, permiso))
 }
 
 /**

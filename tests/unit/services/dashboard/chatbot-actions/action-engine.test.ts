@@ -43,14 +43,15 @@ const mockPrisma = prisma as unknown as {
 // Mock hasPermission
 // ---------------------------------------------------------------------------
 
+// El asistente con una lista que no es exacta usa el cálculo viejo con dependencias (`concedeConDependencias`, hz:58b9ff48:D2).
 jest.mock('@/lib/permissions', () => ({
   hasPermission: jest.fn(),
-  evaluatePermissionList: jest.fn(),
+  concedeConDependencias: jest.fn(),
 }))
 
-import { evaluatePermissionList, hasPermission } from '@/lib/permissions'
+import { concedeConDependencias, hasPermission } from '@/lib/permissions'
 const mockHasPermission = hasPermission as jest.Mock
-const mockEvaluatePermissionList = evaluatePermissionList as jest.Mock
+const mockEvaluatePermissionList = concedeConDependencias as jest.Mock
 
 jest.mock('@/services/dashboard/activity-log.service', () => ({
   logAction: jest.fn(),

@@ -3,7 +3,7 @@ import { loQueNecesita, losQueLoNecesitan } from './dependenciasDelEditor'
 import {
   DEFAULT_PERMISSIONS,
   PERMISSION_DEPENDENCIES,
-  evaluatePermissionList,
+  concedeConDependencias,
   expandWildcards,
   getAllIndividualPermissions,
   getAllValidPermissions,
@@ -226,7 +226,7 @@ export function filaComoListaExacta(fila: FilaDeRol, lista: string[]): FilaDeRol
  */
 export function filaConcedeElCatalogoDeSucursal(role: StaffRole, fila: FilaDeRol | null | undefined, permiso: string): boolean {
   if (!fila) return role !== StaffRole.SUPERADMIN && filaConcede(role, null, permiso)
-  if (!esListaExacta(fila)) return evaluatePermissionList(fila.permissions, permiso) && filaConcede(role, fila, permiso)
+  if (!esListaExacta(fila)) return concedeConDependencias(fila.permissions, permiso) && filaConcede(role, fila, permiso)
   return role === StaffRole.SUPERADMIN ? nombraLaCasillaDelCatalogo(fila.exactPermissions, permiso) : filaConcede(role, fila, permiso)
 }
 
@@ -247,9 +247,14 @@ export function nombraLaCasillaDelCatalogo(lista: Iterable<string>, permiso: str
  */
 export function listaDeLaTpv(role: StaffRole, fila: FilaDeRol | null | undefined): string[] {
   const efectivos = efectivosDeFila(role, fila)
-  const deAccion = esListaExacta(fila) ? efectivos.filter(p => p.startsWith('*:') && p !== '*:*') : []
-  if (deAccion.length === 0) return expandWildcards(efectivos)
-  return [...new Set([...expandWildcards(efectivos).filter(p => !deAccion.includes(p)), ...abrirComodines(deAccion)])].sort()
+  return esListaExacta(fila) ? literalesDeListaExacta(efectivos) : expandWildcards(efectivos)
+}
+
+/** Una lista exacta (puesto o Conjunto de Permisos) en nombres literales para la TPV: `expandWildcards` y cada `*:acción` abierto. */
+export function literalesDeListaExacta(lista: string[]): string[] {
+  const deAccion = lista.filter(p => p.startsWith('*:') && p !== '*:*')
+  if (deAccion.length === 0) return expandWildcards(lista)
+  return [...new Set([...expandWildcards(lista).filter(p => !deAccion.includes(p)), ...abrirComodines(deAccion)])].sort()
 }
 
 /**
