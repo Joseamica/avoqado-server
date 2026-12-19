@@ -77,7 +77,10 @@ export const TpvCommandSourceSchema = z.enum([
   'BULK_OPERATION', // Part of bulk operation
 ])
 
-export const GeofenceActionSchema = z.enum(['LOCK', 'UNLOCK', 'MAINTENANCE_MODE', 'ALERT'])
+// Sólo órdenes de la terminal (TpvCommandType): la regla las guarda en onEnter/onExit. «ALERT» no lo era y daba 500 (hz:134370aa:D2).
+export const GeofenceActionSchema = z.enum(['LOCK', 'UNLOCK', 'MAINTENANCE_MODE'], {
+  errorMap: () => ({ message: 'La acción debe ser LOCK, UNLOCK o MAINTENANCE_MODE' }),
+})
 
 export const GeofenceTriggerTypeSchema = z.enum(['ENTER', 'EXIT', 'DWELL'])
 
