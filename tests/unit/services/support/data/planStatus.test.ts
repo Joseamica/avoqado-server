@@ -456,6 +456,21 @@ describe('coherencia #4: el plan nuevo que manda', () => {
     )
   })
 
+  // Ola r6 (M): «sigue hasta» (ya no se renueva) nunca tapa la frase del reembolso o la disputa de esa compra.
+  it('(ola r6, M) sin renovar pero con un reembolso o una disputa: la frase de la disputa', () => {
+    const sinRenovar = (paymentIssue: PlanOrigin['paymentIssue']) =>
+      ({
+        ...v2({ currentPeriodEnd: D('2026-12-03'), paymentIssue }),
+        planesLibres: true,
+        obligacion: null,
+        finDeGracia: D('2026-12-06'),
+      }) as PlanState
+    expect(text(sinRenovar(null))).toBe('Plan de Café de Prueba (corte 14:32): Plus. Tu plan Plus sigue hasta el 6-dic-2026.')
+    expect(text(sinRenovar('DISPUTE'))).toBe(
+      'Plan de Café de Prueba (corte 14:32): Plus. Un reembolso o una disputa afectó el pago de esta compra. Estamos revisando su acceso. Las funciones pagadas por otras compras se conservan.',
+    )
+  })
+
   it.each([
     ['PRUEBA', 'Tu prueba termina el 3-dic-2026.'],
     ['CORTESIA', 'Tu plan Plus es de cortesía hasta el 3-dic-2026.'],

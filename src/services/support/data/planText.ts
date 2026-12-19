@@ -140,8 +140,15 @@ function planText(scope: DataScope, state: PlanData): Rendered {
   const free: Nombre = () => t.text(nombres.FREE)
   const line = `Plan de ${t.text(scope.venueName)} (corte ${t.time(scope.now)}): ${tier()}.`
   // Ola r5 (A): su plan con tarjeta ya no se renueva (lo canceló en sus 3 días) pero sigue con acceso: hasta cuándo, como «Tu plan».
+  // Ola r6 (M): un reembolso o una disputa de esa compra se dice antes (la frase de `planSentence`).
   const sinRenovar = () =>
-    v2 && state.planesLibres && !state.grandfathered && state.obligacion === null && !origin.cancelAt && state.finDeGracia
+    v2 &&
+    state.planesLibres &&
+    !state.grandfathered &&
+    !origin.paymentIssue &&
+    state.obligacion === null &&
+    !origin.cancelAt &&
+    state.finDeGracia
       ? `Tu plan ${tier()} sigue hasta el ${t.date(state.finDeGracia)}.`
       : null
   const sentence = fallo ? noPudimos(fallo) : (sinRenovar() ?? planSentence(t, state, origin, tier, free, scope.now) ?? cobrando())
