@@ -382,10 +382,12 @@ export async function reconcileHybridBatch() {
         attempt: row.attemptCount + 1,
       })
       // Codex b1e r1 #4: la primera factura de un plan v2 pagada y sin entregar pasado su plazo abre su caso de dinero. Su falla no frena
-      // el lote: la siguiente vuelta lo repite.
-      await import('@/services/planesLibres/barrido.service')
-        .then(m => m.abrirCasoDeCompraPagadaSinEntregar(row.venueId, row.id, code))
-        .catch(detectorError => logger.warn('Hybrid purchase money-case check failed', { purchaseId: row.id, error: detectorError }))
+      // el lote: la siguiente vuelta lo repite. Ola r13 (B): la de una compra ya entregada pide un contrato v2 (y la marca); sin ella no
+      // se busca. La primera factura sí: el primer plan v2 que se compra todavía no tiene contrato ni marca.
+      if (conMarca || row.status !== 'COMPLETED')
+        await import('@/services/planesLibres/barrido.service')
+          .then(m => m.abrirCasoDeCompraPagadaSinEntregar(row.venueId, row.id, code))
+          .catch(detectorError => logger.warn('Hybrid purchase money-case check failed', { purchaseId: row.id, error: detectorError }))
     }
   }
 }

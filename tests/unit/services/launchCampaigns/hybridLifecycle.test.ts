@@ -638,6 +638,36 @@ describe('(Codex b1e r1 #4) la primera factura pagada de un plan v2 que no se en
   })
 })
 
+// Ola r13 (B): la renovación pagada sin entregar de una compra YA entregada sólo existe con un contrato v2 (y la marca): sin ningún negocio
+// con la marca, que el reintento de una compra entregada falle no lee nada más, como develop.
+it('🔴 (ola r13, B) sin la marca, el reintento fallido de una compra ENTREGADA no busca su contrato v2; con la marca, sí', async () => {
+  const lote = () => {
+    prismaMock.hybridPurchase.findMany.mockResolvedValue([
+      { id: 'purchase', venueId: 'venue', status: 'COMPLETED', nextAttemptAt: new Date(0), attemptCount: 1 },
+    ])
+    prismaMock.hybridPurchase.updateMany.mockResolvedValue({ count: 1 })
+    prismaMock.hybridPurchase.findUnique
+      .mockClear()
+      .mockResolvedValue({ ...purchase, status: 'COMPLETED', stripeSubscriptionId: 'sub', initialInvoiceId: 'in_first' })
+    retrieveSub.mockResolvedValue({ latest_invoice: 'in_renewal' })
+    deliver.mockRejectedValue(new Error('Stripe caído'))
+    prismaMock.hybridContract.findFirst.mockClear().mockResolvedValue(null)
+  }
+  prismaMock.venue.findFirst.mockResolvedValue(null)
+  lote()
+  await reconcileHybridBatch()
+  expect(prismaMock.hybridPurchase.findUnique).toHaveBeenCalledTimes(1) // la de develop (conciliar la compra)
+  expect(prismaMock.hybridContract.findFirst).not.toHaveBeenCalled()
+
+  prismaMock.venue.findFirst.mockResolvedValue({ id: 'venue_con_marca' })
+  lote()
+  await reconcileHybridBatch()
+  await new Promise(r => setImmediate(r))
+  expect(prismaMock.hybridContract.findFirst).toHaveBeenCalledWith(
+    expect.objectContaining({ where: { purchaseId: 'purchase', venueId: 'venue', planId: { not: null } } }),
+  )
+})
+
 // Ola r6 (A, revisión r5 Important = Codex b1e r4 #2): el aviso `invoice.payment_failed` de una renovación v2 se perdió; el conciliador de
 // cada 15 min ve la factura de ciclo abierta con un intento rechazado y deja el mismo aviso (idempotente) para que salga «Pagar ahora».
 describe('(ola r6, A) la renovación rechazada con el aviso de Stripe perdido', () => {
