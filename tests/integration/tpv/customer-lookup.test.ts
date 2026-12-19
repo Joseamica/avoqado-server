@@ -234,6 +234,29 @@ describe('TPV Customer Lookup - Integration Tests', () => {
       expect(results).toHaveLength(0)
     })
 
+    // hz:575c6f3a:D3: el teléfono GUARDADO con espacios, guiones o «+52» también se encuentra tecleado junto (la regla del panel).
+    it('encuentra una ficha guardada con espacios o «+52» tecleando el número de otra forma (hz:575c6f3a:D3)', async () => {
+      const guardadas = await Promise.all([
+        prisma.customer.create({ data: { venueId: testVenueId, firstName: 'ConEspacios', phone: '55 5444 3322' } }),
+        prisma.customer.create({ data: { venueId: testVenueId, firstName: 'ConLada', phone: '+52 (55) 5777-1100' } }),
+      ])
+      const nombres = (r: { firstName: string | null }[]) => r.map(c => c.firstName)
+      try {
+        expect(nombres(await customerTpvService.searchCustomers(testVenueId, '5554443322'))).toEqual(['ConEspacios'])
+        expect(nombres(await customerTpvService.searchCustomers(testVenueId, '+52 555 444 3322'))).toEqual(['ConEspacios'])
+        expect(nombres(await customerTpvService.searchCustomers(testVenueId, '5557771100'))).toEqual(['ConLada'])
+        expect(nombres(await customerTpvService.findCustomerByPhone(testVenueId, '5554443322'))).toEqual(['ConEspacios'])
+        expect(nombres(await customerTpvService.findCustomerByPhone(testVenueId, '55 5777 1100'))).toEqual(['ConLada'])
+        // Lo de siempre sigue igual: un pedazo del número y una búsqueda corta.
+        expect(nombres(await customerTpvService.searchCustomers(testVenueId, '5444'))).toEqual(['ConEspacios'])
+        expect(nombres(await customerTpvService.findCustomerByPhone(testVenueId, '555', 10))).toEqual(
+          expect.arrayContaining(['María', 'Carlos']),
+        )
+      } finally {
+        await prisma.customer.deleteMany({ where: { id: { in: guardadas.map(g => g.id) } } })
+      }
+    })
+
     it('should return results with customer group info', async () => {
       const results = await customerTpvService.searchCustomers(testVenueId, 'María')
 
