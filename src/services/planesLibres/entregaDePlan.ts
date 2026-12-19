@@ -19,7 +19,8 @@ import { clasificarEstado } from '@/services/access/obligacionesDeCobro'
 import { topeDeUsuarios } from '@/services/access/seatCap.service'
 import { writeLegacyActivityAuditTx } from '@/services/activityAudit.service'
 import { stripe, STRIPE_DENTRO_DEL_CANDADO, stripeAfirmaQueNoExiste } from '@/services/stripe.service'
-import { ajustarEquipoEn, sincronizarTierDelNegocio, terminarContratoLocal } from './contratoLocal.service'
+import { PLANES_LIBRES_LISTOS } from '@/services/billing/planesLibresListos'
+import { ajustarEquipoEn, marcarSeleccionDeLaCompraUsada, sincronizarTierDelNegocio, terminarContratoLocal } from './contratoLocal.service'
 import { tomarCandadosDelPlan } from './planQueManda'
 
 type Tope = number | null
@@ -109,9 +110,11 @@ export async function entregarElCambioDePlan(tx: Prisma.TransactionClient, e: Ca
   })
   await sincronizarTierDelNegocio(tx, venueId, ahora, { conContratoNuevo: true })
   const topeDespues = await topeDeUsuarios(venueId, ahora, tx)
-  const recortados = baja(e.topeAntes, topeDespues)
-    ? await ajustarEquipoEn(tx, venueId, { cap: topeDespues, keepStaffVenueIds: e.keepStaffVenueIds })
-    : 0
+  const recorta = baja(e.topeAntes, topeDespues)
+  const recortados = recorta ? await ajustarEquipoEn(tx, venueId, { cap: topeDespues, keepStaffVenueIds: e.keepStaffVenueIds }) : 0
+  // Ola r8 (C): la selección se aplica una vez; si la aplicó esta entrega, el recorte de después ya no la vuelve a aplicar.
+  if (recorta && e.keepStaffVenueIds?.length && PLANES_LIBRES_LISTOS)
+    await marcarSeleccionDeLaCompraUsada(tx, e.purchaseId, e.keepStaffVenueIds, ahora)
   await writeLegacyActivityAuditTx(tx, {
     staffId: e.staffId,
     venueId,

@@ -556,12 +556,16 @@ describe('C1: cambiarElPlan exportado y genérico (r7 #11, r8 #8, r13 #1, r7 #10
     const nuevo = { fuente: 'LOCAL', contratoId: 'cprepago', seatCap: 2 }
     ;(topeDeUsuarios as jest.Mock).mockReset().mockResolvedValueOnce(null)
     ;(topeYContrato as jest.Mock).mockResolvedValueOnce({ cap: 2, nuevo })
-    ;(seleccionPorAplicar as jest.Mock).mockResolvedValueOnce({ contratoId: 'cprepago', keep: ['sv_cajera'] })
+    ;(seleccionPorAplicar as jest.Mock).mockResolvedValueOnce({ fuente: 'LOCAL', contratoId: 'cprepago', keep: ['sv_cajera'] })
     await cambiarElPlan(VENUE, async () => ({ daCobertura: false }), sinNada)
     expect(topeYContrato).toHaveBeenCalledWith(VENUE, tx)
     expect(seleccionPorAplicar).toHaveBeenCalledWith(tx, nuevo)
     expect(ajustarEquipoEn).toHaveBeenCalledWith(tx, VENUE, { cap: 2, keepStaffVenueIds: ['sv_cajera'] })
-    expect(marcarSeleccionUsada).toHaveBeenCalledWith(tx, 'cprepago', expect.any(Date))
+    expect(marcarSeleccionUsada).toHaveBeenCalledWith(
+      tx,
+      { fuente: 'LOCAL', contratoId: 'cprepago', keep: ['sv_cajera'] },
+      expect.any(Date),
+    )
 
     jest.clearAllMocks()
     ;(topeDeUsuarios as jest.Mock).mockReset().mockResolvedValueOnce(null)

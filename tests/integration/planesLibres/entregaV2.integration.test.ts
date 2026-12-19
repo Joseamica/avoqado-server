@@ -49,6 +49,7 @@ jest.mock('@/services/billing/planesLibresListos', () => ({
 import { reconcileHybridInvoice } from '@/services/launchCampaigns/hybridDelivery.service'
 import { handleHybridStripeEvent, reconcileHybridBatch } from '@/services/launchCampaigns/hybridLifecycle.service'
 import * as avisosDelPlan from '@/services/planesLibres/avisosDelPlan.service'
+import { vigilarNegocio } from '@/services/planesLibres/vigilante.service'
 import { provisionHybridPurchase } from '@/services/launchCampaigns/hybridProvision.service'
 import { REPARTO_V1 } from '@/services/access/repartoDePlanes'
 import { crearContratoLocal, sincronizarTierDelNegocio, type NuevoContratoLocal } from '@/services/planesLibres/contratoLocal.service'
@@ -697,6 +698,75 @@ describe('E3 · la entrega de BASICO_2', () => {
       await vencer()
       await reconcileHybridBatch()
       expect(await casos()).toHaveLength(1)
+    } finally {
+      mockListos = false
+    }
+  })
+
+  // Ola r8 (C, Codex coherencia r6 #1): el FOUNDER regala Premium (sin límite de usuarios) y la DUEÑA compra un Básico de 3 eligiendo
+  // quién se queda. La entrega no recorta (manda la cortesía). Cuando la cortesía vence, el vigilante recorta al tope del Básico con la
+  // elección de esa compra, una vez. Apagado, como develop: la regla automática (sin elección).
+  it('(ola r8, C) Básico comprado bajo una cortesía Premium con «quién se queda»: al vencer la cortesía se quedan los que eligió', async () => {
+    const escenario = async () => {
+      const venueId = await negocio()
+      const team = await equipo(venueId)
+      // La regla automática se quedaría con ana y beto (nadie ha entrado: el orden es el de alta); ella eligió a beto y carlos.
+      const c = await compraDeBasico(venueId, { keep: [team.beto, team.carlos] })
+      const cortesia = await darLocal(
+        local(venueId, c.numero, {
+          tipo: 'CORTESIA',
+          planId: 'PREMIUM',
+          featureCodes: [...REPARTO_V1.PREMIUM],
+          startsAt: new Date(Date.now() - 40 * DIA),
+        }),
+      )
+      await aprovisionar(venueId, c.purchaseId)
+      await expect(reconcileHybridInvoice(venueId, c.purchaseId, c.invoiceId)).resolves.toMatchObject({ status: 'ACTIVE' })
+      expect(await prisma.staffVenue.count({ where: { venueId, active: true } })).toBe(4)
+      // La cortesía venció hace 10 días (su gracia y el día de espera del vigilante ya pasaron).
+      const vencio = new Date(Date.now() - 10 * DIA)
+      await prisma.contratoLocal.update({ where: { id: cortesia.id }, data: { endsAt: vencio } })
+      await prisma.capabilityGrant.updateMany({ where: { localContractId: cortesia.id }, data: { endsAt: vencio } })
+      return { venueId, team, c }
+    }
+    const activos = async (venueId: string) =>
+      (await prisma.staffVenue.findMany({ where: { venueId, active: true }, select: { id: true }, take: 10 })).map(a => a.id).sort()
+    const usada = (purchaseId: string) => prisma.hybridBillingOperation.count({ where: { purchaseId, step: 'SELECCION_USADA' } })
+
+    // Apagado, como develop: la regla automática.
+    const off = await escenario()
+    expect(await vigilarNegocio(off.venueId)).toBe(true)
+    expect(await activos(off.venueId)).toEqual([off.team.owner, off.team.ana, off.team.beto].sort())
+    expect(await usada(off.c.purchaseId)).toBe(0)
+
+    mockListos = true
+    try {
+      const on = await escenario()
+      expect(await vigilarNegocio(on.venueId)).toBe(true)
+      expect(await activos(on.venueId)).toEqual([on.team.owner, on.team.beto, on.team.carlos].sort())
+      expect(await usada(on.c.purchaseId)).toBe(1)
+      // Una vez: la DUEÑA vuelve a activar a ana en lugar de carlos y la siguiente pasada no le vuelve a aplicar la elección vieja.
+      await prisma.staffVenue.update({ where: { id: on.team.carlos }, data: { active: false } })
+      await prisma.staffVenue.update({ where: { id: on.team.ana }, data: { active: true } })
+      expect(await vigilarNegocio(on.venueId)).toBe(false)
+      expect(await activos(on.venueId)).toEqual([on.team.owner, on.team.ana, on.team.beto].sort())
+    } finally {
+      mockListos = false
+    }
+  })
+
+  it('(ola r8, C) la entrega que recorta con «quién se queda» la deja usada (el recorte de después no la vuelve a aplicar)', async () => {
+    mockListos = true
+    try {
+      const venueId = await negocio()
+      const team = await equipo(venueId)
+      const c = await compraDeBasico(venueId, { keep: [team.ana, team.beto] })
+      // Desde una prueba de Pro (sin límite): la entrega baja el tope a 3 y recorta con la elección.
+      await darLocal(local(venueId, c.numero, { tipo: 'PRUEBA', planId: 'PRO' }))
+      await aprovisionar(venueId, c.purchaseId)
+      await expect(reconcileHybridInvoice(venueId, c.purchaseId, c.invoiceId)).resolves.toMatchObject({ status: 'ACTIVE' })
+      expect(await prisma.staffVenue.count({ where: { venueId, active: true } })).toBe(3)
+      expect(await prisma.hybridBillingOperation.count({ where: { purchaseId: c.purchaseId, step: 'SELECCION_USADA' } })).toBe(1)
     } finally {
       mockListos = false
     }

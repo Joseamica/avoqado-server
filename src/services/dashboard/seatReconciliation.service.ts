@@ -348,22 +348,29 @@ export async function executeSeatReconciliation(
     // An explicit choice (the one a hybrid checkout carried) wins over the pending one; empty means "none given". Codex b1b r31 #5: not
     // under a LOCAL contract: it was made for what that purchase left (Free), and would turn off someone who fits in the prueba.
     // C1 (r7 #10, r9 #6): under a LOCAL contract, the choice that contract carries (once), read from the contract that gave this cap.
-    const sel = nuevo?.fuente === 'LOCAL' ? await seleccionPorAplicar(tx, nuevo) : null
+    // Ola r8 (C, Codex coherencia r6 #1): under a v2 card plan (planes libres on), after an explicit choice, the one its purchase carried
+    // (once): bought under an unlimited courtesy, the delivery trimmed nobody and the choice waits for the courtesy to end.
+    const sel =
+      nuevo?.fuente === 'LOCAL' || (nuevo?.fuente === 'HIBRIDO' && !options.keepStaffVenueIds?.length)
+        ? await seleccionPorAplicar(tx, nuevo)
+        : null
     const keep =
       nuevo?.fuente === 'LOCAL'
         ? (sel?.keep ?? [])
         : options.keepStaffVenueIds?.length
           ? options.keepStaffVenueIds
-          : !anotherPlanGoverns && Array.isArray(pending?.keepStaffVenueIds)
-            ? pending.keepStaffVenueIds
-            : []
+          : sel
+            ? sel.keep
+            : !anotherPlanGoverns && Array.isArray(pending?.keepStaffVenueIds)
+              ? pending.keepStaffVenueIds
+              : []
     // D8 parada 7: las invitaciones que alguien esté aceptando se esperan, como develop.
     // Cleared once handled, so a re-delivered webhook (or a manual re-run) is a safe no-op. Before the audit row, as develop: a
     // selection the owner saves meanwhile waits for this row and is kept (Codex b1b r27 #1).
     const result = await ajustar(tx, venueId, cap, keep, 'esperar', async () => {
       if (pending) await tx.venue.update({ where: { id: venueId }, data: { pendingSeatReconciliation: null as unknown as object } })
     })
-    if (sel) await marcarSeleccionUsada(tx, sel.contratoId, new Date())
+    if (sel) await marcarSeleccionUsada(tx, sel, new Date())
     return { cap, ...result }
   })
 

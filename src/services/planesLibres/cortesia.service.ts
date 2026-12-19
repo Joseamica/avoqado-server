@@ -97,7 +97,7 @@ export async function cambiarElPlan<R extends { daCobertura: boolean; funcionesD
       if (baja(topeAntes, topeDespues)) {
         const sel = await seleccionPorAplicar(tx, nuevo)
         await ajustarEquipoEn(tx, venueId, { cap: topeDespues, ...(sel ? { keepStaffVenueIds: sel.keep } : {}) })
-        if (sel) await marcarSeleccionUsada(tx, sel.contratoId, new Date())
+        if (sel) await marcarSeleccionUsada(tx, sel, new Date())
       }
       return resultado
     },
