@@ -355,6 +355,8 @@ export async function getTeamMember(venueId: string, teamMemberId: string, veElP
       },
       // Huella (hz:45c542ef:D1): `select` explícito. La plantilla cifrada NUNCA sale al DASHBOARD.
       plantillaDactilar: { select: { revision: true, registradaAt: true, registradaPorNombre: true, quitadaAt: true } },
+      // Su conjunto de permisos, como en la lista: sin él la ficha no deja quitarlo (hz:30cef9bc:D5).
+      permissionSet: { select: { id: true, name: true } },
     },
   })
 
@@ -433,6 +435,8 @@ export async function getTeamMember(venueId: string, teamMemberId: string, veElP
     totalTips,
     totalOrders,
     averageRating,
+    permissionSetId: staffVenue.permissionSet?.id ?? null,
+    permissionSetName: staffVenue.permissionSet?.name ?? null,
     venue,
     currentAssignments,
     // Sólo si está vigente (una constancia de quitada no cuenta). Nunca la plantilla.
