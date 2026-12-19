@@ -90,29 +90,22 @@ const abierta = (f: Stripe.Invoice | string | null | undefined): f is Stripe.Inv
  * ese contrato: la renovación de otro, pasada de sus propios 3 días, nunca se ofrece aunque una cortesía siga en su gracia.
  */
 async function facturaDeLaRenovacion(venueId: string, contratoId: string) {
-  const contratos = await prisma.hybridContract.findMany({
+  const c = await prisma.hybridContract.findFirst({
     where: { id: contratoId, venueId, endedAt: null, planId: { not: null }, purchase: { status: 'COMPLETED' } },
     select: { purchaseId: true, stripeSubscriptionId: true },
-    orderBy: { id: 'asc' },
-    take: 10,
   })
-  const vistas = new Set<string>()
-  for (const c of contratos) {
-    if (vistas.has(c.purchaseId)) continue
-    vistas.add(c.purchaseId)
-    // El error del conciliador de un contrato no deja a la dueña sin pagar: sigue con el siguiente y con su apunte (el conciliador de
-    // cada 5 min lo reintenta).
-    try {
-      if ((await reconcileHybridPurchase(venueId, c.purchaseId)).status !== 'RENEWAL_PENDING') continue
-      const sub = await stripe.subscriptions.retrieve(c.stripeSubscriptionId, { expand: ['latest_invoice'] })
-      if (abierta(sub.latest_invoice)) return { purchaseId: c.purchaseId, factura: sub.latest_invoice }
-    } catch (error) {
-      logger.warn('Pagar ahora: no se pudo revisar la renovación de un contrato; sigo con lo demás', {
-        venueId,
-        purchaseId: c.purchaseId,
-        error: error instanceof Error ? error.message : String(error),
-      })
-    }
+  if (!c) return null
+  // El error del conciliador no deja a la dueña sin pagar: sigue con su apunte (el conciliador de cada 5 min lo reintenta).
+  try {
+    if ((await reconcileHybridPurchase(venueId, c.purchaseId)).status !== 'RENEWAL_PENDING') return null
+    const sub = await stripe.subscriptions.retrieve(c.stripeSubscriptionId, { expand: ['latest_invoice'] })
+    if (abierta(sub.latest_invoice)) return { purchaseId: c.purchaseId, factura: sub.latest_invoice }
+  } catch (error) {
+    logger.warn('Pagar ahora: no se pudo revisar la renovación de un contrato; sigo con lo demás', {
+      venueId,
+      purchaseId: c.purchaseId,
+      error: error instanceof Error ? error.message : String(error),
+    })
   }
   return null
 }

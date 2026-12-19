@@ -138,10 +138,8 @@ beforeEach(() => {
     const hit = compras.filter(c => cumple(c, where)).sort((a, b) => b.createdAt - a.createdAt)
     return hit[0] ?? null
   })
-  prismaMock.hybridContract.findMany.mockImplementation(async ({ take }: any) => {
-    if (take === undefined) throw new Error('findMany sin tope')
-    return contratos
-  })
+  // Ola r6 (N): el contrato de la obligación es uno solo: una lectura por su id.
+  prismaMock.hybridContract.findFirst.mockImplementation(async () => contratos[0] ?? null)
   prismaMock.activityLog.create.mockResolvedValue({})
   mockReconcile.mockResolvedValue({ status: 'ACTIVE' })
   mockCerrar.mockImplementation(async (_v: string, id: string) => {
@@ -196,7 +194,8 @@ describe('«Pagar ahora» en los 3 días (E8)', () => {
       }),
     )
     // Sólo el contrato de la obligación (ola r5, B), vivo, v2 y con su compra ya entregada.
-    expect(prismaMock.hybridContract.findMany).toHaveBeenCalledWith(
+    expect(prismaMock.hybridContract.findMany).not.toHaveBeenCalled()
+    expect(prismaMock.hybridContract.findFirst).toHaveBeenCalledWith(
       expect.objectContaining({
         where: { id: 'hc_ren', venueId: VENUE, endedAt: null, planId: { not: null }, purchase: { status: 'COMPLETED' } },
       }),
