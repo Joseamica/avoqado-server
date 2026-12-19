@@ -17,7 +17,12 @@ import { finDelSegundoDeLaFrontera } from './hybridPlanCatchUp'
 import { cicloDeLaFactura } from './cicloDeLaFactura'
 import { detectarPagadaAparteDespues } from '@/services/billing/pagadaAparteQueElPlanDa'
 import { PLANES_LIBRES_LISTOS } from '@/services/billing/planesLibresListos'
-import { cobroEnCursoSiVencio, GRACIA_DIAS, TIMEOUT_CON_ESPERA_DEL_CANDADO_MS } from '@/services/planesLibres/planQueManda'
+import {
+  cobroEnCursoSiVencio,
+  finDeLaGraciaPagada,
+  GRACIA_DIAS,
+  TIMEOUT_CON_ESPERA_DEL_CANDADO_MS,
+} from '@/services/planesLibres/planQueManda'
 import { antesDeEntregarUnPlan, contratosV2DeOrigenTerminados, entregarElCambioDePlan } from '@/services/planesLibres/entregaDePlan'
 
 const idOf = (value: string | { id: string } | null | undefined) => (typeof value === 'string' ? value : value?.id)
@@ -91,6 +96,12 @@ async function reconcileInvoice(venueId: string, purchaseId: string, invoiceId: 
   const esV2 = purchase.contracts.every(contract => contract.planId)
   const sigueEnSuGracia = sub.status === 'canceled' && esV2 && (purchase.status === 'COMPLETED' || invoice.status === 'paid')
   if (sigueEnSuGracia && invoice.status !== 'paid') {
+    // Ola r8 (B, Codex b1e r6 #2): con planes libres prendido, la gracia la dan sus periodos pagados (el lector común), no sus
+    // concesiones: un plan que sólo sube el tope de usuarios no tiene ninguna y salía ENDED sin recuperar el aviso del rechazo.
+    if (PLANES_LIBRES_LISTOS) {
+      const fin = await finDeLaGraciaPagada(venueId, sub.id, new Date())
+      return fin ? { status: 'GRACE_PERIOD', accessUntil: fin.toISOString() } : { status: 'ENDED' }
+    }
     // Lo que de verdad pasa (menor 1 de la revisión): sus concesiones dan acceso hasta el fin de la gracia; ENDED sólo cuando ya pasó.
     const ultima = await prisma.capabilityGrant.findFirst({
       where: { venueId, contractId: { in: purchase.contracts.map(contract => contract.id) }, revokedAt: null },

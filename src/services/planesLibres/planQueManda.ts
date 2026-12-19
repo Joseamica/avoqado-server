@@ -573,12 +573,35 @@ export async function pagadoPorAdelantado(
   ahora: Date,
   db: Db = prisma,
 ): Promise<Array<{ planId: string; stripeSubscriptionId: string; hasta: Date }>> {
+  return (await ultimosPeriodosValidos(venueId, ahora, db)).filter(p => p.hasta > ahora)
+}
+
+/**
+ * Ola r8 (B, Codex b1e r6 #2): hasta cuándo da acceso lo pagado de la suscripción de un plan v2 vivo, con la gracia (el fin de su último
+ * periodo VÁLIDO + GRACIA_DIAS), o null si ya pasó. El mismo lector que el estado común: no depende de que el plan traiga funciones
+ * (un plan que sólo sube el tope de usuarios no tiene concesiones). Estricto.
+ */
+export async function finDeLaGraciaPagada(
+  venueId: string,
+  stripeSubscriptionId: string,
+  ahora: Date,
+  db: Db = prisma,
+): Promise<Date | null> {
+  const fin = (await ultimosPeriodosValidos(venueId, ahora, db))
+    .filter(p => p.stripeSubscriptionId === stripeSubscriptionId)
+    .map(p => masGracia(p.hasta))
+    .sort((a, b) => b.getTime() - a.getTime())[0]
+  return fin && fin > ahora ? fin : null
+}
+
+/** Cada contrato de plan v2 vivo con el fin de su último periodo válido que el lector ve (los que terminan en la gracia, también). */
+async function ultimosPeriodosValidos(venueId: string, ahora: Date, db: Db) {
   const lectura = lecturaPara({})
   const l = (await leerLote([venueId], ahora, db, false, lectura)).get(venueId) as Leido
   exigir(lectura, [venueId], {})
   return l.hibridos.flatMap(c => {
     const hasta = c.periodos.reduce<Date | null>((m, p) => (!m || p.endsAt > m ? p.endsAt : m), null)
-    return hasta && hasta > ahora ? [{ planId: c.planId, stripeSubscriptionId: c.stripeSubscriptionId, hasta }] : []
+    return hasta ? [{ planId: c.planId, stripeSubscriptionId: c.stripeSubscriptionId, hasta }] : []
   })
 }
 

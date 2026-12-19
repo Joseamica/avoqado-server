@@ -48,6 +48,7 @@ jest.mock('@/services/billing/planesLibresListos', () => ({
 }))
 import { reconcileHybridInvoice } from '@/services/launchCampaigns/hybridDelivery.service'
 import { handleHybridStripeEvent, reconcileHybridBatch } from '@/services/launchCampaigns/hybridLifecycle.service'
+import * as avisosDelPlan from '@/services/planesLibres/avisosDelPlan.service'
 import { provisionHybridPurchase } from '@/services/launchCampaigns/hybridProvision.service'
 import { REPARTO_V1 } from '@/services/access/repartoDePlanes'
 import { crearContratoLocal, sincronizarTierDelNegocio, type NuevoContratoLocal } from '@/services/planesLibres/contratoLocal.service'
@@ -167,8 +168,18 @@ const apunte = (venueId: string, o: { estado: string; planId: string; publicatio
  */
 async function compraDeBasico(
   venueId: string,
-  o: { anual?: boolean; inicio?: number; fin?: number; pagada?: boolean; cobroAlVencerId?: string; keep?: string[] } = {},
+  o: {
+    anual?: boolean
+    inicio?: number
+    fin?: number
+    pagada?: boolean
+    cobroAlVencerId?: string
+    keep?: string[]
+    /** Ola r8 (B): las funciones del plan (un plan que sólo sube el tope de usuarios no trae ninguna). */
+    funciones?: string[]
+  } = {},
 ) {
+  const funciones = o.funciones ?? BASICO
   const key = unico('hy').replace(/-/g, '')
   const ahora = Math.floor(Date.now() / 1000)
   const inicio = o.inicio ?? ahora
@@ -204,7 +215,7 @@ async function compraDeBasico(
       name: key,
       definition,
       definitionHash: 'e'.repeat(64),
-      includedFeatureCodes: BASICO,
+      includedFeatureCodes: funciones,
       createdById: quien,
       stripePriceId: `price_${key}`,
       stripeProductId: `prod_${key}`,
@@ -230,7 +241,7 @@ async function compraDeBasico(
     planTier: null,
     planId: 'BASICO_2',
     interval: terms.interval,
-    featureCodes: BASICO,
+    featureCodes: funciones,
     terms,
   }
   const pesos = (centavos / 100).toFixed(2)
@@ -241,7 +252,7 @@ async function compraDeBasico(
       quote: {
         schemaVersion: 1,
         lines: [line],
-        featureCodes: BASICO,
+        featureCodes: funciones,
         total: pesos,
         credit: '0.00',
         dueNow: pesos,
@@ -409,6 +420,59 @@ describe('E3 · la entrega de BASICO_2', () => {
       where: { contractId: contrato.id, revokedAt: null, startsAt: { lte: new Date() }, endsAt: { gt: new Date() } },
     })
     expect(vivas).toBe(2)
+  })
+
+  // Ola r8 (B, Codex b1e r6 #2): un plan v2 que sólo sube el tope de usuarios (sin funciones: sin concesiones). Su renovación se rechaza,
+  // la cobranza de Stripe la cancela en sus 3 días y el aviso `invoice.payment_failed` se pierde. El conciliador completo (el lote) decide
+  // la gracia con sus periodos pagados (el lector común) y recupera el aviso del rechazo. Apagado, como develop: ENDED y sin aviso.
+  it('(ola r8, B) plan sin funciones, renovación rechazada y cancelada con el aviso perdido: el conciliador completo recupera el aviso', async () => {
+    const venueId = await negocio()
+    const ahora = Math.floor(Date.now() / 1000)
+    const c = await compraDeBasico(venueId, { inicio: ahora - 32 * 86400, fin: ahora - 2 * 86400, funciones: [] })
+    const contrato = await aprovisionar(venueId, c.purchaseId)
+    await reconcileHybridInvoice(venueId, c.purchaseId, c.invoiceId)
+    expect(await concesiones(contrato.id)).toEqual([])
+    const base = invoices.get(c.invoiceId)
+    const renovacion = {
+      ...base,
+      id: `${c.invoiceId}_r`,
+      status: 'uncollectible',
+      amount_remaining: 57884,
+      billing_reason: 'subscription_cycle',
+      attempted: true,
+      attempt_count: 4,
+      lines: { has_more: false, data: [{ ...base.lines.data[0], period: { start: c.fin, end: c.fin + 30 * 86400 } }] },
+    }
+    invoices.set(renovacion.id, renovacion)
+    Object.assign(c.sub, { status: 'canceled', latest_invoice: renovacion })
+    await prisma.hybridPurchase.updateMany({
+      where: { id: { in: ids.purchases.filter(id => id !== c.purchaseId) } },
+      data: { nextAttemptAt: new Date(Date.now() + DIA) },
+    })
+    const vencer = () =>
+      prisma.hybridPurchase.update({ where: { id: c.purchaseId }, data: { nextAttemptAt: new Date('2000-01-01T00:00:00Z') } })
+    const aviso = jest.spyOn(avisosDelPlan, 'avisarRenovacionFallida').mockResolvedValue(true)
+    try {
+      // Apagado, como develop: sin concesiones sale ENDED y no se revisa el rechazo.
+      await vencer()
+      await reconcileHybridBatch()
+      expect(aviso).not.toHaveBeenCalled()
+
+      mockListos = true
+      await expect(reconcileHybridInvoice(venueId, c.purchaseId, renovacion.id)).resolves.toEqual({
+        status: 'GRACE_PERIOD',
+        accessUntil: new Date(c.fin * 1000 + 3 * DIA).toISOString(),
+      })
+      await vencer()
+      await reconcileHybridBatch()
+      expect(aviso).toHaveBeenCalledTimes(1)
+      expect(aviso).toHaveBeenCalledWith(c.sub.id, expect.any(Date), new Date(c.fin * 1000))
+      // El contrato no termina: lo corta el barrido al fin de la gracia.
+      expect((await prisma.hybridContract.findUniqueOrThrow({ where: { id: contrato.id } })).endedAt).toBeNull()
+    } finally {
+      aviso.mockRestore()
+      mockListos = false
+    }
   })
 
   it('E9: tras «Quitar tarjeta» en los 3 días, el aviso de la suscripción borrada no termina el plan: sigue hasta el fin de la gracia', async () => {
