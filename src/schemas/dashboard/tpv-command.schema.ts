@@ -82,7 +82,16 @@ export const GeofenceActionSchema = z.enum(['LOCK', 'UNLOCK', 'MAINTENANCE_MODE'
   errorMap: () => ({ message: 'La acción debe ser LOCK, UNLOCK o MAINTENANCE_MODE' }),
 })
 
-export const GeofenceTriggerTypeSchema = z.enum(['ENTER', 'EXIT', 'DWELL'])
+// La regla sólo guarda una orden al entrar (onEnter) o al salir (onExit); «DWELL» se aceptaba y se perdía (hz:1d254750:D1).
+export const GeofenceTriggerTypeSchema = z.enum(['ENTER', 'EXIT'], {
+  errorMap: () => ({ message: 'El disparador debe ser ENTER o EXIT' }),
+})
+
+// Lo que la regla todavía no guarda se rechaza en vez de tirarse en silencio (hz:1d254750:D1).
+const sinHorario = z.undefined({
+  errorMap: () => ({ message: 'La geovalla todavía no guarda horario: quita activeFrom, activeUntil y activeDaysOfWeek' }),
+})
+const terminalesDeLaGeovalla = z.array(z.string()).max(1, 'Una geovalla aplica a una terminal o a todas (lista vacía)')
 
 // ==========================================
 // COMMAND PAYLOADS (type-specific)
@@ -311,48 +320,31 @@ export const updateScheduledCommandBodySchema = z.object({
 // GEOFENCE RULE SCHEMA
 // ==========================================
 
-export const createGeofenceRuleBodySchema = z
-  .object({
-    name: z.string().min(1).max(100),
-    description: z.string().max(500).optional(),
+export const createGeofenceRuleBodySchema = z.object({
+  name: z.string().min(1).max(100),
+  description: z.string().max(500).optional(),
 
-    // Geofence definition
-    latitude: z.number().min(-90).max(90),
-    longitude: z.number().min(-180).max(180),
-    radiusMeters: z.number().int().min(10).max(100000), // 10m to 100km
+  // Geofence definition
+  latitude: z.number().min(-90).max(90),
+  longitude: z.number().min(-180).max(180),
+  radiusMeters: z.number().int().min(10).max(100000), // 10m to 100km
 
-    // Trigger configuration
-    triggerType: GeofenceTriggerTypeSchema,
-    action: GeofenceActionSchema,
+  // Trigger configuration
+  triggerType: GeofenceTriggerTypeSchema,
+  action: GeofenceActionSchema,
 
-    // Target terminals (empty = all venue terminals)
-    terminalIds: z.array(z.string()).optional(),
+  // Target terminal (empty = all venue terminals)
+  terminalIds: terminalesDeLaGeovalla.optional(),
 
-    // Optional payload for action
-    payload: z.record(z.any()).optional(),
+  // Optional payload for action
+  payload: z.record(z.any()).optional(),
 
-    // Schedule (optional time restrictions)
-    activeFrom: z
-      .string()
-      .regex(/^\d{2}:\d{2}$/, 'El formato de hora debe ser HH:MM')
-      .optional(),
-    activeUntil: z
-      .string()
-      .regex(/^\d{2}:\d{2}$/, 'El formato de hora debe ser HH:MM')
-      .optional(),
-    activeDaysOfWeek: z.array(z.number().int().min(0).max(6)).optional(),
+  activeFrom: sinHorario,
+  activeUntil: sinHorario,
+  activeDaysOfWeek: sinHorario,
 
-    active: z.boolean().default(true),
-  })
-  .refine(
-    data => {
-      if ((data.activeFrom && !data.activeUntil) || (!data.activeFrom && data.activeUntil)) {
-        return false
-      }
-      return true
-    },
-    { message: 'Indica la hora de inicio y la de fin, o ninguna de las dos', path: ['activeFrom'] },
-  )
+  active: z.boolean().default(true),
+})
 
 export const updateGeofenceRuleBodySchema = z.object({
   name: z.string().min(1).max(100).optional(),
@@ -362,19 +354,11 @@ export const updateGeofenceRuleBodySchema = z.object({
   radiusMeters: z.number().int().min(10).max(100000).optional(),
   triggerType: GeofenceTriggerTypeSchema.optional(),
   action: GeofenceActionSchema.optional(),
-  terminalIds: z.array(z.string()).optional(),
+  terminalIds: terminalesDeLaGeovalla.optional(),
   payload: z.record(z.any()).optional().nullable(),
-  activeFrom: z
-    .string()
-    .regex(/^\d{2}:\d{2}$/, 'El formato de hora debe ser HH:MM')
-    .optional()
-    .nullable(),
-  activeUntil: z
-    .string()
-    .regex(/^\d{2}:\d{2}$/, 'El formato de hora debe ser HH:MM')
-    .optional()
-    .nullable(),
-  activeDaysOfWeek: z.array(z.number().int().min(0).max(6)).optional(),
+  activeFrom: sinHorario,
+  activeUntil: sinHorario,
+  activeDaysOfWeek: sinHorario,
   active: z.boolean().optional(),
 })
 

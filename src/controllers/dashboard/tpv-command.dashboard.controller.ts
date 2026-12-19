@@ -49,7 +49,7 @@ import {
   CancelCommandBody,
   RetryCommandBody,
 } from '../../schemas/dashboard/tpv-command.schema'
-import { TpvCommandType } from '@prisma/client'
+import { GeofenceRule, Prisma, TpvCommandType } from '@prisma/client'
 import { esBorradoDeFabrica, exigirPermisoDeBorradoDeFabrica } from '../../middlewares/soloElDuenoBorraDeFabrica.middleware'
 import { exigirPermisoDelTipoDeComando } from '../../middlewares/permisoDelTipoDeComando.middleware'
 import { logAction } from '../../services/dashboard/activity-log.service'
@@ -921,9 +921,9 @@ export async function createGeofenceRule(
         centerLng: req.body.longitude,
         radiusMeters: req.body.radiusMeters,
         terminalId: req.body.terminalIds?.[0] || null, // Single terminal or null for all
-        onEnter: req.body.triggerType === 'ENTER' ? (req.body.action as any) : undefined,
+        onEnter: req.body.triggerType === 'ENTER' ? req.body.action : undefined,
         onEnterPayload: req.body.triggerType === 'ENTER' ? req.body.payload : undefined,
-        onExit: req.body.triggerType === 'EXIT' ? (req.body.action as any) : undefined,
+        onExit: req.body.triggerType === 'EXIT' ? req.body.action : undefined,
         onExitPayload: req.body.triggerType === 'EXIT' ? req.body.payload : undefined,
         enabled: req.body.active ?? true,
         createdBy: userId,
@@ -978,6 +978,42 @@ export async function getGeofenceRule(req: Request<{ venueId: string; ruleId: st
 }
 
 /**
+ * Traduce lo que manda el dashboard a las columnas de la regla, igual que al crear (hz:1d254750:D1). Antes se esparcía
+ * el cuerpo tal cual y Prisma tronaba con 500 por campos que la regla no tiene (latitude, action, active…).
+ * La regla guarda UNA orden: al entrar (onEnter) o al salir (onExit). Cambiar el disparador mueve la orden al otro lado.
+ */
+export function cambiosDeLaGeovalla(
+  existing: Pick<GeofenceRule, 'onEnter' | 'onEnterPayload' | 'onExit' | 'onExitPayload'>,
+  body: UpdateGeofenceRuleBody,
+): Prisma.GeofenceRuleUncheckedUpdateInput {
+  const data: Prisma.GeofenceRuleUncheckedUpdateInput = {
+    name: body.name,
+    description: body.description,
+    centerLat: body.latitude,
+    centerLng: body.longitude,
+    radiusMeters: body.radiusMeters,
+    enabled: body.active,
+  }
+  if (body.terminalIds !== undefined) data.terminalId = body.terminalIds[0] ?? null
+
+  if (body.triggerType === undefined && body.action === undefined && body.payload === undefined) return data
+
+  const disparador = body.triggerType ?? (existing.onExit ? 'EXIT' : existing.onEnter ? 'ENTER' : undefined)
+  if (!disparador) throw new BadRequestError('Indica el disparador de la geovalla (triggerType: ENTER o EXIT)')
+  const accion = body.action ?? existing.onEnter ?? existing.onExit
+  if (!accion) throw new BadRequestError('Indica la acción de la geovalla (action)')
+  const payloadAnterior = existing.onEnter ? existing.onEnterPayload : existing.onExitPayload
+  const payload = body.payload === undefined ? payloadAnterior : body.payload
+  const json = payload == null ? Prisma.DbNull : (payload as Prisma.InputJsonValue)
+
+  data.onEnter = disparador === 'ENTER' ? accion : null
+  data.onEnterPayload = disparador === 'ENTER' ? json : Prisma.DbNull
+  data.onExit = disparador === 'EXIT' ? accion : null
+  data.onExitPayload = disparador === 'EXIT' ? json : Prisma.DbNull
+  return data
+}
+
+/**
  * Update geofence rule
  * @permission tpv-command:geofence:update
  */
@@ -998,12 +1034,11 @@ export async function updateGeofenceRule(
       throw new NotFoundError(`Geofence rule ${ruleId} not found`)
     }
 
+    await exigirTerminalesDeLaSucursal(venueId, req.body.terminalIds)
+
     const rule = await prisma.geofenceRule.update({
       where: { id: ruleId },
-      data: {
-        ...req.body,
-        updatedAt: new Date(),
-      },
+      data: cambiosDeLaGeovalla(existing, req.body),
     })
     void logAction({
       staffId: quienLoHizo(req),
