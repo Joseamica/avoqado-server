@@ -146,11 +146,21 @@ it('guardar, confirmar y webhook a la vez, cambiar a anual, reemplazar, una vent
     }),
   )
 
-  // 3. Otra tarjeta (la ventana que abrió después) reemplaza la viva sin chocar con «un apunte vivo por negocio».
-  const vieja = await ventana(venueId, 'MONTHLY', unico('seti'), 'pm_2')
-  const nueva = await ventana(venueId, 'MONTHLY', unico('seti'), 'pm_3')
+  // 3. Otra tarjeta (la ventana que abrió después) reemplaza la viva sin chocar con «un apunte vivo por negocio». Ola E r4 (b1e r2 #4):
+  // «Cambiar tarjeta» conserva sus 12 meses; pedirla mensual ya no la regresa a mensual en silencio, se rechaza.
+  await expect(ventana(venueId, 'MONTHLY', unico('seti'), 'pm_x')).rejects.toMatchObject({ code: 'CAMBIAR_TARJETA_CONSERVA_EL_PLAN' })
+  const vieja = await ventana(venueId, 'YEARLY', unico('seti'), 'pm_2')
+  const nueva = await ventana(venueId, 'YEARLY', unico('seti'), 'pm_3')
   mockSetupIntent.mockResolvedValue(nueva)
   expect((await aplicarTarjeta(nueva.id, venueId)).aplicada).toBe(true)
+  expect(await prisma.cobroAlVencer.findFirstOrThrow({ where: { venueId, estado: 'PENDIENTE' } })).toEqual(
+    expect.objectContaining({
+      stripePaymentMethodId: 'pm_3',
+      intervalo: 'YEARLY',
+      publicationId: lista['PRO:YEARLY'],
+      importeCents: PRO.annual.grossCents,
+    }),
+  )
   // La reemplazada (pm_1) ya no la usa nadie: se desliga y no se queda en «Métodos de pago».
   expect(mockDetach).toHaveBeenCalledWith('pm_1', {}, expect.anything())
   // La ventana anterior (revisión vieja) confirmada después no crea nada y desliga su tarjeta.
