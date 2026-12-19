@@ -12,6 +12,7 @@ import { withDeadlockRetry } from '@/utils/serializableRetry'
 import { BadRequestError, NotFoundError } from '@/errors/AppError'
 import logger from '@/config/logger'
 import { mismoCorreo } from '@/utils/mismoNombre'
+import { findCustomerIdByPhone } from '@/services/public/customerPhoneLookup'
 import { descuentosDeLosClientes, type DescuentoDelCliente } from '@/services/shared/descuentoDelCliente.service'
 
 // ==========================================
@@ -300,15 +301,13 @@ export async function quickCreateCustomer(venueId: string, data: QuickCreateCust
   // Check for duplicate phone
   if (data.phone) {
     const normalizedPhone = data.phone.replace(/[\s\-()]/g, '')
-    const existingByPhone = await prisma.customer.findFirst({
-      where: {
-        venueId,
-        phone: {
-          contains: normalizedPhone,
-          mode: 'insensitive',
-        },
-      },
-    })
+    // hz:575c6f3a:D2: tal cual y luego el mismo número escrito de otra forma («+52 55…», con espacios), como el alta del panel.
+    // Antes era `contains`: no veía esas formas y unos dígitos sueltos regresaban a OTRA persona cuyo teléfono los contenía.
+    let existingByPhone = await prisma.customer.findFirst({ where: { venueId, phone: normalizedPhone } })
+    if (!existingByPhone) {
+      const id = await findCustomerIdByPhone(prisma, venueId, normalizedPhone)
+      if (id) existingByPhone = await prisma.customer.findFirst({ where: { id, venueId } })
+    }
 
     if (existingByPhone) {
       logger.info(`📋 Customer already exists by phone, returning existing`, {
