@@ -557,6 +557,25 @@ describe('estadoDelPlan (ola E r4): lo que usa hoy y lo que autorizó pagar, de 
     expect(await estadoDelPlan(v, ENE_17)).toMatchObject({ obligacion: null, porCortar: 'sub_1' })
   })
 
+  it('(ola r6, O) una suscripción vencida no tapa a otra viva más vieja: la viva es la obligación y la vencida queda «por cortar»', async () => {
+    const B = 'chybrid0000000000000000002'
+    prismaMock.contratoLocal.findMany.mockResolvedValue([])
+    // Del más nuevo al más viejo: la nueva (sub_2) venció el 1-ene (sus 3 días pasaron); la vieja (sub_1) se renueva el 14-ene.
+    prismaMock.hybridContract.findMany.mockResolvedValue([hibrido({ id: B, stripeSubscriptionId: 'sub_2' }), hibrido()])
+    prismaMock.hybridPaymentPeriod.findMany.mockResolvedValue([
+      periodo({
+        id: 'cperiod0000000000000000002',
+        stripeSubscriptionId: 'sub_2',
+        composition: [{ contractId: B, itemId: 'si_2', featureCodes: [], priceId: 'price_x', amount: '578.84' }],
+      }),
+      periodo({ endsAt: ENE_14 }),
+    ])
+    expect(await estadoDelPlan(v, ENE_13)).toMatchObject({
+      obligacion: { tipo: 'SUSCRIPCION', stripeSubscriptionId: 'sub_1', seCobraEl: ENE_14, estado: 'AL_DIA' },
+      porCortar: 'sub_2',
+    })
+  })
+
   it('(ola r5, A) una compra sin pagar, o cancelada en sus 3 días («Quitar tarjeta»), no es la suscripción que cobra: manda el apunte', async () => {
     prismaMock.contratoLocal.findMany.mockResolvedValue([cortesiaPremium()])
     prismaMock.hybridContract.findMany.mockResolvedValue([hibrido()])

@@ -806,9 +806,10 @@ async function obligacionDe(
     // Pasados sus 3 días el barrido la corta: ya no se cobra. El lote sólo trae los periodos que siguen en su gracia: sin ninguno, lo
     // entregado (`paidThrough`) dice si ya venció; si no (aún sin entregar, o revertido), se cobra sin fecha conocida.
     const vencida = hasta ? hasta <= ahora : !!c.paidThrough && masGracia(c.paidThrough) <= ahora
+    // Ola r6 (O): una vencida queda «por cortar» y se sigue: una más vieja que sigue viva es la que cobra.
     if (vencida) {
-      porCortar = sub.stripeSubscriptionId
-      break
+      porCortar ??= sub.stripeSubscriptionId
+      continue
     }
     // Ola r6 (B, b1e r4 #1): con su periodo terminado, una tarjeta guardada DESPUÉS es lo que ella autorizó (sólo se guarda sin tarjeta
     // viva: la cobranza de Stripe ya canceló esta; p. ej. con una cortesía encima). Sin esa tarjeta, sigue la renovación que falló.
