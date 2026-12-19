@@ -103,7 +103,7 @@ describe('PERMISSION_SET_ASSIGNED / _REMOVED: darle o quitarle un conjunto a un 
       .mockResolvedValueOnce({ permissionSetId: CAJA.id, permissionSet: { name: CAJA.name } } as any)
     await assignPermissionSet(VENUE, OBJETIVO, MASIVOS.id, StaffRole.OWNER, QUIEN_CAMBIA)
 
-    expect(String((prismaMock.$queryRaw as jest.Mock).mock.calls.at(-1)?.[0]?.join?.('?'))).toMatch(/FOR UPDATE/)
+    expect(String((prismaMock.$queryRaw as jest.Mock).mock.calls.at(-1)?.[0]?.join?.('?'))).toMatch(/"venueId" = \?.*FOR NO KEY UPDATE/)
     expect(filas('PERMISSION_SET_ASSIGNED')).toEqual([
       expect.objectContaining({ data: { nombre: 'Ana Prueba', conjunto: 'Masivos', anterior: 'Caja' } }),
     ])

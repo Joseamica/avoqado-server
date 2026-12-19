@@ -1746,7 +1746,8 @@ export async function assignPermissionSet(
   // Lo que tenía antes se lee con su fila tomada: si dos cambian a la misma persona a la vez, quedan en orden y cada fila de la
   // bitácora dice el conjunto que de verdad tenía (Codex D3 r1).
   const { antes, updated } = await prisma.$transaction(async tx => {
-    await tx.$queryRaw`SELECT 1 FROM "StaffVenue" WHERE id = ${staffVenueId} FOR UPDATE`
+    // NO KEY: el mismo candado que toma el UPDATE; no frena al POS que usa la fila como llave (descuento, canje; Codex D3 r2).
+    await tx.$queryRaw`SELECT 1 FROM "StaffVenue" WHERE id = ${staffVenueId} AND "venueId" = ${venueId} FOR NO KEY UPDATE`
     const antes = await tx.staffVenue.findFirst({
       where: { id: staffVenueId, venueId },
       select: { permissionSetId: true, permissionSet: { select: { name: true } } },
