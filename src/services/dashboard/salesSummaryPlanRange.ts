@@ -13,10 +13,12 @@ export const PLAN_LIMIT_RANGE_CODE = 'PLAN_LIMIT_RANGE'
 const hoyEnGratis = (gratis: string) => `El plan ${gratis} incluye el resumen de ventas de hoy.`
 const requiere = (plan: string, hoy: string) => `El histórico de ventas requiere el plan ${plan}. ${hoy}`
 
-/** El cuerpo de develop (con la v1 o apagado). Lo que responde a un negocio sale de `respuestaRangoFueraDelPlan`. */
+/**
+ * El cuerpo de develop menos su texto (con la v1 o apagado, `respuestaRangoFueraDelPlan` arma el mismo). Ola r8 (H): sin `message` aquí,
+ * el módulo no llama a otro al cargar (calcular `nombreDeGratis(null)` al cargar tumbaba las rutas del panel donde ese módulo se simula).
+ */
 export const RESPUESTA_RANGO_FUERA_DEL_PLAN = {
   error: 'Plan limit',
-  message: requiere('Pro', hoyEnGratis(nombreDeGratis(null))),
   code: PLAN_LIMIT_RANGE_CODE,
   featureCode: 'ADVANCED_REPORTS',
   subscriptionRequired: true,
@@ -26,16 +28,14 @@ export const RESPUESTA_RANGO_FUERA_DEL_PLAN = {
  * Ola r6 (seguimiento): con planes libres, el plan que la compra le vendería a ese negocio y el nombre publicado de Gratis; apagado o
  * con la v1, el cuerpo de develop byte por byte (ni lee la oferta apagado).
  */
-export async function respuestaRangoFueraDelPlan(
-  venueId: string,
-): Promise<Omit<typeof RESPUESTA_RANGO_FUERA_DEL_PLAN, 'message'> & { message: string }> {
+export async function respuestaRangoFueraDelPlan(venueId: string): Promise<typeof RESPUESTA_RANGO_FUERA_DEL_PLAN & { message: string }> {
   const hoy = hoyEnGratis(nombreDeGratis(PLANES_LIBRES_LISTOS ? await vigenteV2ParaMostrar() : null))
   const message = await fraseDelCandado('ADVANCED_REPORTS', venueId, {
     conPlan: plan => requiere(plan, hoy),
     retirada: `El histórico de ventas ya no se incluye en los planes. ${hoy}`,
     escribenos: `El histórico de ventas no viene en tu plan. Escríbenos para agregarlo. ${hoy}`,
   })
-  return { ...RESPUESTA_RANGO_FUERA_DEL_PLAN, message }
+  return { error: RESPUESTA_RANGO_FUERA_DEL_PLAN.error, message, ...RESPUESTA_RANGO_FUERA_DEL_PLAN }
 }
 
 /**
