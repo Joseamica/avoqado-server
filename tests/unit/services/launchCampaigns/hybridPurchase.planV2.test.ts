@@ -163,6 +163,9 @@ const NINGUNO = {
 function mandaLocal(tipo: 'PRUEBA' | 'PREPAGO' | 'CORTESIA', planId: string, planName: string, ofertaNumero: number) {
   mockManda.mockResolvedValue({ ...NINGUNO, fuente: 'LOCAL', tipo, contratoId: 'cl_contrato', planId, planName, rango: 1 })
   prismaMock.contratoLocal.findUnique.mockImplementation(async ({ where }: any) => (where.id === 'cl_contrato' ? { ofertaNumero } : null))
+  // La versión del contrato se lee con su negocio (`ofertaDelContrato`, ola r9 D).
+  prismaMock.contratoLocal.findFirst.mockImplementation((async ({ where }: any) =>
+    where.id === 'cl_contrato' && where.venueId === 'venue' ? { ofertaNumero } : null) as never)
 }
 /** Los contratos locales vivos (lo que lee la regla de «se cobra hoy»). */
 const vivos = (filas: Array<{ tipo: string; planId: string }>) => prismaMock.contratoLocal.findMany.mockResolvedValue(filas)
@@ -203,6 +206,7 @@ beforeEach(() => {
     LISTAS[where.number] ? { hybridPublicationIds: LISTAS[where.number] } : null,
   )
   prismaMock.contratoLocal.findUnique.mockReset().mockResolvedValue(null)
+  prismaMock.contratoLocal.findFirst.mockReset().mockResolvedValue(null)
   vivos([])
   prismaMock.cobroAlVencer.findFirst.mockReset().mockResolvedValue(null)
   prismaMock.hybridCampaign.count.mockResolvedValue(0)
