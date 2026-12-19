@@ -558,7 +558,7 @@ describe('caso 2 · cortesía Premium y su Básico con tarjeta que se renueva so
     const hasta = new Date(finDelPeriodo.getTime() + 3 * DIA)
     // Ola r5 (revisión r4, Minor 5): FALLO sólo con evidencia de un intento rechazado: el aviso `invoice.payment_failed` de Stripe, que
     // registra el correo de la renovación rechazada (con SU fecha, aunque la cortesía siga).
-    expect(await avisarRenovacionFallida(sub)).toBe(true)
+    expect(await renovacionRechazada(sub)).toBe(true)
     expect(await avisos(venueId)).toEqual([{ tipo: 'COBRO_FALLIDO', paraFecha: diaLocal(finDelPeriodo, ZONA) }])
 
     const v = await ver(venueId)
@@ -645,7 +645,7 @@ describe('caso 2 · cortesía Premium y su Básico con tarjeta que se renueva so
     const venueId = await negocio()
     await local(venueId, 'CORTESIA', 'PREMIUM', -20, 20)
     const finDelPeriodo = enDias(-2)
-    expect(await avisarRenovacionFallida(await suscripcionDelBasico(venueId, finDelPeriodo, null, true))).toBe(true)
+    expect(await renovacionRechazada(await suscripcionDelBasico(venueId, finDelPeriodo, null, true))).toBe(true)
     const v = await ver(venueId)
     expect(v).toMatchObject({
       acceso: 'PREMIUM',
@@ -723,7 +723,7 @@ describe('ola r5 · A: suscripción impagada, cancelada por ella, cancelada por 
     const venueId = await negocio()
     const finDelPeriodo = enDias(-1)
     const sub = await suscripcionDelBasico(venueId, finDelPeriodo)
-    expect(await avisarRenovacionFallida(sub)).toBe(true)
+    expect(await renovacionRechazada(sub)).toBe(true)
     await quitarTarjeta(venueId, ids.staff)
     expect(mockCanceladas.has(sub)).toBe(true)
 
@@ -740,7 +740,7 @@ describe('ola r5 · A: suscripción impagada, cancelada por ella, cancelada por 
     const venueId = await negocio()
     const cortesia = await local(venueId, 'CORTESIA', 'BASICO_2', -20, 20)
     const sub = await suscripcionDelBasico(venueId, enDias(-1))
-    expect(await avisarRenovacionFallida(sub)).toBe(true)
+    expect(await renovacionRechazada(sub)).toBe(true)
     await quitarTarjeta(venueId, ids.staff)
     expect((await ver(venueId)).cobro).toBeNull()
 
@@ -756,7 +756,7 @@ describe('ola r5 · A: suscripción impagada, cancelada por ella, cancelada por 
     const venueId = await negocio()
     const finDelPeriodo = enDias(-1)
     const sub = await suscripcionDelBasico(venueId, finDelPeriodo)
-    expect(await avisarRenovacionFallida(sub)).toBe(true)
+    expect(await renovacionRechazada(sub)).toBe(true)
     mockCanceladas.add(sub)
 
     const v = await ver(venueId)
@@ -972,7 +972,7 @@ describe('ola r6 · A: la renovación rechazada cuyo aviso de Stripe nunca lleg�
 
     // El webhook llega tarde, o el conciliador vuelve a pasar: la misma fila del día, ningún correo de más.
     expect(await avisarSiStripeLaRechazo(venueId, purchaseId)).toBe(false)
-    expect(await avisarRenovacionFallida(sub)).toBe(false)
+    expect(await renovacionRechazada(sub)).toBe(false)
     expect(await avisos(venueId)).toHaveLength(1)
   }, 60_000)
 })
@@ -988,7 +988,7 @@ describe('ola r6 · G: el correo del cobro fallido ofrece lo que «Tu plan» ace
     const viva = await negocio()
     const subViva = await suscripcionDelBasico(viva, enDias(-1))
     ;(emailService.sendEmail as jest.Mock).mockClear()
-    expect(await avisarRenovacionFallida(subViva)).toBe(true)
+    expect(await renovacionRechazada(subViva)).toBe(true)
     expect((await ver(viva)).botones).toContain('PAGAR_AHORA')
     expect(ultimoCorreo()).toMatch(/^Pagar ahora: .*\?accion=pagar-ahora$/m)
 
@@ -996,7 +996,7 @@ describe('ola r6 · G: el correo del cobro fallido ofrece lo que «Tu plan» ace
     const subCancelada = await suscripcionDelBasico(cancelada, enDias(-1))
     mockCanceladas.add(subCancelada)
     ;(emailService.sendEmail as jest.Mock).mockClear()
-    expect(await avisarRenovacionFallida(subCancelada)).toBe(true)
+    expect(await renovacionRechazada(subCancelada)).toBe(true)
     const v = await ver(cancelada)
     expect(v.botones).toContain('PAGAR_CON_TARJETA')
     expect(v.botones).not.toContain('PAGAR_AHORA')
@@ -1004,6 +1004,19 @@ describe('ola r6 · G: el correo del cobro fallido ofrece lo que «Tu plan» ace
     expect(ultimoCorreo()).not.toContain('Pagar ahora')
   }, 60_000)
 })
+
+/**
+ * El aviso `invoice.payment_failed` de la renovación de `sub`: el ciclo de su factura empieza donde terminó su último periodo pagado (lo
+ * que el webhook lee con `cicloDeLaFactura`).
+ */
+async function renovacionRechazada(sub: string) {
+  const { endsAt } = await prisma.hybridPaymentPeriod.findFirstOrThrow({
+    where: { stripeSubscriptionId: sub },
+    orderBy: { endsAt: 'desc' },
+    select: { endsAt: true },
+  })
+  return avisarRenovacionFallida(sub, new Date(), endsAt)
+}
 
 /** Lo que deja la entrega de una factura pagada de una suscripción que Stripe ya canceló (R21): su cancelación, ya observada. */
 async function stripeLaCancelo(sub: string) {
@@ -1050,7 +1063,7 @@ describe('ola r6 · B: una suscripción que Stripe canceló con su periodo pagad
     const venueId = await negocio()
     const cortesia = await local(venueId, 'CORTESIA', 'PREMIUM', -20, 20)
     const sub = await suscripcionDelBasico(venueId, enDias(-1))
-    expect(await avisarRenovacionFallida(sub)).toBe(true)
+    expect(await renovacionRechazada(sub)).toBe(true)
     mockCanceladas.add(sub)
     await tarjetaDelBasico(venueId)
 
@@ -1142,7 +1155,7 @@ describe('ola r7 · B: la renovación rechazada, el aviso de Stripe perdido y la
     expect(v.botones).not.toContain('PAGAR_AHORA')
     expect(v.bot).toContain('No pudimos cobrar tu tarjeta')
     // La misma fila del día: el webhook tardío no manda otro.
-    expect(await avisarRenovacionFallida(sub)).toBe(false)
+    expect(await renovacionRechazada(sub)).toBe(false)
     expect(await avisos(venueId)).toHaveLength(1)
   }, 60_000)
 })

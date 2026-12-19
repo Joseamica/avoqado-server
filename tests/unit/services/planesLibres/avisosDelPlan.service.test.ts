@@ -1226,7 +1226,8 @@ describe('COBRO_FALLIDO de la renovación de un plan v2 (E9: invoice.payment_fai
     manda({ fuente: 'HIBRIDO', tipo: 'SUSCRIPCION', contratoId: CONTRATO, planName: 'Pro', planId: 'PRO', ...o })
   const renovacion = (ahora: Date) => {
     jest.setSystemTime(ahora)
-    return avisarRenovacionFallida('sub_v2', ahora)
+    // El ciclo de la factura rechazada: empieza donde terminó su periodo (la renovación que la obligación espera).
+    return avisarRenovacionFallida('sub_v2', ahora, FIN)
   }
   /** Ola E r4: la renovación que no pasó, por la obligación del estado común (su periodo y sus 3 días). */
   const fallo = (o: Fila = {}) => {
