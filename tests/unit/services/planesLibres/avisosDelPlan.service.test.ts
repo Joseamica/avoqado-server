@@ -22,7 +22,11 @@ jest.mock('@/services/access/planNotification.service', () => ({ resolvePlanNoti
 jest.mock('@/services/email.service', () => ({ __esModule: true, default: { sendAvisoDelPlanEmail: jest.fn() } }))
 // Ola r6 (G): el botón del cobro fallido sale de los botones de «Tu plan» (por omisión, «Pagar ahora»).
 const mockTuPlan = jest.fn()
-jest.mock('@/services/dashboard/planState.service', () => ({ getPlanState: (...a: unknown[]) => mockTuPlan(...a) }))
+let mockPrendidos = true
+jest.mock('@/services/dashboard/planState.service', () => ({
+  getPlanState: (...a: unknown[]) => mockTuPlan(...a),
+  planesLibresPrendidos: async () => mockPrendidos,
+}))
 
 import logger from '@/config/logger'
 import emailService from '@/services/email.service'
@@ -1145,6 +1149,18 @@ describe('(ola r6, G) el botón del cobro fallido es el que «Tu plan» acepta h
     expect(await avisar('COBRO_FALLIDO', PARA_EL_4_ENE, TRAS_EL_FIN)).toBe(true)
     expect(enviado().botones).toEqual([{ label, url: expect.stringMatching(url) }])
     expect(mockTuPlan).toHaveBeenCalledWith(V, { skipPauseOffer: true, degradar: true, conBotones: true })
+  })
+
+  it('apagado o con la v1 vigente: el «Pagar ahora» de develop, sin leer «Tu plan»', async () => {
+    mockPrendidos = false
+    try {
+      mockTuPlan.mockResolvedValue({ botones: undefined })
+      expect(await avisar('COBRO_FALLIDO', PARA_EL_4_ENE, TRAS_EL_FIN)).toBe(true)
+      expect(enviado().botones).toEqual([{ label: 'Pagar ahora', url: expect.stringMatching(/\?accion=pagar-ahora$/) }])
+      expect(mockTuPlan).not.toHaveBeenCalled()
+    } finally {
+      mockPrendidos = true
+    }
   })
 
   it('si «Tu plan» no se puede leer, el correo sale igual, con «Ver mi plan»', async () => {

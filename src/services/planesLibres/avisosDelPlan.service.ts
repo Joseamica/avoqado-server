@@ -165,17 +165,20 @@ interface Correo {
 /**
  * Ola r6 (G): el botón del correo de un cobro fallido es el que «Tu plan» le ofrece hoy (los botones del estado común): «Pagar ahora»
  * (la renovación sigue viva, o su tarjeta guardada), «Pagar con tarjeta» (la cobranza de Stripe ya canceló la suscripción) o, si no
- * hay uno que el servidor acepte (el interruptor apagado, Stripe que no contesta), sólo «Ver mi plan».
+ * hay uno que el servidor acepte (Stripe que no contesta, «Tu plan» que no se pudo leer), sólo «Ver mi plan». Con el interruptor
+ * apagado o la v1 vigente, el de develop («Pagar ahora»): «Tu plan» no trae botones.
  */
 async function loQuePuedeHacer(venueId: string, liga: (accion?: string) => string): Promise<Boton> {
-  const { getPlanState } = await import('@/services/dashboard/planState.service')
+  const pagarAhora = { label: 'Pagar ahora', url: liga('pagar-ahora') }
+  const { getPlanState, planesLibresPrendidos } = await import('@/services/dashboard/planState.service')
+  if (!(await planesLibresPrendidos())) return pagarAhora
   const botones = await getPlanState(venueId, { skipPauseOffer: true, degradar: true, conBotones: true })
     .then(e => e.botones ?? [])
     .catch(error => {
       logger.warn('Avisos del plan: el cobro fallido sale con «Ver mi plan» (no se pudo leer «Tu plan»)', { venueId, error })
       return []
     })
-  if (botones.includes('PAGAR_AHORA')) return { label: 'Pagar ahora', url: liga('pagar-ahora') }
+  if (botones.includes('PAGAR_AHORA')) return pagarAhora
   if (botones.includes('PAGAR_CON_TARJETA')) return { label: 'Pagar con tarjeta', url: liga('tarjeta') }
   return { label: 'Ver mi plan', url: liga() }
 }
