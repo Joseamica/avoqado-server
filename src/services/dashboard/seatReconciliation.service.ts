@@ -28,6 +28,8 @@ import { InvitationStatus, OrgRole, StaffRole, type Prisma } from '@prisma/clien
 import prisma from '../../utils/prismaClient'
 import { withDeadlockRetry } from '../../utils/serializableRetry'
 import logger from '../../config/logger'
+import { nombreDeGratis, vigenteV2ParaMostrar } from '@/services/billing/nombresDeLosPlanes'
+import { PLANES_LIBRES_LISTOS } from '@/services/billing/planesLibresListos'
 import AppError, { BadRequestError } from '../../errors/AppError'
 import { canAssignRole } from '@/lib/permissions'
 import { FILA_DE_SUPERADMIN } from '@/services/access/rangoEnLaSucursal'
@@ -149,9 +151,12 @@ export async function getDowngradePreview(venueId: string): Promise<DowngradePre
  * plan of 3 accepts 3 even though Free is 2). Messages surface raw to the owner.
  * ponytail: a non-Free destination whose cap is exactly 2 reads «plan Gratis»; pass the plan's name if that ever matters.
  */
-export function errorDeSeleccion(keep: string[], cap: number, validIds: Set<string>, ownerId: string | null): string | null {
+export async function errorDeSeleccion(keep: string[], cap: number, validIds: Set<string>, ownerId: string | null): Promise<string | null> {
+  // Ola r6 (K): Gratis con el nombre que publicó la vigente (interruptor y v2); apagado, el de hoy sin leer la oferta.
   if (keep.length > cap)
-    return `Solo puedes conservar ${cap} usuarios en ${cap === FREE_TIER_SEAT_CAP ? 'el plan Gratis' : 'tu nuevo plan'}.`
+    return `Solo puedes conservar ${cap} usuarios en ${
+      cap === FREE_TIER_SEAT_CAP ? `el plan ${nombreDeGratis(PLANES_LIBRES_LISTOS ? await vigenteV2ParaMostrar() : null)}` : 'tu nuevo plan'
+    }.`
   if (keep.some(id => !validIds.has(id))) return 'Uno de los usuarios seleccionados no pertenece a esta sucursal o no está activo.'
   if (!ownerId) return 'Esta sucursal no tiene un propietario activo. Contacta a soporte.'
   if (!keep.includes(ownerId)) return 'El propietario debe conservar su acceso. Inclúyelo en la selección.'
@@ -162,7 +167,7 @@ export function errorDeSeleccion(keep: string[], cap: number, validIds: Set<stri
 export async function assertKeepSelection(venueId: string, keepStaffVenueIds: string[]): Promise<void> {
   const keep = Array.from(new Set(keepStaffVenueIds))
   const [rows, owner] = await Promise.all([getCapCountingStaffVenues(venueId), findOwnerStaffVenue(venueId)])
-  const error = errorDeSeleccion(keep, DOWNGRADE_CAP, new Set(rows.map(r => r.id)), owner?.id ?? null)
+  const error = await errorDeSeleccion(keep, DOWNGRADE_CAP, new Set(rows.map(r => r.id)), owner?.id ?? null)
   if (error) throw new BadRequestError(error)
 }
 
@@ -202,7 +207,7 @@ export async function scheduleDowngradeToFree(
     if (keep.length === 0) {
       throw new BadRequestError(`Debes elegir hasta ${DOWNGRADE_CAP} usuarios que conservarán su acceso.`)
     }
-    const error = errorDeSeleccion(keep, DOWNGRADE_CAP, validIds, owner?.id ?? null)
+    const error = await errorDeSeleccion(keep, DOWNGRADE_CAP, validIds, owner?.id ?? null)
     if (error) throw new BadRequestError(error)
   }
 

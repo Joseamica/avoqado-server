@@ -91,8 +91,6 @@ const NOMBRES_A_MANO: Record<string, { veces: number; porque: string }> = {
   'services/planesLibres/compraDePlan.service.ts': { veces: 1, porque: 'rechazo de una petición mal formada (planId FREE)' },
   'services/planesLibres/pagoManual/cotizacion.ts': { veces: 1, porque: 'rechazo de una petición mal formada (planId FREE)' },
   'services/support/data/planText.ts': { veces: 1, porque: 'respaldo del bot sin versión del editor' },
-  'services/access/seatCap.service.ts': { veces: 1, porque: 'MUEVE en esta ola (K): el nombre publicado de Gratis' },
-  'services/dashboard/seatReconciliation.service.ts': { veces: 1, porque: 'MUEVE en esta ola (K): el nombre publicado de Gratis' },
   'services/support/data/texts.ts': { veces: 3, porque: 'respaldo del bot si la vigente no se lee' },
   'middlewares/giftCardsPlan.middleware.ts': { veces: 1, porque: CANDADO_PRO },
   'routes/dashboard/passIntegrations.routes.ts': { veces: 1, porque: CANDADO_PRO },

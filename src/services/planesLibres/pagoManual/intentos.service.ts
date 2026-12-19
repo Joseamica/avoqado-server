@@ -123,7 +123,7 @@ export async function instruirTransferencia(
         orderBy: { startDate: 'asc' },
       }),
     ])
-    const error = errorDeSeleccion(keep, cotizacion.seatCap ?? Infinity, new Set(validos.map(v => v.id)), duena?.id ?? null)
+    const error = await errorDeSeleccion(keep, cotizacion.seatCap ?? Infinity, new Set(validos.map(v => v.id)), duena?.id ?? null)
     if (error) throw new BadRequestError(error, 'SELECCION_INVALIDA')
   }
 

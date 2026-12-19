@@ -312,6 +312,17 @@ describe('coherencia #10: el plan que sube el tope', () => {
     )
   })
 
+  it('(ola r6, K) prendido con Gratis renombrado: el tope dice el nombre publicado; apagado, el de hoy', async () => {
+    conV2(d => {
+      d.planes[0].displayName = 'Inicial'
+    })
+    expect(await mensaje()).toBe(DE_HOY)
+    mockListos = true
+    expect(await mensaje()).toBe(
+      'Llegaste al límite de 2 usuarios del plan Inicial (incluye invitaciones pendientes). Mejora a Básico para tener hasta 3 usuarios.',
+    )
+  })
+
   it('prendido con Básico retirado y Pro renombrado: el nombre de la vigente, sin tope', async () => {
     mockListos = true
     conV2(d => {

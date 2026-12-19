@@ -233,10 +233,10 @@ describe('ajustarEquipoEn: «quién se queda» con el tope que le pasan', () => 
     const keep = ['duena', 'a', 'b']
     const validos = new Set(equipo.map(s => s.id))
     expect(FREE_TIER_SEAT_CAP).toBe(2)
-    expect(errorDeSeleccion(keep, 3, validos, 'duena')).toBeNull()
-    expect(errorDeSeleccion(keep, 2, validos, 'duena')).toMatch(/2 usuarios/)
-    expect(errorDeSeleccion(['a', 'b'], 3, validos, 'duena')).toMatch(/propietario/)
-    expect(errorDeSeleccion(['duena', 'otro'], 3, validos, 'duena')).toMatch(/no pertenece/)
+    expect(await errorDeSeleccion(keep, 3, validos, 'duena')).toBeNull()
+    expect(await errorDeSeleccion(keep, 2, validos, 'duena')).toMatch(/2 usuarios/)
+    expect(await errorDeSeleccion(['a', 'b'], 3, validos, 'duena')).toMatch(/propietario/)
+    expect(await errorDeSeleccion(['duena', 'otro'], 3, validos, 'duena')).toMatch(/no pertenece/)
 
     expect(await ajustarEquipoEn(tx, V, { cap: 3, keepStaffVenueIds: keep })).toBe(1)
     expect(activos()).toEqual(['a', 'b', 'duena'])

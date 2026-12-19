@@ -9,7 +9,7 @@ import { GRANDFATHER_SELECT, resolveGrandfathered } from './grandfather'
 import { activeBasicSeatCaps } from '@/services/launchCampaigns/basicPlanAccess'
 import { contratosNuevosQueMandan, type ComoLeer, type PlanQueManda } from '@/services/planesLibres/planQueManda'
 import { PLANES_LIBRES_LISTOS } from '@/services/billing/planesLibresListos'
-import { vigenteV2ParaMostrar } from '@/services/billing/nombresDeLosPlanes'
+import { nombreDeGratis, vigenteV2ParaMostrar } from '@/services/billing/nombresDeLosPlanes'
 import { primerPlanQueLeSirve } from '@/services/planesLibres/planQueLeSirve'
 
 /**
@@ -143,7 +143,11 @@ async function seatCapReachedMessage(venueId: string, cap: number | null, plan?:
   if (plan) {
     return `Llegaste al límite de ${cap} usuarios de tu plan ${plan} (incluye invitaciones pendientes). ${subir ?? 'Mejora tu plan para agregar más usuarios.'}`
   }
-  const deDonde = cap === FREE_TIER_SEAT_CAP ? 'del plan Gratis' : 'de tu Plan Básico'
+  // Ola r6 (K): Gratis con el nombre que publicó la vigente (interruptor y v2); apagado, el de hoy sin leer la oferta.
+  const deDonde =
+    cap === FREE_TIER_SEAT_CAP
+      ? `del plan ${nombreDeGratis(PLANES_LIBRES_LISTOS ? await vigenteV2ParaMostrar() : null)}`
+      : 'de tu Plan Básico'
   return `Llegaste al límite de ${cap} usuarios ${deDonde} (incluye invitaciones pendientes). ${subir ?? 'Mejora a Pro para agregar usuarios ilimitados.'}`
 }
 

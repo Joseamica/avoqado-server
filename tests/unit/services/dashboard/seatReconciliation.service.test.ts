@@ -14,6 +14,18 @@ import { prismaMock } from '../../../__helpers__/setup'
 import { InvitationStatus, StaffRole } from '@prisma/client'
 import { BadRequestError } from '@/errors/AppError'
 
+// Ola r6 (K): el nombre publicado de Gratis, con el interruptor y una v2.
+let mockListos = false
+jest.mock('@/services/billing/planesLibresListos', () => ({
+  get PLANES_LIBRES_LISTOS() {
+    return mockListos
+  },
+}))
+const mockVigenteV2 = jest.fn(async (): Promise<unknown> => null)
+jest.mock('@/services/billing/nombresDeLosPlanes', () => ({
+  ...jest.requireActual('@/services/billing/nombresDeLosPlanes'),
+  vigenteV2ParaMostrar: () => mockVigenteV2(),
+}))
 jest.mock('@/services/dashboard/planState.service', () => ({
   __esModule: true,
   cancelPlan: jest.fn(),
@@ -225,6 +237,28 @@ describe('seatReconciliation.service', () => {
     it('rejects when the venue has no owner', async () => {
       prismaMock.staffVenue.findFirst.mockResolvedValue(null)
       await expect(assertKeepSelection('venue_1', ['a'])).rejects.toThrow('no tiene un propietario')
+    })
+
+    it("(ola r6, K) names Free as the current version publishes it with the switch on and a v2; off or v1, today's text", async () => {
+      const { definicionV2DePrueba } = jest.requireActual<typeof import('@tests/__helpers__/planOfferFixtures')>(
+        '@tests/__helpers__/planOfferFixtures',
+      )
+      const d = definicionV2DePrueba()
+      d.planes.find(p => p.id === 'FREE')!.displayName = 'Inicial'
+      mockVigenteV2.mockResolvedValue({ number: 4, definition: d })
+      try {
+        await expect(assertKeepSelection('venue_1', ['o', 'a', 'b'])).rejects.toThrow('Solo puedes conservar 2 usuarios en el plan Gratis.')
+        expect(mockVigenteV2).not.toHaveBeenCalled()
+        mockListos = true
+        await expect(assertKeepSelection('venue_1', ['o', 'a', 'b'])).rejects.toThrow(
+          'Solo puedes conservar 2 usuarios en el plan Inicial.',
+        )
+        mockVigenteV2.mockResolvedValue(null)
+        await expect(assertKeepSelection('venue_1', ['o', 'a', 'b'])).rejects.toThrow('Solo puedes conservar 2 usuarios en el plan Gratis.')
+      } finally {
+        mockListos = false
+        mockVigenteV2.mockReset().mockResolvedValue(null)
+      }
     })
   })
 
