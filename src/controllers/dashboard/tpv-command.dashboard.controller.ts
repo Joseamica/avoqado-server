@@ -292,6 +292,15 @@ export async function cancelCommand(
     }
 
     await tpvCommandExecutionService.cancelCommand(commandId, userId, req.body.reason)
+    // hz:cf054374:D3: cancelar, reintentar y editar o borrar un programado o una geovalla también quedan en la bitácora.
+    void logAction({
+      staffId: userId,
+      venueId,
+      action: 'TPV_COMMAND_CANCELLED',
+      entity: 'Terminal',
+      entityId: command.terminalId,
+      data: { command: command.commandType, reason: req.body.reason },
+    })
 
     res.status(200).json({
       success: true,
@@ -369,6 +378,14 @@ export async function retryCommand(
     await tpvCommandExecutionService.sendCommandToTerminal(commandId)
     const updatedCommand = await prisma.tpvCommandQueue.findUnique({ where: { id: commandId } })
     if (updatedCommand?.status === 'CANCELLED') throw new ConflictError(MENSAJE_TERMINAL_TRASLADADA, 'TERMINAL_MOVED')
+    void logAction({
+      staffId: userId,
+      venueId,
+      action: 'TPV_COMMAND_RETRIED',
+      entity: 'Terminal',
+      entityId: command.terminalId,
+      data: { command: command.commandType },
+    })
 
     res.status(200).json({
       success: true,
@@ -564,6 +581,14 @@ export async function cancelBulkOperation(
         completedAt: new Date(),
       },
     })
+    void logAction({
+      staffId: userId,
+      venueId,
+      action: 'TPV_BULK_OPERATION_CANCELLED',
+      entity: 'BulkCommandOperation',
+      entityId: operationId,
+      data: { command: operation.commandType, bulk: true, reason: req.body.reason },
+    })
 
     res.status(200).json({
       success: true,
@@ -631,6 +656,12 @@ export async function getScheduledCommands(
  * hz:58b9ff48:D1 (Codex r1 #2): una regla (programado, geovalla) sólo apunta a terminales de SU sucursal, como el envío en lote
  * (`executeBulkCommand`). Sin terminales, la regla es para todas las de la sucursal.
  */
+/** Quién hizo el cambio, para la bitácora; sin sesión queda sin persona (las rutas ya exigen sesión). */
+function quienLoHizo(req: Request<any, any, any, any>): string | null {
+  const authContext = (req as any).authContext
+  return authContext?.userId || authContext?.staffId || null
+}
+
 async function exigirTerminalesDeLaSucursal(venueId: string, terminalIds: string[] | undefined): Promise<void> {
   const ids = [...new Set(terminalIds ?? [])]
   if (ids.length === 0) return
@@ -753,6 +784,14 @@ export async function updateScheduledCommand(
         updatedAt: new Date(),
       },
     })
+    void logAction({
+      staffId: quienLoHizo(req),
+      venueId,
+      action: 'TPV_SCHEDULED_COMMAND_UPDATED',
+      entity: 'ScheduledCommand',
+      entityId: scheduleId,
+      data: { command: schedule.commandType, name: schedule.name },
+    })
 
     res.status(200).json({
       success: true,
@@ -786,6 +825,14 @@ export async function deleteScheduledCommand(
 
     await prisma.scheduledCommand.delete({
       where: { id: scheduleId },
+    })
+    void logAction({
+      staffId: quienLoHizo(req),
+      venueId,
+      action: 'TPV_SCHEDULED_COMMAND_DELETED',
+      entity: 'ScheduledCommand',
+      entityId: scheduleId,
+      data: { command: existing.commandType, name: existing.name },
     })
 
     res.status(200).json({
@@ -957,6 +1004,14 @@ export async function updateGeofenceRule(
         updatedAt: new Date(),
       },
     })
+    void logAction({
+      staffId: quienLoHizo(req),
+      venueId,
+      action: 'TPV_GEOFENCE_RULE_UPDATED',
+      entity: 'GeofenceRule',
+      entityId: ruleId,
+      data: { name: rule.name },
+    })
 
     res.status(200).json({
       success: true,
@@ -990,6 +1045,14 @@ export async function deleteGeofenceRule(
 
     await prisma.geofenceRule.delete({
       where: { id: ruleId },
+    })
+    void logAction({
+      staffId: quienLoHizo(req),
+      venueId,
+      action: 'TPV_GEOFENCE_RULE_DELETED',
+      entity: 'GeofenceRule',
+      entityId: ruleId,
+      data: { name: existing.name },
     })
 
     res.status(200).json({
