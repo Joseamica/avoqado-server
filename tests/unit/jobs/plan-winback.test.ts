@@ -1,4 +1,6 @@
-import { definicionDePrueba, idsDeLaVersion, punteroA } from '@tests/__helpers__/planOfferFixtures'
+import { definicionDePrueba, definicionV2DePrueba, idsDeLaVersion, punteroA } from '@tests/__helpers__/planOfferFixtures'
+import * as nombres from '@/services/billing/nombresDeLosPlanes'
+import * as planQueManda from '@/services/planesLibres/planQueManda'
 import { PlanWinbackJob } from '@/jobs/plan-winback.job'
 import prisma from '@/utils/prismaClient'
 import emailService from '@/services/email.service'
@@ -14,6 +16,13 @@ jest.mock('@/utils/retry', () => ({
 jest.mock('@/services/access/planNotification.service', () => ({
   __esModule: true,
   resolvePlanNotificationTarget: jest.fn(),
+}))
+let mockListos = false
+jest.mock('@/services/billing/planesLibresListos', () => ({
+  ...jest.requireActual('@/services/billing/planesLibresListos'),
+  get PLANES_LIBRES_LISTOS() {
+    return mockListos
+  },
 }))
 
 const mockPrisma = prisma as unknown as {
@@ -95,6 +104,58 @@ describe('PlanWinbackJob.runNow', () => {
     pointer.mockResolvedValue(null)
     await new PlanWinbackJob().runNow()
     expect(sendSpy.mock.calls[0][1]).toMatchObject({ planName: 'Pro' })
+  })
+
+  // Ola r8 (D, Codex coherencia r6 #2): «Vuelve a Pro» no se ofrece si la oferta vigente ya no vende Pro, ni a quien ya tiene un plan
+  // nuevo (el estado común). Apagado, como develop.
+  describe('ola r8 · D: sólo se ofrece volver a un plan que se vende, a quien no tiene un plan nuevo', () => {
+    const conPro = (estado: 'EN_VENTA' | 'RETIRADO') => {
+      const definition = definicionV2DePrueba()
+      definition.planes = definition.planes.map(p => (p.id === 'PRO' ? { ...p, estado } : p))
+      return jest
+        .spyOn(nombres, 'vigenteV2ParaMostrar')
+        .mockResolvedValue({ number: 2, versionId: 'v2', definition, respaldo: false } as never)
+    }
+    const manda = (fuente: 'LOCAL' | 'HIBRIDO' | 'CLASICO' | 'NINGUNO') =>
+      jest.spyOn(planQueManda, 'estadoDelPlan').mockResolvedValue({ manda: { fuente } } as never)
+    afterEach(() => {
+      mockListos = false
+      jest.restoreAllMocks()
+    })
+
+    it('prendido: Pro retirado → no sale ni se sella; Pro en venta y sin plan nuevo → sale', async () => {
+      mockListos = true
+      mockPrisma.venueFeature.findMany.mockResolvedValue([vfRow()])
+      manda('NINGUNO')
+      conPro('RETIRADO')
+      await new PlanWinbackJob().runNow()
+      expect(sendSpy).not.toHaveBeenCalled()
+      expect(mockPrisma.venueFeature.update).not.toHaveBeenCalled()
+      conPro('EN_VENTA')
+      await new PlanWinbackJob().runNow()
+      expect(sendSpy).toHaveBeenCalledTimes(1)
+    })
+
+    it('prendido: con un plan nuevo (regalado o con tarjeta) no sale', async () => {
+      mockListos = true
+      mockPrisma.venueFeature.findMany.mockResolvedValue([vfRow()])
+      conPro('EN_VENTA')
+      for (const fuente of ['LOCAL', 'HIBRIDO'] as const) {
+        manda(fuente)
+        await new PlanWinbackJob().runNow()
+      }
+      expect(sendSpy).not.toHaveBeenCalled()
+    })
+
+    it('apagado, como develop: ni lee la oferta ni el estado común, y sale', async () => {
+      mockPrisma.venueFeature.findMany.mockResolvedValue([vfRow()])
+      const estado = manda('LOCAL')
+      const oferta = conPro('RETIRADO')
+      await new PlanWinbackJob().runNow()
+      expect(sendSpy).toHaveBeenCalledTimes(1)
+      expect(estado).not.toHaveBeenCalled()
+      expect(oferta).not.toHaveBeenCalled()
+    })
   })
 
   it('sends to multiple eligible venues', async () => {

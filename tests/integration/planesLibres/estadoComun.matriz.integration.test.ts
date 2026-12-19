@@ -29,6 +29,7 @@ import { hybridHash } from '@/services/launchCampaigns/hybridProvider'
 import { checkRendered } from '@/services/support/data/check'
 import { fechaCorta } from '@/services/depositos/depositos.service'
 import { definicionV2DePrueba } from '../../__helpers__/planOfferFixtures'
+import { avisarPlanTerminado } from '@/services/billing/avisosDelBasico'
 
 jest.mock('@/services/billing/planesLibresListos', () => ({
   ...jest.requireActual('@/services/billing/planesLibresListos'),
@@ -1240,5 +1241,56 @@ describe('ola r6 · C: «Paga 12 meses» con una confirmación vieja', () => {
     const hoy = await tuPlan()
     await cambiarIntervalo(venueId, ids.staff, { intervalo: 'YEARLY', apunteId: hoy.apunteId, revision: hoy.revision })
     expect(await vivo(venueId)).toMatchObject({ id: nueva!.id, intervalo: 'YEARLY', revision: nueva!.revision + 1 })
+  }, 60_000)
+})
+
+describe('ola r8 · D: «Tu Pro terminó» decide con el estado común', () => {
+  // El Pro clásico de este bloque, si la base no lo traía: se borra con sus filas al terminar.
+  let proCreado: string | null = null
+  afterAll(async () => {
+    if (!proCreado) return
+    await prisma.venueFeature.deleteMany({ where: { featureId: proCreado, venueId: { in: ids.venues } } })
+    await prisma.feature.delete({ where: { id: proCreado } })
+  })
+  // Codex coherencia r6 #2: el Pro clásico (Stripe) termina al fin de su periodo y el FOUNDER ya le regaló un plan nuevo (contrato
+  // local): el correo decía «Tu negocio sigue funcionando con el plan Gratis». Con el lector común de verdad (Postgres).
+  it('D-r8 · con un plan nuevo regalado que manda no sale; sin él (control), sí, con «el plan Gratis»', async () => {
+    let pro = (await prisma.feature.findUnique({ where: { code: 'PLAN_PRO' }, select: { id: true } }))?.id
+    if (!pro) {
+      pro = (await prisma.feature.create({ data: { code: 'PLAN_PRO', name: 'PLAN_PRO', category: 'OPERATIONS', monthlyPrice: 999 } })).id
+      proCreado = pro
+    }
+    const featureId = pro
+    const fin = Math.floor(Date.now() / 1000) - 3600
+    const proQueTermino = async () => {
+      const venueId = await negocio()
+      await prisma.venue.update({ where: { id: venueId }, data: { status: 'ACTIVE' } })
+      const sub = unico('sub_pro')
+      await prisma.venueFeature.create({
+        data: { venueId, featureId, active: false, monthlyPrice: 0, startDate: enDias(-40), stripeSubscriptionId: sub },
+      })
+      const terminada = {
+        id: sub,
+        status: 'canceled',
+        ended_at: fin,
+        cancel_at_period_end: true,
+        cancel_at: fin,
+        items: { data: [{ current_period_end: fin }] },
+        cancellation_details: { reason: 'cancellation_requested' },
+      } as unknown as Parameters<typeof avisarPlanTerminado>[0]
+      return { venueId, terminada }
+    }
+    const enviados = () => (emailService.sendEmail as jest.Mock).mock.calls.map(c => String(c[0]?.text ?? ''))
+
+    const control = await proQueTermino()
+    await expect(avisarPlanTerminado(control.terminada)).resolves.toBe(true)
+    expect(enviados().some(t => t.includes('sigue funcionando con el plan Gratis'))).toBe(true)
+    ;(emailService.sendEmail as jest.Mock).mockClear()
+
+    const caso = await proQueTermino()
+    await local(caso.venueId, 'CORTESIA', 'PRO', -1, 20)
+    expect((await planQueManda(caso.venueId, new Date())).fuente).toBe('LOCAL')
+    await expect(avisarPlanTerminado(caso.terminada)).resolves.toBe(false)
+    expect(enviados()).toEqual([])
   }, 60_000)
 })

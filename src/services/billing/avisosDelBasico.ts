@@ -25,6 +25,8 @@ import { TIPO_AVISOS_SIN_COBRO } from '@/services/notifications/avisosSinCobro'
 import { descuentoDelPlan } from './descuentoDelPlan'
 import { versionQueCobra } from './planOffer'
 import { nombresDeLosPlanes } from './nombresDeLosPlanes'
+import { PLANES_LIBRES_LISTOS } from './planesLibresListos'
+import { estadoDelPlan } from '@/services/planesLibres/planQueManda'
 import type { getPublicBasicPlan } from '@/services/launchCampaigns/hybridCampaign.service'
 import { isLastDiscountedPeriod, type SuscripcionConDescuento } from './ultimoPeriodoConDescuento'
 
@@ -256,6 +258,9 @@ export async function avisarPlanTerminado(sub: Stripe.Subscription): Promise<boo
       }),
     ])
     if (otraFila > 0 || otroContrato > 0) return false
+    // Ola r8 (D, Codex coherencia r6 #2): con planes libres, tampoco si manda un plan nuevo (el estado común): uno regalado (contrato
+    // local) o comprado con tarjeta. Apagado, como develop: ni se lee.
+    if (PLANES_LIBRES_LISTOS && ['LOCAL', 'HIBRIDO'].includes((await estadoDelPlan(vf.venueId, new Date())).manda.fuente)) return false
 
     const target = await resolvePlanNotificationTarget(vf.venueId)
     if (!target.email) {

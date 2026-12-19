@@ -30,7 +30,10 @@ import emailService from '@/services/email.service'
 import { resolvePlanNotificationTarget } from '@/services/access/planNotification.service'
 import { billingPageUrl } from '@/utils/dashboardLinks'
 import { scheduleJob } from '../observability/jobContext'
-import { nombresDeLosPlanes } from '@/services/billing/nombresDeLosPlanes'
+import { nombresDeLosPlanes, vigenteV2ParaMostrar } from '@/services/billing/nombresDeLosPlanes'
+import { PLANES_LIBRES_LISTOS } from '@/services/billing/planesLibresListos'
+import { planDisponibleParaVender } from '@/services/billing/planOfferV2'
+import { estadoDelPlan } from '@/services/planesLibres/planQueManda'
 
 export class PlanWinbackJob {
   private job: CronJob | null = null
@@ -101,6 +104,13 @@ export class PlanWinbackJob {
 
     for (const vf of features) {
       try {
+        // Ola r8 (D, Codex coherencia r6 #2): con planes libres, no se ofrece volver a Pro si la oferta vigente ya no lo vende, ni a quien
+        // ya tiene un plan nuevo (el estado común). No se sella: si vuelve a venderse dentro de la ventana, sale. Apagado, como develop.
+        if (PLANES_LIBRES_LISTOS) {
+          const v2 = await vigenteV2ParaMostrar()
+          if (v2 && !planDisponibleParaVender(v2, 'PRO').ok) continue
+          if (['LOCAL', 'HIBRIDO'].includes((await estadoDelPlan(vf.venueId, new Date())).manda.fuente)) continue
+        }
         const target = await resolvePlanNotificationTarget(vf.venueId)
         if (!target.email) {
           logger.warn(`winback: no recipient for venue ${vf.venueId}; skipping`)
