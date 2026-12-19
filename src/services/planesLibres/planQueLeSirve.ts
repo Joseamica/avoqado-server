@@ -14,11 +14,11 @@ import { ofertaPorNumero, type OfertaVigente } from '@/services/billing/planOffe
 import { aV2, planDe, type PlanDeLaVersion } from '@/services/billing/planOfferV2'
 import { estadoDelPlan } from './planQueManda'
 
-export async function primerPlanQueLeSirve(
-  vigente: OfertaVigente,
-  venueId: string,
-  sirve: (plan: PlanDeLaVersion) => boolean,
-): Promise<PlanDeLaVersion | null> {
+/**
+ * Cada plan pagado (por rango, nunca el gratis) tal como la compra se lo vendería a ESTE negocio, resuelto cuando se pide. Lee el estado
+ * común UNA vez.
+ */
+async function comoSeLeVende(vigente: OfertaVigente, venueId: string) {
   const planes = aV2(vigente.definition)
     .planes.filter(p => p.rango > 0)
     .sort((a, b) => a.rango - b.rango)
@@ -33,7 +33,7 @@ export async function primerPlanQueLeSirve(
     })
     return null
   })
-  const comoSeLoVende = async (p: PlanDeLaVersion): Promise<PlanDeLaVersion | undefined> => {
+  const resolver = async (p: PlanDeLaVersion): Promise<PlanDeLaVersion | undefined> => {
     try {
       const numero = estado ? await ofertaDeLaTitular(prisma, venueId, p.id, ahora, estado) : null
       if (numero === null) return p.estado === 'EN_VENTA' ? p : undefined
@@ -47,9 +47,32 @@ export async function primerPlanQueLeSirve(
       return p.estado === 'EN_VENTA' ? p : undefined
     }
   }
+  return { planes, resolver }
+}
+
+export async function primerPlanQueLeSirve(
+  vigente: OfertaVigente,
+  venueId: string,
+  sirve: (plan: PlanDeLaVersion) => boolean,
+): Promise<PlanDeLaVersion | null> {
+  const { planes, resolver } = await comoSeLeVende(vigente, venueId)
   for (const p of planes) {
-    const plan = await comoSeLoVende(p)
+    const plan = await resolver(p)
     if (plan && sirve(plan)) return plan
   }
   return null
+}
+
+/**
+ * Ola r5 (E, coherencia r3 #4): la escalera completa como se le vende a ESTE negocio, para quien decide muchas funciones a la vez (los
+ * candados de `data.plan`): `primerPlanQueLeSirve` de cada función es el primero de esta lista que la trae.
+ */
+export async function planesComoSeLeVenden(vigente: OfertaVigente, venueId: string): Promise<PlanDeLaVersion[]> {
+  const { planes, resolver } = await comoSeLeVende(vigente, venueId)
+  const vendidos: PlanDeLaVersion[] = []
+  for (const p of planes) {
+    const plan = await resolver(p)
+    if (plan) vendidos.push(plan)
+  }
+  return vendidos
 }

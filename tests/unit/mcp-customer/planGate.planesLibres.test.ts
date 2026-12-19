@@ -144,6 +144,16 @@ describe('(ola r3 #10) textoDePlanRequerido con el negocio: como la compra se lo
     expect(await textoDePlanRequerido(CODIGO, 'El inventario', 'venue-1')).toContain('que trae el plan Básico')
     expect(mockTitular).not.toHaveBeenCalled()
   })
+
+  it('(ola r5, coherencia r3 #4) los candados del menú con el negocio: el siguiente plan que sí la trae, o «Escríbenos»', async () => {
+    expect(await nombreDelPlanParaTexto(CODIGO, 'Premium', 'venue-1')).toBe('Premium')
+    const d = v2ConBasico()
+    d.planes.find(p => p.id === 'PREMIUM')!.estado = 'RETIRADO'
+    vigente(d)
+    expect(await nombreDelPlanParaTexto(CODIGO, 'Premium', 'venue-1')).toBe('ESCRIBENOS')
+    // Sin el negocio, como hasta hoy: la vigente (Básico).
+    expect(await nombreDelPlanParaTexto(CODIGO, 'Premium')).toBe('Básico')
+  })
 })
 
 describe('nombreDelPlanParaTexto (textos fijos de menú y delivery)', () => {

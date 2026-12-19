@@ -306,10 +306,21 @@ export interface VistaDelPlanV2 {
 }
 
 /** A7: `null` con la v1 (o una versión del editor en forma v1): `data.plan` no cambia. Nunca expone ligas ni precios de Stripe. */
-export function vistaDelPlanV2(definition: CualquierDefinicion, planId: string, codigos: readonly string[]): VistaDelPlanV2 | null {
+export function vistaDelPlanV2(
+  definition: CualquierDefinicion,
+  planId: string,
+  codigos: readonly string[],
+  /**
+   * Ola r5 (E, coherencia r3 #4): los planes pagados como la compra se los vende a ESTE negocio (`planesComoSeLeVenden`: el suyo en la
+   * versión de su contrato). Sin ellos, los EN_VENTA de la vigente, como antes.
+   */
+  comoSeLeVenden?: readonly PlanDeLaVersion[],
+): VistaDelPlanV2 | null {
   if (definition.schemaVersion !== 2) return null
   const planes = [...definition.planes].sort((a, b) => a.rango - b.rango)
-  const enVenta = planes.filter(p => p.estado === 'EN_VENTA')
+  const enVenta = comoSeLeVenden
+    ? [...planes.filter(p => p.rango <= 0 && p.estado === 'EN_VENTA'), ...comoSeLeVenden]
+    : planes.filter(p => p.estado === 'EN_VENTA')
   return {
     planId,
     planName: planes.find(p => p.id === planId)?.displayName ?? planId,

@@ -1,4 +1,5 @@
 import prisma from '@/utils/prismaClient'
+import logger from '@/config/logger'
 import { ConflictError, NotFoundError } from '@/errors/AppError'
 import { FEATURE_CATALOG, RETIRADAS_DE_LA_VENTA, type FeatureCatalogEntry } from '@/config/featureCatalog'
 import { FREE_TIER_CODES, getVenueGrantedFeatureCodes, planDelNegocio } from '@/services/access/basePlan.service'
@@ -7,6 +8,8 @@ import { resolveGrandfathered } from '@/services/access/grandfather'
 import { PLANES_LIBRES_LISTOS } from '@/services/billing/planesLibresListos'
 import { catalogVersion, conPlanMinimo } from './featureCatalog.service'
 import { bestOffersByProduct, type BestOffers } from './hybridBestOffer'
+import { hybridOfferDefinition } from './hybridOffer.schema'
+import type { ProductKey } from './hybridProduct'
 
 export type FeatureAccessSource = 'GRANDFATHERED' | 'FREE' | 'PLAN' | 'CONTRACT' | 'STANDALONE' | 'NONE'
 
@@ -32,6 +35,11 @@ export interface FeatureGridOffer {
   renewalPrice: number | null
   promotionCycles: number | null
   includedFeatureCodes: string[]
+  /**
+   * Planes libres (ola r5, coherencia r3 #6), sólo en `planesDeLaOferta`: si este negocio es titular del plan, la lista de la versión de
+   * su contrato, que es lo que la compra de plan le cotiza (`cotizarPlan`), cuando no es la oferta de arriba (el precio público).
+   */
+  suVersion?: { ofertaNumero: number; publicationId: string; price: number }
 }
 
 export interface FeatureGridEntry {
@@ -68,6 +76,8 @@ export interface FeatureGrid {
 interface ContractRef {
   id: string
   planTier: string | null
+  /** Ola r5 (coherencia r3 #7): un plan v2 pagado con tarjeta trae su `planId` y no un tier (`hybridQuote`). */
+  planId?: string | null
   paidThrough: Date | null
   cancelAt: Date | null
 }
@@ -101,7 +111,7 @@ export function resolveFeatureAccess(
   const contract = code ? venue.contracts.get(code) : undefined
   if (entry.offering === 'CONTACT') return contract ? accessOf('CONTRACT', contract) : accessOf('NONE')
   if (!code) return accessOf('NONE')
-  if (contract?.planTier) return accessOf('PLAN', contract)
+  if (contract?.planTier || (PLANES_LIBRES_LISTOS && contract?.planId)) return accessOf('PLAN', contract)
   if (elPlanIncluye(venue.plan, code, venue.repartos)) return accessOf('PLAN')
   if (venue.delPlanLocal?.has(code)) return accessOf('PLAN')
   if (contract) return accessOf('CONTRACT', contract)
@@ -127,7 +137,10 @@ export async function getHybridFeatureGrid(venueId: string): Promise<FeatureGrid
     getVenueGrantedFeatureCodes(venueId),
     prisma.capabilityGrant.findMany({
       where: { ...vivas, contractId: { not: null } },
-      select: { featureCode: true, contract: { select: { id: true, planTier: true, paidThrough: true, cancelAt: true } } },
+      select: {
+        featureCode: true,
+        contract: { select: { id: true, planTier: true, planId: true, paidThrough: true, cancelAt: true } },
+      },
       orderBy: { id: 'asc' },
       take: 1001,
     }),
@@ -165,7 +178,7 @@ export async function getHybridFeatureGrid(venueId: string): Promise<FeatureGrid
     purchasesEnabled,
     plans: { PRO: best.get('PLAN:PRO') ?? null, PREMIUM: best.get('PLAN:PREMIUM') ?? null },
     planListOffers: { PRO: list.get('PLAN:PRO') ?? null, PREMIUM: list.get('PLAN:PREMIUM') ?? null },
-    ...(planes ? { planesDeLaOferta: Object.fromEntries([...planes].map(([key, offer]) => [key.slice('PLAN:'.length), offer])) } : {}),
+    ...(planes ? { planesDeLaOferta: await conSuVersion(venueId, planes, now) } : {}),
     entries: FEATURE_CATALOG.filter(entry => !RETIRADAS_DE_LA_VENTA.includes(entry.id)).map(entry => {
       const offer = (entry.featureCode && best.get(`FEATURE:${entry.featureCode}`)) || null
       const listOffer = (entry.featureCode && list.get(`FEATURE:${entry.featureCode}`)) || null
@@ -183,4 +196,41 @@ export async function getHybridFeatureGrid(venueId: string): Promise<FeatureGrid
       }
     }),
   }
+}
+
+/**
+ * Ola r5 (E, coherencia r3 #6): `planesDeLaOferta` por id de plan y, en el plan del que este negocio es titular, la lista de la versión
+ * de su contrato (lo que `cotizarPlan` le cotiza), junto al precio público. Sólo se muestra: si no se puede leer, queda el público.
+ */
+async function conSuVersion(
+  venueId: string,
+  planes: Map<ProductKey, FeatureGridOffer>,
+  now: Date,
+): Promise<Record<string, FeatureGridOffer>> {
+  const porId: Record<string, FeatureGridOffer> = Object.fromEntries([...planes].map(([key, offer]) => [key.slice('PLAN:'.length), offer]))
+  try {
+    // Imports diferidos: el estado del plan y la compra de plan importan la compra híbrida, que importa esta cuadrícula.
+    const [{ estadoDelPlan }, { ofertaDeLaTitular }, { listasDeLaVersion }] = await Promise.all([
+      import('@/services/planesLibres/planQueManda'),
+      import('@/services/planesLibres/pagoManual/cotizacion'),
+      import('@/services/planesLibres/compraDePlan.service'),
+    ])
+    const estado = await estadoDelPlan(venueId, now)
+    for (const [llave, offer] of Object.entries(porId)) {
+      const numero = await ofertaDeLaTitular(prisma, venueId, llave.split(':')[0], now, estado)
+      if (numero === null) continue
+      const publicationId = (await listasDeLaVersion(prisma, numero))?.[llave]
+      if (typeof publicationId !== 'string' || publicationId === offer.publicationId) continue
+      const fila = await prisma.hybridOfferPublication.findFirst({ where: { id: publicationId }, select: { definition: true } })
+      const definicion = hybridOfferDefinition.safeParse(fila?.definition)
+      if (definicion.success)
+        porId[llave] = { ...offer, suVersion: { ofertaNumero: numero, publicationId, price: definicion.data.terms.price } }
+    }
+  } catch (error) {
+    logger.warn('feature-grid: no se pudo leer la versión de la titular; se muestra el precio público', {
+      venueId,
+      error: error instanceof Error ? error.message : String(error),
+    })
+  }
+  return porId
 }

@@ -58,12 +58,17 @@ export async function planQueLaTrae(code: string, venueId?: string): Promise<Pla
  * con la v1, sin versión del editor, o si no se sabe, `deHoy` literal. Nunca lanza. Los CÓDIGOS de error no pasan por aquí.
  * `null` sólo con una v2 donde ningún plan EN_VENTA la trae (Codex código r1 #10): quien llama dice que la función ya no se incluye
  * en los planes, nunca «sube a» un plan retirado (el mismo sentido que el `null` de `textoDePlanRequerido`).
+ * Ola r5 (E, coherencia r3 #4): con `venueId`, el plan que la compra le vendería a ESE negocio (`planQueLaTrae` con el negocio); si
+ * ninguno se la da, `'ESCRIBENOS'` (quien llama no recomienda subir a un plan que no se la da).
  */
-export async function nombreDelPlanParaTexto(code: string, deHoy: string): Promise<string | null> {
+export async function nombreDelPlanParaTexto(code: string, deHoy: string): Promise<string | null>
+export async function nombreDelPlanParaTexto(code: string, deHoy: string, venueId: string): Promise<string | null | 'ESCRIBENOS'>
+export async function nombreDelPlanParaTexto(code: string, deHoy: string, venueId?: string): Promise<string | null | 'ESCRIBENOS'> {
   try {
     if (!(await vigenteV2ParaMostrar())) return deHoy
-    const plan = await planQueLaTrae(code)
+    const plan = await planQueLaTrae(code, venueId)
     if (plan === null) return null
+    if (plan === 'ESCRIBENOS' && venueId) return plan
     // Si la trae el plan gratis, «requiere el plan Gratis» no tiene sentido: queda el texto de hoy. (Sin negocio nunca es «Escríbenos».)
     if (plan === 'ESCRIBENOS' || plan?.gratis) return deHoy
     return plan?.nombre ?? deHoy

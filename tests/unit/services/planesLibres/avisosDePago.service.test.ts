@@ -24,11 +24,15 @@ jest.mock('@/services/billing/planesLibresListos', () => ({
     return mockListos
   },
 }))
-const mockVence = jest.fn()
+// Ola r5 (E, coherencia r3 #5): la línea de la tarjeta guardada sale del estado común (su obligación), no del apunte suelto.
+const mockEstado = jest.fn()
 jest.mock('@/services/planesLibres/planQueManda', () => ({
   ...jest.requireActual('@/services/planesLibres/planQueManda'),
-  loQueVence: (...a: unknown[]) => mockVence(...a),
+  estadoDelPlan: (...a: unknown[]) => mockEstado(...a),
 }))
+const apunte = (estado: 'AL_DIA' | 'COBRANDO' | 'FALLO', seCobraEl: Date | null = new Date('2027-01-05T05:59:00.000Z')) => ({
+  obligacion: { tipo: 'APUNTE', id: 'capunte00000000000000001', planId: 'PRO', estado, seCobraEl },
+})
 jest.mock('@/services/stripe.service', () => ({ ...jest.requireActual('@/services/stripe.service'), stripe: {} }))
 jest.mock('stripe')
 jest.mock('@/services/depositos/depositos.service', () => ({
@@ -324,6 +328,7 @@ const pedido = (o: Fila = {}) => {
 }
 
 beforeEach(() => {
+  mockEstado.mockReset().mockResolvedValue({ obligacion: null })
   jest.useFakeTimers({ now: AHORA, doNotFake: ['nextTick', 'setImmediate', 'queueMicrotask'] })
   instalarBase()
   jest.mocked(registroEstrenado).mockResolvedValue({ estrenadoEn: new Date('2027-01-01T00:00:00Z') })
@@ -520,43 +525,53 @@ describe('detalleDelAviso', () => {
 
   it('E9 · con tarjeta guardada para cuando termine el plan: «Tiene tarjeta guardada: se cobrará el 4-ene» (la fecha del cobro, al mostrarla)', async () => {
     const aviso = sembrar({ estado: 'AVISADO' })
+    mockEstado.mockResolvedValue({ obligacion: null })
     expect((await detalleDelAviso(aviso.id)).tarjetaGuardada).toBeNull()
-    expect(mockVence).not.toHaveBeenCalled()
 
-    prismaMock.cobroAlVencer.findFirst.mockResolvedValue({ id: 'capunte00000000000000001', estado: 'PENDIENTE' } as never)
-    // Minor #4: la fecha en que E12 cobra (`loQueVence(...).fin`, el fin de la cadena), no el fin de la cobertura de hoy.
-    mockVence.mockResolvedValue({ fin: new Date('2027-01-05T05:59:00.000Z'), alFin: null })
+    // Minor #4: la fecha en que E12 cobra (`loQueVence(...).fin` del estado común), no el fin de la cobertura de hoy.
+    mockEstado.mockResolvedValue(apunte('AL_DIA'))
     expect((await detalleDelAviso(aviso.id)).tarjetaGuardada).toBe('Tiene tarjeta guardada: se cobrará el 4-ene')
-    // Sólo se muestra: se lee degradando (un prepago confirmado después mueve la fecha sin tocar el apunte).
-    expect(mockVence).toHaveBeenCalledWith(VENUE, AHORA, expect.anything(), { degradar: true })
-    expect(prismaMock.cobroAlVencer.findFirst).toHaveBeenCalledWith(
-      expect.objectContaining({ where: { venueId: VENUE, estado: { in: ['PENDIENTE', 'COBRANDO'] } } }),
-    )
+    // Sólo se muestra: se lee degradando.
+    expect(mockEstado).toHaveBeenCalledWith(VENUE, AHORA, expect.anything(), { degradar: true })
+    expect(prismaMock.cobroAlVencer.findFirst).not.toHaveBeenCalled()
+    mockEstado.mockReset()
+  })
+
+  it('🔴 (ola r5, coherencia r3 #5, regresión) un apunte que el estado común ya no tiene como obligación no se anuncia', async () => {
+    const aviso = sembrar({ estado: 'AVISADO' })
+    // La cobertura la termina otro plan pagado (el apunte queda reemplazado), o lo que se cobra es una suscripción: sin línea.
+    prismaMock.cobroAlVencer.findFirst.mockResolvedValue({ id: 'capunte00000000000000001', estado: 'PENDIENTE' } as never)
+    for (const estado of [
+      { obligacion: null },
+      { obligacion: { tipo: 'SUSCRIPCION', estado: 'AL_DIA', seCobraEl: AHORA } },
+      apunte('FALLO'),
+    ]) {
+      mockEstado.mockResolvedValue(estado)
+      expect((await detalleDelAviso(aviso.id)).tarjetaGuardada).toBeNull()
+    }
     prismaMock.cobroAlVencer.findFirst.mockReset()
-    mockVence.mockReset()
+    mockEstado.mockReset()
   })
 
   it('(Codex b1e r1 #5) con el interruptor apagado el detalle no trae `tarjetaGuardada` ni lee la tarjeta, como develop', async () => {
     mockListos = false
     try {
       const aviso = sembrar({ estado: 'AVISADO' })
-      prismaMock.cobroAlVencer.findFirst.mockResolvedValue({ id: 'capunte00000000000000001', estado: 'PENDIENTE' } as never)
+      mockEstado.mockResolvedValue(apunte('AL_DIA'))
       const d = await detalleDelAviso(aviso.id)
       expect(d).not.toHaveProperty('tarjetaGuardada')
-      expect(prismaMock.cobroAlVencer.findFirst).not.toHaveBeenCalled()
-      expect(mockVence).not.toHaveBeenCalled()
+      expect(mockEstado).not.toHaveBeenCalled()
     } finally {
       mockListos = true
-      prismaMock.cobroAlVencer.findFirst.mockReset()
+      mockEstado.mockReset()
     }
   })
 
   it('E9 (menor #9) · con la tarjeta cobrándose: «Tiene tarjeta guardada: se está cobrando»', async () => {
     const aviso = sembrar({ estado: 'AVISADO' })
-    prismaMock.cobroAlVencer.findFirst.mockResolvedValue({ id: 'capunte00000000000000001', estado: 'COBRANDO' } as never)
+    mockEstado.mockResolvedValue(apunte('COBRANDO'))
     expect((await detalleDelAviso(aviso.id)).tarjetaGuardada).toBe('Tiene tarjeta guardada: se está cobrando')
-    expect(mockVence).not.toHaveBeenCalled()
-    prismaMock.cobroAlVencer.findFirst.mockReset()
+    mockEstado.mockReset()
   })
 
   it('pagaConTarjeta: con tarjeta viva el texto de confirmar; sin tarjeta, nada; si Stripe no responde, null con «No pudimos revisar Stripe»', async () => {

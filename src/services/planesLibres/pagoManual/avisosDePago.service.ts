@@ -24,7 +24,7 @@ import { CASO, fechaCorta, llaveDeAbonoSinAplicar, pesos, registroEstrenado, TEX
 import { PRIVATE_PREFIX, signPrivateFileUrl } from '@/services/privateStorage.service'
 import prisma from '@/utils/prismaClient'
 import { stripeCobraUnPlan } from '../sinPlanQueStripeCobre'
-import { loQueVence } from '../planQueManda'
+import { estadoDelPlan as estadoComun } from '../planQueManda'
 import { PLANES_LIBRES_LISTOS } from '@/services/billing/planesLibresListos'
 import { cotizar, finPagado, precio, type Cotizacion, type Opcion } from './cotizacion'
 import { MENSAJE_CONFIRMAR_CON_TARJETA } from './intentos.service'
@@ -303,18 +303,16 @@ async function comparacionConHoy(venueId: string, c: Cotizacion, ahora: Date) {
 
 /**
  * E9: con tarjeta guardada para cuando termine el plan (un apunte pendiente o cobrándose, menor #9), la línea con su fecha, calculada al
- * mostrarla: el día en que E12 la cobra (`loQueVence(...).fin`, el lector de `cobrar.service.ts`; menor #4).
+ * mostrarla: el día en que E12 la cobra (`loQueVence(...).fin` del estado común; menor #4).
  */
 async function tarjetaGuardada(venueId: string, ahora: Date, tz: string | null): Promise<string | null> {
-  const apunte = await prisma.cobroAlVencer.findFirst({
-    where: { venueId, estado: { in: ['PENDIENTE', 'COBRANDO'] } },
-    select: { id: true, estado: true },
-  })
-  if (!apunte) return null
-  if (apunte.estado === 'COBRANDO') return 'Tiene tarjeta guardada: se está cobrando'
-  // Sólo se muestra: se lee degradando (un prepago confirmado después mueve la fecha sin tocar el apunte).
-  const { fin } = await loQueVence(venueId, ahora, prisma, { degradar: true })
-  return fin ? `Tiene tarjeta guardada: se cobrará el ${fechaCorta(fin, tz)}` : 'Tiene tarjeta guardada'
+  // Ola r5 (E, coherencia r3 #5): sólo el apunte que el estado común tiene como SU obligación (el mismo de «Tu plan»); uno que la
+  // cobertura ya descartó (la termina otro plan pagado) no se anuncia. Sólo se muestra: se lee degradando.
+  const { obligacion } = await estadoComun(venueId, ahora, prisma, { degradar: true })
+  if (obligacion?.tipo !== 'APUNTE') return null
+  if (obligacion.estado === 'COBRANDO') return 'Tiene tarjeta guardada: se está cobrando'
+  if (obligacion.estado !== 'AL_DIA') return null
+  return obligacion.seCobraEl ? `Tiene tarjeta guardada: se cobrará el ${fechaCorta(obligacion.seCobraEl, tz)}` : 'Tiene tarjeta guardada'
 }
 
 export type DetalleDelAviso = Awaited<ReturnType<typeof detalleDelAviso>>
