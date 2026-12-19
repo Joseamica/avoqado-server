@@ -39,6 +39,8 @@ export function resolveStaffVenuePermissions(
 ): string[] {
   if (staffVenue.permissionSetId && staffVenue.permissionSet) {
     const lista = staffVenue.permissionSet.permissions
+    // `*:*` ya lo concede todo; junto a otros comodines, la marca blanca dejaría pasar el suelto (Codex código r2 #3, hz:58b9ff48:D2).
+    if (lista.includes('*:*')) return ['*:*']
     return lista.length > 0 ? [...lista] : [SIN_PERMISOS]
   }
 

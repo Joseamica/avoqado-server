@@ -1,5 +1,6 @@
 import { getEffectivePermissions, resolveStaffVenuePermissions } from '../../../src/lib/resolveEffectivePermissions'
-import { getEffectiveRolePermissions } from '../../../src/lib/permissions'
+import { getEffectiveRolePermissions, permissionListGrants } from '../../../src/lib/permissions'
+import { filtrarPorMarcaBlanca } from '../../../src/services/access/marcaBlanca'
 import { SIN_PERMISOS } from '../../../src/lib/permisosDelRol'
 
 describe('getEffectivePermissions', () => {
@@ -126,6 +127,15 @@ describe('resolveStaffVenuePermissions con Conjunto (lista exacta)', () => {
 
   it('«Todos los permisos» sigue siendo todo', () => {
     expect(resolveStaffVenuePermissions(conjunto(['*:*']))).toEqual(['*:*'])
+  })
+
+  // Codex código r2 #3: con `*:*` y otro comodín guardados juntos, la marca blanca dejaba pasar el comodín suelto (`*:read`) y concedía
+  // «Ver menú» con su función apagada. El cálculo viejo los reducía a `*:*`; el lector de la lista exacta también.
+  it('🔴 «Todos los permisos» junto a otros se reduce a `*:*`: la marca blanca no deja pasar un comodín suelto', () => {
+    const lista = resolveStaffVenuePermissions(conjunto(['*:*', '*:read', 'orders:read']))
+    expect(lista).toEqual(['*:*'])
+    const marca = { whiteLabelEnabled: true, featureAccess: { AVOQADO_MENU: { allowed: false } } }
+    expect(permissionListGrants(filtrarPorMarcaBlanca(lista, 'CASHIER' as any, marca), 'menu:read')).toBe(false)
   })
 
   it('un conjunto vacío no se lee como «el servidor no mandó permisos» (las apps caerían al puesto)', () => {

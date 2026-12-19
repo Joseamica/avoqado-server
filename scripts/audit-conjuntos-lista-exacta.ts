@@ -7,28 +7,23 @@
  *
  *   1. ANTES de publicar el SERVIDOR (producción, sólo lectura) debe salir 0. «Si aparece uno, no se estrena»: se avisa al founder y,
  *      con su «sí, en prod», se le guarda a ese conjunto su lista con dependencias antes de publicar.
- *   2. Publicar el SERVIDOR antes que el DASHBOARD, como siempre. Con el SERVIDOR nuevo, un panel viejo ya no guarda conjuntos ni
- *      puestos (409 «recarga la página», `EDITOR_DE_PERMISOS` 3) hasta que sale el DASHBOARD nuevo: todo lo guardado antes de que el
- *      SERVIDOR nuevo quedara vivo lo escribió el editor viejo.
- *   3. DESPUÉS, ya sin el SERVIDOR anterior: `--hasta=<hora en que quedó vivo, ISO>` lista sólo lo guardado antes de esa hora. Debe
- *      salir 0; si no, mismo arreglo que en 1 (esos minutos, la persona tuvo sólo lo marcado: menos, nunca más).
+ *   2. Publicar el SERVIDOR antes que el DASHBOARD, como siempre. Con el SERVIDOR nuevo, un panel viejo ya no guarda casillas de
+ *      conjuntos ni de puestos (409 «recarga la página», `EDITOR_DE_PERMISOS` 3); duplicar o renombrar sólo copia listas que ya existen.
+ *   3. Ya sin el SERVIDOR anterior y ANTES de publicar el DASHBOARD: correrlo otra vez, sobre TODOS los conjuntos (no por fecha: un
+ *      conjunto duplicado o renombrado tiene fecha nueva y lista vieja; Codex código r2 #1). Debe salir 0; si no, el mismo arreglo que
+ *      en 1. En esos minutos la persona tuvo sólo lo marcado: menos, nunca más.
  *
- *   npx tsx scripts/audit-conjuntos-lista-exacta.ts [--hasta=2026-12-20T03:00:00Z]
+ *   npx tsx scripts/audit-conjuntos-lista-exacta.ts
  *   (contra prod: exportar DATABASE_URL de sólo lectura; el script NO escribe nada.)
  *   Salida: exit 0 si ningún conjunto pierde nada · exit 2 con los casos listados · exit 1 error.
  */
 import prisma from '../src/utils/prismaClient'
-import { resolvePermissions } from '../src/lib/permissions'
+import { permissionListGrants, resolvePermissions } from '../src/lib/permissions'
 
 const TOPE = 1000
 
 async function main() {
-  const hasta = process.argv.find(a => a.startsWith('--hasta='))?.slice('--hasta='.length)
-  const corte = hasta ? new Date(hasta) : undefined
-  if (corte && Number.isNaN(corte.getTime())) throw new Error(`--hasta no es una fecha ISO: ${hasta}`)
-
   const conjuntos = await prisma.permissionSet.findMany({
-    where: corte ? { updatedAt: { lt: corte } } : {},
     select: { id: true, venueId: true, name: true, permissions: true, updatedAt: true },
     orderBy: [{ updatedAt: 'asc' }, { id: 'asc' }],
     take: TOPE + 1,
@@ -36,10 +31,11 @@ async function main() {
   if (conjuntos.length > TOPE) throw new Error(`Hay más de ${TOPE} conjuntos: revisa por negocio antes de publicar.`)
 
   const afectados = conjuntos
-    .map(c => ({ ...c, pierde: [...resolvePermissions(c.permissions)].filter(p => !c.permissions.includes(p)).sort() }))
+    // Con el evaluador del SERVIDOR: lo que un comodín de la lista ya concede no se pierde (Codex código r2 #2).
+    .map(c => ({ ...c, pierde: [...resolvePermissions(c.permissions)].filter(p => !permissionListGrants(c.permissions, p)).sort() }))
     .filter(c => c.pierde.length > 0)
 
-  console.log(`${conjuntos.length} conjunto(s)${corte ? ` guardados antes de ${corte.toISOString()}` : ''}.`)
+  console.log(`${conjuntos.length} conjunto(s).`)
   if (afectados.length === 0) return console.log('✅ Ninguno pierde permisos al pasar a lista exacta.')
   console.log(`⚠️  ${afectados.length} conjunto(s) perderían permisos que hoy tienen sin verlos marcados:`)
   for (const c of afectados)
