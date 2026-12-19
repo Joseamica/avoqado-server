@@ -36,7 +36,12 @@ import { reconcileHybridInvoice } from '@/services/launchCampaigns/hybridDeliver
 import { recordedStripeWrite } from '@/services/launchCampaigns/hybridProvider'
 import { cerrarCompraDeApunte, cerrarFacturasSinPagar } from '@/services/launchCampaigns/hybridProvision.service'
 import { abrirCasos } from '@/services/moneyCases/abrirCasos'
-import { casoDeRenovacionSinEntregar, CATEGORIA_FACTURA_SIN_ENTREGAR } from '@/services/moneyCases/facturaPagadaSinEntregar'
+import {
+  casoDeRenovacionSinEntregar,
+  CATEGORIA_FACTURA_SIN_ENTREGAR,
+  COBERTURA_DEL_PERIODO,
+  facturaCubierta,
+} from '@/services/moneyCases/facturaPagadaSinEntregar'
 import { stripe, STRIPE_DENTRO_DEL_CANDADO } from '@/services/stripe.service'
 import { zonaValida } from '@/utils/datetime'
 import prisma from '@/utils/prismaClient'
@@ -378,6 +383,8 @@ export async function abrirCasoDeCompraPagadaSinEntregar(venueId: string, purcha
   // Ola r3 #2a: si la entrega nunca guardó su factura, se lee de la suscripción que anotó el paso de Stripe.
   const invoiceId = compra.initialInvoiceId ?? (await primeraFacturaSinGuardar(purchaseId, compra.stripeSubscriptionId))
   if (!invoiceId) return
+  // Ola r10 (A2): la misma regla que la entrega: una factura devuelta entera o en disputa no es un caso.
+  if (facturaCubierta(await periodoDe(invoiceId))) return
   const key = `factura-pagada-sin-entregar:${invoiceId}`
   if (
     await prisma.moneyAnomaly.findFirst({ where: { stripeEventId: key, category: CATEGORIA_FACTURA_SIN_ENTREGAR }, select: { id: true } })
@@ -428,7 +435,8 @@ async function abrirCasoDeRenovacionSinEntregar(venueId: string, purchaseId: str
   const leida = (await stripe.subscriptions.retrieve(suscripcion, {}, STRIPE_DENTRO_DEL_CANDADO)).latest_invoice
   const invoiceId = typeof leida === 'string' ? leida : leida?.id
   if (!invoiceId) return
-  if (await prisma.hybridPaymentPeriod.findUnique({ where: { stripeInvoiceId: invoiceId }, select: { id: true } })) return
+  // Ola r10 (A2): la misma regla que la entrega (`facturaCubierta`), no «existe su periodo».
+  if (facturaCubierta(await periodoDe(invoiceId))) return
   const key = `factura-pagada-sin-entregar:${invoiceId}`
   if (
     await prisma.moneyAnomaly.findFirst({ where: { stripeEventId: key, category: CATEGORIA_FACTURA_SIN_ENTREGAR }, select: { id: true } })
@@ -441,6 +449,9 @@ async function abrirCasoDeRenovacionSinEntregar(venueId: string, purchaseId: str
     MARGEN_DEL_PLAZO_MS,
   )
 }
+
+const periodoDe = (invoiceId: string) =>
+  prisma.hybridPaymentPeriod.findUnique({ where: { stripeInvoiceId: invoiceId }, select: COBERTURA_DEL_PERIODO })
 
 /** Ola r3 #2a: la factura de una compra cuya entrega no la guardó: la última de la suscripción ligada o la que anotó su paso de Stripe. */
 async function primeraFacturaSinGuardar(purchaseId: string, ligada: string | null): Promise<string | null> {

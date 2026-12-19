@@ -45,6 +45,8 @@ const LECTORES_VIEJOS: Record<string, { usa: string[]; porque: string }> = {
     usa: ['bestOffersByProduct'],
     porque: 'la oferta más barata de una función (lo que se vende); el plan del negocio, del estado común',
   },
+  // Ola r10 (A2): restaurar el periodo revertido de un contrato v2 sólo si ningún otro plan pagado manda (no da doble cobertura).
+  'services/launchCampaigns/hybridDelivery.service.ts': { usa: ['planQueManda'], porque: DINERO },
   'services/launchCampaigns/hybridProvision.service.ts': { usa: ['loQueVence'], porque: DINERO },
   'services/planesLibres/avisosDelPlan.service.ts': {
     usa: ['planQueManda', 'loQueVence'],

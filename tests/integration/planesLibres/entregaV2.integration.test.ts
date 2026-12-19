@@ -68,6 +68,7 @@ import { provisionHybridPurchase } from '@/services/launchCampaigns/hybridProvis
 import { REPARTO_V1 } from '@/services/access/repartoDePlanes'
 import { crearContratoLocal, sincronizarTierDelNegocio, type NuevoContratoLocal } from '@/services/planesLibres/contratoLocal.service'
 import { definicionV2DePrueba } from '../../__helpers__/planOfferFixtures'
+import { abrirCasoDeCompraPagadaSinEntregar } from '@/services/planesLibres/barrido.service'
 
 const stamp = `${Date.now()}${process.pid}`
 const DIA = 86_400_000
@@ -1004,5 +1005,121 @@ describe('E3 · la entrega de BASICO_2', () => {
 
     expect(await activos()).toEqual(todos)
     expect(await prisma.staffVenue.count({ where: { venueId, deactivatedBySeatCap: true } })).toBe(0)
+  }, 60_000)
+})
+
+/**
+ * Ola r10 (A2, Codex b1e r8 #1 y la duda 2 del reporte r10): UNA regla dice si la factura pagada de un plan v2 quedó cubierta (su periodo
+ * existe y está válido, devuelto entero o en disputa); si no, el caso de dinero de la factura. Un periodo revertido que vuelve a ser
+ * válido (la devolución falló) sólo se restaura si su contrato sigue vivo y ningún otro plan pagado manda; si no, se queda revertido y la
+ * regla abre el caso. La comparten la salida ENDED, la restauración y el detector del barrido.
+ */
+describe('(ola r10, A2) la factura pagada sin cubrir: una sola regla', () => {
+  const casos = (venueId: string) =>
+    prisma.moneyAnomaly.findMany({ where: { venueId }, select: { category: true, stripeEventId: true, amount: true }, take: 5 })
+  const casoDe = (invoiceId: string) => ({
+    category: 'PLAN_FACTURA_PAGADA_SIN_ENTREGAR',
+    stripeEventId: `factura-pagada-sin-entregar:${invoiceId}`,
+    amount: new Prisma.Decimal('578.84'),
+  })
+  /** Stripe la cobró hace 2 h: pasa el margen del detector, que sólo abre el caso de una factura pagada hace más de 1 h. */
+  const cobradaHaceDosHoras = (invoiceId: string) =>
+    Object.assign(invoices.get(invoiceId), { amount_paid: 57884, status_transitions: { paid_at: Math.floor(Date.now() / 1000) - 7200 } })
+  /** Un Básico entregado y luego devuelto entero: su periodo queda sellado y sin concesiones. */
+  async function basicoDevuelto(venueId: string) {
+    const c = await compraDeBasico(venueId)
+    cobradaHaceDosHoras(c.invoiceId)
+    const contrato = await aprovisionar(venueId, c.purchaseId)
+    await expect(reconcileHybridInvoice(venueId, c.purchaseId, c.invoiceId)).resolves.toMatchObject({ status: 'ACTIVE' })
+    const cargo = payments.get(c.invoiceId)![0].payment.charge
+    cargo.amount_refunded = cargo.amount
+    await expect(reconcileHybridInvoice(venueId, c.purchaseId, c.invoiceId)).resolves.toMatchObject({ status: 'PAYMENT_REVERSED' })
+    const vivas = async () => (await concesiones(contrato.id)).filter(g => !g.revokedAt).map(g => g.featureCode)
+    const sello = async () => (await prisma.hybridPaymentPeriod.findUniqueOrThrow({ where: { stripeInvoiceId: c.invoiceId } })).revertidoAt
+    return { c, contrato, cargo, vivas, sello }
+  }
+
+  it('camino 1: devolución → otro plan que lo reemplaza → la devolución falla: se queda revertido y abre UN caso', async () => {
+    const venueId = await negocio()
+    const { c, contrato, cargo, vivas, sello } = await basicoDevuelto(venueId)
+    const otro = await compraDeBasico(venueId, { replaces: [c.sub.id] })
+    await aprovisionar(venueId, otro.purchaseId)
+    await expect(reconcileHybridInvoice(venueId, otro.purchaseId, otro.invoiceId)).resolves.toMatchObject({ status: 'ACTIVE' })
+    Object.assign(c.sub, { status: 'canceled' })
+    expect((await prisma.hybridContract.findUniqueOrThrow({ where: { id: contrato.id } })).endedAt).not.toBeNull()
+
+    cargo.amount_refunded = 0
+    await expect(reconcileHybridInvoice(venueId, c.purchaseId, c.invoiceId)).resolves.toEqual({ status: 'ENDED' })
+    expect(await sello()).toBeInstanceOf(Date)
+    expect(await vivas()).toEqual([])
+    expect(await casos(venueId)).toEqual([casoDe(c.invoiceId)])
+    // Otra vuelta (el conciliador la vuelve a visitar): el mismo caso, ninguno de más.
+    await expect(reconcileHybridInvoice(venueId, c.purchaseId, c.invoiceId)).resolves.toEqual({ status: 'ENDED' })
+    expect(await casos(venueId)).toHaveLength(1)
+  }, 60_000)
+
+  it('camino 2: devolución → otro plan pagado SIN reemplazarlo → la devolución falla: no se restaura (no hay doble cobertura) y abre UN caso', async () => {
+    const venueId = await negocio()
+    const { c, contrato, cargo, vivas, sello } = await basicoDevuelto(venueId)
+    const otro = await compraDeBasico(venueId)
+    const suyo = await aprovisionar(venueId, otro.purchaseId)
+    await expect(reconcileHybridInvoice(venueId, otro.purchaseId, otro.invoiceId)).resolves.toMatchObject({ status: 'ACTIVE' })
+    expect((await prisma.hybridContract.findUniqueOrThrow({ where: { id: contrato.id } })).endedAt).toBeNull()
+
+    cargo.amount_refunded = 0
+    await expect(reconcileHybridInvoice(venueId, c.purchaseId, c.invoiceId)).resolves.toMatchObject({ status: 'PAYMENT_REVERSED' })
+    expect(await sello()).toBeInstanceOf(Date)
+    expect(await vivas()).toEqual([])
+    expect(await casos(venueId)).toEqual([casoDe(c.invoiceId)])
+    // El otro plan sigue como estaba.
+    expect((await concesiones(suyo.id)).filter(g => !g.revokedAt).map(g => g.featureCode)).toEqual(BASICO)
+    await expect(reconcileHybridInvoice(venueId, c.purchaseId, c.invoiceId)).resolves.toMatchObject({ status: 'PAYMENT_REVERSED' })
+    expect(await casos(venueId)).toHaveLength(1)
+  }, 60_000)
+
+  it('camino 3 (REGRESIÓN): cambio de plan normal, el Básico entregado y luego reemplazado: su factura está cubierta y no abre nada', async () => {
+    const venueId = await negocio()
+    const c = await compraDeBasico(venueId)
+    cobradaHaceDosHoras(c.invoiceId)
+    await aprovisionar(venueId, c.purchaseId)
+    await expect(reconcileHybridInvoice(venueId, c.purchaseId, c.invoiceId)).resolves.toMatchObject({ status: 'ACTIVE' })
+    const otro = await compraDeBasico(venueId, { replaces: [c.sub.id] })
+    await aprovisionar(venueId, otro.purchaseId)
+    await expect(reconcileHybridInvoice(venueId, otro.purchaseId, otro.invoiceId)).resolves.toMatchObject({ status: 'ACTIVE' })
+    Object.assign(c.sub, { status: 'canceled' })
+
+    await expect(reconcileHybridInvoice(venueId, c.purchaseId, c.invoiceId)).resolves.toEqual({ status: 'ENDED' })
+    expect((await prisma.hybridPaymentPeriod.findUniqueOrThrow({ where: { stripeInvoiceId: c.invoiceId } })).revertidoAt).toBeNull()
+    await abrirCasoDeCompraPagadaSinEntregar(venueId, c.purchaseId, 'PRUEBA')
+    expect(await casos(venueId)).toEqual([])
+  }, 60_000)
+
+  it('(REGRESIÓN) una devolución confirmada no abre nada: ni la entrega tras el reemplazo ni el detector', async () => {
+    const venueId = await negocio()
+    const { c } = await basicoDevuelto(venueId)
+    const otro = await compraDeBasico(venueId, { replaces: [c.sub.id] })
+    await aprovisionar(venueId, otro.purchaseId)
+    await expect(reconcileHybridInvoice(venueId, otro.purchaseId, otro.invoiceId)).resolves.toMatchObject({ status: 'ACTIVE' })
+    Object.assign(c.sub, { status: 'canceled' })
+
+    await expect(reconcileHybridInvoice(venueId, c.purchaseId, c.invoiceId)).resolves.toMatchObject({ status: 'PAYMENT_REVERSED' })
+    await abrirCasoDeCompraPagadaSinEntregar(venueId, c.purchaseId, 'PRUEBA')
+    expect(await casos(venueId)).toEqual([])
+  }, 60_000)
+
+  it('el detector usa la misma regla: la primera factura devuelta entera de una compra que nunca se entregó no abre caso', async () => {
+    const venueId = await negocio()
+    const c = await compraDeBasico(venueId)
+    invoices.get(c.invoiceId).amount_paid = 57884
+    await aprovisionar(venueId, c.purchaseId)
+    const cargo = payments.get(c.invoiceId)![0].payment.charge
+    cargo.amount_refunded = cargo.amount
+    await expect(reconcileHybridInvoice(venueId, c.purchaseId, c.invoiceId)).resolves.toMatchObject({ status: 'PAYMENT_REVERSED' })
+    await prisma.hybridPurchase.update({
+      where: { id: c.purchaseId },
+      data: { initialInvoiceId: c.invoiceId, paymentExpiresAt: new Date(Date.now() - 2 * DIA) },
+    })
+    await abrirCasoDeCompraPagadaSinEntregar(venueId, c.purchaseId, 'PRUEBA')
+    expect(await casos(venueId)).toEqual([])
   }, 60_000)
 })

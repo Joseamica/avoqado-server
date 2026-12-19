@@ -17,12 +17,15 @@ import { finDelSegundoDeLaFrontera } from './hybridPlanCatchUp'
 import { cicloDeLaFactura } from './cicloDeLaFactura'
 import { detectarPagadaAparteDespues } from '@/services/billing/pagadaAparteQueElPlanDa'
 import { abrirCasos } from '@/services/moneyCases/abrirCasos'
-import { casoDeRenovacionSinEntregar } from '@/services/moneyCases/facturaPagadaSinEntregar'
+import { casoDeRenovacionSinEntregar, facturaCubierta } from '@/services/moneyCases/facturaPagadaSinEntregar'
 import {
   cobroEnCursoSiVencio,
   finDeLaGraciaPagada,
   GRACIA_DIAS,
+  pagadoPorAdelantado,
+  planQueManda,
   TIMEOUT_CON_ESPERA_DEL_CANDADO_MS,
+  tomarCandadosDelPlan,
 } from '@/services/planesLibres/planQueManda'
 import { antesDeEntregarUnPlan, contratosV2DeOrigenTerminados, entregarElCambioDePlan } from '@/services/planesLibres/entregaDePlan'
 
@@ -40,6 +43,18 @@ export function hybridPeriodInvalid(
   expected: Prisma.Decimal,
 ) {
   return funding.disputed || new Prisma.Decimal(funding.refunded).gte(funding.funded) || new Prisma.Decimal(funding.funded).lt(expected)
+}
+
+/**
+ * Ola r10 (A2): ¿otro plan pagado cubre hoy al negocio fuera de la suscripción `suscripcion`? Un periodo con tarjeta de otra suscripción
+ * (el lector común de lo pagado por delante) o un prepago que manda. Con uno, restaurar un periodo revertido daría doble cobertura.
+ * ponytail: un prepago de menor rango debajo de un plan mayor que manda no se ve aquí; leer los contratos locales si llega a pasar.
+ */
+async function otroPlanPagadoManda(tx: Prisma.TransactionClient, venueId: string, suscripcion: string): Promise<boolean> {
+  const ahora = new Date()
+  if ((await pagadoPorAdelantado(venueId, ahora, tx)).some(p => p.stripeSubscriptionId !== suscripcion)) return true
+  const manda = await planQueManda(venueId, ahora, tx)
+  return manda.fuente === 'LOCAL' && manda.tipo === 'PREPAGO'
 }
 
 /** Always reads live provider state; webhook order and browser success redirects are never payment authority. */
@@ -256,19 +271,37 @@ async function reconcileInvoice(venueId: string, purchaseId: string, invoiceId: 
   const lineaV2 = quote.lines.find(line => line.planId)
   const cambioDePlan = !invalid && !!lineaV2 && invoiceId === purchase.initialInvoiceId && purchase.status !== 'COMPLETED'
   const origenes = cambioDePlan ? await contratosV2DeOrigenTerminados(venueId, purchaseId, [...quote.replaces, sub.id]) : []
+  // Ola r10 (A2): un periodo v2 revertido que vuelve a ser válido (la devolución falló) decide si se restaura leyendo qué otro plan pagado
+  // manda: bajo los candados del plan, como una compra, para que ninguna se cuele entre esa lectura y la restauración.
+  // ponytail: se decide con una lectura previa; si el periodo se sella justo entre ella y la transacción, esa vuelta lee sin candados.
+  const revisaRestauracion =
+    !invalid &&
+    !cambioDePlan &&
+    purchase.contracts.some(contract => contract.planId) &&
+    !!(await prisma.hybridPaymentPeriod.findUnique({ where: { stripeInvoiceId: invoiceId }, select: { revertidoAt: true } }))?.revertidoAt
   await assertLive()
   // Con un cambio de plan la transacción espera los candados del plan (hasta su tope): vencer es 409 COBRO_EN_CURSO y se reintenta.
-  const opciones = cambioDePlan ? { timeout: TIMEOUT_CON_ESPERA_DEL_CANDADO_MS } : undefined
+  const conCandados = cambioDePlan || revisaRestauracion
+  const opciones = conCandados ? { timeout: TIMEOUT_CON_ESPERA_DEL_CANDADO_MS } : undefined
   const entrega = prisma.$transaction(async tx => {
     const antes = cambioDePlan ? await antesDeEntregarUnPlan(tx, venueId) : null
+    if (revisaRestauracion) await tomarCandadosDelPlan(tx, venueId, { esperar: true })
     await tx.$queryRaw`SELECT id FROM "HybridPurchase" WHERE id = ${purchaseId} FOR UPDATE`
     const current = await tx.hybridPurchase.findUniqueOrThrow({ where: { id: purchaseId, venueId } })
     if (['CANCELLED', 'EXPIRED'].includes(current.status)) throw mismatch()
     const before = await tx.hybridPaymentPeriod.findUnique({ where: { stripeInvoiceId: invoiceId } })
+    const contracts = await tx.hybridContract.findMany({ where: { purchaseId, venueId }, orderBy: { id: 'asc' }, take: 9 })
+    const conV2 = composition.some(line => contracts.find(c => c.id === line.contractId)?.planId)
+    const terminado = composition.some(line => !contracts.some(c => c.id === line.contractId && !c.endedAt))
+    // Ola r10 (A2, Codex b1e r8 #1): un periodo v2 que no cubre queda sellado aunque Stripe lo vea pagado: nunca se entregó y su contrato
+    // ya terminó, o estaba revertido y no se restaura (su contrato terminó, u otro plan pagado ya manda: restaurarlo daría doble
+    // cobertura). Su factura la juzga `facturaCubierta` abajo.
+    const sinCubrir =
+      !invalid && conV2 && (before ? !!before.revertidoAt && (terminado || (await otroPlanPagadoManda(tx, venueId, sub.id))) : terminado)
     // Planes libres B1: el último veredicto del periodo, en la misma escritura y transacción que revoca o restaura sus
-    // concesiones (aunque tenga cero). Inválido = sellado con la PRIMERA fecha; válido otra vez (disputa ganada) = null.
+    // concesiones (aunque tenga cero). Inválido o sin cubrir = sellado con la PRIMERA fecha; válido otra vez (disputa ganada) = null.
     // Es lo único que el lector de la cobertura mira.
-    const revertido = { revertidoAt: invalid ? (before?.revertidoAt ?? new Date()) : null }
+    const revertido = { revertidoAt: invalid || sinCubrir ? (before?.revertidoAt ?? new Date()) : null }
     const period = await tx.hybridPaymentPeriod.upsert({
       where: { stripeInvoiceId: invoiceId },
       create: {
@@ -306,15 +339,13 @@ async function reconcileInvoice(venueId: string, purchaseId: string, invoiceId: 
       })
       return { status: 'PAYMENT_REVERSED', issue: funding.impaired ? 'HYBRID_TRANSFER_REVERSED' : 'HYBRID_PAYMENT_REVERSED' }
     }
-    const contracts = await tx.hybridContract.findMany({ where: { purchaseId, venueId }, orderBy: { id: 'asc' }, take: 9 })
-    if (composition.some(line => !contracts.some(c => c.id === line.contractId && !c.endedAt))) {
-      // Ola r9 (A, Codex b1e r7 #1): el periodo de un contrato v2 queda guardado sin cubrirlo (su `paidThrough` no lo alcanza: el
-      // contrato terminó entre la lectura y esta transacción). Su caso de dinero nace aquí, con la llave del detector: uno por factura.
-      const sinCubrir = contracts.find(
-        c => c.planId && composition.some(line => line.contractId === c.id) && !(c.paidThrough && c.paidThrough >= period.endsAt),
-      )
-      if (sinCubrir) await abrirCasos(tx, [casoDeRenovacionSinEntregar(venueId, sinCubrir, invoiceId, invoice.amount_paid)])
-      return { status: 'ENDED' }
+    if (terminado || sinCubrir) {
+      // Ola r9 (A) y r10 (A2): la factura de un contrato v2 que esta entrega no cubre (su contrato terminó, o su periodo revertido no se
+      // restaura) se juzga con la única regla (`facturaCubierta`); si no quedó cubierta, su caso de dinero nace aquí, con la llave del
+      // detector: uno por factura. Un periodo entregado de verdad y luego reemplazado sigue válido y no abre nada.
+      const v2 = contracts.find(c => c.planId && composition.some(line => line.contractId === c.id))
+      if (v2 && !facturaCubierta(period)) await abrirCasos(tx, [casoDeRenovacionSinEntregar(venueId, v2, invoiceId, invoice.amount_paid)])
+      return terminado ? { status: 'ENDED' } : { status: 'PAYMENT_REVERSED', issue: 'HYBRID_PAYMENT_REVERSED' }
     }
     if (!previous && contracts.some(c => c.revision !== purchase.contracts.find(original => original.id === c.id)?.revision))
       throw mismatch()
@@ -336,9 +367,9 @@ async function reconcileInvoice(venueId: string, purchaseId: string, invoiceId: 
     })
     // Un periodo sellado (revertidoAt) que vuelve a ser válido también restaura si la composición trae un contrato v2 (`planId`): lo
     // decide el contrato, no el interruptor (ola r9 F; Codex b1b r12 #4), porque el sello se escribe siempre y un periodo v2 pagado no
-    // puede quedarse sin acceso si el interruptor se apaga tras el estreno. Los contratos clásicos, como develop (la devolución fallida
+    // puede quedarse sin acceso si el interruptor se apaga tras el estreno. Ola r10 (A2): sólo llega aquí si su contrato sigue vivo y
+    // ningún otro plan pagado manda (si no, salió arriba sellado). Los contratos clásicos, como develop (la devolución fallida
     // que deja revocado lo pagado es deuda de develop: docs/audit/2026-12-04-planes-libres/direccion-d8.md del workspace).
-    const conV2 = composition.some(line => contracts.find(c => c.id === line.contractId)?.planId)
     const restored =
       before && (before.disputed || before.fundedAmount.lt(expected) || (conV2 && before.revertidoAt))
         ? await tx.capabilityGrant.updateMany({
@@ -436,7 +467,7 @@ async function reconcileInvoice(venueId: string, purchaseId: string, invoiceId: 
     return { status: 'ACTIVE', paidThrough: period.endsAt.toISOString() }
   }, opciones)
   const delivered = await entrega.catch(e => {
-    throw cambioDePlan ? cobroEnCursoSiVencio(e) : e
+    throw conCandados ? cobroEnCursoSiVencio(e) : e
   })
   // The team follows the FIRST paid invoice, after the commit: the new grants must be visible to the cap (spec §4.3).
   if (delivered.status === 'ACTIVE' && invoiceId === purchase.initialInvoiceId) {
