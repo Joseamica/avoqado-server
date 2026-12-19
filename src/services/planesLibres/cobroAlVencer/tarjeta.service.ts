@@ -33,6 +33,7 @@ import { createPlanSetupIntent, stripe, STRIPE_DENTRO_DEL_CANDADO } from '@/serv
 import { cancelHybridContract } from '@/services/launchCampaigns/hybridManagement.service'
 import { cerrarCompraDeApunte } from '@/services/launchCampaigns/hybridProvision.service'
 import { listasDeLaVersion, MENSAJE_COMPRA_DE_PLAN_APAGADA, sigueViva } from '../compraDePlan.service'
+import { ofertaDelContrato } from '../pagoManual/cotizacion'
 import {
   cobroEnCursoSiVencio,
   esDeEsteCiclo,
@@ -103,13 +104,7 @@ function conLosCandados<T>(venueId: string, fn: (tx: Prisma.TransactionClient) =
  * versión en el contrato, la vigente.
  */
 async function publicacionDe(db: Db, venueId: string, cubre: PlanQueManda, intervalo: Intervalo) {
-  const contrato =
-    cubre.contratoId && cubre.fuente === 'LOCAL'
-      ? await db.contratoLocal.findFirst({ where: { id: cubre.contratoId, venueId }, select: { ofertaNumero: true } })
-      : cubre.contratoId && cubre.fuente === 'HIBRIDO'
-        ? await db.hybridContract.findFirst({ where: { id: cubre.contratoId, venueId }, select: { ofertaNumero: true } })
-        : null
-  const numero = contrato?.ofertaNumero ?? (await ofertaVigente(db)).number
+  const numero = (await ofertaDelContrato(db, venueId, cubre)) ?? (await ofertaVigente(db)).number
   const publicationId = (await listasDeLaVersion(db, numero))?.[claveDeLaLista(cubre.planId, intervalo)]
   if (typeof publicationId !== 'string') throw planNoDisponible(cubre.planId)
   const plan = planDePagoDe((await ofertaPorNumero(numero, db)).definition, cubre.planId)

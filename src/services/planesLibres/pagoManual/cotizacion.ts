@@ -21,6 +21,7 @@ import {
   MENSAJE_PLAN_LOCAL_PARA_EL_DUENO,
   planQueManda,
   type EstadoDelPlan,
+  type PlanQueManda,
 } from '@/services/planesLibres/planQueManda'
 
 type Db = Prisma.TransactionClient | PrismaClient
@@ -186,27 +187,39 @@ export async function cotizar(
 }
 
 /**
+ * La versión del contrato de un plan que cubre al negocio (R19): la de su contrato local o híbrido; null sin contrato o sin versión. La
+ * leen la tarjeta (`prepararTarjeta`) y la titular (`ofertaDeLaTitular`): las dos cotizan el mismo plan con la misma versión.
+ */
+export async function ofertaDelContrato(db: Db, venueId: string, cubre: PlanQueManda): Promise<number | null> {
+  if (!cubre.contratoId) return null
+  const c =
+    cubre.fuente === 'LOCAL'
+      ? await db.contratoLocal.findFirst({ where: { id: cubre.contratoId, venueId }, select: { ofertaNumero: true } })
+      : cubre.fuente === 'HIBRIDO'
+        ? await db.hybridContract.findFirst({ where: { id: cubre.contratoId, venueId }, select: { ofertaNumero: true } })
+        : null
+  return c?.ofertaNumero ?? null
+}
+
+/**
  * RENOVAR (y la compra con tarjeta de E2): la versión que la compra le vende de `planId` si es la titular: la de su contrato si ese plan
- * manda (también en su gracia); si no, la de lo que autorizó pagar de ese plan (su suscripción o su tarjeta guardada, ola E r4: una
- * cortesía de otro plan encima no se la quita); si no manda ningún contrato, la de una híbrida recién cerrada. Si no, null. Con `estado`,
- * sin leer otra vez (el tope de usuarios lo lee una vez para todos los planes).
+ * manda (también en su gracia) o, como la tarjeta, si es el que termina su cobertura (`alFin`: un prepago con una cortesía de otro plan
+ * encima, ola r9 D); si no, la de lo que autorizó pagar de ese plan (su suscripción o su tarjeta guardada, ola E r4: una cortesía de otro
+ * plan encima no se la quita); si no manda ningún contrato, la de una híbrida recién cerrada. Si no, null. Con `estado`, sin leer otra
+ * vez (el tope de usuarios lo lee una vez para todos los planes).
  */
 export async function ofertaDeLaTitular(
   db: Db,
   venueId: string,
   planId: string,
   ahora: Date,
-  estado?: Pick<EstadoDelPlan, 'manda' | 'obligacion'>,
+  estado?: Pick<EstadoDelPlan, 'manda' | 'alFin' | 'obligacion'>,
 ): Promise<number | null> {
-  const { manda, obligacion } = estado ?? (await estadoDelPlan(venueId, ahora, db))
+  const { manda, alFin, obligacion } = estado ?? (await estadoDelPlan(venueId, ahora, db))
   const conContrato = (manda.fuente === 'LOCAL' || manda.fuente === 'HIBRIDO') && !!manda.contratoId
-  if (conContrato && manda.planId === planId) {
-    const c =
-      manda.fuente === 'LOCAL'
-        ? await db.contratoLocal.findUnique({ where: { id: manda.contratoId as string }, select: { ofertaNumero: true } })
-        : await db.hybridContract.findUnique({ where: { id: manda.contratoId as string }, select: { ofertaNumero: true } })
-    return c?.ofertaNumero ?? null
-  }
+  if (conContrato && manda.planId === planId) return ofertaDelContrato(db, venueId, manda)
+  const alTerminar = alFin?.planId === planId ? await ofertaDelContrato(db, venueId, alFin) : null
+  if (alTerminar !== null) return alTerminar
   if (obligacion?.planId === planId && obligacion.ofertaNumero !== null) return obligacion.ofertaNumero
   if (conContrato) return null
   return (await titularHibridaEnGracia(db, venueId, planId, ahora))?.ofertaNumero ?? null

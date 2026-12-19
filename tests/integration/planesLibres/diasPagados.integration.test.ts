@@ -260,6 +260,39 @@ describe('titular híbrida', () => {
 })
 
 /**
+ * Ola r9 (D, Codex coherencia r7 #3): la DUEÑA prepagó su Básico hasta dentro de 20 días y el FOUNDER le regaló una cortesía Premium
+ * hasta dentro de 10. Hoy manda la cortesía, pero el Básico es suyo: renovarlo por transferencia cotiza con la versión de SU contrato,
+ * como la tarjeta (`alFin`, el plan que termina su cobertura), aunque la vigente ya no lo venda. Sin la cortesía, igual que antes.
+ */
+describe('titular con una cortesía de otro plan encima', () => {
+  const renovarBasico = (venueId: string, ahora: Date) =>
+    cotizar(prisma, venueId, { motivo: 'RENOVAR', planId: 'BASICO_2', opcion: 'MES' }, ahora)
+  const prepagoBasico = (v: string) =>
+    prisma.contratoLocal.create({
+      data: { ...local(v, 'PREPAGO', new Date(Date.now() - 5 * DIA), new Date(Date.now() + 20 * DIA)), planId: 'BASICO_2' },
+    })
+
+  it('(integración, ola r9 D) con la cortesía Premium mandando, renovar su Básico por transferencia cotiza con la versión de su contrato', async () => {
+    const v = await negocio({ conContratosNuevos: true })
+    await prepagoBasico(v)
+    await prisma.contratoLocal.create({
+      data: { ...local(v, 'CORTESIA', new Date(Date.now() - 5 * DIA), new Date(Date.now() + 10 * DIA)), planId: 'PREMIUM' },
+    })
+    const ahora = new Date()
+    expect(await planQueManda(v, ahora)).toMatchObject({ fuente: 'LOCAL', planId: 'PREMIUM' })
+    expect(await renovarBasico(v, ahora)).toMatchObject({ planId: 'BASICO_2', ofertaNumero: OFERTA, fuente: 'DERECHO_DE_TITULAR' })
+    // Otro plan que ni manda ni termina su cobertura no le da derecho.
+    await expect(cotizar(prisma, v, { motivo: 'RENOVAR', planId: 'PRO', opcion: 'MES' }, ahora)).rejects.toMatchObject(sinDerecho)
+  })
+
+  it('(integración, ola r9 D) REGRESIÓN: sin la cortesía, su Básico se cotiza igual que antes', async () => {
+    const v = await negocio({ conContratosNuevos: true })
+    await prepagoBasico(v)
+    expect(await renovarBasico(v, new Date())).toMatchObject({ planId: 'BASICO_2', ofertaNumero: OFERTA, fuente: 'DERECHO_DE_TITULAR' })
+  })
+})
+
+/**
  * Coherencia B1 r1 #3: una sola fecha para todo. Quien quitó la tarjeta de su plan v2 conserva el plan (sus funciones, «Tu plan», el
  * tope de usuarios y `Venue.planTier`, que el conciliador del tier escribe con `tierDeLasAppsViejas` de este mismo lector) hasta el fin de
  * su periodo + 3 días, como sus concesiones; después, Gratis.

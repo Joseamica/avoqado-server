@@ -71,7 +71,7 @@ function base() {
     contratoLocal: { findUnique: jest.fn(), findFirst: jest.fn().mockResolvedValue(null) },
     intentoDePago: { findUnique: jest.fn().mockResolvedValue(null) },
     depositoRecibido: { findUnique: jest.fn().mockResolvedValue(null) },
-    hybridContract: { findUnique: jest.fn(), findMany: jest.fn().mockResolvedValue([]) },
+    hybridContract: { findUnique: jest.fn(), findFirst: jest.fn(), findMany: jest.fn().mockResolvedValue([]) },
     hybridPaymentPeriod: { findMany: jest.fn().mockResolvedValue([]) },
     venue: { findUnique: jest.fn().mockResolvedValue({ timezone: 'America/Mexico_City' }) },
   }
@@ -163,7 +163,7 @@ describe('NUEVO', () => {
 describe('RENOVAR', () => {
   it('RENOVAR con un contrato de la versión 3 cotiza los precios de la v3 aunque la vigente sea la 5 y el plan esté retirado', async () => {
     manda({ fuente: 'LOCAL', tipo: 'PREPAGO', contratoId: 'cloc', planId: 'BASICO_2' })
-    db.contratoLocal.findUnique.mockResolvedValue({ ofertaNumero: 3 })
+    db.contratoLocal.findFirst.mockResolvedValue({ ofertaNumero: 3 })
     const mes = await cotizar(tx(), VENUE, { motivo: 'RENOVAR', planId: 'BASICO_2', opcion: 'MES' }, AHORA)
     expect(mes).toMatchObject({
       motivo: 'RENOVAR',
@@ -176,7 +176,7 @@ describe('RENOVAR', () => {
       cambio: null,
       importeCents: BASICO_V3.mes,
     })
-    expect(db.contratoLocal.findUnique).toHaveBeenCalledWith(expect.objectContaining({ where: { id: 'cloc' } }))
+    expect(db.contratoLocal.findFirst).toHaveBeenCalledWith(expect.objectContaining({ where: { id: 'cloc', venueId: VENUE } }))
     expect(planQueManda).toHaveBeenCalledWith(VENUE, AHORA, tx())
     expect((await cotizar(tx(), VENUE, { motivo: 'RENOVAR', planId: 'BASICO_2', opcion: 'TRES_MESES' }, AHORA)).importeCents).toBe(
       3 * BASICO_V3.mes,
@@ -203,7 +203,7 @@ describe('RENOVAR', () => {
   it('RENOVAR de una titular híbrida (HybridContract con planId y ofertaNumero 3, mandando o en su gracia): cotiza con los precios de la v3', async () => {
     // Mandando.
     manda({ fuente: 'HIBRIDO', tipo: 'SUSCRIPCION', contratoId: 'chyb', planId: 'BASICO_2' })
-    db.hybridContract.findUnique.mockResolvedValue({ ofertaNumero: 3 })
+    db.hybridContract.findFirst.mockResolvedValue({ ofertaNumero: 3 })
     expect(await cotizar(tx(), VENUE, { motivo: 'RENOVAR', planId: 'BASICO_2', opcion: 'MES' }, AHORA)).toMatchObject({
       ofertaNumero: 3,
       fuente: 'DERECHO_DE_TITULAR',
