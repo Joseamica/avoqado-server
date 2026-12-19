@@ -16,6 +16,14 @@ jest.mock('@/services/stripe.service', () => ({
 const mockInterruptor = { FUNCIONES_EDITABLES_LISTAS: false }
 jest.mock('@/services/billing/funcionesListas', () => mockInterruptor)
 const mockRepartos = jest.fn()
+// Ola r5, seguimiento: el candado de la compra abierta es sólo de planes libres (prendido) y de una compra v2.
+let mockListos = false
+jest.mock('@/services/billing/planesLibresListos', () => ({
+  ...jest.requireActual('@/services/billing/planesLibresListos'),
+  get PLANES_LIBRES_LISTOS() {
+    return mockListos
+  },
+}))
 jest.mock('@/services/access/repartosDeLaOferta', () => ({ repartosPublicados: (...a: unknown[]) => mockRepartos(...a) }))
 import { provisionHybridPurchase } from '@/services/launchCampaigns/hybridProvision.service'
 import { funcionesClasicas, REPARTOS_V1, REPARTO_V1, type Repartos } from '@/services/access/repartoDePlanes'
@@ -59,6 +67,7 @@ const sub = {
   },
 }
 beforeEach(() => {
+  mockListos = false
   mockRepartos.mockReset().mockResolvedValue(REPARTOS_V1)
   prismaMock.hybridPurchase.findUnique.mockResolvedValue(purchase)
   prismaMock.hybridPurchase.updateMany.mockResolvedValue({ count: 1 })
@@ -226,15 +235,15 @@ describe('provisioning the accepted intent', () => {
     prismaMock.hybridPurchase.updateMany.mockResolvedValue({ count: 0 })
     await expect(provisionHybridPurchase('venue', 'purchase')).resolves.toMatchObject({ paymentUrl: null })
   })
-  it('🔴 (ola r5, C) una compra que se canceló o venció mientras tanto no recibe contratos (candado de fila primero), ni enseña la liga', async () => {
-    for (const status of ['CANCELLED', 'EXPIRED']) {
-      prismaMock.hybridContract.createMany.mockClear()
-      prismaMock.$queryRaw.mockResolvedValue([{ status }] as never)
-      await expect(provisionHybridPurchase('venue', 'purchase')).resolves.toMatchObject({ paymentUrl: null })
-      expect(prismaMock.hybridContract.createMany).not.toHaveBeenCalled()
-    }
-    const sql = (prismaMock.$queryRaw.mock.calls[0][0] as string[]).join('?')
-    expect(sql).toContain('FOR UPDATE')
+  it('(ola r5, seguimiento) una compra v1 con planes libres prendido: como develop, sin candado de fila; sus contratos se escriben', async () => {
+    mockListos = true
+    prismaMock.$queryRaw.mockResolvedValue([{ status: 'CANCELLED' }] as never)
+    await expect(provisionHybridPurchase('venue', 'purchase')).resolves.toMatchObject({
+      status: 'PAYMENT_PENDING',
+      paymentUrl: sub.latest_invoice.hosted_invoice_url,
+    })
+    expect(prismaMock.$queryRaw).not.toHaveBeenCalled()
+    expect(prismaMock.hybridContract.createMany).toHaveBeenCalled()
   })
   it('opens one human-confirmed invoice for N grants without enabling them before payment', async () => {
     const result = await provisionHybridPurchase('venue', 'purchase')
@@ -355,6 +364,25 @@ describe('Planes libres E3: los contratos de un plan v2 (línea PLAN:<id>)', () 
     prismaMock.venue.updateMany.mockResolvedValue({ count: 1 })
   })
   const filas = () => (prismaMock.hybridContract.createMany.mock.calls[0][0] as { data: Array<Record<string, unknown>> }).data
+
+  it('🔴 (ola r5, C) una compra v2 que se canceló o venció mientras tanto no recibe contratos (candado de fila primero), ni enseña la liga', async () => {
+    mockListos = true
+    for (const status of ['CANCELLED', 'EXPIRED']) {
+      prismaMock.hybridContract.createMany.mockClear()
+      prismaMock.$queryRaw.mockResolvedValue([{ status }] as never)
+      await expect(provisionHybridPurchase('venue', 'purchase')).resolves.toMatchObject({ paymentUrl: null })
+      expect(prismaMock.hybridContract.createMany).not.toHaveBeenCalled()
+    }
+    const sql = (prismaMock.$queryRaw.mock.calls[0][0] as string[]).join('?')
+    expect(sql).toContain('FOR UPDATE')
+  })
+
+  it('(ola r5, seguimiento) con planes libres apagado, la compra v2 se aprovisiona como develop: sin candado de fila', async () => {
+    prismaMock.$queryRaw.mockResolvedValue([{ status: 'CANCELLED' }] as never)
+    await expect(provisionHybridPurchase('venue', 'purchase')).resolves.toMatchObject({ status: 'PAYMENT_PENDING' })
+    expect(prismaMock.$queryRaw).not.toHaveBeenCalled()
+    expect(prismaMock.hybridContract.createMany).toHaveBeenCalled()
+  })
 
   it('cada contrato copia planId, ofertaNumero (la versión más nueva que lista la publicación) y seatCap; planTier null', async () => {
     await expect(provisionHybridPurchase('venue', 'purchase')).resolves.toMatchObject({ status: 'PAYMENT_PENDING' })

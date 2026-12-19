@@ -470,6 +470,14 @@ describe('coherencia #4: el plan nuevo que manda', () => {
     expect(text(base({ state: 'none', planLocal: local }, { kind: 'NONE', tier: null }))).toBe(
       'Café de Prueba (corte 14:32): Tu negocio está en el plan Gratis.',
     )
+    // Ola r5, seguimiento: una fecha que ya pasó (hoy es el 12-nov) se dice como develop, byte por byte; la guarda es sólo con planes libres.
+    expect(text(base({}, { currentPeriodEnd: D('2026-11-01') }))).toBe(`${PLAN_LINE} Se renueva el 1-nov-2026.`)
+    expect(text(base({ state: 'trial' }, { currentPeriodEnd: D('2026-11-01') }))).toBe(`${PLAN_LINE} Tu primer cobro será el 1-nov-2026.`)
+    expect(text(v2({ currentPeriodEnd: D('2026-11-01') }))).toBe('Plan de Café de Prueba (corte 14:32): Plus. Se renueva el 1-nov-2026.')
+    // Prendido, nunca una renovación ni un primer cobro con una fecha que ya pasó.
+    const prendido = (estado: PlanState) => ({ ...estado, planesLibres: true as const })
+    expect(text(prendido(base({}, { currentPeriodEnd: D('2026-11-01') })))).toBe(PLAN_LINE)
+    expect(text(prendido(base({ state: 'trial' }, { currentPeriodEnd: D('2026-11-01') })))).toBe(PLAN_LINE)
   })
 
   it('read marca planesLibres sólo con el interruptor prendido (apagado, la lectura de hoy)', async () => {

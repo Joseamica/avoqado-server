@@ -780,10 +780,46 @@ describe('ola r5 · B: «Pagar ahora» revisa el plazo propio de cada factura', 
 })
 
 describe('ola r5 · C: aprovisionar y cancelar a la vez no deja contratos vivos', () => {
-  it('C1 · la compra se cancela mientras Stripe crea su suscripción: no se escribe ningún contrato', async () => {
+  it('C1 · la compra (v2) se cancela mientras Stripe crea su suscripción: no se escribe ningún contrato', async () => {
     const venueId = await negocio()
     const key = unico('c1').replace(/-/g, '')
-    const publicacion = await prisma.hybridOfferPublication.findUniqueOrThrow({ where: { id: ids.publication } })
+    // Ola r5, seguimiento: el candado es de una compra v2 (su línea trae `planId`): su publicación del plan y la versión que la lista.
+    const publicacion = await prisma.hybridOfferPublication.create({
+      data: {
+        campaignId: ids.campaign,
+        version: 3,
+        name: `${key}-3`,
+        definition: {
+          schemaVersion: 1,
+          kind: 'PLAN',
+          planId: 'BASICO_2',
+          terms: {
+            currency: 'MXN',
+            interval: 'MONTHLY',
+            price: 499,
+            taxIncluded: true,
+            promotionCycles: null,
+            renewal: { kind: 'SAME_PRICE' },
+          },
+        },
+        definitionHash: '3'.repeat(64),
+        includedFeatureCodes: [...BASICO.features],
+        createdById: ids.staff,
+        stripePriceId: `price_${key}_3`,
+        stripeProductId: `prod_${key}_3`,
+      },
+    })
+    const OFERTA_C1 = OFERTA + 2
+    const version = await prisma.planOfferVersion.create({
+      data: {
+        status: 'SUPERSEDED',
+        number: OFERTA_C1,
+        definition: DEF as object,
+        hybridPublicationIds: { BASICO_2: publicacion.id },
+        createdById: 'mz-test',
+      },
+    })
+    ids.ofertas.push(version.id)
     const compra = await prisma.hybridPurchase.create({
       data: {
         venueId,
@@ -794,7 +830,16 @@ describe('ola r5 · C: aprovisionar y cancelar a la vez no deja contratos vivos'
           credit: '0.00',
           dueNow: '499.00',
           sources: [],
-          lines: [{ publicationId: ids.publication, definitionHash: publicacion.definitionHash, planTier: null, featureCodes: [] }],
+          offerVersion: OFERTA_C1,
+          lines: [
+            {
+              publicationId: publicacion.id,
+              definitionHash: publicacion.definitionHash,
+              planTier: null,
+              planId: 'BASICO_2',
+              featureCodes: [],
+            },
+          ],
         },
         quoteHash: key,
         quoteExpiresAt: enDias(1),

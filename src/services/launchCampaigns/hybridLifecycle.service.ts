@@ -3,6 +3,7 @@ import type { Prisma } from '@prisma/client'
 import { normalizeLegacyActivityActor } from '@/lib/activityAuditActor'
 import prisma from '@/utils/prismaClient'
 import { ConflictError, NotFoundError } from '@/errors/AppError'
+import { PLANES_LIBRES_LISTOS } from '@/services/billing/planesLibresListos'
 import { stripe, STRIPE_DENTRO_DEL_CANDADO as options } from '@/services/stripe.service'
 import { operacionSinNadaEnStripe, recordedStripeWrite } from './hybridProvider'
 import { cerrarCompraVencidaDeApunte, provisionHybridPurchase } from './hybridProvision.service'
@@ -150,18 +151,19 @@ export async function cerrarIntentoEnLaBase(
 export async function reconcileHybridPurchase(venueId: string, purchaseId: string) {
   let purchase = await prisma.hybridPurchase.findUnique({ where: { id: purchaseId, venueId } })
   if (!purchase) throw new NotFoundError('Compra no encontrada.')
-  if (['EXPIRED', 'CANCELLED'].includes(purchase.status)) {
+  if (PLANES_LIBRES_LISTOS && ['EXPIRED', 'CANCELLED'].includes(purchase.status)) {
     // Ola r5 (C, Codex b1e r3 #4): un contrato que quedó vivo bajo una compra ya cerrada (el cruce de aprovisionar con cancelar, antes
-    // del candado de la ola r5) se termina aquí. El estado final de la compra no cambia (lo garantiza su disparador).
+    // del candado de la ola r5) se termina aquí. El estado final de la compra no cambia (lo garantiza su disparador). Sólo los v2
+    // (`planId`) con planes libres prendido: los v1 y el interruptor apagado, como develop.
     const terminados = await prisma.hybridContract.updateMany({
-      where: { purchaseId, venueId, endedAt: null },
+      where: { purchaseId, venueId, endedAt: null, planId: { not: null } },
       data: { endedAt: new Date() },
     })
     if (terminados.count)
       logger.warn('🚨 Conciliador híbrido: contratos vivos bajo una compra cerrada; terminados', { venueId, purchaseId })
     return { status: purchase.status }
   }
-  if (purchase.status === 'QUOTED') return { status: purchase.status }
+  if (['QUOTED', 'EXPIRED', 'CANCELLED'].includes(purchase.status)) return { status: purchase.status }
   if (!purchase.initialInvoiceId) {
     const provisioned = await provisionHybridPurchase(venueId, purchaseId)
     if (provisioned.status === 'EXPIRED' || provisioned.status === 'CANCELLED') return { status: provisioned.status }
@@ -291,8 +293,10 @@ export async function reconcileHybridBatch() {
           OR: [
             { status: { in: ['ACCEPTED', 'PROVISIONING', 'PAYMENT_PENDING', 'PAID', 'DELIVERING', 'REQUIRES_REVIEW'] } },
             { status: 'COMPLETED', contracts: { some: { endedAt: null } } },
-            // Ola r5 (C): una compra cerrada con un contrato vivo (el conciliador lo termina).
-            { status: { in: ['CANCELLED', 'EXPIRED'] }, contracts: { some: { endedAt: null } } },
+            // Ola r5 (C): una compra cerrada con un contrato v2 vivo (el conciliador lo termina); apagado, como develop.
+            ...(PLANES_LIBRES_LISTOS
+              ? [{ status: { in: ['CANCELLED', 'EXPIRED'] }, contracts: { some: { endedAt: null, planId: { not: null } } } }]
+              : []),
           ],
         },
         select: { id: true, venueId: true, status: true, nextAttemptAt: true, attemptCount: true },

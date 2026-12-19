@@ -26,6 +26,14 @@ jest.mock('@/services/launchCampaigns/hybridProvision.service', () => ({
   provisionHybridPurchase: (...args: unknown[]) => provision(...args),
 }))
 const endLapsed = jest.fn()
+// Ola r5, seguimiento: terminar contratos bajo una compra cerrada es sólo de planes libres (prendido) y de contratos v2.
+let mockListos = false
+jest.mock('@/services/billing/planesLibresListos', () => ({
+  ...jest.requireActual('@/services/billing/planesLibresListos'),
+  get PLANES_LIBRES_LISTOS() {
+    return mockListos
+  },
+}))
 jest.mock('@/services/launchCampaigns/hybridSeats', () => ({ endLapsedHybridContracts: (...args: unknown[]) => endLapsed(...args) }))
 import {
   cancelHybridPurchase,
@@ -43,6 +51,7 @@ const purchase = {
   initialInvoiceId: null,
 }
 beforeEach(() => {
+  mockListos = false
   prismaMock.$transaction.mockImplementation(async (fn: any) => fn(prismaMock))
   prismaMock.$queryRaw.mockResolvedValue([])
   prismaMock.hybridPurchase.findUnique.mockResolvedValue(purchase)
@@ -89,18 +98,29 @@ describe('safe purchase recovery and abandonment', () => {
     expect(order).toEqual(['deliver', 'lapsed'])
   })
 
-  it('🔴 (ola r5, C) una compra cancelada o vencida con contratos vivos (el cruce con aprovisionar): los termina, sin tocar la compra', async () => {
+  it('🔴 (ola r5, C) una compra cancelada o vencida con contratos v2 vivos (el cruce con aprovisionar): los termina, sin tocar la compra', async () => {
+    mockListos = true
     for (const status of ['CANCELLED', 'EXPIRED']) {
       prismaMock.hybridPurchase.findUnique.mockResolvedValue({ ...purchase, status })
       prismaMock.hybridContract.updateMany.mockReset().mockResolvedValue({ count: 1 })
       await expect(reconcileHybridPurchase('venue', 'purchase')).resolves.toEqual({ status })
+      // Sólo los v2 (`planId`): un contrato v1 bajo una compra cerrada se queda como en develop.
       expect(prismaMock.hybridContract.updateMany).toHaveBeenCalledWith({
-        where: { purchaseId: 'purchase', venueId: 'venue', endedAt: null },
+        where: { purchaseId: 'purchase', venueId: 'venue', endedAt: null, planId: { not: null } },
         data: { endedAt: expect.any(Date) },
       })
       expect(provision).not.toHaveBeenCalled()
       expect(prismaMock.hybridPurchase.update).not.toHaveBeenCalled()
     }
+  })
+
+  it('(ola r5, seguimiento) con planes libres apagado, una compra cerrada se concilia como develop: no termina ningún contrato', async () => {
+    for (const status of ['CANCELLED', 'EXPIRED']) {
+      prismaMock.hybridPurchase.findUnique.mockResolvedValue({ ...purchase, status })
+      await expect(reconcileHybridPurchase('venue', 'purchase')).resolves.toEqual({ status })
+    }
+    expect(prismaMock.hybridContract.updateMany).not.toHaveBeenCalled()
+    expect(provision).not.toHaveBeenCalled()
   })
 
   it('a purchase still being paid never ends contracts', async () => {
@@ -304,6 +324,21 @@ describe('safe purchase recovery and abandonment', () => {
 })
 
 describe('bounded intent recovery', () => {
+  it('(ola r5, seguimiento) el lote busca compras cerradas sólo con un contrato v2 vivo y con planes libres prendido; apagado, como develop', async () => {
+    prismaMock.hybridPurchase.findMany.mockResolvedValue([])
+    const cerradas = () =>
+      (prismaMock.hybridPurchase.findMany.mock.calls.at(-1)![0] as { where: { OR: Array<{ status: unknown }> } }).where.OR.filter(o =>
+        JSON.stringify(o.status).includes('CANCELLED'),
+      )
+    await reconcileHybridBatch()
+    expect(cerradas()).toEqual([])
+    mockListos = true
+    await reconcileHybridBatch()
+    expect(cerradas()).toEqual([
+      { status: { in: ['CANCELLED', 'EXPIRED'] }, contracts: { some: { endedAt: null, planId: { not: null } } } },
+    ])
+  })
+
   it('claims only a bounded due batch and schedules the next observation without clearing unknown intents', async () => {
     prismaMock.hybridPurchase.findMany.mockResolvedValue([
       { id: 'purchase', venueId: 'venue', status: 'PAYMENT_PENDING', nextAttemptAt: new Date(0), attemptCount: 1 },
