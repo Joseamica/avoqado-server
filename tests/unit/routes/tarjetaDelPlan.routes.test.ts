@@ -47,8 +47,9 @@ it('preparar, confirmar, quitar y cambiar el intervalo: cada una con el permiso,
   expect(m.aplicar).toHaveBeenCalledWith('seti_123abc', V)
   expect((await request(app).delete(URL)).status).toBe(200)
   expect(m.quitar).toHaveBeenCalledWith(V, 'staff_1')
-  expect((await request(app).post(`${URL}/intervalo`).send({ intervalo: 'YEARLY' })).status).toBe(200)
-  expect(m.intervalo).toHaveBeenCalledWith(V, 'staff_1', 'YEARLY')
+  const cambio = { intervalo: 'YEARLY', apunteId: 'cav_1', revision: 2 }
+  expect((await request(app).post(`${URL}/intervalo`).send(cambio)).status).toBe(200)
+  expect(m.intervalo).toHaveBeenCalledWith(V, 'staff_1', cambio)
   expect(permisos).toEqual(Array(4).fill('billing:subscriptions:manage'))
 })
 
@@ -58,7 +59,11 @@ it('una forma mala → 400 TARJETA_INVALIDA en español, sin llamar al servicio'
     ['preparar', { planId: 'PRO', intervalo: 'MONTHLY', importeCents: 1 }],
     ['confirmar', { setupIntentId: 'pi_123' }],
     ['confirmar', {}],
-    ['intervalo', { intervalo: 'DIARIO' }],
+    ['intervalo', { intervalo: 'DIARIO', apunteId: 'cav_1', revision: 1 }],
+    // Ola r6 (C): sin el apunte y la revisión que vio, no se cambia nada.
+    ['intervalo', { intervalo: 'YEARLY' }],
+    ['intervalo', { intervalo: 'YEARLY', apunteId: 'cav_1' }],
+    ['intervalo', { intervalo: 'YEARLY', apunteId: 'cav_1', revision: -1 }],
   ]
   for (const [ruta, cuerpo] of malos) {
     const r = await request(app).post(`${URL}/${ruta}`).send(cuerpo)

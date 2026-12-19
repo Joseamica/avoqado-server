@@ -15,7 +15,7 @@ import { crearContratoLocal } from '@/services/planesLibres/contratoLocal.servic
 import { avisarRenovacionFallida, diaLocal, mandarAviso, registrarAvisoDelDia } from '@/services/planesLibres/avisosDelPlan.service'
 import { provisionHybridPurchase } from '@/services/launchCampaigns/hybridProvision.service'
 import { avisarSiStripeLaRechazo, cerrarIntentoEnLaBase } from '@/services/launchCampaigns/hybridLifecycle.service'
-import { aplicarTarjeta, prepararTarjeta, quitarTarjeta } from '@/services/planesLibres/cobroAlVencer/tarjeta.service'
+import { aplicarTarjeta, cambiarIntervalo, prepararTarjeta, quitarTarjeta } from '@/services/planesLibres/cobroAlVencer/tarjeta.service'
 import { pagarAhora } from '@/services/planesLibres/cobroAlVencer/pagarAhora.service'
 import { exigirQueSeCobreHoy } from '@/services/planesLibres/compraDePlan.service'
 import { planQueManda } from '@/services/planesLibres/planQueManda'
@@ -1022,5 +1022,30 @@ describe('ola r6 · B: una suscripción que Stripe canceló con su periodo pagad
     expect(v.cobro).toMatchObject({ tipo: 'SUSCRIPCION', estado: 'AL_DIA' })
     expect(v.botones).toEqual(expect.arrayContaining(['PAGA_12_MESES', 'QUITAR_TARJETA']))
     await expect(exigirQueSeCobreHoy(prisma, venueId, 'BASICO_2', new Date())).resolves.toBeUndefined()
+  }, 60_000)
+})
+
+describe('ola r6 · C: «Paga 12 meses» con una confirmación vieja', () => {
+  it('C-r6 · otra pestaña cambió la tarjeta: la confirmación vieja da 409 y no toca la tarjeta nueva; la de hoy sí cambia', async () => {
+    const venueId = await negocio()
+    await local(venueId, 'CORTESIA', 'PREMIUM', -20, 20)
+    await tarjetaDelBasico(venueId)
+    const tuPlan = async () => (await getPlanState(venueId, { skipPauseOffer: true, degradar: true, conBotones: true })).cobroAlVencer!
+    const vista = await tuPlan()
+    expect(vista).toMatchObject({ apunteId: expect.any(String), revision: expect.any(Number) })
+
+    // Otra pestaña: cambia su tarjeta (otra fila, con el precio de hoy).
+    expect(await cambiarTarjeta(venueId, 'BASICO_2')).toMatchObject({ aplicada: true })
+    const nueva = await vivo(venueId)
+    expect(nueva?.id).not.toBe(vista.apunteId)
+    await expect(
+      cambiarIntervalo(venueId, ids.staff, { intervalo: 'YEARLY', apunteId: vista.apunteId, revision: vista.revision }),
+    ).rejects.toMatchObject({ statusCode: 409, code: 'CONFIRMACION_VIEJA' })
+    expect(await vivo(venueId)).toEqual(nueva)
+
+    // Con lo que ve ahora, sí.
+    const hoy = await tuPlan()
+    await cambiarIntervalo(venueId, ids.staff, { intervalo: 'YEARLY', apunteId: hoy.apunteId, revision: hoy.revision })
+    expect(await vivo(venueId)).toMatchObject({ id: nueva!.id, intervalo: 'YEARLY', revision: nueva!.revision + 1 })
   }, 60_000)
 })

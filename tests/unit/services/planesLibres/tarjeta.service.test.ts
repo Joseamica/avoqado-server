@@ -306,7 +306,7 @@ it('quitar con COBRANDO llama cerrarCompraDeApunte con su compra', async () => {
 
 it('Paga 12 meses con apunte mensual lo cambia a anual en la misma fila', async () => {
   apuntes.push(apunte())
-  const r = await cambiarIntervalo(VENUE, 'staff_1', 'YEARLY')
+  const r = await cambiarIntervalo(VENUE, 'staff_1', { intervalo: 'YEARLY', apunteId: 'cav_1', revision: 1 })
   expect(apuntes).toHaveLength(1)
   expect(apuntes[0]).toEqual(
     expect.objectContaining({
@@ -327,6 +327,36 @@ it('Paga 12 meses con apunte mensual lo cambia a anual en la misma fila', async 
   )
   expect(venue.revisionDeTarjeta).toBe(5)
   expect(prismaMock.cobroAlVencer.create).not.toHaveBeenCalled()
+})
+
+// Ola r6 (C, Codex b1e r4 #3): la confirmación de «Paga 12 meses» lleva el apunte y la revisión que vio la dueña; si ya no es ése, 409.
+describe('(ola r6, C) «Paga 12 meses» con una confirmación vieja', () => {
+  it('otro apunte (guardó otra tarjeta u otro plan en otra pestaña): 409 CONFIRMACION_VIEJA y no cambia nada', async () => {
+    apuntes.push(apunte({ id: 'cav_2', planId: 'PREMIUM', publicationId: 'pub_p', importeCents: 99000 }))
+    await expect(cambiarIntervalo(VENUE, 'staff_1', { intervalo: 'YEARLY', apunteId: 'cav_1', revision: 1 })).rejects.toMatchObject({
+      statusCode: 409,
+      code: 'CONFIRMACION_VIEJA',
+    })
+    expect(apuntes[0]).toEqual(expect.objectContaining({ id: 'cav_2', intervalo: 'MONTHLY', importeCents: 99000, revision: 1 }))
+    expect(prismaMock.cobroAlVencer.update).not.toHaveBeenCalled()
+    expect(venue.revisionDeTarjeta).toBe(4)
+  })
+
+  it('el mismo apunte con otra revisión: 409 y no cambia nada', async () => {
+    apuntes.push(apunte({ revision: 3 }))
+    await expect(cambiarIntervalo(VENUE, 'staff_1', { intervalo: 'YEARLY', apunteId: 'cav_1', revision: 2 })).rejects.toMatchObject({
+      code: 'CONFIRMACION_VIEJA',
+    })
+    expect(apuntes[0]).toEqual(expect.objectContaining({ intervalo: 'MONTHLY', revision: 3 }))
+    expect(prismaMock.cobroAlVencer.update).not.toHaveBeenCalled()
+  })
+
+  it('REGRESIÓN: el mismo apunte ya en ese intervalo (doble clic) contesta «Listo» sin cambiar nada', async () => {
+    apuntes.push(apunte({ intervalo: 'YEARLY', revision: 2 }))
+    const r = await cambiarIntervalo(VENUE, 'staff_1', { intervalo: 'YEARLY', apunteId: 'cav_1', revision: 1 })
+    expect(r.apunte).toEqual(expect.objectContaining({ id: 'cav_1', revision: 2 }))
+    expect(prismaMock.cobroAlVencer.update).not.toHaveBeenCalled()
+  })
 })
 
 it('quitar sin apunte sube la revisión: la ventana vieja confirmada después no crea apunte', async () => {
@@ -550,7 +580,7 @@ describe('Codex b1e r1 #3 · «Paga 12 meses» con la versión exacta del apunte
         : { number: 9, hybridPublicationIds: { PRO: 'pub_m', 'PRO:YEARLY': 'pub_y9' } },
     )
     apuntes.push(apunte())
-    await cambiarIntervalo(VENUE, 'staff_1', 'YEARLY')
+    await cambiarIntervalo(VENUE, 'staff_1', { intervalo: 'YEARLY', apunteId: 'cav_1', revision: 1 })
     expect(apuntes[0]).toEqual(expect.objectContaining({ publicationId: 'pub_y', importeCents: 580000, ofertaNumero: 7 }))
   })
 })
@@ -568,8 +598,12 @@ describe('Codex b1e r1 #8 · la fecha del mensaje es la del cobro', () => {
 
   it('«Paga 12 meses» (y el mismo intervalo): la misma fecha', async () => {
     apuntes.push(apunte())
-    expect((await cambiarIntervalo(VENUE, 'staff_1', 'YEARLY')).mensaje).toBe('Listo. Tu tarjeta se cobrará al terminar tu plan, el 6-feb')
-    expect((await cambiarIntervalo(VENUE, 'staff_1', 'YEARLY')).mensaje).toBe('Listo. Tu tarjeta se cobrará al terminar tu plan, el 6-feb')
+    expect((await cambiarIntervalo(VENUE, 'staff_1', { intervalo: 'YEARLY', apunteId: 'cav_1', revision: 1 })).mensaje).toBe(
+      'Listo. Tu tarjeta se cobrará al terminar tu plan, el 6-feb',
+    )
+    expect((await cambiarIntervalo(VENUE, 'staff_1', { intervalo: 'YEARLY', apunteId: 'cav_1', revision: 1 })).mensaje).toBe(
+      'Listo. Tu tarjeta se cobrará al terminar tu plan, el 6-feb',
+    )
   })
 })
 

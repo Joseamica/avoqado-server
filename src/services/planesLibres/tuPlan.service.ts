@@ -42,6 +42,9 @@ export interface LoDeLaTarjeta {
     /** El día en que E12 cobra la tarjeta (`loQueVence(...).fin`), ISO; se calcula al mostrarlo. */
     seCobraEl: string | null
     importeCents: number
+    /** Ola r6 (C): lo que manda «Paga 12 meses» al confirmar (`POST …/plan/tarjeta/intervalo`). */
+    apunteId: string
+    revision: number
   } | null
   pagoManual: {
     transferenciaDisponible: boolean
@@ -285,6 +288,8 @@ export async function loDeLaTarjeta(
           ultimos4: conApunte.tarjetaUltimos4,
           seCobraEl: el?.toISOString() ?? null,
           importeCents: conApunte.importeCents,
+          apunteId: conApunte.id,
+          revision: conApunte.revision,
         }
       : null,
     pagoManual: {

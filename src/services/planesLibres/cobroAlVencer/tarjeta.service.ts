@@ -488,16 +488,20 @@ export async function quitarTarjeta(venueId: string, staffId: string): Promise<{
 /**
  * «Paga 12 meses» (o cada mes) con prueba o prepago (R34): el apunte PENDIENTE pasa al otro intervalo en su misma fila (la publicación
  * de ese intervalo, su importe y `revision + 1`), con la misma tarjeta y el mismo SetupIntent. Sube la revisión del negocio.
+ * Ola r6 (C, Codex b1e r4 #3): sólo el apunte y la revisión que vio la dueña (como «Cambiar tarjeta»); si no, 409 y nada cambia.
  */
 export async function cambiarIntervalo(
   venueId: string,
   staffId: string,
-  intervalo: Intervalo,
+  { intervalo, apunteId, revision }: { intervalo: Intervalo; apunteId: string; revision: number },
 ): Promise<{ apunte: CobroAlVencer; mensaje: string }> {
   if (!PLANES_LIBRES_LISTOS) throw apagado()
   return conLosCandados(venueId, async tx => {
     const apunte = await tx.cobroAlVencer.findFirst({ where: { venueId, estado: 'PENDIENTE' } })
     if (!apunte) throw new ConflictError('No tienes una tarjeta guardada para tu plan. Guárdala primero.', 'SIN_TARJETA_GUARDADA')
+    // El mismo apunte ya en ese intervalo (un doble clic) no cambia nada: «Listo».
+    if (apunte.id !== apunteId || (apunte.intervalo !== intervalo && apunte.revision !== revision))
+      throw new ConflictError('Tu tarjeta o tu plan cambiaron después. Revisa tu plan y vuelve a intentarlo.', 'CONFIRMACION_VIEJA')
     const ahora = new Date()
     const venue = await tx.venue.findUnique({ where: { id: venueId }, select: { timezone: true } })
     const fin = await fechaDelCobro(venueId, ahora, tx)

@@ -134,7 +134,7 @@ it('guardar, confirmar y webhook a la vez, cambiar a anual, reemplazar, una vent
   ])
 
   // 2. «Paga 12 meses»: la misma fila, con la lista anual de la MISMA versión.
-  await cambiarIntervalo(venueId, ids.staff, 'YEARLY')
+  await cambiarIntervalo(venueId, ids.staff, { intervalo: 'YEARLY', apunteId: ruta.apunte!.id, revision: 1 })
   expect(await prisma.cobroAlVencer.findUniqueOrThrow({ where: { id: ruta.apunte!.id } })).toEqual(
     expect.objectContaining({
       estado: 'PENDIENTE',

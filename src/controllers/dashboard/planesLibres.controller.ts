@@ -158,7 +158,17 @@ const cuerpoDeConfirmar = z
     { errorMap },
   )
   .strict(NO_ADMITIDO)
-const cuerpoDeIntervalo = z.object({ intervalo }, { errorMap }).strict(NO_ADMITIDO)
+// Ola r6 (C): el apunte y la revisión que vio la dueña al confirmar (Tu plan › `cobroAlVencer.apunteId` y `revision`).
+const cuerpoDeIntervalo = z
+  .object(
+    {
+      intervalo,
+      apunteId: z.string({ errorMap }).trim().min(1, 'Revisa tu plan.').max(40, 'Revisa tu plan.'),
+      revision: z.number({ errorMap }).int('Revisa tu plan.').nonnegative('Revisa tu plan.'),
+    },
+    { errorMap },
+  )
+  .strict(NO_ADMITIDO)
 
 /**
  * `POST /venues/:venueId/plan/tarjeta/preparar` — E4, «Pagar con tarjeta» con el plan todavía cubierto: abre la ventana del banco para
@@ -183,7 +193,7 @@ export const quitarTarjetaDelPlan = asyncHandler(async (req, res) => {
 /** `POST /venues/:venueId/plan/tarjeta/intervalo` — E4, «Paga 12 meses» (o cada mes) con la tarjeta ya guardada. */
 export const cambiarIntervaloDelPlan = asyncHandler(async (req, res) => {
   const cuerpo = parse(cuerpoDeIntervalo, req.body, 'TARJETA_INVALIDA')
-  res.status(200).json({ success: true, data: await cambiarIntervalo(req.params.venueId, req.authContext!.userId, cuerpo.intervalo) })
+  res.status(200).json({ success: true, data: await cambiarIntervalo(req.params.venueId, req.authContext!.userId, cuerpo) })
 })
 
 const cuerpoDePagarAhora = z
