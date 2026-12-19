@@ -37,9 +37,10 @@ export interface FeatureGridOffer {
   includedFeatureCodes: string[]
   /**
    * Planes libres (ola r5, coherencia r3 #6), sólo en `planesDeLaOferta`: si este negocio es titular del plan, la lista de la versión de
-   * su contrato, que es lo que la compra de plan le cotiza (`cotizarPlan`), cuando no es la oferta de arriba (el precio público).
+   * su contrato, que es lo que la compra de plan le cotiza (`cotizarPlan`), cuando no es la oferta de arriba (el precio público). Ola r6
+   * (I): con las funciones de esa versión (lo que esa compra le da), no las de la oferta de arriba.
    */
-  suVersion?: { ofertaNumero: number; publicationId: string; price: number }
+  suVersion?: { ofertaNumero: number; publicationId: string; price: number; includedFeatureCodes: string[] }
 }
 
 export interface FeatureGridEntry {
@@ -221,10 +222,21 @@ async function conSuVersion(
       if (numero === null) continue
       const publicationId = (await listasDeLaVersion(prisma, numero))?.[llave]
       if (typeof publicationId !== 'string' || publicationId === offer.publicationId) continue
-      const fila = await prisma.hybridOfferPublication.findFirst({ where: { id: publicationId }, select: { definition: true } })
+      const fila = await prisma.hybridOfferPublication.findFirst({
+        where: { id: publicationId },
+        select: { definition: true, includedFeatureCodes: true },
+      })
       const definicion = hybridOfferDefinition.safeParse(fila?.definition)
-      if (definicion.success)
-        porId[llave] = { ...offer, suVersion: { ofertaNumero: numero, publicationId, price: definicion.data.terms.price } }
+      if (definicion.success && fila)
+        porId[llave] = {
+          ...offer,
+          suVersion: {
+            ofertaNumero: numero,
+            publicationId,
+            price: definicion.data.terms.price,
+            includedFeatureCodes: fila.includedFeatureCodes,
+          },
+        }
     }
   } catch (error) {
     logger.warn('feature-grid: no se pudo leer la versión de la titular; se muestra el precio público', {

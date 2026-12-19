@@ -286,7 +286,10 @@ describe('coherencia #7: la cuadrícula con los planes de la v2', () => {
       n === 3 ? { BASICO_2: 'pub_basico_v3', 'BASICO_2:YEARLY': 'pub_basico_anual_v3' } : null,
     )
     const precioDe: Record<string, number> = { pub_basico_v3: 499, pub_basico_anual_v3: 4990 }
+    // Ola r6 (I): la composición de SU versión (las funciones de su contrato), junto a su precio.
+    const funcionesDe: Record<string, string[]> = { pub_basico_v3: ['LOYALTY_PROGRAM'], pub_basico_anual_v3: ['LOYALTY_PROGRAM'] }
     prismaMock.hybridOfferPublication.findFirst.mockImplementation((async (a: { where: { id: string } }) => ({
+      includedFeatureCodes: funcionesDe[a.where.id],
       definition: {
         schemaVersion: 1,
         kind: 'PLAN',
@@ -305,8 +308,14 @@ describe('coherencia #7: la cuadrícula con los planes de la v2', () => {
     try {
       const grid = await getHybridFeatureGrid('venue')
       expect(grid.planesDeLaOferta).toEqual({
-        BASICO_2: { ...basico, suVersion: { ofertaNumero: 3, publicationId: 'pub_basico_v3', price: 499 } },
-        'BASICO_2:YEARLY': { ...anual, suVersion: { ofertaNumero: 3, publicationId: 'pub_basico_anual_v3', price: 4990 } },
+        BASICO_2: {
+          ...basico,
+          suVersion: { ofertaNumero: 3, publicationId: 'pub_basico_v3', price: 499, includedFeatureCodes: ['LOYALTY_PROGRAM'] },
+        },
+        'BASICO_2:YEARLY': {
+          ...anual,
+          suVersion: { ofertaNumero: 3, publicationId: 'pub_basico_anual_v3', price: 4990, includedFeatureCodes: ['LOYALTY_PROGRAM'] },
+        },
         PRO: pro,
       })
       // Si el estado no se puede leer, el precio público, sin `suVersion` (sólo se muestra).
