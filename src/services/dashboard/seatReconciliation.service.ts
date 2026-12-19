@@ -163,11 +163,14 @@ export async function errorDeSeleccion(keep: string[], cap: number, validIds: Se
   return null
 }
 
-/** Checks a "who stays" choice against the venue's current team (the hybrid checkout carries one, spec §4.1). */
-export async function assertKeepSelection(venueId: string, keepStaffVenueIds: string[]): Promise<void> {
+/**
+ * Checks a "who stays" choice against the venue's current team (the hybrid checkout carries one, spec §4.1), against Free's cap
+ * or, for a v2 plan (ola r7 D), the destination's cap — the one its delivery applies.
+ */
+export async function assertKeepSelection(venueId: string, keepStaffVenueIds: string[], cap: number = DOWNGRADE_CAP): Promise<void> {
   const keep = Array.from(new Set(keepStaffVenueIds))
   const [rows, owner] = await Promise.all([getCapCountingStaffVenues(venueId), findOwnerStaffVenue(venueId)])
-  const error = await errorDeSeleccion(keep, DOWNGRADE_CAP, new Set(rows.map(r => r.id)), owner?.id ?? null)
+  const error = await errorDeSeleccion(keep, cap, new Set(rows.map(r => r.id)), owner?.id ?? null)
   if (error) throw new BadRequestError(error)
 }
 

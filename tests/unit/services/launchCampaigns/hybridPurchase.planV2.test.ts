@@ -49,7 +49,8 @@ jest.mock('@/services/stripe.service', () => ({
 }))
 const autorizar = jest.fn()
 jest.mock('@/services/access/autorizarObligacionNueva', () => ({ autorizarObligacionNueva: (...a: unknown[]) => autorizar(...a) }))
-jest.mock('@/services/dashboard/seatReconciliation.service', () => ({ assertKeepSelection: jest.fn() }))
+const keepCheck = jest.fn()
+jest.mock('@/services/dashboard/seatReconciliation.service', () => ({ assertKeepSelection: (...a: unknown[]) => keepCheck(...a) }))
 const creditSource = jest.fn()
 jest.mock('@/services/launchCampaigns/hybridSources', () => ({ readHybridCreditSource: (...a: unknown[]) => creditSource(...a) }))
 const mockVigente = jest.fn()
@@ -632,6 +633,17 @@ describe('E2 · cotizar un plan v2 con tarjeta', () => {
       code: 'PLAN_GRATIS',
     })
     expect(prismaMock.hybridPurchase.create).not.toHaveBeenCalled()
+  })
+})
+
+describe('ola r7 (D) · «quién se queda» al comprar un plan v2 con tarjeta: contra SU tope, el mismo que aplica la entrega', () => {
+  it('Básico (3 usuarios) se revisa contra 3, como la transferencia; Pro (sin tope) contra ninguno', async () => {
+    keepCheck.mockReset()
+    pointer.mockResolvedValue(conPlan(BASICO_2, 'EN_VENTA', 5))
+    await cotizarPlan('venue', 'staff', { planId: 'BASICO_2', intervalo: 'MONTHLY', keepStaffVenueIds: ['sv_o', 'sv_a', 'sv_b'] })
+    expect(keepCheck).toHaveBeenLastCalledWith('venue', ['sv_o', 'sv_a', 'sv_b'], 3)
+    await cotizarPlan('venue', 'staff', { planId: 'PRO', intervalo: 'MONTHLY', keepStaffVenueIds: ['sv_o'] })
+    expect(keepCheck).toHaveBeenLastCalledWith('venue', ['sv_o'], Infinity)
   })
 })
 

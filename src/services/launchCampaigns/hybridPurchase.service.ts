@@ -33,6 +33,7 @@ import { assertKeepSelection } from '@/services/dashboard/seatReconciliation.ser
 import { BASIC_PLAN_DEFINITION_WHERE, isBasicPlanDefinition } from './basicPlanAccess'
 import { exigirCompraNuevaPermitida } from '@/services/billing/cotizacionDeLaOferta'
 import { tomarCandadoDeLaOferta } from '@/services/billing/planOffer'
+import { PLANES_LIBRES_LISTOS } from '@/services/billing/planesLibresListos'
 import {
   apunteCambio,
   derechoALaPublicacion,
@@ -590,6 +591,20 @@ export async function observeHybridQuote(
   return { quote, venue, publications, card, repartos, derechos, versiones, soloConDerecho }
 }
 
+/** Ola r7 (D): el tope de usuarios del plan v2 del carrito (null en su publicación = sin tope), o undefined si no lleva uno. */
+async function topeDelPlanV2(publicationIds: string[]): Promise<number | undefined> {
+  const publications = await prisma.hybridOfferPublication.findMany({
+    where: { id: { in: publicationIds } },
+    select: { definition: true },
+    take: 8,
+  })
+  for (const publication of publications) {
+    const definition = hybridOfferDefinition.safeParse(publication.definition)
+    if (definition.success && definition.data.kind === 'PLAN' && definition.data.planId) return definition.data.usuarios ?? Infinity
+  }
+  return undefined
+}
+
 /**
  * E2: `cobroAlVencerId` = la cotización del apunte de cobro (E5, E8), con su tarjeta guardada (`paymentMethodId`): no exige el
  * interruptor de ventas (R8, R36). `ligaToken`: la liga de un plan OCULTO (§3.6). Sin opciones, la de hoy.
@@ -605,7 +620,12 @@ export async function createHybridQuote(
   if (!opciones.cobroAlVencerId) assertHybridSalesOpen()
   const parsed = hybridQuoteBody.safeParse(input)
   if (!parsed.success) throw new BadRequestError(parsed.error.issues.map(issue => issue.message).join('. '))
-  if (parsed.data.keepStaffVenueIds?.length) await assertKeepSelection(venueId, parsed.data.keepStaffVenueIds)
+  if (parsed.data.keepStaffVenueIds?.length) {
+    // Ola r7 (D, coherencia r5 #4): con un plan v2, contra SU tope (el `usuarios` de su publicación, el que aplica la entrega), como la
+    // transferencia; si no, contra Gratis, como hoy. Apagado no lee nada más.
+    const tope = PLANES_LIBRES_LISTOS ? await topeDelPlanV2(parsed.data.lines.map(line => line.publicationId)) : undefined
+    await assertKeepSelection(venueId, parsed.data.keepStaffVenueIds, ...(tope === undefined ? [] : [tope]))
+  }
   const observed = await observeHybridQuote(venueId, parsed.data, Math.floor(Date.now() / 1000), opciones)
   // A LIST never ends: only promotion lines can cap the review window below five minutes.
   const quoteExpiresAt = new Date(

@@ -239,6 +239,20 @@ describe('seatReconciliation.service', () => {
       await expect(assertKeepSelection('venue_1', ['a'])).rejects.toThrow('no tiene un propietario')
     })
 
+    it("(ola r7, D) against the v2 plan's cap when given: a plan of 3 keeps 3; a fourth is «tu nuevo plan»; no cap keeps all", async () => {
+      await expect(assertKeepSelection('venue_1', ['o', 'a', 'b'], 3)).resolves.toBeUndefined()
+      prismaMock.staffVenue.findMany.mockResolvedValue([
+        sv('o', StaffRole.OWNER),
+        sv('a', StaffRole.MANAGER),
+        sv('b', StaffRole.WAITER),
+        sv('c', StaffRole.WAITER),
+      ])
+      await expect(assertKeepSelection('venue_1', ['o', 'a', 'b', 'c'], 3)).rejects.toThrow(
+        'Solo puedes conservar 3 usuarios en tu nuevo plan.',
+      )
+      await expect(assertKeepSelection('venue_1', ['o', 'a', 'b', 'c'], Infinity)).resolves.toBeUndefined()
+    })
+
     it("(ola r6, K) names Free as the current version publishes it with the switch on and a v2; off or v1, today's text", async () => {
       const { definicionV2DePrueba } = jest.requireActual<typeof import('@tests/__helpers__/planOfferFixtures')>(
         '@tests/__helpers__/planOfferFixtures',
