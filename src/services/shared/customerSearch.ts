@@ -91,7 +91,7 @@ const columnaPlegada = (columna: 'firstName' | 'lastName' | 'email') =>
   Prisma.sql`translate(lower(coalesce(${Prisma.raw(`"${columna}"`)}, '')), ${ACENTOS_DE}, ${ACENTOS_A})`
 
 /** La regla, en SQL. Sólo condiciones sobre columnas de "Customer"; los valores van SIEMPRE como parámetros. */
-function condicionSqlDeBusqueda(busqueda: CustomerSearch): Prisma.Sql {
+export function condicionSqlDeBusqueda(busqueda: CustomerSearch): Prisma.Sql {
   if (busqueda.kind === 'PHONE') {
     return Prisma.sql`"phone" IS NOT NULL AND regexp_replace("phone", '[^0-9]', '', 'g') LIKE ${`%${busqueda.digits}%`}`
   }

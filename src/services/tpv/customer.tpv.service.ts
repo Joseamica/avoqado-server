@@ -13,6 +13,7 @@ import { BadRequestError, NotFoundError } from '@/errors/AppError'
 import logger from '@/config/logger'
 import { mismoCorreo } from '@/utils/mismoNombre'
 import { findCustomerIdByPhone } from '@/services/public/customerPhoneLookup'
+import { condicionSqlDeBusqueda, interpretarBusquedaDeClientes } from '@/services/shared/customerSearch'
 import { descuentosDeLosClientes, type DescuentoDelCliente } from '@/services/shared/descuentoDelCliente.service'
 
 // ==========================================
@@ -70,6 +71,22 @@ async function conDescuentoDelCliente(
 // ==========================================
 
 /**
+ * hz:575c6f3a:D3: si el texto parece teléfono, los ids de las fichas cuyo teléfono GUARDADO trae esos dígitos, aunque se haya
+ * guardado con espacios, guiones o «+52». Es la regla del panel (`interpretarBusquedaDeClientes` + `condicionSqlDeBusqueda`, la
+ * misma de ANDROID sin red). Trae sólo las `limit` primeras en el MISMO orden de la lista (visitas, última visita): así la lista
+ * final, que junta estas con las de nombre y correo, sale igual que si se ordenara todo (Codex r1 H2). `null` = no parece
+ * teléfono (menos de 4 dígitos o con letras): se busca como antes.
+ */
+async function idsConEseTelefono(venueId: string, texto: string, limit: number): Promise<string[] | null> {
+  const busqueda = interpretarBusquedaDeClientes(texto)
+  if (busqueda?.kind !== 'PHONE') return null
+  const filas = await prisma.$queryRaw<{ id: string }[]>`SELECT "id" FROM "Customer"
+    WHERE "venueId" = ${venueId} AND "active" AND ${condicionSqlDeBusqueda(busqueda)}
+    ORDER BY "totalVisits" DESC, "lastVisitAt" DESC NULLS FIRST, "id" DESC LIMIT ${limit}`
+  return filas.map(f => f.id)
+}
+
+/**
  * Search customers by phone number
  * Most common lookup at checkout - optimized for speed
  *
@@ -82,15 +99,13 @@ export async function findCustomerByPhone(venueId: string, phone: string, limit:
 
   // Normalize phone: remove spaces, dashes, parentheses
   const normalizedPhone = phone.replace(/[\s\-()]/g, '')
+  const ids = await idsConEseTelefono(venueId, phone, limit)
 
   const customers = await prisma.customer.findMany({
     where: {
       venueId,
       active: true,
-      phone: {
-        contains: normalizedPhone,
-        mode: 'insensitive',
-      },
+      ...(ids ? { id: { in: ids } } : { phone: { contains: normalizedPhone, mode: 'insensitive' as const } }),
     },
     take: limit,
     orderBy: [{ totalVisits: 'desc' }, { lastVisitAt: 'desc' }],
@@ -193,6 +208,7 @@ export async function searchCustomers(venueId: string, query: string, limit: num
   }
 
   const searchTerm = query.trim()
+  const ids = await idsConEseTelefono(venueId, searchTerm, limit)
 
   const customers = await prisma.customer.findMany({
     where: {
@@ -202,7 +218,7 @@ export async function searchCustomers(venueId: string, query: string, limit: num
         { firstName: { contains: searchTerm, mode: 'insensitive' } },
         { lastName: { contains: searchTerm, mode: 'insensitive' } },
         { email: { contains: searchTerm, mode: 'insensitive' } },
-        { phone: { contains: searchTerm.replace(/[\s\-()]/g, ''), mode: 'insensitive' } },
+        ids ? { id: { in: ids } } : { phone: { contains: searchTerm.replace(/[\s\-()]/g, ''), mode: 'insensitive' } },
       ],
     },
     take: limit,

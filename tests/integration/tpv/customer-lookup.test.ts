@@ -234,6 +234,49 @@ describe('TPV Customer Lookup - Integration Tests', () => {
       expect(results).toHaveLength(0)
     })
 
+    // hz:575c6f3a:D3: el teléfono GUARDADO con espacios, guiones o «+52» también se encuentra tecleado junto (la regla del panel).
+    it('encuentra una ficha guardada con espacios o «+52» tecleando el número de otra forma (hz:575c6f3a:D3)', async () => {
+      const guardadas = await Promise.all([
+        prisma.customer.create({ data: { venueId: testVenueId, firstName: 'ConEspacios', phone: '55 5444 3322' } }),
+        prisma.customer.create({ data: { venueId: testVenueId, firstName: 'ConLada', phone: '+52 (55) 5777-1100' } }),
+      ])
+      const nombres = (r: { firstName: string | null }[]) => r.map(c => c.firstName)
+      try {
+        expect(nombres(await customerTpvService.searchCustomers(testVenueId, '5554443322'))).toEqual(['ConEspacios'])
+        expect(nombres(await customerTpvService.searchCustomers(testVenueId, '+52 555 444 3322'))).toEqual(['ConEspacios'])
+        expect(nombres(await customerTpvService.searchCustomers(testVenueId, '5557771100'))).toEqual(['ConLada'])
+        expect(nombres(await customerTpvService.findCustomerByPhone(testVenueId, '5554443322'))).toEqual(['ConEspacios'])
+        expect(nombres(await customerTpvService.findCustomerByPhone(testVenueId, '55 5777 1100'))).toEqual(['ConLada'])
+        // Lo de siempre sigue igual: un pedazo del número y una búsqueda corta.
+        expect(nombres(await customerTpvService.searchCustomers(testVenueId, '5444'))).toEqual(['ConEspacios'])
+        expect(nombres(await customerTpvService.findCustomerByPhone(testVenueId, '555', 10))).toEqual(
+          expect.arrayContaining(['María', 'Carlos']),
+        )
+      } finally {
+        await prisma.customer.deleteMany({ where: { id: { in: guardadas.map(g => g.id) } } })
+      }
+    })
+
+    // hz:575c6f3a:D3 (Codex r1 H2): con más de 5000 coincidencias, la clienta frecuente y ANTIGUA sigue saliendo primero.
+    it('con más de 5000 coincidencias del número, sale primero la de más visitas aunque sea la más antigua (hz:575c6f3a:D3)', async () => {
+      const frecuente = await prisma.customer.create({
+        data: { venueId: testVenueId, firstName: 'Frecuente', phone: '55 7777 8888', totalVisits: 99 },
+      })
+      await prisma.customer.createMany({
+        data: Array.from({ length: 5002 }, (_, i) => ({
+          venueId: testVenueId,
+          firstName: 'LoteD3',
+          phone: `557777${String(i).padStart(4, '0')}`,
+        })),
+      })
+      try {
+        expect((await customerTpvService.searchCustomers(testVenueId, '7777', 10))[0].firstName).toBe('Frecuente')
+        expect((await customerTpvService.findCustomerByPhone(testVenueId, '7777', 5))[0].firstName).toBe('Frecuente')
+      } finally {
+        await prisma.customer.deleteMany({ where: { venueId: testVenueId, OR: [{ id: frecuente.id }, { firstName: 'LoteD3' }] } })
+      }
+    })
+
     it('should return results with customer group info', async () => {
       const results = await customerTpvService.searchCustomers(testVenueId, 'María')
 
