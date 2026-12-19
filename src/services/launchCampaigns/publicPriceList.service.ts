@@ -7,6 +7,7 @@ import { repartoDeLaVigente } from '@/services/access/repartosDeLaOferta'
 import { repartoDeDefinicion, versionQueCobra, type OfertaVigente } from '@/services/billing/planOffer'
 import { planDePagoDe } from '@/services/billing/planOfferV2'
 import { planPagadoPublico, type PrecioPublico } from '@/services/billing/planesPublicos'
+import { PLANES_LIBRES_LISTOS } from '@/services/billing/planesLibresListos'
 import prisma from '@/utils/prismaClient'
 import { HYBRID_DEPENDENCIES } from './hybridDependencies'
 import { listPriceBoard } from './hybridListPrice.service'
@@ -51,9 +52,16 @@ export interface PublicPriceList {
    * la selección tiene que citar el mismo (`priceSelection`).
    */
   offerVersion?: number
+  /**
+   * Planes libres (ola r6, J): sólo con el interruptor y una v2 vigente, los DEMÁS planes de pago en venta (el mismo conjunto que
+   * `planesPublicos`, sin Pro ni Premium, que siguen en `plans`): su nombre, su mensual con IVA en pesos y las funciones de esta lista
+   * que trae. La mejor opción los cuenta. Campo aparte: la página de hoy sólo entiende Pro y Premium en `plans`.
+   */
+  planesLibres?: { id: string; name: string; price: number; includes: string[] }[]
 }
 export interface PriceOption {
-  kind: 'SUELTO' | PlanTier
+  /** 'SUELTO', 'PRO', 'PREMIUM' o (ola r6, J) el id de un plan de `planesLibres`. */
+  kind: 'SUELTO' | PlanTier | (string & {})
   totalCents: number
   /** Loose functions paid on top of the plan (the plan does not sell them). */
   extras: string[]
@@ -68,7 +76,7 @@ export interface PriceSelection {
   best: PriceOption
   savingsCents: number
   /** B4 r3 #6: el nombre de cada plan en la MISMA lista que calculó los importes (el de la v2 si la hay). Sólo para escribirlo en el correo. */
-  planNames?: Record<'PRO' | 'PREMIUM', string>
+  planNames?: Record<string, string>
 }
 
 /** The names of the SUPERADMIN «Precios» screen (avoqado-superadmin/src/shared/lib/feature-categories.ts), in its order. */
@@ -148,7 +156,14 @@ async function versionDelEditorSinRomper(): Promise<OfertaVigente | null> {
 interface PlanesDeLaLista {
   plans: PublicPlan[]
   composition: Map<PlanTier, Set<string>>
+  /** Ola r6 (J): los demás planes de pago en venta de la v2, con planes libres. */
+  otros?: { id: string; name: string; price: number; editables: string[]; composition: Set<string> }[]
 }
+
+/** ¿El plan trae la función? Un editable, por las funciones del plan; las demás, por la composición de su publicación. */
+const trae = (entry: FeatureCatalogEntry, editables: readonly string[], composicion: Set<string> | undefined): boolean =>
+  !!entry.featureCode &&
+  (CODIGOS_EDITABLES.includes(entry.featureCode) ? editables.includes(entry.featureCode) : !!composicion?.has(entry.featureCode))
 
 /**
  * Planes editables (B2, Task 10, b2-r1 #12): los planes de UNA foto de la versión, por su id (sus filas no cambian): el precio mensual
@@ -160,12 +175,20 @@ async function planesDeLaVersion(vigente: OfertaVigente): Promise<PlanesDeLaList
   const fila = vigente.versionId
     ? await prisma.planOfferVersion.findUnique({ where: { id: vigente.versionId }, select: { hybridPublicationIds: true } })
     : null
-  const ligadas = (fila?.hybridPublicationIds ?? null) as Partial<Record<PlanTier, unknown>> | null
-  const idDe = (tier: PlanTier): string | null => {
-    const id = ligadas?.[tier]
+  const ligadas = (fila?.hybridPublicationIds ?? null) as Record<string, unknown> | null
+  const idDe = (planId: string): string | null => {
+    const id = ligadas?.[planId]
     return typeof id === 'string' ? id : null
   }
-  const ids = TIERS.flatMap(tier => idDe(tier) ?? [])
+  // Ola r6 (J): con planes libres, también los demás planes de pago EN VENTA de la v2 (el mismo conjunto que `planesPublicos`).
+  const { definition } = vigente
+  const otros =
+    PLANES_LIBRES_LISTOS && definition.schemaVersion === 2
+      ? [...definition.planes]
+          .sort((a, b) => a.rango - b.rango)
+          .filter(p => !(TIERS as string[]).includes(p.id) && p.estado === 'EN_VENTA' && p.monthly && p.annual)
+      : []
+  const ids = [...TIERS, ...otros.map(p => p.id)].flatMap(id => idDe(id) ?? [])
   const publications = ids.length
     ? await prisma.hybridOfferPublication.findMany({
         where: { id: { in: ids } },
@@ -204,7 +227,22 @@ async function planesDeLaVersion(vigente: OfertaVigente): Promise<PlanesDeLaList
     })
     composition.set(tier, new Set(incluidas))
   }
-  return { plans, composition }
+  const deLaV2: NonNullable<PlanesDeLaLista['otros']> = []
+  for (const plan of otros) {
+    const id = idDe(plan.id)
+    const incluidas = id ? codes.get(id) : undefined
+    if (!incluidas) {
+      logger.warn('Lista de precios: la versión vigente no trae la lista híbrida de un plan en venta; ese plan no se ofrece', {
+        planId: plan.id,
+        versionId: vigente.versionId,
+        number: vigente.number,
+      })
+      continue
+    }
+    const editables = [...plan.features]
+    deLaV2.push({ id: plan.id, name: plan.displayName, price: plan.monthly!.grossCents / 100, editables, composition: new Set(incluidas) })
+  }
+  return { plans, composition, ...(deLaV2.length ? { otros: deLaV2 } : {}) }
 }
 
 export async function getPublicPriceList(): Promise<PublicPriceList> {
@@ -246,13 +284,7 @@ export async function getPublicPriceList(): Promise<PublicPriceList> {
           requires: entry.featureCode ? [...(HYBRID_DEPENDENCIES[entry.featureCode] ?? [])] : [],
           kind,
           price,
-          includedIn: plans
-            .filter(p =>
-              entry.featureCode && CODIGOS_EDITABLES.includes(entry.featureCode)
-                ? reparto[p.tier].includes(entry.featureCode)
-                : entry.featureCode && foto.composition.get(p.tier)?.has(entry.featureCode),
-            )
-            .map(p => p.tier),
+          includedIn: plans.filter(p => trae(entry, reparto[p.tier], foto.composition.get(p.tier))).map(p => p.tier),
         },
       ]
     })
@@ -265,7 +297,19 @@ export async function getPublicPriceList(): Promise<PublicPriceList> {
     changed = next.length !== sellable.length
     sellable = next
   }
-  return { plans, features: sellable, ...(vigente ? { offerVersion: vigente.number } : {}) }
+  const entradas = new Map(FEATURE_CATALOG.map(entry => [entry.id, entry]))
+  const planesLibres = foto.otros?.map(p => ({
+    id: p.id,
+    name: p.name,
+    price: p.price,
+    includes: sellable.filter(f => trae(entradas.get(f.id)!, p.editables, p.composition)).map(f => f.id),
+  }))
+  return {
+    plans,
+    features: sellable,
+    ...(vigente ? { offerVersion: vigente.number } : {}),
+    ...(planesLibres ? { planesLibres } : {}),
+  }
 }
 
 /**
@@ -304,6 +348,11 @@ export function priceSelection(list: PublicPriceList, ids: string[], offerVersio
       const extras = chosen.filter(f => !f.includedIn.includes(plan.tier))
       return { kind: plan.tier, totalCents: cents(plan.price) + sum(extras), extras: extras.map(f => f.id) }
     }),
+    // Ola r6 (J): los demás planes en venta de la v2, con planes libres (nunca se recomienda algo más caro que uno a la venta).
+    ...(list.planesLibres ?? []).map(plan => {
+      const extras = chosen.filter(f => !plan.includes.includes(f.id))
+      return { kind: plan.id, totalCents: cents(plan.price) + sum(extras), extras: extras.map(f => f.id) }
+    }),
   ]
   const best = options.reduce((min, option) => (option.totalCents < min.totalCents ? option : min))
   return {
@@ -316,6 +365,7 @@ export function priceSelection(list: PublicPriceList, ids: string[], offerVersio
     planNames: {
       PRO: list.plans.find(p => p.tier === 'PRO')?.name ?? 'Pro',
       PREMIUM: list.plans.find(p => p.tier === 'PREMIUM')?.name ?? 'Premium',
+      ...Object.fromEntries((list.planesLibres ?? []).map(p => [p.id, p.name])),
     },
   }
 }
