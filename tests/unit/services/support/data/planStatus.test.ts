@@ -581,7 +581,7 @@ describe('coherencia #4: el plan nuevo que manda', () => {
     const cobrandoV2 = {
       ...v2({ currentPeriodEnd: D('2026-11-01') }),
       planesLibres: true as const,
-      obligacion: ob('COBRANDO', D('2026-11-01')),
+      obligacion: ob('COBRANDO', D('2026-11-01')) as unknown,
     }
     expect(text(cobrandoV2 as PlanState)).toBe(
       'Plan de Café de Prueba (corte 14:32): Plus. Estamos cobrando tu plan Básico con tu tarjeta.',

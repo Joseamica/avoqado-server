@@ -156,6 +156,7 @@ export async function reconcileHybridPurchase(venueId: string, purchaseId: strin
     // del candado de la ola r5) se termina aquí. El estado final de la compra no cambia (lo garantiza su disparador). Sólo los v2
     // (`planId`) con planes libres prendido: los v1 y el interruptor apagado, como develop.
     // Ola r6 (L): el cierre correctivo deja su rastro en la bitácora, en la misma transacción.
+    const estadoDeLaCompra = purchase.status
     const terminados = await prisma.$transaction(async tx => {
       const { count } = await tx.hybridContract.updateMany({
         where: { purchaseId, venueId, endedAt: null, planId: { not: null } },
@@ -168,7 +169,7 @@ export async function reconcileHybridPurchase(venueId: string, purchaseId: strin
             action: 'HYBRID_CONTRACT_ENDED_UNDER_CLOSED_PURCHASE',
             entity: 'HybridPurchase',
             entityId: purchaseId,
-            data: { contratos: count, estadoDeLaCompra: purchase.status },
+            data: { contratos: count, estadoDeLaCompra },
           },
         })
       return count

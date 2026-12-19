@@ -172,7 +172,7 @@ async function loQuePuedeHacer(venueId: string, liga: (accion?: string) => strin
   const pagarAhora = { label: 'Pagar ahora', url: liga('pagar-ahora') }
   const { getPlanState, planesLibresPrendidos } = await import('@/services/dashboard/planState.service')
   if (!(await planesLibresPrendidos())) return pagarAhora
-  const botones = await getPlanState(venueId, { skipPauseOffer: true, degradar: true, conBotones: true })
+  const botones: readonly string[] = await getPlanState(venueId, { skipPauseOffer: true, degradar: true, conBotones: true })
     .then(e => e.botones ?? [])
     .catch(error => {
       logger.warn('Avisos del plan: el cobro fallido sale con «Ver mi plan» (no se pudo leer «Tu plan»)', { venueId, error })
