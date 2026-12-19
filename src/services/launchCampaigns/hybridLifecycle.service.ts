@@ -152,7 +152,10 @@ export async function cerrarIntentoEnLaBase(
 export async function reconcileHybridPurchase(venueId: string, purchaseId: string) {
   let purchase = await prisma.hybridPurchase.findUnique({ where: { id: purchaseId, venueId } })
   if (!purchase) throw new NotFoundError('Compra no encontrada.')
-  if (['EXPIRED', 'CANCELLED'].includes(purchase.status)) {
+  // Ola r13 (C, coherencia r11 #3): una compra clásica cerrada contesta como develop, sin abrir nada. Lo decide su cotización (inmutable):
+  // un contrato sólo copia `planId` de su línea (`hybridProvision`), así que sin una línea con `planId` no puede tener contratos v2.
+  const lineas = (purchase.quote as { lines?: Array<{ planId?: string | null }> } | null)?.lines ?? []
+  if (['EXPIRED', 'CANCELLED'].includes(purchase.status) && lineas.some(linea => linea.planId)) {
     // Ola r5 (C, Codex b1e r3 #4): un contrato que quedó vivo bajo una compra ya cerrada (el cruce de aprovisionar con cancelar, antes
     // del candado de la ola r5) se termina aquí. El estado final de la compra no cambia (lo garantiza su disparador). Sólo los v2
     // (`planId`): los v1, como develop. Ola r9 (B, Codex r7 #2): lo decide el contrato v2, no el interruptor.
@@ -304,13 +307,23 @@ export async function reconcileHybridBatch() {
   // contrato v2 terminó hace menos que la gracia: una renovación que Stripe cobró con el aviso perdido se entrega por la entrega de
   // siempre o, si ya no se puede, abre su caso de dinero. Ola r9 (B, Codex r7 #2): sólo compras con un contrato v2, con el interruptor
   // apagado o prendido; sin contratos v2 no hay ninguna y el lote es el de develop.
-  const deV2: Prisma.HybridPurchaseWhereInput[] = [
-    { status: { in: ['CANCELLED', 'EXPIRED'] }, contracts: { some: { endedAt: null, planId: { not: null } } } },
-    {
-      status: 'COMPLETED',
-      contracts: { some: { planId: { not: null }, endedAt: { gte: new Date(Date.now() - GRACIA_DIAS * 86_400_000) } } },
-    },
-  ]
+  // Ola r13 (B, Codex r11 #2): un contrato v2 sólo existe en un negocio con la marca (la pone su escritor en la misma transacción); sin
+  // ninguno, ni se buscan: el lote es el de develop más esta lectura (la misma de la r12 C en el vigilante y el barrido).
+  const conMarca = await retry(() => prisma.venue.findFirst({ where: { conContratosNuevos: true }, select: { id: true } }), {
+    retries: 2,
+    initialDelay: 1500,
+    shouldRetry: shouldRetryDbConnectionError,
+    context: 'hybrid-reconciliation.marca',
+  })
+  const deV2: Prisma.HybridPurchaseWhereInput[] = !conMarca
+    ? []
+    : [
+        { status: { in: ['CANCELLED', 'EXPIRED'] }, contracts: { some: { endedAt: null, planId: { not: null } } } },
+        {
+          status: 'COMPLETED',
+          contracts: { some: { planId: { not: null }, endedAt: { gte: new Date(Date.now() - GRACIA_DIAS * 86_400_000) } } },
+        },
+      ]
   const rows = await retry(
     () =>
       prisma.hybridPurchase.findMany({
@@ -340,7 +353,8 @@ export async function reconcileHybridBatch() {
       const result = await reconcileHybridPurchase(row.venueId, row.id)
       // Ola r6 (A): si el aviso de Stripe del rechazo se perdió, el conciliador deja la misma evidencia (nunca tumba la conciliación).
       // Ola r7 (B, Codex b1e r5 #2): también si la cobranza de Stripe ya canceló la suscripción en sus 3 días (GRACE_PERIOD).
-      if (result.status === 'RENEWAL_PENDING' || result.status === 'GRACE_PERIOD')
+      // Ola r13 (B): sin la marca no hay contrato v2 que avisar: ni se busca (como develop).
+      if (conMarca && (result.status === 'RENEWAL_PENDING' || result.status === 'GRACE_PERIOD'))
         await avisarSiStripeLaRechazo(row.venueId, row.id).catch(error =>
           logger.warn('Conciliador híbrido: no se pudo revisar si la renovación se rechazó', {
             venueId: row.venueId,
