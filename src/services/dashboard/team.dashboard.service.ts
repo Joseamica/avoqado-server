@@ -1712,8 +1712,7 @@ export async function assignPermissionSet(
 ) {
   const staffVenue = await prisma.staffVenue.findFirst({
     where: { id: staffVenueId, venueId },
-    // Para la bitácora: a quién y qué conjunto tenía (hz:30cef9bc:D3).
-    include: { staff: { select: { firstName: true, lastName: true } }, permissionSet: { select: { id: true, name: true } } },
+    include: { staff: { select: { firstName: true, lastName: true } } }, // para la bitácora (hz:30cef9bc:D3)
   })
 
   if (!staffVenue) {
@@ -1744,14 +1743,20 @@ export async function assignPermissionSet(
     }
   }
 
-  const updated = await prisma.staffVenue.update({
-    where: { id: staffVenueId },
-    data: { permissionSetId },
-    include: {
-      permissionSet: {
-        select: { id: true, name: true },
-      },
-    },
+  // Lo que tenía antes se lee con su fila tomada: si dos cambian a la misma persona a la vez, quedan en orden y cada fila de la
+  // bitácora dice el conjunto que de verdad tenía (Codex D3 r1).
+  const { antes, updated } = await prisma.$transaction(async tx => {
+    await tx.$queryRaw`SELECT 1 FROM "StaffVenue" WHERE id = ${staffVenueId} FOR UPDATE`
+    const antes = await tx.staffVenue.findFirst({
+      where: { id: staffVenueId, venueId },
+      select: { permissionSetId: true, permissionSet: { select: { name: true } } },
+    })
+    const updated = await tx.staffVenue.update({
+      where: { id: staffVenueId },
+      data: { permissionSetId },
+      include: { permissionSet: { select: { id: true, name: true } } },
+    })
+    return { antes, updated }
   })
 
   logger.info('Permission set assignment updated', {
@@ -1763,9 +1768,9 @@ export async function assignPermissionSet(
 
   // Darle o quitarle un conjunto cambia su acceso: queda en la bitácora quién, a quién, cuál y cuál tenía (hz:30cef9bc:D3).
   // El mismo conjunto otra vez no cambia nada y no escribe.
-  if ((staffVenue.permissionSetId ?? null) !== (permissionSetId ?? null)) {
+  if ((antes?.permissionSetId ?? null) !== (permissionSetId ?? null)) {
     const conjunto = updated.permissionSet?.name
-    const anterior = staffVenue.permissionSet?.name
+    const anterior = antes?.permissionSet?.name
     logAction({
       staffId: performedBy || null,
       venueId,

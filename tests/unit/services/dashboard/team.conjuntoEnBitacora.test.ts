@@ -89,6 +89,26 @@ describe('PERMISSION_SET_ASSIGNED / _REMOVED: darle o quitarle un conjunto a un 
     expect(exigirRangoSobreMiembro).toHaveBeenCalledWith(VENUE, OBJETIVO, StaffRole.MANAGER, QUIEN_CAMBIA)
   })
 
+  it('si otro le cambió el conjunto mientras tanto, «antes» dice el que de verdad tenía al guardar (fila tomada)', async () => {
+    objetivoCon(null, MASIVOS)
+    // La primera lectura (validar) lo ve sin conjunto; ya con la fila tomada, otro le había puesto «Caja».
+    prismaMock.staffVenue.findFirst
+      .mockResolvedValueOnce({
+        id: OBJETIVO,
+        staffId: STAFF_OBJETIVO,
+        venueId: VENUE,
+        permissionSetId: null,
+        staff: { firstName: 'Ana', lastName: 'Prueba' },
+      } as any)
+      .mockResolvedValueOnce({ permissionSetId: CAJA.id, permissionSet: { name: CAJA.name } } as any)
+    await assignPermissionSet(VENUE, OBJETIVO, MASIVOS.id, StaffRole.OWNER, QUIEN_CAMBIA)
+
+    expect(String((prismaMock.$queryRaw as jest.Mock).mock.calls.at(-1)?.[0]?.join?.('?'))).toMatch(/FOR UPDATE/)
+    expect(filas('PERMISSION_SET_ASSIGNED')).toEqual([
+      expect.objectContaining({ data: { nombre: 'Ana Prueba', conjunto: 'Masivos', anterior: 'Caja' } }),
+    ])
+  })
+
   it('un conjunto de otra sucursal se rechaza y no escribe nada en la bitácora', async () => {
     objetivoCon(null, null)
     await expect(assignPermissionSet(VENUE, OBJETIVO, MASIVOS.id, StaffRole.OWNER, QUIEN_CAMBIA)).rejects.toThrow(/no encontrado/)
