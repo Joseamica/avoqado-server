@@ -35,7 +35,9 @@ export async function respuestaRangoFueraDelPlan(venueId: string): Promise<typeo
     retirada: `El histórico de ventas ya no se incluye en los planes. ${hoy}`,
     escribenos: `El histórico de ventas no viene en tu plan. Escríbenos para agregarlo. ${hoy}`,
   })
-  return { error: RESPUESTA_RANGO_FUERA_DEL_PLAN.error, message, ...RESPUESTA_RANGO_FUERA_DEL_PLAN }
+  // El orden de los campos de develop: `error`, `message` y luego el resto.
+  const { error, ...resto } = RESPUESTA_RANGO_FUERA_DEL_PLAN
+  return { error, message, ...resto }
 }
 
 /**
