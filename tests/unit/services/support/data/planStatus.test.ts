@@ -526,6 +526,32 @@ describe('coherencia #4: el plan nuevo que manda', () => {
     }
   })
 
+  // Ola r6 (E): el verificador del bot coteja los huecos en el orden del texto; lo que paga la tarjeta va después de la cobertura.
+  it('(ola r6, E) cobertura y lo que paga la tarjeta: pasan el verificador del bot (`text` lo exige)', () => {
+    const cortesia = { tipo: 'CORTESIA', planId: 'PREMIUM', planName: 'Premium', hasta: D('2026-12-03') }
+    const conCortesia = (obligacion: unknown) => ({
+      ...base({ state: 'none', planId: 'PREMIUM', planName: 'Premium', planLocal: cortesia }, { kind: 'NONE', tier: null }),
+      planesLibres: true as const,
+      obligacion,
+    })
+    const ob = (estado: string, seCobraEl: string) => ({ tipo: 'APUNTE', planId: 'BASICO_2', planName: 'Básico', estado, seCobraEl })
+    expect(text(conCortesia(ob('AL_DIA', D('2026-12-20'))) as PlanState)).toBe(
+      'Plan de Café de Prueba (corte 14:32): Premium. Tu plan Premium es de cortesía hasta el 3-dic-2026. Tu tarjeta paga tu plan Básico el 20-dic-2026.',
+    )
+    expect(text(conCortesia(ob('COBRANDO', D('2026-11-12'))) as PlanState)).toBe(
+      'Plan de Café de Prueba (corte 14:32): Premium. Tu plan Premium es de cortesía hasta el 3-dic-2026. Estamos cobrando tu plan Básico con tu tarjeta.',
+    )
+    // Un plan v2 cuyo periodo terminó y Stripe todavía cobra: la línea del plan antes que «Estamos cobrando».
+    const cobrandoV2 = {
+      ...v2({ currentPeriodEnd: D('2026-11-01') }),
+      planesLibres: true as const,
+      obligacion: ob('COBRANDO', D('2026-11-01')),
+    }
+    expect(text(cobrandoV2 as PlanState)).toBe(
+      'Plan de Café de Prueba (corte 14:32): Plus. Estamos cobrando tu plan Básico con tu tarjeta.',
+    )
+  })
+
   it('el fundador va primero, también con un plan nuevo', () => {
     expect(text({ ...v2(), grandfathered: true })).toBe(
       'Café de Prueba (corte 14:32): Tu negocio es fundador: tienes todas las funciones sin costo.',

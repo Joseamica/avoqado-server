@@ -101,18 +101,21 @@ function planText(scope: DataScope, state: PlanData): Rendered {
   const noPudimos = (f: { el: string; hasta: string }) =>
     `No pudimos cobrar tu tarjeta el ${t.date(f.el)}. Tienes hasta el ${t.date(f.hasta)}.`
   // Ola r5 (D): lo que ella paga y cuándo (sin precio: el bot no los dice), aparte de lo que usa hoy (una cortesía o una prueba).
+  // Ola r6 (E): cada frase anota sus huecos cuando se escribe, en el orden del texto (checkRendered los coteja en ese orden).
   const ob = state.planesLibres && !state.grandfathered && !fallo ? state.obligacion : null
-  const cobrando = ob?.estado === 'COBRANDO' ? `Estamos cobrando tu plan ${t.text(ob.planName)} con tu tarjeta.` : null
+  const cobrando = () => (ob?.estado === 'COBRANDO' ? `Estamos cobrando tu plan ${t.text(ob.planName)} con tu tarjeta.` : null)
   if (local && hasta) {
     const plan = () => t.text(local.planName)
     const line = `Plan de ${t.text(scope.venueName)} (corte ${t.time(scope.now)}): ${plan()}.`
+    const cuando = fallo ? noPudimos(fallo) : hasta(plan, () => t.date(local.hasta))
+    const enCobro = cobrando()
     const paga =
       ob?.estado === 'AL_DIA' && ob.seCobraEl && new Date(ob.seCobraEl) > scope.now
         ? ` Tu tarjeta paga tu plan ${t.text(ob.planName)} el ${t.date(ob.seCobraEl)}.`
-        : cobrando
-          ? ` ${cobrando}`
+        : enCobro
+          ? ` ${enCobro}`
           : ''
-    return t.done(`${line} ${fallo ? noPudimos(fallo) : hasta(plan, () => t.date(local.hasta))}${paga}`)
+    return t.done(`${line} ${cuando}${paga}`)
   }
   // Un plan v2 pagado con tarjeta (CONTRACT con su `planId`, sólo con el interruptor prendido): su nombre, aunque no tenga tier clásico.
   const v2 = origin?.kind === 'CONTRACT' && origin.planId ? origin.planId : null
@@ -137,11 +140,11 @@ function planText(scope: DataScope, state: PlanData): Rendered {
   const free: Nombre = () => t.text(nombres.FREE)
   const line = `Plan de ${t.text(scope.venueName)} (corte ${t.time(scope.now)}): ${tier()}.`
   // Ola r5 (A): su plan con tarjeta ya no se renueva (lo canceló en sus 3 días) pero sigue con acceso: hasta cuándo, como «Tu plan».
-  const sinRenovar =
+  const sinRenovar = () =>
     v2 && state.planesLibres && !state.grandfathered && state.obligacion === null && !origin.cancelAt && state.finDeGracia
       ? `Tu plan ${tier()} sigue hasta el ${t.date(state.finDeGracia)}.`
       : null
-  const sentence = fallo ? noPudimos(fallo) : (sinRenovar ?? planSentence(t, state, origin, tier, free, scope.now) ?? cobrando)
+  const sentence = fallo ? noPudimos(fallo) : (sinRenovar() ?? planSentence(t, state, origin, tier, free, scope.now) ?? cobrando())
   return t.done(sentence ? `${line} ${sentence}` : line)
 }
 

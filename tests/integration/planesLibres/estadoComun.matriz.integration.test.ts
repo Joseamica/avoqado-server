@@ -25,6 +25,7 @@ import type { DataScope } from '@/services/support/data/catalog'
 import { fmtDate } from '@/services/support/data/format'
 import { registerPlanAdminTools } from '@/mcp/tools/planAdmin'
 import { hybridHash } from '@/services/launchCampaigns/hybridProvider'
+import { checkRendered } from '@/services/support/data/check'
 import { fechaCorta } from '@/services/depositos/depositos.service'
 import { definicionV2DePrueba } from '../../__helpers__/planOfferFixtures'
 
@@ -369,6 +370,9 @@ async function ver(venueId: string): Promise<Visto> {
   } as DataScope
   const mcp = JSON.parse((await tools.get('get_venue_plan_status')!({ venueId })).content[0].text)
   const ob = tuPlan.obligacion
+  // Ola r6 (E): cada fila pasa por el verificador REAL del bot de WhatsApp (el que rechaza la respuesta con CHECK_FAILED).
+  const bot = renderPlan(scope, await planStatus.read(scope, {}))
+  if (!checkRendered(bot, ZONA)) throw new Error(`El verificador de WhatsApp rechaza «${bot.text}»`)
   return {
     acceso: (await planQueManda(venueId, ahora)).planId,
     cobro: ob
@@ -382,7 +386,7 @@ async function ver(venueId: string): Promise<Visto> {
       : null,
     botones: tuPlan.botones ?? [],
     planDeLaTarjeta: tuPlan.planDeLaTarjeta?.planId ?? null,
-    bot: renderPlan(scope, await planStatus.read(scope, {})).text,
+    bot: bot.text,
     mcp: mcp.obligacion ?? null,
   }
 }
