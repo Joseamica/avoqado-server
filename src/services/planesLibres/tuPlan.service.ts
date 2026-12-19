@@ -262,13 +262,18 @@ export async function loDeLaTarjeta(
   let mensajeDelCobro: string | null = null
   let cobroFallido: LoDeLaTarjeta['cobroFallido'] = null
   const el = ob?.seCobraEl ?? null
-  const tz = el && (noPudimosCobrar || (conApunte && ob?.estado === 'AL_DIA')) ? await zonaDe(venueId) : undefined
+  // Ola r6 (B, b1e r4 #1, R21): un periodo pagado con tarjeta que ya no se renueva (la cobranza de Stripe la canceló, o una baja
+  // programada) es cobertura sin obligación, no tarjeta automática.
+  const pagadoSinRenovar = !ob && nuevo?.fuente === 'HIBRIDO' && !!fin && fin > ahora ? fin : null
+  const tz = (el && (noPudimosCobrar || (conApunte && ob?.estado === 'AL_DIA'))) || pagadoSinRenovar ? await zonaDe(venueId) : undefined
   if (el && ob?.hasta && noPudimosCobrar) {
     // Las fechas del cobro que no pasó: las de la obligación (su periodo, aunque una cortesía dé acceso).
     cobroFallido = { el: el.toISOString(), hasta: ob.hasta.toISOString() }
     mensajeDelCobro = `No pudimos cobrar tu tarjeta el ${fechaCorta(el, tz)}. Tienes hasta el ${fechaCorta(ob.hasta, tz)}`
   } else if (el && conApunte && ob?.estado === 'AL_DIA')
     mensajeDelCobro = `Tu tarjeta${conApunte.tarjetaUltimos4 ? ` ••${conApunte.tarjetaUltimos4}` : ''} se cobrará al terminar tu plan, el ${fechaCorta(el, tz)}`
+  else if (pagadoSinRenovar)
+    mensajeDelCobro = `Pagado hasta el ${fechaCorta(pagadoSinRenovar, tz)} · sin cobro automático. Pon tu tarjeta para que se renueve sola`
 
   return {
     cobroAlVencer: conApunte

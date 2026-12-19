@@ -37,6 +37,14 @@ jest.mock('@/services/stripe.service', () => ({
   STRIPE_DENTRO_DEL_CANDADO: { timeout: 15000, maxNetworkRetries: 0 },
   stripeAfirmaQueNoExiste: (e: { code?: string } | null) => e?.code === 'resource_missing',
 }))
+// Ola r6 (B): la marca de «Stripe ya la canceló» sólo con planes libres prendido; el resto del archivo corre apagado, como antes.
+let mockListos = false
+jest.mock('@/services/billing/planesLibresListos', () => ({
+  ...jest.requireActual('@/services/billing/planesLibresListos'),
+  get PLANES_LIBRES_LISTOS() {
+    return mockListos
+  },
+}))
 import { reconcileHybridInvoice } from '@/services/launchCampaigns/hybridDelivery.service'
 import { handleHybridStripeEvent } from '@/services/launchCampaigns/hybridLifecycle.service'
 import { provisionHybridPurchase } from '@/services/launchCampaigns/hybridProvision.service'
@@ -441,6 +449,44 @@ describe('E3 · la entrega de BASICO_2', () => {
     expect(await concesiones(contrato.id)).toHaveLength(2)
     expect((await prisma.hybridContract.findUniqueOrThrow({ where: { id: contrato.id } })).endedAt).toBeNull()
     expect(await prisma.hybridPurchase.findUniqueOrThrow({ where: { id: c.purchaseId } })).toMatchObject({ status: 'COMPLETED' })
+    // Apagado, como develop: ninguna marca nueva.
+    expect(await prisma.hybridBillingOperation.count({ where: { purchaseId: c.purchaseId, step: 'CANCEL_AT_CUT' } })).toBe(0)
+  })
+
+  it('(ola r6, B) R21 con planes libres: la entrega anota que Stripe ya la canceló (su CANCEL_AT_CUT observado), sin llamar a cancelar', async () => {
+    mockListos = true
+    try {
+      const venueId = await negocio()
+      const c = await compraDeBasico(venueId)
+      await aprovisionar(venueId, c.purchaseId)
+      c.sub.status = 'canceled'
+      await expect(reconcileHybridInvoice(venueId, c.purchaseId, c.invoiceId)).resolves.toMatchObject({ status: 'ACTIVE' })
+      expect(
+        await prisma.hybridBillingOperation.findMany({
+          where: { purchaseId: c.purchaseId, step: 'CANCEL_AT_CUT' },
+          select: { status: true, providerId: true },
+          take: 2,
+        }),
+      ).toEqual([{ status: 'OBSERVED', providerId: c.sub.id }])
+      // Repetida (otro aviso de Stripe), la misma fila.
+      await reconcileHybridInvoice(venueId, c.purchaseId, c.invoiceId)
+      expect(await prisma.hybridBillingOperation.count({ where: { purchaseId: c.purchaseId, step: 'CANCEL_AT_CUT' } })).toBe(1)
+    } finally {
+      mockListos = false
+    }
+  })
+
+  it('(ola r6, B) REGRESIÓN: una suscripción viva no se anota como cancelada', async () => {
+    mockListos = true
+    try {
+      const venueId = await negocio()
+      const c = await compraDeBasico(venueId)
+      await aprovisionar(venueId, c.purchaseId)
+      await expect(reconcileHybridInvoice(venueId, c.purchaseId, c.invoiceId)).resolves.toMatchObject({ status: 'ACTIVE' })
+      expect(await prisma.hybridBillingOperation.count({ where: { purchaseId: c.purchaseId, step: 'CANCEL_AT_CUT' } })).toBe(0)
+    } finally {
+      mockListos = false
+    }
   })
 
   it('el contrato v2 cuya suscripción Stripe ya canceló (en sus 3 días) termina al entregar: el plan pagado manda desde ya', async () => {

@@ -780,7 +780,8 @@ async function obligacionDe(
   // El lote viene del más nuevo al más viejo (id descendente). Ola r5 (A): la suscripción que cobra es la primera sin baja programada
   // que de verdad se renueva: su compra ya se pagó (una impagada no es «al día»: manda su apunte en FALLO, con «Pagar ahora») y nadie la
   // canceló en sus 3 días («Quitar tarjeta» o el corte: su `CANCEL_AT_CUT` ya hecho; su acceso sigue hasta el fin de la gracia, sin
-  // cobro). Una que canceló la cobranza de Stripe no se sabe aquí: sigue siendo la renovación que falló (con sus 3 días).
+  // cobro). Una que canceló la cobranza de Stripe sigue siendo la renovación que falló (con sus 3 días), salvo con la factura pagada (R21:
+  // la entrega anota su `CANCEL_AT_CUT`) o con una tarjeta guardada después.
   let porCortar: string | null = null
   for (const sub of l.hibridos) {
     if (sub.cancelAt) continue
@@ -808,6 +809,12 @@ async function obligacionDe(
     if (vencida) {
       porCortar = sub.stripeSubscriptionId
       break
+    }
+    // Ola r6 (B, b1e r4 #1): con su periodo terminado, una tarjeta guardada DESPUÉS es lo que ella autorizó (sólo se guarda sin tarjeta
+    // viva: la cobranza de Stripe ya canceló esta; p. ej. con una cortesía encima). Sin esa tarjeta, sigue la renovación que falló.
+    if (seCobraEl && seCobraEl <= ahora) {
+      const apunte = await apunteQueCobra(venueId, vence, ahora, db)
+      if (apunte) return { obligacion: apunte, porCortar }
     }
     const intervalo = intervaloDe(c.publication?.definition)
     // Ola r5 (revisión r4, Minor 5): su periodo terminó, pero «no se pudo cobrar» sólo con la evidencia de un intento rechazado: el

@@ -24,6 +24,8 @@ import { renderPlan } from '@/services/support/data/planText'
 import type { DataScope } from '@/services/support/data/catalog'
 import { fmtDate } from '@/services/support/data/format'
 import { registerPlanAdminTools } from '@/mcp/tools/planAdmin'
+import { hybridHash } from '@/services/launchCampaigns/hybridProvider'
+import { fechaCorta } from '@/services/depositos/depositos.service'
 import { definicionV2DePrueba } from '../../__helpers__/planOfferFixtures'
 
 jest.mock('@/services/billing/planesLibresListos', () => ({
@@ -949,5 +951,76 @@ describe('ola r6 · A: la renovación rechazada cuyo aviso de Stripe nunca lleg�
     expect(await avisarSiStripeLaRechazo(venueId, purchaseId)).toBe(false)
     expect(await avisarRenovacionFallida(sub)).toBe(false)
     expect(await avisos(venueId)).toHaveLength(1)
+  }, 60_000)
+})
+
+/** Lo que deja la entrega de una factura pagada de una suscripción que Stripe ya canceló (R21): su cancelación, ya observada. */
+async function stripeLaCancelo(sub: string) {
+  mockCanceladas.add(sub)
+  const { purchaseId } = await prisma.hybridContract.findFirstOrThrow({
+    where: { stripeSubscriptionId: sub },
+    select: { purchaseId: true },
+  })
+  const request = { subscriptionId: sub }
+  await prisma.hybridBillingOperation.create({
+    data: { purchaseId, step: 'CANCEL_AT_CUT', request, requestHash: hybridHash(request), status: 'OBSERVED', providerId: sub },
+  })
+}
+
+describe('ola r6 · B: una suscripción que Stripe canceló con su periodo pagado', () => {
+  it('B-r6a · «Pagado hasta … · sin cobro automático»: ni obligación ni «Quitar tarjeta»; «Paga 12 meses» empieza cuando termina lo pagado', async () => {
+    const venueId = await negocio()
+    const finDelPeriodo = enDias(20)
+    const sub = await suscripcionDelBasico(venueId, finDelPeriodo)
+    await stripeLaCancelo(sub)
+
+    const v = await ver(venueId)
+    expect(v).toMatchObject({ acceso: 'BASICO_2', cobro: null, mcp: null, planDeLaTarjeta: 'BASICO_2' })
+    expect(v.botones).toEqual(expect.arrayContaining(['GUARDAR_TARJETA', 'PAGA_12_MESES']))
+    expect(v.botones).not.toContain('QUITAR_TARJETA')
+    const tuPlan = await getPlanState(venueId, { skipPauseOffer: true, degradar: true, conBotones: true })
+    expect(tuPlan.mensajeDelCobro).toBe(
+      `Pagado hasta el ${fechaCorta(finDelPeriodo, ZONA)} · sin cobro automático. Pon tu tarjeta para que se renueve sola`,
+    )
+    expect(tuPlan.pagoManual?.conTarjetaAutomatica ?? null).toBeNull()
+
+    // Comprar el mismo plan HOY cobraría otra vez los días pagados: se guarda la tarjeta y se cobra al terminar (R34).
+    await expect(exigirQueSeCobreHoy(prisma, venueId, 'BASICO_2', new Date())).rejects.toMatchObject({ code: 'GUARDA_LA_TARJETA' })
+    // Otro plan se sigue cobrando hoy (R31).
+    await expect(exigirQueSeCobreHoy(prisma, venueId, 'PREMIUM', new Date())).resolves.toBeUndefined()
+    // «Paga 12 meses»: la tarjeta queda para el día que termina lo pagado, con el anual del Básico.
+    await cambiarTarjeta(venueId, 'BASICO_2', 'YEARLY')
+    const conTarjeta = await ver(venueId)
+    expect(conTarjeta.cobro).toMatchObject({ tipo: 'APUNTE', planId: 'BASICO_2', el: finDelPeriodo.toISOString(), estado: 'AL_DIA' })
+    expect(await vivo(venueId)).toMatchObject({ intervalo: 'YEARLY' })
+    expect(conTarjeta.botones).toContain('QUITAR_TARJETA')
+  }, 60_000)
+
+  it('B-r6b · con una cortesía encima, la tarjeta que guarda DESPUÉS de que Stripe canceló la renovación es su obligación, con «Quitar tarjeta»', async () => {
+    const venueId = await negocio()
+    const cortesia = await local(venueId, 'CORTESIA', 'PREMIUM', -20, 20)
+    const sub = await suscripcionDelBasico(venueId, enDias(-1))
+    expect(await avisarRenovacionFallida(sub)).toBe(true)
+    mockCanceladas.add(sub)
+    await tarjetaDelBasico(venueId)
+
+    const v = await ver(venueId)
+    expect(v).toMatchObject({
+      acceso: 'PREMIUM',
+      cobro: { tipo: 'APUNTE', planId: 'BASICO_2', estado: 'AL_DIA', el: cortesia.endsAt.toISOString() },
+      mcp: { tipo: 'APUNTE', planId: 'BASICO_2', estado: 'AL_DIA' },
+    })
+    expect(v.botones).toContain('QUITAR_TARJETA')
+    expect(v.botones).not.toContain('PAGAR_AHORA')
+    expect(v.bot).not.toContain('No pudimos cobrar')
+  }, 60_000)
+
+  it('REGRESIÓN · con su renovación viva, «Paga 12 meses» sigue siendo el cambio de intervalo de hoy (con crédito), no una tarjeta guardada', async () => {
+    const venueId = await negocio()
+    await suscripcionDelBasico(venueId, enDias(20))
+    const v = await ver(venueId)
+    expect(v.cobro).toMatchObject({ tipo: 'SUSCRIPCION', estado: 'AL_DIA' })
+    expect(v.botones).toEqual(expect.arrayContaining(['PAGA_12_MESES', 'QUITAR_TARJETA']))
+    await expect(exigirQueSeCobreHoy(prisma, venueId, 'BASICO_2', new Date())).resolves.toBeUndefined()
   }, 60_000)
 })

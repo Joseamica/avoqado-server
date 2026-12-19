@@ -89,7 +89,20 @@ export async function exigirQueSeCobreHoy(db: Db, venueId: string, planId: strin
     orderBy: [{ endsAt: 'asc' }, { id: 'asc' }],
     take: 20,
   })
-  if (vivos.some(c => c.planId === planId))
+  // Ola r6 (B, b1e r4 #1): un periodo de ese plan ya pagado con tarjeta cuya suscripción Stripe ya no renueva (su `CANCEL_AT_CUT`
+  // observado, R21) también lo cubre: comprarlo hoy cobraría otra vez esos días y la entrega se los quitaría. Se guarda la tarjeta y el
+  // periodo nuevo empieza cuando termina lo pagado (R34, como un prepago).
+  const pagadoSinRenovar = await db.hybridContract.findFirst({
+    where: {
+      venueId,
+      planId,
+      endedAt: null,
+      paidThrough: { gt: ahora },
+      purchase: { operations: { some: { step: 'CANCEL_AT_CUT', status: 'OBSERVED' } } },
+    },
+    select: { id: true },
+  })
+  if (pagadoSinRenovar || vivos.some(c => c.planId === planId))
     throw new ConflictError(
       'Tu plan sigue cubierto. Guarda tu tarjeta y se cobrará cuando termine; hoy no se te cobra nada.',
       'GUARDA_LA_TARJETA',

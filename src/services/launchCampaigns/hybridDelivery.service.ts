@@ -418,6 +418,17 @@ async function reconcileInvoice(venueId: string, purchaseId: string, invoiceId: 
   const delivered = await entrega.catch(e => {
     throw cambioDePlan ? cobroEnCursoSiVencio(e) : e
   })
+  // Ola r6 (B, Codex b1e r4 #1, R21): la factura pagada de una suscripción v2 que Stripe ya canceló no se renueva. Queda anotada como su
+  // cancelación ya observada (el paso `CANCEL_AT_CUT` del corte, sin llamar a Stripe): el estado común la pinta «Pagado hasta … · sin
+  // cobro automático» y no como tarjeta automática, y el corte ya no vuelve a cancelarla. Apagado, como develop.
+  if (sigueEnSuGracia && PLANES_LIBRES_LISTOS && delivered.status === 'ACTIVE')
+    await recordedStripeWrite(
+      purchaseId,
+      'CANCEL_AT_CUT',
+      { subscriptionId: sub.id },
+      async () => sub,
+      async () => sub,
+    )
   // The team follows the FIRST paid invoice, after the commit: the new grants must be visible to the cap (spec §4.3).
   if (delivered.status === 'ACTIVE' && invoiceId === purchase.initialInvoiceId) {
     // Task 23b, la red al final: nació una obligación; ¿el negocio paga aparte algo que su plan ya da? En segundo plano.
