@@ -36,6 +36,7 @@ import { reconcileHybridInvoice } from '@/services/launchCampaigns/hybridDeliver
 import { recordedStripeWrite } from '@/services/launchCampaigns/hybridProvider'
 import { cerrarCompraDeApunte, cerrarFacturasSinPagar } from '@/services/launchCampaigns/hybridProvision.service'
 import { abrirCasos } from '@/services/moneyCases/abrirCasos'
+import { PLANES_LIBRES_LISTOS } from '@/services/billing/planesLibresListos'
 import { stripe, STRIPE_DENTRO_DEL_CANDADO } from '@/services/stripe.service'
 import { zonaValida } from '@/utils/datetime'
 import prisma from '@/utils/prismaClient'
@@ -375,14 +376,20 @@ async function abrirCasoDeFacturaSinEntregar(venueId: string, h: SuscripcionDelC
  * Codex b1e r1 #4: la PRIMERA factura de una compra de un plan v2 (todavía sin entregar: no COMPLETED) que Stripe cobró y que, pasado su
  * plazo de pago + 1 h, sigue sin entregarse abre el mismo caso de dinero que una renovación pagada sin entregar (misma categoría y llave
  * por factura: uno solo por factura). Lo llama el conciliador de compras cuando su reintento falla; antes del plazo, sin la factura
- * pagada, con el caso ya abierto o en una compra de campaña v1 (contratos sin `planId`) no abre nada. Las renovaciones las cubre el corte.
+ * pagada, con el caso ya abierto o en una compra de campaña v1 (contratos sin `planId`) no abre nada. Las renovaciones las cubre el corte
+ * y, la de una compra ya entregada, {@link abrirCasoDeRenovacionSinEntregar}.
  */
 export async function abrirCasoDeCompraPagadaSinEntregar(venueId: string, purchaseId: string, problema: string): Promise<void> {
   const compra = await prisma.hybridPurchase.findUnique({
     where: { id: purchaseId, venueId },
     select: { status: true, initialInvoiceId: true, stripeSubscriptionId: true, paymentExpiresAt: true, quote: true },
   })
-  if (!compra?.paymentExpiresAt || compra.status === 'COMPLETED') return
+  if (compra?.status === 'COMPLETED') {
+    if (PLANES_LIBRES_LISTOS && compra.stripeSubscriptionId)
+      await abrirCasoDeRenovacionSinEntregar(venueId, purchaseId, compra.stripeSubscriptionId)
+    return
+  }
+  if (!compra?.paymentExpiresAt) return
   if (compra.paymentExpiresAt.getTime() + MARGEN_DEL_PLAZO_MS > Date.now()) return
   // Un plan v2 va solo en su compra: se reconoce por su línea (ola r3 #2a: los contratos pueden no haberse guardado). Una campaña v1, no.
   const lineas = (compra.quote as { lines?: Array<{ planId?: string | null }> } | null)?.lines ?? []
@@ -421,6 +428,37 @@ export async function abrirCasoDeCompraPagadaSinEntregar(venueId: string, purcha
       },
     },
   ])
+}
+
+/**
+ * Ola r8 (A, Codex b1e r6 #1): la renovación que Stripe cobró de una compra YA entregada (COMPLETED) y que la entrega no puede entregar
+ * (su contrato v2 ya terminó: p. ej. otro plan lo reemplazó en esa ventana, con el aviso de Stripe perdido) abre el mismo caso que el
+ * corte (misma categoría y llave por factura), pasada 1 h desde que Stripe la cobró. Lo pide el conciliador de compras cuando su
+ * reintento falla; la factura es la última de la suscripción, la que intentó entregar. Una ya entregada, sin pagar o con el caso ya
+ * abierto no abre nada.
+ */
+async function abrirCasoDeRenovacionSinEntregar(venueId: string, purchaseId: string, suscripcion: string): Promise<void> {
+  const contrato = await prisma.hybridContract.findFirst({
+    where: { purchaseId, venueId, planId: { not: null } },
+    select: { id: true },
+    orderBy: { id: 'asc' },
+  })
+  if (!contrato) return
+  const leida = (await stripe.subscriptions.retrieve(suscripcion, {}, STRIPE_DENTRO_DEL_CANDADO)).latest_invoice
+  const invoiceId = typeof leida === 'string' ? leida : leida?.id
+  if (!invoiceId) return
+  if (await prisma.hybridPaymentPeriod.findUnique({ where: { stripeInvoiceId: invoiceId }, select: { id: true } })) return
+  const key = `factura-pagada-sin-entregar:${invoiceId}`
+  if (
+    await prisma.moneyAnomaly.findFirst({ where: { stripeEventId: key, category: CATEGORIA_FACTURA_SIN_ENTREGAR }, select: { id: true } })
+  )
+    return
+  await abrirCasoDeFacturaSinEntregar(
+    venueId,
+    { id: contrato.id, purchaseId, stripeSubscriptionId: suscripcion },
+    invoiceId,
+    MARGEN_DEL_PLAZO_MS,
+  )
 }
 
 /** Ola r3 #2a: la factura de una compra cuya entrega no la guardó: la última de la suscripción ligada o la que anotó su paso de Stripe. */

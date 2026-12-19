@@ -4,6 +4,7 @@ import { normalizeLegacyActivityActor } from '@/lib/activityAuditActor'
 import prisma from '@/utils/prismaClient'
 import { ConflictError, NotFoundError } from '@/errors/AppError'
 import { PLANES_LIBRES_LISTOS } from '@/services/billing/planesLibresListos'
+import { GRACIA_DIAS } from '@/services/planesLibres/planQueManda'
 import { stripe, STRIPE_DENTRO_DEL_CANDADO as options } from '@/services/stripe.service'
 import { operacionSinNadaEnStripe, recordedStripeWrite } from './hybridProvider'
 import { cerrarCompraVencidaDeApunte, provisionHybridPurchase } from './hybridProvision.service'
@@ -309,8 +310,16 @@ export async function reconcileHybridBatch() {
             { status: { in: ['ACCEPTED', 'PROVISIONING', 'PAYMENT_PENDING', 'PAID', 'DELIVERING', 'REQUIRES_REVIEW'] } },
             { status: 'COMPLETED', contracts: { some: { endedAt: null } } },
             // Ola r5 (C): una compra cerrada con un contrato v2 vivo (el conciliador lo termina); apagado, como develop.
+            // Ola r8 (A, Codex b1e r6 #1): y una entregada cuyo contrato v2 terminó hace menos que la gracia: una renovación que Stripe
+            // cobró con el aviso perdido se entrega por la entrega de siempre o, si ya no se puede, abre su caso de dinero.
             ...(PLANES_LIBRES_LISTOS
-              ? [{ status: { in: ['CANCELLED', 'EXPIRED'] }, contracts: { some: { endedAt: null, planId: { not: null } } } }]
+              ? [
+                  { status: { in: ['CANCELLED', 'EXPIRED'] }, contracts: { some: { endedAt: null, planId: { not: null } } } },
+                  {
+                    status: 'COMPLETED',
+                    contracts: { some: { planId: { not: null }, endedAt: { gte: new Date(Date.now() - GRACIA_DIAS * 86_400_000) } } },
+                  },
+                ]
               : []),
           ],
         },

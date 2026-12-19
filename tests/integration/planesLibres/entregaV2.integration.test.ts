@@ -11,6 +11,7 @@
  *   termina el plan: sigue hasta el fin de la gracia (lo corta el barrido).
  * - El webhook repetido no entrega dos veces.
  */
+import { Prisma } from '@prisma/client'
 import prisma from '@/utils/prismaClient'
 const subscriptions = new Map<string, any>()
 const invoices = new Map<string, any>()
@@ -46,7 +47,7 @@ jest.mock('@/services/billing/planesLibresListos', () => ({
   },
 }))
 import { reconcileHybridInvoice } from '@/services/launchCampaigns/hybridDelivery.service'
-import { handleHybridStripeEvent } from '@/services/launchCampaigns/hybridLifecycle.service'
+import { handleHybridStripeEvent, reconcileHybridBatch } from '@/services/launchCampaigns/hybridLifecycle.service'
 import { provisionHybridPurchase } from '@/services/launchCampaigns/hybridProvision.service'
 import { REPARTO_V1 } from '@/services/access/repartoDePlanes'
 import { crearContratoLocal, sincronizarTierDelNegocio, type NuevoContratoLocal } from '@/services/planesLibres/contratoLocal.service'
@@ -89,6 +90,7 @@ afterAll(async () => {
     await tx.hybridCampaign.deleteMany({ where: { id: { in: ids.campaigns } } })
   })
   await prisma.activityLog.deleteMany({ where: { venueId: { in: ids.venues } } })
+  await prisma.moneyAnomaly.deleteMany({ where: { venueId: { in: ids.venues } } })
   await prisma.cobroAlVencer.deleteMany({ where: { venueId: { in: ids.venues } } })
   await prisma.contratoLocal.deleteMany({ where: { venueId: { in: ids.venues } } })
   await prisma.staffVenue.deleteMany({ where: { venueId: { in: ids.venues } } })
@@ -567,6 +569,73 @@ describe('E3 · la entrega de BASICO_2', () => {
     await expect(reconcileHybridInvoice(venueId, c.purchaseId, c.invoiceId)).resolves.toMatchObject({ status: 'ACTIVE' })
     expect((await prisma.hybridContract.findUniqueOrThrow({ where: { id: pro.id } })).endedAt).not.toBeNull()
     expect((await venue(venueId)).planTier).toBe('GRATIS')
+  })
+
+  // Ola r8 (A, Codex b1e r6 #1): Stripe cobró la renovación del Básico con el aviso perdido, la cobranza ya canceló la suscripción y,
+  // en esa ventana, otro plan terminó el contrato. La entrega de siempre ya no la entrega (el contrato terminó) y el conciliador, que
+  // antes ya no elegía esa compra, abre su caso de dinero (la llave de la factura). Apagado, como develop: ni la elige.
+  it('(ola r8, A) la renovación cobrada con el aviso perdido de un contrato que otro plan terminó: el conciliador abre su caso de dinero', async () => {
+    const venueId = await negocio()
+    const ahora = Math.floor(Date.now() / 1000)
+    const vieja = await compraDeBasico(venueId, { inicio: ahora - 30 * 86400, fin: ahora - 3600 })
+    const contrato = await aprovisionar(venueId, vieja.purchaseId)
+    await reconcileHybridInvoice(venueId, vieja.purchaseId, vieja.invoiceId)
+    // Stripe cobra la renovación hace 2 h (su aviso se pierde) y la suscripción queda cancelada.
+    const base = invoices.get(vieja.invoiceId)
+    const renovacion = {
+      ...base,
+      id: `${vieja.invoiceId}_r`,
+      status: 'paid',
+      amount_paid: 57884,
+      status_transitions: { paid_at: ahora - 7200 },
+      lines: { has_more: false, data: [{ ...base.lines.data[0], period: { start: vieja.fin, end: vieja.fin + 30 * 86400 } }] },
+    }
+    invoices.set(renovacion.id, renovacion)
+    Object.assign(vieja.sub, { status: 'canceled', latest_invoice: renovacion })
+    // En esa ventana la DUEÑA compra otro plan: su entrega termina el contrato cuya suscripción ya canceló Stripe.
+    const nueva = await compraDeBasico(venueId)
+    await aprovisionar(venueId, nueva.purchaseId)
+    await reconcileHybridInvoice(venueId, nueva.purchaseId, nueva.invoiceId)
+    expect((await prisma.hybridContract.findUniqueOrThrow({ where: { id: contrato.id } })).endedAt).not.toBeNull()
+    // El conciliador sólo con la compra vieja vencida (las demás de este archivo, después).
+    await prisma.hybridPurchase.updateMany({
+      where: { id: { in: ids.purchases.filter(id => id !== vieja.purchaseId) } },
+      data: { nextAttemptAt: new Date(Date.now() + DIA) },
+    })
+    const vencer = () =>
+      prisma.hybridPurchase.update({ where: { id: vieja.purchaseId }, data: { nextAttemptAt: new Date('2000-01-01T00:00:00Z') } })
+    const casos = () =>
+      prisma.moneyAnomaly.findMany({ where: { venueId }, select: { category: true, stripeEventId: true, amount: true }, take: 5 })
+
+    // Apagado, como develop: no la elige ni abre nada.
+    await vencer()
+    await reconcileHybridBatch()
+    expect(await casos()).toEqual([])
+    expect((await prisma.hybridPurchase.findUniqueOrThrow({ where: { id: vieja.purchaseId } })).attemptCount).toBe(0)
+
+    mockListos = true
+    try {
+      await vencer()
+      await reconcileHybridBatch()
+      expect(await casos()).toEqual([
+        {
+          category: 'PLAN_FACTURA_PAGADA_SIN_ENTREGAR',
+          stripeEventId: `factura-pagada-sin-entregar:${renovacion.id}`,
+          amount: new Prisma.Decimal('578.84'),
+        },
+      ])
+      // La renovación no se entregó a un contrato terminado.
+      expect(await prisma.hybridPaymentPeriod.count({ where: { stripeInvoiceId: renovacion.id } })).toBe(0)
+      expect((await prisma.hybridPurchase.findUniqueOrThrow({ where: { id: vieja.purchaseId } })).lastIssue).toBe(
+        'HYBRID_DELIVERY_UNVERIFIED',
+      )
+      // Otra vuelta: el mismo caso, ninguno de más.
+      await vencer()
+      await reconcileHybridBatch()
+      expect(await casos()).toHaveLength(1)
+    } finally {
+      mockListos = false
+    }
   })
 
   it('una CORTESIA de un plan mayor NO termina al entregar: sigue ganando por rango', async () => {
