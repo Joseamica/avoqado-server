@@ -3,6 +3,7 @@ import { Prisma } from '@prisma/client'
 import prisma from '@/utils/prismaClient'
 import { ConflictError } from '@/errors/AppError'
 import { stripe, STRIPE_DENTRO_DEL_CANDADO } from '@/services/stripe.service'
+import logger from '@/config/logger'
 
 export function hybridHash(value: unknown): string {
   const canonical = JSON.stringify(value, (_key, child) =>
@@ -80,7 +81,7 @@ export async function anotarObservada(
   providerId: string,
 ): Promise<void> {
   const requestHash = hybridHash(request)
-  await tx.hybridBillingOperation.createMany({
+  const creada = await tx.hybridBillingOperation.createMany({
     data: [
       {
         purchaseId,
@@ -93,7 +94,7 @@ export async function anotarObservada(
     ],
     skipDuplicates: true,
   })
-  await tx.hybridBillingOperation.updateMany({
+  const movida = await tx.hybridBillingOperation.updateMany({
     where: {
       purchaseId,
       step,
@@ -102,6 +103,14 @@ export async function anotarObservada(
     },
     data: { status: 'OBSERVED', providerId, lastIssue: null },
   })
+  // Ola r7 (ronda 1, M5): con otra solicitud guardada no se toca, pero queda a la vista.
+  if (creada.count || movida.count) return
+  const guardada = await tx.hybridBillingOperation.findUnique({
+    where: { purchaseId_step: { purchaseId, step } },
+    select: { requestHash: true },
+  })
+  if (guardada && guardada.requestHash !== requestHash)
+    logger.warn('Compra híbrida: la operación observada ya tiene otra solicitud guardada; no se toca', { purchaseId, step, providerId })
 }
 
 /**
