@@ -217,12 +217,24 @@ export async function sendTpvCommand(
       }
     }
 
-    await tpvHealthService.sendCommand(target, {
+    const queued = await tpvHealthService.sendCommand(target, {
       type: command as any,
       payload,
       requestedBy,
       requestedByName,
     })
+    // hz:ca1aa9d3:D1: la orden queda en la bitácora del dueño, con el mismo asiento que la del panel de la organización
+    // (`COMMAND_SENT`, orgTerminals.service.ts). Un reintento del mismo envío (`replayed`) no escribe otra fila.
+    if (!queued?.replayed) {
+      void logAction({
+        staffId: requestedBy === 'system' ? null : requestedBy,
+        venueId: target.venueId,
+        action: 'COMMAND_SENT',
+        entity: 'Terminal',
+        entityId: terminalId,
+        data: { command },
+      })
+    }
 
     // Update terminal state in database based on command type
     // This ensures the dashboard shows the correct state immediately

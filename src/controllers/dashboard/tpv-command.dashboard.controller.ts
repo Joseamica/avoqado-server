@@ -52,6 +52,7 @@ import {
 import { TpvCommandType } from '@prisma/client'
 import { esBorradoDeFabrica, exigirPermisoDeBorradoDeFabrica } from '../../middlewares/soloElDuenoBorraDeFabrica.middleware'
 import { exigirPermisoDelTipoDeComando } from '../../middlewares/permisoDelTipoDeComando.middleware'
+import { logAction } from '../../services/dashboard/activity-log.service'
 
 // ==========================================
 // COMMAND OPERATIONS
@@ -673,6 +674,18 @@ export async function createScheduledCommand(
         enabled: true,
       },
     })
+    // hz:ca1aa9d3:D1: el alta de un programado y de una geovalla queda en la bitácora del dueño, no sólo en su tabla.
+    void logAction({
+      staffId: userId,
+      venueId,
+      action: 'TPV_SCHEDULED_COMMAND_CREATED',
+      entity: 'ScheduledCommand',
+      entityId: schedule.id,
+      data: {
+        command: req.body.commandType,
+        name: req.body.name,
+      },
+    })
 
     res.status(201).json({
       success: true,
@@ -866,6 +879,19 @@ export async function createGeofenceRule(
         onExitPayload: req.body.triggerType === 'EXIT' ? req.body.payload : undefined,
         enabled: req.body.active ?? true,
         createdBy: userId,
+      },
+    })
+    void logAction({
+      staffId: userId,
+      venueId,
+      action: 'TPV_GEOFENCE_RULE_CREATED',
+      entity: 'GeofenceRule',
+      entityId: rule.id,
+      data: {
+        name: req.body.name,
+        radiusMeters: req.body.radiusMeters,
+        triggerType: req.body.triggerType,
+        command: req.body.action,
       },
     })
 
