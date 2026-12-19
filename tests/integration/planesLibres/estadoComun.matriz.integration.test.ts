@@ -14,7 +14,7 @@ import { getPlanState } from '@/services/dashboard/planState.service'
 import { crearContratoLocal } from '@/services/planesLibres/contratoLocal.service'
 import { avisarRenovacionFallida, diaLocal, mandarAviso, registrarAvisoDelDia } from '@/services/planesLibres/avisosDelPlan.service'
 import { provisionHybridPurchase } from '@/services/launchCampaigns/hybridProvision.service'
-import { cerrarIntentoEnLaBase } from '@/services/launchCampaigns/hybridLifecycle.service'
+import { avisarSiStripeLaRechazo, cerrarIntentoEnLaBase } from '@/services/launchCampaigns/hybridLifecycle.service'
 import { aplicarTarjeta, prepararTarjeta, quitarTarjeta } from '@/services/planesLibres/cobroAlVencer/tarjeta.service'
 import { pagarAhora } from '@/services/planesLibres/cobroAlVencer/pagarAhora.service'
 import { exigirQueSeCobreHoy } from '@/services/planesLibres/compraDePlan.service'
@@ -64,6 +64,8 @@ const mockLigadas: string[] = []
 const FACTURA = 'https://pagar.test/in_renovacion'
 /** Ola r5: las suscripciones que Stripe ya canceló (la cobranza en sus 3 días, o «Quitar tarjeta»). */
 const mockCanceladas = new Set<string>()
+/** Ola r6 (A): lo que Stripe sabe de la factura de renovación (por default, ningún intento). */
+let mockFactura: Record<string, unknown> = {}
 /** Ola r5 (C): lo que hace Stripe al crear la suscripción de una compra (el cruce con la cancelación va aquí). */
 const mockCrearSuscripcion = jest.fn()
 jest.mock('@/services/stripe.service', () => ({
@@ -83,7 +85,7 @@ jest.mock('@/services/stripe.service', () => ({
       retrieve: async (id: string) => ({
         id,
         status: mockCanceladas.has(id) ? 'canceled' : 'past_due',
-        latest_invoice: { id: 'in_renovacion', status: 'open', hosted_invoice_url: 'https://pagar.test/in_renovacion' },
+        latest_invoice: { id: 'in_renovacion', status: 'open', hosted_invoice_url: 'https://pagar.test/in_renovacion', ...mockFactura },
       }),
       cancel: async (id: string) => {
         mockCanceladas.add(id)
@@ -205,6 +207,7 @@ beforeEach(() => {
   mockCrearSetupIntent.mockReset().mockResolvedValue('seti_secret')
   mockDetach.mockReset().mockResolvedValue({})
   mockConciliar.mockReset().mockResolvedValue({ status: 'RENEWAL_PENDING' })
+  mockFactura = {}
 })
 
 afterEach(() => jest.restoreAllMocks())
@@ -891,6 +894,10 @@ describe('ola r5 · C: aprovisionar y cancelar a la vez no deja contratos vivos'
     const { reconcileHybridPurchase } = jest.requireActual('@/services/launchCampaigns/hybridLifecycle.service')
     await reconcileHybridPurchase(venueId, compra.id)
     expect(await contratosVivos(compra.id)).toBe(0)
+    // Ola r6 (L): el cierre correctivo queda en la bitácora del negocio.
+    expect(
+      await prisma.activityLog.findMany({ where: { venueId, entityId: compra.id }, select: { action: true, data: true }, take: 5 }),
+    ).toEqual([{ action: 'HYBRID_CONTRACT_ENDED_UNDER_CLOSED_PURCHASE', data: { contratos: 1, estadoDeLaCompra: 'CANCELLED' } }])
   }, 60_000)
 })
 
@@ -908,5 +915,39 @@ describe('ola r5 · E: «Tu plan» no ofrece un botón de tarjeta que el servido
     await expect(prepararTarjeta(venueId, ids.staff, { planId: 'PREMIUM', intervalo: 'MONTHLY' })).rejects.toMatchObject({
       statusCode: 409,
     })
+  }, 60_000)
+})
+
+describe('ola r6 · A: la renovación rechazada cuyo aviso de Stripe nunca llegó', () => {
+  it('A-r6 · el conciliador ve el intento rechazado en la factura: deja el MISMO aviso, «No pudimos cobrar» y «Pagar ahora»; repetirlo no manda otro', async () => {
+    const venueId = await negocio()
+    await local(venueId, 'CORTESIA', 'PREMIUM', -20, 20)
+    const finDelPeriodo = enDias(-1)
+    const sub = await suscripcionDelBasico(venueId, finDelPeriodo)
+    const { purchaseId } = await prisma.hybridContract.findFirstOrThrow({
+      where: { stripeSubscriptionId: sub },
+      select: { purchaseId: true },
+    })
+    // Sin el aviso `invoice.payment_failed`: Stripe todavía no ha intentado, o el intento no llegó. «Cobrándose», sin botón.
+    expect(await avisarSiStripeLaRechazo(venueId, purchaseId)).toBe(false)
+    expect((await ver(venueId)).cobro).toMatchObject({ estado: 'COBRANDO' })
+
+    mockFactura = { billing_reason: 'subscription_cycle', attempted: true, attempt_count: 1 }
+    expect(await avisarSiStripeLaRechazo(venueId, purchaseId)).toBe(true)
+    expect(await avisos(venueId)).toEqual([{ tipo: 'COBRO_FALLIDO', paraFecha: diaLocal(finDelPeriodo, ZONA) }])
+    const v = await ver(venueId)
+    expect(v).toMatchObject({
+      acceso: 'PREMIUM',
+      cobro: { tipo: 'SUSCRIPCION', planId: 'BASICO_2', estado: 'FALLO' },
+      mcp: { estado: 'FALLO' },
+    })
+    expect(v.botones).toContain('PAGAR_AHORA')
+    expect(v.bot).toContain('No pudimos cobrar tu tarjeta')
+    expect(await pagarAhora(venueId, ids.staff, unico('llave'))).toEqual({ tipo: 'FACTURA', url: FACTURA })
+
+    // El webhook llega tarde, o el conciliador vuelve a pasar: la misma fila del día, ningún correo de más.
+    expect(await avisarSiStripeLaRechazo(venueId, purchaseId)).toBe(false)
+    expect(await avisarRenovacionFallida(sub)).toBe(false)
+    expect(await avisos(venueId)).toHaveLength(1)
   }, 60_000)
 })

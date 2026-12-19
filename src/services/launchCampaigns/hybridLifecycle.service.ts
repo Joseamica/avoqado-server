@@ -155,12 +155,25 @@ export async function reconcileHybridPurchase(venueId: string, purchaseId: strin
     // Ola r5 (C, Codex b1e r3 #4): un contrato que quedó vivo bajo una compra ya cerrada (el cruce de aprovisionar con cancelar, antes
     // del candado de la ola r5) se termina aquí. El estado final de la compra no cambia (lo garantiza su disparador). Sólo los v2
     // (`planId`) con planes libres prendido: los v1 y el interruptor apagado, como develop.
-    const terminados = await prisma.hybridContract.updateMany({
-      where: { purchaseId, venueId, endedAt: null, planId: { not: null } },
-      data: { endedAt: new Date() },
+    // Ola r6 (L): el cierre correctivo deja su rastro en la bitácora, en la misma transacción.
+    const terminados = await prisma.$transaction(async tx => {
+      const { count } = await tx.hybridContract.updateMany({
+        where: { purchaseId, venueId, endedAt: null, planId: { not: null } },
+        data: { endedAt: new Date() },
+      })
+      if (count)
+        await tx.activityLog.create({
+          data: {
+            venueId,
+            action: 'HYBRID_CONTRACT_ENDED_UNDER_CLOSED_PURCHASE',
+            entity: 'HybridPurchase',
+            entityId: purchaseId,
+            data: { contratos: count, estadoDeLaCompra: purchase.status },
+          },
+        })
+      return count
     })
-    if (terminados.count)
-      logger.warn('🚨 Conciliador híbrido: contratos vivos bajo una compra cerrada; terminados', { venueId, purchaseId })
+    if (terminados) logger.warn('🚨 Conciliador híbrido: contratos vivos bajo una compra cerrada; terminados', { venueId, purchaseId })
     return { status: purchase.status }
   }
   if (['QUOTED', 'EXPIRED', 'CANCELLED'].includes(purchase.status)) return { status: purchase.status }
@@ -315,6 +328,15 @@ export async function reconcileHybridBatch() {
     if (!claimed.count) continue
     try {
       const result = await reconcileHybridPurchase(row.venueId, row.id)
+      // Ola r6 (A): si el aviso de Stripe del rechazo se perdió, el conciliador deja la misma evidencia (nunca tumba la conciliación).
+      if (result.status === 'RENEWAL_PENDING')
+        await avisarSiStripeLaRechazo(row.venueId, row.id).catch(error =>
+          logger.warn('Conciliador híbrido: no se pudo revisar si la renovación se rechazó', {
+            venueId: row.venueId,
+            purchaseId: row.id,
+            error,
+          }),
+        )
       await prisma.hybridPurchase.update({
         where: { id: row.id },
         data: {
@@ -341,4 +363,25 @@ export async function reconcileHybridBatch() {
         .catch(detectorError => logger.warn('Hybrid purchase money-case check failed', { purchaseId: row.id, error: detectorError }))
     }
   }
+}
+
+/**
+ * Ola r6 (A, revisión r5 Important = Codex b1e r4 #2): la renovación de un plan v2 que Stripe ya intentó cobrar y rechazó (su factura de
+ * ciclo sigue abierta con `attempt_count > 0`) deja el MISMO aviso COBRO_FALLIDO que el webhook `invoice.payment_failed`
+ * (`avisarRenovacionFallida`, idempotente). Sin él, si ese webhook se perdía, la obligación se quedaba «cobrándose» sus 3 días sin
+ * «Pagar ahora». Sólo con un contrato v2 vivo: lo clásico no llama a Stripe de más (como develop). `true` sólo si esta llamada lo mandó.
+ * El caso general del webhook perdido es otra tarjeta (hz:e5b93316:D4).
+ */
+export async function avisarSiStripeLaRechazo(venueId: string, purchaseId: string) {
+  const v2 = await prisma.hybridContract.findFirst({
+    where: { purchaseId, venueId, endedAt: null, planId: { not: null } },
+    select: { stripeSubscriptionId: true },
+  })
+  if (!v2) return false
+  const sub = await stripe.subscriptions.retrieve(v2.stripeSubscriptionId, { expand: ['latest_invoice'] }, options)
+  const factura = typeof sub.latest_invoice === 'object' ? sub.latest_invoice : null
+  if (!factura || factura.billing_reason !== 'subscription_cycle' || factura.status !== 'open' || !factura.attempted) return false
+  if (!(factura.attempt_count > 0)) return false
+  const { avisarRenovacionFallida } = await import('@/services/planesLibres/avisosDelPlan.service')
+  return avisarRenovacionFallida(sub.id)
 }
