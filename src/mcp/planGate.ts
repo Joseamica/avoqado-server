@@ -80,9 +80,21 @@ export async function nombreDelPlanParaTexto(code: string, deHoy: string, venueI
 /**
  * El texto de «esto no está en tu plan», con el plan que dice la vigente y nunca uno escrito a mano. `capability` va seguido de dos
  * puntos y la frase habla de «esta función», para que concuerde con cualquier sujeto («Las promociones», «La DIOT», «Registrar merma»).
+ * Ola r6 (H): una consulta de varias sucursales pasa las que leyó. Con una sola, es su negocio; con varias, con planes libres (el
+ * interruptor y una v2) no nombra un plan: el que la compra le vendería depende de cada sucursal. Apagado o con la v1, lo de hoy.
  */
-export async function textoDePlanRequerido(featureCode: string, capability: string, venueId?: string): Promise<string> {
-  const plan = await planQueLaTrae(featureCode, venueId)
+export async function textoDePlanRequerido(featureCode: string, capability: string, venueId?: string | readonly string[]): Promise<string> {
+  const uno = typeof venueId === 'string' ? venueId : venueId?.length === 1 ? venueId[0] : undefined
+  const deLaVigente = await planQueLaTrae(featureCode, uno)
+  const sinNombre =
+    typeof deLaVigente === 'object' &&
+    !!deLaVigente &&
+    !deLaVigente.gratis &&
+    typeof venueId === 'object' &&
+    venueId.length > 1 &&
+    PLANES_LIBRES_LISTOS &&
+    (await vigenteV2ParaMostrar()) !== null
+  const plan = sinNombre ? undefined : deLaVigente
   if (plan === null) return `${capability}: esta función ya no se incluye en los planes (${featureCode}).`
   if (plan === 'ESCRIBENOS')
     return `${capability}: el plan actual de este local no incluye esta función (requiere ${featureCode}). Escríbenos para agregarla.`

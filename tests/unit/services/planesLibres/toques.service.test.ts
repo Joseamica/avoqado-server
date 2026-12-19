@@ -5,7 +5,13 @@
 import { prismaMock } from '@tests/__helpers__/setup'
 import { definicionV2DePrueba, punteroA } from '@tests/__helpers__/planOfferFixtures'
 
-jest.mock('@/services/planesLibres/planQueManda', () => ({ planQueManda: jest.fn() }))
+// Ola r6 (H): la sugerencia es la de `primerPlanQueLeSirve` (como la compra se lo vendería a ELLA). Sin estado común (null), la vigente.
+const mockEstado = jest.fn(async (..._a: unknown[]): Promise<unknown> => null)
+jest.mock('@/services/planesLibres/planQueManda', () => ({ planQueManda: jest.fn(), estadoDelPlan: (...a: unknown[]) => mockEstado(...a) }))
+const mockTitular = jest.fn(async (_planId: string): Promise<number | null> => null)
+jest.mock('@/services/planesLibres/pagoManual/cotizacion', () => ({
+  ofertaDeLaTitular: (_db: unknown, _venueId: string, planId: string) => mockTitular(planId),
+}))
 jest.mock('@/services/access/basePlan.service', () => ({
   ...jest.requireActual('@/services/access/basePlan.service'),
   venueHasFeatureAccess: jest.fn(),
@@ -242,6 +248,29 @@ describe('sugerenciaDeSubida', () => {
     )
     toques({ FUNCION_NUEVA_Y: 3 })
     expect(await sugerenciaDeSubida(V, ahora)).toEqual({ planId: 'PRO', planName: 'Pro' })
+  })
+
+  it('(ola r6, H) como la compra se lo vendería a ELLA: si su versión del Básico no trae la función, el siguiente que sí (Pro)', async () => {
+    ofertaConPlan(planes =>
+      planes.map(p => (p.id === 'BASICO_2' || p.id === 'PRO' ? { ...p, features: [...p.features, 'FUNCION_NUEVA_W'] } : p)),
+    )
+    toques({ FUNCION_NUEVA_W: 3 })
+    expect(await sugerenciaDeSubida(V, ahora)).toEqual({ planId: 'BASICO_2', planName: 'Básico' })
+    // Es titular de un Básico de la versión 1 (sin la función): «Sube a Básico» no se la daría.
+    mockEstado.mockResolvedValue({ alFin: null, obligacion: null })
+    mockTitular.mockImplementation(async planId => (planId === 'BASICO_2' ? 1 : null))
+    prismaMock.planOfferVersion.findFirst.mockResolvedValue({
+      id: 'cv1',
+      number: 1,
+      status: 'SUPERSEDED',
+      definition: definicionV2DePrueba(),
+    } as never)
+    try {
+      expect(await sugerenciaDeSubida(V, ahora)).toEqual({ planId: 'PRO', planName: 'Pro' })
+    } finally {
+      mockEstado.mockResolvedValue(null)
+      mockTitular.mockResolvedValue(null)
+    }
   })
 
   it('nunca sugiere un plan de rango igual o menor al suyo', async () => {

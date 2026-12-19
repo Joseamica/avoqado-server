@@ -69,12 +69,32 @@ it('the plan gate answers after the permission, with its own text', () => {
 })
 // Planes editables f2: el plan de la negativa sale de la vigente, no de un texto escrito a mano.
 it('the plan refusal names the plan of the CURRENT version: Reservas only in Premium → a Pro venue is told Premium, never Pro', () => {
-  const noPlan = access({ features: { RESERVATIONS: { included: false, enabled: false } }, planMinimoPorFuncion: { RESERVATIONS: 'Premium' } })
-  expect(checkCapabilityAccess(fakeCapability, noPlan)).toEqual({ result: 'PLAN_REQUIRED', text: 'Reservaciones es parte del plan Premium.' })
+  const noPlan = access({
+    features: { RESERVATIONS: { included: false, enabled: false } },
+    planMinimoPorFuncion: { RESERVATIONS: 'Premium' },
+  })
+  expect(checkCapabilityAccess(fakeCapability, noPlan)).toEqual({
+    result: 'PLAN_REQUIRED',
+    text: 'Reservaciones es parte del plan Premium.',
+  })
 })
 it('the plan refusal says «ya no se incluye en los planes» when no plan carries the feature any more', () => {
   const noPlan = access({ features: { RESERVATIONS: { included: false, enabled: false } }, planMinimoPorFuncion: { RESERVATIONS: null } })
-  expect(checkCapabilityAccess(fakeCapability, noPlan)).toEqual({ result: 'PLAN_REQUIRED', text: 'Reservaciones ya no se incluye en los planes.' })
+  expect(checkCapabilityAccess(fakeCapability, noPlan)).toEqual({
+    result: 'PLAN_REQUIRED',
+    text: 'Reservaciones ya no se incluye en los planes.',
+  })
+})
+// Ola r6 (H): ningún plan que pueda contratar se la da (ni su plan ni el gratis): «Escríbenos», sin nombrar un plan.
+it('(ola r6, H) the plan refusal says «Escríbenos» when no plan she can buy carries it, never naming one', () => {
+  const noPlan = access({
+    features: { RESERVATIONS: { included: false, enabled: false } },
+    planMinimoPorFuncion: { RESERVATIONS: { escribenos: true } },
+  })
+  expect(checkCapabilityAccess(fakeCapability, noPlan)).toEqual({
+    result: 'PLAN_REQUIRED',
+    text: 'Reservaciones no viene en ningún plan que puedas contratar hoy. Escríbenos y te ayudamos.',
+  })
 })
 // T-B43: la negativa nunca lleva el nombre de la sucursal (ya no lo recibe), y un texto de plan que no es una llave del conjunto
 // (un `as`) da la genérica, nunca ese texto.

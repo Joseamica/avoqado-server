@@ -408,7 +408,8 @@ export function registerReservationTools(server: McpServer, scope: McpScope) {
       }
       const entitled = venueId || !readable.length ? readable : [...(await venuesWithFeatureAccess(readable, RESERVATIONS_GATE[0]))]
       if (readable.length && !entitled.length) {
-        return text({ ok: false, planRequired: true, error: await textoDePlanRequerido(...RESERVATIONS_GATE) })
+        // Ola r6 (H): las sucursales que se leyeron (con una sola, el plan que la compra le vendería a ese negocio).
+        return text({ ok: false, planRequired: true, error: await textoDePlanRequerido(...RESERVATIONS_GATE, venueId ?? readable) })
       }
       const excludedByPlan = readable.length - entitled.length
       const where = { venueId: { in: entitled } }

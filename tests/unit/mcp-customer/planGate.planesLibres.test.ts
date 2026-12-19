@@ -145,6 +145,31 @@ describe('(ola r3 #10) textoDePlanRequerido con el negocio: como la compra se lo
     expect(mockTitular).not.toHaveBeenCalled()
   })
 
+  // Ola r6 (H): las consultas de varias sucursales (reportes avanzados, reservaciones) pasan las que leyeron.
+  it('(ola r6, H) con una sola sucursal en la lista, como con el negocio; con varias, no nombra un plan (no hay «el» de la sucursal)', async () => {
+    expect(await textoDePlanRequerido(CODIGO, 'El inventario', ['venue-1'])).toContain('que trae el plan Premium')
+    mockTitular.mockClear()
+    expect(await textoDePlanRequerido(CODIGO, 'El inventario', ['venue-1', 'venue-2'])).toBe(
+      `El inventario: el plan actual de este local no incluye esta función (requiere ${CODIGO}). El dueño puede subir de plan en el dashboard (Configuración → Plan).`,
+    )
+    expect(mockTitular).not.toHaveBeenCalled()
+    // Si ningún plan a la venta la trae, lo dice igual que con una.
+    vigente(v2SinLaFuncion())
+    expect(await textoDePlanRequerido(CODIGO, 'El inventario', ['venue-1', 'venue-2'])).toContain('ya no se incluye en los planes')
+  })
+
+  it('(ola r6, H) con varias sucursales y el interruptor apagado (o la v1): el texto de hoy', async () => {
+    mockListos = false
+    expect(await textoDePlanRequerido(CODIGO, 'El inventario', ['venue-1', 'venue-2'])).toBe(
+      await textoDePlanRequerido(CODIGO, 'El inventario'),
+    )
+    mockListos = true
+    vigente(definicionDePrueba(), 3)
+    expect(await textoDePlanRequerido(CODIGO, 'El inventario', ['venue-1', 'venue-2'])).toBe(
+      await textoDePlanRequerido(CODIGO, 'El inventario'),
+    )
+  })
+
   it('(ola r5, coherencia r3 #4) los candados del menú con el negocio: el siguiente plan que sí la trae, o «Escríbenos»', async () => {
     expect(await nombreDelPlanParaTexto(CODIGO, 'Premium', 'venue-1')).toBe('Premium')
     const d = v2ConBasico()

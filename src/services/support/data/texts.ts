@@ -82,13 +82,20 @@ const PLAN_SUBJECTS: Partial<Record<DataRefusalKey, string>> = {
   PLAN_INVOICES: 'Facturación',
 }
 /**
+ * El plan que dice la negativa: su nombre, `null` si ya ningún plan la trae, o (ola r6, H, con planes libres) `{ escribenos: true }` si
+ * ningún plan que este negocio pueda contratar se la da (ni su plan ni el gratis).
+ */
+export type PlanDeLaNegativa = string | null | { escribenos: true }
+/**
  * La negativa de plan con el plan mínimo de la versión VIGENTE de la oferta. `undefined` = no se leyó (el texto fijo de arriba);
  * `null` = ningún plan la trae ya.
  */
-export const supportPlanRefusal = (key: unknown, planMinimo: string | null | undefined): string => {
+export const supportPlanRefusal = (key: unknown, planMinimo: PlanDeLaNegativa | undefined): string => {
   const subject = typeof key === 'string' ? PLAN_SUBJECTS[key as DataRefusalKey] : undefined
   if (!subject || planMinimo === undefined) return supportDataRefusal(key)
-  return planMinimo === null ? `${subject} ya no se incluye en los planes.` : `${subject} es parte del plan ${planMinimo}.`
+  if (planMinimo === null) return `${subject} ya no se incluye en los planes.`
+  if (typeof planMinimo === 'object') return `${subject} no viene en ningún plan que puedas contratar hoy. Escríbenos y te ayudamos.`
+  return `${subject} es parte del plan ${planMinimo}.`
 }
 /** El texto de una llave. Lo que no es una llave del conjunto (un `as`, un `any`) da la genérica, nunca el valor recibido. */
 export const supportDataRefusal = (key: unknown): string =>

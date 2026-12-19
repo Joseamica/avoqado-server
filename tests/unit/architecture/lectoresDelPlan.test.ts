@@ -70,8 +70,6 @@ const RECOMENDACION = ['textoDePlanRequerido', 'nombreDelPlanParaTexto', 'planQu
 
 const SIN_NEGOCIO: Record<string, { veces: number; porque: string }> = {
   'routes/delivery-channels.routes.ts': { veces: 1, porque: 'la ruta no trae el negocio: el texto público de la vigente' },
-  'mcp/tools/trends.ts': { veces: 1, porque: 'MUEVE en esta ola (H): pasa el negocio' },
-  'mcp/tools/reservations.ts': { veces: 1, porque: 'MUEVE en esta ola (H): pasa el negocio' },
 }
 
 /** Un nombre de plan escrito a mano en un texto (`plan Pro`, `'Gratis'`…). */
