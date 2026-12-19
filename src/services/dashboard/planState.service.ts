@@ -495,9 +495,12 @@ export function nombresDeLosPlanesDeTuPlan(): Promise<NombresDeLosPlanes> {
   return nombresDeLosPlanes()
 }
 
-/** Coherencia B1 r1 #4: si planes libres está prendido, para el bot (`plan_status`), que sólo lee por los servicios del panel. */
-export function planesLibresPrendidos(): boolean {
-  return PLANES_LIBRES_LISTOS
+/**
+ * Coherencia B1 r1 #4 y ola r6 (F): si se muestra lo de planes libres, con la MISMA puerta que los botones de «Tu plan»: el interruptor
+ * Y una v2 vigente (con la v1 o el respaldo, lo de hoy). Para el bot (`plan_status`), que sólo lee por los servicios del panel.
+ */
+export async function planesLibresPrendidos(): Promise<boolean> {
+  return PLANES_LIBRES_LISTOS && (await vigenteV2ParaMostrar()) !== null
 }
 
 /**
@@ -558,7 +561,7 @@ export async function getPlanStateYSuscripcion(
   if (deHoy.planState.grandfathered) return deHoy
   // E9 (Important #3): los botones de «Tu plan» sólo con el interruptor prendido; apagado, «Tu plan» y el MCP quedan como hoy. Ola r3 #6:
   // y con una v2 vigente (lo mismo que pide la compra, `planesLibresAbiertos`): con la v1 o el respaldo, también como hoy.
-  const conBotones = options.conBotones === true && PLANES_LIBRES_LISTOS && (await vigenteV2ParaMostrar()) !== null
+  const conBotones = options.conBotones === true && (await planesLibresPrendidos())
   const ahora = new Date()
   // D8 parada 10 (a): sin la marca del negocio, ni una consulta del plan nuevo: si fallara, «Tu plan» no cargaría con el plan clásico ya
   // calculado (Codex b1b r31 #1). Con botones, Gratis (que compra su primer plan v2) y el clásico también los reciben.

@@ -1,7 +1,7 @@
 import { prismaMock } from '../../../__helpers__/setup'
 import * as stripeService from '@/services/stripe.service'
 import { BadRequestError } from '@/errors/AppError'
-import { getPlanState, cancelPlan, reactivatePlan } from '@/services/dashboard/planState.service'
+import { getPlanState, cancelPlan, reactivatePlan, planesLibresPrendidos } from '@/services/dashboard/planState.service'
 import { logAction } from '@/services/dashboard/activity-log.service'
 import logger from '@/config/logger'
 import { definicionDePrueba, definicionV2DePrueba, punteroA } from '@tests/__helpers__/planOfferFixtures'
@@ -639,6 +639,7 @@ describe('E9 · Tu plan con la tarjeta guardada', () => {
     purchaseId: null,
     publicationId: 'cpub00000000000000000pro1',
     updatedAt: new Date('2026-12-20T18:00:00.000Z'),
+    revision: 1,
     ...o,
   })
   const manda = (p: Record<string, unknown> | null) =>
@@ -732,6 +733,9 @@ describe('E9 · Tu plan con la tarjeta guardada', () => {
       ultimos4: '2761',
       seCobraEl: FIN.toISOString(),
       importeCents: 115884,
+      // Ola r6 (C): lo que manda «Paga 12 meses» al confirmar.
+      apunteId: 'capunte00000000000000001',
+      revision: 1,
     })
     expect(e.mensajeDelCobro).toBe('Tu tarjeta ••2761 se cobrará al terminar tu plan, el 4-ene')
     expect(e.botones).toEqual(['TRANSFERENCIA', 'YA_TE_PAGUE', 'HABLAR', 'PAGA_12_MESES', 'QUITAR_TARJETA', 'CAMBIAR_TARJETA'])
@@ -1203,6 +1207,20 @@ describe('E9 · Tu plan con la tarjeta guardada', () => {
     expect(e).toEqual(await getPlanState(V, { skipPauseOffer: true, degradar: true }))
     expect(prismaMock.cobroAlVencer.findFirst).not.toHaveBeenCalled()
     expect(mockIntentos).not.toHaveBeenCalled()
+  })
+
+  // Ola r6 (F): el bot (`plan_status`) dice lo nuevo con la MISMA puerta que los botones: el interruptor y una v2 vigente.
+  it('(ola r6, F) planesLibresPrendidos: el interruptor Y una v2 vigente; apagado, ni lee la oferta', async () => {
+    ;(prismaMock.planOfferPointer.findUnique as jest.Mock).mockResolvedValue(punteroA('cver4', 4, definicionV2DePrueba()))
+    expect(await planesLibresPrendidos()).toBe(true)
+    ;(prismaMock.planOfferPointer.findUnique as jest.Mock).mockResolvedValue(punteroA('cver3', 3, definicionDePrueba()))
+    expect(await planesLibresPrendidos()).toBe(false)
+    ;(prismaMock.planOfferPointer.findUnique as jest.Mock).mockResolvedValue(null)
+    expect(await planesLibresPrendidos()).toBe(false)
+    mockListos = false
+    ;(prismaMock.planOfferPointer.findUnique as jest.Mock).mockClear()
+    expect(await planesLibresPrendidos()).toBe(false)
+    expect(prismaMock.planOfferPointer.findUnique).not.toHaveBeenCalled()
   })
 
   it('🔴 una suscripción clásica no pasa por aquí (§3.3): nunca «Pagar con tarjeta», sólo Hablar', async () => {

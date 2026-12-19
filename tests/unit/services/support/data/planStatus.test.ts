@@ -7,7 +7,8 @@
 jest.mock('@/services/dashboard/planState.service', () => ({
   getPlanState: jest.fn(),
   nombresDeLosPlanesDeTuPlan: () => jest.requireMock('@/services/billing/nombresDeLosPlanes').nombresDeLosPlanes(),
-  planesLibresPrendidos: () => jest.requireMock('@/services/billing/planesLibresListos').PLANES_LIBRES_LISTOS,
+  // Ola r6 (F): la puerta real (el interruptor Y una v2 vigente) se prueba en planState.service.test.ts; aquí, lo que conteste.
+  planesLibresPrendidos: async () => jest.requireMock('@/services/billing/planesLibresListos').PLANES_LIBRES_LISTOS && mockConV2,
 }))
 jest.mock('@/services/billing/nombresDeLosPlanes', () => ({
   nombresDeLosPlanes: jest.fn().mockResolvedValue({ FREE: 'Gratis', PRO: 'Pro', PREMIUM: 'Premium' }),
@@ -15,6 +16,8 @@ jest.mock('@/services/billing/nombresDeLosPlanes', () => ({
 
 // Coherencia #4: el interruptor de planes libres (apagado como en develop, salvo donde la prueba lo prende).
 let mockListos = false
+/** Ola r6 (F): si la versión vigente del editor es una v2 (con la v1 o el respaldo, lo de hoy aunque el interruptor esté prendido). */
+let mockConV2 = true
 jest.mock('@/services/billing/planesLibresListos', () => ({
   ...jest.requireActual('@/services/billing/planesLibresListos'),
   get PLANES_LIBRES_LISTOS() {
@@ -433,8 +436,10 @@ it('read starts the plan state and the names at the same time', async () => {
     return { FREE: 'Gratis', PRO: 'Pro', PREMIUM: 'Premium' }
   })
   const lectura = planStatus.read(scope, {})
+  // Ola r6 (F): el estado espera a la puerta de planes libres (un tick); los nombres, no.
+  await new Promise(r => setImmediate(r))
   // Con el estado todavía sin contestar, los nombres ya se pidieron
-  expect(orden).toEqual(['estado', 'nombres'])
+  expect(orden.sort()).toEqual(['estado', 'nombres'])
   soltarEstado(base())
   await lectura
 })
@@ -489,6 +494,22 @@ describe('coherencia #4: el plan nuevo que manda', () => {
       expect(await planStatus.read(scope, {})).toMatchObject({ planesLibres: true })
     } finally {
       mockListos = false
+    }
+  })
+
+  it('(ola r6, F) prendido con la v1 vigente: la lectura y el texto de develop, byte por byte (también la fecha que ya pasó)', async () => {
+    const state = base({}, { currentPeriodEnd: D('2026-11-01') })
+    ;(getPlanState as jest.Mock).mockResolvedValue(state)
+    mockListos = true
+    mockConV2 = false
+    try {
+      const leido = await planStatus.read(scope, {})
+      expect(leido).not.toHaveProperty('planesLibres')
+      expect(getPlanState).toHaveBeenLastCalledWith(scope.venueId, { skipPauseOffer: true, stripeTimeoutMs: 3000, degradar: true })
+      expect(text(leido)).toBe(`${PLAN_LINE} Se renueva el 1-nov-2026.`)
+    } finally {
+      mockListos = false
+      mockConV2 = true
     }
   })
 

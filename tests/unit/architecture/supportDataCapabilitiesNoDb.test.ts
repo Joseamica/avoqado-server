@@ -139,7 +139,7 @@ const PANEL_NO_DATA = [
   {
     file: 'src/services/dashboard/planState.service.ts',
     name: 'planesLibresPrendidos',
-    why: 'C5 (coherencia B1 r1 #4): si el interruptor de planes libres está prendido; una constante de la plataforma, ningún dato',
+    why: 'C5 (coherencia B1 r1 #4, ola r6 F): el interruptor de planes libres y si la versión vigente del editor es v2; datos de la plataforma, ningún dato de un negocio',
   },
 ]
 const noData = (file: string | undefined, name: string | null | undefined) =>
