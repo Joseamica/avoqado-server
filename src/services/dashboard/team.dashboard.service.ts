@@ -1703,9 +1703,16 @@ export async function cancelInvitation(venueId: string, invitationId: string): P
  * Assign or remove a permission set from a staff member
  * @param permissionSetId - null to remove (falls back to role-based permissions)
  */
-export async function assignPermissionSet(venueId: string, staffVenueId: string, permissionSetId: string | null, callerRole?: StaffRole) {
+export async function assignPermissionSet(
+  venueId: string,
+  staffVenueId: string,
+  permissionSetId: string | null,
+  callerRole?: StaffRole,
+  performedBy?: string,
+) {
   const staffVenue = await prisma.staffVenue.findFirst({
     where: { id: staffVenueId, venueId },
+    include: { staff: { select: { firstName: true, lastName: true } } }, // para la bitácora (hz:30cef9bc:D3)
   })
 
   if (!staffVenue) {
@@ -1713,7 +1720,7 @@ export async function assignPermissionSet(venueId: string, staffVenueId: string,
   }
 
   // Nadie le pone ni le quita el conjunto de permisos a alguien de rango mayor (hz:4f44541a:D3).
-  await exigirRangoSobreMiembro(venueId, staffVenueId, callerRole)
+  await exigirRangoSobreMiembro(venueId, staffVenueId, callerRole, performedBy)
 
   // If assigning, verify the permission set exists and belongs to the venue
   if (permissionSetId) {
@@ -1736,14 +1743,21 @@ export async function assignPermissionSet(venueId: string, staffVenueId: string,
     }
   }
 
-  const updated = await prisma.staffVenue.update({
-    where: { id: staffVenueId },
-    data: { permissionSetId },
-    include: {
-      permissionSet: {
-        select: { id: true, name: true },
-      },
-    },
+  // Lo que tenía antes se lee con su fila tomada: si dos cambian a la misma persona a la vez, quedan en orden y cada fila de la
+  // bitácora dice el conjunto que de verdad tenía (Codex D3 r1).
+  const { antes, updated } = await prisma.$transaction(async tx => {
+    // NO KEY: el mismo candado que toma el UPDATE; no frena al POS que usa la fila como llave (descuento, canje; Codex D3 r2).
+    await tx.$queryRaw`SELECT 1 FROM "StaffVenue" WHERE id = ${staffVenueId} AND "venueId" = ${venueId} FOR NO KEY UPDATE`
+    const antes = await tx.staffVenue.findFirst({
+      where: { id: staffVenueId, venueId },
+      select: { permissionSetId: true, permissionSet: { select: { name: true } } },
+    })
+    const updated = await tx.staffVenue.update({
+      where: { id: staffVenueId },
+      data: { permissionSetId },
+      include: { permissionSet: { select: { id: true, name: true } } },
+    })
+    return { antes, updated }
   })
 
   logger.info('Permission set assignment updated', {
@@ -1752,6 +1766,25 @@ export async function assignPermissionSet(venueId: string, staffVenueId: string,
     permissionSetId,
     action: permissionSetId ? 'assigned' : 'removed',
   })
+
+  // Darle o quitarle un conjunto cambia su acceso: queda en la bitácora quién, a quién, cuál y cuál tenía (hz:30cef9bc:D3).
+  // El mismo conjunto otra vez no cambia nada y no escribe.
+  if ((antes?.permissionSetId ?? null) !== (permissionSetId ?? null)) {
+    const conjunto = updated.permissionSet?.name
+    const anterior = antes?.permissionSet?.name
+    logAction({
+      staffId: performedBy || null,
+      venueId,
+      action: permissionSetId ? 'PERMISSION_SET_ASSIGNED' : 'PERMISSION_SET_REMOVED',
+      entity: 'Staff',
+      entityId: staffVenue.staffId,
+      data: {
+        nombre: `${staffVenue.staff?.firstName ?? ''} ${staffVenue.staff?.lastName ?? ''}`.trim(),
+        ...(conjunto && { conjunto }),
+        ...(anterior && { anterior }),
+      },
+    })
+  }
 
   return {
     permissionSetId: updated.permissionSet?.id ?? null,
