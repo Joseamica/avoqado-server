@@ -37,7 +37,6 @@ import { recordedStripeWrite } from '@/services/launchCampaigns/hybridProvider'
 import { cerrarCompraDeApunte, cerrarFacturasSinPagar } from '@/services/launchCampaigns/hybridProvision.service'
 import { abrirCasos } from '@/services/moneyCases/abrirCasos'
 import { casoDeRenovacionSinEntregar, CATEGORIA_FACTURA_SIN_ENTREGAR } from '@/services/moneyCases/facturaPagadaSinEntregar'
-import { PLANES_LIBRES_LISTOS } from '@/services/billing/planesLibresListos'
 import { stripe, STRIPE_DENTRO_DEL_CANDADO } from '@/services/stripe.service'
 import { zonaValida } from '@/utils/datetime'
 import prisma from '@/utils/prismaClient'
@@ -367,8 +366,8 @@ export async function abrirCasoDeCompraPagadaSinEntregar(venueId: string, purcha
     select: { status: true, initialInvoiceId: true, stripeSubscriptionId: true, paymentExpiresAt: true, quote: true },
   })
   if (compra?.status === 'COMPLETED') {
-    if (PLANES_LIBRES_LISTOS && compra.stripeSubscriptionId)
-      await abrirCasoDeRenovacionSinEntregar(venueId, purchaseId, compra.stripeSubscriptionId)
+    // Ola r9 (B, Codex r7 #2): lo decide su contrato v2 (sin uno, no lee Stripe), no el interruptor.
+    if (compra.stripeSubscriptionId) await abrirCasoDeRenovacionSinEntregar(venueId, purchaseId, compra.stripeSubscriptionId)
     return
   }
   if (!compra?.paymentExpiresAt) return

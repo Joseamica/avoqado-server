@@ -31,7 +31,6 @@ import { resolvePlanNotificationTarget } from '@/services/access/planNotificatio
 import { billingPageUrl } from '@/utils/dashboardLinks'
 import { scheduleJob } from '../observability/jobContext'
 import { nombresDeLosPlanes, vigenteV2ParaMostrar } from '@/services/billing/nombresDeLosPlanes'
-import { PLANES_LIBRES_LISTOS } from '@/services/billing/planesLibresListos'
 import { planDisponibleParaVender } from '@/services/billing/planOfferV2'
 import { estadoDelPlan } from '@/services/planesLibres/planQueManda'
 
@@ -88,7 +87,7 @@ export class PlanWinbackJob {
           select: {
             id: true,
             venueId: true,
-            venue: { select: { slug: true } },
+            venue: { select: { slug: true, conContratosNuevos: true } },
           },
         }),
       { retries: 2, initialDelay: 1500, shouldRetry: shouldRetryDbConnectionError, context: 'plan-winback.findMany' },
@@ -101,16 +100,17 @@ export class PlanWinbackJob {
 
     let sentCount = 0
     let errorCount = 0
+    // Ola r8 (D, Codex coherencia r6 #2): no se ofrece volver a Pro si la oferta vigente ya no lo vende, ni a quien ya tiene un plan nuevo
+    // (el estado común). No se sella: si vuelve a venderse dentro de la ventana, sale. Ola r9 (B, Codex r7 #2): lo deciden la vigente v2
+    // (leída una vez por pasada) y la marca de contratos nuevos del negocio, no el interruptor; con la v1 y sin la marca, como develop.
+    const v2 = await vigenteV2ParaMostrar()
+    const proSeVende = !v2 || planDisponibleParaVender(v2, 'PRO').ok
 
     for (const vf of features) {
       try {
-        // Ola r8 (D, Codex coherencia r6 #2): con planes libres, no se ofrece volver a Pro si la oferta vigente ya no lo vende, ni a quien
-        // ya tiene un plan nuevo (el estado común). No se sella: si vuelve a venderse dentro de la ventana, sale. Apagado, como develop.
-        if (PLANES_LIBRES_LISTOS) {
-          const v2 = await vigenteV2ParaMostrar()
-          if (v2 && !planDisponibleParaVender(v2, 'PRO').ok) continue
-          if (['LOCAL', 'HIBRIDO'].includes((await estadoDelPlan(vf.venueId, new Date())).manda.fuente)) continue
-        }
+        if (!proSeVende) continue
+        if (vf.venue.conContratosNuevos && ['LOCAL', 'HIBRIDO'].includes((await estadoDelPlan(vf.venueId, new Date())).manda.fuente))
+          continue
         const target = await resolvePlanNotificationTarget(vf.venueId)
         if (!target.email) {
           logger.warn(`winback: no recipient for venue ${vf.venueId}; skipping`)

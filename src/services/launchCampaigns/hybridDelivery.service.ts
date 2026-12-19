@@ -98,19 +98,11 @@ async function reconcileInvoice(venueId: string, purchaseId: string, invoiceId: 
   const esV2 = purchase.contracts.every(contract => contract.planId)
   const sigueEnSuGracia = sub.status === 'canceled' && esV2 && (purchase.status === 'COMPLETED' || invoice.status === 'paid')
   if (sigueEnSuGracia && invoice.status !== 'paid') {
-    // Ola r8 (B, Codex b1e r6 #2): con planes libres prendido, la gracia la dan sus periodos pagados (el lector común), no sus
-    // concesiones: un plan que sólo sube el tope de usuarios no tiene ninguna y salía ENDED sin recuperar el aviso del rechazo.
-    if (PLANES_LIBRES_LISTOS) {
-      const fin = await finDeLaGraciaPagada(venueId, sub.id, new Date())
-      return fin ? { status: 'GRACE_PERIOD', accessUntil: fin.toISOString() } : { status: 'ENDED' }
-    }
-    // Lo que de verdad pasa (menor 1 de la revisión): sus concesiones dan acceso hasta el fin de la gracia; ENDED sólo cuando ya pasó.
-    const ultima = await prisma.capabilityGrant.findFirst({
-      where: { venueId, contractId: { in: purchase.contracts.map(contract => contract.id) }, revokedAt: null },
-      orderBy: { endsAt: 'desc' },
-      select: { endsAt: true },
-    })
-    return ultima && ultima.endsAt > new Date() ? { status: 'GRACE_PERIOD', accessUntil: ultima.endsAt.toISOString() } : { status: 'ENDED' }
+    // Ola r8 (B, Codex b1e r6 #2): la gracia la dan sus periodos pagados (el lector común), no sus concesiones: un plan que sólo sube el
+    // tope de usuarios no tiene ninguna y salía ENDED sin recuperar el aviso del rechazo. Ola r9 (B, Codex r7 #2): siempre (sólo llega
+    // aquí un contrato v2), con el interruptor apagado o prendido.
+    const fin = await finDeLaGraciaPagada(venueId, sub.id, new Date())
+    return fin ? { status: 'GRACE_PERIOD', accessUntil: fin.toISOString() } : { status: 'ENDED' }
   }
   if (!sigueEnSuGracia && ['canceled', 'incomplete_expired'].includes(sub.status)) {
     await assertLive()
@@ -403,7 +395,6 @@ async function reconcileInvoice(venueId: string, purchaseId: string, invoiceId: 
           planId: lineaV2.planId,
           staffId: purchase.quotedById,
           cobroAlVencerId: purchase.cobroAlVencerId,
-          keepStaffVenueIds: quote.input?.keepStaffVenueIds,
           origenes,
           topeAntes: antes.topeAntes,
         })
@@ -432,8 +423,8 @@ async function reconcileInvoice(venueId: string, purchaseId: string, invoiceId: 
     // Ola r6 (B, Codex b1e r4 #1, R21): la factura pagada de una suscripción v2 que Stripe ya canceló no se renueva. Queda anotada como su
     // cancelación ya observada (el paso `CANCEL_AT_CUT` del corte, sin llamar a Stripe): el estado común la pinta «Pagado hasta … · sin
     // cobro automático» y no como tarjeta automática, y el corte ya no vuelve a cancelarla. Ola r7 (A, Codex b1e r5 #1): en esta misma
-    // transacción, junto con el periodo que protege. Apagado, como develop.
-    if (sigueEnSuGracia && PLANES_LIBRES_LISTOS) await anotarObservada(tx, purchaseId, 'CANCEL_AT_CUT', { subscriptionId: sub.id }, sub.id)
+    // transacción, junto con el periodo que protege. Ola r9 (B, Codex r7 #2): siempre (sólo un contrato v2 sigue en su gracia).
+    if (sigueEnSuGracia) await anotarObservada(tx, purchaseId, 'CANCEL_AT_CUT', { subscriptionId: sub.id }, sub.id)
     return { status: 'ACTIVE', paidThrough: period.endsAt.toISOString() }
   }, opciones)
   const delivered = await entrega.catch(e => {

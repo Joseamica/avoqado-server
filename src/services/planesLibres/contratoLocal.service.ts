@@ -13,7 +13,6 @@ import { BadRequestError, ConflictError, NotFoundError } from '@/errors/AppError
 import { writeLegacyActivityAuditTx } from '@/services/activityAudit.service'
 import { bajarLoAplicado } from '@/services/depositos/depositos.service'
 import { zonaValida } from '@/utils/datetime'
-import { PLANES_LIBRES_LISTOS } from '@/services/billing/planesLibresListos'
 import { hybridHash } from '@/services/launchCampaigns/hybridProvider'
 import { registrarAvisoDelDia } from './avisosDelPlan.service'
 import { GRACIA_DIAS, planQueManda, tierDeLasAppsViejas, type PlanQueManda } from './planQueManda'
@@ -328,15 +327,16 @@ export type SeleccionPorAplicar =
 /**
  * C1 (r7 #10, r9 #6): la selección del contrato YA leído (el que dio el tope): no vacía y sin usar. No vuelve a leer `planQueManda`:
  * así el recorte aplica la selección del contrato cuyo tope aplica, nunca la de otro. LOCAL: la del contrato.
- * Ola r8 (C, Codex coherencia r6 #1): con planes libres prendido, un contrato v2 con tarjeta trae la de SU compra (`quote.input`):
- * comprada bajo una cortesía sin límite, la entrega no recortó y la elección esperaba al fin de la cortesía. Apagado, como antes.
+ * Ola r8 (C, Codex coherencia r6 #1): un contrato v2 con tarjeta trae la de SU compra (`quote.input`): comprada bajo una cortesía sin
+ * límite, la entrega no recortó y la elección esperaba al fin de la cortesía. Ola r9 (B y C, Codex r7): la lee también la entrega, y con
+ * el interruptor apagado o prendido (sin contrato v2 no hay HIBRIDO).
  */
 export async function seleccionPorAplicar(
   tx: Prisma.TransactionClient,
   nuevo: PlanQueManda | undefined,
 ): Promise<SeleccionPorAplicar | null> {
   if (!nuevo?.contratoId) return null
-  if (nuevo.fuente === 'HIBRIDO' && PLANES_LIBRES_LISTOS) {
+  if (nuevo.fuente === 'HIBRIDO') {
     const contrato = await tx.hybridContract.findUnique({
       where: { id: nuevo.contratoId },
       select: { purchaseId: true, purchase: { select: { quote: true } } },
@@ -358,23 +358,26 @@ export async function seleccionPorAplicar(
   return { fuente: 'LOCAL', contratoId: nuevo.contratoId, keep: contrato.keepStaffVenueIds }
 }
 
-/** Se aplica una sola vez: la primera fecha no se mueve. Nunca prende a nadie (D13): `ajustarEquipoEn` sólo conserva a quien sigue activo. */
+/**
+ * Se aplica una sola vez: la primera fecha no se mueve. Nunca prende a nadie (D13): `ajustarEquipoEn` sólo conserva a quien sigue activo.
+ * Ola r8 (C): la de una compra híbrida queda en su paso `SELECCION_USADA` (la primera fila se queda).
+ */
 export async function marcarSeleccionUsada(tx: Prisma.TransactionClient, sel: SeleccionPorAplicar, ahora: Date): Promise<void> {
-  if (sel.fuente === 'HIBRIDO') return marcarSeleccionDeLaCompraUsada(tx, sel.purchaseId, sel.keep, ahora)
-  await tx.contratoLocal.updateMany({ where: { id: sel.contratoId, seleccionUsadaEn: null }, data: { seleccionUsadaEn: ahora } })
-}
-
-/** Ola r8 (C): la de una compra híbrida, una vez (la primera fila se queda). También la marca la entrega que ya la aplicó. */
-export async function marcarSeleccionDeLaCompraUsada(
-  tx: Prisma.TransactionClient,
-  purchaseId: string,
-  keep: string[],
-  ahora: Date,
-): Promise<void> {
-  const request = { keepStaffVenueIds: keep, usadaEn: ahora.toISOString() }
+  if (sel.fuente === 'LOCAL') {
+    await tx.contratoLocal.updateMany({ where: { id: sel.contratoId, seleccionUsadaEn: null }, data: { seleccionUsadaEn: ahora } })
+    return
+  }
+  const request = { keepStaffVenueIds: sel.keep, usadaEn: ahora.toISOString() }
   await tx.hybridBillingOperation.createMany({
     data: [
-      { purchaseId, step: SELECCION_USADA, request, requestHash: hybridHash(request), status: 'OBSERVED', resultHash: hybridHash(request) },
+      {
+        purchaseId: sel.purchaseId,
+        step: SELECCION_USADA,
+        request,
+        requestHash: hybridHash(request),
+        status: 'OBSERVED',
+        resultHash: hybridHash(request),
+      },
     ],
     skipDuplicates: true,
   })

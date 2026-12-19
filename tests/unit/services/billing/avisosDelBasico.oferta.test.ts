@@ -264,14 +264,17 @@ describe('ola r8 · D: «Tu Pro terminó» con un plan nuevo que manda', () => {
   const manda = (fuente: 'LOCAL' | 'HIBRIDO' | 'CLASICO' | 'NINGUNO') =>
     jest.spyOn(planQueManda, 'estadoDelPlan').mockResolvedValue({ manda: { fuente } } as never)
 
-  beforeEach(() => {
-    sinVersiones()
+  const conMarca = (conContratosNuevos: boolean) =>
     prismaMock.venueFeature.findFirst.mockResolvedValue({
       id: 'vf_t',
       venueId: 'venue-1',
       renewalReminderSentAt: null,
-      venue: { slug: 'negocio-de-prueba', status: 'ACTIVE' },
+      venue: { slug: 'negocio-de-prueba', status: 'ACTIVE', conContratosNuevos },
     } as never)
+
+  beforeEach(() => {
+    sinVersiones()
+    conMarca(false)
     prismaMock.activityLog.findFirst.mockResolvedValue(null as never)
     prismaMock.activityLog.create.mockResolvedValue({} as never)
     prismaMock.venueFeature.count.mockResolvedValue(0 as never)
@@ -281,19 +284,25 @@ describe('ola r8 · D: «Tu Pro terminó» con un plan nuevo que manda', () => {
     mockListos = false
   })
 
-  it('prendido: con un plan nuevo regalado (local) o con tarjeta (híbrido) no sale; sin plan nuevo, sale', async () => {
-    mockListos = true
-    for (const fuente of ['LOCAL', 'HIBRIDO'] as const) {
-      manda(fuente)
-      await expect(avisarPlanTerminado(proTerminado)).resolves.toBe(false)
-    }
-    expect(planTermino).not.toHaveBeenCalled()
-    manda('NINGUNO')
-    await expect(avisarPlanTerminado(proTerminado)).resolves.toBe(true)
-    expect(textoEnviado()).toContain('sigue funcionando con el plan Gratis')
-  })
+  // Ola r9 (B, Codex r7 #2): lo decide la marca de contratos nuevos del negocio, con el interruptor apagado o prendido.
+  it.each([false, true])(
+    'interruptor %s y con contratos nuevos: con un plan nuevo regalado (local) o con tarjeta (híbrido) no sale; sin plan nuevo, sale',
+    async listos => {
+      mockListos = listos
+      conMarca(true)
+      for (const fuente of ['LOCAL', 'HIBRIDO'] as const) {
+        manda(fuente)
+        await expect(avisarPlanTerminado(proTerminado)).resolves.toBe(false)
+      }
+      expect(planTermino).not.toHaveBeenCalled()
+      manda('NINGUNO')
+      await expect(avisarPlanTerminado(proTerminado)).resolves.toBe(true)
+      expect(textoEnviado()).toContain('sigue funcionando con el plan Gratis')
+    },
+  )
 
-  it('apagado, como develop: ni lee el estado común y el correo sale', async () => {
+  it.each([false, true])('interruptor %s y sin contratos nuevos, como develop: ni lee el estado común y el correo sale', async listos => {
+    mockListos = listos
     const estado = manda('LOCAL')
     await expect(avisarPlanTerminado(proTerminado)).resolves.toBe(true)
     expect(estado).not.toHaveBeenCalled()

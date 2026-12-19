@@ -123,22 +123,26 @@ describe('PlanWinbackJob.runNow', () => {
       jest.restoreAllMocks()
     })
 
-    it('prendido: Pro retirado → no sale ni se sella; Pro en venta y sin plan nuevo → sale', async () => {
-      mockListos = true
-      mockPrisma.venueFeature.findMany.mockResolvedValue([vfRow()])
-      manda('NINGUNO')
-      conPro('RETIRADO')
-      await new PlanWinbackJob().runNow()
-      expect(sendSpy).not.toHaveBeenCalled()
-      expect(mockPrisma.venueFeature.update).not.toHaveBeenCalled()
-      conPro('EN_VENTA')
-      await new PlanWinbackJob().runNow()
-      expect(sendSpy).toHaveBeenCalledTimes(1)
-    })
+    // Ola r9 (B, Codex r7 #2): lo deciden la vigente v2 y la marca de contratos nuevos, con el interruptor apagado o prendido.
+    it.each([false, true])(
+      'interruptor %s: Pro retirado en la v2 → no sale ni se sella; Pro en venta y sin plan nuevo → sale',
+      async listos => {
+        mockListos = listos
+        mockPrisma.venueFeature.findMany.mockResolvedValue([vfRow()])
+        manda('NINGUNO')
+        conPro('RETIRADO')
+        await new PlanWinbackJob().runNow()
+        expect(sendSpy).not.toHaveBeenCalled()
+        expect(mockPrisma.venueFeature.update).not.toHaveBeenCalled()
+        conPro('EN_VENTA')
+        await new PlanWinbackJob().runNow()
+        expect(sendSpy).toHaveBeenCalledTimes(1)
+      },
+    )
 
-    it('prendido: con un plan nuevo (regalado o con tarjeta) no sale', async () => {
-      mockListos = true
-      mockPrisma.venueFeature.findMany.mockResolvedValue([vfRow()])
+    it.each([false, true])('interruptor %s: con contratos nuevos y un plan nuevo (regalado o con tarjeta) no sale', async listos => {
+      mockListos = listos
+      mockPrisma.venueFeature.findMany.mockResolvedValue([vfRow({ venue: { slug: 'bar-slug', conContratosNuevos: true } })])
       conPro('EN_VENTA')
       for (const fuente of ['LOCAL', 'HIBRIDO'] as const) {
         manda(fuente)
@@ -147,15 +151,27 @@ describe('PlanWinbackJob.runNow', () => {
       expect(sendSpy).not.toHaveBeenCalled()
     })
 
-    it('apagado, como develop: ni lee la oferta ni el estado común, y sale', async () => {
-      mockPrisma.venueFeature.findMany.mockResolvedValue([vfRow()])
-      const estado = manda('LOCAL')
-      const oferta = conPro('RETIRADO')
+    it('la oferta vigente se lee una sola vez por pasada', async () => {
+      mockPrisma.venueFeature.findMany.mockResolvedValue([vfRow(), vfRow({ id: 'vf2', venueId: 'v2' })])
+      const oferta = conPro('EN_VENTA')
+      manda('NINGUNO')
       await new PlanWinbackJob().runNow()
-      expect(sendSpy).toHaveBeenCalledTimes(1)
-      expect(estado).not.toHaveBeenCalled()
-      expect(oferta).not.toHaveBeenCalled()
+      expect(sendSpy).toHaveBeenCalledTimes(2)
+      expect(oferta).toHaveBeenCalledTimes(1)
     })
+
+    it.each([false, true])(
+      'interruptor %s, oferta v1 y sin contratos nuevos, como develop: no lee el estado común y sale',
+      async listos => {
+        mockListos = listos
+        mockPrisma.venueFeature.findMany.mockResolvedValue([vfRow()])
+        const estado = manda('LOCAL')
+        jest.spyOn(nombres, 'vigenteV2ParaMostrar').mockResolvedValue(null)
+        await new PlanWinbackJob().runNow()
+        expect(sendSpy).toHaveBeenCalledTimes(1)
+        expect(estado).not.toHaveBeenCalled()
+      },
+    )
   })
 
   it('sends to multiple eligible venues', async () => {

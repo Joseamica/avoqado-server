@@ -3,7 +3,6 @@ import type { Prisma } from '@prisma/client'
 import { normalizeLegacyActivityActor } from '@/lib/activityAuditActor'
 import prisma from '@/utils/prismaClient'
 import { ConflictError, NotFoundError } from '@/errors/AppError'
-import { PLANES_LIBRES_LISTOS } from '@/services/billing/planesLibresListos'
 import { GRACIA_DIAS } from '@/services/planesLibres/planQueManda'
 import { stripe, STRIPE_DENTRO_DEL_CANDADO as options } from '@/services/stripe.service'
 import { operacionSinNadaEnStripe, recordedStripeWrite } from './hybridProvider'
@@ -153,10 +152,10 @@ export async function cerrarIntentoEnLaBase(
 export async function reconcileHybridPurchase(venueId: string, purchaseId: string) {
   let purchase = await prisma.hybridPurchase.findUnique({ where: { id: purchaseId, venueId } })
   if (!purchase) throw new NotFoundError('Compra no encontrada.')
-  if (PLANES_LIBRES_LISTOS && ['EXPIRED', 'CANCELLED'].includes(purchase.status)) {
+  if (['EXPIRED', 'CANCELLED'].includes(purchase.status)) {
     // Ola r5 (C, Codex b1e r3 #4): un contrato que quedó vivo bajo una compra ya cerrada (el cruce de aprovisionar con cancelar, antes
     // del candado de la ola r5) se termina aquí. El estado final de la compra no cambia (lo garantiza su disparador). Sólo los v2
-    // (`planId`) con planes libres prendido: los v1 y el interruptor apagado, como develop.
+    // (`planId`): los v1, como develop. Ola r9 (B, Codex r7 #2): lo decide el contrato v2, no el interruptor.
     // Ola r6 (L): el cierre correctivo deja su rastro en la bitácora, en la misma transacción.
     const estadoDeLaCompra = purchase.status
     const terminados = await prisma.$transaction(async tx => {
@@ -303,16 +302,15 @@ import logger from '@/config/logger'
 export async function reconcileHybridBatch() {
   // Ola r5 (C): una compra cerrada con un contrato v2 vivo (el conciliador lo termina). Ola r8 (A, Codex b1e r6 #1): y una entregada cuyo
   // contrato v2 terminó hace menos que la gracia: una renovación que Stripe cobró con el aviso perdido se entrega por la entrega de
-  // siempre o, si ya no se puede, abre su caso de dinero. Apagado, como develop.
-  const deV2: Prisma.HybridPurchaseWhereInput[] = PLANES_LIBRES_LISTOS
-    ? [
-        { status: { in: ['CANCELLED', 'EXPIRED'] }, contracts: { some: { endedAt: null, planId: { not: null } } } },
-        {
-          status: 'COMPLETED',
-          contracts: { some: { planId: { not: null }, endedAt: { gte: new Date(Date.now() - GRACIA_DIAS * 86_400_000) } } },
-        },
-      ]
-    : []
+  // siempre o, si ya no se puede, abre su caso de dinero. Ola r9 (B, Codex r7 #2): sólo compras con un contrato v2, con el interruptor
+  // apagado o prendido; sin contratos v2 no hay ninguna y el lote es el de develop.
+  const deV2: Prisma.HybridPurchaseWhereInput[] = [
+    { status: { in: ['CANCELLED', 'EXPIRED'] }, contracts: { some: { endedAt: null, planId: { not: null } } } },
+    {
+      status: 'COMPLETED',
+      contracts: { some: { planId: { not: null }, endedAt: { gte: new Date(Date.now() - GRACIA_DIAS * 86_400_000) } } },
+    },
+  ]
   const rows = await retry(
     () =>
       prisma.hybridPurchase.findMany({

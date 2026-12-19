@@ -45,6 +45,11 @@ jest.mock('@/services/planesLibres/entregaDePlan', () => ({
   antesDeEntregarUnPlan: (...a: unknown[]) => antes(...a),
   entregarElCambioDePlan: (...a: unknown[]) => cambio(...a),
 }))
+const finGracia = jest.fn()
+jest.mock('@/services/planesLibres/planQueManda', () => ({
+  ...jest.requireActual('@/services/planesLibres/planQueManda'),
+  finDeLaGraciaPagada: (...a: unknown[]) => finGracia(...a),
+}))
 import { reconcileHybridInvoice } from '@/services/launchCampaigns/hybridDelivery.service'
 import { contratosV2DeOrigenTerminados } from '@/services/planesLibres/entregaDePlan'
 
@@ -156,7 +161,10 @@ function arrange(purchase: ReturnType<typeof compra>, invoiceId = 'in_renewal', 
   prismaMock.hybridRedemption.findMany.mockResolvedValue([])
   prismaMock.venueFeature.updateMany.mockResolvedValue({ count: 0 })
   prismaMock.activityLog.create.mockResolvedValue({})
+  prismaMock.hybridBillingOperation.createMany.mockResolvedValue({ count: 1 })
+  prismaMock.hybridBillingOperation.updateMany.mockResolvedValue({ count: 0 })
   retrieveInvoice.mockResolvedValue(factura(invoiceId, estado))
+  finGracia.mockReset().mockResolvedValue(null)
   funding.mockResolvedValue({ funded: '578.84', refunded: '0', disputed: false, impaired: false, creditLoss: '0' })
   execute.mockReset().mockResolvedValue(0)
   settle.mockReset().mockResolvedValue(undefined)
@@ -189,17 +197,14 @@ describe('E3 · suscripción cancelada por Stripe (decisión 5, R21)', () => {
     arrange(compra(), 'in_renewal', 'open')
     retrieveSub.mockResolvedValue(sub('canceled'))
     const hasta = new Date(Date.now() + 2 * 86_400_000)
-    prismaMock.capabilityGrant.findFirst.mockResolvedValue({ endsAt: hasta })
-    // Menor 1 de la revisión: sus concesiones siguen hasta el fin de la gracia, así que no es ENDED.
+    finGracia.mockResolvedValue(hasta)
+    // Menor 1 de la revisión: sigue hasta el fin de la gracia, así que no es ENDED. Ola r8 (B) y r9 (B): la gracia la dan sus periodos
+    // pagados (el lector común), con el interruptor apagado o prendido.
     await expect(reconcileHybridInvoice('venue', 'purchase', 'in_renewal')).resolves.toEqual({
       status: 'GRACE_PERIOD',
       accessUntil: hasta.toISOString(),
     })
-    expect(prismaMock.capabilityGrant.findFirst).toHaveBeenCalledWith({
-      where: { venueId: 'venue', contractId: { in: ['c1'] }, revokedAt: null },
-      orderBy: { endsAt: 'desc' },
-      select: { endsAt: true },
-    })
+    expect(finGracia).toHaveBeenCalledWith('venue', 'sub', expect.any(Date))
     expect(terminoContratos()).toBe(false)
     expect(prismaMock.capabilityGrant.updateMany).not.toHaveBeenCalled()
     expect(execute).not.toHaveBeenCalled()
@@ -208,7 +213,6 @@ describe('E3 · suscripción cancelada por Stripe (decisión 5, R21)', () => {
   it('la misma renovación sin pagar cuando la gracia ya pasó: ENDED (ya no da acceso), sin tocar nada', async () => {
     arrange(compra(), 'in_renewal', 'open')
     retrieveSub.mockResolvedValue(sub('canceled'))
-    prismaMock.capabilityGrant.findFirst.mockResolvedValue({ endsAt: new Date(Date.now() - 1000) })
     await expect(reconcileHybridInvoice('venue', 'purchase', 'in_renewal')).resolves.toEqual({ status: 'ENDED' })
     expect(terminoContratos()).toBe(false)
     expect(prismaMock.capabilityGrant.updateMany).not.toHaveBeenCalled()
@@ -250,7 +254,8 @@ describe('E3 · suscripción cancelada por Stripe (decisión 5, R21)', () => {
 })
 
 describe('E3 · la primera factura de un plan v2 cambia el plan en la misma transacción', () => {
-  it('los candados del plan van antes de la fila de la compra; el cambio recibe plan, apunte, «quién se queda» y el tope de antes', async () => {
+  // Ola r9 (C): «quién se queda» ya no viaja en el cambio: lo lee la entrega del contrato que manda (`seleccionPorAplicar`).
+  it('los candados del plan van antes de la fila de la compra; el cambio recibe plan, apunte y el tope de antes', async () => {
     arrange(compra({ status: 'PAID' }), 'in_first')
     retrieveSub.mockResolvedValue(sub('active'))
     await expect(reconcileHybridInvoice('venue', 'purchase', 'in_first')).resolves.toMatchObject({ status: 'ACTIVE' })
@@ -264,7 +269,6 @@ describe('E3 · la primera factura de un plan v2 cambia el plan en la misma tran
       planId: 'BASICO_2',
       staffId: 'staff',
       cobroAlVencerId: 'apunte',
-      keepStaffVenueIds: ['sv_ana'],
       origenes: [],
       topeAntes: 5,
     })

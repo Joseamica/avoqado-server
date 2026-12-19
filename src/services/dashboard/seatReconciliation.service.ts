@@ -348,12 +348,10 @@ export async function executeSeatReconciliation(
     // An explicit choice (the one a hybrid checkout carried) wins over the pending one; empty means "none given". Codex b1b r31 #5: not
     // under a LOCAL contract: it was made for what that purchase left (Free), and would turn off someone who fits in the prueba.
     // C1 (r7 #10, r9 #6): under a LOCAL contract, the choice that contract carries (once), read from the contract that gave this cap.
-    // Ola r8 (C, Codex coherencia r6 #1): under a v2 card plan (planes libres on), after an explicit choice, the one its purchase carried
-    // (once): bought under an unlimited courtesy, the delivery trimmed nobody and the choice waits for the courtesy to end.
-    const sel =
-      nuevo?.fuente === 'LOCAL' || (nuevo?.fuente === 'HIBRIDO' && !options.keepStaffVenueIds?.length)
-        ? await seleccionPorAplicar(tx, nuevo)
-        : null
+    // Ola r8 (C, Codex coherencia r6 #1): under a v2 card plan, after an explicit choice, the one its purchase carried (once): bought
+    // under an unlimited courtesy, the delivery trimmed nobody and the choice waits for the courtesy to end. Ola r9 (Minor 2 of the r8
+    // review): an explicit choice that wins over it also settles it (marked below), so a later pass without one won't apply it on top.
+    const sel = nuevo?.fuente === 'LOCAL' || nuevo?.fuente === 'HIBRIDO' ? await seleccionPorAplicar(tx, nuevo) : null
     const keep =
       nuevo?.fuente === 'LOCAL'
         ? (sel?.keep ?? [])
