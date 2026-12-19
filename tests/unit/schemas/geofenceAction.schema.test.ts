@@ -22,3 +22,30 @@ describe('acción de la geovalla', () => {
     }
   })
 })
+
+// hz:1d254750:D1 · lo que la regla no guarda se rechaza en vez de tirarse en silencio.
+describe('lo que la geovalla todavía no guarda', () => {
+  it('🔴 horario, «DWELL» y varias terminales se rechazan al crear y al editar, en español', () => {
+    const casos = [
+      { activeFrom: '09:00', activeUntil: '18:00' },
+      { activeDaysOfWeek: [1] },
+      { triggerType: 'DWELL' },
+      { terminalIds: ['a', 'b'] },
+    ]
+    for (const extra of casos) {
+      for (const r of [
+        createGeofenceRuleSchema.safeParse({ body: { ...base, action: 'LOCK', ...extra } }),
+        updateGeofenceRuleSchema.safeParse({ body: extra }),
+      ]) {
+        expect(r.success).toBe(false)
+        if (!r.success) expect(r.error.issues[0].message).toMatch(/^(La geovalla|El disparador|Una geovalla)/)
+      }
+    }
+  })
+
+  it('control — una terminal o ninguna sigue pasando', () => {
+    expect(crear('LOCK').success).toBe(true)
+    expect(createGeofenceRuleSchema.safeParse({ body: { ...base, action: 'LOCK', terminalIds: ['t1'] } }).success).toBe(true)
+    expect(updateGeofenceRuleSchema.safeParse({ body: { terminalIds: [] } }).success).toBe(true)
+  })
+})
