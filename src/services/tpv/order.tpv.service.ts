@@ -5,6 +5,7 @@ import { cobradoQueCubreEnTx } from '@/services/shared/saldoReabiertoAlReembolsa
 import { writeLegacyActivityAuditTx } from '@/services/activityAudit.service'
 import { esLlaveDeRonda } from '../mobile/llaveDeRonda'
 import prisma from '../../utils/prismaClient'
+import { findCustomerIdByPhone } from '../public/customerPhoneLookup'
 import { withDeadlockRetry } from '../../utils/serializableRetry'
 import { AreaTicketInventoryReservationStatus, Order, OrderStatus, PaymentStatus, Prisma } from '@prisma/client'
 import {
@@ -5010,9 +5011,11 @@ export async function createAndAddCustomerToOrder(
   }
 
   if (customerData.phone) {
-    const existingByPhone = await prisma.customer.findUnique({
-      where: { venueId_phone: { venueId, phone: customerData.phone } },
-    })
+    // hz:575c6f3a:D2: también el mismo número escrito de otra forma («+52 55…», con espacios), como el alta del panel.
+    const existingByPhone =
+      (await prisma.customer.findUnique({
+        where: { venueId_phone: { venueId, phone: customerData.phone } },
+      })) ?? (await findCustomerIdByPhone(prisma, venueId, customerData.phone))
     if (existingByPhone) {
       throw new BadRequestError('Ya existe un cliente con ese teléfono en esta sucursal')
     }
