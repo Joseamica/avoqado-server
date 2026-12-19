@@ -414,7 +414,7 @@ export async function mandarAviso(
  * vez por renovación aunque Stripe mande el aviso dos veces (la fila única del día del fin). Sólo si esa suscripción es la obligación
  * del negocio y su periodo ya terminó y sigue en sus 3 días (ola E r4: aunque una cortesía dé acceso). 🔴 Estricto: con una lectura incompleta del plan
  * lanza y no registra nada (el aviso de Stripe se reintenta). `true` sólo si esta llamada lo mandó. `ciclo` (ola r7, B): el inicio del
- * periodo de la factura rechazada, cuando quien llama la leyó.
+ * periodo de la factura rechazada (`cicloDeLaFactura`); el webhook y el conciliador siempre lo pasan y, sin él, no llaman.
  */
 export async function avisarRenovacionFallida(subscriptionId: string, ahora: Date = new Date(), ciclo?: Date): Promise<boolean> {
   const contrato = await prisma.hybridContract.findFirst({

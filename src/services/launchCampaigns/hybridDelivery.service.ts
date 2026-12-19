@@ -14,6 +14,7 @@ import { executeSeatReconciliation } from '@/services/dashboard/seatReconciliati
 import { settleBasicSeats, settleSeatsAfterHybridDelivery, unsettledCheckoutSeatChoice } from './hybridSeats'
 import { isBasicPlanDefinition } from './basicPlanAccess'
 import { finDelSegundoDeLaFrontera } from './hybridPlanCatchUp'
+import { cicloDeLaFactura } from './cicloDeLaFactura'
 import { detectarPagadaAparteDespues } from '@/services/billing/pagadaAparteQueElPlanDa'
 import { PLANES_LIBRES_LISTOS } from '@/services/billing/planesLibresListos'
 import { cobroEnCursoSiVencio, GRACIA_DIAS, TIMEOUT_CON_ESPERA_DEL_CANDADO_MS } from '@/services/planesLibres/planQueManda'
@@ -131,17 +132,11 @@ async function reconcileInvoice(venueId: string, purchaseId: string, invoiceId: 
   if (invoice.status !== 'paid') return { status: 'PAYMENT_PENDING' }
   if (invoice.lines.has_more || sub.items.has_more || invoice.amount_remaining !== 0) throw mismatch()
   const previous = await prisma.hybridPaymentPeriod.findUnique({ where: { stripeInvoiceId: invoiceId } })
-  const recurring = invoice.lines.data.filter(line => line.parent?.subscription_item_details?.subscription_item)
-  if (
-    !recurring.length ||
-    recurring.length > 8 ||
-    recurring.some(line => line.parent?.subscription_item_details?.proration || line.quantity !== 1 || line.amount <= 0)
-  )
-    throw mismatch()
+  // Ola r7 (ronda 1, B): el ciclo, con el MISMO lector que el conciliador y el webhook del cobro rechazado.
+  const ciclo = cicloDeLaFactura(invoice)
+  if (!ciclo) throw mismatch()
+  const { renglones: recurring, inicio: start, fin: end } = ciclo
   if (invoiceId === purchase.initialInvoiceId && recurring.length !== quote.lines.length) throw mismatch()
-  const start = recurring[0].period.start
-  const end = recurring[0].period.end
-  if (end <= start || recurring.some(line => line.period.start !== start || line.period.end !== end)) throw mismatch()
   const history = previous
     ? []
     : await prisma.hybridContract.findMany({

@@ -529,6 +529,8 @@ describe('(ola r6, A) la renovación rechazada con el aviso de Stripe perdido', 
   const renglon = (o: Record<string, unknown> = {}) => ({
     parent: { subscription_item_details: { subscription_item: 'si_1', proration: false } },
     period: { start: CICLO, end: CICLO + 30 * 86_400 },
+    quantity: 1,
+    amount: 58_000,
     ...o,
   })
   const factura = (extra: Record<string, unknown> = {}) =>
@@ -592,6 +594,20 @@ describe('(ola r6, A) la renovación rechazada con el aviso de Stripe perdido', 
       { data: [renglon()], has_more: true },
       { data: [] },
       undefined,
+    ]) {
+      lote()
+      factura({ lines })
+      await reconcileHybridBatch()
+    }
+    expect(mockAvisar).not.toHaveBeenCalled()
+  })
+
+  it('ola r7 (ronda 1, B): con el mismo lector que la entrega, tampoco con otra cantidad, importe en cero o más de 8 renglones', async () => {
+    prismaMock.hybridContract.findFirst.mockResolvedValue({ stripeSubscriptionId: 'sub' })
+    for (const lines of [
+      { data: [renglon({ quantity: 2 })] },
+      { data: [renglon({ amount: 0 })] },
+      { data: Array.from({ length: 9 }, () => renglon()) },
     ]) {
       lote()
       factura({ lines })

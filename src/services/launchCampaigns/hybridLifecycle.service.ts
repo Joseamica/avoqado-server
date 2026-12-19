@@ -8,6 +8,7 @@ import { stripe, STRIPE_DENTRO_DEL_CANDADO as options } from '@/services/stripe.
 import { operacionSinNadaEnStripe, recordedStripeWrite } from './hybridProvider'
 import { cerrarCompraVencidaDeApunte, provisionHybridPurchase } from './hybridProvision.service'
 import { reconcileHybridInvoice } from './hybridDelivery.service'
+import { cicloDeLaFactura } from './cicloDeLaFactura'
 import { endLapsedHybridContracts } from './hybridSeats'
 
 const idOf = (value: string | { id: string } | null | undefined) => (typeof value === 'string' ? value : value?.id)
@@ -386,20 +387,10 @@ export async function avisarSiStripeLaRechazo(venueId: string, purchaseId: strin
   const sigueSinPagar = factura?.status === 'open' || factura?.status === 'uncollectible'
   if (!factura || factura.billing_reason !== 'subscription_cycle' || !sigueSinPagar || !factura.attempted) return false
   if (!(factura.attempt_count > 0)) return false
-  // Ola r7 (B, Astra): el ciclo de ESA factura, leído como lo lee la entrega (`reconcileInvoice`: renglones de la suscripción, sin
-  // prorrateos, todos con el mismo periodo). El aviso sólo sale si es la renovación que la obligación espera; sin esa evidencia, nada
-  // (la falta de evidencia nunca ofrece otro cargo).
-  const renglones = factura.lines?.data?.filter(l => l.parent?.subscription_item_details?.subscription_item) ?? []
-  const inicio = renglones[0]?.period?.start
-  const fin = renglones[0]?.period?.end
-  if (
-    factura.lines?.has_more ||
-    !inicio ||
-    !fin ||
-    fin <= inicio ||
-    renglones.some(l => l.parent?.subscription_item_details?.proration || l.period?.start !== inicio || l.period?.end !== fin)
-  )
-    return false
+  // Ola r7 (B, Astra; ronda 1): el ciclo de ESA factura con el MISMO lector que la entrega y el webhook (`cicloDeLaFactura`). El aviso
+  // sólo sale si es la renovación que la obligación espera; sin esa evidencia, nada (la falta de evidencia nunca ofrece otro cargo).
+  const ciclo = cicloDeLaFactura(factura)
+  if (!ciclo) return false
   const { avisarRenovacionFallida } = await import('@/services/planesLibres/avisosDelPlan.service')
-  return avisarRenovacionFallida(sub.id, new Date(), new Date(inicio * 1000))
+  return avisarRenovacionFallida(sub.id, new Date(), new Date(ciclo.inicio * 1000))
 }

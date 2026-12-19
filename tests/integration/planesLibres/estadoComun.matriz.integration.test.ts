@@ -934,6 +934,8 @@ const rechazada = (inicio: Date, extra: Record<string, unknown> = {}) => ({
       {
         parent: { subscription_item_details: { subscription_item: 'si_renovacion', proration: false } },
         period: { start: inicio.getTime() / 1000, end: inicio.getTime() / 1000 + 30 * 86_400 },
+        quantity: 1,
+        amount: 58_000,
       },
     ],
   },

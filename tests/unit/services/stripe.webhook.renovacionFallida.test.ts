@@ -32,11 +32,20 @@ jest.mock('@/services/planesLibres/avisosDelPlan.service', () => ({ avisarRenova
 import prisma from '@/utils/prismaClient'
 import { handleStripeWebhookEvent } from '@/services/stripe.webhook.service'
 
-const fallida = (billing_reason: string) =>
+/** El inicio del ciclo que no se pudo cobrar (su renglón de la suscripción). */
+const CICLO = 1_798_000_000
+const renglon = (o: Record<string, unknown> = {}) => ({
+  parent: { subscription_item_details: { subscription_item: 'si_1', proration: false } },
+  period: { start: CICLO, end: CICLO + 30 * 86_400 },
+  quantity: 1,
+  amount: 58_000,
+  ...o,
+})
+const fallida = (billing_reason: string, lines: unknown = { data: [renglon()], has_more: false }) =>
   ({
     id: 'evt_fallo',
     type: 'invoice.payment_failed',
-    data: { object: { id: 'in_1', billing_reason, parent: { subscription_details: { subscription: 'sub_v2' } } } },
+    data: { object: { id: 'in_1', billing_reason, parent: { subscription_details: { subscription: 'sub_v2' } }, lines } },
   }) as never
 
 beforeEach(() => {
@@ -50,8 +59,35 @@ beforeEach(() => {
 it('la renovación fallida de una suscripción híbrida: la compra la procesa y después sale el aviso', async () => {
   await handleStripeWebhookEvent(fallida('subscription_cycle'))
   expect(mockHibrido).toHaveBeenCalled()
-  expect(mockAvisar).toHaveBeenCalledWith('sub_v2')
+  // Ola r7 (ronda 1, B): con el ciclo de ESA factura, para que el aviso sólo salga por la renovación que la obligación espera.
+  expect(mockAvisar).toHaveBeenCalledWith('sub_v2', expect.any(Date), new Date(CICLO * 1000))
   expect(mockHibrido.mock.invocationCallOrder[0]).toBeLessThan(mockAvisar.mock.invocationCallOrder[0])
+})
+
+it('ola r7 (ronda 1, B): sin la evidencia del ciclo que exigen la entrega y el conciliador, no manda el aviso', async () => {
+  for (const lines of [
+    { data: [renglon(), renglon({ parent: { subscription_item_details: { subscription_item: 'si_2', proration: true } } })] },
+    { data: [renglon(), renglon({ period: { start: CICLO - 86_400, end: CICLO + 29 * 86_400 } })] },
+    { data: [renglon({ quantity: 2 })] },
+    { data: [renglon()], has_more: true },
+    { data: [] },
+    null,
+  ])
+    await handleStripeWebhookEvent(fallida('subscription_cycle', lines))
+  expect(mockHibrido).toHaveBeenCalledTimes(6)
+  expect(mockAvisar).not.toHaveBeenCalled()
+})
+
+it('ola r7 (ronda 1, B): un aviso con la forma vieja del endpoint de planes (2020-03-02) lleva el mismo ciclo', async () => {
+  const vieja = {
+    subscription_item: 'si_1',
+    proration: false,
+    period: { start: CICLO, end: CICLO + 30 * 86_400 },
+    quantity: 1,
+    amount: 58_000,
+  }
+  await handleStripeWebhookEvent(fallida('subscription_cycle', { data: [vieja], has_more: false }))
+  expect(mockAvisar).toHaveBeenCalledWith('sub_v2', expect.any(Date), new Date(CICLO * 1000))
 })
 
 it('una factura que no es de renovación (el primer cobro, un cambio de plan) no manda este aviso', async () => {

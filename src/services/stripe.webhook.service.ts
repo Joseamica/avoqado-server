@@ -1,4 +1,5 @@
 import { handleHybridStripeEvent } from './launchCampaigns/hybridLifecycle.service'
+import { cicloDeLaFactura } from './launchCampaigns/cicloDeLaFactura'
 import { daAcceso, type FilaConVentana } from './access/ventanaDeAcceso'
 import { programarCierreDelAltaPorAviso } from './onboarding/altaPorAvisoDeStripe'
 /**
@@ -1967,9 +1968,12 @@ export async function handleStripeWebhookEvent(event: Stripe.Event, opts?: { cla
     if (event.type === 'invoice.payment_failed') {
       const factura = event.data.object as Stripe.Invoice
       const suscripcion = invoiceSubscriptionId(factura)
-      if (factura.billing_reason === 'subscription_cycle' && suscripcion) {
+      // Ola r7 (ronda 1, B): con la MISMA evidencia del ciclo que la entrega y el conciliador (`cicloDeLaFactura`); el aviso sólo sale
+      // si es la renovación que la obligación espera. Sin esa evidencia, no hay aviso (y nunca otro cargo).
+      const ciclo = cicloDeLaFactura(factura)
+      if (factura.billing_reason === 'subscription_cycle' && suscripcion && ciclo) {
         const { avisarRenovacionFallida } = await import('./planesLibres/avisosDelPlan.service')
-        await avisarRenovacionFallida(suscripcion)
+        await avisarRenovacionFallida(suscripcion, new Date(), new Date(ciclo.inicio * 1000))
       }
     }
 
