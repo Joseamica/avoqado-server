@@ -1863,7 +1863,8 @@ export async function handleStripeWebhookEvent(event: Stripe.Event, opts?: { cla
     logger.info('🎯 Processing webhook event', { type: event.type, id: event.id, webhookEventId })
 
     // Process event based on type
-    if (!(await handleHybridStripeEvent(event)))
+    const hibrido = await handleHybridStripeEvent(event)
+    if (!hibrido)
       switch (event.type) {
         case 'customer.subscription.created':
           // Handle new subscription created (immediate payment, no trial)
@@ -1965,7 +1966,9 @@ export async function handleStripeWebhookEvent(event: Stripe.Event, opts?: { cla
     // Planes libres E9: la renovación de un plan v2 no se pudo cobrar → COBRO_FALLIDO con «Pagar ahora», una vez por renovación. Va
     // después de que la compra híbrida procesó la factura. Estricto: si no se puede decidir, el evento queda FAILED y lo vuelve a correr
     // `stripe-webhook-reconciliation` (Stripe no reintenta: el controlador le contesta 200), a lo más STRIPE_WEBHOOK_MAX_RETRIES (5) veces.
-    if (event.type === 'invoice.payment_failed') {
+    // Ola r12 (A, Codex r10 #1): sólo si la compra híbrida manejó la factura (un contrato v2 siempre es híbrido). Una renovación
+    // clásica no consulta nada nuevo: un fallo ahí la dejaría FAILED y el reintento repetiría su aviso clásico.
+    if (hibrido && event.type === 'invoice.payment_failed') {
       const factura = event.data.object as Stripe.Invoice
       const suscripcion = invoiceSubscriptionId(factura)
       // Ola r7 (ronda 1, B): con la MISMA evidencia del ciclo que la entrega y el conciliador (`cicloDeLaFactura`); el aviso sólo sale

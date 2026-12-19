@@ -100,3 +100,12 @@ it('si el aviso no se puede decidir (lectura incompleta del plan), el evento fal
   mockAvisar.mockRejectedValue(new Error('No pudimos leer completo el plan'))
   await expect(handleStripeWebhookEvent(fallida('subscription_cycle'))).rejects.toThrow('No pudimos leer completo el plan')
 })
+
+it('🔴 ola r12 (A, Codex r10 #1): la renovación fallida de una suscripción CLÁSICA no consulta lo v2; un fallo ahí no la repite', async () => {
+  mockHibrido.mockResolvedValue(false) // la compra híbrida no la conoce: la procesa el camino clásico
+  mockAvisar.mockRejectedValue(new Error('la consulta v2 falló'))
+  ;(prisma.venueFeature.findFirst as jest.Mock).mockResolvedValue(null)
+  await expect(handleStripeWebhookEvent(fallida('subscription_cycle'))).resolves.toBeUndefined()
+  expect(mockAvisar).not.toHaveBeenCalled()
+  expect(prisma.webhookEvent.update).toHaveBeenCalledWith(expect.objectContaining({ data: expect.objectContaining({ status: 'SUCCESS' }) }))
+})

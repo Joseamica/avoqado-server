@@ -963,6 +963,8 @@ describe('E3 · la entrega de BASICO_2', () => {
       payments.set(factura.id, [])
       Object.assign(c.sub, { status: abierta ? 'past_due' : 'canceled', latest_invoice: factura })
       await reconcileHybridInvoice(venueId, c.purchaseId, factura.id)
+      // Ola r12 (A): el webhook sólo manda este aviso si la compra híbrida manejó la factura; la de un contrato v2 siempre la maneja.
+      await expect(handleHybridStripeEvent({ type: 'invoice.payment_failed', data: { object: factura } } as never)).resolves.toBe(true)
 
       mockListos = prendido
       mockVigente = prendido ? { number: c.numero, versionId, definition: definicionV2DePrueba(), respaldo: false } : null
