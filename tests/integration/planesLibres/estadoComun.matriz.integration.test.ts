@@ -1068,7 +1068,15 @@ describe('ola r6 · B: una suscripción que Stripe canceló con su periodo pagad
     const sub = await suscripcionDelBasico(venueId, finDelPeriodo)
     // Con la renovación viva, la cotización la reemplaza y acredita lo no usado (R31): no frena.
     await expect(exigirQueSeCobreHoy(prisma, venueId, 'PREMIUM', new Date(), [sub])).resolves.toBeUndefined()
+    // Ola r7 (G): tres toques a una función que su plan no trae: con la renovación viva, «Sube a…» se ofrece.
+    const cerrada = PREMIUM.features.find(f => !BASICO.features.includes(f) && f !== 'COMMISSIONS')!
+    await prisma.toqueDeFuncionCerrada.createMany({
+      data: [1, 2, 3].map(h => ({ venueId, featureCode: cerrada, createdAt: new Date(Date.now() - h * 3_600_000) })),
+    })
+    expect((await ver(venueId)).botones).toContain('SUBE_A')
     await stripeLaCancelo(sub)
+    // Sobre los días pagados otro plan da 409 (abajo): «Tu plan» ya no ofrece «Sube a…».
+    expect((await ver(venueId)).botones).not.toContain('SUBE_A')
 
     // Cancelada en Stripe ya no hay suscripción que reemplazar ni crédito: cobrar hoy el otro plan pagaría dos veces esos días y la
     // entrega se los quitaría. Se rechaza antes de cobrar (la cotización y la aceptación pasan por aquí).

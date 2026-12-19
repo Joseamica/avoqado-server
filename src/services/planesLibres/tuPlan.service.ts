@@ -246,10 +246,16 @@ export async function loDeLaTarjeta(
     }
   }
 
-  const subeA = await sugerenciaDeSubida(venueId, ahora).catch(error => {
-    logger.warn('Tu plan: sin «Sube a…» (la sugerencia falló)', { venueId, error })
-    return null
-  })
+  // Ola r6 (B, b1e r4 #1, R21): un periodo pagado con tarjeta que ya no se renueva (la cobranza de Stripe la canceló, o una baja
+  // programada) es cobertura sin obligación, no tarjeta automática.
+  const pagadoSinRenovar = !ob && nuevo?.fuente === 'HIBRIDO' && !!fin && fin > ahora ? fin : null
+  // Ola r7 (G): otro plan no se compra sobre los días pagados (409 PLAN_PAGADO_VIGENTE): no se ofrece «Sube a…» ni se calcula.
+  const subeA = pagadoSinRenovar
+    ? null
+    : await sugerenciaDeSubida(venueId, ahora).catch(error => {
+        logger.warn('Tu plan: sin «Sube a…» (la sugerencia falló)', { venueId, error })
+        return null
+      })
   // Menor #9: mientras la tarjeta se cobra (la guardada o la renovación de su suscripción), ni transferencia ni «Ya te pagué».
   const cobrando = ob?.estado === 'COBRANDO'
   const botones: BotonDeTuPlan[] = [
@@ -265,9 +271,6 @@ export async function loDeLaTarjeta(
   let mensajeDelCobro: string | null = null
   let cobroFallido: LoDeLaTarjeta['cobroFallido'] = null
   const el = ob?.seCobraEl ?? null
-  // Ola r6 (B, b1e r4 #1, R21): un periodo pagado con tarjeta que ya no se renueva (la cobranza de Stripe la canceló, o una baja
-  // programada) es cobertura sin obligación, no tarjeta automática.
-  const pagadoSinRenovar = !ob && nuevo?.fuente === 'HIBRIDO' && !!fin && fin > ahora ? fin : null
   const tz = (el && (noPudimosCobrar || (conApunte && ob?.estado === 'AL_DIA'))) || pagadoSinRenovar ? await zonaDe(venueId) : undefined
   if (el && ob?.hasta && noPudimosCobrar) {
     // Las fechas del cobro que no pasó: las de la obligación (su periodo, aunque una cortesía dé acceso).
