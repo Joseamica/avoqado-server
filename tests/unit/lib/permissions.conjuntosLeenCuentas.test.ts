@@ -1,10 +1,11 @@
 import { readFileSync } from 'fs'
 import path from 'path'
-import { INDIVIDUAL_PERMISSIONS_BY_RESOURCE, evaluatePermissionList } from '@/lib/permissions'
+import { INDIVIDUAL_PERMISSIONS_BY_RESOURCE, concedeConDependencias, evaluatePermissionList } from '@/lib/permissions'
 
 // Un conjunto de permisos REEMPLAZA al rol, así que no recibe `orders:read-all` por los defaults. La migración se lo agrega a
-// todo conjunto que hoy conceda `orders:read` o `payments:read` (por sí, por dependencia o por comodín). Esta prueba ata la lista escrita en el
-// SQL al evaluador real: si mañana un permiso nuevo implica `orders:read`, truena hasta que la migración lo traiga.
+// todo conjunto que entonces concedía `orders:read` o `payments:read` (por sí, por dependencia o por comodín). Esta prueba ata la lista escrita
+// en el SQL al cálculo con el que se aplicó (`concedeConDependencias`): desde hz:58b9ff48:D2 un conjunto es lista exacta y ya no suma
+// dependencias, pero la migración ya corrió con aquel cálculo y no se edita.
 const SQL = path.join(__dirname, '../../../prisma/migrations/20261130200000_orders_read_all_en_conjuntos/migration.sql')
 
 function listaDelSql(): string[] {
@@ -24,7 +25,7 @@ function concedenHoy(): string[] {
     for (const p of lista) universo.add(p)
   }
   // Las dos puertas de las listas que recorta el permiso: `orders:read` (cuentas) y `payments:read` (cobros de la TPV).
-  return [...universo].filter(p => evaluatePermissionList([p], 'orders:read') || evaluatePermissionList([p], 'payments:read')).sort()
+  return [...universo].filter(p => concedeConDependencias([p], 'orders:read') || concedeConDependencias([p], 'payments:read')).sort()
 }
 
 // Lo que la concedía CUANDO se aplicó y hoy ya no: desde 4d (Codex código r1 #2) `tpv-orders:comp` dejó de implicar `orders:read`

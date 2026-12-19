@@ -1,4 +1,6 @@
-import { getEffectivePermissions } from '../../../src/lib/resolveEffectivePermissions'
+import { getEffectivePermissions, resolveStaffVenuePermissions } from '../../../src/lib/resolveEffectivePermissions'
+import { getEffectiveRolePermissions } from '../../../src/lib/permissions'
+import { SIN_PERMISOS } from '../../../src/lib/permisosDelRol'
 
 describe('getEffectivePermissions', () => {
   const rolePermissions = ['menu:read', 'orders:read', 'orders:create']
@@ -102,5 +104,43 @@ describe('getEffectivePermissions', () => {
     const result = getEffectivePermissions(staffVenue, rolePermissions)
 
     expect(result).toEqual(rolePermissions)
+  })
+})
+
+// hz:58b9ff48:D2: un Conjunto de Permisos es LISTA EXACTA, como un puesto desde «Permisos como Square»: la persona recibe lo que el
+// dueño marcó, nada más. Antes se le sumaban las dependencias del mapa viejo y le llegaban permisos que no se veían marcados.
+describe('resolveStaffVenuePermissions con Conjunto (lista exacta)', () => {
+  const conjunto = (permissions: string[]) => ({
+    role: 'CASHIER' as any,
+    permissionSetId: 'ps-1',
+    permissionSet: { id: 'ps-1', venueId: 'venue-1', name: 'Caja', description: null, permissions, color: null, createdBy: null } as any,
+  })
+
+  it('🔴 «Aplicar descuentos» no regala «Editar cuentas» ni nada que no se marcó', () => {
+    expect(resolveStaffVenuePermissions(conjunto(['discounts:apply']))).toEqual(['discounts:apply'])
+  })
+
+  it('🔴 «Reservas (todo)» no regala el check-in del kiosco si no se marcó', () => {
+    expect(resolveStaffVenuePermissions(conjunto(['reservations:*']))).toEqual(['reservations:*'])
+  })
+
+  it('«Todos los permisos» sigue siendo todo', () => {
+    expect(resolveStaffVenuePermissions(conjunto(['*:*']))).toEqual(['*:*'])
+  })
+
+  it('un conjunto vacío no se lee como «el servidor no mandó permisos» (las apps caerían al puesto)', () => {
+    expect(resolveStaffVenuePermissions(conjunto([]))).toEqual([SIN_PERMISOS])
+  })
+
+  it('no toca la lista guardada', () => {
+    const sv = conjunto(['orders:read'])
+    resolveStaffVenuePermissions(sv).push('x:y')
+    expect(sv.permissionSet.permissions).toEqual(['orders:read'])
+  })
+
+  it('sin Conjunto, manda el puesto como siempre', () => {
+    expect(resolveStaffVenuePermissions({ role: 'CASHIER' as any, permissionSetId: null, permissionSet: null })).toEqual(
+      getEffectiveRolePermissions('CASHIER' as any, null, null),
+    )
   })
 })

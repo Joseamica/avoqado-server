@@ -50,6 +50,7 @@ import prisma from '@/utils/prismaClient'
 import tpvRouter from '@/routes/tpv.routes'
 import { expandWildcards } from '@/lib/permissions'
 import { resolveStaffVenuePermissions } from '@/lib/resolveEffectivePermissions'
+import { SIN_PERMISOS } from '@/lib/permisosDelRol'
 
 const staffVenueFindUnique = (prisma as any).staffVenue.findUnique as jest.Mock
 const staffVenueFindFirst = (prisma as any).staffVenue.findFirst as jest.Mock
@@ -144,6 +145,29 @@ describe('GET /tpv/auth/permissions · la lista sale del rol VIGENTE, no del tok
 
     expect(r.status).toBe(403)
     expect(r.body.data).toBeUndefined()
+  })
+
+  // hz:58b9ff48:D2: la TPV recibía `resolvePermissions(conjunto)` y le sumaba lo que el dueño apagó. Ahora recibe la misma lista con la
+  // que autoriza el servidor, con los comodines abiertos en nombres literales (la terminal compara nombres exactos).
+  it('🔴 con Conjunto de Permisos: sus casillas tal cual, sin dependencias escondidas', async () => {
+    const conjunto = { id: 'set-1', venueId: VENUE, name: 'Cajera', permissions: ['orders:read', 'orders:update', 'payments:read'] }
+    staffVenueFindUnique.mockResolvedValue(miembro(StaffRole.CASHIER, { permissionSetId: 'set-1', permissionSet: conjunto }))
+
+    const r = await conTokenDe(StaffRole.CASHIER)
+
+    expect(r.status).toBe(200)
+    expect(r.body.data.permissions.sort()).toEqual(['orders:read', 'orders:update', 'payments:read'])
+    expect(r.body.data.permissions).not.toContain('products:read') // el cálculo viejo le sumaba «products:read» e «inventory:read»
+  })
+
+  it('con Conjunto vacío: «sin permisos», nunca una lista vacía que la TPV leería como «usa el puesto»', async () => {
+    const conjunto = { id: 'set-1', venueId: VENUE, name: 'Nada', permissions: [] }
+    staffVenueFindUnique.mockResolvedValue(miembro(StaffRole.CASHIER, { permissionSetId: 'set-1', permissionSet: conjunto }))
+
+    const r = await conTokenDe(StaffRole.CASHIER)
+
+    expect(r.status).toBe(200)
+    expect(r.body.data.permissions).toEqual([SIN_PERMISOS])
   })
 
   it('FORMA de la consulta: pide el rol, si sigue activo y si la persona sigue activa', async () => {

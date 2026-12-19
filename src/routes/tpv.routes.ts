@@ -47,8 +47,8 @@ import giftCardsTpvRoutes from './tpv/giftCards.tpv.routes'
 import campoTpvRouter from './campo.tpv.routes'
 import AppError from '../errors/AppError'
 import { getPromoterCashOut, withdrawAsPromoter } from '../services/dashboard/cash-out/cash-out.promoter.service'
-import { expandWildcards, resolvePermissions } from '../lib/permissions'
-import { conNombresViejosDeLaTerminal, listaDeLaTpv } from '../lib/permisosDelRol'
+import { conNombresViejosDeLaTerminal, listaDeLaTpv, literalesDeListaExacta } from '../lib/permisosDelRol'
+import { resolveStaffVenuePermissions } from '../lib/resolveEffectivePermissions'
 import { authenticateTokenMiddleware } from '../middlewares/authenticateToken.middleware'
 import * as kioskCheckInController from '../controllers/kiosk/kioskCheckIn.controller'
 import { checkFeatureAccess } from '../middlewares/checkFeatureAccess.middleware'
@@ -2959,9 +2959,10 @@ router.get('/auth/permissions', authenticateTokenMiddleware, async (req: Request
       // usando la lista vieja de esa misma persona (su respaldo sin red cae a lo guardado).
       expandedPermissions = []
     } else if (staffVenue.permissionSetId && staffVenue.permissionSet) {
-      // Permission set assigned: use its permissions directly
-      const resolvedPermissionsSet = resolvePermissions(staffVenue.permissionSet.permissions)
-      expandedPermissions = expandWildcards(Array.from(resolvedPermissionsSet))
+      // Conjunto de Permisos: su lista EXACTA (hz:58b9ff48:D2), la misma con la que autoriza el servidor, en nombres literales.
+      expandedPermissions = literalesDeListaExacta(
+        resolveStaffVenuePermissions({ role, permissionSetId: staffVenue.permissionSetId, permissionSet: staffVenue.permissionSet }),
+      )
     } else {
       // Sin Conjunto: los permisos del ROL con lo que el local AGREGÓ y lo que QUITÓ (`deniedPermissions`), por la regla
       // canónica `resolveStaffVenuePermissions` — la MISMA con la que el servidor autoriza.
