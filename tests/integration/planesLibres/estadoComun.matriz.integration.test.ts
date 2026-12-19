@@ -669,7 +669,8 @@ async function compraSinPagar(venueId: string, apunteId: string, aceptadaEn: Dat
     data: {
       venueId,
       quotedById: ids.staff,
-      quote: { schemaVersion: 1, featureCodes: [] },
+      // Ola r13 (C): la línea de su plan, de donde su contrato copia el `planId` (`hybridProvision`), como una compra real del apunte.
+      quote: { schemaVersion: 1, featureCodes: [], lines: [{ publicationId: ids.publication, planId: 'BASICO_2' }] },
       quoteHash: key,
       quoteExpiresAt: enDias(1),
       status: 'PAYMENT_PENDING',
