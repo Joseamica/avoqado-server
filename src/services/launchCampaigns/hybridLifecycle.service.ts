@@ -301,6 +301,18 @@ import logger from '@/config/logger'
 
 /** Shares the platform reconciliation clock; a venue's pending attempt survives paused sales and process restarts. */
 export async function reconcileHybridBatch() {
+  // Ola r5 (C): una compra cerrada con un contrato v2 vivo (el conciliador lo termina). Ola r8 (A, Codex b1e r6 #1): y una entregada cuyo
+  // contrato v2 terminó hace menos que la gracia: una renovación que Stripe cobró con el aviso perdido se entrega por la entrega de
+  // siempre o, si ya no se puede, abre su caso de dinero. Apagado, como develop.
+  const deV2: Prisma.HybridPurchaseWhereInput[] = PLANES_LIBRES_LISTOS
+    ? [
+        { status: { in: ['CANCELLED', 'EXPIRED'] }, contracts: { some: { endedAt: null, planId: { not: null } } } },
+        {
+          status: 'COMPLETED',
+          contracts: { some: { planId: { not: null }, endedAt: { gte: new Date(Date.now() - GRACIA_DIAS * 86_400_000) } } },
+        },
+      ]
+    : []
   const rows = await retry(
     () =>
       prisma.hybridPurchase.findMany({
@@ -309,18 +321,7 @@ export async function reconcileHybridBatch() {
           OR: [
             { status: { in: ['ACCEPTED', 'PROVISIONING', 'PAYMENT_PENDING', 'PAID', 'DELIVERING', 'REQUIRES_REVIEW'] } },
             { status: 'COMPLETED', contracts: { some: { endedAt: null } } },
-            // Ola r5 (C): una compra cerrada con un contrato v2 vivo (el conciliador lo termina); apagado, como develop.
-            // Ola r8 (A, Codex b1e r6 #1): y una entregada cuyo contrato v2 terminó hace menos que la gracia: una renovación que Stripe
-            // cobró con el aviso perdido se entrega por la entrega de siempre o, si ya no se puede, abre su caso de dinero.
-            ...(PLANES_LIBRES_LISTOS
-              ? [
-                  { status: { in: ['CANCELLED', 'EXPIRED'] }, contracts: { some: { endedAt: null, planId: { not: null } } } },
-                  {
-                    status: 'COMPLETED',
-                    contracts: { some: { planId: { not: null }, endedAt: { gte: new Date(Date.now() - GRACIA_DIAS * 86_400_000) } } },
-                  },
-                ]
-              : []),
+            ...deV2,
           ],
         },
         select: { id: true, venueId: true, status: true, nextAttemptAt: true, attemptCount: true },
