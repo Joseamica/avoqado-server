@@ -7,7 +7,13 @@ import { definicionV2DePrueba, punteroA } from '@tests/__helpers__/planOfferFixt
 
 // Ola r6 (H): la sugerencia es la de `primerPlanQueLeSirve` (como la compra se lo vendería a ELLA). Sin estado común (null), la vigente.
 const mockEstado = jest.fn(async (..._a: unknown[]): Promise<unknown> => null)
-jest.mock('@/services/planesLibres/planQueManda', () => ({ planQueManda: jest.fn(), estadoDelPlan: (...a: unknown[]) => mockEstado(...a) }))
+// Ronda 1 (M3): los periodos pagados por delante (la regla del 409 de la compra); por omisión, ninguno.
+const mockPagados = jest.fn(async (..._a: unknown[]): Promise<unknown[]> => [])
+jest.mock('@/services/planesLibres/planQueManda', () => ({
+  planQueManda: jest.fn(),
+  estadoDelPlan: (...a: unknown[]) => mockEstado(...a),
+  pagadoPorAdelantado: (...a: unknown[]) => mockPagados(...a),
+}))
 const mockTitular = jest.fn(async (_planId: string): Promise<number | null> => null)
 jest.mock('@/services/planesLibres/pagoManual/cotizacion', () => ({
   ofertaDeLaTitular: (_db: unknown, _venueId: string, planId: string) => mockTitular(planId),
@@ -63,6 +69,7 @@ const SOLO_BASICO = 'LOYALTY_PROGRAM'
 beforeEach(() => {
   jest.clearAllMocks()
   mockListos = true
+  mockPagados.mockResolvedValue([])
   manda()
   yaTiene()
   ;(venueHasCommissionsAccess as jest.Mock).mockResolvedValue(false)
@@ -188,6 +195,22 @@ describe('sugerenciaDeSubida', () => {
     )
     toques({ [SOLO_PREMIUM]: 4 })
     expect(await sugerenciaDeSubida(V, ahora)).toEqual({ planId: 'PREMIUM', planName: 'Premium Plus' })
+  })
+
+  it('ronda 1 (M3): con días pagados que la compra no reemplaza (su 409), no se ofrece; si los reemplaza, sí; apagado, ni los lee', async () => {
+    toques({ [SOLO_PREMIUM]: 3 })
+    mockPagados.mockResolvedValue([{ planId: 'BASICO_2', stripeSubscriptionId: 'sub_1', hasta: new Date(ahora.getTime() + 9 * DIA) }])
+    expect(await sugerenciaDeSubida(V, ahora)).toBeNull()
+    expect(mockPagados).toHaveBeenCalledWith(V, ahora, expect.anything())
+    expect(await sugerenciaDeSubida(V, ahora, ['sub_1'])).toEqual({ planId: 'PREMIUM', planName: 'Premium' })
+    mockListos = false
+    mockPagados.mockClear()
+    try {
+      expect(await sugerenciaDeSubida(V, ahora)).toEqual({ planId: 'PREMIUM', planName: 'Premium' })
+      expect(mockPagados).not.toHaveBeenCalled()
+    } finally {
+      mockListos = true
+    }
   })
 
   it('2 toques no alcanzan', async () => {

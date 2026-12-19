@@ -85,6 +85,17 @@ export async function derechoALaPublicacion(
  * `reemplaza`: las suscripciones que esta compra reemplaza (la cotización y la aceptación pasan las suyas). Una viva que se reemplaza
  * no protege nada: se cambia con crédito por lo no usado (R31).
  */
+/**
+ * Ola r7 (ronda 1, M3): los periodos pagados con tarjeta (válidos: sin revertir) por delante de `ahora` que una compra que reemplaza
+ * `reemplaza` NO reemplaza. UNA regla: con uno, comprar otro plan da 409 `PLAN_PAGADO_VIGENTE` y el mismo, `GUARDA_LA_TARJETA`
+ * (`exigirQueSeCobreHoy`, en la cotización y en la aceptación), y «Tu plan» y los correos no ofrecen «Sube a…» (`sugerenciaDeSubida`).
+ * Apagado, ninguno (develop).
+ */
+export async function pagadosQueNoSeReemplazan(db: Db, venueId: string, ahora: Date, reemplaza: readonly string[] = []) {
+  if (!PLANES_LIBRES_LISTOS) return []
+  return (await pagadoPorAdelantado(venueId, ahora, db)).filter(p => !reemplaza.includes(p.stripeSubscriptionId))
+}
+
 export async function exigirQueSeCobreHoy(
   db: Db,
   venueId: string,
@@ -96,7 +107,7 @@ export async function exigirQueSeCobreHoy(
   // Ola r7 (A y C, Codex b1e r5 #1 y #3): un periodo ya pagado con tarjeta que esta compra no reemplaza (la suscripción que Stripe ya
   // canceló nunca se reemplaza: no está viva) lo cubre, desde que se entrega y aunque todavía falte su `CANCEL_AT_CUT`. Se lee del
   // estado común: un periodo revertido (reembolso o disputa) ya no cubre nada. Comprarlo hoy cobraría otra vez esos días.
-  const pagados = (await pagadoPorAdelantado(venueId, ahora, db)).filter(p => !reemplaza.includes(p.stripeSubscriptionId))
+  const pagados = await pagadosQueNoSeReemplazan(db, venueId, ahora, reemplaza)
   const vivos = await db.contratoLocal.findMany({
     where: { venueId, endedAt: null, endsAt: { gt: ahora }, tipo: { in: ['PRUEBA', 'PREPAGO', 'CORTESIA'] } },
     select: { tipo: true, planId: true },

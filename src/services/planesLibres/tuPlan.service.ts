@@ -249,13 +249,13 @@ export async function loDeLaTarjeta(
   // Ola r6 (B, b1e r4 #1, R21): un periodo pagado con tarjeta que ya no se renueva (la cobranza de Stripe la canceló, o una baja
   // programada) es cobertura sin obligación, no tarjeta automática.
   const pagadoSinRenovar = !ob && nuevo?.fuente === 'HIBRIDO' && !!fin && fin > ahora ? fin : null
-  // Ola r7 (G): otro plan no se compra sobre los días pagados (409 PLAN_PAGADO_VIGENTE): no se ofrece «Sube a…» ni se calcula.
-  const subeA = pagadoSinRenovar
-    ? null
-    : await sugerenciaDeSubida(venueId, ahora).catch(error => {
-        logger.warn('Tu plan: sin «Sube a…» (la sugerencia falló)', { venueId, error })
-        return null
-      })
+  // Ola r7 (G; ronda 1, M3): otro plan no se compra sobre días pagados que la compra no reemplaza (409 PLAN_PAGADO_VIGENTE): lo decide
+  // la sugerencia con la regla de la compra. La compra de «Sube a…» reemplaza la suscripción que cobra (la obligación).
+  const reemplaza = ob?.tipo === 'SUSCRIPCION' && ob.stripeSubscriptionId ? [ob.stripeSubscriptionId] : []
+  const subeA = await sugerenciaDeSubida(venueId, ahora, reemplaza).catch(error => {
+    logger.warn('Tu plan: sin «Sube a…» (la sugerencia falló)', { venueId, error })
+    return null
+  })
   // Menor #9: mientras la tarjeta se cobra (la guardada o la renovación de su suscripción), ni transferencia ni «Ya te pagué».
   const cobrando = ob?.estado === 'COBRANDO'
   const botones: BotonDeTuPlan[] = [

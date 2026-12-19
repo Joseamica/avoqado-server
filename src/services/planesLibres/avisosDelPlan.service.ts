@@ -153,7 +153,10 @@ const vigente = (): Promise<PlanOfferDefinitionV2> =>
  */
 const nombreDeGratisHoy = async () => nombreDeGratis(PLANES_LIBRES_LISTOS ? await vigenteV2ParaMostrar() : null)
 
-/** «Sube a <plan>» es un extra: si la sugerencia falla (p. ej. la oferta rota), el correo sale sin ese botón. */
+/**
+ * «Sube a <plan>» es un extra: si la sugerencia falla (p. ej. la oferta rota), el correo sale sin ese botón. Sólo la piden los VENCE sin
+ * suscripción que cobre (con ella sale «Tu tarjeta se cobrará», sin este botón): su compra no reemplaza nada (ronda 1, M3).
+ */
 const sugerencia = (venueId: string, ahora: Date) =>
   sugerenciaDeSubida(venueId, ahora).catch(error => {
     logger.warn('Avisos del plan: el correo sale sin «Sube a…» (la sugerencia falló)', { venueId, error })

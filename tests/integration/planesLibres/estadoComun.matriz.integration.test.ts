@@ -1174,6 +1174,37 @@ describe('ola r7 · A y C: los días pagados se protegen desde la entrega, con l
   }, 60_000)
 })
 
+describe('ola r7 · ronda 1 · M3: «Sube a…» sale de la misma regla que el 409 de la compra', () => {
+  it('M3 · una cortesía Pro encima de un Básico pagado que Stripe canceló: ni «Tu plan» ni el correo de 7 días ofrecen «Sube a…»', async () => {
+    const venueId = await negocio()
+    const PRO = DEF.planes.find(p => p.id === 'PRO')!
+    // La cortesía termina 2 días antes que lo pagado: a 7 días del fin, ella manda y el Básico termina la cobertura.
+    await local(venueId, 'CORTESIA', 'PRO', -20, 18)
+    const finDelPeriodo = enDias(20)
+    const sub = await suscripcionDelBasico(venueId, finDelPeriodo)
+    // Tres toques a una función que sólo trae Premium: «Sube a Premium».
+    const cerrada = PREMIUM.features.find(f => !PRO.features.includes(f) && f !== 'COMMISSIONS')!
+    await prisma.toqueDeFuncionCerrada.createMany({
+      data: [1, 2, 3].map(h => ({ venueId, featureCode: cerrada, createdAt: new Date(Date.now() - h * 3_600_000) })),
+    })
+    // Con su renovación viva, la compra la reemplaza (con crédito): se ofrece.
+    expect((await ver(venueId)).botones).toContain('SUBE_A')
+    await stripeLaCancelo(sub)
+    // Cancelada: comprar Premium hoy da 409 PLAN_PAGADO_VIGENTE, y por la misma regla «Tu plan» ya no lo ofrece.
+    await expect(exigirQueSeCobreHoy(prisma, venueId, 'PREMIUM', new Date())).rejects.toMatchObject({ code: 'PLAN_PAGADO_VIGENTE' })
+    const tuPlan = await getPlanState(venueId, { skipPauseOffer: true, degradar: true, conBotones: true })
+    expect(tuPlan.subeA).toBeNull()
+    expect(tuPlan.botones).not.toContain('SUBE_A')
+    // El correo de «vence en 7 días» (fin de lo pagado) tampoco.
+    ;(emailService.sendEmail as jest.Mock).mockClear()
+    const a7Dias = new Date(finDelPeriodo.getTime() - 7 * DIA)
+    expect(await mandarAviso(venueId, 'VENCE_7D', diaLocal(finDelPeriodo, ZONA), undefined, a7Dias)).toBe(true)
+    const correo = String((emailService.sendEmail as jest.Mock).mock.calls.at(-1)?.[0]?.text ?? '')
+    expect(correo).toMatch(/^Pagar con tarjeta: /m)
+    expect(correo).not.toMatch(/Sube a/)
+  }, 60_000)
+})
+
 describe('ola r6 · C: «Paga 12 meses» con una confirmación vieja', () => {
   it('C-r6 · otra pestaña cambió la tarjeta: la confirmación vieja da 409 y no toca la tarjeta nueva; la de hoy sí cambia', async () => {
     const venueId = await negocio()
