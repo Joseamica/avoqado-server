@@ -1703,9 +1703,17 @@ export async function cancelInvitation(venueId: string, invitationId: string): P
  * Assign or remove a permission set from a staff member
  * @param permissionSetId - null to remove (falls back to role-based permissions)
  */
-export async function assignPermissionSet(venueId: string, staffVenueId: string, permissionSetId: string | null, callerRole?: StaffRole) {
+export async function assignPermissionSet(
+  venueId: string,
+  staffVenueId: string,
+  permissionSetId: string | null,
+  callerRole?: StaffRole,
+  performedBy?: string,
+) {
   const staffVenue = await prisma.staffVenue.findFirst({
     where: { id: staffVenueId, venueId },
+    // Para la bitácora: a quién y qué conjunto tenía (hz:30cef9bc:D3).
+    include: { staff: { select: { firstName: true, lastName: true } }, permissionSet: { select: { id: true, name: true } } },
   })
 
   if (!staffVenue) {
@@ -1713,7 +1721,7 @@ export async function assignPermissionSet(venueId: string, staffVenueId: string,
   }
 
   // Nadie le pone ni le quita el conjunto de permisos a alguien de rango mayor (hz:4f44541a:D3).
-  await exigirRangoSobreMiembro(venueId, staffVenueId, callerRole)
+  await exigirRangoSobreMiembro(venueId, staffVenueId, callerRole, performedBy)
 
   // If assigning, verify the permission set exists and belongs to the venue
   if (permissionSetId) {
@@ -1752,6 +1760,25 @@ export async function assignPermissionSet(venueId: string, staffVenueId: string,
     permissionSetId,
     action: permissionSetId ? 'assigned' : 'removed',
   })
+
+  // Darle o quitarle un conjunto cambia su acceso: queda en la bitácora quién, a quién, cuál y cuál tenía (hz:30cef9bc:D3).
+  // El mismo conjunto otra vez no cambia nada y no escribe.
+  if ((staffVenue.permissionSetId ?? null) !== (permissionSetId ?? null)) {
+    const conjunto = updated.permissionSet?.name
+    const anterior = staffVenue.permissionSet?.name
+    logAction({
+      staffId: performedBy || null,
+      venueId,
+      action: permissionSetId ? 'PERMISSION_SET_ASSIGNED' : 'PERMISSION_SET_REMOVED',
+      entity: 'Staff',
+      entityId: staffVenue.staffId,
+      data: {
+        nombre: `${staffVenue.staff?.firstName ?? ''} ${staffVenue.staff?.lastName ?? ''}`.trim(),
+        ...(conjunto && { conjunto }),
+        ...(anterior && { anterior }),
+      },
+    })
+  }
 
   return {
     permissionSetId: updated.permissionSet?.id ?? null,
