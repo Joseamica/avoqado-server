@@ -593,7 +593,9 @@ async function versionDelEditorParaComprar(db: Db, venueId: string): Promise<Ofe
  * - Una línea con `planId` (un plan por su id), Planes libres E2:
  *   - la compra de un apunte de cobro (`derecho: 'APUNTE'`) pasa sin leer nada: ya la aceptó la dueña (R8, R34);
  *   - con el interruptor apagado (`PLANES_LIBRES_LISTOS`), sin una v2 vigente o con el respaldo → 409 `PLAN_FUERA_DE_VENTA`, en
- *     cualquier estado del plan (Codex código r2 #1: hasta E3 la entrega no guarda el plan ni su tope de usuarios);
+ *     cualquier estado del plan (Codex código r2 #1: hasta E3 la entrega no guarda el plan ni su tope de usuarios). Ola r11 (A): el
+ *     interruptor se mira ANTES de leer la versión del editor, así que apagado tampoco pasa sin ella (respaldo o v1): apagado no nace
+ *     un contrato v2;
  *   - la titular de ese plan (`derecho: 'TITULAR'`, su contrato del mismo plan) pasa aunque el plan esté retirado (§3.9);
  *   - los demás: `planDisponibleParaVender` con la liga de la cotización (un OCULTO sólo con su liga, §3.6); si no, A7.
  *
@@ -614,11 +616,12 @@ export async function exigirCompraNuevaPermitida(
   const planId = args.planId ?? null
   if (!tier && !planId && !basico) return
   if (planId && args.derecho === 'APUNTE') return
+  if (planId && !PLANES_LIBRES_LISTOS) throw planNoDisponible(planId)
   const vigente = await versionDelEditorParaComprar(db, venueId)
   if (!vigente) return
   if (basico) throw planFueraDeVenta('BASICO', 'Básico')
   if (planId) {
-    if (!PLANES_LIBRES_LISTOS || vigente.respaldo || vigente.definition.schemaVersion !== 2) throw planNoDisponible(planId)
+    if (vigente.respaldo || vigente.definition.schemaVersion !== 2) throw planNoDisponible(planId)
     if (args.derecho === 'TITULAR' || planDisponibleParaVender(vigente, planId, args.ligaToken ?? undefined).ok) return
     throw planNoDisponible(planId)
   }

@@ -23,11 +23,12 @@ import { aV2, planDe, type EstadoDelPlan, type PlanDePagoDeLaVersion } from '@/s
 import { CASO, fechaCorta, llaveDeAbonoSinAplicar, pesos, registroEstrenado, TEXTO } from '@/services/depositos/depositos.service'
 import { PRIVATE_PREFIX, signPrivateFileUrl } from '@/services/privateStorage.service'
 import prisma from '@/utils/prismaClient'
+import { planesLibresAbiertos } from '../pruebaLocal.service'
 import { stripeCobraUnPlan } from '../sinPlanQueStripeCobre'
 import { estadoDelPlan as estadoComun } from '../planQueManda'
 import { PLANES_LIBRES_LISTOS } from '@/services/billing/planesLibresListos'
 import { cotizar, finPagado, precio, type Cotizacion, type Opcion } from './cotizacion'
-import { MENSAJE_CONFIRMAR_CON_TARJETA } from './intentos.service'
+import { MENSAJE_CONFIRMAR_CON_TARJETA, MENSAJE_TRANSFERENCIA_APAGADA } from './intentos.service'
 
 const DIA_MS = 86_400_000
 const TOPE = 50
@@ -543,6 +544,10 @@ export async function elegirOferta(
   if (!intento) throw new NotFoundError(TEXTO_DE_AVISOS.NO_ENCONTRADO, 'AVISO_NO_ENCONTRADO')
   if (intento.motivo !== 'SIN_INSTRUCCION' || intento.estado !== 'AVISADO')
     throw new ConflictError(TEXTO_DE_AVISOS.NO_ELEGIBLE, 'AVISO_NO_ELEGIBLE')
+  // Ola r11 (A): un plan NUEVO pide lo mismo que «Pagar por transferencia» (`instruirTransferencia`): apagado no nace un contrato v2.
+  // Renovar sigue: lo pide la titular de un contrato v2 que ya existe (`cotizar`, SIN_DERECHO_DE_TITULAR si no).
+  if (e.motivo === 'NUEVO' && !planesLibresAbiertos(await ofertaVigente()))
+    throw new ConflictError(MENSAJE_TRANSFERENCIA_APAGADA, 'PLANES_LIBRES_APAGADO')
   // Fuera de la transacción: sólo lee la base. Lo que cotiza se congela con el CAS de abajo.
   const cotizacion = await cotizar(prisma, intento.venueId, { motivo: e.motivo, planId: e.planId, opcion: e.opcion }, new Date())
   return prisma.$transaction(async tx => {
