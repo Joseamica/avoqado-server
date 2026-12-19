@@ -392,9 +392,10 @@ export async function avisarRenovacionFallida(subscriptionId: string, ahora: Dat
     orderBy: { id: 'asc' },
   })
   if (!contrato) return false
-  // Ola E r4: la obligación de esa suscripción, por SU periodo (aunque una cortesía siga dando acceso: Astra camino 2).
+  // Ola E r4: la obligación de esa suscripción, por SU periodo (aunque una cortesía siga dando acceso: Astra camino 2). Ola r5 (revisión
+  // r4, Minor 5): este aviso de Stripe ES la evidencia del rechazo; antes de registrarlo la obligación todavía dice COBRANDO.
   const { obligacion } = await estadoDelPlan(contrato.venueId, ahora)
-  if (obligacion?.tipo !== 'SUSCRIPCION' || obligacion.id !== contrato.id || obligacion.estado !== 'FALLO' || !obligacion.seCobraEl)
+  if (obligacion?.tipo !== 'SUSCRIPCION' || obligacion.id !== contrato.id || obligacion.estado === 'AL_DIA' || !obligacion.seCobraEl)
     return false
   return mandarAviso(contrato.venueId, 'COBRO_FALLIDO', diaLocal(obligacion.seCobraEl, contrato.venue.timezone), undefined, ahora)
 }

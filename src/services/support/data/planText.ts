@@ -31,7 +31,14 @@ type Nombre = () => string
  * La frase de «Tu plan», en el orden del panel: lo que frena el plan (sólo el clásico: pausado o con el cobro fallido; un contrato con
  * un problema de pago) antes que sus fechas. null cuando el panel no dice nada (p. ej. Stripe no contestó: no hay fecha).
  */
-function planSentence(t: ReturnType<typeof template>, state: PlanState, origin: PlanOrigin, tier: Nombre, free: Nombre): string | null {
+function planSentence(
+  t: ReturnType<typeof template>,
+  state: PlanState,
+  origin: PlanOrigin,
+  tier: Nombre,
+  free: Nombre,
+  now: Date,
+): string | null {
   const until = origin.cancelAt ?? origin.currentPeriodEnd
   if (origin.kind === 'CLASSIC' && state.state === 'suspended')
     return 'Tu pago está pendiente y el acceso de pago está en pausa. Actualiza tu método de pago para recuperarlo.'
@@ -55,8 +62,10 @@ function planSentence(t: ReturnType<typeof template>, state: PlanState, origin: 
     return origin.kind === 'CONTRACT'
       ? `Tu plan ${tier()} deja de renovarse el ${t.date(origin.cancelAt)}.`
       : `Tu plan ${tier()} sigue activo hasta el ${t.date(origin.cancelAt)}; después pasas a ${free()}.`
-  // En una prueba con tarjeta esa fecha es el PRIMER cobro, no una renovación (D3)
-  if (until) return state.state === 'trial' ? `Tu primer cobro será el ${t.date(until)}.` : `Se renueva el ${t.date(until)}.`
+  // En una prueba con tarjeta esa fecha es el PRIMER cobro, no una renovación (D3). Ola r5 (revisión r4 Important 1): nunca con una fecha
+  // que ya pasó (una renovación que no se cobró, o Stripe que no contestó): mejor nada que decir que se renueva.
+  if (until && new Date(until) > now)
+    return state.state === 'trial' ? `Tu primer cobro será el ${t.date(until)}.` : `Se renueva el ${t.date(until)}.`
   return null
 }
 
@@ -90,10 +99,19 @@ function planText(scope: DataScope, state: PlanData): Rendered {
   const fallo = state.planesLibres && !state.grandfathered ? state.cobroFallido : null
   const noPudimos = (f: { el: string; hasta: string }) =>
     `No pudimos cobrar tu tarjeta el ${t.date(f.el)}. Tienes hasta el ${t.date(f.hasta)}.`
+  // Ola r5 (D): lo que ella paga y cuándo (sin precio: el bot no los dice), aparte de lo que usa hoy (una cortesía o una prueba).
+  const ob = state.planesLibres && !state.grandfathered && !fallo ? state.obligacion : null
+  const cobrando = ob?.estado === 'COBRANDO' ? `Estamos cobrando tu plan ${t.text(ob.planName)} con tu tarjeta.` : null
   if (local && hasta) {
     const plan = () => t.text(local.planName)
     const line = `Plan de ${t.text(scope.venueName)} (corte ${t.time(scope.now)}): ${plan()}.`
-    return t.done(`${line} ${fallo ? noPudimos(fallo) : hasta(plan, () => t.date(local.hasta))}`)
+    const paga =
+      ob?.estado === 'AL_DIA' && ob.seCobraEl && new Date(ob.seCobraEl) > scope.now
+        ? ` Tu tarjeta paga tu plan ${t.text(ob.planName)} el ${t.date(ob.seCobraEl)}.`
+        : cobrando
+          ? ` ${cobrando}`
+          : ''
+    return t.done(`${line} ${fallo ? noPudimos(fallo) : hasta(plan, () => t.date(local.hasta))}${paga}`)
   }
   // Un plan v2 pagado con tarjeta (CONTRACT con su `planId`, sólo con el interruptor prendido): su nombre, aunque no tenga tier clásico.
   const v2 = origin?.kind === 'CONTRACT' && origin.planId ? origin.planId : null
@@ -117,7 +135,12 @@ function planText(scope: DataScope, state: PlanData): Rendered {
   const tier: Nombre = () => t.text(v2 ? (state.planName ?? v2) : nombres[origin.tier as 'PRO' | 'PREMIUM'])
   const free: Nombre = () => t.text(nombres.FREE)
   const line = `Plan de ${t.text(scope.venueName)} (corte ${t.time(scope.now)}): ${tier()}.`
-  const sentence = fallo ? noPudimos(fallo) : planSentence(t, state, origin, tier, free)
+  // Ola r5 (A): su plan con tarjeta ya no se renueva (lo canceló en sus 3 días) pero sigue con acceso: hasta cuándo, como «Tu plan».
+  const sinRenovar =
+    v2 && state.planesLibres && !state.grandfathered && state.obligacion === null && !origin.cancelAt && state.finDeGracia
+      ? `Tu plan ${tier()} sigue hasta el ${t.date(state.finDeGracia)}.`
+      : null
+  const sentence = fallo ? noPudimos(fallo) : (sinRenovar ?? planSentence(t, state, origin, tier, free, scope.now) ?? cobrando)
   return t.done(sentence ? `${line} ${sentence}` : line)
 }
 

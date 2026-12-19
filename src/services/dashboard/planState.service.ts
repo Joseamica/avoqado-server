@@ -576,7 +576,10 @@ export async function getPlanStateYSuscripcion(
   if (!conBotones) return conContratosNuevos ? { ...deHoy, planState } : deHoy
   // E9: con el MISMO ganador. Import diferido: sólo «Tu plan» y el MCP lo cargan.
   const { loDeLaTarjeta } = await import('@/services/planesLibres/tuPlan.service')
-  const tarjeta = await loDeLaTarjeta(venueId, nuevo, deHoy.planState.origin ?? null, ahora, stripeHasta ? { stripeHasta } : {})
+  const tarjeta = await loDeLaTarjeta(venueId, nuevo, deHoy.planState.origin ?? null, ahora, {
+    ...(stripeHasta ? { stripeHasta } : {}),
+    ...(conContratosNuevos ? { conContratosNuevos } : {}),
+  })
   return { ...deHoy, planState: { ...planState, ...tarjeta } }
 }
 

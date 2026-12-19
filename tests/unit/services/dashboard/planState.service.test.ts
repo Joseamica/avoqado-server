@@ -6,6 +6,8 @@ import { logAction } from '@/services/dashboard/activity-log.service'
 import logger from '@/config/logger'
 import { definicionDePrueba, definicionV2DePrueba, punteroA } from '@tests/__helpers__/planOfferFixtures'
 import { conElPlanDeLaV2 } from '@/services/billing/planOfferV2'
+import { renderPlan } from '@/services/support/data/planText'
+import type { DataScope } from '@/services/support/data/catalog'
 
 jest.mock('@/services/stripe.service')
 const mockStripe = stripeService as jest.Mocked<typeof stripeService>
@@ -743,6 +745,8 @@ describe('E9 · Tu plan con la tarjeta guardada', () => {
       planId: 'PRO',
       planName: 'Pro',
       intervalo: 'MONTHLY',
+      // Ola r5 (D): lo que paga, con IVA (el del apunte).
+      importeCents: 115884,
       estado: 'AL_DIA',
       seCobraEl: FIN.toISOString(),
       hasta: null,
@@ -959,14 +963,24 @@ describe('E9 · Tu plan con la tarjeta guardada', () => {
       const e = await estado()
       expect(e.botones).not.toContain('PAGAR_AHORA')
       expect(e.botones).toEqual(['PAGAR_CON_TARJETA', 'TRANSFERENCIA', 'YA_TE_PAGUE', 'HABLAR', 'PAGA_12_MESES'])
-      expect(e.mensajeDelCobro).toBeNull()
+      // Ola r5 (A): cancelada por la cobranza de Stripe en sus 3 días, sigue siendo el cobro que no pasó (nunca «Se renueva el …»).
+      expect(e.mensajeDelCobro).toBe('No pudimos cobrar tu tarjeta el 4-ene. Tienes hasta el 7-ene')
       // Ya no hay tarjeta automática: la transferencia se ofrece normal.
       expect(e.pagoManual?.conTarjetaAutomatica).toBeNull()
     })
 
     it('ola r3 (revisión, #3): el bot da a Stripe UN presupuesto para toda la lectura: una renovación que no contesta se corta en él', async () => {
       jest.setSystemTime(TRAS_EL_FIN)
-      conContrato(CONTRATO)
+      // El contrato v2 completo (también para el origen de «Tu plan»: coherencia #4), en sus 3 días.
+      prismaMock.hybridContract.findFirst.mockResolvedValue({
+        ...CONTRATO,
+        venueId: V,
+        planTier: null,
+        revision: 2,
+        paidThrough: FIN,
+        endedAt: null,
+        purchase: { lastIssue: null },
+      } as never)
       conSuscripcion({ estado: 'FALLO' })
       // Stripe colgado: nunca contesta (ni respeta su propio timeout).
       mockViva.mockReturnValue(new Promise(() => {}))
@@ -976,6 +990,15 @@ describe('E9 · Tu plan con la tarjeta guardada', () => {
       expect(performance.now() - inicio).toBeLessThan(2_000)
       expect(mockViva).toHaveBeenCalledWith('sub_v2', { timeout: 200, maxNetworkRetries: 0 })
       expect(e.botones).toEqual(['TRANSFERENCIA', 'YA_TE_PAGUE', 'HABLAR'])
+      // Ola r5 (F1): sin respuesta de Stripe, el cobro que no pasó sale de la obligación; el bot nunca dice «Se renueva el» una fecha
+      // que ya pasó (su contrato v2 en sus 3 días, sin plan local).
+      expect(e.cobroFallido).toEqual({ el: FIN.toISOString(), hasta: new Date(FIN.getTime() + 3 * DAY_MS).toISOString() })
+      const bot = renderPlan({ venueId: V, venueName: 'Café de Prueba', timezone: 'America/Mexico_City', now: TRAS_EL_FIN } as DataScope, {
+        ...e,
+        planesLibres: true,
+      }).text
+      expect(bot).not.toMatch(/Se renueva|Tu primer cobro/)
+      expect(bot).toMatch(/No pudimos cobrar tu tarjeta el 4-ene(-2027)?. Tienes hasta el 7-ene(-2027)?./)
     })
 
     it('si Stripe no contesta a tiempo: ni Pagar ahora ni Pagar con tarjeta (no se sabe si sigue viva)', async () => {

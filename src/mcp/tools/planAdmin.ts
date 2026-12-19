@@ -27,7 +27,7 @@ import { PLANES_LIBRES_LISTOS } from '@/services/billing/planesLibresListos'
 const FRASES_DE_PLANES_LIBRES =
   'Un plan pagado con tarjeta trae origin CONTRACT con su planId, su precio con IVA (gross) y sin IVA (base) del último periodo y su intervalo (month o year); su tier es el nivel para las apps viejas y puede ser null. ' +
   'Con planes libres, pagadoHasta dice hasta cuándo está cubierto (fecha y hora del negocio) y cobroAlVencer la tarjeta guardada para cobrarse al terminar el plan: su estado (PENDIENTE, COBRANDO, FALLO o REVISAR), el plan, el intervalo (MONTHLY o YEARLY), la marca y los últimos 4 dígitos de la tarjeta, cuándo se cobra (seCobraEl, fecha y hora del negocio) y el importe en pesos con IVA; null si no tiene tarjeta guardada. ' +
-  'obligacion dice lo que el negocio autorizó pagar, aparte del plan que usa hoy (una cortesía nunca lo es): tipo SUSCRIPCION (su tarjeta se renueva sola) o APUNTE (la tarjeta guardada), el plan (planId, planName), el intervalo (MONTHLY o YEARLY), su estado (AL_DIA, COBRANDO, FALLO o REVISAR), cuándo se cobra o cuándo no se pudo cobrar (seCobraEl) y hasta cuándo puede pagarlo (hasta), fecha y hora del negocio; null si no paga nada. '
+  'obligacion dice lo que el negocio autorizó pagar, aparte del plan que usa hoy (una cortesía nunca lo es): tipo SUSCRIPCION (su tarjeta se renueva sola) o APUNTE (la tarjeta guardada), el plan (planId, planName), el intervalo (MONTHLY o YEARLY), el importe en pesos con IVA (importe; null si no se sabe), su estado (AL_DIA, COBRANDO, FALLO o REVISAR), cuándo se cobra o cuándo no se pudo cobrar (seCobraEl) y hasta cuándo puede pagarlo (hasta), fecha y hora del negocio; null si no paga nada. '
 
 export function registerPlanAdminTools(server: McpServer, scope: McpScope) {
   const guard = createGuard(scope)
@@ -114,6 +114,7 @@ export function registerPlanAdminTools(server: McpServer, scope: McpScope) {
                 planId: obligacion.planId,
                 planName: obligacion.planName,
                 intervalo: obligacion.intervalo,
+                importe: typeof obligacion.importeCents === 'number' ? obligacion.importeCents / 100 : null,
                 estado: obligacion.estado,
                 seCobraEl: local(obligacion.seCobraEl),
                 hasta: local(obligacion.hasta),

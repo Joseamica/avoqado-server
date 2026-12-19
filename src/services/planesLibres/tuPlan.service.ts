@@ -76,6 +76,8 @@ export interface LoDeLaTarjeta {
     planId: string
     planName: string
     intervalo: ObligacionDeCobro['intervalo']
+    /** Con IVA: el de su tarjeta guardada, o el de su suscripción en la versión de su contrato (ola r5, D); null si no se sabe. */
+    importeCents: number | null
     estado: ObligacionDeCobro['estado']
     seCobraEl: string | null
     hasta: string | null
@@ -130,7 +132,7 @@ export async function loDeLaTarjeta(
   nuevo: PlanQueManda | undefined,
   origin: PlanOrigin | null,
   ahora: Date,
-  o: { stripeHasta?: number } = {},
+  o: { stripeHasta?: number; conContratosNuevos?: boolean } = {},
 ): Promise<LoDeLaTarjeta> {
   const clabe = cuentaParaTransferir()
   const intentos = (await misIntentos(venueId)).intentos
@@ -154,8 +156,9 @@ export async function loDeLaTarjeta(
   // Ola E r4: UNA lectura del estado común, degradando (sólo se muestra): el plan que TERMINA la cobertura (`alFin`) y lo que ella
   // autorizó pagar (`obligacion`: su suscripción o su tarjeta guardada, con la fecha y el estado de su cobro). Una cortesía nunca es
   // obligación: sólo mueve la fecha del apunte. Sin plan nuevo (Gratis o sin la marca), nada que leer (D8).
-  const estado = nuevo ? await estadoDelPlan(venueId, ahora, prisma, { degradar: true }) : null
-  const ob = estado?.obligacion ?? null
+  // Ola r5: sin plan nuevo pero con la marca, sólo para `porCortar` (una suscripción pasada de sus 3 días que el barrido aún no corta).
+  const estado = nuevo || o.conContratosNuevos ? await estadoDelPlan(venueId, ahora, prisma, { degradar: true }) : null
+  const ob = nuevo ? (estado?.obligacion ?? null) : null
   const alFin = estado?.alFin ?? nuevo ?? null
   const conApunte = ob?.tipo === 'APUNTE' ? (ob.apunte ?? null) : null
 
@@ -172,6 +175,13 @@ export async function loDeLaTarjeta(
   let tarjetaAutomatica = false
   let conTarjetaAutomatica: string | null = null
   let planDeLaTarjeta: { planId: string; planName: string } | null = null
+  // Ola r5 (E, coherencia r3 #8 y revisión r4 Minor 3): ningún botón de tarjeta que el servidor rechazaría. En la gracia con una
+  // cobertura que ya sigue después (un prepago confirmado que empieza dentro de los 3 días), la compra la rechaza
+  // (`exigirQueSeCobreHoy`) y `/preparar` no tiene qué cubrir; con una suscripción pasada de sus 3 días que el barrido todavía no corta
+  // y sigue viva en Stripe (o Stripe no contesta), `TARJETA_VIVA`.
+  const sinBotonDeTarjeta =
+    (enGracia && !!estado?.fin && estado.fin > ahora) ||
+    (!!estado?.porCortar && (await renovacionViva(venueId, estado.porCortar, o.stripeHasta)) !== false)
 
   if (ob?.tipo === 'APUNTE') {
     if (ob.estado === 'AL_DIA') {
@@ -192,7 +202,7 @@ export async function loDeLaTarjeta(
       despues.push('QUITAR_TARJETA')
     }
   } else if (!nuevo) {
-    primero = 'PAGAR_CON_TARJETA' // Gratis: un plan con tarjeta, hoy
+    if (!sinBotonDeTarjeta) primero = 'PAGAR_CON_TARJETA' // Gratis: un plan con tarjeta, hoy
   } else {
     if (ob?.tipo === 'SUSCRIPCION') {
       tarjetaAutomatica = true
@@ -205,21 +215,26 @@ export async function loDeLaTarjeta(
           doce = true
           planDeLaTarjeta = { planId: ob.planId, planName: nuevo.contratoId === ob.id ? nuevo.planName : nombreDe(ob.planId) }
         }
+      } else if (ob.estado === 'COBRANDO') {
+        // Ola r5 (revisión r4, Minor 5): su periodo terminó y Stripe todavía no intenta (o no ha dicho que falló): se está cobrando.
+        despues.push('QUITAR_TARJETA')
       } else {
         // E8: su periodo terminó y la renovación no se cobró (también con una cortesía encima: Astra camino 2). «Pagar ahora» sólo con la
         // renovación pendiente (la suscripción sigue viva); si la cobranza de Stripe ya la canceló, se paga otra vez con tarjeta. Si
         // Stripe no contesta a tiempo, ningún botón que dependa de ella. E9 (spec ~328): con la renovación pendiente, «Quitar tarjeta»
         // anula la factura y cancela la suscripción (como el corte); hasta entonces la transferencia no se mezcla con la tarjeta.
+        // Ola r5 (A, revisión r4 Important 1): «No pudimos cobrar» sale de la obligación (la base ya dice que su periodo terminó sin
+        // renovarse), también si Stripe no contesta a tiempo o si su cobranza ya la canceló; Stripe sólo decide los botones.
+        noPudimosCobrar = true
         const viva = await renovacionViva(venueId, ob.stripeSubscriptionId as string, o.stripeHasta)
         if (viva === true) {
           primero = 'PAGAR_AHORA'
-          noPudimosCobrar = true
           despues.push('QUITAR_TARJETA')
           conTarjetaAutomatica = MENSAJE_CON_TARJETA_EN_LA_GRACIA
         } else if (viva === false) tarjetaAutomatica = false
       }
     }
-    if (!tarjetaAutomatica) {
+    if (!tarjetaAutomatica && !sinBotonDeTarjeta) {
       // Sin tarjeta viva: se guarda para el fin (R34) o, vencido, se paga hoy. Del plan que TERMINA la cobertura (ruling #9, como los
       // correos de D): con una cortesía sobre un prepago, el del prepago. Sólo se muestra: el lector degrada.
       primero = enGracia ? 'PAGAR_CON_TARJETA' : 'GUARDAR_TARJETA'
@@ -232,8 +247,8 @@ export async function loDeLaTarjeta(
     logger.warn('Tu plan: sin «Sube a…» (la sugerencia falló)', { venueId, error })
     return null
   })
-  // Menor #9: mientras la tarjeta se cobra, ni transferencia ni «Ya te pagué».
-  const cobrando = conApunte?.estado === 'COBRANDO'
+  // Menor #9: mientras la tarjeta se cobra (la guardada o la renovación de su suscripción), ni transferencia ni «Ya te pagué».
+  const cobrando = ob?.estado === 'COBRANDO'
   const botones: BotonDeTuPlan[] = [
     ...(primero ? [primero] : []),
     ...(clabe && !cobrando ? (['TRANSFERENCIA'] as const) : []),
@@ -282,6 +297,7 @@ export async function loDeLaTarjeta(
       planId: ob.planId,
       planName: conApunte ? (nombreDelApunte as string) : nuevo?.contratoId === ob.id ? nuevo.planName : nombreDe(ob.planId),
       intervalo: ob.intervalo,
+      importeCents: ob.importeCents,
       estado: ob.estado,
       seCobraEl: ob.seCobraEl?.toISOString() ?? null,
       hasta: ob.hasta?.toISOString() ?? null,

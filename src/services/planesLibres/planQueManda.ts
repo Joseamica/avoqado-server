@@ -22,6 +22,7 @@ import {
   baseTierDelPlan,
   planDe,
   planDeLaOferta,
+  planDePagoDe,
   tierParaAppsViejas,
   type CualquierDefinicion,
   type PlanOfferDefinitionV2,
@@ -30,6 +31,8 @@ import { PAID_PLAN_TIER_CODES } from '@/services/access/repartoDePlanes'
 import { ventanaDeAccesoWhere } from '@/services/access/ventanaDeAcceso'
 import { lockSeatCap } from '@/services/access/seatCap.service'
 import { esEsperaVencida } from '@/utils/esperaDeCandados'
+import { zonaValida } from '@/utils/datetime'
+import { formatInTimeZone } from 'date-fns-tz'
 
 export const GRACIA_DIAS = 3
 const GRACIA_MS = GRACIA_DIAS * 86_400_000
@@ -596,14 +599,21 @@ export async function loQueVence(venueId: string, ahora: Date, db: Db = prisma, 
   return (await leerLoQueVence(venueId, ahora, db, o)).vence
 }
 
-async function leerLoQueVence(venueId: string, ahora: Date, db: Db, o: ComoLeer): Promise<{ vence: LoQueVence; l: Leido }> {
+type Versiones = Awaited<ReturnType<typeof versionesDe>>['versiones']
+
+async function leerLoQueVence(
+  venueId: string,
+  ahora: Date,
+  db: Db,
+  o: ComoLeer,
+): Promise<{ vence: LoQueVence; l: Leido; versiones: Versiones }> {
   const lectura = lecturaPara(o)
   const l = (await leerLote([venueId], ahora, db, true, lectura)).get(venueId) as Leido
   const { vigente, versiones } = await versionesDe([l], db, lectura)
   const cobertura = coberturaDe(l, ahora)
   const manda = decidir(venueId, l, ahora, vigente, versiones, lectura.ilegibles)
   exigir(lectura, [venueId], o)
-  if (!cobertura) return { vence: { manda, fin: null, alFin: null, accesoHasta: null, quedaClasico: l.clasico !== null }, l }
+  if (!cobertura) return { vence: { manda, fin: null, alFin: null, accesoHasta: null, quedaClasico: l.clasico !== null }, l, versiones }
   let fin = cobertura
   let accesoHasta = masGracia(cobertura)
   // M2 (revisión de r4): la cadena sólo sigue si el último tramo de la cobertura es LOCAL; si es el periodo de una tarjeta, vence ese
@@ -627,7 +637,11 @@ async function leerLoQueVence(venueId: string, ahora: Date, db: Db, o: ComoLeer)
   // El periodo que termina la cobertura puede empezar después de hoy: su versión se revisa aquí.
   const alFin = decidir(venueId, terminaAlFin, new Date(t - 1), vigente, versiones, lectura.ilegibles)
   exigir(lectura, [venueId], o)
-  return { vence: { manda, fin, alFin: alFin.fuente === 'NINGUNO' ? null : alFin, accesoHasta, quedaClasico: l.clasico !== null }, l }
+  return {
+    vence: { manda, fin, alFin: alFin.fuente === 'NINGUNO' ? null : alFin, accesoHasta, quedaClasico: l.clasico !== null },
+    l,
+    versiones,
+  }
 }
 
 // ---------------------------------------------------------------------------------------------------------------------
@@ -666,7 +680,7 @@ export interface ObligacionDeCobro {
   planId: string
   ofertaNumero: number | null
   intervalo: 'MONTHLY' | 'YEARLY' | null
-  /** Con IVA; sólo del apunte (el de la suscripción lo dice su factura). */
+  /** Con IVA: el del apunte, o el de la suscripción en la versión de su contrato (ola r5, D); null si esa versión no se puede leer. */
   importeCents: number | null
   /** El próximo cobro (o el que no pasó): el fin del periodo de la suscripción, o el fin de la cobertura continua del apunte. */
   seCobraEl: Date | null
@@ -679,6 +693,11 @@ export interface ObligacionDeCobro {
 
 export interface EstadoDelPlan extends LoQueVence {
   obligacion: ObligacionDeCobro | null
+  /**
+   * Ola r5 (revisión r4, Minor 3): la suscripción pagada que ya pasó sus 3 días y el barrido todavía no corta (unos minutos). Mientras
+   * siga viva en Stripe, guardar o pagar con tarjeta se rechaza (`TARJETA_VIVA`): «Tu plan» no ofrece esos botones. Null sin ninguna.
+   */
+  porCortar: string | null
 }
 
 /**
@@ -732,14 +751,51 @@ const intervaloDe = (definition: unknown): ObligacionDeCobro['intervalo'] => {
   return i === 'MONTHLY' || i === 'YEARLY' ? i : null
 }
 
-async function obligacionDe(venueId: string, l: Leido, vence: LoQueVence, ahora: Date, db: Db): Promise<ObligacionDeCobro | null> {
-  // El lote viene del más nuevo al más viejo (id descendente).
-  const sub = l.hibridos.find(c => !c.cancelAt)
-  if (sub) {
+/** Ola r5 (A): una compra que ya se pagó; las demás (su primera factura abierta o rechazada, o cerrada) no son una suscripción que cobre. */
+const COMPRA_PAGADA = ['PAID', 'DELIVERING', 'COMPLETED']
+
+/** La fecha de calendario de `instante` en `zona`, como medianoche UTC: la llave `paraFecha` de los avisos (`avisosDelPlan.diaLocal`). */
+const diaDelAviso = (instante: Date, zona: string | null | undefined) =>
+  new Date(`${formatInTimeZone(instante, zonaValida(zona), 'yyyy-MM-dd')}T00:00:00.000Z`)
+
+/** El precio con IVA de la suscripción en la versión de su contrato (ola r5, D); null si la versión o su precio no se pueden leer. */
+function importeDeLaSuscripcion(versiones: Versiones, c: ContratoV2, intervalo: ObligacionDeCobro['intervalo']): number | null {
+  const version = c.ofertaNumero === null ? null : versiones.get(c.ofertaNumero)
+  if (!version || !c.planId || !intervalo) return null
+  try {
+    return planDePagoDe(version, c.planId)[intervalo === 'YEARLY' ? 'annual' : 'monthly'].grossCents
+  } catch {
+    return null
+  }
+}
+
+async function obligacionDe(
+  venueId: string,
+  l: Leido,
+  vence: LoQueVence,
+  ahora: Date,
+  db: Db,
+  versiones: Versiones,
+): Promise<{ obligacion: ObligacionDeCobro | null; porCortar: string | null }> {
+  // El lote viene del más nuevo al más viejo (id descendente). Ola r5 (A): la suscripción que cobra es la primera sin baja programada
+  // que de verdad se renueva: su compra ya se pagó (una impagada no es «al día»: manda su apunte en FALLO, con «Pagar ahora») y nadie la
+  // canceló en sus 3 días («Quitar tarjeta» o el corte: su `CANCEL_AT_CUT` ya hecho; su acceso sigue hasta el fin de la gracia, sin
+  // cobro). Una que canceló la cobranza de Stripe no se sabe aquí: sigue siendo la renovación que falló (con sus 3 días).
+  let porCortar: string | null = null
+  for (const sub of l.hibridos) {
+    if (sub.cancelAt) continue
     const c = await db.hybridContract.findFirst({
       where: { id: sub.id, venueId },
-      select: { paidThrough: true, publication: { select: { definition: true } } },
+      select: {
+        paidThrough: true,
+        publication: { select: { definition: true } },
+        venue: { select: { timezone: true } },
+        purchase: {
+          select: { status: true, operations: { where: { step: 'CANCEL_AT_CUT', status: 'OBSERVED' }, select: { id: true }, take: 1 } },
+        },
+      },
     })
+    if (!c?.purchase || !COMPRA_PAGADA.includes(c.purchase.status) || c.purchase.operations.length) continue
     const finDelPeriodo = sub.periodos.reduce<number | null>(
       (m, p) => (m === null || p.endsAt.getTime() > m ? p.endsAt.getTime() : m),
       null,
@@ -748,22 +804,41 @@ async function obligacionDe(venueId: string, l: Leido, vence: LoQueVence, ahora:
     const hasta = seCobraEl && masGracia(seCobraEl)
     // Pasados sus 3 días el barrido la corta: ya no se cobra. El lote sólo trae los periodos que siguen en su gracia: sin ninguno, lo
     // entregado (`paidThrough`) dice si ya venció; si no (aún sin entregar, o revertido), se cobra sin fecha conocida.
-    const vencida = hasta ? hasta <= ahora : !!c?.paidThrough && masGracia(c.paidThrough) <= ahora
-    if (!vencida) {
-      return {
+    const vencida = hasta ? hasta <= ahora : !!c.paidThrough && masGracia(c.paidThrough) <= ahora
+    if (vencida) {
+      porCortar = sub.stripeSubscriptionId
+      break
+    }
+    const intervalo = intervaloDe(c.publication?.definition)
+    // Ola r5 (revisión r4, Minor 5): su periodo terminó, pero «no se pudo cobrar» sólo con la evidencia de un intento rechazado: el
+    // aviso `invoice.payment_failed` de Stripe, que registra el COBRO_FALLIDO de ese día. Sin ella, Stripe todavía la está cobrando.
+    const fallo =
+      !!seCobraEl &&
+      seCobraEl <= ahora &&
+      !!(await db.avisoDelPlan.findFirst({
+        where: { venueId, tipo: 'COBRO_FALLIDO', paraFecha: diaDelAviso(seCobraEl, c.venue?.timezone) },
+        select: { id: true },
+      }))
+    return {
+      obligacion: {
         tipo: 'SUSCRIPCION',
         id: sub.id,
         planId: sub.planId,
         ofertaNumero: sub.ofertaNumero,
-        intervalo: intervaloDe(c?.publication?.definition),
-        importeCents: null,
+        intervalo,
+        importeCents: importeDeLaSuscripcion(versiones, sub, intervalo),
         seCobraEl,
         hasta,
-        estado: seCobraEl && seCobraEl <= ahora ? 'FALLO' : 'AL_DIA',
+        estado: !seCobraEl || seCobraEl > ahora ? 'AL_DIA' : fallo ? 'FALLO' : 'COBRANDO',
         stripeSubscriptionId: sub.stripeSubscriptionId,
-      }
+      },
+      porCortar,
     }
   }
+  return { obligacion: await apunteQueCobra(venueId, vence, ahora, db), porCortar }
+}
+
+async function apunteQueCobra(venueId: string, vence: LoQueVence, ahora: Date, db: Db): Promise<ObligacionDeCobro | null> {
   const apunte = await db.cobroAlVencer.findFirst({
     where: { venueId, estado: { in: ['PENDIENTE', 'COBRANDO', 'FALLO', 'REVISAR'] } },
     orderBy: [{ updatedAt: 'desc' }, { id: 'desc' }],
@@ -796,8 +871,8 @@ async function obligacionDe(venueId: string, l: Leido, vence: LoQueVence, ahora:
  * él: lo vuelven a leer bajo los candados del plan (con su `db`). Estricto salvo `degradar`, como el lector.
  */
 export async function estadoDelPlan(venueId: string, ahora: Date, db: Db = prisma, o: ComoLeer = {}): Promise<EstadoDelPlan> {
-  const { vence, l } = await leerLoQueVence(venueId, ahora, db, o)
-  return { ...vence, obligacion: await obligacionDe(venueId, l, vence, ahora, db) }
+  const { vence, l, versiones } = await leerLoQueVence(venueId, ahora, db, o)
+  return { ...vence, ...(await obligacionDe(venueId, l, vence, ahora, db, versiones)) }
 }
 
 export async function sigueEnSuPlan(venueId: string, ahora: Date, db: Db = prisma): Promise<boolean> {
