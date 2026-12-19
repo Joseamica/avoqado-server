@@ -11,12 +11,17 @@ jest.mock('@/services/billing/planOffer', () => ({
 }))
 /** Ola E r4: lo que ella autorizó pagar (null = nada); el estado común se simula con el «qué plan manda» de la prueba. */
 let mockObligacion: Record<string, unknown> | null = null
+/** Ola r10 (E): el plan que termina la cobertura (`alFin`), si no es el que manda (null = el que manda, como antes). */
+let mockAlFin: Record<string, unknown> | null = null
 jest.mock('@/services/planesLibres/planQueManda', () => {
   const planQueManda = jest.fn()
   return {
     ...jest.requireActual('@/services/planesLibres/planQueManda'),
     planQueManda,
-    estadoDelPlan: jest.fn(async (...a: unknown[]) => ({ manda: await planQueManda(...a), obligacion: mockObligacion })),
+    estadoDelPlan: jest.fn(async (...a: unknown[]) => {
+      const manda = await planQueManda(...a)
+      return { manda, alFin: mockAlFin ?? manda, obligacion: mockObligacion }
+    }),
   }
 })
 
@@ -98,6 +103,7 @@ const manda = (o: Record<string, unknown>) =>
 beforeEach(() => {
   db = base()
   mockObligacion = null
+  mockAlFin = null
   jest.mocked(ofertaVigente).mockResolvedValue({ number: 5, versionId: 'cv5', definition: v5(), respaldo: false })
   jest.mocked(ofertaPorNumero).mockImplementation(async n => {
     if (n === 3) return { number: 3, versionId: 'cv3', definition: v3(), respaldo: false }
@@ -183,6 +189,30 @@ describe('RENOVAR', () => {
     )
     expect((await cotizar(tx(), VENUE, { motivo: 'RENOVAR', planId: 'BASICO_2', opcion: 'ANIO' }, AHORA)).importeCents).toBe(BASICO_V3.anio)
   })
+
+  // Ola r10 (E, revisión r9 Minor 4): su prepago de Básico (v3) termina la cobertura con una cortesía Premium encima, y la vigente (v5)
+  // ya retiró el Básico: renovar por el plan que termina la cobertura (`alFin`, como la tarjeta) cotiza con la versión de SU contrato.
+  it.each([
+    ['LOCAL', 'PREPAGO', 'contratoLocal'],
+    ['HIBRIDO', 'SUSCRIPCION', 'hybridContract'],
+  ] as const)(
+    '(ola r10, E) RENOVAR por el plan que termina la cobertura (%s), retirado en la vigente: la versión de su contrato',
+    async (fuente, tipo, tabla) => {
+      manda({ fuente: 'LOCAL', tipo: 'CORTESIA', contratoId: 'ccor', planId: 'PREMIUM' })
+      mockAlFin = { fuente, tipo, contratoId: 'cbasico', planId: 'BASICO_2' }
+      db[tabla].findFirst.mockImplementation(async ({ where }: { where: { id: string; venueId: string } }) =>
+        where.id === 'cbasico' && where.venueId === VENUE ? { ofertaNumero: 3 } : null,
+      )
+      expect(await cotizar(tx(), VENUE, { motivo: 'RENOVAR', planId: 'BASICO_2', opcion: 'MES' }, AHORA)).toMatchObject({
+        planId: 'BASICO_2',
+        ofertaNumero: 3,
+        fuente: 'DERECHO_DE_TITULAR',
+        importeCents: BASICO_V3.mes,
+      })
+      // El plan de la cortesía no es suyo para renovar, ni otro que no termina su cobertura.
+      await expect(cotizar(tx(), VENUE, { motivo: 'RENOVAR', planId: 'PRO', opcion: 'MES' }, AHORA)).rejects.toMatchObject(sinDerecho)
+    },
+  )
 
   it('RENOVAR sin ser titular: 409 SIN_DERECHO_DE_TITULAR', async () => {
     // Sin plan.
