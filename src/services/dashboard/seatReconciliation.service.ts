@@ -351,7 +351,7 @@ export async function executeSeatReconciliation(
     // Ola r8 (C, Codex coherencia r6 #1): under a v2 card plan, after an explicit choice, the one its purchase carried (once): bought
     // under an unlimited courtesy, the delivery trimmed nobody and the choice waits for the courtesy to end. Ola r9 (Minor 2 of the r8
     // review): an explicit choice that wins over it also settles it (marked below), so a later pass without one won't apply it on top.
-    const sel = nuevo?.fuente === 'LOCAL' || nuevo?.fuente === 'HIBRIDO' ? await seleccionPorAplicar(tx, nuevo) : null
+    const sel = nuevo?.fuente === 'LOCAL' || nuevo?.fuente === 'HIBRIDO' ? await seleccionPorAplicar(tx, venueId, nuevo) : null
     const keep =
       nuevo?.fuente === 'LOCAL'
         ? (sel?.keep ?? [])

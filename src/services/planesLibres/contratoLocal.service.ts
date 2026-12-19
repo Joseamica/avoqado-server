@@ -329,16 +329,17 @@ export type SeleccionPorAplicar =
  * así el recorte aplica la selección del contrato cuyo tope aplica, nunca la de otro. LOCAL: la del contrato.
  * Ola r8 (C, Codex coherencia r6 #1): un contrato v2 con tarjeta trae la de SU compra (`quote.input`): comprada bajo una cortesía sin
  * límite, la entrega no recortó y la elección esperaba al fin de la cortesía. Ola r9 (B y C, Codex r7): la lee también la entrega, y con
- * el interruptor apagado o prendido (sin contrato v2 no hay HIBRIDO).
+ * el interruptor apagado o prendido (sin contrato v2 no hay HIBRIDO). Ola r10 (D, revisión r9 Minor 3): sólo un contrato de ESE negocio.
  */
 export async function seleccionPorAplicar(
   tx: Prisma.TransactionClient,
+  venueId: string,
   nuevo: PlanQueManda | undefined,
 ): Promise<SeleccionPorAplicar | null> {
   if (!nuevo?.contratoId) return null
   if (nuevo.fuente === 'HIBRIDO') {
-    const contrato = await tx.hybridContract.findUnique({
-      where: { id: nuevo.contratoId },
+    const contrato = await tx.hybridContract.findFirst({
+      where: { id: nuevo.contratoId, venueId },
       select: { purchaseId: true, purchase: { select: { quote: true } } },
     })
     const keep = (contrato?.purchase.quote as { input?: { keepStaffVenueIds?: unknown } } | null)?.input?.keepStaffVenueIds
@@ -350,8 +351,8 @@ export async function seleccionPorAplicar(
     return usada ? null : { fuente: 'HIBRIDO', purchaseId: contrato.purchaseId, keep: keep.map(String) }
   }
   if (nuevo.fuente !== 'LOCAL') return null
-  const contrato = await tx.contratoLocal.findUnique({
-    where: { id: nuevo.contratoId },
+  const contrato = await tx.contratoLocal.findFirst({
+    where: { id: nuevo.contratoId, venueId },
     select: { keepStaffVenueIds: true, seleccionUsadaEn: true },
   })
   if (!contrato?.keepStaffVenueIds?.length || contrato.seleccionUsadaEn) return null

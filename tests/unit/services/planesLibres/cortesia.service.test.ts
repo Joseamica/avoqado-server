@@ -559,7 +559,7 @@ describe('C1: cambiarElPlan exportado y genérico (r7 #11, r8 #8, r13 #1, r7 #10
     ;(seleccionPorAplicar as jest.Mock).mockResolvedValueOnce({ fuente: 'LOCAL', contratoId: 'cprepago', keep: ['sv_cajera'] })
     await cambiarElPlan(VENUE, async () => ({ daCobertura: false }), sinNada)
     expect(topeYContrato).toHaveBeenCalledWith(VENUE, tx)
-    expect(seleccionPorAplicar).toHaveBeenCalledWith(tx, nuevo)
+    expect(seleccionPorAplicar).toHaveBeenCalledWith(tx, VENUE, nuevo)
     expect(ajustarEquipoEn).toHaveBeenCalledWith(tx, VENUE, { cap: 2, keepStaffVenueIds: ['sv_cajera'] })
     expect(marcarSeleccionUsada).toHaveBeenCalledWith(
       tx,

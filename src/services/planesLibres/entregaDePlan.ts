@@ -118,7 +118,7 @@ export async function entregarElCambioDePlan(tx: Prisma.TransactionClient, e: Ca
   const recorta = baja(e.topeAntes, topeDespues)
   // Ola r9 (C, Codex coherencia r7 #1): la elección es del contrato que manda (la lectura del recorte de después). Si el tope que baja es
   // de otro (una cortesía), la de esta compra se queda pendiente y la aplica el recorte cuando mande su contrato. Una vez: se marca.
-  const sel = recorta ? await seleccionPorAplicar(tx, ganador) : null
+  const sel = recorta ? await seleccionPorAplicar(tx, venueId, ganador) : null
   const recortados = recorta ? await ajustarEquipoEn(tx, venueId, { cap: topeDespues, keepStaffVenueIds: sel?.keep }) : 0
   if (sel) await marcarSeleccionUsada(tx, sel, ahora)
   await writeLegacyActivityAuditTx(tx, {

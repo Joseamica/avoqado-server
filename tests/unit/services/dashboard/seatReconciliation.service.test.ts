@@ -799,9 +799,13 @@ describe('seatReconciliation.service', () => {
       prismaMock.venue.findUnique.mockResolvedValue({ pendingSeatReconciliation: null, conContratosNuevos: true })
       contratosNuevosQueMandan.mockResolvedValue(new Map([['venue_1', { fuente: 'LOCAL', contratoId: 'cprepago', seatCap: 2 }]]))
       try {
-        prismaMock.contratoLocal.findUnique.mockResolvedValueOnce({ keepStaffVenueIds: ['o', 'ana'], seleccionUsadaEn: null } as never)
+        prismaMock.contratoLocal.findFirst.mockResolvedValueOnce({ keepStaffVenueIds: ['o', 'ana'], seleccionUsadaEn: null } as never)
         await executeSeatReconciliation('venue_1')
         expect(deactivatedIds()).toEqual(['berta'])
+        // Ola r10 (D): la selección sólo de un contrato de ESE negocio.
+        expect(prismaMock.contratoLocal.findFirst).toHaveBeenCalledWith(
+          expect.objectContaining({ where: { id: 'cprepago', venueId: 'venue_1' } }),
+        )
         expect(prismaMock.contratoLocal.updateMany).toHaveBeenCalledWith({
           where: { id: 'cprepago', seleccionUsadaEn: null },
           data: { seleccionUsadaEn: expect.any(Date) },
@@ -809,7 +813,7 @@ describe('seatReconciliation.service', () => {
 
         prismaMock.staffVenue.updateMany.mockClear()
         prismaMock.contratoLocal.updateMany.mockClear()
-        prismaMock.contratoLocal.findUnique.mockResolvedValueOnce({
+        prismaMock.contratoLocal.findFirst.mockResolvedValueOnce({
           keepStaffVenueIds: ['o', 'ana'],
           seleccionUsadaEn: new Date(),
         } as never)
@@ -827,7 +831,7 @@ describe('seatReconciliation.service', () => {
       prismaMock.venue.findUnique.mockResolvedValue({ pendingSeatReconciliation: null })
       await executeSeatReconciliation('venue_1')
       expect(contratosNuevosQueMandan).not.toHaveBeenCalled()
-      expect(prismaMock.contratoLocal.findUnique).not.toHaveBeenCalled()
+      expect(prismaMock.contratoLocal.findFirst).not.toHaveBeenCalled()
       expect(prismaMock.contratoLocal.updateMany).not.toHaveBeenCalled()
     })
 

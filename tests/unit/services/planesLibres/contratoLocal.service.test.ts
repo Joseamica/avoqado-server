@@ -711,19 +711,42 @@ describe('C1: la selección del contrato que manda se aplica una vez (r7 #10, r9
     expect(prismaMock.contratoLocal.create.mock.calls[0][0].data.keepStaffVenueIds).toEqual(['sv_cajera'])
     const sinSeleccion = await crearContratoLocal(tx, nuevo({ tipo: 'CORTESIA' }))
     ;(planQueManda as jest.Mock).mockClear()
-    expect(await seleccionPorAplicar(tx, manda({ contratoId: c.id }))).toEqual({ fuente: 'LOCAL', contratoId: c.id, keep: ['sv_cajera'] })
-    expect(await seleccionPorAplicar(tx, manda({ fuente: 'HIBRIDO', contratoId: c.id }))).toBeNull()
-    expect(await seleccionPorAplicar(tx, undefined)).toBeNull()
-    expect(await seleccionPorAplicar(tx, manda())).toBeNull()
+    expect(await seleccionPorAplicar(tx, V, manda({ contratoId: c.id }))).toEqual({
+      fuente: 'LOCAL',
+      contratoId: c.id,
+      keep: ['sv_cajera'],
+    })
+    expect(await seleccionPorAplicar(tx, V, manda({ fuente: 'HIBRIDO', contratoId: c.id }))).toBeNull()
+    expect(await seleccionPorAplicar(tx, V, undefined)).toBeNull()
+    expect(await seleccionPorAplicar(tx, V, manda())).toBeNull()
     await marcarSeleccionUsada(tx, { fuente: 'LOCAL', contratoId: c.id, keep: ['sv_cajera'] }, DIC_15)
     expect(contratos[0].seleccionUsadaEn).toEqual(DIC_15)
-    expect(await seleccionPorAplicar(tx, manda({ contratoId: c.id }))).toBeNull()
+    expect(await seleccionPorAplicar(tx, V, manda({ contratoId: c.id }))).toBeNull()
     // Marcarla otra vez no mueve la primera fecha.
     await marcarSeleccionUsada(tx, { fuente: 'LOCAL', contratoId: c.id, keep: ['sv_cajera'] }, DIC_31)
     expect(contratos[0].seleccionUsadaEn).toEqual(DIC_15)
     expect(contratos.find(x => x.id === sinSeleccion.id)!.keepStaffVenueIds).toEqual([])
-    expect(await seleccionPorAplicar(tx, manda({ contratoId: sinSeleccion.id }))).toBeNull()
+    expect(await seleccionPorAplicar(tx, V, manda({ contratoId: sinSeleccion.id }))).toBeNull()
     expect(planQueManda).not.toHaveBeenCalled()
+  })
+
+  it('(ola r10, D) sólo un contrato del negocio: el de otro negocio no da selección, LOCAL ni HÍBRIDO', async () => {
+    const OTRO = 'cvenue000000000000000000b'
+    const c = await crearContratoLocal(tx, nuevo({ tipo: 'PREPAGO', keepStaffVenueIds: ['sv_cajera'] }))
+    expect(await seleccionPorAplicar(tx, OTRO, manda({ contratoId: c.id }))).toBeNull()
+    expect(await seleccionPorAplicar(tx, V, manda({ contratoId: c.id }))).toEqual({
+      fuente: 'LOCAL',
+      contratoId: c.id,
+      keep: ['sv_cajera'],
+    })
+
+    const compra = { purchaseId: 'ccompra', purchase: { quote: { input: { keepStaffVenueIds: ['sv_ana'] } } } }
+    prismaMock.hybridContract.findFirst.mockImplementation((async ({ where }: Fila) =>
+      where.id === 'chibrido' && where.venueId === V ? compra : null) as never)
+    prismaMock.hybridBillingOperation.findUnique.mockResolvedValue(null)
+    const hibrido = manda({ fuente: 'HIBRIDO', contratoId: 'chibrido' })
+    expect(await seleccionPorAplicar(tx, OTRO, hibrido)).toBeNull()
+    expect(await seleccionPorAplicar(tx, V, hibrido)).toEqual({ fuente: 'HIBRIDO', purchaseId: 'ccompra', keep: ['sv_ana'] })
   })
 })
 
