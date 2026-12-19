@@ -1026,6 +1026,19 @@ export async function sendRemoteActivation(terminalId: string, staffId: string) 
     source: 'DASHBOARD',
   })
 
+  // hz:ca1aa9d3:D1: la activación a distancia (SUPERADMIN y panel de la organización) queda en la bitácora del dueño,
+  // con el mismo asiento que las demás órdenes a una terminal.
+  if (!result.replayed) {
+    void logAction({
+      staffId,
+      venueId: terminal.venueId,
+      action: 'COMMAND_SENT',
+      entity: 'Terminal',
+      entityId: terminal.id,
+      data: { command: 'REMOTE_ACTIVATE' },
+    })
+  }
+
   logger.info(`Remote activation command queued for terminal ${terminalId}`, {
     commandId: result.commandId,
     correlationId: result.correlationId,

@@ -22,6 +22,7 @@ jest.mock('@/services/tpv/tpv-health.service', () => ({
 import { createGeofenceRule, createScheduledCommand } from '@/controllers/dashboard/tpv-command.dashboard.controller'
 import { sendTpvCommand } from '@/controllers/dashboard/tpv.dashboard.controller'
 import { tpvCommandExecutionService } from '@/services/tpv/command-execution.service'
+import { sendRemoteActivation } from '@/services/dashboard/terminals.superadmin.service'
 
 const correr = async (fn: any, body: Record<string, unknown>, extra: Record<string, unknown> = {}) => {
   const req: any = { params: { venueId: 'venue-1' }, body, authContext: { userId: 'staff-1' }, ...extra }
@@ -163,6 +164,31 @@ describe('órdenes a terminales en la bitácora del dueño', () => {
       entity: 'GeofenceRule',
       entityId: 'geo-1',
       data: { name: 'Zona', radiusMeters: 100, triggerType: 'EXIT', command: 'LOCK' },
+    })
+  })
+
+  it('activación a distancia (SUPERADMIN y panel de la organización): queda una fila; un reintento no escribe otra', async () => {
+    prismaMock.terminal.findUnique.mockResolvedValue({
+      id: 'term-9',
+      venueId: 'venue-1',
+      name: 'Caja',
+      serialNumber: 'AVQD-1',
+      activatedAt: null,
+      lastHeartbeat: new Date(),
+      status: 'INACTIVE',
+      venue: { id: 'venue-1', name: 'S', slug: 's', timezone: 'America/Mexico_City' },
+    } as any)
+    queueCommandMock.mockResolvedValueOnce(encolada()).mockResolvedValueOnce(encolada(true))
+    await sendRemoteActivation('term-9', 'staff-1')
+    await sendRemoteActivation('term-9', 'staff-1')
+    expect(logActionMock).toHaveBeenCalledTimes(1)
+    expect(logActionMock).toHaveBeenCalledWith({
+      staffId: 'staff-1',
+      venueId: 'venue-1',
+      action: 'COMMAND_SENT',
+      entity: 'Terminal',
+      entityId: 'term-9',
+      data: { command: 'REMOTE_ACTIVATE' },
     })
   })
 })
