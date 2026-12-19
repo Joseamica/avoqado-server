@@ -1125,7 +1125,7 @@ describe('ola r6 · B: una suscripción que Stripe canceló con su periodo pagad
       { reemplazarSueltasQueTrae: true },
     )
     // Y con ese origen, su guarda no la frena: no hay periodo pagado que esta compra no reemplace.
-    const [, , { replaceSubscriptionIds }] = compra.mock.calls[0]
+    const { replaceSubscriptionIds } = compra.mock.calls[0][2] as { replaceSubscriptionIds: string[] }
     await expect(exigirQueSeCobreHoy(prisma, venueId, 'BASICO_2', new Date(), replaceSubscriptionIds)).resolves.toBeUndefined()
     compra.mockRestore()
   }, 60_000)
