@@ -9297,6 +9297,12 @@ model Customer {
 
   active Boolean @default(true)
 
+  /// D13 (hz:95925cb6:D13): esta ficha se JUNTÓ con otra del mismo cliente y quedó dada de baja; apunta a la que quedó. Lo que
+  /// llega tarde a ésta (una venta sin red, la liga vieja del pase) se resuelve hacia la que quedó, y el panel la esconde.
+  juntadaConId String?
+  juntadaCon   Customer?  @relation("CustomerJuntadaCon", fields: [juntadaConId], references: [id], onDelete: SetNull)
+  juntadas     Customer[] @relation("CustomerJuntadaCon")
+
   // ---- Fase 1: aprobación del cliente por el venue -------------------------------------
   // Sólo aplica cuando ReservationSettings.requireCustomerApproval está prendido; con el
   // switch apagado el gate ni siquiera lee estos campos. Default APPROVED: nadie que ya
@@ -9364,6 +9370,7 @@ model Customer {
   @@unique([venueId, referralCode])
   @@index([venueId])
   @@index([consumerId])
+  @@index([juntadaConId])
   @@index([customerGroupId])
   @@index([referredByCustomerId])
   /// Fase 1: la bandeja "En espera de aprobación" del dashboard, ordenada por antigüedad.

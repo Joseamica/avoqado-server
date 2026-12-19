@@ -1,6 +1,8 @@
 import { WaitlistStatus } from '@prisma/client'
 import { laEntradaEsta } from '@/services/reservation/estadoDeCita'
 import { BadRequestError, ConflictError, NotFoundError } from '../../errors/AppError'
+import { exigirClienteVivo } from '@/services/customers/clienteVivo'
+import { withDeadlockRetry } from '@/utils/serializableRetry'
 import prisma from '../../utils/prismaClient'
 import logger from '../../config/logger'
 import { logAction } from './activity-log.service'
@@ -38,22 +40,28 @@ export async function addToWaitlist(venueId: string, data: AddToWaitlistInput, m
   const priorityMode = moduleConfig?.waitlist?.priorityMode ?? 'fifo'
   const position = await calculatePosition(venueId, data.partySize ?? 1, data.desiredStartAt, priorityMode)
 
-  const entry = await prisma.reservationWaitlistEntry.create({
-    data: {
-      venueId,
-      customerId: data.customerId,
-      guestName: data.guestName,
-      guestPhone: data.guestPhone,
-      partySize: data.partySize ?? 1,
-      desiredStartAt: data.desiredStartAt,
-      desiredEndAt: data.desiredEndAt,
-      position,
-      notes: data.notes,
+  const entry = await withDeadlockRetry(
+    async tx => {
+      if (data.customerId) await exigirClienteVivo(tx, venueId, data.customerId)
+      return tx.reservationWaitlistEntry.create({
+        data: {
+          venueId,
+          customerId: data.customerId,
+          guestName: data.guestName,
+          guestPhone: data.guestPhone,
+          partySize: data.partySize ?? 1,
+          desiredStartAt: data.desiredStartAt,
+          desiredEndAt: data.desiredEndAt,
+          position,
+          notes: data.notes,
+        },
+        include: {
+          customer: { select: { id: true, firstName: true, lastName: true, phone: true } },
+        },
+      })
     },
-    include: {
-      customer: { select: { id: true, firstName: true, lastName: true, phone: true } },
-    },
-  })
+    { etiqueta: 'addToWaitlist' },
+  )
 
   logger.info(`✅ [WAITLIST] Added entry ${entry.id} | venue=${venueId} position=${position} partySize=${data.partySize ?? 1}`)
 

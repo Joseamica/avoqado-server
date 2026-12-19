@@ -473,8 +473,11 @@ import exportsRoutes from './dashboard/exports.routes'
 import impersonationRoutes from './dashboard/impersonation.routes'
 // Referral Program routes (Phase C)
 import referralsRoutes from './dashboard/referrals.routes'
+import { fichaJuntadaEnRuta, fichaJuntadaTrasPermiso } from '../middlewares/fichaJuntada.middleware'
 
 const router = express.Router({ mergeParams: true })
+// hz:95925cb6:D13: leer una ficha juntada lleva a la que quedó; cambiarla a mano responde «Ábrela de nuevo» (409).
+router.param('customerId', fichaJuntadaEnRuta)
 
 // Rate limiters for security (FAANG best practices)
 // More permissive rate limits in development for easier testing
@@ -10955,6 +10958,7 @@ router.put(
   '/venues/:venueId/customers/:customerId',
   authenticateTokenMiddleware,
   checkPermission('customers:update'),
+  fichaJuntadaTrasPermiso, // hz:95925cb6:D13: después del permiso (Codex r6 #4)
   validateRequest(UpdateCustomerSchema),
   customerController.updateCustomer,
 )
@@ -10986,8 +10990,30 @@ router.delete(
   '/venues/:venueId/customers/:customerId',
   authenticateTokenMiddleware,
   checkPermission('customers:delete'),
+  fichaJuntadaTrasPermiso, // hz:95925cb6:D13: después del permiso (Codex r6 #4)
   validateRequest(CustomerParamsSchema),
   customerController.deleteCustomer,
+)
+
+/**
+ * @openapi
+ * /api/v1/dashboard/venues/{venueId}/customers/{customerId}/deletion-preview:
+ *   get:
+ *     tags: [Customers]
+ *     summary: Lo que pierde un cliente al eliminarlo (puntos, sellos, premios) y lo que todavía frena la eliminación
+ *     parameters:
+ *       - { name: venueId, in: path, required: true, schema: { type: string } }
+ *       - { name: customerId, in: path, required: true, schema: { type: string } }
+ *     responses:
+ *       200: { description: '{ puntos, sellos, premios, frenos: [{ tipo, texto, monto? }] }' }
+ *       404: { $ref: '#/components/responses/NotFoundError' }
+ */
+router.get(
+  '/venues/:venueId/customers/:customerId/deletion-preview',
+  authenticateTokenMiddleware,
+  checkPermission('customers:delete'),
+  validateRequest(CustomerParamsSchema),
+  customerController.getCustomerDeletionPreview,
 )
 
 /**
@@ -11042,6 +11068,7 @@ router.post(
   '/venues/:venueId/customers/:customerId/settle-balance',
   authenticateTokenMiddleware,
   checkPermission('customers:settle-balance'),
+  fichaJuntadaTrasPermiso, // hz:95925cb6:D13: después del permiso (Codex r6 #4)
   validateRequest(CustomerParamsSchema),
   customerController.settleCustomerBalance,
 )
@@ -11087,6 +11114,7 @@ router.patch(
   // bloqueada el día que vuelva a contratar.
   checkFeatureAccess('RESERVATIONS'),
   checkPermission('customers:approve'),
+  fichaJuntadaTrasPermiso, // hz:95925cb6:D13: después del permiso (Codex r6 #4)
   validateRequest(CustomerApprovalDecisionSchema),
   customerController.decideCustomerApproval,
 )
@@ -12045,6 +12073,7 @@ router.post(
   '/venues/:venueId/customers/:customerId/loyalty/redeem',
   authenticateTokenMiddleware,
   checkPermission('loyalty:redeem'),
+  fichaJuntadaTrasPermiso, // hz:95925cb6:D13: después del permiso (Codex r6 #4)
   validateRequest(RedeemPointsSchema),
   loyaltyController.redeemPoints,
 )
@@ -12087,6 +12116,7 @@ router.post(
   '/venues/:venueId/customers/:customerId/loyalty/adjust',
   authenticateTokenMiddleware,
   checkPermission('loyalty:adjust'),
+  fichaJuntadaTrasPermiso, // hz:95925cb6:D13: después del permiso (Codex r6 #4)
   validateRequest(AdjustPointsSchema),
   loyaltyController.adjustPoints,
 )
@@ -12135,6 +12165,7 @@ router.post(
   '/venues/:venueId/customers/:customerId/loyalty/stamps/adjust',
   authenticateTokenMiddleware,
   checkPermission('loyalty:adjust'),
+  fichaJuntadaTrasPermiso, // hz:95925cb6:D13: después del permiso (Codex r6 #4)
   validateRequest(AdjustStampsSchema),
   loyaltyController.adjustStampsHandler,
 )
@@ -12597,6 +12628,7 @@ router.delete(
   '/venues/:venueId/discounts/:discountId/customers/:customerId',
   authenticateTokenMiddleware,
   checkPermission('discounts:update'),
+  fichaJuntadaTrasPermiso, // hz:95925cb6:D13: después del permiso (Codex r6 #4)
   validateRequest(
     z.object({
       params: z.object({

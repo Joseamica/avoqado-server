@@ -299,13 +299,15 @@ export async function generateCustomerCodeHandler(req: Request, res: Response, n
       select: {
         id: true,
         venueId: true,
+        active: true,
         referralCode: true,
         firstName: true,
         lastName: true,
         venue: { select: { name: true } },
       },
     })
-    if (!customer || customer.venueId !== req.params.venueId) {
+    // Una ficha eliminada soltó su código al eliminarse: no se le emite otro (hz:575c6f3a:D1).
+    if (!customer || customer.venueId !== req.params.venueId || !customer.active) {
       return res.status(404).json({ error: 'Customer not found' })
     }
     if (customer.referralCode) {
@@ -328,7 +330,7 @@ export async function generateCustomerCodeHandler(req: Request, res: Response, n
     // Sólo si sigue sin código: el reparto en segundo plano (al activar o reactivar) pudo darle uno entretanto y quizá ya
     // se compartió. Entonces se devuelve ése y no se reemplaza (D28, Codex r4 #4).
     const { count } = await withDeadlockRetry(
-      tx => tx.customer.updateMany({ where: { id: customer.id, referralCode: null }, data: { referralCode } }),
+      tx => tx.customer.updateMany({ where: { id: customer.id, referralCode: null, active: true }, data: { referralCode } }),
       { etiqueta: 'generateCustomerCodeHandler' },
     )
     if (count === 0) {

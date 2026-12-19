@@ -437,7 +437,7 @@
       "gateKind": "FEATURE"
     },
     "android/recibos/imprimir-y-reimprimir-recibo": {
-      "sha256": "ab324f2b6bc797f507fff927af41fbcb9f645c66c1b09b4b2288e47860f44961",
+      "sha256": "1b019331489c87d11bcecd5a427c4652e662c3e0eab86543498b6c8b8d60d404",
       "requiredPermissions": []
     },
     "android/reembolsos/hacer-cambio": {
@@ -643,7 +643,7 @@
       "gateKind": "FEATURE"
     },
     "dashboard/clientes/configurar-tarjeta-de-sellos": {
-      "sha256": "f4286916afea135d4e9d2fdca42eedc111d8d9e646be69fc2907d1a9a7fae0eb",
+      "sha256": "05ebf22d9680be5dad255c87fec98b6494021dc10918f928a118f8d0913e0178",
       "requiredPermissions": [
         "loyalty:read",
         "loyalty:update"
@@ -676,7 +676,7 @@
       "gateKind": "FEATURE"
     },
     "dashboard/clientes/eliminar-cliente-o-grupo": {
-      "sha256": "caa664f3e07cf67e60924cad4e85c2c5674377f4991e6ca8b53dc7c3f8cbf120",
+      "sha256": "63b26eba334e3ed3196c2ece0ab8988fb01344f2a6670f82f89e1575c1d9b72d",
       "requiredPermissions": [
         "customers:read"
       ]
@@ -2131,7 +2131,7 @@
       "gateKind": "FEATURE"
     },
     "windows/recibos/imprimir-y-reimprimir-recibo": {
-      "sha256": "a15e6108279d77d1391274c87cfe61ff98d1285949408beac97baeb4b5ffdb83",
+      "sha256": "0ae0f9f8ef85257e5dc9bc7d3ffd98c8799785b076d9ade63fb5925c1ee933a4",
       "requiredPermissions": []
     },
     "windows/reembolsos/hacer-cambio": {

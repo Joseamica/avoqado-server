@@ -13,12 +13,15 @@ import {
   purchasesQuerySchema,
   transactionsQuerySchema,
 } from '../../schemas/dashboard/creditPack.schema'
+import { fichaJuntadaEnRuta } from '../../middlewares/fichaJuntada.middleware'
 
 // ==========================================
 // CREDIT PACK ROUTES (Permission-gated)
 // ==========================================
 
 const router = Router({ mergeParams: true })
+// hz:95925cb6:D13: leer una ficha juntada lleva a la que quedó; cambiarla a mano responde «Ábrela de nuevo» (409).
+router.param('customerId', fichaJuntadaEnRuta)
 
 // ---- Purchases (MUST be before /:packId to avoid shadowing) ----
 

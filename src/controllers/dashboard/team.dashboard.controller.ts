@@ -365,7 +365,13 @@ export async function assignPermissionSet(req: Request, res: Response, next: Nex
 
     // resolvedRole = caller's role for THIS venue (set by checkPermission('settings:manage')).
     // Blocks assigning a set with permissions above the caller's own role.
-    const result = await teamService.assignPermissionSet(venueId, teamMemberId, permissionSetId ?? null, (req as any).resolvedRole)
+    const result = await teamService.assignPermissionSet(
+      venueId,
+      teamMemberId,
+      permissionSetId ?? null,
+      (req as any).resolvedRole,
+      (req as any).authContext?.userId,
+    )
 
     res.status(200).json({
       success: true,

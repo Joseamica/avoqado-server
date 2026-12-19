@@ -87,9 +87,13 @@ describe('combo: cajas que no lo aplican (hz:ca384958:D3)', () => {
   })
   const ponerMinimas = () => Object.assign(COMBO_MIN_APP_VERSION, { POS_ANDROID: '2.26.0', POS_DESKTOP: '2.26.0' })
 
-  it('hasta el encendido (S8) todas las mínimas son null y ninguna caja lo aplica', () => {
-    expect(minimasOriginales).toEqual({ POS_ANDROID: null, POS_IOS: null, POS_DESKTOP: null })
-    expect(cajaAplicaElCombo('POS_ANDROID', '9.9.9')).toBe(false)
+  it('encendido (S8): ANDROID y WINDOWS desde la 2.25.81, la primera versión con el combo; iOS no', () => {
+    expect(minimasOriginales).toEqual({ POS_ANDROID: '2.25.81', POS_IOS: null, POS_DESKTOP: '2.25.81' })
+    expect(cajaAplicaElCombo('POS_ANDROID', '2.25.81')).toBe(true)
+    expect(cajaAplicaElCombo('POS_ANDROID', '2.25.80')).toBe(false)
+    expect(cajaAplicaElCombo('POS_DESKTOP', '2.25.81')).toBe(true)
+    expect(cajaAplicaElCombo('POS_DESKTOP', '2.25.80')).toBe(false)
+    expect(cajaAplicaElCombo('POS_IOS', '9.9.9')).toBe(false)
   })
 
   it('con la mínima puesta, número por número; iOS (sin mínima) no', () => {

@@ -632,7 +632,11 @@ export async function createPaymentLink(
   exigirImporteDentroDelTope(data.amountType, data.amount)
   await assertVenueSalesEnabled(venueId)
   if (data.customerId) {
-    const customer = await prisma.customer.findFirst({ where: { id: data.customerId, venueId, active: true }, select: { id: true } })
+    // hz:95925cb6:D13 (Codex r8): una ficha que se juntó con otra vale por la que quedó (la base guarda la liga en ella), en una sola lectura.
+    const customer = await prisma.customer.findFirst({
+      where: { venueId, active: true, OR: [{ id: data.customerId }, { juntadas: { some: { id: data.customerId, venueId } } }] },
+      select: { id: true },
+    })
     if (!customer) throw new BadRequestError('El cliente no existe, está inactivo o no pertenece a este negocio')
   }
   // 1. Resolve the ecommerce merchant (channel) to attach the link to.

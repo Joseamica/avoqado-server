@@ -426,7 +426,7 @@ export async function quickCreateCustomer(venueId: string, data: QuickCreateCust
       // Sólo si sigue sin código: el reparto en segundo plano (al activar o reactivar referidos) pudo darle uno, quizá ya
       // compartido. Entonces ése es el suyo y es el que va en el correo (D28, Codex r5 #2).
       const { count } = await withDeadlockRetry(
-        tx => tx.customer.updateMany({ where: { id: customer.id, referralCode: null }, data: { referralCode: generated } }),
+        tx => tx.customer.updateMany({ where: { id: customer.id, referralCode: null, active: true }, data: { referralCode: generated } }),
         { etiqueta: 'quickCreateCustomer' },
       )
       const code =

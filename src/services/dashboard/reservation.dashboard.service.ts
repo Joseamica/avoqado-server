@@ -7,6 +7,8 @@ import { ALIVE_ORDER_EXCLUDED_STATUSES, cuentaUnidaDeLaLlegada } from '@/service
 import { CHOQUE_DE_ESPECIALISTA, MENSAJE_CHOQUE_DE_ESPECIALISTA } from '@/services/reservation/choqueDeEspecialista'
 import { Prisma, ReservationStatus, ReservationChannel, type Reservation } from '@prisma/client'
 import { BadRequestError, ConflictError, ForbiddenError, NotFoundError } from '../../errors/AppError'
+import { exigirClienteVivo } from '@/services/customers/clienteVivo'
+import { fichaVigenteEnTx } from '@/services/customer/fichaVigente'
 import prisma from '../../utils/prismaClient'
 import logger from '../../config/logger'
 import { logAction } from './activity-log.service'
@@ -410,14 +412,18 @@ export async function createReservation(
 
   const reservation = await withSerializableRetry(
     async tx => {
+      // hz:95925cb6:D13 (Codex r7 #1): si la ficha se juntó con otra, la cita se revisa y se guarda en la que quedó (aprobación,
+      // cita repetida). Se resuelve aquí, dentro de la transacción que aparta el lugar.
+      const customerId = data.customerId ? (await fichaVigenteEnTx(tx, venueId, data.customerId)).id : data.customerId
       // 🔴 Fase 1 — el gate va PRIMERO, dentro de la MISMA transacción serializable que va a
       // apartar el lugar. Fuera de ella no sirve: "leo APPROVED → la dueña rechaza → inserto"
       // commitea igual, porque Postgres puede serializarlo como "la reserva ocurrió antes del
       // rechazo". Sólo se gatean los orígenes de cliente; el staff (DASHBOARD/MCP) decide por
       // su cuenta y el Live Demo se exceptúa explícitamente.
       if ((context.writeOrigin === 'PUBLIC' || context.writeOrigin === 'CONSUMER') && !context.skipCustomerApprovalGate) {
-        await assertCustomerCanCreateReservation(tx, { customerId: data.customerId, venueId })
+        await assertCustomerCanCreateReservation(tx, { customerId, venueId })
       }
+      if (customerId) await exigirClienteVivo(tx, venueId, customerId)
 
       const persistedSettings = await getReservationSettings(venueId, tx)
       const settings: ReservationConfig =
@@ -461,7 +467,7 @@ export async function createReservation(
         const existing = await buscarCitaIgual(tx, venueId, {
           startsAt: data.startsAt,
           productIds: bookedProductIds,
-          customerId: data.customerId,
+          customerId,
           guestPhone: data.guestPhone,
         })
         if (existing) throw new ConflictError(MENSAJE_CITA_DUPLICADA, POSSIBLE_DUPLICATE_RESERVATION, { existing })
@@ -807,7 +813,7 @@ export async function createReservation(
           endsAt: finalEndsAt,
           blockedEndsAt,
           duration: finalDuration,
-          customerId: data.customerId,
+          customerId,
           guestName: data.guestName,
           guestPhone: data.guestPhone,
           guestEmail: data.guestEmail,
@@ -2887,6 +2893,8 @@ export async function rescheduleClassReservation(args: {
       await tx.$queryRaw`SELECT id FROM "Reservation" WHERE id = ${reservationId} AND "venueId" = ${venueId} FOR UPDATE`
       const reservation = await tx.reservation.findFirst({ where: { id: reservationId, venueId } })
       if (!reservation) throw new NotFoundError('Reservacion no encontrada')
+      // hz:575c6f3a:D1 (Codex código r3 #2): mover una reserva vieja de una ficha eliminada no le crea una reserva nueva.
+      if (reservation.customerId) await exigirClienteVivo(tx, venueId, reservation.customerId)
       if (!reservation.classSessionId) {
         throw new BadRequestError('Solo puedes cambiar de clase una reserva de clase')
       }

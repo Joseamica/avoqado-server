@@ -34,7 +34,6 @@ keywords:
   - actualiza estas cajas antes de guardar un combo
   - el combo no sale en la tienda en línea
   - este premio se canjea en la caja al cobrar
-  - los combos todavía no están disponibles
 ---
 
 ## Antes de empezar
@@ -60,4 +59,4 @@ El programa de lealtad es para los negocios que lo tienen incluido en su plan. N
 - Si el premio ya no se vende o no existe, sale «Ese producto ya no se vende: elige otro para que el premio se pueda canjear.» (o «Esa categoría ya no existe: …»). Elige otro y guarda.
 - Con algo elegido en *¿Qué da sello?* o *¿Qué se regala?* puede salir «N cajas todavía no aplican esta regla» con cada caja y su versión: regalan lo más caro y pueden anunciar un sello que no suma. Actualiza Android y Windows a la 2.25.70 o más nueva (iPad o iPhone aún no). Si no sabe cuáles, sale un aviso general.
 - Con «No se pudo guardar», la razón va debajo.
-- *Combo (varias partes)*: 2 a 5 partes juntas, sólo en la caja al cobrar (no en la tienda). Con «Los combos todavía no están disponibles», deja un premio de una parte. Con «Actualiza estas cajas antes de guardar un combo:», actualízalas.
+- *Combo (varias partes)*: 2 a 5 partes juntas, sólo en la caja al cobrar (no en la tienda). Con «Actualiza estas cajas antes de guardar un combo:», actualízalas a la 2.25.81 (iPad o iPhone aún no).

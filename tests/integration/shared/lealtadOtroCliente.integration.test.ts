@@ -36,6 +36,7 @@ import { earnPoints } from '@/services/dashboard/loyalty.dashboard.service'
 import { addCustomerToOrder, createAndAddCustomerToOrder, removeCustomerFromOrder } from '@/services/tpv/order.tpv.service'
 import { LoyaltyReconciliationJob } from '@/jobs/loyalty-reconciliation.job'
 import * as tardia from '@/services/shared/loyaltyOnLateCustomer'
+import { grantStamp } from '@/services/wallet/stampLedger.service'
 import { esperarBloqueado } from '@tests/__helpers__/candadosDePostgres'
 
 /** Texto EXACTO del ruling: la marca de fila que deja la reapertura. */
@@ -274,6 +275,55 @@ describe('🔴 H4: la recuperación no le acredita a OTRO cliente lo que la vent
  * 🔴 H5, segunda ola (recheck de Codex): una liga DESPUÉS del reclamo del reconciliador cambia `loyaltyStaffId` y agrega al
  * cliente; la vuelta seguía con el actor que había leído antes (quien cobró) y encontraba al cliente nuevo.
  */
+describe('hz:95925cb6:D13 · la junta entra entre la lectura del reconciliador y su lealtad (Postgres real)', () => {
+  it('el sello ya dado se mudó a la que quedó: es la MISMA clienta y recibe sus puntos', async () => {
+    const vieja = await cliente('Vieja')
+    const queda = await cliente('Queda')
+    const orderId = (
+      await prisma.order.create({
+        data: {
+          venueId: venueId!,
+          orderNumber: `ORD-OTRO-${sello}-${++n}`,
+          subtotal: 50,
+          taxAmount: 0,
+          total: 50,
+          status: 'COMPLETED',
+          paymentStatus: 'PAID',
+          customerId: vieja,
+          payments: {
+            create: {
+              venueId: venueId!,
+              amount: 50,
+              feePercentage: 0,
+              feeAmount: 0,
+              netAmount: 50,
+              method: 'CASH',
+              status: 'COMPLETED',
+              type: 'REGULAR',
+              createdAt: new Date(Date.now() - 60_000),
+            },
+          },
+          loyaltyEligibleAt: new Date(Date.now() - 60_000),
+        },
+      })
+    ).id
+    // El cobro le dio su sello a la vieja; sus puntos quedaron pendientes.
+    expect((await grantStamp(venueId!, vieja, orderId)).granted).toBe(true)
+
+    // La junta entra después de que la vuelta leyó la venta (con la vieja) y la reclamó.
+    const junta = async () => {
+      await prisma.stampCard.updateMany({ where: { venueId: venueId!, customerId: vieja }, data: { customerId: queda } })
+      await prisma.order.update({ where: { id: orderId }, data: { customerId: queda } })
+      await prisma.customer.update({ where: { id: vieja }, data: { active: false, juntadaConId: queda } })
+    }
+    expect(await reconciliadorDe(orderId, junta).runNow()).toMatchObject({ scanned: 1, applied: 1, failed: 0 })
+
+    expect(await prisma.loyaltyTransaction.count({ where: { orderId, customerId: queda, type: 'EARN' } })).toBe(1)
+    expect((await prisma.customer.findUniqueOrThrow({ where: { id: queda }, select: { loyaltyPoints: true } })).loyaltyPoints).toBe(50)
+    expect(await prisma.stampEvent.count({ where: { venueId, orderId, type: 'EARN' } })).toBe(1)
+  })
+})
+
 describe('🔴 H5: el sello lleva a quien ligó al cliente aunque la liga llegue después del reclamo (Postgres real)', () => {
   it('cobra el cajero (venta pendiente) → el reconciliador la reclama → el barista liga a Dany → el sello y los puntos son del barista', async () => {
     const cajero = await empleado('Cajero')

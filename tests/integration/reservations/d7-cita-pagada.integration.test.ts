@@ -64,7 +64,7 @@ const a = (dias: number, hora: number, minuto = 0) => {
 const mas = (d: Date, min: number) => new Date(d.getTime() + min * 60_000)
 
 /** Una cita por pagar de 60 min con 30 de preparación, con su apartado (como la deja la apertura). */
-async function citaPorPagar(args: { startsAt: Date; staffId?: string | null; conApartado?: boolean }) {
+async function citaPorPagar(args: { startsAt: Date; staffId?: string | null; conApartado?: boolean; customerId?: string }) {
   consecutivo += 1
   const staffId = args.staffId === undefined ? profesionistaId : args.staffId
   const hold =
@@ -101,6 +101,7 @@ async function citaPorPagar(args: { startsAt: Date; staffId?: string | null; con
           productIds: [servicioId],
           guestName: 'Clienta en línea',
           guestEmail: `${clave}-clienta@example.test`,
+          ...(args.customerId ? { customerId: args.customerId } : {}),
         },
         contexto: {
           paymentPolicyOverride: {
@@ -362,6 +363,68 @@ describe('D7 · crearCitaPagada con Postgres real', () => {
     await expect(crearCitaPagada(fila.id, lecturaDe(fila))).resolves.toEqual({ desenlace: 'CREADA', reservationId: fila.reservationId })
     expect(await prisma.reservation.findUniqueOrThrow({ where: { id: fila.reservationId } })).toMatchObject({ status: 'CONFIRMED' })
   })
+
+  it.each([false, true])(
+    'hz:95925cb6:D13 · Codex r6 #1 y r7 #1: la clienta pagó con la ficha vieja y esa noche se juntó con otra → la cita nace viva en la que quedó (aprobación de clientes: %s)',
+    async conAprobacion => {
+      const aprobada = { approvalStatus: 'APPROVED' as const }
+      const queda = await prisma.customer.create({ data: { venueId, firstName: 'Queda', ...aprobada }, select: { id: true } })
+      const vieja = await prisma.customer.create({ data: { venueId, firstName: 'Vieja', ...aprobada }, select: { id: true } })
+      if (conAprobacion) {
+        await prisma.reservationSettings.update({ where: { venueId }, data: { requireAccount: true, requireCustomerApproval: true } })
+      }
+      try {
+        const fila = await citaPorPagar({ startsAt: a(4, 13), customerId: vieja.id })
+        await prisma.customer.update({ where: { id: vieja.id }, data: { active: false, juntadaConId: queda.id } })
+
+        await expect(crearCitaPagada(fila.id, lecturaDe(fila))).resolves.toEqual({ desenlace: 'CREADA', reservationId: fila.reservationId })
+        expect(await prisma.reservation.findUniqueOrThrow({ where: { id: fila.reservationId } })).toMatchObject({
+          status: 'CONFIRMED',
+          customerId: queda.id,
+        })
+      } finally {
+        if (conAprobacion) {
+          await prisma.reservationSettings.update({ where: { venueId }, data: { requireAccount: false, requireCustomerApproval: false } })
+        }
+        await prisma.reservation.deleteMany({ where: { venueId, customerId: { in: [queda.id, vieja.id] } } })
+        await prisma.customer.update({ where: { id: vieja.id }, data: { juntadaConId: null } })
+        await prisma.customer.deleteMany({ where: { id: { in: [vieja.id, queda.id] } } })
+      }
+    },
+  )
+
+  it.each(['antes', 'después'] as const)(
+    'hz:95925cb6:D13 · Codex r8 #1 / r9: la junta se confirma justo %s de revisar la cuenta de la clienta → la cita nace viva en la que quedó',
+    async cuando => {
+      const queda = await prisma.customer.create({ data: { venueId, firstName: 'Queda' }, select: { id: true } })
+      const vieja = await prisma.customer.create({ data: { venueId, firstName: 'Vieja' }, select: { id: true } })
+      const juntar = () => prisma.customer.update({ where: { id: vieja.id }, data: { active: false, juntadaConId: queda.id } })
+      const real = prisma.$queryRaw.bind(prisma)
+      let juntada = false
+      // La revisión de la cuenta es UNA lectura (la ficha y la que quedó); la junta cae justo antes o justo después de ella.
+      const espia = jest.spyOn(prisma, '$queryRaw').mockImplementation(((consulta: TemplateStringsArray, ...valores: unknown[]) => {
+        const esLaRevision = !juntada && Array.isArray(consulta) && consulta.join('').includes('"juntadaConId"')
+        if (!esLaRevision) return real(consulta, ...valores)
+        juntada = true
+        if (cuando === 'antes') return juntar().then(() => real(consulta, ...valores))
+        return real(consulta, ...valores).then(async (r: unknown) => (await juntar(), r))
+      }) as typeof prisma.$queryRaw)
+      try {
+        const fila = await citaPorPagar({ startsAt: a(cuando === 'antes' ? 4 : 5, 15), customerId: vieja.id })
+        await expect(crearCitaPagada(fila.id, lecturaDe(fila))).resolves.toEqual({ desenlace: 'CREADA', reservationId: fila.reservationId })
+        expect(juntada).toBe(true)
+        expect(await prisma.reservation.findUniqueOrThrow({ where: { id: fila.reservationId } })).toMatchObject({
+          status: 'CONFIRMED',
+          customerId: queda.id,
+        })
+      } finally {
+        espia.mockRestore()
+        await prisma.reservation.deleteMany({ where: { venueId, customerId: { in: [queda.id, vieja.id] } } })
+        await prisma.customer.update({ where: { id: vieja.id }, data: { juntadaConId: null } })
+        await prisma.customer.deleteMany({ where: { id: { in: [vieja.id, queda.id] } } })
+      }
+    },
+  )
 
   it('cancelada con su pago → devolverDepositoPedido la toma (refundStatus PENDING → SUCCEEDED con el proveedor simulado) y la alerta se resuelve', async () => {
     const fila = await citaPorPagar({ startsAt: a(5, 11) })

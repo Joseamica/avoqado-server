@@ -125,6 +125,8 @@ beforeEach(() => {
   prismaMock.product.findFirst.mockReset().mockResolvedValue({ id: 'servicio-1' })
   prismaMock.staff.findUnique.mockReset().mockResolvedValue({ id: 'prof-1' })
   prismaMock.customer.findFirst.mockReset().mockResolvedValue({ id: 'cliente-1' })
+  // ¿La cuenta está desactivada? (una sola lectura de la ficha y la que quedó, hz:95925cb6:D13 r8 #1)
+  prismaMock.$queryRaw.mockReset().mockResolvedValue([{ activa: true }])
   prismaMock.table.findFirst.mockReset().mockResolvedValue(null)
   prismaMock.slotHold.deleteMany.mockReset().mockResolvedValue({ count: 1 })
   prismaMock.moneyAnomaly.upsert.mockReset().mockResolvedValue({})
@@ -326,17 +328,15 @@ describe('D7 · crearCitaPagada: errores que no son de negocio se propagan (A2)'
 
 describe('D7 · crearCitaPagada: la cuenta de la clienta (F2)', () => {
   it('la dueña desactivó su cuenta mientras pagaba (aprobación apagada) → cancelada con su pago, sin intentar el alta', async () => {
-    prismaMock.customer.findFirst.mockResolvedValue({ id: 'cliente-1', active: false })
+    prismaMock.$queryRaw.mockResolvedValue([{ activa: false }])
 
     await expect(crearCitaPagada(CITA_POR_PAGAR, lectura())).resolves.toEqual({
       desenlace: 'CANCELADA_CON_SU_PAGO',
       reservationId: 'cita-d7',
     })
 
-    expect(prismaMock.customer.findFirst).toHaveBeenCalledWith({
-      where: { id: 'cliente-1', venueId: NEGOCIO },
-      select: { active: true },
-    })
+    const [, ...valores] = prismaMock.$queryRaw.mock.calls[0] as unknown[]
+    expect(valores).toEqual(['cliente-1', NEGOCIO])
     expect(createReservation).not.toHaveBeenCalled()
     expect(avisarCitaConfirmada).not.toHaveBeenCalled()
     expect(cancelada()).toMatchObject({ status: 'CANCELLED', depositStatus: 'PAID', refundStatus: 'PENDING' })
@@ -359,7 +359,7 @@ describe('D7 · crearCitaPagada: la cuenta de la clienta (F2)', () => {
   })
 
   it('regresión: cuenta activa → nace viva', async () => {
-    prismaMock.customer.findFirst.mockResolvedValue({ id: 'cliente-1', active: true })
+    prismaMock.$queryRaw.mockResolvedValue([{ activa: true }])
 
     await expect(crearCitaPagada(CITA_POR_PAGAR, lectura())).resolves.toEqual({ desenlace: 'CREADA', reservationId: 'cita-d7' })
     expect(prismaMock.reservation.create).not.toHaveBeenCalled()
@@ -371,6 +371,7 @@ describe('D7 · crearCitaPagada: la cuenta de la clienta (F2)', () => {
 
     await expect(crearCitaPagada(CITA_POR_PAGAR, lectura())).resolves.toEqual({ desenlace: 'CREADA', reservationId: 'cita-d7' })
     expect(prismaMock.customer.findFirst).not.toHaveBeenCalled()
+    expect(prismaMock.$queryRaw).not.toHaveBeenCalled()
   })
 })
 

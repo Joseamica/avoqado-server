@@ -102,6 +102,8 @@ export async function ensureLoyaltyClass(venueId: string): Promise<string> {
 export async function issueGooglePass(venueId: string, customerId: string) {
   const existing = await prisma.walletPass.findFirst({
     where: { venueId, customerId, platform: WalletPlatform.GOOGLE, active: true },
+    // hz:95925cb6:D13: tras juntar dos fichas puede haber dos pases de la misma plataforma; siempre el mismo, el más viejo.
+    orderBy: [{ createdAt: 'asc' }, { id: 'asc' }],
   })
   if (existing?.googleObjectId) {
     return {

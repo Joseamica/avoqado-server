@@ -1,5 +1,5 @@
 import type { StaffRole } from '@prisma/client'
-import { evaluatePermissionList } from '@/lib/permissions'
+import { concedeConDependencias, evaluatePermissionList } from '@/lib/permissions'
 import type { HelpAccess } from '@/services/support/access.service'
 import {
   DATA_CAPABILITIES,
@@ -119,7 +119,9 @@ it('a typed capability fits the catalog, the gates and the list for the AI', () 
 it('a resolved list is never expanded again: goals:org-manage does not grant payments:read', () => {
   const resolved = ['goals:org-manage', 'commissions:read'] // lo que da getUserAccess para ese Conjunto
   const def = { ...fakeCapability, permissions: ['payments:read'], gate: undefined }
-  expect(evaluatePermissionList(resolved, 'payments:read')).toBe(true) // el comprobador de las advertencias sí lo concede: por eso está prohibido aquí
+  // El cálculo viejo con dependencias sí lo concede: por eso está prohibido aquí (desde hz:58b9ff48:D2, sólo para filas heredadas).
+  expect(concedeConDependencias(resolved, 'payments:read')).toBe(true)
+  expect(evaluatePermissionList(resolved, 'payments:read')).toBe(false)
   expect(checkCapabilityAccess(def, access({ permissions: resolved }))).toMatchObject({ result: 'NO_PERMISSION' })
 })
 

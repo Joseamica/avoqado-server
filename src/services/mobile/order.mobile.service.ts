@@ -313,6 +313,7 @@ import { capturadaAntesDeLlegar, conHoraRealDelAparato, horaRealDelAparato, lleg
 import { cajaDelCobroDeLaPeticion, prepararCajaDelCobro } from '../shared/cajaDelCobro'
 import { cajaDelPago } from '../shared/cajaDelAparato'
 import { nombreDelPago } from '../shared/nombreDelPago'
+import { fichaVigenteEnTx, idVigente } from '../customer/fichaVigente'
 import {
   CUENTA_CON_ABONO,
   CUENTA_CON_ABONO_SIN_DESCUENTOS,
@@ -4361,6 +4362,9 @@ export async function updateOrderDetailsInTransaction(
   opciones: OpcionesDeDetalleDeCuenta = {},
 ) {
   if (!(await bloquearCuentaParaEditar(tx, { venueId, orderId }))) throw new NotFoundError('Order not found')
+  // hz:95925cb6:D13 (dirección 1): con llave la petición llega con el id que tenía la caja (su recibo la conserva); la ficha que
+  // quedó se resuelve aquí, bajo el candado de la cuenta, antes de comparar la titular y copiar su nombre.
+  if (input.customerId) input = { ...input, customerId: (await fichaVigenteEnTx(tx, venueId, input.customerId)).id }
   // Pedidos en línea fase 2: los comensales mueven los cargos automáticos; un pedido de tarjeta sin cobrar tiene un total fijo.
   if (input.covers != null) await assertCardOrderMoneyFrozenInTx(tx, { venueId, orderId })
   const charges: AutomaticServiceChargeCapture = { createdIds: [], deletedIds: [], recalculatedIds: [] }
@@ -10404,11 +10408,13 @@ export async function attachCustomerToOrder(
   staffId?: string | null,
   opciones: { actor?: CustomerAttributionActor; historicalOnly?: boolean; paymentId?: string } = {},
 ) {
-  const normalizedCustomerId = customerId?.trim()
+  const pedido = customerId?.trim()
 
-  if (!normalizedCustomerId) {
+  if (!pedido) {
     throw new BadRequestError('customerId es requerido')
   }
+  // hz:95925cb6:D13: el nombre y el teléfono que se copian a la venta son los de la ficha que quedó (dentro se vuelve a resolver).
+  const normalizedCustomerId = await idVigente(venueId, pedido)
 
   const [order, customer] = await Promise.all([
     prisma.order.findFirst({
@@ -10459,23 +10465,20 @@ export async function attachCustomerToOrder(
         // R3-2 (ronda 3): `FOR NO KEY UPDATE` (`bloquearVentaParaLiga`): serializa contra el cobro y las demás ligas sin
         // interbloquearse con el `FOR KEY SHARE` de las llaves foráneas (las métricas del cobro).
         if (!(await bloquearCuentaParaEditar(tx, { venueId, orderId }, 'ATRIBUCION'))) throw new NotFoundError('Order not found')
-        await assertCustomerAttributionUnderLock(tx, { venueId, orderId, customerId: normalizedCustomerId, ...opciones })
+        // hz:95925cb6:D13 (dirección 1): la ficha que quedó, resuelta bajo el candado de la venta, antes de comparar la titular, ligar y
+        // reabrir la lealtad (el MCP y una petición que esperó a la junta llegan con el id de la que se fue).
+        const clienteId = (await fichaVigenteEnTx(tx, venueId, normalizedCustomerId)).id
+        await assertCustomerAttributionUnderLock(tx, { venueId, orderId, customerId: clienteId, ...opciones })
         // hz:1b1ff063:D1 (Codex r2 #2, r3 #2 y #3): mientras la venta no está cobrada, la guarda de arriba deja reemplazar a la titular
         // (recibo de un abono, sello tardío del MCP por folio). Aquí pasa lo mismo que en «Cambiar cliente»: se va lo que sólo era de
         // la que sale, o con un pago recibido se rechaza. La misma titular no cambia nada.
         const titularAnterior = (await tx.order.findFirst({ where: { id: orderId, venueId }, select: { customerId: true } }))?.customerId
-        const descuentosQuitados = await quitarDescuentosDeOtraClientaEnTx(
-          tx,
-          venueId,
-          orderId,
-          titularAnterior ?? null,
-          normalizedCustomerId,
-        )
+        const descuentosQuitados = await quitarDescuentosDeOtraClientaEnTx(tx, venueId, orderId, titularAnterior ?? null, clienteId)
         const existingAssociation = await tx.orderCustomer.findUnique({
           where: {
             orderId_customerId: {
               orderId,
-              customerId: normalizedCustomerId,
+              customerId: clienteId,
             },
           },
         })
@@ -10494,7 +10497,7 @@ export async function attachCustomerToOrder(
           await tx.orderCustomer.create({
             data: {
               orderId,
-              customerId: normalizedCustomerId,
+              customerId: clienteId,
               isPrimary: !hasPrimaryCustomer,
             },
           })
@@ -10512,7 +10515,7 @@ export async function attachCustomerToOrder(
         const ligada = await tx.order.update({
           where: { id: orderId },
           data: {
-            customerId: normalizedCustomerId,
+            customerId: clienteId,
             customerName: displayName,
             customerPhone: customer.phone || null,
             customerEmail: customer.email || null,
@@ -10538,7 +10541,7 @@ export async function attachCustomerToOrder(
         // (`loyaltyLastError`). La lealtad del cobro que leyó la venta «sin cliente» puede estar esperando el candado de esta fila
         // para cerrarla; al soltarse, Postgres sólo relee las columnas de la fila, y la marca es lo que la detiene.
         // H5: con el actor de la liga, para que el reconciliador selle a nombre de quien agregó al cliente.
-        await reabrirLealtadSiAplica(tx, { venueId, orderId, customerId: normalizedCustomerId, staffId: staffId ?? null })
+        await reabrirLealtadSiAplica(tx, { venueId, orderId, customerId: clienteId, staffId: staffId ?? null })
 
         const { paymentStatus, ...respuesta } = ligada
         // «Cobrada» por la regla compartida, con el estado leído bajo este candado.
@@ -10572,16 +10575,18 @@ export async function attachCustomerToOrder(
     }
   }
   const { ligada: result, ligaNueva, ventaCobrada, descuentosQuitados } = liga
+  // hz:95925cb6:D13: la que quedó ligada (si la ficha se juntó, la que quedó), para el aviso y el sello tardío.
+  const clienteLigado = result.customerId ?? normalizedCustomerId
   registrarDescuentosQuitadosPorCambioDeClienta(venueId, orderId, descuentosQuitados, staffId ?? undefined)
 
-  logger.info(`✅ [ORDER.MOBILE] Customer attached to payment order | order=${order.orderNumber} | customer=${normalizedCustomerId}`)
+  logger.info(`✅ [ORDER.MOBILE] Customer attached to payment order | order=${order.orderNumber} | customer=${clienteLigado}`)
 
   const broadcastingService = socketManager.getBroadcastingService()
   if (broadcastingService) {
     broadcastingService.broadcastToVenue(venueId, SocketEventType.ORDER_UPDATED, {
       orderId,
       orderNumber: order.orderNumber,
-      customerId: normalizedCustomerId,
+      customerId: clienteLigado,
       customerName: displayName,
     })
   }
@@ -10595,7 +10600,7 @@ export async function attachCustomerToOrder(
     loyalty = await awardLoyaltyForLateCustomer({
       venueId,
       orderId,
-      customerId: normalizedCustomerId,
+      customerId: clienteLigado,
       staffId: staffId ?? null,
       ligaNueva,
       ventaCobrada,

@@ -20,6 +20,8 @@ import { ALIVE_ORDER_EXCLUDED_STATUSES } from '@/services/reservation/createOrde
 jest.mock('@/utils/prismaClient', () => {
   const db: Record<string, unknown> = {
     $queryRawUnsafe: jest.fn(),
+    // hz:575c6f3a:D1: el detector de fichas eliminadas con dinero (su consulta va por $queryRaw); aquí no encuentra nada.
+    $queryRaw: jest.fn(() => Promise.resolve([])),
     $executeRawUnsafe: jest.fn(),
     moneyAnomaly: { createMany: jest.fn() },
   }
@@ -61,6 +63,7 @@ const FUENTES_EN_CERO = {
   cobrosEnSucursalSinVentas: 0,
   anticiposSinAplicar: 0,
   abonosSinAplicar: 0,
+  clientesEliminadosConDinero: 0,
 }
 const error = logger.error as jest.Mock
 const NOW = new Date('2026-12-09T18:17:00Z')
@@ -616,6 +619,7 @@ describe('detector de tarjetas tardías (hz:cf0cb7d8:D2)', () => {
       cobrosEnSucursalSinVentas: 0,
       anticiposSinAplicar: 0,
       abonosSinAplicar: 0,
+      clientesEliminadosConDinero: 0,
     })
     expect(error).toHaveBeenCalledWith('❌ [Casos de dinero] tarjetas tardías', expect.objectContaining({ error: 'bitácora lenta' }))
     expect(escalo()).toBe(true)

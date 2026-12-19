@@ -19,6 +19,8 @@ const mockActor = jest.fn()
 
 jest.mock('@/services/mobile/order.mobile.service', () => ({ attachCustomerToOrder: (...a: unknown[]) => mockAttach(...a) }))
 jest.mock('@/services/shared/loyaltyOnLateCustomer', () => ({ previewSaleStamp: (...a: unknown[]) => mockPreview(...a) }))
+// hz:95925cb6:D13: la ficha que quedó se resuelve aparte (integración); aquí, una ficha que no se juntó.
+jest.mock('@/services/customer/fichaVigente', () => ({ fichaVigente: async (_venueId: string, id: string) => id }))
 jest.mock('@/mcp/audit', () => ({ auditMcpWrite: (...a: unknown[]) => mockAudit(...a) }))
 jest.mock('@/mcp/guard', () => ({
   createGuard: () => ({
@@ -154,7 +156,7 @@ describe('attach_customer_to_sale', () => {
   it('busca la venta y el cliente SÓLO en el venue pedido', async () => {
     await call({ venueId: 'v1', orderNumber: VENTA.orderNumber, customerId: 'cust-1' })
     expect(mockOrderFindMany.mock.calls[0][0].where).toMatchObject({ venueId: 'v1' })
-    expect(mockCustomerFindFirst.mock.calls[0][0].where).toEqual({ id: 'cust-1', venueId: 'v1' })
+    expect(mockCustomerFindFirst.mock.calls[0][0].where).toEqual({ id: 'cust-1', venueId: 'v1', active: true })
   })
 
   it('por paymentId también resuelve la venta del venue', async () => {

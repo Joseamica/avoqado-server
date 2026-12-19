@@ -49,6 +49,8 @@ function base(p: { sobreDeSaldo?: LockedGiftCard | null } = {}) {
     if (sql.includes('pg_advisory_xact_lock')) return [{ pg_advisory_xact_lock: '' }]
     // D661 (Ruling 75): la ficha bajo el MISMO candado de fila con que «Mi cuenta» cambia el número.
     if (sql.includes('FROM "Customer"') && sql.includes('FOR NO KEY UPDATE')) return [{ id: CLIENTA }]
+    // hz:95925cb6:D13: antes de todo se resuelve la ficha que quedó (aquí, una que no se juntó).
+    if (sql.includes('FROM "Customer"') && sql.includes('FOR KEY SHARE')) return [{ active: true, juntadaConId: null }]
     if (sql.includes('FOR UPDATE')) return p.sobreDeSaldo ? [p.sobreDeSaldo] : []
     if (sql.includes('FROM "GiftCard"')) return p.sobreDeSaldo ? [{ id: p.sobreDeSaldo.id }] : []
     throw new Error(`SQL inesperado: ${sql}`)
@@ -119,10 +121,13 @@ describe('prepararSobreDeSaldoAFavorEnTx', () => {
   it('toma el candado POR CLIENTA (saldo-a-favor:<venue>:<cliente>) antes de leer nada', async () => {
     base()
     await preparar()
-    const primera = prismaMock.$queryRaw.mock.calls[0] as any[]
-    expect(textoDe(primera[0])).toMatch(/pg_advisory_xact_lock\(hashtext\(/)
-    expect(primera.slice(1)).toEqual(['saldo-a-favor:venue-1:cust-1'])
-    expect(prismaMock.$queryRaw.mock.invocationCallOrder[0]).toBeLessThan(prismaMock.customer.findFirst.mock.invocationCallOrder[0])
+    const llamadas = prismaMock.$queryRaw.mock.calls as any[][]
+    const i = llamadas.findIndex(c => textoDe(c[0]).includes('pg_advisory_xact_lock'))
+    // hz:95925cb6:D13: antes del candado sólo va la lectura de qué ficha quedó (sin candado consultivo).
+    expect(llamadas.slice(0, i).map(c => textoDe(c[0]))).toEqual([expect.stringContaining('FOR KEY SHARE')])
+    expect(textoDe(llamadas[i][0])).toMatch(/pg_advisory_xact_lock\(hashtext\(/)
+    expect(llamadas[i].slice(1)).toEqual(['saldo-a-favor:venue-1:cust-1'])
+    expect(prismaMock.$queryRaw.mock.invocationCallOrder[i]).toBeLessThan(prismaMock.customer.findFirst.mock.invocationCallOrder[0])
   })
 
   it('busca sólo el sobre de SALDO A FAVOR vivo de la clienta (el predicado, no sólo customerId) y lo bloquea', async () => {

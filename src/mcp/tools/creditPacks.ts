@@ -81,6 +81,7 @@ export function registerCreditPackTools(server: McpServer, scope: McpScope) {
 
       const matches = await prisma.customer.findMany({
         where: {
+          active: true,
           ...base,
           ...personSearchWhere(search, { contact: true }),
         },
@@ -177,6 +178,7 @@ export function registerCreditPackTools(server: McpServer, scope: McpScope) {
 
       const matches = await prisma.customer.findMany({
         where: {
+          active: true,
           ...base,
           ...personSearchWhere(search, { contact: true }),
         },
@@ -336,6 +338,7 @@ export function registerCreditPackTools(server: McpServer, scope: McpScope) {
 
       const customers = await prisma.customer.findMany({
         where: {
+          active: true,
           ...base,
           ...personSearchWhere(customerSearch, { contact: true }),
         },
