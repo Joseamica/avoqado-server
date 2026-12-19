@@ -128,8 +128,14 @@ async function reconcileInvoice(venueId: string, purchaseId: string, invoiceId: 
     // webhook left the cap to this delivery. Safe while that origin lives (the cap is null, a no-op). After the commit,
     // so the revoked grants are what the cap sees; idempotent, so a replayed webhook is harmless. A replacement that never
     // settled its team applies the owner's «who stays» choice from checkout, as the paid path does.
+    // Ola r10 (C): not a plan v2 purchase. It only gets here unpaid (a paid one is still in its grace, above), so its REPLACE step never
+    // ran and the plan it was replacing goes on; its choice belongs to the plan it bought, which never governed, and applying it turned
+    // off people who fit in the plan that goes on. That plan's own choice still applies (`seleccionPorAplicar`).
     if (quote.replaces.length > 0)
-      await executeSeatReconciliation(venueId, { keepStaffVenueIds: await unsettledCheckoutSeatChoice(purchaseId, quote) })
+      await executeSeatReconciliation(
+        venueId,
+        quote.lines.some(line => line.planId) ? {} : { keepStaffVenueIds: await unsettledCheckoutSeatChoice(purchaseId, quote) },
+      )
     else if (hasBasicPlan || purchase.contracts.some(contract => contract.planTier)) await executeSeatReconciliation(venueId)
     return { status: 'ENDED' }
   }

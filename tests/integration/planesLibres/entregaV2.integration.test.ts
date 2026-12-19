@@ -192,6 +192,9 @@ async function compraDeBasico(
     keep?: string[]
     /** Ola r8 (B): las funciones del plan (un plan que sólo sube el tope de usuarios no trae ninguna). */
     funciones?: string[]
+    /** Ola r10 (C): el tope de usuarios del plan (3 por omisión) y las suscripciones que la compra reemplaza. */
+    usuarios?: number
+    replaces?: string[]
   } = {},
 ) {
   const funciones = o.funciones ?? BASICO
@@ -208,7 +211,7 @@ async function compraDeBasico(
     promotionCycles: null,
     renewal: { kind: 'SAME_PRICE' },
   }
-  const definition = { schemaVersion: 1, kind: 'PLAN', planId: 'BASICO_2', usuarios: 3, terms }
+  const definition = { schemaVersion: 1, kind: 'PLAN', planId: 'BASICO_2', usuarios: o.usuarios ?? 3, terms }
   const campaign = await prisma.hybridCampaign.create({
     data: {
       code: key,
@@ -272,7 +275,7 @@ async function compraDeBasico(
         credit: '0.00',
         dueNow: pesos,
         sources: [],
-        replaces: [],
+        replaces: o.replaces ?? [],
         effectiveAt: ahora,
         ...(o.keep ? { input: { keepStaffVenueIds: o.keep } } : {}),
       },
@@ -979,4 +982,27 @@ describe('E3 · la entrega de BASICO_2', () => {
     },
     60_000,
   )
+
+  // Ola r10 (C): la DUEÑA tiene un plan de 5 usuarios, compra otro de 3 que lo reemplaza y elige quién se queda; el banco rechaza la
+  // tarjeta y Stripe deja vencer la compra. Esa elección es de la compra que no se entregó: el plan de 5 sigue y nadie se apaga. (Una
+  // compra entregada sí recorta con su elección: la primera prueba de este bloque.)
+  it('(ola r10, C) una compra v2 que reemplazaba el plan y nunca se pagó no aplica su «quién se queda» al plan que sigue', async () => {
+    const venueId = await negocio()
+    const team = await equipo(venueId)
+    const manda = await compraDeBasico(venueId, { usuarios: 5 })
+    expect(await aprovisionar(venueId, manda.purchaseId)).toMatchObject({ seatCap: 5 })
+    await expect(reconcileHybridInvoice(venueId, manda.purchaseId, manda.invoiceId)).resolves.toMatchObject({ status: 'ACTIVE' })
+    const todos = [team.owner, team.ana, team.beto, team.carlos].sort()
+    const activos = async () =>
+      (await prisma.staffVenue.findMany({ where: { venueId, active: true }, select: { id: true }, take: 10 })).map(a => a.id).sort()
+    expect(await activos()).toEqual(todos)
+
+    const otra = await compraDeBasico(venueId, { pagada: false, keep: [team.owner, team.ana], replaces: [manda.sub.id] })
+    await aprovisionar(venueId, otra.purchaseId)
+    Object.assign(otra.sub, { status: 'incomplete_expired' })
+    await expect(reconcileHybridInvoice(venueId, otra.purchaseId, otra.invoiceId)).resolves.toEqual({ status: 'ENDED' })
+
+    expect(await activos()).toEqual(todos)
+    expect(await prisma.staffVenue.count({ where: { venueId, deactivatedBySeatCap: true } })).toBe(0)
+  }, 60_000)
 })
