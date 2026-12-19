@@ -31,6 +31,7 @@ import {
 } from '@/services/planesLibres/contratoLocal.service'
 import { planQueManda, tomarCandadosDelPlan } from '@/services/planesLibres/planQueManda'
 import { vigilarNegocio } from '@/services/planesLibres/vigilante.service'
+import { hybridHash } from '@/services/launchCampaigns/hybridProvider'
 import { definicionV2DePrueba } from '../../__helpers__/planOfferFixtures'
 
 /** E7: Stripe en memoria (funciones simples: `restoreAllMocks` no las toca). Una suscripción que no conoce no existe. */
@@ -675,6 +676,99 @@ describe('E7 · el corte de un plan v2 pagado con tarjeta (Postgres de verdad, S
     expect(await tier(a.venueId)).toBe('GRATIS')
     expect(await acciones(a.venueId)).toEqual(expect.arrayContaining(['HYBRID_ACCESS_ENDED', 'PLAN_PASO_A_GRATIS']))
     expect(await avisos(a.venueId)).toEqual([expect.objectContaining({ tipo: 'PASO_A_GRATIS', planId: 'PRO', estado: 'PENDIENTE' })])
+  }, 60_000)
+
+  // Seguimiento r6 (punto 3, recorrido con Stripe TEST): la tarjeta del apunte se rechazó al vencer, la dueña no pagó en sus 3 días y
+  // Stripe dejó la suscripción `incomplete_expired` con la factura anulada. Ese cobro YA tuvo desenlace: el corte lo cierra como a una
+  // compra sin cobro anotado, sin caso de dinero. Sólo un cobro sin resultado (`UNKNOWN` o `PENDING`) sigue abriendo su caso.
+  async function apunteRechazadoSinPagar(estadoDelCobro: 'OBSERVED' | 'UNKNOWN') {
+    const venueId = await negocio()
+    await prisma.venue.update({ where: { id: venueId }, data: { planTier: 'PRO', conContratosNuevos: true } })
+    const t0 = Date.now()
+    await sembrar(venueId, { endsAt: new Date(t0 - 3 * DIA - MIN) })
+    const key = unico('rz').replace(/-/g, '')
+    const [sub, cus, factura] = [`sub_${key}`, `cus_${key}`, `in_${key}`]
+    const cobro = await apunte(venueId)
+    const compra = await prisma.hybridPurchase.create({
+      data: {
+        venueId,
+        quotedById: quien,
+        quote: { schemaVersion: 1, featureCodes: [] },
+        quoteHash: key,
+        quoteExpiresAt: new Date(t0 - 2 * DIA),
+        status: 'PAYMENT_PENDING',
+        acceptedAt: new Date(t0 - 3 * DIA),
+        paymentExpiresAt: new Date(t0 - 3 * DIA + 23 * HORA),
+        stripeSubscriptionId: sub,
+        stripeCustomerId: cus,
+        cobroAlVencerId: cobro.id,
+        cobroSinLaDuena: true,
+        importeMaximoCents: 99900,
+      },
+    })
+    ids.purchases.push(compra.id)
+    await prisma.cobroAlVencer.update({ where: { id: cobro.id }, data: { estado: 'FALLO', purchaseId: compra.id } })
+    const contrato = await prisma.hybridContract.create({
+      data: {
+        venueId,
+        purchaseId: compra.id,
+        publicationId: ids.publication,
+        stripeSubscriptionId: sub,
+        stripeItemId: `si_${key}`,
+        featureCodes: [...REPARTO_V1.PRO],
+        planId: 'PRO',
+        ofertaNumero: OFERTA,
+        startsAt: new Date(t0 - 3 * DIA),
+      },
+    })
+    const pedido = { invoice: factura, payment_method: 'pm_test', off_session: true }
+    await prisma.hybridBillingOperation.create({
+      data: {
+        purchaseId: compra.id,
+        step: 'PAY_INVOICE',
+        request: pedido,
+        requestHash: hybridHash(pedido),
+        status: estadoDelCobro,
+        providerId: estadoDelCobro === 'OBSERVED' ? factura : null,
+      },
+    })
+    mockStripe.subs.set(sub, {
+      id: sub,
+      status: 'incomplete_expired',
+      customer: cus,
+      metadata: { hybridPurchaseId: compra.id, venueId },
+    } as { id: string; status: string })
+    mockStripe.facturas.set(sub, [{ id: factura, status: 'void', amount_paid: 0 }])
+    return { venueId, compraId: compra.id, contratoId: contrato.id, apunteId: cobro.id, sub }
+  }
+  const casosDelCobro = (compraId: string) =>
+    prisma.moneyAnomaly.count({ where: { stripeEventId: `prorroga-sin-fin:${compraId}`, category: 'PLAN_COBRO_SIN_DESENLACE' } })
+
+  it('(seguimiento r6) rechazada, sin pagar en sus 3 días y anulada por Stripe → Gratis con la compra cerrada, sin caso de dinero', async () => {
+    const a = await apunteRechazadoSinPagar('OBSERVED')
+
+    expect(await barrerNegocio(a.venueId, new Date())).toBe('A_GRATIS')
+
+    expect(await casosDelCobro(a.compraId)).toBe(0)
+    expect(await prisma.hybridPurchase.findUniqueOrThrow({ where: { id: a.compraId } })).toMatchObject({ status: 'CANCELLED' })
+    expect((await contratoV2(a.contratoId)).endedAt).not.toBeNull()
+    expect(await paso(a.compraId, 'CANCEL_UNPAID_SUBSCRIPTION')).toMatchObject({ status: 'OBSERVED', providerId: a.sub })
+    // Stripe ya la había cerrado: no se le manda otra cancelación.
+    expect(mockStripe.cancelaciones).not.toContain(a.sub)
+    expect(await prisma.cobroAlVencer.findUniqueOrThrow({ where: { id: a.apunteId } })).toMatchObject({ estado: 'VENCIDO' })
+    expect(await tier(a.venueId)).toBe('GRATIS')
+    expect(await acciones(a.venueId)).toEqual(expect.arrayContaining(['HYBRID_PURCHASE_CANCELLED', 'PLAN_PASO_A_GRATIS']))
+  }, 60_000)
+
+  it('(seguimiento r6, regresión) el mismo cobro SIN resultado anotado (UNKNOWN) pasado su plazo → caso de dinero y el corte, sin cerrar la compra', async () => {
+    const a = await apunteRechazadoSinPagar('UNKNOWN')
+
+    expect(await barrerNegocio(a.venueId, new Date())).toBe('A_GRATIS')
+
+    expect(await casosDelCobro(a.compraId)).toBe(1)
+    expect(await prisma.hybridPurchase.findUniqueOrThrow({ where: { id: a.compraId } })).toMatchObject({ status: 'PAYMENT_PENDING' })
+    expect(await paso(a.compraId, 'CANCEL_UNPAID_SUBSCRIPTION')).toBeNull()
+    expect(await tier(a.venueId)).toBe('GRATIS')
   }, 60_000)
 
   describe('E9 · «Quitar tarjeta» en sus 3 días (spec ~328)', () => {

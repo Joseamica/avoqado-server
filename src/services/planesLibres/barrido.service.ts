@@ -20,8 +20,8 @@
  * E7 (R13, R30, R36, R41, R43, R45, decisión 6): también cierra lo de la tarjeta. Un contrato v2 (`planId`, sin `endedAt`) cuyo último
  * periodo entregado terminó hace 3 días o más se corta, elegido por su periodo (aunque Stripe ya lo haya cancelado o no le quede ninguna
  * concesión). Antes del corte, FUERA de toda transacción y repitiendo igual tras una respuesta perdida: la compra de un apunte sin desenlace
- * espera si tiene su `PAY_INVOICE` anotado (COBRANDO) y si no se cierra (`cerrarCompraDeApunte`); las facturas sin pagar de la suscripción
- * se anulan (`cerrarFacturasSinPagar`: una pagada se entrega y no se corta; un cobro en proceso espera, COBRO_EN_PROCESO) y la suscripción
+ * espera si tiene su `PAY_INVOICE` anotado sin resultado (COBRANDO) y si no se cierra (`cerrarCompraDeApunte`); las facturas sin pagar de la
+ * suscripción se anulan (`cerrarFacturasSinPagar`: una pagada se entrega y no se corta; un cobro en proceso espera, COBRO_EN_PROCESO) y la suscripción
  * se cancela sin cobrar nada más. Mientras se espera, una PRÓRROGA de 2 h con las funciones y el tope del plan que mandaba, que se renueva
  * en cada pasada y termina en el corte. La espera por la compra de un apunte tiene techo: pasado su plazo de pago + 1 h ya no se espera
  * (🚨 y un caso de dinero) y el negocio sigue el corte normal. Una factura pagada que no se puede entregar abre su caso de dinero y no se
@@ -228,8 +228,10 @@ async function cerrarLoDeLaTarjeta(venueId: string, reloj: Date): Promise<LoDeLa
     const local = await prisma.contratoLocal.findFirst({ where: { venueId, endedAt: null, OR: vencidos(reloj) }, select: { id: true } })
     if (!local) return { cerrados: [] }
   }
-  // R43, R45: la compra de un apunte sin desenlace. Con su cobro anotado (`PAY_INVOICE`) sólo se lee su resultado: se espera. Cualquier
-  // otra se cierra en el corte (pagada → se entrega y esta pasada no corta; con su cobro en proceso en Stripe → se espera).
+  // R43, R45: la compra de un apunte sin desenlace. Con su cobro anotado (`PAY_INVOICE`) y sin resultado sólo se lee: se espera. Cualquier
+  // otra se cierra en el corte (pagada → se entrega y esta pasada no corta; con su cobro en proceso en Stripe → se espera). Seguimiento r6
+  // (punto 3): un cobro con su resultado ya leído (`OBSERVED`: el rechazo del banco, o la factura que ya no estaba abierta) tuvo desenlace
+  // y también se cierra; sin esto, una tarjeta rechazada que la dueña no pagó abría un caso de dinero falso.
   const compras = await prisma.hybridPurchase.findMany({
     where: { venueId, cobroAlVencerId: { not: null }, status: { notIn: COMPRA_TERMINADA } },
     select: { id: true, cobroAlVencerId: true, paymentExpiresAt: true },
@@ -239,10 +241,10 @@ async function cerrarLoDeLaTarjeta(venueId: string, reloj: Date): Promise<LoDeLa
   for (const compra of compras) {
     const cobro = await prisma.hybridBillingOperation.findUnique({
       where: { purchaseId_step: { purchaseId: compra.id, step: 'PAY_INVOICE' } },
-      select: { id: true },
+      select: { status: true },
     })
-    let espera: Espera | null = cobro ? 'COBRANDO' : null
-    if (!cobro) {
+    let espera: Espera | null = cobro && cobro.status !== 'OBSERVED' ? 'COBRANDO' : null
+    if (!espera) {
       const cierre = await cerrarCompraDeApunte(venueId, compra.id, null)
       if (cierre === 'ENTREGADA') return { entregado: true }
       if (cierre === 'EN_PROCESO') espera = 'COBRO_EN_PROCESO'

@@ -343,6 +343,16 @@ describe('las compras de un apunte (R36, R43, R45)', () => {
     expect(crearContratoLocal).toHaveBeenCalledWith(prismaMock, expect.objectContaining({ tipo: 'PRORROGA', prorrogaDe: CONTRATO.id }))
   })
 
+  it('(seguimiento r6) PAY_INVOICE con su resultado leído (OBSERVED: el rechazo del banco) → ya tuvo desenlace: cerrarCompraDeApunte y el corte, sin caso', async () => {
+    prismaMock.hybridPurchase.findMany.mockResolvedValue([
+      { id: APUNTE_COMPRA, cobroAlVencerId: 'capunte000000000000000001', paymentExpiresAt: new Date(AHORA.getTime() - 3 * 24 * HORA) },
+    ] as never)
+    ops[`${APUNTE_COMPRA}:PAY_INVOICE`] = { id: 'copcobro', providerId: 'in_rechazada', status: 'OBSERVED', createdAt: AHORA }
+    expect(await barrerNegocio(V, AHORA)).toBe('A_GRATIS')
+    expect(cerrarCompraDeApunte).toHaveBeenCalledWith(V, APUNTE_COMPRA, null)
+    expect(prismaMock.moneyAnomaly.createMany).not.toHaveBeenCalled()
+  })
+
   it('sin PAY_INVOICE → cerrarCompraDeApunte y sigue con el corte (R43)', async () => {
     conCompraDeApunte()
     expect(await barrerNegocio(V, AHORA)).toBe('A_GRATIS')
