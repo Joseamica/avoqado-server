@@ -69,6 +69,7 @@ describe('combo en la configuración', () => {
   afterAll(() => Object.assign(COMBO_MIN_APP_VERSION, MINIMAS))
 
   it('con la mínima en null rechaza el combo aunque no haya cajas activas', async () => {
+    Object.assign(COMBO_MIN_APP_VERSION, { POS_ANDROID: null, POS_DESKTOP: null })
     await expect(updateLoyaltyConfig('v1', { stampRewardParts: COMBO as any }, 'staff-1')).rejects.toMatchObject({
       message: 'Los combos todavía no están disponibles',
       code: 'STAMP_COMBO_NOT_AVAILABLE',

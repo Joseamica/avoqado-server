@@ -17,13 +17,13 @@ export const TARJETA_DE_SELLOS_MIN_APP_VERSION: Record<'POS_ANDROID' | 'POS_IOS'
 }
 
 /**
- * Tarjeta de sellos, fase 2 (hz:ca384958:D3): la versión desde la que una caja ve y canjea el premio combo. `null` en las tres hasta el
- * encendido (S8, cuando se publique la versión): mientras sea `null`, el SERVIDOR rechaza guardar cualquier combo. iOS va después.
+ * Tarjeta de sellos, fase 2 (hz:ca384958:D3): la versión desde la que una caja ve y canjea el premio combo.
+ * Prendido el 18-dic con la 2.25.81 (hz:a029cb6b:D29). Con ANDROID o WINDOWS en `null`, el SERVIDOR rechaza cualquier combo. iOS va después.
  */
 export const COMBO_MIN_APP_VERSION: Record<'POS_ANDROID' | 'POS_IOS' | 'POS_DESKTOP', string | null> = {
-  POS_ANDROID: null,
+  POS_ANDROID: '2.25.81', // la primera publicada con el combo (18-dic)
   POS_IOS: null,
-  POS_DESKTOP: null,
+  POS_DESKTOP: '2.25.81', // WINDOWS es la misma app; quien tenga una PC vieja no puede guardar combos hasta actualizarla
 }
 
 const CAJAS = Object.keys(TARJETA_DE_SELLOS_MIN_APP_VERSION) as TerminalType[]
