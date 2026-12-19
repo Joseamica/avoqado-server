@@ -43,7 +43,7 @@ const REVISADOS: Record<string, Veces & { porque: Porque }> = {
   // renovar pide un contrato v2 que ya existe (`cotizar`, SIN_DERECHO_DE_TITULAR).
   'src/services/planesLibres/pagoManual/intentos.service.ts': { cotizacion: 1, porque: 'interruptor' },
   'src/services/planesLibres/pagoManual/avisosDePago.service.ts': { cotizacion: 1, porque: 'interruptor' },
-  // El PREPAGO de una transferencia sale de esa cotización (la segunda es su copia en la bitácora).
+  // El PREPAGO de una transferencia sale de esa cotización; la `cotizacion` que se ve aquí es su copia en la bitácora (falso positivo).
   'src/services/planesLibres/pagoManual/confirmar.service.ts': { contrato: 1, cotizacion: 1, porque: 'entrega' },
   // La compra híbrida aceptada: cotizar y aceptar pasan por `exigirCompraNuevaPermitida` (un `planId`, PLAN_FUERA_DE_VENTA apagado),
   // «Tu plan» por `cotizarPlan` y las rutas nuevas por `soloConPlanesLibres`; la del apunte de cobro atiende el contrato que lo dejó.
