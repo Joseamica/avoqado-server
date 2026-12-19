@@ -16,7 +16,6 @@ import { isBasicPlanDefinition } from './basicPlanAccess'
 import { finDelSegundoDeLaFrontera } from './hybridPlanCatchUp'
 import { cicloDeLaFactura } from './cicloDeLaFactura'
 import { detectarPagadaAparteDespues } from '@/services/billing/pagadaAparteQueElPlanDa'
-import { PLANES_LIBRES_LISTOS } from '@/services/billing/planesLibresListos'
 import { abrirCasos } from '@/services/moneyCases/abrirCasos'
 import { casoDeRenovacionSinEntregar } from '@/services/moneyCases/facturaPagadaSinEntregar'
 import {
@@ -329,10 +328,13 @@ async function reconcileInvoice(venueId: string, purchaseId: string, invoiceId: 
       ),
       skipDuplicates: true,
     })
+    // Un periodo sellado (revertidoAt) que vuelve a ser válido también restaura si la composición trae un contrato v2 (`planId`): lo
+    // decide el contrato, no el interruptor (ola r9 F; Codex b1b r12 #4), porque el sello se escribe siempre y un periodo v2 pagado no
+    // puede quedarse sin acceso si el interruptor se apaga tras el estreno. Los contratos clásicos, como develop (la devolución fallida
+    // que deja revocado lo pagado es deuda de develop: docs/audit/2026-12-04-planes-libres/direccion-d8.md del workspace).
+    const conV2 = composition.some(line => contracts.find(c => c.id === line.contractId)?.planId)
     const restored =
-      // Un periodo sellado (revertidoAt) que vuelve a ser válido también restaura: «válido» y «restaurado» van juntos. Sólo con planes
-      // libres prendidos (Codex b1b r12 #4): apagado, como develop (anotado en docs/audit/2026-12-04-planes-libres/direccion-d8.md del workspace).
-      before && (before.disputed || before.fundedAmount.lt(expected) || (PLANES_LIBRES_LISTOS && before.revertidoAt))
+      before && (before.disputed || before.fundedAmount.lt(expected) || (conV2 && before.revertidoAt))
         ? await tx.capabilityGrant.updateMany({
             where: {
               venueId,

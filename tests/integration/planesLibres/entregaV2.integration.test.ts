@@ -693,6 +693,27 @@ describe('E3 · la entrega de BASICO_2', () => {
   // Ola r9 (A, Codex b1e r7 #1): Stripe cobra la renovación del Básico y su entrega coincide con otra compra que termina el contrato
   // (entre la lectura de la entrega y su transacción). La entrega guarda el periodo pagado y sale ENDED sin dar cobertura: en esa misma
   // transacción abre el caso de dinero de la factura (la llave y la categoría del detector), y uno solo aunque se repita.
+  it('(ola r9, F) con el interruptor apagado, el periodo de un contrato v2 sellado por una devolución que falló vuelve a ser válido y restaura su acceso', async () => {
+    const venueId = await negocio()
+    const c = await compraDeBasico(venueId)
+    const contrato = await aprovisionar(venueId, c.purchaseId)
+    await expect(reconcileHybridInvoice(venueId, c.purchaseId, c.invoiceId)).resolves.toMatchObject({ status: 'ACTIVE' })
+    const vivas = async () => (await concesiones(contrato.id)).filter(g => !g.revokedAt).map(g => g.featureCode)
+    const sello = async () => (await prisma.hybridPaymentPeriod.findUniqueOrThrow({ where: { stripeInvoiceId: c.invoiceId } })).revertidoAt
+    expect(await vivas()).toEqual(BASICO)
+    // La devolución total revoca y sella el periodo.
+    const cargo = payments.get(c.invoiceId)![0].payment.charge
+    cargo.amount_refunded = cargo.amount
+    await expect(reconcileHybridInvoice(venueId, c.purchaseId, c.invoiceId)).resolves.toMatchObject({ status: 'PAYMENT_REVERSED' })
+    expect(await vivas()).toEqual([])
+    expect(await sello()).toBeInstanceOf(Date)
+    // La devolución falló: Stripe vuelve a ver el pago entero, sin disputa. El periodo es válido otra vez y la dueña recupera lo que pagó.
+    cargo.amount_refunded = 0
+    await expect(reconcileHybridInvoice(venueId, c.purchaseId, c.invoiceId)).resolves.toMatchObject({ status: 'ACTIVE' })
+    expect(await sello()).toBeNull()
+    expect(await vivas()).toEqual(BASICO)
+  })
+
   it('(ola r9, A) la renovación cobrada que la entrega guarda sin cobertura (su contrato terminó en medio) abre su caso de dinero', async () => {
     const venueId = await negocio()
     const ahora = Math.floor(Date.now() / 1000)
