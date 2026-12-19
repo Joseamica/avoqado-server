@@ -823,7 +823,8 @@ export async function deleteScheduledCommand(
       throw new NotFoundError(`Scheduled command ${scheduleId} not found`)
     }
 
-    await prisma.scheduledCommand.delete({
+    // Lo que de verdad se borró (no la lectura de antes): si otro lo renombró entre las dos, la bitácora dice el nombre final.
+    const deleted = await prisma.scheduledCommand.delete({
       where: { id: scheduleId },
     })
     void logAction({
@@ -832,7 +833,7 @@ export async function deleteScheduledCommand(
       action: 'TPV_SCHEDULED_COMMAND_DELETED',
       entity: 'ScheduledCommand',
       entityId: scheduleId,
-      data: { command: existing.commandType, name: existing.name },
+      data: { command: deleted.commandType, name: deleted.name },
     })
 
     res.status(200).json({
@@ -1043,7 +1044,7 @@ export async function deleteGeofenceRule(
       throw new NotFoundError(`Geofence rule ${ruleId} not found`)
     }
 
-    await prisma.geofenceRule.delete({
+    const deleted = await prisma.geofenceRule.delete({
       where: { id: ruleId },
     })
     void logAction({
@@ -1052,7 +1053,7 @@ export async function deleteGeofenceRule(
       action: 'TPV_GEOFENCE_RULE_DELETED',
       entity: 'GeofenceRule',
       entityId: ruleId,
-      data: { name: existing.name },
+      data: { name: deleted.name },
     })
 
     res.status(200).json({

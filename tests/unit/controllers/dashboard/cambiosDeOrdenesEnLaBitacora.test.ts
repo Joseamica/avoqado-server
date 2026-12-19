@@ -57,6 +57,7 @@ describe('cambios a órdenes de terminales en la bitácora del dueño', () => {
       entityId: 'term-1',
       data: { command: 'LOCK', reason: 'error' },
     })
+    expect(logActionMock).toHaveBeenCalledTimes(1)
   })
 
   it('si cancelar falla, no queda en la bitácora', async () => {
@@ -82,6 +83,7 @@ describe('cambios a órdenes de terminales en la bitácora del dueño', () => {
       entityId: 'term-1',
       data: { command: 'LOCK' },
     })
+    expect(logActionMock).toHaveBeenCalledTimes(1)
   })
 
   it('un reintento que no se re-arma (la terminal se fue) no queda en la bitácora', async () => {
@@ -109,6 +111,7 @@ describe('cambios a órdenes de terminales en la bitácora del dueño', () => {
       entityId: 'op-1',
       data: { command: 'RESTART', bulk: true, reason: 'mal' },
     })
+    expect(logActionMock).toHaveBeenCalledTimes(1)
   })
 
   it('editar y borrar un programado', async () => {
@@ -124,10 +127,17 @@ describe('cambios a órdenes de terminales en la bitácora del dueño', () => {
       entityId: 'sch-1',
       data: { command: 'RESTART', name: 'Madrugada' },
     })
+    // Lo que se borró manda (Codex r1 #3): si otro lo renombró entre la lectura y el borrado, sale el nombre final.
+    ;(prismaMock as any).scheduledCommand.delete.mockResolvedValue({ ...prog, name: 'Madrugada' })
     await correr(deleteScheduledCommand, { scheduleId: 'sch-1' })
     expect(logActionMock).toHaveBeenLastCalledWith(
-      expect.objectContaining({ action: 'TPV_SCHEDULED_COMMAND_DELETED', entityId: 'sch-1', data: { command: 'RESTART', name: 'Noche' } }),
+      expect.objectContaining({
+        action: 'TPV_SCHEDULED_COMMAND_DELETED',
+        entityId: 'sch-1',
+        data: { command: 'RESTART', name: 'Madrugada' },
+      }),
     )
+    expect(logActionMock).toHaveBeenCalledTimes(2)
   })
 
   it('editar y borrar una geovalla', async () => {
@@ -143,8 +153,12 @@ describe('cambios a órdenes de terminales en la bitácora del dueño', () => {
       entityId: 'geo-1',
       data: { name: 'Zona' },
     })
+    ;(prismaMock as any).geofenceRule.delete.mockResolvedValue({ ...regla, name: 'Zona 2' })
     await correr(deleteGeofenceRule, { ruleId: 'geo-1' })
-    expect(logActionMock).toHaveBeenLastCalledWith(expect.objectContaining({ action: 'TPV_GEOFENCE_RULE_DELETED', entityId: 'geo-1' }))
+    expect(logActionMock).toHaveBeenLastCalledWith(
+      expect.objectContaining({ action: 'TPV_GEOFENCE_RULE_DELETED', entityId: 'geo-1', data: { name: 'Zona 2' } }),
+    )
+    expect(logActionMock).toHaveBeenCalledTimes(2)
   })
 
   it('un programado o una geovalla de otra sucursal no se toca ni queda en la bitácora', async () => {
