@@ -1339,4 +1339,16 @@ describe('COBRO_FALLIDO de la renovación de un plan v2 (E9: invoice.payment_fai
     expect(await reintentar(new Date(TRAS_EL_FIN.getTime() + 5 * MIN))).toBe(0)
     expect(avisos[0].estado).toBe('DESCARTADO')
   })
+
+  it('🔴 ola r11 (B, coherencia r9 #2): si al decidir el botón se concilia una renovación ya cobrada, no sale «No pudimos cobrar»', async () => {
+    // «Pagar ahora» concilia la renovación: Stripe la cobró en otro intento y se entrega el periodo pagado mientras se arma el correo.
+    mockAcepta.mockImplementation(async () => {
+      fallo({ estado: 'AL_DIA', seCobraEl: new Date(FIN.getTime() + 31 * DIA) })
+      return false
+    })
+    expect(await renovacion(TRAS_EL_FIN)).toBe(false)
+    expect(mockAcepta).toHaveBeenCalled()
+    expect(envio).not.toHaveBeenCalled()
+    expect(avisos).toEqual([expect.objectContaining({ tipo: 'COBRO_FALLIDO', paraFecha: PARA_EL_4_ENE, estado: 'DESCARTADO' })])
+  })
 })

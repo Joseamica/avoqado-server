@@ -239,23 +239,35 @@ async function armarCorreo(
     // Sigue aplicando mientras el cobro que falló sea de ESE día (pagar lo mueve) y siga en sus 3 días (ola E r4, de la obligación):
     // la renovación de una suscripción, por SU periodo aunque una cortesía dé acceso; o el apunte más reciente del negocio, si es el que
     // falló (otra tarjeta guardada lo reemplaza), por el fin de la cobertura.
-    const { fin: finDeLaCobertura, obligacion } = await estadoDelPlan(venueId, ahora)
-    const fin = obligacion?.tipo === 'SUSCRIPCION' ? (obligacion.estado === 'FALLO' ? obligacion.seCobraEl : null) : finDeLaCobertura
-    if (!fin || diaLocal(fin, venue.zona).getTime() !== dia.getTime()) return null
-    const hasta = new Date(fin.getTime() + GRACIA_DIAS * DIA_MS)
-    if (ahora >= hasta) return null
-    if (obligacion?.tipo !== 'SUSCRIPCION') {
-      const ultimo = await prisma.cobroAlVencer.findFirst({
-        where: { venueId },
-        orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
-        select: { estado: true },
-      })
-      if (ultimo?.estado !== 'FALLO') return null
+    const sigueSinPagar = async (): Promise<{ fin: Date; hasta: Date } | null> => {
+      const { fin: finDeLaCobertura, obligacion } = await estadoDelPlan(venueId, ahora)
+      const fin = obligacion?.tipo === 'SUSCRIPCION' ? (obligacion.estado === 'FALLO' ? obligacion.seCobraEl : null) : finDeLaCobertura
+      if (!fin || diaLocal(fin, venue.zona).getTime() !== dia.getTime()) return null
+      const hasta = new Date(fin.getTime() + GRACIA_DIAS * DIA_MS)
+      if (ahora >= hasta) return null
+      if (obligacion?.tipo !== 'SUSCRIPCION') {
+        const ultimo = await prisma.cobroAlVencer.findFirst({
+          where: { venueId },
+          orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
+          select: { estado: true },
+        })
+        if (ultimo?.estado !== 'FALLO') return null
+      }
+      return { fin, hasta }
     }
+    if (!(await sigueSinPagar())) return null
+    // Ola r11 (B, coherencia r9 #2): el botón lo decide lo mismo que «Pagar ahora», que concilia la renovación y puede entregar el periodo
+    // que Stripe ya cobró en otro intento. Una lectura sin efectos no decide igual (la gracia de una suscripción cancelada, una compra que
+    // no cuadra), así que el texto sale de lo que se lee DESPUÉS: ya pagado, no sale «No pudimos cobrar».
+    const boton = await loQuePuedeHacer(venueId, liga, ahora)
+    const sigue = await sigueSinPagar()
+    if (!sigue) return null
     return {
       subject: 'No pudimos cobrar tu tarjeta',
-      lineas: [`No pudimos cobrar tu tarjeta el ${fechaCorta(fin, venue.zona)}. Tienes hasta el ${fechaCorta(hasta, venue.zona)}`],
-      botones: [await loQuePuedeHacer(venueId, liga, ahora)],
+      lineas: [
+        `No pudimos cobrar tu tarjeta el ${fechaCorta(sigue.fin, venue.zona)}. Tienes hasta el ${fechaCorta(sigue.hasta, venue.zona)}`,
+      ],
+      botones: [boton],
     }
   }
 
