@@ -1,13 +1,13 @@
 {
   "pagina": "windows/pedidos-en-linea/atender-pedidos-en-linea",
   "sourceRepo": "avoqado-android",
-  "sourceRef": "f7f5fb051f69a3f635a1416b1306a9072d974a27",
-  "version": "2.25.55",
+  "sourceRef": "7b2029d990be8fd0b1f350abb47f4e4ec786bf0e",
+  "version": "2.25.82",
   "pasos": [
     {
       "paso": 1,
       "archivo": "app/src/main/java/com/avoqado/pos/settings/MoreMenuScreen.kt",
-      "linea": 674,
+      "linea": 677,
       "cita": "label = com.avoqado.pos.onlineorders.presentation.TextosPedidosEnLinea.MENU,"
     },
     {
@@ -241,7 +241,7 @@
     {
       "paso": 5,
       "archivo": "app/src/main/java/com/avoqado/pos/onlineorders/data/OnlineOrdersRepository.kt",
-      "linea": 468,
+      "linea": 472,
       "cita": "accion(\"$orderId/accept\", OnlineOrderStatus.ACCEPTED, JSONObject().put(\"abrirPagadoEnLinea\", true))"
     },
     {
@@ -329,7 +329,7 @@
     {
       "permiso": "orders:update",
       "archivo": "app/src/main/java/com/avoqado/pos/core/domain/RoleManager.kt",
-      "linea": 254
+      "linea": 258
     },
     {
       "permiso": "orders:update",
@@ -349,7 +349,7 @@
     {
       "permiso": "online-orders:pause",
       "archivo": "app/src/main/java/com/avoqado/pos/core/domain/RoleManager.kt",
-      "linea": 268
+      "linea": 272
     },
     {
       "permiso": "orders:cancel-unpaid",
@@ -359,7 +359,7 @@
     {
       "permiso": "orders:cancel-unpaid",
       "archivo": "app/src/main/java/com/avoqado/pos/core/domain/RoleManager.kt",
-      "linea": 261
+      "linea": 265
     }
   ],
   "plan": [
@@ -388,7 +388,7 @@
     {
       "afirmacion": "Sin red no se encola nada (aceptar, listo, entregado, cancelar, pausar)",
       "archivo": "app/src/main/java/com/avoqado/pos/onlineorders/data/OnlineOrdersRepository.kt",
-      "linea": 78
+      "linea": 79
     },
     {
       "afirmacion": "Sin internet, a los 2 min la tienda queda fuera de línea",
@@ -435,7 +435,7 @@
     {
       "ruta": "Antes: en Más, Pedidos en línea",
       "archivo": "app/src/main/java/com/avoqado/pos/settings/MoreMenuScreen.kt",
-      "linea": 674
+      "linea": 677
     },
     {
       "ruta": "Antes: sin orders:update no hay botones de acción (también Reimprimir)",
@@ -565,12 +565,12 @@
     {
       "ruta": "Problema: pausar sin el permiso: PIN de gerente",
       "archivo": "app/src/main/java/com/avoqado/pos/onlineorders/data/OnlineOrdersRepository.kt",
-      "linea": 186
+      "linea": 190
     },
     {
       "ruta": "Problema: «Incluido en el Plan …» (teaser)",
       "archivo": "app/src/main/java/com/avoqado/pos/settings/MoreMenuScreen.kt",
-      "linea": 683
+      "linea": 686
     },
     {
       "ruta": "Problema: la clienta ve «Este negocio no recibe pedidos en línea por el momento.» (403 PLAN_REQUIRED)",
@@ -681,6 +681,16 @@
       "ruta": "Problema (D661): tapada por otro programa tampoco (ventana activa)",
       "archivo": "desktop/pos/src/main/kotlin/com/avoqado/pos/escritorio/Main.kt",
       "linea": 229
+    },
+    {
+      "ruta": "Problema: «No tienes permiso para hacer esto. Pídele a un administrador que te active «…»» (403 de permiso, antes «Forbidden»)",
+      "archivo": "app/src/main/java/com/avoqado/pos/core/data/network/ServerErrorText.kt",
+      "linea": 216
+    },
+    {
+      "ruta": "Problema: el 403 de Pedidos en línea pasa por el traductor de avisos",
+      "archivo": "app/src/main/java/com/avoqado/pos/onlineorders/data/OnlineOrdersRepository.kt",
+      "linea": 160
     }
   ],
   "aparato": {
