@@ -9,10 +9,21 @@ jest.mock('@/services/billing/planOffer', () => ({
   ofertaVigente: jest.fn(),
   ofertaPorNumero: jest.fn(),
 }))
-jest.mock('@/services/planesLibres/planQueManda', () => ({
-  ...jest.requireActual('@/services/planesLibres/planQueManda'),
-  planQueManda: jest.fn(),
-}))
+/** Ola E r4: lo que ella autorizó pagar (null = nada); el estado común se simula con el «qué plan manda» de la prueba. */
+let mockObligacion: Record<string, unknown> | null = null
+/** Ola r10 (E): el plan que termina la cobertura (`alFin`), si no es el que manda (null = el que manda, como antes). */
+let mockAlFin: Record<string, unknown> | null = null
+jest.mock('@/services/planesLibres/planQueManda', () => {
+  const planQueManda = jest.fn()
+  return {
+    ...jest.requireActual('@/services/planesLibres/planQueManda'),
+    planQueManda,
+    estadoDelPlan: jest.fn(async (...a: unknown[]) => {
+      const manda = await planQueManda(...a)
+      return { manda, alFin: mockAlFin ?? manda, obligacion: mockObligacion }
+    }),
+  }
+})
 
 import type { Prisma } from '@prisma/client'
 import { NotFoundError } from '@/errors/AppError'
@@ -65,7 +76,7 @@ function base() {
     contratoLocal: { findUnique: jest.fn(), findFirst: jest.fn().mockResolvedValue(null) },
     intentoDePago: { findUnique: jest.fn().mockResolvedValue(null) },
     depositoRecibido: { findUnique: jest.fn().mockResolvedValue(null) },
-    hybridContract: { findUnique: jest.fn(), findMany: jest.fn().mockResolvedValue([]) },
+    hybridContract: { findUnique: jest.fn(), findFirst: jest.fn(), findMany: jest.fn().mockResolvedValue([]) },
     hybridPaymentPeriod: { findMany: jest.fn().mockResolvedValue([]) },
     venue: { findUnique: jest.fn().mockResolvedValue({ timezone: 'America/Mexico_City' }) },
   }
@@ -91,6 +102,8 @@ const manda = (o: Record<string, unknown>) =>
 
 beforeEach(() => {
   db = base()
+  mockObligacion = null
+  mockAlFin = null
   jest.mocked(ofertaVigente).mockResolvedValue({ number: 5, versionId: 'cv5', definition: v5(), respaldo: false })
   jest.mocked(ofertaPorNumero).mockImplementation(async n => {
     if (n === 3) return { number: 3, versionId: 'cv3', definition: v3(), respaldo: false }
@@ -156,7 +169,7 @@ describe('NUEVO', () => {
 describe('RENOVAR', () => {
   it('RENOVAR con un contrato de la versión 3 cotiza los precios de la v3 aunque la vigente sea la 5 y el plan esté retirado', async () => {
     manda({ fuente: 'LOCAL', tipo: 'PREPAGO', contratoId: 'cloc', planId: 'BASICO_2' })
-    db.contratoLocal.findUnique.mockResolvedValue({ ofertaNumero: 3 })
+    db.contratoLocal.findFirst.mockResolvedValue({ ofertaNumero: 3 })
     const mes = await cotizar(tx(), VENUE, { motivo: 'RENOVAR', planId: 'BASICO_2', opcion: 'MES' }, AHORA)
     expect(mes).toMatchObject({
       motivo: 'RENOVAR',
@@ -169,13 +182,37 @@ describe('RENOVAR', () => {
       cambio: null,
       importeCents: BASICO_V3.mes,
     })
-    expect(db.contratoLocal.findUnique).toHaveBeenCalledWith(expect.objectContaining({ where: { id: 'cloc' } }))
+    expect(db.contratoLocal.findFirst).toHaveBeenCalledWith(expect.objectContaining({ where: { id: 'cloc', venueId: VENUE } }))
     expect(planQueManda).toHaveBeenCalledWith(VENUE, AHORA, tx())
     expect((await cotizar(tx(), VENUE, { motivo: 'RENOVAR', planId: 'BASICO_2', opcion: 'TRES_MESES' }, AHORA)).importeCents).toBe(
       3 * BASICO_V3.mes,
     )
     expect((await cotizar(tx(), VENUE, { motivo: 'RENOVAR', planId: 'BASICO_2', opcion: 'ANIO' }, AHORA)).importeCents).toBe(BASICO_V3.anio)
   })
+
+  // Ola r10 (E, revisión r9 Minor 4): su prepago de Básico (v3) termina la cobertura con una cortesía Premium encima, y la vigente (v5)
+  // ya retiró el Básico: renovar por el plan que termina la cobertura (`alFin`, como la tarjeta) cotiza con la versión de SU contrato.
+  it.each([
+    ['LOCAL', 'PREPAGO', 'contratoLocal'],
+    ['HIBRIDO', 'SUSCRIPCION', 'hybridContract'],
+  ] as const)(
+    '(ola r10, E) RENOVAR por el plan que termina la cobertura (%s), retirado en la vigente: la versión de su contrato',
+    async (fuente, tipo, tabla) => {
+      manda({ fuente: 'LOCAL', tipo: 'CORTESIA', contratoId: 'ccor', planId: 'PREMIUM' })
+      mockAlFin = { fuente, tipo, contratoId: 'cbasico', planId: 'BASICO_2' }
+      db[tabla].findFirst.mockImplementation(async ({ where }: { where: { id: string; venueId: string } }) =>
+        where.id === 'cbasico' && where.venueId === VENUE ? { ofertaNumero: 3 } : null,
+      )
+      expect(await cotizar(tx(), VENUE, { motivo: 'RENOVAR', planId: 'BASICO_2', opcion: 'MES' }, AHORA)).toMatchObject({
+        planId: 'BASICO_2',
+        ofertaNumero: 3,
+        fuente: 'DERECHO_DE_TITULAR',
+        importeCents: BASICO_V3.mes,
+      })
+      // El plan de la cortesía no es suyo para renovar, ni otro que no termina su cobertura.
+      await expect(cotizar(tx(), VENUE, { motivo: 'RENOVAR', planId: 'PRO', opcion: 'MES' }, AHORA)).rejects.toMatchObject(sinDerecho)
+    },
+  )
 
   it('RENOVAR sin ser titular: 409 SIN_DERECHO_DE_TITULAR', async () => {
     // Sin plan.
@@ -196,13 +233,13 @@ describe('RENOVAR', () => {
   it('RENOVAR de una titular híbrida (HybridContract con planId y ofertaNumero 3, mandando o en su gracia): cotiza con los precios de la v3', async () => {
     // Mandando.
     manda({ fuente: 'HIBRIDO', tipo: 'SUSCRIPCION', contratoId: 'chyb', planId: 'BASICO_2' })
-    db.hybridContract.findUnique.mockResolvedValue({ ofertaNumero: 3 })
+    db.hybridContract.findFirst.mockResolvedValue({ ofertaNumero: 3 })
     expect(await cotizar(tx(), VENUE, { motivo: 'RENOVAR', planId: 'BASICO_2', opcion: 'MES' }, AHORA)).toMatchObject({
       ofertaNumero: 3,
       fuente: 'DERECHO_DE_TITULAR',
       importeCents: BASICO_V3.mes,
     })
-    // En su gracia, ya cerrada por endLapsedHybridContracts: B no la ve; el último periodo que la nombra terminó hace 2 días. Un
+    // En su gracia, ya cerrada (por el barrido): B no la ve; el último periodo que la nombra terminó hace 2 días. Un
     // periodo más nuevo de la misma suscripción que NO la nombra (una función suelta) no cuenta.
     manda({})
     db.hybridContract.findMany.mockResolvedValue([{ id: 'chyb', stripeSubscriptionId: 'sub_1', ofertaNumero: 3 }])
@@ -218,6 +255,19 @@ describe('RENOVAR', () => {
     expect(db.hybridContract.findMany).toHaveBeenCalledWith(
       expect.objectContaining({ where: expect.objectContaining({ venueId: VENUE, planId: 'BASICO_2', endedAt: { not: null } }) }),
     )
+  })
+
+  it('ola E r4: con una cortesía de OTRO plan encima, la titular de lo que paga (su suscripción o su tarjeta guardada) renueva su versión', async () => {
+    manda({ fuente: 'LOCAL', tipo: 'CORTESIA', contratoId: 'ccor', planId: 'PREMIUM' })
+    mockObligacion = { tipo: 'APUNTE', id: 'cav', planId: 'BASICO_2', ofertaNumero: 3, estado: 'AL_DIA' }
+    expect(await cotizar(tx(), VENUE, { motivo: 'RENOVAR', planId: 'BASICO_2', opcion: 'MES' }, AHORA)).toMatchObject({
+      ofertaNumero: 3,
+      fuente: 'DERECHO_DE_TITULAR',
+      importeCents: BASICO_V3.mes,
+    })
+    // Lo que paga es de otro plan: no le da derecho sobre éste.
+    mockObligacion = { tipo: 'SUSCRIPCION', id: 'chyb', planId: 'PRO', ofertaNumero: 3, estado: 'AL_DIA' }
+    await expect(cotizar(tx(), VENUE, { motivo: 'RENOVAR', planId: 'BASICO_2', opcion: 'MES' }, AHORA)).rejects.toMatchObject(sinDerecho)
   })
 })
 

@@ -53,6 +53,45 @@ const MENSAJES: Record<CodigoDeIncompatibilidad, string> = {
   OBLIGACIONES_INCOMPATIBLES: 'Este negocio tiene cobros que se enciman. Lo revisamos antes de abrir otro.',
 }
 
+/**
+ * El 409 de vender un plan clásico encima de una obligación local (prueba, prepago o cortesía, vigente o futura; B4, E10 · r4 #6), o
+ * null. Lo usan la regla común (bajo su candado) y «Tu plan» (coherencia B1 r1 #6: no ofrece lo que aquí se niega, con el mismo código
+ * y el mismo texto). `conContratosNuevos` es la marca del negocio; sin ella, las consultas de develop.
+ */
+export async function rechazoPorPlanLocal(
+  venueId: string,
+  ahora: Date,
+  db: Prisma.TransactionClient | typeof prisma,
+  conContratosNuevos: boolean,
+): Promise<AppError | null> {
+  return conContratosNuevos && (await hayObligacionLocal(venueId, ahora, db))
+    ? new AppError(MENSAJE_PLAN_LOCAL_PARA_EL_DUENO, 409, true, PLAN_LOCAL_VIGENTE)
+    : null
+}
+
+/**
+ * Ola r3 #9 (coherencia r2 #4): el 409 de vender un plan clásico encima de un plan v2 con tarjeta vivo, o null. Sin leer Stripe (lo
+ * usa «Tu plan»): el contrato v2 sin terminar se proyecta como lo hace el inventario (un plan por su id) y decide la misma regla de la
+ * compra (`evaluarCompatibilidad`, PLAN_YA_CONTRATADO), con su texto.
+ */
+export async function rechazoPorUnPlanV2(
+  venueId: string,
+  tier: 'PRO' | 'PREMIUM',
+  db: Prisma.TransactionClient | typeof prisma,
+): Promise<AppError | null> {
+  const contrato = await db.hybridContract.findFirst({
+    where: { venueId, planId: { not: null }, endedAt: null },
+    select: { stripeSubscriptionId: true, planId: true, featureCodes: true },
+  })
+  if (!contrato?.planId) return null
+  const viva = {
+    subscriptionId: contrato.stripeSubscriptionId,
+    proyecciones: [{ tipo: 'PLAN' as const, tier: null, planId: contrato.planId, featureCodes: contrato.featureCodes }],
+  }
+  const compat = evaluarCompatibilidad([viva], { tipo: 'PLAN', tier }, () => false)
+  return compat.ok ? null : new AppError(MENSAJES[compat.codigo], 409, true, compat.codigo)
+}
+
 /** ¿Es una confirmación de pago NUESTRA? Las nuevas llevan `kind`; las de plan anteriores, `tierCode`. */
 const esNuestra = (metadata: Record<string, string> | null | undefined) =>
   Boolean(metadata && (metadata.kind === 'PLAN_CHECKOUT' || metadata.kind === 'FEATURE_PURCHASE' || metadata.tierCode))
@@ -257,13 +296,14 @@ export async function autorizarObligacionNueva<T>(
       // Planes libres (B4, E10 · r4 #6): un Checkout o un cambio clásico no vende encima de una obligación local (prueba, prepago o
       // cortesía, vigente o futura), aunque una fila clásica de mayor rango gane hoy. Todo lo que no es HYBRID se niega (por defecto):
       // hoy las funciones sueltas se compran como HYBRID, así que esto no las frena; una intención nueva tiene que decidirlo aquí.
-      // D8 (Astra #9, el sentido inverso): en la compra híbrida, sólo una línea de PLAN (las de la v2 por `planId` siguen cerradas
-      // hasta E2); lo demás pasa y decide el camino nuevo.
+      // D8 (Astra #9, el sentido inverso): en la compra híbrida, sólo una línea de PLAN por tier (la clásica); lo demás pasa y decide
+      // el camino nuevo. Planes libres E2 (R31): la línea de un plan v2 (por `planId`, sin tier) es como se sale de la prueba con
+      // tarjeta; qué se cobra hoy encima de un contrato local lo decide `exigirQueSeCobreHoy` de la compra, bajo este candado.
       // D8 parada 10 (a): se pregunta con la marca que la barrera ya leyó (bajo este mismo candado, que toma quien crea una), después
       // de comprobar el alta en curso y antes de tocar Stripe. Con «no», las consultas de develop.
-      const chocaConUnPlanLocal = intencion.tipo !== 'HYBRID' || intencion.proyecciones.some(p => p.tipo === 'PLAN')
-      if (enCurso.conContratosNuevos && chocaConUnPlanLocal && (await hayObligacionLocal(venueId, new Date(), tx)))
-        return { rechazo: new AppError(MENSAJE_PLAN_LOCAL_PARA_EL_DUENO, 409, true, PLAN_LOCAL_VIGENTE), auditar: [] }
+      const chocaConUnPlanLocal = intencion.tipo !== 'HYBRID' || intencion.proyecciones.some(p => p.tipo === 'PLAN' && p.tier !== null)
+      const porPlanLocal = chocaConUnPlanLocal ? await rechazoPorPlanLocal(venueId, new Date(), tx, enCurso.conContratosNuevos) : null
+      if (porPlanLocal) return { rechazo: porPlanLocal, auditar: [] }
 
       // 1. A lo sumo una confirmación nuestra abierta: se expiran las que hay (completar y expirar son excluyentes).
       const yaPagada = await expirarConfirmacionesAbiertas(customerId, aTiempo, esNuestra)

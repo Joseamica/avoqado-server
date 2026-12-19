@@ -276,6 +276,9 @@ export async function inventarioDeObligaciones(
             item.quantity !== 1
           )
             return { tipo: 'DESCONOCIDO', productId: idDe(item.price.product) }
+          // Planes libres C1 (r7 #2): un plan v2 vivo es un plan por su id, con su composición congelada; antes que el tier, aunque
+          // lleve uno (como `loQueDaElContrato`, E2 menor #5).
+          if (contract.planId) return { tipo: 'PLAN', tier: null, planId: contract.planId, featureCodes: contract.featureCodes }
           // Task 12b: con las versiones, un contrato de plan da también lo de la regla 6 (lo que pierde quien lo cambia).
           if (contract.planTier === 'PRO' || contract.planTier === 'PREMIUM')
             return {
@@ -283,8 +286,6 @@ export async function inventarioDeObligaciones(
               tier: contract.planTier,
               featureCodes: opciones.repartos ? loQueDaElContrato(contract, opciones.repartos) : contract.featureCodes,
             }
-          // Planes libres C1 (r7 #2): un plan v2 (por su id, sin tier) vivo es un plan, con su composición congelada.
-          if (contract.planId) return { tipo: 'PLAN', tier: null, planId: contract.planId, featureCodes: contract.featureCodes }
           return { tipo: 'PAQUETE', featureCodes: contract.featureCodes }
         })
       : classification.proyecciones.map(p => conLoQueDaSuEntrada(s, p))

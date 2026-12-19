@@ -1,4 +1,5 @@
 import { handleHybridStripeEvent } from './launchCampaigns/hybridLifecycle.service'
+import { cicloDeLaFactura } from './launchCampaigns/cicloDeLaFactura'
 import { daAcceso, type FilaConVentana } from './access/ventanaDeAcceso'
 import { programarCierreDelAltaPorAviso } from './onboarding/altaPorAvisoDeStripe'
 /**
@@ -1862,7 +1863,8 @@ export async function handleStripeWebhookEvent(event: Stripe.Event, opts?: { cla
     logger.info('🎯 Processing webhook event', { type: event.type, id: event.id, webhookEventId })
 
     // Process event based on type
-    if (!(await handleHybridStripeEvent(event)))
+    const hibrido = await handleHybridStripeEvent(event)
+    if (!hibrido)
       switch (event.type) {
         case 'customer.subscription.created':
           // Handle new subscription created (immediate payment, no trial)
@@ -1896,6 +1898,17 @@ export async function handleStripeWebhookEvent(event: Stripe.Event, opts?: { cla
         case 'payment_method.attached':
           await handlePaymentMethodAttached(event.data.object as Stripe.PaymentMethod)
           break
+
+        case 'setup_intent.succeeded': {
+          // Planes libres E4 (R34): la tarjeta que la dueña guardó para el día que vence su plan, si cerró la pestaña antes de que la
+          // ruta de confirmar corriera. Repetida con la ruta, deja un solo apunte. Los demás SetupIntents (el alta) no se tocan.
+          const setupIntent = event.data.object as Stripe.SetupIntent
+          if (setupIntent.metadata?.kind === 'COBRO_AL_VENCER') {
+            const { aplicarTarjeta } = await import('./planesLibres/cobroAlVencer/tarjeta.service')
+            await aplicarTarjeta(setupIntent.id)
+          }
+          break
+        }
 
         case 'payment_intent.succeeded':
           await handlePaymentIntentSucceeded(event.data.object as Stripe.PaymentIntent)
@@ -1949,6 +1962,25 @@ export async function handleStripeWebhookEvent(event: Stripe.Event, opts?: { cla
         default:
           logger.info('ℹ️ Webhook: Unhandled event type', { type: event.type })
       }
+
+    // Planes libres E9: la renovación de un plan v2 no se pudo cobrar → COBRO_FALLIDO con «Pagar ahora», una vez por renovación. Va
+    // después de que la compra híbrida procesó la factura. Estricto: si no se puede decidir, el evento queda FAILED y lo vuelve a correr
+    // `stripe-webhook-reconciliation` (Stripe no reintenta: el controlador le contesta 200), a lo más STRIPE_WEBHOOK_MAX_RETRIES (5) veces.
+    // Ola r12 (A, Codex r10 #1): sólo una suscripción híbrida (un contrato v2 siempre lo es). Ola r13 (A): `hibrido` o, sin consultar
+    // la base, su `hybridPurchaseId` en la metadata de la factura (las dos formas: el endpoint de planes sigue en 2020-03-02, sin
+    // `parent`, y la compra híbrida sólo lee `parent`). Lo pone `hybridProvision` al crearla y ninguna fase de un calendario lo quita
+    // (la metadata de una fase sólo agrega o reemplaza llaves). Una suscripción clásica de VenueFeature no lo trae: no consulta nada.
+    const factura = event.data.object as Stripe.Invoice
+    if (event.type === 'invoice.payment_failed' && (hibrido || invoiceSubscriptionMetadata(factura)?.hybridPurchaseId)) {
+      const suscripcion = invoiceSubscriptionId(factura)
+      // Ola r7 (ronda 1, B): con la MISMA evidencia del ciclo que la entrega y el conciliador (`cicloDeLaFactura`); el aviso sólo sale
+      // si es la renovación que la obligación espera. Sin esa evidencia, no hay aviso (y nunca otro cargo).
+      const ciclo = cicloDeLaFactura(factura)
+      if (factura.billing_reason === 'subscription_cycle' && suscripcion && ciclo) {
+        const { avisarRenovacionFallida } = await import('./planesLibres/avisosDelPlan.service')
+        await avisarRenovacionFallida(suscripcion, new Date(), new Date(ciclo.inicio * 1000))
+      }
+    }
 
     // 📊 UPDATE MONITORING LOG: Mark as success with processing time
     const processingTime = Date.now() - startTime

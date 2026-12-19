@@ -2,6 +2,13 @@ import type { McpScope } from '@/mcp/scope'
 import { prismaMock } from '@tests/__helpers__/setup'
 import { definicionV2DePrueba, punteroA } from '@tests/__helpers__/planOfferFixtures'
 
+let mockListos = false
+jest.mock('@/services/billing/planesLibresListos', () => ({
+  ...jest.requireActual('@/services/billing/planesLibresListos'),
+  get PLANES_LIBRES_LISTOS() {
+    return mockListos
+  },
+}))
 const getPlanState = jest.fn()
 jest.mock('@/services/dashboard/planState.service', () => ({ getPlanState: (...a: unknown[]) => getPlanState(...a) }))
 jest.mock('@/mcp/guard', () => ({
@@ -53,7 +60,7 @@ describe('get_venue_plan_status', () => {
 
     const result = parse(await call('v1'))
 
-    expect(getPlanState).toHaveBeenCalledWith('v1', { degradar: true })
+    expect(getPlanState).toHaveBeenCalledWith('v1', { degradar: true, conBotones: true })
     // Exactly these origin fields, money in pesos; the internal ones (revision, subscription, payment issue) stay out.
     expect(result.origin).toEqual({
       kind: 'CONTRACT',
@@ -177,5 +184,209 @@ describe('get_venue_plan_status · A7 (planes libres)', () => {
     const r = parse(await call('v1'))
     expect(r).not.toHaveProperty('planId')
     expect(r).not.toHaveProperty('planName')
+  })
+})
+
+describe('get_venue_plan_status · E9 (la tarjeta guardada y «pagado hasta»)', () => {
+  const FIN = '2027-01-05T05:59:00.000Z' // 4-ene a las 23:59 de Ciudad de México
+  const base = { hasPlan: false, state: 'none', planTier: null, trialEndsAt: null, grandfathered: false, origin: null }
+  beforeEach(() => {
+    prismaMock.venue.findUnique.mockResolvedValue({ timezone: 'America/Mexico_City' })
+    mockListos = true
+  })
+  afterEach(() => {
+    mockListos = false
+  })
+
+  // Revisión de la ola r1, M3: con el interruptor apagado, la respuesta es la de develop (sin «pagado hasta»), aunque el negocio
+  // tenga un contrato nuevo (uno que quedó de cuando estuvo prendido).
+  it('M3: con el interruptor apagado no trae pagadoHasta, como develop', async () => {
+    mockListos = false
+    getPlanState.mockResolvedValue({ ...base, pagadoHasta: FIN })
+    const r = parse(await call('v1'))
+    expect(r).not.toHaveProperty('pagadoHasta')
+    expect(r).not.toHaveProperty('cobroAlVencer')
+    expect(prismaMock.venue.findUnique).not.toHaveBeenCalled()
+  })
+
+  it('la tool registrada responde cobroAlVencer, con el importe en pesos y las fechas en la hora del negocio', async () => {
+    getPlanState.mockResolvedValue({
+      ...base,
+      pagadoHasta: FIN,
+      cobroAlVencer: {
+        estado: 'PENDIENTE',
+        planName: 'Pro',
+        intervalo: 'MONTHLY',
+        marca: 'visa',
+        ultimos4: '2761',
+        seCobraEl: FIN,
+        importeCents: 115884,
+      },
+    })
+    const r = parse(await call('v1'))
+    expect(r.cobroAlVencer).toEqual({
+      estado: 'PENDIENTE',
+      planName: 'Pro',
+      intervalo: 'MONTHLY',
+      marca: 'visa',
+      ultimos4: '2761',
+      seCobraEl: '2027-01-04 23:59',
+      importe: 1158.84,
+    })
+    expect(r.pagadoHasta).toBe('2027-01-04 23:59')
+    expect(prismaMock.venue.findUnique).toHaveBeenCalledWith(expect.objectContaining({ where: { id: 'v1' } }))
+  })
+
+  it('sin tarjeta guardada viene null; sin contrato nuevo, ni la llave', async () => {
+    getPlanState.mockResolvedValue({ ...base, pagadoHasta: FIN, cobroAlVencer: null })
+    expect(parse(await call('v1'))).toMatchObject({ cobroAlVencer: null, pagadoHasta: '2027-01-04 23:59' })
+
+    getPlanState.mockResolvedValue(base)
+    const r = parse(await call('v1'))
+    expect(r).not.toHaveProperty('cobroAlVencer')
+    expect(r).not.toHaveProperty('pagadoHasta')
+    expect(r).not.toHaveProperty('obligacion')
+  })
+
+  it('ola E r4: obligacion dice lo que autorizó pagar aparte del plan que usa hoy, con fechas en la hora del negocio', async () => {
+    const HASTA = '2027-01-08T05:59:00.000Z'
+    getPlanState.mockResolvedValue({
+      ...base,
+      pagadoHasta: FIN,
+      cobroAlVencer: null,
+      obligacion: {
+        tipo: 'SUSCRIPCION',
+        planId: 'BASICO_2',
+        planName: 'Básico',
+        intervalo: 'MONTHLY',
+        importeCents: 57884,
+        estado: 'FALLO',
+        seCobraEl: FIN,
+        hasta: HASTA,
+      },
+    })
+    expect(parse(await call('v1')).obligacion).toEqual({
+      tipo: 'SUSCRIPCION',
+      planId: 'BASICO_2',
+      planName: 'Básico',
+      intervalo: 'MONTHLY',
+      // Ola r5 (D): en pesos con IVA, como todo el MCP.
+      importe: 578.84,
+      estado: 'FALLO',
+      seCobraEl: '2027-01-04 23:59',
+      hasta: '2027-01-07 23:59',
+    })
+    getPlanState.mockResolvedValue({ ...base, pagadoHasta: FIN, obligacion: null })
+    expect(parse(await call('v1'))).toMatchObject({ obligacion: null })
+  })
+
+  it('ola E r4: con el interruptor apagado, ni la llave obligacion (como develop)', async () => {
+    mockListos = false
+    getPlanState.mockResolvedValue({
+      ...base,
+      obligacion: { tipo: 'APUNTE', planId: 'PRO', estado: 'AL_DIA', seCobraEl: FIN, hasta: null },
+    })
+    const r = parse(await call('v1'))
+    expect(r).not.toHaveProperty('obligacion')
+    expect(prismaMock.venue.findUnique).not.toHaveBeenCalled()
+  })
+})
+
+// Coherencia B1 r1 #4: un plan v2 pagado con tarjeta llega como origin CONTRACT con su planId, su precio y su intervalo (lo pone
+// getPlanState sólo con el interruptor prendido); la tool lo pasa tal cual y la descripción lo explica sólo prendido.
+describe('get_venue_plan_status · coherencia #4 (plan v2 con tarjeta)', () => {
+  it('trae origin CONTRACT con su planId, el precio en pesos y el intervalo anual', async () => {
+    getPlanState.mockResolvedValue({
+      hasPlan: false,
+      state: 'none',
+      planTier: null,
+      trialEndsAt: null,
+      grandfathered: false,
+      planId: 'PLUS_2',
+      planName: 'Plus',
+      origin: {
+        kind: 'CONTRACT',
+        tier: null,
+        price: { base: 9990, gross: 11588.4, currency: 'MXN' },
+        interval: 'year',
+        currentPeriodEnd: '2027-01-05T05:59:00.000Z',
+        cancelAt: null,
+        contractId: 'chibrido0000000000000044',
+        contractRevision: 2,
+        subscriptionId: 'sub_v2',
+        paymentIssue: null,
+        planId: 'PLUS_2',
+      },
+    })
+    const r = parse(await call('v1'))
+    expect(r.origin).toEqual({
+      kind: 'CONTRACT',
+      tier: null,
+      price: { base: 9990, gross: 11588.4, currency: 'MXN' },
+      interval: 'year',
+      currentPeriodEnd: '2027-01-05T05:59:00.000Z',
+      cancelAt: null,
+      contractId: 'chibrido0000000000000044',
+      discount: null,
+      planId: 'PLUS_2',
+    })
+    expect(r).toMatchObject({ planId: 'PLUS_2', planName: 'Plus' })
+  })
+
+  it('un origen sin planId (todo lo de hoy) no trae la llave', async () => {
+    getPlanState.mockResolvedValue({
+      hasPlan: false,
+      state: 'none',
+      planTier: null,
+      trialEndsAt: null,
+      grandfathered: false,
+      origin: { kind: 'NONE', tier: null },
+    })
+    expect(parse(await call('v1')).origin).not.toHaveProperty('planId')
+  })
+
+  it('la descripción lo explica sólo prendido', () => {
+    const desc = () => {
+      const m = new Map<string, { desc: string }>()
+      registerPlanAdminTools({ tool: (...a: any[]) => m.set(a[0], { desc: a[1] }) } as never, scope)
+      return m.get('get_venue_plan_status')!.desc
+    }
+    mockListos = true
+    try {
+      expect(desc()).toContain('Un plan pagado con tarjeta trae origin CONTRACT con su planId')
+    } finally {
+      mockListos = false
+    }
+    expect(desc()).not.toContain('Un plan pagado con tarjeta')
+  })
+})
+
+// Codex b1e r1 #5 (garantía 5): con el interruptor apagado, la descripción es la de develop byte por byte (el catálogo lo lee todo
+// cliente conectado). Las frases de planes libres sólo salen prendido.
+describe('get_venue_plan_status · la descripción con el interruptor', () => {
+  const DE_DEVELOP =
+    'Estado del plan de un negocio al que tienes acceso. El plan puede venir de una suscripción clásica, de un contrato de campaña o de una cortesía (prueba o plan regalado): origin dice cuál (kind CLASSIC, CONTRACT, COMP o NONE si no hay plan), con su nivel (tier PRO o PREMIUM), su precio mensual en pesos con IVA (gross) y sin IVA (base), su intervalo, hasta cuándo está pagado (currentPeriodEnd), cuándo deja de renovarse si ya se programó (cancelAt) y el contrato (contractId) cuando viene de uno. Si paga con un cupón, discount trae lo que de verdad paga en pesos con IVA (gross), el porcentaje (percentOff), si es de una vez, por meses o sin fin (duration) y hasta cuándo dura (endsAt); price sigue siendo el precio sin descuento. Lee origin primero: planTier y state no cuentan los contratos, así que un negocio que paga Premium por contrato trae planTier null y state none, pero origin CONTRACT con tier PREMIUM. También dice si el negocio es GRANDFATHERED (exento del tope de usuarios de Gratis y de todos los muros de pago), cuándo termina una prueba (trialEndsAt), con más planes que Gratis, Pro y Premium el plan por su id y su nombre (planId, planName), y si hoy se le puede ofrecer pausar el plan en vez de cancelarlo (pauseOfferEligible). Si un plan local manda (una prueba gratis sin tarjeta, un prepago, una cortesía o una prórroga), contratoLocal trae su tipo (PRUEBA, PREPAGO, CORTESIA o PRORROGA), el plan (planId, planName), hasta cuándo dura (hasta) y hasta cuándo sigue con acceso por la gracia de 3 días (finDeGracia); cuando viene, contratoLocal gana a origin y a planTier: ése es el plan que el negocio usa hoy. Responde «¿en qué plan está este negocio? ¿cuánto paga y hasta cuándo? ¿está grandfathered? ¿cuándo termina su prueba?». Pasa venueId. Sólo lectura: no cambia el plan, la exención ni la prueba.'
+  const registrar = () => {
+    const m = new Map<string, { desc: string }>()
+    registerPlanAdminTools({ tool: (...a: any[]) => m.set(a[0], { desc: a[1] }) } as never, scope)
+    return m.get('get_venue_plan_status')!.desc
+  }
+  afterEach(() => {
+    mockListos = false
+  })
+
+  it('apagado: idéntica a la de develop', () => {
+    mockListos = false
+    expect(registrar()).toBe(DE_DEVELOP)
+  })
+
+  it('prendido: agrega pagadoHasta y cobroAlVencer', () => {
+    mockListos = true
+    const desc = registrar()
+    expect(desc).toContain('Con planes libres, pagadoHasta dice hasta cuándo está cubierto')
+    // La descripción explica la tarjeta guardada (sólo prendido: apagado es la de develop).
+    expect(desc).toMatch(/cobroAlVencer[^.]*tarjeta/i)
+    expect(desc).toMatch(/obligacion dice lo que el negocio autorizó pagar/)
+    expect(desc.endsWith('Sólo lectura: no cambia el plan, la exención ni la prueba.')).toBe(true)
   })
 })

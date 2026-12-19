@@ -61,6 +61,7 @@ import {
 import { filaDeDescuentoDeLiga } from '@/services/shared/discount.service'
 import { sincronizarRepartos } from '@/services/shared/repartoDescuentoTx'
 import { mismoCorreo } from '@/utils/mismoNombre'
+import { fraseDelCandado } from '@/mcp/planGate'
 import {
   attachIntent,
   consumeHoldInTx,
@@ -592,6 +593,15 @@ export function exigirImporteDentroDelTope(amountType: string | null | undefined
   }
 }
 
+/** Ola r6 (seguimiento): con planes libres, el plan que la compra le vendería a ese negocio; apagado o con la v1, el de develop. */
+export function mensajeLigasPorPrenda(venueId: string): Promise<string> {
+  return fraseDelCandado('PRODUCT_VARIANTS', venueId, {
+    conPlan: plan => `Las ligas por prenda son del plan ${plan}`,
+    retirada: 'Las ligas por prenda ya no se incluyen en los planes',
+    escribenos: 'Las ligas por prenda no vienen en tu plan. Escríbenos para agregarlas.',
+  })
+}
+
 export async function createPaymentLink(
   venueId: string,
   data: CreatePaymentLinkData,
@@ -649,7 +659,7 @@ export async function createPaymentLink(
     if (data.items && data.items.length > 0) throw new BadRequestError('Una liga por prenda no lleva productos sueltos: lleva una familia')
     if (data.discount) throw new BadRequestError('Las ligas por prenda no admiten descuento')
     if (!(await venueHasFeatureAccess(venueId, 'PRODUCT_VARIANTS'))) {
-      throw new ForbiddenError('Las ligas por prenda son del plan Pro', 'PLAN_REQUIRED')
+      throw new ForbiddenError(await mensajeLigasPorPrenda(venueId), 'PLAN_REQUIRED')
     }
     const familia = await prisma.productGroup.findFirst({
       where: { id: data.productGroupId!, venueId, deletedAt: null },

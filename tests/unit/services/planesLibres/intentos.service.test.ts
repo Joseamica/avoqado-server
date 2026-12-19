@@ -86,6 +86,8 @@ const CONFIRMAR_CON_TARJETA =
   'Este negocio paga su plan con tarjeta. Espera a que termine su plan para confirmar esta transferencia, o devuélvela.'
 const TEXTO_CON_TARJETA =
   'Pagas tu plan con tarjeta. Para pagar por transferencia, quita la tarjeta en «Tu plan»: cuando termine el mes que ya pagaste, podrás pagar por transferencia'
+const TEXTO_CON_TARJETA_EN_LA_GRACIA =
+  'Pagas tu plan con tarjeta. Para pagar por transferencia, quita la tarjeta en «Tu plan»: no volveremos a intentar el cobro'
 
 // ── Lo vivo en Stripe (el inventario de C1) ────────────────────────────────────────────────────────────────────────────────
 const sinNada = { vivas: [], detalle: {}, conCambiosProgramados: [], clientes: ['cus_1'] }
@@ -374,6 +376,19 @@ describe('instruirTransferencia', () => {
     expect(intentos).toHaveLength(0)
   })
 
+  it('E9: en los 3 días tras un rechazo (lo pagado ya terminó) el texto no promete un mes pagado; con lo pagado vigente, el de siempre', async () => {
+    mockInventario.mockResolvedValue(V2)
+    jest.mocked(finPagado).mockResolvedValue(new Date(Date.now() - 86_400_000))
+    await expect(instruir()).rejects.toMatchObject({
+      statusCode: 409,
+      code: 'PLAN_CLASICO_CON_TARJETA',
+      message: TEXTO_CON_TARJETA_EN_LA_GRACIA,
+    })
+    jest.mocked(finPagado).mockResolvedValue(new Date(Date.now() + 86_400_000))
+    await expect(instruir()).rejects.toMatchObject({ code: 'PLAN_CLASICO_CON_TARJETA', message: TEXTO_CON_TARJETA })
+    expect(intentos).toHaveLength(0)
+  })
+
   it('Stripe cobra el Básico (paquete de su publicación): 409 PLAN_CLASICO_CON_TARJETA', async () => {
     mockInventario.mockResolvedValue(BASICO)
     prismaMock.hybridContract.findFirst.mockResolvedValue({ id: 'contrato_basico' } as any)
@@ -412,6 +427,12 @@ describe('instruirTransferencia', () => {
     ).rejects.toMatchObject({
       statusCode: 400,
       message: 'Solo puedes conservar 3 usuarios en tu nuevo plan.',
+    })
+    // Ola r7 (ronda 1, M2): un plan de pago con tope de 2 no es «el plan Gratis».
+    jest.mocked(cotizar).mockResolvedValue({ ...COTIZACION, seatCap: 2 })
+    await expect(instruir({ keepStaffVenueIds: [DUENA_SV, MESERO_SV, 'csv000000000000000000otro'] })).rejects.toMatchObject({
+      statusCode: 400,
+      message: 'Solo puedes conservar 2 usuarios en tu nuevo plan.',
     })
     jest.mocked(cotizar).mockResolvedValue({ ...COTIZACION, seatCap: 5 })
     await expect(instruir({ keepStaffVenueIds: [DUENA_SV, 'csv000000000000000000otro'] })).rejects.toMatchObject({

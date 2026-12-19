@@ -265,35 +265,26 @@ describe('revertidoAt: la evidencia de un periodo revertido (planes libres B1)',
     )
   })
 
-  it('con planes libres prendidos, un periodo sellado que vuelve a ser válido sin disputa (el reembolso falló) restaura sus concesiones', async () => {
-    mockListos = true
-    try {
-      pagada()
-      prismaMock.hybridPaymentPeriod.findUnique.mockResolvedValue({ ...period, revertidoAt: new Date('2026-01-01T00:00:00Z') })
-      await expect(reconcileHybridInvoice('venue', 'purchase', 'in_renewal')).resolves.toMatchObject({ status: 'ACTIVE' })
-      expect(escritura().update.revertidoAt).toBeNull()
-      expect(prismaMock.capabilityGrant.updateMany).toHaveBeenCalledWith(
-        expect.objectContaining({
-          where: expect.objectContaining({ paymentPeriodId: 'period', revokedAt: { not: null } }),
-          data: { revokedAt: null },
-        }),
-      )
-    } finally {
-      mockListos = false
-    }
-  })
-
-  // Codex b1b r12 #4: con el interruptor apagado, como develop (el sello se escribe, pero no restaura por sí solo).
-  it('🔴 REGRESIÓN: apagado, ese mismo periodo sellado que vuelve a ser válido NO restaura (como develop)', async () => {
-    pagada()
-    prismaMock.hybridPaymentPeriod.findUnique.mockResolvedValue({ ...period, revertidoAt: new Date('2026-01-01T00:00:00Z') })
-    prismaMock.capabilityGrant.updateMany.mockClear()
-    await reconcileHybridInvoice('venue', 'purchase', 'in_renewal')
-    expect(escritura().update.revertidoAt).toBeNull()
-    expect(prismaMock.capabilityGrant.updateMany).not.toHaveBeenCalledWith(
-      expect.objectContaining({ where: expect.objectContaining({ revokedAt: { not: null } }) }),
-    )
-  })
+  // Ola r9 (F): lo decide el contrato, no el interruptor. Un contrato clásico (sin `planId`) queda como develop con el interruptor
+  // apagado o prendido: el sello se escribe, pero no restaura por sí solo. El contrato v2 que sí restaura lo prueba entregaV2.
+  it.each([false, true])(
+    '🔴 REGRESIÓN: contrato clásico, interruptor %s: ese periodo sellado que vuelve a ser válido NO restaura (como develop)',
+    async listos => {
+      mockListos = listos
+      try {
+        pagada()
+        prismaMock.hybridPaymentPeriod.findUnique.mockResolvedValue({ ...period, revertidoAt: new Date('2026-01-01T00:00:00Z') })
+        prismaMock.capabilityGrant.updateMany.mockClear()
+        await expect(reconcileHybridInvoice('venue', 'purchase', 'in_renewal')).resolves.toMatchObject({ status: 'ACTIVE' })
+        expect(escritura().update.revertidoAt).toBeNull()
+        expect(prismaMock.capabilityGrant.updateMany).not.toHaveBeenCalledWith(
+          expect.objectContaining({ where: expect.objectContaining({ revokedAt: { not: null } }) }),
+        )
+      } finally {
+        mockListos = false
+      }
+    },
+  )
 
   it('regresión: un periodo válido sin sello ni disputa no restaura nada', async () => {
     pagada()

@@ -9,8 +9,9 @@ import { BadRequestError } from '@/errors/AppError'
 import { venueHasCommissionsAccess, venueHasFeatureAccess } from '@/services/access/basePlan.service'
 import { PLANES_LIBRES_LISTOS } from '@/services/billing/planesLibresListos'
 import { ofertaVigente } from '@/services/billing/planOffer'
-import { aV2 } from '@/services/billing/planOfferV2'
 import { planQueManda } from './planQueManda'
+import { pagadosQueNoSeReemplazan } from './compraDePlan.service'
+import { primerPlanQueLeSirve } from './planQueLeSirve'
 
 /** Doble clic o tres toques seguidos de la misma persona a la misma función cuentan UNO si caen dentro de este margen. */
 const MARGEN_DEL_DOBLE_TOQUE_MS = 60_000
@@ -54,10 +55,15 @@ export async function registrarToqueCerrado(
 }
 
 /**
- * El plan EN_VENTA de menor rango por encima del suyo que trae una función cerrada con 3 toques o más en los últimos 30 días, o null.
+ * El primer plan por encima del suyo, como la compra se lo vendería, que trae una función cerrada con 3 toques o más en los últimos
+ * 30 días, o null.
  * «Su plan» es el que manda hoy; una función que el negocio ya tiene hoy por cualquier camino no empuja (Codex b1d r2 #3).
  */
-export async function sugerenciaDeSubida(venueId: string, ahora: Date): Promise<{ planId: string; planName: string } | null> {
+export async function sugerenciaDeSubida(
+  venueId: string,
+  ahora: Date,
+  reemplaza: readonly string[] = [],
+): Promise<{ planId: string; planName: string } | null> {
   const [actual, oferta, toques] = await Promise.all([
     // Sólo el botón «Sube a…» de un correo: lee degradando (ola 12).
     planQueManda(venueId, ahora, prisma, { degradar: true }),
@@ -68,13 +74,15 @@ export async function sugerenciaDeSubida(venueId: string, ahora: Date): Promise<
       _count: { _all: true },
     }),
   ])
-  const vigente = aV2(oferta.definition)
   const tocadas = new Set<string>()
   for (const t of toques) if (t._count._all >= TOQUES_PARA_SUGERIR && !(await yaLaTiene(venueId, t.featureCode))) tocadas.add(t.featureCode)
   if (!tocadas.size) return null
 
-  const arriba = vigente.planes
-    .filter(p => p.estado === 'EN_VENTA' && p.rango > actual.rango && p.features.some(f => tocadas.has(f)))
-    .sort((a, b) => a.rango - b.rango)[0]
-  return arriba ? { planId: arriba.id, planName: arriba.displayName } : null
+  // Ola r6 (H): como la compra se lo vendería a ELLA (`primerPlanQueLeSirve`): nunca su plan, nunca Gratis, nunca una versión sin la función.
+  const arriba = await primerPlanQueLeSirve(oferta, venueId, p => p.rango > actual.rango && p.features.some(f => tocadas.has(f)))
+  if (!arriba) return null
+  // Ola r7 (ronda 1, M3): con días pagados que esa compra no reemplaza (`reemplaza`: la suscripción que cobra hoy, si la hay), la
+  // cotización contestaría 409: la MISMA regla decide no ofrecerlo.
+  if ((await pagadosQueNoSeReemplazan(prisma, venueId, ahora, reemplaza)).length) return null
+  return { planId: arriba.id, planName: arriba.displayName }
 }

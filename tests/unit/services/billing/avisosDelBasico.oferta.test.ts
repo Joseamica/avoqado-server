@@ -15,6 +15,7 @@ import emailService from '@/services/email.service'
 import * as planNotification from '@/services/access/planNotification.service'
 import { avisarPlanTerminado, basicoDeLaBienvenida, basicoPublicado } from '@/services/billing/avisosDelBasico'
 import { PlanRenewalReminderJob } from '@/jobs/plan-renewal-reminder.job'
+import * as planQueManda from '@/services/planesLibres/planQueManda'
 
 jest.mock('stripe', () => {
   const retrieve = jest.fn()
@@ -32,6 +33,13 @@ jest.mock('stripe', () => {
 const stripeMock = require('stripe') as jest.Mock & { __retrieve: jest.Mock; __createPreview: jest.Mock }
 
 jest.mock('@/services/access/planNotification.service', () => ({ __esModule: true, resolvePlanNotificationTarget: jest.fn() }))
+let mockListos = false
+jest.mock('@/services/billing/planesLibresListos', () => ({
+  ...jest.requireActual('@/services/billing/planesLibresListos'),
+  get PLANES_LIBRES_LISTOS() {
+    return mockListos
+  },
+}))
 jest.mock('@/services/dashboard/planState.service', () => ({ __esModule: true, getPlanState: jest.fn() }))
 
 // El Básico publicado hoy: $499 + IVA.
@@ -236,6 +244,69 @@ describe('«Tu Pro terminó» / «Tu prueba terminó» (avisarPlanTerminado)', (
     sinVersiones()
     await expect(avisarPlanTerminado(proTerminado)).resolves.toBe(true)
     expect(planTermino.mock.calls[0][1]).toMatchObject({ basicPlanPriceWithoutTaxCents: 49900 })
+  })
+})
+
+// Ola r8 (D, Codex coherencia r6 #2): «Tu negocio sigue funcionando con el plan Gratis» no sale si manda un plan nuevo (el estado común).
+describe('ola r8 · D: «Tu Pro terminó» con un plan nuevo que manda', () => {
+  const FIN_S = Math.floor((Date.now() - 2 * DIA) / 1000)
+  const proTerminado = {
+    id: 'sub_t',
+    status: 'canceled',
+    ended_at: FIN_S,
+    cancel_at_period_end: true,
+    cancel_at: FIN_S,
+    trial_end: FIN_S - 60 * 86_400,
+    current_period_end: FIN_S,
+    items: { data: [{ current_period_end: FIN_S }] },
+    cancellation_details: { reason: 'cancellation_requested' },
+  } as unknown as Stripe.Subscription
+  const manda = (fuente: 'LOCAL' | 'HIBRIDO' | 'CLASICO' | 'NINGUNO') =>
+    jest.spyOn(planQueManda, 'estadoDelPlan').mockResolvedValue({ manda: { fuente } } as never)
+
+  const conMarca = (conContratosNuevos: boolean) =>
+    prismaMock.venueFeature.findFirst.mockResolvedValue({
+      id: 'vf_t',
+      venueId: 'venue-1',
+      renewalReminderSentAt: null,
+      venue: { slug: 'negocio-de-prueba', status: 'ACTIVE', conContratosNuevos },
+    } as never)
+
+  beforeEach(() => {
+    sinVersiones()
+    conMarca(false)
+    prismaMock.activityLog.findFirst.mockResolvedValue(null as never)
+    prismaMock.activityLog.create.mockResolvedValue({} as never)
+    prismaMock.venueFeature.count.mockResolvedValue(0 as never)
+    prismaMock.hybridContract.count.mockResolvedValue(0 as never)
+  })
+  afterEach(() => {
+    mockListos = false
+  })
+
+  // Ola r9 (B, Codex r7 #2): lo decide la marca de contratos nuevos del negocio, con el interruptor apagado o prendido.
+  it.each([false, true])(
+    'interruptor %s y con contratos nuevos: con un plan nuevo regalado (local) o con tarjeta (híbrido) no sale; sin plan nuevo, sale',
+    async listos => {
+      mockListos = listos
+      conMarca(true)
+      for (const fuente of ['LOCAL', 'HIBRIDO'] as const) {
+        manda(fuente)
+        await expect(avisarPlanTerminado(proTerminado)).resolves.toBe(false)
+      }
+      expect(planTermino).not.toHaveBeenCalled()
+      manda('NINGUNO')
+      await expect(avisarPlanTerminado(proTerminado)).resolves.toBe(true)
+      expect(textoEnviado()).toContain('sigue funcionando con el plan Gratis')
+    },
+  )
+
+  it.each([false, true])('interruptor %s y sin contratos nuevos, como develop: ni lee el estado común y el correo sale', async listos => {
+    mockListos = listos
+    const estado = manda('LOCAL')
+    await expect(avisarPlanTerminado(proTerminado)).resolves.toBe(true)
+    expect(estado).not.toHaveBeenCalled()
+    expect(textoEnviado()).toContain('sigue funcionando con el plan Gratis')
   })
 })
 

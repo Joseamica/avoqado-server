@@ -17,6 +17,22 @@ jest.mock('@/services/planesLibres/pagoManual/cotizacion', () => ({
   finPagado: jest.fn(),
 }))
 jest.mock('@/services/planesLibres/sinPlanQueStripeCobre', () => ({ stripeCobraUnPlan: jest.fn() }))
+let mockListos = true
+jest.mock('@/services/billing/planesLibresListos', () => ({
+  ...jest.requireActual('@/services/billing/planesLibresListos'),
+  get PLANES_LIBRES_LISTOS() {
+    return mockListos
+  },
+}))
+// Ola r5 (E, coherencia r3 #5): la línea de la tarjeta guardada sale del estado común (su obligación), no del apunte suelto.
+const mockEstado = jest.fn()
+jest.mock('@/services/planesLibres/planQueManda', () => ({
+  ...jest.requireActual('@/services/planesLibres/planQueManda'),
+  estadoDelPlan: (...a: unknown[]) => mockEstado(...a),
+}))
+const apunte = (estado: 'AL_DIA' | 'COBRANDO' | 'FALLO', seCobraEl: Date | null = new Date('2027-01-05T05:59:00.000Z')) => ({
+  obligacion: { tipo: 'APUNTE', id: 'capunte00000000000000001', planId: 'PRO', estado, seCobraEl },
+})
 jest.mock('@/services/stripe.service', () => ({ ...jest.requireActual('@/services/stripe.service'), stripe: {} }))
 jest.mock('stripe')
 jest.mock('@/services/depositos/depositos.service', () => ({
@@ -312,6 +328,7 @@ const pedido = (o: Fila = {}) => {
 }
 
 beforeEach(() => {
+  mockEstado.mockReset().mockResolvedValue({ obligacion: null })
   jest.useFakeTimers({ now: AHORA, doNotFake: ['nextTick', 'setImmediate', 'queueMicrotask'] })
   instalarBase()
   jest.mocked(registroEstrenado).mockResolvedValue({ estrenadoEn: new Date('2027-01-01T00:00:00Z') })
@@ -504,6 +521,57 @@ describe('detalleDelAviso', () => {
     expect(cotizar).not.toHaveBeenCalled()
     expect(d.paraLigar).toEqual({ total: 1, items: [expect.objectContaining({ id: reciente.id, folio: reciente.folio })] })
     expect((await detalleDelAviso(reciente.id)).paraLigar).toBeNull()
+  })
+
+  it('E9 · con tarjeta guardada para cuando termine el plan: «Tiene tarjeta guardada: se cobrará el 4-ene» (la fecha del cobro, al mostrarla)', async () => {
+    const aviso = sembrar({ estado: 'AVISADO' })
+    mockEstado.mockResolvedValue({ obligacion: null })
+    expect((await detalleDelAviso(aviso.id)).tarjetaGuardada).toBeNull()
+
+    // Minor #4: la fecha en que E12 cobra (`loQueVence(...).fin` del estado común), no el fin de la cobertura de hoy.
+    mockEstado.mockResolvedValue(apunte('AL_DIA'))
+    expect((await detalleDelAviso(aviso.id)).tarjetaGuardada).toBe('Tiene tarjeta guardada: se cobrará el 4-ene')
+    // Sólo se muestra: se lee degradando.
+    expect(mockEstado).toHaveBeenCalledWith(VENUE, AHORA, expect.anything(), { degradar: true })
+    expect(prismaMock.cobroAlVencer.findFirst).not.toHaveBeenCalled()
+    mockEstado.mockReset()
+  })
+
+  it('🔴 (ola r5, coherencia r3 #5, regresión) un apunte que el estado común ya no tiene como obligación no se anuncia', async () => {
+    const aviso = sembrar({ estado: 'AVISADO' })
+    // La cobertura la termina otro plan pagado (el apunte queda reemplazado), o lo que se cobra es una suscripción: sin línea.
+    prismaMock.cobroAlVencer.findFirst.mockResolvedValue({ id: 'capunte00000000000000001', estado: 'PENDIENTE' } as never)
+    for (const estado of [
+      { obligacion: null },
+      { obligacion: { tipo: 'SUSCRIPCION', estado: 'AL_DIA', seCobraEl: AHORA } },
+      apunte('FALLO'),
+    ]) {
+      mockEstado.mockResolvedValue(estado)
+      expect((await detalleDelAviso(aviso.id)).tarjetaGuardada).toBeNull()
+    }
+    prismaMock.cobroAlVencer.findFirst.mockReset()
+    mockEstado.mockReset()
+  })
+
+  it('(Codex b1e r1 #5) con el interruptor apagado el detalle no trae `tarjetaGuardada` ni lee la tarjeta, como develop', async () => {
+    mockListos = false
+    try {
+      const aviso = sembrar({ estado: 'AVISADO' })
+      mockEstado.mockResolvedValue(apunte('AL_DIA'))
+      const d = await detalleDelAviso(aviso.id)
+      expect(d).not.toHaveProperty('tarjetaGuardada')
+      expect(mockEstado).not.toHaveBeenCalled()
+    } finally {
+      mockListos = true
+      mockEstado.mockReset()
+    }
+  })
+
+  it('E9 (menor #9) · con la tarjeta cobrándose: «Tiene tarjeta guardada: se está cobrando»', async () => {
+    const aviso = sembrar({ estado: 'AVISADO' })
+    mockEstado.mockResolvedValue(apunte('COBRANDO'))
+    expect((await detalleDelAviso(aviso.id)).tarjetaGuardada).toBe('Tiene tarjeta guardada: se está cobrando')
+    mockEstado.mockReset()
   })
 
   it('pagaConTarjeta: con tarjeta viva el texto de confirmar; sin tarjeta, nada; si Stripe no responde, null con «No pudimos revisar Stripe»', async () => {
@@ -709,6 +777,22 @@ describe('elegirOferta', () => {
     })
     expect(intentos.find(i => i.id === aviso.id)).toMatchObject({ cotizacion: null, importeCents: null, revision: 3 })
     expect(writeLegacyActivityAuditTx).not.toHaveBeenCalled()
+  })
+
+  it('🔴 ola r12 (E): con el interruptor apagado, un plan NUEVO se niega con un texto para el operador (sin «Escríbenos»)', async () => {
+    mockListos = false
+    try {
+      const aviso = sinInstruccion()
+      await expect(elegirOferta(aviso.id, STAFF, { revision: 1, motivo: 'NUEVO', planId: 'PRO', opcion: 'MES' })).rejects.toMatchObject({
+        statusCode: 409,
+        code: 'PLANES_LIBRES_APAGADO',
+        message: 'Los planes nuevos todavía no están prendidos: este aviso sólo puede renovar un plan nuevo que el negocio ya tenga.',
+      })
+      expect(cotizar).not.toHaveBeenCalled()
+      expect(intentos[0]).toMatchObject({ revision: 1, cotizacion: null })
+    } finally {
+      mockListos = true
+    }
   })
 
   it('si C3 no puede cotizar (plan fuera de venta), su error pasa tal cual y nada cambia', async () => {

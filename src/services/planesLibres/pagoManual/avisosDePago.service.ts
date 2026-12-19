@@ -23,7 +23,10 @@ import { aV2, planDe, type EstadoDelPlan, type PlanDePagoDeLaVersion } from '@/s
 import { CASO, fechaCorta, llaveDeAbonoSinAplicar, pesos, registroEstrenado, TEXTO } from '@/services/depositos/depositos.service'
 import { PRIVATE_PREFIX, signPrivateFileUrl } from '@/services/privateStorage.service'
 import prisma from '@/utils/prismaClient'
+import { planesLibresAbiertos } from '../pruebaLocal.service'
 import { stripeCobraUnPlan } from '../sinPlanQueStripeCobre'
+import { estadoDelPlan as estadoComun } from '../planQueManda'
+import { PLANES_LIBRES_LISTOS } from '@/services/billing/planesLibresListos'
 import { cotizar, finPagado, precio, type Cotizacion, type Opcion } from './cotizacion'
 import { MENSAJE_CONFIRMAR_CON_TARJETA } from './intentos.service'
 
@@ -44,6 +47,8 @@ export const TEXTO_DE_AVISOS = {
   AVISO_CAMBIO: 'Llegó un comprobante nuevo: revísalo',
   NO_ENCONTRADO: 'No encontramos ese aviso de pago.',
   NO_ELEGIBLE: 'Sólo se elige qué aplicar en un aviso sin instrucción que sigue pendiente.',
+  /** Ola r12 (E): lo lee el operador del SUPERADMIN, no la dueña (el de ella dice «Escríbenos»). */
+  PLAN_NUEVO_APAGADO: 'Los planes nuevos todavía no están prendidos: este aviso sólo puede renovar un plan nuevo que el negocio ya tenga.',
   NO_LIGABLE: 'Sólo se liga un aviso sin instrucción que sigue pendiente.',
   DESTINO_NO_LIGABLE: 'Ese intento ya se resolvió: no se le puede ligar un aviso.',
   DEMASIADOS_LIGADOS: 'Este intento tiene más de 50 avisos ligados. Revísalo con el equipo de Avoqado.',
@@ -299,6 +304,20 @@ async function comparacionConHoy(venueId: string, c: Cotizacion, ahora: Date) {
   }
 }
 
+/**
+ * E9: con tarjeta guardada para cuando termine el plan (un apunte pendiente o cobrándose, menor #9), la línea con su fecha, calculada al
+ * mostrarla: el día en que E12 la cobra (`loQueVence(...).fin` del estado común; menor #4).
+ */
+async function tarjetaGuardada(venueId: string, ahora: Date, tz: string | null): Promise<string | null> {
+  // Ola r5 (E, coherencia r3 #5): sólo el apunte que el estado común tiene como SU obligación (el mismo de «Tu plan»); uno que la
+  // cobertura ya descartó (la termina otro plan pagado) no se anuncia. Sólo se muestra: se lee degradando.
+  const { obligacion } = await estadoComun(venueId, ahora, prisma, { degradar: true })
+  if (obligacion?.tipo !== 'APUNTE') return null
+  if (obligacion.estado === 'COBRANDO') return 'Tiene tarjeta guardada: se está cobrando'
+  if (obligacion.estado !== 'AL_DIA') return null
+  return obligacion.seCobraEl ? `Tiene tarjeta guardada: se cobrará el ${fechaCorta(obligacion.seCobraEl, tz)}` : 'Tiene tarjeta guardada'
+}
+
 export type DetalleDelAviso = Awaited<ReturnType<typeof detalleDelAviso>>
 
 export async function detalleDelAviso(intentoId: string) {
@@ -344,6 +363,7 @@ export async function detalleDelAviso(intentoId: string) {
     pagaConTarjeta,
     comparacion,
     paraLigar,
+    tarjeta,
   ] = await Promise.all([
     prisma.comprobanteDePago.findMany({
       where: deLosComprobantes,
@@ -417,6 +437,8 @@ export async function detalleDelAviso(intentoId: string) {
           prisma.intentoDePago.count({ where: paraLigarWhere }),
         ]).then(([items, total]) => ({ items: items.map(resumen), total }))
       : Promise.resolve(null),
+    // Codex b1e r1 #5: apagado, el detalle es el de antes (ni la línea ni su lectura).
+    PLANES_LIBRES_LISTOS ? tarjetaGuardada(venueId, ahora, tz) : Promise.resolve(null),
   ])
 
   // El caso de dinero de cada abono sin aplicar: su llave, o la que abrió `corregirAbono` (`<llave>:<instante>`); el abierto primero.
@@ -502,6 +524,7 @@ export async function detalleDelAviso(intentoId: string) {
     })),
     pagaConTarjeta,
     textoDeTarjeta: pagaConTarjeta === null ? TEXTO_DE_AVISOS.SIN_STRIPE : pagaConTarjeta ? MENSAJE_CONFIRMAR_CON_TARJETA : null,
+    ...(PLANES_LIBRES_LISTOS ? { tarjetaGuardada: tarjeta } : {}),
     compraEnCurso: compra ? { purchaseId: compra.id, texto: TEXTO_DE_AVISOS.COMPRA_EN_CURSO } : null,
     pedidosDeTerminal: { items: await Promise.all(pedidos.map(pedidoParaElFounder)), total: totalDePedidos },
     paraLigar,
@@ -523,6 +546,10 @@ export async function elegirOferta(
   if (!intento) throw new NotFoundError(TEXTO_DE_AVISOS.NO_ENCONTRADO, 'AVISO_NO_ENCONTRADO')
   if (intento.motivo !== 'SIN_INSTRUCCION' || intento.estado !== 'AVISADO')
     throw new ConflictError(TEXTO_DE_AVISOS.NO_ELEGIBLE, 'AVISO_NO_ELEGIBLE')
+  // Ola r11 (A): un plan NUEVO pide lo mismo que «Pagar por transferencia» (`instruirTransferencia`): apagado no nace un contrato v2.
+  // Renovar sigue: lo pide la titular de un contrato v2 que ya existe (`cotizar`, SIN_DERECHO_DE_TITULAR si no).
+  if (e.motivo === 'NUEVO' && !planesLibresAbiertos(await ofertaVigente()))
+    throw new ConflictError(TEXTO_DE_AVISOS.PLAN_NUEVO_APAGADO, 'PLANES_LIBRES_APAGADO')
   // Fuera de la transacción: sólo lee la base. Lo que cotiza se congela con el CAS de abajo.
   const cotizacion = await cotizar(prisma, intento.venueId, { motivo: e.motivo, planId: e.planId, opcion: e.opcion }, new Date())
   return prisma.$transaction(async tx => {

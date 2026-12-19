@@ -1556,11 +1556,14 @@ async function findLinkableProductForModifier(
   if (LIGA_DE_EXTRA_PLAN && !(await venueHasFeatureAccess(venueId, LIGA_DE_EXTRA_PLAN.feature))) {
     // A8: con una vigente v2, el plan que la trae; con la v1, «Pro» literal (el código de abajo no cambia).
     // `null` (Codex código r1 #10): con una v2 ningún plan en venta la trae; no se recomienda un plan retirado.
-    const plan = await nombreDelPlanParaTexto(LIGA_DE_EXTRA_PLAN.feature, LIGA_DE_EXTRA_PLAN.plan)
+    // Ola r5 (E, coherencia r3 #4): el plan que la compra le vendería a ESTE negocio; nunca «Sube a» su mismo plan si su versión no la trae.
+    const plan = await nombreDelPlanParaTexto(LIGA_DE_EXTRA_PLAN.feature, LIGA_DE_EXTRA_PLAN.plan, venueId)
     throw new AppError(
       plan === null
         ? 'Ligar un extra a un producto del menú ya no se incluye en los planes.'
-        : `Ligar un extra a un producto del menú es parte del plan ${plan}. Sube a ${plan} para usarlo.`,
+        : plan === 'ESCRIBENOS'
+          ? 'Ligar un extra a un producto del menú no está en tu plan. Escríbenos para agregarlo.'
+          : `Ligar un extra a un producto del menú es parte del plan ${plan}. Sube a ${plan} para usarlo.`,
       403,
       true,
       'MODIFIER_LINK_REQUIRES_PREMIUM', // código fijo aunque cambie el plan: los clientes ya lo leen
@@ -1597,11 +1600,13 @@ async function findLinkableProductForModifier(
     )
   }
   if (method && !(await venueHasFeatureAccess(venueId, LIGA_QUE_DESCUENTA_PLAN.feature))) {
-    const plan = await nombreDelPlanParaTexto(LIGA_QUE_DESCUENTA_PLAN.feature, LIGA_QUE_DESCUENTA_PLAN.plan)
+    const plan = await nombreDelPlanParaTexto(LIGA_QUE_DESCUENTA_PLAN.feature, LIGA_QUE_DESCUENTA_PLAN.plan, venueId)
     throw new AppError(
       plan === null
         ? `«${product.name}» lleva inventario: que un extra lo descuente ya no se incluye en los planes. Liga un producto sin inventario (sólo cuenta en el reporte).`
-        : `«${product.name}» lleva inventario: que un extra lo descuente es del plan ${plan}. Liga un producto sin inventario (sólo cuenta en el reporte) o sube a ${plan}.`,
+        : plan === 'ESCRIBENOS'
+          ? `«${product.name}» lleva inventario: que un extra lo descuente no está en tu plan. Liga un producto sin inventario (sólo cuenta en el reporte) o escríbenos para agregarlo.`
+          : `«${product.name}» lleva inventario: que un extra lo descuente es del plan ${plan}. Liga un producto sin inventario (sólo cuenta en el reporte) o sube a ${plan}.`,
       403,
       true,
       'MODIFIER_LINK_DEDUCT_REQUIRES_PREMIUM',

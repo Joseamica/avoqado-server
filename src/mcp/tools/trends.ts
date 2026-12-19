@@ -49,7 +49,12 @@ export function registerTrendTools(server: McpServer, scope: McpScope) {
         readable.length === 0
           ? { ok: false, permissionDenied: true, error: 'No tienes permiso analytics:read en ninguna sucursal de esta conexión.' }
           : ids.length === 0
-            ? { ok: false, planRequired: true, error: await textoDePlanRequerido('ADVANCED_REPORTS', 'Los reportes avanzados') }
+            ? // Ola r6 (H): con la sucursal (o las que se leyeron), el plan que la compra le vendería.
+              {
+                ok: false,
+                planRequired: true,
+                error: await textoDePlanRequerido('ADVANCED_REPORTS', 'Los reportes avanzados', venueId ?? readable),
+              }
             : null,
     }
   }

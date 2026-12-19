@@ -1,7 +1,7 @@
 /**
  * Planes libres C1 (r7 #2): un plan v2 vivo es un plan. Un contrato híbrido con `planId` y sin `planTier` se proyecta como la línea
  * de un plan por su id (`ProyeccionDeCompra`); el Básico de hoy (sin `planId` ni `planTier`) sigue siendo PAQUETE, y un contrato
- * con tier sigue como hoy.
+ * clásico con tier sigue como hoy. Con `planId`, aunque lleve un tier, es el plan v2 (E2, menor #5 de su revisión).
  */
 import { prismaMock } from '../../../__helpers__/setup'
 
@@ -79,8 +79,15 @@ describe('inventarioDeObligaciones · plan v2 (C1, r7 #2)', () => {
     expect((await inventarioDeObligaciones('cven1')).vivas[0].proyecciones).toEqual([{ tipo: 'PAQUETE', featureCodes: ['CFDI'] }])
   })
 
-  it('regresión: un contrato con planTier PRO sigue como hoy aunque traiga planId', async () => {
-    prismaMock.hybridPurchase.findMany.mockResolvedValue([compra({ featureCodes: ['CFDI'], planTier: 'PRO', planId: 'PRO' })] as never)
+  it('regresión: un contrato clásico (planTier PRO, sin planId) sigue como hoy', async () => {
+    prismaMock.hybridPurchase.findMany.mockResolvedValue([compra({ featureCodes: ['CFDI'], planTier: 'PRO', planId: null })] as never)
     expect((await inventarioDeObligaciones('cven1')).vivas[0].proyecciones).toEqual([{ tipo: 'PLAN', tier: 'PRO', featureCodes: ['CFDI'] }])
+  })
+
+  it('E2 menor #5: un contrato con planId es el plan v2 por su id aunque además lleve un tier (como loQueDaElContrato)', async () => {
+    prismaMock.hybridPurchase.findMany.mockResolvedValue([compra({ featureCodes: ['CFDI'], planTier: 'PRO', planId: 'PRO' })] as never)
+    expect((await inventarioDeObligaciones('cven1')).vivas[0].proyecciones).toEqual([
+      { tipo: 'PLAN', tier: null, planId: 'PRO', featureCodes: ['CFDI'] },
+    ])
   })
 })

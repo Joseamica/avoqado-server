@@ -164,6 +164,7 @@ const MODEL_TO_DOMAIN: Record<string, string> = {
   VenueFeature: 'Modules, Features & Billing',
   CapabilityGrant: 'Modules, Features & Billing',
   ContratoLocal: 'Modules, Features & Billing',
+  CobroAlVencer: 'Modules, Features & Billing',
   HybridCampaign: 'Modules, Features & Billing',
   HybridPromotionGroup: 'Modules, Features & Billing',
   HybridPurchase: 'Modules, Features & Billing',

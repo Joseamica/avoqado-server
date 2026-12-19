@@ -66,7 +66,8 @@ const NUNCA_TOCAN_UN_DEMO: Record<string, string> = {
     'sólo le escribe a jose@avoqado.io (el founder) lo que los clientes le deben a Avoqado por «Por cobrar»; nunca a personas de un negocio',
   'reservation-deposit-reconciliation.job.ts': 'depósitos con Stripe Connect; el demo no tiene cuenta de cobro (capa 1)',
   'shopify-worker.job.ts': 'Shopify; conectarlo está bloqueado en el demo (capa 1 y shopify.connect.service)',
-  'stripe-webhook-reconciliation.job.ts': 'eventos de Stripe de suscripciones; el demo no puede contratar (capa 1)',
+  'stripe-webhook-reconciliation.job.ts':
+    'eventos de Stripe de suscripciones; el demo no puede contratar (capa 1). El correo del cobro al vencer (Planes libres E5) sale por mandarAviso, con conNegocio(venueId)',
   'subscription-cancellation.job.ts': 'planes de Stripe; el demo no puede contratar (capa 1)',
   'terminal-payment-watchdog.job.ts': 'cobros en terminal; el demo no tiene terminales (la TPV queda fuera)',
   'tpv-order-expiry.job.ts': 'compras de terminales; el demo no puede comprar (capa 1)',

@@ -41,8 +41,8 @@ import {
   lista,
   periodoLegible,
   pesos,
-  SIN_PLAN_ORGANIZACION,
-  SIN_PLAN_SEDE,
+  sinPlanOrganizacion,
+  sinPlanSede,
   sinActivar,
 } from './staffPay.formato'
 import { sedesDelCierre, sedesDelPagado } from './staffPay.alcanceDeLaAccion'
@@ -145,7 +145,7 @@ export function registerStaffPayTools(server: McpServer, scope: McpScope) {
     guard.venueFilter(venueId) // lanza si la sede está fuera del alcance
     const access = scope.perVenueAccess.get(venueId)
     if (!access || !hasPermission(access, 'staffpay:read')) return 'Necesitas el permiso staffpay:read en esta sede.'
-    if (!(await venueHasServicePayAccess(venueId))) return SIN_PLAN_SEDE
+    if (!(await venueHasServicePayAccess(venueId))) return sinPlanSede(venueId)
     if (exigirActivacion && !(await organizacionDeLaSedeActivada(venueId))) return sinActivar()
     return null
   }
@@ -283,9 +283,9 @@ export function registerStaffPayTools(server: McpServer, scope: McpScope) {
     requireWriteScopeAlways(scope, 'staffpay:close', 'registra pagos al staff')
     if (!guard.tienePermiso('staffpay:close', venueId)) return 'Necesitas el permiso staffpay:close en esta sede.'
     if (modulo === 'sede') {
-      if (!(await venueHasServicePayAccess(venueId))) return SIN_PLAN_SEDE
+      if (!(await venueHasServicePayAccess(venueId))) return sinPlanSede(venueId)
     } else if (modulo === 'organizacion' && !(await organizacionTieneServicePay(venueId))) {
-      return SIN_PLAN_ORGANIZACION
+      return sinPlanOrganizacion(venueId)
     }
     if (exigirActivacion && !(await organizacionDeLaSedeActivada(venueId))) return sinActivar()
     return null
@@ -849,7 +849,7 @@ export function registerStaffPayTools(server: McpServer, scope: McpScope) {
         return text({ ok: false, error: 'Necesitas el permiso staffpay:manage en esta sede.' })
       // Como la ruta (M-2): el plan en la ORGANIZACIÓN, para que una sede que lo perdió pueda resolver sus clases (spec §5.6); y,
       // como mueve dinero, la activación (C2, spec fase 3 §10).
-      if (!(await organizacionTieneServicePay(venueId))) return text({ ok: false, error: SIN_PLAN_ORGANIZACION })
+      if (!(await organizacionTieneServicePay(venueId))) return text({ ok: false, error: await sinPlanOrganizacion(venueId) })
       if (!(await organizacionDeLaSedeActivada(venueId))) return text({ ok: false, error: sinActivar() })
       if (!idempotencyKey || !CLAVE_AJUSTE.test(idempotencyKey))
         return text({

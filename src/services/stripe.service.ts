@@ -3127,8 +3127,11 @@ export async function createOnboardingSetupIntent(): Promise<string> {
  * createOnboardingSetupIntent (no customer), this attaches the resulting
  * payment method to the venue's Stripe customer so the plan subscription can
  * charge it. Returns the client_secret for Stripe Elements.
+ *
+ * Planes libres E4: con `metadata`, ésos son los metadatos (más `venueId`) en vez de los del alta: la tarjeta que se guarda para el día
+ * que vence el plan (`kind: 'COBRO_AL_VENCER'`, `tarjeta.service.ts`).
  */
-export async function createPlanSetupIntent(venueId: string): Promise<string> {
+export async function createPlanSetupIntent(venueId: string, metadata?: Record<string, string>): Promise<string> {
   const venue = await prisma.venue.findUnique({
     where: { id: venueId },
     select: { id: true, email: true, name: true, slug: true, stripeCustomerId: true },
@@ -3147,7 +3150,7 @@ export async function createPlanSetupIntent(venueId: string): Promise<string> {
     customer: customerId,
     payment_method_types: ['card'],
     usage: 'off_session',
-    metadata: { venueId, purpose: 'plan_pro_onboarding' },
+    metadata: metadata ? { ...metadata, venueId } : { venueId, purpose: 'plan_pro_onboarding' },
   })
 
   logger.info(`✅ Created plan SetupIntent ${setupIntent.id} for venue ${venueId} (customer ${customerId})`)

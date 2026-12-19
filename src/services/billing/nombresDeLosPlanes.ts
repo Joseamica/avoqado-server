@@ -70,6 +70,15 @@ async function v2De(lectura: Promise<OfertaVigente | null>): Promise<OfertaVigen
   }
 }
 
+/**
+ * Ola r6 (K): el nombre de Gratis de los textos del tope de usuarios. Con la v2 que pasa quien llama (la leída con el interruptor
+ * prendido), el que publicó; sin ella, el de hoy. Quien llama no lee la oferta con el interruptor apagado: el texto de develop.
+ */
+export function nombreDeGratis(v2: OfertaVigente | null): string {
+  const definicion = v2?.definition
+  return (definicion?.schemaVersion === 2 && definicion.planes.find(p => p.id === 'FREE')?.displayName) || DE_HOY.FREE
+}
+
 /** «Plan Avoqado <nombre>» con una versión del editor; sin ella, o si la lectura falla, `nombreDeHoy` (el `Feature.name` de hoy). */
 export async function nombreDelPlanParaAvisos(code: 'PLAN_PRO' | 'PLAN_PREMIUM', nombreDeHoy: string): Promise<string> {
   const version = await versionQueCobra().catch(error => {

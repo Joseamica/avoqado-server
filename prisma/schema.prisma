@@ -206,6 +206,7 @@ model Venue {
   contratosLocales       ContratoLocal[]
   intentosDePago         IntentoDePago[]
   avisosDelPlan          AvisoDelPlan[]
+  cobrosAlVencer         CobroAlVencer[]
   toquesDeFuncionCerrada ToqueDeFuncionCerrada[]
   hybridPurchases        HybridPurchase[]
   hybridContracts        HybridContract[]
@@ -370,6 +371,10 @@ model Venue {
   // Ola 9: índice parcial `Venue_conContratosNuevos_id_idx` (id WHERE la marca) para el conciliador del tier (migración
   // 20261218100000). Prisma no expresa índices parciales: vive sólo en la migración.
   conContratosNuevos Boolean @default(false)
+
+  /// Planes libres E1: sube cada vez que se guarda, cambia o quita la tarjeta del negocio. Un «cobro al vencer» guarda la que vio
+  /// (`CobroAlVencer.revisionDeTarjeta`): si ya no coincide, el cobro se revisa en vez de cobrar una tarjeta distinta.
+  revisionDeTarjeta Int @default(0)
 
   // GRANDFATHER FLAG. true = this venue is grandfathered: it operates as it did
   // BEFORE the tier monetization, exempt from the new tier gating on BOTH axes:
@@ -6288,7 +6293,15 @@ model HybridPurchase {
   operations           HybridBillingOperation[]
   redemptions          HybridRedemption[]
   credits              HybridCreditAllocation[]
+  /// Planes libres E1: el apunte de cobro al vencer al que pertenece (sin FK; no es la identidad del intento).
+  cobroAlVencerId      String?
+  /// Planes libres E1: true sólo en la compra que lanza el cobro automático (E12); «Pagar ahora» nunca la marca.
+  cobroSinLaDuena      Boolean                  @default(false)
+  /// Planes libres E1: tope en centavos que ese cobro automático puede cobrar; sólo con `cobroSinLaDuena`. E6: un CHECK lo exige con él.
+  importeMaximoCents   Int?
   // SQL partial UNIQUE (venueId) permits only one nonterminal accepted intent.
+  // SQL partial UNIQUE (cobroAlVencerId) WHERE cobroSinLaDuena AND status NOT IN ('CANCELLED','EXPIRED'): un apunte tiene a lo más
+  // un cobro automático VIVO (migración 20261219010000); uno cerrado no impide el siguiente.
 
   @@unique([venueId, clientKey])
   @@index([venueId, createdAt, id])
@@ -7391,18 +7404,20 @@ model ComprobanteDePago {
 /// Planes libres D1: un correo del plan que el negocio debe recibir (o ya recibió). La llave (negocio, tipo, fecha) es lo que impide
 /// mandar dos veces el mismo aviso aunque el job corra de nuevo; mover el fin unos minutos dentro del mismo día no cambia la fecha.
 model AvisoDelPlan {
-  id          String    @id @default(cuid())
-  venueId     String
-  venue       Venue     @relation(fields: [venueId], references: [id], onDelete: Cascade)
-  tipo        String // VENCE_7D | VENCE_1D | VENCE_HOY | PASO_A_GRATIS | GRATIS_7D | COBRO_FALLIDO | IMPORTE_CAMBIO
-  paraFecha   DateTime // la fecha local que anuncia (fin de cobertura o día del evento), medianoche UTC de esa fecha de calendario
-  estado      String    @default("PENDIENTE") // PENDIENTE | ENVIADO | FALLIDO | DESCARTADO (ya no aplicaba al mandarlo)
-  intentos    Int       @default(0)
-  reclamadoEn DateTime?
-  enviadoEn   DateTime?
-  createdAt   DateTime  @default(now())
+  id           String    @id @default(cuid())
+  venueId      String
+  venue        Venue     @relation(fields: [venueId], references: [id], onDelete: Cascade)
+  tipo         String // VENCE_7D | VENCE_1D | VENCE_HOY | PASO_A_GRATIS | GRATIS_7D | COBRO_FALLIDO | IMPORTE_CAMBIO
+  paraFecha    DateTime // la fecha local que anuncia (fin de cobertura o día del evento), medianoche UTC de esa fecha de calendario
+  estado       String    @default("PENDIENTE") // PENDIENTE | ENVIADO | FALLIDO | DESCARTADO (ya no aplicaba al mandarlo)
+  intentos     Int       @default(0)
+  reclamadoEn  DateTime?
+  enviadoEn    DateTime?
+  createdAt    DateTime  @default(now())
   /// Sólo PASO_A_GRATIS: el plan que terminó en ESE corte (lo escribe el barrido); el correo y el GRATIS_7D lo leen de aquí. Null en los demás.
-  planId      String?
+  planId       String?
+  /// Sólo IMPORTE_CAMBIO (E6): el importe nuevo de la factura, en centavos, para el correo y su reintento. Null en los demás.
+  importeCents Int?
 
   @@unique([venueId, tipo, paraFecha])
   @@index([estado, createdAt]) // el reintento de los pendientes
@@ -7419,6 +7434,44 @@ model ToqueDeFuncionCerrada {
   createdAt   DateTime @default(now())
 
   @@index([venueId, createdAt])
+}
+
+/// Planes libres E1: «cobro al vencer». La dueña guarda su tarjeta mientras aún tiene cobertura y el servidor la cobra el día que su
+/// plan termina. Nada se escribe mientras `PLANES_LIBRES_LISTOS` sea false. Sin FK a la compra ni a la publicación: guardan lo que la
+/// dueña vio, no una relación viva.
+/// SQL: CHECK de `estado` e `intervalo`; UNIQUE parcial (venueId) mientras el estado sea PENDIENTE, COBRANDO o REVISAR (un solo apunte
+/// vivo por negocio).
+model CobroAlVencer {
+  id                    String   @id @default(cuid())
+  venueId               String
+  venue                 Venue    @relation(fields: [venueId], references: [id], onDelete: Restrict)
+  estado                String   @default("PENDIENTE") // PENDIENTE | COBRANDO | HECHO | FALLO | VENCIDO | REVISAR | REEMPLAZADO | QUITADO
+  planId                String
+  /// La publicación exacta que vio la dueña (R19, R26).
+  publicationId         String
+  intervalo             String // MONTHLY | YEARLY
+  /// Lo que vio, con IVA, en centavos (R38).
+  importeCents          Int
+  /// La versión exacta de la oferta al guardar la tarjeta (R19, R26): «Paga 12 meses» y la primera entrega la usan, nunca «la más
+  /// nueva que lista esta publicación» (una versión nueva reusa la publicación que no cambió). Null sólo en filas anteriores.
+  ofertaNumero          Int?
+  stripePaymentMethodId String
+  tarjetaMarca          String
+  tarjetaUltimos4       String
+  setupIntentId         String   @unique
+  /// `Venue.revisionDeTarjeta` al guardar la tarjeta.
+  revisionDeTarjeta     Int
+  /// Staff, sin FK (como ContratoLocal.creadoPorId).
+  guardadaPorId         String?
+  purchaseId            String?  @unique
+  revision              Int      @default(1)
+  /// Ola r3 #3: el primer error (no una carrera) de la revisión `primerErrorRevision`; a la hora de seguir fallando, FALLO.
+  primerErrorEn         DateTime?
+  primerErrorRevision   Int?
+  createdAt             DateTime @default(now())
+  updatedAt             DateTime @updatedAt
+
+  @@index([estado, venueId])
 }
 
 /// Planes libres C2: la marca del estreno del registro de depósitos (una sola fila, id = 1). Existe desde que se activa la primera

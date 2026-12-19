@@ -123,7 +123,7 @@ export function registerInventoryTools(server: McpServer, scope: McpScope) {
       guard.requirePermission('inventory:read', venueId) // WHY: mirror the dashboard's inventory:read gate — reorder suggestions expose purchase costs
       const entitled = [...(await venuesWithFeatureAccess([venueId], 'AUTO_REORDER'))]
       if (entitled.length === 0) {
-        return text({ ok: false, planRequired: true, error: await textoDePlanRequerido('AUTO_REORDER', 'El re-orden automático') })
+        return text({ ok: false, planRequired: true, error: await textoDePlanRequerido('AUTO_REORDER', 'El re-orden automático', venueId) })
       }
       const config = await getAutoReorderConfig(venueId)
       const { items, ...totales } = await vistaPreviaDelReorden(venueId)
@@ -198,7 +198,7 @@ export function registerInventoryTools(server: McpServer, scope: McpScope) {
       guard.requirePermission('inventory:update', venueId) // write gate
       const entitled = [...(await venuesWithFeatureAccess([venueId], 'AUTO_REORDER'))]
       if (entitled.length === 0) {
-        return text({ ok: false, planRequired: true, error: await textoDePlanRequerido('AUTO_REORDER', 'El re-orden automático') })
+        return text({ ok: false, planRequired: true, error: await textoDePlanRequerido('AUTO_REORDER', 'El re-orden automático', venueId) })
       }
       if (!confirm) {
         const current = await getAutoReorderConfig(venueId)

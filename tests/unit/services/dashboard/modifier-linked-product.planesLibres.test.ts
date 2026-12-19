@@ -24,6 +24,18 @@ jest.mock('@/services/access/basePlan.service', () => ({
   venueHasFeatureAccess: jest.fn(),
 }))
 jest.mock('@/services/dashboard/activity-log.service', () => ({ logAction: jest.fn() }))
+// Ola r5 (E, coherencia r3 #4): con el interruptor prendido, el plan que la compra le vendería a ESTE negocio.
+let mockListos = false
+jest.mock('@/services/billing/planesLibresListos', () => ({
+  ...jest.requireActual('@/services/billing/planesLibresListos'),
+  get PLANES_LIBRES_LISTOS() {
+    return mockListos
+  },
+}))
+const mockPrimero = jest.fn()
+jest.mock('@/services/planesLibres/planQueLeSirve', () => ({
+  primerPlanQueLeSirve: (_v: unknown, venueId: string) => mockPrimero(venueId),
+}))
 
 import { CreateModifierSchema, UpdateModifierSchema } from '@/schemas/dashboard/menu.schema'
 import { createModifier, updateModifier } from '@/services/dashboard/menu.dashboard.service'
@@ -74,6 +86,8 @@ const altaConInventario = () =>
 
 beforeEach(() => {
   jest.clearAllMocks()
+  mockListos = false
+  mockPrimero.mockReset().mockResolvedValue(null)
   mockVersion.mockResolvedValue(null)
   prismaMock.modifierGroup.findFirst.mockResolvedValue({ id: params.modifierGroupId } as any)
   prismaMock.modifier.findFirst.mockResolvedValue({
@@ -166,5 +180,25 @@ describe('que la liga DESCUENTE inventario (INVENTORY_TRACKING): «Premium» fij
     sinAcceso(['INVENTORY_TRACKING'])
     vigente(v2ConBasico('INVENTORY_TRACKING', 'OCULTO'))
     expect((await altaConInventario()).message).toContain('es del plan Premium.')
+  })
+})
+
+describe('(ola r5, coherencia r3 #4) con el interruptor prendido: el plan que se le vende a ESTE negocio', () => {
+  it('su Básico de una versión sin la función: «Sube a» el siguiente que sí la trae, o «Escríbenos»', async () => {
+    mockListos = true
+    sinAcceso(['ADVANCED_REPORTS'])
+    vigente(v2ConBasico('ADVANCED_REPORTS'))
+    mockPrimero.mockResolvedValue({ id: 'PRO', displayName: 'Pro' })
+    expect((await ponerLiga()).message).toBe('Ligar un extra a un producto del menú es parte del plan Pro. Sube a Pro para usarlo.')
+    expect(mockPrimero).toHaveBeenCalledWith(params.venueId)
+    mockPrimero.mockResolvedValue(null)
+    const err = await ponerLiga()
+    expect(err.code).toBe('MODIFIER_LINK_REQUIRES_PREMIUM')
+    expect(err.message).toBe('Ligar un extra a un producto del menú no está en tu plan. Escríbenos para agregarlo.')
+    sinAcceso(['INVENTORY_TRACKING'])
+    vigente(v2ConBasico('INVENTORY_TRACKING'))
+    expect((await altaConInventario()).message).toBe(
+      '«Papas a la francesa» lleva inventario: que un extra lo descuente no está en tu plan. Liga un producto sin inventario (sólo cuenta en el reporte) o escríbenos para agregarlo.',
+    )
   })
 })

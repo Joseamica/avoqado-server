@@ -4,15 +4,42 @@
 import { prismaMock } from '@tests/__helpers__/setup'
 import { definicionV2DePrueba, punteroA } from '@tests/__helpers__/planOfferFixtures'
 
-jest.mock('@/services/planesLibres/planQueManda', () => ({
-  ...jest.requireActual('@/services/planesLibres/planQueManda'),
-  planQueManda: jest.fn(),
-  loQueVence: jest.fn(),
-}))
+/** Ola E r4: lo que ella autorizó pagar (su suscripción o su tarjeta guardada) en el estado común; null = nada. */
+let mockObligacion: Record<string, any> | null = null
+jest.mock('@/services/planesLibres/planQueManda', () => {
+  const loQueVence = jest.fn()
+  return {
+    ...jest.requireActual('@/services/planesLibres/planQueManda'),
+    planQueManda: jest.fn(),
+    loQueVence,
+    // El estado común = la lectura de `loQueVence` (simulada) + la obligación de la prueba (su cálculo se prueba en `planQueManda`).
+    estadoDelPlan: jest.fn(async (...a: unknown[]) => ({ ...(await loQueVence(...a)), obligacion: mockObligacion })),
+  }
+})
 jest.mock('@/services/planesLibres/toques.service', () => ({ sugerenciaDeSubida: jest.fn() }))
 jest.mock('@/services/planesLibres/pagoManual/intentos.service', () => ({ cuentaParaTransferir: jest.fn() }))
 jest.mock('@/services/access/planNotification.service', () => ({ resolvePlanNotificationTarget: jest.fn() }))
 jest.mock('@/services/email.service', () => ({ __esModule: true, default: { sendAvisoDelPlanEmail: jest.fn() } }))
+// Ola r7 (E): el interruptor, apagado por omisión (el texto de develop); prendido, Gratis con el nombre que publicó la vigente.
+let mockListos = false
+jest.mock('@/services/billing/planesLibresListos', () => ({
+  ...jest.requireActual('@/services/billing/planesLibresListos'),
+  get PLANES_LIBRES_LISTOS() {
+    return mockListos
+  },
+}))
+// Ola r6 (G): el botón del cobro fallido sale de los botones de «Tu plan» (por omisión, «Pagar ahora»).
+const mockTuPlan = jest.fn()
+let mockPrendidos = true
+jest.mock('@/services/dashboard/planState.service', () => ({
+  getPlanState: (...a: unknown[]) => mockTuPlan(...a),
+  planesLibresPrendidos: async () => mockPrendidos,
+}))
+// Ola r10 (B): «Pagar ahora» sale sólo si `pagarAhora` lo aceptaría (su condición se prueba en su suite y en `entregaV2`); por omisión, sí.
+const mockAcepta = jest.fn()
+jest.mock('@/services/planesLibres/cobroAlVencer/pagarAhora.service', () => ({
+  pagarAhoraLoAceptaria: (...a: unknown[]) => mockAcepta(...a),
+}))
 
 import logger from '@/config/logger'
 import emailService from '@/services/email.service'
@@ -21,10 +48,12 @@ import { cuentaParaTransferir } from '@/services/planesLibres/pagoManual/intento
 import { LecturaIncompletaError, loQueVence, planQueManda } from '@/services/planesLibres/planQueManda'
 import { sugerenciaDeSubida } from '@/services/planesLibres/toques.service'
 import {
+  avisarRenovacionFallida,
   diasHastaElFin,
   fechaCorta,
   mandarAviso,
   mandarAvisosDelDia,
+  registrarAviso,
   registrarAvisoDelDia,
   reintentarAvisosPendientes,
 } from '@/services/planesLibres/avisosDelPlan.service'
@@ -89,6 +118,33 @@ const vence = (o: Fila = {}, mas: Fila = {}) => {
   return lv
 }
 const manda = (o: Fila = {}) => vence(o)
+/** La suscripción v2 que cobra (renovación de Stripe el 4-ene; sus 3 días hasta el 7-ene), al corriente por default. */
+const suscripcion = (o: Fila = {}) => ({
+  tipo: 'SUSCRIPCION',
+  id: 'chibrido0000000000000001',
+  planId: 'PRO',
+  ofertaNumero: 2,
+  intervalo: 'MONTHLY',
+  importeCents: null,
+  seCobraEl: FIN,
+  hasta: new Date(FIN.getTime() + 3 * DIA),
+  estado: 'AL_DIA',
+  stripeSubscriptionId: 'sub_v2',
+  ...o,
+})
+/** La tarjeta guardada para el fin (apunte) pendiente. */
+const apuntePendiente = (o: Fila = {}) => ({
+  tipo: 'APUNTE',
+  id: 'capunte00000000000000001',
+  planId: 'BASICO_2',
+  ofertaNumero: 2,
+  intervalo: 'MONTHLY',
+  importeCents: 58000,
+  seCobraEl: FIN,
+  hasta: null,
+  estado: 'AL_DIA',
+  ...o,
+})
 const NINGUNO = { fuente: 'NINGUNO', tipo: null, contratoId: null, planId: 'FREE', planName: 'Gratis', rango: 0, finDeCobertura: null }
 const PRO_CLASICO = { ...NINGUNO, fuente: 'CLASICO', planId: 'PRO', planName: 'Pro', rango: 2 }
 const sinPlan = () => manda(NINGUNO)
@@ -254,10 +310,13 @@ const reintentar = (ahora: Date) => {
 
 beforeEach(() => {
   jest.clearAllMocks()
+  mockObligacion = null
   instalarAvisos()
   manda()
   jest.setSystemTime(alas920('2026-12-28'))
   envio.mockResolvedValue(true)
+  mockTuPlan.mockResolvedValue({ botones: ['PAGAR_AHORA', 'HABLAR', 'QUITAR_TARJETA'] })
+  mockAcepta.mockResolvedValue(true)
   ;(cuentaParaTransferir as jest.Mock).mockReturnValue({ beneficiario: 'b', clabe: 'c', rfc: 'r', banco: 'x' })
   ;(sugerenciaDeSubida as jest.Mock).mockResolvedValue(null)
   ;(resolvePlanNotificationTarget as jest.Mock).mockResolvedValue({
@@ -306,6 +365,23 @@ describe('mandarAvisosDelDia: cuándo sale cada VENCE', () => {
       'Para seguir con él, págalo antes de esa fecha. Si no, tendrás 3 días más y después tu negocio pasará a Gratis.',
     ])
     expect(envio.mock.calls[0][0]).toBe('duena@example.com')
+  })
+
+  it('ola r7 (E): los recordatorios de vencimiento dicen el nombre publicado de Gratis con el interruptor y una v2', async () => {
+    const def = definicionV2DePrueba()
+    def.planes.find(p => p.id === 'FREE')!.displayName = 'Inicial'
+    prismaMock.planOfferPointer.findUnique.mockResolvedValue(punteroA('cv3', 3, def) as never)
+    mockListos = true
+    try {
+      await pasada(alas920('2026-12-28'))
+      expect(enviado().lineas[1]).toBe(
+        'Para seguir con él, págalo antes de esa fecha. Si no, tendrás 3 días más y después tu negocio pasará a Inicial.',
+      )
+      await pasada(alas920('2027-01-04'))
+      expect(enviado(1).lineas).toEqual(['Tu plan vence hoy.', 'Tienes 3 días para pagarlo; después tu negocio pasa a Inicial.'])
+    } finally {
+      mockListos = false
+    }
   })
 
   it('VENCE_1D el 3-ene, VENCE_HOY el 4-ene y nada los demás días', async () => {
@@ -533,9 +609,11 @@ describe('los botones de VENCE sin tarjeta', () => {
 })
 
 describe('con tarjeta viva (híbrido v2)', () => {
-  beforeEach(() =>
-    manda({ fuente: 'HIBRIDO', tipo: 'SUSCRIPCION', contratoId: 'chibrido0000000000000001', planName: 'Pro', planId: 'PRO' }),
-  )
+  beforeEach(() => {
+    manda({ fuente: 'HIBRIDO', tipo: 'SUSCRIPCION', contratoId: 'chibrido0000000000000001', planName: 'Pro', planId: 'PRO' })
+    // Ola E r4: la obligación del estado común (la que lee «Tu plan»): su suscripción, sin baja programada.
+    mockObligacion = suscripcion()
+  })
 
   it('sólo VENCE_7D: «Tu tarjeta se cobrará el 4-ene», con «Ver mi plan»', async () => {
     await pasada(alas920('2026-12-28'))
@@ -543,9 +621,6 @@ describe('con tarjeta viva (híbrido v2)', () => {
     expect(enviado().lineas).toEqual(['Tu tarjeta se cobrará el 4-ene para renovar tu plan.'])
     expect(etiquetas()).toEqual(['Ver mi plan'])
     expect(enviado().botones[0].url).toMatch(/\/venues\/negocio-cdmx\/settings\/billing\/subscriptions$/)
-    expect(prismaMock.hybridContract.findUnique).toHaveBeenCalledWith(
-      expect.objectContaining({ where: { id: 'chibrido0000000000000001' } }),
-    )
   })
 
   it('no hay VENCE_1D ni VENCE_HOY', async () => {
@@ -556,9 +631,91 @@ describe('con tarjeta viva (híbrido v2)', () => {
   })
 
   it('un híbrido que ya se cancela (cancelAt) no recibe VENCE_7D', async () => {
-    prismaMock.hybridContract.findUnique.mockResolvedValue({ cancelAt: FIN })
+    // Con `cancelAt` ya no es obligación de cobro.
+    mockObligacion = null
     await pasada(alas920('2026-12-28'))
     expect(envio).not.toHaveBeenCalled()
+  })
+})
+
+// Coherencia B1 r1 #9: una cortesía (local) manda hoy y debajo hay un plan v2 con su tarjeta automática viva (E2 lo deja comprar). Los
+// correos leen la misma obligación que «Tu plan» (`estadoDelPlan`): sólo «Tu tarjeta se cobrará», nunca un pago a mano.
+describe('coherencia #9: una cortesía sobre un plan con tarjeta automática', () => {
+  const HIBRIDO = respuesta({ fuente: 'HIBRIDO', tipo: 'SUSCRIPCION', contratoId: 'chibrido0000000000000001', planId: 'BASICO_2' })
+  beforeEach(() => {
+    vence({ tipo: 'CORTESIA', planId: 'PREMIUM', planName: 'Premium', rango: 3 }, { alFin: HIBRIDO })
+    mockObligacion = suscripcion({ planId: 'BASICO_2' })
+  })
+
+  it('sólo VENCE_7D: «Tu tarjeta se cobrará el 4-ene», sin pagar con tarjeta, transferencia ni «Ya te pagué»', async () => {
+    await pasada(alas920('2026-12-28'))
+    expect(enviado().subject).toBe('Tu tarjeta se cobrará el 4-ene')
+    expect(enviado().lineas).toEqual(['Tu tarjeta se cobrará el 4-ene para renovar tu plan.'])
+    expect(etiquetas()).toEqual(['Ver mi plan'])
+    await pasada(alas920('2027-01-03'))
+    await pasada(alas920('2027-01-04'))
+    expect(envio).toHaveBeenCalledTimes(1)
+  })
+
+  it('ola E r4 (b1e r2 #5): con la cortesía MÁS LARGA que el periodo, el aviso es el de la renovación de Stripe, no el fin de la cortesía', async () => {
+    // La cortesía Premium dura hasta el 4-feb; la suscripción Básico se renueva el 4-ene (su periodo).
+    vence({ tipo: 'CORTESIA', planId: 'PREMIUM', planName: 'Premium', rango: 3, finDeCobertura: new Date(FIN.getTime() + 31 * DIA) })
+    await pasada(alas920('2026-12-28'))
+    expect(enviado().subject).toBe('Tu tarjeta se cobrará el 4-ene')
+    expect(avisos).toEqual([expect.objectContaining({ tipo: 'VENCE_7D', paraFecha: PARA_EL_4_ENE })])
+    // Y el 28-ene (7 días antes del fin de la cortesía) no sale «Tu plan vence»: la tarjeta sigue cobrando.
+    await pasada(alas920('2027-01-28'))
+    expect(envio).toHaveBeenCalledTimes(1)
+  })
+
+  it('sin tarjeta automática viva (la quitó, o no hay plan v2): el VENCE de siempre, byte por byte', async () => {
+    mockObligacion = null
+    await pasada(alas920('2026-12-28'))
+    expect(enviado().subject).toBe('Tu plan vence el 4-ene')
+    expect(enviado().lineas).toEqual([
+      'Tu plan vence el 4-ene.',
+      'Para seguir con él, págalo antes de esa fecha. Si no, tendrás 3 días más y después tu negocio pasará a Gratis.',
+    ])
+    expect(etiquetas()[0]).toBe('Pagar con tarjeta')
+  })
+})
+
+// E9: con la tarjeta guardada para cuando termine el plan (un apunte de cobro al vencer), los VENCE sólo avisan la fecha del cobro.
+describe('con tarjeta guardada para el día que vence (apunte)', () => {
+  beforeEach(() => {
+    mockObligacion = apuntePendiente()
+  })
+
+  it('VENCE_7D y VENCE_1D dicen sólo «Tu tarjeta se cobrará al terminar tu plan, el 4-ene», con «Ver mi plan»', async () => {
+    await pasada(alas920('2026-12-28'))
+    await pasada(alas920('2027-01-03'))
+    expect(envio).toHaveBeenCalledTimes(2)
+    for (const n of [0, 1]) {
+      expect(enviado(n).subject).toBe('Tu tarjeta se cobrará el 4-ene')
+      expect(enviado(n).lineas).toEqual(['Tu tarjeta se cobrará al terminar tu plan, el 4-ene'])
+      expect(etiquetas(n)).toEqual(['Ver mi plan'])
+      expect(enviado(n).botones[0].url).toMatch(/\/venues\/negocio-cdmx\/settings\/billing\/subscriptions$/)
+    }
+    expect(avisos.map(a => a.tipo)).toEqual(['VENCE_7D', 'VENCE_1D'])
+  })
+
+  it('cobrándose (COBRANDO) también avisa sólo la fecha', async () => {
+    mockObligacion = apuntePendiente({ estado: 'COBRANDO' })
+    await pasada(alas920('2026-12-28'))
+    expect(enviado().lineas).toEqual(['Tu tarjeta se cobrará al terminar tu plan, el 4-ene'])
+  })
+
+  it('el día que vence no sale «Tu plan vence hoy… págalo»: la tarjeta se cobra sola (y si falla, sale COBRO_FALLIDO)', async () => {
+    await pasada(alas920('2027-01-04'))
+    expect(envio).not.toHaveBeenCalled()
+    expect(avisos).toHaveLength(0)
+  })
+
+  it('sin apunte, el VENCE de siempre (con «Pagar con tarjeta»)', async () => {
+    mockObligacion = null
+    await pasada(alas920('2026-12-28'))
+    expect(enviado().subject).toBe('Tu plan vence el 4-ene')
+    expect(etiquetas()[0]).toBe('Pagar con tarjeta')
   })
 })
 
@@ -784,6 +941,30 @@ describe('pasó a Gratis y 7 días después', () => {
     expect(enviado().botones[0].url).toMatch(/subscriptions$/)
   })
 
+  it('ola r7 (E, coherencia r5 #8): Gratis renombrado en la vigente v2: con el interruptor, su nombre; apagado, «Gratis» (develop)', async () => {
+    const def = definicionV2DePrueba()
+    def.planes.find(p => p.id === 'FREE')!.displayName = 'Inicial'
+    prismaMock.planOfferPointer.findUnique.mockResolvedValue(punteroA('cv3', 3, def) as never)
+    corte()
+    expect(await avisar('PASO_A_GRATIS', CORTE, alas920('2027-01-07'))).toBe(true)
+    expect(enviado().subject).toBe('Tu negocio pasó a Gratis')
+
+    instalarAvisos()
+    corte({ estado: 'ENVIADO' })
+    mockListos = true
+    try {
+      expect(await avisar('GRATIS_7D', CORTE, alas920('2027-01-14'))).toBe(true)
+      expect(enviado(1).lineas).toEqual(['Hace una semana tu negocio pasó a Inicial. Tus datos siguen aquí.'])
+      instalarAvisos()
+      corte()
+      expect(await avisar('PASO_A_GRATIS', CORTE, alas920('2027-01-07'))).toBe(true)
+      expect(enviado(2).subject).toBe('Tu negocio pasó a Inicial')
+      expect(enviado(2).lineas[0]).toBe('Tu plan Básico terminó y tu negocio pasó a Inicial.')
+    } finally {
+      mockListos = false
+    }
+  })
+
   it('si el negocio ya tiene un plan otra vez, PASO_A_GRATIS queda DESCARTADO', async () => {
     manda()
     corte()
@@ -919,10 +1100,255 @@ describe('la pasada del día registra primero y manda después (Codex b1d r2 #6)
   })
 })
 
-describe('los tipos del bloque E', () => {
-  it('COBRO_FALLIDO e IMPORTE_CAMBIO lanzan y no registran nada', async () => {
-    await expect(mandarAviso(V, 'COBRO_FALLIDO', PARA_EL_4_ENE)).rejects.toThrow('Aviso del bloque E')
-    await expect(mandarAviso(V, 'IMPORTE_CAMBIO', PARA_EL_4_ENE, { importeCents: 100 })).rejects.toThrow('Aviso del bloque E')
-    expect(prismaMock.avisoDelPlan.createMany).not.toHaveBeenCalled()
+describe('IMPORTE_CAMBIO (E6: el cobro sin la dueña no se hizo porque el importe ya no era el que vio)', () => {
+  const TRAS_EL_FIN = new Date(FIN.getTime() + 4 * MIN)
+  const ultimoApunte = (estado: string | null) =>
+    prismaMock.cobroAlVencer.findFirst.mockResolvedValue((estado ? { estado } : null) as never)
+
+  it('dice el día del cobro y el importe nuevo, con un botón a «Tu plan»; el importe queda en la fila', async () => {
+    ultimoApunte('REVISAR')
+    jest.setSystemTime(TRAS_EL_FIN)
+    expect(await mandarAviso(V, 'IMPORTE_CAMBIO', PARA_EL_4_ENE, { importeCents: 129_900 }, TRAS_EL_FIN)).toBe(true)
+    expect(enviado().subject).toBe('Tu cobro cambió')
+    expect(enviado().lineas).toEqual(['Tu cobro del 4-ene cambió a $1,299.00. Revísalo en Tu plan'])
+    expect(enviado().botones).toEqual([{ label: 'Ver mi plan', url: expect.stringMatching(/negocio-cdmx/) }])
+    expect(enviado().botones[0].url).not.toContain('accion=')
+    expect(avisos).toEqual([
+      expect.objectContaining({ tipo: 'IMPORTE_CAMBIO', paraFecha: PARA_EL_4_ENE, importeCents: 129_900, estado: 'ENVIADO' }),
+    ])
+  })
+
+  it('el reintento lo manda con el importe guardado en la fila (registrado en la transacción del cobro)', async () => {
+    ultimoApunte('REVISAR')
+    jest.setSystemTime(TRAS_EL_FIN)
+    await registrarAviso(V, 'IMPORTE_CAMBIO', PARA_EL_4_ENE, prismaMock, 61_000)
+    expect(await reintentar(TRAS_EL_FIN)).toBe(1)
+    expect(enviado().lineas).toEqual(['Tu cobro del 4-ene cambió a $610.00. Revísalo en Tu plan'])
+  })
+
+  it('si el último apunte ya no está en REVISAR (guardó otra tarjeta, pagó), o no trae importe: DESCARTADO', async () => {
+    ultimoApunte('PENDIENTE')
+    expect(await avisar('IMPORTE_CAMBIO', PARA_EL_4_ENE, TRAS_EL_FIN)).toBe(false)
+    expect(avisos[0].estado).toBe('DESCARTADO')
+
+    instalarAvisos()
+    ultimoApunte('REVISAR')
+    expect(await avisar('IMPORTE_CAMBIO', PARA_EL_4_ENE, TRAS_EL_FIN)).toBe(false)
+    expect(avisos[0].estado).toBe('DESCARTADO')
+    expect(envio).not.toHaveBeenCalled()
+  })
+})
+
+describe('COBRO_FALLIDO (E5: la tarjeta guardada no se pudo cobrar al terminar el plan)', () => {
+  /** 23:03 de CDMX del 4-ene: la tarjeta no se pudo cobrar y el negocio está en sus 3 días. */
+  const TRAS_EL_FIN = new Date(FIN.getTime() + 4 * MIN)
+  const ultimoApunte = (estado: string | null) =>
+    prismaMock.cobroAlVencer.findFirst.mockResolvedValue((estado ? { estado } : null) as never)
+
+  it('dice el día que no se pudo y hasta cuándo tiene, con «Pagar ahora» a «Tu plan»', async () => {
+    ultimoApunte('FALLO')
+    expect(await avisar('COBRO_FALLIDO', PARA_EL_4_ENE, TRAS_EL_FIN)).toBe(true)
+    expect(enviado().subject).toBe('No pudimos cobrar tu tarjeta')
+    expect(enviado().lineas).toEqual(['No pudimos cobrar tu tarjeta el 4-ene. Tienes hasta el 7-ene'])
+    expect(enviado().botones).toEqual([{ label: 'Pagar ahora', url: expect.stringMatching(/negocio-cdmx.*\?accion=pagar-ahora$/) }])
+    expect(avisos).toEqual([expect.objectContaining({ tipo: 'COBRO_FALLIDO', paraFecha: PARA_EL_4_ENE, estado: 'ENVIADO' })])
+    // El más reciente del negocio decide: el apunte que falló.
+    expect(prismaMock.cobroAlVencer.findFirst).toHaveBeenCalledWith(
+      expect.objectContaining({ where: { venueId: V }, orderBy: [{ createdAt: 'desc' }, { id: 'desc' }] }),
+    )
+  })
+
+  it('el reintento de 5 min lo manda con la misma llave si el registro se hizo en otra transacción', async () => {
+    ultimoApunte('FALLO')
+    jest.setSystemTime(TRAS_EL_FIN)
+    await registrarAviso(V, 'COBRO_FALLIDO', PARA_EL_4_ENE)
+    expect(await reintentar(TRAS_EL_FIN)).toBe(1)
+    expect(enviado().idempotencyKey).toBe(`aviso-${avisos[0].id}`)
+    expect(await reintentar(new Date(TRAS_EL_FIN.getTime() + 5 * MIN))).toBe(0)
+  })
+
+  it('ya no aplica si pagó (otra cobertura), guardó otra tarjeta o ya pasaron sus 3 días: DESCARTADO', async () => {
+    // Pagó entre medio: la cobertura ahora termina otro día.
+    ultimoApunte('FALLO')
+    vence({ finDeCobertura: new Date(FIN.getTime() + 30 * DIA) })
+    expect(await avisar('COBRO_FALLIDO', PARA_EL_4_ENE, TRAS_EL_FIN)).toBe(false)
+    expect(avisos[0].estado).toBe('DESCARTADO')
+
+    // Guardó otra tarjeta: el apunte más reciente ya no es el que falló.
+    instalarAvisos()
+    vence()
+    ultimoApunte('PENDIENTE')
+    expect(await avisar('COBRO_FALLIDO', PARA_EL_4_ENE, TRAS_EL_FIN)).toBe(false)
+    expect(avisos[0].estado).toBe('DESCARTADO')
+
+    // Ya pasó a Gratis.
+    instalarAvisos()
+    ultimoApunte('FALLO')
+    expect(await avisar('COBRO_FALLIDO', PARA_EL_4_ENE, new Date(FIN.getTime() + 3 * DIA + MIN))).toBe(false)
+    expect(avisos[0].estado).toBe('DESCARTADO')
+    expect(envio).not.toHaveBeenCalled()
+  })
+})
+
+describe('(ola r6 G, ola r10 B) el botón del cobro fallido es el que la dueña puede usar hoy', () => {
+  const TRAS_EL_FIN = new Date(FIN.getTime() + 4 * MIN)
+  beforeEach(() => prismaMock.cobroAlVencer.findFirst.mockResolvedValue({ estado: 'FALLO' } as never))
+  afterEach(() => {
+    mockPrendidos = true
+  })
+  const PAGAR_AHORA = ['Pagar ahora', /\?accion=pagar-ahora$/] as const
+  const CON_TARJETA = ['Pagar con tarjeta', /\?accion=tarjeta$/] as const
+  const VER_MI_PLAN = ['Ver mi plan', /negocio-cdmx[^?]*$/] as const
+
+  // Interruptor × ¿«Pagar ahora» lo acepta? (renovación abierta o cerrada) × lo que ofrece «Tu plan».
+  it.each([
+    [false, true, undefined, ...PAGAR_AHORA],
+    [false, false, undefined, ...VER_MI_PLAN],
+    [true, true, ['PAGAR_CON_TARJETA', 'HABLAR'], ...PAGAR_AHORA],
+    [true, false, ['PAGAR_CON_TARJETA', 'YA_TE_PAGUE', 'HABLAR'], ...CON_TARJETA],
+    [true, false, ['PAGAR_AHORA', 'HABLAR', 'QUITAR_TARJETA'], ...VER_MI_PLAN],
+    [true, false, ['HABLAR'], ...VER_MI_PLAN],
+    [true, false, undefined, ...VER_MI_PLAN],
+  ])('interruptor %s, «Pagar ahora» lo acepta %s, «Tu plan» %j: «%s»', async (prendido, acepta, botones, label, url) => {
+    mockPrendidos = prendido
+    mockAcepta.mockResolvedValue(acepta)
+    mockTuPlan.mockResolvedValue({ botones })
+    expect(await avisar('COBRO_FALLIDO', PARA_EL_4_ENE, TRAS_EL_FIN)).toBe(true)
+    expect(enviado().botones).toEqual([{ label, url: expect.stringMatching(url) }])
+    expect(mockAcepta).toHaveBeenCalledWith(V, TRAS_EL_FIN)
+    // «Tu plan» sólo se lee si «Pagar ahora» no lo acepta y el interruptor está prendido.
+    if (!acepta && prendido) expect(mockTuPlan).toHaveBeenCalledWith(V, { skipPauseOffer: true, degradar: true, conBotones: true })
+    else expect(mockTuPlan).not.toHaveBeenCalled()
+  })
+
+  it('si no se puede revisar «Pagar ahora» o «Tu plan», el correo sale igual, con «Ver mi plan»', async () => {
+    mockAcepta.mockRejectedValue(new Error('base caída'))
+    mockTuPlan.mockRejectedValue(new Error('base caída'))
+    expect(await avisar('COBRO_FALLIDO', PARA_EL_4_ENE, TRAS_EL_FIN)).toBe(true)
+    expect(enviado().botones).toEqual([{ label: VER_MI_PLAN[0], url: expect.stringMatching(VER_MI_PLAN[1]) }])
+  })
+})
+
+describe('COBRO_FALLIDO de la renovación de un plan v2 (E9: invoice.payment_failed de su suscripción)', () => {
+  const TRAS_EL_FIN = new Date(FIN.getTime() + 64 * MIN)
+  const CONTRATO = 'chibrido0000000000000001'
+  const hibrido = (o: Fila = {}) =>
+    manda({ fuente: 'HIBRIDO', tipo: 'SUSCRIPCION', contratoId: CONTRATO, planName: 'Pro', planId: 'PRO', ...o })
+  const renovacion = (ahora: Date) => {
+    jest.setSystemTime(ahora)
+    // El ciclo de la factura rechazada: empieza donde terminó su periodo (la renovación que la obligación espera).
+    return avisarRenovacionFallida('sub_v2', ahora, FIN)
+  }
+  /** Ola E r4: la renovación que no pasó, por la obligación del estado común (su periodo y sus 3 días). */
+  const fallo = (o: Fila = {}) => {
+    mockObligacion = suscripcion({ id: CONTRATO, estado: 'FALLO', ...o })
+  }
+  beforeEach(() => {
+    hibrido()
+    fallo()
+    prismaMock.hybridContract.findFirst.mockResolvedValue({ id: CONTRATO, venueId: V, venue: { timezone: CDMX } } as never)
+    prismaMock.cobroAlVencer.findFirst.mockResolvedValue(null as never)
+  })
+  afterEach(() => {
+    prismaMock.hybridContract.findFirst.mockReset()
+    prismaMock.cobroAlVencer.findFirst.mockReset()
+  })
+
+  it('un solo correo aunque el aviso de Stripe llegue dos veces, con «Pagar ahora» a «Tu plan»', async () => {
+    expect(await renovacion(TRAS_EL_FIN)).toBe(true)
+    expect(await renovacion(new Date(TRAS_EL_FIN.getTime() + 5 * MIN))).toBe(false)
+    expect(envio).toHaveBeenCalledTimes(1)
+    expect(enviado().subject).toBe('No pudimos cobrar tu tarjeta')
+    expect(enviado().lineas).toEqual(['No pudimos cobrar tu tarjeta el 4-ene. Tienes hasta el 7-ene'])
+    expect(enviado().botones).toEqual([{ label: 'Pagar ahora', url: expect.stringMatching(/negocio-cdmx.*\?accion=pagar-ahora$/) }])
+    expect(avisos).toEqual([expect.objectContaining({ tipo: 'COBRO_FALLIDO', paraFecha: PARA_EL_4_ENE, estado: 'ENVIADO' })])
+    expect(prismaMock.hybridContract.findFirst).toHaveBeenCalledWith(
+      expect.objectContaining({ where: { stripeSubscriptionId: 'sub_v2', endedAt: null, planId: { not: null } } }),
+    )
+  })
+
+  it('no sale si esa suscripción no es de un plan v2 vivo, otro contrato manda, la renovación ya se pagó o pasaron sus 3 días', async () => {
+    prismaMock.hybridContract.findFirst.mockResolvedValue(null as never)
+    expect(await renovacion(TRAS_EL_FIN)).toBe(false)
+
+    prismaMock.hybridContract.findFirst.mockResolvedValue({ id: CONTRATO, venueId: V, venue: { timezone: CDMX } } as never)
+    fallo({ id: 'cotrocontrato00000000001' }) // la que cobra es otra suscripción
+    expect(await renovacion(TRAS_EL_FIN)).toBe(false)
+
+    mockObligacion = null // no cobra ninguna (p. ej. un plan local sin tarjeta)
+    expect(await renovacion(TRAS_EL_FIN)).toBe(false)
+
+    fallo({ estado: 'AL_DIA', seCobraEl: new Date(FIN.getTime() + 31 * DIA) }) // la renovación se pagó: su periodo se movió
+    expect(await renovacion(TRAS_EL_FIN)).toBe(false)
+
+    mockObligacion = null // pasaron sus 3 días: ya no es obligación (la corta el barrido)
+    expect(await renovacion(new Date(FIN.getTime() + 3 * DIA + MIN))).toBe(false)
+
+    expect(avisos).toHaveLength(0)
+    expect(envio).not.toHaveBeenCalled()
+  })
+
+  it('ola r7 (B, Astra): con la factura en la mano (el conciliador), sólo la renovación del ciclo que la obligación espera', async () => {
+    jest.setSystemTime(TRAS_EL_FIN)
+    // Otro ciclo (una factura de un mes después): no es esta renovación.
+    expect(await avisarRenovacionFallida('sub_v2', TRAS_EL_FIN, new Date(FIN.getTime() + 31 * DIA))).toBe(false)
+    expect(avisos).toHaveLength(0)
+    // El ciclo que empieza donde terminó su periodo: el mismo aviso del día que el de Stripe.
+    expect(await avisarRenovacionFallida('sub_v2', TRAS_EL_FIN, FIN)).toBe(true)
+    expect(avisos).toEqual([expect.objectContaining({ tipo: 'COBRO_FALLIDO', paraFecha: PARA_EL_4_ENE, estado: 'ENVIADO' })])
+  })
+
+  it('ola 14: hoy manda una prueba Pro clásica (empata el rango y gana); avisa la renovación de la suscripción que cobra', async () => {
+    // Sin esto, la prueba que termina dentro de los 3 días callaba el «No pudimos cobrar tu tarjeta» y el negocio llegaba directo a
+    // «pasó a Gratis».
+    const contratoV2 = respuesta({ fuente: 'HIBRIDO', tipo: 'SUSCRIPCION', contratoId: CONTRATO, planName: 'Pro', planId: 'PRO' })
+    vence(PRO_CLASICO, { fin: FIN, alFin: contratoV2, accesoHasta: new Date(FIN.getTime() + 3 * DIA), quedaClasico: true })
+    expect(await renovacion(TRAS_EL_FIN)).toBe(true)
+    expect(enviado().subject).toBe('No pudimos cobrar tu tarjeta')
+    expect(avisos).toEqual([expect.objectContaining({ tipo: 'COBRO_FALLIDO', paraFecha: PARA_EL_4_ENE, estado: 'ENVIADO' })])
+
+    // Si la suscripción que cobra es otra, no es esta renovación.
+    instalarAvisos()
+    fallo({ id: 'cotrocontrato00000000001' })
+    expect(await renovacion(TRAS_EL_FIN)).toBe(false)
+    expect(avisos).toHaveLength(0)
+  })
+
+  it('ola E r4 (b1e r2 #5): con una cortesía MÁS LARGA encima, la renovación que no pasó avisa SU fecha, no la de la cortesía', async () => {
+    // Hoy manda una cortesía Premium hasta el 4-feb; la suscripción Básico se renovaba el 4-ene y no se cobró.
+    const FIN_CORTESIA = new Date(FIN.getTime() + 31 * DIA)
+    vence({ tipo: 'CORTESIA', planId: 'PREMIUM', planName: 'Premium', rango: 3, finDeCobertura: FIN_CORTESIA })
+    fallo({ planId: 'BASICO_2' })
+    expect(await renovacion(TRAS_EL_FIN)).toBe(true)
+    expect(enviado().lineas).toEqual(['No pudimos cobrar tu tarjeta el 4-ene. Tienes hasta el 7-ene'])
+    expect(avisos).toEqual([expect.objectContaining({ tipo: 'COBRO_FALLIDO', paraFecha: PARA_EL_4_ENE, estado: 'ENVIADO' })])
+  })
+
+  it('🔴 con una lectura incompleta del plan no registra nada y lanza (el aviso de Stripe se reintenta)', async () => {
+    ;(loQueVence as jest.Mock).mockRejectedValue(
+      Object.assign(new Error('No pudimos leer completo el plan'), { code: 'LECTURA_INCOMPLETA' }),
+    )
+    await expect(renovacion(TRAS_EL_FIN)).rejects.toThrow('No pudimos leer completo el plan')
+    expect(avisos).toHaveLength(0)
+  })
+
+  it('el reintento de 5 min vuelve a comprobar: si mientras tanto se pagó, se descarta', async () => {
+    envio.mockResolvedValueOnce(false)
+    expect(await renovacion(TRAS_EL_FIN)).toBe(false)
+    fallo({ estado: 'AL_DIA', seCobraEl: new Date(FIN.getTime() + 31 * DIA) })
+    expect(await reintentar(new Date(TRAS_EL_FIN.getTime() + 5 * MIN))).toBe(0)
+    expect(avisos[0].estado).toBe('DESCARTADO')
+  })
+
+  it('🔴 ola r11 (B, coherencia r9 #2): si al decidir el botón se concilia una renovación ya cobrada, no sale «No pudimos cobrar»', async () => {
+    // «Pagar ahora» concilia la renovación: Stripe la cobró en otro intento y se entrega el periodo pagado mientras se arma el correo.
+    mockAcepta.mockImplementation(async () => {
+      fallo({ estado: 'AL_DIA', seCobraEl: new Date(FIN.getTime() + 31 * DIA) })
+      return false
+    })
+    expect(await renovacion(TRAS_EL_FIN)).toBe(false)
+    expect(mockAcepta).toHaveBeenCalled()
+    expect(envio).not.toHaveBeenCalled()
+    expect(avisos).toEqual([expect.objectContaining({ tipo: 'COBRO_FALLIDO', paraFecha: PARA_EL_4_ENE, estado: 'DESCARTADO' })])
   })
 })

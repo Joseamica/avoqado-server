@@ -85,6 +85,17 @@ it('the plan refusal says «ya no se incluye en los planes» when no plan carrie
     text: 'Reservaciones ya no se incluye en los planes.',
   })
 })
+// Ola r6 (H): ningún plan que pueda contratar se la da (ni su plan ni el gratis): «Escríbenos», sin nombrar un plan.
+it('(ola r6, H) the plan refusal says «Escríbenos» when no plan she can buy carries it, never naming one', () => {
+  const noPlan = access({
+    features: { RESERVATIONS: { included: false, enabled: false } },
+    planMinimoPorFuncion: { RESERVATIONS: { escribenos: true } },
+  })
+  expect(checkCapabilityAccess(fakeCapability, noPlan)).toEqual({
+    result: 'PLAN_REQUIRED',
+    text: 'Reservaciones no viene en ningún plan que puedas contratar hoy. Escríbenos y te ayudamos.',
+  })
+})
 // T-B43: la negativa nunca lleva el nombre de la sucursal (ya no lo recibe), y un texto de plan que no es una llave del conjunto
 // (un `as`) da la genérica, nunca ese texto.
 it('a plan refusal that is not a key of the set gives the generic text, never the value', () => {

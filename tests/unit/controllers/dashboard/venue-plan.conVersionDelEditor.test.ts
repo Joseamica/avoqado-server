@@ -35,6 +35,13 @@ describe('getVenuePlan · conVersionDelEditor', () => {
     expect(mockPlan.mock.calls[0][1]).toMatchObject({ conVersionDelEditor: true })
   })
 
+  // Planes libres E9: «Tu plan» pide la tarjeta guardada, los avisos de pago y sus botones; los demás lectores del estado no.
+  it('siempre pide los botones de «Tu plan» (conBotones)', async () => {
+    mockVersion.mockResolvedValue({ vigente: null, delEditor: false })
+    await llamar()
+    expect(mockPlan.mock.calls[0][1]).toMatchObject({ conBotones: true, degradar: true })
+  })
+
   it('sin versión del editor → false (lo de hoy, sin leer otra vez)', async () => {
     mockVersion.mockResolvedValue({ vigente: null, delEditor: false })
     await llamar()

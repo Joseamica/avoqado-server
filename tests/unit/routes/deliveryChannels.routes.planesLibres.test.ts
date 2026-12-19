@@ -15,6 +15,18 @@ jest.mock('@/services/billing/planOffer', () => ({
 jest.mock('@/services/access/repartosDeLaOferta', () => ({
   repartoDeLaVigente: async () => ({ FREE: [], PRO: ['DELIVERY_CHANNELS'], PREMIUM: ['DELIVERY_CHANNELS'] }),
 }))
+// Ola r5 (E, coherencia r3 #4): con el interruptor prendido, el plan que la compra le vendería a ESTE negocio.
+let mockListos = false
+jest.mock('@/services/billing/planesLibresListos', () => ({
+  ...jest.requireActual('@/services/billing/planesLibresListos'),
+  get PLANES_LIBRES_LISTOS() {
+    return mockListos
+  },
+}))
+const mockPrimero = jest.fn()
+jest.mock('@/services/planesLibres/planQueLeSirve', () => ({
+  primerPlanQueLeSirve: (_v: unknown, venueId: string) => mockPrimero(venueId),
+}))
 jest.mock('@/middlewares/authenticateToken.middleware', () => ({
   authenticateTokenMiddleware: (req: any, _res: any, next: any) => {
     req.authContext = { userId: 'u', orgId: 'o', venueId: 'v', role: 'ADMIN' }
@@ -47,6 +59,8 @@ const v2ConBasico = () => {
 const vigente = (definition: unknown) => mockVersion.mockResolvedValue({ versionId: 'v', number: 4, definition, respaldo: false })
 
 beforeEach(() => {
+  mockListos = false
+  mockPrimero.mockReset().mockResolvedValue(null)
   cuerpoDelCandado = {}
   mockVersion.mockResolvedValue(null)
 })
@@ -123,6 +137,24 @@ it('🔴 Codex código r1 #10: con una v2 donde ningún plan en venta la trae (P
     featureCode: 'DELIVERY_CHANNELS',
     requiredPlan: 'PREMIUM',
   })
+})
+
+it('(ola r5, coherencia r3 #4) con el interruptor prendido: el plan que se le vende a ESE negocio, o «Escríbenos» si ninguno se la da', async () => {
+  mockListos = true
+  vigente(v2ConBasico())
+  mockPrimero.mockResolvedValue({ id: 'PREMIUM', displayName: 'Premium' })
+  expect((await pedir()).body.message).toBe(TEXTO_PLAN_REQUERIDO('Premium'))
+  expect(mockPrimero).toHaveBeenCalledWith('v')
+  mockPrimero.mockResolvedValue(null)
+  expect((await pedir()).body).toMatchObject({
+    code: 'PLAN_REQUIRED',
+    requiredPlan: 'PREMIUM',
+    message: 'El envío a domicilio con Uber Eats, Rappi o DiDi Food no está en tu plan. Escríbenos para agregarlo.',
+  })
+  cuerpoDelCandado = { suspended: true }
+  expect((await pedir()).body.message).toBe(
+    'El envío a domicilio está suspendido por un pago fallido de tu plan. Actualiza el método de pago en el dashboard (Configuración → Plan) para reactivarlo.',
+  )
 })
 
 it('la prueba terminada no nombra ningún plan y queda igual', async () => {

@@ -3,7 +3,17 @@ jest.mock('@/services/access/basePlan.service', () => ({ venueHasFeatureAccess: 
 jest.mock('@/services/modules/module.service', () => ({ moduleService: { isModuleEnabled: jest.fn() } }))
 jest.mock('@/mcp/scope', () => ({ isActiveSuperAdmin: jest.fn().mockResolvedValue(false) }))
 jest.mock('@/services/access/repartosDeLaOferta', () => ({ repartosPublicados: jest.fn() }))
-jest.mock('@/services/billing/nombresDeLosPlanes', () => ({ nombresDeLosPlanes: jest.fn() }))
+const mockV2 = jest.fn(async (): Promise<unknown> => null)
+jest.mock('@/services/billing/nombresDeLosPlanes', () => ({ nombresDeLosPlanes: jest.fn(), vigenteV2ParaMostrar: () => mockV2() }))
+// Ola r6 (H): con planes libres, el plan que la compra le vendería a ESTE negocio.
+let mockListos = false
+jest.mock('@/services/billing/planesLibresListos', () => ({
+  get PLANES_LIBRES_LISTOS() {
+    return mockListos
+  },
+}))
+const mockPlanQueLaTrae = jest.fn()
+jest.mock('@/mcp/planGate', () => ({ planQueLaTrae: (...a: unknown[]) => mockPlanQueLaTrae(...a) }))
 import crypto from 'crypto'
 import logger from '@/config/logger'
 import { repartosPublicados } from '@/services/access/repartosDeLaOferta'
@@ -124,5 +134,40 @@ describe('planMinimoPorFuncion (el plan que dice la negativa sale de la vigente)
     expect(access?.planMinimoPorFuncion).toEqual({})
     expect(warn).toHaveBeenCalledWith(expect.stringContaining('plan mínimo'), expect.objectContaining({ featureCode: 'RESERVATIONS' }))
     warn.mockRestore()
+  })
+})
+
+describe('(ola r6, H) con planes libres, la negativa nombra el plan que la compra le vendería a ESTE negocio', () => {
+  const gate = { featureCode: 'RESERVATIONS', gateKind: 'FEATURE' as const }
+  afterEach(() => {
+    mockListos = false
+    mockV2.mockResolvedValue(null)
+  })
+
+  it('interruptor y v2: su plan con el negocio; «Escríbenos» si ninguno que pueda comprar (ni el gratis); null si ninguno la trae', async () => {
+    mockListos = true
+    mockV2.mockResolvedValue({ number: 4 })
+    mockPlanQueLaTrae.mockResolvedValue({ id: 'BASICO_2', nombre: 'Básico', gratis: false })
+    expect((await resolveHelpAccess(context, [gate]))?.planMinimoPorFuncion).toEqual({ RESERVATIONS: 'Básico' })
+    expect(mockPlanQueLaTrae).toHaveBeenLastCalledWith('RESERVATIONS', 'venue')
+    for (const plan of ['ESCRIBENOS', { id: 'FREE', nombre: 'Gratis', gratis: true }]) {
+      mockPlanQueLaTrae.mockResolvedValue(plan)
+      expect((await resolveHelpAccess(context, [gate]))?.planMinimoPorFuncion).toEqual({ RESERVATIONS: { escribenos: true } })
+    }
+    mockPlanQueLaTrae.mockResolvedValue(null)
+    expect((await resolveHelpAccess(context, [gate]))?.planMinimoPorFuncion).toEqual({ RESERVATIONS: null })
+    expect(repartosPublicados).not.toHaveBeenCalled()
+  })
+
+  it('apagado, o prendido con la v1: lo de hoy (el reparto y los nombres de la vigente), sin preguntar por el negocio', async () => {
+    for (const [listos, v2] of [
+      [false, { number: 4 }],
+      [true, null],
+    ] as const) {
+      mockListos = listos
+      mockV2.mockResolvedValue(v2)
+      expect((await resolveHelpAccess(context, [gate]))?.planMinimoPorFuncion).toEqual({ RESERVATIONS: 'Premium' })
+    }
+    expect(mockPlanQueLaTrae).not.toHaveBeenCalled()
   })
 })

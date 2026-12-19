@@ -20,7 +20,7 @@ import { promotionSalesReport } from '@/controllers/dashboard/promotion-sales.da
 import { refundsReport } from '@/controllers/dashboard/refunds.dashboard.controller'
 import { checkPermission, resolveRequestVenueId } from '@/middlewares/checkPermission.middleware'
 import { checkFeatureAccess } from '@/middlewares/checkFeatureAccess.middleware'
-import { RESPUESTA_RANGO_FUERA_DEL_PLAN, rangoBloqueadoPorPlan } from '@/services/dashboard/salesSummaryPlanRange'
+import { rangoBloqueadoPorPlan, respuestaRangoFueraDelPlan } from '@/services/dashboard/salesSummaryPlanRange'
 
 const router = express.Router()
 
@@ -68,7 +68,7 @@ export async function clampSalesSummaryRangeToToday(req: Request, res: Response,
     const { startDate, endDate } = req.query
     if (typeof startDate !== 'string' || typeof endDate !== 'string') return next() // controller 400s
     if (await rangoBloqueadoPorPlan(venueId, startDate, endDate)) {
-      res.status(403).json(RESPUESTA_RANGO_FUERA_DEL_PLAN)
+      res.status(403).json(await respuestaRangoFueraDelPlan(venueId))
       return
     }
     next()

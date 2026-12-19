@@ -30,6 +30,18 @@ const REVISADOS: Record<string, { veces: number; porque: string }> = {
   'services/dashboard/seatReconciliation.service.ts': { veces: 1, porque: 'estado del equipo (sólo se muestra)' },
   // El botón «Sube a…» de un correo: un extra que, si falla, el correo sale sin él.
   'services/planesLibres/toques.service.ts': { veces: 1, porque: 'sugerencia «Sube a…» de un correo' },
+  // Ola r6 (G): el botón del correo del cobro fallido es el de «Tu plan» (sólo se muestra; la ruta de cada botón decide estricta).
+  'services/planesLibres/avisosDelPlan.service.ts': { veces: 1, porque: 'botón del correo del cobro fallido (sólo se muestra)' },
+  // La fecha del mensaje «tu tarjeta se cobrará el…» DESPUÉS de guardar la tarjeta (ruta y webhook `setup_intent.succeeded`): sólo se
+  // muestra. Lo que decide en E (prepararTarjeta, aplicar, quitar, cambiar intervalo, cobrar, pagar ahora, el barrido) es estricto.
+  'services/planesLibres/cobroAlVencer/tarjeta.service.ts': { veces: 1, porque: 'mensaje tras guardar la tarjeta (sólo se muestra)' },
+  // E9: «Tiene tarjeta guardada: se cobrará el…» (el día en que E12 la cobra) en el detalle de un aviso de pago del SUPERADMIN: sólo
+  // se muestra.
+  'services/planesLibres/pagoManual/avisosDePago.service.ts': { veces: 1, porque: 'fecha de la tarjeta guardada en Avisos de pago' },
+  // E9 (ruling #9, fix round 1): el plan que TERMINA la cobertura, para los botones de «Tu plan» (Guardar o Cambiar tarjeta, Paga 12
+  // meses), y el día en que se cobra la tarjeta guardada: sólo se muestra; cada botón lo vuelve a decidir su ruta, estricta
+  // (prepararTarjeta, cotizar), y el cobro lo decide `cobrar.service.ts` con su lectura estricta.
+  'services/planesLibres/tuPlan.service.ts': { veces: 1, porque: 'plan de los botones y fecha del cobro en «Tu plan» (sólo se muestra)' },
 }
 
 const archivos = (dir: string): string[] =>

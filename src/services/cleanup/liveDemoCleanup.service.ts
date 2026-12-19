@@ -549,6 +549,8 @@ export async function deleteVenueDataTx(tx: TxConReintento, venueId: string): Pr
   await borrar(tx.productOption.deleteMany({ where: { venueId } }))
   await borrar(tx.inventoryTransfer.deleteMany({ where: { venueId } }))
   await borrar(tx.posCommand.deleteMany({ where: { venueId } }))
+  // Planes libres (ola r8, G): el apunte de cobro al vencer de un plan apunta al venue con RESTRICT y nada lo referencia con llave.
+  await borrar(tx.cobroAlVencer.deleteMany({ where: { venueId } }))
   // 🔴 Las terminales, por id (tarjeta na86c206): el borrado las toma en el orden en que Postgres las encuentra, y guardar
   // los ajustes de terminal las toma ordenadas por id. Con dos terminales cada uno podía quedarse con una y esperar la otra.
   await tx.$queryRaw(Prisma.sql`SELECT id FROM "Terminal" WHERE "venueId" = ${venueId} ORDER BY id FOR UPDATE`)

@@ -8,6 +8,14 @@ jest.mock('@/utils/prismaClient', () => ({
   default: { venue: { findFirst: jest.fn() }, staff: { findFirst: jest.fn() } },
 }))
 jest.mock('@/services/dashboard/venue-access.service')
+// Coherencia #10: el tope de la sucursal y cómo subirlo (el conteo y el candado no se prueban aquí).
+const mockComoSubir = jest.fn(async (_cap: number): Promise<string | null> => null)
+jest.mock('@/services/access/seatCap.service', () => ({
+  ...jest.requireActual('@/services/access/seatCap.service'),
+  lockSeatCap: jest.fn(async () => undefined),
+  canAddSeat: jest.fn(async () => ({ allowed: false, cap: 2, current: 2, active: 2, pending: 0 })),
+  comoSubirElTope: (cap: number) => mockComoSubir(cap),
+}))
 
 const m = prisma as unknown as { venue: { findFirst: jest.Mock }; staff: { findFirst: jest.Mock } }
 const grantBatch = venueAccess.grantVenueAccessBatch as jest.Mock
@@ -158,5 +166,51 @@ describe('listVenueAccessCandidatesForOrg', () => {
     await listVenueAccessCandidatesForOrg('org-1', 'dest', 'src')
     // Codex r2 #4: la lectura va anclada a la organización que se comprobó (un traslado a media consulta no cuela otra).
     expect(listCands).toHaveBeenCalledWith('dest', 'src', { organizationId: 'org-1' })
+  })
+})
+
+// Coherencia B1 r1 #10: «Dar acceso» sin lugar dice el mismo «cómo subir el tope» que invitar (`comoSubirElTope`); sin él (apagado o
+// con la v1), el texto de hoy, byte por byte.
+describe('grantVenueAccessForOrg · coherencia #10: el plan que sube el tope', () => {
+  const darAcceso = async (personas: string[]) => {
+    m.venue.findFirst.mockResolvedValue({ id: 'venue-1' })
+    grantBatch.mockResolvedValue([])
+    await grantVenueAccessForOrg(
+      'org-1',
+      'venue-1',
+      personas.map(staffId => ({ staffId, role: 'WAITER' as any })),
+      {
+        staffId: 'o',
+      } as any,
+    )
+    const preparar = grantBatch.mock.calls[0][3]
+    const tx = {
+      $queryRaw: jest
+        .fn()
+        .mockResolvedValueOnce([{ id: 'venue-1' }])
+        .mockResolvedValueOnce(personas.map(staffId => ({ staffId }))),
+      staffVenue: { findMany: jest.fn().mockResolvedValue([]) },
+    }
+    return (
+      await preparar(
+        tx,
+        personas.map(staffId => ({ staffId, role: 'WAITER' })),
+      ).catch((e: Error) => e)
+    ).message
+  }
+  afterEach(() => mockComoSubir.mockReset().mockResolvedValue(null))
+
+  it('con un plan que lo sube: su frase', async () => {
+    mockComoSubir.mockResolvedValue('Mejora a Básico para tener hasta 3 usuarios.')
+    expect(await darAcceso(['s1'])).toBe(
+      'Llegaste al límite de 2 usuarios de tu plan en esta sucursal (incluye invitaciones pendientes). Mejora a Básico para tener hasta 3 usuarios.',
+    )
+    expect(mockComoSubir).toHaveBeenCalledWith(2)
+  })
+
+  it('sin él (apagado o con la v1): el texto de hoy', async () => {
+    expect(await darAcceso(['s1'])).toBe(
+      'Llegaste al límite de 2 usuarios de tu plan en esta sucursal (incluye invitaciones pendientes). Mejora a Pro para agregar usuarios ilimitados.',
+    )
   })
 })

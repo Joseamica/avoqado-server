@@ -8,6 +8,9 @@ import { getVenueBaseTier, PAID_PLAN_TIER_CODES } from './basePlan.service'
 import { GRANDFATHER_SELECT, resolveGrandfathered } from './grandfather'
 import { activeBasicSeatCaps } from '@/services/launchCampaigns/basicPlanAccess'
 import { contratosNuevosQueMandan, type ComoLeer, type PlanQueManda } from '@/services/planesLibres/planQueManda'
+import { PLANES_LIBRES_LISTOS } from '@/services/billing/planesLibresListos'
+import { nombreDeGratis, vigenteV2ParaMostrar } from '@/services/billing/nombresDeLosPlanes'
+import { primerPlanQueLeSirve } from '@/services/planesLibres/planQueLeSirve'
 
 /**
  * Free-plan seat cap.
@@ -135,12 +138,34 @@ export async function lockSeatCap(tx: Prisma.TransactionClient, venueIds: string
  * from a Plan Básico. Con `plan` (B4: el tope de un contrato nuevo), el nombre de ese plan.
  * ponytail: a Básico whose seatCap is exactly 2 reads «plan Gratis»; pass the source if that ever matters.
  */
-function seatCapReachedMessage(cap: number | null, plan?: string): string {
+async function seatCapReachedMessage(venueId: string, cap: number | null, plan?: string): Promise<string> {
+  const subir = cap === null ? null : await comoSubirElTope(cap, venueId)
   if (plan) {
-    return `Llegaste al límite de ${cap} usuarios de tu plan ${plan} (incluye invitaciones pendientes). Mejora tu plan para agregar más usuarios.`
+    return `Llegaste al límite de ${cap} usuarios de tu plan ${plan} (incluye invitaciones pendientes). ${subir ?? 'Mejora tu plan para agregar más usuarios.'}`
   }
-  const deDonde = cap === FREE_TIER_SEAT_CAP ? 'del plan Gratis' : 'de tu Plan Básico'
-  return `Llegaste al límite de ${cap} usuarios ${deDonde} (incluye invitaciones pendientes). Mejora a Pro para agregar usuarios ilimitados.`
+  // Ola r6 (K): Gratis con el nombre que publicó la vigente (interruptor y v2); apagado, el de hoy sin leer la oferta.
+  const deDonde =
+    cap === FREE_TIER_SEAT_CAP
+      ? `del plan ${nombreDeGratis(PLANES_LIBRES_LISTOS ? await vigenteV2ParaMostrar() : null)}`
+      : 'de tu Plan Básico'
+  return `Llegaste al límite de ${cap} usuarios ${deDonde} (incluye invitaciones pendientes). ${subir ?? 'Mejora a Pro para agregar usuarios ilimitados.'}`
+}
+
+/**
+ * Coherencia B1 r1 #10: la frase de cómo subir un tope de `cap` usuarios del negocio `venueId`. Con el interruptor prendido y una v2
+ * vigente (la misma lectura que `src/mcp/planGate.ts`), el primer plan que le da más usuarios tal como la compra se lo vendería
+ * (`primerPlanQueLeSirve`, ola r3 #10: nunca Gratis, ni su mismo plan si su versión no cambia); sin ninguno, «Escríbenos». Apagado,
+ * con la v1 o si la oferta no se lee, `null`: quien llama dice el texto de hoy. Nunca lanza.
+ */
+export async function comoSubirElTope(cap: number, venueId: string): Promise<string | null> {
+  if (!PLANES_LIBRES_LISTOS) return null
+  const v2 = await vigenteV2ParaMostrar()
+  if (!v2) return null
+  const plan = await primerPlanQueLeSirve(v2, venueId, p => p.usuarios === null || p.usuarios > cap)
+  if (!plan) return 'Escríbenos para agregar más usuarios.'
+  return plan.usuarios === null
+    ? `Mejora a ${plan.displayName} para agregar usuarios ilimitados.`
+    : `Mejora a ${plan.displayName} para tener hasta ${plan.usuarios} usuarios.`
 }
 
 /**
@@ -234,7 +259,7 @@ export async function canAddSeat(
 export async function assertCanAddSeat(venueId: string, opts: SeatCheckOptions & { db: Prisma.TransactionClient }): Promise<void> {
   const { allowed, cap, plan } = await canAddSeat(venueId, opts)
   if (allowed) return
-  throw new ForbiddenError(seatCapReachedMessage(cap, plan), SEAT_CAP_REACHED_CODE)
+  throw new ForbiddenError(await seatCapReachedMessage(venueId, cap, plan), SEAT_CAP_REACHED_CODE)
 }
 
 /**
@@ -374,7 +399,7 @@ export async function assertCanAddSeatsBulk(
     const { cap, plan } = conTope.get(id)!
     const current = (activeByVenue.get(id) ?? 0) + (pendingByVenue.get(id) ?? 0)
     if (current >= cap) {
-      throw new ForbiddenError(seatCapReachedMessage(cap, plan), SEAT_CAP_REACHED_CODE)
+      throw new ForbiddenError(await seatCapReachedMessage(id, cap, plan), SEAT_CAP_REACHED_CODE)
     }
   }
 }

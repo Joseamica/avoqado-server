@@ -608,6 +608,8 @@ export async function getVenuePlan(req: Request<{ venueId: string }>, res: Respo
     // Planes libres, ola 12: «Tu plan» sólo muestra; el contrato nuevo se lee degradando (el lector es estricto por omisión).
     const { planState, suscripcion } = await planStateService.getPlanStateYSuscripcion(venueId, {
       degradar: true,
+      // Planes libres E9: la tarjeta guardada, los avisos de pago y los botones de «Tu plan».
+      conBotones: true,
       ...(vigente
         ? { conTarjeta: true, stripeTimeoutMs: LECTURA_ACOTADA.timeout, conVersionDelEditor: true }
         : delEditor
