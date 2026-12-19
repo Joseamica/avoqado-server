@@ -105,10 +105,21 @@ const factura = (id: string, over: Record<string, unknown> = {}) => ({
   hosted_invoice_url: `https://pay.stripe/${id}`,
   ...over,
 })
+/** Ola r5 (B): la suscripción que cobra (la obligación del estado común), en SUS 3 días tras un rechazo. */
+const renovando = (o: Record<string, unknown> = {}) =>
+  mockObligacion.mockReturnValue({
+    tipo: 'SUSCRIPCION',
+    id: 'hc_ren',
+    seCobraEl: FIN,
+    estado: 'FALLO',
+    stripeSubscriptionId: 'sub_ren',
+    ...o,
+  })
 const auditoria = () =>
   prismaMock.activityLog.create.mock.calls.map((c: any) => c[0].data).filter((d: any) => d.action === 'PLAN_PAGAR_AHORA')
 
 beforeEach(() => {
+  mockObligacion.mockReset().mockReturnValue(null)
   apuntes = [apunte()]
   compras = [automatica()]
   contratos = []
@@ -166,6 +177,7 @@ describe('«Pagar ahora» en los 3 días (E8)', () => {
   it('renovación fallida de una tarjeta viva, sin apunte → la liga de SU factura', async () => {
     apuntes = []
     compras = []
+    renovando()
     contratos = [{ purchaseId: 'hp_ren', stripeSubscriptionId: 'sub_ren' }]
     mockReconcile.mockResolvedValue({ status: 'RENEWAL_PENDING' })
     s.subRetrieve.mockResolvedValue({ id: 'sub_ren', latest_invoice: factura('in_ren') })
@@ -183,13 +195,35 @@ describe('«Pagar ahora» en los 3 días (E8)', () => {
         data: expect.objectContaining({ camino: 'FACTURA', origen: 'RENOVACION', invoiceId: 'in_ren' }),
       }),
     )
-    // Sólo los contratos v2 vivos cuya compra ya se entregó.
+    // Sólo el contrato de la obligación (ola r5, B), vivo, v2 y con su compra ya entregada.
     expect(prismaMock.hybridContract.findMany).toHaveBeenCalledWith(
-      expect.objectContaining({ where: { venueId: VENUE, endedAt: null, planId: { not: null }, purchase: { status: 'COMPLETED' } } }),
+      expect.objectContaining({
+        where: { id: 'hc_ren', venueId: VENUE, endedAt: null, planId: { not: null }, purchase: { status: 'COMPLETED' } },
+      }),
     )
   })
 
+  it('(ola r5, B) la renovación se paga en SUS 3 días aunque una cortesía siga cubriendo; sin rechazo todavía, 409 COBRO_EN_CURSO', async () => {
+    apuntes = []
+    compras = []
+    // La cortesía cubre 10 días más; la suscripción falló ayer.
+    mockFin.mockResolvedValue(new Date(Date.now() + 10 * DIA))
+    renovando()
+    contratos = [{ purchaseId: 'hp_ren', stripeSubscriptionId: 'sub_ren' }]
+    mockReconcile.mockResolvedValue({ status: 'RENEWAL_PENDING' })
+    s.subRetrieve.mockResolvedValue({ id: 'sub_ren', latest_invoice: factura('in_ren') })
+    await expect(pagarAhora(VENUE, STAFF, 'llave-ren-b1')).resolves.toEqual({ tipo: 'FACTURA', url: 'https://pay.stripe/in_ren' })
+
+    // Su periodo terminó pero Stripe no ha dicho que falló: la está cobrando.
+    renovando({ estado: 'COBRANDO' })
+    await expect(pagarAhora(VENUE, STAFF, 'llave-ren-b2')).rejects.toMatchObject({ statusCode: 409, code: 'COBRO_EN_CURSO' })
+    // Pasados SUS 3 días ya no se paga aquí, aunque la cortesía siga.
+    renovando({ seCobraEl: new Date(Date.now() - 4 * DIA) })
+    await expect(pagarAhora(VENUE, STAFF, 'llave-ren-b3')).rejects.toMatchObject({ statusCode: 409 })
+  })
+
   it('una renovación fallida y un apunte en FALLO a la vez → gana la factura de la renovación', async () => {
+    renovando()
     contratos = [{ purchaseId: 'hp_ren', stripeSubscriptionId: 'sub_ren' }]
     mockReconcile.mockResolvedValue({ status: 'RENEWAL_PENDING' })
     s.subRetrieve.mockResolvedValue({ id: 'sub_ren', latest_invoice: factura('in_ren') })
@@ -314,18 +348,16 @@ describe('«Pagar ahora» en los 3 días (E8)', () => {
     expect(mockQuote).toHaveBeenCalledTimes(1)
   })
 
-  it('el conciliador de un contrato falla (HYBRID_DELIVERY_UNVERIFIED) → se registra y sigue con el siguiente contrato y con el apunte', async () => {
-    contratos = [
-      { purchaseId: 'hp_malo', stripeSubscriptionId: 'sub_malo' },
-      { purchaseId: 'hp_ok', stripeSubscriptionId: 'sub_ok' },
-    ]
+  it('el conciliador del contrato falla (HYBRID_DELIVERY_UNVERIFIED) → se registra y sigue con el apunte', async () => {
+    // Ola r5 (B): sólo el contrato de la obligación; si su conciliador falla, sigue con el apunte.
+    renovando()
+    contratos = [{ purchaseId: 'hp_malo', stripeSubscriptionId: 'sub_malo' }]
     mockReconcile.mockImplementation(async (_v: string, id: string) => {
       if (id === 'hp_malo') throw new ConflictError('No se pudo verificar la entrega.', 'HYBRID_DELIVERY_UNVERIFIED')
       return { status: 'ACTIVE' }
     })
     await expect(pagarAhora(VENUE, STAFF, 'llave-conciliador')).resolves.toEqual({ tipo: 'FACTURA', url: 'https://pay.stripe/in_auto' })
     expect(mockReconcile).toHaveBeenCalledWith(VENUE, 'hp_malo')
-    expect(mockReconcile).toHaveBeenCalledWith(VENUE, 'hp_ok')
     expect(logger.warn).toHaveBeenCalledWith(
       expect.stringContaining('Pagar ahora'),
       expect.objectContaining({ venueId: VENUE, purchaseId: 'hp_malo' }),

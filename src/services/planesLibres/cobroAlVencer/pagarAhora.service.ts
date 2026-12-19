@@ -45,13 +45,20 @@ const cubierto = () => new ConflictError('Tu plan sigue cubierto: no hay nada qu
  * El plazo de «Pagar ahora», el de la OBLIGACIÓN (ola E r4): con una suscripción v2, su periodo ya terminó y no han pasado sus 3 días,
  * aunque una cortesía siga dando acceso (Astra camino 2); si no, la cobertura terminó y no han pasado sus 3 días. Devuelve ese fin.
  */
-async function plazo(venueId: string, reloj: Date, db?: Parameters<typeof estadoDelPlan>[2]): Promise<Date> {
+async function plazo(
+  venueId: string,
+  reloj: Date,
+  db?: Parameters<typeof estadoDelPlan>[2],
+): Promise<{ fin: Date; renovacion: string | null }> {
   const { manda, obligacion } = await estadoDelPlan(venueId, reloj, db)
-  const sub = obligacion?.tipo === 'SUSCRIPCION' && obligacion.seCobraEl ? obligacion.seCobraEl : null
-  const fin = sub ?? manda.finDeCobertura
+  const sub = obligacion?.tipo === 'SUSCRIPCION' && obligacion.seCobraEl ? obligacion : null
+  const fin = sub?.seCobraEl ?? manda.finDeCobertura
   if (!fin || reloj >= masGracia(fin)) throw fueraDePlazo()
   if (fin > reloj) throw cubierto()
-  return fin
+  // Ola r5 (revisión r4, Minor 5): su periodo terminó pero Stripe no ha dicho que el cobro falló: todavía la está cobrando.
+  if (sub?.estado === 'COBRANDO') throw new ConflictError(MENSAJE_COBRO_EN_CURSO, COBRO_EN_CURSO)
+  // Ola r5 (B): la única renovación que se paga aquí es la de la obligación, dentro de SUS 3 días (los de arriba).
+  return { fin, renovacion: sub?.id ?? null }
 }
 
 /** La misma llave de la pantalla: la misma compra (sólo una de «Pagar ahora»: de un apunte y con la dueña presente). */
@@ -78,10 +85,13 @@ function aLaFactura(venueId: string, staffId: string, purchaseId: string, factur
 const abierta = (f: Stripe.Invoice | string | null | undefined): f is Stripe.Invoice =>
   !!f && typeof f === 'object' && f.status === 'open' && !!f.hosted_invoice_url
 
-/** La factura abierta de una renovación fallida de un contrato v2 vivo (lo dice el conciliador), o null. */
-async function facturaDeLaRenovacion(venueId: string) {
+/**
+ * La factura abierta de la renovación fallida del contrato v2 vivo que es la obligación (lo dice el conciliador), o null. Ola r5 (B): sólo
+ * ese contrato: la renovación de otro, pasada de sus propios 3 días, nunca se ofrece aunque una cortesía siga en su gracia.
+ */
+async function facturaDeLaRenovacion(venueId: string, contratoId: string) {
   const contratos = await prisma.hybridContract.findMany({
-    where: { venueId, endedAt: null, planId: { not: null }, purchase: { status: 'COMPLETED' } },
+    where: { id: contratoId, venueId, endedAt: null, planId: { not: null }, purchase: { status: 'COMPLETED' } },
     select: { purchaseId: true, stripeSubscriptionId: true },
     orderBy: { id: 'asc' },
     take: 10,
@@ -109,11 +119,11 @@ async function facturaDeLaRenovacion(venueId: string) {
 
 export async function pagarAhora(venueId: string, staffId: string, clientKey: string): Promise<PagoAhora> {
   const ahora = new Date()
-  const fin = await plazo(venueId, ahora)
+  const { fin, renovacion: contratoQueRenueva } = await plazo(venueId, ahora)
   const porLlave = await prisma.hybridPurchase.findUnique({ where: { venueId_clientKey: { venueId, clientKey } } })
   if (porLlave) return mismaCompra(porLlave)
 
-  const renovacion = await facturaDeLaRenovacion(venueId)
+  const renovacion = contratoQueRenueva && (await facturaDeLaRenovacion(venueId, contratoQueRenueva))
   if (renovacion) return aLaFactura(venueId, staffId, renovacion.purchaseId, renovacion.factura, 'RENOVACION')
 
   const apunte = await prisma.cobroAlVencer.findFirst({
