@@ -11,6 +11,13 @@ jest.mock('@/middlewares/checkFeatureAccess.middleware', () => ({
   checkFeatureAccess: (code: string) => (req: unknown, res: unknown, next: unknown) => mockPortero(code, req, res, next),
 }))
 
+// Ola r7 (H): el texto del plan, por omisión el real; una prueba lo hace fallar.
+const mockFrase = jest.fn()
+jest.mock('@/mcp/planGate', () => ({
+  ...jest.requireActual('@/mcp/planGate'),
+  fraseDelCandado: (...a: unknown[]) => mockFrase(...a),
+}))
+
 import {
   GIFT_CARDS_FEATURE,
   MENSAJE_PLAN_DE_TARJETAS,
@@ -35,7 +42,10 @@ const niega =
       ...extra,
     })
 
-beforeEach(() => mockPortero.mockReset())
+beforeEach(() => {
+  mockPortero.mockReset()
+  mockFrase.mockReset().mockImplementation((...a: unknown[]) => jest.requireActual('@/mcp/planGate').fraseDelCandado(...a))
+})
 
 describe('candado de plan de las tarjetas de regalo (R9: sólo vender y prender)', () => {
   it('con el plan, vender pasa y el portero se consulta con GIFT_CARDS', async () => {
@@ -86,6 +96,14 @@ describe('candado de plan de las tarjetas de regalo (R9: sólo vender y prender)
       ).body,
     ).toEqual({ guardado: true })
     expect(mockPortero).toHaveBeenCalledTimes(1)
+  })
+
+  it('ola r7 (H): si el texto del plan no se puede armar, el 403 sale igual con el de develop (la petición no se queda colgada)', async () => {
+    mockPortero.mockImplementation(niega())
+    mockFrase.mockRejectedValue(new Error('oferta rota'))
+    const r = await request(app).post('/vender').timeout(2000).send({})
+    expect(r.status).toBe(403)
+    expect(r.body).toMatchObject({ code: 'GIFT_CARDS_NOT_IN_PLAN', message: MENSAJE_PLAN_DE_TARJETAS })
   })
 
   it('regresión: una negativa de OTRA función no se reescribe', async () => {

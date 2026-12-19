@@ -47,19 +47,22 @@ function reescribirNegativa(req: Request, res: Response): void {
   res.json = (body: unknown) => {
     const b = body as NegativaDelPortero | null
     if (res.statusCode === 403 && b?.featureCode === GIFT_CARDS_FEATURE) {
-      // Ola r6 (seguimiento): el texto puede leer la oferta (nunca lanza); el cuerpo sale igual, un momento después.
-      void mensajeDe(b, venueId).then(message =>
-        json({
-          error: 'GIFT_CARDS_NOT_IN_PLAN',
-          code: 'GIFT_CARDS_NOT_IN_PLAN',
-          message,
-          howToEnable: 'PLAN',
-          featureCode: GIFT_CARDS_FEATURE,
-          requiredPlan: 'PRO',
-          ...(b.trialExpired ? { trialExpired: true } : {}),
-          ...(b.suspended ? { suspended: true } : {}),
-        }),
-      )
+      // Ola r6 (seguimiento): el texto puede leer la oferta; el cuerpo sale igual, un momento después. Ola r7 (H): si aun así
+      // falla, con el texto de develop: la respuesta siempre sale.
+      void mensajeDe(b, venueId)
+        .catch(() => MENSAJE_PLAN_DE_TARJETAS)
+        .then(message =>
+          json({
+            error: 'GIFT_CARDS_NOT_IN_PLAN',
+            code: 'GIFT_CARDS_NOT_IN_PLAN',
+            message,
+            howToEnable: 'PLAN',
+            featureCode: GIFT_CARDS_FEATURE,
+            requiredPlan: 'PRO',
+            ...(b.trialExpired ? { trialExpired: true } : {}),
+            ...(b.suspended ? { suspended: true } : {}),
+          }),
+        )
       return res
     }
     return json(body)

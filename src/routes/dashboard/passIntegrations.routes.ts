@@ -19,10 +19,15 @@ const FEATURE = 'AGGREGATOR_PASSES'
 // Quien ve el 403 puede ser un gerente que no cambia el plan: se le dice a quién pedírselo (mismo patrón que Delivery).
 const ACTIVAR = 'Pídele al dueño del negocio que los active desde el dashboard (Configuración → Plan).'
 
+const conPlan = (plan: string) =>
+  `Los pases de TotalPass y Wellhub vienen en el plan ${plan}, o como función suelta a $199 MXN al mes. ${ACTIVAR}`
+/** El texto de develop (ola r7, H: también cuando leer la oferta falla). */
+export const MENSAJE_PLAN_DE_PASES = conPlan('Pro')
+
 /** Ola r6 (seguimiento): con planes libres, el plan que la compra le vendería a ese negocio; apagado o con la v1, el de develop. */
 export function mensajePlanDePases(venueId: string | undefined): Promise<string> {
   return fraseDelCandado(FEATURE, venueId, {
-    conPlan: plan => `Los pases de TotalPass y Wellhub vienen en el plan ${plan}, o como función suelta a $199 MXN al mes. ${ACTIVAR}`,
+    conPlan,
     retirada: `Los pases de TotalPass y Wellhub ya no se incluyen en los planes; se contratan como función suelta a $199 MXN al mes. ${ACTIVAR}`,
     escribenos: 'Los pases de TotalPass y Wellhub no vienen en tu plan. Escríbenos para agregarlos.',
   })
@@ -62,8 +67,11 @@ function withPassesPlanMessage(req: Request, res: Response, next: NextFunction) 
           ...base,
         })
       }
-      // Ola r6 (seguimiento): el texto puede leer la oferta (nunca lanza); el cuerpo sale igual, un momento después.
-      void mensajePlanDePases(venueId).then(message => json({ error: 'PLAN_REQUIRED', code: 'PLAN_REQUIRED', message, ...base }))
+      // Ola r6 (seguimiento): el texto puede leer la oferta; el cuerpo sale igual, un momento después. Ola r7 (H): si aun así falla,
+      // con el texto de develop: la respuesta siempre sale.
+      void mensajePlanDePases(venueId)
+        .catch(() => MENSAJE_PLAN_DE_PASES)
+        .then(message => json({ error: 'PLAN_REQUIRED', code: 'PLAN_REQUIRED', message, ...base }))
       return res
     }
     return json(body)
