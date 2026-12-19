@@ -48,7 +48,7 @@ export const TEXTO_DE_AVISOS = {
   NO_ENCONTRADO: 'No encontramos ese aviso de pago.',
   NO_ELEGIBLE: 'Sólo se elige qué aplicar en un aviso sin instrucción que sigue pendiente.',
   /** Ola r12 (E): lo lee el operador del SUPERADMIN, no la dueña (el de ella dice «Escríbenos»). */
-  PLAN_NUEVO_APAGADO: 'Los planes nuevos todavía no están prendidos: este aviso sólo puede renovar el plan que el negocio ya tiene.',
+  PLAN_NUEVO_APAGADO: 'Los planes nuevos todavía no están prendidos: este aviso sólo puede renovar un plan nuevo que el negocio ya tenga.',
   NO_LIGABLE: 'Sólo se liga un aviso sin instrucción que sigue pendiente.',
   DESTINO_NO_LIGABLE: 'Ese intento ya se resolvió: no se le puede ligar un aviso.',
   DEMASIADOS_LIGADOS: 'Este intento tiene más de 50 avisos ligados. Revísalo con el equipo de Avoqado.',

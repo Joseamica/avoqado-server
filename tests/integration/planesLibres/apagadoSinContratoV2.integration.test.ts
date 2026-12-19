@@ -10,6 +10,8 @@
  * `ContratoLocal`, sin `HybridContract`, sin apunte de cobro y con `Venue.conContratosNuevos` en «no». Los escritores que sólo ENTREGAN
  * lo que una de estas puertas ya decidió (confirmar una transferencia, aprovisionar una compra, la prórroga del barrido) y la lista
  * completa de quién escribe están en `tests/unit/architecture/escritoresDeContratosV2.guard.test.ts`.
+ *
+ * 🔴 Mueve el puntero GLOBAL de la oferta (`PlanOfferPointer` «vigente») mientras corre: va con `--runInBand` o en su propia base.
  */
 import prisma from '@/utils/prismaClient'
 import { exigirCompraNuevaPermitida } from '@/services/billing/cotizacionDeLaOferta'

@@ -786,7 +786,7 @@ describe('elegirOferta', () => {
       await expect(elegirOferta(aviso.id, STAFF, { revision: 1, motivo: 'NUEVO', planId: 'PRO', opcion: 'MES' })).rejects.toMatchObject({
         statusCode: 409,
         code: 'PLANES_LIBRES_APAGADO',
-        message: 'Los planes nuevos todavía no están prendidos: este aviso sólo puede renovar el plan que el negocio ya tiene.',
+        message: 'Los planes nuevos todavía no están prendidos: este aviso sólo puede renovar un plan nuevo que el negocio ya tenga.',
       })
       expect(cotizar).not.toHaveBeenCalled()
       expect(intentos[0]).toMatchObject({ revision: 1, cotizacion: null })

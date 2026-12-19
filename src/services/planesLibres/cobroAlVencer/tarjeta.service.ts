@@ -67,6 +67,7 @@ const apagado = () => new ConflictError(MENSAJE_COMPRA_DE_PLAN_APAGADA, 'PLANES_
  * Ola r12 (B, Codex r10 #2): las rutas nuevas del plan (comprar un plan con tarjeta, la tarjeta para el vencimiento y «Pagar ahora») con el
  * interruptor apagado sólo atienden a un negocio que ya tiene un contrato v2 (la marca; decisión 8: lo que ya existe se sigue atendiendo).
  * A un negocio clásico le contestan lo mismo que «Pagar con tarjeta» apagado y no escriben nada.
+ * Vive aquí, pero también la usan las rutas de la compra y de «Pagar ahora» (por `planesLibres.controller`).
  */
 export async function soloConAlgoV2SiEstaApagado(venueId: string): Promise<void> {
   if (PLANES_LIBRES_LISTOS) return
