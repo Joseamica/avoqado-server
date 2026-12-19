@@ -64,15 +64,22 @@ export function versionAlMenos(actual: string | null | undefined, minimo: string
  * Las tablets mandan `x-app-version` como NOMBRE de versión y el registro lo guarda en
  * `Terminal.version` (deviceRegistry.service.ts). No escriben `TerminalHealth`, así que medirlas
  * por `appVersionCode` las daba SIEMPRE por «versión desconocida», aun actualizadas.
- * Sin la variable del mínimo, ninguna cuenta: la fase de cada app la pone al publicarse.
+ * La variable `RECEIPT_LAYOUT_MIN_<TIPO>_VERSION` manda; sin ella, el mínimo de abajo.
  */
 export function posSoportaDiseno(
   type: 'POS_ANDROID' | 'POS_IOS',
   version: string | null | undefined,
   env: NodeJS.ProcessEnv = process.env,
 ): boolean {
-  return versionAlMenos(version, env[`RECEIPT_LAYOUT_MIN_${type}_VERSION`])
+  return versionAlMenos(version, env[`RECEIPT_LAYOUT_MIN_${type}_VERSION`] ?? MINIMO_PUBLICADO[type])
 }
+
+/**
+ * Primera versión PUBLICADA de cada app que imprime por la receta. ANDROID (y WINDOWS, que se registra como POS_ANDROID):
+ * la 2.18.4 (`b4f437db4`, «Android imprime por la receta»). Sin este número el aviso decía «0 aparatos» aunque las cajas sí
+ * imprimían el diseño (hz:ddfcd1d0:D6, 19-dic). iOS no tiene: va después y su fase lo pone al publicarse.
+ */
+const MINIMO_PUBLICADO: Partial<Record<'POS_ANDROID' | 'POS_IOS', string>> = { POS_ANDROID: '2.18.4' }
 
 export interface ReceiptReadiness {
   fiscalEmisor: boolean
