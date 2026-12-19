@@ -257,6 +257,26 @@ describe('TPV Customer Lookup - Integration Tests', () => {
       }
     })
 
+    // hz:575c6f3a:D3 (Codex r1 H2): con más de 5000 coincidencias, la clienta frecuente y ANTIGUA sigue saliendo primero.
+    it('con más de 5000 coincidencias del número, sale primero la de más visitas aunque sea la más antigua (hz:575c6f3a:D3)', async () => {
+      const frecuente = await prisma.customer.create({
+        data: { venueId: testVenueId, firstName: 'Frecuente', phone: '55 7777 8888', totalVisits: 99 },
+      })
+      await prisma.customer.createMany({
+        data: Array.from({ length: 5002 }, (_, i) => ({
+          venueId: testVenueId,
+          firstName: 'LoteD3',
+          phone: `557777${String(i).padStart(4, '0')}`,
+        })),
+      })
+      try {
+        expect((await customerTpvService.searchCustomers(testVenueId, '7777', 10))[0].firstName).toBe('Frecuente')
+        expect((await customerTpvService.findCustomerByPhone(testVenueId, '7777', 5))[0].firstName).toBe('Frecuente')
+      } finally {
+        await prisma.customer.deleteMany({ where: { venueId: testVenueId, OR: [{ id: frecuente.id }, { firstName: 'LoteD3' }] } })
+      }
+    })
+
     it('should return results with customer group info', async () => {
       const results = await customerTpvService.searchCustomers(testVenueId, 'María')
 
