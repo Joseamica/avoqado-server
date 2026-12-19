@@ -16,7 +16,7 @@ import { exigirCompraNuevaPermitida } from '@/services/billing/cotizacionDeLaOfe
 import { prepararTarjeta } from '@/services/planesLibres/cobroAlVencer/tarjeta.service'
 import { cotizarPlan } from '@/services/planesLibres/compraDePlan.service'
 import { darCortesia } from '@/services/planesLibres/cortesia.service'
-import { elegirOferta } from '@/services/planesLibres/pagoManual/avisosDePago.service'
+import { elegirOferta, TEXTO_DE_AVISOS } from '@/services/planesLibres/pagoManual/avisosDePago.service'
 import { instruirTransferencia, MENSAJE_TRANSFERENCIA_APAGADA } from '@/services/planesLibres/pagoManual/intentos.service'
 import { empezarPruebaLocal } from '@/services/planesLibres/pruebaLocal.service'
 import { acceptHybridQuote, createHybridQuote } from '@/services/launchCampaigns/hybridPurchase.service'
@@ -219,7 +219,8 @@ const PUERTAS: [string, (x: Negocio) => Promise<unknown>, { code: string; messag
       const a = await avisoSinInstruccion(x.venueId)
       return elegirOferta(a.id, ids.staff, { revision: a.revision, motivo: 'NUEVO', planId: 'BASICO_2', opcion: 'MES' })
     },
-    { code: 'PLANES_LIBRES_APAGADO', message: MENSAJE_TRANSFERENCIA_APAGADA },
+    // Ola r12 (E): el texto es para el operador del SUPERADMIN, sin el «Escríbenos» de la dueña.
+    { code: 'PLANES_LIBRES_APAGADO', message: TEXTO_DE_AVISOS.PLAN_NUEVO_APAGADO },
   ],
   [
     'renovar por un aviso sin instrucción pide un contrato v2 que ya exista',

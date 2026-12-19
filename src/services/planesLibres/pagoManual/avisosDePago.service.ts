@@ -28,7 +28,7 @@ import { stripeCobraUnPlan } from '../sinPlanQueStripeCobre'
 import { estadoDelPlan as estadoComun } from '../planQueManda'
 import { PLANES_LIBRES_LISTOS } from '@/services/billing/planesLibresListos'
 import { cotizar, finPagado, precio, type Cotizacion, type Opcion } from './cotizacion'
-import { MENSAJE_CONFIRMAR_CON_TARJETA, MENSAJE_TRANSFERENCIA_APAGADA } from './intentos.service'
+import { MENSAJE_CONFIRMAR_CON_TARJETA } from './intentos.service'
 
 const DIA_MS = 86_400_000
 const TOPE = 50
@@ -47,6 +47,8 @@ export const TEXTO_DE_AVISOS = {
   AVISO_CAMBIO: 'Llegó un comprobante nuevo: revísalo',
   NO_ENCONTRADO: 'No encontramos ese aviso de pago.',
   NO_ELEGIBLE: 'Sólo se elige qué aplicar en un aviso sin instrucción que sigue pendiente.',
+  /** Ola r12 (E): lo lee el operador del SUPERADMIN, no la dueña (el de ella dice «Escríbenos»). */
+  PLAN_NUEVO_APAGADO: 'Los planes nuevos todavía no están prendidos: este aviso sólo puede renovar el plan que el negocio ya tiene.',
   NO_LIGABLE: 'Sólo se liga un aviso sin instrucción que sigue pendiente.',
   DESTINO_NO_LIGABLE: 'Ese intento ya se resolvió: no se le puede ligar un aviso.',
   DEMASIADOS_LIGADOS: 'Este intento tiene más de 50 avisos ligados. Revísalo con el equipo de Avoqado.',
@@ -547,7 +549,7 @@ export async function elegirOferta(
   // Ola r11 (A): un plan NUEVO pide lo mismo que «Pagar por transferencia» (`instruirTransferencia`): apagado no nace un contrato v2.
   // Renovar sigue: lo pide la titular de un contrato v2 que ya existe (`cotizar`, SIN_DERECHO_DE_TITULAR si no).
   if (e.motivo === 'NUEVO' && !planesLibresAbiertos(await ofertaVigente()))
-    throw new ConflictError(MENSAJE_TRANSFERENCIA_APAGADA, 'PLANES_LIBRES_APAGADO')
+    throw new ConflictError(TEXTO_DE_AVISOS.PLAN_NUEVO_APAGADO, 'PLANES_LIBRES_APAGADO')
   // Fuera de la transacción: sólo lee la base. Lo que cotiza se congela con el CAS de abajo.
   const cotizacion = await cotizar(prisma, intento.venueId, { motivo: e.motivo, planId: e.planId, opcion: e.opcion }, new Date())
   return prisma.$transaction(async tx => {

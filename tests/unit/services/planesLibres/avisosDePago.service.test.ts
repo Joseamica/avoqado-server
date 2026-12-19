@@ -779,6 +779,22 @@ describe('elegirOferta', () => {
     expect(writeLegacyActivityAuditTx).not.toHaveBeenCalled()
   })
 
+  it('🔴 ola r12 (E): con el interruptor apagado, un plan NUEVO se niega con un texto para el operador (sin «Escríbenos»)', async () => {
+    mockListos = false
+    try {
+      const aviso = sinInstruccion()
+      await expect(elegirOferta(aviso.id, STAFF, { revision: 1, motivo: 'NUEVO', planId: 'PRO', opcion: 'MES' })).rejects.toMatchObject({
+        statusCode: 409,
+        code: 'PLANES_LIBRES_APAGADO',
+        message: 'Los planes nuevos todavía no están prendidos: este aviso sólo puede renovar el plan que el negocio ya tiene.',
+      })
+      expect(cotizar).not.toHaveBeenCalled()
+      expect(intentos[0]).toMatchObject({ revision: 1, cotizacion: null })
+    } finally {
+      mockListos = true
+    }
+  })
+
   it('si C3 no puede cotizar (plan fuera de venta), su error pasa tal cual y nada cambia', async () => {
     const aviso = sinInstruccion()
     jest.mocked(cotizar).mockRejectedValue(new ConflictError('Este plan no está disponible por ahora. Escríbenos', 'PLAN_FUERA_DE_VENTA'))
