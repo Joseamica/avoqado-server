@@ -331,19 +331,16 @@ export type SeleccionPorAplicar =
  * de un plan. «Quién se queda» lo guarda al elegir y deja de valer si al recortar es mayor: ella pagó otra vez.
  */
 export async function pagosDelNegocio(db: Prisma.TransactionClient, venueId: string): Promise<number> {
-  const [prepagos, conPlan] = await Promise.all([
+  // Codex b2-s2 r7: exacto y sin tope, en una sola consulta (antes leía hasta 100 suscripciones con plan y contaba sólo ésas).
+  const [prepagos, periodos] = await Promise.all([
     db.contratoLocal.count({ where: { venueId, tipo: 'PREPAGO' } }),
-    // ponytail: tope de 100 suscripciones con plan por negocio (hoy, una o dos); si algún día pasa, contar con SQL.
-    db.hybridContract.findMany({
-      where: { venueId, planId: { not: null } },
-      select: { stripeSubscriptionId: true },
-      distinct: ['stripeSubscriptionId'],
-      take: 100,
-    }),
+    db.$queryRaw<{ n: number }[]>`
+      SELECT COUNT(*)::int AS n FROM "HybridPaymentPeriod" p
+      WHERE p."venueId" = ${venueId}
+        AND EXISTS (SELECT 1 FROM "HybridContract" c
+                    WHERE c."venueId" = ${venueId} AND c."planId" IS NOT NULL AND c."stripeSubscriptionId" = p."stripeSubscriptionId")`,
   ])
-  const subs = (conPlan ?? []).map(c => c.stripeSubscriptionId).filter((s): s is string => !!s)
-  const periodos = subs.length ? await db.hybridPaymentPeriod.count({ where: { venueId, stripeSubscriptionId: { in: subs } } }) : 0
-  return (prepagos ?? 0) + (periodos ?? 0)
+  return (prepagos ?? 0) + Number(periodos?.[0]?.n ?? 0)
 }
 
 /**

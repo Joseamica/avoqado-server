@@ -448,15 +448,14 @@ describe('seatReconciliation.service', () => {
       const ligada = (pagos: number) => ({
         pendingSeatReconciliation: { keepStaffVenueIds: ['o', 'a'], scheduledFor: future.toISOString(), createdAt: '', ligadaA: { pagos } },
       })
-      /** Cuántos pagos lleva el negocio: prepagos + facturas pagadas de sus suscripciones con plan. */
-      const pagos = (prepagos: number, periodos: number, subs: string[] = ['sub_plan']) => {
+      /** Cuántos pagos lleva el negocio: prepagos + facturas pagadas de sus suscripciones con plan (una consulta exacta, Codex r7). */
+      const pagos = (prepagos: number, periodos: number) => {
         prismaMock.contratoLocal.count.mockResolvedValue(prepagos)
-        // Sólo contesta la consulta de `pagosDelNegocio`; las demás (el tope del Básico) siguen vacías.
-        prismaMock.hybridContract.findMany.mockImplementation((async (a: any) =>
-          a?.select?.stripeSubscriptionId ? subs.map(stripeSubscriptionId => ({ stripeSubscriptionId })) : []) as any)
-        prismaMock.hybridPaymentPeriod.count.mockResolvedValue(periodos)
+        prismaMock.$queryRaw.mockImplementation((async (sql: unknown) =>
+          sqlDe(sql).includes('"HybridPaymentPeriod"') ? [{ n: periodos }] : []) as never)
       }
-      afterEach(() => prismaMock.hybridContract.findMany.mockReset().mockResolvedValue([] as any))
+      const conteoDePeriodos = () =>
+        prismaMock.$queryRaw.mock.calls.map((c: unknown[]) => sqlDe(c[0])).find(q => q.includes('"HybridPaymentPeriod"'))
       beforeEach(() => {
         prismaMock.staffVenue.findMany.mockResolvedValue([
           seat('o', StaffRole.OWNER, null),
@@ -472,12 +471,11 @@ describe('seatReconciliation.service', () => {
         await executeSeatReconciliation('venue_1')
         expect(deactivatedIds()).toEqual(['b'])
         expect(prismaMock.contratoLocal.count).toHaveBeenCalledWith({ where: { venueId: 'venue_1', tipo: 'PREPAGO' } })
-        expect(prismaMock.hybridContract.findMany).toHaveBeenCalledWith(
-          expect.objectContaining({ where: { venueId: 'venue_1', planId: { not: null } }, select: { stripeSubscriptionId: true } }),
-        )
-        expect(prismaMock.hybridPaymentPeriod.count).toHaveBeenCalledWith({
-          where: { venueId: 'venue_1', stripeSubscriptionId: { in: ['sub_plan'] } },
-        })
+        // Codex r7: exacta y sin tope, en la base: facturas pagadas de las suscripciones que tienen un contrato con plan.
+        const sql = conteoDePeriodos()!
+        expect(sql).toMatch(/COUNT\(\*\)/)
+        expect(sql).toMatch(/"planId" IS NOT NULL/)
+        expect(sql).not.toMatch(/LIMIT/i)
       })
 
       it('su tarjeta se renovó o pagó otro plan, aunque lo hubiera aceptado antes (Codex r4 #1, r5 #2): se ignora y gana la regla automática', async () => {
@@ -498,7 +496,7 @@ describe('seatReconciliation.service', () => {
 
       it('Codex r5 #1: otra compra de plan rechazada (su contrato existe, pero sin factura pagada): su elección vale', async () => {
         prismaMock.venue.findUnique.mockResolvedValue(ligada(2))
-        pagos(1, 1, ['sub_plan', 'sub_rechazada'])
+        pagos(1, 1) // la rechazada no tiene factura pagada: el conteo de la base no la ve
         await executeSeatReconciliation('venue_1')
         expect(deactivatedIds()).toEqual(['b'])
       })
@@ -507,7 +505,7 @@ describe('seatReconciliation.service', () => {
         prismaMock.venue.findUnique.mockResolvedValue(pendingWith(['o', 'a']))
         await executeSeatReconciliation('venue_1')
         expect(deactivatedIds()).toEqual(['b'])
-        expect(prismaMock.hybridPaymentPeriod.count).not.toHaveBeenCalled()
+        expect(conteoDePeriodos()).toBeUndefined()
       })
     })
 

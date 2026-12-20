@@ -453,9 +453,8 @@ describe('E4 · lo que se niega antes de abrir la ventana', () => {
     // Dirección b2-s2 r3 (Codex r6): con «quién se queda», con cuántos pagos llevaba el negocio al elegir.
     mockGuardarQuienSeQueda.mockReset().mockResolvedValue(undefined)
     prismaMock.contratoLocal.count.mockResolvedValue(0)
-    prismaMock.hybridContract.findMany.mockImplementation((async (a: any) =>
-      a?.select?.stripeSubscriptionId ? [{ stripeSubscriptionId: 'sub_1' }] : []) as any)
-    prismaMock.hybridPaymentPeriod.count.mockResolvedValue(2)
+    prismaMock.$queryRaw.mockImplementation((async (sql: any) =>
+      (Array.isArray(sql) ? sql.join('?') : String(sql)).includes('"HybridPaymentPeriod"') ? [{ n: 2 }] : []) as any)
     await quitarTarjeta(VENUE, 'staff_1', { keepStaffVenueIds: ['sv_dueña'] })
     expect(mockGuardarQuienSeQueda).toHaveBeenCalledWith(expect.anything(), VENUE, ['sv_dueña'], expect.any(Date), 2)
   })
@@ -517,9 +516,8 @@ describe('E9 · quitar la tarjeta en los 3 días de una suscripción v2', () => 
   it('dirección b2-s2 r3: la selección queda ligada a cuántos pagos llevaba el negocio al elegir, sin deshacer', async () => {
     mockGuardarQuienSeQueda.mockReset().mockResolvedValue(undefined)
     prismaMock.contratoLocal.count.mockResolvedValue(0)
-    prismaMock.hybridContract.findMany.mockImplementation((async (a: any) =>
-      a?.select?.stripeSubscriptionId ? [{ stripeSubscriptionId: 'sub_1' }] : []) as any)
-    prismaMock.hybridPaymentPeriod.count.mockResolvedValue(2)
+    prismaMock.$queryRaw.mockImplementation((async (sql: any) =>
+      (Array.isArray(sql) ? sql.join('?') : String(sql)).includes('"HybridPaymentPeriod"') ? [{ n: 2 }] : []) as any)
     mockCerrarSuscripcion.mockResolvedValue('CANCELADA')
     await quitarTarjeta(VENUE, 'staff_1', { keepStaffVenueIds: ['sv_dueña'] })
     expect(mockGuardarQuienSeQueda).toHaveBeenCalledWith(expect.anything(), VENUE, ['sv_dueña'], expect.any(Date), 2)
@@ -900,7 +898,7 @@ describe('B2-S2 (Codex d3 plan r1 #2, r3 H3, H7) · «Quitar tarjeta» quita la 
     apuntes.push(apunte())
     // Una prueba con su tarjeta guardada: nada pagado todavía.
     prismaMock.contratoLocal.count.mockResolvedValue(0)
-    prismaMock.hybridContract.findMany.mockResolvedValue([] as any)
+    prismaMock.$queryRaw.mockResolvedValue([{ n: 0 }] as any)
     await quitarTarjeta(VENUE, 'staff_1', { obligacionId: 'cav_1', revision: 1, keepStaffVenueIds: ['sv_dueña', 'sv_ana'] })
     expect(mockGuardarQuienSeQueda).toHaveBeenCalledWith(expect.anything(), VENUE, ['sv_dueña', 'sv_ana'], expect.any(Date), 0)
     const fecha: Date = mockGuardarQuienSeQueda.mock.calls[0][3]
