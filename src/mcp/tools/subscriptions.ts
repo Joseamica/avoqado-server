@@ -90,7 +90,7 @@ export function registerSubscriptionTools(server: McpServer, scope: McpScope) {
 
   server.tool(
     'subscription_status',
-    "PLAN_PRO base-subscription status for your venues (or one venue). Returns each venue's plan state (trial/active/canceling/past_due/suspended/canceled/none), trial-end or renewal date, monthly price, and a roll-up of how many of your venues are in each state plus total MRR. Pass venueId to focus one venue (must be in your scope); omit for all your venues.",
+    "PLAN_PRO base-subscription status for your venues (or one venue). Returns each venue's plan state (trial/active/canceling/past_due/suspended/canceled/none), trial-end or renewal date, monthly price, and a roll-up of how many of your venues are in each state plus total MRR. Pass venueId to focus one venue (must be in your scope); omit for all your venues. When a venue is on one of the newer plans (e.g. Básico), planV2 gives the plan's name and where it comes from (SUSCRIPCION = card with automatic charge, PRUEBA = trial, PREPAGO = paid by transfer, CORTESIA = courtesy, PRORROGA = extension); only SUSCRIPCION counts toward the monthly revenue.",
     {
       venueId: z.string().optional().describe('Focus one venue (must be in your scope); omit for all your venues'),
     },

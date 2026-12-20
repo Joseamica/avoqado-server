@@ -14,9 +14,11 @@ import { MASTER_ADMIN_PRINCIPAL_ID } from '@/lib/authPrincipals'
 
 // Stripe is mocked module-wide; resolve subs/prices deterministically.
 // Planes libres (B4): sin obligaciones locales (el guardia 409 PLAN_LOCAL_VIGENTE se prueba en planLocalVigente.test.ts).
+const mockNuevos = jest.fn(async (..._a: unknown[]) => new Map())
 jest.mock('@/services/planesLibres/planQueManda', () => ({
   ...jest.requireActual('@/services/planesLibres/planQueManda'),
   exigirSinObligacionLocal: jest.fn(async () => undefined),
+  contratosNuevosQueMandan: (...a: unknown[]) => mockNuevos(...a),
 }))
 jest.mock('stripe')
 
@@ -576,5 +578,79 @@ describe('🔴 R10: el tier que se muestra sale de la fila elegida', () => {
     const { items } = await getSubscriptionsForSuperadmin({ page: 1, pageSize: 25 })
     const [fila] = items
     expect(fila.planTier).toBe('PRO')
+  })
+})
+
+describe('P2 (planes libres): Suscripciones reconoce el plan nuevo que manda', () => {
+  const fin = new Date('2027-01-15T06:00:00Z')
+  const manda = (venueId: string, tipo: string, fuente = 'LOCAL', contratoId = `c_${venueId}`) => [
+    venueId,
+    { fuente, tipo, contratoId, planId: 'BASICO_2', planName: 'Básico', baseTier: 'PRO', finDeCobertura: fin },
+  ]
+  let retrieve: jest.Mock
+  beforeEach(() => {
+    mockNuevos.mockReset().mockResolvedValue(new Map())
+    const Stripe = require('stripe')
+    retrieve = jest.fn().mockResolvedValue({
+      status: 'active',
+      cancel_at_period_end: false,
+      current_period_end: Math.floor(future.getTime() / 1000),
+      items: { data: [{ price: { id: 'price_m', unit_amount: 115884, recurring: { interval: 'month', interval_count: 1 } } }] },
+    })
+    Stripe.prototype.subscriptions = { retrieve }
+    prismaMock.hybridContract.findMany.mockResolvedValue([
+      {
+        id: 'c_tarjeta',
+        publication: { definition: { kind: 'PLAN', planId: 'BASICO_2', terms: { interval: 'YEARLY', price: 5788.4 } } },
+      },
+    ] as never)
+  })
+
+  it('con tarjeta: su plan y su ingreso mensual (el anual entre 12); sin la suscripción clásica ni leer Stripe', async () => {
+    prismaMock.venue.findMany.mockResolvedValue([venueRow({ id: 'tarjeta', features: [] })])
+    mockNuevos.mockResolvedValue(new Map([manda('tarjeta', 'SUSCRIPCION', 'HIBRIDO', 'c_tarjeta')] as never))
+    const { items } = await getSubscriptionsForSuperadmin({ page: 1, pageSize: 25 })
+    expect(items[0]).toMatchObject({
+      planTier: 'PRO',
+      state: 'active',
+      mrr: 482.37,
+      currentPeriodEnd: fin.toISOString(),
+      stripeSubscriptionId: null,
+      planV2: { planId: 'BASICO_2', planName: 'Básico', origen: 'SUSCRIPCION' },
+    })
+    expect(retrieve).not.toHaveBeenCalled()
+  })
+
+  it('prueba, prepago y cortesía: salen como tales y NO suman al ingreso mensual', async () => {
+    prismaMock.venue.findMany.mockResolvedValue([
+      venueRow({ id: 'prueba', features: [] }),
+      venueRow({ id: 'prepago', features: [] }),
+      venueRow({ id: 'cortesia', features: [] }),
+    ])
+    mockNuevos.mockResolvedValue(new Map([manda('prueba', 'PRUEBA'), manda('prepago', 'PREPAGO'), manda('cortesia', 'CORTESIA')] as never))
+    const { items } = await getSubscriptionsForSuperadmin({ page: 1, pageSize: 25 })
+    const de = (id: string) => items.find(i => i.venueId === id)!
+    expect(de('prueba')).toMatchObject({ state: 'trial', trialEndsAt: fin.toISOString(), mrr: 0, planV2: { origen: 'PRUEBA' } })
+    expect(de('prepago')).toMatchObject({ state: 'active', mrr: 0, planV2: { origen: 'PREPAGO' } })
+    expect(de('cortesia')).toMatchObject({ state: 'active', mrr: 0, planV2: { origen: 'CORTESIA' } })
+    expect((await getSubscriptionOverview()).mrr.total).toBe(0)
+  })
+
+  it('por lotes: una sola lectura de los planes nuevos para toda la lista (no una por negocio); sin plan nuevo, lo de siempre', async () => {
+    prismaMock.venue.findMany.mockResolvedValue([venueRow({ id: 'a' }), venueRow({ id: 'b' }), venueRow({ id: 'c' })])
+    const { items } = await getSubscriptionsForSuperadmin({ page: 1, pageSize: 25 })
+    expect(mockNuevos).toHaveBeenCalledTimes(1)
+    expect(mockNuevos.mock.calls[0][0]).toEqual(['a', 'b', 'c'])
+    expect(items.every(i => i.planV2 === undefined && i.mrr === 1158.84)).toBe(true)
+  })
+
+  it('getVenueSubscription (MCP subscription_status) usa la misma regla', async () => {
+    prismaMock.venue.findFirst.mockResolvedValue(venueRow({ id: 'prepago', features: [] }))
+    mockNuevos.mockResolvedValue(new Map([manda('prepago', 'PREPAGO')] as never))
+    expect(await getVenueSubscription('prepago')).toMatchObject({
+      state: 'active',
+      mrr: 0,
+      planV2: { planName: 'Básico', origen: 'PREPAGO' },
+    })
   })
 })
