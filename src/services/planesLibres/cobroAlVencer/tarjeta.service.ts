@@ -35,7 +35,7 @@ import { cancelHybridContract } from '@/services/launchCampaigns/hybridManagemen
 import { cerrarCompraDeApunte } from '@/services/launchCampaigns/hybridProvision.service'
 import { listasDeLaVersion, MENSAJE_COMPRA_DE_PLAN_APAGADA, sigueViva } from '../compraDePlan.service'
 import { ofertaDelContrato } from '../pagoManual/cotizacion'
-import { pagadoHastaDelNegocio } from '../contratoLocal.service'
+import { pagosDelNegocio } from '../contratoLocal.service'
 import {
   cobroEnCursoSiVencio,
   esDeEsteCiclo,
@@ -443,16 +443,16 @@ export async function quitarTarjeta(
             }
           : { tipo: 'CONTRATO', contractId: contrato.id, revision: contrato.revision }
     }
-    // B2-S2 (Codex d3 plan r3 H7, spec §3.3): «quién se queda» al pasar a Gratis, para el recorte del fin de la gracia, con hasta cuándo
-    // tenía pagado el negocio al elegir: el recorte la ignora si ella pagó otra vez, así que no se deshace aunque la cancelación falle o se
-    // pierda su respuesta (dirección b2-s2 r3, Codex r4 y r5). Una selección inválida es un 400 y no se quita nada.
+    // B2-S2 (Codex d3 plan r3 H7, spec §3.3): «quién se queda» al pasar a Gratis, para el recorte al perder el plan, con cuántos pagos
+    // llevaba el negocio al elegir: el recorte la ignora si ella pagó otra vez, así que no se deshace aunque la cancelación falle o se
+    // pierda su respuesta (dirección b2-s2 r3, Codex r4 a r6). Una selección inválida es un 400 y no se quita nada.
     if (c.keepStaffVenueIds?.length && camino.tipo !== 'NADA')
       await guardarQuienSeQueda(
         tx,
         venueId,
         c.keepStaffVenueIds,
         fin && new Date(fin.getTime() + GRACIA_DIAS * DIA_MS),
-        await pagadoHastaDelNegocio(tx, venueId),
+        await pagosDelNegocio(tx, venueId),
       )
     await writeLegacyActivityAuditTx(tx, {
       staffId,

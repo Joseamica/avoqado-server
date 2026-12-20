@@ -450,11 +450,14 @@ describe('E4 · lo que se niega antes de abrir la ventana', () => {
     expect(r.quitada).toBe(true)
     expect(venue.revisionDeTarjeta).toBe(5)
     expect(mockCerrarSuscripcion).not.toHaveBeenCalled()
-    // Dirección b2-s2 r3 (Codex r5): con «quién se queda», con hasta cuándo tenía pagado el negocio al elegir.
+    // Dirección b2-s2 r3 (Codex r6): con «quién se queda», con cuántos pagos llevaba el negocio al elegir.
     mockGuardarQuienSeQueda.mockReset().mockResolvedValue(undefined)
-    prismaMock.hybridContract.aggregate.mockResolvedValue({ _max: { paidThrough: FIN } } as any)
+    prismaMock.contratoLocal.count.mockResolvedValue(0)
+    prismaMock.hybridContract.findMany.mockImplementation((async (a: any) =>
+      a?.select?.stripeSubscriptionId ? [{ stripeSubscriptionId: 'sub_1' }] : []) as any)
+    prismaMock.hybridPaymentPeriod.count.mockResolvedValue(2)
     await quitarTarjeta(VENUE, 'staff_1', { keepStaffVenueIds: ['sv_dueña'] })
-    expect(mockGuardarQuienSeQueda).toHaveBeenCalledWith(expect.anything(), VENUE, ['sv_dueña'], expect.any(Date), FIN)
+    expect(mockGuardarQuienSeQueda).toHaveBeenCalledWith(expect.anything(), VENUE, ['sv_dueña'], expect.any(Date), 2)
   })
 })
 
@@ -511,12 +514,15 @@ describe('E9 · quitar la tarjeta en los 3 días de una suscripción v2', () => 
     expect(mockGuardarQuienSeQueda).toHaveBeenCalledTimes(1)
   })
 
-  it('dirección b2-s2 r3: la selección queda ligada a hasta cuándo tenía pagado el negocio al elegir, sin deshacer', async () => {
+  it('dirección b2-s2 r3: la selección queda ligada a cuántos pagos llevaba el negocio al elegir, sin deshacer', async () => {
     mockGuardarQuienSeQueda.mockReset().mockResolvedValue(undefined)
-    prismaMock.hybridContract.aggregate.mockResolvedValue({ _max: { paidThrough: FIN } } as any)
+    prismaMock.contratoLocal.count.mockResolvedValue(0)
+    prismaMock.hybridContract.findMany.mockImplementation((async (a: any) =>
+      a?.select?.stripeSubscriptionId ? [{ stripeSubscriptionId: 'sub_1' }] : []) as any)
+    prismaMock.hybridPaymentPeriod.count.mockResolvedValue(2)
     mockCerrarSuscripcion.mockResolvedValue('CANCELADA')
     await quitarTarjeta(VENUE, 'staff_1', { keepStaffVenueIds: ['sv_dueña'] })
-    expect(mockGuardarQuienSeQueda).toHaveBeenCalledWith(expect.anything(), VENUE, ['sv_dueña'], expect.any(Date), FIN)
+    expect(mockGuardarQuienSeQueda).toHaveBeenCalledWith(expect.anything(), VENUE, ['sv_dueña'], expect.any(Date), 2)
   })
 
   it('dirección b2-s2 r3: la renovación ya estaba pagada, el cobro está en proceso o Stripe falla: no se deshace nada (el recorte la ignora si hubo otro periodo pagado) y el error sigue', async () => {
@@ -893,10 +899,10 @@ describe('B2-S2 (Codex d3 plan r1 #2, r3 H3, H7) · «Quitar tarjeta» quita la 
   it('«quién se queda» al pasar a Gratis: se guarda para el fin de la gracia, en la misma transacción; su error no quita nada', async () => {
     apuntes.push(apunte())
     // Una prueba con su tarjeta guardada: nada pagado todavía.
-    prismaMock.hybridContract.aggregate.mockResolvedValue({ _max: { paidThrough: null } } as any)
-    prismaMock.contratoLocal.aggregate.mockResolvedValue({ _max: { endsAt: null } } as any)
+    prismaMock.contratoLocal.count.mockResolvedValue(0)
+    prismaMock.hybridContract.findMany.mockResolvedValue([] as any)
     await quitarTarjeta(VENUE, 'staff_1', { obligacionId: 'cav_1', revision: 1, keepStaffVenueIds: ['sv_dueña', 'sv_ana'] })
-    expect(mockGuardarQuienSeQueda).toHaveBeenCalledWith(expect.anything(), VENUE, ['sv_dueña', 'sv_ana'], expect.any(Date), null)
+    expect(mockGuardarQuienSeQueda).toHaveBeenCalledWith(expect.anything(), VENUE, ['sv_dueña', 'sv_ana'], expect.any(Date), 0)
     const fecha: Date = mockGuardarQuienSeQueda.mock.calls[0][3]
     expect(fecha.getTime()).toBe(FIN.getTime() + 3 * 24 * 60 * 60 * 1000)
 

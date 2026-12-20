@@ -325,18 +325,25 @@ export type SeleccionPorAplicar =
   | { fuente: 'HIBRIDO'; purchaseId: string; keep: string[] }
 
 /**
- * Dirección b2-s2 r3 (Codex b2-s2 r4 y r5): hasta cuándo tiene PAGADO el negocio: el `paidThrough` más lejano de sus planes con tarjeta
- * (sólo lo escribe la entrega de una factura pagada; un contrato sin pagar lo deja vacío) o el fin más lejano de sus prepagos (nacen al
- * confirmarse el depósito). Las pruebas, cortesías y prórrogas no cuentan: no son un pago de ella. «Quién se queda» lo guarda al elegir y
- * deja de valer si al recortar es mayor: ella pagó otra vez.
+ * Dirección b2-s2 r3 (Codex b2-s2 r4, r5 y r6): cuántos PAGOS lleva el negocio: sus prepagos (nacen al confirmarse el depósito) más las
+ * facturas pagadas de sus suscripciones con plan (`HybridPaymentPeriod`, una fila por factura que nadie borra). Sólo sube: acortar un
+ * prepago no lo baja y una compra sin pagar no lo sube. Las pruebas, cortesías, prórrogas y funciones sueltas no cuentan: no son un pago
+ * de un plan. «Quién se queda» lo guarda al elegir y deja de valer si al recortar es mayor: ella pagó otra vez.
  */
-export async function pagadoHastaDelNegocio(db: Prisma.TransactionClient, venueId: string): Promise<Date | null> {
-  const [tarjeta, prepago] = await Promise.all([
-    db.hybridContract.aggregate({ where: { venueId, planId: { not: null } }, _max: { paidThrough: true } }),
-    db.contratoLocal.aggregate({ where: { venueId, tipo: 'PREPAGO' }, _max: { endsAt: true } }),
+export async function pagosDelNegocio(db: Prisma.TransactionClient, venueId: string): Promise<number> {
+  const [prepagos, conPlan] = await Promise.all([
+    db.contratoLocal.count({ where: { venueId, tipo: 'PREPAGO' } }),
+    // ponytail: tope de 100 suscripciones con plan por negocio (hoy, una o dos); si algún día pasa, contar con SQL.
+    db.hybridContract.findMany({
+      where: { venueId, planId: { not: null } },
+      select: { stripeSubscriptionId: true },
+      distinct: ['stripeSubscriptionId'],
+      take: 100,
+    }),
   ])
-  const fechas = [tarjeta?._max?.paidThrough, prepago?._max?.endsAt].filter((d): d is Date => d instanceof Date)
-  return fechas.length ? new Date(Math.max(...fechas.map(d => d.getTime()))) : null
+  const subs = (conPlan ?? []).map(c => c.stripeSubscriptionId).filter((s): s is string => !!s)
+  const periodos = subs.length ? await db.hybridPaymentPeriod.count({ where: { venueId, stripeSubscriptionId: { in: subs } } }) : 0
+  return (prepagos ?? 0) + (periodos ?? 0)
 }
 
 /**

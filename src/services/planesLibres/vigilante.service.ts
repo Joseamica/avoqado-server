@@ -132,9 +132,11 @@ type Db = Prisma.TransactionClient
  * ¿La selección de «Quién se queda» espera todavía el fin de su plan clásico? Mientras su fecha no llega la aplica ese fin, no el
  * vigilante; una vencida (r8 #4: p. ej. el Pro terminó con una cortesía sin límite vigente) la aplica el recorte de siempre.
  */
-const esperaSuFecha = (p: { scheduledFor?: string } | null | undefined, ahora: Date) => {
+// Codex b2-s2 r6 #2: una elección de «Quitar tarjeta» de planes libres (`ligadaA`) no espera su fecha guardada: la espera es la de 24 h
+// desde que el negocio de verdad perdió el plan (si el SUPERADMIN acortó su prepago, la fecha guardada se quedaría lejos).
+const esperaSuFecha = (p: { scheduledFor?: string; ligadaA?: unknown } | null | undefined, ahora: Date) => {
   const fecha = Date.parse(p?.scheduledFor ?? '')
-  return !!p && Number.isFinite(fecha) && fecha > ahora.getTime()
+  return !!p && !p.ligadaA && Number.isFinite(fecha) && fecha > ahora.getTime()
 }
 
 /**
@@ -365,7 +367,7 @@ export async function vigilarNegocio(venueId: string, ahora: Date = new Date()):
   // Una demo no se recorta: su conversión confirma la prueba y el cambio de estado juntos, y después ajusta el equipo; si ese ajuste no
   // alcanzó a correr, el negocio ya no es demo y lo termina esta pasada (D8 parada 12).
   if (!negocio || DEMO_VENUE_STATUSES.includes(negocio.status)) return false
-  const pendiente = negocio.pendingSeatReconciliation as { scheduledFor?: string } | null | undefined
+  const pendiente = negocio.pendingSeatReconciliation as { scheduledFor?: string; ligadaA?: unknown } | null | undefined
   if ((await perdioCoberturaHaceMenosDeUnDia(prisma, venueId, ahora)) || esperaSuFecha(pendiente, ahora)) return false
   const cap = await topeDeUsuarios(venueId, ahora)
   if (cap === null) return false

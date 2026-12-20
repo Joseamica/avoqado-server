@@ -41,7 +41,7 @@ import {
   lockSeatCap,
 } from '@/services/access/seatCap.service'
 import { contratosNuevosQueMandan } from '@/services/planesLibres/planQueManda'
-import { marcarSeleccionUsada, pagadoHastaDelNegocio, seleccionPorAplicar } from '@/services/planesLibres/contratoLocal.service'
+import { marcarSeleccionUsada, pagosDelNegocio, seleccionPorAplicar } from '@/services/planesLibres/contratoLocal.service'
 import { GRANDFATHER_SELECT, resolveGrandfathered } from '@/services/access/grandfather'
 import { cancelPlan, type CancelPlanInput, type PlanState } from './planState.service'
 import { writeLegacyActivityAuditTx } from '../activityAudit.service'
@@ -58,10 +58,10 @@ export interface PendingSeatReconciliation {
   /** ISO timestamp the selection was captured. */
   createdAt: string
   /**
-   * Planes libres (dirección b2-s2 r3): una elección de «Quitar tarjeta» guarda hasta cuándo tenía pagado el negocio al elegirla
-   * (`pagadoHastaDelNegocio`; `null` si nada). Ver {@link laEleccionSigueVigente}. Sin este campo, la bajada clásica de hoy.
+   * Planes libres (dirección b2-s2 r3): una elección de «Quitar tarjeta» guarda cuántos pagos llevaba el negocio al elegirla
+   * (`pagosDelNegocio`). Ver {@link laEleccionSigueVigente}. Sin este campo, la bajada clásica de hoy.
    */
-  ligadaA?: { pagadoHasta: string | null }
+  ligadaA?: { pagos: number }
 }
 
 /** One row in the downgrade preview: a member the owner may keep or drop. */
@@ -167,7 +167,7 @@ export async function guardarQuienSeQueda(
   venueId: string,
   keepStaffVenueIds: string[],
   scheduledFor: Date | null,
-  pagadoHasta: Date | null,
+  pagos: number,
 ): Promise<void> {
   const keep = Array.from(new Set(keepStaffVenueIds))
   const [rows, owner, currentActive] = await Promise.all([
@@ -182,22 +182,21 @@ export async function guardarQuienSeQueda(
     keepStaffVenueIds: keep,
     scheduledFor: scheduledFor?.toISOString() ?? '',
     createdAt: new Date().toISOString(),
-    ligadaA: { pagadoHasta: pagadoHasta?.toISOString() ?? null },
+    ligadaA: { pagos },
   }
   await db.venue.update({ where: { id: venueId }, data: { pendingSeatReconciliation: pending as unknown as object } })
 }
 
 /**
  * Dirección b2-s2 r3 («lo que elige queda ligado a ese cambio y vence con él», spec §3.3): una elección de «Quitar tarjeta» deja de valer
- * sólo si ella PAGÓ otra vez después de elegir: lo pagado del negocio (`pagadoHastaDelNegocio`) es mayor que al elegir (Codex b2-s2 r4 y
- * r5: un contrato que nace sin pagar, una función suelta, una prórroga, una cortesía o una prueba extendida no lo mueven; retrasan la
- * misma bajada a Gratis). Sin `ligadaA` (la bajada clásica), como hoy, sin consultar nada.
+ * sólo si ella PAGÓ otra vez después de elegir: `pagosDelNegocio` es mayor que al elegir (Codex b2-s2 r4, r5 y r6: un contrato sin pagar,
+ * una función suelta, una prórroga, una cortesía, una prueba extendida o un prepago acortado no lo mueven). Sin `ligadaA` (la bajada
+ * clásica), como hoy, sin consultar nada.
  */
 async function laEleccionSigueVigente(tx: Prisma.TransactionClient, venueId: string, pending: PendingSeatReconciliation): Promise<boolean> {
   if (!pending.ligadaA) return true
-  const ahora = await pagadoHastaDelNegocio(tx, venueId)
-  const antes = pending.ligadaA.pagadoHasta ? new Date(pending.ligadaA.pagadoHasta) : null
-  return !ahora || (!!antes && ahora.getTime() <= antes.getTime())
+  if (typeof pending.ligadaA.pagos !== 'number') return false
+  return (await pagosDelNegocio(tx, venueId)) <= pending.ligadaA.pagos
 }
 
 /**
