@@ -20,7 +20,7 @@
  * Cada negocio cuenta UNA vez por función: en su plan más alto (`planMasAltoWhere`). Los negocios se recorren de 500 en 500 por id;
  * por página, un número fijo de consultas (el resolvedor por lote) y Stripe de 10 en 10.
  */
-import { VenueStatus } from '@prisma/client'
+import { Prisma, VenueStatus } from '@prisma/client'
 import prisma from '../../utils/prismaClient'
 import logger from '../../config/logger'
 import { NotFoundError } from '../../errors/AppError'
@@ -29,6 +29,7 @@ import { repartosPublicados } from '../access/repartosDeLaOferta'
 import { funcionesClasicas, type PlanTier, type RepartoDePlanes, type Repartos } from '../access/repartoDePlanes'
 import { suscripcionPuedeCobrar } from '../stripe.service'
 import { PRODUCTION_VENUE_STATUSES } from '../../lib/venueStatus.constants'
+import { utcTs } from '../../utils/sqlDates'
 
 const PAGINA = 500
 const STRIPE_A_LA_VEZ = 10
@@ -92,6 +93,24 @@ export function diferenciaPorPlan(antes: RepartoDePlanes, despues: RepartoDePlan
 
 const pares = (cambios: CambioDelPlan[], lado: 'gana' | 'pierde'): Par[] =>
   cambios.flatMap(c => c[lado].map(code => ({ plan: c.plan, code })))
+
+/**
+ * P3b (planes libres): cuántos negocios (de los que cuentan) tienen HOY cada plan por un contrato nuevo, local o híbrido v2. Esos
+ * conservan la lista congelada de su contrato: un cambio de funciones del plan no les quita ni les da nada. Una sola consulta.
+ * ponytail: el local cuenta mientras cubre (sin sus 3 días de gracia); si hace falta exacto, el lector único por lotes.
+ */
+export async function titularesPorPlan(planIds: string[], ahora = new Date()): Promise<Map<string, number>> {
+  if (!planIds.length) return new Map()
+  const ids = Prisma.join(planIds)
+  const filas = await prisma.$queryRaw<{ planId: string; n: number }[]>`
+    SELECT x."planId", COUNT(DISTINCT x."venueId")::int AS n FROM (
+      SELECT "planId", "venueId" FROM "ContratoLocal" WHERE "planId" IN (${ids}) AND "endedAt" IS NULL AND "endsAt" > ${utcTs(ahora)}
+      UNION ALL
+      SELECT "planId", "venueId" FROM "HybridContract" WHERE "planId" IN (${ids}) AND "endedAt" IS NULL
+    ) x JOIN "Venue" v ON v."id" = x."venueId" AND v."status"::text IN (${Prisma.join(ESTADOS_QUE_CUENTAN)})
+    GROUP BY x."planId"`
+  return new Map(filas.map(f => [f.planId, f.n]))
+}
 
 /** Recorre de {@link PAGINA} en {@link PAGINA} por id: `leer` trae los que van después de `despuesDe`, en orden y con `take`. */
 async function recorrerPorId<T extends { id: string }>(leer: (despuesDe: string) => Promise<T[]>, hacer: (filas: T[]) => Promise<void>) {

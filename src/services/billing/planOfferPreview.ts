@@ -16,7 +16,14 @@ import { HYBRID_DEPENDENCIES } from '../launchCampaigns/hybridDependencies'
 import { CODIGOS_EDITABLES, planMinimoDe, type PlanTier } from '../access/repartoDePlanes'
 import { FEATURE_CATALOG, type FeatureCategoryKey } from '../../config/featureCatalog'
 import { DESTACADAS_POR_GIRO, type GiroDestacado } from '../../config/destacadasPorGiro'
-import { diferenciaPorPlan, impactoEnLosNegocios, type Alcance, type CambioDelPlan, type PagadaAparte } from './planOfferImpacto'
+import {
+  diferenciaPorPlan,
+  impactoEnLosNegocios,
+  titularesPorPlan,
+  type Alcance,
+  type CambioDelPlan,
+  type PagadaAparte,
+} from './planOfferImpacto'
 import { getDestinatariosDelAlta } from '../superadmin/platformSettings.service'
 import { estadoDelInterruptor } from './interruptorPlanesEditables'
 import { FUNCIONES_EDITABLES_LISTAS } from './funcionesListas'
@@ -125,6 +132,12 @@ export interface FuncionesDeLaVistaPrevia {
    * frenan), pero sus viñetas son texto libre y pueden seguir prometiendo lo que sale: se avisa para que las revisen.
    */
   campanasConVinetasPropias?: { id: string; code: string; name: string; planTier: PlanPagado; pierde: string[] }[]
+  /**
+   * P3b (planes libres): los planes de una v2 (por id, sin Gratis) cuyas funciones cambian, y cuántos negocios los tienen hoy por un
+   * contrato nuevo. Esos conservan la lista congelada de su contrato (ni ganan ni pierden); lo nuevo lo recibe quien contrate desde
+   * que se publique. Quien paga Pro o Premium por la suscripción clásica sigue en `porPlan`, `conservan` y `pierden`.
+   */
+  planesConTitulares?: { plan: string; gana: string[]; pierde: string[]; titulares: number }[]
 }
 
 /** Una función que el editor puede mover entre planes (Task 13). */
@@ -662,7 +675,8 @@ async function funcionesDeLaVistaPrevia(
   const antes = repartoDeDefinicion(vigente)
   const despues = repartoDeDefinicion(nueva)
   const porPlan = diferenciaPorPlan(antes, despues).filter(c => c.gana.length || c.pierde.length)
-  if (!porPlan.length) return undefined
+  const planesConTitulares = await planesV2QueCambian(vigente, nueva)
+  if (!porPlan.length && !planesConTitulares.length) return undefined
   const destacadasQueSeMueven = (Object.entries(DESTACADAS_POR_GIRO) as [GiroDestacado, readonly string[]][]).flatMap(([giro, codes]) =>
     codes.flatMap(code =>
       planMinimoDe(antes, code) === planMinimoDe(despues, code)
@@ -679,7 +693,27 @@ async function funcionesDeLaVistaPrevia(
     destacadasQueSeMueven,
     ...(basico ? { basicoDejaDeVenderse: basico } : {}),
     ...(conVinetas.length ? { campanasConVinetasPropias: conVinetas } : {}),
+    ...(planesConTitulares.length ? { planesConTitulares } : {}),
   }
+}
+
+/** P3b: los planes que ya estaban en la vigente (sin Gratis) cuyas funciones cambian, con sus titulares de hoy. Un plan nuevo ya sale en `cambios`. */
+async function planesV2QueCambian(
+  vigente: CualquierDefinicion,
+  nueva: CualquierDefinicion,
+): Promise<NonNullable<FuncionesDeLaVistaPrevia['planesConTitulares']>> {
+  if (vigente.schemaVersion !== 2 && nueva.schemaVersion !== 2) return []
+  const a = aV2(vigente)
+  const cambios = aV2(nueva).planes.flatMap(p => {
+    const previo = planDe(a, p.id)
+    if (p.id === 'FREE' || !previo) return []
+    const gana = p.features.filter(c => !previo.features.includes(c)).sort()
+    const pierde = previo.features.filter(c => !p.features.includes(c)).sort()
+    return gana.length || pierde.length ? [{ plan: p.id, gana, pierde }] : []
+  })
+  if (!cambios.length) return []
+  const titulares = await titularesPorPlan(cambios.map(c => c.plan))
+  return cambios.map(c => ({ ...c, titulares: titulares.get(c.plan) ?? 0 }))
 }
 
 /** Las LaunchCampaign ACTIVE de un plan que pierde funciones y que escriben sus propias viñetas (las vacías usan las de Avoqado). */
