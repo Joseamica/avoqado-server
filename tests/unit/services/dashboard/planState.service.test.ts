@@ -1234,7 +1234,8 @@ describe('E9 · Tu plan con la tarjeta guardada', () => {
   })
 
   // Ola r3 #6 (coherencia r2 #7): los botones nuevos piden lo mismo que la compra: el interruptor Y una v2 vigente. Con el interruptor
-  // prendido y la v1 (o sin versión del editor, el respaldo), «Tu plan» es el de develop: ningún campo nuevo ni lectura.
+  // prendido y la v1 (o sin versión del editor, el respaldo), «Tu plan» es el de develop: ningún campo nuevo ni lectura (B2-S2: salvo
+  // `modoDelPlan: 'CLASICO'`).
   it.each([
     ['la v1 vigente', () => punteroA('cver3', 3, definicionDePrueba())],
     ['sin versión del editor (el respaldo)', () => null],
@@ -1244,7 +1245,8 @@ describe('E9 · Tu plan con la tarjeta guardada', () => {
     const e = await estado()
     for (const k of ['cobroAlVencer', 'pagoManual', 'botones', 'planDeLaTarjeta', 'subeA', 'mensajeDelCobro', 'cobroFallido'])
       expect(e).not.toHaveProperty(k)
-    expect(e).toEqual(await getPlanState(V, { skipPauseOffer: true, degradar: true }))
+    // B2-S2: sólo dice que es el clásico; lo demás, igual a develop.
+    expect(e).toEqual({ ...(await getPlanState(V, { skipPauseOffer: true, degradar: true })), modoDelPlan: 'CLASICO' })
     expect(prismaMock.cobroAlVencer.findFirst).not.toHaveBeenCalled()
     expect(mockIntentos).not.toHaveBeenCalled()
   })
@@ -1261,6 +1263,26 @@ describe('E9 · Tu plan con la tarjeta guardada', () => {
     ;(prismaMock.planOfferPointer.findUnique as jest.Mock).mockClear()
     expect(await planesLibresPrendidos()).toBe(false)
     expect(prismaMock.planOfferPointer.findUnique).not.toHaveBeenCalled()
+  })
+
+  it('B2-S2 (Codex d3 plan r2 H5): modoDelPlan dice si «Tu plan» es el nuevo, el clásico o no se pudo leer; apagado, no sale', async () => {
+    ;(prismaMock.planOfferPointer.findUnique as jest.Mock).mockResolvedValue(punteroA('cver4', 4, definicionV2DePrueba()))
+    expect((await estado()).modoDelPlan).toBe('LIBRES')
+    ;(prismaMock.planOfferPointer.findUnique as jest.Mock).mockResolvedValue(punteroA('cver3', 3, definicionDePrueba()))
+    const clasico = await estado()
+    expect(clasico.modoDelPlan).toBe('CLASICO')
+    expect(clasico).not.toHaveProperty('botones')
+    ;(prismaMock.planOfferPointer.findUnique as jest.Mock).mockResolvedValue(null)
+    expect((await estado()).modoDelPlan).toBe('CLASICO')
+    // Antes, una lectura que truena se confundía con la v1 (`vigenteV2ParaMostrar` devolvía null).
+    ;(prismaMock.planOfferPointer.findUnique as jest.Mock).mockRejectedValue(new Error('la base no contesta'))
+    const desconocido = await estado()
+    expect(desconocido.modoDelPlan).toBe('DESCONOCIDO')
+    expect(desconocido).not.toHaveProperty('botones')
+    // Sólo quien pinta «Tu plan» lo pide.
+    expect(await getPlanState(V, { skipPauseOffer: true, degradar: true })).not.toHaveProperty('modoDelPlan')
+    mockListos = false
+    expect(await estado()).not.toHaveProperty('modoDelPlan')
   })
 
   it('🔴 una suscripción clásica no pasa por aquí (§3.3): nunca «Pagar con tarjeta», sólo Hablar', async () => {

@@ -87,6 +87,8 @@ export function offerView(row: OfferRow, definition: HybridOfferDefinition, list
     renewalPrice: definition.terms.renewal.kind === 'REPRICE' ? definition.terms.renewal.price : null,
     promotionCycles: definition.terms.promotionCycles,
     includedFeatureCodes: row.includedFeatureCodes,
+    // B2-S2 (Codex d3 plan r2 H5): un plan por su id dice su tope, el mismo que da la compra (`topeDelPlanV2`; null = sin tope).
+    ...(definition.kind === 'PLAN' && definition.planId ? { usuarios: definition.usuarios ?? null } : {}),
   }
 }
 

@@ -299,6 +299,15 @@ describe('get_venue_plan_status · E9 (la tarjeta guardada y «pagado hasta»)',
     expect(parse(await call('v1'))).not.toHaveProperty('pagaDoce')
   })
 
+  it('B2-S2: modoDelPlan dice si «Tu plan» es el nuevo, el clásico o no se pudo leer; sin él, la llave no viene', async () => {
+    for (const modo of ['LIBRES', 'CLASICO', 'DESCONOCIDO'] as const) {
+      getPlanState.mockResolvedValue({ ...base, modoDelPlan: modo })
+      expect(parse(await call('v1')).modoDelPlan).toBe(modo)
+    }
+    getPlanState.mockResolvedValue({ ...base })
+    expect(parse(await call('v1'))).not.toHaveProperty('modoDelPlan')
+  })
+
   it('ola E r4: con el interruptor apagado, ni la llave obligacion (como develop)', async () => {
     mockListos = false
     getPlanState.mockResolvedValue({

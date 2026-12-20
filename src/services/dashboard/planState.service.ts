@@ -36,7 +36,13 @@ import { isLastDiscountedPeriod } from '../billing/ultimoPeriodoConDescuento'
 import { BASIC_PLAN_DEFINITION_WHERE, isBasicPlanDefinition } from '@/services/launchCampaigns/basicPlanAccess'
 import { activeGrantWhere } from '@/services/access/capabilityGrants.service'
 import { numeroDeLaVigente } from '../billing/planOffer'
-import { nombresDeLosPlanes, vigenteV2ParaMostrar, type NombresDeLosPlanes } from '../billing/nombresDeLosPlanes'
+import {
+  modoDeLaOferta,
+  nombresDeLosPlanes,
+  vigenteV2ParaMostrar,
+  type ModoDelPlan,
+  type NombresDeLosPlanes,
+} from '../billing/nombresDeLosPlanes'
 import { exigirCompraNuevaPermitida } from '../billing/cotizacionDeLaOferta'
 import { contratosNuevosQueMandan, finDeGraciaDe, type PlanQueManda } from '@/services/planesLibres/planQueManda'
 import { PLANES_LIBRES_LISTOS } from '@/services/billing/planesLibresListos'
@@ -183,6 +189,11 @@ export interface PlanState {
   cobroAlVencer?: LoDeLaTarjeta['cobroAlVencer']
   pagoManual?: LoDeLaTarjeta['pagoManual']
   botones?: LoDeLaTarjeta['botones']
+  /**
+   * B2-S2 (Codex d3 plan r2 H5): sólo para quien pinta «Tu plan» (`conBotones`) y con el interruptor prendido. LIBRES = la página nueva;
+   * CLASICO = la de hoy (también el negocio grandfathered); DESCONOCIDO = la oferta no se pudo leer. Sin el campo, la de hoy.
+   */
+  modoDelPlan?: ModoDelPlan
   planDeLaTarjeta?: LoDeLaTarjeta['planDeLaTarjeta']
   subeA?: LoDeLaTarjeta['subeA']
   mensajeDelCobro?: LoDeLaTarjeta['mensajeDelCobro']
@@ -556,12 +567,17 @@ export async function getPlanStateYSuscripcion(
 ): Promise<{ planState: PlanState; suscripcion: ResumenDeLaSuscripcionDelPlan | null }> {
   // Ola r3 (revisión, #3): con `stripeTimeoutMs` (el bot), TODO Stripe de esta lectura cabe en ese tiempo, contado desde aquí.
   const stripeHasta = options.stripeTimeoutMs ? Date.now() + options.stripeTimeoutMs : undefined
-  const { conContratosNuevos, ...deHoy } = await estadoClasico(venueId, options)
+  const { conContratosNuevos, ...conMarca } = await estadoClasico(venueId, options)
+  const pideModo = options.conBotones === true && PLANES_LIBRES_LISTOS
   // B4: un negocio grandfathered se queda como hoy (la exención va antes de leer contratos nuevos).
-  if (deHoy.planState.grandfathered) return deHoy
+  if (conMarca.planState.grandfathered)
+    return pideModo ? { ...conMarca, planState: { ...conMarca.planState, modoDelPlan: 'CLASICO' } } : conMarca
   // E9 (Important #3): los botones de «Tu plan» sólo con el interruptor prendido; apagado, «Tu plan» y el MCP quedan como hoy. Ola r3 #6:
-  // y con una v2 vigente (lo mismo que pide la compra, `planesLibresAbiertos`): con la v1 o el respaldo, también como hoy.
-  const conBotones = options.conBotones === true && (await planesLibresPrendidos())
+  // y con una v2 vigente (lo mismo que pide la compra, `planesLibresAbiertos`): con la v1 o el respaldo, también como hoy. B2-S2: lo dice
+  // `modoDelPlan`, que no confunde una lectura fallida con la v1.
+  const modoDelPlan = pideModo ? await modoDeLaOferta() : undefined
+  const deHoy = modoDelPlan ? { ...conMarca, planState: { ...conMarca.planState, modoDelPlan } } : conMarca
+  const conBotones = modoDelPlan === 'LIBRES'
   const ahora = new Date()
   // D8 parada 10 (a): sin la marca del negocio, ni una consulta del plan nuevo: si fallara, «Tu plan» no cargaría con el plan clásico ya
   // calculado (Codex b1b r31 #1). Con botones, Gratis (que compra su primer plan v2) y el clásico también los reciben.

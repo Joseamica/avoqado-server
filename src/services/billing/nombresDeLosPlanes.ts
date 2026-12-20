@@ -31,6 +31,24 @@ export async function vigenteV2ParaMostrar(): Promise<OfertaVigente | null> {
   return v2De(leerLaOferta())
 }
 
+/** B2-S2 (Codex d3 plan r2 H5): qué «Tu plan» pinta. */
+export type ModoDelPlan = 'LIBRES' | 'CLASICO' | 'DESCONOCIDO'
+
+/**
+ * B2-S2: como {@link vigenteV2ParaMostrar}, pero una lectura que truena es `DESCONOCIDO` y no se confunde con la v1 (`CLASICO`). Nunca
+ * lanza.
+ */
+export async function modoDeLaOferta(): Promise<ModoDelPlan> {
+  try {
+    return (await versionQueCobra())?.definition.schemaVersion === 2 ? 'LIBRES' : 'CLASICO'
+  } catch (error) {
+    logger.warn('modoDeLaOferta: no se pudo leer la oferta; «Tu plan» sale como DESCONOCIDO', {
+      error: error instanceof Error ? error.message : String(error),
+    })
+    return 'DESCONOCIDO'
+  }
+}
+
 /**
  * Codex r4 #1: las dos de arriba con UNA sola lectura de la oferta (`getVenuePlanInfo`, que corre en el poll del POS: con la v1
  * lee el puntero una vez, como antes de Planes libres). Cada una conserva su `catch` y su warn.
