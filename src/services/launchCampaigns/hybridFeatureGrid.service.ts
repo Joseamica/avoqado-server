@@ -6,8 +6,6 @@ import { FREE_TIER_CODES, getVenueGrantedFeatureCodes, planDelNegocio } from '@/
 import { elPlanIncluye, repartoVigente, type PlanDelNegocio, type Repartos } from '@/services/access/repartoDePlanes'
 import { resolveGrandfathered } from '@/services/access/grandfather'
 import { PLANES_LIBRES_LISTOS } from '@/services/billing/planesLibresListos'
-import { ofertaVigente } from '@/services/billing/planOffer'
-import { aV2 } from '@/services/billing/planOfferV2'
 import { catalogVersion, conPlanMinimo } from './featureCatalog.service'
 import { bestOffersByProduct, offerView, type BestOffers } from './hybridBestOffer'
 import { hybridOfferDefinition } from './hybridOffer.schema'
@@ -206,9 +204,11 @@ export async function getHybridFeatureGrid(venueId: string): Promise<FeatureGrid
 
 /**
  * Ola r5 (E, coherencia r3 #6): `planesDeLaOferta` por id de plan y, en el plan del que este negocio es titular, la lista de la versión
- * de su contrato (lo que `cotizarPlan` le cotiza), junto al precio público. P1: también si ese plan ya no se vende (retirado u oculto:
- * un plan publicado nunca se borra de la vigente), marcado `fueraDeVenta`; sólo a su titular. Sólo se muestra: si no se puede leer, queda
- * lo que se vende, al precio público.
+ * de su contrato (lo que `cotizarPlan` le cotiza), junto al precio público. P1: siempre con su tope (aunque su publicación sea la de la
+ * venta: un cambio sólo del precio anual reusa la mensual), y también si ese plan ya no se vende (retirado u oculto), marcado
+ * `fueraDeVenta`; sólo a su titular. Los candidatos son los planes que pueden ser suyos (los que nombra su estado y sus contratos con
+ * tarjeta terminados, los de la gracia), nunca el catálogo entero, que sólo crece. Sólo se muestra: si algo no se puede leer, queda lo que
+ * se vende, al precio público.
  */
 async function conSuVersion(
   venueId: string,
@@ -224,16 +224,31 @@ async function conSuVersion(
       import('@/services/planesLibres/pagoManual/cotizacion'),
       import('@/services/planesLibres/compraDePlan.service'),
     ])
-    const [estado, vigente] = await Promise.all([estadoDelPlan(venueId, now), ofertaVigente()])
-    for (const { id } of aV2(vigente.definition).planes) {
-      if (id === 'FREE') continue
+    const [estado, terminados] = await Promise.all([
+      estadoDelPlan(venueId, now),
+      // ponytail: hasta 20 planes distintos de sus contratos con tarjeta terminados (la titular en gracia de
+      // `ofertaDeLaTitular`); más de 20 planes distintos en un mismo negocio no existe hoy.
+      prisma.hybridContract.findMany({
+        where: { venueId, planId: { not: null }, endedAt: { not: null }, ofertaNumero: { not: null } },
+        select: { planId: true },
+        distinct: ['planId'],
+        orderBy: { planId: 'asc' },
+        take: 20,
+      }),
+    ])
+    const candidatos = new Set(
+      [estado.manda.planId, estado.alFin?.planId, estado.obligacion?.planId, ...terminados.map(c => c.planId)].filter(
+        (id): id is string => typeof id === 'string' && id !== 'FREE',
+      ),
+    )
+    for (const id of candidatos) {
       const numero = await ofertaDeLaTitular(prisma, venueId, id, now, estado)
       if (numero === null) continue
       const listas = await listasDeLaVersion(prisma, numero)
       for (const llave of [id, `${id}:YEARLY`]) {
         const publicationId = listas?.[llave]
         const publica = porId[llave]
-        if (typeof publicationId !== 'string' || publicationId === publica?.publicationId) continue
+        if (typeof publicationId !== 'string') continue
         const fila = await prisma.hybridOfferPublication.findFirst({
           where: { id: publicationId },
           select: { campaignId: true, name: true, definition: true, includedFeatureCodes: true },

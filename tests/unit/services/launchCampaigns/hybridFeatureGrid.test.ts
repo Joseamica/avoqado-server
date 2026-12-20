@@ -44,17 +44,8 @@ const mockListas = jest.fn()
 jest.mock('@/services/planesLibres/compraDePlan.service', () => ({
   listasDeLaVersion: (_db: unknown, numero: number) => mockListas(numero),
 }))
-// P1: los planes de la v2 vigente (también los ocultos y retirados: un plan publicado nunca se borra).
-const mockVigente = jest.fn()
-jest.mock('@/services/billing/planOffer', () => ({
-  ...jest.requireActual('@/services/billing/planOffer'),
-  ofertaVigente: (...a: unknown[]) => mockVigente(...a),
-}))
-const vigenteConPlanes = (...ids: string[]) => ({
-  number: 9,
-  respaldo: false,
-  definition: { schemaVersion: 2, planes: ids.map(id => ({ id })) },
-})
+// P1: el estado de una titular de BASICO_2 (su contrato manda).
+const titularDe = (planId: string) => ({ manda: { fuente: 'HIBRIDO', planId, contratoId: 'hc_1' }, alFin: null, obligacion: null })
 import { getHybridFeatureGrid } from '@/services/launchCampaigns/hybridFeatureGrid.service'
 import logger from '@/config/logger'
 
@@ -95,8 +86,8 @@ beforeEach(() => {
   mockTitular.mockReset().mockResolvedValue(null)
   mockEstado.mockReset().mockResolvedValue({ manda: { fuente: 'NINGUNO' }, obligacion: null })
   mockListas.mockReset().mockResolvedValue(null)
-  // La real (lee el puntero de prismaMock), salvo donde la prueba fija una v2.
-  mockVigente.mockReset().mockImplementation(jest.requireActual('@/services/billing/planOffer').ofertaVigente)
+  // P1: sin contratos con tarjeta terminados (los candidatos de la gracia).
+  prismaMock.hybridContract.findMany.mockResolvedValue([])
 })
 afterEach(() => {
   delete process.env.HYBRID_BILLING_ENABLED
@@ -266,8 +257,6 @@ describe('ola r3 #7: lo que da un plan local', () => {
 })
 
 describe('coherencia #7: la cuadrícula con los planes de la v2', () => {
-  beforeEach(() => mockVigente.mockResolvedValue(vigenteConPlanes('FREE', 'BASICO_2', 'PRO', 'PREMIUM')))
-
   it('con `planes` (interruptor prendido y v2): planesDeLaOferta por id de plan; sin él, la llave no viene', async () => {
     const basico = view('pub_basico', 578.84, { kind: 'PLAN' })
     const anual = view('pub_pro_anual', 11588.4, { kind: 'PLAN', planTier: 'PRO' })
@@ -296,6 +285,7 @@ describe('coherencia #7: la cuadrícula con los planes de la v2', () => {
         ['PLAN:PRO', pro],
       ]),
     })
+    mockEstado.mockResolvedValue(titularDe('BASICO_2'))
     mockTitular.mockImplementation(async (planId: string) => (planId === 'BASICO_2' ? 3 : null))
     mockListas.mockImplementation(async (n: number) =>
       n === 3 ? { BASICO_2: 'pub_basico_v3', 'BASICO_2:YEARLY': 'pub_basico_anual_v3' } : null,
@@ -392,31 +382,76 @@ describe('coherencia #7: la cuadrícula con los planes de la v2', () => {
       mockListos = false
     })
 
+    const suya = (publicationId: string, price: number) => ({
+      ...view(publicationId, price, { kind: 'PLAN', name: 'Básico', includedFeatureCodes: ['LOYALTY_PROGRAM'] }),
+      fueraDeVenta: true,
+      suVersion: { ofertaNumero: 3, publicationId, price, includedFeatureCodes: ['LOYALTY_PROGRAM'], usuarios: 3 },
+    })
+
     it('la titular: su plan aparece con precio, intervalo (la llave), funciones y tope de su versión, marcado fuera de venta', async () => {
+      mockEstado.mockResolvedValue(titularDe('BASICO_2'))
       mockTitular.mockImplementation(async (planId: string) => (planId === 'BASICO_2' ? 3 : null))
       const grid = await getHybridFeatureGrid('venue')
-      const suya = (publicationId: string, price: number) => ({
-        ...view(publicationId, price, { kind: 'PLAN', name: 'Básico', includedFeatureCodes: ['LOYALTY_PROGRAM'] }),
-        fueraDeVenta: true,
-        suVersion: { ofertaNumero: 3, publicationId, price, includedFeatureCodes: ['LOYALTY_PROGRAM'], usuarios: 3 },
-      })
       expect(grid.planesDeLaOferta).toEqual({
         PRO: pro,
         BASICO_2: suya('pub_basico_v3', 499),
         'BASICO_2:YEARLY': suya('pub_basico_anual_v3', 4990),
       })
-      expect(mockTitular).toHaveBeenCalledTimes(3) // una vez por plan pagado de la vigente, no por llave
+      // Codex P1 r1 #2: sólo los planes que pueden ser suyos, no el catálogo entero.
+      expect(mockTitular).toHaveBeenCalledTimes(1)
+    })
+
+    it('la titular en su gracia (su contrato con tarjeta ya terminó y su estado no lo nombra) también la ve', async () => {
+      prismaMock.hybridContract.findMany.mockResolvedValue([{ planId: 'BASICO_2' }] as never)
+      mockTitular.mockImplementation(async (planId: string) => (planId === 'BASICO_2' ? 3 : null))
+      expect((await getHybridFeatureGrid('venue')).planesDeLaOferta).toEqual({
+        PRO: pro,
+        BASICO_2: suya('pub_basico_v3', 499),
+        'BASICO_2:YEARLY': suya('pub_basico_anual_v3', 4990),
+      })
+      expect(prismaMock.hybridContract.findMany).toHaveBeenCalledWith(
+        expect.objectContaining({ where: expect.objectContaining({ venueId: 'venue', endedAt: { not: null } }), take: 20 }),
+      )
+    })
+
+    it('(Codex P1 r1 #1) su publicación es la que se vende (sólo cambió el precio anual): igual recibe su versión con su tope', async () => {
+      const mismaQueLaSuya = view('pub_basico_v3', 499, { kind: 'PLAN' })
+      bestOffers.mockResolvedValue({
+        ...offers([]),
+        planes: new Map([
+          ['PLAN:PRO', pro],
+          ['PLAN:BASICO_2', mismaQueLaSuya],
+        ]),
+      })
+      mockEstado.mockResolvedValue(titularDe('BASICO_2'))
+      mockTitular.mockImplementation(async (planId: string) => (planId === 'BASICO_2' ? 3 : null))
+      mockListas.mockImplementation(async (n: number) => (n === 3 ? { BASICO_2: 'pub_basico_v3' } : null))
+      expect((await getHybridFeatureGrid('venue')).planesDeLaOferta).toEqual({
+        PRO: pro,
+        BASICO_2: {
+          ...mismaQueLaSuya,
+          suVersion: {
+            ofertaNumero: 3,
+            publicationId: 'pub_basico_v3',
+            price: 499,
+            includedFeatureCodes: ['LOYALTY_PROGRAM'],
+            usuarios: 3,
+          },
+        },
+      })
     })
 
     it('otro negocio (no es titular): el plan que ya no se vende no aparece', async () => {
       mockTitular.mockResolvedValue(null)
       expect((await getHybridFeatureGrid('venue')).planesDeLaOferta).toEqual({ PRO: pro })
+      expect(mockTitular).not.toHaveBeenCalled()
       expect(prismaMock.hybridOfferPublication.findFirst).not.toHaveBeenCalled()
     })
 
-    it('sin poder leer la oferta vigente: sólo lo que se vende, sin su versión (sólo se muestra)', async () => {
+    it('si no se pueden leer sus contratos: sólo lo que se vende, sin su versión (sólo se muestra)', async () => {
+      mockEstado.mockResolvedValue(titularDe('BASICO_2'))
       mockTitular.mockImplementation(async (planId: string) => (planId === 'BASICO_2' ? 3 : null))
-      mockVigente.mockRejectedValue(new Error('SIN_PUNTERO'))
+      prismaMock.hybridContract.findMany.mockRejectedValue(new Error('DB'))
       expect((await getHybridFeatureGrid('venue')).planesDeLaOferta).toEqual({ PRO: pro })
     })
   })
