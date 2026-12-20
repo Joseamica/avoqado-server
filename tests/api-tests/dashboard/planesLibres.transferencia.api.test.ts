@@ -176,7 +176,7 @@ describe('transferencia — «Pagar por transferencia» (POST /)', () => {
   })
 
   it('B2-S2: sin motivo llega al servicio (el motivo lo decide el SERVIDOR)', async () => {
-    const { motivo: _m, ...sinMotivo } = INSTRUIR
+    const sinMotivo = { planId: INSTRUIR.planId, opcion: INSTRUIR.opcion }
     const res = await api().post(BASE).set(como()).send(sinMotivo)
     expect(res.status).toBe(409)
     expect(mockInstruir).toHaveBeenCalledWith(VENUE, 'user_test', sinMotivo)

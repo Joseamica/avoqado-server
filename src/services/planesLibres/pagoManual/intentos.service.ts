@@ -209,7 +209,7 @@ export async function avisarPago(
   let nuevo: Awaited<ReturnType<typeof registrarAviso>>
   for (let vez = 1; ; vez++) {
     try {
-      nuevo = await registrarAviso(venueId, staffId, i, archivoPath, folioNuevo())
+      nuevo = await registrarAviso(venueId, staffId, i, { path: archivoPath, mimeType: archivo.mimeType }, folioNuevo())
       break
     } catch (e) {
       if (!esP2002(e)) throw e
@@ -226,7 +226,7 @@ export async function avisarPago(
 }
 
 /** En una transacción: a qué intento va (r7 #9), el comprobante y su `ActivityLog`. */
-function registrarAviso(venueId: string, staffId: string, i: AvisoDeLaDuena, archivoPath: string, folio: string) {
+function registrarAviso(venueId: string, staffId: string, i: AvisoDeLaDuena, guardado: { path: string; mimeType: string }, folio: string) {
   return prisma.$transaction(async tx => {
     // Se ordena con el CAS de C6 en la fila del intento; uno resuelto o ligado no se reabre.
     const tocados = i.intentoId
@@ -244,8 +244,8 @@ function registrarAviso(venueId: string, staffId: string, i: AvisoDeLaDuena, arc
         venueId,
         intentoId: intento.id,
         clientKey: i.clientKey,
-        archivoPath,
-        mimeType: archivo.mimeType,
+        archivoPath: guardado.path,
+        mimeType: guardado.mimeType,
         montoCents: i.montoCents,
         banco: i.banco,
         cuentaOrigen: i.cuentaOrigen,
