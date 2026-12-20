@@ -14,6 +14,7 @@ import { LECTURA_ACOTADA } from '@/services/billing/tarjetaQueCobraria'
 import { aV2, planDe } from '@/services/billing/planOfferV2'
 import { fechaCorta } from '@/services/depositos/depositos.service'
 import type { PlanOrigin } from '@/services/dashboard/planState.service'
+import { listaDelApunte } from './cobroAlVencer/tarjeta.service'
 import { cuentaParaTransferir, misIntentos, type IntentoParaLaDuena } from './pagoManual/intentos.service'
 import { sugerenciaDeSubida } from './toques.service'
 import { estadoDelPlan, type ObligacionDeCobro, type PlanQueManda } from './planQueManda'
@@ -63,6 +64,13 @@ export interface LoDeLaTarjeta {
    * TERMINA la cobertura (ruling #9; `/preparar` sólo acepta `loQueVence(...).alFin.planId`), o el de la mensual viva. Null desde Gratis.
    */
   planDeLaTarjeta: { planId: string; planName: string } | null
+  /**
+   * B2-S2 (Codex d3 plan r1 #3, #4): por dónde se paga «Paga 12 meses»; no nulo justo cuando `botones` lo trae. APUNTE: `POST …/plan/
+   * tarjeta/intervalo`, con el anual de la versión del apunte (`importeCents`, el que cobra); COMPRA: cotizar el anual de su plan (su
+   * mensual viva); GUARDAR: guardar la tarjeta para el anual; PAGAR_HOY: comprar hoy el anual. En las tres últimas el importe lo da su
+   * propia vista previa.
+   */
+  pagaDoce: { via: 'APUNTE' | 'COMPRA' | 'GUARDAR' | 'PAGAR_HOY'; planId: string; planName: string; importeCents: number | null } | null
   subeA: { planId: string; planName: string } | null
   mensajeDelCobro: string | null
   /**
@@ -148,6 +156,7 @@ export async function loDeLaTarjeta(
       pagoManual: { transferenciaDisponible: !!clabe, intentos, conTarjetaAutomatica: null },
       botones: ['HABLAR'],
       planDeLaTarjeta: null,
+      pagaDoce: null,
       subeA: null,
       mensajeDelCobro: null,
       cobroFallido: null,
@@ -173,7 +182,15 @@ export async function loDeLaTarjeta(
 
   let primero: BotonDeTuPlan | null = null
   const despues: BotonDeTuPlan[] = []
-  let doce = false
+  let pagaDoce: LoDeLaTarjeta['pagaDoce'] = null
+  // El anual de la versión del apunte (lo que cobraría `cambiarIntervalo`); sin él, «Paga 12 meses» no se ofrece. Sólo muestra: nunca lanza.
+  const anualDelApunte =
+    conApunte && ob?.estado === 'AL_DIA' && conApunte.intervalo === 'MONTHLY'
+      ? await listaDelApunte(prisma, conApunte, 'YEARLY').catch(error => {
+          logger.warn('Tu plan: sin el anual de la versión del apunte', { venueId, error })
+          return null
+        })
+      : null
   let noPudimosCobrar = false
   let tarjetaAutomatica = false
   let conTarjetaAutomatica: string | null = null
@@ -188,7 +205,8 @@ export async function loDeLaTarjeta(
 
   if (ob?.tipo === 'APUNTE') {
     if (ob.estado === 'AL_DIA') {
-      doce = ob.intervalo === 'MONTHLY' && anual(ob.planId)
+      if (anualDelApunte)
+        pagaDoce = { via: 'APUNTE', planId: ob.planId, planName: nombreDelApunte as string, importeCents: anualDelApunte.importeCents }
       despues.push('QUITAR_TARJETA')
       // «Cambiar tarjeta» conserva el plan del apunte (b1e r2 #4), aunque una cortesía de otro plan termine la cobertura; sólo antes del
       // fin (Important #2): `/preparar` lo vuelve a decidir.
@@ -215,8 +233,8 @@ export async function loDeLaTarjeta(
         despues.push('QUITAR_TARJETA')
         conTarjetaAutomatica = MENSAJE_CON_TARJETA_AUTOMATICA
         if (ob.intervalo === 'MONTHLY' && anual(ob.planId)) {
-          doce = true
           planDeLaTarjeta = { planId: ob.planId, planName: nuevo.contratoId === ob.id ? nuevo.planName : nombreDe(ob.planId) }
+          pagaDoce = { via: 'COMPRA', ...planDeLaTarjeta, importeCents: null }
         }
       } else if (ob.estado === 'COBRANDO') {
         // Ola r5 (revisión r4, Minor 5): su periodo terminó y Stripe todavía no intenta (o no ha dicho que falló): se está cobrando.
@@ -241,8 +259,9 @@ export async function loDeLaTarjeta(
       // Sin tarjeta viva: se guarda para el fin (R34) o, vencido, se paga hoy. Del plan que TERMINA la cobertura (ruling #9, como los
       // correos de D): con una cortesía sobre un prepago, el del prepago. Sólo se muestra: el lector degrada.
       primero = enGracia ? 'PAGAR_CON_TARJETA' : 'GUARDAR_TARJETA'
-      doce = anual(alFin?.planId)
       if (alFin?.planId) planDeLaTarjeta = { planId: alFin.planId, planName: alFin.planName }
+      if (alFin?.planId && anual(alFin.planId))
+        pagaDoce = { via: enGracia ? 'PAGAR_HOY' : 'GUARDAR', planId: alFin.planId, planName: alFin.planName, importeCents: null }
     }
   }
 
@@ -263,7 +282,7 @@ export async function loDeLaTarjeta(
     ...(clabe && !cobrando ? (['TRANSFERENCIA'] as const) : []),
     ...(cobrando ? [] : (['YA_TE_PAGUE'] as const)),
     'HABLAR',
-    ...(doce ? (['PAGA_12_MESES'] as const) : []),
+    ...(pagaDoce ? (['PAGA_12_MESES'] as const) : []),
     ...(subeA ? (['SUBE_A'] as const) : []),
     ...despues,
   ]
@@ -302,6 +321,7 @@ export async function loDeLaTarjeta(
     },
     botones,
     planDeLaTarjeta,
+    pagaDoce,
     subeA,
     mensajeDelCobro,
     cobroFallido,

@@ -500,6 +500,25 @@ export async function quitarTarjeta(venueId: string, staffId: string): Promise<{
 }
 
 /**
+ * La lista de `intervalo` de la MISMA versión que guardó el apunte (Codex b1e r1 #3: nunca «una que liste su publicación», que puede ser una
+ * más nueva que reusó la mensual y cambió el anual) y su importe con IVA; null si esa versión ya no tiene la lista del apunte o no tiene la
+ * del otro intervalo. La cobra `cambiarIntervalo` y la enseña «Tu plan» en `pagaDoce` (B2-S2): la misma cuenta.
+ */
+export async function listaDelApunte(
+  db: Db,
+  apunte: Pick<CobroAlVencer, 'ofertaNumero' | 'planId' | 'intervalo' | 'publicationId'>,
+  intervalo: Intervalo,
+): Promise<{ publicationId: string; importeCents: number } | null> {
+  const numero = apunte.ofertaNumero
+  const ids = numero ? await listasDeLaVersion(db, numero) : null
+  const publicationId = ids?.[claveDeLaLista(apunte.planId, intervalo)]
+  if (!numero || ids?.[claveDeLaLista(apunte.planId, apunte.intervalo as Intervalo)] !== apunte.publicationId) return null
+  if (typeof publicationId !== 'string') return null
+  const plan = planDePagoDe((await ofertaPorNumero(numero, db)).definition, apunte.planId)
+  return { publicationId, importeCents: plan[intervalo === 'YEARLY' ? 'annual' : 'monthly'].grossCents }
+}
+
+/**
  * «Paga 12 meses» (o cada mes) con prueba o prepago (R34): el apunte PENDIENTE pasa al otro intervalo en su misma fila (la publicación
  * de ese intervalo, su importe y `revision + 1`), con la misma tarjeta y el mismo SetupIntent. Sube la revisión del negocio.
  * Ola r6 (C, Codex b1e r4 #3): sólo el apunte y la revisión que vio la dueña (como «Cambiar tarjeta»); si no, 409 y nada cambia.
@@ -520,16 +539,9 @@ export async function cambiarIntervalo(
     const venue = await tx.venue.findUnique({ where: { id: venueId }, select: { timezone: true } })
     const fin = await fechaDelCobro(venueId, ahora, tx)
     if (apunte.intervalo === intervalo) return { apunte, mensaje: mensajeDeCobro(fin, venue?.timezone ?? null) }
-    // La otra lista de la MISMA versión que guardó el apunte (Codex b1e r1 #3): nunca «una que liste su publicación», que puede ser una
-    // más nueva que reusó la mensual y cambió el anual.
-    const numero = apunte.ofertaNumero
-    const ids = numero ? await listasDeLaVersion(tx, numero) : null
-    const publicationId = ids?.[claveDeLaLista(apunte.planId, intervalo)]
-    if (!numero || ids?.[claveDeLaLista(apunte.planId, apunte.intervalo as Intervalo)] !== apunte.publicationId)
-      throw planNoDisponible(apunte.planId)
-    if (typeof publicationId !== 'string') throw planNoDisponible(apunte.planId)
-    const plan = planDePagoDe((await ofertaPorNumero(numero, tx)).definition, apunte.planId)
-    const importeCents = plan[intervalo === 'YEARLY' ? 'annual' : 'monthly'].grossCents
+    const lista = await listaDelApunte(tx, apunte, intervalo)
+    if (!lista) throw planNoDisponible(apunte.planId)
+    const { publicationId, importeCents } = lista
     const nuevo = await tx.cobroAlVencer.update({
       where: { id: apunte.id },
       data: { intervalo, publicationId, importeCents, revision: { increment: 1 } },

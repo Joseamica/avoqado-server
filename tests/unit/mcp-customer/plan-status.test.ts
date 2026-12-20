@@ -280,6 +280,25 @@ describe('get_venue_plan_status · E9 (la tarjeta guardada y «pagado hasta»)',
     expect(parse(await call('v1'))).toMatchObject({ obligacion: null })
   })
 
+  it('B2-S2: pagaDoce dice por dónde se pagan 12 meses, con el importe en pesos con IVA si ya se sabe', async () => {
+    getPlanState.mockResolvedValue({
+      ...base,
+      pagadoHasta: FIN,
+      pagaDoce: { via: 'APUNTE', planId: 'PRO', planName: 'Pro', importeCents: 1158840 },
+    })
+    expect(parse(await call('v1')).pagaDoce).toEqual({ via: 'APUNTE', planId: 'PRO', planName: 'Pro', importe: 11588.4 })
+    getPlanState.mockResolvedValue({
+      ...base,
+      pagadoHasta: FIN,
+      pagaDoce: { via: 'COMPRA', planId: 'PRO', planName: 'Pro', importeCents: null },
+    })
+    expect(parse(await call('v1')).pagaDoce).toEqual({ via: 'COMPRA', planId: 'PRO', planName: 'Pro', importe: null })
+    getPlanState.mockResolvedValue({ ...base, pagadoHasta: FIN, pagaDoce: null })
+    expect(parse(await call('v1'))).toMatchObject({ pagaDoce: null })
+    getPlanState.mockResolvedValue({ ...base })
+    expect(parse(await call('v1'))).not.toHaveProperty('pagaDoce')
+  })
+
   it('ola E r4: con el interruptor apagado, ni la llave obligacion (como develop)', async () => {
     mockListos = false
     getPlanState.mockResolvedValue({
