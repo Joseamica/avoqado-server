@@ -6,9 +6,20 @@
  */
 import { Prisma } from '@prisma/client'
 import { prismaMock } from '@tests/__helpers__/setup'
+
+const mockEstado = jest.fn()
+jest.mock('@/services/planesLibres/planQueManda', () => ({
+  ...jest.requireActual('@/services/planesLibres/planQueManda'),
+  estadoDelPlan: (...a: unknown[]) => mockEstado(...a),
+}))
 import logger from '@/config/logger'
-import { definicionDePrueba } from '@tests/__helpers__/planOfferFixtures'
-import { PAGE_SIZE, versionesConResultados } from '@/services/billing/planOfferVersionsReport'
+import { definicionDePrueba, definicionV2DePrueba } from '@tests/__helpers__/planOfferFixtures'
+import {
+  PAGE_SIZE,
+  resultadoDeHoySql,
+  sucursalesConCobroRechazadoV2,
+  versionesConResultados,
+} from '@/services/billing/planOfferVersionsReport'
 import { versiones as rutaDeVersiones } from '@/controllers/superadmin/planOffer.controller'
 
 const NOW = new Date('2026-12-20T12:00:00.000Z')
@@ -32,6 +43,7 @@ function cumple(v: VersionFalsa, where: any = {}): boolean {
   if (where.status?.in && !where.status.in.includes(v.status)) return false
   if (where.number && 'not' in where.number && where.number.not === null && v.number === null) return false
   if (where.number?.gt !== undefined && !(v.number !== null && v.number > where.number.gt)) return false
+  if (where.number?.equals !== undefined && v.number !== where.number.equals) return false
   if (where.publishedAt && 'not' in where.publishedAt && where.publishedAt.not === null && v.publishedAt === null) return false
   return true
 }
@@ -71,6 +83,9 @@ beforeEach(() => {
   )
   prismaMock.planOfferPointer.findUnique.mockResolvedValue({ currentVersion: { number: 12 } })
   prismaMock.crmTeam.findUnique.mockResolvedValue(null)
+  // Sin sucursales con un cobro rechazado reciente (Codex b2-s1 r2 #5).
+  prismaMock.venue.findMany.mockResolvedValue([])
+  mockEstado.mockReset()
   prismaMock.staff.findMany.mockImplementation(async ({ where }: any) =>
     [
       { id: 'staff-semilla', firstName: 'Ana', lastName: 'Semilla' },
@@ -148,11 +163,53 @@ describe('versionesConResultados', () => {
   it('la oferta que se veía: nombres, en venta, tarjeta, días de prueba y el mensual sin IVA de cada plan', async () => {
     const r = await versionesConResultados({ page: 1, now: NOW })
     const v4 = r.versiones.find(v => v.number === 4)!
-    expect(v4.oferta).toEqual({
+    expect(v4.oferta).toMatchObject({
       FREE: { displayName: 'Gratis' },
       PRO: { displayName: 'Pro', onSale: true, requiresCard: true, trialDays: 30, monthlyNetCents: 80200 },
       PREMIUM: { displayName: 'Premium', onSale: true, requiresCard: true, trialDays: 30, monthlyNetCents: 169900 },
     })
+  })
+
+  it('P4 (planes libres): una v2 lista TODOS sus planes, en su orden y con su estado; Gratis sin precio; los de siempre se quedan', async () => {
+    const def = definicionV2DePrueba()
+    def.planes.find(p => p.id === 'PRO')!.estado = 'OCULTO'
+    todas.find(v => v.number === 4)!.definition = def
+    const v4 = (await versionesConResultados({ page: 1, now: NOW })).versiones.find(v => v.number === 4)!
+    expect(v4.oferta!.planes).toEqual([
+      {
+        id: 'FREE',
+        displayName: 'Gratis',
+        rango: 0,
+        estado: 'EN_VENTA',
+        usuarios: 2,
+        monthlyNetCents: null,
+        requiresCard: null,
+        trialDays: null,
+      },
+      {
+        id: 'BASICO_2',
+        displayName: 'Básico',
+        rango: 1,
+        estado: 'EN_VENTA',
+        usuarios: 3,
+        monthlyNetCents: 49900,
+        requiresCard: false,
+        trialDays: 30,
+      },
+      expect.objectContaining({ id: 'PRO', estado: 'OCULTO', usuarios: null, requiresCard: true }),
+      expect.objectContaining({ id: 'PREMIUM', estado: 'EN_VENTA' }),
+    ])
+    // La pantalla de hoy sigue leyendo Pro y Premium (un Pro oculto no está a la venta).
+    expect(v4.oferta!.PRO.onSale).toBe(false)
+  })
+
+  it('P4: los conteos traen cada plan pagado por su id', async () => {
+    prismaMock.$queryRaw.mockResolvedValue([
+      { number: 12, resultado: 'PAGA_PLAN:BASICO_2', n: 2 },
+      { number: 12, resultado: 'PAGA_PRO', n: 1 },
+    ])
+    const v12 = (await versionesConResultados({ page: 1, now: NOW })).versiones.find(v => v.number === 12)!
+    expect(v12.pagan).toEqual({ total: 3, pro: 1, premium: 0, porPlan: { BASICO_2: 2, PRO: 1 } })
   })
 
   it('una versión PASADA que no se puede leer NO tumba la tabla: sale con `oferta: null` y sus conteos, y la alerta no dice que no se vende', async () => {
@@ -201,5 +258,55 @@ describe('GET /versions (controlador)', () => {
     expect(json.success).toBe(true)
     expect(json.data).toMatchObject({ page: 1, total: 12, pageSize: 10 })
     expect(json.data.versiones).toHaveLength(10)
+  })
+})
+
+describe('Codex b2-s1 r2 #5: el cobro v2 rechazado sale del estado común, no del aviso solo', () => {
+  it('sólo pregunta por las candidatas con la marca; cuenta FALLO y REVISAR, no un rechazo ya resuelto ni una que no se pudo leer', async () => {
+    prismaMock.venue.findMany.mockResolvedValue([{ id: 'falla' }, { id: 'revisar' }, { id: 'resuelto' }, { id: 'rota' }] as never)
+    const porSucursal: Record<string, unknown> = {
+      falla: { obligacion: { estado: 'FALLO' } },
+      revisar: { obligacion: { estado: 'REVISAR' } },
+      // Guardó otra tarjeta tras el rechazo: lo que se le cobra está al día.
+      resuelto: { obligacion: { estado: 'AL_DIA' } },
+    }
+    mockEstado.mockImplementation(async (venueId: string) => {
+      if (venueId === 'rota') throw new Error('base caída')
+      return porSucursal[venueId]
+    })
+    expect((await sucursalesConCobroRechazadoV2(NOW)).sort()).toEqual(['falla', 'revisar'])
+    const consulta = prismaMock.venue.findMany.mock.calls[0][0] as any
+    expect(consulta.where.conContratosNuevos).toBe(true)
+    expect(consulta.take).toBeGreaterThan(0)
+    expect(mockEstado).toHaveBeenCalledWith('falla', NOW, expect.anything(), { degradar: true })
+  })
+
+  it('Codex r3 #5: la ventana cubre el día LOCAL del aviso (rechazo el 1-ene 23:30 en CDMX, consulta el 4-ene 22:30, aún en gracia)', async () => {
+    // 4-ene 22:30 CDMX = 5-ene 04:30 UTC. El aviso se guarda con el día local de su fin: 1-ene a medianoche UTC.
+    const consulta = new Date('2027-01-05T04:30:00.000Z')
+    await sucursalesConCobroRechazadoV2(consulta)
+    const where = (prismaMock.venue.findMany.mock.calls[0][0] as any).where
+    const [aviso, apunte] = where.OR
+    const desde: Date = aviso.avisosDelPlan.some.paraFecha.gte
+    expect(desde.getTime()).toBeLessThanOrEqual(new Date('2027-01-01T00:00:00.000Z').getTime())
+    // El apunte también por fecha: uno viejo que se quedó en FALLO ya no ocupa lugar (r3 #6).
+    expect(apunte.cobrosAlVencer.some).toMatchObject({ estado: { in: ['FALLO', 'REVISAR'] }, updatedAt: { gte: desde } })
+  })
+
+  it('Codex r3 #6: sin tope que tire candidatas; las lee por cursor hasta acabar', async () => {
+    const pagina = (desde: number, n: number) => Array.from({ length: n }, (_, i) => ({ id: `c${String(desde + i).padStart(4, '0')}` }))
+    prismaMock.venue.findMany.mockResolvedValueOnce(pagina(0, 500) as never).mockResolvedValueOnce(pagina(500, 3) as never)
+    mockEstado.mockResolvedValue({ obligacion: { estado: 'FALLO' } } as never)
+    expect(await sucursalesConCobroRechazadoV2(NOW)).toHaveLength(503)
+    const segunda = prismaMock.venue.findMany.mock.calls[1][0] as any
+    expect(segunda.where.id).toEqual({ gt: 'c0499' })
+    expect(segunda.take).toBe(500)
+  })
+
+  it('sin candidatas no lee el estado común, y el SQL no marca a nadie', async () => {
+    expect(await sucursalesConCobroRechazadoV2(NOW)).toEqual([])
+    expect(mockEstado).not.toHaveBeenCalled()
+    expect(resultadoDeHoySql(NOW).sql).toContain('FALSE')
+    expect(resultadoDeHoySql(NOW, undefined, ['v1']).values).toContainEqual(['v1'])
   })
 })

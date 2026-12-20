@@ -8,7 +8,7 @@
  */
 import prisma from '@/utils/prismaClient'
 import { endLapsedHybridContracts } from '@/services/launchCampaigns/hybridSeats'
-import { cotizar, finPagado, titularHibridaEnGracia } from '@/services/planesLibres/pagoManual/cotizacion'
+import { cotizar, finPagado, planesConGraciaHibrida, titularHibridaEnGracia } from '@/services/planesLibres/pagoManual/cotizacion'
 import { planQueManda, tierDeLasAppsViejas } from '@/services/planesLibres/planQueManda'
 import { getVenueSeatCap } from '@/services/access/seatCap.service'
 import { definicionV2DePrueba } from '../../__helpers__/planOfferFixtures'
@@ -228,6 +228,9 @@ describe('titular híbrida', () => {
 
     // En sus 3 días sigue siendo la titular: cotiza con SU versión.
     expect(await titularHibridaEnGracia(prisma, v, 'PRO', ahora)).toEqual({ contratoId: planId, ofertaNumero: OFERTA })
+    // B2 P1 (Codex r2): la cuadrícula encuentra ese plan con la misma regla, filtrada en la base.
+    expect(await planesConGraciaHibrida(prisma, v, ahora)).toEqual(['PRO'])
+    expect(await planesConGraciaHibrida(prisma, v, new Date(fin.getTime() + 3 * DIA + 60_000))).toEqual([])
     expect(await renovar(v, ahora)).toMatchObject({ ofertaNumero: OFERTA, fuente: 'DERECHO_DE_TITULAR', importeCents: PRO_MES })
     expect(await renovar(v, new Date(fin.getTime() + 3 * DIA - 60_000))).toMatchObject({ ofertaNumero: OFERTA })
     // Otro plan no le da derecho.
@@ -255,6 +258,9 @@ describe('titular híbrida', () => {
     // La gracia del plan es la de SU último periodo, no la del periodo de la función de la misma suscripción.
     expect(await titularHibridaEnGracia(prisma, v, 'PRO', ahora)).toEqual({ contratoId: planId, ofertaNumero: OFERTA })
     expect(await titularHibridaEnGracia(prisma, v, 'PRO', new Date(fin.getTime() + 3 * DIA + 60_000))).toBeNull()
+    // B2 P1: el periodo de la función (que nombra a SU contrato, sin plan) no alarga la gracia del plan en la cuadrícula.
+    expect(await planesConGraciaHibrida(prisma, v, ahora)).toEqual(['PRO'])
+    expect(await planesConGraciaHibrida(prisma, v, new Date(fin.getTime() + 3 * DIA + 60_000))).toEqual([])
     await expect(renovar(v, new Date(fin.getTime() + 3 * DIA + 60_000))).rejects.toMatchObject(sinDerecho)
   })
 })

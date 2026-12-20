@@ -9,6 +9,7 @@
  * Sólo lee: no escribe ni toma candados.
  */
 import { Prisma, type PrismaClient } from '@prisma/client'
+import { utcTs } from '@/utils/sqlDates'
 import { BadRequestError, ConflictError } from '@/errors/AppError'
 import { ofertaPorNumero, ofertaVigente, type OfertaVigente } from '@/services/billing/planOffer'
 import { planDePagoDe, planDisponibleParaVender, type PlanDePagoDeLaVersion } from '@/services/billing/planOfferV2'
@@ -272,6 +273,21 @@ export async function otroPrepagoVivo(
     select: { id: true, startsAt: true, endsAt: true },
   })
   return otro ? { contratoId: otro.id, startsAt: otro.startsAt, endsAt: otro.endsAt } : null
+}
+
+/**
+ * B2 P1 (Codex r2): los planes de los que este negocio puede ser titular híbrida en gracia (`titularHibridaEnGracia`): los de sus
+ * contratos con tarjeta ya cerrados cuyo periodo pagado (sin revertir y que nombra al contrato) terminó hace menos de `GRACIA_DIAS`.
+ * Los filtra Postgres; la ventana de la gracia los deja en un puñado y no hace falta tope.
+ */
+export async function planesConGraciaHibrida(db: Db, venueId: string, ahora: Date): Promise<string[]> {
+  const filas = await db.$queryRaw<{ planId: string }[]>`
+    SELECT DISTINCT c."planId" FROM "HybridContract" c
+    JOIN "HybridPaymentPeriod" p ON p."venueId" = c."venueId" AND p."stripeSubscriptionId" = c."stripeSubscriptionId"
+    WHERE c."venueId" = ${venueId} AND c."planId" IS NOT NULL AND c."endedAt" IS NOT NULL AND c."ofertaNumero" IS NOT NULL
+      AND p."revertidoAt" IS NULL AND p."endsAt" > ${utcTs(new Date(ahora.getTime() - GRACIA_MS))}
+      AND p."composition" @> jsonb_build_array(jsonb_build_object('contractId', c."id"))`
+  return filas.map(f => f.planId)
 }
 
 /**

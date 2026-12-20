@@ -60,7 +60,7 @@ export function eligibleOffersSql(
         SELECT 1 FROM "HybridCampaign" l WHERE l.purpose = 'LIST' AND l.status = 'ACTIVE' AND l."listProductKey" = ${key}))`
 }
 
-interface OfferRow {
+export interface OfferRow {
   campaignId: string
   publicationId: string
   name: string
@@ -69,7 +69,7 @@ interface OfferRow {
   productKey: ProductKey
 }
 
-function offerView(row: OfferRow, definition: HybridOfferDefinition, listPrice: number | null): FeatureGridOffer {
+export function offerView(row: OfferRow, definition: HybridOfferDefinition, listPrice: number | null): FeatureGridOffer {
   return {
     publicationId: row.publicationId,
     campaignId: row.campaignId,

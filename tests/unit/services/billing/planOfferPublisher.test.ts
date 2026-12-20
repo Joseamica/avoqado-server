@@ -77,9 +77,11 @@ jest.mock('@/services/access/repartosDeLaOferta', () => ({
 // F2 Task 13: lo que lee negocios (acceso efectivo y Stripe) tiene su prueba contra Postgres
 // (plan-offer.vista-previa-funciones.integration); aquí se simula y se prueba el cableado de la vista previa.
 const mockImpacto = jest.fn()
+const mockTitulares = jest.fn(async (..._a: unknown[]) => new Map<string, number>())
 jest.mock('@/services/billing/planOfferImpacto', () => ({
   ...jest.requireActual('@/services/billing/planOfferImpacto'),
   impactoEnLosNegocios: (...a: unknown[]) => mockImpacto(...a),
+  titularesPorPlan: (...a: unknown[]) => mockTitulares(...a),
 }))
 
 // Planes libres C2 (Fallo #10): el estreno del registro de depósitos va en la transacción que publica la v2. Su lógica (candado,
@@ -285,6 +287,7 @@ beforeEach(() => {
   mockRegla.mockReset().mockResolvedValue(undefined)
   mockRunNow.mockReset().mockResolvedValue(null)
   mockImpacto.mockReset().mockResolvedValue({ conservan: [], pierden: [], pagadasAparte: [] })
+  mockTitulares.mockReset().mockResolvedValue(new Map())
 })
 
 afterEach(() => {
@@ -1892,6 +1895,25 @@ describe('Planes libres A6: publicar una v2 (todo o nada) y la liga de un plan o
       details: { issues: [{ path: 'planes.BASICO_2.trialDays', message: expect.any(String) }] },
     })
     expect(base.llamadasA('planOfferVersion', 'create')).toHaveLength(0)
+  })
+
+  it('P3b: con funciones distintas en un plan nuevo, la vista previa dice qué gana y cuántos lo tienen (y conservan su lista)', async () => {
+    sembrarV2()
+    mockTitulares.mockResolvedValueOnce(new Map([['BASICO_2', 3]]))
+    // De un plan publicado no se quita nada (regla del editor): sólo gana.
+    const vista = await vistaPreviaDeLaOferta(conCampo('BASICO_2', 'features', ['ADVANCED_REPORTS', 'LOYALTY_PROGRAM', 'RESERVATIONS']))
+    expect(vista.funciones?.planesConTitulares).toEqual([{ plan: 'BASICO_2', gana: ['ADVANCED_REPORTS'], pierde: [], titulares: 3 }])
+    expect(mockTitulares).toHaveBeenCalledWith(['BASICO_2'])
+    // Gratis, Pro y Premium no cambian: su parte de siempre sale vacía.
+    expect(vista.funciones?.porPlan).toEqual([])
+    expect(base.llamadasA('planOfferVersion', 'create')).toHaveLength(0)
+  })
+
+  it('P3b: sin cambios de funciones en los planes nuevos, ni `planesConTitulares` ni lectura de titulares', async () => {
+    sembrarV2()
+    const vista = await vistaPreviaDeLaOferta(conCampo('BASICO_2', 'usuarios', 4))
+    expect(vista.funciones).toBeUndefined()
+    expect(mockTitulares).not.toHaveBeenCalled()
   })
 
   it('vista previa de una v2: compara todos los planes (agregados y quitados, estado, usuarios, precios) y no escribe', async () => {
