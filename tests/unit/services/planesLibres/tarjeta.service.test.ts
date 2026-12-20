@@ -311,6 +311,19 @@ it('quitar con COBRANDO llama cerrarCompraDeApunte con su compra', async () => {
   )
 })
 
+it('Codex b2-s2 r4 #1: con el cobro en curso, «quién se queda» queda ligado a esa compra (si termina pagada, ya no vale)', async () => {
+  apuntes.push(apunte({ estado: 'COBRANDO', purchaseId: 'hp_1' }))
+  prismaMock.hybridPurchase.findFirst.mockResolvedValue({ id: 'hp_1', cobroAlVencerId: 'cav_1' })
+  mockCerrar.mockResolvedValue('ENTREGADA')
+  mockGuardarQuienSeQueda.mockReset().mockResolvedValue(undefined)
+  expect((await quitarTarjeta(VENUE, 'staff_1', { keepStaffVenueIds: ['sv_dueña'] })).quitada).toBe(false)
+  expect(mockGuardarQuienSeQueda).toHaveBeenCalledWith(expect.anything(), VENUE, ['sv_dueña'], expect.any(Date), {
+    contratoHibridoId: null,
+    pagadoHasta: null,
+    compraId: 'hp_1',
+  })
+})
+
 it('Paga 12 meses con apunte mensual lo cambia a anual en la misma fila', async () => {
   apuntes.push(apunte())
   const r = await cambiarIntervalo(VENUE, 'staff_1', { intervalo: 'YEARLY', apunteId: 'cav_1', revision: 1 })
@@ -456,6 +469,7 @@ describe('E4 · lo que se niega antes de abrir la ventana', () => {
     expect(mockGuardarQuienSeQueda).toHaveBeenCalledWith(expect.anything(), VENUE, ['sv_dueña'], expect.any(Date), {
       contratoHibridoId: 'hc_1',
       pagadoHasta: FIN,
+      compraId: null,
     })
   })
 })
@@ -520,6 +534,7 @@ describe('E9 · quitar la tarjeta en los 3 días de una suscripción v2', () => 
     expect(mockGuardarQuienSeQueda).toHaveBeenCalledWith(expect.anything(), VENUE, ['sv_dueña'], expect.any(Date), {
       contratoHibridoId: 'hc_1',
       pagadoHasta: FIN,
+      compraId: null,
     })
   })
 
@@ -901,6 +916,7 @@ describe('B2-S2 (Codex d3 plan r1 #2, r3 H3, H7) · «Quitar tarjeta» quita la 
     expect(mockGuardarQuienSeQueda).toHaveBeenCalledWith(expect.anything(), VENUE, ['sv_dueña', 'sv_ana'], expect.any(Date), {
       contratoHibridoId: null,
       pagadoHasta: null,
+      compraId: null,
     })
     const fecha: Date = mockGuardarQuienSeQueda.mock.calls[0][3]
     expect(fecha.getTime()).toBe(FIN.getTime() + 3 * 24 * 60 * 60 * 1000)

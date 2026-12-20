@@ -405,7 +405,11 @@ export async function quitarTarjeta(
     const purchaseId = abierta?.id ?? (vivo?.estado === 'COBRANDO' ? vivo.purchaseId : null) ?? fallo?.purchaseId ?? null
     let camino: Camino
     // Dirección b2-s2 r3: el periodo al que pertenece «quién se queda» (con un contrato con tarjeta, el suyo y hasta cuándo estaba pagado).
-    let ligadaA: { contratoHibridoId: string | null; pagadoHasta: Date | null } = { contratoHibridoId: null, pagadoHasta: null }
+    let ligadaA: { contratoHibridoId: string | null; pagadoHasta: Date | null; compraId: string | null } = {
+      contratoHibridoId: null,
+      pagadoHasta: null,
+      compraId: purchaseId,
+    }
     if (purchaseId) {
       const apunteId = abierta?.cobroAlVencerId ?? vivo?.id ?? fallo?.id ?? null
       const apunte = apunteId ? await tx.cobroAlVencer.findFirst({ where: { id: apunteId, venueId } }) : null
@@ -431,7 +435,7 @@ export async function quitarTarjeta(
         orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
       })
       laQueVio(contrato?.id, contrato?.revision)
-      if (contrato) ligadaA = { contratoHibridoId: contrato.id, pagadoHasta: contrato.paidThrough ?? null }
+      if (contrato) ligadaA = { contratoHibridoId: contrato.id, pagadoHasta: contrato.paidThrough ?? null, compraId: null }
       // Su periodo ya terminó (la renovación no se cobró): `cancelHybridContract` no la cubre (HYBRID_RENEWAL_PENDING); se cierra como
       // en el corte (E9, spec ~328).
       camino = !contrato

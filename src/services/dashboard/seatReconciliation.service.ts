@@ -62,7 +62,7 @@ export interface PendingSeatReconciliation {
    * con tarjeta y hasta cuándo estaba pagado (`null` sin contrato con tarjeta: un apunte). Ver {@link laEleccionSigueVigente}. Sin este
    * campo, la bajada clásica de hoy.
    */
-  ligadaA?: { contratoHibridoId: string | null; pagadoHasta: string | null }
+  ligadaA?: { contratoHibridoId: string | null; pagadoHasta: string | null; compraId?: string | null }
 }
 
 /** One row in the downgrade preview: a member the owner may keep or drop. */
@@ -168,7 +168,7 @@ export async function guardarQuienSeQueda(
   venueId: string,
   keepStaffVenueIds: string[],
   scheduledFor: Date | null,
-  ligadaA: { contratoHibridoId: string | null; pagadoHasta: Date | null },
+  ligadaA: { contratoHibridoId: string | null; pagadoHasta: Date | null; compraId: string | null },
 ): Promise<void> {
   const keep = Array.from(new Set(keepStaffVenueIds))
   const [rows, owner, currentActive] = await Promise.all([
@@ -183,30 +183,37 @@ export async function guardarQuienSeQueda(
     keepStaffVenueIds: keep,
     scheduledFor: scheduledFor?.toISOString() ?? '',
     createdAt: new Date().toISOString(),
-    ligadaA: { contratoHibridoId: ligadaA.contratoHibridoId, pagadoHasta: ligadaA.pagadoHasta?.toISOString() ?? null },
+    ligadaA: {
+      contratoHibridoId: ligadaA.contratoHibridoId,
+      pagadoHasta: ligadaA.pagadoHasta?.toISOString() ?? null,
+      compraId: ligadaA.compraId,
+    },
   }
   await db.venue.update({ where: { id: venueId }, data: { pendingSeatReconciliation: pending as unknown as object } })
 }
 
 /**
- * Dirección b2-s2 r3 («lo que elige queda ligado a ese cambio y vence con él», spec §3.3): una elección de «Quitar tarjeta» sigue
- * valiendo si desde que se eligió no nació ningún contrato del negocio (una compra, un pago por transferencia, una cortesía) y su
- * contrato con tarjeta no tiene un periodo pagado más (se renovó). Si el plan terminó en ESE periodo, por su «Quitar» o por impago, es
- * la que ella eligió para ese fin. Sin `ligadaA` (la bajada clásica), como hoy.
+ * Dirección b2-s2 r3 («lo que elige queda ligado a ese cambio y vence con él», spec §3.3): una elección de «Quitar tarjeta» deja de valer
+ * sólo si ella PAGÓ otra vez después de elegir (Codex b2-s2 r4): un prepago (transferencia) o un plan con tarjeta nacidos después, su
+ * contrato con tarjeta con un periodo pagado más, o la compra que estaba cobrándose al elegir terminó pagada. Una función suelta, una
+ * prórroga, una cortesía o una prueba extendida no cambian la bajada a Gratis que eligió: la retrasan (paso 1 de la parada, `direccion.md`).
+ * Sin `ligadaA` (la bajada clásica), como hoy.
  */
 async function laEleccionSigueVigente(tx: Prisma.TransactionClient, venueId: string, pending: PendingSeatReconciliation): Promise<boolean> {
   if (!pending.ligadaA) return true
   const desde = new Date(pending.createdAt)
   if (Number.isNaN(desde.getTime())) return false
-  const [locales, hibridos] = await Promise.all([
-    tx.contratoLocal.count({ where: { venueId, createdAt: { gt: desde } } }),
-    tx.hybridContract.count({ where: { venueId, createdAt: { gt: desde } } }),
+  const { contratoHibridoId, pagadoHasta, compraId } = pending.ligadaA
+  const [prepagos, planes, compra, contrato] = await Promise.all([
+    tx.contratoLocal.count({ where: { venueId, tipo: 'PREPAGO', createdAt: { gt: desde } } }),
+    tx.hybridContract.count({ where: { venueId, planId: { not: null }, createdAt: { gt: desde } } }),
+    compraId ? tx.hybridPurchase.findFirst({ where: { id: compraId, venueId }, select: { status: true } }) : null,
+    contratoHibridoId && pagadoHasta
+      ? tx.hybridContract.findFirst({ where: { id: contratoHibridoId, venueId }, select: { paidThrough: true } })
+      : null,
   ])
-  if (locales || hibridos) return false
-  const { contratoHibridoId, pagadoHasta } = pending.ligadaA
-  if (!contratoHibridoId || !pagadoHasta) return true
-  const contrato = await tx.hybridContract.findFirst({ where: { id: contratoHibridoId, venueId }, select: { paidThrough: true } })
-  return !contrato?.paidThrough || contrato.paidThrough.getTime() <= new Date(pagadoHasta).getTime()
+  if (prepagos || planes || compra?.status === 'COMPLETED') return false
+  return !contrato?.paidThrough || !pagadoHasta || contrato.paidThrough.getTime() <= new Date(pagadoHasta).getTime()
 }
 
 /**

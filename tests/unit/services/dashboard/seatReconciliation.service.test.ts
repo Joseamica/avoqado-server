@@ -449,7 +449,7 @@ describe('seatReconciliation.service', () => {
 
     describe('dirección b2-s2 r3: una elección de «Quitar tarjeta» sólo vale para el periodo que terminó', () => {
       const ELEGIDA = '2027-01-02T00:00:00.000Z'
-      const ligada = (liga: { contratoHibridoId: string | null; pagadoHasta: string | null }) => ({
+      const ligada = (liga: { contratoHibridoId: string | null; pagadoHasta: string | null; compraId?: string | null }) => ({
         pendingSeatReconciliation: { keepStaffVenueIds: ['o', 'a'], scheduledFor: future.toISOString(), createdAt: ELEGIDA, ligadaA: liga },
       })
       beforeEach(() => {
@@ -462,15 +462,20 @@ describe('seatReconciliation.service', () => {
         prismaMock.contratoLocal.count.mockResolvedValue(0)
         prismaMock.hybridContract.count.mockResolvedValue(0)
         prismaMock.hybridContract.findFirst.mockResolvedValue({ paidThrough: new Date('2027-01-04T18:00:00.000Z') } as any)
+        prismaMock.hybridPurchase.findFirst.mockResolvedValue({ status: 'CANCELLED' } as any)
       })
 
       it('nada se compró ni se renovó después de elegir: se aplica su elección (se queda Ana)', async () => {
         prismaMock.venue.findUnique.mockResolvedValue(ligada({ contratoHibridoId: 'hc_1', pagadoHasta: '2027-01-04T18:00:00.000Z' }))
         await executeSeatReconciliation('venue_1')
         expect(deactivatedIds()).toEqual(['b'])
-        expect(prismaMock.contratoLocal.count).toHaveBeenCalledWith({ where: { venueId: 'venue_1', createdAt: { gt: new Date(ELEGIDA) } } })
+        // Codex b2-s2 r4 #2: sólo cuenta lo que ella paga otra vez: un prepago (transferencia) o un plan con tarjeta. Una función suelta,
+        // una prórroga, una cortesía o una prueba extendida no cambian la bajada que eligió.
+        expect(prismaMock.contratoLocal.count).toHaveBeenCalledWith({
+          where: { venueId: 'venue_1', tipo: 'PREPAGO', createdAt: { gt: new Date(ELEGIDA) } },
+        })
         expect(prismaMock.hybridContract.count).toHaveBeenCalledWith({
-          where: { venueId: 'venue_1', createdAt: { gt: new Date(ELEGIDA) } },
+          where: { venueId: 'venue_1', planId: { not: null }, createdAt: { gt: new Date(ELEGIDA) } },
         })
       })
 
@@ -483,7 +488,7 @@ describe('seatReconciliation.service', () => {
         expect(prismaMock.venue.update).toHaveBeenCalledWith({ where: { id: 'venue_1' }, data: { pendingSeatReconciliation: null } })
       })
 
-      it('después de elegir se compró, se pagó por transferencia o se regaló otro plan: se ignora', async () => {
+      it('después de elegir pagó otra vez (prepago por transferencia o un plan con tarjeta): se ignora', async () => {
         prismaMock.venue.findUnique.mockResolvedValue(ligada({ contratoHibridoId: null, pagadoHasta: null }))
         prismaMock.contratoLocal.count.mockResolvedValue(1)
         await executeSeatReconciliation('venue_1')
@@ -493,6 +498,21 @@ describe('seatReconciliation.service', () => {
         prismaMock.hybridContract.count.mockResolvedValue(1)
         await executeSeatReconciliation('venue_1')
         expect(deactivatedIds()).toEqual(['a'])
+      })
+
+      it('Codex b2-s2 r4 #1: eligió con el cobro en curso y esa compra terminó pagada: se ignora; si se cerró sin pagar, vale', async () => {
+        prismaMock.venue.findUnique.mockResolvedValue(ligada({ contratoHibridoId: null, pagadoHasta: null, compraId: 'hp_1' }))
+        prismaMock.hybridPurchase.findFirst.mockResolvedValue({ status: 'COMPLETED' } as any)
+        await executeSeatReconciliation('venue_1')
+        expect(deactivatedIds()).toEqual(['a'])
+        expect(prismaMock.hybridPurchase.findFirst).toHaveBeenCalledWith({
+          where: { id: 'hp_1', venueId: 'venue_1' },
+          select: { status: true },
+        })
+        prismaMock.staffVenue.updateMany.mockClear()
+        prismaMock.hybridPurchase.findFirst.mockResolvedValue({ status: 'CANCELLED' } as any)
+        await executeSeatReconciliation('venue_1')
+        expect(deactivatedIds()).toEqual(['b'])
       })
 
       it('una elección sin liga (la bajada clásica de hoy) no pregunta nada y se aplica como hoy', async () => {
