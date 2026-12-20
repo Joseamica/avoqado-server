@@ -6,9 +6,20 @@
  */
 import { Prisma } from '@prisma/client'
 import { prismaMock } from '@tests/__helpers__/setup'
+
+const mockEstado = jest.fn()
+jest.mock('@/services/planesLibres/planQueManda', () => ({
+  ...jest.requireActual('@/services/planesLibres/planQueManda'),
+  estadoDelPlan: (...a: unknown[]) => mockEstado(...a),
+}))
 import logger from '@/config/logger'
 import { definicionDePrueba, definicionV2DePrueba } from '@tests/__helpers__/planOfferFixtures'
-import { PAGE_SIZE, versionesConResultados } from '@/services/billing/planOfferVersionsReport'
+import {
+  PAGE_SIZE,
+  resultadoDeHoySql,
+  sucursalesConCobroRechazadoV2,
+  versionesConResultados,
+} from '@/services/billing/planOfferVersionsReport'
 import { versiones as rutaDeVersiones } from '@/controllers/superadmin/planOffer.controller'
 
 const NOW = new Date('2026-12-20T12:00:00.000Z')
@@ -72,6 +83,9 @@ beforeEach(() => {
   )
   prismaMock.planOfferPointer.findUnique.mockResolvedValue({ currentVersion: { number: 12 } })
   prismaMock.crmTeam.findUnique.mockResolvedValue(null)
+  // Sin sucursales con un cobro rechazado reciente (Codex b2-s1 r2 #5).
+  prismaMock.venue.findMany.mockResolvedValue([])
+  mockEstado.mockReset()
   prismaMock.staff.findMany.mockImplementation(async ({ where }: any) =>
     [
       { id: 'staff-semilla', firstName: 'Ana', lastName: 'Semilla' },
@@ -244,5 +258,33 @@ describe('GET /versions (controlador)', () => {
     expect(json.success).toBe(true)
     expect(json.data).toMatchObject({ page: 1, total: 12, pageSize: 10 })
     expect(json.data.versiones).toHaveLength(10)
+  })
+})
+
+describe('Codex b2-s1 r2 #5: el cobro v2 rechazado sale del estado común, no del aviso solo', () => {
+  it('sólo pregunta por las candidatas con la marca; cuenta FALLO y REVISAR, no un rechazo ya resuelto ni una que no se pudo leer', async () => {
+    prismaMock.venue.findMany.mockResolvedValue([{ id: 'falla' }, { id: 'revisar' }, { id: 'resuelto' }, { id: 'rota' }] as never)
+    const porSucursal: Record<string, unknown> = {
+      falla: { obligacion: { estado: 'FALLO' } },
+      revisar: { obligacion: { estado: 'REVISAR' } },
+      // Guardó otra tarjeta tras el rechazo: lo que se le cobra está al día.
+      resuelto: { obligacion: { estado: 'AL_DIA' } },
+    }
+    mockEstado.mockImplementation(async (venueId: string) => {
+      if (venueId === 'rota') throw new Error('base caída')
+      return porSucursal[venueId]
+    })
+    expect((await sucursalesConCobroRechazadoV2(NOW)).sort()).toEqual(['falla', 'revisar'])
+    const consulta = prismaMock.venue.findMany.mock.calls[0][0] as any
+    expect(consulta.where.conContratosNuevos).toBe(true)
+    expect(consulta.take).toBeGreaterThan(0)
+    expect(mockEstado).toHaveBeenCalledWith('falla', NOW, expect.anything(), { degradar: true })
+  })
+
+  it('sin candidatas no lee el estado común, y el SQL no marca a nadie', async () => {
+    expect(await sucursalesConCobroRechazadoV2(NOW)).toEqual([])
+    expect(mockEstado).not.toHaveBeenCalled()
+    expect(resultadoDeHoySql(NOW).sql).toContain('FALSE')
+    expect(resultadoDeHoySql(NOW, undefined, ['v1']).values).toContainEqual(['v1'])
   })
 })

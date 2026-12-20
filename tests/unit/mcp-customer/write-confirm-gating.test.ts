@@ -162,7 +162,7 @@ describe('downgrade_venue_to_free — confirm-gated (plan/billing)', () => {
     })
 
     it('Codex r1 #3: si la renovación se cobró justo antes, no se registra como baja programada', async () => {
-      mockQuitarTarjeta.mockResolvedValue({ mensaje: YA_COBRADO })
+      mockQuitarTarjeta.mockResolvedValue({ mensaje: YA_COBRADO, quitada: false })
       const out = parse(await call('downgrade_venue_to_free', { venueId: 'v1', keepStaffVenueIds: [], confirm: true }))
       expect(out).toEqual({ ok: false, error: YA_COBRADO })
       expect(mockAudit).not.toHaveBeenCalled()
@@ -180,7 +180,7 @@ describe('downgrade_venue_to_free — confirm-gated (plan/billing)', () => {
     })
 
     it('con confirm: deja de cobrar por el camino de «Tu plan» y lo audita; nunca el clásico', async () => {
-      mockQuitarTarjeta.mockResolvedValue({ mensaje: 'No volveremos a cobrar tu plan.' })
+      mockQuitarTarjeta.mockResolvedValue({ mensaje: 'No volveremos a cobrar tu plan.', quitada: true })
       const out = parse(
         await call('downgrade_venue_to_free', { venueId: 'v1', keepStaffVenueIds: [], reason: 'TOO_EXPENSIVE', confirm: true }),
       )
@@ -194,6 +194,27 @@ describe('downgrade_venue_to_free — confirm-gated (plan/billing)', () => {
         }),
       )
       expect(out).toEqual({ ok: true, mensaje: 'No volveremos a cobrar tu plan.' })
+    })
+
+    it('Codex r2 #3: si otra petición ya la había quitado (nada cambió), no se audita la baja', async () => {
+      mockQuitarTarjeta.mockResolvedValue({ mensaje: 'Listo. No tienes una tarjeta guardada', quitada: false })
+      const out = parse(await call('downgrade_venue_to_free', { venueId: 'v1', keepStaffVenueIds: [], confirm: true }))
+      expect(out).toEqual({ ok: true, nothingToCancel: true, mensaje: 'Listo. No tienes una tarjeta guardada' })
+      expect(mockAudit).not.toHaveBeenCalled()
+    })
+
+    it('Codex r2 #2: una suscripción v2 que todavía cobra sin cobertura (periodo reembolsado) deja de cobrar por «Tu plan»', async () => {
+      const gratis = { fuente: 'NINGUNO', tipo: null, contratoId: null, planId: 'FREE', planName: 'Gratis', finDeCobertura: null }
+      mockEstado.mockResolvedValue({ manda: gratis, obligacion: cobroDelBasico })
+      mockVigente.mockResolvedValue({ definition: { schemaVersion: 2, planes: [{ id: 'BASICO_2', displayName: 'Básico' }] } })
+      mockQuitarTarjeta.mockResolvedValue({ mensaje: 'Listo. Tu tarjeta ya no se cobrará.', quitada: true })
+      const out = parse(await call('downgrade_venue_to_free', { venueId: 'v1', keepStaffVenueIds: [], confirm: true }))
+      expect(out).toEqual({ ok: true, mensaje: 'Listo. Tu tarjeta ya no se cobrará.' })
+      expect(mockSchedule).not.toHaveBeenCalled()
+      expect(mockAudit).toHaveBeenCalledWith(
+        expect.anything(),
+        expect.objectContaining({ data: expect.objectContaining({ planId: 'BASICO_2' }) }),
+      )
     })
 
     it('si el camino de «Tu plan» lo rechaza: el error tal cual y sin auditar', async () => {

@@ -45,6 +45,8 @@ const REVISADOS: Record<string, { veces: number; porque: string }> = {
   // P2 (planes libres): el plan nuevo de cada negocio con la marca en Suscripciones del SUPERADMIN y en `subscription_status` del MCP:
   // sólo se muestra; si no se puede leer, la fila sale como lo clásico. La baja a Gratis del MCP decide con el estado ESTRICTO.
   'services/superadmin/subscription.service.ts': { veces: 1, porque: 'Suscripciones del SUPERADMIN y MCP (sólo se muestra)' },
+  // Codex b2-s1 r2 #5: «Versiones» pregunta si el cobro v2 sigue rechazado; si no se puede leer, no cuenta como rechazado.
+  'services/billing/planOfferVersionsReport.ts': { veces: 1, porque: '«Versiones» del SUPERADMIN (sólo se muestra)' },
 }
 
 const archivos = (dir: string): string[] =>

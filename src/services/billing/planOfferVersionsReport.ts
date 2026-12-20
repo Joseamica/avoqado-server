@@ -24,6 +24,7 @@ import prisma from '../../utils/prismaClient'
 import { utcTs, utcTsOrNull } from '../../utils/sqlDates'
 import { altaPendienteSql, concesionComercialSql, ventanaDeAccesoSql } from '../crm/clientFacts'
 import { REAL_VENUE_SQL } from '../crm/realVenueSql'
+import { estadoDelPlan, GRACIA_DIAS } from '../planesLibres/planQueManda'
 import { registroContableSql } from '../superadmin/registrosDelAlta'
 import { leerDefinicionGuardada, numeroDeLaVigente, ofertaRota } from './planOffer'
 import { aV2, planDeLaOferta, planDePagoDe, type EstadoDelPlan, type PlanDePagoDeLaVersion } from './planOfferV2'
@@ -89,8 +90,13 @@ const RANGOS_DE_LA_V1: Readonly<Record<string, number>> = { FREE: 0, PRO: 1, PRE
 /**
  * `rangos`: el rango de cada plan en la vigente (`aV2`). Con varios planes pagados en las sucursales de `o`, cuenta el de rango más
  * alto, sea clásico o v2 (Codex b2-s1 r1 #6); con el mismo rango gana el clásico, y entre dos v2, el pago más reciente.
+ * `rechazadosV2`: las sucursales con su plan v2 en cobro rechazado hoy (`sucursalesConCobroRechazadoV2`).
  */
-export function resultadoDeHoySql(now: Date, rangos: Readonly<Record<string, number>> = RANGOS_DE_LA_V1): Prisma.Sql {
+export function resultadoDeHoySql(
+  now: Date,
+  rangos: Readonly<Record<string, number>> = RANGOS_DE_LA_V1,
+  rechazadosV2: readonly string[] = [],
+): Prisma.Sql {
   // La pausa de retención de ESA sucursal y ESA suscripción, todavía sin reanudar (la escribe `applyRetentionOffer`).
   const pausaVigente = Prisma.sql`EXISTS (
     SELECT 1 FROM "ActivityLog" al
@@ -131,7 +137,7 @@ export function resultadoDeHoySql(now: Date, rangos: Readonly<Record<string, num
     ) y ORDER BY y."rango" DESC, y."orden", y."desde" DESC NULLS LAST, y."etiqueta" LIMIT 1`
   return Prisma.sql`COALESCE((${elPlanQuePagaMasAlto}), CASE
     WHEN ${pausada} THEN 'PAUSA'
-    WHEN ${enGracia} OR ${algunaSucursal(cobroRechazadoV2Sql(now))} THEN 'COBRO_RECHAZADO'
+    WHEN ${enGracia} OR ${algunaSucursal(cobroRechazadoV2Sql(rechazadosV2))} THEN 'COBRO_RECHAZADO'
     WHEN ${prueba} THEN 'PRUEBA'
     WHEN ${altaPendienteSql()} THEN 'ALTA'
     ELSE 'RESTO' END)`
@@ -149,16 +155,57 @@ const tarjetaV2 = (now: Date) => Prisma.sql`SELECT c."planId", p."startsAt" FROM
   WHERE c."venueId" = v."id" AND c."planId" IS NOT NULL AND c."endedAt" IS NULL AND p."revertidoAt" IS NULL
     AND p."startsAt" <= ${utcTs(now)} AND p."endsAt" > ${utcTs(now)}
     AND p."composition" @> jsonb_build_array(jsonb_build_object('contractId', c."id"))`
+/** Codex b2-s1 r1 #7 y r2 #5: la sucursal `v` es una de las que tienen su plan v2 en cobro rechazado hoy. */
+const cobroRechazadoV2Sql = (ids: readonly string[]) => (ids.length ? Prisma.sql`v."id" = ANY(${[...ids]}::text[])` : Prisma.sql`FALSE`)
+
+const DIA_MS = 86_400_000
+/** Codex b2-s1 r2 #5: cuántas sucursales con un rechazo reciente se revisan a la vez, y como mucho (son raras). */
+const LECTURAS_A_LA_VEZ = 5
+const TOPE_DE_RECHAZOS = 500
+
 /**
- * Codex b2-s1 r1 #7: la sucursal `v` no pudo pagar la renovación de su plan v2 (la tarjeta de la suscripción o la guardada para el
- * vencimiento) y sigue en sus 3 días: el aviso COBRO_FALLIDO que se registra con ese rechazo (`paraFecha` = el día local en que terminó
- * lo pagado) es de hace 3 días o menos. Si después pagó, ya «paga» (va antes).
- * ponytail: cuenta por día local, así que puede seguir hasta el fin de ese 3.er día aunque la gracia termine antes, por horas.
+ * Codex b2-s1 r1 #7 y r2 #5: las sucursales con su plan v2 en cobro rechazado HOY, del estado común (`estadoDelPlan`: lo que se le cobra
+ * en FALLO o REVISAR, sin pagar y en sus 3 días, como «Suscripciones» y «Tu plan»), no del aviso solo: un rechazo que ya se resolvió
+ * (guardó otra tarjeta, quitó la suya) no cuenta. Sólo se pregunta por las candidatas: con la marca `conContratosNuevos` y un aviso
+ * COBRO_FALLIDO de los últimos días (la suscripción o la tarjeta guardada que no se pudo cobrar) o un apunte en FALLO o REVISAR. Si pagó
+ * después, ya «paga» (va antes). La que no se pueda leer no cuenta como rechazada (se avisa en el log).
  */
-const cobroRechazadoV2Sql = (now: Date) => Prisma.sql`EXISTS (
-  SELECT 1 FROM "AvisoDelPlan" a WHERE a."venueId" = v."id" AND a."tipo" = 'COBRO_FALLIDO'
-    AND a."paraFecha" >= date_trunc('day', (${utcTs(now)} AT TIME ZONE 'UTC') AT TIME ZONE v."timezone") - INTERVAL '3 days'
-)`
+export async function sucursalesConCobroRechazadoV2(now: Date): Promise<string[]> {
+  const candidatas = await prisma.venue.findMany({
+    where: {
+      conContratosNuevos: true,
+      OR: [
+        { avisosDelPlan: { some: { tipo: 'COBRO_FALLIDO', paraFecha: { gte: new Date(now.getTime() - (GRACIA_DIAS + 1) * DIA_MS) } } } },
+        { cobrosAlVencer: { some: { estado: { in: ['FALLO', 'REVISAR'] } } } },
+      ],
+    },
+    select: { id: true },
+    orderBy: { id: 'asc' },
+    take: TOPE_DE_RECHAZOS + 1,
+  })
+  if (candidatas.length > TOPE_DE_RECHAZOS)
+    logger.warn('[planOffer/versiones] más sucursales con un cobro rechazado reciente que el tope: se revisan las primeras', {
+      tope: TOPE_DE_RECHAZOS,
+    })
+  const ids = candidatas.slice(0, TOPE_DE_RECHAZOS).map(c => c.id)
+  const rechazadas: string[] = []
+  for (let i = 0; i < ids.length; i += LECTURAS_A_LA_VEZ) {
+    await Promise.all(
+      ids.slice(i, i + LECTURAS_A_LA_VEZ).map(async venueId => {
+        try {
+          const { obligacion } = await estadoDelPlan(venueId, now, prisma, { degradar: true })
+          if (obligacion?.estado === 'FALLO' || obligacion?.estado === 'REVISAR') rechazadas.push(venueId)
+        } catch (err) {
+          logger.warn('[planOffer/versiones] no se pudo leer el estado del plan de una sucursal; no cuenta como cobro rechazado', {
+            venueId,
+            error: err instanceof Error ? err.message : String(err),
+          })
+        }
+      }),
+    )
+  }
+  return rechazadas
+}
 /** P4: una prueba v2 vigente de la sucursal `v` (`start-local-trial`). */
 const pruebaV2Sql = (now: Date) => Prisma.sql`EXISTS (
   SELECT 1 FROM "ContratoLocal" l WHERE l."venueId" = v."id" AND l."tipo" = 'PRUEBA' AND l."endedAt" IS NULL
@@ -186,6 +233,8 @@ export async function versionesConResultados(opts: { page: number; now?: Date })
   const { page } = opts
   const now = opts.now ?? new Date()
   const esRegistro = await registroContableSql()
+  // Antes de la transacción: lecturas del estado común de las pocas sucursales con un rechazo reciente (Codex b2-s1 r2 #5).
+  const rechazadosV2 = await sucursalesConCobroRechazadoV2(now)
   return prisma.$transaction(
     async tx => {
       const total = await tx.planOfferVersion.count({ where: PUBLICADAS })
@@ -228,7 +277,7 @@ export async function versionesConResultados(opts: { page: number; now?: Date })
         SELECT w."number", r."resultado", COUNT(*)::int AS "n"
         FROM (VALUES ${valores}) AS w("number", "desde", "hasta")
         JOIN "Organization" o ON o."createdAt" >= w."desde" AND (w."hasta" IS NULL OR o."createdAt" < w."hasta")
-        CROSS JOIN LATERAL (SELECT ${resultadoDeHoySql(now, rangos)} AS "resultado") r
+        CROSS JOIN LATERAL (SELECT ${resultadoDeHoySql(now, rangos, rechazadosV2)} AS "resultado") r
         WHERE ${esRegistro}
         GROUP BY w."number", r."resultado"`)
       const conteos = armarConteos(

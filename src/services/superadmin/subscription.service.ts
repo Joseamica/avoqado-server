@@ -118,42 +118,52 @@ function ownerDe(v: VenueSubscriptionRow): SuperadminVenueSubscription['owner'] 
 /** P2 (planes libres): de un negocio con un plan nuevo, lo que usa (`manda`) y lo que se le cobra (`obligacion`), del estado común. */
 type PlanNuevo = Pick<EstadoDelPlan, 'manda' | 'obligacion'>
 
+/** Codex b2-s1 r2 #4: cuántos estados comunes se leen a la vez. */
+const LECTURAS_A_LA_VEZ = 5
+
 /**
- * P2 (planes libres): el plan nuevo que manda en estos negocios, del estado común (`estadoDelPlan`). Sólo pregunta por los negocios con la
- * marca `conContratosNuevos` (hoy, ninguno: cero consultas de más). Sólo muestra: si no se puede leer, la fila sale como lo clásico.
+ * P2 (planes libres): el plan nuevo de estos negocios, del estado común (`estadoDelPlan`): el que usa (contrato local o híbrido v2) o, sin
+ * él, una suscripción v2 que todavía cobra (Codex b2-s1 r2 #2: un periodo reembolsado quita la cobertura, no la suscripción). Sólo
+ * pregunta por los negocios con la marca `conContratosNuevos` (hoy, ninguno: cero consultas de más), de 5 en 5. Sólo muestra: el negocio
+ * que no se pueda leer sale como lo clásico, y los demás no se pierden por él.
  * ponytail: una lectura del estado común por negocio con la marca, como el retrieve de Stripe de cada fila; lote cuando exista uno.
  */
 async function planesNuevosDe(venues: VenueSubscriptionRow[]): Promise<Map<string, PlanNuevo>> {
   const nuevos = new Map<string, PlanNuevo>()
   const conMarca = venues.filter(v => v.conContratosNuevos === true)
-  if (!conMarca.length) return nuevos
-  try {
-    const ahora = new Date()
+  const ahora = new Date()
+  for (let i = 0; i < conMarca.length; i += LECTURAS_A_LA_VEZ) {
     await Promise.all(
-      conMarca.map(async v => {
-        const { manda, obligacion } = await estadoDelPlan(v.id, ahora, prisma, { degradar: true })
-        if (manda.fuente === 'LOCAL' || manda.fuente === 'HIBRIDO') nuevos.set(v.id, { manda, obligacion })
+      conMarca.slice(i, i + LECTURAS_A_LA_VEZ).map(async v => {
+        try {
+          const { manda, obligacion } = await estadoDelPlan(v.id, ahora, prisma, { degradar: true })
+          if (manda.fuente === 'LOCAL' || manda.fuente === 'HIBRIDO' || obligacion) nuevos.set(v.id, { manda, obligacion })
+        } catch (err) {
+          logger.warn('[superadmin/subscriptions] no se pudo leer el plan nuevo de un negocio; su fila sale como lo clásico', {
+            venueId: v.id,
+            error: err instanceof Error ? err.message : String(err),
+          })
+        }
       }),
     )
-    return nuevos
-  } catch (err) {
-    logger.warn('[superadmin/subscriptions] no se pudieron leer los planes nuevos; las filas salen como lo clásico', {
-      error: err instanceof Error ? err.message : String(err),
-    })
-    return new Map()
   }
+  return nuevos
 }
 
 /**
  * La fila de un negocio donde manda un plan nuevo. El plan y su origen son lo que USA hoy (`manda`: una cortesía Premium encima de su
  * Básico dice Premium); el estado y el ingreso salen de lo que se le COBRA (`obligacion`, como «Tu plan»): sólo una suscripción al
- * corriente suma al ingreso mensual (el anual entre 12); un cobro rechazado es `past_due` y no suma, como lo clásico; una suscripción
- * cancelada que conserva sus días pagados es `canceling`; prueba, prepago, cortesía, prórroga y la tarjeta guardada para el vencimiento
- * no suman.
+ * corriente suma al ingreso mensual (el anual entre 12); `COBRANDO` (su periodo terminó y Stripe todavía intenta la renovación, sin
+ * rechazo) sigue `active` y suma, como la fila clásica, que Stripe reporta `active` hasta el primer rechazo; un cobro rechazado es
+ * `past_due` y no suma, como lo clásico; una suscripción cancelada que conserva sus días pagados es `canceling`; prueba, prepago, cortesía,
+ * prórroga y la tarjeta guardada para el vencimiento no suman. «Renovación» (`currentPeriodEnd`) es el próximo cobro de lo que se le
+ * cobra (Codex b2-s1 r2 #1: el Básico que se renueva en 3 días, no la cortesía Premium que termina en 20); sin cobro, el fin de lo que usa.
  */
 function filaDelPlanNuevo(v: VenueSubscriptionRow, { manda, obligacion: ob }: PlanNuevo): SuperadminVenueSubscription {
   const origen = (manda.tipo ?? 'SUSCRIPCION') as NonNullable<SuperadminVenueSubscription['planV2']>['origen']
-  const fin = manda.finDeCobertura ? manda.finDeCobertura.toISOString() : null
+  const finDeLoQueUsa = manda.finDeCobertura ? manda.finDeCobertura.toISOString() : null
+  const renovacion = ob?.seCobraEl ?? manda.finDeCobertura
+  const fin = renovacion ? renovacion.toISOString() : null
   const state: SubscriptionState =
     ob && (ob.estado === 'FALLO' || ob.estado === 'REVISAR')
       ? 'past_due'
@@ -172,7 +182,7 @@ function filaDelPlanNuevo(v: VenueSubscriptionRow, { manda, obligacion: ob }: Pl
     slug: v.slug,
     planTier: manda.baseTier === 'FREE' ? 'GRATIS' : manda.baseTier,
     state,
-    trialEndsAt: origen === 'PRUEBA' ? fin : null,
+    trialEndsAt: origen === 'PRUEBA' ? finDeLoQueUsa : null,
     currentPeriodEnd: fin,
     mrr: mensual,
     // Las acciones de la suscripción clásica no aplican a un plan nuevo.

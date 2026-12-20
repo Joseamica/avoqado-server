@@ -17,7 +17,23 @@ import prisma from '@/utils/prismaClient'
 import { definicionDePrueba } from '@tests/__helpers__/planOfferFixtures'
 import * as inbound from '@/services/crm/inbound.service'
 import { duenoActivoSql, registroContableSql } from '@/services/superadmin/registrosDelAlta'
-import { resultadoDeHoySql, versionesConResultados } from '@/services/billing/planOfferVersionsReport'
+import { resultadoDeHoySql, sucursalesConCobroRechazadoV2, versionesConResultados } from '@/services/billing/planOfferVersionsReport'
+
+/**
+ * Codex b2-s1 r2 #5: si el cobro v2 sigue rechazado lo dice el estado común (`estadoDelPlan`, con su matriz en
+ * `estadoComun.matriz.integration.test.ts`); aquí se simula por sucursal y se prueba lo demás contra Postgres: quiénes son candidatas
+ * (la marca y un aviso reciente) y que el SQL las cuente.
+ */
+const estadoSimulado: Record<string, 'FALLO' | 'AL_DIA'> = {}
+/** Las sucursales con un aviso de hace más de 3 días: no son candidatas. */
+const rechazosViejos: string[] = []
+const mockEstado = jest.fn(async (venueId: string) => ({
+  obligacion: estadoSimulado[venueId] ? { estado: estadoSimulado[venueId] } : null,
+}))
+jest.mock('@/services/planesLibres/planQueManda', () => ({
+  ...jest.requireActual('@/services/planesLibres/planQueManda'),
+  estadoDelPlan: (venueId: string) => mockEstado(venueId),
+}))
 
 const suffix = `b3v${Date.now()}`
 const DIA = 86_400_000
@@ -266,7 +282,7 @@ async function dueno(
 /** Cada organización de este archivo: si cuenta como registro y, si cuenta, dónde está hoy. */
 async function resultados(ids: string[]): Promise<Map<string, string>> {
   const filas = await prisma.$queryRaw<Array<{ id: string; resultado: string }>>(
-    Prisma.sql`SELECT o."id", ${resultadoDeHoySql(NOW)} AS "resultado" FROM "Organization" o
+    Prisma.sql`SELECT o."id", ${resultadoDeHoySql(NOW, undefined, await sucursalesConCobroRechazadoV2(NOW))} AS "resultado" FROM "Organization" o
       WHERE o."id" IN (${Prisma.join(ids)}) AND ${await registroContableSql()}`,
   )
   return new Map(filas.map(f => [f.id, f.resultado]))
@@ -421,17 +437,24 @@ describe('«Versiones»: registros por versión y dónde están hoy (Postgres)',
       await planRow(v, 'PRO')
       await contratoLocal(await venue(casos.proClasicoYPremiumV2), 'PREPAGO', 'PREMIUM')
     })
-    // Codex b2-s1 r1 #7: la renovación v2 rechazada (su aviso COBRO_FALLIDO del día en que terminó lo pagado) sigue en sus 3 días.
-    const fallo = (venueId: string, diasAtras: number) =>
-      prisma.avisoDelPlan.create({
+    // Codex b2-s1 r1 #7 y r2 #5: la renovación v2 rechazada (su aviso COBRO_FALLIDO del día en que terminó lo pagado) cuenta si el
+    // estado común dice que sigue rechazada; un rechazo ya resuelto (guardó otra tarjeta) o uno viejo no.
+    const fallo = async (venueId: string, diasAtras: number, estado?: 'FALLO' | 'AL_DIA') => {
+      await prisma.venue.update({ where: { id: venueId }, data: { conContratosNuevos: true } })
+      if (estado) estadoSimulado[venueId] = estado
+      if (diasAtras > 3) rechazosViejos.push(venueId)
+      return prisma.avisoDelPlan.create({
         data: {
           venueId,
           tipo: 'COBRO_FALLIDO',
           paraFecha: new Date(`${formatInTimeZone(hace(diasAtras * DIA), 'America/Mexico_City', 'yyyy-MM-dd')}T00:00:00.000Z`),
         },
       })
-    await enV5('v2CobroRechazado', v => fallo(v, 1))
-    await enV5('v2CobroRechazadoHaceDiezDias', v => fallo(v, 10), true)
+    }
+    await enV5('v2CobroRechazado', v => fallo(v, 1, 'FALLO'))
+    await enV5('v2RechazoYaResuelto', v => fallo(v, 1, 'AL_DIA'), true)
+    // Uno de hace 10 días ni siquiera es candidato (aunque el estado común dijera FALLO).
+    await enV5('v2CobroRechazadoHaceDiezDias', v => fallo(v, 10, 'FALLO'), true)
 
     // ── Otras ventanas: la v3 (página 1) y la v1 recortada (página 2) ───────────────────────────────────────────────
     casos.enV3 = await org({ createdAt: enLaVentana(3) })
@@ -523,8 +546,13 @@ describe('«Versiones»: registros por versión y dónde están hoy (Postgres)',
       v2Cortesia: 'RESTO',
       proClasicoYPremiumV2: 'PAGA_PLAN:PREMIUM',
       v2CobroRechazado: 'COBRO_RECHAZADO',
+      v2RechazoYaResuelto: 'RESTO',
       v2CobroRechazadoHaceDiezDias: 'RESTO',
     })
+    // Sólo se preguntó por las candidatas recientes.
+    const preguntadas = mockEstado.mock.calls.map(([id]) => id)
+    expect(preguntadas).toEqual(expect.arrayContaining(Object.keys(estadoSimulado).filter(id => !rechazosViejos.includes(id))))
+    for (const id of rechazosViejos) expect(preguntadas).not.toContain(id)
   })
 
   it('no cuentan: demo sin sucursal, correo de prueba (también con espacios), oculta, sin origen, hecha a mano (un día o 5 min después), sólo demo o TRIAL', async () => {
@@ -565,11 +593,11 @@ describe('«Versiones»: registros por versión y dónde están hoy (Postgres)',
     // P4: la v5 cuenta sus planes v2 por su id (el Pro v2 suma a `pro`; el Premium v2 que gana al Pro clásico, a `premium`), y su
     // renovación rechazada en «cobro rechazado» (Codex b2-s1 r1 #6 y #7).
     expect(p.versiones.find(v => v.number === 5)).toMatchObject({
-      registros: 7,
+      registros: 8,
       enPrueba: 1,
       cobroRechazado: 1,
       pagan: { total: 3, pro: 1, premium: 1, porPlan: { BASICO_2: 1, PRO: 1, PREMIUM: 1 } },
-      pagaDeCada100: 43,
+      pagaDeCada100: 38,
     })
     expect(p.versiones.find(v => v.number === 4)!.oferta!.PRO.monthlyNetCents).toBe(80300)
   })
