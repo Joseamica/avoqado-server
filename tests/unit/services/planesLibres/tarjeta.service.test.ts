@@ -74,11 +74,9 @@ jest.mock('@/services/launchCampaigns/hybridManagement.service', () => ({
   cancelHybridContract: (...a: unknown[]) => mockCancelar(...a),
 }))
 const mockGuardarQuienSeQueda = jest.fn()
-const mockSoltarQuienSeQueda = jest.fn()
 jest.mock('@/services/dashboard/seatReconciliation.service', () => ({
   ...jest.requireActual('@/services/dashboard/seatReconciliation.service'),
   guardarQuienSeQueda: (...a: unknown[]) => mockGuardarQuienSeQueda(...a),
-  soltarQuienSeQueda: (...a: unknown[]) => mockSoltarQuienSeQueda(...a),
 }))
 const mockCerrarSuscripcion = jest.fn()
 jest.mock('@/services/planesLibres/barrido.service', () => ({
@@ -452,6 +450,13 @@ describe('E4 · lo que se niega antes de abrir la ventana', () => {
     expect(r.quitada).toBe(true)
     expect(venue.revisionDeTarjeta).toBe(5)
     expect(mockCerrarSuscripcion).not.toHaveBeenCalled()
+    // Dirección b2-s2 r3: con «quién se queda», ligada a ESTE contrato y a su periodo pagado.
+    mockGuardarQuienSeQueda.mockReset().mockResolvedValue(undefined)
+    await quitarTarjeta(VENUE, 'staff_1', { keepStaffVenueIds: ['sv_dueña'] })
+    expect(mockGuardarQuienSeQueda).toHaveBeenCalledWith(expect.anything(), VENUE, ['sv_dueña'], expect.any(Date), {
+      contratoHibridoId: 'hc_1',
+      pagadoHasta: FIN,
+    })
   })
 })
 
@@ -508,35 +513,28 @@ describe('E9 · quitar la tarjeta en los 3 días de una suscripción v2', () => 
     expect(mockGuardarQuienSeQueda).toHaveBeenCalledTimes(1)
   })
 
-  it('Codex b2-s2 r1 #1: la renovación ya estaba pagada y el plan sigue: la selección de «quién se queda» que guardó se suelta', async () => {
-    const guardada = { createdAt: '2027-01-05T18:00:00.000Z', anterior: null }
-    mockGuardarQuienSeQueda.mockReset().mockResolvedValue(guardada)
-    mockSoltarQuienSeQueda.mockReset().mockResolvedValue(undefined)
-    mockCerrarSuscripcion.mockResolvedValue('ENTREGADA')
-    expect((await quitarTarjeta(VENUE, 'staff_1', { keepStaffVenueIds: ['sv_dueña'] })).quitada).toBe(false)
-    // Sólo la suya (la que guardó esta llamada), no una que alguien guardó después.
-    expect(mockSoltarQuienSeQueda).toHaveBeenCalledWith(VENUE, guardada)
-    // Cortada de verdad: la selección se queda para el fin de la gracia.
-    mockSoltarQuienSeQueda.mockClear()
+  it('dirección b2-s2 r3: la selección queda ligada al periodo que termina (su contrato y hasta cuándo estaba pagado), sin deshacer', async () => {
+    mockGuardarQuienSeQueda.mockReset().mockResolvedValue(undefined)
     mockCerrarSuscripcion.mockResolvedValue('CANCELADA')
     await quitarTarjeta(VENUE, 'staff_1', { keepStaffVenueIds: ['sv_dueña'] })
-    expect(mockSoltarQuienSeQueda).not.toHaveBeenCalled()
+    expect(mockGuardarQuienSeQueda).toHaveBeenCalledWith(expect.anything(), VENUE, ['sv_dueña'], expect.any(Date), {
+      contratoHibridoId: 'hc_1',
+      pagadoHasta: FIN,
+    })
   })
 
-  it('Codex b2-s2 r2 #2: el cobro está en proceso o Stripe falla: la selección que guardó se deshace y el error sigue', async () => {
-    const guardada = { createdAt: '2027-01-05T18:00:00.000Z', anterior: { keepStaffVenueIds: ['sv_vieja'] } }
-    mockGuardarQuienSeQueda.mockReset().mockResolvedValue(guardada)
-    mockSoltarQuienSeQueda.mockReset().mockResolvedValue(undefined)
+  it('dirección b2-s2 r3: la renovación ya estaba pagada, el cobro está en proceso o Stripe falla: no se deshace nada (el recorte la ignora si hubo otro periodo pagado) y el error sigue', async () => {
+    mockGuardarQuienSeQueda.mockReset().mockResolvedValue(undefined)
+    mockCerrarSuscripcion.mockResolvedValue('ENTREGADA')
+    expect((await quitarTarjeta(VENUE, 'staff_1', { keepStaffVenueIds: ['sv_dueña'] })).quitada).toBe(false)
     mockCerrarSuscripcion.mockResolvedValue('EN_PROCESO')
     await expect(quitarTarjeta(VENUE, 'staff_1', { keepStaffVenueIds: ['sv_dueña'] })).rejects.toMatchObject({ code: 'COBRO_EN_CURSO' })
-    expect(mockSoltarQuienSeQueda).toHaveBeenCalledWith(VENUE, guardada)
-    mockSoltarQuienSeQueda.mockClear().mockRejectedValue(new Error('la base no contestó'))
     mockCerrarSuscripcion.mockRejectedValue(Object.assign(new Error('no cuadra'), { code: 'HYBRID_DELIVERY_UNVERIFIED' }))
-    // Si deshacer falla, el error que ve la dueña es el de su operación.
     await expect(quitarTarjeta(VENUE, 'staff_1', { keepStaffVenueIds: ['sv_dueña'] })).rejects.toMatchObject({
       code: 'HYBRID_DELIVERY_UNVERIFIED',
     })
-    expect(mockSoltarQuienSeQueda).toHaveBeenCalledTimes(1)
+    // Una escritura por toque, la de la transacción; ninguna después.
+    expect(mockGuardarQuienSeQueda).toHaveBeenCalledTimes(3)
   })
 
   it('la renovación ya estaba pagada: se entrega como en el barrido y el plan sigue (texto de E4)', async () => {
@@ -899,7 +897,11 @@ describe('B2-S2 (Codex d3 plan r1 #2, r3 H3, H7) · «Quitar tarjeta» quita la 
   it('«quién se queda» al pasar a Gratis: se guarda para el fin de la gracia, en la misma transacción; su error no quita nada', async () => {
     apuntes.push(apunte())
     await quitarTarjeta(VENUE, 'staff_1', { obligacionId: 'cav_1', revision: 1, keepStaffVenueIds: ['sv_dueña', 'sv_ana'] })
-    expect(mockGuardarQuienSeQueda).toHaveBeenCalledWith(expect.anything(), VENUE, ['sv_dueña', 'sv_ana'], expect.any(Date))
+    // El apunte no tiene contrato con tarjeta: la liga es sólo «nada nuevo después de elegir».
+    expect(mockGuardarQuienSeQueda).toHaveBeenCalledWith(expect.anything(), VENUE, ['sv_dueña', 'sv_ana'], expect.any(Date), {
+      contratoHibridoId: null,
+      pagadoHasta: null,
+    })
     const fecha: Date = mockGuardarQuienSeQueda.mock.calls[0][3]
     expect(fecha.getTime()).toBe(FIN.getTime() + 3 * 24 * 60 * 60 * 1000)
 

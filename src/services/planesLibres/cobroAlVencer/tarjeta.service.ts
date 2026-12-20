@@ -16,7 +16,7 @@
  *
  * Stripe nunca dentro de una transacción ni con un candado tomado; cada cambio deja su ActivityLog.
  */
-import { guardarQuienSeQueda, soltarQuienSeQueda } from '@/services/dashboard/seatReconciliation.service'
+import { guardarQuienSeQueda } from '@/services/dashboard/seatReconciliation.service'
 import type { CobroAlVencer, Prisma, PrismaClient } from '@prisma/client'
 import type Stripe from 'stripe'
 import prisma from '@/utils/prismaClient'
@@ -379,7 +379,7 @@ export async function quitarTarjeta(
     if (c.obligacionId !== undefined && (c.obligacionId !== id || c.revision !== revision))
       throw new ConflictError('Tu tarjeta o tu plan cambiaron después. Revisa tu plan y vuelve a intentarlo.', 'CONFIRMACION_VIEJA')
   }
-  const { camino, fin, zona, guardadaEn } = await conLosCandados(venueId, async tx => {
+  const { camino, fin, zona } = await conLosCandados(venueId, async tx => {
     const venue = await tx.venue.update({
       where: { id: venueId },
       data: { revisionDeTarjeta: { increment: 1 } },
@@ -404,6 +404,8 @@ export async function quitarTarjeta(
     const fallo = ultimoFallo && fin && (await esDeEsteCiclo(venueId, ultimoFallo, fin, tx)) ? ultimoFallo : null
     const purchaseId = abierta?.id ?? (vivo?.estado === 'COBRANDO' ? vivo.purchaseId : null) ?? fallo?.purchaseId ?? null
     let camino: Camino
+    // Dirección b2-s2 r3: el periodo al que pertenece «quién se queda» (con un contrato con tarjeta, el suyo y hasta cuándo estaba pagado).
+    let ligadaA: { contratoHibridoId: string | null; pagadoHasta: Date | null } = { contratoHibridoId: null, pagadoHasta: null }
     if (purchaseId) {
       const apunteId = abierta?.cobroAlVencerId ?? vivo?.id ?? fallo?.id ?? null
       const apunte = apunteId ? await tx.cobroAlVencer.findFirst({ where: { id: apunteId, venueId } }) : null
@@ -429,6 +431,7 @@ export async function quitarTarjeta(
         orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
       })
       laQueVio(contrato?.id, contrato?.revision)
+      if (contrato) ligadaA = { contratoHibridoId: contrato.id, pagadoHasta: contrato.paidThrough ?? null }
       // Su periodo ya terminó (la renovación no se cobró): `cancelHybridContract` no la cubre (HYBRID_RENEWAL_PENDING); se cierra como
       // en el corte (E9, spec ~328).
       camino = !contrato
@@ -442,12 +445,11 @@ export async function quitarTarjeta(
             }
           : { tipo: 'CONTRATO', contractId: contrato.id, revision: contrato.revision }
     }
-    // B2-S2 (Codex d3 plan r3 H7, spec §3.3): «quién se queda» al pasar a Gratis, para el recorte del fin de la gracia (el vigilante la
-    // aplica, y la ignora si después manda otro plan). Una selección inválida es un 400 y no se quita nada.
-    const guardadaEn =
-      c.keepStaffVenueIds?.length && camino.tipo !== 'NADA'
-        ? await guardarQuienSeQueda(tx, venueId, c.keepStaffVenueIds, fin && new Date(fin.getTime() + GRACIA_DIAS * DIA_MS))
-        : null
+    // B2-S2 (Codex d3 plan r3 H7, spec §3.3): «quién se queda» al pasar a Gratis, para el recorte del fin de la gracia, ligada a ESE
+    // periodo: el recorte la ignora si después se compró, renovó o regaló otro plan, así que no se deshace aunque la cancelación falle o
+    // se pierda su respuesta (dirección b2-s2 r3). Una selección inválida es un 400 y no se quita nada.
+    if (c.keepStaffVenueIds?.length && camino.tipo !== 'NADA')
+      await guardarQuienSeQueda(tx, venueId, c.keepStaffVenueIds, fin && new Date(fin.getTime() + GRACIA_DIAS * DIA_MS), ligadaA)
     await writeLegacyActivityAuditTx(tx, {
       staffId,
       venueId,
@@ -461,7 +463,7 @@ export async function quitarTarjeta(
         ...(camino.tipo === 'CONTRATO_EN_GRACIA' ? { contratoId: camino.id, purchaseId: camino.purchaseId } : {}),
       },
     })
-    return { camino, fin, zona: venue.timezone, guardadaEn }
+    return { camino, fin, zona: venue.timezone }
   })
   const f = (d: Date) => fechaCorta(d, zona)
   const finDeGracia = fin && new Date(fin.getTime() + GRACIA_DIAS * DIA_MS)
@@ -472,83 +474,62 @@ export async function quitarTarjeta(
   // Con el fin ya pasado está en sus 3 días: la fecha que se enseña es la del fin de la gracia, nunca una que ya pasó.
   const enLaGracia = !!fin && fin <= ahora
 
-  // Codex b2-s2 r1 #1, r2 #2: si al final no se quitó nada (la renovación ya estaba cobrada, el cobro está en proceso o Stripe falló), la
-  // selección de «quién se queda» que guardó se deshace; si deshacerla falla, el error que ve la dueña es el de su operación.
-  const deshacer = async () => {
-    if (!guardadaEn) return
-    await soltarQuienSeQueda(venueId, guardadaEn).catch(error =>
-      logger.warn('No se pudo deshacer «quién se queda» tras no quitar la tarjeta', { venueId, error }),
-    )
-  }
-  // Desde aquí ya se quitó (el apunte, dentro de la transacción; lo demás, al contestar Stripe): lo que falle después no deshace nada.
-  let yaSeQuito = false
-  const quitar = async (): Promise<{ mensaje: string; quitada: boolean }> => {
-    if (camino.tipo === 'APUNTE') {
-      yaSeQuito = true
-      await desligarSiNadieLaUsa(venueId, camino.tarjeta)
-      if (enLaGracia) return { mensaje: noVolveremos, quitada: true }
-      return {
-        mensaje: fin ? `Listo. Ya no se cobrará el ${f(fin)}. Tu plan sigue hasta el ${f(fin)}` : 'Listo. Ya no se cobrará tu plan',
-        quitada: true,
-      }
-    }
-    if (camino.tipo === 'COMPRA') {
-      const resultado = await cerrarCompraDeApunte(venueId, camino.purchaseId, staffId)
-      if (resultado === 'EN_PROCESO') throw cobrandoTuPlan()
-      if (resultado === 'ENTREGADA') return planSigue()
-      yaSeQuito = true
-      if (camino.apunteId) {
-        const { count } = await prisma.cobroAlVencer.updateMany({
-          where: { id: camino.apunteId, venueId, estado: { in: [...VIVOS, 'FALLO'] } },
-          data: { estado: 'QUITADO', revision: { increment: 1 } },
-        })
-        if (count)
-          void logAction({
-            staffId,
-            venueId,
-            action: 'TARJETA_DEL_PLAN_COMPRA_CERRADA',
-            entity: 'CobroAlVencer',
-            entityId: camino.apunteId,
-            data: { purchaseId: camino.purchaseId, estado: 'QUITADO' },
-          })
-      }
-      if (camino.tarjeta) await desligarSiNadieLaUsa(venueId, camino.tarjeta)
-      return { mensaje: noVolveremos, quitada: true }
-    }
-    if (camino.tipo === 'CONTRATO_EN_GRACIA') {
-      // Lazy: el barrido importa de aquí (`COMPRA_TERMINADA`).
-      const { cerrarLaSuscripcion } = await import('../barrido.service')
-      const resultado = await cerrarLaSuscripcion(venueId, camino)
-      if (resultado === 'EN_PROCESO') throw cobrandoTuPlan()
-      if (resultado === 'ENTREGADA') return planSigue()
-      yaSeQuito = true
-      void logAction({
-        staffId,
-        venueId,
-        action: 'TARJETA_DEL_PLAN_SUSCRIPCION_CANCELADA',
-        entity: 'HybridContract',
-        entityId: camino.id,
-        data: { purchaseId: camino.purchaseId, subscriptionId: camino.stripeSubscriptionId },
-      })
-      return { mensaje: noVolveremos, quitada: true }
-    }
-    if (camino.tipo === 'CONTRATO') {
-      const { cancelAt } = await cancelHybridContract(venueId, camino.contractId, staffId, { expectedRevision: camino.revision })
-      return { mensaje: `Listo. Tu tarjeta ya no se cobrará. Tu plan sigue hasta el ${f(new Date(cancelAt))}`, quitada: true }
-    }
-    // Sin nada que quitar (Codex b2-s1 r2 #3: `quitada` dice si de verdad se dejó de cobrar algo; el MCP sólo audita la baja si sí).
-    if (enLaGracia) return { mensaje: noVolveremos, quitada: false }
+  if (camino.tipo === 'APUNTE') {
+    await desligarSiNadieLaUsa(venueId, camino.tarjeta)
+    if (enLaGracia) return { mensaje: noVolveremos, quitada: true }
     return {
-      mensaje: fin ? `Listo. No tienes una tarjeta guardada. Tu plan sigue hasta el ${f(fin)}` : 'Listo. No tienes una tarjeta guardada',
-      quitada: false,
+      mensaje: fin ? `Listo. Ya no se cobrará el ${f(fin)}. Tu plan sigue hasta el ${f(fin)}` : 'Listo. Ya no se cobrará tu plan',
+      quitada: true,
     }
   }
-  const resultado = await quitar().catch(async error => {
-    if (!yaSeQuito) await deshacer()
-    throw error
-  })
-  if (!resultado.quitada) await deshacer()
-  return resultado
+  if (camino.tipo === 'COMPRA') {
+    const resultado = await cerrarCompraDeApunte(venueId, camino.purchaseId, staffId)
+    if (resultado === 'EN_PROCESO') throw cobrandoTuPlan()
+    if (resultado === 'ENTREGADA') return planSigue()
+    if (camino.apunteId) {
+      const { count } = await prisma.cobroAlVencer.updateMany({
+        where: { id: camino.apunteId, venueId, estado: { in: [...VIVOS, 'FALLO'] } },
+        data: { estado: 'QUITADO', revision: { increment: 1 } },
+      })
+      if (count)
+        void logAction({
+          staffId,
+          venueId,
+          action: 'TARJETA_DEL_PLAN_COMPRA_CERRADA',
+          entity: 'CobroAlVencer',
+          entityId: camino.apunteId,
+          data: { purchaseId: camino.purchaseId, estado: 'QUITADO' },
+        })
+    }
+    if (camino.tarjeta) await desligarSiNadieLaUsa(venueId, camino.tarjeta)
+    return { mensaje: noVolveremos, quitada: true }
+  }
+  if (camino.tipo === 'CONTRATO_EN_GRACIA') {
+    // Lazy: el barrido importa de aquí (`COMPRA_TERMINADA`).
+    const { cerrarLaSuscripcion } = await import('../barrido.service')
+    const resultado = await cerrarLaSuscripcion(venueId, camino)
+    if (resultado === 'EN_PROCESO') throw cobrandoTuPlan()
+    if (resultado === 'ENTREGADA') return planSigue()
+    void logAction({
+      staffId,
+      venueId,
+      action: 'TARJETA_DEL_PLAN_SUSCRIPCION_CANCELADA',
+      entity: 'HybridContract',
+      entityId: camino.id,
+      data: { purchaseId: camino.purchaseId, subscriptionId: camino.stripeSubscriptionId },
+    })
+    return { mensaje: noVolveremos, quitada: true }
+  }
+  if (camino.tipo === 'CONTRATO') {
+    const { cancelAt } = await cancelHybridContract(venueId, camino.contractId, staffId, { expectedRevision: camino.revision })
+    return { mensaje: `Listo. Tu tarjeta ya no se cobrará. Tu plan sigue hasta el ${f(new Date(cancelAt))}`, quitada: true }
+  }
+  // Sin nada que quitar (Codex b2-s1 r2 #3: `quitada` dice si de verdad se dejó de cobrar algo; el MCP sólo audita la baja si sí).
+  if (enLaGracia) return { mensaje: noVolveremos, quitada: false }
+  return {
+    mensaje: fin ? `Listo. No tienes una tarjeta guardada. Tu plan sigue hasta el ${f(fin)}` : 'Listo. No tienes una tarjeta guardada',
+    quitada: false,
+  }
 }
 
 /**

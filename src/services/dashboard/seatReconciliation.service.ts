@@ -57,6 +57,12 @@ export interface PendingSeatReconciliation {
   scheduledFor: string
   /** ISO timestamp the selection was captured. */
   createdAt: string
+  /**
+   * Planes libres (dirección b2-s2 r3): una elección de «Quitar tarjeta» vale sólo para el periodo que terminaba al elegirla: su contrato
+   * con tarjeta y hasta cuándo estaba pagado (`null` sin contrato con tarjeta: un apunte). Ver {@link laEleccionSigueVigente}. Sin este
+   * campo, la bajada clásica de hoy.
+   */
+  ligadaA?: { contratoHibridoId: string | null; pagadoHasta: string | null }
 }
 
 /** One row in the downgrade preview: a member the owner may keep or drop. */
@@ -152,52 +158,55 @@ export async function getDowngradePreview(venueId: string, tope: number | null =
 /**
  * Planes libres B2-S2 (Codex d3 plan r3 H7, spec §3.3): «quién se queda» al pasar a Gratis desde un plan libre («Quitar tarjeta»). Se
  * valida como {@link scheduleDowngradeToFree} (tope de Gratis, la dueña siempre) y se guarda en `pendingSeatReconciliation` para el
- * recorte de `scheduledFor` (el vigilante la aplica y la ignora si después manda otro plan). Con el equipo dentro del tope no hay qué
- * elegir y no guarda nada. Corre dentro de la transacción de quien llama: un error la deshace.
+ * recorte de `scheduledFor`, ligada al periodo que termina (`ligadaA`): el recorte la aplica sólo si después no se compró, renovó ni
+ * regaló otro plan ({@link laEleccionSigueVigente}), así que no hay nada que deshacer si la cancelación falla, tarda o se pierde su
+ * respuesta (dirección b2-s2 r3, `docs/audit/2026-12-04-planes-libres/direccion.md`). Con el equipo dentro del tope no hay qué elegir y
+ * no guarda nada. Corre dentro de la transacción de quien llama: un error la deshace.
  */
 export async function guardarQuienSeQueda(
   db: Prisma.TransactionClient,
   venueId: string,
   keepStaffVenueIds: string[],
   scheduledFor: Date | null,
-): Promise<QuienSeQuedaGuardado | null> {
+  ligadaA: { contratoHibridoId: string | null; pagadoHasta: Date | null },
+): Promise<void> {
   const keep = Array.from(new Set(keepStaffVenueIds))
   const [rows, owner, currentActive] = await Promise.all([
     getCapCountingStaffVenues(venueId, db),
     findOwnerStaffVenue(venueId),
     getActiveSeatCount(venueId),
   ])
-  if (currentActive <= DOWNGRADE_CAP) return null
+  if (currentActive <= DOWNGRADE_CAP) return
   const error = await errorDeSeleccion(keep, DOWNGRADE_CAP, new Set(rows.map(r => r.id)), owner?.id ?? null)
   if (error) throw new BadRequestError(error)
   const pending: PendingSeatReconciliation = {
     keepStaffVenueIds: keep,
     scheduledFor: scheduledFor?.toISOString() ?? '',
     createdAt: new Date().toISOString(),
+    ligadaA: { contratoHibridoId: ligadaA.contratoHibridoId, pagadoHasta: ligadaA.pagadoHasta?.toISOString() ?? null },
   }
-  // Codex b2-s2 r2 #1/#2: la que había, para que quien llama deshaga SÓLO lo suyo (dos pestañas: la que falla no borra la de la otra).
-  const antes = await db.venue.findUnique({ where: { id: venueId }, select: { pendingSeatReconciliation: true } })
   await db.venue.update({ where: { id: venueId }, data: { pendingSeatReconciliation: pending as unknown as object } })
-  return { createdAt: pending.createdAt, anterior: antes?.pendingSeatReconciliation ?? null }
-}
-
-/** Lo que guardó {@link guardarQuienSeQueda}: su marca y la selección que había antes (para deshacerlo). */
-export interface QuienSeQuedaGuardado {
-  createdAt: string
-  anterior: unknown
 }
 
 /**
- * Codex b2-s2 r1 #1, r2 #2: «Quitar tarjeta» guardó «quién se queda» y no se quitó nada (la renovación ya estaba cobrada, el cobro está
- * en proceso o Stripe falló): se deshace lo SUYO, regresando la que había antes, sólo si sigue siendo la que guardó (`createdAt`); una
- * guardada después (otra pestaña) no se toca.
+ * Dirección b2-s2 r3 («lo que elige queda ligado a ese cambio y vence con él», spec §3.3): una elección de «Quitar tarjeta» sigue
+ * valiendo si desde que se eligió no nació ningún contrato del negocio (una compra, un pago por transferencia, una cortesía) y su
+ * contrato con tarjeta no tiene un periodo pagado más (se renovó). Si el plan terminó en ESE periodo, por su «Quitar» o por impago, es
+ * la que ella eligió para ese fin. Sin `ligadaA` (la bajada clásica), como hoy.
  */
-export async function soltarQuienSeQueda(venueId: string, guardada: QuienSeQuedaGuardado): Promise<void> {
-  const { count } = await prisma.venue.updateMany({
-    where: { id: venueId, pendingSeatReconciliation: { path: ['createdAt'], equals: guardada.createdAt } },
-    data: { pendingSeatReconciliation: (guardada.anterior ?? null) as object },
-  })
-  if (count) logger.info('🪑 «Quién se queda» soltado: el plan siguió', { venueId })
+async function laEleccionSigueVigente(tx: Prisma.TransactionClient, venueId: string, pending: PendingSeatReconciliation): Promise<boolean> {
+  if (!pending.ligadaA) return true
+  const desde = new Date(pending.createdAt)
+  if (Number.isNaN(desde.getTime())) return false
+  const [locales, hibridos] = await Promise.all([
+    tx.contratoLocal.count({ where: { venueId, createdAt: { gt: desde } } }),
+    tx.hybridContract.count({ where: { venueId, createdAt: { gt: desde } } }),
+  ])
+  if (locales || hibridos) return false
+  const { contratoHibridoId, pagadoHasta } = pending.ligadaA
+  if (!contratoHibridoId || !pagadoHasta) return true
+  const contrato = await tx.hybridContract.findFirst({ where: { id: contratoHibridoId, venueId }, select: { paidThrough: true } })
+  return !contrato?.paidThrough || contrato.paidThrough.getTime() <= new Date(pagadoHasta).getTime()
 }
 
 /**
@@ -419,6 +428,15 @@ export async function executeSeatReconciliation(
     // under an unlimited courtesy, the delivery trimmed nobody and the choice waits for the courtesy to end. Ola r9 (Minor 2 of the r8
     // review): an explicit choice that wins over it also settles it (marked below), so a later pass without one won't apply it on top.
     const sel = nuevo?.fuente === 'LOCAL' || nuevo?.fuente === 'HIBRIDO' ? await seleccionPorAplicar(tx, venueId, nuevo) : null
+    // Dirección b2-s2 r3: la de «Quitar tarjeta» sólo si sigue siendo la de este fin (sólo se pregunta cuando de verdad se usaría).
+    const usaLaPendiente =
+      nuevo?.fuente !== 'LOCAL' &&
+      !options.keepStaffVenueIds?.length &&
+      !sel &&
+      !anotherPlanGoverns &&
+      !!pending &&
+      Array.isArray(pending.keepStaffVenueIds) &&
+      (await laEleccionSigueVigente(tx, venueId, pending))
     const keep =
       nuevo?.fuente === 'LOCAL'
         ? (sel?.keep ?? [])
@@ -426,8 +444,8 @@ export async function executeSeatReconciliation(
           ? options.keepStaffVenueIds
           : sel
             ? sel.keep
-            : !anotherPlanGoverns && Array.isArray(pending?.keepStaffVenueIds)
-              ? pending.keepStaffVenueIds
+            : usaLaPendiente
+              ? pending!.keepStaffVenueIds
               : []
     // D8 parada 7: las invitaciones que alguien esté aceptando se esperan, como develop.
     // Cleared once handled, so a re-delivered webhook (or a manual re-run) is a safe no-op. Before the audit row, as develop: a
