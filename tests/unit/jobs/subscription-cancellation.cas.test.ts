@@ -9,7 +9,8 @@
  *   compra lo convirtió en pagado, le apagaba el acceso recién comprado (y le mandaba «tu prueba terminó»).
  */
 const mockSubCancel = jest.fn()
-jest.mock('stripe', () => jest.fn().mockImplementation(() => ({ subscriptions: { retrieve: jest.fn(), cancel: mockSubCancel } })))
+const mockSubRetrieve = jest.fn()
+jest.mock('stripe', () => jest.fn().mockImplementation(() => ({ subscriptions: { retrieve: mockSubRetrieve, cancel: mockSubCancel } })))
 jest.mock('@/config/logger', () => ({ __esModule: true, default: { info: jest.fn(), warn: jest.fn(), error: jest.fn() } }))
 const mockTrialEmail = jest.fn().mockResolvedValue(true)
 const mockCanceledEmail = jest.fn().mockResolvedValue(true)
@@ -64,6 +65,7 @@ const casos = () => prisma.moneyAnomaly.createMany as jest.Mock
 beforeEach(() => {
   jest.clearAllMocks()
   mockSubCancel.mockReset()
+  mockSubRetrieve.mockReset()
   ;(prisma.venueFeature.findMany as jest.Mock).mockImplementation(async (args: any) =>
     args?.where?.suspendedAt ? [suspendida] : args?.where?.stripeSubscriptionId === null ? [trialVencido] : [],
   )
@@ -233,6 +235,146 @@ describe('Codex b1d r10 #1 · el caso de dinero lo decide la evidencia de Stripe
     expect(mockSubCancel).toHaveBeenCalledWith('sub_otra', expect.anything())
     expect(updateMany()).toHaveBeenCalledWith(expect.objectContaining({ where: expect.objectContaining({ id: 'vf9' }) }))
     expect(mockCanceledEmail).toHaveBeenCalledTimes(1)
+  })
+})
+
+/**
+ * D1 (hz:e5b93316:D1): la respuesta de la cancelación se pierde. Medido en Stripe TEST el 19-dic: el SDK reintenta solo el DELETE tras un
+ * corte y, si el primero sí canceló, el segundo contesta 404 «No such subscription». Sin releer, el caso del pago recuperado se perdía y la
+ * fila quedaba dando ese 404 cada noche.
+ */
+describe('D1 · respuesta perdida de la cancelación: el caso lo abre la relectura de Stripe', () => {
+  const noExiste = () =>
+    Object.assign(new Error("No such subscription: 'sub_vieja'"), {
+      type: 'StripeInvalidRequestError',
+      statusCode: 404,
+      code: 'resource_missing',
+    })
+  const pagadaTrasSuspender = () => canceladaCon('sub_vieja', { status: 'paid', paidAt: '2026-12-18T08:00:00Z' })
+  const limpiezaDeVf1 = () => updateMany().mock.calls.filter(([args]: any[]) => args?.where?.id === 'vf1')
+  const estadoFresco = async () => (await import('@/services/stripe.service')).estadoDeLaSuscripcion as jest.Mock
+
+  it('🔴 la cancelación truena (404 tras el reintento del SDK) y Stripe dice cancelada: caso, limpieza y correo como con respuesta', async () => {
+    soloSuspendida()
+    mockSubCancel.mockRejectedValueOnce(noExiste())
+    mockSubRetrieve.mockResolvedValueOnce(pagadaTrasSuspender())
+
+    await new SubscriptionCancellationJob().runNow()
+
+    expect(mockSubRetrieve).toHaveBeenCalledWith('sub_vieja', { expand: ['latest_invoice'] })
+    expect(casos()).toHaveBeenCalledTimes(1)
+    expect(casos().mock.calls[0][0].data[0]).toEqual(
+      expect.objectContaining({ category: CATEGORIA_CANCELADA_CON_PAGO_RECUPERADO, stripeEventId: 'sub_vieja', venueId: 'v1' }),
+    )
+    expect(limpiezaDeVf1()).toHaveLength(1)
+    expect(mockCanceledEmail).toHaveBeenCalledTimes(1)
+  })
+
+  it('la cancelación truena y la relectura NO dice cancelada: no toca nada (la fila queda para la noche siguiente)', async () => {
+    soloSuspendida()
+    mockSubCancel.mockRejectedValueOnce(new Error('socket hang up'))
+    mockSubRetrieve.mockResolvedValueOnce({ id: 'sub_vieja', status: 'unpaid', latest_invoice: null })
+    const logger = (await import('@/config/logger')).default
+
+    await new SubscriptionCancellationJob().runNow()
+
+    expect(casos()).not.toHaveBeenCalled()
+    expect(limpiezaDeVf1()).toHaveLength(0)
+    expect(mockCanceledEmail).not.toHaveBeenCalled()
+    expect(logger.error).toHaveBeenCalledWith(
+      expect.stringContaining('Failed to cancel subscription'),
+      expect.objectContaining({ error: 'socket hang up' }),
+    )
+  })
+
+  it('la cancelación truena y la relectura también: no toca nada y el error que se grita es el de la cancelación', async () => {
+    soloSuspendida()
+    mockSubCancel.mockRejectedValueOnce(new Error('socket hang up'))
+    mockSubRetrieve.mockRejectedValueOnce(new Error('ETIMEDOUT'))
+    const logger = (await import('@/config/logger')).default
+
+    await new SubscriptionCancellationJob().runNow()
+
+    expect(casos()).not.toHaveBeenCalled()
+    expect(limpiezaDeVf1()).toHaveLength(0)
+    expect(mockCanceledEmail).not.toHaveBeenCalled()
+    expect(logger.error).toHaveBeenCalledWith(
+      expect.stringContaining('Failed to cancel subscription'),
+      expect.objectContaining({ error: 'socket hang up' }),
+    )
+  })
+
+  it('🔴 noche siguiente: Stripe ya la tenía cancelada → no se vuelve a cancelar; se relee, caso, limpieza y SIN correo', async () => {
+    soloSuspendida()
+    ;(await estadoFresco()).mockResolvedValueOnce('canceled')
+    mockSubRetrieve.mockResolvedValueOnce(pagadaTrasSuspender())
+
+    await new SubscriptionCancellationJob().runNow()
+
+    expect(mockSubCancel).not.toHaveBeenCalled()
+    expect(mockSubRetrieve).toHaveBeenCalledWith('sub_vieja', { expand: ['latest_invoice'] })
+    expect(casos()).toHaveBeenCalledTimes(1)
+    expect(limpiezaDeVf1()).toHaveLength(1)
+    // Ya estaba cancelada antes de esta noche (una pasada que perdió la respuesta, o Stripe por su cuenta): el correo no sale atrasado.
+    expect(mockCanceledEmail).not.toHaveBeenCalled()
+  })
+
+  it('ya cancelada y su última factura sin pagar: sólo se limpia la fila (sin caso ni correo), y deja de tronar cada noche', async () => {
+    soloSuspendida()
+    ;(await estadoFresco()).mockResolvedValueOnce('canceled')
+    mockSubRetrieve.mockResolvedValueOnce(canceladaCon('sub_vieja', { status: 'open' }))
+    const logger = (await import('@/config/logger')).default
+
+    await new SubscriptionCancellationJob().runNow()
+
+    expect(casos()).not.toHaveBeenCalled()
+    expect(limpiezaDeVf1()).toHaveLength(1)
+    expect(mockCanceledEmail).not.toHaveBeenCalled()
+    expect(logger.error).not.toHaveBeenCalledWith(expect.stringContaining('Failed to cancel subscription'), expect.anything())
+  })
+
+  it('Codex D1 r1 #3: factura «pagada» sin dinero (una nota de crédito la saldó): ningún caso; la fila sí se limpia', async () => {
+    soloSuspendida()
+    ;(await estadoFresco()).mockResolvedValueOnce('canceled')
+    const condonada = pagadaTrasSuspender()
+    condonada.latest_invoice.amount_paid = 0
+    mockSubRetrieve.mockResolvedValueOnce(condonada)
+
+    await new SubscriptionCancellationJob().runNow()
+
+    expect(casos()).not.toHaveBeenCalled()
+    expect(limpiezaDeVf1()).toHaveLength(1)
+  })
+
+  it('Codex D1 r1 #1: un corte de conexión de la base al abrir el caso (las 2:00, cuando arrancan todos los trabajos) se reintenta', async () => {
+    soloSuspendida()
+    mockSubCancel.mockResolvedValueOnce(pagadaTrasSuspender())
+    casos().mockRejectedValueOnce(Object.assign(new Error("Can't reach database server"), { code: 'P1001' }))
+
+    await new SubscriptionCancellationJob().runNow()
+
+    expect(casos()).toHaveBeenCalledTimes(2)
+    expect(limpiezaDeVf1()).toHaveLength(1)
+  })
+
+  it('🔴 si la base no deja abrir el caso, la fila NO se limpia ni sale el correo: la noche siguiente lo vuelve a intentar', async () => {
+    soloSuspendida()
+    mockSubCancel.mockResolvedValueOnce(pagadaTrasSuspender())
+    casos().mockRejectedValueOnce(new Error('la base no contesta'))
+
+    await new SubscriptionCancellationJob().runNow()
+
+    expect(limpiezaDeVf1()).toHaveLength(0)
+    expect(mockCanceledEmail).not.toHaveBeenCalled()
+
+    // La noche siguiente: Stripe ya la tiene cancelada y la base contesta.
+    ;(await estadoFresco()).mockResolvedValueOnce('canceled')
+    mockSubRetrieve.mockResolvedValueOnce(pagadaTrasSuspender())
+    await new SubscriptionCancellationJob().runNow()
+
+    expect(casos()).toHaveBeenCalledTimes(2)
+    expect(limpiezaDeVf1()).toHaveLength(1)
+    expect(mockCanceledEmail).not.toHaveBeenCalled()
   })
 })
 

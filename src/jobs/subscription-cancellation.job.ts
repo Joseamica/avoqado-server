@@ -41,6 +41,32 @@ const stripe = new Stripe(process.env.STRIPE_SECRET_KEY || '')
 export const CATEGORIA_CANCELADA_CON_PAGO_RECUPERADO = 'SUBSCRIPTION_CANCELED_AFTER_PAYMENT_RECOVERED'
 
 /**
+ * Cancela en Stripe con la última factura expandida. Si la cancelación truena, RELEE: medido en Stripe TEST (19-dic), cuando la
+ * respuesta se pierde el SDK reintenta solo el DELETE y, si el primero sí canceló, el segundo contesta 404 «No such subscription».
+ * Sin releer, la evidencia del pago recuperado (y su caso de dinero) se perdía. Sólo una relectura que dice «canceled» cuenta como
+ * cancelada; si no, el error original sube y la fila queda intacta para la noche siguiente (hz:e5b93316:D1).
+ */
+async function cancelarOReleer(subscriptionId: string, yaEstabaCancelada: boolean): Promise<Stripe.Subscription> {
+  const releer = () => stripe.subscriptions.retrieve(subscriptionId, { expand: ['latest_invoice'] })
+  if (yaEstabaCancelada) {
+    const releida = await releer()
+    if (releida.status !== 'canceled')
+      throw new Error(`La suscripción ${subscriptionId} ya no está cancelada en Stripe (${releida.status})`)
+    return releida
+  }
+  try {
+    return await stripe.subscriptions.cancel(subscriptionId, {
+      prorate: false, // Don't charge for partial period
+      expand: ['latest_invoice'], // ola 10: la evidencia de un pago recuperado
+    })
+  } catch (error) {
+    const releida = await releer().catch(() => null)
+    if (releida?.status === 'canceled') return releida
+    throw error
+  }
+}
+
+/**
  * Ola 10 (Codex b1d r10 #1): la última factura de la suscripción que Stripe acaba de cancelar, si está PAGADA después de la suspensión
  * que el job leyó. La consulta fresca (que tuvo que contestar «no al corriente» para llegar a cancelar) descarta un pago anterior a ella:
  * es un pago que llegó entre la consulta y la cancelación. Se mide contra la suspensión y no contra la hora de la selección para no
@@ -48,7 +74,8 @@ export const CATEGORIA_CANCELADA_CON_PAGO_RECUPERADO = 'SUBSCRIPTION_CANCELED_AF
  */
 function facturaPagadaTrasLaSuspension(cancelada: Stripe.Subscription | undefined, suspendidaDesde: Date | null): Stripe.Invoice | null {
   const factura = cancelada?.latest_invoice
-  if (!factura || typeof factura === 'string' || factura.status !== 'paid') return null
+  // Codex D1 r1 #3: «paid» sin dinero (una nota de crédito o el saldo del cliente la saldaron) no es un pago recuperado.
+  if (!factura || typeof factura === 'string' || factura.status !== 'paid' || !(factura.amount_paid > 0)) return null
   const pagadaEn = factura.status_transitions?.paid_at
   return !pagadaEn || !suspendidaDesde || pagadaEn * 1000 > suspendidaDesde.getTime() ? factura : null
 }
@@ -377,6 +404,7 @@ export class SubscriptionCancellationJob {
           // reintentos, el registro se queda `active:false` aunque el cliente esté al corriente, y
           // cae en esta consulta. Preguntar una vez más cuesta una llamada y evita un daño que no
           // se deshace solo. (6ª auditoría de Codex, 19-sep.)
+          let yaEstabaCancelada = false
           if (venueFeature.stripeSubscriptionId) {
             const estadoVigente = await estadoDeLaSuscripcion(venueFeature.stripeSubscriptionId)
             if (estadoVigente === 'active' || estadoVigente === 'trialing') {
@@ -389,12 +417,12 @@ export class SubscriptionCancellationJob {
               continue
             }
 
-            const cancelada = await stripe.subscriptions.cancel(venueFeature.stripeSubscriptionId, {
-              prorate: false, // Don't charge for partial period
-              expand: ['latest_invoice'], // ola 10: la evidencia de un pago recuperado
-            })
+            // D1 (hz:e5b93316:D1): si Stripe ya la tenía cancelada (una pasada anterior que perdió la respuesta, o Stripe por su
+            // cuenta), no se cancela otra vez —contestaría 404 cada noche—: se relee para abrir el caso y limpiar la fila.
+            yaEstabaCancelada = estadoVigente === 'canceled'
+            const cancelada = await cancelarOReleer(venueFeature.stripeSubscriptionId, yaEstabaCancelada)
 
-            logger.info(`✅ Stripe subscription canceled: ${venueFeature.stripeSubscriptionId}`)
+            logger.info(`✅ Stripe subscription canceled: ${venueFeature.stripeSubscriptionId}`, { yaEstabaCancelada })
 
             // 🔴 El caso de dinero lo decide Stripe (Codex b1d r10 #1), no la fila: su aviso de borrado puede apagarla antes de que la
             // leamos. La fila sólo decide la limpieza (abajo). Un log no basta (regla de dinero): queda un caso en la bandeja, con
@@ -411,22 +439,28 @@ export class SubscriptionCancellationJob {
                 facturaId: pagada.id,
                 pagadaEn,
               })
+              const caso = {
+                category: CATEGORIA_CANCELADA_CON_PAGO_RECUPERADO,
+                key: venueFeature.stripeSubscriptionId,
+                venueId: venueFeature.venueId,
+                amount: new Prisma.Decimal(pagada.amount_paid).div(100), // centavos de Stripe → pesos
+                expectedState: {
+                  subscriptionId: venueFeature.stripeSubscriptionId,
+                  venueFeatureId: venueFeature.id,
+                  featureCode: venueFeature.feature.code,
+                  esperado: 'suscripción activa tras pagar',
+                },
+                observedState: { estadoEnStripe, facturaId: pagada.id, facturaPagadaEn: pagadaEn, moneda: pagada.currency },
+              }
               try {
-                await abrirCasos(prisma, [
-                  {
-                    category: CATEGORIA_CANCELADA_CON_PAGO_RECUPERADO,
-                    key: venueFeature.stripeSubscriptionId,
-                    venueId: venueFeature.venueId,
-                    amount: new Prisma.Decimal(pagada.amount_paid).div(100), // centavos de Stripe → pesos
-                    expectedState: {
-                      subscriptionId: venueFeature.stripeSubscriptionId,
-                      venueFeatureId: venueFeature.id,
-                      featureCode: venueFeature.feature.code,
-                      esperado: 'suscripción activa tras pagar',
-                    },
-                    observedState: { estadoEnStripe, facturaId: pagada.id, facturaPagadaEn: pagadaEn, moneda: pagada.currency },
-                  },
-                ])
+                // Codex D1 r1 #1: un corte de conexión al abrirlo (las 2:00, cuando arrancan todos los trabajos) se reintenta; la llave
+                // del caso hace seguro repetirlo.
+                await retry(() => abrirCasos(prisma, [caso]), {
+                  retries: 2,
+                  initialDelay: 1500,
+                  shouldRetry: shouldRetryDbConnectionError,
+                  context: 'subscription-cancellation.abrirCaso',
+                })
               } catch (error) {
                 logger.error('🚨 No se pudo abrir el caso de dinero de la suscripción cancelada con el pago recuperado', {
                   venueFeatureId: venueFeature.id,
@@ -434,6 +468,10 @@ export class SubscriptionCancellationJob {
                   subscriptionId: venueFeature.stripeSubscriptionId,
                   error: error instanceof Error ? error.message : 'Unknown error',
                 })
+                // D1: la fila se queda suspendida y ligada, sin correo: la noche siguiente Stripe ya la da por cancelada, se relee y
+                // el caso se vuelve a intentar (su llave no lo duplica). Limpiarla aquí perdía el caso para siempre.
+                errorCount++
+                continue
               }
             }
           }
@@ -474,6 +512,16 @@ export class SubscriptionCancellationJob {
               canceledSubscriptionId: venueFeature.stripeSubscriptionId,
             })
             // Ni el correo de «tu suscripción se canceló»: el negocio acaba de recomprar o de pagar (Codex, ronda 3; b1d r9 #2).
+            continue
+          }
+
+          if (yaEstabaCancelada) {
+            // Ya estaba cancelada antes de esta pasada: el correo no sale atrasado (pudo cancelarse hace semanas).
+            logger.info('✅ Fila limpiada de una suscripción que Stripe ya tenía cancelada; sin correo', {
+              venueFeatureId: venueFeature.id,
+              venueId: venueFeature.venueId,
+            })
+            successCount++
             continue
           }
 
