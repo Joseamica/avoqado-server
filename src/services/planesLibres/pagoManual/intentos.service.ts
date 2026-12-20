@@ -330,6 +330,15 @@ export interface IntentoParaLaDuena {
   createdAt: Date
   /** El texto para la dueña; `null` en un INSTRUIDO (la pantalla enseña su importe y su folio). */
   mensaje: string | null
+  /** B2-S2 (Codex d3 plan r3 H10): 1, 3 o 12 meses de su cotización; null en un CAMBIO (ése lleva `dias`) o sin cotización. */
+  opcion: Opcion | null
+  /** Los días que cubre un CAMBIO; null en lo demás. */
+  dias: number | null
+  /**
+   * Un INSTRUIDO deja de listarse a los 30 días (R9): ésta es esa fecha. No caduca el dinero: un aviso tardío o sin instrucción se recibe
+   * y se concilia igual. Null en los demás estados.
+   */
+  seMuestraHasta: Date | null
 }
 
 /** Los de los últimos 90 días, sin los LIGADO ni los INSTRUIDO de más de 30 días (R9, R16). Sin Stripe (fallo #6). */
@@ -357,7 +366,8 @@ export async function misIntentos(venueId: string): Promise<{ intentos: IntentoP
   return {
     total,
     intentos: filas.map(f => {
-      const planName = (f.cotizacion as unknown as Cotizacion | null)?.planName ?? null
+      const cotizacion = f.cotizacion as unknown as Cotizacion | null
+      const planName = cotizacion?.planName ?? null
       const mensaje =
         f.estado === 'AVISADO'
           ? MENSAJE_AVISO_SIN_TARJETA
@@ -375,6 +385,9 @@ export async function misIntentos(venueId: string): Promise<{ intentos: IntentoP
         importeCents: f.importeCents,
         createdAt: f.createdAt,
         mensaje,
+        opcion: cotizacion?.opcion ?? null,
+        dias: cotizacion?.cambio?.dias ?? null,
+        seMuestraHasta: f.estado === 'INSTRUIDO' ? new Date(f.createdAt.getTime() + DIAS_DE_UN_INSTRUIDO * DIA_MS) : null,
       }
     }),
   }

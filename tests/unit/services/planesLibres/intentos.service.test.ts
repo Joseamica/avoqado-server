@@ -763,6 +763,20 @@ describe('misIntentos', () => {
     expect(jest.mocked((prismaMock as any).intentoDePago.findMany).mock.calls[0][0].take).toBeLessThanOrEqual(100)
   })
 
+  it('B2-S2 (Codex d3 plan r3 H10): cada instrucción dice su opción (o los días de un cambio) y, si está INSTRUIDA, hasta cuándo se ve', async () => {
+    const mes = sembrar({ cotizacion: COTIZACION, importeCents: COTIZACION.importeCents, createdAt: hace(1) })
+    const cambio = { ...COTIZACION, motivo: 'CAMBIO' as const, opcion: null, cambio: { ...CAMBIO_DE_PRUEBA } }
+    const deCambio = sembrar({ motivo: 'CAMBIO', cotizacion: cambio, importeCents: cambio.importeCents, createdAt: hace(2) })
+    const avisado = sembrar({ estado: 'AVISADO', cotizacion: COTIZACION, importeCents: COTIZACION.importeCents, createdAt: hace(3) })
+    const r = await misIntentos(VENUE)
+    const de = (id: string) => r.intentos.find(i => i.id === id)!
+    expect(de(mes.id)).toMatchObject({ opcion: 'MES', dias: null })
+    expect(de(mes.id).seMuestraHasta?.getTime()).toBe(mes.createdAt.getTime() + 30 * DIA)
+    expect(de(deCambio.id)).toMatchObject({ motivo: 'CAMBIO', opcion: null, dias: 42 })
+    // Un aviso ya no es una instrucción que caduca: no lleva fecha.
+    expect(de(avisado.id)).toMatchObject({ opcion: 'MES', seMuestraHasta: null })
+  })
+
   it('(#3) un AVISADO nunca se cae de la lista, aunque su instrucción tenga más de 90 días', async () => {
     const avisadoMuyViejo = sembrar({
       estado: 'AVISADO',
