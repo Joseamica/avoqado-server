@@ -3,7 +3,7 @@ import { z } from 'zod'
 import type { McpScope } from '../scope'
 import { createGuard } from '../guard'
 import { text } from '../respond'
-import { getVenueSubscription, type SuperadminVenueSubscription, type SubscriptionState } from '@/services/superadmin/subscription.service'
+import { getVenueSubscriptions, type SuperadminVenueSubscription, type SubscriptionState } from '@/services/superadmin/subscription.service'
 import { hasPermission } from '@/services/access/access.service'
 
 /** Empty per-state tally — also the shape returned when no venue rows are in scope. */
@@ -106,8 +106,8 @@ export function registerSubscriptionTools(server: McpServer, scope: McpScope) {
             return !!access && hasPermission(access, 'billing:subscriptions:read')
           })
 
-      const loaded = await Promise.all(venueIds.map(id => getVenueSubscription(id)))
-      const rows = loaded.filter((r): r is SuperadminVenueSubscription => r !== null)
+      // Codex b2-s1 r3 #4: una lectura de filas y el estado común de 5 en 5, como la lista del SUPERADMIN.
+      const rows = await getVenueSubscriptions(venueIds)
 
       const overview = summarizeSubscriptions(rows)
       return text({

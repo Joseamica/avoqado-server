@@ -9,6 +9,7 @@ import {
   getSubscriptionOverview,
   adjustVenuePlanEndDate,
   getVenueSubscription,
+  getVenueSubscriptions,
 } from '@/services/superadmin/subscription.service'
 import { MASTER_ADMIN_PRINCIPAL_ID } from '@/lib/authPrincipals'
 
@@ -591,6 +592,7 @@ describe('P2 (planes libres): Suscripciones reconoce el plan nuevo que manda', (
     planName,
     baseTier,
     finDeCobertura: fin,
+    finDelContrato: fin,
   })
   const basico = (tipo: string, fuente = 'LOCAL') => plan('BASICO_2', 'Básico', tipo, fuente)
   const cobro = (o: { intervalo?: string; importeCents?: number | null; estado?: string; tipo?: string } = {}) => ({
@@ -600,6 +602,8 @@ describe('P2 (planes libres): Suscripciones reconoce el plan nuevo que manda', (
     intervalo: o.intervalo ?? 'MONTHLY',
     importeCents: o.importeCents === undefined ? 57884 : o.importeCents,
     estado: o.estado ?? 'AL_DIA',
+    // Como el estado común: una obligación siempre trae su fecha de cobro (o null si no se conoce).
+    seCobraEl: fin,
   })
   /** El estado común de cada negocio, por su id. */
   const estados = (porNegocio: Record<string, unknown>) =>
@@ -709,6 +713,30 @@ describe('P2 (planes libres): Suscripciones reconoce el plan nuevo que manda', (
     expect(de('cancelado').currentPeriodEnd).toBe(fin.toISOString())
   })
 
+  it('Codex r3 #1: con un cobro de fecha desconocida (seCobraEl null), «Renovación» queda vacía; nunca el fin de la cortesía', async () => {
+    prismaMock.venue.findMany.mockResolvedValue([conMarca('cortesia')])
+    estados({
+      cortesia: { manda: plan('PREMIUM', 'Premium', 'CORTESIA', 'LOCAL', 'PREMIUM'), obligacion: { ...cobro(), seCobraEl: null } },
+    })
+    const [fila] = (await getSubscriptionsForSuperadmin({ page: 1, pageSize: 25 })).items
+    expect(fila.currentPeriodEnd).toBeNull()
+    expect(fila.planV2).toMatchObject({ planId: 'PREMIUM', origen: 'CORTESIA' })
+  })
+
+  it('Codex r3 #2: el fin de la prueba es el de SU contrato (5 días), no el de la cortesía encimada (20 días)', async () => {
+    const enCinco = new Date('2026-12-25T06:00:00Z')
+    const enVeinte = new Date('2027-01-09T06:00:00Z')
+    prismaMock.venue.findMany.mockResolvedValue([conMarca('prueba')])
+    estados({
+      prueba: {
+        manda: { ...plan('PREMIUM', 'Premium', 'PRUEBA', 'LOCAL', 'PREMIUM'), finDeCobertura: enVeinte, finDelContrato: enCinco },
+        obligacion: null,
+      },
+    })
+    const [fila] = (await getSubscriptionsForSuperadmin({ page: 1, pageSize: 25 })).items
+    expect(fila).toMatchObject({ state: 'trial', trialEndsAt: enCinco.toISOString(), currentPeriodEnd: enVeinte.toISOString() })
+  })
+
   it('Codex r2 #2: una suscripción v2 que todavía cobra sin cobertura (periodo reembolsado) no desaparece', async () => {
     prismaMock.venue.findMany.mockResolvedValue([conMarca('reembolsado')])
     estados({
@@ -739,6 +767,27 @@ describe('P2 (planes libres): Suscripciones reconoce el plan nuevo que manda', (
     expect(maximo).toBeLessThanOrEqual(5)
     expect(items.filter(i => i.planV2?.origen === 'PREPAGO').map(i => i.venueId)).toEqual(['a', 'b', 'd', 'e', 'f', 'g'])
     expect(items.find(i => i.venueId === 'c')!.planV2).toBeUndefined()
+  })
+
+  it('Codex r3 #4: getVenueSubscriptions (MCP, todas sus sucursales) lee las filas UNA vez y el estado común de 5 en 5', async () => {
+    const ids = ['a', 'b', 'c', 'd', 'e', 'f', 'g']
+    prismaMock.venue.findMany.mockResolvedValue([...ids].reverse().map(conMarca))
+    let enCurso = 0
+    let maximo = 0
+    mockEstado.mockImplementation(async () => {
+      enCurso++
+      maximo = Math.max(maximo, enCurso)
+      await new Promise(r => setImmediate(r))
+      enCurso--
+      return { manda: basico('PREPAGO'), obligacion: null }
+    })
+    const filas = await getVenueSubscriptions(ids)
+    expect(prismaMock.venue.findMany).toHaveBeenCalledTimes(1)
+    expect(prismaMock.venue.findMany).toHaveBeenCalledWith(expect.objectContaining({ where: { id: { in: ids } }, take: ids.length }))
+    expect(maximo).toBeLessThanOrEqual(5)
+    // En el orden pedido, sin las que no existen.
+    expect(filas.map(f => f.venueId)).toEqual(ids)
+    expect(await getVenueSubscriptions([])).toEqual([])
   })
 
   it('getVenueSubscription (MCP subscription_status) usa la misma regla', async () => {

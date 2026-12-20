@@ -161,9 +161,9 @@ async function planesNuevosDe(venues: VenueSubscriptionRow[]): Promise<Map<strin
  */
 function filaDelPlanNuevo(v: VenueSubscriptionRow, { manda, obligacion: ob }: PlanNuevo): SuperadminVenueSubscription {
   const origen = (manda.tipo ?? 'SUSCRIPCION') as NonNullable<SuperadminVenueSubscription['planV2']>['origen']
-  const finDeLoQueUsa = manda.finDeCobertura ? manda.finDeCobertura.toISOString() : null
-  const renovacion = ob?.seCobraEl ?? manda.finDeCobertura
-  const fin = renovacion ? renovacion.toISOString() : null
+  const iso = (d: Date | null) => (d ? d.toISOString() : null)
+  // Codex b2-s1 r3 #1: con un cobro, su fecha aunque sea desconocida («—»), nunca otra; sin cobro, el fin de lo que usa.
+  const fin = iso(ob ? ob.seCobraEl : manda.finDeCobertura)
   const state: SubscriptionState =
     ob && (ob.estado === 'FALLO' || ob.estado === 'REVISAR')
       ? 'past_due'
@@ -182,7 +182,8 @@ function filaDelPlanNuevo(v: VenueSubscriptionRow, { manda, obligacion: ob }: Pl
     slug: v.slug,
     planTier: manda.baseTier === 'FREE' ? 'GRATIS' : manda.baseTier,
     state,
-    trialEndsAt: origen === 'PRUEBA' ? finDeLoQueUsa : null,
+    // Codex b2-s1 r3 #2: el fin de SU prueba, no el de la cortesía encimada.
+    trialEndsAt: origen === 'PRUEBA' ? iso(manda.finDelContrato) : null,
     currentPeriodEnd: fin,
     mrr: mensual,
     // Las acciones de la suscripción clásica no aplican a un plan nuevo.
@@ -279,6 +280,23 @@ async function loadVenueSubscriptions(q?: string): Promise<SuperadminVenueSubscr
   })) as unknown as VenueSubscriptionRow[]
   const nuevos = await planesNuevosDe(venues)
   return Promise.all(venues.map(v => mapVenueSubscription(v, nuevos.get(v.id))))
+}
+
+/**
+ * Varias sucursales (MCP `subscription_status`, Codex b2-s1 r3 #4): UNA lectura de filas y el estado común de 5 en 5, como la lista. En el
+ * orden pedido; las que no existen no salen.
+ */
+export async function getVenueSubscriptions(venueIds: readonly string[]): Promise<SuperadminVenueSubscription[]> {
+  if (!venueIds.length) return []
+  const venues = (await prisma.venue.findMany({
+    where: { id: { in: [...venueIds] } },
+    select: VENUE_SUBSCRIPTION_SELECT,
+    take: venueIds.length,
+  })) as unknown as VenueSubscriptionRow[]
+  const porId = new Map(venues.map(v => [v.id, v]))
+  const enOrden = venueIds.flatMap(id => porId.get(id) ?? [])
+  const nuevos = await planesNuevosDe(enOrden)
+  return Promise.all(enOrden.map(v => mapVenueSubscription(v, nuevos.get(v.id))))
 }
 
 /** Single-venue subscription row, mapped with the SAME logic as the list. `null` if the venue doesn't exist. */

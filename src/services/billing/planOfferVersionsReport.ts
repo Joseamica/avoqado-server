@@ -159,9 +159,10 @@ const tarjetaV2 = (now: Date) => Prisma.sql`SELECT c."planId", p."startsAt" FROM
 const cobroRechazadoV2Sql = (ids: readonly string[]) => (ids.length ? Prisma.sql`v."id" = ANY(${[...ids]}::text[])` : Prisma.sql`FALSE`)
 
 const DIA_MS = 86_400_000
-/** Codex b2-s1 r2 #5: cuántas sucursales con un rechazo reciente se revisan a la vez, y como mucho (son raras). */
+/** Codex b2-s1 r2 #5: cuántas sucursales con un rechazo reciente se revisan a la vez. */
 const LECTURAS_A_LA_VEZ = 5
-const TOPE_DE_RECHAZOS = 500
+/** Codex b2-s1 r3 #6: las candidatas se leen por cursor, de esta tanda; ninguna se queda fuera. */
+const TANDA_DE_CANDIDATAS = 500
 
 /**
  * Codex b2-s1 r1 #7 y r2 #5: las sucursales con su plan v2 en cobro rechazado HOY, del estado común (`estadoDelPlan`: lo que se le cobra
@@ -171,23 +172,31 @@ const TOPE_DE_RECHAZOS = 500
  * después, ya «paga» (va antes). La que no se pueda leer no cuenta como rechazada (se avisa en el log).
  */
 export async function sucursalesConCobroRechazadoV2(now: Date): Promise<string[]> {
-  const candidatas = await prisma.venue.findMany({
-    where: {
-      conContratosNuevos: true,
-      OR: [
-        { avisosDelPlan: { some: { tipo: 'COBRO_FALLIDO', paraFecha: { gte: new Date(now.getTime() - (GRACIA_DIAS + 1) * DIA_MS) } } } },
-        { cobrosAlVencer: { some: { estado: { in: ['FALLO', 'REVISAR'] } } } },
-      ],
-    },
-    select: { id: true },
-    orderBy: { id: 'asc' },
-    take: TOPE_DE_RECHAZOS + 1,
-  })
-  if (candidatas.length > TOPE_DE_RECHAZOS)
-    logger.warn('[planOffer/versiones] más sucursales con un cobro rechazado reciente que el tope: se revisan las primeras', {
-      tope: TOPE_DE_RECHAZOS,
+  // Codex b2-s1 r3 #5: el aviso se guarda con el DÍA LOCAL de su fin (medianoche UTC) y la gracia se mide en hora local. Desde el inicio
+  // del día UTC de hoy, menos la gracia y dos días, cubre ese día en cualquier zona. Es un superconjunto: el estado común decide.
+  // r3 #6: el apunte también por fecha (sólo cuenta si falló después del fin de una cobertura que sigue en su gracia, `esDeEsteCiclo`),
+  // así uno viejo que se quedó en FALLO no ocupa lugar.
+  const hoy = Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate())
+  const desde = new Date(hoy - (GRACIA_DIAS + 2) * DIA_MS)
+  const ids: string[] = []
+  for (let cursor: string | null = null; ; ) {
+    const tanda: { id: string }[] = await prisma.venue.findMany({
+      where: {
+        conContratosNuevos: true,
+        ...(cursor ? { id: { gt: cursor } } : {}),
+        OR: [
+          { avisosDelPlan: { some: { tipo: 'COBRO_FALLIDO', paraFecha: { gte: desde } } } },
+          { cobrosAlVencer: { some: { estado: { in: ['FALLO', 'REVISAR'] }, updatedAt: { gte: desde } } } },
+        ],
+      },
+      select: { id: true },
+      orderBy: { id: 'asc' },
+      take: TANDA_DE_CANDIDATAS,
     })
-  const ids = candidatas.slice(0, TOPE_DE_RECHAZOS).map(c => c.id)
+    ids.push(...tanda.map(c => c.id))
+    if (tanda.length < TANDA_DE_CANDIDATAS) break
+    cursor = tanda[tanda.length - 1].id
+  }
   const rechazadas: string[] = []
   for (let i = 0; i < ids.length; i += LECTURAS_A_LA_VEZ) {
     await Promise.all(

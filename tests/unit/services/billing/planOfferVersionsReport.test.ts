@@ -281,6 +281,28 @@ describe('Codex b2-s1 r2 #5: el cobro v2 rechazado sale del estado común, no de
     expect(mockEstado).toHaveBeenCalledWith('falla', NOW, expect.anything(), { degradar: true })
   })
 
+  it('Codex r3 #5: la ventana cubre el día LOCAL del aviso (rechazo el 1-ene 23:30 en CDMX, consulta el 4-ene 22:30, aún en gracia)', async () => {
+    // 4-ene 22:30 CDMX = 5-ene 04:30 UTC. El aviso se guarda con el día local de su fin: 1-ene a medianoche UTC.
+    const consulta = new Date('2027-01-05T04:30:00.000Z')
+    await sucursalesConCobroRechazadoV2(consulta)
+    const where = (prismaMock.venue.findMany.mock.calls[0][0] as any).where
+    const [aviso, apunte] = where.OR
+    const desde: Date = aviso.avisosDelPlan.some.paraFecha.gte
+    expect(desde.getTime()).toBeLessThanOrEqual(new Date('2027-01-01T00:00:00.000Z').getTime())
+    // El apunte también por fecha: uno viejo que se quedó en FALLO ya no ocupa lugar (r3 #6).
+    expect(apunte.cobrosAlVencer.some).toMatchObject({ estado: { in: ['FALLO', 'REVISAR'] }, updatedAt: { gte: desde } })
+  })
+
+  it('Codex r3 #6: sin tope que tire candidatas; las lee por cursor hasta acabar', async () => {
+    const pagina = (desde: number, n: number) => Array.from({ length: n }, (_, i) => ({ id: `c${String(desde + i).padStart(4, '0')}` }))
+    prismaMock.venue.findMany.mockResolvedValueOnce(pagina(0, 500) as never).mockResolvedValueOnce(pagina(500, 3) as never)
+    mockEstado.mockResolvedValue({ obligacion: { estado: 'FALLO' } } as never)
+    expect(await sucursalesConCobroRechazadoV2(NOW)).toHaveLength(503)
+    const segunda = prismaMock.venue.findMany.mock.calls[1][0] as any
+    expect(segunda.where.id).toEqual({ gt: 'c0499' })
+    expect(segunda.take).toBe(500)
+  })
+
   it('sin candidatas no lee el estado común, y el SQL no marca a nadie', async () => {
     expect(await sucursalesConCobroRechazadoV2(NOW)).toEqual([])
     expect(mockEstado).not.toHaveBeenCalled()
