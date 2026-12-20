@@ -363,7 +363,7 @@ describe('hz:e0fc2249:D3 · la marca «falta revisar el equipo» y su recorte', 
       (await o.noTodavia(tx2, AHORA, null, { tope: 2, contratoId: 'cv2' })) ? 0 : 2,
     )
     expect(await recortarTrasPlanClasico(venueId)).toEqual({ apagados: 2, espera: null })
-    expect(elQueManda.findMany.mock.calls[1][0].where).toEqual({ venueId, planId: { not: null }, endedAt: null, id: { not: 'cv2' } })
+    expect(elQueManda.findMany.mock.calls[1][0].where).toEqual({ venueId, planId: { not: null }, endedAt: null })
   })
 
   it('🔴 el mismo número de tope pero de OTRO contrato: no recorta con la elección de antes (Codex D3 r7 #2)', async () => {
@@ -371,6 +371,26 @@ describe('hz:e0fc2249:D3 · la marca «falta revisar el equipo» y su recorte', 
     const { resultado, tx } = await correrCon()
     expect(resultado.espera).toBe('OTRO_PLAN_CONFIRMANDO')
     expect(tx.venue.updateMany).not.toHaveBeenCalled()
+  })
+
+  it('🔴 el tope se coteja al ÚLTIMO, después de leer los periodos: una renovación que confirma en medio se ve (Codex D3 r9 #1)', async () => {
+    const orden: string[] = []
+    ;(topeYContrato as jest.Mock).mockImplementation(async () => (orden.push('tope'), { cap: 2 }))
+    await correrCon({
+      hybridContract: {
+        findMany: jest
+          .fn()
+          .mockResolvedValueOnce([])
+          .mockImplementationOnce(async () => (orden.push('contratos'), [{ stripeSubscriptionId: 'sub_v2' }])),
+      },
+      hybridPaymentPeriod: {
+        groupBy: jest.fn().mockImplementation(async () => {
+          orden.push('periodos')
+          return [{ stripeSubscriptionId: 'sub_v2', _max: { endsAt: new Date(AHORA.getTime() + 20 * 24 * HORA) } }]
+        }),
+      },
+    })
+    expect(orden).toEqual(['contratos', 'periodos', 'tope'])
   })
 
   it('🔴 sin marca no hay nada que revisar: no recorta (Codex D3 r7 #1, «Desactivar» sobre una fila ya apagada)', async () => {

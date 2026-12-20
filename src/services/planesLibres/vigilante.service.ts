@@ -273,35 +273,32 @@ async function quienDecideTodavia(
     select: { id: true },
   })
   if (sinAjustar) return 'COMPRA_SIN_EQUIPO_AJUSTADO'
-  // Al final, el tope y su contrato otra vez (Codex r6 #2, r7 #2): una entrega que confirmó mientras se leía lo de arriba ya se ve
-  // aquí. Si cambió el número o quién lo da, esta vuelta no recorta con lo de antes; la siguiente lee lo nuevo.
-  const { cap, nuevo } = await topeYContrato(venueId, tx, despues)
-  if (cap !== aplica.tope || (nuevo?.contratoId ?? null) !== aplica.contratoId) return 'OTRO_PLAN_CONFIRMANDO'
-  // Un contrato v2 sin cerrar que no es el que manda y ya perdió su cobertura (último periodo + gracia): su barrido todavía puede
-  // entregar una renovación pagada (Codex r6 #3, r7 #3). Uno sano (su periodo cubre hoy, p. ej. bajo una cortesía que manda) no
-  // frena (r8 #1).
+  // Un contrato v2 sin cerrar que ya perdió su cobertura (último periodo + gracia): su barrido todavía puede entregar una renovación
+  // pagada (Codex r6 #3, r7 #3). Uno sano no frena (r8 #1); el que manda está dentro de su gracia, así que nunca cuenta aquí.
   const sinCerrar = await tx.hybridContract.findMany({
-    where: {
-      venueId,
-      planId: { not: null },
-      endedAt: null,
-      ...(nuevo?.fuente === 'HIBRIDO' && nuevo.contratoId ? { id: { not: nuevo.contratoId } } : {}),
-    },
+    where: { venueId, planId: { not: null }, endedAt: null },
     select: { stripeSubscriptionId: true },
     take: 50,
   })
-  if (!sinCerrar.length) return null
-  const ultimos = await tx.hybridPaymentPeriod.groupBy({
-    by: ['stripeSubscriptionId'],
-    where: { venueId, stripeSubscriptionId: { in: [...new Set(sinCerrar.map(c => c.stripeSubscriptionId))] } },
-    _max: { endsAt: true },
-  })
-  const ultimo = new Map(ultimos.map(u => [u.stripeSubscriptionId, u._max.endsAt]))
-  const porRenovar = sinCerrar.some(c => {
-    const fin = ultimo.get(c.stripeSubscriptionId)
-    return !fin || masGracia(fin) <= despues
-  })
-  return porRenovar ? 'CONTRATO_POR_CERRAR' : null
+  if (sinCerrar.length) {
+    const ultimos = await tx.hybridPaymentPeriod.groupBy({
+      by: ['stripeSubscriptionId'],
+      where: { venueId, stripeSubscriptionId: { in: [...new Set(sinCerrar.map(c => c.stripeSubscriptionId))] } },
+      _max: { endsAt: true },
+    })
+    const ultimo = new Map(ultimos.map(u => [u.stripeSubscriptionId, u._max.endsAt]))
+    if (
+      sinCerrar.some(c => {
+        const fin = ultimo.get(c.stripeSubscriptionId)
+        return !fin || masGracia(fin) <= despues
+      })
+    )
+      return 'CONTRATO_POR_CERRAR'
+  }
+  // Al último, el tope y su contrato otra vez (Codex r6 #2, r7 #2, r9 #1): una entrega que confirmó mientras se leía todo lo de arriba
+  // ya se ve aquí. Si cambió el número o quién lo da, esta vuelta no recorta con lo de antes; la siguiente lee lo nuevo.
+  const { cap, nuevo } = await topeYContrato(venueId, tx, despues)
+  return cap !== aplica.tope || (nuevo?.contratoId ?? null) !== aplica.contratoId ? 'OTRO_PLAN_CONFIRMANDO' : null
 }
 
 const PAGINA_DE_PENDIENTES = 200
