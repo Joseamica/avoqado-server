@@ -48,10 +48,15 @@ const CALLERS_EXTRA = {
     '2e2bf2033c426537caded3e1b9dd8fa945dc15ab1c747fa5f700a17302e7c17f',
   'services/online-ordering/transitions.service.ts#expireOnlineOrder:casTransition':
     '43ec329eb5714ea1ddb13eb7cda9c41b603ce84286521cacb3b3b91dac3329ff',
+  // Permisos 4d-2 (hz:a3cf9914:D28): «Listo» y «Entregado» pasan un `afterCas` (`pinYBitacoraEnTx`) que, sólo con el PIN de un gerente,
+  // gasta ese PIN (PermissionOverride) y escribe la bitácora en la misma transacción. No toca la cuenta, el pago ni la lealtad; el
+  // orderExtra de «Entregado» es el mismo cuerpo revisado (su huella en ORDER_EXTRA no cambió).
+  // 20-dic (guardia TxConReintento, regla 11): `pinYBitacoraEnTx` pasó a función con nombre que se llama directo dentro del
+  // `afterCas`; sólo cambió esa llamada, no lo que escribe.
   'services/online-ordering/transitions.service.ts#markOnlineOrderReady:casTransition':
-    '146f2f95738dd2779b647778cdc6f854feb05e275b93f218c2abe7a59208471e',
+    '19b220f5051d379d93dac1add6320cb838d615b6f107876356e8a7e03efc7af8',
   'services/online-ordering/transitions.service.ts#markOnlineOrderDelivered:casTransition':
-    'ca255c4fcb193a941a82b8014b6e36e66144cb1eeadfe7edab0809b9b07e5cfd',
+    '3c24bb02f525354f066d2966b6db86346be80f839cf94def17a8b7ee8566b3e0',
   'services/online-ordering/transitions.service.ts#cancelOnlineOrderByCustomer:casTransition':
     'eb3207b45e3b92ed3046c322c546d4e0680f9af66d66f921fc52584d7db96da2',
 }

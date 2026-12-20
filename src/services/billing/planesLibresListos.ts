@@ -36,10 +36,11 @@ export const PLANES_LIBRES_LISTOS: boolean = false
  * Lo que falta antes de prender {@link PLANES_LIBRES_LISTOS} (Astra 19-dic). Una prueba de arquitectura (`interruptorConPendientes`)
  * falla si el interruptor se prende con esta lista no vacía, y si la lista trae una clave fuera de estas siete: sólo puede encoger.
  */
+// P1 (cuadrícula con la versión histórica de la titular) y P3 (el informe de impacto distingue un plan de una función suelta) ya
+// salieron: Codex b2-s1 r2 y r3 los dan por cerrados (`direccion.md` del workspace, 20-dic). P2 y P4 se rehacen en B2-S1b con la
+// dirección de Astra (`obligacion` aparte de lo que usa y lectura por lotes) antes de prender.
 export const PENDIENTES_PARA_PRENDER: readonly string[] = [
-  'P1', // cuadrícula con la versión histórica de la titular, aunque el plan se retire.
   'P2', // `subscription_status` del MCP y la suscripción del SUPERADMIN reconocen el contrato v2.
-  'P3', // el informe de impacto distingue un plan de una función suelta.
   'P4', // el historial de versiones muestra los planes v2.
   'P5', // guardia por fuente de datos, en vez de por nombre de función.
   'P6', // prueba conjunta de escenarios.

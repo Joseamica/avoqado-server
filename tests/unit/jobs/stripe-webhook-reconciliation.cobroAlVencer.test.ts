@@ -16,7 +16,11 @@ const mockBatch = jest.fn()
 jest.mock('@/services/launchCampaigns/hybridLifecycle.service', () => ({ reconcileHybridBatch: (...a: unknown[]) => mockBatch(...a) }))
 const mockCobrar = jest.fn()
 jest.mock('@/services/planesLibres/cobroAlVencer/cobrar.service', () => ({ cobrarApuntesVencidos: (...a: unknown[]) => mockCobrar(...a) }))
-jest.mock('@/services/stripe.webhook.service', () => ({ STRIPE_WEBHOOK_MAX_RETRIES: 5, replayStripeWebhookEvent: jest.fn() }))
+jest.mock('@/services/stripe.webhook.service', () => ({
+  STRIPE_WEBHOOK_MAX_RETRIES: 5,
+  STRIPE_WEBHOOK_LEASE_MS: 10 * 60 * 1000,
+  replayStripeWebhookEvent: jest.fn(),
+}))
 jest.mock('@/observability/jobContext', () => ({ scheduleJob: () => ({ start: jest.fn(), stop: jest.fn() }) }))
 
 import logger from '@/config/logger'
@@ -27,6 +31,7 @@ const pasada = () => (new StripeWebhookReconciliationJob() as unknown as { run()
 beforeEach(() => {
   mockListos = false
   prismaMock.webhookEvent.findMany.mockResolvedValue([])
+  prismaMock.webhookEvent.updateMany.mockResolvedValue({ count: 0 })
   mockBatch.mockReset().mockResolvedValue(undefined)
   mockCobrar.mockReset().mockResolvedValue({ cobrando: 0, vencidos: 0, pospuestos: 0, fallidos: 0 })
 })

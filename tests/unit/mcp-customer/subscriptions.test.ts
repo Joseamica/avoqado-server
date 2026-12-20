@@ -5,6 +5,7 @@ import type { SuperadminVenueSubscription, SubscriptionState } from '@/services/
 // pure-helper test stays fast and isolated (mirrors how tools.test.ts mocks access.service).
 jest.mock('@/services/superadmin/subscription.service', () => ({
   getVenueSubscription: jest.fn(),
+  getVenueSubscriptions: jest.fn(),
 }))
 // The guard (imported transitively) drags in access.service; the pure fn doesn't use it.
 jest.mock('@/services/access/access.service', () => ({

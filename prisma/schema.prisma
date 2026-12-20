@@ -6485,6 +6485,9 @@ model WebhookEvent {
   errorMessage   String?            @db.Text
   processingTime Int? // Time in milliseconds
   retryCount     Int                @default(0)
+  /// hz:e5b93316:D4: mientras alguien lo procesa (la entrega de Stripe o una repetición), nadie más lo toma antes de esta hora.
+  /// Se suelta (null) al terminar, bien o mal. Si se vence, el proceso murió o se colgó y el conciliador lo vuelve a tomar.
+  leaseUntil     DateTime?
 
   // Related entities (optional)
   venueId String?

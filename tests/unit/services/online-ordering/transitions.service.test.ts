@@ -41,6 +41,11 @@ jest.mock('@/communication/sockets/managers/socketManager', () => ({
   __esModule: true,
   socketManager: { broadcastToVenue: jest.fn() },
 }))
+jest.mock('@/services/mobile/permission-override.mobile.service', () => ({
+  ...jest.requireActual('@/services/mobile/permission-override.mobile.service'),
+  exigirPinDeOperacionEnTx: jest.fn(),
+  pinGastadoEnSuLlave: jest.fn(),
+}))
 
 import { socketManager } from '@/communication/sockets/managers/socketManager'
 import { armarComandasTrasCommit } from '@/services/kds/kitchenTicketAuthoring.service'
@@ -63,6 +68,11 @@ import {
   markOnlineOrderReady,
   rejectOnlineOrder,
 } from '@/services/online-ordering/transitions.service'
+import {
+  AutorizacionNoSirveError,
+  exigirPinDeOperacionEnTx,
+  pinGastadoEnSuLlave,
+} from '@/services/mobile/permission-override.mobile.service'
 
 const D = (v: string) => new Prisma.Decimal(v)
 const NOW = new Date('2026-10-14T18:30:00.000Z')
@@ -1118,5 +1128,142 @@ describe('D662 parte 2 (v3) · staffAnsweredAt: el toque de una PERSONA, una sol
     await expireOnlineOrder({ venueId: 'v1', orderId: 'ord1', now: NOW })
     expect((prismaMock.onlineOrder.updateMany.mock.calls[0][0] as any).data).toEqual({ status: 'EXPIRED', expiredAt: NOW })
     expect(toques()).toEqual([])
+  })
+})
+
+describe('Permisos 4d-2 (hz:a3cf9914:D28): «Listo», «Entregado» y «Cancelar folio» con el PIN de un gerente', () => {
+  const con = (accion: string, permiso: string, requerido = true) => ({
+    token: 'tok',
+    llave: `pedido-en-linea:${accion}:ord1`,
+    permisos: [permiso],
+    pidio: 'sv',
+    requerido,
+  })
+  const LISTO = con('listo', 'orders:update')
+  const ENTREGADO = con('entregado', 'orders:update')
+  const CANCELAR = con('cancelar', 'orders:cancel-unpaid')
+  const exigir = exigirPinDeOperacionEnTx as jest.Mock
+  const gastado = pinGastadoEnSuLlave as jest.Mock
+  const bitacoraEnTx = (action: string) => ({
+    data: {
+      action,
+      entity: 'OnlineOrder',
+      entityId: 'oo1',
+      staffId: 'staff1',
+      venueId: 'v1',
+      data: { orderNumber: 'WABCD', autorizadoPor: 'sv-gerente' },
+    },
+  })
+  beforeEach(() => {
+    jest.clearAllMocks()
+    exigir.mockReset().mockResolvedValue('sv-gerente')
+    gastado.mockReset().mockResolvedValue(false)
+    prismaMock.activityLog.create.mockResolvedValue({} as any)
+  })
+
+  it('«Listo»: el PIN se gasta en la transacción del CAS y la bitácora va adentro con quién autorizó (no se repite afuera)', async () => {
+    prismaMock.onlineOrder.findFirst.mockResolvedValue(row({ status: 'ACCEPTED', order: { status: 'CONFIRMED' } }) as any)
+    await expect(markOnlineOrderReady({ ...base, autorizacion: LISTO })).resolves.toEqual({ outcome: 'OK', status: 'READY' })
+    expect(exigir).toHaveBeenCalledWith(prismaMock, 'v1', LISTO)
+    expect(exigir.mock.invocationCallOrder[0]).toBeGreaterThan(prismaMock.onlineOrder.updateMany.mock.invocationCallOrder[0])
+    expect(prismaMock.activityLog.create).toHaveBeenCalledWith(bitacoraEnTx('ONLINE_ORDER_READY'))
+    expect(logAction).not.toHaveBeenCalled()
+    expect(notifyOrderEvent).toHaveBeenCalledWith('ord1', 'READY')
+  })
+
+  it('«Listo» con un PIN que ya no sirve: su 403 y nada se avisa ni se audita', async () => {
+    prismaMock.onlineOrder.findFirst.mockResolvedValue(row({ status: 'ACCEPTED', order: { status: 'CONFIRMED' } }) as any)
+    exigir.mockRejectedValue(new AutorizacionNoSirveError('NO_SIRVE'))
+    await expect(markOnlineOrderReady({ ...base, autorizacion: LISTO })).rejects.toBeInstanceOf(AutorizacionNoSirveError)
+    expect(notifyOrderEvent).not.toHaveBeenCalled()
+    expect(logAction).not.toHaveBeenCalled()
+  })
+
+  it('«Listo» con el permiso propio: el PIN no se toca y la bitácora es la de hoy', async () => {
+    prismaMock.onlineOrder.findFirst.mockResolvedValue(row({ status: 'ACCEPTED', order: { status: 'CONFIRMED' } }) as any)
+    await markOnlineOrderReady({ ...base, autorizacion: { ...LISTO, requerido: false } })
+    expect(exigir).not.toHaveBeenCalled()
+    expect(logAction).toHaveBeenCalledWith(expect.objectContaining({ action: 'ONLINE_ORDER_READY' }))
+  })
+
+  it('«Listo» que este mismo PIN ya hizo (respuesta perdida): OK con aplicadoAqui; con el PIN libre, el 409 de hoy', async () => {
+    prismaMock.onlineOrder.findFirst.mockResolvedValue(row({ status: 'READY', order: { status: 'READY' } }) as any)
+    await expect(markOnlineOrderReady({ ...base, autorizacion: LISTO })).resolves.toEqual({ outcome: 'STALE', status: 'READY' })
+    gastado.mockResolvedValue(true)
+    await expect(markOnlineOrderReady({ ...base, autorizacion: LISTO })).resolves.toEqual({
+      outcome: 'OK',
+      status: 'READY',
+      aplicadoAqui: true,
+    })
+    expect(gastado).toHaveBeenCalledWith(prismaMock, 'v1', LISTO)
+    expect(exigir).not.toHaveBeenCalled()
+  })
+
+  it('reenvío de «Listo» o «Entregado» que este PIN ya hizo, con el pedido devuelto o «No lo recogió» después: el aviso de hoy, no un OK (Codex plan r3 nuevo #3)', async () => {
+    const MARCA = new Date('2026-12-16T18:00:00.000Z')
+    gastado.mockResolvedValue(true)
+    for (const marca of ['notPickedUpAt', 'refundRequestedAt', 'refundedAt'] as const) {
+      for (const [hacer, a] of [
+        [markOnlineOrderReady, LISTO],
+        [markOnlineOrderDelivered, ENTREGADO],
+      ] as const) {
+        prismaMock.onlineOrder.findFirst.mockResolvedValue({
+          ...row({ status: 'COMPLETED', order: PAID }),
+          paymentMode: 'CARD_ONLINE',
+          [marca]: MARCA,
+        } as any)
+        const r = await hacer({ ...base, autorizacion: a })
+        expect(r).toMatchObject({ outcome: 'STALE', status: 'COMPLETED', [marca]: MARCA.toISOString() })
+        expect(r).not.toHaveProperty('aplicadoAqui')
+      }
+    }
+    expect(exigir).not.toHaveBeenCalled()
+  })
+
+  it('«Entregado»: el PIN se gasta en la transacción; el ya entregado por este mismo PIN sale con aplicadoAqui', async () => {
+    prismaMock.onlineOrder.findFirst.mockResolvedValue(row({ status: 'READY', order: PAID }) as any)
+    await expect(markOnlineOrderDelivered({ ...base, autorizacion: ENTREGADO })).resolves.toEqual({ outcome: 'OK', status: 'COMPLETED' })
+    expect(prismaMock.activityLog.create).toHaveBeenCalledWith(bitacoraEnTx('ONLINE_ORDER_COLLECTED'))
+    expect(logAction).not.toHaveBeenCalled()
+
+    jest.clearAllMocks()
+    gastado.mockResolvedValue(true)
+    prismaMock.onlineOrder.findFirst.mockResolvedValue(row({ status: 'COMPLETED', order: PAID }) as any)
+    await expect(markOnlineOrderDelivered({ ...base, autorizacion: ENTREGADO })).resolves.toEqual({
+      outcome: 'OK',
+      status: 'COMPLETED',
+      aplicadoAqui: true,
+    })
+    expect(exigir).not.toHaveBeenCalled()
+  })
+
+  it('«Cancelar folio»: el PIN se gasta en el gancho de la cancelación (después de sus guardas), con la bitácora adentro', async () => {
+    prismaMock.onlineOrder.findFirst.mockResolvedValue({ id: 'oo1', status: 'ACCEPTED', order: { orderNumber: 'WABCD' } } as any)
+    await expect(cancelOnlineOrderByStaff({ ...base, autorizacion: CANCELAR })).resolves.toEqual({
+      outcome: 'OK',
+      status: 'CANCELLED_BY_STAFF',
+    })
+    expect(exigir).toHaveBeenCalledWith(prismaMock, 'v1', CANCELAR)
+    expect(exigir.mock.invocationCallOrder[0]).toBeGreaterThan(prismaMock.onlineOrder.updateMany.mock.invocationCallOrder[0])
+    expect(prismaMock.activityLog.create).toHaveBeenCalledWith(bitacoraEnTx('ONLINE_ORDER_CANCELLED_BY_STAFF'))
+    expect(logAction).not.toHaveBeenCalled()
+  })
+
+  it('«Cancelar folio» con dinero: HAS_PAYMENTS como hoy y el PIN libre', async () => {
+    prismaMock.onlineOrder.findFirst.mockResolvedValue({ id: 'oo1', status: 'ACCEPTED', order: { orderNumber: 'WABCD' } } as any)
+    ;(cancelOrder as jest.Mock).mockRejectedValueOnce(new BadRequestError('Cannot cancel a paid order'))
+    await expect(cancelOnlineOrderByStaff({ ...base, autorizacion: CANCELAR })).resolves.toEqual({ outcome: 'HAS_PAYMENTS' })
+    expect(exigir).not.toHaveBeenCalled()
+  })
+
+  it('«Cancelar folio» que este mismo PIN ya canceló: OK con aplicadoAqui', async () => {
+    prismaMock.onlineOrder.findFirst.mockResolvedValue({ id: 'oo1', status: 'CANCELLED_BY_STAFF', order: { orderNumber: 'WABCD' } } as any)
+    gastado.mockResolvedValue(true)
+    await expect(cancelOnlineOrderByStaff({ ...base, autorizacion: CANCELAR })).resolves.toEqual({
+      outcome: 'OK',
+      status: 'CANCELLED_BY_STAFF',
+      aplicadoAqui: true,
+    })
+    expect(cancelOrder).not.toHaveBeenCalled()
   })
 })

@@ -9030,7 +9030,7 @@
       },
       {
         "pagina": "tpv/pedidos-en-linea/abrir-y-cobrar-pedidos-pagados-en-linea",
-        "sourceRef": "1b94d8bb04a59ec84665cb9bf55251dccf51e557"
+        "sourceRef": "bc108f762d69eee03f7ce96fec0f67e9f3d3eeaa"
       },
       {
         "pagina": "tpv/reembolsos/reembolsar-cobro-nexgo",
@@ -9058,11 +9058,11 @@
     "avoqado-tpv:app/src/main/java/com/jaac/avoqado_tpv/core/presentation/screens/RecuadroPorPagar.kt": [
       {
         "pagina": "tpv/pedidos-en-linea/abrir-y-cobrar-pedidos-pagados-en-linea",
-        "sourceRef": "1b94d8bb04a59ec84665cb9bf55251dccf51e557"
+        "sourceRef": "bc108f762d69eee03f7ce96fec0f67e9f3d3eeaa"
       },
       {
         "pagina": "tpv/pedidos-en-linea/cobrar-pedidos-que-se-preparan-al-llegar",
-        "sourceRef": "75bde08909dd0a16247e23dec3f2d3ba6ab399c9"
+        "sourceRef": "bc108f762d69eee03f7ce96fec0f67e9f3d3eeaa"
       }
     ],
     "avoqado-tpv:app/src/main/java/com/jaac/avoqado_tpv/core/presentation/screens/WelcomeScreen.kt": [
@@ -9156,7 +9156,7 @@
       },
       {
         "pagina": "tpv/pedidos-en-linea/abrir-y-cobrar-pedidos-pagados-en-linea",
-        "sourceRef": "1b94d8bb04a59ec84665cb9bf55251dccf51e557"
+        "sourceRef": "bc108f762d69eee03f7ce96fec0f67e9f3d3eeaa"
       },
       {
         "pagina": "tpv/recibos/imprimir-y-reimprimir-recibo",
@@ -9208,7 +9208,7 @@
     "avoqado-tpv:app/src/main/java/com/jaac/avoqado_tpv/core/printer/PrinterManager.kt": [
       {
         "pagina": "tpv/pedidos-en-linea/abrir-y-cobrar-pedidos-pagados-en-linea",
-        "sourceRef": "1b94d8bb04a59ec84665cb9bf55251dccf51e557"
+        "sourceRef": "bc108f762d69eee03f7ce96fec0f67e9f3d3eeaa"
       },
       {
         "pagina": "tpv/recibos/no-imprime-pax",
@@ -9408,39 +9408,39 @@
     "avoqado-tpv:app/src/main/java/com/jaac/avoqado_tpv/features/onlineorders/data/Timbre.kt": [
       {
         "pagina": "tpv/pedidos-en-linea/abrir-y-cobrar-pedidos-pagados-en-linea",
-        "sourceRef": "1b94d8bb04a59ec84665cb9bf55251dccf51e557"
+        "sourceRef": "bc108f762d69eee03f7ce96fec0f67e9f3d3eeaa"
       }
     ],
     "avoqado-tpv:app/src/main/java/com/jaac/avoqado_tpv/features/onlineorders/data/VigiaDeFolios.kt": [
       {
         "pagina": "tpv/pedidos-en-linea/abrir-y-cobrar-pedidos-pagados-en-linea",
-        "sourceRef": "1b94d8bb04a59ec84665cb9bf55251dccf51e557"
+        "sourceRef": "bc108f762d69eee03f7ce96fec0f67e9f3d3eeaa"
       }
     ],
     "avoqado-tpv:app/src/main/java/com/jaac/avoqado_tpv/features/onlineorders/domain/Folio.kt": [
       {
         "pagina": "tpv/pedidos-en-linea/abrir-y-cobrar-pedidos-pagados-en-linea",
-        "sourceRef": "1b94d8bb04a59ec84665cb9bf55251dccf51e557"
+        "sourceRef": "bc108f762d69eee03f7ce96fec0f67e9f3d3eeaa"
       }
     ],
     "avoqado-tpv:app/src/main/java/com/jaac/avoqado_tpv/features/onlineorders/presentation/PorPagarScreen.kt": [
       {
         "pagina": "tpv/pedidos-en-linea/abrir-y-cobrar-pedidos-pagados-en-linea",
-        "sourceRef": "1b94d8bb04a59ec84665cb9bf55251dccf51e557"
+        "sourceRef": "bc108f762d69eee03f7ce96fec0f67e9f3d3eeaa"
       },
       {
         "pagina": "tpv/pedidos-en-linea/cobrar-pedidos-que-se-preparan-al-llegar",
-        "sourceRef": "75bde08909dd0a16247e23dec3f2d3ba6ab399c9"
+        "sourceRef": "bc108f762d69eee03f7ce96fec0f67e9f3d3eeaa"
       }
     ],
     "avoqado-tpv:app/src/main/java/com/jaac/avoqado_tpv/features/onlineorders/presentation/PorPagarViewModel.kt": [
       {
         "pagina": "tpv/pedidos-en-linea/abrir-y-cobrar-pedidos-pagados-en-linea",
-        "sourceRef": "1b94d8bb04a59ec84665cb9bf55251dccf51e557"
+        "sourceRef": "bc108f762d69eee03f7ce96fec0f67e9f3d3eeaa"
       },
       {
         "pagina": "tpv/pedidos-en-linea/cobrar-pedidos-que-se-preparan-al-llegar",
-        "sourceRef": "75bde08909dd0a16247e23dec3f2d3ba6ab399c9"
+        "sourceRef": "bc108f762d69eee03f7ce96fec0f67e9f3d3eeaa"
       }
     ],
     "avoqado-tpv:app/src/main/java/com/jaac/avoqado_tpv/features/ordering/domain/OrderSyncCoordinator.kt": [
@@ -10368,7 +10368,7 @@
     "avoqado-tpv:avoqado-server/src/controllers/mobile/onlineOrders.mobile.controller.ts": [
       {
         "pagina": "tpv/pedidos-en-linea/abrir-y-cobrar-pedidos-pagados-en-linea",
-        "sourceRef": "1b94d8bb04a59ec84665cb9bf55251dccf51e557"
+        "sourceRef": "bc108f762d69eee03f7ce96fec0f67e9f3d3eeaa"
       }
     ],
     "avoqado-tpv:avoqado-server/src/controllers/tpv/discount.tpv.controller.ts": [
@@ -10386,7 +10386,7 @@
     "avoqado-tpv:avoqado-server/src/routes/dashboard/onlineOrdering.dashboard.routes.ts": [
       {
         "pagina": "tpv/pedidos-en-linea/abrir-y-cobrar-pedidos-pagados-en-linea",
-        "sourceRef": "1b94d8bb04a59ec84665cb9bf55251dccf51e557"
+        "sourceRef": "bc108f762d69eee03f7ce96fec0f67e9f3d3eeaa"
       }
     ],
     "avoqado-tpv:avoqado-server/src/routes/dashboard/organizationConfig.routes.ts": [
@@ -10480,11 +10480,11 @@
     "avoqado-tpv:avoqado-server/src/routes/tpv/onlineOrders.tpv.routes.ts": [
       {
         "pagina": "tpv/pedidos-en-linea/abrir-y-cobrar-pedidos-pagados-en-linea",
-        "sourceRef": "1b94d8bb04a59ec84665cb9bf55251dccf51e557"
+        "sourceRef": "bc108f762d69eee03f7ce96fec0f67e9f3d3eeaa"
       },
       {
         "pagina": "tpv/pedidos-en-linea/cobrar-pedidos-que-se-preparan-al-llegar",
-        "sourceRef": "75bde08909dd0a16247e23dec3f2d3ba6ab399c9"
+        "sourceRef": "bc108f762d69eee03f7ce96fec0f67e9f3d3eeaa"
       }
     ],
     "avoqado-tpv:avoqado-server/src/services/dashboard/commission/commission-utils.ts": [
@@ -10511,6 +10511,12 @@
         "sourceRef": "031f14db2969606125a4a04c9f8f30bdd402a660"
       }
     ],
+    "avoqado-tpv:avoqado-server/src/services/mobile/permission-override.mobile.service.ts": [
+      {
+        "pagina": "tpv/pedidos-en-linea/cobrar-pedidos-que-se-preparan-al-llegar",
+        "sourceRef": "bc108f762d69eee03f7ce96fec0f67e9f3d3eeaa"
+      }
+    ],
     "avoqado-tpv:avoqado-server/src/services/mobile/sync.mobile.service.ts": [
       {
         "pagina": "tpv/mesas/cobrar-cuenta-de-mesa",
@@ -10528,19 +10534,19 @@
     "avoqado-tpv:avoqado-server/src/services/online-ordering/card/confirm.service.ts": [
       {
         "pagina": "tpv/pedidos-en-linea/abrir-y-cobrar-pedidos-pagados-en-linea",
-        "sourceRef": "1b94d8bb04a59ec84665cb9bf55251dccf51e557"
+        "sourceRef": "bc108f762d69eee03f7ce96fec0f67e9f3d3eeaa"
       }
     ],
     "avoqado-tpv:avoqado-server/src/services/online-ordering/card/merchant.ts": [
       {
         "pagina": "tpv/pedidos-en-linea/abrir-y-cobrar-pedidos-pagados-en-linea",
-        "sourceRef": "1b94d8bb04a59ec84665cb9bf55251dccf51e557"
+        "sourceRef": "bc108f762d69eee03f7ce96fec0f67e9f3d3eeaa"
       }
     ],
     "avoqado-tpv:avoqado-server/src/services/online-ordering/constants.ts": [
       {
         "pagina": "tpv/pedidos-en-linea/abrir-y-cobrar-pedidos-pagados-en-linea",
-        "sourceRef": "1b94d8bb04a59ec84665cb9bf55251dccf51e557"
+        "sourceRef": "bc108f762d69eee03f7ce96fec0f67e9f3d3eeaa"
       }
     ],
     "avoqado-tpv:avoqado-server/src/services/shared/cuentaConVales.ts": [
@@ -10590,11 +10596,11 @@
     "avoqado-tpv:avoqado-web-dashboard/src/locales/es/onlineOrdering.json": [
       {
         "pagina": "tpv/pedidos-en-linea/abrir-y-cobrar-pedidos-pagados-en-linea",
-        "sourceRef": "1b94d8bb04a59ec84665cb9bf55251dccf51e557"
+        "sourceRef": "bc108f762d69eee03f7ce96fec0f67e9f3d3eeaa"
       },
       {
         "pagina": "tpv/pedidos-en-linea/cobrar-pedidos-que-se-preparan-al-llegar",
-        "sourceRef": "75bde08909dd0a16247e23dec3f2d3ba6ab399c9"
+        "sourceRef": "bc108f762d69eee03f7ce96fec0f67e9f3d3eeaa"
       }
     ],
     "avoqado-web-dashboard:avoqado-android/app/src/main/java/com/avoqado/pos/cashdrawer/data/CorteTicketBuilder.kt": [

@@ -100,7 +100,7 @@ describe('planQueManda', () => {
   it('sin nada, manda Gratis', async () => {
     const p = await planQueManda(v, ahora)
     expect(p).toMatchObject({ fuente: 'NINGUNO', tipo: null, contratoId: null, planId: 'FREE', planName: 'Gratis', baseTier: 'FREE' })
-    expect([p.rango, p.finDeCobertura, p.finDeGracia]).toEqual([0, null, null])
+    expect([p.rango, p.finDeCobertura, p.finDeGracia, p.finDelContrato]).toEqual([0, null, null, null])
     // Sólo afirma lo suyo: las funciones y el tope de Gratis los deciden `elPlanIncluye` y `getVenueSeatCap`.
     expect([p.featureCodes, p.seatCap]).toEqual([null, null])
   })
@@ -168,11 +168,15 @@ describe('planQueManda', () => {
     ])
     // La cobertura es la unión: la cortesía cabe dentro del prepago.
     expect(cortesia.finDeCobertura!.toISOString()).toBe('2026-12-31T06:00:00.000Z')
+    // Codex b2-s1 r3 #2: el fin del contrato que manda es el suyo (la cortesía, 20-dic), no el de la cadena (31-dic).
+    expect(cortesia.finDelContrato!.toISOString()).toBe('2026-12-20T06:00:00.000Z')
 
     prismaMock.contratoLocal.findMany.mockResolvedValue([prueba()])
     prismaMock.venueFeature.findMany.mockResolvedValue([{ venueId: v, feature: { code: 'PLAN_PRO' } }])
     const clasico = await planQueManda(v, ahora)
     expect(clasico).toMatchObject({ fuente: 'CLASICO', tipo: null, contratoId: null, planId: 'PRO', planName: 'Pro', baseTier: 'PRO' })
+    // Lo clásico no tiene un fin propio en el lector (lo dice su suscripción de Stripe).
+    expect(clasico.finDelContrato).toBeNull()
     // Sólo afirma lo suyo: con CLASICO, funciones y tope los decide la regla de hoy («conservan los que pagan», getVenueSeatCap).
     expect([clasico.rango, clasico.featureCodes, clasico.seatCap]).toEqual([2, null, null])
     // La fila clásica se lee con la regla única de acceso, en la ventana de `ahora`.

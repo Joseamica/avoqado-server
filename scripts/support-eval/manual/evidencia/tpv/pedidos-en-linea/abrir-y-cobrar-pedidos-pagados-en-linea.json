@@ -1,13 +1,13 @@
 {
   "pagina": "tpv/pedidos-en-linea/abrir-y-cobrar-pedidos-pagados-en-linea",
   "sourceRepo": "avoqado-tpv",
-  "sourceRef": "1b94d8bb04a59ec84665cb9bf55251dccf51e557",
-  "version": "2.22.2",
+  "sourceRef": "bc108f762d69eee03f7ce96fec0f67e9f3d3eeaa",
+  "version": "posterior a 2.25.0 (sin publicar: rama feat/permisos-4d2-tpv de la TPV)",
   "pasos": [
     {
       "paso": 1,
       "archivo": "app/src/main/java/com/jaac/avoqado_tpv/features/onlineorders/presentation/PorPagarViewModel.kt",
-      "linea": 238,
+      "linea": 243,
       "cita": "const val VER = \"Ver\""
     },
     {
@@ -31,7 +31,7 @@
     {
       "paso": 2,
       "archivo": "app/src/main/java/com/jaac/avoqado_tpv/features/onlineorders/presentation/PorPagarViewModel.kt",
-      "linea": 204,
+      "linea": 209,
       "cita": "const val SECCION_PAGADOS_EN_LINEA = \"Pagados en línea · ábrelo para cobrar\""
     },
     {
@@ -43,25 +43,25 @@
     {
       "paso": 2,
       "archivo": "app/src/main/java/com/jaac/avoqado_tpv/features/onlineorders/presentation/PorPagarViewModel.kt",
-      "linea": 206,
+      "linea": 211,
       "cita": "const val ABRIR_Y_COBRAR = \"Abrir y cobrar\""
     },
     {
       "paso": 2,
       "archivo": "app/src/main/java/com/jaac/avoqado_tpv/features/onlineorders/presentation/PorPagarViewModel.kt",
-      "linea": 1347,
+      "linea": 1550,
       "cita": "else -> BotonDeAbrir(true, TextosPorPagar.ABRIR_Y_COBRAR)"
     },
     {
       "paso": 2,
       "archivo": "app/src/main/java/com/jaac/avoqado_tpv/features/onlineorders/presentation/PorPagarScreen.kt",
-      "linea": 539,
+      "linea": 536,
       "cita": ") { Text(boton.texto, fontWeight = FontWeight.Bold) }"
     },
     {
       "paso": 2,
       "archivo": "app/src/main/java/com/jaac/avoqado_tpv/features/onlineorders/presentation/PorPagarViewModel.kt",
-      "linea": 205,
+      "linea": 210,
       "cita": "const val PAGADO_EN_LINEA_AYUDA = \"Pagó con tarjeta en línea: se cobra al abrirlo y sale su comanda.\""
     },
     {
@@ -73,13 +73,13 @@
     {
       "paso": 3,
       "archivo": "app/src/main/java/com/jaac/avoqado_tpv/features/onlineorders/presentation/PorPagarViewModel.kt",
-      "linea": 213,
+      "linea": 218,
       "cita": "fun abiertoEnPorEntregar(folio: String) = \"El pedido $folio ya está en «Por entregar».\""
     },
     {
       "paso": 3,
       "archivo": "app/src/main/java/com/jaac/avoqado_tpv/features/onlineorders/presentation/PorPagarViewModel.kt",
-      "linea": 1002,
+      "linea": 1117,
       "cita": "base.copy(abiertosAqui = l.abiertosAqui + vigente.orderId, toast = TextosPorPagar.abiertoEnPorEntregar(vigente.folio))"
     },
     {
@@ -97,19 +97,19 @@
     {
       "paso": 4,
       "archivo": "app/src/main/java/com/jaac/avoqado_tpv/features/onlineorders/presentation/PorPagarViewModel.kt",
-      "linea": 65,
+      "linea": 70,
       "cita": "const val BUSCAR = \"Folio o nombre\""
     },
     {
       "paso": 4,
       "archivo": "app/src/main/java/com/jaac/avoqado_tpv/features/onlineorders/presentation/PorPagarScreen.kt",
-      "linea": 894,
+      "linea": 892,
       "cita": "placeholder = { Text(TextosPorPagar.BUSCAR) },"
     },
     {
       "paso": 4,
       "archivo": "app/src/main/java/com/jaac/avoqado_tpv/features/onlineorders/presentation/PorPagarViewModel.kt",
-      "linea": 67,
+      "linea": 72,
       "cita": "const val POR_ENTREGAR = \"Por entregar\""
     },
     {
@@ -121,25 +121,25 @@
     {
       "paso": 4,
       "archivo": "app/src/main/java/com/jaac/avoqado_tpv/features/onlineorders/presentation/PorPagarViewModel.kt",
-      "linea": 93,
+      "linea": 98,
       "cita": "const val LISTO = \"Listo\""
     },
     {
       "paso": 4,
       "archivo": "app/src/main/java/com/jaac/avoqado_tpv/features/onlineorders/presentation/PorPagarScreen.kt",
-      "linea": 585,
+      "linea": 583,
       "cita": ") { Text(TextosPorPagar.LISTO, fontWeight = FontWeight.Bold) }"
     },
     {
       "paso": 4,
       "archivo": "app/src/main/java/com/jaac/avoqado_tpv/features/onlineorders/presentation/PorPagarViewModel.kt",
-      "linea": 94,
+      "linea": 99,
       "cita": "const val ENTREGADO = \"Entregado\""
     },
     {
       "paso": 4,
       "archivo": "app/src/main/java/com/jaac/avoqado_tpv/features/onlineorders/presentation/PorPagarScreen.kt",
-      "linea": 591,
+      "linea": 589,
       "cita": ") { Text(TextosPorPagar.ENTREGADO, fontWeight = FontWeight.Bold) }"
     }
   ],
@@ -147,37 +147,37 @@
     {
       "permiso": "orders:read",
       "archivo": "avoqado-server/src/routes/tpv/onlineOrders.tpv.routes.ts",
-      "linea": 21
+      "linea": 20
     },
     {
       "permiso": "orders:update",
       "archivo": "avoqado-server/src/routes/tpv/onlineOrders.tpv.routes.ts",
-      "linea": 39
+      "linea": 23
     },
     {
       "permiso": "orders:update",
       "archivo": "avoqado-server/src/routes/tpv/onlineOrders.tpv.routes.ts",
-      "linea": 40
+      "linea": 24
     },
     {
       "permiso": "orders:update",
       "archivo": "avoqado-server/src/routes/tpv/onlineOrders.tpv.routes.ts",
-      "linea": 41
+      "linea": 25
+    },
+    {
+      "permiso": "orders:update",
+      "archivo": "app/src/main/java/com/jaac/avoqado_tpv/features/onlineorders/presentation/PorPagarViewModel.kt",
+      "linea": 606
+    },
+    {
+      "permiso": "orders:update",
+      "archivo": "app/src/main/java/com/jaac/avoqado_tpv/features/onlineorders/presentation/PorPagarViewModel.kt",
+      "linea": 1545
     },
     {
       "permiso": "payments:create",
       "archivo": "avoqado-server/src/controllers/mobile/onlineOrders.mobile.controller.ts",
       "linea": 323
-    },
-    {
-      "permiso": "orders:update",
-      "archivo": "app/src/main/java/com/jaac/avoqado_tpv/features/onlineorders/presentation/PorPagarViewModel.kt",
-      "linea": 536
-    },
-    {
-      "permiso": "orders:update",
-      "archivo": "app/src/main/java/com/jaac/avoqado_tpv/features/onlineorders/presentation/PorPagarViewModel.kt",
-      "linea": 1342
     }
   ],
   "plan": [],
@@ -185,12 +185,12 @@
     {
       "afirmacion": "Si la lista ya estaba abierta, el botón dice «Abrir y cobrar necesita conexión»",
       "archivo": "app/src/main/java/com/jaac/avoqado_tpv/features/onlineorders/presentation/PorPagarViewModel.kt",
-      "linea": 209
+      "linea": 214
     },
     {
       "afirmacion": "Sin red el botón se apaga y nunca se encola",
       "archivo": "app/src/main/java/com/jaac/avoqado_tpv/features/onlineorders/presentation/PorPagarViewModel.kt",
-      "linea": 1346
+      "linea": 1549
     },
     {
       "afirmacion": "Con una lista vieja la terminal no suena",
@@ -200,12 +200,12 @@
     {
       "afirmacion": "Abierta ya sin red: el aviso de «Pedidos por pagar · Sin conexión: …» (W1)",
       "archivo": "app/src/main/java/com/jaac/avoqado_tpv/features/onlineorders/presentation/PorPagarViewModel.kt",
-      "linea": 79
+      "linea": 84
     },
     {
       "afirmacion": "…«Si ya pagó en línea, no lo cobres: ábrelo cuando vuelva la conexión.»",
       "archivo": "app/src/main/java/com/jaac/avoqado_tpv/features/onlineorders/presentation/PorPagarViewModel.kt",
-      "linea": 82
+      "linea": 87
     },
     {
       "afirmacion": "…se pinta en la lista",
@@ -215,7 +215,7 @@
     {
       "afirmacion": "Si la conexión se cae al tocarlo: «Sin conexión: no se pudo confirmar…»",
       "archivo": "app/src/main/java/com/jaac/avoqado_tpv/features/onlineorders/presentation/PorPagarViewModel.kt",
-      "linea": 218
+      "linea": 223
     },
     {
       "afirmacion": "Si nadie lo abre en 10 min se libera",
@@ -226,6 +226,11 @@
       "afirmacion": "Sin caja con red la tienda deja de ofrecer la tarjeta",
       "archivo": "avoqado-server/src/services/online-ordering/card/merchant.ts",
       "linea": 64
+    },
+    {
+      "afirmacion": "El PIN del gerente necesita conexión: «Necesitas conexión para pedir autorización»",
+      "archivo": "app/src/main/java/com/jaac/avoqado_tpv/features/onlineorders/presentation/PorPagarViewModel.kt",
+      "linea": 294
     }
   ],
   "rutas": [
@@ -262,17 +267,17 @@
     {
       "ruta": "Antes: la banda «Pedido pagado en línea · ábrelo para cobrar»",
       "archivo": "app/src/main/java/com/jaac/avoqado_tpv/features/onlineorders/presentation/PorPagarViewModel.kt",
-      "linea": 235
+      "linea": 240
     },
     {
       "ruta": "Antes: con varios, «… (2 por abrir)»",
       "archivo": "app/src/main/java/com/jaac/avoqado_tpv/features/onlineorders/presentation/PorPagarViewModel.kt",
-      "linea": 236
+      "linea": 241
     },
     {
       "ruta": "Antes: el recuadro dice «1 pagado en línea»",
       "archivo": "app/src/main/java/com/jaac/avoqado_tpv/features/onlineorders/presentation/PorPagarViewModel.kt",
-      "linea": 237
+      "linea": 242
     },
     {
       "ruta": "Antes: el recuadro lo pinta",
@@ -290,19 +295,19 @@
       "linea": 147
     },
     {
-      "ruta": "Antes: sin orders:update o payments:create, «Pide a quien pueda cobrar que lo abra.»",
+      "ruta": "Antes: sin orders:update, «Pide a quien pueda atender pedidos que lo abra.»",
       "archivo": "app/src/main/java/com/jaac/avoqado_tpv/features/onlineorders/presentation/PorPagarScreen.kt",
-      "linea": 532
+      "linea": 529
     },
     {
       "ruta": "Antes: «Registra tu entrada para abrir el pedido pagado»",
       "archivo": "app/src/main/java/com/jaac/avoqado_tpv/features/onlineorders/presentation/PorPagarViewModel.kt",
-      "linea": 242
+      "linea": 247
     },
     {
       "ruta": "Antes: «Abre la caja para abrir el pedido pagado»",
       "archivo": "app/src/main/java/com/jaac/avoqado_tpv/features/onlineorders/presentation/PorPagarViewModel.kt",
-      "linea": 240
+      "linea": 245
     },
     {
       "ruta": "Antes: la banda sin entrada o sin turno sólo informa",
@@ -312,52 +317,52 @@
     {
       "ruta": "Problema: «Cobrándose en otra caja…»",
       "archivo": "app/src/main/java/com/jaac/avoqado_tpv/features/onlineorders/presentation/PorPagarViewModel.kt",
-      "linea": 1345
+      "linea": 1548
     },
     {
       "ruta": "Problema: «Este pedido ya se abrió» con *Ver en «Por entregar»*",
       "archivo": "app/src/main/java/com/jaac/avoqado_tpv/features/onlineorders/presentation/PorPagarViewModel.kt",
-      "linea": 221
+      "linea": 226
     },
     {
       "ruta": "Problema: elige el aviso según dónde quedó",
       "archivo": "app/src/main/java/com/jaac/avoqado_tpv/features/onlineorders/presentation/PorPagarViewModel.kt",
-      "linea": 1020
+      "linea": 1135
     },
     {
       "ruta": "Problema: «Este pedido ya se cerró»",
       "archivo": "app/src/main/java/com/jaac/avoqado_tpv/features/onlineorders/presentation/PorPagarViewModel.kt",
-      "linea": 226
+      "linea": 231
     },
     {
       "ruta": "Problema: «Ese pedido ya no está disponible» · «Se liberó sin cobrarse o venció. No se cobró nada.»",
       "archivo": "app/src/main/java/com/jaac/avoqado_tpv/features/onlineorders/presentation/PorPagarViewModel.kt",
-      "linea": 227
+      "linea": 232
     },
     {
       "ruta": "Problema: «Confirmando el pago con el banco. Espera unos segundos.»",
       "archivo": "app/src/main/java/com/jaac/avoqado_tpv/features/onlineorders/presentation/PorPagarViewModel.kt",
-      "linea": 1005
+      "linea": 1120
     },
     {
       "ruta": "Problema: «No se pudo confirmar»",
       "archivo": "app/src/main/java/com/jaac/avoqado_tpv/features/onlineorders/presentation/PorPagarViewModel.kt",
-      "linea": 231
+      "linea": 236
     },
     {
       "ruta": "Problema: «No se abrió el pedido» con el texto del servidor",
       "archivo": "app/src/main/java/com/jaac/avoqado_tpv/features/onlineorders/presentation/PorPagarViewModel.kt",
-      "linea": 228
+      "linea": 233
     },
     {
       "ruta": "Problema: la comanda no salió en esta terminal",
       "archivo": "app/src/main/java/com/jaac/avoqado_tpv/features/onlineorders/presentation/PorPagarViewModel.kt",
-      "linea": 244
+      "linea": 249
     },
     {
       "ruta": "Problema: varias comandas",
       "archivo": "app/src/main/java/com/jaac/avoqado_tpv/features/onlineorders/presentation/PorPagarViewModel.kt",
-      "linea": 245
+      "linea": 250
     },
     {
       "ruta": "Problema: «Entendido»",
@@ -382,17 +387,17 @@
     {
       "ruta": "Problema: con marca no salen Listo ni Entregado",
       "archivo": "app/src/main/java/com/jaac/avoqado_tpv/features/onlineorders/presentation/PorPagarViewModel.kt",
-      "linea": 1335
+      "linea": 1538
     },
     {
       "ruta": "Problema: «Por entregar» = ACCEPTED + READY (lo cerrado sale de la lista)",
       "archivo": "app/src/main/java/com/jaac/avoqado_tpv/features/onlineorders/presentation/PorPagarViewModel.kt",
-      "linea": 1350
+      "linea": 1553
     },
     {
       "ruta": "Problema: devolver es del panel, la terminal no devuelve estos pedidos",
       "archivo": "avoqado-server/src/routes/dashboard/onlineOrdering.dashboard.routes.ts",
-      "linea": 78
+      "linea": 70
     },
     {
       "ruta": "Problema: la tienda sólo ofrece la tarjeta con una caja que avisa y Stripe que cobra",
@@ -420,6 +425,31 @@
       "linea": 19
     },
     {
+      "ruta": "PIN de «Listo»: «Marcar listo el folio …»",
+      "archivo": "app/src/main/java/com/jaac/avoqado_tpv/features/onlineorders/presentation/PorPagarViewModel.kt",
+      "linea": 1211
+    },
+    {
+      "ruta": "PIN de «Entregado»: «Marcar entregado el folio …»",
+      "archivo": "app/src/main/java/com/jaac/avoqado_tpv/features/onlineorders/presentation/PorPagarViewModel.kt",
+      "linea": 1215
+    },
+    {
+      "ruta": "Respuesta perdida: «No se pudo confirmar. Actualizando pedido…»",
+      "archivo": "app/src/main/java/com/jaac/avoqado_tpv/features/onlineorders/presentation/PorPagarViewModel.kt",
+      "linea": 301
+    },
+    {
+      "ruta": "La relectura dice cómo quedó: «El folio … quedó …»",
+      "archivo": "app/src/main/java/com/jaac/avoqado_tpv/features/onlineorders/presentation/PorPagarViewModel.kt",
+      "linea": 303
+    },
+    {
+      "ruta": "«Tu puesto ya no tiene este permiso: tócalo otra vez y un gerente pone su PIN»",
+      "archivo": "app/src/main/java/com/jaac/avoqado_tpv/features/onlineorders/presentation/PorPagarViewModel.kt",
+      "linea": 296
+    },
+    {
       "ruta": "Problema (D4): cocina no ve ni le suenan los pagados en línea (le falta orders:update o payments:create)",
       "archivo": "avoqado-server/src/controllers/mobile/onlineOrders.mobile.controller.ts",
       "linea": 260
@@ -428,9 +458,9 @@
   "aparato": {
     "estado": "PROBADO",
     "aparato": "PAX A910S del laboratorio del Alien (serial 2841548417, terminal AVQD-2841548417 de Avoqado Full)",
-    "version": "2.22.2-sandbox (135), copia de QA com.jaac.avoqado_tpv.sandbox.d661ft compilada en 6362df11 (ronda 1; f659760e, el sourceRef, sólo cambia el aviso sin red de «Pedidos por pagar», W1), contra el SERVIDOR de D661 en el 3005 (50c6526da). La ronda 2 usó com.jaac.avoqado_tpv.sandbox.d661r2, árbol combinado main 8fd64309 + D661 f659760e + D665 + D666 (APK sha256 1716ece39e36bdc2e5cd04cb4ce7d062363274e70dbde311c5601a62c5488631).",
-    "apkSha256": "369db50b9748ee015c1d6377406bdacff66ee044f440feab3d6ecad043f64f5f",
-    "fecha": "2026-11-21",
+    "version": "2.24.1-nexgo (N86) y 2.24.1-sandbox (PAX), copias de QA com.jaac.avoqado_tpv.permisos4d compiladas en cad85665; el sourceRef (46c884f2) sólo cambia, respecto de cad85665, cuándo abre el cobro de «Ya llegó», que esta guía no cubre; contra el SERVIDOR de feat/permisos-4d2-pedidos (bf5105633) en un banco desechable, con un relevo de red para red lenta (3 s), respuesta perdida y SERVIDOR colgado.",
+    "apkSha256": "8a18ca8513fa732cde6374c56d48004ca36ab5037b6f4aa833f69aa13459ee98",
+    "fecha": "2026-12-16",
     "fotos": [
       "docs/audit/2026-11-18-tarjeta-en-nadie/full-testing/capturas/tpv-01-inicio-cajera.png",
       "docs/audit/2026-11-18-tarjeta-en-nadie/full-testing/capturas/tpv-02-banda-pagado-en-linea.png",

@@ -7,7 +7,7 @@ import { elPlanIncluye, repartoVigente, type PlanDelNegocio, type Repartos } fro
 import { resolveGrandfathered } from '@/services/access/grandfather'
 import { PLANES_LIBRES_LISTOS } from '@/services/billing/planesLibresListos'
 import { catalogVersion, conPlanMinimo } from './featureCatalog.service'
-import { bestOffersByProduct, type BestOffers } from './hybridBestOffer'
+import { bestOffersByProduct, offerView, type BestOffers } from './hybridBestOffer'
 import { hybridOfferDefinition } from './hybridOffer.schema'
 import type { ProductKey } from './hybridProduct'
 
@@ -38,9 +38,12 @@ export interface FeatureGridOffer {
   /**
    * Planes libres (ola r5, coherencia r3 #6), sólo en `planesDeLaOferta`: si este negocio es titular del plan, la lista de la versión de
    * su contrato, que es lo que la compra de plan le cotiza (`cotizarPlan`), cuando no es la oferta de arriba (el precio público). Ola r6
-   * (I): con las funciones de esa versión (lo que esa compra le da), no las de la oferta de arriba.
+   * (I): con las funciones de esa versión (lo que esa compra le da), no las de la oferta de arriba. P1: y su tope de usuarios (null = sin
+   * tope). El intervalo es el de la llave (`<id>` al mes, `<id>:YEARLY` al año).
    */
-  suVersion?: { ofertaNumero: number; publicationId: string; price: number; includedFeatureCodes: string[] }
+  suVersion?: { ofertaNumero: number; publicationId: string; price: number; includedFeatureCodes: string[]; usuarios: number | null }
+  /** P1: el plan ya no se vende (retirado u oculto) y sólo sale porque este negocio es su titular; los de arriba son los de su versión. */
+  fueraDeVenta?: true
 }
 
 export interface FeatureGridEntry {
@@ -201,7 +204,11 @@ export async function getHybridFeatureGrid(venueId: string): Promise<FeatureGrid
 
 /**
  * Ola r5 (E, coherencia r3 #6): `planesDeLaOferta` por id de plan y, en el plan del que este negocio es titular, la lista de la versión
- * de su contrato (lo que `cotizarPlan` le cotiza), junto al precio público. Sólo se muestra: si no se puede leer, queda el público.
+ * de su contrato (lo que `cotizarPlan` le cotiza), junto al precio público. P1: siempre con su tope (aunque su publicación sea la de la
+ * venta: un cambio sólo del precio anual reusa la mensual), y también si ese plan ya no se vende (retirado u oculto), marcado
+ * `fueraDeVenta`; sólo a su titular. Los candidatos son los planes que pueden ser suyos (los que nombra su estado y sus contratos con
+ * tarjeta cerrados que siguen en su gracia, filtrados en la base), nunca el catálogo entero, que sólo crece. Sólo se muestra: si algo no se puede leer, queda lo que
+ * se vende, al precio público.
  */
 async function conSuVersion(
   venueId: string,
@@ -209,40 +216,56 @@ async function conSuVersion(
   now: Date,
 ): Promise<Record<string, FeatureGridOffer>> {
   const porId: Record<string, FeatureGridOffer> = Object.fromEntries([...planes].map(([key, offer]) => [key.slice('PLAN:'.length), offer]))
+  const conLaSuya: Record<string, FeatureGridOffer> = { ...porId }
   try {
     // Imports diferidos: el estado del plan y la compra de plan importan la compra híbrida, que importa esta cuadrícula.
-    const [{ estadoDelPlan }, { ofertaDeLaTitular }, { listasDeLaVersion }] = await Promise.all([
+    const [{ estadoDelPlan }, { ofertaDeLaTitular, planesConGraciaHibrida }, { listasDeLaVersion }] = await Promise.all([
       import('@/services/planesLibres/planQueManda'),
       import('@/services/planesLibres/pagoManual/cotizacion'),
       import('@/services/planesLibres/compraDePlan.service'),
     ])
-    const estado = await estadoDelPlan(venueId, now)
-    for (const [llave, offer] of Object.entries(porId)) {
-      const numero = await ofertaDeLaTitular(prisma, venueId, llave.split(':')[0], now, estado)
+    const [estado, enGracia] = await Promise.all([estadoDelPlan(venueId, now), planesConGraciaHibrida(prisma, venueId, now)])
+    const candidatos = new Set(
+      [estado.manda.planId, estado.alFin?.planId, estado.obligacion?.planId, ...enGracia].filter(
+        (id): id is string => typeof id === 'string' && id !== 'FREE',
+      ),
+    )
+    for (const id of candidatos) {
+      const numero = await ofertaDeLaTitular(prisma, venueId, id, now, estado)
       if (numero === null) continue
-      const publicationId = (await listasDeLaVersion(prisma, numero))?.[llave]
-      if (typeof publicationId !== 'string' || publicationId === offer.publicationId) continue
-      const fila = await prisma.hybridOfferPublication.findFirst({
-        where: { id: publicationId },
-        select: { definition: true, includedFeatureCodes: true },
-      })
-      const definicion = hybridOfferDefinition.safeParse(fila?.definition)
-      if (definicion.success && fila)
-        porId[llave] = {
-          ...offer,
-          suVersion: {
-            ofertaNumero: numero,
-            publicationId,
-            price: definicion.data.terms.price,
-            includedFeatureCodes: fila.includedFeatureCodes,
-          },
+      const listas = await listasDeLaVersion(prisma, numero)
+      for (const llave of [id, `${id}:YEARLY`]) {
+        const publicationId = listas?.[llave]
+        const publica = porId[llave]
+        if (typeof publicationId !== 'string') continue
+        const fila = await prisma.hybridOfferPublication.findFirst({
+          where: { id: publicationId },
+          select: { campaignId: true, name: true, definition: true, includedFeatureCodes: true },
+        })
+        const definicion = hybridOfferDefinition.safeParse(fila?.definition)
+        if (!fila || !definicion.success || definicion.data.kind !== 'PLAN') continue
+        const suVersion = {
+          ofertaNumero: numero,
+          publicationId,
+          price: definicion.data.terms.price,
+          includedFeatureCodes: fila.includedFeatureCodes,
+          usuarios: definicion.data.usuarios ?? null,
         }
+        conLaSuya[llave] = publica
+          ? { ...publica, suVersion }
+          : {
+              ...offerView({ ...fila, publicationId, productKey: `PLAN:${llave}` as ProductKey }, definicion.data, null),
+              fueraDeVenta: true,
+              suVersion,
+            }
+      }
     }
   } catch (error) {
     logger.warn('feature-grid: no se pudo leer la versión de la titular; se muestra el precio público', {
       venueId,
       error: error instanceof Error ? error.message : String(error),
     })
+    return porId
   }
-  return porId
+  return conLaSuya
 }

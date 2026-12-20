@@ -13,7 +13,9 @@ import { writeLegacyActivityAuditTx } from '@/services/activityAudit.service'
 import { terminarAltaPorPlanRegalado } from '@/services/onboarding/terminarAltaCobrada'
 import {
   cobroEnCursoSiVencio,
+  estadoDelPlan,
   exigirSinObligacionLocal,
+  type EstadoDelPlan,
   TIMEOUT_CON_ESPERA_DEL_CANDADO_MS,
   tomarCandadosDelPlan,
 } from '@/services/planesLibres/planQueManda'
@@ -37,6 +39,11 @@ export type SuperadminVenueSubscription = {
   mrr: number
   stripeSubscriptionId: string | null
   owner: { name: string | null; email: string | null }
+  /**
+   * P2 (planes libres): el plan nuevo (contrato local o híbrido v2) que USA hoy, si hay; ausente con lo clásico. `origen` dice de dónde
+   * sale lo que usa. El ingreso mensual y el estado salen de lo que se le COBRA: sólo una suscripción al corriente suma.
+   */
+  planV2?: { planId: string; planName: string; origen: 'SUSCRIPCION' | 'PRUEBA' | 'PREPAGO' | 'CORTESIA' | 'PRORROGA' }
 }
 
 export type SubscriptionOverview = {
@@ -85,6 +92,8 @@ type VenueSubscriptionRow = {
   name: string
   slug: string
   planTier: string | null
+  /** La marca del negocio (D8 parada 10 (a)): sin ella no se pregunta por contratos nuevos. */
+  conContratosNuevos?: boolean
   features: Array<{
     active: boolean
     endDate: Date | null
@@ -99,8 +108,95 @@ type VenueSubscriptionRow = {
   staff: Array<{ role: string; staff: { firstName: string; lastName: string; email: string } | null }>
 }
 
+/** El dueño (o un admin) que se enseña en la fila. */
+function ownerDe(v: VenueSubscriptionRow): SuperadminVenueSubscription['owner'] {
+  const ownerStaff = v.staff.find(s => s.role === 'OWNER') ?? v.staff.find(s => s.role === 'ADMIN')
+  return ownerStaff?.staff
+    ? { name: `${ownerStaff.staff.firstName} ${ownerStaff.staff.lastName}`.trim() || null, email: ownerStaff.staff.email || null }
+    : { name: null, email: null }
+}
+
+/** P2 (planes libres): de un negocio con un plan nuevo, lo que usa (`manda`) y lo que se le cobra (`obligacion`), del estado común. */
+type PlanNuevo = Pick<EstadoDelPlan, 'manda' | 'obligacion'>
+
+/** Codex b2-s1 r2 #4: cuántos estados comunes se leen a la vez. */
+const LECTURAS_A_LA_VEZ = 5
+
+/**
+ * P2 (planes libres): el plan nuevo de estos negocios, del estado común (`estadoDelPlan`): el que usa (contrato local o híbrido v2) o, sin
+ * él, una suscripción v2 que todavía cobra (Codex b2-s1 r2 #2: un periodo reembolsado quita la cobertura, no la suscripción). Sólo
+ * pregunta por los negocios con la marca `conContratosNuevos` (hoy, ninguno: cero consultas de más), de 5 en 5. Sólo muestra: el negocio
+ * que no se pueda leer sale como lo clásico, y los demás no se pierden por él.
+ * ponytail: una lectura del estado común por negocio con la marca, como el retrieve de Stripe de cada fila; lote cuando exista uno.
+ */
+async function planesNuevosDe(venues: VenueSubscriptionRow[]): Promise<Map<string, PlanNuevo>> {
+  const nuevos = new Map<string, PlanNuevo>()
+  const conMarca = venues.filter(v => v.conContratosNuevos === true)
+  const ahora = new Date()
+  for (let i = 0; i < conMarca.length; i += LECTURAS_A_LA_VEZ) {
+    await Promise.all(
+      conMarca.slice(i, i + LECTURAS_A_LA_VEZ).map(async v => {
+        try {
+          const { manda, obligacion } = await estadoDelPlan(v.id, ahora, prisma, { degradar: true })
+          if (manda.fuente === 'LOCAL' || manda.fuente === 'HIBRIDO' || obligacion) nuevos.set(v.id, { manda, obligacion })
+        } catch (err) {
+          logger.warn('[superadmin/subscriptions] no se pudo leer el plan nuevo de un negocio; su fila sale como lo clásico', {
+            venueId: v.id,
+            error: err instanceof Error ? err.message : String(err),
+          })
+        }
+      }),
+    )
+  }
+  return nuevos
+}
+
+/**
+ * La fila de un negocio donde manda un plan nuevo. El plan y su origen son lo que USA hoy (`manda`: una cortesía Premium encima de su
+ * Básico dice Premium); el estado y el ingreso salen de lo que se le COBRA (`obligacion`, como «Tu plan»): sólo una suscripción al
+ * corriente suma al ingreso mensual (el anual entre 12); `COBRANDO` (su periodo terminó y Stripe todavía intenta la renovación, sin
+ * rechazo) sigue `active` y suma, como la fila clásica, que Stripe reporta `active` hasta el primer rechazo; un cobro rechazado es
+ * `past_due` y no suma, como lo clásico; una suscripción cancelada que conserva sus días pagados es `canceling`; prueba, prepago, cortesía,
+ * prórroga y la tarjeta guardada para el vencimiento no suman. «Renovación» (`currentPeriodEnd`) es el próximo cobro de lo que se le
+ * cobra (Codex b2-s1 r2 #1: el Básico que se renueva en 3 días, no la cortesía Premium que termina en 20); sin cobro, el fin de lo que usa.
+ */
+function filaDelPlanNuevo(v: VenueSubscriptionRow, { manda, obligacion: ob }: PlanNuevo): SuperadminVenueSubscription {
+  const origen = (manda.tipo ?? 'SUSCRIPCION') as NonNullable<SuperadminVenueSubscription['planV2']>['origen']
+  const iso = (d: Date | null) => (d ? d.toISOString() : null)
+  // Codex b2-s1 r3 #1: con un cobro, su fecha aunque sea desconocida («—»), nunca otra; sin cobro, el fin de lo que usa.
+  const fin = iso(ob ? ob.seCobraEl : manda.finDeCobertura)
+  const state: SubscriptionState =
+    ob && (ob.estado === 'FALLO' || ob.estado === 'REVISAR')
+      ? 'past_due'
+      : origen === 'PRUEBA'
+        ? 'trial'
+        : manda.fuente === 'HIBRIDO' && !ob
+          ? 'canceling'
+          : 'active'
+  const mensual =
+    state === 'active' && ob?.tipo === 'SUSCRIPCION' && ob.importeCents !== null
+      ? Math.round(ob.intervalo === 'YEARLY' ? ob.importeCents / 12 : ob.importeCents) / 100
+      : 0
+  return {
+    venueId: v.id,
+    name: v.name,
+    slug: v.slug,
+    planTier: manda.baseTier === 'FREE' ? 'GRATIS' : manda.baseTier,
+    state,
+    // Codex b2-s1 r3 #2: el fin de SU prueba, no el de la cortesía encimada.
+    trialEndsAt: origen === 'PRUEBA' ? iso(manda.finDelContrato) : null,
+    currentPeriodEnd: fin,
+    mrr: mensual,
+    // Las acciones de la suscripción clásica no aplican a un plan nuevo.
+    stripeSubscriptionId: null,
+    owner: ownerDe(v),
+    planV2: { planId: manda.planId, planName: manda.planName, origen },
+  }
+}
+
 /** Map one venue row (with its PLAN_PRO feature + owner) into a SuperadminVenueSubscription, reading Stripe when a sub id exists. */
-async function mapVenueSubscription(v: VenueSubscriptionRow): Promise<SuperadminVenueSubscription> {
+async function mapVenueSubscription(v: VenueSubscriptionRow, nuevo?: PlanNuevo): Promise<SuperadminVenueSubscription> {
+  if (nuevo) return filaDelPlanNuevo(v, nuevo)
   const vf = elegirFilaDelPlan(v.features)
 
   // Read Stripe on demand (best-effort — never throw the whole list on one bad sub).
@@ -124,10 +220,7 @@ async function mapVenueSubscription(v: VenueSubscriptionRow): Promise<Superadmin
   if (state !== 'active' && state !== 'trial') mrr = 0
   else if (mrr === 0 && vf) mrr = Number(vf.monthlyPrice.toString()) || 0
 
-  const ownerStaff = v.staff.find(s => s.role === 'OWNER') ?? v.staff.find(s => s.role === 'ADMIN')
-  const owner = ownerStaff?.staff
-    ? { name: `${ownerStaff.staff.firstName} ${ownerStaff.staff.lastName}`.trim() || null, email: ownerStaff.staff.email || null }
-    : { name: null, email: null }
+  const owner = ownerDe(v)
 
   return {
     venueId: v.id,
@@ -152,6 +245,7 @@ const VENUE_SUBSCRIPTION_SELECT = {
   name: true,
   slug: true,
   planTier: true,
+  conContratosNuevos: true,
   features: {
     where: { feature: { code: { in: [...PAID_PLAN_TIER_CODES] } } },
     select: {
@@ -185,7 +279,25 @@ async function loadVenueSubscriptions(q?: string): Promise<SuperadminVenueSubscr
     select: VENUE_SUBSCRIPTION_SELECT,
     orderBy: { name: 'asc' },
   })) as unknown as VenueSubscriptionRow[]
-  return Promise.all(venues.map(mapVenueSubscription))
+  const nuevos = await planesNuevosDe(venues)
+  return Promise.all(venues.map(v => mapVenueSubscription(v, nuevos.get(v.id))))
+}
+
+/**
+ * Varias sucursales (MCP `subscription_status`, Codex b2-s1 r3 #4): UNA lectura de filas y el estado común de 5 en 5, como la lista. En el
+ * orden pedido; las que no existen no salen.
+ */
+export async function getVenueSubscriptions(venueIds: readonly string[]): Promise<SuperadminVenueSubscription[]> {
+  if (!venueIds.length) return []
+  const venues = (await prisma.venue.findMany({
+    where: { id: { in: [...venueIds] } },
+    select: VENUE_SUBSCRIPTION_SELECT,
+    take: venueIds.length,
+  })) as unknown as VenueSubscriptionRow[]
+  const porId = new Map(venues.map(v => [v.id, v]))
+  const enOrden = venueIds.flatMap(id => porId.get(id) ?? [])
+  const nuevos = await planesNuevosDe(enOrden)
+  return Promise.all(enOrden.map(v => mapVenueSubscription(v, nuevos.get(v.id))))
 }
 
 /** Single-venue subscription row, mapped with the SAME logic as the list. `null` if the venue doesn't exist. */
@@ -195,7 +307,8 @@ export async function getVenueSubscription(venueId: string): Promise<SuperadminV
     select: VENUE_SUBSCRIPTION_SELECT,
   })) as unknown as VenueSubscriptionRow | null
   if (!venue) return null
-  return mapVenueSubscription(venue)
+  const nuevo = (await planesNuevosDe([venue])).get(venue.id)
+  return mapVenueSubscription(venue, nuevo)
 }
 
 /** Paginated, state-filterable per-venue subscription list. */

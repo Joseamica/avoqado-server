@@ -189,9 +189,10 @@ describe('API del restaurante: permiso, candado de plan y esquema por ruta', () 
     const casos: Array<['get' | 'post', string, string, string]> = [
       ['get', 'to-pay', 'orders:read', 'toPaySchema'],
       ['post', 'ord1/accept', 'orders:update', 'acceptSchema'],
-      ['post', 'ord1/ready', 'orders:update', 'orderActionSchema'],
-      ['post', 'ord1/delivered', 'orders:update', 'orderActionSchema'],
-      ['post', 'ord1/cancel', 'orders:cancel-unpaid', 'orderActionSchema'],
+      // 4d-2: los tres aceptan el PIN de un gerente (`autorizacion`); sin él, los mismos permisos.
+      ['post', 'ord1/ready', 'orders:update', 'accionConPinSchema'],
+      ['post', 'ord1/delivered', 'orders:update', 'accionConPinSchema'],
+      ['post', 'ord1/cancel', 'orders:cancel-unpaid', 'accionConPinSchema'],
       ['post', 'ord1/print/claim', 'orders:update', 'orderActionSchema'],
       ['post', 'ord1/print/confirm', 'orders:update', 'orderActionSchema'],
     ]
@@ -241,9 +242,10 @@ describe('API del restaurante: permiso, candado de plan y esquema por ruta', () 
   })
 
   it('F12 4b: «Ya llegó» en el POS y en la TPV pide payments:create Y orders:update (los de cobrar un folio), con yaLlegoSchema y sin plan', async () => {
-    const esperado = { perms: ['payments:create', 'orders:update'], plans: [], schemas: ['yaLlegoSchema'] }
-    expect((await request(app).post(`${M}/guardados/g1/ya-llego`)).body).toEqual(esperado)
-    expect((await request(app).post(`${T}/guardados/g1/ya-llego`)).body).toEqual(esperado)
+    const esperado = { perms: ['payments:create', 'orders:update'], plans: [] }
+    expect((await request(app).post(`${M}/guardados/g1/ya-llego`)).body).toEqual({ ...esperado, schemas: ['yaLlegoSchema'] })
+    // 4d-2: la TPV acepta además el PIN de un gerente (`autorizacion`).
+    expect((await request(app).post(`${T}/guardados/g1/ya-llego`)).body).toEqual({ ...esperado, schemas: ['yaLlegoConPinSchema'] })
   })
 
   it('F12 4b: «Ya llegó» con sólo uno de los dos permisos ⇒ 403 con el que falta; con los dos, 200; la TPV de otra sucursal ⇒ 403', async () => {
@@ -261,7 +263,11 @@ describe('API del restaurante: permiso, candado de plan y esquema por ruta', () 
   it('pedir sin caja prendida: cancelar un guardado pide orders:cancel-unpaid en el POS, la TPV y el panel, con su esquema y sin plan', async () => {
     const esperado = { perms: ['orders:cancel-unpaid'], plans: [], schemas: ['cancelarGuardadoSchema'] }
     expect((await request(app).post(`${M}/guardados/g1/cancel`)).body).toEqual({ ...esperado, puerta: 'CAJA' })
-    expect((await request(app).post(`${T}/guardados/g1/cancel`)).body).toEqual({ ...esperado, puerta: 'CAJA' })
+    expect((await request(app).post(`${T}/guardados/g1/cancel`)).body).toEqual({
+      ...esperado,
+      schemas: ['cancelarGuardadoConPinSchema'],
+      puerta: 'CAJA',
+    })
     expect((await request(app).post(`${P}/guardados/g1/cancel`)).body).toEqual({ ...esperado, puerta: 'PANEL' })
   })
 
