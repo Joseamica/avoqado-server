@@ -295,7 +295,16 @@ export async function executeSeatReconciliation(
      * D8: el vigilante de planes libres pregunta, ya con los candados, el reloj de después y la MISMA selección pendiente que se va a
      * aplicar (Codex b1b r10 #5), si todavía no toca recortar.
      */
-    noTodavia?: (tx: Prisma.TransactionClient, ahora: Date, pendiente: PendingSeatReconciliation | null) => Promise<boolean>
+    noTodavia?: (
+      tx: Prisma.TransactionClient,
+      ahora: Date,
+      pendiente: PendingSeatReconciliation | null,
+      /**
+       * hz:e0fc2249:D3 (Codex r6 #2, r7 #2): el tope que se va a aplicar y el contrato nuevo que lo da (`null` = ninguno), para que
+       * quien pregunta los coteje al final de su lectura.
+       */
+      aplica: { tope: number; contratoId: string | null },
+    ) => Promise<boolean>
   } = {},
 ): Promise<number> {
   // Ola 3 (Codex b1b r3 #3): like develop, the cap is read first WITHOUT locks. Unlimited (exempt, another paid plan) → nothing to
@@ -344,7 +353,11 @@ export async function executeSeatReconciliation(
     const nuevo = elDeAhora
     const anotherPlanGoverns = hayBasico || !!nuevo
     const pending = venue?.pendingSeatReconciliation as PendingSeatReconciliation | null | undefined
-    if (options.noTodavia && (await options.noTodavia(tx, new Date(), pending ?? null))) return null
+    if (
+      options.noTodavia &&
+      (await options.noTodavia(tx, new Date(), pending ?? null, { tope: cap, contratoId: nuevo?.contratoId ?? null }))
+    )
+      return null
     // An explicit choice (the one a hybrid checkout carried) wins over the pending one; empty means "none given". Codex b1b r31 #5: not
     // under a LOCAL contract: it was made for what that purchase left (Free), and would turn off someone who fits in the prueba.
     // C1 (r7 #10, r9 #6): under a LOCAL contract, the choice that contract carries (once), read from the contract that gave this cap.

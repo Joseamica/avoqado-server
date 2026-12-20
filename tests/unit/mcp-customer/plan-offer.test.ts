@@ -549,10 +549,36 @@ describe('plan_offer_versions (B3)', () => {
         hasta: null,
         recortada: false,
         publicadaPor: 'Beto Editor',
-        oferta: { FREE: { displayName: 'Gratis' }, PRO: planVisto('Pro', 79900), PREMIUM: planVisto('Premium', 139900) },
+        oferta: {
+          FREE: { displayName: 'Gratis' },
+          PRO: planVisto('Pro', 79900),
+          PREMIUM: planVisto('Premium', 139900),
+          planes: [
+            {
+              id: 'FREE',
+              displayName: 'Gratis',
+              rango: 0,
+              estado: 'EN_VENTA',
+              usuarios: 2,
+              monthlyNetCents: null,
+              requiresCard: null,
+              trialDays: null,
+            },
+            {
+              id: 'BASICO_2',
+              displayName: 'Básico',
+              rango: 1,
+              estado: 'OCULTO',
+              usuarios: 3,
+              monthlyNetCents: 49900,
+              requiresCard: false,
+              trialDays: 30,
+            },
+          ],
+        },
         registros: 10,
         enPrueba: 3,
-        pagan: { total: 2, pro: 1, premium: 1 },
+        pagan: { total: 2, pro: 1, premium: 1, porPlan: { PRO: 1, PREMIUM: 1 } },
         enPausa: 1,
         cobroRechazado: 1,
         seQuedaronEnElAlta: 2,
@@ -599,6 +625,20 @@ describe('plan_offer_versions (B3)', () => {
       mensual: { sinIva: 799, conIva: 926.84 },
     })
     expect(v.oferta.PREMIUM.mensual).toEqual({ sinIva: 1399, conIva: 1622.84 })
+    // P4 (planes libres): todos los planes de la versión, en pesos; Gratis sin precio.
+    expect(v.oferta.planes).toEqual([
+      { id: 'FREE', nombre: 'Gratis', estado: 'EN_VENTA', usuarios: 2, pideTarjeta: null, diasDePrueba: null, mensual: null },
+      {
+        id: 'BASICO_2',
+        nombre: 'Básico',
+        estado: 'OCULTO',
+        usuarios: 3,
+        pideTarjeta: false,
+        diasDePrueba: 30,
+        mensual: { sinIva: 499, conIva: 578.84 },
+      },
+    ])
+    expect(v.pagan.porPlan).toEqual({ PRO: 1, PREMIUM: 1 })
     sinCentavos(r)
 
     await call('plan_offer_versions', { page: 2 })

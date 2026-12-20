@@ -277,6 +277,7 @@ it('quitar con PENDIENTE: «Listo. Ya no se cobrará el 4-ene. Tu plan sigue has
   apuntes.push(apunte())
   const r = await quitarTarjeta(VENUE, 'staff_1')
   expect(r.mensaje).toBe('Listo. Ya no se cobrará el 4-ene. Tu plan sigue hasta el 4-ene')
+  expect(r.quitada).toBe(true)
   expect(apuntes[0]).toEqual(expect.objectContaining({ estado: 'QUITADO', revision: 2 }))
   expect(venue.revisionDeTarjeta).toBe(5)
   // Nadie más la usa: se desliga en Stripe.
@@ -362,6 +363,8 @@ describe('(ola r6, C) «Paga 12 meses» con una confirmación vieja', () => {
 it('quitar sin apunte sube la revisión: la ventana vieja confirmada después no crea apunte', async () => {
   const r = await quitarTarjeta(VENUE, 'staff_1')
   expect(r.mensaje).toBe('Listo. No tienes una tarjeta guardada. Tu plan sigue hasta el 4-ene')
+  // Codex b2-s1 r2 #3: `quitada` dice si de verdad se dejó de cobrar algo.
+  expect(r.quitada).toBe(false)
   expect(venue.revisionDeTarjeta).toBe(5)
   // La ventana que se abrió con la revisión 4 termina después.
   const tarde = await aplicarTarjeta('seti_1', VENUE)
@@ -438,6 +441,7 @@ describe('E4 · lo que se niega antes de abrir la ventana', () => {
     const r = await quitarTarjeta(VENUE, 'staff_1')
     expect(mockCancelar).toHaveBeenCalledWith(VENUE, 'hc_1', 'staff_1', { expectedRevision: 3 })
     expect(r.mensaje).toBe('Listo. Tu tarjeta ya no se cobrará. Tu plan sigue hasta el 4-ene')
+    expect(r.quitada).toBe(true)
     expect(venue.revisionDeTarjeta).toBe(5)
     expect(mockCerrarSuscripcion).not.toHaveBeenCalled()
   })
@@ -481,6 +485,8 @@ describe('E9 · quitar la tarjeta en los 3 días de una suscripción v2', () => 
     mockCerrarSuscripcion.mockResolvedValue('ENTREGADA')
     const r = await quitarTarjeta(VENUE, 'staff_1')
     expect(r.mensaje).toBe('Tu tarjeta ya se había cobrado y tu plan sigue. Si no quieres que se renueve, toca «Quitar tarjeta» otra vez')
+    // Codex b2-s1 r2 #3: `quitada` dice si de verdad se dejó de cobrar algo.
+    expect(r.quitada).toBe(false)
     expect(logAction).not.toHaveBeenCalledWith(expect.objectContaining({ action: 'TARJETA_DEL_PLAN_SUSCRIPCION_CANCELADA' }))
   })
 

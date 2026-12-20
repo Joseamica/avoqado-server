@@ -68,6 +68,11 @@ export interface PlanQueManda {
   finDeCobertura: Date | null
   /** finDeCobertura + GRACIA_DIAS. */
   finDeGracia: Date | null
+  /**
+   * El fin del contrato que manda (Codex b2-s1 r3 #2): el de SU tramo, no el de la cadena (una prueba de 5 días bajo una cortesía de 20
+   * dice 5). Con un híbrido, el fin de su periodo vivo más lejano. `null` con CLASICO y NINGUNO (lo clásico lo dice su suscripción).
+   */
+  finDelContrato: Date | null
 }
 
 // ---------------------------------------------------------------------------------------------------------------------
@@ -483,6 +488,7 @@ function decidir(
       featureCodes: null,
       seatCap: null,
       ...cobertura,
+      finDelContrato: null,
     }
   }
   return {
@@ -496,6 +502,7 @@ function decidir(
     featureCodes: gana.featureCodes,
     seatCap: gana.seatCap,
     ...cobertura,
+    finDelContrato: gana.fuente === 'CLASICO' ? null : new Date(gana.fin),
   }
 }
 
