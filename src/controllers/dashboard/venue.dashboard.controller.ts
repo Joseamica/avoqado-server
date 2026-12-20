@@ -30,6 +30,7 @@ import { LECTURA_ACOTADA } from '../../services/billing/tarjetaQueCobraria'
 import { conElPlanDeLaV2 } from '../../services/billing/planOfferV2'
 import { getVenuePlanInfo } from '../../services/access/basePlan.service'
 import * as seatReconciliationService from '../../services/dashboard/seatReconciliation.service'
+import { quienSeQuedaAlComprar } from '../../services/planesLibres/compraDePlan.service'
 import type { CancellationInput } from '@/services/shared/cancellationReason'
 import { vistaDeDatosDeLaSucursal } from '../../middlewares/permisoDelGuardadoDeLaSucursal.middleware'
 import { sinCamposReservados } from '../../services/access/camposReservados'
@@ -731,7 +732,11 @@ export async function applyVenueRetentionOffer(
 export async function getVenueDowngradePreview(req: Request<{ venueId: string }>, res: Response, next: NextFunction): Promise<void> {
   try {
     const { venueId } = req.params
-    const preview = await seatReconciliationService.getDowngradePreview(venueId)
+    // Planes libres B2-S2: con ?planId=, contra el tope del plan que compraría; sin él, la bajada a Gratis de siempre.
+    const { planId, intervalo } = req.query as { planId?: string; intervalo?: 'MONTHLY' | 'YEARLY' }
+    const preview = planId
+      ? await quienSeQuedaAlComprar(venueId, { planId, intervalo: intervalo ?? 'MONTHLY' })
+      : await seatReconciliationService.getDowngradePreview(venueId)
     res.status(200).json({ success: true, data: preview })
   } catch (error) {
     logger.error('Error getting venue downgrade preview', {

@@ -257,6 +257,23 @@ export const planParamsSchema = z.object({
 
 export type PlanParamsDto = z.infer<typeof planParamsSchema.shape.params>
 
+// Planes libres B2-S2 (Codex d3 plan r2 H8): GET …/plan/downgrade-preview. Sin planId, la bajada a Gratis de hoy; con planId, quién se
+// queda si compra ese plan (su tope, el de la publicación que cotizaría).
+export const downgradePreviewSchema = z.object({
+  params: planParamsSchema.shape.params,
+  query: z
+    .object({
+      planId: z
+        .string({ invalid_type_error: 'Ese plan no existe.' })
+        .trim()
+        .min(1, 'Elige un plan.')
+        .max(24, 'Ese plan no existe.')
+        .optional(),
+      intervalo: z.enum(['MONTHLY', 'YEARLY'], { errorMap: () => ({ message: 'Elige mensual o anual.' }) }).optional(),
+    })
+    .refine(q => !q.intervalo || q.planId, { message: 'Elige un plan.' }),
+})
+
 // Planes libres D5: POST /venues/:venueId/plan/toque-cerrado. Sólo la forma; que la función exista lo dice el servicio.
 export const toqueCerradoSchema = z.object({
   params: planParamsSchema.shape.params,

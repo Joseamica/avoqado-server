@@ -127,6 +127,15 @@ describe('seatReconciliation.service', () => {
       expect(preview.required).toBe(false)
     })
 
+    it('B2-S2 (Codex d3 plan r2 H8): con el tope de un plan v2, contra ESE tope; sin tope (null), nunca pide elegir', async () => {
+      prismaMock.staffVenue.findMany.mockResolvedValue([sv('o', StaffRole.OWNER), sv('a', StaffRole.MANAGER), sv('b', StaffRole.WAITER)])
+      prismaMock.staffVenue.findFirst.mockResolvedValue({ id: 'o', staffId: 'staff_o' })
+      activeCountMock.mockResolvedValue(3)
+      expect(await getDowngradePreview('venue_1', 3)).toMatchObject({ required: false, cap: 3, keepMax: 3, currentActive: 3 })
+      expect(await getDowngradePreview('venue_1', 2)).toMatchObject({ required: true, cap: 2, keepMax: 2 })
+      expect(await getDowngradePreview('venue_1', null)).toMatchObject({ required: false, cap: 3, keepMax: 3, currentActive: 3 })
+    })
+
     it('maps lastLoginAt → lastActiveAt ISO (null when never logged in)', async () => {
       const loggedIn = new Date('2026-01-01T00:00:00.000Z')
       prismaMock.staffVenue.findMany.mockResolvedValue([

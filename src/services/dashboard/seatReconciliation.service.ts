@@ -119,7 +119,7 @@ async function getCapCountingStaffVenues(venueId: string, db: Pick<Prisma.Transa
  * required, the Free cap, the current active-seat count, and the roster the owner picks from
  * (OWNER row flagged). `required` is true only when currentActive > cap.
  */
-export async function getDowngradePreview(venueId: string): Promise<DowngradePreview> {
+export async function getDowngradePreview(venueId: string, tope: number | null = DOWNGRADE_CAP): Promise<DowngradePreview> {
   const [rows, owner, currentActive] = await Promise.all([
     getCapCountingStaffVenues(venueId),
     findOwnerStaffVenue(venueId),
@@ -137,11 +137,14 @@ export async function getDowngradePreview(venueId: string): Promise<DowngradePre
     lastActiveAt: r.staff.lastLoginAt ? r.staff.lastLoginAt.toISOString() : null,
   }))
 
+  // Planes libres B2-S2 (Codex d3 plan r2 H8): con un plan v2, su tope (el de la publicación que se compraría); `null` = sin tope: nadie
+  // tiene que elegir y caben todos.
+  const cap = tope ?? currentActive
   return {
-    required: currentActive > DOWNGRADE_CAP,
-    cap: DOWNGRADE_CAP,
+    required: currentActive > cap,
+    cap,
     currentActive,
-    keepMax: DOWNGRADE_CAP,
+    keepMax: cap,
     staff,
   }
 }
