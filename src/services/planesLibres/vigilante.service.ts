@@ -25,7 +25,7 @@
  */
 import logger from '@/config/logger'
 import type { Prisma } from '@prisma/client'
-import { getActiveSeatCount, getPendingInvitationCount, topeDeUsuarios } from '@/services/access/seatCap.service'
+import { getActiveSeatCount, getPendingInvitationCount, topeDeUsuarios, topeYContrato } from '@/services/access/seatCap.service'
 import { executeSeatReconciliation } from '@/services/dashboard/seatReconciliation.service'
 import { BASIC_PLAN_DEFINITION_WHERE } from '@/services/launchCampaigns/basicPlanAccess'
 import prisma from '@/utils/prismaClient'
@@ -189,7 +189,12 @@ const COMPRA_RECIENTE_MS = 8 * DIA_MS
 /** Desde cuántos días esperando la revisión de las 2:00 lo avisa como error, para que alguien lo mire. */
 export const AVISO_DE_ESPERA_LARGA_MS = 3 * DIA_MS
 
-export type EsperaDelEquipo = 'COBERTURA_RECIENTE' | 'COMPRA_EN_CURSO' | 'COMPRA_SIN_EQUIPO_AJUSTADO' | 'OTRO_PLAN_CONFIRMANDO'
+export type EsperaDelEquipo =
+  | 'COBERTURA_RECIENTE'
+  | 'COMPRA_EN_CURSO'
+  | 'COMPRA_SIN_EQUIPO_AJUSTADO'
+  | 'CONTRATO_POR_CERRAR'
+  | 'OTRO_PLAN_CONFIRMANDO'
 
 /**
  * hz:e0fc2249:D3: la marca «falta revisar el equipo», en la MISMA transacción que apaga un plan clásico sin Stripe (prueba vencida,
@@ -212,7 +217,9 @@ const borrarMarca = (db: Db, venueId: string, marca: Date | null) =>
  *   renovación puede estar por confirmarse (r1 #2, r2 #2, r4 #4);
  * - hay una compra híbrida en curso, de cualquier edad: su entrega ajusta al equipo con «Quién se queda» o su cancelación lo deja a
  *   esta revisión (r3, r5 #2 y #3);
- * - una compra se completó hace menos de 8 días sin ajustar su equipo (`SEATS`): su elección no se pisa (r4 #2, r5 #4).
+ * - una compra se completó hace menos de 8 días sin ajustar su equipo (`SEATS`): su elección no se pisa (r4 #2, r5 #4);
+ * - el tope cambió mientras se leía (una entrega que confirmó en ese momento, r6 #2), o un contrato v2 sin cerrar que ya no manda
+ *   puede todavía entregar su renovación (r6 #3).
  * Una demo no se recorta (D8 parada 12) y su marca se borra. Repetible.
  */
 export async function recortarTrasPlanClasico(venueId: string): Promise<{ apagados: number; espera: EsperaDelEquipo | null }> {
@@ -226,9 +233,9 @@ export async function recortarTrasPlanClasico(venueId: string): Promise<{ apagad
   let espera: EsperaDelEquipo | null = null
   let decidio = false
   const apagados = await executeSeatReconciliation(venueId, {
-    noTodavia: async (tx, despues) => {
+    noTodavia: async (tx, despues, _pendiente, tope) => {
       decidio = true
-      espera = await quienDecideTodavia(tx, venueId, despues)
+      espera = await quienDecideTodavia(tx, venueId, despues, tope)
       if (espera) return true
       await borrarMarca(tx, venueId, marca)
       return false
@@ -237,13 +244,18 @@ export async function recortarTrasPlanClasico(venueId: string): Promise<{ apagad
   // Sin llegar a la pregunta: sin tope (otro plan cubre o exento) ya está resuelto; con tope, el plan cambió entre dos lecturas del
   // recorte y lo repite la siguiente vuelta.
   if (!decidio) {
-    if ((await topeDeUsuarios(venueId)) === null) await borrarMarca(prisma, venueId, marca)
+    if ((await topeDeUsuarios(venueId, new Date())) === null) await borrarMarca(prisma, venueId, marca)
     else espera = 'OTRO_PLAN_CONFIRMANDO'
   }
   return { apagados, espera }
 }
 
-async function quienDecideTodavia(tx: Prisma.TransactionClient, venueId: string, despues: Date): Promise<EsperaDelEquipo | null> {
+async function quienDecideTodavia(
+  tx: Prisma.TransactionClient,
+  venueId: string,
+  despues: Date,
+  tope: number,
+): Promise<EsperaDelEquipo | null> {
   if (await perdioCoberturaHaceMenosDeUnDia(tx, venueId, despues, { v2SinCerrar: true })) return 'COBERTURA_RECIENTE'
   const enCurso = await tx.hybridPurchase.findFirst({
     where: { venueId, status: { notIn: [...COMPRA_SIN_ENTREGA_PENDIENTE] } },
@@ -259,7 +271,17 @@ async function quienDecideTodavia(tx: Prisma.TransactionClient, venueId: string,
     },
     select: { id: true },
   })
-  return sinAjustar ? 'COMPRA_SIN_EQUIPO_AJUSTADO' : null
+  if (sinAjustar) return 'COMPRA_SIN_EQUIPO_AJUSTADO'
+  // Al final, el tope otra vez (Codex r6 #2): una entrega que confirmó mientras se leía lo de arriba ya se ve aquí. Si cambió, esta
+  // vuelta no recorta con el de antes; la siguiente lee el nuevo.
+  const { cap, nuevo } = await topeYContrato(venueId, tx, despues)
+  if (cap !== tope) return 'OTRO_PLAN_CONFIRMANDO'
+  // Un contrato v2 sin cerrar que ya no manda: su barrido todavía puede entregar una renovación pagada (Codex r6 #3, r2 #2).
+  if (!nuevo) {
+    const sinCerrar = await tx.hybridContract.findFirst({ where: { venueId, planId: { not: null }, endedAt: null }, select: { id: true } })
+    if (sinCerrar) return 'CONTRATO_POR_CERRAR'
+  }
+  return null
 }
 
 const PAGINA_DE_PENDIENTES = 200
@@ -313,7 +335,8 @@ export async function revisarEquiposPendientes(
     if (filas.length < PAGINA_DE_PENDIENTES) return totales
     desde = filas[filas.length - 1].id
   }
-  logger.warn('🪑 Equipo por revisar: se llegó al tope de la pasada; el resto, la noche siguiente', totales)
+  const faltan = await prisma.venue.count({ where: { revisarEquipoDesde: { not: null }, ...(desde ? { id: { gt: desde } } : {}) } })
+  logger.warn('🪑 Equipo por revisar: se llegó al tope de la pasada; el resto, la noche siguiente', { ...totales, faltan })
   return totales
 }
 

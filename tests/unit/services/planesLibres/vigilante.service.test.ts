@@ -5,13 +5,14 @@ import { prismaMock } from '@tests/__helpers__/setup'
 
 jest.mock('@/services/access/seatCap.service', () => ({
   topeDeUsuarios: jest.fn().mockResolvedValue(null),
+  topeYContrato: jest.fn().mockResolvedValue({ cap: 2 }),
   getActiveSeatCount: jest.fn(),
   getPendingInvitationCount: jest.fn(),
   lockSeatCap: jest.fn(),
 }))
 jest.mock('@/services/dashboard/seatReconciliation.service', () => ({ executeSeatReconciliation: jest.fn() }))
 
-import { getActiveSeatCount, getPendingInvitationCount, topeDeUsuarios } from '@/services/access/seatCap.service'
+import { getActiveSeatCount, getPendingInvitationCount, topeDeUsuarios, topeYContrato } from '@/services/access/seatCap.service'
 import { executeSeatReconciliation } from '@/services/dashboard/seatReconciliation.service'
 import logger from '@/config/logger'
 import {
@@ -232,17 +233,18 @@ describe('hz:e0fc2249:D3 · la marca «falta revisar el equipo» y su recorte', 
   const MARCA = new Date('2026-12-19T08:00:00.000Z')
   const txBase = () => ({
     contratoLocal: { findMany: jest.fn().mockResolvedValue([]) },
-    hybridContract: { findMany: jest.fn().mockResolvedValue([]) },
+    hybridContract: { findMany: jest.fn().mockResolvedValue([]), findFirst: jest.fn().mockResolvedValue(null) },
     hybridPaymentPeriod: { groupBy: jest.fn().mockResolvedValue([]) },
     capabilityGrant: { findFirst: jest.fn().mockResolvedValue(null) },
     hybridPurchase: { findFirst: jest.fn().mockResolvedValue(null) },
     venue: { updateMany: jest.fn().mockResolvedValue({ count: 1 }) },
   })
+  beforeEach(() => (topeYContrato as jest.Mock).mockReset().mockResolvedValue({ cap: 2 }))
   /** Corre el recorte con el recortador real de mentira: pregunta `noTodavia` bajo «candados» y apaga 2 si no espera. */
   async function correrCon(cambios: Record<string, unknown> = {}) {
     const tx = { ...txBase(), ...cambios } as any
     prismaMock.venue.findUnique.mockResolvedValue({ status: 'ACTIVE', revisarEquipoDesde: MARCA } as never)
-    ;(executeSeatReconciliation as jest.Mock).mockImplementation(async (_v, o) => ((await o.noTodavia(tx, AHORA, null)) ? 0 : 2))
+    ;(executeSeatReconciliation as jest.Mock).mockImplementation(async (_v, o) => ((await o.noTodavia(tx, AHORA, null, 2)) ? 0 : 2))
     return { resultado: await recortarTrasPlanClasico(venueId), tx }
   }
   const borroLaMarca = (db: { venue: { updateMany: jest.Mock } }) =>
@@ -303,7 +305,10 @@ describe('hz:e0fc2249:D3 · la marca «falta revisar el equipo» y su recorte', 
 
   it('🔴 un contrato v2 que su barrido aún no cierra: espera sólo el día tras perder su cobertura (Codex D3 r2 #2, r4 #4)', async () => {
     const conPeriodo = (fin: Date) => ({
-      hybridContract: { findMany: jest.fn().mockResolvedValue([{ stripeSubscriptionId: 'sub_1', endedAt: null }]) },
+      hybridContract: {
+        findMany: jest.fn().mockResolvedValue([{ stripeSubscriptionId: 'sub_1', endedAt: null }]),
+        findFirst: jest.fn().mockResolvedValue(null),
+      },
       hybridPaymentPeriod: { groupBy: jest.fn().mockResolvedValue([{ stripeSubscriptionId: 'sub_1', _max: { endsAt: fin } }]) },
     })
     // Su gracia (3 días tras el último periodo) terminó hace 2 h: todavía no.
@@ -312,6 +317,22 @@ describe('hz:e0fc2249:D3 · la marca «falta revisar el equipo» y su recorte', 
     expect((reciente.hybridContract.findMany.mock.calls[0][0] as any).where.OR).toContainEqual({ planId: { not: null }, endedAt: null })
     // Terminó hace 10 días: ya no espera a nadie.
     expect((await correrCon(conPeriodo(new Date(AHORA.getTime() - 13 * 24 * HORA)))).resultado.espera).toBeNull()
+  })
+
+  it('🔴 una entrega que confirmó mientras se leía cambió el tope: no recorta con el de antes y la marca se queda (Codex D3 r6 #2)', async () => {
+    ;(topeYContrato as jest.Mock).mockResolvedValue({ cap: null })
+    const { resultado, tx } = await correrCon()
+    expect(resultado).toEqual({ apagados: 0, espera: 'OTRO_PLAN_CONFIRMANDO' })
+    expect(topeYContrato).toHaveBeenCalledWith(venueId, tx, AHORA)
+    expect(tx.venue.updateMany).not.toHaveBeenCalled()
+  })
+
+  it('🔴 un contrato v2 sin cerrar que ya no manda espera a su barrido; uno que manda no frena (Codex D3 r6 #3)', async () => {
+    const hybridContract = { findMany: jest.fn().mockResolvedValue([]), findFirst: jest.fn().mockResolvedValue({ id: 'ccontrato' }) }
+    expect((await correrCon({ hybridContract })).resultado.espera).toBe('CONTRATO_POR_CERRAR')
+    expect(hybridContract.findFirst.mock.calls[0][0].where).toEqual({ venueId, planId: { not: null }, endedAt: null })
+    ;(topeYContrato as jest.Mock).mockResolvedValue({ cap: 2, nuevo: { fuente: 'HIBRIDO' } })
+    expect((await correrCon({ hybridContract })).resultado).toEqual({ apagados: 2, espera: null })
   })
 
   it('sin llegar a la pregunta: sin tope ya está resuelto (borra); con tope el plan cambió en medio (la marca se queda)', async () => {
@@ -338,7 +359,7 @@ describe('hz:e0fc2249:D3 · la marca «falta revisar el equipo» y su recorte', 
       if (v === 'cvfalla') throw new Error('se cayó la base')
       const tx = txBase() as any
       if (v === 'cvespera') tx.hybridPurchase.findFirst.mockResolvedValueOnce({ id: 'cpurchase' })
-      return (await o.noTodavia(tx, AHORA, null)) ? 0 : 1
+      return (await o.noTodavia(tx, AHORA, null, 2)) ? 0 : 1
     })
     const totales = await revisarEquiposPendientes(AHORA)
     expect(totales).toEqual({ revisados: 202, resueltos: 200, esperando: 1, fallidos: 1 })

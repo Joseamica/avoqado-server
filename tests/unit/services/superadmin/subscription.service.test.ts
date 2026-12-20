@@ -365,7 +365,7 @@ describe('audited venue plan mutations', () => {
       $queryRaw: jest.fn().mockResolvedValue([{}]),
       $executeRaw: jest.fn().mockResolvedValue(0),
       venueFeature: {
-        findFirst: jest.fn().mockResolvedValue({ id: 'vf1', endDate: new Date('2026-06-30T00:00:00.000Z') }),
+        findFirst: jest.fn().mockResolvedValue({ id: 'vf1', active: true, endDate: new Date('2026-06-30T00:00:00.000Z') }),
         // V5-A C2: activar lee las DOS filas de plan bajo el candado del negocio.
         findMany: jest.fn().mockResolvedValue([]),
         upsert: jest.fn().mockResolvedValue({ id: 'vf1' }),
@@ -420,6 +420,16 @@ describe('audited venue plan mutations', () => {
     expect(tx.venue.update).toHaveBeenCalledWith({ where: { id: 'cven1' }, data: { revisarEquipoDesde: expect.any(Date) } })
     expect(mockRecorte).toHaveBeenCalledWith('cven1')
     expect(tx.activityLog.create.mock.invocationCallOrder[0]).toBeLessThan(mockRecorte.mock.invocationCallOrder[0])
+  })
+
+  it('hz:e0fc2249:D3 · desactivar una fila que ya estaba apagada no deja marca (Codex r6 #1)', async () => {
+    const tx = makeTx()
+    tx.venueFeature.findFirst.mockResolvedValue({ id: 'vf1', active: false, endDate: null })
+    prismaMock.$transaction.mockImplementationOnce(async (callback: (client: never) => Promise<unknown>) => callback(tx as never))
+
+    await deactivateVenuePlan('cven1', 'staff-1')
+
+    expect(tx.venue.update).not.toHaveBeenCalled()
   })
 
   it('hz:e0fc2249:D3 · si el recorte falla, el plan ya quedó apagado: no truena (lo repite el trabajo de las 2:00)', async () => {

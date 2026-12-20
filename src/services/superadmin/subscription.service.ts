@@ -350,9 +350,11 @@ export async function deactivateVenuePlan(venueId: string, actorId: string): Pro
   await exigirSinObligacionViva(vinculo, 'desactivar el plan')
   const fila = await runAuditedPlanMutation(venueId, actorId, 'SUPERADMIN_PLAN_DEACTIVATED', async (tx, feature) => {
     const ahora = new Date()
+    const antes = await tx.venueFeature.findFirst({ where: { venueId, featureId: feature.id }, select: { active: true } })
     await escribirPlanSiVinculoIgual(tx, venueId, feature.id, vinculo, { active: false, endDate: ahora })
-    // hz:e0fc2249:D3: con el plan apagado, la marca «falta revisar el equipo», en esta misma transacción.
-    await marcarEquipoPorRevisar(tx, venueId, ahora)
+    // hz:e0fc2249:D3: si apagó un plan que estaba prendido, la marca «falta revisar el equipo», en esta misma transacción. Una fila que
+    // ya estaba apagada no quita nada (Codex r6 #1: p. ej. el Pro viejo de quien ya está en Premium).
+    if (antes?.active) await marcarEquipoPorRevisar(tx, venueId, ahora)
     return { auditData: {} }
   })
   // hz:e0fc2249:D3: sin plan, el equipo vuelve al tope de Gratis al momento (el recorte de siempre; nada si otro plan cubre, cabe o es
