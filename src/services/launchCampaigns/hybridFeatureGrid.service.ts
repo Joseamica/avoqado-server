@@ -6,8 +6,10 @@ import { FREE_TIER_CODES, getVenueGrantedFeatureCodes, planDelNegocio } from '@/
 import { elPlanIncluye, repartoVigente, type PlanDelNegocio, type Repartos } from '@/services/access/repartoDePlanes'
 import { resolveGrandfathered } from '@/services/access/grandfather'
 import { PLANES_LIBRES_LISTOS } from '@/services/billing/planesLibresListos'
+import { ofertaVigente } from '@/services/billing/planOffer'
+import { aV2 } from '@/services/billing/planOfferV2'
 import { catalogVersion, conPlanMinimo } from './featureCatalog.service'
-import { bestOffersByProduct, type BestOffers } from './hybridBestOffer'
+import { bestOffersByProduct, offerView, type BestOffers } from './hybridBestOffer'
 import { hybridOfferDefinition } from './hybridOffer.schema'
 import type { ProductKey } from './hybridProduct'
 
@@ -38,9 +40,12 @@ export interface FeatureGridOffer {
   /**
    * Planes libres (ola r5, coherencia r3 #6), sólo en `planesDeLaOferta`: si este negocio es titular del plan, la lista de la versión de
    * su contrato, que es lo que la compra de plan le cotiza (`cotizarPlan`), cuando no es la oferta de arriba (el precio público). Ola r6
-   * (I): con las funciones de esa versión (lo que esa compra le da), no las de la oferta de arriba.
+   * (I): con las funciones de esa versión (lo que esa compra le da), no las de la oferta de arriba. P1: y su tope de usuarios (null = sin
+   * tope). El intervalo es el de la llave (`<id>` al mes, `<id>:YEARLY` al año).
    */
-  suVersion?: { ofertaNumero: number; publicationId: string; price: number; includedFeatureCodes: string[] }
+  suVersion?: { ofertaNumero: number; publicationId: string; price: number; includedFeatureCodes: string[]; usuarios: number | null }
+  /** P1: el plan ya no se vende (retirado u oculto) y sólo sale porque este negocio es su titular; los de arriba son los de su versión. */
+  fueraDeVenta?: true
 }
 
 export interface FeatureGridEntry {
@@ -201,7 +206,9 @@ export async function getHybridFeatureGrid(venueId: string): Promise<FeatureGrid
 
 /**
  * Ola r5 (E, coherencia r3 #6): `planesDeLaOferta` por id de plan y, en el plan del que este negocio es titular, la lista de la versión
- * de su contrato (lo que `cotizarPlan` le cotiza), junto al precio público. Sólo se muestra: si no se puede leer, queda el público.
+ * de su contrato (lo que `cotizarPlan` le cotiza), junto al precio público. P1: también si ese plan ya no se vende (retirado u oculto:
+ * un plan publicado nunca se borra de la vigente), marcado `fueraDeVenta`; sólo a su titular. Sólo se muestra: si no se puede leer, queda
+ * lo que se vende, al precio público.
  */
 async function conSuVersion(
   venueId: string,
@@ -209,6 +216,7 @@ async function conSuVersion(
   now: Date,
 ): Promise<Record<string, FeatureGridOffer>> {
   const porId: Record<string, FeatureGridOffer> = Object.fromEntries([...planes].map(([key, offer]) => [key.slice('PLAN:'.length), offer]))
+  const conLaSuya: Record<string, FeatureGridOffer> = { ...porId }
   try {
     // Imports diferidos: el estado del plan y la compra de plan importan la compra híbrida, que importa esta cuadrícula.
     const [{ estadoDelPlan }, { ofertaDeLaTitular }, { listasDeLaVersion }] = await Promise.all([
@@ -216,33 +224,44 @@ async function conSuVersion(
       import('@/services/planesLibres/pagoManual/cotizacion'),
       import('@/services/planesLibres/compraDePlan.service'),
     ])
-    const estado = await estadoDelPlan(venueId, now)
-    for (const [llave, offer] of Object.entries(porId)) {
-      const numero = await ofertaDeLaTitular(prisma, venueId, llave.split(':')[0], now, estado)
+    const [estado, vigente] = await Promise.all([estadoDelPlan(venueId, now), ofertaVigente()])
+    for (const { id } of aV2(vigente.definition).planes) {
+      if (id === 'FREE') continue
+      const numero = await ofertaDeLaTitular(prisma, venueId, id, now, estado)
       if (numero === null) continue
-      const publicationId = (await listasDeLaVersion(prisma, numero))?.[llave]
-      if (typeof publicationId !== 'string' || publicationId === offer.publicationId) continue
-      const fila = await prisma.hybridOfferPublication.findFirst({
-        where: { id: publicationId },
-        select: { definition: true, includedFeatureCodes: true },
-      })
-      const definicion = hybridOfferDefinition.safeParse(fila?.definition)
-      if (definicion.success && fila)
-        porId[llave] = {
-          ...offer,
-          suVersion: {
-            ofertaNumero: numero,
-            publicationId,
-            price: definicion.data.terms.price,
-            includedFeatureCodes: fila.includedFeatureCodes,
-          },
+      const listas = await listasDeLaVersion(prisma, numero)
+      for (const llave of [id, `${id}:YEARLY`]) {
+        const publicationId = listas?.[llave]
+        const publica = porId[llave]
+        if (typeof publicationId !== 'string' || publicationId === publica?.publicationId) continue
+        const fila = await prisma.hybridOfferPublication.findFirst({
+          where: { id: publicationId },
+          select: { campaignId: true, name: true, definition: true, includedFeatureCodes: true },
+        })
+        const definicion = hybridOfferDefinition.safeParse(fila?.definition)
+        if (!fila || !definicion.success || definicion.data.kind !== 'PLAN') continue
+        const suVersion = {
+          ofertaNumero: numero,
+          publicationId,
+          price: definicion.data.terms.price,
+          includedFeatureCodes: fila.includedFeatureCodes,
+          usuarios: definicion.data.usuarios ?? null,
         }
+        conLaSuya[llave] = publica
+          ? { ...publica, suVersion }
+          : {
+              ...offerView({ ...fila, publicationId, productKey: `PLAN:${llave}` as ProductKey }, definicion.data, null),
+              fueraDeVenta: true,
+              suVersion,
+            }
+      }
     }
   } catch (error) {
     logger.warn('feature-grid: no se pudo leer la versión de la titular; se muestra el precio público', {
       venueId,
       error: error instanceof Error ? error.message : String(error),
     })
+    return porId
   }
-  return porId
+  return conLaSuya
 }
