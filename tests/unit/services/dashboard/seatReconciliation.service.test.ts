@@ -455,7 +455,7 @@ describe('seatReconciliation.service', () => {
           sqlDe(sql).includes('"HybridPaymentPeriod"') ? [{ n: periodos }] : []) as never)
       }
       const conteoDePeriodos = () =>
-        prismaMock.$queryRaw.mock.calls.map((c: unknown[]) => sqlDe(c[0])).find(q => q.includes('"HybridPaymentPeriod"'))
+        prismaMock.$queryRaw.mock.calls.map((c: unknown[]) => sqlDe(c[0])).find((q: string) => q.includes('"HybridPaymentPeriod"'))
       beforeEach(() => {
         prismaMock.staffVenue.findMany.mockResolvedValue([
           seat('o', StaffRole.OWNER, null),
