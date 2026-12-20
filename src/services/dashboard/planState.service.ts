@@ -195,6 +195,7 @@ export interface PlanState {
    */
   modoDelPlan?: ModoDelPlan
   planDeLaTarjeta?: LoDeLaTarjeta['planDeLaTarjeta']
+  pagaDoce?: LoDeLaTarjeta['pagaDoce']
   subeA?: LoDeLaTarjeta['subeA']
   mensajeDelCobro?: LoDeLaTarjeta['mensajeDelCobro']
   cobroFallido?: LoDeLaTarjeta['cobroFallido']

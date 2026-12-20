@@ -150,8 +150,11 @@ describe('seatReconciliation.service', () => {
       await expect(guardarQuienSeQueda(prismaMock as any, 'venue_1', ['o', 'a', 'b'], cuando)).rejects.toMatchObject({ statusCode: 400 })
       expect(prismaMock.venue.update).not.toHaveBeenCalled()
       // Codex b2-s2 r1 #1: devuelve la marca de lo que guardó, para soltar sólo ésa si el plan sigue.
+      // Codex b2-s2 r2 #1/#2: devuelve también la que había antes, para deshacer SÓLO lo suyo.
+      const anterior = { keepStaffVenueIds: ['o', 'b'], scheduledFor: '2027-01-01T00:00:00.000Z', createdAt: '2026-12-30T00:00:00.000Z' }
+      prismaMock.venue.findUnique.mockResolvedValue({ pendingSeatReconciliation: anterior } as any)
       const guardada = await guardarQuienSeQueda(prismaMock as any, 'venue_1', ['o', 'a', 'o'], cuando)
-      expect(guardada).toEqual(expect.any(String))
+      expect(guardada).toEqual({ createdAt: expect.any(String), anterior })
       expect(prismaMock.venue.update).toHaveBeenCalledWith({
         where: { id: 'venue_1' },
         data: { pendingSeatReconciliation: expect.objectContaining({ keepStaffVenueIds: ['o', 'a'], scheduledFor: cuando.toISOString() }) },
@@ -160,8 +163,8 @@ describe('seatReconciliation.service', () => {
       prismaMock.venue.updateMany.mockResolvedValue({ count: 1 })
       await soltarQuienSeQueda('venue_1', guardada!)
       expect(prismaMock.venue.updateMany).toHaveBeenCalledWith({
-        where: { id: 'venue_1', pendingSeatReconciliation: { path: ['createdAt'], equals: guardada } },
-        data: { pendingSeatReconciliation: null },
+        where: { id: 'venue_1', pendingSeatReconciliation: { path: ['createdAt'], equals: guardada!.createdAt } },
+        data: { pendingSeatReconciliation: anterior },
       })
     })
 

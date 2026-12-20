@@ -160,7 +160,7 @@ export async function guardarQuienSeQueda(
   venueId: string,
   keepStaffVenueIds: string[],
   scheduledFor: Date | null,
-): Promise<string | null> {
+): Promise<QuienSeQuedaGuardado | null> {
   const keep = Array.from(new Set(keepStaffVenueIds))
   const [rows, owner, currentActive] = await Promise.all([
     getCapCountingStaffVenues(venueId, db),
@@ -175,18 +175,27 @@ export async function guardarQuienSeQueda(
     scheduledFor: scheduledFor?.toISOString() ?? '',
     createdAt: new Date().toISOString(),
   }
+  // Codex b2-s2 r2 #1/#2: la que había, para que quien llama deshaga SÓLO lo suyo (dos pestañas: la que falla no borra la de la otra).
+  const antes = await db.venue.findUnique({ where: { id: venueId }, select: { pendingSeatReconciliation: true } })
   await db.venue.update({ where: { id: venueId }, data: { pendingSeatReconciliation: pending as unknown as object } })
-  return pending.createdAt
+  return { createdAt: pending.createdAt, anterior: antes?.pendingSeatReconciliation ?? null }
+}
+
+/** Lo que guardó {@link guardarQuienSeQueda}: su marca y la selección que había antes (para deshacerlo). */
+export interface QuienSeQuedaGuardado {
+  createdAt: string
+  anterior: unknown
 }
 
 /**
- * Codex b2-s2 r1 #1: «Quitar tarjeta» guardó «quién se queda» y el plan siguió (la renovación ya estaba cobrada): esa selección ya no
- * tiene corte que esperar. Se suelta sólo si sigue siendo LA que guardó (`createdAt`); una guardada después no se toca.
+ * Codex b2-s2 r1 #1, r2 #2: «Quitar tarjeta» guardó «quién se queda» y no se quitó nada (la renovación ya estaba cobrada, el cobro está
+ * en proceso o Stripe falló): se deshace lo SUYO, regresando la que había antes, sólo si sigue siendo la que guardó (`createdAt`); una
+ * guardada después (otra pestaña) no se toca.
  */
-export async function soltarQuienSeQueda(venueId: string, guardadaEn: string): Promise<void> {
+export async function soltarQuienSeQueda(venueId: string, guardada: QuienSeQuedaGuardado): Promise<void> {
   const { count } = await prisma.venue.updateMany({
-    where: { id: venueId, pendingSeatReconciliation: { path: ['createdAt'], equals: guardadaEn } },
-    data: { pendingSeatReconciliation: null as unknown as object },
+    where: { id: venueId, pendingSeatReconciliation: { path: ['createdAt'], equals: guardada.createdAt } },
+    data: { pendingSeatReconciliation: (guardada.anterior ?? null) as object },
   })
   if (count) logger.info('🪑 «Quién se queda» soltado: el plan siguió', { venueId })
 }
