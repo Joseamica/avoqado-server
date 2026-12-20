@@ -5,7 +5,7 @@
  * 1. Hard-cancel Stripe subscriptions suspended for 14+ days (payment failure)
  * 2. Expire DB-only trials (superadmin-granted trials without Stripe)
  * 3. Return lapsed Plan Básico venues to the Free seat cap (sweepLapsedBasicSeats)
- * 4. Re-check venues whose Stripe-less plan row was turned off lately (hz:e0fc2249:D3): repeats a trim that failed
+ * 4. Re-check venues whose plan row was turned off lately (hz:e0fc2249:D3): repeats a trim that failed or waited
  *
  * Dunning Flow (Stripe):
  * - Day 0-7: Grace period (emails + warnings)
@@ -158,19 +158,19 @@ export class SubscriptionCancellationJob {
     }
 
     // Task 4 (hz:e0fc2249:D3): after Task 2, so a trial expired tonight already reads as Free.
-    await this.revisarTopeTrasPlanSinStripe()
+    await this.revisarTopeTrasPlanApagado()
 
     logger.info('✅ Daily subscription tasks complete')
   }
 
   /**
-   * hz:e0fc2249:D3: la red del recorte que hacen la prueba vencida (arriba) y «Desactivar plan» al momento: si falló o el proceso se
-   * cayó en medio, aquí se repite. Mira los negocios con una fila de plan apagada y sin Stripe escrita en las últimas 8 noches (por
-   * `updatedAt`, no por su fin: una prueba acortada a una fecha vieja también entra). El recorte es el de siempre, repetible, con las
-   * esperas del vigilante ({@link recortarTrasPlanClasico}): nada si otro plan cubre, si cabe, si es demo o si una compra o un contrato
-   * todavía decide. Todas las páginas de 200 por venueId en la misma pasada, como el barrido del Básico.
+   * hz:e0fc2249:D3: la red del recorte que hacen la prueba vencida (arriba) y «Desactivar plan» al momento: si falló, esperaba o el
+   * proceso se cayó en medio, aquí se repite. Mira los negocios con una fila de plan apagada escrita en las últimas 8 noches (por
+   * `updatedAt`, no por su fin: una prueba acortada a una fecha vieja también entra; con o sin Stripe: «Desactivar plan» admite una
+   * suscripción ya terminada, r4 #1). El recorte es el de siempre, repetible ({@link recortarTrasPlanClasico}): nada si otro plan cubre,
+   * si cabe o si es demo; sus esperas duran un día. Todas las páginas de 200 por venueId en la misma pasada, como el barrido del Básico.
    */
-  private async revisarTopeTrasPlanSinStripe(): Promise<void> {
+  private async revisarTopeTrasPlanApagado(): Promise<void> {
     const ahora = new Date()
     const PAGINA = 200
     const MAX_PAGINAS = 100
@@ -180,7 +180,6 @@ export class SubscriptionCancellationJob {
           prisma.venueFeature.findMany({
             where: {
               active: false,
-              stripeSubscriptionId: null,
               updatedAt: { gt: subDays(ahora, 8), lte: ahora },
               feature: { code: { in: [...PAID_PLAN_TIER_CODES] } },
               ...(desde ? { venueId: { gt: desde } } : {}),
@@ -190,7 +189,7 @@ export class SubscriptionCancellationJob {
             orderBy: { venueId: 'asc' },
             take: tope,
           }),
-        { retries: 2, initialDelay: 1500, shouldRetry: shouldRetryDbConnectionError, context: 'subscription-cancellation.planSinStripe' },
+        { retries: 2, initialDelay: 1500, shouldRetry: shouldRetryDbConnectionError, context: 'subscription-cancellation.planApagado' },
       )
     try {
       let despues: string | undefined
@@ -198,7 +197,7 @@ export class SubscriptionCancellationJob {
         if (pagina === MAX_PAGINAS) {
           // ponytail: 20,000 negocios por pasada, como el barrido del Básico; el resto sigue la noche siguiente y aquí se dice cuántos.
           const faltan = (await negociosDespues(despues, PAGINA * MAX_PAGINAS + 1)).length
-          if (faltan) logger.warn('🪑 Tope tras planes sin Stripe: se llegó al tope de la pasada; el resto, la noche siguiente', { faltan })
+          if (faltan) logger.warn('🪑 Tope tras planes apagados: se llegó al tope de la pasada; el resto, la noche siguiente', { faltan })
           break
         }
         const filas = await negociosDespues(despues, PAGINA)
@@ -206,7 +205,7 @@ export class SubscriptionCancellationJob {
           try {
             await recortarTrasPlanClasico(venueId)
           } catch (error) {
-            logger.error('❌ No se pudo aplicar el tope de usuarios de Gratis tras un plan sin Stripe: se repite la noche siguiente', {
+            logger.error('❌ No se pudo aplicar el tope de usuarios de Gratis tras apagarse un plan: se repite la noche siguiente', {
               venueId,
               error: error instanceof Error ? error.message : 'Unknown error',
             })

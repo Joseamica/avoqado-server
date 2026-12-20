@@ -566,7 +566,7 @@ describe('hz:e0fc2249:D3 · una prueba de plan sin Stripe que vence (la que dio 
   const pruebaDePlan = { ...trialVencido, feature: { id: 'f8', code: 'PLAN_PRO', name: 'Plan Avoqado Pro' } }
   const conVencidas = (filas: unknown[]) =>
     (prisma.venueFeature.findMany as jest.Mock).mockImplementation(async (args: any) =>
-      args?.where?.stripeSubscriptionId === null && args?.where?.active !== false ? filas : [],
+      args?.where?.stripeSubscriptionId === null && !args?.where?.updatedAt ? filas : [],
     )
 
   it('🔴 recorta DESPUÉS de apagar la fila y antes del correo', async () => {
@@ -609,7 +609,7 @@ describe('hz:e0fc2249:D3 · una prueba de plan sin Stripe que vence (la que dio 
   })
 
   // La red: si el recorte de arriba falló o el proceso se cayó en medio, la revisión de las 2:00 lo repite (Codex D3 r3 #2).
-  const esLaRevision = (args: any) => args?.where?.active === false && args?.where?.stripeSubscriptionId === null
+  const esLaRevision = (args: any) => args?.where?.active === false && !!args?.where?.updatedAt
   const conApagadas = (filas: Array<{ venueId: string }>) =>
     (prisma.venueFeature.findMany as jest.Mock).mockImplementation(async (args: any) => (esLaRevision(args) ? filas : []))
 
@@ -631,6 +631,8 @@ describe('hz:e0fc2249:D3 · una prueba de plan sin Stripe que vence (la que dio 
         feature: { code: { in: ['PLAN_PRO', 'PLAN_PREMIUM'] } },
       }),
     )
+    // Con o sin Stripe: «Desactivar plan» admite una suscripción ya terminada (Codex D3 r4 #1).
+    expect(revision.where.stripeSubscriptionId).toBeUndefined()
     expect(revision.distinct).toEqual(['venueId'])
     expect(revision.take).toBe(200)
   })

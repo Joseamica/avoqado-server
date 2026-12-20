@@ -5,14 +5,13 @@ import { prismaMock } from '@tests/__helpers__/setup'
 
 jest.mock('@/services/access/seatCap.service', () => ({
   topeDeUsuarios: jest.fn().mockResolvedValue(null),
-  topeYContrato: jest.fn().mockResolvedValue({ cap: 2 }),
   getActiveSeatCount: jest.fn(),
   getPendingInvitationCount: jest.fn(),
   lockSeatCap: jest.fn(),
 }))
 jest.mock('@/services/dashboard/seatReconciliation.service', () => ({ executeSeatReconciliation: jest.fn() }))
 
-import { getActiveSeatCount, getPendingInvitationCount, topeDeUsuarios, topeYContrato } from '@/services/access/seatCap.service'
+import { getActiveSeatCount, getPendingInvitationCount, topeDeUsuarios } from '@/services/access/seatCap.service'
 import { executeSeatReconciliation } from '@/services/dashboard/seatReconciliation.service'
 import {
   LOTE_DEL_VIGILANTE,
@@ -238,18 +237,21 @@ describe('hz:e0fc2249:D3 · recortarTrasPlanClasico (un plan clásico sin Stripe
     expect(executeSeatReconciliation).not.toHaveBeenCalled()
   })
 
+  const AHORA = new Date('2026-12-20T08:00:00.000Z')
+  const HORA = 3_600_000
   /** La espera que el recorte relee bajo sus candados, con lo que dé la base en `tx`. */
-  async function esperaCon(tx: Record<string, unknown>, conContratosNuevos = false) {
-    prismaMock.venue.findUnique.mockResolvedValue({ status: 'ACTIVE', conContratosNuevos } as never)
+  async function esperaCon(tx: Record<string, unknown>) {
+    prismaMock.venue.findUnique.mockResolvedValue({ status: 'ACTIVE' } as never)
     await recortarTrasPlanClasico(venueId)
     const { noTodavia } = (executeSeatReconciliation as jest.Mock).mock.calls.at(-1)[1]
     const base = {
       contratoLocal: { findMany: jest.fn().mockResolvedValue([]) },
-      hybridContract: { findMany: jest.fn().mockResolvedValue([]), findFirst: jest.fn().mockResolvedValue(null) },
+      hybridContract: { findMany: jest.fn().mockResolvedValue([]) },
+      hybridPaymentPeriod: { groupBy: jest.fn().mockResolvedValue([]) },
       capabilityGrant: { findFirst: jest.fn().mockResolvedValue(null) },
       hybridPurchase: { findFirst: jest.fn().mockResolvedValue(null) },
     }
-    return noTodavia({ ...base, ...tx }, new Date('2026-12-20T08:00:00.000Z'), null)
+    return noTodavia({ ...base, ...tx }, AHORA, null)
   }
 
   it('sin nada pendiente, recorta ya', async () => {
@@ -260,21 +262,38 @@ describe('hz:e0fc2249:D3 · recortarTrasPlanClasico (un plan clásico sin Stripe
     expect(await esperaCon({ capabilityGrant: { findFirst: jest.fn().mockResolvedValue({ id: 'cgrant' }) } })).toBe(true)
   })
 
-  it('🔴 una compra híbrida en curso decide al entregarse: todavía no (Codex D3 r3)', async () => {
+  it('🔴 una compra híbrida de menos de un día decide al entregarse; una más vieja ya no frena (Codex D3 r3, r4 #3)', async () => {
     const hybridPurchase = { findFirst: jest.fn().mockResolvedValue({ id: 'cpurchase' }) }
     expect(await esperaCon({ hybridPurchase })).toBe(true)
-    expect(hybridPurchase.findFirst.mock.calls[0][0].where.status).toEqual({ notIn: ['QUOTED', 'COMPLETED', 'EXPIRED', 'CANCELLED'] })
+    expect(hybridPurchase.findFirst.mock.calls[0][0].where).toEqual({
+      venueId,
+      status: { notIn: ['QUOTED', 'COMPLETED', 'EXPIRED', 'CANCELLED'] },
+      createdAt: { gt: new Date(AHORA.getTime() - 24 * HORA) },
+    })
   })
 
-  it('🔴 un contrato v2 sin cerrar que ya no manda: todavía no; si es el que manda, recorta a su tope (Codex D3 r2 #2, r3 #1)', async () => {
-    const hybridContract = { findMany: jest.fn().mockResolvedValue([]), findFirst: jest.fn().mockResolvedValue({ id: 'ccontrato' }) }
-    ;(topeYContrato as jest.Mock).mockResolvedValueOnce({ cap: 2 })
-    expect(await esperaCon({ hybridContract }, true)).toBe(true)
-    ;(topeYContrato as jest.Mock).mockResolvedValueOnce({ cap: 5, nuevo: { seatCap: 5 } })
-    expect(await esperaCon({ hybridContract }, true)).toBe(false)
+  it('🔴 un contrato v2 que su barrido aún no cierra: espera sólo el día tras perder su cobertura (Codex D3 r2 #2, r4 #4)', async () => {
+    const conPeriodo = (fin: Date) => ({
+      hybridContract: { findMany: jest.fn().mockResolvedValue([{ stripeSubscriptionId: 'sub_1', endedAt: null }]) },
+      hybridPaymentPeriod: { groupBy: jest.fn().mockResolvedValue([{ stripeSubscriptionId: 'sub_1', _max: { endsAt: fin } }]) },
+    })
+    // Su gracia (3 días tras el último periodo) terminó hace 2 h: todavía no.
+    const reciente = conPeriodo(new Date(AHORA.getTime() - 3 * 24 * HORA - 2 * HORA))
+    expect(await esperaCon(reciente)).toBe(true)
+    expect((reciente.hybridContract.findMany.mock.calls[0][0] as any).where.OR).toContainEqual({ planId: { not: null }, endedAt: null })
+    // Terminó hace 10 días: ya no espera a nadie.
+    expect(await esperaCon(conPeriodo(new Date(AHORA.getTime() - 13 * 24 * HORA)))).toBe(false)
   })
 
-  it('🔴 un negocio que tuvo un contrato hace tiempo (ya cerrado) sí se recorta (Codex D3 r3 #1)', async () => {
-    expect(await esperaCon({}, true)).toBe(false)
+  it('el vigilante sigue mirando sólo los contratos v2 ya cerrados', async () => {
+    prismaMock.contratoLocal.groupBy.mockResolvedValue([] as never)
+    prismaMock.hybridContract.groupBy.mockResolvedValue([{ venueId }] as never)
+    prismaMock.hybridContract.findMany.mockResolvedValue([] as never)
+    prismaMock.capabilityGrant.findFirst.mockResolvedValue(null)
+    ;(topeDeUsuarios as jest.Mock).mockResolvedValueOnce(null)
+    await pasadaDelVigilante(AHORA)
+    const consulta = prismaMock.hybridContract.findMany.mock.calls.at(-1)?.[0] as any
+    expect(consulta.where.OR).toBeUndefined()
+    expect(consulta.where.endedAt).toEqual({ gt: expect.any(Date) })
   })
 })

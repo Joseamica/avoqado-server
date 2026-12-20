@@ -25,7 +25,7 @@
  */
 import logger from '@/config/logger'
 import type { Prisma } from '@prisma/client'
-import { getActiveSeatCount, getPendingInvitationCount, topeDeUsuarios, topeYContrato } from '@/services/access/seatCap.service'
+import { getActiveSeatCount, getPendingInvitationCount, topeDeUsuarios } from '@/services/access/seatCap.service'
 import { executeSeatReconciliation } from '@/services/dashboard/seatReconciliation.service'
 import { BASIC_PLAN_DEFINITION_WHERE } from '@/services/launchCampaigns/basicPlanAccess'
 import prisma from '@/utils/prismaClient'
@@ -137,7 +137,11 @@ const esperaSuFecha = (p: { scheduledFor?: string } | null | undefined, ahora: D
   return !!p && Number.isFinite(fecha) && fecha > ahora.getTime()
 }
 
-async function perdioCoberturaHaceMenosDeUnDia(db: Db, venueId: string, ahora: Date): Promise<boolean> {
+/**
+ * `o.v2SinCerrar` (hz:e0fc2249:D3): también los contratos v2 que su barrido todavía no cierra, con la misma fecha de pérdida (el fin de
+ * la gracia de su último periodo). El vigilante no lo usa: sólo mira los que ya cerraron.
+ */
+async function perdioCoberturaHaceMenosDeUnDia(db: Db, venueId: string, ahora: Date, o: { v2SinCerrar?: boolean } = {}): Promise<boolean> {
   const hace24h = new Date(ahora.getTime() - ESPERA_TRAS_PERDER_COBERTURA_MS)
   const contratos = await db.contratoLocal.findMany({
     where: { venueId, ...relevantesDesde(ahora) },
@@ -148,7 +152,9 @@ async function perdioCoberturaHaceMenosDeUnDia(db: Db, venueId: string, ahora: D
   if (contratos.some(c => reciente(coberturaPerdidaEn(c)))) return true
   // E7: un corte con tarjeta. Como un local: el fin de su gracia (último periodo + 3 días) o su `endedAt`, si terminó antes.
   const v2 = await db.hybridContract.findMany({
-    where: { venueId, ...v2TerminadosDesde(ahora) },
+    where: o.v2SinCerrar
+      ? { venueId, OR: [v2TerminadosDesde(ahora), { planId: { not: null }, endedAt: null }] }
+      : { venueId, ...v2TerminadosDesde(ahora) },
     select: { stripeSubscriptionId: true, endedAt: true },
     take: 50,
   })
@@ -177,30 +183,30 @@ async function perdioCoberturaHaceMenosDeUnDia(db: Db, venueId: string, ahora: D
 const COMPRA_SIN_ENTREGA_PENDIENTE = ['QUOTED', 'COMPLETED', 'EXPIRED', 'CANCELLED'] as const
 
 /**
- * hz:e0fc2249:D3: el recorte cuando termina un plan clásico SIN Stripe (la prueba de Soporte vence, «Desactivar plan»): el de siempre,
- * con las esperas del vigilante, releídas bajo los candados del recorte. Una demo no (D8 parada 12). Todavía no, si:
- * - una cobertura se perdió hace menos de un día (la renovación del Básico o de un contrato puede estar por confirmarse; r1 #2);
- * - hay una compra híbrida en curso: su entrega ajusta al equipo con su resultado (como D2; r3);
- * - un contrato v2 sigue sin cerrar sin ser el que manda: lo cierra su barrido y luego lo recorta el vigilante con su espera (r2 #2).
- * Cuántos apagó. Repetible.
+ * hz:e0fc2249:D3: el recorte cuando termina un plan clásico SIN Stripe (la prueba de Soporte vence, «Desactivar plan») o cuando lo
+ * repasa la revisión de las 2:00: el de siempre (como Shopify, suspende a quien sobra al surtir efecto el cambio), con esperas que
+ * siempre terminan, releídas bajo los candados del recorte. Una demo no (D8 parada 12). Todavía no, durante un día, si:
+ * - se perdió una cobertura (Básico, contrato local o v2, también uno que su barrido aún no cierra): su renovación puede estar por
+ *   confirmarse (r1 #2, r2 #2, r4 #4);
+ * - empezó una compra híbrida que sigue en curso: su entrega ajusta al equipo con la elección de la dueña (r3, r4 #3). Una que lleva más
+ *   de un día no frena: si después entrega un plan de pago, ese plan devuelve a las personas.
+ * La revisión de las 2:00 mira 8 noches: más que cualquier espera. Cuántos apagó. Repetible.
  */
 export async function recortarTrasPlanClasico(venueId: string): Promise<number> {
-  const negocio = await prisma.venue.findUnique({ where: { id: venueId }, select: { status: true, conContratosNuevos: true } })
+  const negocio = await prisma.venue.findUnique({ where: { id: venueId }, select: { status: true } })
   if (!negocio || DEMO_VENUE_STATUSES.includes(negocio.status)) return 0
   return executeSeatReconciliation(venueId, {
     noTodavia: async (tx, despues) => {
-      if (await perdioCoberturaHaceMenosDeUnDia(tx, venueId, despues)) return true
+      if (await perdioCoberturaHaceMenosDeUnDia(tx, venueId, despues, { v2SinCerrar: true })) return true
       const compra = await tx.hybridPurchase.findFirst({
-        where: { venueId, status: { notIn: [...COMPRA_SIN_ENTREGA_PENDIENTE] } },
+        where: {
+          venueId,
+          status: { notIn: [...COMPRA_SIN_ENTREGA_PENDIENTE] },
+          createdAt: { gt: new Date(despues.getTime() - ESPERA_TRAS_PERDER_COBERTURA_MS) },
+        },
         select: { id: true },
       })
-      if (compra) return true
-      if (!negocio.conContratosNuevos) return false
-      const sinCerrar = await tx.hybridContract.findFirst({
-        where: { venueId, planId: { not: null }, endedAt: null },
-        select: { id: true },
-      })
-      return !!sinCerrar && !(await topeYContrato(venueId, tx, despues)).nuevo
+      return compra !== null
     },
   })
 }
