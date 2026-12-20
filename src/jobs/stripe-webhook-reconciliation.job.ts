@@ -1,11 +1,11 @@
 // jobs/stripe-webhook-reconciliation.job.ts
 
 import { CronJob } from 'cron'
-import { Prisma } from '@prisma/client'
+import { Prisma, WebhookEventStatus } from '@prisma/client'
 import prisma from '../utils/prismaClient'
 import logger from '../config/logger'
 import { retry, shouldRetryDbConnectionError } from '../utils/retry'
-import { STRIPE_WEBHOOK_MAX_RETRIES, replayStripeWebhookEvent } from '../services/stripe.webhook.service'
+import { STRIPE_WEBHOOK_LEASE_MS, STRIPE_WEBHOOK_MAX_RETRIES, replayStripeWebhookEvent } from '../services/stripe.webhook.service'
 import { scheduleJob } from '../observability/jobContext'
 import { reconcileHybridBatch } from '../services/launchCampaigns/hybridLifecycle.service'
 import { cobrarApuntesVencidos } from '../services/planesLibres/cobroAlVencer/cobrar.service'
@@ -37,7 +37,7 @@ import { cobrarApuntesVencidos } from '../services/planesLibres/cobroAlVencer/co
  * Strategy
  * --------
  * 1. Every 5 minutes (offset off the top of the hour, see CRON_PATTERN) pull up
- *    to BATCH_SIZE rows that are FAILED (or stale RETRYING / PENDING) with
+ *    to BATCH_SIZE rows that are FAILED, or PENDING/RETRYING whose `leaseUntil` ran out, with
  *    `retryCount < STRIPE_WEBHOOK_MAX_RETRIES`, oldest first.
  * 2. Replay each via `replayStripeWebhookEvent`, which counts the attempt
  *    up-front and reuses the stored payload. That function owns the
@@ -63,22 +63,8 @@ export class StripeWebhookReconciliationJob {
   /** Cap per pass — each row does real work (Stripe/DB writes). */
   private readonly BATCH_SIZE = 25
 
-  /**
-   * A RETRYING row older than this is assumed to be an abandoned in-flight
-   * replay (process died) and becomes eligible again. Comfortably longer than
-   * any single event's processing time.
-   */
-  private readonly STALE_RETRYING_MS = 10 * 60 * 1000
-
   /** Don't chase events older than this — beyond it, it's a manual job. */
   private readonly MAX_AGE_MS = 7 * 24 * 60 * 60 * 1000
-
-  /**
-   * hz:e5b93316:D4 (Codex r2): the scheduler does not wait for the previous tick. A pass that starts while the previous one is
-   * still replaying would see that row as «stale RETRYING» (its createdAt is old) and replay it again. One process (see
-   * `.claude/rules/una-sola-instancia.md`), so an in-memory flag is enough.
-   */
-  private repitiendo = false
 
   constructor() {
     this.job = scheduleJob('stripe-webhook-reconciliation', this.CRON_PATTERN, this.run.bind(this), null, false, 'America/Mexico_City')
@@ -103,7 +89,7 @@ export class StripeWebhookReconciliationJob {
   private async run(): Promise<void> {
     const startedAt = Date.now()
     try {
-      const { recovered, stillFailing, exhausted } = await this.replayFailedUnaALaVez()
+      const { recovered, stillFailing, exhausted } = await this.replayFailed()
       if (recovered > 0 || stillFailing > 0 || exhausted > 0) {
         logger.info('🪝 [Stripe recon] Pass complete', {
           recovered,
@@ -130,34 +116,23 @@ export class StripeWebhookReconciliationJob {
     }
   }
 
-  private async replayFailedUnaALaVez(): Promise<{ recovered: number; stillFailing: number; exhausted: number }> {
-    if (this.repitiendo) {
-      logger.warn('⏭️ [Stripe recon] la pasada anterior sigue repitiendo avisos: ésta no los repite')
-      return { recovered: 0, stillFailing: 0, exhausted: 0 }
-    }
-    this.repitiendo = true
-    try {
-      return await this.replayFailed()
-    } finally {
-      this.repitiendo = false
-    }
-  }
-
   private async replayFailed(): Promise<{ recovered: number; stillFailing: number; exhausted: number }> {
     const now = Date.now()
-    const staleRetryingBefore = new Date(now - this.STALE_RETRYING_MS)
+    const staleBefore = new Date(now - STRIPE_WEBHOOK_LEASE_MS)
     const minCreatedAt = new Date(now - this.MAX_AGE_MS)
+    const enCurso = { in: ['PENDING', 'RETRYING'] as WebhookEventStatus[] }
 
     const where = {
       retryCount: { lt: STRIPE_WEBHOOK_MAX_RETRIES },
       createdAt: { gte: minCreatedAt },
       OR: [
         { status: 'FAILED' as const },
-        // Abandoned in-flight replay (process died before SUCCESS/FAILED).
-        { status: 'RETRYING' as const, createdAt: { lt: staleRetryingBefore } },
-        // hz:e5b93316:D4: first delivery left half-done (process died, or it could not even mark itself FAILED). Stripe's redelivery
-        // hits the claim (P2002) and is skipped, so nobody else picks it up. PENDING is set at create time: createdAt is its start.
-        { status: 'PENDING' as const, createdAt: { lt: staleRetryingBefore } },
+        // hz:e5b93316:D4: in flight (Stripe's first delivery PENDING, or a replay RETRYING) whose «taken until» ran out: whoever had it
+        // died or hung. Stripe's redelivery hits the claim (P2002) and is skipped, so only this job recovers it. A row still taken is
+        // left alone: another pass, another process during a deploy or the superadmin button is processing it.
+        { status: enCurso, leaseUntil: { lte: new Date(now) } },
+        // Same, for rows written without a lease (before the column existed, or by the old process during a deploy).
+        { status: enCurso, leaseUntil: null, createdAt: { lt: staleBefore } },
       ],
     } satisfies Prisma.WebhookEventWhereInput
 

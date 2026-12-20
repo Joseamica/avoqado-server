@@ -1852,6 +1852,32 @@ export async function handlePaymentIntentFailed(paymentIntent: Stripe.PaymentInt
 export const STRIPE_WEBHOOK_MAX_RETRIES = 5
 
 /**
+ * hz:e5b93316:D4: how long an event stays «taken» while someone processes it (`WebhookEvent.leaseUntil`). Processing takes
+ * milliseconds or seconds; past this, whoever had it died or hung and the sweeper may take it again.
+ */
+export const STRIPE_WEBHOOK_LEASE_MS = 10 * 60 * 1000
+
+/** Errors thrown after the event's own row was written: the sweeper replays that row, so Stripe can get a 200. */
+const fallasConAvisoGuardado = new WeakSet<object>()
+
+/**
+ * hz:e5b93316:D4: did the event that just failed get its row saved? Stripe, Shopify and GitHub all ask to acknowledge an event as
+ * soon as it is durably stored (mercado-webhooks.md): if it was, the controller answers 200 and `StripeWebhookReconciliationJob`
+ * replays it; if not, 500 so Stripe redelivers it.
+ */
+export function avisoQuedoGuardado(error: unknown): boolean {
+  return typeof error === 'object' && error !== null && fallasConAvisoGuardado.has(error)
+}
+
+/** In flight (first delivery PENDING or a replay RETRYING) and its lease has not run out. Rows without a lease (written before
+ * the column existed, or by the old process during a deploy) count from `createdAt`. */
+function estaTomado(row: { status: string; leaseUntil: Date | null; createdAt: Date }, now: Date): boolean {
+  if (row.status !== 'PENDING' && row.status !== 'RETRYING') return false
+  if (row.leaseUntil) return row.leaseUntil > now
+  return row.createdAt.getTime() > now.getTime() - STRIPE_WEBHOOK_LEASE_MS
+}
+
+/**
  * Main webhook event dispatcher
  * Routes events to appropriate handlers
  *
@@ -1887,6 +1913,7 @@ export async function handleStripeWebhookEvent(event: Stripe.Event, opts?: { cla
             eventType: event.type,
             payload: event as any,
             status: 'PENDING',
+            leaseUntil: new Date(Date.now() + STRIPE_WEBHOOK_LEASE_MS),
           },
         })
         webhookEventId = webhookEvent.id
@@ -2090,6 +2117,7 @@ export async function handleStripeWebhookEvent(event: Stripe.Event, opts?: { cla
           status: 'SUCCESS',
           processingTime,
           processedAt: new Date(),
+          leaseUntil: null,
         },
       })
     }
@@ -2120,6 +2148,7 @@ export async function handleStripeWebhookEvent(event: Stripe.Event, opts?: { cla
             // burn two attempts per replay. `undefined` = leave the column
             // untouched in Prisma.
             retryCount: opts?.claimedEventId ? undefined : { increment: 1 },
+            leaseUntil: null,
           },
         })
       } catch (updateError) {
@@ -2154,6 +2183,8 @@ export async function handleStripeWebhookEvent(event: Stripe.Event, opts?: { cla
       }
     }
 
+    // Its row exists (FAILED, or PENDING until its lease runs out): the sweeper replays it.
+    if (webhookEventId && typeof error === 'object' && error !== null) fallasConAvisoGuardado.add(error)
     throw error
   }
 }
@@ -2197,11 +2228,23 @@ export async function replayStripeWebhookEvent(
 ): Promise<{ replayed: boolean; reason?: string }> {
   const row = await prisma.webhookEvent.findUnique({
     where: { id: webhookEventId },
-    select: { id: true, stripeEventId: true, eventType: true, status: true, retryCount: true, payload: true },
+    select: {
+      id: true,
+      stripeEventId: true,
+      eventType: true,
+      status: true,
+      retryCount: true,
+      payload: true,
+      leaseUntil: true,
+      createdAt: true,
+    },
   })
 
   if (!row) throw new Error('Webhook event not found')
   if (row.status === 'SUCCESS') return { replayed: false, reason: 'ALREADY_SUCCEEDED' }
+  // hz:e5b93316:D4: someone is processing it right now (Stripe's delivery, another sweeper pass, another process during a deploy,
+  // or the superadmin button). Not even a person forcing it takes it before its lease runs out.
+  if (estaTomado(row, new Date())) return { replayed: false, reason: 'CLAIMED_ELSEWHERE' }
   if (row.retryCount >= STRIPE_WEBHOOK_MAX_RETRIES && !opts?.forzadoPorPersona) {
     return { replayed: false, reason: 'MAX_RETRIES_EXHAUSTED' }
   }
@@ -2212,7 +2255,7 @@ export async function replayStripeWebhookEvent(
   try {
     await prisma.webhookEvent.update({
       where: { id: row.id, status: row.status, retryCount: row.retryCount },
-      data: { status: 'RETRYING', retryCount: { increment: 1 } },
+      data: { status: 'RETRYING', retryCount: { increment: 1 }, leaseUntil: new Date(Date.now() + STRIPE_WEBHOOK_LEASE_MS) },
     })
   } catch (error) {
     if (error instanceof Prisma.PrismaClientKnownRequestError && error.code === 'P2025') {

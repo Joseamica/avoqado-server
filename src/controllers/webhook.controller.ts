@@ -7,7 +7,7 @@
 import { Request, Response, NextFunction } from 'express'
 import Stripe from 'stripe'
 import logger from '../config/logger'
-import { handleStripeWebhookEvent } from '../services/stripe.webhook.service'
+import { avisoQuedoGuardado, handleStripeWebhookEvent } from '../services/stripe.webhook.service'
 import { StripeConnectProvider } from '../services/payments/providers/stripe-connect.provider'
 import { processStripeConnectWebhookEvent } from '../services/payments/reservation-deposit-webhook.service'
 
@@ -88,12 +88,13 @@ export async function handleStripeWebhook(req: Request, res: Response, _next: Ne
       error: error instanceof Error ? error.message : 'Unknown error',
     })
 
-    // 500 so Stripe redelivers (hz:e5b93316:D4). If the claim row was never written (DB down), that redelivery is the only way the
-    // event comes back. If it was written, the redelivery hits the claim (P2002), is skipped and gets a 200; that row is replayed by
-    // `StripeWebhookReconciliationJob` (FAILED, and PENDING left half-done).
-    res.status(500).json({
+    // hz:e5b93316:D4, as Stripe, Shopify and GitHub ask: acknowledge once the event is durably stored. Its row is replayed by
+    // `StripeWebhookReconciliationJob` (FAILED, or PENDING once its lease runs out), so a failing handler never makes Stripe see the
+    // endpoint as down. If the row was never written (DB down), 500: Stripe's redelivery is the only way the event comes back.
+    const guardado = avisoQuedoGuardado(error)
+    res.status(guardado ? 200 : 500).json({
       success: false,
-      message: 'Webhook received but processing failed',
+      message: guardado ? 'Webhook stored; processing failed and will be retried' : 'Webhook received but processing failed',
       eventId: event.id,
       eventType: event.type,
     })

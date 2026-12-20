@@ -16,7 +16,11 @@ const mockBatch = jest.fn()
 jest.mock('@/services/launchCampaigns/hybridLifecycle.service', () => ({ reconcileHybridBatch: (...a: unknown[]) => mockBatch(...a) }))
 const mockCobrar = jest.fn()
 jest.mock('@/services/planesLibres/cobroAlVencer/cobrar.service', () => ({ cobrarApuntesVencidos: (...a: unknown[]) => mockCobrar(...a) }))
-jest.mock('@/services/stripe.webhook.service', () => ({ STRIPE_WEBHOOK_MAX_RETRIES: 5, replayStripeWebhookEvent: jest.fn() }))
+jest.mock('@/services/stripe.webhook.service', () => ({
+  STRIPE_WEBHOOK_MAX_RETRIES: 5,
+  STRIPE_WEBHOOK_LEASE_MS: 10 * 60 * 1000,
+  replayStripeWebhookEvent: jest.fn(),
+}))
 jest.mock('@/observability/jobContext', () => ({ scheduleJob: () => ({ start: jest.fn(), stop: jest.fn() }) }))
 
 import logger from '@/config/logger'

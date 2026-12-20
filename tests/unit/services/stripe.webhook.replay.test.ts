@@ -69,7 +69,12 @@ import { handleHybridStripeEvent } from '@/services/launchCampaigns/hybridLifecy
 
 import { Prisma } from '@prisma/client'
 import prisma from '@/utils/prismaClient'
-import { handleStripeWebhookEvent, replayStripeWebhookEvent, STRIPE_WEBHOOK_MAX_RETRIES } from '@/services/stripe.webhook.service'
+import {
+  avisoQuedoGuardado,
+  handleStripeWebhookEvent,
+  replayStripeWebhookEvent,
+  STRIPE_WEBHOOK_MAX_RETRIES,
+} from '@/services/stripe.webhook.service'
 
 const mockPrisma = prisma as unknown as {
   webhookEvent: { create: jest.Mock; update: jest.Mock; findUnique: jest.Mock }
@@ -130,7 +135,7 @@ describe('replayStripeWebhookEvent', () => {
     // First update must be the RETRYING + increment claim-of-attempt, conditioned on the row being exactly as read.
     expect(mockPrisma.webhookEvent.update).toHaveBeenNthCalledWith(1, {
       where: { id: 'whe_1', status: 'FAILED', retryCount: 2 },
-      data: { status: 'RETRYING', retryCount: { increment: 1 } },
+      data: { status: 'RETRYING', retryCount: { increment: 1 }, leaseUntil: expect.any(Date) },
     })
   })
 
@@ -199,6 +204,67 @@ describe('replayStripeWebhookEvent', () => {
     // `undefined` = leave the column alone. The attempt was already counted
     // up-front; incrementing again would burn two attempts per replay.
     expect(failedCall![0].data.retryCount).toBeUndefined()
+  })
+})
+
+describe('hz:e5b93316:D4 · «tomado hasta»: un aviso en curso no lo toma nadie más', () => {
+  const MIN = 60 * 1000
+  const enMin = (m: number) => new Date(Date.now() + m * MIN)
+
+  it('una repetición que encuentra el aviso RETRYING con su plazo vigente no lo toca (otra pasada, otro proceso o el botón)', async () => {
+    mockPrisma.webhookEvent.findUnique.mockResolvedValue(
+      row({ status: 'RETRYING', retryCount: 1, leaseUntil: enMin(7), createdAt: enMin(-60) }),
+    )
+
+    expect(await replayStripeWebhookEvent('whe_1')).toEqual({ replayed: false, reason: 'CLAIMED_ELSEWHERE' })
+    expect(await replayStripeWebhookEvent('whe_1', { forzadoPorPersona: true })).toEqual({ replayed: false, reason: 'CLAIMED_ELSEWHERE' })
+    expect(mockPrisma.webhookEvent.update).not.toHaveBeenCalled()
+  })
+
+  it('una fila PENDING sin plazo (la escribió el código de antes) y de hace 2 min se toma por en curso', async () => {
+    mockPrisma.webhookEvent.findUnique.mockResolvedValue(row({ status: 'PENDING', leaseUntil: null, createdAt: enMin(-2) }))
+
+    expect(await replayStripeWebhookEvent('whe_1')).toEqual({ replayed: false, reason: 'CLAIMED_ELSEWHERE' })
+    expect(mockPrisma.webhookEvent.update).not.toHaveBeenCalled()
+  })
+
+  it('una fila PENDING con el plazo vencido (el proceso murió) se repite y queda tomada 10 min', async () => {
+    mockPrisma.webhookEvent.findUnique.mockResolvedValue(row({ status: 'PENDING', leaseUntil: enMin(-1), createdAt: enMin(-11) }))
+
+    expect(await replayStripeWebhookEvent('whe_1')).toEqual({ replayed: true })
+    const plazo = mockPrisma.webhookEvent.update.mock.calls[0][0].data.leaseUntil as Date
+    expect(plazo.getTime()).toBeGreaterThan(Date.now() + 9 * MIN)
+    expect(plazo.getTime()).toBeLessThanOrEqual(Date.now() + 10 * MIN)
+  })
+
+  it('la primera entrega deja el aviso tomado 10 min, y al terminar (bien o mal) lo suelta', async () => {
+    await handleStripeWebhookEvent(storedEvent() as any)
+    const plazo = mockPrisma.webhookEvent.create.mock.calls[0][0].data.leaseUntil as Date
+    expect(plazo.getTime()).toBeGreaterThan(Date.now() + 9 * MIN)
+    const exito = mockPrisma.webhookEvent.update.mock.calls.find(([arg]) => arg?.data?.status === 'SUCCESS')
+    expect(exito![0].data.leaseUntil).toBeNull()
+
+    jest.clearAllMocks()
+    mockPrisma.webhookEvent.create.mockResolvedValue({ id: 'whe_new' })
+    mockPrisma.webhookEvent.update.mockRejectedValueOnce(new Error('db blip')).mockResolvedValue({})
+    await expect(handleStripeWebhookEvent(storedEvent() as any)).rejects.toThrow('db blip')
+    const falla = mockPrisma.webhookEvent.update.mock.calls.find(([arg]) => arg?.data?.status === 'FAILED')
+    expect(falla![0].data.leaseUntil).toBeNull()
+  })
+})
+
+describe('hz:e5b93316:D4 · ¿quedó guardado el aviso que falló?', () => {
+  it('sí, si su fila se creó antes de que fallara el proceso', async () => {
+    mockPrisma.webhookEvent.update.mockRejectedValueOnce(new Error('handler blew up')).mockResolvedValue({})
+    const error = await handleStripeWebhookEvent(storedEvent() as any).catch(e => e)
+    expect(avisoQuedoGuardado(error)).toBe(true)
+  })
+
+  it('no, si lo que falló fue crear su fila', async () => {
+    mockPrisma.webhookEvent.create.mockRejectedValueOnce(new Error("Can't reach database server"))
+    const error = await handleStripeWebhookEvent(storedEvent() as any).catch(e => e)
+    expect(avisoQuedoGuardado(error)).toBe(false)
+    expect(avisoQuedoGuardado('no es un error')).toBe(false)
   })
 })
 

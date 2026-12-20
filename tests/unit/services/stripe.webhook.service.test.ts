@@ -838,6 +838,7 @@ describe('Stripe Webhook Service - Critical Tests', () => {
           errorMessage: 'Database connection failed',
           processingTime: expect.any(Number),
           retryCount: { increment: 1 },
+          leaseUntil: null,
         },
       })
     })
