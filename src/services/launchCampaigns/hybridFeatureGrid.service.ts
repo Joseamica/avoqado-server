@@ -207,7 +207,7 @@ export async function getHybridFeatureGrid(venueId: string): Promise<FeatureGrid
  * de su contrato (lo que `cotizarPlan` le cotiza), junto al precio público. P1: siempre con su tope (aunque su publicación sea la de la
  * venta: un cambio sólo del precio anual reusa la mensual), y también si ese plan ya no se vende (retirado u oculto), marcado
  * `fueraDeVenta`; sólo a su titular. Los candidatos son los planes que pueden ser suyos (los que nombra su estado y sus contratos con
- * tarjeta terminados, los de la gracia), nunca el catálogo entero, que sólo crece. Sólo se muestra: si algo no se puede leer, queda lo que
+ * tarjeta cerrados que siguen en su gracia, filtrados en la base), nunca el catálogo entero, que sólo crece. Sólo se muestra: si algo no se puede leer, queda lo que
  * se vende, al precio público.
  */
 async function conSuVersion(
@@ -219,25 +219,14 @@ async function conSuVersion(
   const conLaSuya: Record<string, FeatureGridOffer> = { ...porId }
   try {
     // Imports diferidos: el estado del plan y la compra de plan importan la compra híbrida, que importa esta cuadrícula.
-    const [{ estadoDelPlan }, { ofertaDeLaTitular }, { listasDeLaVersion }] = await Promise.all([
+    const [{ estadoDelPlan }, { ofertaDeLaTitular, planesConGraciaHibrida }, { listasDeLaVersion }] = await Promise.all([
       import('@/services/planesLibres/planQueManda'),
       import('@/services/planesLibres/pagoManual/cotizacion'),
       import('@/services/planesLibres/compraDePlan.service'),
     ])
-    const [estado, terminados] = await Promise.all([
-      estadoDelPlan(venueId, now),
-      // ponytail: hasta 20 planes distintos de sus contratos con tarjeta terminados (la titular en gracia de
-      // `ofertaDeLaTitular`); más de 20 planes distintos en un mismo negocio no existe hoy.
-      prisma.hybridContract.findMany({
-        where: { venueId, planId: { not: null }, endedAt: { not: null }, ofertaNumero: { not: null } },
-        select: { planId: true },
-        distinct: ['planId'],
-        orderBy: { planId: 'asc' },
-        take: 20,
-      }),
-    ])
+    const [estado, enGracia] = await Promise.all([estadoDelPlan(venueId, now), planesConGraciaHibrida(prisma, venueId, now)])
     const candidatos = new Set(
-      [estado.manda.planId, estado.alFin?.planId, estado.obligacion?.planId, ...terminados.map(c => c.planId)].filter(
+      [estado.manda.planId, estado.alFin?.planId, estado.obligacion?.planId, ...enGracia].filter(
         (id): id is string => typeof id === 'string' && id !== 'FREE',
       ),
     )

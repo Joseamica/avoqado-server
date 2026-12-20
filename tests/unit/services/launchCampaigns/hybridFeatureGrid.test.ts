@@ -32,8 +32,10 @@ jest.mock('@/services/launchCampaigns/hybridBestOffer', () => ({
 }))
 // Ola r5 (E, coherencia r3 #6): el precio de la versión de su contrato, el que la compra de plan le cotiza a la titular.
 const mockTitular = jest.fn()
+const mockEnGracia = jest.fn()
 jest.mock('@/services/planesLibres/pagoManual/cotizacion', () => ({
   ofertaDeLaTitular: (_db: unknown, _venueId: string, planId: string) => mockTitular(planId),
+  planesConGraciaHibrida: (...a: unknown[]) => mockEnGracia(...a),
 }))
 const mockEstado = jest.fn()
 jest.mock('@/services/planesLibres/planQueManda', () => ({
@@ -87,7 +89,7 @@ beforeEach(() => {
   mockEstado.mockReset().mockResolvedValue({ manda: { fuente: 'NINGUNO' }, obligacion: null })
   mockListas.mockReset().mockResolvedValue(null)
   // P1: sin contratos con tarjeta terminados (los candidatos de la gracia).
-  prismaMock.hybridContract.findMany.mockResolvedValue([])
+  mockEnGracia.mockReset().mockResolvedValue([])
 })
 afterEach(() => {
   delete process.env.HYBRID_BILLING_ENABLED
@@ -402,16 +404,15 @@ describe('coherencia #7: la cuadrícula con los planes de la v2', () => {
     })
 
     it('la titular en su gracia (su contrato con tarjeta ya terminó y su estado no lo nombra) también la ve', async () => {
-      prismaMock.hybridContract.findMany.mockResolvedValue([{ planId: 'BASICO_2' }] as never)
+      mockEnGracia.mockResolvedValue(['BASICO_2'])
       mockTitular.mockImplementation(async (planId: string) => (planId === 'BASICO_2' ? 3 : null))
       expect((await getHybridFeatureGrid('venue')).planesDeLaOferta).toEqual({
         PRO: pro,
         BASICO_2: suya('pub_basico_v3', 499),
         'BASICO_2:YEARLY': suya('pub_basico_anual_v3', 4990),
       })
-      expect(prismaMock.hybridContract.findMany).toHaveBeenCalledWith(
-        expect.objectContaining({ where: expect.objectContaining({ venueId: 'venue', endedAt: { not: null } }), take: 20 }),
-      )
+      // Codex P1 r2: los candidatos de la gracia los filtra la base (sin tope que esconda al plan que sí es suyo).
+      expect(mockEnGracia).toHaveBeenCalledWith(expect.anything(), 'venue', expect.any(Date))
     })
 
     it('(Codex P1 r1 #1) su publicación es la que se vende (sólo cambió el precio anual): igual recibe su versión con su tope', async () => {
@@ -451,7 +452,7 @@ describe('coherencia #7: la cuadrícula con los planes de la v2', () => {
     it('si no se pueden leer sus contratos: sólo lo que se vende, sin su versión (sólo se muestra)', async () => {
       mockEstado.mockResolvedValue(titularDe('BASICO_2'))
       mockTitular.mockImplementation(async (planId: string) => (planId === 'BASICO_2' ? 3 : null))
-      prismaMock.hybridContract.findMany.mockRejectedValue(new Error('DB'))
+      mockEnGracia.mockRejectedValue(new Error('DB'))
       expect((await getHybridFeatureGrid('venue')).planesDeLaOferta).toEqual({ PRO: pro })
     })
   })
