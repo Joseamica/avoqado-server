@@ -224,7 +224,8 @@ const borrarMarca = (db: Db, venueId: string, marca: Date | null) =>
  */
 export async function recortarTrasPlanClasico(venueId: string): Promise<{ apagados: number; espera: EsperaDelEquipo | null }> {
   const negocio = await prisma.venue.findUnique({ where: { id: venueId }, select: { status: true, revisarEquipoDesde: true } })
-  if (!negocio) return { apagados: 0, espera: null }
+  // Sin marca no hay nada que revisar: sólo un plan prendido que se apagó la pone (Codex r7 #1: «Desactivar» sobre una fila ya apagada).
+  if (!negocio?.revisarEquipoDesde) return { apagados: 0, espera: null }
   const marca = negocio.revisarEquipoDesde
   if (DEMO_VENUE_STATUSES.includes(negocio.status)) {
     await borrarMarca(prisma, venueId, marca)
@@ -233,9 +234,9 @@ export async function recortarTrasPlanClasico(venueId: string): Promise<{ apagad
   let espera: EsperaDelEquipo | null = null
   let decidio = false
   const apagados = await executeSeatReconciliation(venueId, {
-    noTodavia: async (tx, despues, _pendiente, tope) => {
+    noTodavia: async (tx, despues, _pendiente, aplica) => {
       decidio = true
-      espera = await quienDecideTodavia(tx, venueId, despues, tope)
+      espera = await quienDecideTodavia(tx, venueId, despues, aplica)
       if (espera) return true
       await borrarMarca(tx, venueId, marca)
       return false
@@ -254,7 +255,7 @@ async function quienDecideTodavia(
   tx: Prisma.TransactionClient,
   venueId: string,
   despues: Date,
-  tope: number,
+  aplica: { tope: number; contratoId: string | null },
 ): Promise<EsperaDelEquipo | null> {
   if (await perdioCoberturaHaceMenosDeUnDia(tx, venueId, despues, { v2SinCerrar: true })) return 'COBERTURA_RECIENTE'
   const enCurso = await tx.hybridPurchase.findFirst({
@@ -272,16 +273,21 @@ async function quienDecideTodavia(
     select: { id: true },
   })
   if (sinAjustar) return 'COMPRA_SIN_EQUIPO_AJUSTADO'
-  // Al final, el tope otra vez (Codex r6 #2): una entrega que confirmó mientras se leía lo de arriba ya se ve aquí. Si cambió, esta
-  // vuelta no recorta con el de antes; la siguiente lee el nuevo.
+  // Al final, el tope y su contrato otra vez (Codex r6 #2, r7 #2): una entrega que confirmó mientras se leía lo de arriba ya se ve
+  // aquí. Si cambió el número o quién lo da, esta vuelta no recorta con lo de antes; la siguiente lee lo nuevo.
   const { cap, nuevo } = await topeYContrato(venueId, tx, despues)
-  if (cap !== tope) return 'OTRO_PLAN_CONFIRMANDO'
-  // Un contrato v2 sin cerrar que ya no manda: su barrido todavía puede entregar una renovación pagada (Codex r6 #3, r2 #2).
-  if (!nuevo) {
-    const sinCerrar = await tx.hybridContract.findFirst({ where: { venueId, planId: { not: null }, endedAt: null }, select: { id: true } })
-    if (sinCerrar) return 'CONTRATO_POR_CERRAR'
-  }
-  return null
+  if (cap !== aplica.tope || (nuevo?.contratoId ?? null) !== aplica.contratoId) return 'OTRO_PLAN_CONFIRMANDO'
+  // Un contrato v2 sin cerrar que no es el que manda: su barrido todavía puede entregar una renovación pagada (Codex r6 #3, r7 #3).
+  const sinCerrar = await tx.hybridContract.findFirst({
+    where: {
+      venueId,
+      planId: { not: null },
+      endedAt: null,
+      ...(nuevo?.fuente === 'HIBRIDO' && nuevo.contratoId ? { id: { not: nuevo.contratoId } } : {}),
+    },
+    select: { id: true },
+  })
+  return sinCerrar ? 'CONTRATO_POR_CERRAR' : null
 }
 
 const PAGINA_DE_PENDIENTES = 200

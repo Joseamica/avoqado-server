@@ -604,7 +604,10 @@ describe('seatReconciliation.service', () => {
       expect(await executeSeatReconciliation('venue_1', { noTodavia })).toBe(0)
       // …with the same pending selection it would apply (Codex b1b r10 #5).
       // …and the cap it would apply (hz:e0fc2249:D3, Codex r6 #2), so the caller can check it at the end of its reads.
-      expect(noTodavia).toHaveBeenCalledWith(expect.anything(), expect.any(Date), expect.objectContaining({ keepStaffVenueIds: ['o'] }), 2)
+      expect(noTodavia).toHaveBeenCalledWith(expect.anything(), expect.any(Date), expect.objectContaining({ keepStaffVenueIds: ['o'] }), {
+        tope: 2,
+        contratoId: null,
+      })
       expect(prismaMock.staffVenue.updateMany).not.toHaveBeenCalled()
       expect(prismaMock.venue.update).not.toHaveBeenCalled()
     })

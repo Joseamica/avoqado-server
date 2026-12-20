@@ -244,7 +244,9 @@ describe('hz:e0fc2249:D3 · la marca «falta revisar el equipo» y su recorte', 
   async function correrCon(cambios: Record<string, unknown> = {}) {
     const tx = { ...txBase(), ...cambios } as any
     prismaMock.venue.findUnique.mockResolvedValue({ status: 'ACTIVE', revisarEquipoDesde: MARCA } as never)
-    ;(executeSeatReconciliation as jest.Mock).mockImplementation(async (_v, o) => ((await o.noTodavia(tx, AHORA, null, 2)) ? 0 : 2))
+    ;(executeSeatReconciliation as jest.Mock).mockImplementation(async (_v, o) =>
+      (await o.noTodavia(tx, AHORA, null, { tope: 2, contratoId: null })) ? 0 : 2,
+    )
     return { resultado: await recortarTrasPlanClasico(venueId), tx }
   }
   const borroLaMarca = (db: { venue: { updateMany: jest.Mock } }) =>
@@ -327,12 +329,40 @@ describe('hz:e0fc2249:D3 · la marca «falta revisar el equipo» y su recorte', 
     expect(tx.venue.updateMany).not.toHaveBeenCalled()
   })
 
-  it('🔴 un contrato v2 sin cerrar que ya no manda espera a su barrido; uno que manda no frena (Codex D3 r6 #3)', async () => {
-    const hybridContract = { findMany: jest.fn().mockResolvedValue([]), findFirst: jest.fn().mockResolvedValue({ id: 'ccontrato' }) }
+  it('🔴 un contrato v2 sin cerrar que no es el que manda espera a su barrido, también bajo una cortesía local (Codex D3 r6 #3, r7 #3)', async () => {
+    const hybridContract = { findMany: jest.fn().mockResolvedValue([]), findFirst: jest.fn().mockResolvedValue({ id: 'cv2' }) }
     expect((await correrCon({ hybridContract })).resultado.espera).toBe('CONTRATO_POR_CERRAR')
     expect(hybridContract.findFirst.mock.calls[0][0].where).toEqual({ venueId, planId: { not: null }, endedAt: null })
-    ;(topeYContrato as jest.Mock).mockResolvedValue({ cap: 2, nuevo: { fuente: 'HIBRIDO' } })
-    expect((await correrCon({ hybridContract })).resultado).toEqual({ apagados: 2, espera: null })
+    // Manda una cortesía local: el v2 sin cerrar sigue esperando (no se excluye nada).
+    ;(topeYContrato as jest.Mock).mockResolvedValue({ cap: 2, nuevo: { fuente: 'LOCAL', contratoId: 'clocal' } })
+    const conLocal = { findMany: jest.fn().mockResolvedValue([]), findFirst: jest.fn().mockResolvedValue({ id: 'cv2' }) }
+    const tx = { ...txBase(), hybridContract: conLocal } as any
+    ;(executeSeatReconciliation as jest.Mock).mockImplementation(async (_v, o) =>
+      (await o.noTodavia(tx, AHORA, null, { tope: 2, contratoId: 'clocal' })) ? 0 : 2,
+    )
+    expect((await recortarTrasPlanClasico(venueId)).espera).toBe('CONTRATO_POR_CERRAR')
+    // Manda el propio v2: se excluye a sí mismo de la búsqueda.
+    ;(topeYContrato as jest.Mock).mockResolvedValue({ cap: 2, nuevo: { fuente: 'HIBRIDO', contratoId: 'cv2' } })
+    const elQueManda = { findMany: jest.fn().mockResolvedValue([]), findFirst: jest.fn().mockResolvedValue(null) }
+    const tx2 = { ...txBase(), hybridContract: elQueManda } as any
+    ;(executeSeatReconciliation as jest.Mock).mockImplementation(async (_v, o) =>
+      (await o.noTodavia(tx2, AHORA, null, { tope: 2, contratoId: 'cv2' })) ? 0 : 2,
+    )
+    expect(await recortarTrasPlanClasico(venueId)).toEqual({ apagados: 2, espera: null })
+    expect(elQueManda.findFirst.mock.calls[0][0].where).toEqual({ venueId, planId: { not: null }, endedAt: null, id: { not: 'cv2' } })
+  })
+
+  it('🔴 el mismo número de tope pero de OTRO contrato: no recorta con la elección de antes (Codex D3 r7 #2)', async () => {
+    ;(topeYContrato as jest.Mock).mockResolvedValue({ cap: 2, nuevo: { fuente: 'HIBRIDO', contratoId: 'cv2-renovado' } })
+    const { resultado, tx } = await correrCon()
+    expect(resultado.espera).toBe('OTRO_PLAN_CONFIRMANDO')
+    expect(tx.venue.updateMany).not.toHaveBeenCalled()
+  })
+
+  it('🔴 sin marca no hay nada que revisar: no recorta (Codex D3 r7 #1, «Desactivar» sobre una fila ya apagada)', async () => {
+    prismaMock.venue.findUnique.mockResolvedValue({ status: 'ACTIVE', revisarEquipoDesde: null } as never)
+    expect(await recortarTrasPlanClasico(venueId)).toEqual({ apagados: 0, espera: null })
+    expect(executeSeatReconciliation).not.toHaveBeenCalled()
   })
 
   it('sin llegar a la pregunta: sin tope ya está resuelto (borra); con tope el plan cambió en medio (la marca se queda)', async () => {
@@ -359,7 +389,7 @@ describe('hz:e0fc2249:D3 · la marca «falta revisar el equipo» y su recorte', 
       if (v === 'cvfalla') throw new Error('se cayó la base')
       const tx = txBase() as any
       if (v === 'cvespera') tx.hybridPurchase.findFirst.mockResolvedValueOnce({ id: 'cpurchase' })
-      return (await o.noTodavia(tx, AHORA, null, 2)) ? 0 : 1
+      return (await o.noTodavia(tx, AHORA, null, { tope: 2, contratoId: null })) ? 0 : 1
     })
     const totales = await revisarEquiposPendientes(AHORA)
     expect(totales).toEqual({ revisados: 202, resueltos: 200, esperando: 1, fallidos: 1 })
