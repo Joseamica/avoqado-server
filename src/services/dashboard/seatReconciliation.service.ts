@@ -160,14 +160,14 @@ export async function guardarQuienSeQueda(
   venueId: string,
   keepStaffVenueIds: string[],
   scheduledFor: Date | null,
-): Promise<void> {
+): Promise<string | null> {
   const keep = Array.from(new Set(keepStaffVenueIds))
   const [rows, owner, currentActive] = await Promise.all([
     getCapCountingStaffVenues(venueId, db),
     findOwnerStaffVenue(venueId),
     getActiveSeatCount(venueId),
   ])
-  if (currentActive <= DOWNGRADE_CAP) return
+  if (currentActive <= DOWNGRADE_CAP) return null
   const error = await errorDeSeleccion(keep, DOWNGRADE_CAP, new Set(rows.map(r => r.id)), owner?.id ?? null)
   if (error) throw new BadRequestError(error)
   const pending: PendingSeatReconciliation = {
@@ -176,6 +176,19 @@ export async function guardarQuienSeQueda(
     createdAt: new Date().toISOString(),
   }
   await db.venue.update({ where: { id: venueId }, data: { pendingSeatReconciliation: pending as unknown as object } })
+  return pending.createdAt
+}
+
+/**
+ * Codex b2-s2 r1 #1: «Quitar tarjeta» guardó «quién se queda» y el plan siguió (la renovación ya estaba cobrada): esa selección ya no
+ * tiene corte que esperar. Se suelta sólo si sigue siendo LA que guardó (`createdAt`); una guardada después no se toca.
+ */
+export async function soltarQuienSeQueda(venueId: string, guardadaEn: string): Promise<void> {
+  const { count } = await prisma.venue.updateMany({
+    where: { id: venueId, pendingSeatReconciliation: { path: ['createdAt'], equals: guardadaEn } },
+    data: { pendingSeatReconciliation: null as unknown as object },
+  })
+  if (count) logger.info('🪑 «Quién se queda» soltado: el plan siguió', { venueId })
 }
 
 /**

@@ -16,7 +16,7 @@
  *
  * Stripe nunca dentro de una transacción ni con un candado tomado; cada cambio deja su ActivityLog.
  */
-import { guardarQuienSeQueda } from '@/services/dashboard/seatReconciliation.service'
+import { guardarQuienSeQueda, soltarQuienSeQueda } from '@/services/dashboard/seatReconciliation.service'
 import type { CobroAlVencer, Prisma, PrismaClient } from '@prisma/client'
 import type Stripe from 'stripe'
 import prisma from '@/utils/prismaClient'
@@ -379,7 +379,7 @@ export async function quitarTarjeta(
     if (c.obligacionId !== undefined && (c.obligacionId !== id || c.revision !== revision))
       throw new ConflictError('Tu tarjeta o tu plan cambiaron después. Revisa tu plan y vuelve a intentarlo.', 'CONFIRMACION_VIEJA')
   }
-  const { camino, fin, zona } = await conLosCandados(venueId, async tx => {
+  const { camino, fin, zona, guardadaEn } = await conLosCandados(venueId, async tx => {
     const venue = await tx.venue.update({
       where: { id: venueId },
       data: { revisionDeTarjeta: { increment: 1 } },
@@ -415,8 +415,16 @@ export async function quitarTarjeta(
       await tx.cobroAlVencer.update({ where: { id: apunte.id }, data: { estado: 'QUITADO', revision: { increment: 1 } } })
       camino = { tipo: 'APUNTE', tarjeta: apunte.stripePaymentMethodId }
     } else {
+      // Codex b2-s2 r1 #2: una ya cortada en sus 3 días (su `CANCEL_AT_CUT` observado) ya no cobra, como en `planQueManda`: un segundo
+      // toque no la vuelve a cortar ni guarda otra selección.
       const contrato = await tx.hybridContract.findFirst({
-        where: { venueId, planId: { not: null }, endedAt: null, cancelAt: null },
+        where: {
+          venueId,
+          planId: { not: null },
+          endedAt: null,
+          cancelAt: null,
+          purchase: { operations: { none: { step: 'CANCEL_AT_CUT', status: 'OBSERVED' } } },
+        },
         select: { id: true, revision: true, purchaseId: true, stripeSubscriptionId: true, paidThrough: true },
         orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
       })
@@ -436,8 +444,10 @@ export async function quitarTarjeta(
     }
     // B2-S2 (Codex d3 plan r3 H7, spec §3.3): «quién se queda» al pasar a Gratis, para el recorte del fin de la gracia (el vigilante la
     // aplica, y la ignora si después manda otro plan). Una selección inválida es un 400 y no se quita nada.
-    if (c.keepStaffVenueIds?.length && camino.tipo !== 'NADA')
-      await guardarQuienSeQueda(tx, venueId, c.keepStaffVenueIds, fin && new Date(fin.getTime() + GRACIA_DIAS * DIA_MS))
+    const guardadaEn =
+      c.keepStaffVenueIds?.length && camino.tipo !== 'NADA'
+        ? await guardarQuienSeQueda(tx, venueId, c.keepStaffVenueIds, fin && new Date(fin.getTime() + GRACIA_DIAS * DIA_MS))
+        : null
     await writeLegacyActivityAuditTx(tx, {
       staffId,
       venueId,
@@ -451,13 +461,18 @@ export async function quitarTarjeta(
         ...(camino.tipo === 'CONTRATO_EN_GRACIA' ? { contratoId: camino.id, purchaseId: camino.purchaseId } : {}),
       },
     })
-    return { camino, fin, zona: venue.timezone }
+    return { camino, fin, zona: venue.timezone, guardadaEn }
   })
   const f = (d: Date) => fechaCorta(d, zona)
   const finDeGracia = fin && new Date(fin.getTime() + GRACIA_DIAS * DIA_MS)
   const noVolveremos = finDeGracia
     ? `Listo. No volveremos a intentar el cobro. Tu plan sigue hasta el ${f(finDeGracia)}`
     : 'Listo. No volveremos a intentar el cobro'
+  // Codex b2-s2 r1 #1: la renovación ya estaba cobrada y el plan sigue: la selección de «quién se queda» que guardó ya no aplica.
+  const planSigue = async () => {
+    if (guardadaEn) await soltarQuienSeQueda(venueId, guardadaEn)
+    return { mensaje: YA_SE_HABIA_COBRADO, quitada: false }
+  }
   // Con el fin ya pasado está en sus 3 días: la fecha que se enseña es la del fin de la gracia, nunca una que ya pasó.
   const enLaGracia = !!fin && fin <= ahora
 
@@ -472,7 +487,7 @@ export async function quitarTarjeta(
   if (camino.tipo === 'COMPRA') {
     const resultado = await cerrarCompraDeApunte(venueId, camino.purchaseId, staffId)
     if (resultado === 'EN_PROCESO') throw cobrandoTuPlan()
-    if (resultado === 'ENTREGADA') return { mensaje: YA_SE_HABIA_COBRADO, quitada: false }
+    if (resultado === 'ENTREGADA') return planSigue()
     if (camino.apunteId) {
       const { count } = await prisma.cobroAlVencer.updateMany({
         where: { id: camino.apunteId, venueId, estado: { in: [...VIVOS, 'FALLO'] } },
@@ -496,7 +511,7 @@ export async function quitarTarjeta(
     const { cerrarLaSuscripcion } = await import('../barrido.service')
     const resultado = await cerrarLaSuscripcion(venueId, camino)
     if (resultado === 'EN_PROCESO') throw cobrandoTuPlan()
-    if (resultado === 'ENTREGADA') return { mensaje: YA_SE_HABIA_COBRADO, quitada: false }
+    if (resultado === 'ENTREGADA') return planSigue()
     void logAction({
       staffId,
       venueId,

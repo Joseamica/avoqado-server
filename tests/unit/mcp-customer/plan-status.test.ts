@@ -256,6 +256,8 @@ describe('get_venue_plan_status · E9 (la tarjeta guardada y «pagado hasta»)',
       cobroAlVencer: null,
       obligacion: {
         tipo: 'SUSCRIPCION',
+        id: 'chibrido0000000000000001',
+        revision: 4,
         planId: 'BASICO_2',
         planName: 'Básico',
         intervalo: 'MONTHLY',
@@ -267,6 +269,9 @@ describe('get_venue_plan_status · E9 (la tarjeta guardada y «pagado hasta»)',
     })
     expect(parse(await call('v1')).obligacion).toEqual({
       tipo: 'SUSCRIPCION',
+      // Codex b2-s2 r1 #8: la identidad y la revisión que el panel manda al quitar la tarjeta, también por el MCP.
+      id: 'chibrido0000000000000001',
+      revision: 4,
       planId: 'BASICO_2',
       planName: 'Básico',
       intervalo: 'MONTHLY',

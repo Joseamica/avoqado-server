@@ -460,9 +460,17 @@ describe('B2-S2 (Codex d3 plan r2 H9, r3 H9) · el motivo de la transferencia lo
   const motivo = (planId: string) => motivoDeLaTransferencia(tx(), VENUE, planId, AHORA)
 
   it('titular de su plan ⇒ RENOVAR (conserva su precio aunque la vigente cambió); con un PREPAGO, otro plan ⇒ CAMBIO', async () => {
-    manda({ fuente: 'LOCAL', tipo: 'PREPAGO', contratoId: 'cloc', planId: 'BASICO_2' })
+    manda({ fuente: 'LOCAL', tipo: 'PREPAGO', contratoId: 'cloc', planId: 'BASICO_2', finDelContrato: new Date(AHORA.getTime() + DIA) })
     db.contratoLocal.findFirst.mockResolvedValue({ ofertaNumero: 3 })
     expect(await motivo('BASICO_2')).toBe('RENOVAR')
+    expect(await motivo('PRO')).toBe('CAMBIO')
+  })
+
+  it('Codex b2-s2 r1 #3: un PREPAGO en sus 3 días (sin días que cambiar) pidiendo otro plan ⇒ NUEVO, no CAMBIO_SIN_DIAS', async () => {
+    db.contratoLocal.findFirst.mockResolvedValue(null)
+    manda({ fuente: 'LOCAL', tipo: 'PREPAGO', contratoId: 'cloc', planId: 'BASICO_2', finDelContrato: new Date(AHORA.getTime() - DIA) })
+    expect(await motivo('PRO')).toBe('NUEVO')
+    manda({ fuente: 'LOCAL', tipo: 'PREPAGO', contratoId: 'cloc', planId: 'BASICO_2', finDelContrato: new Date(AHORA.getTime() + DIA) })
     expect(await motivo('PRO')).toBe('CAMBIO')
   })
 

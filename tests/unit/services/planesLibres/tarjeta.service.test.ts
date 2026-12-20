@@ -74,9 +74,11 @@ jest.mock('@/services/launchCampaigns/hybridManagement.service', () => ({
   cancelHybridContract: (...a: unknown[]) => mockCancelar(...a),
 }))
 const mockGuardarQuienSeQueda = jest.fn()
+const mockSoltarQuienSeQueda = jest.fn()
 jest.mock('@/services/dashboard/seatReconciliation.service', () => ({
   ...jest.requireActual('@/services/dashboard/seatReconciliation.service'),
   guardarQuienSeQueda: (...a: unknown[]) => mockGuardarQuienSeQueda(...a),
+  soltarQuienSeQueda: (...a: unknown[]) => mockSoltarQuienSeQueda(...a),
 }))
 const mockCerrarSuscripcion = jest.fn()
 jest.mock('@/services/planesLibres/barrido.service', () => ({
@@ -485,6 +487,39 @@ describe('E9 · quitar la tarjeta en los 3 días de una suscripción v2', () => 
     expect(logAction).toHaveBeenCalledWith(
       expect.objectContaining({ action: 'TARJETA_DEL_PLAN_SUSCRIPCION_CANCELADA', entity: 'HybridContract', entityId: 'hc_1' }),
     )
+  })
+
+  it('Codex b2-s2 r1 #2: ya cortada (su CANCEL_AT_CUT hecho), un segundo toque no la vuelve a cortar ni guarda otra selección', async () => {
+    mockGuardarQuienSeQueda.mockReset().mockResolvedValue(undefined)
+    mockCerrarSuscripcion.mockResolvedValue('CANCELADA')
+    let cortada = false
+    // Como la base: sin el contrato cuya compra ya trae su corte observado.
+    prismaMock.hybridContract.findFirst.mockImplementation((async ({ where }: any) =>
+      cortada && where?.purchase?.operations?.none?.step === 'CANCEL_AT_CUT' ? null : CONTRATO) as any)
+    await quitarTarjeta(VENUE, 'staff_1', { obligacionId: 'hc_1', revision: 3, keepStaffVenueIds: ['sv_dueña'] })
+    cortada = true
+    // La pestaña vieja repite la misma confirmación: la obligación ya no existe.
+    await expect(
+      quitarTarjeta(VENUE, 'staff_1', { obligacionId: 'hc_1', revision: 3, keepStaffVenueIds: ['sv_ana'] }),
+    ).rejects.toMatchObject({ statusCode: 409, code: 'CONFIRMACION_VIEJA' })
+    // Sin confirmación (apps viejas): nada que quitar.
+    expect((await quitarTarjeta(VENUE, 'staff_1')).quitada).toBe(false)
+    expect(mockCerrarSuscripcion).toHaveBeenCalledTimes(1)
+    expect(mockGuardarQuienSeQueda).toHaveBeenCalledTimes(1)
+  })
+
+  it('Codex b2-s2 r1 #1: la renovación ya estaba pagada y el plan sigue: la selección de «quién se queda» que guardó se suelta', async () => {
+    mockGuardarQuienSeQueda.mockReset().mockResolvedValue('2027-01-05T18:00:00.000Z')
+    mockSoltarQuienSeQueda.mockReset().mockResolvedValue(undefined)
+    mockCerrarSuscripcion.mockResolvedValue('ENTREGADA')
+    expect((await quitarTarjeta(VENUE, 'staff_1', { keepStaffVenueIds: ['sv_dueña'] })).quitada).toBe(false)
+    // Sólo la suya (la que guardó esta llamada), no una que alguien guardó después.
+    expect(mockSoltarQuienSeQueda).toHaveBeenCalledWith(VENUE, '2027-01-05T18:00:00.000Z')
+    // Cortada de verdad: la selección se queda para el fin de la gracia.
+    mockSoltarQuienSeQueda.mockClear()
+    mockCerrarSuscripcion.mockResolvedValue('CANCELADA')
+    await quitarTarjeta(VENUE, 'staff_1', { keepStaffVenueIds: ['sv_dueña'] })
+    expect(mockSoltarQuienSeQueda).not.toHaveBeenCalled()
   })
 
   it('la renovación ya estaba pagada: se entrega como en el barrido y el plan sigue (texto de E4)', async () => {

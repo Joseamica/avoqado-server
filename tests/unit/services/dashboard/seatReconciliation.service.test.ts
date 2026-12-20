@@ -63,6 +63,7 @@ import {
   assertKeepSelection,
   ajustarEquipoEn,
   guardarQuienSeQueda,
+  soltarQuienSeQueda,
 } from '@/services/dashboard/seatReconciliation.service'
 
 const cancelPlanMock = planState.cancelPlan as jest.Mock
@@ -142,16 +143,25 @@ describe('seatReconciliation.service', () => {
       prismaMock.staffVenue.findFirst.mockResolvedValue({ id: 'o', staffId: 'staff_o' })
       const cuando = new Date('2027-01-07T18:00:00.000Z')
       activeCountMock.mockResolvedValue(2)
-      await guardarQuienSeQueda(prismaMock as any, 'venue_1', ['o', 'a'], cuando)
+      expect(await guardarQuienSeQueda(prismaMock as any, 'venue_1', ['o', 'a'], cuando)).toBeNull()
       expect(prismaMock.venue.update).not.toHaveBeenCalled()
       activeCountMock.mockResolvedValue(3)
       await expect(guardarQuienSeQueda(prismaMock as any, 'venue_1', ['a', 'b'], cuando)).rejects.toMatchObject({ statusCode: 400 })
       await expect(guardarQuienSeQueda(prismaMock as any, 'venue_1', ['o', 'a', 'b'], cuando)).rejects.toMatchObject({ statusCode: 400 })
       expect(prismaMock.venue.update).not.toHaveBeenCalled()
-      await guardarQuienSeQueda(prismaMock as any, 'venue_1', ['o', 'a', 'o'], cuando)
+      // Codex b2-s2 r1 #1: devuelve la marca de lo que guardó, para soltar sólo ésa si el plan sigue.
+      const guardada = await guardarQuienSeQueda(prismaMock as any, 'venue_1', ['o', 'a', 'o'], cuando)
+      expect(guardada).toEqual(expect.any(String))
       expect(prismaMock.venue.update).toHaveBeenCalledWith({
         where: { id: 'venue_1' },
         data: { pendingSeatReconciliation: expect.objectContaining({ keepStaffVenueIds: ['o', 'a'], scheduledFor: cuando.toISOString() }) },
+      })
+      // Soltarla compara la marca: una selección guardada después no se toca.
+      prismaMock.venue.updateMany.mockResolvedValue({ count: 1 })
+      await soltarQuienSeQueda('venue_1', guardada!)
+      expect(prismaMock.venue.updateMany).toHaveBeenCalledWith({
+        where: { id: 'venue_1', pendingSeatReconciliation: { path: ['createdAt'], equals: guardada } },
+        data: { pendingSeatReconciliation: null },
       })
     })
 

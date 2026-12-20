@@ -733,9 +733,9 @@ export async function getVenueDowngradePreview(req: Request<{ venueId: string }>
   try {
     const { venueId } = req.params
     // Planes libres B2-S2: con ?planId=, contra el tope del plan que compraría; sin él, la bajada a Gratis de siempre.
-    const { planId, intervalo } = req.query as { planId?: string; intervalo?: 'MONTHLY' | 'YEARLY' }
+    const { planId, intervalo, liga } = req.query as { planId?: string; intervalo?: 'MONTHLY' | 'YEARLY'; liga?: string }
     const preview = planId
-      ? await quienSeQuedaAlComprar(venueId, { planId, intervalo: intervalo ?? 'MONTHLY' })
+      ? await quienSeQuedaAlComprar(venueId, { planId, intervalo: intervalo ?? 'MONTHLY', ...(liga ? { ligaToken: liga } : {}) })
       : await seatReconciliationService.getDowngradePreview(venueId)
     res.status(200).json({ success: true, data: preview })
   } catch (error) {

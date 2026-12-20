@@ -235,7 +235,11 @@ export async function ofertaDeLaTitular(
 export async function motivoDeLaTransferencia(db: Db, venueId: string, planId: string, ahora: Date): Promise<Cotizacion['motivo']> {
   if ((await ofertaDeLaTitular(db, venueId, planId, ahora)) !== null) return 'RENOVAR'
   const manda = await planQueManda(venueId, ahora, db)
-  return manda.fuente === 'LOCAL' && manda.tipo === 'PREPAGO' && !!manda.contratoId && manda.planId !== planId ? 'CAMBIO' : 'NUEVO'
+  // Codex b2-s2 r1 #3: CAMBIO sólo con días que cambiar (spec §3.3); en sus 3 días ya no quedan y es una compra NUEVA.
+  const conDias = !!manda.finDelContrato && manda.finDelContrato > ahora
+  return manda.fuente === 'LOCAL' && manda.tipo === 'PREPAGO' && !!manda.contratoId && manda.planId !== planId && conDias
+    ? 'CAMBIO'
+    : 'NUEVO'
 }
 
 /** NUEVO/RENOVAR: los meses de su opción en el calendario UTC (31-ene + 1 mes = 28-feb); CAMBIO: sus días. */
