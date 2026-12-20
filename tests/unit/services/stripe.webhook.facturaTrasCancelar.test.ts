@@ -251,6 +251,12 @@ describe('el otro orden: el pago se procesó con la fila «sana» y el borrado l
     metadata: { venueId: 'v1' },
   } as unknown as Stripe.Subscription
   const lista = stripe.invoices.list as jest.Mock
+  // Lo que devuelve el SDK: se recorre con `for await` (todas las páginas).
+  const pagadasEnStripe = (data: unknown[]) => ({
+    async *[Symbol.asyncIterator]() {
+      yield* data
+    },
+  })
   const pagadaAntes = { ...factura, id: 'in_del_mes', status: 'paid', status_transitions: { paid_at: TERMINO - 86_400 } }
 
   beforeEach(() => {
@@ -261,7 +267,7 @@ describe('el otro orden: el pago se procesó con la fila «sana» y el borrado l
   })
 
   it('🔴 al aplicar el borrado, una factura pagada DESPUÉS de terminar abre el caso, con el negocio de la fila', async () => {
-    lista.mockResolvedValue({ data: [{ ...factura, status: 'paid' }, pagadaAntes] })
+    lista.mockReturnValue(pagadasEnStripe([{ ...factura, status: 'paid' }, pagadaAntes]))
 
     await handleSubscriptionDeleted(borrada)
 
@@ -272,15 +278,25 @@ describe('el otro orden: el pago se procesó con la fila «sana» y el borrado l
   })
 
   it('🔴 una factura ANTERIOR a la última, pagada después de terminar, también abre el suyo (Codex r2 #1)', async () => {
-    lista.mockResolvedValue({ data: [{ ...factura, id: 'in_vieja', status: 'paid' }] })
+    lista.mockReturnValue(pagadasEnStripe([{ ...factura, id: 'in_vieja', status: 'paid' }]))
 
     await handleSubscriptionDeleted(borrada)
 
     expect(casoAbierto().data[0]).toMatchObject({ stripeEventId: 'sub_cancelada:in_vieja', venueId: 'v-fila' })
   })
 
+  it('🔴 la factura vieja detrás de más de 100 pagadas también abre el suyo: se recorren todas las páginas (Codex r3 #1)', async () => {
+    const cien = Array.from({ length: 100 }, (_, i) => ({ ...pagadaAntes, id: `in_mes_${i}` }))
+    lista.mockReturnValue(pagadasEnStripe([...cien, { ...factura, id: 'in_vieja', status: 'paid' }]))
+
+    await handleSubscriptionDeleted(borrada)
+
+    expect(createMany).toHaveBeenCalledTimes(1)
+    expect(casoAbierto().data[0]).toMatchObject({ stripeEventId: 'sub_cancelada:in_vieja' })
+  })
+
   it('sólo facturas pagadas antes de terminar (cancelar tras pagar el mes, o la cancelación automática con la suya abierta): sin caso', async () => {
-    lista.mockResolvedValue({ data: [pagadaAntes] })
+    lista.mockReturnValue(pagadasEnStripe([pagadaAntes]))
 
     await handleSubscriptionDeleted(borrada)
 

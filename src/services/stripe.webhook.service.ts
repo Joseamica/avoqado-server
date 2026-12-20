@@ -555,10 +555,10 @@ export async function handleSubscriptionDeleted(subscription: Stripe.Subscriptio
   // o la base fallan, el aviso se repite entero (lo de arriba es repetible).
   if (subscription.latest_invoice && subscription.ended_at) {
     const terminada = subscription.ended_at
-    // ponytail: una página (las 100 más recientes); una factura pagada tras el término es de las que seguían abiertas al cancelar.
-    const pagadas = await stripe.invoices.list({ subscription: subscriptionId, status: 'paid', limit: 100 })
     const fila = affected[0] ? { id: affected[0].id, venueId: affected[0].venueId, featureCode: affected[0].feature.code } : null
-    for (const factura of pagadas.data) {
+    // Todas las páginas (Codex r3 #1): una factura vieja pendiente puede quedar detrás de 100 pagadas. Son las de UNA suscripción
+    // (una por mes), y sólo al borrarla.
+    for await (const factura of stripe.invoices.list({ subscription: subscriptionId, status: 'paid', limit: 100 })) {
       const pagadaEn = factura.status_transitions?.paid_at
       if (factura.amount_paid > 0 && !(pagadaEn && pagadaEn < terminada)) await casoSiPagoTrasTerminar(factura, subscriptionId, fila)
     }
