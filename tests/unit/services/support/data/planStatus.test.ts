@@ -149,6 +149,13 @@ it('rows 3 to 8 start with the plan line; Premium says Premium; founder and Grat
   )
 })
 
+it('🔴 (hz:e5b93316:D3) con planes libres apagado, un plan clásico o un contrato v1 con la fecha ya pasada no dice «Se renueva el <fecha pasada>»', () => {
+  // La renovación no se cobró o Stripe no contestó: mejor nada que una fecha que ya pasó (5-nov con el corte del 12-nov).
+  expect(text(base({}, { currentPeriodEnd: D('2026-11-05') }))).toBe(PLAN_LINE)
+  expect(text(base({ state: 'none' }, { kind: 'CONTRACT', currentPeriodEnd: D('2026-11-05') }))).toBe(PLAN_LINE)
+  expect(text(base({ state: 'trial' }, { currentPeriodEnd: D('2026-11-05') }))).toBe(PLAN_LINE)
+})
+
 it('a trial never says «Se renueva», and a contract with state none never says «Gratis» (case 21)', () => {
   // La prueba con tarjeta y Stripe sin contestar: sin fecha, y nunca «Se renueva»
   expect(text(base({ state: 'trial' }))).toBe(PLAN_LINE)
@@ -490,10 +497,10 @@ describe('coherencia #4: el plan nuevo que manda', () => {
     expect(text(base({ state: 'none', planLocal: local }, { kind: 'NONE', tier: null }))).toBe(
       'Café de Prueba (corte 14:32): Tu negocio está en el plan Gratis.',
     )
-    // Ola r5, seguimiento: una fecha que ya pasó (hoy es el 12-nov) se dice como develop, byte por byte; la guarda es sólo con planes libres.
-    expect(text(base({}, { currentPeriodEnd: D('2026-11-01') }))).toBe(`${PLAN_LINE} Se renueva el 1-nov-2026.`)
-    expect(text(base({ state: 'trial' }, { currentPeriodEnd: D('2026-11-01') }))).toBe(`${PLAN_LINE} Tu primer cobro será el 1-nov-2026.`)
-    expect(text(v2({ currentPeriodEnd: D('2026-11-01') }))).toBe('Plan de Café de Prueba (corte 14:32): Plus. Se renueva el 1-nov-2026.')
+    // hz:e5b93316:D3: una fecha que ya pasó (hoy es el 12-nov) tampoco se dice apagado (antes, sólo con planes libres).
+    expect(text(base({}, { currentPeriodEnd: D('2026-11-01') }))).toBe(PLAN_LINE)
+    expect(text(base({ state: 'trial' }, { currentPeriodEnd: D('2026-11-01') }))).toBe(PLAN_LINE)
+    expect(text(v2({ currentPeriodEnd: D('2026-11-01') }))).toBe('Plan de Café de Prueba (corte 14:32): Plus.')
     // Prendido, nunca una renovación ni un primer cobro con una fecha que ya pasó.
     const prendido = (estado: PlanState) => ({ ...estado, planesLibres: true as const })
     expect(text(prendido(base({}, { currentPeriodEnd: D('2026-11-01') })))).toBe(PLAN_LINE)
@@ -512,7 +519,7 @@ describe('coherencia #4: el plan nuevo que manda', () => {
     }
   })
 
-  it('(ola r6, F) prendido con la v1 vigente: la lectura y el texto de develop, byte por byte (también la fecha que ya pasó)', async () => {
+  it('(ola r6, F) prendido con la v1 vigente: la lectura de develop; una fecha que ya pasó no se dice (hz:e5b93316:D3)', async () => {
     const state = base({}, { currentPeriodEnd: D('2026-11-01') })
     ;(getPlanState as jest.Mock).mockResolvedValue(state)
     mockListos = true
@@ -521,7 +528,7 @@ describe('coherencia #4: el plan nuevo que manda', () => {
       const leido = await planStatus.read(scope, {})
       expect(leido).not.toHaveProperty('planesLibres')
       expect(getPlanState).toHaveBeenLastCalledWith(scope.venueId, { skipPauseOffer: true, stripeTimeoutMs: 3000, degradar: true })
-      expect(text(leido)).toBe(`${PLAN_LINE} Se renueva el 1-nov-2026.`)
+      expect(text(leido)).toBe(PLAN_LINE)
     } finally {
       mockListos = false
       mockConV2 = true

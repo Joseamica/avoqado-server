@@ -62,10 +62,10 @@ function planSentence(
     return origin.kind === 'CONTRACT'
       ? `Tu plan ${tier()} deja de renovarse el ${t.date(origin.cancelAt)}.`
       : `Tu plan ${tier()} sigue activo hasta el ${t.date(origin.cancelAt)}; después pasas a ${free()}.`
-  // En una prueba con tarjeta esa fecha es el PRIMER cobro, no una renovación (D3). Ola r5 (revisión r4 Important 1): con planes libres,
-  // nunca con una fecha que ya pasó (una renovación que no se cobró, o Stripe que no contestó): mejor nada que decir que se renueva.
-  // Apagado, el texto de develop byte a byte (ola r5, seguimiento).
-  if (until && (!state.planesLibres || new Date(until) > now))
+  // En una prueba con tarjeta esa fecha es el PRIMER cobro, no una renovación (D3). Ola r5 (revisión r4 Important 1) y hz:e5b93316:D3
+  // (también apagado, en un plan clásico o un contrato v1): nunca con una fecha que ya pasó (una renovación que no se cobró, o Stripe
+  // que no contestó): mejor nada que decir que se renueva.
+  if (until && new Date(until) > now)
     return state.state === 'trial' ? `Tu primer cobro será el ${t.date(until)}.` : `Se renueva el ${t.date(until)}.`
   return null
 }
