@@ -541,8 +541,9 @@ export type AutorizacionAtada = {
   faltan?: string[]
 }
 
-type MotivoDelPin = 'NO_SIRVE' | 'GERENTE'
+type MotivoDelPin = 'NO_SIRVE' | 'GERENTE' | 'CIERRE'
 const TEXTO_DEL_MOTIVO: Record<MotivoDelPin, string> = {
+  CIERRE: 'La autorización no sirve para cerrar esta caja. Pide el PIN otra vez.',
   NO_SIRVE: 'La autorización ya no sirve para este pedido. Pide el PIN otra vez.',
   GERENTE: 'El gerente que autorizó ya no puede autorizar esto. Pide el PIN a otro.',
 }

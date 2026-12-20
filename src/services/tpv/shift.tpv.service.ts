@@ -36,6 +36,13 @@ import { lockShiftLifecycleForVenue } from '../shared/shiftLifecycleLock'
 import { ORDEN_DE_TARJETAS_SELECT, WHERE_ORDEN_DE_TARJETAS, WHERE_ORDEN_SIN_TARJETAS } from '../giftCards/giftCardMarks'
 import { ventasDelTurnoSinTarjetas } from '../shared/ventasDelTurno'
 import { COBRO_SIN_MARCA_DE_TURNO_CERRADO } from '../shared/paymentShiftClaim'
+import { AutorizacionNoSirveError } from '../mobile/permission-override.mobile.service'
+import {
+  AutorizacionDelCierre,
+  autorizacionAbreLaConsulta,
+  gastarAutorizacionDelCierreEnTx,
+  revisarAutorizacionDelCierre,
+} from './autorizacionDelCierre'
 
 interface ShiftFilters {
   staffId?: string
@@ -1275,6 +1282,10 @@ export interface ShiftCloseRequestContext {
   userAgent?: string
   /** Deterministic clock for stale-claim recovery tests; HTTP callers use the real clock. */
   now?: () => Date
+  /** Permisos 4d-3: el cierre lo autorizó el PIN de un gerente (`autorizacionDelCierre.ts`). */
+  autorizacionDelCierre?: { token: string }
+  /** Interno: la autorización ya revisada antes de reclamar el turno. */
+  autorizado?: AutorizacionDelCierre
   operation?: {
     operationId: string
     terminalSerial: string
@@ -1315,6 +1326,8 @@ interface CloseOperationResult {
   countApplied: boolean
   cashDrawerSessionId: string | null
   pairStatus: 'NONE' | 'PENDING' | 'COMPLETE' | 'UNAVAILABLE'
+  /** Permisos 4d-3: nombre del gerente que autorizó con su PIN (sólo en un cierre autorizado). */
+  autorizadoPor?: string
 }
 
 interface PreparedCloseOperation {
@@ -1359,6 +1372,8 @@ function prepareCloseOperation(
     isOfflineReplay: operation.isOfflineReplay,
     openingOperationId: operation.openingOperationId ?? null,
     cashDrawerSessionId: operation.cashDrawerSessionId ?? null,
+    // Sólo en el cierre autorizado: el contrato de los demás no cambia (su llave sigue dando la misma huella).
+    ...(context.autorizacionDelCierre ? { delegado: true } : {}),
     ...fields(body),
     ...(body.closeData && typeof body.closeData === 'object' ? { closeData: fields(body.closeData as Record<string, unknown>) } : {}),
   }
@@ -1471,7 +1486,7 @@ async function refreshClosePair(result: ShiftCloseExecutionResult, venueId: stri
   }
 }
 
-async function requireShiftOperationAccess(actorStaffId: string | undefined, venueId: string, permission: string): Promise<void> {
+async function requireShiftOperationAccess(actorStaffId: string | undefined, venueId: string, permission: string | null): Promise<void> {
   if (!actorStaffId) throw new ForbiddenError('Se requiere una persona autorizada en este negocio')
   const access = await getUserAccess(actorStaffId, venueId).catch(error => {
     if (error instanceof Error && error.message === `User ${actorStaffId} has no access to venue ${venueId}`) {
@@ -1480,14 +1495,27 @@ async function requireShiftOperationAccess(actorStaffId: string | undefined, ven
     throw error
   })
   // The access-service overload evaluates its already-resolved list, without re-expanding role defaults.
-  if (!operaConTodosLosPermisos(access) && !hasEffectivePermission(access, permission)) {
+  // `null` (Permisos 4d-3): basta con ser del negocio; lo que autoriza es el PIN del gerente, que el llamador ya revisó.
+  if (permission !== null && !operaConTodosLosPermisos(access) && !hasEffectivePermission(access, permission)) {
     throw new ForbiddenError('La persona no tiene permiso para esta operación de caja')
   }
 }
 
 /** Exact lookup, never a current-shift or recent-history substitute. MCP callers supply venue guard instead of a terminal. */
-export async function getShiftOperationForVenue(venueId: string, operationId: string, terminalSerial?: string, actorStaffId?: string) {
-  if (actorStaffId) await requireShiftOperationAccess(actorStaffId, venueId, 'shifts:read')
+export async function getShiftOperationForVenue(
+  venueId: string,
+  operationId: string,
+  terminalSerial?: string,
+  actorStaffId?: string,
+  tokenDelCierre?: string,
+) {
+  // Permisos 4d-3 (Codex plan r3 #5, r4 #3): con el token del PIN que autorizó ESTE cierre, quien no lee turnos recupera su desenlace
+  // (APPLIED o CONFLICT) sin las cifras del corte.
+  const conToken = tokenDelCierre !== undefined
+  if (conToken) {
+    await requireShiftOperationAccess(actorStaffId, venueId, null)
+    if (!(await autorizacionAbreLaConsulta(prisma, venueId, operationId, tokenDelCierre))) throw new AutorizacionNoSirveError('CIERRE')
+  } else if (actorStaffId) await requireShiftOperationAccess(actorStaffId, venueId, 'shifts:read')
   const resolved = await prisma.$transaction(async tx => {
     await lockShiftLifecycleForVenue(tx, venueId)
     const row = await tx.tpvShiftOperation.findFirst({ where: { id: operationId, venueId, ...(terminalSerial ? { terminalSerial } : {}) } })
@@ -1515,6 +1543,20 @@ export async function getShiftOperationForVenue(venueId: string, operationId: st
   if (resolved.pending) return { operation: resolved.pending, shift: null, reconciliation: null }
   const result = await refreshClosePair(resolved.result!, venueId)
   const shift = result.shift
+  if (conToken)
+    return {
+      operation: result.operation!,
+      reconciliation: { outcome: result.reconciliation.outcome },
+      shift: {
+        id: shift.id,
+        status: shift.status,
+        startTime: shift.startTime.toISOString(),
+        endTime: shift.endTime?.toISOString() ?? null,
+        closedById: shift.closedById,
+        cashDeclared: null,
+        cashDifference: null,
+      },
+    }
   return {
     operation: result.operation!,
     reconciliation: result.reconciliation,
@@ -1932,6 +1974,8 @@ async function resolverQuienCerro(
 ): Promise<{ quienCerro: string | null; declaradoComprobado: boolean | null }> {
   const sesion = context.actorStaffId ?? null
   const declarado = context.operation?.declaredStaffId
+  // Permisos 4d-3: la autorización del gerente se pidió para ESA persona: ella contó, aunque su membresía ya no esté activa (Codex plan r4 #4).
+  if (context.autorizado && declarado) return { quienCerro: declarado, declaradoComprobado: true }
   if (!declarado || declarado === sesion) return { quienCerro: sesion, declaradoComprobado: null }
   const esDelEquipo = await prisma.staffVenue.findFirst({ where: { staffId: declarado, venueId, active: true }, select: { id: true } })
   return esDelEquipo ? { quienCerro: declarado, declaradoComprobado: true } : { quienCerro: sesion, declaradoComprobado: false }
@@ -2541,8 +2585,24 @@ async function closeShiftUsingRequest(
         reconciliation.countedCash = moneyString(new Decimal(request.countedCash))
       if (outcome === 'APPLIED' && cashDifference) reconciliation.cashDifference = moneyString(cashDifference)
       const operationResult = operationRow
-        ? closeOperationResult(operationRow, 'APPLIED', outcome === 'APPLIED' && cashDeclared !== null)
+        ? {
+            ...closeOperationResult(operationRow, 'APPLIED', outcome === 'APPLIED' && cashDeclared !== null),
+            ...(context.autorizado ? { autorizadoPor: context.autorizado.autorizadoPor } : {}),
+          }
         : undefined
+      // Permisos 4d-3: la autorización se vuelve a encontrar y se gasta en ESTA transacción, la que firma (Codex plan r3 #1).
+      if (context.autorizado) {
+        await revisarAutorizacionDelCierre(tx, {
+          venueId,
+          shiftId,
+          operationId: operation!.id,
+          token: context.autorizado.token,
+          staffId: context.operation!.declaredStaffId,
+        })
+        await gastarAutorizacionDelCierreEnTx(tx, venueId, context.autorizado.token, claimedAt)
+        auditData.autorizadoPorStaffVenueId = context.autorizado.autorizadoPorStaffVenueId
+        auditData.autorizadoPor = context.autorizado.autorizadoPor
+      }
       const finalized = await tx.shift.updateMany({
         where: {
           id: shiftId,
@@ -2804,8 +2864,22 @@ export async function closeShiftForVenueWithResult(
     operation = prepareCloseOperation(venueId, shiftId, rawBody, context)
     const terminal = await prisma.terminal.findFirst({ where: { venueId, serialNumber: operation.terminalSerial }, select: { id: true } })
     if (!operation.terminalSerial || !terminal) throw new ForbiddenError('Se requiere una terminal autorizada en este negocio')
-    await requireShiftOperationAccess(context.actorStaffId, venueId, 'tpv-shifts:close')
-  }
+    if (context.autorizacionDelCierre) {
+      // Permisos 4d-3: una sola regla (Codex plan r4 #2). Con autorización, SIEMPRE se exige la de ESTE cierre, aunque quien lo sube
+      // tenga el permiso; y se revisa ANTES de reclamar el turno (r3 #1).
+      await requireShiftOperationAccess(context.actorStaffId, venueId, null)
+      context = {
+        ...context,
+        autorizado: await revisarAutorizacionDelCierre(prisma, {
+          venueId,
+          shiftId,
+          operationId: operation.id,
+          token: context.autorizacionDelCierre.token,
+          staffId: context.operation!.declaredStaffId,
+        }),
+      }
+    } else await requireShiftOperationAccess(context.actorStaffId, venueId, 'tpv-shifts:close')
+  } else if (context.autorizacionDelCierre) throw new BadRequestError('El cierre con autorización del gerente necesita su operación')
 
   if (!operation && normalized.source === 'NEW' && normalized.action === 'COUNTED' && normalized.outcome === 'APPLIED') {
     const enabled = await isCashReconciliationEnabled(venueId)
