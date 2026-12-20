@@ -458,12 +458,16 @@ describe('E2 · cotizar un plan v2 con tarjeta', () => {
     }
     const deja = () => REPARTO_V1.PRO.filter(c => !PORPLAN.BASICO_2.includes(c))
 
-    it('sin confirmar: 400 HYBRID_PARTIAL_ABSORPTION, como hoy', async () => {
+    it('sin confirmar: 400 HYBRID_PARTIAL_ABSORPTION, como hoy, con los códigos que dejaría (B2-S2) para confirmarlos', async () => {
       desdePro()
       await expect(cotizarPlan('venue', 'staff', { planId: 'BASICO_2', intervalo: 'MONTHLY' })).rejects.toMatchObject({
         statusCode: 400,
         code: 'HYBRID_PARTIAL_ABSORPTION',
+        details: { featureCodes: [...deja()].sort() },
       })
+      // Con esos mismos códigos, la cotización pasa (el DASHBOARD recotiza con ellos tras «Dejarás: …»).
+      const quote = await cotizarPlan('venue', 'staff', { planId: 'BASICO_2', intervalo: 'MONTHLY', dropFeatureCodes: [...deja()].sort() })
+      expect(quote.quote).toMatchObject({ droppedFeatureCodes: [...deja()].sort() })
     })
 
     it('confirmando lo que deja: se cotiza, reemplaza su suscripción y guarda lo que deja', async () => {

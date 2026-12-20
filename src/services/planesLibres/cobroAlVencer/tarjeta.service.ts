@@ -145,7 +145,7 @@ export async function prepararTarjeta(
   venueId: string,
   staffId: string,
   i: { planId: string; intervalo: Intervalo },
-): Promise<{ clientSecret: string; importeCents: number; revisionDeTarjeta: number }> {
+): Promise<{ clientSecret: string; importeCents: number; revisionDeTarjeta: number; seCobraEl: string | null }> {
   if (!PLANES_LIBRES_LISTOS) throw apagado()
   const ahora = new Date()
   const { manda, alFin, obligacion } = await estadoDelPlan(venueId, ahora)
@@ -189,7 +189,9 @@ export async function prepararTarjeta(
     ofertaNumero: String(numero),
     ...(apunte ? { apunteId: apunte.id, apunteRevision: String(apunte.revision) } : {}),
   })
-  return { clientSecret, importeCents, revisionDeTarjeta }
+  // B2-S2 (Codex d3 plan r2 H4): cuándo se cobra, para que la dueña lo confirme antes de poner la tarjeta (el mismo día que «Tu plan»).
+  const seCobraEl = (await fechaDelCobro(venueId, ahora))?.toISOString() ?? null
+  return { clientSecret, importeCents, revisionDeTarjeta, seCobraEl }
 }
 
 /**

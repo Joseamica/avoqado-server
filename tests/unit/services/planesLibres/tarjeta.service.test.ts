@@ -208,7 +208,8 @@ afterEach(() => jest.useRealTimers())
 
 it('con prueba vigente guarda la tarjeta y crea el apunte con el importe de la publicación', async () => {
   const r = await prepararTarjeta(VENUE, 'staff_1', { planId: 'PRO', intervalo: 'MONTHLY' })
-  expect(r).toEqual({ clientSecret: 'seti_1_secret', importeCents: 58000, revisionDeTarjeta: 5 })
+  // B2-S2 (Codex d3 plan r2 H4): también cuándo se cobra (el fin de la cadena, el de `fechaDelCobro`), para confirmarlo antes.
+  expect(r).toEqual({ clientSecret: 'seti_1_secret', importeCents: 58000, revisionDeTarjeta: 5, seCobraEl: FIN.toISOString() })
   // La publicación es la de la versión del contrato que la cubre (la 7).
   expect(prismaMock.planOfferVersion.findFirst).toHaveBeenCalledWith(
     expect.objectContaining({ where: expect.objectContaining({ number: 7 }) }),
