@@ -124,12 +124,22 @@ describe('la oferta v2 en los lectores de SQL crudo (Postgres)', () => {
         [1, false],
       ])
       const [dos, uno] = versiones
-      expect(dos.oferta).toEqual(conLaV1)
-      expect(dos.oferta).toEqual({
+      // Gratis, Pro y Premium como los de la v1; P4 (planes libres): `planes` trae además el Básico de la v2, en su orden.
+      const { planes, ...losDeSiempre } = dos.oferta!
+      const { planes: planesDeLaV1, ...losDeSiempreV1 } = conLaV1!
+      expect(losDeSiempre).toEqual(losDeSiempreV1)
+      expect(losDeSiempre).toEqual({
         FREE: { displayName: 'Gratis' },
         PRO: { displayName: 'Pro', onSale: true, requiresCard: true, trialDays: 30, monthlyNetCents: 99900 },
         PREMIUM: { displayName: 'Premium', onSale: true, requiresCard: true, trialDays: 30, monthlyNetCents: 169900 },
       })
+      expect(planes.map(p => [p.id, p.rango])).toEqual([
+        ['FREE', 0],
+        ['BASICO_2', 1],
+        ['PRO', 2],
+        ['PREMIUM', 3],
+      ])
+      expect(planesDeLaV1.map(p => p.id)).toEqual(['FREE', 'PRO', 'PREMIUM'])
       expect(uno.oferta).toEqual(conLaV1)
     })
 
