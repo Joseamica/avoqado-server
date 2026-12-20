@@ -16,6 +16,7 @@ import { executeSeatReconciliation } from '@/services/dashboard/seatReconciliati
 import {
   LOTE_DEL_VIGILANTE,
   pasadaDelVigilante,
+  recortarTrasPlanClasico,
   reiniciarCursorDelVigilante,
   vigilarNegocio,
 } from '@/services/planesLibres/vigilante.service'
@@ -218,5 +219,31 @@ describe('vigilarNegocio', () => {
       expect(await vigilarNegocio(V)).toBe(false)
       expect(executeSeatReconciliation).not.toHaveBeenCalled()
     })
+  })
+})
+
+describe('hz:e0fc2249:D3 · recortarTrasPlanClasico (un plan clásico sin Stripe terminó)', () => {
+  const venueId = 'cvenue0000000000000000d3x'
+  beforeEach(() => (executeSeatReconciliation as jest.Mock).mockReset().mockResolvedValue(2))
+
+  it('recorta con el recorte de siempre y la espera de 24 h tras perder una cobertura', async () => {
+    expect(await recortarTrasPlanClasico(venueId)).toBe(2)
+    expect(executeSeatReconciliation).toHaveBeenCalledWith(venueId, { noTodavia: expect.any(Function) })
+  })
+
+  it('🔴 una demo no se recorta (Codex D3 r1 #1)', async () => {
+    prismaMock.venue.findUnique.mockResolvedValue({ status: 'LIVE_DEMO' } as never)
+    expect(await recortarTrasPlanClasico(venueId)).toBe(0)
+    expect(executeSeatReconciliation).not.toHaveBeenCalled()
+  })
+
+  it('🔴 un Básico que terminó hace menos de un día espera su renovación: todavía no (Codex D3 r1 #2)', async () => {
+    await recortarTrasPlanClasico(venueId)
+    const { noTodavia } = (executeSeatReconciliation as jest.Mock).mock.calls[0][1]
+    const ahora = new Date('2026-12-20T08:00:00.000Z')
+    prismaMock.capabilityGrant.findFirst.mockResolvedValueOnce({ id: 'cgrant' } as never)
+    expect(await noTodavia(prismaMock, ahora, null)).toBe(true)
+    prismaMock.capabilityGrant.findFirst.mockResolvedValueOnce(null)
+    expect(await noTodavia(prismaMock, ahora, null)).toBe(false)
   })
 })

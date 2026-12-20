@@ -40,9 +40,9 @@ jest.mock('@/services/stripe.webhook.service', () => ({ runSeatReconciliation: (
 
 // hz:e0fc2249:D3: el barrido del tope tras un plan local terminado llama directo al recorte de siempre.
 const mockRecorte = jest.fn().mockResolvedValue(0)
-jest.mock('@/services/dashboard/seatReconciliation.service', () => ({
-  ...jest.requireActual('@/services/dashboard/seatReconciliation.service'),
-  executeSeatReconciliation: (...a: unknown[]) => mockRecorte(...a),
+jest.mock('@/services/planesLibres/vigilante.service', () => ({
+  ...jest.requireActual('@/services/planesLibres/vigilante.service'),
+  recortarTrasPlanClasico: (...a: unknown[]) => mockRecorte(...a),
 }))
 
 import { Prisma } from '@prisma/client'
@@ -589,11 +589,12 @@ describe('hz:e0fc2249:D3 · un plan sin Stripe que terminó (prueba de Soporte v
       expect.objectContaining({
         active: false,
         stripeSubscriptionId: null,
-        endDate: expect.objectContaining({ gt: expect.any(Date), lte: expect.any(Date) }),
+        // Por cuándo se escribió, no por su fin: una prueba acortada a una fecha vieja también entra (Codex D3 r1 #3).
+        updatedAt: expect.objectContaining({ gt: expect.any(Date), lte: expect.any(Date) }),
         feature: { code: { in: ['PLAN_PRO', 'PLAN_PREMIUM'] } },
-        venue: { status: { notIn: expect.arrayContaining(['LIVE_DEMO', 'TRIAL']) } },
       }),
     )
+    expect(barrido.where.endDate).toBeUndefined()
     // Un negocio por fila, con tope.
     expect(barrido.distinct).toEqual(['venueId'])
     expect(barrido.take).toEqual(expect.any(Number))
@@ -608,6 +609,21 @@ describe('hz:e0fc2249:D3 · un plan sin Stripe que terminó (prueba de Soporte v
 
     expect(mockRecorte.mock.calls).toEqual([['v1'], ['v2']])
     expect(logger.error).toHaveBeenCalledWith(expect.stringContaining('tope de usuarios'), expect.objectContaining({ venueId: 'v1' }))
+  })
+
+  it('🔴 recorre todas las páginas en la misma pasada (Codex D3 r1 #5)', async () => {
+    const pagina1 = Array.from({ length: 200 }, (_, i) => ({ venueId: `cv${String(i).padStart(3, '0')}` }))
+    const lecturas: any[] = []
+    ;(prisma.venueFeature.findMany as jest.Mock).mockImplementation(async (args: any) => {
+      if (!esElBarrido(args)) return []
+      lecturas.push(args)
+      return args.where.venueId ? [{ venueId: 'cv999' }] : pagina1
+    })
+
+    await new SubscriptionCancellationJob().runNow()
+
+    expect(mockRecorte).toHaveBeenCalledTimes(201)
+    expect(lecturas[1].where.venueId).toEqual({ gt: 'cv199' })
   })
 
   it('sin planes terminados no recorta a nadie', async () => {

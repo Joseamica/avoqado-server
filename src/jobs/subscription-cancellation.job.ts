@@ -35,8 +35,7 @@ import { PAID_PLAN_TIER_CODES } from '@/services/access/repartoDePlanes'
 import { sincronizarTierDelNegocio } from '@/services/planesLibres/contratoLocal.service'
 import { TIMEOUT_CON_ESPERA_DEL_CANDADO_MS, tomarCandadosDelPlan } from '@/services/planesLibres/planQueManda'
 import { abrirCasos } from '@/services/moneyCases/abrirCasos'
-import { executeSeatReconciliation } from '@/services/dashboard/seatReconciliation.service'
-import { DEMO_VENUE_STATUSES } from '@/lib/venueStatus.constants'
+import { recortarTrasPlanClasico } from '@/services/planesLibres/vigilante.service'
 
 const stripe = new Stripe(process.env.STRIPE_SECRET_KEY || '')
 
@@ -165,44 +164,56 @@ export class SubscriptionCancellationJob {
   }
 
   /**
-   * hz:e0fc2249:D3: un plan clásico sin Stripe que terminó (la prueba que dio Soporte, vencida arriba, o «Desactivar plan» del
-   * SUPERADMIN) deja al negocio en Gratis; sin esto, con todo su equipo activo. Recorta con `executeSeatReconciliation`, el de
-   * siempre: repetible, no hace nada si otro plan cubre o el equipo cabe. Mira 8 noches hacia atrás, así que un recorte que falla
-   * se repite solo (como el barrido del Básico). Las demos no: su conversión ajusta al equipo (D8 parada 12, como el vigilante).
+   * hz:e0fc2249:D3: un plan clásico sin Stripe que terminó (la prueba que dio Soporte, vencida arriba; «Desactivar plan», una cortesía
+   * o la función que se apaga) deja al negocio en Gratis; sin esto, con todo su equipo activo. Mira las filas de plan apagadas que se
+   * escribieron en las últimas 8 noches (por `updatedAt`, no por su fin: una prueba acortada a una fecha vieja también entra), así que
+   * un recorte que falla o que espera se repite solo. El recorte es el de siempre, repetible ({@link recortarTrasPlanClasico}).
+   * Todas las páginas de 200 por venueId en la misma pasada, como el barrido del Básico.
    */
   private async recortarTrasPlanSinStripe(): Promise<void> {
     const ahora = new Date()
-    const TOPE = 1000
-    try {
-      const filas = await retry(
+    const PAGINA = 200
+    const MAX_PAGINAS = 100
+    const negociosDespues = (desde: string | undefined, take: number) =>
+      retry(
         () =>
           prisma.venueFeature.findMany({
             where: {
               active: false,
               stripeSubscriptionId: null,
-              endDate: { gt: subDays(ahora, 8), lte: ahora },
+              updatedAt: { gt: subDays(ahora, 8), lte: ahora },
               feature: { code: { in: [...PAID_PLAN_TIER_CODES] } },
-              venue: { status: { notIn: DEMO_VENUE_STATUSES } },
+              ...(desde ? { venueId: { gt: desde } } : {}),
             },
             select: { venueId: true },
             distinct: ['venueId'],
             orderBy: { venueId: 'asc' },
-            take: TOPE,
+            take,
           }),
         { retries: 2, initialDelay: 1500, shouldRetry: shouldRetryDbConnectionError, context: 'subscription-cancellation.planSinStripe' },
       )
-      // ponytail: un tope fijo por noche; con más de mil planes terminados en 8 noches, paginar por venueId.
-      if (filas.length === TOPE)
-        logger.warn('🪑 Planes sin Stripe terminados: se llegó al tope; el resto, la noche siguiente', { tope: TOPE })
-      for (const { venueId } of filas) {
-        try {
-          await executeSeatReconciliation(venueId)
-        } catch (error) {
-          logger.error('❌ No se pudo aplicar el tope de usuarios de Gratis tras un plan sin Stripe: se repite la noche siguiente', {
-            venueId,
-            error: error instanceof Error ? error.message : 'Unknown error',
-          })
+    try {
+      let despues: string | undefined
+      for (let pagina = 0; ; pagina++) {
+        if (pagina === MAX_PAGINAS) {
+          const faltan = (await negociosDespues(despues, PAGINA * MAX_PAGINAS + 1)).length
+          if (faltan)
+            logger.warn('🪑 Planes sin Stripe terminados: se llegó al tope de la pasada; el resto, la noche siguiente', { faltan })
+          break
         }
+        const filas = await negociosDespues(despues, PAGINA)
+        for (const { venueId } of filas) {
+          try {
+            await recortarTrasPlanClasico(venueId)
+          } catch (error) {
+            logger.error('❌ No se pudo aplicar el tope de usuarios de Gratis tras un plan sin Stripe: se repite la noche siguiente', {
+              venueId,
+              error: error instanceof Error ? error.message : 'Unknown error',
+            })
+          }
+        }
+        if (filas.length < PAGINA) break
+        despues = filas[filas.length - 1].venueId
       }
     } catch (error) {
       logger.error('❌ Barrido del tope de usuarios tras planes sin Stripe falló', { error })

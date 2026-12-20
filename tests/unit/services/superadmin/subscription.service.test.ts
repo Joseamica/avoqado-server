@@ -21,9 +21,9 @@ jest.mock('@/services/planesLibres/planQueManda', () => ({
 jest.mock('stripe')
 // hz:e0fc2249:D3: «Desactivar plan» recorta al equipo al tope de Gratis con el recorte de siempre.
 const mockRecorte = jest.fn().mockResolvedValue(0)
-jest.mock('@/services/dashboard/seatReconciliation.service', () => ({
-  ...jest.requireActual('@/services/dashboard/seatReconciliation.service'),
-  executeSeatReconciliation: (...a: unknown[]) => mockRecorte(...a),
+jest.mock('@/services/planesLibres/vigilante.service', () => ({
+  ...jest.requireActual('@/services/planesLibres/vigilante.service'),
+  recortarTrasPlanClasico: (...a: unknown[]) => mockRecorte(...a),
 }))
 
 describe('monthlyMrrFromPrice', () => {
