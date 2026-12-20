@@ -20,9 +20,10 @@ import { cobrarApuntesVencidos } from '../services/planesLibres/cobroAlVencer/co
  * `DeliveryWebhookReconciliationJob`, `ReservationDepositReconciliationJob`).
  * Three facts combined to lose events silently:
  *
- *   1. `webhook.controller.ts` returns **200 to Stripe even when processing
- *      fails** (deliberately, to prevent Stripe retries) → Stripe never
- *      redelivers.
+ *   1. `webhook.controller.ts` returned **200 to Stripe even when processing
+ *      failed** → Stripe never redelivered. Since hz:e5b93316:D4 it returns 500,
+ *      but a redelivery of an already-claimed event still hits the claim (fact 2)
+ *      and is skipped, so a claimed row is only recovered here.
  *   2. `handleStripeWebhookEvent` claims the event with a `create` on a UNIQUE
  *      column, so any second call for the same event id hits P2002 and returns
  *      early → an already-claimed FAILED row could never be reprocessed.
@@ -36,7 +37,7 @@ import { cobrarApuntesVencidos } from '../services/planesLibres/cobroAlVencer/co
  * Strategy
  * --------
  * 1. Every 5 minutes (offset off the top of the hour, see CRON_PATTERN) pull up
- *    to BATCH_SIZE rows that are FAILED (or stale RETRYING) with
+ *    to BATCH_SIZE rows that are FAILED (or stale RETRYING / PENDING) with
  *    `retryCount < STRIPE_WEBHOOK_MAX_RETRIES`, oldest first.
  * 2. Replay each via `replayStripeWebhookEvent`, which counts the attempt
  *    up-front and reuses the stored payload. That function owns the
@@ -134,6 +135,9 @@ export class StripeWebhookReconciliationJob {
         { status: 'FAILED' as const },
         // Abandoned in-flight replay (process died before SUCCESS/FAILED).
         { status: 'RETRYING' as const, createdAt: { lt: staleRetryingBefore } },
+        // hz:e5b93316:D4: first delivery left half-done (process died, or it could not even mark itself FAILED). Stripe's redelivery
+        // hits the claim (P2002) and is skipped, so nobody else picks it up. PENDING is set at create time: createdAt is its start.
+        { status: 'PENDING' as const, createdAt: { lt: staleRetryingBefore } },
       ],
     } satisfies Prisma.WebhookEventWhereInput
 

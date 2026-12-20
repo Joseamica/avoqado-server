@@ -88,9 +88,10 @@ export async function handleStripeWebhook(req: Request, res: Response, _next: Ne
       error: error instanceof Error ? error.message : 'Unknown error',
     })
 
-    // Still return 200 to Stripe to prevent retries
-    // Log the error for manual investigation
-    res.status(200).json({
+    // 500 so Stripe redelivers (hz:e5b93316:D4). If the claim row was never written (DB down), that redelivery is the only way the
+    // event comes back. If it was written, the redelivery hits the claim (P2002), is skipped and gets a 200; that row is replayed by
+    // `StripeWebhookReconciliationJob` (FAILED, and PENDING left half-done).
+    res.status(500).json({
       success: false,
       message: 'Webhook received but processing failed',
       eventId: event.id,
