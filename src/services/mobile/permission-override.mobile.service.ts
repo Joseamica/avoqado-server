@@ -15,6 +15,7 @@ import { randomUUID } from 'crypto'
 import { Prisma, StaffRole } from '@prisma/client'
 import prisma from '@/utils/prismaClient'
 import logger from '@/config/logger'
+import { ForbiddenError } from '@/errors/AppError'
 import { evaluatePermissionList } from '@/lib/permissions'
 import { SELECT_FILA_DE_ROL, filaConcedeSinQueQuitarConceda } from '@/lib/permisosDelRol'
 import { llaveDelDescuentoDelCliente } from '@/services/shared/descuentoDelCliente.service'
@@ -495,6 +496,135 @@ export async function membresiasVivasEnTx(
     take: ids.length,
   })
   return new Set(filas.map(m => m.id))
+}
+
+/**
+ * Permisos 4d-2 (hz:a3cf9914:D28): el PIN de un pedido en línea de la TPV. `llave` = folio (o guardado) + acción
+ * (`llavesDeAutorizacion.ts`); `permisos` = los de la ruta; `pidio` = el StaffVenue de la sesión; `requerido` = a la sesión le falta
+ * alguno (con todos, el PIN no se lee ni se gasta: sólo sirve para reconocer un reenvío ya aplicado).
+ */
+export type AutorizacionAtada = {
+  token: string
+  llave: string
+  permisos: string[]
+  pidio: string
+  requerido: boolean
+  /** Los de `permisos` que le faltan a la sesión, de la MISMA lectura (Codex código r1 #1: «Ya llegó» dice si puede cobrar). */
+  faltan?: string[]
+}
+
+type MotivoDelPin = 'NO_SIRVE' | 'GERENTE'
+const TEXTO_DEL_MOTIVO: Record<MotivoDelPin, string> = {
+  NO_SIRVE: 'La autorización ya no sirve para este pedido. Pide el PIN otra vez.',
+  GERENTE: 'El gerente que autorizó ya no puede autorizar esto. Pide el PIN a otro.',
+}
+
+/** 403 propio: la TPV lo distingue del «tu puesto no puede» por su `code` y enseña su texto. */
+export class AutorizacionNoSirveError extends ForbiddenError {
+  constructor(motivo: MotivoDelPin) {
+    super(TEXTO_DEL_MOTIVO[motivo], 'AUTORIZACION_NO_SIRVE')
+  }
+}
+
+type DbDelPin = Pick<
+  Prisma.TransactionClient,
+  'permissionOverride' | 'staffVenue' | 'venueSettings' | 'venueRolePermission' | '$executeRaw'
+>
+
+/**
+ * ¿El gerente (membresía activa de una persona activa) tiene HOY todos `permisos`? UNA lectura de su puesto con la conexión que
+ * recibe (Codex plan r1 #3: nunca un permiso leído antes de que el dueño cambiara el puesto y otro después), misma regla que
+ * `staffVenueCan`.
+ */
+export async function gerentePuedeTodosEnTx(db: DbDelPin, venueId: string, staffVenueId: string, permisos: string[]): Promise<boolean> {
+  const gerente = await db.staffVenue.findFirst({
+    where: { id: staffVenueId, venueId, active: true, staff: { active: true } },
+    select: { role: true, permissionSetId: true, permissionSet: true },
+  })
+  if (!gerente) return false
+  if (gerente.permissionSetId && gerente.permissionSet) {
+    const lista = (gerente.permissionSet as { permissions: unknown }).permissions as string[]
+    return permisos.every(p => evaluatePermissionList(lista, p))
+  }
+  const fila = await db.venueRolePermission.findUnique({
+    where: { venueId_role: { venueId, role: gerente.role } },
+    select: SELECT_FILA_DE_ROL,
+  })
+  return permisos.every(p => filaConcedeSinQueQuitarConceda(gerente.role, fila, p))
+}
+
+const filaDelPin = (db: DbDelPin, venueId: string, token: string) =>
+  db.permissionOverride.findFirst({
+    where: { token, venueId },
+    select: {
+      operationKey: true,
+      permission: true,
+      requestedById: true,
+      authorizedById: true,
+      expiresAt: true,
+      consumedAt: true,
+      consumedRoute: true,
+    },
+  })
+
+const esDeEsta = (f: { operationKey: string | null; requestedById: string | null; permission: string }, a: AutorizacionAtada) =>
+  f.operationKey === a.llave && f.requestedById === a.pidio && a.permisos.includes(f.permission)
+
+const interruptorPrendido = async (db: DbDelPin, venueId: string) =>
+  (await db.venueSettings.findUnique({ where: { venueId }, select: { managerPinOverrideEnabled: true } }))?.managerPinOverrideEnabled ===
+  true
+
+/**
+ * 🔴 Gasta el PIN DENTRO de la transacción que cambia el pedido y devuelve quién autorizó. Lanza `AutorizacionNoSirveError` si no es de
+ * su llave, de quien lo pidió, de un permiso de la ruta, vigente, libre, con el interruptor prendido (Codex plan r2 #6: un intento que
+ * nunca se aplicó no sirve si el dueño lo apagó después) y con un gerente activo con TODOS los permisos de la ruta. Lanzar revierte la
+ * transacción entera: el cambio, el gasto y la bitácora no quedan nunca separados.
+ */
+export async function exigirPinDeOperacionEnTx(tx: DbDelPin, venueId: string, a: AutorizacionAtada, ahora?: Date): Promise<string> {
+  const f = await filaDelPin(tx, venueId, a.token)
+  if (!f || !esDeEsta(f, a) || !(f.expiresAt > (ahora ?? new Date())) || !(await interruptorPrendido(tx, venueId))) {
+    throw new AutorizacionNoSirveError('NO_SIRVE')
+  }
+  const reclamo = await tx.permissionOverride.updateMany({
+    where: { token: a.token, venueId, operationKey: a.llave, consumedAt: null },
+    data: { consumedAt: ahora ?? new Date(), consumedRoute: a.llave },
+  })
+  if (reclamo.count !== 1) throw new AutorizacionNoSirveError('NO_SIRVE')
+  // Con la fila del gerente tomada (`FOR SHARE`) hasta que confirme: una baja a la vez espera.
+  // Y la de quien lo pidió: una cajera quitada o dada de baja después de pedirlo ya no lo usa (Codex plan r3 nuevo #1).
+  const vivas = await membresiasVivasEnTx(tx, venueId, [f.authorizedById, a.pidio])
+  if (!vivas.has(a.pidio)) throw new AutorizacionNoSirveError('NO_SIRVE')
+  if (!vivas.has(f.authorizedById) || !(await gerentePuedeTodosEnTx(tx, venueId, f.authorizedById, a.permisos))) {
+    throw new AutorizacionNoSirveError('GERENTE')
+  }
+  return f.authorizedById
+}
+
+/**
+ * Sin gastar nada (Codex plan r2 #5): ¿la autorización sirve para contestar un camino que no escribe? Ya gastada en SU llave por quien la
+ * pidió cuenta como aplicada (aunque después venza o se apague el interruptor: consultar un resultado confirmado sigue sirviendo).
+ */
+export async function autorizacionValeParaLeer(
+  db: DbDelPin,
+  venueId: string,
+  a: AutorizacionAtada,
+  ahora: Date = new Date(),
+): Promise<{ vale: true; aplicada: boolean } | { vale: false; motivo: MotivoDelPin }> {
+  const f = await filaDelPin(db, venueId, a.token)
+  if (!f || !esDeEsta(f, a)) return { vale: false, motivo: 'NO_SIRVE' }
+  if (f.consumedAt) return f.consumedRoute === a.llave ? { vale: true, aplicada: true } : { vale: false, motivo: 'NO_SIRVE' }
+  if (!(f.expiresAt > ahora) || !(await interruptorPrendido(db, venueId))) return { vale: false, motivo: 'NO_SIRVE' }
+  if (!(await gerentePuedeTodosEnTx(db, venueId, f.authorizedById, a.permisos))) return { vale: false, motivo: 'GERENTE' }
+  return { vale: true, aplicada: false }
+}
+
+/** ¿Este mismo PIN ya aplicó su llave? (el reenvío tras una respuesta perdida reconoce «se aplicó», como la llave de Stripe). */
+export async function pinGastadoEnSuLlave(db: DbDelPin, venueId: string, a: AutorizacionAtada): Promise<boolean> {
+  const f = await db.permissionOverride.findFirst({
+    where: { token: a.token, venueId, operationKey: a.llave, requestedById: a.pidio, consumedRoute: a.llave, consumedAt: { not: null } },
+    select: { token: true },
+  })
+  return f !== null
 }
 
 /**

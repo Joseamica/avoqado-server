@@ -10,11 +10,14 @@ requiredPermissions:
 money: true
 versionMin: 2.23.0
 sourceRepo: avoqado-tpv
-sourceRef: 1b94d8bb04a59ec84665cb9bf55251dccf51e557
-deviceTested: 2026-11-21
+sourceRef: bc108f762d69eee03f7ce96fec0f67e9f3d3eeaa
+deviceTested: 2026-12-16
 keywords:
   - pedido pagado en línea
   - abrir y cobrar
+  - PIN del gerente para Listo o Entregado
+  - no puedo marcar entregado
+  - estado sin confirmar
   - la terminal suena
   - no deja de sonar
   - pedidos por pagar
@@ -34,6 +37,8 @@ Mientras haya uno por abrir, la terminal suena cada 4 segundos (con el volumen d
 
 Abrirlo cobra la tarjeta: los pagados en línea sólo le salen (y le suenan) a quien puede actualizar pedidos y cobrar; de fábrica, cocina no los ve. Si un pagado en línea dice «Pide a quien pueda atender pedidos que lo abra.», a tu usuario le falta el permiso de actualizar pedidos. Si el negocio pide registrar la entrada o abrir la caja, la banda dice «Registra tu entrada para abrir el pedido pagado» o «Abre la caja para abrir el pedido pagado» (en versiones anteriores, «Abre tu turno…») hasta que lo hagas.
 
+*Listo* y *Entregado* piden el mismo permiso de actualizar pedidos: si tu puesto no lo tiene, salen igual y al tocarlos un gerente pone su PIN («Marcar listo el folio …» o «Marcar entregado el folio …»). El PIN vale sólo para ese folio y esa acción.
+
 ## Pasos
 
 1. Toca *Ver* en la banda, o *Pedidos por pagar* en el inicio.
@@ -52,6 +57,8 @@ Abrirlo cobra la tarjeta: los pagados en línea sólo le salen (y le suenan) a q
 - «No se abrió el pedido» con otro texto: ese texto dice por qué.
 - La comanda sale sola, una vez, en una terminal o POS con impresora. Si la de un pedido que abrió esta terminal no salió aquí (por ejemplo, una terminal sin impresora), arriba sale «La comanda del pedido … no salió en esta terminal: avísale a cocina» (con varias, «2 comandas no salieron en esta terminal: avísale a cocina»): avisa a cocina y toca *Entendido*.
 - Si una comanda trae arriba «*** POSIBLE REPETIDA *** revisa si ya salió», pregunta en cocina si ya la tenían antes de prepararla otra vez.
+- «No se pudo confirmar. Actualizando pedido…» al tocar *Listo* o *Entregado*: la respuesta no llegó; la terminal vuelve a leer el folio y dice cómo quedó («El folio … quedó entregado»). Si dice «Sin conexión. Estado sin confirmar.», vuelve a tocarlo cuando regrese la red: no se marca dos veces y, si un gerente ya puso su PIN, no se lo vuelve a pedir.
+- «Tu puesto ya no tiene este permiso: tócalo otra vez y un gerente pone su PIN»: a tu puesto le quitaron el permiso con la lista abierta. Vuelve a tocarlo y que un gerente ponga su PIN.
 - Si en «Por entregar» un pedido dice «Reembolsando…» (en versiones anteriores, «Devolviendo…»), ya no se entrega: no salen *Listo* ni *Entregado*. Un pedido devuelto, entregado o que nadie recogió al terminar el día sale de «Por entregar».
 - Si la clienta dice «me cobraron y no recogí» o cambió de opinión: no se le devuelve solo. Lo decide el negocio, y se devuelve desde el panel, a su tarjeta o como saldo a favor; la terminal no devuelve estos pedidos.
 - Si la clienta dice que no le deja pagar en línea: la tienda sólo ofrece «Pagar ahora con tarjeta» mientras una caja actualizada esté avisando los pedidos pagados (esta terminal con la app al frente, internet y la sesión de alguien que pueda cobrar, u otra caja actualizada) y la tienda esté abierta. Si no, sólo se ofrece pagar en caja. En el panel, *Configuración* de *Pedidos en línea* dice si hoy se ofrece.
@@ -60,6 +67,7 @@ Abrirlo cobra la tarjeta: los pagados en línea sólo le salen (y le suenan) a q
 
 ## Sin internet
 
+- El PIN del gerente para *Listo* o *Entregado* necesita conexión: sin ella sale «Necesitas conexión para pedir autorización».
 - Si la lista ya estaba abierta cuando se fue la red, el botón dice «Abrir y cobrar necesita conexión»: no se abre, no se cobra y nada queda guardado para después. Con una lista vieja la terminal no suena.
 - Si abres *Pedidos por pagar* ya sin red, los pagados en línea no aparecen. Arriba sale «Pedidos por pagar · Sin conexión: los pedidos nuevos no se ven. Si ya pagó en línea, no lo cobres: ábrelo cuando vuelva la conexión.». Si la clienta dice que ya pagó en línea, no la cobres en caja.
 - Si la conexión se cae al tocarlo y sale «Sin conexión: no se pudo confirmar. Al volver la conexión la lista dice dónde quedó; nunca se cobra dos veces.», no hagas nada más: al volver la red, revisa si está en «Por entregar».

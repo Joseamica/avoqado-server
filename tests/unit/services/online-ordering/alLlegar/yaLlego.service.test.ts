@@ -41,6 +41,11 @@ jest.mock('@/services/online-ordering/beneficios.service', () => ({
   cotizarConBeneficios: jest.fn(),
 }))
 jest.mock('@/communication/sockets/managers/socketManager', () => ({ __esModule: true, socketManager: { broadcastToVenue: jest.fn() } }))
+jest.mock('@/services/mobile/permission-override.mobile.service', () => ({
+  ...jest.requireActual('@/services/mobile/permission-override.mobile.service'),
+  exigirPinDeOperacionEnTx: jest.fn(),
+  pinGastadoEnSuLlave: jest.fn(),
+}))
 
 import { crearCuentaEnTx, emitOnlineOrderCreated, lockAdmission, lockKey, prepararPedido } from '@/services/online-ordering/order.service'
 import { assertOperationalVenue } from '@/middlewares/resolveOperationalVenueBySlug.middleware'
@@ -49,6 +54,11 @@ import { prepararCierreEnCero, trasCerrarFolioEnCero } from '@/services/online-o
 import { despertarPasesTrasCommit } from '@/services/online-ordering/cortesiaDeFolio'
 import { socketManager } from '@/communication/sockets/managers/socketManager'
 import { yaLlego } from '@/services/online-ordering/alLlegar/yaLlego.service'
+import {
+  AutorizacionNoSirveError,
+  exigirPinDeOperacionEnTx,
+  pinGastadoEnSuLlave,
+} from '@/services/mobile/permission-override.mobile.service'
 
 const D = (v: string) => new Prisma.Decimal(v)
 const VENUE = 'cmiyallego0venue000000001'
@@ -1220,5 +1230,88 @@ describe('yaLlego: la ficha de la clienta, con candado y después del canje (4c2
     expect(await llamar()).toEqual({ outcome: 'YA_LLEGO', orderId: ORDER, folio: FOLIO, estadoFolio: 'POR_PAGAR' })
     expect(crearCuentaEnTx).toHaveBeenCalledTimes(1)
     sinEscribir()
+  })
+})
+
+describe('Permisos 4d-2 (hz:a3cf9914:D28): «Ya llegó» con el PIN de un gerente', () => {
+  const LLAVE = `pedido-guardado:ya-llego:${GUARDADO}:t-:q-`
+  const conPin = (requerido = true) => ({
+    autorizacion: { token: 'tok', llave: LLAVE, permisos: ['payments:create', 'orders:update'], pidio: 'sv', requerido },
+  })
+  const exigir = exigirPinDeOperacionEnTx as jest.Mock
+  const gastado = pinGastadoEnSuLlave as jest.Mock
+  beforeEach(() => {
+    exigir.mockReset().mockResolvedValue('sv-gerente')
+    gastado.mockReset().mockResolvedValue(false)
+  })
+
+  it('al convertir, el PIN se gasta en la misma transacción, después de crear la cuenta, y la bitácora dice quién autorizó', async () => {
+    const r = await llamar(conPin())
+    expect(r).toEqual({ outcome: 'OK', orderId: ORDER, folio: FOLIO, pagado: false, estadoFolio: 'POR_PAGAR' })
+    expect(exigir).toHaveBeenCalledWith(prismaMock, VENUE, conPin().autorizacion)
+    expect(exigir.mock.invocationCallOrder[0]).toBeGreaterThan((crearCuentaEnTx as jest.Mock).mock.invocationCallOrder[0])
+    expect(prismaMock.activityLog.create).toHaveBeenCalledWith({
+      data: expect.objectContaining({
+        action: 'ONLINE_ORDER_ARRIVED',
+        data: { folio: FOLIO, orderId: ORDER, total: '206.00', autorizadoPor: 'sv-gerente' },
+      }),
+    })
+  })
+
+  it('si el PIN ya no sirve: sale su 403 y no queda nada escrito (la transacción se revierte entera)', async () => {
+    exigir.mockRejectedValue(new AutorizacionNoSirveError('NO_SIRVE'))
+    await expect(llamar(conPin())).rejects.toBeInstanceOf(AutorizacionNoSirveError)
+    expect(prismaMock.onlineOrderGuardado.update).not.toHaveBeenCalled()
+    expect(prismaMock.activityLog.create).not.toHaveBeenCalled()
+    expect(trasCerrarFolioEnCero).not.toHaveBeenCalled()
+  })
+
+  it('con el permiso propio (requerido: false) no se lee ni se gasta el PIN y la bitácora es la de hoy', async () => {
+    await llamar(conPin(false))
+    expect(exigir).not.toHaveBeenCalled()
+    expect(prismaMock.activityLog.create).toHaveBeenCalledWith({
+      data: expect.objectContaining({ data: { folio: FOLIO, orderId: ORDER, total: '206.00' } }),
+    })
+  })
+
+  it('CAMBIO_DE_TOTAL no gasta: el intento se revierte con el PIN adentro', async () => {
+    vueltas(nace('250.00'), nace('250.00'))
+    const r = await llamar(conPin())
+    expect(r.outcome).toBe('CAMBIO_DE_TOTAL')
+    expect(exigir).not.toHaveBeenCalled()
+  })
+
+  it('«cóbralo como venta nueva» gasta el PIN en su transacción y lo dice en su bitácora', async () => {
+    ;(assertOrderingPlan as jest.Mock).mockRejectedValue(new ForbiddenError('Sin pedidos en línea', 'PLAN_REQUIRED'))
+    gastado.mockResolvedValue(true) // recién gastado por esta misma petición: no es un reenvío
+    await expect(llamar(conPin())).resolves.toEqual({ outcome: 'NO_SE_PUEDE_CONVERTIR', motivo: 'PLAN', folio: FOLIO })
+    expect(exigir).toHaveBeenCalledWith(prismaMock, VENUE, conPin().autorizacion)
+    expect(prismaMock.activityLog.create).toHaveBeenCalledWith({
+      data: expect.objectContaining({
+        action: 'ONLINE_ORDER_CLOSED_NOT_CONVERTIBLE',
+        data: { folio: FOLIO, outcome: 'NO_SE_PUEDE_CONVERTIR', motivo: 'PLAN', autorizadoPor: 'sv-gerente' },
+      }),
+    })
+  })
+
+  it('el reenvío del mismo PIN tras una respuesta perdida: el éxito de la primera vez (con el estado de hoy del folio), sin escribir', async () => {
+    prismaMock.onlineOrderGuardado.findFirst.mockResolvedValue(guardado({ status: 'LLEGO', orderId: ORDER, llegoAt: LLEGA }))
+    prismaMock.order.findFirst.mockResolvedValue({ status: 'READY', paymentStatus: 'PAID', onlineOrder: { status: 'READY' } })
+    gastado.mockResolvedValue(true)
+    const r = await llamar(conPin())
+    expect(r).toEqual({ outcome: 'OK', orderId: ORDER, folio: FOLIO, estadoFolio: 'POR_ENTREGAR', pagado: true, aplicadoAqui: true })
+    expect(gastado).toHaveBeenCalledWith(prismaMock, VENUE, conPin().autorizacion)
+    expect(exigir).not.toHaveBeenCalled()
+    sinEscribir()
+  })
+
+  it('ya llegó por otra caja (el PIN sigue libre): YA_LLEGO como hoy', async () => {
+    prismaMock.onlineOrderGuardado.findFirst.mockResolvedValue(guardado({ status: 'LLEGO', orderId: ORDER, llegoAt: LLEGA }))
+    prismaMock.order.findFirst.mockResolvedValue({
+      status: 'PENDING',
+      paymentStatus: 'PENDING',
+      onlineOrder: { status: 'PENDING_ACCEPTANCE' },
+    })
+    await expect(llamar(conPin())).resolves.toEqual({ outcome: 'YA_LLEGO', orderId: ORDER, folio: FOLIO, estadoFolio: 'POR_PAGAR' })
   })
 })
