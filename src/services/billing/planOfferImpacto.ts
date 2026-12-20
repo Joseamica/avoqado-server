@@ -105,19 +105,18 @@ const pares = (cambios: CambioDelPlan[], lado: 'gana' | 'pierde'): Par[] =>
 export async function titularesPorPlan(planIds: string[], ahora = new Date()): Promise<Map<string, number>> {
   if (!planIds.length) return new Map()
   const ids = Prisma.join(planIds)
-  const hoy = utcTs(ahora)
-  const conGracia = utcTs(new Date(ahora.getTime() - GRACIA_DIAS * 86_400_000))
+  const conGracia = new Date(ahora.getTime() - GRACIA_DIAS * 86_400_000)
   const filas = await prisma.$queryRaw<{ planId: string; n: number }[]>`
     SELECT x."planId", COUNT(DISTINCT x."venueId")::int AS n FROM (
       SELECT "planId", "venueId" FROM "ContratoLocal"
-       WHERE "planId" IN (${ids}) AND "endedAt" IS NULL AND "startsAt" <= ${hoy}
-         AND "endsAt" > CASE WHEN "tipo" = 'PRORROGA' THEN ${hoy} ELSE ${conGracia} END
+       WHERE "planId" IN (${ids}) AND "endedAt" IS NULL AND "startsAt" <= ${utcTs(ahora)}
+         AND "endsAt" > CASE WHEN "tipo" = 'PRORROGA' THEN ${utcTs(ahora)} ELSE ${utcTs(conGracia)} END
       UNION ALL
       SELECT c."planId", c."venueId" FROM "HybridContract" c
        WHERE c."planId" IN (${ids}) AND c."endedAt" IS NULL AND EXISTS (
          SELECT 1 FROM "HybridPaymentPeriod" p
           WHERE p."venueId" = c."venueId" AND p."stripeSubscriptionId" = c."stripeSubscriptionId" AND p."revertidoAt" IS NULL
-            AND p."startsAt" <= ${hoy} AND p."endsAt" > ${conGracia}
+            AND p."startsAt" <= ${utcTs(ahora)} AND p."endsAt" > ${utcTs(conGracia)}
             AND p."composition" @> jsonb_build_array(jsonb_build_object('contractId', c."id")))
     ) x JOIN "Venue" v ON v."id" = x."venueId" AND v."status"::text IN (${Prisma.join(ESTADOS_QUE_CUENTAN)})
     GROUP BY x."planId"`

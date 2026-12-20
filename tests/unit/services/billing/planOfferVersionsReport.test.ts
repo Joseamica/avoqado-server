@@ -32,6 +32,7 @@ function cumple(v: VersionFalsa, where: any = {}): boolean {
   if (where.status?.in && !where.status.in.includes(v.status)) return false
   if (where.number && 'not' in where.number && where.number.not === null && v.number === null) return false
   if (where.number?.gt !== undefined && !(v.number !== null && v.number > where.number.gt)) return false
+  if (where.number?.equals !== undefined && v.number !== where.number.equals) return false
   if (where.publishedAt && 'not' in where.publishedAt && where.publishedAt.not === null && v.publishedAt === null) return false
   return true
 }

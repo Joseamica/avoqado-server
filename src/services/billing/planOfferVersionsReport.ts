@@ -25,7 +25,7 @@ import { utcTs, utcTsOrNull } from '../../utils/sqlDates'
 import { altaPendienteSql, concesionComercialSql, ventanaDeAccesoSql } from '../crm/clientFacts'
 import { REAL_VENUE_SQL } from '../crm/realVenueSql'
 import { registroContableSql } from '../superadmin/registrosDelAlta'
-import { leerDefinicionGuardada, numeroDeLaVigente, ofertaRota, ofertaVigente } from './planOffer'
+import { leerDefinicionGuardada, numeroDeLaVigente, ofertaRota } from './planOffer'
 import { aV2, planDeLaOferta, planDePagoDe, type EstadoDelPlan, type PlanDePagoDeLaVersion } from './planOfferV2'
 import { armarConteos, ventanasDeVersiones, type Conteo, type FilaDeConteo } from './planOfferVersionsReport.core'
 
@@ -212,17 +212,16 @@ export async function versionesConResultados(opts: { page: number; now?: Date })
         now,
       )
 
-      // El rango de cada plan sale de la vigente (#6). Si no se puede leer, los de la v1: una página vieja no se tumba por eso (la página
-      // de la vigente da su 503 abajo, como siempre).
-      const rangos = await ofertaVigente(tx).then(
-        v => Object.fromEntries(aV2(v.definition).planes.map(p => [p.id, p.rango])),
-        error => {
-          logger.warn('planOffer «Versiones»: no se pudo leer la vigente; los planes pagados se ordenan con los rangos de la v1', {
-            error: error instanceof Error ? error.message : String(error),
-          })
-          return undefined
-        },
-      )
+      // El rango de cada plan sale de la vigente (#6), de esta página o leída aparte. Si no se puede leer, los de la v1: una página vieja
+      // no se tumba por eso (la página de la vigente da su 503 abajo, como siempre).
+      const guardada =
+        vigente === null
+          ? null
+          : (delaPagina.find(f => f.number === vigente)?.definition ??
+            (await tx.planOfferVersion.findFirst({ where: { ...PUBLICADAS, number: { equals: vigente } }, select: { definition: true } }))
+              ?.definition)
+      const leidaVigente = guardada == null ? null : leerDefinicionGuardada(guardada)
+      const rangos = leidaVigente?.ok ? Object.fromEntries(aV2(leidaVigente.definicion).planes.map(p => [p.id, p.rango])) : undefined
       // ponytail: un agregado por página de 10 versiones; si un día pesa, precalcular por organización.
       const valores = Prisma.join(ventanas.map(w => Prisma.sql`(${w.number}::int, ${utcTs(w.desde)}, ${utcTsOrNull(w.hasta)})`))
       const conteo = await tx.$queryRaw<FilaDeConteo[]>(Prisma.sql`
