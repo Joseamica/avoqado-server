@@ -549,14 +549,19 @@ export async function handleSubscriptionDeleted(subscription: Stripe.Subscriptio
   // reconciliación lanza, el evento se repite y entonces avisa); una sola vez por el sello; nunca lanza.
   if (baseplanVenueIds.size > 0) await avisarPlanTerminado(subscription)
 
-  // hz:e0fc2249:D1 (Codex r1 #2): el otro orden. La DUEÑA pagó la factura de la suscripción ya terminada y ese aviso se procesó ANTES
-  // que este borrado, con la fila todavía «sana» (no tenía por qué consultar a Stripe). Se revisa aquí su última factura; si se pagó
-  // después de terminar, el mismo caso (misma llave: no duplica). Al final: si Stripe o la base fallan, el aviso se repite entero.
-  const ultima = typeof subscription.latest_invoice === 'string' ? subscription.latest_invoice : subscription.latest_invoice?.id
-  if (ultima) {
-    const factura = await stripe.invoices.retrieve(ultima)
+  // hz:e0fc2249:D1 (Codex r1 #2 y r2 #1): el otro orden. La DUEÑA pagó una factura de la suscripción ya terminada y ese aviso se procesó
+  // ANTES que este borrado, con la fila todavía «sana» (no tenía por qué consultar a Stripe). Se revisan aquí sus facturas pagadas; cada
+  // una pagada después de terminar abre su caso (mismas llaves: no duplica). Sin ninguna factura no hay nada pagado. Va al final: si Stripe
+  // o la base fallan, el aviso se repite entero (lo de arriba es repetible).
+  if (subscription.latest_invoice && subscription.ended_at) {
+    const terminada = subscription.ended_at
+    // ponytail: una página (las 100 más recientes); una factura pagada tras el término es de las que seguían abiertas al cancelar.
+    const pagadas = await stripe.invoices.list({ subscription: subscriptionId, status: 'paid', limit: 100 })
     const fila = affected[0] ? { id: affected[0].id, venueId: affected[0].venueId, featureCode: affected[0].feature.code } : null
-    if (factura.status === 'paid' && factura.amount_paid > 0) await casoSiPagoTrasTerminar(factura, subscriptionId, fila)
+    for (const factura of pagadas.data) {
+      const pagadaEn = factura.status_transitions?.paid_at
+      if (factura.amount_paid > 0 && !(pagadaEn && pagadaEn < terminada)) await casoSiPagoTrasTerminar(factura, subscriptionId, fila)
+    }
   }
 }
 
@@ -589,9 +594,9 @@ function invoiceSubscriptionMetadata(invoice: Stripe.Invoice): Record<string, st
  * y Stripe deja pagar esa factura después de cancelar (https://docs.stripe.com/billing/subscriptions/cancel). Lo mismo si la canceló
  * otro camino. Si la dueña la paga, ningún aviso le devuelve el plan: queda un caso en la bandeja (regla de dinero: registrado, no un log).
  * El estado se lee fresco en Stripe. Sólo si terminó ANTES del pago: un aviso viejo, repetido o fuera de orden de una factura pagada
- * mientras seguía viva no es este caso. Las compras híbridas llevan sus propios casos. Llave = la suscripción, la misma que usa la
- * cancelación automática: no se duplica (otra factura de la misma suscripción lleva la suya). Se consulta en todo pago con importe de una
- * suscripción, con o sin fila: sólo Stripe sabe si ya terminó. Un error de Stripe o de la base se propaga: el aviso queda FAILED y lo
+ * mientras seguía viva no es este caso. Las compras híbridas llevan sus propios casos. Llave: la de la suscripción para su ÚLTIMA factura,
+ * la misma que usa la cancelación automática (que sólo registra esa): no se duplica; una factura anterior lleva `suscripción:factura`, así
+ * no le gana la llave al caso del job (Codex r1 #3 y r2 #2). Un error de Stripe o de la base se propaga: el aviso queda FAILED y lo
  * repite el cron.
  */
 async function casoSiPagoTrasTerminar(
@@ -634,15 +639,8 @@ async function casoSiPagoTrasTerminar(
       origen: 'aviso de factura pagada',
     },
   })
-  if (await abrirCasos(prisma, [caso(subscriptionId)])) return true
-  // La llave de la suscripción ya existe. La MISMA factura (reentrega, reintento del cron o el caso de la cancelación automática, que
-  // guarda la misma factura) no duplica; OTRA factura pagada de esa suscripción es otro dinero y abre el suyo (Codex r1 #3).
-  const previo = await prisma.moneyAnomaly.findUnique({
-    where: { stripeEventId_category: { stripeEventId: subscriptionId, category: CATEGORIA_CANCELADA_CON_PAGO_RECUPERADO } },
-    select: { observedState: true },
-  })
-  if ((previo?.observedState as { facturaId?: string } | null)?.facturaId !== invoice.id)
-    await abrirCasos(prisma, [caso(`${subscriptionId}:${invoice.id}`)])
+  const anterior = vigente.ultimaFactura && invoice.id !== vigente.ultimaFactura
+  await abrirCasos(prisma, [caso(anterior ? `${subscriptionId}:${invoice.id}` : subscriptionId)])
   return true
 }
 

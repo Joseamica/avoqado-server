@@ -18,7 +18,7 @@ jest.mock('@/services/stripe.service', () => ({
   suscripcionVendeElPlan: jest.fn().mockResolvedValue(true),
   entregarSuscripcionDePlan: jest.fn().mockResolvedValue(null),
   suscripcionVigente: jest.fn(),
-  stripe: { invoices: { retrieve: jest.fn() } },
+  stripe: { invoices: { list: jest.fn() } },
 }))
 jest.mock('@/utils/prismaClient', () => ({
   __esModule: true,
@@ -29,7 +29,7 @@ jest.mock('@/utils/prismaClient', () => ({
     venue: { findUnique: jest.fn(), findFirst: jest.fn(), update: jest.fn() },
     hybridBillingOperation: { findFirst: jest.fn().mockResolvedValue(null) },
     onboardingProgress: { findFirst: jest.fn().mockResolvedValue(null), findUnique: jest.fn(), updateMany: jest.fn() },
-    moneyAnomaly: { createMany: jest.fn(), findUnique: jest.fn() },
+    moneyAnomaly: { createMany: jest.fn() },
   },
 }))
 jest.mock('@/communication/sockets', () => ({
@@ -59,7 +59,13 @@ const factura = {
   billing_reason: 'subscription_cycle',
   status_transitions: { paid_at: TERMINO + 3600 }, // la pagó una hora después
 } as unknown as Stripe.Invoice
-const cancelada = { status: 'canceled', trialEnd: null, terminadaEn: new Date(TERMINO * 1000), metadata: { venueId: 'v1' } }
+const cancelada = {
+  status: 'canceled',
+  trialEnd: null,
+  terminadaEn: new Date(TERMINO * 1000),
+  ultimaFactura: 'in_abierta', // la renovación que la cancelación automática dejó abierta
+  metadata: { venueId: 'v1' },
+}
 
 const vf = prisma.venueFeature.findFirst as jest.Mock
 const venueUnico = prisma.venue.findUnique as jest.Mock
@@ -236,7 +242,7 @@ describe('con la fila todavía ligada (aviso antes de que el trabajo la limpie, 
   })
 })
 
-describe('el otro orden: el pago se procesó con la fila «sana» y el borrado llega después (Codex r1 #2)', () => {
+describe('el otro orden: el pago se procesó con la fila «sana» y el borrado llega después (Codex r1 #2 y r2 #1)', () => {
   const borrada = {
     id: 'sub_cancelada',
     status: 'canceled',
@@ -244,7 +250,8 @@ describe('el otro orden: el pago se procesó con la fila «sana» y el borrado l
     latest_invoice: 'in_abierta',
     metadata: { venueId: 'v1' },
   } as unknown as Stripe.Subscription
-  const retrieve = stripe.invoices.retrieve as jest.Mock
+  const lista = stripe.invoices.list as jest.Mock
+  const pagadaAntes = { ...factura, id: 'in_del_mes', status: 'paid', status_transitions: { paid_at: TERMINO - 86_400 } }
 
   beforeEach(() => {
     ;(prisma.venueFeature.findMany as jest.Mock).mockResolvedValue([
@@ -253,18 +260,27 @@ describe('el otro orden: el pago se procesó con la fila «sana» y el borrado l
     ;(prisma.venueFeature.updateMany as jest.Mock).mockResolvedValue({ count: 1 })
   })
 
-  it('🔴 al aplicar el borrado, su última factura pagada DESPUÉS de terminar abre el caso, con el negocio de la fila', async () => {
-    retrieve.mockResolvedValue({ ...factura, status: 'paid' })
+  it('🔴 al aplicar el borrado, una factura pagada DESPUÉS de terminar abre el caso, con el negocio de la fila', async () => {
+    lista.mockResolvedValue({ data: [{ ...factura, status: 'paid' }, pagadaAntes] })
 
     await handleSubscriptionDeleted(borrada)
 
-    expect(retrieve).toHaveBeenCalledWith('in_abierta')
+    expect(lista).toHaveBeenCalledWith({ subscription: 'sub_cancelada', status: 'paid', limit: 100 })
     expect(prisma.venueFeature.updateMany).toHaveBeenCalled() // el borrado sigue apagando la fila
+    expect(createMany).toHaveBeenCalledTimes(1) // la del mes (pagada antes) no
     expect(casoAbierto().data[0]).toMatchObject({ stripeEventId: 'sub_cancelada', venueId: 'v-fila' })
   })
 
-  it('la última factura todavía abierta (la cancelación automática de siempre): sin caso', async () => {
-    retrieve.mockResolvedValue({ ...factura, status: 'open', amount_paid: 0 })
+  it('🔴 una factura ANTERIOR a la última, pagada después de terminar, también abre el suyo (Codex r2 #1)', async () => {
+    lista.mockResolvedValue({ data: [{ ...factura, id: 'in_vieja', status: 'paid' }] })
+
+    await handleSubscriptionDeleted(borrada)
+
+    expect(casoAbierto().data[0]).toMatchObject({ stripeEventId: 'sub_cancelada:in_vieja', venueId: 'v-fila' })
+  })
+
+  it('sólo facturas pagadas antes de terminar (cancelar tras pagar el mes, o la cancelación automática con la suya abierta): sin caso', async () => {
+    lista.mockResolvedValue({ data: [pagadaAntes] })
 
     await handleSubscriptionDeleted(borrada)
 
@@ -272,43 +288,26 @@ describe('el otro orden: el pago se procesó con la fila «sana» y el borrado l
     expect(createMany).not.toHaveBeenCalled()
   })
 
-  it('la última factura pagada ANTES de terminar (cancelar tras pagar el mes): sin caso', async () => {
-    retrieve.mockResolvedValue({ ...factura, status: 'paid', status_transitions: { paid_at: TERMINO - 86_400 } })
-
-    await handleSubscriptionDeleted(borrada)
-
-    expect(createMany).not.toHaveBeenCalled()
-  })
-
-  it('un borrado sin factura (prueba que terminó sin cobrar): ni pregunta a Stripe', async () => {
+  it('un borrado sin ninguna factura: ni pregunta a Stripe', async () => {
     await handleSubscriptionDeleted({ ...borrada, latest_invoice: null } as unknown as Stripe.Subscription)
 
-    expect(retrieve).not.toHaveBeenCalled()
+    expect(lista).not.toHaveBeenCalled()
     expect(createMany).not.toHaveBeenCalled()
   })
 })
 
-describe('la llave es la suscripción: la misma factura no duplica, OTRA factura sí abre la suya (Codex r1 #3)', () => {
-  const anomaliaPrevia = prisma.moneyAnomaly.findUnique as jest.Mock
-
-  it('la misma factura otra vez (reentrega, el cron o el caso de la cancelación automática): no abre otro', async () => {
-    createMany.mockResolvedValue({ count: 0 })
-    anomaliaPrevia.mockResolvedValue({ observedState: { facturaId: 'in_abierta' } })
-
+describe('la llave: la de la suscripción para su ÚLTIMA factura (la del job); una anterior lleva la suya (Codex r1 #3 y r2 #2)', () => {
+  it('la última factura usa la llave de la suscripción: la misma que el caso de la cancelación automática, no se duplica', async () => {
     await correr()
 
-    expect(createMany).toHaveBeenCalledTimes(1)
+    expect(casoAbierto().data[0].stripeEventId).toBe('sub_cancelada')
   })
 
-  it('🔴 otra factura pagada de la misma suscripción: abre su propio caso, con la factura en la llave', async () => {
-    createMany.mockResolvedValue({ count: 0 }) // la llave de la suscripción ya existe (con la otra factura)
-    anomaliaPrevia.mockResolvedValue({ observedState: { facturaId: 'in_la_primera' } })
+  it('🔴 una factura anterior lleva `suscripción:factura`: no le gana la llave al caso que sólo el job puede abrir', async () => {
+    await correr({ ...factura, id: 'in_vieja' } as Stripe.Invoice)
 
-    await correr()
-
-    expect(createMany).toHaveBeenCalledTimes(2)
-    expect(createMany.mock.calls[1][0].data[0]).toMatchObject({ stripeEventId: 'sub_cancelada:in_abierta', venueId: 'v1' })
-    expect(createMany.mock.calls[1][0].data[0].amount.toString()).toBe('1158.84')
+    expect(casoAbierto().data[0]).toMatchObject({ stripeEventId: 'sub_cancelada:in_vieja', venueId: 'v1' })
+    expect(casoAbierto().data[0].amount.toString()).toBe('1158.84')
   })
 })
 
