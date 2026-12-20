@@ -353,9 +353,9 @@ export async function deactivateVenuePlan(venueId: string, actorId: string): Pro
     return { auditData: {} }
   })
   // hz:e0fc2249:D3: sin plan, el equipo vuelve al tope de Gratis (el recorte de siempre; nada si otro plan cubre, cabe o es demo). Ya
-  // guardado el apagado y fuera de su transacción: toma sus propios candados. Si falla, lo repite el trabajo de las 2:00.
+  // guardado el apagado y fuera de su transacción: toma sus propios candados. Si falla, lo repite la revisión de las 2:00 (8 noches).
   await recortarTrasPlanClasico(venueId).catch(error =>
-    logger.error('❌ Desactivar plan: no se pudo aplicar el tope de usuarios de Gratis; lo repite el trabajo de las 2:00', {
+    logger.error('❌ Desactivar plan: no se pudo aplicar el tope de usuarios de Gratis; lo repite la revisión de las 2:00', {
       venueId,
       error: error instanceof Error ? error.message : 'Unknown error',
     }),
