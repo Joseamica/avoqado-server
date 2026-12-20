@@ -317,8 +317,9 @@ describe('hz:e0fc2249:D3 · la marca «falta revisar el equipo» y su recorte', 
     const reciente = conPeriodo(new Date(AHORA.getTime() - 3 * 24 * HORA - 2 * HORA))
     expect((await correrCon(reciente)).resultado.espera).toBe('COBERTURA_RECIENTE')
     expect((reciente.hybridContract.findMany.mock.calls[0][0] as any).where.OR).toContainEqual({ planId: { not: null }, endedAt: null })
-    // Terminó hace 10 días: ya no espera a nadie.
-    expect((await correrCon(conPeriodo(new Date(AHORA.getTime() - 13 * 24 * HORA)))).resultado.espera).toBeNull()
+    // Perdió su cobertura hace 10 días y su barrido sigue sin cerrarlo: su renovación puede entregarse todavía, sigue esperando (r8 #1;
+    // desde el día 3 la revisión lo avisa como error).
+    expect((await correrCon(conPeriodo(new Date(AHORA.getTime() - 13 * 24 * HORA)))).resultado.espera).toBe('CONTRATO_POR_CERRAR')
   })
 
   it('🔴 una entrega que confirmó mientras se leía cambió el tope: no recorta con el de antes y la marca se queda (Codex D3 r6 #2)', async () => {
@@ -329,27 +330,40 @@ describe('hz:e0fc2249:D3 · la marca «falta revisar el equipo» y su recorte', 
     expect(tx.venue.updateMany).not.toHaveBeenCalled()
   })
 
-  it('🔴 un contrato v2 sin cerrar que no es el que manda espera a su barrido, también bajo una cortesía local (Codex D3 r6 #3, r7 #3)', async () => {
-    const hybridContract = { findMany: jest.fn().mockResolvedValue([]), findFirst: jest.fn().mockResolvedValue({ id: 'cv2' }) }
-    expect((await correrCon({ hybridContract })).resultado.espera).toBe('CONTRATO_POR_CERRAR')
-    expect(hybridContract.findFirst.mock.calls[0][0].where).toEqual({ venueId, planId: { not: null }, endedAt: null })
-    // Manda una cortesía local: el v2 sin cerrar sigue esperando (no se excluye nada).
+  it('🔴 un contrato v2 sin cerrar, que no manda y ya perdió su cobertura, espera a su barrido; uno sano no frena (Codex D3 r6 #3, r7 #3, r8 #1)', async () => {
+    const v2 = (fin: Date | null) => ({
+      hybridContract: {
+        findMany: jest
+          .fn()
+          // La primera lectura es la de «cobertura perdida hace < 1 día» (sin nada); la segunda, la de los v2 sin cerrar.
+          .mockResolvedValueOnce([])
+          .mockResolvedValueOnce([{ stripeSubscriptionId: 'sub_v2' }]),
+      },
+      hybridPaymentPeriod: {
+        groupBy: jest.fn().mockResolvedValue(fin ? [{ stripeSubscriptionId: 'sub_v2', _max: { endsAt: fin } }] : []),
+      },
+    })
+    // Su último periodo + 3 días de gracia ya pasó (hace 5 días): renovación por entregar → espera.
+    const vencido = v2(new Date(AHORA.getTime() - 8 * 24 * HORA))
+    expect((await correrCon(vencido)).resultado.espera).toBe('CONTRATO_POR_CERRAR')
+    expect(vencido.hybridContract.findMany.mock.calls[1][0].where).toEqual({ venueId, planId: { not: null }, endedAt: null })
+    // Sano: su periodo cubre hoy (bajo una cortesía local que manda) → no frena.
     ;(topeYContrato as jest.Mock).mockResolvedValue({ cap: 2, nuevo: { fuente: 'LOCAL', contratoId: 'clocal' } })
-    const conLocal = { findMany: jest.fn().mockResolvedValue([]), findFirst: jest.fn().mockResolvedValue({ id: 'cv2' }) }
-    const tx = { ...txBase(), hybridContract: conLocal } as any
+    const sano = v2(new Date(AHORA.getTime() + 20 * 24 * HORA))
+    const tx = { ...txBase(), ...sano } as any
     ;(executeSeatReconciliation as jest.Mock).mockImplementation(async (_v, o) =>
       (await o.noTodavia(tx, AHORA, null, { tope: 2, contratoId: 'clocal' })) ? 0 : 2,
     )
-    expect((await recortarTrasPlanClasico(venueId)).espera).toBe('CONTRATO_POR_CERRAR')
+    expect(await recortarTrasPlanClasico(venueId)).toEqual({ apagados: 2, espera: null })
     // Manda el propio v2: se excluye a sí mismo de la búsqueda.
     ;(topeYContrato as jest.Mock).mockResolvedValue({ cap: 2, nuevo: { fuente: 'HIBRIDO', contratoId: 'cv2' } })
-    const elQueManda = { findMany: jest.fn().mockResolvedValue([]), findFirst: jest.fn().mockResolvedValue(null) }
+    const elQueManda = { findMany: jest.fn().mockResolvedValue([]) }
     const tx2 = { ...txBase(), hybridContract: elQueManda } as any
     ;(executeSeatReconciliation as jest.Mock).mockImplementation(async (_v, o) =>
       (await o.noTodavia(tx2, AHORA, null, { tope: 2, contratoId: 'cv2' })) ? 0 : 2,
     )
     expect(await recortarTrasPlanClasico(venueId)).toEqual({ apagados: 2, espera: null })
-    expect(elQueManda.findFirst.mock.calls[0][0].where).toEqual({ venueId, planId: { not: null }, endedAt: null, id: { not: 'cv2' } })
+    expect(elQueManda.findMany.mock.calls[1][0].where).toEqual({ venueId, planId: { not: null }, endedAt: null, id: { not: 'cv2' } })
   })
 
   it('🔴 el mismo número de tope pero de OTRO contrato: no recorta con la elección de antes (Codex D3 r7 #2)', async () => {

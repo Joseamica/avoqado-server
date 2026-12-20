@@ -277,17 +277,31 @@ async function quienDecideTodavia(
   // aquí. Si cambió el número o quién lo da, esta vuelta no recorta con lo de antes; la siguiente lee lo nuevo.
   const { cap, nuevo } = await topeYContrato(venueId, tx, despues)
   if (cap !== aplica.tope || (nuevo?.contratoId ?? null) !== aplica.contratoId) return 'OTRO_PLAN_CONFIRMANDO'
-  // Un contrato v2 sin cerrar que no es el que manda: su barrido todavía puede entregar una renovación pagada (Codex r6 #3, r7 #3).
-  const sinCerrar = await tx.hybridContract.findFirst({
+  // Un contrato v2 sin cerrar que no es el que manda y ya perdió su cobertura (último periodo + gracia): su barrido todavía puede
+  // entregar una renovación pagada (Codex r6 #3, r7 #3). Uno sano (su periodo cubre hoy, p. ej. bajo una cortesía que manda) no
+  // frena (r8 #1).
+  const sinCerrar = await tx.hybridContract.findMany({
     where: {
       venueId,
       planId: { not: null },
       endedAt: null,
       ...(nuevo?.fuente === 'HIBRIDO' && nuevo.contratoId ? { id: { not: nuevo.contratoId } } : {}),
     },
-    select: { id: true },
+    select: { stripeSubscriptionId: true },
+    take: 50,
   })
-  return sinCerrar ? 'CONTRATO_POR_CERRAR' : null
+  if (!sinCerrar.length) return null
+  const ultimos = await tx.hybridPaymentPeriod.groupBy({
+    by: ['stripeSubscriptionId'],
+    where: { venueId, stripeSubscriptionId: { in: [...new Set(sinCerrar.map(c => c.stripeSubscriptionId))] } },
+    _max: { endsAt: true },
+  })
+  const ultimo = new Map(ultimos.map(u => [u.stripeSubscriptionId, u._max.endsAt]))
+  const porRenovar = sinCerrar.some(c => {
+    const fin = ultimo.get(c.stripeSubscriptionId)
+    return !fin || masGracia(fin) <= despues
+  })
+  return porRenovar ? 'CONTRATO_POR_CERRAR' : null
 }
 
 const PAGINA_DE_PENDIENTES = 200
