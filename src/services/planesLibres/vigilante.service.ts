@@ -174,13 +174,14 @@ async function perdioCoberturaHaceMenosDeUnDia(db: Db, venueId: string, ahora: D
 }
 
 /**
- * hz:e0fc2249:D3: el recorte cuando termina un plan clásico SIN Stripe (la prueba de Soporte vence, «Desactivar plan», una cortesía o
- * la función que se apaga): el de siempre, con las mismas esperas que el vigilante. Una demo no (D8 parada 12) y, con una cobertura
- * perdida hace menos de un día, todavía no (una renovación del Básico o de un contrato puede estar por confirmarse). Cuántos apagó.
+ * hz:e0fc2249:D3: el recorte cuando termina un plan clásico SIN Stripe (la prueba de Soporte vence, «Desactivar plan»): el de siempre,
+ * con las esperas del vigilante. Una demo no (D8 parada 12). Un negocio con contratos nuevos tampoco: ahí manda el vigilante, que
+ * espera a que su contrato cierre (Codex D3 r2 #2). Y si su Básico terminó hace menos de un día, todavía no: su renovación puede estar
+ * por confirmarse (r1 #2; la retoma el barrido del Básico). Cuántos apagó.
  */
 export async function recortarTrasPlanClasico(venueId: string): Promise<number> {
-  const negocio = await prisma.venue.findUnique({ where: { id: venueId }, select: { status: true } })
-  if (!negocio || DEMO_VENUE_STATUSES.includes(negocio.status)) return 0
+  const negocio = await prisma.venue.findUnique({ where: { id: venueId }, select: { status: true, conContratosNuevos: true } })
+  if (!negocio || negocio.conContratosNuevos || DEMO_VENUE_STATUSES.includes(negocio.status)) return 0
   return executeSeatReconciliation(venueId, { noTodavia: (tx, despues) => perdioCoberturaHaceMenosDeUnDia(tx, venueId, despues) })
 }
 

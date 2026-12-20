@@ -562,72 +562,46 @@ describe('hz:e0fc2249:D2 · al cancelar un plan, el job aplica el tope de usuari
   })
 })
 
-describe('hz:e0fc2249:D3 · un plan sin Stripe que terminó (prueba de Soporte vencida, «Desactivar plan») recorta al equipo', () => {
-  /** La lectura del barrido: filas de plan apagadas, sin Stripe y con fin reciente. */
-  const esElBarrido = (args: any) => args?.where?.active === false && args?.where?.stripeSubscriptionId === null
-  const conTerminados = (filas: Array<{ venueId: string }>) =>
-    (prisma.venueFeature.findMany as jest.Mock).mockImplementation(async (args: any) => (esElBarrido(args) ? filas : []))
+describe('hz:e0fc2249:D3 · una prueba de plan sin Stripe que vence (la que dio Soporte) recorta al equipo al tope de Gratis', () => {
+  const pruebaDePlan = { ...trialVencido, feature: { id: 'f8', code: 'PLAN_PRO', name: 'Plan Avoqado Pro' } }
+  const conVencidas = (filas: unknown[]) =>
+    (prisma.venueFeature.findMany as jest.Mock).mockImplementation(async (args: any) =>
+      args?.where?.stripeSubscriptionId === null ? filas : [],
+    )
 
-  it('🔴 recorta al equipo de cada negocio cuyo plan local terminó, después de apagar las pruebas vencidas', async () => {
-    const leidas: any[] = []
-    ;(prisma.venueFeature.findMany as jest.Mock).mockImplementation(async (args: any) => {
-      leidas.push(args)
-      if (esElBarrido(args)) return [{ venueId: 'v1' }, { venueId: 'v2' }]
-      return args?.where?.stripeSubscriptionId === null
-        ? [{ ...trialVencido, feature: { id: 'f8', code: 'PLAN_PRO', name: 'Plan Avoqado Pro' } }]
-        : []
-    })
+  it('🔴 recorta DESPUÉS de apagar la fila y antes del correo', async () => {
+    conVencidas([pruebaDePlan])
 
     await new SubscriptionCancellationJob().runNow()
 
-    expect(mockRecorte.mock.calls).toEqual([['v1'], ['v2']])
-    // Después de apagar la prueba vencida: sin eso el tope todavía sería ilimitado.
+    expect(mockRecorte.mock.calls).toEqual([['v1']])
     const apagado = updateMany().mock.invocationCallOrder[updateMany().mock.calls.findIndex(([a]: any[]) => a?.data?.active === false)]
     expect(apagado).toBeLessThan(mockRecorte.mock.invocationCallOrder[0])
-    const barrido = leidas.find(esElBarrido)
-    expect(barrido.where).toEqual(
-      expect.objectContaining({
-        active: false,
-        stripeSubscriptionId: null,
-        // Por cuándo se escribió, no por su fin: una prueba acortada a una fecha vieja también entra (Codex D3 r1 #3).
-        updatedAt: expect.objectContaining({ gt: expect.any(Date), lte: expect.any(Date) }),
-        feature: { code: { in: ['PLAN_PRO', 'PLAN_PREMIUM'] } },
-      }),
-    )
-    expect(barrido.where.endDate).toBeUndefined()
-    // Un negocio por fila, con tope.
-    expect(barrido.distinct).toEqual(['venueId'])
-    expect(barrido.take).toEqual(expect.any(Number))
+    expect(mockRecorte.mock.invocationCallOrder[0]).toBeLessThan(mockTrialEmail.mock.invocationCallOrder[0])
   })
 
-  it('si un negocio falla, se registra y los demás siguen (la noche siguiente se repite: es repetible)', async () => {
-    conTerminados([{ venueId: 'v1' }, { venueId: 'v2' }])
+  it('una prueba de otra función (no un plan) no toca al equipo', async () => {
+    conVencidas([trialVencido])
+
+    await new SubscriptionCancellationJob().runNow()
+
+    expect(mockRecorte).not.toHaveBeenCalled()
+  })
+
+  it('si el recorte falla, se registra y el correo sale igual', async () => {
+    conVencidas([pruebaDePlan])
     mockRecorte.mockRejectedValueOnce(new Error('la base no contesta'))
     const logger = (await import('@/config/logger')).default
 
     await new SubscriptionCancellationJob().runNow()
 
-    expect(mockRecorte.mock.calls).toEqual([['v1'], ['v2']])
     expect(logger.error).toHaveBeenCalledWith(expect.stringContaining('tope de usuarios'), expect.objectContaining({ venueId: 'v1' }))
+    expect(mockTrialEmail).toHaveBeenCalled()
   })
 
-  it('🔴 recorre todas las páginas en la misma pasada (Codex D3 r1 #5)', async () => {
-    const pagina1 = Array.from({ length: 200 }, (_, i) => ({ venueId: `cv${String(i).padStart(3, '0')}` }))
-    const lecturas: any[] = []
-    ;(prisma.venueFeature.findMany as jest.Mock).mockImplementation(async (args: any) => {
-      if (!esElBarrido(args)) return []
-      lecturas.push(args)
-      return args.where.venueId ? [{ venueId: 'cv999' }] : pagina1
-    })
-
-    await new SubscriptionCancellationJob().runNow()
-
-    expect(mockRecorte).toHaveBeenCalledTimes(201)
-    expect(lecturas[1].where.venueId).toEqual({ gt: 'cv199' })
-  })
-
-  it('sin planes terminados no recorta a nadie', async () => {
-    conTerminados([])
+  it('si la fila cambió desde la lectura (¿se compró?), no recorta', async () => {
+    conVencidas([pruebaDePlan])
+    updateMany().mockResolvedValue({ count: 0 })
 
     await new SubscriptionCancellationJob().runNow()
 

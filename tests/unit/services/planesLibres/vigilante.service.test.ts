@@ -231,6 +231,12 @@ describe('hz:e0fc2249:D3 · recortarTrasPlanClasico (un plan clásico sin Stripe
     expect(executeSeatReconciliation).toHaveBeenCalledWith(venueId, { noTodavia: expect.any(Function) })
   })
 
+  it('🔴 un negocio con contratos nuevos lo cuida el vigilante (Codex D3 r2 #2)', async () => {
+    prismaMock.venue.findUnique.mockResolvedValue({ status: 'ACTIVE', conContratosNuevos: true } as never)
+    expect(await recortarTrasPlanClasico(venueId)).toBe(0)
+    expect(executeSeatReconciliation).not.toHaveBeenCalled()
+  })
+
   it('🔴 una demo no se recorta (Codex D3 r1 #1)', async () => {
     prismaMock.venue.findUnique.mockResolvedValue({ status: 'LIVE_DEMO' } as never)
     expect(await recortarTrasPlanClasico(venueId)).toBe(0)
