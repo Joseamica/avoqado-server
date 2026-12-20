@@ -150,6 +150,35 @@ export async function getDowngradePreview(venueId: string, tope: number | null =
 }
 
 /**
+ * Planes libres B2-S2 (Codex d3 plan r3 H7, spec §3.3): «quién se queda» al pasar a Gratis desde un plan libre («Quitar tarjeta»). Se
+ * valida como {@link scheduleDowngradeToFree} (tope de Gratis, la dueña siempre) y se guarda en `pendingSeatReconciliation` para el
+ * recorte de `scheduledFor` (el vigilante la aplica y la ignora si después manda otro plan). Con el equipo dentro del tope no hay qué
+ * elegir y no guarda nada. Corre dentro de la transacción de quien llama: un error la deshace.
+ */
+export async function guardarQuienSeQueda(
+  db: Prisma.TransactionClient,
+  venueId: string,
+  keepStaffVenueIds: string[],
+  scheduledFor: Date | null,
+): Promise<void> {
+  const keep = Array.from(new Set(keepStaffVenueIds))
+  const [rows, owner, currentActive] = await Promise.all([
+    getCapCountingStaffVenues(venueId, db),
+    findOwnerStaffVenue(venueId),
+    getActiveSeatCount(venueId),
+  ])
+  if (currentActive <= DOWNGRADE_CAP) return
+  const error = await errorDeSeleccion(keep, DOWNGRADE_CAP, new Set(rows.map(r => r.id)), owner?.id ?? null)
+  if (error) throw new BadRequestError(error)
+  const pending: PendingSeatReconciliation = {
+    keepStaffVenueIds: keep,
+    scheduledFor: scheduledFor?.toISOString() ?? '',
+    createdAt: new Date().toISOString(),
+  }
+  await db.venue.update({ where: { id: venueId }, data: { pendingSeatReconciliation: pending as unknown as object } })
+}
+
+/**
  * Why this "who stays" selection can't be used, or null when it can — against the DESTINATION's cap (planes libres B3: a
  * plan of 3 accepts 3 even though Free is 2). Messages surface raw to the owner. `aGratis`: whether the destination IS Free
  * (by default, a cap of 2, as today); a paid v2 plan passes `false` so a cap of 2 reads «tu nuevo plan» (ola r7 ronda 1, M2).

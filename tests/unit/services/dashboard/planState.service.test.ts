@@ -665,6 +665,7 @@ describe('E9 · Tu plan con la tarjeta guardada', () => {
       return {
         tipo: 'APUNTE',
         id: a.id,
+        revision: a.revision,
         planId: a.planId,
         ofertaNumero: null,
         intervalo: a.intervalo,
@@ -680,6 +681,7 @@ describe('E9 · Tu plan con la tarjeta guardada', () => {
     mockObligacion.mockResolvedValue({
       tipo: 'SUSCRIPCION',
       id: 'chibrido0000000000000001',
+      revision: 1,
       planId: 'PRO',
       ofertaNumero: 4,
       intervalo: 'YEARLY',
@@ -765,6 +767,9 @@ describe('E9 · Tu plan con la tarjeta guardada', () => {
     // Ola E r4: lo que autorizó pagar, para que el panel lo diga aparte de lo que usa hoy (B2).
     expect(e.obligacion).toEqual({
       tipo: 'APUNTE',
+      // B2-S2 (Codex d3 plan r1 #2): su identidad, la que «Quitar tarjeta» manda de vuelta.
+      id: 'capunte00000000000000001',
+      revision: 1,
       planId: 'PRO',
       planName: 'Pro',
       intervalo: 'MONTHLY',

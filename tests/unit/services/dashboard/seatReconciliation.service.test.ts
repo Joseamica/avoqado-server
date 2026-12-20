@@ -62,6 +62,7 @@ import {
   getVenueSeatStatus,
   assertKeepSelection,
   ajustarEquipoEn,
+  guardarQuienSeQueda,
 } from '@/services/dashboard/seatReconciliation.service'
 
 const cancelPlanMock = planState.cancelPlan as jest.Mock
@@ -134,6 +135,24 @@ describe('seatReconciliation.service', () => {
       expect(await getDowngradePreview('venue_1', 3)).toMatchObject({ required: false, cap: 3, keepMax: 3, currentActive: 3 })
       expect(await getDowngradePreview('venue_1', 2)).toMatchObject({ required: true, cap: 2, keepMax: 2 })
       expect(await getDowngradePreview('venue_1', null)).toMatchObject({ required: false, cap: 3, keepMax: 3, currentActive: 3 })
+    })
+
+    it('B2-S2 (r3 H7): guardarQuienSeQueda valida contra Gratis, guarda la selección con su fecha y, si caben todos, no guarda nada', async () => {
+      prismaMock.staffVenue.findMany.mockResolvedValue([sv('o', StaffRole.OWNER), sv('a', StaffRole.MANAGER), sv('b', StaffRole.WAITER)])
+      prismaMock.staffVenue.findFirst.mockResolvedValue({ id: 'o', staffId: 'staff_o' })
+      const cuando = new Date('2027-01-07T18:00:00.000Z')
+      activeCountMock.mockResolvedValue(2)
+      await guardarQuienSeQueda(prismaMock as any, 'venue_1', ['o', 'a'], cuando)
+      expect(prismaMock.venue.update).not.toHaveBeenCalled()
+      activeCountMock.mockResolvedValue(3)
+      await expect(guardarQuienSeQueda(prismaMock as any, 'venue_1', ['a', 'b'], cuando)).rejects.toMatchObject({ statusCode: 400 })
+      await expect(guardarQuienSeQueda(prismaMock as any, 'venue_1', ['o', 'a', 'b'], cuando)).rejects.toMatchObject({ statusCode: 400 })
+      expect(prismaMock.venue.update).not.toHaveBeenCalled()
+      await guardarQuienSeQueda(prismaMock as any, 'venue_1', ['o', 'a', 'o'], cuando)
+      expect(prismaMock.venue.update).toHaveBeenCalledWith({
+        where: { id: 'venue_1' },
+        data: { pendingSeatReconciliation: expect.objectContaining({ keepStaffVenueIds: ['o', 'a'], scheduledFor: cuando.toISOString() }) },
+      })
     })
 
     it('maps lastLoginAt → lastActiveAt ISO (null when never logged in)', async () => {

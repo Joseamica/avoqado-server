@@ -725,6 +725,8 @@ export interface ObligacionDeCobro {
   tipo: 'SUSCRIPCION' | 'APUNTE'
   /** El contrato o el apunte. */
   id: string
+  /** B2-S2: la revisión del contrato o del apunte; con `id`, «Quitar tarjeta» quita sólo la obligación que vio la dueña. */
+  revision: number
   planId: string
   ofertaNumero: number | null
   intervalo: 'MONTHLY' | 'YEARLY' | null
@@ -837,6 +839,7 @@ async function obligacionDe(
       where: { id: sub.id, venueId },
       select: {
         paidThrough: true,
+        revision: true,
         publication: { select: { definition: true } },
         venue: { select: { timezone: true } },
         purchase: {
@@ -879,6 +882,7 @@ async function obligacionDe(
       obligacion: {
         tipo: 'SUSCRIPCION',
         id: sub.id,
+        revision: c.revision,
         planId: sub.planId,
         ofertaNumero: sub.ofertaNumero,
         intervalo,
@@ -904,6 +908,7 @@ async function apunteQueCobra(venueId: string, vence: LoQueVence, ahora: Date, d
   const base = {
     tipo: 'APUNTE' as const,
     id: apunte.id,
+    revision: apunte.revision,
     planId: apunte.planId,
     ofertaNumero: apunte.ofertaNumero,
     intervalo: apunte.intervalo === 'YEARLY' ? ('YEARLY' as const) : ('MONTHLY' as const),

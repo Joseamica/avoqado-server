@@ -501,6 +501,7 @@ describe('estadoDelPlan (ola E r4): lo que usa hoy y lo que autorizó pagar, de 
   // Ola r5 (A): la suscripción que cobra es la de una compra pagada que nadie canceló en sus 3 días.
   const contratoPagado = (o: Record<string, unknown> = {}) => ({
     paidThrough: null,
+    revision: 7,
     publication: { definition: { terms: { interval: 'MONTHLY' } } },
     venue: { timezone: 'America/Mexico_City' },
     purchase: { status: 'COMPLETED', operations: [] },
@@ -523,6 +524,7 @@ describe('estadoDelPlan (ola E r4): lo que usa hoy y lo que autorizó pagar, de 
       estado: 'AL_DIA',
     })
     expect(e.obligacion?.apunte?.revision).toBe(3)
+    expect(e.obligacion?.revision).toBe(3)
     // Y con una cortesía MÁS CORTA, la fecha es la de su propia cobertura: la cortesía sólo la mueve.
     prismaMock.contratoLocal.findMany.mockResolvedValue([prueba({ endsAt: ENE_20 }), cortesiaPremium({ endsAt: ENE_14 })])
     expect((await estadoDelPlan(v, ENE_13)).obligacion).toMatchObject({ planId: 'BASICO_2', seCobraEl: ENE_20 })
@@ -549,6 +551,8 @@ describe('estadoDelPlan (ola E r4): lo que usa hoy y lo que autorizó pagar, de 
     expect(hoy.obligacion).toMatchObject({
       tipo: 'SUSCRIPCION',
       id: 'chybrid0000000000000000001',
+      // B2-S2: la revisión del contrato, para que «Quitar tarjeta» quite la que vio la dueña.
+      revision: 7,
       planId: 'BASICO_2',
       intervalo: 'MONTHLY',
       seCobraEl: ENE_14,

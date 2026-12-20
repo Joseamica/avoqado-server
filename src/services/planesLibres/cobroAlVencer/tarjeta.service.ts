@@ -16,6 +16,7 @@
  *
  * Stripe nunca dentro de una transacción ni con un candado tomado; cada cambio deja su ActivityLog.
  */
+import { guardarQuienSeQueda } from '@/services/dashboard/seatReconciliation.service'
 import type { CobroAlVencer, Prisma, PrismaClient } from '@prisma/client'
 import type Stripe from 'stripe'
 import prisma from '@/utils/prismaClient'
@@ -366,8 +367,18 @@ type Camino =
   | { tipo: 'NADA' }
 
 /** «Quitar tarjeta» (E7): siempre sube la revisión, aunque no haya apunte (R37); el camino se elige dentro del candado (R12). */
-export async function quitarTarjeta(venueId: string, staffId: string): Promise<{ mensaje: string; quitada: boolean }> {
+export async function quitarTarjeta(
+  venueId: string,
+  staffId: string,
+  c: { obligacionId?: string; revision?: number; keepStaffVenueIds?: string[] } = {},
+): Promise<{ mensaje: string; quitada: boolean }> {
   const ahora = new Date()
+  // B2-S2 (Codex d3 plan r1 #2, r3 H3): con `obligacionId` y `revision`, sólo se quita la obligación que vio la dueña; se compara con la
+  // del CAMINO elegido, antes de escribir nada. Sin ellos, como antes (apps y MCP viejos).
+  const laQueVio = (id: string | null | undefined, revision: number | null | undefined) => {
+    if (c.obligacionId !== undefined && (c.obligacionId !== id || c.revision !== revision))
+      throw new ConflictError('Tu tarjeta o tu plan cambiaron después. Revisa tu plan y vuelve a intentarlo.', 'CONFIRMACION_VIEJA')
+  }
   const { camino, fin, zona } = await conLosCandados(venueId, async tx => {
     const venue = await tx.venue.update({
       where: { id: venueId },
@@ -396,9 +407,11 @@ export async function quitarTarjeta(venueId: string, staffId: string): Promise<{
     if (purchaseId) {
       const apunteId = abierta?.cobroAlVencerId ?? vivo?.id ?? fallo?.id ?? null
       const apunte = apunteId ? await tx.cobroAlVencer.findFirst({ where: { id: apunteId, venueId } }) : null
+      laQueVio(apunte?.id, apunte?.revision)
       camino = { tipo: 'COMPRA', purchaseId, apunteId, tarjeta: apunte?.stripePaymentMethodId ?? null }
     } else if (vivo ?? fallo) {
       const apunte = (vivo ?? fallo)!
+      laQueVio(apunte.id, apunte.revision)
       await tx.cobroAlVencer.update({ where: { id: apunte.id }, data: { estado: 'QUITADO', revision: { increment: 1 } } })
       camino = { tipo: 'APUNTE', tarjeta: apunte.stripePaymentMethodId }
     } else {
@@ -407,6 +420,7 @@ export async function quitarTarjeta(venueId: string, staffId: string): Promise<{
         select: { id: true, revision: true, purchaseId: true, stripeSubscriptionId: true, paidThrough: true },
         orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
       })
+      laQueVio(contrato?.id, contrato?.revision)
       // Su periodo ya terminó (la renovación no se cobró): `cancelHybridContract` no la cubre (HYBRID_RENEWAL_PENDING); se cierra como
       // en el corte (E9, spec ~328).
       camino = !contrato
@@ -420,6 +434,10 @@ export async function quitarTarjeta(venueId: string, staffId: string): Promise<{
             }
           : { tipo: 'CONTRATO', contractId: contrato.id, revision: contrato.revision }
     }
+    // B2-S2 (Codex d3 plan r3 H7, spec §3.3): «quién se queda» al pasar a Gratis, para el recorte del fin de la gracia (el vigilante la
+    // aplica, y la ignora si después manda otro plan). Una selección inválida es un 400 y no se quita nada.
+    if (c.keepStaffVenueIds?.length && camino.tipo !== 'NADA')
+      await guardarQuienSeQueda(tx, venueId, c.keepStaffVenueIds, fin && new Date(fin.getTime() + GRACIA_DIAS * DIA_MS))
     await writeLegacyActivityAuditTx(tx, {
       staffId,
       venueId,

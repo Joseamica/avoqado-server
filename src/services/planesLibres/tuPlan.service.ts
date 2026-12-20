@@ -84,6 +84,9 @@ export interface LoDeLaTarjeta {
    */
   obligacion: {
     tipo: ObligacionDeCobro['tipo']
+    /** B2-S2 (Codex d3 plan r1 #2): el contrato o el apunte y su revisión; «Quitar tarjeta» los manda de vuelta. */
+    id: string
+    revision: number
     planId: string
     planName: string
     intervalo: ObligacionDeCobro['intervalo']
@@ -327,6 +330,8 @@ export async function loDeLaTarjeta(
     cobroFallido,
     obligacion: ob && {
       tipo: ob.tipo,
+      id: ob.id,
+      revision: ob.revision,
       planId: ob.planId,
       planName: conApunte ? (nombreDelApunte as string) : nuevo?.contratoId === ob.id ? nuevo.planName : nombreDe(ob.planId),
       intervalo: ob.intervalo,

@@ -47,12 +47,17 @@ it('preparar, confirmar, quitar y cambiar el intervalo: cada una con el permiso,
   expect(m.preparar).toHaveBeenCalledWith(V, 'staff_1', { planId: 'PRO', intervalo: 'MONTHLY' })
   expect((await request(app).post(`${URL}/confirmar`).send({ setupIntentId: 'seti_123abc' })).status).toBe(200)
   expect(m.aplicar).toHaveBeenCalledWith('seti_123abc', V)
+  // Sin cuerpo, como antes (apps y MCP viejos).
   expect((await request(app).delete(URL)).status).toBe(200)
-  expect(m.quitar).toHaveBeenCalledWith(V, 'staff_1')
+  expect(m.quitar).toHaveBeenLastCalledWith(V, 'staff_1', {})
+  // B2-S2: la obligación que vio la dueña y, al pasar a Gratis, quién se queda.
+  const quitar = { obligacionId: 'cav_1', revision: 2, keepStaffVenueIds: ['sv_1', 'sv_2'] }
+  expect((await request(app).delete(URL).send(quitar)).status).toBe(200)
+  expect(m.quitar).toHaveBeenLastCalledWith(V, 'staff_1', quitar)
   const cambio = { intervalo: 'YEARLY', apunteId: 'cav_1', revision: 2 }
   expect((await request(app).post(`${URL}/intervalo`).send(cambio)).status).toBe(200)
   expect(m.intervalo).toHaveBeenCalledWith(V, 'staff_1', cambio)
-  expect(permisos).toEqual(Array(4).fill('billing:subscriptions:manage'))
+  expect(permisos).toEqual(Array(5).fill('billing:subscriptions:manage'))
 })
 
 it('una forma mala → 400 TARJETA_INVALIDA en español, sin llamar al servicio', async () => {
@@ -76,4 +81,17 @@ it('una forma mala → 400 TARJETA_INVALIDA en español, sin llamar al servicio'
   expect(m.preparar).not.toHaveBeenCalled()
   expect(m.aplicar).not.toHaveBeenCalled()
   expect(m.intervalo).not.toHaveBeenCalled()
+  // B2-S2: el id sin su revisión (o al revés), un campo que no se conoce o una selección mala no quitan nada.
+  for (const cuerpo of [
+    { obligacionId: 'cav_1' },
+    { revision: 2 },
+    { obligacionId: 'cav_1', revision: -1 },
+    { obligacionId: 'cav_1', revision: 2, motivo: 'x' },
+    { keepStaffVenueIds: [''] },
+  ]) {
+    const r = await request(app).delete(URL).send(cuerpo)
+    expect(r.status).toBe(400)
+    expect(r.body.code).toBe('TARJETA_INVALIDA')
+  }
+  expect(m.quitar).not.toHaveBeenCalled()
 })

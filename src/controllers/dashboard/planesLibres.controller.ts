@@ -192,8 +192,26 @@ export const confirmarTarjetaDelPlan = asyncHandler(async (req, res) => {
 })
 
 /** `DELETE /venues/:venueId/plan/tarjeta` — E4, «Quitar tarjeta». Sin cuerpo. */
+// B2-S2 (Codex d3 plan r1 #2, r3 H3, H7): la obligación que vio la dueña (id y revisión, juntos) y, al pasar a Gratis, quién se queda.
+// Todo opcional: sin cuerpo, como antes (apps y MCP viejos).
+const cuerpoDeQuitar = z
+  .object(
+    {
+      obligacionId: z.string({ errorMap }).trim().min(1, 'Revisa tu plan.').max(40, 'Revisa tu plan.').optional(),
+      revision: z.number({ errorMap }).int('Revisa tu plan.').nonnegative('Revisa tu plan.').optional(),
+      keepStaffVenueIds: z
+        .array(z.string({ errorMap }).min(1, 'Falta el identificador de una persona.'), { errorMap })
+        .max(500, 'Elige a lo más 500 personas.')
+        .optional(),
+    },
+    { errorMap },
+  )
+  .strict(NO_ADMITIDO)
+  .refine(c => (c.obligacionId === undefined) === (c.revision === undefined), { message: 'Revisa tu plan.' })
+
 export const quitarTarjetaDelPlan = asyncHandler(async (req, res) => {
-  res.status(200).json({ success: true, data: await quitarTarjeta(req.params.venueId, req.authContext!.userId) })
+  const cuerpo = parse(cuerpoDeQuitar, req.body ?? {}, 'TARJETA_INVALIDA')
+  res.status(200).json({ success: true, data: await quitarTarjeta(req.params.venueId, req.authContext!.userId, cuerpo) })
 })
 
 /** `POST /venues/:venueId/plan/tarjeta/intervalo` — E4, «Paga 12 meses» (o cada mes) con la tarjeta ya guardada. */
