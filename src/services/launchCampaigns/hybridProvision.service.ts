@@ -12,7 +12,6 @@ import type { HybridQuoteSnapshot } from './hybridPurchase.service'
 import { hybridOfferDefinition } from './hybridOffer.schema'
 import { reconcileHybridInvoice } from './hybridDelivery.service'
 import logger from '@/config/logger'
-import { PLANES_LIBRES_LISTOS } from '@/services/billing/planesLibresListos'
 import { writeLegacyActivityAuditTx } from '@/services/activityAudit.service'
 import { diaLocal, mandarAviso, registrarAviso } from '@/services/planesLibres/avisosDelPlan.service'
 import {
@@ -274,13 +273,12 @@ export async function provisionHybridPurchase(venueId: string, purchaseId: strin
   const abierta = await prisma.$transaction(async tx => {
     // Ola r5 (C, Codex b1e r3 #4): los contratos se escriben sólo si la compra sigue abierta. El mismo candado de fila que toma
     // `cerrarIntentoEnLaBase` (y el disparador de las operaciones), primero: una compra que ya se canceló o venció no recibe contratos.
-    // Sólo en una compra v2 (sus líneas traen `planId`) con planes libres prendido: las v1 y el interruptor apagado, como develop.
-    if (PLANES_LIBRES_LISTOS && v2.size) {
-      const [fila] = await tx.$queryRaw<
-        Array<{ status: string }>
-      >`SELECT "status" FROM "HybridPurchase" WHERE "id" = ${purchaseId} AND "venueId" = ${venueId} FOR UPDATE`
-      if (!fila || ['QUOTED', 'CANCELLED', 'EXPIRED'].includes(fila.status)) return false
-    }
+    // hz:e5b93316:D3: en toda compra (también la v1 del Plan Básico y con el interruptor apagado); sin esto, cancelar mientras se
+    // preparaba dejaba un contrato vivo sin concesión que bloqueaba recomprar («Ya tienes el Básico»).
+    const [fila] = await tx.$queryRaw<
+      Array<{ status: string }>
+    >`SELECT "status" FROM "HybridPurchase" WHERE "id" = ${purchaseId} AND "venueId" = ${venueId} FOR UPDATE`
+    if (!fila || ['QUOTED', 'CANCELLED', 'EXPIRED'].includes(fila.status)) return false
     await tx.hybridContract.createMany({
       data: quote.lines.map(line => {
         const publication = publications.find(pub => pub.id === line.publicationId)!
