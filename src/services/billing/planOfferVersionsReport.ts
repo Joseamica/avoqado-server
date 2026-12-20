@@ -25,7 +25,7 @@ import { utcTs, utcTsOrNull } from '../../utils/sqlDates'
 import { altaPendienteSql, concesionComercialSql, ventanaDeAccesoSql } from '../crm/clientFacts'
 import { REAL_VENUE_SQL } from '../crm/realVenueSql'
 import { registroContableSql } from '../superadmin/registrosDelAlta'
-import { leerDefinicionGuardada, numeroDeLaVigente, ofertaRota } from './planOffer'
+import { leerDefinicionGuardada, numeroDeLaVigente, ofertaRota, ofertaVigente } from './planOffer'
 import { aV2, planDeLaOferta, planDePagoDe, type EstadoDelPlan, type PlanDePagoDeLaVersion } from './planOfferV2'
 import { armarConteos, ventanasDeVersiones, type Conteo, type FilaDeConteo } from './planOfferVersionsReport.core'
 
@@ -83,7 +83,14 @@ const algunaSucursal = (condicion: Prisma.Sql) =>
  * Dónde está HOY `o` (un `ResultadoDeHoy`), sobre el alias `o`. Se exporta también para que la integración vea a cada
  * organización por separado. Siempre uno de los siete: cada pregunta es un `EXISTS` (nunca NULL).
  */
-export function resultadoDeHoySql(now: Date): Prisma.Sql {
+/** Los rangos de la v1 (Gratis 0, Pro 1, Premium 2): los que valen sin una vigente v2 que diga otros. */
+const RANGOS_DE_LA_V1: Readonly<Record<string, number>> = { FREE: 0, PRO: 1, PREMIUM: 2 }
+
+/**
+ * `rangos`: el rango de cada plan en la vigente (`aV2`). Con varios planes pagados en las sucursales de `o`, cuenta el de rango más
+ * alto, sea clásico o v2 (Codex b2-s1 r1 #6); con el mismo rango gana el clásico, y entre dos v2, el pago más reciente.
+ */
+export function resultadoDeHoySql(now: Date, rangos: Readonly<Record<string, number>> = RANGOS_DE_LA_V1): Prisma.Sql {
   // La pausa de retención de ESA sucursal y ESA suscripción, todavía sin reanudar (la escribe `applyRetentionOffer`).
   const pausaVigente = Prisma.sql`EXISTS (
     SELECT 1 FROM "ActivityLog" al
@@ -111,12 +118,20 @@ export function resultadoDeHoySql(now: Date): Prisma.Sql {
       Prisma.sql`${ventanaDeAccesoSql('vf', now)} AND vf."endDate" >= ${utcTs(now)} AND ${fueraDeLaGracia}`,
     )} OR ${pruebaV2Sql(now)}`,
   )
-  return Prisma.sql`(CASE
-    WHEN ${paga('PREMIUM')} THEN 'PAGA_PREMIUM'
-    WHEN ${paga('PRO')} THEN 'PAGA_PRO'
-    WHEN ${algunaSucursal(pagaV2Sql(now))} THEN 'PAGA_PLAN:' || (${planPagadoV2Sql(now)})
+  const rango = (id: string) => rangos[id] ?? -1
+  const tablaDeRangos = Prisma.join(Object.entries(rangos).map(([id, r]) => Prisma.sql`(${id}, ${r}::int)`))
+  const elPlanQuePagaMasAlto = Prisma.sql`SELECT y."etiqueta" FROM (
+      SELECT 'PAGA_PREMIUM'::text AS "etiqueta", ${rango('PREMIUM')}::int AS "rango", 0 AS "orden", NULL::timestamp AS "desde"
+        WHERE ${paga('PREMIUM')}
+      UNION ALL SELECT 'PAGA_PRO', ${rango('PRO')}::int, 0, NULL WHERE ${paga('PRO')}
+      UNION ALL SELECT 'PAGA_PLAN:' || x."planId", COALESCE(rk."rango", -1), 1, x."startsAt"
+        FROM "Venue" v CROSS JOIN LATERAL (${prepagoV2(now)} UNION ALL ${tarjetaV2(now)}) x
+        LEFT JOIN (VALUES ${tablaDeRangos}) rk("id", "rango") ON rk."id" = x."planId"
+        WHERE v."organizationId" = o."id" AND ${REAL_VENUE_SQL}
+    ) y ORDER BY y."rango" DESC, y."orden", y."desde" DESC NULLS LAST, y."etiqueta" LIMIT 1`
+  return Prisma.sql`COALESCE((${elPlanQuePagaMasAlto}), CASE
     WHEN ${pausada} THEN 'PAUSA'
-    WHEN ${enGracia} THEN 'COBRO_RECHAZADO'
+    WHEN ${enGracia} OR ${algunaSucursal(cobroRechazadoV2Sql(now))} THEN 'COBRO_RECHAZADO'
     WHEN ${prueba} THEN 'PRUEBA'
     WHEN ${altaPendienteSql()} THEN 'ALTA'
     ELSE 'RESTO' END)`
@@ -134,12 +149,16 @@ const tarjetaV2 = (now: Date) => Prisma.sql`SELECT c."planId", p."startsAt" FROM
   WHERE c."venueId" = v."id" AND c."planId" IS NOT NULL AND c."endedAt" IS NULL AND p."revertidoAt" IS NULL
     AND p."startsAt" <= ${utcTs(now)} AND p."endsAt" > ${utcTs(now)}
     AND p."composition" @> jsonb_build_array(jsonb_build_object('contractId', c."id"))`
-const pagaV2Sql = (now: Date) => Prisma.sql`(EXISTS (${prepagoV2(now)}) OR EXISTS (${tarjetaV2(now)}))`
-/** El plan que paga `o` (sobre todas sus sucursales reales). ponytail: con dos planes distintos pagados a la vez, el del pago más reciente. */
-const planPagadoV2Sql = (now: Date) => Prisma.sql`SELECT x."planId" FROM "Venue" v
-  CROSS JOIN LATERAL (${prepagoV2(now)} UNION ALL ${tarjetaV2(now)}) x
-  WHERE v."organizationId" = o."id" AND ${REAL_VENUE_SQL}
-  ORDER BY x."startsAt" DESC, x."planId" LIMIT 1`
+/**
+ * Codex b2-s1 r1 #7: la sucursal `v` no pudo pagar la renovación de su plan v2 (la tarjeta de la suscripción o la guardada para el
+ * vencimiento) y sigue en sus 3 días: el aviso COBRO_FALLIDO que se registra con ese rechazo (`paraFecha` = el día local en que terminó
+ * lo pagado) es de hace 3 días o menos. Si después pagó, ya «paga» (va antes).
+ * ponytail: cuenta por día local, así que puede seguir hasta el fin de ese 3.er día aunque la gracia termine antes, por horas.
+ */
+const cobroRechazadoV2Sql = (now: Date) => Prisma.sql`EXISTS (
+  SELECT 1 FROM "AvisoDelPlan" a WHERE a."venueId" = v."id" AND a."tipo" = 'COBRO_FALLIDO'
+    AND a."paraFecha" >= date_trunc('day', (${utcTs(now)} AT TIME ZONE 'UTC') AT TIME ZONE v."timezone") - INTERVAL '3 days'
+)`
 /** P4: una prueba v2 vigente de la sucursal `v` (`start-local-trial`). */
 const pruebaV2Sql = (now: Date) => Prisma.sql`EXISTS (
   SELECT 1 FROM "ContratoLocal" l WHERE l."venueId" = v."id" AND l."tipo" = 'PRUEBA' AND l."endedAt" IS NULL
@@ -193,13 +212,24 @@ export async function versionesConResultados(opts: { page: number; now?: Date })
         now,
       )
 
+      // El rango de cada plan sale de la vigente (#6). Si no se puede leer, los de la v1: una página vieja no se tumba por eso (la página
+      // de la vigente da su 503 abajo, como siempre).
+      const rangos = await ofertaVigente(tx).then(
+        v => Object.fromEntries(aV2(v.definition).planes.map(p => [p.id, p.rango])),
+        error => {
+          logger.warn('planOffer «Versiones»: no se pudo leer la vigente; los planes pagados se ordenan con los rangos de la v1', {
+            error: error instanceof Error ? error.message : String(error),
+          })
+          return undefined
+        },
+      )
       // ponytail: un agregado por página de 10 versiones; si un día pesa, precalcular por organización.
       const valores = Prisma.join(ventanas.map(w => Prisma.sql`(${w.number}::int, ${utcTs(w.desde)}, ${utcTsOrNull(w.hasta)})`))
       const conteo = await tx.$queryRaw<FilaDeConteo[]>(Prisma.sql`
         SELECT w."number", r."resultado", COUNT(*)::int AS "n"
         FROM (VALUES ${valores}) AS w("number", "desde", "hasta")
         JOIN "Organization" o ON o."createdAt" >= w."desde" AND (w."hasta" IS NULL OR o."createdAt" < w."hasta")
-        CROSS JOIN LATERAL (SELECT ${resultadoDeHoySql(now)} AS "resultado") r
+        CROSS JOIN LATERAL (SELECT ${resultadoDeHoySql(now, rangos)} AS "resultado") r
         WHERE ${esRegistro}
         GROUP BY w."number", r."resultado"`)
       const conteos = armarConteos(

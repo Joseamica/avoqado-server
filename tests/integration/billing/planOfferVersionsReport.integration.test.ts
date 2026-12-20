@@ -12,6 +12,7 @@
  * esa transacción, como `venueDuplication.service.test.ts`). Así el archivo se puede correr dos veces seguidas en la misma base.
  */
 import { Prisma, VenueStatus } from '@prisma/client'
+import { formatInTimeZone } from 'date-fns-tz'
 import prisma from '@/utils/prismaClient'
 import { definicionDePrueba } from '@tests/__helpers__/planOfferFixtures'
 import * as inbound from '@/services/crm/inbound.service'
@@ -415,6 +416,22 @@ describe('«Versiones»: registros por versión y dónde están hoy (Postgres)',
     await enV5('v2PruebaLocal', v => contratoLocal(v, 'PRUEBA', 'BASICO_2'))
     // Una cortesía no es pago ni prueba.
     await enV5('v2Cortesia', v => contratoLocal(v, 'CORTESIA', 'PREMIUM'), true)
+    // Codex b2-s1 r1 #6: Pro clásico en una sucursal y Premium v2 en otra: cuenta el de rango más alto.
+    await enV5('proClasicoYPremiumV2', async v => {
+      await planRow(v, 'PRO')
+      await contratoLocal(await venue(casos.proClasicoYPremiumV2), 'PREPAGO', 'PREMIUM')
+    })
+    // Codex b2-s1 r1 #7: la renovación v2 rechazada (su aviso COBRO_FALLIDO del día en que terminó lo pagado) sigue en sus 3 días.
+    const fallo = (venueId: string, diasAtras: number) =>
+      prisma.avisoDelPlan.create({
+        data: {
+          venueId,
+          tipo: 'COBRO_FALLIDO',
+          paraFecha: new Date(`${formatInTimeZone(hace(diasAtras * DIA), 'America/Mexico_City', 'yyyy-MM-dd')}T00:00:00.000Z`),
+        },
+      })
+    await enV5('v2CobroRechazado', v => fallo(v, 1))
+    await enV5('v2CobroRechazadoHaceDiezDias', v => fallo(v, 10), true)
 
     // ── Otras ventanas: la v3 (página 1) y la v1 recortada (página 2) ───────────────────────────────────────────────
     casos.enV3 = await org({ createdAt: enLaVentana(3) })
@@ -504,6 +521,9 @@ describe('«Versiones»: registros por versión y dónde están hoy (Postgres)',
       v2TarjetaPro: 'PAGA_PLAN:PRO',
       v2PruebaLocal: 'PRUEBA',
       v2Cortesia: 'RESTO',
+      proClasicoYPremiumV2: 'PAGA_PLAN:PREMIUM',
+      v2CobroRechazado: 'COBRO_RECHAZADO',
+      v2CobroRechazadoHaceDiezDias: 'RESTO',
     })
   })
 
@@ -542,12 +562,14 @@ describe('«Versiones»: registros por versión y dónde están hoy (Postgres)',
     const v3 = p.versiones.find(v => v.number === 3)!
     expect(v3).toMatchObject({ hasta: publicada(4).toISOString(), registros: 2, seQuedaronEnElAlta: 2 })
     for (const k of [4, 6, 7, 8, 9, 10, 11, 12]) expect(p.versiones.find(v => v.number === k)!.registros).toBe(0)
-    // P4: la v5 cuenta sus planes v2 por su id (el Pro v2 suma a `pro`).
+    // P4: la v5 cuenta sus planes v2 por su id (el Pro v2 suma a `pro`; el Premium v2 que gana al Pro clásico, a `premium`), y su
+    // renovación rechazada en «cobro rechazado» (Codex b2-s1 r1 #6 y #7).
     expect(p.versiones.find(v => v.number === 5)).toMatchObject({
-      registros: 4,
+      registros: 7,
       enPrueba: 1,
-      pagan: { total: 2, pro: 1, premium: 0, porPlan: { BASICO_2: 1, PRO: 1 } },
-      pagaDeCada100: 50,
+      cobroRechazado: 1,
+      pagan: { total: 3, pro: 1, premium: 1, porPlan: { BASICO_2: 1, PRO: 1, PREMIUM: 1 } },
+      pagaDeCada100: 43,
     })
     expect(p.versiones.find(v => v.number === 4)!.oferta!.PRO.monthlyNetCents).toBe(80300)
   })
