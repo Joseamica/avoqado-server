@@ -148,7 +148,9 @@ export async function bestOffersByProduct(organization: { id: string; createdAt:
       : precios
   const best = views(bestRows.filter(seVende), key => precios.get(key)?.price ?? null)
   if (!porIdALaVenta) return { best, list }
-  const planes = new Map([...best].filter(([key]) => porIdALaVenta.includes(key.split(':')[1])))
+  // Codex D1 plan r1 #9: los planes por su id, al precio de su LISTA (lo que cobra `cotizarPlan`), nunca una promoción; y sólo
+  // productos `PLAN:` (un `FEATURE:` cuyo código fuera igual a un id de plan se colaba).
+  const planes = new Map([...precios].filter(([key]) => key.startsWith('PLAN:') && porIdALaVenta.includes(key.split(':')[1])))
   return { best, list, planes }
 }
 

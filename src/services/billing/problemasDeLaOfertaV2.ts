@@ -73,6 +73,8 @@ const entradaDelPlanV2 = z
       .number({ required_error: 'Faltan los usuarios.', invalid_type_error: 'Los usuarios deben ser un número.' })
       .int('Los usuarios deben ser un número entero.')
       .positive('Los usuarios deben ser mayor que cero.')
+      // Codex SA1 r1 #9: cabe en la columna entera de la base; para más, «sin límite». El mismo tope de la pantalla del SUPERADMIN.
+      .max(9999, 'Los usuarios van de 1 a 9,999; para más, elige «sin límite».')
       .nullable(),
     monthlyNetCents: centavos('el precio mensual sin IVA').optional(),
     annualNetCents: centavos('el precio anual sin IVA').optional(),
