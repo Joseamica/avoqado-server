@@ -1613,14 +1613,14 @@ router.post(
   '/venues/:venueId/shifts/:shiftId/close',
   authenticateTokenMiddleware,
   // Permisos 4d-3: o el permiso de la sesión, o el PIN de un gerente para ESTA caja (el servicio lo exige).
-  permisoOAutorizacionDelCierre('tpv-shifts:close'),
+  permisoOAutorizacionDelCierre('tpv-shifts:close', 'cuerpo'),
   shiftController.closeShift,
 )
 
 router.get(
   '/venues/:venueId/shift-operations/:operationId',
   authenticateTokenMiddleware,
-  permisoOAutorizacionDelCierre('shifts:read'),
+  permisoOAutorizacionDelCierre('shifts:read', 'encabezado'),
   shiftController.getShiftOperation,
 )
 

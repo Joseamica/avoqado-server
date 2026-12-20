@@ -14,6 +14,8 @@ export type AutorizacionDelCierre = {
   cajeraStaffVenueId: string
   autorizadoPorStaffVenueId: string
   autorizadoPor: string
+  /** Quien contó (la cajera que pidió el PIN), para el comprobante (Codex código r1 #7). */
+  contadoPor: string
 }
 
 type Db = Pick<Prisma.TransactionClient, 'permissionOverride' | 'staffVenue'>
@@ -23,7 +25,10 @@ export async function revisarAutorizacionDelCierre(
   p: { venueId: string; shiftId: string; operationId: string; token: string; staffId: string | undefined },
 ): Promise<AutorizacionDelCierre> {
   const cajera = p.staffId
-    ? await db.staffVenue.findFirst({ where: { venueId: p.venueId, staffId: p.staffId }, select: { id: true } })
+    ? await db.staffVenue.findFirst({
+        where: { venueId: p.venueId, staffId: p.staffId },
+        select: { id: true, staff: { select: { firstName: true, lastName: true } } },
+      })
     : null
   const fila = cajera
     ? await db.permissionOverride.findFirst({
@@ -47,6 +52,7 @@ export async function revisarAutorizacionDelCierre(
     cajeraStaffVenueId: cajera.id,
     autorizadoPorStaffVenueId: fila.authorizedById,
     autorizadoPor: gerente ? `${gerente.staff.firstName} ${gerente.staff.lastName}`.trim() : '',
+    contadoPor: `${cajera.staff.firstName} ${cajera.staff.lastName}`.trim(),
   }
 }
 
@@ -58,11 +64,21 @@ export async function gastarAutorizacionDelCierreEnTx(tx: Db, venueId: string, t
   })
 }
 
-/** ¿Este token autorizó el cierre `operationId`? Para la consulta por llave tras una respuesta perdida (Codex plan r3 #5, r4 #3). */
-export async function autorizacionAbreLaConsulta(db: Db, venueId: string, operationId: string, token: string): Promise<boolean> {
+/**
+ * ¿Este token autorizó el cierre `operationId`? Para la consulta por llave tras una respuesta perdida (Codex plan r3 #5, r4 #3).
+ * Devuelve la caja de la llave: quien consulta comprueba que la operación sea el CIERRE de ESA caja (Codex código r1 #4).
+ */
+export async function autorizacionAbreLaConsulta(
+  db: Db,
+  venueId: string,
+  operationId: string,
+  token: string,
+): Promise<{ shiftId: string } | null> {
   const fila = await db.permissionOverride.findFirst({
     where: { venueId, token, permission: 'tpv-shifts:close', operationKey: { endsWith: `:${operationId}`, startsWith: 'cierre-caja:' } },
-    select: { id: true },
+    select: { operationKey: true },
   })
-  return !!fila
+  const partes = fila?.operationKey?.split(':') ?? []
+  if (partes.length !== 3 || partes[2] !== operationId || !partes[1]) return null
+  return { shiftId: partes[1] }
 }

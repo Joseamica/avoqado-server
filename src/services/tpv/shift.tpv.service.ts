@@ -1328,6 +1328,8 @@ interface CloseOperationResult {
   pairStatus: 'NONE' | 'PENDING' | 'COMPLETE' | 'UNAVAILABLE'
   /** Permisos 4d-3: nombre del gerente que autorizó con su PIN (sólo en un cierre autorizado). */
   autorizadoPor?: string
+  /** Permisos 4d-3: quien contó en un cierre con el PIN de un gerente (Codex código r1 #7). */
+  contadoPor?: string
 }
 
 interface PreparedCloseOperation {
@@ -1521,6 +1523,27 @@ export async function getShiftIdentityParaLaSesion(actorStaffId: string | undefi
 }
 
 /** Exact lookup, never a current-shift or recent-history substitute. MCP callers supply venue guard instead of a terminal. */
+/**
+ * Permisos 4d-3: lo que recibe quien cerró o consultó con el PIN de un gerente: la caja, su desenlace y quién contó y autorizó, SIN
+ * cifras del corte (Codex plan r2 H4; código r1 #2: también el POST del cierre, su reenvío y su conflicto).
+ */
+export function comprobanteSinCifras(result: ShiftCloseExecutionResult) {
+  const shift = result.shift
+  return {
+    operation: result.operation!,
+    reconciliation: { outcome: result.reconciliation.outcome },
+    shift: {
+      id: shift.id,
+      status: shift.status,
+      startTime: shift.startTime.toISOString(),
+      endTime: shift.endTime?.toISOString() ?? null,
+      closedById: shift.closedById,
+      cashDeclared: null,
+      cashDifference: null,
+    },
+  }
+}
+
 export async function getShiftOperationForVenue(
   venueId: string,
   operationId: string,
@@ -1531,14 +1554,19 @@ export async function getShiftOperationForVenue(
   // Permisos 4d-3 (Codex plan r3 #5, r4 #3): con el token del PIN que autorizó ESTE cierre, quien no lee turnos recupera su desenlace
   // (APPLIED o CONFLICT) sin las cifras del corte.
   const conToken = tokenDelCierre !== undefined
+  let cajaDeLaLlave: string | null = null
   if (conToken) {
     await requireShiftOperationAccess(actorStaffId, venueId, null)
-    if (!(await autorizacionAbreLaConsulta(prisma, venueId, operationId, tokenDelCierre))) throw new AutorizacionNoSirveError('CIERRE')
+    const llave = await autorizacionAbreLaConsulta(prisma, venueId, operationId, tokenDelCierre)
+    if (!llave) throw new AutorizacionNoSirveError('CIERRE')
+    cajaDeLaLlave = llave.shiftId
   } else if (actorStaffId) await requireShiftOperationAccess(actorStaffId, venueId, 'shifts:read')
   const resolved = await prisma.$transaction(async tx => {
     await lockShiftLifecycleForVenue(tx, venueId)
     const row = await tx.tpvShiftOperation.findFirst({ where: { id: operationId, venueId, ...(terminalSerial ? { terminalSerial } : {}) } })
     if (!row) throw new NotFoundError('No se encontró esta operación de caja')
+    // Codex código r1 #4: con el token, sólo el CIERRE de la caja de la llave.
+    if (cajaDeLaLlave && (row.kind !== 'CLOSE' || row.shiftId !== cajaDeLaLlave)) throw new AutorizacionNoSirveError('CIERRE')
     if (row.kind !== 'CLOSE') {
       const result = row.resultJson as Record<string, unknown> | null
       return {
@@ -1562,20 +1590,7 @@ export async function getShiftOperationForVenue(
   if (resolved.pending) return { operation: resolved.pending, shift: null, reconciliation: null }
   const result = await refreshClosePair(resolved.result!, venueId)
   const shift = result.shift
-  if (conToken)
-    return {
-      operation: result.operation!,
-      reconciliation: { outcome: result.reconciliation.outcome },
-      shift: {
-        id: shift.id,
-        status: shift.status,
-        startTime: shift.startTime.toISOString(),
-        endTime: shift.endTime?.toISOString() ?? null,
-        closedById: shift.closedById,
-        cashDeclared: null,
-        cashDifference: null,
-      },
-    }
+  if (conToken) return comprobanteSinCifras(result)
   return {
     operation: result.operation!,
     reconciliation: result.reconciliation,
@@ -2606,7 +2621,7 @@ async function closeShiftUsingRequest(
       const operationResult = operationRow
         ? {
             ...closeOperationResult(operationRow, 'APPLIED', outcome === 'APPLIED' && cashDeclared !== null),
-            ...(context.autorizado ? { autorizadoPor: context.autorizado.autorizadoPor } : {}),
+            ...(context.autorizado ? { autorizadoPor: context.autorizado.autorizadoPor, contadoPor: context.autorizado.contadoPor } : {}),
           }
         : undefined
       // Permisos 4d-3: la autorización se vuelve a encontrar y se gasta en ESTA transacción, la que firma (Codex plan r3 #1).

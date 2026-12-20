@@ -146,6 +146,14 @@ export async function closeShift(req: Request, res: Response, next: NextFunction
       ...(autorizacionDelCierre ? { autorizacionDelCierre } : {}),
     })
 
+    // Permisos 4d-3 (Codex código r1 #2): con el PIN, el comprobante sin cifras (la TPV sólo lee la caja y su estado).
+    if (autorizacionDelCierre && result.operation) {
+      const comprobante = shiftTpvService.comprobanteSinCifras(result)
+      res
+        .status(200)
+        .json({ success: true, data: comprobante.shift, reconciliation: comprobante.reconciliation, operation: comprobante.operation })
+      return
+    }
     res.status(200).json({
       success: true,
       data: result.shift,

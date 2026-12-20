@@ -36,8 +36,13 @@ const auth = (req: Request, _res: Response, next: NextFunction) => {
   }
   next()
 }
-app.post('/venues/:venueId/shifts/:shiftId/close', auth, permisoOAutorizacionDelCierre('tpv-shifts:close'), closeShift)
-app.get('/venues/:venueId/shift-operations/:operationId', auth, permisoOAutorizacionDelCierre('shifts:read'), getShiftOperation)
+app.post('/venues/:venueId/shifts/:shiftId/close', auth, permisoOAutorizacionDelCierre('tpv-shifts:close', 'cuerpo'), closeShift)
+app.get(
+  '/venues/:venueId/shift-operations/:operationId',
+  auth,
+  permisoOAutorizacionDelCierre('shifts:read', 'encabezado'),
+  getShiftOperation,
+)
 app.get('/venues/:venueId/shift/identity', auth, getShiftIdentity)
 app.use((error: any, _req: Request, res: Response, _next: NextFunction) =>
   res.status(error.statusCode ?? 500).json({ message: error.message, code: error.code }),
@@ -218,5 +223,61 @@ describe('Permisos 4d-3 · cerrar caja con el PIN del gerente (integration, real
     expect(cajera.status).toBe(200)
     expect(Number(cajera.body.shift.startingCash)).toBe(500)
     expect((await ver(otro.cajera.staffId)).status).toBe(403)
+  })
+
+  it('Codex código r1 #1: el encabezado de la consulta NO abre el POST del cierre (cuerpo viejo sin operación) — 403 y la caja sigue abierta', async () => {
+    const m = await mundo()
+    const r = await request(app)
+      .post(`/venues/${m.venueId}/shifts/${m.shiftId}/close`)
+      .set('x-test-actor', m.cajera.staffId)
+      .set('x-test-terminal', m.serial)
+      .set('x-autorizacion-del-cierre', 'cualquiera')
+      .send({ cashReconciliationAction: 'COUNTED', countedCash: '510.00' })
+    expect(r.status).toBe(403)
+    expect((await turno(m)).status).toBe('OPEN')
+  })
+
+  it('Codex código r1 #2 y #7: el cierre con PIN devuelve el comprobante sin cifras y dice quién contó y quién autorizó', async () => {
+    const m = await mundo()
+    const op = cuid()
+    const body = cuerpo(m, op, await pin(m, op))
+    const r = await cerrar(m, body)
+    expect(r.status).toBe(200)
+    expect(r.body.data).toMatchObject({
+      id: m.shiftId,
+      status: 'CLOSED',
+      closedById: m.cajera.staffId,
+      cashDeclared: null,
+      cashDifference: null,
+    })
+    expect(r.body.data.totalSales).toBeUndefined()
+    expect(r.body.data.startingCash).toBeUndefined()
+    expect(Object.keys(r.body.reconciliation)).toEqual(['outcome'])
+    expect(r.body.operation).toMatchObject({ contadoPor: 'Ana Prueba', autorizadoPor: 'Luis Prueba' })
+    const otra = await cerrar(m, body)
+    expect(otra.status).toBe(200)
+    expect(otra.body.data.totalSales).toBeUndefined()
+    expect(otra.body.operation).toMatchObject({ contadoPor: 'Ana Prueba', autorizadoPor: 'Luis Prueba' })
+  })
+
+  it('Codex código r1 #4: el PIN de un cierre no abre una operación con ese id que NO es el cierre de esa caja', async () => {
+    const m = await mundo()
+    const op = cuid()
+    const token = await pin(m, op)
+    await prisma.tpvShiftOperation.create({
+      data: {
+        id: op,
+        venueId: m.venueId,
+        kind: 'OPEN',
+        terminalSerial: m.serial,
+        actorStaffId: m.cajera.staffId,
+        requestJson: {},
+        requestHash: 'x',
+        shiftId: m.shiftId,
+        state: 'APPLIED',
+        resultJson: {},
+      },
+    })
+    expect((await consultar(m, op, m.otraCajera.staffId, token)).status).toBe(403)
   })
 })
