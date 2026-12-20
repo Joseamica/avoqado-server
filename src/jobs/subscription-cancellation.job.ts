@@ -60,7 +60,16 @@ async function cancelarOReleer(subscriptionId: string, yaEstabaCancelada: boolea
       expand: ['latest_invoice'], // ola 10: la evidencia de un pago recuperado
     })
   } catch (error) {
-    const releida = await releer().catch(() => null)
+    const releida = await releer().catch(relectura => {
+      // Codex D1 código r1 #1: no se sabe si se canceló. La fila queda para la noche siguiente; si la dueña pagó en ese momento, este
+      // renglón es la pista (huecos-extremadamente-raros.md, 18-dic).
+      logger.error('🚨 La cancelación en Stripe dio error y no se pudo releer la suscripción: no se sabe si se canceló', {
+        subscriptionId,
+        error: error instanceof Error ? error.message : 'Unknown error',
+        errorDeLaRelectura: relectura instanceof Error ? relectura.message : 'Unknown error',
+      })
+      return null
+    })
     if (releida?.status === 'canceled') return releida
     throw error
   }
@@ -72,10 +81,14 @@ async function cancelarOReleer(subscriptionId: string, yaEstabaCancelada: boolea
  * es un pago que llegó entre la consulta y la cancelación. Se mide contra la suspensión y no contra la hora de la selección para no
  * depender de que el reloj de Stripe y el nuestro coincidan. Es evidencia de Stripe: no depende de la fila local ni del orden de sus avisos.
  */
+/** Centavos que Stripe cobró y no ha devuelto con notas de crédito. */
+const dineroQueSigueCobrado = (f: Stripe.Invoice) => f.amount_paid - (f.post_payment_credit_notes_amount ?? 0)
+
 function facturaPagadaTrasLaSuspension(cancelada: Stripe.Subscription | undefined, suspendidaDesde: Date | null): Stripe.Invoice | null {
   const factura = cancelada?.latest_invoice
-  // Codex D1 r1 #3: «paid» sin dinero (una nota de crédito o el saldo del cliente la saldaron) no es un pago recuperado.
-  if (!factura || typeof factura === 'string' || factura.status !== 'paid' || !(factura.amount_paid > 0)) return null
+  // Codex D1 r1 #3 y código r1 #3: «paid» sin dinero (una nota de crédito o el saldo la saldaron) o ya devuelto con notas de crédito no
+  // es un pago recuperado.
+  if (!factura || typeof factura === 'string' || factura.status !== 'paid' || !(dineroQueSigueCobrado(factura) > 0)) return null
   const pagadaEn = factura.status_transitions?.paid_at
   return !pagadaEn || !suspendidaDesde || pagadaEn * 1000 > suspendidaDesde.getTime() ? factura : null
 }
@@ -443,7 +456,7 @@ export class SubscriptionCancellationJob {
                 category: CATEGORIA_CANCELADA_CON_PAGO_RECUPERADO,
                 key: venueFeature.stripeSubscriptionId,
                 venueId: venueFeature.venueId,
-                amount: new Prisma.Decimal(pagada.amount_paid).div(100), // centavos de Stripe → pesos
+                amount: new Prisma.Decimal(dineroQueSigueCobrado(pagada)).div(100), // centavos de Stripe → pesos
                 expectedState: {
                   subscriptionId: venueFeature.stripeSubscriptionId,
                   venueFeatureId: venueFeature.id,

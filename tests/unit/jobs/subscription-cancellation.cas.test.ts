@@ -295,6 +295,10 @@ describe('D1 · respuesta perdida de la cancelación: el caso lo abre la relectu
 
     await new SubscriptionCancellationJob().runNow()
 
+    expect(logger.error).toHaveBeenCalledWith(
+      expect.stringContaining('no se pudo releer'),
+      expect.objectContaining({ subscriptionId: 'sub_vieja', errorDeLaRelectura: 'ETIMEDOUT' }),
+    )
     expect(casos()).not.toHaveBeenCalled()
     expect(limpiezaDeVf1()).toHaveLength(0)
     expect(mockCanceledEmail).not.toHaveBeenCalled()
@@ -344,6 +348,22 @@ describe('D1 · respuesta perdida de la cancelación: el caso lo abre la relectu
 
     expect(casos()).not.toHaveBeenCalled()
     expect(limpiezaDeVf1()).toHaveLength(1)
+  })
+
+  it('Codex D1 código r1 #3: pagada y devuelta toda con nota de crédito: ningún caso; devuelta en parte: caso por lo que sigue cobrado', async () => {
+    soloSuspendida()
+    const devuelta = pagadaTrasSuspender() as any
+    devuelta.latest_invoice.post_payment_credit_notes_amount = 99_950
+    mockSubCancel.mockResolvedValueOnce(devuelta)
+    await new SubscriptionCancellationJob().runNow()
+    expect(casos()).not.toHaveBeenCalled()
+
+    const enParte = pagadaTrasSuspender() as any
+    enParte.latest_invoice.post_payment_credit_notes_amount = 49_950
+    mockSubCancel.mockResolvedValueOnce(enParte)
+    await new SubscriptionCancellationJob().runNow()
+    expect(casos()).toHaveBeenCalledTimes(1)
+    expect(casos().mock.calls[0][0].data[0].amount).toEqual(new Prisma.Decimal(500))
   })
 
   it('Codex D1 r1 #1: un corte de conexión de la base al abrir el caso (las 2:00, cuando arrancan todos los trabajos) se reintenta', async () => {
