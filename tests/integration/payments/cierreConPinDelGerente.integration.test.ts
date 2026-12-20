@@ -12,7 +12,7 @@ jest.mock('@/communication/rabbitmq/commandListener', () => ({ deliverPosCommand
 jest.mock('@/communication/sockets', () => ({ __esModule: true, default: { getBroadcastingService: jest.fn(() => null) } }))
 
 import prisma from '@/utils/prismaClient'
-import { closeShift, getShiftOperation } from '@/controllers/tpv/shift.tpv.controller'
+import { closeShift, getShiftIdentity, getShiftOperation } from '@/controllers/tpv/shift.tpv.controller'
 import { permisoOAutorizacionDelCierre } from '@/middlewares/permisoOAutorizacionDelCierre.middleware'
 import { abrirTurnoDeCaja } from '@/services/shared/turnoDeCaja'
 import { createPermissionOverride } from '@/services/mobile/permission-override.mobile.service'
@@ -38,6 +38,7 @@ const auth = (req: Request, _res: Response, next: NextFunction) => {
 }
 app.post('/venues/:venueId/shifts/:shiftId/close', auth, permisoOAutorizacionDelCierre('tpv-shifts:close'), closeShift)
 app.get('/venues/:venueId/shift-operations/:operationId', auth, permisoOAutorizacionDelCierre('shifts:read'), getShiftOperation)
+app.get('/venues/:venueId/shift/identity', auth, getShiftIdentity)
 app.use((error: any, _req: Request, res: Response, _next: NextFunction) =>
   res.status(error.statusCode ?? 500).json({ message: error.message, code: error.code }),
 )
@@ -66,10 +67,11 @@ async function mundo() {
   const gerente = await persona('Luis', StaffRole.MANAGER, { pin: PIN_GERENTE })
   const otraCajera = await persona('Eva', StaffRole.CASHIER, { permissionSetId: sinCerrar.id })
   const relevo = await persona('Raúl', StaffRole.MANAGER)
+  const cocina = await persona('Coco', StaffRole.KITCHEN)
   const serial = `AVQD-${key}`
   await prisma.terminal.create({ data: { venueId: venue.id, serialNumber: serial, name: '4d3', type: 'TPV_ANDROID', status: 'ACTIVE' } })
   const par = await abrirTurnoDeCaja({ venueId: venue.id, staffId: cajera.staffId, startingCash: 500, source: 'TURNO_TPV' })
-  return { venueId: venue.id, serial, shiftId: par.shiftId, drawerId: par.cashDrawerSessionId, cajera, gerente, otraCajera, relevo }
+  return { venueId: venue.id, serial, shiftId: par.shiftId, drawerId: par.cashDrawerSessionId, cajera, gerente, otraCajera, relevo, cocina }
 }
 type Mundo = Awaited<ReturnType<typeof mundo>>
 
@@ -119,6 +121,12 @@ describe('Permisos 4d-3 · cerrar caja con el PIN del gerente (integration, real
     expect(log.data).toMatchObject({ autorizadoPorStaffVenueId: m.gerente.svId, closedById: m.cajera.staffId })
     const fila = await prisma.permissionOverride.findUniqueOrThrow({ where: { token } })
     expect(fila.consumedAt).not.toBeNull()
+  })
+
+  it('`autorizacionDelCierre: null` es un cierre normal: el relevo con permiso cierra como siempre (sin 400)', async () => {
+    const m = await mundo()
+    const r = await cerrar(m, { ...cuerpo(m, cuid()), autorizacionDelCierre: null }, m.relevo.staffId)
+    expect(r.status).toBe(200)
   })
 
   it('sin PIN la CAJERA sigue recibiendo 403 (regresión)', async () => {
@@ -196,5 +204,19 @@ describe('Permisos 4d-3 · cerrar caja con el PIN del gerente (integration, real
     const token = await pin(m, op)
     expect((await cerrar(m, cuerpo(m, op, token))).status).toBe(200)
     expect((await consultar(m, cuid(), m.otraCajera.staffId, token)).status).toBe(403)
+  })
+
+  it('Codex plan r4 #6: COCINA ve cuál caja está abierta (para tocar «Cerrar caja») pero sin el fondo; la cajera sí lo ve; otro negocio no', async () => {
+    const m = await mundo()
+    const otro = await mundo()
+    const ver = (actor: string) =>
+      request(app).get(`/venues/${m.venueId}/shift/identity`).set('x-test-actor', actor).set('x-test-terminal', m.serial)
+    const cocina = await ver(m.cocina.staffId)
+    expect(cocina.status).toBe(200)
+    expect(cocina.body.shift).toMatchObject({ id: m.shiftId, status: 'OPEN', startingCash: null })
+    const cajera = await ver(m.cajera.staffId)
+    expect(cajera.status).toBe(200)
+    expect(Number(cajera.body.shift.startingCash)).toBe(500)
+    expect((await ver(otro.cajera.staffId)).status).toBe(403)
   })
 })

@@ -1320,12 +1320,12 @@ router.get(
  *       200:
  *         description: "{ shift: { id, venueId, status, startTime, staffId, startingCash, cashDrawerSessionId } | null, known: { id, venueId, status } | null }"
  *       403:
- *         description: Sin permiso de cobrar o sin acceso a la sucursal
+ *         description: Sin acceso a la sucursal (sin permiso de cobrar ni de leer turnos, el fondo llega en null)
  */
 router.get(
   '/venues/:venueId/shift/identity',
   authenticateTokenMiddleware,
-  checkPermission('payments:create'),
+  // Permisos 4d-3: cualquiera del negocio (el servicio lo revisa); el fondo sólo a quien cobra o lee turnos.
   validateRequest(shiftIdentityQuerySchema),
   shiftController.getShiftIdentity,
 )

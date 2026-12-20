@@ -1501,6 +1501,25 @@ async function requireShiftOperationAccess(actorStaffId: string | undefined, ven
   }
 }
 
+/**
+ * Permisos 4d-3 (Codex plan r4 #6): la identidad de la caja abierta la puede leer cualquier persona del negocio, para que el botón
+ * «Cerrar caja» (que pide el PIN de un gerente a quien no tiene la casilla) aparezca también en una terminal recién activada. El fondo
+ * sólo lo ve quien puede cobrar o leer turnos, como antes (D24); a los demás les llega `startingCash: null`.
+ */
+export async function getShiftIdentityParaLaSesion(actorStaffId: string | undefined, venueId: string, knownShiftId?: string) {
+  if (!actorStaffId) throw new ForbiddenError('Se requiere una persona autorizada en este negocio')
+  const access = await getUserAccess(actorStaffId, venueId).catch(error => {
+    if (error instanceof Error && error.message === `User ${actorStaffId} has no access to venue ${venueId}`) {
+      throw new ForbiddenError('La persona ya no tiene acceso a este negocio')
+    }
+    throw error
+  })
+  const veElFondo =
+    operaConTodosLosPermisos(access) || hasEffectivePermission(access, 'payments:create') || hasEffectivePermission(access, 'shifts:read')
+  const r = await getShiftIdentity(venueId, knownShiftId)
+  return veElFondo || !r.shift ? r : { ...r, shift: { ...r.shift, startingCash: null } }
+}
+
 /** Exact lookup, never a current-shift or recent-history substitute. MCP callers supply venue guard instead of a terminal. */
 export async function getShiftOperationForVenue(
   venueId: string,

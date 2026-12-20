@@ -10,7 +10,7 @@ import { checkPermission } from './checkPermission.middleware'
 export const permisoOAutorizacionDelCierre = (permiso: string) => {
   const porPermiso = checkPermission(permiso)
   const middleware = (req: Request, res: Response, next: NextFunction) => {
-    const conAutorizacion = req.body?.autorizacionDelCierre !== undefined || typeof req.headers?.['x-autorizacion-del-cierre'] === 'string'
+    const conAutorizacion = req.body?.autorizacionDelCierre != null || typeof req.headers?.['x-autorizacion-del-cierre'] === 'string'
     if (conAutorizacion) return next()
     return porPermiso(req, res, next)
   }

@@ -126,7 +126,8 @@ export async function closeShift(req: Request, res: Response, next: NextFunction
     }
     // Permisos 4d-3: con la autorización de un gerente, el cierre tiene que traer su contrato completo y a la cajera (Codex plan r4 #1).
     let autorizacionDelCierre: { token: string } | undefined
-    if (body.autorizacionDelCierre !== undefined) {
+    // `null` cuenta como ausente: un cliente que manda los nulos no pierde su cierre normal.
+    if (body.autorizacionDelCierre != null) {
       const parsed = autorizacionDelCierreSchema.safeParse(body.autorizacionDelCierre)
       if (!parsed.success) throw new BadRequestError(parsed.error.issues.map(issue => issue.message).join('; '))
       if (!operation || !operation.declaredStaffId)
@@ -202,7 +203,7 @@ export async function getCurrentShift(req: Request, res: Response, next: NextFun
 export async function getShiftIdentity(req: Request, res: Response, next: NextFunction): Promise<void> {
   try {
     const known = typeof req.query.known === 'string' ? req.query.known : undefined
-    res.status(200).json(await shiftTpvService.getShiftIdentity(req.params.venueId, known))
+    res.status(200).json(await shiftTpvService.getShiftIdentityParaLaSesion(req.authContext?.userId, req.params.venueId, known))
   } catch (error) {
     next(error)
   }
