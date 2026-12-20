@@ -167,7 +167,11 @@ export interface AvisoDeLaDuena {
   cuentaOrigen: string
   /** `YYYY-MM-DD`, el día de la operación en su banco. */
   fechaOperacion: string
-  archivo: { buffer: Buffer; mimeType: string }
+  /**
+   * B2-S2 (Codex d3 plan r2 H2): opcional sólo para recuperar. Al recargar, «Tu plan» repite la misma llave sin el archivo (el navegador no
+   * lo conserva): si ya hay aviso, se devuelve; si no, 400 `COMPROBANTE_REQUERIDO` y la pantalla pide sólo el archivo.
+   */
+  archivo?: { buffer: Buffer; mimeType: string }
 }
 
 export async function avisarPago(
@@ -182,20 +186,22 @@ export async function avisarPago(
   // Reenvío: lo que ya guardó, sin archivo ni correo nuevos.
   const previo = await comprobanteGuardado(venueId, i.clientKey)
   if (previo) return respuesta(previo, venueId)
+  const { archivo } = i
+  if (!archivo) throw new BadRequestError('Sube tu comprobante.', 'COMPROBANTE_REQUERIDO')
 
   const venue = await prisma.venue.findUnique({ where: { id: venueId }, select: { name: true, timezone: true } })
   if (i.fechaOperacion > formatInTimeZone(new Date(), venue?.timezone || 'America/Mexico_City', 'yyyy-MM-dd'))
     throw new BadRequestError('La fecha de la transferencia no puede ser posterior a hoy.', 'AVISO_INVALIDO')
-  const ext = EXTENSION[i.archivo.mimeType]
+  const ext = EXTENSION[archivo.mimeType]
   if (!ext) throw new BadRequestError('El comprobante va en PDF, PNG, JPG o WEBP.', 'COMPROBANTE_INVALIDO')
-  if (i.archivo.buffer.length > MAX_BYTES) throw new BadRequestError('El comprobante pesa más de 10 MB.', 'COMPROBANTE_INVALIDO')
+  if (archivo.buffer.length > MAX_BYTES) throw new BadRequestError('El comprobante pesa más de 10 MB.', 'COMPROBANTE_INVALIDO')
   if (i.intentoId && !(await prisma.intentoDePago.findFirst({ where: { id: i.intentoId, venueId }, select: { id: true } })))
     throw new NotFoundError('No encontramos ese pago en tu negocio.', 'INTENTO_NO_ENCONTRADO')
 
   // La ruta sale de la clientKey: dos envíos a la vez escriben la misma; el segundo toma «ya existe» (412) como guardado.
   const archivoPath = buildPrivateFilePath(`planes-libres/${venueId}`, `${i.clientKey}.${ext}`)
   try {
-    await savePrivateFileAtPath(archivoPath, i.archivo.buffer, i.archivo.mimeType)
+    await savePrivateFileAtPath(archivoPath, archivo.buffer, archivo.mimeType)
   } catch (e) {
     if ((e as { code?: number }).code !== 412) throw e
   }
@@ -239,7 +245,7 @@ function registrarAviso(venueId: string, staffId: string, i: AvisoDeLaDuena, arc
         intentoId: intento.id,
         clientKey: i.clientKey,
         archivoPath,
-        mimeType: i.archivo.mimeType,
+        mimeType: archivo.mimeType,
         montoCents: i.montoCents,
         banco: i.banco,
         cuentaOrigen: i.cuentaOrigen,

@@ -104,16 +104,18 @@ export const intentos = asyncHandler(async (req, res) => {
   res.json({ success: true, data: await misIntentos(req.params.venueId) })
 })
 
-/** `POST /venues/:venueId/plan/transferencia/aviso` — «Ya te pagué» (multipart `comprobante`). */
+/**
+ * `POST /venues/:venueId/plan/transferencia/aviso` — «Ya te pagué» (multipart `comprobante`). Sin archivo sólo recupera el aviso de esa
+ * llave (B2-S2): si no lo hay, 400 `COMPROBANTE_REQUERIDO`.
+ */
 export const avisar = asyncHandler(async (req, res) => {
-  if (!req.file) throw new BadRequestError('Sube tu comprobante.', 'COMPROBANTE_INVALIDO')
   const crudo: Record<string, unknown> = { ...(req.body ?? {}) }
   if (typeof crudo.montoCents === 'string' && /^\d+$/.test(crudo.montoCents)) crudo.montoCents = Number(crudo.montoCents)
   if (crudo.intentoId === undefined || crudo.intentoId === '') crudo.intentoId = null
   const cuerpo = parse(cuerpoDeAviso, crudo)
   const r = await avisarPago(req.params.venueId, req.authContext!.userId, {
     ...cuerpo,
-    archivo: { buffer: req.file.buffer, mimeType: req.file.mimetype },
+    ...(req.file ? { archivo: { buffer: req.file.buffer, mimeType: req.file.mimetype } } : {}),
   })
   res.status(201).json({ success: true, data: r })
 })

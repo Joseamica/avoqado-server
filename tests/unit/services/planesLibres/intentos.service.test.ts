@@ -566,6 +566,21 @@ describe('avisarPago', () => {
     expect(intentos.find(i => i.id === ajeno.id)).toMatchObject({ estado: 'INSTRUIDO', revision: 1 })
   })
 
+  it('B2-S2 (Codex d3 plan r2 H2): al recargar, la misma llave SIN archivo devuelve el aviso guardado; sin aviso, 400 COMPROBANTE_REQUERIDO', async () => {
+    const intento = sembrar({ cotizacion: COTIZACION, importeCents: COTIZACION.importeCents })
+    await expect(avisarPago(VENUE, STAFF, aviso({ intentoId: intento.id, archivo: undefined }))).rejects.toMatchObject({
+      statusCode: 400,
+      code: 'COMPROBANTE_REQUERIDO',
+    })
+    expect(mockGuardar).not.toHaveBeenCalled()
+    expect(comprobantes).toHaveLength(0)
+    const a = await avisarPago(VENUE, STAFF, aviso({ intentoId: intento.id }))
+    const b = await avisarPago(VENUE, STAFF, aviso({ intentoId: intento.id, archivo: undefined }))
+    expect(b).toEqual(a)
+    expect(comprobantes).toHaveLength(1)
+    expect(mockGuardar).toHaveBeenCalledTimes(1)
+  })
+
   it('la misma clientKey una después de otra: un comprobante, un archivo y un correo; responde lo ya guardado', async () => {
     const intento = sembrar({ cotizacion: COTIZACION, importeCents: COTIZACION.importeCents })
     const a = await avisarPago(VENUE, STAFF, aviso({ intentoId: intento.id }))
