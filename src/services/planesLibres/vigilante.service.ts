@@ -182,33 +182,139 @@ async function perdioCoberturaHaceMenosDeUnDia(db: Db, venueId: string, ahora: D
 /** Los estados de una compra híbrida que ya no van a entregar nada (los mismos de `barreraDeCobrosEnCurso`). */
 const COMPRA_SIN_ENTREGA_PENDIENTE = ['QUOTED', 'COMPLETED', 'EXPIRED', 'CANCELLED'] as const
 
+/** El paso de una compra híbrida que dice que su entrega ya ajustó al equipo (`settleSeatsAfterHybridDelivery`). */
+const PASO_EQUIPO_AJUSTADO = 'SEATS'
+/** Cuánto se mira atrás una compra completada que no ajustó su equipo (más que eso ya no es de este cambio de plan). */
+const COMPRA_RECIENTE_MS = 8 * DIA_MS
+/** Desde cuántos días esperando la revisión de las 2:00 lo avisa como error, para que alguien lo mire. */
+export const AVISO_DE_ESPERA_LARGA_MS = 3 * DIA_MS
+
+export type EsperaDelEquipo = 'COBERTURA_RECIENTE' | 'COMPRA_EN_CURSO' | 'COMPRA_SIN_EQUIPO_AJUSTADO' | 'OTRO_PLAN_CONFIRMANDO'
+
 /**
- * hz:e0fc2249:D3: el recorte cuando termina un plan clásico SIN Stripe (la prueba de Soporte vence, «Desactivar plan») o cuando lo
- * repasa la revisión de las 2:00: el de siempre (como Shopify, suspende a quien sobra al surtir efecto el cambio), con esperas que
- * siempre terminan, releídas bajo los candados del recorte. Una demo no (D8 parada 12). Todavía no, durante un día, si:
- * - se perdió una cobertura (Básico, contrato local o v2, también uno que su barrido aún no cierra): su renovación puede estar por
- *   confirmarse (r1 #2, r2 #2, r4 #4);
- * - empezó una compra híbrida que sigue en curso: su entrega ajusta al equipo con la elección de la dueña (r3, r4 #3). Una que lleva más
- *   de un día no frena: si después entrega un plan de pago, ese plan devuelve a las personas.
- * La revisión de las 2:00 mira 8 noches: más que cualquier espera. Cuántos apagó. Repetible.
+ * hz:e0fc2249:D3: la marca «falta revisar el equipo», en la MISMA transacción que apaga un plan clásico sin Stripe (prueba vencida,
+ * «Desactivar plan»). Así un fallo o una caída después del apagado nunca deja al negocio sin recorte: la revisión de las 2:00 lo
+ * repite hasta resolverlo, sin plazo que caduque.
  */
-export async function recortarTrasPlanClasico(venueId: string): Promise<number> {
-  const negocio = await prisma.venue.findUnique({ where: { id: venueId }, select: { status: true } })
-  if (!negocio || DEMO_VENUE_STATUSES.includes(negocio.status)) return 0
-  return executeSeatReconciliation(venueId, {
+export async function marcarEquipoPorRevisar(tx: Prisma.TransactionClient, venueId: string, ahora: Date): Promise<void> {
+  await tx.venue.update({ where: { id: venueId }, data: { revisarEquipoDesde: ahora } })
+}
+
+/** Borra la marca sólo si sigue siendo la que se leyó: una más nueva (otro apagado mientras tanto) se queda para la siguiente vuelta. */
+const borrarMarca = (db: Db, venueId: string, marca: Date | null) =>
+  marca ? db.venue.updateMany({ where: { id: venueId, revisarEquipoDesde: marca }, data: { revisarEquipoDesde: null } }) : null
+
+/**
+ * hz:e0fc2249:D3: el recorte tras apagarse un plan clásico sin Stripe, al momento y en la revisión de las 2:00. Es el de siempre (como
+ * Shopify, suspende a quien sobra cuando el cambio surte efecto), con una regla releída bajo sus candados: mientras otro dueño del
+ * tope todavía decide, espera y deja la marca; cuando no, recorta y borra la marca en la misma transacción. Espera si:
+ * - se perdió una cobertura hace menos de un día (Básico, contrato local o v2, también uno que su barrido aún no cierra): su
+ *   renovación puede estar por confirmarse (r1 #2, r2 #2, r4 #4);
+ * - hay una compra híbrida en curso, de cualquier edad: su entrega ajusta al equipo con «Quién se queda» o su cancelación lo deja a
+ *   esta revisión (r3, r5 #2 y #3);
+ * - una compra se completó hace menos de 8 días sin ajustar su equipo (`SEATS`): su elección no se pisa (r4 #2, r5 #4).
+ * Una demo no se recorta (D8 parada 12) y su marca se borra. Repetible.
+ */
+export async function recortarTrasPlanClasico(venueId: string): Promise<{ apagados: number; espera: EsperaDelEquipo | null }> {
+  const negocio = await prisma.venue.findUnique({ where: { id: venueId }, select: { status: true, revisarEquipoDesde: true } })
+  if (!negocio) return { apagados: 0, espera: null }
+  const marca = negocio.revisarEquipoDesde
+  if (DEMO_VENUE_STATUSES.includes(negocio.status)) {
+    await borrarMarca(prisma, venueId, marca)
+    return { apagados: 0, espera: null }
+  }
+  let espera: EsperaDelEquipo | null = null
+  let decidio = false
+  const apagados = await executeSeatReconciliation(venueId, {
     noTodavia: async (tx, despues) => {
-      if (await perdioCoberturaHaceMenosDeUnDia(tx, venueId, despues, { v2SinCerrar: true })) return true
-      const compra = await tx.hybridPurchase.findFirst({
-        where: {
-          venueId,
-          status: { notIn: [...COMPRA_SIN_ENTREGA_PENDIENTE] },
-          createdAt: { gt: new Date(despues.getTime() - ESPERA_TRAS_PERDER_COBERTURA_MS) },
-        },
-        select: { id: true },
-      })
-      return compra !== null
+      decidio = true
+      espera = await quienDecideTodavia(tx, venueId, despues)
+      if (espera) return true
+      await borrarMarca(tx, venueId, marca)
+      return false
     },
   })
+  // Sin llegar a la pregunta: sin tope (otro plan cubre o exento) ya está resuelto; con tope, el plan cambió entre dos lecturas del
+  // recorte y lo repite la siguiente vuelta.
+  if (!decidio) {
+    if ((await topeDeUsuarios(venueId)) === null) await borrarMarca(prisma, venueId, marca)
+    else espera = 'OTRO_PLAN_CONFIRMANDO'
+  }
+  return { apagados, espera }
+}
+
+async function quienDecideTodavia(tx: Prisma.TransactionClient, venueId: string, despues: Date): Promise<EsperaDelEquipo | null> {
+  if (await perdioCoberturaHaceMenosDeUnDia(tx, venueId, despues, { v2SinCerrar: true })) return 'COBERTURA_RECIENTE'
+  const enCurso = await tx.hybridPurchase.findFirst({
+    where: { venueId, status: { notIn: [...COMPRA_SIN_ENTREGA_PENDIENTE] } },
+    select: { id: true },
+  })
+  if (enCurso) return 'COMPRA_EN_CURSO'
+  const sinAjustar = await tx.hybridPurchase.findFirst({
+    where: {
+      venueId,
+      status: 'COMPLETED',
+      updatedAt: { gt: new Date(despues.getTime() - COMPRA_RECIENTE_MS) },
+      operations: { none: { step: PASO_EQUIPO_AJUSTADO } },
+    },
+    select: { id: true },
+  })
+  return sinAjustar ? 'COMPRA_SIN_EQUIPO_AJUSTADO' : null
+}
+
+const PAGINA_DE_PENDIENTES = 200
+/** Tope de seguridad por noche (20,000 negocios): al llegar se avisa cuántos quedan; las marcas siguen ahí para la noche siguiente. */
+const PAGINAS_DE_PENDIENTES = 100
+
+/**
+ * hz:e0fc2249:D3, la revisión de las 2:00: cada negocio con la marca «falta revisar el equipo», hasta resolverlo (sin plazo que
+ * caduque). Uno que lleva más de 3 días esperando se avisa como error, con el motivo, para que alguien lo mire. Nunca lanza por un
+ * negocio.
+ */
+export async function revisarEquiposPendientes(
+  ahora: Date = new Date(),
+): Promise<{ revisados: number; resueltos: number; esperando: number; fallidos: number }> {
+  const totales = { revisados: 0, resueltos: 0, esperando: 0, fallidos: 0 }
+  let desde: string | undefined
+  for (let pagina = 0; pagina < PAGINAS_DE_PENDIENTES; pagina++) {
+    const filas = await retry(
+      () =>
+        prisma.venue.findMany({
+          where: { revisarEquipoDesde: { not: null }, ...(desde ? { id: { gt: desde } } : {}) },
+          select: { id: true, revisarEquipoDesde: true },
+          orderBy: { id: 'asc' },
+          take: PAGINA_DE_PENDIENTES,
+        }),
+      reintento('vigilante.equiposPendientes'),
+    )
+    for (const fila of filas) {
+      totales.revisados++
+      try {
+        const { espera } = await recortarTrasPlanClasico(fila.id)
+        if (!espera) {
+          totales.resueltos++
+          continue
+        }
+        totales.esperando++
+        if (fila.revisarEquipoDesde && ahora.getTime() - fila.revisarEquipoDesde.getTime() > AVISO_DE_ESPERA_LARGA_MS)
+          logger.error('🪑 Equipo por revisar: lleva más de 3 días esperando a que otro cambio de plan termine; revísalo', {
+            venueId: fila.id,
+            espera,
+            desde: fila.revisarEquipoDesde,
+          })
+      } catch (error) {
+        totales.fallidos++
+        logger.error('🪑 Equipo por revisar: el recorte falló; se repite la noche siguiente', {
+          venueId: fila.id,
+          error: error instanceof Error ? error.message : 'Unknown error',
+        })
+      }
+    }
+    if (filas.length < PAGINA_DE_PENDIENTES) return totales
+    desde = filas[filas.length - 1].id
+  }
+  logger.warn('🪑 Equipo por revisar: se llegó al tope de la pasada; el resto, la noche siguiente', totales)
+  return totales
 }
 
 /** El recorte de UN negocio: `true` si apagó a alguien. Idempotente. */

@@ -39,10 +39,12 @@ const mockAjusteDelTope = jest.fn().mockResolvedValue(undefined)
 jest.mock('@/services/stripe.webhook.service', () => ({ runSeatReconciliation: (...a: unknown[]) => mockAjusteDelTope(...a) }))
 
 // hz:e0fc2249:D3: el barrido del tope tras un plan local terminado llama directo al recorte de siempre.
-const mockRecorte = jest.fn().mockResolvedValue(0)
+const mockRecorte = jest.fn().mockResolvedValue({ apagados: 0, espera: null })
+const mockRevision = jest.fn().mockResolvedValue({ revisados: 0, resueltos: 0, esperando: 0, fallidos: 0 })
 jest.mock('@/services/planesLibres/vigilante.service', () => ({
   ...jest.requireActual('@/services/planesLibres/vigilante.service'),
   recortarTrasPlanClasico: (...a: unknown[]) => mockRecorte(...a),
+  revisarEquiposPendientes: (...a: unknown[]) => mockRevision(...a),
 }))
 
 import { Prisma } from '@prisma/client'
@@ -76,7 +78,8 @@ const casos = () => prisma.moneyAnomaly.createMany as jest.Mock
 beforeEach(() => {
   jest.clearAllMocks()
   mockAjusteDelTope.mockReset().mockResolvedValue(undefined)
-  mockRecorte.mockReset().mockResolvedValue(0)
+  mockRecorte.mockReset().mockResolvedValue({ apagados: 0, espera: null })
+  mockRevision.mockReset().mockResolvedValue({ revisados: 0, resueltos: 0, esperando: 0, fallidos: 0 })
   mockSubCancel.mockReset()
   mockSubRetrieve.mockReset()
   ;(prisma.venueFeature.findMany as jest.Mock).mockImplementation(async (args: any) =>
@@ -569,23 +572,27 @@ describe('hz:e0fc2249:D3 · una prueba de plan sin Stripe que vence (la que dio 
       args?.where?.stripeSubscriptionId === null && !args?.where?.updatedAt ? filas : [],
     )
 
-  it('🔴 recorta DESPUÉS de apagar la fila y antes del correo', async () => {
+  it('🔴 apaga la fila JUNTO con la marca «falta revisar el equipo», y recorta después, antes del correo', async () => {
     conVencidas([pruebaDePlan])
 
     await new SubscriptionCancellationJob().runNow()
 
+    expect(prisma.venue.update).toHaveBeenCalledWith({ where: { id: 'v1' }, data: { revisarEquipoDesde: expect.any(Date) } })
     expect(mockRecorte.mock.calls).toEqual([['v1']])
     const apagado = updateMany().mock.invocationCallOrder[updateMany().mock.calls.findIndex(([a]: any[]) => a?.data?.active === false)]
-    expect(apagado).toBeLessThan(mockRecorte.mock.invocationCallOrder[0])
+    const marcado = (prisma.venue.update as jest.Mock).mock.invocationCallOrder[0]
+    expect(apagado).toBeLessThan(marcado)
+    expect(marcado).toBeLessThan(mockRecorte.mock.invocationCallOrder[0])
     expect(mockRecorte.mock.invocationCallOrder[0]).toBeLessThan(mockTrialEmail.mock.invocationCallOrder[0])
   })
 
-  it('una prueba de otra función (no un plan) no toca al equipo', async () => {
+  it('una prueba de otra función (no un plan) no toca al equipo ni deja marca', async () => {
     conVencidas([trialVencido])
 
     await new SubscriptionCancellationJob().runNow()
 
     expect(mockRecorte).not.toHaveBeenCalled()
+    expect(prisma.venue.update).not.toHaveBeenCalledWith(expect.objectContaining({ data: { revisarEquipoDesde: expect.anything() } }))
   })
 
   it('si el recorte falla, se registra y el correo sale igual', async () => {
@@ -608,54 +615,22 @@ describe('hz:e0fc2249:D3 · una prueba de plan sin Stripe que vence (la que dio 
     expect(mockRecorte).not.toHaveBeenCalled()
   })
 
-  // La red: si el recorte de arriba falló o el proceso se cayó en medio, la revisión de las 2:00 lo repite (Codex D3 r3 #2).
-  const esLaRevision = (args: any) => args?.where?.active === false && !!args?.where?.updatedAt
-  const conApagadas = (filas: Array<{ venueId: string }>) =>
-    (prisma.venueFeature.findMany as jest.Mock).mockImplementation(async (args: any) => (esLaRevision(args) ? filas : []))
-
-  it('🔴 la revisión recorta a cada negocio con una fila de plan sin Stripe apagada en las últimas 8 noches', async () => {
-    const leidas: any[] = []
-    ;(prisma.venueFeature.findMany as jest.Mock).mockImplementation(async (args: any) => {
-      leidas.push(args)
-      return esLaRevision(args) ? [{ venueId: 'v1' }, { venueId: 'v2' }] : []
-    })
+  // La red: la revisión de las 2:00 repasa cada marca hasta resolverla (vigilante.service.test.ts prueba qué hace con cada una).
+  it('🔴 la revisión de los equipos pendientes corre cada noche, después de vencer las pruebas', async () => {
+    conVencidas([pruebaDePlan])
 
     await new SubscriptionCancellationJob().runNow()
 
-    expect(mockRecorte.mock.calls).toEqual([['v1'], ['v2']])
-    const revision = leidas.find(esLaRevision)
-    expect(revision.where).toEqual(
-      expect.objectContaining({
-        // Por cuándo se escribió, no por su fin: una prueba acortada a una fecha vieja también entra (Codex D3 r1 #3).
-        updatedAt: expect.objectContaining({ gt: expect.any(Date), lte: expect.any(Date) }),
-        feature: { code: { in: ['PLAN_PRO', 'PLAN_PREMIUM'] } },
-      }),
-    )
-    // Con o sin Stripe: «Desactivar plan» admite una suscripción ya terminada (Codex D3 r4 #1).
-    expect(revision.where.stripeSubscriptionId).toBeUndefined()
-    expect(revision.distinct).toEqual(['venueId'])
-    expect(revision.take).toBe(200)
+    expect(mockRevision).toHaveBeenCalledTimes(1)
+    expect(mockRecorte.mock.invocationCallOrder[0]).toBeLessThan(mockRevision.mock.invocationCallOrder[0])
   })
 
-  it('la revisión sigue si un negocio falla, y recorre todas las páginas en la misma pasada (Codex D3 r1 #5)', async () => {
-    const pagina1 = Array.from({ length: 200 }, (_, i) => ({ venueId: `cv${String(i).padStart(3, '0')}` }))
-    const lecturas: any[] = []
-    ;(prisma.venueFeature.findMany as jest.Mock).mockImplementation(async (args: any) => {
-      if (!esLaRevision(args)) return []
-      lecturas.push(args)
-      return args.where.venueId ? [{ venueId: 'cv999' }] : pagina1
-    })
-    mockRecorte.mockRejectedValueOnce(new Error('la base no contesta'))
+  it('si la revisión truena, se registra y el job termina', async () => {
+    mockRevision.mockRejectedValueOnce(new Error('la base no contesta'))
+    const logger = (await import('@/config/logger')).default
 
     await new SubscriptionCancellationJob().runNow()
 
-    expect(mockRecorte).toHaveBeenCalledTimes(201)
-    expect(lecturas[1].where.venueId).toEqual({ gt: 'cv199' })
-  })
-
-  it('sin filas apagadas, la revisión no recorta a nadie', async () => {
-    conApagadas([])
-    await new SubscriptionCancellationJob().runNow()
-    expect(mockRecorte).not.toHaveBeenCalled()
+    expect(logger.error).toHaveBeenCalledWith(expect.stringContaining('equipos pendientes'), expect.anything())
   })
 })

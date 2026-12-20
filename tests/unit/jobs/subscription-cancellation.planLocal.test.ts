@@ -110,12 +110,14 @@ describe('Codex b1d r5 #1 · la prueba clásica que vence con un plan local vivo
     expect(mockTrialEmail).toHaveBeenCalledWith('dueno@cafe.mx', expect.objectContaining({ venueName: 'Cafe' }))
   })
 
-  it('un negocio sólo clásico (sin contratos nuevos): igual que hoy, ni candados ni tier, y el correo sale', async () => {
+  it('un negocio sólo clásico (sin contratos nuevos): ni candados ni tier, y el correo sale; el apagado lleva su marca (D3)', async () => {
     conLaPrueba(pruebaVencida({ conContratosNuevos: false }))
 
     await correr()
 
-    expect(prisma.$transaction).not.toHaveBeenCalled()
+    // hz:e0fc2249:D3: la prueba de un PLAN se apaga junto con la marca «falta revisar el equipo», en una transacción.
+    expect(prisma.$transaction).toHaveBeenCalledTimes(1)
+    expect(prisma.venue.update).toHaveBeenCalledWith({ where: { id: 'v1' }, data: { revisarEquipoDesde: expect.any(Date) } })
     expect(updateMany()).toHaveBeenCalledTimes(1)
     expect(mockCandados).not.toHaveBeenCalled()
     expect(mockSincronizar).not.toHaveBeenCalled()

@@ -19,7 +19,7 @@ import {
 } from '@/services/planesLibres/planQueManda'
 import { sincronizarTierDelNegocio } from '@/services/planesLibres/contratoLocal.service'
 import { registrarAvisoDelDia } from '@/services/planesLibres/avisosDelPlan.service'
-import { recortarTrasPlanClasico } from '@/services/planesLibres/vigilante.service'
+import { marcarEquipoPorRevisar, recortarTrasPlanClasico } from '@/services/planesLibres/vigilante.service'
 
 const stripe = new Stripe(process.env.STRIPE_SECRET_KEY || '')
 
@@ -349,11 +349,15 @@ export async function deactivateVenuePlan(venueId: string, actorId: string): Pro
   const vinculo = await vinculoDelPlan(venueId)
   await exigirSinObligacionViva(vinculo, 'desactivar el plan')
   const fila = await runAuditedPlanMutation(venueId, actorId, 'SUPERADMIN_PLAN_DEACTIVATED', async (tx, feature) => {
-    await escribirPlanSiVinculoIgual(tx, venueId, feature.id, vinculo, { active: false, endDate: new Date() })
+    const ahora = new Date()
+    await escribirPlanSiVinculoIgual(tx, venueId, feature.id, vinculo, { active: false, endDate: ahora })
+    // hz:e0fc2249:D3: con el plan apagado, la marca «falta revisar el equipo», en esta misma transacción.
+    await marcarEquipoPorRevisar(tx, venueId, ahora)
     return { auditData: {} }
   })
-  // hz:e0fc2249:D3: sin plan, el equipo vuelve al tope de Gratis (el recorte de siempre; nada si otro plan cubre, cabe o es demo). Ya
-  // guardado el apagado y fuera de su transacción: toma sus propios candados. Si falla, lo repite la revisión de las 2:00 (8 noches).
+  // hz:e0fc2249:D3: sin plan, el equipo vuelve al tope de Gratis al momento (el recorte de siempre; nada si otro plan cubre, cabe o es
+  // demo). Ya guardados el apagado y la marca, fuera de su transacción: toma sus propios candados. Si falla o espera, la marca lo deja a
+  // la revisión de las 2:00, hasta resolverlo.
   await recortarTrasPlanClasico(venueId).catch(error =>
     logger.error('❌ Desactivar plan: no se pudo aplicar el tope de usuarios de Gratis; lo repite la revisión de las 2:00', {
       venueId,

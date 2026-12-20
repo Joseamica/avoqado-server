@@ -13,11 +13,14 @@ jest.mock('@/services/dashboard/seatReconciliation.service', () => ({ executeSea
 
 import { getActiveSeatCount, getPendingInvitationCount, topeDeUsuarios } from '@/services/access/seatCap.service'
 import { executeSeatReconciliation } from '@/services/dashboard/seatReconciliation.service'
+import logger from '@/config/logger'
 import {
   LOTE_DEL_VIGILANTE,
   pasadaDelVigilante,
+  marcarEquipoPorRevisar,
   recortarTrasPlanClasico,
   reiniciarCursorDelVigilante,
+  revisarEquiposPendientes,
   vigilarNegocio,
 } from '@/services/planesLibres/vigilante.service'
 
@@ -222,53 +225,79 @@ describe('vigilarNegocio', () => {
   })
 })
 
-describe('hz:e0fc2249:D3 · recortarTrasPlanClasico (un plan clásico sin Stripe terminó)', () => {
+describe('hz:e0fc2249:D3 · la marca «falta revisar el equipo» y su recorte', () => {
   const venueId = 'cvenue0000000000000000d3x'
-  beforeEach(() => (executeSeatReconciliation as jest.Mock).mockReset().mockResolvedValue(2))
-
-  it('recorta con el recorte de siempre y la espera de 24 h tras perder una cobertura', async () => {
-    expect(await recortarTrasPlanClasico(venueId)).toBe(2)
-    expect(executeSeatReconciliation).toHaveBeenCalledWith(venueId, { noTodavia: expect.any(Function) })
-  })
-
-  it('🔴 una demo no se recorta (Codex D3 r1 #1)', async () => {
-    prismaMock.venue.findUnique.mockResolvedValue({ status: 'LIVE_DEMO' } as never)
-    expect(await recortarTrasPlanClasico(venueId)).toBe(0)
-    expect(executeSeatReconciliation).not.toHaveBeenCalled()
-  })
-
   const AHORA = new Date('2026-12-20T08:00:00.000Z')
   const HORA = 3_600_000
-  /** La espera que el recorte relee bajo sus candados, con lo que dé la base en `tx`. */
-  async function esperaCon(tx: Record<string, unknown>) {
-    prismaMock.venue.findUnique.mockResolvedValue({ status: 'ACTIVE' } as never)
-    await recortarTrasPlanClasico(venueId)
-    const { noTodavia } = (executeSeatReconciliation as jest.Mock).mock.calls.at(-1)[1]
-    const base = {
-      contratoLocal: { findMany: jest.fn().mockResolvedValue([]) },
-      hybridContract: { findMany: jest.fn().mockResolvedValue([]) },
-      hybridPaymentPeriod: { groupBy: jest.fn().mockResolvedValue([]) },
-      capabilityGrant: { findFirst: jest.fn().mockResolvedValue(null) },
-      hybridPurchase: { findFirst: jest.fn().mockResolvedValue(null) },
-    }
-    return noTodavia({ ...base, ...tx }, AHORA, null)
+  const MARCA = new Date('2026-12-19T08:00:00.000Z')
+  const txBase = () => ({
+    contratoLocal: { findMany: jest.fn().mockResolvedValue([]) },
+    hybridContract: { findMany: jest.fn().mockResolvedValue([]) },
+    hybridPaymentPeriod: { groupBy: jest.fn().mockResolvedValue([]) },
+    capabilityGrant: { findFirst: jest.fn().mockResolvedValue(null) },
+    hybridPurchase: { findFirst: jest.fn().mockResolvedValue(null) },
+    venue: { updateMany: jest.fn().mockResolvedValue({ count: 1 }) },
+  })
+  /** Corre el recorte con el recortador real de mentira: pregunta `noTodavia` bajo «candados» y apaga 2 si no espera. */
+  async function correrCon(cambios: Record<string, unknown> = {}) {
+    const tx = { ...txBase(), ...cambios } as any
+    prismaMock.venue.findUnique.mockResolvedValue({ status: 'ACTIVE', revisarEquipoDesde: MARCA } as never)
+    ;(executeSeatReconciliation as jest.Mock).mockImplementation(async (_v, o) => ((await o.noTodavia(tx, AHORA, null)) ? 0 : 2))
+    return { resultado: await recortarTrasPlanClasico(venueId), tx }
   }
+  const borroLaMarca = (db: { venue: { updateMany: jest.Mock } }) =>
+    expect(db.venue.updateMany).toHaveBeenCalledWith({
+      where: { id: venueId, revisarEquipoDesde: MARCA },
+      data: { revisarEquipoDesde: null },
+    })
+  beforeEach(() => (executeSeatReconciliation as jest.Mock).mockReset())
 
-  it('sin nada pendiente, recorta ya', async () => {
-    expect(await esperaCon({})).toBe(false)
+  it('los dos caminos que apagan el plan escriben la marca con su reloj', async () => {
+    const tx = { venue: { update: jest.fn() } } as any
+    await marcarEquipoPorRevisar(tx, venueId, AHORA)
+    expect(tx.venue.update).toHaveBeenCalledWith({ where: { id: venueId }, data: { revisarEquipoDesde: AHORA } })
   })
 
-  it('🔴 un Básico que terminó hace menos de un día espera su renovación: todavía no (Codex D3 r1 #2)', async () => {
-    expect(await esperaCon({ capabilityGrant: { findFirst: jest.fn().mockResolvedValue({ id: 'cgrant' }) } })).toBe(true)
+  it('sin nada pendiente, recorta y borra la marca en la MISMA transacción (sólo si es la que leyó)', async () => {
+    const { resultado, tx } = await correrCon()
+    expect(resultado).toEqual({ apagados: 2, espera: null })
+    borroLaMarca(tx)
+    expect(prismaMock.venue.updateMany).not.toHaveBeenCalled()
   })
 
-  it('🔴 una compra híbrida de menos de un día decide al entregarse; una más vieja ya no frena (Codex D3 r3, r4 #3)', async () => {
-    const hybridPurchase = { findFirst: jest.fn().mockResolvedValue({ id: 'cpurchase' }) }
-    expect(await esperaCon({ hybridPurchase })).toBe(true)
+  it('🔴 una demo no se recorta y su marca se borra (Codex D3 r1 #1)', async () => {
+    prismaMock.venue.findUnique.mockResolvedValue({ status: 'LIVE_DEMO', revisarEquipoDesde: MARCA } as never)
+    expect(await recortarTrasPlanClasico(venueId)).toEqual({ apagados: 0, espera: null })
+    expect(executeSeatReconciliation).not.toHaveBeenCalled()
+    borroLaMarca(prismaMock as any)
+  })
+
+  it('🔴 un Básico que terminó hace menos de un día espera su renovación y la marca se queda (Codex D3 r1 #2)', async () => {
+    const { resultado, tx } = await correrCon({ capabilityGrant: { findFirst: jest.fn().mockResolvedValue({ id: 'cgrant' }) } })
+    expect(resultado).toEqual({ apagados: 0, espera: 'COBERTURA_RECIENTE' })
+    expect(tx.venue.updateMany).not.toHaveBeenCalled()
+  })
+
+  it('🔴 una compra híbrida en curso, de cualquier edad, decide al entregarse o cancelarse (Codex D3 r3, r5 #2 y #3)', async () => {
+    const hybridPurchase = { findFirst: jest.fn().mockResolvedValueOnce({ id: 'cpurchase' }) }
+    const { resultado, tx } = await correrCon({ hybridPurchase })
+    expect(resultado.espera).toBe('COMPRA_EN_CURSO')
     expect(hybridPurchase.findFirst.mock.calls[0][0].where).toEqual({
       venueId,
       status: { notIn: ['QUOTED', 'COMPLETED', 'EXPIRED', 'CANCELLED'] },
-      createdAt: { gt: new Date(AHORA.getTime() - 24 * HORA) },
+    })
+    expect(tx.venue.updateMany).not.toHaveBeenCalled()
+  })
+
+  it('🔴 una compra completada hace menos de 8 días sin ajustar su equipo: su «Quién se queda» no se pisa (Codex D3 r4 #2, r5 #4)', async () => {
+    const hybridPurchase = { findFirst: jest.fn().mockResolvedValueOnce(null).mockResolvedValueOnce({ id: 'cpurchase' }) }
+    const { resultado } = await correrCon({ hybridPurchase })
+    expect(resultado.espera).toBe('COMPRA_SIN_EQUIPO_AJUSTADO')
+    expect(hybridPurchase.findFirst.mock.calls[1][0].where).toEqual({
+      venueId,
+      status: 'COMPLETED',
+      updatedAt: { gt: new Date(AHORA.getTime() - 8 * 24 * HORA) },
+      operations: { none: { step: 'SEATS' } },
     })
   })
 
@@ -279,10 +308,46 @@ describe('hz:e0fc2249:D3 · recortarTrasPlanClasico (un plan clásico sin Stripe
     })
     // Su gracia (3 días tras el último periodo) terminó hace 2 h: todavía no.
     const reciente = conPeriodo(new Date(AHORA.getTime() - 3 * 24 * HORA - 2 * HORA))
-    expect(await esperaCon(reciente)).toBe(true)
+    expect((await correrCon(reciente)).resultado.espera).toBe('COBERTURA_RECIENTE')
     expect((reciente.hybridContract.findMany.mock.calls[0][0] as any).where.OR).toContainEqual({ planId: { not: null }, endedAt: null })
     // Terminó hace 10 días: ya no espera a nadie.
-    expect(await esperaCon(conPeriodo(new Date(AHORA.getTime() - 13 * 24 * HORA)))).toBe(false)
+    expect((await correrCon(conPeriodo(new Date(AHORA.getTime() - 13 * 24 * HORA)))).resultado.espera).toBeNull()
+  })
+
+  it('sin llegar a la pregunta: sin tope ya está resuelto (borra); con tope el plan cambió en medio (la marca se queda)', async () => {
+    prismaMock.venue.findUnique.mockResolvedValue({ status: 'ACTIVE', revisarEquipoDesde: MARCA } as never)
+    ;(executeSeatReconciliation as jest.Mock).mockResolvedValue(0)
+    ;(topeDeUsuarios as jest.Mock).mockResolvedValueOnce(null)
+    expect(await recortarTrasPlanClasico(venueId)).toEqual({ apagados: 0, espera: null })
+    borroLaMarca(prismaMock as any)
+    prismaMock.venue.updateMany.mockClear()
+    ;(topeDeUsuarios as jest.Mock).mockResolvedValueOnce(2)
+    expect(await recortarTrasPlanClasico(venueId)).toEqual({ apagados: 0, espera: 'OTRO_PLAN_CONFIRMANDO' })
+    expect(prismaMock.venue.updateMany).not.toHaveBeenCalled()
+  })
+
+  it('🔴 la revisión de las 2:00 recorre TODAS las marcas, sigue si uno falla y avisa la espera de más de 3 días (r3, r5 #5)', async () => {
+    const pagina = Array.from({ length: 200 }, (_, k) => ({ id: `cv${String(k).padStart(3, '0')}`, revisarEquipoDesde: MARCA }))
+    const viejaFecha = new Date(AHORA.getTime() - 4 * 24 * HORA)
+    prismaMock.venue.findMany.mockResolvedValueOnce(pagina as never).mockResolvedValueOnce([
+      { id: 'cvfalla', revisarEquipoDesde: MARCA },
+      { id: 'cvespera', revisarEquipoDesde: viejaFecha },
+    ] as never)
+    prismaMock.venue.findUnique.mockResolvedValue({ status: 'ACTIVE', revisarEquipoDesde: MARCA } as never)
+    ;(executeSeatReconciliation as jest.Mock).mockImplementation(async (v, o) => {
+      if (v === 'cvfalla') throw new Error('se cayó la base')
+      const tx = txBase() as any
+      if (v === 'cvespera') tx.hybridPurchase.findFirst.mockResolvedValueOnce({ id: 'cpurchase' })
+      return (await o.noTodavia(tx, AHORA, null)) ? 0 : 1
+    })
+    const totales = await revisarEquiposPendientes(AHORA)
+    expect(totales).toEqual({ revisados: 202, resueltos: 200, esperando: 1, fallidos: 1 })
+    expect(prismaMock.venue.findMany.mock.calls[0][0]).toEqual(
+      expect.objectContaining({ where: { revisarEquipoDesde: { not: null } }, orderBy: { id: 'asc' }, take: 200 }),
+    )
+    expect((prismaMock.venue.findMany.mock.calls[1][0] as any).where).toEqual({ revisarEquipoDesde: { not: null }, id: { gt: 'cv199' } })
+    expect(logger.error).toHaveBeenCalledWith(expect.stringContaining('más de 3 días'), expect.objectContaining({ venueId: 'cvespera' }))
+    expect(logger.error).toHaveBeenCalledWith(expect.stringContaining('falló'), expect.objectContaining({ venueId: 'cvfalla' }))
   })
 
   it('el vigilante sigue mirando sólo los contratos v2 ya cerrados', async () => {

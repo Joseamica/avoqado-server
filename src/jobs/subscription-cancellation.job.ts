@@ -5,7 +5,7 @@
  * 1. Hard-cancel Stripe subscriptions suspended for 14+ days (payment failure)
  * 2. Expire DB-only trials (superadmin-granted trials without Stripe)
  * 3. Return lapsed Plan Básico venues to the Free seat cap (sweepLapsedBasicSeats)
- * 4. Re-check venues whose plan row was turned off lately (hz:e0fc2249:D3): repeats a trim that failed or waited
+ * 4. Settle every team marked «falta revisar el equipo» (hz:e0fc2249:D3): repeats a trim that failed or waited
  *
  * Dunning Flow (Stripe):
  * - Day 0-7: Grace period (emails + warnings)
@@ -35,7 +35,7 @@ import { PAID_PLAN_TIER_CODES } from '@/services/access/repartoDePlanes'
 import { sincronizarTierDelNegocio } from '@/services/planesLibres/contratoLocal.service'
 import { TIMEOUT_CON_ESPERA_DEL_CANDADO_MS, tomarCandadosDelPlan } from '@/services/planesLibres/planQueManda'
 import { abrirCasos } from '@/services/moneyCases/abrirCasos'
-import { recortarTrasPlanClasico } from '@/services/planesLibres/vigilante.service'
+import { marcarEquipoPorRevisar, recortarTrasPlanClasico, revisarEquiposPendientes } from '@/services/planesLibres/vigilante.service'
 
 const stripe = new Stripe(process.env.STRIPE_SECRET_KEY || '')
 
@@ -157,66 +157,15 @@ export class SubscriptionCancellationJob {
       logger.error('❌ Lapsed Plan Básico seat sweep failed', { error })
     }
 
-    // Task 4 (hz:e0fc2249:D3): after Task 2, so a trial expired tonight already reads as Free.
-    await this.revisarTopeTrasPlanApagado()
+    // Task 4 (hz:e0fc2249:D3): after Task 2, so a trial expired tonight already reads as Free. Every venue marked «falta revisar el
+    // equipo» (the trial expiry and «Desactivar plan» mark it with the plan off) until its team is settled. Never throws per venue.
+    try {
+      await revisarEquiposPendientes()
+    } catch (error) {
+      logger.error('❌ Revisión de los equipos pendientes falló', { error })
+    }
 
     logger.info('✅ Daily subscription tasks complete')
-  }
-
-  /**
-   * hz:e0fc2249:D3: la red del recorte que hacen la prueba vencida (arriba) y «Desactivar plan» al momento: si falló, esperaba o el
-   * proceso se cayó en medio, aquí se repite. Mira los negocios con una fila de plan apagada escrita en las últimas 8 noches (por
-   * `updatedAt`, no por su fin: una prueba acortada a una fecha vieja también entra; con o sin Stripe: «Desactivar plan» admite una
-   * suscripción ya terminada, r4 #1). El recorte es el de siempre, repetible ({@link recortarTrasPlanClasico}): nada si otro plan cubre,
-   * si cabe o si es demo; sus esperas duran un día. Todas las páginas de 200 por venueId en la misma pasada, como el barrido del Básico.
-   */
-  private async revisarTopeTrasPlanApagado(): Promise<void> {
-    const ahora = new Date()
-    const PAGINA = 200
-    const MAX_PAGINAS = 100
-    const negociosDespues = (desde: string | undefined, tope: number) =>
-      retry(
-        () =>
-          prisma.venueFeature.findMany({
-            where: {
-              active: false,
-              updatedAt: { gt: subDays(ahora, 8), lte: ahora },
-              feature: { code: { in: [...PAID_PLAN_TIER_CODES] } },
-              ...(desde ? { venueId: { gt: desde } } : {}),
-            },
-            select: { venueId: true },
-            distinct: ['venueId'],
-            orderBy: { venueId: 'asc' },
-            take: tope,
-          }),
-        { retries: 2, initialDelay: 1500, shouldRetry: shouldRetryDbConnectionError, context: 'subscription-cancellation.planApagado' },
-      )
-    try {
-      let despues: string | undefined
-      for (let pagina = 0; ; pagina++) {
-        if (pagina === MAX_PAGINAS) {
-          // ponytail: 20,000 negocios por pasada, como el barrido del Básico; el resto sigue la noche siguiente y aquí se dice cuántos.
-          const faltan = (await negociosDespues(despues, PAGINA * MAX_PAGINAS + 1)).length
-          if (faltan) logger.warn('🪑 Tope tras planes apagados: se llegó al tope de la pasada; el resto, la noche siguiente', { faltan })
-          break
-        }
-        const filas = await negociosDespues(despues, PAGINA)
-        for (const { venueId } of filas) {
-          try {
-            await recortarTrasPlanClasico(venueId)
-          } catch (error) {
-            logger.error('❌ No se pudo aplicar el tope de usuarios de Gratis tras apagarse un plan: se repite la noche siguiente', {
-              venueId,
-              error: error instanceof Error ? error.message : 'Unknown error',
-            })
-          }
-        }
-        if (filas.length < PAGINA) break
-        despues = filas[filas.length - 1].venueId
-      }
-    } catch (error) {
-      logger.error('❌ Revisión del tope de usuarios tras planes sin Stripe falló', { error })
-    }
   }
 
   /**
@@ -301,6 +250,8 @@ export class SubscriptionCancellationJob {
                 await tomarCandadosDelPlan(tx, venueFeature.venueId, { esperar: true })
                 const reloj = new Date()
                 if (!(await tx.venueFeature.updateMany({ where: vencida(reloj), data: { active: false } })).count) return null
+                // hz:e0fc2249:D3: con el plan apagado, la marca «falta revisar el equipo», en esta misma transacción.
+                if (esPlan) await marcarEquipoPorRevisar(tx, venueFeature.venueId, reloj)
                 const manda = await sincronizarTierDelNegocio(tx, venueFeature.venueId, reloj)
                 // Ola 15 (Codex b1d r15 #1): si el barrido ya cortó un plan local después del fin de esta prueba, su «Tu negocio pasó a
                 // Gratis» ya anunció la misma pérdida (la prueba terminó dentro de la gracia del plan local). Se lee aquí, bajo los mismos
@@ -343,13 +294,25 @@ export class SubscriptionCancellationJob {
               successCount++
               continue
             }
-          } else if (!(await prisma.venueFeature.updateMany({ where: vencida(now), data: { active: false } })).count) {
-            cambio()
-            continue
+          } else {
+            const esPlan = (PAID_PLAN_TIER_CODES as readonly string[]).includes(venueFeature.feature.code)
+            // hz:e0fc2249:D3: la de un plan, con la marca «falta revisar el equipo» en la misma transacción; las demás, como siempre.
+            const apagada = esPlan
+              ? await prisma.$transaction(async tx => {
+                  if (!(await tx.venueFeature.updateMany({ where: vencida(now), data: { active: false } })).count) return false
+                  await marcarEquipoPorRevisar(tx, venueFeature.venueId, now)
+                  return true
+                })
+              : (await prisma.venueFeature.updateMany({ where: vencida(now), data: { active: false } })).count > 0
+            if (!apagada) {
+              cambio()
+              continue
+            }
           }
 
-          // hz:e0fc2249:D3: una prueba de PLAN que vence deja al negocio en Gratis: el equipo vuelve a su tope (el recorte de siempre,
-          // ya apagada la fila y fuera de toda transacción). Si falla, el correo sale igual y lo repite la revisión de abajo (Task 4).
+          // hz:e0fc2249:D3: una prueba de PLAN que vence deja al negocio en Gratis: el equipo vuelve a su tope al momento (el recorte de
+          // siempre, ya apagada y marcada la fila, fuera de toda transacción). Si falla o espera, el correo sale igual y la marca lo deja
+          // a la revisión de abajo (Task 4).
           if ((PAID_PLAN_TIER_CODES as readonly string[]).includes(venueFeature.feature.code)) {
             await recortarTrasPlanClasico(venueFeature.venueId).catch(error =>
               logger.error('❌ Prueba vencida: no se pudo aplicar el tope de usuarios de Gratis; lo repite la revisión de las 2:00', {
