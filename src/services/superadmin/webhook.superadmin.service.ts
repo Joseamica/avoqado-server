@@ -238,7 +238,9 @@ export async function retryWebhookEvent(eventId: string) {
         message:
           result.reason === 'MAX_RETRIES_EXHAUSTED'
             ? 'El evento agotó sus reintentos automáticos. Requiere revisión manual.'
-            : 'El evento no es elegible para reintento.',
+            : result.reason === 'CLAIMED_ELSEWHERE'
+              ? 'Otro proceso ya lo está reintentando. Revisa su estado en un momento.'
+              : 'El evento no es elegible para reintento.',
       }
     }
 
