@@ -92,6 +92,7 @@ export const planOfferInputV2: z.ZodType<PlanOfferInputV2> = z
   .strict(CAMPO_DESCONOCIDO)
 
 const CAMPOS_DE_PAGO = ['monthlyNetCents', 'annualNetCents', 'requiresCard', 'trialDays'] as const
+const MAX_PLANES_A_LA_VENTA = 20
 const esClasico = (id: string) => (PLANES_CLASICOS as readonly string[]).includes(id)
 
 /**
@@ -189,6 +190,14 @@ export function problemasDeLaOfertaV2(
         anota(p.id, 'features', `De un plan ya publicado no se quita nada: ${quitadas.join(', ')}. Para dejar de venderlo, retíralo.`)
     }
   })
+
+  // Codex D1 código r1 #4: la escalera que lee cada cliente (`planLadder`: los planes a la venta y el del negocio) va acotada; el
+  // DASHBOARD la lee hasta 50. Una página de precios con más de 20 planes ya no se puede leer.
+  for (const p of [...planes]
+    .sort((a, b) => a.rango - b.rango)
+    .filter(p => p.estado === 'EN_VENTA')
+    .slice(MAX_PLANES_A_LA_VENTA))
+    anota(p.id, 'estado', `A la venta van hasta ${MAX_PLANES_A_LA_VENTA} planes: oculta o retira otro para vender éste.`)
 
   const free = planes.find(p => p.id === 'FREE')
   if (free) {

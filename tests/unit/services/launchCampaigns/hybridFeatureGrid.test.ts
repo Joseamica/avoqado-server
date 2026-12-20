@@ -611,7 +611,12 @@ describe('bestOffersByProduct', () => {
           porId('pub_basico', 'BASICO_2', 578.84),
           row('pub_choca', 'FEATURE:BASICO_2', { kind: 'FEATURES', featureCodes: ['RESERVATIONS'], terms: terms(99) }),
         ])
-        .mockResolvedValueOnce([porId('pub_pro_v2', 'PRO', 1158.84), porId('pub_basico', 'BASICO_2', 578.84)])
+        .mockResolvedValueOnce([
+          porId('pub_pro_v2', 'PRO', 1158.84),
+          porId('pub_basico', 'BASICO_2', 578.84),
+          // Codex B2-S1b r1: también en la LISTA, para que la prueba falle si se quita el filtro de `PLAN:`.
+          row('pub_choca_lista', 'FEATURE:BASICO_2', { kind: 'FEATURES', featureCodes: ['RESERVATIONS'], terms: terms(99) }),
+        ])
       const r = await bestOffersByProduct({ id: 'org', createdAt: orgCreatedAt }, new Date(now))
       expect(r.planes!.get('PLAN:PRO')).toMatchObject({ publicationId: 'pub_pro_v2', price: 1158.84, listPrice: 1158.84 })
       expect([...r.planes!.keys()].sort()).toEqual(['PLAN:BASICO_2', 'PLAN:PRO'])
