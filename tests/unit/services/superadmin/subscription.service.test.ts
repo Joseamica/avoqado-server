@@ -19,6 +19,12 @@ jest.mock('@/services/planesLibres/planQueManda', () => ({
   exigirSinObligacionLocal: jest.fn(async () => undefined),
 }))
 jest.mock('stripe')
+// hz:e0fc2249:D3: «Desactivar plan» recorta al equipo al tope de Gratis con el recorte de siempre.
+const mockRecorte = jest.fn().mockResolvedValue(0)
+jest.mock('@/services/dashboard/seatReconciliation.service', () => ({
+  ...jest.requireActual('@/services/dashboard/seatReconciliation.service'),
+  executeSeatReconciliation: (...a: unknown[]) => mockRecorte(...a),
+}))
 
 describe('monthlyMrrFromPrice', () => {
   it('monthly price: cents → pesos as-is', () => {
@@ -400,6 +406,25 @@ describe('audited venue plan mutations', () => {
     expect(prismaMock.venueFeature.upsert).not.toHaveBeenCalled()
     expect(prismaMock.venueFeature.update).not.toHaveBeenCalled()
     expect(prismaMock.activityLog.create).not.toHaveBeenCalled()
+  })
+
+  it('hz:e0fc2249:D3 · desactivar el plan recorta al equipo al tope de Gratis DESPUÉS de guardar el cambio', async () => {
+    mockRecorte.mockReset().mockResolvedValue(2)
+    const tx = makeTx()
+    prismaMock.$transaction.mockImplementationOnce(async (callback: (client: never) => Promise<unknown>) => callback(tx as never))
+
+    await deactivateVenuePlan('cven1', 'staff-1')
+
+    expect(mockRecorte).toHaveBeenCalledWith('cven1')
+    expect(tx.activityLog.create.mock.invocationCallOrder[0]).toBeLessThan(mockRecorte.mock.invocationCallOrder[0])
+  })
+
+  it('hz:e0fc2249:D3 · si el recorte falla, el plan ya quedó apagado: no truena (lo repite el trabajo de las 2:00)', async () => {
+    mockRecorte.mockReset().mockRejectedValue(new Error('la base no contesta'))
+    const tx = makeTx()
+    prismaMock.$transaction.mockImplementationOnce(async (callback: (client: never) => Promise<unknown>) => callback(tx as never))
+
+    await expect(deactivateVenuePlan('cven1', 'staff-1')).resolves.toBeDefined()
   })
 
   it('rejects the transaction when the audit write fails', async () => {

@@ -5,6 +5,7 @@
  * 1. Hard-cancel Stripe subscriptions suspended for 14+ days (payment failure)
  * 2. Expire DB-only trials (superadmin-granted trials without Stripe)
  * 3. Return lapsed Plan Básico venues to the Free seat cap (sweepLapsedBasicSeats)
+ * 4. Return venues whose Stripe-less plan ended (a Soporte trial, «Desactivar plan») to the Free seat cap
  *
  * Dunning Flow (Stripe):
  * - Day 0-7: Grace period (emails + warnings)
@@ -34,6 +35,8 @@ import { PAID_PLAN_TIER_CODES } from '@/services/access/repartoDePlanes'
 import { sincronizarTierDelNegocio } from '@/services/planesLibres/contratoLocal.service'
 import { TIMEOUT_CON_ESPERA_DEL_CANDADO_MS, tomarCandadosDelPlan } from '@/services/planesLibres/planQueManda'
 import { abrirCasos } from '@/services/moneyCases/abrirCasos'
+import { executeSeatReconciliation } from '@/services/dashboard/seatReconciliation.service'
+import { DEMO_VENUE_STATUSES } from '@/lib/venueStatus.constants'
 
 const stripe = new Stripe(process.env.STRIPE_SECRET_KEY || '')
 
@@ -155,7 +158,55 @@ export class SubscriptionCancellationJob {
       logger.error('❌ Lapsed Plan Básico seat sweep failed', { error })
     }
 
+    // Task 4 (hz:e0fc2249:D3): after Task 2, so a trial expired tonight already reads as Free.
+    await this.recortarTrasPlanSinStripe()
+
     logger.info('✅ Daily subscription tasks complete')
+  }
+
+  /**
+   * hz:e0fc2249:D3: un plan clásico sin Stripe que terminó (la prueba que dio Soporte, vencida arriba, o «Desactivar plan» del
+   * SUPERADMIN) deja al negocio en Gratis; sin esto, con todo su equipo activo. Recorta con `executeSeatReconciliation`, el de
+   * siempre: repetible, no hace nada si otro plan cubre o el equipo cabe. Mira 8 noches hacia atrás, así que un recorte que falla
+   * se repite solo (como el barrido del Básico). Las demos no: su conversión ajusta al equipo (D8 parada 12, como el vigilante).
+   */
+  private async recortarTrasPlanSinStripe(): Promise<void> {
+    const ahora = new Date()
+    const TOPE = 1000
+    try {
+      const filas = await retry(
+        () =>
+          prisma.venueFeature.findMany({
+            where: {
+              active: false,
+              stripeSubscriptionId: null,
+              endDate: { gt: subDays(ahora, 8), lte: ahora },
+              feature: { code: { in: [...PAID_PLAN_TIER_CODES] } },
+              venue: { status: { notIn: DEMO_VENUE_STATUSES } },
+            },
+            select: { venueId: true },
+            distinct: ['venueId'],
+            orderBy: { venueId: 'asc' },
+            take: TOPE,
+          }),
+        { retries: 2, initialDelay: 1500, shouldRetry: shouldRetryDbConnectionError, context: 'subscription-cancellation.planSinStripe' },
+      )
+      // ponytail: un tope fijo por noche; con más de mil planes terminados en 8 noches, paginar por venueId.
+      if (filas.length === TOPE)
+        logger.warn('🪑 Planes sin Stripe terminados: se llegó al tope; el resto, la noche siguiente', { tope: TOPE })
+      for (const { venueId } of filas) {
+        try {
+          await executeSeatReconciliation(venueId)
+        } catch (error) {
+          logger.error('❌ No se pudo aplicar el tope de usuarios de Gratis tras un plan sin Stripe: se repite la noche siguiente', {
+            venueId,
+            error: error instanceof Error ? error.message : 'Unknown error',
+          })
+        }
+      }
+    } catch (error) {
+      logger.error('❌ Barrido del tope de usuarios tras planes sin Stripe falló', { error })
+    }
   }
 
   /**

@@ -19,6 +19,7 @@ import {
 } from '@/services/planesLibres/planQueManda'
 import { sincronizarTierDelNegocio } from '@/services/planesLibres/contratoLocal.service'
 import { registrarAvisoDelDia } from '@/services/planesLibres/avisosDelPlan.service'
+import { executeSeatReconciliation } from '@/services/dashboard/seatReconciliation.service'
 
 const stripe = new Stripe(process.env.STRIPE_SECRET_KEY || '')
 
@@ -347,10 +348,19 @@ export async function deactivateVenuePlan(venueId: string, actorId: string): Pro
   // 🔴 R0: apagar el plan de quien sigue pagando lo deja pagando sin acceso. Para cortar, se cancela en Stripe.
   const vinculo = await vinculoDelPlan(venueId)
   await exigirSinObligacionViva(vinculo, 'desactivar el plan')
-  return runAuditedPlanMutation(venueId, actorId, 'SUPERADMIN_PLAN_DEACTIVATED', async (tx, feature) => {
+  const fila = await runAuditedPlanMutation(venueId, actorId, 'SUPERADMIN_PLAN_DEACTIVATED', async (tx, feature) => {
     await escribirPlanSiVinculoIgual(tx, venueId, feature.id, vinculo, { active: false, endDate: new Date() })
     return { auditData: {} }
   })
+  // hz:e0fc2249:D3: sin plan, el equipo vuelve al tope de Gratis (el recorte de siempre; nada si otro plan cubre o cabe). Ya guardado
+  // el apagado y fuera de su transacción: toma sus propios candados. Si falla, lo repite el trabajo de las 2:00 (fin = ahora).
+  await executeSeatReconciliation(venueId).catch(error =>
+    logger.error('❌ Desactivar plan: no se pudo aplicar el tope de usuarios de Gratis; lo repite el trabajo de las 2:00', {
+      venueId,
+      error: error instanceof Error ? error.message : 'Unknown error',
+    }),
+  )
+  return fila
 }
 
 /**
