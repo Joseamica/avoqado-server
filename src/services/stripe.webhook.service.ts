@@ -43,6 +43,8 @@ import { tokenBudgetService } from './dashboard/token-budget.service'
 import { OPERATIONAL_VENUE_STATUSES } from '@/lib/venueStatus.constants'
 import { fulfillPurchase as fulfillCreditPackPurchase } from './dashboard/creditPack.public.service'
 import { executeSeatReconciliation } from './dashboard/seatReconciliation.service'
+import { abrirCasos } from './moneyCases/abrirCasos'
+import { CATEGORIA_CANCELADA_CON_PAGO_RECUPERADO } from '@/jobs/subscription-cancellation.job'
 
 // A purchase in one of these will never deliver (nor settle the team). REQUIRES_REVIEW is not one: the sweep keeps retrying
 // it, so it can still deliver and settle with the checkout choice.
@@ -516,7 +518,7 @@ export async function handleSubscriptionDeleted(subscription: Stripe.Subscriptio
   // whether it was a base-plan tier (so we only run seat reconciliation for the base plan).
   const affected = await prisma.venueFeature.findMany({
     where: { stripeSubscriptionId: subscriptionId },
-    select: { venueId: true, feature: { select: { code: true } }, venue: { select: { conContratosNuevos: true } } },
+    select: { id: true, venueId: true, feature: { select: { code: true } }, venue: { select: { conContratosNuevos: true } } },
   })
 
   // Deactivate VenueFeature. Ola 8b: el vínculo es único (a lo sumo una fila); si es el plan de un negocio con contratos nuevos, bajo
@@ -546,6 +548,22 @@ export async function handleSubscriptionDeleted(subscription: Stripe.Subscriptio
   // Plan Básico (17-nov): «Tu prueba terminó» / «Tu Pro terminó» si terminó SIN cobro. Después de lo de arriba (si la
   // reconciliación lanza, el evento se repite y entonces avisa); una sola vez por el sello; nunca lanza.
   if (baseplanVenueIds.size > 0) await avisarPlanTerminado(subscription)
+
+  // hz:e0fc2249:D1 (Codex r1 #2 y r2 #1): el otro orden. La DUEÑA pagó una factura de la suscripción ya terminada y ese aviso se procesó
+  // ANTES que este borrado, con la fila todavía «sana» (no tenía por qué consultar a Stripe). Se revisan aquí sus facturas pagadas; cada
+  // una pagada después de terminar abre su caso (mismas llaves: no duplica). Sin ninguna factura no hay nada pagado. Va al final: si Stripe
+  // o la base fallan, el aviso se repite entero (lo de arriba es repetible).
+  if (subscription.latest_invoice && subscription.ended_at) {
+    const terminada = subscription.ended_at
+    const fila = affected[0] ? { id: affected[0].id, venueId: affected[0].venueId, featureCode: affected[0].feature.code } : null
+    // Todas las páginas (Codex r3 #1): una factura vieja pendiente puede quedar detrás de 100 pagadas. Son las de UNA suscripción
+    // (una por mes), y sólo al borrarla.
+    for await (const factura of stripe.invoices.list({ subscription: subscriptionId, status: 'paid', limit: 100 })) {
+      const pagadaEn = factura.status_transitions?.paid_at
+      if (dineroQueSigueCobrado(factura) > 0 && !(pagadaEn && pagadaEn < terminada))
+        await casoSiPagoTrasTerminar(factura, subscriptionId, fila)
+    }
+  }
 }
 
 /**
@@ -570,6 +588,79 @@ function invoiceSubscriptionId(invoice: Stripe.Invoice): string | null {
 function invoiceSubscriptionMetadata(invoice: Stripe.Invoice): Record<string, string> | null {
   const vieja = (invoice as unknown as { subscription_details?: { metadata?: Record<string, string> | null } | null }).subscription_details
   return invoice.parent?.subscription_details?.metadata ?? vieja?.metadata ?? null
+}
+
+/**
+ * hz:e0fc2249:D1: la cancelación automática (2:00) cancela en Stripe la suscripción con su factura ABIERTA y limpia el vínculo de la fila,
+ * y Stripe deja pagar esa factura después de cancelar (https://docs.stripe.com/billing/subscriptions/cancel). Lo mismo si la canceló
+ * otro camino. Si la dueña la paga, ningún aviso le devuelve el plan: queda un caso en la bandeja (regla de dinero: registrado, no un log).
+ * El estado se lee fresco en Stripe. Sólo si terminó ANTES del pago: un aviso viejo, repetido o fuera de orden de una factura pagada
+ * mientras seguía viva no es este caso. Las compras híbridas llevan sus propios casos. Llave: la de la suscripción para su ÚLTIMA factura,
+ * la misma que usa la cancelación automática (que sólo registra esa): no se duplica; una factura anterior lleva `suscripción:factura`, así
+ * no le gana la llave al caso del job (Codex r1 #3 y r2 #2). Un error de Stripe o de la base se propaga: el aviso queda FAILED y lo
+ * repite el cron.
+ */
+async function casoSiPagoTrasTerminar(
+  invoice: Stripe.Invoice,
+  subscriptionId: string,
+  fila: { id: string; venueId: string; featureCode: string } | null,
+) {
+  if (!(dineroQueSigueCobrado(invoice) > 0)) return false
+  const vigente = await suscripcionVigente(subscriptionId)
+  const pagadaEn = invoice.status_transitions?.paid_at ? new Date(invoice.status_transitions.paid_at * 1000) : null
+  if (vigente.status !== 'canceled' || vigente.metadata?.hybridPurchaseId) return false
+  // Sin alguna de las dos fechas (Stripe siempre las da en este estado) se registra: un caso de más se cierra «Explicado»; uno de menos se pierde.
+  if (pagadaEn && vigente.terminadaEn && pagadaEn < vigente.terminadaEn) return false
+
+  const cliente = typeof invoice.customer === 'string' ? invoice.customer : (invoice.customer?.id ?? null)
+  const venueId = fila?.venueId ?? (await negocioDeLaSuscripcion(vigente.metadata?.venueId, cliente))
+  logger.error('🚨 Pagaron la factura de una suscripción ya terminada: el negocio no recupera el plan, caso en la bandeja', {
+    subscriptionId,
+    invoiceId: invoice.id,
+    venueId,
+    amountPaid: dineroQueSigueCobrado(invoice) / 100,
+  })
+  const caso = (key: string) => ({
+    category: CATEGORIA_CANCELADA_CON_PAGO_RECUPERADO,
+    key,
+    venueId,
+    amount: new Prisma.Decimal(dineroQueSigueCobrado(invoice)).div(100), // centavos de Stripe → pesos
+    expectedState: {
+      subscriptionId,
+      venueFeatureId: fila?.id ?? null,
+      featureCode: fila?.featureCode ?? vigente.metadata?.featureCode ?? null,
+      esperado: 'suscripción activa tras pagar',
+    },
+    observedState: {
+      estadoEnStripe: vigente.status,
+      facturaId: invoice.id,
+      facturaPagadaEn: pagadaEn?.toISOString() ?? null,
+      terminadaEn: vigente.terminadaEn?.toISOString() ?? null,
+      moneda: invoice.currency,
+      clienteStripe: cliente,
+      origen: 'aviso de factura pagada',
+    },
+  })
+  const anterior = vigente.ultimaFactura && invoice.id !== vigente.ultimaFactura
+  await abrirCasos(prisma, [caso(anterior ? `${subscriptionId}:${invoice.id}` : subscriptionId)])
+  return true
+}
+
+/** Centavos que Stripe cobró y no ha devuelto con notas de crédito (igual que el caso de la cancelación automática, hz:e5b93316:D1). */
+const dineroQueSigueCobrado = (f: Stripe.Invoice) => f.amount_paid - (f.post_payment_credit_notes_amount ?? 0)
+
+/**
+ * El negocio de una suscripción sin fila: su metadata `venueId` (la ponemos al crearla; misma regla que `entregarSuscripcionDePlan`) si ese
+ * negocio existe; si no, el cliente de Stripe, vigente o ya retirado. Sin ninguno, `null`: el caso se abre sin negocio.
+ */
+async function negocioDeLaSuscripcion(venueDeLaMetadata: string | undefined, cliente: string | null): Promise<string | null> {
+  if (venueDeLaMetadata && (await prisma.venue.findUnique({ where: { id: venueDeLaMetadata }, select: { id: true } })))
+    return venueDeLaMetadata
+  if (!cliente) return null
+  const vigente = await prisma.venue.findUnique({ where: { stripeCustomerId: cliente }, select: { id: true } })
+  if (vigente) return vigente.id
+  const retirado = await prisma.venue.findFirst({ where: { stripeCustomerIdsAnteriores: { has: cliente } }, select: { id: true } })
+  return retirado?.id ?? null
 }
 
 /**
@@ -664,6 +755,8 @@ export async function handleInvoicePaymentSucceeded(invoice: Stripe.Invoice, fec
     })
 
     if (!venueFeature) {
+      // hz:e0fc2249:D1: sin fila puede ser que la cancelación automática ya la limpió y la dueña pagó la factura abierta después.
+      if (invoice.amount_paid > 0 && (await casoSiPagoTrasTerminar(invoice, subscriptionIdStr, null))) return
       // Still not found after retry - log warning and return
       // The sync code's immediate activation should handle this
       logger.warn('⚠️ Webhook: VenueFeature still not found after retry', { subscriptionId: subscriptionIdStr, invoiceId: invoice.id })
@@ -673,6 +766,8 @@ export async function handleInvoicePaymentSucceeded(invoice: Stripe.Invoice, fec
     logger.info('✅ Webhook: VenueFeature found on retry', { subscriptionId: subscriptionIdStr, venueId: venueFeature.venueId })
   }
 
+  const filaDelCaso = { id: venueFeature.id, venueId: venueFeature.venueId, featureCode: venueFeature.feature.code }
+
   // Security Enhancement: Skip activation for non-operational venues
   if (!OPERATIONAL_VENUE_STATUSES.includes(venueFeature.venue.status)) {
     logger.warn('⚠️ Webhook: Ignoring invoice payment for non-operational venue', {
@@ -680,6 +775,8 @@ export async function handleInvoicePaymentSucceeded(invoice: Stripe.Invoice, fec
       venueId: venueFeature.venueId,
       venueStatus: venueFeature.venue.status,
     })
+    // hz:e0fc2249:D1 (Codex r1 #1): un negocio que ya no opera tampoco pierde el registro si pagaron tras terminar la suscripción.
+    if (invoice.amount_paid > 0) await casoSiPagoTrasTerminar(invoice, subscriptionIdStr, filaDelCaso)
     return
   }
 
@@ -716,6 +813,8 @@ export async function handleInvoicePaymentSucceeded(invoice: Stripe.Invoice, fec
       venueId: venueFeature.venueId,
       suspendedAt: venueFeature.suspendedAt,
     })
+    // hz:e0fc2249:D1: la fila sigue ligada (el aviso llegó antes de la limpieza, o la canceló otro camino): no se reactiva, pero se registra.
+    if (veredicto.estado === 'canceled' && invoice.amount_paid > 0) await casoSiPagoTrasTerminar(invoice, subscriptionIdStr, filaDelCaso)
     return
   }
   if (otroPlan) {

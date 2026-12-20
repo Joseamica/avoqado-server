@@ -295,9 +295,20 @@ describe('qué estado de Stripe autoriza qué', () => {
   it('🔴 un registro CANCELADO (active:false, sin suspensión) SÍ se consulta antes de reactivar', async () => {
     ;(prisma.venueFeature.findFirst as jest.Mock).mockResolvedValue({ ...planSuspendido, active: false, suspendedAt: null })
     const { suscripcionVigente } = await import('@/services/stripe.service')
-    ;(suscripcionVigente as jest.Mock).mockResolvedValue({ status: 'canceled', trialEnd: null, items: [], itemsCompletos: true })
+    // hz:e0fc2249:D1: la factura «antigua» se pagó ANTES de que terminara (si se pagara después, abre caso: ver facturaTrasCancelar).
+    const terminadaEn = new Date('2026-09-10T00:00:00Z')
+    ;(suscripcionVigente as jest.Mock).mockResolvedValue({
+      status: 'canceled',
+      trialEnd: null,
+      terminadaEn,
+      items: [],
+      itemsCompletos: true,
+    })
 
-    await handleInvoicePaymentSucceeded({ ...facturaPagada } as never)
+    await handleInvoicePaymentSucceeded({
+      ...facturaPagada,
+      status_transitions: { paid_at: terminadaEn.getTime() / 1000 - 86_400 },
+    } as never)
 
     expect(suscripcionVigente).toHaveBeenCalled()
     expect(prisma.venueFeature.updateMany).not.toHaveBeenCalled()
