@@ -116,6 +116,32 @@ export class StripeWebhookReconciliationJob {
     }
   }
 
+  /**
+   * hz:e5b93316:D4 (Codex r4 H3, r5 H1): a replay that died midway once this job no longer retries the row (5 attempts used, older
+   * than 7 days, or a person forcing it from superadmin) would sit RETRYING forever, and the superadmin «Reintentar» button only
+   * shows on FAILED. Once its «taken until» runs out nobody is processing it: back to FAILED, for a person. Never fails the pass.
+   */
+  private async soltarAgotadosQueMurieron(now: number, staleBefore: Date, minCreatedAt: Date): Promise<void> {
+    try {
+      const { count } = await prisma.webhookEvent.updateMany({
+        where: {
+          status: 'RETRYING',
+          AND: [
+            { OR: [{ leaseUntil: { lte: new Date(now) } }, { leaseUntil: null, createdAt: { lt: staleBefore } }] },
+            { OR: [{ retryCount: { gte: STRIPE_WEBHOOK_MAX_RETRIES } }, { createdAt: { lt: minCreatedAt } }] },
+          ],
+        },
+        data: { status: 'FAILED', leaseUntil: null },
+      })
+      if (count > 0) {
+        // BetterStack should alert on '🚨 [Stripe recon] EXHAUSTED'.
+        logger.error('🚨 [Stripe recon] EXHAUSTED — a replay died after its last attempt; back to FAILED for manual retry', { count })
+      }
+    } catch (err) {
+      logger.error('❌ [Stripe recon] Could not release dead exhausted replays', { error: err instanceof Error ? err.message : err })
+    }
+  }
+
   private async replayFailed(): Promise<{ recovered: number; stillFailing: number; exhausted: number }> {
     const now = Date.now()
     const staleBefore = new Date(now - STRIPE_WEBHOOK_LEASE_MS)
@@ -135,6 +161,8 @@ export class StripeWebhookReconciliationJob {
         { status: enCurso, leaseUntil: null, createdAt: { lt: staleBefore } },
       ],
     } satisfies Prisma.WebhookEventWhereInput
+
+    await this.soltarAgotadosQueMurieron(now, staleBefore, minCreatedAt)
 
     // Entry read wrapped per `.claude/rules/cron-jobs.md` — a pure read, safe to
     // retry on a P1001 connection stampede.

@@ -31,6 +31,7 @@ const pasada = () => (new StripeWebhookReconciliationJob() as unknown as { run()
 beforeEach(() => {
   mockListos = false
   prismaMock.webhookEvent.findMany.mockResolvedValue([])
+  prismaMock.webhookEvent.updateMany.mockResolvedValue({ count: 0 })
   mockBatch.mockReset().mockResolvedValue(undefined)
   mockCobrar.mockReset().mockResolvedValue({ cobrando: 0, vencidos: 0, pospuestos: 0, fallidos: 0 })
 })

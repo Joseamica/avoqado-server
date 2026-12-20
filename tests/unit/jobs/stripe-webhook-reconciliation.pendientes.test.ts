@@ -25,6 +25,7 @@ const pasada = () => (new StripeWebhookReconciliationJob() as unknown as { run()
 beforeEach(() => {
   mockReplay.mockReset().mockResolvedValue({ replayed: true })
   prismaMock.webhookEvent.findMany.mockResolvedValue([])
+  prismaMock.webhookEvent.updateMany.mockResolvedValue({ count: 0 })
 })
 
 it('toma los avisos en curso (PENDING o RETRYING) sólo cuando venció su «tomado hasta», o sin plazo y de hace más de 10 min', async () => {
@@ -51,4 +52,35 @@ it('un PENDING viejo que encuentra lo repite por el mismo camino que un FAILED',
   ] as never)
   await pasada()
   expect(mockReplay).toHaveBeenCalledWith('we_1')
+})
+
+describe('Codex r4 H3 y r5 H1 · un intento que murió cuando el conciliador ya no lo repite vuelve a FAILED', () => {
+  type Clausula = Record<string, unknown>
+  const llamada = () =>
+    prismaMock.webhookEvent.updateMany.mock.calls[0][0] as { where: { status: string; AND: { OR: Clausula[] }[] }; data: Clausula }
+
+  it('RETRYING con el plazo vencido y agotado (5 intentos o más de 7 días) pasa a FAILED: el botón «Reintentar» vuelve a salir', async () => {
+    prismaMock.webhookEvent.updateMany.mockResolvedValue({ count: 1 })
+    const antes = Date.now()
+    await pasada()
+    const { where, data } = llamada()
+    expect(where.status).toBe('RETRYING')
+    const [plazo, agotado] = where.AND.map(c => c.OR)
+    expect(plazo).toEqual(
+      expect.arrayContaining([{ leaseUntil: { lte: expect.any(Date) } }, { leaseUntil: null, createdAt: { lt: expect.any(Date) } }]),
+    )
+    expect(agotado).toEqual(expect.arrayContaining([{ retryCount: { gte: 5 } }, { createdAt: { lt: expect.any(Date) } }]))
+    const sieteDias = (agotado.find(c => 'createdAt' in c) as { createdAt: { lt: Date } }).createdAt.lt.getTime()
+    expect(sieteDias).toBeLessThanOrEqual(antes - 7 * 24 * 60 * 60 * 1000)
+    expect(data).toEqual({ status: 'FAILED', leaseUntil: null })
+  })
+
+  it('si esa escritura falla, la pasada sigue repitiendo los demás', async () => {
+    prismaMock.webhookEvent.updateMany.mockRejectedValue(new Error('db blip'))
+    prismaMock.webhookEvent.findMany.mockResolvedValue([
+      { id: 'we_2', stripeEventId: 'evt_2', eventType: 'invoice.paid', retryCount: 0, venueId: null, errorMessage: null },
+    ] as never)
+    await expect(pasada()).resolves.toBeUndefined()
+    expect(mockReplay).toHaveBeenCalledWith('we_2')
+  })
 })
