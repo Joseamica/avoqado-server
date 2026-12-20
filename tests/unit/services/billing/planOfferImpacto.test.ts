@@ -115,3 +115,12 @@ describe('el aviso tras publicar', () => {
     expect(await pagadasAparteTrasPublicar(1)).toBeUndefined()
   })
 })
+
+describe('P3 (planes libres): un contrato de un plan v2 no es una función pagada aparte', () => {
+  it('sólo cuentan los contratos híbridos sin tier Y sin plan por su id (un Básico v2 trae `planId` y `planTier: null`)', async () => {
+    await pagadasAparteTrasPublicar(2)
+    expect(prismaMock.hybridContract.findMany).toHaveBeenCalled()
+    for (const [arg] of prismaMock.hybridContract.findMany.mock.calls)
+      expect((arg as { where: { AND: object[] } }).where.AND[0]).toEqual(expect.objectContaining({ planTier: null, planId: null }))
+  })
+})

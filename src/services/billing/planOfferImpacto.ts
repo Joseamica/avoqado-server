@@ -176,12 +176,17 @@ async function quienesPaganAparte(ganancias: Par[], hasta = Infinity): Promise<A
         }),
       filas => revisar(filas.map(f => ({ venueId: f.venueId, nombre: f.venue.name, stripe: f.stripeSubscriptionId! }))),
     )
-    // Contratos híbridos sin plan, de una función o de varias (Codex b23 #6), cuya lista guardada la trae.
+    // Contratos híbridos sin plan, de una función o de varias (Codex b23 #6), cuya lista guardada la trae. P3 (planes libres): un plan
+    // v2 pagado con tarjeta también va con `planTier: null`, pero trae su `planId`: es un plan, no una función pagada aparte.
     await recorrerPorId(
       despuesDe =>
         prisma.hybridContract.findMany({
           where: {
-            AND: [{ endedAt: null, planTier: null, featureCodes: { has: code } }, { venue: delPlan }, { id: { gt: despuesDe } }],
+            AND: [
+              { endedAt: null, planTier: null, planId: null, featureCodes: { has: code } },
+              { venue: delPlan },
+              { id: { gt: despuesDe } },
+            ],
           },
           select: { id: true, venueId: true, stripeSubscriptionId: true, featureCodes: true, venue: { select: { name: true } } },
           orderBy: { id: 'asc' },
