@@ -325,8 +325,11 @@ export function vistaDelPlanV2(
   return {
     planId,
     planName: planes.find(p => p.id === planId)?.displayName ?? planId,
-    planLadder: planes
-      .filter(p => p.estado === 'EN_VENTA' || p.id === planId)
+    // Codex D1 código r2 #4: también lo que la compra le vende a ESTE negocio aunque ya no esté a la venta (lo suyo por renovar, con el
+    // nombre de la versión de su contrato), para que todo plan de `planFeaturePlans` esté en la escalera. Lo que ya estaba no cambia.
+    planLadder: [...planes.filter(p => p.estado === 'EN_VENTA' || p.id === planId), ...(comoSeLeVenden ?? [])]
+      .filter((p, i, todos) => todos.findIndex(q => q.id === p.id) === i)
+      .sort((a, b) => a.rango - b.rango)
       .map(p => ({ id: p.id, nombre: p.displayName, rango: p.rango })),
     planFeaturePlans: Object.fromEntries(codigos.map(c => [c, enVenta.find(p => p.features.includes(c))?.id ?? 'NONE'])),
   }

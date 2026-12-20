@@ -106,6 +106,36 @@ describe('problemasDeLaOfertaV2', () => {
     })
   })
 
+  // Codex SA1 r1 #9: el tope cabe en la columna entera de la base (y es el mismo de la pantalla del SUPERADMIN). Es de la forma, que se
+  // revisa antes que las reglas (`planOfferPreview.ts`).
+  it('la forma rechaza más de 9,999 usuarios; 9,999 y «sin límite» pasan', () => {
+    const forma = (usuarios: number | null) => planOfferInputV2.safeParse(conCampo('BASICO_2', 'usuarios', usuarios))
+    const r = forma(10_000)
+    expect(r.success).toBe(false)
+    expect(r.error?.issues[0].message).toMatch(/9,999/)
+    expect(forma(9999).success).toBe(true)
+    expect(forma(null).success).toBe(true)
+  })
+
+  // Codex D1 código r1 #4: la escalera que lee el DASHBOARD (`planLadder`, los planes a la venta y el del negocio) tiene tope.
+  it('a la venta van hasta 20 planes: el 21.º se señala en su estado', () => {
+    const base = entradaV2Valida()
+    const extra = Array.from({ length: 17 }, (_, i) => ({
+      ...base.planes.find(p => p.id === 'BASICO_2')!,
+      id: `EXTRA_${i}`,
+      displayName: `Extra ${i}`,
+      rango: 10 + i,
+    }))
+    const premium = base.planes.find(p => p.id === 'PREMIUM')!
+    const veinte = { ...base, planes: [...base.planes.filter(p => p.id !== 'PREMIUM'), ...extra.slice(0, 16), { ...premium, rango: 100 }] }
+    expect(problemas(veinte, new Set([...ids, ...extra.map(p => p.id)])).filter(p => /hasta 20/.test(p.message))).toEqual([])
+    const veintiuno = { ...veinte, planes: [...veinte.planes.slice(0, -1), extra[16], { ...premium, rango: 100 }] }
+    expect(problemas(veintiuno, new Set([...ids, ...extra.map(p => p.id)]))).toContainEqual({
+      path: 'planes.PREMIUM.estado',
+      message: expect.stringMatching(/hasta 20 planes/),
+    })
+  })
+
   it('un id repetido se señala en su campo', () => {
     const e = entradaV2Valida()
     e.planes.push({ ...e.planes[1], rango: 9 })

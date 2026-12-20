@@ -341,4 +341,18 @@ describe('A7: vistaDelPlanV2 (planName, planLadder y planFeaturePlans de data.pl
       LOYALTY_PROGRAM: 'BASICO_2',
     })
   })
+
+  it('🔴 Codex D1 código r2 #4: un plan que se le vende a ESTE negocio aunque ya no esté a la venta (lo suyo por renovar) está en su escalera', () => {
+    const d = definicionV2DePrueba()
+    const premium = d.planes.find(p => p.id === 'PREMIUM')!
+    premium.estado = 'RETIRADO'
+    // Usa una cortesía de Básico y conserva su Premium de la versión de su contrato: la compra se lo vende, con el nombre de ESA versión.
+    const suPremium = { ...premium, displayName: 'Premium 2026', estado: 'EN_VENTA' as const }
+    const comoSeLeVenden = d.planes.filter(p => p.rango > 0 && p.estado === 'EN_VENTA').concat(suPremium)
+    const vista = vistaDelPlanV2(d, 'BASICO_2', ['CFDI'], comoSeLeVenden)!
+    expect(vista.planFeaturePlans).toEqual({ CFDI: 'PREMIUM' })
+    expect(vista.planLadder).toContainEqual({ id: 'PREMIUM', nombre: 'Premium 2026', rango: premium.rango })
+    // Lo que ya estaba (los planes a la venta y el suyo) no cambia ni se repite.
+    expect(vista.planLadder.map(p => p.id)).toEqual(['FREE', 'BASICO_2', 'PRO', 'PREMIUM'])
+  })
 })

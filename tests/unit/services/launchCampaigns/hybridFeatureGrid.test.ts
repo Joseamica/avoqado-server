@@ -600,6 +600,30 @@ describe('bestOffersByProduct', () => {
       expect(productos).not.toContain('PLAN:FREE')
     })
 
+    // Codex D1 plan r1 #9: «Tu plan» enseña `planes`, y la compra de plan cobra la LISTA de la versión (`cotizarPlan`). Antes `planes`
+    // salía de la mejor oferta (una promoción clásica más barata de Pro) y de cualquier producto cuyo segundo segmento fuera el id.
+    it('🔴 D1 plan r1 #9: `planes` trae sólo productos PLAN:, al precio de su lista, aunque haya una promoción más barata', async () => {
+      mockListos = true
+      prismaMock.$queryRaw
+        .mockReset()
+        .mockResolvedValueOnce([
+          row('pub_promo_pro', 'PLAN:PRO', { kind: 'PLAN', planTier: 'PRO', terms: terms(799) }),
+          porId('pub_basico', 'BASICO_2', 578.84),
+          row('pub_choca', 'FEATURE:BASICO_2', { kind: 'FEATURES', featureCodes: ['RESERVATIONS'], terms: terms(99) }),
+        ])
+        .mockResolvedValueOnce([
+          porId('pub_pro_v2', 'PRO', 1158.84),
+          porId('pub_basico', 'BASICO_2', 578.84),
+          // Codex B2-S1b r1: también en la LISTA, para que la prueba falle si se quita el filtro de `PLAN:`.
+          row('pub_choca_lista', 'FEATURE:BASICO_2', { kind: 'FEATURES', featureCodes: ['RESERVATIONS'], terms: terms(99) }),
+        ])
+      const r = await bestOffersByProduct({ id: 'org', createdAt: orgCreatedAt }, new Date(now))
+      expect(r.planes!.get('PLAN:PRO')).toMatchObject({ publicationId: 'pub_pro_v2', price: 1158.84, listPrice: 1158.84 })
+      expect([...r.planes!.keys()].sort()).toEqual(['PLAN:BASICO_2', 'PLAN:PRO'])
+      // La compra híbrida de siempre no cambia: su mejor oferta de Pro sigue siendo la promoción.
+      expect(r.best.get('PLAN:PRO')).toMatchObject({ publicationId: 'pub_promo_pro', price: 799 })
+    })
+
     it('apagado: lo de hoy (sin los planes por su id, sin `planes`, los productos de siempre)', async () => {
       const r = await bestOffersByProduct({ id: 'org', createdAt: orgCreatedAt }, new Date(now))
       expect(r).not.toHaveProperty('planes')
