@@ -20,6 +20,7 @@ import { evaluatePermissionList } from '@/lib/permissions'
 import { SELECT_FILA_DE_ROL, filaConcedeSinQueQuitarConceda } from '@/lib/permisosDelRol'
 import { llaveDelDescuentoDelCliente } from '@/services/shared/descuentoDelCliente.service'
 import { ParaLaHuella, revisarPinDeLaHuella } from '@/services/mobile/dactilar/pinDeLaHuella'
+import { cajaDeLaLlave } from '@/lib/llaveDelCierre'
 
 /** Vida del token. Suficiente para reintentar la request, corto para no dejar la terminal elevada. */
 export const OVERRIDE_TTL_MS = 60_000
@@ -55,6 +56,24 @@ export class OverrideDisabledError extends Error {
   constructor() {
     super('Este negocio no tiene activada la autorización con código de encargado')
     this.name = 'OverrideDisabledError'
+  }
+}
+
+/** Permisos 4d-3: el PIN de «Cerrar caja» es para una caja que ya no está abierta (otro aparato la cerró) o no es de esta sucursal. */
+export class CajaNoAbiertaParaCerrarError extends Error {
+  readonly code = 'CAJA_NO_ABIERTA' as const
+  constructor() {
+    super('Esa caja ya no está abierta. Vuelve a abrir Caja.')
+    this.name = 'CajaNoAbiertaParaCerrarError'
+  }
+}
+
+/** Permisos 4d-3: no se pudo saber quién pide cerrar la caja; el cierre busca la autorización por esa persona. */
+export class CierreSinQuienLoPideError extends Error {
+  readonly code = 'CIERRE_SIN_QUIEN_LO_PIDE' as const
+  constructor() {
+    super('No se pudo saber quién cierra la caja. Vuelve a entrar e inténtalo otra vez.')
+    this.name = 'CierreSinQuienLoPideError'
   }
 }
 
@@ -146,6 +165,15 @@ export async function createPermissionOverride(params: {
   // ya devuelve false si la lectura truena.
   if (!(await isManagerPinOverrideEnabled(venueId))) {
     throw new OverrideDisabledError()
+  }
+
+  // Permisos 4d-3 (hz:a3cf9914:D28, «como Square»): la autorización de «Cerrar caja» vale al DARLA (el cierre ya no mira su vencimiento
+  // ni el permiso de hoy del gerente). Por eso se revisa aquí que ESA caja sea de la sucursal y siga abierta, y que se sepa quién la pide.
+  const cajaACerrar = cajaDeLaLlave(operationKey)
+  if (cajaACerrar) {
+    if (!requestedById) throw new CierreSinQuienLoPideError()
+    const caja = await prisma.shift.findFirst({ where: { id: cajaACerrar, venueId }, select: { id: true, status: true } })
+    if (caja?.status !== 'OPEN') throw new CajaNoAbiertaParaCerrarError()
   }
 
   const staffVenue = await prisma.staffVenue.findFirst({
@@ -513,8 +541,9 @@ export type AutorizacionAtada = {
   faltan?: string[]
 }
 
-type MotivoDelPin = 'NO_SIRVE' | 'GERENTE'
+type MotivoDelPin = 'NO_SIRVE' | 'GERENTE' | 'CIERRE'
 const TEXTO_DEL_MOTIVO: Record<MotivoDelPin, string> = {
+  CIERRE: 'La autorización no sirve para cerrar esta caja. Pide el PIN otra vez.',
   NO_SIRVE: 'La autorización ya no sirve para este pedido. Pide el PIN otra vez.',
   GERENTE: 'El gerente que autorizó ya no puede autorizar esto. Pide el PIN a otro.',
 }

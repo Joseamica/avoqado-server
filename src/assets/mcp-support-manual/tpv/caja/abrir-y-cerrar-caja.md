@@ -10,7 +10,7 @@ requiredPermissions:
 money: true
 versionMin: 2.16.0
 sourceRepo: avoqado-tpv
-sourceRef: 8782a59a82b19318c3d19421d70479092c41def5
+sourceRef: 08334232c0ba12106ae0f62ca1fe060a80fb39f9
 deviceTested: 2026-11-18
 keywords:
   - abrir caja
@@ -22,6 +22,8 @@ keywords:
   - no puedo abrir la caja
   - caja cerrada en otro aparato
   - pin de gerente para abrir caja
+  - pin de gerente para cerrar caja
+  - no puedo cerrar la caja
   - turnos de caja
   - contar efectivo
   - cierre pendiente
@@ -34,7 +36,7 @@ keywords:
 
 El botón *Caja* (en versiones anteriores, *Turnos de caja*) sale en el inicio sólo si el negocio usa la caja.
 
-La caja la abren y la cierran los puestos de mesero, cajero, gerente, administrador y dueño (el negocio puede cambiarlo en los permisos de cada puesto). Cocina, hostess y consulta no la abren.
+La caja la abren y la cierran los puestos de mesero, cajero, gerente, administrador y dueño (el negocio puede cambiarlo en los permisos de cada puesto). Cocina, hostess y consulta no la abren. Quien no puede cerrarla la cierra con el PIN de un gerente (app 2.26.0 o más nueva).
 
 ## Pasos
 
@@ -52,6 +54,9 @@ La caja la abren y la cierran los puestos de mesero, cajero, gerente, administra
 - Si a un reembolso con «No se pudo registrar» no le sale *Ya lo vi — liberar el cierre*, tu puesto no puede cerrar la caja: que entre alguien que sí pueda. En versiones anteriores a la 2.24.2 el botón no existe: actualiza la terminal.
 - «Cierre guardado en este aparato» con «Pendiente de confirmación. No es un corte definitivo.»: el cierre todavía no se confirma; toca *Listo*.
 - «Tu puesto no puede abrir la caja: un cajero, gerente o el dueño pondrá su PIN» (app 2.22.4 o más nueva): toca *Abrir caja* (o *Abrir nueva caja*), escribe el *Efectivo Inicial* y toca *Abrir caja*; luego alguien que sí pueda abrirla escribe su PIN en «PIN de un gerente» y toca *Autorizar*. El PIN necesita internet.
+- «Para cerrarla, un gerente pone su PIN» (app 2.26.0 o más nueva): toca *Cerrar caja*; alguien que sí pueda cerrarla escribe su PIN en «PIN de un gerente» y toca *Autorizar*, y luego cuenta el efectivo como siempre. El PIN necesita internet; después el cierre se envía solo aunque se vaya la red.
+- «Tu puesto no puede cerrar la caja. Pide a un gerente o al dueño que entre y la cierre»: el negocio tiene apagado el PIN de gerente. Que esa persona entre con su usuario y la cierre.
+- «La caja cambió. Vuelve a abrir Caja.» o «Entró otra persona después del PIN»: no se guardó nada. Sal de *Caja*, vuelve a entrar y toca otra vez *Cerrar caja*.
 - «Tu puesto no puede abrir la caja. Pide a un cajero, gerente o al dueño que entre y la abra»: el negocio tiene apagado el PIN de gerente. Que esa persona entre con su usuario, abra la caja y salga.
 - En versiones anteriores a la 2.22.4, sin permiso el botón sale en gris con «No tienes permiso para abrir la caja»: que entre alguien que sí pueda abrirla.
 - «Caja cerrada o cerrándose en otro aparato»: la caja se cerró en otra terminal, en la tablet o en el panel. Si el negocio ya abrió otra, la terminal la usa sola en cuanto se conecta (desde la 2.22.4, también si quien entró es de Cocina). Si no hay otra abierta, toca *Abrir nueva caja*.

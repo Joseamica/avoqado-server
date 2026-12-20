@@ -3,7 +3,8 @@
  * única forma de saber cuál caja del negocio está abierta era GET /tpv/venues/:id/shift, que exige `shifts:read` y trae cifras.
  *
  * Esta prueba fija, leyendo el router REAL (mismo patrón que tpv.table-order.routes.test.ts):
- *   1. La ruta nueva sin cifras exige el permiso de COBRAR (`payments:create`), no `shifts:read`.
+ *   1. La ruta nueva sin cifras la lee cualquiera del negocio (Permisos 4d-3, Codex plan r4 #6): el servicio revisa la membresía y
+ *      sólo da el fondo a quien cobra o lee turnos (`cierreConPinDelGerente.integration.test.ts`).
  *   2. GET /shift no cambia: mismo permiso y mismo handler (las TPV viejas dependen de él).
  */
 
@@ -29,11 +30,11 @@ function inspectRoute(router: any, method: string, path: string) {
 }
 
 describe('D24 · cuál caja del negocio está abierta, sin cifras', () => {
-  it('GET /venues/:venueId/shift/identity exige payments:create (el permiso de cobrar), no shifts:read', () => {
+  it('GET /venues/:venueId/shift/identity: sesión autenticada, sin permiso en la ruta (4d-3: lo revisa el servicio)', () => {
     const route = inspectRoute(tpvRouter, 'get', '/venues/:venueId/shift/identity')
     expect(route).toBeDefined()
     expect(route!.hasAuthenticateToken).toBe(true)
-    expect(route!.permission).toBe('payments:create')
+    expect(route!.permission).toBeUndefined()
     expect(route!.finalHandler).toBe(shiftController.getShiftIdentity)
   })
 

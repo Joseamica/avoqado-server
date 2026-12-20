@@ -1,8 +1,8 @@
 {
   "pagina": "tpv/caja/abrir-y-cerrar-caja",
   "sourceRepo": "avoqado-tpv",
-  "sourceRef": "8782a59a82b19318c3d19421d70479092c41def5",
-  "version": "2.24.1 + main 8782a59a (sin publicar)",
+  "sourceRef": "08334232c0ba12106ae0f62ca1fe060a80fb39f9",
+  "version": "2.25.0 + rama feat/permisos-4d3-tpv 08334232 (sin unir)",
   "pasos": [
     {
       "paso": 1,
@@ -13,13 +13,13 @@
     {
       "paso": 2,
       "archivo": "app/src/main/java/com/jaac/avoqado_tpv/features/shift/presentation/ShiftScreen.kt",
-      "linea": 485,
+      "linea": 486,
       "cita": "Text(\"Abrir caja\", style = MaterialTheme.typography.bodyLarge)"
     },
     {
       "paso": 2,
       "archivo": "app/src/main/java/com/jaac/avoqado_tpv/features/shift/presentation/LocalCajaContent.kt",
-      "linea": 106,
+      "linea": 107,
       "cita": "Text(\"Abrir nueva caja\")"
     },
     {
@@ -43,13 +43,13 @@
     {
       "paso": 3,
       "archivo": "app/src/main/java/com/jaac/avoqado_tpv/features/shift/presentation/ShiftScreen.kt",
-      "linea": 402,
+      "linea": 403,
       "cita": "Text(\"Cerrar caja\", style = MaterialTheme.typography.bodyLarge)"
     },
     {
       "paso": 3,
       "archivo": "app/src/main/java/com/jaac/avoqado_tpv/features/shift/presentation/LocalCajaContent.kt",
-      "linea": 99,
+      "linea": 100,
       "cita": "Text(\"Cerrar caja\")"
     },
     {
@@ -97,7 +97,7 @@
     {
       "paso": 6,
       "archivo": "app/src/main/java/com/jaac/avoqado_tpv/features/shift/data/repository/ShiftRepository.kt",
-      "linea": 158,
+      "linea": 160,
       "cita": "return Result.Success(proyectar(row))"
     },
     {
@@ -115,7 +115,7 @@
     {
       "paso": 6,
       "archivo": "app/src/main/java/com/jaac/avoqado_tpv/features/shift/presentation/LocalCajaContent.kt",
-      "linea": 101,
+      "linea": 102,
       "cita": "Text(\"Listo\")"
     }
   ],
@@ -123,12 +123,12 @@
     {
       "permiso": "tpv-shifts:create",
       "archivo": "avoqado-server/src/routes/tpv.routes.ts",
-      "linea": 1427
+      "linea": 1434
     },
     {
       "permiso": "tpv-shifts:close",
       "archivo": "avoqado-server/src/routes/tpv.routes.ts",
-      "linea": 1608
+      "linea": 1616
     }
   ],
   "plan": [],
@@ -141,7 +141,7 @@
     {
       "afirmacion": "Abrir y cerrar se guardan primero en la terminal y la sincronización los envía después",
       "archivo": "app/src/main/java/com/jaac/avoqado_tpv/features/shift/data/repository/ShiftRepository.kt",
-      "linea": 293
+      "linea": 297
     }
   ],
   "rutas": [
@@ -158,7 +158,7 @@
     {
       "ruta": "El cierre local no trae totales (financialTotalsKnown = false)",
       "archivo": "app/src/main/java/com/jaac/avoqado_tpv/features/shift/data/repository/ShiftRepository.kt",
-      "linea": 1459
+      "linea": 1480
     },
     {
       "ruta": "Problema: «Caja pendiente de revisión»",
@@ -168,27 +168,27 @@
     {
       "ruta": "Problema: «Revisar registros pendientes»",
       "archivo": "app/src/main/java/com/jaac/avoqado_tpv/features/shift/presentation/LocalCajaContent.kt",
-      "linea": 116
+      "linea": 117
     },
     {
       "ruta": "Problema: «Cierre guardado en este aparato»",
       "archivo": "app/src/main/java/com/jaac/avoqado_tpv/features/shift/presentation/ShiftScreen.kt",
-      "linea": 526
+      "linea": 527
     },
     {
       "ruta": "Problema: «Pendiente de confirmación. No es un corte definitivo.»",
       "archivo": "app/src/main/java/com/jaac/avoqado_tpv/features/shift/presentation/ShiftScreen.kt",
-      "linea": 527
+      "linea": 528
     },
     {
       "ruta": "Problema: «Ya lo vi — liberar el cierre», sólo con permiso de cerrar la caja",
       "archivo": "app/src/main/java/com/jaac/avoqado_tpv/features/shift/presentation/LocalCajaContent.kt",
-      "linea": 259
+      "linea": 260
     },
     {
       "ruta": "Problema: «Actualizar / enviar»",
       "archivo": "app/src/main/java/com/jaac/avoqado_tpv/features/shift/presentation/LocalCajaContent.kt",
-      "linea": 268
+      "linea": 269
     },
     {
       "ruta": "Problema: «El reembolso SÍ se hizo — NO lo repitas»",
@@ -199,6 +199,31 @@
       "ruta": "Problema: «Revísalos en Caja antes de cerrar la caja»",
       "archivo": "app/src/main/java/com/jaac/avoqado_tpv/core/presentation/viewmodels/DeviceHealthViewModel.kt",
       "linea": 664
+    },
+    {
+      "ruta": "Problema: «Para cerrarla, un gerente pone su PIN» (sin la casilla, el botón se ve y pide el PIN)",
+      "archivo": "app/src/main/java/com/jaac/avoqado_tpv/features/shift/presentation/ShiftScreen.kt",
+      "linea": 408
+    },
+    {
+      "ruta": "Cerrar caja sin la casilla pide el PIN de un gerente para ESA caja",
+      "archivo": "app/src/main/java/com/jaac/avoqado_tpv/features/shift/presentation/ShiftViewModel.kt",
+      "linea": 1200
+    },
+    {
+      "ruta": "Problema: «Tu puesto no puede cerrar la caja. Pide a un gerente…» (PIN apagado)",
+      "archivo": "app/src/main/java/com/jaac/avoqado_tpv/features/shift/presentation/ShiftViewModel.kt",
+      "linea": 1201
+    },
+    {
+      "ruta": "Problema: «La caja cambió. Vuelve a abrir Caja.»",
+      "archivo": "app/src/main/java/com/jaac/avoqado_tpv/features/shift/data/repository/ShiftRepository.kt",
+      "linea": 877
+    },
+    {
+      "ruta": "Problema: «Entró otra persona después del PIN»",
+      "archivo": "app/src/main/java/com/jaac/avoqado_tpv/features/shift/data/repository/ShiftRepository.kt",
+      "linea": 1525
     }
   ],
   "aparato": {

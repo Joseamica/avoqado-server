@@ -53,6 +53,7 @@ import { authenticateTokenMiddleware } from '../middlewares/authenticateToken.mi
 import * as kioskCheckInController from '../controllers/kiosk/kioskCheckIn.controller'
 import { checkFeatureAccess } from '../middlewares/checkFeatureAccess.middleware'
 import { checkPermission, resolveUserRoleForVenue } from '../middlewares/checkPermission.middleware'
+import { permisoOAutorizacionDelCierre } from '../middlewares/permisoOAutorizacionDelCierre.middleware'
 import { MASTER_ADMIN_PRINCIPAL_ID } from '../lib/authPrincipals'
 import { CHECKED_UNCHARGED_PERMISSION, NO_INSTRUMENT_PERMISSION } from '../services/tpv/no-instrument-resolution.service'
 import { noInstrumentPinRateLimiter, pinLoginRateLimiter, pinMasterRateLimiter } from '../middlewares/pin-login-rate-limit.middleware'
@@ -1319,12 +1320,12 @@ router.get(
  *       200:
  *         description: "{ shift: { id, venueId, status, startTime, staffId, startingCash, cashDrawerSessionId } | null, known: { id, venueId, status } | null }"
  *       403:
- *         description: Sin permiso de cobrar o sin acceso a la sucursal
+ *         description: Sin acceso a la sucursal (sin permiso de cobrar ni de leer turnos, el fondo llega en null)
  */
 router.get(
   '/venues/:venueId/shift/identity',
   authenticateTokenMiddleware,
-  checkPermission('payments:create'),
+  // Permisos 4d-3: cualquiera del negocio (el servicio lo revisa); el fondo sólo a quien cobra o lee turnos.
   validateRequest(shiftIdentityQuerySchema),
   shiftController.getShiftIdentity,
 )
@@ -1611,14 +1612,15 @@ router.post('/venues/:venueId/shifts/open', authenticateTokenMiddleware, checkPe
 router.post(
   '/venues/:venueId/shifts/:shiftId/close',
   authenticateTokenMiddleware,
-  checkPermission('tpv-shifts:close'),
+  // Permisos 4d-3: o el permiso de la sesión, o el PIN de un gerente para ESTA caja (el servicio lo exige).
+  permisoOAutorizacionDelCierre('tpv-shifts:close', 'cuerpo'),
   shiftController.closeShift,
 )
 
 router.get(
   '/venues/:venueId/shift-operations/:operationId',
   authenticateTokenMiddleware,
-  checkPermission('shifts:read'),
+  permisoOAutorizacionDelCierre('shifts:read', 'encabezado'),
   shiftController.getShiftOperation,
 )
 
