@@ -355,4 +355,16 @@ describe('A7: vistaDelPlanV2 (planName, planLadder y planFeaturePlans de data.pl
     // Lo que ya estaba (los planes a la venta y el suyo) no cambia ni se repite.
     expect(vista.planLadder.map(p => p.id)).toEqual(['FREE', 'BASICO_2', 'PRO', 'PREMIUM'])
   })
+
+  it('Codex b3 r1 #4: si la vigente renombró un plan que se le vende con la versión de su contrato, la escalera dice el nombre de ESA versión', () => {
+    const d = definicionV2DePrueba()
+    const premium = d.planes.find(p => p.id === 'PREMIUM')!
+    // La vigente lo llama distinto; la compra le vende el Premium de su contrato, con su nombre (el mismo plan que `planFeaturePlans`).
+    const suPremium = { ...premium, displayName: 'Premium 2026' }
+    premium.displayName = 'Premium Plus'
+    const comoSeLeVenden = d.planes.filter(p => p.rango > 0 && p.id !== 'PREMIUM').concat(suPremium)
+    const vista = vistaDelPlanV2(d, 'BASICO_2', ['CFDI'], comoSeLeVenden)!
+    expect(vista.planLadder).toContainEqual({ id: 'PREMIUM', nombre: 'Premium 2026', rango: premium.rango })
+    expect(vista.planLadder.map(p => p.id)).toEqual(['FREE', 'BASICO_2', 'PRO', 'PREMIUM'])
+  })
 })

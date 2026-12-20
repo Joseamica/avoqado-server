@@ -1,3 +1,4 @@
+import { fraseDelCandado } from '@/mcp/planGate'
 import { Prisma } from '@prisma/client'
 import { z } from 'zod'
 import { randomUUID } from 'crypto'
@@ -86,7 +87,13 @@ export async function laCocinaPuedeLiberar(venueId: string): Promise<boolean> {
 
 async function assertEnabled(venueId: string) {
   if (!(await venueHasFeatureAccess(venueId, 'KITCHEN_DISPLAY'))) {
-    throw new ForbiddenError('El seguimiento de preparación requiere Pro y Pantalla de cocina.', 'FEATURE_ACCESS_REQUIRED')
+    // Planes libres B2-S2 (Codex b3 r2 #3): el plan que trae la pantalla de cocina; apagado o con la v1, «Pro» como siempre.
+    const mensaje = await fraseDelCandado('KITCHEN_DISPLAY', venueId, {
+      conPlan: plan => `El seguimiento de preparación requiere ${plan} y Pantalla de cocina.`,
+      retirada: 'El seguimiento de preparación ya no se incluye en los planes.',
+      escribenos: 'El seguimiento de preparación no viene en tu plan. Escríbenos para agregarlo.',
+    })
+    throw new ForbiddenError(mensaje, 'FEATURE_ACCESS_REQUIRED')
   }
 }
 

@@ -82,6 +82,9 @@ jest.mock('@/services/mobile/service-charge.mobile.service', () => ({ applyServi
 jest.mock('@/services/mobile/unirCuentas.mobile.service', () => jest.requireActual('../../__helpers__/unionSinRecibo'))
 jest.mock('@/services/promotions/promotion.service', () => ({ applyPromotionToOrder: jest.fn() }))
 jest.mock('@/middlewares/checkFeatureAccess.middleware', () => ({ hasFeatureAccess: jest.fn() }))
+// Planes libres B2-S2 (Codex b3 r2 #3): el texto del candado nombra el plan que trae la función (por defecto, «Pro» como hoy).
+const mockFrase = jest.fn(async (_code: string, _venueId: string | undefined, f: { conPlan: (p: string) => string }) => f.conPlan('Pro'))
+jest.mock('@/mcp/planGate', () => ({ fraseDelCandado: (...a: unknown[]) => (mockFrase as any)(...a) }))
 jest.mock('@/middlewares/checkTableOwnership.middleware', () => ({
   isTableOwnershipEnforced: jest.fn(),
   staffCanManageAllTables: jest.fn(),
@@ -3741,5 +3744,41 @@ describe('interbloqueo envuelto que agotó los reintentos (hz:381780f0:D1)', () 
       ]),
     )
     expect(ack).toMatchObject({ id: 'k-40p01', status: 'RETRY' })
+  })
+})
+
+describe('Codex b3 r2 #3: el candado del replay nombra el plan que trae la función', () => {
+  it('mesas y promociones: «PRO» como hoy y, con planes libres, el plan que la trae', async () => {
+    ;(featureAccess.hasFeatureAccess as jest.Mock).mockResolvedValue({ hasAccess: false })
+    const mesa = () => processIntents(baseParams([{ id: 'i-m', type: 'OPEN_TABLE', payload: { tableId: 't1' } }]))
+    expect((await mesa())[0]).toMatchObject({
+      status: 'REJECTED',
+      errorCode: 'FEATURE_LOCKED',
+      message: 'El servicio de mesas requiere el plan PRO',
+    })
+    mockFrase.mockImplementationOnce(async (_c, _v, f) => f.conPlan('Básico'))
+    expect((await mesa())[0]).toMatchObject({ message: 'El servicio de mesas requiere el plan Básico' })
+    expect(mockFrase).toHaveBeenLastCalledWith('TABLE_SERVICE', expect.any(String), expect.any(Object))
+    ;(featureAccess.hasFeatureAccess as jest.Mock).mockImplementation(async (_v: string, code: string) => ({
+      hasAccess: code !== 'PROMOTIONS',
+    }))
+    ;(prisma.order.findFirst as jest.Mock).mockResolvedValue({ version: 3, status: 'PENDING' })
+    const promo = () =>
+      processIntents(
+        baseParams([
+          {
+            id: 'i-p',
+            type: 'ADD_ITEMS',
+            payload: {
+              orderId: 'order-1',
+              items: [{ promotionRef: { promotionId: 'promo-1', promotionInstanceId: 'uuid-1', selections: [] } }],
+            },
+          },
+        ]),
+      )
+    expect((await promo())[0]).toMatchObject({ status: 'REJECTED', message: 'Las promociones requieren el plan PRO' })
+    mockFrase.mockImplementationOnce(async (_c, _v, f) => f.conPlan('Básico'))
+    expect((await promo())[0]).toMatchObject({ message: 'Las promociones requieren el plan Básico' })
+    expect(mockFrase).toHaveBeenLastCalledWith('PROMOTIONS', expect.any(String), expect.any(Object))
   })
 })
