@@ -47,3 +47,23 @@ describe('D21 · la llave del PIN del descuento de cuenta atada a ESE carrito y 
     expect(createPermissionOverrideSchema.parse(con(`descuento-cuenta:${ID}`)).body.operationKey).toBe(`descuento-cuenta:${ID}`)
   })
 })
+
+describe('4d-3 · la llave del PIN de «Cerrar caja» atada a ESA caja y ESE cierre', () => {
+  const CAJA = 'cmn3a6xr8000kn227eg8zeh50'
+  const CIERRE = 'cmn3a6xr8000kn227eg8zeh51'
+  const con = (operationKey: string) => base({ permission: 'tpv-shifts:close', operationKey })
+
+  it('acepta cierre-caja:<caja>:<cierre>', () => {
+    const k = `cierre-caja:${CAJA}:${CIERRE}`
+    expect(createPermissionOverrideSchema.parse(con(k)).body.operationKey).toBe(k)
+  })
+  it.each([
+    `cierre-caja:${CAJA}`,
+    `cierre-caja:${CAJA}:${CIERRE}:c125000`,
+    `cierre-caja:${CAJA}:no-es-cuid`,
+    `cierre-caja::${CIERRE}`,
+    'cierre-caja:sin-llave',
+  ])('rechaza %s', k => {
+    expect(createPermissionOverrideSchema.safeParse(con(k)).success).toBe(false)
+  })
+})
