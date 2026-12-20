@@ -295,6 +295,21 @@ describe('el otro orden: el pago se procesó con la fila «sana» y el borrado l
     expect(casoAbierto().data[0]).toMatchObject({ stripeEventId: 'sub_cancelada:in_vieja' })
   })
 
+  it('🔴 devuelta toda con nota de crédito antes del borrado: sin caso; devuelta en parte: caso por lo que sigue cobrado (hz:e5b93316:D1)', async () => {
+    lista.mockReturnValue(
+      pagadasEnStripe([
+        { ...factura, id: 'in_devuelta', status: 'paid', post_payment_credit_notes_amount: 115884 },
+        { ...factura, id: 'in_en_parte', status: 'paid', post_payment_credit_notes_amount: 15884 },
+      ]),
+    )
+
+    await handleSubscriptionDeleted(borrada)
+
+    expect(createMany).toHaveBeenCalledTimes(1)
+    expect(casoAbierto().data[0]).toMatchObject({ stripeEventId: 'sub_cancelada:in_en_parte' })
+    expect(casoAbierto().data[0].amount.toString()).toBe('1000')
+  })
+
   it('sólo facturas pagadas antes de terminar (cancelar tras pagar el mes, o la cancelación automática con la suya abierta): sin caso', async () => {
     lista.mockReturnValue(pagadasEnStripe([pagadaAntes]))
 

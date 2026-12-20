@@ -560,7 +560,8 @@ export async function handleSubscriptionDeleted(subscription: Stripe.Subscriptio
     // (una por mes), y sólo al borrarla.
     for await (const factura of stripe.invoices.list({ subscription: subscriptionId, status: 'paid', limit: 100 })) {
       const pagadaEn = factura.status_transitions?.paid_at
-      if (factura.amount_paid > 0 && !(pagadaEn && pagadaEn < terminada)) await casoSiPagoTrasTerminar(factura, subscriptionId, fila)
+      if (dineroQueSigueCobrado(factura) > 0 && !(pagadaEn && pagadaEn < terminada))
+        await casoSiPagoTrasTerminar(factura, subscriptionId, fila)
     }
   }
 }
@@ -604,6 +605,7 @@ async function casoSiPagoTrasTerminar(
   subscriptionId: string,
   fila: { id: string; venueId: string; featureCode: string } | null,
 ) {
+  if (!(dineroQueSigueCobrado(invoice) > 0)) return false
   const vigente = await suscripcionVigente(subscriptionId)
   const pagadaEn = invoice.status_transitions?.paid_at ? new Date(invoice.status_transitions.paid_at * 1000) : null
   if (vigente.status !== 'canceled' || vigente.metadata?.hybridPurchaseId) return false
@@ -616,13 +618,13 @@ async function casoSiPagoTrasTerminar(
     subscriptionId,
     invoiceId: invoice.id,
     venueId,
-    amountPaid: invoice.amount_paid / 100,
+    amountPaid: dineroQueSigueCobrado(invoice) / 100,
   })
   const caso = (key: string) => ({
     category: CATEGORIA_CANCELADA_CON_PAGO_RECUPERADO,
     key,
     venueId,
-    amount: new Prisma.Decimal(invoice.amount_paid).div(100), // centavos de Stripe → pesos
+    amount: new Prisma.Decimal(dineroQueSigueCobrado(invoice)).div(100), // centavos de Stripe → pesos
     expectedState: {
       subscriptionId,
       venueFeatureId: fila?.id ?? null,
@@ -643,6 +645,9 @@ async function casoSiPagoTrasTerminar(
   await abrirCasos(prisma, [caso(anterior ? `${subscriptionId}:${invoice.id}` : subscriptionId)])
   return true
 }
+
+/** Centavos que Stripe cobró y no ha devuelto con notas de crédito (igual que el caso de la cancelación automática, hz:e5b93316:D1). */
+const dineroQueSigueCobrado = (f: Stripe.Invoice) => f.amount_paid - (f.post_payment_credit_notes_amount ?? 0)
 
 /**
  * El negocio de una suscripción sin fila: su metadata `venueId` (la ponemos al crearla; misma regla que `entregarSuscripcionDePlan`) si ese
