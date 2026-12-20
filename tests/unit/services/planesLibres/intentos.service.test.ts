@@ -22,6 +22,7 @@ jest.mock('@/services/planesLibres/pagoManual/cotizacion', () => ({
   ...jest.requireActual('@/services/planesLibres/pagoManual/cotizacion'),
   cotizar: jest.fn(),
   finPagado: jest.fn(),
+  motivoDeLaTransferencia: jest.fn(),
 }))
 const mockInventario = jest.fn()
 jest.mock('@/services/access/inventarioDeObligaciones', () => ({ inventarioDeObligaciones: (...a: unknown[]) => mockInventario(...a) }))
@@ -44,7 +45,7 @@ import { writeLegacyActivityAuditTx } from '@/services/activityAudit.service'
 import { ofertaVigente } from '@/services/billing/planOffer'
 import { registroEstrenado } from '@/services/depositos/depositos.service'
 import emailService from '@/services/email.service'
-import { cotizar, finPagado, type Cotizacion } from '@/services/planesLibres/pagoManual/cotizacion'
+import { cotizar, finPagado, motivoDeLaTransferencia, type Cotizacion } from '@/services/planesLibres/pagoManual/cotizacion'
 import {
   avisarPago,
   instruirTransferencia,
@@ -279,6 +280,7 @@ beforeEach(() => {
   process.env.SPEI_RECIPIENT_BANK = CUENTA.banco
   jest.mocked(ofertaVigente).mockResolvedValue({ number: 7, versionId: 'cver', definition: definicionV2DePrueba(), respaldo: false })
   jest.mocked(cotizar).mockResolvedValue(COTIZACION)
+  jest.mocked(motivoDeLaTransferencia).mockResolvedValue('NUEVO')
   jest.mocked(finPagado).mockResolvedValue(null)
   jest.mocked(registroEstrenado).mockResolvedValue({ estrenadoEn: new Date('2027-01-01T00:00:00Z') })
   jest.mocked(getDestinatariosDelAlta).mockResolvedValue(['equipo@example.com'])
@@ -296,6 +298,15 @@ afterAll(() => {
 })
 
 describe('instruirTransferencia', () => {
+  it('B2-S2 (Codex d3 plan r3 H9): cotiza con el motivo que decide el SERVIDOR, no con el que manda la pantalla (ni sin él)', async () => {
+    jest.mocked(motivoDeLaTransferencia).mockResolvedValue('RENOVAR')
+    await instruir({ motivo: 'NUEVO' })
+    expect(motivoDeLaTransferencia).toHaveBeenCalledWith(expect.anything(), VENUE, 'PRO', expect.any(Date))
+    expect(jest.mocked(cotizar).mock.calls.at(-1)![2]).toMatchObject({ motivo: 'RENOVAR', planId: 'PRO', opcion: 'MES' })
+    await instruirTransferencia(VENUE, STAFF, { planId: 'PRO', opcion: 'MES' })
+    expect(jest.mocked(cotizar).mock.calls.at(-1)![2]).toMatchObject({ motivo: 'RENOVAR' })
+  })
+
   it('guarda la cotización de C3 con su importe, la selección y un folio; da la cuenta y la nota exacta', async () => {
     const r = await instruir({ keepStaffVenueIds: [DUENA_SV, MESERO_SV] })
 
@@ -323,7 +334,9 @@ describe('instruirTransferencia', () => {
   it('un CAMBIO guarda su contrato de origen', async () => {
     const cambio = { ...COTIZACION, motivo: 'CAMBIO' as const, opcion: null, cambio: { ...CAMBIO_DE_PRUEBA } }
     jest.mocked(cotizar).mockResolvedValue(cambio)
-    const r = await instruir({ motivo: 'CAMBIO', opcion: undefined })
+    // B2-S2: el CAMBIO lo decide el SERVIDOR (manda un prepago de otro plan).
+    jest.mocked(motivoDeLaTransferencia).mockResolvedValue('CAMBIO')
+    const r = await instruir({ motivo: undefined, opcion: undefined })
     expect(r.intento).toMatchObject({ motivo: 'CAMBIO', origenContratoId: 'ccontrato0000000000000001', cotizacion: cambio })
   })
 

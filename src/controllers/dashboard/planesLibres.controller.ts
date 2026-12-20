@@ -39,9 +39,12 @@ function parse<T extends z.ZodTypeAny>(schema: T, input: unknown, codigo = 'TRAN
 const cuerpoDeInstruir = z
   .object(
     {
-      motivo: z.enum(['NUEVO', 'RENOVAR', 'CAMBIO'], {
-        errorMap: () => ({ message: 'Elige si es un plan nuevo, una renovación o un cambio.' }),
-      }),
+      // B2-S2: lo decide el SERVIDOR (`motivoDeLaTransferencia`); se acepta y se ignora para quien todavía lo manda.
+      motivo: z
+        .enum(['NUEVO', 'RENOVAR', 'CAMBIO'], {
+          errorMap: () => ({ message: 'Elige si es un plan nuevo, una renovación o un cambio.' }),
+        })
+        .optional(),
       planId: z.string({ errorMap }).trim().min(1, 'Elige un plan.').max(24, 'Ese plan no existe.'),
       opcion: z.enum(['MES', 'TRES_MESES', 'ANIO'], { errorMap: () => ({ message: 'Elige 1, 3 o 12 meses.' }) }).optional(),
       ligaToken: z

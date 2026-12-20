@@ -26,7 +26,7 @@ import prisma from '@/utils/prismaClient'
 import { errorDeSeleccion } from '../contratoLocal.service'
 import { planesLibresAbiertos } from '../pruebaLocal.service'
 import { stripeCobraUnPlan } from '../sinPlanQueStripeCobre'
-import { cotizar, finPagado, type Cotizacion, type Opcion } from './cotizacion'
+import { cotizar, finPagado, motivoDeLaTransferencia, type Cotizacion, type Opcion } from './cotizacion'
 
 export const NOTA_DE_TRANSFERENCIA = 'Haz una transferencia para el plan y otra para la terminal'
 export const MENSAJE_AVISO_SIN_TARJETA = 'Recibimos tu aviso. Te escribimos en cuanto lo confirmemos'
@@ -90,17 +90,20 @@ async function conFolio<T>(crear: (folio: string) => Promise<T>): Promise<T> {
 export async function instruirTransferencia(
   venueId: string,
   staffId: string,
-  i: { motivo: 'NUEVO' | 'RENOVAR' | 'CAMBIO'; planId: string; opcion?: Opcion; ligaToken?: string; keepStaffVenueIds?: string[] },
+  /** `motivo` se ignora (B2-S2): lo decide `motivoDeLaTransferencia`. Se acepta para no romper a quien todavía lo manda. */
+  i: { motivo?: 'NUEVO' | 'RENOVAR' | 'CAMBIO'; planId: string; opcion?: Opcion; ligaToken?: string; keepStaffVenueIds?: string[] },
 ): Promise<{ intento: IntentoDePago; cuenta: { beneficiario: string; clabe: string; rfc: string; banco: string }; nota: string }> {
   if (!planesLibresAbiertos(await ofertaVigente())) throw new ConflictError(MENSAJE_TRANSFERENCIA_APAGADA, 'PLANES_LIBRES_APAGADO')
   const cuenta = cuentaParaTransferir()
   if (!cuenta) throw new ConflictError(MENSAJE_SIN_CUENTA, 'TRANSFERENCIA_NO_DISPONIBLE')
 
+  const ahora = new Date()
+  const motivo = await motivoDeLaTransferencia(prisma, venueId, i.planId, ahora)
   const cotizacion = await cotizar(
     prisma,
     venueId,
-    { motivo: i.motivo, planId: i.planId, ...(i.opcion ? { opcion: i.opcion } : {}), ...(i.ligaToken ? { ligaToken: i.ligaToken } : {}) },
-    new Date(),
+    { motivo, planId: i.planId, ...(i.opcion ? { opcion: i.opcion } : {}), ...(i.ligaToken ? { ligaToken: i.ligaToken } : {}) },
+    ahora,
   )
   // Fuera de toda transacción y sin candados. `PLAN_ABSORBE_SUELTA` y el 503 salen tal cual (fallo #2).
   if (await stripeCobraUnPlan(venueId, prisma, cotizacion.featureCodes)) {
@@ -134,7 +137,7 @@ export async function instruirTransferencia(
         data: {
           venueId,
           folio,
-          motivo: i.motivo,
+          motivo,
           cotizacion: cotizacion as unknown as Prisma.InputJsonObject,
           importeCents: cotizacion.importeCents,
           origenContratoId: cotizacion.cambio?.origenContratoId ?? null,
@@ -148,7 +151,7 @@ export async function instruirTransferencia(
         action: 'PLAN_TRANSFERENCIA_INSTRUIDA',
         entity: 'IntentoDePago',
         entityId: creado.id,
-        data: { folio, motivo: i.motivo, planId: cotizacion.planId, opcion: cotizacion.opcion, importeCents: cotizacion.importeCents },
+        data: { folio, motivo, planId: cotizacion.planId, opcion: cotizacion.opcion, importeCents: cotizacion.importeCents },
       })
       return creado
     }),
