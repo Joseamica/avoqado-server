@@ -134,8 +134,8 @@ export interface FuncionesDeLaVistaPrevia {
   campanasConVinetasPropias?: { id: string; code: string; name: string; planTier: PlanPagado; pierde: string[] }[]
   /**
    * P3b (planes libres): los planes de una v2 (por id, sin Gratis) cuyas funciones cambian, y cuántos negocios los tienen hoy por un
-   * contrato nuevo. Esos conservan la lista congelada de su contrato (ni ganan ni pierden); lo nuevo lo recibe quien contrate desde
-   * que se publique. Quien paga Pro o Premium por la suscripción clásica sigue en `porPlan`, `conservan` y `pierden`.
+   * contrato nuevo. Esos conservan la lista congelada de su contrato (con los cambios de ESE plan ni ganan ni pierden; lo que entra
+   * a Gratis sí les llega, como a todos, Codex b2-s1 r1 #5); lo nuevo lo recibe quien contrate desde que se publique. Quien paga Pro o Premium por la suscripción clásica sigue en `porPlan`, `conservan` y `pierden`.
    */
   planesConTitulares?: { plan: string; gana: string[]; pierde: string[]; titulares: number }[]
 }

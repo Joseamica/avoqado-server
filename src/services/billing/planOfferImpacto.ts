@@ -30,6 +30,7 @@ import { funcionesClasicas, type PlanTier, type RepartoDePlanes, type Repartos }
 import { suscripcionPuedeCobrar } from '../stripe.service'
 import { PRODUCTION_VENUE_STATUSES } from '../../lib/venueStatus.constants'
 import { utcTs } from '../../utils/sqlDates'
+import { GRACIA_DIAS } from '../planesLibres/planQueManda'
 
 const PAGINA = 500
 const STRIPE_A_LA_VEZ = 10
@@ -96,17 +97,28 @@ const pares = (cambios: CambioDelPlan[], lado: 'gana' | 'pierde'): Par[] =>
 
 /**
  * P3b (planes libres): cuántos negocios (de los que cuentan) tienen HOY cada plan por un contrato nuevo, local o híbrido v2. Esos
- * conservan la lista congelada de su contrato: un cambio de funciones del plan no les quita ni les da nada. Una sola consulta.
- * ponytail: el local cuenta mientras cubre (sin sus 3 días de gracia); si hace falta exacto, el lector único por lotes.
+ * conservan la lista congelada de su contrato: quitarle una función al plan no les quita nada (agregar una a Gratis sí les llega, como a
+ * todos). Una sola consulta, con las MISMAS condiciones de cobertura que el estado común (`planQueManda`, Codex b2-s1 r1 #4): el local
+ * ya empezado y dentro de sus 3 días de gracia (la prórroga, sin gracia); el híbrido con un periodo pagado, no revertido, que lo nombra
+ * y que cubre hoy con su gracia. Un prepago que empieza el mes que entra o una tarjeta sin su primer cobro no cuentan.
  */
 export async function titularesPorPlan(planIds: string[], ahora = new Date()): Promise<Map<string, number>> {
   if (!planIds.length) return new Map()
   const ids = Prisma.join(planIds)
+  const hoy = utcTs(ahora)
+  const conGracia = utcTs(new Date(ahora.getTime() - GRACIA_DIAS * 86_400_000))
   const filas = await prisma.$queryRaw<{ planId: string; n: number }[]>`
     SELECT x."planId", COUNT(DISTINCT x."venueId")::int AS n FROM (
-      SELECT "planId", "venueId" FROM "ContratoLocal" WHERE "planId" IN (${ids}) AND "endedAt" IS NULL AND "endsAt" > ${utcTs(ahora)}
+      SELECT "planId", "venueId" FROM "ContratoLocal"
+       WHERE "planId" IN (${ids}) AND "endedAt" IS NULL AND "startsAt" <= ${hoy}
+         AND "endsAt" > CASE WHEN "tipo" = 'PRORROGA' THEN ${hoy} ELSE ${conGracia} END
       UNION ALL
-      SELECT "planId", "venueId" FROM "HybridContract" WHERE "planId" IN (${ids}) AND "endedAt" IS NULL
+      SELECT c."planId", c."venueId" FROM "HybridContract" c
+       WHERE c."planId" IN (${ids}) AND c."endedAt" IS NULL AND EXISTS (
+         SELECT 1 FROM "HybridPaymentPeriod" p
+          WHERE p."venueId" = c."venueId" AND p."stripeSubscriptionId" = c."stripeSubscriptionId" AND p."revertidoAt" IS NULL
+            AND p."startsAt" <= ${hoy} AND p."endsAt" > ${conGracia}
+            AND p."composition" @> jsonb_build_array(jsonb_build_object('contractId', c."id")))
     ) x JOIN "Venue" v ON v."id" = x."venueId" AND v."status"::text IN (${Prisma.join(ESTADOS_QUE_CUENTAN)})
     GROUP BY x."planId"`
   return new Map(filas.map(f => [f.planId, f.n]))
