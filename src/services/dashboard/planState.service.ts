@@ -199,6 +199,7 @@ export interface PlanState {
   subeA?: LoDeLaTarjeta['subeA']
   mensajeDelCobro?: LoDeLaTarjeta['mensajeDelCobro']
   cobroFallido?: LoDeLaTarjeta['cobroFallido']
+  pasaAGratisEl?: LoDeLaTarjeta['pasaAGratisEl']
   /** Ola E r4: lo que autorizó pagar (su suscripción o su tarjeta guardada), del estado común; con los botones. */
   obligacion?: LoDeLaTarjeta['obligacion']
 }

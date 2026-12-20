@@ -79,6 +79,12 @@ export interface LoDeLaTarjeta {
    */
   cobroFallido: { el: string; hasta: string } | null
   /**
+   * Codex d3a r3 #2: el primer instante en que pasa a Gratis si nada lo renueva (`loQueVence(...).accesoHasta`: toda la cadena de
+   * periodos con su gracia, o el fin de la prórroga), ISO. Null con una tarjeta o suscripción que cobra, con un plan clásico que sigue
+   * o sin cobertura. La columna Gratis de «Tu plan» lo dice tal cual, sin calcularlo.
+   */
+  pasaAGratisEl: string | null
+  /**
    * Ola E r4: lo que ella autorizó pagar (su suscripción o su tarjeta guardada), del estado común; null sin ninguna (una cortesía nunca lo
    * es). Fechas ISO. Para que el panel diga «Tu suscripción» aparte de lo que usa hoy (B2).
    */
@@ -163,6 +169,7 @@ export async function loDeLaTarjeta(
       subeA: null,
       mensajeDelCobro: null,
       cobroFallido: null,
+      pasaAGratisEl: null,
       obligacion: null,
     }
 
@@ -328,6 +335,8 @@ export async function loDeLaTarjeta(
     subeA,
     mensajeDelCobro,
     cobroFallido,
+    pasaAGratisEl:
+      !ob && !estado?.quedaClasico && estado?.accesoHasta && estado.accesoHasta > ahora ? estado.accesoHasta.toISOString() : null,
     obligacion: ob && {
       tipo: ob.tipo,
       id: ob.id,
