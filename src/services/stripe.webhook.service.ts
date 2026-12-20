@@ -2206,12 +2206,20 @@ export async function replayStripeWebhookEvent(
     return { replayed: false, reason: 'MAX_RETRIES_EXHAUSTED' }
   }
 
-  // Count the attempt up-front (crash-safe) and mark it in flight so a
-  // concurrent sweeper pass skips this row.
-  await prisma.webhookEvent.update({
-    where: { id: row.id },
-    data: { status: 'RETRYING', retryCount: { increment: 1 } },
-  })
+  // Count the attempt up-front (crash-safe) and mark it in flight. Only if the row is still exactly as read (hz:e5b93316:D4):
+  // two sweeper passes, or the sweeper and the superadmin retry, can read the same row; the second one finds it changed (P2025)
+  // and leaves it alone, so the event is not processed twice.
+  try {
+    await prisma.webhookEvent.update({
+      where: { id: row.id, status: row.status, retryCount: row.retryCount },
+      data: { status: 'RETRYING', retryCount: { increment: 1 } },
+    })
+  } catch (error) {
+    if (error instanceof Prisma.PrismaClientKnownRequestError && error.code === 'P2025') {
+      return { replayed: false, reason: 'CLAIMED_ELSEWHERE' }
+    }
+    throw error
+  }
 
   logger.info('🔄 Replaying Stripe webhook event', {
     webhookEventId: row.id,

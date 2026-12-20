@@ -67,6 +67,7 @@ jest.mock('@/services/dashboard/seatReconciliation.service', () => ({
 jest.mock('@/services/launchCampaigns/hybridLifecycle.service', () => ({ handleHybridStripeEvent: jest.fn().mockResolvedValue(false) }))
 import { handleHybridStripeEvent } from '@/services/launchCampaigns/hybridLifecycle.service'
 
+import { Prisma } from '@prisma/client'
 import prisma from '@/utils/prismaClient'
 import { handleStripeWebhookEvent, replayStripeWebhookEvent, STRIPE_WEBHOOK_MAX_RETRIES } from '@/services/stripe.webhook.service'
 
@@ -126,11 +127,25 @@ describe('replayStripeWebhookEvent', () => {
 
     await replayStripeWebhookEvent('whe_1')
 
-    // First update must be the RETRYING + increment claim-of-attempt.
+    // First update must be the RETRYING + increment claim-of-attempt, conditioned on the row being exactly as read.
     expect(mockPrisma.webhookEvent.update).toHaveBeenNthCalledWith(1, {
-      where: { id: 'whe_1' },
+      where: { id: 'whe_1', status: 'FAILED', retryCount: 2 },
       data: { status: 'RETRYING', retryCount: { increment: 1 } },
     })
+  })
+
+  it('hz:e5b93316:D4 · si otro (otra pasada del conciliador o el reintento a mano) ya la tomó, no la procesa dos veces', async () => {
+    mockPrisma.webhookEvent.findUnique.mockResolvedValue(row())
+    // La fila ya no está como se leyó: otro la marcó RETRYING / le sumó el intento en medio. La base no encuentra la fila
+    // con esas condiciones y Prisma contesta P2025.
+    mockPrisma.webhookEvent.update.mockRejectedValueOnce(
+      new Prisma.PrismaClientKnownRequestError('No record was found for an update.', { code: 'P2025', clientVersion: 'test' }),
+    )
+
+    const result = await replayStripeWebhookEvent('whe_1')
+
+    expect(result).toEqual({ replayed: false, reason: 'CLAIMED_ELSEWHERE' })
+    expect(mockPrisma.webhookEvent.update).toHaveBeenCalledTimes(1) // ni SUCCESS ni FAILED: nada se procesó
   })
 
   it('marks the row SUCCESS when the replay processes cleanly', async () => {
