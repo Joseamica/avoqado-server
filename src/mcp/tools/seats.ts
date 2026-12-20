@@ -13,6 +13,9 @@ import {
   scheduleDowngradeToFree,
 } from '@/services/dashboard/seatReconciliation.service'
 import { cancellationAuditData, cancellationFields } from '@/services/shared/cancellationReason'
+import prisma from '@/utils/prismaClient'
+import { contratosNuevosQueMandan } from '@/services/planesLibres/planQueManda'
+import { quitarTarjeta } from '@/services/planesLibres/cobroAlVencer/tarjeta.service'
 
 /**
  * MCP tools for the Free-tier seat cap + Pro→Free downgrade reconciliation:
@@ -64,7 +67,7 @@ export function registerSeatTools(server: McpServer, scope: McpScope) {
 
   server.tool(
     'downgrade_venue_to_free',
-    "Schedule a Pro→Free downgrade for a venue you can access, choosing which users stay. The paid plan is canceled at PERIOD END (the venue keeps Pro until then); when it drops to Free, every active user NOT in keepStaffVenueIds is DEACTIVATED (not deleted — once a paid plan has room the owner brings them back with reactivate_seat_cap_suspended_users; nobody comes back by themselves); with an empty list (accepted only when the venue is already at/under the cap) the current team stays, and anyone who no longer fits when it drops is deactivated automatically, pending invitations first and then the longest-inactive users. Free cap is 2 users; the OWNER must be included and is always kept. Reactivating the plan before period end cancels this. This WRITES — requires billing:subscriptions:manage. Call get_venue_downgrade_preview first to get the roster (staffVenueId values) and whether a choice is required. Returns the updated plan state. Optionally pass the owner's cancellation reason (reason) and a comment; they are kept with the plan change.",
+    "Schedule a Pro→Free downgrade for a venue you can access, choosing which users stay. The paid plan is canceled at PERIOD END (the venue keeps Pro until then); when it drops to Free, every active user NOT in keepStaffVenueIds is DEACTIVATED (not deleted — once a paid plan has room the owner brings them back with reactivate_seat_cap_suspended_users; nobody comes back by themselves); with an empty list (accepted only when the venue is already at/under the cap) the current team stays, and anyone who no longer fits when it drops is deactivated automatically, pending invitations first and then the longest-inactive users. Free cap is 2 users; the OWNER must be included and is always kept. Reactivating the plan before period end cancels this. This WRITES — requires billing:subscriptions:manage. Call get_venue_downgrade_preview first to get the roster (staffVenueId values) and whether a choice is required. Returns the updated plan state. Optionally pass the owner's cancellation reason (reason) and a comment; they are kept with the plan change. If the venue is on one of the newer plans (e.g. Básico), the same call stops charging it instead (as «Tu plan» does): it is not renewed, the venue drops to Free when what was paid ends, keepStaffVenueIds is not used and whoever no longer fits is deactivated automatically in the order above.",
     {
       venueId: z.string().describe('Venue to downgrade (must be in your scope)'),
       keepStaffVenueIds: z
@@ -79,6 +82,33 @@ export function registerSeatTools(server: McpServer, scope: McpScope) {
       guard.venueFilter(venueId) // throws ScopeError if out of scope
       guard.requirePermission('billing:subscriptions:manage', venueId) // write gate (per-venue role)
       const why = cancellationAuditData({ reason, comment })
+      // P2 (planes libres): con un plan nuevo (contrato local o híbrido v2) la baja es la de «Tu plan»: dejar de cobrar y, al terminar
+      // lo pagado, pasar a Gratis (`quitarTarjeta`). El camino clásico de abajo sólo conoce las suscripciones de Pro y Premium.
+      const nuevo = (await contratosNuevosQueMandan([venueId], new Date(), prisma, { degradar: true })).get(venueId)
+      if (nuevo) {
+        const hasta = nuevo.finDeCobertura ? ` (el ${nuevo.finDeCobertura.toISOString().slice(0, 10)})` : ''
+        if (!confirm) {
+          return text({
+            ok: false,
+            requiresConfirmation: true,
+            change: { label: 'Plan', from: nuevo.planName, to: 'FREE (al terminar lo pagado)', ...why },
+            message: `Esto dejará de cobrar el plan ${nuevo.planName}: no se renueva y, al terminar lo ya pagado${hasta}, el negocio pasa a Gratis. Con este plan no se elige aquí quién se queda (keepStaffVenueIds no se usa): si al pasar a Gratis ya no caben todos, se apagan solos los que sobran, primero las invitaciones pendientes y luego quien lleve más tiempo sin entrar. Nadie se borra: se reactivan desde Equipo con «Volver a activarlas». Confirma con el operador y vuelve a llamar con confirm:true.`,
+          })
+        }
+        try {
+          const { mensaje } = await quitarTarjeta(venueId, scope.staffId)
+          await auditMcpWrite(scope, {
+            action: 'PLAN_DOWNGRADE_SCHEDULED',
+            entity: 'Venue',
+            entityId: venueId,
+            venueId,
+            data: { tier: 'FREE', planId: nuevo.planId, via: 'QUITAR_TARJETA', ...why },
+          })
+          return text({ ok: true, mensaje })
+        } catch (err) {
+          return text({ ok: false, error: (err as Error).message })
+        }
+      }
       if (!confirm) {
         // High-impact (plan/billing + deactivates users) → never act on a vague request without confirmation.
         return text({
