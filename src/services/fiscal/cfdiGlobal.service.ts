@@ -51,7 +51,7 @@ import {
   MX_TZ,
 } from './globalPeriod'
 import { validateBeforeStamp } from './cfdiValidation'
-import { formaGanadoraDeCobros } from './formaDePagoGanadora'
+import { type CobroConForma, formaGanadoraDeCobros, SELECT_CLAVE_SAT } from './formaDePagoGanadora'
 import { WHERE_COBRO_ES_SALDO_DE_REGALO } from '../giftCards/giftCardMarks'
 import type { CfdiItemInput, GlobalInvoiceParams } from './providers/fiscal-provider.interface'
 import { bloquearOrdenesParaFacturar } from './admisionIva'
@@ -2433,7 +2433,7 @@ export function dondePertenece(
   const compatible = deConfig(configQueEntraALaGlobal(emisor.id))
   const ajeno = deConfig({ fiscalEmisorId: { not: emisor.id } })
   const incompatible: Prisma.PaymentWhereInput = { AND: [conComercio, { NOT: compatible }] }
-  const efectivo = porOrigen({ method: 'CASH' })
+  const efectivo = porOrigen({ OR: [{ method: 'CASH' }, { tenderCountsAsCash: true }] })
   const conEfectivo = emisor.invoiceCashSales ? NUNCA : algun(efectivo)
   const sinEfectivo = emisor.invoiceCashSales ? {} : ninguno(efectivo)
   // Ajuste del founder (7-oct): lo cobrado SÓLO fuera de la terminal (ningún cobro con comercio), con un solo RFC, se revisa como efectivo o
@@ -2535,24 +2535,33 @@ export const ORDER_SELECT = {
   total: true,
   discountAmount: true,
   serviceChargeAmount: true,
+  // hz:9509ef76:D1: los cargos del comercio de un pedido de una app de reparto, como la individual (`reconstruirConceptos`).
+  deliveryFeeAmount: true,
   // C1: el contrato decide si un ticket con IVA mezclado entra (IVA incluido) o sale con su motivo.
   contratoDePrecio: true,
+  // hz:e1c9f36f:D1: cómo se guardó el precio de los extras (`reconstruirConceptos`), como la individual.
+  reservationId: true,
+  originSystem: true,
   // B3a: las filas de descuento con su reparto, como la individual (una página y una de más; ver filasDeDescuentoCompletas).
   orderDiscounts: DESCUENTOS_PARA_CONCEPTOS,
   payments: {
     where: { status: 'COMPLETED' as const, ...COBRO_ELEGIBLE },
     orderBy: [{ createdAt: 'desc' as const }, { id: 'desc' as const }],
     // C1: `id`/`createdAt` (plan T6). Ronda 1: `tenderTypeId` dice si la forma SAT de un cobro se puede corregir en Tipos de pago (I2).
-    // hz:fa9494ad:D14: `systemKind` dice si un cobro es «Pagado en línea» (`ticketParaGlobal` lo deja fuera).
+    // hz:fa9494ad:D14: `systemKind` dice si un cobro es «Pagado en línea» (`ticketParaGlobal` lo deja fuera). hz:e1c9f36f:D4: con
+    // `SELECT_CLAVE_SAT` se lee la forma de hoy del tipo de pago, para el cobro que nació sin ella (`formaDeclarada`).
     select: {
       id: true,
       createdAt: true,
       method: true,
+      processor: true,
       tenderSatFormaPago: true,
       tenderTypeId: true,
       amount: true,
       type: true,
-      tenderType: { select: { systemKind: true } },
+      tenderCountsAsCash: true,
+      tenderType: { select: { systemKind: true, ...SELECT_CLAVE_SAT } },
+      formaPagoComprobada: true, // hz:9509ef76:D2: la forma que el dueño comprobó (`formaDeclarada`)
     },
   },
   items: {
@@ -2964,7 +2973,7 @@ export function filtrosDeExclusion(): Prisma.OrderWhereInput[] {
 }
 
 /** Fila de orden tal como la carga `loadGlobalCandidates` (PURA para poder probarla sin Prisma). */
-export interface GlobalCandidateOrder {
+export interface GlobalCandidateOrder extends Pick<OrdenParaConceptos, 'reservationId' | 'originSystem'> {
   id: string
   orderNumber: string | null
   subtotal: any
@@ -2972,6 +2981,8 @@ export interface GlobalCandidateOrder {
   total: any
   discountAmount?: any
   serviceChargeAmount?: any
+  /** hz:9509ef76:D1: cargos del comercio de un pedido de una app de reparto (`reconstruirConceptos`). */
+  deliveryFeeAmount?: any
   /** C1: el contrato con que se cobró (IVA incluido / aparte / sin constancia). Opcional sólo para las pruebas de antes de C1. */
   contratoDePrecio?: string | null
   /** B3a: filas `OrderDiscount` con su reparto (B2). Ausente = ninguna. */
@@ -2981,12 +2992,14 @@ export interface GlobalCandidateOrder {
     id?: string
     createdAt?: Date | string | null
     method: any
+    processor?: string | null
     tenderSatFormaPago: string | null
     tenderTypeId?: string | null
     amount?: any
     type?: string | null
-    /** hz:fa9494ad:D14: el medio de sistema del cobro. Ausente = ninguno. */
-    tenderType?: { systemKind: string | null } | null
+    tenderCountsAsCash?: boolean | null
+    /** hz:fa9494ad:D14: el medio de sistema del cobro. Ausente = ninguno. Lo demás dice la forma del SAT de hoy (`claveSatDelTipo`). */
+    tenderType?: ({ systemKind: string | null } & NonNullable<CobroConForma['tenderType']>) | null
   }>
   items: Array<{
     id?: string

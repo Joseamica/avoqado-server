@@ -1819,13 +1819,23 @@ export function hasPermission(
 }
 
 /**
- * Evaluates an already-effective permission list without merging role defaults.
+ * ¿Un Conjunto de Permisos concede `requiredPermission`? El conjunto REEMPLAZA al puesto y es LISTA EXACTA: concede lo que nombra
+ * (con la regla de comodines de `permissionListGrants`), sin sumarle dependencias ni la fábrica del puesto.
  *
- * Use this for PermissionSet permissions, which replace role-based permissions
- * instead of extending them.
+ * 🔴 hz:58b9ff48:D2: antes le sumaba las dependencias del mapa viejo (`resolvePermissions`) y la persona recibía permisos que el
+ * dueño no veía marcados («Aplicar descuentos» daba «Editar cuentas»). Lo que se ve es lo que se guarda, como en los puestos.
  */
 export function evaluatePermissionList(effectivePermissions: string[], requiredPermission: string): boolean {
-  return permissionListGrants(resolvePermissions(effectivePermissions), requiredPermission)
+  return permissionListGrants(effectivePermissions, requiredPermission)
+}
+
+/**
+ * El cálculo VIEJO: la lista más las dependencias de `PERMISSION_DEPENDENCIES`. Sólo para lo que todavía se lee así: una fila
+ * HEREDADA de un puesto y la fábrica de un rol (el techo de lo que alguien puede otorgar). Nunca para un conjunto ni para una
+ * lista exacta. Se borra con la fase 6 de «Permisos como Square».
+ */
+export function concedeConDependencias(lista: string[], requiredPermission: string): boolean {
+  return permissionListGrants(resolvePermissions(lista), requiredPermission)
 }
 
 /**
@@ -1907,7 +1917,7 @@ function callerCanGrant(callerPerms: string[], perm: string): boolean {
     const action = perm.slice(2)
     return callerPerms.includes('*:*') || callerPerms.includes(`*:${action}`)
   }
-  return evaluatePermissionList(callerPerms, perm)
+  return concedeConDependencias(callerPerms, perm) // la fábrica completa del rol de quien otorga
 }
 
 /**
@@ -2121,8 +2131,8 @@ export const INDIVIDUAL_PERMISSIONS_BY_RESOURCE: Record<string, string[]> = {
     'tpv:command:config',
     'tpv:command:wipe',
     'tpv:command:bulk',
-    'tpv:command:schedule',
-    'tpv:command:geofence',
+    // «Programar comandos» y «Gestionar geovallas» sin casilla hasta que exista la función (hz:30cef9bc:D1, 18-dic-2026):
+    // nada ejecuta sus reglas. Sus nombres siguen en `PERMISOS_FUERA_DEL_CATALOGO` (regla 5: un nombre conocido no se quita).
   ],
   inventory: [
     'inventory:read',

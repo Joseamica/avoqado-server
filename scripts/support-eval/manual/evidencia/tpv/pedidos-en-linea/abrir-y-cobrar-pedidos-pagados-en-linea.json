@@ -1,8 +1,8 @@
 {
   "pagina": "tpv/pedidos-en-linea/abrir-y-cobrar-pedidos-pagados-en-linea",
   "sourceRepo": "avoqado-tpv",
-  "sourceRef": "46c884f2054a9116393fcba7163d789b9fe60237",
-  "version": "posterior a 2.24.1 (sin publicar: rama feat/permisos-4d2-tpv de la TPV)",
+  "sourceRef": "bc108f762d69eee03f7ce96fec0f67e9f3d3eeaa",
+  "version": "posterior a 2.25.0 (sin publicar: rama feat/permisos-4d2-tpv de la TPV)",
   "pasos": [
     {
       "paso": 1,
@@ -173,6 +173,11 @@
       "permiso": "orders:update",
       "archivo": "app/src/main/java/com/jaac/avoqado_tpv/features/onlineorders/presentation/PorPagarViewModel.kt",
       "linea": 1545
+    },
+    {
+      "permiso": "payments:create",
+      "archivo": "avoqado-server/src/controllers/mobile/onlineOrders.mobile.controller.ts",
+      "linea": 323
     }
   ],
   "plan": [],
@@ -377,7 +382,7 @@
     {
       "ruta": "Problema: «Reembolsando…»",
       "archivo": "app/src/main/java/com/jaac/avoqado_tpv/features/onlineorders/domain/Folio.kt",
-      "linea": 96
+      "linea": 98
     },
     {
       "ruta": "Problema: con marca no salen Listo ni Entregado",
@@ -443,6 +448,11 @@
       "ruta": "«Tu puesto ya no tiene este permiso: tócalo otra vez y un gerente pone su PIN»",
       "archivo": "app/src/main/java/com/jaac/avoqado_tpv/features/onlineorders/presentation/PorPagarViewModel.kt",
       "linea": 296
+    },
+    {
+      "ruta": "Problema (D4): cocina no ve ni le suenan los pagados en línea (le falta orders:update o payments:create)",
+      "archivo": "avoqado-server/src/controllers/mobile/onlineOrders.mobile.controller.ts",
+      "linea": 260
     }
   ],
   "aparato": {

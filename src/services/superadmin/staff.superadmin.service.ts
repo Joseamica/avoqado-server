@@ -121,7 +121,7 @@ export async function listStaff(params: ListStaffParams) {
           },
         },
       },
-      orderBy: [{ firstName: 'asc' }, { lastName: 'asc' }],
+      orderBy: [{ firstName: 'asc' }, { lastName: 'asc' }, { id: 'asc' }],
       skip,
       take: pageSize,
     }),

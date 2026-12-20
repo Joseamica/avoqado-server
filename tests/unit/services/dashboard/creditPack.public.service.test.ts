@@ -528,6 +528,19 @@ describe('CreditPack Public Service', () => {
       expect(mockStripeCheckoutCreate).toHaveBeenCalledTimes(2)
     })
 
+    // hz:79185340:D6: un paquete «desde la primera clase» siempre llega a la clase para la que se compra (la estrena).
+    it('D6: desde la primera clase, 3 días y una clase en 40 días → se abre el pago (no se rechaza)', async () => {
+      prismaMock.creditPack.findFirst.mockResolvedValue(createMockPack({ validityDays: 3, validityStartsOnFirstClass: true }))
+      prismaMock.classSession.findFirst.mockResolvedValue({ startsAt: new Date(Date.now() + 40 * 24 * 3600 * 1000) } as any)
+      prismaMock.ecommerceMerchant.findFirst.mockResolvedValue(merchant())
+      mockStripeCheckoutCreate.mockResolvedValue({ id: 'cs_1', url: 'https://checkout.stripe.com/cs_1' })
+      await createCheckoutSession(VENUE_ID, PACK_ID, undefined, undefined, successUrl, cancelUrl, {
+        customerId: 'c_sesion',
+        paraLaClase: 'cs_clase',
+      })
+      expect(mockStripeCheckoutCreate).toHaveBeenCalledTimes(1)
+    })
+
     it('con customerId: maxPerCustomer cuenta por ese id, NO busca por el email del body', async () => {
       prismaMock.creditPack.findFirst.mockResolvedValue(createMockPack({ maxPerCustomer: 1 }))
       prismaMock.ecommerceMerchant.findFirst.mockResolvedValue(merchant())
@@ -538,7 +551,9 @@ describe('CreditPack Public Service', () => {
       ).rejects.toThrow(/limite/i)
 
       expect(prismaMock.creditPackPurchase.count).toHaveBeenCalledWith(
-        expect.objectContaining({ where: expect.objectContaining({ customerId: 'c_sesion' }) }),
+        expect.objectContaining({
+          where: expect.objectContaining({ OR: [{ customerId: 'c_sesion' }, { customer: { juntadas: { some: { id: 'c_sesion' } } } }] }),
+        }),
       )
       expect(prismaMock.customer.findFirst).not.toHaveBeenCalled()
     })
@@ -566,7 +581,9 @@ describe('CreditPack Public Service', () => {
       )
 
       expect(prismaMock.creditPackPurchase.count).toHaveBeenCalledWith(
-        expect.objectContaining({ where: expect.objectContaining({ customerId: 'c-correo' }) }),
+        expect.objectContaining({
+          where: expect.objectContaining({ OR: [{ customerId: 'c-correo' }, { customer: { juntadas: { some: { id: 'c-correo' } } } }] }),
+        }),
       )
     })
 
@@ -582,7 +599,9 @@ describe('CreditPack Public Service', () => {
       await expect(createCheckoutSession(VENUE_ID, PACK_ID, 'otro@x.com', '55 5123 4567', successUrl, cancelUrl)).rejects.toThrow(/limite/i)
 
       expect(prismaMock.creditPackPurchase.count).toHaveBeenCalledWith(
-        expect.objectContaining({ where: expect.objectContaining({ customerId: 'c-viejo' }) }),
+        expect.objectContaining({
+          where: expect.objectContaining({ OR: [{ customerId: 'c-viejo' }, { customer: { juntadas: { some: { id: 'c-viejo' } } } }] }),
+        }),
       )
     })
   })
@@ -1028,6 +1047,76 @@ describe('CreditPack Public Service', () => {
         prismaMock.creditPackItem.findMany.mockResolvedValueOnce([{ id: 'item-9' }])
         await entregarCon({ ...createMockStripeSession().metadata, packFoto0: 'no-es-una-foto' }, editado())
         expect(saldos()).toEqual([['prod-yoga', 4, 'item-9']])
+      })
+
+      // hz:79185340:D6: «Contar los días desde la primera clase reservada». La compra nace sin estrenar: sin fecha y con sus días.
+      describe('vigencia desde la primera clase (hz:79185340:D6)', () => {
+        const DIA = 24 * 60 * 60 * 1000
+        const compraCreada = () => prismaMock.creditPackPurchase.create.mock.calls[0][0].data
+        const desdeLaPrimera = (extra: Record<string, unknown> = {}) =>
+          createMockPack({ validityDays: 30, validityStartsOnFirstClass: true, ...extra })
+
+        it('paquete normal → la metadata no lleva firstClass y se entrega con fecha, como hoy', async () => {
+          const metadata = await abrirPago(createMockPack({ validityDays: 30 }))
+          expect(metadata).not.toHaveProperty('firstClass')
+          prismaMock.creditPackItem.findMany.mockResolvedValueOnce([{ id: 'item-1' }, { id: 'item-2' }])
+          const antes = await entregarCon(metadata, createMockPack({ validityDays: 30 }))
+          expect(compraCreada().expiresAt.getTime()).toBeGreaterThanOrEqual(antes + 30 * DIA)
+          expect(compraCreada()).not.toHaveProperty('daysFromFirstClass')
+        })
+
+        it('con el interruptor → firstClass "30" en la metadata y la compra nace sin estrenar (expiresAt null, 30 días)', async () => {
+          const metadata = await abrirPago(desdeLaPrimera())
+          expect(metadata.firstClass).toBe('30')
+          prismaMock.creditPackItem.findMany.mockResolvedValueOnce([{ id: 'item-1' }, { id: 'item-2' }])
+          await entregarCon(metadata, desdeLaPrimera())
+          expect(compraCreada()).toMatchObject({ expiresAt: null, daysFromFirstClass: 30 })
+        })
+
+        it('🔴 la dueña lo APAGA y baja a 15 días mientras la clienta paga → se entrega lo de la foto (desde la primera, 30)', async () => {
+          const metadata = await abrirPago(desdeLaPrimera())
+          prismaMock.creditPackItem.findMany.mockResolvedValueOnce([{ id: 'item-1' }, { id: 'item-2' }])
+          await entregarCon(metadata, createMockPack({ validityDays: 15, validityStartsOnFirstClass: false }))
+          expect(compraCreada()).toMatchObject({ expiresAt: null, daysFromFirstClass: 30 })
+        })
+
+        it('🔴 la dueña lo PRENDE mientras la clienta paga un paquete normal → se entrega normal (lo de la foto)', async () => {
+          const metadata = await abrirPago(createMockPack({ validityDays: 30 }))
+          prismaMock.creditPackItem.findMany.mockResolvedValueOnce([{ id: 'item-1' }, { id: 'item-2' }])
+          const antes = await entregarCon(metadata, desdeLaPrimera())
+          expect(compraCreada().expiresAt.getTime()).toBeGreaterThanOrEqual(antes + 30 * DIA)
+          expect(compraCreada()).not.toHaveProperty('daysFromFirstClass')
+        })
+
+        it('🔴 sin foto por el tope de llaves → decide la llave firstClass (30 vendidos), aunque la dueña los cambió a 15 y lo apagó', async () => {
+          const enormes = Array.from({ length: 400 }, (_, i) => ({
+            id: `item-${i}`,
+            creditPackId: PACK_ID,
+            productId: `cproducto${String(i).padStart(16, '0')}`,
+            quantity: 1,
+            unlimited: false,
+          }))
+          const metadata = await abrirPago(desdeLaPrimera({ items: enormes }))
+          expect(Object.keys(metadata).some(k => k.startsWith('packFoto'))).toBe(false)
+          expect(metadata.firstClass).toBe('30')
+          prismaMock.creditPackItem.findMany.mockResolvedValueOnce([{ id: 'item-1' }, { id: 'item-2' }])
+          await entregarCon(metadata, createMockPack({ validityDays: 15, validityStartsOnFirstClass: false }))
+          expect(compraCreada()).toMatchObject({ expiresAt: null, daysFromFirstClass: 30 })
+        })
+
+        it('sesión sin foto y sin la llave (de antes de publicar) → normal, aunque el paquete hoy lo tenga prendido', async () => {
+          prismaMock.creditPackItem.findMany.mockResolvedValueOnce([{ id: 'item-1' }, { id: 'item-2' }])
+          const antes = await entregarCon(createMockStripeSession().metadata, desdeLaPrimera({ validityDays: 15 }))
+          expect(compraCreada().expiresAt.getTime()).toBeGreaterThanOrEqual(antes + 15 * DIA)
+          expect(compraCreada()).not.toHaveProperty('daysFromFirstClass')
+        })
+
+        it.each(['abc', '0', '-3', '2.5', ''])('una llave firstClass mal formada (%p) → normal', async valor => {
+          prismaMock.creditPackItem.findMany.mockResolvedValueOnce([{ id: 'item-1' }, { id: 'item-2' }])
+          await entregarCon({ ...createMockStripeSession().metadata, firstClass: valor }, createMockPack({ validityDays: 15 }))
+          expect(compraCreada().expiresAt).toBeInstanceOf(Date)
+          expect(compraCreada()).not.toHaveProperty('daysFromFirstClass')
+        })
       })
 
       // Codex r1 #2: cabecera y renglones en UNA foto de la base (Prisma los lee en dos consultas).

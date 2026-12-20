@@ -14,6 +14,8 @@ import {
   nombrarDescuentos,
   contarCobrosDeVenta,
   cortesiaEnCeroDe,
+  desgloseParaLaTerminal,
+  sinCargosDeApp,
   totalDelRenglonEnElTicket,
   ticketTotals,
   ticketTotalsDelSnapshot,
@@ -253,6 +255,64 @@ describe('ticketTotals', () => {
     })
   })
 
+  // hz:fe3173c2:D2: el cargo que el pedido de app cobró aparte (bolsa, envío propio), con el mismo nombre que la factura.
+  it('🔴 pedido de Uber de $194 + $5 de bolsa, cobrado completo: desglosado, con los $5 en su renglón', () => {
+    const t = ticketTotals({ payment: cobro(199, 0), order: orden({ subtotal: 194, deliveryFeeAmount: 5, total: 199 }), cobrosDeVenta: 1 })
+    expect(t).toEqual({ kind: 'COBRO', desglosado: true, subtotal: 194, deliveryFee: 5, serviceCharge: 0, addedTax: 0, tip: 0, total: 199 })
+  })
+
+  it('pedido de app con descuento y propina: el cargo no se vuelve descuento ni propina', () => {
+    const t = ticketTotals({
+      payment: cobro(189, 20),
+      order: orden({ subtotal: 194, discountAmount: 10, deliveryFeeAmount: 5, total: 189 }),
+      cobrosDeVenta: 1,
+    })
+    expect(t).toMatchObject({ desglosado: true, subtotal: 194, discount: 10, deliveryFee: 5, tip: 20, total: 209 })
+  })
+
+  it('tras un retiro de la app (el cobro ya no es lo que la cuenta debe hoy): sin desglose, nunca un cargo inventado', () => {
+    // La app devolvió $50 de comida: la cuenta hoy debe $149, pero el cobro original fue de $199.
+    const t = ticketTotals({ payment: cobro(199, 0), order: orden({ subtotal: 144, deliveryFeeAmount: 5, total: 149 }), cobrosDeVenta: 1 })
+    expect(t).toEqual({ kind: 'COBRO', desglosado: false, subtotal: 199, serviceCharge: 0, addedTax: 0, tip: 0, total: 199 })
+  })
+
+  it('🔴 Codex r1 #3: recibo emitido DESPUÉS de un retiro que casualmente suma lo cobrado: sin desglose, nunca otra promoción', () => {
+    // Cobro original: $200 − $50 de promoción + $5 = $155. Tras el retiro la orden dice $150, sin promoción, total $153 (cargo vigente $3).
+    const t = ticketTotals({
+      payment: cobro(155, 0),
+      order: orden({ subtotal: 150, discountAmount: 0, deliveryFeeAmount: 5, total: 153 }),
+      cobrosDeVenta: 1,
+    })
+    expect(t).toEqual({ kind: 'COBRO', desglosado: false, subtotal: 155, serviceCharge: 0, addedTax: 0, tip: 0, total: 155 })
+  })
+
+  it('🔴 Codex r1 #4: una promoción mayor que la comida (cubre parte de los cargos): sin desglose y nunca «Pago parcial»', () => {
+    const t = ticketTotals({
+      payment: cobro(5, 0),
+      order: orden({ subtotal: 100, discountAmount: 105, deliveryFeeAmount: 10, total: 5 }),
+      cobrosDeVenta: 1,
+    })
+    expect(t).toEqual({ kind: 'COBRO', desglosado: false, subtotal: 5, serviceCharge: 0, addedTax: 0, tip: 0, total: 5 })
+  })
+
+  it('🔴 Codex r2 #2: tras un retiro que deja el mismo total ($100 − $50 + $5 → $50 + $5): sin desglose, nunca la promoción borrada', () => {
+    const t = ticketTotals({
+      payment: cobro(55, 0),
+      order: orden({ subtotal: 50, discountAmount: 0, deliveryFeeAmount: 5, total: 55, renglonesRetirados: 1 }),
+      cobrosDeVenta: 1,
+    })
+    expect(t).toEqual({ kind: 'COBRO', desglosado: false, subtotal: 55, serviceCharge: 0, addedTax: 0, tip: 0, total: 55 })
+  })
+
+  it('sin el total de la orden no se puede comprobar que siga igual: sin desglose', () => {
+    const t = ticketTotals({ payment: cobro(199, 0), order: orden({ subtotal: 194, deliveryFeeAmount: 5 }), cobrosDeVenta: 1 })
+    expect(t.desglosado).toBe(false)
+  })
+
+  it('control — una venta sin cargo de app no trae la llave `deliveryFee`', () => {
+    expect(ticketTotals({ payment: cobro(100, 0), order: orden(), cobrosDeVenta: 1 })).not.toHaveProperty('deliveryFee')
+  })
+
   it('la regla de cuadre se cumple en todos los casos', () => {
     const casos: EntradaDelTicket[] = [
       { payment: cobro(116, 10), order: orden({ subtotal: 100, taxAmount: 16, contratoDePrecio: 'DESCONOCIDO' }), cobrosDeVenta: 1 },
@@ -269,13 +329,20 @@ describe('ticketTotals', () => {
       // D41 «C»: Mesas con cortesía en $0, con cargo y con una cortesía mayor que lo cobrado.
       { payment: cobro(49.5, 5), order: orden({ subtotal: 55, discountAmount: 5.5, cortesiaEnCero: 20 }), cobrosDeVenta: 1 },
       { payment: cobro(25, 0), order: orden({ subtotal: 20, serviceChargeAmount: 5, cortesiaEnCero: 80 }), cobrosDeVenta: 1 },
+      // hz:fe3173c2:D2: pedido de app con su cargo.
+      { payment: cobro(189, 20), order: orden({ subtotal: 194, discountAmount: 10, deliveryFeeAmount: 5, total: 189 }), cobrosDeVenta: 1 },
     ]
     for (const e of casos) {
       const t = ticketTotals(e)
       // Ronda 1: subtotal − descuento + cargo + IVA agregado + propina = total (todo en pesos, comparado en centavos).
-      expect(centavos(t.subtotal) - centavos(t.discount ?? 0) + centavos(t.serviceCharge) + centavos(t.addedTax) + centavos(t.tip)).toBe(
-        centavos(t.total),
-      )
+      expect(
+        centavos(t.subtotal) -
+          centavos(t.discount ?? 0) +
+          centavos(t.deliveryFee ?? 0) +
+          centavos(t.serviceCharge) +
+          centavos(t.addedTax) +
+          centavos(t.tip),
+      ).toBe(centavos(t.total))
       // Y el TOTAL es siempre lo cobrado + la propina, en magnitud: el comprobante nunca inventa ni pierde dinero.
       expect(centavos(t.total)).toBe(centavos(Math.abs(Number(e.payment.amount)) + Math.abs(Number(e.payment.tipAmount))))
     }
@@ -839,5 +906,35 @@ describe('ticketTotals · la cortesía en $0 de Mesas (D41 «C»)', () => {
     })
     expect(totalesSinLaCortesia(viejo)).toEqual({ totales: viejo, cortesia: 0 })
     expect(totalesSinLaCortesia(null)).toEqual({ totales: null, cortesia: 0 })
+  })
+})
+
+describe('sinCargosDeApp (hz:fe3173c2:D2: las apps publicadas no conocen los cargos de app)', () => {
+  const uber = ticketTotals({
+    payment: cobro(189, 20),
+    order: orden({ subtotal: 194, discountAmount: 10, deliveryFeeAmount: 5, total: 189 }),
+    cobrosDeVenta: 1,
+  })
+
+  it('🔴 con cargos de app, las apps reciben el comprobante sin desglose: lo cobrado, la propina y el mismo total', () => {
+    expect(sinCargosDeApp(uber)).toEqual({
+      kind: 'COBRO',
+      desglosado: false,
+      subtotal: 189,
+      serviceCharge: 0,
+      addedTax: 0,
+      tip: 20,
+      total: 209,
+    })
+  })
+
+  it('y la terminal no recibe nombres de descuento ni cargo de un pedido de app', () => {
+    expect(desgloseParaLaTerminal({ ticketTotals: { ...uber, discounts: [{ name: 'Promo', amount: 10 }] } })).toEqual({})
+  })
+
+  it('control — sin cargos de app, igual que antes (mismo objeto) y null sigue null', () => {
+    const normal = ticketTotals({ payment: cobro(90, 5), order: orden({ subtotal: 100, discountAmount: 10 }), cobrosDeVenta: 1 })
+    expect(sinCargosDeApp(normal)).toBe(normal)
+    expect(sinCargosDeApp(null)).toBeNull()
   })
 })

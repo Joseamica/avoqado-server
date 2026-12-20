@@ -126,6 +126,7 @@ const LECTORES: Record<string, Decision> = {
   'services/inventory/costoDelRegreso.ts': 'NO-SUMA: liga regresos de insumos con el reembolso; no suma importes',
   'services/inventory/regresoConImporte.ts': 'NO-SUMA: liga regresos de insumos con el reembolso; no suma importes',
   'services/liveDemo.service.ts': 'NO-SUMA: tope de cobros simulados de la demo',
+  'services/marketing/metaConversions.service.ts': 'NO-SUMA: fecha del primer cobro del negocio (aviso «Primera venta» a Meta)',
   'services/mobile/avisoDeVentaSinRed.ts': 'NO-SUMA: datos del POS de un cobro por id',
   'services/mobile/cortesia-pendiente.mobile.service.ts': 'NO-SUMA: ¿la cuenta ya tiene pagos?',
   'services/mobile/stockCountBase.ts': 'NO-SUMA: hora del primer cobro de la venta para fechar el kardex',
@@ -222,6 +223,8 @@ const LECTORES: Record<string, Decision> = {
   'services/exchanges/exchangeSettle.ts': 'IGUAL: cierra el cobro con tarjeta de la diferencia del Cambio',
   'services/exchanges/exchangeTerminalRefund.ts': 'IGUAL: sólo devoluciones a tarjeta y abonos a saldo a favor',
   'services/fiscal/cfdiCreditNote.service.ts': 'IGUAL: nota de UN reembolso pide su factura; la cuenta con anticipo nunca se factura',
+  'services/fiscal/formaDePagoComprobada.service.ts':
+    'NO-SUMA: busca el cobro de una app (Rappi, Uber, DiDi) para elegir la forma de la factura; no suma importes',
   'services/fiscal/facturaConDevolucion.ts': 'IGUAL: devoluciones de UNA venta al facturarla; la cuenta con anticipo se veta antes',
   'services/fiscal/globalPorTratamiento.ts': 'IGUAL: el veto vive en el armado del ticket de la factura global',
   'services/fiscal/librosDeOrdenes.ts': 'IGUAL: estado de resultados: el anticipo aplicado es venta (decidido en accounting)',
@@ -250,6 +253,8 @@ const LECTORES: Record<string, Decision> = {
   'services/pos-sync/posSyncOrder.service.ts': 'IGUAL: legacy: SoftRestaurant',
   'services/referrals/referralReversalPolicy.service.ts': 'IGUAL: deshacer la llegada anula la cuenta y eso revierte el referido',
   'services/settlement-report.service.ts': 'IGUAL: exige costo de cobro y comercio del agregador',
+  'services/shared/baseDeLealtad.ts':
+    'IGUAL: lo cobrado de un pedido de plataforma da puntos y sello; un pedido de plataforma no lleva anticipo',
   'services/shared/cashDrawerPosting.ts': 'IGUAL: sólo efectivo del cajón; el anticipo es EXTERNAL_RECORDED',
   'services/shared/cuentaConAbono.ts': 'IGUAL: lo pagado de la cuenta decide si tiene abono',
   'services/shared/desgloseAlFirmar.ts': 'IGUAL: desglose por método del corte; sale como OTHER, como los medios hermanos',
@@ -282,6 +287,7 @@ const LECTORES: Record<string, Decision> = {
   'services/tpv/payment.tpv.service.ts': 'IGUAL: saldo de la cuenta e historial paginado',
   'services/tpv/paymentEffects.service.ts': 'IGUAL: comisiona y premia; su reverso lo revierte',
   'services/tpv/registroRepetido.ts': 'IGUAL: sólo devoluciones con tarjeta; el reverso del anticipo es OTHER',
+  'services/tpv/table.tpv.service.ts': 'IGUAL: lo que falta de cada cuenta en el plano; mismos números que «Ver cuenta»',
 }
 
 function archivosTs(dir: string): string[] {

@@ -4,7 +4,7 @@
  * Spec §0.C tests 7 (ActivityLog HUMAN real cumple la constraint), 9 (dos check-ins
  * concurrentes ⇒ ambos 200, 1 statusLog, 1 ActivityLog, 1 Order viva; el perdedor recibe la
  * orden del ganador), 10 (orden CANCELLED previa ⇒ se crea reemplazo), 18 (índice parcial
- * real `Order_reservationId_alive_key`).
+ * real `Order_reservationId_alive_or_merged_key`).
  */
 process.env.NODE_ENV = process.env.NODE_ENV || 'test'
 

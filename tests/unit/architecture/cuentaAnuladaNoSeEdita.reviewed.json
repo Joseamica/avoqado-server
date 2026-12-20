@@ -443,6 +443,11 @@
     "categoria": "CREA_CUENTA",
     "motivo": "Sólo escribe la cuenta nueva de esta operación en su misma transacción; no edita una cancelada existente."
   },
+  "services/shared/cuentaCancelada.ts#reabrirSiRecibeDinero": {
+    "clase": "EXCEPCION",
+    "categoria": "DINERO_TARDIO",
+    "motivo": "Revive la cancelada que recibe dinero ya capturado (founder 3-oct) bajo el candado de quien cobra. Además del estado sólo puede soltar su liga a la cita (reservationId null) cuando la cita ya tiene otra cuenta, para que el índice de una cuenta por reserva no deje el cobro sin registrar (hz:e1c9f36f:D3). No toca artículos, descuentos ni beneficios."
+  },
   "services/shared/cuponDeLaVenta.ts#canjearCuponEnTx": {
     "clase": "EXCEPCION",
     "categoria": "DINERO_TARDIO",

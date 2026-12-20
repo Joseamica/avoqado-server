@@ -1,0 +1,783 @@
+/**
+ * Planes libres E4 (R34, R37, E7): la tarjeta que la dueña guarda para el día que termina su plan. La base es un arreglo en memoria
+ * (los apuntes y la revisión del negocio) y la transacción va en fila, como la forma el candado del plan.
+ */
+import { prismaMock } from '@tests/__helpers__/setup'
+
+let mockListos = true
+jest.mock('@/services/billing/planesLibresListos', () => ({
+  ...jest.requireActual('@/services/billing/planesLibresListos'),
+  get PLANES_LIBRES_LISTOS() {
+    return mockListos
+  },
+}))
+const mockFin = jest.fn()
+const mockCubre = jest.fn()
+/** `loQueVence(...).fin`, el día en que el cobro al vencer cobra; sin otro valor, el mismo que `finDeCobertura`. */
+const mockVence = jest.fn()
+/** Ola E r4: lo que ella autorizó pagar en el estado común (null = nada; su cálculo se prueba en `planQueManda`). */
+const mockObligacion = jest.fn()
+jest.mock('@/services/planesLibres/planQueManda', () => ({
+  ...jest.requireActual('@/services/planesLibres/planQueManda'),
+  finDeCobertura: (...a: unknown[]) => mockFin(...a),
+  loQueVence: async (...a: unknown[]) => ({ alFin: await mockCubre(...a), fin: await mockVence(...a) }),
+  estadoDelPlan: async (...a: unknown[]) => ({
+    manda: { finDeCobertura: await mockFin(...a) },
+    alFin: await mockCubre(...a),
+    fin: await mockVence(...a),
+    obligacion: (await mockObligacion(...a)) ?? null,
+  }),
+  tomarCandadosDelPlan: jest.fn().mockResolvedValue(true),
+}))
+const s = {
+  setupIntent: jest.fn(),
+  pmRetrieve: jest.fn(),
+  pmList: jest.fn(),
+  detach: jest.fn(),
+  subsList: jest.fn(),
+  subRetrieve: jest.fn(),
+  customer: jest.fn(),
+  crearSetupIntent: jest.fn(),
+}
+jest.mock('@/services/stripe.service', () => ({
+  ...jest.requireActual('@/services/stripe.service'),
+  createPlanSetupIntent: (...a: unknown[]) => s.crearSetupIntent(...a),
+  stripe: {
+    setupIntents: { retrieve: (...a: unknown[]) => s.setupIntent(...a) },
+    paymentMethods: {
+      retrieve: (...a: unknown[]) => s.pmRetrieve(...a),
+      list: (...a: unknown[]) => s.pmList(...a),
+      detach: (...a: unknown[]) => s.detach(...a),
+    },
+    subscriptions: { list: (...a: unknown[]) => s.subsList(...a), retrieve: (...a: unknown[]) => s.subRetrieve(...a) },
+    customers: { retrieve: (...a: unknown[]) => s.customer(...a) },
+  },
+}))
+jest.mock('stripe')
+const DEF = {
+  schemaVersion: 2,
+  planes: [
+    { id: 'PRO', displayName: 'Pro', monthly: { grossCents: 58000 }, annual: { grossCents: 580000 }, requiresCard: true, trialDays: 30 },
+  ],
+}
+jest.mock('@/services/billing/planOffer', () => ({
+  ...jest.requireActual('@/services/billing/planOffer'),
+  ofertaPorNumero: jest.fn(async (number: number) => ({ id: `v${number}`, number, status: 'PUBLISHED', definition: DEF })),
+  ofertaVigente: jest.fn(async () => ({ id: 'v9', number: 9, status: 'PUBLISHED', definition: DEF })),
+}))
+const mockCerrar = jest.fn()
+jest.mock('@/services/launchCampaigns/hybridProvision.service', () => ({
+  cerrarCompraDeApunte: (...a: unknown[]) => mockCerrar(...a),
+}))
+const mockCancelar = jest.fn()
+jest.mock('@/services/launchCampaigns/hybridManagement.service', () => ({
+  cancelHybridContract: (...a: unknown[]) => mockCancelar(...a),
+}))
+const mockCerrarSuscripcion = jest.fn()
+jest.mock('@/services/planesLibres/barrido.service', () => ({
+  cerrarLaSuscripcion: (...a: unknown[]) => mockCerrarSuscripcion(...a),
+}))
+
+import { aplicarTarjeta, cambiarIntervalo, prepararTarjeta, quitarTarjeta } from '@/services/planesLibres/cobroAlVencer/tarjeta.service'
+import { logAction } from '@/services/dashboard/activity-log.service'
+
+const AHORA = new Date('2026-12-20T18:00:00.000Z')
+/** El 4 de enero en la Ciudad de México. */
+const FIN = new Date('2027-01-04T18:00:00.000Z')
+const VENUE = 'cven1'
+
+let venue: { id: string; revisionDeTarjeta: number; timezone: string }
+let apuntes: any[]
+
+const cumple = (a: any, where: any) =>
+  Object.entries(where ?? {}).every(([k, v]: [string, any]) =>
+    v && typeof v === 'object' && Array.isArray(v.in)
+      ? v.in.includes(a[k])
+      : v && typeof v === 'object' && 'not' in v
+        ? a[k] !== v.not
+        : a[k] === v,
+  )
+const aplicar = (a: any, data: any) => {
+  for (const [k, v] of Object.entries(data))
+    a[k] = v && typeof v === 'object' && 'increment' in (v as any) ? a[k] + (v as any).increment : v
+}
+const siDe = (metadata: Record<string, string>, pm = 'pm_nueva') => ({
+  id: 'seti_1',
+  status: 'succeeded',
+  customer: 'cus_1',
+  payment_method: pm,
+  metadata: { kind: 'COBRO_AL_VENCER', venueId: VENUE, ...metadata },
+})
+const tarjeta = (id: string, fingerprint: string, last4 = '4242', customer: string | null = 'cus_1') => ({
+  id,
+  customer,
+  card: { fingerprint, brand: 'visa', last4 },
+})
+const meta = (over: Record<string, string> = {}) => ({
+  revisionDeTarjeta: '4',
+  planId: 'PRO',
+  publicationId: 'pub_m',
+  intervalo: 'MONTHLY',
+  importeCents: '58000',
+  staffId: 'staff_1',
+  ...over,
+})
+const apunte = (over: Record<string, unknown> = {}) => ({
+  id: 'cav_1',
+  venueId: VENUE,
+  estado: 'PENDIENTE',
+  planId: 'PRO',
+  publicationId: 'pub_m',
+  intervalo: 'MONTHLY',
+  importeCents: 58000,
+  stripePaymentMethodId: 'pm_1',
+  tarjetaMarca: 'visa',
+  tarjetaUltimos4: '4242',
+  setupIntentId: 'seti_0',
+  revisionDeTarjeta: 3,
+  guardadaPorId: 'staff_1',
+  purchaseId: null,
+  ofertaNumero: 7,
+  revision: 1,
+  ...over,
+})
+
+beforeEach(() => {
+  jest.useFakeTimers({
+    now: AHORA,
+    doNotFake: ['nextTick', 'setImmediate', 'queueMicrotask', 'setTimeout', 'clearTimeout', 'setInterval', 'clearInterval'],
+  })
+  mockListos = true
+  venue = { id: VENUE, revisionDeTarjeta: 4, timezone: 'America/Mexico_City' }
+  apuntes = []
+  let n = 0
+  // El candado del plan: una transacción a la vez.
+  let fila: Promise<unknown> = Promise.resolve()
+  prismaMock.$transaction.mockImplementation((cb: (tx: unknown) => Promise<unknown>) => {
+    const r = fila.then(() => cb(prismaMock))
+    fila = r.catch(() => undefined)
+    return r
+  })
+  prismaMock.venue.findUnique.mockImplementation(async () => ({ ...venue }))
+  prismaMock.venue.update.mockImplementation(async ({ data }: any) => {
+    aplicar(venue, data)
+    return { ...venue }
+  })
+  prismaMock.cobroAlVencer.findUnique.mockImplementation(
+    async ({ where }: any) => apuntes.find(a => a.setupIntentId === where.setupIntentId) ?? null,
+  )
+  prismaMock.cobroAlVencer.findFirst.mockImplementation(async ({ where }: any) => apuntes.filter(a => cumple(a, where)).at(-1) ?? null)
+  prismaMock.cobroAlVencer.create.mockImplementation(async ({ data }: any) => {
+    if (apuntes.some(a => a.setupIntentId === data.setupIntentId)) throw Object.assign(new Error('unique'), { code: 'P2002' })
+    const a = { id: `cav_n${++n}`, estado: 'PENDIENTE', revision: 1, purchaseId: null, ...data }
+    apuntes.push(a)
+    return { ...a }
+  })
+  prismaMock.cobroAlVencer.update.mockImplementation(async ({ where, data }: any) => {
+    const a = apuntes.find(x => x.id === where.id)
+    aplicar(a, data)
+    return { ...a }
+  })
+  prismaMock.cobroAlVencer.updateMany.mockImplementation(async ({ where, data }: any) => {
+    const hit = apuntes.filter(a => cumple(a, where))
+    hit.forEach(a => aplicar(a, data))
+    return { count: hit.length }
+  })
+  prismaMock.activityLog.create.mockResolvedValue({})
+  prismaMock.hybridContract.findMany.mockResolvedValue([])
+  prismaMock.hybridContract.findFirst.mockResolvedValue(null)
+  prismaMock.hybridPurchase.findFirst.mockResolvedValue(null)
+  prismaMock.contratoLocal.findFirst.mockResolvedValue({ ofertaNumero: 7 })
+  prismaMock.planOfferVersion.findFirst.mockResolvedValue({ number: 7, hybridPublicationIds: { PRO: 'pub_m', 'PRO:YEARLY': 'pub_y' } })
+
+  mockFin.mockResolvedValue(FIN)
+  mockVence.mockImplementation((...a: unknown[]) => mockFin(...a))
+  mockCubre.mockResolvedValue({ fuente: 'LOCAL', tipo: 'PRUEBA', contratoId: 'cl_1', planId: 'PRO' })
+  mockObligacion.mockReset()
+  s.crearSetupIntent.mockResolvedValue('seti_1_secret')
+  s.setupIntent.mockResolvedValue(siDe(meta()))
+  s.pmRetrieve.mockImplementation(async (id: string) => tarjeta(id, `fp_${id}`))
+  s.pmList.mockImplementation(async () => ({ data: [tarjeta('pm_nueva', 'fp_pm_nueva')] }))
+  s.detach.mockResolvedValue({})
+  s.subsList.mockResolvedValue({ data: [], has_more: false })
+  s.customer.mockResolvedValue({ id: 'cus_1', invoice_settings: { default_payment_method: null } })
+  mockCerrar.mockReset()
+  mockCancelar.mockReset()
+})
+afterEach(() => jest.useRealTimers())
+
+it('con prueba vigente guarda la tarjeta y crea el apunte con el importe de la publicación', async () => {
+  const r = await prepararTarjeta(VENUE, 'staff_1', { planId: 'PRO', intervalo: 'MONTHLY' })
+  expect(r).toEqual({ clientSecret: 'seti_1_secret', importeCents: 58000, revisionDeTarjeta: 5 })
+  // La publicación es la de la versión del contrato que la cubre (la 7).
+  expect(prismaMock.planOfferVersion.findFirst).toHaveBeenCalledWith(
+    expect.objectContaining({ where: expect.objectContaining({ number: 7 }) }),
+  )
+  const metadatos = s.crearSetupIntent.mock.calls[0][1]
+  expect(s.crearSetupIntent).toHaveBeenCalledWith(VENUE, {
+    kind: 'COBRO_AL_VENCER',
+    revisionDeTarjeta: '5',
+    planId: 'PRO',
+    publicationId: 'pub_m',
+    intervalo: 'MONTHLY',
+    importeCents: '58000',
+    staffId: 'staff_1',
+    ofertaNumero: '7',
+  })
+  // La revisión subió (y quedó en la bitácora) ANTES de abrir la ventana del banco.
+  expect(prismaMock.activityLog.create.mock.invocationCallOrder[0]).toBeLessThan(s.crearSetupIntent.mock.invocationCallOrder[0])
+
+  s.setupIntent.mockResolvedValue(siDe(metadatos))
+  const aplicada = await aplicarTarjeta('seti_1', VENUE)
+  expect(aplicada.aplicada).toBe(true)
+  expect(aplicada.mensaje).toBe('Listo. Tu tarjeta se cobrará al terminar tu plan, el 4-ene')
+  expect(apuntes).toEqual([
+    expect.objectContaining({
+      estado: 'PENDIENTE',
+      planId: 'PRO',
+      publicationId: 'pub_m',
+      intervalo: 'MONTHLY',
+      importeCents: 58000,
+      stripePaymentMethodId: 'pm_nueva',
+      tarjetaMarca: 'visa',
+      tarjetaUltimos4: '4242',
+      setupIntentId: 'seti_1',
+      revisionDeTarjeta: 5,
+      guardadaPorId: 'staff_1',
+      // Codex b1e r1 #3: la versión exacta de la oferta, desde que se guarda la tarjeta.
+      ofertaNumero: 7,
+    }),
+  ])
+  expect(s.detach).not.toHaveBeenCalled()
+})
+
+it('una ventana vieja (revisión 3, la del negocio es 4) no crea apunte y desliga su tarjeta', async () => {
+  s.setupIntent.mockResolvedValue(siDe(meta({ revisionDeTarjeta: '3' })))
+  const r = await aplicarTarjeta('seti_1')
+  expect(r.aplicada).toBe(false)
+  expect(r.mensaje).toBe('Esta tarjeta no se guardó: hubo otro cambio después. Revisa tu plan.')
+  expect(prismaMock.cobroAlVencer.create).not.toHaveBeenCalled()
+  expect(s.detach).toHaveBeenCalledWith('pm_nueva', {}, expect.anything())
+})
+
+it('confirmar y el webhook a la vez dejan un solo apunte', async () => {
+  const [ruta, webhook] = await Promise.all([aplicarTarjeta('seti_1', VENUE), aplicarTarjeta('seti_1')])
+  expect(ruta.aplicada).toBe(true)
+  expect(webhook.aplicada).toBe(true)
+  expect(ruta.apunte!.id).toBe(webhook.apunte!.id)
+  expect(apuntes).toHaveLength(1)
+  expect(prismaMock.cobroAlVencer.create).toHaveBeenCalledTimes(1)
+  // Repetido después, devuelve lo mismo sin otra transacción.
+  const otra = await aplicarTarjeta('seti_1')
+  expect(otra.apunte!.id).toBe(ruta.apunte!.id)
+  expect(prismaMock.cobroAlVencer.create).toHaveBeenCalledTimes(1)
+})
+
+it('quitar con PENDIENTE: «Listo. Ya no se cobrará el 4-ene. Tu plan sigue hasta el 4-ene»', async () => {
+  apuntes.push(apunte())
+  const r = await quitarTarjeta(VENUE, 'staff_1')
+  expect(r.mensaje).toBe('Listo. Ya no se cobrará el 4-ene. Tu plan sigue hasta el 4-ene')
+  expect(apuntes[0]).toEqual(expect.objectContaining({ estado: 'QUITADO', revision: 2 }))
+  expect(venue.revisionDeTarjeta).toBe(5)
+  // Nadie más la usa: se desliga en Stripe.
+  expect(s.detach).toHaveBeenCalledWith('pm_1', {}, expect.anything())
+  expect(mockCerrar).not.toHaveBeenCalled()
+  expect(prismaMock.activityLog.create).toHaveBeenCalledWith(
+    expect.objectContaining({ data: expect.objectContaining({ action: 'TARJETA_DEL_PLAN_QUITADA', entityId: 'cav_1' }) }),
+  )
+})
+
+it('quitar con COBRANDO llama cerrarCompraDeApunte con su compra', async () => {
+  apuntes.push(apunte({ estado: 'COBRANDO', purchaseId: 'hp_1' }))
+  prismaMock.hybridPurchase.findFirst.mockResolvedValue({ id: 'hp_1', cobroAlVencerId: 'cav_1' })
+  mockCerrar.mockResolvedValue('CERRADA')
+  const r = await quitarTarjeta(VENUE, 'staff_1')
+  expect(mockCerrar).toHaveBeenCalledWith(VENUE, 'hp_1', 'staff_1')
+  // Su compra se cierra FUERA de la transacción (habla con Stripe).
+  expect(mockCerrar.mock.invocationCallOrder[0]).toBeGreaterThan(prismaMock.activityLog.create.mock.invocationCallOrder[0])
+  expect(r.mensaje).toBe('Listo. No volveremos a intentar el cobro. Tu plan sigue hasta el 7-ene')
+  expect(apuntes[0].estado).toBe('QUITADO')
+  expect(venue.revisionDeTarjeta).toBe(5)
+  // El QUITADO que se escribe después del commit también deja bitácora.
+  expect(logAction).toHaveBeenCalledWith(
+    expect.objectContaining({ action: 'TARJETA_DEL_PLAN_COMPRA_CERRADA', entityId: 'cav_1', venueId: VENUE, staffId: 'staff_1' }),
+  )
+})
+
+it('Paga 12 meses con apunte mensual lo cambia a anual en la misma fila', async () => {
+  apuntes.push(apunte())
+  const r = await cambiarIntervalo(VENUE, 'staff_1', { intervalo: 'YEARLY', apunteId: 'cav_1', revision: 1 })
+  expect(apuntes).toHaveLength(1)
+  expect(apuntes[0]).toEqual(
+    expect.objectContaining({
+      id: 'cav_1',
+      estado: 'PENDIENTE',
+      intervalo: 'YEARLY',
+      publicationId: 'pub_y',
+      importeCents: 580000,
+      revision: 2,
+      stripePaymentMethodId: 'pm_1',
+      setupIntentId: 'seti_0',
+    }),
+  )
+  expect(r.apunte.id).toBe('cav_1')
+  // La lista anual sale de la MISMA versión que guardó el apunte (Codex b1e r1 #3).
+  expect(prismaMock.planOfferVersion.findFirst).toHaveBeenCalledWith(
+    expect.objectContaining({ where: expect.objectContaining({ number: 7 }) }),
+  )
+  expect(venue.revisionDeTarjeta).toBe(5)
+  expect(prismaMock.cobroAlVencer.create).not.toHaveBeenCalled()
+})
+
+// Ola r6 (C, Codex b1e r4 #3): la confirmación de «Paga 12 meses» lleva el apunte y la revisión que vio la dueña; si ya no es ése, 409.
+describe('(ola r6, C) «Paga 12 meses» con una confirmación vieja', () => {
+  it('otro apunte (guardó otra tarjeta u otro plan en otra pestaña): 409 CONFIRMACION_VIEJA y no cambia nada', async () => {
+    apuntes.push(apunte({ id: 'cav_2', planId: 'PREMIUM', publicationId: 'pub_p', importeCents: 99000 }))
+    await expect(cambiarIntervalo(VENUE, 'staff_1', { intervalo: 'YEARLY', apunteId: 'cav_1', revision: 1 })).rejects.toMatchObject({
+      statusCode: 409,
+      code: 'CONFIRMACION_VIEJA',
+    })
+    expect(apuntes[0]).toEqual(expect.objectContaining({ id: 'cav_2', intervalo: 'MONTHLY', importeCents: 99000, revision: 1 }))
+    expect(prismaMock.cobroAlVencer.update).not.toHaveBeenCalled()
+    expect(venue.revisionDeTarjeta).toBe(4)
+  })
+
+  it('el mismo apunte con otra revisión: 409 y no cambia nada', async () => {
+    apuntes.push(apunte({ revision: 3 }))
+    await expect(cambiarIntervalo(VENUE, 'staff_1', { intervalo: 'YEARLY', apunteId: 'cav_1', revision: 2 })).rejects.toMatchObject({
+      code: 'CONFIRMACION_VIEJA',
+    })
+    expect(apuntes[0]).toEqual(expect.objectContaining({ intervalo: 'MONTHLY', revision: 3 }))
+    expect(prismaMock.cobroAlVencer.update).not.toHaveBeenCalled()
+  })
+
+  it('REGRESIÓN: el mismo apunte ya en ese intervalo (doble clic) contesta «Listo» sin cambiar nada', async () => {
+    apuntes.push(apunte({ intervalo: 'YEARLY', revision: 2 }))
+    const r = await cambiarIntervalo(VENUE, 'staff_1', { intervalo: 'YEARLY', apunteId: 'cav_1', revision: 1 })
+    expect(r.apunte).toEqual(expect.objectContaining({ id: 'cav_1', revision: 2 }))
+    expect(prismaMock.cobroAlVencer.update).not.toHaveBeenCalled()
+  })
+})
+
+it('quitar sin apunte sube la revisión: la ventana vieja confirmada después no crea apunte', async () => {
+  const r = await quitarTarjeta(VENUE, 'staff_1')
+  expect(r.mensaje).toBe('Listo. No tienes una tarjeta guardada. Tu plan sigue hasta el 4-ene')
+  expect(venue.revisionDeTarjeta).toBe(5)
+  // La ventana que se abrió con la revisión 4 termina después.
+  const tarde = await aplicarTarjeta('seti_1', VENUE)
+  expect(tarde.aplicada).toBe(false)
+  expect(apuntes).toEqual([])
+  expect(s.detach).toHaveBeenCalledWith('pm_nueva', {}, expect.anything())
+})
+
+it('tarjeta con la misma huella que una ya guardada: el webhook desliga la nueva y el apunte queda con la que sigue ligada', async () => {
+  // `payment_method.attached` ya desligó la nueva (sin cliente); la que sigue ligada tiene la misma huella.
+  s.pmRetrieve.mockImplementation(async (id: string) => tarjeta(id, 'fp_1', '1111', id === 'pm_nueva' ? null : 'cus_1'))
+  s.pmList.mockResolvedValue({ data: [tarjeta('pm_vieja', 'fp_1', '1111')] })
+  const r = await aplicarTarjeta('seti_1', VENUE)
+  expect(r.aplicada).toBe(true)
+  expect(apuntes[0]).toEqual(expect.objectContaining({ stripePaymentMethodId: 'pm_vieja', tarjetaUltimos4: '1111' }))
+  expect(s.detach).not.toHaveBeenCalled()
+
+  // Sin ninguna ligada (ni la nueva ni otra con su huella): no se guarda.
+  apuntes.length = 0
+  s.setupIntent.mockResolvedValue({ ...siDe(meta()), id: 'seti_2' })
+  s.pmList.mockResolvedValue({ data: [] })
+  const sinTarjeta = await aplicarTarjeta('seti_2', VENUE)
+  expect(sinTarjeta).toEqual({ aplicada: false, mensaje: 'Tu tarjeta no quedó guardada. Inténtalo otra vez' })
+  expect(apuntes).toEqual([])
+})
+
+it('con prueba de BASICO_2, preparar la tarjeta para PRO: 409 CAMBIO_SE_COBRA_HOY', async () => {
+  mockCubre.mockResolvedValue({ fuente: 'LOCAL', tipo: 'PRUEBA', contratoId: 'cl_1', planId: 'BASICO_2' })
+  await expect(prepararTarjeta(VENUE, 'staff_1', { planId: 'PRO', intervalo: 'MONTHLY' })).rejects.toMatchObject({
+    statusCode: 409,
+    code: 'CAMBIO_SE_COBRA_HOY',
+    message: expect.stringContaining('Cámbialo desde Tu plan: se cobra hoy'),
+  })
+  expect(venue.revisionDeTarjeta).toBe(4)
+  expect(s.crearSetupIntent).not.toHaveBeenCalled()
+})
+
+describe('E4 · lo que se niega antes de abrir la ventana', () => {
+  it('sin cobertura: 409 SIN_COBERTURA; con la tarjeta ya viva: 409 TARJETA_VIVA; apagado: 409 PLANES_LIBRES_APAGADO', async () => {
+    mockFin.mockResolvedValueOnce(null)
+    await expect(prepararTarjeta(VENUE, 'staff_1', { planId: 'PRO', intervalo: 'MONTHLY' })).rejects.toMatchObject({
+      code: 'SIN_COBERTURA',
+    })
+    prismaMock.hybridContract.findMany.mockResolvedValueOnce([{ stripeSubscriptionId: 'sub_1' }])
+    s.subRetrieve.mockResolvedValueOnce({ id: 'sub_1', status: 'active' })
+    await expect(prepararTarjeta(VENUE, 'staff_1', { planId: 'PRO', intervalo: 'MONTHLY' })).rejects.toMatchObject({
+      code: 'TARJETA_VIVA',
+    })
+    mockListos = false
+    await expect(prepararTarjeta(VENUE, 'staff_1', { planId: 'PRO', intervalo: 'MONTHLY' })).rejects.toMatchObject({
+      code: 'PLANES_LIBRES_APAGADO',
+    })
+    expect(venue.revisionDeTarjeta).toBe(4)
+    expect(s.crearSetupIntent).not.toHaveBeenCalled()
+  })
+
+  it('el SetupIntent de otro negocio o de otro uso no se aplica por la ruta', async () => {
+    s.setupIntent.mockResolvedValue(siDe(meta()))
+    await expect(aplicarTarjeta('seti_1', 'cotro')).rejects.toMatchObject({ statusCode: 404 })
+    s.setupIntent.mockResolvedValue({ ...siDe(meta()), metadata: { venueId: VENUE, purpose: 'plan_pro_onboarding' } })
+    await expect(aplicarTarjeta('seti_1', VENUE)).rejects.toMatchObject({ statusCode: 404 })
+    expect(apuntes).toEqual([])
+  })
+
+  it('quitar con un periodo pagado y sin apunte cancela al fin, como hoy (E9: ANTES del fin sigue por `cancelHybridContract`)', async () => {
+    prismaMock.hybridContract.findFirst.mockResolvedValue({
+      id: 'hc_1',
+      revision: 3,
+      purchaseId: 'hp_1',
+      stripeSubscriptionId: 'sub_1',
+      paidThrough: FIN,
+    } as any)
+    mockCancelar.mockResolvedValue({ contractId: 'hc_1', revision: 4, cancelAt: FIN.toISOString() })
+    const r = await quitarTarjeta(VENUE, 'staff_1')
+    expect(mockCancelar).toHaveBeenCalledWith(VENUE, 'hc_1', 'staff_1', { expectedRevision: 3 })
+    expect(r.mensaje).toBe('Listo. Tu tarjeta ya no se cobrará. Tu plan sigue hasta el 4-ene')
+    expect(venue.revisionDeTarjeta).toBe(5)
+    expect(mockCerrarSuscripcion).not.toHaveBeenCalled()
+  })
+})
+
+// E9 ronda 2 (spec ~328): «Quitar tarjeta» en los 3 días tras el rechazo de la renovación de un plan v2. `cancelHybridContract` no la
+// cubre (HYBRID_RENEWAL_PENDING): se cierra como en el corte del barrido, y el plan sigue hasta el fin de la gracia.
+describe('E9 · quitar la tarjeta en los 3 días de una suscripción v2', () => {
+  const CONTRATO = { id: 'hc_1', revision: 3, purchaseId: 'hp_1', stripeSubscriptionId: 'sub_1', paidThrough: FIN }
+  beforeEach(() => {
+    // El periodo terminó el 4-ene y hoy es 5-ene: sus 3 días.
+    jest.setSystemTime(new Date('2027-01-05T18:00:00.000Z'))
+    prismaMock.hybridContract.findFirst.mockResolvedValue(CONTRATO as any)
+    mockCerrarSuscripcion.mockReset()
+  })
+  const suscripcion = { id: 'hc_1', purchaseId: 'hp_1', stripeSubscriptionId: 'sub_1' }
+
+  it('sin pagar: anula la factura y cancela la suscripción como el corte; «sigue hasta el 7-ene»; nunca `cancelHybridContract`', async () => {
+    mockCerrarSuscripcion.mockResolvedValue('CANCELADA')
+    const r = await quitarTarjeta(VENUE, 'staff_1')
+    expect(mockCerrarSuscripcion).toHaveBeenCalledWith(VENUE, expect.objectContaining(suscripcion))
+    expect(mockCancelar).not.toHaveBeenCalled()
+    expect(r.mensaje).toBe('Listo. No volveremos a intentar el cobro. Tu plan sigue hasta el 7-ene')
+    expect(venue.revisionDeTarjeta).toBe(5)
+    // El camino se eligió y quedó en la bitácora DENTRO del candado; Stripe, después.
+    expect(prismaMock.activityLog.create).toHaveBeenCalledWith(
+      expect.objectContaining({
+        data: expect.objectContaining({
+          action: 'TARJETA_DEL_PLAN_QUITADA',
+          data: expect.objectContaining({ camino: 'CONTRATO_EN_GRACIA', contratoId: 'hc_1', purchaseId: 'hp_1' }),
+        }),
+      }),
+    )
+    expect(mockCerrarSuscripcion.mock.invocationCallOrder[0]).toBeGreaterThan(prismaMock.activityLog.create.mock.invocationCallOrder[0])
+    expect(logAction).toHaveBeenCalledWith(
+      expect.objectContaining({ action: 'TARJETA_DEL_PLAN_SUSCRIPCION_CANCELADA', entity: 'HybridContract', entityId: 'hc_1' }),
+    )
+  })
+
+  it('la renovación ya estaba pagada: se entrega como en el barrido y el plan sigue (texto de E4)', async () => {
+    mockCerrarSuscripcion.mockResolvedValue('ENTREGADA')
+    const r = await quitarTarjeta(VENUE, 'staff_1')
+    expect(r.mensaje).toBe('Tu tarjeta ya se había cobrado y tu plan sigue. Si no quieres que se renueve, toca «Quitar tarjeta» otra vez')
+    expect(logAction).not.toHaveBeenCalledWith(expect.objectContaining({ action: 'TARJETA_DEL_PLAN_SUSCRIPCION_CANCELADA' }))
+  })
+
+  it('el cobro está en proceso en Stripe: 409 COBRO_EN_CURSO «Estamos cobrando tu plan…», sin cancelar nada', async () => {
+    mockCerrarSuscripcion.mockResolvedValue('EN_PROCESO')
+    await expect(quitarTarjeta(VENUE, 'staff_1')).rejects.toMatchObject({
+      statusCode: 409,
+      code: 'COBRO_EN_CURSO',
+      message: 'Estamos cobrando tu plan: espera un momento y vuelve a intentarlo.',
+    })
+    expect(mockCancelar).not.toHaveBeenCalled()
+  })
+
+  it('una renovación pagada que no se puede entregar: el error sigue (el caso de dinero lo abre el cierre del barrido)', async () => {
+    mockCerrarSuscripcion.mockRejectedValue(Object.assign(new Error('no cuadra'), { code: 'HYBRID_DELIVERY_UNVERIFIED' }))
+    await expect(quitarTarjeta(VENUE, 'staff_1')).rejects.toMatchObject({ code: 'HYBRID_DELIVERY_UNVERIFIED' })
+  })
+})
+
+describe('E4 · ronda 1 de arreglos', () => {
+  /** En sus 3 días: el plan terminó el 4-ene y hoy es 5-ene. */
+  const enLaGracia = () => jest.setSystemTime(new Date('2027-01-05T18:00:00.000Z'))
+
+  it('quitar en los 3 días con un FALLO cuya compra ya venció: la cierra, «sigue hasta el 7-ene», QUITADO y desliga', async () => {
+    enLaGracia()
+    apuntes.push(apunte({ estado: 'FALLO', purchaseId: 'hp_9' }))
+    // La factura de 23 h venció: su compra está EXPIRED (no sale en las compras abiertas). Se aceptó al terminar ESTE ciclo.
+    // La compra abierta (ninguna) y, en esDeEsteCiclo, la compra del FALLO (con su negocio).
+    prismaMock.hybridPurchase.findFirst
+      .mockResolvedValueOnce(null)
+      .mockResolvedValue({ acceptedAt: new Date(FIN.getTime() + 5 * 60_000) } as any)
+    mockCerrar.mockResolvedValue('CERRADA')
+    const r = await quitarTarjeta(VENUE, 'staff_1')
+    expect(mockCerrar).toHaveBeenCalledWith(VENUE, 'hp_9', 'staff_1')
+    expect(r.mensaje).toBe('Listo. No volveremos a intentar el cobro. Tu plan sigue hasta el 7-ene')
+    expect(apuntes[0].estado).toBe('QUITADO')
+    expect(s.detach).toHaveBeenCalledWith('pm_1', {}, expect.anything())
+  })
+
+  it('quitar en los 3 días con un REVISAR: enseña el fin de la gracia, no la fecha que ya pasó', async () => {
+    enLaGracia()
+    apuntes.push(apunte({ estado: 'REVISAR' }))
+    const r = await quitarTarjeta(VENUE, 'staff_1')
+    expect(r.mensaje).toBe('Listo. No volveremos a intentar el cobro. Tu plan sigue hasta el 7-ene')
+    expect(apuntes[0].estado).toBe('QUITADO')
+  })
+
+  it('otra tarjeta reemplaza la viva: la reemplazada se desliga si nadie la usa', async () => {
+    apuntes.push(apunte())
+    const r = await aplicarTarjeta('seti_1', VENUE)
+    expect(r.aplicada).toBe(true)
+    expect(apuntes.map(a => [a.stripePaymentMethodId, a.estado])).toEqual([
+      ['pm_1', 'REEMPLAZADO'],
+      ['pm_nueva', 'PENDIENTE'],
+    ])
+    expect(s.detach).toHaveBeenCalledWith('pm_1', {}, expect.anything())
+    expect(s.detach).not.toHaveBeenCalledWith('pm_nueva', expect.anything(), expect.anything())
+  })
+
+  it('confirmar otra vez una tarjeta que ya fue reemplazada: aplicada false', async () => {
+    apuntes.push(apunte({ setupIntentId: 'seti_1', estado: 'REEMPLAZADO' }))
+    const r = await aplicarTarjeta('seti_1', VENUE)
+    expect(r.aplicada).toBe(false)
+    expect(prismaMock.cobroAlVencer.create).not.toHaveBeenCalled()
+  })
+
+  it('una suscripción viva cobra con la tarjeta: quitar no la desliga', async () => {
+    apuntes.push(apunte())
+    s.subsList.mockResolvedValue({ data: [{ id: 'sub_1', status: 'active', default_payment_method: 'pm_1' }], has_more: false })
+    const r = await quitarTarjeta(VENUE, 'staff_1')
+    expect(r.mensaje).toBe('Listo. Ya no se cobrará el 4-ene. Tu plan sigue hasta el 4-ene')
+    expect(apuntes[0].estado).toBe('QUITADO')
+    expect(s.detach).not.toHaveBeenCalled()
+  })
+})
+
+// Codex b1e r1 #3: la versión 9 sólo cambió el precio anual y reusó la publicación mensual. Quien guardó su tarjeta con la 7 paga el
+// anual de la 7, nunca el de «cualquier versión que liste su mensual».
+describe('Codex b1e r1 #3 · «Paga 12 meses» con la versión exacta del apunte', () => {
+  afterEach(() =>
+    jest
+      .requireMock('@/services/billing/planOffer')
+      .ofertaPorNumero.mockImplementation(async (number: number) => ({ id: `v${number}`, number, status: 'PUBLISHED', definition: DEF })),
+  )
+  it('la 9 reusa la mensual con otro anual: el apunte de la 7 queda con el anual de la 7', async () => {
+    const { ofertaPorNumero } = jest.requireMock('@/services/billing/planOffer')
+    const DEF9 = { ...DEF, planes: [{ ...DEF.planes[0], annual: { grossCents: 600000 } }] }
+    ofertaPorNumero.mockImplementation(async (number: number) => ({
+      id: `v${number}`,
+      number,
+      status: 'PUBLISHED',
+      definition: number === 9 ? DEF9 : DEF,
+    }))
+    prismaMock.planOfferVersion.findFirst.mockImplementation(async ({ where }: any) =>
+      where.number === 7
+        ? { number: 7, hybridPublicationIds: { PRO: 'pub_m', 'PRO:YEARLY': 'pub_y' } }
+        : { number: 9, hybridPublicationIds: { PRO: 'pub_m', 'PRO:YEARLY': 'pub_y9' } },
+    )
+    apuntes.push(apunte())
+    await cambiarIntervalo(VENUE, 'staff_1', { intervalo: 'YEARLY', apunteId: 'cav_1', revision: 1 })
+    expect(apuntes[0]).toEqual(expect.objectContaining({ publicationId: 'pub_y', importeCents: 580000, ofertaNumero: 7 }))
+  })
+})
+
+// Codex b1e r1 #8: una cortesía hasta el 4-ene y un prepago ya pagado desde el 6-ene (en su gracia) hasta el 6-feb: el cobro espera al
+// fin de la cadena (`loQueVence(...).fin`) y lo que se le dice a la dueña es esa misma fecha.
+describe('Codex b1e r1 #8 · la fecha del mensaje es la del cobro', () => {
+  const FIN_DE_LA_CADENA = new Date('2027-02-06T18:00:00.000Z')
+  beforeEach(() => mockVence.mockResolvedValue(FIN_DE_LA_CADENA))
+
+  it('guardar la tarjeta: «se cobrará … el 6-feb», no el 4-ene', async () => {
+    const aplicada = await aplicarTarjeta('seti_1', VENUE)
+    expect(aplicada.mensaje).toBe('Listo. Tu tarjeta se cobrará al terminar tu plan, el 6-feb')
+  })
+
+  it('«Paga 12 meses» (y el mismo intervalo): la misma fecha', async () => {
+    apuntes.push(apunte())
+    expect((await cambiarIntervalo(VENUE, 'staff_1', { intervalo: 'YEARLY', apunteId: 'cav_1', revision: 1 })).mensaje).toBe(
+      'Listo. Tu tarjeta se cobrará al terminar tu plan, el 6-feb',
+    )
+    expect((await cambiarIntervalo(VENUE, 'staff_1', { intervalo: 'YEARLY', apunteId: 'cav_1', revision: 1 })).mensaje).toBe(
+      'Listo. Tu tarjeta se cobrará al terminar tu plan, el 6-feb',
+    )
+  })
+})
+
+// Revisión de la ola r1, M4: «Quitar tarjeta» dice y decide con la fecha del cobro (el fin de la cadena), no con el del primer tramo.
+describe('M4 · «Quitar tarjeta» con una cadena: la fecha del cobro', () => {
+  const FIN_DE_LA_CADENA = new Date('2027-02-06T18:00:00.000Z')
+  beforeEach(() => mockVence.mockResolvedValue(FIN_DE_LA_CADENA))
+
+  it('antes del fin: «Ya no se cobrará el 6-feb. Tu plan sigue hasta el 6-feb»', async () => {
+    apuntes.push(apunte())
+    const r = await quitarTarjeta(VENUE, 'staff_1')
+    expect(r.mensaje).toBe('Listo. Ya no se cobrará el 6-feb. Tu plan sigue hasta el 6-feb')
+    expect(apuntes[0].estado).toBe('QUITADO')
+  })
+
+  it('en el hueco entre tramos (pasó el primero, sigue el prepago): no está en la gracia; la misma fecha', async () => {
+    jest.setSystemTime(new Date('2027-01-05T18:00:00.000Z'))
+    apuntes.push(apunte())
+    const r = await quitarTarjeta(VENUE, 'staff_1')
+    expect(r.mensaje).toBe('Listo. Ya no se cobrará el 6-feb. Tu plan sigue hasta el 6-feb')
+  })
+
+  it('REGRESIÓN: pasado el fin de la cadena, en sus 3 días: «No volveremos… sigue hasta el 9-feb»', async () => {
+    jest.setSystemTime(new Date('2027-02-07T18:00:00.000Z'))
+    apuntes.push(apunte())
+    const r = await quitarTarjeta(VENUE, 'staff_1')
+    expect(r.mensaje).toBe('Listo. No volveremos a intentar el cobro. Tu plan sigue hasta el 9-feb')
+  })
+})
+
+// Codex b1e r1 #2: «Quitar tarjeta» sólo cierra el FALLO de ESTE ciclo (el mismo criterio que «Pagar ahora» y «Tu plan»).
+describe('Codex b1e r1 #2 · quitar con un FALLO de otro ciclo o sin compra', () => {
+  const CONTRATO = { id: 'hc_1', revision: 3, purchaseId: 'hp_1', stripeSubscriptionId: 'sub_1', paidThrough: FIN }
+  beforeEach(() => {
+    jest.setSystemTime(new Date('2027-01-05T18:00:00.000Z'))
+    mockCerrarSuscripcion.mockReset()
+  })
+
+  it('un FALLO de hace meses (su compra se aceptó antes de este fin) no gana: se cierra la suscripción viva del plan de hoy', async () => {
+    // Rechazado en octubre; después contrató otro plan con tarjeta y su renovación del 4-ene no se cobró.
+    apuntes.push(apunte({ estado: 'FALLO', purchaseId: 'hp_viejo' }))
+    prismaMock.hybridPurchase.findFirst
+      .mockResolvedValueOnce(null)
+      .mockResolvedValue({ acceptedAt: new Date('2026-10-04T18:05:00.000Z') } as any)
+    prismaMock.hybridContract.findFirst.mockResolvedValue(CONTRATO as any)
+    mockCerrarSuscripcion.mockResolvedValue('CANCELADA')
+    const r = await quitarTarjeta(VENUE, 'staff_1')
+    expect(mockCerrar).not.toHaveBeenCalled()
+    expect(mockCerrarSuscripcion).toHaveBeenCalledWith(VENUE, expect.objectContaining({ id: 'hc_1', stripeSubscriptionId: 'sub_1' }))
+    expect(r.mensaje).toBe('Listo. No volveremos a intentar el cobro. Tu plan sigue hasta el 7-ene')
+  })
+
+  it('un FALLO de este ciclo sin compra (la tarjeta ya no estaba ligada): queda QUITADO y el botón no vuelve', async () => {
+    apuntes.push(apunte({ estado: 'FALLO', purchaseId: null, updatedAt: new Date(FIN.getTime() + 5 * 60_000) }))
+    const r = await quitarTarjeta(VENUE, 'staff_1')
+    expect(mockCerrar).not.toHaveBeenCalled()
+    expect(apuntes[0].estado).toBe('QUITADO')
+    expect(r.mensaje).toBe('Listo. No volveremos a intentar el cobro. Tu plan sigue hasta el 7-ene')
+    expect(s.detach).toHaveBeenCalledWith('pm_1', {}, expect.anything())
+  })
+})
+
+// Olas 11 a 13 de D: el lector del plan es estricto. Al guardar la tarjeta, la cobertura que decide (dentro del candado) lo es; la
+// fecha del mensaje, ya guardada la tarjeta, sólo se muestra y degrada: la ruta y el webhook no fallan después de guardar.
+describe('lectura incompleta del plan (olas 11-13 de D)', () => {
+  it('la cobertura del candado no se lee → 503 sin apunte; ya guardada, el mensaje no la necesita', async () => {
+    const { LecturaIncompletaError } = jest.requireActual('@/services/planesLibres/planQueManda')
+    mockFin.mockRejectedValueOnce(new LecturaIncompletaError([VENUE]))
+    await expect(aplicarTarjeta('seti_1', VENUE)).rejects.toMatchObject({ code: 'LECTURA_INCOMPLETA', statusCode: 503 })
+    expect(apuntes).toHaveLength(0)
+
+    mockFin.mockImplementation(async (...a: unknown[]) => {
+      if ((a[3] as { degradar?: boolean } | undefined)?.degradar) return null
+      return FIN
+    })
+    const r = await aplicarTarjeta('seti_1', VENUE)
+    expect(r).toMatchObject({ aplicada: true, mensaje: 'Listo. Tu tarjeta quedó guardada' })
+    expect(apuntes).toHaveLength(1)
+    expect(mockFin).toHaveBeenLastCalledWith(VENUE, expect.any(Date), expect.anything(), { degradar: true })
+  })
+})
+
+// Ola E r4 (b1e r2 #4, Astra camino 1): «Cambiar tarjeta» cambia SÓLO la tarjeta. El plan, la publicación, la versión, el intervalo y el
+// importe son los del apunte (lo que ella autorizó pagar), aunque una cortesía de otro plan termine la cobertura; y se confirma sólo
+// si el apunte sigue igual que cuando abrió la ventana.
+describe('ola E r4 · «Cambiar tarjeta» conserva lo que autorizó', () => {
+  const BASICO = apunte({
+    planId: 'BASICO_2',
+    publicationId: 'pub_basico',
+    importeCents: 49900,
+    ofertaNumero: 5,
+    revision: 3,
+  })
+  const obligacionDe = (a: any) => ({
+    tipo: 'APUNTE',
+    id: a.id,
+    planId: a.planId,
+    ofertaNumero: a.ofertaNumero,
+    intervalo: a.intervalo,
+    importeCents: a.importeCents,
+    seCobraEl: FIN,
+    hasta: null,
+    estado: 'AL_DIA',
+    apunte: { ...a },
+  })
+  beforeEach(() => {
+    apuntes.push({ ...BASICO })
+    // Encima, una cortesía Premium más larga: es la que termina la cobertura.
+    mockCubre.mockResolvedValue({ fuente: 'LOCAL', tipo: 'CORTESIA', contratoId: 'cl_cortesia', planId: 'PREMIUM' })
+    mockObligacion.mockImplementation(async () => obligacionDe(apuntes[0]))
+  })
+
+  it('Básico con su tarjeta y una cortesía Premium encima: cambiar la tarjeta guarda el MISMO Básico (no «se cobra hoy»)', async () => {
+    const r = await prepararTarjeta(VENUE, 'staff_1', { planId: 'BASICO_2', intervalo: 'MONTHLY' })
+    expect(r.importeCents).toBe(49900)
+    // Sin leer la publicación de la versión vigente: la del apunte.
+    expect(prismaMock.planOfferVersion.findFirst).not.toHaveBeenCalled()
+    const metadatos = s.crearSetupIntent.mock.calls[0][1]
+    expect(metadatos).toEqual(
+      expect.objectContaining({
+        planId: 'BASICO_2',
+        publicationId: 'pub_basico',
+        importeCents: '49900',
+        ofertaNumero: '5',
+        apunteId: 'cav_1',
+        apunteRevision: '3',
+      }),
+    )
+    s.setupIntent.mockResolvedValue(siDe(metadatos))
+    const aplicada = await aplicarTarjeta('seti_1', VENUE)
+    expect(aplicada.aplicada).toBe(true)
+    expect(apuntes.map(a => a.estado)).toEqual(['REEMPLAZADO', 'PENDIENTE'])
+    expect(apuntes[1]).toEqual(
+      expect.objectContaining({
+        planId: 'BASICO_2',
+        publicationId: 'pub_basico',
+        intervalo: 'MONTHLY',
+        importeCents: 49900,
+        ofertaNumero: 5,
+        stripePaymentMethodId: 'pm_nueva',
+      }),
+    )
+  })
+
+  it('pedir otro plan sigue siendo «se cobra hoy»; pedir otro intervalo, «cámbialo en Tu plan»', async () => {
+    await expect(prepararTarjeta(VENUE, 'staff_1', { planId: 'PREMIUM', intervalo: 'MONTHLY' })).rejects.toMatchObject({
+      code: 'CAMBIO_SE_COBRA_HOY',
+    })
+    await expect(prepararTarjeta(VENUE, 'staff_1', { planId: 'BASICO_2', intervalo: 'YEARLY' })).rejects.toMatchObject({
+      statusCode: 409,
+      code: 'CAMBIAR_TARJETA_CONSERVA_EL_PLAN',
+    })
+    expect(venue.revisionDeTarjeta).toBe(4)
+    expect(s.crearSetupIntent).not.toHaveBeenCalled()
+  })
+
+  it('la confirmación vieja (el apunte cambió después de abrir la ventana) se rechaza y desliga la tarjeta nueva', async () => {
+    await prepararTarjeta(VENUE, 'staff_1', { planId: 'BASICO_2', intervalo: 'MONTHLY' })
+    const metadatos = s.crearSetupIntent.mock.calls[0][1]
+    // Mientras la ventana sigue abierta, el apunte cambió (otra revisión) sin tocar la del negocio.
+    apuntes[0].revision = 4
+    s.setupIntent.mockResolvedValue(siDe(metadatos))
+    const r = await aplicarTarjeta('seti_1', VENUE)
+    expect(r).toMatchObject({ aplicada: false, mensaje: 'Esta tarjeta no se guardó: hubo otro cambio después. Revisa tu plan.' })
+    expect(apuntes).toHaveLength(1)
+    expect(apuntes[0].estado).toBe('PENDIENTE')
+    expect(s.detach).toHaveBeenCalledWith('pm_nueva', {}, expect.anything())
+  })
+
+  it('los metadatos no mandan: aunque digan otro plan o importe, se copia lo del apunte', async () => {
+    await prepararTarjeta(VENUE, 'staff_1', { planId: 'BASICO_2', intervalo: 'MONTHLY' })
+    const metadatos = { ...s.crearSetupIntent.mock.calls[0][1], planId: 'PREMIUM', importeCents: '1' }
+    s.setupIntent.mockResolvedValue(siDe(metadatos))
+    await aplicarTarjeta('seti_1', VENUE)
+    expect(apuntes[1]).toEqual(expect.objectContaining({ planId: 'BASICO_2', importeCents: 49900 }))
+  })
+})

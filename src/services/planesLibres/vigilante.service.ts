@@ -15,6 +15,11 @@
  * cobrando a la vez» y, en la parada 3, prevenirlo en el origen (docs/audit/2026-12-04-planes-libres/direccion-d8.md): un plan local no
  * nace mientras Stripe pueda cobrarle un plan a ese negocio (`exigirQueStripeNoCobreUnPlan`).
  *
+ * E7: también los cortes con tarjeta. El barrido termina el contrato v2 (`endedAt` = fin de su último periodo + 3 días) y no recorta
+ * (decisión 3 de D: un solo escritor del recorte); este vigilante lo ve entre sus candidatos y lo recorta con la misma espera de 24 h,
+ * medida desde que el negocio de verdad perdió el plan: el fin de la gracia del v2 (o su `endedAt`, si terminó antes) o, si una prórroga
+ * cubrió la espera de un cobro, el fin de esa prórroga (un contrato local más). Gana el más reciente.
+ *
  * Idempotente: una segunda pasada encuentra al equipo dentro del tope y no cambia nada.
  * ponytail: el cursor vive en memoria (un reinicio empieza desde el primer negocio), como `plan-access-reconciliation`.
  */
@@ -26,7 +31,7 @@ import { BASIC_PLAN_DEFINITION_WHERE } from '@/services/launchCampaigns/basicPla
 import prisma from '@/utils/prismaClient'
 import { DEMO_VENUE_STATUSES } from '@/lib/venueStatus.constants'
 import { retry, shouldRetryDbConnectionError } from '@/utils/retry'
-import { finDeGraciaDe, GRACIA_DIAS } from './planQueManda'
+import { finDeGraciaDe, GRACIA_DIAS, masGracia } from './planQueManda'
 
 const DIA_MS = 86_400_000
 /** Negocios por pasada: acota el trabajo de cada vuelta. */
@@ -44,28 +49,56 @@ export interface ResultadoDelVigilante {
 
 let cursor: string | null = null
 
+const desdeDe = (ahora: Date) => new Date(ahora.getTime() - (GRACIA_DIAS + VENTANA_DIAS) * DIA_MS)
 const relevantesDesde = (ahora: Date) => {
-  const desde = new Date(ahora.getTime() - (GRACIA_DIAS + VENTANA_DIAS) * DIA_MS)
+  const desde = desdeDe(ahora)
   return { OR: [{ endedAt: null, endsAt: { gt: desde } }, { endedAt: { gt: desde } }] }
 }
+/** E7: los contratos v2 terminados hace poco (el corte con tarjeta del barrido). */
+const v2TerminadosDesde = (ahora: Date) => ({ planId: { not: null }, endedAt: { gt: desdeDe(ahora) } })
 
-/** Una pasada: el siguiente lote de negocios con un contrato local vivo o vencido hace poco. Nunca lanza por un negocio. */
+const reintento = (context: string) => ({ retries: 2, initialDelay: 1500, shouldRetry: shouldRetryDbConnectionError, context })
+
+/**
+ * Una pasada: el siguiente lote de negocios con un contrato local vivo o vencido hace poco, o con un contrato v2 terminado hace poco.
+ * Nunca lanza por un negocio.
+ */
 export async function pasadaDelVigilante(ahora: Date = new Date()): Promise<ResultadoDelVigilante> {
-  // Lectura de entrada con reintento (`.claude/rules/cron-jobs.md`): pura, segura de repetir en la estampida del minuto en punto.
-  const grupos = await retry(
+  const despues = cursor ? { venueId: { gt: cursor } } : {}
+  // Lecturas de entrada con reintento (`.claude/rules/cron-jobs.md`): puras, seguras de repetir en la estampida del minuto en punto.
+  const locales = await retry(
     () =>
       prisma.contratoLocal.groupBy({
         by: ['venueId'],
-        where: { ...relevantesDesde(ahora), ...(cursor ? { venueId: { gt: cursor } } : {}) },
+        where: { ...relevantesDesde(ahora), ...despues },
         orderBy: { venueId: 'asc' },
         take: LOTE_DEL_VIGILANTE,
       }),
-    { retries: 2, initialDelay: 1500, shouldRetry: shouldRetryDbConnectionError, context: 'vigilante-planes-libres.groupBy' },
+    reintento('vigilante-planes-libres.groupBy'),
   )
+  // Ola r12 (C, Codex r10 #3): un contrato v2 sólo existe en un negocio con la marca (la pone su escritor); sin ninguno, ni se buscan.
+  const conMarca = await retry(
+    () => prisma.venue.findFirst({ where: { conContratosNuevos: true }, select: { id: true } }),
+    reintento('vigilante-planes-libres.marca'),
+  )
+  const v2 = !conMarca
+    ? []
+    : await retry(
+        () =>
+          prisma.hybridContract.groupBy({
+            by: ['venueId'],
+            where: { ...v2TerminadosDesde(ahora), ...despues },
+            orderBy: { venueId: 'asc' },
+            take: LOTE_DEL_VIGILANTE,
+          }),
+        reintento('vigilante-planes-libres.groupBy-v2'),
+      )
+  // Las dos listas juntas, en orden y sin repetir: los primeros LOTE de la unión están entre los primeros LOTE de cada una.
+  const grupos = [...new Set([...locales, ...v2].map(g => g.venueId))].sort().slice(0, LOTE_DEL_VIGILANTE)
   // Fin de la lista: la siguiente pasada vuelve a empezar.
-  cursor = grupos.length === LOTE_DEL_VIGILANTE ? grupos[grupos.length - 1].venueId : null
+  cursor = grupos.length === LOTE_DEL_VIGILANTE ? grupos[grupos.length - 1] : null
   const r: ResultadoDelVigilante = { revisados: grupos.length, recortados: 0, fallidos: 0 }
-  for (const { venueId } of grupos) {
+  for (const venueId of grupos) {
     try {
       if (await vigilarNegocio(venueId, ahora)) r.recortados += 1
     } catch (error) {
@@ -89,7 +122,7 @@ const coberturaPerdidaEn = (c: { tipo: string; endsAt: Date; endedAt: Date | nul
   return c.endedAt && c.endedAt < fin ? c.endedAt : fin
 }
 
-type Db = Prisma.TransactionClient | typeof prisma
+type Db = Prisma.TransactionClient
 
 /**
  * ¿Perdió una cobertura hace menos de un día? Un contrato local (`endedAt` o el fin de su gracia) o un Básico (su renovación se cobra
@@ -111,7 +144,28 @@ async function perdioCoberturaHaceMenosDeUnDia(db: Db, venueId: string, ahora: D
     select: { tipo: true, endsAt: true, endedAt: true },
     take: 50,
   })
-  if (contratos.some(c => coberturaPerdidaEn(c) > hace24h && coberturaPerdidaEn(c) <= ahora)) return true
+  const reciente = (d: Date) => d > hace24h && d <= ahora
+  if (contratos.some(c => reciente(coberturaPerdidaEn(c)))) return true
+  // E7: un corte con tarjeta. Como un local: el fin de su gracia (último periodo + 3 días) o su `endedAt`, si terminó antes.
+  const v2 = await db.hybridContract.findMany({
+    where: { venueId, ...v2TerminadosDesde(ahora) },
+    select: { stripeSubscriptionId: true, endedAt: true },
+    take: 50,
+  })
+  if (v2.length) {
+    const ultimos = await db.hybridPaymentPeriod.groupBy({
+      by: ['stripeSubscriptionId'],
+      where: { venueId, stripeSubscriptionId: { in: [...new Set(v2.map(c => c.stripeSubscriptionId))] } },
+      _max: { endsAt: true },
+    })
+    const ultimo = new Map(ultimos.map(u => [u.stripeSubscriptionId, u._max.endsAt]))
+    const perdida = (c: { stripeSubscriptionId: string; endedAt: Date | null }) => {
+      const termino = ultimo.get(c.stripeSubscriptionId)
+      const fin = termino ? masGracia(termino) : null
+      return fin && (!c.endedAt || fin < c.endedAt) ? fin : (c.endedAt as Date)
+    }
+    if (v2.some(c => reciente(perdida(c)))) return true
+  }
   const basico = await db.capabilityGrant.findFirst({
     where: { venueId, endsAt: { gt: hace24h, lte: ahora }, contract: { publication: { definition: BASIC_PLAN_DEFINITION_WHERE } } },
     select: { id: true },

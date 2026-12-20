@@ -224,7 +224,16 @@ describe('crear liga con descuento', () => {
   })
 
   // Codex r1 P1: OrderDiscount.value es Decimal(10,4) y amount Decimal(10,2): lo que no cabe se rechaza al crear, no tras cobrar.
+  // Estas ligas pasan del tope por cobro (hz:a9c7eb49:D1); se sube el tope aquí para seguir probando el límite de la columna.
+  const topeAntes = process.env.STRIPE_MAX_CHARGE_MXN_CENTS
+  const sinTopeDeCobro = () => (process.env.STRIPE_MAX_CHARGE_MXN_CENTS = String(Number.MAX_SAFE_INTEGER))
+  afterEach(() => {
+    if (topeAntes === undefined) delete process.env.STRIPE_MAX_CHARGE_MXN_CENTS
+    else process.env.STRIPE_MAX_CHARGE_MXN_CENTS = topeAntes
+  })
+
   it('fijo de $1,000,000 (sin pasar por zod) → 400; $999,999.99 sí se guarda', async () => {
+    sinTopeDeCobro()
     await expect(
       createPaymentLink(VENUE, fixed(1_010_000, { mode: 'MANUAL', type: 'FIXED_AMOUNT', value: 1_000_000 }), STAFF),
     ).rejects.toMatchObject({ statusCode: 400, message: 'El descuento no puede pasar de $999,999.99' })
@@ -233,6 +242,7 @@ describe('crear liga con descuento', () => {
   })
 
   it('50 % de $200,000,000 (monto $100,000,000) no cabe en Decimal(10,2) → 400; de $199,999,998 sí', async () => {
+    sinTopeDeCobro()
     await expect(
       createPaymentLink(VENUE, fixed(200_000_000, { mode: 'MANUAL', type: 'PERCENTAGE', value: 50 }), STAFF),
     ).rejects.toMatchObject({

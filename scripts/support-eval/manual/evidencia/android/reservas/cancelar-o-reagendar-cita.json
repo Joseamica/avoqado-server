@@ -280,6 +280,11 @@
       "ruta": "Problema: cliente sin teléfono",
       "archivo": "app/src/main/java/com/avoqado/pos/reservations/presentation/detail/RescheduleConfirmSheet.kt",
       "linea": 154
+    },
+    {
+      "ruta": "Problema: la cita ya tiene cuenta y se cambian las personas o el servicio",
+      "archivo": "avoqado-server/src/services/dashboard/reservation.dashboard.service.ts",
+      "linea": 1803
     }
   ],
   "aparato": {

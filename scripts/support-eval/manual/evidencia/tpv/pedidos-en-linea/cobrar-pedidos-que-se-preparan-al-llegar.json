@@ -1,8 +1,8 @@
 {
   "pagina": "tpv/pedidos-en-linea/cobrar-pedidos-que-se-preparan-al-llegar",
   "sourceRepo": "avoqado-tpv",
-  "sourceRef": "46c884f2054a9116393fcba7163d789b9fe60237",
-  "version": "posterior a 2.24.1 (sin publicar: rama feat/permisos-4d2-tpv de la TPV)",
+  "sourceRef": "bc108f762d69eee03f7ce96fec0f67e9f3d3eeaa",
+  "version": "posterior a 2.25.0 (sin publicar: rama feat/permisos-4d2-tpv de la TPV)",
   "pasos": [
     {
       "paso": 1,

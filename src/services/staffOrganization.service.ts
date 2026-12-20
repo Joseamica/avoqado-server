@@ -45,6 +45,9 @@ export async function getPrimaryOrganizationId(staffId: string, db: Prisma.Trans
   throw new Error(`Staff has no organization membership: ${staffId}`)
 }
 
+/** ¿De verdad no tiene organización ni local, o fue otra falla (la base)? */
+export const esSinOrganizacion = (e: unknown): boolean => e instanceof Error && e.message.startsWith('Staff has no organization')
+
 /**
  * Resolve a staff member's active organization for MCP/token scoping. Tries their
  * org-level membership first (`StaffOrganization`), then falls back to the org of one
@@ -57,7 +60,8 @@ export async function getPrimaryOrganizationId(staffId: string, db: Prisma.Trans
 export async function resolveActiveOrganizationId(staffId: string): Promise<string> {
   try {
     return await getPrimaryOrganizationId(staffId)
-  } catch {
+  } catch (e) {
+    if (!esSinOrganizacion(e)) throw e // la base falló: no elegir la organización de una sucursal a ciegas
     const sv = await prisma.staffVenue.findFirst({
       where: { staffId },
       select: { venueId: true },

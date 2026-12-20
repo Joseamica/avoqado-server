@@ -47,7 +47,8 @@ describe('getOrder · nombre de la forma de pago de cada cobro', () => {
     ['sin catálogo, el botón que tocó la cajera', { externalSource: 'Tarjeta (terminal externa)' }, 'Tarjeta (otra terminal)'],
     ['efectivo sin nombre propio', { method: 'CASH' }, null],
     ['una nota interna no sale en el papel del cliente', { externalSource: 'Conciliación turno noche' }, null],
-    ['el código de una plataforma tampoco', { externalSource: 'UBER_EATS' }, null],
+    // hz:9509ef76:D4: lo pagado dentro de una app sale con su nombre; el código crudo sigue sin llegar al papel.
+    ['el código de una app sale con su nombre', { externalSource: 'UBER_EATS' }, 'Uber Eats'],
     ['ni la marca de una venta manual', { externalSource: 'DASHBOARD_MANUAL' }, null],
   ])('%s', async (_caso, extra, esperado) => {
     prismaMock.order.findUnique.mockResolvedValue(orden(extra))

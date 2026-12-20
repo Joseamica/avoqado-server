@@ -429,6 +429,51 @@
       "ruta": "Problema (D14): el panel enseña ese texto debajo de «Esta venta todavía no se puede facturar»",
       "archivo": "src/pages/Cfdi/components/IssueCfdiDialog.tsx",
       "linea": 404
+    },
+    {
+      "ruta": "Problema (hz:e1c9f36f:D4, 16-dic): texto exacto de la forma de pago sin clave del SAT",
+      "archivo": "avoqado-server/src/services/fiscal/cfdi.service.ts",
+      "linea": 2233
+    },
+    {
+      "ruta": "Problema (D4): *Ir a Formas de pago* con permiso; sin él, «Pídele al dueño del negocio que lo revise.»",
+      "archivo": "src/pages/Cfdi/components/IssueCfdiDialog.tsx",
+      "linea": 43
+    },
+    {
+      "ruta": "Problema (D4): Configuración › Formas de pago",
+      "archivo": "src/pages/Settings/SettingsLayout.tsx",
+      "linea": 132
+    },
+    {
+      "ruta": "Problema (D4): el lápiz abre la forma",
+      "archivo": "src/pages/Settings/TenderTypes.tsx",
+      "linea": 270
+    },
+    {
+      "ruta": "Problema (D4): Forma de pago SAT (facturación)",
+      "archivo": "src/locales/es/tenderTypes.json",
+      "linea": 44
+    },
+    {
+      "ruta": "Problema (D4): 31 — Intermediario de pagos",
+      "archivo": "src/locales/es/tenderTypes.json",
+      "linea": 57
+    },
+    {
+      "ruta": "Problema (D4): Rappi, Uber Eats y DiDi Food ya traen la 31, menos si entran al cajón",
+      "archivo": "avoqado-server/src/services/fiscal/formaDePagoGanadora.ts",
+      "linea": 28
+    },
+    {
+      "ruta": "Problema (D4): la parte que paga Rappi no baja la venta",
+      "archivo": "avoqado-server/src/services/delivery-channels/providers/rappi/rappi.mapper.ts",
+      "linea": 359
+    },
+    {
+      "ruta": "Problema (D1): los cargos de Uber van en «Cargos del pedido a domicilio»",
+      "archivo": "avoqado-server/src/services/fiscal/cfdi.service.ts",
+      "linea": 2089
     }
   ],
   "aparato": {

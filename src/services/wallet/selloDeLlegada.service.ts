@@ -38,6 +38,7 @@ import {
 } from './stampLedger.service'
 import { encolarAvisoDeTarjetaEnTx } from './walletPassOutbox.service'
 import { llegadaDaElSello, partesVivasDeLaLlegada, type LlegadaNoSella } from './llegadaDaElSello'
+import { candadoDeFichaEnTx } from '@/services/customer/fichaVigente'
 
 export type MotivoDeLlegada =
   | 'GRANTED'
@@ -191,10 +192,10 @@ export async function revertirSelloDeLlegadaEnTx(
     const card = await tx.stampCard.findUnique({ where: { id: viva.stampCardId }, select: { customerId: true } })
     if (!card) continue
     // La cartilla puede ser de otro cliente (la reserva se ligó a otro después): su candado también. Si es el mismo, ya es nuestro.
-    await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${venueId}), hashtext(${card.customerId}))`
+    const { id: cliente } = await candadoDeFichaEnTx(tx, venueId, card.customerId)
     const n = await quitarSellosEnTx(tx, {
       venueId,
-      customerId: card.customerId,
+      customerId: cliente,
       cartillaOriginalId: viva.stampCardId,
       cantidad: 1,
       asiento: { reservationId },
@@ -204,7 +205,7 @@ export async function revertirSelloDeLlegadaEnTx(
     })
     if (!n) continue
     quitados += n
-    await encolarAvisoDeTarjetaEnTx(tx, { venueId, customerId: card.customerId, motivo: 'SELLO_REVERTIDO' })
+    await encolarAvisoDeTarjetaEnTx(tx, { venueId, customerId: cliente, motivo: 'SELLO_REVERTIDO' })
   }
   return { quitados, stampCardId: vivas[0].stampCardId }
 }

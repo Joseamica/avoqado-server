@@ -266,7 +266,8 @@ export async function getUserAccess(
   )
 
   const usaConjunto = !!(staffVenueData?.permissionSetId && staffVenueData?.permissionSet)
-  const listaExacta = role !== StaffRole.SUPERADMIN && !usaConjunto && esListaExacta(customPerms)
+  // Un Conjunto de Permisos también es lista exacta (hz:58b9ff48:D2): el asistente no le vuelve a sumar dependencias.
+  const listaExacta = role !== StaffRole.SUPERADMIN && (usaConjunto || esListaExacta(customPerms))
 
   // Resolve white-label module with organization-level inheritance
   // Priority: VenueModule (explicit override) → OrganizationModule (inherited) → disabled (`moduloDeMarcaBlanca`)

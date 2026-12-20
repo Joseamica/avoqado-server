@@ -10,6 +10,7 @@ import { NextFunction, Request, Response, Router } from 'express'
 import { checkPermission } from '@/middlewares/checkPermission.middleware'
 import { checkFeatureAccess } from '@/middlewares/checkFeatureAccess.middleware'
 import { validateRequest } from '@/middlewares/validation'
+import { fraseDelCandado } from '@/mcp/planGate'
 import * as ctrl from '@/controllers/dashboard/passIntegrations.controller'
 import * as s from '@/schemas/dashboard/passIntegrations.schema'
 
@@ -17,6 +18,20 @@ const router = Router({ mergeParams: true })
 const FEATURE = 'AGGREGATOR_PASSES'
 // Quien ve el 403 puede ser un gerente que no cambia el plan: se le dice a quién pedírselo (mismo patrón que Delivery).
 const ACTIVAR = 'Pídele al dueño del negocio que los active desde el dashboard (Configuración → Plan).'
+
+const conPlan = (plan: string) =>
+  `Los pases de TotalPass y Wellhub vienen en el plan ${plan}, o como función suelta a $199 MXN al mes. ${ACTIVAR}`
+/** El texto de develop (ola r7, H: también cuando leer la oferta falla). */
+export const MENSAJE_PLAN_DE_PASES = conPlan('Pro')
+
+/** Ola r6 (seguimiento): con planes libres, el plan que la compra le vendería a ese negocio; apagado o con la v1, el de develop. */
+export function mensajePlanDePases(venueId: string | undefined): Promise<string> {
+  return fraseDelCandado(FEATURE, venueId, {
+    conPlan,
+    retirada: `Los pases de TotalPass y Wellhub ya no se incluyen en los planes; se contratan como función suelta a $199 MXN al mes. ${ACTIVAR}`,
+    escribenos: 'Los pases de TotalPass y Wellhub no vienen en tu plan. Escríbenos para agregarlos.',
+  })
+}
 
 interface FeatureAccessDeniedBody {
   featureCode?: string
@@ -28,8 +43,9 @@ interface FeatureAccessDeniedBody {
  * `checkFeatureAccess` niega con un 403 en inglés genérico. Esto sólo reescribe ESE cuerpo (el que trae `featureCode` de
  * los pases) a un mensaje en español que dice qué es, cuánto cuesta y dónde activarlo; no reimplementa el candado.
  */
-function withPassesPlanMessage(_req: Request, res: Response, next: NextFunction) {
+function withPassesPlanMessage(req: Request, res: Response, next: NextFunction) {
   const json = res.json.bind(res)
+  const venueId = typeof req.params.venueId === 'string' ? req.params.venueId : undefined
   res.json = (body: unknown) => {
     const b = body as FeatureAccessDeniedBody
     if (res.statusCode === 403 && b?.featureCode === FEATURE) {
@@ -51,12 +67,12 @@ function withPassesPlanMessage(_req: Request, res: Response, next: NextFunction)
           ...base,
         })
       }
-      return json({
-        error: 'PLAN_REQUIRED',
-        code: 'PLAN_REQUIRED',
-        message: `Los pases de TotalPass y Wellhub vienen en el plan Pro, o como función suelta a $199 MXN al mes. ${ACTIVAR}`,
-        ...base,
-      })
+      // Ola r6 (seguimiento): el texto puede leer la oferta; el cuerpo sale igual, un momento después. Ola r7 (H): si aun así falla,
+      // con el texto de develop: la respuesta siempre sale.
+      void mensajePlanDePases(venueId)
+        .catch(() => MENSAJE_PLAN_DE_PASES)
+        .then(message => json({ error: 'PLAN_REQUIRED', code: 'PLAN_REQUIRED', message, ...base }))
+      return res
     }
     return json(body)
   }

@@ -39,6 +39,8 @@ function base({ duenaDeLaOrg = false, superadminReal = false } = {}) {
 
 beforeEach(() => {
   jest.clearAllMocks()
+  // El negocio sigue en su organización al guardar (hz:f5c19a81:D1).
+  ;(prismaMock.$queryRaw as jest.Mock).mockResolvedValue([{ id: 'venue' }])
   prismaMock.venue.findUnique.mockResolvedValue({
     id: VENUE,
     slug: 'tienda-a',

@@ -10,8 +10,11 @@ jest.mock('@/services/dashboard/reservation.dashboard.service', () => ({
   __esModule: true,
   RESERVATION_INCLUDE: {},
 }))
+// Las lecturas de la cuenta de la llegada (hz:e1c9f36f:D3: la suya o la que la recibió al juntarse) son las de verdad, sobre el
+// simulacro de `prisma`; sólo la apertura dentro de la transacción se simula.
 jest.mock('@/services/reservation/createOrderFromReservation', () => ({
   __esModule: true,
+  ...jest.requireActual('@/services/reservation/createOrderFromReservation'),
   abrirCuentaDeLaLlegadaEnTx: jest.fn(),
 }))
 jest.mock('@/services/reservation/reservationPrepaymentTender', () => ({
@@ -102,7 +105,7 @@ describe('checkInReservationAndOpenOrder', () => {
 
   it('test 20: perdedor de carrera (P2002 sobre reservationId) → orderId del ganador releído fuera de tx, orderCreated:false', async () => {
     ;(createOrderFromReservation as jest.Mock).mockRejectedValue(
-      Object.assign(new Error('Unique constraint'), { code: 'P2002', meta: { target: 'Order_reservationId_alive_key' } }),
+      Object.assign(new Error('Unique constraint'), { code: 'P2002', meta: { target: 'Order_reservationId_alive_or_merged_key' } }),
     )
     prismaMock.order.findFirst.mockResolvedValue({ id: 'ord-winner' } as any)
 

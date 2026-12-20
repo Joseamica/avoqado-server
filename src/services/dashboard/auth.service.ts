@@ -6,6 +6,7 @@ import { LoginDto, RequestPasswordResetDto, ResetPasswordDto } from '../../schem
 import { StaffRole, InvitationStatus, AuthMethod } from '@prisma/client'
 import * as jwtService from '../../jwt.service'
 import { SELECT_FILA_DE_ROL, efectivosDeFilaParaLaSesionDelPanel } from '../../lib/permisosDelRol'
+import { resolveStaffVenuePermissions } from '../../lib/resolveEffectivePermissions'
 import logger from '@/config/logger'
 import { esDuenoDeLaOrganizacion, getPrimaryOrganizationId } from '../staffOrganization.service'
 import { OPERATIONAL_VENUE_STATUSES } from '@/lib/venueStatus.constants'
@@ -542,8 +543,8 @@ export async function loginStaff(loginData: LoginDto, origin?: AccessOrigin) {
       let permissions: string[]
 
       if (sv.permissionSet) {
-        // Permission set assigned: use its permissions directly
-        permissions = sv.permissionSet.permissions
+        // Conjunto de Permisos: su lista exacta, con la misma función con la que autoriza el servidor (hz:58b9ff48:D2)
+        permissions = resolveStaffVenuePermissions(sv)
       } else {
         // No permission set: use role-based resolution
         // Por el lector único: una lista exacta se lee como es; una fila heredada, como siempre (ver la función).

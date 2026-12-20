@@ -15,12 +15,16 @@ jest.mock('@/services/billing/planesLibresListos', () => ({
 jest.mock('@/services/billing/planOffer', () => ({
   ...jest.requireActual('@/services/billing/planOffer'),
   ofertaVigente: jest.fn(),
+  tomarCandadoDeLaOferta: jest.fn(),
 }))
 jest.mock('@/services/onboarding/terminarAltaCobrada', () => ({ terminarAltaCobrada: jest.fn() }))
 jest.mock('@/services/planesLibres/contratoLocal.service', () => ({
+  prepagoNoSeAlarga: jest.requireActual('@/services/planesLibres/contratoLocal.service').prepagoNoSeAlarga,
   crearContratoLocal: jest.fn(),
   moverFinDelContratoLocal: jest.fn(),
   ajustarEquipoEn: jest.fn().mockResolvedValue(0),
+  seleccionPorAplicar: jest.fn().mockResolvedValue(null),
+  marcarSeleccionUsada: jest.fn(),
 }))
 jest.mock('@/services/planesLibres/planQueManda', () => ({
   ...jest.requireActual('@/services/planesLibres/planQueManda'),
@@ -34,15 +38,23 @@ jest.mock('@/services/planesLibres/sinPlanQueStripeCobre', () => ({
   exigirQueStripeNoCobreUnPlan: jest.fn(),
   TIMEOUT_CON_STRIPE_MS: 90_000,
 }))
-jest.mock('@/services/access/seatCap.service', () => ({ topeDeUsuarios: jest.fn() }))
+jest.mock('@/services/access/seatCap.service', () => ({ topeDeUsuarios: jest.fn(), topeYContrato: jest.fn() }))
 jest.mock('@/services/activityAudit.service', () => ({ writeLegacyActivityAuditTx: jest.fn().mockResolvedValue(undefined) }))
+// Codex b1d r6 #3: el aviso del día ya no se registra aquí después del commit (lo registra el escritor, en la transacción).
+jest.mock('@/services/planesLibres/avisosDelPlan.service', () => ({ registrarAvisoDelDia: jest.fn().mockResolvedValue(undefined) }))
 
-import { topeDeUsuarios } from '@/services/access/seatCap.service'
+import { topeDeUsuarios, topeYContrato } from '@/services/access/seatCap.service'
 import { writeLegacyActivityAuditTx } from '@/services/activityAudit.service'
-import { ofertaVigente, type OfertaVigente } from '@/services/billing/planOffer'
+import { ofertaVigente, tomarCandadoDeLaOferta, type OfertaVigente } from '@/services/billing/planOffer'
 import type { PlanOfferDefinitionV2 } from '@/services/billing/planOfferV2'
-import { ajustarEquipoEn, crearContratoLocal, moverFinDelContratoLocal } from '@/services/planesLibres/contratoLocal.service'
-import { corregirFin, darCortesia, extenderPrueba } from '@/services/planesLibres/cortesia.service'
+import {
+  ajustarEquipoEn,
+  crearContratoLocal,
+  marcarSeleccionUsada,
+  moverFinDelContratoLocal,
+  seleccionPorAplicar,
+} from '@/services/planesLibres/contratoLocal.service'
+import { cambiarElPlan, corregirFin, darCortesia, extenderPrueba } from '@/services/planesLibres/cortesia.service'
 import {
   intentarCandadoDeCancelarElPlan,
   planQueManda,
@@ -50,6 +62,7 @@ import {
   tomarCandadosDelPlan,
 } from '@/services/planesLibres/planQueManda'
 import { exigirQueStripeNoCobreUnPlan } from '@/services/planesLibres/sinPlanQueStripeCobre'
+import { registrarAvisoDelDia } from '@/services/planesLibres/avisosDelPlan.service'
 import { ConflictError } from '@/errors/AppError'
 import { definicionDePrueba, definicionV2DePrueba } from '@tests/__helpers__/planOfferFixtures'
 
@@ -109,11 +122,19 @@ beforeEach(() => {
   })
   ;(planQueManda as jest.Mock).mockResolvedValue({ fuente: 'LOCAL', planId: 'BASICO_2', seatCap: 3 })
   ;(topeDeUsuarios as jest.Mock).mockResolvedValueOnce(3).mockResolvedValueOnce(3)
+  // C1: el tope de después sale de topeYContrato (la MISMA lectura que topeDeUsuarios, más el contrato que lo dio).
+  ;(topeYContrato as jest.Mock).mockImplementation(async (v: string, db: unknown, ahora?: Date) => ({
+    cap: await (topeDeUsuarios as jest.Mock)(v, ahora ?? new Date(), db),
+  }))
+  ;(tomarCandadoDeLaOferta as jest.Mock).mockImplementation(async () => {
+    orden.push('oferta')
+  })
   ;(crearContratoLocal as jest.Mock).mockImplementation(async (_tx, c) => {
     orden.push('escribe')
     return { id: 'cnueva', revision: 0, endedAt: null, ...c }
   })
-  ;(moverFinDelContratoLocal as jest.Mock).mockImplementation(async (_tx, id, endsAt, revision) => {
+  // mockReset: un «Once» que una prueba dejó sin gastar (la de revisión vieja rechaza antes de llamarlo) no pasa a la siguiente.
+  ;(moverFinDelContratoLocal as jest.Mock).mockReset().mockImplementation(async (_tx, id, endsAt, revision) => {
     orden.push('escribe')
     return contratoLocal({ id, endsAt, revision: revision + 1 })
   })
@@ -387,6 +408,21 @@ describe('un solo plan cobrando a la vez: la revisión de Stripe antes de dar co
     expect(moverFinDelContratoLocal).toHaveBeenCalledWith(tx, CONTRATO, antes, 4, STAFF)
   })
 
+  it('🔴 (Codex C r5) corregirFin de un PREPAGO hacia adelante → 409 PREPAGO_NO_SE_ALARGA ANTES de hablar con Stripe; hacia atrás, sí', async () => {
+    prismaMock.contratoLocal.findUnique.mockResolvedValue(contratoLocal({ tipo: 'PREPAGO' }) as never)
+    await expect(corregirFin(CONTRATO, STAFF, { hasta: new Date(Date.now() + 40 * DIA), revision: 4, motivo: 'x' })).rejects.toMatchObject({
+      statusCode: 409,
+      code: 'PREPAGO_NO_SE_ALARGA',
+      message: 'Un plan pagado no se alarga: para dar días de más, da una cortesía.',
+    })
+    expect(exigirQueStripeNoCobreUnPlan).not.toHaveBeenCalled()
+    expect(moverFinDelContratoLocal).not.toHaveBeenCalled()
+    const antes = new Date(Date.now() + 3 * DIA)
+    await corregirFin(CONTRATO, STAFF, { hasta: antes, revision: 4, motivo: 'se acortó' })
+    expect(exigirQueStripeNoCobreUnPlan).not.toHaveBeenCalled()
+    expect(moverFinDelContratoLocal).toHaveBeenCalledWith(tx, CONTRATO, antes, 4, STAFF)
+  })
+
   it('🔴 corregirFin con una revisión vieja (pantalla vieja) → 409 CONTRATO_CAMBIO ANTES de hablar con Stripe', async () => {
     const despues = new Date(Date.now() + 40 * DIA)
     await expect(corregirFin(CONTRATO, STAFF, { hasta: despues, revision: 3, motivo: 'x' })).rejects.toMatchObject({
@@ -434,6 +470,18 @@ describe('corregirFin — PRUEBA, PREPAGO o CORTESIA; también hacia atrás', ()
     })
   })
 
+  it('(Codex C r7 #3) el mismo fin: el escritor no cambia nada (misma revisión) y no queda PLAN_LOCAL_FIN_CORREGIDO; devuelve el contrato tal cual', async () => {
+    const actual = contratoLocal({ tipo: 'PREPAGO' })
+    prismaMock.contratoLocal.findUnique.mockResolvedValue(actual as never)
+    ;(moverFinDelContratoLocal as jest.Mock).mockImplementationOnce(async () => {
+      orden.push('escribe')
+      return actual
+    })
+    await expect(corregirFin(CONTRATO, STAFF, { hasta: actual.endsAt, revision: 4, motivo: 'la misma' })).resolves.toEqual(actual)
+    expect(moverFinDelContratoLocal).toHaveBeenCalledWith(tx, CONTRATO, actual.endsAt, 4, STAFF)
+    expect(auditoria('PLAN_LOCAL_FIN_CORREGIDO')).toBeUndefined()
+  })
+
   it('revisión vieja → el 409 CONTRATO_CAMBIO del escritor sale tal cual y no audita', async () => {
     const { ConflictError } = jest.requireActual('@/errors/AppError')
     ;(moverFinDelContratoLocal as jest.Mock).mockRejectedValueOnce(
@@ -446,11 +494,84 @@ describe('corregirFin — PRUEBA, PREPAGO o CORTESIA; también hacia atrás', ()
     expect(writeLegacyActivityAuditTx).not.toHaveBeenCalled()
   })
 
+  it('(Codex b1d r6 #3) ya no registra el aviso del día después del commit: lo registra el escritor del fin dentro de la transacción', async () => {
+    await corregirFin(CONTRATO, STAFF, { hasta, revision: 4, motivo: 'termina hoy' })
+    expect(registrarAvisoDelDia).not.toHaveBeenCalled()
+  })
+
   it('un contrato que no existe → 404; una PRORROGA → 400 (se corrige su contrato de origen)', async () => {
     prismaMock.contratoLocal.findUnique.mockResolvedValueOnce(null)
     await expect(corregirFin(CONTRATO, STAFF, { hasta, revision: 4, motivo: 'otra' })).rejects.toMatchObject({ statusCode: 404 })
     prismaMock.contratoLocal.findUnique.mockResolvedValue(contratoLocal({ tipo: 'PRORROGA' }) as never)
     await expect(corregirFin(CONTRATO, STAFF, { hasta, revision: 4, motivo: 'otra' })).rejects.toMatchObject({ statusCode: 400 })
     expect(moverFinDelContratoLocal).not.toHaveBeenCalled()
+  })
+})
+
+describe('C1: cambiarElPlan exportado y genérico (r7 #11, r8 #8, r13 #1, r7 #10)', () => {
+  const sinNada = async () => ({ resultado: { intento: 'cintento', yaEstaba: false }, auditar: async () => undefined })
+
+  it('cambiarElPlan devuelve el resultado de escribir; darCortesia, extenderPrueba y corregirFin siguen devolviendo su ContratoLocal', async () => {
+    await expect(cambiarElPlan(VENUE, async () => ({ daCobertura: false }), sinNada)).resolves.toEqual({
+      intento: 'cintento',
+      yaEstaba: false,
+    })
+    await expect(darCortesia(VENUE, STAFF, { planId: 'PRO', hasta: new Date(Date.now() + 30 * DIA) })).resolves.toMatchObject({
+      id: 'cnueva',
+    })
+    prismaMock.contratoLocal.findFirst.mockResolvedValue(contratoLocal() as never)
+    ;(topeDeUsuarios as jest.Mock).mockResolvedValue(3)
+    await expect(extenderPrueba(VENUE, STAFF, { dias: 5 })).resolves.toMatchObject({ id: CONTRATO, revision: 5 })
+    await expect(corregirFin(CONTRATO, STAFF, { hasta: new Date(Date.now() + 3 * DIA), revision: 4, motivo: 'x' })).resolves.toMatchObject({
+      id: CONTRATO,
+    })
+  })
+
+  it('conLaOferta toma plan-offer-publish después de Stripe y antes de las invitaciones (orden de llamadas); sin ella, no lo toma', async () => {
+    await cambiarElPlan(VENUE, async () => ({ daCobertura: true }), sinNada, { conLaOferta: true })
+    expect(orden).toEqual(['obligaciones', 'candado de cancelar el plan', 'stripe', 'oferta', 'candados'])
+    expect(tomarCandadoDeLaOferta).toHaveBeenCalledWith(tx)
+    orden = []
+    ;(topeDeUsuarios as jest.Mock).mockResolvedValue(3)
+    await cambiarElPlan(VENUE, async () => ({ daCobertura: true }), sinNada)
+    expect(orden).toEqual(['obligaciones', 'candado de cancelar el plan', 'stripe', 'candados'])
+  })
+
+  it('sinVencerCompras y las funcionesDelPlan de revisar pasan a la revisión de Stripe; sin la opción, darCortesia la llama como hoy (vence la liga)', async () => {
+    await cambiarElPlan(VENUE, async () => ({ daCobertura: true, funcionesDelPlan: ['INVENTORY_TRACKING'] }), sinNada, {
+      sinVencerCompras: true,
+    })
+    expect((exigirQueStripeNoCobreUnPlan as jest.Mock).mock.calls[0]).toEqual([
+      tx,
+      VENUE,
+      { sinVencerCompras: true, funcionesDelPlan: ['INVENTORY_TRACKING'] },
+    ])
+    ;(exigirQueStripeNoCobreUnPlan as jest.Mock).mockClear()
+    ;(topeDeUsuarios as jest.Mock).mockResolvedValue(3)
+    await darCortesia(VENUE, STAFF, { planId: 'PRO', hasta: new Date(Date.now() + 30 * DIA) })
+    expect((exigirQueStripeNoCobreUnPlan as jest.Mock).mock.calls[0]).toEqual([tx, VENUE])
+  })
+
+  it('el tope baja con un contrato LOCAL que trae selección: recorta con ella y la marca usada; sin selección, como B', async () => {
+    const nuevo = { fuente: 'LOCAL', contratoId: 'cprepago', seatCap: 2 }
+    ;(topeDeUsuarios as jest.Mock).mockReset().mockResolvedValueOnce(null)
+    ;(topeYContrato as jest.Mock).mockResolvedValueOnce({ cap: 2, nuevo })
+    ;(seleccionPorAplicar as jest.Mock).mockResolvedValueOnce({ fuente: 'LOCAL', contratoId: 'cprepago', keep: ['sv_cajera'] })
+    await cambiarElPlan(VENUE, async () => ({ daCobertura: false }), sinNada)
+    expect(topeYContrato).toHaveBeenCalledWith(VENUE, tx)
+    expect(seleccionPorAplicar).toHaveBeenCalledWith(tx, VENUE, nuevo)
+    expect(ajustarEquipoEn).toHaveBeenCalledWith(tx, VENUE, { cap: 2, keepStaffVenueIds: ['sv_cajera'] })
+    expect(marcarSeleccionUsada).toHaveBeenCalledWith(
+      tx,
+      { fuente: 'LOCAL', contratoId: 'cprepago', keep: ['sv_cajera'] },
+      expect.any(Date),
+    )
+
+    jest.clearAllMocks()
+    ;(topeDeUsuarios as jest.Mock).mockReset().mockResolvedValueOnce(null)
+    ;(topeYContrato as jest.Mock).mockResolvedValueOnce({ cap: 2 })
+    await cambiarElPlan(VENUE, async () => ({ daCobertura: false }), sinNada)
+    expect(ajustarEquipoEn).toHaveBeenCalledWith(tx, VENUE, { cap: 2 })
+    expect(marcarSeleccionUsada).not.toHaveBeenCalled()
   })
 })

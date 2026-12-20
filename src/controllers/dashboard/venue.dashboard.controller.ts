@@ -605,15 +605,18 @@ export async function getVenuePlan(req: Request<{ venueId: string }>, res: Respo
     // definición ilegible (r2 #7), el mismo tope, sin la tarjeta ni la cotización. Sin versión del editor, con la v1 dañada o con el
     // puntero ilegible (r3 R3-2), la llamada de hoy.
     const { vigente, delEditor } = await versionDeTuPlanSinRomper(venueId)
-    const { planState, suscripcion } = await planStateService.getPlanStateYSuscripcion(
-      venueId,
-      vigente
+    // Planes libres, ola 12: «Tu plan» sólo muestra; el contrato nuevo se lee degradando (el lector es estricto por omisión).
+    const { planState, suscripcion } = await planStateService.getPlanStateYSuscripcion(venueId, {
+      degradar: true,
+      // Planes libres E9: la tarjeta guardada, los avisos de pago y los botones de «Tu plan».
+      conBotones: true,
+      ...(vigente
         ? { conTarjeta: true, stripeTimeoutMs: LECTURA_ACOTADA.timeout, conVersionDelEditor: true }
         : delEditor
           ? { stripeTimeoutMs: LECTURA_ACOTADA.timeout, conVersionDelEditor: true }
           : // B4: sin versión del editor, la oferta del Básico de hoy, sin volver a leer la versión.
-            { conVersionDelEditor: false },
-    )
+            { conVersionDelEditor: false }),
+    })
     const cotizacion = vigente ? await cotizacionDeTuPlanSinRomper(vigente, venueId, planState, suscripcion) : null
     // A7: con una v2 vigente, el plan por su id y con el nombre de la vigente (de la MISMA lectura de la oferta).
     const estado = conElPlanDeLaV2(planState, vigente)

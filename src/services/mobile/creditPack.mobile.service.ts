@@ -17,6 +17,7 @@ import type { CreditPackSnapshot } from '@/services/shared/creditPacksOnPaidOrde
 import { renglonesVivos, vigenciaAlEntregar } from '@/services/credits/ilimitado'
 import { assertVenueSalesEnabled } from '@/services/venueSalesGuard'
 import { writeLegacyActivityAuditTx } from '@/services/activityAudit.service'
+import { fichaVigenteEnTx, idVigente } from '@/services/customer/fichaVigente'
 
 type PackWithItems = {
   id: string
@@ -24,6 +25,8 @@ type PackWithItems = {
   price: Prisma.Decimal | number
   active: boolean
   validityDays: number | null
+  /** hz:79185340:D6: «Contar los días desde la primera clase reservada» (del catálogo o de la foto). */
+  validityStartsOnFirstClass?: boolean
   maxPerCustomer: number | null
   /** `id` = el `CreditPackItem` del catálogo (POS y kiosco lo mandan). `null` = renglón nacido de la FOTO (0.d). */
   items: { id: string | null; productId: string; quantity: number; unlimited?: boolean }[]
@@ -57,8 +60,10 @@ export async function grantPackInTx(
     topeSoloAviso?: boolean
   },
 ) {
-  const { pack, venueId, customerId, staffId, amountPaid, orderItemId, deliveryKey, countSpend = true, topeSoloAviso } = args
+  const { pack, venueId, staffId, amountPaid, orderItemId, deliveryKey, countSpend = true, topeSoloAviso } = args
   let { note } = args
+  // hz:95925cb6:D13 (dirección 1; Codex r5 #3): el máximo por clienta se cuenta con las compras de la ficha que quedó.
+  const customerId = (await fichaVigenteEnTx(tx, venueId, args.customerId)).id
   let sobreElTope: number | undefined
 
   if (pack.maxPerCustomer != null) {
@@ -78,8 +83,8 @@ export async function grantPackInTx(
   }
 
   // D679 (Codex código r1 #3): un renglón Ilimitado sin vigencia es una lectura partida del paquete; se relee en esta transacción.
-  const validityDays = await vigenciaAlEntregar(tx, pack)
-  const expiresAt = validityDays ? new Date(Date.now() + validityDays * 24 * 60 * 60 * 1000) : null
+  // hz:79185340:D6: con «desde la primera clase» la compra nace sin estrenar (sin fecha, con sus días).
+  const { expiresAt, daysFromFirstClass } = await vigenciaAlEntregar(tx, pack)
 
   const newPurchase = await tx.creditPackPurchase.create({
     data: {
@@ -88,6 +93,7 @@ export async function grantPackInTx(
       creditPackId: pack.id,
       amountPaid,
       expiresAt,
+      ...(daysFromFirstClass ? { daysFromFirstClass } : {}),
       status: CreditPurchaseStatus.ACTIVE,
       ...(orderItemId ? { orderItemId } : {}),
       ...(deliveryKey ? { deliveryKey } : {}),
@@ -123,8 +129,9 @@ export async function grantPackInTx(
   }
 
   if (countSpend) {
+    // En la ficha donde quedó el paquete: si se juntó con otra, la base lo guardó en la que quedó (hz:95925cb6:D13).
     await tx.customer.update({
-      where: { id: customerId },
+      where: { id: newPurchase.customerId },
       data: { totalSpent: { increment: amountPaid } },
     })
   }
@@ -132,9 +139,36 @@ export async function grantPackInTx(
   return sobreElTope ? Object.assign(newPurchase, { sobreElTope }) : newPurchase
 }
 
+/**
+ * hz:1f4cd856:D1 — QUIÉN VENDIÓ. La caja guarda a la persona al cobrar y la entrega puede subir con la sesión de otra (sin red, cambio
+ * por PIN, sesión vencida). Misma regla que abrir y cerrar caja (`abrirTurnoDeCaja`, `resolverQuienCerro`): se le cree al aparato si esa
+ * persona es del equipo ACTIVO de este negocio; si no, queda quien entrega. El permiso ya se revisó sobre la sesión, y nunca rechaza:
+ * el paquete ya se cobró. `nota` es lo que queda en la bitácora, o `null` si no se declaró a nadie o es la misma persona.
+ */
+async function quienVendio(tx: TxConReintento, venueId: string, asignacionDeLaSesion: string, declarado?: string) {
+  if (!declarado) return { asignacion: asignacionDeLaSesion, entrega: null, nota: null }
+  const sesion = await tx.staffVenue.findFirst({ where: { id: asignacionDeLaSesion, venueId }, select: { staffId: true } })
+  if (sesion?.staffId === declarado) return { asignacion: asignacionDeLaSesion, entrega: null, nota: null }
+  const suya = await tx.staffVenue.findUnique({
+    where: { staffId_venueId: { staffId: declarado, venueId } },
+    select: { id: true, active: true, staff: { select: { active: true, firstName: true, lastName: true } } },
+  })
+  const activa = !!suya?.active && suya.staff.active
+  return {
+    asignacion: activa ? suya.id : asignacionDeLaSesion,
+    entrega: sesion?.staffId ?? null,
+    nota: {
+      ...(suya ? { vendio: `${suya.staff.firstName} ${suya.staff.lastName}`.trim() } : {}),
+      vendioId: declarado,
+      quedoASuNombre: activa,
+    },
+  }
+}
+
 const PURCHASE_INCLUDE = {
   creditPack: { select: { name: true } },
   itemBalances: {
+    orderBy: { id: 'asc' },
     include: { product: { select: { id: true, name: true, imageUrl: true } } },
   },
 } as const
@@ -148,7 +182,10 @@ async function compraDeLaLlave(venueId: string, deliveryKey: string, packId: str
     where: { venueId_deliveryKey: { venueId, deliveryKey } },
     include: PURCHASE_INCLUDE,
   })
-  if (compra && (compra.creditPackId !== packId || compra.customerId !== customerId)) {
+  // hz:95925cb6:D13 (dirección 1): si la clienta se juntó con otra, la compra ya es de la que quedó; el reintento con el id viejo
+  // es la MISMA entrega. Se resuelve después de leer la compra: si la compra ya ve la junta, esta lectura también (Codex r4 #5).
+  const deOtraClienta = compra && compra.customerId !== customerId && compra.customerId !== (await idVigente(venueId, customerId))
+  if (compra && (compra.creditPackId !== packId || deOtraClienta)) {
     throw new ConflictError('Esa llave de entrega ya se usó en otra venta')
   }
   return compra
@@ -182,7 +219,14 @@ export async function sellPackInPerson(
   packId: string,
   customerId: string,
   staffId: string,
-  opts?: { note?: string; deliveryKey?: string; foto?: CreditPackSnapshot | null; cobradoEnOrden?: boolean },
+  opts?: {
+    note?: string
+    deliveryKey?: string
+    foto?: CreditPackSnapshot | null
+    cobradoEnOrden?: boolean
+    /** `Staff.id` de quien vendió según el aparato; `staffId` es la asignación de la sesión que ENTREGA. Ver `quienVendio`. */
+    soldByStaffId?: string
+  },
 ) {
   const deliveryKey = opts?.deliveryKey
   if (deliveryKey) {
@@ -239,6 +283,7 @@ export async function sellPackInPerson(
         price: amountPaid,
         active: true,
         validityDays: foto.validityDays,
+        validityStartsOnFirstClass: foto.validityStartsOnFirstClass === true,
         maxPerCustomer: pack.maxPerCustomer,
         items: foto.items.map(i => ({ id: null, productId: i.productId, quantity: i.quantity, unlimited: i.unlimited === true })),
       }
@@ -248,11 +293,12 @@ export async function sellPackInPerson(
   try {
     purchase = await withDeadlockRetry(
       async tx => {
+        const vendedor = await quienVendio(tx, venueId, staffId, opts?.soldByStaffId)
         const entregada = await grantPackInTx(tx, {
           pack: vendido,
           venueId,
           customerId,
-          staffId,
+          staffId: vendedor.asignacion,
           amountPaid,
           deliveryKey,
           note: apagado ? [opts?.note, 'Ya cobrado: entregado con el paquete apagado'].filter(Boolean).join(' · ') : opts?.note,
@@ -260,6 +306,16 @@ export async function sellPackInPerson(
           countSpend: !opts?.cobradoEnOrden,
           topeSoloAviso: yaCobrado,
         })
+        if (vendedor.nota) {
+          await writeLegacyActivityAuditTx(tx, {
+            action: 'CREDIT_PACK_SALE_DELIVERED_BY_OTHER',
+            entity: 'CreditPackPurchase',
+            entityId: entregada.id,
+            staffId: vendedor.entrega,
+            venueId,
+            data: vendedor.nota,
+          })
+        }
         const sobreElTope = 'sobreElTope' in entregada ? entregada.sobreElTope : undefined
         if (sobreElTope || apagado) {
           // En la MISMA transacción (Codex r2 #5): un reintento sale por la llave antes de llegar aquí, así que una bitácora
@@ -324,6 +380,7 @@ export async function getCustomerCreditsById(venueId: string, customerId: string
       creditPack: { select: { name: true } },
       itemBalances: {
         where: { remainingQuantity: { gt: 0 } },
+        orderBy: { id: 'asc' },
         include: { product: { select: { id: true, name: true, type: true, imageUrl: true } } },
       },
     },

@@ -12,6 +12,8 @@ import { runAutoReorderForVenue } from '@/services/dashboard/autoReorder.service
 import { crearContratoLocal, type NuevoContratoLocal } from '@/services/planesLibres/contratoLocal.service'
 import { corregirFin, darCortesia, extenderPrueba } from '@/services/planesLibres/cortesia.service'
 import { llaveDeCancelarElPlan, planQueManda } from '@/services/planesLibres/planQueManda'
+import * as avisosDelPlan from '@/services/planesLibres/avisosDelPlan.service'
+import { diaLocal } from '@/services/planesLibres/avisosDelPlan.service'
 import { definicionV2DePrueba } from '../../__helpers__/planOfferFixtures'
 
 let mockListos = true
@@ -353,5 +355,74 @@ describe('autorreorden con una cortesía que trae AUTO_REORDER (sin cambiar auto
 
     const exento = await negocio({ seatCapExempt: true })
     expect(await runAutoReorderForVenue(exento, config, sinSugerencias)).toMatchObject({ ran: false, reason: 'not_premium' })
+  })
+})
+
+// Ola 6 (Codex b1d r6 #3): dar una cortesía, extender la prueba y corregir un fin registran el aviso del día DENTRO de su transacción,
+// con su reloj: si el cambio cae fuera de la pasada del día (p. ej. a las 21:00) y el plan termina hoy, el VENCE_HOY queda PENDIENTE al
+// confirmar (lo manda el reintento de 5 min); si la transacción se deshace, no queda ni el cambio ni el aviso.
+describe('ola 6 · el aviso del día va en la MISMA transacción del cambio (Codex b1d r6 #3)', () => {
+  const ZONA = 'America/Mexico_City'
+  const avisos = (venueId: string) => prisma.avisoDelPlan.findMany({ where: { venueId }, take: 10 })
+  /** A dos minutos de la medianoche de la zona, «termina hoy» cae mañana: entonces el que toca es el de 1 día. */
+  const pendiente = (fin: Date) => [
+    expect.objectContaining({
+      tipo: diaLocal(fin, ZONA).getTime() === diaLocal(new Date(), ZONA).getTime() ? 'VENCE_HOY' : 'VENCE_1D',
+      paraFecha: diaLocal(fin, ZONA),
+      estado: 'PENDIENTE',
+    }),
+  ]
+  const fallaLaAuditoria = (action: string) => {
+    const real = auditoria.writeLegacyActivityAuditTx
+    return jest.spyOn(auditoria, 'writeLegacyActivityAuditTx').mockImplementation(async (tx, input) => {
+      if (input.action === action) throw new Error('la auditoría no se pudo escribir')
+      return real(tx, input)
+    })
+  }
+
+  it('darCortesia que termina hoy: VENCE_HOY PENDIENTE al confirmar; si su auditoría falla, ni la cortesía ni el aviso', async () => {
+    const venueId = await negocio()
+    const hasta = new Date(Date.now() + 2 * MIN)
+    const falla = fallaLaAuditoria('PLAN_LOCAL_CORTESIA')
+    await expect(darCortesia(venueId, ids.duena, { planId: 'PRO', hasta })).rejects.toThrow('la auditoría no se pudo escribir')
+    expect(await prisma.contratoLocal.count({ where: { venueId } })).toBe(0)
+    expect(await avisos(venueId)).toEqual([])
+    falla.mockRestore()
+
+    await darCortesia(venueId, ids.duena, { planId: 'PRO', hasta })
+    expect(await avisos(venueId)).toEqual(pendiente(hasta))
+  })
+
+  it('extenderPrueba hasta hoy (la prueba terminó ayer y sigue en su gracia): VENCE_HOY PENDIENTE al confirmar', async () => {
+    const venueId = await negocio()
+    await crear(contrato(venueId, { startsAt: new Date(Date.now() - 30 * DIA), endsAt: new Date(Date.now() - DIA + 2 * MIN) }))
+    expect(await avisos(venueId)).toEqual([])
+
+    const c = await extenderPrueba(venueId, ids.duena, { dias: 1 })
+
+    expect(await avisos(venueId)).toEqual(pendiente(c.endsAt))
+  })
+
+  it('corregirFin a hoy: si su auditoría falla, ni el fin nuevo ni el aviso; si el registro del aviso falla, la corrección tampoco se confirma', async () => {
+    const venueId = await negocio()
+    const p = await crear(contrato(venueId, { tipo: 'CORTESIA', planId: 'PRO', seatCap: null }))
+    const hasta = new Date(Date.now() + 2 * MIN)
+    const corregir = () => corregirFin(p.id, ids.duena, { hasta, revision: p.revision, motivo: 'termina hoy' })
+    const fin = async () => (await prisma.contratoLocal.findUniqueOrThrow({ where: { id: p.id } })).endsAt
+
+    const falla = fallaLaAuditoria('PLAN_LOCAL_FIN_CORREGIDO')
+    await expect(corregir()).rejects.toThrow('la auditoría no se pudo escribir')
+    expect(await fin()).toEqual(p.endsAt)
+    expect(await avisos(venueId)).toEqual([])
+    falla.mockRestore()
+
+    const sinAviso = jest.spyOn(avisosDelPlan, 'registrarAvisoDelDia').mockRejectedValueOnce(new Error('se cayó la conexión'))
+    await expect(corregir()).rejects.toThrow('se cayó la conexión')
+    expect(await fin()).toEqual(p.endsAt)
+    sinAviso.mockRestore()
+
+    await corregir()
+    expect(await fin()).toEqual(hasta)
+    expect(await avisos(venueId)).toEqual(pendiente(hasta))
   })
 })

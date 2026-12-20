@@ -91,7 +91,7 @@ const columnaPlegada = (columna: 'firstName' | 'lastName' | 'email') =>
   Prisma.sql`translate(lower(coalesce(${Prisma.raw(`"${columna}"`)}, '')), ${ACENTOS_DE}, ${ACENTOS_A})`
 
 /** La regla, en SQL. Sólo condiciones sobre columnas de "Customer"; los valores van SIEMPRE como parámetros. */
-function condicionSqlDeBusqueda(busqueda: CustomerSearch): Prisma.Sql {
+export function condicionSqlDeBusqueda(busqueda: CustomerSearch): Prisma.Sql {
   if (busqueda.kind === 'PHONE') {
     return Prisma.sql`"phone" IS NOT NULL AND regexp_replace("phone", '[^0-9]', '', 'g') LIKE ${`%${busqueda.digits}%`}`
   }
@@ -141,14 +141,14 @@ export function sqlDeIdsDeClientes(
 ): Prisma.Sql {
   const tope = opciones.tope ?? SEARCH_PREFILTER_CAP
   return Prisma.sql`SELECT "id" FROM "Customer"
-    WHERE "venueId" = ${venueId} AND ${condicionSqlDeBusqueda(busqueda)}${sqlDeFiltrosDeClientes(opciones.filtros ?? {})}
+    WHERE "venueId" = ${venueId} AND "active" AND ${condicionSqlDeBusqueda(busqueda)}${sqlDeFiltrosDeClientes(opciones.filtros ?? {})}
     ORDER BY "createdAt" DESC, "id" DESC LIMIT ${tope + 1}`
 }
 
 /** El total EXACTO de la MISMA búsqueda con los MISMOS filtros (sólo se corre cuando el prefiltro se pasó del tope). */
 export function sqlDeConteoDeClientes(venueId: string, busqueda: CustomerSearch, filtros: FiltrosDeClientes = {}): Prisma.Sql {
   return Prisma.sql`SELECT COUNT(*)::int AS "total" FROM "Customer"
-    WHERE "venueId" = ${venueId} AND ${condicionSqlDeBusqueda(busqueda)}${sqlDeFiltrosDeClientes(filtros)}`
+    WHERE "venueId" = ${venueId} AND "active" AND ${condicionSqlDeBusqueda(busqueda)}${sqlDeFiltrosDeClientes(filtros)}`
 }
 
 /**

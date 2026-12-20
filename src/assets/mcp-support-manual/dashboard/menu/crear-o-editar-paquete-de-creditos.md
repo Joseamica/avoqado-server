@@ -8,7 +8,7 @@ requiredPermissions:
   - menu:read
   - creditPacks:read
 sourceRepo: avoqado-web-dashboard
-sourceRef: 60803518a3a0d48109f2ad624bd000a47541a185
+sourceRef: 6c11df8439b867b8a60e8c66b7e226ef4b4217b6
 keywords:
   - crear paquete de clases
   - paquete de créditos
@@ -30,6 +30,12 @@ keywords:
   - ya compró el máximo
   - no se pudo revisar si ya lo compró
   - cambié el paquete y recibió el de antes
+  - contar los días desde la primera clase
+  - los días de mi paquete empiezan cuando reserva
+  - vigencia desde la primera clase
+  - empieza en tu primera clase
+  - la compra no tiene fecha de vencimiento
+  - quitar el máximo por cliente
 ---
 
 ## Antes de empezar
@@ -63,8 +69,18 @@ Cada producto, servicio o clase del paquete debe tener prendido *Acepta paquetes
 - Si cancela, no se le descuenta nada. Si cancela tarde o no llega, se cuenta como falta en su compra («Faltas: N sin llegar · N cancelaciones tardías»), sin castigo.
 - Mientras su Ilimitado esté vigente, ella no puede cambiar su nombre desde su cuenta; lo corriges tú desde la ficha de la clienta en *Clientes*.
 
+## Cómo funciona contar los días desde la primera clase
+
+- Debajo de *Días de Validez*, prende *Contar los días desde la primera clase reservada*. Sin días de validez sale apagado y dice «Pon primero los días de validez».
+- Con el interruptor prendido, los días no corren desde la compra sino desde la primera clase que la clienta reserva con ese paquete: si compra hoy y su primera clase es el 15 de enero, sus 30 días terminan el 14 de febrero. Si nunca reserva, no vence.
+- Mientras no reserve, la compra no tiene fecha: la clienta ve «30 días desde tu primera clase» al comprar y «Empieza en tu primera clase · 30 días» en su correo de compra y en su cuenta. Con su primera reserva se fija la fecha y, antes de confirmar, ve «Tu paquete vencerá el 11 de febrero».
+- Si después reserva una clase más temprana, la fecha se adelanta: «Tu paquete vencerá el 9 de febrero en lugar del 14 de febrero». Si cancela su única clase, la compra vuelve a quedar sin fecha hasta que reserve otra.
+- Sólo aplica a las compras nuevas: lo que ya vendiste no cambia, aunque apagues el interruptor o cambies los días.
+- Si el paquete trae además algo que no es una clase, usar ese crédito también empieza los días; el interruptor lo avisa con «Usar otro crédito del paquete también los empieza».
+
 ## Problemas frecuentes
 
+- En una compra no sale fecha de vencimiento, sino «Empieza en su primera clase · 30 días»: el paquete cuenta los días desde la primera clase y la clienta todavía no reserva. No es un paquete sin vencimiento; la fecha aparece con su primera reserva.
 - En la lista sale «No se vende» junto al paquete: uno de sus productos, servicios o clases no acepta paquetes. Debajo dice cuál («Lo frena «Yoga»…»). En su ficha prende *Acepta paquetes de créditos*; si lo borraste, quítalo del paquete o, si era el único, desactiva el paquete. Mientras tanto, el paquete no sale en la caja, en tu página de reservas ni en el kiosco. Quien ya lo compró conserva su saldo.
 - En la lista sale «Sólo en caja» junto al paquete: uno de sus servicios o clases no está *Disponible*. El paquete se sigue vendiendo en la caja, pero no sale en tu página de reservas ni en el kiosco. Debajo dice cuál; para venderlo en línea, vuelve a marcarlo como *Disponible* en el menú.
 - Los íconos del destacado salen apagados y abajo dice «Escribe primero la etiqueta»: escribe la *Etiqueta (opcional)* y se prenden.
@@ -83,6 +99,6 @@ Cada producto, servicio o clase del paquete debe tener prendido *Acepta paquetes
 - En un Ilimitado no aparece *Ajustar Balance*: no tiene saldo que ajustar (desde una versión vieja sale «Un paquete Ilimitado no tiene saldo que ajustar.»). Si hace falta, reembolsa la compra o vende otra.
 - En el POS, en la ficha de la clienta, *Vender paquete* enseña un paquete en gris con «Ya compró el máximo»: ya llegó a su *Máximo por Cliente* y desde ahí no se le vende. Si aun así se cobra desde *Cobrar*, el paquete se le entrega: lo cobrado no se pierde. Sin internet sale «No se pudo revisar si ya lo compró»; vuelve a intentarlo con internet.
 - Si cambias un paquete (precio, productos o días) mientras una clienta lo está pagando en tu página de reservas, ella recibe el paquete como estaba cuando lo pagó. Las compras que empiezan después ya llevan el cambio.
-- Si el negocio vende en la tienda en línea y tu paquete no sale en la carta, revisa que esté activo, que cueste más de $0 y que no tenga *Máximo por Cliente*; con ese tope sólo se vende en la cuenta de la clienta. Los pasos completos están en la guía de vender paquetes en la tienda en línea.
+- Si el negocio vende en la tienda en línea y tu paquete no sale en la carta, revisa que esté activo, que cueste más de $0 y que no tenga *Máximo por Cliente*; con ese tope sólo se vende en la cuenta de la clienta. Los pasos completos están en la guía de vender paquetes en la tienda en línea. Para quitar el *Máximo por Cliente* de un paquete, borra el número y guarda: queda sin tope.
 - Si la clienta pagó un paquete de la tienda en la caja, lo devuelves desde su venta (*Ventas* › *Historial de ventas*) con *Devolver paquete* en el renglón del paquete. En *Compras* esa compra dice «Tienda · folio …» y, si pides *Reembolsar*, sale «Esta compra se pagó en el folio …: devuélvela con «Devolver paquete».».
 - Si sale «Error», el aviso trae la razón; si no la trae, dice «Ocurrió un error». Si salió al crear el paquete, no lo vuelvas a crear: pudo quedar creado en un primer intento. Pide que lo revise una persona del equipo de Avoqado.

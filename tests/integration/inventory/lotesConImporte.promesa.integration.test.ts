@@ -75,7 +75,15 @@ import { anotarRegresoEnTx } from '@/services/inventory/reponerLoQueFalta'
 import { reverseSalePosting } from '@/services/inventory/reverseSalePosting.service'
 import { logWaste } from '@/services/shared/inventoryWaste.service'
 import { aTiempo } from '@tests/__helpers__/candadosDePostgres'
-import { baseQueCuenta, compuerta, detenerSinTope, filaDeLotes, ponerBoletoDeLotes, ponerModoDeLotes } from '@tests/__helpers__/modoDeLotes'
+import {
+  baseQueCuenta,
+  cargarComoLaTarea,
+  compuerta,
+  detenerSinTope,
+  filaDeLotes,
+  ponerBoletoDeLotes,
+  ponerModoDeLotes,
+} from '@tests/__helpers__/modoDeLotes'
 
 jest.mock('@/communication/sockets', () => ({ __esModule: true, default: { getBroadcastingService: () => null } }))
 jest.setTimeout(120_000)
@@ -454,7 +462,7 @@ describe('lotes con importe · la promesa de punta a punta (T12a)', () => {
     try {
       await aTiempo(quitado.promesa, 20_000, 'no se quitó el boleto')
       const cuenta = baseQueCuenta()
-      carga = cargarSiYaEsHora(cuenta.base, { interruptores })
+      carga = cargarComoLaTarea(cuenta.base, { interruptores })
       await cuenta.veces(2)
     } finally {
       soltar.abrir()
@@ -497,7 +505,7 @@ describe('lotes con importe · la promesa de punta a punta (T12a)', () => {
     try {
       await aTiempo(enElGancho.promesa, 20_000, 'la carga no llegó a confirmar')
       const cuenta = baseQueCuenta()
-      otra = cargarSiYaEsHora(cuenta.base, { interruptores })
+      otra = cargarComoLaTarea(cuenta.base, { interruptores })
       await cuenta.veces(2)
     } finally {
       soltar.abrir()

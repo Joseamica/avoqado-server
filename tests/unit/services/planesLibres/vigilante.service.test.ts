@@ -1,4 +1,5 @@
 // D8: la pasada del vigilante de planes libres — el lote, el cursor rotativo y que un negocio que falla no detiene a los demás.
+// E7: también ve los cortes con tarjeta (un contrato v2 que el barrido terminó), con la misma espera de 24 h que los locales.
 // Lo que hace en cada negocio se prueba contra Postgres en `tests/integration/planesLibres/vigilante.integration.test.ts`.
 import { prismaMock } from '@tests/__helpers__/setup'
 
@@ -25,6 +26,10 @@ const negocios = (n: number, desde = 0) =>
 beforeEach(() => {
   reiniciarCursorDelVigilante()
   prismaMock.contratoLocal.findMany.mockResolvedValue([])
+  prismaMock.hybridContract.groupBy.mockResolvedValue([] as never)
+  // Ola r12 (C): algún negocio con la marca (sin ella, la pasada no lee contratos v2).
+  prismaMock.venue.findFirst.mockResolvedValue({ id: 'cmarca' } as never)
+  prismaMock.hybridContract.findMany.mockResolvedValue([] as never)
   prismaMock.venue.findUnique.mockResolvedValue({ status: 'ACTIVE', pendingSeatReconciliation: null } as never)
 })
 
@@ -34,6 +39,14 @@ describe('pasadaDelVigilante', () => {
     expect(await pasadaDelVigilante()).toEqual({ revisados: 0, recortados: 0, fallidos: 0 })
     expect(prismaMock.contratoLocal.findMany).not.toHaveBeenCalled()
     expect(executeSeatReconciliation).not.toHaveBeenCalled()
+  })
+
+  it('🔴 ola r12 (C, Codex r10 #3): sin ningún negocio con la marca (apagado, como hoy), no lee los contratos v2', async () => {
+    prismaMock.contratoLocal.groupBy.mockResolvedValue([] as never)
+    prismaMock.venue.findFirst.mockResolvedValue(null)
+    expect(await pasadaDelVigilante()).toEqual({ revisados: 0, recortados: 0, fallidos: 0 })
+    expect(prismaMock.venue.findFirst).toHaveBeenCalledWith({ where: { conContratosNuevos: true }, select: { id: true } })
+    expect(prismaMock.hybridContract.groupBy).not.toHaveBeenCalled()
   })
 
   it('un lote lleno deja el cursor en el último; la siguiente pasada sigue desde ahí y, al acabarse, vuelve a empezar', async () => {
@@ -48,6 +61,28 @@ describe('pasadaDelVigilante', () => {
     prismaMock.contratoLocal.groupBy.mockResolvedValueOnce([] as never)
     await pasadaDelVigilante()
     expect((prismaMock.contratoLocal.groupBy.mock.calls[2][0] as any).where.venueId).toBeUndefined()
+  })
+
+  it('E7: también recorre los negocios cuyo contrato v2 terminó hace poco (el corte con tarjeta), en orden y sin repetir', async () => {
+    const ahora = new Date('2026-12-18T04:00:00.000Z')
+    const [a, b, c] = ['cvenue000000000000000000a', 'cvenue000000000000000000b', 'cvenue000000000000000000c']
+    prismaMock.contratoLocal.groupBy.mockResolvedValue([{ venueId: a }, { venueId: c }] as never)
+    prismaMock.hybridContract.groupBy.mockResolvedValue([{ venueId: b }, { venueId: c }] as never)
+    expect(await pasadaDelVigilante(ahora)).toMatchObject({ revisados: 3, fallidos: 0 })
+    expect(prismaMock.venue.findUnique.mock.calls.map(([q]: any) => q.where.id)).toEqual([a, b, c])
+    const consulta = prismaMock.hybridContract.groupBy.mock.calls[0][0] as any
+    expect(consulta.where).toEqual({ planId: { not: null }, endedAt: { gt: new Date(ahora.getTime() - 11 * 86_400_000) } })
+    expect(consulta.take).toBe(LOTE_DEL_VIGILANTE)
+  })
+
+  it('E7: un lote lleno de cortes con tarjeta también deja el cursor, y la siguiente pasada lo usa en las dos lecturas', async () => {
+    prismaMock.contratoLocal.groupBy.mockResolvedValue([] as never)
+    prismaMock.hybridContract.groupBy.mockResolvedValueOnce(negocios(LOTE_DEL_VIGILANTE)).mockResolvedValueOnce([] as never)
+    await pasadaDelVigilante()
+    await pasadaDelVigilante()
+    const ultimo = { gt: `cvenue${String(LOTE_DEL_VIGILANTE - 1).padStart(19, '0')}` }
+    expect((prismaMock.contratoLocal.groupBy.mock.calls[1][0] as any).where.venueId).toEqual(ultimo)
+    expect((prismaMock.hybridContract.groupBy.mock.calls[1][0] as any).where.venueId).toEqual(ultimo)
   })
 
   it('un negocio que falla cuenta como fallido y los demás siguen', async () => {
@@ -79,6 +114,7 @@ describe('vigilarNegocio', () => {
     ;(getActiveSeatCount as jest.Mock).mockResolvedValue(4)
     ;(getPendingInvitationCount as jest.Mock).mockResolvedValue(0)
     prismaMock.capabilityGrant.findFirst.mockResolvedValue(null)
+    prismaMock.hybridContract.findMany.mockResolvedValue([] as never)
     prismaMock.venue.findUnique.mockResolvedValue({ status: 'ACTIVE', pendingSeatReconciliation: null } as never)
     // El recorte de siempre: le pregunta al vigilante bajo los candados (con la tx y el reloj de después) y, si sí toca, apaga a 2.
     ;(executeSeatReconciliation as jest.Mock).mockImplementation(async (_v: string, o: any) =>
@@ -130,5 +166,57 @@ describe('vigilarNegocio', () => {
     expect(executeSeatReconciliation).not.toHaveBeenCalled()
     const where = (prismaMock.capabilityGrant.findFirst.mock.calls[0][0] as any).where
     expect(where.contract).toEqual({ publication: { definition: { path: ['basicPlan'], equals: true } } })
+  })
+
+  describe('E7: el corte con tarjeta (decisión 3 de D: el vigilante es el único que recorta, 24 h después)', () => {
+    const HORA = 3_600_000
+    /** Un contrato v2 que el barrido cortó: `endedAt` = fin de su último periodo + 3 días. */
+    const cortado = (finDeLaGracia: Date, endedAt: Date = finDeLaGracia) => {
+      prismaMock.hybridContract.findMany.mockResolvedValue([{ stripeSubscriptionId: 'sub_1', endedAt }] as never)
+      prismaMock.hybridPaymentPeriod.groupBy.mockResolvedValue([
+        { stripeSubscriptionId: 'sub_1', _max: { endsAt: new Date(finDeLaGracia.getTime() - 3 * DIA) } },
+      ] as never)
+    }
+    beforeEach(() => prismaMock.contratoLocal.findMany.mockResolvedValue([] as never))
+
+    it('🔴 cortado hace 2 h → no recorta todavía (se pregunta por los v2 terminados hace poco)', async () => {
+      cortado(new Date(Date.now() - 2 * HORA))
+      expect(await vigilarNegocio(V)).toBe(false)
+      expect(executeSeatReconciliation).not.toHaveBeenCalled()
+      const where = (prismaMock.hybridContract.findMany.mock.calls[0][0] as any).where
+      expect(where).toMatchObject({ venueId: V, planId: { not: null }, endedAt: { gt: expect.any(Date) } })
+    })
+
+    it('🔴 la dueña paga dentro de las 24 h → nunca se recorta', async () => {
+      cortado(new Date(Date.now() - 2 * HORA))
+      expect(await vigilarNegocio(V)).toBe(false)
+      // Pagó: el plan nuevo le da su tope y el equipo cabe.
+      ;(topeDeUsuarios as jest.Mock).mockResolvedValue(5)
+      expect(await vigilarNegocio(V, new Date(Date.now() + 30 * HORA))).toBe(false)
+      expect(executeSeatReconciliation).not.toHaveBeenCalled()
+    })
+
+    it('🔴 sigue en Gratis 24 h después del corte → el recorte de siempre, una sola vez', async () => {
+      cortado(new Date(Date.now() - 25 * HORA))
+      expect(await vigilarNegocio(V)).toBe(true)
+      expect(executeSeatReconciliation).toHaveBeenCalledWith(V, { noTodavia: expect.any(Function) })
+      ;(getActiveSeatCount as jest.Mock).mockResolvedValue(2)
+      expect(await vigilarNegocio(V)).toBe(false)
+      expect(executeSeatReconciliation).toHaveBeenCalledTimes(1)
+    })
+
+    it('terminado por otro camino días después de su gracia → cuenta desde el fin de su gracia, como un local (no desde `endedAt`)', async () => {
+      cortado(new Date(Date.now() - 3 * DIA), new Date(Date.now() - HORA))
+      expect(await vigilarNegocio(V)).toBe(true)
+    })
+
+    it('🔴 la prórroga que cubrió la espera del cobro terminó hace 2 h → no recorta, aunque la gracia del v2 acabó hace 30 h', async () => {
+      cortado(new Date(Date.now() - 30 * HORA))
+      prismaMock.contratoLocal.findMany.mockResolvedValue([
+        { tipo: 'PRORROGA', endsAt: new Date(Date.now() + HORA), endedAt: new Date(Date.now() - 2 * HORA) },
+      ] as never)
+      expect(await vigilarNegocio(V)).toBe(false)
+      expect(executeSeatReconciliation).not.toHaveBeenCalled()
+    })
   })
 })

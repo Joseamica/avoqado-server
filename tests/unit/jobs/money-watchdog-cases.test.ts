@@ -14,11 +14,14 @@ import { LIMITE_DE_DEPOSITOS_RECHAZADOS_MS } from '@/services/moneyCases/deposit
 import { lockExistingOrderForPayment } from '@/services/shared/paymentShiftClaim'
 import { recalcularCasoDelPaqueteEnTx } from '@/services/creditPacks/paqueteEnElFolio'
 import { LIMITE_DE_ANTICIPOS_SIN_APLICAR_MS } from '@/services/moneyCases/anticiposSinAplicar'
+import { ABONOS_POR_CORRIDA, LIMITE_DE_ABONOS_SIN_APLICAR_MS } from '@/services/moneyCases/abonosSinAplicar'
 import { ALIVE_ORDER_EXCLUDED_STATUSES } from '@/services/reservation/createOrderFromReservation'
 
 jest.mock('@/utils/prismaClient', () => {
   const db: Record<string, unknown> = {
     $queryRawUnsafe: jest.fn(),
+    // hz:575c6f3a:D1: el detector de fichas eliminadas con dinero (su consulta va por $queryRaw); aquí no encuentra nada.
+    $queryRaw: jest.fn(() => Promise.resolve([])),
     $executeRawUnsafe: jest.fn(),
     moneyAnomaly: { createMany: jest.fn() },
   }
@@ -59,6 +62,8 @@ const FUENTES_EN_CERO = {
   depositosRechazados: 0,
   cobrosEnSucursalSinVentas: 0,
   anticiposSinAplicar: 0,
+  abonosSinAplicar: 0,
+  clientesEliminadosConDinero: 0,
 }
 const error = logger.error as jest.Mock
 const NOW = new Date('2026-12-09T18:17:00Z')
@@ -145,6 +150,7 @@ function responder(r: {
   paquetes?: unknown
   escaladoDelPaquete?: unknown
   anticipos?: unknown
+  abonos?: unknown
 }) {
   const valor = (v: unknown) => (v instanceof Error ? Promise.reject(v) : Promise.resolve(v ?? []))
   db.$queryRawUnsafe.mockImplementation((sql: string, ...params: unknown[]) => {
@@ -154,6 +160,7 @@ function responder(r: {
     if (sql.includes('FOR UPDATE OF m SKIP LOCKED')) return valor(r.vencidos)
     if (sql.includes("'sucursal-sin-ventas:'")) return valor(r.sucursal)
     if (sql.includes('JOIN "Reservation" res')) return valor(r.anticipos)
+    if (sql.includes('FROM "DepositoRecibido" d')) return valor(r.abonos)
     if (sql.includes('FROM "ActivityLog" a'))
       return valor(params.includes('TERMINAL_PAYMENT_LATE_APPROVAL_AFTER_WINDOW') ? r.aprobados : r.tardias)
     if (sql.includes('FROM "ProviderEventLog" e') && sql.includes('errorReason')) return valor(r.huerfanos)
@@ -611,6 +618,8 @@ describe('detector de tarjetas tardías (hz:cf0cb7d8:D2)', () => {
       depositosRechazados: 0,
       cobrosEnSucursalSinVentas: 0,
       anticiposSinAplicar: 0,
+      abonosSinAplicar: 0,
+      clientesEliminadosConDinero: 0,
     })
     expect(error).toHaveBeenCalledWith('❌ [Casos de dinero] tarjetas tardías', expect.objectContaining({ error: 'bitácora lenta' }))
     expect(escalo()).toBe(true)
@@ -722,6 +731,8 @@ describe('detector de tarjetas tardías (hz:cf0cb7d8:D2)', () => {
   // hz:fa9494ad:D14: una cuenta viva de una reserva con anticipo pagado que no lo trae aplicado abre su caso (línea 2).
   const anticipo = (extra: Record<string, unknown> = {}) => ({
     order_id: 'ord-1',
+    cuenta_id: 'ord-1',
+    unida: false,
     venue_id: 'venue',
     folio: 'ORD-000000000123',
     estado: 'COMPLETED',
@@ -818,7 +829,10 @@ describe('detector de tarjetas tardías (hz:cf0cb7d8:D2)', () => {
     responder({})
     await casos.abrirCasosPorDetectores([])
     const sql = consultas().find(q => q.includes('JOIN "Reservation" res')) ?? ''
-    expect(sql).toContain(`"Order"."status" NOT IN (${ALIVE_ORDER_EXCLUDED_STATUSES.map(s => `'${s}'`).join(', ')})`)
+    // Viva la cuenta o, si se juntó con otra, la que la recibió (hz:e1c9f36f:D3).
+    expect(sql).toContain(
+      `COALESCE(destino."status", "Order"."status") NOT IN (${ALIVE_ORDER_EXCLUDED_STATUSES.map(s => `'${s}'`).join(', ')})`,
+    )
     expect(sql).toContain('"Order"."reservationId" IS NOT NULL')
     expect(sql).toContain('res."venueId" = "Order"."venueId"')
     expect(sql).toContain(`res."depositStatus" = 'PAID' AND res."refundStatus" IS NULL AND res."depositAmount" > 0`)
@@ -1106,6 +1120,80 @@ describe('señal de cobro sobre una venta ya liberada que no quedó registrada (
     expect(fuente).toContain(`const accion = 'TERMINAL_PAYMENT_EVIDENCE_NOT_ACCREDITED_AFTER_RELEASE'`)
     expect([...casos.ACCIONES_DE_SENAL_SIN_REGISTRAR].sort()).toEqual(
       [...acciones, 'TERMINAL_PAYMENT_EVIDENCE_NOT_ACCREDITED_AFTER_RELEASE'].sort(),
+    )
+  })
+})
+
+describe('detector de abonos SPEI sin aplicar (Planes libres C2)', () => {
+  const abono = (extra: Record<string, unknown> = {}) => ({
+    id: 'dep-1',
+    venueId: 'venue',
+    montoCents: 54900,
+    bancoEmisor: '40012',
+    clave: 'ABC123',
+    fechaOperacion: new Date('2026-12-14T00:00:00Z'),
+    createdAt: new Date('2026-12-14T15:00:00Z'),
+    registradoEnIntentoId: null,
+    registradoEnPedidoId: 'ped-1',
+    ...extra,
+  })
+  const casoDeAbono = () => db.moneyAnomaly.createMany.mock.calls.find(([a]) => a.data[0]?.category === 'SPEI_SIN_APLICAR')?.[0]
+
+  it('un abono sin destino de más de 24 h abre su caso por abono, con su importe en pesos y su negocio', async () => {
+    responder({ abonos: [abono()] })
+    db.moneyAnomaly.createMany.mockResolvedValue({ count: 1 })
+
+    const r = await casos.abrirCasosPorDetectores([])
+
+    expect(r.abonosSinAplicar).toBe(1)
+    expect(casoDeAbono()).toEqual({
+      data: [
+        expect.objectContaining({
+          category: 'SPEI_SIN_APLICAR',
+          stripeEventId: 'spei-sin-aplicar:dep-1',
+          venueId: 'venue',
+          amount: '549.00',
+          expectedState: expect.objectContaining({ depositoId: 'dep-1', motivo: expect.stringContaining('devuélvelo') }),
+          observedState: expect.objectContaining({
+            bancoEmisor: '40012',
+            banco: 'BBVA MEXICO',
+            clave: 'ABC123',
+            fechaOperacion: '2026-12-14',
+          }),
+        }),
+      ],
+      skipDuplicates: true,
+    })
+  })
+
+  it('la consulta: sólo SIN_APLICAR de más de 24 h, los que ya tienen caso fuera ANTES del tope, en orden, con tope y SKIP LOCKED', async () => {
+    responder({})
+    await casos.abrirCasosPorDetectores([])
+    const llamada = db.$queryRawUnsafe.mock.calls.find(([q]) => String(q).includes('FROM "DepositoRecibido" d'))!
+    const sql = String(llamada[0])
+    expect(sql).toContain("d.destino = 'SIN_APLICAR'")
+    expect(sql).toContain(`d."createdAt" < (now() AT TIME ZONE 'utc') - interval '24 hours'`)
+    expect(sql).toContain('NOT EXISTS (SELECT 1 FROM "MoneyAnomaly" m WHERE m."stripeEventId" = $1 || d.id AND m.category = $2)')
+    expect(sql.indexOf('NOT EXISTS')).toBeLessThan(sql.indexOf('LIMIT'))
+    expect(sql).toContain('ORDER BY d."createdAt", d.id')
+    expect(sql).toContain(`LIMIT ${ABONOS_POR_CORRIDA}`)
+    expect(sql).toContain('FOR UPDATE OF d SKIP LOCKED')
+    expect(llamada.slice(1)).toEqual(['spei-sin-aplicar:', 'SPEI_SIN_APLICAR'])
+    expect(db.$executeRawUnsafe).toHaveBeenCalledWith(`SET LOCAL statement_timeout = ${LIMITE_DE_ABONOS_SIN_APLICAR_MS}`)
+  })
+
+  it('si llena el tope lo dice con 🚨; si falla, se reporta y no borra lo demás', async () => {
+    responder({ abonos: Array.from({ length: ABONOS_POR_CORRIDA }, (_, i) => abono({ id: `dep-${i}` })) })
+    db.moneyAnomaly.createMany.mockResolvedValue({ count: ABONOS_POR_CORRIDA })
+    await casos.abrirCasosPorDetectores([])
+    expect(error).toHaveBeenCalledWith(expect.stringContaining('🚨 [Casos de dinero] abonos SPEI sin aplicar'))
+
+    error.mockClear()
+    responder({ abonos: new Error('depósitos lentos') })
+    await expect(casos.abrirCasosPorDetectores([])).resolves.toEqual({ vigilante: 0, ...FUENTES_EN_CERO, abonosSinAplicar: undefined })
+    expect(error).toHaveBeenCalledWith(
+      '❌ [Casos de dinero] abonos SPEI sin aplicar',
+      expect.objectContaining({ error: 'depósitos lentos' }),
     )
   })
 })

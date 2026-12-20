@@ -7,7 +7,7 @@ import prisma from '../../utils/prismaClient'
 import { withDeadlockRetry } from '../../utils/serializableRetry'
 import { StaffRole, OrgRole, InvitationStatus, AuthMethod, Prisma } from '@prisma/client'
 import { esCuentaProvisional } from '../cuentaProvisional'
-import { acceptInvitation, exigirQueQuienInvitaSigaSiendoSuperadmin } from '../invitation.service'
+import { acceptInvitation, exigirQueQuienInvitaSigaSiendoSuperadmin, retenerSucursales } from '../invitation.service'
 import * as jwtService from '../../jwt.service'
 import logger from '@/config/logger'
 import { getPrimaryOrganizationId } from '../staffOrganization.service'
@@ -404,17 +404,19 @@ export async function loginWithGoogle(
           // Y con la MISMA sucursal, todavía en la organización que invitó: pudieron borrar el negocio o pasarlo a otra
           // (hz:be88a847:D1, Codex r1 #2 y r3 #1). KEY SHARE es el candado que de todos modos toma la llave foránea de la ficha:
           // tomado aquí, el traslado espera a que termine la aceptación y ve a la persona nueva.
-          const sigueViva = await tx.$queryRaw<{ id: string }[]>`
-          SELECT i."id" FROM "Invitation" i
+          const [viva] = await tx.$queryRaw<{ organizationId: string }[]>`
+          SELECT i."organizationId" FROM "Invitation" i
           JOIN "Venue" v ON v."id" = i."venueId" AND v."organizationId" = i."organizationId"
           WHERE i."id" = ${invitation.id} AND i."status" = 'PENDING' AND i."expiresAt" > NOW() AND i."venueId" = ${primaryVenueId}
           FOR UPDATE OF i FOR KEY SHARE OF v`
-          if (!sigueViva?.length) {
+          if (!viva) {
             throw new ConflictError('La invitación ya no está disponible. Pide que te la envíen de nuevo.', 'INVITATION_NOT_PENDING')
           }
+          // La organización de la fila YA bloqueada, no la leída antes: el traslado se lleva la invitación con el negocio (hz:f5c19a81:D1).
+          const { organizationId } = viva
           // Las sucursales se leen en cada intento: una lista de antes del cruce puede traer una que ya borraron.
           const venueIdsToAssign = aTodasLasSucursales
-            ? (await tx.venue.findMany({ where: { organizationId: invitation.organizationId }, select: { id: true } })).map(v => v.id)
+            ? (await retenerSucursales(tx, { organizationId, venueId: primaryVenueId, aTodas: true })).map(v => v.id)
             : [primaryVenueId]
           if (canAutoAccept) {
             await lockSeatCap(tx, venueIdsToAssign)
@@ -437,7 +439,7 @@ export async function loginWithGoogle(
           await tx.staffOrganization.create({
             data: {
               staffId: created.id,
-              organizationId: invitation.organizationId,
+              organizationId,
               role: orgRole,
               isPrimary: true,
               isActive: true,

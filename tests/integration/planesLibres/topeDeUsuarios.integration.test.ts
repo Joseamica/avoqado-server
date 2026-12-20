@@ -4,7 +4,14 @@
 import { StaffRole } from '@prisma/client'
 import prisma from '@/utils/prismaClient'
 import { getVenuePlanInfo } from '@/services/access/basePlan.service'
-import { getVenueSeatCap, SEAT_CAP_REACHED_CODE, topeDeUsuarios } from '@/services/access/seatCap.service'
+import {
+  FREE_TIER_SEAT_CAP,
+  getVenueSeatCap,
+  SEAT_CAP_REACHED_CODE,
+  topeDeUsuarios,
+  topeYContrato,
+} from '@/services/access/seatCap.service'
+import { getVenueSeatStatus } from '@/services/dashboard/seatReconciliation.service'
 import { inviteTeamMember } from '@/services/dashboard/team.dashboard.service'
 import { loginWithGoogle } from '@/services/dashboard/googleOAuth.service'
 import { acceptInvitation } from '@/services/invitation.service'
@@ -233,5 +240,46 @@ describe('igual que antes: una fila clásica PLAN_PRO gana a una cortesía nueva
     const info = await getVenuePlanInfo(venueId)
     expect(info.tier).toBe('PRO')
     expect(info).not.toHaveProperty('planId')
+  })
+})
+
+// Ola 12 (Codex b1d r12 #1): el tope que DECIDE (invitar, recortar, los cambios de plan del SUPERADMIN, que leen el de antes y el de
+// después) sale de una lectura completa del plan: el lector es estricto por omisión. Sólo lo que MUESTRA algo degrada (el estado del
+// equipo, la puerta de las funciones y las apps), como siempre: la cortesía que no se lee no cuenta.
+describe('ola 12 · el tope de usuarios es estricto salvo lo que sólo se muestra', () => {
+  const SIN_VERSION = 2_000_000_000 - (Number(stamp.slice(-6)) % 1_000_000)
+  const incompleta = { code: 'LECTURA_INCOMPLETA' }
+
+  it('una cortesía viva cuya versión no se lee: el tope, el de los cambios de plan y la invitación lanzan; lo que se muestra degrada', async () => {
+    const orgId = await organizacion()
+    const venueId = await sucursal(orgId)
+    const [dueña] = await equipo(venueId, [StaffRole.OWNER])
+    // Directo en la tabla (el escritor ya no la deja nacer) y con la marca que pondría su escritor.
+    await prisma.contratoLocal.create({
+      data: {
+        venueId,
+        tipo: 'CORTESIA',
+        planId: 'PRO',
+        ofertaNumero: SIN_VERSION,
+        featureCodes: [...REPARTO_V1.PRO],
+        seatCap: null,
+        startsAt: new Date(Date.now() - DIA),
+        endsAt: new Date(Date.now() + 5 * DIA),
+        inicioProcesadoEn: new Date(),
+      },
+    })
+    await prisma.venue.update({ where: { id: venueId }, data: { conContratosNuevos: true } })
+
+    await expect(planQueManda(venueId, new Date())).rejects.toMatchObject(incompleta)
+    await expect(getVenueSeatCap(venueId)).rejects.toMatchObject(incompleta)
+    await expect(topeDeUsuarios(venueId, new Date())).rejects.toMatchObject(incompleta)
+    await expect(topeYContrato(venueId, prisma)).rejects.toMatchObject(incompleta)
+    await expect(invitar(venueId, dueña.staffId, `${unico('x')}@test.mx`)).rejects.toMatchObject(incompleta)
+    expect(await prisma.invitation.count({ where: { organizationId: orgId } })).toBe(0)
+
+    // Lo que sólo se muestra: la cortesía que no se lee no cuenta (el tope de Gratis) y nada se cae.
+    expect(await getVenueSeatCap(venueId, prisma, undefined, { degradar: true })).toBe(FREE_TIER_SEAT_CAP)
+    expect((await getVenueSeatStatus(venueId)).cap).toBe(FREE_TIER_SEAT_CAP)
+    await expect(getVenuePlanInfo(venueId)).resolves.toMatchObject({ tier: 'FREE' })
   })
 })

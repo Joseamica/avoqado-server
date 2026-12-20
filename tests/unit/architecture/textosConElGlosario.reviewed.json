@@ -78,11 +78,6 @@
       "porque": "Instrucciones para el modelo del asistente, no texto de pantalla"
     },
     {
-      "archivo": "src/services/dashboard/inventory/market-benchmark.service.ts",
-      "texto": "Eres un analista de precios para restaurantes en ${}. PRODUCTO A EVALUAR: - Nombre: \"${}\" - Categoría: ${} - Moneda: ${} - Precio actual del establecimiento: ${",
-      "porque": "Instrucciones para el modelo del asistente, no texto de pantalla"
-    },
-    {
       "archivo": "src/services/dashboard/reservationSettings.service.ts",
       "texto": "Para cobrar por adelantado o pedir depósito en reservaciones necesitas conectar Stripe en Configuración › Integraciones. Mientras tanto elige «Pagar en el local",
       "porque": "Cita el botón «Pagar en el local» del DASHBOARD con sus palabras; cambia cuando cambie el botón"

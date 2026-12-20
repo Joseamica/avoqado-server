@@ -355,7 +355,8 @@ export async function backfillLegacyReferralCodes(venueId: string, venuePrefix: 
 
   while (true) {
     const batch = await prisma.customer.findMany({
-      where: { venueId, referralCode: null },
+      // hz:575c6f3a:D1: una ficha eliminada soltó su código a propósito; no se le da otro.
+      where: { venueId, referralCode: null, active: true },
       select: { id: true, firstName: true, lastName: true },
       take: BATCH_SIZE,
     })
@@ -370,7 +371,7 @@ export async function backfillLegacyReferralCodes(venueId: string, venuePrefix: 
       // Only while still code-less: «Activar código ahora» (or another backfill) may have given — and shared — a code
       // since this batch was read. Never overwrite it (Codex r2 #6, D28). A skipped row already left the null set.
       const { count } = await withDeadlockRetry(
-        tx => tx.customer.updateMany({ where: { id: c.id, referralCode: null }, data: { referralCode: code } }),
+        tx => tx.customer.updateMany({ where: { id: c.id, referralCode: null, active: true }, data: { referralCode: code } }),
         { etiqueta: 'backfillLegacyReferralCodes' },
       )
       if (count === 1) processed++

@@ -37,7 +37,9 @@ const EXPECTED_WRITES: Record<string, Partial<Record<ProductMutation, number>>> 
   'src/services/dashboard/productWizard.service.ts': { create: 1, update: 6, delete: 1 },
   'src/services/dashboard/venue.dashboard.service.ts': { deleteMany: 1 },
   // Rappi 2b (23-oct): el 2.º create es el producto «Envío» del venue (inactivo, sin inventario), tras el MISMO cerco del catálogo.
-  'src/services/delivery-channels/core/deliveryOrderIngestion.service.ts': { create: 2 },
+  // hz:a0119304:D1: el updateMany sólo pasa la clave SAT del «Envío» propio de 78102203 (correo) a 90101800; nunca `active`, y nunca en
+  // un producto agrupado ni ligado al catálogo maestro (dueño de esa clave): ambos van en su `where`.
+  'src/services/delivery-channels/core/deliveryOrderIngestion.service.ts': { create: 2, updateMany: 1 },
   // WHY: flag-only write on rows already FOR NO KEY UPDATE-locked; never `active` nor a catalog-governed field.
   'src/services/delivery-channels/core/deliveryReconciliation.service.ts': { sqlUpdate: 1 },
   // Negocios demo de ventas: el producto nace por createProduct; esto sólo prende el conteo de piezas (inventoryMethod, unit).

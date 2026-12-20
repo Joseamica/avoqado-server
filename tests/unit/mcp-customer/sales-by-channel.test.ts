@@ -23,7 +23,7 @@ jest.mock('@/mcp/guard', () => ({
 }))
 const mockRangoBloqueado = jest.fn().mockResolvedValue(false)
 jest.mock('@/services/dashboard/salesSummaryPlanRange', () => ({
-  RESPUESTA_RANGO_FUERA_DEL_PLAN: { message: 'El histórico de ventas requiere el plan Pro.' },
+  respuestaRangoFueraDelPlan: async () => ({ message: 'El histórico de ventas requiere el plan Pro.' }),
   rangoBloqueadoPorPlan: (...a: unknown[]) => mockRangoBloqueado(...a),
 }))
 jest.mock('@/utils/prismaClient', () => ({

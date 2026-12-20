@@ -33,9 +33,10 @@ import {
 import { computeStoredOrderTotal } from '../../shared/orderBalance'
 import { splitPaymentIvaByOrderRates } from '../../fiscal/ivaMath'
 import { grossByRateFromOrder, ordenParaIvaSelect, tasaDelRenglon, type OrdenParaIva } from '../../fiscal/ivaDeOrden'
+import { sqlOrigenEconomico } from '../../exchanges/exchangeMarks'
 import { type CobroDeLaOrden, type OtroCobro, repartir } from './repartoPorCobro'
 import { validarTasa } from './tasasDelEsquema'
-import { importePorPesoCents, importePorPesoViejoCents } from '../../shared/importePorPeso'
+import { importePorPesoViejoCents } from '../../shared/importePorPeso'
 
 // ============================================
 // Type Definitions
@@ -458,10 +459,12 @@ export const ORDEN_PARA_REPARTO_SELECT = {
   serviceChargeAmount: true,
   contratoDePrecio: true,
   status: true,
+  reservationId: true,
   items: {
     ...ordenParaIvaSelect.items,
     select: {
       ...ordenParaIvaSelect.items.select,
+      taxAmount: true,
       weightQuantity: true,
       modifiers: { select: { price: true, quantity: true } },
     },
@@ -513,57 +516,75 @@ export function ivaDelCobro(payment: { amount: Decimal; order: OrdenParaIva | nu
   return new Prisma.Decimal(splitPaymentIvaByOrderRates(centavos, grossByRateFromOrder(payment.order)).taxCents).div(100)
 }
 
-/**
- * Lo que el POS le cobró a UN renglón antes de descuentos (A1e, Codex r4-1): por peso, precio/kg × kilos redondeado al centavo
- * —la expresión de `order.tpv.service.ts:1738` y `order.mobile.service.ts:666`; ninguno la exporta—; por pieza, precio ×
- * cantidad; y los extras, por unidad × cantidad. Las ventas por peso guardan `quantity = 1` y los kilos en `weightQuantity`:
- * multiplicar por `quantity` cobraba un kilo entero ($116 por 0.5 kg). Lo usan la lista de la orden y los renglones de
- * categorías.
- */
-function importeDelRenglon(it: {
+/** Un renglón como está guardado: lo que hace falta para saber cuánto cobró. */
+type RenglonGuardado = {
   quantity: number
   unitPrice: Decimal | number
   weightQuantity?: Decimal | number | null
   total?: Decimal | number | null
   discountAmount?: Decimal | number | null
+  taxAmount?: Decimal | number | null
+  isCortesia?: boolean | null
+  orderPromotionId?: string | null
   modifiers?: Array<{ price: Decimal | number; quantity: number }>
-}): number {
-  const extras = (it.modifiers ?? []).reduce((s, m) => s + Number(m.price) * m.quantity, 0) * it.quantity
-  const base =
-    it.weightQuantity != null
-      ? basePorPesoCents({ ...it, weightQuantity: it.weightQuantity }, extras) / 100
-      : Number(it.unitPrice) * it.quantity
-  return base + extras
+}
+
+const centavos = (pesos: number) => Math.round(pesos * 100)
+
+const extrasGuardados = (it: RenglonGuardado) => (it.modifiers ?? []).reduce((s, m) => s + Number(m.price) * m.quantity, 0)
+
+/**
+ * La cuenta cobra extras que ningún renglón trae en su `total`: su subtotal es mayor que la suma de ellos. Sólo pasa en las que abrió la
+ * llegada de una reserva ANTES de hz:e0a0a18d:D2 (cada renglón guardaba su servicio, y sus extras iban al subtotal ya multiplicados por
+ * todos los lugares) mientras nadie la recalcule. Quien después guarda, quita o regala un renglón reescribe el subtotal como la suma de
+ * los `total`, y desde ahí la cuenta cobra eso. Las nuevas guardan el renglón con sus extras y aquí dan `false`.
+ * Se le pregunta a la cuenta y no al renglón: por sus números, un producto por peso o uno que bajó de precio se confundían con el original
+ * (Codex r4 y r5).
+ */
+function cobraExtrasAparte(
+  o: { reservationId: string | null; subtotal: Decimal | number } | null,
+  renglones: Array<{ total?: Decimal | number | null }>,
+): boolean {
+  return !!o?.reservationId && centavos(Number(o.subtotal)) > renglones.reduce((s, it) => s + centavos(Number(it.total ?? 0)), 0)
 }
 
 /**
- * El renglón por peso como lo cobró SU escritor (Parte 2, 1-nov): la cuenta vieja del SERVIDOR (ventas hasta el 1-nov, la TPV) y
- * la de las apps (el SERVIDOR móvil desde el 1-nov) casi siempre coinciden; cuando difieren por un centavo manda la que PRUEBA lo
- * guardado —`total − extras` (escritor normal) o `total + descuento − extras` (cortesía con total 0, promoción con total neto)—
- * y, si nada lo prueba, la vieja. Así una venta vieja da EXACTO lo de antes y una nueva, lo cobrado.
+ * Lo que valía UN renglón antes de descuentos según su `total`, que es lo que cobra la cuenta; `null` si no lo guardó. Casi todos los
+ * escritores lo guardan bruto. Lo que quedó fuera se le suma:
+ * - la pieza de combo y la cortesía en $0 lo guardan neto de su descuento (igual que los lee la póliza, `ivaDeOrden.ts`);
+ * - si la cuenta cobra extras aparte (`cobraExtrasAparte`), los del renglón que guardó sólo su servicio. El de $0 pagado con paquete ya
+ *   los trae en su total.
  */
-function basePorPesoCents(
-  it: {
-    unitPrice: Decimal | number
-    weightQuantity: Decimal | number
-    total?: Decimal | number | null
-    discountAmount?: Decimal | number | null
-  },
-  extrasPesos: number,
-): number {
-  const precio = Number(it.unitPrice)
-  const kg = Number(it.weightQuantity)
-  const vieja = importePorPesoViejoCents(precio, kg)
-  const apps = importePorPesoCents(precio, kg)
-  if (vieja === apps || it.total == null) return vieja
-  const centavos = (n: number) => Math.round(n * 100)
-  const total = centavos(Number(it.total))
-  const extras = centavos(extrasPesos)
-  for (const guardado of [total - extras, total + centavos(Number(it.discountAmount ?? 0)) - extras]) {
-    if (guardado === apps) return apps
-    if (guardado === vieja) return vieja
-  }
-  return vieja
+function segunSuTotal(it: RenglonGuardado, extrasAparte: boolean): number | null {
+  if (it.total == null) return null
+  const total = Number(it.total)
+  const yaDescontado = it.orderPromotionId || total === 0 ? Number(it.discountAmount ?? 0) : 0
+  const sinSusExtras = extrasAparte && centavos(total) === centavos(Number(it.unitPrice) * it.quantity)
+  return total + yaDescontado + (sinSusExtras ? extrasGuardados(it) : 0)
+}
+
+/** El importe de UN renglón según su PRECIO: por peso, precio/kg × kilos al centavo (`quantity` es 1); por pieza, precio × cantidad; y los extras. */
+function importePorPrecio(it: RenglonGuardado): number {
+  const base =
+    it.weightQuantity != null
+      ? importePorPesoViejoCents(Number(it.unitPrice), Number(it.weightQuantity)) / 100
+      : Number(it.unitPrice) * it.quantity
+  return base + extrasGuardados(it) * it.quantity
+}
+
+/**
+ * Lo que el POS le cobró a UN renglón antes de descuentos. Lo usan la lista de la orden y los renglones de categorías.
+ *
+ * 🔴 hz:b315a89d:D4: manda su `total`, no su precio. Cuando el dueño cambia el precio de un producto y la terminal vuelve a guardar ese
+ * renglón en una cuenta abierta, `quantity` y `total` se actualizan y `unitPrice` se queda (2 × $100 más una de $120 son $320; por precio
+ * comisionaba $300). Comparar los dos para decidir cuál creer fallaba cuando la diferencia coincidía con un extra o un descuento.
+ *
+ * Por precio sólo lo que su `total` no puede decir: no lo guardó, trae IVA aparte (renglón de otro sistema; Avoqado guarda 0) o es un combo
+ * regalado, que ya perdió lo que le descontaba la promoción.
+ */
+function importeDelRenglon(it: RenglonGuardado, extrasAparte: boolean): number {
+  const porTotal = segunSuTotal(it, extrasAparte)
+  return porTotal == null || Number(it.taxAmount ?? 0) > 0 || (it.isCortesia && it.orderPromotionId) ? importePorPrecio(it) : porTotal
 }
 
 /**
@@ -581,28 +602,33 @@ function basePorPesoCents(
  */
 export function listaDeLaOrden(order: OrdenParaReparto, config: { includeTax: boolean }): number {
   const renglones = order.items ?? []
-  const lista = (renglones.length ? renglones.reduce((s, it) => s.plus(importeDelRenglon(it)), CERO) : dec(order.subtotal)).plus(
+  const extrasAparte = cobraExtrasAparte(order, renglones)
+  const importe = (it: RenglonGuardado) => importeDelRenglon(it, extrasAparte)
+  const lista = (renglones.length ? renglones.reduce((s, it) => s.plus(importe(it)), CERO) : dec(order.subtotal)).plus(
     dec(order.serviceChargeAmount),
   )
   const pesos = (n: Prisma.Decimal) => n.toDecimalPlaces(2, Prisma.Decimal.ROUND_HALF_UP).toNumber()
   if (!precioTraeIva(order)) return pesos(config.includeTax ? lista.plus(dec(order.taxAmount)) : lista)
   if (config.includeTax) return pesos(lista)
-  const centavos = lista.mul(100).toDecimalPlaces(0, Prisma.Decimal.ROUND_HALF_UP).toNumber()
+  const listaEnCentavos = lista.mul(100).toDecimalPlaces(0, Prisma.Decimal.ROUND_HALF_UP).toNumber()
   const antesDeDescuentos: OrdenParaIva = {
     // Sin renglones, la venta de importe libre de la cabecera va al 16 %, como en la póliza.
     total: pesos(lista),
     discountAmount: 0,
     items: renglones.map(it => ({
       ...it,
-      total: importeDelRenglon(it),
+      total: importe(it),
       discountAmount: 0,
       isCortesia: false,
       orderPromotionId: null,
     })),
     serviceCharges: order.serviceCharges,
   }
-  return splitPaymentIvaByOrderRates(centavos, grossByRateFromOrder(antesDeDescuentos)).netCents / 100
+  return splitPaymentIvaByOrderRates(listaEnCentavos, grossByRateFromOrder(antesDeDescuentos)).netCents / 100
 }
+
+/** Otro cobro de la orden, ya sin lo que sus devoluciones volvieron a deber (`reabierto`). */
+export type OtroDeLaOrden = OtroCobro & { id: string; reabierto: Prisma.Decimal }
 
 /**
  * Los OTROS cobros confirmados de la orden que se ven AHORA, con lo que ya recibió cada uno de ESTE esquema: sus filas no
@@ -613,43 +639,68 @@ export function listaDeLaOrden(order: OrdenParaReparto, config: { includeTax: bo
  * ve al primero, sea cual sea la fecha de cada uno (Codex plan r2, el riesgo de A1b: ordenar por `createdAt` dejaba que dos
  * cobros confirmados al revés de sus fechas se llevaran cada uno 0.02 de un descuento de 0.03). Sin `take`: truncar
  * cambiaría dinero, y son los cobros de UNA orden.
+ *
+ * 🔴 hz:b315a89d:D3: lo que una devolución volvió a deber (`Payment.reopenedAmount`, D19: un abono devuelto con la cuenta abierta) ya no
+ * está cobrado. Se resta del monto del cobro (`reabierto` dice cuánto) y, con las filas del reverso de ESA devolución, de su base y de su
+ * descuento. Antes el abono devuelto seguía contando entero: $100 con $50 devueltos y $100 cobrados comisionaban $50. Una devolución que no
+ * reabre (un artículo, una venta ya cubierta) no resta nada aquí.
  */
 export async function otrosCobros(
   db: Prisma.TransactionClient,
   payment: { id: string; venueId: string; orderId: string | null },
   configId: string,
-): Promise<Array<OtroCobro & { id: string }>> {
+): Promise<OtroDeLaOrden[]> {
   if (!payment.orderId) return []
   const filas = await db.$queryRaw<
-    Array<{ id: string; monto: Prisma.Decimal; registrado: boolean; base: Prisma.Decimal; descuento: Prisma.Decimal }>
+    Array<{
+      id: string
+      monto: Prisma.Decimal
+      reabierto: Prisma.Decimal
+      registrado: boolean
+      base: Prisma.Decimal
+      descuento: Prisma.Decimal
+    }>
   >(Prisma.sql`
-    WITH otros_de_la_orden AS (
-      SELECT p.id, p.amount AS monto FROM "Payment" p
+    WITH reabre AS (
+      SELECT p.id, ${sqlOrigenEconomico('p')} AS cobro, COALESCE(p."reopenedAmount", 0) AS monto FROM "Payment" p
+      WHERE p."venueId" = ${payment.venueId} AND p."orderId" = ${payment.orderId}
+        -- La que sólo reabre propina también: su reverso se lleva una parte del descuento de ese cobro.
+        AND p.status = 'COMPLETED' AND p.type = 'REFUND' AND (p."reopenedAmount" > 0 OR p."reopenedTipAmount" > 0)
+    ),
+    otros_de_la_orden AS (
+      SELECT p.id, p.amount AS monto, COALESCE((SELECT SUM(r.monto) FROM reabre r WHERE r.cobro = p.id), 0) AS reabierto
+      FROM "Payment" p
       WHERE p."venueId" = ${payment.venueId} AND p."orderId" = ${payment.orderId} AND p.id <> ${payment.id}
         AND p.status = 'COMPLETED' AND (p.type IS NULL OR p.type NOT IN ('REFUND', 'TEST'))
     ),
+    -- Cada cobro con sus propias filas y las del reverso de lo que volvió a deber (que son negativas).
+    sus_filas AS (
+      SELECT id AS cobro, id AS fila FROM otros_de_la_orden
+      UNION ALL
+      SELECT cobro, id FROM reabre
+    ),
     registrado AS (
-      SELECT cc."paymentId" AS id, cc."baseAmount" - cc."tipAmount" AS base, cc."discountAmount" AS descuento
-      FROM "CommissionCalculation" cc
+      SELECT f.cobro AS id, f.cobro = f.fila AS original, cc."baseAmount" - cc."tipAmount" AS base, cc."discountAmount" AS descuento
+      FROM sus_filas f JOIN "CommissionCalculation" cc ON cc."paymentId" = f.fila
       WHERE cc."venueId" = ${payment.venueId} AND cc."configId" = ${configId} AND cc."voidedAt" IS NULL
-        AND cc."paymentId" IN (SELECT id FROM otros_de_la_orden)
       UNION ALL
       -- Al centavo, como lo guardaría el worker (Decimal(10,2)): un snapshot viejo trae binario (32.40000000000001). A6 F2.
-      SELECT e."paymentId",
+      SELECT f.cobro, f.cobro = f.fila,
              ROUND((e.payload->>'baseAmount')::numeric, 2) - COALESCE(ROUND((e.payload->>'tipAmount')::numeric, 2), 0),
              COALESCE(ROUND((e.payload->>'discountAmount')::numeric, 2), 0)
-      FROM "PaymentEffect" e
+      FROM sus_filas f JOIN "PaymentEffect" e ON e."paymentId" = f.fila
       WHERE e."venueId" = ${payment.venueId} AND e.kind = 'COMMISSION' AND e.status IN ('PENDING', 'PROCESSING', 'DEAD_LETTER')
-        AND e.payload->>'configId' = ${configId} AND e."paymentId" IN (SELECT id FROM otros_de_la_orden)
+        AND e.payload->>'configId' = ${configId}
     )
-    SELECT o.id, o.monto, COUNT(r.id) > 0 AS registrado,
-           COALESCE(SUM(r.base), 0) AS base, COALESCE(SUM(r.descuento), 0) AS descuento
+    SELECT o.id, o.monto - o.reabierto AS monto, o.reabierto, COUNT(*) FILTER (WHERE r.original) > 0 AS registrado,
+           GREATEST(COALESCE(SUM(r.base), 0), 0) AS base, GREATEST(COALESCE(SUM(r.descuento), 0), 0) AS descuento
     FROM otros_de_la_orden o LEFT JOIN registrado r ON r.id = o.id
-    GROUP BY o.id, o.monto
+    GROUP BY o.id, o.monto, o.reabierto
   `)
   return filas.map(f => ({
     id: f.id,
     monto: dec(f.monto),
+    reabierto: dec(f.reabierto),
     base: f.registrado ? dec(f.base) : null,
     descuento: f.registrado ? dec(f.descuento) : null,
   }))
@@ -895,25 +946,6 @@ export async function findActiveCommissionConfigs(
   return orgConfigs.map(c => ({ ...c, roleRates: c.roleRates as RoleRates | null, tiers: c.tiers as CommissionTierData[] }))
 }
 
-/**
- * ¿El importe de lista del renglón (`importeDelRenglon`: precio × cantidad + extras) es el que guardó su `total`? (Codex r5)
- * Vale cualquiera de las formas reales, al centavo: bruto (Mostrador), sin extras (los escritores que no los suman al `total`),
- * neto de su descuento (cortesía de Mesas en $0, pieza de combo) o neto y sin extras.
- */
-function renglonCuadraConSuTotal(it: Parameters<typeof importeDelRenglon>[0] & { isCortesia?: boolean | null }): boolean {
-  // na741eab: una cortesía no entra al reparto de las filas de cuenta (se re-derivan sin lo regalado) y su base sale de lo que
-  // cobró (`loadOrderCommissionLines`), no del precio × cantidad: cuadra en cualquiera de sus formas (la de Mesas con un combo es total
-  // 0 y un regalo NETO de su promoción, que ninguna de las de abajo reconoce).
-  if (it.isCortesia) return true
-  if (it.total == null) return false
-  const c = (n: number) => Math.round(n * 100)
-  const bruto = c(importeDelRenglon(it))
-  const extras = c((it.modifiers ?? []).reduce((s, m) => s + Number(m.price) * m.quantity, 0) * it.quantity)
-  const descuento = c(Number(it.discountAmount ?? 0))
-  const total = c(Number(it.total))
-  return [bruto, bruto - extras, bruto - descuento, bruto - extras - descuento].some(v => Math.abs(v - total) <= 1)
-}
-
 /** Un renglón de la orden con su id y sus piezas. */
 export type RenglonDeComision = OrderLineForCommission & { id: string; piezas: number }
 /** La orden ya leída, con su descuento de ORDEN separado del de renglón. */
@@ -978,23 +1010,29 @@ export async function loadOrderCommissionLines(orderId: string, db: Prisma.Trans
         quantity: true,
         unitPrice: true,
         weightQuantity: true,
-        // Parte 2: el renglón por peso se lee con la cuenta que prueba lo guardado (`basePorPesoCents`).
+        // D4: lo que cobró el renglón (`importeDelRenglon`).
         total: true,
         taxAmount: true,
         discountAmount: true,
         isCortesia: true,
+        // Una pieza de combo guarda su `total` neto.
+        orderPromotionId: true,
         // Final-fix I1: la tasa del renglón es la de la póliza (sello > tratamiento del producto > 16 %).
         ivaTratamiento: true,
         modifiers: { select: { price: true, quantity: true } },
         product: { select: { categoryId: true, taxRate: true, ivaTratamiento: true } },
       },
     }),
-    db.order.findUnique({ where: { id: orderId }, select: { discountAmount: true, contratoDePrecio: true, taxAmount: true } }),
+    db.order.findUnique({
+      where: { id: orderId },
+      select: { subtotal: true, discountAmount: true, contratoDePrecio: true, taxAmount: true, reservationId: true },
+    }),
   ])
+  const extrasAparte = cobraExtrasAparte(order, orderItems)
 
   const lines: RenglonDeComision[] = orderItems.map(item => {
     // A1e: el renglón como lo cobró el POS: kilos en la venta por peso y extras con precio (Codex r4-1).
-    const gross = importeDelRenglon(item)
+    const gross = importeDelRenglon(item, extrasAparte)
     return {
       id: item.id,
       piezas: item.quantity,
@@ -1012,9 +1050,14 @@ export async function loadOrderCommissionLines(orderId: string, db: Prisma.Trans
     }
   })
 
-  // Codex r5: las filas reparten sobre los `total` guardados y esta base parte del precio × cantidad. Si algún renglón no cuadra
-  // (p. ej. precio cambiado a media cuenta: `total` nuevo, `unitPrice` viejo), la regla de siempre.
-  const filasLegibles = filas.length <= TOPE_DE_FILAS && orderItems.every(renglonCuadraConSuTotal) ? filas : null
+  // Codex r5: las filas reparten sobre los `total` guardados. Si el importe de algún renglón no cuadra con el suyo (sin `total`, o con
+  // IVA aparte), la regla de siempre. Una cortesía no entra a ese reparto (na741eab): cuadra siempre.
+  const cuadra = (it: RenglonGuardado, gross: number) => {
+    const porTotal = segunSuTotal(it, extrasAparte)
+    return it.isCortesia || (porTotal != null && Math.abs(centavos(gross) - centavos(porTotal)) <= 1)
+  }
+  const legibles = filas.length <= TOPE_DE_FILAS && orderItems.every((it, i) => cuadra(it, lines[i].gross))
+  const filasLegibles = legibles ? filas : null
   const cabecera = decimalToNumber(order?.discountAmount)
 
   return {

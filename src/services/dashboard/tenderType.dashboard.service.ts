@@ -24,15 +24,17 @@ import { WHERE_PAYMENT_IS_NOT_EXCHANGE_CREDIT } from '../exchanges/exchangeMarks
  *   offline replays must always resolve their reference).
  */
 
-import { OrderSource, PaymentFundsFlow, PaymentMethod, Prisma, TenderSection } from '@prisma/client'
+import { DeliveryProvider, OrderSource, PaymentFundsFlow, PaymentMethod, Prisma, TenderSection } from '@prisma/client'
 import prisma from '../../utils/prismaClient'
 import { BadRequestError, ConflictError, NotFoundError } from '../../errors/AppError'
 import { logAction } from './activity-log.service'
 import { esMedioDeSaldoAFavor } from '../fiscal/fiscalScope'
+import { claveSatDelTipo } from '../fiscal/formaDePagoGanadora'
 import { parseDbDateRange } from '../../utils/datetime'
 import { HORA_DE_CORTE } from '../../utils/diaDeNegocio'
 import { GiftCardError } from '../giftCards/giftCardErrors'
 import { isExchangeCreditTenderKind } from '../exchanges/exchangePredicates'
+import { deliveryTenderLabel } from '../delivery-channels/core/deliveryTenderLabels'
 import {
   RESERVATION_PREPAYMENT_TENDER_NOT_ALLOWED,
   isReservationPrepaymentTenderKind,
@@ -141,6 +143,14 @@ function validateSatFormaPago(code: string | null | undefined): void {
   }
 }
 
+/** hz:e1c9f36f:D4: con la 31 el cliente le pagó a un intermediario; lo que entra al cajón lo cobró el negocio y se factura con otra forma. */
+function validateIntermediario(countsAsPhysicalCash: boolean | undefined, satFormaPago: string | null | undefined): void {
+  if (countsAsPhysicalCash && satFormaPago === '31')
+    throw new BadRequestError(
+      '«31 — Intermediario de pagos» es para lo que tu cliente le paga a la app. Si ese dinero entra a tu cajón, elige «01 — Efectivo» u otra forma del SAT.',
+    )
+}
+
 function validateCommission(percent: number | null | undefined): void {
   if (percent == null) return
   if (typeof percent !== 'number' || Number.isNaN(percent) || percent < 0 || percent > 100) {
@@ -211,10 +221,11 @@ export async function ensureSystemTenderTypes(venueId: string): Promise<void> {
 /** Venue catalog, lazily seeded. Stable order: section → displayOrder → createdAt → id. */
 export async function listTenderTypes(venueId: string) {
   await ensureSystemTenderTypes(venueId)
-  return prisma.venueTenderType.findMany({
+  const tipos = await prisma.venueTenderType.findMany({
     where: { venueId },
     orderBy: [{ posSection: 'asc' }, { displayOrder: 'asc' }, { createdAt: 'asc' }, { id: 'asc' }],
   })
+  return tipos.map(t => ({ ...t, satFormaPago: claveSatDelTipo(t) }))
 }
 
 export async function createTenderType(venueId: string, input: CreateTenderTypeInput, performedBy?: string) {
@@ -222,6 +233,7 @@ export async function createTenderType(venueId: string, input: CreateTenderTypeI
   if (!name) throw new BadRequestError('El nombre de la forma de pago es requerido.')
   if (name.length > 80) throw new BadRequestError('El nombre de la forma de pago no puede exceder 80 caracteres.')
   validateSatFormaPago(input.satFormaPago)
+  validateIntermediario(input.countsAsPhysicalCash, input.satFormaPago)
   validateCommission(input.commissionPercent)
 
   const normalizedName = normalizeTenderName(name)
@@ -338,6 +350,19 @@ export async function updateTenderType(
       'Las formas de pago del sistema (Efectivo, Tarjetas, Transferencia) no se pueden renombrar ni cambiar su semántica de dinero. Crea una forma de pago personalizada si necesitas otro comportamiento.',
     )
   }
+  // hz:9509ef76:D3: la ingesta de un canal de delivery y el efectivo de Rappi en el POS encuentran su forma de pago
+  // por el NOMBRE. Renombrarla haría que el siguiente pedido cree otra «Rappi» sin comisión ni clave del SAT. Cuenta
+  // también una conexión pendiente o desconectada: al confirmarse o al reconectar se vuelve a buscar por el nombre, y una
+  // desconectada sigue recibiendo los pedidos ya aceptados.
+  if (input.name !== undefined && normalizeTenderName(input.name) !== existing.normalizedName) {
+    const canal = Object.values(DeliveryProvider).find(p => normalizeTenderName(deliveryTenderLabel(p)) === existing.normalizedName)
+    if (canal && (await prisma.deliveryChannelLink.findFirst({ where: { venueId, provider: canal }, select: { id: true } }))) {
+      throw new BadRequestError(
+        `«${existing.name}» es la forma de pago de tu conexión con ${deliveryTenderLabel(canal)}: con ella se registran sus pedidos, aunque la conexión esté pendiente o desconectada. Su nombre no se puede cambiar; su comisión y su clave del SAT sí.`,
+        'DELIVERY_TENDER_RENAME_NOT_ALLOWED',
+      )
+    }
+  }
 
   if (input.name !== undefined) {
     const name = input.name?.trim()
@@ -345,6 +370,11 @@ export async function updateTenderType(
     if (name.length > 80) throw new BadRequestError('El nombre de la forma de pago no puede exceder 80 caracteres.')
   }
   validateSatFormaPago(input.satFormaPago)
+  if (input.countsAsPhysicalCash !== undefined || input.satFormaPago !== undefined)
+    validateIntermediario(
+      input.countsAsPhysicalCash ?? existing.countsAsPhysicalCash,
+      input.satFormaPago === undefined ? existing.satFormaPago : input.satFormaPago,
+    )
   validateCommission(input.commissionPercent)
 
   const data: Prisma.VenueTenderTypeUpdateManyMutationInput = {}
@@ -612,29 +642,39 @@ export async function getTenderCommissionsReport(
   // `FAST`, y es justo donde más se usan los tipos propios. Filtrar por REGULAR mostraba
   // CERO en el caso más común (encontrado validando contra datos reales, no con mocks).
   const cobros = { type: { not: 'REFUND' as const } }
+  // Un renglón por TIPO, con su nombre de HOY, como el Resumen de ventas (D12.3): lo pagado dentro de Rappi/Uber guarda el cobro sin
+  // `tenderLabel` y el efectivo de Rappi sí lo guarda, así que agrupar por ese texto daba «Sin nombre» y partía el tipo (hz:9509ef76:D5).
   const conteos = await prisma.payment.groupBy({
-    by: ['tenderTypeId', 'tenderLabel'],
+    by: ['tenderTypeId'],
     where: { ...base, ...cobros },
     _count: { _all: true },
   })
   const grouped = await prisma.payment.groupBy({
-    by: ['tenderTypeId', 'tenderLabel'],
+    by: ['tenderTypeId'],
     where: {
       ...base,
       OR: [cobros, { type: 'REFUND', processorData: { path: ['provenance'], equals: 'PROVIDER_ADJUSTMENT' } }],
     },
     _sum: { tenderCommissionAmount: true, amount: true, tipAmount: true },
   })
-  const llave = (g: { tenderTypeId: string | null; tenderLabel: string | null }) => `${g.tenderTypeId}|${g.tenderLabel}`
-  const cobrosPorTipo = new Map(conteos.map(c => [llave(c), c._count._all]))
+  const ids = grouped.map(g => g.tenderTypeId as string)
+  const tipos = ids.length
+    ? await prisma.venueTenderType.findMany({
+        where: { venueId, id: { in: ids } },
+        select: { id: true, name: true },
+        take: ids.length,
+      })
+    : []
+  const nombrePorTipo = new Map(tipos.map(t => [t.id, t.name]))
+  const cobrosPorTipo = new Map(conteos.map(c => [c.tenderTypeId, c._count._all]))
 
   const rows: TenderCommissionRow[] = grouped.map(g => {
     const commission = Number(g._sum.tenderCommissionAmount ?? 0)
     const gross = Number(g._sum.amount ?? 0)
     return {
       tenderTypeId: g.tenderTypeId as string,
-      tenderLabel: g.tenderLabel ?? 'Sin nombre',
-      count: cobrosPorTipo.get(llave(g)) ?? 0,
+      tenderLabel: nombrePorTipo.get(g.tenderTypeId as string) ?? 'Sin nombre',
+      count: cobrosPorTipo.get(g.tenderTypeId) ?? 0,
       gross,
       commission,
       net: Number((gross - commission).toFixed(2)),

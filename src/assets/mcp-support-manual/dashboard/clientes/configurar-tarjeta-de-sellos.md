@@ -34,7 +34,6 @@ keywords:
   - actualiza estas cajas antes de guardar un combo
   - el combo no sale en la tienda en línea
   - este premio se canjea en la caja al cobrar
-  - los combos todavía no están disponibles
 ---
 
 ## Antes de empezar
@@ -45,7 +44,7 @@ El programa de lealtad es para los negocios que lo tienen incluido en su plan. N
 
 1. En *Clientes* › *Tarjeta digital*, en *Tu programa de sellos*, prende *Tarjeta de sellos activa*.
 2. Escribe los *Sellos para llenar la cartilla* y, en *Cómo se lee el premio*, el nombre del premio.
-3. En *¿Qué da sello?*, busca en *Productos, servicios o clases* y elige en *Categorías* lo que da sello. Vacías, toda venta con cliente da sello.
+3. En *¿Qué da sello?*, busca en *Productos, servicios o clases* y elige en *Categorías* lo que da sello. Vacías, da sello toda venta con cliente que cobre algo.
 4. En *Qué se gana*, elige *Un producto gratis*, *Un porcentaje* o *Un monto fijo*. Con porcentaje o monto, escribe cuánto.
 5. Con *Un producto gratis*, en *¿Qué se regala?* toca *Un producto* y búscalo, o *1 de una categoría* y elige la categoría.
 6. Toca *Guardar programa*: sale «Programa de sellos guardado».
@@ -60,4 +59,4 @@ El programa de lealtad es para los negocios que lo tienen incluido en su plan. N
 - Si el premio ya no se vende o no existe, sale «Ese producto ya no se vende: elige otro para que el premio se pueda canjear.» (o «Esa categoría ya no existe: …»). Elige otro y guarda.
 - Con algo elegido en *¿Qué da sello?* o *¿Qué se regala?* puede salir «N cajas todavía no aplican esta regla» con cada caja y su versión: regalan lo más caro y pueden anunciar un sello que no suma. Actualiza Android y Windows a la 2.25.70 o más nueva (iPad o iPhone aún no). Si no sabe cuáles, sale un aviso general.
 - Con «No se pudo guardar», la razón va debajo.
-- *Combo (varias partes)*: 2 a 5 partes juntas, sólo en la caja al cobrar (no en la tienda). Con «Los combos todavía no están disponibles», deja un premio de una parte. Con «Actualiza estas cajas antes de guardar un combo:», actualízalas.
+- *Combo (varias partes)*: 2 a 5 partes juntas, sólo en la caja al cobrar (no en la tienda). Con «Actualiza estas cajas antes de guardar un combo:», actualízalas a la 2.25.81 (iPad o iPhone aún no).

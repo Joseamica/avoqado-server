@@ -1,7 +1,10 @@
+import { Prisma } from '@prisma/client'
 import { getAll, getById, create, update, remove, duplicate } from '../../../../src/services/dashboard/permissionSet.service'
 import { prismaMock } from '../../../__helpers__/setup'
 import * as rangoEnLaSucursal from '../../../../src/services/access/rangoEnLaSucursal'
 import { BadRequestError, ConflictError, NotFoundError } from '../../../../src/errors/AppError'
+import { DEFAULT_PERMISSIONS, INDIVIDUAL_PERMISSIONS_BY_RESOURCE, resolvePermissions } from '../../../../src/lib/permissions'
+import { abrirComodines } from '../../../../src/lib/permisosDelRol'
 
 const mockPermissionSet = (overrides: Record<string, any> = {}) => ({
   id: 'ps-1',
@@ -237,6 +240,160 @@ describe('PermissionSet Service', () => {
       const [sql] = prismaMock.$queryRaw.mock.calls[0] as unknown as [TemplateStringsArray]
       expect(sql.join('?')).toContain('FOR UPDATE')
       expect(prismaMock.$queryRaw.mock.invocationCallOrder[0]).toBeLessThan(prismaMock.permissionSet.findFirst.mock.invocationCallOrder[0])
+    })
+  })
+
+  // hz:1c2e2347:D3: el editor de conjuntos prende y apaga juntas las casillas que se necesitan (como el de puestos). El SERVIDOR
+  // rechaza un guardado que DEJA una casilla sin lo que necesita y antes no estaba así; lo que ya venía así (los puestos de
+  // fábrica traen «Inicio» sin «Analítica») no bloquea.
+  describe('dependencias del editor (hz:1c2e2347:D3)', () => {
+    const conRango = () => prismaMock.staffVenue.findFirst.mockResolvedValue(null)
+
+    it('🔴 marcar «Entrar a Caja» sin «Procesar pagos»: «Recarga la página» y no se escribe', async () => {
+      conRango()
+      prismaMock.permissionSet.findFirst.mockResolvedValue(mockPermissionSet({ permissions: ['payments:read'] }))
+      const r = update(
+        'venue-1',
+        'ps-1',
+        { permissions: ['payments:read', 'cash-drawer:pos-section'], basePermissions: ['payments:read'] },
+        'OWNER' as any,
+      )
+      await expect(r).rejects.toBeInstanceOf(ConflictError)
+      await expect(r).rejects.toMatchObject({ code: 'EDITOR_DESACTUALIZADO' })
+      expect(prismaMock.permissionSet.update).not.toHaveBeenCalled()
+    })
+
+    it('marcarla junto con lo que necesita: se escribe', async () => {
+      conRango()
+      prismaMock.permissionSet.findFirst.mockResolvedValue(mockPermissionSet({ permissions: ['payments:read'] }))
+      prismaMock.permissionSet.update.mockResolvedValue(mockPermissionSet())
+      const lista = ['payments:read', 'payments:create', 'cash-drawer:pos-section']
+      await update('venue-1', 'ps-1', { permissions: lista, basePermissions: ['payments:read'] }, 'OWNER' as any)
+      expect((prismaMock.permissionSet.update.mock.calls[0][0] as any).data.permissions).toEqual(expect.arrayContaining(lista))
+    })
+
+    it('🔴 quitar «Ver pagos» dejando «Entrar a Pagos» marcada: «Recarga la página» y no se escribe', async () => {
+      conRango()
+      const guardada = ['payments:read', 'payments:pos-section']
+      prismaMock.permissionSet.findFirst.mockResolvedValue(mockPermissionSet({ permissions: guardada }))
+      const r = update('venue-1', 'ps-1', { permissions: ['payments:pos-section'], basePermissions: guardada }, 'OWNER' as any)
+      await expect(r).rejects.toMatchObject({ code: 'EDITOR_DESACTUALIZADO' })
+      expect(prismaMock.permissionSet.update).not.toHaveBeenCalled()
+    })
+
+    it('🔴 un comodín nuevo que concede algo sin su dependencia también se rechaza', async () => {
+      conRango()
+      prismaMock.permissionSet.findFirst.mockResolvedValue(mockPermissionSet({ permissions: ['menu:read'] }))
+      const r = update('venue-1', 'ps-1', { permissions: ['menu:read', 'area-tickets:*'], basePermissions: ['menu:read'] }, 'OWNER' as any)
+      await expect(r).rejects.toMatchObject({ code: 'EDITOR_DESACTUALIZADO' })
+    })
+
+    it('lo que ya venía sin su dependencia (como un puesto de fábrica) no bloquea al cambiar otra casilla', async () => {
+      conRango()
+      prismaMock.permissionSet.findFirst.mockResolvedValue(mockPermissionSet({ permissions: ['home:read'] }))
+      prismaMock.permissionSet.update.mockResolvedValue(mockPermissionSet())
+      await update('venue-1', 'ps-1', { permissions: ['home:read', 'menu:read'], basePermissions: ['home:read'] }, 'OWNER' as any)
+      expect(prismaMock.permissionSet.update).toHaveBeenCalled()
+    })
+
+    // hz:58b9ff48:D2: un conjunto es lista exacta, así que el editor abre cada nivel con sus dependencias YA marcadas (la plantilla
+    // cerrada). Se crea igual si llega con sus comodines o abierta en casillas, como la manda el panel.
+    const plantillaCerrada = (nivel: 'CASHIER' | 'MANAGER' | 'ADMIN') => [...resolvePermissions(DEFAULT_PERMISSIONS[nivel])]
+    const comoLaMandaElPanel = (nivel: 'CASHIER' | 'MANAGER' | 'ADMIN') => {
+      const casillas = new Set(Object.values(INDIVIDUAL_PERMISSIONS_BY_RESOURCE).flat())
+      return abrirComodines(plantillaCerrada(nivel)).filter(p => casillas.has(p))
+    }
+    it.each(['CASHIER', 'MANAGER', 'ADMIN'] as const)('crear la plantilla cerrada del nivel %s tal cual: se crea', async nivel => {
+      for (const permissions of [plantillaCerrada(nivel), comoLaMandaElPanel(nivel)]) {
+        prismaMock.permissionSet.count.mockResolvedValue(0)
+        prismaMock.permissionSet.create.mockResolvedValue(mockPermissionSet())
+        await create('venue-1', { name: 'Caja', permissions, nivel }, 'staff-1')
+        expect(prismaMock.permissionSet.create).toHaveBeenCalled()
+        prismaMock.permissionSet.create.mockClear()
+      }
+    })
+
+    // Codex r1 #3 (de D3) decía que la fábrica cruda trae huecos («Inicio» sin «Analítica»). Con lista exacta esa persona no podría
+    // usar «Inicio»: sólo la manda un panel de antes de D2, y recibe «Recarga la página».
+    it.each(['CASHIER', 'MANAGER', 'ADMIN'] as const)('🔴 crear la fábrica CRUDA del nivel %s: «Recarga la página»', async nivel => {
+      prismaMock.permissionSet.count.mockResolvedValue(0)
+      const r = create('venue-1', { name: 'Caja', permissions: [...DEFAULT_PERMISSIONS[nivel]], nivel }, 'staff-1')
+      await expect(r).rejects.toMatchObject({ code: 'EDITOR_DESACTUALIZADO' })
+      expect(prismaMock.permissionSet.create).not.toHaveBeenCalled()
+    })
+
+    it('🔴 crear desde un nivel con una casilla nueva sin lo que necesita: «Recarga la página» y no se crea', async () => {
+      prismaMock.permissionSet.count.mockResolvedValue(0)
+      const lista = [...DEFAULT_PERMISSIONS.CASHIER.filter(p => p !== 'payments:create'), 'cash-drawer:pos-section']
+      const r = create('venue-1', { name: 'Caja', permissions: lista, nivel: 'CASHIER' }, 'staff-1')
+      await expect(r).rejects.toMatchObject({ code: 'EDITOR_DESACTUALIZADO' })
+      expect(prismaMock.permissionSet.create).not.toHaveBeenCalled()
+    })
+
+    // Codex r1 #1: la lista de partida la pone el SERVIDOR con el nivel; el panel ya no la manda (no puede decir «ya venía así»).
+    it('🔴 una lista de partida inventada por quien llama no cuenta como «ya venía así»', async () => {
+      prismaMock.permissionSet.count.mockResolvedValue(0)
+      const lista = ['orders:read', 'cash-drawer:pos-section']
+      const r = create('venue-1', { name: 'Caja', permissions: lista, nivel: 'CASHIER', basePermissions: lista } as any, 'staff-1')
+      await expect(r).rejects.toMatchObject({ code: 'EDITOR_DESACTUALIZADO' })
+    })
+
+    // Codex r2 #1: un panel viejo (sin `nivel`) también se revisa. Sólo pasa lo que ya trae alguno de los niveles de fábrica del
+    // SERVIDOR (los huecos de fábrica), nunca algo que quien llama diga que «ya venía así».
+    it.each(['CASHIER', 'MANAGER', 'ADMIN'] as const)(
+      'un panel que no dice de qué nivel partió crea la plantilla cerrada del nivel %s tal cual',
+      async nivel => {
+        prismaMock.permissionSet.count.mockResolvedValue(0)
+        prismaMock.permissionSet.create.mockResolvedValue(mockPermissionSet())
+        await create('venue-1', { name: 'Caja', permissions: plantillaCerrada(nivel) }, 'staff-1')
+        expect(prismaMock.permissionSet.create).toHaveBeenCalled()
+      },
+    )
+
+    it.each(['CASHIER', 'MANAGER', 'ADMIN'] as const)(
+      '🔴 un panel que no dice de qué nivel partió, con la fábrica CRUDA de %s: «Recarga la página»',
+      async nivel => {
+        prismaMock.permissionSet.count.mockResolvedValue(0)
+        const r = create('venue-1', { name: 'Caja', permissions: [...DEFAULT_PERMISSIONS[nivel]] }, 'staff-1')
+        await expect(r).rejects.toMatchObject({ code: 'EDITOR_DESACTUALIZADO' })
+      },
+    )
+
+    it('🔴 un panel que no dice de qué nivel partió, con una casilla sin lo que necesita: «Recarga la página» y no se crea', async () => {
+      prismaMock.permissionSet.count.mockResolvedValue(0)
+      const r = create('venue-1', { name: 'Caja', permissions: ['orders:read', 'cash-drawer:pos-section'] }, 'staff-1')
+      await expect(r).rejects.toMatchObject({ code: 'EDITOR_DESACTUALIZADO' })
+      expect(prismaMock.permissionSet.create).not.toHaveBeenCalled()
+    })
+
+    // hz:58b9ff48:D1: «Enviar comandos masivos» ya no necesita «tpv-commands:bulk» (sin casilla, no se podía guardar) sino «Enviar
+    // comandos remotos», que su ruta también pide: sin ella, «Recarga la página»; con ella, se guarda.
+    it('«Enviar comandos masivos» se guarda con «Enviar comandos remotos» y sin ella no', async () => {
+      conRango()
+      prismaMock.permissionSet.findFirst.mockResolvedValue(mockPermissionSet({ permissions: ['tpv:read'] }))
+      prismaMock.permissionSet.update.mockResolvedValue(mockPermissionSet())
+      const sinMando = update(
+        'venue-1',
+        'ps-1',
+        { permissions: ['tpv:read', 'tpv:command:bulk'], basePermissions: ['tpv:read'] },
+        'OWNER' as any,
+      )
+      await expect(sinMando).rejects.toMatchObject({ code: 'EDITOR_DESACTUALIZADO' })
+      expect(prismaMock.permissionSet.update).not.toHaveBeenCalled()
+      await update(
+        'venue-1',
+        'ps-1',
+        { permissions: ['tpv:read', 'tpv:command', 'tpv:command:bulk'], basePermissions: ['tpv:read'] },
+        'OWNER' as any,
+      )
+      expect(prismaMock.permissionSet.update).toHaveBeenCalled()
+    })
+
+    it('cambiar sólo el nombre de un conjunto con una dependencia rota guardada no la revisa', async () => {
+      prismaMock.permissionSet.findFirst.mockResolvedValue(mockPermissionSet({ permissions: ['payments:pos-section'] }))
+      prismaMock.permissionSet.update.mockResolvedValue(mockPermissionSet())
+      await update('venue-1', 'ps-1', { name: 'Otro' }, 'OWNER' as any)
+      expect(prismaMock.permissionSet.update).toHaveBeenCalled()
     })
   })
 
@@ -498,5 +655,54 @@ describe('rango de quien usa el conjunto', () => {
       { staff: { active: true, venues: { some: { role: 'SUPERADMIN', active: true } } } },
     ])
     expect(prismaMock.permissionSet.update).toHaveBeenCalled()
+  })
+})
+
+// hz:58b9ff48:D4: un nombre que ya usa otro conjunto de la sucursal (índice único venueId + name) sale como 409 con su motivo,
+// no como un 500 «inesperado».
+describe('nombre repetido de un conjunto', () => {
+  const choque = () => new Prisma.PrismaClientKnownRequestError('Unique constraint failed', { code: 'P2002', clientVersion: 'test' })
+  const otroError = () => new Prisma.PrismaClientKnownRequestError('Record not found', { code: 'P2025', clientVersion: 'test' })
+  const datos = { name: 'Bar Lead', permissions: ['products:read'] }
+
+  it('🔴 crear con un nombre que ya existe: 409 NOMBRE_REPETIDO con el motivo en llano', async () => {
+    prismaMock.permissionSet.count.mockResolvedValue(0)
+    prismaMock.permissionSet.create.mockRejectedValue(choque())
+
+    const falla = await create('venue-1', datos, 'staff-1').catch(e => e)
+
+    expect(falla).toBeInstanceOf(ConflictError)
+    expect(falla.statusCode).toBe(409)
+    expect(falla.code).toBe('NOMBRE_REPETIDO')
+    expect(falla.message).toBe('Ya existe un conjunto de permisos con ese nombre. Elige otro.')
+  })
+
+  it('🔴 renombrar a un nombre que ya existe: 409 NOMBRE_REPETIDO', async () => {
+    prismaMock.permissionSet.findFirst.mockResolvedValue(mockPermissionSet())
+    prismaMock.permissionSet.update.mockRejectedValue(choque())
+
+    const falla = await update('venue-1', 'ps-1', { name: 'Shift Manager' }).catch(e => e)
+
+    expect(falla).toBeInstanceOf(ConflictError)
+    expect(falla.code).toBe('NOMBRE_REPETIDO')
+  })
+
+  it('🔴 duplicar con un nombre que ya existe: 409 NOMBRE_REPETIDO', async () => {
+    prismaMock.permissionSet.findFirst.mockResolvedValue(mockPermissionSet())
+    prismaMock.permissionSet.count.mockResolvedValue(1)
+    prismaMock.permissionSet.create.mockRejectedValue(choque())
+
+    const falla = await duplicate('venue-1', 'ps-1', 'Bar Lead', 'staff-1').catch(e => e)
+
+    expect(falla).toBeInstanceOf(ConflictError)
+    expect(falla.code).toBe('NOMBRE_REPETIDO')
+  })
+
+  it('cualquier otro error de la base sigue saliendo tal cual (no se disfraza de nombre repetido)', async () => {
+    prismaMock.permissionSet.count.mockResolvedValue(0)
+    const raro = otroError()
+    prismaMock.permissionSet.create.mockRejectedValue(raro)
+
+    await expect(create('venue-1', datos, 'staff-1')).rejects.toBe(raro)
   })
 })

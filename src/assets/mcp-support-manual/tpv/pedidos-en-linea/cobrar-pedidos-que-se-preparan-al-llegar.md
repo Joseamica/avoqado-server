@@ -10,7 +10,7 @@ requiredPermissions:
 money: true
 versionMin: 2.22.7
 sourceRepo: avoqado-tpv
-sourceRef: 46c884f2054a9116393fcba7163d789b9fe60237
+sourceRef: bc108f762d69eee03f7ce96fec0f67e9f3d3eeaa
 deviceTested: 2026-12-16
 keywords:
   - se prepara al llegar

@@ -7,7 +7,7 @@ task: imprimir-y-reimprimir-recibo
 requiredPermissions: []
 versionMin: 2.25.25
 sourceRepo: avoqado-android
-sourceRef: d126be170ecc03da5ed13994eeafd7126d97f33b
+sourceRef: 02776b67be619efa5bb2d06a13aab9499db2dfb6
 keywords:
   - imprimir recibo
   - reimprimir ticket
@@ -27,6 +27,8 @@ keywords:
   - el ticket no trae los productos
   - el ticket sólo dice descuento
   - nombre del descuento en el ticket
+  - el paquete sale desarmado en el ticket
+  - precio del combo en el ticket
 ---
 
 ## Pasos
@@ -50,4 +52,5 @@ keywords:
 - Antes de la 2.25.81, el ticket de una cuenta cobrada desde *Cuentas* dice «Saldo pendiente» aunque haya internet: actualiza el POS, y mientras tanto imprímelo desde *Cuentas* (paso 4).
 - *Imprimir ticket de la venta* no sale si la venta tuvo una devolución o se cobró de más. Si sale «Esta venta cambió después de cobrarse. Imprime el ticket de cada cobro.», usa los botones de cada cobro.
 - El ticket completo reimpreso no trae cuánto recibiste ni el cambio: ese dato sólo sale en el que se imprime al cobrar.
-- Desde la 2.25.81, el ticket dice el nombre de cada descuento («Buen Fin»), del premio («Premio: Bebida + Flan») o «Cortesía». El cliente lee el nombre que le puso el dueño o, si el descuento se puso a mano, lo que se escribió en «Nombre (opcional)»: no pongas ahí notas internas. El motivo de una cortesía nunca sale. Si dice sólo «Descuento», no tenía nombre o los importes por nombre no sumaban exacto: el total cobrado es el correcto.
+- Desde la 2.25.81, el ticket dice el nombre de cada descuento («Buen Fin»), del premio («Premio: Bebida + Flan») o «Cortesía». El cliente lee el nombre que le puso el dueño o, si el descuento se puso a mano, lo que se escribió en «Nombre (opcional)»: no pongas ahí notas internas. El motivo de una cortesía nunca sale. Si dice sólo «Descuento», no tenía nombre, se puso a mano en una venta de antes de mediados de diciembre de 2026 (aunque le hayan escrito nombre) o los importes no sumaban exacto: el total cobrado es el correcto.
+- Desde la 2.25.81, un paquete sale en la cuenta impresa de la mesa y en el ticket reimpreso con su nombre y su precio, y debajo sus productos sin precio (el regalado dice «(Cortesía)»). En versiones anteriores cada producto sale con una parte del precio del paquete: el total es el mismo.

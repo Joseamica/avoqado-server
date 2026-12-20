@@ -246,3 +246,37 @@ describe('carreras reales (dos conexiones)', () => {
     expect(await activos(venueId)).toBe(4)
   }, 30_000)
 })
+
+// Ola 11 (Codex b1d r11 #2): con un contrato vivo cuya versión no se puede leer, quien escribe el tier o recorta el equipo no decide con
+// esa lectura: lanza LECTURA_INCOMPLETA y no escribe nada (quien lo llama lo repite después).
+describe('ola 11 · ni el tier ni el recorte con una lectura incompleta', () => {
+  const SIN_VERSION = 2_000_000_000 - 2 - (Number(stamp.slice(-6)) % 1_000_000)
+  /** Un negocio marcado, con la copia en PRO y una cortesía sin tope viva que nombra una versión que no existe. */
+  async function conCortesiaIlegible() {
+    const { venueId } = await negocio()
+    await prisma.contratoLocal.create({
+      data: {
+        ...contrato(venueId, { tipo: 'CORTESIA', ofertaNumero: SIN_VERSION, seatCap: null }),
+        startsAt: new Date(Date.now() - DIA),
+        inicioProcesadoEn: new Date(),
+      },
+    })
+    await prisma.venue.update({ where: { id: venueId }, data: { conContratosNuevos: true, planTier: 'PRO' } })
+    return venueId
+  }
+  const incompleta = { code: 'LECTURA_INCOMPLETA' }
+
+  it('crear otro contrato (su sincronización del tier) lanza y no escribe ni el contrato ni el tier', async () => {
+    const venueId = await conCortesiaIlegible()
+    await expect(crear(contrato(venueId, { tipo: 'PREPAGO', startsAt: new Date(Date.now() + DIA) }))).rejects.toMatchObject(incompleta)
+    expect(await prisma.contratoLocal.count({ where: { venueId } })).toBe(1)
+    expect((await prisma.venue.findUniqueOrThrow({ where: { id: venueId } })).planTier).toBe('PRO')
+  })
+
+  it('el recorte del equipo lanza y no apaga a nadie', async () => {
+    const venueId = await conCortesiaIlegible()
+    await equipo(venueId, [StaffRole.OWNER, StaffRole.WAITER, StaffRole.WAITER, StaffRole.CASHIER]) // con Gratis sobrarían 2
+    await expect(executeSeatReconciliation(venueId)).rejects.toMatchObject(incompleta)
+    expect(await activos(venueId)).toBe(4)
+  })
+})

@@ -29,7 +29,7 @@ describe('GET /public/venues/:venueSlug/wallet/google/:customerId', () => {
   beforeEach(() => {
     jest.clearAllMocks()
     prismaMock.venue.findFirst.mockResolvedValue({ id: 'v1', name: 'Testarudo Café' } as any)
-    prismaMock.customer.findFirst.mockResolvedValue({ id: 'c1' } as any)
+    prismaMock.customer.findFirst.mockResolvedValue({ id: 'c1', active: true, juntadaConId: null } as any)
     jwtMock.mockResolvedValue({ jwt: 'JWT-FALSO', passId: 'wp1' })
   })
 

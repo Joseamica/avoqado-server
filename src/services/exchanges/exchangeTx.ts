@@ -17,7 +17,7 @@ import { sincronizarRepartos } from '../shared/repartoDescuentoTx'
 import { assertRefundableLines, assertPromotionLineFullQuantity, bloquearCobroParaReembolso } from '../dashboard/refund.dashboard.service'
 import type { AbonarSaldoAFavor, RefundMoneySemantics } from '../dashboard/refund.dashboard.service'
 import { writeRefundInTx } from '../shared/writeRefundInTx'
-import { anotarRegresoEnTx, faltaPorReponerEnTx, quedaTodaDevueltaEnTx } from '../inventory/reponerLoQueFalta'
+import { anotarRegresoEnTx, enElAlmacen, faltaPorReponerEnTx, quedaTodaDevueltaEnTx } from '../inventory/reponerLoQueFalta'
 import type { AbonoEnTx, AbonoEnTxContexto, AbonoEnTxEntrada } from '../mobile/order.mobile.service'
 import type { TenderSemanticsPayment } from '../shared/tenderSemantics'
 import { paymentCountsAsDrawerCash } from '../shared/tenderSemantics'
@@ -110,6 +110,9 @@ export interface ExchangeTxOutcome {
   postCommit: {
     salePostingId: string | null
     returnPostingId: string | null
+    /** Los platillos de receta que regresan porque el Cambio dejó la venta toda devuelta: sus insumos se reponen después del commit
+     *  con la devolución del Cambio, igual que en el reembolso del panel y el de la terminal (hz:79185340:D2). */
+    returnRecipes: { refundPaymentId: string; items: Array<{ orderItemId: string; quantity: number }> } | null
     cashSale: { paymentId: string; sessionId: string | null; amountPesos: number; money: DineroConCaja } | null
     receiptPaymentId: string
     newOrderId: string
@@ -1015,10 +1018,10 @@ export async function finishExchangeInTx(tx: TxConReintento, prepared: PreparedE
   for (const [orderItemId, cantidad] of devueltas) {
     const f = falta.get(orderItemId)
     if (!f) continue
-    const resueltas = Math.min(cantidad, f.falta)
+    const resueltas = enElAlmacen(cantidad, f)
     resueltasAqui.set(orderItemId, resueltas)
     const congelada = congeladas.get(orderItemId)
-    const vuelve = Math.min(congelada?.quantity ?? 0, resueltas)
+    const vuelve = Math.min(enElAlmacen(congelada?.quantity ?? 0, f), resueltas)
     if (congelada && vuelve > 0)
       reponer.set(orderItemId, { orderItemId, productId: congelada.productId, cantidad: vuelve, eligibility: congelada.eligibility })
     if (resueltas - vuelve > 0) noReponer.push({ orderItemId, productId: f.productId, cantidad: resueltas - vuelve })
@@ -1143,6 +1146,7 @@ export async function finishExchangeInTx(tx: TxConReintento, prepared: PreparedE
     postCommit: {
       salePostingId: salePosting?.id ?? settled.at(-1)?.postingId ?? null,
       returnPostingId: returnPosting?.id ?? null,
+      returnRecipes: regreso.recetas.length ? { refundPaymentId: p.refundRows[0].id, items: regreso.recetas } : null,
       cashSale: cashSale
         ? {
             paymentId: settled.at(-1)!.newPayment.id,

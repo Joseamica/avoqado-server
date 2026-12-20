@@ -28,8 +28,9 @@ import {
   type CheckInActor,
   type CheckInSource,
 } from './checkIn.service'
+import { recalcularVigencia } from '@/services/credits/vigenciaDesdePrimeraClase'
 import { bloquearSaldosYComprasPorId } from './creditRedemption.service'
-import { ALIVE_ORDER_EXCLUDED_STATUSES } from './createOrderFromReservation'
+import { ALIVE_ORDER_EXCLUDED_STATUSES, cuentaUnidaDeLaLlegada } from './createOrderFromReservation'
 
 export const NO_SHOW_UNDO_NOT_APPLICABLE = 'NO_SHOW_UNDO_NOT_APPLICABLE'
 export const NO_SHOW_UNDO_PASS_BOOKING = 'NO_SHOW_UNDO_PASS_BOOKING'
@@ -167,11 +168,17 @@ async function readCredits(client: Client, venueId: string, reservationId: strin
 }
 
 /**
- * ¿Se cobró la clase en caja? Una venta VIVA ligada a la reserva (el criterio del índice `Order_reservationId_alive_key`:
- * hay a lo más una) pagada o con abono. Sólo se pregunta para una clase: lo demás no puede quedar «clase no pagada».
+ * ¿Se cobró la clase en caja? Una venta VIVA ligada a la reserva (el criterio del índice `Order_reservationId_alive_or_merged_key`:
+ * hay a lo más una) pagada o con abono. Si se juntó con otra, cuenta la que la recibió (hz:e1c9f36f:D3): ahí va su servicio. Sólo se
+ * pregunta para una clase: lo demás no puede quedar «clase no pagada».
  */
 async function hasPaidOrder(client: Client, venueId: string, reservationId: string, classSessionId: string | null) {
   if (!classSessionId) return false
+  const unida = await cuentaUnidaDeLaLlegada(client, { reservationId, venueId })
+  if (unida) {
+    const d = unida.destino
+    return d != null && !ALIVE_ORDER_EXCLUDED_STATUSES.includes(d.status) && (d.paymentStatus === 'PAID' || d.paymentStatus === 'PARTIAL')
+  }
   const order = await client.order.findFirst({
     where: { venueId, reservationId, status: { notIn: ALIVE_ORDER_EXCLUDED_STATUSES }, paymentStatus: { in: ['PAID', 'PARTIAL'] } },
     select: { id: true },
@@ -383,6 +390,8 @@ export async function undoNoShow(tx: Prisma.TransactionClient, cmd: UndoNoShowCo
         await tx.creditPackPurchase.updateMany({ where: { id: row.creditPackPurchaseId, status: 'ACTIVE' }, data: { status: 'EXHAUSTED' } })
       }
     }
+    // hz:79185340:D6: la clase vuelve a contar como uso, y con ella la fecha de una vigencia desde la primera clase.
+    await recalcularVigencia(tx, [...new Set(takes.map(t => rows.find(r => r.id === t.id)!.creditPackPurchaseId))])
   }
 
   const correction = await tx.reservationNoShowCorrection.create({

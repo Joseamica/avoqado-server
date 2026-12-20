@@ -1,4 +1,8 @@
 import hybridBillingRoutes from './dashboard/hybridBilling.routes'
+import planesLibresRoutes from './dashboard/planesLibres.routes'
+import compraDePlanRoutes from './dashboard/compraDePlan.routes'
+import tarjetaDelPlanRoutes from './dashboard/tarjetaDelPlan.routes'
+import pagarAhoraRoutes from './dashboard/pagarAhora.routes'
 import serviceCourseRoutes from './dashboard/serviceCourse.routes'
 import express, { RequestHandler } from 'express'
 import { soloConAltaConCodigo } from '../config/altaLandingConCodigo'
@@ -115,11 +119,13 @@ import * as tpvController from '../controllers/dashboard/tpv.dashboard.controlle
 import * as deviceMenusController from '../controllers/dashboard/deviceMenus.dashboard.controller'
 import { bindTpvCommandTarget } from '../middlewares/bindTpvCommandTarget.middleware'
 import { soloElDuenoBorraDeFabrica } from '../middlewares/soloElDuenoBorraDeFabrica.middleware'
+import { checkPermisoDelComando, exigirPermisoDelTipoDeComandoMw } from '../middlewares/permisoDelTipoDeComando.middleware'
 import { bindTpvSettingsTarget } from '../middlewares/bindTpvSettingsTarget.middleware'
 import * as displayModeRequestController from '../controllers/dashboard/displayModeRequest.dashboard.controller'
 import * as tpvCommandController from '../controllers/dashboard/tpv-command.dashboard.controller'
 import * as terminalOrderController from '../controllers/dashboard/terminalOrder.controller'
 import * as venueController from '../controllers/dashboard/venue.dashboard.controller'
+import * as planesLibresController from '../controllers/dashboard/planesLibres.controller'
 import * as venueChatDashController from '../controllers/dashboard/venueChat.dashboard.controller'
 import * as venueKycController from '../controllers/dashboard/venueKyc.controller'
 import * as paymentActivationController from '../controllers/dashboard/paymentActivation.controller'
@@ -132,6 +138,8 @@ import {
   issueCfdiForOrderController,
   quienFacturaLaVentaController,
   confirmOrderPriceContractController,
+  confirmarFormaDePagoController,
+  formaDePagoDeLaVentaController,
   listCfdisController,
   extraccionesPendientesController,
   productosSinClaveSatController,
@@ -351,6 +359,7 @@ import {
   updatePaymentMethodSchema,
   createBillingPortalSessionSchema,
   planParamsSchema,
+  toqueCerradoSchema,
   cancelPlanSchema,
   createPlanCheckoutSessionSchema,
   applyRetentionOfferSchema,
@@ -376,6 +385,7 @@ import { createTerminalOrderSchema } from '../schemas/dashboard/terminalOrder.sc
 import {
   issueCfdiSchema,
   confirmPriceContractSchema,
+  formaDePagoComprobadaSchema,
   listCfdisSchema,
   cancelCfdiSchema,
   sendCfdiEmailSchema,
@@ -463,8 +473,11 @@ import exportsRoutes from './dashboard/exports.routes'
 import impersonationRoutes from './dashboard/impersonation.routes'
 // Referral Program routes (Phase C)
 import referralsRoutes from './dashboard/referrals.routes'
+import { fichaJuntadaEnRuta, fichaJuntadaTrasPermiso } from '../middlewares/fichaJuntada.middleware'
 
 const router = express.Router({ mergeParams: true })
+// hz:95925cb6:D13: leer una ficha juntada lleva a la que quedó; cambiarla a mano responde «Ábrela de nuevo» (409).
+router.param('customerId', fichaJuntadaEnRuta)
 
 // Rate limiters for security (FAANG best practices)
 // More permissive rate limits in development for easier testing
@@ -2347,6 +2360,22 @@ router.get(
 )
 
 router.use('/venues/:venueId/hybrid-billing', authenticateTokenMiddleware, hybridBillingRoutes)
+// Planes libres C4: «Pagar por transferencia», «Ya te pagué» y sus intentos.
+router.use('/venues/:venueId/plan/transferencia', authenticateTokenMiddleware, planesLibresRoutes)
+// Planes libres E2: «Pagar con tarjeta» un plan v2 (la compra híbrida de hoy con la lista del plan).
+router.use('/venues/:venueId/plan/compra', authenticateTokenMiddleware, compraDePlanRoutes)
+// Planes libres E4: la tarjeta que se guarda para el día que vence el plan (guardar, confirmar, cambiar el intervalo y quitarla).
+router.use('/venues/:venueId/plan/tarjeta', authenticateTokenMiddleware, tarjetaDelPlanRoutes)
+// Planes libres E8: «Pagar ahora» en los 3 días después de que el cobro con tarjeta no pasó.
+router.use('/venues/:venueId/plan/pagar-ahora', authenticateTokenMiddleware, pagarAhoraRoutes)
+// Planes libres D5: alguien tocó una función que su plan no incluye (de ahí sale el «Sube a <plan>» del correo de fin de plan).
+router.post(
+  '/venues/:venueId/plan/toque-cerrado',
+  authenticateTokenMiddleware,
+  checkPermission('billing:subscriptions:read'),
+  validateRequest(toqueCerradoSchema) as RequestHandler,
+  planesLibresController.toqueCerrado,
+)
 
 // Minimal plan-tier gating signal ({ tier, grandfathered, exempt }) readable by EVERY venue role.
 // The dashboard FeatureGate (useVenueTier) runs this on EVERY page for EVERY role to decide whether
@@ -3813,6 +3842,23 @@ router.post(
   checkFeatureAccess('CFDI'),
   checkPermission('cfdi:configure'),
   confirmOrderPriceContractController,
+)
+
+// hz:9509ef76:D2: el dueño comprueba con el comprobante del cliente si lo cobrado en una app fue crédito o débito (sólo para la factura).
+router.get(
+  '/venues/:venueId/orders/:orderId/forma-de-pago-comprobada',
+  authenticateTokenMiddleware,
+  checkFeatureAccess('CFDI'),
+  checkPermission('cfdi:view'),
+  formaDePagoDeLaVentaController,
+)
+router.post(
+  '/venues/:venueId/orders/:orderId/forma-de-pago-comprobada',
+  authenticateTokenMiddleware,
+  validateRequest(formaDePagoComprobadaSchema),
+  checkFeatureAccess('CFDI'),
+  checkPermission('cfdi:configure'),
+  confirmarFormaDePagoController,
 )
 
 // ---- CFDI list (paginated) — MUST be registered BEFORE /:cfdiId so bare /cfdi is matched first ----
@@ -5840,7 +5886,8 @@ router.post(
   '/tpv/:terminalId/command',
   authenticateTokenMiddleware,
   bindTpvCommandTarget,
-  checkPermission('tpv:command'),
+  // Cada tipo pide su casilla («Bloquear», «Reiniciar»…) o, si no tiene, «Enviar comandos remotos» (hz:30cef9bc:D2).
+  checkPermisoDelComando(req => req.body?.command),
   soloElDuenoBorraDeFabrica(req => req.body?.command),
   tpvController.sendTpvCommand,
 )
@@ -5943,7 +5990,8 @@ router.post(
   '/venues/:venueId/tpv/:terminalId/command',
   authenticateTokenMiddleware,
   bindTpvCommandTarget,
-  checkPermission('tpv:command'),
+  // Cada tipo pide su casilla («Bloquear», «Reiniciar»…) o, si no tiene, «Enviar comandos remotos» (hz:30cef9bc:D2).
+  checkPermisoDelComando(req => req.body?.command),
   soloElDuenoBorraDeFabrica(req => req.body?.command),
   tpvController.sendTpvCommand,
 )
@@ -6018,6 +6066,7 @@ router.post(
   validateRequest(sendCommandSchema),
   // El `confirmationPin` que exige el esquema para FACTORY_RESET no se valida contra nada: el candado es este permiso.
   soloElDuenoBorraDeFabrica(req => req.body?.commandType),
+  exigirPermisoDelTipoDeComandoMw(req => [req.body?.commandType], ['tpv-commands:write']),
   tpvCommandController.sendCommand,
 )
 
@@ -6116,11 +6165,20 @@ router.get(
  *       400:
  *         description: Invalid request (FACTORY_RESET not allowed in bulk)
  */
+// Comandos masivos, programados y geovallas (estas rutas, las de /scheduled y las de /geofence) piden el nombre de su casilla
+// (`tpv:command:bulk|schedule|geofence`), no `tpv-commands:*`, que ningún conjunto puede guardar (hz:58b9ff48:D1). Y también
+// `tpv:command` («Enviar comandos remotos»): en lote, programado o por geovalla nunca se manda más que con un comando suelto.
+const sinPermisoDe = (casilla: string) => `Para esto necesitas «${casilla}» y «Enviar comandos remotos». Pídeselo a tu administrador.`
+const SIN_PERMISO_COMANDOS_MASIVOS = sinPermisoDe('Enviar comandos masivos')
+const SIN_PERMISO_COMANDOS_PROGRAMADOS = sinPermisoDe('Programar comandos')
+const SIN_PERMISO_GEOVALLAS = sinPermisoDe('Gestionar geovallas')
 router.post(
   '/venues/:venueId/tpv-commands/bulk',
   authenticateTokenMiddleware,
-  checkPermission('tpv-commands:bulk'),
+  checkTodosLosPermisos(['tpv:command:bulk', 'tpv:command'], SIN_PERMISO_COMANDOS_MASIVOS),
   validateRequest(bulkCommandSchema),
+  // En lote, cada tipo pide además su casilla («Bloquear», «Reiniciar»…) y lo de Avoqado sigue siendo de Avoqado (hz:30cef9bc:D2).
+  exigirPermisoDelTipoDeComandoMw(req => [req.body?.commandType], ['tpv:command:bulk', 'tpv:command']),
   tpvCommandController.sendBulkCommand,
 )
 
@@ -6158,7 +6216,7 @@ router.post(
 router.get(
   '/venues/:venueId/tpv-commands/bulk-operations',
   authenticateTokenMiddleware,
-  checkPermission('tpv-commands:read'),
+  checkTodosLosPermisos(['tpv:command:bulk', 'tpv:command'], SIN_PERMISO_COMANDOS_MASIVOS),
   validateRequest(bulkOperationsQuerySchema),
   tpvCommandController.getBulkOperations as any,
 )
@@ -6191,7 +6249,7 @@ router.get(
 router.get(
   '/venues/:venueId/tpv-commands/bulk-operations/:operationId',
   authenticateTokenMiddleware,
-  checkPermission('tpv-commands:read'),
+  checkTodosLosPermisos(['tpv:command:bulk', 'tpv:command'], SIN_PERMISO_COMANDOS_MASIVOS),
   tpvCommandController.getBulkOperationStatus,
 )
 
@@ -6241,38 +6299,6 @@ router.get(
   checkPermission('tpv:command'), // ídem la lectura de la lista: mismo permiso que el panel
   validateRequest(commandHistoryQuerySchema),
   tpvCommandController.getCommandHistory as any,
-)
-
-/**
- * @openapi
- * /api/v1/dashboard/venues/{venueId}/tpv-commands/{commandId}:
- *   get:
- *     tags: [TPV Remote Commands]
- *     summary: Get command status and details
- *     security:
- *       - bearerAuth: []
- *     parameters:
- *       - name: venueId
- *         in: path
- *         required: true
- *         schema:
- *           type: string
- *       - name: commandId
- *         in: path
- *         required: true
- *         schema:
- *           type: string
- *     responses:
- *       200:
- *         description: Command details retrieved
- *       404:
- *         description: Command not found
- */
-router.get(
-  '/venues/:venueId/tpv-commands/:commandId',
-  authenticateTokenMiddleware,
-  checkPermission('tpv:command'), // ídem la lectura de la lista: mismo permiso que el panel
-  tpvCommandController.getCommandStatus,
 )
 
 /**
@@ -6405,7 +6431,7 @@ router.post(
 router.post(
   '/venues/:venueId/tpv-commands/scheduled',
   authenticateTokenMiddleware,
-  checkPermission('tpv-commands:schedule'),
+  checkTodosLosPermisos(['tpv:command:schedule', 'tpv:command'], SIN_PERMISO_COMANDOS_PROGRAMADOS),
   validateRequest(createScheduledCommandSchema),
   tpvCommandController.createScheduledCommand,
 )
@@ -6447,7 +6473,7 @@ router.post(
 router.get(
   '/venues/:venueId/tpv-commands/scheduled',
   authenticateTokenMiddleware,
-  checkPermission('tpv-commands:read'),
+  checkTodosLosPermisos(['tpv:command:schedule', 'tpv:command'], SIN_PERMISO_COMANDOS_PROGRAMADOS),
   validateRequest(scheduledCommandsQuerySchema),
   tpvCommandController.getScheduledCommands as any,
 )
@@ -6480,7 +6506,7 @@ router.get(
 router.get(
   '/venues/:venueId/tpv-commands/scheduled/:scheduleId',
   authenticateTokenMiddleware,
-  checkPermission('tpv-commands:read'),
+  checkTodosLosPermisos(['tpv:command:schedule', 'tpv:command'], SIN_PERMISO_COMANDOS_PROGRAMADOS),
   tpvCommandController.getScheduledCommand,
 )
 
@@ -6527,7 +6553,7 @@ router.get(
 router.put(
   '/venues/:venueId/tpv-commands/scheduled/:scheduleId',
   authenticateTokenMiddleware,
-  checkPermission('tpv-commands:schedule'),
+  checkTodosLosPermisos(['tpv:command:schedule', 'tpv:command'], SIN_PERMISO_COMANDOS_PROGRAMADOS),
   validateRequest(updateScheduledCommandSchema),
   tpvCommandController.updateScheduledCommand,
 )
@@ -6560,7 +6586,7 @@ router.put(
 router.delete(
   '/venues/:venueId/tpv-commands/scheduled/:scheduleId',
   authenticateTokenMiddleware,
-  checkPermission('tpv-commands:schedule'),
+  checkTodosLosPermisos(['tpv:command:schedule', 'tpv:command'], SIN_PERMISO_COMANDOS_PROGRAMADOS),
   tpvCommandController.deleteScheduledCommand,
 )
 
@@ -6628,7 +6654,7 @@ router.delete(
 router.post(
   '/venues/:venueId/tpv-commands/geofence',
   authenticateTokenMiddleware,
-  checkPermission('tpv-commands:geofence'),
+  checkTodosLosPermisos(['tpv:command:geofence', 'tpv:command'], SIN_PERMISO_GEOVALLAS),
   validateRequest(createGeofenceRuleSchema),
   tpvCommandController.createGeofenceRule,
 )
@@ -6670,7 +6696,7 @@ router.post(
 router.get(
   '/venues/:venueId/tpv-commands/geofence',
   authenticateTokenMiddleware,
-  checkPermission('tpv-commands:read'),
+  checkTodosLosPermisos(['tpv:command:geofence', 'tpv:command'], SIN_PERMISO_GEOVALLAS),
   validateRequest(geofenceRulesQuerySchema),
   tpvCommandController.getGeofenceRules as any,
 )
@@ -6703,7 +6729,7 @@ router.get(
 router.get(
   '/venues/:venueId/tpv-commands/geofence/:ruleId',
   authenticateTokenMiddleware,
-  checkPermission('tpv-commands:read'),
+  checkTodosLosPermisos(['tpv:command:geofence', 'tpv:command'], SIN_PERMISO_GEOVALLAS),
   tpvCommandController.getGeofenceRule,
 )
 
@@ -6748,7 +6774,7 @@ router.get(
 router.put(
   '/venues/:venueId/tpv-commands/geofence/:ruleId',
   authenticateTokenMiddleware,
-  checkPermission('tpv-commands:geofence'),
+  checkTodosLosPermisos(['tpv:command:geofence', 'tpv:command'], SIN_PERMISO_GEOVALLAS),
   validateRequest(updateGeofenceRuleSchema),
   tpvCommandController.updateGeofenceRule,
 )
@@ -6781,8 +6807,42 @@ router.put(
 router.delete(
   '/venues/:venueId/tpv-commands/geofence/:ruleId',
   authenticateTokenMiddleware,
-  checkPermission('tpv-commands:geofence'),
+  checkTodosLosPermisos(['tpv:command:geofence', 'tpv:command'], SIN_PERMISO_GEOVALLAS),
   tpvCommandController.deleteGeofenceRule,
+)
+
+// Va DESPUÉS de /scheduled y /geofence (hz:58b9ff48:D1): antes, «:commandId» se tragaba `scheduled` y `geofence` y sus listas
+// contestaban «Command scheduled not found».
+/**
+ * @openapi
+ * /api/v1/dashboard/venues/{venueId}/tpv-commands/{commandId}:
+ *   get:
+ *     tags: [TPV Remote Commands]
+ *     summary: Get command status and details
+ *     security:
+ *       - bearerAuth: []
+ *     parameters:
+ *       - name: venueId
+ *         in: path
+ *         required: true
+ *         schema:
+ *           type: string
+ *       - name: commandId
+ *         in: path
+ *         required: true
+ *         schema:
+ *           type: string
+ *     responses:
+ *       200:
+ *         description: Command details retrieved
+ *       404:
+ *         description: Command not found
+ */
+router.get(
+  '/venues/:venueId/tpv-commands/:commandId',
+  authenticateTokenMiddleware,
+  checkPermission('tpv:command'), // ídem la lectura de la lista: mismo permiso que el panel
+  tpvCommandController.getCommandStatus,
 )
 
 // =====================================================
@@ -10898,6 +10958,7 @@ router.put(
   '/venues/:venueId/customers/:customerId',
   authenticateTokenMiddleware,
   checkPermission('customers:update'),
+  fichaJuntadaTrasPermiso, // hz:95925cb6:D13: después del permiso (Codex r6 #4)
   validateRequest(UpdateCustomerSchema),
   customerController.updateCustomer,
 )
@@ -10929,8 +10990,30 @@ router.delete(
   '/venues/:venueId/customers/:customerId',
   authenticateTokenMiddleware,
   checkPermission('customers:delete'),
+  fichaJuntadaTrasPermiso, // hz:95925cb6:D13: después del permiso (Codex r6 #4)
   validateRequest(CustomerParamsSchema),
   customerController.deleteCustomer,
+)
+
+/**
+ * @openapi
+ * /api/v1/dashboard/venues/{venueId}/customers/{customerId}/deletion-preview:
+ *   get:
+ *     tags: [Customers]
+ *     summary: Lo que pierde un cliente al eliminarlo (puntos, sellos, premios) y lo que todavía frena la eliminación
+ *     parameters:
+ *       - { name: venueId, in: path, required: true, schema: { type: string } }
+ *       - { name: customerId, in: path, required: true, schema: { type: string } }
+ *     responses:
+ *       200: { description: '{ puntos, sellos, premios, frenos: [{ tipo, texto, monto? }] }' }
+ *       404: { $ref: '#/components/responses/NotFoundError' }
+ */
+router.get(
+  '/venues/:venueId/customers/:customerId/deletion-preview',
+  authenticateTokenMiddleware,
+  checkPermission('customers:delete'),
+  validateRequest(CustomerParamsSchema),
+  customerController.getCustomerDeletionPreview,
 )
 
 /**
@@ -10985,6 +11068,7 @@ router.post(
   '/venues/:venueId/customers/:customerId/settle-balance',
   authenticateTokenMiddleware,
   checkPermission('customers:settle-balance'),
+  fichaJuntadaTrasPermiso, // hz:95925cb6:D13: después del permiso (Codex r6 #4)
   validateRequest(CustomerParamsSchema),
   customerController.settleCustomerBalance,
 )
@@ -11030,6 +11114,7 @@ router.patch(
   // bloqueada el día que vuelva a contratar.
   checkFeatureAccess('RESERVATIONS'),
   checkPermission('customers:approve'),
+  fichaJuntadaTrasPermiso, // hz:95925cb6:D13: después del permiso (Codex r6 #4)
   validateRequest(CustomerApprovalDecisionSchema),
   customerController.decideCustomerApproval,
 )
@@ -11988,6 +12073,7 @@ router.post(
   '/venues/:venueId/customers/:customerId/loyalty/redeem',
   authenticateTokenMiddleware,
   checkPermission('loyalty:redeem'),
+  fichaJuntadaTrasPermiso, // hz:95925cb6:D13: después del permiso (Codex r6 #4)
   validateRequest(RedeemPointsSchema),
   loyaltyController.redeemPoints,
 )
@@ -12030,6 +12116,7 @@ router.post(
   '/venues/:venueId/customers/:customerId/loyalty/adjust',
   authenticateTokenMiddleware,
   checkPermission('loyalty:adjust'),
+  fichaJuntadaTrasPermiso, // hz:95925cb6:D13: después del permiso (Codex r6 #4)
   validateRequest(AdjustPointsSchema),
   loyaltyController.adjustPoints,
 )
@@ -12078,6 +12165,7 @@ router.post(
   '/venues/:venueId/customers/:customerId/loyalty/stamps/adjust',
   authenticateTokenMiddleware,
   checkPermission('loyalty:adjust'),
+  fichaJuntadaTrasPermiso, // hz:95925cb6:D13: después del permiso (Codex r6 #4)
   validateRequest(AdjustStampsSchema),
   loyaltyController.adjustStampsHandler,
 )
@@ -12540,6 +12628,7 @@ router.delete(
   '/venues/:venueId/discounts/:discountId/customers/:customerId',
   authenticateTokenMiddleware,
   checkPermission('discounts:update'),
+  fichaJuntadaTrasPermiso, // hz:95925cb6:D13: después del permiso (Codex r6 #4)
   validateRequest(
     z.object({
       params: z.object({

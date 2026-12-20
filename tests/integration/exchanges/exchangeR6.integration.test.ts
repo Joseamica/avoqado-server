@@ -13,7 +13,7 @@ import { returnGiftBalanceAndCancelOrder } from '@/services/mobile/order.mobile.
 import { bloquearLoteConOriginales } from '@/services/shared/candadosDelLote'
 import * as protocolo from '@/services/shared/cobroDelProtocolo'
 import * as ledger from '@/services/giftCards/giftCardLedger'
-import { seedClothingSale } from './seedExchange'
+import { medirTablasDeVentas, seedClothingSale } from './seedExchange'
 import { sembrarVentaDeTarjetas, crearCobroConSaldoEnTx } from '../giftCards/sembrarTarjetasDeRegalo'
 import { planear, procesarEfectos, netoVivo, type MundoComisiones } from '../commission/_mundoComisiones'
 import type { TxConReintento } from '@/utils/serializableRetry'
@@ -616,6 +616,8 @@ it.each([50, 51])('bounds the complete ancestor scope before any Order lock (%i 
     },
     { timeout: 15000 },
   )
+  // Con las tablas medidas antes de esta carga, Postgres cruza todos los pagos contra todos y la consulta del candado se pasa de 60 s.
+  await medirTablasDeVentas()
   const before = await prisma.order.findMany({ where: { venueId: s.venueId }, orderBy: { id: 'asc' } })
   // El mismo tiempo que producción le da a toda transacción que llama a lockExistingOrderForPayment (no los 5 s de Prisma): en un
   // runner del CI congelado esta prueba llegó a 9 s mientras la de 51 órdenes tardó 1 s en la misma corrida (hz:e81bf885:D3).

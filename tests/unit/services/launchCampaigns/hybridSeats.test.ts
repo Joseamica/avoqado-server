@@ -139,6 +139,54 @@ describe('endLapsedHybridContracts', () => {
     expect(prismaMock.hybridContract.updateMany).toHaveBeenCalled()
   })
 
+  // Coherencia B1 r1 #3: un plan v2 (`planId`) da su plan hasta su fin + 3 días. Ola r3 #5: y entonces lo cierra SÓLO el barrido (con su
+  // «pasó a Gratis»); aquí ni en su gracia ni después. Un contrato clásico sigue cerrándose en su cancelAt, como hoy.
+  it('(ola r3 #5) v2 plan contracts are never ended here, within or past their grace; classic contracts keep ending at cancelAt', async () => {
+    const DIA = 86_400_000
+    prismaMock.hybridContract.findMany.mockResolvedValue([
+      {
+        id: 'hc_v2_gracia',
+        planId: 'PRO',
+        cancelAt: new Date(Date.now() - DIA),
+        planTier: null,
+        publication: { definition: { kind: 'PLAN' } },
+      },
+      {
+        id: 'hc_v2_vencido',
+        planId: 'PRO',
+        cancelAt: new Date(Date.now() - 3 * DIA - 60_000),
+        planTier: null,
+        publication: { definition: { kind: 'PLAN' } },
+      },
+      {
+        id: 'hc_clasico',
+        planId: null,
+        cancelAt: new Date(Date.now() - DIA),
+        planTier: null,
+        publication: { definition: { kind: 'FEATURES' } },
+      },
+    ])
+    await expect(endLapsedHybridContracts('venue', 'purchase')).resolves.toBe(1)
+    expect(prismaMock.hybridContract.updateMany).toHaveBeenCalledWith(
+      expect.objectContaining({ where: expect.objectContaining({ id: { in: ['hc_clasico'] } }) }),
+    )
+  })
+
+  it('only v2 contracts still in their grace: nothing ends', async () => {
+    prismaMock.hybridContract.findMany.mockResolvedValue([
+      {
+        id: 'hc_v2_gracia',
+        planId: 'PRO',
+        cancelAt: new Date(Date.now() - 60_000),
+        planTier: null,
+        publication: { definition: { kind: 'PLAN' } },
+      },
+    ])
+    await expect(endLapsedHybridContracts('venue', 'purchase')).resolves.toBe(0)
+    expect(prismaMock.hybridContract.updateMany).not.toHaveBeenCalled()
+    expect(execute).not.toHaveBeenCalled()
+  })
+
   it('if the cap fails, the contract stays open for the next sweep', async () => {
     prismaMock.hybridContract.findMany.mockResolvedValue([
       { id: 'hc_plan', planTier: 'PREMIUM', publication: { definition: { kind: 'PLAN' } } },

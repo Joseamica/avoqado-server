@@ -133,9 +133,7 @@ export async function getShifts(
           },
         },
       },
-      orderBy: {
-        startTime: 'desc',
-      },
+      orderBy: [{ startTime: 'desc' }, { id: 'desc' }],
       skip,
       take: pageSize,
     }),
@@ -202,9 +200,7 @@ export async function getShifts(
 // ambigua: elegir la más nueva firmaría dinero contra un libro arbitrario.
 type ShiftCashDrawerWindowStage = 'ANCHOR' | 'OVERLAP'
 type ShiftCashDrawerLegacySelection =
-  | { kind: 'NONE' }
-  | { kind: 'ONE'; id: string }
-  | { kind: 'AMBIGUOUS'; stage: ShiftCashDrawerWindowStage }
+  { kind: 'NONE' } | { kind: 'ONE'; id: string } | { kind: 'AMBIGUOUS'; stage: ShiftCashDrawerWindowStage }
 
 class AmbiguousShiftCashDrawerError extends Error {
   readonly code = 'AMBIGUOUS_SHIFT_CASH_DRAWER'
@@ -375,6 +371,8 @@ const ORDEN_DEL_DETALLE = {
       // is charged as a whole kilo.
       weightQuantity: true,
       modifiers: { select: { price: true, quantity: true } },
+      // Con `total`, lineRevenue sabe si el extra se guardó por pieza o por renglón (hz:e1c9f36f:D2).
+      originSystem: true,
       // Cierre r1 (R3): la marca de cuenta de tarjetas; no es una orden de venta del turno.
       giftCardId: true,
       product: { select: { id: true, name: true } },
@@ -1685,7 +1683,10 @@ export async function updateShift(
     })
 
     if (wonUpdate.count !== 1) {
-      throw new ConflictError('El corte de caja cambió mientras se estaba editando. Actualiza e intenta de nuevo.', 'SHIFT_CONCURRENT_UPDATE')
+      throw new ConflictError(
+        'El corte de caja cambió mientras se estaba editando. Actualiza e intenta de nuevo.',
+        'SHIFT_CONCURRENT_UPDATE',
+      )
     }
 
     // `updateMany` es necesario para el CAS y no hidrata relaciones. Se relee únicamente DESPUÉS
@@ -1714,7 +1715,10 @@ export async function updateShift(
     })
 
     if (!saved) {
-      throw new ConflictError('El corte de caja cambió mientras se estaba editando. Actualiza e intenta de nuevo.', 'SHIFT_CONCURRENT_UPDATE')
+      throw new ConflictError(
+        'El corte de caja cambió mientras se estaba editando. Actualiza e intenta de nuevo.',
+        'SHIFT_CONCURRENT_UPDATE',
+      )
     }
     return saved
   })

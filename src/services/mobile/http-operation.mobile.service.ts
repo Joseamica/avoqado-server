@@ -608,6 +608,9 @@ function candidateRejection(error: unknown): HttpRejection | undefined {
   // Ola 5 (r9 #7): el juez de «Anular»/«Unir» es definitivo: su 409 se guarda como recibo terminal (con sus cuentas).
   if (error instanceof ConflictError && error.code === 'ORDER_MOVED')
     return { status: 409, code: 'ORDER_MOVED', message: error.message, details: error.details as { orderIds: string[] } }
+  // hz:b7db38c8:D1 (Codex r4 #3): unir una ficha con dos cuentas sin `porCuenta` (la TPV) también se decide una sola vez.
+  if (error instanceof ConflictError && error.code === 'TAB_SLOT_MERGE_NEEDS_UPDATE')
+    return { status: 409, code: error.code, message: error.message }
   // hz:ddfcd1d0:D5 (Codex r4 #6): «la sucursal no vende» (candado del código o de la base) también es definitivo.
   if (error instanceof AppError && error.statusCode === 403 && error.code === 'VENUE_SALES_DISABLED')
     return { status: 403, code: 'VENUE_SALES_DISABLED', message: error.message }

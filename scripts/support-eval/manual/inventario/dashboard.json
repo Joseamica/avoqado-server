@@ -3561,6 +3561,14 @@
       "paginas": ["dashboard/facturas/productos-con-clave-generica-del-sat"]
     },
     {
+      "id": "accion:ruta:venue/cfdi/forma-de-pago-de-un-pedido-de-app",
+      "tipo": "accion",
+      "nombre": "Cambiar forma de pago (pedido de app)",
+      "origen": "src/pages/Cfdi/components/FormaDePagoDeApp.tsx:90",
+      "quienLaVe": "Al facturar o sustituir una venta cobrada en Rappi, Uber Eats o DiDi Food; el botón, con permiso cfdi:configure (src/pages/Cfdi/components/FormaDePagoDeApp.tsx:79), por omisión ADMIN y OWNER. Plan CFDI.",
+      "paginas": ["dashboard/facturas/factura-con-tarjeta-de-un-pedido-de-app"]
+    },
+    {
       "id": "ruta:venue/cfdi/configuracion",
       "superficie": "ruta:venue/cfdi/configuracion",
       "tipo": "pantalla",

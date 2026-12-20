@@ -136,6 +136,11 @@ const PANEL_NO_DATA = [
     name: 'nombresDeLosPlanesDeTuPlan',
     why: 'C5 (B4): el nombre de cada plan de la versión vigente del editor; un dato de la plataforma, ningún dato de un negocio',
   },
+  {
+    file: 'src/services/dashboard/planState.service.ts',
+    name: 'planesLibresPrendidos',
+    why: 'C5 (coherencia B1 r1 #4, ola r6 F): el interruptor de planes libres y si la versión vigente del editor es v2; datos de la plataforma, ningún dato de un negocio',
+  },
 ]
 const noData = (file: string | undefined, name: string | null | undefined) =>
   PANEL_NO_DATA.some(x => x.file === fromRoot(file ?? '') && x.name === name)

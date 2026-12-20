@@ -160,4 +160,20 @@ describe('D39 · canje en una cuenta de «Pagar después»', () => {
       redeemPointsToOrder(venueId, orderId, customerId, 100, staffId, { monto: 10, puntos: 100, deLaCabecera: true }),
     ).resolves.toMatchObject({ pointsRedeemed: 100 })
   })
+
+  it('hz:95925cb6:D13 · la cuenta quedó abierta con la ficha que después se juntó: el canje usa los puntos de la que quedó', async () => {
+    const { orderId, customerId: vieja } = await cuentaDePagarDespues(500)
+    // La junta de madrugada: los puntos y la cuenta pasan a la que quedó; la vieja se apaga y apunta a ella.
+    const queda = (await prisma.customer.create({ data: { venueId, firstName: 'Ana', loyaltyPoints: 500 } })).id
+    await prisma.customer.update({ where: { id: vieja }, data: { loyaltyPoints: 0, active: false, juntadaConId: queda } })
+    await prisma.order.update({ where: { id: orderId }, data: { customerId: queda } })
+    // La tablet, con la cuenta abierta desde ayer, canjea con el id que tenía.
+    await expect(redeemPointsToOrder(venueId, orderId, vieja, 100, staffId)).resolves.toMatchObject({
+      pointsRedeemed: 100,
+      newBalance: 400,
+    })
+    expect(await puntosDe(queda)).toBe(400)
+    expect(await puntosDe(vieja)).toBe(0)
+    expect(await prisma.loyaltyTransaction.findFirstOrThrow({ where: { orderId, type: 'REDEEM' } })).toMatchObject({ customerId: queda })
+  })
 })

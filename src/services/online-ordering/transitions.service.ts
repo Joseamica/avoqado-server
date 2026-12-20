@@ -660,22 +660,25 @@ type AccionDePersona = { venueId: string; orderId: string; staffId: string | nul
  * y se escribe la bitácora de siempre con quién autorizó. Si el PIN no sirve, lanza y no queda nada. Sin PIN, la bitácora sigue siendo
  * la de después del commit (`logAction`).
  */
-const pinYBitacoraEnTx =
-  (i: AccionDePersona, action: string) =>
-  async (tx: TxConReintento, cambio: { onlineOrderId: string; orderNumber: string }): Promise<void> => {
-    if (!i.autorizacion?.requerido) return
-    const autorizadoPor = await exigirPinDeOperacionEnTx(tx, i.venueId, i.autorizacion)
-    await tx.activityLog.create({
-      data: {
-        action,
-        entity: 'OnlineOrder',
-        entityId: cambio.onlineOrderId,
-        staffId: i.staffId,
-        venueId: i.venueId,
-        data: { orderNumber: cambio.orderNumber, autorizadoPor },
-      },
-    })
-  }
+async function pinYBitacoraEnTx(
+  tx: TxConReintento,
+  i: AccionDePersona,
+  action: string,
+  cambio: { onlineOrderId: string; orderNumber: string },
+): Promise<void> {
+  if (!i.autorizacion?.requerido) return
+  const autorizadoPor = await exigirPinDeOperacionEnTx(tx, i.venueId, i.autorizacion)
+  await tx.activityLog.create({
+    data: {
+      action,
+      entity: 'OnlineOrder',
+      entityId: cambio.onlineOrderId,
+      staffId: i.staffId,
+      venueId: i.venueId,
+      data: { orderNumber: cambio.orderNumber, autorizadoPor },
+    },
+  })
+}
 
 /**
  * El MISMO PIN ya hizo esta acción (respuesta perdida): el éxito de la primera vez, con el estado de hoy. Si después se devolvió o quedó
@@ -689,7 +692,6 @@ async function siYaLoAplicoEstePin(i: AccionDePersona, r: TransitionResult): Pro
 }
 
 export async function markOnlineOrderReady(i: AccionDePersona): Promise<TransitionResult> {
-  const conPin = pinYBitacoraEnTx(i, 'ONLINE_ORDER_READY')
   const r = await casTransition(
     {
       kind: 'READY',
@@ -698,7 +700,7 @@ export async function markOnlineOrderReady(i: AccionDePersona): Promise<Transiti
       now: i.now,
       onlineData: now => ({ readyAt: now }),
     },
-    async (tx, c) => (c.r === 'OK' ? conPin(tx, c) : undefined),
+    async (tx, c) => (c.r === 'OK' ? pinYBitacoraEnTx(tx, i, 'ONLINE_ORDER_READY', c) : undefined),
   )
   if (r.r !== 'OK') return siYaLoAplicoEstePin(i, settled(r))
 
@@ -724,7 +726,6 @@ export async function markOnlineOrderReady(i: AccionDePersona): Promise<Transiti
 }
 
 export async function markOnlineOrderDelivered(i: AccionDePersona): Promise<TransitionResult> {
-  const conPin = pinYBitacoraEnTx(i, 'ONLINE_ORDER_COLLECTED')
   const r = await casTransition(
     {
       kind: 'DELIVER',
@@ -735,7 +736,7 @@ export async function markOnlineOrderDelivered(i: AccionDePersona): Promise<Tran
       // El cobro normalmente ya dejó la Order completada con su `completedAt` real: sólo se completa la que siga abierta.
       orderExtra: now => ({ completedAt: now }),
     },
-    async (tx, c) => (c.r === 'OK' ? conPin(tx, c) : undefined),
+    async (tx, c) => (c.r === 'OK' ? pinYBitacoraEnTx(tx, i, 'ONLINE_ORDER_COLLECTED', c) : undefined),
   )
   // A12: «entregado» sobre lo que ya se entregó (la bandeja o el job lo cerraron al quedar pagado, o fue un doble toque) es
   // éxito: la caja pidió justo ese estado. Nada se escribe ni se audita otra vez. D661 (Task 4): un cierre que NO fue entrega
@@ -846,7 +847,7 @@ export async function cancelOnlineOrderByStaff(i: AccionDePersona): Promise<Tran
       })
       if (cas.count !== 1) throw new OnlineOrderChangedDuringCancel()
       // Después de las guardas de la cancelación (dinero, cobro vivo): un folio que no se puede cancelar nunca gasta el PIN.
-      await pinYBitacoraEnTx(i, 'ONLINE_ORDER_CANCELLED_BY_STAFF')(tx, { onlineOrderId: row.id, orderNumber: row.order.orderNumber })
+      await pinYBitacoraEnTx(tx, i, 'ONLINE_ORDER_CANCELLED_BY_STAFF', { onlineOrderId: row.id, orderNumber: row.order.orderNumber })
     })
   } catch (error) {
     if (error instanceof OnlineOrderChangedDuringCancel) {

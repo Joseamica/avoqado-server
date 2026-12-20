@@ -3,6 +3,7 @@ import { Prisma } from '@prisma/client'
 import prisma from '@/utils/prismaClient'
 import { ConflictError } from '@/errors/AppError'
 import { stripe, STRIPE_DENTRO_DEL_CANDADO } from '@/services/stripe.service'
+import logger from '@/config/logger'
 
 export function hybridHash(value: unknown): string {
   const canonical = JSON.stringify(value, (_key, child) =>
@@ -65,6 +66,51 @@ export async function recordedStripeWrite<P extends object, T extends { id: stri
     })
     throw Object.assign(unknownResult(), { cause: error })
   }
+}
+
+/**
+ * Ola r7 (A, Codex b1e r5 #1): una operación cuyo resultado ya se observó en Stripe y que no llama a nada (el `CANCEL_AT_CUT` de una
+ * suscripción que Stripe ya canceló), escrita con la tx de quien la observa: nace junto con lo que protege. Si ya estaba (otro paso la
+ * anotó, o quedó en UNKNOWN), pasa a OBSERVED; con otra solicitud guardada no la toca.
+ */
+export async function anotarObservada(
+  tx: Prisma.TransactionClient,
+  purchaseId: string,
+  step: string,
+  request: object,
+  providerId: string,
+): Promise<void> {
+  const requestHash = hybridHash(request)
+  const creada = await tx.hybridBillingOperation.createMany({
+    data: [
+      {
+        purchaseId,
+        step,
+        request: JSON.parse(JSON.stringify(request)) as Prisma.InputJsonValue,
+        requestHash,
+        status: 'OBSERVED',
+        providerId,
+      },
+    ],
+    skipDuplicates: true,
+  })
+  const movida = await tx.hybridBillingOperation.updateMany({
+    where: {
+      purchaseId,
+      step,
+      requestHash,
+      OR: [{ status: { not: 'OBSERVED' } }, { providerId: { not: providerId } }, { providerId: null }],
+    },
+    data: { status: 'OBSERVED', providerId, lastIssue: null },
+  })
+  // Ola r7 (ronda 1, M5): con otra solicitud guardada no se toca, pero queda a la vista.
+  if (creada.count || movida.count) return
+  const guardada = await tx.hybridBillingOperation.findUnique({
+    where: { purchaseId_step: { purchaseId, step } },
+    select: { requestHash: true },
+  })
+  if (guardada && guardada.requestHash !== requestHash)
+    logger.warn('Compra híbrida: la operación observada ya tiene otra solicitud guardada; no se toca', { purchaseId, step, providerId })
 }
 
 /**

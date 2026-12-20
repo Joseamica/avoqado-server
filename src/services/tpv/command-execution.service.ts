@@ -23,6 +23,7 @@ import { NotFoundError, BadRequestError } from '../../errors/AppError'
 import socketManager, { broadcastTpvCommand } from '../../communication/sockets'
 import { SocketEventType } from '../../communication/sockets/types'
 import { tpvCommandQueueService, QueueCommandInput, CommandQueueResult } from './command-queue.service'
+import { logAction } from '../dashboard/activity-log.service'
 
 /**
  * Command payload sent to terminal via Socket.IO
@@ -77,6 +78,18 @@ export class TpvCommandExecutionService {
   async executeCommand(input: QueueCommandInput): Promise<CommandQueueResult> {
     // Queue the command (handles validation, offline detection)
     const queueResult = await tpvCommandQueueService.queueCommand(input)
+    // hz:ca1aa9d3:D1: la orden (suelta o de un lote) queda en la bitácora del dueño, con el mismo asiento que la del panel de la
+    // organización (`COMMAND_SENT`, orgTerminals.service.ts). Un reintento del mismo envío (`replayed`) no escribe otra fila.
+    if (!queueResult.replayed) {
+      void logAction({
+        staffId: input.requestedBy === 'system' ? null : input.requestedBy,
+        venueId: input.venueId,
+        action: 'COMMAND_SENT',
+        entity: 'Terminal',
+        entityId: input.terminalId,
+        data: { command: input.commandType, ...(input.bulkOperationId ? { bulk: true } : {}) },
+      })
+    }
 
     // If terminal is online and command is ready, send immediately
     if (queueResult.terminalOnline && queueResult.status === 'QUEUED' && queueResult.deliveryProtocolVersion !== 2) {

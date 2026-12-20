@@ -15,15 +15,17 @@ import { bloquearOrdenParaFacturar } from '@/services/fiscal/admisionIva'
 import {
   applyOrderDiscount,
   createOrderWithItems,
+  getOrder,
   mergeOrders,
   payCashOrder,
   removeOrderDiscount,
   splitOrderBySeat,
   splitOrderItems,
 } from '@/services/mobile/order.mobile.service'
+import { unirCuentasConRecibo } from '@/services/mobile/unirCuentas.mobile.service'
 import { applyPromotionToOrder, removePromotionFromOrder } from '@/services/promotions/promotion.service'
 import { redeemPointsToOrder } from '@/services/mobile/loyalty.mobile.service'
-import { recalculateOrderTotals } from '@/services/mobile/comp-item.mobile.service'
+import { compWholeOrder, recalculateOrderTotals } from '@/services/mobile/comp-item.mobile.service'
 import { redeemStampReward } from '@/services/wallet/redeemStampReward.service'
 import { processIntents, uuidDeLaTpv } from '@/services/mobile/sync.mobile.service'
 import { applyPredefinedDiscount } from '@/services/tpv/discount.tpv.service'
@@ -31,6 +33,8 @@ import { getCustomerDiscounts, getEligibleDiscounts } from '@/services/dashboard
 import { listarMisDescuentos } from '@/services/public/customerPortal.public.service'
 import { applyServiceCharge, removeServiceCharge } from '@/services/mobile/service-charge.mobile.service'
 import { aplicarCargoConLlave } from '@/controllers/mobile/service-charge.mobile.controller'
+import { mergeOrders as unirEnElPos } from '@/controllers/mobile/order.mobile.controller'
+import { mergeOrders as unirEnLaTpv } from '@/controllers/tpv/order-table.tpv.controller'
 import { bloquearCuentaParaEditar } from '@/services/shared/cuentaCancelada'
 import { CUENTA_CON_COBRO_SIN_SEPARAR } from '@/services/shared/cuentaConAbono'
 import { addAreaTicketItems, openAreaTicket } from '@/services/mobile/areaTicket.mobile.service'
@@ -1498,6 +1502,225 @@ describe('the sync reducer classifies the locked writers as before', () => {
     })
     expect(await filas()).toBe(1)
     expect(await usos()).toBe(usosAntes + 1)
+  })
+
+  // hz:95925cb6:D15: la misma respuesta perdida con «Cortesía en la cuenta». Antes: REJECTED «La cuenta no tiene productos por dar de
+  // cortesía» y la franja «1 operación necesita revisión», aunque la cuenta ya estaba en $0.
+  it('🔴 el reenvío por la cola de una «Cortesía en la cuenta» que YA entró es ACKED, sin escribir nada; una cuenta sin productos sigue REJECTED', async () => {
+    const o = await newOrder()
+    await compWholeOrder({ venueId, orderId: o.id, reason: 'Amigos y familia', staffId }) // la respuesta "se pierde"
+    const despuesDelPost = await state(o)
+    const audit = jest.spyOn(activityLog, 'logAction')
+    const auditAntes = audit.mock.calls.length
+
+    const id = randomUUID()
+    const acks = await replay({ id, type: 'COMP_ORDER', payload: { orderId: o.id, reason: 'Amigos y familia' } })
+
+    expect(acks).toEqual([{ id, status: 'ACKED', result: { orderId: o.id, version: expect.any(Number) } }])
+    expect(await persisted(id)).toMatchObject({ status: 'ACKED' })
+    expect(await state(o)).toEqual(despuesDelPost)
+    expect(audit.mock.calls).toHaveLength(auditAntes)
+
+    // En línea, quien lo toca otra vez sigue viendo el 400 con su texto.
+    await expect(compWholeOrder({ venueId, orderId: o.id, reason: 'x', staffId })).rejects.toMatchObject({
+      statusCode: 400,
+      message: 'La cuenta no tiene productos por dar de cortesía',
+    })
+
+    const vacia = await prisma.order.create({ data: { venueId, orderNumber: randomUUID(), subtotal: 0, taxAmount: 0, total: 0 } })
+    const [rechazo] = await replay({ id: randomUUID(), type: 'COMP_ORDER', payload: { orderId: vacia.id, reason: 'x' } })
+    expect(rechazo).toMatchObject({ status: 'REJECTED', message: 'La cuenta no tiene productos por dar de cortesía' })
+  })
+
+  // Codex r1 #1 y r2 #3: algo ya regalado y el platillo separado a otro folio mientras la cortesía esperaba en la cola. Nunca entró.
+  it.each([
+    ['con otro motivo', 'Otro', false],
+    ['con el mismo motivo, y a la cuenta le separaron productos', 'x', true],
+  ])('🔴 una cortesía vieja %s NO hace pasar por hecha una «Cortesía en la cuenta» que nunca entró', async (_caso, motivo, separada) => {
+    const o = await newOrder()
+    await prisma.orderItem.updateMany({ where: { orderId: o.id }, data: { isCortesia: true, cortesiaReason: motivo, total: 0 } })
+    // La bitácora se apaga en estas pruebas: es la fila que deja `splitOrderItems`.
+    if (separada) await prisma.activityLog.create({ data: { venueId, action: 'ORDER_SPLIT', entity: 'Order', entityId: o.id } })
+    const [ack] = await replay({ id: randomUUID(), type: 'COMP_ORDER', payload: { orderId: o.id, reason: 'x' } })
+    expect(ack).toMatchObject({ status: 'REJECTED', message: 'La cuenta no tiene productos por dar de cortesía' })
+  })
+
+  // 🔴 hz:b7db38c8:D1: la misma respuesta perdida con «Fusionar cuentas». La unión deja el origen cancelado y la repetición chocaba con su
+  // propio cambio (409 ORDER_MOVED → «1 operación necesita revisión»). Ahora el POST y la cola de ese toque comparten recibo.
+  describe('hz:b7db38c8:D1 · una unión por toque', () => {
+    const cuerpo = (origen: string) => ({
+      sourceOrderId: origen,
+      porCuenta: true,
+      esperado: { destino: { tableId: null }, origenes: [{ orderId: origen, tableId: null }] },
+    })
+    // Las dos rutas reales: la del POS y la de la TPV. La cola de estas pruebas encola como la TPV (`t4-device` es su serial).
+    const post = async (ruta: typeof unirEnElPos | typeof unirEnLaTpv, destino: string, origen: string, llave: string) => {
+      let status = 200
+      let body: any
+      const res: any = { status: (c: number) => ((status = c), res), json: (b: unknown) => ((body = b), res) }
+      const httpOperation = { version: 1, id: llave, deviceId: uuidDeLaTpv('t4-device') }
+      const req: any = {
+        params: { venueId, orderId: destino },
+        body: { ...cuerpo(origen), httpOperation },
+        authContext: { userId: staffId },
+      }
+      await ruta(req, res, (e: unknown) => {
+        throw e
+      })
+      return { status, body }
+    }
+    const union = (llave: string, destino: string, origen: string) => ({
+      id: llave,
+      type: 'MERGE_ORDERS' as const,
+      payload: { orderId: destino, ...cuerpo(origen) },
+    })
+    const hecha = (llave: string, destino: string, origen: string) => [
+      { id: llave, status: 'ACKED', result: { orderId: destino, mergedFromOrderId: origen, version: expect.any(Number) } },
+    ]
+    const renglones = async (...ids: string[]) => Promise.all(ids.map(orderId => prisma.orderItem.count({ where: { orderId } })))
+    const otraCajaUne = (destino: string, origen: string) => mergeOrders(venueId, destino, origen, staffId)
+
+    it.each([
+      ['POS', unirEnElPos, false],
+      ['TPV', unirEnLaTpv, false],
+      ['POS, los dos a la vez', unirEnElPos, true],
+      ['TPV, los dos a la vez', unirEnLaTpv, true],
+    ])('🔴 %s: el reenvío de una unión que YA entró es ACKED, sin escribir otra vez', async (_caso, ruta, aLaVez) => {
+      const [destino, origen] = [await newOrder(), await newOrder()]
+      const llave = randomUUID()
+      const audit = jest.spyOn(activityLog, 'logAction')
+      const desde = audit.mock.calls.length
+      let acks: Awaited<ReturnType<typeof replay>>
+      if (aLaVez) {
+        const [r, a] = await Promise.all([post(ruta, destino.id, origen.id, llave), replay(union(llave, destino.id, origen.id))])
+        expect(r.status).toBe(200)
+        acks = a
+      } else {
+        expect(await post(ruta, destino.id, origen.id, llave)).toMatchObject({
+          status: 200,
+          body: { success: true, data: { merged: { id: origen.id }, tableFreed: false }, httpOperation: { outcome: 'APPLIED' } },
+        })
+        const antes = [await state(destino), await state(origen)]
+        acks = await replay(union(llave, destino.id, origen.id))
+        expect([await state(destino), await state(origen)]).toEqual(antes)
+      }
+      expect(acks).toEqual(hecha(llave, destino.id, origen.id))
+      expect(await renglones(destino.id, origen.id)).toEqual([4, 0])
+      expect(audit.mock.calls.slice(desde).filter(([a]) => a.action === 'ORDERS_MERGED')).toHaveLength(1)
+    })
+
+    it('🔴 aunque a ese aparato le hayan rechazado algo de OTRA mesa, y la cuenta destino ya se haya cobrado, el reenvío es ACKED', async () => {
+      const [destino, origen, otra] = [await newOrder(), await newOrder(), await newOrder()]
+      const llave = randomUUID()
+      await post(unirEnElPos, destino.id, origen.id, llave)
+      await prisma.order.update({ where: { id: otra.id }, data: { status: 'CANCELLED' } })
+      const ronda = { type: 'ADD_ITEMS', payload: { orderId: otra.id, items: [{ productId: productA, quantity: 1 }] } }
+      expect(await replay({ id: randomUUID(), ...ronda })).toMatchObject([{ status: 'REJECTED' }])
+      await prisma.order.update({ where: { id: destino.id }, data: { paymentStatus: 'PAID', status: 'COMPLETED' } })
+      expect(await replay(union(llave, destino.id, origen.id))).toEqual(hecha(llave, destino.id, origen.id))
+    })
+
+    // Codex r4 #3: la TPV no manda `porCuenta`; unir una ficha con dos cuentas se rechaza, y ese toque ya no vuelve a decidir.
+    it('una ficha con dos cuentas, sin porCuenta: el rechazo se guarda y el reenvío dice lo mismo aunque la ficha ya tenga una', async () => {
+      const ficha = await prisma.table.create({
+        data: { venueId, number: randomUUID().slice(0, 8), capacity: 1, qrCode: randomUUID(), isTabSlot: true },
+      })
+      const [destino, origen, otra] = [await newOrder(), await newOrder(), await newOrder()]
+      await prisma.order.updateMany({ where: { id: { in: [origen.id, otra.id] } }, data: { tableId: ficha.id } })
+      const llave = randomUUID()
+      const operation = { version: 1 as const, id: llave, deviceId: uuidDeLaTpv('t4-device') }
+      const unir = { porCuenta: false }
+      const { reply } = await unirCuentasConRecibo({ venueId, orderId: destino.id, sourceOrderId: origen.id, staffId, unir, operation })
+      expect(reply).toMatchObject({ envelope: { outcome: 'REJECTED', rejection: { code: 'TAB_SLOT_MERGE_NEEDS_UPDATE' } } })
+      await prisma.order.update({ where: { id: otra.id }, data: { status: 'CANCELLED' } })
+      const payload = { orderId: destino.id, sourceOrderId: origen.id }
+      expect(await replay({ id: llave, type: 'MERGE_ORDERS', payload })).toMatchObject([
+        { status: 'REJECTED', errorCode: 'TAB_SLOT_MERGE_NEEDS_UPDATE' },
+      ])
+      expect(await renglones(destino.id, origen.id)).toEqual([2, 2])
+    })
+
+    // Codex r3 #4: «Cambiar usuario» (o le quitaron el permiso) con la unión en duda.
+    it.each([
+      ['con otra persona en sesión', 'ACTOR_MISMATCH', 'otra-persona', true],
+      ['sin el permiso de hoy', 'PERMISSION_DENIED', undefined, false],
+    ])('🔴 la unión YA entró y la cola la reenvía %s: es ACKED; si no entró, %s', async (_caso, codigo, autor, permitido) => {
+      const [destino, origen, tercera] = [await newOrder(), await newOrder(), await newOrder()]
+      const llave = randomUUID()
+      await post(unirEnElPos, destino.id, origen.id, llave)
+      const reenviar = (id: string, source: string) =>
+        processIntents({
+          venueId,
+          staffId,
+          deviceId: 't4-device',
+          intents: [{ ...union(id, destino.id, source), staffId: autor ?? staffId }],
+          authorizeIntent: () => permitido,
+        })
+      expect(await reenviar(llave, origen.id)).toEqual(hecha(llave, destino.id, origen.id))
+      expect(await reenviar(randomUUID(), tercera.id)).toMatchObject([{ status: 'REJECTED', errorCode: codigo }])
+      expect(await renglones(destino.id, origen.id, tercera.id)).toEqual([4, 0, 2])
+    })
+
+    it.each(['las mismas dos cuentas las unió otra caja', 'otra caja unió el origen a OTRA cuenta', 'otra caja canceló el origen'])(
+      '🔴 si %s, este toque no entró: sigue por revisar y no escribe nada',
+      async caso => {
+        const [destino, origen] = [await newOrder(), await newOrder()]
+        if (caso.startsWith('las mismas')) await otraCajaUne(destino.id, origen.id)
+        else if (caso.includes('OTRA')) await otraCajaUne((await newOrder()).id, origen.id)
+        else await prisma.order.update({ where: { id: origen.id }, data: { status: 'CANCELLED' } })
+        const antes = await state(destino)
+        const llave = randomUUID()
+        expect(await replay(union(llave, destino.id, origen.id))).toMatchObject([{ status: 'REJECTED', errorCode: 'ORDER_MOVED' }])
+        expect(await state(destino)).toEqual(antes)
+      },
+    )
+
+    it('🔴 el SERVIDOR guardó la unión y se reinició antes del acuse: se retoma y es ACKED (antes, OUTCOME_UNKNOWN por revisar)', async () => {
+      const [destino, origen] = [await newOrder(), await newOrder()]
+      const llave = randomUUID()
+      jest.spyOn(prisma.posSyncIntent, 'updateMany').mockRejectedValueOnce(new Error('se cayó antes del acuse'))
+      await replay(union(llave, destino.id, origen.id))
+      expect(await persisted(llave)).toMatchObject({ status: 'PROCESSING' })
+      await prisma.posSyncIntent.updateMany({
+        where: { venueId, idempotencyKey: llave },
+        data: { createdAt: new Date(Date.now() - 6 * 60 * 1000) },
+      })
+      expect(await replay(union(llave, destino.id, origen.id))).toMatchObject([{ status: 'ACKED' }])
+      expect(await renglones(destino.id, origen.id)).toEqual([4, 0])
+    })
+
+    it('una cuenta que no existe en este negocio se rechaza (nunca RETRY, que frenaría la cola)', async () => {
+      const destino = await newOrder()
+      const sinEsperado = { id: randomUUID(), type: 'MERGE_ORDERS', payload: { orderId: destino.id, sourceOrderId: 'no-existe' } }
+      expect(await replay(sinEsperado)).toMatchObject([{ status: 'REJECTED', message: 'Cuenta origen no encontrada' }])
+    })
+
+    it('la regla de propiedad de mesa aplica a quien encoló, sobre el origen y el destino; y no a una unión que ya entró', async () => {
+      jest.spyOn(tableOwnership, 'isTableOwnershipEnforced').mockResolvedValue(true)
+      jest.spyOn(tableOwnership, 'staffCanManageAllTables').mockResolvedValue(false)
+      const otro = await prisma.staff.create({ data: { email: `${randomUUID()}@t.test`, firstName: 'Otro', lastName: 'Mesero' } })
+      const mesa = await prisma.table.create({ data: { venueId, number: randomUUID().slice(0, 8), capacity: 4, qrCode: randomUUID() } })
+      const [destino, origen] = [await newOrder(), await newOrder()]
+      const ajena = (id: string) => prisma.order.update({ where: { id }, data: { tableId: mesa.id, servedById: otro.id } })
+      await ajena(origen.id)
+      const sinEsperado = (id: string) => ({
+        id,
+        type: 'MERGE_ORDERS',
+        payload: { orderId: destino.id, sourceOrderId: origen.id, porCuenta: true },
+      })
+      expect(await replay(sinEsperado(randomUUID()))).toMatchObject([
+        { status: 'REJECTED', errorCode: 'TABLE_OWNED_BY_OTHER', message: 'Solo Otro Mesero puede modificar esta mesa' },
+      ])
+      expect(await renglones(destino.id, origen.id)).toEqual([2, 2])
+    })
+
+    it('🔴 D2: el detalle de la cuenta dice qué cuentas se juntaron en ella, también en cadena; las demás, vacío', async () => {
+      const [a, b, c, suelta] = [await newOrder(), await newOrder(), await newOrder(), await newOrder()]
+      await otraCajaUne(b.id, a.id)
+      await otraCajaUne(c.id, b.id)
+      expect((await getOrder(venueId, c.id)).cuentasUnidas.sort()).toEqual([a.id, b.id].sort())
+      expect((await getOrder(venueId, suelta.id)).cuentasUnidas).toEqual([])
+    })
   })
 
   // hz:6d7988af:D3 (Codex r1 #1): la TPV aplica en línea, por su propia ruta, un descuento POR PRODUCTO; se pierde la respuesta y lo

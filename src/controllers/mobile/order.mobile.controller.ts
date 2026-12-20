@@ -22,6 +22,7 @@ import { liberarLlaveDePagarDespues } from '../../services/mobile/pagarDespuesLl
 import * as orderTpvService from '../../services/tpv/order.tpv.service'
 import { BadRequestError, ForbiddenError, UnauthorizedError } from '@/errors/AppError'
 import { parseHttpOperation, manifestSchema, executeHttpOperation } from '@/services/mobile/http-operation.mobile.service'
+import { unirCuentasConRecibo } from '@/services/mobile/unirCuentas.mobile.service'
 import { sendHttpOperationReply } from './http-operation.mobile.controller'
 import { logAction } from '@/services/dashboard/activity-log.service'
 import { avisarQueCambioLaCuenta } from '@/services/shared/avisoDeCuentaCambiada'
@@ -233,6 +234,7 @@ export function leerVentaDeMostrador(
     note,
     splitType,
     reservationId,
+    personasDeLaCita,
     externalId,
     stampRewardId,
     stampRewardAware,
@@ -435,6 +437,11 @@ export function leerVentaDeMostrador(
       note,
       splitType,
       reservationId: typeof reservationId === 'string' ? reservationId : null,
+      // hz:539f3754:D1: con cuántas personas se armó el carrito de la cita. Sólo un entero válido; si no, no se revisa (como una app vieja).
+      personasDeLaCita:
+        Number.isInteger(personasDeLaCita) && (personasDeLaCita as number) > 0 && (personasDeLaCita as number) < 10000
+          ? (personasDeLaCita as number)
+          : null,
       externalId: typeof externalId === 'string' ? externalId : null,
       // «Pagar después» (fiado) como Toast: el POS manda `PAY_LATER` sólo desde su botón «Pagar después»; un cobro normal
       // manda su método (CARD, CASH…) y, si falla, la cuenta NO es deuda del cliente. Sin método: null, la regla de antes.
@@ -635,6 +642,26 @@ export const quoteStampReward = async (req: Request, res: Response, next: NextFu
       descuentoConPermisoPropio: await tienePermisoEnVenue(req, 'discounts:apply'),
     })
     res.status(200).json({ success: true, quote })
+  } catch (error) {
+    next(error)
+  }
+}
+
+/**
+ * hz:62375354:D2: antes de recibir el dinero, ¿la cita del carrito todavía se puede cobrar? 200 siempre que se pudo revisar:
+ * `{ chargeable: true }` o `{ chargeable: false, code, message }`, con el código y el texto con que la venta se rechazaría.
+ *
+ * @route GET /api/v1/mobile/venues/:venueId/orders/reservation-check/:reservationId
+ */
+export const revisarCitaAntesDeCobrar = async (req: Request, res: Response, next: NextFunction) => {
+  try {
+    // hz:539f3754:D1: las apps nuevas mandan con cuántas personas armaron el carrito y cuántos lugares trae; un dato raro se ignora.
+    const entero = (v: unknown) => (typeof v === 'string' && /^\d{1,4}$/.test(v) ? Number(v) : null)
+    const personas = entero(req.query.personas)
+    const lugares = entero(req.query.lugares)
+    const carrito = personas != null && lugares != null ? { personas, lugares } : undefined
+    const rechazo = await orderMobileService.rechazoDeCobrarLaCita(req.params.venueId, req.params.reservationId, carrito)
+    res.status(200).json({ success: true, chargeable: !rechazo, ...rechazo })
   } catch (error) {
     next(error)
   }
@@ -1435,22 +1462,14 @@ export const mergeOrders = async (req: Request, res: Response, next: NextFunctio
     })
     if (!parsed.success || parsed.data.action !== 'mergeOrders')
       throw new BadRequestError('Datos de operación inválidos', 'HTTP_OPERATION_INVALID')
-    const manifest = parsed.data
-    const reply = await executeHttpOperation({ venueId, actorId: staffId, operation, manifest }, async tx => {
-      const result = await orderMobileService.mergeOrdersInTransaction(tx, venueId, orderId, manifest.refs.sourceOrderId, staffId, unir)
-      return { audit: result, response: { status: 200, body: { success: true, data: result.data } }, affectedRefs: result.affectedRefs }
+    const { reply } = await unirCuentasConRecibo({
+      venueId,
+      orderId,
+      sourceOrderId: parsed.data.refs.sourceOrderId,
+      staffId,
+      unir,
+      operation,
     })
-    const result =
-      reply.kind === 'TERMINAL'
-        ? (reply.audit as Awaited<ReturnType<typeof orderMobileService.mergeOrdersInTransaction>> | undefined)
-        : undefined
-    if (reply.kind === 'TERMINAL' && reply.envelope.outcome === 'APPLIED' && reply.appliedNow && result) {
-      try {
-        await orderMobileService.publishMergedOrders(venueId, result, staffId)
-      } catch (error) {
-        logger.error('mergeOrders committed; notification failed', error)
-      }
-    }
     return sendHttpOperationReply(res, operation, reply)
   } catch (error) {
     next(error)
@@ -1497,8 +1516,10 @@ export const splitOrderBySeat = async (req: Request, res: Response, next: NextFu
       }
     })
     const auditData = reply.kind === 'TERMINAL' ? (reply.audit as Parameters<typeof logAction>[0]['data'] | undefined) : undefined
-    if (reply.kind === 'TERMINAL' && reply.envelope.outcome === 'APPLIED' && reply.appliedNow)
+    if (reply.kind === 'TERMINAL' && reply.envelope.outcome === 'APPLIED' && reply.appliedNow) {
       void logAction({ action: 'ORDER_SPLIT_BY_SEAT', entity: 'Order', entityId: orderId, staffId, venueId, data: auditData })
+      avisarQueCambioLaCuenta(venueId, orderId)
+    }
     return sendHttpOperationReply(res, operation, reply)
   } catch (error) {
     next(error)
@@ -1609,8 +1630,10 @@ export const splitOrder = async (req: Request, res: Response, next: NextFunction
       }
     })
     const auditData = reply.kind === 'TERMINAL' ? (reply.audit as Parameters<typeof logAction>[0]['data'] | undefined) : undefined
-    if (reply.kind === 'TERMINAL' && reply.envelope.outcome === 'APPLIED' && reply.appliedNow)
+    if (reply.kind === 'TERMINAL' && reply.envelope.outcome === 'APPLIED' && reply.appliedNow) {
       void logAction({ action: 'ORDER_SPLIT', entity: 'Order', entityId: orderId, staffId, venueId, data: auditData })
+      avisarQueCambioLaCuenta(venueId, orderId)
+    }
     return sendHttpOperationReply(res, operation, reply)
   } catch (error) {
     next(error)

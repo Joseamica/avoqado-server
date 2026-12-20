@@ -25,6 +25,7 @@ import { PROPOSITO_TELEFONO_DE_TARJETA, enmascararDestino, telefonoDeTarjeta } f
 import { GiftCardError } from './giftCardErrors'
 import { MAX_SOBRES_POR_CUENTA, MAXIMO_POR_SOBRE, formatoPesos } from './giftCardLimits'
 import { TERMINOS_VIGENTES } from './giftCardTerms'
+import { fichaVigenteEnTx } from '../customer/fichaVigente'
 
 const CERO = () => new Prisma.Decimal(0)
 const DIAS_DE_GRACIA_TRAS_REVERSO = 90
@@ -35,7 +36,7 @@ const DIA_MS = 24 * 60 * 60 * 1000
  * la zona del PROCESO: en una Mac en Los Ángeles o CDMX la vigencia guardada se corría una hora o un día. Igual que
  * date-fns, el 29–31 se recorta al último día del mes destino (29-feb + 12 meses = 28-feb).
  */
-function sumarMesesUtc(fecha: Date, meses: number): Date {
+export function sumarMesesUtc(fecha: Date, meses: number): Date {
   const finDelMes = new Date(fecha)
   finDelMes.setUTCMonth(fecha.getUTCMonth() + meses + 1, 0)
   const r = new Date(finDelMes)
@@ -984,6 +985,10 @@ export async function prepararSobreDeSaldoAFavorEnTx(
   tx: TxConReintento,
   p: { venueId: string; customerId: string; bloquearFicha?: boolean },
 ): Promise<SobrePreparado> {
+  // hz:95925cb6:D13 (dirección 1): el saldo a favor es de la ficha que quedó si ésta se juntó con otra. Se resuelve antes de tomar su
+  // fila, buscar su teléfono y elegir su sobre: con el id viejo se buscaba el teléfono que la junta ya soltó o se abría un sobre
+  // aparte del que tiene la que quedó (Codex r4 #6).
+  p = { ...p, customerId: (await fichaVigenteEnTx(tx, p.venueId, p.customerId)).id }
   if (p.bloquearFicha) {
     await tx.$queryRaw`SELECT "id" FROM "Customer" WHERE "id" = ${p.customerId} AND "venueId" = ${p.venueId} FOR NO KEY UPDATE`
   }

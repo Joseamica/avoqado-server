@@ -29,6 +29,7 @@ import { generateAndStoreReceipt } from './receipt.dashboard.service'
 import { enqueueRefundPaymentEffectsInTx } from '../tpv/paymentEffects.service'
 import { asegurarObligacionDeCostoNegativo, costearYProyectarReembolso } from '../payments/deferredTransactionCost.service'
 import { logAction } from './activity-log.service'
+import { avisarQueCambioLaCuenta } from '@/services/shared/avisoDeCuentaCambiada'
 import { fijarSaldoReabiertoEnTx, subirVersionDeValesTrasCommit, type SaldoReabierto } from '@/services/shared/saldoReabiertoAlReembolsar'
 import type { FiscalCongelado } from '../fiscal/deliveryFiscalDelta'
 import { devolverConEfectivo, sePuedeEscogerComoDevolver, type DevolverEnDinero } from '../tpv/terminalRefundTarget'
@@ -2167,6 +2168,7 @@ export async function issueRefund(input: IssueRefundInput): Promise<IssueRefundR
 
   // D19: la cuenta todavía debía y este reembolso devolvió un abono: vuelve a deberse. Se audita aparte (el dueño lo busca así).
   if (result.saldoReabierto?.reabre) {
+    avisarQueCambioLaCuenta(input.venueId, result.originalOrderId) // hz:d9cc7052:D2: el plano de mesas dice lo que falta
     void logAction({
       staffId: input.staffId ?? null,
       venueId: input.venueId,

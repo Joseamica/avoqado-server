@@ -8,7 +8,7 @@ import { text } from '../respond'
 import { getSalesSummary } from '@/services/dashboard/sales-summary.dashboard.service'
 import { NOMBRE_DEL_CANAL, type SalesBreakdownRow } from '@/services/dashboard/salesSummaryCanales'
 import { AVISO_PUENTE_QR_CAIDO } from '@/services/legacy/qrPayments.legacy.service'
-import { RESPUESTA_RANGO_FUERA_DEL_PLAN, rangoBloqueadoPorPlan } from '@/services/dashboard/salesSummaryPlanRange'
+import { rangoBloqueadoPorPlan, respuestaRangoFueraDelPlan } from '@/services/dashboard/salesSummaryPlanRange'
 import { finDelDiaDeNegocio, hoyDeNegocio, inicioDelDiaDeNegocio } from '@/utils/diaDeNegocio'
 import { addCivilDays } from '@/utils/venueDateKeys'
 
@@ -89,7 +89,7 @@ export function registerSalesByChannelTools(server: McpServer, scope: McpScope) 
       if (await rangoBloqueadoPorPlan(venueId, window.startDate, window.endDate)) {
         const hoy = hoyDeNegocio(tz)
         if (fromDate || (toDate && toDate !== hoy))
-          return text({ ok: false, planRequired: true, error: RESPUESTA_RANGO_FUERA_DEL_PLAN.message })
+          return text({ ok: false, planRequired: true, error: (await respuestaRangoFueraDelPlan(venueId)).message })
         window = rangoDelNegocio(tz, hoy, hoy) as { startDate: string; endDate: string }
       }
 

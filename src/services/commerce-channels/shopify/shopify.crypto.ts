@@ -58,7 +58,7 @@ export function isValidShopDomain(shop: string): boolean {
 }
 
 const cipher = () => createTokenCipher('SHOPIFY_TOKEN_KEY')
-export const encryptShopifyToken = (plain: string): Uint8Array => new Uint8Array(cipher().encrypt(plain))
+export const encryptShopifyToken = (plain: string): Uint8Array<ArrayBuffer> => new Uint8Array(cipher().encrypt(plain))
 export const decryptShopifyToken = (blob: Uint8Array | Buffer): string => cipher().decrypt(Buffer.from(blob))
 
 const firma = (id: string) =>

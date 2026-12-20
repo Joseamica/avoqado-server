@@ -24,6 +24,7 @@ import {
   rolEfectivo,
 } from '../access/rangoEnLaSucursal'
 import { assertCanAddSeat, lockSeatCap } from '../access/seatCap.service'
+import { retenerSucursales } from '../invitation.service'
 import { withSerializableRetry } from '@/utils/serializableRetry'
 import { isLiveSlotHold } from './appointmentStaffAssignment.service'
 import { AsignacionDto, asignacionesVigentes } from './rh/asignaciones.service'
@@ -81,6 +82,9 @@ interface PaginatedTeamResponse {
 }
 
 const HARD_DELETE_COMMITMENT_MESSAGE = 'El miembro del equipo tiene compromisos futuros activos y no puede eliminarse'
+
+const negocioTrasladado = () =>
+  new ConflictError('Este negocio cambió mientras agregabas a la persona. Recarga la página e intenta de nuevo.', 'VENUE_MOVED')
 
 type InviteType = 'email' | 'tpv-only'
 
@@ -351,6 +355,8 @@ export async function getTeamMember(venueId: string, teamMemberId: string, veElP
       },
       // Huella (hz:45c542ef:D1): `select` explícito. La plantilla cifrada NUNCA sale al DASHBOARD.
       plantillaDactilar: { select: { revision: true, registradaAt: true, registradaPorNombre: true, quitadaAt: true } },
+      // Su conjunto de permisos, como en la lista: sin él la ficha no deja quitarlo (hz:30cef9bc:D5).
+      permissionSet: { select: { id: true, name: true } },
     },
   })
 
@@ -429,6 +435,8 @@ export async function getTeamMember(venueId: string, teamMemberId: string, veElP
     totalTips,
     totalOrders,
     averageRating,
+    permissionSetId: staffVenue.permissionSet?.id ?? null,
+    permissionSetName: staffVenue.permissionSet?.name ?? null,
     venue,
     currentAssignments,
     // Sólo si está vigente (una constancia de quitada no cuenta). Nunca la plantilla.
@@ -683,6 +691,9 @@ export async function inviteTeamMember(
       await lockSeatCap(tx, [venueId])
       await assertCanAddSeat(venueId, { db: tx })
     }
+    // El negocio sigue en la organización leída arriba, y ahí se queda hasta el commit: si lo trasladaron en medio, nacería una
+    // invitación con la organización de antes, que nadie podría aceptar (hz:f5c19a81:D1, Codex r1 #3).
+    if (!(await retenerSucursales(tx, { organizationId: venue.organizationId, venueId, aTodas: false })).length) throw negocioTrasladado()
     return tx.invitation.create({
       data: {
         email,
@@ -801,6 +812,18 @@ export async function inviteTeamMember(
           await lockSeatCap(tx, [v.id])
           // This add's own PENDING invitation already reserves the seat it is about to fill: never count it twice.
           await assertCanAddSeat(v.id, { excludeInvitationId: invitation.id, db: tx })
+        }
+        // Si trasladaron este negocio desde que se leyó, la persona queda como si la hubieran agregado justo antes: el traslado le da
+        // membresía en la organización nueva a todo su personal, y a ésta no la alcanzó a ver (hz:f5c19a81:D1, Codex r1 #1 y r2).
+        const [hoy] = await tx.$queryRaw<{ organizationId: string }[]>`
+          SELECT "organizationId" FROM "Venue" WHERE "id" = ${v.id} FOR KEY SHARE`
+        if (hoy && hoy.organizationId !== venue.organizationId) {
+          const { organizationId } = hoy
+          await tx.staffOrganization.upsert({
+            where: { staffId_organizationId: { staffId: tpvStaffId, organizationId } },
+            create: { staffId: tpvStaffId, organizationId, role: OrgRole.MEMBER, isPrimary: false, isActive: true },
+            update: { isActive: true },
+          })
         }
         return tx.staffVenue.upsert({
           where: {
@@ -1684,9 +1707,16 @@ export async function cancelInvitation(venueId: string, invitationId: string): P
  * Assign or remove a permission set from a staff member
  * @param permissionSetId - null to remove (falls back to role-based permissions)
  */
-export async function assignPermissionSet(venueId: string, staffVenueId: string, permissionSetId: string | null, callerRole?: StaffRole) {
+export async function assignPermissionSet(
+  venueId: string,
+  staffVenueId: string,
+  permissionSetId: string | null,
+  callerRole?: StaffRole,
+  performedBy?: string,
+) {
   const staffVenue = await prisma.staffVenue.findFirst({
     where: { id: staffVenueId, venueId },
+    include: { staff: { select: { firstName: true, lastName: true } } }, // para la bitácora (hz:30cef9bc:D3)
   })
 
   if (!staffVenue) {
@@ -1694,7 +1724,7 @@ export async function assignPermissionSet(venueId: string, staffVenueId: string,
   }
 
   // Nadie le pone ni le quita el conjunto de permisos a alguien de rango mayor (hz:4f44541a:D3).
-  await exigirRangoSobreMiembro(venueId, staffVenueId, callerRole)
+  await exigirRangoSobreMiembro(venueId, staffVenueId, callerRole, performedBy)
 
   // If assigning, verify the permission set exists and belongs to the venue
   if (permissionSetId) {
@@ -1717,14 +1747,21 @@ export async function assignPermissionSet(venueId: string, staffVenueId: string,
     }
   }
 
-  const updated = await prisma.staffVenue.update({
-    where: { id: staffVenueId },
-    data: { permissionSetId },
-    include: {
-      permissionSet: {
-        select: { id: true, name: true },
-      },
-    },
+  // Lo que tenía antes se lee con su fila tomada: si dos cambian a la misma persona a la vez, quedan en orden y cada fila de la
+  // bitácora dice el conjunto que de verdad tenía (Codex D3 r1).
+  const { antes, updated } = await prisma.$transaction(async tx => {
+    // NO KEY: el mismo candado que toma el UPDATE; no frena al POS que usa la fila como llave (descuento, canje; Codex D3 r2).
+    await tx.$queryRaw`SELECT 1 FROM "StaffVenue" WHERE id = ${staffVenueId} AND "venueId" = ${venueId} FOR NO KEY UPDATE`
+    const antes = await tx.staffVenue.findFirst({
+      where: { id: staffVenueId, venueId },
+      select: { permissionSetId: true, permissionSet: { select: { name: true } } },
+    })
+    const updated = await tx.staffVenue.update({
+      where: { id: staffVenueId },
+      data: { permissionSetId },
+      include: { permissionSet: { select: { id: true, name: true } } },
+    })
+    return { antes, updated }
   })
 
   logger.info('Permission set assignment updated', {
@@ -1733,6 +1770,25 @@ export async function assignPermissionSet(venueId: string, staffVenueId: string,
     permissionSetId,
     action: permissionSetId ? 'assigned' : 'removed',
   })
+
+  // Darle o quitarle un conjunto cambia su acceso: queda en la bitácora quién, a quién, cuál y cuál tenía (hz:30cef9bc:D3).
+  // El mismo conjunto otra vez no cambia nada y no escribe.
+  if ((antes?.permissionSetId ?? null) !== (permissionSetId ?? null)) {
+    const conjunto = updated.permissionSet?.name
+    const anterior = antes?.permissionSet?.name
+    logAction({
+      staffId: performedBy || null,
+      venueId,
+      action: permissionSetId ? 'PERMISSION_SET_ASSIGNED' : 'PERMISSION_SET_REMOVED',
+      entity: 'Staff',
+      entityId: staffVenue.staffId,
+      data: {
+        nombre: `${staffVenue.staff?.firstName ?? ''} ${staffVenue.staff?.lastName ?? ''}`.trim(),
+        ...(conjunto && { conjunto }),
+        ...(anterior && { anterior }),
+      },
+    })
+  }
 
   return {
     permissionSetId: updated.permissionSet?.id ?? null,

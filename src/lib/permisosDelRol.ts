@@ -3,7 +3,7 @@ import { loQueNecesita, losQueLoNecesitan } from './dependenciasDelEditor'
 import {
   DEFAULT_PERMISSIONS,
   PERMISSION_DEPENDENCIES,
-  evaluatePermissionList,
+  concedeConDependencias,
   expandWildcards,
   getAllIndividualPermissions,
   getAllValidPermissions,
@@ -64,6 +64,13 @@ export const SIN_PERMISOS = 'sin-permisos:ninguno'
 export const MARCA_DE_SALUD = { listasExactas: 1 } as const
 
 /**
+ * Sin casilla hasta que exista la función (hz:30cef9bc:D1, 18-dic-2026): nada ejecuta las reglas de comandos programados ni de
+ * geovallas y no hay pantalla. Sus rutas los siguen pidiendo; sólo llegan por comodín (`tpv:*` del ADMIN, `*:*`). No son
+ * «sensibles» al guardar o restablecer un puesto: como casillas nunca lo fueron, y lo que no se ve no puede frenar al dueño.
+ */
+export const SIN_CASILLA_HASTA_QUE_EXISTA_LA_FUNCION = ['tpv:command:schedule', 'tpv:command:geofence'] as const
+
+/**
  * Permisos que alguna ruta exige y que no están en el catálogo, la fábrica ni las dependencias: sólo llegan por un comodín
  * (`orders:*`, `*:*`). Al abrir un comodín para quitarle una pieza hay que conocerlos o se perderían con ella (A-2: el ADMIN
  * perdía `orders:delete`). `tests/unit/architecture/lectorUnicoDeRoles.test.ts` falla si una ruta exige uno que no se conozca.
@@ -85,6 +92,7 @@ export const PERMISOS_FUERA_DEL_CATALOGO = [
   'tpv-commands:read',
   'tpv-commands:schedule',
   'tpv-commands:geofence',
+  ...SIN_CASILLA_HASTA_QUE_EXISTA_LA_FUNCION,
   'delivery-channels:connect',
   // Los pide una ruta y sólo llegan por fábrica, dependencia o comodín (Codex v6-r2 #12).
   'venues:manage',
@@ -218,7 +226,7 @@ export function filaComoListaExacta(fila: FilaDeRol, lista: string[]): FilaDeRol
  */
 export function filaConcedeElCatalogoDeSucursal(role: StaffRole, fila: FilaDeRol | null | undefined, permiso: string): boolean {
   if (!fila) return role !== StaffRole.SUPERADMIN && filaConcede(role, null, permiso)
-  if (!esListaExacta(fila)) return evaluatePermissionList(fila.permissions, permiso) && filaConcede(role, fila, permiso)
+  if (!esListaExacta(fila)) return concedeConDependencias(fila.permissions, permiso) && filaConcede(role, fila, permiso)
   return role === StaffRole.SUPERADMIN ? nombraLaCasillaDelCatalogo(fila.exactPermissions, permiso) : filaConcede(role, fila, permiso)
 }
 
@@ -239,9 +247,14 @@ export function nombraLaCasillaDelCatalogo(lista: Iterable<string>, permiso: str
  */
 export function listaDeLaTpv(role: StaffRole, fila: FilaDeRol | null | undefined): string[] {
   const efectivos = efectivosDeFila(role, fila)
-  const deAccion = esListaExacta(fila) ? efectivos.filter(p => p.startsWith('*:') && p !== '*:*') : []
-  if (deAccion.length === 0) return expandWildcards(efectivos)
-  return [...new Set([...expandWildcards(efectivos).filter(p => !deAccion.includes(p)), ...abrirComodines(deAccion)])].sort()
+  return esListaExacta(fila) ? literalesDeListaExacta(efectivos) : expandWildcards(efectivos)
+}
+
+/** Una lista exacta (puesto o Conjunto de Permisos) en nombres literales para la TPV: `expandWildcards` y cada `*:acción` abierto. */
+export function literalesDeListaExacta(lista: string[]): string[] {
+  const deAccion = lista.filter(p => p.startsWith('*:') && p !== '*:*')
+  if (deAccion.length === 0) return expandWildcards(lista)
+  return [...new Set([...expandWildcards(lista).filter(p => !deAccion.includes(p)), ...abrirComodines(deAccion)])].sort()
 }
 
 /**

@@ -8,6 +8,7 @@ import { logAction } from '@/services/dashboard/activity-log.service'
 import { generateConfirmationCode } from '@/services/dashboard/reservation.dashboard.service'
 import { LockedClassSession, lockClassSession, sumOccupiedSeats, sumPassSeats } from '@/services/reservation/classBooking.service'
 import { resolvePassCap } from './capacityRules'
+import { exigirClienteVivo } from '@/services/customers/clienteVivo'
 import { resolvePassCustomer } from './customerIdentity.service'
 import { enqueuePassOutbox } from './outbox.service'
 import { CanonicalEvent, DenyReason, Provider } from './types'
@@ -111,6 +112,8 @@ async function decideTx(tx: TxConReintento, conn: Conn, ev: BookingEv, classSess
     externalUserId: ev.externalUserId,
     user: ev.user,
   })
+  // hz:575c6f3a:D1: si la baja ganó, este evento falla y su reintento ya no encuentra la ficha (la baja suelta su identidad).
+  await exigirClienteVivo(tx, conn.venueId, customerId)
 
   // Mismo reintento de código que la reserva de clase del widget: un choque es improbable, pero se evita el P2002.
   const firstCode = generateConfirmationCode()

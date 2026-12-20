@@ -44,6 +44,9 @@ export const ReceiptDataSnapshotSchema = z.object({
         quantity: z.number(),
         price: z.number(),
         totalPrice: z.number(),
+        weightKg: z.number().nullable().optional(),
+        // hz:eee2741e:D2: pieza de un combo, en $0; el renglón de arriba es el combo con su precio.
+        pieza: z.boolean().optional(),
         modifiers: z
           .array(
             z.object({
@@ -88,6 +91,8 @@ export const ReceiptDataSnapshotSchema = z.object({
       discount: z.number().optional(),
       // hz:a029cb6b:D28: el nombre de cada descuento; sólo si suman exacto `discount` (sin esta línea zod los quitaría).
       discounts: z.array(z.object({ name: z.string(), amount: z.number() })).optional(),
+      // hz:fe3173c2:D2: los cargos de un pedido de app; sólo desglosado y > 0 (sin esta línea zod los quitaría).
+      deliveryFee: z.number().optional(),
       serviceCharge: z.number(),
       addedTax: z.number(),
       tip: z.number(),

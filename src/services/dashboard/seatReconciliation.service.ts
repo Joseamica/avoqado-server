@@ -28,6 +28,8 @@ import { InvitationStatus, OrgRole, StaffRole, type Prisma } from '@prisma/clien
 import prisma from '../../utils/prismaClient'
 import { withDeadlockRetry } from '../../utils/serializableRetry'
 import logger from '../../config/logger'
+import { nombreDeGratis, vigenteV2ParaMostrar } from '@/services/billing/nombresDeLosPlanes'
+import { PLANES_LIBRES_LISTOS } from '@/services/billing/planesLibresListos'
 import AppError, { BadRequestError } from '../../errors/AppError'
 import { canAssignRole } from '@/lib/permissions'
 import { FILA_DE_SUPERADMIN } from '@/services/access/rangoEnLaSucursal'
@@ -39,6 +41,7 @@ import {
   lockSeatCap,
 } from '@/services/access/seatCap.service'
 import { contratosNuevosQueMandan } from '@/services/planesLibres/planQueManda'
+import { marcarSeleccionUsada, seleccionPorAplicar } from '@/services/planesLibres/contratoLocal.service'
 import { GRANDFATHER_SELECT, resolveGrandfathered } from '@/services/access/grandfather'
 import { cancelPlan, type CancelPlanInput, type PlanState } from './planState.service'
 import { writeLegacyActivityAuditTx } from '../activityAudit.service'
@@ -145,23 +148,39 @@ export async function getDowngradePreview(venueId: string): Promise<DowngradePre
 
 /**
  * Why this "who stays" selection can't be used, or null when it can — against the DESTINATION's cap (planes libres B3: a
- * plan of 3 accepts 3 even though Free is 2). Messages surface raw to the owner.
- * ponytail: a non-Free destination whose cap is exactly 2 reads «plan Gratis»; pass the plan's name if that ever matters.
+ * plan of 3 accepts 3 even though Free is 2). Messages surface raw to the owner. `aGratis`: whether the destination IS Free
+ * (by default, a cap of 2, as today); a paid v2 plan passes `false` so a cap of 2 reads «tu nuevo plan» (ola r7 ronda 1, M2).
  */
-export function errorDeSeleccion(keep: string[], cap: number, validIds: Set<string>, ownerId: string | null): string | null {
+export async function errorDeSeleccion(
+  keep: string[],
+  cap: number,
+  validIds: Set<string>,
+  ownerId: string | null,
+  aGratis: boolean = cap === FREE_TIER_SEAT_CAP,
+): Promise<string | null> {
+  // Ola r6 (K): Gratis con el nombre que publicó la vigente (interruptor y v2); apagado, el de hoy sin leer la oferta.
   if (keep.length > cap)
-    return `Solo puedes conservar ${cap} usuarios en ${cap === FREE_TIER_SEAT_CAP ? 'el plan Gratis' : 'tu nuevo plan'}.`
+    return `Solo puedes conservar ${cap} usuarios en ${
+      aGratis ? `el plan ${nombreDeGratis(PLANES_LIBRES_LISTOS ? await vigenteV2ParaMostrar() : null)}` : 'tu nuevo plan'
+    }.`
   if (keep.some(id => !validIds.has(id))) return 'Uno de los usuarios seleccionados no pertenece a esta sucursal o no está activo.'
   if (!ownerId) return 'Esta sucursal no tiene un propietario activo. Contacta a soporte.'
   if (!keep.includes(ownerId)) return 'El propietario debe conservar su acceso. Inclúyelo en la selección.'
   return null
 }
 
-/** Checks a "who stays" choice against the venue's current team (the hybrid checkout carries one, spec §4.1). */
-export async function assertKeepSelection(venueId: string, keepStaffVenueIds: string[]): Promise<void> {
+/**
+ * Checks a "who stays" choice against the venue's current team (the hybrid checkout carries one, spec §4.1), against Free's cap
+ * or, for a paid v2 plan (ola r7 D), its cap — the one its delivery applies — never named «Gratis» (ronda 1, M2).
+ */
+export async function assertKeepSelection(venueId: string, keepStaffVenueIds: string[], topeDelPlanDePago?: number): Promise<void> {
   const keep = Array.from(new Set(keepStaffVenueIds))
   const [rows, owner] = await Promise.all([getCapCountingStaffVenues(venueId), findOwnerStaffVenue(venueId)])
-  const error = errorDeSeleccion(keep, DOWNGRADE_CAP, new Set(rows.map(r => r.id)), owner?.id ?? null)
+  const validIds = new Set(rows.map(r => r.id))
+  const error =
+    topeDelPlanDePago === undefined
+      ? await errorDeSeleccion(keep, DOWNGRADE_CAP, validIds, owner?.id ?? null)
+      : await errorDeSeleccion(keep, topeDelPlanDePago, validIds, owner?.id ?? null, false)
   if (error) throw new BadRequestError(error)
 }
 
@@ -201,7 +220,7 @@ export async function scheduleDowngradeToFree(
     if (keep.length === 0) {
       throw new BadRequestError(`Debes elegir hasta ${DOWNGRADE_CAP} usuarios que conservarán su acceso.`)
     }
-    const error = errorDeSeleccion(keep, DOWNGRADE_CAP, validIds, owner?.id ?? null)
+    const error = await errorDeSeleccion(keep, DOWNGRADE_CAP, validIds, owner?.id ?? null)
     if (error) throw new BadRequestError(error)
   }
 
@@ -301,6 +320,8 @@ export async function executeSeatReconciliation(
     // Still unlimited (another paid plan covers it, or grandfathered): nothing to enforce. The pending selection is left
     // alone: a late webhook of an OLDER subscription must not wipe the owner's choice for a later downgrade.
     // Codex b1b r25 #1: sin hora fijada, cada lectura del tope toma la suya al hacerse (como develop).
+    // Planes libres (olas 11 y 12): el tope que recorta sale de una lectura completa del plan (el lector es estricto); si no lo es, lanza
+    // y no se apaga a nadie (quien llama lo repite: el vigilante, el reintento del webhook).
     const cap = await getVenueSeatCap(venueId, tx)
     if (cap === null) return { deactivated: 0, revokedInvitations: 0, explicitSelection: false, cap }
 
@@ -317,24 +338,37 @@ export async function executeSeatReconciliation(
     const elDeAhora = venue?.conContratosNuevos ? (await contratosNuevosQueMandan([venueId], new Date(), tx)).get(venueId) : undefined
     // Codex b1b r32: manda sólo si el tope que se aplica (leído arriba) es el SUYO. Un contrato que confirmó entre las dos lecturas no cuenta
     // todavía: mezclar el tope de Gratis con su «la elección ya no aplica» apagaba justo a quien la dueña eligió conservar.
-    const nuevo = elDeAhora?.seatCap === cap ? elDeAhora : undefined
+    // C1 (r26 #1): si el cotejo falla (una publicación o una conversión entró entre las dos lecturas), esta pasada no suspende a nadie
+    // y sale, sin consulta nueva; la siguiente recalcula con el plan que ya manda. Con la marca apagada no hay segunda lectura: como B.
+    if (elDeAhora && elDeAhora.seatCap !== cap) return null
+    const nuevo = elDeAhora
     const anotherPlanGoverns = hayBasico || !!nuevo
     const pending = venue?.pendingSeatReconciliation as PendingSeatReconciliation | null | undefined
     if (options.noTodavia && (await options.noTodavia(tx, new Date(), pending ?? null))) return null
     // An explicit choice (the one a hybrid checkout carried) wins over the pending one; empty means "none given". Codex b1b r31 #5: not
     // under a LOCAL contract: it was made for what that purchase left (Free), and would turn off someone who fits in the prueba.
+    // C1 (r7 #10, r9 #6): under a LOCAL contract, the choice that contract carries (once), read from the contract that gave this cap.
+    // Ola r8 (C, Codex coherencia r6 #1): under a v2 card plan, after an explicit choice, the one its purchase carried (once): bought
+    // under an unlimited courtesy, the delivery trimmed nobody and the choice waits for the courtesy to end. Ola r9 (Minor 2 of the r8
+    // review): an explicit choice that wins over it also settles it (marked below), so a later pass without one won't apply it on top.
+    const sel = nuevo?.fuente === 'LOCAL' || nuevo?.fuente === 'HIBRIDO' ? await seleccionPorAplicar(tx, venueId, nuevo) : null
     const keep =
-      options.keepStaffVenueIds?.length && nuevo?.fuente !== 'LOCAL'
-        ? options.keepStaffVenueIds
-        : !anotherPlanGoverns && Array.isArray(pending?.keepStaffVenueIds)
-          ? pending.keepStaffVenueIds
-          : []
+      nuevo?.fuente === 'LOCAL'
+        ? (sel?.keep ?? [])
+        : options.keepStaffVenueIds?.length
+          ? options.keepStaffVenueIds
+          : sel
+            ? sel.keep
+            : !anotherPlanGoverns && Array.isArray(pending?.keepStaffVenueIds)
+              ? pending.keepStaffVenueIds
+              : []
     // D8 parada 7: las invitaciones que alguien esté aceptando se esperan, como develop.
     // Cleared once handled, so a re-delivered webhook (or a manual re-run) is a safe no-op. Before the audit row, as develop: a
     // selection the owner saves meanwhile waits for this row and is kept (Codex b1b r27 #1).
     const result = await ajustar(tx, venueId, cap, keep, 'esperar', async () => {
       if (pending) await tx.venue.update({ where: { id: venueId }, data: { pendingSeatReconciliation: null as unknown as object } })
     })
+    if (sel) await marcarSeleccionUsada(tx, sel, new Date())
     return { cap, ...result }
   })
 
@@ -792,8 +826,9 @@ export async function getVenueSeatStatus(venueId: string): Promise<{
   // Exempt by the venue's own flag OR its organization's — same resolver the cap itself uses,
   // so this status can never disagree with the gate it is reporting on.
   const exempt = resolveGrandfathered(venue)
+  // Sólo se MUESTRA (panel, MCP): con una lectura incompleta del plan, el tope que se ve degrada como antes (planes libres, ola 12).
   const [cap, active, pending, suspendedTotal, suspended] = await Promise.all([
-    getVenueSeatCap(venueId),
+    getVenueSeatCap(venueId, prisma, undefined, { degradar: true }),
     getActiveSeatCount(venueId),
     getPendingInvitationCount(venueId),
     prisma.staffVenue.count({ where: APAGADOS_POR_EL_TOPE(venueId) }),

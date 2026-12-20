@@ -202,6 +202,8 @@ interface ReceiptEmailData {
   taxAmount?: number
   tipAmount?: number
   totalAmount?: number
+  /** hz:fe3173c2:D2: cargos de un pedido de app (bolsa, envío propio), con el nombre de la factura. Sólo se pinta si es > 0. */
+  deliveryFeeAmount?: number
   /** Cargo por servicio (IVA por producto, plan 7). Sólo se pinta si es > 0. */
   serviceChargeAmount?: number
   /** true ⇒ «IVA incluido cuando aplica» en lugar de un renglón de impuesto. Ausente ⇒ como antes (ligas de pago). */
@@ -941,6 +943,7 @@ class EmailService {
       <table cellpadding="0" cellspacing="0" style="width: 100%;">
         ${data.subtotal !== undefined ? `<tr><td style="padding: 8px 0; font-size: 15px; color: #000;">Subtotal</td><td style="padding: 8px 0; font-size: 15px; color: #000; text-align: right;">${formatCurrency(data.subtotal)}</td></tr>` : ''}
         ${descuentos.map(d => `<tr><td style="padding: 8px 0; font-size: 15px; color: #000;">${escapeHtml(d.name)}</td><td style="padding: 8px 0; font-size: 15px; color: #000; text-align: right;">${formatCurrency(-d.amount)}</td></tr>`).join('')}
+        ${data.deliveryFeeAmount !== undefined && data.deliveryFeeAmount > 0 ? `<tr><td style="padding: 8px 0; font-size: 15px; color: #000;">Cargos del pedido a domicilio</td><td style="padding: 8px 0; font-size: 15px; color: #000; text-align: right;">${formatCurrency(data.deliveryFeeAmount)}</td></tr>` : ''}
         ${data.serviceChargeAmount !== undefined && data.serviceChargeAmount > 0 ? `<tr><td style="padding: 8px 0; font-size: 15px; color: #000;">Cargo por servicio</td><td style="padding: 8px 0; font-size: 15px; color: #000; text-align: right;">${formatCurrency(data.serviceChargeAmount)}</td></tr>` : ''}
         ${data.taxAmount !== undefined && data.taxAmount > 0 ? `<tr><td style="padding: 8px 0; font-size: 15px; color: #000;">IVA agregado</td><td style="padding: 8px 0; font-size: 15px; color: #000; text-align: right;">${formatCurrency(data.taxAmount)}</td></tr>` : data.leyendaIva ? `<tr><td colspan="2" style="padding: 8px 0; font-size: 13px; color: #666;">IVA incluido cuando aplica</td></tr>` : ''}
         ${data.tipAmount !== undefined && data.tipAmount > 0 ? `<tr><td style="padding: 8px 0; font-size: 15px; color: #000;">Propina</td><td style="padding: 8px 0; font-size: 15px; color: #1a73e8; text-align: right;">${formatCurrency(data.tipAmount)}</td></tr>` : ''}
@@ -991,6 +994,7 @@ ${data.processedBy ? `Atendido por: ${data.processedBy}` : ''}
 ${itemsText ? `PRODUCTOS:\n${itemsText}\n` : ''}
 ${data.subtotal !== undefined ? `Subtotal: ${formatCurrency(data.subtotal)}` : ''}
 ${descuentos.map(d => `${d.name}: ${formatCurrency(-d.amount)}`).join('\n')}
+${data.deliveryFeeAmount !== undefined && data.deliveryFeeAmount > 0 ? `Cargos del pedido a domicilio: ${formatCurrency(data.deliveryFeeAmount)}` : ''}
 ${data.serviceChargeAmount !== undefined && data.serviceChargeAmount > 0 ? `Cargo por servicio: ${formatCurrency(data.serviceChargeAmount)}` : ''}
 ${data.taxAmount !== undefined && data.taxAmount > 0 ? `IVA agregado: ${formatCurrency(data.taxAmount)}` : data.leyendaIva ? 'IVA incluido cuando aplica' : ''}
 ${data.tipAmount !== undefined && data.tipAmount > 0 ? `Propina: ${formatCurrency(data.tipAmount)}` : ''}
@@ -4066,6 +4070,204 @@ Este correo sale una vez al día mientras haya algo por revisar.`
   }
 
   /**
+   * Planes libres C4: la dueña tocó «Ya te pagué». Aviso interno al equipo que recibe los avisos del alta, con la liga a «Avisos de
+   * pago» del SUPERADMIN. Plantilla canónica de `sendShopifyPorRevisarEmail`; html y text; la llave de idempotencia la arma quien
+   * llama (una por comprobante y destinatario).
+   */
+  async sendAvisoDePagoEmail(
+    email: string,
+    data: {
+      venueName: string
+      folio: string
+      /** Lo que la dueña dice que transfirió. */
+      montoCents: number
+      /** El importe de la cotización del intento; `null` si avisó sin instrucción. */
+      importeEsperadoCents: number | null
+      sinInstruccion: boolean
+      /** `MENSAJE_CONFIRMAR_CON_TARJETA` si Stripe le cobra un plan; `null` si no. */
+      avisoDeTarjeta: string | null
+      url: string
+      idempotencyKey: string
+    },
+  ): Promise<boolean> {
+    const esc = escapeHtmlForReferralEmail
+    const logoUrl = 'https://avoqado.io/isotipo.svg'
+    const pesos = (cents: number) => `$${(cents / 100).toLocaleString('es-MX', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`
+    const subject = `Aviso de pago por transferencia de ${data.venueName}`
+    const filas: [string, string][] = [
+      ['Negocio', data.venueName],
+      ['Folio', data.folio],
+      ['Dice que transfirió', pesos(data.montoCents)],
+      [
+        'Importe a recibir',
+        data.sinInstruccion || data.importeEsperadoCents === null
+          ? 'Pagó sin instrucción: elige qué aplicar'
+          : pesos(data.importeEsperadoCents),
+      ],
+      ...(data.avisoDeTarjeta ? [['Tarjeta', data.avisoDeTarjeta] as [string, string]] : []),
+    ]
+    const tabla = filas
+      .map(
+        ([k, v]) => `
+        <tr>
+          <td style="padding: 12px 16px; border-bottom: 1px solid #e5e7eb; width: 160px; font-size: 13px; color: #666;">${esc(k)}</td>
+          <td style="padding: 12px 16px; border-bottom: 1px solid #e5e7eb; font-size: 14px; color: #000;">${esc(v)}</td>
+        </tr>`,
+      )
+      .join('')
+    const html = `
+<!DOCTYPE html>
+<html>
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>${esc(subject)}</title>
+</head>
+<body style="font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif; line-height: 1.6; margin: 0; padding: 0; background-color: #ffffff; color: #000000;">
+  <div style="max-width: 600px; margin: 0 auto; padding: 32px 24px;">
+    <div style="padding-bottom: 32px;">
+      <img src="${logoUrl}" alt="Avoqado" width="32" height="32" style="display: inline-block; vertical-align: middle;">
+      <span style="font-size: 18px; font-weight: 700; color: #000; vertical-align: middle; margin-left: 8px;">Avoqado</span>
+    </div>
+    <h1 style="margin: 0 0 8px 0; font-size: 28px; font-weight: 400; color: #000; line-height: 1.2;">Aviso de pago de ${esc(data.venueName)}</h1>
+    <p style="margin: 0 0 24px 0; font-size: 14px; color: #000;">El negocio tocó &laquo;Ya te pag&eacute;&raquo; y subió su comprobante. Rev&iacute;salo contra el banco antes de confirmarlo.</p>
+    <h2 style="margin: 32px 0 12px; font-size: 13px; font-weight: 600; color: #666; text-transform: uppercase; letter-spacing: 0.5px;">El aviso</h2>
+    <table cellpadding="0" cellspacing="0" style="width: 100%; border-collapse: collapse; border: 1px solid #e5e7eb; border-radius: 8px; overflow: hidden;">${tabla}
+    </table>
+    <div style="margin: 32px 0; text-align: left;">
+      <a href="${esc(data.url)}" style="display: inline-block; background-color: #000000; color: #ffffff; padding: 12px 24px; border-radius: 6px; text-decoration: none; font-size: 14px; font-weight: 600;">
+        Abrir en Avisos de pago
+      </a>
+    </div>
+    <hr style="border: none; border-top: 1px solid #e5e7eb; margin: 32px 0;" />
+    <div style="padding-top: 8px;">
+      <div style="margin-bottom: 16px;">
+        <img src="${logoUrl}" alt="Avoqado" width="24" height="24" style="display: inline-block; vertical-align: middle;">
+        <span style="font-size: 14px; font-weight: 700; color: #000; vertical-align: middle; margin-left: 6px;">Avoqado</span>
+      </div>
+      <p style="margin: 0 0 8px 0; font-size: 12px; color: #999;">Servicios Tecnologicos Avo S.A. de C.V.</p>
+      <p style="margin: 0; font-size: 12px; color: #999;">Aviso interno para el equipo de Avoqado. <a href="https://avoqado.io/privacy" style="color: #999;">Aviso de privacidad</a></p>
+    </div>
+  </div>
+</body>
+</html>`
+    const text = `Aviso de pago de ${data.venueName}
+
+El negocio tocó «Ya te pagué» y subió su comprobante. Revísalo contra el banco antes de confirmarlo.
+
+${filas.map(([k, v]) => `${k}: ${v}`).join('\n')}
+
+Abrir en Avisos de pago: ${data.url}
+
+---
+Servicios Tecnologicos Avo S.A. de C.V.
+Aviso interno para el equipo de Avoqado. Aviso de privacidad: https://avoqado.io/privacy`
+    return this.sendEmail({ to: email, subject, html, text, idempotencyKey: data.idempotencyKey })
+  }
+
+  /** Planes libres C6: el SUPERADMIN confirmó la transferencia del plan. `pagadoHasta` ya viene en «4-ene» (Fallo #4: `finPagado`). */
+  async sendPagoConfirmadoEmail(
+    email: string,
+    data: { venueName: string; planName: string; pagadoHasta: string; billingUrl: string; idempotencyKey: string },
+  ): Promise<boolean> {
+    const subject = 'Confirmamos tu pago'
+    const linea = `Confirmamos tu pago. Tu plan ${data.planName} está pagado hasta el ${data.pagadoHasta}`
+    const html = this.buildPlanEmailHtml({
+      locale: 'es',
+      title: subject,
+      venueName: data.venueName,
+      bodyHtml: `<p style="font-size: 16px; margin: 0 0 16px 0; color: #000;">${escapeHtml(linea)}</p>`,
+      ctaLabel: 'Ver mi plan',
+      ctaUrl: data.billingUrl,
+    })
+    const text = `${linea}
+
+Ver mi plan: ${data.billingUrl}
+
+---
+Servicios Tecnologicos Avo S.A. de C.V.
+Aviso de privacidad: https://avoqado.io/privacy`
+    return this.sendEmail({ to: email, subject, html, text, idempotencyKey: data.idempotencyKey })
+  }
+
+  /**
+   * Planes libres D4: los avisos del plan («vence», «pasó a Gratis»). El texto y los botones los arma `avisosDelPlan.service.ts`; aquí
+   * sólo la plantilla: el primer botón es el principal, el segundo el de borde y los demás, ligas debajo de ellos, en orden.
+   */
+  async sendAvisoDelPlanEmail(
+    email: string,
+    data: { venueName: string; subject: string; lineas: string[]; botones: { label: string; url: string }[]; idempotencyKey: string },
+  ): Promise<boolean> {
+    const [principal, segundo, ...demas] = data.botones
+    const html = this.buildPlanEmailHtml({
+      locale: 'es',
+      title: data.subject,
+      venueName: data.venueName,
+      bodyHtml: data.lineas.map(l => `<p style="font-size: 16px; margin: 0 0 16px 0; color: #000;">${escapeHtml(l)}</p>`).join('\n'),
+      ctaLabel: escapeHtml(principal.label),
+      ctaUrl: escapeHtml(principal.url),
+      ...(segundo && { secondaryCta: { label: escapeHtml(segundo.label), url: escapeHtml(segundo.url) } }),
+      extraCtas: demas.map(b => ({ label: escapeHtml(b.label), url: escapeHtml(b.url) })),
+    })
+    const text = `${data.lineas.join('\n\n')}
+
+${data.botones.map(b => `${b.label}: ${b.url}`).join('\n')}
+
+---
+Servicios Tecnologicos Avo S.A. de C.V.
+Aviso de privacidad: https://avoqado.io/privacy`
+    return this.sendEmail({ to: email, subject: data.subject, html, text, idempotencyKey: data.idempotencyKey })
+  }
+
+  /** Planes libres C6-2: el SUPERADMIN marcó «No llegó» el aviso de transferencia de la dueña. */
+  async sendPagoNoLlegoEmail(email: string, data: { venueName: string; billingUrl: string; idempotencyKey: string }): Promise<boolean> {
+    return this.enviarAvisoDeTransferencia(
+      email,
+      data,
+      'No encontramos tu depósito',
+      'No encontramos tu depósito. Si ya transferiste, escríbenos',
+    )
+  }
+
+  /** Planes libres C6-2: las salidas del banco de Avoqado cubrieron toda la transferencia que se devolvía (sólo con evidencia). */
+  async sendTransferenciaDevueltaEmail(
+    email: string,
+    data: { venueName: string; billingUrl: string; idempotencyKey: string },
+  ): Promise<boolean> {
+    return this.enviarAvisoDeTransferencia(
+      email,
+      data,
+      'Te devolvimos tu transferencia',
+      'Te devolvimos tu transferencia. Si tienes dudas, escríbenos',
+    )
+  }
+
+  /** Una línea a la dueña sobre su transferencia, con «Ver mi plan» (la plantilla de `sendPagoConfirmadoEmail`). */
+  private async enviarAvisoDeTransferencia(
+    email: string,
+    data: { venueName: string; billingUrl: string; idempotencyKey: string },
+    subject: string,
+    linea: string,
+  ): Promise<boolean> {
+    const html = this.buildPlanEmailHtml({
+      locale: 'es',
+      title: subject,
+      venueName: data.venueName,
+      bodyHtml: `<p style="font-size: 16px; margin: 0 0 16px 0; color: #000;">${escapeHtml(linea)}</p>`,
+      ctaLabel: 'Ver mi plan',
+      ctaUrl: data.billingUrl,
+    })
+    const text = `${linea}
+
+Ver mi plan: ${data.billingUrl}
+
+---
+Servicios Tecnologicos Avo S.A. de C.V.
+Aviso de privacidad: https://avoqado.io/privacy`
+    return this.sendEmail({ to: email, subject, html, text, idempotencyKey: data.idempotencyKey })
+  }
+
+  /**
    * Exportes en segundo plano: aviso de que el archivo quedó listo o de que no se pudo armar.
    * Plantilla canónica de `sendShopifyPorRevisarEmail`. EXENTO de baja: es un recibo de algo que la persona pidió con
    * «Exportar» (regla del founder del 28-oct), así que no lleva `List-Unsubscribe` ni liga a preferencias; el pie dice
@@ -4819,6 +5021,8 @@ Servicios Tecnologicos Avo S.A. de C.V.`
       currency?: string
       /** ISO date string for "Válido hasta DD/MM/YYYY". Null = no expiry. */
       validUntilIso: string | null
+      /** hz:79185340:D6: sin fecha pero con días, la compra no ha empezado: sus días corren desde su primera clase. */
+      daysFromFirstClass?: number | null
       /** Confirmation code for the purchase (CreditPackPurchase.id or similar). */
       purchaseRef: string
       /** Clave de Resend (`creditpack-receipt:<purchaseId>`): un solo recibo por compra aunque se intente dos veces. */
@@ -4845,7 +5049,9 @@ Servicios Tecnologicos Avo S.A. de C.V.`
             timeZone: data.timeZone || 'America/Mexico_City',
           })}`
         })()
-      : 'Sin fecha de vencimiento'
+      : data.daysFromFirstClass
+        ? `Empieza en tu primera clase · ${data.daysFromFirstClass} ${data.daysFromFirstClass === 1 ? 'día' : 'días'}`
+        : 'Sin fecha de vencimiento'
 
     const itemsHtml = h.itemLines.map(line => `<li style="font-size: 15px; color: #000; margin: 0 0 6px 0;">${line}</li>`).join('')
 
@@ -5194,6 +5400,8 @@ Servicios Tecnologicos Avo S.A. de C.V.`
     ctaUrl: string
     /** Plan Básico (17-nov): segundo botón, con borde, debajo del principal. */
     secondaryCta?: { label: string; url: string }
+    /** Planes libres D4: más ligas debajo de los dos botones, en orden (ya escapadas). Sin ellas, el correo sale idéntico. */
+    extraCtas?: { label: string; url: string }[]
     /** Baja en un clic (avisos que se pueden apagar): pie con «Dejar de recibir estos avisos» y la liga a preferencias. */
     unsubscribe?: { url: string; preferencesUrl: string }
   }): string {
@@ -5250,7 +5458,14 @@ Servicios Tecnologicos Avo S.A. de C.V.`
         </a>
       </div>`
           : ''
-      }
+      }${(opts.extraCtas ?? [])
+        .map(
+          b => `
+      <div style="margin-top: 12px;">
+        <a href="${b.url}" style="color: #000; font-size: 14px; font-weight: 600; text-decoration: underline;">${b.label}</a>
+      </div>`,
+        )
+        .join('')}
     </div>
 
     <!-- Footer -->

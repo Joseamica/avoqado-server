@@ -41,7 +41,7 @@ describe('Fase 5 · deshacer el check-in', () => {
         updateMany: jest.fn().mockResolvedValue({ count: 1 }),
         findUniqueOrThrow: jest.fn().mockResolvedValue({ ...base, status: 'CONFIRMED' }),
       },
-      order: { findMany: jest.fn().mockResolvedValue([]) },
+      order: { findMany: jest.fn().mockResolvedValue([]), findFirst: jest.fn().mockResolvedValue(null) },
       venue: { findUniqueOrThrow: jest.fn().mockResolvedValue({ organizationId: 'org-1' }) },
       activityLog: { create: jest.fn().mockResolvedValue({}) },
       reservationNoShowCorrection: { findUnique: jest.fn().mockResolvedValue(null) },

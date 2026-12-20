@@ -241,6 +241,10 @@ const prismaMock: any = {
   venueFeature: Object.assign(createMockModel(), { fields: { endDate: { name: 'endDate' } } }),
   capabilityGrant: createMockModel(),
   contratoLocal: createMockModel(),
+  toqueDeFuncionCerrada: createMockModel(),
+  avisoDelPlan: createMockModel(),
+  cobroAlVencer: createMockModel(),
+  intentoDePago: createMockModel(),
   hybridCampaign: createMockModel(),
   hybridPurchase: createMockModel(),
   hybridContract: createMockModel(),
@@ -775,6 +779,8 @@ prismaMock.refreshGrant.create.mockResolvedValue({ id: 'refresh-grant-mock-defau
 // transacción del reembolso — que se traga el error y deja el PAY_OUT al cajón sin publicar.
 // `[]` es el estado real de un cobro sin efectos previos; `createMany` cuenta lo encolado.
 prismaMock.paymentEffect.findMany.mockResolvedValue([])
+// Y qué productos pagó cada cobro (`comisionPorRenglon.ts`): sin asignaciones, la comisión va en proporción, como siempre.
+prismaMock.paymentAllocation.findMany.mockResolvedValue([])
 // El outbox comprueba que el Payment fuente pertenece a la MISMA orden antes de encolar y, si
 // no cuadra, LANZA y tumba la transacción del cobro (`paymentEffects.service.ts:22-27`). Este
 // default REFLEJA esa consulta concreta —id + status COMPLETED + select de orderId— en vez de

@@ -6,9 +6,13 @@ category: impresoras
 task: la-comanda-no-sale
 requiredPermissions: []
 sourceRepo: avoqado-android
-sourceRef: 2f5616008fcfe377cb30c8d30f8fc16ef5ead3c2
+sourceRef: 530c362e3e056981aa0a64763a942583f2d5aa95
 keywords:
   - la comanda no sale
+  - salió una comanda atrasada
+  - comanda dice atrasada
+  - salió en cocina algo que ya cancelé
+  - se perdió la comanda al cerrar la app
   - no salió la comanda
   - impresora de cocina
   - reimprimir comanda
@@ -51,4 +55,6 @@ El aviso «No salió la comanda de: …» dice qué no salió. Ese aviso no canc
 - Desde la 2.25.81, si fallan varias, el aviso que estás leyendo no cambia solo: dice «Hay otra comanda sin salir.» y la siguiente sale al resolver ésa. Si aparece «Ya no está pendiente la comanda de: …» (en el plano o en *Cobrar*), esa ya salió o pasó de 8 horas: no la cantes sin preguntar en cocina. Toca *Ver la que falta* para ver la siguiente.
 - Si el aviso dice «Falta también lo de: …», esa estación no tiene impresora y sus productos no vienen en la lista: abre la cuenta, mira cuáles son y avísale a esa estación.
 - Tocar fuera del aviso sólo lo esconde: no la da por resuelta.
-- Si el aviso trae *Volver a imprimir* y la app sigue abierta, esa comanda se vuelve a intentar sola, y puede repetir lo que ya salió: si la cocina ya tiene todo, toca *Ya la canté*. Se guardan todas las que no salieron, de la más vieja a la más nueva, durante 8 horas; después, reimprímela desde *Pedidos* o desde la mesa.
+- Si el aviso trae *Volver a imprimir*, esa comanda se vuelve a intentar sola y sale en cuanto la impresora responde. Desde la 2.25.81 no se pierde aunque cierren la app, apaguen el aparato o cambien la impresora: al volver sale una vez, con «ATRASADA · se pidió a las …» y la hora en que se pidió. Si la cocina ya tiene todo, toca *Ya la canté* para que no salga. Se guardan todas, de la más vieja a la más nueva, durante 8 horas; después, reimprímela desde *Cuentas* o desde la mesa.
+- Desde la 2.25.81, si cancelaron un producto o toda la cuenta antes de que saliera la comanda, la hoja atrasada sale sin lo cancelado, o no sale si se canceló todo. El aviso en la pantalla puede seguir enlistándolo: si vas a cantarla, no menciones lo que ya cancelaron. Sin internet sale completa, y también puede salir algo que cancelaron en el primer minuto: avísale a la cocina.
+- En una versión anterior a la 2.25.81, si cierran la app mientras insiste, la comanda puede no salir: reimprímela desde *Cuentas* o desde la mesa.

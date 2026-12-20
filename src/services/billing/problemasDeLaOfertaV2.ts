@@ -131,6 +131,8 @@ export function problemasDeLaOfertaV2(
     else if (p.id === 'BASICO') anota(p.id, 'id', 'El id BASICO está reservado para el Plan Básico de antes: elige otro.')
     // Codex código r2 #5: `NONE` es el valor «ningún plan» de `planFeaturePlans`; como id de un plan lo volvería ambiguo.
     else if (p.id === 'NONE') anota(p.id, 'id', 'El id NONE está reservado (quiere decir «ningún plan»): elige otro.')
+    // Ola r7 (F, coherencia r5 #9): `SUELTO` es la opción «funciones sueltas» de la lista de precios y de su correo.
+    else if (p.id === 'SUELTO') anota(p.id, 'id', 'El id SUELTO está reservado (quiere decir «funciones sueltas»): elige otro.')
     if (ids.indexOf(p.id) !== i) anota(p.id, 'id', `El plan ${p.id} está dos veces.`)
     if (!antes && idsQueYaExistieron.has(p.id)) anota(p.id, 'id', `El id ${p.id} ya lo usó un plan de otra versión: elige otro.`)
 
@@ -155,6 +157,14 @@ export function problemasDeLaOfertaV2(
       if (p.requiresCard !== undefined && p.trialDays !== undefined) {
         const prueba = problemaDeLaPrueba(p.requiresCard, p.trialDays)
         if (prueba) anota(p.id, 'trialDays', prueba)
+        // Coherencia B1 r1 #1 (spec: «En 3a ningún plan nuevo pide tarjeta para la prueba»): ni el alta ni «Tu plan» la entregan; sólo
+        // Pro y Premium conservan su alta clásica con tarjeta. Lo que no se puede entregar, no se publica.
+        else if (!esClasico(p.id) && p.requiresCard && p.trialDays > 0)
+          anota(
+            p.id,
+            'trialDays',
+            'Por ahora un plan nuevo no pide tarjeta para su prueba: quita la tarjeta (prueba de 1 a 90 días) o deja 0 días (se paga desde el primer día).',
+          )
       }
       for (const campo of ['monthlyNetCents', 'annualNetCents'] as const) {
         const precio = p[campo] === undefined ? null : problemaDelPrecio(p[campo])

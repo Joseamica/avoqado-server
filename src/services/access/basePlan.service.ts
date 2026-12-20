@@ -8,6 +8,7 @@ import { esperarTodas } from '@/services/customer-display/pollWork' // PURO y si
 import { daAcceso, ventanaDeAccesoWhere, type FilaConVentana } from './ventanaDeAcceso'
 import { repartosPublicados } from './repartosDeLaOferta'
 import { nombresYVigenteV2 } from '@/services/billing/nombresDeLosPlanes'
+import { PLANES_LIBRES_LISTOS } from '@/services/billing/planesLibresListos'
 import { tierParaAppsViejas, vistaDelPlanV2 } from '@/services/billing/planOfferV2'
 import { contratosNuevosQueMandan, type PlanQueManda } from '@/services/planesLibres/planQueManda'
 import {
@@ -415,7 +416,10 @@ export async function getVenuePlanInfo(venueId: string, o: { esperarTodasLasRama
   const grandfathered = resolveGrandfathered(venue)
   const exempt = exentoDelPlan(venue)
   const conContratosNuevos = !exempt && venue?.conContratosNuevos === true
-  const contratosNuevos = conContratosNuevos ? await contratosNuevosQueMandan([venueId], ahora) : new Map<string, PlanQueManda>()
+  // Planes libres, ola 12: la puerta, las apps y el MCP leen degradando (un contrato cuya versión no se lee no cuenta; el acceso no se cae).
+  const contratosNuevos = conContratosNuevos
+    ? await contratosNuevosQueMandan([venueId], ahora, prisma, { degradar: true })
+    : new Map<string, PlanQueManda>()
   const grantedFeatureCodes = [
     ...new Set([
       ...individualCodes,
@@ -430,6 +434,12 @@ export async function getVenuePlanInfo(venueId: string, o: { esperarTodasLasRama
   const commercialPlanTier = billingPlan?.planTier === 'PRO' || billingPlan?.planTier === 'PREMIUM' ? billingPlan.planTier : null
   const vigente = repartoVigente(repartos)
   const planFeatureTiers = planMinimoDeCadaEditable(vigente)
+  // Ola r5 (E, coherencia r3 #4): con un contrato nuevo, «qué plan trae cada función» es el que la compra le vendería a ESTE negocio
+  // (`primerPlanQueLeSirve`): nunca «Sube a» su mismo plan si su versión no la trae. Import diferido (el lector del plan importa éste).
+  const comoSeLeVenden =
+    v2 && nuevo && PLANES_LIBRES_LISTOS
+      ? await import('@/services/planesLibres/planQueLeSirve').then(m => m.planesComoSeLeVenden(v2, venueId))
+      : undefined
   return {
     tier,
     grandfathered,
@@ -441,7 +451,7 @@ export async function getVenuePlanInfo(venueId: string, o: { esperarTodasLasRama
     planFeatureTiers,
     planNames,
     // A7: sólo con una v2 vigente; el plan del negocio es su tier clásico. B4: con un contrato nuevo, su plan y el nombre de SU versión.
-    ...(v2 ? vistaDelPlanV2(v2.definition, nuevo ? nuevo.planId : tier, CODIGOS_EDITABLES) : {}),
+    ...(v2 ? vistaDelPlanV2(v2.definition, nuevo ? nuevo.planId : tier, CODIGOS_EDITABLES, comoSeLeVenden) : {}),
     ...(nuevo ? { planId: nuevo.planId, planName: nuevo.planName } : {}),
   }
 }

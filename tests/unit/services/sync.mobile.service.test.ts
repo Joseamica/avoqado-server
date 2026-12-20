@@ -34,7 +34,12 @@ jest.mock('@/utils/prismaClient', () => ({
       delete: jest.fn(),
       deleteMany: jest.fn(),
     },
-    order: { findFirst: jest.fn(), updateMany: jest.fn() },
+    // findMany: ¿existen las dos cuentas de una unión? (aquí, siempre)
+    order: {
+      findFirst: jest.fn(),
+      updateMany: jest.fn(),
+      findMany: jest.fn(async (a: any) => a.where.id.in.map((id: string) => ({ id }))),
+    },
     // La nota de la cuenta aparte (D75b, CLEAR_TABLE de app vieja); sin nota = como hoy.
     activityLog: { findFirst: jest.fn(async () => null) },
     terminal: { findFirst: jest.fn() },
@@ -69,8 +74,12 @@ jest.mock('@/services/mobile/order.mobile.service', () => ({
   splitOrderBySeat: jest.fn(),
   mergeOrders: jest.fn(),
 }))
-jest.mock('@/services/mobile/comp-item.mobile.service', () => ({ compWholeOrder: jest.fn() }))
+jest.mock('@/services/mobile/comp-item.mobile.service', () => ({
+  compWholeOrder: jest.fn(),
+  CUENTA_YA_DE_CORTESIA: 'CUENTA_YA_DE_CORTESIA',
+}))
 jest.mock('@/services/mobile/service-charge.mobile.service', () => ({ applyServiceCharge: jest.fn(), aplicarCargoConRecibo: jest.fn() }))
+jest.mock('@/services/mobile/unirCuentas.mobile.service', () => jest.requireActual('../../__helpers__/unionSinRecibo'))
 jest.mock('@/services/promotions/promotion.service', () => ({ applyPromotionToOrder: jest.fn() }))
 jest.mock('@/middlewares/checkFeatureAccess.middleware', () => ({ hasFeatureAccess: jest.fn() }))
 jest.mock('@/middlewares/checkTableOwnership.middleware', () => ({
@@ -358,9 +367,6 @@ describe('sync.mobile.service processIntents', () => {
       true,
       expect.any(Function),
       undefined,
-      {
-        desdeLaColaSinRed: true,
-      },
     )
   })
 
@@ -526,7 +532,6 @@ describe('sync.mobile.service processIntents', () => {
       true,
       expect.any(Function),
       undefined,
-      { desdeLaColaSinRed: true },
     )
     expect(acks[1]).toMatchObject({ status: 'ACKED', result: { orderId: 'order-2', version: 8 } })
   })
@@ -856,7 +861,6 @@ describe('sync.mobile.service processIntents', () => {
       true,
       expect.any(Function),
       undefined,
-      { desdeLaColaSinRed: true },
     )
   })
 
@@ -1536,6 +1540,28 @@ describe('sync.mobile.service processIntents', () => {
     expect(acks[0]).toMatchObject({ status: 'REJECTED', errorCode: 'TABLE_OWNED_BY_OTHER' })
   })
 
+  // hz:95925cb6:D16 (Codex r2 #4): el mesero le pasó su mesa a Ana, el POST entró y se perdió la respuesta. La cola la repetía y chocaba
+  // con su propio cambio: «Solo Ana puede modificar esta mesa».
+  it.each([
+    ['staff-ana', 'ACKED'],
+    ['staff-luis', 'REJECTED'],
+  ])('🔴 ASSIGN_ORDER repetida a Ana con la cuenta ya de %s, propiedad encendida → %s, sin reasignar', async (duena, status) => {
+    ;(tableOwnership.isTableOwnershipEnforced as jest.Mock).mockResolvedValue(true)
+    ;(tableOwnership.staffCanManageAllTables as jest.Mock).mockResolvedValue(false)
+    ;(prisma.order.findFirst as jest.Mock).mockResolvedValue({
+      tableId: 't1',
+      status: 'CONFIRMED',
+      version: 4,
+      servedById: duena,
+      servedBy: { firstName: 'Ana', lastName: '' },
+    })
+    const [ack] = await processIntents(
+      baseParams([{ id: 'i-asigna', type: 'ASSIGN_ORDER', payload: { orderId: 'order-11', staffId: 'staff-ana' } }]),
+    )
+    expect(ack).toMatchObject({ status })
+    expect(tableService.assignOrderWaiter).not.toHaveBeenCalled()
+  })
+
   // 🔴 Caso #4 de la auditoría de permisos de piso: con la propiedad de mesa encendida
   // el CAJERO no podía liquidar una mesa abierta por un mesero. El override acotado
   // `tables:pay-any` exime SÓLO al cobro — y el reducer offline tiene que montar el
@@ -1582,6 +1608,26 @@ describe('sync.mobile.service processIntents', () => {
       baseParams([{ id: 'i-cancel-p2028', type: 'CANCEL_ORDER', payload: { orderId: 'order-12', reason: 'x' } }]),
     )
     expect(acks[0]).toMatchObject({ status: 'RETRY', errorCode: 'P2028' })
+  })
+
+  it('🔴 hz:95925cb6:D15: COMP_ORDER de una cuenta en la que todo YA es cortesía (el POST entró y se perdió la respuesta) → ACKED, sin franja', async () => {
+    ;(prisma.order.findFirst as jest.Mock).mockResolvedValue({ version: 2, tableId: 't1', servedById: STAFF })
+    ;(compItemService.compWholeOrder as jest.Mock).mockRejectedValueOnce(
+      new BadRequestError('La cuenta no tiene productos por dar de cortesía', 'CUENTA_YA_DE_CORTESIA'),
+    )
+    const acks = await processIntents(baseParams([{ id: 'i-comp-d15', type: 'COMP_ORDER', payload: { orderId: 'order-12', reason: 'x' } }]))
+    expect(acks[0]).toEqual({ id: 'i-comp-d15', status: 'ACKED', result: { orderId: 'order-12', version: 2 } })
+  })
+
+  it('hz:95925cb6:D15 (control): COMP_ORDER de una cuenta sin productos, o ya pagada, sigue REJECTED', async () => {
+    ;(prisma.order.findFirst as jest.Mock).mockResolvedValue({ version: 2, tableId: 't1', servedById: STAFF })
+    for (const mensaje of ['La cuenta no tiene productos por dar de cortesía', 'No se puede dar cortesía en una orden ya pagada']) {
+      ;(compItemService.compWholeOrder as jest.Mock).mockRejectedValueOnce(new BadRequestError(mensaje))
+      const acks = await processIntents(
+        baseParams([{ id: `i-comp-${mensaje.length}`, type: 'COMP_ORDER', payload: { orderId: 'order-12', reason: 'x' } }]),
+      )
+      expect(acks[0]).toMatchObject({ status: 'REJECTED', message: mensaje })
+    }
   })
 
   // B2c (control de regresión): `compWholeOrder` ahora recorta descuentos de renglón y sincroniza repartos bajo el candado; un
@@ -1944,6 +1990,13 @@ describe('sync.mobile.service processIntents', () => {
     )
 
     expect(orderMobileService.mergeOrders).toHaveBeenCalledWith(VENUE, 'order-40', 'order-41', STAFF, { porCuenta: false })
+    // hz:b7db38c8:D1: con la llave del intent (la del POST de ese toque) y la regla de mesa ajena, que se mira dentro del recibo.
+    expect(jest.requireMock('@/services/mobile/unirCuentas.mobile.service').unirCuentasConRecibo).toHaveBeenCalledWith(
+      expect.objectContaining({
+        operation: { version: 1, id: expect.any(String), deviceId: expect.any(String) },
+        cola: { soloSusMesas: false },
+      }),
+    )
     expect(acks[0]).toMatchObject({ status: 'ACKED', result: { orderId: 'order-40', mergedFromOrderId: 'order-41' } })
   })
 
@@ -2214,7 +2267,6 @@ describe('ADD_ITEMS — la cortesía y las cantidades no se cuelan por el replay
       true,
       expect.any(Function),
       expect.any(Date),
-      { desdeLaColaSinRed: true },
     )
   })
 
@@ -2458,6 +2510,37 @@ describe('ADD_ITEMS con promoción — clasificación tras el candado de la orde
       expect(prisma.orderItem.findMany).toHaveBeenCalledWith(
         expect.objectContaining({ where: { orderId: 'order-1', externalId: { in: ['sync:i-ya:0', 'sync:i-ya:1'] } } }),
       )
+    })
+
+    it('hz:ad478f92:D2 (Codex r3 #4): si sólo falla la lectura del aviso de cuenta aparte, la ronda guardada se confirma igual', async () => {
+      ;(prisma.order.findFirst as jest.Mock)
+        .mockResolvedValueOnce({ version: 8, status: 'PENDING', total: 0 })
+        .mockResolvedValueOnce({ version: 9, status: 'PENDING', total: 290 })
+      ;(prisma.orderPromotion.count as jest.Mock).mockResolvedValue(2)
+      ;(prisma.orderItem.findMany as jest.Mock).mockResolvedValue([{ externalId: 'sync:i-aviso:0' }, { externalId: 'sync:i-aviso:1' }])
+      // Sólo la lectura del aviso (la que busca dónde quedó la ronda) se cae por la base.
+      const lecturaDelAviso = jest.fn()
+      ;(prisma.$queryRaw as jest.Mock).mockImplementation((sql: TemplateStringsArray) => {
+        if (!sql.join('').includes('WITH donde')) return Promise.resolve([])
+        lecturaDelAviso()
+        return Promise.reject(Object.assign(new Error('pool timeout'), { code: 'P2024' }))
+      })
+
+      const [ack] = await processIntents(
+        baseParams([
+          {
+            id: 'i-aviso',
+            type: 'ADD_ITEMS',
+            payload: { orderId: 'order-1', items: [promo, otro, { productId: 'p-1', quantity: 2 }, { productId: 'p-1', quantity: 1 }] },
+          },
+        ]),
+      )
+
+      // Antes de r4 era RETRY: frenaba la cola del aparato (con sus cobros) por un dato que sólo es un aviso.
+      expect(ack).toMatchObject({ id: 'i-aviso', status: 'ACKED', result: { orderId: 'order-1', version: 9 } })
+      expect((ack.result as any).cuentaAparte).toBeUndefined()
+      expect(lecturaDelAviso).toHaveBeenCalled()
+      ;(prisma.$queryRaw as jest.Mock).mockReset() // `clearAllMocks` no quita la implementación: que no pase a las demás pruebas
     })
 
     it('ronda guardada a MEDIAS (falta un combo o una de sus llaves): va completa a la transacción de la ronda', async () => {

@@ -76,6 +76,7 @@ import { crmCampaignSenderJob } from './jobs/crm-campaign-sender.job'
 import { crmDailyDigestJob } from './jobs/crm-daily-digest.job'
 import { crmGmailRepliesJob } from './jobs/crm-gmail-replies.job'
 import { crmSweepJob } from './jobs/crm-sweep.job'
+import { metaConversionesJob } from './jobs/meta-conversiones.job'
 import { platformChargeDigestJob } from './jobs/platform-charge-digest.job'
 import { altasAMediasJob } from './jobs/altas-a-medias.job'
 import { kioskOutreachJob } from './jobs/kiosk-outreach.job'
@@ -116,6 +117,7 @@ import { planesLibresVigilanteJob } from './jobs/planes-libres-vigilante.job'
 import { altasAMedioPagoJob } from './jobs/altas-a-medio-pago.job'
 import { planOfferRenameJob } from './jobs/plan-offer-rename.job'
 import { pagadaAparteJob } from './jobs/pagada-aparte.job'
+import { conciliarPrepagosJob } from './jobs/conciliar-prepagos.job'
 import { paidOrderReconcilerJob } from './jobs/paid-order-reconciler.job'
 import { kdsArchiveClosedDayJob } from './jobs/kds-archive-closed-day.job'
 import { cashClosePairReconcilerJob } from './jobs/cash-close-pair-reconciler.job'
@@ -236,6 +238,7 @@ const gracefulShutdown = async (signal: string) => {
       altasAMedioPagoJob.stop()
       planOfferRenameJob.stop()
       pagadaAparteJob.stop()
+      conciliarPrepagosJob.stop()
       paidOrderReconcilerJob.stop()
       kdsArchiveClosedDayJob.stop()
       cashClosePairReconcilerJob.stop()
@@ -354,6 +357,7 @@ const gracefulShutdown = async (signal: string) => {
       announcementEmailJob.stop()
       // CRM propio: barrido de reparación y primer dinero, y el aviso diario de pendientes
       crmSweepJob.stop()
+      metaConversionesJob.stop()
       crmDailyDigestJob.stop()
       crmCampaignSenderJob.stop()
       crmGmailRepliesJob.stop()
@@ -637,7 +641,8 @@ const startApplication = async (retries = 3) => {
       supportNoticesJob.start()
       cashDrawerReconcilerJob.start()
       planAccessReconciliationJob.start()
-      // D8 (planes libres): recorta al equipo que no cabe en su tope (cada 5 min, 25 negocios por vuelta).
+      // Planes libres: cada 5 min barre los planes vencidos (D2), recorta al equipo que no cabe en su tope (D8, 25 negocios por vuelta) y
+      // reintenta los correos pendientes; cada hora de 9 a 20, los avisos del día (D4).
       planesLibresVigilanteJob.start()
       documentRequestsJob.start()
       altasAMedioPagoJob.start()
@@ -645,6 +650,8 @@ const startApplication = async (retries = 3) => {
       planOfferRenameJob.start()
       // Planes editables F2 (Task 23b): la red diaria de «paga aparte lo que su plan ya da» (conflicto + alerta, nada se cancela).
       pagadaAparteJob.start()
+      // Planes libres C6b: cada hora, cada PREPAGO contra lo que Stripe ya cobró (casos de dinero; nunca escribe en Stripe).
+      conciliarPrepagosJob.start()
       paidOrderReconcilerJob.start()
       // D17: lo viejo de la pantalla de cocina se archiva al cerrar el día (cuenta ya cerrada).
       kdsArchiveClosedDayJob.start()
@@ -765,6 +772,8 @@ const startApplication = async (retries = 3) => {
       announcementEmailJob.start()
       // CRM propio: aplica las entradas de la landing pendientes, liga, carga las altas viejas y llena el primer dinero (cada 5 min)
       crmSweepJob.start()
+      // Meta Conversions API: cuenta creada, primera venta y primer pago de las altas que llegaron por Meta (cada 15 min; sin token, nada)
+      metaConversionesJob.start()
       // CRM propio: «Tus pendientes de hoy» a cada vendedor (lunes a viernes, 8:30; hasta las 11:00 retoma lo que quedó a medias)
       crmDailyDigestJob.start()
       // CRM propio: el remitente de las campañas masivas (cada minuto, con el tope diario; MARKETING_KILL_SWITCH lo apaga)

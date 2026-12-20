@@ -48,7 +48,8 @@ import { isGiftCardTenderKind } from '../giftCards/giftCardTender'
 import { isExchangeCreditTenderKind } from '../exchanges/exchangePredicates'
 import { isReservationPrepaymentTenderKind } from '../reservation/reservationPrepaymentPredicates'
 import { WHERE_ORDEN_DE_TARJETAS } from '../giftCards/giftCardMarks'
-import { formaGanadoraDeCobros } from './formaDePagoGanadora'
+import { formaDeclarada, formaGanadoraDeCobros, SELECT_CLAVE_SAT } from './formaDePagoGanadora'
+import { isFormaPagoAmbiguous, mapFormaPago } from './satCatalog'
 import { importePorPesoCents, importePorPesoViejoCents } from '../shared/importePorPeso'
 
 // ─── List CFDIs ───────────────────────────────────────────────────────────────
@@ -1135,13 +1136,14 @@ export async function emitirConEntrada(
     // de lo cobrado ni los motivos del cargador (hablan de reconstruir la orden, y estas facturas no lo hacen) aplican.
     if (extraidaDeLaOriginal) {
       // C3 (Tarea 7; spec §4.5): la sustituta de una factura por extracción CONSERVA lo extraído —mismos conceptos, montos, renglones y
-      // `extraccion`—; sólo cambian el receptor y la relación 04. F6 (Review Focus 5): igual la de una factura neta (`devoluciones`
-      // DESCONTADAS): recapturar la orden la volvería por el total.
+      // `extraccion`—; sólo cambian el receptor, la relación 04 y la forma de pago si el dueño la corrigió (hz:e1c9f36f:D4). F6 (Review
+      // Focus 5): igual la de una factura neta (`devoluciones` DESCONTADAS): recapturar la orden la volvería por el total.
       entrada = structuredClone({
         ...extraidaDeLaOriginal,
         replacesCfdiId: sustitucion!.id,
         params: {
           ...extraidaDeLaOriginal.params,
+          formaPago: mapFormaPago(bundle.paymentMethod, bundle.tenderSatFormaPago),
           receptor: params.receptor,
           relation: { tipoRelacion: '04', relatedUuids: [sustitucion!.uuid] },
         },
@@ -1794,8 +1796,9 @@ const pesosTxt = (cents: number) => `$${(cents / 100).toFixed(2)}`
  *
  * 🔑 `OrderItem.total` NO significa lo mismo en todos los escritores (Codex, pasada 4): TPV y mobile
  * guardan `(precio + extras) × cantidad` ANTES del descuento de renglón (venta por peso: `precio ×
- * kilos`); las PROMOCIONES lo guardan ya neto; las RESERVAS guardan sólo el producto base. Por eso esto
- * es un SOBRE SEGURO: se reconstruye sólo cuando las identidades del escritor normal se cumplen —
+ * kilos`); las PROMOCIONES lo guardan ya neto; las RESERVAS abiertas antes de hz:e0a0a18d:D2 guardan sólo el
+ * producto base (aquí no cuadran). Por eso esto es un SOBRE SEGURO: se reconstruye sólo cuando las identidades
+ * de sus escritores se cumplen —
  * `total ≥ lista × cantidad`, extras con precio ⇔ `total − lista × cantidad > 0`, peso que cuadra — y
  * cualquier otro dato devuelve un MOTIVO para bloquear la factura con la razón escrita. Un `total` de
  * 0 es dato (cortesía recalculada), no ausencia: nunca se reconstruye por `lineGross`.
@@ -1803,7 +1806,8 @@ const pesosTxt = (cents: number) => `$${(cents / 100).toFixed(2)}`
  * - Producto: cantidad y precio de lista REALES (el SAT exige cantidad y valor unitario); venta por
  *   peso: cantidad = kilos, unitario = precio por kilo (unidad KGM).
  * - Extras con precio: un concepto propio cada uno («Deslactosada (CAPUCCINO)»), con las claves SAT del
- *   producto padre; reparten `total − lista × cantidad` en proporción a su precio.
+ *   producto padre; reparten `total − lista × cantidad` en proporción a su precio. Las reservas y el delivery
+ *   guardan ese precio ya por todas las piezas (hz:e1c9f36f:D1): ahí van con sus piezas y su precio por pieza.
  * - Extras de $0 se quedan en el nombre del producto, como en el ticket.
  * - El descuento del renglón (cortesía incluida) se reparte entre el producto y sus extras en proporción
  *   a su importe: ningún concepto queda con descuento > importe.
@@ -1826,7 +1830,8 @@ export interface RenglonExaminado {
   /** Su descuento propio (`OrderItem.discountAmount`): de artículo, cortesía o promoción. */
   propioCents: number
   conceptos: RenglonParaCfdi[]
-  /** D9: el precio por kilo se derivó de lo cobrado (venta por peso con fracción de centavo); entra a `requiereReglaDelPac`. */
+  /** D9: el precio por kilo se derivó de lo cobrado (venta por peso con fracción de centavo); hz:e1c9f36f:D1: el precio por pieza de los
+   * extras salió de dividir el guardado. Entra a `requiereReglaDelPac`. */
   precioDerivado?: boolean
 }
 
@@ -1835,7 +1840,12 @@ export const llaveDeRenglon = (it: { id?: string | null }, indice: number): stri
 
 const grupoIvaDe = (it: RenglonParaCfdi): string => it.tratamiento ?? `tasa:${Number(it.product?.taxRate ?? 0.16)}`
 
-export function examinarRenglon(it: RenglonParaCfdi, indice: number): RenglonExaminado | { omitido: true } | { motivos: string[] } {
+export function examinarRenglon(
+  it: RenglonParaCfdi,
+  indice: number,
+  /** La cuenta nació de una reserva o del delivery: el precio de sus extras puede venir ya por todas las piezas del renglón. */
+  extrasPorTodas = false,
+): RenglonExaminado | { omitido: true } | { motivos: string[] } {
   const extras = it.modifiers ?? []
   // El nombre guardado en la venta manda; si el camino de venta no lo guardó, el del catálogo (como en
   // el ticket y el inventario). «Producto» sólo si no hay ninguno de los dos.
@@ -1869,7 +1879,8 @@ export function examinarRenglon(it: RenglonParaCfdi, indice: number): RenglonExa
   // Los extras deben explicar EXACTAMENTE la diferencia: precio por unidad × cantidad del padre (así lo
   // guardan TPV y mobile). Si no cuadra —p. ej. un cambio de precio a media cuenta que dejó `unitPrice`
   // viejo— no se inventa un extra con la diferencia.
-  const extrasEsperadosCents = conPrecio.reduce((sum, m) => sum + centavos(m.price) * (m.quantity ?? 1), 0) * (porPeso ? 1 : it.quantity)
+  const sumaExtrasCents = conPrecio.reduce((sum, m) => sum + centavos(m.price) * (m.quantity ?? 1), 0)
+  const extrasEsperadosCents = sumaExtrasCents * (porPeso ? 1 : it.quantity)
   let precioUnitario = new Prisma.Decimal(String(it.unitPrice))
   let precioDerivado = false
   let baseCents = importeConceptoCents({ unitPrice: precioUnitario, quantity: unidades })
@@ -1929,7 +1940,14 @@ export function examinarRenglon(it: RenglonParaCfdi, indice: number): RenglonExa
   if (porPeso && it.product?.satUnitKey !== 'KGM') {
     return { motivos: [`«${nombreProducto}»: venta por peso sin clave SAT de unidad de peso (KGM) en el producto.`] }
   }
-  if (extrasCents !== extrasEsperadosCents) {
+  // hz:e1c9f36f:D1 · la otra forma de guardarlos: 2 cortes con un esmalte de $15 cada uno ⇒ $30. Pide el ORIGEN de la cuenta: en la TPV un
+  // `unitPrice` viejo puede dar la misma suma por casualidad (2 × ($60 + $10) = 2 × $65 + $10). Y centavos exactos por pieza.
+  const yaPorTodas =
+    extrasPorTodas &&
+    extrasCents !== extrasEsperadosCents &&
+    extrasCents === sumaExtrasCents &&
+    conPrecio.every(m => centavos(m.price) % it.quantity === 0)
+  if (extrasCents !== extrasEsperadosCents && !yaPorTodas) {
     return {
       motivos: [
         `«${nombreProducto}»: el importe del renglón (${pesosTxt(brutoRenglonCents)}) no cuadra con precio × cantidad + extras (${pesosTxt(baseCents + extrasEsperadosCents)}).`,
@@ -1958,8 +1976,12 @@ export function examinarRenglon(it: RenglonParaCfdi, indice: number): RenglonExa
   )
   const conceptosExtras: RenglonParaCfdi[] = partesExtras.map((cents, i) => ({
     productName: `${conPrecio[i].name?.trim() || 'Extra'} (${nombreProducto})`,
-    quantity: 1,
-    unitPrice: new Prisma.Decimal(cents / 100),
+    ...(yaPorTodas
+      ? {
+          quantity: it.quantity * (conPrecio[i].quantity ?? 1),
+          unitPrice: new Prisma.Decimal(centavos(conPrecio[i].price) / it.quantity / 100),
+        }
+      : { quantity: 1, unitPrice: new Prisma.Decimal(cents / 100) }),
     discountAmount: 0,
     weightQuantity: null,
     modifiers: [],
@@ -1974,7 +1996,7 @@ export function examinarRenglon(it: RenglonParaCfdi, indice: number): RenglonExa
     brutoCents: brutoRenglonCents,
     propioCents: descuentoCents,
     conceptos: [producto, ...conceptosExtras],
-    precioDerivado,
+    precioDerivado: precioDerivado || yaPorTodas,
   }
 }
 
@@ -2040,8 +2062,37 @@ export interface OrdenParaConceptos {
   items: RenglonParaCfdi[]
   discountAmount?: any
   serviceChargeAmount?: any
+  /** hz:9509ef76:D1: en un pedido de una app de reparto, sus cargos del comercio (bolsa, envío propio); los guarda la ingesta. */
+  deliveryFeeAmount?: any
   /** Filas `OrderDiscount` con su reparto (B2). Ausente = ninguna. */
   orderDiscounts?: FilaDeDescuento[] | null
+  /** hz:e1c9f36f:D1: de dónde nació la cuenta; las reservas y el delivery guardan los extras ya por todas las piezas. */
+  reservationId?: string | null
+  originSystem?: string | null
+}
+
+export const MOTIVO_CARGOS_DE_LA_APP_CON_IVA_DISTINTO =
+  'Este pedido de una app de reparto lleva cargos (bolsa o envío) y productos con IVA distinto de 16 %: la factura de esos cargos todavía no cubre ese caso. Repórtalo a soporte.'
+
+/**
+ * hz:9509ef76:D1 · Los cargos del comercio de un pedido de una app de reparto (bolsa, envío propio, pedido pequeño): la app se los
+ * cobra al cliente y se los liquida al negocio dentro del mismo cobro, así que son venta del negocio y van en su propio concepto.
+ * Uber sólo manda su suma, sin el tipo: un solo concepto con la clave general del SAT (catálogo del 4-dic-2026) 90101800 «Servicios
+ * de comida para llevar y a domicilio», E48 «Unidad de servicio», al 16 % (el IVA lo trae el precio). Investigación:
+ * `docs/audit/2026-12-16-cargo-del-comercio-uber/` del workspace.
+ */
+function conceptoDeCargosDeLaApp(order: OrdenParaConceptos): RenglonParaCfdi | null {
+  if (order.originSystem !== 'DELIVERY_PLATFORM') return null
+  const cents = centavos(order.deliveryFeeAmount)
+  if (cents <= 0) return null
+  return {
+    productName: 'Cargos del pedido a domicilio',
+    quantity: 1,
+    unitPrice: new Prisma.Decimal(cents).div(100),
+    discountAmount: 0,
+    product: { satProductKey: '90101800', satUnitKey: 'E48', objetoImp: '02', taxRate: 0.16, category: null },
+    tratamiento: 'IVA_16',
+  }
 }
 
 /**
@@ -2064,7 +2115,8 @@ export function motivosDeOrden(order: OrdenParaConceptos): string[] {
  */
 export function reconstruirConceptos(order: OrdenParaConceptos, _orderId: string): ConceptosDeRenglon {
   const motivos: string[] = motivosDeOrden(order)
-  const examinados = order.items.map((it, i) => examinarRenglon(it, i))
+  const extrasPorTodas = !!order.reservationId || order.originSystem === 'DELIVERY_PLATFORM'
+  const examinados = order.items.map((it, i) => examinarRenglon(it, i, extrasPorTodas))
   const vivos = examinados.filter((r): r is RenglonExaminado => !('motivos' in r) && !('omitido' in r))
   for (const r of examinados) if ('motivos' in r) motivos.push(...r.motivos)
   // Con un motivo ya no se timbra: los conceptos que se enseñan llevan sólo su descuento propio (como hasta hoy).
@@ -2095,7 +2147,11 @@ export function reconstruirConceptos(order: OrdenParaConceptos, _orderId: string
   // D9 también después de los descuentos de la cuenta (Codex r1 #3): un concepto que un premio o un descuento dejó sin cobrar
   // nada no se manda al PAC (descuento = importe ⇒ base 0). Si no queda ninguno, no hay importe que facturar.
   const cobrables = items.filter(c => importeConceptoCents(c) - centavos(c.discountAmount) > 0)
-  if (cobrables.length === 0) return { items: [], motivos: [MOTIVO_TODO_CORTESIA] }
+  // hz:9509ef76:D1: los cargos de la app siguen el IVA de la comida cobrada; si una promoción la dejó toda en $0 (Codex r1 #4), el de
+  // la comida que se vendió. Un renglón registrado en $0 (omitido arriba) no aporta base: no decide la tasa.
+  const cargos = conceptoDeCargosDeLaApp(order)
+  const comidaDeLosCargos = cobrables.length > 0 ? cobrables : items
+  if (cobrables.length === 0 && !(cargos && comidaDeLosCargos.length > 0)) return { items: [], motivos: [MOTIVO_TODO_CORTESIA] }
   // B3a (Codex r3 R3-1 y r4 R4-1): también es nuevo todo lo que se quita —un renglón omitido arriba o un concepto que quita este
   // filtro— y quitar un concepto mueve el subtotal y el descuento que el PAC redondea: se calcula como el PAC. Ojo: el filtro
   // quita conceptos aunque no haya descuento de cuenta, porque `repartir` le da el centavo sobrante al primer concepto con saldo
@@ -2106,23 +2162,19 @@ export function reconstruirConceptos(order: OrdenParaConceptos, _orderId: string
     examinados.some(r => 'omitido' in r) ||
     cobrables.length < items.length ||
     vivos.some(v => !!v.conceptos[0]?.orderPromotionId) ||
-    // Tarea 6 (Codex r3 R3-1): un precio por kilo derivado de lo cobrado, aunque quede con 2 decimales ($2.16).
+    // Tarea 6 (Codex r3 R3-1): un precio por kilo derivado de lo cobrado, aunque quede con 2 decimales ($2.16); y el de los extras.
     vivos.some(v => v.precioDerivado)
-  return { items: cobrables, motivos: validarConceptos(cobrables), requiereReglaDelPac }
+  // Con comida a otra tasa no se sabe cuál llevan los cargos, y se detiene.
+  if (cargos && comidaDeLosCargos.some(c => tasaDelConcepto(c) !== 0.16))
+    return { items: cobrables, motivos: [MOTIVO_CARGOS_DE_LA_APP_CON_IVA_DISTINTO] }
+  const conceptos = cargos ? [...cobrables, cargos] : cobrables
+  return { items: conceptos, motivos: validarConceptos(conceptos), requiereReglaDelPac }
 }
 
 /**
  * DB-backed order loader for CFDI issuance — extracted from defaultDeps so the tenant guard
  * (emisor.venueId MUST equal order.venueId) and merchant-resolution edge cases are unit-testable.
  */
-/**
- * Métodos que pueden facturarse sin comercio (el cobro no pasó por una terminal nuestra): efectivo, transferencia y tarjeta cobrada
- * en otra terminal. Los tipos del catálogo (`OTHER`: Uber Eats, vales…) y cripto quedan fuera: quién factura esa venta no es evidente.
- * 🔴 Excepción (tarjetas de regalo, spec §7): el cobro con SALDO (`OTHER` del tender de sistema, forma 01) sí se factura sin comercio:
- * el saldo es del negocio y la factura de la mercancía se emite al usarlo.
- */
-const METODOS_SIN_COMERCIO = new Set<string>(['CASH', 'BANK_TRANSFER', 'CREDIT_CARD', 'DEBIT_CARD'])
-
 /** Tarjetas de regalo (spec §7): el motivo que ve quien intenta facturar la VENTA de una tarjeta (panel, ticket y portal). */
 export const MOTIVO_TARJETA_DE_REGALO =
   'Esta venta es de tarjetas de regalo: no se factura al venderla. Se factura cuando el cliente usa el saldo para pagar su compra.'
@@ -2161,6 +2213,7 @@ export type CodigoNoFacturable =
   | 'COMERCIOS_DE_RFC_DISTINTO'
   | 'RFC_DE_OTRA_SUCURSAL'
   | 'PAGO_SIN_RFC'
+  | 'FORMA_DE_PAGO_SIN_SAT'
   | 'SIN_EMISOR'
   | 'VARIOS_RFC'
   | 'AUTOFACTURA_NO_DISPONIBLE'
@@ -2194,6 +2247,8 @@ function noFacturable(message: string, orderId: string, motivo: MotivoNoFacturab
   return new NoFacturableError(message, motivo)
 }
 const CONFIGURACION = 'Facturación › Configuración'
+/** Tipos de pago de una app que le cobra al cliente por el negocio, los cree el canal o el dueño a mano («Uber Eats», «Didi Food»). */
+const APP_DE_PEDIDOS = /^\s*(uber|rappi|didi)(?!.*(efectivo|cash))/i
 const delComercio = (nombre: string | null) =>
   nombre ? `El comercio «${nombre}» con el que se cobró esta venta` : 'El comercio con el que se cobró esta venta'
 export const TEXTOS_NO_FACTURABLE = {
@@ -2209,6 +2264,10 @@ export const TEXTOS_NO_FACTURABLE = {
     'El comercio con el que se cobró esta venta factura con el RFC de otra sucursal, así que no se puede facturar desde este negocio. Escríbenos a soporte para revisarlo.',
   PAGO_SIN_RFC: () =>
     'Esta venta se cobró con un tipo de pago que no pasa por una terminal ni es transferencia (por ejemplo, vales o una plataforma de pedidos), y todavía no se puede saber con qué RFC facturarla.',
+  FORMA_DE_PAGO_SIN_SAT: (nombre: string | null) =>
+    `Esta venta se cobró con «${nombre}», que todavía no tiene su forma de pago del SAT. Elígela en Configuración › Formas de pago${
+      APP_DE_PEDIDOS.test(nombre ?? '') ? ' (para lo que se paga dentro de la app es «31 — Intermediario de pagos»)' : ''
+    } y vuelve a facturar.`,
   SIN_EMISOR: () => `Este negocio todavía no tiene sus datos fiscales. Agrega su RFC y su certificado (CSD) en ${CONFIGURACION}.`,
   VARIOS_RFC: () => 'Esta venta se cobró sin terminal y el negocio tiene más de un RFC: todavía no se puede elegir con cuál facturarla.',
   AUTOFACTURA_NO_DISPONIBLE: () => 'El negocio no ofrece la autofactura de esta venta.',
@@ -2217,6 +2276,13 @@ export const TEXTOS_NO_FACTURABLE = {
   PAGADO_EN_LINEA: () =>
     'Esta venta se pagó, toda o en parte, con el anticipo de una reservación en línea («Pagado en línea»), y todavía no se puede facturar desde Avoqado.',
 } satisfies Record<CodigoNoFacturable, (nombre: string | null) => string>
+
+/** hz:e1c9f36f:D4: de los cobros a los que les falta su clave del SAT, el tipo que suma más: ponérsela a otro no destraba la factura. */
+const tipoQueMasSuma = (cobros: ReadonlyArray<{ amount: unknown; tenderType?: { name: string } | null }>): string | null => {
+  const suma = new Map<string, number>()
+  for (const { tenderType, amount } of cobros) if (tenderType) suma.set(tenderType.name, (suma.get(tenderType.name) ?? 0) + Number(amount))
+  return [...suma].sort((a, b) => b[1] - a[1])[0]?.[0] ?? null
+}
 
 /** El nombre que el dueño ve del comercio de un cobro (el mismo que la tabla de Configuración). */
 async function nombreDelComercio(
@@ -2259,10 +2325,15 @@ export async function loadOrderForCfdiFromDb(
       tipAmount: true,
       discountAmount: true,
       serviceChargeAmount: true,
+      // hz:9509ef76:D1: los cargos del comercio de un pedido de una app de reparto (`conceptoDeCargosDeLaApp`).
+      deliveryFeeAmount: true,
       // Candados de la rama mixta (plan 3): cómo se cobró el precio y si la venta está liquidada.
       contratoDePrecio: true,
       paymentStatus: true,
       status: true,
+      // hz:e1c9f36f:D1: cómo se guardó el precio de los extras (`reconstruirConceptos`).
+      reservationId: true,
+      originSystem: true,
       // B3a: las filas de descuento con su reparto (una página y una de más; ver filasDeDescuentoCompletas).
       orderDiscounts: DESCUENTOS_PARA_CONCEPTOS,
       venue: {
@@ -2286,11 +2357,15 @@ export async function loadOrderForCfdiFromDb(
           exchangeCreditAsCredit: {
             select: { venueId: true, originPayment: { select: { venueId: true, merchantAccountId: true, ecommerceMerchantId: true } } },
           },
+          processor: true,
           tenderSatFormaPago: true,
           amount: true,
           type: true,
-          // Tarjetas de regalo: el cobro con saldo se factura sin comercio (ver METODOS_SIN_COMERCIO).
-          tenderType: { select: { systemKind: true } },
+          // Tarjetas de regalo: el cobro con saldo se factura sin comercio. hz:e1c9f36f:D4: la forma de hoy de un tipo de pago propio
+          // (`formaDeclarada`) y su nombre, para decirle al dueño cuál le falta.
+          tenderCountsAsCash: true,
+          tenderType: { select: { systemKind: true, name: true, ...SELECT_CLAVE_SAT } },
+          formaPagoComprobada: true, // hz:9509ef76:D2: la forma que el dueño comprobó (`formaDeclarada`)
         },
       },
       items: {
@@ -2357,15 +2432,16 @@ export async function loadOrderForCfdiFromDb(
     )
   )
     return sin('SALDO_SIN_ORIGEN')
-  const pays = cobros.map(pp =>
-    isExchangeCreditTenderKind(pp.tenderType?.systemKind)
+  const pays = cobros.map(pp => ({
+    ...pp,
+    tenderSatFormaPago: formaDeclarada(pp),
+    ...(isExchangeCreditTenderKind(pp.tenderType?.systemKind)
       ? {
-          ...pp,
           merchantAccountId: pp.exchangeCreditAsCredit!.originPayment.merchantAccountId,
           ecommerceMerchantId: pp.exchangeCreditAsCredit!.originPayment.ecommerceMerchantId,
         }
-      : pp,
-  )
+      : {}),
+  }))
   const pay = pays.find(pp => pp.merchantAccountId || pp.ecommerceMerchantId) ?? pays[0]
   if (!pay) return sin('SIN_COBRO')
 
@@ -2407,15 +2483,19 @@ export async function loadOrderForCfdiFromDb(
     // 698 ventas en efectivo y una transferencia de $3,082 en 30 días no se podían facturar porque el
     // emisor sólo se sacaba del comercio de la terminal. El emisor es el del NEGOCIO, y sólo cuando es
     // inequívoco: con UN solo RFC. Con dos o más no se adivina (queda como antes).
-    if (
-      pays.some(
-        pp =>
-          !METODOS_SIN_COMERCIO.has(pp.method) &&
-          !isGiftCardTenderKind(pp.tenderType?.systemKind) &&
-          !isExchangeCreditTenderKind(pp.tenderType?.systemKind),
-      )
+    // hz:e1c9f36f:D4: basta con que cada cobro tenga forma de pago del SAT. La de un tipo de pago propio (vales, otra terminal) la elige
+    // el dueño en «Formas de pago»; sin ella no se adivina, y el motivo dice cuál falta y dónde se pone. Al abono chico de un tipo propio no
+    // se le pide: la factura lleva la forma de mayor importe, como la global. El crédito de un Cambio pasa siempre (ya tiene el emisor de
+    // su dinero raíz).
+    const faltaLaMayor = formaGanadoraDeCobros(pays).forma === '99'
+    const sinForma = pays.filter(
+      pp =>
+        isFormaPagoAmbiguous(pp.method, pp.tenderSatFormaPago) &&
+        !isExchangeCreditTenderKind(pp.tenderType?.systemKind) &&
+        (faltaLaMayor || !pp.tenderType),
     )
-      return sin('PAGO_SIN_RFC')
+    if (sinForma.some(pp => !pp.tenderType)) return sin('PAGO_SIN_RFC')
+    if (sinForma.length > 0) return sin('FORMA_DE_PAGO_SIN_SAT', tipoQueMasSuma(sinForma))
     const emisores = await db.fiscalEmisor.findMany({
       where: { venueId: order.venueId },
       select: {
@@ -2479,7 +2559,8 @@ export async function loadOrderForCfdiFromDb(
   // cash-settled ticket must not self-invoice via the receipt QR). En una orden MIXTA basta que CUALQUIER
   // pago sea en efectivo para bloquearla — si no, se facturaría el total (incl. la parte de efectivo).
   // Salvo que la emita el personal a propósito (`permitirEfectivo`): ver `LoadOrderForCfdiOpts`.
-  const hasCash = pays.some(pp => pp.method === 'CASH')
+  // hz:e1c9f36f:D4: un tipo de pago propio que entra al cajón («Rappi efectivo») llega con método OTHER y también es efectivo.
+  const hasCash = pays.some(pp => pp.method === 'CASH' || pp.tenderCountsAsCash)
   if (hasCash && !cfg.fiscalEmisor.invoiceCashSales && !opts.permitirEfectivo) return sin('AUTOFACTURA_NO_DISPONIBLE')
 
   // Tenant isolation: a MerchantAccount can be shared across venues in the same org (via VenuePaymentConfig
@@ -2642,9 +2723,19 @@ export async function loadOrderForCfdiFromDb(
 
   // r1 B-2 (Anexo 20, spec §7): en una cuenta con cobro con SALDO, la forma del CFDI es la de MAYOR importe, con la MISMA regla que la
   // global; `pay` sigue siendo sólo quien resuelve el emisor (el cobro con comercio, arriba): $500 de saldo + $100 con tarjeta ⇒ 01.
-  // Con saldo de regalo o crédito de cambio gana la mayor forma; sin ellos se conserva la forma de siempre.
-  const conSaldo = pays.some(pp => isGiftCardTenderKind(pp.tenderType?.systemKind) || isExchangeCreditTenderKind(pp.tenderType?.systemKind))
-  const porForma = conSaldo ? (formaGanadoraDeCobros(pays).pagos[0] ?? pay) : pay
+  // Con saldo de regalo, crédito de cambio o un tipo de pago propio (hz:e1c9f36f:D4: pedido pagado en parte en la app y en parte en efectivo
+  // o con la terminal) gana la mayor forma; sin ellos se conserva la forma de siempre.
+  const ganaLaMayor = pays.some(
+    pp =>
+      isGiftCardTenderKind(pp.tenderType?.systemKind) ||
+      isExchangeCreditTenderKind(pp.tenderType?.systemKind) ||
+      (pp.method === 'OTHER' && !!pp.tenderType),
+  )
+  const ganadores = ganaLaMayor ? formaGanadoraDeCobros(pays).pagos : []
+  const porForma = ganadores[0] ?? pay
+  // La mayor parte se cobró con un tipo de pago al que le falta su forma: no se adivina con la de la terminal (la global tampoco lo hace).
+  if (porForma !== pay && porForma.tenderType && isFormaPagoAmbiguous(porForma.method, porForma.tenderSatFormaPago))
+    return sin('FORMA_DE_PAGO_SIN_SAT', tipoQueMasSuma(ganadores))
   return {
     venueId: order.venueId,
     venueSlug: order.venue.slug,

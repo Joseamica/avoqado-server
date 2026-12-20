@@ -19,6 +19,8 @@ import { CREDIT_PACK_UNBACKED, recalcularCasoDelPaqueteEnTx } from '../creditPac
 import { ORDER_LOCK_WAIT_BUDGET, lockExistingOrderForPayment } from '../shared/paymentShiftClaim'
 import { withDeadlockRetry } from '../../utils/serializableRetry'
 import { abrirCasosDeAnticiposSinAplicar } from './anticiposSinAplicar'
+import { abrirCasosDeAbonosSinAplicar } from './abonosSinAplicar'
+import { abrirCasosDeClientesEliminadosConDinero } from './clientesEliminadosConDinero'
 import { baseQueDebeCubrirseSql } from '../shared/pagadaPeroAbierta'
 
 /**
@@ -707,6 +709,10 @@ const DETECTORES_DE_FUENTES: Array<[clave: string, nombre: string, abrir: () => 
   ['cobrosEnSucursalSinVentas', 'cobros en sucursal sin ventas', () => abrirCasosDeCobrosEnSucursalSinVentas()],
   // hz:fa9494ad:D14: la cuenta viva de una reserva con anticipo pagado en línea que no lo trae aplicado (línea 2 de la regla).
   ['anticiposSinAplicar', 'anticipos sin aplicar', () => abrirCasosDeAnticiposSinAplicar()],
+  // Planes libres C2: el abono SPEI comprobado que lleva más de 24 h sin destino (su transacción corta, en abonosSinAplicar.ts).
+  ['abonosSinAplicar', 'abonos SPEI sin aplicar', () => abrirCasosDeAbonosSinAplicar()],
+  // hz:575c6f3a:D1: dinero, clases o una cuenta por cobrar que llegó a una ficha ya eliminada (clientesEliminadosConDinero.ts).
+  ['clientesEliminadosConDinero', 'clientes eliminados con dinero', () => abrirCasosDeClientesEliminadosConDinero()],
 ]
 
 const mensaje = (err: unknown) => (err instanceof Error ? err.message : String(err))

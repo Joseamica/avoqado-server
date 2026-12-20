@@ -8,8 +8,19 @@ import { checkRendered, template, type Rendered } from './check'
  * la oferta (`problemasDeLaOferta`), que así rechaza lo mismo que el bot no podría decir (B4, Task 4).
  */
 
-/** El estado del plan más el nombre de cada plan (el de la versión vigente del editor). */
-export type PlanData = PlanState & { nombres?: NombresDeLosPlanes }
+/**
+ * El estado del plan más el nombre de cada plan (el de la versión vigente del editor). `planesLibres` lo pone `plan_status` sólo con el
+ * interruptor prendido: entonces un plan local que manda (`planLocal`) se dice por su nombre (coherencia B1 r1 #4).
+ */
+export type PlanData = PlanState & { nombres?: NombresDeLosPlanes; planesLibres?: true }
+
+/** Coherencia #4: hasta cuándo, según el tipo del plan local que manda (las mismas palabras que el panel: prueba, cortesía, pagado). */
+const HASTA_DEL_LOCAL: Record<string, (plan: Nombre, dia: Nombre) => string> = {
+  PRUEBA: (_, dia) => `Tu prueba termina el ${dia()}.`,
+  CORTESIA: (plan, dia) => `Tu plan ${plan()} es de cortesía hasta el ${dia()}.`,
+  PREPAGO: (plan, dia) => `Tu plan ${plan()} está pagado hasta el ${dia()}.`,
+  PRORROGA: (plan, dia) => `Tu plan ${plan()} sigue hasta el ${dia()}.`,
+}
 
 /** Lo de hoy, byte por byte, cuando no hay una versión del editor (sin base: este módulo es puro). */
 const NOMBRES_DE_HOY: NombresDeLosPlanes = { FREE: 'Gratis', PRO: 'Pro', PREMIUM: 'Premium' }
@@ -20,7 +31,14 @@ type Nombre = () => string
  * La frase de «Tu plan», en el orden del panel: lo que frena el plan (sólo el clásico: pausado o con el cobro fallido; un contrato con
  * un problema de pago) antes que sus fechas. null cuando el panel no dice nada (p. ej. Stripe no contestó: no hay fecha).
  */
-function planSentence(t: ReturnType<typeof template>, state: PlanState, origin: PlanOrigin, tier: Nombre, free: Nombre): string | null {
+function planSentence(
+  t: ReturnType<typeof template>,
+  state: PlanData,
+  origin: PlanOrigin,
+  tier: Nombre,
+  free: Nombre,
+  now: Date,
+): string | null {
   const until = origin.cancelAt ?? origin.currentPeriodEnd
   if (origin.kind === 'CLASSIC' && state.state === 'suspended')
     return 'Tu pago está pendiente y el acceso de pago está en pausa. Actualiza tu método de pago para recuperarlo.'
@@ -44,8 +62,11 @@ function planSentence(t: ReturnType<typeof template>, state: PlanState, origin: 
     return origin.kind === 'CONTRACT'
       ? `Tu plan ${tier()} deja de renovarse el ${t.date(origin.cancelAt)}.`
       : `Tu plan ${tier()} sigue activo hasta el ${t.date(origin.cancelAt)}; después pasas a ${free()}.`
-  // En una prueba con tarjeta esa fecha es el PRIMER cobro, no una renovación (D3)
-  if (until) return state.state === 'trial' ? `Tu primer cobro será el ${t.date(until)}.` : `Se renueva el ${t.date(until)}.`
+  // En una prueba con tarjeta esa fecha es el PRIMER cobro, no una renovación (D3). Ola r5 (revisión r4 Important 1) y hz:e5b93316:D3
+  // (también apagado, en un plan clásico o un contrato v1): nunca con una fecha que ya pasó (una renovación que no se cobró, o Stripe
+  // que no contestó): mejor nada que decir que se renueva.
+  if (until && new Date(until) > now)
+    return state.state === 'trial' ? `Tu primer cobro será el ${t.date(until)}.` : `Se renueva el ${t.date(until)}.`
   return null
 }
 
@@ -72,8 +93,34 @@ function planText(scope: DataScope, state: PlanData): Rendered {
   const t = template(scope.timezone)
   const nombres = state.nombres ?? NOMBRES_DE_HOY
   const origin = state.origin
+  // Coherencia #4: un plan local de planes libres que manda (el fundador va antes): su nombre y hasta cuándo, como «Tu plan» y el MCP.
+  const local = state.planesLibres && !state.grandfathered ? state.planLocal : null
+  const hasta = local ? HASTA_DEL_LOCAL[local.tipo] : undefined
+  // Ola r3 #8: una renovación con tarjeta que no se pudo cobrar se dice como «Tu plan» (sus mismas fechas), antes que sus fechas de fin.
+  const fallo = state.planesLibres && !state.grandfathered ? state.cobroFallido : null
+  const noPudimos = (f: { el: string; hasta: string }) =>
+    `No pudimos cobrar tu tarjeta el ${t.date(f.el)}. Tienes hasta el ${t.date(f.hasta)}.`
+  // Ola r5 (D): lo que ella paga y cuándo (sin precio: el bot no los dice), aparte de lo que usa hoy (una cortesía o una prueba).
+  // Ola r6 (E): cada frase anota sus huecos cuando se escribe, en el orden del texto (checkRendered los coteja en ese orden).
+  const ob = state.planesLibres && !state.grandfathered && !fallo ? state.obligacion : null
+  const cobrando = () => (ob?.estado === 'COBRANDO' ? `Estamos cobrando tu plan ${t.text(ob.planName)} con tu tarjeta.` : null)
+  if (local && hasta) {
+    const plan = () => t.text(local.planName)
+    const line = `Plan de ${t.text(scope.venueName)} (corte ${t.time(scope.now)}): ${plan()}.`
+    const cuando = fallo ? noPudimos(fallo) : hasta(plan, () => t.date(local.hasta))
+    const enCobro = cobrando()
+    const paga =
+      ob?.estado === 'AL_DIA' && ob.seCobraEl && new Date(ob.seCobraEl) > scope.now
+        ? ` Tu tarjeta paga tu plan ${t.text(ob.planName)} el ${t.date(ob.seCobraEl)}.`
+        : enCobro
+          ? ` ${enCobro}`
+          : ''
+    return t.done(`${line} ${cuando}${paga}`)
+  }
+  // Un plan v2 pagado con tarjeta (CONTRACT con su `planId`, sólo con el interruptor prendido): su nombre, aunque no tenga tier clásico.
+  const v2 = origin?.kind === 'CONTRACT' && origin.planId ? origin.planId : null
   // Fundador y Gratis empiezan con la sucursal. Sin nivel no hay plan que nombrar: el panel marca «Gratis» como el actual.
-  if (state.grandfathered || !origin || origin.kind === 'NONE' || !origin.tier) {
+  if (state.grandfathered || !origin || origin.kind === 'NONE' || (!origin.tier && !v2)) {
     // T-F16: con un contrato del Básico, la píldora de «Tu plan actual» es el Básico (el fundador va antes). T-F19: con la etiqueta
     // fija, nunca `basic.name`, que puede traer el precio
     const basic = state.grandfathered ? null : state.basicPlan
@@ -89,10 +136,22 @@ function planText(scope: DataScope, state: PlanData): Rendered {
         : `${where} Tu negocio está en el plan ${t.text(nombres.FREE)}.`,
     )
   }
-  const tier: Nombre = () => t.text(nombres[origin.tier as 'PRO' | 'PREMIUM'])
+  const tier: Nombre = () => t.text(v2 ? (state.planName ?? v2) : nombres[origin.tier as 'PRO' | 'PREMIUM'])
   const free: Nombre = () => t.text(nombres.FREE)
   const line = `Plan de ${t.text(scope.venueName)} (corte ${t.time(scope.now)}): ${tier()}.`
-  const sentence = planSentence(t, state, origin, tier, free)
+  // Ola r5 (A): su plan con tarjeta ya no se renueva (lo canceló en sus 3 días) pero sigue con acceso: hasta cuándo, como «Tu plan».
+  // Ola r6 (M): un reembolso o una disputa de esa compra se dice antes (la frase de `planSentence`).
+  const sinRenovar = () =>
+    v2 &&
+    state.planesLibres &&
+    !state.grandfathered &&
+    !origin.paymentIssue &&
+    state.obligacion === null &&
+    !origin.cancelAt &&
+    state.finDeGracia
+      ? `Tu plan ${tier()} sigue hasta el ${t.date(state.finDeGracia)}.`
+      : null
+  const sentence = fallo ? noPudimos(fallo) : (sinRenovar() ?? planSentence(t, state, origin, tier, free, scope.now) ?? cobrando())
   return t.done(sentence ? `${line} ${sentence}` : line)
 }
 

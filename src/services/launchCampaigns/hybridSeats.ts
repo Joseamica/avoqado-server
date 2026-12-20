@@ -81,12 +81,15 @@ export async function unsettledCheckoutSeatChoice(
  */
 export async function endLapsedHybridContracts(venueId: string, purchaseId: string): Promise<number> {
   const now = new Date()
-  const lapsed = await prisma.hybridContract.findMany({
+  const vencidos = await prisma.hybridContract.findMany({
     where: { purchaseId, venueId, endedAt: null, cancelAt: { lte: now } },
-    select: { id: true, planTier: true, publication: { select: { definition: true } } },
+    select: { id: true, planId: true, planTier: true, publication: { select: { definition: true } } },
     orderBy: { id: 'asc' },
     take: 9,
   })
+  // Planes libres, coherencia B1 r1 #3 y ola r3 #5: un plan v2 da su plan hasta su fin + 3 días y entonces lo cierra SÓLO el barrido
+  // (`barrido.service`), que registra el corte, el «pasó a Gratis», el apunte VENCIDO y el tier. Cerrarlo aquí se saltaba todo eso.
+  const lapsed = vencidos.filter(contract => !contract.planId)
   if (!lapsed.length) return 0
   if (lapsed.some(contract => contract.planTier || isBasicPlanDefinition(contract.publication.definition)))
     await executeSeatReconciliation(venueId)

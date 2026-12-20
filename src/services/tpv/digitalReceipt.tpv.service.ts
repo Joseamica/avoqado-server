@@ -13,6 +13,7 @@ import { copiaGuardada, type LineasDelTicket } from '../shared/lineasDelTicket'
 import { reciboCanonicoDelPago } from '../shared/reciboCanonico'
 import { redondeoDelRecibo } from '../shared/redondeoDeEfectivo'
 import { nombreEnElRecibo } from '../shared/nombreDelPago'
+import { agruparCombos, nombresDeLosCombos } from '../shared/combosDelRecibo'
 
 /**
  * Interface for digital receipt data snapshot
@@ -82,6 +83,8 @@ interface ReceiptDataSnapshot {
       quantity: number
       price: number
     }>
+    /** hz:eee2741e:D2: pieza de un combo, en $0; el renglón de arriba es el combo con su precio. Ausente en lo demás. */
+    pieza?: boolean
   }>
   // Staff info
   processedBy?: {
@@ -229,10 +232,13 @@ export async function generateDigitalReceipt(paymentId: string): Promise<Digital
           order: paymentData.order && {
             ...paymentData.order,
             cortesiaEnCero: copiaDelCobro ? null : cortesiaEnCeroDe(paymentData.order.items),
+            renglonesRetirados: paymentData.order.items.filter(i => i.removedAt).length,
           },
           cobrosDeVenta: await contarCobrosDeVenta(tx, paymentData.orderId),
         }),
       )
+
+      const nombresDeCombos = await nombresDeLosCombos(tx, paymentData.order?.items ?? [])
 
       // Create comprehensive data snapshot
       const dataSnapshot: ReceiptDataSnapshot = {
@@ -280,26 +286,48 @@ export async function generateDigitalReceipt(paymentId: string): Promise<Digital
               }
             : undefined,
         },
-        items: paymentData.order.items.map(item => ({
-          id: item.id,
-          productName: item.productName || item.product?.name || 'Item',
-          quantity: item.quantity,
-          unitPrice: Number(item.unitPrice),
-          // D41 «C»: la cortesía en $0 se pinta a su bruto cuando el desglose la sumó (los renglones cuadran con el subtotal).
-          total: totalDelRenglonEnElTicket(item, totalesDelCobro),
-          weightKg: item.weightQuantity != null ? Number(item.weightQuantity) : null,
-          areaSourceLabel: (() => {
-            const codigo =
-              item.areaTicketLine?.areaTicket.code ??
-              (item.releasedAreaTicketLineId ? codigoDeValeRevendido.get(item.releasedAreaTicketLineId) : undefined)
-            return item.fulfillmentArea && codigo ? `${item.fulfillmentArea.name} · Vale ${codigo}` : undefined
-          })(),
-          modifiers: item.modifiers.map(modifier => ({
-            name: modifier.modifier?.name || modifier.name || 'Modifier',
-            quantity: modifier.quantity,
-            price: Number(modifier.price),
-          })),
-        })),
+        items: agruparCombos<ReceiptDataSnapshot['items'][number]>(
+          paymentData.order.items.map(item => {
+            // D41 «C»: la cortesía en $0 se pinta a su bruto cuando el desglose la sumó (los renglones cuadran con el subtotal).
+            const total = totalDelRenglonEnElTicket(item, totalesDelCobro)
+            return {
+              combo: item.orderPromotionId,
+              cortesia: item.isCortesia,
+              total,
+              renglon: {
+                id: item.id,
+                productName: item.productName || item.product?.name || 'Item',
+                quantity: item.quantity,
+                unitPrice: Number(item.unitPrice),
+                total,
+                weightKg: item.weightQuantity != null ? Number(item.weightQuantity) : null,
+                areaSourceLabel: (() => {
+                  const codigo =
+                    item.areaTicketLine?.areaTicket.code ??
+                    (item.releasedAreaTicketLineId ? codigoDeValeRevendido.get(item.releasedAreaTicketLineId) : undefined)
+                  return item.fulfillmentArea && codigo ? `${item.fulfillmentArea.name} · Vale ${codigo}` : undefined
+                })(),
+                modifiers: item.modifiers.map(modifier => ({
+                  name: modifier.modifier?.name || modifier.name || 'Modifier',
+                  quantity: modifier.quantity,
+                  price: Number(modifier.price),
+                })),
+              },
+            }
+          }),
+          nombresDeCombos,
+          (productName, total) => ({ id: '', productName, quantity: 1, unitPrice: total, total, weightKg: null, modifiers: [] }),
+          (renglon, sufijo) => ({
+            ...renglon,
+            productName: renglon.productName + sufijo,
+            unitPrice: 0,
+            total: 0,
+            weightKg: null,
+            // Pieza regalada: su extra tampoco se cobró, y el recibo web diría «+$10.00 incluido».
+            modifiers: sufijo ? renglon.modifiers?.map(m => ({ ...m, price: 0 })) : renglon.modifiers,
+            pieza: true,
+          }),
+        ),
         processedBy: paymentData.processedBy
           ? {
               firstName: paymentData.processedBy.firstName,

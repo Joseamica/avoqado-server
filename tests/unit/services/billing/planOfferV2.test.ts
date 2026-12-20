@@ -328,4 +328,17 @@ describe('A7: vistaDelPlanV2 (planName, planLadder y planFeaturePlans de data.pl
     expect(new Set(Object.values(vista.planFeaturePlans))).toEqual(new Set(['PREMIUM']))
     expect(JSON.stringify(vista)).not.toContain('liga_de_prueba')
   })
+
+  it('(ola r5, coherencia r3 #4) con los planes como se le venden a ESTE negocio: su Básico de una versión que no trae la función no la recomienda', () => {
+    const d = definicionV2DePrueba()
+    d.planes.find(p => p.id === 'BASICO_2')!.features.push('CFDI')
+    // Lo que la compra le vende: su Básico en la versión de su contrato (sin CFDI) y los demás de la vigente.
+    const suBasico = { ...definicionV2DePrueba().planes.find(p => p.id === 'BASICO_2')! }
+    const comoSeLeVenden = d.planes.filter(p => p.rango > 0).map(p => (p.id === 'BASICO_2' ? suBasico : p))
+    expect(vistaDelPlanV2(d, 'BASICO_2', ['CFDI'])!.planFeaturePlans).toEqual({ CFDI: 'BASICO_2' })
+    expect(vistaDelPlanV2(d, 'BASICO_2', ['CFDI', 'LOYALTY_PROGRAM'], comoSeLeVenden)!.planFeaturePlans).toEqual({
+      CFDI: 'PREMIUM',
+      LOYALTY_PROGRAM: 'BASICO_2',
+    })
+  })
 })

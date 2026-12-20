@@ -1,14 +1,25 @@
 // src/services/shared/nombreDelPago.ts
+import { DeliveryProvider } from '@prisma/client'
+import { deliveryTenderLabel } from '../delivery-channels/core/deliveryTenderLabels'
 
 type PagoConNombre = { method: string; tenderLabel?: string | null; externalSource?: string | null }
 
 /**
- * hz:89bb2e77:D1: cómo se llama la forma de pago en el ticket del cliente. Manda el nombre del catálogo. Sin catálogo, el POS guarda la
- * tarjeta de otra terminal como `OTHER` con este `externalSource`: sale con el texto de su botón. Cualquier otro `externalSource` es texto
- * interno («Conciliación turno noche») o un código (`UBER_EATS`, `DASHBOARD_MANUAL`) y no va al papel (Codex r6 #2).
+ * El nombre de un `OTHER` guardado sin `tenderLabel`, por de dónde vino: la tarjeta de otra terminal (el texto de su botón en el POS) y lo
+ * que el cliente pagó dentro de una app de pedidos (hz:9509ef76:D4; la entrada guarda sólo su código).
+ */
+function nombreDeLaFuente(fuente: string | null | undefined): string | null {
+  if (fuente === 'Tarjeta (terminal externa)') return 'Tarjeta (otra terminal)'
+  const app = Object.values(DeliveryProvider).find(p => p === fuente)
+  return app ? deliveryTenderLabel(app) : null
+}
+
+/**
+ * hz:89bb2e77:D1: cómo se llama la forma de pago en el ticket del cliente. Manda el nombre del catálogo; sin él, el de su fuente. Cualquier
+ * otro `externalSource` es texto interno («Conciliación turno noche», `DASHBOARD_MANUAL`) y no va al papel (Codex r6 #2).
  */
 export const nombreDelPago = (p: PagoConNombre): string | null =>
-  p.tenderLabel?.trim() || (p.method === 'OTHER' && p.externalSource === 'Tarjeta (terminal externa)' ? 'Tarjeta (otra terminal)' : null)
+  p.tenderLabel?.trim() || (p.method === 'OTHER' ? nombreDeLaFuente(p.externalSource) : null)
 
 /**
  * hz:86fd7984:D1: el nombre que congela el recibo digital, o nada. Sólo cuando el método es `OTHER`, que por sí solo no le dice nada al

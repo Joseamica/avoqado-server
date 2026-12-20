@@ -24,7 +24,7 @@ export function brutoDeNeto(netCents: number): number {
 export type EstadoDelPlan = 'EN_VENTA' | 'OCULTO' | 'RETIRADO'
 
 export interface PlanDeLaVersion {
-  /** 'FREE' | 'PRO' | 'PREMIUM' o un id nuevo: A-Z, 0-9 y `_`, de 2 a 24, inmutable. Nunca `BASICO` (el Básico híbrido viejo) ni `NONE` («ningún plan»). */
+  /** 'FREE' | 'PRO' | 'PREMIUM' o un id nuevo: A-Z, 0-9 y `_`, de 2 a 24, inmutable. Nunca `BASICO` (el Básico híbrido viejo), `NONE` («ningún plan») ni `SUELTO` (las funciones sueltas). */
   id: string
   displayName: string
   /** 0 = Gratis; único y creciente en `planes`. */
@@ -72,7 +72,7 @@ export const PLANES_CLASICOS = ['FREE', 'PRO', 'PREMIUM'] as const
 const CAMPO_DESCONOCIDO = 'Trae un campo que no se conoce.'
 // La regla acordada (plan de planes libres): una mayúscula al inicio y luego mayúsculas, dígitos o guion bajo, de 2 a 24 caracteres
 // (Codex código r1 #11: la versión más estricta rechazaba ids válidos). Que un `_` al final o doble dé un slug de lista aceptable lo
-// resuelve la reserva de identidades de lista (E2), no este patrón. `BASICO` y `NONE` los rechaza el esquema aparte.
+// resuelve la reserva de identidades de lista (E2), no este patrón. `BASICO`, `NONE` y `SUELTO` los rechaza el esquema aparte.
 export const ID_DE_PLAN = /^[A-Z][A-Z0-9_]{1,23}$/
 const CODIGO_DE_FUNCION = /^[A-Z][A-Z0-9_]{0,63}$/
 const PERIODICIDADES = ['monthly', 'annual'] as const
@@ -96,7 +96,8 @@ const planGuardado = z
       .string({ required_error: 'Falta el id del plan.', invalid_type_error: 'El id del plan debe ser texto.' })
       .regex(ID_DE_PLAN, 'El id del plan no es válido.')
       .refine(id => id !== 'BASICO', 'El id BASICO está reservado.')
-      .refine(id => id !== 'NONE', 'El id NONE está reservado.'),
+      .refine(id => id !== 'NONE', 'El id NONE está reservado.')
+      .refine(id => id !== 'SUELTO', 'El id SUELTO está reservado.'),
     displayName: z
       .string({ required_error: 'Falta el nombre.', invalid_type_error: 'El nombre debe ser texto.' })
       .min(1, 'El nombre no puede estar vacío.'),
@@ -306,10 +307,21 @@ export interface VistaDelPlanV2 {
 }
 
 /** A7: `null` con la v1 (o una versión del editor en forma v1): `data.plan` no cambia. Nunca expone ligas ni precios de Stripe. */
-export function vistaDelPlanV2(definition: CualquierDefinicion, planId: string, codigos: readonly string[]): VistaDelPlanV2 | null {
+export function vistaDelPlanV2(
+  definition: CualquierDefinicion,
+  planId: string,
+  codigos: readonly string[],
+  /**
+   * Ola r5 (E, coherencia r3 #4): los planes pagados como la compra se los vende a ESTE negocio (`planesComoSeLeVenden`: el suyo en la
+   * versión de su contrato). Sin ellos, los EN_VENTA de la vigente, como antes.
+   */
+  comoSeLeVenden?: readonly PlanDeLaVersion[],
+): VistaDelPlanV2 | null {
   if (definition.schemaVersion !== 2) return null
   const planes = [...definition.planes].sort((a, b) => a.rango - b.rango)
-  const enVenta = planes.filter(p => p.estado === 'EN_VENTA')
+  const enVenta = comoSeLeVenden
+    ? [...planes.filter(p => p.rango <= 0 && p.estado === 'EN_VENTA'), ...comoSeLeVenden]
+    : planes.filter(p => p.estado === 'EN_VENTA')
   return {
     planId,
     planName: planes.find(p => p.id === planId)?.displayName ?? planId,

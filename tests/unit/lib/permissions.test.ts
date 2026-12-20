@@ -1,7 +1,11 @@
 import { StaffRole } from '@prisma/client'
 import {
   canAssignRole,
+  concedeConDependencias,
+  DEFAULT_PERMISSIONS,
   evaluatePermissionList,
+  resolvePermissions,
+  ungrantablePermissions,
   expandWildcards,
   getEffectiveRolePermissions,
   hasPermission,
@@ -45,14 +49,30 @@ describe('permissions', () => {
       expect(expandWildcards(['discounts:*'])).toContain('discounts:apply')
     })
 
-    it('keeps legacy tpv-orders:discount permission sets compatible', () => {
-      expect(evaluatePermissionList(['tpv-orders:discount'], 'discounts:apply')).toBe(true)
+    // hz:58b9ff48:D2: un conjunto es lista exacta; el alias viejo ya no concede el nombre nuevo por dependencia (como en un puesto
+    // de lista exacta). En producción no había ningún conjunto al cambiarlo.
+    it('a permission set with the legacy tpv-orders:discount name does not grant discounts:apply by dependency', () => {
+      expect(evaluatePermissionList(['tpv-orders:discount'], 'discounts:apply')).toBe(false)
     })
   })
 
   describe('evaluatePermissionList', () => {
-    it('honors dependencies without merging role defaults', () => {
-      expect(evaluatePermissionList(['discounts:apply'], 'orders:update')).toBe(true)
+    // hz:58b9ff48:D2: lo que no se marcó no se concede (antes sumaba las dependencias del mapa viejo).
+    it('🔴 does not add hidden dependencies (exact list)', () => {
+      expect(evaluatePermissionList(['discounts:apply'], 'orders:update')).toBe(false)
+      expect(evaluatePermissionList(['reservations:*'], 'self-service:check-in')).toBe(false)
+    })
+
+    it('the old calculation stays only where it is asked for by name (inherited rows and factory roles)', () => {
+      expect(concedeConDependencias(['discounts:apply'], 'orders:update')).toBe(true)
+      expect(concedeConDependencias(['reservations:*'], 'self-service:check-in')).toBe(true)
+    })
+
+    it('the grant ceiling of a caller is still its full factory role, dependencies included', () => {
+      for (const nivel of ['CASHIER', 'MANAGER'] as const) {
+        expect(ungrantablePermissions(StaffRole.MANAGER, [...resolvePermissions(DEFAULT_PERMISSIONS[nivel])])).toEqual([])
+      }
+      expect(ungrantablePermissions(StaffRole.ADMIN, [...resolvePermissions(DEFAULT_PERMISSIONS.ADMIN)])).toEqual([])
     })
 
     it('honors resource wildcards without merging role defaults', () => {

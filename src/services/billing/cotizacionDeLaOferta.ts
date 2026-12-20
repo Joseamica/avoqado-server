@@ -30,6 +30,7 @@ import {
 } from './opcionesDeCompra'
 import { codigoDelPlan, numeroDeLaVigente, versionQueCobra, type OfertaVigente, type Periodicidad, type PlanPagado } from './planOffer'
 import { planDeLaOferta, planDePagoDe, planDisponibleParaVender } from './planOfferV2'
+import { PLANES_LIBRES_LISTOS } from './planesLibresListos'
 import type { CotizacionFirmada } from './comprobanteDeCotizacion'
 import { montoDelSiguienteCobro } from './siguienteCobro'
 import { LECTURA_ACOTADA, type TarjetaVisible } from './tarjetaQueCobraria'
@@ -150,6 +151,11 @@ export interface CotizacionDeTuPlan {
   planes: Record<PlanPagado, PlanDeTuPlan>
   estadoDeLaPrueba?: EstadoDeLaPrueba
   aceptacionPendiente?: AceptacionPendiente
+  /**
+   * Planes libres (coherencia B1 r1 #6), sólo con el interruptor prendido y una v2: la compra clásica se niega hoy (una prueba local, un
+   * prepago o una cortesía vigente o futura) y ningún plan sale vendible. El mismo código y el mismo texto del 409 de la compra.
+   */
+  noSeVende?: { code: string; mensaje: string }
 }
 
 const periodicidadDe = (interval: 'month' | 'year' | null): Periodicidad | null =>
@@ -301,7 +307,10 @@ export async function cotizarTuPlan(
   ahora: Date = new Date(),
 ): Promise<CotizacionDeTuPlan> {
   const estadoDeLaPrueba = await estadoDeLaPruebaSinTarjeta(planState, sub)
-  const sinOpciones = estadoDeLaPrueba?.estado === 'SIN_TARJETA'
+  // Coherencia B1 r1 #6: lo que la regla común de compra niega (un plan clásico encima de una obligación local) no se ofrece. Con el
+  // interruptor apagado o la v1, lo de hoy. Import diferido: la regla común trae Stripe y el inventario.
+  const noSeVende = PLANES_LIBRES_LISTOS && vigente.definition.schemaVersion === 2 ? await rechazoDeLaCompraClasica(venueId, ahora) : null
+  const sinOpciones = estadoDeLaPrueba?.estado === 'SIN_TARJETA' || noSeVende !== null
   const fila = sinOpciones ? null : await leerFilaDelPlan(venueId)
   const alcance = `venue:${venueId}`
   const planes = {} as Record<PlanPagado, PlanDeTuPlan>
@@ -335,7 +344,19 @@ export async function cotizarTuPlan(
     planes,
     ...(estadoDeLaPrueba ? { estadoDeLaPrueba } : {}),
     ...(aceptacionPendiente ? { aceptacionPendiente } : {}),
+    ...(noSeVende ? { noSeVende } : {}),
   }
+}
+
+/** Coherencia #6: el rechazo de la regla común (`rechazoPorPlanLocal`) para un plan clásico hoy, en la forma de «Tu plan»; o null. */
+async function rechazoDeLaCompraClasica(venueId: string, ahora: Date): Promise<{ code: string; mensaje: string } | null> {
+  const venue = await prisma.venue.findUnique({ where: { id: venueId }, select: { conContratosNuevos: true } })
+  const { rechazoPorPlanLocal, rechazoPorUnPlanV2 } = await import('../access/autorizarObligacionNueva')
+  // Ola r3 #9: también un plan v2 con tarjeta vivo (la compra lo niega con PLAN_YA_CONTRATADO al leer Stripe).
+  const r =
+    (await rechazoPorPlanLocal(venueId, ahora, prisma, venue?.conContratosNuevos === true)) ??
+    (await rechazoPorUnPlanV2(venueId, 'PRO', prisma))
+  return r ? { code: r.code ?? '', mensaje: r.message } : null
 }
 
 /**
@@ -569,25 +590,41 @@ async function versionDelEditorParaComprar(db: Db, venueId: string): Promise<Ofe
  * - un `tier` fuera de venta → 409 `PLAN_NOT_ON_SALE`, salvo con una prueba vigente de ese plan (regalada o en Stripe).
  * - A7, con una v2 (`schemaVersion: 2`) vigente: el `tier` de la línea pasa por `planDisponibleParaVender` con la misma excepción de
  *   la prueba vigente y sin liga (vender un oculto con tarjeta es de E2): si no, 409 `PLAN_FUERA_DE_VENTA`.
- * - Una línea con `planId` (un plan por su id) → 409 `PLAN_FUERA_DE_VENTA` con cualquier versión del editor, en cualquier estado del
- *   plan (Codex código r2 #1): en el bloque A la compra híbrida no vende planes de la v2, porque su contrato todavía no guarda el plan
- *   ni su tope de usuarios (lo hace E2). Con la v1 en forma del editor ya se cerraba igual.
+ * - Una línea con `planId` (un plan por su id), Planes libres E2:
+ *   - la compra de un apunte de cobro (`derecho: 'APUNTE'`) pasa sin leer nada: ya la aceptó la dueña (R8, R34);
+ *   - con el interruptor apagado (`PLANES_LIBRES_LISTOS`), sin una v2 vigente o con el respaldo → 409 `PLAN_FUERA_DE_VENTA`, en
+ *     cualquier estado del plan (Codex código r2 #1: hasta E3 la entrega no guarda el plan ni su tope de usuarios). Ola r11 (A): el
+ *     interruptor se mira ANTES de leer la versión del editor, así que apagado tampoco pasa sin ella (respaldo o v1): apagado no nace
+ *     un contrato v2;
+ *   - la titular de ese plan (`derecho: 'TITULAR'`, su contrato del mismo plan) pasa aunque el plan esté retirado (§3.9);
+ *   - los demás: `planDisponibleParaVender` con la liga de la cotización (un OCULTO sólo con su liga, §3.6); si no, A7.
  *
  * Con `db` = la `tx` del candado, todo se lee ahí. Lo ya aceptado, reservado o cobrado no pasa por aquí.
  */
 export async function exigirCompraNuevaPermitida(
   db: Prisma.TransactionClient | PrismaClient,
-  args: { venueId: string; tier: PlanPagado | null; planId?: string | null; basico: boolean },
+  args: {
+    venueId: string
+    tier: PlanPagado | null
+    planId?: string | null
+    basico: boolean
+    derecho?: 'APUNTE' | 'TITULAR' | null
+    ligaToken?: string | null
+  },
 ): Promise<void> {
   const { venueId, tier, basico } = args
   const planId = args.planId ?? null
   if (!tier && !planId && !basico) return
+  if (planId && args.derecho === 'APUNTE') return
+  if (planId && !PLANES_LIBRES_LISTOS) throw planNoDisponible(planId)
   const vigente = await versionDelEditorParaComprar(db, venueId)
   if (!vigente) return
   if (basico) throw planFueraDeVenta('BASICO', 'Básico')
-  // Codex código r2 #1: la entrega guardaría el contrato sin plan (`planTier: null`) y el negocio pagaría un plan con el tope de
-  // usuarios de Gratis. Lo abre E2 (`planesLibresListos.ts`).
-  if (planId) throw planNoDisponible(planId)
+  if (planId) {
+    if (vigente.respaldo || vigente.definition.schemaVersion !== 2) throw planNoDisponible(planId)
+    if (args.derecho === 'TITULAR' || planDisponibleParaVender(vigente, planId, args.ligaToken ?? undefined).ok) return
+    throw planNoDisponible(planId)
+  }
   if (!tier) return
   if (vigente.definition.schemaVersion === 2) {
     if (planDisponibleParaVender(vigente, tier).ok) return

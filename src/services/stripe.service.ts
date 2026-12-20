@@ -26,7 +26,7 @@ import { daAcceso } from './access/ventanaDeAcceso'
 import { resolvePlanNotificationTarget } from './access/planNotification.service'
 import AppError, { BadRequestError, ConflictError, NotFoundError } from '@/errors/AppError'
 import { ventaSueltaAbierta } from './access/ventaSuelta'
-import { CODIGOS_DE_PILOTO, PREMIUM_ONLY_SIN_CATALOGO } from './access/basePlan.service'
+import { CODIGOS_DE_PILOTO, PAID_PLAN_TIER_CODES, PREMIUM_ONLY_SIN_CATALOGO } from './access/basePlan.service'
 import {
   avisarConflictoCreado,
   cerrarConflictoEntregado,
@@ -38,6 +38,7 @@ import { repartosPublicados } from './access/repartosDeLaOferta'
 import { entradaDeLaFila, metadataDeFunciones, type Llegada } from './access/versionDeEntrada'
 import { diasDeLaPrueba } from './billing/nombresDeLosPlanes'
 import { detectarPagadaAparteDespues } from './billing/pagadaAparteQueElPlanDa'
+import { tomarCandadosDelPlan } from './planesLibres/planQueManda'
 import {
   clasificarEstado,
   clasificarSuscripcion,
@@ -164,6 +165,23 @@ export async function getOrCreateStripeCustomer(
 
   logger.info(`✅ Created Stripe customer ${customer.id} for venue ${venueId}`)
   return customer.id
+}
+
+/**
+ * Planes libres C6b (r19 #4, r20 #4): retira el perfil de Stripe de hoy si sigue siendo `customerId` (la misma escritura condicionada de
+ * siempre) y, en esa misma escritura, lo archiva en `stripeCustomerIdsAnteriores`: sólo quien logra retirarlo lo archiva, una vez. Lo
+ * usan el alta (`soltarClienteBorrado`) y el aviso (`handleCustomerDeleted`); la conciliación de prepagos sigue leyendo sus facturas.
+ */
+export async function retirarPerfilDeStripe(
+  db: Pick<Prisma.TransactionClient, 'venue'>,
+  venueId: string,
+  customerId: string,
+): Promise<boolean> {
+  const { count } = await db.venue.updateMany({
+    where: { id: venueId, stripeCustomerId: customerId },
+    data: { stripeCustomerId: null, stripeCustomerIdsAnteriores: { push: customerId } },
+  })
+  return count === 1
 }
 
 /**
@@ -980,6 +998,8 @@ export async function suscripcionVigente(subscriptionId: string, opciones?: Stri
   return {
     status: suscripcion.status,
     trialEnd: suscripcion.trial_end ? new Date(suscripcion.trial_end * 1000) : null,
+    terminadaEn: suscripcion.ended_at ? new Date(suscripcion.ended_at * 1000) : null,
+    ultimaFactura: typeof suscripcion.latest_invoice === 'string' ? suscripcion.latest_invoice : (suscripcion.latest_invoice?.id ?? null),
     metadata: suscripcion.metadata ?? {},
     ...itemsDeSuscripcion(suscripcion),
   }
@@ -989,6 +1009,10 @@ export async function suscripcionVigente(subscriptionId: string, opciones?: Stri
 export interface SuscripcionVigente {
   status: Stripe.Subscription.Status
   trialEnd: Date | null
+  /** hz:e0fc2249:D1: cuándo terminó de verdad (`ended_at`), no cuándo se pidió cancelar (`canceled_at`). Nulo si sigue viva. */
+  terminadaEn?: Date | null
+  /** hz:e0fc2249:D1: su última factura (la única que la cancelación automática puede registrar como caso). */
+  ultimaFactura?: string | null
   /** Task 9: la de la MISMA foto (lleva la versión de entrada de un cambio de plan que todavía no se ligó). */
   metadata?: Stripe.Metadata
   items: ItemDeSuscripcion[]
@@ -1538,7 +1562,25 @@ export async function entregarSuscripcionDePlan(entrada: {
       })
       const planDeTier = (t: Tier) => planes.find(p => p.code === CODIGO_DEL_TIER[t])
       const filaDeTier = (t: Tier) => filas.find(f => f.featureId === planDeTier(t)?.id)
+      // Ola 8 (Codex b1d r8 #1): en un negocio con contratos nuevos (la marca se lee abajo, bajo el candado de obligaciones), los
+      // candados del plan se toman justo antes de la PRIMERA fila que se escribe —ya consultado Stripe: nunca se sostienen
+      // mientras se espera la red— y, al final, `alTerminar` recalcula el tier de las apps viejas y el aviso del día. Sin la
+      // marca, como hoy.
+      let conContratosNuevos = false
+      let candadosTomados = false
+      const antesDeEscribir = async () => {
+        if (!conContratosNuevos || candadosTomados) return
+        candadosTomados = true
+        await tomarCandadosDelPlan(tx, venueId, { esperar: true })
+      }
+      const alTerminar = async () => {
+        if (!candadosTomados) return
+        // Import perezoso: subscription.service ya importa este archivo.
+        const { recalcularTrasElClasico } = await import('./superadmin/subscription.service')
+        await recalcularTrasElClasico(tx, venueId)
+      }
       const cas = async (fila: { id: string; updatedAt: Date }, data: Prisma.VenueFeatureUpdateManyMutationInput) => {
+        await antesDeEscribir()
         const { count } = await tx.venueFeature.updateMany({ where: { id: fila.id, updatedAt: fila.updatedAt }, data })
         if (count === 0) throw reintentar('un registro de plan cambió mientras consultábamos Stripe')
       }
@@ -1558,7 +1600,8 @@ export async function entregarSuscripcionDePlan(entrada: {
       // 🔴 Codex R6: sólo se entrega lo que ES del negocio. Nuestras suscripciones llevan su `venueId` en la metadata
       // (la ponemos al crearlas); una vieja sin él se reconoce por el cliente de Stripe del negocio. Una ajena no concede
       // nada aquí ni se registra como conflicto de ESTE negocio: el 🚨 del log la señala.
-      const venue = await tx.venue.findUnique({ where: { id: venueId }, select: { stripeCustomerId: true } })
+      const venue = await tx.venue.findUnique({ where: { id: venueId }, select: { stripeCustomerId: true, conContratosNuevos: true } })
+      conContratosNuevos = venue?.conContratosNuevos === true
       const venueDeLaMetadata = subscription.metadata?.venueId
       const esDelNegocio = venueDeLaMetadata ? venueDeLaMetadata === venueId : !!customerId && customerId === venue?.stripeCustomerId
       if (!esDelNegocio) return { tipo: 'AJENA' as const, venueDeLaMetadata: venueDeLaMetadata ?? null, customerId }
@@ -1570,6 +1613,7 @@ export async function entregarSuscripcionDePlan(entrada: {
           for (const f of filas) if (f.stripeSubscriptionId === subscriptionId && f.active) await cas(f, { active: false })
           // 🔴 Codex R12: y su conflicto pendiente se cierra — ya no cobra, así que no puede seguir bloqueando compras.
           await cerrarConflictoTerminado(tx, subscriptionId)
+          await alTerminar()
           return { tipo: 'NADA' }
         }
         // Lo DEMOSTRABLE se retira aunque la suscripción quede en conflicto (Codex C10): con todos sus ítems leídos y
@@ -1580,6 +1624,7 @@ export async function entregarSuscripcionDePlan(entrada: {
             if (f?.stripeSubscriptionId === subscriptionId && f.active && !planesVendidos.includes(t)) await cas(f, { active: false })
           }
         }
+        await alTerminar()
         // Si no vende ningún plan, no es de este camino; si lo vende junto con otra cosa (o no se sabe qué vende), no se
         // representa y queda como conflicto: nunca se concede lo que no se entiende.
         if (itemsCompletos && planesVendidos.length === 0 && !proyecciones.some(p => p.tipo === 'DESCONOCIDO')) return { tipo: 'NADA' }
@@ -1709,11 +1754,13 @@ export async function entregarSuscripcionDePlan(entrada: {
         } else {
           const { data, concede } = datosDelDestino(op.activar)
           if (fila) await cas(fila, data)
-          else
+          else {
+            await antesDeEscribir()
             // Otro escritor (sin este candado) creó la fila primero: la transacción ya quedó abortada, se reintenta entera.
             await tx.venueFeature.create({ data: { venueId, featureId: plan.id, ...data } }).catch(e => {
               throw (e as { code?: string })?.code === 'P2002' ? reintentar('otro evento creó el registro del plan') : e
             })
+          }
           if (concede) concedido = true
         }
       }
@@ -1731,6 +1778,7 @@ export async function entregarSuscripcionDePlan(entrada: {
         })
         conflictoCreado = r === 'CREADO'
       }
+      await alTerminar()
       return {
         tipo: 'DECIDIDA',
         decision,
@@ -2245,6 +2293,10 @@ export async function getCustomerInvoices(
   options?: {
     limit?: number
     starting_after?: string
+    /** Planes libres C6b: sólo las de ese estado (la conciliación pide `paid`, como `historialDePago`). */
+    status?: Stripe.InvoiceListParams.Status
+    /** Planes libres C6b: sólo las creadas desde ese instante (segundos de Unix). */
+    createdGte?: number
   },
 ): Promise<{ invoices: Stripe.Invoice[]; hasMore: boolean; lastInvoiceId?: string }> {
   const limit = options?.limit || 10 // Default to 10 for better UX
@@ -2252,6 +2304,8 @@ export async function getCustomerInvoices(
     customer: customerId,
     limit: limit + 1, // Fetch one extra to check if there are more
     ...(options?.starting_after && { starting_after: options.starting_after }),
+    ...(options?.status && { status: options.status }),
+    ...(options?.createdGte !== undefined && { created: { gte: options.createdGte } }),
   })
 
   // Check if there are more invoices
@@ -2669,17 +2723,37 @@ const anclaDeLaFactura = (f: Stripe.Invoice) => new Date((f.status_transitions?.
 async function quitarMarcasDeFacturaPagada(
   fila: { id: string; gracePeriodEndsAt: Date | null; endDate: Date | null },
   factura: Stripe.Invoice,
+  conMarca: string | null,
 ): Promise<void> {
   const ancla = anclaDeLaFactura(factura)
-  for (const dias of Object.values(DIAS_DE_GRACIA)) {
-    const fin = addDays(ancla, dias)
-    if (fila.gracePeriodEndsAt?.getTime() !== fin.getTime()) continue
-    const corte = fila.endDate?.getTime() === fin.getTime()
-    await prisma.venueFeature.updateMany({
-      where: { id: fila.id, gracePeriodEndsAt: fin, ...(corte ? { endDate: fin } : {}) },
-      data: { gracePeriodEndsAt: null, paymentFailureCount: 0, ...(corte ? { endDate: null } : {}) },
-    })
-  }
+  await escribirLaCobranza(conMarca, async db => {
+    for (const dias of Object.values(DIAS_DE_GRACIA)) {
+      const fin = addDays(ancla, dias)
+      if (fila.gracePeriodEndsAt?.getTime() !== fin.getTime()) continue
+      const corte = fila.endDate?.getTime() === fin.getTime()
+      await db.venueFeature.updateMany({
+        where: { id: fila.id, gracePeriodEndsAt: fin, ...(corte ? { endDate: fin } : {}) },
+        data: { gracePeriodEndsAt: null, paymentFailureCount: 0, ...(corte ? { endDate: null } : {}) },
+      })
+    }
+  })
+}
+
+/** Ola 8b: el negocio si tiene contratos nuevos y la fila es de un plan (la cobranza de esa fila mueve `planTier`); si no, `null`. */
+const venueConMarca = (fila: { venueId: string; feature: { code: string }; venue?: { conContratosNuevos?: boolean } | null }) =>
+  fila.venue?.conContratosNuevos === true && (PAID_PLAN_TIER_CODES as readonly string[]).includes(fila.feature.code) ? fila.venueId : null
+
+/**
+ * Ola 8b: una escritura de la cobranza sobre la fila de un plan clásico. Con la marca, bajo los candados del plan y con el tier
+ * recalculado (`escribirElClasico`); sin ella, la misma escritura de hoy.
+ */
+async function escribirLaCobranza<T>(
+  venueId: string | null,
+  escribir: (db: Pick<Prisma.TransactionClient, 'venueFeature'>) => Promise<T>,
+): Promise<T> {
+  if (!venueId) return escribir(prisma)
+  // Import perezoso: subscription.service ya importa este archivo.
+  return (await import('./superadmin/subscription.service')).escribirElClasico(venueId, escribir)
 }
 
 /**
@@ -2710,21 +2784,29 @@ async function quitarMarcasDeFacturaPagada(
  * escritura, así que detecta incluso a quien reescribe el mismo valor.
  */
 async function escribirPlanDeCobranzaConCas(
-  venueFeature: { id: string; updatedAt: Date; venueId: string },
+  venueFeature: {
+    id: string
+    updatedAt: Date
+    venueId: string
+    feature: { code: string }
+    venue?: { conContratosNuevos?: boolean } | null
+  },
   data: Record<string, unknown>,
   contexto: { subscriptionId: string },
 ): Promise<void> {
-  const { count } = await prisma.venueFeature.updateMany({
-    where: { id: venueFeature.id, updatedAt: venueFeature.updatedAt },
-    data,
-  })
-  if (count === 0) {
-    logger.warn('🚨 Cobranza: el registro del plan cambió mientras consultábamos Stripe — se reintentará', {
-      venueId: venueFeature.venueId,
-      ...contexto,
+  await escribirLaCobranza(venueConMarca(venueFeature), async db => {
+    const { count } = await db.venueFeature.updateMany({
+      where: { id: venueFeature.id, updatedAt: venueFeature.updatedAt },
+      data,
     })
-    throw new Error(`handlePaymentFailure: el registro del plan de ${venueFeature.venueId} cambió bajo nosotros; se reintentará`)
-  }
+    if (count === 0) {
+      logger.warn('🚨 Cobranza: el registro del plan cambió mientras consultábamos Stripe — se reintentará', {
+        venueId: venueFeature.venueId,
+        ...contexto,
+      })
+      throw new Error(`handlePaymentFailure: el registro del plan de ${venueFeature.venueId} cambió bajo nosotros; se reintentará`)
+    }
+  })
 }
 
 export async function handlePaymentFailure(
@@ -2750,6 +2832,7 @@ export async function handlePaymentFailure(
           slug: true,
           stripeCustomerId: true,
           organization: true,
+          conContratosNuevos: true,
         },
       },
       feature: true,
@@ -2783,7 +2866,7 @@ export async function handlePaymentFailure(
         venueId: venueFeature.venueId,
       })
       // Si un procesamiento anterior de este aviso alcanzó a dejar sus marcas y la factura ya se PAGÓ, se quitan aquí.
-      if (factura.status === 'paid') await quitarMarcasDeFacturaPagada(venueFeature, factura)
+      if (factura.status === 'paid') await quitarMarcasDeFacturaPagada(venueFeature, factura, venueConMarca(venueFeature))
       return
     }
   }
@@ -2856,6 +2939,7 @@ export async function handlePaymentFailure(
       await quitarMarcasDeFacturaPagada(
         { id: venueFeature.id, gracePeriodEndsAt: updateData.gracePeriodEndsAt, endDate: updateData.endDate ?? venueFeature.endDate },
         otraVez,
+        venueConMarca(venueFeature),
       )
       logger.warn('⚠️ Cobranza: la factura se pagó mientras se registraba el fallo — se quitaron sus marcas', {
         subscriptionId,
@@ -3049,8 +3133,11 @@ export async function createOnboardingSetupIntent(): Promise<string> {
  * createOnboardingSetupIntent (no customer), this attaches the resulting
  * payment method to the venue's Stripe customer so the plan subscription can
  * charge it. Returns the client_secret for Stripe Elements.
+ *
+ * Planes libres E4: con `metadata`, ésos son los metadatos (más `venueId`) en vez de los del alta: la tarjeta que se guarda para el día
+ * que vence el plan (`kind: 'COBRO_AL_VENCER'`, `tarjeta.service.ts`).
  */
-export async function createPlanSetupIntent(venueId: string): Promise<string> {
+export async function createPlanSetupIntent(venueId: string, metadata?: Record<string, string>): Promise<string> {
   const venue = await prisma.venue.findUnique({
     where: { id: venueId },
     select: { id: true, email: true, name: true, slug: true, stripeCustomerId: true },
@@ -3069,7 +3156,7 @@ export async function createPlanSetupIntent(venueId: string): Promise<string> {
     customer: customerId,
     payment_method_types: ['card'],
     usage: 'off_session',
-    metadata: { venueId, purpose: 'plan_pro_onboarding' },
+    metadata: metadata ? { ...metadata, venueId } : { venueId, purpose: 'plan_pro_onboarding' },
   })
 
   logger.info(`✅ Created plan SetupIntent ${setupIntent.id} for venue ${venueId} (customer ${customerId})`)
