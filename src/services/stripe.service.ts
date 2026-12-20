@@ -998,6 +998,7 @@ export async function suscripcionVigente(subscriptionId: string, opciones?: Stri
   return {
     status: suscripcion.status,
     trialEnd: suscripcion.trial_end ? new Date(suscripcion.trial_end * 1000) : null,
+    terminadaEn: suscripcion.ended_at ? new Date(suscripcion.ended_at * 1000) : null,
     metadata: suscripcion.metadata ?? {},
     ...itemsDeSuscripcion(suscripcion),
   }
@@ -1007,6 +1008,8 @@ export async function suscripcionVigente(subscriptionId: string, opciones?: Stri
 export interface SuscripcionVigente {
   status: Stripe.Subscription.Status
   trialEnd: Date | null
+  /** hz:e0fc2249:D1: cuándo terminó de verdad (`ended_at`), no cuándo se pidió cancelar (`canceled_at`). Nulo si sigue viva. */
+  terminadaEn?: Date | null
   /** Task 9: la de la MISMA foto (lleva la versión de entrada de un cambio de plan que todavía no se ligó). */
   metadata?: Stripe.Metadata
   items: ItemDeSuscripcion[]
