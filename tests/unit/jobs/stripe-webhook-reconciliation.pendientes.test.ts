@@ -44,3 +44,19 @@ it('un PENDING viejo que encuentra lo repite por el mismo camino que un FAILED',
   await pasada()
   expect(mockReplay).toHaveBeenCalledWith('we_1')
 })
+
+it('Codex r2 · una pasada que empieza mientras la anterior sigue repitiendo no toma los mismos avisos', async () => {
+  const fila = { id: 'we_1', stripeEventId: 'evt_1', eventType: 'invoice.payment_failed', retryCount: 0, venueId: null, errorMessage: null }
+  prismaMock.webhookEvent.findMany.mockResolvedValue([fila] as never)
+  let terminar!: () => void
+  mockReplay.mockImplementationOnce(() => new Promise(r => (terminar = () => r({ replayed: true }))))
+  const job = new StripeWebhookReconciliationJob() as unknown as { run(): Promise<void> }
+
+  const primera = job.run()
+  await new Promise(r => setImmediate(r)) // la primera ya está procesando we_1 (lo marcó «en curso»)
+  await job.run() // el reloj dispara la siguiente: la fila sigue RETRYING y se ve «vieja» por su createdAt
+  terminar()
+  await primera
+
+  expect(mockReplay).toHaveBeenCalledTimes(1)
+})

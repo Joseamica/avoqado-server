@@ -73,6 +73,13 @@ export class StripeWebhookReconciliationJob {
   /** Don't chase events older than this — beyond it, it's a manual job. */
   private readonly MAX_AGE_MS = 7 * 24 * 60 * 60 * 1000
 
+  /**
+   * hz:e5b93316:D4 (Codex r2): the scheduler does not wait for the previous tick. A pass that starts while the previous one is
+   * still replaying would see that row as «stale RETRYING» (its createdAt is old) and replay it again. One process (see
+   * `.claude/rules/una-sola-instancia.md`), so an in-memory flag is enough.
+   */
+  private repitiendo = false
+
   constructor() {
     this.job = scheduleJob('stripe-webhook-reconciliation', this.CRON_PATTERN, this.run.bind(this), null, false, 'America/Mexico_City')
   }
@@ -96,7 +103,7 @@ export class StripeWebhookReconciliationJob {
   private async run(): Promise<void> {
     const startedAt = Date.now()
     try {
-      const { recovered, stillFailing, exhausted } = await this.replayFailed()
+      const { recovered, stillFailing, exhausted } = await this.replayFailedUnaALaVez()
       if (recovered > 0 || stillFailing > 0 || exhausted > 0) {
         logger.info('🪝 [Stripe recon] Pass complete', {
           recovered,
@@ -120,6 +127,19 @@ export class StripeWebhookReconciliationJob {
       if (r.cobrando || r.vencidos || r.pospuestos || r.fallidos) logger.info('🪝 [Stripe recon] Cobros al vencer', r)
     } catch (err) {
       logger.error('❌ [Stripe recon] Cobros al vencer failed', { error: err instanceof Error ? err.message : err })
+    }
+  }
+
+  private async replayFailedUnaALaVez(): Promise<{ recovered: number; stillFailing: number; exhausted: number }> {
+    if (this.repitiendo) {
+      logger.warn('⏭️ [Stripe recon] la pasada anterior sigue repitiendo avisos: ésta no los repite')
+      return { recovered: 0, stillFailing: 0, exhausted: 0 }
+    }
+    this.repitiendo = true
+    try {
+      return await this.replayFailed()
+    } finally {
+      this.repitiendo = false
     }
   }
 
