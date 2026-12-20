@@ -38,6 +38,15 @@ jest.mock('@/services/billing/planOffer', () => ({
 const mockAjusteDelTope = jest.fn().mockResolvedValue(undefined)
 jest.mock('@/services/stripe.webhook.service', () => ({ runSeatReconciliation: (...a: unknown[]) => mockAjusteDelTope(...a) }))
 
+// hz:e0fc2249:D3: el barrido del tope tras un plan local terminado llama directo al recorte de siempre.
+const mockRecorte = jest.fn().mockResolvedValue({ apagados: 0, espera: null })
+const mockRevision = jest.fn().mockResolvedValue({ revisados: 0, resueltos: 0, esperando: 0, fallidos: 0 })
+jest.mock('@/services/planesLibres/vigilante.service', () => ({
+  ...jest.requireActual('@/services/planesLibres/vigilante.service'),
+  recortarTrasPlanClasico: (...a: unknown[]) => mockRecorte(...a),
+  revisarEquiposPendientes: (...a: unknown[]) => mockRevision(...a),
+}))
+
 import { Prisma } from '@prisma/client'
 import prisma from '@/utils/prismaClient'
 import { CATEGORIA_CANCELADA_CON_PAGO_RECUPERADO, SubscriptionCancellationJob } from '@/jobs/subscription-cancellation.job'
@@ -69,6 +78,8 @@ const casos = () => prisma.moneyAnomaly.createMany as jest.Mock
 beforeEach(() => {
   jest.clearAllMocks()
   mockAjusteDelTope.mockReset().mockResolvedValue(undefined)
+  mockRecorte.mockReset().mockResolvedValue({ apagados: 0, espera: null })
+  mockRevision.mockReset().mockResolvedValue({ revisados: 0, resueltos: 0, esperando: 0, fallidos: 0 })
   mockSubCancel.mockReset()
   mockSubRetrieve.mockReset()
   ;(prisma.venueFeature.findMany as jest.Mock).mockImplementation(async (args: any) =>
@@ -551,5 +562,75 @@ describe('hz:e0fc2249:D2 · al cancelar un plan, el job aplica el tope de usuari
 
     expect(mockAjusteDelTope).not.toHaveBeenCalled()
     expect(limpiezaDe('vfp')).toHaveLength(0)
+  })
+})
+
+describe('hz:e0fc2249:D3 · una prueba de plan sin Stripe que vence (la que dio Soporte) recorta al equipo al tope de Gratis', () => {
+  const pruebaDePlan = { ...trialVencido, feature: { id: 'f8', code: 'PLAN_PRO', name: 'Plan Avoqado Pro' } }
+  const conVencidas = (filas: unknown[]) =>
+    (prisma.venueFeature.findMany as jest.Mock).mockImplementation(async (args: any) =>
+      args?.where?.stripeSubscriptionId === null && !args?.where?.updatedAt ? filas : [],
+    )
+
+  it('🔴 apaga la fila JUNTO con la marca «falta revisar el equipo», y recorta después, antes del correo', async () => {
+    conVencidas([pruebaDePlan])
+
+    await new SubscriptionCancellationJob().runNow()
+
+    expect(prisma.venue.update).toHaveBeenCalledWith({ where: { id: 'v1' }, data: { revisarEquipoDesde: expect.any(Date) } })
+    expect(mockRecorte.mock.calls).toEqual([['v1']])
+    const apagado = updateMany().mock.invocationCallOrder[updateMany().mock.calls.findIndex(([a]: any[]) => a?.data?.active === false)]
+    const marcado = (prisma.venue.update as jest.Mock).mock.invocationCallOrder[0]
+    expect(apagado).toBeLessThan(marcado)
+    expect(marcado).toBeLessThan(mockRecorte.mock.invocationCallOrder[0])
+    expect(mockRecorte.mock.invocationCallOrder[0]).toBeLessThan(mockTrialEmail.mock.invocationCallOrder[0])
+  })
+
+  it('una prueba de otra función (no un plan) no toca al equipo ni deja marca', async () => {
+    conVencidas([trialVencido])
+
+    await new SubscriptionCancellationJob().runNow()
+
+    expect(mockRecorte).not.toHaveBeenCalled()
+    expect(prisma.venue.update).not.toHaveBeenCalledWith(expect.objectContaining({ data: { revisarEquipoDesde: expect.anything() } }))
+  })
+
+  it('si el recorte falla, se registra y el correo sale igual', async () => {
+    conVencidas([pruebaDePlan])
+    mockRecorte.mockRejectedValueOnce(new Error('la base no contesta'))
+    const logger = (await import('@/config/logger')).default
+
+    await new SubscriptionCancellationJob().runNow()
+
+    expect(logger.error).toHaveBeenCalledWith(expect.stringContaining('tope de usuarios'), expect.objectContaining({ venueId: 'v1' }))
+    expect(mockTrialEmail).toHaveBeenCalled()
+  })
+
+  it('si la fila cambió desde la lectura (¿se compró?), no recorta', async () => {
+    conVencidas([pruebaDePlan])
+    updateMany().mockResolvedValue({ count: 0 })
+
+    await new SubscriptionCancellationJob().runNow()
+
+    expect(mockRecorte).not.toHaveBeenCalled()
+  })
+
+  // La red: la revisión de las 2:00 repasa cada marca hasta resolverla (vigilante.service.test.ts prueba qué hace con cada una).
+  it('🔴 la revisión de los equipos pendientes corre cada noche, después de vencer las pruebas', async () => {
+    conVencidas([pruebaDePlan])
+
+    await new SubscriptionCancellationJob().runNow()
+
+    expect(mockRevision).toHaveBeenCalledTimes(1)
+    expect(mockRecorte.mock.invocationCallOrder[0]).toBeLessThan(mockRevision.mock.invocationCallOrder[0])
+  })
+
+  it('si la revisión truena, se registra y el job termina', async () => {
+    mockRevision.mockRejectedValueOnce(new Error('la base no contesta'))
+    const logger = (await import('@/config/logger')).default
+
+    await new SubscriptionCancellationJob().runNow()
+
+    expect(logger.error).toHaveBeenCalledWith(expect.stringContaining('equipos pendientes'), expect.anything())
   })
 })

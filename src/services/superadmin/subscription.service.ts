@@ -21,6 +21,7 @@ import {
 } from '@/services/planesLibres/planQueManda'
 import { sincronizarTierDelNegocio } from '@/services/planesLibres/contratoLocal.service'
 import { registrarAvisoDelDia } from '@/services/planesLibres/avisosDelPlan.service'
+import { marcarEquipoPorRevisar, recortarTrasPlanClasico } from '@/services/planesLibres/vigilante.service'
 
 const stripe = new Stripe(process.env.STRIPE_SECRET_KEY || '')
 
@@ -460,10 +461,25 @@ export async function deactivateVenuePlan(venueId: string, actorId: string): Pro
   // 🔴 R0: apagar el plan de quien sigue pagando lo deja pagando sin acceso. Para cortar, se cancela en Stripe.
   const vinculo = await vinculoDelPlan(venueId)
   await exigirSinObligacionViva(vinculo, 'desactivar el plan')
-  return runAuditedPlanMutation(venueId, actorId, 'SUPERADMIN_PLAN_DEACTIVATED', async (tx, feature) => {
-    await escribirPlanSiVinculoIgual(tx, venueId, feature.id, vinculo, { active: false, endDate: new Date() })
+  const fila = await runAuditedPlanMutation(venueId, actorId, 'SUPERADMIN_PLAN_DEACTIVATED', async (tx, feature) => {
+    const ahora = new Date()
+    const antes = await tx.venueFeature.findFirst({ where: { venueId, featureId: feature.id }, select: { active: true } })
+    await escribirPlanSiVinculoIgual(tx, venueId, feature.id, vinculo, { active: false, endDate: ahora })
+    // hz:e0fc2249:D3: si apagó un plan que estaba prendido, la marca «falta revisar el equipo», en esta misma transacción. Una fila que
+    // ya estaba apagada no quita nada (Codex r6 #1: p. ej. el Pro viejo de quien ya está en Premium).
+    if (antes?.active) await marcarEquipoPorRevisar(tx, venueId, ahora)
     return { auditData: {} }
   })
+  // hz:e0fc2249:D3: sin plan, el equipo vuelve al tope de Gratis al momento (el recorte de siempre; nada si otro plan cubre, cabe o es
+  // demo). Ya guardados el apagado y la marca, fuera de su transacción: toma sus propios candados. Si falla o espera, la marca lo deja a
+  // la revisión de las 2:00, hasta resolverlo.
+  await recortarTrasPlanClasico(venueId).catch(error =>
+    logger.error('❌ Desactivar plan: no se pudo aplicar el tope de usuarios de Gratis; lo repite la revisión de las 2:00', {
+      venueId,
+      error: error instanceof Error ? error.message : 'Unknown error',
+    }),
+  )
+  return fila
 }
 
 /**

@@ -401,6 +401,10 @@ model Venue {
   /// JSON shape: { keepStaffVenueIds: string[], scheduledFor: string (ISO period end),
   ///   createdAt: string (ISO) }. See seatReconciliation.service.ts.
   pendingSeatReconciliation Json?
+  /// hz:e0fc2249:D3: desde cuándo falta revisar el equipo porque se apagó un plan clásico sin Stripe (prueba vencida o «Desactivar
+  /// plan»). Lo escriben esos dos caminos en la misma transacción que apaga el plan; lo borra el recorte sólo cuando el equipo quedó
+  /// resuelto (recortarTrasPlanClasico). Mientras otro dueño del tope decide (compra en curso, renovación), se queda. NULL = nada.
+  revisarEquipoDesde        DateTime?
 
   // POS Integration
   posType   PosType?
@@ -799,6 +803,7 @@ model Venue {
   @@index([active])
   @@index([status]) // For filtering by operational status
   @@index([name, id]) // Stable platform venue selector pagination
+  @@index([revisarEquipoDesde, id]) // hz:e0fc2249:D3: la revisión nocturna de los equipos pendientes
 }
 
 /// hz:ddfcd1d0:D5 (B) · Copia de `Venue.salesEnabled` en su propia fila. La escribe SÓLO el disparador de la base al crear la
