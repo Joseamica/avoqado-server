@@ -142,10 +142,12 @@ export async function pagarAhoraLoAceptaria(venueId: string, ahora: Date): Promi
 }
 
 export async function pagarAhora(venueId: string, staffId: string, clientKey: string): Promise<PagoAhora> {
-  const ahora = new Date()
-  const elPlazo = await plazo(venueId, ahora)
+  // B2-S2 (Codex d3 plan r3 H1): la llave primero. Al recargar, «Tu plan» repite el toque con la misma llave; si esa compra ya se cobró, el
+  // plazo contestaría «tu plan ya está cubierto» y la pantalla perdería el resultado. El plazo sólo decide para una llave nueva.
   const porLlave = await prisma.hybridPurchase.findUnique({ where: { venueId_clientKey: { venueId, clientKey } } })
   if (porLlave) return mismaCompra(porLlave)
+  const ahora = new Date()
+  const elPlazo = await plazo(venueId, ahora)
 
   const cobro = await loQueCobraria(venueId, elPlazo)
   if (cobro.tipo === 'RENOVACION') return aLaFactura(venueId, staffId, cobro.purchaseId, cobro.factura, 'RENOVACION')

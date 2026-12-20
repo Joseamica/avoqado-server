@@ -378,6 +378,15 @@ describe('«Pagar ahora» en los 3 días (E8)', () => {
     expect(auditoria()).toHaveLength(1)
   })
 
+  it('B2-S2 (Codex d3 plan r3 H1): al recargar con la misma llave, la misma compra aunque ya se cobró y el plan quedó cubierto', async () => {
+    s.invRetrieve.mockImplementation(async (id: string) => factura(id, { status: 'void' }))
+    const primero = await pagarAhora(VENUE, STAFF, 'llave-recarga-1')
+    // Se cobró: el plan ya está cubierto (el plazo de «Pagar ahora» contestaría 409 PLAN_CUBIERTO a una llave nueva).
+    mockFin.mockResolvedValue(new Date(Date.now() + 30 * 24 * 60 * 60 * 1000))
+    await expect(pagarAhora(VENUE, STAFF, 'llave-recarga-1')).resolves.toEqual(primero)
+    await expect(pagarAhora(VENUE, STAFF, 'llave-nueva-2')).rejects.toMatchObject({ statusCode: 409 })
+  })
+
   it('doble toque A LA VEZ: el otro aceptó con la misma llave mientras éste cotizaba → la compra del otro', async () => {
     compras = [automatica({ status: 'EXPIRED' })]
     mockAccept.mockImplementationOnce(async () => {
