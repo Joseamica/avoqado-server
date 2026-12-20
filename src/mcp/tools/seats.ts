@@ -14,8 +14,10 @@ import {
 } from '@/services/dashboard/seatReconciliation.service'
 import { cancellationAuditData, cancellationFields } from '@/services/shared/cancellationReason'
 import prisma from '@/utils/prismaClient'
-import { contratosNuevosQueMandan } from '@/services/planesLibres/planQueManda'
-import { quitarTarjeta } from '@/services/planesLibres/cobroAlVencer/tarjeta.service'
+import { estadoDelPlan } from '@/services/planesLibres/planQueManda'
+import { quitarTarjeta, YA_SE_HABIA_COBRADO } from '@/services/planesLibres/cobroAlVencer/tarjeta.service'
+import { vigenteV2ParaMostrar } from '@/services/billing/nombresDeLosPlanes'
+import { aV2, planDe } from '@/services/billing/planOfferV2'
 
 /**
  * MCP tools for the Free-tier seat cap + Pro→Free downgrade reconciliation:
@@ -83,26 +85,43 @@ export function registerSeatTools(server: McpServer, scope: McpScope) {
       guard.requirePermission('billing:subscriptions:manage', venueId) // write gate (per-venue role)
       const why = cancellationAuditData({ reason, comment })
       // P2 (planes libres): con un plan nuevo (contrato local o híbrido v2) la baja es la de «Tu plan»: dejar de cobrar y, al terminar
-      // lo pagado, pasar a Gratis (`quitarTarjeta`). El camino clásico de abajo sólo conoce las suscripciones de Pro y Premium.
-      const nuevo = (await contratosNuevosQueMandan([venueId], new Date(), prisma, { degradar: true })).get(venueId)
-      if (nuevo) {
+      // lo pagado, pasar a Gratis (`quitarTarjeta`, que vuelve a decidir con su lectura estricta). El camino clásico de abajo sólo conoce
+      // las suscripciones de Pro y Premium. Sólo con la marca del negocio se pregunta por el estado común (sin ella, como siempre).
+      const marca = await prisma.venue.findUnique({ where: { id: venueId }, select: { conContratosNuevos: true } })
+      const estado = marca?.conContratosNuevos ? await estadoDelPlan(venueId, new Date()) : null
+      const nuevo = estado && (estado.manda.fuente === 'LOCAL' || estado.manda.fuente === 'HIBRIDO') ? estado.manda : null
+      if (estado && nuevo) {
         const hasta = nuevo.finDeCobertura ? ` (el ${nuevo.finDeCobertura.toISOString().slice(0, 10)})` : ''
+        // Codex b2-s1 r1 #3: lo que se deja de cobrar es lo que ella autorizó pagar (`obligacion`, como «Tu plan»), no lo que usa hoy
+        // (una cortesía Premium encima de su Básico con tarjeta deja de cobrar el Básico). Sin obligación no hay cobro que quitar.
+        const ob = estado.obligacion
+        if (!ob)
+          return text({
+            ok: true,
+            nothingToCancel: true,
+            message: `El plan ${nuevo.planName} no tiene un cobro automático que quitar: sigue hasta lo ya pagado${hasta} y luego el negocio pasa a Gratis solo. No se cambió nada.`,
+          })
+        const vigente = ob.id === nuevo.contratoId ? null : await vigenteV2ParaMostrar()
+        const cobrado =
+          ob.id === nuevo.contratoId ? nuevo.planName : ((vigente && planDe(aV2(vigente.definition), ob.planId)?.displayName) ?? ob.planId)
         if (!confirm) {
           return text({
             ok: false,
             requiresConfirmation: true,
-            change: { label: 'Plan', from: nuevo.planName, to: 'FREE (al terminar lo pagado)', ...why },
-            message: `Esto dejará de cobrar el plan ${nuevo.planName}: no se renueva y, al terminar lo ya pagado${hasta}, el negocio pasa a Gratis. Con este plan no se elige aquí quién se queda (keepStaffVenueIds no se usa): si al pasar a Gratis ya no caben todos, se apagan solos los que sobran, primero las invitaciones pendientes y luego quien lleve más tiempo sin entrar. Nadie se borra: se reactivan desde Equipo con «Volver a activarlas». Confirma con el operador y vuelve a llamar con confirm:true.`,
+            change: { label: 'Plan', from: cobrado, to: 'FREE (al terminar lo pagado)', ...why },
+            message: `Esto dejará de cobrar el plan ${cobrado}: no se renueva y, al terminar lo ya pagado${hasta}, el negocio pasa a Gratis. Con este plan no se elige aquí quién se queda (keepStaffVenueIds no se usa): si al pasar a Gratis ya no caben todos, se apagan solos los que sobran, primero las invitaciones pendientes y luego quien lleve más tiempo sin entrar. Nadie se borra: se reactivan desde Equipo con «Volver a activarlas». Confirma con el operador y vuelve a llamar con confirm:true.`,
           })
         }
         try {
           const { mensaje } = await quitarTarjeta(venueId, scope.staffId)
+          // La renovación se cobró justo antes: no se programó nada (se le pide repetir), y no se registra como baja.
+          if (mensaje === YA_SE_HABIA_COBRADO) return text({ ok: false, error: mensaje })
           await auditMcpWrite(scope, {
             action: 'PLAN_DOWNGRADE_SCHEDULED',
             entity: 'Venue',
             entityId: venueId,
             venueId,
-            data: { tier: 'FREE', planId: nuevo.planId, via: 'QUITAR_TARJETA', ...why },
+            data: { tier: 'FREE', planId: ob.planId, via: 'QUITAR_TARJETA', ...why },
           })
           return text({ ok: true, mensaje })
         } catch (err) {

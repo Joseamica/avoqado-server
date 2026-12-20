@@ -75,7 +75,9 @@ export async function soloConAlgoV2SiEstaApagado(venueId: string): Promise<void>
   if (!venue?.conContratosNuevos) throw apagado()
 }
 const cobrandoTuPlan = () => new ConflictError('Estamos cobrando tu plan: espera un momento y vuelve a intentarlo.', 'COBRO_EN_CURSO')
-const YA_SE_HABIA_COBRADO = 'Tu tarjeta ya se había cobrado y tu plan sigue. Si no quieres que se renueve, toca «Quitar tarjeta» otra vez'
+/** P2 (planes libres): el MCP lo compara para no registrar como programada una baja que no se hizo. */
+export const YA_SE_HABIA_COBRADO =
+  'Tu tarjeta ya se había cobrado y tu plan sigue. Si no quieres que se renueve, toca «Quitar tarjeta» otra vez'
 const sinCobertura = () => new ConflictError('Tu plan ya no está cubierto. Págalo desde Tu plan: se cobra hoy.', 'SIN_COBERTURA')
 const cambioSeCobraHoy = (planId: string) =>
   new ConflictError('Cambiar a otro plan se cobra hoy. Cámbialo desde Tu plan: se cobra hoy.', 'CAMBIO_SE_COBRA_HOY', { planId })

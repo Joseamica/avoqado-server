@@ -13,9 +13,9 @@ import { writeLegacyActivityAuditTx } from '@/services/activityAudit.service'
 import { terminarAltaPorPlanRegalado } from '@/services/onboarding/terminarAltaCobrada'
 import {
   cobroEnCursoSiVencio,
-  contratosNuevosQueMandan,
+  estadoDelPlan,
   exigirSinObligacionLocal,
-  type PlanQueManda,
+  type EstadoDelPlan,
   TIMEOUT_CON_ESPERA_DEL_CANDADO_MS,
   tomarCandadosDelPlan,
 } from '@/services/planesLibres/planQueManda'
@@ -39,8 +39,8 @@ export type SuperadminVenueSubscription = {
   stripeSubscriptionId: string | null
   owner: { name: string | null; email: string | null }
   /**
-   * P2 (planes libres): el plan nuevo (contrato local o híbrido v2) que manda, si hay; ausente con lo clásico. `origen` dice de dónde
-   * sale: sólo `SUSCRIPCION` (tarjeta con cobro automático) suma al ingreso mensual; prueba, prepago, cortesía y prórroga, no.
+   * P2 (planes libres): el plan nuevo (contrato local o híbrido v2) que USA hoy, si hay; ausente con lo clásico. `origen` dice de dónde
+   * sale lo que usa. El ingreso mensual y el estado salen de lo que se le COBRA: sólo una suscripción al corriente suma.
    */
   planV2?: { planId: string; planName: string; origen: 'SUSCRIPCION' | 'PRUEBA' | 'PREPAGO' | 'CORTESIA' | 'PRORROGA' }
 }
@@ -91,6 +91,8 @@ type VenueSubscriptionRow = {
   name: string
   slug: string
   planTier: string | null
+  /** La marca del negocio (D8 parada 10 (a)): sin ella no se pregunta por contratos nuevos. */
+  conContratosNuevos?: boolean
   features: Array<{
     active: boolean
     endDate: Date | null
@@ -113,64 +115,76 @@ function ownerDe(v: VenueSubscriptionRow): SuperadminVenueSubscription['owner'] 
     : { name: null, email: null }
 }
 
+/** P2 (planes libres): de un negocio con un plan nuevo, lo que usa (`manda`) y lo que se le cobra (`obligacion`), del estado común. */
+type PlanNuevo = Pick<EstadoDelPlan, 'manda' | 'obligacion'>
+
 /**
- * P2 (planes libres): los planes nuevos que mandan en estos negocios, con el ingreso mensual de los que se cobran con tarjeta. Un número
- * fijo de consultas para todo el lote (`contratosNuevosQueMandan` y una lectura de las publicaciones), nunca una por negocio. Sólo
- * muestra: si no se puede leer, la fila sale como antes (lo clásico).
+ * P2 (planes libres): el plan nuevo que manda en estos negocios, del estado común (`estadoDelPlan`). Sólo pregunta por los negocios con la
+ * marca `conContratosNuevos` (hoy, ninguno: cero consultas de más). Sólo muestra: si no se puede leer, la fila sale como lo clásico.
+ * ponytail: una lectura del estado común por negocio con la marca, como el retrieve de Stripe de cada fila; lote cuando exista uno.
  */
-async function planesNuevosDe(venueIds: string[]): Promise<{ nuevos: Map<string, PlanQueManda>; mensual: Map<string, number> }> {
+async function planesNuevosDe(venues: VenueSubscriptionRow[]): Promise<Map<string, PlanNuevo>> {
+  const nuevos = new Map<string, PlanNuevo>()
+  const conMarca = venues.filter(v => v.conContratosNuevos === true)
+  if (!conMarca.length) return nuevos
   try {
-    const nuevos = await contratosNuevosQueMandan(venueIds, new Date(), prisma, { degradar: true })
-    const conTarjeta = [...nuevos.values()].filter(p => p.tipo === 'SUSCRIPCION' && p.contratoId).map(p => p.contratoId as string)
-    const contratos = conTarjeta.length
-      ? await prisma.hybridContract.findMany({
-          where: { id: { in: conTarjeta } },
-          select: { id: true, publication: { select: { definition: true } } },
-          take: conTarjeta.length,
-        })
-      : []
-    const mensual = new Map<string, number>()
-    for (const c of contratos) {
-      const terms = (c.publication?.definition as { terms?: { interval?: string; price?: number } } | null)?.terms
-      if (typeof terms?.price !== 'number') continue
-      mensual.set(c.id, Math.round((terms.interval === 'YEARLY' ? terms.price / 12 : terms.price) * 100) / 100)
-    }
-    return { nuevos, mensual }
+    const ahora = new Date()
+    await Promise.all(
+      conMarca.map(async v => {
+        const { manda, obligacion } = await estadoDelPlan(v.id, ahora, prisma, { degradar: true })
+        if (manda.fuente === 'LOCAL' || manda.fuente === 'HIBRIDO') nuevos.set(v.id, { manda, obligacion })
+      }),
+    )
+    return nuevos
   } catch (err) {
     logger.warn('[superadmin/subscriptions] no se pudieron leer los planes nuevos; las filas salen como lo clásico', {
       error: err instanceof Error ? err.message : String(err),
     })
-    return { nuevos: new Map(), mensual: new Map() }
+    return new Map()
   }
 }
 
-/** La fila de un negocio donde manda un plan nuevo: su plan, su estado y su ingreso (sólo la tarjeta con cobro automático suma). */
-function filaDelPlanNuevo(v: VenueSubscriptionRow, p: PlanQueManda, mensual: Map<string, number>): SuperadminVenueSubscription {
-  const origen = (p.tipo ?? 'SUSCRIPCION') as NonNullable<SuperadminVenueSubscription['planV2']>['origen']
-  const fin = p.finDeCobertura ? p.finDeCobertura.toISOString() : null
+/**
+ * La fila de un negocio donde manda un plan nuevo. El plan y su origen son lo que USA hoy (`manda`: una cortesía Premium encima de su
+ * Básico dice Premium); el estado y el ingreso salen de lo que se le COBRA (`obligacion`, como «Tu plan»): sólo una suscripción al
+ * corriente suma al ingreso mensual (el anual entre 12); un cobro rechazado es `past_due` y no suma, como lo clásico; una suscripción
+ * cancelada que conserva sus días pagados es `canceling`; prueba, prepago, cortesía, prórroga y la tarjeta guardada para el vencimiento
+ * no suman.
+ */
+function filaDelPlanNuevo(v: VenueSubscriptionRow, { manda, obligacion: ob }: PlanNuevo): SuperadminVenueSubscription {
+  const origen = (manda.tipo ?? 'SUSCRIPCION') as NonNullable<SuperadminVenueSubscription['planV2']>['origen']
+  const fin = manda.finDeCobertura ? manda.finDeCobertura.toISOString() : null
+  const state: SubscriptionState =
+    ob && (ob.estado === 'FALLO' || ob.estado === 'REVISAR')
+      ? 'past_due'
+      : origen === 'PRUEBA'
+        ? 'trial'
+        : manda.fuente === 'HIBRIDO' && !ob
+          ? 'canceling'
+          : 'active'
+  const mensual =
+    state === 'active' && ob?.tipo === 'SUSCRIPCION' && ob.importeCents !== null
+      ? Math.round(ob.intervalo === 'YEARLY' ? ob.importeCents / 12 : ob.importeCents) / 100
+      : 0
   return {
     venueId: v.id,
     name: v.name,
     slug: v.slug,
-    planTier: p.baseTier === 'FREE' ? 'GRATIS' : p.baseTier,
-    state: origen === 'PRUEBA' ? 'trial' : 'active',
+    planTier: manda.baseTier === 'FREE' ? 'GRATIS' : manda.baseTier,
+    state,
     trialEndsAt: origen === 'PRUEBA' ? fin : null,
     currentPeriodEnd: fin,
-    mrr: origen === 'SUSCRIPCION' && p.contratoId ? (mensual.get(p.contratoId) ?? 0) : 0,
+    mrr: mensual,
     // Las acciones de la suscripción clásica no aplican a un plan nuevo.
     stripeSubscriptionId: null,
     owner: ownerDe(v),
-    planV2: { planId: p.planId, planName: p.planName, origen },
+    planV2: { planId: manda.planId, planName: manda.planName, origen },
   }
 }
 
 /** Map one venue row (with its PLAN_PRO feature + owner) into a SuperadminVenueSubscription, reading Stripe when a sub id exists. */
-async function mapVenueSubscription(
-  v: VenueSubscriptionRow,
-  nuevo?: PlanQueManda,
-  mensual: Map<string, number> = new Map(),
-): Promise<SuperadminVenueSubscription> {
-  if (nuevo) return filaDelPlanNuevo(v, nuevo, mensual)
+async function mapVenueSubscription(v: VenueSubscriptionRow, nuevo?: PlanNuevo): Promise<SuperadminVenueSubscription> {
+  if (nuevo) return filaDelPlanNuevo(v, nuevo)
   const vf = elegirFilaDelPlan(v.features)
 
   // Read Stripe on demand (best-effort — never throw the whole list on one bad sub).
@@ -219,6 +233,7 @@ const VENUE_SUBSCRIPTION_SELECT = {
   name: true,
   slug: true,
   planTier: true,
+  conContratosNuevos: true,
   features: {
     where: { feature: { code: { in: [...PAID_PLAN_TIER_CODES] } } },
     select: {
@@ -252,8 +267,8 @@ async function loadVenueSubscriptions(q?: string): Promise<SuperadminVenueSubscr
     select: VENUE_SUBSCRIPTION_SELECT,
     orderBy: { name: 'asc' },
   })) as unknown as VenueSubscriptionRow[]
-  const { nuevos, mensual } = await planesNuevosDe(venues.map(v => v.id))
-  return Promise.all(venues.map(v => mapVenueSubscription(v, nuevos.get(v.id), mensual)))
+  const nuevos = await planesNuevosDe(venues)
+  return Promise.all(venues.map(v => mapVenueSubscription(v, nuevos.get(v.id))))
 }
 
 /** Single-venue subscription row, mapped with the SAME logic as the list. `null` if the venue doesn't exist. */
@@ -263,8 +278,8 @@ export async function getVenueSubscription(venueId: string): Promise<SuperadminV
     select: VENUE_SUBSCRIPTION_SELECT,
   })) as unknown as VenueSubscriptionRow | null
   if (!venue) return null
-  const { nuevos, mensual } = await planesNuevosDe([venue.id])
-  return mapVenueSubscription(venue, nuevos.get(venue.id), mensual)
+  const nuevo = (await planesNuevosDe([venue])).get(venue.id)
+  return mapVenueSubscription(venue, nuevo)
 }
 
 /** Paginated, state-filterable per-venue subscription list. */
