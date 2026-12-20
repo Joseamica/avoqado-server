@@ -26,7 +26,7 @@ import { altaPendienteSql, concesionComercialSql, ventanaDeAccesoSql } from '../
 import { REAL_VENUE_SQL } from '../crm/realVenueSql'
 import { registroContableSql } from '../superadmin/registrosDelAlta'
 import { leerDefinicionGuardada, numeroDeLaVigente, ofertaRota } from './planOffer'
-import { planDeLaOferta, planDePagoDe, type PlanDePagoDeLaVersion } from './planOfferV2'
+import { aV2, planDeLaOferta, planDePagoDe, type EstadoDelPlan, type PlanDePagoDeLaVersion } from './planOfferV2'
 import { armarConteos, ventanasDeVersiones, type Conteo, type FilaDeConteo } from './planOfferVersionsReport.core'
 
 export const PAGE_SIZE = 10
@@ -38,6 +38,17 @@ export interface PlanVisto {
   trialDays: number
   monthlyNetCents: number
 }
+/** P4: cada plan de la versión (v1 o v2, por `aV2`), en su orden; Gratis sin precio ni términos. */
+export interface PlanDeLaVersionVisto {
+  id: string
+  displayName: string
+  rango: number
+  estado: EstadoDelPlan
+  usuarios: number | null
+  monthlyNetCents: number | null
+  requiresCard: boolean | null
+  trialDays: number | null
+}
 export interface VersionConResultados extends Conteo {
   number: number
   vigente: boolean
@@ -47,7 +58,7 @@ export interface VersionConResultados extends Conteo {
   /** El nombre de quien la publicó (en la v1, quien sembró la oferta). */
   publicadaPor: string | null
   /** `null` = una versión pasada cuya oferta guardada no se puede leer (sus conteos sí salen). */
-  oferta: { FREE: { displayName: string }; PRO: PlanVisto; PREMIUM: PlanVisto } | null
+  oferta: { FREE: { displayName: string }; PRO: PlanVisto; PREMIUM: PlanVisto; planes: PlanDeLaVersionVisto[] } | null
 }
 export interface VersionesConResultados {
   versiones: VersionConResultados[]
@@ -95,17 +106,45 @@ export function resultadoDeHoySql(now: Date): Prisma.Sql {
   // gracia y el fin vencidos) ya no es «cobro rechazado».
   const enGracia = algunaSucursal(filaDelPlan(LOS_DOS_PLANES, Prisma.sql`${conSuscripcion} AND NOT ${sinGracia}`))
   const prueba = algunaSucursal(
-    filaDelPlan(LOS_DOS_PLANES, Prisma.sql`${ventanaDeAccesoSql('vf', now)} AND vf."endDate" >= ${utcTs(now)} AND ${fueraDeLaGracia}`),
+    Prisma.sql`${filaDelPlan(
+      LOS_DOS_PLANES,
+      Prisma.sql`${ventanaDeAccesoSql('vf', now)} AND vf."endDate" >= ${utcTs(now)} AND ${fueraDeLaGracia}`,
+    )} OR ${pruebaV2Sql(now)}`,
   )
   return Prisma.sql`(CASE
     WHEN ${paga('PREMIUM')} THEN 'PAGA_PREMIUM'
     WHEN ${paga('PRO')} THEN 'PAGA_PRO'
+    WHEN ${algunaSucursal(pagaV2Sql(now))} THEN 'PAGA_PLAN:' || (${planPagadoV2Sql(now)})
     WHEN ${pausada} THEN 'PAUSA'
     WHEN ${enGracia} THEN 'COBRO_RECHAZADO'
     WHEN ${prueba} THEN 'PRUEBA'
     WHEN ${altaPendienteSql()} THEN 'ALTA'
     ELSE 'RESTO' END)`
 }
+
+/**
+ * P4 (planes libres): la sucursal `v` tiene pagado HOY un plan v2: un prepago vigente (transferencia confirmada) o un contrato con
+ * tarjeta abierto con un periodo pagado (sin revertir, que nombra a su contrato) que cubre hoy. Una cortesía o una prórroga no son pago.
+ */
+const prepagoV2 = (now: Date) => Prisma.sql`SELECT l."planId", l."startsAt" FROM "ContratoLocal" l
+  WHERE l."venueId" = v."id" AND l."tipo" = 'PREPAGO' AND l."endedAt" IS NULL
+    AND l."startsAt" <= ${utcTs(now)} AND l."endsAt" > ${utcTs(now)}`
+const tarjetaV2 = (now: Date) => Prisma.sql`SELECT c."planId", p."startsAt" FROM "HybridContract" c
+  JOIN "HybridPaymentPeriod" p ON p."venueId" = c."venueId" AND p."stripeSubscriptionId" = c."stripeSubscriptionId"
+  WHERE c."venueId" = v."id" AND c."planId" IS NOT NULL AND c."endedAt" IS NULL AND p."revertidoAt" IS NULL
+    AND p."startsAt" <= ${utcTs(now)} AND p."endsAt" > ${utcTs(now)}
+    AND p."composition" @> jsonb_build_array(jsonb_build_object('contractId', c."id"))`
+const pagaV2Sql = (now: Date) => Prisma.sql`(EXISTS (${prepagoV2(now)}) OR EXISTS (${tarjetaV2(now)}))`
+/** El plan que paga `o` (sobre todas sus sucursales reales). ponytail: con dos planes distintos pagados a la vez, el del pago más reciente. */
+const planPagadoV2Sql = (now: Date) => Prisma.sql`SELECT x."planId" FROM "Venue" v
+  CROSS JOIN LATERAL (${prepagoV2(now)} UNION ALL ${tarjetaV2(now)}) x
+  WHERE v."organizationId" = o."id" AND ${REAL_VENUE_SQL}
+  ORDER BY x."startsAt" DESC, x."planId" LIMIT 1`
+/** P4: una prueba v2 vigente de la sucursal `v` (`start-local-trial`). */
+const pruebaV2Sql = (now: Date) => Prisma.sql`EXISTS (
+  SELECT 1 FROM "ContratoLocal" l WHERE l."venueId" = v."id" AND l."tipo" = 'PRUEBA' AND l."endedAt" IS NULL
+    AND l."startsAt" <= ${utcTs(now)} AND l."endsAt" > ${utcTs(now)}
+)`
 
 /** Las versiones que ya rigieron o rigen (con número y fecha de publicación). También las lee el aviso de las altas a medias. */
 export const PUBLICADAS = {
@@ -203,6 +242,16 @@ export async function versionesConResultados(opts: { page: number; now?: Date })
                 FREE: { displayName: planDeLaOferta(leida.definicion, 'FREE').displayName },
                 PRO: planVisto(planDePagoDe(leida.definicion, 'PRO')),
                 PREMIUM: planVisto(planDePagoDe(leida.definicion, 'PREMIUM')),
+                planes: aV2(leida.definicion).planes.map(p => ({
+                  id: p.id,
+                  displayName: p.displayName,
+                  rango: p.rango,
+                  estado: p.estado,
+                  usuarios: p.usuarios,
+                  monthlyNetCents: p.monthly?.netCents ?? null,
+                  requiresCard: p.requiresCard ?? null,
+                  trialDays: p.trialDays ?? null,
+                })),
               }
             : null,
           ...conteos.get(f.number)!,

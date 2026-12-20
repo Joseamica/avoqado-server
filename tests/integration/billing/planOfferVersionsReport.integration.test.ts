@@ -86,6 +86,21 @@ async function org(a: Alta) {
   return id
 }
 
+/** P4: un contrato local de planes libres (prepago, prueba o cortesía) vigente en NOW. */
+async function contratoLocal(venueId: string, tipo: 'PREPAGO' | 'PRUEBA' | 'CORTESIA', planId: string) {
+  await prisma.contratoLocal.create({
+    data: {
+      venueId,
+      tipo,
+      planId,
+      ofertaNumero: 12,
+      featureCodes: ['LOYALTY_PROGRAM'],
+      startsAt: hace(5 * DIA),
+      endsAt: dentroDe(25 * DIA),
+    },
+  })
+}
+
 async function venue(organizationId: string, status: VenueStatus = VenueStatus.ACTIVE) {
   const key = `${suffix}${++n}`
   const { id } = await prisma.venue.create({ data: { organizationId, name: `Negocio ${key}`, slug: `v-${key}`, status } })
@@ -120,7 +135,7 @@ async function pausa(venueId: string, subscriptionId: string, resumesAt: Date) {
 }
 
 /** Un contrato comercial de plan; con `concesion`, su periodo pagado y la concesión en `[inicio, fin]` (como en el CRM). */
-async function contrato(venueId: string, planTier: 'PRO' | 'PREMIUM', concesion: [Date, Date] | null) {
+async function contrato(venueId: string, planTier: 'PRO' | 'PREMIUM', concesion: [Date, Date] | null, planIdV2?: string) {
   const key = `b3${suffix}${++n}`
   const funciones = ['LOYALTY_PROGRAM']
   const terms = {
@@ -179,7 +194,8 @@ async function contrato(venueId: string, planTier: 'PRO' | 'PREMIUM', concesion:
       stripeSubscriptionId: `sub_${key}`,
       stripeItemId: `si_${key}`,
       featureCodes: funciones,
-      planTier,
+      // P4: un plan v2 pagado con tarjeta va sin tier y con su plan.
+      ...(planIdV2 ? { planTier: null, planId: planIdV2, ofertaNumero: 12 } : { planTier }),
       startsAt: concesion?.[0] ?? NOW,
       paidThrough: concesion?.[1] ?? NOW,
     },
@@ -388,6 +404,18 @@ describe('«Versiones»: registros por versión y dónde están hoy (Postgres)',
     // Un tabulador y un espacio duro alrededor no esconden un correo de prueba (`BTRIM` recorta lo mismo que `trim()` de JS).
     fuera.correoDePruebaConEspacios = await org({ ...enV2(), email: `\talguien-${suffix}@resend.dev\u00a0\n` })
 
+    // ── P4 (planes libres), en la ventana de la v5: planes v2 por prepago, tarjeta, prueba y cortesía ─────────────────
+    let m5 = 0
+    const enV5 = async (nombre: string, build: (venueId: string) => Promise<unknown>, terminada = false) => {
+      casos[nombre] = await org({ createdAt: enLaVentana(5, ++m5), terminada })
+      await build(await venue(casos[nombre]))
+    }
+    await enV5('v2PrepagoBasico', v => contratoLocal(v, 'PREPAGO', 'BASICO_2'))
+    await enV5('v2TarjetaPro', v => contrato(v, 'PRO', [hace(10 * DIA), dentroDe(20 * DIA)], 'PRO'))
+    await enV5('v2PruebaLocal', v => contratoLocal(v, 'PRUEBA', 'BASICO_2'))
+    // Una cortesía no es pago ni prueba.
+    await enV5('v2Cortesia', v => contratoLocal(v, 'CORTESIA', 'PREMIUM'), true)
+
     // ── Otras ventanas: la v3 (página 1) y la v1 recortada (página 2) ───────────────────────────────────────────────
     casos.enV3 = await org({ createdAt: enLaVentana(3) })
     // Eligió DEMO pero tiene una sucursal real: sí es un registro.
@@ -426,6 +454,7 @@ describe('«Versiones»: registros por versión y dónde están hoy (Postgres)',
       })
     }
     if (venueIds.length) {
+      await prisma.contratoLocal.deleteMany({ where: { venueId: { in: venueIds } } })
       await prisma.venueFeature.deleteMany({ where: { venueId: { in: venueIds } } })
       await prisma.venue.deleteMany({ where: { id: { in: venueIds } } })
     }
@@ -471,6 +500,10 @@ describe('«Versiones»: registros por versión y dónde están hoy (Postgres)',
       enV1AntesDeSembrarla: 'ALTA',
       enV1: 'ALTA',
       antesDeLaV1: 'ALTA',
+      v2PrepagoBasico: 'PAGA_PLAN:BASICO_2',
+      v2TarjetaPro: 'PAGA_PLAN:PRO',
+      v2PruebaLocal: 'PRUEBA',
+      v2Cortesia: 'RESTO',
     })
   })
 
@@ -508,7 +541,14 @@ describe('«Versiones»: registros por versión y dónde están hoy (Postgres)',
     expect(p.versiones[0]).toMatchObject({ vigente: true, hasta: null, publicadaPor: 'Beto Editor' })
     const v3 = p.versiones.find(v => v.number === 3)!
     expect(v3).toMatchObject({ hasta: publicada(4).toISOString(), registros: 2, seQuedaronEnElAlta: 2 })
-    for (const k of [4, 5, 6, 7, 8, 9, 10, 11, 12]) expect(p.versiones.find(v => v.number === k)!.registros).toBe(0)
+    for (const k of [4, 6, 7, 8, 9, 10, 11, 12]) expect(p.versiones.find(v => v.number === k)!.registros).toBe(0)
+    // P4: la v5 cuenta sus planes v2 por su id (el Pro v2 suma a `pro`).
+    expect(p.versiones.find(v => v.number === 5)).toMatchObject({
+      registros: 4,
+      enPrueba: 1,
+      pagan: { total: 2, pro: 1, premium: 0, porPlan: { BASICO_2: 1, PRO: 1 } },
+      pagaDeCada100: 50,
+    })
     expect(p.versiones.find(v => v.number === 4)!.oferta!.PRO.monthlyNetCents).toBe(80300)
   })
 

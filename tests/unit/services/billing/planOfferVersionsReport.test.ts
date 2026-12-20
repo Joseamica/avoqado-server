@@ -7,7 +7,7 @@
 import { Prisma } from '@prisma/client'
 import { prismaMock } from '@tests/__helpers__/setup'
 import logger from '@/config/logger'
-import { definicionDePrueba } from '@tests/__helpers__/planOfferFixtures'
+import { definicionDePrueba, definicionV2DePrueba } from '@tests/__helpers__/planOfferFixtures'
 import { PAGE_SIZE, versionesConResultados } from '@/services/billing/planOfferVersionsReport'
 import { versiones as rutaDeVersiones } from '@/controllers/superadmin/planOffer.controller'
 
@@ -148,11 +148,53 @@ describe('versionesConResultados', () => {
   it('la oferta que se veía: nombres, en venta, tarjeta, días de prueba y el mensual sin IVA de cada plan', async () => {
     const r = await versionesConResultados({ page: 1, now: NOW })
     const v4 = r.versiones.find(v => v.number === 4)!
-    expect(v4.oferta).toEqual({
+    expect(v4.oferta).toMatchObject({
       FREE: { displayName: 'Gratis' },
       PRO: { displayName: 'Pro', onSale: true, requiresCard: true, trialDays: 30, monthlyNetCents: 80200 },
       PREMIUM: { displayName: 'Premium', onSale: true, requiresCard: true, trialDays: 30, monthlyNetCents: 169900 },
     })
+  })
+
+  it('P4 (planes libres): una v2 lista TODOS sus planes, en su orden y con su estado; Gratis sin precio; los de siempre se quedan', async () => {
+    const def = definicionV2DePrueba()
+    def.planes.find(p => p.id === 'PRO')!.estado = 'OCULTO'
+    todas.find(v => v.number === 4)!.definition = def
+    const v4 = (await versionesConResultados({ page: 1, now: NOW })).versiones.find(v => v.number === 4)!
+    expect(v4.oferta!.planes).toEqual([
+      {
+        id: 'FREE',
+        displayName: 'Gratis',
+        rango: 0,
+        estado: 'EN_VENTA',
+        usuarios: 2,
+        monthlyNetCents: null,
+        requiresCard: null,
+        trialDays: null,
+      },
+      {
+        id: 'BASICO_2',
+        displayName: 'Básico',
+        rango: 1,
+        estado: 'EN_VENTA',
+        usuarios: 3,
+        monthlyNetCents: 49900,
+        requiresCard: false,
+        trialDays: 30,
+      },
+      expect.objectContaining({ id: 'PRO', estado: 'OCULTO', usuarios: null, requiresCard: true }),
+      expect.objectContaining({ id: 'PREMIUM', estado: 'EN_VENTA' }),
+    ])
+    // La pantalla de hoy sigue leyendo Pro y Premium (un Pro oculto no está a la venta).
+    expect(v4.oferta!.PRO.onSale).toBe(false)
+  })
+
+  it('P4: los conteos traen cada plan pagado por su id', async () => {
+    prismaMock.$queryRaw.mockResolvedValue([
+      { number: 12, resultado: 'PAGA_PLAN:BASICO_2', n: 2 },
+      { number: 12, resultado: 'PAGA_PRO', n: 1 },
+    ])
+    const v12 = (await versionesConResultados({ page: 1, now: NOW })).versiones.find(v => v.number === 12)!
+    expect(v12.pagan).toEqual({ total: 3, pro: 1, premium: 0, porPlan: { BASICO_2: 2, PRO: 1 } })
   })
 
   it('una versión PASADA que no se puede leer NO tumba la tabla: sale con `oferta: null` y sus conteos, y la alerta no dice que no se vende', async () => {

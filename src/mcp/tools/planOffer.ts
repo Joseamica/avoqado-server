@@ -215,7 +215,7 @@ function planesEnPesos(definition: CualquierDefinicion) {
 }
 
 const COMO_SE_CUENTA =
-  'Cuenta a quienes se registraron mientras regía cada versión y dónde están HOY, con las reglas del CRM. Pagan = cobra mensualidad Pro o Premium hoy en alguna sucursal; una pausa de retención o un cobro rechazado que no se ha pagado van aparte. No dice por qué se fue quien ya no tiene plan. Una versión pasada que no se pudo leer sale con su oferta vacía (null) y sus conteos.'
+  'Cuenta a quienes se registraron mientras regía cada versión y dónde están HOY, con las reglas del CRM. Pagan = cobra mensualidad de un plan hoy en alguna sucursal (pagan.porPlan dice cuántos por plan, también los planes nuevos; un prepago por transferencia cuenta, una cortesía no); una pausa de retención o un cobro rechazado que no se ha pagado van aparte. No dice por qué se fue quien ya no tiene plan. Una versión pasada que no se pudo leer sale con su oferta vacía (null) y sus conteos.'
 
 const planVistoEnPesos = (p: PlanVisto) => ({
   nombre: p.displayName,
@@ -233,6 +233,16 @@ function versionEnPesos({ oferta, ...resto }: VersionConResultados) {
       FREE: { nombre: oferta.FREE.displayName },
       PRO: planVistoEnPesos(oferta.PRO),
       PREMIUM: planVistoEnPesos(oferta.PREMIUM),
+      // P4 (planes libres): todos los planes de la versión, en su orden (Gratis sin precio).
+      planes: oferta.planes.map(p => ({
+        id: p.id,
+        nombre: p.displayName,
+        estado: p.estado,
+        usuarios: p.usuarios,
+        pideTarjeta: p.requiresCard,
+        diasDePrueba: p.trialDays,
+        mensual: p.monthlyNetCents === null ? null : dinero(p.monthlyNetCents, brutoDeNeto(p.monthlyNetCents)),
+      })),
     },
   }
 }
