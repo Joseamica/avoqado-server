@@ -41,7 +41,7 @@ import {
   lockSeatCap,
 } from '@/services/access/seatCap.service'
 import { contratosNuevosQueMandan } from '@/services/planesLibres/planQueManda'
-import { marcarSeleccionUsada, seleccionPorAplicar } from '@/services/planesLibres/contratoLocal.service'
+import { marcarSeleccionUsada, pagadoHastaDelNegocio, seleccionPorAplicar } from '@/services/planesLibres/contratoLocal.service'
 import { GRANDFATHER_SELECT, resolveGrandfathered } from '@/services/access/grandfather'
 import { cancelPlan, type CancelPlanInput, type PlanState } from './planState.service'
 import { writeLegacyActivityAuditTx } from '../activityAudit.service'
@@ -58,11 +58,10 @@ export interface PendingSeatReconciliation {
   /** ISO timestamp the selection was captured. */
   createdAt: string
   /**
-   * Planes libres (dirección b2-s2 r3): una elección de «Quitar tarjeta» vale sólo para el periodo que terminaba al elegirla: su contrato
-   * con tarjeta y hasta cuándo estaba pagado (`null` sin contrato con tarjeta: un apunte). Ver {@link laEleccionSigueVigente}. Sin este
-   * campo, la bajada clásica de hoy.
+   * Planes libres (dirección b2-s2 r3): una elección de «Quitar tarjeta» guarda hasta cuándo tenía pagado el negocio al elegirla
+   * (`pagadoHastaDelNegocio`; `null` si nada). Ver {@link laEleccionSigueVigente}. Sin este campo, la bajada clásica de hoy.
    */
-  ligadaA?: { contratoHibridoId: string | null; pagadoHasta: string | null; compraId?: string | null }
+  ligadaA?: { pagadoHasta: string | null }
 }
 
 /** One row in the downgrade preview: a member the owner may keep or drop. */
@@ -168,7 +167,7 @@ export async function guardarQuienSeQueda(
   venueId: string,
   keepStaffVenueIds: string[],
   scheduledFor: Date | null,
-  ligadaA: { contratoHibridoId: string | null; pagadoHasta: Date | null; compraId: string | null },
+  pagadoHasta: Date | null,
 ): Promise<void> {
   const keep = Array.from(new Set(keepStaffVenueIds))
   const [rows, owner, currentActive] = await Promise.all([
@@ -183,37 +182,22 @@ export async function guardarQuienSeQueda(
     keepStaffVenueIds: keep,
     scheduledFor: scheduledFor?.toISOString() ?? '',
     createdAt: new Date().toISOString(),
-    ligadaA: {
-      contratoHibridoId: ligadaA.contratoHibridoId,
-      pagadoHasta: ligadaA.pagadoHasta?.toISOString() ?? null,
-      compraId: ligadaA.compraId,
-    },
+    ligadaA: { pagadoHasta: pagadoHasta?.toISOString() ?? null },
   }
   await db.venue.update({ where: { id: venueId }, data: { pendingSeatReconciliation: pending as unknown as object } })
 }
 
 /**
  * Dirección b2-s2 r3 («lo que elige queda ligado a ese cambio y vence con él», spec §3.3): una elección de «Quitar tarjeta» deja de valer
- * sólo si ella PAGÓ otra vez después de elegir (Codex b2-s2 r4): un prepago (transferencia) o un plan con tarjeta nacidos después, su
- * contrato con tarjeta con un periodo pagado más, o la compra que estaba cobrándose al elegir terminó pagada. Una función suelta, una
- * prórroga, una cortesía o una prueba extendida no cambian la bajada a Gratis que eligió: la retrasan (paso 1 de la parada, `direccion.md`).
- * Sin `ligadaA` (la bajada clásica), como hoy.
+ * sólo si ella PAGÓ otra vez después de elegir: lo pagado del negocio (`pagadoHastaDelNegocio`) es mayor que al elegir (Codex b2-s2 r4 y
+ * r5: un contrato que nace sin pagar, una función suelta, una prórroga, una cortesía o una prueba extendida no lo mueven; retrasan la
+ * misma bajada a Gratis). Sin `ligadaA` (la bajada clásica), como hoy, sin consultar nada.
  */
 async function laEleccionSigueVigente(tx: Prisma.TransactionClient, venueId: string, pending: PendingSeatReconciliation): Promise<boolean> {
   if (!pending.ligadaA) return true
-  const desde = new Date(pending.createdAt)
-  if (Number.isNaN(desde.getTime())) return false
-  const { contratoHibridoId, pagadoHasta, compraId } = pending.ligadaA
-  const [prepagos, planes, compra, contrato] = await Promise.all([
-    tx.contratoLocal.count({ where: { venueId, tipo: 'PREPAGO', createdAt: { gt: desde } } }),
-    tx.hybridContract.count({ where: { venueId, planId: { not: null }, createdAt: { gt: desde } } }),
-    compraId ? tx.hybridPurchase.findFirst({ where: { id: compraId, venueId }, select: { status: true } }) : null,
-    contratoHibridoId && pagadoHasta
-      ? tx.hybridContract.findFirst({ where: { id: contratoHibridoId, venueId }, select: { paidThrough: true } })
-      : null,
-  ])
-  if (prepagos || planes || compra?.status === 'COMPLETED') return false
-  return !contrato?.paidThrough || !pagadoHasta || contrato.paidThrough.getTime() <= new Date(pagadoHasta).getTime()
+  const ahora = await pagadoHastaDelNegocio(tx, venueId)
+  const antes = pending.ligadaA.pagadoHasta ? new Date(pending.ligadaA.pagadoHasta) : null
+  return !ahora || (!!antes && ahora.getTime() <= antes.getTime())
 }
 
 /**

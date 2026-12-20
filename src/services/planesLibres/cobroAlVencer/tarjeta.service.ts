@@ -35,6 +35,7 @@ import { cancelHybridContract } from '@/services/launchCampaigns/hybridManagemen
 import { cerrarCompraDeApunte } from '@/services/launchCampaigns/hybridProvision.service'
 import { listasDeLaVersion, MENSAJE_COMPRA_DE_PLAN_APAGADA, sigueViva } from '../compraDePlan.service'
 import { ofertaDelContrato } from '../pagoManual/cotizacion'
+import { pagadoHastaDelNegocio } from '../contratoLocal.service'
 import {
   cobroEnCursoSiVencio,
   esDeEsteCiclo,
@@ -404,12 +405,6 @@ export async function quitarTarjeta(
     const fallo = ultimoFallo && fin && (await esDeEsteCiclo(venueId, ultimoFallo, fin, tx)) ? ultimoFallo : null
     const purchaseId = abierta?.id ?? (vivo?.estado === 'COBRANDO' ? vivo.purchaseId : null) ?? fallo?.purchaseId ?? null
     let camino: Camino
-    // Dirección b2-s2 r3: el periodo al que pertenece «quién se queda» (con un contrato con tarjeta, el suyo y hasta cuándo estaba pagado).
-    let ligadaA: { contratoHibridoId: string | null; pagadoHasta: Date | null; compraId: string | null } = {
-      contratoHibridoId: null,
-      pagadoHasta: null,
-      compraId: purchaseId,
-    }
     if (purchaseId) {
       const apunteId = abierta?.cobroAlVencerId ?? vivo?.id ?? fallo?.id ?? null
       const apunte = apunteId ? await tx.cobroAlVencer.findFirst({ where: { id: apunteId, venueId } }) : null
@@ -435,7 +430,6 @@ export async function quitarTarjeta(
         orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
       })
       laQueVio(contrato?.id, contrato?.revision)
-      if (contrato) ligadaA = { contratoHibridoId: contrato.id, pagadoHasta: contrato.paidThrough ?? null, compraId: null }
       // Su periodo ya terminó (la renovación no se cobró): `cancelHybridContract` no la cubre (HYBRID_RENEWAL_PENDING); se cierra como
       // en el corte (E9, spec ~328).
       camino = !contrato
@@ -449,11 +443,17 @@ export async function quitarTarjeta(
             }
           : { tipo: 'CONTRATO', contractId: contrato.id, revision: contrato.revision }
     }
-    // B2-S2 (Codex d3 plan r3 H7, spec §3.3): «quién se queda» al pasar a Gratis, para el recorte del fin de la gracia, ligada a ESE
-    // periodo: el recorte la ignora si después se compró, renovó o regaló otro plan, así que no se deshace aunque la cancelación falle o
-    // se pierda su respuesta (dirección b2-s2 r3). Una selección inválida es un 400 y no se quita nada.
+    // B2-S2 (Codex d3 plan r3 H7, spec §3.3): «quién se queda» al pasar a Gratis, para el recorte del fin de la gracia, con hasta cuándo
+    // tenía pagado el negocio al elegir: el recorte la ignora si ella pagó otra vez, así que no se deshace aunque la cancelación falle o se
+    // pierda su respuesta (dirección b2-s2 r3, Codex r4 y r5). Una selección inválida es un 400 y no se quita nada.
     if (c.keepStaffVenueIds?.length && camino.tipo !== 'NADA')
-      await guardarQuienSeQueda(tx, venueId, c.keepStaffVenueIds, fin && new Date(fin.getTime() + GRACIA_DIAS * DIA_MS), ligadaA)
+      await guardarQuienSeQueda(
+        tx,
+        venueId,
+        c.keepStaffVenueIds,
+        fin && new Date(fin.getTime() + GRACIA_DIAS * DIA_MS),
+        await pagadoHastaDelNegocio(tx, venueId),
+      )
     await writeLegacyActivityAuditTx(tx, {
       staffId,
       venueId,

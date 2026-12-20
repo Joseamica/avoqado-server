@@ -311,19 +311,6 @@ it('quitar con COBRANDO llama cerrarCompraDeApunte con su compra', async () => {
   )
 })
 
-it('Codex b2-s2 r4 #1: con el cobro en curso, «quién se queda» queda ligado a esa compra (si termina pagada, ya no vale)', async () => {
-  apuntes.push(apunte({ estado: 'COBRANDO', purchaseId: 'hp_1' }))
-  prismaMock.hybridPurchase.findFirst.mockResolvedValue({ id: 'hp_1', cobroAlVencerId: 'cav_1' })
-  mockCerrar.mockResolvedValue('ENTREGADA')
-  mockGuardarQuienSeQueda.mockReset().mockResolvedValue(undefined)
-  expect((await quitarTarjeta(VENUE, 'staff_1', { keepStaffVenueIds: ['sv_dueña'] })).quitada).toBe(false)
-  expect(mockGuardarQuienSeQueda).toHaveBeenCalledWith(expect.anything(), VENUE, ['sv_dueña'], expect.any(Date), {
-    contratoHibridoId: null,
-    pagadoHasta: null,
-    compraId: 'hp_1',
-  })
-})
-
 it('Paga 12 meses con apunte mensual lo cambia a anual en la misma fila', async () => {
   apuntes.push(apunte())
   const r = await cambiarIntervalo(VENUE, 'staff_1', { intervalo: 'YEARLY', apunteId: 'cav_1', revision: 1 })
@@ -463,14 +450,11 @@ describe('E4 · lo que se niega antes de abrir la ventana', () => {
     expect(r.quitada).toBe(true)
     expect(venue.revisionDeTarjeta).toBe(5)
     expect(mockCerrarSuscripcion).not.toHaveBeenCalled()
-    // Dirección b2-s2 r3: con «quién se queda», ligada a ESTE contrato y a su periodo pagado.
+    // Dirección b2-s2 r3 (Codex r5): con «quién se queda», con hasta cuándo tenía pagado el negocio al elegir.
     mockGuardarQuienSeQueda.mockReset().mockResolvedValue(undefined)
+    prismaMock.hybridContract.aggregate.mockResolvedValue({ _max: { paidThrough: FIN } } as any)
     await quitarTarjeta(VENUE, 'staff_1', { keepStaffVenueIds: ['sv_dueña'] })
-    expect(mockGuardarQuienSeQueda).toHaveBeenCalledWith(expect.anything(), VENUE, ['sv_dueña'], expect.any(Date), {
-      contratoHibridoId: 'hc_1',
-      pagadoHasta: FIN,
-      compraId: null,
-    })
+    expect(mockGuardarQuienSeQueda).toHaveBeenCalledWith(expect.anything(), VENUE, ['sv_dueña'], expect.any(Date), FIN)
   })
 })
 
@@ -527,15 +511,12 @@ describe('E9 · quitar la tarjeta en los 3 días de una suscripción v2', () => 
     expect(mockGuardarQuienSeQueda).toHaveBeenCalledTimes(1)
   })
 
-  it('dirección b2-s2 r3: la selección queda ligada al periodo que termina (su contrato y hasta cuándo estaba pagado), sin deshacer', async () => {
+  it('dirección b2-s2 r3: la selección queda ligada a hasta cuándo tenía pagado el negocio al elegir, sin deshacer', async () => {
     mockGuardarQuienSeQueda.mockReset().mockResolvedValue(undefined)
+    prismaMock.hybridContract.aggregate.mockResolvedValue({ _max: { paidThrough: FIN } } as any)
     mockCerrarSuscripcion.mockResolvedValue('CANCELADA')
     await quitarTarjeta(VENUE, 'staff_1', { keepStaffVenueIds: ['sv_dueña'] })
-    expect(mockGuardarQuienSeQueda).toHaveBeenCalledWith(expect.anything(), VENUE, ['sv_dueña'], expect.any(Date), {
-      contratoHibridoId: 'hc_1',
-      pagadoHasta: FIN,
-      compraId: null,
-    })
+    expect(mockGuardarQuienSeQueda).toHaveBeenCalledWith(expect.anything(), VENUE, ['sv_dueña'], expect.any(Date), FIN)
   })
 
   it('dirección b2-s2 r3: la renovación ya estaba pagada, el cobro está en proceso o Stripe falla: no se deshace nada (el recorte la ignora si hubo otro periodo pagado) y el error sigue', async () => {
@@ -911,13 +892,11 @@ describe('B2-S2 (Codex d3 plan r1 #2, r3 H3, H7) · «Quitar tarjeta» quita la 
 
   it('«quién se queda» al pasar a Gratis: se guarda para el fin de la gracia, en la misma transacción; su error no quita nada', async () => {
     apuntes.push(apunte())
+    // Una prueba con su tarjeta guardada: nada pagado todavía.
+    prismaMock.hybridContract.aggregate.mockResolvedValue({ _max: { paidThrough: null } } as any)
+    prismaMock.contratoLocal.aggregate.mockResolvedValue({ _max: { endsAt: null } } as any)
     await quitarTarjeta(VENUE, 'staff_1', { obligacionId: 'cav_1', revision: 1, keepStaffVenueIds: ['sv_dueña', 'sv_ana'] })
-    // El apunte no tiene contrato con tarjeta: la liga es sólo «nada nuevo después de elegir».
-    expect(mockGuardarQuienSeQueda).toHaveBeenCalledWith(expect.anything(), VENUE, ['sv_dueña', 'sv_ana'], expect.any(Date), {
-      contratoHibridoId: null,
-      pagadoHasta: null,
-      compraId: null,
-    })
+    expect(mockGuardarQuienSeQueda).toHaveBeenCalledWith(expect.anything(), VENUE, ['sv_dueña', 'sv_ana'], expect.any(Date), null)
     const fecha: Date = mockGuardarQuienSeQueda.mock.calls[0][3]
     expect(fecha.getTime()).toBe(FIN.getTime() + 3 * 24 * 60 * 60 * 1000)
 

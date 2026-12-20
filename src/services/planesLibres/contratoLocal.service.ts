@@ -325,6 +325,21 @@ export type SeleccionPorAplicar =
   | { fuente: 'HIBRIDO'; purchaseId: string; keep: string[] }
 
 /**
+ * Dirección b2-s2 r3 (Codex b2-s2 r4 y r5): hasta cuándo tiene PAGADO el negocio: el `paidThrough` más lejano de sus planes con tarjeta
+ * (sólo lo escribe la entrega de una factura pagada; un contrato sin pagar lo deja vacío) o el fin más lejano de sus prepagos (nacen al
+ * confirmarse el depósito). Las pruebas, cortesías y prórrogas no cuentan: no son un pago de ella. «Quién se queda» lo guarda al elegir y
+ * deja de valer si al recortar es mayor: ella pagó otra vez.
+ */
+export async function pagadoHastaDelNegocio(db: Prisma.TransactionClient, venueId: string): Promise<Date | null> {
+  const [tarjeta, prepago] = await Promise.all([
+    db.hybridContract.aggregate({ where: { venueId, planId: { not: null } }, _max: { paidThrough: true } }),
+    db.contratoLocal.aggregate({ where: { venueId, tipo: 'PREPAGO' }, _max: { endsAt: true } }),
+  ])
+  const fechas = [tarjeta?._max?.paidThrough, prepago?._max?.endsAt].filter((d): d is Date => d instanceof Date)
+  return fechas.length ? new Date(Math.max(...fechas.map(d => d.getTime()))) : null
+}
+
+/**
  * C1 (r7 #10, r9 #6): la selección del contrato YA leído (el que dio el tope): no vacía y sin usar. No vuelve a leer `planQueManda`:
  * así el recorte aplica la selección del contrato cuyo tope aplica, nunca la de otro. LOCAL: la del contrato.
  * Ola r8 (C, Codex coherencia r6 #1): un contrato v2 con tarjeta trae la de SU compra (`quote.input`): comprada bajo una cortesía sin
