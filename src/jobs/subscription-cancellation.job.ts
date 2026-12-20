@@ -487,6 +487,35 @@ export class SubscriptionCancellationJob {
                 continue
               }
             }
+
+            // hz:e0fc2249:D2: el tope de usuarios de Gratis, con el mismo ajuste que el aviso de borrado de Stripe. Ese aviso llega
+            // segundos después y ya no encuentra la fila (abajo se limpia su vínculo), así que lo aplica el job, ANTES de limpiar: si
+            // falla, la fila se queda ligada y la noche siguiente se repite (Stripe ya la da por cancelada). No hace nada si otro plan
+            // cubre al negocio o el equipo cabe, y es repetible. Import dinámico: el servicio de webhooks importa este job.
+            if ((PAID_PLAN_TIER_CODES as readonly string[]).includes(venueFeature.feature.code)) {
+              const subscriptionId = venueFeature.stripeSubscriptionId
+              const { runSeatReconciliation } = await import('@/services/stripe.webhook.service')
+              try {
+                await retry(() => runSeatReconciliation(venueFeature.venueId, subscriptionId), {
+                  retries: 2,
+                  initialDelay: 1500,
+                  shouldRetry: shouldRetryDbConnectionError,
+                  context: 'subscription-cancellation.topeDeUsuarios',
+                })
+              } catch (error) {
+                logger.error(
+                  '🚨 No se pudo aplicar el tope de usuarios de Gratis tras cancelar el plan: la fila se queda para la noche siguiente',
+                  {
+                    venueFeatureId: venueFeature.id,
+                    venueId: venueFeature.venueId,
+                    subscriptionId,
+                    error: error instanceof Error ? error.message : 'Unknown error',
+                  },
+                )
+                errorCount++
+                continue
+              }
+            }
           }
 
           // 🔴 El vínculo se limpia SÓLO si la fila sigue en la suspensión que se leyó: misma suscripción (R0, Codex 21-sep: por `id` a

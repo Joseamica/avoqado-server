@@ -34,6 +34,10 @@ jest.mock('@/services/billing/planOffer', () => ({
   versionQueCobra: (...a: unknown[]) => mockVersionQueCobra(...a),
 }))
 
+// hz:e0fc2249:D2: el tope de usuarios de Gratis lo aplica el job con el mismo ajuste que el aviso de borrado de Stripe.
+const mockAjusteDelTope = jest.fn().mockResolvedValue(undefined)
+jest.mock('@/services/stripe.webhook.service', () => ({ runSeatReconciliation: (...a: unknown[]) => mockAjusteDelTope(...a) }))
+
 import { Prisma } from '@prisma/client'
 import prisma from '@/utils/prismaClient'
 import { CATEGORIA_CANCELADA_CON_PAGO_RECUPERADO, SubscriptionCancellationJob } from '@/jobs/subscription-cancellation.job'
@@ -64,6 +68,7 @@ const casos = () => prisma.moneyAnomaly.createMany as jest.Mock
 
 beforeEach(() => {
   jest.clearAllMocks()
+  mockAjusteDelTope.mockReset().mockResolvedValue(undefined)
   mockSubCancel.mockReset()
   mockSubRetrieve.mockReset()
   ;(prisma.venueFeature.findMany as jest.Mock).mockImplementation(async (args: any) =>
@@ -443,5 +448,108 @@ describe('B4 · el correo de «tu suscripción se canceló» dice el plan con el
     ;(prisma.venueFeature.findMany as jest.Mock).mockImplementation(async (args: any) => (args?.where?.suspendedAt ? [suspendida] : []))
     await new SubscriptionCancellationJob().runNow()
     expect(mockCanceledEmail).toHaveBeenCalledWith('dueno@cafe.mx', expect.objectContaining({ featureName: 'Inventario' }))
+  })
+})
+
+describe('hz:e0fc2249:D2 · al cancelar un plan, el job aplica el tope de usuarios de Gratis antes de limpiar la fila', () => {
+  const planPro = { ...suspendida, id: 'vfp', feature: { id: 'fp', code: 'PLAN_PRO', name: 'Plan Avoqado Pro' } }
+  const soloElPlan = (fila: typeof planPro = planPro) =>
+    (prisma.venueFeature.findMany as jest.Mock).mockImplementation(async (args: any) => (args?.where?.suspendedAt ? [fila] : []))
+  const limpiezaDe = (id: string) => updateMany().mock.calls.filter(([args]: any[]) => args?.where?.id === id)
+  const estadoFresco = async () => (await import('@/services/stripe.service')).estadoDeLaSuscripcion as jest.Mock
+  const corteDeConexion = () => Object.assign(new Error("Can't reach database server"), { code: 'P1001' })
+
+  it('🔴 cancela un Pro: ajusta el tope del negocio (con su suscripción) ANTES de limpiar la fila, y manda el correo', async () => {
+    soloElPlan()
+
+    await new SubscriptionCancellationJob().runNow()
+
+    expect(mockAjusteDelTope).toHaveBeenCalledTimes(1)
+    expect(mockAjusteDelTope).toHaveBeenCalledWith('v1', 'sub_vieja')
+    expect(limpiezaDe('vfp')).toHaveLength(1)
+    const limpieza = updateMany().mock.invocationCallOrder[updateMany().mock.calls.findIndex(([a]: any[]) => a?.where?.id === 'vfp')]
+    expect(mockAjusteDelTope.mock.invocationCallOrder[0]).toBeLessThan(limpieza)
+    expect(mockCanceledEmail).toHaveBeenCalledTimes(1)
+  })
+
+  it('también un Premium', async () => {
+    soloElPlan({ ...planPro, feature: { id: 'fq', code: 'PLAN_PREMIUM' as 'PLAN_PRO', name: 'Plan Avoqado Premium' } })
+
+    await new SubscriptionCancellationJob().runNow()
+
+    expect(mockAjusteDelTope).toHaveBeenCalledWith('v1', 'sub_vieja')
+  })
+
+  it('una función suelta que no es plan (Inventario) no toca el tope', async () => {
+    soloSuspendida()
+
+    await new SubscriptionCancellationJob().runNow()
+
+    expect(mockAjusteDelTope).not.toHaveBeenCalled()
+    expect(limpiezaDe('vf1')).toHaveLength(1)
+  })
+
+  it('🔴 si el ajuste falla, la fila NO se limpia ni sale el correo (la noche siguiente se repite) y el job sigue con las demás', async () => {
+    ;(prisma.venueFeature.findMany as jest.Mock).mockImplementation(async (args: any) =>
+      args?.where?.suspendedAt ? [planPro, suspendida] : [],
+    )
+    mockAjusteDelTope.mockRejectedValueOnce(new Error('la selección pendiente no se pudo leer'))
+    const logger = (await import('@/config/logger')).default
+
+    await new SubscriptionCancellationJob().runNow()
+
+    expect(limpiezaDe('vfp')).toHaveLength(0)
+    expect(logger.error).toHaveBeenCalledWith(
+      expect.stringContaining('tope de usuarios'),
+      expect.objectContaining({ venueFeatureId: 'vfp', venueId: 'v1', subscriptionId: 'sub_vieja' }),
+    )
+    // La otra fila (Inventario) sí se procesa: un correo, el suyo.
+    expect(limpiezaDe('vf1')).toHaveLength(1)
+    expect(mockCanceledEmail).toHaveBeenCalledTimes(1)
+  })
+
+  it('🔴 noche siguiente (Stripe ya la tenía cancelada): se ajusta el tope, se limpia y SIN correo atrasado', async () => {
+    soloElPlan()
+    ;(await estadoFresco()).mockResolvedValueOnce('canceled')
+    mockSubRetrieve.mockResolvedValueOnce(canceladaCon('sub_vieja', { status: 'open' }))
+
+    await new SubscriptionCancellationJob().runNow()
+
+    expect(mockSubCancel).not.toHaveBeenCalled()
+    expect(mockAjusteDelTope).toHaveBeenCalledWith('v1', 'sub_vieja')
+    expect(limpiezaDe('vfp')).toHaveLength(1)
+    expect(mockCanceledEmail).not.toHaveBeenCalled()
+  })
+
+  it('un corte de conexión de la base en el ajuste se reintenta', async () => {
+    soloElPlan()
+    mockAjusteDelTope.mockRejectedValueOnce(corteDeConexion())
+
+    await new SubscriptionCancellationJob().runNow()
+
+    expect(mockAjusteDelTope).toHaveBeenCalledTimes(2)
+    expect(limpiezaDe('vfp')).toHaveLength(1)
+  }, 15_000)
+
+  it('si la base no deja abrir el caso de dinero, tampoco se ajusta (la fila entera queda para la noche siguiente)', async () => {
+    soloElPlan()
+    mockSubCancel.mockResolvedValueOnce(canceladaCon('sub_vieja', { status: 'paid', paidAt: '2026-12-18T08:00:00Z' }))
+    casos().mockRejectedValue(new Error('la base no contesta'))
+
+    await new SubscriptionCancellationJob().runNow()
+
+    expect(mockAjusteDelTope).not.toHaveBeenCalled()
+    expect(limpiezaDe('vfp')).toHaveLength(0)
+  })
+
+  it('la cancelación truena y la relectura no dice cancelada: no se ajusta nada', async () => {
+    soloElPlan()
+    mockSubCancel.mockRejectedValueOnce(new Error('socket hang up'))
+    mockSubRetrieve.mockResolvedValueOnce({ id: 'sub_vieja', status: 'unpaid', latest_invoice: null })
+
+    await new SubscriptionCancellationJob().runNow()
+
+    expect(mockAjusteDelTope).not.toHaveBeenCalled()
+    expect(limpiezaDe('vfp')).toHaveLength(0)
   })
 })

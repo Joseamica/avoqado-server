@@ -57,8 +57,10 @@ const HYBRID_DELIVERY_STOPPED = ['CANCELLED', 'EXPIRED']
  * fits, and idempotent. A failure PROPAGATES: the event stays FAILED and the
  * stripe-webhook-reconciliation cron replays it (the handler is idempotent). Swallowing it left
  * the venue over the cap with nobody retrying (Codex, 28-sep).
+ * The 2:00 cancellation job also calls it (hz:e0fc2249:D2): it clears the row's subscription link, so the deletion webhook that arrives
+ * seconds later no longer finds the row and would skip this.
  */
-async function runSeatReconciliation(venueId: string, subscriptionId: string): Promise<void> {
+export async function runSeatReconciliation(venueId: string, subscriptionId: string): Promise<void> {
   // A hybrid purchase replacing this subscription settles the team after its own delivery commits, with the real outcome
   // (another paid plan, or Free with the choice made at checkout). Reconciling here could land in the gap before the new
   // plan is saved, or apply Shopify's order instead of that choice (spec §4.3). A purchase that will not deliver lets the
