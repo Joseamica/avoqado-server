@@ -66,6 +66,13 @@ export type RepartoDescuento = {
    * reparte; nunca lo sube. Ausente = conserva su importe como siempre (el 2×1 de «Monto fijo», R10, y los fijos de antes de D6).
    */
   guardaLoQueCabe?: boolean
+  /**
+   * Una aplicación, importes por producto (founder, 21-dic-2026, «T-S»): docs/superpowers/specs/2026-12-20-separar-cuenta-un-solo-camino-design.md
+   * `OrderItem.id` → centavos de IVA que ESE renglón le restó a la cuenta (D16), congelados al separar. Σ = `taxReduction` de la fila. Una
+   * fila partida (con `aplicacionId`) los reparte o los suma; nunca los recalcula ni los mueve a otro renglón. Sólo renglones de `renglones`.
+   * Ausente = sin repartir (filas de antes y filas sin IVA reducido).
+   */
+  reduccionPorRenglon?: Record<string, number>
 }
 
 /** El ámbito de un % dirigido del motor: sus productos o categorías. */
@@ -291,6 +298,17 @@ export function leerReparto(valor: unknown): RepartoDescuento | null {
     if (typeof c !== 'number' || !Number.isInteger(c) || c < 0) return null
     renglones[id] = c
   }
+  // Una aplicación, importes por producto (founder, 21-dic-2026, «T-S»): docs/superpowers/specs/2026-12-20-separar-cuenta-un-solo-camino-design.md
+  // Sólo enteros ≥ 0 de renglones del propio reparto: lo demás se ignora y no invalida el reparto (como `ambitoPorRenglon`).
+  const guardadaPorRenglon = r.reduccionPorRenglon
+  const reduccionPorRenglon =
+    guardadaPorRenglon && typeof guardadaPorRenglon === 'object' && !Array.isArray(guardadaPorRenglon)
+      ? Object.fromEntries(
+          Object.entries(guardadaPorRenglon as Record<string, unknown>).filter(
+            ([id, c]) => Object.prototype.hasOwnProperty.call(renglones, id) && typeof c === 'number' && Number.isInteger(c) && c >= 0,
+          ),
+        )
+      : null
   const conBase = r.alcance === 'CUENTA' && Array.isArray(base) && base.length > 0
   return {
     v: REPARTO_VERSION,
@@ -307,6 +325,7 @@ export function leerReparto(valor: unknown): RepartoDescuento | null {
     ...(r.alcance === 'CUENTA' && r.sobreLoRebajado === true ? { sobreLoRebajado: true } : {}),
     ...(typeof r.guardaLoQueCabe === 'boolean' ? { guardaLoQueCabe: r.guardaLoQueCabe } : {}),
     ...(mapaValido ? { ambitoPorRenglon: { ...(porRenglon as Record<string, boolean>) } } : {}),
+    ...(reduccionPorRenglon ? { reduccionPorRenglon: reduccionPorRenglon as Record<string, number> } : {}),
   }
 }
 
@@ -331,13 +350,14 @@ export function mismoReparto(a: RepartoDescuento | null, b: RepartoDescuento | n
     igualLista(ordenada(a.ambito?.productos), ordenada(b.ambito?.productos)) &&
     igualLista(ordenada(a.ambito?.categorias), ordenada(b.ambito?.categorias)) &&
     mismoMapa(a.ambitoPorRenglon, b.ambitoPorRenglon) &&
+    mismoMapa(a.reduccionPorRenglon, b.reduccionPorRenglon) &&
     igualLista(ordenada(a.base), ordenada(b.base)) &&
     igualLista(ka, kb) &&
     ka.every(k => a.renglones[k] === b.renglones[k])
   )
 }
 
-const mismoMapa = (a?: Record<string, boolean>, b?: Record<string, boolean>) =>
+const mismoMapa = <T extends boolean | number>(a?: Record<string, T>, b?: Record<string, T>) =>
   !a === !b && Object.keys(a ?? {}).length === Object.keys(b ?? {}).length && Object.keys(a ?? {}).every(k => a![k] === b?.[k])
 
 export const comoJson = (r: RepartoDescuento): Prisma.InputJsonValue => r as unknown as Prisma.InputJsonValue
@@ -871,7 +891,15 @@ export function recorteDeFila(
     if (tocados.length === destinos.length) return { accion: 'RETIRAR', quitaCents: monto }
     const quedan = destinos.filter(id => !salen.has(id))
     const quita = tocados.reduce((s, id) => s + reparto.renglones[id], 0)
-    const nuevo = { ...reparto, renglones: Object.fromEntries(quedan.map(id => [id, reparto.renglones[id]] as const)) }
+    // Una aplicación, importes por producto (founder, 21-dic-2026, «T-S»): docs/superpowers/specs/2026-12-20-separar-cuenta-un-solo-camino-design.md
+    // Los centavos de IVA que ya había restado cada renglón que sigue se quedan tal cual; los de los que se van se van con ellos.
+    const nuevo = {
+      ...reparto,
+      renglones: Object.fromEntries(quedan.map(id => [id, reparto.renglones[id]] as const)),
+      ...(reparto.reduccionPorRenglon
+        ? { reduccionPorRenglon: Object.fromEntries(Object.entries(reparto.reduccionPorRenglon).filter(([id]) => !salen.has(id))) }
+        : {}),
+    }
     // 🔴 W7 A1, decisión (ii) del founder (12-nov; Codex r4 #1, r5 #2, r6 #1, r7 #1): en una cuenta LLENA, un % de ámbito TOPADO (su
     // importe sin tope, con los renglones de antes del cambio, es mayor que el guardado: no cupo, al crearlo o al recalcular) sobrevive
     // mientras le quede un renglón que valga algo: se recorta a $0 y el recálculo que siempre sigue lo vuelve a derivar. Antes,
