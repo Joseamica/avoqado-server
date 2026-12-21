@@ -287,7 +287,9 @@ async function salidaDeLaParteEnTx(
   if (huerfanas.length > 0) {
     await tx.orderDiscount.updateMany({ where: { id: { in: huerfanas } }, data: { usoContado: false, usoDevueltoAlAnular: true } })
   }
-  const propia = sostiene === 'siempre' || marcada
+  // Si una hermana se quedó con la marca, ESA marca era el uso de la aplicación y ya regresa arriba: la que sale por el motor
+  // (`siempre`) no devuelve otro. Sin marcas en ninguna parte, el motor devuelve el suyo, como sin separar (revisión de Task 5).
+  const propia = marcada || (sostiene === 'siempre' && huerfanas.length === 0)
   return { usos: huerfanas.length + (propia ? 1 : 0), propia }
 }
 

@@ -13,7 +13,8 @@
  */
 import { randomUUID } from 'crypto'
 import prisma from '@/utils/prismaClient'
-import { cancelOrder, splitOrderItems } from '@/services/mobile/order.mobile.service'
+import { cancelOrder, removeOrderDiscount, splitOrderItems } from '@/services/mobile/order.mobile.service'
+import { removeDiscountFromOrder } from '@/services/dashboard/discountEngine.service'
 import { recalculateOrderTotals } from '@/services/mobile/comp-item.mobile.service'
 import { deleteOrder } from '@/services/dashboard/order.dashboard.service'
 import {
@@ -164,6 +165,15 @@ async function contadores(m: Mesa) {
   return { cupon: cupon.currentUses, catalogo: descuento.currentUses, canjes, ocupados: tope.ocupados, tope: tope.tope, apartados }
 }
 
+type Quitador = 'pos' | 'motor'
+
+/** Quita la fila de su cuenta: «pos» = el POS/Mesas (`removeOrderDiscount`); «motor» = el panel y la TPV (`removeDiscountFromOrder`). */
+async function quitar(m: Mesa, orderId: string, quitador: Quitador): Promise<void> {
+  const fila = await prisma.orderDiscount.findFirstOrThrow({ where: { orderId }, select: { id: true } })
+  if (quitador === 'pos') await removeOrderDiscount(m.venueId, orderId, fila.id, m.staffId)
+  else await removeDiscountFromOrder(orderId, fila.id, m.staffId, m.venueId)
+}
+
 const parteDe = (orderId: string) => prisma.orderDiscount.findFirstOrThrow({ where: { orderId }, select: { id: true, usoContado: true } })
 
 afterAll(async () => {
@@ -302,6 +312,42 @@ describe('Un uso, un apartado, un canje y un ahorro por aplicación (T-S)', () =
     expect((await contadores(c)).apartados).toBe(1)
     await anular(c, c.orderId)
     expect(await contadores(c)).toMatchObject({ apartados: 0, ocupados: 10, cupon: 49 })
+  })
+
+  // Fix round 1 (revisión de Task 5): con el quitador del motor, la marca de una hermana en $0 ES el uso de la aplicación.
+  it('la marca quedó en «Mesa 4» que bajó a $0 y se quita el descuento de «Mesa 4 - 2» por el motor: catálogo 10, nunca 9', async () => {
+    const m = await mesa4('marcada')
+    const nueva = await separar(m)
+    // La cortesía de los Tacos deja la parte de «Mesa 4» en $0, todavía con la marca.
+    await prisma.orderDiscount.update({ where: { id: m.filaId }, data: { amount: 0 } })
+    await quitar(m, nueva, 'motor')
+    expect((await contadores(m)).catalogo).toBe(10)
+    expect((await parteDe(m.orderId)).usoContado).toBe(false)
+    await anular(m, m.orderId)
+    expect((await contadores(m)).catalogo).toBe(10)
+  })
+
+  it.each([
+    ['pos', 'original primero'],
+    ['pos', 'nueva primero'],
+    ['motor', 'original primero'],
+    ['motor', 'nueva primero'],
+  ] as const)('quitar el descuento de una parte y luego de la otra (%s, %s) devuelve un uso, como sin separar', async (quitador, orden) => {
+    for (const sabor of ['cupon', 'marcada'] as const) {
+      // Sin separar: lo que deja quitar el descuento de la Mesa 4 entera.
+      const base = await mesa4(sabor)
+      await quitar(base, base.orderId, quitador)
+      const esperado = await contadores(base)
+      expect(esperado).toMatchObject({ cupon: 49, catalogo: 10, apartados: 0, ocupados: 10, canjes: 0 })
+
+      const m = await mesa4(sabor)
+      const nueva = await separar(m)
+      const partes = orden === 'original primero' ? [m.orderId, nueva] : [nueva, m.orderId]
+      await quitar(m, partes[0], quitador)
+      expect(await contadores(m)).toMatchObject({ cupon: 49, catalogo: sabor === 'cupon' ? 10 : 11, apartados: sabor === 'cupon' ? 1 : 0 })
+      await quitar(m, partes[1], quitador)
+      expect(await contadores(m)).toEqual(esperado)
+    }
   })
 
   it('detalle, historial y estadísticas dicen $25 con las dos pagadas y $13 con sólo la nueva', async () => {
