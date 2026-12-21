@@ -51,7 +51,7 @@ import { randomUUID } from 'node:crypto'
 import prisma from '@/utils/prismaClient'
 import logger from '@/config/logger'
 import { cancelClassSession } from '@/services/dashboard/classSession.dashboard.service'
-import { payCashOrder } from '@/services/mobile/order.mobile.service'
+import { attachCustomerToOrder, payCashOrder } from '@/services/mobile/order.mobile.service'
 import { seguimientoPorToken } from '@/services/online-ordering/alLlegar/cancelar.service'
 import { yaLlego } from '@/services/online-ordering/alLlegar/yaLlego.service'
 import { listFolios } from '@/services/online-ordering/folios.service'
@@ -59,6 +59,7 @@ import { ajustarSalidas } from '@/services/online-ordering/salida/ajustarSalidas
 import * as proyeccion from '@/services/online-ordering/salida/proyeccion'
 import { markOnlineOrderDelivered } from '@/services/online-ordering/transitions.service'
 import { getCustomerPortal, listarMisPedidos } from '@/services/public/customerPortal.public.service'
+import { addCustomerToOrder } from '@/services/tpv/order.tpv.service'
 import { ADMITE_SALIDAS, a, mundoDeSalida } from './salida.mundo'
 
 jest.setTimeout(60_000)
@@ -246,15 +247,25 @@ describe('Shake al salir: lo que ve la clienta (integración, base real)', () =>
         expect((await miCuenta()).pedidos.items).toMatchObject([{ folio: g.folio, estado: 'COMPLETED', pagado: true, total: 100 }])
       })
 
-      it('🔴 si la caja le vuelve a poner su ficha, una sola vez; si le pone la de otra clienta, es de esa otra', async () => {
+      it('🔴 la TPV liga a ella misma → sale una sola vez, también con acompañante; liga a otra persona → la venta ya no es suya y deja de verla', async () => {
         const beto = await m.conTelefono()
+        const [suya, ajena] = [await pedido(), await pedido()]
+        const [deElla, deOtro] = [await llegaSinFicha(suya), await llegaSinFicha(ajena)]
+        const ligar = (orderId: string, ella: Clienta) => addCustomerToOrder(m.venueId, orderId, ella.id, m.staffId)
+        await ligar(deElla, ana)
+        await ligar(deElla, beto)
+        await ligar(deOtro, beto)
+        // La TPV sólo escribe la liga primaria: `Order.customerId` sigue nulo en las dos.
+        expect(await prisma.order.count({ where: { id: { in: [deElla, deOtro] }, customerId: null } })).toBe(2)
+        expect(await donde()).toEqual({ apuntados: [], pedidos: [suya.trackingToken], total: 1 })
+      })
+
+      it('el POS liga a ella misma, que además escribe `Order.customerId` → una sola vez', async () => {
         const g = await pedido()
         const orderId = await llegaSinFicha(g)
-        const ligar = (customerId: string) => prisma.order.update({ where: { id: orderId }, data: { customerId } })
-        await ligar(ana.id)
+        await attachCustomerToOrder(m.venueId, orderId, ana.id, m.staffId)
+        expect(await prisma.order.findUniqueOrThrow({ where: { id: orderId } })).toMatchObject({ customerId: ana.id })
         expect(await donde()).toEqual({ apuntados: [], pedidos: [g.trackingToken], total: 1 })
-        await ligar(beto.id)
-        expect([(await donde()).pedidos, (await donde(beto)).pedidos]).toEqual([[], [g.trackingToken]])
       })
 
       it('se pagina junto con los demás: cada uno una vez, del más nuevo al más viejo, y el total los cuenta', async () => {

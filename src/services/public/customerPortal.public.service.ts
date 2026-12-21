@@ -486,8 +486,9 @@ async function misApuntados(venueId: string, customerId: string, ahora: Date): P
 
 /**
  * Sus cuentas: las de su ficha y, shake al salir (hz:a5bfc2b4:D1), las de lo que ELLA apuntó para una salida y nacieron sin ficha al llegar
- * (`FICHA_INACTIVA`). Con `IS NULL` ninguna se repite, y la que la caja ligó después a otra clienta es de esa otra. El `LATERAL … LIMIT 1`
- * obliga a partir de sus guardados y buscar cada cuenta por su id, nunca a recorrer las que no tienen ficha.
+ * (`FICHA_INACTIVA`), mientras no sean de otra persona. La dueña es la primaria y, sin ella, `Order.customerId` (`beneficiarioDeLaVenta`): la
+ * TPV, al ligar, sólo escribe la primaria. `IS NULL` evita repetir las de su ficha. El `LATERAL … LIMIT 1` obliga a partir de sus guardados
+ * y buscar cada cuenta por su id, nunca a recorrer las que no tienen ficha.
  * ponytail: recorre los guardados que ya llegaron en el negocio (2–3 ms medidos con 7,300, un año de 20 al día; 25 ms con 70,000). Si
  * algún día pesa, índice parcial (customerId) de los de salida: 0.4 ms medidos.
  */
@@ -502,6 +503,9 @@ const susCuentas = (venueId: string, customerId: string) => Prisma.sql`
         SELECT o.id, o."orderNumber", o.total, o."paymentStatus"::text AS "paymentStatus"
         FROM "Order" o
         WHERE o.id = g."orderId" AND o."venueId" = ${venueId} AND o."customerId" IS NULL
+          AND NOT EXISTS (
+            SELECT 1 FROM "OrderCustomer" oc WHERE oc."orderId" = o.id AND oc."isPrimary" AND oc."customerId" <> ${customerId}
+          )
         LIMIT 1
       ) x
       WHERE g."venueId" = ${venueId} AND g.status = 'LLEGO' AND g."customerId" = ${customerId} AND g."salidaDeReservaId" IS NOT NULL`
