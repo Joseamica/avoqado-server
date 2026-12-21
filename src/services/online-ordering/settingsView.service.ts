@@ -80,7 +80,11 @@ export async function settingsView(
         : false
   // hz:be9ff982:D1 (Ruling 1): ¿la tienda ofrece la tarjeta con la caja apagada AHORA? La MISMA regla que `/info` y el borrador, con el estado y los
   // ajustes de esta foto. Si falla, la vista de ajustes no se cae: `false` («no se ofrece ahora») y un aviso en el log.
-  const ofrecidaAlLlegar = await tarjetaAlLlegar(state, venueId, venue?.timezone || 'America/Mexico_City', leidoEn, prisma).then(
+  // La tarjeta de ahora ya medida con esa misma foto (`offeredNow`) se le pasa: no se lee otra vez ni puede discrepar. El teléfono no se pasa
+  // (aquí sólo hay si falta, no su valor): la regla lo lee.
+  const ofrecidaAlLlegar = await tarjetaAlLlegar(state, venueId, venue?.timezone || 'America/Mexico_City', leidoEn, prisma, {
+    cardOnlineAhora: offeredNow,
+  }).then(
     r => r.permitido,
     error => {
       logger.warn(

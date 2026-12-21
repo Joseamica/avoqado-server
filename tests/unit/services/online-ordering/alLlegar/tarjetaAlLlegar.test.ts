@@ -2,6 +2,7 @@
 // hz:be9ff982:D1 (Task 4): la regla de «¿se ofrece pagar con tarjeta al pedir con la caja apagada?». Una sola, para `/info`, el borrador y su revisión.
 import { prismaMock } from '@tests/__helpers__/setup'
 import { tarjetaAlLlegar } from '@/services/online-ordering/alLlegar/tarjetaAlLlegar'
+import { ventanaAlLlegar } from '@/services/online-ordering/hours'
 import type { AcceptingState, OnlineOrderingConfig } from '@/services/online-ordering/types'
 
 const TZ = 'America/Mexico_City'
@@ -48,7 +49,8 @@ const sondeoRapido = (fresco: boolean) =>
     cardAlertFastPollAt: fresco ? new Date(Date.now() - 30_000) : null,
   } as any)
 
-const llamar = (s: AcceptingState, now: Date, opts?: { alCrear?: boolean }) => tarjetaAlLlegar(s, 'v1', TZ, now, prismaMock as any, opts)
+const llamar = (s: AcceptingState, now: Date, opts?: Parameters<typeof tarjetaAlLlegar>[5]) =>
+  tarjetaAlLlegar(s, 'v1', TZ, now, prismaMock as any, opts)
 
 beforeEach(() => {
   conCaja(true)
@@ -74,13 +76,27 @@ describe('tarjetaAlLlegar — ¿se ofrece la tarjeta con la caja apagada? (hz:be
     })
   })
 
-  it('OPEN y sin sondeo rápido en 90 s (la tarjeta de ahora no se ofrece): permitido, vale hasta el cierre de la franja vigente', async () => {
+  it('OPEN y sin sondeo rápido en 90 s (la tarjeta de ahora no se ofrece): permitido, vale hasta el cierre del día (el mismo plazo de «Pagar en caja al llegar»)', async () => {
     sondeoRapido(false)
     expect(await llamar(estado('OPEN', null), MEDIODIA)).toEqual({
       permitido: true,
       abrimos: null,
       valeHasta: new Date('2026-12-03T03:00:00.000Z'),
     })
+  })
+
+  it('OPEN con un día de dos franjas (9–14 y 18–22), caja apagada a las 12:00: vale hasta las 22:00 (cierre de la última ventana), igual que la fase 1', async () => {
+    const dosFranjas = {
+      enabled: true,
+      ranges: [
+        { open: '09:00', close: '14:00' },
+        { open: '18:00', close: '22:00' },
+      ],
+    }
+    const hours = { ...HORARIO, wednesday: dosFranjas } as any
+    const r = await llamar(estado('OPEN', null, { hours }), MEDIODIA)
+    expect(r).toEqual({ permitido: true, abrimos: null, valeHasta: new Date('2026-12-03T04:00:00.000Z') }) // 22:00 en CDMX
+    expect(r).toMatchObject({ valeHasta: ventanaAlLlegar(hours, MEDIODIA, TZ)!.valeHasta })
   })
 
   it('OPEN con la franja a punto de cerrar (< 60 min): se toma como la fase 1, la siguiente apertura y su cierre', async () => {
@@ -133,6 +149,39 @@ describe('tarjetaAlLlegar — ¿se ofrece la tarjeta con la caja apagada? (hz:be
 
   it('para OFRECER, PAUSED/TOO_BUSY no cuenta (sólo al crear)', async () => {
     expect(await llamar(estado('PAUSED', 'TOO_BUSY'), MEDIODIA)).toEqual({ permitido: false, motivo: 'ESTADO' })
+  })
+})
+
+describe('tarjetaAlLlegar — lo que quien llama ya leyó (`cardOnlineAhora`, `contacto`)', () => {
+  const contacto = (phone: string | null) => ({ address: null, phone })
+
+  it('cardOnlineAhora true: TARJETA_DE_AHORA sin leer el sondeo ni el comercio', async () => {
+    expect(await llamar(estado('OPEN', null), MEDIODIA, { cardOnlineAhora: true })).toEqual({
+      permitido: false,
+      motivo: 'TARJETA_DE_AHORA',
+    })
+    expect(prismaMock.onlineOrderingSettings.findUnique).not.toHaveBeenCalled()
+  })
+
+  it('cardOnlineAhora false: permitido sin volver a leer el sondeo (aunque el sondeo diga que sí: manda lo que ya midió quien llama)', async () => {
+    sondeoRapido(true)
+    expect(await llamar(estado('OPEN', null), MEDIODIA, { cardOnlineAhora: false })).toMatchObject({ permitido: true })
+    expect(prismaMock.onlineOrderingSettings.findUnique).not.toHaveBeenCalled()
+  })
+
+  it('contacto con teléfono: no lee el negocio; contacto sin teléfono o en blanco: SIN_CONTACTO', async () => {
+    expect(await llamar(estado('CLOSED', 'OUTSIDE_HOURS'), NOCHE, { contacto: contacto('5512345678') })).toMatchObject({ permitido: true })
+    expect(await llamar(estado('CLOSED', 'OUTSIDE_HOURS'), NOCHE, { contacto: contacto(null) })).toEqual({
+      permitido: false,
+      motivo: 'SIN_CONTACTO',
+    })
+    expect(prismaMock.venue.findUnique).not.toHaveBeenCalled()
+  })
+
+  it('SIN_VENTANA gana a TARJETA_DE_AHORA y no cuesta lectura (la ventana es pura y va antes de leer el sondeo)', async () => {
+    sondeoRapido(true)
+    expect(await llamar(estado('OPEN', null, { hours: null }), MEDIODIA)).toEqual({ permitido: false, motivo: 'SIN_VENTANA' })
+    expect(prismaMock.onlineOrderingSettings.findUnique).not.toHaveBeenCalled()
   })
 })
 

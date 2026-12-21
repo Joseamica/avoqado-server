@@ -358,7 +358,15 @@ describe('settingsView: cardAlLlegar y cardLlegada (hz:be9ff982:D1)', () => {
     ;(tarjetaAlLlegar as jest.Mock).mockResolvedValue({ permitido: true, valeHasta: new Date(), abrimos: null })
     const v = await settingsView('v1')
     expect(v.cardLlegada.offeredNow).toBe(true)
-    expect(tarjetaAlLlegar).toHaveBeenCalledWith(estado, 'v1', 'America/Monterrey', expect.any(Date), expect.anything())
+    expect(tarjetaAlLlegar).toHaveBeenCalledWith(estado, 'v1', 'America/Monterrey', expect.any(Date), expect.anything(), expect.anything())
+  })
+
+  it('le pasa a la regla la tarjeta de ahora que la vista ya midió (`offeredNow` de «Nadie»): no se lee dos veces', async () => {
+    ;(getSettings as jest.Mock).mockResolvedValue({ ...SETTINGS, cardAlLlegar: true })
+    await settingsView('v1')
+    expect(tarjetaAlLlegar).toHaveBeenCalledWith(expect.anything(), 'v1', expect.any(String), expect.any(Date), expect.anything(), {
+      cardOnlineAhora: expect.any(Boolean),
+    })
   })
 
   it('offeredNow false cuando la regla no permite (cualquier motivo)', async () => {
@@ -370,7 +378,14 @@ describe('settingsView: cardAlLlegar y cardLlegada (hz:be9ff982:D1)', () => {
   it('sin zona del negocio usa la de México, como /info', async () => {
     prismaMock.venue.findUnique.mockResolvedValue({ type: 'CLOTHING' } as any)
     await settingsView('v1')
-    expect(tarjetaAlLlegar).toHaveBeenCalledWith(expect.anything(), 'v1', 'America/Mexico_City', expect.any(Date), expect.anything())
+    expect(tarjetaAlLlegar).toHaveBeenCalledWith(
+      expect.anything(),
+      'v1',
+      'America/Mexico_City',
+      expect.any(Date),
+      expect.anything(),
+      expect.anything(),
+    )
   })
 
   it('si la regla falla, la vista no se cae: offeredNow false, el resto de cardLlegada intacto y un logger.warn', async () => {

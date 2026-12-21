@@ -264,7 +264,7 @@ describe('GET /info tarjetaAlLlegar (tarjeta con la caja apagada, aditivo)', () 
 
   beforeEach(() => {
     fijarReloj(MEDIODIA)
-    prismaMock.venue.findUnique.mockResolvedValue({ name: 'Flautas', timezone: 'America/Mexico_City', phone: '5512345678' } as any)
+    prismaMock.venue.findUnique.mockResolvedValue({ name: 'Un negocio', timezone: 'America/Mexico_City', phone: '5512345678' } as any)
     prismaMock.onlineOrderingSettings.findUnique.mockResolvedValue({ cardAlertFastPollAt: null } as any)
     comercio(true)
     cajas(true)
@@ -305,7 +305,7 @@ describe('GET /info tarjetaAlLlegar (tarjeta con la caja apagada, aditivo)', () 
 
   it('un negocio sin teléfono de contacto no la ofrece (la clienta lo necesita para pedir su devolución)', async () => {
     ;(getAcceptingStatus as jest.Mock).mockResolvedValue(state(NADIE, 'OFFLINE', 'NO_DEVICE'))
-    prismaMock.venue.findUnique.mockResolvedValue({ name: 'Flautas', timezone: 'America/Mexico_City', phone: '  ' } as any)
+    prismaMock.venue.findUnique.mockResolvedValue({ name: 'Un negocio', timezone: 'America/Mexico_City', phone: '  ' } as any)
     expect((await call()).tarjetaAlLlegar).toBeNull()
   })
 
@@ -322,6 +322,20 @@ describe('GET /info tarjetaAlLlegar (tarjeta con la caja apagada, aditivo)', () 
     const d = await call()
     expect(d.paymentModes.cardOnline).toBe(false)
     expect(d.tarjetaAlLlegar).toEqual({ valeHasta: '2026-12-03T03:00:00.000Z', abrimos: null })
+  })
+
+  it('OPEN en «Nadie»: `/info` pasa a la regla la tarjeta de ahora que ya midió, y ésta no la vuelve a medir (una sola lectura del sondeo, así no pueden discrepar)', async () => {
+    ;(getAcceptingStatus as jest.Mock).mockResolvedValue(state(NADIE, 'OPEN', null))
+    const d = await call()
+    expect(d.paymentModes.cardOnline).toBe(false)
+    expect(d.tarjetaAlLlegar).toEqual({ valeHasta: '2026-12-03T03:00:00.000Z', abrimos: null })
+    expect(prismaMock.onlineOrderingSettings.findUnique).toHaveBeenCalledTimes(1)
+  })
+
+  it('el teléfono de la ficha lo lee `/info` una sola vez: la regla no vuelve a pedirlo', async () => {
+    ;(getAcceptingStatus as jest.Mock).mockResolvedValue(state(NADIE, 'OFFLINE', 'NO_DEVICE'))
+    await call()
+    expect(prismaMock.venue.findUnique).toHaveBeenCalledTimes(1)
   })
 
   it('si la regla falla (la base no contesta), `/info` responde igual, sin el campo ofrecido y con un aviso en el log: la tienda no se cae', async () => {
