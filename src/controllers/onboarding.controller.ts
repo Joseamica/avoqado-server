@@ -69,6 +69,7 @@ import AppError, { BadRequestError, ConflictError, NotFoundError } from '../erro
 import prisma from '../utils/prismaClient'
 import { billingPageUrl } from '@/utils/dashboardLinks'
 import { PLANES_LIBRES_LISTOS } from '@/services/billing/planesLibresListos'
+import { planQueManda } from '@/services/planesLibres/planQueManda'
 import { validateRequest } from '../middlewares/validation'
 
 /**
@@ -355,7 +356,7 @@ export async function getOnboardingProgress(req: Request, res: Response, next: N
       if (versionDelEditor)
         planQuote = planQuoteDeLaVersion(
           versionDelEditor,
-          cotizarOferta(versionDelEditor, organizationId, new Date(), ligaDeLaPeticion(req.query?.liga)),
+          cotizarOferta(versionDelEditor, organizationId, new Date(), PLANES_LIBRES_LISTOS ? ligaDeLaPeticion(req.query?.liga) : undefined),
         )
     } catch (error) {
       logger.warn('onboarding progress: no se pudo leer la oferta de planes; planQuote sale como hoy', {
@@ -363,6 +364,8 @@ export async function getOnboardingProgress(req: Request, res: Response, next: N
         error: error instanceof Error ? error.message : String(error),
       })
     }
+
+    const delAlta = venue ? await compraYPruebaDelAlta(organizationId, venue.id, !!progress.completedAt) : {}
 
     // Codex código r3 #5 (spec §3.6): con `?liga=` la respuesta trae la cotización firmada de un plan oculto; es además el progreso
     // de una organización: nunca en una caché, con o sin liga (como la oferta pública con liga).
@@ -385,6 +388,7 @@ export async function getOnboardingProgress(req: Request, res: Response, next: N
         // Planes libres D2-0 (Codex D2 plan r1 #6): si el SERVIDOR vende los planes nuevos. El número de la versión no lo dice (la v2
         // vigente manda aunque esto se apague, decisión 8); sin esto el alta ofrecería planes que el SERVIDOR rechaza. ADITIVO.
         planesLibresListos: PLANES_LIBRES_LISTOS,
+        ...delAlta,
         completedSteps: progress.completedSteps,
         completionPercentage,
         startedAt: progress.startedAt,
@@ -414,6 +418,37 @@ export async function getOnboardingProgress(req: Request, res: Response, next: N
   } catch (error) {
     logger.error('Error getting onboarding progress:', error)
     next(error)
+  }
+}
+
+/**
+ * Planes libres D2-0 (Codex D2 plan r2 #1 y #2): lo que el alta necesita para recuperarse desde cualquier aparato, dicho por el SERVIDOR.
+ * Sin terminar: `compraDelAlta`, la última compra de su sucursal que espera pago o ya se pagó (pagada en otro aparato, el alta la cierra
+ * al volver). Terminada: `pruebaLocal`, la prueba que manda (plan de su versión aunque se retire, fin y los 3 días para pagar), para
+ * «Todo listo» tras recargar. ADITIVO; si la lectura falla, no viaja y el progreso sale igual.
+ */
+async function compraYPruebaDelAlta(organizationId: string, venueId: string, terminada: boolean) {
+  try {
+    if (!terminada) {
+      const compra = await prisma.hybridPurchase.findFirst({
+        where: { venueId, status: { notIn: ['QUOTED', 'CANCELLED', 'EXPIRED'] } },
+        orderBy: [{ acceptedAt: 'desc' }, { id: 'desc' }],
+        select: { id: true, status: true },
+      })
+      return compra ? { compraDelAlta: compra } : {}
+    }
+    const manda = await planQueManda(venueId, new Date())
+    return manda.fuente === 'LOCAL' && manda.tipo === 'PRUEBA'
+      ? {
+          pruebaLocal: { planId: manda.planId, planName: manda.planName, endsAt: manda.finDeCobertura, graciaHasta: manda.finDeGracia },
+        }
+      : {}
+  } catch (error) {
+    logger.warn('onboarding progress: no se pudo leer la compra o la prueba del alta; se omite', {
+      organizationId,
+      error: error instanceof Error ? error.message : String(error),
+    })
+    return {}
   }
 }
 
