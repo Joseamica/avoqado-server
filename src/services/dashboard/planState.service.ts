@@ -56,7 +56,7 @@ import type { LoDeLaTarjeta } from '@/services/planesLibres/tuPlan.service'
  *
  * @param accessUntil - end of the already-paid period (currentPeriodEnd) the venue keeps access to
  */
-async function sendCancellationEmail(venueId: string, subscriptionId: string, accessUntil: Date | null): Promise<void> {
+async function sendCancellationEmail(venueId: string, subscriptionId: string, accessUntil: Date | null, owes: boolean): Promise<void> {
   try {
     const target = await resolvePlanNotificationTarget(venueId)
     if (!target.email) {
@@ -71,6 +71,7 @@ async function sendCancellationEmail(venueId: string, subscriptionId: string, ac
       locale: target.locale,
       venueName: target.venueName,
       accessUntil, // unknown stays unknown: never a made-up date
+      owes,
       reactivateUrl,
     })
   } catch (emailErr) {
@@ -899,7 +900,7 @@ async function setCancelIntent(venueId: string, cancel: boolean, input: CancelPl
   if (cancel && !wasCanceling && daAcceso(vf, new Date())) {
     // Debiendo, el periodo de Stripe no está pagado: conserva el plan hasta el fin de su gracia.
     const gracia = vf.gracePeriodEndsAt && vf.gracePeriodEndsAt > new Date() ? vf.gracePeriodEndsAt : null
-    await sendCancellationEmail(venueId, vf.stripeSubscriptionId, debe ? gracia : currentPeriodEnd)
+    await sendCancellationEmail(venueId, vf.stripeSubscriptionId, debe ? gracia : currentPeriodEnd, debe)
   }
 
   // La acción ya se hizo: el estado sólo se muestra (ola 12).

@@ -245,7 +245,7 @@ describe('cancelar debiendo un cobro', () => {
     expect(mockReintentarLaDeudaSola.mock.invocationCallOrder[0]).toBeLessThan(
       mockSetSubscriptionCancelAtPeriodEnd.mock.invocationCallOrder[0],
     )
-    expect((emailService.sendPlanCancellationEmail as jest.Mock).mock.calls[0][1].accessUntil).toEqual(MANANA)
+    expect((emailService.sendPlanCancellationEmail as jest.Mock).mock.calls[0][1]).toMatchObject({ accessUntil: MANANA, owes: true })
   })
 
   it('si Stripe no contesta eso, no se programa nada: se puede repetir', async () => {

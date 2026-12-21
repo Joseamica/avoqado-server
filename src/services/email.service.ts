@@ -474,6 +474,8 @@ export interface PlanCancellationEmailData {
   /** When the plan actually ends (end of the paid period the venue already paid for). `null` = Stripe didn't say: the copy
    * then names the paid period instead of inventing a date. */
   accessUntil: Date | null
+  /** Tiene un cobro sin pagar: ya no se intenta cobrar, y lo que regresa el plan es pagarlo (no le sale «Reanudar»). */
+  owes?: boolean
   /** CTA → «Plan y facturación», where «Reanudar» lives. */
   reactivateUrl: string
 }
@@ -6286,6 +6288,15 @@ Equipo de Avoqado`
     const untilEs = accessUntilFormatted ? `hasta el ${accessUntilFormatted}` : 'hasta el final del periodo que ya pagaste'
 
     const subject = en ? 'Your Avoqado plan cancellation is scheduled' : 'Programamos la cancelación de tu plan Avoqado'
+    const b = (texto: string) => `<strong>${texto}</strong>`
+    const comoQuedarse = (marca: (texto: string) => string) =>
+      data.owes
+        ? en
+          ? `We won't try to charge the outstanding invoice again. Changed your mind? Before that date, under ${marca('Plan')}, tap ${marca('Update payment method')} and pay it.`
+          : `Ya no intentaremos cobrar la factura pendiente. ¿Cambiaste de opinión? Antes de esa fecha, en ${marca('Plan')}, toca ${marca('Actualizar método de pago')} y págala.`
+        : en
+          ? `Changed your mind? Before that date, under ${marca('Plan')}, tap ${marca('Resume')}.`
+          : `¿Cambiaste de opinión? Antes de esa fecha, en ${marca('Plan')}, toca ${marca('Reanudar')}.`
     const ctaLabel = en ? 'Keep my plan' : 'Seguir con mi plan'
 
     let bodyHtml: string
@@ -6296,12 +6307,12 @@ Equipo de Avoqado`
       <p style="font-size: 16px; margin: 0 0 16px 0; color: #000;">
         We've scheduled the cancellation of your Avoqado plan for ${escapeHtml(data.venueName)}. You'll keep full access ${untilEnHtml} — nothing changes before then.
       </p>
-      <p style="font-size: 16px; margin: 0 0 24px 0; color: #000;">Changed your mind? Before that date, under <strong>Plan</strong>, tap <strong>Resume</strong>.</p>`
+      <p style="font-size: 16px; margin: 0 0 24px 0; color: #000;">${comoQuedarse(b)}</p>`
       text = `Hi,
 
 We've scheduled the cancellation of your Avoqado plan for ${data.venueName}. You'll keep full access ${untilEn} — nothing changes before then.
 
-Changed your mind? Before that date, under Plan, tap Resume.
+${comoQuedarse(t => t)}
 
 Keep my plan: ${data.reactivateUrl}
 
@@ -6312,12 +6323,12 @@ Avoqado Team`
       <p style="font-size: 16px; margin: 0 0 16px 0; color: #000;">
         Programamos la cancelación de tu plan Avoqado para ${escapeHtml(data.venueName)}. Conservarás el acceso completo ${untilEsHtml} — nada cambia antes de esa fecha.
       </p>
-      <p style="font-size: 16px; margin: 0 0 24px 0; color: #000;">¿Cambiaste de opinión? Antes de esa fecha, en <strong>Plan</strong>, toca <strong>Reanudar</strong>.</p>`
+      <p style="font-size: 16px; margin: 0 0 24px 0; color: #000;">${comoQuedarse(b)}</p>`
       text = `Hola,
 
 Programamos la cancelación de tu plan Avoqado para ${data.venueName}. Conservarás el acceso completo ${untilEs} — nada cambia antes de esa fecha.
 
-¿Cambiaste de opinión? Antes de esa fecha, en Plan, toca Reanudar.
+${comoQuedarse(t => t)}
 
 Seguir con mi plan: ${data.reactivateUrl}
 
