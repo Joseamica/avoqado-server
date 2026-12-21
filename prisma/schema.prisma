@@ -22794,6 +22794,7 @@ enum OnlineOrderStatus {
   EXPIRED // sin respuesta en 10 minutos
   CANCELLED_BY_CUSTOMER
   CANCELLED_BY_STAFF
+  AWAITING_ARRIVAL // hz:be9ff982:D1: pagado con tarjeta al pedir, espera a la clienta; nada sale a cocina hasta «Ya llegó»
 }
 
 enum OnlineOrderPaymentMode {
@@ -22879,6 +22880,11 @@ model OnlineOrderingSettings {
   /// Pedir sin caja prendida (fase 1, pagar en caja): en «Nadie», con la tienda cerrada o sin caja viva, el pedido se guarda («pedido
   /// guardado», sin cuenta ni dinero) y se vuelve folio cuando la caja toca «Ya llegó». Apagado de fábrica: lo prende el negocio.
   prepareOnArrival    Boolean   @default(false)
+  /// hz:be9ff982:D1: «Cobrar con tarjeta aunque no haya nadie en caja». Apagado de fábrica; sólo con «Nadie», `prepareOnArrival` y
+  /// `cardOnlineNadie` prendidos y una caja que sabe recibir pagados vista en 7 días (`lastPaidArrivalPollAt`).
+  cardAlLlegar          Boolean   @default(false)
+  /// hz:be9ff982:D1: la última vez que una caja con la cabecera `x-online-orders-pagados-al-llegar` pidió la lista (hora del servidor).
+  lastPaidArrivalPollAt DateTime?
 
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
@@ -22944,6 +22950,14 @@ model OnlineOrder {
   /// D661: cerrado como «Devuelto» (`COMPLETED` + esta hora): devuelto el 100 %, nada lo revive.
   refundedAt        DateTime?
 
+  /// hz:be9ff982:D1: hasta cuándo vale un pedido pagado «al llegar» (el `valeHasta` que vio la clienta). Aparte de `acceptDeadlineAt`,
+  /// que en ese pedido es el plazo para cobrar.
+  pickupDeadlineAt DateTime?
+  /// hz:be9ff982:D1: cuándo la caja tocó «Ya llegó» sobre el pedido pagado (evidencia de llegada; nunca se borra).
+  arrivedAt        DateTime?
+  /// hz:be9ff982:D1: venció pagado sin «Ya llegó»: abre el pendiente del dueño («Pagado · sin llegada registrada»).
+  noArrivalAt      DateTime?
+
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
 
@@ -22959,6 +22973,8 @@ model OnlineOrder {
   @@index([venueId, staffAnsweredAt])
   /// Tienda híbrida (T9, R4): `syncPaidClosedFolios` barre los folios cerrados de los últimos 7 días en TODOS los negocios.
   @@index([requiresAcceptance, status, updatedAt])
+  /// hz:be9ff982:D1: el barrido de vencidos sin llegada (migración CONCURRENTLY aparte).
+  @@index([status, pickupDeadlineAt])
 }
 
 /// Cargo con tarjeta de un pedido en línea (fase 2). Nace ANTES que el pedido (al abrir la sesión de pago), por eso
