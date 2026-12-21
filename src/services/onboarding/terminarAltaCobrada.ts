@@ -20,7 +20,7 @@ import { ALTA_DEL_ASISTENTE, altaSinTerminar } from '../mobile/altaSinTerminar'
  *
  * Nunca cobra, nunca toca Stripe ni manda correos: el cobro (`activatePlan`) ya mandó los suyos.
  */
-export type ViaDelCierre = 'cobro' | 'navegador' | 'aviso-stripe' | 'barrido' | 'plan-regalado' | 'prueba-local'
+export type ViaDelCierre = 'cobro' | 'navegador' | 'aviso-stripe' | 'barrido' | 'plan-regalado' | 'prueba-local' | 'compra-del-alta'
 
 /**
  * Con un plan REGALADO por el SUPERADMIN (D1, 5-nov-2026) el plan ya está confirmado sin Stripe: cuenta el alta que no
@@ -76,6 +76,11 @@ export interface OpcionesDelCierre {
   dentroDelCierre?: (tx: Prisma.TransactionClient, venueId: string) => Promise<void>
   /** F1: el `timeout` de la transacción cuando `antesDelCierre` espera un candado. Sin él, la transacción se abre como siempre. */
   timeoutMs?: number
+  /**
+   * Sólo `compra-del-alta` (planes libres D2, Codex código r1 #1): la compra de «Tu plan» que la dueña pagó en el alta. Cierra sólo si
+   * ya se ENTREGÓ (`COMPLETED`) y es del negocio del alta; dentro del candado la vuelve a revisar la guardia de compra híbrida.
+   */
+  compraId?: string
 }
 
 async function leerAlta(organizationId: string) {
@@ -105,14 +110,18 @@ export async function terminarAltaCobrada(organizationId: string, opciones: Opci
 
   const regalo = opciones.via === 'plan-regalado'
   const pruebaLocal = opciones.via === 'prueba-local'
+  // Planes libres D2 (Codex código r1 #1): como H0 con el cobro, el alta que pagó su plan con una compra de «Tu plan» se termina sola.
+  const conCompra = opciones.via === 'compra-del-alta'
   const sinCobro = regalo || pruebaLocal
-  if (pruebaLocal && yaCobrada(p)) return { estado: 'NADA', motivo: 'PLAN_YA_PAGADO' }
-  const confirmado = pruebaLocal
-    ? (ESTADOS_SIN_COBRO as readonly string[]).includes(String(p.planActivationStatus)) ||
-      p.planActivationStatus === PLAN_ACTIVATION_STATUS.ACTIVE
-    : regalo
-      ? (ESTADOS_DEL_REGALO as readonly string[]).includes(String(p.planActivationStatus))
-      : p.planActivationStatus === PLAN_ACTIVATION_STATUS.ACTIVE
+  if ((pruebaLocal || conCompra) && yaCobrada(p)) return { estado: 'NADA', motivo: 'PLAN_YA_PAGADO' }
+  if (conCompra && !(await compraEntregadaDelNegocio(opciones.compraId, venue?.id))) return { estado: 'NADA', motivo: 'PLAN_NO_CONFIRMADO' }
+  const confirmado =
+    pruebaLocal || conCompra
+      ? (ESTADOS_SIN_COBRO as readonly string[]).includes(String(p.planActivationStatus)) ||
+        p.planActivationStatus === PLAN_ACTIVATION_STATUS.ACTIVE
+      : regalo
+        ? (ESTADOS_DEL_REGALO as readonly string[]).includes(String(p.planActivationStatus))
+        : p.planActivationStatus === PLAN_ACTIVATION_STATUS.ACTIVE
   if (!confirmado) return { estado: 'NADA', motivo: 'PLAN_NO_CONFIRMADO' }
   if (!p.termsAcceptedAt) return { estado: 'NADA', motivo: 'SIN_TERMINOS' }
   if (!venue || (regalo && venue.id !== opciones.venueId)) return { estado: 'NADA', motivo: 'SIN_NEGOCIO' }
@@ -145,14 +154,19 @@ export async function terminarAltaCobrada(organizationId: string, opciones: Opci
     if (opciones.antesDelCierre) await opciones.antesDelCierre(tx, venue.id)
     await tx.$queryRaw`SELECT id FROM "Organization" WHERE id = ${organizationId} FOR UPDATE`
     // Con un regalo o la prueba local, la compra del alta que eligió y no pagó no cuenta; una compra PENDIENTE sí frena.
-    await assertHybridOnboardingPurchase(organizationId, sinCobro ? undefined : plan?.hybridPurchaseId, tx)
+    // Con la compra del alta, ESA compra (entregada y sin otra pendiente).
+    await assertHybridOnboardingPurchase(organizationId, conCompra ? opciones.compraId : sinCobro ? undefined : plan?.hybridPurchaseId, tx)
     const marca = await tx.onboardingProgress.updateMany({
       where: parcial
-        ? { organizationId, completedAt: { not: null }, planActivationStatus: PLAN_ACTIVATION_STATUS.ACTIVE }
+        ? {
+            organizationId,
+            completedAt: { not: null },
+            ...(conCompra ? SIN_COBRO_DEL_ALTA_WHERE : { planActivationStatus: PLAN_ACTIVATION_STATUS.ACTIVE }),
+          }
         : {
             organizationId,
             completedAt: null,
-            ...(pruebaLocal
+            ...(pruebaLocal || conCompra
               ? SIN_COBRO_DEL_ALTA_WHERE
               : { planActivationStatus: regalo ? { in: [...ESTADOS_DEL_REGALO] } : PLAN_ACTIVATION_STATUS.ACTIVE }),
           },
@@ -241,5 +255,33 @@ export async function terminarAltaPorPlanRegalado(venueId: string, staffId?: str
       error: error instanceof Error ? error.message : String(error),
     })
     return false
+  }
+}
+
+/** La compra ya se ENTREGÓ y es del negocio del alta (otra organización u otro negocio no cuentan). */
+async function compraEntregadaDelNegocio(compraId: string | undefined, venueId: string | undefined): Promise<boolean> {
+  if (!compraId || !venueId) return false
+  const compra = await prisma.hybridPurchase.findFirst({ where: { id: compraId, venueId, status: 'COMPLETED' }, select: { id: true } })
+  return !!compra
+}
+
+/**
+ * Planes libres D2 (Codex código r1 #1): la entrega de la primera factura de una compra termina el alta de su negocio, si sigue en el alta
+ * (quien paga y cierra la página no se queda con «Termina de crear tu cuenta» en el POS, como H0). Después del commit de la entrega y sin
+ * lanzar nunca: si falla, el barrido (`altas-a-medio-pago`) la termina. Un negocio que ya no está en el alta no lee nada más.
+ */
+export async function terminarAltaConSuCompra(venueId: string, compraId: string): Promise<void> {
+  try {
+    const venue = await prisma.venue.findUnique({ where: { id: venueId }, select: { organizationId: true, status: true } })
+    if (!venue || venue.status !== 'ONBOARDING') return
+    const cierre = await terminarAltaCobrada(venue.organizationId, { via: 'compra-del-alta', compraId })
+    if (cierre.estado === 'NADA')
+      logger.info('La compra del alta no la terminó', { organizationId: venue.organizationId, venueId, compraId, motivo: cierre.motivo })
+  } catch (error) {
+    logger.warn('No se pudo terminar el alta con su compra; la termina el barrido', {
+      venueId,
+      compraId,
+      error: error instanceof Error ? error.message : String(error),
+    })
   }
 }

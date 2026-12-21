@@ -5,7 +5,7 @@
  */
 jest.mock('@/utils/prismaClient', () => ({
   __esModule: true,
-  default: { onboardingProgress: { findMany: jest.fn() } },
+  default: { onboardingProgress: { findMany: jest.fn() }, venue: { findMany: jest.fn() } },
 }))
 jest.mock('@/config/logger', () => ({ __esModule: true, default: { info: jest.fn(), warn: jest.fn(), error: jest.fn() } }))
 jest.mock('@/observability/jobContext', () => ({ scheduleJob: jest.fn(() => ({ start: jest.fn(), stop: jest.fn() })) }))
@@ -15,7 +15,9 @@ import { AltasAMedioPagoJob } from '@/jobs/altas-a-medio-pago.job'
 
 let resolver: jest.Mock
 let terminar: jest.Mock
-const nuevoJob = () => new AltasAMedioPagoJob({ cron: { start: jest.fn(), stop: jest.fn() }, resolver, terminar })
+let terminarConCompra: jest.Mock
+const nuevoJob = () => new AltasAMedioPagoJob({ cron: { start: jest.fn(), stop: jest.fn() }, resolver, terminar, terminarConCompra })
+const venues = () => prisma.venue.findMany as jest.Mock
 const findMany = () => prisma.onboardingProgress.findMany as jest.Mock
 /** Las consultas de cada lote: el de «esperando al banco» (IN_PROGRESS) y el de H0 (plan ACTIVE sin terminar). */
 const consultasDel = (estado: string) => findMany().mock.calls.filter(c => c[0].where.planActivationStatus === estado)
@@ -24,7 +26,9 @@ beforeEach(() => {
   jest.clearAllMocks()
   resolver = jest.fn().mockResolvedValue('NADA')
   terminar = jest.fn().mockResolvedValue({ estado: 'NADA', motivo: 'CIERRE_EN_CURSO' })
+  terminarConCompra = jest.fn().mockResolvedValue({ estado: 'NADA', motivo: 'CIERRE_EN_CURSO' })
   findMany().mockResolvedValue([])
+  venues().mockResolvedValue([])
 })
 
 describe('altas-a-medio-pago', () => {
@@ -114,6 +118,42 @@ describe('altas-a-medio-pago', () => {
 
       expect(consultasDel('ACTIVE')[1][0]).toMatchObject({ cursor: { id: 'op-9' }, skip: 1 })
       expect(consultasDel('IN_PROGRESS')[1][0].cursor).toBeUndefined()
+    })
+  })
+
+  describe('Planes libres D2 (Codex código r1 #1): el alta pagada con una compra de «Tu plan» se termina aquí si la entrega no pudo', () => {
+    it('J.7 revisa negocios en el alta (asistente nuevo) con una compra ENTREGADA quieta 2 min; lote acotado y la compra más nueva', async () => {
+      const ahora = Date.now()
+      await nuevoJob().runNow()
+
+      const { where, take, select } = venues().mock.calls[0][0]
+      expect(take).toBe(25)
+      expect(where.status).toBe('ONBOARDING')
+      expect(where.organization).toEqual({ onboardingProgress: { is: { wizardVersion: 2 } } })
+      const quieta = where.hybridPurchases.some.updatedAt.lt.getTime()
+      expect(where.hybridPurchases.some.status).toBe('COMPLETED')
+      expect(ahora - quieta).toBeGreaterThanOrEqual(2 * 60_000 - 1_000)
+      expect(ahora - quieta).toBeLessThanOrEqual(2 * 60_000 + 5_000)
+      expect(select.hybridPurchases).toMatchObject({ where: { status: 'COMPLETED' }, take: 1 })
+    })
+
+    it('J.8 cada una se termina con su compra; una que falla no detiene a las demás; su cursor es suyo', async () => {
+      venues().mockResolvedValue([
+        { id: 'v-1', organizationId: 'org-1', hybridPurchases: [{ id: 'hp-1' }] },
+        { id: 'v-2', organizationId: 'org-2', hybridPurchases: [{ id: 'hp-2' }] },
+      ])
+      terminarConCompra.mockRejectedValueOnce(new Error('base caída')).mockResolvedValueOnce({ estado: 'TERMINADA', venue: { id: 'v-2' } })
+      const job = nuevoJob()
+
+      const r = await job.runNow()
+
+      expect(terminarConCompra).toHaveBeenCalledWith('org-1', 'hp-1')
+      expect(terminarConCompra).toHaveBeenCalledWith('org-2', 'hp-2')
+      expect(terminar).not.toHaveBeenCalled()
+      expect(r).toEqual({ revisadas: 2, cerradas: 0, liberadas: 0, terminadas: 1, fallidas: 1 })
+      await job.runNow()
+      expect(venues().mock.calls[1][0]).toMatchObject({ cursor: { id: 'v-2' }, skip: 1 })
+      expect(consultasDel('ACTIVE')[1][0].cursor).toBeUndefined()
     })
   })
 })

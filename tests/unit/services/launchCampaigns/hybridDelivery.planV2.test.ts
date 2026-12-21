@@ -50,6 +50,10 @@ jest.mock('@/services/planesLibres/planQueManda', () => ({
   ...jest.requireActual('@/services/planesLibres/planQueManda'),
   finDeLaGraciaPagada: (...a: unknown[]) => finGracia(...a),
 }))
+const terminarAlta = jest.fn()
+jest.mock('@/services/onboarding/terminarAltaCobrada', () => ({
+  terminarAltaConSuCompra: (...a: unknown[]) => terminarAlta(...a),
+}))
 import { reconcileHybridInvoice } from '@/services/launchCampaigns/hybridDelivery.service'
 import { contratosV2DeOrigenTerminados } from '@/services/planesLibres/entregaDePlan'
 
@@ -293,6 +297,19 @@ describe('E3 · la primera factura de un plan v2 cambia el plan en la misma tran
     await reconcileHybridInvoice('venue', 'purchase', 'in_renewal')
     expect(antes).not.toHaveBeenCalled()
     expect(cambio).not.toHaveBeenCalled()
+    expect(terminarAlta).not.toHaveBeenCalled()
+  })
+
+  // Planes libres D2 (Codex código r1 #1): la compra que pagó el plan del alta la termina, después del commit (como H0 con el cobro).
+  it('la primera factura entregada intenta terminar el alta de su negocio, después del commit', async () => {
+    arrange(compra({ status: 'PAID' }), 'in_first')
+    retrieveSub.mockResolvedValue(sub('active'))
+    await expect(reconcileHybridInvoice('venue', 'purchase', 'in_first')).resolves.toMatchObject({ status: 'ACTIVE' })
+    expect(terminarAlta).toHaveBeenCalledTimes(1)
+    expect(terminarAlta).toHaveBeenCalledWith('venue', 'purchase')
+    expect(terminarAlta.mock.invocationCallOrder[0]).toBeGreaterThan(
+      (prismaMock.hybridPurchase.update as jest.Mock).mock.invocationCallOrder[0],
+    )
   })
 
   it('regresión: la primera factura de una compra clásica no toca nada del plan v2 y conserva la elección de la compra', async () => {

@@ -43,20 +43,26 @@ interface Dependencias {
   cron?: CronHandle
   resolver?: (organizationId: string) => Promise<'CERRADA' | 'LIBERADA' | 'NADA'>
   terminar?: (organizationId: string) => Promise<ResultadoDelCierre>
+  terminarConCompra?: (organizationId: string, compraId: string) => Promise<ResultadoDelCierre>
 }
 
 export class AltasAMedioPagoJob {
   private readonly cron: CronHandle
   private readonly resolver: (organizationId: string) => Promise<'CERRADA' | 'LIBERADA' | 'NADA'>
   private readonly terminar: (organizationId: string) => Promise<ResultadoDelCierre>
+  private readonly terminarConCompra: (organizationId: string, compraId: string) => Promise<ResultadoDelCierre>
   private corriendo = false
   /** Cursor rotativo: un puñado de altas que siguen esperando al banco (hasta 23 h) no tapa a las demás. */
   private cursor: string | null = null
   private cursorDeActivas: string | null = null
+  private cursorDeCompras: string | null = null
 
   constructor(deps: Dependencias = {}) {
     this.resolver = deps.resolver ?? cerrarAltaSinNavegador
     this.terminar = deps.terminar ?? (organizationId => terminarAltaCobrada(organizationId, { via: 'barrido', repararParcial: true }))
+    this.terminarConCompra =
+      deps.terminarConCompra ??
+      ((organizationId, compraId) => terminarAltaCobrada(organizationId, { via: 'compra-del-alta', compraId, repararParcial: true }))
     this.cron =
       deps.cron ??
       scheduleJob(
@@ -152,6 +158,50 @@ export class AltasAMedioPagoJob {
         } catch (error) {
           resultado.fallidas += 1
           logger.warn('Altas a medio pago: no se pudo terminar un alta con el plan confirmado', {
+            organizationId,
+            error: error instanceof Error ? error.message : String(error),
+          })
+        }
+      }
+      // Planes libres D2 (Codex código r1 #1): el alta que pagó su plan con una compra de «Tu plan». La entrega la termina en el momento
+      // (`terminarAltaConSuCompra`); esto es el respaldo si ese cierre falló. Desde el negocio en el alta (pocos), con su compra entregada.
+      const desde = new Date(ahora - QUIETA_ACTIVA_MS)
+      const conCompra = await retry(
+        () =>
+          prisma.venue.findMany({
+            where: {
+              status: 'ONBOARDING',
+              organization: { onboardingProgress: { is: { wizardVersion: 2 } } },
+              hybridPurchases: { some: { status: 'COMPLETED', updatedAt: { lt: desde } } },
+            },
+            select: {
+              id: true,
+              organizationId: true,
+              hybridPurchases: {
+                where: { status: 'COMPLETED' },
+                select: { id: true },
+                orderBy: [{ updatedAt: 'desc' }, { id: 'desc' }],
+                take: 1,
+              },
+            },
+            orderBy: { id: 'asc' },
+            take: LOTE,
+            ...(this.cursorDeCompras ? { cursor: { id: this.cursorDeCompras }, skip: 1 } : {}),
+          }),
+        { retries: 2, initialDelay: 1500, shouldRetry: shouldRetryDbConnectionError, context: 'altas-a-medio-pago.compras' },
+      )
+      this.cursorDeCompras = conCompra.length > 0 ? conCompra[conCompra.length - 1].id : null
+
+      for (const { organizationId, hybridPurchases } of conCompra) {
+        const compra = hybridPurchases?.[0]
+        if (!compra) continue
+        resultado.revisadas += 1
+        try {
+          const r = await this.terminarConCompra(organizationId, compra.id)
+          if (r.estado === 'TERMINADA') resultado.terminadas += 1
+        } catch (error) {
+          resultado.fallidas += 1
+          logger.warn('Altas a medio pago: no se pudo terminar un alta con su compra entregada', {
             organizationId,
             error: error instanceof Error ? error.message : String(error),
           })

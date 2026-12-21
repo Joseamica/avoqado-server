@@ -442,10 +442,17 @@ async function compraYPruebaDelAlta(organizationId: string, venueId: string, ter
     const marca = await prisma.venue.findFirst({ where: { id: venueId, organizationId }, select: { conContratosNuevos: true } })
     if (!marca?.conContratosNuevos) return {}
     // Estricto (guardia `lectorDelPlanDegrada`): una lectura incompleta lanza y el progreso sale sin `pruebaLocal` (el catch de abajo).
-    const { manda } = await estadoDelPlan(venueId, new Date())
+    const { manda, obligacion } = await estadoDelPlan(venueId, new Date())
+    // Codex D2 código r1 #7: si ya dejó una tarjeta para cobrar al terminar (otro aparato, «Tu plan»), «Todo listo» no dice «no se cobra».
     return manda.fuente === 'LOCAL' && manda.tipo === 'PRUEBA'
       ? {
-          pruebaLocal: { planId: manda.planId, planName: manda.planName, endsAt: manda.finDeCobertura, graciaHasta: manda.finDeGracia },
+          pruebaLocal: {
+            planId: manda.planId,
+            planName: manda.planName,
+            endsAt: manda.finDeCobertura,
+            graciaHasta: manda.finDeGracia,
+            cobraAlTerminar: !!obligacion,
+          },
         }
       : {}
   } catch (error) {

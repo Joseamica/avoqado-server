@@ -28,6 +28,7 @@ import {
   tomarCandadosDelPlan,
 } from '@/services/planesLibres/planQueManda'
 import { antesDeEntregarUnPlan, contratosV2DeOrigenTerminados, entregarElCambioDePlan } from '@/services/planesLibres/entregaDePlan'
+import { terminarAltaConSuCompra } from '@/services/onboarding/terminarAltaCobrada'
 
 const idOf = (value: string | { id: string } | null | undefined) => (typeof value === 'string' ? value : value?.id)
 const mismatch = () =>
@@ -477,6 +478,9 @@ async function reconcileInvoice(venueId: string, purchaseId: string, invoiceId: 
     // un plan clásico reemplazado, sin volver a aplicar la elección.
     const sinEleccion = { ...quote, input: { ...quote.input, keepStaffVenueIds: undefined } }
     await settleSeatsAfterHybridDelivery(venueId, purchaseId, lineaV2 ? sinEleccion : quote)
+    // Planes libres D2 (Codex código r1 #1): la compra que pagó el plan del alta la termina, como H0 con el cobro. Nunca lanza; si falla, la
+    // termina el barrido de `altas-a-medio-pago`. Un negocio que ya no está en el alta no lee nada más.
+    await terminarAltaConSuCompra(venueId, purchaseId)
   }
   // A Básico follows every paid period, after the commit so the cap sees its grants: a delivered one trims the team to its
   // cap (settleBasicSeats checks a grant covers now; nobody comes back by itself, hz:4f44541a:D13); a reversed one (refund
