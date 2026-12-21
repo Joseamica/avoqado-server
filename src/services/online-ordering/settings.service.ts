@@ -28,6 +28,8 @@ export const DEFAULT_CONFIG: OnlineOrderingConfig = {
   cardOnlineNadie: false,
   // Pedir sin caja prendida: apagado de fábrica; lo prende el negocio.
   prepareOnArrival: false,
+  // Shake al salir de clase (hz:a5bfc2b4:D1): tope de bebidas por salida.
+  bebidasPorSalida: 6,
 }
 
 export type OnlineOrderingSettingsRead = OnlineOrderingConfig & {
@@ -55,6 +57,7 @@ function rowToConfig(row: OnlineOrderingSettings): OnlineOrderingSettingsRead {
     cardOnlineNadie: row.cardOnlineNadie,
     // `?? false`: una fila leída de una réplica o mock anterior a la columna no es «prendido».
     prepareOnArrival: row.prepareOnArrival ?? false,
+    bebidasPorSalida: row.bebidasPorSalida ?? DEFAULT_CONFIG.bebidasPorSalida,
     lastInboxPollAt: row.lastInboxPollAt ?? null,
     lastToPayPollAt: row.lastToPayPollAt ?? null,
     autoPauseResumedAt: row.autoPauseResumedAt ?? null,
@@ -250,6 +253,7 @@ export async function updateSettings(
     if (patch.requiresAcceptance !== undefined) data.requiresAcceptance = patch.requiresAcceptance
     if (patch.cardOnlineNadie !== undefined) data.cardOnlineNadie = patch.cardOnlineNadie
     if (patch.prepareOnArrival !== undefined) data.prepareOnArrival = patch.prepareOnArrival
+    if (patch.bebidasPorSalida !== undefined) data.bebidasPorSalida = patch.bebidasPorSalida
     if (patch.manualPause !== undefined) data.manualPause = patch.manualPause
     if (patch.pausedUntil !== undefined) data.pausedUntil = patch.pausedUntil ? new Date(patch.pausedUntil) : null
     if (patch.hours !== undefined) data.hours = patch.hours === null ? Prisma.DbNull : (patch.hours as unknown as Prisma.InputJsonValue)

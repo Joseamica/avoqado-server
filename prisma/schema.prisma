@@ -22879,6 +22879,8 @@ model OnlineOrderingSettings {
   /// Pedir sin caja prendida (fase 1, pagar en caja): en «Nadie», con la tienda cerrada o sin caja viva, el pedido se guarda («pedido
   /// guardado», sin cuenta ni dinero) y se vuelve folio cuando la caja toca «Ya llegó». Apagado de fábrica: lo prende el negocio.
   prepareOnArrival    Boolean   @default(false)
+  /// Shake al salir de clase (hz:a5bfc2b4:D1): tope de bebidas que una clienta puede pedir para su salida (1–100). Lo valida el esquema.
+  bebidasPorSalida    Int       @default(6)
 
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
@@ -22943,6 +22945,9 @@ model OnlineOrder {
   refundRequestedAt DateTime?
   /// D661: cerrado como «Devuelto» (`COMPLETED` + esta hora): devuelto el 100 %, nada lo revive.
   refundedAt        DateTime?
+  /// Shake al salir de clase (hz:a5bfc2b4:D1): la reserva de la que salió el pedido. Sin relación de Prisma: la reserva puede
+  /// purgarse y el pedido sigue.
+  salidaDeReservaId String?
 
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
@@ -23068,6 +23073,9 @@ model OnlineOrderGuardado {
   /// otra caja, o la misma que repite, oiga lo mismo. Lo escribe sólo `yaLlego` bajo el candado del guardado, junto con
   /// `status = CANCELADO` y `cerradoAt`; nulo en cualquier otro cierre (cancelar de la caja, el panel, el MCP o la clienta).
   desenlaceDeCierre Json?
+  /// Shake al salir de clase (hz:a5bfc2b4:D1): la reserva de la que salió este pedido. Sin relación de Prisma a propósito: la reserva
+  /// puede purgarse y el pedido sigue.
+  salidaDeReservaId String?
 
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
@@ -23076,6 +23084,8 @@ model OnlineOrderGuardado {
   @@index([venueId, status, valeHasta])
   @@index([venueId, verifiedPhone, status, valeHasta])
   @@index([venueId, folio])
+  // Shake al salir de clase: índice parcial `OnlineOrderGuardado_salida_idx` (venueId, createdAt WHERE salidaDeReservaId IS NOT NULL;
+  // migración 20261222100100). Prisma no expresa índices parciales: vive sólo en la migración.
 }
 
 /// Pedir sin caja prendida: señal de que una caja capaz de abrir pedidos guardados (aparato Y persona) consultó. Sólo decide si se
