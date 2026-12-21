@@ -163,16 +163,16 @@ const horaDeSuSalida = async (req: Request, confirmationCode: string): Promise<D
 
 /**
  * GET /menu — la carta es un objeto COMPARTIDO de la caché (60 s): se responde tal cual, nunca se modifica aquí. Con `?salida=`, la de la
- * hora en que ella sale de su clase (sin caché).
+ * hora en que ella sale de su clase (sin caché) y, en `salida`, cuál es: la tienda la compara con la de su oferta (hz:a5bfc2b4:D1).
  */
 export async function getMenu(req: Request, res: Response) {
   try {
     const venueId = venueOf(req).id
     const codigo = req.query.salida as string | undefined
-    const data = codigo
-      ? await getPublicMenu(venueId, new Date(), { aLas: await horaDeSuSalida(req, codigo) })
-      : await getPublicMenu(venueId)
-    return res.json({ success: true, data })
+    if (!codigo) return res.json({ success: true, data: await getPublicMenu(venueId) })
+    const aLas = await horaDeSuSalida(req, codigo)
+    const carta = await getPublicMenu(venueId, new Date(), { aLas })
+    return res.json({ success: true, data: { ...carta, salida: aLas.toISOString() } })
   } catch (error) {
     return fail(res, error, 'No se pudo cargar el menú')
   }

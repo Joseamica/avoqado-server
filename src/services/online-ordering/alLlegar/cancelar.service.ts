@@ -115,6 +115,8 @@ export interface VistaDelGuardado {
   abrimos: string | null
   total: string
   lines: RenglonDelGuardado[]
+  /** La zona del negocio para mostrar esas horas, como en el seguimiento de una cuenta (por omisión la de CDMX). */
+  venueTimezone: string
   /** Shake al salir (hz:a5bfc2b4:D1): sólo si se pidió para la salida de una clase que sigue en pie; la hora y la clase de HOY. */
   salida?: SalidaALaVista
 }
@@ -124,7 +126,10 @@ export interface VistaDelGuardado {
  * aquí (el seguimiento vuelve a la cuenta antes): si llegara, saldría como CANCELADO.
  */
 export async function vistaDelGuardado(g: OnlineOrderGuardado, ahora: Date): Promise<VistaDelGuardado> {
-  const [lines] = await renglonesDeGuardados(g.venueId, [g.request])
+  const [[lines], venue] = await Promise.all([
+    renglonesDeGuardados(g.venueId, [g.request]),
+    prisma.venue.findUnique({ where: { id: g.venueId }, select: { timezone: true } }),
+  ])
   // Shake al salir (hz:a5bfc2b4:D1): el cierre de su clase de hoy, nunca el techo de la columna.
   const hoy = (await plazosDeSalida(prisma, [g])).get(g.id)
   return {
@@ -134,6 +139,7 @@ export async function vistaDelGuardado(g: OnlineOrderGuardado, ahora: Date): Pro
     abrimos: g.abrimos?.toISOString() ?? null,
     total: g.total.toFixed(2),
     lines,
+    venueTimezone: venue?.timezone || 'America/Mexico_City',
     ...(hoy ? { salida: salidaALaVista(hoy) } : {}),
   }
 }

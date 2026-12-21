@@ -14,6 +14,7 @@ import prisma from '@/utils/prismaClient'
 import onlineOrderingPublicRoutes from '@/routes/public/onlineOrdering.public.routes'
 import { clearPublicMenuCache, getPublicMenu, type PublicMenu } from '@/services/online-ordering/menu.service'
 import { createOnlineOrder } from '@/services/online-ordering/order.service'
+import * as oferta from '@/services/online-ordering/salida/oferta'
 import { ADMITE_SALIDAS, a, mundoDeSalida } from './salida.mundo'
 
 const NOCHE = a('22:00', -1)
@@ -95,6 +96,44 @@ describe('Shake al salir: la carta y la cotización a la hora de la salida (inte
   it('por HTTP: su reserva → la carta y la cotización de su salida', async () => {
     const res = await carta(`?salida=${alas9}`)
     expect([res.status, categorias(res.body.data)]).toEqual([200, ['Desayunos', 'Shakes']])
+  })
+
+  describe('🔴 por HTTP: la carta de una salida dice de qué hora es, para que la tienda la compare con su oferta', () => {
+    const LAS_9 = a('09:00').toISOString()
+    const LAS_18 = a('18:00').toISOString()
+    /** Una clase de 8:00 a 9:00 con su reserva: la hora y lo que trae su carta, y la hora de su oferta. */
+    const otraClase = async () => {
+      const sesion = await m.clase(a('08:00'))
+      const { confirmationCode } = await m.reserva(sesion, { customerId: ana.id })
+      const suCarta = async () => {
+        const { data } = (await carta(`?salida=${confirmationCode}`)).body
+        return [data.salida, categorias(data)]
+      }
+      const suOferta = async () =>
+        (await conSesion(request(app).get(`/venues/${m.slug}/ordering/salida/${confirmationCode}`), ana.sesion)).body.data.salida
+      return { sesion, suCarta, suOferta }
+    }
+
+    it('la misma que su oferta; si el estudio mueve la clase, cambian las dos juntas; sin `?salida=`, la carta no trae el campo', async () => {
+      const { sesion, suCarta, suOferta } = await otraClase()
+      expect([await suCarta(), await suOferta()]).toEqual([[LAS_9, ['Desayunos', 'Shakes']], LAS_9])
+      await m.mover(sesion, a('17:00'))
+      expect([await suCarta(), await suOferta()]).toEqual([[LAS_18, ['Shakes']], LAS_18])
+      expect((await carta('')).body.data).not.toHaveProperty('salida')
+    })
+
+    it('la mueven mientras se arma la carta → dice la hora de ESA carta, no la nueva', async () => {
+      const { sesion, suCarta } = await otraClase()
+      const leer = oferta.leerSuSalida
+      const espia = jest.spyOn(oferta, 'leerSuSalida').mockImplementationOnce(async (...args) => {
+        const antes = await leer(...args)
+        await m.mover(sesion, a('17:00'))
+        return antes
+      })
+      expect(await suCarta()).toEqual([LAS_9, ['Desayunos', 'Shakes']])
+      espia.mockRestore()
+      expect(await suCarta()).toEqual([LAS_18, ['Shakes']])
+    })
   })
 
   it('🔴 sin sesión → 401; reserva ajena o inexistente → 404; nunca la carta ni el precio de ahora', async () => {

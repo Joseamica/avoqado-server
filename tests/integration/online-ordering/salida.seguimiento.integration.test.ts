@@ -66,7 +66,7 @@ import prisma from '@/utils/prismaClient'
 import logger from '@/config/logger'
 import { cancelClassSession } from '@/services/dashboard/classSession.dashboard.service'
 import { attachCustomerToOrder, payCashOrder } from '@/services/mobile/order.mobile.service'
-import { seguimientoPorToken } from '@/services/online-ordering/alLlegar/cancelar.service'
+import { cancelarDesdeSeguimiento, seguimientoPorToken } from '@/services/online-ordering/alLlegar/cancelar.service'
 import { yaLlego } from '@/services/online-ordering/alLlegar/yaLlego.service'
 import { listFolios } from '@/services/online-ordering/folios.service'
 import { ajustarSalidas } from '@/services/online-ordering/salida/ajustarSalidas'
@@ -74,7 +74,7 @@ import * as proyeccion from '@/services/online-ordering/salida/proyeccion'
 import { markOnlineOrderDelivered } from '@/services/online-ordering/transitions.service'
 import { getCustomerPortal, listarMisPedidos } from '@/services/public/customerPortal.public.service'
 import { addCustomerToOrder } from '@/services/tpv/order.tpv.service'
-import { ADMITE_SALIDAS, a, mundoDeSalida } from './salida.mundo'
+import { ADMITE_SALIDAS, TZ, a, mundoDeSalida } from './salida.mundo'
 
 jest.setTimeout(60_000)
 
@@ -128,12 +128,33 @@ describe('Shake al salir: lo que ve la clienta (integración, base real)', () =>
     it('un guardado normal, y su folio: sin el campo `salida` y con el plazo de siempre', async () => {
       const g = await normal()
       const antes = await seguir(g)
-      expect(Object.keys(antes)).toEqual(['folio', 'status', 'valeHasta', 'abrimos', 'total', 'lines'])
+      expect(Object.keys(antes)).toEqual(['folio', 'status', 'valeHasta', 'abrimos', 'total', 'lines', 'venueTimezone'])
       expect(antes.valeHasta).toBe(g.valeHasta.toISOString())
       await llega(g)
       const folio = await seguir(g)
       expect(folio).toMatchObject({ orderNumber: g.folio, acceptDeadlineAt: a('08:25').toISOString() })
       expect(folio).not.toHaveProperty('salida')
+    })
+
+    it('🔴 dice la zona del negocio: el guardado normal y el de salida, lo que contesta cancelar y, como siempre, la cuenta', async () => {
+      const [sueltos, deSalida] = [
+        [await normal(), await normal()],
+        [await pedido(), await pedido()],
+      ]
+      const venueTimezone = 'America/Tijuana'
+      await prisma.venue.update({ where: { id: m.venueId }, data: { timezone: venueTimezone } })
+      try {
+        for (const [seCancela, llegaria] of [sueltos, deSalida]) {
+          expect(await seguir(seCancela)).toMatchObject({ folio: seCancela.folio, venueTimezone })
+          expect(await cancelarDesdeSeguimiento(m.venueId, seCancela.trackingToken, a('06:00'))).toMatchObject({
+            guardado: { folio: seCancela.folio, status: 'CANCELADO', venueTimezone },
+          })
+          await llega(llegaria)
+          expect(await seguir(llegaria)).toMatchObject({ orderNumber: llegaria.folio, venueTimezone })
+        }
+      } finally {
+        await prisma.venue.update({ where: { id: m.venueId }, data: { timezone: TZ } })
+      }
     })
 
     it('🔴 movieron la clase: dice la hora nueva sin que corra ningún trabajo, guardado y ya como folio', async () => {
