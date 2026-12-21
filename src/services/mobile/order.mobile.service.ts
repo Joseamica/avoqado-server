@@ -5535,9 +5535,16 @@ export async function splitOrderItemsInTransaction(
     },
   })
   if (!source) throw new NotFoundError('Order not found')
-  // R7-1: un resto de descuento que sólo vive en la cabecera se congela en su fila antes de leerlas; esa fila no se sabe partir y
-  // `sePuedePartir` rechaza con su texto (sin esto, la separación no cuadraba al centavo y pedía «intenta otra vez» sin remedio).
-  await conservarDescuentoHistorico(tx, source.id, source.discountAmount)
+  // (3) Los descuentos del catálogo de la cuenta, en el orden de los candados (llave → mesa → Discount) y ANTES de leer sus filas
+  // completas: otra mesa con una parte de la misma aplicación mueve la marca `usoContado` bajo ese candado.
+  const referencias = await tx.orderDiscount.findMany({
+    where: { orderId: source.id },
+    select: { discountId: true },
+    orderBy: { id: 'asc' },
+    take: TOPE_DE_FILAS_AL_SEPARAR,
+  })
+  const descuentosDelCatalogo = [...new Set(referencias.map(f => f.discountId).filter((id): id is string => id != null))]
+  if (descuentosDelCatalogo.length > 0) await tomarFilas(tx, venueId, descuentosDelCatalogo)
   // Filas completas: cada parte es una copia ENTERA de su fila (`partirDescuento`, `partirCargo`).
   const filas = await tx.orderDiscount.findMany({ where: { orderId: source.id }, orderBy: { id: 'asc' }, take: TOPE_DE_FILAS_AL_SEPARAR })
   const cargos = await tx.orderServiceCharge.findMany({
@@ -5545,9 +5552,6 @@ export async function splitOrderItemsInTransaction(
     orderBy: { id: 'asc' },
     take: TOPE_DE_FILAS_AL_SEPARAR,
   })
-  // (3) Las filas `Discount` de la cuenta, en el orden de los candados (llave → mesa → Discount).
-  const descuentosDelCatalogo = [...new Set(filas.map(f => f.discountId).filter((id): id is string => id != null))]
-  if (descuentosDelCatalogo.length > 0) await tomarFilas(tx, venueId, descuentosDelCatalogo)
 
   if (source.payLater === true) {
     exigirClientesApartados(clientesApartados, source, 'dividía')
@@ -5574,7 +5578,9 @@ export async function splitOrderItemsInTransaction(
     filas.length > 0
       ? await tx.stampReward.findFirst({ where: { orderDiscountId: { in: filas.map(f => f.id) } }, select: { id: true } })
       : null
-  if (conPremio || filas.some(f => !sePuedePartir(f))) throw new BadRequestError(QUITA_LOS_DESCUENTOS_PARA_SEPARAR)
+  // R7-1: un resto que sólo vive en la cabecera no tiene fila que partir; separarlo no cuadraba y pedía «intenta otra vez» sin remedio.
+  const soloEnLaCabecera = aCentavos(source.discountAmount) > filas.reduce((s, f) => s + aCentavos(f.amount), 0)
+  if (soloEnLaCabecera || conPremio || filas.some(f => !sePuedePartir(f))) throw new BadRequestError(QUITA_LOS_DESCUENTOS_PARA_SEPARAR)
   if (cargos.some(sc => !sc.isAutomatic)) {
     throw new BadRequestError('Quita los cobros por servicio antes de separar la cuenta.')
   }

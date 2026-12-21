@@ -427,8 +427,6 @@ const WRITERS: Record<string, Writer> = {
       'src/services/mobile/loyalty.mobile.service.ts#redeemPointsToOrderInTransaction',
       'src/services/mobile/order.mobile.service.ts#applyOrderDiscountInTransaction',
       'src/services/mobile/order.mobile.service.ts#removeOrderDiscountInTransaction',
-      // hz:cf2c4372:D4 (Task 4): separar congela el resto de cabecera antes de leer las filas; esa fila no se parte y se rechaza.
-      'src/services/mobile/order.mobile.service.ts#splitOrderItemsInTransaction',
       'src/services/promotions/promotion.service.ts#removePromotionFromOrder',
       'src/services/tpv/discount.tpv.service.ts#applyCouponCode',
       'src/services/online-ordering/beneficios.service.ts#aplicarCuponEnTx',

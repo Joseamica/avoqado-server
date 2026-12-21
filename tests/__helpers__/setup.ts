@@ -313,6 +313,8 @@ const prismaMock: any = {
   // entry, `prisma.orderServiceCharge` is undefined and mergeOrders/split/
   // recalculateOrderTotals (which all read/write it) throw.
   orderServiceCharge: createMockModel(),
+  // T-S (hz:cf2c4372:D4): separar una cuenta guarda aquí su desenlace.
+  separacionDeCuenta: createMockModel(),
   // Upsell "¿Algo más?" — este registro es MANUAL: sin la entrada aquí,
   // `prisma.upsellRule` es undefined y cualquier test que lo toque truena.
   upsellRule: createMockModel(),
