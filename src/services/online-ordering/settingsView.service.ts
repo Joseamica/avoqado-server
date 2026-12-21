@@ -66,12 +66,11 @@ export async function settingsView(
         ? await cardOnlineAvailable(usados, prisma, venueId)
         : false
   // D662 parte 2: `autoPauseResumedAt` es interno de la pausa sola; lo que el panel ve es `store.autoPausedAt`.
-  // `cardAlLlegar` sale aparte, como bloque con la marca de la caja (hz:be9ff982:D1): la casilla guardada viaja en `cardAlLlegar.enabled`.
+  // `cardAlLlegar` (el booleano guardado) se queda en `...config` como `cardOnlineNadie`; su marca de la caja sale aparte en `cardLlegada`.
   const {
     lastInboxPollAt,
     lastToPayPollAt,
     lastPaidArrivalPollAt,
-    cardAlLlegar,
     autoPauseResumedAt: _reanudada,
     updatedAt: _guardadoEn,
     version,
@@ -109,12 +108,12 @@ export async function settingsView(
       offeredNow,
     },
     /**
-     * Campo nuevo y opcional (hz:be9ff982:D1): la tarjeta con la caja apagada. `enabled` es la casilla guardada (apagar «al llegar» la deja
-     * en true y sólo deja de ofrecerse); `lastPaidArrivalPollAt` es la última vez que una caja que sabe recibir pagados avisó (prender
-     * exige que sea de los últimos 7 días).
+     * Campo nuevo y opcional (hz:be9ff982:D1): la tarjeta con la caja apagada, como `cardNadie` para `cardOnlineNadie`. `enabled` es la casilla
+     * guardada (la misma de `cardAlLlegar`; apagar «al llegar» la deja en true y sólo deja de ofrecerse) y `lastPaidArrivalPollAt` la última
+     * vez que una caja que sabe recibir pagados avisó (prender exige que sea de los últimos 7 días).
      */
-    cardAlLlegar: {
-      enabled: cardAlLlegar === true,
+    cardLlegada: {
+      enabled: usados.cardAlLlegar === true,
       lastPaidArrivalPollAt: lastPaidArrivalPollAt ? lastPaidArrivalPollAt.toISOString() : null,
     },
     /** Campo nuevo y opcional (§3.9): por qué no se puede PRENDER «al llegar» (sin caja capaz en 7 días), o `null`. */
