@@ -12,6 +12,7 @@ import { abandonCardPayment, createOnlineOrder } from '@/services/online-orderin
 import { clientaDeLaSesion } from '@/services/online-ordering/clientaDeLaSesion'
 import { getAcceptingStatus } from '@/services/online-ordering/presence.service'
 import { admisionAlLlegar } from '@/services/online-ordering/alLlegar/admision'
+import { tarjetaAlLlegar } from '@/services/online-ordering/alLlegar/tarjetaAlLlegar'
 import { cardOnlineAvailable } from '@/services/online-ordering/card/merchant'
 import { storeCreditAvailable } from '@/services/storeCredit/storeCreditTender'
 import { cuentaConBeneficios } from '@/services/online-ordering/cuentaConBeneficios'
@@ -98,6 +99,15 @@ export async function getInfo(req: Request, res: Response) {
         : admision.permitido
           ? { permitido: true, abrimos: admision.abrimos?.toISOString() ?? null, valeHasta: admision.valeHasta.toISOString() }
           : { permitido: false, abrimos: null, valeHasta: null }
+    // hz:be9ff982:D1 (aditivo y opcional): con la caja apagada, ¿se ofrece pagar con tarjeta al pedir? Con qué ventana. `paymentModes.cardOnline`
+    // (la tarjeta de AHORA) no cambia: la tienda decide con las dos. Si la regla falla, la tienda no se cae: sale sin la oferta.
+    const tarjeta = await tarjetaAlLlegar(state, venue.id, row?.timezone || 'America/Mexico_City', now, prisma).catch((error: any) => {
+      logger.warn('[OnlineOrdering] /info sin tarjetaAlLlegar: no se pudo calcular', { venueId: venue.id, error: error?.message })
+      return null
+    })
+    const tarjetaAlLlegarInfo = tarjeta?.permitido
+      ? { valeHasta: tarjeta.valeHasta.toISOString(), abrimos: tarjeta.abrimos?.toISOString() ?? null }
+      : null
     return res.json({
       success: true,
       data: {
@@ -142,6 +152,7 @@ export async function getInfo(req: Request, res: Response) {
         // D16 (aditivo): `false` = ninguna clienta tiene nada de cuenta aquí ⇒ la tienda no invita a «Entrar»; sin el campo, como antes.
         ...(conCuenta === undefined ? {} : { cuentaConBeneficios: conCuenta }),
         alLlegar,
+        tarjetaAlLlegar: tarjetaAlLlegarInfo,
       },
     })
   } catch (error) {

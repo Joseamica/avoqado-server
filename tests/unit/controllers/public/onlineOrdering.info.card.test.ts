@@ -1,4 +1,5 @@
 import { prismaMock } from '@tests/__helpers__/setup'
+import logger from '@/config/logger'
 
 jest.mock('@/services/online-ordering/presence.service', () => ({ __esModule: true, getAcceptingStatus: jest.fn() }))
 
@@ -232,5 +233,106 @@ describe('GET /info alLlegar (pedir sin caja prendida, aditivo)', () => {
     expect((await call()).alLlegar).toBeNull()
     ;(getAcceptingStatus as jest.Mock).mockResolvedValue(state({ ...NADIE, manualPause: true }, 'PAUSED', 'MANUAL_PAUSE'))
     expect((await call()).alLlegar).toEqual({ permitido: false, abrimos: null, valeHasta: null })
+  })
+})
+
+/**
+ * hz:be9ff982:D1 (Task 4): `/info` agrega `tarjetaAlLlegar` (aditivo y opcional) cuando la tienda ofrece pagar con tarjeta al pedir con la
+ * caja apagada. `paymentModes.cardOnline` (la tarjeta de AHORA) no cambia: la tienda decide con las dos qué enseña.
+ */
+describe('GET /info tarjetaAlLlegar (tarjeta con la caja apagada, aditivo)', () => {
+  const dia = { enabled: true, ranges: [{ open: '09:00', close: '21:00' }] }
+  const HORARIO = { monday: dia, tuesday: dia, wednesday: dia, thursday: dia, friday: dia, saturday: dia, sunday: dia }
+  const NADIE = {
+    requiresAcceptance: false,
+    enabled: true,
+    prepareOnArrival: true,
+    cardOnlineNadie: true,
+    cardAlLlegar: true,
+    hours: HORARIO,
+  }
+  /** La caja avisa en «sondeo rápido»: el SQL de pagados dice `hayPagados`; el de la fase 1 (`alLlegar`) siempre dice que sí. */
+  const cajas = (hayPagados: boolean) =>
+    prismaMock.$queryRaw.mockImplementation(((q: any) =>
+      Promise.resolve([{ hay: (Array.isArray(q) ? q.join('') : '').includes('ultimaCapazPagadosAt') ? hayPagados : true }])) as any)
+
+  /** `/info` lee el reloj de verdad: se fija el miércoles 2-dic-2026 a las 12:00 en CDMX (en horario, cierra a las 21:00). */
+  const MEDIODIA = new Date('2026-12-02T18:00:00.000Z')
+  const fijarReloj = (ahora: Date) =>
+    jest.useFakeTimers({ now: ahora, doNotFake: ['nextTick', 'setImmediate', 'setTimeout', 'setInterval', 'queueMicrotask'] })
+  afterEach(() => jest.useRealTimers())
+
+  beforeEach(() => {
+    fijarReloj(MEDIODIA)
+    prismaMock.venue.findUnique.mockResolvedValue({ name: 'Flautas', timezone: 'America/Mexico_City', phone: '5512345678' } as any)
+    prismaMock.onlineOrderingSettings.findUnique.mockResolvedValue({ cardAlertFastPollAt: null } as any)
+    comercio(true)
+    cajas(true)
+  })
+
+  it('tienda sin caja viva, todo prendido y caja capaz de pagados: trae la ventana en ISO; cardOnline y alLlegar quedan como antes', async () => {
+    ;(getAcceptingStatus as jest.Mock).mockResolvedValue(state(NADIE, 'OFFLINE', 'NO_DEVICE'))
+    const d = await call()
+    expect(d.tarjetaAlLlegar).toEqual({ valeHasta: '2026-12-03T03:00:00.000Z', abrimos: null })
+    // La ventana es la misma de «al llegar» (decisión 10: la de la fase 1).
+    expect(d.tarjetaAlLlegar.valeHasta).toBe(d.alLlegar.valeHasta)
+    expect(d.paymentModes).toEqual({ payAtPickup: true, cardOnline: false })
+  })
+
+  it('cerrada de noche: trae `abrimos` (la siguiente apertura) y el cierre de ese día, en ISO', async () => {
+    fijarReloj(new Date('2026-12-03T04:00:00.000Z')) // miércoles 22:00 en CDMX
+    ;(getAcceptingStatus as jest.Mock).mockResolvedValue(state(NADIE, 'CLOSED', 'OUTSIDE_HOURS'))
+    expect((await call()).tarjetaAlLlegar).toEqual({ valeHasta: '2026-12-04T03:00:00.000Z', abrimos: '2026-12-03T15:00:00.000Z' })
+  })
+
+  it('sin caja capaz de pagados: `tarjetaAlLlegar` null y todo lo demás igual que sin la función', async () => {
+    ;(getAcceptingStatus as jest.Mock).mockResolvedValue(state(NADIE, 'OFFLINE', 'NO_DEVICE'))
+    cajas(false)
+    const d = await call()
+    expect(d.tarjetaAlLlegar).toBeNull()
+    expect(d.paymentModes).toEqual({ payAtPickup: true, cardOnline: false })
+    expect(d.alLlegar).toMatchObject({ permitido: true })
+  })
+
+  it('con la casilla apagada: null, y ni mira el teléfono ni las cajas de pagados ni el comercio', async () => {
+    ;(getAcceptingStatus as jest.Mock).mockResolvedValue(state({ ...NADIE, cardAlLlegar: false }, 'OFFLINE', 'NO_DEVICE'))
+    const d = await call()
+    expect(d.tarjetaAlLlegar).toBeNull()
+    const sqls = prismaMock.$queryRaw.mock.calls.map((c: unknown[]) => (Array.isArray(c[0]) ? c[0].join('?') : ''))
+    expect(sqls.some((q: string) => q.includes('ultimaCapazPagadosAt'))).toBe(false)
+    expect(prismaMock.ecommerceMerchant.findMany).not.toHaveBeenCalled()
+  })
+
+  it('un negocio sin teléfono de contacto no la ofrece (la clienta lo necesita para pedir su devolución)', async () => {
+    ;(getAcceptingStatus as jest.Mock).mockResolvedValue(state(NADIE, 'OFFLINE', 'NO_DEVICE'))
+    prismaMock.venue.findUnique.mockResolvedValue({ name: 'Flautas', timezone: 'America/Mexico_City', phone: '  ' } as any)
+    expect((await call()).tarjetaAlLlegar).toBeNull()
+  })
+
+  it('OPEN con la tarjeta de ahora disponible: tarjetaAlLlegar null y cardOnline true (la clienta paga como siempre)', async () => {
+    ;(getAcceptingStatus as jest.Mock).mockResolvedValue(state(NADIE, 'OPEN', null))
+    prismaMock.onlineOrderingSettings.findUnique.mockResolvedValue({ cardAlertFastPollAt: new Date(Date.now() - 30_000) } as any)
+    const d = await call()
+    expect(d.paymentModes.cardOnline).toBe(true)
+    expect(d.tarjetaAlLlegar).toBeNull()
+  })
+
+  it('OPEN sin sondeo rápido: la tarjeta de ahora no se ofrece y la de «al llegar» sí', async () => {
+    ;(getAcceptingStatus as jest.Mock).mockResolvedValue(state(NADIE, 'OPEN', null))
+    const d = await call()
+    expect(d.paymentModes.cardOnline).toBe(false)
+    expect(d.tarjetaAlLlegar).toEqual({ valeHasta: '2026-12-03T03:00:00.000Z', abrimos: null })
+  })
+
+  it('si la regla falla (la base no contesta), `/info` responde igual, sin el campo ofrecido y con un aviso en el log: la tienda no se cae', async () => {
+    ;(getAcceptingStatus as jest.Mock).mockResolvedValue(state(NADIE, 'OFFLINE', 'NO_DEVICE'))
+    prismaMock.$queryRaw.mockImplementation(((q: any) =>
+      (Array.isArray(q) ? q.join('') : '').includes('ultimaCapazPagadosAt')
+        ? Promise.reject(new Error('conexión perdida'))
+        : Promise.resolve([{ hay: true }])) as any)
+    const d = await call()
+    expect(d.status).toBe('OFFLINE')
+    expect(d.tarjetaAlLlegar).toBeNull()
+    expect(logger.warn).toHaveBeenCalledWith(expect.stringContaining('tarjetaAlLlegar'), expect.objectContaining({ venueId: 'v1' }))
   })
 })

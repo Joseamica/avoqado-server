@@ -5,6 +5,7 @@ import { cardMerchantStatus, cardOnlineAvailable } from './card/merchant'
 import { getSettings, getSettingsWithSaved, storeRequirements, type CardAlertBeats } from './settings.service'
 import { NO_ONE_VENUE_TYPES } from './constants'
 import { estadoDeCajas, hayCajaCapazDePagados } from './alLlegar/cajaSignal.service'
+import { tarjetaAlLlegar } from './alLlegar/tarjetaAlLlegar'
 
 /** D661 (D2): los latidos de la caja que avisa, cuando quien llama no los trae (el PUT). Una lectura chica de dos columnas. */
 async function readCardAlertBeats(venueId: string): Promise<CardAlertBeats> {
@@ -39,7 +40,7 @@ export async function settingsView(
     getAcceptingStatus(venueId, leidoEn, settings),
     storeRequirements(venueId),
     cardMerchantStatus(prisma, venueId),
-    prisma.venue.findUnique({ where: { id: venueId }, select: { type: true } }),
+    prisma.venue.findUnique({ where: { id: venueId }, select: { type: true, timezone: true } }),
     proximaHoraLimite(venueId, leidoEn).catch(() => null),
     read?.cardAlerts ?? readCardAlertBeats(venueId),
     // D661 (D2): la MISMA regla de `/info` y del borrador (una sola definición), sólo en «Nadie».
@@ -77,6 +78,21 @@ export async function settingsView(
       : usados.requiresAcceptance === false
         ? await cardOnlineAvailable(usados, prisma, venueId)
         : false
+  // hz:be9ff982:D1 (Ruling 1): ¿la tienda ofrece la tarjeta con la caja apagada AHORA? La MISMA regla que `/info` y el borrador, con el estado y los
+  // ajustes de esta foto. Si falla, la vista de ajustes no se cae: `false` («no se ofrece ahora») y un aviso en el log.
+  const ofrecidaAlLlegar = await tarjetaAlLlegar(state, venueId, venue?.timezone || 'America/Mexico_City', leidoEn, prisma).then(
+    r => r.permitido,
+    error => {
+      logger.warn(
+        '[OnlineOrdering] no se pudo medir si se ofrece la tarjeta con la caja apagada; la vista de ajustes sigue con offeredNow en false',
+        {
+          venueId,
+          error: error instanceof Error ? error.message : String(error),
+        },
+      )
+      return false
+    },
+  )
   // D662 parte 2: `autoPauseResumedAt` es interno de la pausa sola; lo que el panel ve es `store.autoPausedAt`.
   // `cardAlLlegar` (el booleano guardado) se queda en `...config` como `cardOnlineNadie`; lo de la caja (`cajaCapaz`) sale aparte en `cardLlegada`.
   const { lastInboxPollAt, lastToPayPollAt, autoPauseResumedAt: _reanudada, updatedAt: _guardadoEn, version, ...config } = usados
@@ -115,10 +131,12 @@ export async function settingsView(
      * Campo nuevo y opcional (hz:be9ff982:D1): la tarjeta con la caja apagada, como `cardNadie` para `cardOnlineNadie`. `enabled` es la casilla
      * guardada (la misma de `cardAlLlegar`; apagar «al llegar» la deja en true y sólo deja de ofrecerse) y `cajaCapaz` dice si hay una caja
      * capaz de pagados vigente (`hayCajaCapazDePagados`: la señal por aparato y persona; prender la casilla exige que la haya).
+     * `offeredNow` dice si la tienda la ofrece en este momento (`tarjetaAlLlegar(...).permitido`), como `cardNadie.offeredNow`.
      */
     cardLlegada: {
       enabled: usados.cardAlLlegar === true,
       cajaCapaz: cajaCapazDePagados,
+      offeredNow: ofrecidaAlLlegar,
     },
     /** Campo nuevo y opcional (§3.9): por qué no se puede PRENDER «al llegar» (sin caja capaz en 7 días), o `null`. */
     alLlegarBloqueo: cajas.hayCapaz ? null : ('NO_AL_LLEGAR_DEVICE' as const),

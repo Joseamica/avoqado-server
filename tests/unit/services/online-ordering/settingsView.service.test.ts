@@ -20,8 +20,15 @@ jest.mock('@/services/online-ordering/alLlegar/cajaSignal.service', () => ({
   hayCajaCapazDePagados: jest.fn(async () => false),
 }))
 
+// La regla de ofrecer la tarjeta con la caja apagada se prueba aparte (`alLlegar/tarjetaAlLlegar.test.ts`); aquí sólo su respuesta.
+jest.mock('@/services/online-ordering/alLlegar/tarjetaAlLlegar', () => ({
+  __esModule: true,
+  tarjetaAlLlegar: jest.fn(async () => ({ permitido: false, motivo: 'APAGADO' })),
+}))
+
 import { getSettings, getSettingsWithSaved } from '@/services/online-ordering/settings.service'
 import { hayCajaCapazDePagados } from '@/services/online-ordering/alLlegar/cajaSignal.service'
+import { tarjetaAlLlegar } from '@/services/online-ordering/alLlegar/tarjetaAlLlegar'
 import { settingsView } from '@/services/online-ordering/settingsView.service'
 import { settingsPatchBody } from '@/schemas/online-ordering.schema'
 
@@ -297,27 +304,28 @@ describe('settingsView: cardAlLlegar y cardLlegada (hz:be9ff982:D1)', () => {
     prismaMock.ecommerceMerchant.findMany.mockResolvedValue([])
     prismaMock.$queryRaw.mockResolvedValue([{ hay: true }] as any)
     ;(hayCajaCapazDePagados as jest.Mock).mockReset().mockResolvedValue(false)
+    ;(tarjetaAlLlegar as jest.Mock).mockReset().mockResolvedValue({ permitido: false, motivo: 'APAGADO' })
   })
 
   it('apagada y sin caja capaz: el booleano en false y cardLlegada { enabled: false, cajaCapaz: false }', async () => {
     ;(getSettings as jest.Mock).mockResolvedValue({ ...SETTINGS, cardAlLlegar: false })
     const v = await settingsView('v1')
     expect(v.cardAlLlegar).toBe(false)
-    expect(v.cardLlegada).toEqual({ enabled: false, cajaCapaz: false })
+    expect(v.cardLlegada).toEqual({ enabled: false, cajaCapaz: false, offeredNow: false })
   })
 
-  it('prendida y con caja capaz: el booleano en true y cardLlegada { enabled: true, cajaCapaz: true } (sin offeredNow: lo agrega la tarea 4)', async () => {
+  it('prendida y con caja capaz: el booleano en true y cardLlegada { enabled: true, cajaCapaz: true, offeredNow: false } (la regla de ofrecer dice que no)', async () => {
     ;(hayCajaCapazDePagados as jest.Mock).mockResolvedValue(true)
     ;(getSettings as jest.Mock).mockResolvedValue({ ...SETTINGS, prepareOnArrival: false, cardAlLlegar: true })
     const v = await settingsView('v1')
     // Apagar «al llegar» deja la casilla guardada en true: la vista la sigue diciendo.
     expect(v.cardAlLlegar).toBe(true)
-    expect(v.cardLlegada).toEqual({ enabled: true, cajaCapaz: true })
+    expect(v.cardLlegada).toEqual({ enabled: true, cajaCapaz: true, offeredNow: false })
     expect(hayCajaCapazDePagados).toHaveBeenCalledWith('v1', expect.any(Date), expect.anything())
   })
 
   it('una fila anterior a la columna (sin el campo) sale apagada en cardLlegada', async () => {
-    expect((await settingsView('v1')).cardLlegada).toEqual({ enabled: false, cajaCapaz: false })
+    expect((await settingsView('v1')).cardLlegada).toEqual({ enabled: false, cajaCapaz: false, offeredNow: false })
   })
 
   it('si leer la señal de la caja falla, la vista no se cae: cajaCapaz false y un logger.warn', async () => {
@@ -338,5 +346,42 @@ describe('settingsView: cardAlLlegar y cardLlegada (hz:be9ff982:D1)', () => {
     const v = await settingsView('v1')
     expect(v).not.toHaveProperty('cajaCapaz')
     expect(Object.keys(v).filter(k => /^lastPaid/.test(k))).toEqual([])
+  })
+
+  // hz:be9ff982:D1 (Task 4, Ruling 1): `offeredNow` = `tarjetaAlLlegar(...).permitido` AHORA, para que el panel diga si la tienda la ofrece en este momento.
+  it('offeredNow: lo que dice la regla de ofrecer (true si permite), evaluada con el estado de la tienda, su zona y la hora de la lectura', async () => {
+    const { getAcceptingStatus } = jest.requireMock('@/services/online-ordering/presence.service')
+    const estado = { status: 'OFFLINE', reason: 'NO_DEVICE', config: { cardAlLlegar: true } }
+    ;(getAcceptingStatus as jest.Mock).mockResolvedValueOnce(estado)
+    prismaMock.venue.findUnique.mockResolvedValue({ type: 'CLOTHING', timezone: 'America/Monterrey' } as any)
+    ;(getSettings as jest.Mock).mockResolvedValue({ ...SETTINGS, cardAlLlegar: true })
+    ;(tarjetaAlLlegar as jest.Mock).mockResolvedValue({ permitido: true, valeHasta: new Date(), abrimos: null })
+    const v = await settingsView('v1')
+    expect(v.cardLlegada.offeredNow).toBe(true)
+    expect(tarjetaAlLlegar).toHaveBeenCalledWith(estado, 'v1', 'America/Monterrey', expect.any(Date), expect.anything())
+  })
+
+  it('offeredNow false cuando la regla no permite (cualquier motivo)', async () => {
+    ;(getSettings as jest.Mock).mockResolvedValue({ ...SETTINGS, cardAlLlegar: true })
+    ;(tarjetaAlLlegar as jest.Mock).mockResolvedValue({ permitido: false, motivo: 'SIN_CAJA_CAPAZ' })
+    expect((await settingsView('v1')).cardLlegada.offeredNow).toBe(false)
+  })
+
+  it('sin zona del negocio usa la de México, como /info', async () => {
+    prismaMock.venue.findUnique.mockResolvedValue({ type: 'CLOTHING' } as any)
+    await settingsView('v1')
+    expect(tarjetaAlLlegar).toHaveBeenCalledWith(expect.anything(), 'v1', 'America/Mexico_City', expect.any(Date), expect.anything())
+  })
+
+  it('si la regla falla, la vista no se cae: offeredNow false, el resto de cardLlegada intacto y un logger.warn', async () => {
+    ;(hayCajaCapazDePagados as jest.Mock).mockResolvedValue(true)
+    ;(getSettings as jest.Mock).mockResolvedValue({ ...SETTINGS, cardAlLlegar: true })
+    ;(tarjetaAlLlegar as jest.Mock).mockRejectedValue(new Error('conexión perdida'))
+    const v = await settingsView('v1')
+    expect(v.cardLlegada).toEqual({ enabled: true, cajaCapaz: true, offeredNow: false })
+    expect(logger.warn).toHaveBeenCalledWith(
+      expect.stringContaining('tarjeta con la caja apagada'),
+      expect.objectContaining({ venueId: 'v1' }),
+    )
   })
 })
