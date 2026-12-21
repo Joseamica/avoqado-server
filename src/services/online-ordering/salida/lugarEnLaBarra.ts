@@ -1,19 +1,27 @@
-import { Prisma } from '@prisma/client'
+import { Prisma, type OnlineOrderStatus } from '@prisma/client'
+import { FOLIO_CERRADO } from '@/services/shared/cuentaCancelada'
 import { utcTs } from '@/utils/sqlDates'
-import { OPEN_ONLINE_STATUSES, SALIDA_VENTANA_MIN } from '../constants'
+import { OPEN_ONLINE_STATUSES, SALIDA_VENTANA_MIN, VENTANA_DE_CERRADOS_MS } from '../constants'
 
 const VENTANA_MS = SALIDA_VENTANA_MIN * 60_000
 /** Lo ya entregado sigue contando un día: esa pieza sí se preparó para esa salida. */
 const ENTREGADO_CUENTA_MS = 24 * 3_600_000
 
-/** Un valor por estado y no un arreglo: con el arreglo Postgres no estima cuántos hay y recorre todo el historial. */
-const ABIERTOS = Prisma.join(OPEN_ONLINE_STATUSES.map(s => Prisma.sql`${s}::"OnlineOrderStatus"`))
+/**
+ * Un valor por estado y no un arreglo: con el arreglo Postgres no estima cuántos hay y recorre todo el historial. Y escritos en el SQL
+ * (son constantes de aquí) y no como parámetros, que se convierten a su tipo otra vez en cada fila.
+ */
+const unoPorUno = (estados: OnlineOrderStatus[]) => Prisma.raw(estados.map(s => `'${s}'`).join(', '))
+const ABIERTOS = unoPorUno(OPEN_ONLINE_STATUSES)
+const CERRADOS = unoPorUno(FOLIO_CERRADO)
+
 /**
  * Los pedidos de salida del negocio que siguen vivos, en SQL, con las columnas que se pidan de `g`:
  * - los guardados que nadie ha abierto y no han vencido (lo mismo que dice `guardadoVivoWhere`);
  * - los que ya son folio, sean de cuando sean, con el pedido abierto (o en lo que diga `ademas`) y la cuenta sin anular ni devolver
  *   completa. Una venta devuelta conserva su `PAID` (`summarizeRefunds`): se ve en el neto de la VENTA, sin la propina (la barra se la
- *   puede quedar, y devolver sólo la propina no devuelve el pedido). Un abono devuelto deja la cuenta por pagar, así que sigue viva.
+ *   puede quedar, y devolver sólo la propina no devuelve el pedido). Un abono devuelto deja la cuenta por pagar, así que sigue viva;
+ * - y el folio cerrado que un cobro tardío todavía revive (`syncPaidClosedFolios`, su misma ventana): el cierre normal anula su cuenta.
  */
 const pedidosVivos = (venueId: string, now: Date, columnas: Prisma.Sql, ademas: Prisma.Sql = Prisma.empty) => Prisma.sql`
       SELECT ${columnas} FROM "OnlineOrderGuardado" g
@@ -23,7 +31,8 @@ const pedidosVivos = (venueId: string, now: Date, columnas: Prisma.Sql, ademas: 
       JOIN "OnlineOrder" oo ON oo."orderId" = g."orderId" AND oo."venueId" = ${venueId}
       JOIN "Order" o ON o.id = oo."orderId" AND o."venueId" = ${venueId}
       WHERE g."venueId" = ${venueId} AND g."salidaDeReservaId" IS NOT NULL AND g.status = 'LLEGO'
-        AND (oo.status IN (${ABIERTOS}) ${ademas})
+        AND (oo.status IN (${ABIERTOS}) ${ademas} OR (oo.status IN (${CERRADOS}) AND NOT oo."requiresAcceptance"
+          AND oo."updatedAt" >= ${utcTs(new Date(now.getTime() - VENTANA_DE_CERRADOS_MS))}))
         AND oo."refundedAt" IS NULL AND o.status NOT IN ('CANCELLED', 'DELETED')
         AND NOT (o."paymentStatus" IN ('PAID', 'REFUNDED') AND EXISTS (
           SELECT 1 FROM "Payment" p WHERE p."orderId" = o.id AND p."venueId" = ${venueId} AND p.status = 'COMPLETED'

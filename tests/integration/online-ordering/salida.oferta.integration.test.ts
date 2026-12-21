@@ -365,7 +365,7 @@ describe('Shake al salir: la oferta y el lugar en la barra (integración, base r
       const cancelado = await apuntar(r.id)
       await prisma.onlineOrderGuardado.update({ where: { id: cancelado.id }, data: { status: 'CANCELADO_POR_CLIENTA' } })
       await apuntar(r.id, { valeHasta: AHORA })
-      await llegar(await apuntar(r.id), { estado: 'EXPIRED' })
+      await llegar(await apuntar(r.id), { estado: 'EXPIRED', cuenta: 'CANCELLED' })
       await llegar(await apuntar(r.id), { estado: 'COMPLETED', completedAt: a('05:00') })
       await apuntar(r.id, { customerId: await m.clienta() })
       expect(await preguntar(r.confirmationCode)).toMatchObject({ permitido: true })
@@ -502,7 +502,9 @@ describe('Shake al salir: la oferta y el lugar en la barra (integración, base r
       ],
       ['devuelto completo, entregado', 0, { estado: 'COMPLETED', cobro: 'PAID', pagos: [100, -100], completedAt: AHORA }],
       ['cerrado como «Devuelto»', 0, { estado: 'COMPLETED', cobro: 'PAID', completedAt: AHORA, refundedAt: AHORA }],
-      ['vencido', 0, { estado: 'EXPIRED' }],
+      ['vencido', 0, { estado: 'EXPIRED', cuenta: 'CANCELLED' }],
+      ['vencido con su abono devuelto (la caja todavía lo puede cobrar)', 1, { estado: 'EXPIRED', cobro: 'PARTIAL', pagos: [40, -40] }],
+      ['vencido, cobrado tarde y devuelto completo', 0, { estado: 'EXPIRED', cobro: 'PAID', pagos: [100, -100] }],
       ['cancelado por ella', 0, { estado: 'CANCELLED_BY_CUSTOMER', cuenta: 'CANCELLED' }],
       ['cancelado por la caja', 0, { estado: 'CANCELLED_BY_STAFF', cuenta: 'CANCELLED' }],
       ['con la cuenta anulada y el pedido todavía sin enterarse', 0, { estado: 'ACCEPTED', cuenta: 'CANCELLED' }],

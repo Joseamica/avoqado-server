@@ -59,11 +59,14 @@ import { issueRefund } from '@/services/dashboard/refund.dashboard.service'
 import { payCashOrder } from '@/services/mobile/order.mobile.service'
 import * as candados from '@/services/online-ordering/alLlegar/tomarGuardado'
 import { yaLlego } from '@/services/online-ordering/alLlegar/yaLlego.service'
-import { listFolios } from '@/services/online-ordering/folios.service'
+import { listFolios, syncPaidClosedFolios } from '@/services/online-ordering/folios.service'
 import { notifyOrderEvent } from '@/services/online-ordering/notifications.service'
 import * as orderNumber from '@/services/online-ordering/orderNumber'
-import { pickOrderNumber } from '@/services/online-ordering/order.service'
+import { createOnlineOrder, pickOrderNumber } from '@/services/online-ordering/order.service'
 import { ajustarSalidas } from '@/services/online-ordering/salida/ajustarSalidas'
+import { pedidoVivoDeLaSalida, piezasEnLaVentana } from '@/services/online-ordering/salida/lugarEnLaBarra'
+import { ofertaPublicaDeSalida } from '@/services/online-ordering/salida/oferta'
+import { cancelOnlineOrderByStaff } from '@/services/online-ordering/transitions.service'
 import type { ReadCandidates } from '@/services/online-ordering/types'
 import { aTiempo, aparcarLaSiguienteTransaccion, cruzar, enEspera } from '@tests/__helpers__/candadosDePostgres'
 import { ADMITE_SALIDAS, H, a, abierta, mundoDeSalida } from './salida.mundo'
@@ -358,6 +361,101 @@ describe('Shake al salir: ajustarSalidas (integración, base real)', () => {
       })
       expect([await folioDe(abono.orderId), await folioDe(enCurso.orderId)]).toEqual(antes)
       expect((await enLaCaja('08:26')).porPagar.sort()).toEqual([abono.orderId, enCurso.orderId].sort())
+    })
+
+    describe('ya cerrado, y ella quiere pedir otro para la misma salida (las 19:00)', () => {
+      /** Como la tienda: lo que se le ofrece a ella a esa hora, y pedir una pieza. */
+      const oferta = (codigo: string, hora: string) =>
+        ofertaPublicaDeSalida({ venueId: m.venueId, codigo, customerId: ana.id, now: a(hora) })
+      const pedir = (salidaCodigo: string, hora: string) =>
+        createOnlineOrder(
+          {
+            venueId: m.venueId,
+            idempotencyKey: randomUUID(),
+            items: [{ productId: shake, quantity: 1 }],
+            paymentMode: 'PAY_AT_PICKUP',
+            expectedTotal: '100.00',
+            customer: { name: 'Clienta ITEST' },
+            customerId: ana.id,
+            verifiedPhone: ana.telefono,
+            modalidad: 'AL_LLEGAR',
+            salidaCodigo,
+            salidaVista: a('19:00').toISOString(),
+            now: a(hora),
+          } as any,
+          { assertCanCreate: async () => {} },
+        ) as Promise<{ trackingToken: string; orderNumber: string }>
+      const piezas = (now: Date) => piezasEnLaVentana(prisma, { venueId: m.venueId, salida: a('19:00'), now })
+      /** Pidió a las 6:00 y llegó a las 7:55: su plazo son las 19:30, o las 8:25 si la barra no alcanza a las 19:00. */
+      const deLaTarde = async () => {
+        const r = await reserva(await clase(a('18:00')), { customerId: ana.id })
+        const { trackingToken, orderNumber: folio } = await pedir(r.confirmationCode, '06:00')
+        const g = await prisma.onlineOrderGuardado.findUniqueOrThrow({ where: { trackingToken } })
+        const { orderId } = await yaLlego({ venueId: m.venueId, guardadoId: g.id, staffId: m.staffId!, now: a('07:55') })
+        return { r, orderId: orderId!, pedido: { trackingToken, folio } }
+      }
+      const abonoDevuelto = async (orderId: string) => {
+        const { paymentId } = await cobrar(orderId, 5_000)
+        await issueRefund({ venueId: m.venueId, paymentId, amount: 5_000, reason: 'RETURNED_GOODS', staffId: m.staffId! })
+      }
+      /** El dueño guarda un horario que no llega a las 19:00, el trabajo vence el folio y luego lo corrige. */
+      const venceYLoCorrigen = async () => {
+        await m.ajustar({ hours: abierta('07:00', '12:00') })
+        expect(await pasada('08:25')).toBe(1)
+        await m.ajustar(ADMITE_SALIDAS)
+      }
+
+      it('🔴 con su abono devuelto, la cuenta sigue abierta → es SU pedido y ocupa su lugar; la caja lo cobra, revive y sigue siendo uno', async () => {
+        const { r, orderId, pedido } = await deLaTarde()
+        await abonoDevuelto(orderId)
+        await venceYLoCorrigen()
+        expect(await folioDe(orderId)).toMatchObject({ status: 'EXPIRED', order: { status: 'PENDING', paymentStatus: 'PARTIAL' } })
+
+        const sigueSiendoUno = async (hora: string) => {
+          expect(await oferta(r.confirmationCode, hora)).toEqual({ permitido: false, motivo: 'YA_PEDISTE', pedido })
+          await expect(pedir(r.confirmationCode, hora)).rejects.toMatchObject({ code: 'SALIDA_YA_PEDISTE', details: pedido })
+          expect(await piezas(a(hora))).toBe(1)
+          expect(await prisma.onlineOrderGuardado.count({ where: { venueId: m.venueId } })).toBe(1)
+        }
+        await sigueSiendoUno('08:30')
+        await cobrar(orderId)
+        await sigueSiendoUno('08:31')
+        await enLaCaja('08:32')
+        expect(await folioDe(orderId)).toMatchObject({ status: 'ACCEPTED', order: { paymentStatus: 'PAID' } })
+        await sigueSiendoUno('08:33')
+      })
+
+      it.each<[string, (orderId: string) => Promise<unknown>]>([
+        ['venció sin un peso', venceYLoCorrigen],
+        [
+          'la caja lo canceló con «Cancelar folio»',
+          orderId => cancelOnlineOrderByStaff({ venueId: m.venueId, orderId, staffId: m.staffId!, now: a('08:25') }),
+        ],
+      ])('%s: su cuenta quedó anulada → lugar libre, y pide otro', async (_caso, cerrar) => {
+        const { r, orderId } = await deLaTarde()
+        await cerrar(orderId)
+        expect(await folioDe(orderId)).toMatchObject({ status: expect.stringMatching(/EXPIRED|CANCELLED/), order: { status: 'CANCELLED' } })
+        expect(await piezas(a('08:30'))).toBe(0)
+        expect(await oferta(r.confirmationCode, '08:30')).toMatchObject({ permitido: true, libres: 6 })
+        const otro = await pedir(r.confirmationCode, '08:30')
+        expect(await oferta(r.confirmationCode, '08:31')).toMatchObject({ pedido: { folio: otro.orderNumber } })
+        expect(await piezas(a('08:31'))).toBe(1)
+      })
+
+      it('cuenta mientras el barrido lo puede revivir: a los 7 días sin moverse todavía; un instante después, ni revive ni ocupa', async () => {
+        const { r, orderId, pedido } = await deLaTarde()
+        await abonoDevuelto(orderId)
+        await venceYLoCorrigen()
+        await cobrar(orderId)
+        const limite = new Date((await folioDe(orderId)).updatedAt.getTime() + 7 * 24 * H)
+        const alas = async (now: Date) => ({
+          piezas: await piezas(now),
+          suyo: await pedidoVivoDeLaSalida(prisma, { venueId: m.venueId, reservaDeHoyId: r.id, customerId: ana.id, now }),
+          revividos: await syncPaidClosedFolios({ venueId: m.venueId }, () => now),
+        })
+        expect(await alas(new Date(limite.getTime() + 1))).toEqual({ piezas: 0, suyo: null, revividos: 0 })
+        expect(await alas(limite)).toEqual({ piezas: 1, suyo: pedido, revividos: 1 })
+      })
     })
   })
 

@@ -206,6 +206,16 @@ export const foliosPorPagarWhere = (venueId: string) => ({
 export const NO_ES_FOLIO_POR_PAGAR = {
   NOT: { onlineOrder: { is: { requiresAcceptance: false, status: OnlineOrderStatus.PENDING_ACCEPTANCE } } },
 }
+/**
+ * R4 (regla de capacidad): `syncPaidClosedFolios` sólo mira lo cerrado en esta ventana. La fecha es `updatedAt` (índice
+ * `[requiresAcceptance, status, updatedAt]`): la escribe el cierre y la renuevan (S9 v5, B2: `renovarRecuperacionDeFolioEnTx`) el
+ * dinero que entra (la nota de los 7 escritores), la reapertura (la conciliación) y el recálculo que deja saldada una cuenta `WEB` sin
+ * dinero nuevo. El cierre vive en tres columnas (`expiredAt`, `cancelledAt`, `rejectedAt`) y un solo índice no las cubre.
+ * ponytail (R13): la ventana cuenta desde el último dinero, reapertura o saldo; para perder una revivida el SERVIDOR tendría que pasar
+ * una semana sin el trabajo de cada 30 s, sin la bandeja y sin la lista de folios. Si hace falta, leer sin ventana con un cursor durable.
+ * Shake al salir (hz:a5bfc2b4:D1): la misma ventana dice cuánto sigue ocupando su salida un folio cerrado (`lugarEnLaBarra.ts`).
+ */
+export const VENTANA_DE_CERRADOS_MS = 7 * 24 * 3_600_000
 /** Tienda híbrida (R23): un folio vence a los 30 min o al cierre de la franja vigente, lo que pase primero. */
 export const FOLIO_TIMEOUT_MINUTES = 30
 /**

@@ -24,6 +24,7 @@ import {
   SYNC_BATCH_SIZE,
   TO_PAY_FAST_POLL_SECONDS,
   TO_PAY_SLOW_POLL_SECONDS,
+  VENTANA_DE_CERRADOS_MS,
   apartadosNadieWhere,
   borradoresNadieWhere,
   foliosPorPagarWhere,
@@ -58,15 +59,6 @@ import type { ReadCandidates, Reloj } from './types'
  */
 const CUENTA_VIVA: Prisma.OrderWhereInput = { status: { notIn: [OrderStatus.CANCELLED, OrderStatus.DELETED] } }
 
-/**
- * R4 (regla de capacidad): `syncPaidClosedFolios` sólo mira lo cerrado en esta ventana. La fecha es `updatedAt` (índice
- * `[requiresAcceptance, status, updatedAt]`): la escribe el cierre y la renuevan (S9 v5, B2: `renovarRecuperacionDeFolioEnTx`) el
- * dinero que entra (la nota de los 7 escritores), la reapertura (la conciliación) y el recálculo que deja saldada una cuenta `WEB` sin
- * dinero nuevo. El cierre vive en tres columnas (`expiredAt`, `cancelledAt`, `rejectedAt`) y un solo índice no las cubre.
- * ponytail (R13): la ventana cuenta desde el último dinero, reapertura o saldo; para perder una revivida el SERVIDOR tendría que pasar
- * una semana sin el trabajo de cada 30 s, sin la bandeja y sin la lista de folios. Si hace falta, leer sin ventana con un cursor durable.
- */
-const VENTANA_DE_CERRADOS_MS = 7 * 24 * 3_600_000
 /** R13 (S9 v5): páginas de `SYNC_BATCH_SIZE` que `syncPaidClosedFolios` lee por pasada, con su cursor por `id`. */
 const PAGINAS_DE_CERRADOS = 10
 
