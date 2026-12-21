@@ -254,7 +254,7 @@ function anotarPosSinAparato(req: Request, res: Response): void {
  * Hace el registro. Se llama cuando la respuesta ya se envió.
  * Nunca lanza: cualquier error se traga y se registra.
  */
-function registerFromRequest(req: Request, res: Response, llego: Date): void {
+function registerFromRequest(req: Request, res: Response, llego: number): void {
   try {
     const identity = readDeviceIdentityFromRequest(req)
     if (!identity) {
@@ -278,7 +278,8 @@ function registerFromRequest(req: Request, res: Response, llego: Date): void {
     // El debounce se evalúa AQUÍ y no al entrar: si marcáramos la ventana antes de
     // saber si hay authContext, un endpoint público quemaría el turno del dispositivo
     // y retrasaría su registro real hasta 60s.
-    if (!shouldWrite(`${venueId}:${identity.deviceUid}`, Date.now())) return
+    // La ventana y la hora que se escribe cuentan desde que LLEGÓ: así una petición vieja que termina tarde nunca regresa la fecha.
+    if (!shouldWrite(`${venueId}:${identity.deviceUid}`, llego)) return
 
     // `registerDeviceSeen` está escrito para no lanzar nunca, pero el .catch queda como
     // cinturón: una promesa rechazada sin manejar tumbaría el proceso en Node.
@@ -286,9 +287,9 @@ function registerFromRequest(req: Request, res: Response, llego: Date): void {
       venueId,
       staffId,
       identity,
-      // La hora en que LLEGÓ, no en la que terminó: una consulta lenta de la sucursal anterior que contesta después de cambiarse
-      // no puede quedar como la última que usó el aparato (hz:23ae0a89:D1).
-      vistoEn: llego,
+      // Una consulta lenta de la sucursal anterior que contesta después de cambiarse no puede quedar como la última que usó el
+      // aparato: de aquí sale a cuál entra (hz:23ae0a89:D1).
+      vistoEn: new Date(llego),
     }).catch(error => {
       logger.error('[DEVICE REGISTRY] Error no esperado en registro de dispositivo (no bloqueante)', error)
     })
@@ -303,7 +304,7 @@ function registerFromRequest(req: Request, res: Response, llego: Date): void {
  */
 export function registerDeviceMiddleware(req: Request, res: Response, next: NextFunction): void {
   try {
-    const llego = new Date()
+    const llego = Date.now()
     res.on('finish', () => registerFromRequest(req, res, llego))
     // Abortada (sin `finish`): sólo la observación del POS sin aparato; el registro de aparatos sigue esperando `finish`.
     res.on('close', () => {

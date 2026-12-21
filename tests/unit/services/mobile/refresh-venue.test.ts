@@ -274,7 +274,7 @@ describe('refresco: cambiar de sucursal anota la sucursal nueva sin mover la ses
     expect(prismaMock.session.updateMany).toHaveBeenCalledTimes(1)
     expect(prismaMock.session.updateMany).toHaveBeenCalledWith({
       where: { id: SESSION_ID, revokedAt: null },
-      data: { venuesConLlave: { push: 'otro_venue' }, lastSeenAt: expect.any(Date) },
+      data: { venuesConLlave: { push: 'otro_venue' } },
     })
     expect(prismaMock.session.update).not.toHaveBeenCalled()
     // Antes de rotar: una retransmisión sólo puede entregar la llave de esa sucursal si ya quedó anotada (Codex r3 #1).
@@ -322,7 +322,7 @@ describe('refresco: cambiar de sucursal anota la sucursal nueva sin mover la ses
 
     expect(prismaMock.session.updateMany).toHaveBeenCalledWith({
       where: { id: SESSION_ID, revokedAt: null },
-      data: { venuesConLlave: { push: 'otro_venue' }, lastSeenAt: expect.any(Date) },
+      data: { venuesConLlave: { push: 'otro_venue' } },
     })
   })
 
@@ -334,7 +334,7 @@ describe('refresco: cambiar de sucursal anota la sucursal nueva sin mover la ses
     expect(r.refreshToken).toBe('refresh-S')
     expect(prismaMock.session.updateMany).toHaveBeenCalledWith({
       where: { id: SESSION_ID, revokedAt: null },
-      data: { venuesConLlave: { push: 'otro_venue' }, lastSeenAt: expect.any(Date) },
+      data: { venuesConLlave: { push: 'otro_venue' } },
     })
   })
 

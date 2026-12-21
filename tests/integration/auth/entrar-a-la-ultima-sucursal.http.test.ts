@@ -122,25 +122,16 @@ it('en un aparato nuevo entra a la última sucursal que usó la persona, tambié
   expect((await entrar(correo, `nuevo1-${SUF}`)).selectedVenueId).toBe(venues.B)
 
   const sesion = await createSession({ staffId: id, venueId: venues.A, authMethod: 'PASSWORD' })
-  await prisma.session.update({ where: { id: sesion.id }, data: { venuesConLlave: [venues.C], lastSeenAt: new Date() } })
+  await prisma.session.update({ where: { id: sesion.id }, data: { venuesConLlave: [venues.C] } })
   expect((await entrar(correo, `nuevo2-${SUF}`)).selectedVenueId).toBe(venues.C)
-})
-
-it('con dos aparatos abiertos, el tercero entra a donde se cambió al último, no a donde se entró después', async () => {
-  const { correo } = await persona('dosaparatos', 'A', 'B', 'C')
-  const tablet = await entrar(correo, `tablet-${SUF}`) // A
-  const telefono = await entrar(correo, `telefono-${SUF}`) // entró después…
-  await cambiarDeSucursal(telefono.refreshToken, venues.B, `telefono-${SUF}`)
-  await cambiarDeSucursal(tablet.refreshToken, venues.C, `tablet-${SUF}`) // …pero lo último fue esto
-
-  expect((await entrar(correo, `tercero-${SUF}`)).selectedVenueId).toBe(venues.C)
 })
 
 it('un relevo por PIN que nunca se usó no cuenta como la última sucursal de la persona', async () => {
   const { id, correo } = await persona('relevo', 'A', 'B')
   await createSession({ staffId: id, venueId: venues.A, authMethod: 'PASSWORD' })
   const sinUsar = await createSession({ staffId: id, venueId: venues.B, authMethod: 'PIN' })
-  await prisma.session.update({ where: { id: sinUsar.id }, data: { pendienteDeUso: true } })
+  // Un minuto después: con la misma hora, la prueba podría pasar sin el filtro.
+  await prisma.session.update({ where: { id: sinUsar.id }, data: { pendienteDeUso: true, createdAt: new Date(Date.now() + 60_000) } })
 
   expect((await entrar(correo, `tras-relevo-${SUF}`)).selectedVenueId).toBe(venues.A)
 })

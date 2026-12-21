@@ -170,6 +170,7 @@ describe('PUT /mobile/venues/:venueId/device-capabilities', () => {
         appVersion: '2.8.0',
         serialNumber: 'SUNMI-123',
       },
+      vistoEn: expect.any(Date),
     })
     expect(prismaMock.terminal.findFirst).not.toHaveBeenCalled()
     const update = prismaMock.terminal.updateMany.mock.calls[0][0]
@@ -235,6 +236,22 @@ describe('PUT /mobile/venues/:venueId/device-capabilities', () => {
         displayModeProtocolVersion: 1,
       }),
     })
+  })
+
+  it('escribe la hora en que LLEGÓ, aunque el registro tarde: no puede ganarle a la sucursal a la que ya se cambió (hz:23ae0a89:D1)', async () => {
+    let empezoElRegistro = 0
+    ensureDeviceTerminalMock.mockImplementation(async () => {
+      empezoElRegistro = Date.now()
+      await new Promise(listo => setTimeout(listo, 60))
+      return { terminalId: 'terminal-1', created: false, name: 'Sunmi T3 Pro' }
+    })
+
+    await request(makeApp()).put(ENDPOINT).set(authHeader()).set(deviceHeaders()).send(validBody).expect(200)
+
+    const enElRegistro = ensureDeviceTerminalMock.mock.calls[0][0].vistoEn as Date
+    const enElReporte = prismaMock.terminal.updateMany.mock.calls[0][0].data.lastHeartbeat as Date
+    expect(enElRegistro.getTime()).toBeLessThanOrEqual(empezoElRegistro)
+    expect(enElReporte).toEqual(enElRegistro)
   })
 
   it('responde 503 retryable con código estable cuando el registro explícito no obtiene fila', async () => {

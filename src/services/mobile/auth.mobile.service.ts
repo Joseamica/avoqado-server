@@ -804,7 +804,7 @@ function puedeEntrarALaApp(venue: VenueConAlta): boolean {
 /**
  * Las sucursales de la persona con la que le toca al entrar en primer lugar (hz:23ae0a89:D1). La base las devolvía sin orden y
  * quien tiene dos negocios caía en uno u otro. Le toca, en este orden: la última que usó ESTE aparato; en un aparato nuevo, la
- * última que usó la persona; y sin historial, la primera que le dieron.
+ * de la entrada más reciente de la persona; y sin historial, la primera que le dieron.
  *
  * 🔴 La elegida va primero también en la respuesta: iOS y ANDROID anterior al 26-nov abren `user.venues[0]`, no `selectedVenueId`;
  * en otro lugar, la app abriría una sucursal con la llave de otra. Por eso las que no operan van siempre al final.
@@ -839,13 +839,13 @@ async function ultimaSucursalDelAparato(deviceId: string | undefined, venueIds: 
 /**
  * `Session.venueId` es donde ENTRÓ y nunca se mueve; a dónde se cambió después queda, en orden, en `venuesConLlave`. Un relevo por
  * PIN que nunca se usó (`pendienteDeUso`) no cuenta.
- * ponytail: es la mejor pista, no un registro exacto (regresar a una sucursal que la sesión ya tenía no se ve); sólo decide la
- * PRIMERA entrada en un aparato. Si hiciera falta exacto, la app pregunta a cuál entrar.
+ * ponytail: dónde ENTRÓ la última vez, no dónde trabajó al último (una sesión más vieja que sigue abierta en otro aparato no cuenta);
+ * sólo decide la PRIMERA entrada en un aparato. Si hiciera falta exacto, la app pregunta a cuál entrar (hz:23ae0a89:D3).
  */
 async function ultimaSucursalDeLaPersona(staffId: string, venueIds: string[]): Promise<string | undefined> {
   const sesion = await prisma.session.findFirst({
     where: { staffId, pendienteDeUso: false, OR: [{ venueId: { in: venueIds } }, { venuesConLlave: { hasSome: venueIds } }] },
-    orderBy: { lastSeenAt: 'desc' },
+    orderBy: { createdAt: 'desc' },
     select: { venueId: true, venuesConLlave: true },
   })
   return sesion ? [sesion.venueId, ...sesion.venuesConLlave].filter(id => venueIds.includes(id)).at(-1) : undefined
@@ -1080,8 +1080,7 @@ export async function refreshAccessToken(refreshToken: string, requestedVenueId?
   if (session && anotable && anotable.venueId !== session.venueId && !session.venuesConLlave.includes(anotable.venueId)) {
     const anotada = await prisma.session.updateMany({
       where: { id: session.id, revokedAt: null },
-      // La hora del cambio: con dos aparatos abiertos, manda el que se movió al último, no el que entró después (hz:23ae0a89:D1).
-      data: { venuesConLlave: { push: anotable.venueId }, lastSeenAt: new Date() },
+      data: { venuesConLlave: { push: anotable.venueId } },
     })
     if (anotada.count === 0) {
       throw new AuthenticationError(
