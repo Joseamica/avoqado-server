@@ -38,6 +38,7 @@ import { guardadoVivoWhere } from './alLlegar/vivo'
 import { getSettings } from './settings.service'
 import { notifyOrderEvent } from './notifications.service'
 import { claimOnlineOrderPrint, comandasPorImprimirWhere } from './printClaim.service'
+import { avisarSiYaTeniaOtro } from './salida/lugarEnLaBarra'
 import {
   announceAccepted,
   casTransitionInTx,
@@ -407,6 +408,14 @@ export async function syncPaidClosedFolios(
           entity: 'OnlineOrder',
           entityId: row.id,
           data: { orderNumber: row.order.orderNumber, automatic: true, from: row.status },
+        })
+        // Shake al salir (hz:a5bfc2b4:D1): si ya había pedido otro para esa salida, que los gerentes sepan cuáles son los dos.
+        await avisarSiYaTeniaOtro({
+          venueId: row.venueId,
+          orderId: row.orderId,
+          onlineOrderId: row.id,
+          orderNumber: row.order.orderNumber,
+          now: acceptedAt,
         })
       } catch (error) {
         logger.error('[OnlineOrdering] no se pudo pasar a «Por entregar» un folio cerrado ya saldado (la pasada sigue)', {

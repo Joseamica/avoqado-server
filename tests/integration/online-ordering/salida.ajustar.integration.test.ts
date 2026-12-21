@@ -49,7 +49,7 @@ jest.mock('@/services/dashboard/activity-log.service', () => ({
 }))
 
 import { randomUUID } from 'node:crypto'
-import type { Prisma } from '@prisma/client'
+import type { Prisma, StaffRole } from '@prisma/client'
 import prisma from '@/utils/prismaClient'
 import logger from '@/config/logger'
 import { OnlineOrderAcceptanceExpiryJob } from '@/jobs/online-order-acceptance-expiry.job'
@@ -57,6 +57,7 @@ import { logAction } from '@/services/dashboard/activity-log.service'
 import { cancelClassSession } from '@/services/dashboard/classSession.dashboard.service'
 import { issueRefund } from '@/services/dashboard/refund.dashboard.service'
 import { payCashOrder } from '@/services/mobile/order.mobile.service'
+import { processIntents } from '@/services/mobile/sync.mobile.service'
 import * as candados from '@/services/online-ordering/alLlegar/tomarGuardado'
 import { yaLlego } from '@/services/online-ordering/alLlegar/yaLlego.service'
 import { listFolios, syncPaidClosedFolios } from '@/services/online-ordering/folios.service'
@@ -367,7 +368,7 @@ describe('Shake al salir: ajustarSalidas (integración, base real)', () => {
       /** Como la tienda: lo que se le ofrece a ella a esa hora, y pedir una pieza. */
       const oferta = (codigo: string, hora: string) =>
         ofertaPublicaDeSalida({ venueId: m.venueId, codigo, customerId: ana.id, now: a(hora) })
-      const pedir = (salidaCodigo: string, hora: string) =>
+      const pedir = (salidaCodigo: string, hora: string, dias = 0) =>
         createOnlineOrder(
           {
             venueId: m.venueId,
@@ -380,19 +381,20 @@ describe('Shake al salir: ajustarSalidas (integración, base real)', () => {
             verifiedPhone: ana.telefono,
             modalidad: 'AL_LLEGAR',
             salidaCodigo,
-            salidaVista: a('19:00').toISOString(),
-            now: a(hora),
+            salidaVista: a('19:00', dias).toISOString(),
+            now: a(hora, dias),
           } as any,
           { assertCanCreate: async () => {} },
         ) as Promise<{ trackingToken: string; orderNumber: string }>
       const piezas = (now: Date) => piezasEnLaVentana(prisma, { venueId: m.venueId, salida: a('19:00'), now })
       /** Pidió a las 6:00 y llegó a las 7:55: su plazo son las 19:30, o las 8:25 si la barra no alcanza a las 19:00. */
       const deLaTarde = async () => {
-        const r = await reserva(await clase(a('18:00')), { customerId: ana.id })
+        const sesion = await clase(a('18:00'))
+        const r = await reserva(sesion, { customerId: ana.id })
         const { trackingToken, orderNumber: folio } = await pedir(r.confirmationCode, '06:00')
         const g = await prisma.onlineOrderGuardado.findUniqueOrThrow({ where: { trackingToken } })
         const { orderId } = await yaLlego({ venueId: m.venueId, guardadoId: g.id, staffId: m.staffId!, now: a('07:55') })
-        return { r, orderId: orderId!, pedido: { trackingToken, folio } }
+        return { r, sesion, orderId: orderId!, pedido: { trackingToken, folio } }
       }
       const abonoDevuelto = async (orderId: string) => {
         const { paymentId } = await cobrar(orderId, 5_000)
@@ -455,6 +457,181 @@ describe('Shake al salir: ajustarSalidas (integración, base real)', () => {
         })
         expect(await alas(new Date(limite.getTime() + 1))).toEqual({ piezas: 0, suyo: null, revividos: 0 })
         expect(await alas(limite)).toEqual({ piezas: 1, suyo: pedido, revividos: 1 })
+      })
+
+      describe('🔴 su cobro llega tarde, cuando ella ya pidió otro (Codex r2): los dos siguen y los gerentes saben cuáles son', () => {
+        type DeLaTarde = Awaited<ReturnType<typeof deLaTarde>>
+        const NUEVO = 'Dos pedidos para la misma salida'
+        const DE_SIEMPRE = 'Se cobró un pedido en línea cancelado'
+        let gerentes: string[] = []
+        let deBaja = ''
+        let seq = 0
+
+        beforeAll(async () => {
+          const persona = async (role: StaffRole, active = true) =>
+            (
+              await prisma.staff.create({
+                data: {
+                  email: `${role.toLowerCase()}-salida-${m.RUN}@test.com`,
+                  firstName: 'Gerencia',
+                  lastName: 'ITEST',
+                  venues: { create: { venueId: m.venueId, role, active } },
+                },
+                select: { id: true },
+              })
+            ).id
+          gerentes = [await persona('MANAGER'), await persona('OWNER')].sort()
+          deBaja = await persona('ADMIN', false)
+        })
+        // Con ellos se van sus avisos (en cascada).
+        afterAll(() => prisma.staff.deleteMany({ where: { id: { in: [...gerentes, deBaja].filter(Boolean) } } }))
+
+        /** El barrido de folios cerrados, sólo de esa cuenta: cuántos revivió. */
+        const barrer = (orderId: string, dias = 0) => syncPaidClosedFolios({ venueId: m.venueId, orderId }, () => a('08:35', dias))
+        const cancelaLaOtraCaja = async (orderId: string) =>
+          expect(await cancelOnlineOrderByStaff({ venueId: m.venueId, orderId, staffId: m.staffId!, now: a('08:25') })).toMatchObject({
+            outcome: 'OK',
+          })
+        /** La cola de la caja que lo cobró sin red, antes de que la otra lo cancelara: el efectivo sube ahora. */
+        const subeElEfectivo = async (orderId: string) => {
+          const [ack] = await processIntents({
+            venueId: m.venueId,
+            staffId: m.staffId!,
+            deviceId: `caja-sin-red-${m.RUN}`,
+            intents: [
+              {
+                id: randomUUID(),
+                seq: ++seq,
+                type: 'PAY_CASH',
+                payload: { orderId, amountCents: 10_000, tipCents: 0, method: 'CASH' },
+                createdAtLocal: Date.now(),
+              },
+            ],
+            authorizeIntent: () => true,
+          })
+          expect(ack).toMatchObject({ status: 'ACKED' })
+        }
+        const avisos = (orderId: string, title: string) =>
+          prisma.notification.findMany({
+            where: { venueId: m.venueId, entityType: 'Order', entityId: orderId, title },
+            select: { recipientId: true, message: true, metadata: true, type: true, priority: true, channels: true },
+            orderBy: { recipientId: 'asc' },
+            take: 10,
+          })
+        /** Uno por gerente activo: ni la cajera ni quien ya está de baja. */
+        const unoPorGerente = async ({ orderId, pedido }: DeLaTarde, otro: { orderNumber: string }) => {
+          const { id: onlineOrderId } = await folioDe(orderId)
+          return gerentes.map(recipientId => ({
+            recipientId,
+            message:
+              `El pedido #${pedido.folio} se cobró tarde y volvió a estar activo, pero la clienta ya tenía otro para la misma clase ` +
+              `(folio ${otro.orderNumber}). Pregúntale cuál quiere y deja sólo uno.`,
+            metadata: { onlineOrderId, orderNumber: pedido.folio, otroFolio: otro.orderNumber },
+            type: 'ALERT',
+            priority: 'HIGH',
+            channels: ['IN_APP'],
+          }))
+        }
+        const losDosSiguen = async ({ orderId }: DeLaTarde, otro: { trackingToken: string }) => {
+          expect(await folioDe(orderId)).toMatchObject({ status: 'ACCEPTED', order: { paymentStatus: 'PAID' } })
+          const { trackingToken } = otro
+          expect(await prisma.onlineOrderGuardado.findUnique({ where: { trackingToken } })).toMatchObject({ status: 'GUARDADO' })
+        }
+
+        it('R2-02: una caja lo cobró sin red, la otra lo canceló y ella pidió otro → al subir el efectivo se avisa, una sola vez', async () => {
+          const uno = await deLaTarde()
+          await cancelaLaOtraCaja(uno.orderId)
+          const otro = await pedir(uno.r.confirmationCode, '08:30')
+          await subeElEfectivo(uno.orderId)
+
+          expect(await barrer(uno.orderId)).toBe(1)
+          await losDosSiguen(uno, otro)
+          const esperados = await unoPorGerente(uno, otro)
+          expect(await avisos(uno.orderId, NUEVO)).toEqual(esperados)
+          expect(await avisos(uno.orderId, DE_SIEMPRE)).toHaveLength(2)
+
+          expect(await barrer(uno.orderId)).toBe(0)
+          // Y si lo vuelven a cerrar y revive otra vez, de estos dos ya se les avisó.
+          await prisma.onlineOrder.update({ where: { orderId: uno.orderId }, data: { status: 'CANCELLED_BY_STAFF' } })
+          expect(await barrer(uno.orderId)).toBe(1)
+          expect(await avisos(uno.orderId, NUEVO)).toEqual(esperados)
+        })
+
+        it.each<[string, (de: DeLaTarde) => Promise<string>]>([
+          [
+            'el estudio movió la clase',
+            async ({ r, sesion }) => {
+              await mover(sesion, a('18:00', 1))
+              return r.confirmationCode
+            },
+          ],
+          ['ella se cambió de clase', async ({ r }) => (await m.cambiar(r.id, (await clase(a('18:00', 1))).id)).confirmationCode],
+        ])(
+          'R2-01: venció hace 8 días con la cuenta abierta, %s y pidió otro → la caja cobra el primero y se avisa',
+          async (_caso, cambia) => {
+            const uno = await deLaTarde()
+            await abonoDevuelto(uno.orderId)
+            await venceYLoCorrigen()
+            // Como si lo hubieran cerrado hace 8 días: ya no ocupa su salida. El cobro de abajo renueva la fecha de verdad.
+            await prisma.onlineOrder.update({ where: { orderId: uno.orderId }, data: { updatedAt: new Date(Date.now() - 8 * 24 * H) } })
+            const otro = await pedir(await cambia(uno), '08:30', 1)
+            await cobrar(uno.orderId)
+
+            expect(await barrer(uno.orderId, 1)).toBe(1)
+            await losDosSiguen(uno, otro)
+            expect(await avisos(uno.orderId, NUEVO)).toEqual(await unoPorGerente(uno, otro))
+          },
+        )
+
+        it.each<[string, (de: DeLaTarde) => Promise<unknown>]>([
+          ['no pidió otro', async () => undefined],
+          ['el otro es un pedido normal suyo', () => m.apuntar(null, { customerId: ana.id, telefono: ana.telefono })],
+          ['el otro es para otra clase suya', () => pedido()],
+          [
+            'los otros son de otra clienta',
+            async ({ r, sesion }) => {
+              const { id: customerId, telefono } = await m.conTelefono()
+              const suya = await reserva(sesion, { customerId })
+              for (const { id } of [suya, r]) await m.apuntar(id, { customerId, telefono })
+            },
+          ],
+        ])('%s → revive sin aviso nuevo', async (_caso, mientras) => {
+          const uno = await deLaTarde()
+          await cancelaLaOtraCaja(uno.orderId)
+          await mientras(uno)
+          await subeElEfectivo(uno.orderId)
+          expect(await barrer(uno.orderId)).toBe(1)
+          expect(await avisos(uno.orderId, NUEVO)).toEqual([])
+          expect(await avisos(uno.orderId, DE_SIEMPRE)).toHaveLength(2)
+        })
+
+        it('dos pedidos normales de la misma clienta → revive sin aviso nuevo', async () => {
+          const normal = () => m.apuntar(null, { items: [{ productId: shake, quantity: 1 }], customerId: ana.id, telefono: ana.telefono })
+          const llego = await yaLlego({ venueId: m.venueId, guardadoId: (await normal()).id, staffId: m.staffId!, now: a('07:55') })
+          const orderId = llego.orderId!
+          await cancelaLaOtraCaja(orderId)
+          await normal()
+          await subeElEfectivo(orderId)
+          expect(await barrer(orderId)).toBe(1)
+          expect(await avisos(orderId, NUEVO)).toEqual([])
+          expect(await avisos(orderId, DE_SIEMPRE)).toHaveLength(2)
+        })
+
+        it('si el aviso truena, el folio revive igual y queda el error', async () => {
+          const uno = await deLaTarde()
+          await cancelaLaOtraCaja(uno.orderId)
+          const otro = await pedir(uno.r.confirmationCode, '08:30')
+          await subeElEfectivo(uno.orderId)
+          jest.spyOn(prisma.notification, 'createMany').mockRejectedValueOnce(new Error('sin avisos'))
+
+          expect(await barrer(uno.orderId)).toBe(1)
+          await losDosSiguen(uno, otro)
+          expect(await avisos(uno.orderId, NUEVO)).toEqual([])
+          expect(logger.error).toHaveBeenCalledWith(
+            expect.stringContaining('ya tenía otro'),
+            expect.objectContaining({ orderId: uno.orderId, error: 'sin avisos' }),
+          )
+        })
       })
     })
   })

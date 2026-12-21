@@ -1,7 +1,10 @@
 import { Prisma, type OnlineOrderStatus } from '@prisma/client'
-import { FOLIO_CERRADO } from '@/services/shared/cuentaCancelada'
+import logger from '@/config/logger'
+import { FOLIO_CERRADO, avisarAGerentes } from '@/services/shared/cuentaCancelada'
+import prisma from '@/utils/prismaClient'
 import { utcTs } from '@/utils/sqlDates'
 import { OPEN_ONLINE_STATUSES, SALIDA_VENTANA_MIN, VENTANA_DE_CERRADOS_MS } from '../constants'
+import { leerSalida } from './salidaDeLaReserva'
 
 const VENTANA_MS = SALIDA_VENTANA_MIN * 60_000
 /** Lo ya entregado sigue contando un día: esa pieza sí se preparó para esa salida. */
@@ -22,6 +25,8 @@ const CERRADOS = unoPorUno(FOLIO_CERRADO)
  *   completa. Una venta devuelta conserva su `PAID` (`summarizeRefunds`): se ve en el neto de la VENTA, sin la propina (la barra se la
  *   puede quedar, y devolver sólo la propina no devuelve el pedido). Un abono devuelto deja la cuenta por pagar, así que sigue viva;
  * - y el folio cerrado que un cobro tardío todavía revive (`syncPaidClosedFolios`, su misma ventana): el cierre normal anula su cuenta.
+ *   Pasada la ventana, o anulada su cuenta, ya no ocupa y ella puede pedir otro; si después entra su cobro, revive y se avisa
+ *   (`avisarSiYaTeniaOtro`).
  */
 const pedidosVivos = (venueId: string, now: Date, columnas: Prisma.Sql, ademas: Prisma.Sql = Prisma.empty) => Prisma.sql`
       SELECT ${columnas} FROM "OnlineOrderGuardado" g
@@ -77,11 +82,11 @@ export async function piezasEnLaVentana(db: Prisma.TransactionClient, p: { venue
 
 /**
  * El pedido que la clienta ya tiene vivo para esa salida, o `null`: sin llegar o con su folio abierto, pedido con la reserva de hoy o con
- * cualquiera de las que cambió por ella. Sólo el de su ficha.
+ * cualquiera de las que cambió por ella. Sólo el de su ficha. `excepto`: el guardado que no cuenta.
  */
 export async function pedidoVivoDeLaSalida(
   db: Prisma.TransactionClient,
-  p: { venueId: string; reservaDeHoyId: string; customerId: string; now: Date },
+  p: { venueId: string; reservaDeHoyId: string; customerId: string; now: Date; excepto?: string },
 ): Promise<{ trackingToken: string; folio: string } | null> {
   const { venueId } = p
   const [suyo] = await db.$queryRaw<{ trackingToken: string; folio: string }[]>(Prisma.sql`
@@ -96,8 +101,51 @@ export async function pedidoVivoDeLaSalida(
       p.now,
       Prisma.sql`g.id, g."createdAt", g."trackingToken", g.folio, g."customerId", g."salidaDeReservaId"`,
     )}) v
-    WHERE v."customerId" = ${p.customerId} AND v."salidaDeReservaId" IN (SELECT id FROM suyas)
+    WHERE v."customerId" = ${p.customerId} AND v."salidaDeReservaId" IN (SELECT id FROM suyas)${
+      p.excepto ? Prisma.sql` AND v.id <> ${p.excepto}` : Prisma.empty
+    }
     ORDER BY v."createdAt" DESC, v.id DESC
     LIMIT 1`)
   return suyo ?? null
+}
+
+/**
+ * Un folio de salida revivió con un cobro tardío (`syncPaidClosedFolios`) y ella ya había pedido otro para esa salida: no se cancela
+ * ninguno (el otro puede ser justo la corrección que quería), se avisa a los gerentes cuáles son los dos. Va DESPUÉS del commit y nunca
+ * lanza: dentro de la transacción, un aviso que truena la aborta y el folio pagado no revive. Si el mismo folio se cierra y revive otra
+ * vez, de esos dos no se vuelve a avisar.
+ */
+export async function avisarSiYaTeniaOtro(d: {
+  venueId: string
+  orderId: string
+  onlineOrderId: string
+  orderNumber: string
+  now: Date
+}): Promise<void> {
+  const { venueId, orderId, onlineOrderId, orderNumber, now } = d
+  try {
+    const g = await prisma.onlineOrderGuardado.findFirst({
+      where: { venueId, orderId },
+      select: { id: true, customerId: true, salidaDeReservaId: true },
+    })
+    if (!g?.salidaDeReservaId || !g.customerId) return
+    const hoy = await leerSalida(prisma, { venueId, reservaId: g.salidaDeReservaId })
+    if (!hoy) return
+    const { reservaDeHoyId } = hoy
+    const otro = await pedidoVivoDeLaSalida(prisma, { venueId, reservaDeHoyId, customerId: g.customerId, now, excepto: g.id })
+    if (!otro) return
+
+    const aviso = {
+      title: 'Dos pedidos para la misma salida',
+      message: `El pedido #${orderNumber} se cobró tarde y volvió a estar activo, pero la clienta ya tenía otro para la misma clase (folio ${otro.folio}). Pregúntale cuál quiere y deja sólo uno.`,
+    }
+    if ((await prisma.notification.count({ where: { venueId, entityType: 'Order', entityId: orderId, ...aviso } })) > 0) return
+    await avisarAGerentes(prisma, { venueId, orderId, ...aviso, metadata: { onlineOrderId, orderNumber, otroFolio: otro.folio } })
+  } catch (error) {
+    logger.error('[OnlineOrdering] revivió un folio y no se pudo avisar si la clienta ya tenía otro para esa salida', {
+      venueId,
+      orderId,
+      error: error instanceof Error ? error.message : String(error),
+    })
+  }
 }
