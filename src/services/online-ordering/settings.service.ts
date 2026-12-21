@@ -7,10 +7,10 @@ import { logAction } from '@/services/dashboard/activity-log.service'
 import type { HorarioSemanal } from '@/services/delivery-channels/core/deliveryHours.service'
 import { isValidOrderingHours } from './hours'
 import { findCardMerchant } from './card/merchant'
-import { AL_LLEGAR_SENAL_VENTANA_MS, FOLIO_DEVICE_WINDOW_MS } from './constants'
+import { FOLIO_DEVICE_WINDOW_MS } from './constants'
 import type { FloorPauseMinutes, OnlineOrderingConfig, OnlineOrderingSettingsPatch } from './types'
 import { emitStoreChanged } from './traySocket'
-import { estadoDeCajas, MENSAJE_NO_AL_LLEGAR_DEVICE } from './alLlegar/cajaSignal.service'
+import { estadoDeCajas, hayCajaCapazDePagados, MENSAJE_NO_AL_LLEGAR_DEVICE } from './alLlegar/cajaSignal.service'
 
 export const DEFAULT_CONFIG: OnlineOrderingConfig = {
   enabled: false,
@@ -35,8 +35,6 @@ export const DEFAULT_CONFIG: OnlineOrderingConfig = {
 export type OnlineOrderingSettingsRead = OnlineOrderingConfig & {
   lastInboxPollAt: Date | null
   lastToPayPollAt: Date | null
-  /** Tarjeta con la caja apagada: la última vez que una caja que sabe recibir pagados avisó (la casilla se prende sólo si fue en 7 días). */
-  lastPaidArrivalPollAt?: Date | null
   /** D662 parte 2: último «Reanudar» (o paso a «Mi equipo»): la pausa sola sólo cuenta pedidos con hora límite posterior. */
   autoPauseResumedAt?: Date | null
   /** D662 v4: cuándo se guardó la fila (Prisma `@updatedAt`; Reanudar, pausar, ajustes y latidos la mueven). */
@@ -62,7 +60,6 @@ function rowToConfig(row: OnlineOrderingSettings): OnlineOrderingSettingsRead {
     cardAlLlegar: row.cardAlLlegar ?? false,
     lastInboxPollAt: row.lastInboxPollAt ?? null,
     lastToPayPollAt: row.lastToPayPollAt ?? null,
-    lastPaidArrivalPollAt: row.lastPaidArrivalPollAt ?? null,
     autoPauseResumedAt: row.autoPauseResumedAt ?? null,
     updatedAt: row.updatedAt ?? null,
     version: row.version ?? null,
@@ -241,10 +238,10 @@ export async function updateSettings(
     }
 
     // Tarjeta con la caja apagada (hz:be9ff982:D1): sólo al PRENDERLA, sobre lo que QUEDARÍA (lo leído bajo el candado + el parche), pide
-    // «Nadie», «pedir con la caja apagada», la tarjeta de «Nadie» y una caja que sabe recibir pagados vista en 7 días. Dice UNA cosa que
-    // falta, en ese orden. Apagarla o repetirla nunca lo pide; apagar «al llegar» después la deja guardada (sólo deja de ofrecerse).
+    // «Nadie», «pedir con la caja apagada», la tarjeta de «Nadie» y una caja capaz de pagados vigente (`hayCajaCapazDePagados`: la señal por
+    // aparato y persona, leída con la `tx` del guardado y la hora del servidor; sólo se consulta si lo anterior ya está cumplido). Dice UNA
+    // cosa que falta, en ese orden. Apagarla o repetirla nunca lo pide; apagar «al llegar» después la deja guardada (sólo deja de ofrecerse).
     if (patch.cardAlLlegar === true && !current.cardAlLlegar) {
-      const marca = existing?.lastPaidArrivalPollAt
       const falta =
         merged.requiresAcceptance !== false
           ? 'NADIE'
@@ -252,7 +249,7 @@ export async function updateSettings(
             ? 'AL_LLEGAR'
             : !merged.cardOnlineNadie
               ? 'TARJETA_NADIE'
-              : !marca || Date.now() - marca.getTime() > AL_LLEGAR_SENAL_VENTANA_MS
+              : !(await hayCajaCapazDePagados(venueId, new Date(), tx))
                 ? 'CAJA'
                 : null
       if (falta) {

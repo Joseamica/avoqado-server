@@ -13,8 +13,15 @@ jest.mock('@/services/online-ordering/settings.service', () => ({
   getSettingsWithSaved: jest.fn(),
   storeRequirements: jest.fn(async () => ({ address: true, phone: true, privacyNotice: true })),
 }))
+// La señal de caja se prueba contra Postgres; aquí sólo la respuesta de «¿hay caja capaz de pagados?» (la otra lectura, `estadoDeCajas`, sigue real).
+jest.mock('@/services/online-ordering/alLlegar/cajaSignal.service', () => ({
+  ...jest.requireActual('@/services/online-ordering/alLlegar/cajaSignal.service'),
+  __esModule: true,
+  hayCajaCapazDePagados: jest.fn(async () => false),
+}))
 
 import { getSettings, getSettingsWithSaved } from '@/services/online-ordering/settings.service'
+import { hayCajaCapazDePagados } from '@/services/online-ordering/alLlegar/cajaSignal.service'
 import { settingsView } from '@/services/online-ordering/settingsView.service'
 import { settingsPatchBody } from '@/schemas/online-ordering.schema'
 
@@ -282,38 +289,42 @@ describe('settingsView: «al llegar» (6a)', () => {
 })
 
 /**
- * Tarjeta con la caja apagada (hz:be9ff982:D1, tarea 2): la casilla del dueño sigue como booleano `cardAlLlegar` (igual que
- * `cardOnlineNadie`: GET y PUT nunca traen la misma llave con dos tipos) y el bloque `cardLlegada` (como `cardNadie`) trae la marca de la caja.
+ * Tarjeta con la caja apagada (hz:be9ff982:D1, tarea 2): la casilla del dueño sigue como booleano `cardAlLlegar` (igual que `cardOnlineNadie`:
+ * GET y PUT nunca traen la misma llave con dos tipos) y el bloque `cardLlegada` (como `cardNadie`) dice si hay una caja capaz de pagados.
  */
 describe('settingsView: cardAlLlegar y cardLlegada (hz:be9ff982:D1)', () => {
   beforeEach(() => {
     prismaMock.ecommerceMerchant.findMany.mockResolvedValue([])
     prismaMock.$queryRaw.mockResolvedValue([{ hay: true }] as any)
+    ;(hayCajaCapazDePagados as jest.Mock).mockReset().mockResolvedValue(false)
   })
 
-  it('apagada y sin marca: el booleano en false y cardLlegada { enabled: false, lastPaidArrivalPollAt: null }', async () => {
-    ;(getSettings as jest.Mock).mockResolvedValue({ ...SETTINGS, cardAlLlegar: false, lastPaidArrivalPollAt: null })
+  it('apagada y sin caja capaz: el booleano en false y cardLlegada { enabled: false, cajaCapaz: false }', async () => {
+    ;(getSettings as jest.Mock).mockResolvedValue({ ...SETTINGS, cardAlLlegar: false })
     const v = await settingsView('v1')
     expect(v.cardAlLlegar).toBe(false)
-    expect(v.cardLlegada).toEqual({ enabled: false, lastPaidArrivalPollAt: null })
+    expect(v.cardLlegada).toEqual({ enabled: false, cajaCapaz: false })
   })
 
-  it('prendida y con marca: el booleano en true y la marca en ISO en cardLlegada; sin otras llaves (offeredNow lo agrega la tarea 4)', async () => {
-    const marca = new Date('2026-12-18T10:00:00.000Z')
-    ;(getSettings as jest.Mock).mockResolvedValue({
-      ...SETTINGS,
-      prepareOnArrival: false,
-      cardAlLlegar: true,
-      lastPaidArrivalPollAt: marca,
-    })
+  it('prendida y con caja capaz: el booleano en true y cardLlegada { enabled: true, cajaCapaz: true } (sin offeredNow: lo agrega la tarea 4)', async () => {
+    ;(hayCajaCapazDePagados as jest.Mock).mockResolvedValue(true)
+    ;(getSettings as jest.Mock).mockResolvedValue({ ...SETTINGS, prepareOnArrival: false, cardAlLlegar: true })
     const v = await settingsView('v1')
     // Apagar «al llegar» deja la casilla guardada en true: la vista la sigue diciendo.
     expect(v.cardAlLlegar).toBe(true)
-    expect(v.cardLlegada).toEqual({ enabled: true, lastPaidArrivalPollAt: marca.toISOString() })
+    expect(v.cardLlegada).toEqual({ enabled: true, cajaCapaz: true })
+    expect(hayCajaCapazDePagados).toHaveBeenCalledWith('v1', expect.any(Date), expect.anything())
   })
 
-  it('una fila anterior a la columna (sin el campo) sale apagada y sin marca en cardLlegada', async () => {
-    expect((await settingsView('v1')).cardLlegada).toEqual({ enabled: false, lastPaidArrivalPollAt: null })
+  it('una fila anterior a la columna (sin el campo) sale apagada en cardLlegada', async () => {
+    expect((await settingsView('v1')).cardLlegada).toEqual({ enabled: false, cajaCapaz: false })
+  })
+
+  it('si leer la señal de la caja falla, la vista no se cae: cajaCapaz false y un logger.warn', async () => {
+    ;(hayCajaCapazDePagados as jest.Mock).mockRejectedValue(new Error('conexión perdida'))
+    const v = await settingsView('v1')
+    expect(v.cardLlegada.cajaCapaz).toBe(false)
+    expect(logger.warn).toHaveBeenCalledWith(expect.stringContaining('caja capaz de pagados'), expect.objectContaining({ venueId: 'v1' }))
   })
 
   it('un formulario que devuelve la vista tal cual al PUT no choca: cardAlLlegar es un booleano, nunca un objeto', async () => {
@@ -322,8 +333,10 @@ describe('settingsView: cardAlLlegar y cardLlegada (hz:be9ff982:D1)', () => {
     expect(settingsPatchBody.safeParse({ cardAlLlegar: v.cardAlLlegar }).success).toBe(true)
   })
 
-  it('la marca cruda (Date) no se cuela suelta en el nivel de arriba', async () => {
-    ;(getSettings as jest.Mock).mockResolvedValue({ ...SETTINGS, cardAlLlegar: true, lastPaidArrivalPollAt: new Date() })
-    expect(await settingsView('v1')).not.toHaveProperty('lastPaidArrivalPollAt')
+  it('lo de la caja vive sólo dentro de cardLlegada: ninguna marca de hora ni cajaCapaz sueltos en el nivel de arriba', async () => {
+    ;(getSettings as jest.Mock).mockResolvedValue({ ...SETTINGS, cardAlLlegar: true })
+    const v = await settingsView('v1')
+    expect(v).not.toHaveProperty('cajaCapaz')
+    expect(Object.keys(v).filter(k => /^lastPaid/.test(k))).toEqual([])
   })
 })

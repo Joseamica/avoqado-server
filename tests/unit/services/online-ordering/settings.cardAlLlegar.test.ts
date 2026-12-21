@@ -1,15 +1,24 @@
 /**
  * Tarjeta con la caja apagada (hz:be9ff982:D1), tarea 2: la casilla del dueño `cardAlLlegar`. Sólo se PRENDE con «Nadie», «pedir con la
- * caja apagada», la tarjeta de «Nadie» y una caja que sabe recibir pagados vista en 7 días (`lastPaidArrivalPollAt`).
+ * caja apagada», la tarjeta de «Nadie» y una caja capaz de pagados vigente (`hayCajaCapazDePagados`, que lee la señal por aparato y persona).
  */
 import { Prisma } from '@prisma/client'
 import { prismaMock } from '@tests/__helpers__/setup'
 import { logAction } from '@/services/dashboard/activity-log.service'
 import { settingsPatchBody } from '@/schemas/online-ordering.schema'
-import { AL_LLEGAR_SENAL_VENTANA_MS } from '@/services/online-ordering/constants'
+import { hayCajaCapazDePagados } from '@/services/online-ordering/alLlegar/cajaSignal.service'
 import { DEFAULT_CONFIG, getSettings, updateSettings } from '@/services/online-ordering/settings.service'
 
 jest.mock('@/services/dashboard/activity-log.service', () => ({ __esModule: true, logAction: jest.fn() }))
+// La señal de caja se prueba contra Postgres (`alLlegar.cajas.integration.test.ts`); aquí sólo su respuesta (y que se lea con la `tx` del guardado).
+jest.mock('@/services/online-ordering/alLlegar/cajaSignal.service', () => ({
+  ...jest.requireActual('@/services/online-ordering/alLlegar/cajaSignal.service'),
+  __esModule: true,
+  estadoDeCajas: jest.fn(async () => ({ hayCapaz: true, viejas: [], hayMasViejas: false })),
+  hayCajaCapazDePagados: jest.fn(),
+}))
+const hayPagados = hayCajaCapazDePagados as jest.Mock
+beforeEach(() => hayPagados.mockReset().mockResolvedValue(true))
 
 const DIA = 86_400_000
 const ahora = Date.now()
@@ -44,8 +53,7 @@ const row = (o: Record<string, unknown> = {}) => ({
 })
 
 /** Todo lo que pide la casilla, cumplido, con la casilla apagada: cada prueba le quita UNA cosa. */
-const LISTA = () =>
-  row({ prepareOnArrival: true, cardOnlineNadie: true, cardAlLlegar: false, lastPaidArrivalPollAt: hace(6), lastCardAlertPollAt: hace(1) })
+const LISTA = () => row({ prepareOnArrival: true, cardOnlineNadie: true, cardAlLlegar: false, lastCardAlertPollAt: hace(1) })
 
 const VENUE_COMPLETO = { name: 'Negocio', address: 'Av. Calle 123', city: 'CDMX', state: 'CDMX', zipCode: '04000', phone: '5512345678' }
 
@@ -82,13 +90,12 @@ describe('cardAlLlegar: lectura y esquema', () => {
     prismaMock.onlineOrderingSettings.findUnique.mockResolvedValue(null)
     await expect(getSettings('v1')).resolves.toMatchObject({ cardAlLlegar: false })
     prismaMock.onlineOrderingSettings.findUnique.mockResolvedValue(row() as any)
-    await expect(getSettings('v1')).resolves.toMatchObject({ cardAlLlegar: false, lastPaidArrivalPollAt: null })
+    await expect(getSettings('v1')).resolves.toMatchObject({ cardAlLlegar: false })
   })
 
-  it('una fila prendida se lee prendida y trae la marca de la caja', async () => {
-    const marca = hace(2)
-    prismaMock.onlineOrderingSettings.findUnique.mockResolvedValue(row({ cardAlLlegar: true, lastPaidArrivalPollAt: marca }) as any)
-    await expect(getSettings('v1')).resolves.toMatchObject({ cardAlLlegar: true, lastPaidArrivalPollAt: marca })
+  it('una fila prendida se lee prendida', async () => {
+    prismaMock.onlineOrderingSettings.findUnique.mockResolvedValue(row({ cardAlLlegar: true }) as any)
+    await expect(getSettings('v1')).resolves.toMatchObject({ cardAlLlegar: true })
   })
 
   it('el esquema del parche acepta un booleano y rechaza lo demás', () => {
@@ -115,21 +122,34 @@ describe('cardAlLlegar: las cuatro condiciones para PRENDERLA (409 CARD_AL_LLEGA
     await rechazaCon({ ...LISTA(), cardOnlineNadie: false }, { cardAlLlegar: true }, 'TARJETA_NADIE')
   })
 
-  it('sin lastPaidArrivalPollAt en 7 días (nunca, o de hace 8) → falta CAJA', async () => {
-    expect(AL_LLEGAR_SENAL_VENTANA_MS).toBe(7 * DIA)
-    await rechazaCon({ ...LISTA(), lastPaidArrivalPollAt: null }, { cardAlLlegar: true }, 'CAJA')
-    await rechazaCon({ ...LISTA(), lastPaidArrivalPollAt: hace(8) }, { cardAlLlegar: true }, 'CAJA')
+  it('sin caja capaz de pagados → falta CAJA, y se lee con la MISMA tx del guardado y la hora del servidor', async () => {
+    hayPagados.mockResolvedValue(false)
+    const tx = conTx(LISTA())
+    await expect(updateSettings('v1', { cardAlLlegar: true }, 's1')).rejects.toMatchObject({
+      statusCode: 409,
+      code: 'CARD_AL_LLEGAR_REQUIRES',
+      details: { falta: 'CAJA' },
+    })
+    expect(tx.onlineOrderingSettings.upsert).not.toHaveBeenCalled()
+    expect(hayPagados).toHaveBeenCalledTimes(1)
+    expect(hayPagados).toHaveBeenCalledWith('v1', expect.any(Date), tx)
+    const [, ahoraDelServidor] = hayPagados.mock.calls[0]
+    expect(Math.abs(ahoraDelServidor.getTime() - Date.now())).toBeLessThan(5_000)
   })
 
   it('el orden de lo que falta es NADIE, AL_LLEGAR, TARJETA_NADIE, CAJA (dice una sola cosa a la vez)', async () => {
-    const nada = { ...LISTA(), requiresAcceptance: true, prepareOnArrival: false, cardOnlineNadie: false, lastPaidArrivalPollAt: null }
+    hayPagados.mockResolvedValue(false)
+    const nada = { ...LISTA(), requiresAcceptance: true, prepareOnArrival: false, cardOnlineNadie: false }
     await rechazaCon(nada, { cardAlLlegar: true }, 'NADIE')
     await rechazaCon({ ...nada, requiresAcceptance: false }, { cardAlLlegar: true }, 'AL_LLEGAR')
     await rechazaCon({ ...nada, requiresAcceptance: false, prepareOnArrival: true }, { cardAlLlegar: true }, 'TARJETA_NADIE')
+    // La señal de la caja (una consulta SQL) sólo se lee cuando lo anterior ya está cumplido.
+    expect(hayPagados).not.toHaveBeenCalled()
     await rechazaCon({ ...nada, requiresAcceptance: false, prepareOnArrival: true, cardOnlineNadie: true }, { cardAlLlegar: true }, 'CAJA')
+    expect(hayPagados).toHaveBeenCalledTimes(1)
   })
 
-  it('con todo cumplido y la marca de hace 6 días se prende; sólo escribe su columna', async () => {
+  it('con todo cumplido y una caja capaz de pagados se prende; sólo escribe su columna', async () => {
     const tx = conTx(LISTA())
     const out = await updateSettings('v1', { cardAlLlegar: true }, 's1')
     expect((tx.onlineOrderingSettings.upsert.mock.calls[0][0] as any).update).toEqual({ cardAlLlegar: true })
@@ -141,7 +161,7 @@ describe('cardAlLlegar: las cuatro condiciones para PRENDERLA (409 CARD_AL_LLEGA
     await rechazaCon(LISTA(), { cardAlLlegar: true, cardOnlineNadie: false }, 'TARJETA_NADIE')
   })
 
-  it('prender «al llegar» y la casilla en el mismo parche vale en una tienda «Nadie» con la tarjeta y la marca fresca', async () => {
+  it('prender «al llegar» y la casilla en el mismo parche vale en una tienda «Nadie» con la tarjeta y una caja capaz', async () => {
     const tx = conTx({ ...LISTA(), prepareOnArrival: false })
     const out = await updateSettings('v1', { prepareOnArrival: true, cardAlLlegar: true }, 's1')
     expect((tx.onlineOrderingSettings.upsert.mock.calls[0][0] as any).update).toEqual({ prepareOnArrival: true, cardAlLlegar: true })
@@ -161,13 +181,15 @@ describe('cardAlLlegar: las cuatro condiciones para PRENDERLA (409 CARD_AL_LLEGA
 
 describe('cardAlLlegar: apagarla, repetirla y lo que apagar lo demás le hace', () => {
   it('apagarla nunca pide nada; repetirla ya prendida tampoco (sólo PRENDER lo exige)', async () => {
-    const sinNada = { ...LISTA(), requiresAcceptance: true, prepareOnArrival: false, cardOnlineNadie: false, lastPaidArrivalPollAt: null }
+    hayPagados.mockResolvedValue(false)
+    const sinNada = { ...LISTA(), requiresAcceptance: true, prepareOnArrival: false, cardOnlineNadie: false }
     const apagar = conTx({ ...sinNada, cardAlLlegar: true })
     await updateSettings('v1', { cardAlLlegar: false }, 's1')
     expect((apagar.onlineOrderingSettings.upsert.mock.calls[0][0] as any).update).toEqual({ cardAlLlegar: false })
     const repetir = conTx({ ...sinNada, cardAlLlegar: true })
     await updateSettings('v1', { cardAlLlegar: true, minOrderAmount: 5 }, 's1')
     expect(repetir.onlineOrderingSettings.upsert).toHaveBeenCalledTimes(1)
+    expect(hayPagados).not.toHaveBeenCalled()
   })
 
   it('apagar prepareOnArrival deja cardAlLlegar guardada en true (sólo deja de ofrecerse)', async () => {

@@ -370,7 +370,10 @@ describe('pedir sin caja prendida · señales de caja, caja capaz y aviso de caj
   it('pagados: la cabecera de pagados sola (sin la de la fase 1) o de una cajera sin orders:update no cuenta', async () => {
     await sondear('m', m.cajeraA, { ...POS_VIEJO('android-a', '2.26.0'), 'x-online-orders-pagados-al-llegar': '1' })
     await sondear('m', m.soloCobra, conPagados(POS_NUEVO('android-solo', '2.26.0')))
-    expect((await senales()).every(f => f.ultimaCapazPagadosAt === null)).toBe(true)
+    // Dos parejas con señal (la cabecera de pagados sola deja CAPAZ; la sin permiso deja SIN_PERMISO), ninguna con pagados: sin esto el `every` de abajo pasaría con la tabla vacía.
+    const filas = await senales()
+    expect(filas).toHaveLength(2)
+    expect(filas.every(f => f.ultimaCapazPagadosAt === null)).toBe(true)
     expect(await hayPagados()).toBe(false)
   })
 

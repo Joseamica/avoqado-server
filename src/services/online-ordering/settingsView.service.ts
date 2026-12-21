@@ -4,7 +4,7 @@ import logger from '@/config/logger'
 import { cardMerchantStatus, cardOnlineAvailable } from './card/merchant'
 import { getSettings, getSettingsWithSaved, storeRequirements, type CardAlertBeats } from './settings.service'
 import { NO_ONE_VENUE_TYPES } from './constants'
-import { estadoDeCajas } from './alLlegar/cajaSignal.service'
+import { estadoDeCajas, hayCajaCapazDePagados } from './alLlegar/cajaSignal.service'
 
 /** D661 (D2): los latidos de la caja que avisa, cuando quien llama no los trae (el PUT). Una lectura chica de dos columnas. */
 async function readCardAlertBeats(venueId: string): Promise<CardAlertBeats> {
@@ -35,7 +35,7 @@ export async function settingsView(
   const read = preloaded ? null : await getSettingsWithSaved(venueId)
   const settings = preloaded ?? read!.settings
   const saved = preloaded ? true : read!.saved
-  const [state, requirements, merchantStatus, venue, siguiente, beats, offeredAtRead, cajas] = await Promise.all([
+  const [state, requirements, merchantStatus, venue, siguiente, beats, offeredAtRead, cajas, cajaCapazDePagados] = await Promise.all([
     getAcceptingStatus(venueId, leidoEn, settings),
     storeRequirements(venueId),
     cardMerchantStatus(prisma, venueId),
@@ -53,6 +53,18 @@ export async function settingsView(
       })
       return { hayCapaz: true, viejas: [], hayMasViejas: false }
     }),
+    // hz:be9ff982:D1: ¿hay una caja capaz de pagados vigente? (la lee también la regla de prender la casilla, con la tx del guardado). Si la
+    // lectura falla, la vista de ajustes no se cae: `false` («aún no hay»); prender la casilla lo vuelve a medir.
+    hayCajaCapazDePagados(venueId, leidoEn, prisma).catch(error => {
+      logger.warn(
+        '[OnlineOrdering] no se pudo leer la caja capaz de pagados para «tarjeta con la caja apagada»; la vista de ajustes sigue sin ella',
+        {
+          venueId,
+          error: error instanceof Error ? error.message : String(error),
+        },
+      )
+      return false
+    }),
   ])
   // D662 v5 (Codex p2v4-r5 #2): UNA sola foto por respuesta. Si el estado se armó con ajustes releídos (la lectura esperó y alguien
   // apagó, pausó o reanudó mientras tanto), el interruptor, la pausa temporal, la tarjeta y la versión salen de ESOS mismos ajustes.
@@ -66,16 +78,8 @@ export async function settingsView(
         ? await cardOnlineAvailable(usados, prisma, venueId)
         : false
   // D662 parte 2: `autoPauseResumedAt` es interno de la pausa sola; lo que el panel ve es `store.autoPausedAt`.
-  // `cardAlLlegar` (el booleano guardado) se queda en `...config` como `cardOnlineNadie`; su marca de la caja sale aparte en `cardLlegada`.
-  const {
-    lastInboxPollAt,
-    lastToPayPollAt,
-    lastPaidArrivalPollAt,
-    autoPauseResumedAt: _reanudada,
-    updatedAt: _guardadoEn,
-    version,
-    ...config
-  } = usados
+  // `cardAlLlegar` (el booleano guardado) se queda en `...config` como `cardOnlineNadie`; lo de la caja (`cajaCapaz`) sale aparte en `cardLlegada`.
+  const { lastInboxPollAt, lastToPayPollAt, autoPauseResumedAt: _reanudada, updatedAt: _guardadoEn, version, ...config } = usados
   return {
     ...config,
     lastInboxPollAt: lastInboxPollAt ? lastInboxPollAt.toISOString() : null,
@@ -109,12 +113,12 @@ export async function settingsView(
     },
     /**
      * Campo nuevo y opcional (hz:be9ff982:D1): la tarjeta con la caja apagada, como `cardNadie` para `cardOnlineNadie`. `enabled` es la casilla
-     * guardada (la misma de `cardAlLlegar`; apagar «al llegar» la deja en true y sólo deja de ofrecerse) y `lastPaidArrivalPollAt` la última
-     * vez que una caja que sabe recibir pagados avisó (prender exige que sea de los últimos 7 días).
+     * guardada (la misma de `cardAlLlegar`; apagar «al llegar» la deja en true y sólo deja de ofrecerse) y `cajaCapaz` dice si hay una caja
+     * capaz de pagados vigente (`hayCajaCapazDePagados`: la señal por aparato y persona; prender la casilla exige que la haya).
      */
     cardLlegada: {
       enabled: usados.cardAlLlegar === true,
-      lastPaidArrivalPollAt: lastPaidArrivalPollAt ? lastPaidArrivalPollAt.toISOString() : null,
+      cajaCapaz: cajaCapazDePagados,
     },
     /** Campo nuevo y opcional (§3.9): por qué no se puede PRENDER «al llegar» (sin caja capaz en 7 días), o `null`. */
     alLlegarBloqueo: cajas.hayCapaz ? null : ('NO_AL_LLEGAR_DEVICE' as const),
