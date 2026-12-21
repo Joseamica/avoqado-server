@@ -85,11 +85,14 @@ describe('summarizeSubscriptions', () => {
 })
 
 describe('subscription_status', () => {
-  const contesta = async (filas: object[]) => {
-    ;(getVenueSubscriptions as jest.Mock).mockResolvedValue(filas)
+  const registrada = () => {
     const tool = jest.fn()
     registerSubscriptionTools({ tool } as never, { allowedVenueIds: ['v0'], perVenueAccess: new Map([['v0', {}]]) } as never)
-    const handler = tool.mock.calls[0][3] as (a: object) => Promise<{ content: { text: string }[] }>
+    return tool.mock.calls[0]
+  }
+  const contesta = async (filas: object[]) => {
+    ;(getVenueSubscriptions as jest.Mock).mockResolvedValue(filas)
+    const handler = registrada()[3] as (a: object) => Promise<{ content: { text: string }[] }>
     return JSON.parse((await handler({})).content[0].text)
   }
 
@@ -103,5 +106,13 @@ describe('subscription_status', () => {
     const salida = await contesta([{ ...row('active', 0), currentPeriodEnd: '2027-01-15T06:00:00.000Z', ilegible: true }])
     expect(salida.venues).toEqual([{ venueId: 'v0', name: 'V0', slug: 'v0', owner: { name: null, email: null }, ilegible: true }])
     expect(salida.overview).toMatchObject({ ilegibles: 1, mrrTotal: 0, counts: { active: 0, total: 0 } })
+  })
+
+  // Codex código r4 H7: el asistente explica el cobro con este texto; prometer «un cobro futuro» de uno rechazado engaña a la dueña.
+  it('su descripción explica cada estado del cobro y no promete como futuro uno que ya venció', () => {
+    const texto = registrada()[1] as string
+    for (const estado of ['AL_DIA', 'COBRANDO', 'FALLO', 'REVISAR']) expect(texto).toContain(`${estado} = `)
+    expect(texto).toMatch(/seCobraEl.*already (?:be )?in the past/)
+    expect(texto).not.toMatch(/future charge|up to date with its charge|end of everything already paid/)
   })
 })

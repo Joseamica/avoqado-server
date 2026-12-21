@@ -446,7 +446,11 @@ describe('B4 · dos cortesías Premium iguales; sólo una dueña dejó su tarjet
       const { slug } = await prisma.venue.findUniqueOrThrow({ where: { id: venueId }, select: { slug: true } })
       const r = await request(api).get('/superadmin/subscriptions/venues').query({ q: slug }).set('Authorization', `Bearer ${token}`)
       expect(r.status).toBe(200)
-      return r.body.data.find((f: { venueId: string }) => f.venueId === venueId)
+      const fila = r.body.data.find((f: { venueId: string }) => f.venueId === venueId)
+      // Codex código r4 H5: por su id exacto, la misma fila (con la revisión que pide «Corregir fin»).
+      const suya = await request(api).get(`/superadmin/subscriptions/venues/${venueId}`).set('Authorization', `Bearer ${token}`)
+      expect(suya.body).toEqual({ success: true, data: fila })
+      return fila
     }
     const acceso = {
       planTier: 'PREMIUM',
