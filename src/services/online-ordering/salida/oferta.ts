@@ -106,7 +106,11 @@ const RECHAZOS = {
   SALIDA_YA_PEDISTE: 'Ya pediste para esta salida.',
   SALIDA_NO_DISPONIBLE: 'Ya no puedes pedir para esta salida.',
 }
-const rechazo = (code: keyof typeof RECHAZOS, o: OfertaDeSalida) => new ConflictError(RECHAZOS[code], code, ofertaParaLaTienda(o))
+const rechazo = (code: keyof typeof RECHAZOS, o: OfertaDeSalida, texto = RECHAZOS[code]) =>
+  new ConflictError(texto, code, ofertaParaLaTienda(o))
+/** Pide más de lo que cabe, pero todavía hay lugar: quitando algo, entra. */
+const yaSoloQuedan = (n: number) =>
+  `Ya sólo ${n === 1 ? 'queda 1 lugar' : `quedan ${n} lugares`} para tu salida. Quita algo e inténtalo otra vez.`
 
 /** El rechazo definitivo de lo que no se ofrece. */
 export const rechazoDeSalida = (o: NoSeOfrece): ConflictError =>
@@ -125,7 +129,7 @@ export async function admitirSalida(
   const oferta = conTienda ? await ofertaDeSalida(db, p) : ((await siYaPidio(db, p)) ?? no('NO_SE_OFRECE'))
   if (!oferta.permitido) throw rechazoDeSalida(oferta)
   if (oferta.salida.getTime() !== Date.parse(p.vista ?? '')) throw rechazo('SALIDA_CAMBIO', oferta)
-  if (p.piezas > oferta.libres) throw rechazo('SALIDA_LLENA', oferta)
+  if (p.piezas > oferta.libres) throw rechazo('SALIDA_LLENA', oferta, yaSoloQuedan(oferta.libres))
   return oferta
 }
 

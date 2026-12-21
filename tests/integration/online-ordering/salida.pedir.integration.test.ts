@@ -330,24 +330,38 @@ describe('Shake al salir: pedir para la salida (integración, base real)', () =>
       expect(await guardados()).toEqual([])
     })
 
-    it('pide 3 con 2 libres → SALIDA_LLENA y dice que quedan 2; pide 2 → entra; ya sin lugar → SALIDA_LLENA', async () => {
-      await apuntar((await deLas9(await conTelefono())).id, { piezas: 4 })
+    it.each<[number, number, string]>([
+      [3, 2, 'Ya sólo quedan 2 lugares para tu salida. Quita algo e inténtalo otra vez.'],
+      [2, 1, 'Ya sólo queda 1 lugar para tu salida. Quita algo e inténtalo otra vez.'],
+    ])(
+      'pide %i con %i libres → SALIDA_LLENA y dice cuántos quedan; quita una y, con otra llave, entra',
+      async (piezas, libres, message) => {
+        await apuntar((await deLas9(await conTelefono())).id, { piezas: 6 - libres })
+        const r = await deLas9()
+        expect(await rechazo(pedir(r, { piezas }))).toEqual({
+          statusCode: 409,
+          code: 'SALIDA_LLENA',
+          message,
+          details: { ...OFERTA, libres },
+          final: true,
+        })
+        expect(await pedir(r, { piezas: piezas - 1 })).toMatchObject({ replay: false })
+      },
+    )
+
+    it('pide 1 sin lugares, o ya pasada del tope (el dueño lo bajó) → la barra ya está llena', async () => {
+      await apuntar((await deLas9(await conTelefono())).id, { piezas: 6 })
       const r = await deLas9()
-      const llena = 'La barra ya está llena para tu salida. Puedes pedir directo ahí.'
-      expect(await rechazo(pedir(r, { piezas: 3 }))).toEqual({
-        statusCode: 409,
-        code: 'SALIDA_LLENA',
-        message: llena,
-        details: { ...OFERTA, libres: 2 },
-        final: true,
-      })
-      expect(await pedir(r, { piezas: 2 })).toMatchObject({ replay: false })
-      const otra = await conTelefono()
-      expect(await rechazo(pedir(await deLas9(otra), { quien: otra }))).toMatchObject({
-        code: 'SALIDA_LLENA',
-        message: llena,
-        details: { permitido: false, motivo: 'LLENO' },
-      })
+      for (const bebidasPorSalida of [6, 5]) {
+        await ajustar({ bebidasPorSalida })
+        expect(await rechazo(pedir(r))).toEqual({
+          statusCode: 409,
+          code: 'SALIDA_LLENA',
+          message: 'La barra ya está llena para tu salida. Puedes pedir directo ahí.',
+          details: { permitido: false, motivo: 'LLENO' },
+          final: true,
+        })
+      }
     })
 
     it('las piezas de dos renglones cuentan juntas', async () => {
