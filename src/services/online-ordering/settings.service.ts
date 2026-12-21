@@ -7,7 +7,7 @@ import { logAction } from '@/services/dashboard/activity-log.service'
 import type { HorarioSemanal } from '@/services/delivery-channels/core/deliveryHours.service'
 import { isValidOrderingHours } from './hours'
 import { findCardMerchant } from './card/merchant'
-import { FOLIO_DEVICE_WINDOW_MS } from './constants'
+import { AL_LLEGAR_SENAL_VENTANA_MS, FOLIO_DEVICE_WINDOW_MS } from './constants'
 import type { FloorPauseMinutes, OnlineOrderingConfig, OnlineOrderingSettingsPatch } from './types'
 import { emitStoreChanged } from './traySocket'
 import { estadoDeCajas, MENSAJE_NO_AL_LLEGAR_DEVICE } from './alLlegar/cajaSignal.service'
@@ -28,11 +28,15 @@ export const DEFAULT_CONFIG: OnlineOrderingConfig = {
   cardOnlineNadie: false,
   // Pedir sin caja prendida: apagado de fábrica; lo prende el negocio.
   prepareOnArrival: false,
+  // Tarjeta con la caja apagada (hz:be9ff982:D1): apagada de fábrica; sólo la prende el negocio con sus cuatro condiciones.
+  cardAlLlegar: false,
 }
 
 export type OnlineOrderingSettingsRead = OnlineOrderingConfig & {
   lastInboxPollAt: Date | null
   lastToPayPollAt: Date | null
+  /** Tarjeta con la caja apagada: la última vez que una caja que sabe recibir pagados avisó (la casilla se prende sólo si fue en 7 días). */
+  lastPaidArrivalPollAt?: Date | null
   /** D662 parte 2: último «Reanudar» (o paso a «Mi equipo»): la pausa sola sólo cuenta pedidos con hora límite posterior. */
   autoPauseResumedAt?: Date | null
   /** D662 v4: cuándo se guardó la fila (Prisma `@updatedAt`; Reanudar, pausar, ajustes y latidos la mueven). */
@@ -55,8 +59,10 @@ function rowToConfig(row: OnlineOrderingSettings): OnlineOrderingSettingsRead {
     cardOnlineNadie: row.cardOnlineNadie,
     // `?? false`: una fila leída de una réplica o mock anterior a la columna no es «prendido».
     prepareOnArrival: row.prepareOnArrival ?? false,
+    cardAlLlegar: row.cardAlLlegar ?? false,
     lastInboxPollAt: row.lastInboxPollAt ?? null,
     lastToPayPollAt: row.lastToPayPollAt ?? null,
+    lastPaidArrivalPollAt: row.lastPaidArrivalPollAt ?? null,
     autoPauseResumedAt: row.autoPauseResumedAt ?? null,
     updatedAt: row.updatedAt ?? null,
     version: row.version ?? null,
@@ -161,6 +167,14 @@ export async function preloadReservationHours(tx: Prisma.TransactionClient, venu
   return isValidOrderingHours(reservas?.operatingHours) ? (reservas!.operatingHours as unknown as Prisma.InputJsonValue) : undefined
 }
 
+/** Lo que falta para prender «Tarjeta con la caja apagada» (`CARD_AL_LLEGAR_REQUIRES`, `details.falta`), en llano para el panel y el MCP. */
+const MENSAJE_CARD_AL_LLEGAR = {
+  NADIE: 'Para cobrar con tarjeta al pedir con la caja apagada, la tienda debe estar en «No, entran solos».',
+  AL_LLEGAR: 'Para cobrar con tarjeta al pedir con la caja apagada, prende antes «Pedir con la caja apagada».',
+  TARJETA_NADIE: 'Para cobrar con tarjeta al pedir con la caja apagada, prende antes el pago con tarjeta de «No, entran solos».',
+  CAJA: 'Ninguna caja puede recibir pedidos pagados todavía: actualiza la terminal o el POS y ábrelo una vez.',
+} as const
+
 /**
  * A6 (P1-05): leer, combinar, validar y escribir van en UNA transacción con el candado del negocio (`pg_advisory_xact_lock`, sin
  * Redis): dos cambios simultáneos («encender» y «quitar pagar al recoger») se serializan y el segundo valida sobre el primero, así
@@ -226,6 +240,26 @@ export async function updateSettings(
       throw new ConflictError(MENSAJE_NO_AL_LLEGAR_DEVICE, 'NO_AL_LLEGAR_DEVICE')
     }
 
+    // Tarjeta con la caja apagada (hz:be9ff982:D1): sólo al PRENDERLA, sobre lo que QUEDARÍA (lo leído bajo el candado + el parche), pide
+    // «Nadie», «pedir con la caja apagada», la tarjeta de «Nadie» y una caja que sabe recibir pagados vista en 7 días. Dice UNA cosa que
+    // falta, en ese orden. Apagarla o repetirla nunca lo pide; apagar «al llegar» después la deja guardada (sólo deja de ofrecerse).
+    if (patch.cardAlLlegar === true && !current.cardAlLlegar) {
+      const marca = existing?.lastPaidArrivalPollAt
+      const falta =
+        merged.requiresAcceptance !== false
+          ? 'NADIE'
+          : !merged.prepareOnArrival
+            ? 'AL_LLEGAR'
+            : !merged.cardOnlineNadie
+              ? 'TARJETA_NADIE'
+              : !marca || Date.now() - marca.getTime() > AL_LLEGAR_SENAL_VENTANA_MS
+                ? 'CAJA'
+                : null
+      if (falta) {
+        throw new ConflictError(MENSAJE_CARD_AL_LLEGAR[falta], 'CARD_AL_LLEGAR_REQUIRES', { falta })
+      }
+    }
+
     if (merged.enabled && !merged.acceptsPayAtPickup) {
       if (!merged.acceptsCardOnline) throw new BadRequestError('Activa al menos un medio de pago para recibir pedidos.', 'NO_PAYMENT_MODE')
       // Sólo tarjeta: se consulta Stripe al ENCENDER la tienda o al QUITAR pagar al recoger (R31: el panel manda sólo lo que cambió
@@ -250,6 +284,7 @@ export async function updateSettings(
     if (patch.requiresAcceptance !== undefined) data.requiresAcceptance = patch.requiresAcceptance
     if (patch.cardOnlineNadie !== undefined) data.cardOnlineNadie = patch.cardOnlineNadie
     if (patch.prepareOnArrival !== undefined) data.prepareOnArrival = patch.prepareOnArrival
+    if (patch.cardAlLlegar !== undefined) data.cardAlLlegar = patch.cardAlLlegar
     if (patch.manualPause !== undefined) data.manualPause = patch.manualPause
     if (patch.pausedUntil !== undefined) data.pausedUntil = patch.pausedUntil ? new Date(patch.pausedUntil) : null
     if (patch.hours !== undefined) data.hours = patch.hours === null ? Prisma.DbNull : (patch.hours as unknown as Prisma.InputJsonValue)
@@ -277,6 +312,10 @@ export async function updateSettings(
       // Codex M3: «Pedir con la caja apagada» deja su «de → a» como la tarjeta de «Nadie».
       ...(patch.prepareOnArrival !== undefined && patch.prepareOnArrival !== current.prepareOnArrival
         ? { prepareOnArrival: { de: current.prepareOnArrival, a: patch.prepareOnArrival } }
+        : {}),
+      // Tarjeta con la caja apagada: su «de → a», como la tarjeta de «Nadie».
+      ...(patch.cardAlLlegar !== undefined && patch.cardAlLlegar !== current.cardAlLlegar
+        ? { cardAlLlegar: { de: current.cardAlLlegar, a: patch.cardAlLlegar } }
         : {}),
       ...(preloadHours ? { horarioPrecargadoDeReservas: true } : {}),
     }

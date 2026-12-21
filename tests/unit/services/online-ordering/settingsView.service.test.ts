@@ -279,3 +279,38 @@ describe('settingsView: «al llegar» (6a)', () => {
     ])
   })
 })
+
+/** Tarjeta con la caja apagada (hz:be9ff982:D1, tarea 2): la casilla del dueño y la marca de la caja que recibe pagados. */
+describe('settingsView: cardAlLlegar (hz:be9ff982:D1)', () => {
+  beforeEach(() => {
+    prismaMock.ecommerceMerchant.findMany.mockResolvedValue([])
+    prismaMock.$queryRaw.mockResolvedValue([{ hay: true }] as any)
+  })
+
+  it('apagada y sin marca: { enabled: false, lastPaidArrivalPollAt: null }', async () => {
+    ;(getSettings as jest.Mock).mockResolvedValue({ ...SETTINGS, cardAlLlegar: false, lastPaidArrivalPollAt: null })
+    expect((await settingsView('v1')).cardAlLlegar).toEqual({ enabled: false, lastPaidArrivalPollAt: null })
+  })
+
+  it('prendida y con marca: la casilla guardada y la marca en ISO; sin otras llaves (offeredNow lo agrega la tarea 4)', async () => {
+    const marca = new Date('2026-12-18T10:00:00.000Z')
+    ;(getSettings as jest.Mock).mockResolvedValue({
+      ...SETTINGS,
+      prepareOnArrival: false,
+      cardAlLlegar: true,
+      lastPaidArrivalPollAt: marca,
+    })
+    const v = await settingsView('v1')
+    // Apagar «al llegar» deja la casilla guardada en true: la vista la sigue diciendo.
+    expect(v.cardAlLlegar).toEqual({ enabled: true, lastPaidArrivalPollAt: marca.toISOString() })
+  })
+
+  it('una fila anterior a la columna (sin el campo) sale apagada y sin marca', async () => {
+    expect((await settingsView('v1')).cardAlLlegar).toEqual({ enabled: false, lastPaidArrivalPollAt: null })
+  })
+
+  it('la marca cruda (Date) no se cuela suelta en el nivel de arriba', async () => {
+    ;(getSettings as jest.Mock).mockResolvedValue({ ...SETTINGS, cardAlLlegar: true, lastPaidArrivalPollAt: new Date() })
+    expect(await settingsView('v1')).not.toHaveProperty('lastPaidArrivalPollAt')
+  })
+})

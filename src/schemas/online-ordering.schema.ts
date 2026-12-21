@@ -49,6 +49,8 @@ export const settingsPatchBody = z
     cardOnlineNadie: z.boolean(),
     // Pedir sin caja prendida: su propio interruptor, apagado de fábrica; se guarda en los dos modos.
     prepareOnArrival: z.boolean(),
+    // Tarjeta con la caja apagada (hz:be9ff982:D1): su propio interruptor, apagado de fábrica; el servicio pide las cuatro condiciones al prenderlo.
+    cardAlLlegar: z.boolean(),
     manualPause: z.boolean(),
     // ISO 8601 en UTC (`…Z`) o con desfase (`…-06:00`): el MCP (tarea 14) comparte este esquema y puede mandar hora local.
     pausedUntil: z.string().datetime({ offset: true, message: 'Fecha inválida' }).nullable(),

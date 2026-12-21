@@ -19,6 +19,12 @@ export interface OnlineOrderingConfig {
   cardOnlineNadie: boolean
   /** Pedir sin caja prendida: en «Nadie» el pedido se guarda sin cuenta ni dinero y se vuelve folio cuando la caja toca «Ya llegó». */
   prepareOnArrival: boolean
+  /**
+   * Tarjeta con la caja apagada (hz:be9ff982:D1): en «Nadie» con «pedir con la caja apagada», la clienta paga con tarjeta al pedir. Su propio
+   * interruptor, apagado de fábrica. Sólo se PRENDE con las cuatro condiciones (`CARD_AL_LLEGAR_REQUIRES`); apagar «al llegar» después la deja
+   * guardada y sólo deja de ofrecerse.
+   */
+  cardAlLlegar: boolean
 }
 
 export type OnlineOrderingSettingsPatch = Partial<OnlineOrderingConfig>
