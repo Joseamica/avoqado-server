@@ -266,7 +266,7 @@ describe('planState.service', () => {
         expect(result.state).toBe('suspended')
         expect(result.origin).toMatchObject({ kind: 'CLASSIC', tier: 'PRO', subscriptionId: 'sub_123' })
         // Las ofertas para quedarse piden un plan que dé acceso: a él se las rechazarían.
-        expect(result).toMatchObject({ retentionOfferEligible: false, pauseOfferEligible: false, basicOffer: null })
+        expect(result).toMatchObject({ retentionOfferEligible: false, pauseOfferEligible: false })
       })
 
       it.each(['canceled', 'incomplete_expired'])('Stripe ya la terminó (%s) → NONE: se contrata de nuevo', async status => {

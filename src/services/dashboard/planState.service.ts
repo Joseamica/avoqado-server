@@ -757,9 +757,11 @@ async function estadoClasico(
         (await pauseBlocker(venueId, stripeSub)) === null,
     )
   const basicPlan = await basicPlanOf(venueId, now)
-  // Al suspendido no se le ofrece el Básico: su texto da por vivo el Pro, y primero va lo que debe.
+  // Al suspendido que todavía debe no se le ofrece el Básico: su texto da por vivo el Pro. Ya cancelado (sin origen), sí.
   const basicOffer =
-    state === 'suspended' ? null : await basicOfferOf(basicPlan, grandfathered, origin, stripeSub, now, options.conVersionDelEditor)
+    state === 'suspended' && origin.kind === 'CLASSIC'
+      ? null
+      : await basicOfferOf(basicPlan, grandfathered, origin, stripeSub, now, options.conVersionDelEditor)
 
   const planState: PlanState = {
     hasPlan,
