@@ -12,7 +12,7 @@ requiredPermissions:
 money: true
 sourceRepo: avoqado-web-dashboard
 sourceRef: b3fe0a3c6ab2ad4b1f5832189a1f067b833553f9
-browserTested: 2026-11-12
+browserTested: 2026-12-21
 keywords:
   - cambiar tarjeta
   - no pudimos cobrar tu plan

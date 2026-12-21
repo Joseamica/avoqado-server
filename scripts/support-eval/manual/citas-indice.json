@@ -11835,6 +11835,10 @@
     ],
     "avoqado-web-dashboard:avoqado-server/src/services/stripe.webhook.service.ts": [
       {
+        "pagina": "dashboard/plan/cambiar-tarjeta-del-plan",
+        "sourceRef": "b3fe0a3c6ab2ad4b1f5832189a1f067b833553f9"
+      },
+      {
         "pagina": "dashboard/plan/cancelar-o-reanudar-plan",
         "sourceRef": "b3fe0a3c6ab2ad4b1f5832189a1f067b833553f9"
       }
