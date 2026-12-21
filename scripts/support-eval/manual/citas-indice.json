@@ -810,7 +810,7 @@
     "avoqado-android:app/src/main/java/com/avoqado/pos/core/data/network/ServerErrorText.kt": [
       {
         "pagina": "android/pedidos-en-linea/atender-pedidos-en-linea",
-        "sourceRef": "c568227518429d618f571cf1453f367c91724311"
+        "sourceRef": "a0031b6f03b707081af8021371916ceee70ba4ee"
       },
       {
         "pagina": "windows/cobro/dar-descuento-o-cortesia",
@@ -818,7 +818,7 @@
       },
       {
         "pagina": "windows/pedidos-en-linea/atender-pedidos-en-linea",
-        "sourceRef": "c568227518429d618f571cf1453f367c91724311"
+        "sourceRef": "a0031b6f03b707081af8021371916ceee70ba4ee"
       }
     ],
     "avoqado-android:app/src/main/java/com/avoqado/pos/core/data/sync/SyncOutbox.kt": [
@@ -874,7 +874,7 @@
       },
       {
         "pagina": "android/pedidos-en-linea/atender-pedidos-en-linea",
-        "sourceRef": "c568227518429d618f571cf1453f367c91724311"
+        "sourceRef": "a0031b6f03b707081af8021371916ceee70ba4ee"
       },
       {
         "pagina": "android/pedidos-en-linea/cobrar-pedidos-que-se-preparan-al-llegar",
@@ -902,7 +902,7 @@
       },
       {
         "pagina": "windows/pedidos-en-linea/atender-pedidos-en-linea",
-        "sourceRef": "c568227518429d618f571cf1453f367c91724311"
+        "sourceRef": "a0031b6f03b707081af8021371916ceee70ba4ee"
       },
       {
         "pagina": "windows/pedidos-en-linea/cobrar-pedidos-que-se-preparan-al-llegar",
@@ -1006,7 +1006,7 @@
       },
       {
         "pagina": "android/pedidos-en-linea/atender-pedidos-en-linea",
-        "sourceRef": "c568227518429d618f571cf1453f367c91724311"
+        "sourceRef": "a0031b6f03b707081af8021371916ceee70ba4ee"
       },
       {
         "pagina": "android/personal/bloqueo-de-pantalla",
@@ -1134,7 +1134,7 @@
       },
       {
         "pagina": "windows/pedidos-en-linea/atender-pedidos-en-linea",
-        "sourceRef": "c568227518429d618f571cf1453f367c91724311"
+        "sourceRef": "a0031b6f03b707081af8021371916ceee70ba4ee"
       },
       {
         "pagina": "windows/personal/bloqueo-de-pantalla",
@@ -1638,7 +1638,7 @@
       },
       {
         "pagina": "android/pedidos-en-linea/atender-pedidos-en-linea",
-        "sourceRef": "c568227518429d618f571cf1453f367c91724311"
+        "sourceRef": "a0031b6f03b707081af8021371916ceee70ba4ee"
       },
       {
         "pagina": "android/pedidos-en-linea/cobrar-pedidos-que-se-preparan-al-llegar",
@@ -1658,7 +1658,7 @@
       },
       {
         "pagina": "windows/pedidos-en-linea/atender-pedidos-en-linea",
-        "sourceRef": "c568227518429d618f571cf1453f367c91724311"
+        "sourceRef": "a0031b6f03b707081af8021371916ceee70ba4ee"
       },
       {
         "pagina": "windows/pedidos-en-linea/cobrar-pedidos-que-se-preparan-al-llegar",
@@ -3362,7 +3362,7 @@
       },
       {
         "pagina": "android/pedidos-en-linea/atender-pedidos-en-linea",
-        "sourceRef": "c568227518429d618f571cf1453f367c91724311"
+        "sourceRef": "a0031b6f03b707081af8021371916ceee70ba4ee"
       },
       {
         "pagina": "windows/impresoras/agregar-y-probar-impresora",
@@ -3370,13 +3370,13 @@
       },
       {
         "pagina": "windows/pedidos-en-linea/atender-pedidos-en-linea",
-        "sourceRef": "c568227518429d618f571cf1453f367c91724311"
+        "sourceRef": "a0031b6f03b707081af8021371916ceee70ba4ee"
       }
     ],
     "avoqado-android:app/src/main/java/com/avoqado/pos/onlineorders/data/OnlineOrdersRepository.kt": [
       {
         "pagina": "android/pedidos-en-linea/atender-pedidos-en-linea",
-        "sourceRef": "c568227518429d618f571cf1453f367c91724311"
+        "sourceRef": "a0031b6f03b707081af8021371916ceee70ba4ee"
       },
       {
         "pagina": "android/pedidos-en-linea/cobrar-pedidos-que-se-preparan-al-llegar",
@@ -3384,7 +3384,7 @@
       },
       {
         "pagina": "windows/pedidos-en-linea/atender-pedidos-en-linea",
-        "sourceRef": "c568227518429d618f571cf1453f367c91724311"
+        "sourceRef": "a0031b6f03b707081af8021371916ceee70ba4ee"
       },
       {
         "pagina": "windows/pedidos-en-linea/cobrar-pedidos-que-se-preparan-al-llegar",
@@ -3394,17 +3394,17 @@
     "avoqado-android:app/src/main/java/com/avoqado/pos/onlineorders/data/VentanaALaVista.kt": [
       {
         "pagina": "android/pedidos-en-linea/atender-pedidos-en-linea",
-        "sourceRef": "c568227518429d618f571cf1453f367c91724311"
+        "sourceRef": "a0031b6f03b707081af8021371916ceee70ba4ee"
       }
     ],
     "avoqado-android:app/src/main/java/com/avoqado/pos/onlineorders/data/VigilanteDePedidosEnLinea.kt": [
       {
         "pagina": "android/pedidos-en-linea/atender-pedidos-en-linea",
-        "sourceRef": "c568227518429d618f571cf1453f367c91724311"
+        "sourceRef": "a0031b6f03b707081af8021371916ceee70ba4ee"
       },
       {
         "pagina": "windows/pedidos-en-linea/atender-pedidos-en-linea",
-        "sourceRef": "c568227518429d618f571cf1453f367c91724311"
+        "sourceRef": "a0031b6f03b707081af8021371916ceee70ba4ee"
       }
     ],
     "avoqado-android:app/src/main/java/com/avoqado/pos/onlineorders/presentation/AlLlegar.kt": [
@@ -3420,27 +3420,27 @@
     "avoqado-android:app/src/main/java/com/avoqado/pos/onlineorders/presentation/BannerDePagadosEnLinea.kt": [
       {
         "pagina": "android/pedidos-en-linea/atender-pedidos-en-linea",
-        "sourceRef": "c568227518429d618f571cf1453f367c91724311"
+        "sourceRef": "a0031b6f03b707081af8021371916ceee70ba4ee"
       },
       {
         "pagina": "windows/pedidos-en-linea/atender-pedidos-en-linea",
-        "sourceRef": "c568227518429d618f571cf1453f367c91724311"
+        "sourceRef": "a0031b6f03b707081af8021371916ceee70ba4ee"
       }
     ],
     "avoqado-android:app/src/main/java/com/avoqado/pos/onlineorders/presentation/BannerDePedidoEnLinea.kt": [
       {
         "pagina": "android/pedidos-en-linea/atender-pedidos-en-linea",
-        "sourceRef": "c568227518429d618f571cf1453f367c91724311"
+        "sourceRef": "a0031b6f03b707081af8021371916ceee70ba4ee"
       },
       {
         "pagina": "windows/pedidos-en-linea/atender-pedidos-en-linea",
-        "sourceRef": "c568227518429d618f571cf1453f367c91724311"
+        "sourceRef": "a0031b6f03b707081af8021371916ceee70ba4ee"
       }
     ],
     "avoqado-android:app/src/main/java/com/avoqado/pos/onlineorders/presentation/FolioPorPagarCard.kt": [
       {
         "pagina": "android/pedidos-en-linea/atender-pedidos-en-linea",
-        "sourceRef": "c568227518429d618f571cf1453f367c91724311"
+        "sourceRef": "a0031b6f03b707081af8021371916ceee70ba4ee"
       },
       {
         "pagina": "android/pedidos-en-linea/cobrar-pedidos-que-se-preparan-al-llegar",
@@ -3448,7 +3448,7 @@
       },
       {
         "pagina": "windows/pedidos-en-linea/atender-pedidos-en-linea",
-        "sourceRef": "c568227518429d618f571cf1453f367c91724311"
+        "sourceRef": "a0031b6f03b707081af8021371916ceee70ba4ee"
       },
       {
         "pagina": "windows/pedidos-en-linea/cobrar-pedidos-que-se-preparan-al-llegar",
@@ -3458,11 +3458,11 @@
     "avoqado-android:app/src/main/java/com/avoqado/pos/onlineorders/presentation/FoliosPorPagar.kt": [
       {
         "pagina": "android/pedidos-en-linea/atender-pedidos-en-linea",
-        "sourceRef": "c568227518429d618f571cf1453f367c91724311"
+        "sourceRef": "a0031b6f03b707081af8021371916ceee70ba4ee"
       },
       {
         "pagina": "windows/pedidos-en-linea/atender-pedidos-en-linea",
-        "sourceRef": "c568227518429d618f571cf1453f367c91724311"
+        "sourceRef": "a0031b6f03b707081af8021371916ceee70ba4ee"
       }
     ],
     "avoqado-android:app/src/main/java/com/avoqado/pos/onlineorders/presentation/GuardadoCard.kt": [
@@ -3478,27 +3478,27 @@
     "avoqado-android:app/src/main/java/com/avoqado/pos/onlineorders/presentation/OnlineOrderCard.kt": [
       {
         "pagina": "android/pedidos-en-linea/atender-pedidos-en-linea",
-        "sourceRef": "c568227518429d618f571cf1453f367c91724311"
+        "sourceRef": "a0031b6f03b707081af8021371916ceee70ba4ee"
       },
       {
         "pagina": "windows/pedidos-en-linea/atender-pedidos-en-linea",
-        "sourceRef": "c568227518429d618f571cf1453f367c91724311"
+        "sourceRef": "a0031b6f03b707081af8021371916ceee70ba4ee"
       }
     ],
     "avoqado-android:app/src/main/java/com/avoqado/pos/onlineorders/presentation/OnlineOrdersScreen.kt": [
       {
         "pagina": "android/pedidos-en-linea/atender-pedidos-en-linea",
-        "sourceRef": "c568227518429d618f571cf1453f367c91724311"
+        "sourceRef": "a0031b6f03b707081af8021371916ceee70ba4ee"
       },
       {
         "pagina": "windows/pedidos-en-linea/atender-pedidos-en-linea",
-        "sourceRef": "c568227518429d618f571cf1453f367c91724311"
+        "sourceRef": "a0031b6f03b707081af8021371916ceee70ba4ee"
       }
     ],
     "avoqado-android:app/src/main/java/com/avoqado/pos/onlineorders/presentation/OnlineOrdersViewModel.kt": [
       {
         "pagina": "android/pedidos-en-linea/atender-pedidos-en-linea",
-        "sourceRef": "c568227518429d618f571cf1453f367c91724311"
+        "sourceRef": "a0031b6f03b707081af8021371916ceee70ba4ee"
       },
       {
         "pagina": "android/pedidos-en-linea/cobrar-pedidos-que-se-preparan-al-llegar",
@@ -3506,7 +3506,7 @@
       },
       {
         "pagina": "windows/pedidos-en-linea/atender-pedidos-en-linea",
-        "sourceRef": "c568227518429d618f571cf1453f367c91724311"
+        "sourceRef": "a0031b6f03b707081af8021371916ceee70ba4ee"
       },
       {
         "pagina": "windows/pedidos-en-linea/cobrar-pedidos-que-se-preparan-al-llegar",
@@ -3520,7 +3520,7 @@
       },
       {
         "pagina": "android/pedidos-en-linea/atender-pedidos-en-linea",
-        "sourceRef": "c568227518429d618f571cf1453f367c91724311"
+        "sourceRef": "a0031b6f03b707081af8021371916ceee70ba4ee"
       },
       {
         "pagina": "android/pedidos-en-linea/cobrar-pedidos-que-se-preparan-al-llegar",
@@ -3532,7 +3532,7 @@
       },
       {
         "pagina": "windows/pedidos-en-linea/atender-pedidos-en-linea",
-        "sourceRef": "c568227518429d618f571cf1453f367c91724311"
+        "sourceRef": "a0031b6f03b707081af8021371916ceee70ba4ee"
       },
       {
         "pagina": "windows/pedidos-en-linea/cobrar-pedidos-que-se-preparan-al-llegar",
@@ -5978,7 +5978,7 @@
       },
       {
         "pagina": "android/pedidos-en-linea/atender-pedidos-en-linea",
-        "sourceRef": "c568227518429d618f571cf1453f367c91724311"
+        "sourceRef": "a0031b6f03b707081af8021371916ceee70ba4ee"
       },
       {
         "pagina": "android/personal/bloqueo-de-pantalla",
@@ -6110,7 +6110,7 @@
       },
       {
         "pagina": "windows/pedidos-en-linea/atender-pedidos-en-linea",
-        "sourceRef": "c568227518429d618f571cf1453f367c91724311"
+        "sourceRef": "a0031b6f03b707081af8021371916ceee70ba4ee"
       },
       {
         "pagina": "windows/personal/bloqueo-de-pantalla",
@@ -7250,11 +7250,11 @@
     "avoqado-android:avoqado-booking-widget/src/order/i18n/es.json": [
       {
         "pagina": "android/pedidos-en-linea/atender-pedidos-en-linea",
-        "sourceRef": "c568227518429d618f571cf1453f367c91724311"
+        "sourceRef": "a0031b6f03b707081af8021371916ceee70ba4ee"
       },
       {
         "pagina": "windows/pedidos-en-linea/atender-pedidos-en-linea",
-        "sourceRef": "c568227518429d618f571cf1453f367c91724311"
+        "sourceRef": "a0031b6f03b707081af8021371916ceee70ba4ee"
       }
     ],
     "avoqado-android:avoqado-server/src/controllers/mobile/cash-drawer.mobile.controller.ts": [
@@ -7280,11 +7280,11 @@
     "avoqado-android:avoqado-server/src/controllers/mobile/onlineOrders.mobile.controller.ts": [
       {
         "pagina": "android/pedidos-en-linea/atender-pedidos-en-linea",
-        "sourceRef": "c568227518429d618f571cf1453f367c91724311"
+        "sourceRef": "a0031b6f03b707081af8021371916ceee70ba4ee"
       },
       {
         "pagina": "windows/pedidos-en-linea/atender-pedidos-en-linea",
-        "sourceRef": "c568227518429d618f571cf1453f367c91724311"
+        "sourceRef": "a0031b6f03b707081af8021371916ceee70ba4ee"
       }
     ],
     "avoqado-android:avoqado-server/src/errors/AppError.ts": [
@@ -7354,11 +7354,11 @@
     "avoqado-android:avoqado-server/src/middlewares/requirePublicVenueFeatureStrict.middleware.ts": [
       {
         "pagina": "android/pedidos-en-linea/atender-pedidos-en-linea",
-        "sourceRef": "c568227518429d618f571cf1453f367c91724311"
+        "sourceRef": "a0031b6f03b707081af8021371916ceee70ba4ee"
       },
       {
         "pagina": "windows/pedidos-en-linea/atender-pedidos-en-linea",
-        "sourceRef": "c568227518429d618f571cf1453f367c91724311"
+        "sourceRef": "a0031b6f03b707081af8021371916ceee70ba4ee"
       }
     ],
     "avoqado-android:avoqado-server/src/routes/dashboard.routes.ts": [
@@ -7440,11 +7440,11 @@
     "avoqado-android:avoqado-server/src/routes/dashboard/onlineOrdering.dashboard.routes.ts": [
       {
         "pagina": "android/pedidos-en-linea/atender-pedidos-en-linea",
-        "sourceRef": "c568227518429d618f571cf1453f367c91724311"
+        "sourceRef": "a0031b6f03b707081af8021371916ceee70ba4ee"
       },
       {
         "pagina": "windows/pedidos-en-linea/atender-pedidos-en-linea",
-        "sourceRef": "c568227518429d618f571cf1453f367c91724311"
+        "sourceRef": "a0031b6f03b707081af8021371916ceee70ba4ee"
       }
     ],
     "avoqado-android:avoqado-server/src/routes/dashboard/referrals.routes.ts": [
@@ -7906,7 +7906,7 @@
     "avoqado-android:avoqado-server/src/routes/mobile/onlineOrders.mobile.routes.ts": [
       {
         "pagina": "android/pedidos-en-linea/atender-pedidos-en-linea",
-        "sourceRef": "c568227518429d618f571cf1453f367c91724311"
+        "sourceRef": "a0031b6f03b707081af8021371916ceee70ba4ee"
       },
       {
         "pagina": "android/pedidos-en-linea/cobrar-pedidos-que-se-preparan-al-llegar",
@@ -7914,7 +7914,7 @@
       },
       {
         "pagina": "windows/pedidos-en-linea/atender-pedidos-en-linea",
-        "sourceRef": "c568227518429d618f571cf1453f367c91724311"
+        "sourceRef": "a0031b6f03b707081af8021371916ceee70ba4ee"
       },
       {
         "pagina": "windows/pedidos-en-linea/cobrar-pedidos-que-se-preparan-al-llegar",
@@ -8214,51 +8214,51 @@
     "avoqado-android:avoqado-server/src/services/online-ordering/card/confirm.service.ts": [
       {
         "pagina": "android/pedidos-en-linea/atender-pedidos-en-linea",
-        "sourceRef": "c568227518429d618f571cf1453f367c91724311"
+        "sourceRef": "a0031b6f03b707081af8021371916ceee70ba4ee"
       },
       {
         "pagina": "windows/pedidos-en-linea/atender-pedidos-en-linea",
-        "sourceRef": "c568227518429d618f571cf1453f367c91724311"
+        "sourceRef": "a0031b6f03b707081af8021371916ceee70ba4ee"
       }
     ],
     "avoqado-android:avoqado-server/src/services/online-ordering/card/guards.ts": [
       {
         "pagina": "android/pedidos-en-linea/atender-pedidos-en-linea",
-        "sourceRef": "c568227518429d618f571cf1453f367c91724311"
+        "sourceRef": "a0031b6f03b707081af8021371916ceee70ba4ee"
       },
       {
         "pagina": "windows/pedidos-en-linea/atender-pedidos-en-linea",
-        "sourceRef": "c568227518429d618f571cf1453f367c91724311"
+        "sourceRef": "a0031b6f03b707081af8021371916ceee70ba4ee"
       }
     ],
     "avoqado-android:avoqado-server/src/services/online-ordering/card/merchant.ts": [
       {
         "pagina": "android/pedidos-en-linea/atender-pedidos-en-linea",
-        "sourceRef": "c568227518429d618f571cf1453f367c91724311"
+        "sourceRef": "a0031b6f03b707081af8021371916ceee70ba4ee"
       },
       {
         "pagina": "windows/pedidos-en-linea/atender-pedidos-en-linea",
-        "sourceRef": "c568227518429d618f571cf1453f367c91724311"
+        "sourceRef": "a0031b6f03b707081af8021371916ceee70ba4ee"
       }
     ],
     "avoqado-android:avoqado-server/src/services/online-ordering/constants.ts": [
       {
         "pagina": "android/pedidos-en-linea/atender-pedidos-en-linea",
-        "sourceRef": "c568227518429d618f571cf1453f367c91724311"
+        "sourceRef": "a0031b6f03b707081af8021371916ceee70ba4ee"
       },
       {
         "pagina": "windows/pedidos-en-linea/atender-pedidos-en-linea",
-        "sourceRef": "c568227518429d618f571cf1453f367c91724311"
+        "sourceRef": "a0031b6f03b707081af8021371916ceee70ba4ee"
       }
     ],
     "avoqado-android:avoqado-server/src/services/online-ordering/folios.service.ts": [
       {
         "pagina": "android/pedidos-en-linea/atender-pedidos-en-linea",
-        "sourceRef": "c568227518429d618f571cf1453f367c91724311"
+        "sourceRef": "a0031b6f03b707081af8021371916ceee70ba4ee"
       },
       {
         "pagina": "windows/pedidos-en-linea/atender-pedidos-en-linea",
-        "sourceRef": "c568227518429d618f571cf1453f367c91724311"
+        "sourceRef": "a0031b6f03b707081af8021371916ceee70ba4ee"
       }
     ],
     "avoqado-android:avoqado-server/src/services/reservation/checkIn.service.ts": [
@@ -8440,7 +8440,7 @@
     "avoqado-android:avoqado-web-dashboard/src/locales/es/onlineOrdering.json": [
       {
         "pagina": "android/pedidos-en-linea/atender-pedidos-en-linea",
-        "sourceRef": "c568227518429d618f571cf1453f367c91724311"
+        "sourceRef": "a0031b6f03b707081af8021371916ceee70ba4ee"
       },
       {
         "pagina": "android/pedidos-en-linea/cobrar-pedidos-que-se-preparan-al-llegar",
@@ -8448,7 +8448,7 @@
       },
       {
         "pagina": "windows/pedidos-en-linea/atender-pedidos-en-linea",
-        "sourceRef": "c568227518429d618f571cf1453f367c91724311"
+        "sourceRef": "a0031b6f03b707081af8021371916ceee70ba4ee"
       },
       {
         "pagina": "windows/pedidos-en-linea/cobrar-pedidos-que-se-preparan-al-llegar",
@@ -8732,7 +8732,7 @@
     "avoqado-android:desktop/pos/src/main/kotlin/com/avoqado/pos/escritorio/Arranque.kt": [
       {
         "pagina": "windows/pedidos-en-linea/atender-pedidos-en-linea",
-        "sourceRef": "c568227518429d618f571cf1453f367c91724311"
+        "sourceRef": "a0031b6f03b707081af8021371916ceee70ba4ee"
       },
       {
         "pagina": "windows/personal/checar-en-el-kiosco",
@@ -8788,7 +8788,7 @@
       },
       {
         "pagina": "windows/pedidos-en-linea/atender-pedidos-en-linea",
-        "sourceRef": "c568227518429d618f571cf1453f367c91724311"
+        "sourceRef": "a0031b6f03b707081af8021371916ceee70ba4ee"
       },
       {
         "pagina": "windows/reembolsos/hacer-cambio",
