@@ -481,7 +481,7 @@ describe('GET /progress · la compra y la prueba del alta (planes libres D2-0)',
       where: { id: 'venue_1', organizationId: expect.any(String) },
       select: { conContratosNuevos: true },
     })
-    expect(mockEstadoDelPlan).toHaveBeenCalledWith('venue_1', expect.any(Date), expect.anything(), { degradar: true })
+    expect(mockEstadoDelPlan).toHaveBeenCalledWith('venue_1', expect.any(Date))
     expect(prisma.hybridPurchase.findFirst).not.toHaveBeenCalled()
   })
 

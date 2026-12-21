@@ -441,7 +441,8 @@ async function compraYPruebaDelAlta(organizationId: string, venueId: string, ter
     // a un alta clásica no le cuesta una lectura de más (guardia `lectoresCompartidosSinContratosNuevos`).
     const marca = await prisma.venue.findFirst({ where: { id: venueId, organizationId }, select: { conContratosNuevos: true } })
     if (!marca?.conContratosNuevos) return {}
-    const { manda } = await estadoDelPlan(venueId, new Date(), prisma, { degradar: true })
+    // Estricto (guardia `lectorDelPlanDegrada`): una lectura incompleta lanza y el progreso sale sin `pruebaLocal` (el catch de abajo).
+    const { manda } = await estadoDelPlan(venueId, new Date())
     return manda.fuente === 'LOCAL' && manda.tipo === 'PRUEBA'
       ? {
           pruebaLocal: { planId: manda.planId, planName: manda.planName, endsAt: manda.finDeCobertura, graciaHasta: manda.finDeGracia },
