@@ -664,6 +664,12 @@ describe('plan_offer_versions (B3)', () => {
     expect(d).toMatch(/Sólo lectura/)
     expect(d).not.toMatch(/centavos/)
   })
+
+  it('B4 (Codex código r6 H8): su descripción dice «cobro fallido», no «rechazado»: no siempre lo rechazó el banco', () => {
+    const d = toolsFor().descriptions.get('plan_offer_versions')!
+    expect(d).toMatch(/con un cobro fallido/)
+    expect(d).not.toMatch(/rechazad/)
+  })
 })
 
 describe('signups_left_unfinished (B3)', () => {

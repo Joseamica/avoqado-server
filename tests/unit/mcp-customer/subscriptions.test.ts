@@ -119,7 +119,7 @@ describe('subscription_status', () => {
     }
     const noSeCobro = 'FALLO and REVISAR = not charged, send the owner to «Tu plan»'
     const estados: Record<ObligacionDeCobro['estado'], string> = {
-      AL_DIA: 'AL_DIA = not attempted yet',
+      AL_DIA: 'AL_DIA = none of the others',
       COBRANDO: 'COBRANDO = being processed',
       FALLO: noSeCobro,
       REVISAR: noSeCobro,
@@ -131,8 +131,11 @@ describe('subscription_status', () => {
     expect(texto).toMatch(/seCobraEl.*already be in the past/)
     // Una suscripción que sigue cobrando tras un reembolso sale `active` sin dar acceso.
     expect(texto).toMatch(/SIN_ACCESO = no newer plan gives access right now, whatever state says/)
-    expect(texto).not.toMatch(/future charge|up to date with its charge|end of everything already paid/) // r4
-    expect(texto).not.toMatch(/reject|no longer there|no longer the one authorized|before losing/) // r5
+    // Codex código r6 H7: una frase falsa AGREGADA pasaba en verde. El texto completo, palabra por palabra: para cambiarlo hay que
+    // comprobar cada afirmación contra el código (`decidirCobro`), también «falló la renovación y luego se devolvió el periodo anterior».
+    expect(texto).toBe(
+      "PLAN_PRO base-subscription status for your venues (or one venue). Returns each venue's plan state (trial/active/canceling/past_due/suspended/canceled/none), trial-end or renewal date, monthly price, and a roll-up of how many of your venues are in each state plus total MRR. Pass venueId to focus one venue (must be in your scope); omit for all your venues. When a venue is on one of the newer plans (e.g. Básico), planV2 is the plan it USES today: its name, where it comes from (SUSCRIPCION = card subscription, maybe already cancelled and only using up its paid days; PRUEBA = trial; PREPAGO = paid by transfer; CORTESIA = courtesy; PRORROGA = extension; SIN_ACCESO = no newer plan gives access right now, whatever state says) and endsAt, the end of that period (a few days of grace or another plan may follow). `obligacion` is what the owner authorized to charge to a card, separate from the plan in use (a courtesy can sit on top of a card-paid plan): its plan, the amount in pesos, `tipo` (SUSCRIPCION = a subscription that renews; APUNTE = a saved card for when the days already paid or granted run out), `seCobraEl` (the date of the charge, which can already be in the past), `hasta` (the deadline for that payment) and `estado` (AL_DIA = none of the others; COBRANDO = being processed; FALLO and REVISAR = not charged, send the owner to «Tu plan»). The amount and the dates are null when unknown. Say only what these fields say: they do not tell why a charge did not go through, do not guarantee a future one and do not tell the day access ends. If `obligacion` is null, no charge is scheduled for a newer plan (features bought separately are billed on their own and are not shown here). currentPeriodEnd is the date of that charge or, without one, the end of the uninterrupted time already paid or granted; it is null when only an extension gives access (see planV2.endsAt). Of the newer plans, monthly revenue counts only a SUSCRIPCION in AL_DIA or COBRANDO (a yearly one divided by 12). A venue without planV2 uses the classic plan in planTier, or none. Without planV2 and obligacion, its charge is the classic one: state, currentPeriodEnd and mrr. Venues whose state could not be read with certainty come with ilegible:true and no plan data, and are counted apart (ilegibles), never in a state or in the revenue.",
+    )
   })
 
   it('su descripción dice qué fecha queda vacía con una prórroga sola y qué suma al ingreso', () => {
