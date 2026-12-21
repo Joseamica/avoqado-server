@@ -77,7 +77,8 @@ describe('cancelOrder sobre una cuenta ya cancelada (respuesta perdida)', () => 
 
     const result = await orderMobileService.cancelOrderInTransaction(prismaMock as any, VENUE, ORDER, 'x', 'staff-1', huella)
 
-    expect(huella).toHaveBeenCalledWith(prismaMock, { orderId: ORDER })
+    // Permisos 4e-2 (hz:1c2e2347:D7): la huella también sabe que ya estaba (ahí no se gasta el PIN de un gerente).
+    expect(huella).toHaveBeenCalledWith(prismaMock, { orderId: ORDER, yaEstabaCancelada: true })
     expect(result).toMatchObject({ orderId: ORDER, yaEstabaCancelada: true, tpvTableFreed: false })
     expect(prismaMock.order.update).not.toHaveBeenCalled()
   })

@@ -27,6 +27,7 @@ import {
   puedePedirDescuentoDeCuenta,
 } from '@/controllers/mobile/order.mobile.controller'
 import { conPermisoDelDescuentoDeCuenta } from '@/middlewares/cortesiaPidePermiso.middleware'
+import { autorizacionDelRequest } from '@/middlewares/conAutorizacionAtada.middleware'
 import { auditarReenvio, auditarTarjetas, registrarSalidaDelSecreto } from '@/services/giftCards/giftCardSurface.service'
 import {
   TEXTO_SIN_SECRETO,
@@ -215,10 +216,17 @@ export async function closePaymentByKey(req: Request, res: Response) {
 export async function returnBalanceAndCancel(req: Request, res: Response) {
   const { venueId, orderId } = req.params
   const staffId = staffDe(req)
-  const { operationKey } = req.body as { operationKey: string }
-  // F9: A8 ya no escribe esta bitácora; el dueño único es esta capa, y sólo si la operación fue nueva.
-  const { replay } = await returnGiftBalanceAndCancelOrder(venueId, orderId, { staffId, operationKey })
-  if (!replay)
+  const { operationKey, hastaCentavos } = req.body as { operationKey: string; hastaCentavos?: number }
+  // F9: A8 ya no escribe esta bitácora; el dueño único es esta capa, y sólo si la operación fue nueva. Permisos 4e-2 (hz:1c2e2347:D7):
+  // con el PIN del gerente la escribe la transacción (con `autorizadoPor`), y aquí no se repite.
+  const { replay, bitacoraEnLaTx } = await returnGiftBalanceAndCancelOrder(venueId, orderId, {
+    staffId,
+    operationKey,
+    autorizacion: autorizacionDelRequest(req),
+    hastaCentavos,
+    origen: origenDe(req),
+  })
+  if (!replay && !bitacoraEnLaTx)
     auditarTarjetas({
       venueId,
       staffId,

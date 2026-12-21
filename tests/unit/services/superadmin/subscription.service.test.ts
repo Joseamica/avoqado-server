@@ -29,6 +29,9 @@ jest.mock('@/services/planesLibres/vigilante.service', () => ({
   recortarTrasPlanClasico: (...a: unknown[]) => mockRecorte(...a),
 }))
 
+// La lista y el resumen cuentan aparte a las sucursales sin plan: aquí, ninguna (el cruce, en suscripcionesPaginadas.integration.test.ts).
+beforeEach(() => prismaMock.venue.count.mockResolvedValue(0))
+
 describe('monthlyMrrFromPrice', () => {
   it('monthly price: cents → pesos as-is', () => {
     expect(monthlyMrrFromPrice({ unit_amount: 115884, recurring: { interval: 'month', interval_count: 1 } })).toBe(1158.84)
@@ -107,7 +110,6 @@ function venueRow(over: Partial<any> = {}) {
 describe('getSubscriptionsForSuperadmin', () => {
   beforeEach(() => {
     prismaMock.venue.findMany.mockResolvedValue([venueRow()])
-    prismaMock.venue.count.mockResolvedValue(1)
     // Stripe sub: active, monthly, current_period_end in 30d
     const Stripe = require('stripe')
     Stripe.prototype.subscriptions = {
@@ -135,7 +137,7 @@ describe('getSubscriptionsForSuperadmin', () => {
   })
 
   it('filters by state (server re-derives, then filters)', async () => {
-    const { items } = await getSubscriptionsForSuperadmin({ page: 1, pageSize: 25, state: 'suspended' })
+    const { items } = await getSubscriptionsForSuperadmin({ page: 1, pageSize: 25, state: ['suspended'] })
     expect(items).toHaveLength(0) // the one venue is active
   })
 

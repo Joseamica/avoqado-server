@@ -22,7 +22,12 @@ jest.mock('@/services/email.service', () => ({
   },
 }))
 jest.mock('@/observability/jobContext', () => ({ scheduleJob: jest.fn() }))
-jest.mock('@/services/stripe.service', () => ({ __esModule: true, estadoDeLaSuscripcion: jest.fn().mockResolvedValue('unpaid') }))
+const mockAnular = jest.fn().mockResolvedValue(undefined)
+jest.mock('@/services/stripe.service', () => ({
+  __esModule: true,
+  estadoDeLaSuscripcion: jest.fn().mockResolvedValue('unpaid'),
+  anularLoQueQuedoSinPagar: (...a: unknown[]) => mockAnular(...a),
+}))
 jest.mock('@/services/access/planNotification.service', () => ({
   resolvePlanNotificationTarget: jest.fn().mockResolvedValue({ email: 'dueno@cafe.mx', locale: 'es' }),
 }))
@@ -632,5 +637,40 @@ describe('hz:e0fc2249:D3 · una prueba de plan sin Stripe que vence (la que dio 
     await new SubscriptionCancellationJob().runNow()
 
     expect(logger.error).toHaveBeenCalledWith(expect.stringContaining('equipos pendientes'), expect.anything())
+  })
+})
+
+// 21-dic-2026: Stripe hace el 4.º intento a las ~3 semanas; con la gracia vencida hacía más de 7 días, suspendía y cancelaba la misma noche.
+it('🔴 sólo cancela lo que lleva 7 días suspendido, además de 7 desde que venció la gracia', async () => {
+  ;(prisma.venueFeature.findMany as jest.Mock).mockReset().mockResolvedValue([])
+  await new SubscriptionCancellationJob().runNow()
+  const { where } = (prisma.venueFeature.findMany as jest.Mock).mock.calls.map(([q]) => q).find(q => q?.where?.suspendedAt)
+  const hace7dias = Date.now() - 7 * 86_400_000
+  expect(Math.abs(where.suspendedAt.lt.getTime() - hace7dias)).toBeLessThan(5000)
+  expect(where.gracePeriodEndsAt.lt).toEqual(where.suspendedAt.lt)
+})
+
+describe('lo que quedó sin pagar se anula al cancelar (Codex cobranza r1 #1)', () => {
+  beforeEach(() => {
+    ;(prisma.venueFeature.findMany as jest.Mock)
+      .mockReset()
+      .mockImplementation(async (args: any) => (args?.where?.suspendedAt ? [suspendida] : []))
+    mockSubCancel.mockReset().mockResolvedValue({ id: 'sub_vieja', status: 'canceled', latest_invoice: null })
+    updateMany().mockReset().mockResolvedValue({ count: 1 })
+    mockCanceledEmail.mockClear()
+    mockAnular.mockReset().mockResolvedValue(undefined)
+  })
+
+  it('🔴 después de cancelar, nunca antes (anularla con la suscripción viva la dejaba al corriente sin pagar)', async () => {
+    await new SubscriptionCancellationJob().runNow()
+    expect(mockAnular).toHaveBeenCalledWith('sub_vieja')
+    expect(mockSubCancel.mock.invocationCallOrder[0]).toBeLessThan(mockAnular.mock.invocationCallOrder[0])
+  })
+
+  it('si Stripe no la deja anular, la fila se queda ligada y sin correo: la noche siguiente se repite', async () => {
+    mockAnular.mockRejectedValue(new Error('Stripe 503'))
+    await new SubscriptionCancellationJob().runNow()
+    expect(updateMany()).not.toHaveBeenCalled()
+    expect(mockCanceledEmail).not.toHaveBeenCalled()
   })
 })

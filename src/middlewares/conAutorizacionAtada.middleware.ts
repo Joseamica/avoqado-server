@@ -59,8 +59,8 @@ export function conAutorizacionAtada(
       const a: AutorizacionAtada = { token, llave: llave(req), permisos, pidio: sesion.id, requerido: faltan.length > 0, faltan }
       if (a.requerido) {
         const v = await autorizacionValeParaLeer(prisma, venueId, a)
-        if (!v.vale) return next(new AutorizacionNoSirveError(v.motivo))
-        if (opciones.soloAplicada && !v.aplicada) return next(new AutorizacionNoSirveError('NO_SIRVE'))
+        if (!v.vale) return next(new AutorizacionNoSirveError(v.motivo, a.llave))
+        if (opciones.soloAplicada && !v.aplicada) return next(new AutorizacionNoSirveError('NO_SIRVE', a.llave))
       }
       ;(req as any)[MARCA] = a
       return next()

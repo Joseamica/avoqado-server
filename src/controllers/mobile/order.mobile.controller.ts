@@ -28,6 +28,7 @@ import { sendHttpOperationReply } from './http-operation.mobile.controller'
 import { logAction } from '@/services/dashboard/activity-log.service'
 import { avisarQueCambioLaCuenta } from '@/services/shared/avisoDeCuentaCambiada'
 import { tienePermisoEnVenue } from '@/middlewares/permissionFlag.middleware'
+import { autorizacionDelRequest } from '@/middlewares/conAutorizacionAtada.middleware'
 import {
   aprobacionDelDescuento,
   aprobacionDeEseDescuento,
@@ -917,12 +918,21 @@ export const cancelOrder = async (req: Request, res: Response, next: NextFunctio
     const esperado = esperadoDeAnular(req.body?.esperado)
 
     const operation = parseHttpOperation(req.body)
+    // Permisos 4e-2 (hz:1c2e2347:D7): el PIN atado a la cuenta (`conAutorizacionAtada` ya lo revisó sin gastarlo) lo gasta la cancelación.
+    const autorizacion = autorizacionDelRequest(req)
     if (!operation) {
-      if (esperado) await orderMobileService.cancelOrder(venueId, orderId, reason, performedBy, undefined, esperado)
+      if (autorizacion) await orderMobileService.cancelOrder(venueId, orderId, reason, performedBy, undefined, esperado, autorizacion)
+      else if (esperado) await orderMobileService.cancelOrder(venueId, orderId, reason, performedBy, undefined, esperado)
       else await orderMobileService.cancelOrder(venueId, orderId, reason, performedBy)
       res.status(200).json({ success: true, message: 'Orden cancelada exitosamente' })
       return
     }
+    // El recibo de una operación guardada se repite sin pasar por el PIN: las dos cosas juntas no viajan.
+    if (req.body?.autorizacion != null)
+      throw new BadRequestError(
+        'La autorización del gerente no viaja con una operación guardada. Vuelve a cancelar la cuenta.',
+        'AUTORIZACION_CON_OPERACION',
+      )
     if (!performedBy) throw new UnauthorizedError('Autenticación requerida')
     const parsed = manifestSchema.safeParse({
       action: 'cancelOrder',

@@ -194,10 +194,13 @@ import {
   textoDelDescuentoSinPermiso,
 } from '../shared/descuentoDelCliente.service'
 import {
+  AutorizacionNoSirveError,
   cubreElImporte,
+  exigirPinDeOperacionEnTx,
   leerAutorizacionDelDescuentoConTope,
   membresiasVivasEnTx,
   reclamarPinDeCuentaEnTx,
+  type AutorizacionAtada,
   type ValorDelPin,
 } from './permission-override.mobile.service'
 import { llaveDeLaCuentaConSaldo } from './llaveDeLaCuentaConSaldo'
@@ -749,6 +752,8 @@ export interface OrderSummaryResponse {
   esCuentaDeTarjetas?: boolean
   /** 1b Q27 (aditivo): cobros con saldo vivos (COMPLETED, no REFUND, del tender de regalo); 0 si la cuenta está CANCELLED. */
   cobrosConSaldo?: number
+  /** Permisos 4e-2 (aditivo): importe + propina de esos mismos cobros, en CENTAVOS; el tope del PIN de «Regresar el saldo». */
+  saldoConTarjetasCents?: number
   /** 1b Q49 (aditivo): la cuenta tiene mesa (`tableId`). `Order.type` no sirve: su default es DINE_IN también en mostrador. */
   esDeMesa?: boolean
   /** D12, aditivo: lo que falta, en CENTAVOS (≥ 0), la misma cuenta que `preBillBalance.remainingBalanceCents`. */
@@ -911,6 +916,8 @@ export interface OrderDetailResponse {
    */
   pagadoEnLineaCents?: number
   cobrosConSaldo?: number
+  /** Permisos 4e-2 (aditivo): importe + propina de los cobros con saldo vivos, en CENTAVOS; 0 si la cuenta está CANCELLED. */
+  saldoConTarjetasCents?: number
   esDeMesa?: boolean
   /** D39 (aditivo): `Order.payLater` — la cuenta se mandó a «Pagar después» a propósito; null = no se sabe. */
   payLater?: boolean | null
@@ -925,12 +932,28 @@ export interface OrderDetailResponse {
  * 1b Q27: cobros con saldo VIVOS sobre lo que la cuenta ya leyó (sin consulta nueva ni N+1): COMPLETED, no REFUND, del tender
  * de regalo (`isGiftCardTenderKind`, el gemelo en memoria de `WHERE_COBRO_ES_SALDO_DE_REGALO`); 0 si la cuenta está CANCELLED.
  */
-function cobrosConSaldoVivos(
-  orden: { status: string },
-  pagos: ReadonlyArray<{ status?: string; type?: string | null; tenderType?: { systemKind: string | null } | null }>,
-): number {
-  if (orden.status === 'CANCELLED') return 0
-  return pagos.filter(p => p.status === 'COMPLETED' && p.type !== 'REFUND' && isGiftCardTenderKind(p.tenderType?.systemKind)).length
+type PagoLeido = {
+  status?: string
+  type?: string | null
+  amount?: unknown
+  tipAmount?: unknown
+  tenderType?: { systemKind: string | null } | null
+}
+const cobrosDeSaldoVivos = <P extends PagoLeido>(orden: { status: string }, pagos: ReadonlyArray<P>): P[] =>
+  orden.status === 'CANCELLED'
+    ? []
+    : pagos.filter(p => p.status === 'COMPLETED' && p.type !== 'REFUND' && isGiftCardTenderKind(p.tenderType?.systemKind))
+
+function cobrosConSaldoVivos(orden: { status: string }, pagos: ReadonlyArray<PagoLeido>): number {
+  return cobrosDeSaldoVivos(orden, pagos).length
+}
+
+/** Permisos 4e-2 (hz:1c2e2347:D7): importe + propina de esos MISMOS cobros, en centavos (el tope que el gerente autoriza). */
+function saldoConTarjetasCents(orden: { status: string }, pagos: ReadonlyArray<PagoLeido>): number {
+  return cobrosDeSaldoVivos(orden, pagos).reduce(
+    (suma, p) => suma + pesosToCents(Number(p.amount ?? 0)) + pesosToCents(Number(p.tipAmount ?? 0)),
+    0,
+  )
 }
 
 /** hz:fa9494ad:D14: ¿el pago es el anticipo «Pagado en línea» de la reserva (o su reverso de «Deshacer llegada»)? */
@@ -1058,6 +1081,7 @@ export async function listOrders(venueId: string, input: ListOrdersInput) {
       refundedAmount: Number(refunds.refundedAmount),
       esCuentaDeTarjetas: (order.items ?? []).some((i: any) => i.giftCardId != null),
       cobrosConSaldo: cobrosConSaldoVivos(order, order.payments ?? []),
+      saldoConTarjetasCents: saldoConTarjetasCents(order, order.payments ?? []),
       esDeMesa: order.tableId != null,
       saldoPendienteCents: saldoPorCobrarCents(order, order.payments ?? []),
       pagosCompletados: (order.payments ?? []).length, // la consulta sólo trae los COMPLETED
@@ -4322,6 +4346,7 @@ export async function getOrder(venueId: string, orderId: string): Promise<OrderD
     refundedAmount: Number(balance.refundedAmount),
     esCuentaDeTarjetas: tieneRenglonDeTarjeta(flattenedOrder.items),
     cobrosConSaldo: cobrosConSaldoVivos(flattenedOrder, flattenedOrder.payments || []),
+    saldoConTarjetasCents: saldoConTarjetasCents(flattenedOrder, flattenedOrder.payments || []),
     // hz:fa9494ad:D14: el anticipo y su reverso (importe negativo) se netean; deshecha la llegada, queda en 0.
     pagadoEnLineaCents: Math.max(
       0,
@@ -10330,17 +10355,31 @@ export async function venderLoQueCobroLaMaquina<T>(venueId: string, v: VentaQueC
  * silencio: la operación se rechaza entera ANTES de escribir nada. El cobro con saldo sigue vivo y a la vista en la cuenta
  * abierta, y ese sobre lleva su anomalía `REFUND_WITHOUT_CANCEL` (E1: la escribe el gancho de reembolsos de B1); el
  * gerente decide.
+ *
+ * Permisos 4e-2 (hz:1c2e2347:D7): con `autorizacion.requerido` (la sesión no tiene `giftCards:redeem`), el PIN del gerente vale hasta
+ * `hastaCentavos`. Lo que de verdad se regresa (venta + propina de cada cobro, ya sin lo devuelto antes) se compara ANTES de la primera
+ * devolución: si pasa del tope, 403 y nada se escribe. Si no, el PIN se gasta y la bitácora con `autorizadoPor` se escribe en la MISMA
+ * transacción (`bitacoraEnLaTx: true`). Las dos salidas de repetición (`replay`) no gastan nada.
  */
 export async function returnGiftBalanceAndCancelOrder(
   venueId: string,
   orderId: string,
-  input: { staffId: string; operationKey: string },
-): Promise<{ replay: boolean }> {
+  input: {
+    staffId: string
+    operationKey: string
+    autorizacion?: AutorizacionAtada
+    hastaCentavos?: number
+    origen?: { ipAddress?: string; userAgent?: string }
+  },
+): Promise<{ replay: boolean; bitacoraEnLaTx?: true }> {
   if (!LLAVE_DE_OPERACION_DE_SALDO.test(input?.operationKey ?? '')) {
     throw new BadRequestError(
       'La llave de la operación debe tener de 8 a 128 caracteres (letras, números, guion, guion bajo o dos puntos).',
     )
   }
+  const conPin = input.autorizacion?.requerido ? input.autorizacion : undefined
+  const tope = input.hastaCentavos
+  if (conPin && (tope === undefined || !Number.isSafeInteger(tope) || tope <= 0)) throw new BadRequestError('Falta el tope autorizado')
   const staffId = await validateStaffVenue(input.staffId, venueId)
   const raiz = 'gr' + createHash('sha256').update(input.operationKey).digest('hex').slice(0, 48)
   const llaveDeReverso = (i: number) => `${raiz}:${i}`
@@ -10478,6 +10517,27 @@ export async function returnGiftBalanceAndCancelOrder(
           : `Las tarjetas de regalo terminación ${cuales} ya fueron canceladas: su saldo no se puede regresar. Cobra lo que falta con otro medio o pide al gerente que las revise.`,
       )
 
+      // Permisos 4e-2 (hz:1c2e2347:D7): el tope del PIN contra lo que de verdad se regresa, antes de escribir la primera devolución.
+      let bitacoraEnLaTx = false
+      if (conPin) {
+        const aRegresarCents = porDevolver.reduce((suma, p) => suma + p.ventaCents + p.propinaCents, 0)
+        if (aRegresarCents > tope!) throw new AutorizacionNoSirveError('NO_SIRVE', conPin.llave)
+        const autorizadoPor = await exigirPinDeOperacionEnTx(tx, venueId, conPin)
+        await tx.activityLog.create({
+          data: {
+            action: 'GIFT_CARD_BALANCE_RETURNED_ORDER_CANCELLED',
+            entity: 'Order',
+            entityId: orderId,
+            staffId: staffId ?? null,
+            venueId,
+            data: { operationKey: input.operationKey, autorizadoPor },
+            ipAddress: input.origen?.ipAddress ?? null,
+            userAgent: input.origen?.userAgent ?? null,
+          },
+        })
+        bitacoraEnLaTx = true
+      }
+
       // Llaves `:0`, `:1`… en el orden en que se ESCRIBEN: la primera devolución siempre es `:0` (la que reconoce el reintento).
       let escritas = 0
       for (const p of porDevolver) {
@@ -10537,6 +10597,7 @@ export async function returnGiftBalanceAndCancelOrder(
         tpvTableFreed,
         affectedRefs,
         clientasConPremio: canjes?.clientasConPremio,
+        bitacoraEnLaTx,
       }
     },
     { etiqueta: 'returnGiftBalanceAndCancelOrder', ...ORDER_LOCK_WAIT_BUDGET },
@@ -10545,8 +10606,8 @@ export async function returnGiftBalanceAndCancelOrder(
   if (!resultado) return { replay: true }
   await publishCancelledOrder(venueId, resultado, staffId, 'Saldo de tarjeta de regalo regresado')
   // r1 (F9): sin `logAction` aquí. `GIFT_CARD_BALANCE_RETURNED_ORDER_CANCELLED` tiene un solo dueño: el controller de C3,
-  // fuera de la transacción y sólo con `replay: false`.
-  return { replay: false }
+  // fuera de la transacción y sólo con `replay: false`; con el PIN del gerente, la transacción (Permisos 4e-2).
+  return resultado.bitacoraEnLaTx ? { replay: false, bitacoraEnLaTx: true } : { replay: false }
 }
 
 /**
@@ -10889,8 +10950,11 @@ export async function cancelOrderInTransaction(
   orderId: string,
   reason?: string,
   performedBy?: string,
-  /** Huella del reducer offline: corre DENTRO de la transacción de la cancelación (plan 2026-10-13-sync-retoma-por-llave). */
-  dentroDeLaTx?: (tx: TxConReintento, cancelada: { orderId: string }) => Promise<void>,
+  /**
+   * Huella del reducer offline: corre DENTRO de la transacción de la cancelación (plan 2026-10-13-sync-retoma-por-llave).
+   * Permisos 4e-2 (hz:1c2e2347:D7): `yaEstabaCancelada` = la misma anulación repetida (ahí no se gasta un PIN).
+   */
+  dentroDeLaTx?: (tx: TxConReintento, cancelada: { orderId: string; yaEstabaCancelada: boolean }) => Promise<void>,
   /** Lo que el panel exige además (`cancelarCuentaSinCobrar`): pagos registrados y «ya cancelada». El POS no lo pasa. */
   opcionesDeGuardia?: OrderCancelGuardOptions & {
     /**
@@ -10956,7 +11020,7 @@ export async function cancelOrderInTransaction(
   await desactivarSobresPendientesDeCuentaEnTx(tx, { venueId, orderId, staffId: performedBy ?? null })
   // 🔴 D6 · B v2 (Codex B r2 #4, founder 5-dic «a»): anular NUNCA devuelve el PIN del descuento de cuenta. Si la anulada revive al
   // sincronizar, ya trae su PIN; la venta que se rehace lo pide otra vez (como Square).
-  await dentroDeLaTx?.(tx, { orderId })
+  await dentroDeLaTx?.(tx, { orderId, yaEstabaCancelada })
   const boundTable = scope.tables.find(table => table.currentOrderId === orderId)
   const { reconcileTableAfterOrderRemovedInTransaction } = await import('../tpv/table.tpv.service')
   const reconciled = await reconcileTableAfterOrderRemovedInTransaction(tx, scope, orderId)
@@ -11086,15 +11150,41 @@ export async function cancelOrder(
   orderId: string,
   reason?: string,
   performedBy?: string,
-  dentroDeLaTx?: (tx: TxConReintento, cancelada: { orderId: string }) => Promise<void>,
+  dentroDeLaTx?: (tx: TxConReintento, cancelada: { orderId: string; yaEstabaCancelada: boolean }) => Promise<void>,
   /** Ola 4: dónde vio la cuenta el POS. Sin él, la llamada de hoy. */
   esperado?: EsperadoDeAnular,
+  /**
+   * Permisos 4e-2 (hz:1c2e2347:D7): el PIN del gerente atado a ESTA cuenta (`requerido`). Se gasta en la MISMA transacción que la
+   * cancela, después de la cuenta y la mesa (como en 4e-1), y ahí mismo se escribe `ORDER_CANCELLED` con quién autorizó. Una cuenta
+   * que ya estaba cancelada no lo gasta (la respuesta perdida o la otra caja).
+   */
+  autorizacion?: AutorizacionAtada,
 ): Promise<void> {
+  const conPin = autorizacion?.requerido ? autorizacion : undefined
+  const hook: typeof dentroDeLaTx = conPin
+    ? async (tx, cancelada) => {
+        await dentroDeLaTx?.(tx, cancelada)
+        if (cancelada.yaEstabaCancelada) return
+        const autorizadoPor = await exigirPinDeOperacionEnTx(tx, venueId, conPin)
+        await tx.activityLog.create({
+          data: {
+            action: 'ORDER_CANCELLED',
+            entity: 'Order',
+            entityId: orderId,
+            staffId: performedBy ?? null,
+            venueId,
+            data: { reason: reason ?? null, autorizadoPor },
+          },
+        })
+      }
+    : dentroDeLaTx
   const result = await withDeadlockRetry(
-    tx => cancelOrderInTransaction(tx, venueId, orderId, reason, performedBy, dentroDeLaTx, esperado ? { esperado } : undefined),
+    tx => cancelOrderInTransaction(tx, venueId, orderId, reason, performedBy, hook, esperado ? { esperado } : undefined),
     { etiqueta: 'cancelOrder', ...ORDER_LOCK_WAIT_BUDGET },
   )
-  await publishCancelledOrder(venueId, result, performedBy, reason)
+  await publishCancelledOrder(venueId, result, performedBy, reason, undefined, {
+    bitacoraEnLaTx: Boolean(conPin && !result.yaEstabaCancelada),
+  })
 }
 
 export interface StampRewardOnOrderResult {

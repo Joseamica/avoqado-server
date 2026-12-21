@@ -118,6 +118,10 @@ import * as httpOperationMobileController from '../controllers/mobile/http-opera
 import { checkFeatureAccess } from '../middlewares/checkFeatureAccess.middleware'
 import onlineOrdersMobileRoutes from './mobile/onlineOrders.mobile.routes'
 import { checkAnyPermission, checkPermission } from '../middlewares/checkPermission.middleware'
+import { conAutorizacionAtada } from '../middlewares/conAutorizacionAtada.middleware'
+import { llaveDeCancelarCuenta, llaveDeRegresarSaldo } from '../lib/llavesDeCuenta'
+import { BadRequestError } from '../errors/AppError'
+import { z } from 'zod'
 import { marcarPermiso, PERMISO_VER_ESPERADO } from '../middlewares/permissionFlag.middleware'
 import { permisoDeLiberacion } from '../middlewares/permisoDeLiberacion.middleware'
 import { PAYMENT_OWNERSHIP_OVERRIDES, checkTableOwnership } from '../middlewares/checkTableOwnership.middleware'
@@ -1220,11 +1224,21 @@ router.post(
 // al mostrador habría permitido anular cheques AJENOS ya en servicio; el permiso acotado
 // no, porque el servicio rechaza cualquier orden con pagos (PAID o PARTIAL).
 // `orders:cancel` lo implica, así que MANAGER+ no pierde nada.
+// Permisos 4e-2 (hz:1c2e2347:D7): sin el permiso, el PIN de un gerente atado a ESTA cuenta (`autorizacion` en el cuerpo); sin
+// `autorizacion`, la misma cadena de `checkPermission` de hoy (y el PIN suelto por `X-Permission-Override`).
+// Sin `validateRequest`: un esquema del cuerpo tiraría `httpOperation` y `esperado`, que viajan sin validar aquí.
+const autorizacionUuid = (req: Request, _res: Response, next: NextFunction) => {
+  const a = req.body?.autorizacion
+  // `null` = no viene (la app de Kotlin manda los nulos explícitos).
+  if (a !== undefined && a !== null && !z.string().uuid().safeParse(a).success) return next(new BadRequestError('Autorización inválida'))
+  next()
+}
 router.delete(
   '/venues/:venueId/orders/:orderId',
   authenticateTokenMiddleware,
   httpOperationGuard(true),
-  checkPermission('orders:cancel-unpaid'),
+  autorizacionUuid,
+  conAutorizacionAtada(['orders:cancel-unpaid'], req => llaveDeCancelarCuenta(req.params.orderId)),
   checkTableOwnership('order'),
   orderMobileController.cancelOrder,
 )
@@ -2215,8 +2229,9 @@ router.post(
 router.post(
   '/venues/:venueId/orders/:orderId/gift-balance-return-and-cancel',
   authenticateTokenMiddleware,
-  validateRequest(giftCardOperationKeyOnOrderSchema),
-  checkPermission('giftCards:redeem'),
+  validateRequest(giftCardMobileSchemas.operationKeyOnOrderConPinSchema),
+  // Permisos 4e-2 (hz:1c2e2347:D7): sin `autorizacion`, el `checkPermission` de hoy; con ella, el PIN atado a esta cuenta y a su tope.
+  conAutorizacionAtada(['giftCards:redeem'], req => llaveDeRegresarSaldo(req.params.orderId, req.body.hastaCentavos)),
   checkTableOwnership('order', PAYMENT_OWNERSHIP_OVERRIDES),
   giftCardMobileController.returnBalanceAndCancel,
 )

@@ -66,6 +66,7 @@ import {
   listPaymentMethods,
   detachPaymentMethod,
   setDefaultPaymentMethod,
+  cobrarConLaPredeterminada,
   createTrialSetupIntent,
 } from '../stripe.service'
 import { autorizarObligacionNueva } from '../access/autorizarObligacionNueva'
@@ -2908,6 +2909,13 @@ export async function setVenueDefaultPaymentMethod(
   }
 
   await setDefaultPaymentMethod(venue.stripeCustomerId, paymentMethodId)
+  // Sólo la suscripción del plan clásico: las sueltas y los contratos conservan la tarjeta que se eligió para cada uno.
+  const plan = await prisma.venueFeature.findMany({
+    where: { venueId, stripeSubscriptionId: { not: null }, feature: { code: { in: [...PAID_PLAN_TIER_CODES] } } },
+    select: { stripeSubscriptionId: true },
+    take: PAID_PLAN_TIER_CODES.length,
+  })
+  for (const { stripeSubscriptionId } of plan) await cobrarConLaPredeterminada(stripeSubscriptionId!)
 
   // Update venue record with the default payment method ID
   await prisma.venue.update({
