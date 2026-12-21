@@ -22,11 +22,13 @@ const looksLikeId = (segment: string): boolean => CUID.test(segment) || UUID.tes
  * prefijo de segmentos (`*` = cualquiera) y el segmento que le sigue es el secreto. Hoy:
  * `/webhooks/aggregators/:provider/:token/:kind` (conector de pases: 32 bytes base64url por conexión) y
  * `/venues/:slug/ordering/orders/:trackingToken[/cancel]` (pedidos en línea: el token lee y cancela ESE pedido) y
- * `/public/gift-cards/:pageToken` (página del regalo, 1b S6: el token enseña el código y cobra con el saldo).
+ * `/public/gift-cards/:pageToken` (página del regalo, 1b S6: el token enseña el código y cobra con el saldo) y
+ * `/venues/:slug/ordering/salida/:codigo` (shake al salir, hz:a5bfc2b4:D1: el código de la reserva; sin taparlo, una etiqueta por reserva).
  */
 const SECRET_SEGMENT_AFTER: ReadonlyArray<ReadonlyArray<string>> = [
   ['webhooks', 'aggregators', '*'],
   ['venues', '*', 'ordering', 'orders'],
+  ['venues', '*', 'ordering', 'salida'],
   ['public', 'gift-cards'],
 ]
 

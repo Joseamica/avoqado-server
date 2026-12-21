@@ -3,7 +3,7 @@ import { prismaMock } from '@tests/__helpers__/setup'
 import { settingsPatchBody } from '@/schemas/online-ordering.schema'
 import { DEFAULT_CONFIG, getSettings, updateSettings } from '@/services/online-ordering/settings.service'
 
-// Shake al salir de clase (hz:a5bfc2b4:D1): tope de bebidas por salida, 6 de fábrica.
+// Shake al salir de clase (hz:a5bfc2b4:D1): piezas que acepta TODA la barra, entre todas las clientas, por ventana de salida; 6 de fábrica.
 const row = (o: Record<string, unknown> = {}) => ({
   id: 'set1',
   venueId: 'v1',

@@ -146,7 +146,10 @@ export function mundoDeSalida(o: { clave: string }) {
     })
     return db.onlineOrderGuardado.update({ where: { id }, data: { salidaDeReservaId: reservaId } })
   }
-  /** «Ya llegó»: ese guardado se vuelve folio, en el estado pedido. `pagos`: cobros y, en negativo, devoluciones. */
+  /**
+   * «Ya llegó»: ese guardado se vuelve folio, en el estado pedido. `pagos`: cobros y, en negativo, devoluciones; con propina, el par
+   * `[venta, propina]`.
+   */
   const llegar = async (
     guardado: { id: string; folio: string; trackingToken: string },
     f: {
@@ -155,7 +158,7 @@ export function mundoDeSalida(o: { clave: string }) {
       cobro?: PaymentStatus
       completedAt?: Date
       refundedAt?: Date
-      pagos?: number[]
+      pagos?: Array<number | [number, number]>
     } = {},
   ) => {
     const { id: orderId } = await prisma.order.create({
@@ -180,16 +183,19 @@ export function mundoDeSalida(o: { clave: string }) {
           },
         },
         payments: {
-          create: (f.pagos ?? []).map(amount => ({
-            venueId: m.venueId,
-            amount,
-            method: 'CASH' as const,
-            status: 'COMPLETED' as const,
-            type: amount < 0 ? ('REFUND' as const) : ('REGULAR' as const),
-            feePercentage: 0,
-            feeAmount: 0,
-            netAmount: amount,
-          })),
+          create: (f.pagos ?? [])
+            .map(p => (typeof p === 'number' ? [p, 0] : p))
+            .map(([amount, tipAmount]) => ({
+              venueId: m.venueId,
+              amount,
+              tipAmount,
+              method: 'CASH' as const,
+              status: 'COMPLETED' as const,
+              type: amount < 0 || tipAmount < 0 ? ('REFUND' as const) : ('REGULAR' as const),
+              feePercentage: 0,
+              feeAmount: 0,
+              netAmount: amount + tipAmount,
+            })),
         },
       },
       select: { id: true },

@@ -361,8 +361,9 @@ describe('Shake al salir: la oferta y el lugar en la barra (integración, base r
       expect(await preguntar(nueva.confirmationCode)).toMatchObject({ motivo: 'YA_PEDISTE', pedido: { folio: suyo.folio } })
     })
 
-    it('lo cancelado, vencido, entregado o de otra ficha no es «ya pediste»', async () => {
+    it('lo cancelado, vencido, entregado, devuelto (aunque se quede la propina) o de otra ficha no es «ya pediste»', async () => {
       const r = await reserva(await clase(a('08:00')))
+      await llegar(await apuntar(r.id), { estado: 'ACCEPTED', cobro: 'PAID', pagos: [[100, 15], -100] })
       const cancelado = await apuntar(r.id)
       await prisma.onlineOrderGuardado.update({ where: { id: cancelado.id }, data: { status: 'CANCELADO_POR_CLIENTA' } })
       await apuntar(r.id, { valeHasta: AHORA })
@@ -484,6 +485,23 @@ describe('Shake al salir: la oferta y el lugar en la barra (integración, base r
       ['entregado hace 23 h', 1, { estado: 'COMPLETED', cobro: 'PAID', pagos: [100], completedAt: new Date(AHORA.getTime() - 23 * H) }],
       ['entregado hace 25 h', 0, { estado: 'COMPLETED', cobro: 'PAID', pagos: [100], completedAt: new Date(AHORA.getTime() - 25 * H) }],
       ['devuelto completo, por entregar', 0, { estado: 'ACCEPTED', cobro: 'PAID', pagos: [100, -60, -40] }],
+      [
+        'devuelto completo menos la propina, que se quedó, por entregar',
+        0,
+        { estado: 'ACCEPTED', cobro: 'PAID', pagos: [[100, 15], -100] },
+      ],
+      [
+        'pagado en $0 con propina, y sólo la propina devuelta',
+        1,
+        {
+          estado: 'ACCEPTED',
+          cobro: 'PAID',
+          pagos: [
+            [0, 15],
+            [0, -15],
+          ],
+        },
+      ],
       ['devuelto completo, entregado', 0, { estado: 'COMPLETED', cobro: 'PAID', pagos: [100, -100], completedAt: AHORA }],
       ['cerrado como «Devuelto»', 0, { estado: 'COMPLETED', cobro: 'PAID', completedAt: AHORA, refundedAt: AHORA }],
       ['vencido', 0, { estado: 'EXPIRED' }],

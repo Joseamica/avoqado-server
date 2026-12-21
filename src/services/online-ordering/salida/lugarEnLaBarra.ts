@@ -12,8 +12,8 @@ const ABIERTOS = Prisma.join(OPEN_ONLINE_STATUSES.map(s => Prisma.sql`${s}::"Onl
  * Los pedidos de salida del negocio que siguen vivos, en SQL, con las columnas que se pidan de `g`:
  * - los guardados que nadie ha abierto y no han vencido (lo mismo que dice `guardadoVivoWhere`);
  * - los que ya son folio, sean de cuando sean, con el pedido abierto (o en lo que diga `ademas`) y la cuenta sin anular ni devolver
- *   completa. Una venta devuelta conserva su `PAID` (`summarizeRefunds`): se ve en el neto de sus pagos. Un abono devuelto deja la cuenta
- *   por pagar, así que sigue viva.
+ *   completa. Una venta devuelta conserva su `PAID` (`summarizeRefunds`): se ve en el neto de la VENTA, sin la propina (la barra se la
+ *   puede quedar, y devolver sólo la propina no devuelve el pedido). Un abono devuelto deja la cuenta por pagar, así que sigue viva.
  */
 const pedidosVivos = (venueId: string, now: Date, columnas: Prisma.Sql, ademas: Prisma.Sql = Prisma.empty) => Prisma.sql`
       SELECT ${columnas} FROM "OnlineOrderGuardado" g
@@ -27,7 +27,7 @@ const pedidosVivos = (venueId: string, now: Date, columnas: Prisma.Sql, ademas: 
         AND oo."refundedAt" IS NULL AND o.status NOT IN ('CANCELLED', 'DELETED')
         AND NOT (o."paymentStatus" IN ('PAID', 'REFUNDED') AND EXISTS (
           SELECT 1 FROM "Payment" p WHERE p."orderId" = o.id AND p."venueId" = ${venueId} AND p.status = 'COMPLETED'
-          HAVING bool_or(p.type = 'REFUND') AND SUM(p.amount + p."tipAmount") <= 0
+          HAVING bool_or(p.type = 'REFUND' AND p.amount < 0) AND SUM(p.amount) <= 0
         ))`
 
 /**
