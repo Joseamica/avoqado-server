@@ -476,7 +476,7 @@ describe('GET /progress · la compra y la prueba del alta (planes libres D2-0)',
       manda: { fuente: 'LOCAL', tipo: 'PRUEBA', planId: 'BASICO_2', planName: 'Básico', finDeCobertura: fin, finDeGracia: gracia },
     })
     const p = await pedir({ ...progreso, completedAt: new Date('2026-12-20T18:00:00.000Z') })
-    expect(p.pruebaLocal).toEqual({ planId: 'BASICO_2', planName: 'Básico', endsAt: fin, graciaHasta: gracia, cobraAlTerminar: false })
+    expect(p.pruebaLocal).toEqual({ planId: 'BASICO_2', planName: 'Básico', endsAt: fin, graciaHasta: gracia, cobraEl: null })
     expect(prisma.venue.findFirst).toHaveBeenCalledWith({
       where: { id: 'venue_1', organizationId: expect.any(String) },
       select: { conContratosNuevos: true },
@@ -485,8 +485,14 @@ describe('GET /progress · la compra y la prueba del alta (planes libres D2-0)',
     expect(prisma.hybridPurchase.findFirst).not.toHaveBeenCalled()
   })
 
-  // Codex D2 código r1 #7: dejó una tarjeta para cobrar al terminar (otro aparato, «Tu plan»): «Todo listo» no puede decir «no se cobra».
-  it('🔴 prueba local con una tarjeta guardada para cobrar al terminar → cobraAlTerminar', async () => {
+  // Codex D2 código r1 #7 y r2 #6: sólo un cobro que sigue en pie (AL_DIA) se anuncia, con SU fecha; uno en curso, fallido o en revisión, no.
+  it.each([
+    ['AL_DIA', true],
+    ['COBRANDO', false],
+    ['FALLO', false],
+    ['REVISAR', false],
+  ])('🔴 prueba local con un cobro al terminar en %s → cobraEl sólo si sigue en pie', async (estado, anuncia) => {
+    const seCobraEl = new Date('2027-01-21T18:00:00.000Z')
     ;(prisma.venue.findFirst as jest.Mock).mockResolvedValueOnce({ conContratosNuevos: true })
     mockEstadoDelPlan.mockResolvedValue({
       manda: {
@@ -497,10 +503,10 @@ describe('GET /progress · la compra y la prueba del alta (planes libres D2-0)',
         finDeCobertura: new Date(),
         finDeGracia: new Date(),
       },
-      obligacion: { planId: 'BASICO_2', intervalo: 'MONTHLY' },
+      obligacion: { planId: 'BASICO_2', intervalo: 'MONTHLY', estado, seCobraEl },
     })
     const p = await pedir({ ...progreso, completedAt: new Date() })
-    expect(p.pruebaLocal).toMatchObject({ planId: 'BASICO_2', cobraAlTerminar: true })
+    expect(p.pruebaLocal).toMatchObject({ planId: 'BASICO_2', cobraEl: anuncia ? seCobraEl : null })
   })
 
   it('alta terminada sin prueba local (manda otra cosa): pruebaLocal no viaja', async () => {

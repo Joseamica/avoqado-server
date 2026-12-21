@@ -171,7 +171,8 @@ export class AltasAMedioPagoJob {
           prisma.venue.findMany({
             where: {
               status: 'ONBOARDING',
-              organization: { onboardingProgress: { is: { wizardVersion: 2 } } },
+              // Codex D2 código r2 #2: sólo altas sin terminar (una sucursal nueva de un alta ya terminada no se puede cerrar aquí).
+              organization: { onboardingCompletedAt: null, onboardingProgress: { is: { wizardVersion: 2 } } },
               hybridPurchases: { some: { status: 'COMPLETED', updatedAt: { lt: desde } } },
             },
             select: {

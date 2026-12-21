@@ -453,7 +453,8 @@ async function compraYPruebaDelAlta(organizationId: string, venueId: string, ter
             planName: manda.planName,
             endsAt: manda.finDeCobertura,
             graciaHasta: manda.finDeGracia,
-            cobraAlTerminar: !!obligacion,
+            // Codex D2 código r2 #6: sólo un cobro que sigue en pie, con SU fecha (uno en curso, fallido o en revisión no se anuncia).
+            cobraEl: obligacion?.estado === 'AL_DIA' ? (obligacion.seCobraEl ?? null) : null,
           },
         }
       : {}

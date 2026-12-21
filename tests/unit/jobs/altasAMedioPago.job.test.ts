@@ -129,7 +129,8 @@ describe('altas-a-medio-pago', () => {
       const { where, take, select } = venues().mock.calls[0][0]
       expect(take).toBe(25)
       expect(where.status).toBe('ONBOARDING')
-      expect(where.organization).toEqual({ onboardingProgress: { is: { wizardVersion: 2 } } })
+      // Codex D2 código r2 #2: sólo organizaciones con el alta sin terminar (una sucursal nueva de un alta ya terminada no entra).
+      expect(where.organization).toEqual({ onboardingCompletedAt: null, onboardingProgress: { is: { wizardVersion: 2 } } })
       const quieta = where.hybridPurchases.some.updatedAt.lt.getTime()
       expect(where.hybridPurchases.some.status).toBe('COMPLETED')
       expect(ahora - quieta).toBeGreaterThanOrEqual(2 * 60_000 - 1_000)
