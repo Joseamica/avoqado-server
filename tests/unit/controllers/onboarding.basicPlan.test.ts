@@ -387,6 +387,19 @@ describe('GET /progress (recarga y «Volver a comprobar»)', () => {
     expect(r.set).toHaveBeenCalledWith('Cache-Control', 'no-store')
   })
 
+  // Planes libres D2-0 (Codex D2 plan r1 #6): el número de la versión no dice si el interruptor está prendido (decisión 8: la v2
+  // vigente manda aunque se apague); el alta lo lee de aquí para no ofrecer planes nuevos que el SERVIDOR rechazaría.
+  it.each([true, false])('planesLibresListos viaja igual al interruptor (%s)', async valor => {
+    const interruptor = jest.requireActual('../../../src/services/billing/planesLibresListos')
+    const devolver = jest.replaceProperty(interruptor, 'PLANES_LIBRES_LISTOS', valor)
+    ;(onboardingProgressService.getOnboardingProgress as jest.Mock).mockResolvedValue(progreso)
+    const r = res()
+    await getOnboardingProgress(req(), r as unknown as Response, jest.fn())
+    expect(r.status).toHaveBeenCalledWith(200)
+    expect(cuerpo(r).progress.planesLibresListos).toBe(valor)
+    devolver.restore()
+  })
+
   it('sin plan cobrado no consulta a Stripe', async () => {
     ;(onboardingProgressService.getOnboardingProgress as jest.Mock).mockResolvedValue({
       ...progreso,

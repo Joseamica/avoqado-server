@@ -68,6 +68,7 @@ import logger from '../config/logger'
 import AppError, { BadRequestError, ConflictError, NotFoundError } from '../errors/AppError'
 import prisma from '../utils/prismaClient'
 import { billingPageUrl } from '@/utils/dashboardLinks'
+import { PLANES_LIBRES_LISTOS } from '@/services/billing/planesLibresListos'
 import { validateRequest } from '../middlewares/validation'
 
 /**
@@ -381,6 +382,9 @@ export async function getOnboardingProgress(req: Request, res: Response, next: N
         },
         legal: legalConsentState(progress.termsVersion),
         planQuote,
+        // Planes libres D2-0 (Codex D2 plan r1 #6): si el SERVIDOR vende los planes nuevos. El número de la versión no lo dice (la v2
+        // vigente manda aunque esto se apague, decisión 8); sin esto el alta ofrecería planes que el SERVIDOR rechaza. ADITIVO.
+        planesLibresListos: PLANES_LIBRES_LISTOS,
         completedSteps: progress.completedSteps,
         completionPercentage,
         startedAt: progress.startedAt,
@@ -819,6 +823,24 @@ async function exigirAltaTerminada(organizationId: string): Promise<void> {
   if (!actual?.completedAt || !actual.organization.onboardingCompletedAt) {
     throw new ConflictError('Tu registro se está terminando. Vuelve a intentar en unos segundos.', 'PLAN_ACTIVATION_IN_PROGRESS')
   }
+}
+
+/**
+ * Planes libres D2-0 (Codex D2 plan r1 #1): la sucursal de un alta que YA terminó por otro camino (la prueba sin tarjeta la cierra en
+ * su transacción, sin guardar el paso del plan). Terminada = progreso y organización marcados y la sucursal fuera de `ONBOARDING`
+ * (lo mismo que `leerAlta` de `terminarAltaCobrada.ts`); si no, `null` y el alta sigue su camino de siempre.
+ */
+async function sucursalDeAltaTerminada(organizationId: string, progresoTerminado: boolean) {
+  if (!progresoTerminado) return null
+  const [organizacion, venue] = await Promise.all([
+    prisma.organization.findUnique({ where: { id: organizationId }, select: { onboardingCompletedAt: true } }),
+    prisma.venue.findFirst({
+      where: { organizationId },
+      select: { id: true, slug: true, name: true, status: true },
+      orderBy: { createdAt: 'asc' },
+    }),
+  ])
+  return organizacion?.onboardingCompletedAt && venue && venue.status !== 'ONBOARDING' ? venue : null
 }
 
 /** La renovación vive en `services/onboarding/sesionTrasElAlta.ts` (también la usa `/auth/status` desde H0, 28-oct). */
@@ -1333,6 +1355,21 @@ export async function completeV2Onboarding(req: Request, res: Response, next: Ne
     // Old payloads have no `tier` — parseV2Plan defaults them to PRO (back-compat).
     const planEnabled = requiresBaseSubscriptionPlan()
     const planData = onboardingProgressService.parseV2Plan(progress.v2SetupData)
+    // Planes libres D2-0: la prueba sin tarjeta ya terminó el alta (sin paso del plan): «Entrar a Avoqado» entra, no pide el plan.
+    const yaTerminada =
+      planEnabled && !planData
+        ? await sucursalDeAltaTerminada(organizationId, !!(progress as { completedAt?: Date | null }).completedAt)
+        : null
+    if (yaTerminada) {
+      await renovarSesionConLaSucursal(req, res, yaTerminada.id)
+      res.status(200).json({
+        success: true,
+        message: 'Setup already completed',
+        venue: yaTerminada,
+        ...(await modalidadDelAlta(organizationId)),
+      })
+      return
+    }
     if (planEnabled && !planData) {
       // A wizard that HAS the plan step never reaches this line — it cannot advance
       // past it without producing planData. Arriving here therefore means the client
