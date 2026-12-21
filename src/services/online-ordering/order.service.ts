@@ -941,9 +941,12 @@ export async function createOnlineOrder(input: CreateOnlineOrderInput, opts: Cre
       piezas: input.items.reduce((suma, i) => suma + i.quantity, 0),
     })
   /**
-   * Shake al salir: después de la llave, la admisión y los ajustes, el ÚLTIMO candado es su reserva de hoy: un cambio de clase que cruza
-   * espera y se lleva el pedido. Con ella tomada se releen la clase y el reloj, y se decide otra vez. Se mira de quién es ANTES de tomarla:
-   * la fila de otra clienta nunca se bloquea.
+   * Shake al salir: después de la llave, la admisión y los ajustes, el último candado que se toma a propósito es su reserva de hoy: un
+   * cambio de clase que cruza espera y se lleva el pedido. Con ella tomada se releen la clase y el reloj, y se decide otra vez. Se mira de
+   * quién es ANTES de tomarla: la fila de otra clienta nunca se bloquea.
+   * 🔴 Escribir el guardado toma uno más: `ficha_juntada_OnlineOrderGuardado` lee su ficha con `FOR KEY SHARE`. Juntar dos fichas va al
+   * revés (`juntarFichas.service.ts`: la ficha y luego sus reservas): si se cruzan, Postgres tumba una (40P01) y `withDeadlockRetry` la
+   * repite. No quites ese reintento.
    */
   const tomarSalida = async (tx: Prisma.TransactionClient, ajustes: OnlineOrderingConfig) => {
     const suya = { venueId: input.venueId, customerId: customerId! }

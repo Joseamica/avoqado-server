@@ -28,11 +28,11 @@ describe('🔴 el token de seguimiento de un pedido en línea es un secreto (R9)
   })
 
   it('el código de la reserva de una salida se tapa: una sola etiqueta para todas (hz:a5bfc2b4:D1)', () => {
-    const ruta = '/api/v1/public/venues/flautas/ordering/salida/'
+    const ruta = '/api/v1/public/venues/estudio/ordering/salida/'
     expect(normalizeEntrypoint('GET', `${ruta}RES-AB12CD`)).toBe(`GET ${ruta}:token`)
     expect(normalizeEntrypoint('GET', `${ruta}RES-ZZ99ZZ`)).toBe(`GET ${ruta}:token`)
     expect(redactUrlSecrets(`${ruta}RES-AB12CD`)).toBe(`${ruta}[redactado]`)
-    expect(redactUrlSecrets('/api/v1/public/venues/flautas/ordering/menu?salida=RES-AB12CD')).not.toContain('RES-AB12CD')
+    expect(redactUrlSecrets('/api/v1/public/venues/estudio/ordering/menu?salida=RES-AB12CD')).not.toContain('RES-AB12CD')
   })
 
   it('crear el pedido y las demás rutas de la tienda no cambian', () => {

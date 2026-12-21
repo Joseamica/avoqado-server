@@ -23,6 +23,7 @@ import express from 'express'
 import request from 'supertest'
 import { Prisma } from '@prisma/client'
 import { formatInTimeZone } from 'date-fns-tz'
+import logger from '@/config/logger'
 import prisma from '@/utils/prismaClient'
 import { ForbiddenError, ServiceUnavailableError } from '@/errors/AppError'
 import onlineOrderingPublicRoutes from '@/routes/public/onlineOrdering.public.routes'
@@ -32,7 +33,7 @@ import { ventanaAlLlegar } from '@/services/online-ordering/hours'
 import { createOnlineOrder } from '@/services/online-ordering/order.service'
 import { plazosDeSalida } from '@/services/online-ordering/salida/proyeccion'
 import { updateSettings } from '@/services/online-ordering/settings.service'
-import { cruzar } from '@tests/__helpers__/candadosDePostgres'
+import { cruzar, enEspera, esperarBloqueado } from '@tests/__helpers__/candadosDePostgres'
 import { ADMITE_SALIDAS, H, TZ, a, abierta, mundoDeSalida } from './salida.mundo'
 
 jest.setTimeout(60_000)
@@ -626,6 +627,59 @@ describe('Shake al salir: pedir para la salida (integración, base real)', () =>
       expect(g.salidaDeReservaId).toBe(r.id)
       expect((await plazosDeSalida(prisma, [g])).get(g.id)).toMatchObject({ salida: a('11:00') })
       expect(await rechazo(pedir(nueva, { vista: a('11:00') }))).toMatchObject({ code: 'SALIDA_YA_PEDISTE', details: { folio: g.folio } })
+    })
+
+    it('el estudio mueve la clase, o la cancela, mientras el pedido se escribe → espera; el pedido sigue a la clase o se queda sin plazo', async () => {
+      const [movida, cancelada] = [await clase(a('08:00')), await clase(a('08:00'))]
+      for (const [sesion, cambio, plazo] of [
+        [movida, () => mover(movida, a('10:00')), { salida: a('11:00') }],
+        [cancelada, () => cancelClassSession(m.venueId, cancelada.id), undefined],
+      ] as const) {
+        const r = await deLas9(ana, sesion)
+        await cruzar(prisma, () => pedir(r), cambio, /"Reservation"/)
+        const [g] = await guardados({ salidaDeReservaId: r.id })
+        const hoy = (await plazosDeSalida(prisma, [g])).get(g.id)
+        if (plazo) expect(hoy).toMatchObject(plazo)
+        else expect(hoy).toBeUndefined()
+      }
+    })
+
+    it('la reserva deja de ser suya mientras se espera su candado → 404, sin pedido y con la llave libre', async () => {
+      const r = await deLas9()
+      const otra = await conTelefono()
+      const key = llave()
+      const [, e] = await cruzar(
+        prisma,
+        () => prisma.$transaction(tx => tx.reservation.update({ where: { id: r.id }, data: { customerId: otra.id } })),
+        () => rechazo(pedir(r, { llave: key })),
+        RESERVA,
+      )
+      expect(e).toMatchObject({ statusCode: 404, code: 'SALIDA_NO_ENCONTRADA', final: undefined })
+      expect([await guardados(), await decisiones(key)]).toEqual([[], 0])
+    })
+
+    it('🔴 se cruza con «juntar fichas» y Postgres la tumba (40P01) → se repite y queda un solo pedido', async () => {
+      const r = await deLas9()
+      const avisos = jest.spyOn(logger, 'warn')
+      let pedido!: Promise<any>
+      // El orden de `juntarFichas`: su ficha y luego su reserva. Su detector no corre, así que la víctima es siempre el pedido.
+      await prisma.$transaction(
+        async tx => {
+          await tx.$executeRaw`SET LOCAL deadlock_timeout = '30s'`
+          await tx.$queryRaw`SELECT 1 FROM "Customer" WHERE id = ${ana.id} FOR UPDATE`
+          const [{ pid }] = await tx.$queryRaw<[{ pid: number }]>`SELECT pg_backend_pid() AS pid`
+          pedido = enEspera(pedir(r))
+          expect(
+            await esperarBloqueado(prisma, { bloqueadoPor: [Number(pid)], consulta: /INSERT INTO .*"OnlineOrderGuardado"/ }),
+          ).not.toBeNull()
+          await tx.$executeRaw`UPDATE "Reservation" SET "updatedAt" = "updatedAt" WHERE id = ${r.id}`
+        },
+        { timeout: 30_000 },
+      )
+      const { trackingToken } = await pedido
+      expect(await guardados()).toMatchObject([{ trackingToken, salidaDeReservaId: r.id }])
+      expect(avisos.mock.calls.filter(c => JSON.stringify(c).includes('createOnlineOrder'))).toHaveLength(1)
+      avisos.mockRestore()
     })
   })
 })
