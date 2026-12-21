@@ -570,8 +570,15 @@ describe('estadoDelPlan (ola E r4): lo que usa hoy y lo que autorizó pagar, de 
       seCobraEl: ENE_14,
       hasta: ENE_17,
     })
+    // B4 T3a (Codex b4-plan r1 #3 y r2 H3): el día local del aviso cambia con la zona de la sucursal, así que se busca en ±2 días (dos zonas
+    // IANA válidas difieren hasta 2 días de calendario) y sólo el de ESTE ciclo: creado desde 2 días antes del fin del periodo.
     expect(prismaMock.avisoDelPlan.findFirst).toHaveBeenCalledWith({
-      where: { venueId: v, tipo: 'COBRO_FALLIDO', paraFecha: D('2027-01-14T00:00:00.000Z') },
+      where: {
+        venueId: v,
+        tipo: 'COBRO_FALLIDO',
+        paraFecha: { gte: D('2027-01-12T00:00:00.000Z'), lte: D('2027-01-16T00:00:00.000Z') },
+        createdAt: { gte: D('2027-01-12T06:00:00.000Z') },
+      },
       select: { id: true },
     })
     // Pasados sus 3 días ya no se cobra (el barrido la corta): ni suscripción ni nada que prometer; queda «por cortar».
@@ -652,9 +659,29 @@ describe('estadoDelPlan (ola E r4): lo que usa hoy y lo que autorizó pagar, de 
     expect(prismaMock.avisoDelPlan.findFirst).toHaveBeenCalledTimes(1)
     expect(prismaMock.avisoDelPlan.findFirst).toHaveBeenCalledWith(
       expect.objectContaining({
-        where: { venueId: v, tipo: 'COBRO_FALLIDO', paraFecha: D('2027-01-14T00:00:00.000Z') },
+        where: {
+          venueId: v,
+          tipo: 'COBRO_FALLIDO',
+          paraFecha: { gte: D('2027-01-12T00:00:00.000Z'), lte: D('2027-01-16T00:00:00.000Z') },
+          createdAt: { gte: D('2027-01-12T06:00:00.000Z') },
+        },
       }),
     )
+  })
+
+  // B4 T3a: la dueña cambia la zona de la sucursal en los 3 días de un rechazo; el aviso quedó guardado con el día de la zona de antes.
+  it('(B4 T3a) cambio de zona: el aviso guardado con el día de la Ciudad de México se sigue encontrando con la zona de Tijuana', async () => {
+    prismaMock.contratoLocal.findMany.mockResolvedValue([])
+    prismaMock.hybridContract.findMany.mockResolvedValue([hibrido()])
+    prismaMock.hybridPaymentPeriod.findMany.mockResolvedValue([periodo({ endsAt: ENE_14 })])
+    prismaMock.hybridContract.findFirst.mockResolvedValue(contratoPagado({ venue: { timezone: 'America/Tijuana' } }) as never)
+    prismaMock.avisoDelPlan.findFirst.mockResolvedValue({ id: 'caviso00000000000000000001' } as never)
+    expect((await estadoDelPlan(v, ENE_15)).obligacion).toMatchObject({ tipo: 'SUSCRIPCION', estado: 'FALLO' })
+    // 14-ene 06:00 UTC = 13-ene 22:00 en Tijuana: su día local es el 13; el aviso de la Ciudad de México (14) cae dentro de ±2 días.
+    const where = (prismaMock.avisoDelPlan.findFirst.mock.calls[0]?.[0] as { where: { paraFecha: { gte: Date; lte: Date } } }).where
+    expect(where.paraFecha.gte).toEqual(D('2027-01-11T00:00:00.000Z'))
+    expect(where.paraFecha.lte).toEqual(D('2027-01-15T00:00:00.000Z'))
+    expect(where.paraFecha.gte <= D('2027-01-14T00:00:00.000Z') && D('2027-01-14T00:00:00.000Z') <= where.paraFecha.lte).toBe(true)
   })
 
   it('(ola r5, A) una compra sin pagar, o cancelada en sus 3 días («Quitar tarjeta»), no es la suscripción que cobra: manda el apunte', async () => {

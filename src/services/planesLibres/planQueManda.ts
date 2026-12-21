@@ -808,6 +808,9 @@ const COMPRA_PAGADA = ['PAID', 'DELIVERING', 'COMPLETED']
 const diaDelAviso = (instante: Date, zona: string | null | undefined) =>
   new Date(`${formatInTimeZone(instante, zonaValida(zona), 'yyyy-MM-dd')}T00:00:00.000Z`)
 
+/** `d` más `n` días de 24 h (para ventanas de avisos, medidas en UTC como su llave `paraFecha`). */
+const diasMas = (d: Date, n: number) => new Date(d.getTime() + n * 86_400_000)
+
 /** El precio con IVA de la suscripción en la versión de su contrato (ola r5, D); null si la versión o su precio no se pueden leer. */
 function importeDeLaSuscripcion(versiones: Versiones, c: ContratoV2, intervalo: ObligacionDeCobro['intervalo']): number | null {
   const version = c.ofertaNumero === null ? null : versiones.get(c.ofertaNumero)
@@ -875,7 +878,15 @@ async function obligacionDe(
       !!seCobraEl &&
       seCobraEl <= ahora &&
       !!(await db.avisoDelPlan.findFirst({
-        where: { venueId, tipo: 'COBRO_FALLIDO', paraFecha: diaDelAviso(seCobraEl, c.venue?.timezone) },
+        where: {
+          venueId,
+          tipo: 'COBRO_FALLIDO',
+          // B4 T3a (Codex b4-plan r1 #3 / r2 H3): `paraFecha` es el día LOCAL de la zona que tenía la sucursal al rechazarse; si la dueña
+          // la cambió en sus 3 días, el día de hoy ya no coincide. Dos zonas IANA válidas difieren hasta 2 días de calendario: ±2 días
+          // y sólo el de ESTE ciclo (creado desde 2 días antes del fin del periodo; el del ciclo anterior queda a ~30 días).
+          paraFecha: { gte: diasMas(diaDelAviso(seCobraEl, c.venue?.timezone), -2), lte: diasMas(diaDelAviso(seCobraEl, c.venue?.timezone), 2) },
+          createdAt: { gte: diasMas(seCobraEl, -2) },
+        },
         select: { id: true },
       }))
     return {
