@@ -1,5 +1,6 @@
 import { Router } from 'express'
 import rateLimit from 'express-rate-limit'
+import { clientaFirmada } from '@/jwt.service'
 import { authenticateOrderingCustomerOptional } from '@/middlewares/customerAuth.middleware'
 import { ORDERING_UNAVAILABLE_MESSAGE, requirePublicVenueFeatureStrict } from '@/middlewares/requirePublicVenueFeatureStrict.middleware'
 import { resolveOperationalVenueBySlug } from '@/middlewares/resolveOperationalVenueBySlug.middleware'
@@ -21,8 +22,9 @@ const router = Router({ mergeParams: true })
 
 // R10: por la IP REAL del visitante (la de Cloudflare es compartida, ver S14 en `public.routes.ts`) Y por negocio: en México
 // las redes celulares comparten IP (CGNAT) y un tope por IP pura para toda la plataforma frenaría a clientes legítimos.
+// Con una sesión nuestra, por clienta y no por IP: en el WiFi del estudio todas comparten la misma (hz:a5bfc2b4:D1).
 const porVisitanteYNegocio = (req: Parameters<typeof ipDelCliente>[0]) =>
-  `${ipDelCliente(req) || 'desconocida'}:${String(req.params?.venueSlug ?? '')}`
+  `${clientaFirmada(req.headers.authorization) ?? (ipDelCliente(req) || 'desconocida')}:${String(req.params?.venueSlug ?? '')}`
 const limiter = (max: number) =>
   rateLimit({
     windowMs: 60_000,
@@ -40,8 +42,6 @@ const limiter = (max: number) =>
 const readLimit = limiter(60)
 const createLimit = limiter(5)
 const cancelLimit = limiter(10)
-// Shake al salir (hz:a5bfc2b4:D1): en el WiFi del estudio todas comparten IP; preguntar por la salida no gasta el contador de la carta.
-const salidaLimit = limiter(60)
 
 const requireOrdering = requirePublicVenueFeatureStrict('ONLINE_ORDERING', ORDERING_UNAVAILABLE_MESSAGE)
 
@@ -74,7 +74,7 @@ router.post(
 // ofrece», no un error. La sesión la exige el controlador.
 router.get(
   '/salida/:codigo',
-  salidaLimit,
+  readLimit,
   resolveOperationalVenueBySlug,
   authenticateOrderingCustomerOptional,
   validateRequest(salidaSchema),
