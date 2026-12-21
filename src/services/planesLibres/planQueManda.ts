@@ -31,7 +31,7 @@ import { PAID_PLAN_TIER_CODES } from '@/services/access/repartoDePlanes'
 import { ventanaDeAccesoWhere } from '@/services/access/ventanaDeAcceso'
 import { lockSeatCap } from '@/services/access/seatCap.service'
 import { esEsperaVencida } from '@/utils/esperaDeCandados'
-import { isTransientDbConnectionError } from '@/utils/retry'
+import { isDatabaseUnavailableError } from '@/utils/serializableRetry'
 import { zonaValida } from '@/utils/datetime'
 import { formatInTimeZone } from 'date-fns-tz'
 
@@ -84,7 +84,7 @@ interface Tramo {
   startsAt: Date
   endsAt: Date
 }
-interface Local extends Tramo {
+export interface Local extends Tramo {
   id: string
   tipo: string
   planId: string
@@ -92,8 +92,10 @@ interface Local extends Tramo {
   featureCodes: string[]
   seatCap: number | null
   endedAt: Date | null
+  /** La que pide «Corregir fin» del SUPERADMIN. */
+  revision: number
 }
-/** Lo que decide si una suscripción cobra y cuándo. Sólo lo lee el estado común (`leerLote` con `conCobro`). */
+/** Lo que decide si una suscripción cobra y cuándo. Sólo lo lee el estado común, y sólo de los contratos que pueden cobrar. */
 interface CobroDelContrato {
   paidThrough: Date | null
   revision: number
@@ -111,8 +113,6 @@ interface ContratoV2 {
   featureCodes: string[]
   seatCap: number | null
   periodos: Tramo[]
-  /** `null` si no se pidió. */
-  cobro: CobroDelContrato | null
 }
 interface Leido {
   locales: Local[]
@@ -130,6 +130,12 @@ interface Leido {
 interface Lectura {
   incompleta: boolean
   ilegibles?: Set<string>
+  /**
+   * B4 (Codex código r3 H2): el error de la consulta de la vigente o de las versiones, si fue la CONSULTA la que falló (no una versión
+   * rota). Aquí no lanza, para no quitarle el acceso a nadie; quien lee muchos lo relanza, porque una base que no contesta no es lo
+   * mismo que un negocio que no se puede leer.
+   */
+  causa?: unknown
 }
 
 /**
@@ -169,7 +175,6 @@ async function leerLote(
   db: Db,
   conClasico: boolean,
   lectura: Lectura = { incompleta: false },
-  conCobro = false,
 ): Promise<Map<string, Leido>> {
   const ids = [...new Set(venueIds)]
   const porNegocio = new Map<string, Leido>(ids.map(id => [id, { locales: [], hibridos: [], clasico: null }]))
@@ -220,6 +225,7 @@ async function leerLote(
         startsAt: true,
         endsAt: true,
         endedAt: true,
+        revision: true,
       },
       orderBy: [{ startsAt: 'asc' }, { id: 'asc' }],
       take: topeLocales + 1,
@@ -248,40 +254,24 @@ async function leerLote(
         endedAt: true,
         cancelAt: true,
         ...(conClasico ? { grants: { where: concesionViva, select: { id: true }, take: 1 } } : {}),
-        ...(conCobro
-          ? {
-              paidThrough: true,
-              revision: true,
-              publication: { select: { definition: true } },
-              venue: { select: { timezone: true } },
-              purchase: {
-                select: {
-                  status: true,
-                  operations: { where: { step: 'CANCEL_AT_CUT', status: 'OBSERVED' }, select: { id: true }, take: 1 },
-                },
-              },
-            }
-          : {}),
       },
       // Los más nuevos sobreviven al tope.
       orderBy: { id: 'desc' },
       take: topeHibridos + 1,
     }),
     topeHibridos,
-  ).filter(c => !c.endedAt) as unknown as Array<
-    CobroDelContrato & {
-      id: string
-      venueId: string
-      stripeSubscriptionId: string
-      planId: string | null
-      ofertaNumero: number | null
-      planTier: string | null
-      featureCodes: string[]
-      seatCap: number | null
-      cancelAt?: Date | null
-      grants?: { id: string }[]
-    }
-  >
+  ).filter(c => !c.endedAt) as Array<{
+    id: string
+    venueId: string
+    stripeSubscriptionId: string
+    planId: string | null
+    ofertaNumero: number | null
+    planTier: string | null
+    featureCodes: string[]
+    seatCap: number | null
+    cancelAt?: Date | null
+    grants?: { id: string }[]
+  }>
 
   const v2 = contratos.filter(c => c.planId !== null)
   const periodos = v2.length
@@ -324,9 +314,6 @@ async function leerLote(
       periodos: (periodosDe.get(llave(c)) ?? [])
         .filter(p => nombra(p.composition, c.id))
         .map(p => ({ startsAt: p.startsAt, endsAt: p.endsAt })),
-      cobro: conCobro
-        ? { paidThrough: c.paidThrough, revision: c.revision, publication: c.publication, venue: c.venue, purchase: c.purchase }
-        : null,
     })
 
   if (conClasico) {
@@ -373,13 +360,16 @@ function coberturaDe(l: Leido, ahora: Date): Date | null {
 // ---------------------------------------------------------------------------------------------------------------------
 
 /**
- * La vigente como v2 (sin v2 publicada, la v1: FREE 0 < PRO 1 < PREMIUM 2). Rota: null (`ofertaVigente` ya registró el 🚨); `decidir`
- * usa el respaldo y sólo la exige a un negocio con candidatos (ola 13).
+ * La vigente como v2 (sin v2 publicada, la v1: FREE 0 < PRO 1 < PREMIUM 2). Rota (el 503 de `ofertaRota`, que ya registró el 🚨) o sin
+ * leer (`lectura.causa`): null; `decidir` usa el respaldo y sólo la exige a un negocio con candidatos (ola 13).
  */
-function vigenteV2(db: Db): Promise<PlanOfferDefinitionV2 | null> {
+function vigenteV2(db: Db, lectura: Lectura): Promise<PlanOfferDefinitionV2 | null> {
   return ofertaVigente(db).then(
     o => aV2(o.definition),
-    () => null,
+    error => {
+      if (!(error instanceof AppError)) lectura.causa ??= error
+      return null
+    },
   )
 }
 
@@ -395,6 +385,7 @@ async function versionesV2(numeros: number[], db: Db, lectura: Lectura): Promise
     leidas = await ofertasPorNumeros(numeros, db)
   } catch (error) {
     lectura.incompleta = true
+    lectura.causa ??= error
     logger.error('🚨 planQueManda: no se pudieron leer las versiones de los contratos; no cuentan', { numeros, error: String(error) })
   }
   for (const numero of numeros) {
@@ -581,7 +572,7 @@ export async function resolverLoteCompleto(
 async function versionesDe(leidos: Iterable<Leido>, db: Db, lectura: Lectura = { incompleta: false }) {
   const numeros = new Set<number>()
   for (const l of leidos) for (const c of [...l.locales, ...l.hibridos]) if (c.ofertaNumero !== null) numeros.add(c.ofertaNumero)
-  const vigente = await vigenteV2(db)
+  const vigente = await vigenteV2(db, lectura)
   return { vigente, versiones: await versionesV2([...numeros], db, lectura) }
 }
 
@@ -689,7 +680,7 @@ export interface LoQueVence {
  */
 export async function loQueVence(venueId: string, ahora: Date, db: Db = prisma, o: ComoLeer = {}): Promise<LoQueVence> {
   const lectura = lecturaPara(o)
-  return (await leerVences([venueId], ahora, db, lectura, false, () => exigir(lectura, [venueId], o))).vences.get(venueId) as LoQueVence
+  return (await leerVences([venueId], ahora, db, lectura, () => exigir(lectura, [venueId], o))).vences.get(venueId) as LoQueVence
 }
 
 type Versiones = Awaited<ReturnType<typeof versionesDe>>['versiones']
@@ -700,10 +691,9 @@ async function leerVences(
   ahora: Date,
   db: Db,
   lectura: Lectura,
-  conCobro: boolean,
   comprobar: () => void = () => {},
 ): Promise<{ vences: Map<string, LoQueVence>; leidos: Map<string, Leido>; versiones: Versiones }> {
-  const leidos = await leerLote(ids, ahora, db, true, lectura, conCobro)
+  const leidos = await leerLote(ids, ahora, db, true, lectura)
   const { vigente, versiones } = await versionesDe(leidos.values(), db, lectura)
   const vences = new Map(
     ids.map(id => [id, venceDeLeido(id, leidos.get(id) as Leido, ahora, vigente, versiones, lectura.ilegibles, comprobar)]),
@@ -894,6 +884,8 @@ function ventanaDelAviso(seCobraEl: Date, zona: string | null | undefined) {
  * `null` o `false` = no hay, lo demás = lo leído. «No lo pregunté» nunca se confunde con «no existe».
  */
 interface DatosDelCobro {
+  /** El cobro de sus suscripciones sin baja programada, por contrato. Se lee para todas antes de decidir. */
+  cobros: Map<string, CobroDelContrato>
   /** El apunte vivo más recientemente tocado. */
   apunte?: ApunteDeLaObligacion | null
   /** El `acceptedAt` de la compra automática de ese apunte. */
@@ -932,6 +924,9 @@ function decidirApunte(vence: LoQueVence, ahora: Date, d: DatosDelCobro): Obliga
   return { ...base, seCobraEl: cobertura, hasta: masGracia(cobertura), estado: apunte.estado === 'FALLO' ? 'FALLO' : 'REVISAR' }
 }
 
+/** Las suscripciones que pueden cobrar: una con la baja programada ya no se renueva, y su detalle ni se pide (Codex código r3 H4). */
+const puedenCobrar = (l: Leido) => l.hibridos.filter(c => !c.cancelAt)
+
 /** Pura: lo que el negocio autorizó pagar y lo que está por cortar, o lo que falta leer para saberlo. */
 function decidirCobro(l: Leido, vence: LoQueVence, ahora: Date, versiones: Versiones, d: DatosDelCobro): Cobro | Pide {
   // El lote viene del más nuevo al más viejo (id descendente). Ola r5 (A): la suscripción que cobra es la primera sin baja programada
@@ -940,9 +935,9 @@ function decidirCobro(l: Leido, vence: LoQueVence, ahora: Date, versiones: Versi
   // cobro). Una que canceló la cobranza de Stripe sigue siendo la renovación que falló (con sus 3 días), salvo con la factura pagada (R21:
   // la entrega anota su `CANCEL_AT_CUT`) o con una tarjeta guardada después.
   let porCortar: string | null = null
-  for (const sub of l.hibridos) {
-    const c = sub.cobro
-    if (sub.cancelAt || !c?.purchase || !COMPRA_PAGADA.includes(c.purchase.status) || c.purchase.operations.length) continue
+  for (const sub of puedenCobrar(l)) {
+    const c = d.cobros.get(sub.id)
+    if (!c?.purchase || !COMPRA_PAGADA.includes(c.purchase.status) || c.purchase.operations.length) continue
     const finDelPeriodo = sub.periodos.reduce<number | null>(
       (m, p) => (m === null || p.endsAt.getTime() > m ? p.endsAt.getTime() : m),
       null,
@@ -989,11 +984,32 @@ function decidirCobro(l: Leido, vence: LoQueVence, ahora: Date, versiones: Versi
   return apunte && 'pide' in apunte ? apunte : { obligacion: apunte, porCortar }
 }
 
+/** Lo que dice si cobran estas suscripciones, en UNA consulta para todas. */
+async function leerCobros(contratos: { id: string; venueId: string }[], db: Db): Promise<DatosDelCobro['cobros']> {
+  if (!contratos.length) return new Map()
+  const filas = await db.hybridContract.findMany({
+    where: { id: { in: contratos.map(c => c.id) }, venueId: { in: [...new Set(contratos.map(c => c.venueId))] } },
+    select: {
+      id: true,
+      paidThrough: true,
+      revision: true,
+      publication: { select: { definition: true } },
+      venue: { select: { timezone: true } },
+      purchase: {
+        select: { status: true, operations: { where: { step: 'CANCEL_AT_CUT', status: 'OBSERVED' }, select: { id: true }, take: 1 } },
+      },
+    },
+    take: contratos.length,
+  })
+  return new Map(filas.map(({ id, ...cobro }) => [id, cobro]))
+}
+
 /**
  * B4 (plan v5): el ÚNICO lector del estado común. `estadoDelPlan` es un lote de UN negocio y `estadosDelPlanPorLote`, de muchos: las
- * mismas consultas, la misma decisión y las mismas preguntas. `decidirCobro` contesta o dice qué le falta, y cada etapa lee, en UNA
- * consulta para todos los que lo piden, sólo eso: un negocio ya decidido no pregunta nada (una suscripción al corriente nunca lee la
- * tarjeta guardada). El orden APUNTE → COMPRA → AVISO es el de la decisión y nadie pide hacia atrás: tres etapas bastan siempre.
+ * mismas consultas, la misma decisión y las mismas preguntas. Primero, el cobro de todas las suscripciones que pueden cobrar; luego
+ * `decidirCobro` contesta o dice qué le falta, y cada etapa lee, en UNA consulta para todos los que lo piden, sólo eso: un negocio ya
+ * decidido no pregunta nada (una suscripción al corriente nunca lee la tarjeta guardada). El orden APUNTE → COMPRA → AVISO es el de la
+ * decisión y nadie pide hacia atrás: tres etapas bastan siempre.
  */
 async function leerEstados(
   ids: string[],
@@ -1001,9 +1017,13 @@ async function leerEstados(
   db: Db,
   lectura: Lectura,
   comprobar?: () => void,
-): Promise<Map<string, EstadoDelPlan>> {
-  const { leidos, vences, versiones } = await leerVences(ids, ahora, db, lectura, true, comprobar)
-  const datos = new Map<string, DatosDelCobro>(ids.map(id => [id, {}]))
+): Promise<{ estados: Map<string, EstadoDelPlan>; leidos: Map<string, Leido> }> {
+  const { leidos, vences, versiones } = await leerVences(ids, ahora, db, lectura, comprobar)
+  const cobros = await leerCobros(
+    ids.flatMap(venueId => puedenCobrar(leidos.get(venueId) as Leido).map(c => ({ id: c.id, venueId }))),
+    db,
+  )
+  const datos = new Map<string, DatosDelCobro>(ids.map(id => [id, { cobros }]))
   const datosDe = (id: string) => datos.get(id) as DatosDelCobro
   const decide = (id: string) => decidirCobro(leidos.get(id) as Leido, vences.get(id) as LoQueVence, ahora, versiones, datosDe(id))
   const losQuePiden = <K extends Pide['pide']>(etapa: K) =>
@@ -1060,7 +1080,7 @@ async function leerEstados(
     for (const { venueId } of sinAviso) datosDe(venueId).avisoDeFallo = conFallo.has(venueId)
   }
 
-  return new Map(
+  const estados = new Map(
     ids.map(id => {
       const cobro = decide(id)
       // Inalcanzable (cada etapa le contesta a todos los que piden): nunca se decide con algo sin leer.
@@ -1068,6 +1088,7 @@ async function leerEstados(
       return [id, { ...(vences.get(id) as LoQueVence), ...cobro }]
     }),
   )
+  return { estados, leidos }
 }
 
 /**
@@ -1077,7 +1098,7 @@ async function leerEstados(
  */
 export async function estadoDelPlan(venueId: string, ahora: Date, db: Db = prisma, o: ComoLeer = {}): Promise<EstadoDelPlan> {
   const lectura = lecturaPara(o)
-  return (await leerEstados([venueId], ahora, db, lectura, () => exigir(lectura, [venueId], o))).get(venueId) as EstadoDelPlan
+  return (await leerEstados([venueId], ahora, db, lectura, () => exigir(lectura, [venueId], o))).estados.get(venueId) as EstadoDelPlan
 }
 
 /** Cuántos negocios se leen de una vez. */
@@ -1090,31 +1111,42 @@ const FALLAS_SEGUIDAS = 16
  * `estados` (lo mismo que contesta `estadoDelPlan`) o en `ilegibles` (donde `estadoDelPlan` lanza `LECTURA_INCOMPLETA`), nunca en los
  * dos: quien cuenta o repara con esto trata aparte a los ilegibles, nunca como «sin cobro».
  *
+ * `locales`: los contratos locales vivos o futuros de cada negocio de `estados`, de la MISMA lectura con la que se decidió (Codex código
+ * r3 H1): «Corregir fin» del SUPERADMIN no los vuelve a leer con otro tope. Son internos (llevan su revisión): no salen al cliente.
+ *
  * Si una lectura del lote falla o queda corta no se sabe de quién fue: se parte por la mitad hasta aislarlo, y los demás se deciden
- * normal. Si lo que falla es la base (sin conexión, o {@link FALLAS_SEGUIDAS} lecturas seguidas, p. ej. con la transacción ya abortada)
- * lanza `LECTURA_INCOMPLETA` (503, «intenta de nuevo»): nunca un resultado a medias, ni una falla repetida por cada negocio.
+ * normal. Si lo que falla es la base (`isDatabaseUnavailableError`, o {@link FALLAS_SEGUIDAS} lecturas seguidas) lanza
+ * `LECTURA_INCOMPLETA` (503, «intenta de nuevo»): nunca un resultado a medias, ni una falla repetida por cada negocio.
  */
 export async function estadosDelPlanPorLote(
   venueIds: readonly string[],
   ahora: Date,
   db: Db = prisma,
-): Promise<{ estados: Map<string, EstadoDelPlan>; ilegibles: Set<string> }> {
+): Promise<{ estados: Map<string, EstadoDelPlan>; ilegibles: Set<string>; locales: Map<string, Local[]> }> {
   const estados = new Map<string, EstadoDelPlan>()
   const ilegibles = new Set<string>()
+  const locales = new Map<string, Local[]>()
   let seguidas = 0
   const resolver = async (grupo: string[]): Promise<void> => {
-    const lectura: Required<Lectura> = { incompleta: false, ilegibles: new Set() }
+    const suyos = new Set<string>()
+    const lectura: Lectura = { incompleta: false, ilegibles: suyos }
     try {
-      // Corta = no se sabe de quién: nadie de este grupo se decide con ella. Los ilegibles sí tienen dueño y salen aparte.
-      const leidos = await leerEstados(grupo, ahora, db, lectura, () => exigir({ incompleta: lectura.incompleta }, grupo, {}))
+      const lote = await leerEstados(grupo, ahora, db, lectura, () => {
+        if (lectura.causa) throw lectura.causa
+        // Corta = no se sabe de quién: nadie de este grupo se decide con ella. Los ilegibles sí tienen dueño y salen aparte.
+        exigir({ incompleta: lectura.incompleta }, grupo, {})
+      })
       seguidas = 0
-      for (const [id, estado] of leidos) {
-        if (lectura.ilegibles.has(id)) ilegibles.add(id)
-        else estados.set(id, estado)
+      for (const [id, estado] of lote.estados) {
+        if (suyos.has(id)) ilegibles.add(id)
+        else {
+          estados.set(id, estado)
+          locales.set(id, (lote.leidos.get(id) as Leido).locales)
+        }
       }
       return
     } catch (error) {
-      const esLaBase = isTransientDbConnectionError(error) || ++seguidas > FALLAS_SEGUIDAS
+      const esLaBase = isDatabaseUnavailableError(error) || ++seguidas > FALLAS_SEGUIDAS
       logger.warn(`estadosDelPlanPorLote: ${esLaBase ? 'la base no contesta; se deja de intentar' : 'se parte para aislar al negocio'}`, {
         negocios: grupo.length,
         error: error instanceof Error ? error.message : String(error),
@@ -1131,7 +1163,7 @@ export async function estadosDelPlanPorLote(
   }
   const ids = [...new Set(venueIds)]
   for (let i = 0; i < ids.length; i += NEGOCIOS_POR_LOTE) await resolver(ids.slice(i, i + NEGOCIOS_POR_LOTE))
-  return { estados, ilegibles }
+  return { estados, ilegibles, locales }
 }
 
 export async function sigueEnSuPlan(venueId: string, ahora: Date, db: Db = prisma): Promise<boolean> {

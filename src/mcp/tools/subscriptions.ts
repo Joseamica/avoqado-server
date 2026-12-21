@@ -97,7 +97,7 @@ export function registerSubscriptionTools(server: McpServer, scope: McpScope) {
 
   server.tool(
     'subscription_status',
-    "PLAN_PRO base-subscription status for your venues (or one venue). Returns each venue's plan state (trial/active/canceling/past_due/suspended/canceled/none), trial-end or renewal date, monthly price, and a roll-up of how many of your venues are in each state plus total MRR. Pass venueId to focus one venue (must be in your scope); omit for all your venues. When a venue is on one of the newer plans (e.g. Básico), planV2 gives the plan's name and where it comes from (SUSCRIPCION = card with automatic charge, PRUEBA = trial, PREPAGO = paid by transfer, CORTESIA = courtesy, PRORROGA = extension); only SUSCRIPCION counts toward the monthly revenue; SIN_ACCESO means no newer plan gives access right now. `obligacion` is what the venue is charged (what, when and how much, in pesos), separate from the plan it uses: a courtesy can sit on top of a card-paid plan. On those plans the renewal date is `obligacion.seCobraEl`; if `obligacion` is null nothing will be charged, and currentPeriodEnd is only when its access ends. Venues whose state could not be read with certainty carry ilegible:true and are counted apart (ilegibles), never in a state or in the revenue.",
+    "PLAN_PRO base-subscription status for your venues (or one venue). Returns each venue's plan state (trial/active/canceling/past_due/suspended/canceled/none), trial-end or renewal date, monthly price, and a roll-up of how many of your venues are in each state plus total MRR. Pass venueId to focus one venue (must be in your scope); omit for all your venues. When a venue is on one of the newer plans (e.g. Básico), planV2 is the plan it USES today: its name, where it comes from (SUSCRIPCION = card subscription, maybe already cancelled and only using up its paid days; PRUEBA = trial; PREPAGO = paid by transfer; CORTESIA = courtesy; PRORROGA = extension; SIN_ACCESO = no newer plan gives access right now) and endsAt, when that period ends. `obligacion` is what the venue will be CHARGED (what, when and how much, in pesos), separate from the plan it uses: a courtesy can sit on top of a card-paid plan. Only `obligacion` means a future charge, on `obligacion.seCobraEl`; if it is null nothing will be charged, whatever planV2 says, and currentPeriodEnd is the end of everything already paid or granted, which can differ from planV2.endsAt. Only a subscription that is up to date with its charge counts toward the monthly revenue. Venues whose state could not be read with certainty come with ilegible:true and no plan data, and are counted apart (ilegibles), never in a state or in the revenue.",
     {
       venueId: z.string().optional().describe('Focus one venue (must be in your scope); omit for all your venues'),
     },
@@ -120,8 +120,11 @@ export function registerSubscriptionTools(server: McpServer, scope: McpScope) {
       return text({
         venuesInScope: venueIds.length,
         overview: { counts: overview.counts, mrrTotal: overview.mrrTotal, currency: overview.currency, ilegibles: overview.ilegibles },
-        // B4: los contratos (con su revisión) son para «Corregir fin» del SUPERADMIN: aquí nada los corrige.
-        venues: rows.map(({ contratosLocales: _contratos, contratosLocalesNoLeidos: _noLeidos, ...fila }) => fila),
+        // B4: los contratos (con su revisión) son para «Corregir fin» del SUPERADMIN: aquí nada los corrige. Una fila ilegible trae sus
+        // datos clásicos, que no dicen qué plan tiene (Codex código r3 H7): sale sólo quién es.
+        venues: rows.map(({ contratosLocales: _contratos, ...fila }) =>
+          fila.ilegible ? { venueId: fila.venueId, name: fila.name, slug: fila.slug, owner: fila.owner, ilegible: true } : fila,
+        ),
       })
     },
   )

@@ -18,11 +18,16 @@ import { MASTER_ADMIN_PRINCIPAL_ID } from '@/lib/authPrincipals'
 // B4 T2: la lista y el MCP leen el estado común EN LOTE (`estadosDelPlanPorLote`), no uno por uno.
 const clasico = { manda: { fuente: 'CLASICO' }, obligacion: null }
 const loteDe =
-  (porNegocio: Record<string, unknown> = {}, ilegibles: string[] = []) =>
-  async (ids: string[]): Promise<unknown> => ({
-    estados: new Map(ids.map(id => [id, porNegocio[id] ?? clasico])),
-    ilegibles: new Set(ilegibles),
-  })
+  (porNegocio: Record<string, unknown> = {}, ilegibles: string[] = [], locales: Record<string, unknown[]> = {}) =>
+  async (ids: string[]): Promise<unknown> => {
+    // Como el de verdad: un negocio sale en `estados` (con sus contratos en `locales`) o en `ilegibles`, nunca en los dos.
+    const legibles = ids.filter(id => !ilegibles.includes(id))
+    return {
+      estados: new Map(legibles.map(id => [id, porNegocio[id] ?? clasico])),
+      ilegibles: new Set(ids.filter(id => ilegibles.includes(id))),
+      locales: new Map(legibles.map(id => [id, locales[id] ?? []])),
+    }
+  }
 const mockLote = jest.fn(loteDe())
 jest.mock('@/services/planesLibres/planQueManda', () => ({
   ...jest.requireActual('@/services/planesLibres/planQueManda'),
@@ -654,13 +659,12 @@ describe('P2 (planes libres): Suscripciones reconoce el plan nuevo que manda', (
     seCobraEl: fin,
   })
   /** El estado común de cada negocio, por su id (el lote). */
-  const estados = (porNegocio: Record<string, unknown>, ilegibles: string[] = []) =>
-    mockLote.mockImplementation(loteDe(porNegocio, ilegibles))
+  const estados = (porNegocio: Record<string, unknown>, ilegibles: string[] = [], locales: Record<string, unknown[]> = {}) =>
+    mockLote.mockImplementation(loteDe(porNegocio, ilegibles, locales))
   const conMarca = (id: string) => venueRow({ id, features: [], conContratosNuevos: true })
   let retrieve: jest.Mock
   beforeEach(() => {
     mockLote.mockReset().mockImplementation(loteDe())
-    prismaMock.contratoLocal.findMany.mockResolvedValue([])
     const Stripe = require('stripe')
     retrieve = jest.fn().mockResolvedValue({
       status: 'active',
@@ -906,31 +910,28 @@ describe('P2 (planes libres): Suscripciones reconoce el plan nuevo que manda', (
     expect(JSON.stringify(de('conTarjeta'))).not.toContain('sub_secreta')
   })
 
+  // Los contratos de «Corregir fin», de la misma lectura con la que se decidió el plan (Codex código r3 H1).
+  const contrato = (id: string, o: Record<string, unknown> = {}) => ({
+    id,
+    tipo: 'CORTESIA',
+    planId: 'BASICO_2',
+    startsAt: new Date('2026-12-10T06:00:00Z'),
+    endsAt: fin,
+    revision: 1,
+    ...o,
+  })
+
   it('B4 H4: una cortesía bajo un plan clásico (y un prepago futuro) salen en contratosLocales, aunque ninguno mande; la prórroga no se corrige', async () => {
     prismaMock.venue.findMany.mockResolvedValue([conMarca('bajoClasico')])
-    estados({}) // manda CLASICO, sin cobro
     const inicio = new Date('2027-02-01T06:00:00Z')
-    prismaMock.contratoLocal.findMany.mockResolvedValue([
-      {
-        id: 'cl1',
-        venueId: 'bajoClasico',
-        tipo: 'CORTESIA',
-        planId: 'BASICO_2',
-        startsAt: new Date('2026-12-10T06:00:00Z'),
-        endsAt: fin,
-        revision: 4,
-      },
-      {
-        id: 'cl2',
-        venueId: 'bajoClasico',
-        tipo: 'PREPAGO',
-        planId: 'BASICO_2',
-        startsAt: inicio,
-        endsAt: new Date('2027-03-01T06:00:00Z'),
-        revision: 1,
-      },
-      { id: 'cl3', venueId: 'bajoClasico', tipo: 'PRORROGA', planId: 'BASICO_2', startsAt: fin, endsAt: inicio, revision: 1 },
-    ] as never)
+    // Manda el CLASICO, sin cobro.
+    estados({}, [], {
+      bajoClasico: [
+        contrato('cl1', { revision: 4 }),
+        contrato('cl2', { tipo: 'PREPAGO', startsAt: inicio, endsAt: new Date('2027-03-01T06:00:00Z') }),
+        contrato('cl3', { tipo: 'PRORROGA', startsAt: fin, endsAt: inicio }),
+      ],
+    })
     const [fila] = (await getSubscriptionsForSuperadmin({ page: 1, pageSize: 25 })).items
     expect(fila.planV2).toBeUndefined()
     expect(fila.contratosLocales?.map(c => [c.contratoId, c.tipo, c.revision, c.puedeCorregir])).toEqual([
@@ -939,55 +940,21 @@ describe('P2 (planes libres): Suscripciones reconoce el plan nuevo que manda', (
       ['cl3', 'PRORROGA', 1, false],
     ])
     expect(fila.contratosLocales?.[1]).toMatchObject({ startsAt: inicio.toISOString(), planId: 'BASICO_2' })
-    // Una sola lectura de contratos para todos los negocios, acotada.
-    expect(prismaMock.contratoLocal.findMany).toHaveBeenCalledTimes(1)
-    const arg = prismaMock.contratoLocal.findMany.mock.calls[0][0] as {
-      where: { venueId: unknown; endedAt: unknown; endsAt: { gt: Date } }
-      take: number
+  })
+
+  it('Codex código r3 H1: 61 contratos salen todos, solo y acompañado, sin volver a leerlos; un ilegible no enseña ninguno', async () => {
+    const deB = Array.from({ length: 61 }, (_, i) => contrato(`b${i}`))
+    const deEllas = { a: [contrato('a0')], b: deB }
+    const cuantos = async (ids: string[], ilegibles: string[] = []) => {
+      prismaMock.venue.findMany.mockResolvedValue(ids.map(conMarca))
+      estados({ a: { manda: basico('PREPAGO'), obligacion: null } }, ilegibles, deEllas)
+      const { items } = await getSubscriptionsForSuperadmin({ page: 1, pageSize: 25 })
+      return Object.fromEntries(items.map(i => [i.venueId, i.contratosLocales?.length ?? 0]))
     }
-    expect(arg.where).toMatchObject({ venueId: { in: ['bajoClasico'] }, endedAt: null })
-    expect(arg.take).toEqual(expect.any(Number))
-    // Codex código r1 #8: entra también el que terminó hace menos de su gracia (3 días), que aún da acceso y el PATCH corrige.
-    const horas = (Date.now() - arg.where.endsAt.gt.getTime()) / 3_600_000
-    expect(horas).toBeGreaterThan(71.9)
-    expect(horas).toBeLessThan(72.1)
-  })
-
-  it('Codex código r1 #8 y ronda 2 #6: si un negocio llena el tope, sólo ÉL sale sin contratos y lo dice; los demás conservan los suyos', async () => {
-    prismaMock.venue.findMany.mockResolvedValue([conMarca('a'), conMarca('b')])
-    estados({ a: { manda: basico('PREPAGO'), obligacion: null }, b: { manda: basico('PREPAGO'), obligacion: null } })
-    const de = (venueId: string, i: number) => ({
-      id: `c${venueId}${i}`,
-      venueId,
-      tipo: 'CORTESIA',
-      planId: 'BASICO_2',
-      startsAt: new Date('2026-12-10T06:00:00Z'),
-      endsAt: fin,
-      revision: 1,
-    })
-    // Lectura conjunta: se pasa del tope (2 × 60 + 1 filas). Lectura por negocio: «a» trae 1; «b» trae 61 (se pasa de lo suyo).
-    prismaMock.contratoLocal.findMany.mockImplementation((async (arg: { where: { venueId: { in: string[] } } }) => {
-      const ids = arg.where.venueId.in
-      if (ids.length > 1) return Array.from({ length: 121 }, (_, i) => de('b', i))
-      return ids[0] === 'a' ? [de('a', 0)] : Array.from({ length: 61 }, (_, i) => de('b', i))
-    }) as never)
-    const { items } = await getSubscriptionsForSuperadmin({ page: 1, pageSize: 25 })
-    const a = items.find(i => i.venueId === 'a')!
-    const b = items.find(i => i.venueId === 'b')!
-    expect(a.contratosLocales).toHaveLength(1)
-    expect(a.contratosLocalesNoLeidos).toBeUndefined()
-    expect(b.contratosLocales).toBeUndefined()
-    expect(b.contratosLocalesNoLeidos).toBe(true)
-  })
-
-  it('B4 H4: si los contratos locales no se pueden leer, la fila sale sin ellos (sólo se muestran; nada se rompe)', async () => {
-    prismaMock.venue.findMany.mockResolvedValue([conMarca('a')])
-    estados({ a: { manda: basico('PREPAGO'), obligacion: null } })
-    prismaMock.contratoLocal.findMany.mockRejectedValue(new Error('base caída'))
-    const [fila] = (await getSubscriptionsForSuperadmin({ page: 1, pageSize: 25 })).items
-    expect(fila.planV2).toMatchObject({ origen: 'PREPAGO' })
-    expect(fila.contratosLocales).toBeUndefined()
-    expect(fila.contratosLocalesNoLeidos).toBe(true)
+    expect(await cuantos(['b'])).toEqual({ b: 61 })
+    expect(await cuantos(['a', 'b'])).toEqual({ a: 1, b: 61 })
+    expect(await cuantos(['a', 'b'], ['b'])).toEqual({ a: 1, b: 0 })
+    expect(prismaMock.contratoLocal.findMany).not.toHaveBeenCalled()
   })
 
   it('Codex r3 #4: getVenueSubscriptions (MCP, todas sus sucursales) lee las filas UNA vez y el estado común UNA vez', async () => {

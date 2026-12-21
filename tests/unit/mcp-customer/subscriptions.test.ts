@@ -85,13 +85,23 @@ describe('summarizeSubscriptions', () => {
 })
 
 describe('subscription_status', () => {
-  it('B4: al cliente no le llega lo que sólo sirve para «Corregir fin» del SUPERADMIN (contratos, su revisión, «se puede corregir»)', async () => {
-    const contrato = { contratoId: 'cl1', tipo: 'PREPAGO', planId: 'PRO', planName: 'Pro', revision: 3, puedeCorregir: true }
-    ;(getVenueSubscriptions as jest.Mock).mockResolvedValue([{ ...row('active', 500), contratosLocales: [contrato] }])
+  const contesta = async (filas: object[]) => {
+    ;(getVenueSubscriptions as jest.Mock).mockResolvedValue(filas)
     const tool = jest.fn()
     registerSubscriptionTools({ tool } as never, { allowedVenueIds: ['v0'], perVenueAccess: new Map([['v0', {}]]) } as never)
     const handler = tool.mock.calls[0][3] as (a: object) => Promise<{ content: { text: string }[] }>
-    const salida = JSON.parse((await handler({})).content[0].text)
+    return JSON.parse((await handler({})).content[0].text)
+  }
+
+  it('B4: al cliente no le llega lo que sólo sirve para «Corregir fin» del SUPERADMIN (contratos, su revisión, «se puede corregir»)', async () => {
+    const contrato = { contratoId: 'cl1', tipo: 'PREPAGO', planId: 'PRO', planName: 'Pro', revision: 3, puedeCorregir: true }
+    const salida = await contesta([{ ...row('active', 500), contratosLocales: [contrato] }])
     expect(salida.venues).toEqual([row('active', 500)])
+  })
+
+  it('B4 (Codex código r3 H7): una sucursal ilegible sale sin datos de plan: los clásicos que trae no dicen cuál tiene', async () => {
+    const salida = await contesta([{ ...row('active', 0), currentPeriodEnd: '2027-01-15T06:00:00.000Z', ilegible: true }])
+    expect(salida.venues).toEqual([{ venueId: 'v0', name: 'V0', slug: 'v0', owner: { name: null, email: null }, ilegible: true }])
+    expect(salida.overview).toMatchObject({ ilegibles: 1, mrrTotal: 0, counts: { active: 0, total: 0 } })
   })
 })

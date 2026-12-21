@@ -17,6 +17,7 @@ import { formatInTimeZone } from 'date-fns-tz'
 import prisma from '@/utils/prismaClient'
 import { definicionDePrueba, definicionV2DePrueba } from '@tests/__helpers__/planOfferFixtures'
 import * as inbound from '@/services/crm/inbound.service'
+import * as registrosDelAlta from '@/services/superadmin/registrosDelAlta'
 import { duenoActivoSql, registroContableSql } from '@/services/superadmin/registrosDelAlta'
 import { estadoDeLasCandidatas, resultadoDeHoySql, versionesConResultados } from '@/services/billing/planOfferVersionsReport'
 import { estadosDelPlanPorLote } from '@/services/planesLibres/planQueManda'
@@ -803,6 +804,56 @@ describe('«Versiones»: registros por versión y dónde están hoy (Postgres)',
     expect(await enLaV6()).toMatchObject({ registros: 1, cobroRechazado: 1 })
     expect(await enLaV6()).toMatchObject({ registros: 1, cobroRechazado: 0, pagan: { total: 0 }, enPrueba: 0, seQuedaronEnElAlta: 0 })
   })
+
+  // Codex código r3 H3 (plan v2 #4): en UN cambio, la organización pasa a ser la del equipo de ventas (deja de contar) y su dueña
+  // guarda otra tarjeta (su rechazo se resuelve). Antes: 1 registro con 1 rechazo. Después: ninguno. «1 registro sin rechazo» nunca
+  // existió: sólo sale si el equipo, las candidatas y los conteos no se leen en la misma foto.
+  it.each([
+    ['justo después de leer al equipo', 9],
+    ['mientras se leen las candidatas', 10],
+  ])(
+    'B4 (plan v2 #4): el equipo comercial cambia %s → esa lectura conserva su foto y la siguiente ya no la cuenta (v%i)',
+    async (momento, version) => {
+      const organizationId = await org({ createdAt: enLaVentana(version), terminada: true })
+      const venueId = await venue(organizationId, VenueStatus.ACTIVE, true)
+      await contratoLocal(venueId, 'CORTESIA', 'PREMIUM')
+      const { publicationId } = await renovacionRechazada([venueId])
+      const enSuVersion = async () => (await versionesConResultados({ page: 1, now: NOW })).versiones.find(v => v.number === version)
+      expect(await enSuVersion()).toMatchObject({ registros: 1, cobroRechazado: 1 })
+
+      const deAntes = await prisma.crmTeam.findUnique({ where: { key: 'default' }, select: { organizationId: true, venueId: true } })
+      const equipo = { organizationId, venueId }
+      const cambia = () =>
+        prisma.$transaction([
+          prisma.crmTeam.upsert({ where: { key: 'default' }, create: equipo, update: equipo }),
+          prisma.cobroAlVencer.create({ data: { ...datosDelApunte(publicationId), venueId, estado: 'PENDIENTE' } }),
+        ])
+      const cambios = jest.fn(cambia)
+      const espia = jest.spyOn(registrosDelAlta, 'registroContableSql')
+      if (momento === 'justo después de leer al equipo') {
+        espia.mockImplementationOnce(async (...a) => {
+          const leido = await registroContableSql(...a)
+          await cambios()
+          return leido
+        })
+      } else {
+        const { estadosDelPlanPorLote: real } = jest.requireActual('@/services/planesLibres/planQueManda')
+        elLote.mockImplementationOnce(async (...a: unknown[]) => {
+          await cambios()
+          return real(...a)
+        })
+      }
+      try {
+        expect(await enSuVersion()).toMatchObject({ registros: 1, cobroRechazado: 1 })
+        expect(cambios).toHaveBeenCalledTimes(1)
+        expect(await enSuVersion()).toMatchObject({ registros: 0, cobroRechazado: 0 })
+      } finally {
+        espia.mockRestore()
+        if (deAntes) await prisma.crmTeam.update({ where: { key: 'default' }, data: deAntes })
+        else await prisma.crmTeam.deleteMany({ where: { key: 'default', organizationId } })
+      }
+    },
+  )
 
   it('página 2: la v2 termina donde empieza la v3; la v1 recortada cuenta sus 30 días (también antes de sembrarla) y nada antes', async () => {
     elLote.mockClear()

@@ -201,12 +201,20 @@ describe('versionesConResultados', () => {
   })
 
   it.each([
-    ['la transacción no cabe en su tiempo', 'P2028'],
-    ['no hay conexión libre', 'P2024'],
-    ['la base no contesta', 'P1001'],
-  ])('B4 H5: si %s (%s), 503 «intenta de nuevo»; nunca un conteo parcial', async (_, code) => {
-    prismaMock.$transaction.mockRejectedValueOnce(Object.assign(new Error('falla'), { code }))
+    ['la transacción no cabe en su tiempo', { code: 'P2028' }],
+    ['no hay conexión libre', { code: 'P2024' }],
+    ['la base no contesta', { code: 'P1001' }],
+    // Codex código r3 H2: una consulta anterior abortó la transacción; la que sigue contesta 25P02.
+    ['la transacción ya venía abortada', { code: 'P2010', meta: { code: '25P02' } }],
+  ])('B4 H5: si %s (%j), 503 «intenta de nuevo»; nunca un conteo parcial', async (_, falla) => {
+    prismaMock.$transaction.mockRejectedValueOnce(Object.assign(new Error('falla'), falla))
     await expect(versionesConResultados({ page: 1, now: NOW })).rejects.toMatchObject({ statusCode: 503, code: 'VERSIONES_TARDARON' })
+  })
+
+  it('un error de la consulta misma (una columna que no existe) sale tal cual: reintentar no lo arregla', async () => {
+    const error = Object.assign(new Error('column does not exist'), { code: 'P2010', meta: { code: '42703' } })
+    prismaMock.$transaction.mockRejectedValueOnce(error)
+    await expect(versionesConResultados({ page: 1, now: NOW })).rejects.toBe(error)
   })
 
   it('B4 (plan v5): si el estado común no se pudo leer para nadie, 503 «intenta de nuevo» sin contar; otro error sale tal cual', async () => {

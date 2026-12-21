@@ -15,8 +15,8 @@ import {
   cobroEnCursoSiVencio,
   estadosDelPlanPorLote,
   exigirSinObligacionLocal,
-  GRACIA_DIAS,
   type EstadoDelPlan,
+  type Local,
   TIMEOUT_CON_ESPERA_DEL_CANDADO_MS,
   tomarCandadosDelPlan,
 } from '@/services/planesLibres/planQueManda'
@@ -70,10 +70,8 @@ export type SuperadminVenueSubscription = {
    * prepago o una cortesía). `revision` es la que pide «Corregir fin».
    */
   contratosLocales?: ContratoLocalPublico[]
-  /** B4: su estado no se pudo leer con certeza; la fila sale como lo clásico y NO cuenta en ningún estado ni en el ingreso. */
+  /** B4: su estado no se pudo leer con certeza; la fila sale como lo clásico, sin contratos, y NO cuenta en ningún estado ni en el ingreso. */
   ilegible?: true
-  /** B4 (Codex código r1 #8): no se pudieron leer sus contratos locales; la fila sale sin ellos y sin «Corregir fin», y lo dice. */
-  contratosLocalesNoLeidos?: true
 }
 
 export type ContratoLocalPublico = {
@@ -175,9 +173,8 @@ type PlanNuevo = Pick<EstadoDelPlan, 'manda' | 'obligacion'> & { publica: Obliga
 type PlanesNuevos = {
   nuevos: Map<string, PlanNuevo>
   ilegibles: Set<string>
+  /** Los de los negocios legibles, de la misma lectura con la que se decidió su plan (Codex código r3 H1). */
   contratos: Map<string, ContratoLocalPublico[]>
-  /** Los contratos locales no se pudieron leer (falló o se llenó el tope): ninguna fila de esta lectura los enseña. */
-  contratosNoLeidos: Set<string> | 'todos'
 }
 
 /**
@@ -192,12 +189,18 @@ async function planesNuevosDe(venues: VenueSubscriptionRow[]): Promise<PlanesNue
   const ilegibles = new Set<string>()
   const contratos = new Map<string, ContratoLocalPublico[]>()
   const ids = venues.filter(v => v.conContratosNuevos === true).map(v => v.id)
-  if (!ids.length) return { nuevos, ilegibles, contratos, contratosNoLeidos: new Set() }
+  if (!ids.length) return { nuevos, ilegibles, contratos }
   try {
     const lote = await estadosDelPlanPorLote(ids, new Date())
+    const nombre = await nombreDePlanDeHoy()
+    for (const [id, suyos] of lote.locales)
+      if (suyos.length)
+        contratos.set(
+          id,
+          suyos.map(c => contratoPublico(c, nombre)),
+        )
     for (const id of lote.ilegibles) ilegibles.add(id)
     for (const [id, { manda, obligacion }] of lote.estados) {
-      if (ilegibles.has(id)) continue
       if (manda.fuente === 'LOCAL' || manda.fuente === 'HIBRIDO' || obligacion) nuevos.set(id, { manda, obligacion, publica: null })
     }
   } catch (err) {
@@ -210,64 +213,20 @@ async function planesNuevosDe(venues: VenueSubscriptionRow[]): Promise<PlanesNue
     new Map([...nuevos].flatMap(([id, { manda, obligacion }]) => (obligacion ? [[id, { ob: obligacion, manda }] as const] : []))),
   )
   for (const [id, n] of nuevos) if (n.obligacion) n.publica = obligacionPublica(n.obligacion, nombres.get(id) ?? n.obligacion.planId)
-  const contratosNoLeidos = await contratosLocalesDe(ids, contratos)
-  return { nuevos, ilegibles, contratos, contratosNoLeidos }
+  return { nuevos, ilegibles, contratos }
 }
 
-/**
- * Contratos locales por negocio que sólo se MUESTRAN. Devuelve los negocios cuyos contratos NO se pudieron leer completos (falló la
- * lectura o un negocio tiene más de {@link CONTRATOS_POR_NEGOCIO}): sus filas salen sin contratos y lo dicen; los demás no se pierden
- * por ellos (Codex código r1 #8 y ronda 2 #6).
- */
-const CONTRATOS_POR_NEGOCIO = 60
-async function contratosLocalesDe(ids: string[], out: Map<string, ContratoLocalPublico[]>): Promise<Set<string> | 'todos'> {
-  const noLeidos = new Set<string>()
-  try {
-    // También el que terminó hace menos de su gracia (3 días): sigue dando acceso y el PATCH todavía lo corrige.
-    const desde = new Date(Date.now() - GRACIA_DIAS * 86_400_000)
-    const nombre = await nombreDePlanDeHoy()
-    const leer = (venueIds: string[], limite: number) =>
-      prisma.contratoLocal.findMany({
-        where: { venueId: { in: venueIds }, endedAt: null, endsAt: { gt: desde } },
-        select: { id: true, venueId: true, tipo: true, planId: true, startsAt: true, endsAt: true, revision: true },
-        orderBy: [{ venueId: 'asc' }, { startsAt: 'asc' }, { id: 'asc' }],
-        take: limite,
-      })
-    const tope = ids.length * CONTRATOS_POR_NEGOCIO
-    let filas = await leer(ids, tope + 1)
-    if (filas.length > tope) {
-      // Alguien trae de más y se comería el cupo de los demás: se lee de nuevo UN negocio a la vez, y sólo el que se pasa queda sin ver.
-      logger.warn('[superadmin/subscriptions] contratos locales: se llenó el tope; se lee por negocio', { tope })
-      filas = []
-      for (const id of ids) {
-        const suyos = await leer([id], CONTRATOS_POR_NEGOCIO + 1)
-        if (suyos.length > CONTRATOS_POR_NEGOCIO) noLeidos.add(id)
-        else filas.push(...suyos)
-      }
-    }
-    for (const f of filas) {
-      const lista = out.get(f.venueId) ?? []
-      lista.push({
-        contratoId: f.id,
-        tipo: f.tipo as ContratoLocalPublico['tipo'],
-        planId: f.planId,
-        planName: nombre(f.planId),
-        startsAt: f.startsAt.toISOString(),
-        endsAt: f.endsAt.toISOString(),
-        revision: f.revision,
-        puedeCorregir: f.tipo !== 'PRORROGA',
-      })
-      out.set(f.venueId, lista)
-    }
-    return noLeidos
-  } catch (err) {
-    logger.warn('[superadmin/subscriptions] no se pudieron leer los contratos locales; las filas salen sin ellos', {
-      error: err instanceof Error ? err.message : String(err),
-    })
-    out.clear()
-    return 'todos'
-  }
-}
+/** Un contrato local como lo pinta y lo corrige «Corregir fin». */
+const contratoPublico = (c: Local, nombre: (planId: string) => string): ContratoLocalPublico => ({
+  contratoId: c.id,
+  tipo: c.tipo as ContratoLocalPublico['tipo'],
+  planId: c.planId,
+  planName: nombre(c.planId),
+  startsAt: c.startsAt.toISOString(),
+  endsAt: c.endsAt.toISOString(),
+  revision: c.revision,
+  puedeCorregir: c.tipo !== 'PRORROGA',
+})
 
 /**
  * La fila de un negocio donde manda un plan nuevo. El plan y su origen son lo que USA hoy (`manda`: una cortesía Premium encima de su
@@ -334,14 +293,10 @@ function filaDelPlanNuevo(v: VenueSubscriptionRow, { manda, obligacion: ob, publ
 async function mapVenueSubscription(v: VenueSubscriptionRow, nuevos?: PlanesNuevos): Promise<SuperadminVenueSubscription> {
   const nuevo = nuevos?.nuevos.get(v.id)
   const contratosLocales = nuevos?.contratos.get(v.id)
-  const cnl = nuevos?.contratosNoLeidos
-  const noLeidos =
-    cnl && (cnl === 'todos' ? v.conContratosNuevos === true : cnl.has(v.id)) ? ({ contratosLocalesNoLeidos: true } as const) : {}
-  const con = { ...(contratosLocales?.length ? { contratosLocales } : {}), ...noLeidos }
-  if (nuevo) return { ...filaDelPlanNuevo(v, nuevo), ...con }
+  if (nuevo) return { ...filaDelPlanNuevo(v, nuevo), ...(contratosLocales ? { contratosLocales } : {}) }
   // Codex código r1 #4: una fila ilegible NO afirma dinero ni estado: sin ingreso, y la pantalla la pinta «No se pudo leer».
-  if (nuevos?.ilegibles.has(v.id)) return { ...(await mapVenueSubscription(v)), mrr: 0, ilegible: true, ...noLeidos }
-  if (con.contratosLocales || con.contratosLocalesNoLeidos) return { ...(await mapVenueSubscription(v)), ...con }
+  if (nuevos?.ilegibles.has(v.id)) return { ...(await mapVenueSubscription(v)), mrr: 0, ilegible: true }
+  if (contratosLocales) return { ...(await mapVenueSubscription(v)), contratosLocales }
   const vf = elegirFilaDelPlan(v.features)
 
   // Read Stripe on demand (best-effort — never throw the whole list on one bad sub).

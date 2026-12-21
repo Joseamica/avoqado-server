@@ -21,7 +21,7 @@
 import { Prisma } from '@prisma/client'
 import logger from '../../config/logger'
 import prisma from '../../utils/prismaClient'
-import { isTransientDbConnectionError } from '../../utils/retry'
+import { isDatabaseUnavailableError } from '../../utils/serializableRetry'
 import { utcTs, utcTsOrNull } from '../../utils/sqlDates'
 import { altaPendienteSql, concesionComercialSql, ventanaDeAccesoSql } from '../crm/clientFacts'
 import { REAL_VENUE_SQL } from '../crm/realVenueSql'
@@ -235,8 +235,7 @@ export async function versionesConResultados(opts: { page: number; now?: Date })
   try {
     return await versionesEnUnaFoto(opts)
   } catch (error) {
-    const code = (error as { code?: string } | null)?.code
-    if (code === 'P2028' || code === LECTURA_INCOMPLETA || isTransientDbConnectionError(error))
+    if ((error as { code?: string } | null)?.code === LECTURA_INCOMPLETA || isDatabaseUnavailableError(error))
       throw new ServiceUnavailableError('«Versiones» tardó demasiado en contar. Intenta de nuevo.', 'VERSIONES_TARDARON')
     throw error
   }
