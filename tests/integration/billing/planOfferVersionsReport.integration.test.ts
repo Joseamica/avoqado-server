@@ -615,11 +615,14 @@ describe('«Versiones»: registros por versión y dónde están hoy (Postgres)',
     // P4: la v5 cuenta sus planes v2 por su id (el Pro v2 suma a `pro`; el Premium v2 que gana al Pro clásico, a `premium`), y su
     // renovación rechazada en «cobro rechazado» (Codex b2-s1 r1 #6 y #7).
     expect(p.versiones.find(v => v.number === 5)).toMatchObject({
-      registros: 8,
+      registros: 10,
       enPrueba: 1,
       cobroRechazado: 1,
-      pagan: { total: 3, pro: 1, premium: 1, porPlan: { BASICO_2: 1, PRO: 1, PREMIUM: 1 } },
-      pagaDeCada100: 38,
+      // B4 (Codex código r1 #6): una sucursal ilegible no paga (v2IlegibleConPrepago es INDETERMINADA y cuenta como registro, no como
+      // pago); con otra sucursal determinada que paga Premium, esa gana (v2IlegibleYOtraPaga).
+      indeterminadas: 1,
+      pagan: { total: 4, pro: 1, premium: 2, porPlan: { BASICO_2: 1, PRO: 1, PREMIUM: 2 } },
+      pagaDeCada100: 40,
     })
     expect(p.versiones.find(v => v.number === 4)!.oferta!.PRO.monthlyNetCents).toBe(80300)
   })
