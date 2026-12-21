@@ -3,6 +3,7 @@ import type { Prisma } from '@prisma/client'
 import logger from '@/config/logger'
 import { BadRequestError } from '@/errors/AppError'
 import { leerCobradoDeLaOrden } from '@/services/fiscal/cobradoDeLaOrden'
+import { cobraElCargo } from '@/services/shared/cargoPorRenglones'
 import { aCentavos } from '@/services/shared/repartoDescuento'
 
 /** Tope de filas que se leen de una cuenta al separar; más de 2000 lo rechaza `huellaDeLaCuentaEnTx` (CUENTA_DEMASIADO_GRANDE). */
@@ -34,7 +35,7 @@ export async function exigirQueLaSeparacionCuadre(
   })
   const renglones = await tx.orderItem.findMany({
     where: { orderId: { in: ids } },
-    select: { id: true, orderId: true, taxAmount: true },
+    select: { id: true, orderId: true, taxAmount: true, isCortesia: true },
     take: TOPE_DE_FILAS_AL_SEPARAR,
   })
   const filas = await tx.orderDiscount.findMany({
@@ -70,7 +71,8 @@ export async function exigirQueLaSeparacionCuadre(
   }
   for (const sc of cargos) {
     if (sc.renglones == null) continue
-    const vivos = new Set(renglones.filter(r => r.orderId === sc.orderId).map(r => r.id))
+    // Fix round 1: cobran los renglones de esa cuenta que no están en cortesía (los de una cortesía se guardan y no cobran).
+    const vivos = new Set(renglones.filter(r => r.orderId === sc.orderId && cobraElCargo(r)).map(r => r.id))
     const suyos = Object.entries(sc.renglones as Record<string, number>).reduce((s, [id, c]) => (vivos.has(id) ? s + c : s), 0)
     if (suyos !== aCentavos(sc.amount)) fallas.push(`cargo ${sc.id}`)
   }

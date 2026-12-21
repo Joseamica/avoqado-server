@@ -340,7 +340,17 @@ export type ResultadoDeRecorte = {
 export async function recortarDescuentosDeRenglones(
   tx: TxConReintento,
   orderId: string,
-  o: { renglones: string[]; venueId: string; staffId?: string | null; captureBenefits?: boolean },
+  o: {
+    renglones: string[]
+    venueId: string
+    staffId?: string | null
+    captureBenefits?: boolean
+    /**
+     * Una aplicación, importes por producto (founder, 21-dic-2026, «T-S»): docs/superpowers/specs/2026-12-20-separar-cuenta-un-solo-camino-design.md
+     * Los renglones SIGUEN en la cuenta (una cortesía, no una anulación): una parte separada conserva su techo (`recorteDeFila`).
+     */
+    seQuedanEnLaCuenta?: boolean
+  },
 ): Promise<ResultadoDeRecorte> {
   const resultado: ResultadoDeRecorte = { recortadoPesos: 0, impuestoDevuelto: new Prisma.Decimal(0), retiradas: [] }
   if (o.captureBenefits) resultado.benefits = []
@@ -350,6 +360,7 @@ export async function recortarDescuentosDeRenglones(
     select: { id: true, appliedDiscountId: true, isCortesia: true, discountAmount: true },
     take: o.renglones.length,
   })
+  const renglonesQueCambian = o.seQuedanEnLaCuenta ? cambian.map(r => ({ ...r, seQueda: true })) : cambian
   // W7 A1, decisión (ii): los renglones y las filas de ANTES del cambio dicen si la cuenta está llena, si un % de ámbito estaba topado y
   // si le queda un renglón que valga algo.
   const vivos = await renglonesParaReparto(tx, orderId)
@@ -361,7 +372,7 @@ export async function recortarDescuentosDeRenglones(
     ambito: { capacidad: capacidadRestante(vivos, filas), fuera: regaladoPorRenglon(vivos, filas) },
   }
   const decisiones = filas
-    .map(fila => ({ fila, recorte: recorteDeFila(fila, cambian, contexto) }))
+    .map(fila => ({ fila, recorte: recorteDeFila(fila, renglonesQueCambian, contexto) }))
     .filter(d => d.recorte.accion !== 'NADA')
     .sort((a, b) => (a.fila.id < b.fila.id ? -1 : a.fila.id > b.fila.id ? 1 : 0))
   if (decisiones.length === 0) return resultado

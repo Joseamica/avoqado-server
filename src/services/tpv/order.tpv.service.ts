@@ -3520,6 +3520,7 @@ export async function compItems(venueId: string, orderId: string, input: CompIte
         renglones: itemsToComp.map(item => item.id),
         venueId,
         staffId: autor,
+        seQuedanEnLaCuenta: true, // T-S: el renglón regalado sigue en la cuenta
       })
 
       // Calculate discount amount (total of comped items)

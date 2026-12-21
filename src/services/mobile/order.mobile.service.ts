@@ -56,6 +56,7 @@ import type { DejarHuella } from './sync.mobile.service'
 import { desenlaceDeLaLlave } from './separarCuenta/desenlaceDeLaLlave'
 import { huellaDeLaCuentaEnTx } from './separarCuenta/huellaDeLaCuenta'
 import { partirCargo, partirDescuento } from './separarCuenta/partirAplicacion'
+import { cobraElCargo } from '../shared/cargoPorRenglones'
 import { exigirQueLaSeparacionCuadre, TOPE_DE_FILAS_AL_SEPARAR } from './separarCuenta/separacionCuadra'
 import { leerCobradoDeLaOrden } from '../fiscal/cobradoDeLaOrden'
 import { tasaDelRenglon } from '../fiscal/ivaDeOrden'
@@ -5702,22 +5703,14 @@ export async function splitOrderItemsInTransaction(
     })
   }
   // La base de cada renglón para un cargo es lo que cobra ya descontado, en el orden de la original.
+  // Un cargo ya partido cobra sólo sus renglones vivos (`guardarCargoPorRenglonesEnTx`); los centavos de un renglón en cortesía se
+  // parten con él (fix round 1: si le quitan la cortesía, vuelven). Un renglón en cortesía no pone base.
+  const vivosDelCargo = new Set(source.items.filter(cobraElCargo).map(it => it.id))
   const baseDelCargo = Object.fromEntries(
-    source.items.map(it => [it.id, Math.max(0, aCentavos(it.total) - (quitaDeDescuentos.get(it.id) ?? 0))] as const),
+    source.items.map(it => [it.id, cobraElCargo(it) ? Math.max(0, aCentavos(it.total) - (quitaDeDescuentos.get(it.id) ?? 0)) : 0] as const),
   )
-  // Un cargo ya partido cobra sólo sus renglones vivos (`guardarCargoPorRenglonesEnTx`): lo de un renglón anulado o en cortesía no se
-  // vuelve a partir.
-  const vivosDelCargo = new Set(source.items.filter(it => !it.isCortesia).map(it => it.id))
   for (const sc of cargos) {
-    const renglonesVivos =
-      sc.renglones != null && typeof sc.renglones === 'object' && !Array.isArray(sc.renglones)
-        ? Object.fromEntries(Object.entries(sc.renglones as Record<string, unknown>).filter(([id]) => vivosDelCargo.has(id)))
-        : sc.renglones
-    const { queda, sale } = partirCargo(
-      { ...sc, renglones: renglonesVivos, aplicacionId: sc.aplicacionId ?? sc.id },
-      baseDelCargo,
-      movingSet,
-    )
+    const { queda, sale } = partirCargo({ ...sc, aplicacionId: sc.aplicacionId ?? sc.id }, baseDelCargo, movingSet, vivosDelCargo)
     await tx.orderServiceCharge.update({
       where: { id: sc.id },
       data: { type: queda.type, amount: queda.amount, renglones: queda.renglones, aplicacionId: queda.aplicacionId },

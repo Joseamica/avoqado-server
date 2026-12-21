@@ -1,5 +1,5 @@
 import { Prisma } from '@prisma/client'
-import { guardarCargoPorRenglonesEnTx } from './cargoPorRenglones'
+import { guardarCargoPorRenglonesEnTx, RENGLON_QUE_COBRA_EL_CARGO } from './cargoPorRenglones'
 
 /**
  * Los cargos por servicio de una orden: UNA sola definición de cómo se recalculan.
@@ -71,11 +71,32 @@ export function importeDeCargo(
 export type ClienteDeCargos = Pick<Prisma.TransactionClient, 'orderServiceCharge' | 'orderItem'>
 
 /** Tope de renglones que se leen para saber cuáles siguen vivos (más de 2000 renglones no se separa: `TOPE_DE_FILAS_AL_SEPARAR`). */
-const TOPE_DE_RENGLONES_VIVOS = 2001
+/** El tope de renglones de un cargo partido: el mismo de separar (`TOPE_DE_FILAS_AL_SEPARAR` − 1). */
+const TOPE_DE_RENGLONES_DEL_CARGO = 2000
 
-/** Los renglones que cuentan para un cargo partido: los que siguen en la cuenta y no son cortesía. */
-export async function renglonesVivosDeCargos(db: Pick<Prisma.TransactionClient, 'orderItem'>, orderId: string): Promise<Set<string>> {
-  const vivos = await db.orderItem.findMany({ where: { orderId, isCortesia: false }, select: { id: true }, take: TOPE_DE_RENGLONES_VIVOS })
+/**
+ * Una aplicación, importes por producto (founder, 21-dic-2026, «T-S»): docs/superpowers/specs/2026-12-20-separar-cuenta-un-solo-camino-design.md
+ * Los renglones de los mapas de los cargos partidos que hoy cobran (siguen en la cuenta y no son cortesía). Se pregunta SÓLO por esos ids
+ * (fix round 1): la lectura es exacta, nunca un subconjunto al azar de la cuenta. Un mapa más grande que el tope de separar lanza: cobrar
+ * de menos en silencio sería peor.
+ */
+export async function renglonesVivosDeCargos(
+  db: Pick<Prisma.TransactionClient, 'orderItem'>,
+  orderId: string,
+  mapas: unknown[],
+): Promise<Set<string>> {
+  const ids = [...new Set(mapas.flatMap(m => (m != null && typeof m === 'object' && !Array.isArray(m) ? Object.keys(m as object) : [])))]
+  if (ids.length > TOPE_DE_RENGLONES_DEL_CARGO) {
+    throw new Error(
+      `Un cargo partido trae ${ids.length} renglones (tope ${TOPE_DE_RENGLONES_DEL_CARGO}); no se recalcula para no cobrar de menos`,
+    )
+  }
+  if (ids.length === 0) return new Set()
+  const vivos = await db.orderItem.findMany({
+    where: { orderId, ...RENGLON_QUE_COBRA_EL_CARGO, id: { in: ids } },
+    select: { id: true },
+    take: ids.length,
+  })
   return new Set(vivos.map(r => r.id))
 }
 
@@ -96,7 +117,15 @@ export async function recalcularCargosPorServicio(db: ClienteDeCargos, orderId: 
   let total = new Prisma.Decimal(0)
   // Una aplicación, importes por producto (founder, 21-dic-2026, «T-S»): docs/superpowers/specs/2026-12-20-separar-cuenta-un-solo-camino-design.md
   // Una parte de un cargo separado guarda sus centavos por renglón: su importe es la suma de los vivos (`guardarCargoPorRenglonesEnTx`).
-  const vivos = charges.some(c => c.type !== 'PERCENTAGE' && c.renglones != null) ? await renglonesVivosDeCargos(db, orderId) : null
+  const partidos = charges.filter(c => c.type !== 'PERCENTAGE' && c.renglones != null)
+  const vivos =
+    partidos.length > 0
+      ? await renglonesVivosDeCargos(
+          db,
+          orderId,
+          partidos.map(c => c.renglones),
+        )
+      : null
   for (const charge of charges) {
     // Un % se re-calcula cuando cambia la cuenta; un MONTO FIJO (descorche, entrega) se
     // respeta tal cual — no depende de cuánto se consumió.

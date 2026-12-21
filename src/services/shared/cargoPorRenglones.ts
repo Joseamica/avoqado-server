@@ -5,9 +5,15 @@ import { Prisma } from '@prisma/client'
  * El importe de un cargo por servicio que ya guarda sus centavos por renglón (una parte de un cargo separado): la suma de sus renglones
  * VIVOS, los que siguen en la cuenta sin anular ni en cortesía. Si cambió, se escribe en la fila, para que quien lee `amount` (el IVA del
  * cargo en la factura, las comisiones) vea lo mismo que el total. Un cargo sin renglones (los de siempre) no se toca: se devuelve su
- * importe. Los centavos de un renglón nunca pasan a otro, y los de un renglón que sale se quedan guardados (si vuelve, vuelven).
- * Corre en la transacción y bajo el candado de la cuenta de quien llama.
+ * importe. `renglones` no se reescribe aquí: es el techo de cada renglón. Los centavos de un renglón nunca pasan a otro; los de uno en
+ * cortesía se quedan guardados y vuelven si le quitan la cortesía; uno anulado o movido ya no está en la cuenta, así que no cobra (y al
+ * separar otra vez, sólo viaja lo de los renglones de cada cuenta). Corre en la transacción y bajo el candado de la cuenta de quien llama.
  */
+/** Un renglón cobra su parte de un cargo separado si no está en cortesía (la única definición: recálculos, separar y su cuadre). */
+export const cobraElCargo = (renglon: { isCortesia?: boolean | null }) => !renglon.isCortesia
+/** La misma regla, como filtro de Prisma. */
+export const RENGLON_QUE_COBRA_EL_CARGO = { isCortesia: false } as const
+
 export async function guardarCargoPorRenglonesEnTx(
   tx: Pick<Prisma.TransactionClient, 'orderServiceCharge'>,
   cargo: { id: string; amount: Prisma.Decimal | number | string; renglones: unknown },

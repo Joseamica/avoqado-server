@@ -437,7 +437,17 @@ describe('🔴 Un impuesto NEGATIVO nunca resta de la cuenta (regresión de esta
     )
 
     // hz:e0b12f00:D1: deja en $0 los productos, así que va con permiso de cortesía (9º argumento).
-    const result = await applyManualDiscount('order-sc', 'FIXED_AMOUNT' as DiscountType, 50, 'Cortesía', 'staff-1', undefined, undefined, undefined, true)
+    const result = await applyManualDiscount(
+      'order-sc',
+      'FIXED_AMOUNT' as DiscountType,
+      50,
+      'Cortesía',
+      'staff-1',
+      undefined,
+      undefined,
+      undefined,
+      true,
+    )
 
     expect(result.success).toBe(true)
     expect(totalGuardado()).toBe(0)
@@ -590,5 +600,41 @@ describe('🔴 la base del cargo va a centavos ANTES del % (Codex r1 #11 de «An
     const { baseDeCargos } = await import('../../../../src/services/shared/serviceCharges')
     expect(baseDeCargos(new Decimal('100.00'), new Decimal('89.95')).toFixed(2)).toBe('10.05')
     expect(baseDeCargos(10, 25).toFixed(2)).toBe('0.00')
+  })
+})
+
+// Una aplicación, importes por producto (founder, 21-dic-2026, «T-S»): docs/superpowers/specs/2026-12-20-separar-cuenta-un-solo-camino-design.md
+describe('🔴 un cargo partido lee SÓLO sus renglones y nunca cobra de menos por un tope (fix round 1 de la Task 4)', () => {
+  const cargoPartido = (renglones: Record<string, number>) => ({
+    id: 'c1',
+    type: 'FIXED_AMOUNT',
+    value: new Decimal(10),
+    amount: new Decimal(Object.values(renglones).reduce((s, c) => s + c, 0)).div(100),
+    renglones,
+  })
+
+  it('pregunta por los ids de su mapa (sin cortesía) y suma los vivos', async () => {
+    const { recalcularCargosPorServicio } = await import('../../../../src/services/shared/serviceCharges')
+    const findMany = jest.fn(async () => [{ id: 'refresco' }])
+    const db = {
+      orderServiceCharge: { findMany: jest.fn(async () => [cargoPartido({ refresco: 360, pozole: 810 })]), update: jest.fn() },
+      orderItem: { findMany },
+    }
+    expect(await recalcularCargosPorServicio(db as any, 'o1', 0)).toBe(3.6)
+    const arg = (findMany.mock.calls[0] as unknown[])[0] as { where: { id: { in: string[] }; isCortesia: boolean }; take: number }
+    expect(arg.where.isCortesia).toBe(false)
+    expect([...arg.where.id.in].sort()).toEqual(['pozole', 'refresco'])
+    expect(arg.take).toBe(2)
+  })
+
+  it('un mapa de más de 2000 renglones lanza en vez de cobrar de menos', async () => {
+    const { recalcularCargosPorServicio } = await import('../../../../src/services/shared/serviceCharges')
+    const mapa = Object.fromEntries(Array.from({ length: 2001 }, (_, i) => [`r${i}`, 1] as const))
+    const db = {
+      orderServiceCharge: { findMany: jest.fn(async () => [cargoPartido(mapa)]), update: jest.fn() },
+      orderItem: { findMany: jest.fn(async () => []) },
+    }
+    await expect(recalcularCargosPorServicio(db as any, 'o1', 0)).rejects.toThrow(/renglones/)
+    expect(db.orderServiceCharge.update).not.toHaveBeenCalled()
   })
 })

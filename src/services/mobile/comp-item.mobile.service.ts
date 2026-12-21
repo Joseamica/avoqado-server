@@ -36,7 +36,7 @@ import { errorDePaquete } from '../creditPacks/erroresDelPaquete'
 import { esRenglonDePaquete } from '../shared/baseSinPaquete'
 import { importesDeLasFilas } from '../shared/repartoDescuento'
 import { baseDeCargos, importeDeCargo } from '../shared/serviceCharges'
-import { guardarCargoPorRenglonesEnTx } from '../shared/cargoPorRenglones'
+import { cobraElCargo, guardarCargoPorRenglonesEnTx } from '../shared/cargoPorRenglones'
 import {
   RENGLON_PARA_REPARTO_SELECT,
   conservarDescuentoHistorico,
@@ -119,6 +119,7 @@ export async function compOrderItemInTransaction(
     venueId,
     staffId,
     captureBenefits: params.captureBenefits,
+    seQuedanEnLaCuenta: true, // T-S: el renglón regalado sigue en la cuenta
   })
 
   // The line stays on the check (kitchen + audit) but costs 0.
@@ -230,6 +231,7 @@ export async function compWholeOrderInTransaction(
     venueId,
     staffId,
     captureBenefits: params.captureBenefits,
+    seQuedanEnLaCuenta: true, // T-S: el renglón regalado sigue en la cuenta
   })
 
   const compedAmount = items.reduce((sum, i) => sum + Number(i.total), 0)
@@ -344,7 +346,7 @@ export async function recalculateOrderTotals(
   const serviceCharges = await db.orderServiceCharge.findMany({ where: { orderId } })
   // Una aplicación, importes por producto (founder, 21-dic-2026, «T-S»): docs/superpowers/specs/2026-12-20-separar-cuenta-un-solo-camino-design.md
   // Una parte de un cargo separado cobra la suma de sus renglones vivos (sin anulados ni cortesías), y la guarda.
-  const vivos = new Set(items.filter(i => !i.isCortesia).map(i => i.id))
+  const vivos = new Set(items.filter(cobraElCargo).map(i => i.id))
   let cargosDec = new Prisma.Decimal(0)
   for (const sc of serviceCharges) {
     const amountDec =

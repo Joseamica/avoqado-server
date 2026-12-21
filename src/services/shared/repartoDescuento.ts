@@ -73,6 +73,16 @@ export type RepartoDescuento = {
    * Ausente = sin repartir (filas de antes y filas sin IVA reducido).
    */
   reduccionPorRenglon?: Record<string, number>
+  /**
+   * Una aplicación, importes por producto (founder, 21-dic-2026, «T-S»): docs/superpowers/specs/2026-12-20-separar-cuenta-un-solo-camino-design.md
+   * Sólo una parte de una aplicación ya separada (con `aplicacionId`): `OrderItem.id` → los centavos que ese renglón tenía AL SEPARAR. Es
+   * el TECHO de su parte: `renglones` lleva lo que hoy le cabe (≤ techo); si un descuento propio o una cortesía le quitan lugar y luego se
+   * quitan, la parte vuelve hasta el techo, nunca más. Un renglón sale de aquí sólo si sale de la cuenta (se anula, se borra o se mueve).
+   * Ausente = el techo es `renglones` (filas sin separar).
+   */
+  guardadoPorRenglon?: Record<string, number>
+  /** Lo mismo para el IVA restado (D16): el techo de `reduccionPorRenglon`. Sólo renglones de `guardadoPorRenglon`. */
+  reduccionGuardadaPorRenglon?: Record<string, number>
 }
 
 /** El ámbito de un % dirigido del motor: sus productos o categorías. */
@@ -311,6 +321,18 @@ export function leerReparto(valor: unknown): RepartoDescuento | null {
           ),
         )
       : null
+  // T-S, fix round 1: el techo de una parte separada. Entero ≥ 0 por renglón; uno mal formado se ignora entero (la parte usa `renglones`).
+  const enteros = (x: unknown, dentro?: Record<string, number>) =>
+    x && typeof x === 'object' && !Array.isArray(x)
+      ? (Object.fromEntries(
+          Object.entries(x as Record<string, unknown>).filter(
+            ([id, c]) =>
+              (!dentro || Object.prototype.hasOwnProperty.call(dentro, id)) && typeof c === 'number' && Number.isInteger(c) && c >= 0,
+          ),
+        ) as Record<string, number>)
+      : null
+  const guardadoPorRenglon = enteros(r.guardadoPorRenglon)
+  const reduccionGuardadaPorRenglon = guardadoPorRenglon ? enteros(r.reduccionGuardadaPorRenglon, guardadoPorRenglon) : null
   const conBase = r.alcance === 'CUENTA' && Array.isArray(base) && base.length > 0
   return {
     v: REPARTO_VERSION,
@@ -328,6 +350,8 @@ export function leerReparto(valor: unknown): RepartoDescuento | null {
     ...(typeof r.guardaLoQueCabe === 'boolean' ? { guardaLoQueCabe: r.guardaLoQueCabe } : {}),
     ...(mapaValido ? { ambitoPorRenglon: { ...(porRenglon as Record<string, boolean>) } } : {}),
     ...(reduccionPorRenglon ? { reduccionPorRenglon: reduccionPorRenglon as Record<string, number> } : {}),
+    ...(guardadoPorRenglon ? { guardadoPorRenglon } : {}),
+    ...(reduccionGuardadaPorRenglon ? { reduccionGuardadaPorRenglon } : {}),
   }
 }
 
@@ -353,6 +377,8 @@ export function mismoReparto(a: RepartoDescuento | null, b: RepartoDescuento | n
     igualLista(ordenada(a.ambito?.categorias), ordenada(b.ambito?.categorias)) &&
     mismoMapa(a.ambitoPorRenglon, b.ambitoPorRenglon) &&
     mismoMapa(a.reduccionPorRenglon, b.reduccionPorRenglon) &&
+    mismoMapa(a.guardadoPorRenglon, b.guardadoPorRenglon) &&
+    mismoMapa(a.reduccionGuardadaPorRenglon, b.reduccionGuardadaPorRenglon) &&
     igualLista(ordenada(a.base), ordenada(b.base)) &&
     igualLista(ka, kb) &&
     ka.every(k => a.renglones[k] === b.renglones[k])
@@ -619,7 +645,10 @@ export function importesDeLasFilas(
     )
     for (const fila of fijos) {
       const reparte = Object.values(finales.get(fila.id)?.renglones ?? {}).reduce((s, c) => s + c, 0)
-      if (reparte < aCentavos(fila.amount)) montosRederivados.set(fila.id, reparte / 100)
+      // Una aplicación, importes por producto (founder, 21-dic-2026, «T-S»): docs/superpowers/specs/2026-12-20-separar-cuenta-un-solo-camino-design.md
+      // Una parte separada SÍ sube: lo que reparte nunca pasa de su techo (`dar`), así que subir sólo devuelve lo que ya tenía.
+      if (reparte < aCentavos(fila.amount) || (fila.aplicacionId && reparte !== aCentavos(fila.amount)))
+        montosRederivados.set(fila.id, reparte / 100)
     }
   }
   const bajados = new Set(fijos.filter(f => montosRederivados.has(f.id)).map(f => f.id))
@@ -708,11 +737,12 @@ function calcular(
     const tope = (id: string) => capacidad.get(id) ?? 0
     if (fila.aplicacionId && r.alcance === 'DIRIGIDO') {
       // Una aplicación, importes por producto (founder, 21-dic-2026, «T-S»): docs/superpowers/specs/2026-12-20-separar-cuenta-un-solo-camino-design.md
-      // R6-3: cada renglón conserva sus centavos guardados mientras le quepan; lo que ya no cabe NO pasa a otro producto (la fila baja
-      // con `guardaLoQueCabe`). Su IVA restado baja en la misma proporción, con un redondeo por renglón.
+      // R6-3: cada renglón recibe min(lo que tenía al separar, su lugar de hoy): lo guardado es un TECHO (fix round 1), así que lo que
+      // vuelve a caber vuelve y nunca pasa del techo; lo que no cabe NO pasa a otro producto (la fila baja o sube con
+      // `importesDeLasFilas`). Su IVA restado sigue la misma proporción contra su techo, con un redondeo por renglón.
       const partes = ids.map((id, i) => Math.max(0, Math.min(pesos[i], tope(id))))
       ids.forEach((id, i) => capacidad.set(id, tope(id) - partes[i]))
-      const guardada = r.reduccionPorRenglon
+      const guardada = r.reduccionGuardadaPorRenglon ?? r.reduccionPorRenglon
       const reduccionPorRenglon = guardada
         ? Object.fromEntries(
             ids
@@ -758,14 +788,16 @@ function calcular(
   for (const [fila, r] of dirigidas.sort(
     ([a], [b]) => Number(esRegalo(b)) - Number(esRegalo(a)) || rederivada(a) - rederivada(b) || cronologico(a, b),
   )) {
-    const ids = Object.keys(r.renglones)
+    // T-S, fix round 1: una parte separada reparte contra su techo (`guardadoPorRenglon`), no contra lo que le cupo la última vez.
+    const techo = (fila.aplicacionId && r.guardadoPorRenglon) || r.renglones
+    const ids = Object.keys(techo)
       .filter(id => capacidad.has(id))
       .sort(porId)
     dar(
       fila,
       r,
       ids,
-      ids.map(id => r.renglones[id]),
+      ids.map(id => techo[id]),
     )
   }
   for (const [fila, r] of deCuenta.sort(([a], [b]) => cronologico(a, b))) {
@@ -855,7 +887,14 @@ export function reduccionesQueNoVuelven<T extends { taxReduction?: unknown; repa
 
 // ── B2c (P4, P5): los renglones que salen de la cuenta o dejan de costar ─────────────────────────────────────────────
 
-export type RenglonQueCambia = { id: string; appliedDiscountId?: string | null; isCortesia?: boolean; discountAmount: unknown }
+export type RenglonQueCambia = {
+  id: string
+  appliedDiscountId?: string | null
+  isCortesia?: boolean
+  discountAmount: unknown
+  /** T-S, fix round 1: el renglón SIGUE en la cuenta (se regala, no se anula ni se mueve): una parte separada conserva su techo. */
+  seQueda?: boolean
+}
 export type FilaParaRecorte = FilaParaReparto & { discountId?: string | null; isComp?: boolean }
 export type Recorte =
   | { accion: 'NADA' }
@@ -911,6 +950,40 @@ export function recorteDeFila(
           appliedToItemIds: ids.filter(id => !salen.has(id)),
           reparto: nuevoReparto,
         }
+  if (reparto?.alcance === 'DIRIGIDO' && fila.aplicacionId && reparto.guardadoPorRenglon) {
+    // Una aplicación, importes por producto (founder, 21-dic-2026, «T-S»): docs/superpowers/specs/2026-12-20-separar-cuenta-un-solo-camino-design.md
+    // Fix round 1: un renglón que se REGALA sigue en la cuenta: su parte queda en 0 (y su IVA restado), y su techo se conserva para
+    // cuando le quiten la cortesía. Sólo el que SALE de la cuenta se va de los cuatro mapas; si salen todos, la fila se retira.
+    const techo = reparto.guardadoPorRenglon
+    const destinos = [...new Set([...Object.keys(techo), ...Object.keys(reparto.renglones)])]
+    const tocados = destinos.filter(id => salen.has(id))
+    if (tocados.length === 0) return { accion: 'NADA' }
+    const seVan = new Set(tocados.filter(id => !salen.get(id)!.seQueda))
+    if (seVan.size === destinos.length) return { accion: 'RETIRAR', quitaCents: monto }
+    const quita = tocados.reduce((s, id) => s + (reparto.renglones[id] ?? 0), 0)
+    const ajusta = (mapa: Record<string, number>) =>
+      Object.fromEntries(
+        Object.entries(mapa)
+          .filter(([id]) => !seVan.has(id))
+          .map(([id, c]) => [id, salen.has(id) ? 0 : c] as const),
+      )
+    const sinLosQueSeVan = (mapa: Record<string, number>) => Object.fromEntries(Object.entries(mapa).filter(([id]) => !seVan.has(id)))
+    return {
+      accion: 'RECORTAR',
+      quitaCents: quita,
+      amountCents: monto - quita,
+      appliedToItemIds: ids.filter(id => !seVan.has(id)),
+      reparto: {
+        ...reparto,
+        renglones: ajusta(reparto.renglones),
+        ...(reparto.reduccionPorRenglon ? { reduccionPorRenglon: ajusta(reparto.reduccionPorRenglon) } : {}),
+        guardadoPorRenglon: sinLosQueSeVan(techo),
+        ...(reparto.reduccionGuardadaPorRenglon
+          ? { reduccionGuardadaPorRenglon: sinLosQueSeVan(reparto.reduccionGuardadaPorRenglon) }
+          : {}),
+      },
+    }
+  }
   if (reparto?.alcance === 'DIRIGIDO') {
     const destinos = Object.keys(reparto.renglones)
     const tocados = destinos.filter(id => salen.has(id))
