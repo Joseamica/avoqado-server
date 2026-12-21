@@ -48,7 +48,8 @@ const KYC_EN_REVISION = ['PENDING_REVIEW', 'IN_REVIEW'] as const
 type NegocioDelAlta = { id: string; slug: string; name: string; status: string }
 
 export type ResultadoDelCierre =
-  | { estado: 'TERMINADA' | 'YA_TERMINADA'; venue: NegocioDelAlta }
+  /** `reparada`: el progreso ya traía su candado (`completedAt`) de otro cierre (el navegador) que no terminó; sus efectos son de él. */
+  | { estado: 'TERMINADA' | 'YA_TERMINADA'; venue: NegocioDelAlta; reparada?: boolean }
   | { estado: 'NADA'; motivo: 'PLAN_NO_CONFIRMADO' | 'PLAN_YA_PAGADO' | 'SIN_TERMINOS' | 'SIN_NEGOCIO' | 'CIERRE_EN_CURSO' }
 
 export interface OpcionesDelCierre {
@@ -209,7 +210,7 @@ export async function terminarAltaCobrada(organizationId: string, opciones: Opci
     data: { via: opciones.via, reparado: parcial },
   })
   logger.info('✅ Alta terminada con el plan confirmado', { organizationId, venueId: venue.id, via: opciones.via, reparado: parcial })
-  return { estado: 'TERMINADA', venue: { ...venue, status: venue.status === 'ONBOARDING' ? 'ACTIVE' : venue.status } }
+  return { estado: 'TERMINADA', venue: { ...venue, status: venue.status === 'ONBOARDING' ? 'ACTIVE' : venue.status }, reparada: parcial }
 }
 
 /**

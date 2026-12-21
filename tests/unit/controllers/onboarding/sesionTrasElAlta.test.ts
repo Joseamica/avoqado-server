@@ -206,6 +206,25 @@ describe('terminar el alta reemite la sesión con la sucursal real', () => {
     expect(cookie(res, 'accessToken')?.[1]).toBe('access-real')
   })
 
+  // Codex D2 código r4 #3: el barrido cerró el alta pagada con su compra mientras «Todo listo» seguía abierta; «Entrar a Avoqado»
+  // la encuentra terminada y guarda el idioma de la pantalla (el barrido no lo sabe). Sin idioma en la petición, no toca nada.
+  it('🔴 «ya estaba terminada» con idioma: lo guarda en la sucursal; sin idioma, no escribe', async () => {
+    ;(prisma.onboardingProgress.updateMany as jest.Mock).mockResolvedValue({ count: 0 })
+    ;(prisma.onboardingProgress.findUnique as jest.Mock).mockResolvedValue({
+      completedAt: new Date(),
+      organization: { onboardingCompletedAt: new Date() },
+    })
+    ;(prisma.venue.findFirst as jest.Mock).mockResolvedValue(VENUE)
+    ;(prisma.venue.update as jest.Mock).mockClear()
+
+    const conIdioma = { ...buildReq(), body: { language: 'en' } }
+    await completeV2Onboarding(conIdioma as Request, buildRes() as unknown as Response, jest.fn() as NextFunction)
+    expect(prisma.venue.update).toHaveBeenCalledWith({ where: { id: VENUE.id }, data: { language: 'en' } })
+    ;(prisma.venue.update as jest.Mock).mockClear()
+    await completeV2Onboarding(buildReq() as Request, buildRes() as unknown as Response, jest.fn() as NextFunction)
+    expect(prisma.venue.update).not.toHaveBeenCalled()
+  })
+
   // Planes libres D2-0 (Codex D2 plan r1 #1): la prueba sin tarjeta termina el alta en su transacción y no guarda el paso del plan;
   // «Entrar a Avoqado» la reconoce terminada ANTES de pedir el plan, y renueva la sesión con su sucursal.
   describe('alta ya terminada por la prueba sin tarjeta (con el paso del plan obligatorio)', () => {

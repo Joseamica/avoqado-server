@@ -139,7 +139,6 @@ describe('altas-a-medio-pago', () => {
         { status: 'ACTIVE', organization: { onboardingProgress: { is: { completedAt: { not: null } } } } },
       ])
       expect(where.status).toBeUndefined()
-      expect(select.status).toBe(true)
       // Codex D2 código r2 #2: sólo organizaciones con el alta sin terminar (una sucursal nueva de un alta ya terminada no entra).
       expect(where.organization).toEqual({ onboardingCompletedAt: null, onboardingProgress: { is: { wizardVersion: 2 } } })
       const quieta = where.hybridPurchases.some.updatedAt.lt.getTime()
@@ -159,9 +158,8 @@ describe('altas-a-medio-pago', () => {
 
       const r = await job.runNow()
 
-      // La bienvenida sólo si el barrido activa la sucursal: con ella ya activa, el navegador ya la mandó.
-      expect(terminarConCompra).toHaveBeenCalledWith('org-1', 'hp-1', { bienvenida: true })
-      expect(terminarConCompra).toHaveBeenCalledWith('org-2', 'hp-2', { bienvenida: false })
+      expect(terminarConCompra).toHaveBeenCalledWith('org-1', 'hp-1')
+      expect(terminarConCompra).toHaveBeenCalledWith('org-2', 'hp-2')
       expect(terminar).not.toHaveBeenCalled()
       expect(r).toEqual({ revisadas: 2, cerradas: 0, liberadas: 0, terminadas: 1, fallidas: 1 })
       await job.runNow()
@@ -173,13 +171,14 @@ describe('altas-a-medio-pago', () => {
     it('J.9 el cierre del barrido con la compra manda la bienvenida sólo si él terminó el alta', async () => {
       const venue = { id: 'v-1', slug: 'negocio', name: 'Negocio', status: 'ACTIVE' }
       ;(terminarAltaCobrada as jest.Mock).mockResolvedValueOnce({ estado: 'TERMINADA', venue })
-      await expect(terminarConLaCompraDelAlta('org-1', 'hp-1', { bienvenida: true })).resolves.toMatchObject({ estado: 'TERMINADA' })
+      await expect(terminarConLaCompraDelAlta('org-1', 'hp-1')).resolves.toMatchObject({ estado: 'TERMINADA' })
       expect(terminarAltaCobrada).toHaveBeenCalledWith('org-1', { via: 'compra-del-alta', compraId: 'hp-1', repararParcial: true })
       expect(mandarBienvenidaDelAlta).toHaveBeenCalledWith(venue)
       ;(terminarAltaCobrada as jest.Mock).mockResolvedValueOnce({ estado: 'YA_TERMINADA', venue })
-      await terminarConLaCompraDelAlta('org-1', 'hp-1', { bienvenida: true })
-      ;(terminarAltaCobrada as jest.Mock).mockResolvedValueOnce({ estado: 'TERMINADA', venue })
-      await terminarConLaCompraDelAlta('org-1', 'hp-1', { bienvenida: false })
+      await terminarConLaCompraDelAlta('org-1', 'hp-1')
+      // Codex D2 código r4 #1: si el navegador ya había tomado su candado (reparada), la bienvenida es suya, aunque siga en camino.
+      ;(terminarAltaCobrada as jest.Mock).mockResolvedValueOnce({ estado: 'TERMINADA', venue, reparada: true })
+      await terminarConLaCompraDelAlta('org-1', 'hp-1')
       expect(mandarBienvenidaDelAlta).toHaveBeenCalledTimes(1)
     })
   })

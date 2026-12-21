@@ -1598,6 +1598,11 @@ export async function completeV2Onboarding(req: Request, res: Response, next: Ne
         logger.info(
           `⚠️ V2 Onboarding already completed (race condition prevented) for organization ${organizationId}, returning existing venue ${existingVenue.id}`,
         )
+        // Codex D2 código r4 #3: el barrido pudo cerrar el alta pagada con su compra mientras «Todo listo» seguía abierta, y él no sabe el
+        // idioma. Se guarda el de la pantalla sólo si la petición lo trae (un cliente viejo sin él no pisa nada).
+        if (req.body?.language === 'en' || req.body?.language === 'es') {
+          await prisma.venue.update({ where: { id: existingVenue.id }, data: { language: req.body.language } })
+        }
         await renovarSesionConLaSucursal(req, res, existingVenue.id)
         res.status(200).json({
           success: true,

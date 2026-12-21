@@ -158,7 +158,7 @@ describe('Planes libres D2 (Codex código r1 #1): la compra del alta ya entregad
     const r = await terminarAltaCobrada(orgId, { via: 'compra-del-alta', compraId: compra.id })
     await bitacoraAlDia()
 
-    expect(r.estado).toBe('TERMINADA')
+    expect(r).toMatchObject({ estado: 'TERMINADA', reparada: false })
     expect(await marcas(orgId, venueId)).toEqual({ progreso: true, organizacion: true, negocio: 'ACTIVE', bitacora: 1 })
   })
 
@@ -216,7 +216,7 @@ describe('Planes libres D2 (Codex código r1 #1): la compra del alta ya entregad
       motivo: 'CIERRE_EN_CURSO',
     })
     const r = await terminarAltaCobrada(orgId, { via: 'compra-del-alta', compraId: compra.id, repararParcial: true })
-    expect(r.estado).toBe('TERMINADA')
+    expect(r).toMatchObject({ estado: 'TERMINADA', reparada: true })
     expect(await marcas(orgId, venueId)).toMatchObject({ progreso: true, organizacion: true, negocio: 'ACTIVE' })
   })
 

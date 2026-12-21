@@ -44,21 +44,18 @@ interface Dependencias {
   cron?: CronHandle
   resolver?: (organizationId: string) => Promise<'CERRADA' | 'LIBERADA' | 'NADA'>
   terminar?: (organizationId: string) => Promise<ResultadoDelCierre>
-  terminarConCompra?: (organizationId: string, compraId: string, o: { bienvenida: boolean }) => Promise<ResultadoDelCierre>
+  terminarConCompra?: (organizationId: string, compraId: string) => Promise<ResultadoDelCierre>
 }
 
 /**
  * Planes libres D2 (Codex código r1 #1 y r3 #5): el cierre del alta con la compra que pagó su plan, cuando el navegador no la cerró. Sin
  * el navegador no hay bienvenida: la manda este cierre, sólo si él lo terminó (`TERMINADA`, una vez).
  */
-export async function terminarConLaCompraDelAlta(
-  organizationId: string,
-  compraId: string,
-  o: { bienvenida: boolean },
-): Promise<ResultadoDelCierre> {
+export async function terminarConLaCompraDelAlta(organizationId: string, compraId: string): Promise<ResultadoDelCierre> {
   const cierre = await terminarAltaCobrada(organizationId, { via: 'compra-del-alta', compraId, repararParcial: true })
-  // Con la sucursal ya activa la reparación es del cierre a medias del navegador, que ya mandó la suya.
-  if (cierre.estado === 'TERMINADA' && o.bienvenida) mandarBienvenidaDelAlta(cierre.venue)
+  // Codex D2 código r4 #1: sólo si el barrido marcó el alta él mismo. Con el candado ya tomado por el navegador (`reparada`), la bienvenida
+  // es del navegador, que puede ir en camino; si se cayó antes de mandarla, se pierde como hoy en `develop`.
+  if (cierre.estado === 'TERMINADA' && !cierre.reparada) mandarBienvenidaDelAlta(cierre.venue)
   return cierre
 }
 
@@ -66,7 +63,7 @@ export class AltasAMedioPagoJob {
   private readonly cron: CronHandle
   private readonly resolver: (organizationId: string) => Promise<'CERRADA' | 'LIBERADA' | 'NADA'>
   private readonly terminar: (organizationId: string) => Promise<ResultadoDelCierre>
-  private readonly terminarConCompra: (organizationId: string, compraId: string, o: { bienvenida: boolean }) => Promise<ResultadoDelCierre>
+  private readonly terminarConCompra: (organizationId: string, compraId: string) => Promise<ResultadoDelCierre>
   private corriendo = false
   /** Cursor rotativo: un puñado de altas que siguen esperando al banco (hasta 23 h) no tapa a las demás. */
   private cursor: string | null = null
@@ -198,7 +195,6 @@ export class AltasAMedioPagoJob {
             select: {
               id: true,
               organizationId: true,
-              status: true,
               hybridPurchases: {
                 where: { status: 'COMPLETED' },
                 select: { id: true },
@@ -214,12 +210,12 @@ export class AltasAMedioPagoJob {
       )
       this.cursorDeCompras = conCompra.length > 0 ? conCompra[conCompra.length - 1].id : null
 
-      for (const { organizationId, status, hybridPurchases } of conCompra) {
+      for (const { organizationId, hybridPurchases } of conCompra) {
         const compra = hybridPurchases?.[0]
         if (!compra) continue
         resultado.revisadas += 1
         try {
-          const r = await this.terminarConCompra(organizationId, compra.id, { bienvenida: status === 'ONBOARDING' })
+          const r = await this.terminarConCompra(organizationId, compra.id)
           if (r.estado === 'TERMINADA') resultado.terminadas += 1
         } catch (error) {
           resultado.fallidas += 1
