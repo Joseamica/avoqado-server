@@ -17,10 +17,10 @@ import prisma from '@/utils/prismaClient'
 import { definicionDePrueba } from '@tests/__helpers__/planOfferFixtures'
 import * as inbound from '@/services/crm/inbound.service'
 import { duenoActivoSql, registroContableSql } from '@/services/superadmin/registrosDelAlta'
-import { resultadoDeHoySql, sucursalesConCobroRechazadoV2, versionesConResultados } from '@/services/billing/planOfferVersionsReport'
+import { estadoDeLasCandidatas, resultadoDeHoySql, versionesConResultados } from '@/services/billing/planOfferVersionsReport'
 
 /**
- * Codex b2-s1 r2 #5: si el cobro v2 sigue rechazado lo dice el estado común (`estadoDelPlan`, con su matriz en
+ * Codex b2-s1 r2 #5: si el cobro v2 sigue rechazado lo dice el estado común (`estadosDelPlanPorLote`, con su matriz en
  * `estadoComun.matriz.integration.test.ts`); aquí se simula por sucursal y se prueba lo demás contra Postgres: quiénes son candidatas
  * (la marca y un aviso reciente) y que el SQL las cuente.
  */
@@ -32,7 +32,12 @@ const mockEstado = jest.fn(async (venueId: string) => ({
 }))
 jest.mock('@/services/planesLibres/planQueManda', () => ({
   ...jest.requireActual('@/services/planesLibres/planQueManda'),
-  estadoDelPlan: (venueId: string) => mockEstado(venueId),
+  // B4: el estado común se lee en lote; se simula por sucursal y se registra a cuáles se les preguntó.
+  estadosDelPlanPorLote: async (ids: string[]) => ({
+    estados: new Map(await Promise.all(ids.map(async id => [id, await mockEstado(id)] as const))),
+    completa: true,
+    ilegibles: new Set<string>(),
+  }),
 }))
 
 const suffix = `b3v${Date.now()}`
@@ -281,8 +286,9 @@ async function dueno(
 
 /** Cada organización de este archivo: si cuenta como registro y, si cuenta, dónde está hoy. */
 async function resultados(ids: string[]): Promise<Map<string, string>> {
+  const { rechazadas, ilegibles } = await estadoDeLasCandidatas(NOW)
   const filas = await prisma.$queryRaw<Array<{ id: string; resultado: string }>>(
-    Prisma.sql`SELECT o."id", ${resultadoDeHoySql(NOW, undefined, await sucursalesConCobroRechazadoV2(NOW))} AS "resultado" FROM "Organization" o
+    Prisma.sql`SELECT o."id", ${resultadoDeHoySql(NOW, undefined, rechazadas, ilegibles)} AS "resultado" FROM "Organization" o
       WHERE o."id" IN (${Prisma.join(ids)}) AND ${await registroContableSql()}`,
   )
   return new Map(filas.map(f => [f.id, f.resultado]))
