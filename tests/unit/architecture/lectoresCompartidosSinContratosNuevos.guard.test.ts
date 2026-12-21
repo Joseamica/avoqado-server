@@ -28,7 +28,8 @@ const REVISADOS: Record<string, { veces: number; porque: 'marca' | 'soloPlanesLi
   'services/dashboard/planState.service.ts': { veces: 2, porque: 'marca' },
   'services/dashboard/superadmin.service.ts': { veces: 2, porque: 'marca' },
   // Ola 7: `recalcularTrasElClasico` ya no pregunta por un contrato local vivo (con la marca recalcula siempre): una lectura menos.
-  'services/superadmin/subscription.service.ts': { veces: 2, porque: 'marca' },
+  // B4: + `contratosLocalesDe` (los contratos que sólo se MUESTRAN y alimentan «Corregir fin»): sólo de los negocios con la marca.
+  'services/superadmin/subscription.service.ts': { veces: 3, porque: 'marca' },
   // El reintento de una conversión que ya terminó: sólo con `planId` y fuera del camino clásico.
   'services/dashboard/venue.dashboard.service.ts': { veces: 1, porque: 'soloPlanesLibres' },
   // Ola r10 (A2): ¿restaurar el periodo revertido de un contrato v2 (`planId`)? Sólo ese camino pregunta qué otro plan pagado manda.

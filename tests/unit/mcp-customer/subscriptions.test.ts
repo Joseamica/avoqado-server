@@ -35,7 +35,16 @@ describe('summarizeSubscriptions', () => {
       counts: { active: 0, trial: 0, canceling: 0, past_due: 0, suspended: 0, canceled: 0, none: 0, total: 0 },
       mrrTotal: 0,
       currency: 'MXN',
+      ilegibles: 0,
     })
+  })
+
+  it('B4: una sucursal ilegible no cuenta en ningún estado ni en el ingreso; se dice aparte', () => {
+    const s = summarizeSubscriptions([row('active', 500, 0), { ...row('active', 900, 1), ilegible: true }])
+    expect(s.counts.active).toBe(1)
+    expect(s.counts.total).toBe(1)
+    expect(s.mrrTotal).toBe(500)
+    expect(s.ilegibles).toBe(1)
   })
 
   it('mixed states -> correct per-state counts + summed MRR', () => {

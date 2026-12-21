@@ -22,6 +22,8 @@ export interface SubscriptionStatusSummary {
   counts: Record<SubscriptionState, number> & { total: number }
   mrrTotal: number
   currency: 'MXN'
+  /** B4: sucursales cuyo estado no se pudo leer con certeza; no entran en `counts` ni en `mrrTotal`. */
+  ilegibles: number
 }
 
 /**
@@ -32,12 +34,17 @@ export interface SubscriptionStatusSummary {
 export function summarizeSubscriptions(rows: SuperadminVenueSubscription[]): SubscriptionStatusSummary {
   const counts = zeroCounts()
   let mrrTotal = 0
+  let ilegibles = 0
   for (const r of rows) {
+    if (r.ilegible) {
+      ilegibles += 1
+      continue
+    }
     counts[r.state] += 1
     counts.total += 1
     mrrTotal += r.mrr
   }
-  return { counts, mrrTotal: Math.round(mrrTotal * 100) / 100, currency: 'MXN' }
+  return { counts, mrrTotal: Math.round(mrrTotal * 100) / 100, currency: 'MXN', ilegibles }
 }
 
 // CAPABILITY NOTE (MCP sync): the backend exposes a self-serve base-plan checkout
@@ -90,7 +97,7 @@ export function registerSubscriptionTools(server: McpServer, scope: McpScope) {
 
   server.tool(
     'subscription_status',
-    "PLAN_PRO base-subscription status for your venues (or one venue). Returns each venue's plan state (trial/active/canceling/past_due/suspended/canceled/none), trial-end or renewal date, monthly price, and a roll-up of how many of your venues are in each state plus total MRR. Pass venueId to focus one venue (must be in your scope); omit for all your venues. When a venue is on one of the newer plans (e.g. Básico), planV2 gives the plan's name and where it comes from (SUSCRIPCION = card with automatic charge, PRUEBA = trial, PREPAGO = paid by transfer, CORTESIA = courtesy, PRORROGA = extension); only SUSCRIPCION counts toward the monthly revenue.",
+    "PLAN_PRO base-subscription status for your venues (or one venue). Returns each venue's plan state (trial/active/canceling/past_due/suspended/canceled/none), trial-end or renewal date, monthly price, and a roll-up of how many of your venues are in each state plus total MRR. Pass venueId to focus one venue (must be in your scope); omit for all your venues. When a venue is on one of the newer plans (e.g. Básico), planV2 gives the plan's name and where it comes from (SUSCRIPCION = card with automatic charge, PRUEBA = trial, PREPAGO = paid by transfer, CORTESIA = courtesy, PRORROGA = extension); only SUSCRIPCION counts toward the monthly revenue; SIN_ACCESO means no newer plan gives access right now. `obligacion` is what the venue is charged (what, when and how much, in pesos), separate from the plan it uses: a courtesy can sit on top of a card-paid plan. Venues whose state could not be read with certainty carry ilegible:true and are counted apart (ilegibles), never in a state or in the revenue.",
     {
       venueId: z.string().optional().describe('Focus one venue (must be in your scope); omit for all your venues'),
     },
@@ -112,7 +119,7 @@ export function registerSubscriptionTools(server: McpServer, scope: McpScope) {
       const overview = summarizeSubscriptions(rows)
       return text({
         venuesInScope: venueIds.length,
-        overview: { counts: overview.counts, mrrTotal: overview.mrrTotal, currency: overview.currency },
+        overview: { counts: overview.counts, mrrTotal: overview.mrrTotal, currency: overview.currency, ilegibles: overview.ilegibles },
         venues: rows,
       })
     },
