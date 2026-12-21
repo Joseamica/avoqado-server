@@ -285,6 +285,13 @@ describe('get_venue_plan_status · E9 (la tarjeta guardada y «pagado hasta»)',
     expect(parse(await call('v1'))).toMatchObject({ obligacion: null })
   })
 
+  it('Codex d3a r3 #2: pasaAGratisEl dice el día en que pasa a Gratis si nada lo renueva, en la hora del negocio', async () => {
+    getPlanState.mockResolvedValue({ ...base, pagadoHasta: FIN, pasaAGratisEl: '2027-01-08T05:59:59.999Z' })
+    expect(parse(await call('v1')).pasaAGratisEl).toBe('2027-01-07 23:59')
+    getPlanState.mockResolvedValue({ ...base, pagadoHasta: FIN, pasaAGratisEl: null })
+    expect(parse(await call('v1'))).toMatchObject({ pasaAGratisEl: null })
+  })
+
   it('B2-S2: pagaDoce dice por dónde se pagan 12 meses, con el importe en pesos con IVA si ya se sabe', async () => {
     getPlanState.mockResolvedValue({
       ...base,

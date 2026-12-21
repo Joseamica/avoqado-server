@@ -62,13 +62,17 @@ jest.mock('@/services/billing/planesEditablesListos', () => ({
   SERVIDOR_LISTO_PARA_PLANES_EDITABLES: true,
   cuponDeIntroduccionExcluidoConVersion: () => true,
 }))
-const mockPlanesLibres = { listos: true }
+const mockPlanesLibres = { listos: true, transferencia: false }
 jest.mock('@/services/billing/planesLibresListos', () => ({
   get PLANES_LIBRES_LISTOS() {
     return mockPlanesLibres.listos
   },
-  // Codex C r3 #2 y #3 (Astra): la primera v2 estrena el registro de depósitos, que espera la corrección de capturas.
+  // Codex C r3 #2 y #3 (Astra): la primera v2 estrena el registro de depósitos, que espera la corrección de capturas. B (founder,
+  // 20-dic): sólo con la transferencia prendida.
   CORREGIR_CAPTURAS_SPEI_LISTO: true,
+  get TRANSFERENCIA_DEL_PLAN_LISTA() {
+    return mockPlanesLibres.transferencia
+  },
 }))
 
 import prisma from '@/utils/prismaClient'
@@ -80,6 +84,7 @@ import { getPublicHybridOffer, listPublicHybridOffers } from '@/services/launchC
 import { compileHybridPublication } from '@/services/launchCampaigns/hybridOffer.service'
 import { entradaV2Valida } from '@tests/__helpers__/planOfferFixtures'
 import type { PlanOfferInputV2 } from '@/services/billing/problemasDeLaOfertaV2'
+import { estreno, habiaEstreno } from '../depositos/depositos.fixture'
 
 const stamp = `${Date.now().toString(36)}${process.pid}`.toUpperCase()
 const PLANES_DE_PAGO = ['BASICO_2', 'PRO', 'PREMIUM']
@@ -350,6 +355,19 @@ describe('Planes libres A6: publicar una v2 contra Postgres real', () => {
     } finally {
       if (ventaHibridaAntes === undefined) delete process.env.HYBRID_BILLING_ENABLED
       else process.env.HYBRID_BILLING_ENABLED = ventaHibridaAntes
+    }
+  })
+
+  // B (founder, 20-dic, «b»: al prender, sólo tarjeta; Codex b2-s3 r1 #2): la v2 se publica sin estrenar el registro de depósitos.
+  it('B: con la transferencia apagada, publicar una v2 no pone la marca del estreno', async () => {
+    const habia = await habiaEstreno()
+    await estreno(false)
+    try {
+      await expect(publicar(conEstado('PRO', 'OCULTO'))).resolves.toMatchObject({ number: expect.any(Number) })
+      expect(await prisma.estrenoDelRegistroSpei.count()).toBe(0)
+      await publicar(entradaV2Valida())
+    } finally {
+      await estreno(habia)
     }
   })
 })

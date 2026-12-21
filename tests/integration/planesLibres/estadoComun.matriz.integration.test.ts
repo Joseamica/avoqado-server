@@ -1052,6 +1052,8 @@ describe('ola r6 · B: una suscripción que Stripe canceló con su periodo pagad
       `Pagado hasta el ${fechaCorta(finDelPeriodo, ZONA)} · sin cobro automático. Pon tu tarjeta para que se renueve sola`,
     )
     expect(tuPlan.pagoManual?.conTarjetaAutomatica ?? null).toBeNull()
+    // Codex d3a r3 #2: nada lo renueva: pasa a Gratis al terminar lo pagado más los 3 días de gracia.
+    expect(tuPlan.pasaAGratisEl).toBe(new Date(finDelPeriodo.getTime() + 3 * DIA).toISOString())
 
     // Comprar el mismo plan HOY cobraría otra vez los días pagados: se guarda la tarjeta y se cobra al terminar (R34).
     await expect(exigirQueSeCobreHoy(prisma, venueId, 'BASICO_2', new Date())).rejects.toMatchObject({ code: 'GUARDA_LA_TARJETA' })
@@ -1062,6 +1064,18 @@ describe('ola r6 · B: una suscripción que Stripe canceló con su periodo pagad
     expect(conTarjeta.cobro).toMatchObject({ tipo: 'APUNTE', planId: 'BASICO_2', el: finDelPeriodo.toISOString(), estado: 'AL_DIA' })
     expect(await vivo(venueId)).toMatchObject({ intervalo: 'YEARLY' })
     expect(conTarjeta.botones).toContain('QUITAR_TARJETA')
+    // Con la tarjeta guardada se renueva: no pasa a Gratis.
+    expect((await getPlanState(venueId, { skipPauseOffer: true, degradar: true, conBotones: true })).pasaAGratisEl).toBeNull()
+  }, 60_000)
+
+  it('Codex d3a r3 #2 · una cortesía y un prepago que empieza dentro de su gracia: pasa a Gratis al terminar el PREPAGO más su gracia', async () => {
+    const venueId = await negocio()
+    await local(venueId, 'CORTESIA', 'PRO', -5, 10)
+    await local(venueId, 'PREPAGO', 'BASICO_2', 12, 42)
+    const prepago = await prisma.contratoLocal.findFirstOrThrow({ where: { venueId, tipo: 'PREPAGO' }, select: { endsAt: true } })
+    const tuPlan = await getPlanState(venueId, { skipPauseOffer: true, degradar: true, conBotones: true })
+    // «Pagado hasta» sigue siendo el de la cortesía; el día de Gratis es el de toda la cadena.
+    expect(tuPlan.pasaAGratisEl).toBe(new Date(prepago.endsAt.getTime() + 3 * DIA).toISOString())
   }, 60_000)
 
   it('B-r6b · con una cortesía encima, la tarjeta que guarda DESPUÉS de que Stripe canceló la renovación es su obligación, con «Quitar tarjeta»', async () => {

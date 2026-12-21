@@ -12,7 +12,7 @@ import { vigenteV2ParaMostrar } from '@/services/billing/nombresDeLosPlanes'
 import { leerDefinicionGuardada } from '@/services/billing/planOffer'
 import { LECTURA_ACOTADA } from '@/services/billing/tarjetaQueCobraria'
 import { aV2, planDe } from '@/services/billing/planOfferV2'
-import { fechaCorta } from '@/services/depositos/depositos.service'
+import { fechaCorta, registroEstrenado } from '@/services/depositos/depositos.service'
 import type { PlanOrigin } from '@/services/dashboard/planState.service'
 import { listaDelApunte } from './cobroAlVencer/tarjeta.service'
 import { cuentaParaTransferir, misIntentos, type IntentoParaLaDuena } from './pagoManual/intentos.service'
@@ -78,6 +78,12 @@ export interface LoDeLaTarjeta {
    * …», ISO), o null. El bot la lee de aquí, sin calcularla otra vez.
    */
   cobroFallido: { el: string; hasta: string } | null
+  /**
+   * Codex d3a r3 #2: el primer instante en que pasa a Gratis si nada lo renueva (`loQueVence(...).accesoHasta`: toda la cadena de
+   * periodos con su gracia, o el fin de la prórroga), ISO. Null con una tarjeta o suscripción que cobra, con un plan clásico que sigue
+   * o sin cobertura. La columna Gratis de «Tu plan» lo dice tal cual, sin calcularlo.
+   */
+  pasaAGratisEl: string | null
   /**
    * Ola E r4: lo que ella autorizó pagar (su suscripción o su tarjeta guardada), del estado común; null sin ninguna (una cortesía nunca lo
    * es). Fechas ISO. Para que el panel diga «Tu suscripción» aparte de lo que usa hoy (B2).
@@ -148,8 +154,11 @@ export async function loDeLaTarjeta(
   ahora: Date,
   o: { stripeHasta?: number; conContratosNuevos?: boolean } = {},
 ): Promise<LoDeLaTarjeta> {
-  const clabe = cuentaParaTransferir()
-  const intentos = (await misIntentos(venueId)).intentos
+  // B (founder, 20-dic, «b»: al prender, sólo tarjeta): la transferencia existe para la dueña sólo con el registro de depósitos
+  // estrenado. Sin él, ni «Transferencia», ni «Ya te pagué», ni el aviso de la tarjeta que dice cómo pagar por transferencia.
+  const [estreno, { intentos }] = await Promise.all([registroEstrenado(), misIntentos(venueId)])
+  const conTransferencia = !!estreno
+  const clabe = conTransferencia ? cuentaParaTransferir() : null
   // §3.3 (E2 menor #8): con una suscripción clásica o un contrato de campaña v1 (sola, o bajo un plan local que termina antes que ella)
   // no se paga con tarjeta aquí: la compra del apunte chocaría con ese plan vivo (OBLIGACIONES_INCOMPATIBLES) y nunca cobraría (menor #11).
   const clasico = (origin?.kind === 'CLASSIC' || origin?.kind === 'CONTRACT') && (!nuevo || nuevo.fuente === 'LOCAL')
@@ -163,6 +172,7 @@ export async function loDeLaTarjeta(
       subeA: null,
       mensajeDelCobro: null,
       cobroFallido: null,
+      pasaAGratisEl: null,
       obligacion: null,
     }
 
@@ -283,7 +293,7 @@ export async function loDeLaTarjeta(
   const botones: BotonDeTuPlan[] = [
     ...(primero ? [primero] : []),
     ...(clabe && !cobrando ? (['TRANSFERENCIA'] as const) : []),
-    ...(cobrando ? [] : (['YA_TE_PAGUE'] as const)),
+    ...(conTransferencia && !cobrando ? (['YA_TE_PAGUE'] as const) : []),
     'HABLAR',
     ...(pagaDoce ? (['PAGA_12_MESES'] as const) : []),
     ...(subeA ? (['SUBE_A'] as const) : []),
@@ -320,7 +330,7 @@ export async function loDeLaTarjeta(
     pagoManual: {
       transferenciaDisponible: !!clabe,
       intentos,
-      conTarjetaAutomatica,
+      conTarjetaAutomatica: conTransferencia ? conTarjetaAutomatica : null,
     },
     botones,
     planDeLaTarjeta,
@@ -328,6 +338,8 @@ export async function loDeLaTarjeta(
     subeA,
     mensajeDelCobro,
     cobroFallido,
+    pasaAGratisEl:
+      !ob && !estado?.quedaClasico && estado?.accesoHasta && estado.accesoHasta > ahora ? estado.accesoHasta.toISOString() : null,
     obligacion: ob && {
       tipo: ob.tipo,
       id: ob.id,

@@ -33,7 +33,7 @@ import { ofertaDeRespaldo, ofertaVigente } from '@/services/billing/planOffer'
 import { aV2, planDe, type PlanOfferDefinitionV2 } from '@/services/billing/planOfferV2'
 import { PLANES_LIBRES_LISTOS } from '@/services/billing/planesLibresListos'
 import { conNegocio } from '@/services/demo/candadoDemo'
-import { fechaCorta } from '@/services/depositos/depositos.service'
+import { fechaCorta, registroEstrenado } from '@/services/depositos/depositos.service'
 import emailService from '@/services/email.service'
 import { billingPageUrl } from '@/utils/dashboardLinks'
 import { DEFAULT_TIMEZONE, zonaValida } from '@/utils/datetime'
@@ -306,7 +306,13 @@ async function armarCorreo(
       botones: [{ label: 'Ver mi plan', url: liga() }],
     }
 
-  const [oferta, sube, gratis] = await Promise.all([vigente(), sugerencia(venueId, ahora), nombreDeGratisHoy()])
+  // B (founder, 20-dic): sin el registro de depósitos estrenado, ni transferencia ni «Ya te pagué».
+  const [oferta, sube, gratis, estreno] = await Promise.all([
+    vigente(),
+    sugerencia(venueId, ahora),
+    nombreDeGratisHoy(),
+    registroEstrenado(),
+  ])
   return {
     ...(tipo === 'VENCE_HOY'
       ? {
@@ -322,8 +328,8 @@ async function armarCorreo(
         }),
     botones: [
       { label: 'Pagar con tarjeta', url: liga('tarjeta') },
-      ...(cuentaParaTransferir() ? [{ label: 'Pagar por transferencia', url: liga('transferencia') }] : []),
-      { label: 'Ya te pagué', url: liga('ya-pague') },
+      ...(estreno && cuentaParaTransferir() ? [{ label: 'Pagar por transferencia', url: liga('transferencia') }] : []),
+      ...(estreno ? [{ label: 'Ya te pagué', url: liga('ya-pague') }] : []),
       { label: 'Hablar con alguien', url: liga('ayuda') },
       ...(planDe(oferta, v.alFin.planId)?.annual ? [{ label: 'Paga 12 meses', url: liga('anual') }] : []),
       ...(sube ? [{ label: `Sube a ${sube.planName}`, url: liga('subir') }] : []),

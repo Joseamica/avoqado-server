@@ -23,8 +23,9 @@
  *    `crearContratoLocal`): sin eso, el plan del negocio que leen el POS y las apps no ve ese contrato;
  *  - D8: con planes libres nadie vuelve solo cuando el tope sube (una prueba, una cortesía o una conversión de demo; rumbo B de
  *    hz:4f44541a:D13). La dueña los regresa con «Volver a activarlas» de Equipo, que llega con D13: no se prende sin ella en develop;
- *  - C (Codex C r3 #2 y #3, Astra `direccion-astra-codigo-c.md`): la primera v2 estrena el registro de depósitos, y éste no se
- *    estrena mientras {@link CORREGIR_CAPTURAS_SPEI_LISTO} siga apagado: prender esto sin aquello deja la primera publicación en 409.
+ *  - C (Codex C r3 #2 y #3, Astra `direccion-astra-codigo-c.md`): la publicación de una v2 estrena el registro de depósitos sólo con
+ *    {@link TRANSFERENCIA_DEL_PLAN_LISTA} (founder, 20-dic, «b»: al prender, sólo tarjeta), y éste no se estrena mientras
+ *    {@link CORREGIR_CAPTURAS_SPEI_LISTO} siga apagado: prender la transferencia sin aquello deja la publicación en 409.
  *
  * 🔴 Sólo se prende (decisión 8): con una v2 ya vigente, la vigente manda en cada venta aunque esto vuelva a `false` por un
  * despliegue. Entregar, renovar, confirmar avisos, el barrido, los correos y los cobros al vencer corren siempre.
@@ -56,3 +57,17 @@ export const PENDIENTES_PARA_PRENDER: readonly string[] = [
  * estrenado no hace nada (la marca manda).
  */
 export const CORREGIR_CAPTURAS_SPEI_LISTO: boolean = false
+
+/**
+ * Planes libres B (founder, 20-dic-2026, «b»: «al prender, sólo tarjeta»; `direccion.md` del workspace, «Decisión del founder ·
+ * transferencia al prender»). Apagado, publicar una v2 no estrena el registro de depósitos, y sin ese estreno la dueña no tiene
+ * transferencia: «Tu plan» no manda «Transferencia» ni «Ya te pagué», el correo de vencimiento tampoco, y las instrucciones y el aviso
+ * contestan 409 `PLANES_LIBRES_APAGADO`. La señal que leen todos es la marca del estreno en la base (`registroEstrenado`), no esto.
+ *
+ * 🔴 Para prenderla, ya PUBLICADOS Y FUNCIONANDO en el ambiente donde se va a estrenar (en producción, el DASHBOARD y el SUPERADMIN
+ * publicados ANTES que el SERVIDOR que trae esto en `true`; Codex b2-s3 r1 #1 y r2 #1): «Corregir captura» y la conciliación contra el
+ * banco (B2-C, con {@link CORREGIR_CAPTURAS_SPEI_LISTO} en `true`), la transferencia y «Ya te pagué» del DASHBOARD (D3c) y el registro
+ * y «Confirmar» de depósitos del SUPERADMIN (B2-SA2), con los pedidos de terminal por SPEI que el estreno pasa al registro nuevo.
+ * Entonces esto en `true`, y la siguiente publicación de una v2 la estrena. Una vez estrenada, apagar esto no la apaga (la marca manda).
+ */
+export const TRANSFERENCIA_DEL_PLAN_LISTA: boolean = false

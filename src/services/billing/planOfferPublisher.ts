@@ -52,7 +52,7 @@ import {
   type PlanPagado,
 } from './planOffer'
 import { aV2, planDe, planDeLaOferta, planDePagoDe, type CualquierDefinicion } from './planOfferV2'
-import { PLANES_LIBRES_LISTOS } from './planesLibresListos'
+import { PLANES_LIBRES_LISTOS, TRANSFERENCIA_DEL_PLAN_LISTA } from './planesLibresListos'
 import {
   cambiosEntre,
   datosDeLaLista,
@@ -693,8 +693,9 @@ async function moverPunterosEnUnaTransaccion(versionId: string, staffId: string)
     exigirPlanesLibres(fila.definition.schemaVersion === 2, vigente.definition)
     await exigirSinCampanas(tx, vigente.definition, fila.definition)
     // Planes libres C2 (Astra 4, Fallo #10): la primera v2 estrena el registro de depósitos en ESTA transacción; con pedidos SPEI de
-    // antes, 409 y nada se activa. Con la marca ya puesta no hace nada.
-    if (fila.definition.schemaVersion === 2) await estrenarRegistroDeDepositos(tx, staffId)
+    // antes, 409 y nada se activa. Con la marca ya puesta no hace nada. B (founder, 20-dic): sólo con la transferencia prendida; si
+    // no, la v2 se publica sin estreno y la dueña paga sólo con tarjeta.
+    if (fila.definition.schemaVersion === 2 && TRANSFERENCIA_DEL_PLAN_LISTA) await estrenarRegistroDeDepositos(tx, staffId)
     const sinPrecio = ranurasDe(fila.definition).find(r => !precioDeLaRanura(fila.definition, r).stripePriceId)
     if (sinPrecio)
       throw errorDePreparacion(versionId, 'PRECIO', 'INCIERTO', { ...sinPrecio, nombre: nombreDelPlan(fila.definition, sinPrecio.planId) })

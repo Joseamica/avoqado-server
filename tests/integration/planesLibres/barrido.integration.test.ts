@@ -33,6 +33,7 @@ import { planQueManda, tomarCandadosDelPlan } from '@/services/planesLibres/plan
 import { vigilarNegocio } from '@/services/planesLibres/vigilante.service'
 import { hybridHash } from '@/services/launchCampaigns/hybridProvider'
 import { definicionV2DePrueba } from '../../__helpers__/planOfferFixtures'
+import { estreno, habiaEstreno } from '../depositos/depositos.fixture'
 
 /** E7: Stripe en memoria (funciones simples: `restoreAllMocks` no las toca). Una suscripción que no conoce no existe. */
 const mockStripe = {
@@ -827,10 +828,17 @@ describe('E7 · el corte de un plan v2 pagado con tarjeta (Postgres de verdad, S
         SPEI_RECIPIENT_BANK: 'Banco de prueba',
       })
 
-      const r = await instruirTransferencia(a.venueId, quien, { motivo: 'RENOVAR', planId: 'PRO', opcion: 'MES' })
+      // B (founder, 20-dic): la transferencia sólo existe con el registro de depósitos estrenado (fila global: se pone y se regresa).
+      const habia = await habiaEstreno()
+      await estreno(true)
+      try {
+        const r = await instruirTransferencia(a.venueId, quien, { motivo: 'RENOVAR', planId: 'PRO', opcion: 'MES' })
 
-      expect(r.intento).toMatchObject({ venueId: a.venueId, motivo: 'RENOVAR', estado: 'INSTRUIDO' })
-      expect(await acciones(a.venueId)).toContain('PLAN_TRANSFERENCIA_INSTRUIDA')
+        expect(r.intento).toMatchObject({ venueId: a.venueId, motivo: 'RENOVAR', estado: 'INSTRUIDO' })
+        expect(await acciones(a.venueId)).toContain('PLAN_TRANSFERENCIA_INSTRUIDA')
+      } finally {
+        await estreno(habia)
+      }
     }, 60_000)
 
     it('con el cobro de la renovación en proceso: 409 COBRO_EN_CURSO y no se cancela nada', async () => {
