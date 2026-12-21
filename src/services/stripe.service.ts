@@ -2188,6 +2188,7 @@ export async function createCustomerPortalSession(
   opciones: { flujo?: 'PONER_TARJETA' } = {},
 ): Promise<string> {
   if (opciones.flujo !== 'PONER_TARJETA') {
+    await guardarLaTarjetaConQuePague({ customer: customerId })
     const session = await stripe.billingPortal.sessions.create({
       customer: customerId,
       return_url: returnUrl,
@@ -2780,14 +2781,21 @@ async function escribirPlanDeCobranzaConCas(
 /**
  * Con un cobro fallido, la tarjeta con la que la dueña pague (la página de la factura de Stripe) queda como la del plan. Sin esto la
  * suscripción guardaba la vieja y el mes siguiente volvía a fallar (medido en Stripe de prueba, 21-dic-2026). Las que creamos nosotros ya
- * nacen así; las de Checkout, no. Nunca detiene la cobranza: el siguiente intento lo repite.
+ * nacen así; las de Checkout, no. Se pide al fallar el cobro y otra vez al abrir la página de pagos, por si aquella no alcanzó a
+ * guardarse. Nunca detiene la cobranza ni la página.
  */
-async function guardarLaTarjetaConQuePague(subscriptionId: string): Promise<void> {
+async function guardarLaTarjetaConQuePague(de: { subscriptionId: string } | { customer: string }): Promise<void> {
   try {
-    await stripe.subscriptions.update(subscriptionId, { payment_settings: { save_default_payment_method: 'on_subscription' } })
+    const ids =
+      'subscriptionId' in de
+        ? [de.subscriptionId]
+        : (await stripe.subscriptions.list({ customer: de.customer, limit: 100 })).data
+            .filter(sub => sub.payment_settings?.save_default_payment_method !== 'on_subscription')
+            .map(sub => sub.id)
+    for (const id of ids) await stripe.subscriptions.update(id, { payment_settings: { save_default_payment_method: 'on_subscription' } })
   } catch (error) {
     logger.warn('⚠️ Cobranza: no se pudo pedir a Stripe que guarde la tarjeta con la que pague', {
-      subscriptionId,
+      ...de,
       error: error instanceof Error ? error.message : 'Unknown error',
     })
   }
@@ -2981,7 +2989,7 @@ export async function handlePaymentFailure(
   }
 
   await escribirPlanDeCobranzaConCas(venueFeature, updateData, { subscriptionId })
-  await guardarLaTarjetaConQuePague(subscriptionId)
+  await guardarLaTarjetaConQuePague({ subscriptionId })
 
   // 🔴 codex r1 #1: un pago pudo entrar MIENTRAS escribíamos, y `invoice.payment_succeeded` no escribe sobre una fila que
   // todavía se veía sana. Se vuelve a preguntar por la factura: si ya se pagó, se quitan las marcas que acabamos de poner

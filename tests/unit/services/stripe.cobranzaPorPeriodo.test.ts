@@ -32,6 +32,7 @@ import emailService from '@/services/email.service'
 import { logAction } from '@/services/dashboard/activity-log.service'
 import { prismaMock } from '../../__helpers__/setup'
 import {
+  createCustomerPortalSession,
   handlePaymentFailure,
   historialDePago,
   suspenderPorGraciaVencida,
@@ -314,6 +315,22 @@ describe('la tarjeta con la que paga se queda para el plan', () => {
     await handlePaymentFailure('sub_1', 1, INVOICE)
     expect(datos()?.gracePeriodEndsAt).toEqual(expect.any(Date))
     expect(emailService.sendPaymentFailedEmail).toHaveBeenCalledTimes(1)
+  })
+
+  it('🔴 al abrir «Actualizar método de pago» se vuelve a pedir, sólo a las que no lo traen', async () => {
+    mockSubList.mockResolvedValue({
+      data: [
+        { id: 'sub_1', payment_settings: { save_default_payment_method: 'off' } },
+        { id: 'sub_2', payment_settings: { save_default_payment_method: 'on_subscription' } },
+      ],
+    })
+    await expect(createCustomerPortalSession('cus_1', 'https://panel')).resolves.toBe('https://portal.test')
+    expect(mockSubUpdate.mock.calls).toEqual([['sub_1', { payment_settings: { save_default_payment_method: 'on_subscription' } }]])
+  })
+
+  it('si Stripe no contesta ese ajuste, la página de pagos se abre igual', async () => {
+    mockSubList.mockRejectedValue(new Error('Stripe 503'))
+    await expect(createCustomerPortalSession('cus_1', 'https://panel')).resolves.toBe('https://portal.test')
   })
 
   it('🔴 «Predeterminado» en el panel: sólo se tocan las suscripciones que traían tarjeta propia', async () => {
