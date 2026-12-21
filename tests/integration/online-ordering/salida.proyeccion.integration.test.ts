@@ -16,7 +16,7 @@ import type { Prisma } from '@prisma/client'
 import { formatInTimeZone, fromZonedTime } from 'date-fns-tz'
 import prisma from '@/utils/prismaClient'
 import { cancelClassSession } from '@/services/dashboard/classSession.dashboard.service'
-import { plazosDeSalida } from '@/services/online-ordering/salida/proyeccion'
+import { plazosDeSalida, type PlazosDeSalida } from '@/services/online-ordering/salida/proyeccion'
 import { ADMITE_SALIDAS, a, abierta, mundoDeSalida } from './salida.mundo'
 
 const TIJUANA = 'America/Tijuana'
@@ -25,11 +25,13 @@ describe('Shake al salir: plazosDeSalida (integración, base real)', () => {
   const m = mundoDeSalida({ clave: 'proyeccion' })
   const { clase, reserva, cambiar, mover } = m
   const fila = (id: string, salidaDeReservaId: string | null, venueId = m.venueId) => ({ id, venueId, salidaDeReservaId })
-  const DE_9 = { empieza: a('08:00'), salida: a('09:00'), clase: 'Yoga', cierre: a('21:00'), pagarAntesDe: a('21:00') }
+  let DE_9: PlazosDeSalida
 
   beforeAll(async () => {
     await m.ponerTienda()
     await m.ajustar(ADMITE_SALIDAS)
+    const hastaElCierre = { cierre: a('21:00'), pagarAntesDe: a('21:00') }
+    DE_9 = { empieza: a('08:00'), salida: a('09:00'), clase: 'Yoga', customerId: m.clientaId, ...hastaElCierre }
   })
 
   it('un guardado se paga hasta el cierre; un folio, 30 min después de llegar o de salir, lo que sea más tarde', async () => {
@@ -49,7 +51,9 @@ describe('Shake al salir: plazosDeSalida (integración, base real)', () => {
   it('🔴 una página: cada una con su clase de hoy y su negocio; la que no está en pie no sale, y la que se quedó sin barra lo dice; UNA sola lectura', async () => {
     const [vieja, otraDeEsaClase] = [await clase(a('08:00')), await clase(a('08:00'))]
     const cambiada = await reserva(vieja)
-    await cambiar((await cambiar(cambiada.id, (await clase(a('10:00'))).id)).id, (await clase(a('12:00'))).id)
+    const deHoy = await cambiar((await cambiar(cambiada.id, (await clase(a('10:00'))).id)).id, (await clase(a('12:00'))).id)
+    const otra = await m.clienta()
+    await prisma.reservation.update({ where: { id: deHoy.id }, data: { customerId: otra } })
     const movida = await reserva(otraDeEsaClase)
     await mover(otraDeEsaClase, a('14:00'))
     const noLlego = await reserva(await clase(a('08:00')), { status: 'NO_SHOW' })
@@ -86,10 +90,11 @@ describe('Shake al salir: plazosDeSalida (integración, base real)', () => {
     expect($queryRaw).toHaveBeenCalledTimes(1)
     const cierreAlla = fromZonedTime(`${formatInTimeZone(a('09:00'), TIJUANA, 'yyyy-MM-dd')}T12:00:00`, TIJUANA)
     expect(Object.fromEntries(plazos)).toEqual({
-      cambiada: { ...DE_9, empieza: a('12:00'), salida: a('13:00') },
+      cambiada: { ...DE_9, empieza: a('12:00'), salida: a('13:00'), customerId: otra },
       movida: { ...DE_9, empieza: a('14:00'), salida: a('15:00') },
       'sin barra': {
         clase: 'Yoga',
+        customerId: m.clientaId,
         empieza: a('20:15'),
         salida: a('21:15'),
         cierre: a('21:15'),
@@ -97,7 +102,7 @@ describe('Shake al salir: plazosDeSalida (integración, base real)', () => {
         sinBarra: true,
       },
       'no llegó': DE_9,
-      allá: { ...DE_9, cierre: cierreAlla, pagarAntesDe: cierreAlla },
+      allá: { ...DE_9, customerId: null, cierre: cierreAlla, pagarAntesDe: cierreAlla },
     })
   })
 

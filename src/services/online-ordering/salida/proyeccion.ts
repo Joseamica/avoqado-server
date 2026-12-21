@@ -12,6 +12,8 @@ export interface PlazosDeSalida {
   empieza: Date
   salida: Date
   clase: string
+  /** La clienta de la reserva de HOY (la última de la cadena): sólo a ella se le dice su clase. */
+  customerId: string | null
   cierre: Date
   pagarAntesDe: Date
   /** La clase sigue en pie, pero con el horario de hoy la barra no alcanza (`ventanaDeSalida`): puede ser un horario por corregir. */
@@ -47,6 +49,7 @@ export async function plazosDeSalida(
     Array<{
       id: string
       clase: string
+      customerId: string | null
       empieza: Date
       salida: Date
       timezone: string | null
@@ -55,15 +58,16 @@ export async function plazosDeSalida(
     }>
   >(Prisma.sql`
     WITH RECURSIVE cadena AS (
-      SELECT f.id, r."venueId", r."changedToReservationId", r.status, r."classSessionId"
+      SELECT f.id, r."venueId", r."changedToReservationId", r.status, r."classSessionId", r."customerId"
       FROM unnest(${deSalida.map(f => f.id)}::text[], ${deSalida.map(f => f.venueId)}::text[],
         ${deSalida.map(f => f.salidaDeReservaId)}::text[]) AS f(id, "venueId", "reservaId")
       JOIN "Reservation" r ON r.id = f."reservaId" AND r."venueId" = f."venueId"
       UNION
-      SELECT c.id, r."venueId", r."changedToReservationId", r.status, r."classSessionId"
+      SELECT c.id, r."venueId", r."changedToReservationId", r.status, r."classSessionId", r."customerId"
       FROM cadena c JOIN "Reservation" r ON r.id = c."changedToReservationId" AND r."venueId" = c."venueId"
     )
-    SELECT c.id, p.name AS clase, s."startsAt" AS empieza, s."endsAt" AS salida, v.timezone, o.hours, o."defaultPrepMinutes" AS "prepMinutes"
+    SELECT c.id, c."customerId", p.name AS clase, s."startsAt" AS empieza, s."endsAt" AS salida, v.timezone, o.hours,
+      o."defaultPrepMinutes" AS "prepMinutes"
     FROM cadena c
     JOIN "ClassSession" s ON s.id = c."classSessionId" AND s."venueId" = c."venueId"
     JOIN "Product" p ON p.id = s."productId"
@@ -73,11 +77,11 @@ export async function plazosDeSalida(
 
   const llegadas = new Map(deSalida.map(f => [f.id, f.llegoAt]))
   const plazos = new Map<string, PlazosDeSalida>()
-  for (const { id, clase, empieza, salida, timezone, hours, prepMinutes } of leidas) {
+  for (const { id, clase, customerId, empieza, salida, timezone, hours, prepMinutes } of leidas) {
     const ventana = ventanaDeSalida({ hours, timezone: timezone || 'America/Mexico_City', empieza, salida, prepMinutes })
     const cierre = ventana?.cierre ?? salida
     const llegoAt = llegadas.get(id)
-    const plazo = { clase, empieza, salida, cierre, pagarAntesDe: cierre, ...(ventana ? {} : { sinBarra: true as const }) }
+    const plazo = { clase, customerId, empieza, salida, cierre, pagarAntesDe: cierre, ...(ventana ? {} : { sinBarra: true as const }) }
     if (llegoAt) {
       const alLlegar = llegoAt.getTime() + FOLIO_TIMEOUT_MINUTES * 60_000
       plazo.pagarAntesDe = new Date(ventana ? Math.max(alLlegar, salida.getTime() + SALIDA_MARGEN_DESPUES_MIN * 60_000) : alLlegar)

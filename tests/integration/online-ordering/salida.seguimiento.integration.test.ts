@@ -198,6 +198,44 @@ describe('Shake al salir: lo que ve la clienta (integración, base real)', () =>
       expect(await seguir(g, a('20:59'))).toMatchObject({ status: 'GUARDADO' })
       expect(await seguir(g, a('21:00'))).toMatchObject({ status: 'VENCIDO', valeHasta: a('21:00').toISOString() })
     })
+
+    describe('🔴 la clase es de quien tiene la reserva de hoy, no de quien recibió la cuenta', () => {
+      const ligas: Array<[string, (orderId: string, ella: Clienta) => Promise<unknown>]> = [
+        ['la TPV (sólo la primaria)', (orderId, ella) => addCustomerToOrder(m.venueId, orderId, ella.id, m.staffId)],
+        [
+          'el POS o el panel (`Order.customerId`)',
+          (orderId, ella) => prisma.order.update({ where: { id: orderId }, data: { customerId: ella.id } }),
+        ],
+      ]
+
+      it.each(ligas)('ligada a otra desde %s → sin la clase, y con todo lo demás', async (_desde, ligar) => {
+        const g = await pedido()
+        await ligar(await llegaSinFicha(g), await m.conTelefono())
+        const folio = await seguir(g)
+        expect(folio).toMatchObject({
+          orderNumber: g.folio,
+          total: 100,
+          status: 'PENDING_ACCEPTANCE',
+          acceptDeadlineAt: a('09:30').toISOString(),
+        })
+        expect(folio).not.toHaveProperty('salida')
+      })
+
+      it.each(ligas)('sin ligar a nadie, o a ella misma desde %s → la dice, como hoy', async (_desde, ligar) => {
+        const g = await pedido()
+        const orderId = await llegaSinFicha(g)
+        expect(await seguir(g)).toMatchObject({ salida: A_LAS_9 })
+        await ligar(orderId, ana)
+        expect(await seguir(g)).toMatchObject({ salida: A_LAS_9 })
+      })
+
+      it('ella cambió su reserva a otra clase → la dice, con la de hoy', async () => {
+        const g = await pedido()
+        await llega(g)
+        await m.cambiar(g.salidaDeReservaId!, (await clase(a('12:00'))).id)
+        expect(await seguir(g)).toMatchObject({ orderNumber: g.folio, salida: { hora: a('13:00').toISOString(), clase: 'Yoga' } })
+      })
+    })
   })
 
   describe('«Mi cuenta»', () => {
