@@ -78,3 +78,10 @@ it('S5: abandonar el pago usa el MISMO limitador que cancelar (10 por minuto, cu
   const cancelar = await request(app).post(`/venues/pagos/ordering/orders/${token}/cancel`).set('CF-Connecting-IP', '198.51.100.20')
   expect(cancelar.status).toBe(429)
 })
+
+it('Shake al salir (hz:a5bfc2b4:D1): preguntar por la salida tiene su propio contador (60 por minuto) y no gasta el de la carta', async () => {
+  const ver = (camino: string) => request(app).get(`/venues/estudio/ordering/${camino}`).set('CF-Connecting-IP', '198.51.100.30')
+  for (let i = 0; i < 60; i++) expect((await ver('salida/RES-AB12CD')).status).toBe(401)
+  expect((await ver('salida/RES-AB12CD')).status).toBe(429)
+  expect((await ver('menu')).status).not.toBe(429)
+})

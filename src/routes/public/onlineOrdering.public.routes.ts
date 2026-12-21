@@ -40,6 +40,8 @@ const limiter = (max: number) =>
 const readLimit = limiter(60)
 const createLimit = limiter(5)
 const cancelLimit = limiter(10)
+// Shake al salir (hz:a5bfc2b4:D1): en el WiFi del estudio todas comparten IP; preguntar por la salida no gasta el contador de la carta.
+const salidaLimit = limiter(60)
 
 const requireOrdering = requirePublicVenueFeatureStrict('ONLINE_ORDERING', ORDERING_UNAVAILABLE_MESSAGE)
 
@@ -72,7 +74,7 @@ router.post(
 // ofrece», no un error. La sesión la exige el controlador.
 router.get(
   '/salida/:codigo',
-  readLimit,
+  salidaLimit,
   resolveOperationalVenueBySlug,
   authenticateOrderingCustomerOptional,
   validateRequest(salidaSchema),
