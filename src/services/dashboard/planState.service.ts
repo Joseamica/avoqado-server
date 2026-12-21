@@ -673,6 +673,7 @@ async function estadoClasico(
 
   // Read Stripe only when a subscription exists; tolerate failures.
   let stripeSub: ResumenDeLaSuscripcionDelPlan | null = null
+  let yaNoExiste = false
   if (vf.stripeSubscriptionId) {
     try {
       // Sin `conTarjeta`, las llamadas de siempre (los mismos argumentos).
@@ -684,6 +685,7 @@ async function estadoClasico(
         ? await retrievePlanSubscription(vf.stripeSubscriptionId, lectura)
         : await retrievePlanSubscription(vf.stripeSubscriptionId)
     } catch (error) {
+      yaNoExiste = (error as { code?: unknown })?.code === 'resource_missing'
       logger.warn('getPlanState: failed to retrieve Stripe subscription; degrading to nulls', {
         venueId,
         subscriptionId: vf.stripeSubscriptionId,
@@ -719,14 +721,12 @@ async function estadoClasico(
   // Retention DISCOUNT eligibility (mirrors the server-side gate in applyRetentionOffer):
   // requires a live Stripe sub, tenure ≥ 30d, and no discount already active. Without a
   // reachable Stripe sub (DB-only/comped plan, or Stripe degraded) → not eligible.
-  // Suspendido por falta de pago tampoco: `applyRetentionOffer` pide un plan que dé acceso y la rechazaría.
-  const retentionOfferEligible = Boolean(
-    stripeSub && !vf.suspendedAt && meetsRetentionTenure(stripeSub.createdAt) && !stripeSub.hasActiveDiscount,
-  )
-
-  const tier = vf.feature.code === 'PLAN_PREMIUM' ? 'PREMIUM' : 'PRO'
+  // Sin acceso (suspendido, o vencida la gracia de su prueba) tampoco: `applyRetentionOffer` pide un plan que lo dé y la rechazaría.
   const now = new Date()
   const inWindow = daAcceso(vf, now)
+  const retentionOfferEligible = Boolean(stripeSub && inWindow && meetsRetentionTenure(stripeSub.createdAt) && !stripeSub.hasActiveDiscount)
+
+  const tier = vf.feature.code === 'PLAN_PREMIUM' ? 'PREMIUM' : 'PRO'
   // Paid obligations first (CLASSIC → CONTRACT → COMP → NONE): "Tu plan" is what the owner pays for. A retired classic
   // row never wins, and a courtesy/trial row is not an obligation, so it only shows when nothing is paid.
   let origin: PlanOrigin =
@@ -735,7 +735,7 @@ async function estadoClasico(
       : await planContractOrigin(venueId)
   // Suspender por falta de pago apaga la fila, pero la deuda sigue viva hasta que Stripe la cancele: sin esto «Tu plan» decía «Gratis»
   // y escondía el aviso de pago y «Actualizar método de pago» (hz:nube0000:nafc2676). Un contrato vigente gana.
-  const suspendidaPorPagar = !!vf.suspendedAt && !['canceled', 'incomplete_expired'].includes(stripeSub?.status ?? '')
+  const suspendidaPorPagar = !!vf.suspendedAt && !yaNoExiste && !['canceled', 'incomplete_expired'].includes(stripeSub?.status ?? '')
   if (origin.kind === 'NONE' && suspendidaPorPagar && vf.stripeSubscriptionId) {
     origin = classicOrigin(tier, stripeSub, price, vf.stripeSubscriptionId)
   }
@@ -757,7 +757,9 @@ async function estadoClasico(
         (await pauseBlocker(venueId, stripeSub)) === null,
     )
   const basicPlan = await basicPlanOf(venueId, now)
-  const basicOffer = await basicOfferOf(basicPlan, grandfathered, origin, stripeSub, now, options.conVersionDelEditor)
+  // Al suspendido no se le ofrece el Básico: su texto da por vivo el Pro, y primero va lo que debe.
+  const basicOffer =
+    state === 'suspended' ? null : await basicOfferOf(basicPlan, grandfathered, origin, stripeSub, now, options.conVersionDelEditor)
 
   const planState: PlanState = {
     hasPlan,
@@ -883,8 +885,8 @@ async function setCancelIntent(venueId: string, cancel: boolean, input: CancelPl
   // Cancellation confirmation email — ONLY on a fresh cancel transition
   // (idempotent: a re-cancel where the sub was already canceling does not re-send).
   // Non-blocking by contract (sendCancellationEmail never throws).
-  // Al suspendido no: el correo dice «Conservarás el acceso completo» y él ya no lo tiene.
-  if (cancel && !wasCanceling && !vf.suspendedAt) {
+  // A quien ya no tiene acceso (suspendido o vencida su gracia) no: el correo dice «Conservarás el acceso completo».
+  if (cancel && !wasCanceling && daAcceso(vf, new Date())) {
     await sendCancellationEmail(venueId, vf.stripeSubscriptionId, currentPeriodEnd)
   }
 

@@ -266,13 +266,28 @@ describe('planState.service', () => {
         expect(result.state).toBe('suspended')
         expect(result.origin).toMatchObject({ kind: 'CLASSIC', tier: 'PRO', subscriptionId: 'sub_123' })
         // Las ofertas para quedarse piden un plan que dé acceso: a él se las rechazarían.
-        expect(result).toMatchObject({ retentionOfferEligible: false, pauseOfferEligible: false })
+        expect(result).toMatchObject({ retentionOfferEligible: false, pauseOfferEligible: false, basicOffer: null })
       })
 
       it.each(['canceled', 'incomplete_expired'])('Stripe ya la terminó (%s) → NONE: se contrata de nuevo', async status => {
         prismaMock.venueFeature.findMany.mockResolvedValue([suspendido()])
         mockStripe.retrievePlanSubscription.mockResolvedValue(subSummary({ status }))
         expect((await getPlanState('venue_1')).origin?.kind).toBe('NONE')
+      })
+
+      it('Stripe afirma que esa suscripción no existe → NONE: puede volver a contratar', async () => {
+        prismaMock.venueFeature.findMany.mockResolvedValue([suspendido()])
+        mockStripe.retrievePlanSubscription.mockRejectedValue(
+          Object.assign(new Error('No such subscription'), { code: 'resource_missing' }),
+        )
+        expect((await getPlanState('venue_1')).origin?.kind).toBe('NONE')
+      })
+
+      it('🔴 vencida la gracia de su prueba (sin `suspendedAt` todavía) → sin ofertas para quedarse', async () => {
+        const ayer = new Date(Date.now() - 86400000)
+        prismaMock.venueFeature.findMany.mockResolvedValue([planProFeature({ endDate: ayer, gracePeriodEndsAt: ayer })])
+        mockStripe.retrievePlanSubscription.mockResolvedValue(subSummary({ status: 'past_due' }))
+        expect((await getPlanState('venue_1')).retentionOfferEligible).toBe(false)
       })
 
       it('sin suscripción en la fila (la canceló la tarea de los 14 días) → NONE', async () => {

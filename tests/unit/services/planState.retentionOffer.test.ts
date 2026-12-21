@@ -242,10 +242,12 @@ describe('cancelPlan — the cancellation email never invents the access date', 
     expect((emailService.sendPlanCancellationEmail as jest.Mock).mock.calls[0][1].accessUntil).toBeNull()
   })
 
-  it('🔴 suspendido por falta de pago → no se le dice «Conservarás el acceso completo»: sin correo', async () => {
-    prismaMock.venueFeature.findMany.mockResolvedValue([
-      { ...planProFeature, active: false, suspendedAt: new Date('2026-06-01T00:00:00Z') },
-    ])
+  const AYER = new Date(Date.now() - DAY_MS)
+  it.each([
+    ['suspendido por falta de pago', { active: false, suspendedAt: AYER }],
+    ['vencida la gracia de su prueba, todavía sin suspender', { endDate: AYER, gracePeriodEndsAt: AYER }],
+  ])('🔴 %s → no se le dice «Conservarás el acceso completo»: sin correo', async (_caso, fila) => {
+    prismaMock.venueFeature.findMany.mockResolvedValue([{ ...planProFeature, ...fila }])
     await cancelPlan(VENUE_ID)
     expect(mockSetSubscriptionCancelAtPeriodEnd).toHaveBeenCalled()
     expect(emailService.sendPlanCancellationEmail).not.toHaveBeenCalled()
