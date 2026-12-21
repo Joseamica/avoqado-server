@@ -8,7 +8,7 @@
  * - Passkey (WebAuthn) authentication for passwordless login
  */
 
-import { AuthMethod, type Prisma, type VenueStatus, type Session } from '@prisma/client'
+import { AuthMethod, TerminalStatus, type Prisma, type VenueStatus, type Session } from '@prisma/client'
 import prisma from '../../utils/prismaClient'
 import { withDeadlockRetry } from '../../utils/serializableRetry'
 import crypto from 'crypto'
@@ -269,6 +269,7 @@ export async function verifyPasskeyAssertion(
   }
 
   // 6. Check venue access
+  staff.venues = await ordenarSucursalesParaEntrar(staff.id, staff.venues, deviceId)
   const selectedVenue = pickOperationalVenueForLogin(staff.venues)
 
   // 6.1. Crear la Session ANTES de los tokens — su id viaja como `sid` en ambos. El passkey
@@ -682,12 +683,13 @@ export async function loginWithEmail(email: string, password: string, rememberMe
  * bitácora y respuesta. `metodo` decide AuthMethod y lo que se limpia (hz:6bfcd3a1:D1).
  */
 export async function emitirSesionDelPos(
-  staff: StaffDelLoginPos,
+  cuenta: StaffDelLoginPos,
   metodo: 'password' | 'google',
   rememberMe: boolean | undefined,
   deviceId: string | undefined,
 ) {
   // 5. Check venue access
+  const staff = { ...cuenta, venues: await ordenarSucursalesParaEntrar(cuenta.id, cuenta.venues, deviceId) }
   const selectedVenue = pickOperationalVenueForLogin(staff.venues, 'NO_VENUE_ACCESS')
 
   // 5.1. Crear la Session ANTES de los tokens — su id viaja como `sid` en ambos, que es lo
@@ -797,6 +799,51 @@ export async function emitirSesionDelPos(
 
 function puedeEntrarALaApp(venue: VenueConAlta): boolean {
   return OPERATIONAL_VENUE_STATUSES.includes(venue.status) && !altaSinTerminar(venue)
+}
+
+/**
+ * Las sucursales de la persona con la que le toca al entrar en primer lugar (hz:23ae0a89:D1). La base las devolvía sin orden y
+ * quien tiene dos negocios caía en uno u otro. Le toca, en este orden: la última que usó ESTE aparato, la última que usó la
+ * persona (con sus cambios de sucursal) y, sin historial, la primera que le dieron.
+ *
+ * 🔴 La elegida va primero también en la respuesta: iOS y ANDROID anterior al 26-nov abren `user.venues[0]`, no `selectedVenueId`;
+ * en otro lugar, la app abriría una sucursal con la llave de otra. Por eso las que no operan van siempre al final.
+ */
+async function ordenarSucursalesParaEntrar<T extends { venueId: string; startDate: Date; venue: VenueConAlta }>(
+  staffId: string,
+  venues: T[],
+  deviceId: string | undefined,
+): Promise<T[]> {
+  const operativas = venues.filter(sv => puedeEntrarALaApp(sv.venue))
+  const demas = venues.filter(sv => !puedeEntrarALaApp(sv.venue))
+  if (operativas.length < 2) return [...operativas, ...demas]
+
+  operativas.sort((a, b) => a.startDate.getTime() - b.startDate.getTime() || a.venueId.localeCompare(b.venueId))
+  const ids = operativas.map(sv => sv.venueId)
+  const ultima = (await ultimaSucursalDelAparato(deviceId, ids)) ?? (await ultimaSucursalDeLaPersona(staffId, ids))
+  return [...operativas.filter(sv => sv.venueId === ultima), ...operativas.filter(sv => sv.venueId !== ultima), ...demas]
+}
+
+/** El registro de aparatos lleva una fila por sucursal con su última actividad; sigue los cambios de sucursal del POS. */
+async function ultimaSucursalDelAparato(deviceId: string | undefined, venueIds: string[]): Promise<string | undefined> {
+  const deviceUid = deviceId?.trim()
+  if (!deviceUid) return undefined
+  const aparato = await prisma.terminal.findFirst({
+    where: { deviceUid, venueId: { in: venueIds }, lastHeartbeat: { not: null }, status: { not: TerminalStatus.RETIRED } },
+    orderBy: { lastHeartbeat: 'desc' },
+    select: { venueId: true },
+  })
+  return aparato?.venueId
+}
+
+/** `Session.venueId` es donde ENTRÓ y nunca se mueve; a dónde se cambió después queda, en orden, en `venuesConLlave`. */
+async function ultimaSucursalDeLaPersona(staffId: string, venueIds: string[]): Promise<string | undefined> {
+  const sesion = await prisma.session.findFirst({
+    where: { staffId, OR: [{ venueId: { in: venueIds } }, { venuesConLlave: { hasSome: venueIds } }] },
+    orderBy: { createdAt: 'desc' },
+    select: { venueId: true, venuesConLlave: true },
+  })
+  return sesion ? [sesion.venueId, ...sesion.venuesConLlave].filter(id => venueIds.includes(id)).at(-1) : undefined
 }
 
 /**
