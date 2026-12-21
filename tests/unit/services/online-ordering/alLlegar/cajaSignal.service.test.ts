@@ -142,6 +142,11 @@ describe('hayCajaCapazDePagados (hz:be9ff982:D1, Task 3)', () => {
     expect(sql).toMatch(
       /NOT EXISTS \(SELECT 1 FROM "OnlineOrderingCajaSignal" v WHERE v\."venueId" = s\."venueId" AND v\."deviceKey" = s\."deviceKey" AND v\."ultimaViejaAt" >= s\."ultimaCapazPagadosAt"\)/,
     )
+    // Fix ronda 1: la versión es del APARATO. El último CAPAZ de ese aparato, de CUALQUIER persona, debe traer pagados: otra persona que
+    // consultó después como CAPAZ sin la cabecera (su marca de pagados vacía o por detrás de su capaz) invalida a las demás del aparato.
+    expect(sql).toMatch(
+      /AND NOT EXISTS \(SELECT 1 FROM "OnlineOrderingCajaSignal" c WHERE c\."venueId" = s\."venueId" AND c\."deviceKey" = s\."deviceKey" AND c\."ultimaCapazAt" > s\."ultimaCapazPagadosAt" AND \(c\."ultimaCapazPagadosAt" IS NULL OR c\."ultimaCapazPagadosAt" < c\."ultimaCapazAt"\)\)/,
+    )
     expect(sql).not.toMatch(/LIMIT/)
     expect(q.values[0]).toBe('v1')
     // La ventana es la misma de la caja capaz de la fase 1 (7 días): el límite es «ahora − 7 días».

@@ -112,8 +112,11 @@ async function hayCajaCapaz(venueId: string, now: Date, db: Prisma.TransactionCl
  * hz:be9ff982:D1 (Task 3) «Caja capaz de pagados»: alguna pareja aparato-persona con `ultimaCapazPagadosAt` en 7 días (la misma ventana
  * que la caja capaz), que sigue siendo su señal más nueva de capaz (`>= ultimaCapazAt`: si después consultó como `CAPAZ` SIN la cabecera
  * de pagados, la app volvió a una versión que no los muestra), posterior a su `ultimaSinPermisoAt` y posterior a la última señal vieja de
- * ESE aparato (de cualquier persona). Todo en SQL (`EXISTS`, se detiene en la primera), igual que `hayCajaCapaz`. Lo leen el interruptor
- * del dueño y lo que decide si la tienda cobra la tarjeta con la caja apagada.
+ * ESE aparato (de cualquier persona). Fix ronda 1: la versión de la app es del APARATO y el permiso es de la pareja, así que además el
+ * último CAPAZ de ese aparato, de cualquier persona, debe traer pagados: si otra persona del mismo aparato consultó después como `CAPAZ`
+ * sin la cabecera (su `ultimaCapazAt` va por delante de su propia marca de pagados), nadie de ese aparato cuenta hasta que vuelva a reportar
+ * con pagados. Todo en SQL (`EXISTS`, se detiene en la primera), igual que `hayCajaCapaz`. Lo leen el interruptor del dueño y lo que decide
+ * si la tienda cobra la tarjeta con la caja apagada.
  */
 export async function hayCajaCapazDePagados(venueId: string, now: Date, db: Prisma.TransactionClient = prisma): Promise<boolean> {
   const [fila] = await db.$queryRaw<{ hay: boolean }[]>`
@@ -126,6 +129,11 @@ export async function hayCajaCapazDePagados(venueId: string, now: Date, db: Pris
         AND NOT EXISTS (
           SELECT 1 FROM "OnlineOrderingCajaSignal" v
           WHERE v."venueId" = s."venueId" AND v."deviceKey" = s."deviceKey" AND v."ultimaViejaAt" >= s."ultimaCapazPagadosAt"
+        )
+        AND NOT EXISTS (
+          SELECT 1 FROM "OnlineOrderingCajaSignal" c
+          WHERE c."venueId" = s."venueId" AND c."deviceKey" = s."deviceKey" AND c."ultimaCapazAt" > s."ultimaCapazPagadosAt"
+            AND (c."ultimaCapazPagadosAt" IS NULL OR c."ultimaCapazPagadosAt" < c."ultimaCapazAt")
         )
     ) AS "hay"`
   return fila?.hay === true

@@ -402,6 +402,29 @@ describe('pedir sin caja prendida · señales de caja, caja capaz y aviso de caj
     expect(await hayPagados()).toBe(true)
   })
 
+  it('pagados (fix ronda 1): la versión es del APARATO: otra persona del mismo aparato que consulta CAPAZ sin pagados lo invalida; con pagados vuelve; otro aparato no lo afecta', async () => {
+    const D = { venueId: m.venueId, deviceKey: SERIAL_PAX }
+    const otroAparato = { venueId: m.venueId, deviceKey: SERIAL_NEXGO }
+    const caja = (base: { venueId: string; deviceKey: string }, staffId: string, min: number, pagados?: boolean) =>
+      cajaSignal.anotarSenalDeCaja({ ...base, staffId, tipo: 'CAPAZ', at: haceMin(min), ...(pagados ? { pagados } : {}) })
+
+    await caja(D, m.cajeraA, 30, true) // P1 en D: CAPAZ con pagados
+    expect(await hayPagados()).toBe(true)
+
+    await caja(otroAparato, m.cajeraB, 20) // un CAPAZ sin pagados en OTRO aparato no afecta a D
+    expect(await hayPagados()).toBe(true)
+
+    await caja(D, m.cajeraB, 10) // P2 en D: CAPAZ sin pagados (el aparato volvió a una app que no los muestra)
+    expect(await hayPagados()).toBe(false)
+    expect(await capaz()).toBe(true) // para la fase 1 sigue siendo capaz
+
+    await caja(D, m.cajeraB, 5, true) // P2 en D vuelve a reportar con pagados
+    expect(await hayPagados()).toBe(true)
+
+    await caja(D, m.cajeraA, 3) // y ahora P1 sin pagados: otra vez el último CAPAZ del aparato no trae pagados
+    expect(await hayPagados()).toBe(false)
+  })
+
   it('pagados: una VIEJA ANTERIOR no la apaga, un sondeo retenido no baja la marca, y sólo cuenta dentro de 7 días', async () => {
     const base = { venueId: m.venueId, deviceKey: SERIAL_PAX, staffId: m.cajeraA }
     await cajaSignal.anotarSenalDeCaja({ ...base, staffId: m.cajeraB, tipo: 'VIEJA', at: haceMin(60) })
