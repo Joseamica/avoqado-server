@@ -24,7 +24,6 @@
  */
 
 import { CronJob } from 'cron'
-import { addDays } from 'date-fns'
 import prisma from '@/utils/prismaClient'
 import logger from '@/config/logger'
 import { retry, shouldRetryDbConnectionError } from '@/utils/retry'
@@ -36,16 +35,9 @@ import { nombresDeLosPlanes, vigenteV2ParaMostrar } from '@/services/billing/nom
 import { planDisponibleParaVender } from '@/services/billing/planOfferV2'
 import { estadoDelPlan } from '@/services/planesLibres/planQueManda'
 import { estadoDeLaSuscripcion } from '@/services/stripe.service'
+import { fechaDeCancelacion } from '@/services/access/ventanaDeAcceso'
 
-/** Días entre el fin de la gracia y la cancelación: la regla de `subscription-cancellation.job.ts`, y la fecha del correo de suspensión. */
-const DIAS_PARA_CANCELAR = 7
 const DEBE_Y_PUEDE_PAGAR: string[] = ['past_due', 'unpaid']
-
-/** `null` (el correo va sin fecha) si no hay gracia registrada o falta menos de un día: nunca «antes de» un día que ya llegó. */
-function fechaLimite(finDeGracia: Date | null): Date | null {
-  const limite = finDeGracia && addDays(finDeGracia, DIAS_PARA_CANCELAR)
-  return limite && limite > addDays(new Date(), 1) ? limite : null
-}
 
 export class PlanWinbackJob {
   private job: CronJob | null = null
@@ -104,6 +96,7 @@ export class PlanWinbackJob {
             venueId: true,
             stripeSubscriptionId: true,
             gracePeriodEndsAt: true,
+            suspendedAt: true,
             venue: { select: { slug: true, conContratosNuevos: true } },
           },
         }),
@@ -141,7 +134,7 @@ export class PlanWinbackJob {
           locale: target.locale,
           venueName: target.venueName,
           reactivateUrl: billingPageUrl(vf.venue.slug),
-          cancelsAt: fechaLimite(vf.gracePeriodEndsAt),
+          cancelsAt: fechaDeCancelacion(vf.gracePeriodEndsAt, vf.suspendedAt!), // el `where` exige que esté suspendida
           // B4 Task 2: el nombre del plan es el del editor (sin versión, «Pro» como hoy).
           planName: (await nombresDeLosPlanes()).PRO,
         })

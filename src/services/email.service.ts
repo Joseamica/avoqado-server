@@ -462,8 +462,8 @@ export interface PlanWinbackEmailData {
   locale: 'es' | 'en'
   venueName: string
   reactivateUrl: string
-  /** Día en que se cancela si no paga (la gracia + 7 días de `subscription-cancellation.job.ts`); `null` = sin fecha en el correo. */
-  cancelsAt: Date | null
+  /** Día en que se cancela si no paga (`fechaDeCancelacion`). */
+  cancelsAt: Date
   /** B4 Task 2: nombre del plan (el del editor). Sin él, «Pro» como hoy. */
   planName?: string
 }
@@ -6188,7 +6188,7 @@ ${en ? 'Avoqado Team' : 'Equipo de Avoqado'}`
     const planName = data.planName ?? 'Pro'
     const planHtml = escapeHtml(planName)
     const en = data.locale === 'en'
-    const fecha = data.cancelsAt?.toLocaleDateString(en ? 'en-US' : 'es-MX', {
+    const fecha = data.cancelsAt.toLocaleDateString(en ? 'en-US' : 'es-MX', {
       year: 'numeric',
       month: 'long',
       day: 'numeric',
@@ -6205,7 +6205,7 @@ ${en ? 'Avoqado Team' : 'Equipo de Avoqado'}`
       bodyHtml = `
       <p style="font-size: 16px; margin: 0 0 16px 0; color: #000;">Hi,</p>
       <p style="font-size: 16px; margin: 0 0 16px 0; color: #000;">
-        We couldn't charge your Avoqado ${planHtml} plan, so it's suspended. Pay the outstanding invoice${fecha ? ` before <strong>${fecha}</strong>` : ''} to keep it. Your data is safe.
+        We couldn't charge your Avoqado ${planHtml} plan, so it's suspended. Pay the outstanding invoice before <strong>${fecha}</strong> to keep it. Your data is safe.
       </p>
       <ol style="font-size: 16px; margin: 0 0 24px 0; padding-left: 20px; color: #000;">
         <li>Under <strong>Plan</strong>, tap <strong>Update payment method</strong>: your payments page opens.</li>
@@ -6214,7 +6214,7 @@ ${en ? 'Avoqado Team' : 'Equipo de Avoqado'}`
       <p style="font-size: 16px; margin: 0 0 24px 0; color: #000;">Your plan comes back as soon as it's paid.</p>`
       text = `Hi,
 
-We couldn't charge your Avoqado ${planName} plan, so it's suspended. Pay the outstanding invoice${fecha ? ` before ${fecha}` : ''} to keep it. Your data is safe.
+We couldn't charge your Avoqado ${planName} plan, so it's suspended. Pay the outstanding invoice before ${fecha} to keep it. Your data is safe.
 
 1. Under Plan, tap Update payment method: your payments page opens.
 2. There, pay the outstanding invoice with any card.
@@ -6228,7 +6228,7 @@ Avoqado Team`
       bodyHtml = `
       <p style="font-size: 16px; margin: 0 0 16px 0; color: #000;">Hola,</p>
       <p style="font-size: 16px; margin: 0 0 16px 0; color: #000;">
-        No pudimos cobrar tu plan Avoqado ${planHtml} y está suspendido. Paga la factura pendiente${fecha ? ` antes del <strong>${fecha}</strong>` : ''} para no perderlo. Tus datos siguen guardados.
+        No pudimos cobrar tu plan Avoqado ${planHtml} y está suspendido. Paga la factura pendiente antes del <strong>${fecha}</strong> para no perderlo. Tus datos siguen guardados.
       </p>
       <ol style="font-size: 16px; margin: 0 0 24px 0; padding-left: 20px; color: #000;">
         <li>En <strong>Plan</strong>, toca <strong>Actualizar método de pago</strong>: se abre tu página de pagos.</li>
@@ -6237,7 +6237,7 @@ Avoqado Team`
       <p style="font-size: 16px; margin: 0 0 24px 0; color: #000;">Tu plan vuelve en cuanto quede pagada.</p>`
       text = `Hola,
 
-No pudimos cobrar tu plan Avoqado ${planName} y está suspendido. Paga la factura pendiente${fecha ? ` antes del ${fecha}` : ''} para no perderlo. Tus datos siguen guardados.
+No pudimos cobrar tu plan Avoqado ${planName} y está suspendido. Paga la factura pendiente antes del ${fecha} para no perderlo. Tus datos siguen guardados.
 
 1. En Plan, toca Actualizar método de pago: se abre tu página de pagos.
 2. Ahí, paga la factura pendiente con la tarjeta que quieras.

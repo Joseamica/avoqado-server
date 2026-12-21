@@ -634,3 +634,13 @@ describe('hz:e0fc2249:D3 · una prueba de plan sin Stripe que vence (la que dio 
     expect(logger.error).toHaveBeenCalledWith(expect.stringContaining('equipos pendientes'), expect.anything())
   })
 })
+
+// 21-dic-2026: Stripe hace el 4.º intento a las ~3 semanas; con la gracia vencida hacía más de 7 días, suspendía y cancelaba la misma noche.
+it('🔴 sólo cancela lo que lleva 7 días suspendido, además de 7 desde que venció la gracia', async () => {
+  ;(prisma.venueFeature.findMany as jest.Mock).mockReset().mockResolvedValue([])
+  await new SubscriptionCancellationJob().runNow()
+  const { where } = (prisma.venueFeature.findMany as jest.Mock).mock.calls.map(([q]) => q).find(q => q?.where?.suspendedAt)
+  const hace7dias = Date.now() - 7 * 86_400_000
+  expect(Math.abs(where.suspendedAt.lt.getTime() - hace7dias)).toBeLessThan(5000)
+  expect(where.gracePeriodEndsAt.lt).toEqual(where.suspendedAt.lt)
+})

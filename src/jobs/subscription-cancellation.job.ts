@@ -9,8 +9,8 @@
  *
  * Dunning Flow (Stripe):
  * - Day 0-7: Grace period (emails + warnings)
- * - Day 7: Soft suspension (access blocked, data kept)
- * - Day 14: HARD CANCEL (this job) - Cancel subscription in Stripe
+ * - Day 7: Soft suspension (access blocked, data kept) — `plan-access-reconciliation`, by date
+ * - Day 14: HARD CANCEL (this job), never before 7 days suspended - Cancel subscription in Stripe
  *
  * DB-only Trial Flow:
  * - Superadmin grants trial with X days
@@ -25,6 +25,7 @@ import logger from '@/config/logger'
 import Stripe from 'stripe'
 import { estadoDeLaSuscripcion } from '../services/stripe.service'
 import { subDays } from 'date-fns'
+import { DIAS_PARA_CANCELAR } from '@/services/access/ventanaDeAcceso'
 import emailService from '@/services/email.service'
 import { resolvePlanNotificationTarget } from '@/services/access/planNotification.service'
 import { scheduleJob } from '../observability/jobContext'
@@ -395,14 +396,14 @@ export class SubscriptionCancellationJob {
       // Find all suspended subscriptions where grace period ended 7+ days ago (14+ days total)
       // gracePeriodEndsAt is set to +7 days on first failure
       // So if gracePeriodEndsAt < now - 7 days, it's been 14+ days total
-      const sevenDaysAgo = subDays(now, 7)
+      const sevenDaysAgo = subDays(now, DIAS_PARA_CANCELAR)
 
       const expiredSubscriptions = await retry(
         () =>
           prisma.venueFeature.findMany({
             where: {
               suspendedAt: {
-                not: null, // Must be suspended
+                lt: sevenDaysAgo, // Suspended for 7+ days: a late 4th attempt used to suspend and cancel on the same night
               },
               gracePeriodEndsAt: {
                 lt: sevenDaysAgo, // Grace period ended more than 7 days ago (14+ days total)

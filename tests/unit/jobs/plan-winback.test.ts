@@ -32,7 +32,7 @@ const mockPrisma = prisma as unknown as {
 }
 
 const DIA = 86400000
-const FIN_DE_GRACIA = new Date(Date.now() - DIA)
+const FIN_DE_GRACIA = new Date(Date.now() - 3 * DIA)
 
 const vfRow = (overrides: Record<string, unknown> = {}) => ({
   id: 'vf1',
@@ -40,6 +40,7 @@ const vfRow = (overrides: Record<string, unknown> = {}) => ({
   venue: { slug: 'bar-slug' },
   stripeSubscriptionId: 'sub_1',
   gracePeriodEndsAt: FIN_DE_GRACIA,
+  suspendedAt: FIN_DE_GRACIA,
   ...overrides,
 })
 
@@ -107,16 +108,13 @@ describe('PlanWinbackJob.runNow', () => {
     expect(mockPrisma.venueFeature.update.mock.calls.map(([q]) => q.where.id)).toEqual(['vf2'])
   })
 
-  it.each([
-    ['sin gracia registrada (se perdió el primer aviso)', null],
-    ['la fecha límite ya pasó', new Date(Date.now() - 8 * DIA)],
-    ['la fecha límite es hoy: «antes del» un día que ya llegó', new Date(Date.now() - 7 * DIA + 8 * 3600000)],
-  ])('%s → sale sin fecha', async (_caso, gracePeriodEndsAt) => {
-    mockPrisma.venueFeature.findMany.mockResolvedValue([vfRow({ gracePeriodEndsAt })])
+  it('🔴 suspendida tarde (4.º intento, gracia vencida hace semanas) → la fecha es 7 días después de suspender, nunca una que ya pasó', async () => {
+    const suspendedAt = new Date(Date.now() - 3 * DIA)
+    mockPrisma.venueFeature.findMany.mockResolvedValue([vfRow({ gracePeriodEndsAt: new Date(Date.now() - 15 * DIA), suspendedAt })])
 
     await new PlanWinbackJob().runNow()
 
-    expect(sendSpy.mock.calls[0][1].cancelsAt).toBeNull()
+    expect(sendSpy.mock.calls[0][1].cancelsAt).toEqual(new Date(suspendedAt.getTime() + 7 * DIA))
   })
 
   // 1. NEW FEATURE TESTS

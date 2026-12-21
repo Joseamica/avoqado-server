@@ -11247,6 +11247,12 @@
         "sourceRef": "fc7ad7c84b91b22b4549d21a4786d3f3be045c83"
       }
     ],
+    "avoqado-web-dashboard:avoqado-server/src/services/access/ventanaDeAcceso.ts": [
+      {
+        "pagina": "dashboard/plan/cambiar-tarjeta-del-plan",
+        "sourceRef": "b3fe0a3c6ab2ad4b1f5832189a1f067b833553f9"
+      }
+    ],
     "avoqado-web-dashboard:avoqado-server/src/services/creditPacks/entregaDelFolio.ts": [
       {
         "pagina": "dashboard/pedidos-en-linea/vender-paquetes-en-la-tienda-en-linea",

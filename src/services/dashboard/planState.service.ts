@@ -724,7 +724,9 @@ async function estadoClasico(
   // Sin acceso (suspendido, o vencida la gracia de su prueba) tampoco: `applyRetentionOffer` pide un plan que lo dé y la rechazaría.
   const now = new Date()
   const inWindow = daAcceso(vf, now)
-  const retentionOfferEligible = Boolean(stripeSub && inWindow && meetsRetentionTenure(stripeSub.createdAt) && !stripeSub.hasActiveDiscount)
+  const retentionOfferEligible = Boolean(
+    stripeSub && inWindow && !debeUnCobro(stripeSub) && meetsRetentionTenure(stripeSub.createdAt) && !stripeSub.hasActiveDiscount,
+  )
 
   const tier = vf.feature.code === 'PLAN_PREMIUM' ? 'PREMIUM' : 'PRO'
   // Paid obligations first (CLASSIC → CONTRACT → COMP → NONE): "Tu plan" is what the owner pays for. A retired classic
@@ -948,8 +950,16 @@ const RETENTION_PAUSE_MONTHS = 2
  */
 const RETENTION_PAUSE_COOLDOWN_MONTHS = 12
 
+/** Con un cobro fallido no hay oferta para quedarse (founder, 21-dic: «que no puedan bypass el pago»): ni descuento ni meses sin cobro. */
+const debeUnCobro = (sub: { status: string }) => sub.status !== 'active' && sub.status !== 'trialing'
+const MENSAJE_PRIMERO_PAGA = 'Tienes un pago pendiente. Págalo en «Actualizar método de pago» y vuelve a intentarlo.'
+
 /** Why a PAUSE can't be applied now (the rules applyRetentionOffer enforces), or null when it can. Spanish, for the owner. */
-async function pauseBlocker(venueId: string, sub: { hasActiveDiscount: boolean; pausedUntil: Date | null }): Promise<string | null> {
+async function pauseBlocker(
+  venueId: string,
+  sub: { status: string; hasActiveDiscount: boolean; pausedUntil: Date | null },
+): Promise<string | null> {
+  if (debeUnCobro(sub)) return MENSAJE_PRIMERO_PAGA
   if (sub.hasActiveDiscount) return 'Ya tienes una oferta activa.'
   // 🔴 Codex N3: a running pause is never extended; asking again used to push it two more months, without limit.
   if (sub.pausedUntil) return `Tu cobranza ya está pausada hasta el ${sub.pausedUntil.toLocaleDateString('es-MX')}.`
@@ -1011,6 +1021,8 @@ export async function applyRetentionOffer(venueId: string, offer: RetentionOffer
   // Read the live subscription once to re-check eligibility server-side (tenure + active discount).
   // This is the authoritative gate — never trust the client's view of eligibility.
   const sub = await retrievePlanSubscription(subscriptionId)
+
+  if (debeUnCobro(sub)) throw new BadRequestError(MENSAJE_PRIMERO_PAGA)
 
   // Anti-abuse (both offers): refuse if the subscription already carries an active discount.
   if (sub.hasActiveDiscount) throw new BadRequestError('Ya tienes una oferta activa.')

@@ -21,6 +21,7 @@ keywords:
   - tarjeta vencida
   - plan suspendido
   - pagué con otra tarjeta y sigue fallando
+  - cuántos días tengo para pagar
   - no me deja cambiar la tarjeta
   - actualizar método de pago apagado
 ---
@@ -37,6 +38,7 @@ keywords:
 ## Problemas frecuentes
 
 - Si junto a tu plan dice «No pudimos cobrar tu plan…» o «Tu pago está pendiente…», el cobro del plan falló: toca *Actualizar método de pago* y paga la factura pendiente. Poner otra tarjeta sin pagar la factura no reactiva el plan.
-- Si *Reintentar Pago*, en *Facturas*, vuelve a fallar aunque ya pusiste otra tarjeta, no lo repitas: puede estar cobrando la tarjeta anterior. Paga la factura desde *Actualizar método de pago*.
+- Cuando falla el cobro sigues con tu plan 7 días (4 si acababa de terminar tu prueba gratis). Si no se paga, el plan se suspende y, 7 días después, se cancela. Pagando antes, vuelve solo.
+- La tarjeta con la que pagas la factura pendiente se queda para los siguientes cobros del plan.
 - *Actualizar método de pago* no sale en Gratis, en un plan de cortesía, en un negocio fundador ni junto a *Cancelar renovación*.
-- Agregar una tarjeta en la pestaña *Métodos de pago* o marcarla *Predeterminado* no siempre cambia la tarjeta del plan: el plan puede tener la suya. Para el plan, usa *Actualizar método de pago*.
+- Agregar una tarjeta en la pestaña *Métodos de pago* no cambia la del plan hasta que la marcas *Predeterminado*. Marcarla no paga lo pendiente: para eso usa *Actualizar método de pago*.

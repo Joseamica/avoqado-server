@@ -66,6 +66,7 @@ import {
   listPaymentMethods,
   detachPaymentMethod,
   setDefaultPaymentMethod,
+  usarLaPredeterminadaEnLasSuscripciones,
   createTrialSetupIntent,
 } from '../stripe.service'
 import { autorizarObligacionNueva } from '../access/autorizarObligacionNueva'
@@ -2908,6 +2909,7 @@ export async function setVenueDefaultPaymentMethod(
   }
 
   await setDefaultPaymentMethod(venue.stripeCustomerId, paymentMethodId)
+  await usarLaPredeterminadaEnLasSuscripciones(venue.stripeCustomerId)
 
   // Update venue record with the default payment method ID
   await prisma.venue.update({

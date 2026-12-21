@@ -505,13 +505,6 @@ describe('Subscription lifecycle plan emails', () => {
       expect(en.text).not.toContain('Retry')
     })
 
-    it('sin fecha límite conocida, no la inventa', async () => {
-      await emailService.sendPlanWinbackEmail('a@x.com', { ...base, locale: 'es', cancelsAt: null })
-      await emailService.sendPlanWinbackEmail('a@x.com', { ...base, locale: 'en', cancelsAt: null })
-      expect(spy.mock.calls[0][0].text).toContain('Paga la factura pendiente para no perderlo.')
-      expect(spy.mock.calls[1][0].text).toContain('Pay the outstanding invoice to keep it.')
-    })
-
     it('la fecha es la del día en México, no la de UTC', async () => {
       await emailService.sendPlanWinbackEmail('a@x.com', { ...base, locale: 'es', cancelsAt: new Date('2026-12-30T03:00:00Z') })
       expect(spy.mock.calls[0][0].text).toContain('29 de diciembre de 2026')

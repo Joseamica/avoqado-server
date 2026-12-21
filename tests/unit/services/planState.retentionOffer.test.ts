@@ -221,6 +221,16 @@ describe('🔴 N3: la pausa tiene tope', () => {
   })
 })
 
+// Founder, 21-dic: «que no puedan bypass el pago». Con un cobro fallido, en la gracia todavía hay acceso y se podía pedir la pausa.
+describe('con un cobro fallido no hay oferta para quedarse', () => {
+  it.each(['discount', 'pause'] as const)('🔴 «%s» con la suscripción past_due → la rechaza y no toca Stripe', async oferta => {
+    mockRetrievePlanSubscription.mockResolvedValue(subSummary({ status: 'past_due' }))
+    await expect(applyRetentionOffer(VENUE_ID, oferta)).rejects.toThrow('Tienes un pago pendiente')
+    expect(mockApplySubscriptionCoupon).not.toHaveBeenCalled()
+    expect(mockPauseSubscriptionCollection).not.toHaveBeenCalled()
+  })
+})
+
 // 🔴 Real defect (2026-09-27): when Stripe's period end was unknown, the cancellation email used the WIN-BACK
 // deadline as "you keep access until…" — a made-up date. Unknown stays unknown: the email gets null.
 describe('cancelPlan — the cancellation email never invents the access date', () => {

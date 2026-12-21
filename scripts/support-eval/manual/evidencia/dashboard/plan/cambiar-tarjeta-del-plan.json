@@ -193,14 +193,14 @@
       "linea": 537
     },
     {
-      "ruta": "Problema: Predeterminado sólo cambia la tarjeta del cliente",
+      "ruta": "Problema: Predeterminado cambia también la de las suscripciones",
       "archivo": "avoqado-server/src/services/stripe.service.ts",
-      "linea": 2133
+      "linea": 2652
     },
     {
       "ruta": "Problema: la del cliente va en invoice_settings",
       "archivo": "avoqado-server/src/services/stripe.service.ts",
-      "linea": 2134
+      "linea": 2639
     },
     {
       "ruta": "Problema: la suscripción del plan nace con su propia tarjeta",
@@ -223,9 +223,19 @@
       "linea": 323
     },
     {
-      "ruta": "Problema: Reintentar Pago cobra sin decir qué tarjeta (Stripe usa la de la suscripción)",
+      "ruta": "Problema: la tarjeta con la que paga se queda para el plan",
       "archivo": "avoqado-server/src/services/stripe.service.ts",
-      "linea": 2546
+      "linea": 2787
+    },
+    {
+      "ruta": "Problema: 7 días de gracia, 4 tras una prueba",
+      "archivo": "avoqado-server/src/services/stripe.service.ts",
+      "linea": 2665
+    },
+    {
+      "ruta": "Problema: 7 días suspendido y se cancela",
+      "archivo": "avoqado-server/src/services/access/ventanaDeAcceso.ts",
+      "linea": 30
     }
   ],
   "aparato": {
