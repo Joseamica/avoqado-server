@@ -7,6 +7,9 @@ import { listSubscriptionsSchema } from '@/routes/superadmin/subscription.schema
 const stamp = `d5${Date.now()}${process.pid}`
 const DIA = 86_400_000
 const ids = { org: '', venues: [] as string[], features: [] as string[] }
+// Con otro prefijo, para no mover las cuentas de las demás pruebas.
+const PREFIJO_RARO = `raro${Date.now()}`
+const RAROS = ['100% A_B', 'Wow! C\\D', '1000 AxB']
 const nombre = (n: string) => `${stamp} ${n}`
 
 async function sucursal(n: string, plan?: { precio: number; fin?: Date; suspendida?: boolean }, conMarca = false) {
@@ -41,6 +44,10 @@ beforeAll(async () => {
   await sucursal('Prueba', { precio: 500, fin: new Date(Date.now() + 3 * DIA) })
   await sucursal('Suspendida', { precio: 700, suspendida: true })
   await sucursal('ConMarcaSinPlan', undefined, true)
+  for (const [i, n] of RAROS.entries()) {
+    const v = await prisma.venue.create({ data: { name: `${PREFIJO_RARO} ${n}`, slug: `${PREFIJO_RARO}-${i}`, organizationId: ids.org } })
+    ids.venues.push(v.id)
+  }
   for (const n of ['SinA', 'SinB', 'SinC', 'SinD', 'SinE']) await sucursal(n)
 })
 
@@ -71,8 +78,17 @@ describe('Suscripciones: buscar, filtrar, ordenar y paginar', () => {
     const r = await getSubscriptionsForSuperadmin({ q: nombre('sine').toUpperCase(), page: 1, pageSize: 1 })
     expect(r).toMatchObject({ total: 1, items: [{ name: nombre('SinE'), state: 'none', mrr: 0 }] })
     expect((await getSubscriptionsForSuperadmin({ q: `${stamp}-plancaro`, page: 1, pageSize: 1 })).items.map(corto)).toEqual(['PlanCaro'])
-    // «%» y «_» son letras, no comodines.
-    expect((await getSubscriptionsForSuperadmin({ q: `${stamp}%`, page: 1, pageSize: 1 })).total).toBe(0)
+  })
+
+  it.each([
+    ['100%', 1],
+    ['100% A_B', 1],
+    ['100% AxB', 0],
+    ['Wow!', 1],
+    ['Wow! C\\D', 1],
+    ['100', 2],
+  ])('busca «%s» al pie de la letra: «%%», «_», «!» y «\\» no son comodines', async (texto, cuantas) => {
+    expect((await getSubscriptionsForSuperadmin({ q: `${PREFIJO_RARO} ${texto}`, page: 1, pageSize: 1 })).total).toBe(cuantas)
   })
 
   it('filtra por uno o varios estados; «Sin plan» junta a las que nunca tuvieron con la que trae la marca', async () => {
@@ -106,7 +122,7 @@ describe('Suscripciones: buscar, filtrar, ordenar y paginar', () => {
     try {
       const r = await getSubscriptionsForSuperadmin({ q: stamp, page: 1, pageSize: 50 })
       expect(r.total).toBe(11)
-      expect(r.items.map(corto)).toContain('Estrena')
+      expect(r.items.find(i => corto(i) === 'Estrena')).toMatchObject({ state: 'none' })
     } finally {
       espia.mockRestore()
       await prisma.venueFeature.deleteMany({ where: { venueId: id } })

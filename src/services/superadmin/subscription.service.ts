@@ -21,7 +21,6 @@ import {
 } from '@/services/planesLibres/planQueManda'
 import { sincronizarTierDelNegocio } from '@/services/planesLibres/contratoLocal.service'
 import { registrarAvisoDelDia } from '@/services/planesLibres/avisosDelPlan.service'
-import { escaparLike } from '@/services/shared/customerSearch'
 import { marcarEquipoPorRevisar, recortarTrasPlanClasico } from '@/services/planesLibres/vigilante.service'
 
 const stripe = new Stripe(process.env.STRIPE_SECRET_KEY || '')
@@ -288,7 +287,8 @@ const CON_PLAN = {
 
 const buscar = (q?: string): Prisma.VenueWhereInput => {
   if (!q) return {}
-  const contiene = { contains: escaparLike(q), mode: 'insensitive' } as const
+  // Prisma no escapa los comodines de ILIKE ni pone `ESCAPE`: vale la diagonal invertida, el escape por omisión de Postgres.
+  const contiene = { contains: q.replace(/[\\%_]/g, '\\$&'), mode: 'insensitive' } as const
   return { OR: [{ name: contiene }, { slug: contiene }] }
 }
 
@@ -392,7 +392,8 @@ export async function getSubscriptionsForSuperadmin(
       skip: saltar,
       take: pageSize - items.length,
     })) as unknown as VenueSubscriptionRow[]
-    items.push(...(await Promise.all(venues.map(v => mapVenueSubscription(v)))))
+    // Sin plan, como en la primera lectura: si lo estrenó en medio, no sale «Activa» dentro de «Sin plan» (Codex r2 #1).
+    items.push(...(await Promise.all(venues.map(v => mapVenueSubscription({ ...v, features: [] })))))
   }
   return { items, total: conPlan.length + sinPlan, page, pageSize }
 }
