@@ -15,9 +15,11 @@ const caso = (fullName: string, status = 'passed', mensaje = MSG) => ({
 const archivo = (ruta: string, casos: any[], extra: Record<string, unknown> = {}) => ({
   name: `${RAIZ}/${ruta}`,
   status: casos.some(c => c.status === 'failed') ? 'failed' : 'passed',
+  message: casos.flatMap(c => c.failureMessages ?? []).join('\n'),
   assertionResults: casos,
   ...extra,
 })
+const TODO = (ruta: string) => `${ruta} › (todo el archivo)`
 const salida = (...archivos: any[]) => ({ success: archivos.every(a => a.status === 'passed'), testResults: archivos })
 
 const VERDE = salida(archivo('tests/a.test.ts', [caso('A › falla'), caso('A › pasa')]))
@@ -61,7 +63,8 @@ describe('rojos ajenos: el veredicto', () => {
 
     it('un error real: falla también al repetirlo → ROJO', () => {
       const r = decidir({ corridas: una(ROJO_A), raiz: RAIZ, modo: 'push', repetir: () => otra(ROJO_A) })
-      expect(r).toMatchObject({ verde: false, final: [{ caso: 'tests/a.test.ts › A › falla', firma: FIRMA_A }] })
+      expect(r.verde).toBe(false)
+      expect(r.final).toContainEqual({ caso: 'tests/a.test.ts › A › falla', firma: FIRMA_A })
     })
 
     it('un caso que se SALTA en el segundo intento no cuenta como que pasó (Codex r1 #5 y #6)', () => {
@@ -73,7 +76,7 @@ describe('rojos ajenos: el veredicto', () => {
       const otro = salida(archivo('tests/a.test.ts', [caso('A › falla'), caso('A › otra', 'failed')]))
       const r = decidir({ corridas: una(ROJO_A), raiz: RAIZ, modo: 'push', repetir: () => otra(otro) })
       expect(r.verde).toBe(false)
-      expect(r.final.map((f: any) => f.caso)).toEqual(['tests/a.test.ts › A › otra'])
+      expect(r.final.map((f: any) => f.caso)).toContain('tests/a.test.ts › A › otra')
     })
 
     it('si el segundo intento se cae sin JSON, queda el rojo del primero', () => {
@@ -121,7 +124,10 @@ describe('rojos ajenos: el veredicto', () => {
   })
 
   describe('heredado de develop (sólo en un PR hacia develop)', () => {
-    const develop = (fallidos: Array<[string, string]>) => () => ({ corrida: 123, fallidos: new Map(fallidos) })
+    const develop = (fallidos: Array<[string, string]>) => () => ({
+      corrida: 123,
+      fallidos: new Map([...fallidos, ...fallidos.map(([c, f]): [string, string] => [TODO(c.split(' › ')[0]), f])]),
+    })
     const base = { raiz: RAIZ, modo: 'pr', repetir: () => otra(ROJO_A), archivosDelPr: () => new Set(['src/x.ts']) }
 
     it('el mismo caso falló IGUAL (misma firma) en develop → verde, marcado como heredado', () => {
@@ -203,6 +209,25 @@ describe('rojos ajenos: el veredicto', () => {
       expect(decidir({ ...base, corridas: una(noCorrio), repetir: () => otra(noCorrio), develop: dev }).verde).toBe(false)
     })
 
+    it('un error extra fuera de las pruebas (afterAll) cambia el archivo: no es heredado (Codex r3 #4)', () => {
+      const conAfterAll = salida(
+        archivo('tests/a.test.ts', [caso('A › falla', 'failed')], { message: `${MSG}\n● afterAll › la base no cerró` }),
+      )
+      const dev = () => ({
+        corrida: 1,
+        fallidos: new Map([
+          ['tests/a.test.ts › A › falla', FIRMA_A],
+          [TODO('tests/a.test.ts'), FIRMA_A],
+        ]),
+      })
+      expect(decidir({ ...base, corridas: una(conAfterAll), repetir: () => otra(conAfterAll), develop: dev }).verde).toBe(false)
+    })
+
+    it('un jest que terminó de forma anormal (134, 137) deja el rojo aunque su JSON traiga fallos (Codex r3 #4)', () => {
+      expect(decidir({ ...base, modo: 'push', corridas: una(ROJO_A, 134), repetir: nadaQueRepetir }).verde).toBe(false)
+      expect(decidir({ ...base, modo: 'push', corridas: una(ROJO_A), repetir: () => otra(VERDE, 137) }).verde).toBe(false)
+    })
+
     it('las guardias de arquitectura nunca se eximen (#7)', () => {
       const guardia = salida(archivo('tests/unit/architecture/x.test.ts', [caso('G › y', 'failed')]))
       const guardiaVerde = salida(archivo('tests/unit/architecture/x.test.ts', [caso('G › y')]))
@@ -224,11 +249,17 @@ describe('rojos ajenos: el veredicto', () => {
   })
 
   describe('la firma del fallo', () => {
-    it('las marcas de tiempo y la ruta de la máquina cambian entre corridas y la firma no', () => {
-      expect(firmaDe('Error: expected 1700000000 to be < 1699999999\n  at Object.<anonymous> (/a/tests/b.test.ts:10:2)')).toBe(
-        firmaDe('Error: expected 1800000000 to be < 1799999999\n  at Object.<anonymous> (/b/tests/b.test.ts:10:7)'),
+    it('fechas, ids y la ruta de la máquina cambian entre corridas y la firma no', () => {
+      expect(firmaDe('Error: venció 2026-12-20T10:00:00.000Z, orden cmabc0000000000000000000a\n  at x (/a/tests/b.test.ts:10:2)')).toBe(
+        firmaDe('Error: venció 2026-12-21T11:30:00.123Z, orden cmzzz9999999999999999999z\n  at x (/b/tests/b.test.ts:10:7)'),
       )
       expect(firmaDe(MSG.replace('/repo/', '/home/runner/work/x/'))).toBe(FIRMA_A)
+    })
+
+    it('otro monto es otro error, aunque tenga 5 cifras (Codex r3 #3)', () => {
+      const iva = (recibido: number) =>
+        `Error: expect(received).toBe(expected)\nExpected: 16000\nReceived: ${recibido}\n at x (/repo/tests/iva.test.ts:9:1)`
+      expect(firmaDe(iva(15000))).not.toBe(firmaDe(iva(30000)))
     })
 
     it('otro valor esperado o recibido es otro error (Codex r2 #2)', () => {

@@ -12,13 +12,15 @@
 const fs = require('node:fs')
 const path = require('node:path')
 const { spawnSync } = require('node:child_process')
+const { createHash } = require('node:crypto')
 
 const MAX_ARCHIVOS_A_REPETIR = 10
+const DEL_ARCHIVO = '(todo el archivo)'
 const NUNCA_SE_EXIME = /^tests\/unit\/architecture\// // las guardias son deterministas: si fallan, es del código
 
 /**
- * Identidad del fallo: el mensaje completo sin la pila, más el archivo:línea de la prueba donde truena. Sólo se iguala lo que cambia
- * de una corrida a otra sin cambiar el error: fechas ISO, ids (cuid/uuid) y números de 5 cifras o más (marcas de tiempo).
+ * Identidad del fallo: el mensaje COMPLETO sin la pila (con sus números: «esperaba 16000, recibió 30000» no es «… 15000»), más el
+ * archivo:línea de la prueba donde truena. Sólo se igualan fechas ISO e ids (cuid/uuid), que cambian en cada corrida.
  */
 function firmaDe(mensaje = '') {
   const lineas = String(mensaje)
@@ -33,9 +35,7 @@ function firmaDe(mensaje = '') {
     .replace(/\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(\.\d+)?Z?/g, '<fecha>')
     .replace(/\b[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\b/gi, '<id>')
     .replace(/\bc[a-z0-9]{24}\b/g, '<id>')
-    .replace(/\d{5,}/g, '#')
-    .slice(0, 2000)
-  return `${texto} @ ${sitio}`
+  return `${createHash('sha256').update(texto).digest('hex')} @ ${sitio}`
 }
 
 /** Lo que dice un JSON de Jest: casos que fallaron (con su firma), que pasaron, los que nunca se eximen y qué archivos corrieron. */
@@ -61,7 +61,10 @@ function leerResultado(json, raiz) {
       const caso = `${ruta} › (el archivo no corrió)`
       r.fallidos.set(caso, firmaDe(archivo.failureMessage || archivo.message))
       r.dudosos.add(caso)
-    }
+    } else if (archivo.status === 'failed') {
+      // El archivo entero también es un caso: un error fuera de las pruebas (afterAll, una promesa suelta) cambia su mensaje.
+      r.fallidos.set(`${ruta} › ${DEL_ARCHIVO}`, firmaDe(archivo.failureMessage || archivo.message))
+    } else if (archivo.status === 'passed') r.pasados.add(`${ruta} › ${DEL_ARCHIVO}`)
   }
   if (json.success === false && r.fallidos.size === 0) {
     r.fallidos.set('(jest) › success=false sin un archivo que falle', '')
@@ -71,6 +74,7 @@ function leerResultado(json, raiz) {
 }
 
 const archivoDe = caso => caso.split(' › ')[0]
+const deCasos = casos => casos.filter(c => !c.endsWith(` › ${DEL_ARCHIVO}`)).sort()
 const lista = mapa =>
   [...mapa].map(([caso, f]) => ({ caso, firma: f.eximible ? f.firma : null })).sort((a, b) => a.caso.localeCompare(b.caso))
 
@@ -91,6 +95,8 @@ function decidir({ corridas, raiz, modo, repetir, archivosDelPr = () => null, de
         motivo: `jest (grupo ${grupo}) no dejó un resultado completo (se cayó, se interrumpió o no arrancó)`,
         final: null,
       }
+    if (codigo !== 0 && codigo !== 1)
+      return { verde: false, motivo: `jest (grupo ${grupo}) terminó de forma anormal (código ${codigo})`, final: null }
     if (codigo !== 0 && r.fallidos.size === 0)
       return { verde: false, motivo: `jest (grupo ${grupo}) salió con ${codigo} sin ningún caso fallido`, final: null }
     if (codigo === 0 && r.fallidos.size > 0)
@@ -116,7 +122,10 @@ function decidir({ corridas, raiz, modo, repetir, archivosDelPr = () => null, de
       const otra = repetir(grupo, pedidos)
       const segundo = leerResultado(otra && otra.json, raiz)
       const concluyo =
-        segundo.valido && pedidos.every(a => segundo.archivos.has(a)) && (otra.codigo === 0) === (segundo.fallidos.size === 0)
+        segundo.valido &&
+        pedidos.every(a => segundo.archivos.has(a)) &&
+        [0, 1].includes(otra.codigo) &&
+        (otra.codigo === 0) === (segundo.fallidos.size === 0)
       if (!concluyo) {
         // La repetición no concluyó (o no corrió todos los archivos): nada de este grupo se exime, ni al azar ni heredado.
         for (const [caso, f] of deGrupo) final.set(caso, { ...f, eximible: false })
@@ -141,7 +150,7 @@ function decidir({ corridas, raiz, modo, repetir, archivosDelPr = () => null, de
   } else {
     for (const [caso, f] of final) final.set(caso, { ...f, eximible: false }) // sin repetir no hay segunda evidencia
   }
-  if (final.size === 0) return { verde: true, motivo: 'al azar: pasó al segundo intento', final: [], alAzar: alAzar.sort() }
+  if (final.size === 0) return { verde: true, motivo: 'al azar: pasó al segundo intento', final: [], alAzar: deCasos(alAzar) }
 
   if (modo === 'pr' && [...final.values()].every(f => f.eximible)) {
     const dev = develop()
@@ -151,12 +160,12 @@ function decidir({ corridas, raiz, modo, repetir, archivosDelPr = () => null, de
         verde: true,
         motivo: `rojo heredado de develop (corrida ${dev.corrida}): no es tuyo`,
         final: lista(final),
-        alAzar: alAzar.sort(),
-        heredado: [...final.keys()].sort(),
+        alAzar: deCasos(alAzar),
+        heredado: deCasos([...final.keys()]),
       }
     }
   }
-  return { verde: false, motivo: 'falla también al repetirla', final: lista(final), alAzar: alAzar.sort() }
+  return { verde: false, motivo: 'falla también al repetirla', final: lista(final), alAzar: deCasos(alAzar) }
 }
 
 // ---- Efectos (sólo en el CI) ----
@@ -190,8 +199,8 @@ function archivosDelCommitProbado() {
   const hayBase =
     git('cat-file', '-e', `${base}^{commit}`).status === 0 || git('fetch', '-q', '--no-tags', '--depth=1', 'origin', base).status === 0
   if (!hayBase) return null
-  const r = git('diff', '--name-only', '--no-renames', base, 'HEAD')
-  return r.status === 0 ? new Set(r.stdout.split('\n').filter(Boolean)) : null
+  const r = git('diff', '--name-only', '-z', '--no-renames', base, 'HEAD') // -z: rutas tal cual, sin comillas ni escapes
+  return r.status === 0 ? new Set(r.stdout.split('\0').filter(Boolean)) : null
 }
 
 /** La lista final de la corrida de develop (push) del commit `sha`, comprobada de punta a punta; null ante cualquier duda. */
