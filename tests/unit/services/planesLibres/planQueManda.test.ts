@@ -5,6 +5,7 @@ import {
   cobroEnCursoSiVencio,
   contratosNuevosQueMandan,
   estadoDelPlan,
+  estadosDelPlanPorLote,
   finDeCobertura,
   hayObligacionLocal,
   loQueVence,
@@ -682,6 +683,86 @@ describe('estadoDelPlan (ola E r4): lo que usa hoy y lo que autorizó pagar, de 
     expect(where.paraFecha.gte).toEqual(D('2027-01-11T00:00:00.000Z'))
     expect(where.paraFecha.lte).toEqual(D('2027-01-15T00:00:00.000Z'))
     expect(where.paraFecha.gte <= D('2027-01-14T00:00:00.000Z') && D('2027-01-14T00:00:00.000Z') <= where.paraFecha.lte).toBe(true)
+  })
+
+  // B4 T1b: el lote contesta IGUAL que el individual (una sola decisión, dos fuentes de datos) y con un número FIJO de lecturas.
+  describe('(B4 T1b) estadosDelPlanPorLote', () => {
+    const w = 'cvenue000000000000000000b'
+    const id = (n: number) => `chybrid000000000000000000${n}`
+    const dePorNegocio = <T extends { venueId: string }>(filas: T[]) => (a: { where?: { venueId?: string | { in: string[] } } }) => {
+      const x = a.where?.venueId
+      return filas.filter(f => (typeof x === 'string' ? f.venueId === x : Array.isArray(x?.in) ? x.in.includes(f.venueId) : true))
+    }
+    const montar = () => {
+      const periodoDe = (n: number, endsAt: Date) =>
+        periodo({
+          id: `cperiod000000000000000000${n}`,
+          stripeSubscriptionId: `sub_${n}`,
+          endsAt,
+          composition: [{ contractId: id(n), itemId: `si_${n}`, featureCodes: [], priceId: 'price_x', amount: '578.84' }],
+        })
+      const detalles: Record<string, ReturnType<typeof contratoPagado>> = {
+        [id(4)]: contratoPagado({ purchase: { status: 'CANCELLED', operations: [] } }),
+        [id(3)]: contratoPagado({ purchase: { status: 'COMPLETED', operations: [{ id: 'cop00000000000000000000001' }] } }),
+        [id(2)]: contratoPagado({ paidThrough: ENE_1 }),
+        [id(1)]: contratoPagado(),
+      }
+      const hibridos = [4, 3, 2, 1].map(n => hibrido({ id: id(n), stripeSubscriptionId: `sub_${n}` }))
+      const apuntes = [
+        { ...apunte({ estado: 'FALLO', purchaseId: 'cpurchase0000000000000001', updatedAt: D('2026-12-20T18:00:00.000Z') }), venueId: v },
+        { ...apunte({ id: 'capunte00000000000000002', estado: 'PENDIENTE' }), venueId: w },
+      ]
+      const avisos = [{ id: 'caviso00000000000000000001', venueId: v, paraFecha: D('2027-01-14T00:00:00.000Z'), createdAt: D('2027-01-14T07:00:00.000Z') }]
+      prismaMock.contratoLocal.findMany.mockResolvedValue([prueba({ venueId: w, endsAt: ENE_20 })])
+      prismaMock.hybridPaymentPeriod.findMany.mockResolvedValue([periodoDe(2, ENE_1), periodoDe(1, ENE_14)])
+      prismaMock.hybridContract.findMany.mockImplementation((async (a: { select?: Record<string, unknown>; where: { id?: { in: string[] } } }) =>
+        a.select?.purchase
+          ? Object.entries(detalles)
+              .filter(([k]) => a.where.id?.in?.includes(k))
+              .map(([k, d]) => ({ id: k, venueId: v, ...d }))
+          : hibridos) as never)
+      prismaMock.hybridContract.findFirst.mockImplementation((async (a: { where: { id: string } }) => detalles[a.where.id] ?? null) as never)
+      prismaMock.cobroAlVencer.findFirst.mockImplementation((async (a: never) => dePorNegocio(apuntes)(a)[0] ?? null) as never)
+      prismaMock.cobroAlVencer.findMany.mockImplementation((async (a: never) => dePorNegocio(apuntes)(a)) as never)
+      prismaMock.hybridPurchase.findFirst.mockResolvedValue({ acceptedAt: D('2026-12-20T18:00:00.000Z') } as never)
+      prismaMock.hybridPurchase.findMany.mockResolvedValue([
+        { id: 'cpurchase0000000000000001', venueId: v, acceptedAt: D('2026-12-20T18:00:00.000Z') },
+      ] as never)
+      prismaMock.avisoDelPlan.findFirst.mockImplementation((async (a: never) => (dePorNegocio(avisos)(a)[0] ? { id: avisos[0].id } : null)) as never)
+      prismaMock.avisoDelPlan.findMany.mockImplementation((async (a: never) => dePorNegocio(avisos)(a)) as never)
+    }
+
+    it('contesta lo mismo que estadoDelPlan de cada negocio, y con lecturas fijas (sin un findFirst por negocio)', async () => {
+      montar()
+      const individualV = await estadoDelPlan(v, ENE_15)
+      const individualW = await estadoDelPlan(w, ENE_15)
+      jest.clearAllMocks()
+      montar()
+      const { estados, completa, ilegibles } = await estadosDelPlanPorLote([v, w], ENE_15)
+      expect(completa).toBe(true)
+      expect(ilegibles.size).toBe(0)
+      expect(estados.get(v)).toEqual(individualV)
+      expect(estados.get(w)).toEqual(individualW)
+      expect(estados.get(v)?.obligacion).toMatchObject({ tipo: 'SUSCRIPCION', id: id(1), estado: 'FALLO' })
+      expect(estados.get(v)?.porCortar).toBe('sub_2')
+      expect(estados.get(w)?.obligacion).toMatchObject({ tipo: 'APUNTE', estado: 'AL_DIA' })
+      // Lecturas del lote: una por tabla, sin importar cuántos negocios (ninguna consulta «de a uno»).
+      expect(prismaMock.hybridContract.findFirst).not.toHaveBeenCalled()
+      expect(prismaMock.cobroAlVencer.findFirst).not.toHaveBeenCalled()
+      expect(prismaMock.hybridPurchase.findFirst).not.toHaveBeenCalled()
+      expect(prismaMock.avisoDelPlan.findFirst).not.toHaveBeenCalled()
+      expect(prismaMock.hybridContract.findMany).toHaveBeenCalledTimes(2)
+      expect(prismaMock.cobroAlVencer.findMany).toHaveBeenCalledTimes(1)
+      expect(prismaMock.hybridPurchase.findMany).toHaveBeenCalledTimes(1)
+      expect(prismaMock.avisoDelPlan.findMany).toHaveBeenCalledTimes(1)
+    })
+
+    it('un lote vacío no lee nada', async () => {
+      const r = await estadosDelPlanPorLote([], ENE_15)
+      expect(r.estados.size).toBe(0)
+      expect(r.completa).toBe(true)
+      expect(prismaMock.contratoLocal.findMany).not.toHaveBeenCalled()
+    })
   })
 
   it('(ola r5, A) una compra sin pagar, o cancelada en sus 3 días («Quitar tarjeta»), no es la suscripción que cobra: manda el apunte', async () => {
