@@ -64,7 +64,7 @@ import * as orderNumber from '@/services/online-ordering/orderNumber'
 import { pickOrderNumber } from '@/services/online-ordering/order.service'
 import { ajustarSalidas } from '@/services/online-ordering/salida/ajustarSalidas'
 import type { ReadCandidates } from '@/services/online-ordering/types'
-import { cruzar } from '@tests/__helpers__/candadosDePostgres'
+import { aTiempo, aparcarLaSiguienteTransaccion, cruzar, enEspera } from '@tests/__helpers__/candadosDePostgres'
 import { ADMITE_SALIDAS, H, a, abierta, mundoDeSalida } from './salida.mundo'
 
 jest.setTimeout(120_000)
@@ -92,7 +92,23 @@ describe('Shake al salir: ajustarSalidas (integración, base real)', () => {
   const cobrar = (orderId: string, centavos = 10_000) =>
     payCashOrder(m.venueId, orderId, { amount: centavos, tip: 0, staffId: m.staffId!, idempotencyKey: randomUUID() })
   const cancelar = (s: Sesion) => cancelClassSession(m.venueId, s.id)
-  const pasada = (hora: string | Date, leer?: ReadCandidates) => ajustarSalidas(() => (typeof hora === 'string' ? a(hora) : hora), leer)
+  /** Lo que una pasada puede cambiar de los pedidos de ESTE negocio: cerrarlos o mover su plazo. */
+  const huellas = async () => {
+    const { venueId } = m
+    const guardados = await prisma.onlineOrderGuardado.findMany({ where: { venueId }, take: 500 })
+    const folios = await prisma.onlineOrder.findMany({ where: { venueId }, take: 500 })
+    return new Map([
+      ...guardados.map(g => [g.id, `${g.status === 'CANCELADO'} ${g.valeHasta.toISOString()}`] as const),
+      ...folios.map(f => [f.id, `${f.status === 'EXPIRED'} ${f.acceptDeadlineAt.toISOString()}`] as const),
+    ])
+  }
+  /** Una pasada; devuelve cuántos cambió de los de este negocio (recorre todos: los restos de otra suite no cuentan aquí). */
+  const pasada = async (hora: string | Date, leer?: ReadCandidates) => {
+    const antes = await huellas()
+    await ajustarSalidas(() => (typeof hora === 'string' ? a(hora) : hora), leer)
+    const despues = await huellas()
+    return [...antes].filter(([id, huella]) => despues.get(id) !== huella).length
+  }
   const guardadoDe = (id: string) => prisma.onlineOrderGuardado.findUniqueOrThrow({ where: { id } })
   const folioDe = (orderId: string) =>
     prisma.onlineOrder.findUniqueOrThrow({ where: { orderId }, include: { order: { include: { payments: true } } } })
@@ -100,15 +116,27 @@ describe('Shake al salir: ajustarSalidas (integración, base real)', () => {
     const l = await listFolios({ venueId: m.venueId, alLlegar: {}, now: a(hora) })
     return { vivos: l.alLlegar!.filter(g => !g.desenlace).map(g => g.guardadoId), porPagar: l.toPay.map(o => o.orderId) }
   }
-  /** Lo que pasa justo después de la lectura número `n` de la pasada y antes de tocar lo que trajo. */
-  const trasLeer = (n: number, cambio: () => Promise<unknown>): ReadCandidates => {
-    let lecturas = 0
+  /** Lo que pasa justo después de leer la página que trae a ese guardado, o al folio de esa cuenta, y antes de tocarla. */
+  const trasLeer = (id: string, cambio: () => Promise<unknown>): ReadCandidates => {
     return async read => {
       const leido = await read()
-      if (++lecturas === n) await cambio()
+      if (filasDe(leido).some(f => f.id === id || f.orderId === id)) await cambio()
       return leido
     }
   }
+  const filasDe = (leido: unknown) => (leido as { filas: Array<{ id: string; orderId?: string; venueId: string }> }).filas
+  const bitacora = (g: { id: string }) =>
+    prisma.activityLog.findMany({
+      where: { venueId: m.venueId, entityId: g.id },
+      select: { action: true, entity: true, staffId: true, data: true },
+      take: 5,
+    })
+  const cierre = (g: { folio: string }, motivo: string) => ({
+    action: 'ONLINE_ORDER_CANCELLED_CLASS',
+    entity: 'OnlineOrderGuardado',
+    staffId: null,
+    data: { folio: g.folio, motivo },
+  })
 
   beforeAll(async () => {
     await m.ponerTienda()
@@ -137,12 +165,7 @@ describe('Shake al salir: ajustarSalidas (integración, base real)', () => {
       expect(await pasada('06:00')).toBe(2)
       for (const g of cerrados) {
         expect(await guardadoDe(g.id)).toMatchObject({ status: 'CANCELADO', cerradoAt: a('06:00'), desenlaceDeCierre: null, orderId: null })
-        expect(
-          await prisma.activityLog.findMany({
-            where: { venueId: m.venueId, entityId: g.id },
-            select: { action: true, entity: true, staffId: true, data: true },
-          }),
-        ).toEqual([{ action: 'ONLINE_ORDER_CANCELLED_CLASS', entity: 'OnlineOrderGuardado', staffId: null, data: { folio: g.folio } }])
+        expect(await bitacora(g)).toEqual([cierre(g, 'CLASE_CANCELADA')])
       }
       expect((await enLaCaja('06:01')).vivos).toEqual([sigue.id])
       expect(await yaLlego({ venueId: m.venueId, guardadoId: cerrados[0].id, staffId: m.staffId!, now: a('07:35') })).toEqual({
@@ -165,13 +188,14 @@ describe('Shake al salir: ajustarSalidas (integración, base real)', () => {
       })
 
       it('🔴 no lo corrige → CANCELADO desde 60 min antes de empezar, no antes; si faltan menos o ya empezó, de inmediato', async () => {
-        const [aTiempo, yaEmpezo] = [await pedido(), await pedido(await clase(a('06:30')))]
+        const [temprano, yaEmpezo] = [await pedido(), await pedido(await clase(a('06:30')))]
         await m.ajustar(SIN_ESA_HORA)
         expect(await pasada('06:59')).toBe(1)
         expect(await guardadoDe(yaEmpezo.id)).toMatchObject({ status: 'CANCELADO', cerradoAt: a('06:59') })
-        expect(await guardadoDe(aTiempo.id)).toEqual(aTiempo)
+        expect(await guardadoDe(temprano.id)).toEqual(temprano)
         expect(await pasada('07:00')).toBe(1)
-        expect(await guardadoDe(aTiempo.id)).toMatchObject({ status: 'CANCELADO', cerradoAt: a('07:00') })
+        expect(await guardadoDe(temprano.id)).toMatchObject({ status: 'CANCELADO', cerradoAt: a('07:00') })
+        expect(await bitacora(temprano)).toEqual([cierre(temprano, 'SIN_BARRA')])
       })
 
       it('🔴 el estudio la mueve a una hora sin barra y la regresa → sigue vivo', async () => {
@@ -194,7 +218,7 @@ describe('Shake al salir: ajustarSalidas (integración, base real)', () => {
       it('lo corrige entre leer y tocar → no se cancela', async () => {
         const g = await pedido()
         await m.ajustar(SIN_ESA_HORA)
-        const corrige = trasLeer(1, () => m.ajustar(ADMITE_SALIDAS))
+        const corrige = trasLeer(g.id, () => m.ajustar(ADMITE_SALIDAS))
         expect(await pasada('07:30', corrige)).toBe(0)
         expect(await guardadoDe(g.id)).toEqual(g)
       })
@@ -340,23 +364,48 @@ describe('Shake al salir: ajustarSalidas (integración, base real)', () => {
     /** El candado de la orden (`lockExistingOrderForPayment`): Postgres sólo guarda el principio de la consulta. */
     const ORDEN = /WITH RECURSIVE input/
 
-    it('cancelan la clase mientras la caja cobra: con plazo todavía, o ya vencido, queda pagado', async () => {
-      for (const hora of ['08:10', '09:31']) {
-        const sesion = await clase(a('08:00'))
-        const { orderId } = await folio(sesion)
-        const cobro = () => cobrar(orderId)
-        const trabajo = async () => {
-          await cancelar(sesion)
-          return pasada(hora)
-        }
-        if (hora === '08:10') await Promise.all([cobro(), trabajo()])
-        else expect((await cruzar(prisma, cobro, trabajo, ORDEN))[1]).toBe(0)
+    describe('cancelan la clase mientras la caja cobra → queda pagado', () => {
+      const queda = async (orderId: string, hora: string) => {
         await enLaCaja(hora)
         expect(await folioDe(orderId)).toMatchObject({
           status: 'ACCEPTED',
           order: { paymentStatus: 'PAID', payments: [{ status: 'COMPLETED' }] },
         })
       }
+
+      it('con plazo todavía (8:10): con el cobro a medias, el trabajo recorre el plazo sin esperarlo y sin cerrar nada', async () => {
+        const sesion = await clase(a('08:00'))
+        const { orderId } = await folio(sesion)
+        const aMedias = aparcarLaSiguienteTransaccion(prisma)
+        const cobro = enEspera(cobrar(orderId))
+        try {
+          await aTiempo(aMedias.pid, 15_000, 'el cobro no llegó a su commit')
+          await cancelar(sesion)
+          expect(await aTiempo(pasada('08:10'), 15_000, 'la pasada se quedó esperando al cobro')).toBe(1)
+          expect(await folioDe(orderId)).toMatchObject({
+            status: 'PENDING_ACCEPTANCE',
+            acceptDeadlineAt: a('08:25'),
+            order: { payments: [] },
+          })
+        } finally {
+          aMedias.soltar()
+          aMedias.restaurar()
+          await Promise.allSettled([cobro])
+        }
+        await cobro
+        await queda(orderId, '08:10')
+      })
+
+      it('con el plazo ya vencido (9:31): el trabajo iba a vencerlo, espera al cobro y lo deja', async () => {
+        const sesion = await clase(a('08:00'))
+        const { orderId } = await folio(sesion)
+        const trabajo = async () => {
+          await cancelar(sesion)
+          return pasada('09:31')
+        }
+        expect((await cruzar(prisma, () => cobrar(orderId), trabajo, ORDEN))[1]).toBe(0)
+        await queda(orderId, '09:31')
+      })
     })
 
     it('vence primero y el cobro espera: el cobro se rechaza y no queda dinero en un folio vencido', async () => {
@@ -384,7 +433,7 @@ describe('Shake al salir: ajustarSalidas (integración, base real)', () => {
       expect(
         await pasada(
           '07:30',
-          trasLeer(1, () => Promise.all([enPie(), reservaEnPie()])),
+          trasLeer(deLaCancelada.id, () => Promise.all([enPie(), reservaEnPie()])),
         ),
       ).toBe(0)
       expect(await guardadoDe(deLaCancelada.id)).toMatchObject({ status: 'GUARDADO', valeHasta: TECHO })
@@ -394,17 +443,16 @@ describe('Shake al salir: ajustarSalidas (integración, base real)', () => {
       expect(
         await pasada(
           '21:01',
-          trasLeer(1, () => mover(cerrada, a('08:00', 1))),
+          trasLeer(deLaCerrada.id, () => mover(cerrada, a('08:00', 1))),
         ),
       ).toBe(0)
       expect(await guardadoDe(deLaCerrada.id)).toMatchObject({ status: 'GUARDADO', valeHasta: TECHO })
 
-      // Los folios se leen después de los guardados.
       const { orderId } = await folio(conFolio)
       expect(
         await pasada(
           '09:31',
-          trasLeer(2, () => mover(conFolio, a('18:00'))),
+          trasLeer(orderId, () => mover(conFolio, a('18:00'))),
         ),
       ).toBe(0)
       expect(await folioDe(orderId)).toMatchObject({ status: 'PENDING_ACCEPTANCE', order: { status: 'PENDING' } })
@@ -436,16 +484,7 @@ describe('Shake al salir: ajustarSalidas (integración, base real)', () => {
   })
 
   describe('el recorrido', () => {
-    const contando = () => {
-      let lecturas = 0
-      const leer: ReadCandidates = read => {
-        lecturas++
-        return read()
-      }
-      return { leer, lecturas: () => lecturas }
-    }
-
-    it('🔴 250 guardados: tres páginas y ninguno sin revisar; otra pasada sin cambios no escribe nada', async () => {
+    it('🔴 250 guardados: a lo más 100 por página, cada uno revisado una vez; otra pasada sin cambios no escribe nada', async () => {
       const g = await pedido(undefined, a('10:00'))
       await prisma.onlineOrderGuardado.deleteMany({ where: { venueId: m.venueId } })
       await prisma.onlineOrderGuardado.createMany({
@@ -458,18 +497,24 @@ describe('Shake al salir: ajustarSalidas (integración, base real)', () => {
           idempotencyKey: `${g.idempotencyKey}-${i}`,
         })),
       })
-      const primera = contando()
-      expect(await pasada('07:00', primera.leer)).toBe(250)
-      const alargados = { venueId: m.venueId, valeHasta: TECHO }
-      expect(await prisma.onlineOrderGuardado.count({ where: alargados })).toBe(250)
+      expect(await pasada('07:00')).toBe(250)
+      const alargados = () =>
+        prisma.onlineOrderGuardado.findMany({ where: { venueId: m.venueId, valeHasta: TECHO }, orderBy: { id: 'asc' }, take: 251 })
+      const antes = await alargados()
+      expect(antes).toHaveLength(250)
 
-      const segunda = contando()
-      const transacciones = jest.spyOn(prisma, '$transaction')
-      expect(await pasada('07:00', segunda.leer)).toBe(0)
-      expect(transacciones).not.toHaveBeenCalled()
-      transacciones.mockRestore()
-      // Tres páginas de guardados y una de folios.
-      expect(segunda.lecturas()).toBe(4)
+      const paginas: Array<{ total: number; mias: string[] }> = []
+      const leer: ReadCandidates = async read => {
+        const leido = await read()
+        const filas = filasDe(leido)
+        paginas.push({ total: filas.length, mias: filas.filter(f => f.venueId === m.venueId).map(f => f.id) })
+        return leido
+      }
+      expect(await pasada('07:00', leer)).toBe(0)
+      expect(paginas.flatMap(p => p.mias).sort()).toEqual(antes.map(x => x.id).sort())
+      expect(paginas.filter(p => p.mias.length > 0).length).toBeGreaterThanOrEqual(3)
+      expect(Math.max(...paginas.map(p => p.total))).toBeLessThanOrEqual(100)
+      expect(await alargados()).toEqual(antes) // con su `updatedAt`
     })
 
     it('uno que truena no detiene a los demás: el de un negocio con la zona rota se registra y los otros se ajustan', async () => {
@@ -490,8 +535,8 @@ describe('Shake al salir: ajustarSalidas (integración, base real)', () => {
         expect(await pasada('07:30')).toBe(1)
         expect((await guardadoDe(g.id)).status).toBe('CANCELADO')
         expect(await guardadoDe(roto.id)).toMatchObject({ status: 'GUARDADO', valeHasta: a('09:00') })
-        expect(logger.error).toHaveBeenCalledTimes(1)
-        expect(logger.error).toHaveBeenCalledWith(expect.any(String), expect.objectContaining({ id: roto.id, venueId: m.otroVenueId }))
+        const errores = jest.mocked(logger.error).mock.calls.map(c => c[1] as unknown as { id: string; venueId: string })
+        expect(errores.filter(e => [m.venueId, m.otroVenueId].includes(e.venueId)).map(e => e.id)).toEqual([roto.id])
         expect(await pasada('09:31')).toBe(1)
         expect((await folioDe(f.orderId)).status).toBe('EXPIRED')
       } finally {

@@ -55,7 +55,7 @@ import { issueRefund } from '@/services/dashboard/refund.dashboard.service'
 import { payCashOrder } from '@/services/mobile/order.mobile.service'
 import { cancelarDesdeSeguimiento, seguimientoPorToken } from '@/services/online-ordering/alLlegar/cancelar.service'
 import { yaLlego } from '@/services/online-ordering/alLlegar/yaLlego.service'
-import { leerPedidosVencidos, listFolios } from '@/services/online-ordering/folios.service'
+import { leerPedidosVencidos, listFolios, type CandidatoAVencer, type CursorDeVencer } from '@/services/online-ordering/folios.service'
 import { getInboxOrder } from '@/services/online-ordering/inbox.service'
 import * as orderService from '@/services/online-ordering/order.service'
 import { ADMITE_SALIDAS, a, mundoDeSalida } from './salida.mundo'
@@ -85,6 +85,18 @@ describe('Shake al salir: en la caja (integración, base real)', () => {
   const caja = (now: Date, q?: string) => listFolios({ venueId: m.venueId, alLlegar: { q }, now })
   const guardadoEn = async (now: Date, id: string) => (await caja(now)).alLlegar?.find(g => g.guardadoId === id)
   const porPagar = async (now: Date, orderId?: string) => (await caja(now)).toPay.find(o => o.orderId === orderId)
+  /** Los folios de este negocio que el vencedor de hoy leería a esa hora, en todas sus páginas. */
+  const vencidos = async (now: Date) => {
+    const mios: string[] = []
+    let despues: CursorDeVencer | null = null
+    for (;;) {
+      const pagina: CandidatoAVencer[] = await leerPedidosVencidos(now, despues)
+      if (pagina.length === 0) return mios
+      mios.push(...pagina.filter(v => v.venueId === m.venueId).map(v => v.orderId))
+      const ultimo = pagina[pagina.length - 1]
+      despues = { at: ultimo.acceptDeadlineAt, id: ultimo.id }
+    }
+  }
   /** Un producto de $100 que sólo se vende en esas fechas. */
   const conMenu = async (nombre: string, fechas: Pick<Prisma.MenuUncheckedCreateInput, 'startDate' | 'endDate'>) => {
     const id = await m.bebida(nombre)
@@ -102,6 +114,7 @@ describe('Shake al salir: en la caja (integración, base real)', () => {
   })
   beforeEach(async () => {
     await prisma.onlineOrderGuardado.deleteMany({ where: { venueId: m.venueId } })
+    await prisma.onlineOrder.deleteMany({ where: { venueId: m.venueId, status: 'PENDING_ACCEPTANCE' } })
   })
 
   describe('«Ya llegó»', () => {
@@ -236,9 +249,7 @@ describe('Shake al salir: en la caja (integración, base real)', () => {
       await mover(sesion, a('18:00'))
       expect(await folioDe(orderId)).toMatchObject({ acceptDeadlineAt: a('09:30') })
 
-      const vencidos = (await leerPedidosVencidos(a('12:00'), null)).map(v => v.orderId)
-      expect(vencidos).toContain(deHoy.orderId)
-      expect(vencidos).not.toContain(orderId)
+      expect(await vencidos(a('12:00'))).toEqual([deHoy.orderId])
       const nuevo = { acceptDeadlineAt: a('19:30').toISOString(), salida: A_LAS_7 }
       expect(await porPagar(a('12:00'), orderId)).toMatchObject(nuevo)
       expect(await getInboxOrder({ venueId: m.venueId, orderId: orderId!, now: a('12:00') })).toMatchObject(nuevo)

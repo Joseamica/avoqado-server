@@ -5,6 +5,7 @@ import prisma from '@/utils/prismaClient'
 import { shouldRetryDbConnectionError } from '@/utils/retry'
 import { withDeadlockRetry } from '@/utils/serializableRetry'
 import { utcTs } from '@/utils/sqlDates'
+import { cancelarTomadoEnTx } from '../alLlegar/cancelar.service'
 import { tomarGuardado } from '../alLlegar/tomarGuardado'
 import { guardadoVivo } from '../alLlegar/vivo'
 import { EXPIRY_BATCH_SIZE, SALIDA_SIN_BARRA_CIERRA_MIN, SALIDA_TECHO_MIN_HORAS, SALIDA_VIGENCIA_HORAS } from '../constants'
@@ -91,18 +92,17 @@ const leerGuardados = (now: Date, despues: CursorDeVencer | null) => prisma.$que
     ORDER BY "valeHasta" ASC, id ASC
     LIMIT ${EXPIRY_BATCH_SIZE}`
 
+/** Cancelarlo, con el porqué para la bitácora, o moverle el plazo. */
+type Cambio = { motivo: 'CLASE_CANCELADA' | 'SIN_BARRA' } | { valeHasta: Date }
+
 /**
  * Lo que le toca a un guardado vivo: sin clase en pie, CANCELADO; con clase pero sin barra a esa hora, espera a que corrijan el horario o la
  * clase, y si a SALIDA_SIN_BARRA_CIERRA_MIN de empezar sigue igual, CANCELADO; ya cerró la barra de ese día, no vale después de ahora (queda
  * VENCIDO y nunca se renueva); si la clase sigue y a su techo le queda poco, se alarga. `null`: nada.
  */
-function cambioDelGuardado(
-  valeHasta: Date,
-  hoy: PlazosDeSalida | undefined,
-  now: Date,
-): Pick<Prisma.OnlineOrderGuardadoUpdateInput, 'status' | 'cerradoAt' | 'valeHasta'> | null {
-  const yaNoAlcanza = hoy?.sinBarra && hoy.empieza.getTime() - now.getTime() <= SALIDA_SIN_BARRA_CIERRA_MIN * 60_000
-  if (!hoy || yaNoAlcanza) return { status: 'CANCELADO', cerradoAt: now }
+function cambioDelGuardado(valeHasta: Date, hoy: PlazosDeSalida | undefined, now: Date): Cambio | null {
+  if (!hoy) return { motivo: 'CLASE_CANCELADA' }
+  if (hoy.sinBarra && hoy.empieza.getTime() - now.getTime() <= SALIDA_SIN_BARRA_CIERRA_MIN * 60_000) return { motivo: 'SIN_BARRA' }
   if (hoy.cierre <= now) return { valeHasta: now }
   const techo = new Date(hoy.salida.getTime() + SALIDA_VIGENCIA_HORAS * 3_600_000)
   const queda = valeHasta.getTime() - now.getTime()
@@ -119,19 +119,10 @@ async function ajustarGuardado(fila: GuardadoVivo, hoy: PlazosDeSalida | undefin
       if (!g || !guardadoVivo(g, now)) return false
       const cambio = cambioDelGuardado(g.valeHasta, (await plazosDeSalida(tx, [g])).get(g.id), now)
       if (!cambio) return false
-      await tx.onlineOrderGuardado.update({ where: { id: g.id }, data: cambio })
-      if (cambio.status) {
-        await tx.activityLog.create({
-          data: {
-            action: 'ONLINE_ORDER_CANCELLED_CLASS',
-            entity: 'OnlineOrderGuardado',
-            entityId: g.id,
-            staffId: null,
-            venueId: g.venueId,
-            data: { folio: g.folio },
-          },
-        })
-      }
+      if ('motivo' in cambio) {
+        const action = 'ONLINE_ORDER_CANCELLED_CLASS'
+        await cancelarTomadoEnTx(tx, g, { status: 'CANCELADO', ahora: now, action, staffId: null, data: cambio })
+      } else await tx.onlineOrderGuardado.update({ where: { id: g.id }, data: cambio })
       return true
     },
     { etiqueta: 'ajustarSalidas', ...ORDER_LOCK_WAIT_BUDGET },

@@ -8,7 +8,7 @@
  * - `seguimientoPorToken` y `cancelarDesdeSeguimiento`: las rutas públicas de hoy (`GET /orders/:token`, `POST …/cancel`) miran
  *   primero la cuenta (lo de hoy) y, si no hay, el guardado. Si el guardado ya llegó, vuelven a la cuenta: nunca un 404 en medio.
  */
-import type { OnlineOrderGuardado } from '@prisma/client'
+import type { OnlineOrderGuardado, Prisma } from '@prisma/client'
 import { NotFoundError } from '@/errors/AppError'
 import { ORDER_LOCK_WAIT_BUDGET } from '@/services/shared/paymentShiftClaim'
 import prisma from '@/utils/prismaClient'
@@ -30,6 +30,31 @@ export interface CancelarGuardadoResultado {
 }
 
 const noEncontrado = () => new NotFoundError('Pedido guardado no encontrado', 'GUARDADO_NOT_FOUND')
+
+/** Cancela un guardado vivo, YA tomado por quien llama (`tomarGuardado`), con su bitácora en la misma transacción. */
+export async function cancelarTomadoEnTx(
+  tx: Prisma.TransactionClient,
+  g: OnlineOrderGuardado,
+  c: {
+    status: 'CANCELADO' | 'CANCELADO_POR_CLIENTA'
+    ahora: Date
+    action: 'ONLINE_ORDER_CANCELLED_BY_CUSTOMER' | 'ONLINE_ORDER_CANCELLED_BY_STAFF' | 'ONLINE_ORDER_CANCELLED_CLASS'
+    staffId: string | null
+    data: Prisma.InputJsonObject
+  },
+): Promise<void> {
+  await tx.onlineOrderGuardado.update({ where: { id: g.id }, data: { status: c.status, cerradoAt: c.ahora } })
+  await tx.activityLog.create({
+    data: {
+      action: c.action,
+      entity: 'OnlineOrderGuardado',
+      entityId: g.id,
+      staffId: c.staffId,
+      venueId: g.venueId,
+      data: { folio: g.folio, ...c.data },
+    },
+  })
+}
 
 export async function cancelarGuardado(p: {
   venueId: string
@@ -63,17 +88,13 @@ export async function cancelarGuardado(p: {
 
       const status = p.por === 'CLIENTA' ? ('CANCELADO_POR_CLIENTA' as const) : ('CANCELADO' as const)
       const pin = p.autorizacion?.requerido ? { autorizadoPor: await exigirPinDeOperacionEnTx(tx, venueId, p.autorizacion) } : {}
-      await tx.onlineOrderGuardado.update({ where: { id: g.id }, data: { status, cerradoAt: ahora } })
-      await tx.activityLog.create({
-        data: {
-          action: p.por === 'CLIENTA' ? 'ONLINE_ORDER_CANCELLED_BY_CUSTOMER' : 'ONLINE_ORDER_CANCELLED_BY_STAFF',
-          entity: 'OnlineOrderGuardado',
-          entityId: g.id,
-          // La clienta nunca es una persona del negocio, aunque quien llama pase un staffId.
-          staffId: p.por === 'CLIENTA' ? null : p.staffId,
-          venueId,
-          data: { folio: g.folio, por: p.por, ...p.procedencia, ...pin },
-        },
+      await cancelarTomadoEnTx(tx, g, {
+        status,
+        ahora,
+        action: p.por === 'CLIENTA' ? 'ONLINE_ORDER_CANCELLED_BY_CUSTOMER' : 'ONLINE_ORDER_CANCELLED_BY_STAFF',
+        // La clienta nunca es una persona del negocio, aunque quien llama pase un staffId.
+        staffId: p.por === 'CLIENTA' ? null : p.staffId,
+        data: { por: p.por, ...p.procedencia, ...pin },
       })
       return { r: { outcome: status } as CancelarGuardadoResultado, escribio: true }
     },
