@@ -426,14 +426,20 @@ describe('Discount Engine Service', () => {
 
       expect(await getCustomerDiscounts('venue-123', 'customer-123')).toHaveLength(0)
       const [sql, ...valores] = prismaMock.$queryRaw.mock.calls[0]
+      const armada = Prisma.sql(sql as unknown as string[], ...valores)
       // Una por venta y sin las anuladas: el conteo real lo prueba la integración contra PostgreSQL.
-      expect(sql.join('?')).toMatch(/count\(DISTINCT o\.id\)[\s\S]*NOT IN \('CANCELLED', 'DELETED'\)/)
+      expect(armada.sql).toMatch(/count\(DISTINCT o\.id\)[\s\S]*NOT IN \('CANCELLED', 'DELETED'\)/)
+      // Una aplicación, importes por producto (founder, 21-dic-2026, «T-S»): sus cuentas sin separar y, aparte, las aplicaciones
+      // separadas cuya beneficiaria congelada es ella.
       // D13-B (Codex de publicación r8 #3): también la constancia de la cortesía sin tope de Mesas (negocio, actor y texto por descuento).
       // Codex r12 / CI R5': la constancia se busca desde las del negocio (una lista de textos), no una por cuenta × descuento.
-      expect(valores).toEqual([
+      expect(armada.values).toEqual([
         ['discount-1'],
         'customer-123',
         'venue-123',
+        'customer-123',
+        'venue-123',
+        ['discount-1'],
         'venue-123',
         'pos-mesas',
         ['POST /mobile/discounts/discount-1/cortesia-de-mesa'],

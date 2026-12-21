@@ -866,18 +866,19 @@ export async function recordCouponRedemption(venueId: string, couponId: string, 
 
       // Una aplicación, importes por producto (founder, 21-dic-2026, «T-S»): docs/superpowers/specs/2026-12-20-separar-cuenta-un-solo-camino-design.md
       // El canje y los dos contadores van por `canjearCuponEnTx`: si la cuenta es una parte de una aplicación que ya tiene canje (la otra
-      // parte ya se cobró), no se crea otro ni se suben los contadores; se devuelve el de la aplicación.
+      // parte ya se cobró), no se crea otro ni se suben los contadores; se devuelve el de la aplicación. El uso es de su beneficiaria, no de
+      // la clienta que mande el panel: `validateCouponCode` cuenta el tope por clienta sobre estos canjes.
       const { canjearCuponEnTx } = await import('../shared/cuponDeLaVenta') // ciclo: cuponDeLaVenta importa este módulo
       const parte = await tx.orderDiscount.findFirst({
         where: { orderId, couponCodeId: couponId },
-        select: { aplicacionId: true },
+        select: { aplicacionId: true, beneficiarioCustomerId: true },
         orderBy: { id: 'asc' },
       })
       const { id } = await canjearCuponEnTx(tx, {
         couponCodeId: couponId,
         orderId,
         discountId: coupon.discountId,
-        customerId: customerId ?? null,
+        customerId: parte?.aplicacionId ? parte.beneficiarioCustomerId : (customerId ?? null),
         amountSaved,
         aplicacionId: parte?.aplicacionId ?? null,
       })

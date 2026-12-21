@@ -219,6 +219,8 @@ describe('Discount Dashboard Service', () => {
       }
 
       prismaMock.discount.findFirst.mockResolvedValue(mockDiscount)
+      // Una aplicación, importes por producto (founder, 21-dic-2026, «T-S»): el uso sale de un agregado por aplicación.
+      prismaMock.$queryRaw.mockResolvedValueOnce([{ total: 5, ligas: 0 }])
 
       const result = await getDiscountById('venue-123', 'discount-123')
 
@@ -617,11 +619,10 @@ describe('Discount Dashboard Service', () => {
         .mockResolvedValueOnce(8) // activeDiscounts
         .mockResolvedValueOnce(3) // automaticDiscounts
 
-      // S9: los totales salen de `aggregate` y el top de `groupBy` (ya no se traen las filas); ver discount.stats.test.ts.
-      prismaMock.orderDiscount.aggregate.mockResolvedValue({ _count: { _all: 3 }, _sum: { amount: new Decimal(30) } })
-      prismaMock.orderDiscount.groupBy.mockResolvedValue([
-        { discountId: 'd1', _count: { _all: 2 }, _sum: { amount: new Decimal(25) } },
-        { discountId: 'd2', _count: { _all: 1 }, _sum: { amount: new Decimal(5) } },
+      // S9: los totales y el top salen de agregados en la base (ya no se traen las filas); ver discount.stats.test.ts.
+      prismaMock.$queryRaw.mockResolvedValueOnce([{ canjes: 3, ahorro: new Decimal(30) }]).mockResolvedValueOnce([
+        { discountId: 'd1', canjes: 2, ahorro: new Decimal(25) },
+        { discountId: 'd2', canjes: 1, ahorro: new Decimal(5) },
       ])
       prismaMock.discount.findMany.mockResolvedValue([
         { id: 'd1', name: 'Discount 1', type: 'PERCENTAGE' },
@@ -641,8 +642,7 @@ describe('Discount Dashboard Service', () => {
 
     it('should handle empty statistics', async () => {
       prismaMock.discount.count.mockResolvedValue(0)
-      prismaMock.orderDiscount.aggregate.mockResolvedValue({ _count: { _all: 0 }, _sum: { amount: null } })
-      prismaMock.orderDiscount.groupBy.mockResolvedValue([])
+      prismaMock.$queryRaw.mockResolvedValueOnce([{ canjes: 0, ahorro: null }]).mockResolvedValueOnce([])
 
       const result = await getDiscountStats('venue-123')
 

@@ -53,6 +53,7 @@ import { assertCardOrderMoneyFrozenInTx } from '../online-ordering/card/guards'
 import { MOTIVO_BENEFICIO_REGRESADO } from '../online-ordering/cortesiaDeFolio'
 import { baseDeCargos, recalcularCargosPorServicio } from '../shared/serviceCharges'
 import { devolverUsoDeLaFilaQueSeQuitaEnTx, usosOcupadosDelTope } from '../shared/usoDelDescuento'
+import { usosSeparadosDeLaClienta } from '../shared/aplicacionDelDescuento'
 import {
   alBajarElTotalEnTx,
   cobroDeTerminalEnCurso,
@@ -320,13 +321,17 @@ export async function getEligibleDiscounts(
     // no deja fila; su constancia (`llaveDelDescuentoDeMesa`) cuenta igual, una vez por cuenta. Codex r11 #1/#4: la constancia se queda en
     // el origen de «Fusionar cuentas» (cancelada con `mergedIntoOrderId`), que sigue contando: el uso es de la clienta de ESA cuenta.
     if (discount.maxUsesPerCustomer !== null && customerId) {
+      // Una aplicación, importes por producto (founder, 21-dic-2026, «T-S»): docs/superpowers/specs/2026-12-20-separar-cuenta-un-solo-camino-design.md
+      // Sus cuentas sin separar se leen como siempre; una aplicación separada es UN uso de su beneficiaria, en la cuenta donde nació.
       const [usos] = await db.$queryRaw<Array<{ n: number }>>`
         SELECT count(DISTINCT o.id)::int AS n FROM (
           SELECT o.id FROM "OrderDiscount" od
           JOIN "Order" o ON o.id = od."orderId"
-          WHERE od."discountId" = ${discount.id} AND o."customerId" = ${customerId}
+          WHERE od."discountId" = ${discount.id} AND od."aplicacionId" IS NULL AND o."customerId" = ${customerId}
             AND o.status::text NOT IN ('CANCELLED', 'DELETED')
             AND (od."reparto"->>'deValeV7') IS DISTINCT FROM 'true'
+          UNION
+          SELECT s.id FROM (${usosSeparadosDeLaClienta(venueId, customerId, Prisma.sql`od."discountId" = ${discount.id}`)}) s
           UNION
           SELECT o.id FROM "IdempotencyRequest" ir
           JOIN "Order" o ON o.id = ir."idempotencyKey"
@@ -462,16 +467,20 @@ export async function getCustomerDiscounts(
   if (conTope.length > 0) {
     // Codex r12 / CI (miCuenta R5'): la constancia se busca desde las constancias del negocio (pocas), no una por cuenta × descuento.
     // Una cuenta fusionada sólo cuenta por su constancia (sus filas reales siguen fuera, como el motor).
+    // Una aplicación, importes por producto (founder, 21-dic-2026, «T-S»): docs/superpowers/specs/2026-12-20-separar-cuenta-un-solo-camino-design.md
+    // Una aplicación separada es UN uso de su beneficiaria, en la cuenta donde nació, como el motor.
     const filas = await db.$queryRaw<Array<{ discountId: string; ventas: number }>>`
       SELECT o."discountId", count(DISTINCT o.id)::int AS ventas FROM (
         SELECT o.id, x."discountId"
         FROM "Order" o
         CROSS JOIN LATERAL (
           SELECT od."discountId" FROM "OrderDiscount" od
-          WHERE od."orderId" = o.id AND od."discountId" = ANY(${conTope}::text[])
+          WHERE od."orderId" = o.id AND od."aplicacionId" IS NULL AND od."discountId" = ANY(${conTope}::text[])
             AND (od."reparto"->>'deValeV7') IS DISTINCT FROM 'true' OFFSET 0
         ) x
         WHERE o."customerId" = ${customerId} AND o."venueId" = ${venueId} AND o.status::text NOT IN ('CANCELLED', 'DELETED')
+        UNION ALL
+        ${usosSeparadosDeLaClienta(venueId, customerId, Prisma.sql`od."discountId" = ANY(${conTope}::text[])`)}
         UNION ALL
         SELECT o.id, split_part(ir.endpoint, '/', 4)
         FROM "IdempotencyRequest" ir

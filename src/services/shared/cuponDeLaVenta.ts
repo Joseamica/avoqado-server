@@ -150,11 +150,20 @@ export async function apartarCupon(
   const porCliente = fresco.maxUsesPerCustomer ?? fresco.discount.maxUsesPerCustomer
   if (porCliente != null && customerId) {
     const delCupon = fresco.maxUsesPerCustomer != null ? { couponCodeId: cupon.id } : { couponCode: { discountId: fresco.discount.id } }
-    const [canjes, apartados] = await Promise.all([
+    // Una aplicación, importes por producto (founder, 21-dic-2026, «T-S»): docs/superpowers/specs/2026-12-20-separar-cuenta-un-solo-camino-design.md
+    // Los canjes ya son uno por aplicación y de su beneficiaria. Los apartados de sus cuentas sin separar se cuentan como siempre; los de
+    // una aplicación separada, una vez y a su beneficiaria, no a la clienta que hoy trae la cuenta.
+    const [canjes, apartados, separados] = await Promise.all([
       tx.couponRedemption.count({ where: { ...delCupon, customerId } }),
-      tx.orderDiscount.count({ where: { ...delCupon, order: { venueId, customerId, ...APARTADO } } }),
+      tx.orderDiscount.count({ where: { ...delCupon, aplicacionId: null, order: { venueId, customerId, ...APARTADO } } }),
+      apartadosDeCupones(
+        tx,
+        venueId,
+        fresco.maxUsesPerCustomer != null ? { couponCodeId: cupon.id } : { discountId: fresco.discount.id },
+        customerId,
+      ),
     ])
-    if (canjes + apartados >= porCliente)
+    if (canjes + apartados + separados >= porCliente)
       throw new BadRequestError(textoDeRechazoDeCupon({ errorCode: 'CUSTOMER_LIMIT', limite: porCliente }))
   }
 }
