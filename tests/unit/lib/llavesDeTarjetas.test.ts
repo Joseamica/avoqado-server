@@ -41,6 +41,24 @@ describe('llaves de tarjetas de regalo (Permisos 4e-3)', () => {
     expect(pide(`cuenta:cancelar:${ORDEN}`)).toBe(true) // regresión 4e-2
   })
 
+  it('los topes de las llaves: venta de 11 dígitos y la llave más larga (119)', () => {
+    const pide = (operationKey: string) =>
+      createPermissionOverrideSchema.safeParse({
+        params: { venueId: 'c' + 'v'.repeat(24) },
+        body: { pin: '1234', permission: 'giftCards:sell', operationKey },
+      }).success
+    const llave64 = 'x'.repeat(64)
+    expect(pide(llaveDeVenderTarjetas(OP, 99_999_999_999))).toBe(true) // 11 dígitos: 20 sobres de $9,999,999.99 = 19,999,999,800 centavos
+    expect(pide(llaveDeVenderTarjetas(OP, 999_999_999_999))).toBe(true) // 12 dígitos, el tope
+    expect(pide(llaveDeVenderTarjetas(OP, 9_999_999_999_999))).toBe(false)
+    const masLarga = llaveDeLiberarCancelacionDeTarjetas(ORDEN, llave64)
+    expect(masLarga).toHaveLength(119)
+    expect(pide(masLarga)).toBe(true)
+    expect(pide(llaveDeCancelarVentaDeTarjetas(ORDEN, 'x'.repeat(65)))).toBe(false)
+    expect(pide(llaveDeCancelarVentaDeTarjetas(ORDEN, 'x'.repeat(7)))).toBe(false)
+    expect(pide(llaveDeVenderTarjetas('x'.repeat(65), 1000))).toBe(false)
+  })
+
   it('el texto de una llave de tarjetas que ya no sirve', () => {
     expect(new AutorizacionNoSirveError('NO_SIRVE', `tarjetas:vender:${OP}:1`).message).toBe(
       'La autorización ya no sirve para esta venta de tarjetas de regalo. Pide el PIN otra vez.',
@@ -54,6 +72,22 @@ describe('llaves de tarjetas de regalo (Permisos 4e-3)', () => {
     expect(s({ operationKey: OP, autorizacion: 'no-uuid' })).toBe(false)
     expect(s({ operationKey: OP, autorizacion: UUID })).toBe(true)
     expect(s({ operationKey: OP, autorizacion: null })).toBe(true)
+  })
+
+  it('con autorizacion, la operationKey es de 8 a 64 sin dos puntos y dice «Clave de operación inválida»', () => {
+    for (const schema of [operationKeyOnOrderConAutorizacionSchema, liberarCancelacionConAutorizacionSchema]) {
+      const r = (operationKey: string, extra: object = {}) =>
+        schema.safeParse({ params: PARAMS, body: { operationKey, confirmacionNoDevuelto: true, autorizacion: UUID, ...extra } })
+      expect(r('x'.repeat(64)).success).toBe(true)
+      expect(r('x'.repeat(8)).success).toBe(true)
+      for (const mala of ['x'.repeat(65), 'x'.repeat(7), 'mcp:a:b:c']) {
+        const falla = r(mala)
+        expect(falla.success).toBe(false)
+        if (!falla.success) expect(falla.error.issues.map(i => i.message)).toContain('Clave de operación inválida')
+      }
+      // sin autorizacion, la de hoy: con dos puntos y hasta 128
+      expect(r('mcp:' + 'x'.repeat(100), { autorizacion: undefined }).success).toBe(true)
+    }
   })
 
   it('liberar: lo de hoy + autorizacion + cancelacionDesde', () => {

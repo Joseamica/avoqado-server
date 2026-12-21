@@ -119,14 +119,11 @@ const autorizacionOpcional = z
   .nullish()
   .transform(v => v ?? undefined)
 
-/** Permisos 4e-3 (hz:1c2e2347:D7): con PIN, la llave de la operación va atada en la llave del PIN y no puede llevar dos puntos. */
+/** Permisos 4e-3 (hz:1c2e2347:D7): con PIN, la llave de la operación va dentro de la llave del PIN: 8–64, sin dos puntos. */
+const LLAVE_CON_PIN = /^[A-Za-z0-9_-]{8,64}$/
 const llaveSinDosPuntosConPin = (b: { operationKey: string; autorizacion?: string }, ctx: z.RefinementCtx) => {
-  if (b.autorizacion && !LLAVE_DE_VENTA.test(b.operationKey))
-    ctx.addIssue({
-      code: z.ZodIssueCode.custom,
-      path: ['operationKey'],
-      message: 'La llave de la operación sólo lleva letras, números, guion y guion bajo',
-    })
+  if (b.autorizacion && !LLAVE_CON_PIN.test(b.operationKey))
+    ctx.addIssue({ code: z.ZodIssueCode.custom, path: ['operationKey'], message: 'Clave de operación inválida' })
 }
 
 /** Permisos 4e-3: cancelar la venta de tarjetas (`{ operationKey, autorizacion? }`). Sin `autorizacion`, igual que `operationKeyOnOrderSchema`. */
