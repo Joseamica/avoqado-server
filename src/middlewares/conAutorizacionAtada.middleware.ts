@@ -34,9 +34,10 @@ export interface OpcionesDeAutorizacion {
   soloAplicada?: boolean
 }
 
+/** Permisos 4e-3 (hz:1c2e2347:D7): `llave` puede leer la base (la venta de tarjetas); sólo se calcula si viene `autorizacion`. */
 export function conAutorizacionAtada(
   permisos: string[],
-  llave: (req: Request) => string,
+  llave: (req: Request) => string | Promise<string>,
   opciones: OpcionesDeAutorizacion = {},
 ): RequestHandler {
   const deHoy = permisos.map(p => checkPermission(p))
@@ -56,7 +57,7 @@ export function conAutorizacionAtada(
       if (!sesion?.active || !sesion.staff.active) return enOrden(deHoy, req, res, next)
       const tiene = await permisosEnElVenue(req, venueId, permisos)
       const faltan = permisos.filter(p => !tiene[p])
-      const a: AutorizacionAtada = { token, llave: llave(req), permisos, pidio: sesion.id, requerido: faltan.length > 0, faltan }
+      const a: AutorizacionAtada = { token, llave: await llave(req), permisos, pidio: sesion.id, requerido: faltan.length > 0, faltan }
       if (a.requerido) {
         const v = await autorizacionValeParaLeer(prisma, venueId, a)
         if (!v.vale) return next(new AutorizacionNoSirveError(v.motivo, a.llave))

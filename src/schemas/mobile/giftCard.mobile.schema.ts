@@ -18,7 +18,7 @@ import {
 } from '../common/giftCard.common.schema'
 // Permisos 4e-2 (hz:1c2e2347:D7): «Regresar el saldo y cancelar» con el PIN del gerente (sólo lo usa el POS).
 export { operationKeyOnOrderConPinSchema } from '../common/giftCard.common.schema'
-// Permisos 4e-3 (hz:1c2e2347:D7): cancelar y liberar la venta de tarjetas con el PIN del gerente.
+// Permisos 4e-3 (hz:1c2e2347:D7): cancelar, liberar y mostrar los códigos de la venta de tarjetas con el PIN del gerente.
 export { liberarCancelacionConAutorizacionSchema, operationKeyOnOrderConAutorizacionSchema } from '../common/giftCard.common.schema'
 
 /** El mismo que valida A5 (`createGiftCardOrder`): 10 a 15 dígitos, con `+` opcional, sin espacios. */

@@ -6,6 +6,7 @@
  * en la MISMA transacción que crea la venta. Sin `autorizacion`, lo de hoy. Montado como `cancelarCuentaConPin.integration.test.ts` (4e-2).
  * «Cancelar venta» y «Liberar» (`…/orders/:orderId/cancel-sale` y `…/release-cancel`): la llave lleva la cuenta y la `operationKey` de la
  * ventana (`tarjetas:cancelar-venta:…` y `tarjetas:liberar-cancelacion:…`), y el PIN sólo se gasta si esa llamada bloquea o libera algo.
+ * «Mostrar los códigos» (`…/orders/:orderId/reveal`): sirve el PIN que YA se gastó en vender ESA cuenta, y aquí nunca se gasta.
  *
  * `logAction` está simulado y no escribe nada (como una bitácora caída): toda fila `GIFT_CARD_SALE_…` en la base sale de la
  * transacción. La salida del código en un reenvío (`GIFT_CARD_CODE_REVEALED`) sí se escribe: va directo, sin `logAction`.
@@ -53,10 +54,22 @@ jest.mock('@/services/dashboard/activity-log.service', () => ({
 
 import prisma from '@/utils/prismaClient'
 import { logAction } from '@/services/dashboard/activity-log.service'
-import { llaveDeCancelarVentaDeTarjetas, llaveDeLiberarCancelacionDeTarjetas, llaveDeVenderTarjetas } from '@/lib/llavesDeTarjetas'
+import {
+  FORMA_DE_LLAVE_DE_TARJETAS,
+  llaveDeCancelarVentaDeTarjetas,
+  llaveDeLiberarCancelacionDeTarjetas,
+  llaveDeVenderTarjetas,
+} from '@/lib/llavesDeTarjetas'
 import { issueRefund } from '@/services/dashboard/refund.dashboard.service'
 import { liberarCancelacionDeVenta } from '@/services/giftCards/giftCardCancel.service'
-import { crearNegocioDePrueba, limpiarNegocioDePrueba, sembrarVentaDeTarjetas } from '../giftCards/sembrarTarjetasDeRegalo'
+import { llaveDeLaVentaDeTarjetas } from '@/services/giftCards/giftCardCuenta.service'
+import { payCashOrder } from '@/services/mobile/order.mobile.service'
+import {
+  crearCuentaDeMercancia,
+  crearNegocioDePrueba,
+  limpiarNegocioDePrueba,
+  sembrarVentaDeTarjetas,
+} from '../giftCards/sembrarTarjetasDeRegalo'
 
 // Como `src/app.ts`: un controlador `async` que lanza llega al manejador de errores (los de tarjetas de regalo no usan try/catch).
 require('express-async-errors')
@@ -74,6 +87,30 @@ pos.use((err: any, _req: any, res: any, _next: any) => res.status(err.statusCode
 const RUN = `${Date.now()}${Math.random().toString(36).slice(2, 6)}`
 const UA = 'prueba-pos-4e3'
 const TEXTO_DE_TARJETAS = 'La autorización ya no sirve para esta venta de tarjetas de regalo. Pide el PIN otra vez.'
+
+/** Un PIN que el gerente (`authorizedById`) ya tecleó para `requestedById`, atado a `llave`. */
+async function pin(
+  para: { venueId: string; permission: string; authorizedById: string; requestedById: string },
+  llave: string,
+  expiresAt = new Date(Date.now() + 60 * 60_000),
+): Promise<string> {
+  const token = randomUUID()
+  await prisma.permissionOverride.create({ data: { ...para, token, operationKey: llave, expiresAt } })
+  return token
+}
+const delPin = (token: string) =>
+  prisma.permissionOverride.findUniqueOrThrow({ where: { token }, select: { consumedAt: true, consumedRoute: true } })
+const SIN_GASTAR = { consumedAt: null, consumedRoute: null }
+
+/** Las bitácoras escritas en la base (la transacción que gasta el PIN). */
+const enLaBase = (venueId: string, action: string, orderId: string) =>
+  prisma.activityLog.findMany({
+    where: { venueId, action, entityId: orderId },
+    select: { staffId: true, entity: true, data: true, ipAddress: true, userAgent: true },
+  })
+/** Las que salieron por `logAction` (después del commit). */
+const despues = (action: string, orderId: string) =>
+  jest.mocked(logAction).mock.calls.filter(([p]) => p.action === action && p.entityId === orderId)
 
 describe('Permisos 4e-3 · «Vender» tarjetas de regalo con el PIN del gerente atado a ESA venta y a su total (integration, real DB)', () => {
   let orgId = ''
@@ -144,22 +181,8 @@ describe('Permisos 4e-3 · «Vender» tarjetas de regalo con el PIN del gerente 
     ...extra,
   })
 
-  /** Un PIN que el gerente ya tecleó para `pidio` (por default la cajera sin `giftCards:sell`), atado a `llave`. */
-  async function pin(llave: string, opciones: { pidio?: string; expiresAt?: Date } = {}): Promise<string> {
-    const token = randomUUID()
-    await prisma.permissionOverride.create({
-      data: {
-        venueId,
-        token,
-        permission: 'giftCards:sell',
-        authorizedById: gerenteSV,
-        requestedById: opciones.pidio ?? sinVenderSV,
-        operationKey: llave,
-        expiresAt: opciones.expiresAt ?? new Date(Date.now() + 60 * 60_000),
-      },
-    })
-    return token
-  }
+  /** Para quién teclea el gerente su PIN: la cajera sin `giftCards:sell`. */
+  const paraVender = () => ({ venueId, permission: 'giftCards:sell', authorizedById: gerenteSV, requestedById: sinVenderSV })
 
   const vender = (staffId: string, body: Record<string, unknown>) =>
     request(pos)
@@ -169,33 +192,22 @@ describe('Permisos 4e-3 · «Vender» tarjetas de regalo con el PIN del gerente 
       .set('user-agent', UA)
       .send(body)
 
-  const delPin = (token: string) =>
-    prisma.permissionOverride.findUniqueOrThrow({ where: { token }, select: { consumedAt: true, consumedRoute: true } })
-  const SIN_GASTAR = { consumedAt: null, consumedRoute: null }
+  const VENDIDA = 'GIFT_CARD_SALE_CREATED'
   const ventasCon = (idempotencyKey: string) => prisma.order.count({ where: { venueId, externalId: `giftcard:${idempotencyKey}` } })
-  /** Las bitácoras de la venta escritas en la base (la transacción). */
-  const enLaBase = (orderId: string) =>
-    prisma.activityLog.findMany({
-      where: { venueId, action: 'GIFT_CARD_SALE_CREATED', entityId: orderId },
-      select: { staffId: true, entity: true, data: true, ipAddress: true, userAgent: true },
-    })
-  /** Las que salieron por `auditarTarjetas` → `logAction` (después del commit). */
-  const despues = (orderId: string) =>
-    jest.mocked(logAction).mock.calls.filter(([p]) => p.action === 'GIFT_CARD_SALE_CREATED' && p.entityId === orderId)
   const reveladas = (ids: string[]) =>
     prisma.activityLog.count({ where: { venueId, action: 'GIFT_CARD_CODE_REVEALED', entityId: { in: ids } } })
 
   it('vende con el PIN atado: 201, PIN gastado y bitácora con autorizadoPor', async () => {
     const k = randomUUID()
     const llave = llaveDeVenderTarjetas(k, TOTAL_CENTAVOS)
-    const token = await pin(llave)
+    const token = await pin(paraVender(), llave)
 
     const r = await vender(sinVender, cuerpo(k, { autorizacion: token }))
     expect(r.status).toBe(201)
     expect(r.body.data).toMatchObject({ replay: false, total: 800.5 })
     expect(r.body.data.sobres.every((s: any) => typeof s.codigo === 'string')).toBe(true)
     expect(await delPin(token)).toEqual({ consumedAt: expect.any(Date), consumedRoute: llave })
-    expect(await enLaBase(r.body.data.orderId)).toEqual([
+    expect(await enLaBase(venueId, VENDIDA, r.body.data.orderId)).toEqual([
       {
         staffId: sinVender,
         entity: 'Order',
@@ -205,13 +217,13 @@ describe('Permisos 4e-3 · «Vender» tarjetas de regalo con el PIN del gerente 
       },
     ])
     // El controlador no escribe una segunda, ni salidas del código: es una venta nueva, no un reenvío.
-    expect(despues(r.body.data.orderId)).toHaveLength(0)
+    expect(despues(VENDIDA, r.body.data.orderId)).toHaveLength(0)
     expect(await reveladas(r.body.data.sobres.map((s: any) => s.id))).toBe(0)
   })
 
   it('reenvío de la misma venta con el mismo PIN: 200 con el mismo orderId y una sola bitácora', async () => {
     const k = randomUUID()
-    const token = await pin(llaveDeVenderTarjetas(k, TOTAL_CENTAVOS))
+    const token = await pin(paraVender(), llaveDeVenderTarjetas(k, TOTAL_CENTAVOS))
 
     const primera = await vender(sinVender, cuerpo(k, { autorizacion: token }))
     expect(primera.status).toBe(201)
@@ -224,7 +236,7 @@ describe('Permisos 4e-3 · «Vender» tarjetas de regalo con el PIN del gerente 
     // El PIN ya aplicó su llave: los códigos salen como en la primera.
     expect(otraVez.body.data.sobres.map((s: any) => s.codigo)).toEqual(primera.body.data.sobres.map((s: any) => s.codigo))
     expect((await delPin(token)).consumedAt!.getTime()).toBe(gastado.getTime())
-    expect(await enLaBase(primera.body.data.orderId)).toHaveLength(1)
+    expect(await enLaBase(venueId, VENDIDA, primera.body.data.orderId)).toHaveLength(1)
     expect(await ventasCon(k)).toBe(1)
     // El reenvío sí entrega los códigos: una salida por sobre.
     expect(await reveladas(ids)).toBe(2)
@@ -236,7 +248,7 @@ describe('Permisos 4e-3 · «Vender» tarjetas de regalo con el PIN del gerente 
     const original = await vender(conVender, cuerpo(k))
     expect(original.status).toBe(201)
     const ids = original.body.data.sobres.map((s: any) => s.id)
-    const token = await pin(llaveDeVenderTarjetas(k, TOTAL_CENTAVOS))
+    const token = await pin(paraVender(), llaveDeVenderTarjetas(k, TOTAL_CENTAVOS))
 
     const r = await vender(sinVender, cuerpo(k, { autorizacion: token }))
     expect(r.status).toBe(200)
@@ -252,7 +264,7 @@ describe('Permisos 4e-3 · «Vender» tarjetas de regalo con el PIN del gerente 
 
   it('dos envíos a la vez con el mismo PIN: una sola venta', async () => {
     const k = randomUUID()
-    const token = await pin(llaveDeVenderTarjetas(k, TOTAL_CENTAVOS))
+    const token = await pin(paraVender(), llaveDeVenderTarjetas(k, TOTAL_CENTAVOS))
 
     const [a, b] = await Promise.all([
       vender(sinVender, cuerpo(k, { autorizacion: token })),
@@ -261,13 +273,13 @@ describe('Permisos 4e-3 · «Vender» tarjetas de regalo con el PIN del gerente 
     expect([a.status, b.status].sort()).toEqual([200, 201])
     expect(a.body.data.orderId).toBe(b.body.data.orderId)
     expect(await ventasCon(k)).toBe(1)
-    expect(await enLaBase(a.body.data.orderId)).toHaveLength(1)
+    expect(await enLaBase(venueId, VENDIDA, a.body.data.orderId)).toHaveLength(1)
     expect((await delPin(token)).consumedAt).toEqual(expect.any(Date))
   })
 
   it('PIN de otro total: 403 AUTORIZACION_NO_SIRVE y no se crea nada', async () => {
     const k = randomUUID()
-    const token = await pin(llaveDeVenderTarjetas(k, 50_000))
+    const token = await pin(paraVender(), llaveDeVenderTarjetas(k, 50_000))
 
     const r = await vender(sinVender, cuerpo(k, { autorizacion: token }))
     expect(r.status).toBe(403)
@@ -279,7 +291,7 @@ describe('Permisos 4e-3 · «Vender» tarjetas de regalo con el PIN del gerente 
 
   it('PIN vencido: 403 y no se crea la venta', async () => {
     const k = randomUUID()
-    const token = await pin(llaveDeVenderTarjetas(k, TOTAL_CENTAVOS), { expiresAt: new Date(Date.now() - 60_000) })
+    const token = await pin(paraVender(), llaveDeVenderTarjetas(k, TOTAL_CENTAVOS), new Date(Date.now() - 60_000))
 
     const r = await vender(sinVender, cuerpo(k, { autorizacion: token }))
     expect(r.status).toBe(403)
@@ -290,14 +302,14 @@ describe('Permisos 4e-3 · «Vender» tarjetas de regalo con el PIN del gerente 
 
   it('con giftCards:sell la autorizacion no se gasta', async () => {
     const k = randomUUID()
-    const token = await pin(llaveDeVenderTarjetas(k, TOTAL_CENTAVOS), { pidio: conVenderSV })
+    const token = await pin({ ...paraVender(), requestedById: conVenderSV }, llaveDeVenderTarjetas(k, TOTAL_CENTAVOS))
 
     const r = await vender(conVender, cuerpo(k, { autorizacion: token }))
     expect(r.status).toBe(201)
     expect(await delPin(token)).toEqual(SIN_GASTAR)
     // La bitácora de hoy: después del commit, por `auditarTarjetas`, sin `autorizadoPor`.
-    expect(await enLaBase(r.body.data.orderId)).toHaveLength(0)
-    const hoy = despues(r.body.data.orderId)
+    expect(await enLaBase(venueId, VENDIDA, r.body.data.orderId)).toHaveLength(0)
+    const hoy = despues(VENDIDA, r.body.data.orderId)
     expect(hoy).toHaveLength(1)
     expect(hoy[0][0]).toMatchObject({ staffId: conVender, data: { idempotencyKey: k, sobres: 2, total: 800.5 } })
     expect(hoy[0][0].data).not.toHaveProperty('autorizadoPor')
@@ -313,7 +325,7 @@ describe('Permisos 4e-3 · «Vender» tarjetas de regalo con el PIN del gerente 
 
   it('la respuesta no trae bitacoraEnLaTx', async () => {
     const k = randomUUID()
-    const token = await pin(llaveDeVenderTarjetas(k, TOTAL_CENTAVOS))
+    const token = await pin(paraVender(), llaveDeVenderTarjetas(k, TOTAL_CENTAVOS))
 
     const r = await vender(sinVender, cuerpo(k, { autorizacion: token }))
     expect(r.status).toBe(201)
@@ -321,6 +333,137 @@ describe('Permisos 4e-3 · «Vender» tarjetas de regalo con el PIN del gerente 
     const otraVez = await vender(sinVender, cuerpo(k, { autorizacion: token }))
     expect(otraVez.status).toBe(200)
     expect(otraVez.body.data).not.toHaveProperty('bitacoraEnLaTx')
+  })
+
+  describe('«Mostrar los códigos»: el PIN con que se vendió también enseña los de ESA venta, el mismo día', () => {
+    const idYCodigo = (s: { id: string; codigo: string }) => ({ id: s.id, codigo: s.codigo })
+
+    /** Vendida por la ruta y cobrada hoy en efectivo: sus dos tarjetas quedan activas. */
+    async function vendida(k: string, staffId: string, autorizacion?: string) {
+      const r = await vender(staffId, cuerpo(k, { autorizacion }))
+      expect(r.status).toBe(201)
+      const { orderId, sobres } = r.body.data as { orderId: string; sobres: Array<{ id: string; codigo: string }> }
+      await payCashOrder(venueId, orderId, { amount: TOTAL_CENTAVOS, tip: 0, staffId, idempotencyKey: randomUUID() })
+      return { k, orderId, ids: sobres.map(s => s.id), codigos: sobres.map(idYCodigo) }
+    }
+    /** La vendió la cajera sin `giftCards:sell`: su PIN ya se gastó en ESA venta. */
+    async function vendidaConPin() {
+      const k = randomUUID()
+      const token = await pin(paraVender(), llaveDeVenderTarjetas(k, TOTAL_CENTAVOS))
+      return { ...(await vendida(k, sinVender, token)), token }
+    }
+    const mostrar = (staffId: string, orderId: string, autorizacion?: string, operationKey: string = randomUUID()) =>
+      request(pos)
+        .post(`/m/venues/${venueId}/gift-cards/orders/${orderId}/reveal`)
+        .set('x-test-staff', staffId)
+        .set('x-test-venue', venueId)
+        .set('user-agent', UA)
+        .send({ operationKey, autorizacion })
+
+    it('con el PIN gastado en esa venta, la cajera sin giftCards:sell ve sus códigos', async () => {
+      const v = await vendidaConPin()
+      const gastado = await delPin(v.token)
+      expect(gastado).toEqual({ consumedAt: expect.any(Date), consumedRoute: llaveDeVenderTarjetas(v.k, TOTAL_CENTAVOS) })
+
+      const r = await mostrar(sinVender, v.orderId, v.token)
+      expect(r.status).toBe(200)
+      expect(r.body.data.orderId).toBe(v.orderId)
+      expect(r.body.data.tarjetas.map(idYCodigo)).toEqual(v.codigos)
+      expect(await delPin(v.token)).toEqual(gastado)
+      // La salida de cada código queda en la bitácora, como hoy.
+      expect(await reveladas(v.ids)).toBe(2)
+    })
+
+    it('el PIN de la venta A no muestra la venta B', async () => {
+      // De la misma cajera, el mismo día y por el mismo total: sólo las distingue la `idempotencyKey` con que se vendieron.
+      const a = await vendidaConPin()
+      const b = await vendidaConPin()
+
+      const r = await mostrar(sinVender, b.orderId, a.token)
+      expect(r.status).toBe(403)
+      expect(r.body).toEqual({ code: 'AUTORIZACION_NO_SIRVE', error: TEXTO_DE_TARJETAS })
+      expect(await reveladas(b.ids)).toBe(0)
+    })
+
+    it('un PIN sin gastar no muestra nada (soloAplicada)', async () => {
+      // La venta la hizo quien sí puede vender: el PIN lleva su llave exacta y está vigente, pero no se gastó en ella.
+      const v = await vendida(randomUUID(), conVender)
+      const token = await pin(paraVender(), llaveDeVenderTarjetas(v.k, TOTAL_CENTAVOS))
+
+      const r = await mostrar(sinVender, v.orderId, token)
+      expect(r.status).toBe(403)
+      expect(r.body).toEqual({ code: 'AUTORIZACION_NO_SIRVE', error: TEXTO_DE_TARJETAS })
+      expect(await delPin(token)).toEqual(SIN_GASTAR)
+      expect(await reveladas(v.ids)).toBe(0)
+    })
+
+    it('sin autorizacion y sin permiso: 403 de hoy', async () => {
+      const v = await vendidaConPin()
+
+      const r = await mostrar(sinVender, v.orderId)
+      expect(r.status).toBe(403)
+      expect(r.body).toMatchObject({ error: 'Forbidden', required: 'giftCards:sell', overridable: true })
+      expect(await reveladas(v.ids)).toBe(0)
+    })
+
+    it('con giftCards:sell: como hoy, con o sin autorizacion', async () => {
+      const v = await vendida(randomUUID(), conVender)
+      const token = await pin({ ...paraVender(), requestedById: conVenderSV }, llaveDeVenderTarjetas(v.k, TOTAL_CENTAVOS))
+
+      for (const autorizacion of [undefined, token]) {
+        const r = await mostrar(conVender, v.orderId, autorizacion)
+        expect(r.status).toBe(200)
+        expect(r.body.data.tarjetas.map(idYCodigo)).toEqual(v.codigos)
+      }
+      expect(await delPin(token)).toEqual(SIN_GASTAR)
+      expect(await reveladas(v.ids)).toBe(4)
+    })
+
+    it('otro día el PIN de la venta ya no los muestra: el 403 de hoy', async () => {
+      const v = await vendidaConPin()
+      await prisma.giftCard.updateMany({
+        where: { venueId, id: { in: v.ids } },
+        data: { activatedAt: new Date(Date.now() - 48 * 60 * 60_000) },
+      })
+
+      const r = await mostrar(sinVender, v.orderId, v.token)
+      expect(r.status).toBe(403)
+      expect(r.body.code).toBe('GIFT_CARD_REVEAL_NOT_ALLOWED')
+      expect(await reveladas(v.ids)).toBe(0)
+    })
+
+    it('con autorizacion, una operationKey con dos puntos: 400; sin ella, la de hoy', async () => {
+      const v = await vendidaConPin()
+      const operationKey = `imprimir:${randomUUID()}`
+
+      const r = await mostrar(sinVender, v.orderId, v.token, operationKey)
+      expect(r.status).toBe(400)
+      expect(r.body.error).toContain('Clave de operación inválida')
+      expect((await mostrar(conVender, v.orderId, undefined, operationKey)).status).toBe(200)
+    })
+
+    it('una orden que no es de tarjetas: el 404 de hoy, también con autorizacion', async () => {
+      const { token } = await vendidaConPin()
+      const { orderId } = await crearCuentaDeMercancia({ venueId, staffId: conVender, total: 100 })
+
+      for (const r of [await mostrar(conVender, orderId), await mostrar(sinVender, orderId, token)]) {
+        expect(r.status).toBe(404)
+        expect(r.body.code).toBe('GIFT_CARD_NOT_FOUND')
+      }
+    })
+
+    it('una cuenta sin la marca `giftcard:` da una llave que ningún PIN puede tener', async () => {
+      const v = await vendidaConPin()
+
+      for (const externalId of [null, `otra:${v.k}`]) {
+        await prisma.order.update({ where: { id: v.orderId }, data: { externalId } })
+        expect(await llaveDeLaVentaDeTarjetas(venueId, v.orderId)).not.toMatch(new RegExp(`^${FORMA_DE_LLAVE_DE_TARJETAS}$`))
+        const r = await mostrar(sinVender, v.orderId, v.token)
+        expect(r.status).toBe(403)
+        expect(r.body).toEqual({ code: 'AUTORIZACION_NO_SIRVE', error: TEXTO_DE_TARJETAS })
+      }
+      expect(await reveladas(v.ids)).toBe(0)
+    })
   })
 })
 
@@ -357,28 +500,14 @@ describe('Permisos 4e-3 · «Cancelar venta» y «Liberar» tarjetas de regalo c
   /** Una venta de dos tarjetas, $1,000 en efectivo, cobrada hoy. */
   const venta = () => sembrarVentaDeTarjetas({ venueId, organizationId, staffId: cajera, montos: [400, 600], metodo: 'CASH' })
 
-  /** Un PIN que el gerente ya tecleó para `pidio` (por default la cajera), atado a `llave`. */
-  async function pin(llave: string, pidio = cajeraSV): Promise<string> {
-    const token = randomUUID()
-    await prisma.permissionOverride.create({
-      data: {
-        venueId,
-        token,
-        permission: 'giftCards:manage',
-        authorizedById: gerenteSV,
-        requestedById: pidio,
-        operationKey: llave,
-        expiresAt: new Date(Date.now() + 60 * 60_000),
-      },
-    })
-    return token
-  }
+  /** Para quién teclea el gerente su PIN: la cajera, que no trae `giftCards:manage`. */
+  const paraCancelar = () => ({ venueId, permission: 'giftCards:manage', authorizedById: gerenteSV, requestedById: cajeraSV })
 
   /** La ventana que abrió la CAJERA: su `operationKey` y el PIN que el gerente tecleó para ELLA. */
   async function ventana(llaveDe: (orderId: string, operationKey: string) => string, orderId: string) {
     const operationKey = randomUUID()
     const llave = llaveDe(orderId, operationKey)
-    return { operationKey, llave, autorizacion: await pin(llave) }
+    return { operationKey, llave, autorizacion: await pin(paraCancelar(), llave) }
   }
 
   type Ventana = { operationKey: string; autorizacion?: string }
@@ -422,20 +551,8 @@ describe('Permisos 4e-3 · «Cancelar venta» y «Liberar» tarjetas de regalo c
     (await prisma.giftCard.findMany({ where: { id: { in: ids } }, select: { status: true } })).map(s => s.status)
   const bloqueos = (ids: string[]) =>
     prisma.giftCardActivity.findMany({ where: { giftCardId: { in: ids }, type: 'BLOCK' }, select: { reason: true, createdAt: true } })
-  const delPin = (token: string) =>
-    prisma.permissionOverride.findUniqueOrThrow({ where: { token }, select: { consumedAt: true, consumedRoute: true } })
-  const SIN_GASTAR = { consumedAt: null, consumedRoute: null }
   const INICIADA = 'GIFT_CARD_SALE_CANCEL_STARTED'
   const LIBERADA = 'GIFT_CARD_SALE_CANCEL_RELEASED'
-  /** Las bitácoras escritas en la base (la transacción que gasta el PIN). */
-  const enLaBase = (action: string, orderId: string) =>
-    prisma.activityLog.findMany({
-      where: { venueId, action, entityId: orderId },
-      select: { staffId: true, entity: true, data: true, ipAddress: true, userAgent: true },
-    })
-  /** Las que salieron por `logAction` (después del commit). */
-  const despues = (action: string, orderId: string) =>
-    jest.mocked(logAction).mock.calls.filter(([p]) => p.action === action && p.entityId === orderId)
 
   it('cancela con PIN: sobres BLOCKED/CANCEL_IN_PROGRESS, PIN gastado, bitácora en la tx y ningún reembolso', async () => {
     const v = await venta()
@@ -449,7 +566,7 @@ describe('Permisos 4e-3 · «Cancelar venta» y «Liberar» tarjetas de regalo c
     expect(await estados(v.giftCardIds)).toEqual(['BLOCKED', 'BLOCKED'])
     expect((await bloqueos(v.giftCardIds)).map(b => b.reason)).toEqual(['CANCEL_IN_PROGRESS', 'CANCEL_IN_PROGRESS'])
     expect(await delPin(w.autorizacion)).toEqual({ consumedAt: expect.any(Date), consumedRoute: w.llave })
-    const filas = await enLaBase(INICIADA, v.orderId)
+    const filas = await enLaBase(venueId, INICIADA, v.orderId)
     expect(filas).toEqual([
       {
         staffId: cajera,
@@ -478,7 +595,7 @@ describe('Permisos 4e-3 · «Cancelar venta» y «Liberar» tarjetas de regalo c
     expect(otraVez.body).toEqual(primera.body)
     expect((await delPin(w.autorizacion)).consumedAt!.getTime()).toBe(gastado.getTime())
     expect(await bloqueos(v.giftCardIds)).toHaveLength(2)
-    expect(await enLaBase(INICIADA, v.orderId)).toHaveLength(1)
+    expect(await enLaBase(venueId, INICIADA, v.orderId)).toHaveLength(1)
     expect(despues(INICIADA, v.orderId)).toHaveLength(0)
   })
 
@@ -493,7 +610,7 @@ describe('Permisos 4e-3 · «Cancelar venta» y «Liberar» tarjetas de regalo c
     expect(await delPin(w.autorizacion)).toEqual(SIN_GASTAR)
     // Sigue la de la otra caja: ni otro bloqueo ni otra bitácora.
     expect(await bloqueos(v.giftCardIds)).toHaveLength(2)
-    expect(await enLaBase(INICIADA, v.orderId)).toHaveLength(0)
+    expect(await enLaBase(venueId, INICIADA, v.orderId)).toHaveLength(0)
     expect(despues(INICIADA, v.orderId)).toHaveLength(1)
   })
 
@@ -531,7 +648,7 @@ describe('Permisos 4e-3 · «Cancelar venta» y «Liberar» tarjetas de regalo c
   it('con autorizacion, una operationKey con dos puntos: 400 y nada gastado', async () => {
     const v = await venta()
     const operationKey = `cancelar:${randomUUID()}`
-    const token = await pin(llaveDeCancelarVentaDeTarjetas(v.orderId, operationKey))
+    const token = await pin(paraCancelar(), llaveDeCancelarVentaDeTarjetas(v.orderId, operationKey))
 
     const r = await cancelar(cajera, v.orderId, { operationKey, autorizacion: token })
     expect(r.status).toBe(400)
@@ -545,12 +662,12 @@ describe('Permisos 4e-3 · «Cancelar venta» y «Liberar» tarjetas de regalo c
   it('con giftCards:manage la autorizacion no se gasta y la bitácora es la de hoy', async () => {
     const v = await venta()
     const operationKey = randomUUID()
-    const token = await pin(llaveDeCancelarVentaDeTarjetas(v.orderId, operationKey), gerenteSV)
+    const token = await pin({ ...paraCancelar(), requestedById: gerenteSV }, llaveDeCancelarVentaDeTarjetas(v.orderId, operationKey))
 
     const r = await cancelar(gerente, v.orderId, { operationKey, autorizacion: token })
     expect(r.status).toBe(200)
     expect(await delPin(token)).toEqual(SIN_GASTAR)
-    expect(await enLaBase(INICIADA, v.orderId)).toHaveLength(0)
+    expect(await enLaBase(venueId, INICIADA, v.orderId)).toHaveLength(0)
     expect(despues(INICIADA, v.orderId).map(([p]) => p.data)).toEqual([{ giftCardIds: r.body.data.giftCardIds }])
   })
 
@@ -564,7 +681,7 @@ describe('Permisos 4e-3 · «Cancelar venta» y «Liberar» tarjetas de regalo c
     expect(r.body).toEqual({ success: true, data: { released: true } })
     expect(await estados(v.giftCardIds)).toEqual(['ACTIVE', 'ACTIVE'])
     expect(await delPin(w.autorizacion)).toEqual({ consumedAt: expect.any(Date), consumedRoute: w.llave })
-    const filas = await enLaBase(LIBERADA, v.orderId)
+    const filas = await enLaBase(venueId, LIBERADA, v.orderId)
     expect(filas).toEqual([
       {
         staffId: cajera,
@@ -588,7 +705,7 @@ describe('Permisos 4e-3 · «Cancelar venta» y «Liberar» tarjetas de regalo c
     expect(r.status).toBe(200)
     expect(r.body.data).toEqual({ released: true })
     expect(await delPin(w.autorizacion)).toEqual(SIN_GASTAR)
-    expect(await enLaBase(LIBERADA, v.orderId)).toHaveLength(0)
+    expect(await enLaBase(venueId, LIBERADA, v.orderId)).toHaveLength(0)
     expect(despues(LIBERADA, v.orderId)).toHaveLength(1)
   })
 
@@ -609,7 +726,7 @@ describe('Permisos 4e-3 · «Cancelar venta» y «Liberar» tarjetas de regalo c
     })
     expect(await estados(v.giftCardIds)).toEqual(['BLOCKED', 'BLOCKED'])
     expect(await delPin(w.autorizacion)).toEqual(SIN_GASTAR)
-    expect(await enLaBase(LIBERADA, v.orderId)).toHaveLength(0)
+    expect(await enLaBase(venueId, LIBERADA, v.orderId)).toHaveLength(0)
     // La de la otra caja, y ninguna más.
     expect(despues(LIBERADA, v.orderId)).toHaveLength(1)
   })
@@ -640,7 +757,7 @@ describe('Permisos 4e-3 · «Cancelar venta» y «Liberar» tarjetas de regalo c
     expect(otraVez.status).toBe(200)
     expect(otraVez.body.data).toEqual({ released: true })
     expect((await delPin(w.autorizacion)).consumedAt!.getTime()).toBe(gastado.getTime())
-    expect(await enLaBase(LIBERADA, v.orderId)).toHaveLength(1)
+    expect(await enLaBase(venueId, LIBERADA, v.orderId)).toHaveLength(1)
   })
 
   it('sin cancelacionDesde (panel, MCP): como hoy', async () => {
@@ -658,7 +775,7 @@ describe('Permisos 4e-3 · «Cancelar venta» y «Liberar» tarjetas de regalo c
     expect(ordenados(r.liberadas)).toEqual(ordenados(v.giftCardIds))
     expect(await estados(v.giftCardIds)).toEqual(['ACTIVE', 'ACTIVE'])
     // La bitácora de hoy: después del commit, sin `operationKey` ni `autorizadoPor`.
-    expect(await enLaBase(LIBERADA, v.orderId)).toHaveLength(0)
+    expect(await enLaBase(venueId, LIBERADA, v.orderId)).toHaveLength(0)
     expect(despues(LIBERADA, v.orderId).map(([p]) => p.data)).toEqual([{ giftCardIds: r.liberadas }])
   })
 

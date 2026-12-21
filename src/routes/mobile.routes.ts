@@ -80,10 +80,7 @@ import * as creditPackMobileController from '../controllers/mobile/creditPack.mo
 import * as giftCardMobileController from '../controllers/mobile/giftCard.mobile.controller'
 import * as giftCardSaleController from '../controllers/shared/giftCardSale.controller'
 import * as giftCardMobileSchemas from '../schemas/mobile/giftCard.mobile.schema'
-import {
-  operationKeyOnOrderSchema as giftCardOperationKeyOnOrderSchema,
-  soloVenueSchema as giftCardVenueSchema,
-} from '../schemas/common/giftCard.common.schema'
+import { soloVenueSchema as giftCardVenueSchema } from '../schemas/common/giftCard.common.schema'
 import { exigirPlanDeTarjetas } from '../middlewares/giftCardsPlan.middleware'
 import {
   giftCardLookupRateLimiters,
@@ -125,6 +122,7 @@ import {
   llaveDeLiberarCancelacionDeTarjetas,
   llaveDeVenderTarjetas,
 } from '../lib/llavesDeTarjetas'
+import { llaveDeLaVentaDeTarjetas } from '../services/giftCards/giftCardCuenta.service'
 import { BadRequestError } from '../errors/AppError'
 import { z } from 'zod'
 import { marcarPermiso, PERMISO_VER_ESPERADO } from '../middlewares/permissionFlag.middleware'
@@ -2274,8 +2272,10 @@ router.get(
 router.post(
   '/venues/:venueId/gift-cards/orders/:orderId/reveal',
   authenticateTokenMiddleware,
-  validateRequest(giftCardOperationKeyOnOrderSchema),
-  checkPermission('giftCards:sell'),
+  validateRequest(giftCardMobileSchemas.operationKeyOnOrderConAutorizacionSchema),
+  // Permisos 4e-3 (hz:1c2e2347:D7): sin `giftCards:sell`, el PIN que YA se gastó en vender ESTA cuenta (la llave la arma el servidor desde
+  // la orden); aquí nunca se gasta. Sin `autorizacion`, el `checkPermission` de hoy.
+  conAutorizacionAtada(['giftCards:sell'], req => llaveDeLaVentaDeTarjetas(req.params.venueId, req.params.orderId), { soloAplicada: true }),
   ...giftCardRevealRateLimiters,
   giftCardMobileController.revealCuenta,
 )

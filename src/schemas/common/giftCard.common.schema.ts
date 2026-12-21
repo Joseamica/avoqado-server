@@ -126,7 +126,10 @@ const llaveSinDosPuntosConPin = (b: { operationKey: string; autorizacion?: strin
     ctx.addIssue({ code: z.ZodIssueCode.custom, path: ['operationKey'], message: 'Clave de operación inválida' })
 }
 
-/** Permisos 4e-3: cancelar la venta de tarjetas (`{ operationKey, autorizacion? }`). Sin `autorizacion`, igual que `operationKeyOnOrderSchema`. */
+/**
+ * Permisos 4e-3: cancelar la venta de tarjetas o mostrar sus códigos (`{ operationKey, autorizacion? }`). Sin `autorizacion`, igual que
+ * `operationKeyOnOrderSchema`.
+ */
 export const operationKeyOnOrderConAutorizacionSchema = z.object({
   params: ordenParams,
   body: z

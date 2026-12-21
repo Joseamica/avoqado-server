@@ -30,6 +30,13 @@ describe('Permisos 4e-3 · rutas de tarjetas de regalo con el PIN del gerente', 
     expect(permisosDe(mobileRouter, `${base}/:orderId/release-cancel`)).toEqual({ aSecas: [], conPin: [['giftCards:manage']] })
   })
 
+  it('reveal pide giftCards:sell y acepta el PIN atado', () => {
+    expect(permisosDe(mobileRouter, '/venues/:venueId/gift-cards/orders/:orderId/reveal')).toEqual({
+      aSecas: [],
+      conPin: [['giftCards:sell']],
+    })
+  })
+
   it("las del panel siguen con checkPermission('giftCards:manage') y su esquema quita autorizacion", () => {
     for (const path of ['/orders/:orderId/cancel-sale', '/orders/:orderId/release-cancel']) {
       expect(permisosDe(panelRouter, path)).toEqual({ aSecas: ['giftCards:manage'], conPin: [] })
