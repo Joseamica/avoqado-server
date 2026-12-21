@@ -2913,6 +2913,7 @@ export async function setVenueDefaultPaymentMethod(
   const plan = await prisma.venueFeature.findMany({
     where: { venueId, stripeSubscriptionId: { not: null }, feature: { code: { in: [...PAID_PLAN_TIER_CODES] } } },
     select: { stripeSubscriptionId: true },
+    take: PAID_PLAN_TIER_CODES.length,
   })
   for (const { stripeSubscriptionId } of plan) await cobrarConLaPredeterminada(stripeSubscriptionId!)
 
