@@ -9,6 +9,7 @@ import { ipDelCliente } from '@/utils/clientIp'
 import * as ctrl from '@/controllers/public/onlineOrdering.public.controller'
 import {
   createOrderSchema,
+  menuSchema,
   publicVenueSchema,
   quoteSchema,
   salidaSchema,
@@ -48,7 +49,16 @@ router.use(validateRequest(venueSlugGateSchema))
 
 // Superficie de pedidos NUEVOS: venue operativo (sin demo) → plan en modo cerrado → validación (R14: candado estricto).
 router.get('/info', readLimit, resolveOperationalVenueBySlug, requireOrdering, validateRequest(publicVenueSchema), ctrl.getInfo)
-router.get('/menu', readLimit, resolveOperationalVenueBySlug, requireOrdering, validateRequest(publicVenueSchema), ctrl.getMenu)
+router.get(
+  '/menu',
+  readLimit,
+  resolveOperationalVenueBySlug,
+  // La carta de ahora no mira la sesión (tampoco una rota), como siempre; la de una salida (`?salida=`) es sólo para su dueña.
+  (req, res, next) => (req.query.salida === undefined ? next() : authenticateOrderingCustomerOptional(req, res, next)),
+  requireOrdering,
+  validateRequest(menuSchema),
+  ctrl.getMenu,
+)
 router.post(
   '/quote',
   readLimit,

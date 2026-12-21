@@ -25,6 +25,7 @@ const PARAMS_SENSIBLES = new Set([
   't', // 🔴 el token de la pestaña de una liga por prenda (`GET /public/payment-links/:code?t=`): recupera su apartado
   'liga', // 🔴 la liga de un plan oculto (planes libres, `?liga=`): con ella se cotiza ese plan mientras siga vigente
   'invitationtoken', // 🔴 el código de una invitación (`GET /auth/google/url?invitationToken=`): con él se llena su formulario (hz:77148fd2:D2)
+  'salida', // el código de una reserva (`GET /ordering/menu?salida=`), tapado como en `/ordering/salida/:codigo` (hz:a5bfc2b4:D1)
 ])
 
 /**

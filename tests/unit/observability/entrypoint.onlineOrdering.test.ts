@@ -32,6 +32,7 @@ describe('🔴 el token de seguimiento de un pedido en línea es un secreto (R9)
     expect(normalizeEntrypoint('GET', `${ruta}RES-AB12CD`)).toBe(`GET ${ruta}:token`)
     expect(normalizeEntrypoint('GET', `${ruta}RES-ZZ99ZZ`)).toBe(`GET ${ruta}:token`)
     expect(redactUrlSecrets(`${ruta}RES-AB12CD`)).toBe(`${ruta}[redactado]`)
+    expect(redactUrlSecrets('/api/v1/public/venues/flautas/ordering/menu?salida=RES-AB12CD')).not.toContain('RES-AB12CD')
   })
 
   it('crear el pedido y las demás rutas de la tienda no cambian', () => {

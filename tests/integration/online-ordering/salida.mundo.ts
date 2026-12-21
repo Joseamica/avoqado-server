@@ -7,6 +7,7 @@
 import { Prisma, type OnlineOrderStatus, type OrderStatus, type PaymentStatus } from '@prisma/client'
 import { formatInTimeZone, fromZonedTime } from 'date-fns-tz'
 import prisma from '@/utils/prismaClient'
+import { generateCustomerSession } from '@/jwt.service'
 import { updateClassSession } from '@/services/dashboard/classSession.dashboard.service'
 import { rescheduleClassReservation } from '@/services/dashboard/reservation.dashboard.service'
 import { escribirGuardadoEnTx } from '@/services/online-ordering/alLlegar/guardado.service'
@@ -18,6 +19,24 @@ export const H = 3_600_000
 const MANANA = formatInTimeZone(new Date(Date.now() + 24 * H), TZ, 'yyyy-MM-dd')
 /** `a('09:00')`: mañana a esa hora en el negocio; `a('09:00', 7)`, una semana después. */
 export const a = (hora: string, dias = 0) => new Date(fromZonedTime(`${MANANA}T${hora}:00`, TZ).getTime() + dias * 24 * H)
+
+/** El horario de la barra: todos los días a esas horas. */
+export const abierta = (open: string, close: string) => {
+  const dia = { enabled: true, ranges: [{ open, close }] }
+  return { monday: dia, tuesday: dia, wednesday: dia, thursday: dia, friday: dia, saturday: dia, sunday: dia }
+}
+/** La tienda que admite pedir para la salida. */
+export const ADMITE_SALIDAS = {
+  enabled: true,
+  requiresAcceptance: false,
+  acceptsPayAtPickup: true,
+  prepareOnArrival: true,
+  manualPause: false,
+  pausedUntil: null,
+  hours: abierta('07:00', '21:00'),
+  defaultPrepMinutes: 15,
+  bebidasPorSalida: 6,
+} satisfies Prisma.OnlineOrderingSettingsUncheckedUpdateInput
 
 export function mundoDeSalida(o: { clave: string }) {
   const RUN = `${Date.now()}${Math.random().toString(36).slice(2, 6)}`
@@ -112,6 +131,40 @@ export function mundoDeSalida(o: { clave: string }) {
       endsAt: new Date(startsAt.getTime() + sesion.endsAt.getTime() - sesion.startsAt.getTime()).toISOString(),
     } as any)
 
+  const ajustar = (data: Prisma.OnlineOrderingSettingsUncheckedUpdateInput) =>
+    prisma.onlineOrderingSettings.update({ where: { venueId: m.venueId }, data })
+  /** Con el plan (exento) y una caja que sabe «Ya llegó» vista hace un momento; cada prueba la deja en `ADMITE_SALIDAS`. */
+  const ponerTienda = async () => {
+    await prisma.venue.update({ where: { id: m.venueId }, data: { seatCapExempt: true } })
+    await prisma.onlineOrderingSettings.create({ data: { venueId: m.venueId } })
+    await prisma.onlineOrderingCajaSignal.create({
+      data: { venueId: m.venueId, deviceKey: 'tpv-itest', staffId: 'staff-itest', ultimaCapazAt: new Date(), lastSeenAt: new Date() },
+    })
+  }
+  /** Algo de $100 que la barra vende en línea, en su propia categoría (con su horario, si lo tiene). */
+  const bebida = async (name: string, horario: { availableFrom?: string; availableUntil?: string } = {}) => {
+    const clave = `${name}-${RUN}`.toLowerCase()
+    const { id: categoryId } = await prisma.menuCategory.create({ data: { venueId: m.venueId, name, slug: clave, ...horario } })
+    const { id } = await prisma.product.create({
+      data: { venueId: m.venueId, sku: clave, name, categoryId, price: 100, availableOnline: true },
+      select: { id: true },
+    })
+    return id
+  }
+  /** Una clienta con su teléfono probado, y su sesión firmada. */
+  const conTelefono = async () => {
+    const telefono = `+5255${RUN.slice(5, 11)}${String(++n % 100).padStart(2, '0')}`
+    const id = (await prisma.customer.create({ data: { venueId: m.venueId, firstName: 'Clienta', phone: telefono }, select: { id: true } }))
+      .id
+    const sesion = generateCustomerSession({
+      sub: id,
+      venueId: m.venueId,
+      v: 0,
+      contactos: [{ tipo: 'PHONE', valor: telefono, metodo: 'WHATSAPP', probadoEn: Date.now() }],
+    })
+    return { id, telefono, sesion }
+  }
+
   /** Lo que la clienta apuntó para la salida de esa reserva: un pedido guardado con `piezas` repartidas en dos renglones si son más de una. */
   const apuntar = async (
     reservaId: string,
@@ -120,7 +173,7 @@ export function mundoDeSalida(o: { clave: string }) {
     const db = g.db ?? prisma
     const llave = `salida-${o.clave}-${RUN}-${++n}`.padEnd(40, 'x')
     const piezas = g.piezas ?? 1
-    const { id } = await escribirGuardadoEnTx(db, {
+    return escribirGuardadoEnTx(db, {
       venueId: m.venueId,
       folio: generateOrderNumber(),
       trackingToken: generateTrackingToken(),
@@ -143,8 +196,8 @@ export function mundoDeSalida(o: { clave: string }) {
       customerId: g.customerId ?? m.clientaId,
       valeHasta: g.valeHasta ?? a('09:00', 60),
       abrimos: null,
+      salidaDeReservaId: reservaId,
     })
-    return db.onlineOrderGuardado.update({ where: { id }, data: { salidaDeReservaId: reservaId } })
   }
   /**
    * «Ya llegó»: ese guardado se vuelve folio, en el estado pedido. `pagos`: cobros y, en negativo, devoluciones; con propina, el par
@@ -233,6 +286,7 @@ export function mundoDeSalida(o: { clave: string }) {
     for (const id of [m.venueId, m.otroVenueId]) {
       if (!id) continue
       const v = { where: { venueId: id } }
+      await paso(() => prisma.idempotencyRequest.deleteMany({ where: { organizationId: `venue:${id}` } }))
       await paso(() => prisma.activityLog.deleteMany(v))
       await paso(() => prisma.onlineOrderGuardado.deleteMany(v))
       await paso(() => prisma.payment.deleteMany(v))
@@ -253,5 +307,5 @@ export function mundoDeSalida(o: { clave: string }) {
     await prisma.$disconnect()
   })
 
-  return Object.assign(m, { producto, clienta, clase, reserva, cambiar, mover, apuntar, llegar })
+  return Object.assign(m, { producto, clienta, conTelefono, clase, reserva, cambiar, mover, ajustar, ponerTienda, bebida, apuntar, llegar })
 }

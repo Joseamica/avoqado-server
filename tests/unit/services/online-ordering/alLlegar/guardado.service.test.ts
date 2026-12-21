@@ -415,7 +415,8 @@ describe('pedido guardado: la rama «al llegar» de createOnlineOrder', () => {
     const porTelefono = await rechazo(createOnlineOrder(noche(), PUEDE_CREAR))
     expect(porTelefono).toMatchObject({ statusCode: 409, code: 'TOO_MANY_PENDING_ORDERS', final: true })
     const where = (prismaMock.onlineOrderGuardado.count.mock.calls[0][0] as any).where
-    expect(where).toEqual({ venueId: 'v1', status: 'GUARDADO', valeHasta: { gt: NOCHE }, verifiedPhone: TEL })
+    // Los pedidos para la salida de una clase (hz:a5bfc2b4:D1) no cuentan aquí: su tope es el de la barra.
+    expect(where).toEqual({ venueId: 'v1', status: 'GUARDADO', valeHasta: { gt: NOCHE }, verifiedPhone: TEL, salidaDeReservaId: null })
 
     prismaMock.onlineOrderGuardado.count.mockImplementation(async (a: any) => (a.where.verifiedPhone ? 2 : 60))
     const porSucursal = await rechazo(createOnlineOrder(noche({ idempotencyKey: 'i'.repeat(32) }), PUEDE_CREAR))

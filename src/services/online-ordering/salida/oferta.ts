@@ -1,5 +1,5 @@
 import type { Prisma } from '@prisma/client'
-import AppError, { NotFoundError } from '@/errors/AppError'
+import AppError, { ConflictError, NotFoundError } from '@/errors/AppError'
 import { assertOrderingPlan } from '@/middlewares/requirePublicVenueFeatureStrict.middleware'
 import prisma from '@/utils/prismaClient'
 import { estadoDeCajas } from '../alLlegar/cajaSignal.service'
@@ -19,6 +19,24 @@ export type OfertaDeSalida =
       /** Sólo con `YA_PEDISTE`: su propio pedido. */
       pedido?: { trackingToken: string; folio: string }
     }
+
+type NoSeOfrece = Extract<OfertaDeSalida, { permitido: false }>
+
+/** La oferta como la ve la tienda: la de `GET /salida/:codigo` y, con la misma forma, los `details` de un rechazo al pedir. */
+export const ofertaParaLaTienda = (o: OfertaDeSalida) =>
+  o.permitido
+    ? { permitido: true, clase: o.clase, salida: o.salida.toISOString(), cierre: o.cierre.toISOString(), libres: o.libres }
+    : { permitido: false, motivo: o.motivo, ...o.pedido }
+
+/** La salida de SU reserva. Una ajena y una que no existe dan el mismo 404. */
+export async function leerSuSalida(
+  db: Prisma.TransactionClient,
+  p: Parameters<typeof leerSalida>[1] & { customerId: string },
+): Promise<SalidaDeReserva> {
+  const salida = await leerSalida(db, p)
+  if (salida?.customerId !== p.customerId) throw new NotFoundError('No encontramos esa reserva.', 'SALIDA_NO_ENCONTRADA')
+  return salida
+}
 
 /**
  * ¿Los ajustes de la tienda admiten pedir para la salida? Encendida, sin pausa, «Nadie», «Recibir pedidos aunque no haya nadie en caja» y
@@ -40,16 +58,16 @@ interface Pregunta {
   timezone: string
   now: Date
 }
-const no = (motivo: Extract<OfertaDeSalida, { permitido: false }>['motivo']): OfertaDeSalida => ({ permitido: false, motivo })
+const no = (motivo: NoSeOfrece['motivo']): NoSeOfrece => ({ permitido: false, motivo })
 
 /**
  * Lo primero, pase lo que pase con la tienda, la clase o la llegada: quien ya pidió siempre vuelve a su pedido. `null`: todavía no pide.
  * Sólo las reservas de su ficha: una de invitada (sin ficha) no se ofrece aunque su contacto esté probado.
  */
-async function siYaPidio(
+export async function siYaPidio(
   db: Prisma.TransactionClient,
   { venueId, salida, customerId, now }: Pick<Pregunta, 'venueId' | 'salida' | 'customerId' | 'now'>,
-): Promise<OfertaDeSalida | null> {
+): Promise<NoSeOfrece | null> {
   if (salida.customerId !== customerId) return no('NO_ES_TUYA')
   const pedido = await pedidoVivoDeLaSalida(db, { venueId, reservaDeHoyId: salida.reservaDeHoyId, customerId, now })
   return pedido && { permitido: false, motivo: 'YA_PEDISTE', pedido }
@@ -75,12 +93,41 @@ async function siPuedePedir(db: Prisma.TransactionClient, p: Pregunta): Promise<
 }
 
 /**
- * La decisión para quien crea el pedido. Todo sale de `db` (el cliente raíz o la transacción de quien ya tomó sus candados) y sólo lee.
+ * La decisión, sin la tienda. Todo sale de `db` (el cliente raíz o la transacción de quien ya tomó sus candados) y sólo lee.
  * La tienda la revisa quien llama: `ajustesAdmitenSalidas`, una caja capaz (`estadoDeCajas`) y el plan, que usa el cliente raíz y por eso
  * nunca entra aquí.
  */
 export const ofertaDeSalida = async (db: Prisma.TransactionClient, p: Pregunta): Promise<OfertaDeSalida> =>
   (await siYaPidio(db, p)) ?? siPuedePedir(db, p)
+
+const RECHAZOS = {
+  SALIDA_CAMBIO: 'Tu salida cambió de hora. Revísala y confirma otra vez.',
+  SALIDA_LLENA: 'La barra ya está llena para tu salida. Puedes pedir directo ahí.',
+  SALIDA_YA_PEDISTE: 'Ya pediste para esta salida.',
+  SALIDA_NO_DISPONIBLE: 'Ya no puedes pedir para esta salida.',
+}
+const rechazo = (code: keyof typeof RECHAZOS, o: OfertaDeSalida) => new ConflictError(RECHAZOS[code], code, ofertaParaLaTienda(o))
+
+/** El rechazo definitivo de lo que no se ofrece. */
+export const rechazoDeSalida = (o: NoSeOfrece): ConflictError =>
+  rechazo(o.motivo === 'YA_PEDISTE' ? 'SALIDA_YA_PEDISTE' : o.motivo === 'LLENO' ? 'SALIDA_LLENA' : 'SALIDA_NO_DISPONIBLE', o)
+
+/**
+ * Al CREAR, con el cliente raíz al cotizar y otra vez con la transacción que ya tomó sus candados: ¿este pedido, con sus `piezas`, entra a
+ * la salida que ella vio? Si no, uno de los cuatro rechazos definitivos, con la oferta de hoy en `details`. «Ya pidió» le gana a la tienda
+ * apagada. El plan no se mira aquí: usa el cliente raíz.
+ */
+export async function admitirSalida(
+  db: Prisma.TransactionClient,
+  p: Pregunta & { vista: string | undefined; piezas: number },
+): Promise<Extract<OfertaDeSalida, { permitido: true }>> {
+  const conTienda = ajustesAdmitenSalidas(p.ajustes, p.now) && (await estadoDeCajas(p.venueId, p.now, db)).hayCapaz
+  const oferta = conTienda ? await ofertaDeSalida(db, p) : ((await siYaPidio(db, p)) ?? no('NO_SE_OFRECE'))
+  if (!oferta.permitido) throw rechazoDeSalida(oferta)
+  if (oferta.salida.getTime() !== Date.parse(p.vista ?? '')) throw rechazo('SALIDA_CAMBIO', oferta)
+  if (p.piezas > oferta.libres) throw rechazo('SALIDA_LLENA', oferta)
+  return oferta
+}
 
 /**
  * Lo que contesta la ruta pública, por el código de la reserva: los mismos pasos que `ofertaDeSalida`, con la tienda en medio. De quién es
@@ -94,8 +141,7 @@ export async function ofertaPublicaDeSalida(p: {
   now: Date
 }): Promise<OfertaDeSalida> {
   const { venueId, customerId, now } = p
-  const salida = await leerSalida(prisma, { venueId, confirmationCode: p.codigo })
-  if (salida?.customerId !== customerId) throw new NotFoundError('No encontramos esa reserva.', 'SALIDA_NO_ENCONTRADA')
+  const salida = await leerSuSalida(prisma, { venueId, customerId, confirmationCode: p.codigo })
   const yaPidio = await siYaPidio(prisma, { venueId, salida, customerId, now })
   if (yaPidio) return yaPidio
 

@@ -30,27 +30,21 @@ import { venueHasFeatureAccess } from '@/services/access/basePlan.service'
 import { cancelClassSession } from '@/services/dashboard/classSession.dashboard.service'
 import { getSettings } from '@/services/online-ordering/settings.service'
 import { pedidoVivoDeLaSalida, piezasEnLaVentana } from '@/services/online-ordering/salida/lugarEnLaBarra'
-import { ofertaDeSalida, ofertaPublicaDeSalida } from '@/services/online-ordering/salida/oferta'
+import { admitirSalida, ofertaDeSalida, ofertaPublicaDeSalida } from '@/services/online-ordering/salida/oferta'
 import { leerSalida } from '@/services/online-ordering/salida/salidaDeLaReserva'
-import { H, TZ, a, mundoDeSalida } from './salida.mundo'
+import { ADMITE_SALIDAS, H, TZ, a, abierta, mundoDeSalida } from './salida.mundo'
 
-const abierta = (open: string, close: string) => {
-  const dia = { enabled: true, ranges: [{ open, close }] }
-  return { monday: dia, tuesday: dia, wednesday: dia, thursday: dia, friday: dia, saturday: dia, sunday: dia }
-}
 const AHORA = a('06:00')
 const NO_SE_OFRECE = { permitido: false, motivo: 'NO_SE_OFRECE' }
 
 describe('Shake al salir: la oferta y el lugar en la barra (integración, base real)', () => {
   const m = mundoDeSalida({ clave: 'oferta' })
-  const { clase, reserva, apuntar, llegar } = m
+  const { clase, reserva, ajustar, apuntar, llegar } = m
   let sesion: string
 
   const preguntar = (codigo: string, o: { now?: Date; customerId?: string } = {}) =>
     ofertaPublicaDeSalida({ venueId: m.venueId, codigo, customerId: o.customerId ?? m.clientaId, now: o.now ?? AHORA })
   const piezas = (salida: Date, now = AHORA) => piezasEnLaVentana(prisma, { venueId: m.venueId, salida, now })
-  const ajustar = (data: Prisma.OnlineOrderingSettingsUncheckedUpdateInput) =>
-    prisma.onlineOrderingSettings.update({ where: { venueId: m.venueId }, data })
 
   const app = express()
   app.use('/venues/:venueSlug/ordering', onlineOrderingPublicRoutes)
@@ -61,12 +55,7 @@ describe('Shake al salir: la oferta y el lugar en la barra (integración, base r
   }
 
   beforeAll(async () => {
-    // Con el plan (exento) y una caja que sabe «Ya llegó» vista hace un momento.
-    await prisma.venue.update({ where: { id: m.venueId }, data: { seatCapExempt: true } })
-    await prisma.onlineOrderingSettings.create({ data: { venueId: m.venueId } })
-    await prisma.onlineOrderingCajaSignal.create({
-      data: { venueId: m.venueId, deviceKey: 'tpv-itest', staffId: 'staff-itest', ultimaCapazAt: new Date(), lastSeenAt: new Date() },
-    })
+    await m.ponerTienda()
     const correo = `clienta-${m.RUN}@test.com`
     await prisma.customer.update({ where: { id: m.clientaId }, data: { email: correo } })
     sesion = generateCustomerSession({
@@ -79,17 +68,7 @@ describe('Shake al salir: la oferta y el lugar en la barra (integración, base r
 
   beforeEach(async () => {
     await prisma.onlineOrderGuardado.deleteMany({ where: { venueId: m.venueId } })
-    await ajustar({
-      enabled: true,
-      requiresAcceptance: false,
-      acceptsPayAtPickup: true,
-      prepareOnArrival: true,
-      manualPause: false,
-      pausedUntil: null,
-      hours: abierta('07:00', '21:00'),
-      defaultPrepMinutes: 15,
-      bebidasPorSalida: 6,
-    })
+    await ajustar(ADMITE_SALIDAS)
   })
 
   describe('la ruta', () => {
@@ -333,6 +312,25 @@ describe('Shake al salir: la oferta y el lugar en la barra (integración, base r
         } finally {
           await prisma.onlineOrderingCajaSignal.updateMany({ ...senal, data: { ultimaCapazAt: new Date() } })
         }
+      })
+
+      it('`admitirSalida` (al crear), con la tienda apagada → SALIDA_YA_PEDISTE; sin pedido → SALIDA_NO_DISPONIBLE', async () => {
+        const { r, suyo } = await conPedido()
+        const sinPedido = await reserva(await clase(a('08:00')))
+        await ajustar({ enabled: false })
+        const admitir = async (reservaId: string) =>
+          admitirSalida(prisma, {
+            venueId: m.venueId,
+            salida: (await leerSalida(prisma, { venueId: m.venueId, reservaId }))!,
+            customerId: m.clientaId,
+            ajustes: await getSettings(m.venueId),
+            timezone: TZ,
+            now: AHORA,
+            vista: a('09:00').toISOString(),
+            piezas: 1,
+          })
+        await expect(admitir(r.id)).rejects.toMatchObject({ code: 'SALIDA_YA_PEDISTE', details: suyo.pedido })
+        await expect(admitir(sinPedido.id)).rejects.toMatchObject({ code: 'SALIDA_NO_DISPONIBLE', details: NO_SE_OFRECE })
       })
 
       it('`ofertaDeSalida` sola, dentro de una transacción, también', async () => {
