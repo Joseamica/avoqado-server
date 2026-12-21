@@ -19,7 +19,7 @@ import { aplicarTarjeta, cambiarIntervalo, prepararTarjeta, quitarTarjeta } from
 import { pagarAhora } from '@/services/planesLibres/cobroAlVencer/pagarAhora.service'
 import { cotizarPlan, exigirQueSeCobreHoy } from '@/services/planesLibres/compraDePlan.service'
 import * as compraHibrida from '@/services/launchCampaigns/hybridPurchase.service'
-import { planQueManda } from '@/services/planesLibres/planQueManda'
+import { estadoDelPlan, estadosDelPlanPorLote, planQueManda } from '@/services/planesLibres/planQueManda'
 import { planStatus } from '@/services/support/data/capabilities/planStatus'
 import { renderPlan } from '@/services/support/data/planText'
 import type { DataScope } from '@/services/support/data/catalog'
@@ -356,6 +356,9 @@ interface Visto {
 
 async function ver(venueId: string): Promise<Visto> {
   const ahora = new Date()
+  // B4: leído JUNTO con los negocios de todos los casos anteriores contesta lo mismo que solo (Suscripciones, «Versiones» y el MCP leen así).
+  const { estados } = await estadosDelPlanPorLote(ids.venues, ahora)
+  expect(estados.get(venueId)).toEqual(await estadoDelPlan(venueId, ahora))
   const tuPlan = await getPlanState(venueId, { skipPauseOffer: true, degradar: true, conBotones: true })
   const scope = {
     venueId,
