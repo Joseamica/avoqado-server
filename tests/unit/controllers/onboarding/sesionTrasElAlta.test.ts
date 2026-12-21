@@ -89,7 +89,7 @@ jest.mock('../../../../src/utils/prismaClient', () => ({
     hybridPurchase: { findFirst: jest.fn().mockResolvedValue(null) },
     onboardingProgress: { updateMany: jest.fn(), update: jest.fn(), findUnique: jest.fn() },
     venue: { findFirst: jest.fn(), findUnique: jest.fn(), update: jest.fn(), updateMany: jest.fn() },
-    organization: { update: jest.fn() },
+    organization: { update: jest.fn(), findUnique: jest.fn() },
     staff: { findUnique: jest.fn() },
   },
 }))
@@ -204,6 +204,104 @@ describe('terminar el alta reemite la sesión con la sucursal real', () => {
     expect(res.status).toHaveBeenCalledWith(200)
     expect(authService.switchVenueForStaff).toHaveBeenCalledWith('user_1', 'org_1', 'venue_real')
     expect(cookie(res, 'accessToken')?.[1]).toBe('access-real')
+  })
+
+  // Codex D2 código r4 #3: el barrido cerró el alta pagada con su compra mientras «Todo listo» seguía abierta; «Entrar a Avoqado»
+  // la encuentra terminada y guarda el idioma de la pantalla (el barrido no lo sabe). Sin idioma en la petición, no toca nada.
+  it('🔴 «ya estaba terminada» con inglés: lo guarda sólo sobre el español de fábrica; con español o sin idioma, no escribe', async () => {
+    ;(prisma.onboardingProgress.updateMany as jest.Mock).mockResolvedValue({ count: 0 })
+    ;(prisma.onboardingProgress.findUnique as jest.Mock).mockResolvedValue({
+      completedAt: new Date(),
+      organization: { onboardingCompletedAt: new Date() },
+    })
+    ;(prisma.venue.findFirst as jest.Mock).mockResolvedValue(VENUE)
+    ;(prisma.venue.updateMany as jest.Mock).mockClear()
+
+    const conIdioma = { ...buildReq(), body: { language: 'en' } }
+    await completeV2Onboarding(conIdioma as Request, buildRes() as unknown as Response, jest.fn() as NextFunction)
+    // Codex D2 código r5 #2: nunca pisa un idioma ya elegido (otra pestaña en español no regresa un alta hecha en inglés).
+    expect(prisma.venue.updateMany).toHaveBeenCalledWith({ where: { id: VENUE.id, language: 'es' }, data: { language: 'en' } })
+    expect(prisma.venue.findFirst).toHaveBeenCalledWith(expect.objectContaining({ orderBy: { createdAt: 'asc' } }))
+    ;(prisma.venue.updateMany as jest.Mock).mockClear()
+    const enEspanol = { ...buildReq(), body: { language: 'es' } }
+    await completeV2Onboarding(enEspanol as Request, buildRes() as unknown as Response, jest.fn() as NextFunction)
+    await completeV2Onboarding(buildReq() as Request, buildRes() as unknown as Response, jest.fn() as NextFunction)
+    expect(prisma.venue.updateMany).not.toHaveBeenCalled()
+  })
+
+  // Planes libres D2-0 (Codex D2 plan r1 #1): la prueba sin tarjeta termina el alta en su transacción y no guarda el paso del plan;
+  // «Entrar a Avoqado» la reconoce terminada ANTES de pedir el plan, y renueva la sesión con su sucursal.
+  describe('alta ya terminada por la prueba sin tarjeta (con el paso del plan obligatorio)', () => {
+    beforeEach(() => {
+      process.env.ENABLE_VENUE_BASE_SUBSCRIPTION = 'true'
+      ;(onboardingProgressService.getV2SetupDataForCompletion as jest.Mock).mockResolvedValue({
+        progress: {
+          v2SetupData: {},
+          completedAt: new Date('2026-12-20T10:00:00Z'),
+          termsAcceptedAt: new Date('2026-12-20T09:00:00Z'),
+          planActivationStatus: 'NONE',
+        },
+        businessInfo: { name: 'FriedBros' },
+        bankInfo: null,
+        identityInfo: null,
+        entityInfo: null,
+      })
+      ;(prisma.venue.findFirst as jest.Mock).mockResolvedValue(VENUE)
+    })
+
+    it('🔴 terminada (organización marcada, sucursal abierta): 200 «ya terminada» con la sesión renovada, sin «Falta elegir tu plan»', async () => {
+      ;(prisma.organization.findUnique as jest.Mock).mockResolvedValue({ onboardingCompletedAt: new Date('2026-12-20T10:00:00Z') })
+
+      const res = buildRes()
+      const next = jest.fn()
+      await completeV2Onboarding(buildReq() as Request, res as unknown as Response, next as NextFunction)
+
+      expect(next).not.toHaveBeenCalled()
+      expect(res.status).toHaveBeenCalledWith(200)
+      expect(res.json).toHaveBeenCalledWith(expect.objectContaining({ success: true, message: 'Setup already completed', venue: VENUE }))
+      expect(authService.switchVenueForStaff).toHaveBeenCalledWith('user_1', 'org_1', 'venue_real')
+      expect(prisma.onboardingProgress.updateMany).not.toHaveBeenCalled()
+    })
+
+    // Codex D2 código r5 #1: el barrido cerró el alta antes de que el navegador guardara el paso del plan (la dueña volvió después).
+    it('🔴 terminada sin el paso del plan, con inglés: guarda el idioma sobre el español de fábrica', async () => {
+      ;(prisma.organization.findUnique as jest.Mock).mockResolvedValue({ onboardingCompletedAt: new Date('2026-12-20T10:00:00Z') })
+      ;(prisma.venue.updateMany as jest.Mock).mockClear()
+
+      const res = buildRes()
+      const req = { ...buildReq(), body: { language: 'en' } }
+      await completeV2Onboarding(req as Request, res as unknown as Response, jest.fn() as NextFunction)
+
+      expect(res.status).toHaveBeenCalledWith(200)
+      expect(prisma.venue.updateMany).toHaveBeenCalledWith({ where: { id: VENUE.id, language: 'es' }, data: { language: 'en' } })
+    })
+
+    it('regresión: sin la marca de la organización no se da por terminada (sigue pidiendo el plan)', async () => {
+      ;(prisma.organization.findUnique as jest.Mock).mockResolvedValue({ onboardingCompletedAt: null })
+
+      const res = buildRes()
+      const next = jest.fn()
+      await completeV2Onboarding(buildReq() as Request, res as unknown as Response, next as NextFunction)
+
+      expect(res.status).not.toHaveBeenCalled()
+      expect(next).toHaveBeenCalledWith(expect.objectContaining({ message: expect.stringContaining('Falta elegir tu plan') }))
+    })
+
+    it('regresión: sin terminar y sin plan sigue en «Falta elegir tu plan»', async () => {
+      ;(onboardingProgressService.getV2SetupDataForCompletion as jest.Mock).mockResolvedValue({
+        progress: { v2SetupData: {}, completedAt: null, termsAcceptedAt: new Date(), planActivationStatus: 'NONE' },
+        businessInfo: { name: 'FriedBros' },
+        bankInfo: null,
+        identityInfo: null,
+        entityInfo: null,
+      })
+
+      const next = jest.fn()
+      await completeV2Onboarding(buildReq() as Request, buildRes() as unknown as Response, next as NextFunction)
+
+      expect(next).toHaveBeenCalledWith(expect.objectContaining({ message: expect.stringContaining('Falta elegir tu plan') }))
+      expect(prisma.organization.findUnique).not.toHaveBeenCalled()
+    })
   })
 
   it('V1 (asistente largo): también reemite con la sucursal creada', async () => {

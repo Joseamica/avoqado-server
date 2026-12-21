@@ -15,6 +15,7 @@ import { ofertaVigente, type OfertaVigente } from '@/services/billing/planOffer'
 import { PLANES_LIBRES_LISTOS } from '@/services/billing/planesLibresListos'
 import { aV2, planDe, planDisponibleParaVender, type PlanDeLaVersion } from '@/services/billing/planOfferV2'
 import { terminarAltaCobrada } from '@/services/onboarding/terminarAltaCobrada'
+import { mandarBienvenidaDelAlta } from '@/services/onboarding/bienvenidaDelAlta'
 import { DEMO_VENUE_STATUSES } from '@/lib/venueStatus.constants'
 import { PAID_PLAN_TIER_CODES } from '@/services/access/repartoDePlanes'
 import { ventanaDeAccesoWhere } from '@/services/access/ventanaDeAcceso'
@@ -166,7 +167,7 @@ const esChoqueUnico = (e: unknown) => e instanceof P.PrismaClientKnownRequestErr
 export async function empezarPruebaLocal(
   organizationId: string,
   staffId: string,
-  i: { planId: string; clientKey: string; ligaToken?: string },
+  i: { planId: string; clientKey: string; ligaToken?: string; language?: 'es' | 'en' },
 ): Promise<{ contrato: ContratoLocal; yaExistia: boolean }> {
   const venue = await prisma.venue.findFirst({
     where: { organizationId },
@@ -187,6 +188,8 @@ export async function empezarPruebaLocal(
     r = await terminarAltaCobrada(organizationId, {
       via: 'prueba-local',
       staffId,
+      // Codex D2 código r3 #5: el idioma del asistente, como lo guarda el cierre del navegador (sin él el negocio queda en español).
+      ...(i.language ? { language: i.language } : {}),
       // F1: el lock_timeout de 15 s vence antes que este timeout: la espera sale 409, nunca P2028. D8: más las lecturas de Stripe.
       timeoutMs: TIMEOUT_CON_STRIPE_MS,
       antesDelCierre: async (tx, venueId) => {
@@ -212,6 +215,8 @@ export async function empezarPruebaLocal(
 
   const hecha = escrita.valor
   if (r.estado === 'TERMINADA' && hecha) {
+    // r3 #5: el alta la cerró el SERVIDOR, no el navegador: la bienvenida va aquí, una vez (sólo quien la terminó).
+    mandarBienvenidaDelAlta(r.venue)
     return hecha
   }
   if (r.estado !== 'NADA') {

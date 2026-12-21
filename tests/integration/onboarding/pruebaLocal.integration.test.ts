@@ -382,9 +382,16 @@ describe('E1 · el alta con la prueba local', () => {
     const ok = await request(app)
       .post(ruta)
       .set(auth)
-      .send({ planId: 'BASICO_2', clientKey: unico('llave') })
+      .send({ planId: 'BASICO_2', clientKey: unico('llave'), language: 'en' })
     expect(ok.status).toBe(200)
     expect(ok.body.data).toMatchObject({ yaExistia: false, prueba: { planId: 'BASICO_2' } })
+    // Codex D2 código r3 #5: el SERVIDOR cerró el alta: guarda el idioma del asistente, como «Entrar a Avoqado».
+    expect(await prisma.venue.findUnique({ where: { id: a.venueId }, select: { language: true } })).toEqual({ language: 'en' })
+    const otroIdioma = await request(app)
+      .post(ruta)
+      .set(auth)
+      .send({ planId: 'BASICO_2', clientKey: unico('llave'), language: 'fr' })
+    expect(otroIdioma.status).toBe(400)
   })
 })
 
