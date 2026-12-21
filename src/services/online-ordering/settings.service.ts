@@ -282,6 +282,9 @@ export async function updateSettings(
       ...(patch.prepareOnArrival !== undefined && patch.prepareOnArrival !== current.prepareOnArrival
         ? { prepareOnArrival: { de: current.prepareOnArrival, a: patch.prepareOnArrival } }
         : {}),
+      ...(patch.bebidasPorSalida !== undefined && patch.bebidasPorSalida !== current.bebidasPorSalida
+        ? { bebidasPorSalida: { de: current.bebidasPorSalida, a: patch.bebidasPorSalida } }
+        : {}),
       ...(preloadHours ? { horarioPrecargadoDeReservas: true } : {}),
     }
     // La tarjeta viene prendida para quien nunca expresó el switch, y eso se decide por esta entrada: va en la MISMA transacción,

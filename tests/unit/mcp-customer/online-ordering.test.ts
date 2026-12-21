@@ -141,6 +141,16 @@ const AJUSTES = {
   hours: null,
   lastInboxPollAt: null,
 }
+const TODO_EL_DIA = { enabled: true, ranges: [{ open: '07:00', close: '21:00' }] }
+const DE_7_A_21 = {
+  monday: TODO_EL_DIA,
+  tuesday: TODO_EL_DIA,
+  wednesday: TODO_EL_DIA,
+  thursday: TODO_EL_DIA,
+  friday: TODO_EL_DIA,
+  saturday: TODO_EL_DIA,
+  sunday: TODO_EL_DIA,
+}
 const HORARIO = {
   monday: { enabled: true, ranges: [{ open: '13:00', close: '22:00' }] },
   tuesday: { enabled: true, ranges: [{ open: '13:00', close: '22:00' }] },
@@ -1493,6 +1503,19 @@ describe('Pedir sin caja prendida («al llegar») por el MCP', () => {
       expect(mockListFolios).toHaveBeenCalledWith({ venueId: 'v1', section: 'alLlegar', cursor: 'C2', alLlegar: { q: 'ana' } })
     })
 
+    it('hz:a5bfc2b4:D1: dice para la salida de qué clase es cada apuntado, y también el folio por pagar; los normales, sin ese dato', async () => {
+      const salida = { hora: '2026-12-03T15:00:00.000Z', clase: 'Yoga' }
+      mockListFolios.mockResolvedValue({
+        ...lista,
+        toPay: [{ ...pending, salida }],
+        alLlegar: [VIVO, { ...VIVO, guardadoId: 'g2', salida }],
+      })
+      const r = parse(await call('online_orders_list', { venueId: 'v1', status: 'al_llegar' }))
+      expect(r.alLlegar).toEqual([VIVO, { ...VIVO, guardadoId: 'g2', salida }])
+      expect(r.toPay[0].salida).toEqual(salida)
+      expect(descriptions.get('online_orders_list')).toMatch(/«salida».*clase/)
+    })
+
     it('q usa el MISMO Zod de la API (recorta, vacío = no buscar, tope de 60) y sólo sirve con status=al_llegar', async () => {
       const q = shapes.get('online_orders_list')!.q
       expect(q.parse('  ana  ')).toBe('ana')
@@ -1590,6 +1613,36 @@ describe('Pedir sin caja prendida («al llegar») por el MCP', () => {
       expect(mockAudit).toHaveBeenCalledWith(scope, expect.objectContaining({ action: 'ONLINE_ORDERING_CONFIGURED_VIA_MCP' }))
     })
 
+    describe('hz:a5bfc2b4:D1: cuántas bebidas acepta la barra por salida de clase (bebidasPorSalida)', () => {
+      beforeEach(() => mockGetSettings.mockResolvedValue({ ...AJUSTES, bebidasPorSalida: 6 }))
+
+      it('settings lo devuelve y lo explica', async () => {
+        const r = parse(await call('online_ordering_settings', { venueId: 'v1' }))
+        expect(r.ajustes.bebidasPorSalida).toBe(6)
+        expect(descriptions.get('online_ordering_settings')).toMatch(/bebidasPorSalida.*salida/)
+      })
+
+      it('configure: la vista previa dice «6 → 10» sin escribir; al confirmar, se guarda y la bitácora trae el «de → a»', async () => {
+        const cambio = { campo: 'bebidasPorSalida', de: 6, a: 10, resumen: expect.stringMatching(/salida.*: 6 → 10$/i) }
+        const args = { venueId: 'v1', changes: { bebidasPorSalida: 10 } }
+        expect(parse(await call('online_ordering_configure', args)).preview.cambios).toEqual([cambio])
+        expect(mockUpdateSettings).not.toHaveBeenCalled()
+
+        mockUpdateSettings.mockResolvedValue({ ...AJUSTES, bebidasPorSalida: 10 })
+        const r = parse(await call('online_ordering_configure', { ...args, confirm: true }))
+        expect(r).toMatchObject({ ok: true, ajustes: { bebidasPorSalida: 10 } })
+        expect(mockUpdateSettings).toHaveBeenCalledWith('v1', { bebidasPorSalida: 10 }, 's1')
+        expect(mockAudit).toHaveBeenCalledWith(scope, expect.objectContaining({ data: expect.objectContaining({ cambios: [cambio] }) }))
+        expect(descriptions.get('online_ordering_configure')).toMatch(/bebidasPorSalida.*1 a 100/)
+      })
+
+      it('configure: de 1 a 100, con el esquema del panel', () => {
+        const { changes } = shapes.get('online_ordering_configure')!
+        const acepta = (n: number) => changes.safeParse({ bebidasPorSalida: n }).success
+        expect([0, 1, 100, 101].map(acepta)).toEqual([false, true, true, false])
+      })
+    })
+
     it('regresión: apagar o cambiar otra cosa no consulta las cajas antes de la vista previa', async () => {
       mockGetSettings.mockResolvedValue({ ...AJUSTES, prepareOnArrival: true })
       await call('online_ordering_configure', { venueId: 'v1', changes: { prepareOnArrival: false } })
@@ -1636,6 +1689,23 @@ describe('Pedir sin caja prendida («al llegar») por el MCP', () => {
       expect(r.preview.efecto).toMatch(/no se le cobró nada/i)
       expect(mockCancelarGuardado).not.toHaveBeenCalled()
       expect(mockAudit).not.toHaveBeenCalled()
+    })
+
+    it('hz:a5bfc2b4:D1: uno para la salida de una clase dice de cuál y hasta cuándo vale HOY (el cierre), nunca su techo; uno normal, nada de eso', async () => {
+      const normal = parse(await call('online_saved_order_cancel', { venueId: 'v1', guardadoId: 'g1' }))
+      expect(Object.keys(normal.preview)).toEqual(['accion', 'folio', 'cliente', 'total', 'platillos', 'estado', 'efecto'])
+
+      const [empieza, sale] = [14, 15].map(h => new Date(Date.UTC(2026, 11, 3, h)))
+      prismaMock.onlineOrderGuardado.findFirst.mockResolvedValue(fila({ salidaDeReservaId: 'r1' }) as never)
+      prismaMock.$queryRaw.mockResolvedValueOnce([
+        { id: 'g1', clase: 'Yoga', empieza, salida: sale, timezone: 'America/Mexico_City', hours: DE_7_A_21, prepMinutes: 15 },
+      ] as never)
+      const r = parse(await call('online_saved_order_cancel', { venueId: 'v1', guardadoId: 'g1' }))
+      expect(r.preview).toMatchObject({
+        folio: '042',
+        salida: { hora: '2026-12-03T15:00:00.000Z', clase: 'Yoga' },
+        valeHasta: '2026-12-04T03:00:00.000Z',
+      })
     })
 
     it('con confirm: cancela por la puerta MCP con la persona conectada y la procedencia (la bitácora la escribe sólo quien gana)', async () => {
