@@ -89,6 +89,18 @@ describe('B4 T2a · nombresDeLasObligaciones (en lote, aparte del dinero)', () =
     expect(nombres.get('b')).toBe('Básico viejo')
   })
 
+  // Codex código r2 #4: `manda.planName` sale de la oferta de HOY. Con la versión conocida manda el nombre que la dueña autorizó, aunque
+  // el contrato que manda sea el mismo que se cobra.
+  it('el mismo contrato manda y se cobra, y su plan cambió de nombre: sale el de SU versión; si no se puede leer, el planId (nunca el de hoy)', async () => {
+    const vieja = definicionV2DePrueba()
+    vieja.planes.find(p => p.id === 'BASICO_2')!.displayName = 'Básico viejo'
+    const mismo = new Map([['a', { ob: ob({ id: 'c_a', ofertaNumero: 2 }), manda: { contratoId: 'c_a', planName: 'Esencial (hoy)' } }]])
+    prismaMock.planOfferVersion.findMany.mockResolvedValueOnce([{ number: 2, definition: vieja }] as never)
+    expect((await nombresDeLasObligaciones(mismo)).get('a')).toBe('Básico viejo')
+    prismaMock.planOfferVersion.findMany.mockRejectedValueOnce(new Error('base caída'))
+    expect((await nombresDeLasObligaciones(mismo)).get('a')).toBe('BASICO_2')
+  })
+
   it('el nombre histórico ilegible NUNCA lanza: con versión conocida sale el planId (no el nombre de hoy), sin versión el de hoy', async () => {
     prismaMock.planOfferVersion.findMany.mockRejectedValue(new Error('base caída'))
     const apunte = ob({ tipo: 'APUNTE', ofertaNumero: 2, apunte: { ofertaNumero: 2 } as never })

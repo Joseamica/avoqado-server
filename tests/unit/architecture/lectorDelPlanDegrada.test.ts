@@ -43,7 +43,8 @@ const REVISADOS: Record<string, { veces: number; porque: string }> = {
   // (prepararTarjeta, cotizar), y el cobro lo decide `cobrar.service.ts` con su lectura estricta.
   'services/planesLibres/tuPlan.service.ts': { veces: 1, porque: 'plan de los botones y fecha del cobro en «Tu plan» (sólo se muestra)' },
   // B4: Suscripciones, el MCP `subscription_status` y «Versiones» ya no usan `degradar`: leen el estado común EN LOTE
-  // (`estadosDelPlanPorLote`, que nunca lanza por una lectura corta: marca los negocios ilegibles y quien lo lee los cuenta aparte).
+  // (`estadosDelPlanPorLote`): un negocio que no se puede leer sale en `ilegibles` y quien lo lee lo cuenta aparte; si lo que falla es la
+  // base, lanza (503) en vez de llamarlos ilegibles a todos.
 }
 
 const archivos = (dir: string): string[] =>

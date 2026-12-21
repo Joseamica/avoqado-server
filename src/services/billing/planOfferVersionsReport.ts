@@ -21,10 +21,11 @@
 import { Prisma } from '@prisma/client'
 import logger from '../../config/logger'
 import prisma from '../../utils/prismaClient'
+import { isTransientDbConnectionError } from '../../utils/retry'
 import { utcTs, utcTsOrNull } from '../../utils/sqlDates'
 import { altaPendienteSql, concesionComercialSql, ventanaDeAccesoSql } from '../crm/clientFacts'
 import { REAL_VENUE_SQL } from '../crm/realVenueSql'
-import { estadosDelPlanPorLote } from '../planesLibres/planQueManda'
+import { estadosDelPlanPorLote, LECTURA_INCOMPLETA } from '../planesLibres/planQueManda'
 import { ServiceUnavailableError } from '../../errors/AppError'
 import { registroContableSql } from '../superadmin/registrosDelAlta'
 import { leerDefinicionGuardada, numeroDeLaVigente, ofertaRota } from './planOffer'
@@ -166,66 +167,44 @@ const tarjetaV2 = (now: Date) => Prisma.sql`SELECT c."planId", p."startsAt" FROM
 /** Codex b2-s1 r1 #7 y r2 #5: la sucursal `v` es una de las que tienen su plan v2 en cobro rechazado hoy. */
 const cobroRechazadoV2Sql = (ids: readonly string[]) => (ids.length ? Prisma.sql`v."id" = ANY(${[...ids]}::text[])` : Prisma.sql`FALSE`)
 
-/** Las candidatas se leen por cursor, de esta tanda; ninguna se queda fuera. */
-const TANDA_DE_CANDIDATAS = 500
-/** Cuántas candidatas decide el lector común en cada llamada al lote (sus lecturas son fijas, no una por sucursal). */
-const TANDA_DEL_LOTE = 200
+/** Las organizaciones (alias `o`) que cuenta el informe: su `FROM` y su `WHERE`. */
+export interface RegistrosContados {
+  de: Prisma.Sql
+  donde: Prisma.Sql
+}
+/** Cuántas candidatas se leen y se deciden de una vez. */
+const TANDA_DE_CANDIDATAS = 200
 
 /**
- * Codex b2-s1 r1 #7 y r2 #5 (B4: en lote y dentro de la transacción del informe): las sucursales con su plan v2 en cobro rechazado HOY
- * (`rechazadas`: lo que se le cobra en FALLO o REVISAR, sin pagar y en sus 3 días, como «Suscripciones» y «Tu plan») y las que no se
- * pudieron decidir con certeza (`ilegibles`). Lo decide el estado común (`estadosDelPlanPorLote`), no el aviso solo: un rechazo que ya
- * se resolvió (guardó otra tarjeta, quitó la suya) no cuenta. Se pregunta por TODAS las sucursales con la marca `conContratosNuevos`
- * de las organizaciones pedidas (sin preselección por señales), por tandas. Si pagó después, ya «paga» (va antes). Una lectura que falla
- * deja ilegible sólo al negocio que la causa (el lote se aísla): nunca «sin cobro rechazado».
+ * Codex b2-s1 r1 #7 y r2 #5 (B4, plan v5): las sucursales con su plan v2 en cobro rechazado HOY (`rechazadas`: lo que se le cobra en
+ * FALLO o REVISAR, sin pagar y en sus 3 días, como «Suscripciones» y «Tu plan») y las que no se pudieron decidir con certeza
+ * (`ilegibles`). Lo decide el estado común (`estadosDelPlanPorLote`), no el aviso solo: un rechazo que ya se resolvió (guardó otra
+ * tarjeta, quitó la suya) no cuenta; si pagó después, ya «paga» (va antes).
+ *
+ * Candidatas: TODAS las sucursales reales con la marca `conContratosNuevos` de las organizaciones que cuenta el informe (las mismas de su
+ * conteo; nadie más se lee), sin preselección por señales. Por cursor y en tandas: cada una se decide al leerla y sólo se guardan los ids
+ * que cambian el conteo. Una falla general sale como error («intenta de nuevo»): nunca un conteo a medias.
  */
 export async function estadoDeLasCandidatas(
   now: Date,
+  registros: RegistrosContados,
   db: Prisma.TransactionClient | typeof prisma = prisma,
-  /** Codex código r1 #7: sólo las organizaciones registradas en estas ventanas (las de la página pedida); sin ellas, todas. */
-  ventanas?: ReadonlyArray<{ desde: Date; hasta: Date | null }>,
 ): Promise<{ rechazadas: string[]; ilegibles: string[] }> {
-  // Codex código r1 #3 (ronda 2): SIN preselección por señales (aviso o apunte recientes): una sucursal con la marca cuyo estado no se
-  // pudo leer, o con un rechazo que ningún aviso reciente delata, también debe pasar por el estado común (T3 del plan). Sólo se acota
-  // por las organizaciones de la página (`ventanas`) y se lee por tandas.
-  const ids: string[] = []
-  for (let cursor: string | null = null; ; ) {
-    const tanda: { id: string }[] = await db.venue.findMany({
-      where: {
-        conContratosNuevos: true,
-        ...(cursor ? { id: { gt: cursor } } : {}),
-        ...(ventanas
-          ? { organization: { OR: ventanas.map(w => ({ createdAt: { gte: w.desde, ...(w.hasta ? { lt: w.hasta } : {}) } })) } }
-          : {}),
-      },
-      select: { id: true },
-      orderBy: { id: 'asc' },
-      take: TANDA_DE_CANDIDATAS,
-    })
-    ids.push(...tanda.map(c => c.id))
-    if (tanda.length < TANDA_DE_CANDIDATAS) break
-    cursor = tanda[tanda.length - 1].id
-  }
   const rechazadas: string[] = []
   const ilegibles: string[] = []
-  for (let i = 0; i < ids.length; i += TANDA_DEL_LOTE) {
-    const tanda = ids.slice(i, i + TANDA_DEL_LOTE)
-    try {
-      const lote = await estadosDelPlanPorLote(tanda, now, db)
-      for (const id of tanda) {
-        const estado = lote.estados.get(id)
-        if (lote.ilegibles.has(id) || !estado) ilegibles.push(id)
-        else if (estado.obligacion?.estado === 'FALLO' || estado.obligacion?.estado === 'REVISAR') rechazadas.push(id)
-      }
-    } catch (err) {
-      logger.warn('[planOffer/versiones] no se pudo leer el estado del plan de una tanda; sus organizaciones salen INDETERMINADAS', {
-        sucursales: tanda.length,
-        error: err instanceof Error ? err.message : String(err),
-      })
-      ilegibles.push(...tanda)
-    }
+  for (let cursor = ''; ; ) {
+    const tanda = await db.$queryRaw<{ id: string }[]>(Prisma.sql`
+      SELECT v."id" FROM ${registros.de} JOIN "Venue" v ON v."organizationId" = o."id"
+      WHERE v."conContratosNuevos" = true AND v."id" > ${cursor} AND ${REAL_VENUE_SQL} AND ${registros.donde}
+      ORDER BY v."id" LIMIT ${TANDA_DE_CANDIDATAS}`)
+    const ids = tanda.map(f => f.id)
+    const lote = await estadosDelPlanPorLote(ids, now, db)
+    ilegibles.push(...lote.ilegibles)
+    for (const [id, { obligacion }] of lote.estados)
+      if (obligacion?.estado === 'FALLO' || obligacion?.estado === 'REVISAR') rechazadas.push(id)
+    if (ids.length < TANDA_DE_CANDIDATAS) return { rechazadas, ilegibles }
+    cursor = ids[ids.length - 1]
   }
-  return { rechazadas, ilegibles }
 }
 /** P4: una prueba v2 vigente de la sucursal `v` (`start-local-trial`). */
 const pruebaV2Sql = (now: Date) => Prisma.sql`EXISTS (
@@ -258,7 +237,7 @@ export async function versionesConResultados(opts: { page: number; now?: Date })
     return await versionesEnUnaFoto(opts)
   } catch (error) {
     const code = (error as { code?: string } | null)?.code
-    if (code === 'P2028' || code === 'P2024')
+    if (code === 'P2028' || code === LECTURA_INCOMPLETA || isTransientDbConnectionError(error))
       throw new ServiceUnavailableError('«Versiones» tardó demasiado en contar. Intenta de nuevo.', 'VERSIONES_TARDARON')
     throw error
   }
@@ -294,8 +273,14 @@ async function versionesEnUnaFoto(opts: { page: number; now?: Date }): Promise<V
         siguiente ? { number: siguiente.number!, publishedAt: siguiente.publishedAt! } : null,
         now,
       )
-      // Sólo las candidatas de las organizaciones de ESTA página (Codex código r1 #7), dentro de la misma foto.
-      const { rechazadas: rechazadosV2, ilegibles } = await estadoDeLasCandidatas(now, tx, ventanas)
+      // Las organizaciones de ESTA página: las mismas para el conteo y para las candidatas (Codex código r1 #7 y r2 #3).
+      const valores = Prisma.join(ventanas.map(w => Prisma.sql`(${w.number}::int, ${utcTs(w.desde)}, ${utcTsOrNull(w.hasta)})`))
+      const registros: RegistrosContados = {
+        de: Prisma.sql`(VALUES ${valores}) AS w("number", "desde", "hasta")
+        JOIN "Organization" o ON o."createdAt" >= w."desde" AND (w."hasta" IS NULL OR o."createdAt" < w."hasta")`,
+        donde: esRegistro,
+      }
+      const { rechazadas: rechazadosV2, ilegibles } = await estadoDeLasCandidatas(now, registros, tx)
 
       // El rango de cada plan sale de la vigente (#6), de esta página o leída aparte. Si no se puede leer, los de la v1: una página vieja
       // no se tumba por eso (la página de la vigente da su 503 abajo, como siempre).
@@ -308,13 +293,11 @@ async function versionesEnUnaFoto(opts: { page: number; now?: Date }): Promise<V
       const leidaVigente = guardada == null ? null : leerDefinicionGuardada(guardada)
       const rangos = leidaVigente?.ok ? Object.fromEntries(aV2(leidaVigente.definicion).planes.map(p => [p.id, p.rango])) : undefined
       // ponytail: un agregado por página de 10 versiones; si un día pesa, precalcular por organización.
-      const valores = Prisma.join(ventanas.map(w => Prisma.sql`(${w.number}::int, ${utcTs(w.desde)}, ${utcTsOrNull(w.hasta)})`))
       const conteo = await tx.$queryRaw<FilaDeConteo[]>(Prisma.sql`
         SELECT w."number", r."resultado", COUNT(*)::int AS "n"
-        FROM (VALUES ${valores}) AS w("number", "desde", "hasta")
-        JOIN "Organization" o ON o."createdAt" >= w."desde" AND (w."hasta" IS NULL OR o."createdAt" < w."hasta")
+        FROM ${registros.de}
         CROSS JOIN LATERAL (SELECT ${resultadoDeHoySql(now, rangos, rechazadosV2, ilegibles)} AS "resultado") r
-        WHERE ${esRegistro}
+        WHERE ${registros.donde}
         GROUP BY w."number", r."resultado"`)
       const conteos = armarConteos(
         ventanas.map(w => w.number),

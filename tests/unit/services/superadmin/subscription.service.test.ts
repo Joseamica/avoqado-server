@@ -21,7 +21,6 @@ const loteDe =
   (porNegocio: Record<string, unknown> = {}, ilegibles: string[] = []) =>
   async (ids: string[]): Promise<unknown> => ({
     estados: new Map(ids.map(id => [id, porNegocio[id] ?? clasico])),
-    completa: ilegibles.length === 0,
     ilegibles: new Set(ilegibles),
   })
 const mockLote = jest.fn(loteDe())
@@ -770,6 +769,36 @@ describe('P2 (planes libres): Suscripciones reconoce el plan nuevo que manda', (
     const [fila] = (await getSubscriptionsForSuperadmin({ page: 1, pageSize: 25 })).items
     expect(fila.currentPeriodEnd).toBeNull()
     expect(fila.planV2).toMatchObject({ planId: 'PREMIUM', origen: 'CORTESIA' })
+  })
+
+  // B4 (plan v2 #7, Codex código r2 #5): «Renovación» sale sólo de lo que se cobra, también al ordenar.
+  it('ordenar por «Renovación» usa la fecha del cobro, nunca el fin de lo que usa; sin cobro o sin fecha, al final en los dos sentidos', async () => {
+    const dia = (n: number) => new Date(Date.UTC(2027, 0, n, 6))
+    prismaMock.venue.findMany.mockResolvedValue(['cortesiaSola', 'cobraEl10', 'cobraEl5', 'sinFecha'].map(conMarca))
+    estados({
+      cortesiaSola: { manda: { ...basico('CORTESIA'), finDeCobertura: dia(1) }, obligacion: null },
+      cobraEl10: { manda: basico('SUSCRIPCION', 'HIBRIDO'), obligacion: { ...cobro(), seCobraEl: dia(10) } },
+      // Usa una cortesía Premium hasta el 20; lo que se le cobra es su Básico, el 5.
+      cobraEl5: {
+        manda: { ...plan('PREMIUM', 'Premium', 'CORTESIA', 'LOCAL', 'PREMIUM'), finDeCobertura: dia(20) },
+        obligacion: { ...cobro(), seCobraEl: dia(5) },
+      },
+      sinFecha: { manda: basico('SUSCRIPCION', 'HIBRIDO'), obligacion: { ...cobro(), seCobraEl: null } },
+    })
+    const orden = async (dir: 'asc' | 'desc') =>
+      (await getSubscriptionsForSuperadmin({ page: 1, pageSize: 25, sort: 'renewal', dir })).items.map(i => i.venueId)
+    expect(await orden('asc')).toEqual(['cobraEl5', 'cobraEl10', 'cortesiaSola', 'sinFecha'])
+    expect(await orden('desc')).toEqual(['cobraEl10', 'cobraEl5', 'cortesiaSola', 'sinFecha'])
+  })
+
+  it.each(['plan', 'state', 'mrr', 'renewal'] as const)('una fila ilegible va al final al ordenar por %s: no afirma nada', async sort => {
+    // Su fila clásica trae plan, estado y fecha de Stripe: aun así no compite con las que sí se leyeron.
+    prismaMock.venue.findMany.mockResolvedValue([venueRow({ id: 'ilegible', conContratosNuevos: true }), conMarca('legible')])
+    estados({ legible: { manda: basico('SUSCRIPCION', 'HIBRIDO'), obligacion: cobro() } }, ['ilegible'])
+    for (const dir of ['asc', 'desc'] as const) {
+      const { items } = await getSubscriptionsForSuperadmin({ page: 1, pageSize: 25, sort, dir })
+      expect(items.map(i => i.venueId)).toEqual(['legible', 'ilegible'])
+    }
   })
 
   it('Codex r3 #2: el fin de la prueba es el de SU contrato (5 días), no el de la cortesía encimada (20 días)', async () => {

@@ -275,8 +275,9 @@ async function contratosLocalesDe(ids: string[], out: Map<string, ContratoLocalP
  * corriente suma al ingreso mensual (el anual entre 12); `COBRANDO` (su periodo terminó y Stripe todavía intenta la renovación, sin
  * rechazo) sigue `active` y suma, como la fila clásica, que Stripe reporta `active` hasta el primer rechazo; un cobro rechazado es
  * `past_due` y no suma, como lo clásico; una suscripción cancelada que conserva sus días pagados es `canceling`; prueba, prepago, cortesía,
- * prórroga y la tarjeta guardada para el vencimiento no suman. «Renovación» (`currentPeriodEnd`) es el próximo cobro de lo que se le
- * cobra (Codex b2-s1 r2 #1: el Básico que se renueva en 3 días, no la cortesía Premium que termina en 20); sin cobro, el fin de lo que usa.
+ * prórroga y la tarjeta guardada para el vencimiento no suman. «Renovación» sale de `obligacion` (B4). `currentPeriodEnd`, el campo que
+ * lee un SUPERADMIN anterior a B4, es el próximo cobro (Codex b2-s1 r2 #1: el Básico que se renueva en 3 días, no la cortesía Premium
+ * que termina en 20) y, sin cobro, el fin de lo que usa.
  */
 function filaDelPlanNuevo(v: VenueSubscriptionRow, { manda, obligacion: ob, publica }: PlanNuevo): SuperadminVenueSubscription {
   // B4 H7: sin un contrato que dé acceso (una suscripción que sigue cobrando tras un reembolso), el origen es `SIN_ACCESO`, no `SUSCRIPCION`.
@@ -454,12 +455,16 @@ const VALOR_DE_ORDEN: Record<SubscriptionSort, (r: SuperadminVenueSubscription) 
   plan: r => r.planV2?.planName ?? r.planTier,
   state: r => r.state,
   mrr: r => r.mrr,
-  renewal: r => r.currentPeriodEnd ?? r.trialEndsAt,
+  // B4 (plan v2 #7): con un plan nuevo, el día del cobro autorizado; sin cobro no hay renovación (el fin de lo que usa va con su plan).
+  renewal: r => (r.planV2 ? (r.obligacion?.seCobraEl ?? null) : (r.currentPeriodEnd ?? r.trialEndsAt)),
 }
 
-/** Sin valor, al final en los dos sentidos; los empates conservan el orden por nombre en que llegan (`sort` es estable). */
+/**
+ * Sin valor, al final en los dos sentidos; los empates conservan el orden por nombre en que llegan (`sort` es estable). Una fila
+ * `ilegible` no afirma plan, estado, ingreso ni fecha: al final en cualquier orden.
+ */
 function ordenar(filas: SuperadminVenueSubscription[], sort: SubscriptionSort, dir: 'asc' | 'desc'): SuperadminVenueSubscription[] {
-  const valor = VALOR_DE_ORDEN[sort]
+  const valor = (r: SuperadminVenueSubscription) => (r.ilegible ? null : VALOR_DE_ORDEN[sort](r))
   const signo = dir === 'asc' ? 1 : -1
   return [...filas].sort((a, b) => {
     const [x, y] = [valor(a), valor(b)]
@@ -471,7 +476,7 @@ function ordenar(filas: SuperadminVenueSubscription[], sort: SubscriptionSort, d
 }
 
 /**
- * Varias sucursales (MCP `subscription_status`, Codex b2-s1 r3 #4): UNA lectura de filas y el estado común de 5 en 5, como la lista. En el
+ * Varias sucursales (MCP `subscription_status`, Codex b2-s1 r3 #4): UNA lectura de filas y el estado común en lote, como la lista. En el
  * orden pedido; las que no existen no salen.
  */
 export async function getVenueSubscriptions(venueIds: readonly string[]): Promise<SuperadminVenueSubscription[]> {

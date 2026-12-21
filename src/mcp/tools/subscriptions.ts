@@ -97,7 +97,7 @@ export function registerSubscriptionTools(server: McpServer, scope: McpScope) {
 
   server.tool(
     'subscription_status',
-    "PLAN_PRO base-subscription status for your venues (or one venue). Returns each venue's plan state (trial/active/canceling/past_due/suspended/canceled/none), trial-end or renewal date, monthly price, and a roll-up of how many of your venues are in each state plus total MRR. Pass venueId to focus one venue (must be in your scope); omit for all your venues. When a venue is on one of the newer plans (e.g. Básico), planV2 gives the plan's name and where it comes from (SUSCRIPCION = card with automatic charge, PRUEBA = trial, PREPAGO = paid by transfer, CORTESIA = courtesy, PRORROGA = extension); only SUSCRIPCION counts toward the monthly revenue; SIN_ACCESO means no newer plan gives access right now. `obligacion` is what the venue is charged (what, when and how much, in pesos), separate from the plan it uses: a courtesy can sit on top of a card-paid plan. Venues whose state could not be read with certainty carry ilegible:true and are counted apart (ilegibles), never in a state or in the revenue.",
+    "PLAN_PRO base-subscription status for your venues (or one venue). Returns each venue's plan state (trial/active/canceling/past_due/suspended/canceled/none), trial-end or renewal date, monthly price, and a roll-up of how many of your venues are in each state plus total MRR. Pass venueId to focus one venue (must be in your scope); omit for all your venues. When a venue is on one of the newer plans (e.g. Básico), planV2 gives the plan's name and where it comes from (SUSCRIPCION = card with automatic charge, PRUEBA = trial, PREPAGO = paid by transfer, CORTESIA = courtesy, PRORROGA = extension); only SUSCRIPCION counts toward the monthly revenue; SIN_ACCESO means no newer plan gives access right now. `obligacion` is what the venue is charged (what, when and how much, in pesos), separate from the plan it uses: a courtesy can sit on top of a card-paid plan. On those plans the renewal date is `obligacion.seCobraEl`; if `obligacion` is null nothing will be charged, and currentPeriodEnd is only when its access ends. Venues whose state could not be read with certainty carry ilegible:true and are counted apart (ilegibles), never in a state or in the revenue.",
     {
       venueId: z.string().optional().describe('Focus one venue (must be in your scope); omit for all your venues'),
     },
@@ -113,7 +113,7 @@ export function registerSubscriptionTools(server: McpServer, scope: McpScope) {
             return !!access && hasPermission(access, 'billing:subscriptions:read')
           })
 
-      // Codex b2-s1 r3 #4: una lectura de filas y el estado común de 5 en 5, como la lista del SUPERADMIN.
+      // Codex b2-s1 r3 #4: una lectura de filas y el estado común en lote, como la lista del SUPERADMIN.
       const rows = await getVenueSubscriptions(venueIds)
 
       const overview = summarizeSubscriptions(rows)
