@@ -306,6 +306,13 @@ describe('Shake al salir: lo que ve la clienta (integración, base real)', () =>
         expect(await donde()).toEqual({ apuntados: [], pedidos: [g.trackingToken], total: 1 })
       })
 
+      it('le cambian la clienta por otra (el POS y el panel sólo escriben `Order.customerId`) → es de esa otra', async () => {
+        const beto = await m.conTelefono()
+        const g = await pedido()
+        await prisma.order.update({ where: { id: await llegaSinFicha(g) }, data: { customerId: beto.id } })
+        expect([(await donde()).pedidos, (await donde(beto)).pedidos]).toEqual([[], [g.trackingToken]])
+      })
+
       it('se pagina junto con los demás: cada uno una vez, del más nuevo al más viejo, y el total los cuenta', async () => {
         const esperados: string[] = []
         for (let i = 0; i < 5; i++) {
