@@ -62,6 +62,9 @@ export function registerSeatTools(server: McpServer, scope: McpScope) {
     async ({ venueId }) => {
       guard.venueFilter(venueId) // throws ScopeError if out of scope
       guard.requirePermission('billing:subscriptions:read', venueId)
+      // hz:11b514ad:D1: trae nombre, correo y puesto de cada persona; «Ver suscripciones» sólo no basta para leer al personal (el panel
+      // la pide con «Gestionar suscripciones», que aquí sería escritura y una conexión de sólo lectura no podría usarla).
+      guard.requirePermission('teams:read', venueId)
       const preview = await getDowngradePreview(venueId)
       return text(preview)
     },
