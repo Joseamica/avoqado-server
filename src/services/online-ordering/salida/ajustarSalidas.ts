@@ -93,7 +93,7 @@ const leerGuardados = (now: Date, despues: CursorDeVencer | null) => prisma.$que
     LIMIT ${EXPIRY_BATCH_SIZE}`
 
 /** Cancelarlo, con el porqué para la bitácora, o moverle el plazo. */
-type Cambio = { motivo: 'CLASE_CANCELADA' | 'SIN_BARRA' } | { valeHasta: Date }
+type Cambio = { motivo: 'SIN_CLASE' | 'SIN_BARRA' } | { valeHasta: Date }
 
 /**
  * Lo que le toca a un guardado vivo: sin clase en pie, CANCELADO; con clase pero sin barra a esa hora, espera a que corrijan el horario o la
@@ -101,7 +101,7 @@ type Cambio = { motivo: 'CLASE_CANCELADA' | 'SIN_BARRA' } | { valeHasta: Date }
  * VENCIDO y nunca se renueva); si la clase sigue y a su techo le queda poco, se alarga. `null`: nada.
  */
 function cambioDelGuardado(valeHasta: Date, hoy: PlazosDeSalida | undefined, now: Date): Cambio | null {
-  if (!hoy) return { motivo: 'CLASE_CANCELADA' }
+  if (!hoy) return { motivo: 'SIN_CLASE' }
   if (hoy.sinBarra && hoy.empieza.getTime() - now.getTime() <= SALIDA_SIN_BARRA_CIERRA_MIN * 60_000) return { motivo: 'SIN_BARRA' }
   if (hoy.cierre <= now) return { valeHasta: now }
   const techo = new Date(hoy.salida.getTime() + SALIDA_VIGENCIA_HORAS * 3_600_000)

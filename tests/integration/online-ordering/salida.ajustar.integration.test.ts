@@ -57,6 +57,7 @@ import { logAction } from '@/services/dashboard/activity-log.service'
 import { cancelClassSession } from '@/services/dashboard/classSession.dashboard.service'
 import { issueRefund } from '@/services/dashboard/refund.dashboard.service'
 import { payCashOrder } from '@/services/mobile/order.mobile.service'
+import * as candados from '@/services/online-ordering/alLlegar/tomarGuardado'
 import { yaLlego } from '@/services/online-ordering/alLlegar/yaLlego.service'
 import { listFolios } from '@/services/online-ordering/folios.service'
 import { notifyOrderEvent } from '@/services/online-ordering/notifications.service'
@@ -165,7 +166,7 @@ describe('Shake al salir: ajustarSalidas (integración, base real)', () => {
       expect(await pasada('06:00')).toBe(2)
       for (const g of cerrados) {
         expect(await guardadoDe(g.id)).toMatchObject({ status: 'CANCELADO', cerradoAt: a('06:00'), desenlaceDeCierre: null, orderId: null })
-        expect(await bitacora(g)).toEqual([cierre(g, 'CLASE_CANCELADA')])
+        expect(await bitacora(g)).toEqual([cierre(g, 'SIN_CLASE')])
       }
       expect((await enLaCaja('06:01')).vivos).toEqual([sigue.id])
       expect(await yaLlego({ venueId: m.venueId, guardadoId: cerrados[0].id, staffId: m.staffId!, now: a('07:35') })).toEqual({
@@ -484,7 +485,7 @@ describe('Shake al salir: ajustarSalidas (integración, base real)', () => {
   })
 
   describe('el recorrido', () => {
-    it('🔴 250 guardados: a lo más 100 por página, cada uno revisado una vez; otra pasada sin cambios no escribe nada', async () => {
+    it('🔴 250 guardados: a lo más 100 por página, cada uno revisado una vez; otra pasada sin cambios no escribe nada ni toma un candado', async () => {
       const g = await pedido(undefined, a('10:00'))
       await prisma.onlineOrderGuardado.deleteMany({ where: { venueId: m.venueId } })
       await prisma.onlineOrderGuardado.createMany({
@@ -497,7 +498,11 @@ describe('Shake al salir: ajustarSalidas (integración, base real)', () => {
           idempotencyKey: `${g.idempotencyKey}-${i}`,
         })),
       })
+      const tomar = jest.spyOn(candados, 'tomarGuardado')
+      const tomados = () => tomar.mock.calls.filter(([, venueId]) => venueId === m.venueId).length
       expect(await pasada('07:00')).toBe(250)
+      expect(tomados()).toBe(250)
+      tomar.mockClear()
       const alargados = () =>
         prisma.onlineOrderGuardado.findMany({ where: { venueId: m.venueId, valeHasta: TECHO }, orderBy: { id: 'asc' }, take: 251 })
       const antes = await alargados()
@@ -511,6 +516,7 @@ describe('Shake al salir: ajustarSalidas (integración, base real)', () => {
         return leido
       }
       expect(await pasada('07:00', leer)).toBe(0)
+      expect(tomados()).toBe(0)
       expect(paginas.flatMap(p => p.mias).sort()).toEqual(antes.map(x => x.id).sort())
       expect(paginas.filter(p => p.mias.length > 0).length).toBeGreaterThanOrEqual(3)
       expect(Math.max(...paginas.map(p => p.total))).toBeLessThanOrEqual(100)
@@ -535,7 +541,8 @@ describe('Shake al salir: ajustarSalidas (integración, base real)', () => {
         expect(await pasada('07:30')).toBe(1)
         expect((await guardadoDe(g.id)).status).toBe('CANCELADO')
         expect(await guardadoDe(roto.id)).toMatchObject({ status: 'GUARDADO', valeHasta: a('09:00') })
-        const errores = jest.mocked(logger.error).mock.calls.map(c => c[1] as unknown as { id: string; venueId: string })
+        const llamadas = jest.mocked(logger.error).mock.calls as unknown as Array<[string, { id: string; venueId: string }]>
+        const errores = llamadas.map(([, datos]) => datos)
         expect(errores.filter(e => [m.venueId, m.otroVenueId].includes(e.venueId)).map(e => e.id)).toEqual([roto.id])
         expect(await pasada('09:31')).toBe(1)
         expect((await folioDe(f.orderId)).status).toBe('EXPIRED')
