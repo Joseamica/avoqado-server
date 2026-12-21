@@ -1,20 +1,23 @@
-import { Router } from 'express'
+import { Router, type Request } from 'express'
 import { authenticateTokenMiddleware } from '@/middlewares/authenticateToken.middleware'
 import { checkPermission } from '@/middlewares/checkPermission.middleware'
+import { conAutorizacionAtada } from '@/middlewares/conAutorizacionAtada.middleware'
+import { llaveDeFolio, llaveDeGuardado, llaveDeYaLlego } from '@/services/online-ordering/llavesDeAutorizacion'
 import { cuentaPagadaDelPedido } from '@/services/online-ordering/folios.service'
 import { validateRequest } from '@/middlewares/validation'
 import * as ctrl from '@/controllers/mobile/onlineOrders.mobile.controller'
 import { getOnlineOrderHandler } from '@/controllers/dashboard/onlineOrdering.dashboard.controller'
 import {
   acceptSchema,
-  cancelarGuardadoSchema,
+  accionConPinSchema,
+  cancelarGuardadoConPinSchema,
   deliveryCashSchema,
   inboxSchema,
   orderActionSchema,
   pauseSchema,
   rejectSchema,
   toPaySchema,
-  yaLlegoSchema,
+  yaLlegoConPinSchema,
 } from '@/schemas/online-ordering.schema'
 
 const router = Router({ mergeParams: true })
@@ -48,45 +51,51 @@ router.get(
 router.post('/pause', authenticateTokenMiddleware, validateRequest(pauseSchema), checkPermission('online-orders:pause'), ctrl.pause)
 // F12 4b: «Ya llegó» convierte un pedido guardado en su folio de pagar en caja. Abre la cuenta del folio, así que pide lo mismo que
 // cobrarlo (`payments:create` y `orders:update`); sin candado de plan en la ruta (el servicio decide «no se puede pasar a cuenta»).
+// Permisos 4e-1 (hz:1c2e2347:D7): o el PIN de un gerente atado a ESE guardado, su tope y los beneficios que se quitan (la misma llave
+// que la TPV, `onlineOrders.tpv.routes.ts`).
 router.post(
   '/guardados/:guardadoId/ya-llego',
   authenticateTokenMiddleware,
-  validateRequest(yaLlegoSchema),
-  checkPermission('payments:create'),
-  checkPermission('orders:update'),
+  validateRequest(yaLlegoConPinSchema),
+  conAutorizacionAtada(['payments:create', 'orders:update'], req =>
+    llaveDeYaLlego(req.params.guardadoId, req.body.totalAceptado, req.body.quitarBeneficios),
+  ),
   ctrl.yaLlego,
 )
-// Pedir sin caja prendida: cancelar un pedido guardado, con el mismo permiso que cancelar un folio sin pagar.
+// Pedir sin caja prendida: cancelar un pedido guardado, con el mismo permiso que cancelar un folio sin pagar (o el PIN de un gerente).
 router.post(
   '/guardados/:guardadoId/cancel',
   authenticateTokenMiddleware,
-  validateRequest(cancelarGuardadoSchema),
-  checkPermission('orders:cancel-unpaid'),
+  validateRequest(cancelarGuardadoConPinSchema),
+  conAutorizacionAtada(['orders:cancel-unpaid'], req => llaveDeGuardado(req.params.guardadoId)),
   ctrl.cancelarGuardado,
 )
 
 router.post('/:orderId/accept', authenticateTokenMiddleware, validateRequest(acceptSchema), checkPermission('orders:update'), ctrl.accept)
 router.post('/:orderId/reject', authenticateTokenMiddleware, validateRequest(rejectSchema), checkPermission('orders:update'), ctrl.reject)
+// Permisos 4e-1 (hz:1c2e2347:D7): «Listo», «Entregado» y «Cancelar folio», con el permiso o con el PIN de un gerente atado a ESE folio y
+// ESA acción (las mismas llaves y esquemas que la TPV).
+const folio = (accion: 'listo' | 'entregado' | 'cancelar') => (req: Request) => llaveDeFolio(accion, req.params.orderId)
 router.post(
   '/:orderId/ready',
   authenticateTokenMiddleware,
-  validateRequest(orderActionSchema),
-  checkPermission('orders:update'),
+  validateRequest(accionConPinSchema),
+  conAutorizacionAtada(['orders:update'], folio('listo')),
   ctrl.ready,
 )
 router.post(
   '/:orderId/delivered',
   authenticateTokenMiddleware,
-  validateRequest(orderActionSchema),
-  checkPermission('orders:update'),
+  validateRequest(accionConPinSchema),
+  conAutorizacionAtada(['orders:update'], folio('entregado')),
   ctrl.delivered,
 )
 // R15: cancelar exige el permiso de la terminal, como `DELETE /mobile/venues/:venueId/orders/:orderId`.
 router.post(
   '/:orderId/cancel',
   authenticateTokenMiddleware,
-  validateRequest(orderActionSchema),
-  checkPermission('orders:cancel-unpaid'),
+  validateRequest(accionConPinSchema),
+  conAutorizacionAtada(['orders:cancel-unpaid'], folio('cancelar')),
   ctrl.cancel,
 )
 
