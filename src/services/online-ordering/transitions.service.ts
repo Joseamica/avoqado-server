@@ -430,6 +430,11 @@ export interface AcceptInput {
    * `staffAnsweredAt` (la pausa sola la lee). Los caminos del sistema (conciliador, aviso de Stripe, folios) no la ponen.
    */
   porPersona?: true
+  /**
+   * Permisos 4e-1 (hz:1c2e2347:D7): el PIN de un gerente atado a «aceptar» ESTE pedido (ruta del POS). Con `requerido`, se gasta en la
+   * transacción que acepta (o, con tarjeta, en la que pasa el cargo a cobrando) y la bitácora dice quién autorizó.
+   */
+  autorizacion?: AutorizacionAtada
 }
 
 /**
@@ -447,6 +452,13 @@ export async function prepMinutes(venueId: string, estimatedMinutes?: number): P
 
 /** Fase 2: un pedido pagado con tarjeta en línea se acepta cobrando la tarjeta (`acceptCardOnlineOrder`); pagar al recoger, igual que hoy. */
 export async function acceptOnlineOrder(i: AcceptInput): Promise<TransitionResult> {
+  // Permisos 4e-1 (hz:1c2e2347:D7): por cualquiera de los tres caminos, el reenvío del MISMO PIN tras una respuesta perdida.
+  return siYaLoAplicoReleyendo(i, await aceptarPorSuCamino(i), ESTADOS_DE_ACEPTADO)
+}
+
+async function aceptarPorSuCamino(i: AcceptInput): Promise<TransitionResult> {
+  // Permisos 4e-1 (hz:1c2e2347:D7): «abrirPagadoEnLinea» con PIN lo rechaza el esquema de la ruta del POS (acceptConPinSchema), la única
+  // puerta que trae «autorizacion»; un PIN de aceptar nunca abre ni cobra.
   const card = await prisma.onlineOrder.count({
     where: { orderId: i.orderId, venueId: i.venueId, paymentMode: OnlineOrderPaymentMode.CARD_ONLINE },
   })
@@ -499,10 +511,12 @@ export async function acceptWithoutCapture(i: AcceptInput): Promise<TransitionRe
       // escritura que confirma la orden (contrato de la columna).
       orderExtra: now => (marcarCocina ? { kitchenPendingAt: now } : {}),
     },
-    async (tx, cas) =>
-      cas.r === 'OK'
-        ? cerrarFolioEnCeroEnTx(tx, { venueId: i.venueId, orderId: i.orderId, marcarCocina, minutes, reloj: () => i.now ?? new Date() })
-        : null,
+    async (tx, cas) => {
+      if (cas.r !== 'OK') return null
+      // Permisos 4e-1 (hz:1c2e2347:D7): el PIN se gasta con la aceptación, antes de cerrar en $0 (todo o nada en esta transacción).
+      await pinYBitacoraEnTx(tx, i, 'ONLINE_ORDER_ACCEPTED', cas, { estimatedMinutes: minutes })
+      return cerrarFolioEnCeroEnTx(tx, { venueId: i.venueId, orderId: i.orderId, marcarCocina, minutes, reloj: () => i.now ?? new Date() })
+    },
     // Sólo el valor del intento que hizo commit (R65 b).
     valor => {
       confirmado.cierre = valor as typeof confirmado.cierre
@@ -518,7 +532,10 @@ export async function acceptWithoutCapture(i: AcceptInput): Promise<TransitionRe
   }
   if (r.r !== 'OK') return settled(r)
   if (i.porPersona) avanzarCorteTrasCommit(i.venueId)
-  const aceptado = announceAccepted({ venueId: i.venueId, orderId: i.orderId, staffId: i.staffId, minutes, marcarCocina }, r)
+  const aceptado = announceAccepted(
+    { venueId: i.venueId, orderId: i.orderId, staffId: i.staffId, minutes, marcarCocina, bitacoraEnTx: i.autorizacion?.requerido },
+    r,
+  )
   if (confirmado.cierre) {
     trasCerrarFolioEnCero({ venueId: i.venueId, orderId: i.orderId, staffId: i.staffId, marcarCocina, minutes }, confirmado.cierre)
   }
@@ -527,7 +544,15 @@ export async function acceptWithoutCapture(i: AcceptInput): Promise<TransitionRe
 
 /** Lo de después del commit de una aceptación (comandas, bandeja, aviso al comensal, bitácora); la comparte la captura. */
 export function announceAccepted(
-  i: { venueId: string; orderId: string; staffId: string | null; minutes: number; marcarCocina: boolean },
+  i: {
+    venueId: string
+    orderId: string
+    staffId: string | null
+    minutes: number
+    marcarCocina: boolean
+    /** Permisos 4e-1 (hz:1c2e2347:D7): con el PIN de un gerente la bitácora ya se escribió en la transacción (con quién autorizó). */
+    bitacoraEnTx?: boolean
+  },
   r: Extract<CasResult, { r: 'OK' }>,
 ): TransitionResult {
   // hz:433063d4:D18: un folio sólo de paquetes ya quedó «Entregado» (`r.onlineStatus`): sin comanda y sin el aviso de «Aceptado, lo
@@ -544,14 +569,15 @@ export function announceAccepted(
     now: r.now,
   })
   if (!sinPreparar) void notifyOrderEvent(i.orderId, 'ACCEPTED')
-  void logAction({
-    staffId: i.staffId,
-    venueId: i.venueId,
-    action: 'ONLINE_ORDER_ACCEPTED',
-    entity: 'OnlineOrder',
-    entityId: r.onlineOrderId,
-    data: { orderNumber: r.orderNumber, estimatedMinutes: i.minutes },
-  })
+  if (!i.bitacoraEnTx)
+    void logAction({
+      staffId: i.staffId,
+      venueId: i.venueId,
+      action: 'ONLINE_ORDER_ACCEPTED',
+      entity: 'OnlineOrder',
+      entityId: r.onlineOrderId,
+      data: { orderNumber: r.orderNumber, estimatedMinutes: i.minutes },
+    })
   return {
     outcome: 'OK',
     status: estado,
@@ -576,8 +602,19 @@ export async function rejectOnlineOrder(i: {
   porFalloDeCobro?: true
   /** D662 parte 2: lo rechazó una PERSONA (caja, panel, TPV, MCP): su transición ganadora guarda `staffAnsweredAt` (una vez). */
   porPersona?: true
+  /** Permisos 4e-1 (hz:1c2e2347:D7): el PIN de un gerente atado a «rechazar» ESTE pedido (ruta del POS); nunca lo traen los internos. */
+  autorizacion?: AutorizacionAtada
 }): Promise<TransitionResult> {
   const porFalloDeCobro = i.porFalloDeCobro === true && i.reason === 'PAYMENT_FAILED' && !!i.afterCas
+  // Permisos 4e-1 (hz:1c2e2347:D7): con el PIN, se gasta (con su bitácora) en la MISMA transacción del rechazo, antes de lo que escriba el
+  // cargo; lo que éste devuelve sigue llegando igual a `alConfirmar`.
+  const conPin = i.autorizacion?.requerido === true
+  const afterCas: AfterCasInTx | undefined = conPin
+    ? async (tx, cas) => {
+        if (cas.r === 'OK') await pinYBitacoraEnTx(tx, i, 'ONLINE_ORDER_REJECTED', cas, { reason: i.reason, note: i.note ?? null })
+        return i.afterCas ? i.afterCas(tx, cas) : undefined
+      }
+    : i.afterCas
   const r = await casTransition(
     {
       kind: 'REJECT',
@@ -589,10 +626,10 @@ export async function rejectOnlineOrder(i: {
       onlineData: now => ({ rejectedAt: now, rejectReason: i.reason, rejectNote: i.note ?? null }),
       toquePersona: i.porPersona,
     },
-    i.afterCas,
+    afterCas,
     i.alConfirmar,
   )
-  if (r.r !== 'OK') return settled(r)
+  if (r.r !== 'OK') return siYaLoAplicoReleyendo(i, settled(r), [OnlineOrderStatus.REJECTED])
   if (i.porPersona) avanzarCorteTrasCommit(i.venueId)
   if (r.releaseChargeId) await releaseCharge(r.releaseChargeId)
 
@@ -605,14 +642,15 @@ export async function rejectOnlineOrder(i: {
     now: r.now,
   })
   void notifyOrderEvent(i.orderId, 'REJECTED')
-  void logAction({
-    staffId: i.staffId,
-    venueId: i.venueId,
-    action: 'ONLINE_ORDER_REJECTED',
-    entity: 'OnlineOrder',
-    entityId: r.onlineOrderId,
-    data: { orderNumber: r.orderNumber, reason: i.reason, note: i.note ?? null },
-  })
+  if (!conPin)
+    void logAction({
+      staffId: i.staffId,
+      venueId: i.venueId,
+      action: 'ONLINE_ORDER_REJECTED',
+      entity: 'OnlineOrder',
+      entityId: r.onlineOrderId,
+      data: { orderNumber: r.orderNumber, reason: i.reason, note: i.note ?? null },
+    })
   return { outcome: 'OK', status: OnlineOrderStatus.REJECTED }
 }
 
@@ -653,18 +691,20 @@ export async function expireOnlineOrder(i: { venueId: string; orderId: string; n
 }
 
 /** Permisos 4d-2: una acción de la caja, con el PIN de un gerente si quien la hace no tiene el permiso. */
-type AccionDePersona = { venueId: string; orderId: string; staffId: string | null; now?: Date; autorizacion?: AutorizacionAtada }
+export type AccionDePersona = { venueId: string; orderId: string; staffId: string | null; now?: Date; autorizacion?: AutorizacionAtada }
 
 /**
  * Permisos 4d-2 (hz:a3cf9914:D28): con el PIN de un gerente (`requerido`), en la MISMA transacción que cambia el pedido: se gasta el PIN
  * y se escribe la bitácora de siempre con quién autorizó. Si el PIN no sirve, lanza y no queda nada. Sin PIN, la bitácora sigue siendo
- * la de después del commit (`logAction`).
+ * la de después del commit (`logAction`). Permisos 4e-1 (hz:1c2e2347:D7): `extra` = lo que la bitácora de esa acción ya lleva hoy
+ * (minutos al aceptar; motivo y nota al rechazar); la usan también la aceptación con tarjeta y la de un folio.
  */
-async function pinYBitacoraEnTx(
-  tx: TxConReintento,
+export async function pinYBitacoraEnTx(
+  tx: Prisma.TransactionClient,
   i: AccionDePersona,
   action: string,
   cambio: { onlineOrderId: string; orderNumber: string },
+  extra: Prisma.InputJsonObject = {},
 ): Promise<void> {
   if (!i.autorizacion?.requerido) return
   const autorizadoPor = await exigirPinDeOperacionEnTx(tx, i.venueId, i.autorizacion)
@@ -675,7 +715,7 @@ async function pinYBitacoraEnTx(
       entityId: cambio.onlineOrderId,
       staffId: i.staffId,
       venueId: i.venueId,
-      data: { orderNumber: cambio.orderNumber, autorizadoPor },
+      data: { orderNumber: cambio.orderNumber, ...extra, autorizadoPor },
     },
   })
 }
@@ -684,11 +724,30 @@ async function pinYBitacoraEnTx(
  * El MISMO PIN ya hizo esta acción (respuesta perdida): el éxito de la primera vez, con el estado de hoy. Si después se devolvió o quedó
  * «No lo recogió», manda el aviso de hoy («No lo entregues»), no el éxito viejo (Codex plan r3 nuevo #3).
  */
-async function siYaLoAplicoEstePin(i: AccionDePersona, r: TransitionResult): Promise<TransitionResult> {
+async function siYaLoAplicoConElResultado(i: AccionDePersona, r: TransitionResult): Promise<TransitionResult> {
   if (r.outcome === 'STALE' && (r.notPickedUpAt || r.refundRequestedAt || r.refundedAt)) return r
   const sinCambio = r.outcome === 'STALE' || (r.outcome === 'OK' && r.unchanged)
   if (!sinCambio || !r.status || !i.autorizacion || !(await pinGastadoEnSuLlave(prisma, i.venueId, i.autorizacion))) return r
   return { outcome: 'OK', status: r.status, aplicadoAqui: true }
+}
+
+/** Permisos 4e-1 (hz:1c2e2347:D7): lo que «aceptar» deja (o a donde sigue después sin dejar de haber sido aceptado). */
+const ESTADOS_DE_ACEPTADO: OnlineOrderStatus[] = [OnlineOrderStatus.ACCEPTED, OnlineOrderStatus.READY, OnlineOrderStatus.COMPLETED]
+
+/**
+ * Permisos 4e-1 (hz:1c2e2347:D7): «Aceptar» y «Rechazar». No cambió nada (STALE) y el MISMO PIN ya gastó su llave: el éxito de la primera
+ * vez, pero SÓLO si el pedido sigue en un estado de esa acción y sin «No lo recogió» ni devolución (se relee: con tarjeta la respuesta no
+ * trae las marcas). Si no (la captura falló después, se venció, se devolvió), el 409 de hoy.
+ */
+async function siYaLoAplicoReleyendo(i: AccionDePersona, r: TransitionResult, estados: OnlineOrderStatus[]): Promise<TransitionResult> {
+  if (r.outcome !== 'STALE' || !i.autorizacion) return r
+  const hoy = await prisma.onlineOrder.findFirst({
+    where: { orderId: i.orderId, venueId: i.venueId },
+    select: { status: true, ...MARCAS_SELECT },
+  })
+  if (!hoy || !estados.includes(hoy.status) || hoy.notPickedUpAt || hoy.refundRequestedAt || hoy.refundedAt) return r
+  if (!(await pinGastadoEnSuLlave(prisma, i.venueId, i.autorizacion))) return r
+  return { outcome: 'OK', status: hoy.status, aplicadoAqui: true }
 }
 
 export async function markOnlineOrderReady(i: AccionDePersona): Promise<TransitionResult> {
@@ -702,7 +761,7 @@ export async function markOnlineOrderReady(i: AccionDePersona): Promise<Transiti
     },
     async (tx, c) => (c.r === 'OK' ? pinYBitacoraEnTx(tx, i, 'ONLINE_ORDER_READY', c) : undefined),
   )
-  if (r.r !== 'OK') return siYaLoAplicoEstePin(i, settled(r))
+  if (r.r !== 'OK') return siYaLoAplicoConElResultado(i, settled(r))
 
   emitOnlineOrderUpdated({
     venueId: i.venueId,
@@ -742,9 +801,9 @@ export async function markOnlineOrderDelivered(i: AccionDePersona): Promise<Tran
   // éxito: la caja pidió justo ese estado. Nada se escribe ni se audita otra vez. D661 (Task 4): un cierre que NO fue entrega
   // («No lo recogió», «Devuelto») no es éxito: va como STALE con sus marcas (409 con el estado real).
   if (r.r === 'STALE' && r.status === OnlineOrderStatus.COMPLETED && !r.notPickedUpAt && !r.refundRequestedAt && !r.refundedAt) {
-    return siYaLoAplicoEstePin(i, { outcome: 'OK', status: OnlineOrderStatus.COMPLETED, unchanged: true })
+    return siYaLoAplicoConElResultado(i, { outcome: 'OK', status: OnlineOrderStatus.COMPLETED, unchanged: true })
   }
-  if (r.r !== 'OK') return siYaLoAplicoEstePin(i, settled(r))
+  if (r.r !== 'OK') return siYaLoAplicoConElResultado(i, settled(r))
 
   emitOnlineOrderUpdated({
     venueId: i.venueId,
@@ -834,7 +893,7 @@ export async function cancelOnlineOrderByStaff(i: AccionDePersona): Promise<Tran
   if (!row) return { outcome: 'NOT_FOUND' }
   const cancellable =
     STAFF_CANCELLABLE.includes(row.status) || (row.status === OnlineOrderStatus.PENDING_ACCEPTANCE && row.requiresAcceptance === false)
-  if (!cancellable) return siYaLoAplicoEstePin(i, { outcome: 'STALE', status: row.status })
+  if (!cancellable) return siYaLoAplicoConElResultado(i, { outcome: 'STALE', status: row.status })
 
   const { cancelOrder } = await import('@/services/mobile/order.mobile.service')
   let cancelledAt = i.now ?? new Date()
@@ -852,7 +911,7 @@ export async function cancelOnlineOrderByStaff(i: AccionDePersona): Promise<Tran
   } catch (error) {
     if (error instanceof OnlineOrderChangedDuringCancel) {
       const current = await prisma.onlineOrder.findFirst({ where: { id: row.id }, select: { status: true } })
-      return siYaLoAplicoEstePin(i, { outcome: 'STALE', status: current?.status ?? null })
+      return siYaLoAplicoConElResultado(i, { outcome: 'STALE', status: current?.status ?? null })
     }
     // La guarda existente responde 400 cuando la cuenta ya tiene dinero: el camino es reembolsar y luego cancelar.
     if (error instanceof BadRequestError) return { outcome: 'HAS_PAYMENTS' }

@@ -308,6 +308,8 @@ const makeAccept = (desdeCaja: boolean) => async (req: Request, res: Response, n
       estimatedMinutes,
       porPersona: true,
       ...(abrir ? { abrirPagadoEnLinea: true as const } : {}),
+      // Permisos 4e-1 (hz:1c2e2347:D7): el PIN de un gerente atado a ESTE pedido (sólo lo pone la ruta del POS).
+      autorizacion: autorizacionDelRequest(req),
     })
     // Aceptar sólo puede exigir pago en un folio (QR o liga): se cobra antes de prepararlo.
     if (r.outcome === 'PAYMENT_REQUIRED') {
@@ -344,7 +346,8 @@ export const reject = async (req: Request, res: Response, next: NextFunction) =>
     const reason = req.body.reason as OnlineOrderRejectReason
     // Una nota de puros espacios no es nota: se guarda `null`, no `""`.
     const note = typeof req.body.note === 'string' ? req.body.note.trim() || null : null
-    return reply(res, await rejectOnlineOrder({ venueId, orderId, staffId: staffOf(req), reason, note, porPersona: true }))
+    const autorizacion = autorizacionDelRequest(req) // Permisos 4e-1 (hz:1c2e2347:D7): sólo la pone la ruta del POS
+    return reply(res, await rejectOnlineOrder({ venueId, orderId, staffId: staffOf(req), reason, note, porPersona: true, autorizacion }))
   } catch (e) {
     return next(e)
   }

@@ -404,7 +404,7 @@
       "requiredPermissions": []
     },
     "android/pedidos-en-linea/cobrar-pedidos-que-se-preparan-al-llegar": {
-      "sha256": "9ae3a4c1c5e5b14be1e571b1ad2827a7fac10c302da0b10cde2d42942f964465",
+      "sha256": "ff74f0a35b4988e38a6fd696c30e5b19da1249d9eed3a567525454c9a8ca06bd",
       "requiredPermissions": [
         "payments:create",
         "orders:update"

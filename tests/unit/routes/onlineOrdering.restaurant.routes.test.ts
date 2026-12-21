@@ -115,17 +115,19 @@ const P = '/d/venues/v1/online-ordering'
 describe('API del restaurante: permiso, candado de plan y esquema por ruta', () => {
   it('cancelar exige orders:cancel-unpaid en las apps (R15)', async () => {
     const r = await request(app).post(`${M}/ord1/cancel`)
-    expect(r.body).toEqual({ perms: ['orders:cancel-unpaid'], plans: [], schemas: ['orderActionSchema'] })
+    // Permisos 4e-1 (hz:1c2e2347:D7): el POS acepta además el PIN de un gerente (`autorizacion`); sin él, el mismo permiso.
+    expect(r.body).toEqual({ perms: ['orders:cancel-unpaid'], plans: [], schemas: ['accionConPinSchema'] })
   })
 
   it('aceptar, rechazar, listo, entregado e imprimir usan orders:update, sin candado de plan, cada una con su esquema', async () => {
+    // Permisos 4e-1 (hz:1c2e2347:D7): en el POS los seis aceptan el PIN de un gerente (`autorizacion`); sin él, el mismo permiso.
     const casos: Array<[string, string]> = [
-      ['ord1/accept', 'acceptSchema'],
-      ['ord1/reject', 'rejectSchema'],
-      ['ord1/ready', 'orderActionSchema'],
-      ['ord1/delivered', 'orderActionSchema'],
-      ['ord1/print/claim', 'orderActionSchema'],
-      ['ord1/print/confirm', 'orderActionSchema'],
+      ['ord1/accept', 'acceptConPinSchema'],
+      ['ord1/reject', 'rejectConPinSchema'],
+      ['ord1/ready', 'accionConPinSchema'],
+      ['ord1/delivered', 'accionConPinSchema'],
+      ['ord1/print/claim', 'accionConPinSchema'],
+      ['ord1/print/confirm', 'accionConPinSchema'],
     ]
     for (const [path, schema] of casos) {
       const r = await request(app).post(`${M}/${path}`)
@@ -243,8 +245,8 @@ describe('API del restaurante: permiso, candado de plan y esquema por ruta', () 
 
   it('F12 4b: «Ya llegó» en el POS y en la TPV pide payments:create Y orders:update (los de cobrar un folio), con yaLlegoSchema y sin plan', async () => {
     const esperado = { perms: ['payments:create', 'orders:update'], plans: [] }
-    expect((await request(app).post(`${M}/guardados/g1/ya-llego`)).body).toEqual({ ...esperado, schemas: ['yaLlegoSchema'] })
-    // 4d-2: la TPV acepta además el PIN de un gerente (`autorizacion`).
+    // 4d-2 y Permisos 4e-1 (hz:1c2e2347:D7): la TPV y el POS aceptan además el PIN de un gerente (`autorizacion`).
+    expect((await request(app).post(`${M}/guardados/g1/ya-llego`)).body).toEqual({ ...esperado, schemas: ['yaLlegoConPinSchema'] })
     expect((await request(app).post(`${T}/guardados/g1/ya-llego`)).body).toEqual({ ...esperado, schemas: ['yaLlegoConPinSchema'] })
   })
 
@@ -262,7 +264,12 @@ describe('API del restaurante: permiso, candado de plan y esquema por ruta', () 
 
   it('pedir sin caja prendida: cancelar un guardado pide orders:cancel-unpaid en el POS, la TPV y el panel, con su esquema y sin plan', async () => {
     const esperado = { perms: ['orders:cancel-unpaid'], plans: [], schemas: ['cancelarGuardadoSchema'] }
-    expect((await request(app).post(`${M}/guardados/g1/cancel`)).body).toEqual({ ...esperado, puerta: 'CAJA' })
+    // Permisos 4e-1 (hz:1c2e2347:D7): el POS, como la TPV, acepta el PIN de un gerente; el panel no.
+    expect((await request(app).post(`${M}/guardados/g1/cancel`)).body).toEqual({
+      ...esperado,
+      schemas: ['cancelarGuardadoConPinSchema'],
+      puerta: 'CAJA',
+    })
     expect((await request(app).post(`${T}/guardados/g1/cancel`)).body).toEqual({
       ...esperado,
       schemas: ['cancelarGuardadoConPinSchema'],
