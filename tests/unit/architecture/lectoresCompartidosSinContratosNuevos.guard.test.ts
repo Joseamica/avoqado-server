@@ -11,7 +11,7 @@ import path from 'path'
 
 const RAIZ = path.resolve(__dirname, '../../../src')
 const LECTORES =
-  /\b(contratosNuevosQueMandan|hayObligacionLocal|exigirSinObligacionLocal|planQueManda|exigirQueNingunPrepagoLaTraiga|seleccionPorAplicar|contratoLocal\.(?:findFirst|findMany|findUnique|count|groupBy))\(/g
+  /\b(contratosNuevosQueMandan|hayObligacionLocal|exigirSinObligacionLocal|planQueManda|estadosDelPlanPorLote|exigirQueNingunPrepagoLaTraiga|seleccionPorAplicar|contratoLocal\.(?:findFirst|findMany|findUnique|count|groupBy))\(/g
 
 /** `marca`: sólo con `conContratosNuevos`. `soloPlanesLibres`: el camino entero es nuevo. */
 const REVISADOS: Record<string, { veces: number; porque: 'marca' | 'soloPlanesLibres' }> = {
@@ -28,8 +28,10 @@ const REVISADOS: Record<string, { veces: number; porque: 'marca' | 'soloPlanesLi
   'services/dashboard/planState.service.ts': { veces: 2, porque: 'marca' },
   'services/dashboard/superadmin.service.ts': { veces: 2, porque: 'marca' },
   // Ola 7: `recalcularTrasElClasico` ya no pregunta por un contrato local vivo (con la marca recalcula siempre): una lectura menos.
-  // B4: + `contratosLocalesDe` (los contratos que sólo se MUESTRAN y alimentan «Corregir fin»): sólo de los negocios con la marca.
+  // B4: + `estadosDelPlanPorLote`, sólo con los negocios de la lista que traen la marca (los contratos de «Corregir fin» salen de ahí).
   'services/superadmin/subscription.service.ts': { veces: 3, porque: 'marca' },
+  // B4: «Versiones»; la marca va en la consulta de las candidatas.
+  'services/billing/planOfferVersionsReport.ts': { veces: 1, porque: 'marca' },
   // El reintento de una conversión que ya terminó: sólo con `planId` y fuera del camino clásico.
   'services/dashboard/venue.dashboard.service.ts': { veces: 1, porque: 'soloPlanesLibres' },
   // Ola r10 (A2): ¿restaurar el periodo revertido de un contrato v2 (`planId`)? Sólo ese camino pregunta qué otro plan pagado manda.
