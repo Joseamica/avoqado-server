@@ -154,7 +154,8 @@ jobs:
         # tope el 29-oct (run 40996059064). Solas miden el tope de producción sin el ruido de los vecinos.
         run: |
           npm run migrate:deploy:bounded
-          for w in 1 2 3 4; do
+          # _7, _8 y _9: copias limpias que sólo usa la repetición de lo que falle, una por grupo (rojos ajenos, hz:a001a134:D13).
+          for w in 1 2 3 4 7 8 9; do
             docker exec "${{ job.services.postgres.id }}" psql -U postgres -v ON_ERROR_STOP=1 \
               -c "CREATE DATABASE avoqado_h1a_test_20260808_$w TEMPLATE avoqado_h1a_test_20260808"
           done
@@ -163,11 +164,26 @@ jobs:
           # pruebas la suponen vacía: en una copia por proceso veían lo que dejaron los archivos anteriores y fallaban con el
           # producto sano (hz:19aedcbb:D4). Corren solas, primero, en la base limpia (la de arriba sólo la tocan las PESADAS).
           SOLAS_LIMPIAS='tests/integration/(moneyCases/detectores|superadmin/moneyCases)\.integration\.test\.ts$'
+          # Rojos ajenos (hz:a001a134:D13): cada jest deja su JSON y ninguno corta a los demás; el veredicto lo da rojos-ajenos.cjs.
+          # Lo que falla se repite UNA vez en serie (≤ 10 archivos), cada grupo en su copia limpia y con sus mismas variables; en un PR
+          # hacia develop, lo que falló IGUAL en la corrida de develop de su commit base no frena. En main no se repite nada. Con
+          # ROJOS_AJENOS_MODO=sombra sólo se anota y el paso sale como siempre.
+          R=/tmp/rojos-integracion; mkdir -p "$R"
+          set +e
           CI_DB_POR_PROCESO=1 npx jest --selectProjects=integration --maxWorkers=4 --detectOpenHandles=false --workerIdleMemoryLimit=2GB \
             --testPathIgnorePatterns='tests/integration/master-catalog/h1a-migration(?:-(?:lock-safety|replay))?\.integration\.test\.ts$' \
-            --testPathIgnorePatterns="$PESADAS" --testPathIgnorePatterns="$SOLAS_LIMPIAS"
-          npx jest --selectProjects=integration --runInBand --detectOpenHandles=false --testPathPattern="$SOLAS_LIMPIAS"
-          npx jest --selectProjects=integration --runInBand --detectOpenHandles=false "$PESADAS"
+            --testPathIgnorePatterns="$PESADAS" --testPathIgnorePatterns="$SOLAS_LIMPIAS" --json --outputFile="$R/1.json"
+          c1=$?
+          npx jest --selectProjects=integration --runInBand --detectOpenHandles=false --testPathPattern="$SOLAS_LIMPIAS" --json --outputFile="$R/2.json"
+          c2=$?
+          npx jest --selectProjects=integration --runInBand --detectOpenHandles=false "$PESADAS" --json --outputFile="$R/3.json"
+          c3=$?
+          set -e
+          REPETIR='npx jest --selectProjects=integration --runInBand --detectOpenHandles=false'
+          node scripts/ci/rojos-ajenos.cjs --tipo integracion --dir "$R" --codigos "$c1 $c2 $c3" --repetir "$REPETIR" \
+            --repetir-1 "CI_DB_POR_PROCESO=1 CI_DB_SUFIJO=9 $REPETIR" \
+            --repetir-2 "DATABASE_URL=${DATABASE_URL}_8 TEST_DATABASE_URL=${TEST_DATABASE_URL}_8 $REPETIR" \
+            --repetir-3 "DATABASE_URL=${DATABASE_URL}_7 TEST_DATABASE_URL=${TEST_DATABASE_URL}_7 $REPETIR"
         env:
           ACCESS_TOKEN_SECRET: test-access-token-secret
           REFRESH_TOKEN_SECRET: test-refresh-token-secret
@@ -182,6 +198,19 @@ jobs:
           # agotaron (run 38042072801, exit 134). Con 4 procesos, --workerIdleMemoryLimit=2GB reinicia el que pase de 2 GB
           # al terminar un archivo, así que los 8 GB son sólo techo; el runner trae 16 GB.
           NODE_OPTIONS: --max-old-space-size=8192
+          GH_TOKEN: ${{ github.token }} # rojos-ajenos.cjs lee la lista de develop (permiso actions: read)
+          ROJOS_AJENOS_MODO: sombra # del 21 al 28-dic sólo anota; `decide` lo prende (hz:a001a134:D13)
+
+      # Lo que lee el siguiente PR para saber si su rojo ya venía de develop. Va aunque el paso salga rojo.
+      - name: 📤 Rojos de integración (para los PR que siguen)
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: rojos-integracion
+          path: /tmp/rojos-integracion/rojos.json
+          if-no-files-found: ignore
+          overwrite: true # al relanzar un job, su lista reemplaza la del intento anterior
+          retention-days: 14
 
       - name: 📋 Get package version
         id: package-version
@@ -248,10 +277,31 @@ jobs:
         run: |
           START=$(date +%s)
           CRONOMETRO='tests/unit/(utils/eventLoopBudget|services/dashboard/sale-verification\.org\.eventloop-budget|services/exports/exportCarga|services/master-catalog/(catalogImport(Canonical|Dependencies|DurableEventLoop|FieldValidation|StagedPayload)\.service|catalogWorkbook\.eventloop-budget))\.test\.ts$'
-          NODE_OPTIONS='--max-old-space-size=4096' npx jest tests/unit --maxWorkers=4 --workerIdleMemoryLimit=512MB --detectOpenHandles=false --verbose=false --cacheDirectory=node_modules/.cache/jest --testPathIgnorePatterns="$CRONOMETRO"
-          NODE_OPTIONS='--max-old-space-size=4096' npx jest "$CRONOMETRO" --runInBand --detectOpenHandles=false --verbose=false --cacheDirectory=node_modules/.cache/jest
+          # Rojos ajenos (hz:a001a134:D13): igual que en integración, cada jest deja su JSON y el veredicto lo da rojos-ajenos.cjs.
+          R=/tmp/rojos-unitarias; mkdir -p "$R"
+          set +e
+          NODE_OPTIONS='--max-old-space-size=4096' npx jest tests/unit --maxWorkers=4 --workerIdleMemoryLimit=512MB --detectOpenHandles=false --verbose=false --cacheDirectory=node_modules/.cache/jest --testPathIgnorePatterns="$CRONOMETRO" --json --outputFile="$R/1.json"
+          c1=$?
+          NODE_OPTIONS='--max-old-space-size=4096' npx jest "$CRONOMETRO" --runInBand --detectOpenHandles=false --verbose=false --cacheDirectory=node_modules/.cache/jest --json --outputFile="$R/2.json"
+          c2=$?
+          set -e
           END=$(date +%s)
           echo "Unit tests (1 job, 4 workers) duration: $((END - START)) seconds" >> "$GITHUB_STEP_SUMMARY"
+          node scripts/ci/rojos-ajenos.cjs --tipo unitarias --dir "$R" --codigos "$c1 $c2" \
+            --repetir "NODE_OPTIONS='--max-old-space-size=4096' npx jest --runInBand --detectOpenHandles=false --verbose=false --cacheDirectory=node_modules/.cache/jest"
+        env:
+          GH_TOKEN: ${{ github.token }} # rojos-ajenos.cjs lee la lista de develop (permiso actions: read)
+          ROJOS_AJENOS_MODO: sombra # del 21 al 28-dic sólo anota; `decide` lo prende (hz:a001a134:D13)
+
+      - name: 📤 Rojos de unitarias (para los PR que siguen)
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: rojos-unitarias
+          path: /tmp/rojos-unitarias/rojos.json
+          if-no-files-found: ignore
+          overwrite: true # al relanzar un job, su lista reemplaza la del intento anterior
+          retention-days: 14
 
   # 🌗 Sombra de TypeScript 7 (hz:a001a134:D6, del 16 al 23-dic). `npm run typecheck:fast` revisa lo mismo que `npm run typecheck`
   # (src, prisma, tests y scripts) con TS 7.0.2. SÓLO INFORMA: job aparte (dentro de Unit Tests, el 16-dic, el runner lo mató y tumbó
