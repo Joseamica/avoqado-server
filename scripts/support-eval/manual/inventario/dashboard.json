@@ -7127,7 +7127,7 @@
       "tipo": "pantalla",
       "nombre": "Plan y Facturación",
       "origen": "src/pages/Settings/Billing/BillingLayout.tsx:7",
-      "quienLaVe": "Rol ADMIN, OWNER o SUPERADMIN (src/routes/venueRoutes.tsx:884) y permiso billing:read (src/routes/venueRoutes.tsx:887); por omisión ADMIN y OWNER. El índice manda a la pestaña Plan (src/routes/venueRoutes.tsx:892).",
+      "quienLaVe": "Permiso billing:read y al menos una pestaña que pueda abrir (src/routes/venueRoutes.tsx:913-919, src/pages/Settings/SettingsLayout.tsx:92); por omisión ADMIN y OWNER, y el dueño puede dárselo a otro puesto. El índice manda a la primera pestaña que puede abrir (src/pages/Settings/Billing/pestanasDeFacturacion.tsx:29).",
       "paginas": ["dashboard/configuracion/comprar-addons-suscripciones"]
     },
     {
@@ -7136,7 +7136,7 @@
       "tipo": "pantalla",
       "nombre": "Facturas",
       "origen": "src/pages/Settings/Billing/History.tsx:40",
-      "quienLaVe": "Rol ADMIN o más, billing:read y billing:history:read (src/routes/venueRoutes.tsx:884-900); por omisión ADMIN y OWNER.",
+      "quienLaVe": "Permisos billing:read y billing:history:read (src/routes/venueRoutes.tsx:913-930, src/pages/Settings/Billing/pestanasDeFacturacion.tsx:10); por omisión ADMIN y OWNER, y el dueño puede dárselo a otro puesto.",
       "paginas": ["dashboard/configuracion/revisar-billing-detallado"]
     },
     {
@@ -7152,7 +7152,7 @@
       "tipo": "accion",
       "nombre": "Reintentar Pago",
       "origen": "src/pages/Settings/Billing/History.tsx:454",
-      "quienLaVe": "Los que entran, en una factura con pago fallido (src/pages/Settings/Billing/History.tsx:174, src/pages/Settings/Billing/History.tsx:197).",
+      "quienLaVe": "Permiso billing:subscriptions:manage, en una factura con pago fallido (src/pages/Settings/Billing/History.tsx:56, src/pages/Settings/Billing/History.tsx:451); por omisión ADMIN y OWNER. El SERVIDOR también lo pide.",
       "paginas": ["dashboard/configuracion/revisar-billing-detallado"]
     },
     {
@@ -7161,7 +7161,7 @@
       "tipo": "pantalla",
       "nombre": "Métodos de pago",
       "origen": "src/pages/Settings/Billing/PaymentMethods.tsx:4",
-      "quienLaVe": "Rol ADMIN o más, billing:read y billing:payment-methods:read (src/routes/venueRoutes.tsx:884-905); por omisión ADMIN y OWNER.",
+      "quienLaVe": "Permisos billing:read y billing:payment-methods:read (src/routes/venueRoutes.tsx:913-935, src/pages/Settings/Billing/pestanasDeFacturacion.tsx:11); por omisión ADMIN y OWNER, y el dueño puede dárselo a otro puesto.",
       "paginas": ["dashboard/configuracion/revisar-billing-detallado"]
     },
     {
@@ -7194,7 +7194,7 @@
       "tipo": "pantalla",
       "nombre": "Plan",
       "origen": "src/pages/Settings/Billing/Subscriptions.tsx:51",
-      "quienLaVe": "Rol ADMIN o más, billing:read y billing:subscriptions:read (src/routes/venueRoutes.tsx:884-895); por omisión ADMIN y OWNER.",
+      "quienLaVe": "Permisos billing:read y billing:subscriptions:read (src/routes/venueRoutes.tsx:913-925, src/pages/Settings/Billing/pestanasDeFacturacion.tsx:9); por omisión ADMIN y OWNER, y el dueño puede dárselo a otro puesto.",
       "paginas": [
         "dashboard/configuracion/comprar-addons-suscripciones",
         "dashboard/plan/contratar-un-plan",
@@ -7259,7 +7259,7 @@
       "tipo": "pantalla",
       "nombre": "Tokens IA",
       "origen": "src/pages/Settings/Billing/Tokens.tsx:4",
-      "quienLaVe": "Rol ADMIN o más, billing:read y billing:tokens:read (src/routes/venueRoutes.tsx:884-910). Ojo: billing:tokens:read no lo trae ningún rol por omisión (sólo existe como permiso suelto, avoqado-server src/lib/permissions.ts:2140): hay que darlo en Roles y permisos; el superadmin siempre entra (src/routes/PermissionProtectedRoute.tsx:43).",
+      "quienLaVe": "Rol ADMIN o más (sigue sólo Administrador y Dueño), billing:read y billing:tokens:read (src/routes/venueRoutes.tsx:884-910). Ojo: billing:tokens:read no lo trae ningún rol por omisión (sólo existe como permiso suelto, avoqado-server src/lib/permissions.ts:2140): hay que darlo en Roles y permisos; el superadmin siempre entra (src/routes/PermissionProtectedRoute.tsx:43).",
       "paginas": [],
       "sinPagina": {
         "razon": "legacy",

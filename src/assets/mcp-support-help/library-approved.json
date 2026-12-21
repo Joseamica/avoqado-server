@@ -1131,7 +1131,7 @@
       "gateKind": "FEATURE"
     },
     "dashboard/plan/cambiar-tarjeta-del-plan": {
-      "sha256": "249ff53b16a878a54535a1a57e1002f4e2276d59ecdb85cf25acc9423c45175b",
+      "sha256": "b15ed0d635a6dd4f55b5586b1b2635ffec751622cd0803ac9d4f3aea880e2624",
       "requiredPermissions": [
         "billing:read",
         "billing:subscriptions:read",
@@ -1140,7 +1140,7 @@
       ]
     },
     "dashboard/plan/cancelar-o-reanudar-plan": {
-      "sha256": "50264543a61f80000c7ff8546ddf4e1a6a9d20a7c80db4d376870fa8de4c6541",
+      "sha256": "f6e00b4a451faafbccb8dc675bd58a96948ebb1b3e01ad143f8aad6a6e45635b",
       "requiredPermissions": [
         "billing:read",
         "billing:subscriptions:read",
@@ -1148,7 +1148,7 @@
       ]
     },
     "dashboard/plan/contratar-un-plan": {
-      "sha256": "7d853b4995c7ed215fa48f681d9033c8c55d54ec47d6432330c1aa8df7e24bd8",
+      "sha256": "06e3e2cec739d62293c8838fbff533da22bb1536ad931ee44789832d05b4723b",
       "requiredPermissions": [
         "billing:read",
         "billing:subscriptions:read",
