@@ -69,7 +69,7 @@ import AppError, { BadRequestError, ConflictError, NotFoundError } from '../erro
 import prisma from '../utils/prismaClient'
 import { billingPageUrl } from '@/utils/dashboardLinks'
 import { PLANES_LIBRES_LISTOS } from '@/services/billing/planesLibresListos'
-import { planQueManda } from '@/services/planesLibres/planQueManda'
+import { estadoDelPlan } from '@/services/planesLibres/planQueManda'
 import { validateRequest } from '../middlewares/validation'
 
 /**
@@ -437,7 +437,11 @@ async function compraYPruebaDelAlta(organizationId: string, venueId: string, ter
       })
       return compra ? { compraDelAlta: compra } : {}
     }
-    const manda = await planQueManda(venueId, new Date())
+    // Del estado común del plan (guardia `lectoresDelPlan`), y sólo con la marca de contratos nuevos (la pone la prueba local al crearse):
+    // a un alta clásica no le cuesta una lectura de más (guardia `lectoresCompartidosSinContratosNuevos`).
+    const marca = await prisma.venue.findFirst({ where: { id: venueId, organizationId }, select: { conContratosNuevos: true } })
+    if (!marca?.conContratosNuevos) return {}
+    const { manda } = await estadoDelPlan(venueId, new Date(), prisma, { degradar: true })
     return manda.fuente === 'LOCAL' && manda.tipo === 'PRUEBA'
       ? {
           pruebaLocal: { planId: manda.planId, planName: manda.planName, endsAt: manda.finDeCobertura, graciaHasta: manda.finDeGracia },

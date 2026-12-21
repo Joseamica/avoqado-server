@@ -42,10 +42,10 @@ jest.mock('../../../src/services/onboarding/terminarAltaCobrada', () => ({
   __esModule: true,
   terminarAltaCobrada: (...a: unknown[]) => mockTerminar(...a),
 }))
-const mockPlanQueManda = jest.fn()
+const mockEstadoDelPlan = jest.fn()
 jest.mock('../../../src/services/planesLibres/planQueManda', () => ({
   ...jest.requireActual('../../../src/services/planesLibres/planQueManda'),
-  planQueManda: (...a: unknown[]) => mockPlanQueManda(...a),
+  estadoDelPlan: (...a: unknown[]) => mockEstadoDelPlan(...a),
 }))
 jest.mock('../../../src/services/billing/precioDelPlan', () => ({
   resolverPrecioDelPlan: jest.fn().mockResolvedValue({ priceId: 'price_x', unitAmount: 0 }),
@@ -446,7 +446,7 @@ describe('GET /progress · la compra y la prueba del alta (planes libres D2-0)',
 
   beforeEach(() => {
     ensure.mockResolvedValue({ id: 'venue_1', slug: 'bar-test' })
-    mockPlanQueManda.mockReset()
+    mockEstadoDelPlan.mockReset()
   })
   afterAll(() => ensure.mockResolvedValue(null))
 
@@ -460,7 +460,7 @@ describe('GET /progress · la compra y la prueba del alta (planes libres D2-0)',
         select: { id: true, status: true },
       }),
     )
-    expect(mockPlanQueManda).not.toHaveBeenCalled()
+    expect(mockEstadoDelPlan).not.toHaveBeenCalled()
   })
 
   it('alta sin terminar y sin compra: compraDelAlta no viaja', async () => {
@@ -471,28 +471,37 @@ describe('GET /progress · la compra y la prueba del alta (planes libres D2-0)',
   it('🔴 r2 #2: alta terminada con una prueba local → pruebaLocal con su plan y sus fechas (con los 3 días)', async () => {
     const fin = new Date('2027-01-19T18:00:00.000Z')
     const gracia = new Date('2027-01-22T18:00:00.000Z')
-    mockPlanQueManda.mockResolvedValue({
-      fuente: 'LOCAL',
-      tipo: 'PRUEBA',
-      planId: 'BASICO_2',
-      planName: 'Básico',
-      finDeCobertura: fin,
-      finDeGracia: gracia,
+    ;(prisma.venue.findFirst as jest.Mock).mockResolvedValueOnce({ conContratosNuevos: true })
+    mockEstadoDelPlan.mockResolvedValue({
+      manda: { fuente: 'LOCAL', tipo: 'PRUEBA', planId: 'BASICO_2', planName: 'Básico', finDeCobertura: fin, finDeGracia: gracia },
     })
     const p = await pedir({ ...progreso, completedAt: new Date('2026-12-20T18:00:00.000Z') })
     expect(p.pruebaLocal).toEqual({ planId: 'BASICO_2', planName: 'Básico', endsAt: fin, graciaHasta: gracia })
-    expect(mockPlanQueManda).toHaveBeenCalledWith('venue_1', expect.any(Date))
+    expect(prisma.venue.findFirst).toHaveBeenCalledWith({
+      where: { id: 'venue_1', organizationId: expect.any(String) },
+      select: { conContratosNuevos: true },
+    })
+    expect(mockEstadoDelPlan).toHaveBeenCalledWith('venue_1', expect.any(Date), expect.anything(), { degradar: true })
     expect(prisma.hybridPurchase.findFirst).not.toHaveBeenCalled()
   })
 
   it('alta terminada sin prueba local (manda otra cosa): pruebaLocal no viaja', async () => {
-    mockPlanQueManda.mockResolvedValue({ fuente: 'HIBRIDO', tipo: null, planId: 'BASICO_2', planName: 'Básico' })
+    ;(prisma.venue.findFirst as jest.Mock).mockResolvedValueOnce({ conContratosNuevos: true })
+    mockEstadoDelPlan.mockResolvedValue({ manda: { fuente: 'HIBRIDO', tipo: null, planId: 'BASICO_2', planName: 'Básico' } })
     const p = await pedir({ ...progreso, completedAt: new Date() })
     expect(p).not.toHaveProperty('pruebaLocal')
   })
 
+  it('🔴 alta terminada sin la marca de contratos nuevos (un alta clásica): no lee el plan ni manda pruebaLocal', async () => {
+    ;(prisma.venue.findFirst as jest.Mock).mockResolvedValueOnce({ conContratosNuevos: false })
+    const p = await pedir({ ...progreso, completedAt: new Date() })
+    expect(p).not.toHaveProperty('pruebaLocal')
+    expect(mockEstadoDelPlan).not.toHaveBeenCalled()
+  })
+
   it('si leer el plan falla, el progreso sale igual, sin pruebaLocal', async () => {
-    mockPlanQueManda.mockRejectedValue(new Error('base caída'))
+    ;(prisma.venue.findFirst as jest.Mock).mockResolvedValueOnce({ conContratosNuevos: true })
+    mockEstadoDelPlan.mockRejectedValue(new Error('base caída'))
     const p = await pedir({ ...progreso, completedAt: new Date() })
     expect(p).not.toHaveProperty('pruebaLocal')
   })
