@@ -54,7 +54,7 @@ import {
 } from './alLlegar/guardado.service'
 import { guardadoNormalVivoWhere, guardadoVivoWhere } from './alLlegar/vivo'
 import { admitirSalida, leerSuSalida, rechazoDeSalida, siYaPidio } from './salida/oferta'
-import { plazosDeSalida, valeHastaDeHoy } from './salida/proyeccion'
+import { plazosDeFolios, plazosDeSalida, salidaALaVista, valeHastaDeHoy, type SalidaALaVista } from './salida/proyeccion'
 import type { SalidaDeReserva } from './salida/salidaDeLaReserva'
 import { tomarReservaDeHoy } from '@/services/reservation/createOrderFromReservation'
 import { CUENTA_SALDADA, MAX_GERENTES_AVISADOS, ROLES_QUE_RECIBEN_EL_AVISO } from '@/services/shared/cuentaCancelada'
@@ -1467,6 +1467,8 @@ export interface PublicTracking {
   refundedAt?: string | null
   /** D661 (Task 4): la devolución del pago con tarjeta, leída de sus filas reales; sin devolución, no viene. */
   refund?: DevolucionPublica
+  /** Shake al salir (hz:a5bfc2b4:D1): sólo si se pidió para la salida de una clase que sigue en pie; la hora y la clase de HOY. */
+  salida?: SalidaALaVista
 }
 
 const VENUE_PUBLIC_SELECT = {
@@ -1635,6 +1637,8 @@ async function orderTracking(token: string): Promise<PublicTracking | null> {
   const row = await prisma.onlineOrder.findUnique({
     where: { trackingToken: token },
     select: {
+      id: true,
+      salidaDeReservaId: true,
       orderId: true,
       status: true,
       paymentMode: true,
@@ -1690,7 +1694,7 @@ async function orderTracking(token: string): Promise<PublicTracking | null> {
   const paid = row.order.paymentStatus === PaymentStatus.PAID
   // S14: «Sumaste» sólo cuando ya se pagó (antes no hay nada que sumar, y el seguimiento se consulta seguido).
   const renglonesDePaquete = row.order.items.filter(i => i.creditPackId).map(i => i.id)
-  const [regresado, lealtad, entregados] = await Promise.all([
+  const [regresado, lealtad, entregados, plazos] = await Promise.all([
     beneficioRegresado(row.orderId, row.order),
     paid ? lealtadDeLaCuenta({ venueId: row.venueId, orderId: row.orderId, customerId: clientaIdDeLaCuenta(row.order) }) : null,
     // Un pedido sin paquete no lee nada más.
@@ -1701,7 +1705,10 @@ async function orderTracking(token: string): Promise<PublicTracking | null> {
           take: renglonesDePaquete.length,
         })
       : [],
+    // Shake al salir (hz:a5bfc2b4:D1): su plazo y su hora salen de la clase de HOY, no de la columna; sin ser de salida no lee nada.
+    plazosDeFolios(prisma, [row]),
   ])
+  const plazo = plazos.get(row.id)
   const tarjeta = row.paymentMode === OnlineOrderPaymentMode.CARD_ONLINE
   const refund = devolucionPublica(row.charge?.cardRefunds ?? [])
   return {
@@ -1730,7 +1737,7 @@ async function orderTracking(token: string): Promise<PublicTracking | null> {
     customerName: row.order.customerName ?? null,
     paidAt: horaDelPago(row.order, row.createdAt),
     estimatedReadyAt: row.estimatedReadyAt ? row.estimatedReadyAt.toISOString() : null,
-    acceptDeadlineAt: row.acceptDeadlineAt.toISOString(),
+    acceptDeadlineAt: (plazo?.pagarAntesDe ?? row.acceptDeadlineAt).toISOString(),
     rejectReason: row.rejectReason ?? null,
     createdAt: row.createdAt.toISOString(),
     // R1: con dinero encima el comensal ya no cancela desde aquí (respondería HAS_PAYMENTS). Fase 2: con tarjeta, sólo apartada.
@@ -1744,5 +1751,6 @@ async function orderTracking(token: string): Promise<PublicTracking | null> {
     notPickedUpAt: row.notPickedUpAt?.toISOString() ?? null,
     refundedAt: row.refundedAt?.toISOString() ?? null,
     ...(refund ? { refund } : {}),
+    ...(plazo?.hoy ? { salida: salidaALaVista(plazo.hoy) } : {}),
   }
 }

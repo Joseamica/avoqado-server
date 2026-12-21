@@ -1,0 +1,331 @@
+/**
+ * Integración (base REAL desechable) — Shake al salir de clase (hz:a5bfc2b4:D1), Tarea 6: lo que ve la clienta en su seguimiento y en «Mi
+ * cuenta», siempre con la clase de HOY y sin que corra ningún trabajo. «Ya llegó», el cobro y la entrega son los reales de la caja.
+ *
+ * El reloj: las clases son de MAÑANA (`a('08:00')`, salen a las 9:00; la barra cierra a las 21:00). «Mi cuenta» usa la hora de verdad.
+ */
+jest.mock('@/communication/sockets/managers/socketManager', () => {
+  const sm = { getServer: jest.fn(), getBroadcastingService: jest.fn(() => null), broadcastToVenue: jest.fn(), broadcastToUser: jest.fn() }
+  return { __esModule: true, default: sm, socketManager: sm }
+})
+jest.mock('@/communication/sockets', () => ({
+  __esModule: true,
+  default: { getBroadcastingService: jest.fn(() => null), broadcastToVenue: jest.fn(), broadcastToUser: jest.fn() },
+}))
+jest.mock('@/communication/sockets/terminal-registry', () => ({
+  normalizeTerminalId: (id: string) => jest.requireActual('@/utils/terminalSerial').terminalIdentityKey(id),
+  terminalRegistry: { getTerminal: jest.fn(), getAllTerminalIds: jest.fn(() => []) },
+}))
+jest.mock('@/communication/rabbitmq/gcal-push-consumer', () => ({
+  __esModule: true,
+  publishPushNotification: jest.fn().mockResolvedValue(undefined),
+}))
+jest.mock('@/services/reservation/avisosDeClase', () => ({
+  __esModule: true,
+  avisarClaseMovida: jest.fn().mockResolvedValue(undefined),
+  avisarClaseCancelada: jest.fn().mockResolvedValue(undefined),
+}))
+jest.mock('@/services/alerts/opsAlert.service', () => ({ sendOpsAlert: jest.fn() }))
+jest.mock('@/services/dashboard/receipt.dashboard.service', () => ({ generateAndStoreReceipt: jest.fn().mockResolvedValue(undefined) }))
+jest.mock('@/services/tpv/digitalReceipt.tpv.service', () => ({ generateDigitalReceipt: jest.fn().mockResolvedValue(null) }))
+jest.mock('@/services/wallet/notifyPassUpdated.service', () => ({ notifyCustomerPassUpdated: jest.fn(async () => ({ notified: 0 })) }))
+jest.mock('@/services/online-ordering/notifications.service', () => ({
+  ...jest.requireActual('@/services/online-ordering/notifications.service'),
+  notifyOrderEvent: jest.fn(async () => undefined),
+}))
+jest.mock('@/services/kds/kitchenTicketAuthoring.service', () => ({
+  ...jest.requireActual('@/services/kds/kitchenTicketAuthoring.service'),
+  armarComandasTrasCommit: jest.fn(async () => undefined),
+}))
+jest.mock('@/services/superadmin/platformSettings.service', () => ({
+  ...jest.requireActual('@/services/superadmin/platformSettings.service'),
+  getVatRateBps: jest.fn(async () => 1600),
+}))
+// La bitácora que se escribe sin esperarla no llega tarde a la limpieza.
+jest.mock('@/services/dashboard/activity-log.service', () => ({
+  ...jest.requireActual('@/services/dashboard/activity-log.service'),
+  logAction: jest.fn(async () => undefined),
+}))
+
+import { randomUUID } from 'node:crypto'
+import prisma from '@/utils/prismaClient'
+import logger from '@/config/logger'
+import { cancelClassSession } from '@/services/dashboard/classSession.dashboard.service'
+import { payCashOrder } from '@/services/mobile/order.mobile.service'
+import { seguimientoPorToken } from '@/services/online-ordering/alLlegar/cancelar.service'
+import { yaLlego } from '@/services/online-ordering/alLlegar/yaLlego.service'
+import { listFolios } from '@/services/online-ordering/folios.service'
+import { ajustarSalidas } from '@/services/online-ordering/salida/ajustarSalidas'
+import * as proyeccion from '@/services/online-ordering/salida/proyeccion'
+import { markOnlineOrderDelivered } from '@/services/online-ordering/transitions.service'
+import { getCustomerPortal, listarMisPedidos } from '@/services/public/customerPortal.public.service'
+import { ADMITE_SALIDAS, a, mundoDeSalida } from './salida.mundo'
+
+jest.setTimeout(60_000)
+
+describe('Shake al salir: lo que ve la clienta (integración, base real)', () => {
+  const m = mundoDeSalida({ clave: 'seguimiento' })
+  const { clase, reserva, mover } = m
+  type Clienta = Awaited<ReturnType<typeof m.conTelefono>>
+  let shake: string
+  let ana: Clienta
+
+  /** Un pedido para la salida de esa clase (de 8:00 a 9:00 si no se da otra). */
+  const pedido = async (sesion?: Awaited<ReturnType<typeof clase>>, ella = ana) => {
+    const r = await reserva(sesion ?? (await clase(a('08:00'))), { customerId: ella.id })
+    return m.apuntar(r.id, { items: [{ productId: shake, quantity: 1 }], customerId: ella.id, telefono: ella.telefono })
+  }
+  const normal = () => m.apuntar(null, { items: [{ productId: shake, quantity: 1 }], customerId: ana.id, telefono: ana.telefono })
+  const llega = (g: { id: string }, now = a('07:55')) => yaLlego({ venueId: m.venueId, guardadoId: g.id, staffId: m.staffId!, now })
+  /** «Ya llegó» cuando el teléfono de su ficha ya es otro: la cuenta nace sin ficha (`FICHA_INACTIVA`). */
+  const llegaSinFicha = async (g: { id: string }, ella = ana) => {
+    await prisma.customer.update({ where: { id: ella.id }, data: { phone: `+5299${m.RUN.slice(3, 11)}` } })
+    const r = await llega(g)
+    await prisma.customer.update({ where: { id: ella.id }, data: { phone: ella.telefono } })
+    expect(await prisma.order.findUniqueOrThrow({ where: { id: r.orderId } })).toMatchObject({ customerId: null })
+    return r.orderId!
+  }
+  const seguir = async (g: { trackingToken: string }, now = a('06:00')) => {
+    const s: any = await seguimientoPorToken(m.venueId, g.trackingToken, now)
+    return s.guardado ?? s.hoy
+  }
+  const miCuenta = async (ella = ana): Promise<any> => getCustomerPortal(m.venueId, ella.id, { contactos: [] })
+  /** En cuál de las dos listas sale cada pedido, por su token. */
+  const donde = async (ella = ana) => {
+    const c = await miCuenta(ella)
+    const tokens = (l?: Array<{ trackingToken: string }>) => (l ?? []).map(x => x.trackingToken)
+    return { apuntados: tokens(c.apuntados), pedidos: tokens(c.pedidos.items), total: c.pedidos.total }
+  }
+  const A_LAS_9 = { hora: a('09:00').toISOString(), clase: 'Yoga' }
+
+  beforeAll(async () => {
+    await m.ponerTienda()
+    await m.ajustar(ADMITE_SALIDAS)
+    shake = await m.bebida('Shakes')
+  })
+  beforeEach(async () => {
+    jest.clearAllMocks()
+    ana = await m.conTelefono()
+  })
+  afterEach(() => jest.restoreAllMocks()) // sólo los espías; los dobles del archivo siguen
+
+  describe('el seguimiento', () => {
+    it('un guardado normal, y su folio: sin el campo `salida` y con el plazo de siempre', async () => {
+      const g = await normal()
+      const antes = await seguir(g)
+      expect(Object.keys(antes)).toEqual(['folio', 'status', 'valeHasta', 'abrimos', 'total', 'lines'])
+      expect(antes.valeHasta).toBe(g.valeHasta.toISOString())
+      await llega(g)
+      const folio = await seguir(g)
+      expect(folio).toMatchObject({ orderNumber: g.folio, acceptDeadlineAt: a('08:25').toISOString() })
+      expect(folio).not.toHaveProperty('salida')
+    })
+
+    it('🔴 movieron la clase: dice la hora nueva sin que corra ningún trabajo, guardado y ya como folio', async () => {
+      const [una, otra] = [await clase(a('08:00')), await clase(a('08:00'))]
+      const [g, conFolio] = [await pedido(una), await pedido(otra)]
+      await llega(conFolio)
+      expect(await seguir(g)).toMatchObject({ status: 'GUARDADO', salida: A_LAS_9, valeHasta: a('21:00').toISOString() })
+      expect(await seguir(conFolio)).toMatchObject({ salida: A_LAS_9, acceptDeadlineAt: a('09:30').toISOString() })
+
+      for (const s of [una, otra]) await mover(s, a('18:00'))
+      const salida = { hora: a('19:00').toISOString(), clase: 'Yoga' }
+      expect(await seguir(g, a('12:00'))).toMatchObject({ status: 'GUARDADO', salida, valeHasta: a('21:00').toISOString() })
+      expect(await seguir(conFolio)).toMatchObject({
+        status: 'PENDING_ACCEPTANCE',
+        salida,
+        acceptDeadlineAt: a('19:30').toISOString(),
+      })
+    })
+
+    it('la mueven a una hora sin barra → sigue apuntado, con su salida', async () => {
+      const sesion = await clase(a('08:00'))
+      const g = await pedido(sesion)
+      await mover(sesion, a('20:15'))
+      expect(await seguir(g)).toMatchObject({ status: 'GUARDADO', salida: { hora: a('21:15').toISOString(), clase: 'Yoga' } })
+    })
+
+    it('🔴 la clase se canceló: CANCELADO, sin esperar al trabajo y después de él; un folio abierto sigue por pagar, 30 min desde que llegó', async () => {
+      const sesion = await clase(a('08:00'))
+      const [g, conFolio] = [await pedido(sesion), await pedido(sesion)]
+      await llega(conFolio)
+      await cancelClassSession(m.venueId, sesion.id)
+      const cancelado = await seguir(g)
+      expect(cancelado).toMatchObject({ status: 'CANCELADO', valeHasta: a('06:00').toISOString() })
+      expect(cancelado).not.toHaveProperty('salida')
+      await ajustarSalidas(() => a('06:00'))
+      expect(await prisma.onlineOrderGuardado.findUniqueOrThrow({ where: { id: g.id } })).toMatchObject({ status: 'CANCELADO' })
+      expect(await seguir(g)).toEqual(cancelado)
+
+      const folio = await seguir(conFolio)
+      expect(folio).toMatchObject({ status: 'PENDING_ACCEPTANCE', acceptDeadlineAt: a('08:25').toISOString() })
+      expect(folio).not.toHaveProperty('salida')
+    })
+
+    it('cerró la barra de ese día → VENCIDO, sin esperar al trabajo', async () => {
+      const g = await pedido()
+      expect(await seguir(g, a('20:59'))).toMatchObject({ status: 'GUARDADO' })
+      expect(await seguir(g, a('21:00'))).toMatchObject({ status: 'VENCIDO', valeHasta: a('21:00').toISOString() })
+    })
+  })
+
+  describe('«Mi cuenta»', () => {
+    it('🔴 apuntado una vez, con su hora de hoy; tras «Ya llegó», sólo en pedidos', async () => {
+      const sesion = await clase(a('08:00'))
+      const g = await pedido(sesion)
+      const apuntado = { trackingToken: g.trackingToken, folio: g.folio, total: 100, salida: A_LAS_9 }
+      expect(await miCuenta()).toMatchObject({ apuntados: [apuntado], pedidos: { items: [], total: 0, nextCursor: null } })
+      await mover(sesion, a('10:00'))
+      expect((await miCuenta()).apuntados).toEqual([{ ...apuntado, salida: { hora: a('11:00').toISOString(), clase: 'Yoga' } }])
+
+      await llega(g)
+      const despues = await miCuenta()
+      expect(despues).not.toHaveProperty('apuntados')
+      expect(despues.pedidos).toMatchObject({
+        items: [{ folio: g.folio, trackingToken: g.trackingToken, total: 100, pagado: false }],
+        total: 1,
+      })
+    })
+
+    it('un guardado normal no sale en ninguna lista, como hoy, ni el que quedó sin ficha: la respuesta no trae `apuntados`', async () => {
+      await normal()
+      await llegaSinFicha(await normal())
+      const c = await miCuenta()
+      expect(c).not.toHaveProperty('apuntados')
+      expect(c.pedidos).toEqual({ items: [], total: 0, nextCursor: null })
+    })
+
+    it('🔴 sólo los de su ficha: ni los de otra, ni en otro negocio', async () => {
+      const beto = await m.conTelefono()
+      const [deAna, sinFicha] = [await pedido(), await pedido()]
+      await llegaSinFicha(sinFicha)
+      expect(await donde(beto)).toEqual({ apuntados: [], pedidos: [], total: 0 })
+      expect(await donde()).toEqual({ apuntados: [deAna.trackingToken], pedidos: [sinFicha.trackingToken], total: 1 })
+      expect(await listarMisPedidos(m.otroVenueId, ana.id, {})).toEqual({ items: [], total: 0, nextCursor: null })
+    })
+
+    it('los que ya no están vivos no salen: clase cancelada, cancelado por ella, o ya cerró la barra de su día; en espera por falta de barra, sí', async () => {
+      const cancelada = await clase(a('08:00'))
+      await pedido(cancelada)
+      await cancelClassSession(m.venueId, cancelada.id)
+      const suyo = await pedido()
+      await prisma.onlineOrderGuardado.update({ where: { id: suyo.id }, data: { status: 'CANCELADO_POR_CLIENTA', cerradoAt: new Date() } })
+      await pedido(await clase(a('08:00', -2)))
+      expect((await donde()).apuntados).toEqual([])
+
+      const sinBarra = await clase(a('08:00'))
+      const g = await pedido(sinBarra)
+      await mover(sinBarra, a('20:15'))
+      expect((await miCuenta()).apuntados).toMatchObject([{ folio: g.folio, salida: { hora: a('21:15').toISOString() } }])
+    })
+
+    it('a lo más 20, por la hora de salida de hoy, con dos lecturas en total', async () => {
+      const movida = await clase(a('07:00'))
+      const primero = await pedido(movida)
+      const resto = []
+      for (let i = 0; i < 20; i++) resto.push(await pedido(await clase(new Date(a('08:00').getTime() + (20 - i) * 60_000))))
+      await mover(movida, a('16:00'))
+      const plazos = jest.spyOn(proyeccion, 'plazosDeSalida')
+      expect((await donde()).apuntados).toEqual(resto.reverse().map(g => g.trackingToken))
+      expect(plazos).toHaveBeenCalledTimes(1)
+      await prisma.onlineOrderGuardado.delete({ where: { id: resto[0].id } })
+      expect((await donde()).apuntados[19]).toBe(primero.trackingToken)
+    })
+
+    describe('convertido sin ficha', () => {
+      it('🔴 sigue en «Mis pedidos», una sola vez, también pagado y después de «Entregado»', async () => {
+        const g = await pedido()
+        const orderId = await llegaSinFicha(g)
+        const una = { apuntados: [], pedidos: [g.trackingToken], total: 1 }
+        expect(await donde()).toEqual(una)
+        await payCashOrder(m.venueId, orderId, { amount: 10_000, tip: 0, staffId: m.staffId!, idempotencyKey: randomUUID() })
+        await listFolios({ venueId: m.venueId }) // la caja lo ve pagado y pasa a «Por entregar»
+        expect(await donde()).toEqual(una)
+        expect(await markOnlineOrderDelivered({ venueId: m.venueId, orderId, staffId: m.staffId! })).toMatchObject({ outcome: 'OK' })
+        expect(await donde()).toEqual(una)
+        expect((await miCuenta()).pedidos.items).toMatchObject([{ folio: g.folio, estado: 'COMPLETED', pagado: true, total: 100 }])
+      })
+
+      it('🔴 si la caja le vuelve a poner su ficha, una sola vez; si le pone la de otra clienta, es de esa otra', async () => {
+        const beto = await m.conTelefono()
+        const g = await pedido()
+        const orderId = await llegaSinFicha(g)
+        const ligar = (customerId: string) => prisma.order.update({ where: { id: orderId }, data: { customerId } })
+        await ligar(ana.id)
+        expect(await donde()).toEqual({ apuntados: [], pedidos: [g.trackingToken], total: 1 })
+        await ligar(beto.id)
+        expect([(await donde()).pedidos, (await donde(beto)).pedidos]).toEqual([[], [g.trackingToken]])
+      })
+
+      it('se pagina junto con los demás: cada uno una vez, del más nuevo al más viejo, y el total los cuenta', async () => {
+        const esperados: string[] = []
+        for (let i = 0; i < 5; i++) {
+          const g = await pedido()
+          if (i % 2) await llega(g)
+          else await llegaSinFicha(g)
+          esperados.unshift(g.trackingToken)
+        }
+        const vistos: string[] = []
+        let cursor: string | undefined
+        do {
+          const p = await listarMisPedidos(m.venueId, ana.id, { cursor, limit: 2 })
+          expect(p.total).toBe(5)
+          vistos.push(...p.items.map(x => x.trackingToken))
+          cursor = p.nextCursor ?? undefined
+        } while (cursor)
+        expect(vistos).toEqual(esperados)
+      })
+    })
+
+    describe('🔴 la caja toca «Ya llegó» mientras se lee → sale en una de las dos listas, nunca en ninguna ni en las dos', () => {
+      const enUna = async (g: { trackingToken: string }) => {
+        const d = await donde()
+        expect([...d.apuntados, ...d.pedidos]).toEqual([g.trackingToken])
+      }
+
+      it.each([
+        ['con su ficha', llega],
+        ['sin su ficha', llegaSinFicha],
+      ])('justo después de leer lo apuntado, %s', async (_caso, convertir) => {
+        const g = await pedido()
+        const real = proyeccion.plazosDeSalida
+        jest.spyOn(proyeccion, 'plazosDeSalida').mockImplementationOnce(async (...x) => {
+          const leido = await real(...x)
+          await convertir(g)
+          return leido
+        })
+        await enUna(g)
+        expect(await prisma.onlineOrderGuardado.findUniqueOrThrow({ where: { id: g.id } })).toMatchObject({ status: 'LLEGO' })
+      })
+
+      it('justo después de leer los pedidos', async () => {
+        const g = await pedido()
+        const real = prisma.$queryRaw.bind(prisma) as (...x: unknown[]) => Promise<unknown>
+        let falta = true
+        jest.spyOn(prisma, '$queryRaw').mockImplementation((async (...x: [{ sql?: string }]) => {
+          const leido = await real(...x)
+          if (falta && x[0].sql?.includes('"OnlineOrder" oo') && !x[0].sql.includes('count(*)')) {
+            falta = false
+            await llega(g)
+          }
+          return leido
+        }) as never)
+        await enUna(g)
+        expect(falta).toBe(false)
+        expect(await prisma.onlineOrderGuardado.findUniqueOrThrow({ where: { id: g.id } })).toMatchObject({ status: 'LLEGO' })
+      })
+    })
+
+    it('si lo apuntado no se puede leer, lo demás sale como hoy, con su aviso en el log', async () => {
+      const [conFolio] = [await pedido(), await pedido()]
+      await llega(conFolio)
+      jest.spyOn(proyeccion, 'plazosDeSalida').mockRejectedValueOnce(new Error('boom'))
+      const c = await miCuenta()
+      expect(c).not.toHaveProperty('apuntados')
+      expect(c.pedidos.items).toMatchObject([{ trackingToken: conFolio.trackingToken }])
+      expect(c.reservations.upcoming.length).toBeGreaterThan(0)
+      const avisos = (jest.mocked(logger.warn).mock.calls as unknown as Array<[string]>).map(([texto]) => texto)
+      expect(avisos.filter(t => t.includes('[MiCuenta]'))).toEqual([expect.stringContaining('«apuntados»')])
+    })
+  })
+})

@@ -18,7 +18,7 @@ export interface PlazosDeSalida {
   sinBarra?: true
 }
 
-/** La salida de HOY como viaja a la caja y al seguimiento; `hora` en ISO. */
+/** La salida de HOY como viaja a la caja, al seguimiento y a «Mi cuenta»; `hora` en ISO. */
 export interface SalidaALaVista {
   hora: string
   clase: string
@@ -118,3 +118,19 @@ export async function plazosDeFolios(
  */
 export const valeHastaDeHoy = (g: Parameters<typeof guardadoVivo>[0], hoy: PlazosDeSalida | undefined, now: Date): Date =>
   hoy && guardadoVivo(g, now) ? hoy.cierre : new Date(Math.min(g.valeHasta.getTime(), now.getTime()))
+
+/**
+ * El estado que ve la clienta de lo que guardó (vencido nadie lo marca). Lo apuntado para una salida, con su clase de HOY y sin esperar a que
+ * `ajustarSalidas` lo escriba: sin clase en pie, cancelado; ya cerró la barra de ese día, vencido.
+ */
+export function estadoDeHoy(
+  g: Parameters<typeof guardadoVivo>[0] & { salidaDeReservaId: string | null },
+  hoy: PlazosDeSalida | undefined,
+  now: Date,
+): 'GUARDADO' | 'VENCIDO' | 'CANCELADO' {
+  if (g.status !== 'GUARDADO') return 'CANCELADO'
+  if (!guardadoVivo(g, now)) return 'VENCIDO'
+  if (!g.salidaDeReservaId) return 'GUARDADO'
+  if (!hoy) return 'CANCELADO'
+  return hoy.cierre > now ? 'GUARDADO' : 'VENCIDO'
+}

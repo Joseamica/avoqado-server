@@ -52,6 +52,7 @@ export function mundoDeSalida(o: { clave: string }) {
     staffId: undefined as string | undefined,
   }
   let n = 0
+  let telefonos = 0
 
   const negocio = async (slug: string) =>
     (
@@ -154,7 +155,7 @@ export function mundoDeSalida(o: { clave: string }) {
   }
   /** Una clienta con su teléfono probado, y su sesión firmada. */
   const conTelefono = async () => {
-    const telefono = `+5255${RUN.slice(5, 11)}${String(++n % 100).padStart(2, '0')}`
+    const telefono = `+5255${RUN.slice(5, 11)}${String(++telefonos).padStart(2, '0')}`
     const id = (await prisma.customer.create({ data: { venueId: m.venueId, firstName: 'Clienta', phone: telefono }, select: { id: true } }))
       .id
     const sesion = generateCustomerSession({

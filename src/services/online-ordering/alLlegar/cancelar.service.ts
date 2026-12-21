@@ -15,7 +15,7 @@ import prisma from '@/utils/prismaClient'
 import { withDeadlockRetry } from '@/utils/serializableRetry'
 import { exigirPinDeOperacionEnTx, pinGastadoEnSuLlave, type AutorizacionAtada } from '@/services/mobile/permission-override.mobile.service'
 import { getTrackingByToken, type PublicTracking } from '../order.service'
-import { plazosDeSalida, valeHastaDeHoy } from '../salida/proyeccion'
+import { estadoDeHoy, plazosDeSalida, salidaALaVista, valeHastaDeHoy, type SalidaALaVista } from '../salida/proyeccion'
 import { cancelOnlineOrderByCustomer, type TransitionResult } from '../transitions.service'
 import { renglonesDeGuardados, type RenglonDelGuardado } from './listaDeLaCaja'
 import { tomarGuardado } from './tomarGuardado'
@@ -115,23 +115,26 @@ export interface VistaDelGuardado {
   abrimos: string | null
   total: string
   lines: RenglonDelGuardado[]
+  /** Shake al salir (hz:a5bfc2b4:D1): sólo si se pidió para la salida de una clase que sigue en pie; la hora y la clase de HOY. */
+  salida?: SalidaALaVista
 }
 
 /**
- * El guardado tal como lo ve la clienta: el estado derivado (vencido nadie lo marca) y sus renglones con nombre. Un `LLEGO` nunca llega
+ * El guardado tal como lo ve la clienta: el estado derivado (`estadoDeHoy`) y sus renglones con nombre. Un `LLEGO` nunca llega
  * aquí (el seguimiento vuelve a la cuenta antes): si llegara, saldría como CANCELADO.
  */
 export async function vistaDelGuardado(g: OnlineOrderGuardado, ahora: Date): Promise<VistaDelGuardado> {
   const [lines] = await renglonesDeGuardados(g.venueId, [g.request])
   // Shake al salir (hz:a5bfc2b4:D1): el cierre de su clase de hoy, nunca el techo de la columna.
-  const valeHasta = g.salidaDeReservaId ? valeHastaDeHoy(g, (await plazosDeSalida(prisma, [g])).get(g.id), ahora) : g.valeHasta
+  const hoy = (await plazosDeSalida(prisma, [g])).get(g.id)
   return {
     folio: g.folio,
-    status: g.status === 'GUARDADO' ? (guardadoVivo(g, ahora) ? 'GUARDADO' : 'VENCIDO') : 'CANCELADO',
-    valeHasta: valeHasta.toISOString(),
+    status: estadoDeHoy(g, hoy, ahora),
+    valeHasta: (g.salidaDeReservaId ? valeHastaDeHoy(g, hoy, ahora) : g.valeHasta).toISOString(),
     abrimos: g.abrimos?.toISOString() ?? null,
     total: g.total.toFixed(2),
     lines,
+    ...(hoy ? { salida: salidaALaVista(hoy) } : {}),
   }
 }
 
