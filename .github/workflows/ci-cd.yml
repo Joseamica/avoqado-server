@@ -154,10 +154,16 @@ jobs:
         # tope el 29-oct (run 40996059064). Solas miden el tope de producción sin el ruido de los vecinos.
         run: |
           npm run migrate:deploy:bounded
-          # _7, _8 y _9: copias limpias que sólo usa la repetición de lo que falle, una por grupo (rojos ajenos, hz:a001a134:D13).
-          for w in 1 2 3 4 7 8 9; do
+          for w in 1 2 3 4; do
             docker exec "${{ job.services.postgres.id }}" psql -U postgres -v ON_ERROR_STOP=1 \
               -c "CREATE DATABASE avoqado_h1a_test_20260808_$w TEMPLATE avoqado_h1a_test_20260808"
+          done
+          # _7, _8 y _9: copias limpias que sólo usa la repetición de lo que falle, una por grupo (rojos ajenos, hz:a001a134:D13).
+          # Si no se pueden crear, no frena: la repetición fallaría y lo que falló se queda en rojo.
+          for w in 7 8 9; do
+            docker exec "${{ job.services.postgres.id }}" psql -U postgres -v ON_ERROR_STOP=1 \
+              -c "CREATE DATABASE avoqado_h1a_test_20260808_$w TEMPLATE avoqado_h1a_test_20260808" ||
+              echo "::warning title=rojos-ajenos::no pude crear la copia _$w; si algo falla, no se repite"
           done
           PESADAS='tests/integration/exchanges/exchange(R7|Batch)\.integration\.test\.ts$'
           # Los casos de dinero leen TODA la base (el vigilante y la bandeja del SUPERADMIN no se filtran por negocio) y sus
@@ -211,6 +217,7 @@ jobs:
           if-no-files-found: ignore
           overwrite: true # al relanzar un job, su lista reemplaza la del intento anterior
           retention-days: 14
+        continue-on-error: true # sólo informa: si no se puede subir, el job sale igual que hoy
 
       - name: 📋 Get package version
         id: package-version
@@ -302,6 +309,7 @@ jobs:
           if-no-files-found: ignore
           overwrite: true # al relanzar un job, su lista reemplaza la del intento anterior
           retention-days: 14
+        continue-on-error: true # sólo informa: si no se puede subir, el job sale igual que hoy
 
   # 🌗 Sombra de TypeScript 7 (hz:a001a134:D6, del 16 al 23-dic). `npm run typecheck:fast` revisa lo mismo que `npm run typecheck`
   # (src, prisma, tests y scripts) con TS 7.0.2. SÓLO INFORMA: job aparte (dentro de Unit Tests, el 16-dic, el runner lo mató y tumbó

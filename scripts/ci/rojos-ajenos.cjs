@@ -1,67 +1,88 @@
 #!/usr/bin/env node
 // Rojos que no son del PR (hz:a001a134:D13). Decide el resultado de los pasos de pruebas del CI a partir del JSON de Jest:
 //  - al azar: lo que falló se repite UNA vez, en serie y en las condiciones de su grupo (10 archivos o menos). Un caso que PASA al
-//    segundo intento no frena (se avisa). Nunca en `main` ni si el PR tocó ese archivo de prueba.
-//  - heredado (sólo en un PR hacia develop): si cada caso que sigue fallando falló IGUAL (mismo caso, mismo mensaje y misma línea)
-//    en la corrida de develop del commit base EXACTO del PR, no frena (se avisa).
-// Cualquier duda (un jest sin JSON o interrumpido, un código de salida que no cuadra con los fallos, un artefacto que no se puede
-// comprobar) deja el ROJO. Con ROJOS_AJENOS_MODO=sombra (la primera semana) sólo se calcula y se anota: el paso sale como hoy.
-// Diseño y revisión de Codex: docs/audit del workspace, 2026-12-15-ci-mas-rapido/rojos-ajenos/.
+//    segundo intento no frena (se avisa). Nunca en `main`, ni en las guardias de arquitectura, ni si el PR tocó ese archivo.
+//  - heredado (sólo en un PR hacia develop): si cada caso que sigue fallando falló IGUAL las dos veces (mismo caso, mismo mensaje y
+//    misma línea) y también en la corrida de develop del commit base EXACTO del PR, no frena (se avisa).
+// Cualquier duda (un jest sin JSON o interrumpido, un código de salida que no cuadra, un caso con nombre repetido, una repetición
+// que no concluyó o no corrió un archivo, un artefacto que no se puede comprobar) deja el ROJO. Si todo pasó, el paso es verde
+// siempre. Con ROJOS_AJENOS_MODO=sombra (la primera semana) sólo se calcula y se anota: el paso sale exactamente como hoy.
+// Diseño y revisiones de Codex: docs/audit del workspace, 2026-12-15-ci-mas-rapido/rojos-ajenos/.
 'use strict'
 const fs = require('node:fs')
 const path = require('node:path')
 const { spawnSync } = require('node:child_process')
 
 const MAX_ARCHIVOS_A_REPETIR = 10
-const NO_CORRIO = '(el archivo no corrió)'
-const JEST_RARO = '(jest) › success=false sin un archivo que falle'
+const NUNCA_SE_EXIME = /^tests\/unit\/architecture\// // las guardias son deterministas: si fallan, es del código
 
-/** Identidad del fallo: la primera línea del mensaje (números como #) y la línea del archivo de prueba donde truena. */
+/**
+ * Identidad del fallo: el mensaje completo sin la pila, más el archivo:línea de la prueba donde truena. Sólo se iguala lo que cambia
+ * de una corrida a otra sin cambiar el error: fechas ISO, ids (cuid/uuid) y números de 5 cifras o más (marcas de tiempo).
+ */
 function firmaDe(mensaje = '') {
   const lineas = String(mensaje)
     .replace(/\x1b\[[0-9;]*m/g, '') // eslint-disable-line no-control-regex
     .split('\n')
     .map(l => l.trim())
     .filter(Boolean)
-  const cabeza = (lineas[0] || '').replace(/\d+/g, '#').slice(0, 200)
   const sitio = lineas.map(l => l.match(/^at .*?([^\s/(]+\.test\.ts:\d+):\d+\)?$/)?.[1]).find(Boolean) || ''
-  return `${cabeza} @ ${sitio}`
+  const texto = lineas
+    .filter(l => !l.startsWith('at '))
+    .join(' | ')
+    .replace(/\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(\.\d+)?Z?/g, '<fecha>')
+    .replace(/\b[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\b/gi, '<id>')
+    .replace(/\bc[a-z0-9]{24}\b/g, '<id>')
+    .replace(/\d{5,}/g, '#')
+    .slice(0, 2000)
+  return `${texto} @ ${sitio}`
 }
 
-/** Lo que dice un JSON de Jest: casos que fallaron (con su firma), casos que pasaron y si el JSON es completo. */
+/** Lo que dice un JSON de Jest: casos que fallaron (con su firma), que pasaron, los que nunca se eximen y qué archivos corrieron. */
 function leerResultado(json, raiz) {
-  if (!json || !Array.isArray(json.testResults) || json.wasInterrupted) return { valido: false, fallidos: new Map(), pasados: new Set() }
-  const fallidos = new Map()
-  const pasados = new Set()
+  const r = { valido: false, fallidos: new Map(), pasados: new Set(), dudosos: new Set(), archivos: new Set() }
+  if (!json || !Array.isArray(json.testResults) || json.wasInterrupted) return r
+  r.valido = true
   for (const archivo of json.testResults) {
     const ruta = path.relative(raiz, archivo.name).split(path.sep).join('/')
+    r.archivos.add(ruta)
+    const veces = new Map()
+    for (const a of archivo.assertionResults || []) veces.set(a.fullName, (veces.get(a.fullName) || 0) + 1)
     let fallaronCasos = false
     for (const a of archivo.assertionResults || []) {
       const caso = `${ruta} › ${a.fullName}`
+      if (veces.get(a.fullName) > 1 || NUNCA_SE_EXIME.test(ruta)) r.dudosos.add(caso) // nombre repetido: no se sabe cuál pasó
       if (a.status === 'failed') {
         fallaronCasos = true
-        if (!fallidos.has(caso)) fallidos.set(caso, firmaDe((a.failureMessages || [])[0]))
-      } else if (a.status === 'passed') pasados.add(caso)
+        if (!r.fallidos.has(caso)) r.fallidos.set(caso, firmaDe((a.failureMessages || []).join('\n')))
+      } else if (a.status === 'passed') r.pasados.add(caso)
     }
-    if (archivo.status === 'failed' && !fallaronCasos)
-      fallidos.set(`${ruta} › ${NO_CORRIO}`, firmaDe(archivo.failureMessage || archivo.message))
+    if (archivo.status === 'failed' && !fallaronCasos) {
+      const caso = `${ruta} › (el archivo no corrió)`
+      r.fallidos.set(caso, firmaDe(archivo.failureMessage || archivo.message))
+      r.dudosos.add(caso)
+    }
   }
-  if (json.success === false && fallidos.size === 0) fallidos.set(JEST_RARO, '')
-  return { valido: true, fallidos, pasados }
+  if (json.success === false && r.fallidos.size === 0) {
+    r.fallidos.set('(jest) › success=false sin un archivo que falle', '')
+    r.dudosos.add('(jest) › success=false sin un archivo que falle')
+  }
+  return r
 }
 
 const archivoDe = caso => caso.split(' › ')[0]
-const esArchivo = caso => !caso.startsWith('(')
+const lista = mapa =>
+  [...mapa].map(([caso, f]) => ({ caso, firma: f.eximible ? f.firma : null })).sort((a, b) => a.caso.localeCompare(b.caso))
 
 /**
  * El veredicto, sin efectos.
  * - `corridas`: [{ grupo, codigo, json }], un jest por grupo (cada grupo se repite con sus propias condiciones).
  * - `modo`: 'pr' (PR hacia develop) · 'push' (develop o carril ci/: repite, nunca heredado) · 'estricto' (main y lo demás).
- * - `repetir(grupo, archivos)` devuelve el JSON del segundo intento (o null). `archivosDelPr`: Set de rutas, o null si no se sabe.
- * - `develop()`: { corrida, fallidos: Map caso → firma } de la corrida del commit base exacto, o null.
+ * - `repetir(grupo, archivos)` → { codigo, json } del segundo intento. `archivosDelPr()` → Set de rutas del commit probado, o null.
+ * - `develop()` → { corrida, fallidos: Map caso → firma|null } de la corrida del commit base exacto, o null.
  */
-function decidir({ corridas, raiz, modo, repetir, archivosDelPr = null, develop = () => null }) {
-  const fallidos = new Map() // caso → { firma, grupo }
+function decidir({ corridas, raiz, modo, repetir, archivosDelPr = () => null, develop = () => null }) {
+  const fallidos = new Map() // caso → { firma, grupo, eximible }
   for (const { grupo, codigo, json } of corridas) {
     const r = leerResultado(json, raiz)
     if (!r.valido)
@@ -74,36 +95,58 @@ function decidir({ corridas, raiz, modo, repetir, archivosDelPr = null, develop 
       return { verde: false, motivo: `jest (grupo ${grupo}) salió con ${codigo} sin ningún caso fallido`, final: null }
     if (codigo === 0 && r.fallidos.size > 0)
       return { verde: false, motivo: `jest (grupo ${grupo}) salió con 0 pero reporta fallos`, final: null }
-    for (const [caso, firma] of r.fallidos) if (!fallidos.has(caso)) fallidos.set(caso, { firma, grupo })
+    for (const [caso, firma] of r.fallidos) if (!fallidos.has(caso)) fallidos.set(caso, { firma, grupo, eximible: !r.dudosos.has(caso) })
   }
   if (fallidos.size === 0) return { verde: true, motivo: 'todo pasó', final: [], alAzar: [] }
   if (modo === 'estricto') return { verde: false, motivo: 'falló (en esta rama no se repite nada)', final: lista(fallidos), alAzar: [] }
 
-  const tocadoPorElPr = caso => modo === 'pr' && (archivosDelPr === null || archivosDelPr.has(archivoDe(caso)))
+  let delPr
+  const tocadoPorElPr = caso => {
+    if (modo !== 'pr') return false
+    if (delPr === undefined) delPr = archivosDelPr()
+    return delPr === null || delPr.has(archivoDe(caso))
+  }
   const final = new Map(fallidos)
   const alAzar = []
-  const archivos = [...new Set([...fallidos.keys()].filter(esArchivo).map(archivoDe))]
-  if (archivos.length > 0 && archivos.length <= MAX_ARCHIVOS_A_REPETIR && [...fallidos.keys()].every(esArchivo)) {
+  const archivos = [...new Set([...fallidos.keys()].map(archivoDe))]
+  if (archivos.length <= MAX_ARCHIVOS_A_REPETIR && [...fallidos.values()].every(f => f.eximible)) {
     for (const grupo of [...new Set([...fallidos.values()].map(f => f.grupo))]) {
       const deGrupo = [...fallidos].filter(([, f]) => f.grupo === grupo)
-      const segundo = leerResultado(repetir(grupo, [...new Set(deGrupo.map(([c]) => archivoDe(c)))]), raiz)
-      if (!segundo.valido) continue // la repetición no sirve: se queda el rojo del primero
-      for (const [caso] of deGrupo) {
-        // Al azar sólo si el caso CORRIÓ y PASÓ (uno que se salta no prueba nada) y el PR no tocó su archivo.
-        if (segundo.pasados.has(caso) && !tocadoPorElPr(caso)) {
+      const pedidos = [...new Set(deGrupo.map(([c]) => archivoDe(c)))]
+      const otra = repetir(grupo, pedidos)
+      const segundo = leerResultado(otra && otra.json, raiz)
+      const concluyo =
+        segundo.valido && pedidos.every(a => segundo.archivos.has(a)) && (otra.codigo === 0) === (segundo.fallidos.size === 0)
+      if (!concluyo) {
+        // La repetición no concluyó (o no corrió todos los archivos): nada de este grupo se exime, ni al azar ni heredado.
+        for (const [caso, f] of deGrupo) final.set(caso, { ...f, eximible: false })
+        continue
+      }
+      for (const [caso, f] of deGrupo) {
+        if (segundo.pasados.has(caso) && !segundo.dudosos.has(caso) && !tocadoPorElPr(caso)) {
+          // Al azar sólo si el caso CORRIÓ y PASÓ (uno que se salta no prueba nada) y el PR no tocó su archivo.
           final.delete(caso)
           alAzar.push(caso)
+        } else if (segundo.fallidos.has(caso)) {
+          // Volvió a fallar: sólo se compara con develop si falló IGUAL las dos veces.
+          final.set(caso, { ...f, eximible: f.eximible && !segundo.dudosos.has(caso) && segundo.fallidos.get(caso) === f.firma })
+        } else {
+          final.set(caso, { ...f, eximible: false }) // ni pasó ni falló: se saltó o desapareció
         }
       }
-      for (const [caso, firma] of segundo.fallidos) if (!fallidos.has(caso)) final.set(caso, { firma, grupo }) // fallo nuevo: cuenta
+      for (const [caso, firma] of segundo.fallidos) {
+        if (!fallidos.has(caso)) final.set(caso, { firma, grupo, eximible: false }) // falla nueva del segundo intento: cuenta y no se exime
+      }
     }
+  } else {
+    for (const [caso, f] of final) final.set(caso, { ...f, eximible: false }) // sin repetir no hay segunda evidencia
   }
   if (final.size === 0) return { verde: true, motivo: 'al azar: pasó al segundo intento', final: [], alAzar: alAzar.sort() }
 
-  if (modo === 'pr') {
+  if (modo === 'pr' && [...final.values()].every(f => f.eximible)) {
     const dev = develop()
-    const heredado = c => dev && esArchivo(c) && !tocadoPorElPr(c) && dev.fallidos.get(c) === final.get(c).firma
-    if (dev && [...final.keys()].every(heredado)) {
+    const heredado = ([caso, f]) => dev && !tocadoPorElPr(caso) && dev.fallidos.has(caso) && dev.fallidos.get(caso) === f.firma
+    if (dev && [...final].every(heredado)) {
       return {
         verde: true,
         motivo: `rojo heredado de develop (corrida ${dev.corrida}): no es tuyo`,
@@ -116,11 +159,7 @@ function decidir({ corridas, raiz, modo, repetir, archivosDelPr = null, develop 
   return { verde: false, motivo: 'falla también al repetirla', final: lista(final), alAzar: alAzar.sort() }
 }
 
-const lista = mapa => [...mapa].map(([caso, { firma }]) => ({ caso, firma })).sort((a, b) => a.caso.localeCompare(b.caso))
-
 // ---- Efectos (sólo en el CI) ----
-
-const escaparRegex = s => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
 
 function leerJson(archivo) {
   try {
@@ -135,22 +174,24 @@ function gh(args, opciones = {}) {
   return r.status === 0 ? r.stdout : null
 }
 
+const git = (...args) => spawnSync('git', args, { encoding: 'utf8' })
+
 /** El commit base del PR: el primer padre del commit de unión que GitHub probó. null si HEAD no es una unión. */
 function baseDelPr() {
-  const r = spawnSync('git', ['cat-file', '-p', 'HEAD'], { encoding: 'utf8' })
+  const r = git('cat-file', '-p', 'HEAD')
   const padres = r.status === 0 ? [...r.stdout.matchAll(/^parent ([0-9a-f]{40})$/gm)].map(m => m[1]) : []
   return padres.length === 2 ? padres[0] : null
 }
 
-/** Las rutas que cambia el PR, o null si no se pueden saber completas. */
-function archivosDelPr(repo) {
-  const evento = leerJson(process.env.GITHUB_EVENT_PATH || '')
-  const pr = evento?.pull_request
-  if (!pr?.number || !(pr.changed_files >= 0) || pr.changed_files > 3000) return null
-  const salida = gh(['api', '--paginate', `repos/${repo}/pulls/${pr.number}/files?per_page=100`, '-q', '.[].filename'])
-  if (salida === null) return null
-  const rutas = new Set(salida.split('\n').filter(Boolean))
-  return rutas.size === pr.changed_files ? rutas : null
+/** Las rutas que cambia el commit de unión probado contra su base: exactamente lo que trae el PR en ESTA corrida. */
+function archivosDelCommitProbado() {
+  const base = baseDelPr()
+  if (!base) return null
+  const hayBase =
+    git('cat-file', '-e', `${base}^{commit}`).status === 0 || git('fetch', '-q', '--no-tags', '--depth=1', 'origin', base).status === 0
+  if (!hayBase) return null
+  const r = git('diff', '--name-only', '--no-renames', base, 'HEAD')
+  return r.status === 0 ? new Set(r.stdout.split('\n').filter(Boolean)) : null
 }
 
 /** La lista final de la corrida de develop (push) del commit `sha`, comprobada de punta a punta; null ante cualquier duda. */
@@ -184,7 +225,7 @@ function listaDeDevelop({ repo, flujo, tipo, sha, dir, rama = 'develop' }) {
   }
   const ok =
     d &&
-    d.version === 2 &&
+    d.version === 3 &&
     d.completo === true &&
     Array.isArray(d.final) &&
     d.repo === repo &&
@@ -211,45 +252,37 @@ function modoDeLaRama() {
   return 'estricto' // main y todo lo demás: como siempre
 }
 
-function main() {
-  const tipo = argumento('tipo')
-  const dir = argumento('dir')
-  const codigos = (argumento('codigos') || '').trim().split(/\s+/).map(Number)
-  if (!tipo || !dir || !argumento('repetir') || codigos.some(Number.isNaN)) {
-    console.error('uso: rojos-ajenos.cjs --tipo <t> --dir <d> --codigos "<c1 c2…>" --repetir "<jest>" [--repetir-N "<jest del grupo N>"]')
-    process.exit(2)
-  }
+function clasificar({ tipo, dir, codigos, decide }) {
   const raiz = process.cwd()
   const repo = process.env.GITHUB_REPOSITORY || null
   const flujo = (process.env.GITHUB_WORKFLOW_REF || '').match(/\.github\/workflows\/([^@]+)@/)?.[1] || null
   const modo = modoDeLaRama()
-  const decide = process.env.ROJOS_AJENOS_MODO === 'decide'
   const corridas = codigos.map((codigo, i) => ({ grupo: i + 1, codigo, json: leerJson(path.join(dir, `${i + 1}.json`)) }))
   const repetir = (grupo, archivos) => {
     const salida = path.join(dir, `repeticion-${grupo}.json`)
     const prefijo = argumento(`repetir-${grupo}`) || argumento('repetir')
-    const patrones = archivos.map(a => `'${escaparRegex(path.join(raiz, a))}$'`).join(' ')
     console.log(`\n🔁 Repito una vez, en serie, ${archivos.length} archivo(s) del grupo ${grupo}:\n  ${archivos.join('\n  ')}\n`)
-    spawnSync('bash', ['-c', `${prefijo} ${patrones} --json --outputFile='${salida}'`], { stdio: 'inherit', cwd: raiz })
-    return leerJson(salida)
+    // Las rutas van como argumentos aparte (no pasan por el shell) y exactas: --runTestsByPath.
+    const r = spawnSync('bash', ['-c', `${prefijo} --runTestsByPath --json --outputFile="${salida}" "$@"`, 'repetir', ...archivos], {
+      stdio: 'inherit',
+      cwd: raiz,
+    })
+    return { codigo: r.status, json: leerJson(salida) }
   }
-  const prFiles = modo === 'pr' ? archivosDelPr(repo) : null
   const r = decidir({
     corridas,
     raiz,
     modo,
     repetir,
-    archivosDelPr: prFiles,
+    archivosDelPr: archivosDelCommitProbado,
     develop: () => listaDeDevelop({ repo, flujo, tipo, sha: baseDelPr(), dir }),
   })
-  const hoyVerde = corridas.every(c => c.codigo === 0) // lo que el paso decide hoy: cualquier jest en rojo lo pone rojo
-  const verde = decide ? r.verde : hoyVerde
-
+  const hoyVerde = codigos.every(c => c === 0)
   fs.writeFileSync(
     path.join(dir, 'rojos.json'),
     JSON.stringify(
       {
-        version: 2,
+        version: 3,
         tipo,
         repo,
         rama: process.env.GITHUB_REF_NAME || null,
@@ -287,7 +320,27 @@ function main() {
   console.log(
     `\nROJOS-AJENOS: tipo=${tipo} modo=${modo} decide=${decide} hoy=${hoyVerde ? 'verde' : 'rojo'} decision=${r.verde ? 'verde' : 'rojo'} alAzar=${n('alAzar')} heredado=${n('heredado')} final=${n('final')} · ${r.motivo}`,
   )
-  process.exit(verde ? 0 : 1)
+  return r.verde
+}
+
+function main() {
+  const tipo = argumento('tipo')
+  const dir = argumento('dir')
+  const codigos = (argumento('codigos') || '').trim().split(/\s+/).map(Number)
+  if (!tipo || !dir || codigos.length === 0 || codigos.some(Number.isNaN)) {
+    console.error('uso: rojos-ajenos.cjs --tipo <t> --dir <d> --codigos "<c1 c2…>" --repetir "<jest>" [--repetir-N "<jest del grupo N>"]')
+    process.exit(2)
+  }
+  const decide = process.env.ROJOS_AJENOS_MODO === 'decide'
+  const hoyVerde = codigos.every(c => c === 0) // lo que el paso decide hoy: cualquier jest en rojo lo pone rojo
+  let decision = false
+  try {
+    decision = clasificar({ tipo, dir, codigos, decide })
+  } catch (e) {
+    console.log(`::warning title=rojos-ajenos::no pude clasificar (${e && e.message}); el paso sale como siempre`)
+  }
+  // Si todo pasó, verde siempre: nada de esto puede tumbar un CI sano. En sombra, el resultado de hoy. En decide, el veredicto.
+  process.exit(hoyVerde || (decide && decision) ? 0 : 1)
 }
 
 if (require.main === module) main()

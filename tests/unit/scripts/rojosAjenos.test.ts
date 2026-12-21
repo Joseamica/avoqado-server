@@ -24,6 +24,7 @@ const VERDE = salida(archivo('tests/a.test.ts', [caso('A › falla'), caso('A �
 const ROJO_A = salida(archivo('tests/a.test.ts', [caso('A › falla', 'failed'), caso('A › pasa')]))
 const FIRMA_A = firmaDe(MSG)
 const una = (json: unknown, codigo = 1, grupo = 1) => [{ grupo, codigo, json }]
+const otra = (json: unknown, codigo = json && (json as any).success === false ? 1 : 0) => ({ codigo, json })
 const nadaQueRepetir = () => {
   throw new Error('no debió repetir')
 }
@@ -52,31 +53,31 @@ describe('rojos ajenos: el veredicto', () => {
         corridas: una(ROJO_A, 1, 2),
         raiz: RAIZ,
         modo: 'push',
-        repetir: (g: number, a: string[]) => (repetidos.push([g, a]), VERDE),
+        repetir: (g: number, a: string[]) => (repetidos.push([g, a]), otra(VERDE)),
       })
       expect(repetidos).toEqual([[2, ['tests/a.test.ts']]])
       expect(r).toMatchObject({ verde: true, alAzar: ['tests/a.test.ts › A › falla'], final: [] })
     })
 
     it('un error real: falla también al repetirlo → ROJO', () => {
-      const r = decidir({ corridas: una(ROJO_A), raiz: RAIZ, modo: 'push', repetir: () => ROJO_A })
+      const r = decidir({ corridas: una(ROJO_A), raiz: RAIZ, modo: 'push', repetir: () => otra(ROJO_A) })
       expect(r).toMatchObject({ verde: false, final: [{ caso: 'tests/a.test.ts › A › falla', firma: FIRMA_A }] })
     })
 
     it('un caso que se SALTA en el segundo intento no cuenta como que pasó (Codex r1 #5 y #6)', () => {
       const saltado = salida(archivo('tests/a.test.ts', [caso('A › falla', 'pending'), caso('A › pasa')]))
-      expect(decidir({ corridas: una(ROJO_A), raiz: RAIZ, modo: 'push', repetir: () => saltado }).verde).toBe(false)
+      expect(decidir({ corridas: una(ROJO_A), raiz: RAIZ, modo: 'push', repetir: () => otra(saltado) }).verde).toBe(false)
     })
 
     it('un fallo NUEVO en el segundo intento también cuenta como rojo', () => {
       const otro = salida(archivo('tests/a.test.ts', [caso('A › falla'), caso('A › otra', 'failed')]))
-      const r = decidir({ corridas: una(ROJO_A), raiz: RAIZ, modo: 'push', repetir: () => otro })
+      const r = decidir({ corridas: una(ROJO_A), raiz: RAIZ, modo: 'push', repetir: () => otra(otro) })
       expect(r.verde).toBe(false)
       expect(r.final.map((f: any) => f.caso)).toEqual(['tests/a.test.ts › A › otra'])
     })
 
     it('si el segundo intento se cae sin JSON, queda el rojo del primero', () => {
-      expect(decidir({ corridas: una(ROJO_A), raiz: RAIZ, modo: 'push', repetir: () => null }).verde).toBe(false)
+      expect(decidir({ corridas: una(ROJO_A), raiz: RAIZ, modo: 'push', repetir: () => otra(null, 1) }).verde).toBe(false)
     })
 
     it(`con más de ${MAX_ARCHIVOS_A_REPETIR} archivos rojos no se repite nada: es del PR`, () => {
@@ -95,25 +96,33 @@ describe('rojos ajenos: el veredicto', () => {
         corridas: una(ROJO_A),
         raiz: RAIZ,
         modo: 'pr',
-        repetir: () => VERDE,
-        archivosDelPr: new Set(['tests/a.test.ts']),
+        repetir: () => otra(VERDE),
+        archivosDelPr: () => new Set(['tests/a.test.ts']),
       })
       expect(r.verde).toBe(false)
     })
 
     it('si no se sabe qué tocó el PR, no hay al azar en el PR', () => {
-      expect(decidir({ corridas: una(ROJO_A), raiz: RAIZ, modo: 'pr', repetir: () => VERDE, archivosDelPr: null }).verde).toBe(false)
+      expect(decidir({ corridas: una(ROJO_A), raiz: RAIZ, modo: 'pr', repetir: () => otra(VERDE), archivosDelPr: () => null }).verde).toBe(
+        false,
+      )
     })
 
     it('en un PR que no tocó el archivo, sí', () => {
-      const r = decidir({ corridas: una(ROJO_A), raiz: RAIZ, modo: 'pr', repetir: () => VERDE, archivosDelPr: new Set(['src/x.ts']) })
+      const r = decidir({
+        corridas: una(ROJO_A),
+        raiz: RAIZ,
+        modo: 'pr',
+        repetir: () => otra(VERDE),
+        archivosDelPr: () => new Set(['src/x.ts']),
+      })
       expect(r.verde).toBe(true)
     })
   })
 
   describe('heredado de develop (sólo en un PR hacia develop)', () => {
     const develop = (fallidos: Array<[string, string]>) => () => ({ corrida: 123, fallidos: new Map(fallidos) })
-    const base = { raiz: RAIZ, modo: 'pr', repetir: () => ROJO_A, archivosDelPr: new Set(['src/x.ts']) }
+    const base = { raiz: RAIZ, modo: 'pr', repetir: () => otra(ROJO_A), archivosDelPr: () => new Set(['src/x.ts']) }
 
     it('el mismo caso falló IGUAL (misma firma) en develop → verde, marcado como heredado', () => {
       const r = decidir({ ...base, corridas: una(ROJO_A), develop: develop([['tests/a.test.ts › A › falla', FIRMA_A]]) })
@@ -127,14 +136,19 @@ describe('rojos ajenos: el veredicto', () => {
 
     it('si sólo una parte ya fallaba en develop → ROJO', () => {
       const dos = salida(archivo('tests/a.test.ts', [caso('A › falla', 'failed'), caso('A › mía', 'failed')]))
-      const r = decidir({ ...base, corridas: una(dos), repetir: () => dos, develop: develop([['tests/a.test.ts › A › falla', FIRMA_A]]) })
+      const r = decidir({
+        ...base,
+        corridas: una(dos),
+        repetir: () => otra(dos),
+        develop: develop([['tests/a.test.ts › A › falla', FIRMA_A]]),
+      })
       expect(r.verde).toBe(false)
     })
 
     it('si el PR tocó la prueba, no es heredado → ROJO', () => {
       const r = decidir({
         ...base,
-        archivosDelPr: new Set(['tests/a.test.ts']),
+        archivosDelPr: () => new Set(['tests/a.test.ts']),
         corridas: una(ROJO_A),
         develop: develop([['tests/a.test.ts › A › falla', FIRMA_A]]),
       })
@@ -151,12 +165,75 @@ describe('rojos ajenos: el veredicto', () => {
     })
   })
 
+  describe('lo que deja la duda en ROJO (Codex r2)', () => {
+    const develop = () => ({ corrida: 1, fallidos: new Map([['tests/a.test.ts › A › falla', FIRMA_A]]) })
+    const base = { raiz: RAIZ, modo: 'pr', archivosDelPr: () => new Set(['src/x.ts']), develop }
+
+    it('dos casos con el MISMO nombre: no se sabe cuál pasó → ni al azar (#1)', () => {
+      const gemelos = (s1: string, s2: string) => salida(archivo('tests/a.test.ts', [caso('A › falla', s1), caso('A › falla', s2)]))
+      expect(decidir({ ...base, corridas: una(gemelos('failed', 'passed')), repetir: () => otra(gemelos('passed', 'failed')) }).verde).toBe(
+        false,
+      )
+    })
+
+    it('la repetición no corrió el archivo que se le pidió → ni al azar ni heredado (#3)', () => {
+      const otroArchivo = salida(archivo('tests/b.test.ts', [caso('B › x')]))
+      expect(decidir({ ...base, corridas: una(ROJO_A), repetir: () => otra(otroArchivo) }).verde).toBe(false)
+    })
+
+    it('la repetición salió con un código que no cuadra con su JSON → ni al azar ni heredado (#3)', () => {
+      expect(decidir({ ...base, corridas: una(ROJO_A), repetir: () => otra(VERDE, 1) }).verde).toBe(false)
+      expect(decidir({ ...base, corridas: una(ROJO_A), repetir: () => otra(ROJO_A, 0) }).verde).toBe(false)
+    })
+
+    it('la repetición se cayó y develop fallaba igual: aun así no es heredado (#3)', () => {
+      expect(decidir({ ...base, corridas: una(ROJO_A), repetir: () => otra(null, 1) }).verde).toBe(false)
+    })
+
+    it('al repetir falló por OTRA causa: no se compara con develop (#4)', () => {
+      const distinto = salida(
+        archivo('tests/a.test.ts', [caso('A › falla', 'failed', 'Error: otra cosa\n    at x (/repo/tests/a.test.ts:9:1)')]),
+      )
+      expect(decidir({ ...base, corridas: una(ROJO_A), repetir: () => otra(distinto) }).verde).toBe(false)
+    })
+
+    it('un archivo que no llegó a correr nunca se exime, aunque develop fallara igual (#2)', () => {
+      const noCorrio = salida(archivo('tests/a.test.ts', [], { status: 'failed', failureMessage: 'Cannot find module x' }))
+      const dev = () => ({ corrida: 1, fallidos: new Map([['tests/a.test.ts › (el archivo no corrió)', firmaDe('Cannot find module x')]]) })
+      expect(decidir({ ...base, corridas: una(noCorrio), repetir: () => otra(noCorrio), develop: dev }).verde).toBe(false)
+    })
+
+    it('las guardias de arquitectura nunca se eximen (#7)', () => {
+      const guardia = salida(archivo('tests/unit/architecture/x.test.ts', [caso('G › y', 'failed')]))
+      const guardiaVerde = salida(archivo('tests/unit/architecture/x.test.ts', [caso('G › y')]))
+      expect(decidir({ ...base, modo: 'push', corridas: una(guardia), repetir: () => otra(guardiaVerde) }).verde).toBe(false)
+    })
+
+    it('si un grupo no se puede repetir, los demás grupos siguen su camino pero el rojo queda', () => {
+      const r = decidir({
+        ...base,
+        modo: 'push',
+        corridas: [
+          { grupo: 1, codigo: 1, json: ROJO_A },
+          { grupo: 2, codigo: 1, json: salida(archivo('tests/b.test.ts', [caso('B › x', 'failed')])) },
+        ],
+        repetir: (g: number) => (g === 1 ? otra(VERDE) : otra(null, 1)),
+      })
+      expect(r).toMatchObject({ verde: false, alAzar: ['tests/a.test.ts › A › falla'] })
+    })
+  })
+
   describe('la firma del fallo', () => {
-    it('los números y la ruta de la máquina cambian entre corridas y la firma no', () => {
+    it('las marcas de tiempo y la ruta de la máquina cambian entre corridas y la firma no', () => {
       expect(firmaDe('Error: expected 1700000000 to be < 1699999999\n  at Object.<anonymous> (/a/tests/b.test.ts:10:2)')).toBe(
         firmaDe('Error: expected 1800000000 to be < 1799999999\n  at Object.<anonymous> (/b/tests/b.test.ts:10:7)'),
       )
-      expect(firmaDe(MSG.replace('/repo/', '/home/runner/work/x/').replace('Expected: 3', 'Expected: 7'))).toBe(FIRMA_A)
+      expect(firmaDe(MSG.replace('/repo/', '/home/runner/work/x/'))).toBe(FIRMA_A)
+    })
+
+    it('otro valor esperado o recibido es otro error (Codex r2 #2)', () => {
+      expect(firmaDe(MSG.replace('Expected: 3', 'Expected: 7'))).not.toBe(FIRMA_A)
+      expect(firmaDe(MSG.replace('Received: 2', 'Received: 4'))).not.toBe(FIRMA_A)
     })
 
     it('otra línea del archivo es otra firma', () => {
@@ -167,6 +244,36 @@ describe('rojos ajenos: el veredicto', () => {
       const noCorrio = salida(archivo('tests/b.test.ts', [], { status: 'failed', failureMessage: 'Cannot find module x' }))
       expect([...leerResultado(noCorrio, RAIZ).fallidos.keys()]).toEqual(['tests/b.test.ts › (el archivo no corrió)'])
     })
+  })
+})
+
+describe('rojos ajenos: el código de salida del paso (Codex r2 #6)', () => {
+  const { spawnSync } = require('node:child_process')
+  const os = require('node:os')
+  const script = path.join(__dirname, '../../../scripts/ci/rojos-ajenos.cjs')
+  const correr = (codigos: string, json: unknown, modo: string) => {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'rojos-'))
+    if (json) fs.writeFileSync(path.join(dir, '1.json'), JSON.stringify(json))
+    const env = { PATH: process.env.PATH, ROJOS_AJENOS_MODO: modo, GITHUB_EVENT_NAME: 'push', GITHUB_REF_NAME: 'ci/x' }
+    const r = spawnSync('node', [script, '--tipo', 't', '--dir', dir, '--codigos', codigos, '--repetir', 'false'], {
+      env,
+      encoding: 'utf8',
+    })
+    fs.rmSync(dir, { recursive: true, force: true })
+    return r.status
+  }
+
+  it('si todos los jest salieron en 0, verde aunque falte el JSON o no se pueda clasificar', () => {
+    expect(correr('0', null, 'sombra')).toBe(0)
+    expect(correr('0', null, 'decide')).toBe(0)
+  })
+
+  it('en sombra, un jest en rojo deja el paso en rojo, como hoy', () => {
+    expect(correr('1', ROJO_A, 'sombra')).toBe(1)
+  })
+
+  it('en decide, si la repetición no concluye, rojo', () => {
+    expect(correr('1', ROJO_A, 'decide')).toBe(1)
   })
 })
 
@@ -199,7 +306,13 @@ describe('rojos ajenos: el cableado del CI', () => {
     expect(run.indexOf('CREATE DATABASE')).toBeLessThan(run.indexOf('set +e'))
   })
 
-  it('cada job sube su lista aunque el paso salga rojo, y la reemplaza al relanzarse', () => {
+  it('las copias de la repetición (_7, _8, _9) no pueden tumbar el paso; las de siempre (_1 a _4), sí (Codex r2 #6)', () => {
+    const run = String(pasos[0].run)
+    expect(run).toMatch(/for w in 1 2 3 4; do\n\s+docker exec [^\n]*\\\n\s+-c "CREATE DATABASE [^"]*"\n\s*done/)
+    expect(run).toMatch(/for w in 7 8 9; do\n\s+docker exec [^\n]*\\\n\s+-c "CREATE DATABASE [^"]*" \|\|\n\s+echo /)
+  })
+
+  it('cada job sube su lista aunque el paso salga rojo, la reemplaza al relanzarse y nunca tumba el job', () => {
     for (const [job, nombre] of [
       ['test-and-build', 'rojos-integracion'],
       ['unit-tests', 'rojos-unitarias'],
@@ -207,6 +320,7 @@ describe('rojos ajenos: el cableado del CI', () => {
       const sube = workflow.jobs[job].steps.find((p: any) => p.with?.name === nombre)
       expect(sube).toMatchObject({ if: 'always()', uses: 'actions/upload-artifact@v4' })
       expect(sube.with.overwrite).toBe(true)
+      expect(sube['continue-on-error']).toBe(true) // sólo informa: no puede tumbar el job (Codex r2 #6)
     }
   })
 })
