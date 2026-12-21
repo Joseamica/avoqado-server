@@ -264,24 +264,3 @@ async function compraEntregadaDelNegocio(compraId: string | undefined, venueId: 
   const compra = await prisma.hybridPurchase.findFirst({ where: { id: compraId, venueId, status: 'COMPLETED' }, select: { id: true } })
   return !!compra
 }
-
-/**
- * Planes libres D2 (Codex código r1 #1): la entrega de la primera factura de una compra termina el alta de su negocio, si sigue en el alta
- * (quien paga y cierra la página no se queda con «Termina de crear tu cuenta» en el POS, como H0). Después del commit de la entrega y sin
- * lanzar nunca: si falla, el barrido (`altas-a-medio-pago`) la termina. Un negocio que ya no está en el alta no lee nada más.
- */
-export async function terminarAltaConSuCompra(venueId: string, compraId: string): Promise<void> {
-  try {
-    const venue = await prisma.venue.findUnique({ where: { id: venueId }, select: { organizationId: true, status: true } })
-    if (!venue || venue.status !== 'ONBOARDING') return
-    const cierre = await terminarAltaCobrada(venue.organizationId, { via: 'compra-del-alta', compraId })
-    if (cierre.estado === 'NADA')
-      logger.info('La compra del alta no la terminó', { organizationId: venue.organizationId, venueId, compraId, motivo: cierre.motivo })
-  } catch (error) {
-    logger.warn('No se pudo terminar el alta con su compra; la termina el barrido', {
-      venueId,
-      compraId,
-      error: error instanceof Error ? error.message : String(error),
-    })
-  }
-}

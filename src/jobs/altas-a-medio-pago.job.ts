@@ -3,6 +3,7 @@ import logger from '../config/logger'
 import { scheduleJob } from '../observability/jobContext'
 import { cerrarAltaSinNavegador } from '../services/onboarding/planActivation.service'
 import { terminarAltaCobrada, type ResultadoDelCierre } from '../services/onboarding/terminarAltaCobrada'
+import { mandarBienvenidaDelAlta } from '../services/onboarding/bienvenidaDelAlta'
 import { PLAN_ACTIVATION_STATUS } from '../services/launchCampaigns/launchCampaignEnums'
 import prisma from '../utils/prismaClient'
 import { retry, shouldRetryDbConnectionError } from '../utils/retry'
@@ -46,6 +47,16 @@ interface Dependencias {
   terminarConCompra?: (organizationId: string, compraId: string) => Promise<ResultadoDelCierre>
 }
 
+/**
+ * Planes libres D2 (Codex código r1 #1 y r3 #5): el cierre del alta con la compra que pagó su plan, cuando el navegador no la cerró. Sin
+ * el navegador no hay bienvenida: la manda este cierre, sólo si él lo terminó (`TERMINADA`, una vez).
+ */
+export async function terminarConLaCompraDelAlta(organizationId: string, compraId: string): Promise<ResultadoDelCierre> {
+  const cierre = await terminarAltaCobrada(organizationId, { via: 'compra-del-alta', compraId, repararParcial: true })
+  if (cierre.estado === 'TERMINADA') mandarBienvenidaDelAlta(cierre.venue)
+  return cierre
+}
+
 export class AltasAMedioPagoJob {
   private readonly cron: CronHandle
   private readonly resolver: (organizationId: string) => Promise<'CERRADA' | 'LIBERADA' | 'NADA'>
@@ -60,9 +71,7 @@ export class AltasAMedioPagoJob {
   constructor(deps: Dependencias = {}) {
     this.resolver = deps.resolver ?? cerrarAltaSinNavegador
     this.terminar = deps.terminar ?? (organizationId => terminarAltaCobrada(organizationId, { via: 'barrido', repararParcial: true }))
-    this.terminarConCompra =
-      deps.terminarConCompra ??
-      ((organizationId, compraId) => terminarAltaCobrada(organizationId, { via: 'compra-del-alta', compraId, repararParcial: true }))
+    this.terminarConCompra = deps.terminarConCompra ?? terminarConLaCompraDelAlta
     this.cron =
       deps.cron ??
       scheduleJob(
@@ -163,14 +172,16 @@ export class AltasAMedioPagoJob {
           })
         }
       }
-      // Planes libres D2 (Codex código r1 #1): el alta que pagó su plan con una compra de «Tu plan». La entrega la termina en el momento
-      // (`terminarAltaConSuCompra`); esto es el respaldo si ese cierre falló. Desde el negocio en el alta (pocos), con su compra entregada.
+      // Planes libres D2 (Codex código r1 #1): el alta que pagó su plan con una compra de «Tu plan» y cerró la página. Lo normal es que la
+      // cierre el navegador («Entrar a Avoqado», con su idioma y su bienvenida); a los 2 min sin cerrar, aquí, con la bienvenida (r3 #5).
+      // No al entregar la compra: le ganaría casi siempre al navegador. Desde el negocio en el alta (pocos), con su compra entregada.
       const desde = new Date(ahora - QUIETA_ACTIVA_MS)
       const conCompra = await retry(
         () =>
           prisma.venue.findMany({
             where: {
-              status: 'ONBOARDING',
+              // r3 #1: también ACTIVE, el cierre a medias del navegador (activó la sucursal y se cayó antes de la organización).
+              status: { in: ['ONBOARDING', 'ACTIVE'] },
               // Codex D2 código r2 #2: sólo altas sin terminar (una sucursal nueva de un alta ya terminada no se puede cerrar aquí).
               organization: { onboardingCompletedAt: null, onboardingProgress: { is: { wizardVersion: 2 } } },
               hybridPurchases: { some: { status: 'COMPLETED', updatedAt: { lt: desde } } },

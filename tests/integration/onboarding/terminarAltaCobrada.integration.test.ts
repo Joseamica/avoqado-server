@@ -6,7 +6,7 @@
  * Promesa: Avoqado/docs/audit/2026-10-28-alta-pagada-se-termina-sola/promesa.md.
  */
 import prisma from '@/utils/prismaClient'
-import { terminarAltaCobrada, terminarAltaConSuCompra } from '@/services/onboarding/terminarAltaCobrada'
+import { terminarAltaCobrada } from '@/services/onboarding/terminarAltaCobrada'
 // La integración simula la bitácora para TODAS las suites (tests/__helpers__/integration-setup.ts): se cuentan sus
 // llamadas por organización, no filas.
 import { logAction } from '@/services/dashboard/activity-log.service'
@@ -220,6 +220,17 @@ describe('Planes libres D2 (Codex código r1 #1): la compra del alta ya entregad
     expect(await marcas(orgId, venueId)).toMatchObject({ progreso: true, organizacion: true, negocio: 'ACTIVE' })
   })
 
+  // Codex D2 código r3 #1: el navegador marcó el progreso y activó la sucursal, y se cayó antes de la organización.
+  it('🔴 a medias con la sucursal ya activa: el barrido lo repara', async () => {
+    const { orgId, venueId } = await crearAlta({ plan: 'NONE', progresoTerminado: true })
+    await prisma.venue.update({ where: { id: venueId }, data: { status: 'ACTIVE' } })
+    const compra = await compraDe(venueId, 'COMPLETED')
+
+    const r = await terminarAltaCobrada(orgId, { via: 'compra-del-alta', compraId: compra.id, repararParcial: true })
+    expect(r.estado).toBe('TERMINADA')
+    expect(await marcas(orgId, venueId)).toMatchObject({ progreso: true, organizacion: true, negocio: 'ACTIVE' })
+  })
+
   it('🔴 la entrega y el barrido a la vez: gana UNO', async () => {
     const { orgId, venueId } = await crearAlta({ plan: 'NONE' })
     const compra = await compraDe(venueId, 'COMPLETED')
@@ -233,16 +244,5 @@ describe('Planes libres D2 (Codex código r1 #1): la compra del alta ya entregad
 
     expect(resultados.filter(r => r.estado === 'TERMINADA')).toHaveLength(1)
     expect(await marcas(orgId, venueId)).toEqual({ progreso: true, organizacion: true, negocio: 'ACTIVE', bitacora: 1 })
-  })
-
-  it('terminarAltaConSuCompra: sólo con el negocio en el alta, y nunca lanza', async () => {
-    const { orgId, venueId } = await crearAlta({ plan: 'NONE' })
-    const compra = await compraDe(venueId, 'COMPLETED')
-
-    await expect(terminarAltaConSuCompra(venueId, compra.id)).resolves.toBeUndefined()
-    expect(await marcas(orgId, venueId)).toMatchObject({ progreso: true, negocio: 'ACTIVE' })
-    // Ya activo (una compra de «Tu plan» después del alta): no lee el alta ni escribe.
-    await expect(terminarAltaConSuCompra(venueId, compra.id)).resolves.toBeUndefined()
-    await expect(terminarAltaConSuCompra('cnoexiste000000000000000000', compra.id)).resolves.toBeUndefined()
   })
 })

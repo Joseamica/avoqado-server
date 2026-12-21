@@ -9,9 +9,13 @@ jest.mock('@/utils/prismaClient', () => ({
 }))
 jest.mock('@/config/logger', () => ({ __esModule: true, default: { info: jest.fn(), warn: jest.fn(), error: jest.fn() } }))
 jest.mock('@/observability/jobContext', () => ({ scheduleJob: jest.fn(() => ({ start: jest.fn(), stop: jest.fn() })) }))
+jest.mock('@/services/onboarding/terminarAltaCobrada', () => ({ terminarAltaCobrada: jest.fn() }))
+jest.mock('@/services/onboarding/bienvenidaDelAlta', () => ({ mandarBienvenidaDelAlta: jest.fn() }))
 
 import prisma from '@/utils/prismaClient'
-import { AltasAMedioPagoJob } from '@/jobs/altas-a-medio-pago.job'
+import { AltasAMedioPagoJob, terminarConLaCompraDelAlta } from '@/jobs/altas-a-medio-pago.job'
+import { terminarAltaCobrada } from '@/services/onboarding/terminarAltaCobrada'
+import { mandarBienvenidaDelAlta } from '@/services/onboarding/bienvenidaDelAlta'
 
 let resolver: jest.Mock
 let terminar: jest.Mock
@@ -128,7 +132,8 @@ describe('altas-a-medio-pago', () => {
 
       const { where, take, select } = venues().mock.calls[0][0]
       expect(take).toBe(25)
-      expect(where.status).toBe('ONBOARDING')
+      // r3 #1: también el cierre a medias del navegador (sucursal ya ACTIVE, organización sin terminar).
+      expect(where.status).toEqual({ in: ['ONBOARDING', 'ACTIVE'] })
       // Codex D2 código r2 #2: sólo organizaciones con el alta sin terminar (una sucursal nueva de un alta ya terminada no entra).
       expect(where.organization).toEqual({ onboardingCompletedAt: null, onboardingProgress: { is: { wizardVersion: 2 } } })
       const quieta = where.hybridPurchases.some.updatedAt.lt.getTime()
@@ -155,6 +160,18 @@ describe('altas-a-medio-pago', () => {
       await job.runNow()
       expect(venues().mock.calls[1][0]).toMatchObject({ cursor: { id: 'v-2' }, skip: 1 })
       expect(consultasDel('ACTIVE')[1][0].cursor).toBeUndefined()
+    })
+
+    // Codex D2 código r3 #5: aquí el alta la cierra el SERVIDOR sin el navegador, así que manda la bienvenida; sólo quien la terminó.
+    it('J.9 el cierre del barrido con la compra manda la bienvenida sólo si él terminó el alta', async () => {
+      const venue = { id: 'v-1', slug: 'negocio', name: 'Negocio', status: 'ACTIVE' }
+      ;(terminarAltaCobrada as jest.Mock).mockResolvedValueOnce({ estado: 'TERMINADA', venue })
+      await expect(terminarConLaCompraDelAlta('org-1', 'hp-1')).resolves.toMatchObject({ estado: 'TERMINADA' })
+      expect(terminarAltaCobrada).toHaveBeenCalledWith('org-1', { via: 'compra-del-alta', compraId: 'hp-1', repararParcial: true })
+      expect(mandarBienvenidaDelAlta).toHaveBeenCalledWith(venue)
+      ;(terminarAltaCobrada as jest.Mock).mockResolvedValueOnce({ estado: 'YA_TERMINADA', venue })
+      await terminarConLaCompraDelAlta('org-1', 'hp-1')
+      expect(mandarBienvenidaDelAlta).toHaveBeenCalledTimes(1)
     })
   })
 })

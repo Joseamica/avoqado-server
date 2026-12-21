@@ -451,10 +451,13 @@ async function compraYPruebaDelAlta(organizationId: string, venueId: string, ter
           pruebaLocal: {
             planId: manda.planId,
             planName: manda.planName,
-            endsAt: manda.finDeCobertura,
+            // Codex D2 código r3 #4: el fin de SU contrato (una cortesía de otro plan alarga la cobertura, no la prueba).
+            endsAt: manda.finDelContrato ?? manda.finDeCobertura,
             graciaHasta: manda.finDeGracia,
             // Codex D2 código r2 #6: sólo un cobro que sigue en pie, con SU fecha (uno en curso, fallido o en revisión no se anuncia).
             cobraEl: obligacion?.estado === 'AL_DIA' ? (obligacion.seCobraEl ?? null) : null,
+            // r3 #2: con un cobro en cualquier estado (también en curso) «Todo listo» no dice «no se te cobra nada solo».
+            conTarjeta: !!obligacion,
           },
         }
       : {}
@@ -2256,6 +2259,7 @@ export const StartLocalTrialSchema = z.object({
       .max(120, 'La llave de la petición no es válida.')
       .regex(/^[A-Za-z0-9_-]+$/, 'La llave de la petición no es válida.'),
     ligaToken: z.string().min(1, 'La liga no es válida.').max(64, 'La liga no es válida.').optional(),
+    language: z.enum(['es', 'en'], { errorMap: () => ({ message: 'El idioma no es válido.' }) }).optional(),
   }),
 })
 
@@ -2269,11 +2273,17 @@ export async function startLocalTrialController(req: Request, res: Response, nex
   try {
     const authContext = (req as unknown as { authContext?: { userId?: string } }).authContext
     if (!authContext?.userId) throw new BadRequestError('User authentication required')
-    const { planId, clientKey, ligaToken } = req.body as { planId: string; clientKey: string; ligaToken?: string }
+    const { planId, clientKey, ligaToken, language } = req.body as {
+      planId: string
+      clientKey: string
+      ligaToken?: string
+      language?: 'es' | 'en'
+    }
     const { contrato, yaExistia } = await empezarPruebaLocal(req.params.organizationId, authContext.userId, {
       planId,
       clientKey,
       ligaToken,
+      language,
     })
     res.status(200).json({
       success: true,

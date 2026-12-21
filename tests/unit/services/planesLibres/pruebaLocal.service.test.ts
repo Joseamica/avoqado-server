@@ -16,6 +16,7 @@ jest.mock('@/services/billing/planOffer', () => ({
   ofertaVigente: jest.fn(),
 }))
 jest.mock('@/services/onboarding/terminarAltaCobrada', () => ({ terminarAltaCobrada: jest.fn() }))
+jest.mock('@/services/onboarding/bienvenidaDelAlta', () => ({ mandarBienvenidaDelAlta: jest.fn() }))
 jest.mock('@/services/planesLibres/contratoLocal.service', () => ({
   crearContratoLocal: jest.fn(),
 }))
@@ -39,6 +40,7 @@ import { Prisma } from '@prisma/client'
 import { ofertaVigente, type OfertaVigente } from '@/services/billing/planOffer'
 import { MENSAJE_PLAN_FUERA_DE_VENTA, type PlanOfferDefinitionV2 } from '@/services/billing/planOfferV2'
 import { terminarAltaCobrada } from '@/services/onboarding/terminarAltaCobrada'
+import { mandarBienvenidaDelAlta } from '@/services/onboarding/bienvenidaDelAlta'
 import { crearContratoLocal } from '@/services/planesLibres/contratoLocal.service'
 import { planQueManda, tomarCandadoDeObligaciones } from '@/services/planesLibres/planQueManda'
 import { empezarPruebaLocal, escribirPruebaLocal, puedeEmpezarPruebaLocal } from '@/services/planesLibres/pruebaLocal.service'
@@ -249,7 +251,7 @@ describe('empezarPruebaLocal — el alta con la prueba (E1)', () => {
       orden.push('organizacion FOR UPDATE')
       await o.dentroDelCierre(tx, VENUE)
       orden.push('completedAt')
-      return { estado, venue: { id: VENUE } }
+      return { estado, venue: { id: VENUE, slug: 'negocio', name: 'Negocio', status: 'ACTIVE' } }
     })
     ;(tomarCandadoDeObligaciones as jest.Mock).mockImplementation(async () => (orden.push('obligaciones'), true))
     ;(crearContratoLocal as jest.Mock).mockImplementation(async () => (orden.push('contrato'), contrato))
@@ -266,6 +268,22 @@ describe('empezarPruebaLocal — el alta con la prueba (E1)', () => {
     expect(tomarCandadoDeObligaciones).toHaveBeenCalledWith(prismaMock, VENUE, { esperar: true })
     expect(orden).toEqual(['obligaciones', 'stripe', 'organizacion FOR UPDATE', 'contrato', 'completedAt'])
     expect(prismaMock.staffVenue.updateMany).not.toHaveBeenCalled()
+  })
+
+  // Codex D2 código r3 #5: el SERVIDOR cerró el alta sin el navegador: él manda la bienvenida (una vez, quien ganó) y guarda el idioma.
+  it('🔴 al cerrar el alta con la prueba: la bienvenida una vez y el idioma del asistente', async () => {
+    cierreQueCorre()
+    await empezarPruebaLocal(ORG, STAFF, { ...entrada, language: 'en' })
+    expect(terminarAltaCobrada).toHaveBeenCalledWith(ORG, expect.objectContaining({ via: 'prueba-local', language: 'en' }))
+    expect(mandarBienvenidaDelAlta).toHaveBeenCalledTimes(1)
+    expect(mandarBienvenidaDelAlta).toHaveBeenCalledWith(expect.objectContaining({ id: VENUE, slug: 'negocio' }))
+  })
+
+  it('si el alta ya estaba terminada (otra llamada ganó), no manda otra bienvenida', async () => {
+    cierreQueCorre('YA_TERMINADA')
+    prismaMock.contratoLocal.findFirst.mockResolvedValueOnce(null).mockResolvedValueOnce(contrato as never)
+    await empezarPruebaLocal(ORG, STAFF, entrada).catch(() => undefined)
+    expect(mandarBienvenidaDelAlta).not.toHaveBeenCalled()
   })
 
   // D8 (parada 3, «A»): con el candado de obligaciones y ANTES de la organización, lo que Stripe todavía puede cobrar.
