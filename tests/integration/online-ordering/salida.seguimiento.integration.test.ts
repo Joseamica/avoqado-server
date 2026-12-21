@@ -41,6 +41,20 @@ jest.mock('@/services/superadmin/platformSettings.service', () => ({
   ...jest.requireActual('@/services/superadmin/platformSettings.service'),
   getVatRateBps: jest.fn(async () => 1600),
 }))
+// Cada operación que el cliente de Prisma le manda a la base, en orden (`modelo.operación`, o la cruda).
+const mockOperaciones: string[] = []
+jest.mock('@/utils/baseReiniciada', () => ({
+  ...jest.requireActual('@/utils/baseReiniciada'),
+  extensionBaseReiniciada: {
+    name: 'cuenta-operaciones',
+    query: {
+      $allOperations: ({ model, operation, args, query }: any) => {
+        mockOperaciones.push(model ? `${model}.${operation}` : operation)
+        return query(args)
+      },
+    },
+  },
+}))
 // La bitácora que se escribe sin esperarla no llega tarde a la limpieza.
 jest.mock('@/services/dashboard/activity-log.service', () => ({
   ...jest.requireActual('@/services/dashboard/activity-log.service'),
@@ -139,6 +153,22 @@ describe('Shake al salir: lo que ve la clienta (integración, base real)', () =>
       })
     })
 
+    it('un folio que ya no está por pagar: el plazo de su columna, sin leerlo otra vez, y la salida de hoy', async () => {
+      const sesion = await clase(a('08:00'))
+      const g = await pedido(sesion)
+      const { orderId } = await llega(g)
+      await payCashOrder(m.venueId, orderId!, { amount: 10_000, tip: 0, staffId: m.staffId!, idempotencyKey: randomUUID() })
+      await listFolios({ venueId: m.venueId }) // la caja lo ve pagado y pasa a «Por entregar»
+      await mover(sesion, a('18:00'))
+      const plazos = jest.spyOn(proyeccion, 'plazosDeFolios')
+      expect(await seguir(g)).toMatchObject({
+        status: 'ACCEPTED',
+        acceptDeadlineAt: a('09:30').toISOString(),
+        salida: { hora: a('19:00').toISOString(), clase: 'Yoga' },
+      })
+      expect(plazos).not.toHaveBeenCalled()
+    })
+
     it('la mueven a una hora sin barra → sigue apuntado, con su salida', async () => {
       const sesion = await clase(a('08:00'))
       const g = await pedido(sesion)
@@ -220,15 +250,23 @@ describe('Shake al salir: lo que ve la clienta (integración, base real)', () =>
       expect((await miCuenta()).apuntados).toMatchObject([{ folio: g.folio, salida: { hora: a('21:15').toISOString() } }])
     })
 
-    it('a lo más 20, por la hora de salida de hoy, con dos lecturas en total', async () => {
+    it('a lo más 20, por la hora de salida de hoy, con dos lecturas en total sean cuantos sean', async () => {
+      /** Todo lo que «Mi cuenta» le pregunta a la base. */
+      const lecturas = async () => {
+        mockOperaciones.length = 0
+        await miCuenta()
+        return [...mockOperaciones].sort()
+      }
+      const sinNada = await lecturas()
+      expect(sinNada.filter(o => o === 'OnlineOrderGuardado.findMany')).toHaveLength(1)
       const movida = await clase(a('07:00'))
       const primero = await pedido(movida)
       const resto = []
       for (let i = 0; i < 20; i++) resto.push(await pedido(await clase(new Date(a('08:00').getTime() + (20 - i) * 60_000))))
       await mover(movida, a('16:00'))
-      const plazos = jest.spyOn(proyeccion, 'plazosDeSalida')
       expect((await donde()).apuntados).toEqual(resto.reverse().map(g => g.trackingToken))
-      expect(plazos).toHaveBeenCalledTimes(1)
+      // Con 21, sólo una más que sin nada: la de sus clases.
+      expect(await lecturas()).toEqual([...sinNada, '$queryRaw'].sort())
       await prisma.onlineOrderGuardado.delete({ where: { id: resto[0].id } })
       expect((await donde()).apuntados[19]).toBe(primero.trackingToken)
     })

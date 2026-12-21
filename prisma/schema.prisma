@@ -23074,7 +23074,8 @@ model OnlineOrderGuardado {
   /// `status = CANCELADO` y `cerradoAt`; nulo en cualquier otro cierre (cancelar de la caja, el panel, el MCP o la clienta).
   desenlaceDeCierre Json?
   /// Shake al salir de clase (hz:a5bfc2b4:D1): la reserva de la que salió este pedido. Sin relación de Prisma a propósito: la reserva
-  /// puede purgarse y el pedido sigue.
+  /// puede purgarse y el pedido sigue. «Mi cuenta» los busca con el índice parcial `(customerId) WHERE "salidaDeReservaId" IS NOT NULL`
+  /// (CONCURRENTLY, sólo en la migración 20261222100100: Prisma no expresa índices parciales).
   salidaDeReservaId String?
 
   createdAt DateTime @default(now())

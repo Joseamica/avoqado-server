@@ -1694,7 +1694,7 @@ async function orderTracking(token: string): Promise<PublicTracking | null> {
   const paid = row.order.paymentStatus === PaymentStatus.PAID
   // S14: «Sumaste» sólo cuando ya se pagó (antes no hay nada que sumar, y el seguimiento se consulta seguido).
   const renglonesDePaquete = row.order.items.filter(i => i.creditPackId).map(i => i.id)
-  const [regresado, lealtad, entregados, plazos] = await Promise.all([
+  const [regresado, lealtad, entregados, plazo] = await Promise.all([
     beneficioRegresado(row.orderId, row.order),
     paid ? lealtadDeLaCuenta({ venueId: row.venueId, orderId: row.orderId, customerId: clientaIdDeLaCuenta(row.order) }) : null,
     // Un pedido sin paquete no lee nada más.
@@ -1705,10 +1705,12 @@ async function orderTracking(token: string): Promise<PublicTracking | null> {
           take: renglonesDePaquete.length,
         })
       : [],
-    // Shake al salir (hz:a5bfc2b4:D1): su plazo y su hora salen de la clase de HOY, no de la columna; sin ser de salida no lee nada.
-    plazosDeFolios(prisma, [row]),
+    // Shake al salir (hz:a5bfc2b4:D1): la hora es la de su clase de HOY y, sólo mientras se puede pagar, también el plazo (como la caja).
+    // Uno que no es de salida no lee nada.
+    row.status === OnlineOrderStatus.PENDING_ACCEPTANCE
+      ? plazosDeFolios(prisma, [row]).then(p => p.get(row.id))
+      : plazosDeSalida(prisma, [row]).then(p => ({ hoy: p.get(row.id), pagarAntesDe: row.acceptDeadlineAt })),
   ])
-  const plazo = plazos.get(row.id)
   const tarjeta = row.paymentMode === OnlineOrderPaymentMode.CARD_ONLINE
   const refund = devolucionPublica(row.charge?.cardRefunds ?? [])
   return {

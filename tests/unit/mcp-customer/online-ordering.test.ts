@@ -1513,7 +1513,9 @@ describe('Pedir sin caja prendida («al llegar») por el MCP', () => {
       const r = parse(await call('online_orders_list', { venueId: 'v1', status: 'al_llegar' }))
       expect(r.alLlegar).toEqual([VIVO, { ...VIVO, guardadoId: 'g2', salida }])
       expect(r.toPay[0].salida).toEqual(salida)
-      expect(descriptions.get('online_orders_list')).toMatch(/«salida».*clase/)
+      expect(descriptions.get('online_orders_list')).toMatch(
+        /«salida».*clase.*cierre de la barra.*si a esa hora no hay barra, la hora de la salida/,
+      )
     })
 
     it('q usa el MISMO Zod de la API (recorta, vacío = no buscar, tope de 60) y sólo sirve con status=al_llegar', async () => {
